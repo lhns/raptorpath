@@ -148,6 +148,12 @@ struct PerfArgs {
     /// Protocol hint: "realtime", "bulk", "auto"
     #[arg(long)]
     protocol_hint: Option<String>,
+
+    /// FEC backend override: "raptorq", "mettle", "rs", "rlc", "streaming".
+    /// Used for the windowed-RLC A/B: omit to get the hint's auto-selected
+    /// backend (bulk/auto → RLC windowed), pass "raptorq" to force block mode.
+    #[arg(long)]
+    fec_backend: Option<String>,
 }
 
 #[derive(Parser, Debug)]
@@ -232,6 +238,7 @@ async fn cmd_perf(args: PerfArgs) -> anyhow::Result<()> {
             Some(args.peer.iter().map(|a| a.to_string()).collect())
         },
         protocol_hint: args.protocol_hint,
+        fec_backend: args.fec_backend,
         ..Default::default()
     };
     let (mut peer_config, _status_addr) = config::resolve(&cfg)?;

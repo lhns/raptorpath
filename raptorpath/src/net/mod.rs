@@ -271,8 +271,14 @@ impl NackCongestionState {
 /// The pipeline shape follows from the algorithm's capabilities: streaming-native
 /// backends (RLC, METTLE) use the sliding-window pipeline for realtime traffic;
 /// block-only backends (RaptorQ, Reed-Solomon) always use the block pipeline.
-fn is_window_mode(hint: ProtocolHint, backend: FecBackend) -> bool {
-    hint == ProtocolHint::Realtime && backend.is_streaming()
+fn is_window_mode(_hint: ProtocolHint, backend: FecBackend) -> bool {
+    // EXPERIMENT (exp/windowed-rlc-all): unify ALL protocol hints on the
+    // sliding-window pipeline whenever the backend is streaming-native
+    // (RLC/METTLE/Streaming). Previously gated to Realtime only. Block-only
+    // backends (RaptorQ/Reed-Solomon) still use the block pipeline, which is
+    // how the A/B baseline stays reachable: `--fec-backend raptorq` forces
+    // block mode for bulk/auto.
+    backend.is_streaming()
 }
 /// Dead path timeout: if no report received for this long, deactivate the path.
 const DEAD_PATH_TIMEOUT: Duration = Duration::from_secs(6);
@@ -328,11 +334,22 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // Streaming codes are delay-optimal for bursty channels, which Realtime traffic
     // typically traverses (WiFi + LTE paths with GE burst loss patterns).
     // Computed before TUN creation because window mode constrains the TUN MTU.
-    let effective_fec_backend = if config.protocol_hint == ProtocolHint::Realtime
-        && !config.fec_backend_explicit
-    {
-        info!("Realtime mode: auto-selecting streaming backend for bursty channel protection");
-        FecBackend::Streaming
+    let effective_fec_backend = if !config.fec_backend_explicit {
+        match config.protocol_hint {
+            ProtocolHint::Realtime => {
+                info!("Realtime mode: auto-selecting streaming backend for bursty channel protection");
+                FecBackend::Streaming
+            }
+            // EXPERIMENT (exp/windowed-rlc-all): bulk/auto default to the
+            // windowed RLC backend so they take the sliding-window pipeline
+            // too. The bulk BlockProfile already uses symbol_size=1200, so the
+            // window-mode TUN MTU clamp lands at 1196 — no fragmentation of
+            // full-size packets. `--fec-backend raptorq` restores block mode.
+            ProtocolHint::Bulk | ProtocolHint::Auto => {
+                info!("Bulk/Auto mode: auto-selecting RLC windowed backend (exp/windowed-rlc-all)");
+                FecBackend::Rlc
+            }
+        }
     } else {
         config.fec_backend
     };
