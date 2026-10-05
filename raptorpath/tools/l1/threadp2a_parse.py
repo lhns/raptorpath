@@ -431,8 +431,9 @@ def smoke(path):
         miss = []
         if r["status"] != "LIVE":
             miss.append(r["status"])
-        for k in ("cpu_cli", "cpu_srv", "busy_med", "mbps", "cli_lag_p99_us", "srv_lag_p99_us",
-                  "acks_per_dgram"):
+        # Scored clauses only: a reported-only column (acks per datagram)
+        # never aborts a session.
+        for k in ("cpu_cli", "cpu_srv", "busy_med", "mbps", "cli_lag_p99_us", "srv_lag_p99_us"):
             if r.get(k) is None:
                 miss.append(f"no-{k}")
         for i in range(sp.N_LEGS[r["cell"]]):

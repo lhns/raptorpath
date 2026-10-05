@@ -687,6 +687,16 @@ pub(crate) async fn run_receiver(
     let mut inbound: Vec<(u32, WireMessage)> = Vec::new();
 
     'recv: loop {
+        // Bounded auto-yield inside the batch (the Cats Effect rule the plan
+        // takes): one cooperative-budget unit per buffered message, so the
+        // actor yields to its worker every time tokio's budget is spent —
+        // the cadence one `recv()` per message had before P2a. Without it a
+        // 4096-message batch would hold the worker (and the ConnectionDriver
+        // the acks wake into its LIFO slot) for the whole batch. Nothing is
+        // borrowed here.
+        if !inbound.is_empty() {
+            tokio::task::coop::consume_budget().await;
+        }
         let batch_empty = inbound.is_empty();
         // Periodic generation-deficit report deadline: re-report the frontier
         // deficit ~once per SRTT even absent new data, so a sender that
