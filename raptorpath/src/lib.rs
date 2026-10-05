@@ -1,3 +1,4 @@
+pub mod actor;
 pub mod config;
 pub mod control;
 pub mod fec;

@@ -55,8 +55,8 @@ const TAPER_CACHE_MAX_AGE_US: u64 = 50_000;
 /// `run_window_sender` invocation. Taken by shared reference: all mutation
 /// goes through the `Mutex`/atomic handles.
 pub(crate) struct SenderCtx<'a> {
-    pub scheduler: &'a Arc<crate::scheduler::SchedMutex>,
-    pub fec_controller: &'a Arc<parking_lot::Mutex<FecRateController>>,
+    pub scheduler: &'a crate::scheduler::SchedCell,
+    pub fec_controller: &'a crate::actor::ActorCell<FecRateController>,
     pub transport: &'a Arc<QuicTransport>,
     pub stats: &'a Arc<SharedStats>,
     pub batch_counter: &'a BatchCounter,
@@ -300,10 +300,10 @@ pub(crate) fn emit_source(
     // mode keeps the single best-path pick + redundant duplicate.
     let source_path = {
         if pol.reliable {
-            let sched = ctx.scheduler.lock();
+            let sched = ctx.scheduler.borrow_mut();
             sched.place_symbol(false, &[]).unwrap_or(0)
         } else {
-            let sched = ctx.scheduler.lock();
+            let sched = ctx.scheduler.borrow_mut();
             select_source_path(&sched)
         }
     };
@@ -339,7 +339,7 @@ pub(crate) fn emit_source(
     // Last source-intake time (generation-mode pacing input).
     st.gen_last_source_us = src_send_ts_us;
     let eta_rel_us = {
-        let mut sched = ctx.scheduler.lock();
+        let mut sched = ctx.scheduler.borrow_mut();
         let e = sched
             .path(source_path)
             .map(|p| p.expected_delivery_load())
@@ -400,7 +400,7 @@ pub(crate) fn emit_source(
             warn!(source_path, ?e, "failed to send window source symbol");
         }
         {
-            let mut sched = ctx.scheduler.lock();
+            let mut sched = ctx.scheduler.borrow_mut();
             if let Some(p) = sched.path_mut(source_path) {
                 p.charge_in_flight(1);
                 // Record the seq→path commitment + the BBR rate-sample send
@@ -453,21 +453,21 @@ pub(crate) fn emit_source(
     // is generation-level (more coded symbols for a short generation).
     if !pol.generation {
         let epsilon = {
-            let sched = ctx.scheduler.lock();
+            let sched = ctx.scheduler.borrow_mut();
             super::worst_eps_estimator(&sched)
                 .map(|e| e.loss_rate())
                 .unwrap_or(0.0)
         };
         st.retransmit_buffer.insert(wire_sym.block_id, (src_send_ts_us, epsilon, source_path));
         // Track correction deficit: this symbol needs epsilon coverage
-        let mut sched = ctx.scheduler.lock();
+        let mut sched = ctx.scheduler.borrow_mut();
         sched.deficit.on_send(wire_sym.block_id, source_path, epsilon);
     }
 
     // Redundant send for Realtime: duplicate source on second-best path
     if pol.protocol_hint == ProtocolHint::Realtime {
         let alt_path = {
-            let sched = ctx.scheduler.lock();
+            let sched = ctx.scheduler.borrow_mut();
             sched.redundant_source_path(source_path)
         };
         if let Some(alt) = alt_path {
@@ -478,7 +478,7 @@ pub(crate) fn emit_source(
                 warn!(alt, ?e, "failed to send redundant source symbol");
             }
             {
-                let mut sched = ctx.scheduler.lock();
+                let mut sched = ctx.scheduler.borrow_mut();
                 if let Some(p) = sched.path_mut(alt) {
                     p.charge_in_flight(1);
                 }
@@ -529,7 +529,7 @@ pub(crate) fn emit_source(
             src_send_ts_us,
         );
         let (repair_rate, span_params, taper_rtt) = {
-            let sched = ctx.scheduler.lock();
+            let sched = ctx.scheduler.borrow_mut();
             let spare = sched.spare_capacity();
             let path_estimator = super::worst_eps_estimator(&sched);
             match path_estimator {
@@ -708,7 +708,7 @@ pub(crate) fn emit_source(
             let (correction_sym, correction_kind) = {
                 let now = now_us();
                 let (srtt_secs, rttvar_secs, epsilon) =
-                    super::p_lost_inputs(&ctx.scheduler.lock());
+                    super::p_lost_inputs(&ctx.scheduler.borrow_mut());
 
                 // Find oldest retransmit candidate and compute P_lost
                 let mut use_retransmit = false;
@@ -818,7 +818,7 @@ pub(crate) fn emit_source(
             // best_repair_path_avoiding). Single path ⇒ that path.
             // Non-reliable keeps the best-goodput pick.
             let correction_path = {
-                let sched = ctx.scheduler.lock();
+                let sched = ctx.scheduler.borrow_mut();
                 if pol.reliable {
                     window_source_paths_into(
                         &*st.encoder,
@@ -846,7 +846,7 @@ pub(crate) fn emit_source(
                 }
             };
             {
-                let mut sched = ctx.scheduler.lock();
+                let mut sched = ctx.scheduler.borrow_mut();
                 if let Some(p) = sched.path_mut(correction_path) {
                     p.charge_in_flight(1);
                 }
@@ -881,8 +881,8 @@ pub(crate) fn worst_eps_path(
 /// on the solver. 0.0 only when the channel has no path at all.
 pub(crate) fn cadenced_repair_rate(
     cache: &mut RepairRateCache,
-    fec_controller: &parking_lot::Mutex<FecRateController>,
-    scheduler: &crate::scheduler::SchedMutex,
+    fec_controller: &crate::actor::ActorCell<FecRateController>,
+    scheduler: &crate::scheduler::SchedCell,
     window: usize,
     now_us: u64,
 ) -> f64 {
@@ -890,8 +890,8 @@ pub(crate) fn cadenced_repair_rate(
         return rate;
     }
     let (path, period, snap) = {
-        let ctrl = fec_controller.lock();
-        let sched = scheduler.lock();
+        let ctrl = fec_controller.borrow_mut();
+        let sched = scheduler.borrow_mut();
         let Some((path, est)) = worst_eps_path(&sched) else {
             return 0.0;
         };

@@ -66,8 +66,8 @@ pub(crate) async fn run_receiver(
     mut msg_rx: tokio::sync::mpsc::Receiver<(u32, WireMessage)>,
     recv_copa_feed: Option<Arc<CopaFeed>>,
     recv_tun_tx: tokio::sync::mpsc::Sender<Bytes>,
-    recv_scheduler: Arc<crate::scheduler::SchedMutex>,
-    recv_fec: Arc<parking_lot::Mutex<FecRateController>>,
+    recv_scheduler: &crate::scheduler::SchedCell,
+    recv_fec: &crate::actor::ActorCell<FecRateController>,
     recv_fec_backend: FecBackend,
     recv_transport: Arc<QuicTransport>,
     recv_path_tracking: Arc<DashMap<u32, PathBatchTracker>>,
@@ -527,7 +527,7 @@ pub(crate) async fn run_receiver(
                     Duration::ZERO
                 } else {
                     let srtt = {
-                        let sched = recv_scheduler.lock();
+                        let sched = recv_scheduler.borrow_mut();
                         sched
                             .live_paths()
                             .into_iter()
@@ -557,7 +557,7 @@ pub(crate) async fn run_receiver(
                         );
                     }
                     let msg = ControlMessage::GenerationDeficit { deficits };
-                    let live_now = recv_scheduler.lock().live_paths(); // P1 D2: guard dropped before quinn
+                    let live_now = recv_scheduler.borrow_mut().live_paths(); // P1 D2: guard dropped before quinn
                     for pid in live_now {
                         let _ = recv_transport.send_control_datagram(pid, msg.clone());
                     }
@@ -674,16 +674,28 @@ pub(crate) async fn run_receiver(
     let mut rdiag_qmax: usize = 0;
     let mut rdiag_qn: u64 = 0;
     let mut rdiag_last = Instant::now();
+    // Waits that returned a batch (the batch-size denominator).
+    let mut rdiag_batches: u64 = 0;
+
+    // Threading P2a: the inbound batch. One wake of the receiver drains
+    // every message the readers queued (`recv_many`, up to the channel's own
+    // depth); the per-message body below then runs once per message, in
+    // arrival order (`pop` from the reversed batch), exactly as one
+    // `recv()` per iteration did. The deadlines and the `select!` are only
+    // evaluated when the batch is empty, i.e. when the receiver is about to
+    // wait.
+    let mut inbound: Vec<(u32, WireMessage)> = Vec::new();
 
     'recv: loop {
+        let batch_empty = inbound.is_empty();
         // Periodic generation-deficit report deadline: re-report the frontier
         // deficit ~once per SRTT even absent new data, so a sender that
         // emitted its budget and went quiet is always re-pulled and a lost
         // report is retransmitted. Only armed once a generation is known.
         let deficit_deadline: Option<tokio::time::Instant> =
-            if recv_window_generation && !gen_widths.is_empty() {
+            if batch_empty && recv_window_generation && !gen_widths.is_empty() {
                 let srtt = {
-                    let sched = recv_scheduler.lock();
+                    let sched = recv_scheduler.borrow_mut();
                     sched
                         .live_paths()
                         .into_iter()
@@ -717,9 +729,9 @@ pub(crate) async fn run_receiver(
             } else {
                 reorder_buf.as_ref().is_some_and(|rb| rb.pending_count() > 0)
             };
-            if pending {
+            if batch_empty && pending {
                 let (srtt, srtt_jitter_us, sigma_us) = {
-                    let sched = recv_scheduler.lock();
+                    let sched = recv_scheduler.borrow_mut();
                     let live: Vec<_> = sched
                         .live_paths()
                         .into_iter()
@@ -798,7 +810,7 @@ pub(crate) async fn run_receiver(
                     // otherwise (always with the law off).
                     if recv_shed_on {
                         let eps_recv = {
-                            let sched = recv_scheduler.lock();
+                            let sched = recv_scheduler.borrow_mut();
                             sched
                                 .live_paths()
                                 .into_iter()
@@ -834,13 +846,17 @@ pub(crate) async fn run_receiver(
 
         // ADR-0015: select between message arrival, in-order-hold expiry,
         // and shutdown signal
-        let rdiag_t0 = if rdiag_on { Some(Instant::now()) } else { None };
-        let (path_id, msg) = tokio::select! {
-            msg = msg_rx.recv() => {
-                match msg {
-                    Some(m) => m,
-                    None => break, // channel closed
+        let rdiag_t0 = if rdiag_on && batch_empty { Some(Instant::now()) } else { None };
+        let (path_id, msg) = match inbound.pop() {
+            Some(m) => m,
+            None => tokio::select! {
+            n = msg_rx.recv_many(&mut inbound, super::MSG_CHANNEL_DEPTH) => {
+                if n == 0 {
+                    break; // channel closed
                 }
+                rdiag_batches += 1;
+                inbound.reverse();
+                inbound.pop().expect("recv_many returned n > 0")
             }
             _ = async {
                 match deficit_deadline {
@@ -898,7 +914,7 @@ pub(crate) async fn run_receiver(
                             wdiag_batches_last = wdiag_batches;
                             wdiag_syms_last = wdiag_syms;
                             let mut dg = String::new();
-                            let live_now = recv_scheduler.lock().live_paths(); // P1 D2: guard dropped before quinn
+                            let live_now = recv_scheduler.borrow_mut().live_paths(); // P1 D2: guard dropped before quinn
                             for pid in live_now {
                                 if let Some((rx, tx)) =
                                     recv_transport.datagram_frame_stats(pid)
@@ -957,7 +973,7 @@ pub(crate) async fn run_receiver(
                         cum_expected: 0,
                         cum_received: 0,
                     };
-                    let live_now = recv_scheduler.lock().live_paths(); // P1 D2: guard dropped before quinn
+                    let live_now = recv_scheduler.borrow_mut().live_paths(); // P1 D2: guard dropped before quinn
                     for pid in live_now {
                         let _ = recv_transport.send_control_datagram(pid, ack_msg.clone());
                     }
@@ -968,7 +984,7 @@ pub(crate) async fn run_receiver(
                     // receiver's timer-driven refresh, in `[FCAUSE]`'s own
                     // vocabulary.
                     if recv_request_law || recv_rank_feedback {
-                        let pid_rq = recv_scheduler.lock().live_paths().first().copied();
+                        let pid_rq = recv_scheduler.borrow_mut().live_paths().first().copied();
                         if let Some(pid) = pid_rq {
                             let dec = &window_decoder;
                             send_repair_request!(
@@ -1046,7 +1062,7 @@ pub(crate) async fn run_receiver(
                             cum_expected: 0,
                             cum_received: 0,
                         };
-                        let live_now = recv_scheduler.lock().live_paths(); // P1 D2: guard dropped before quinn
+                        let live_now = recv_scheduler.borrow_mut().live_paths(); // P1 D2: guard dropped before quinn
                         for pid in live_now {
                             let _ = recv_transport.send_control_datagram(pid, ack_msg.clone());
                         }
@@ -1090,7 +1106,7 @@ pub(crate) async fn run_receiver(
                         cum_expected: 0,
                         cum_received: 0,
                     };
-                    let live_now = recv_scheduler.lock().live_paths(); // P1 D2: guard dropped before quinn
+                    let live_now = recv_scheduler.borrow_mut().live_paths(); // P1 D2: guard dropped before quinn
                     for pid in live_now {
                         let _ = recv_transport.send_control_datagram(pid, ack_msg.clone());
                     }
@@ -1101,9 +1117,12 @@ pub(crate) async fn run_receiver(
                 info!("receiver shutting down");
                 break;
             }
+            },
         };
-        if let Some(t0) = rdiag_t0 {
-            rdiag_idle_us += t0.elapsed().as_micros() as u64;
+        if rdiag_on {
+            if let Some(t0) = rdiag_t0 {
+                rdiag_idle_us += t0.elapsed().as_micros() as u64;
+            }
             rdiag_msgs += 1;
             if rdiag_msgs % 16 == 0 {
                 if let Some(s) = rdiag_probe.upgrade() {
@@ -1118,16 +1137,20 @@ pub(crate) async fn run_receiver(
                 let wall_us = w.as_micros() as u64;
                 let busy =
                     100.0 * (1.0 - rdiag_idle_us as f64 / wall_us.max(1) as f64);
+                // `batch_avg`: messages per wait that returned a batch (P2a:
+                // the receiver drains every queued message per wake).
                 crate::readout!(
-                    "[RDIAG] busy={:.0}% msgs={}/s q_avg={:.0} q_max={} cap={}",
+                    "[RDIAG] busy={:.0}% msgs={}/s q_avg={:.0} q_max={} cap={} batch_avg={:.1}",
                     busy,
                     rdiag_msgs * 1_000_000 / wall_us.max(1),
                     rdiag_qsum as f64 / rdiag_qn.max(1) as f64,
                     rdiag_qmax,
                     rdiag_probe.upgrade().map(|s| s.max_capacity()).unwrap_or(0),
+                    rdiag_msgs as f64 / rdiag_batches.max(1) as f64,
                 );
                 rdiag_idle_us = 0;
                 rdiag_msgs = 0;
+                rdiag_batches = 0;
                 rdiag_qsum = 0;
                 rdiag_qmax = 0;
                 rdiag_qn = 0;
@@ -1213,12 +1236,12 @@ pub(crate) async fn run_receiver(
                 }
 
                 // Touch path as keepalive (received data = path is alive)
-                recv_scheduler.lock().touch_path(path_id);
+                recv_scheduler.borrow_mut().touch_path(path_id);
 
                 // Record arrival for RTCP-style jitter calculation
                 {
                     let arrival_us = now_us();
-                    let mut sched = recv_scheduler.lock();
+                    let mut sched = recv_scheduler.borrow_mut();
                     // `[ETA]`'s reference lag, read in the borrow that is
                     // already open so the gauge costs no second acquisition:
                     // RTprop when this receiver has one, its SRTT otherwise,
@@ -1691,7 +1714,7 @@ pub(crate) async fn run_receiver(
                     // inner TCP would retransmit them.
                     if let Some(ref mut reorder) = reorder_buf {
                         let (srtt, eps_recv) = {
-                            let sched = recv_scheduler.lock();
+                            let sched = recv_scheduler.borrow_mut();
                             let srtt = sched
                                 .live_paths()
                                 .into_iter()
@@ -1956,7 +1979,7 @@ pub(crate) async fn run_receiver(
                         };
 
                         let jitter = {
-                            let sched = recv_scheduler.lock();
+                            let sched = recv_scheduler.borrow_mut();
                             sched.path(path_id)
                                 .map(|p| p.estimator.jitter_us() as u32)
                                 .unwrap_or(0)
@@ -2019,7 +2042,7 @@ pub(crate) async fn run_receiver(
                     {
                         ctld_last_report = Instant::now();
                         let mut line = String::from("[CTLD]");
-                        let live = recv_scheduler.lock().live_paths();
+                        let live = recv_scheduler.borrow_mut().live_paths();
                         for &pid in &live {
                             if let Some((rx, tx)) =
                                 recv_transport.datagram_frame_stats(pid)
@@ -2069,7 +2092,7 @@ pub(crate) async fn run_receiver(
                             let delta_fed = fed - last_pi_repairs_fed;
                             let delta_useful = useful - last_pi_repairs_useful;
                             if delta_fed > 0 {
-                                recv_fec.lock().feedback_update_window(delta_fed, delta_useful);
+                                recv_fec.borrow_mut().feedback_update_window(delta_fed, delta_useful);
                             }
                             last_pi_repairs_fed = fed;
                             last_pi_repairs_useful = useful;
@@ -2159,7 +2182,7 @@ pub(crate) async fn run_receiver(
                 };
 
                 // ADR-0003: update path loss stats with actual sent/received
-                record_incoming_loss(&mut recv_scheduler.lock(), path_id, expected, symbol_count);
+                record_incoming_loss(&mut recv_scheduler.borrow_mut(), path_id, expected, symbol_count);
 
                 // ADR-0005: send ACK as datagram (best-effort, low overhead)
                 if !suppress_legacy_ack {
@@ -2192,7 +2215,7 @@ pub(crate) async fn run_receiver(
                     path_id,
                     ctrl_msg,
                     &ControlCtx {
-                        scheduler: &recv_scheduler,
+                        scheduler: recv_scheduler,
                         transport: &recv_transport,
                         stats: &recv_stats,
                         nack_tx: recv_nack_tx.as_ref(),

@@ -382,7 +382,7 @@ pub(crate) struct DiagInputs<'a> {
 /// report takes one scheduler lock (scoped to the per-path `pp` string) and
 /// otherwise only reads atomics and transport gauges.
 pub(crate) struct DiagCtx<'a> {
-    pub scheduler: &'a Arc<crate::scheduler::SchedMutex>,
+    pub scheduler: &'a crate::scheduler::SchedCell,
     pub transport: &'a Arc<QuicTransport>,
     pub stats: &'a Arc<SharedStats>,
     pub window_ack_seq: &'a Arc<AtomicU64>,
@@ -495,7 +495,7 @@ pub(crate) fn report(
         // here, with the scheduler released; they never depended on it. The
         // block below only formats them.
         let quinn_reads: HashMap<u32, (f64, (u64, u64, u64, u64))> = {
-            let ids = scheduler.lock().all_path_ids();
+            let ids = scheduler.borrow_mut().all_path_ids();
             ids.into_iter()
                 .map(|id| {
                     let wrtt = transport
@@ -508,7 +508,7 @@ pub(crate) fn report(
                 .collect()
         };
         let (cw, fl, np, np_act, min_rtt_us, pp) = {
-            let mut sched = scheduler.lock();
+            let mut sched = scheduler.borrow_mut();
             let mut cw = 0u64;
             let mut fl = 0u64;
             let mut np = 0u64;
@@ -781,7 +781,7 @@ pub(crate) fn report(
             // the saturated case, which `active_paths()` would filter out.
             // Read-only stats; sorted for stable scraping.
             let ids: Vec<u32> = {
-                let mut v = scheduler.lock().all_path_ids();
+                let mut v = scheduler.borrow_mut().all_path_ids();
                 v.sort_unstable();
                 v
             };
@@ -994,7 +994,7 @@ pub(crate) fn report(
         // receiver's lateness only the forward leg. Both lines print
         // `sig_us=` in the same units so the pair is readable off one run.
         {
-            let mut sched = scheduler.lock();
+            let mut sched = scheduler.borrow_mut();
             sched.drain_place_bind();
             if sched.eta().is_sender_site() {
                 crate::readout!("{}", sched.eta().line());

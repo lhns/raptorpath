@@ -1,28 +1,35 @@
-//! The scheduler's mutex, with a lock-order witness (threading P1, D2).
+//! The scheduler's cell, owned by the logic actor, with the lock-order
+//! witness (threading P1, D2; P2a).
 //!
-//! **The rule.** No quinn call is made while the scheduler is held. quinn
-//! takes its per-connection mutex inside every `Connection` method and holds
-//! it across AES-GCM and `sendmsg`; a scheduler guard alive across such a call
-//! makes every other scheduler user wait for a quinn driver hold (lock
-//! nesting sched → quinn-state), and it would be a deadlock the day any quinn
-//! callback (the passthrough CC reading engine state) takes the scheduler.
+//! **Ownership (P2a).** The scheduler is not behind a mutex. [`SchedCell`]
+//! wraps an [`ActorCell`]: exactly one tokio task — the logic actor
+//! (`crate::actor`, spawned by `net::run_impl`) — ever borrows it, every
+//! borrow is checked against that owner, and a borrow never blocks. Before
+//! P2a it was `Arc<parking_lot::Mutex<Scheduler>>` (P1's `SchedMutex`),
+//! taken ≈ 6–8 times per datagram from the sender, receiver, report and
+//! control tasks on different workers.
 //!
-//! **The witness.** [`SchedMutex`] is the only way to the scheduler. Its
-//! guard, [`SchedGuard`], counts itself on a thread-local while alive
-//! (`cfg(debug_assertions)` only), and every quinn-touching seam in
-//! `transport::quic` calls [`assert_not_held`] first. A parking_lot guard is
-//! `!Send`, so it can never be held across an `.await` in a spawned task:
-//! "held on this thread" is exactly "held across this call". Release builds
-//! compile the counter and the check away (the guard is a plain wrapper).
+//! **The rule kept from P1.** No quinn call is made while the scheduler is
+//! borrowed. With one owner there is no lock nesting left to deadlock, but a
+//! borrow alive across a quinn call still holds the logic actor's state
+//! across a blocking wait on quinn's connection mutex; the witness keeps the
+//! seam honest at no release-build cost.
 //!
-//! The newtype deliberately does not `Deref` to the inner mutex: a bare
-//! `parking_lot` guard would bypass the witness.
+//! **The witness.** [`SchedGuard`] counts itself on a thread-local while
+//! alive (`cfg(debug_assertions)` only), and every quinn-touching seam in
+//! `transport::quic` calls [`assert_not_held`] first. The guard is `!Send`
+//! (it holds an `ActorGuard`), so it can never be held across an `.await`
+//! in the spawned actor: "held on this thread" is exactly "held across this
+//! call". Release builds compile the counter and the check away.
+//!
+//! The newtype deliberately does not `Deref` to the inner cell: a bare
+//! `ActorGuard` would bypass the witness.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use super::Scheduler;
+use crate::actor::{ActorCell, ActorGuard};
 
 thread_local! {
     /// Scheduler guards alive on this thread (debug builds only).
@@ -34,36 +41,40 @@ thread_local! {
 static CHECKS: AtomicU64 = AtomicU64::new(0);
 /// Seam checks that found the scheduler held (debug builds).
 static VIOLATIONS: AtomicU64 = AtomicU64::new(0);
-/// Scheduler acquisitions observed (debug builds): proves the counter is
-/// live, so a zero `VIOLATIONS` is not a dead instrument.
+/// Scheduler borrows observed (debug builds): proves the counter is live,
+/// so a zero `VIOLATIONS` is not a dead instrument.
 static ACQUIRES: AtomicU64 = AtomicU64::new(0);
 /// The first violating seam, for the failure message.
 static FIRST: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
 
-/// `parking_lot::Mutex<Scheduler>` behind the lock-order witness.
-pub struct SchedMutex(parking_lot::Mutex<Scheduler>);
+/// The scheduler, owned by the logic actor (an [`ActorCell`]), behind the
+/// lock-order witness.
+pub struct SchedCell(ActorCell<Scheduler>);
 
-/// The scheduler guard. Derefs to [`Scheduler`].
+/// The scheduler borrow. Derefs to [`Scheduler`]. `!Send`.
 pub struct SchedGuard<'a> {
-    g: parking_lot::MutexGuard<'a, Scheduler>,
+    g: ActorGuard<'a, Scheduler>,
 }
 
-impl SchedMutex {
+impl SchedCell {
     pub fn new(s: Scheduler) -> Self {
-        Self(parking_lot::Mutex::new(s))
+        Self(ActorCell::new(s))
     }
 
-    /// Acquire the scheduler.
+    /// Borrow the scheduler (the owner check and the re-borrow check are
+    /// `ActorCell::borrow_mut`'s).
     #[inline]
-    pub fn lock(&self) -> SchedGuard<'_> {
-        let g = self.0.lock();
+    #[track_caller]
+    pub fn borrow_mut(&self) -> SchedGuard<'_> {
+        let g = self.0.borrow_mut();
         Self::enter();
         SchedGuard { g }
     }
 
-    /// `parking_lot::Mutex::try_lock_for`, witnessed.
-    pub fn try_lock_for(&self, d: Duration) -> Option<SchedGuard<'_>> {
-        let g = self.0.try_lock_for(d)?;
+    /// Borrow if free, without the owner assertion: for destructors that
+    /// may run at runtime teardown off the actor's poll (`ActorCell`).
+    pub fn try_borrow_mut(&self) -> Option<SchedGuard<'_>> {
+        let g = self.0.try_borrow_mut()?;
         Self::enter();
         Some(SchedGuard { g })
     }
@@ -154,8 +165,8 @@ mod tests {
     /// guard alive on this thread panics; after the guard drops it passes.
     #[test]
     fn a_seam_check_under_a_live_guard_panics_and_passes_after_drop() {
-        let m = SchedMutex::new(Scheduler::new(Arc::new(WallClock)));
-        let g = m.lock();
+        let m = SchedCell::new(Scheduler::new(Arc::new(WallClock)));
+        let g = m.borrow_mut();
         assert_eq!(held_on_this_thread(), 1);
         let r = std::panic::catch_unwind(|| assert_not_held("unit"));
         assert!(r.is_err(), "the check must fire with the scheduler held");
@@ -163,7 +174,7 @@ mod tests {
         assert_eq!(held_on_this_thread(), 0);
         assert_not_held("unit");
         // A statement-scoped temporary is released at the `;`.
-        let _n = m.lock().live_paths().len();
+        let _n = m.borrow_mut().live_paths().len();
         assert_not_held("unit");
     }
 }

@@ -179,6 +179,11 @@ fn symbol_size_for_hint(hint: ProtocolHint) -> u16 {
 
 /// RTCP-style report interval (how often we send PathReport + Ping).
 const REPORT_INTERVAL: Duration = Duration::from_secs(2);
+/// Depth of the inbound message channel (datagram readers → the logic
+/// actor's receiver role). ADR-0011's resource bound. The receiver drains
+/// it with `recv_many` up to this same bound per wake (P2a: "drain all
+/// available"), so no second constant exists.
+pub(crate) const MSG_CHANNEL_DEPTH: usize = 4096;
 /// Maximum window size for sliding-window FEC (source symbols in encoder window).
 const MAX_WINDOW_SIZE: usize = 200;
 // Reorder-buffer defaults are supplied by `config::resolve` and reach the
@@ -775,7 +780,9 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
 
     // Shared state
     let batch_counter = Arc::new(BatchCounter::new());
-    let fec_controller = Arc::new(parking_lot::Mutex::new({
+    // Owned by the logic actor below (P2a): built here, moved into its cell
+    // there — no mutex.
+    let fec_controller = {
         let mut ctrl = FecRateController::new_with_toggles(
             config.target_tail_loss,
             config.max_fec_overhead,
@@ -792,7 +799,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         // differently.
         ctrl.set_inner_feedback(config.inner_feedback_weight);
         ctrl
-    }));
+    };
     // ADR-0013: shared monitoring stats
     let stats = Arc::new(SharedStats::new());
     for (i, _) in config.bind_addrs.iter().enumerate() {
@@ -881,7 +888,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
 
     // Channel for received messages from all paths
     // ADR-0011: larger message channel to avoid stalling under load
-    let (msg_tx, msg_rx) = mpsc::channel::<(u32, WireMessage)>(4096);
+    let (msg_tx, msg_rx) = mpsc::channel::<(u32, WireMessage)>(MSG_CHANNEL_DEPTH);
     // Dedicated channel for stream-origin control: liveness must not queue
     // behind the data flood (see spawn_receiver_for_path).
     let (ctrl_tx, ctrl_rx) = mpsc::channel::<(u32, WireMessage)>(256);
@@ -889,7 +896,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
 
     // Sender task: TUN → frame → encode → schedule → send
     let transport_arc = Arc::new(transport);
-    let scheduler_arc = Arc::new(crate::scheduler::SchedMutex::new(scheduler));
+    // The scheduler is moved into the logic actor's cell below (P2a).
 
     // ── Plain-mode Copa delivery feed ───────────────────────────────────────
     // In plain window-reliable mode WindowAcks carry RTT only (only the
@@ -1029,8 +1036,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let recv_tun_tx = tun.tx.clone();
 
     let sender_transport = transport_arc.clone();
-    let sender_scheduler = scheduler_arc.clone();
-    let sender_fec = fec_controller.clone();
     let sender_batch_counter = batch_counter.clone();
     let sender_stats = stats.clone();
 
@@ -1056,38 +1061,8 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let sender_completion_feed = config.completion_feed.clone();
     let sender_gates = gates.clone();
 
-    let sender_handle = tokio::spawn(async move {
-        run_window_sender(
-            &mut tun,
-            sender_profile_symbol_size,
-            sender_fec_backend,
-            &sender_fec,
-            &sender_batch_counter,
-            &sender_transport,
-            &sender_scheduler,
-            &sender_stats,
-            &sender_window_ack,
-            &sender_ack_wake,
-            &mut sender_nack_rx,
-            &mut sender_deficit_rx,
-            &mut sender_sack_rx,
-            &mut sender_request_rx,
-            &mut sender_shutdown_rx,
-            sender_protocol_hint,
-            sender_window_reliable,
-            sender_window_coded_only,
-            sender_window_generation,
-            sender_window_systematic,
-            sender_copa_feed,
-            sender_completion_feed,
-            sender_gates,
-        )
-        .await;
-    });
-
-    // Receiver task: receive → decode → extract packets → TUN inject
-    let recv_scheduler = scheduler_arc.clone();
-    let recv_fec = fec_controller.clone();
+    // Receiver role: receive → decode → extract packets → TUN inject. Runs
+    // in the logic actor beside the sender (P2a; see the actor below).
     let recv_fec_backend = effective_fec_backend;
     let recv_transport = transport_arc.clone();
     // Per-path: track last seen batch_seq and total symbols received for loss detection
@@ -1264,46 +1239,11 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let rdiag_probe = msg_tx.downgrade();
 
     let recv_gates = gates.clone();
-    // The receiver task (net/receiver.rs). `run_receiver` is an `async fn`,
-    // so building its future here runs none of its body — the task starts
-    // executing when the runtime polls it.
-    let receiver_handle = tokio::spawn(receiver::run_receiver(
-        recv_shutdown_rx,
-        msg_rx,
-        recv_copa_feed,
-        recv_tun_tx,
-        recv_scheduler,
-        recv_fec,
-        recv_fec_backend,
-        recv_transport,
-        recv_path_tracking,
-        recv_stats,
-        recv_symbol_size,
-        recv_window_reliable,
-        recv_window_ooo,
-        recv_win_cap,
-        recv_window_ack,
-        recv_ack_wake,
-        recv_window_generation,
-        recv_deficit_tx,
-        recv_nack_tx,
-        recv_sack_tx,
-        // Paper §7.6 arms (A)/(B): the request producer and the two
-        // resolved arm predicates. `None`/`false` on every shipped path.
-        recv_request_tx,
-        recv_request_law,
-        recv_rank_feedback,
-        reasm_bdp_on,
-        ack_merge_recv,
-        recv_diag_on,
-        rdiag_probe,
-        recv_gates,
-        config.reorder_timeout_ms,
-        config.reorder_max_size,
-        // The contract's own dial position at the receiver: the same
-        // `config` field the sender's policy reads.
-        config.protocol_hint,
-    ));
+    let recv_reorder_timeout_ms = config.reorder_timeout_ms;
+    let recv_reorder_max_size = config.reorder_max_size;
+    // The contract's own dial position at the receiver: the same `config`
+    // field the sender's policy reads.
+    let recv_protocol_hint = config.protocol_hint;
 
     // Path management command channel (for runtime add/remove via HTTP API)
     let (path_cmd_tx, path_cmd_rx) = mpsc::channel::<crate::monitor::http::PathCommand>(16);
@@ -1321,66 +1261,159 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
 
     // Path command processor: handles runtime add/remove of paths
     let cmd_transport = transport_arc.clone();
-    let cmd_scheduler = scheduler_arc.clone();
     let cmd_stats = stats.clone();
     let cmd_msg_tx = msg_tx.clone();
     let cmd_ctrl_tx = ctrl_tx.clone();
     let next_path_id = Arc::new(AtomicU64::new(config.bind_addrs.len() as u64));
     let cmd_shutdown_rx = shutdown_tx.subscribe();
-    let cmd_handle = tokio::spawn(tasks::run_path_cmd(
-        path_cmd_rx,
-        cmd_transport,
-        cmd_scheduler,
-        cmd_stats,
-        cmd_msg_tx,
-        cmd_ctrl_tx,
-        next_path_id,
-        cmd_shutdown_rx,
-    ));
 
-    // RTCP-style periodic report + keepalive task
+    // RTCP-style periodic report + keepalive
     let report_transport = transport_arc.clone();
-    let report_scheduler = scheduler_arc.clone();
     let report_stats = stats.clone();
     let report_symbol_size = symbol_size;
     let report_shutdown_rx = shutdown_tx.subscribe();
-    let report_handle = tokio::spawn(tasks::run_report(
-        report_transport,
-        report_scheduler,
-        report_stats,
-        report_symbol_size,
-        report_shutdown_rx,
-    ));
 
     // Control fast path: liveness-critical messages (PathReport, Ping,
     // Pong) are handled immediately; anything else that arrives via the
     // reliable stream is forwarded to the ordered data loop.
-    let ctrl_scheduler = scheduler_arc.clone();
     let ctrl_transport = transport_arc.clone();
     let ctrl_stats = stats.clone();
     let ctrl_forward_tx = msg_tx.clone();
     let ctrl_mstar_anchor = gates.mstar_anchor;
-    let ctrl_handle = tokio::spawn(tasks::run_control_fastpath(
-        ctrl_rx,
-        ctrl_scheduler,
-        ctrl_transport,
-        ctrl_stats,
-        ctrl_forward_tx,
-        ctrl_mstar_anchor,
-    ));
 
-    // Any task completing — even cleanly — ends the tunnel, so every arm
-    // must say which task exited and why; a silent `_ = handle => {}` arm
-    // would let a task that returns instantly shut the tunnel down with no
-    // log line.
-    tokio::select! {
-        r = sender_handle => { log_task_exit("sender", &r); r?; }
-        r = receiver_handle => { log_task_exit("receiver", &r); r?; }
-        r = report_handle => { log_task_exit("path-report", &r); r?; }
-        r = cmd_handle => { log_task_exit("path-cmd", &r); r?; }
-        r = ctrl_handle => { log_task_exit("control-fastpath", &r); r?; }
+    // ── The logic actor (threading redesign P2a, `crate::actor`) ─────────
+    //
+    // ONE task owns the `Scheduler` and the `FecRateController` (each in an
+    // `ActorCell`: no mutex, a borrow never blocks, an off-owner borrow
+    // panics) and runs, as sub-futures, every piece of logic that touches
+    // them: the window sender, the receiver role (decode → deliver → ack
+    // state; inbound WindowAck handling on the client), the 2 s report, the
+    // path-command processor and the control fast path. Before P2a these
+    // were five tasks on five wandering workers sharing the scheduler mutex
+    // (≈ 6–8 acquisitions per datagram, th2 §4). Inbound datagrams reach the
+    // receiver role as batches (`run_receiver` drains `msg_rx` with
+    // `recv_many`); an ack batch wakes the parked actor once, and the
+    // receiver → sender wake (`AckWake`) is served inside the same poll.
+    //
+    // The same structure at every path count and every (δ, ρ): the
+    // sub-future set is fixed and nothing here reads a dial.
+    let actor_handle = tokio::spawn(async move {
+        let sched_cell = crate::scheduler::SchedCell::new(scheduler);
+        let fec_cell = crate::actor::ActorCell::new(fec_controller);
+        let (sc, fc) = (&sched_cell, &fec_cell);
+        let mut set = crate::actor::ActorSet::new();
+        set.push("sender", async move {
+            run_window_sender(
+                &mut tun,
+                sender_profile_symbol_size,
+                sender_fec_backend,
+                fc,
+                &sender_batch_counter,
+                &sender_transport,
+                sc,
+                &sender_stats,
+                &sender_window_ack,
+                &sender_ack_wake,
+                &mut sender_nack_rx,
+                &mut sender_deficit_rx,
+                &mut sender_sack_rx,
+                &mut sender_request_rx,
+                &mut sender_shutdown_rx,
+                sender_protocol_hint,
+                sender_window_reliable,
+                sender_window_coded_only,
+                sender_window_generation,
+                sender_window_systematic,
+                sender_copa_feed,
+                sender_completion_feed,
+                sender_gates,
+            )
+            .await;
+        });
+        set.push(
+            "receiver",
+            receiver::run_receiver(
+                recv_shutdown_rx,
+                msg_rx,
+                recv_copa_feed,
+                recv_tun_tx,
+                sc,
+                fc,
+                recv_fec_backend,
+                recv_transport,
+                recv_path_tracking,
+                recv_stats,
+                recv_symbol_size,
+                recv_window_reliable,
+                recv_window_ooo,
+                recv_win_cap,
+                recv_window_ack,
+                recv_ack_wake,
+                recv_window_generation,
+                recv_deficit_tx,
+                recv_nack_tx,
+                recv_sack_tx,
+                // Paper §7.6 arms (A)/(B): the request producer and the two
+                // resolved arm predicates. `None`/`false` on every shipped path.
+                recv_request_tx,
+                recv_request_law,
+                recv_rank_feedback,
+                reasm_bdp_on,
+                ack_merge_recv,
+                recv_diag_on,
+                rdiag_probe,
+                recv_gates,
+                recv_reorder_timeout_ms,
+                recv_reorder_max_size,
+                recv_protocol_hint,
+            ),
+        );
+        set.push(
+            "path-report",
+            tasks::run_report(report_transport, sc, report_stats, report_symbol_size, report_shutdown_rx),
+        );
+        set.push(
+            "path-cmd",
+            tasks::run_path_cmd(
+                path_cmd_rx,
+                cmd_transport,
+                sc,
+                cmd_stats,
+                cmd_msg_tx,
+                cmd_ctrl_tx,
+                next_path_id,
+                cmd_shutdown_rx,
+            ),
+        );
+        set.push(
+            "control-fastpath",
+            tasks::run_control_fastpath(
+                ctrl_rx,
+                sc,
+                ctrl_transport,
+                ctrl_stats,
+                ctrl_forward_tx,
+                ctrl_mstar_anchor,
+            ),
+        );
+        info!(
+            subfutures = "sender receiver path-report path-cmd control-fastpath",
+            "[TOPO] logic actor: one task owns the scheduler and the FEC controller"
+        );
+        set.run().await
+    });
+
+    // Any sub-future completing — even cleanly — ends the tunnel, so the
+    // exit must say which one ended and why; a panic in any of them is the
+    // actor task's panic.
+    match actor_handle.await {
+        Ok(name) => log_task_exit(name, &Ok(())),
+        Err(e) => {
+            let r = Err(e);
+            log_task_exit("logic-actor", &r);
+            r?;
+        }
     }
-
     // Clean up routes and DNS on shutdown
     for route in &managed_routes {
         routing::remove_route(route).await;
@@ -1458,10 +1491,10 @@ async fn run_window_sender(
     tun: &mut TunInterface,
     symbol_size: u16,
     fec_backend: FecBackend,
-    fec_controller: &Arc<parking_lot::Mutex<FecRateController>>,
+    fec_controller: &crate::actor::ActorCell<FecRateController>,
     batch_counter: &BatchCounter,
     transport: &Arc<QuicTransport>,
-    scheduler: &Arc<crate::scheduler::SchedMutex>,
+    scheduler: &crate::scheduler::SchedCell,
     stats: &Arc<SharedStats>,
     window_ack_seq: &Arc<AtomicU64>,
     // Threading P1, D1: signalled once per inbound WindowAck (after its state
@@ -1897,7 +1930,7 @@ async fn run_window_sender(
     // (P1 D2: the path set is collected and the guard dropped before any
     // quinn call — no quinn call is made with the scheduler held.)
     {
-        let paths = control_broadcast_paths(&scheduler.lock());
+        let paths = control_broadcast_paths(&scheduler.borrow_mut());
         for pid in paths {
             let _ = transport.send_control_datagram(
                 pid,
@@ -2032,9 +2065,12 @@ async fn run_window_sender(
     // exactly once, `final=1`, at the clean exits below or on drop.
     // Declared before every scheduler guard of the loop, so a guard held at
     // a `return` is released before this destructor runs.
-    let eta_sched = scheduler.clone();
+    // P2a: the scheduler is the actor's cell; the destructor may run at
+    // runtime teardown off the actor's poll, so it takes the borrow only if
+    // it is free (never blocks, never asserts the owner).
+    let eta_sched = scheduler;
     let mut eta_final = eta::SenderEtaFlush::new(pol.diag_on, move || {
-        let mut s = eta_sched.try_lock_for(Duration::from_secs(1))?;
+        let mut s = eta_sched.try_borrow_mut()?;
         s.drain_place_bind();
         s.eta().final_line()
     });
@@ -2231,7 +2267,7 @@ async fn run_window_sender(
                 // it is positive feedback (deeper ⇒ more queue ⇒ deeper). The
                 // in-flight cap holds the actual RTT near RTprop, so RTprop is
                 // the self-consistent anchor (the BBR discipline).
-                let rtprop_s = channel_max_rtprop_s(&scheduler.lock());
+                let rtprop_s = channel_max_rtprop_s(&scheduler.borrow_mut());
                 let m = gen_pipe_depth(gp_rate_max, rtprop_s, pol.gen_size);
                 if m != gen_pipe_m {
                     if pol.diag_on {
@@ -2251,7 +2287,7 @@ async fn run_window_sender(
             let dnow = now_us();
             if dnow.saturating_sub(dyn_infl_refresh_us) >= 5_000 {
                 dyn_infl_refresh_us = dnow;
-                let bdp: f64 = channel_bdp_anchor_sum(&scheduler.lock());
+                let bdp: f64 = channel_bdp_anchor_sum(&scheduler.borrow_mut());
                 if bdp > 0.0 {
                     dyn_infl_cap = ((pol.infl_bdp_gain * bdp).ceil() as u64).max(64);
                 }
@@ -2293,7 +2329,7 @@ async fn run_window_sender(
         let cwnd_brake = pol.composed_cap || pol.late_brake;
         let brake_armed = eff_infl_cap > 0 || cwnd_brake;
         let (pipe_infl, percap_full): (u64, bool) = if brake_armed {
-            let mut sched = scheduler.lock();
+            let mut sched = scheduler.borrow_mut();
             let mut infl = 0u64;
             let mut per_path: Vec<(u64, u64)> = Vec::new();
             let ids = channel_paths(&sched);
@@ -2627,7 +2663,7 @@ async fn run_window_sender(
                 // burst guard, and as an aggregate clamp it would cap a
                 // two-path intake at one path's worth.
                 let (rate, n_live) = {
-                    let sched = scheduler.lock();
+                    let sched = scheduler.borrow_mut();
                     let mut r = 0.0f64;
                     let mut n = 0usize;
                     for (_, p) in sched.live_paths_iter() {
@@ -2675,7 +2711,7 @@ async fn run_window_sender(
                     .map_or(send_us, |&(r, _)| r.max(send_us))
                     .max(last_tail_sweep_us);
                 let (srtt_us, jitter_us, sigma_us) = {
-                    let sched = scheduler.lock();
+                    let sched = scheduler.borrow_mut();
                     // Three passes over the same path set (no per-iteration
                     // `Vec`s: this block runs on every loop iteration).
                     let paths = || recovery_clock_paths_iter(&sched).map(|(_, p)| p);
@@ -2814,7 +2850,7 @@ async fn run_window_sender(
                         // Read here, after the `select!` await: this is the one
                         // phase whose value would be stale under a loop-top
                         // snapshot (see the note at the top of the loop).
-                        let srtt_us = channel_max_srtt_us(&scheduler.lock()).unwrap_or(50_000);
+                        let srtt_us = channel_max_srtt_us(&scheduler.borrow_mut()).unwrap_or(50_000);
                         ((srtt_us as f64) * pol.react_cap_cfg).max(1_000.0) as u64
                     } else {
                         0
@@ -2920,7 +2956,7 @@ async fn run_window_sender(
                     }
                 }
                 // Send Shutdown on all paths (P1 D2: guard dropped first).
-                let paths = control_broadcast_paths(&scheduler.lock());
+                let paths = control_broadcast_paths(&scheduler.borrow_mut());
                 for pid in paths {
                     let _ = transport.send_control_datagram(pid, ControlMessage::Shutdown);
                 }
@@ -3127,7 +3163,7 @@ async fn run_window_sender(
         if now_repair_us.saturating_sub(last_budget_refresh_us) >= NACK_REPAIR_COOLDOWN_US {
             last_budget_refresh_us = now_repair_us;
             // Update congestion state from scheduler
-            let (current_loss, current_rtt) = nack_congestion_inputs(&scheduler.lock());
+            let (current_loss, current_rtt) = nack_congestion_inputs(&scheduler.borrow_mut());
             nack_congestion.update(current_loss, current_rtt);
             // Idle-triggered recovery: if no new source symbol has been sent
             // for > 2×SRTT, the sender is idle-except-for-recovery — no
@@ -3158,8 +3194,8 @@ async fn run_window_sender(
 
             // ADR-0050: compute NACK budget from BudgetAllocator
             cached_nack_budget = {
-                let ctrl = fec_controller.lock();
-                let sched = scheduler.lock();
+                let ctrl = fec_controller.borrow_mut();
+                let sched = scheduler.borrow_mut();
                 let worst_est = worst_eps_estimator(&sched);
                 match worst_est {
                     Some(est) => {
@@ -3297,7 +3333,7 @@ async fn run_window_sender(
                             .collect(),
                     };
                     let path = {
-                        let sched = scheduler.lock();
+                        let sched = scheduler.borrow_mut();
                         sched
                             .place_symbol(true, &covered)
                             .unwrap_or(st.last_source_path)
@@ -3317,7 +3353,7 @@ async fn run_window_sender(
                     // bypass channels are the exception, not the rule, and a
                     // new channel does not inherit an exception).
                     {
-                        let mut sched = scheduler.lock();
+                        let mut sched = scheduler.borrow_mut();
                         if let Some(p) = sched.path_mut(path) {
                             p.charge_in_flight(1);
                             p.consume_pace_tokens(1);
@@ -3345,7 +3381,7 @@ async fn run_window_sender(
                         hold_echo.on_retx(seq, now_r, path);
                         if let Some(feed) = copa_feed.as_ref() {
                             feed.on_sent(seq, path);
-                            let mut sched = scheduler.lock();
+                            let mut sched = scheduler.borrow_mut();
                             if let Some(p) = sched.path_mut(path) {
                                 p.on_src_sent(seq, false);
                             }

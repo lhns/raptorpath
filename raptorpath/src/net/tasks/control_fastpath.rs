@@ -22,7 +22,7 @@ use crate::transport::{ControlMessage, QuicTransport, WireMessage};
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_control_fastpath(
     mut ctrl_rx: mpsc::Receiver<(u32, WireMessage)>,
-    ctrl_scheduler: Arc<crate::scheduler::SchedMutex>,
+    ctrl_scheduler: &crate::scheduler::SchedCell,
     ctrl_transport: Arc<QuicTransport>,
     ctrl_stats: Arc<SharedStats>,
     ctrl_forward_tx: mpsc::Sender<(u32, WireMessage)>,
@@ -39,7 +39,7 @@ pub(crate) async fn run_control_fastpath(
                     path_id,
                     cm,
                     &ControlCtx {
-                        scheduler: &ctrl_scheduler,
+                        scheduler: ctrl_scheduler,
                         transport: &ctrl_transport,
                         stats: &ctrl_stats,
                         // The fast path only handles PathReport/Ping/Pong;

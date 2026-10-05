@@ -558,7 +558,7 @@ fn test_parse_cidr() {
 ///
 ///   cargo test --release -p raptorpath --lib -- --ignored --nocapture c1_attribution_lock
 ///
-/// Two OS threads share the production `Arc<crate::scheduler::SchedMutex>`
+/// Two OS threads share a scheduler mutex (P1-era `SchedMutex`; P2a removed it)
 /// at c1-class rate (24 000 delivered seqs/s, RTprop 2 ms):
 ///   - SENDER thread, 1 ms ticks: the sender loop's per-iteration lock
 ///     work (per-seq `on_src_sent` + `charge_src`/`charge_in_flight` at
@@ -608,7 +608,10 @@ fn c1_attribution_lock_blocking_bench() {
         stall: bool,
         label: &str,
     ) -> (f64, f64, [f64; 3], [f64; 3]) {
-        let scheduler = Arc::new(crate::scheduler::SchedMutex::new(Scheduler::new(Arc::new(
+        // Threading P2a removed the shared scheduler mutex (the scheduler is
+        // the logic actor's `SchedCell`); this historical bench measures the
+        // removed mechanism, so it keeps a local `parking_lot` mutex.
+        let scheduler = Arc::new(parking_lot::Mutex::new(Scheduler::new(Arc::new(
             WallClock,
         ))));
         {
@@ -5685,8 +5688,8 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&super::control_msg::ControlCtx<'_>) -> 
             .await
             .expect("loopback endpoint binds"),
     );
-    let scheduler = Arc::new(crate::scheduler::SchedMutex::new(Scheduler::new(Arc::new(WallClock))));
-    scheduler.lock().add_path(0);
+    let scheduler = crate::scheduler::SchedCell::new(Scheduler::new(Arc::new(WallClock)));
+    scheduler.borrow_mut().add_path(0);
     let stats = Arc::new(SharedStats::new());
     stats.add_path(0);
     let ctx = super::control_msg::ControlCtx {
@@ -5713,7 +5716,7 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&super::control_msg::ControlCtx<'_>) -> 
 #[tokio::test]
 async fn s10_path_report_loss_leaves_the_estimator_unchanged() {
     s10_with_ctx(|ctx| {
-        let before = s10_tx_state(&ctx.scheduler.lock().path(0).unwrap().estimator);
+        let before = s10_tx_state(&ctx.scheduler.borrow_mut().path(0).unwrap().estimator);
         super::control_msg::handle_control_message(
             0,
             ControlMessage::PathReport {
@@ -5727,7 +5730,7 @@ async fn s10_path_report_loss_leaves_the_estimator_unchanged() {
             },
             ctx,
         );
-        let after = s10_tx_state(&ctx.scheduler.lock().path(0).unwrap().estimator);
+        let after = s10_tx_state(&ctx.scheduler.borrow_mut().path(0).unwrap().estimator);
         assert_eq!(before, after, "a peer report must not feed the estimator");
         assert_eq!(
             ctx.stats.path(0).unwrap().peer_loss_rate_e6.load(Ordering::Relaxed),
@@ -5760,7 +5763,7 @@ async fn s10_per_batch_ack_carries_the_late_arrival_credit() {
                 ctx,
             );
         }
-        let s = ctx.scheduler.lock();
+        let s = ctx.scheduler.borrow_mut();
         let est = &s.path(0).unwrap().estimator;
         assert_eq!(est.cumulative_loss(), 0.0, "Σe = Σr = 16: no loss was fed");
     })
@@ -5805,8 +5808,8 @@ async fn p1_d1_a_window_ack_wakes_the_sender() {
             .await
             .expect("loopback endpoint binds"),
     );
-    let scheduler = Arc::new(crate::scheduler::SchedMutex::new(Scheduler::new(Arc::new(WallClock))));
-    scheduler.lock().add_path(0);
+    let scheduler = crate::scheduler::SchedCell::new(Scheduler::new(Arc::new(WallClock)));
+    scheduler.borrow_mut().add_path(0);
     let stats = Arc::new(SharedStats::new());
     stats.add_path(0);
     let ack = Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -6074,4 +6077,198 @@ fn t2_v8_global_numbering_is_the_artefact_the_scope_guarded_against() {
     let out = t2_feed(&order, false);
     assert_eq!((out[&0].0, out[&0].1), (128, 128));
     assert_eq!((out[&1].0, out[&1].1), (4, 4));
+}
+
+// ── Threading P2a — the logic actor ─────────────────────────────────────
+
+/// A WindowAck carrying `next_expected = n` (no SACK, no echo).
+fn p2a_window_ack(n: u64) -> WireMessage {
+    WireMessage::Control(ControlMessage::WindowAck {
+        next_expected: n,
+        received_above: 0,
+        sack_ranges: Vec::new(),
+        echo_send_timestamp_us: 0,
+        jitter_us: 0,
+        cumulative_received: 0,
+        cum_expected: 0,
+        cum_received: 0,
+    })
+}
+
+/// The actor's ack path, reduced to its two halves and run through the
+/// production pieces: an `ActorSet` owning a `SchedCell`; a "sender"
+/// sub-future parked in the paused wait (`run_window_sender`'s 1 ms poll
+/// against the `AckWake` arm); a "receiver" sub-future draining the inbound
+/// channel with `recv_many` and running the real `handle_control_message`
+/// on each message. `batch` is put on the channel once the sender is
+/// parked. Returns (which sub-future ended the set, the actor's parent
+/// wakes caused by the batch, the paused clock's advance, the published
+/// ack point, the ack counter).
+async fn p2a_actor_ack_batch(batch: Vec<WireMessage>) -> (&'static str, u64, Duration, u64, u64) {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let addr: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
+    let transport = Arc::new(
+        QuicTransport::new(&[addr], false, None)
+            .await
+            .expect("loopback endpoint binds"),
+    );
+    let stats = Arc::new(SharedStats::new());
+    stats.add_path(0);
+    let ack = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let wake = Arc::new(super::control_msg::AckWake::new());
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<(u32, WireMessage)>(MSG_CHANNEL_DEPTH);
+    let (parked_tx, parked_rx) = tokio::sync::oneshot::channel::<crate::actor::ActorStats>();
+    let t0 = tokio::time::Instant::now();
+    let actor = {
+        let (transport, stats, ack, wake) = (transport.clone(), stats.clone(), ack.clone(), wake.clone());
+        tokio::spawn(async move {
+            let sched = crate::scheduler::SchedCell::new(Scheduler::new(Arc::new(WallClock)));
+            sched.borrow_mut().add_path(0);
+            let sc = &sched;
+            let mut set = crate::actor::ActorSet::new();
+            let stats_out = set.stats();
+            let wake_s = wake.clone();
+            set.push("sender", async move {
+                let _ = parked_tx.send(stats_out);
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(1)) => {}
+                    _ = wake_s.notified() => {}
+                }
+            });
+            set.push("receiver", async move {
+                let mut buf = Vec::new();
+                loop {
+                    if rx.recv_many(&mut buf, MSG_CHANNEL_DEPTH).await == 0 {
+                        std::future::pending::<()>().await;
+                    }
+                    for (pid, msg) in buf.drain(..) {
+                        if let WireMessage::Control(cm) = msg {
+                            let ctx = super::control_msg::ControlCtx {
+                                scheduler: sc,
+                                transport: &transport,
+                                stats: &stats,
+                                nack_tx: None,
+                                peer_window_ack: Some(&ack),
+                                ack_wake: Some(&wake),
+                                deficit_tx: None,
+                                request_tx: None,
+                                sack_tx: None,
+                                copa_feed: None,
+                                mstar_anchor: true,
+                            };
+                            super::control_msg::handle_control_message(pid, cm, &ctx);
+                        }
+                    }
+                }
+            });
+            set.run().await
+        })
+    };
+    let actor_stats = parked_rx.await.expect("the sender parked");
+    let w0 = actor_stats.parent_wakes();
+    for m in batch {
+        tx.try_send((0, m)).expect("channel has room");
+    }
+    let name = actor.await.expect("actor task");
+    (
+        name,
+        actor_stats.parent_wakes() - w0,
+        tokio::time::Instant::now() - t0,
+        ack.load(Ordering::Relaxed),
+        wake.acks.load(Ordering::Relaxed),
+    )
+}
+
+/// P2a — an ack batch wakes the logic actor with ZERO timer advance. The
+/// clock is paused: the sender's 1 ms poll can only fire if the runtime goes
+/// idle and auto-advances. Three WindowAcks queued at once wake the parked
+/// actor exactly once (one parent wake for the batch), the receiver drains
+/// all three in that wake, and the sender ends its paused wait in the same
+/// actor poll — the clock has not moved. (Absolute invariants, not
+/// ordinal: the advance is 0, the wake count is 1.)
+#[tokio::test(start_paused = true)]
+async fn p2a_an_ack_batch_wakes_the_actor_with_zero_timer_advance() {
+    let (name, wakes, advance, ack, acks) =
+        p2a_actor_ack_batch(vec![p2a_window_ack(5), p2a_window_ack(6), p2a_window_ack(7)]).await;
+    assert_eq!(name, "sender", "the sender's paused wait ended");
+    assert_eq!(
+        advance,
+        Duration::ZERO,
+        "the paused clock moved: a timer, not the ack, woke the sender"
+    );
+    assert_eq!(acks, 3, "all three acks were handled");
+    assert_eq!(ack, 7, "the batch's last ack point is published");
+    assert_eq!(
+        wakes, 1,
+        "one batch, one wake of the parked actor (the receiver → sender wake rides the same poll)"
+    );
+}
+
+/// The control for the test above: the same actor fed a batch that is not
+/// an ack (a PathReport) leaves the sender parked, and the only way out is
+/// the 1 ms poll — the paused clock advances by it. So a zero advance above
+/// is the ack's doing, not an artefact of the harness.
+#[tokio::test(start_paused = true)]
+async fn p2a_control_a_non_ack_batch_leaves_the_sender_to_its_timer() {
+    let report = WireMessage::Control(ControlMessage::PathReport {
+        path_id: 0,
+        loss_rate: 0.0,
+        avg_rtt_us: 20_000,
+        throughput_bps: 0.0,
+        jitter_us: 0,
+        symbols_sent: 0,
+        symbols_received: 0,
+    });
+    let (name, _wakes, advance, _ack, acks) = p2a_actor_ack_batch(vec![report]).await;
+    assert_eq!(name, "sender");
+    assert_eq!(acks, 0);
+    assert!(
+        advance >= Duration::from_millis(1),
+        "the timer, not an ack, ended the wait: {advance:?}"
+    );
+}
+
+/// P2a — the scheduler and the FEC controller are not behind a mutex
+/// anywhere in the engine's non-test source (the compile-level half is the
+/// `ActorCell` type in every signature; this scan keeps a mutex from coming
+/// back under another name). Scans `src/` minus test files.
+#[test]
+fn p2a_no_mutex_wraps_the_scheduler_or_the_fec_controller() {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    walk(&root, &mut files);
+    let banned = [
+        ["Mutex<", "Scheduler>"].concat(),
+        ["Mutex<", "FecRateController>"].concat(),
+        ["RwLock<", "Scheduler>"].concat(),
+        ["Sched", "Mutex"].concat(),
+    ];
+    let mut hits = Vec::new();
+    for f in &files {
+        let name = f.file_name().unwrap().to_string_lossy();
+        if name == "tests.rs" || name.ends_with("_tests.rs") {
+            continue;
+        }
+        let src = std::fs::read_to_string(f).unwrap();
+        for (i, l) in src.lines().enumerate() {
+            let code = l.split("//").next().unwrap_or("");
+            for b in &banned {
+                if code.contains(b.as_str()) {
+                    hits.push(format!("{}:{}: {}", f.display(), i + 1, l.trim()));
+                }
+            }
+        }
+    }
+    assert!(files.len() > 50, "the scan found the source tree ({} files)", files.len());
+    assert!(hits.is_empty(), "a mutex wraps the actor's state again:\n{}", hits.join("\n"));
 }

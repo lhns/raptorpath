@@ -27,7 +27,7 @@
 
 pub mod clock;
 pub mod sched_lock;
-pub use sched_lock::{SchedGuard, SchedMutex};
+pub use sched_lock::{SchedCell, SchedGuard};
 pub use clock::*;
 
 // The scheduler's process-global gate resolvers live beside the gate

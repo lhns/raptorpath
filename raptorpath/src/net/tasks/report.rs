@@ -5,7 +5,7 @@
 //! the scheduler released (threading P1, D2: no quinn call under the
 //! scheduler); the rest of the per-tick scheduler work (send-rate feed,
 //! dead-path check, MTU store, in_flight expiry/decay, report build) happens
-//! inside one `report_scheduler.lock()` guard whose scope ends before the
+//! inside one `report_scheduler.borrow_mut()` guard whose scope ends before the
 //! `for (pid, report)` await loop — the report sends await on the reliable
 //! stream and must not hold the scheduler lock. Control sends are wrapped in
 //! 500 ms timeouts because this task also runs the dead-path checker and
@@ -25,7 +25,7 @@ use crate::transport::{ControlMessage, QuicTransport};
 /// RTCP-style periodic report + keepalive task.
 pub(crate) async fn run_report(
     report_transport: Arc<QuicTransport>,
-    report_scheduler: Arc<crate::scheduler::SchedMutex>,
+    report_scheduler: &crate::scheduler::SchedCell,
     report_stats: Arc<SharedStats>,
     report_symbol_size: u16,
     mut report_shutdown_rx: tokio::sync::broadcast::Receiver<()>,
@@ -47,13 +47,13 @@ pub(crate) async fn run_report(
         // so it runs with the scheduler released; the values are stored
         // under the guard below.
         let mtus: Vec<(u32, usize)> = {
-            let ids = report_scheduler.lock().all_path_ids();
+            let ids = report_scheduler.borrow_mut().all_path_ids();
             ids.into_iter()
                 .filter_map(|pid| report_transport.max_datagram_size(pid).map(|m| (pid, m)))
                 .collect()
         };
         let reports: Vec<_> = {
-        let mut sched = report_scheduler.lock();
+        let mut sched = report_scheduler.borrow_mut();
 
         // Feed the estimator a local throughput measurement — the achieved
         // send rate over the report interval. The peer's PathReport value is

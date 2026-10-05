@@ -473,7 +473,7 @@ impl SenderEta {
 ///
 /// `render` reads the gauge; the sender wires it to the scheduler (drain
 /// the placement binds, then [`SenderEta::final_line`]) under a bounded
-/// `try_lock_for`, so a destructor can lose the line but never hang
+/// `try_borrow_mut` (P2a: the actor cell, taken only when free), so a destructor can lose the line but never hang
 /// teardown.
 pub(crate) struct SenderEtaFlush<F: FnMut() -> Option<String>> {
     on: bool,

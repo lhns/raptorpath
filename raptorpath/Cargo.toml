@@ -14,6 +14,9 @@ gf256 = { path = "../gf256" }
 
 # Async runtime
 tokio = { version = "1", features = ["full"] }
+# `AtomicWaker` for the logic actor's sub-future poller (src/actor.rs).
+# Already in Cargo.lock (0.3.32, via axum/tun): nothing new is downloaded.
+futures-util = "0.3"
 
 # QUIC transport
 quinn = "0.11"

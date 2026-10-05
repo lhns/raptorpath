@@ -30,7 +30,7 @@ use crate::transport::{ControlMessage, QuicTransport};
 /// caller. For the `Option` capability handles, `None` means "the running
 /// pipeline has no such consumer".
 pub(crate) struct ControlCtx<'a> {
-    pub scheduler: &'a Arc<crate::scheduler::SchedMutex>,
+    pub scheduler: &'a crate::scheduler::SchedCell,
     pub transport: &'a Arc<QuicTransport>,
     pub stats: &'a Arc<SharedStats>,
     /// The SACK→gap producer. The batch rides with its [`super::FireCause`]
@@ -157,7 +157,7 @@ pub(crate) fn handle_control_message(path_id: u32, msg: ControlMessage, ctx: &Co
 
         ControlMessage::Ping { timestamp_us } => {
             debug!(path_id, timestamp_us, "ping received");
-            ctx.scheduler.lock().touch_path(path_id);
+            ctx.scheduler.borrow_mut().touch_path(path_id);
             let _ = ctx.transport.send_control_datagram(path_id, ControlMessage::Pong { echo_timestamp_us: timestamp_us });
         }
 
@@ -230,7 +230,7 @@ fn on_ack(
     // after it; neither depends on scheduler state.
     let wire = wire_reads(transport, path_id, true);
     let mut cc_window: Option<u64> = None;
-    let mut sched = scheduler.lock();
+    let mut sched = scheduler.borrow_mut();
     sched.touch_path(path_id);
     // `RWM_CLOCK_GAP` (ADR-0061): samples processed in a stall's
     // release-flood quarantine measured the stall, not the path — the
@@ -422,7 +422,7 @@ fn on_path_report(
 
     // Threading P1, D2: the quinn read before the guard.
     let wire = wire_reads(transport, report_path_id, false);
-    let mut sched = scheduler.lock();
+    let mut sched = scheduler.borrow_mut();
     // Touch path — this doubles as keepalive
     sched.touch_path(report_path_id);
     if let Some(path) = sched.path_mut(report_path_id) {
@@ -516,7 +516,7 @@ fn on_window_ack(
     let wire = wire_reads(transport, path_id, copa_feed.is_none());
     let mut cc_window: Option<u64> = None;
     {
-        let mut sched = scheduler.lock();
+        let mut sched = scheduler.borrow_mut();
         sched.touch_path(path_id);
         // `RWM_CLOCK_GAP`: quarantined echoes (stall release flood)
         // measured the stall — discard.

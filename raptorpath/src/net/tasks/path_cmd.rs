@@ -19,7 +19,7 @@ use crate::transport::{QuicTransport, WireMessage};
 pub(crate) async fn run_path_cmd(
     mut path_cmd_rx: mpsc::Receiver<crate::monitor::http::PathCommand>,
     cmd_transport: Arc<QuicTransport>,
-    cmd_scheduler: Arc<crate::scheduler::SchedMutex>,
+    cmd_scheduler: &crate::scheduler::SchedCell,
     cmd_stats: Arc<SharedStats>,
     cmd_msg_tx: mpsc::Sender<(u32, WireMessage)>,
     cmd_ctrl_tx: mpsc::Sender<(u32, WireMessage)>,
@@ -39,7 +39,7 @@ pub(crate) async fn run_path_cmd(
                         info!(path_id, %bind_addr, ?peer_addr, "adding path at runtime");
                         match cmd_transport.add_path(path_id, bind_addr, peer_addr).await {
                             Ok(conn) => {
-                                cmd_scheduler.lock().add_path(path_id);
+                                cmd_scheduler.borrow_mut().add_path(path_id);
                                 cmd_stats.add_path(path_id);
                                 cmd_transport.spawn_receiver_for_path(
                                     path_id,
@@ -57,7 +57,7 @@ pub(crate) async fn run_path_cmd(
                     crate::monitor::http::PathCommand::Remove { path_id } => {
                         info!(path_id, "removing path at runtime");
                         cmd_transport.remove_path(path_id);
-                        cmd_scheduler.lock().remove_path(path_id);
+                        cmd_scheduler.borrow_mut().remove_path(path_id);
                         info!(path_id, "path removed");
                     }
                 }

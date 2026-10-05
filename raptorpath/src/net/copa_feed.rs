@@ -219,7 +219,7 @@ pub(crate) fn copa_feed_attribute(
     ack_path: u32,
     next_expected: u64,
     sack_ranges: &[(u64, u64)],
-    scheduler: &Arc<crate::scheduler::SchedMutex>,
+    scheduler: &crate::scheduler::SchedCell,
     transport: &Arc<QuicTransport>,
     stats: &Arc<SharedStats>,
 ) {
@@ -228,7 +228,7 @@ pub(crate) fn copa_feed_attribute(
         return;
     }
     let now = now_us();
-    let mut sched = scheduler.lock();
+    let mut sched = scheduler.borrow_mut();
     let per_path = copa_attribute_newly(feed, ack_path, now, &newly, &mut sched);
     // Sampling-only mode (`RWM_PLAIN_RS`) stops here — the rate samples above
     // are the whole job. The cwnd dynamics keep their per-batch-Ack call
