@@ -1,5 +1,6 @@
 #!/bin/bash
-# Status §34: the on-VM waiter for the post-§32 c1 static grid (LD_PLAN=34; LDW_PLAN=36 for status §36).
+# Status §34: the on-VM waiter for the post-§32 c1 static grid (LD_PLAN=34; LDW_PLAN=36 for status §36; LDW_PLAN=38 / 40 / 43
+# for §38 / §40 / §43 -- plan 43 needs a 45 min budget at launch, which the 4 h LD_HARD below always leaves).
 # Polls every 10 min (`test -e` on both locks, no cargo/rustc) and launches
 # loopdiag_run_all.sh with a hard deadline LD_HARD = launch + 4 h; a refusal
 # before anything ran (rc 3 precondition, rc 4 lock) is retried until
