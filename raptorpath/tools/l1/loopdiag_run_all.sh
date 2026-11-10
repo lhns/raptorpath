@@ -218,7 +218,9 @@ BTO=10800
 if [ "$PLAN" = "34" ] || [ "$PLAN" = "36" ] || [ "$PLAN" = "38" ] || [ "$PLAN" = "40" ] || [ "$PLAN" = "43" ]; then
   BTO=$(( LD_HARD - $(date +%s) ))
   MINBTO=1800
-  [ "$PLAN" = "43" ] && MINBTO=2700       # status 43: not started with less than 45 min left
+  # status 43: not started with less than 45 min left. Amendment 2 (26 invocations): about 35 min expected, worst case
+  # 26 x (200 s timeout + ~15 s bring-up) = 93 min, which LD_HARD (launch + 4 h) covers; the guard is unchanged.
+  [ "$PLAN" = "43" ] && MINBTO=2700
   [ "$BTO" -ge "$MINBTO" ] || fail_all "ABORT-BUDGET ${BTO}s left before LD_HARD (need $MINBTO)"
 fi
 timeout "$BTO" sudo -n env "${BENV[@]}" LD_TAG=ld bash ./loopdiag_battery.sh

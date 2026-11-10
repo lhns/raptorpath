@@ -44,7 +44,12 @@ import stage3_parse as sp  # noqa: E402
 import storelaw_parse as sl  # noqa: E402  (regexes only)
 
 ARMS = ["MAIN", "SL", "SH"]
-for _a in ARMS:
+# Amendment 2: two reported-only start-low arms at c2 (they never enter the outcome ladder).
+EXTRA_ARMS = ["SL-B0", "SL-G12"]
+EXTRA_CELLS = ["c2-100"]
+EXTRA_ENV = {"SL-B0": ("2470", "q"), "SL-G12": ("0", "1.2")}     # (b0_us, gain) the run's echo must declare
+PRED_EXTRA = {"SL-B0": 195.0, "SL-G12": 184.0}                   # amendment 2's offline-map operating points (reported against)
+for _a in ARMS + EXTRA_ARMS:
     sp.ARM_SPEC[_a] = ("window", "Rlc", "bulk", "ACTIVE")
 
 # ── §43's constants ──────────────────────────────────────────────────────
@@ -70,24 +75,30 @@ CELL_ORDER = ["c2-100", "c1s-400"]
 BLOCKS = [("42", 1), ("7", 1), ("42", 2)]
 ARM_ROT = [["MAIN", "SL", "SH"], ["SL", "SH", "MAIN"], ["SH", "MAIN", "SL"]]
 SMOKE = [("c2-100", "SH", "42", 1), ("c1s-400", "SL", "42", 1)]
-EXPECT_ROWS = len(BLOCKS) * len(CELL_ORDER) * len(ARMS)         # 18
+EXPECT_ROWS = len(BLOCKS) * (len(CELL_ORDER) * len(ARMS) + len(EXTRA_ARMS))     # 24 (+ the 2 smoke rows = 26 invocations)
 ABORT_TOKENS = ("ABORT-LOCK", "ABORT-CRLF", "ABORT-SHA", "ABORT-BIN", "ABORT-SENTINEL-UNWRITABLE", "ABORT-SMOKE",
                 "ABORT-BUILD", "ABORT-TESTS", "ABORT-BRINGUP", "ABORT-BUDGET")
 LAW_ECHO = "oracle store law ACTIVE"
 HOLD_RE = re.compile(r"hold=H=(\d+) t_h=([\d.]+)s")
 LIST_RE = re.compile(r"L_dgps=\[([^\]]*)\]")
+B0_RE = re.compile(r"b0_us=(\S+) gain=(\S+)")
 
 
 def plan43(smoke=False):
     """[(cell, arm, seed, rep)] in run order: three blocks; the cells alternate (c2 first on even blocks); the arm order
-    rotates per block (MAIN SL SH / SL SH MAIN / SH MAIN SL)."""
+    rotates per block (MAIN SL SH / SL SH MAIN / SH MAIN SL). At c2 the two extra arms (SL-B0, SL-G12) are interleaved:
+    the five-arm list rotates by the block number, which keeps the three main arms in the rotation above."""
     if smoke:
         return list(SMOKE)
     out = []
     for b, (seed, rep) in enumerate(BLOCKS):
         cells = CELL_ORDER if b % 2 == 0 else CELL_ORDER[::-1]
         for cell in cells:
-            out += [(cell, a, seed, rep) for a in ARM_ROT[b % 3]]
+            if cell in EXTRA_CELLS:
+                five = ARMS + EXTRA_ARMS
+                out += [(cell, a, seed, rep) for a in five[b % 5:] + five[:b % 5]]
+            else:
+                out += [(cell, a, seed, rep) for a in ARM_ROT[b % 3]]
     return out
 
 
@@ -401,8 +412,14 @@ def make_row(cell, arm, seed, rep, rc, wall_s, drv, cli, srv, cotenant=0, sha=No
             hm = HOLD_RE.search(line)
             if arm == "SH" and not (hm and int(hm.group(1)) == cfg["H"] and float(hm.group(2)) == T_H):
                 p.append(f"oracle-hold={hm.groups() if hm else None} (want {cfg['H']}:{T_H})")
-            if arm == "SL" and "hold=none" not in line:
-                p.append("oracle-hold-on-SL")
+            if arm != "SH" and "hold=none" not in line:
+                p.append("oracle-hold-on-" + arm)
+    echo_line = (law_cli[-1] if law_cli else next((ln for ln in reversed(cli) if "[OCAP] sampler readout ACTIVE" in ln), None))
+    want_b0, want_gain = EXTRA_ENV.get(arm, ("0", "q"))
+    bm = B0_RE.search(echo_line) if echo_line else None
+    row["echo_b0_gain"] = list(bm.groups()) if bm else None
+    if echo_line and (not bm or bm.groups() != (want_b0, want_gain)):
+        p.append(f"echo-b0-gain={row['echo_b0_gain']} (want {[want_b0, want_gain]})")
     if row["gate_store"] != "unset":
         p.append(f"gate-store={row['gate_store']} (want unset)")
     if row["gate_diag"] != "1":
@@ -574,6 +591,30 @@ def cell_outcome(rows, cell, out=print):
             f"ask/H(hold last 2 s)={fmt(r.get('ask_over_H_hold'), 3)} brake@release={r.get('brake_release')} "
             f"RTprop 1s/10s/t_h/end={r.get('rtprop_1s')}/{r.get('rtprop_10s')}/{r.get('rtprop_th')}/{r.get('rtprop_end')} "
             f"hold-thr={fmt(r.get('hold_thr_us'), 0)}us")
+    # Amendment 2: the extra start-low arms are REPORTED ONLY (never in sl_/sh_/the ladder): R1-R10 as for SL rows,
+    # goodput and delay against the scored MAIN rows, and n_end against the offline-map point.
+    res["extra"] = {}
+    for arm in EXTRA_ARMS:
+        xr = [r for r in allr if r["arm"] == arm and scored(r)]
+        if not [r for r in allr if r["arm"] == arm]:
+            continue
+        e = {"scored": len(xr), "n_end": med([r["n_end"] for r in xr])}
+        out(f"  EXTRA {arm} (reported only): scored {len(xr)}/{len([r for r in allr if r['arm'] == arm])}")
+        for key, nm in (("n_end", "n_end"), ("s_end", "s_end"), ("floor_last", "floor"), ("pin_last", "pin"),
+                        ("wbind_last", "wbind"), ("nk_min", "nk_min"), ("nk_over_cap", "nk>8192"), ("nk_few", "nk<8"),
+                        ("tp50_last", "Tp50_last_us"), ("mbps", "mbps"), ("ax_p50_us", "A_x p50 us")):
+            out(f"  R {arm} {nm}: {[None if r.get(key) is None else round(r[key], 3) for r in xr]}")
+        for key, nm in (("brake_3", "R4 brake_us per third"), ("B_3", "R7 B per third"), ("occ_3", "R9 occupancy per third"),
+                        ("askn_3", "R8 ask/n per third")):
+            out(f"  R {arm} {nm}: {[[None if x is None else round(x, 3) for x in r[key]] for r in xr if r.get(key)]}")
+        for key, name, lower in (("mbps", "GOODPUT", False), ("ax_p50_us", "DELAY_Ax", True), ("tp50_last", "DELAY_Tp50", True)):
+            tok, diff, tol = pooled_cmp([r.get(key) for r in xr], [r.get(key) for r in mn_], lower)
+            e[name] = tok
+            out(f"  {arm} {name} vs MAIN: {tok} {'' if diff is None else f'{arm}-MAIN {diff:+.2f} vs 2sigma_pooled {tol:.2f}'}")
+        if e["n_end"]:
+            e["ln_vs_pred"] = math.log(e["n_end"] / PRED_EXTRA[arm])
+            out(f"  {arm} n_end {e['n_end']:.1f} vs the offline-map point {PRED_EXTRA[arm]:.0f}: ln ratio {e['ln_vs_pred']:+.3f} (reported)")
+        res["extra"][arm] = e
     out(f"  LABEL {cell}: {res['label']} ({res.get('why')})")
     out(f"  SPREAD {res['SPREAD']}")
     for name in ("GOODPUT", "DELAY_Ax", "DELAY_Tp50"):
@@ -585,7 +626,7 @@ def score(paths, out=print):
     rows, tokens = rows_of(paths)
     aborted = sorted({t for t in tokens if t in ABORT_TOKENS})
     out("ORACLE STORE LAW IN CLOSED LOOP (status §43) SCORE: MAIN = shipped law + sampler readout, SL = oracle from boot, "
-        "SH = oracle with the 15 s hold")
+        "SH = oracle with the 15 s hold; SL-B0 / SL-G12 = reported-only c2 start-low arms (amendment 2)")
     out(f"ROWS {len(rows)}/{EXPECT_ROWS}; ABORT-TOKENS {' '.join(aborted) or 'none'}")
     out("STATUS-TABLE (every invocation row)")
     for st in ("LIVE", "NO_DATA", "VOID-RC", "VOID-COTENANT", "VOID-ONDISK", "VOID-SAMPLER", "CONTAMINATED", "WITNESS-FAIL"):

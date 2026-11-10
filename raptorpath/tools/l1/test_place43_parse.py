@@ -48,17 +48,31 @@ else:
 
 # ── the plan ───────────────────────────────────────────────────────────────
 pl = pp.plan43()
-check("plan 43: 18 scored invocations = 3 blocks x 2 cells x 3 arms", len(pl) == 18 == pp.EXPECT_ROWS, len(pl))
-check("plan 43: n = 3 per (cell, arm)", all(sum(1 for c, a, s, r in pl if (c, a) == (cc, aa)) == 3 for cc in pp.CELL_ORDER for aa in pp.ARMS))
-check("plan 43: blocks (42,1) (7,1) (42,2)", [(s, r) for c, a, s, r in pl[::6]] == [("42", 1), ("7", 1), ("42", 2)])
-check("plan 43: cells alternate, c2 first on even blocks", [pl[0][0], pl[3][0], pl[6][0], pl[9][0], pl[12][0], pl[15][0]] ==
-      ["c2-100", "c1s-400", "c1s-400", "c2-100", "c2-100", "c1s-400"])
-check("plan 43: the arm order rotates per block: MAIN SL SH / SL SH MAIN / SH MAIN SL",
-      [a for c, a, s, r in pl[0:3]] == ["MAIN", "SL", "SH"] and [a for c, a, s, r in pl[6:9]] == ["SL", "SH", "MAIN"]
-      and [a for c, a, s, r in pl[12:15]] == ["SH", "MAIN", "SL"])
+c2p = [(a, s, r) for c, a, s, r in pl if c == "c2-100"]
+c1p = [(a, s, r) for c, a, s, r in pl if c == "c1s-400"]
+check("plan 43: 24 scored invocations = 3 blocks x (2 cells x 3 arms + 2 extra arms at c2); with the 2 smoke rows 26 invocations",
+      len(pl) == 24 == pp.EXPECT_ROWS, len(pl))
+check("plan 43: n = 3 per (cell, arm) for MAIN / SL / SH, and n = 3 for SL-B0 and SL-G12 at c2 only",
+      all(sum(1 for c, a, s, r in pl if (c, a) == (cc, aa)) == 3 for cc in pp.CELL_ORDER for aa in pp.ARMS)
+      and all(sum(1 for c, a, s, r in pl if (c, a) == ("c2-100", x)) == 3 for x in pp.EXTRA_ARMS)
+      and not any(c == "c1s-400" and a in pp.EXTRA_ARMS for c, a, s, r in pl))
+check("plan 43: the extra arms use seeds 42 / 7 / 42 (reps 1 / 1 / 2)",
+      [(s, r) for a, s, r in c2p if a == "SL-B0"] == [("42", 1), ("7", 1), ("42", 2)]
+      and [(s, r) for a, s, r in c2p if a == "SL-G12"] == [("42", 1), ("7", 1), ("42", 2)])
+check("plan 43: blocks (42,1) (7,1) (42,2), c2 holds 5 rows and c1s 3 per block",
+      [(s, r) for a, s, r in c2p[::5]] == [("42", 1), ("7", 1), ("42", 2)] and [(s, r) for a, s, r in c1p[::3]] == [("42", 1), ("7", 1), ("42", 2)])
+check("plan 43: cells alternate, c2 first on even blocks",
+      [c for c, a, s, r in pl][::1] == ["c2-100"] * 5 + ["c1s-400"] * 3 + ["c1s-400"] * 3 + ["c2-100"] * 5 + ["c2-100"] * 5 + ["c1s-400"] * 3)
+check("plan 43: the main three arms keep the original rotation (MAIN SL SH / SL SH MAIN / SH MAIN SL) at both cells",
+      all([a for a, s, r in rows_ if a in pp.ARMS] == exp for rows_, exp in
+          ((c2p[0:5], ["MAIN", "SL", "SH"]), (c2p[5:10], ["SL", "SH", "MAIN"]), (c2p[10:15], ["SH", "MAIN", "SL"]),
+           (c1p[0:3], ["MAIN", "SL", "SH"]), (c1p[3:6], ["SL", "SH", "MAIN"]), (c1p[6:9], ["SH", "MAIN", "SL"]))))
+check("plan 43: the extra arms are interleaved with them (five-arm rotation), not appended: block 1 reads SL SH SL-B0 SL-G12 MAIN",
+      [a for a, s, r in c2p[0:5]] == ["MAIN", "SL", "SH", "SL-B0", "SL-G12"] and [a for a, s, r in c2p[5:10]] == ["SL", "SH", "SL-B0", "SL-G12", "MAIN"]
+      and [a for a, s, r in c2p[10:15]] == ["SH", "SL-B0", "SL-G12", "MAIN", "SL"])
 check("plan 43: the smoke is c2 SH and c1s SL (full size)", pp.plan43(smoke=True) == [("c2-100", "SH", "42", 1), ("c1s-400", "SL", "42", 1)])
 cp = subprocess.run([sys.executable, os.path.join(HERE, "place43_parse.py"), "plan"], capture_output=True, text=True)
-check("`plan` prints the 18 `cell arm seed rep` lines", cp.stdout.splitlines() == [" ".join(map(str, r)) for r in pl])
+check("`plan` prints the 24 `cell arm seed rep` lines", cp.stdout.splitlines() == [" ".join(map(str, r)) for r in pl])
 check("the cells' constants are §43's: L, H, band, sd_pred, bytes",
       pp.CELLS["c2-100"]["L"] == 9773 and pp.CELLS["c2-100"]["H"] == 1536 and pp.CELLS["c2-100"]["band"] == (157.0, 164.0)
       and pp.CELLS["c2-100"]["sd"] == 0.08 and pp.CELLS["c2-100"]["bytes"] == 600_000_000
@@ -68,9 +82,16 @@ check("the cells' constants are §43's: L, H, band, sd_pred, bytes",
 
 bat = open(os.path.join(HERE, "loopdiag_battery.sh"), encoding="utf-8").read()
 runall = open(os.path.join(HERE, "loopdiag_run_all.sh"), encoding="utf-8").read()
-check("battery: plan 43 accepted, arms SL/SH set RWM_STORE_LAW=oracle (+ RWM_ORACLE_HOLD=<H>:15), every arm carries the L list, 18-row table",
+check("battery: plan 43 accepted, arms SL/SH set RWM_STORE_LAW=oracle (+ RWM_ORACLE_HOLD=<H>:15), every arm carries the L list, 24-row table",
       "36|38|40|43" in bat and "RWM_STORE_LAW=oracle" in bat and 'RWM_ORACLE_HOLD=$(p43_h "$cell"):15' in bat
-      and 'RWM_ORACLE_L_DGPS=$(p43_l "$cell")' in bat and "-eq 18" in bat and "P43ROW" in bat)
+      and 'RWM_ORACLE_L_DGPS=$(p43_l "$cell")' in bat and "-eq 24" in bat and "P43ROW" in bat)
+check("battery (amendment 2): SL-B0 sets RWM_ORACLE_BRAKE_OFFSET_US=2470 and SL-G12 RWM_ORACLE_GAIN=1.2 on top of the oracle law, c2-100 only; "
+      "both envs are withheld and preflighted",
+      "RWM_STORE_LAW=oracle RWM_ORACLE_BRAKE_OFFSET_US=2470" in bat and "RWM_STORE_LAW=oracle RWM_ORACLE_GAIN=1.2" in bat
+      and "-u RWM_ORACLE_GAIN -u RWM_ORACLE_BRAKE_OFFSET_US" in bat and '"RWM_ORACLE_GAIN" "RWM_ORACLE_BRAKE_OFFSET_US"' in bat
+      and bat.count('[ "$cell" = "c2-100" ]') >= 2 and "-eq 24" in bat)
+check("run_all (amendment 2): the 45 min guard is unchanged and the 26-invocation budget is stated",
+      "MINBTO=2700" in runall and "26 invocations" in runall)
 check("battery: RWM_ORACLE_* withheld before the arm env, RWM_ORACLE_DIAG=1 and the 200 s timeout on every arm, ABORT-BIN and ABORT-RC kept",
       "-u RWM_ORACLE_L_DGPS -u RWM_ORACLE_HOLD -u RWM_ORACLE_DIAG" in bat and "-u RWM_STORE_LAW" in bat
       and "RWM_ORACLE_DIAG=1 RWM_PERF_TIMEOUT_S=200" in bat and "ABORT-BIN" in bat and "ABORT-RC" in bat)
@@ -235,13 +256,15 @@ def diag(t, num, den, dgq=True):
             + (" dgq0[hand=41123 tx=41091 full=0 err=0 sp=4156391]" if dgq else "") + " p0:infl=37")
 
 
-def echo(arm, cell="c2-100", hold=None, l=None):
+def echo(arm, cell="c2-100", hold=None, l=None, b0=None, gain=None):
     cfg = pp.CELLS[cell]
+    wb0, wg = pp.EXTRA_ENV.get(arm, ("0", "q"))
+    tail = f" b0_us={wb0 if b0 is None else b0} gain={wg if gain is None else gain}"
     l = cfg["L"] if l is None else l
     h = f"H={cfg['H']} t_h=15s" if arm == "SH" and hold is None else (hold or "none")
     if arm == "MAIN":
-        return "[OCAP] sampler readout ACTIVE (RWM_ORACLE_DIAG=1, observation only): L_dgps=[%s.0] T_w=0.25s" % l
-    return f"oracle store law ACTIVE (RWM_STORE_LAW=oracle, diagnostic, never merged): L_dgps=[{l}.0] hold={h} T_w=0.25s"
+        return "[OCAP] sampler readout ACTIVE (RWM_ORACLE_DIAG=1, observation only): L_dgps=[%s.0] T_w=0.25s" % l + tail
+    return f"oracle store law ACTIVE (RWM_STORE_LAW=oracle, diagnostic, never merged): L_dgps=[{l}.0] hold={h} T_w=0.25s" + tail
 
 
 def mk(arm="SL", cell="c2-100", ns=None, seconds=60.0, dnf=False, rc=0, omit_t=None, off_by=None, route_bad=0, no_dgq=False,
@@ -398,7 +421,7 @@ if os.path.isdir(os.path.join(RAW, "p27")):
           st["pin_last"] == 1.0 and st["RUNAWAY_pin"] and not st2["RUNAWAY_pin"] and not st["OSCILLATION"] and not st2["OSCILLATION"]
           and st["s_end"] == 0.0 and st2["s_end"] == 0.0, (st["pin_last"], st2["pin_last"], st["s_end"], st2["s_end"]))
 
-# ── end to end: 18 synthetic invocations -> P43ROW ledger -> check / smoke / score ──
+# ── end to end: 24 synthetic invocations -> P43ROW ledger -> check / smoke / score ──
 import tempfile  # noqa: E402
 
 
@@ -411,8 +434,11 @@ def e2e_rows(sh_n_end_c2=160):
             rows.append(mk("SL", cell, ns=[n_sl] * 240, seconds=60.0, mbps=80.0 + k))
             rows.append(mk("SH", cell, ns=[H] * 60 + [(sh_n_end_c2 if cell == "c2-100" else n_sl)] * 180, seconds=60.0, mbps=80.0 + k,
                            per=lambda i, t: dict(rtprop=7000 if t < 10 else 60000, tmin=100000 if 13.0 < t <= 15.0 else 99999, ask=500.0)))
-    for i, r in enumerate(rows):
-        r["seed"], r["rep"] = ("42", "7", "42")[(i // 3) % 3], 1 + ((i // 3) % 3) // 2
+            if cell == "c2-100":
+                rows.append(mk("SL-B0", cell, ns=[195] * 240, seconds=60.0, mbps=88.0 + k))
+                rows.append(mk("SL-G12", cell, ns=[184] * 240, seconds=60.0, mbps=86.0 + k))
+            for r in rows[-(5 if cell == "c2-100" else 3):]:
+                r["seed"], r["rep"] = seed, (2 if k == 2 else 1)
     return rows
 
 
@@ -424,7 +450,7 @@ with tempfile.TemporaryDirectory() as td:
         for r in rows:
             f.write("P43ROW " + json.dumps(r, sort_keys=True) + "\n")
         f.write("LD-BATTERY-DONE tag=ld blocks=3 2026-11-10T00:00:00Z\n")
-    check("check43: 18 rows and LD-BATTERY-DONE -> rc 0", pp.check(lp) == 0)
+    check("check43: 24 rows and LD-BATTERY-DONE -> rc 0", pp.check(lp) == 0)
     out = []
     labs = pp.score([lp], out=out.append)
     check("score: both cells CONVERGES-ONE-POINT when SL sits in the band and every SH row returns",
@@ -449,6 +475,35 @@ with tempfile.TemporaryDirectory() as td:
     check("smoke43: a missing smoke row fails", pp.smoke(sm) == 1)
     cp = subprocess.run([sys.executable, os.path.join(HERE, "loopdiag_parse.py"), "score43", lp], capture_output=True, text=True, encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     check("loopdiag_parse.py score43 reaches the scorer (the envelope's entry point)", "VERDICT" not in cp.stdout and "DECISION CONVERGES-ONE-POINT" in cp.stdout, cp.stdout[-300:] + cp.stderr[-300:])
+
+
+# ── amendment 2: the reported-only arms SL-B0 and SL-G12 ──────────────────
+for arm in pp.EXTRA_ARMS:
+    r = mk(arm)
+    check(f"{arm}: a good row is LIVE and scored, with its declared b0 / gain in the echo", r["status"] == "LIVE" and pp.scored(r)
+          and r["echo_b0_gain"] == list(pp.EXTRA_ENV[arm]), (r["status"], r["problems"], r["echo_b0_gain"]))
+    check(f"{arm}: the echo must declare the arm's own env (b0_us=0 gain=q is void)",
+          any(p.startswith("echo-b0-gain") for p in mk(arm, echo_line=echo("SL"))["problems"]))
+check("the main arms must declare b0_us=0 gain=q: an SL row echoing the SL-B0 env is void, and so is a MAIN row",
+      any(p.startswith("echo-b0-gain") for p in mk("SL", echo_line=echo("SL", b0=2470))["problems"])
+      and any(p.startswith("echo-b0-gain") for p in mk("MAIN", echo_line=echo("MAIN", gain="1.2"))["problems"]))
+check("an SL-B0 row's hold must be none", "oracle-hold-on-SL-B0" in mk("SL-B0", echo_line=echo("SL-B0", hold="H=1536 t_h=15s"))["problems"])
+wild = [lrow("SL-B0", 2048, cell="c2-100", seed=s_, rep=i, modes=("OSCILLATION", "RUNAWAY", "COLLAPSE"), mbps=999.0, short=False) for i, s_ in enumerate("427")]     + [lrow("SL-G12", 5, cell="c2-100", seed=s_, rep=i, modes=("COLLAPSE",)) for i, s_ in enumerate("427")]
+check("extras never enter the outcome: wild SL-B0 / SL-G12 rows change neither the label nor the arms' comparisons",
+      pp.unstable_modes(wild[0]) == [] and ladder(sl3 + sh3 + mn3 + wild)["label"] == ladder(sl3 + sh3 + mn3)["label"] == "CONVERGES-ONE-POINT"
+      and ladder(sl3 + sh3 + mn3 + wild)["GOODPUT"] == ladder(sl3 + sh3 + mn3)["GOODPUT"])
+msgs = []
+ex = [lrow("SL-B0", 195, cell="c2-100", seed=s_, rep=i, mbps=88.0 + i, ax=15000 + 10 * i, tp50=15000 + 10 * i) for i, s_ in enumerate("427")]     + [lrow("SL-G12", 184, cell="c2-100", seed=s_, rep=i, mbps=70.0 + i, ax=16000 + 10 * i, tp50=16000 + 10 * i) for i, s_ in enumerate("427")]
+rx = pp.cell_outcome(sl3 + sh3 + mn3 + ex, "c2-100", out=msgs.append)
+check("reported: R1-R10 lines per extra arm, goodput and delay against the scored MAIN rows, n_end against the offline point",
+      any("EXTRA SL-B0 (reported only): scored 3/3" in m for m in msgs) and any("R SL-G12 n_end" in m for m in msgs)
+      and any("R SL-B0 R4 brake_us per third" in m for m in msgs) and rx["extra"]["SL-B0"]["GOODPUT"] == "WITHIN"
+      and rx["extra"]["SL-G12"]["GOODPUT"] == "WORSE" and rx["extra"]["SL-B0"]["DELAY_Tp50"] == "BETTER"
+      and abs(rx["extra"]["SL-B0"]["ln_vs_pred"]) < 1e-9 and abs(rx["extra"]["SL-G12"]["ln_vs_pred"]) < 1e-9, rx["extra"])
+check("  the extra rows are listed as ROW lines too, and SHORT extras are left out of the report",
+      any(m.strip().startswith("ROW c2-100 SL-B0") for m in msgs)
+      and pp.cell_outcome(sl3 + sh3 + mn3 + [dict(x, short=True) for x in ex], "c2-100", out=lambda *_: None)["extra"]["SL-B0"]["scored"] == 0)
+check("  at c1s no extra section is printed", ladder(sl3c + inert3 + mn3c, "c1s-400")["extra"] == {})
 
 print("FAILS %d" % fails)
 sys.exit(1 if fails else 0)

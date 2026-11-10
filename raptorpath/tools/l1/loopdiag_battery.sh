@@ -52,8 +52,10 @@
 #   Arms MAIN (the shipped law; RWM_ORACLE_DIAG=1 + the L list = the sampler and the counterfactual ask as a readout),
 #   SL (RWM_STORE_LAW=oracle) and SH (SL + RWM_ORACLE_HOLD=<H>:15). Cells c2-100 (600 MB, L 9773, H 1536) and c1s-400
 #   (5 GB, L 97733, H 2048): the size is this plan's, the names keep their scenario. Every arm runs RWM_GEN=0 RWM_DIAG=1
-#   RWM_ORACLE_DIAG=1 RWM_PERF_TIMEOUT_S=200; the env -u list also withholds RWM_ORACLE_*. 18 invocations (3 blocks x 2 cells x
-#   3 arms; a perf timeout is a DNF row, rc 0, not ABORT-RC); the smoke is 2 (c2-100 SH, c1s-400 SL, full size). The table is
+#   RWM_ORACLE_DIAG=1 RWM_PERF_TIMEOUT_S=200; the env -u list also withholds RWM_ORACLE_*. Amendment 2 adds two reported-only
+#   c2-100 start-low arms: SL-B0 (SL + RWM_ORACLE_BRAKE_OFFSET_US=2470) and SL-G12 (SL + RWM_ORACLE_GAIN=1.2). 24 scored
+#   invocations (3 blocks x (2 cells x 3 arms + 2 extra arms); a perf timeout is a DNF row, rc 0, not ABORT-RC) + the smoke
+#   (2: c2-100 SH, c1s-400 SL, full size) = 26 invocations, about 35 min at ~75 s each (worst case 26 x 215 s = 93 min, inside LD_HARD). The table is
 #   `place43_parse.py plan [smoke]` (`cell arm seed rep` per line); rows are parsed by place43_parse.py (P43ROW lines).
 # Launched by loopdiag_run_all.sh (the envelope, which holds both VM locks).
 set -uo pipefail
@@ -101,7 +103,7 @@ LB_LOG="$OUT"
 
 # The instruments and gates the arms need must be in the binary.
 # Plan 36 runs main's binary, which lacks both instruments: it asks only for the store override it sets.
-if [ "$PLAN" = "43" ]; then preflight_binary "$BIN" "RWM_STORE_LAW" "oracle store law ACTIVE" "RWM_ORACLE_L_DGPS" "RWM_ORACLE_HOLD" "RWM_ORACLE_DIAG"
+if [ "$PLAN" = "43" ]; then preflight_binary "$BIN" "RWM_STORE_LAW" "oracle store law ACTIVE" "RWM_ORACLE_L_DGPS" "RWM_ORACLE_HOLD" "RWM_ORACLE_DIAG" "RWM_ORACLE_GAIN" "RWM_ORACLE_BRAKE_OFFSET_US"
 elif [ "$PLAN" = "38" ]; then preflight_binary "$BIN" "RWM_STORE" "RWM_PLACE_WIRE"
 elif [ "$PLAN" = "36" ] || [ "$PLAN" = "40" ]; then preflight_binary "$BIN" "RWM_STORE"
 else preflight_binary "$BIN" "ACKDIAG" "LOOPDIAG"; fi
@@ -153,6 +155,12 @@ run_one() { # cell arm seed rep [knee|store]   (arm: MAIN|S<n>|DEF<n>|BRS<n>|PWR
         arm_env=(RWM_STORE_LAW=oracle) ;;
     SH) [ "$PLAN" = "43" ] || { echo "UNKNOWN-ARM $arm (plan 43 only)" >> "$OUT"; return 0; }
         arm_env=(RWM_STORE_LAW=oracle "RWM_ORACLE_HOLD=$(p43_h "$cell"):15") ;;
+    SL-B0) [ "$PLAN" = "43" ] || { echo "UNKNOWN-ARM $arm (plan 43 only)" >> "$OUT"; return 0; }
+        [ "$cell" = "c2-100" ] || { echo "UNKNOWN-ARM $arm at $cell (c2-100 only)" >> "$OUT"; return 0; }
+        arm_env=(RWM_STORE_LAW=oracle RWM_ORACLE_BRAKE_OFFSET_US=2470) ;;
+    SL-G12) [ "$PLAN" = "43" ] || { echo "UNKNOWN-ARM $arm (plan 43 only)" >> "$OUT"; return 0; }
+        [ "$cell" = "c2-100" ] || { echo "UNKNOWN-ARM $arm at $cell (c2-100 only)" >> "$OUT"; return 0; }
+        arm_env=(RWM_STORE_LAW=oracle RWM_ORACLE_GAIN=1.2) ;;
     PWR) arm_env=(RWM_STORE_LAW=power) ;;
     KNEE) [[ "$knee" =~ ^[0-9]+$ ]] || { echo "UNKNOWN-KNEE $cell '$knee'" >> "$OUT"; return 0; }
           arm_env=(RWM_STORE="$knee") ;;
@@ -187,7 +195,7 @@ run_one() { # cell arm seed rep [knee|store]   (arm: MAIN|S<n>|DEF<n>|BRS<n>|PWR
     env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
         -u RWM_RTOBS -u RWM_ACKDIAG -u RWM_LOOPDIAG -u RWM_IO_RT -u RWM_STORE_PATHS \
         -u RWM_PLAIN_RS -u RWM_HONEST_CAP -u RWM_STORE -u RWM_QUIC_CC -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD \
-        -u RWM_ORACLE_L_DGPS -u RWM_ORACLE_HOLD -u RWM_ORACLE_DIAG \
+        -u RWM_ORACLE_L_DGPS -u RWM_ORACLE_HOLD -u RWM_ORACLE_DIAG -u RWM_ORACLE_GAIN -u RWM_ORACLE_BRAKE_OFFSET_US \
         "${arm_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" \
         SEED="$seed" RWM_GEN=0 RWM_DIAG=1 "${INSTR_ENV[@]}" \
         RWM_C_PIPELINE=window RWM_BIN="$BIN" \
@@ -410,7 +418,7 @@ plan43() { # smoke -> the whole plan (0), or the two smoke rows (1)
     [ "${#tbl[@]}" -eq 2 ] || { echo "ABORT-PLAN43 smoke table has ${#tbl[@]} rows" >> "$OUT"; exit 3; }
   else
     mapfile -t tbl < <(python3 ./place43_parse.py plan)
-    [ "${#tbl[@]}" -eq 18 ] || { echo "ABORT-PLAN43 table has ${#tbl[@]} rows (18)" >> "$OUT"; exit 3; }
+    [ "${#tbl[@]}" -eq 24 ] || { echo "ABORT-PLAN43 table has ${#tbl[@]} rows (24)" >> "$OUT"; exit 3; }
   fi
   for line in "${tbl[@]}"; do
     read -r cell arm seed rep <<< "$line"
