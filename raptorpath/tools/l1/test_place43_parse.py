@@ -125,14 +125,9 @@ rsh = dict(rsl, arm="SH")
 check("RUNAWAY is SL only: a pinned SH row is evidence for BISTABLE, not RUNAWAY", pp.unstable_modes(rsl) == ["RUNAWAY"] and pp.unstable_modes(rsh) == [])
 check("MAIN rows are never UNSTABLE (only ORACLE rows)", pp.unstable_modes(dict(rsl, arm="MAIN", COLLAPSE=True)) == [])
 r = pp.readouts([W(1.0 + i * .25, 10, floor=1.0) for i in range(80)], "SL", "c2-100")
-check("COLLAPSE: floor >= 0.25 over the last third", r["COLLAPSE"] and r["floor_last"] == 1.0)
-r = pp.readouts([W(1.0 + i * .25, 300, floor=(1.0 if i < 20 else 0.0)) for i in range(80)], "SL", "c2-100")
-check("COLLAPSE: a floor bind in the first quarter only is not a collapse", not r["COLLAPSE"] and r["floor_all"] == 0.25)
-# a DNF row: floor >= 0.25 over its windows after 5 s
-dn = [W(1.0 + i * .25, 300, floor=(1.0 if (1.0 + i * .25) >= 5.0 and i % 2 == 0 else 0.0)) for i in range(80)]
-dn[-30:] = [W(w.t, 300, floor=0.0) for w in dn[-30:]]       # the last third is clean
-check("COLLAPSE on a DNF row uses its windows after 5 s", pp.readouts(dn, "SL", "c2-100", dnf=True)["COLLAPSE"]
-      and not pp.readouts(dn, "SL", "c2-100", dnf=False)["COLLAPSE"])
+check("COLLAPSE (amendment 2): the floor clause is struck: a floor bind alone is not a collapse", not r["COLLAPSE"] and r["floor_last"] == 1.0)
+check("COLLAPSE (amendment 2): a DNF row is COLLAPSE, whatever its floor reads",
+      pp.readouts(series([300] * 80), "SL", "c2-100", dnf=True)["COLLAPSE"] and not pp.readouts(series([300] * 80), "SL", "c2-100", dnf=False)["COLLAPSE"])
 # R5/R6/R10
 ws = [W(1.0 + i * .25, 300, n_k=(9000 if i % 2 else 5), wbind=(1 if i < 8 else 0)) for i in range(40)]
 r = pp.readouts(ws, "SL", "c2-100")
@@ -350,6 +345,15 @@ check("ladder: a pinned SH row alone is BISTABLE evidence, not RUNAWAY; a pinned
       ladder(sl3 + sh_pin[:2] + [sh3[0]] + mn3)["label"] == "BISTABLE"
       and ladder([lrow("SL", 2048, modes=("RUNAWAY",))] + sl3[1:] + sh3 + mn3)["label"] == "UNSTABLE")
 check("ladder: COLLAPSE on an SH row is UNSTABLE", ladder(sl3 + [lrow("SH", 10, modes=("COLLAPSE",))] + sh3[1:] + mn3)["label"] == "UNSTABLE")
+inert3 = [lrow("SH", 650, cell="c1s-400", hold="HOLD-INERT", seed=s) for s in "427"]
+sl3c = [lrow("SL", 650, cell="c1s-400", seed=s, rep=i) for i, s in enumerate("427")]
+mn3c = [lrow("MAIN", 2000, cell="c1s-400", seed=s, rep=i) for i, s in enumerate("427")]
+rc = ladder(sl3c + inert3 + mn3c, "c1s-400")
+check("amendment 2: at c1s, SL rows carry the cell when its SH rows read HOLD-INERT (SL-ONLY note, no bistability test)",
+      rc["label"] == "CONVERGES-ONE-POINT" and rc["sl_only"] and "SH cannot test bistability" in rc["why"], rc)
+check("  not at c2 (INERT SH rows there stay UNSCOREABLE), and not with one INERT row",
+      ladder([lrow("SL", 160, seed=s) for s in "427"] + [lrow("SH", 160, hold="HOLD-INERT", seed=s) for s in "427"] + mn3)["label"] == "UNSCOREABLE"
+      and ladder(sl3c + inert3[:1] + mn3c, "c1s-400")["label"] == "UNSCOREABLE")
 check("ladder: UNSCOREABLE with one scored SL row, or one scored SH row",
       ladder(sl3[:1] + sh3 + mn3)["label"] == "UNSCOREABLE" and ladder(sl3 + sh3[:1] + mn3)["label"] == "UNSCOREABLE")
 check("ladder: SHORT rows are left out of the outcome (two of three SL SHORT -> UNSCOREABLE)",

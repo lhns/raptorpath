@@ -26,6 +26,8 @@ Interpretations the spec leaves open (listed in the harness report; none changes
   * RTprop(t) is the `rtprop_us` of the last window with window time <= t (RTprop(1 s): the first window with t >= 1 s);
     "the hold's last 2 s" = windows with t_h-2 < t <= t_h.
   * the "third"s of R4 / R7 / R8 / R9 are the row's time tertiles (t < t_last/3, < 2t_last/3, the rest).
+  * amendment 2: COLLAPSE is the DNF row only (the floor clause is struck: the law cannot reach the floor after Copa's first sample);
+    at c1s with >= 2 HOLD-INERT SH rows the scored SL rows carry the cell (label note `SL-ONLY`, SH cannot test bistability).
   * DNF: perf prints `dnf` in the run JSON and exits 0, so rc 0 with `dnf` is a DNF row; any rc != 0 is VOID-RC
     (the battery's ABORT-RC), as before.
 """
@@ -51,7 +53,7 @@ WARM_S = 1.0                 # windows with t >= 1 s are scored
 T_H = 15.0                   # the hold's end, s
 K = 2.0                      # |ln| tolerance in sd_pred units (RETURNED, d(n))
 OSC_MULT = 3.0               # OSCILLATION: s_end > 3 sd_pred
-BIND_MIN = 0.25              # COLLAPSE / RUNAWAY: floor / pin >= 0.25
+BIND_MIN = 0.25              # RUNAWAY: pin >= 0.25
 MIN_SCORED = 2               # scored rows per arm for an outcome
 SHORT_S = 30.0               # SL / MAIN under 30 s; SH under T_H + 30
 CONSEC = 4                   # t_ret: 4 consecutive windows
@@ -59,7 +61,6 @@ LOOPDIAG_CAP = 8192          # what the [LOOPDIAG] cap would have cut
 FEW = 8                      # R10: windows with fewer than 8 samples
 FLOOR_N = 10
 KNEE = 2048
-WBIND_AFTER_S = 5.0          # COLLAPSE on a DNF row: windows after 5 s
 ROUTE_MIN = 0.99             # routing witness: win= denominator == [OCAP] n on >= 99 % of ticks
 CELLS = {
     "c2-100": {"L": 9773, "H": 1536, "band": (157.0, 164.0), "sd": 0.08, "bytes": 600_000_000, "nleg": 1},
@@ -259,7 +260,6 @@ def readouts(wins, arm, cell, dnf=False):
     fr = lambda ws, k: mean([getattr(w, k) for w in ws])  # noqa: E731
     for k in ("floor", "pin", "hold", "wbind"):
         r[f"{k}_all"], r[f"{k}_last"] = fr(W, k), fr(third, k)
-    r["floor_after5"] = fr([w for w in W if w.t >= WBIND_AFTER_S], "floor")
     nk = [w.n_k for w in W if w.n_k is not None]
     nk3 = [w.n_k for w in third if w.n_k is not None]
     r["nk_min"], r["nk_med"], r["nk_max"] = (min(nk), med(nk), max(nk)) if nk else (None, None, None)
@@ -276,7 +276,8 @@ def readouts(wins, arm, cell, dnf=False):
     r["rtprop_10s"], r["rtprop_end"] = rtprop_at(W, 10.0), rtprop_at(W, tl)
     r["series"] = [[w.t, w.n] for w in W]
     # label inputs (UNSTABLE modes)
-    r["COLLAPSE"] = bool((r["floor_last"] or 0) >= BIND_MIN or (dnf and (r["floor_after5"] or 0) >= BIND_MIN))
+    # Amendment 2: the floor clause is struck (the law cannot reach the floor once Copa has a sample); COLLAPSE is the DNF row.
+    r["COLLAPSE"] = bool(dnf)
     r["OSCILLATION"] = bool(r["s_end"] is not None and r["s_end"] > OSC_MULT * cfg["sd"])
     r["RUNAWAY_pin"] = bool((r["pin_last"] or 0) >= BIND_MIN)          # RUNAWAY iff SL
     if arm == "SH":
@@ -514,7 +515,11 @@ def cell_outcome(rows, cell, out=print):
     n_sl = med([r["n_end"] for r in sl_]) if sl_ else None
     res["n_SL"] = n_sl
     # 1 UNSCOREABLE
-    if len(sl_) < MIN_SCORED or len(sh_) < MIN_SCORED:
+    # Amendment 2: at c1s the start-low rows carry the cell when its SH rows read HOLD-INERT (>= 2 of them): SH cannot test bistability there.
+    inert = [r for r in allr if r["arm"] == "SH" and r["status"] == "LIVE" and not r.get("short") and r.get("hold_state") == "HOLD-INERT"]
+    carry = cell == "c1s-400" and len(sl_) >= MIN_SCORED and len(sh_) < MIN_SCORED and len(inert) >= MIN_SCORED
+    res["sl_only"] = carry
+    if len(sl_) < MIN_SCORED or (len(sh_) < MIN_SCORED and not carry):
         res["label"] = "UNSCOREABLE"
         res["why"] = f"scored SL {len(sl_)}, scored SH {len(sh_)} (need {MIN_SCORED} each)"
     else:
@@ -542,6 +547,8 @@ def cell_outcome(rows, cell, out=print):
                     res["label"], res["why"] = "CONVERGES-ONE-POINT", f"n_SL {n_sl:.1f} d={d:.3f} <= {K * cfg['sd']:.3f}"
                 else:
                     res["label"], res["why"] = "ONE-POINT-OFF-PREDICTION", f"n_SL {n_sl:.1f} d={d:.3f} > {K * cfg['sd']:.3f}"
+        if carry:
+            res["why"] += f" [SL-ONLY: {len(inert)} SH rows HOLD-INERT; SH cannot test bistability at {cell}]"
     # reported beside the label
     s_end = med([r["s_end"] for r in sl_])
     if s_end is None:
