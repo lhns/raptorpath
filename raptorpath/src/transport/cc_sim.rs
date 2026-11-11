@@ -30,7 +30,7 @@ use quinn_proto::{
     ServerConfig,
 };
 
-use super::bbr_rs::{BbrRs, BbrRsConfig, Qcc};
+use super::bbr_rs::{qcc_of, BbrRs, BbrRsConfig, Qcc};
 use super::quic::QuicTransport;
 
 const TICK: Duration = Duration::from_micros(50);
@@ -230,6 +230,8 @@ struct Sc {
     stale: Option<(Duration, Duration, usize)>,
     /// End the run this long after the first ProbeRtt exit (`dur` is the cap).
     stop_after_probe_rtt: Option<Duration>,
+    /// Poll grid of both endpoints (`TICK` = RECV_TIME_BOUND, 50 us).
+    tick: Duration,
     cc: Cc,
 }
 
@@ -259,6 +261,8 @@ struct Run {
     quinn_state: Vec<(Duration, String)>,
     /// quinn's whole Bbr Debug at the end of the run (evidence for the pins).
     quinn_final_dbg: String,
+    /// quinn's whole Bbr Debug every 10 ms (characterisation dump).
+    quinn_dbgs: Vec<(Duration, String)>,
     stale_events: usize,
     /// ACK-bearing datagrams that arrived after a stale stamp and whose
     /// stamp-based sample reads below the true RTT floor and above 0.
@@ -272,6 +276,11 @@ struct Run {
     /// First ProbeRtt entry / exit (sampled at 1 ms).
     r_enter: Option<Duration>,
     r_exit: Option<Duration>,
+    /// Host cost (ns) of one `[QCC]` read (`congestion_state()` clone + gauge),
+    /// taken every 1 ms mid-run on the loaded connection.
+    qcc_ns: Vec<u64>,
+    /// The sampler's outstanding-record count (what the clone copies), every 10 ms.
+    tracked: Vec<usize>,
 }
 
 fn parse_dur(s: &str) -> Duration {
@@ -338,7 +347,7 @@ fn run(sc: &Sc) -> Run {
 
     let mut k: u64 = 0;
     loop {
-        let tau = TICK * k as u32;
+        let tau = sc.tick * k as u32;
         k += 1;
         if tau > sc.dur {
             break;
@@ -416,7 +425,7 @@ fn run(sc: &Sc) -> Run {
                             break;
                         }
                     }
-                } else if k % 20 == 0 {
+                } else if (tau + sc.tick).as_nanos() % MS.as_nanos() == 0 {
                     credit += sc.supply * MS.as_secs_f64();
                     while credit >= max as f64 {
                         credit -= max as f64;
@@ -442,14 +451,22 @@ fn run(sc: &Sc) -> Run {
             let conn = client.conn.as_ref().unwrap();
             let w = conn.stats().path.cwnd;
             let qcc = match sc.cc {
-                Cc::BbrRs => conn
-                    .congestion_state()
-                    .clone_box()
-                    .into_any()
-                    .downcast::<BbrRs>()
-                    .ok()
-                    .map(|b| b.qcc()),
-                Cc::QuinnBbr => None,
+                Cc::BbrRs => {
+                    // the engine's `[QCC]` read, timed: clone + downcast + gauge
+                    let t0 = std::time::Instant::now();
+                    let q = qcc_of(conn.congestion_state().clone_box());
+                    r.qcc_ns.push(t0.elapsed().as_nanos() as u64);
+                    if tau.as_nanos() % (10 * MS).as_nanos() == 0 {
+                        let b = conn.congestion_state().clone_box().into_any().downcast::<BbrRs>().unwrap();
+                        r.tracked.push(b.tracked_records());
+                    }
+                    q
+                }
+                Cc::QuinnBbr => {
+                    // another controller: the engine prints no [QCC] for it
+                    assert!(qcc_of(conn.congestion_state().clone_box()).is_none());
+                    None
+                }
             };
             if let Some(q) = &qcc {
                 if !r.modes.contains(q.mode) {
@@ -467,6 +484,7 @@ fn run(sc: &Sc) -> Run {
                 let b = conn.congestion_state().clone_box().into_any().downcast::<Bbr>().unwrap();
                 let dbg = format!("{:?}", *b);
                 r.quinn_min_rtt.push((tau, quinn_bbr_min_rtt(&dbg)));
+                r.quinn_dbgs.push((tau, dbg.clone()));
                 r.quinn_state.push((tau, format!("{} full={}", dbg_field(&dbg, "mode: "), dbg_field(&dbg, "is_at_full_bandwidth: "))));
             }
         }
@@ -485,6 +503,11 @@ const C1_RATE: f64 = 125_000_000.0; // 1 Gbit/s
 const BDP_TRUE: u64 = 250_000; // 1 Gbit/s x 2 ms
 
 fn c1(cc: Cc, stale: bool) -> Sc {
+    c1_ph(cc, stale, 1_200_500)
+}
+
+/// The c1 scenario with the first stale event at `t0_us` (phase sweep).
+fn c1_ph(cc: Cc, stale: bool, t0_us: u64) -> Sc {
     Sc {
         rate: C1_RATE,
         limit: 1000,
@@ -494,8 +517,9 @@ fn c1(cc: Cc, stale: bool) -> Sc {
         bulk_until: Duration::from_secs(1),
         supply: 0.9 * C1_RATE,
         loss_burst: Some((Duration::from_millis(1800), 28)),
-        stale: stale.then(|| (Duration::from_micros(1_200_500), Duration::from_millis(100), 18)),
+        stale: stale.then(|| (Duration::from_micros(t0_us), Duration::from_millis(100), 18)),
         stop_after_probe_rtt: None,
+        tick: TICK,
         cc,
     }
 }
@@ -544,7 +568,7 @@ fn bbr_rs_holds_the_pipe_after_a_loss_burst_under_stale_stamps() {
     let share = share_below(r, a, b, BDP_TRUE);
     let min = min_w(r, a, b);
     let m = r.samples.iter().filter(|s| s.t >= a).map(|s| s.qcc.unwrap().rt_us).min().unwrap();
-    eprintln!(
+    println!(
         "[cc_sim t1] share(W<BDP)={share:.4} minW={min} modes={} min m̂={m}us witness={} tail_drops={}",
         r.modes, r.witness, r.tail_drops
     );
@@ -584,20 +608,30 @@ fn bbr_rs_min_rtt_follows_a_path_rtt_rise() {
         loss_burst: None,
         stale: None,
         stop_after_probe_rtt: None,
+        tick: TICK,
         cc: Cc::BbrRs,
     };
     let r = run(&sc);
     let at = |t: Duration| r.samples.iter().find(|s| s.t >= t).unwrap();
     let m = at(Duration::from_millis(12_500)).qcc.unwrap().rt_us;
     let share = share_below(&r, Duration::from_secs(13), Duration::from_secs(14), 50_000);
-    eprintln!("[cc_sim t3] m̂(12.5s)={m}us share(W<50kB)[13,14]={share:.4} modes={}", r.modes);
+    println!("[cc_sim t3] m̂(12.5s)={m}us share(W<50kB)[13,14]={share:.4} modes={}", r.modes);
     assert!(m >= 36_000, "m̂ = {m} us at 12.5 s, expected >= 36 ms after the RTT rise to 40 ms");
     assert_eq!(share, 0.0, "W < 50 kB at some sample in [13, 14] s");
 }
 
 /// Status §48 test 4: pins quinn's own BBR defect (if a quinn bump turns it
 /// red, ask again).
+///
+/// STOP-NOT-REPRODUCED (status §48 gate rule): the mechanism is realised
+/// (witness > 0; test 5 green: quinn's `min_rtt` latches at 550 us on a 2.1 ms
+/// path) but quinn's window does not collapse in this simulator. Its bandwidth
+/// filter reads 26 MB/s (0.2 x the link), so its ack-aggregation term grows
+/// without bound against that low model (max ack height 253 MB) and the
+/// window stays at 253 MB, far above the BDP. Ignored until the user rules;
+/// run with `--ignored` to see the failure and the dumped state.
 #[test]
+#[ignore = "STOP-NOT-REPRODUCED: quinn's window does not collapse in the simulator (ack-height term)"]
 fn quinn_bbr_window_collapses_under_stale_stamps() {
     let r = c1_run(Cc::QuinnBbr, true);
     assert_c1_witnesses(r);
@@ -607,7 +641,7 @@ fn quinn_bbr_window_collapses_under_stale_stamps() {
     let share_no_stale = share_below(base, a, b, BDP_TRUE);
     let last = r.quinn_min_rtt.last().unwrap();
     let last_no = base.quinn_min_rtt.last().unwrap();
-    eprintln!(
+    println!(
         "[cc_sim t4] quinn share(W<BDP): stale={share:.4} no-stale={share_no_stale:.4}; \
          latched min_rtt: stale={:?} no-stale={:?}; minW stale={} no-stale={}
   quinn state (stale run) at 0.5/1.0/1.2/2.0/3.0 s: {:?}
@@ -662,6 +696,7 @@ fn bbr_rs_c2_jitter_keeps_bhat_at_the_link_rate_across_probe_rtt() {
         loss_burst: None,
         stale: None,
         stop_after_probe_rtt: Some(Duration::from_secs(3)),
+        tick: TICK,
         cc: Cc::BbrRs,
     };
     let r = run(&sc);
@@ -693,7 +728,7 @@ fn bbr_rs_c2_jitter_keeps_bhat_at_the_link_rate_across_probe_rtt() {
     let (pre_lo, pre_med) = bw(Duration::from_secs(3), enter);
     let (in_lo, _) = bw(enter, exit);
     let (post_lo, post_med) = bw(exit + s1, end + MS);
-    eprintln!(
+    println!(
         "[cc_sim c2-jitter] ProbeRtt {enter:?}..{exit:?}; run end {end:?}; modes={}; tail_drops={}
            b̂/L: pre[3s,enter) min/med={:.3}/{:.3}; at enter-1ms={:.3}; in ProbeRtt min={:.3};          at exit={:.3}, +1s={:.3}, +2s={:.3}, +3s={:.3}; post[exit+1s,end) min/med={:.3}/{:.3}
            m̂(us): enter-1ms={} in-ProbeRtt={} exit+3s={}; sr(us) exit+3s={}",
@@ -722,4 +757,261 @@ impl Run {
     fn dur_hint(&self) -> Duration {
         self.samples.last().map_or(Duration::ZERO, |s| s.t)
     }
+}
+
+/// Status §48 gauge wiring on a live loaded connection: the `[QCC]` read
+/// returns the running controller's model with `qm` in {S, D, B, R} and numeric
+/// fields (and, in the run above, `None` for quinn's own BBR), and its host
+/// cost is measured: `congestion_state()` clones the controller, sampler record
+/// map included, under the connection lock.
+#[test]
+fn qcc_gauge_reads_the_running_controller_and_its_cost_is_measured() {
+    let r = c1_run(Cc::BbrRs, true);
+    let at = |ms: u64| r.samples.iter().find(|s| s.t >= Duration::from_millis(ms)).unwrap().qcc.unwrap();
+    for s in &r.samples {
+        let q = s.qcc.unwrap();
+        assert!("SDBR".contains(q.mode), "qm {:?} at {:?}", q.mode, s.t);
+    }
+    let q = at(1500);
+    assert!(q.rt_us >= 2000 && q.sr_us > 0 && q.bw > 10_000_000 && q.quinn_min_us > 0, "{q:?}");
+    let tok = q.token(0, 1234, 5, 1000);
+    for f in ["p0:qm=", "qrt_us=", "qsr_us=", "qbw=", "qmin_us=", "qcns=1234/5/1000"] {
+        assert!(tok.contains(f), "{f} in {tok}");
+    }
+    let mut ns = r.qcc_ns.clone();
+    ns.sort_unstable();
+    let mut tr = r.tracked.clone();
+    tr.sort_unstable();
+    println!(
+        "[cc_sim qcc-cost] read ns: n={} p50={} p90={} p99={} max={}; sampler records outstanding: p50={} p99={} max={}",
+        ns.len(),
+        ns[ns.len() / 2],
+        ns[ns.len() * 9 / 10],
+        ns[ns.len() * 99 / 100],
+        ns[ns.len() - 1],
+        tr[tr.len() / 2],
+        tr[tr.len() * 99 / 100],
+        tr[tr.len() - 1]
+    );
+}
+
+// ── offline characterisation of quinn's BBR and the stale-phase sweep ───
+
+fn dbg_nested(dbg: &str, key: &str, then: &str) -> u64 {
+    let i = dbg.find(key).unwrap_or_else(|| panic!("{key} in Debug"));
+    let r = &dbg[i..];
+    let j = r.find(then).unwrap() + then.len();
+    let r = &r[j..];
+    r[..r.find([',', ' ', '}']).unwrap()].parse().unwrap()
+}
+
+fn dbg_num(dbg: &str, key: &str) -> u64 {
+    dbg_field(dbg, key).parse().unwrap()
+}
+
+/// Status §48 follow-up: quinn's BBR over time, stale run and no-stale control.
+/// Writes `docs/l1-raw/bbrfix48/quinn-dump.txt`. Columns: t, mode, bandwidth
+/// filter, max ack height, pacing rate, cwnd (quinn's own field), W (the
+/// window quinn applies, `stats().path.cwnd`), delivered rate (bytes acked per
+/// s over the 10 ms), min_rtt.
+#[test]
+#[ignore = "characterisation dump; writes docs/l1-raw/bbrfix48/quinn-dump.txt"]
+fn quinn_characterisation_dump() {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let fine: Vec<(String, Run)> = [true, false]
+        .into_iter()
+        .map(|stale| {
+            let mut sc = c1(Cc::QuinnBbr, stale);
+            sc.tick = Duration::from_micros(10);
+            (format!("{}-10us-grid", if stale { "stale" } else { "nostale" }), run(&sc))
+        })
+        .collect();
+    let coarse = [("stale", true), ("nostale", false)].map(|(l, st)| (l.to_string(), c1_run(Cc::QuinnBbr, st)));
+    for (label, r) in coarse.iter().map(|(l, r)| (l, *r)).chain(fine.iter().map(|(l, r)| (l, r))) {
+        writeln!(out, "## quinn BBR, {label} run (c1: 1 Gbit/s link = 125 MB/s, BDP 250 kB; phase A bulk to 1.0 s, phase B 0.9 L)").unwrap();
+        writeln!(out, "# stale events (tau, L, smallest stamp-based sample): {:?}", r.stale_min_sample).unwrap();
+        writeln!(out, "# t_ms mode filter_MBs ackheight_B pacing_MBs cwnd_B W_B delivered_MBs min_rtt_us recovery_state recovery_window note").unwrap();
+        let (mut prev_acked, mut prev_mode) = (0u64, String::new());
+        let (mut dsum_a, mut na, mut dsum_b, mut nb) = (0f64, 0, 0f64, 0);
+        for (t, dbg) in &r.quinn_dbgs {
+            let acked = dbg_num(dbg, "total_acked: ");
+            let deliv = (acked - prev_acked) as f64 / 0.01 / 1e6;
+            let mode = dbg_field(dbg, "mode: ").to_string();
+            let w = r.samples.iter().find(|s| s.t == *t).map_or(0, |s| s.w);
+            let note = if mode == "ProbeRtt" {
+                "ProbeRtt"
+            } else if prev_mode == "ProbeRtt" {
+                "post-ProbeRtt-exit"
+            } else {
+                ""
+            };
+            writeln!(
+                out,
+                "{:>6} {:<8} {:>8.2} {:>11} {:>8.2} {:>11} {:>10} {:>8.2} {:>6} {:<12} {:>9} {}",
+                t.as_millis(),
+                mode,
+                dbg_nested(dbg, "max_filter: MinMax", "value: ") as f64 / 1e6,
+                dbg_nested(dbg, "max_ack_height: MinMax", "value: "),
+                dbg_num(dbg, "pacing_rate: ") as f64 / 1e6,
+                dbg_num(dbg, " cwnd: "),
+                w,
+                deliv,
+                quinn_bbr_min_rtt(dbg).as_micros(),
+                dbg_field(dbg, "recovery_state: "),
+                dbg_num(dbg, "recovery_window: "),
+                note
+            )
+            .unwrap();
+            if t.as_millis() > 500 && t.as_millis() <= 1000 {
+                dsum_a += deliv;
+                na += 1;
+            }
+            if t.as_millis() > 1300 {
+                dsum_b += deliv;
+                nb += 1;
+            }
+            prev_acked = acked;
+            prev_mode = mode;
+        }
+        writeln!(
+            out,
+            "# mean delivered: phase A (0.5-1.0 s) {:.1} MB/s; phase B (1.3-3.0 s) {:.1} MB/s (link 125, supply 112.5)\n",
+            dsum_a / na as f64,
+            dsum_b / nb as f64
+        )
+        .unwrap();
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/l1-raw/bbrfix48");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("quinn-dump.txt"), &out).unwrap();
+    println!("{out}");
+}
+
+/// Status §48 follow-up: the stale-event phase swept over one chunk period
+/// (first event at 1.2000 + k x 0.1 ms, k = 0..9), verdicts of tests 1, 2, 4,
+/// 5 per phase. Prints `SWEEP` lines; `CC_SIM_TREE` labels the tree.
+#[test]
+#[ignore = "phase sweep; prints SWEEP lines"]
+fn stale_phase_sweep() {
+    for k in 0..10u64 {
+        sweep_line(1_200_000 + 100 * k, 50);
+    }
+}
+
+/// The same verdicts on the 10 us poll grid, where quinn's filter reads the
+/// link (see `quinn_poll_grid_variants`); five phases.
+#[test]
+#[ignore = "phase sweep on the 10 us grid; prints SWEEP lines"]
+fn stale_phase_sweep_10us_grid() {
+    for k in [0u64, 2, 4, 6, 8] {
+        sweep_line(1_200_000 + 100 * k, 10);
+    }
+}
+
+fn sweep_line(t0: u64, tick_us: u64) {
+    let tree = std::env::var("CC_SIM_TREE").unwrap_or_else(|_| "?".into());
+    let (a, b) = (Duration::from_millis(1300), Duration::from_secs(3));
+    let v = |ok: bool| if ok { "green" } else { "RED" };
+    let k = (t0 - 1_200_000) / 100;
+    {
+        let mut sb = c1_ph(Cc::BbrRs, true, t0);
+        sb.tick = Duration::from_micros(tick_us);
+        let mut sq = c1_ph(Cc::QuinnBbr, true, t0);
+        sq.tick = Duration::from_micros(tick_us);
+        let rb = run(&sb);
+        let rq = run(&sq);
+        let share = share_below(&rb, a, b, BDP_TRUE);
+        let minw = min_w(&rb, a, b);
+        let mmin = rb
+            .samples
+            .iter()
+            .filter(|s| s.t >= Duration::from_millis(1200))
+            .map(|s| s.qcc.unwrap().rt_us)
+            .min()
+            .unwrap();
+        let qshare = share_below(&rq, a, b, BDP_TRUE);
+        let qmin = rq.quinn_min_rtt.last().unwrap().1;
+        println!(
+            "SWEEP tree={tree} grid={tick_us}us phase_us={k}00 witness={}/{} | t1={} (share {share:.4}, minW {minw}) | t2={} (min m-hat {mmin} us) | t4={} (quinn share {qshare:.4}) | t5={} (quinn min_rtt {qmin:?})",
+            rb.witness,
+            rq.witness,
+            if rb.witness == 0 { "VOID" } else { v(share <= 0.05 && minw >= BDP_TRUE / 2) },
+            v(mmin >= 2000),
+            v(qshare > 0.5),
+            v(!qmin.is_zero() && qmin < MS),
+        );
+    }
+}
+
+/// Status §48 follow-up: does the quinn-BBR bandwidth filter, and with it the
+/// collapse, depend on the simulator's poll grid? Quinn's filter admits one
+/// packet per ACK frame (the rest see a zero gap), so it reads about
+/// 1 MTU / (gap between frames' stamps): 1312 B / 50 us = 26 MB/s. Runs the
+/// quinn run at three poll grids. Prints `TICKVAR` lines.
+#[test]
+#[ignore = "poll-grid variants of the quinn run; prints TICKVAR lines"]
+fn quinn_poll_grid_variants() {
+    let (a, b) = (Duration::from_millis(1300), Duration::from_secs(3));
+    for tick_us in [50u64, 20, 10] {
+        for stale in [true, false] {
+            let mut sc = c1(Cc::QuinnBbr, stale);
+            sc.tick = Duration::from_micros(tick_us);
+            let r = run(&sc);
+            let at = |ms: u64| r.quinn_dbgs.iter().find(|x| x.0 >= Duration::from_millis(ms)).unwrap().1.clone();
+            let fmt = |ms: u64| {
+                let d = at(ms);
+                format!(
+                    "{ms}ms[{} filter {:.1}MB/s ackh {}B cwnd {}B rec {} recw {} minrtt {}us]",
+                    dbg_field(&d, "mode: "),
+                    dbg_nested(&d, "max_filter: MinMax", "value: ") as f64 / 1e6,
+                    dbg_nested(&d, "max_ack_height: MinMax", "value: "),
+                    dbg_num(&d, " cwnd: "),
+                    dbg_field(&d, "recovery_state: "),
+                    dbg_num(&d, "recovery_window: "),
+                    quinn_bbr_min_rtt(&d).as_micros()
+                )
+            };
+            println!(
+                "TICKVAR tick={tick_us}us stale={stale} share(W<BDP)={:.4} minW={} {} {} {} {} {}",
+                share_below(&r, a, b, BDP_TRUE),
+                min_w(&r, a, b),
+                fmt(900),
+                fmt(1790),
+                fmt(1830),
+                fmt(2000),
+                fmt(2990)
+            );
+        }
+    }
+}
+
+/// Status §48 follow-up: the quinn-BBR pin on the 10 us poll grid. Quinn's
+/// bandwidth filter admits one packet per ACK frame, so it reads 1 MTU / the
+/// poll gap: 26 MB/s on the 50 us grid (which then inflates its ack-height term
+/// to 253 MB and hides the collapse), 131 MB/s (= the link) on the 10 us grid.
+/// There the latched min_rtt makes the window 2 x filter x min_rtt: it falls
+/// to ~100 kB at the first sub-RTT sample and to ~50 kB by 3 s, against a
+/// BDP of 250 kB; the no-stale control holds 307 kB.
+#[test]
+fn quinn_bbr_window_collapses_under_stale_stamps_on_a_fine_poll_grid() {
+    let (a, b) = (Duration::from_millis(1300), Duration::from_secs(3));
+    let go = |stale: bool| {
+        let mut sc = c1(Cc::QuinnBbr, stale);
+        sc.tick = Duration::from_micros(10);
+        run(&sc)
+    };
+    let (r, base) = (go(true), go(false));
+    assert_c1_witnesses(&r);
+    let (s1, s0) = (share_below(&r, a, b, BDP_TRUE), share_below(&base, a, b, BDP_TRUE));
+    println!(
+        "[cc_sim t4@10us] quinn share(W<BDP): stale={s1:.4} no-stale={s0:.4}; minW stale={} no-stale={}; latched min_rtt stale={:?} no-stale={:?}",
+        min_w(&r, a, b),
+        min_w(&base, a, b),
+        r.quinn_min_rtt.last().unwrap().1,
+        base.quinn_min_rtt.last().unwrap().1
+    );
+    assert!(s1 > 0.5, "stale: share(W < BDP_true) = {s1:.4}, expected > 0.5");
+    assert!(s0 < 0.05, "control: share(W < BDP_true) = {s0:.4}, expected < 0.05");
+    assert!(r.quinn_min_rtt.last().unwrap().1 < MS);
 }
