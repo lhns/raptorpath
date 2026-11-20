@@ -28,7 +28,7 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
         ..Scenario::basic(42, paths, port)
     };
     let shed = vec![("RWM_TEST_TS_SHED_ALL", "1".to_string()), ("RWM_TEST_TS_BUDGET_FRAC", "0.05".to_string())];
-    vec![
+    let mut v = vec![
         ("auto_1path", Scenario::basic(5, 1, 47_500)),
         ("auto_2path", Scenario::basic(5, 2, 47_510)),
         ("realtime_2path_5pct", Scenario { env: shed.clone(), ..realtime(2, 6_000_000, 0.05, 47_520) }),
@@ -48,7 +48,12 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
                 ..realtime(1, 6_000_000, 0.025, 47_540)
             },
         ),
-    ]
+    ];
+    // More 1-path cells: other seeds of the realtime 6 MB 5 % cell.
+    for (i, name) in ["realtime_1path_5pct_s1", "realtime_1path_5pct_s2", "realtime_1path_5pct_s3", "realtime_1path_5pct_s4", "realtime_1path_5pct_s5", "realtime_1path_5pct_s6"].into_iter().enumerate() {
+        v.push((name, Scenario { seed: i as u64 + 1, env: shed.clone(), ..realtime(1, 6_000_000, 0.05, 47_550 + i as u16) }));
+    }
+    v
 }
 
 #[test]
