@@ -1,0 +1,16 @@
+name: diag
+on:
+  push:
+    branches: [ci-nightly-try]
+jobs:
+  stub:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-python@v5.6.0
+        with: { python-version: "3.12" }
+      - run: |
+          STUBRUN_KEEP=1 STUBRUN_ONLY=63 python tools/l1/test_stubrun.py > out.txt 2>&1 || true
+          grep -a "FAIL" out.txt | cut -c1-200 | head -5
+          for f in $(find /tmp -maxdepth 6 -name 'smoke.log' -o -maxdepth 6 -name 'ld.log' -o -maxdepth 6 -name 'all.out' | head -6); do echo "=== $f"; tail -40 "$f" | cut -c1-300; done
+          find /tmp -maxdepth 5 -name 'ABORT*' | head
