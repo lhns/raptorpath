@@ -37,7 +37,7 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
             "realtime_1path_blackout",
             Scenario {
                 env: [
-                    shed,
+                    shed.clone(),
                     vec![
                         ("RWM_TEST_TS_SEQ", "12087".to_string()),
                         ("RWM_TEST_TS_DROP", "dead".to_string()),
