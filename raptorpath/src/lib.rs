@@ -18,3 +18,9 @@ pub mod tun;
 mod audits;
 #[cfg(test)]
 mod config_round_trip;
+// Appended last so no existing line moves (release panic locations).
+pub mod clock;
+#[cfg(feature = "sim")]
+pub mod sim;
+#[cfg(feature = "test-seams")]
+pub mod test_seams;
