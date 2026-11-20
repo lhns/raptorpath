@@ -19,3 +19,6 @@ pub mod tun;
 pub mod clock;
 #[cfg(feature = "sim")]
 pub mod sim;
+
+#[cfg(test)]
+mod audits;
