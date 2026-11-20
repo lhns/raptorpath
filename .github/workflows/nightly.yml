@@ -13,6 +13,7 @@ on:
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: "0"
+  PY_EVERY: "10"
 permissions:
   contents: read
 jobs:
