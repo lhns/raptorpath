@@ -1,6 +1,8 @@
 # Tier B: the full suites, the stub run, and the repeat job (ADR-0080, S1).
 name: nightly
 on:
+  push:
+    branches: [ci-nightly-try]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
