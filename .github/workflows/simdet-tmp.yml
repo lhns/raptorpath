@@ -2,7 +2,7 @@
 name: simdet-tmp
 on:
   push:
-    branches: [sim-determinism-fix]
+    branches: [sim-determinism-exp]
 permissions:
   contents: read
 jobs:
