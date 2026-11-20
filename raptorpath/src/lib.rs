@@ -22,3 +22,5 @@ pub mod sim;
 
 #[cfg(test)]
 mod audits;
+#[cfg(test)]
+mod config_round_trip;
