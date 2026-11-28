@@ -5,3 +5,4 @@
 # tools/ci/flake_rule.py, tools/ci/repeat_tier_a.sh and tools/l1/suites_run.sh.
 # Empty on 2026-11-20: the nightly repeat job (run 44677402957, 30 iterations of
 # tier A plus the tools/l1 tests) saw no failing test.
+clean_link_rho_below_1_completes_with_a_clean_account | coordinator (VM batch 1) | rec-evict-blocker-unresolved: the rho < 1 lost tail, inert sweeps under load; equal on main and S1 (VM 2026-11-28, 29/32 and 30/32 under 8x load, 0/30 solo); leaves with ADR-0084's engine change
