@@ -233,9 +233,12 @@ def replace_cap(plan_id):
 REPLACEABLE = ("VOID-WITNESS", "VOID-RHO", "CONTAMINATED", "VOID-COTENANT", "VOID-ONDISK", "WITNESS-FAIL", "VOID-SHORT", "NO_DATA")
 
 
+NODATA_KEPT = S2_SEATS + ("S1",)      # the seats some clause reads as its candidate: S2 family (AS, R1, R2) and S1 (A1, A1-R, guard 1)
+
+
 def replaceable(status, arm):
-    """REPLACEABLE for this arm: NO_DATA is replaceable on the reference arms only; a candidate arm's (S2 family) NO_DATA stays a crash (CANDIDATE-CRASH), as place38_parse's REPLACEABLE treats it."""
-    return status in REPLACEABLE and not (status == "NO_DATA" and seat_of(arm) in S2_SEATS)
+    """REPLACEABLE for this arm: NO_DATA is replaceable on the pure reference arms only (B0, P1, P1T); on a seat any clause reads as its candidate (NODATA_KEPT) it stays a crash (CANDIDATE-CRASH), as place38_parse's REPLACEABLE treats it."""
+    return status in REPLACEABLE and not (status == "NO_DATA" and seat_of(arm) in NODATA_KEPT)
 
 
 def slot_rows(rows):

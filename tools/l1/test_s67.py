@@ -641,9 +641,9 @@ def test_replaceable_set():
     crash = build("67a", "c2-100", "S1", "42", 1, rc=1)
     p = _ledger_file([crash], "vrc.log")
     check("replaceable_red: a VOID-RC row is not re-run", crash["status"] == "VOID-RC" and quiet_replace("67a", p, "c2-100", "S1", "42", 1) == 1, crash["status"])
-    nd = S.error_row("67a", "c2-100", "S1", "42", 1, 0, RuntimeError("x"))
+    nd = S.error_row("67a", "c2-100", "B0", "42", 1, 0, RuntimeError("x"))
     p = _ledger_file([nd], "nd.log")
-    check("replaceable_green: a NO_DATA row keeps its one retry", quiet_replace("67a", p, "c2-100", "S1", "42", 1) == 0)
+    check("replaceable_green: a reference arm's (B0) NO_DATA row keeps its one retry", quiet_replace("67a", p, "c2-100", "B0", "42", 1) == 0)
     for plan, arm in (("67a", "S1"), ("67r", "S1"), ("67p", "P1T")):
         rows = ledger_rows(plan)
         i = next(i for i, r in enumerate(rows) if r["arm"] == arm)
@@ -1280,6 +1280,12 @@ def test_r1_voids():
     check("r1_void_green: an S2 crash still reads R1 FAIL", "\nR1 FAIL" in scored("67r", ed(ledger_rows("67r"), "S2", "42", 1, rc=1)))
     t = scored("67r", ledger_rows("67r"))
     check("r1_void_green: no void: R1 PASS and A1-R PASS as before", "\nR1 PASS" in t and "\nA1-R PASS" in t, t[-500:])
+    rows_b = ledger_rows("67r")
+    for r in [r for r in rows_b if r["arm"] == "B0"][:2]:      # two: within the replacement cap (more reads NO VERDICT already)
+        rows_b = ed(rows_b, "B0", r["seed"], r["rep"], "rho-one-end")
+    t = scored("67r", rows_b)
+    check("a1r_b0_void_red: two unreplaced B0 voids leave 4 of the registered 6 reference rows: A1-R reads UNSCOREABLE (re-run), never PASS on a thinner reference; R1 (S2 against S1) is unaffected",
+          "\nA1-R UNSCOREABLE" in t and "4 of the registered 6 B0 rows" in t and "A1-R PASS" not in t and "\nR1 PASS" in t, t[-700:])
     # R1-BLIND counts LIVE S1 rows: 6 of 12 blind is not blind; voiding 3 clean rows leaves 6 blind of 9 LIVE
     rows = ledger_rows("67r", lambda c, a, s, r: "r1-blind" if (a == "S1" and r <= 3) else None)
     s1 = [r for r in rows if r["arm"] == "S1"]
@@ -1330,9 +1336,9 @@ def test_s2_taper_every_stage():
 
 def test_nodata_candidate():
     """Review 6: NO_DATA is replaceable on the reference arms only; a candidate arm's NO_DATA stays a crash (CANDIDATE-CRASH)."""
-    check("nodata_cand_red: replaceable() is false for NO_DATA on S2, P2, P2T and their pool / dump arms", not any(plan67.replaceable("NO_DATA", a) for a in ("S2", "P2", "P2T", "S2P170", "S2D")))
-    check("nodata_cand_green: NO_DATA stays replaceable on S1, B0, P1, P1T and their arms; other voids stay replaceable on S2", all(plan67.replaceable("NO_DATA", a) for a in ("S1", "B0", "P1", "P1T", "S1P256", "S1D")) and plan67.replaceable("VOID-WITNESS", "S2"))
-    for plan, arm in (("67a", "S2"), ("67p", "P2"), ("67p", "P2T")):
+    check("nodata_cand_red: replaceable() is false for NO_DATA on S2, P2, P2T, S1 (A1 / A1-R / guard 1's candidate) and their pool / dump arms", not any(plan67.replaceable("NO_DATA", a) for a in ("S2", "P2", "P2T", "S2P170", "S2D", "S1", "S1P256", "S1D")))
+    check("nodata_cand_green: NO_DATA stays replaceable on the pure references B0, P1, P1T; other voids stay replaceable on S2 and S1", all(plan67.replaceable("NO_DATA", a) for a in ("B0", "P1", "P1T")) and plan67.replaceable("VOID-WITNESS", "S2") and plan67.replaceable("VOID-WITNESS", "S1"))
+    for plan, arm in (("67a", "S2"), ("67a", "S1"), ("67r", "S1"), ("67p", "P2"), ("67p", "P2T")):
         nd = S.error_row(plan, "c2-100", arm, "42", 1, 0, RuntimeError("x"))
         p = _ledger_file([nd], f"nd-{arm}.log")
         check(f"nodata_cand_red: a {arm} NO_DATA row is not re-run (plan67.py replace rc 1)", quiet_replace(plan, p, "c2-100", arm, "42", 1) == 1)

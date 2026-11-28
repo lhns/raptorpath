@@ -831,6 +831,7 @@ def score_r1(paths, out, plan_id="67r"):
     voided = lambda r: r["status"] not in ("LIVE", "S06-FAIL") + CRASH      # noqa: E731  an unreplaced VOID-* row (VOID-WITNESS, VOID-RHO, CONTAMINATED, ...): no reading, not a non-completion; a crash (VOID-RC, NO_DATA) is a row that did not complete
     s1_rows, b0_rows = [r for r in s1 if not voided(r)], [r for r in b0 if not voided(r)]
     n_s1 = sum(1 for k in expect if k[1] == "S1")
+    n_b0 = sum(1 for k in expect if k[1] == "B0")
     # A1-R
     gauge_bad = [f"S1 s{r['seed']} r{r['rep']}" for r in s1 if not r["w67"].get("g_four")] + [f"B0 s{r['seed']} r{r['rep']} carries prints" for r in b0 if r["w67"].get("g_any")]
     b0_all = bool(b0_rows) and all(done(r) for r in b0_rows)
@@ -875,7 +876,10 @@ def score_r1(paths, out, plan_id="67r"):
     pre, pre1 = _pre(short), _pre(short1)
     # a finding before a void: a failing clause reads FAIL; only a clause that would otherwise pass reads UNSCOREABLE when unreplaced voids leave fewer than the registered S1 rows with a reading
     s1_short = f"UNSCOREABLE (unreplaced void rows leave {len(s1_rows)} of the registered {n_s1} S1 rows with a reading: re-run)" if len(s1_rows) < n_s1 else None
-    a1 = pre1 and "A1-R " + pre1 or ("A1-R FAIL" if not a1r_ok else ("A1-R " + s1_short if s1_short else "A1-R PASS"))
+    # A1-R's reference: a void B0 row is no reading, so too few B0 rows with a reading cannot clear S1 (an all-void B0 would otherwise skip the completion comparison and read PASS)
+    b0_short = f"UNSCOREABLE (unreplaced void rows leave {len(b0_rows)} of the registered {n_b0} B0 rows with a reading: re-run)" if len(b0_rows) < n_b0 else None
+    a1_short = s1_short or b0_short
+    a1 = pre1 and "A1-R " + pre1 or ("A1-R FAIL" if not a1r_ok else ("A1-R " + a1_short if a1_short else "A1-R PASS"))
     r1 = pre and "R1 " + pre or ("R1 FAIL" if not r1_ok else ("R1 " + s1_short if s1_short else ("R1-BLIND" if blind else "R1 PASS")))
     a1, r1 = trunc_v(a1, "A1-R", tr), trunc_v(r1, "R1", tr)
     if tr and r1.startswith("R1-BLIND"):      # a blind reading of a cut stage is not the registered design either
