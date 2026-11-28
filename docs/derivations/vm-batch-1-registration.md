@@ -735,6 +735,20 @@ Owner answers (2026-11-27, verbatim; the owner delegated the S06 judgement to Fa
   2. the harness67d S2 gating command, run once on the VM, prints a `Running` line and a non-zero passed count for every target: met (VM pre-pin check 1 below);
   3. guard 2 reads ELIGIBLE TO MERGE under §4.5, every bullet (suites and repeats, G2, AS, R1, the below-floor hold-flag read, R2-HOLD not fired or cleared, binid, the ADR-0084 Amendment 1 rewrite before the merge). R1-BLIND is accepted only with A's and R2's execution witnesses met, so the merge never rests on Bulk rows alone. A fired R2-HOLD or a below-floor flag is cleared only by a written read (Fable's, owner-delegated), recorded in the Result before the merge.
 
+### Seat heads after the session-0 abort (2026-11-28, second pins; supersede the table below)
+
+Main `706015b5377eb3d8a6b96c67a62b0c34bd295263` = `7abd5df9` (the quarantine) + harness67f merged. Each seat took it by a clean `git merge --no-ff`.
+
+| seat | branch | pin (`LD_PIN_<SEAT>`) |
+|---|---|---|
+| B0 | none | `706015b5377eb3d8a6b96c67a62b0c34bd295263` |
+| S1 | `vmb-s1` | `e8ec60b144096e3a7feb77f698baf9b7848c81e1` |
+| S2 | `vmb-s2` | `150020e1fdc1045179c01f71972d4e3d5dd9e152` |
+| P1 (P1T) | `vmb-p1` | `9db7d7d4402bceb83ee26f32567b93fa9d128d67` |
+| P2 (P2T) | `vmb-p2` | `68f5788b48d456032c5cb6b07e0cb79c569beed4` |
+
+Witnesses: `git diff 1ecc5b83 e8ec60b1 -- raptorpath/src` is empty (S1's engine is unchanged; `raptorpath/tests` gains only the quarantine). The S1→S2 engine patch-id is still `32a5afdc…` and the pacer diff's still `1d8c086e…`, so the T2 record carries. `git diff S1 S2 -- tools` is `tools/ci/coverage_sites.json` only. harness67f's full stub run on the VM: ALL OK, 1 356 checks (`~/vmb1-in/stub-67f.log`).
+
 ### Seat heads at the 2026-11-28 main merge (final pins, full shas)
 
 `harness67e` `1d26c8cd` (harness67d plus the third review's fixes) merged to main as `5ea4dd11`; main is `6d1c959ddf73ec10bc1eb1374c222c6e3824b6ea` with the roadmap note. Every seat took it by a clean `git merge --no-ff`, tools only:
