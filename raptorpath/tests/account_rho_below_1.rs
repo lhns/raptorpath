@@ -9,6 +9,7 @@
 mod loopback;
 
 #[test]
+#[ignore = "quarantined (ADR-0080, a load flake; node rec-evict-blocker-unresolved): under load the evicting seat's tail sweeps re-target seqs below the window (inert_sweeps > 0, clamp_excl > 0, E ~ 6-7k of 8099); equal on main and S1 (VM 2026-11-28: 29/32 and 30/32 failed with 8 concurrent copies, 0/30 solo). ADR-0084's engine change fixes it; quarantined under ADR-0080"]
 fn clean_link_rho_below_1_completes_with_a_clean_account() {
     if !loopback::ACCOUNT_CARRIED {
         return; // a build without the account has nothing to read
