@@ -62,7 +62,7 @@ tst() { # name -- cmd...   (ADR-0080 flake rule: a failure is a failure. The sol
     seen=0
     for a in "$@"; do [ "$a" = "--" ] && seen=1; [ "$seen" = "0" ] && cmd+=("$a"); done
     if ( cd "$SRC" && "${cmd[@]}" -- "$t" --exact --test-threads=1 ) > "$ROOT/test-$name-rerun.log" 2>&1 \
-        && grep -aq "^test $t ... ok" "$ROOT/test-$name-rerun.log"; then
+        && grep -aqE "(^|[^[:alnum:]_:])test $t \.\.\. .*ok$|^test result: ok\. [1-9][0-9]* passed" "$ROOT/test-$name-rerun.log"; then
       echo "FLAKE $name $t (passed on the immediate solo re-run)" >> "$OUT"
       kind=FLAKE-FAILURE
     else
