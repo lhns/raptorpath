@@ -1,0 +1,14 @@
+STAGE T (registration 3.3): the tunnel itself, c2, hints auto and realtime, B0 and S1
+LD-PLAN67 STATE drop_s2=0
+B0 CHECK COMMANDS (printed, never scored): window_out_of_order: rc=0 cfg=-, window_coded_only: rc=0 cfg=-, window_generation_coding: rc=0 cfg=-, window_systematic_repair: rc=0 cfg=-
+(1) all 8 S1 refusal commands exit non-zero with stderr exactly `<key> is a perf/native-object mode; ...` (an optional leading `Error: ` stripped): ok
+(2) on each of the 4 B0 `run` commands the key reads true in `resolved configuration`: ok
+(3) every S1 transfer completes wherever the B0 transfer of the same (hint, rep) completes: ok
+(4) both ends of every S1 invocation print TUNPIPE with the given hint and a TUNCFG whose four fields read false: ok
+REPORTED ONLY (never scored): per-hint goodput and completion time, S1 against B0 (n = 5, no A/A)
+  B0 auto: n=5 goodput med 73.79 completion med 10.84 s
+  S1 auto: n=5 goodput med 72.55 completion med 11.03 s
+  B0 realtime: n=5 goodput med 36.13 completion med 22.14 s
+  S1 realtime: n=5 goodput med 35.20 completion med 22.73 s
+T PASS
+VERDICT-67T T PASS

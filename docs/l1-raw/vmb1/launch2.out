@@ -1,0 +1,55 @@
+SENTINEL-WRITABLE /dev/shm/vmb1/run/all.out (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/DONE-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/FAILED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/TRUNCATED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/REHEARSAL-R2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/REHEARSAL-G2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/all-era.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/TESTS.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/TESTS-OK (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/TESTS-FAIL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/SMOKE-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/REHEARSAL-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/ABORT-SMOKE (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/BINSHA.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/smoke.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/smoke-check.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/ld.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/score.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/vmb1/run/parser-test.log (probed as VMUSER, create+unlink)
+SENTINEL-PROOF-COMPLETE 2026-11-29T13:56:23Z user=VMUSER dir=/dev/shm/vmb1/run launch=2026-11-29T13:56:23Z
+LD-ALL start plan=67g load=0.00 0.34 0.96 1/387 1445925 2026-11-29T13:56:23Z
+LD-ALL precondition met procs_running=[2,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.67 avg60=0.40 avg300=0.34 total=5712770479 2026-11-29T13:56:31Z
+LD-ALL plan 67g budget: 10792s to LD_HARD (at least 10000s required: the worst case of the registration) 2026-11-29T13:56:31Z
+LOCK-TAKEN /tmp/rwm-vm.lock (noclobber + flock fd 10)
+LOCK-TAKEN ~/rp.lock (noclobber + flock fd 11)
+LD-ALL locks held; cotenants cargo=0 rustc=0 load=0.08 0.34 0.95; io=full avg10=0.67 avg60=0.40 avg300=0.34 total=5712770479 2026-11-29T13:56:32Z
+LD-ALL parser test ok 2026-11-29T14:00:07Z
+LD-ALL plan 67g: the seats are built / installed by loopdiag_p67.sh (no shipped tree, no BASE tree here) 2026-11-29T14:00:07Z
+LD-ALL plan 67g seats: B0 S1 S2 (LD_DROP_S2=0 LD_G2_FAIL67=0 LD_DUMP67=0 LD_CUT67=none) 2026-11-29T14:00:07Z
+LD-ALL plan 67g stages: g1 g2 2026-11-29T14:00:07Z
+LD-ALL seat commits: B0=706015b5377eb3d8a6b96c67a62b0c34bd295263 S1=e8ec60b144096e3a7feb77f698baf9b7848c81e1 S2=150020e1fdc1045179c01f71972d4e3d5dd9e152  2026-11-29T14:00:08Z
+LD-ALL seat B0: binary prebuilt from ~/vmb1-in/s1-done/run/bins67/B0-raptorpath (no build) 2026-11-29T14:00:08Z
+LD-ALL seat B0 binary 8104fa027c9dea559c9ffdb0d5630117e70ffcd97a092e73700441446771be5b equals its pin 2026-11-29T14:00:08Z
+LD-ALL seat S1: binary prebuilt from ~/vmb1-in/s1-done/run/bins67/S1-raptorpath (no build) 2026-11-29T14:00:08Z
+LD-ALL seat S1 binary 1460d9441fc4a5944e8401a58da7f87286ba671ba8a06fa720ee290ab0755b8b equals its pin 2026-11-29T14:00:08Z
+LD-ALL seat S2: binary prebuilt from ~/vmb1-in/s1-done/run/bins67/S2-raptorpath (no build) 2026-11-29T14:00:08Z
+LD-ALL seat S2 binary dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a equals its pin 2026-11-29T14:00:09Z
+LD-ALL seats installed wall=1s 2026-11-29T14:00:09Z
+LD-ALL seat identity strings hold for B0 S1 S2 2026-11-29T14:00:09Z
+LD-ALL tools-diff witness: the seats' tools trees equal the harness's (the pacer trees by the one lib.sh line) 2026-11-29T14:00:09Z
+LD-ALL suite-reuse HIT seat S1: src_manifest67 (the engine crates, vendor/, the Cargo files and tools/ci/flake_rule.py) byte-identical to ~/vmb1-in/s1-done/run/REF-MANIFEST-S1.sha256 (233 files) 2026-11-29T14:00:09Z
+LD-ALL suite-reuse HIT seat S2: src_manifest67 (the engine crates, vendor/, the Cargo files and tools/ci/flake_rule.py) byte-identical to ~/vmb1-in/s1-done/run/REF-MANIFEST-S2.sha256 (236 files) 2026-11-29T14:00:09Z
+TOOLS-TESTS-REUSED ~/vmb1-in/s1-done/run/suites (tools/l1 byte-identical, 222 files) 2026-11-29T14:00:09Z
+LD-ALL tools tests ok 2026-11-29T14:00:09Z
+LD-ALL stage g1 battery rc=0 wall=2926s 2026-11-29T14:48:55Z
+LD-ALL stage g1 end ok=1 VERDICT GATE-41d PASS;GATE-67G1 PASS; 2026-11-29T14:48:56Z
+LD-ALL stage g1 resolution NOT computed on the VM; on the host: python3 tools/l1/place38_parse.py resolution41d <pulled run dir>/g1/ld.log 2026-11-29T14:48:56Z
+LD-ALL stage g2 battery rc=0 wall=2932s 2026-11-29T15:37:48Z
+LD-ALL stage g2 end ok=1 VERDICT GATE-41d PASS;GATE-67G2 PASS; 2026-11-29T15:37:49Z
+LD-ALL stage g2 resolution NOT computed on the VM; on the host: python3 tools/l1/place38_parse.py resolution41d <pulled run dir>/g2/ld.log 2026-11-29T15:37:49Z
+LD-ALL end plan 67g stages=g1 g2 not-ok=none cut-at-LD_HARD=none raptorpath=0 netns=0 2026-11-29T15:37:49Z
+PERSISTED /dev/shm/vmb1/run -> ~/vmb1/ld/run 2026-11-29T15:37:50Z
+LD-ALL-DONE
+LOCK-RELEASED /tmp/rwm-vm.lock
+LOCK-RELEASED ~/rp.lock

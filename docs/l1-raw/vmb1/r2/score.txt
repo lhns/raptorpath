@@ -1,0 +1,29 @@
+PLAN 67 STAGE R2 (registration 4.4): c2 paced evicting rows P1 / P2 and the test-seams twins P1T / P2T; slots 24; ABORT-TOKENS none
+REPLACED SLOTS: 0 of at most 4
+NO_DATA ROWS: 0
+TWIN ROWS (the [ACCT] reading: final=1 else ACCT-LAST, never mixed without the label): arm s rep label U O_strand O_max oldest_unchanged_max inert_sweeps holes_given_up identity
+  P1T s42 r1 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=24 holes_given_up=4873 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P2T s42 r1 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=69 holes_given_up=2729 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P2T s7 r1 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=26 holes_given_up=4519 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P1T s7 r1 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=66 holes_given_up=2225 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P1T s42 r2 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=67 holes_given_up=3393 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P2T s42 r2 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=78 holes_given_up=2672 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P2T s7 r2 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=52 holes_given_up=3550 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P1T s7 r2 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=75 holes_given_up=2877 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P1T s42 r3 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=72 holes_given_up=3021 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P2T s42 r3 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=60 holes_given_up=3182 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P2T s7 r3 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=60 holes_given_up=2365 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+  P1T s7 r3 final U=0 O_strand=0 O_max=0 oldest_unchanged_max=1 inert_sweeps=40 holes_given_up=3802 identity(S_sent=A+H+E+O_serv+O_strand)=True status=LIVE
+LIVE TWIN ROWS: P1T 6 (crashes 0), P2T 6 (crashes 0) (minimum 5 per seat; crash rows VOID-RC + NO_DATA after replacement)
+  R2-HOLD (i) U: exact one-sided Mann-Whitney rank sum, P2T worse, ALL 924 relabellings, midranks for ties: p = 1.00000 (smallest attainable p 0.00108; it resolves only a shift that puts most P2T rows above most P1T rows; a bare median or count comparison is NOT used)
+  R2-HOLD (ii) oldest_unchanged_max: exact one-sided Mann-Whitney rank sum, P2T worse, ALL 924 relabellings, midranks for ties: p = 1.00000 (smallest attainable p 0.00108; it resolves only a shift that puts most P2T rows above most P1T rows; a bare median or count comparison is NOT used)
+
+REPORTED (ADR-0079 Amendment 1): shed_slot (P2 = 0 by construction), shed_nack, shed_denied, shed_total, delivered fraction (A / S_sent of the twins' [ACCT])
+  P1  n=6 shed_slot 44 shed_nack 1867 shed_denied 24924 shed_total 1908 delivered - taper 9222 pslot - rr_med 0.247
+  P2  n=6 shed_slot 0 shed_nack 1916 shed_denied 14978 shed_total 1916 delivered - taper 0 pslot 110586 rr_med 0.253
+  P1T n=6 shed_slot 40 shed_nack 1846 shed_denied 25059 shed_total 1886 delivered 0.94775 taper 9858 pslot - rr_med 0.251
+  P2T n=6 shed_slot 0 shed_nack 1951 shed_denied 14861 shed_total 1951 delivered 0.94675 taper 0 pslot 111260 rr_med 0.247
+  shed_total(P2) - shed_total(P1): med 9.0; per-seed range s42: [-145, 6], s7: [12, 103]
+  shed_total(P2T) - shed_total(P1T): med 66.5; per-seed range s42: [-159, 79], s7: [-148, 107]
+R2-HOLD CLEAR (not fired at this resolution)
+VERDICT-67P R2-HOLD CLEAR (not fired at this resolution)

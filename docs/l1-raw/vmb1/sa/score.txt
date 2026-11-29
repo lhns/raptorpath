@@ -1,0 +1,92 @@
+PLAN 67 STAGE A (registration 4.2 / 3.2): S1 12, S2 12, B0 6 per cell at c2-100 / c8-100 Auto, 600 MB; ledger slots 60; ABORT-TOKENS none
+STATUS-TABLE
+  LIVE          60
+  S06-FAIL      0
+  VOID-WITNESS  0
+  WITNESS-FAIL  0
+  VOID-SHORT    0
+  VOID-SEAT     0
+  CONTAMINATED  0
+  VOID-COTENANT 0
+  VOID-ONDISK   0
+  VOID-RC       0
+  NO_DATA       0
+REPLACED SLOTS: 0 of at most 4 (slots voided by a witness: 0) - none
+NO_DATA ROWS: 0
+
+BELOW-FLOOR ARRIVALS (reported, a HOLD flag, never a FAIL): per-row below_floor (receiver [RDIAG] max), its ratio to fill_coded
+  c2-100: S2 cell median -; S1 cell median - (limit 0.25 x = -); S2 fill_coded median 10988 + 2 x H-B 854 = 12696  -> BELOW-FLOOR-HOLD c2-100 clear
+    S2 s42 r1 below_floor=None fill_coded=10445 ratio=-
+    S2 s42 r2 below_floor=None fill_coded=10671 ratio=-
+    S2 s7 r1 below_floor=None fill_coded=11490 ratio=-
+    S2 s7 r2 below_floor=None fill_coded=11381 ratio=-
+    S2 s42 r3 below_floor=None fill_coded=10608 ratio=-
+    S2 s42 r4 below_floor=None fill_coded=10857 ratio=-
+    S2 s7 r3 below_floor=None fill_coded=11118 ratio=-
+    S2 s7 r4 below_floor=None fill_coded=11306 ratio=-
+    S2 s42 r5 below_floor=None fill_coded=10407 ratio=-
+    S2 s42 r6 below_floor=None fill_coded=10257 ratio=-
+    S2 s7 r5 below_floor=None fill_coded=11593 ratio=-
+    S2 s7 r6 below_floor=None fill_coded=11356 ratio=-
+  c8-100: S2 cell median -; S1 cell median - (limit 0.25 x = -); S2 fill_coded median 15670 + 2 x H-B 122 = 15914 (c8's H-B level 122 is H-B's median belowfl of docs/l1-raw/s51b/recopy/acct-c8.txt)  -> BELOW-FLOOR-HOLD c8-100 clear
+    S2 s42 r1 below_floor=None fill_coded=13875 ratio=-
+    S2 s42 r2 below_floor=None fill_coded=16564 ratio=-
+    S2 s7 r1 below_floor=None fill_coded=14776 ratio=-
+    S2 s7 r2 below_floor=None fill_coded=14458 ratio=-
+    S2 s42 r3 below_floor=None fill_coded=18325 ratio=-
+    S2 s42 r4 below_floor=None fill_coded=13663 ratio=-
+    S2 s7 r3 below_floor=None fill_coded=21360 ratio=-
+    S2 s7 r4 below_floor=None fill_coded=20895 ratio=-
+    S2 s42 r5 below_floor=None fill_coded=14737 ratio=-
+    S2 s42 r6 below_floor=None fill_coded=14260 ratio=-
+    S2 s7 r5 below_floor=None fill_coded=22928 ratio=-
+    S2 s7 r6 below_floor=None fill_coded=16899 ratio=-
+
+CLAUSE AS (S2 against S1, one-sided S2 worse, goodput at c2 and c8, rank-minp, 12 v 12; the guard's stratified rank sums, 10 000 seeded relabellings, seed 4141 - MONTE CARLO)
+  c2-100: pool 12 S1 + 12 S2; relabelled S2 rows per seed s42:6 s7:6
+  c8-100: pool 12 S1 + 12 S2; relabelled S2 rows per seed s42:6 s7:6
+    c2-100 goodput    S=  46.5 /  77.99  p=1.0000
+    c8-100 goodput    S=  42.0 /  78.18  p=1.0000
+  min-p (true) 1.00000 at c2-100; p = 1.0000; worst-ranked rows (DNF / crash): none
+  realised d80 from the S1 rows' half-splits (q95 of |x| over the half-per-seed splits; the guard's resolution reading): c2-100 goodput q95=0.0013 (n=12); c8-100 goodput q95=0.0114 (n=12)
+AS PASS (p=1.0000; PASS iff p > 0.05)
+
+CLAUSE A1 (S1 against B0, one-sided S1 worse, goodput + cpu_cli/GB + cpu_srv/GB at c2 and c8, rank-minp over the six, 6 v 12)
+  null: EXACT. The cells are relabelled independently, so each cell's stratified null (per-seed counts fixed, 7056 x 7056 relabellings) is enumerated and the joint min-p null (49787136 joint labellings) is their product (1 - prod(1 - F_c)); the unstratified C(18,6) = 18 564 count per cell is not used because the guard's rank sums are within seed
+    c2-100: true min clause-p 0.08064, F_c 0.16355; clause p goodput=0.4646 cpu_cli/GB=0.1776 cpu_srv/GB=0.0806
+    c8-100: true min clause-p 0.13251, F_c 0.27494; clause p goodput=0.1325 cpu_cli/GB=0.1626 cpu_srv/GB=0.2110
+  exact p = 0.39353; the guard's seeded Monte Carlo (10 000, seed 4141) reads p = 0.3010 (reported, cross-check)
+  worst-ranked rows: none
+A1 PASS (p=0.39353; PASS iff p > 0.05)
+
+REPORTED ONLY (every one goes to the owner)
+  c2-100 S1  n=12 goodput med 76.1  cpu_cli/GB 44.55  cpu_srv/GB 47.83  in-order mean ms 392.3  hole-close decode(rep) p50/p90 ms 11.26/245.76  resend(orig) p50/p90 ms 245.76/262.14  retx 13304 fill_coded 5854 cod 41003 taper 59224 pslot -
+  c2-100 S2  n=12 goodput med 76.4  cpu_cli/GB 51.52  cpu_srv/GB 51.73  in-order mean ms 280.7  hole-close decode(rep) p50/p90 ms 7.68/212.99  resend(orig) p50/p90 ms 229.38/245.76  retx 12461 fill_coded 10988 cod 95527 taper 0 pslot 93502
+  c2-100 B0  n=6 goodput med 76.2  cpu_cli/GB 44.38  cpu_srv/GB 47.09  in-order mean ms 390.7  hole-close decode(rep) p50/p90 ms 10.75/245.76  resend(orig) p50/p90 ms 245.76/262.14  retx 13126 fill_coded 5558 cod 41076 taper 57766 pslot -
+  c8-100 S1  n=12 goodput med 83.1  cpu_cli/GB 45.82  cpu_srv/GB 55.86  in-order mean ms 5734.1  hole-close decode(rep) p50/p90 ms 4456.45/6553.60  resend(orig) p50/p90 ms 294.91/6291.46  retx 13514 fill_coded 824 cod 1993 taper 122834 pslot -
+  c8-100 S2  n=12 goodput med 88.6  cpu_cli/GB 55.38  cpu_srv/GB 56.38  in-order mean ms 1330.9  hole-close decode(rep) p50/p90 ms 294.91/1245.18  resend(orig) p50/p90 ms 262.14/917.50  retx 12018 fill_coded 15670 cod 126173 taper 0 pslot 124772
+  c8-100 B0  n=6 goodput med 83.4  cpu_cli/GB 45.16  cpu_srv/GB 54.78  in-order mean ms 5394.5  hole-close decode(rep) p50/p90 ms 2621.44/6553.60  resend(orig) p50/p90 ms 278.53/6029.31  retx 13346 fill_coded 879 cod 2037 taper 120355 pslot -
+  c2-100 cpu_cli/GB S2 vs S1 +15.6 %  rank p 0.0001  OWNER-FLAG YES (S2 worse than d80 8 % AND rank p <= 0.05)
+  c2-100 cpu_srv/GB S2 vs S1 +8.2 %  rank p 0.0001  OWNER-FLAG YES (S2 worse than d80 8 % AND rank p <= 0.05)
+  c8 in-order delay, TWO-SIDED, S2 against S1 med 1330.9 vs 5734.1 ms (rel -76.8 %): resolution 50 % at 6 v 6, a move below that is UNRESOLVED, not 'no effect'
+  c8-100 cpu_cli/GB S2 vs S1 +20.9 %  rank p 0.0001  OWNER-FLAG YES (S2 worse than d80 12 % AND rank p <= 0.05)
+  c8-100 cpu_srv/GB S2 vs S1 +0.9 %  rank p 0.2463  OWNER-FLAG no (S2 worse than d80 12 % AND rank p <= 0.05)
+
+THE REPAIR-RATE SPLIT TABLE (Amendment 1; per arm and cell, pooled over the rows' per-tick [SPAN] readings)
+  RATE S1  c2-100: rows 12 rlaw ticks 1510  anchor winner core=0.305 burst=0.015 mass=0.680  bound sat=0.373 cap=0.066 free=0.562  late-is-fine winner core=1.000 burst=0.000 mass=0.000  bound sat=0.000 cap=0.000 free=1.000  beta med 0.000
+       rsat p10/p50/p90 0.245/0.315/0.530  granted rr p10/p50/p90 0.055/0.230/0.410  consumed r med 0.1967  pfec p10/p50/p90 0.997500/0.999900/1.000000  t_tail 1e-05 (DERIVED from 1e-5*0.5/delta at delta 0.5, not measured)  r_sat bind fraction (share of ticks bound `sat`) 0.373
+  RATE S2  c2-100: rows 12 rlaw ticks 1506  anchor winner core=0.267 burst=0.010 mass=0.723  bound sat=0.392 cap=0.081 free=0.527  late-is-fine winner core=1.000 burst=0.000 mass=0.000  bound sat=0.000 cap=0.000 free=1.000  beta med 0.000
+       rsat p10/p50/p90 0.235/0.305/0.590  granted rr p10/p50/p90 0.058/0.233/0.420  consumed r med 0.1882  pfec p10/p50/p90 0.997500/1.000000/1.000000  t_tail 1e-05 (DERIVED from 1e-5*0.5/delta at delta 0.5, not measured)  r_sat bind fraction (share of ticks bound `sat`) 0.392
+  COST-SPLIT c2-100: consumed r S2 0.1882 vs S1 0.1967; S2 coded share 0.1584; S1 taper share (copies per repair slot) 0.591 [expected about 0.64 c2 / 0.98 c8]; goodput S1 76.1 S2 76.4
+  RATE S1  c8-100: rows 12 rlaw ticks 1295  anchor winner core=0.202 burst=0.000 mass=0.798  bound sat=0.482 cap=0.179 free=0.339  late-is-fine winner core=1.000 burst=0.000 mass=0.000  bound sat=0.000 cap=0.000 free=1.000  beta med 0.000
+       rsat p10/p50/p90 0.250/0.325/1.000  granted rr p10/p50/p90 0.078/0.265/0.500  consumed r med 0.2460  pfec p10/p50/p90 0.920000/0.999700/1.000000  t_tail 1e-05 (DERIVED from 1e-5*0.5/delta at delta 0.5, not measured)  r_sat bind fraction (share of ticks bound `sat`) 0.482
+  RATE S2  c8-100: rows 12 rlaw ticks 1284  anchor winner core=0.195 burst=0.002 mass=0.804  bound sat=0.498 cap=0.206 free=0.297  late-is-fine winner core=1.000 burst=0.000 mass=0.000  bound sat=0.000 cap=0.000 free=1.000  beta med 0.000
+       rsat p10/p50/p90 0.245/0.335/1.000  granted rr p10/p50/p90 0.054/0.275/0.500  consumed r med 0.2486  pfec p10/p50/p90 0.800120/0.999800/1.000000  t_tail 1e-05 (DERIVED from 1e-5*0.5/delta at delta 0.5, not measured)  r_sat bind fraction (share of ticks bound `sat`) 0.498
+  COST-SPLIT c8-100: consumed r S2 0.2486 vs S1 0.2460; S2 coded share 0.1991; S1 taper share (copies per repair slot) 0.984 [expected about 0.64 c2 / 0.98 c8]; goodput S1 83.1 S2 88.6
+  [SUCC] CHECK: 60/60 live rows carry both rep_p50_us and orig_p50_us on the final line without RWM_SUCC_DUMP
+
+AS PASS (p=1.0000; PASS iff p > 0.05)
+A1 PASS (p=0.39353; PASS iff p > 0.05)
+S06-FAIL-ROWS 0
+BELOW-FLOOR-HOLD no
+VERDICT-67A AS PASS; A1 PASS; S06-FAIL rows 0

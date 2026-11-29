@@ -1,0 +1,10 @@
+PLAN 67 POOL BLOCK (registration 4.2; reported only): c8-100 Auto, RWM_STORE_PATH_POOL 170 / 256 / 640, S1 and S2, n = 3, seed 42; slots 18
+NO_DATA ROWS: 0
+per (seat, pool): n, in-order delay mean ms, hole-close decode(rep) / resend(orig) p50 p90 ms, completion times s (per row; DNF = timeout), max and p90 over rows, receiver duplicates ([C8CONV-R] dup sum / [RFA] dup_src)
+  S1 pool 170: n=3 in-order 47.9  rep p50/p90 22.53/49.15  orig p50/p90 6.14/40.96  completion [58.0, 58.0, 58.0] max 58.0 p90 58.0 dnf 0  dup 14077 / dup_src 6026
+  S1 pool 256: n=3 in-order 84.8  rep p50/p90 28.67/81.92  orig p50/p90 16.38/65.54  completion [57.0, 57.0, 58.0] max 58.0 p90 57.8 dnf 0  dup 11881 / dup_src 5672
+  S1 pool 640: n=3 in-order 430.2  rep p50/p90 73.73/245.76  orig p50/p90 114.69/393.22  completion [57.0, 57.0, 57.0] max 57.0 p90 57.0 dnf 0  dup 14680 / dup_src 12139
+  S2 pool 170: n=3 in-order 46.6  rep p50/p90 18.43/45.06  orig p50/p90 5.12/36.86  completion [58.0, 58.0, 57.0] max 58.0 p90 58.0 dnf 0  dup 7437 / dup_src 38
+  S2 pool 256: n=3 in-order 75.2  rep p50/p90 24.58/73.73  orig p50/p90 15.36/61.44  completion [58.0, 58.0, 58.0] max 58.0 p90 58.0 dnf 0  dup 4205 / dup_src 55
+  S2 pool 640: n=3 in-order 259.1  rep p50/p90 81.92/245.76  orig p50/p90 114.69/245.76  completion [57.0, 57.0, 57.0] max 57.0 p90 57.0 dnf 0  dup 3766 / dup_src 98
+VERDICT-67O REPORTED-ONLY (decides nothing here; lever B's revisit trigger)

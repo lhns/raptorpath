@@ -1,0 +1,44 @@
+=== TUN67 BATTERY tag=smoke smoke=1 reps=1 2026-11-29T13:43:48Z
+=== binary B0 /dev/shm/vmb1/bin-B0/raptorpath sha256 8104fa027c9dea559c9ffdb0d5630117e70ffcd97a092e73700441446771be5b
+=== binary S1 /dev/shm/vmb1/bin-S1/raptorpath sha256 1460d9441fc4a5944e8401a58da7f87286ba671ba8a06fa720ee290ab0755b8b
+LD-PLAN67 plan=t drop_s2=0
+T67SEAT seat=B0 hint=auto
+TUNARM label=B0-auto cell=c2 hint=auto bytes=100000000 reps=1 seed=42 bin=/dev/shm/vmb1/bin-B0/raptorpath start=2026-11-29T13:43:48Z
+TUNSHA 8104fa027c9dea559c9ffdb0d5630117e70ffcd97a092e73700441446771be5b
+TUNMTU cli=1196 srv=1196
+TUNPIPE cli=window/Rlc/auto srv=window/Rlc/auto
+TUNCAD cli=ACTIVE srv=ACTIVE
+TUNCFG cli=ooo:false,coded:false,gen:false,sysrep:false srv=ooo:false,coded:false,gen:false,sysrep:false
+TUNREP label=B0-auto rep=1 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 10.982431, "mbps": 72.844}
+TUNARM-DONE label=B0-auto reps=1 2026-11-29T13:44:04Z
+EXIT rc=0 (14:44:04)
+T67END seat=B0 hint=auto rc=0 13:44:04
+T67SEAT seat=S1 hint=auto
+TUNARM label=S1-auto cell=c2 hint=auto bytes=100000000 reps=1 seed=42 bin=/dev/shm/vmb1/bin-S1/raptorpath start=2026-11-29T13:44:04Z
+TUNSHA 1460d9441fc4a5944e8401a58da7f87286ba671ba8a06fa720ee290ab0755b8b
+TUNMTU cli=1196 srv=1196
+TUNPIPE cli=window/Rlc/auto srv=window/Rlc/auto
+TUNCAD cli=ACTIVE srv=ACTIVE
+TUNCFG cli=ooo:false,coded:false,gen:false,sysrep:false srv=ooo:false,coded:false,gen:false,sysrep:false
+TUNREP label=S1-auto rep=1 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 11.135253, "mbps": 71.844}
+TUNARM-DONE label=S1-auto reps=1 2026-11-29T13:44:21Z
+EXIT rc=0 (14:44:21)
+T67END seat=S1 hint=auto rc=0 13:44:21
+T67REF seat=S1 cmd=check key=window_out_of_order rc=1 cfg=- err=Error: window_out_of_order is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=run key=window_out_of_order rc=1 cfg=- err=Error: window_out_of_order is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=check key=window_coded_only rc=1 cfg=- err=Error: window_coded_only is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=run key=window_coded_only rc=1 cfg=- err=Error: window_coded_only is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=check key=window_generation_coding rc=1 cfg=- err=Error: window_generation_coding is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=run key=window_generation_coding rc=1 cfg=- err=Error: window_generation_coding is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=check key=window_systematic_repair rc=1 cfg=- err=Error: window_systematic_repair is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=run key=window_systematic_repair rc=1 cfg=- err=Error: window_systematic_repair is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=B0 cmd=check key=window_out_of_order rc=0 cfg=- err=
+T67REF seat=B0 cmd=run key=window_out_of_order rc=124 cfg=true err=[RCVBUF] p0 role=server bind=127.0.0.1:7999 req=4000000 granted=8000000 via=SO_RCVBUF clamped=0
+T67REF seat=B0 cmd=check key=window_coded_only rc=0 cfg=- err=
+T67REF seat=B0 cmd=run key=window_coded_only rc=124 cfg=true err=[RCVBUF] p0 role=server bind=127.0.0.1:7999 req=4000000 granted=8000000 via=SO_RCVBUF clamped=0
+T67REF seat=B0 cmd=check key=window_generation_coding rc=0 cfg=- err=
+T67REF seat=B0 cmd=run key=window_generation_coding rc=124 cfg=true err=[RCVBUF] p0 role=server bind=127.0.0.1:7999 req=4000000 granted=8000000 via=SO_RCVBUF clamped=0
+T67REF seat=B0 cmd=check key=window_systematic_repair rc=0 cfg=- err=
+T67REF seat=B0 cmd=run key=window_systematic_repair rc=124 cfg=true err=[RCVBUF] p0 role=server bind=127.0.0.1:7999 req=4000000 granted=8000000 via=SO_RCVBUF clamped=0
+T67DONE 2026-11-29T13:44:53Z
+LD-BATTERY-DONE tag=smoke blocks=0 2026-11-29T13:44:53Z

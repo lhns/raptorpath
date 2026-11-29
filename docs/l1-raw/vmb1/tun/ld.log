@@ -1,0 +1,82 @@
+=== TUN67 BATTERY tag=ld smoke=0 reps=5 2026-11-29T16:56:49Z
+=== binary B0 /dev/shm/vmb1/bin-B0/raptorpath sha256 8104fa027c9dea559c9ffdb0d5630117e70ffcd97a092e73700441446771be5b
+=== binary S1 /dev/shm/vmb1/bin-S1/raptorpath sha256 1460d9441fc4a5944e8401a58da7f87286ba671ba8a06fa720ee290ab0755b8b
+LD-PLAN67 plan=t drop_s2=0
+T67SEAT seat=B0 hint=auto
+TUNARM label=B0-auto cell=c2 hint=auto bytes=100000000 reps=5 seed=42 bin=/dev/shm/vmb1/bin-B0/raptorpath start=2026-11-29T16:56:49Z
+TUNSHA 8104fa027c9dea559c9ffdb0d5630117e70ffcd97a092e73700441446771be5b
+TUNMTU cli=1196 srv=1196
+TUNPIPE cli=window/Rlc/auto srv=window/Rlc/auto
+TUNCAD cli=ACTIVE srv=ACTIVE
+TUNCFG cli=ooo:false,coded:false,gen:false,sysrep:false srv=ooo:false,coded:false,gen:false,sysrep:false
+TUNREP label=B0-auto rep=1 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 11.128528, "mbps": 71.887}
+TUNREP label=B0-auto rep=2 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 10.771859, "mbps": 74.268}
+TUNREP label=B0-auto rep=3 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 10.590395, "mbps": 75.54}
+TUNREP label=B0-auto rep=4 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 10.841055, "mbps": 73.794}
+TUNREP label=B0-auto rep=5 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 11.262294, "mbps": 71.033}
+TUNARM-DONE label=B0-auto reps=5 2026-11-29T16:57:49Z
+EXIT rc=0 (17:57:49)
+T67END seat=B0 hint=auto rc=0 16:57:49
+T67SEAT seat=S1 hint=auto
+TUNARM label=S1-auto cell=c2 hint=auto bytes=100000000 reps=5 seed=42 bin=/dev/shm/vmb1/bin-S1/raptorpath start=2026-11-29T16:57:49Z
+TUNSHA 1460d9441fc4a5944e8401a58da7f87286ba671ba8a06fa720ee290ab0755b8b
+TUNMTU cli=1196 srv=1196
+TUNPIPE cli=window/Rlc/auto srv=window/Rlc/auto
+TUNCAD cli=ACTIVE srv=ACTIVE
+TUNCFG cli=ooo:false,coded:false,gen:false,sysrep:false srv=ooo:false,coded:false,gen:false,sysrep:false
+TUNREP label=S1-auto rep=1 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 11.342983, "mbps": 70.528}
+TUNREP label=S1-auto rep=2 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 10.764392, "mbps": 74.319}
+TUNREP label=S1-auto rep=3 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 10.862345, "mbps": 73.649}
+TUNREP label=S1-auto rep=4 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 11.027343, "mbps": 72.547}
+TUNREP label=S1-auto rep=5 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 11.189521, "mbps": 71.495}
+TUNARM-DONE label=S1-auto reps=5 2026-11-29T16:58:50Z
+EXIT rc=0 (17:58:50)
+T67END seat=S1 hint=auto rc=0 16:58:50
+T67SEAT seat=B0 hint=realtime
+TUNARM label=B0-realtime cell=c2 hint=realtime bytes=100000000 reps=5 seed=42 bin=/dev/shm/vmb1/bin-B0/raptorpath start=2026-11-29T16:58:50Z
+TUNSHA 8104fa027c9dea559c9ffdb0d5630117e70ffcd97a092e73700441446771be5b
+TUNMTU cli=508 srv=508
+TUNPIPE cli=window/Rlc/realtime srv=window/Rlc/realtime
+TUNCAD cli=ACTIVE srv=ACTIVE
+TUNCFG cli=ooo:false,coded:false,gen:false,sysrep:false srv=ooo:false,coded:false,gen:false,sysrep:false
+TUNREP label=B0-realtime rep=1 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 19.743078, "mbps": 40.521}
+TUNREP label=B0-realtime rep=2 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 23.058006, "mbps": 34.695}
+TUNREP label=B0-realtime rep=3 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 22.139739, "mbps": 36.134}
+TUNREP label=B0-realtime rep=4 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 27.396939, "mbps": 29.2}
+TUNREP label=B0-realtime rep=5 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 21.380101, "mbps": 37.418}
+TUNARM-DONE label=B0-realtime reps=5 2026-11-29T17:00:50Z
+EXIT rc=0 (18:00:50)
+T67END seat=B0 hint=realtime rc=0 17:00:50
+T67SEAT seat=S1 hint=realtime
+TUNARM label=S1-realtime cell=c2 hint=realtime bytes=100000000 reps=5 seed=42 bin=/dev/shm/vmb1/bin-S1/raptorpath start=2026-11-29T17:00:50Z
+TUNSHA 1460d9441fc4a5944e8401a58da7f87286ba671ba8a06fa720ee290ab0755b8b
+TUNMTU cli=508 srv=508
+TUNPIPE cli=window/Rlc/realtime srv=window/Rlc/realtime
+TUNCAD cli=ACTIVE srv=ACTIVE
+TUNCFG cli=ooo:false,coded:false,gen:false,sysrep:false srv=ooo:false,coded:false,gen:false,sysrep:false
+TUNREP label=S1-realtime rep=1 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 22.7257, "mbps": 35.202}
+TUNREP label=S1-realtime rep=2 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 23.994054, "mbps": 33.342}
+TUNREP label=S1-realtime rep=3 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 22.393703, "mbps": 35.724}
+TUNREP label=S1-realtime rep=4 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 20.799498, "mbps": 38.462}
+TUNREP label=S1-realtime rep=5 rc=0 {"proto": "tcp", "cc": null, "bytes": 100000000, "run": 1, "seconds": 26.062256, "mbps": 30.696}
+TUNARM-DONE label=S1-realtime reps=5 2026-11-29T17:02:51Z
+EXIT rc=0 (18:02:52)
+T67END seat=S1 hint=realtime rc=0 17:02:52
+T67REF seat=S1 cmd=check key=window_out_of_order rc=1 cfg=- err=Error: window_out_of_order is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=run key=window_out_of_order rc=1 cfg=- err=Error: window_out_of_order is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=check key=window_coded_only rc=1 cfg=- err=Error: window_coded_only is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=run key=window_coded_only rc=1 cfg=- err=Error: window_coded_only is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=check key=window_generation_coding rc=1 cfg=- err=Error: window_generation_coding is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=run key=window_generation_coding rc=1 cfg=- err=Error: window_generation_coding is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=check key=window_systematic_repair rc=1 cfg=- err=Error: window_systematic_repair is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=S1 cmd=run key=window_systematic_repair rc=1 cfg=- err=Error: window_systematic_repair is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file
+T67REF seat=B0 cmd=check key=window_out_of_order rc=0 cfg=- err=
+T67REF seat=B0 cmd=run key=window_out_of_order rc=124 cfg=true err=[RCVBUF] p0 role=server bind=127.0.0.1:7999 req=4000000 granted=8000000 via=SO_RCVBUF clamped=0
+T67REF seat=B0 cmd=check key=window_coded_only rc=0 cfg=- err=
+T67REF seat=B0 cmd=run key=window_coded_only rc=124 cfg=true err=[RCVBUF] p0 role=server bind=127.0.0.1:7999 req=4000000 granted=8000000 via=SO_RCVBUF clamped=0
+T67REF seat=B0 cmd=check key=window_generation_coding rc=0 cfg=- err=
+T67REF seat=B0 cmd=run key=window_generation_coding rc=124 cfg=true err=[RCVBUF] p0 role=server bind=127.0.0.1:7999 req=4000000 granted=8000000 via=SO_RCVBUF clamped=0
+T67REF seat=B0 cmd=check key=window_systematic_repair rc=0 cfg=- err=
+T67REF seat=B0 cmd=run key=window_systematic_repair rc=124 cfg=true err=[RCVBUF] p0 role=server bind=127.0.0.1:7999 req=4000000 granted=8000000 via=SO_RCVBUF clamped=0
+T67DONE 2026-11-29T17:03:24Z
+LD-BATTERY-DONE tag=ld blocks=1 2026-11-29T17:03:24Z

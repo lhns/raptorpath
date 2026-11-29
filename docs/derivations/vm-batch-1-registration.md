@@ -961,3 +961,30 @@ All five stages ended `ok=1` with DONE, and no stage was TRUNCATED, NOT-STARTED 
     - red tree `8761fc84` (CI run of `779c616d`): `config_round_trip_matches_the_table_at_every_entry_point` FAILED with exactly the four "tunnel run: `<key>`: the entry point's forced value moved: the file leaks through" lines;
     - green tree `static-audits` `05a94a06` (CI run of `a46a3358`): 5 passed, 0 failed.
   - **The merge follows S1's build:** `c8-gauges`, `tunnel-inorder-guard` and `c8-gauges-pfec`, each `--no-ff` with a `binid: expected-change` line. §3.4 names only the first two, but S1 also merged `c8-gauges-pfec` (the `pfec=` gauge, one of the four gauge prints its witnesses check). The merged tree is byte-identical to `vmb-s1` outside `docs/` and `tools/`, and in `tools/` too. The binid check (§5.3) is running.
+
+### The c8 below-floor hold: diagnosis and Fable's written read (2026-11-29)
+
+The diagnosis was read-only, on the kept logs (`docs/l1-raw/vmb1/c8-belowfloor-diag.md`, with its parsers; the stage ledgers and stage A and R1 diag logs are beside it).
+- **The counter:** two refusal sites in the receiver decoder (`fec/unified.rs` at `150020e1`).
+  - A source symbol whose seq is below the floor, checked before dedup.
+  - A repair whose whole span lies at or below the floor, refused before any GF work.
+  - The floor is `next_expected − 1 − 2·recv_win_cap` (401 seqs at wcap 200), and the value is cumulative.
+  - **Check 1:** `fec/unified.rs` and `net/receiver.rs` are identical on B0, S1 and S2, except a line-wrap of a test-seams hook in `receiver.rs`. So the counts compare like for like.
+- **Main has the same volume (check 2):** B0's c8 rows read 85 947–94 570 (median 92 019), the same as S1 (92 032).
+- **Source or coded, from the `[RFA]` identity** (`bf_src = src_n − (N − fill_coded) − dup_src − preempt_src`, with `late_after_aban=0` on every row; check 3, redone by hand):
+  - S1 c8 s42 r1: bf 90 778, of which 6 coded.
+  - S2 c8 s42 r1: bf 48 688, of which 43 293 coded and 5 395 source.
+  - S2 c2 s42 r1: bf 8 287, of which −118 coded, i.e. all source.
+  - Over stage A's c8 S2 rows: coded 28–43 k (median 40.7 k), 22–35 % of S2's coded symbols.
+  - **On one path, at Realtime and Auto, no coded symbol lands below the floor.** On all 12 S2 rows of R1 (c2, Realtime), bf_coded ≤ 0, i.e. zero within the identity's error. So repair is not aimed at closed holes.
+- **The coded part is proactive (check 4):** pslot / cod = 0.984–0.990 on the c8 S2 rows of A.
+- **Where it lands (inferred, no per-path gauge):** the slow c3 leg. All three seats place about 68 % of their corrections there under the reliable placement law's fate term. p1 becomes about 78 % correction traffic and its RTT rises from 0.15 s to 1.4–2.5 s, so the late part lands behind the receiver's 2·W_cap horizon. On B0 and S1 the same volume goes there as source copies (all below-floor arrivals are source).
+- **The registration's limit was mis-sourced:** 0.25 × S1 and H-B's level (854 / 122). H-B is the Bulk hint with rr = 0, so it sends no proactive slots. The comparable Auto arms of `acct-c8.txt` read 90–93 k. This is recorded as a registration error; no new limit is set.
+- **Fable's written read: CLEARED.** The arrivals are proactive repair landing behind the receiver's horizon on the slow leg. Main and S1 send the same volume there as copies, so S06 halves it and does not cause it. Not cleared by this read, and stated:
+  - the leg attribution is inferred;
+  - the c8 source remainder (about 6.2 k) is not explained;
+  - neither blocks.
+  - The hold stays on record as FIRED.
+  - What follows: a defect node against the placement of slow-leg repair beyond the 2·W_cap horizon, and a deterministic, constant-free bounding test in its own commit.
+- **CPU, corrected:** S2 costs +15.6 % sender CPU/GB at c2 and +20.9 % at c8, plus +8.2 % receiver CPU at c2 and +0.9 % at c8. It follows the number of encodes: each repair is now encoded where S1 sent a copy. At c2 waste explains none of it. At c8 about 3.1 of the extra 9.6 CPU-s/GB goes on repair arriving below the floor. Below-floor repair costs the receiver nothing.
+- **Guard 2 is now ELIGIBLE TO MERGE** under §4.5 and the reading rules, with this read recorded.

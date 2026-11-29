@@ -1,0 +1,14 @@
+PLAN 67 STAGE R1 (registration 4.3): c2-100 Realtime rho = 1, 100 MB, S1 12 / S2 12 / B0 6; slots 30; ABORT-TOKENS none
+REPLACED SLOTS: 0 of at most 2 (voided 0)
+NO_DATA ROWS: 0
+CLAUSE A1-R: every S1 row carries the four gauge prints and no B0 row does; every S1 row completes wherever every B0 row completes (an unreplaced void row is no reading and leaves both sets)
+  gauge-print failures: none; every B0 row completes: True; S1 rows that did not complete: none; unreplaced void rows: 0 S1, 0 B0
+CLAUSE R1: every S2 row whose witnesses hold completes inside its timeout wherever every S1 row completes (plan 64 item 5); no S06-FAIL row
+  S1 taper = 0 on 0 of 12 LIVE rows (R1-BLIND iff more than half: False); every S1 row completes: True; S2 rows that did not complete: none; S06-FAIL rows: 0
+REPORTED ONLY (no clause reads these): per arm goodput, CPU per GB, lag, in-order delay; the in-order delay is under the 30 s tick floor (marked, not read)
+  READOUT S1 n=12 goodput med 68.1  cpu_cli/GB med 124.10  cpu_srv/GB med 102.85  lag_E_cli med 1278  lag_E_srv med 728  in-order delay mean 119.7 ms, p95 221.2 ms (under the 30 s tick floor)
+  READOUT S2 n=12 goodput med 69.5  cpu_cli/GB med 132.55  cpu_srv/GB med 111.60  lag_E_cli med 1212  lag_E_srv med 982  in-order delay mean 87.7 ms, p95 142.4 ms (under the 30 s tick floor)
+  READOUT B0 n=6 goodput med 67.5  cpu_cli/GB med 126.65  cpu_srv/GB med 104.90  lag_E_cli med 1300  lag_E_srv med 960  in-order delay mean 117.4 ms, p95 253.5 ms (under the 30 s tick floor)
+A1-R PASS
+R1 PASS
+VERDICT-67R A1-R PASS; R1 PASS
