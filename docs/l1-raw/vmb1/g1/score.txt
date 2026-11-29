@@ -1,0 +1,288 @@
+MERGE-CANDIDATE GUARD v2 (status 41b rule, status 41d clause set v2; c2 / c8 rows at 600 MB): BASE = main 4926822 (n = 12 per cell), CAND = the merge-candidate build (n = 12 per cell)
+ROWS 96/96; ABORT-TOKENS none
+STATUS-TABLE (every invocation row)
+  LIVE          96
+  NO_DATA       0
+  VOID-RC       0
+  VOID-COTENANT 0
+  VOID-ONDISK   0
+  CONTAMINATED  0
+  WITNESS-FAIL  0
+  VOID-SHORT    0
+
+REPLACED SLOTS: 0 of at most 4 (slots voided by a witness: 0) - none
+§41d GUARD v2 ON THE MERGE CANDIDATE (real scoring): N_PERM=10000 RNG seed 4141, one-sided, max over every clause of all four cells, PASS iff p > 0.05
+LIVE ROWS c1s-400 BASE=12  c1s-400 CAND=12  c1d-400 BASE=12  c1d-400 CAND=12  c2-100 BASE=12  c2-100 CAND=12  c8-100 BASE=12  c8-100 CAND=12
+
+RESOLUTION (computed from BASE rows alone, before CAND is read): per clause the q95 of |x_c| over the half-per-seed splits of BASE, beside the §21 tolerance
+  c1s-400 goodput        q95|x|=0.0410 (splits=400, nBASE=12)  §21 tol=0.0490  q95 <= tol
+  c1s-400 cpu_cli/GB     q95|x|=0.0152 (splits=400, nBASE=12)  §21 tol=0.0240  q95 <= tol
+  c1s-400 cpu_srv/GB     q95|x|=0.0280 (splits=400, nBASE=12)  §21 tol=0.0240  q95 > tol: the guard cannot see this clause below q95
+  c1s-400 lag_E_cli      q95|x|=0.4760 (splits=400, nBASE=12)  §21 tol=0.6074  q95 <= tol
+  c1s-400 lag_E_srv      q95|x|=0.2066 (splits=400, nBASE=12)  §21 tol=0.3847  q95 <= tol
+  c1d-400 goodput        q95|x|=0.0943 (splits=400, nBASE=12)  §21 tol=0.0560  q95 > tol: the guard cannot see this clause below q95
+  c1d-400 cpu_cli/GB     q95|x|=0.0381 (splits=400, nBASE=12)  §21 tol=0.0650  q95 <= tol
+  c1d-400 cpu_srv/GB     q95|x|=0.0346 (splits=400, nBASE=12)  §21 tol=0.0650  q95 <= tol
+  c1d-400 lag_E_cli      q95|x|=0.5083 (splits=400, nBASE=12)  §21 tol=0.4085  q95 > tol: the guard cannot see this clause below q95
+  c1d-400 lag_E_srv      q95|x|=0.6446 (splits=400, nBASE=12)  §21 tol=0.5653  q95 > tol: the guard cannot see this clause below q95
+  c2-100 goodput        q95|x|=0.0018 (splits=400, nBASE=12)  §21 tol=0.0140  q95 <= tol
+  c2-100 cpu_cli/GB     q95|x|=0.0212 (splits=400, nBASE=12)  §21 tol=0.0630  q95 <= tol
+  c2-100 cpu_srv/GB     q95|x|=0.0445 (splits=400, nBASE=12)  §21 tol=0.0630  q95 <= tol
+  c2-100 lag_E_cli      q95|x|=0.4090 (splits=400, nBASE=12)  §21 tol=0.3727  q95 > tol: the guard cannot see this clause below q95
+  c2-100 lag_E_srv      q95|x|=0.3652 (splits=400, nBASE=12)  §21 tol=0.4197  q95 <= tol
+  c2-100 inorder_delay_mean q95|x|=0.0236 (splits=400, nBASE=12)  §21 tol=0.0500  q95 <= tol
+  c8-100 goodput        q95|x|=0.0291 (splits=400, nBASE=12)  §21 tol=0.0400  q95 <= tol
+  c8-100 cpu_cli/GB     q95|x|=0.0271 (splits=400, nBASE=12)  §21 tol=0.1160  q95 <= tol
+  c8-100 cpu_srv/GB     q95|x|=0.0428 (splits=400, nBASE=12)  §21 tol=0.1160  q95 <= tol
+  c8-100 lag_E_cli      q95|x|=0.2713 (splits=400, nBASE=12)  §21 tol=0.2898  q95 <= tol
+  c8-100 lag_E_srv      q95|x|=0.1562 (splits=400, nBASE=12)  §21 tol=0.3245  q95 <= tol
+  c8-100 inorder_delay_mean q95|x|=0.1193 (splits=400, nBASE=12)  §21 tol=0.1413  q95 <= tol
+
+CAND against BASE (stratified rank sums, min-p over the same joint relabellings)
+  c1s-400: pool 12 BASE + 12 CAND; relabelled CAND rows per seed s42:6 s7:6
+  c1d-400: pool 12 BASE + 12 CAND; relabelled CAND rows per seed s42:6 s7:6
+  c2-100: pool 12 BASE + 12 CAND; relabelled CAND rows per seed s42:6 s7:6
+  c8-100: pool 12 BASE + 12 CAND; relabelled CAND rows per seed s42:6 s7:6
+  clause: worse-signed relative median difference x, rank sum S (true / null mean), clause permutation p  (positive x = CAND worse)
+    c1s-400 goodput        x=  +1.88 %  S=  91.0 /  78.03  p=0.0825
+    c1s-400 cpu_cli/GB     x=  +0.24 %  S=  81.5 /  78.13  p=0.3682
+    c1s-400 cpu_srv/GB     x=  +1.42 %  S=  92.0 /  78.07  p=0.0592
+    c1s-400 lag_E_cli      x= -11.79 %  S=  76.0 /  78.06  p=0.6082
+    c1s-400 lag_E_srv      x= +19.78 %  S=  93.0 /  78.20  p=0.0519
+    c1d-400 goodput        x=  +2.16 %  S=  79.0 /  77.97  p=0.4770
+    c1d-400 cpu_cli/GB     x=  +1.89 %  S=  85.0 /  77.98  p=0.2213
+    c1d-400 cpu_srv/GB     x=  +0.42 %  S=  81.0 /  77.99  p=0.3891
+    c1d-400 lag_E_cli      x= +18.58 %  S=  79.0 /  78.07  p=0.4819
+    c1d-400 lag_E_srv      x= -11.32 %  S=  74.0 /  78.08  p=0.6911
+    c2-100 goodput        x=  -0.12 %  S=  68.0 /  78.18  p=0.8855
+    c2-100 cpu_cli/GB     x=  -1.13 %  S=  76.0 /  77.99  p=0.6069
+    c2-100 cpu_srv/GB     x=  -0.63 %  S=  76.0 /  78.02  p=0.6088
+    c2-100 lag_E_cli      x=  -7.52 %  S=  72.0 /  77.93  p=0.7629
+    c2-100 lag_E_srv      x=  -1.71 %  S=  74.5 /  77.82  p=0.6511
+    c2-100 inorder_delay_mean x=  +1.79 %  S=  91.0 /  77.81  p=0.0798
+    c8-100 goodput        x=  -0.40 %  S=  69.0 /  78.09  p=0.8627
+    c8-100 cpu_cli/GB     x=  +0.45 %  S=  85.0 /  77.87  p=0.2304
+    c8-100 cpu_srv/GB     x=  +1.98 %  S=  85.0 /  77.89  p=0.2320
+    c8-100 lag_E_cli      x= -13.38 %  S=  73.0 /  78.02  p=0.7268
+    c8-100 lag_E_srv      x= -17.44 %  S=  72.0 /  78.04  p=0.7713
+    c8-100 inorder_delay_mean x=  +1.27 %  S=  84.0 /  78.00  p=0.2713
+  neutral fills (an absent instrument value on a completed row gets the stratum's mean rank): none  (total 0)
+  worst-ranked rows (DNF = harness 43's COLLAPSE; the worst rank on every clause of the cell): none
+  slow rows (reported only, ranked by their own values): goodput < 0.5 x the POOLED (BASE + CAND) median of the cell: none
+  min-p (true) = 0.05189 at c1s-400 lag_E_srv
+  p = 0.5804  (share of the 10000 relabellings plus the true labelling whose min-p <= the true min-p)
+GATE-41d[rank-minp] PASS (p=0.5804; the candidate build may reach main)
+
+§21 READINGS of CAND against all BASE rows (reported beside the gate)
+    FEED 41b-c1s-400@def p0 plc/truth CAND=1.028 BASE=1.039 -> SAME
+    CLAUSE 41b-c1s-400@def goodput: WITHIN CAND=795.7 [726.1-847.3] BASE=811 [772.5-842.7] (-1.9%, rel=0.049)
+    CLAUSE 41b-c1s-400@def cpu_cli/GB: WITHIN CAND=15.8 [15.42-16.7] BASE=15.76 [15.42-16] (+0.2%, rel=0.024)
+    CLAUSE 41b-c1s-400@def cpu_srv/GB: WITHIN CAND=18.7 [18.22-19.45] BASE=18.44 [18.12-19.12] (+1.4%, rel=0.024)
+    CLAUSE 41b-c1s-400@def lag_E_cli: WITHIN CAND=1134 [759-3546] BASE=1285 [851-2412] (-11.8%, rel=0.607)
+    CLAUSE 41b-c1s-400@def lag_E_srv: WITHIN CAND=1256 [893-2356] BASE=1049 [777-1584] (+19.8%, rel=0.385)
+    CLAUSE 41b-c1s-400@def rtp_floor_p0: WITHIN CAND=2474 [2368-2658] BASE=2528 [2349-2846] (-2.1%, rel=0.098)
+    FEED 41b-c1d-400@def p0 plc/truth CAND=1.055 BASE=1.051 -> SAME
+    FEED 41b-c1d-400@def p1 plc/truth CAND=1.001 BASE=1.047 -> SAME
+    CLAUSE 41b-c1d-400@def goodput: WITHIN CAND=770.1 [616-873.2] BASE=787.2 [692.3-844.1] (-2.2%, rel=0.056)
+    CLAUSE 41b-c1d-400@def cpu_cli/GB: WITHIN CAND=22.24 [21.1-23.12] BASE=21.82 [20.8-24.12] (+1.9%, rel=0.065)
+    CLAUSE 41b-c1d-400@def cpu_srv/GB: WITHIN CAND=23.94 [23.15-25.02] BASE=23.84 [23.12-25.67] (+0.4%, rel=0.065)
+    CLAUSE 41b-c1d-400@def lag_E_cli: WITHIN CAND=1860 [856-2739] BASE=1569 [1059-2341] (+18.6%, rel=0.409)
+    CLAUSE 41b-c1d-400@def lag_E_srv: WITHIN CAND=1194 [662-3076] BASE=1347 [651-2174] (-11.3%, rel=0.565)
+    CLAUSE 41b-c1d-400@def rtp_floor_p0: WITHIN CAND=2511 [2319-2819] BASE=2580 [2302-2991] (-2.7%, rel=0.134)
+    CLAUSE 41b-c1d-400@def rtp_floor_p1: WITHIN CAND=2466 [2287-2901] BASE=2495 [2371-2742] (-1.2%, rel=0.074)
+    FEED 41b-c2-100@def p0 plc/truth CAND=1.000 BASE=1.001 -> SAME
+    CLAUSE 41b-c2-100@def goodput: WITHIN CAND=90.27 [89.69-90.36] BASE=90.17 [89.9-90.34] (+0.1%, rel=0.014)
+    CLAUSE 41b-c2-100@def cpu_cli/GB: WITHIN CAND=33.44 [32.8-34.83] BASE=33.83 [32.2-35.02] (-1.1%, rel=0.063)
+    CLAUSE 41b-c2-100@def cpu_srv/GB: WITHIN CAND=38.05 [35.92-41.22] BASE=38.29 [36.18-41.03] (-0.6%, rel=0.063)
+    CLAUSE 41b-c2-100@def lag_E_cli: WITHIN CAND=1194 [1103-1907] BASE=1290 [1110-2072] (-7.5%, rel=0.373)
+    CLAUSE 41b-c2-100@def lag_E_srv: WITHIN CAND=918 [878-1371] BASE=934 [846-1630] (-1.7%, rel=0.420)
+    CLAUSE 41b-c2-100@def rtp_floor_p0: WITHIN CAND=1.153e+04 [6059-1.456e+04] BASE=1.145e+04 [9498-1.309e+04] (+0.7%, rel=0.157)
+    FEED 41b-c8-100@def p0 plc/truth CAND=0.999 BASE=0.999 -> SAME
+    FEED 41b-c8-100@def p1 plc/truth CAND=1.000 BASE=1.000 -> SAME
+    CLAUSE 41b-c8-100@def goodput: WITHIN CAND=98.61 [96.22-101.8] BASE=98.22 [94.3-102.5] (+0.4%, rel=0.040)
+    CLAUSE 41b-c8-100@def cpu_cli/GB: WITHIN CAND=37.39 [35.57-38.87] BASE=37.23 [35.88-38.05] (+0.4%, rel=0.116)
+    CLAUSE 41b-c8-100@def cpu_srv/GB: WITHIN CAND=51.6 [45.77-54.23] BASE=50.6 [47.37-53.1] (+2.0%, rel=0.116)
+    CLAUSE 41b-c8-100@def lag_E_cli: WITHIN CAND=1454 [1125-2090] BASE=1678 [1118-2091] (-13.4%, rel=0.290)
+    CLAUSE 41b-c8-100@def lag_E_srv: WITHIN CAND=1240 [1021-1884] BASE=1502 [969-1944] (-17.4%, rel=0.324)
+    CLAUSE 41b-c8-100@def rtp_floor_p0: WITHIN CAND=7795 [6314-9141] BASE=7810 [6086-9516] (-0.2%, rel=0.220)
+    CLAUSE 41b-c8-100@def rtp_floor_p1: WITHIN CAND=3.595e+04 [3.297e+04-4.127e+04] BASE=3.464e+04 [3.316e+04-3.886e+04] (+3.8%, rel=0.082)
+
+TAIL (reported only): lowest goodput per arm and cell against the cell median (all live rows pooled), and the count below 0.5 x median
+  TAIL c1s-400 BASE lowest 772.5 Mbit/s (s42 r5) = 0.967 x cell median 798.8; rows below 0.5 x median: 0 of 12
+  TAIL c1s-400 CAND lowest 726.1 Mbit/s (s7 r4) = 0.909 x cell median 798.8; rows below 0.5 x median: 0 of 12
+  TAIL c1d-400 BASE lowest 692.3 Mbit/s (s7 r2) = 0.888 x cell median 779.9; rows below 0.5 x median: 0 of 12
+  TAIL c1d-400 CAND lowest 616.0 Mbit/s (s42 r5) = 0.790 x cell median 779.9; rows below 0.5 x median: 0 of 12
+  TAIL c2-100 BASE lowest 89.9 Mbit/s (s7 r2) = 0.997 x cell median 90.2; rows below 0.5 x median: 0 of 12
+  TAIL c2-100 CAND lowest 89.7 Mbit/s (s42 r3) = 0.994 x cell median 90.2; rows below 0.5 x median: 0 of 12
+  TAIL c8-100 BASE lowest 94.3 Mbit/s (s7 r1) = 0.957 x cell median 98.5; rows below 0.5 x median: 0 of 12
+  TAIL c8-100 CAND lowest 96.2 Mbit/s (s7 r3) = 0.976 x cell median 98.5; rows below 0.5 x median: 0 of 12
+
+RUN ORDER (ledger order; every row, any status): idx cell arm seed rep status mbps cpuC/GB cpuS/GB lagC lagS
+    0 c1s-400 BASE s42 r1 LIVE 813.6 15.8 18.3 1276.0 853.0
+    1 c1s-400 CAND s42 r1 LIVE 798.9 15.4 18.6 1136.0 1001.0
+    2 c1d-400 BASE s42 r1 LIVE 791.1 22.3 24.1 1494.0 726.0
+    3 c1d-400 CAND s42 r1 LIVE 739.3 23.0 25.0 1992.0 1072.0
+    4 c2-100 BASE s42 r1 LIVE 90.1 33.8 38.5 1768.0 901.0
+    5 c2-100 CAND s42 r1 LIVE 90.3 33.1 36.9 1108.0 878.0
+    6 c8-100 BASE s42 r1 LIVE 96.1 35.9 48.3 1368.0 1512.0
+    7 c8-100 CAND s42 r1 LIVE 100.3 35.6 45.8 1125.0 1021.0
+    8 c1s-400 CAND s7 r1 LIVE 798.7 16.1 19.3 960.0 999.0
+    9 c1s-400 BASE s7 r1 LIVE 811.8 16.0 18.5 1062.0 973.0
+   10 c1d-400 CAND s7 r1 LIVE 837.7 21.3 23.4 1678.0 1958.0
+   11 c1d-400 BASE s7 r1 LIVE 825.9 21.2 23.2 1799.0 2026.0
+   12 c2-100 CAND s7 r1 LIVE 90.3 33.7 38.4 1311.0 1120.0
+   13 c2-100 BASE s7 r1 LIVE 90.2 33.0 37.7 1260.0 1263.0
+   14 c8-100 CAND s7 r1 LIVE 98.0 36.9 51.4 1305.0 1709.0
+   15 c8-100 BASE s7 r1 LIVE 94.3 37.3 51.7 1118.0 1493.0
+   16 c1s-400 BASE s42 r2 LIVE 785.2 15.6 18.8 2347.0 1039.0
+   17 c1s-400 CAND s42 r2 LIVE 787.3 15.8 18.8 3546.0 2356.0
+   18 c1d-400 BASE s42 r2 LIVE 727.2 22.7 24.5 2341.0 2173.0
+   19 c1d-400 CAND s42 r2 LIVE 763.6 22.5 24.0 1873.0 1198.0
+   20 c2-100 BASE s42 r2 LIVE 90.3 34.2 39.9 1839.0 948.0
+   21 c2-100 CAND s42 r2 LIVE 90.0 33.4 37.9 1907.0 901.0
+   22 c8-100 BASE s42 r2 LIVE 96.4 37.9 52.5 1631.0 1307.0
+   23 c8-100 CAND s42 r2 LIVE 96.6 37.8 51.8 1209.0 1086.0
+   24 c1s-400 CAND s7 r2 LIVE 761.7 15.8 18.9 1568.0 2314.0
+   25 c1s-400 BASE s7 r2 LIVE 785.7 15.9 18.8 2412.0 1487.0
+   26 c1d-400 CAND s7 r2 LIVE 808.3 21.3 23.5 1848.0 1783.0
+   27 c1d-400 BASE s7 r2 LIVE 692.3 24.1 25.7 2074.0 2174.0
+   28 c2-100 CAND s7 r2 LIVE 90.2 32.8 36.3 1877.0 1288.0
+   29 c2-100 BASE s7 r2 LIVE 89.9 33.5 38.1 2072.0 1268.0
+   30 c8-100 CAND s7 r2 LIVE 101.1 37.2 51.5 1856.0 1030.0
+   31 c8-100 BASE s7 r2 LIVE 96.0 38.0 53.1 2091.0 1722.0
+   32 c1s-400 BASE s42 r3 LIVE 826.8 15.9 18.7 1734.0 1083.0
+   33 c1s-400 CAND s42 r3 LIVE 847.3 15.4 18.2 996.0 893.0
+   34 c1d-400 BASE s42 r3 LIVE 783.2 22.0 24.2 1644.0 1408.0
+   35 c1d-400 CAND s42 r3 LIVE 822.6 21.4 23.1 856.0 969.0
+   36 c2-100 BASE s42 r3 LIVE 90.3 32.2 36.4 1110.0 1178.0
+   37 c2-100 CAND s42 r3 LIVE 89.7 32.8 35.9 1137.0 885.0
+   38 c8-100 BASE s42 r3 LIVE 98.7 36.6 50.1 1135.0 1056.0
+   39 c8-100 CAND s42 r3 LIVE 101.8 37.0 50.2 1736.0 1884.0
+   40 c1s-400 CAND s7 r3 LIVE 802.4 15.7 18.7 1131.0 2277.0
+   41 c1s-400 BASE s7 r3 LIVE 826.0 15.7 18.1 1178.0 1059.0
+   42 c1d-400 CAND s7 r3 LIVE 751.3 22.6 24.4 2739.0 1191.0
+   43 c1d-400 BASE s7 r3 LIVE 824.0 21.4 23.1 2035.0 1450.0
+   44 c2-100 CAND s7 r3 LIVE 90.3 34.0 39.2 1236.0 925.0
+   45 c2-100 BASE s7 r3 LIVE 90.2 33.6 38.7 1191.0 880.0
+   46 c8-100 CAND s7 r3 LIVE 96.2 38.9 52.3 1603.0 1060.0
+   47 c8-100 BASE s7 r3 LIVE 98.5 38.0 52.2 1817.0 1780.0
+   48 c1s-400 BASE s42 r4 LIVE 842.7 15.4 18.2 1294.0 810.0
+   49 c1s-400 CAND s42 r4 LIVE 813.8 15.9 18.7 759.0 995.0
+   50 c1d-400 BASE s42 r4 LIVE 844.1 21.2 23.4 1177.0 651.0
+   51 c1d-400 CAND s42 r4 LIVE 783.6 22.1 23.8 1778.0 918.0
+   52 c2-100 BASE s42 r4 LIVE 90.2 32.4 36.2 1321.0 881.0
+   53 c2-100 CAND s42 r4 LIVE 90.0 34.3 39.0 1272.0 1371.0
+   54 c8-100 BASE s42 r4 LIVE 102.5 37.2 50.2 1768.0 1472.0
+   55 c8-100 CAND s42 r4 LIVE 98.6 38.0 51.8 2090.0 1395.0
+   56 c1s-400 CAND s7 r4 LIVE 726.1 16.7 19.4 1501.0 1151.0
+   57 c1s-400 BASE s7 r4 LIVE 810.2 15.9 18.8 1060.0 1109.0
+   58 c1d-400 CAND s7 r4 LIVE 776.6 22.4 24.6 1873.0 795.0
+   59 c1d-400 BASE s7 r4 LIVE 753.3 21.7 23.5 1365.0 1434.0
+   60 c2-100 CAND s7 r4 LIVE 90.3 34.1 38.8 1103.0 1244.0
+   61 c2-100 BASE s7 r4 LIVE 90.2 33.9 39.0 1122.0 846.0
+   62 c8-100 CAND s7 r4 LIVE 97.7 37.0 51.0 1287.0 1676.0
+   63 c8-100 BASE s7 r4 LIVE 99.5 37.5 50.9 1908.0 1944.0
+   64 c1s-400 BASE s42 r5 LIVE 772.5 15.9 19.1 1942.0 1204.0
+   65 c1s-400 CAND s42 r5 LIVE 794.5 15.8 18.3 1027.0 1717.0
+   66 c1d-400 BASE s42 r5 LIVE 761.0 22.6 24.6 1198.0 928.0
+   67 c1d-400 CAND s42 r5 LIVE 616.0 23.1 24.4 2137.0 3076.0
+   68 c2-100 BASE s42 r5 LIVE 90.1 34.7 41.0 1834.0 1630.0
+   69 c2-100 CAND s42 r5 LIVE 90.3 33.5 37.2 1360.0 1089.0
+   70 c8-100 BASE s42 r5 LIVE 99.8 36.7 50.3 1452.0 969.0
+   71 c8-100 CAND s42 r5 LIVE 99.5 38.1 54.2 1796.0 1802.0
+   72 c1s-400 CAND s7 r5 LIVE 797.0 15.6 18.5 1599.0 1066.0
+   73 c1s-400 BASE s7 r5 LIVE 839.9 15.7 18.2 926.0 777.0
+   74 c1d-400 CAND s7 r5 LIVE 743.0 22.3 24.4 1037.0 1275.0
+   75 c1d-400 BASE s7 r5 LIVE 815.3 21.9 23.9 1070.0 732.0
+   76 c2-100 CAND s7 r5 LIVE 90.4 34.8 41.2 1137.0 887.0
+   77 c2-100 BASE s7 r5 LIVE 90.0 35.0 40.0 1144.0 920.0
+   78 c8-100 CAND s7 r5 LIVE 98.6 37.6 51.7 1173.0 1028.0
+   79 c8-100 BASE s7 r5 LIVE 97.9 36.4 47.4 1919.0 1522.0
+   80 c1s-400 BASE s42 r6 LIVE 805.2 15.7 18.4 851.0 944.0
+   81 c1s-400 CAND s42 r6 LIVE 775.7 15.7 18.6 1297.0 1420.0
+   82 c1d-400 BASE s42 r6 LIVE 820.9 21.6 23.8 1059.0 1160.0
+   83 c1d-400 CAND s42 r6 LIVE 873.2 21.1 23.3 878.0 662.0
+   84 c2-100 BASE s42 r6 LIVE 90.0 33.9 37.4 1131.0 907.0
+   85 c2-100 CAND s42 r6 LIVE 90.2 33.2 38.2 1145.0 909.0
+   86 c8-100 BASE s42 r6 LIVE 99.3 37.2 51.0 1297.0 1067.0
+   87 c8-100 CAND s42 r6 LIVE 99.5 37.1 52.1 1722.0 1449.0
+   88 c1s-400 CAND s7 r6 LIVE 733.8 16.5 19.2 1114.0 1362.0
+   89 c1s-400 BASE s7 r6 LIVE 786.7 15.6 18.2 1398.0 1584.0
+   90 c1d-400 CAND s7 r6 LIVE 750.7 21.9 23.7 2021.0 1305.0
+   91 c1d-400 BASE s7 r6 LIVE 731.4 20.8 23.3 2180.0 1286.0
+   92 c2-100 CAND s7 r6 LIVE 90.3 33.2 37.9 1151.0 911.0
+   93 c2-100 BASE s7 r6 LIVE 90.2 33.8 37.8 1456.0 1614.0
+   94 c8-100 CAND s7 r6 LIVE 97.8 37.6 50.7 1134.0 1067.0
+   95 c8-100 BASE s7 r6 LIVE 96.3 36.0 48.6 1726.0 1630.0
+
+REPORTED ONLY (not scored under this clause set): start-up RTT floor per leg (us) and in-order delay p95 (ms), median [min-max] per cell and arm
+  c1s-400 BASE rtp_floor_p0 2528 [2349-2846]
+  c1s-400 CAND rtp_floor_p0 2474 [2368-2658]
+  c1d-400 BASE rtp_floor_p0 2580 [2302-2991]; rtp_floor_p1 2495 [2371-2742]
+  c1d-400 CAND rtp_floor_p0 2511 [2319-2819]; rtp_floor_p1 2466 [2287-2901]
+  c2-100 BASE rtp_floor_p0 11448 [9498-13092]; inorder_p95 554 [505-589]
+  c2-100 CAND rtp_floor_p0 11528 [6059-14559]; inorder_p95 566 [507-608]
+  c8-100 BASE rtp_floor_p0 7810 [6086-9516]; rtp_floor_p1 34637 [33158-38859]; inorder_p95 6996 [6194-7760]
+  c8-100 CAND rtp_floor_p0 7795 [6314-9141]; rtp_floor_p1 35951 [32974-41270]; inorder_p95 7018 [5763-7693]
+
+QCWND-BELOW-BDP (reported only): share of [DIAG] lines (measured run, t >= 1 s) whose per-path qcwnd < the cell's BDP; BDP per leg = link x 2 x one-way delay
+  c1s-400@def: BDP per leg = [250000] B
+    BASE  leg0: share below 0.000 [0.000-0.000] n=12
+    BASE  any leg: share below 0.000 [0.000-0.000] n=12
+    CAND  leg0: share below 0.000 [0.000-0.071] n=12
+    CAND  any leg: share below 0.000 [0.000-0.071] n=12
+  c1d-400@def: BDP per leg = [250000, 250000] B
+    BASE  leg0: share below 0.000 [0.000-0.733] n=12
+    BASE  leg1: share below 0.000 [0.000-0.643] n=12
+    BASE  any leg: share below 0.000 [0.000-0.733] n=12
+    CAND  leg0: share below 0.000 [0.000-0.615] n=12
+    CAND  leg1: share below 0.000 [0.000-0.000] n=12
+    CAND  any leg: share below 0.000 [0.000-0.615] n=12
+  c2-100@def: BDP per leg = [125000] B
+    BASE  leg0: share below 0.000 [0.000-0.000] n=12
+    BASE  any leg: share below 0.000 [0.000-0.000] n=12
+    CAND  leg0: share below 0.000 [0.000-0.005] n=12
+    CAND  any leg: share below 0.000 [0.000-0.005] n=12
+  c8-100@def: BDP per leg = [125000, 100000] B
+    BASE  leg0: share below 0.005 [0.000-0.010] n=12
+    BASE  leg1: share below 0.016 [0.000-0.045] n=12
+    BASE  any leg: share below 0.018 [0.000-0.049] n=12
+    CAND  leg0: share below 0.005 [0.000-0.010] n=12
+    CAND  leg1: share below 0.008 [0.000-0.059] n=12
+    CAND  any leg: share below 0.013 [0.000-0.059] n=12
+
+CONTENTION c1s-400@def, every row (status or not): arm seed rep status mbps | procs_running before/after | io full avg10 before/after
+  BASE s42 r1 LIVE mbps=813.6 | procs_running 1/1 | io 0.36/0.19
+  BASE s42 r2 LIVE mbps=785.2 | procs_running 1/1 | io 0.18/0.09
+  BASE s42 r3 LIVE mbps=826.8 | procs_running 1/1 | io 0.03/0.01
+  BASE s42 r4 LIVE mbps=842.7 | procs_running 1/1 | io 0.08/0.04
+  BASE s42 r5 LIVE mbps=772.5 | procs_running 1/1 | io 0.00/0.15
+  BASE s42 r6 LIVE mbps=805.2 | procs_running 1/1 | io 0.07/0.03
+  BASE s7 r1 LIVE mbps=811.8 | procs_running 1/1 | io 0.00/0.00
+  BASE s7 r2 LIVE mbps=785.7 | procs_running 1/1 | io 0.12/0.06
+  BASE s7 r3 LIVE mbps=826.0 | procs_running 1/1 | io 0.00/0.00
+  BASE s7 r4 LIVE mbps=810.2 | procs_running 2/1 | io 0.00/0.00
+  BASE s7 r5 LIVE mbps=839.9 | procs_running 1/1 | io 0.16/0.08
+  BASE s7 r6 LIVE mbps=786.7 | procs_running 1/1 | io 0.25/0.13
+  CAND s42 r1 LIVE mbps=798.9 | procs_running 1/2 | io 0.19/0.22
+  CAND s42 r2 LIVE mbps=787.3 | procs_running 1/1 | io 0.08/0.04
+  CAND s42 r3 LIVE mbps=847.3 | procs_running 1/1 | io 0.01/0.00
+  CAND s42 r4 LIVE mbps=813.8 | procs_running 1/1 | io 0.04/0.02
+  CAND s42 r5 LIVE mbps=794.5 | procs_running 2/1 | io 0.15/0.08
+  CAND s42 r6 LIVE mbps=775.7 | procs_running 1/1 | io 0.03/0.01
+  CAND s7 r1 LIVE mbps=798.7 | procs_running 1/1 | io 0.00/0.00
+  CAND s7 r2 LIVE mbps=761.7 | procs_running 1/1 | io 0.05/0.15
+  CAND s7 r3 LIVE mbps=802.4 | procs_running 1/1 | io 0.00/0.00
+  CAND s7 r4 LIVE mbps=726.1 | procs_running 1/1 | io 0.01/0.00
+  CAND s7 r5 LIVE mbps=797.0 | procs_running 1/1 | io 0.29/0.16
+  CAND s7 r6 LIVE mbps=733.8 | procs_running 1/1 | io 0.02/0.25
+VERDICT GATE-41d PASS
+RESOLUTION (reported only) is NOT computed here. On the host, from the kept ledger, re-runnable and seeded:  python3 tools/l1/place38_parse.py resolution41d /dev/shm/vmb1/run/g1/ld.log /dev/shm/vmb1/run/g1/repl.log
+
+G-WITNESS67 (g1; registration 3.1: row witnesses outside the min-p family; the verdict above is score41d's)
+  c1s-400  CAND(S1) rows 12 BASE(B0) rows 12  witness failures 0  rr>0 rows 0  S06-FAIL 0
+  c1d-400  CAND(S1) rows 12 BASE(B0) rows 12  witness failures 0  rr>0 rows 0  S06-FAIL 0
+  c2-100   CAND(S1) rows 12 BASE(B0) rows 12  witness failures 0  rr>0 rows 0  S06-FAIL 0
+  c8-100   CAND(S1) rows 12 BASE(B0) rows 12  witness failures 0  rr>0 rows 0  S06-FAIL 0
+LD-PLAN67 STATE drop_s2=0
+GATE-67G1 PASS
