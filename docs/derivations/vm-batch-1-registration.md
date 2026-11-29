@@ -910,3 +910,17 @@ Trees: git archives of S1 `507fb836ae1afa62a7cbcbb6679e0aca0ea0e712` and S2 `90a
 
 - **B0** is the merge base of `vmb-s1` and github/main (the main commit inside S1), not a moving main. Its sha is filled in at pin time: it moves at the seat re-merge. After the 2026-11-21 merge it was `9bc656bf`.
 - **What the push binid runs compared.** On the pushes of `vmb-s1` `6628e93b` and `vmb-s2` `3d06984e`, `binid.yml` compared main `9bc656bf` (base, base2: identical) against each seat head. Both passed only through the `binid: expected-change` line of `2d590cdc`. They did not compare old seat head against new. Old against new, dispatched with no opt-out: identical release binaries (archive and binary sha) for S1 `2d590cdc` → `6628e93b` (run 44938909897) and S2 `1953abd1` → `3d06984e` (run 44938912735).
+
+### Reading rules for guard 2 and the S06 merge (registered 2026-11-29, 15:15Z, during session 2, before any G2 row was scored)
+
+A read-only audit of `s67_score.py` at the B0 pin (`706015b5`) found lines that can read PASS or clear when the rows they rest on never ran. A probe on synthetic ledgers reproduced it: with all 12 S2 rows of R1 as VOID-RC, or as LIVE DNF, without `pslot=`, R1 prints `VERDICT-67R A1-R PASS; R1 PASS`. No run-time branch of 67g or 67x reads a verdict line (`loopdiag_p67.sh` 246-319 only print them), so the harness is not changed mid-batch. These rules are added. Each can only turn a PASS into NOT ELIGIBLE or into a case for Fable's written read, never the reverse:
+
+1. **Eligibility is positive.** The scorer prints no ELIGIBLE line, only `GUARD2-ELIGIBILITY NOT ELIGIBLE`. Guard 2 is ELIGIBLE only when the named lines are present and the named lines are absent, per the coordinator's checklist. A missing file, line or stage, including a cut or not-started pool block, is NOT ELIGIBLE.
+2. **R1 needs its S2 rows.** 12 of 12 S2 rows LIVE with `pslot > 0`, counted from `r1/ld.log` (and `repl.log`). Fewer goes to Fable; it is never a PASS by default.
+3. **Taper is read per row**, from the ledgers of G2, A, R1, R2 and the pool block. A missing `taper=` or `plost=` field is not zero. The Proposed S2-TAPER-NONZERO text is in force.
+4. **Below-floor is read in `sa/score.txt`.** `clear` with no `below_floor` readings is not clear. A per-row `HOLD` goes to Fable even when the cell reads clear.
+5. **R1-BLIND is accepted only with the evidence written out:** A's S2 precondition witnesses per row (including DNF rows), and R2's per-row P1 and P2 mechanism values.
+6. **A finding survives a re-run.** An S06-FAIL or taper finding in a cut, abandoned or replaced ledger stands after a clean re-run.
+7. **Nothing merges on session 2 alone.** G1 and G2 are Bulk-only (CLAUDE.md, `meas-guard-bulk-blind`). Both merges wait for session 3's off-Bulk stages, and guard 1 merges first.
+
+After the batch, the scorer gets these rules plus a positive ELIGIBLE line, red-first from the probes, on `harness67g`. Its re-score of the kept ledgers is a cross-check: a disagreement with the hand reading goes to Fable.
