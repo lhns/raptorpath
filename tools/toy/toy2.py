@@ -357,6 +357,18 @@ def wait_limit_w5(T, R, o, delta, x, t_ov):
     return (c / xb) / max(1.0, y)
 
 
+def wait_limit_w6(T, R, o, delta, x, t_ov):
+    """Revision 6 section 15 (build B'''): w [s] = (c / xb) / (1 + (delta t_ov - (c + xb o))+ / (xb o)), the Kelly optimum of R5's bet with U's delay gain read
+    as a log (not linearised at d1); past the onset w = c o / (delta t_ov - c).  Equal to wait_limit_w5 bit for bit wherever delta t_ov <= c + xb o (the excess is 0.0).
+    T = inf: the excess is (finite - inf)+ = 0.0 and w = inf; o > 0, so no division by zero."""
+    c = max(T - R, 0.0)
+    xb = max(1.0, x)
+    return (c / xb) / (1.0 + max(delta * t_ov - (c + xb * o), 0.0) / (xb * o))
+
+
+WAIT_LIMIT_LAWS = {"rev4b": wait_limit_w, "rev5": wait_limit_w5, "rev6": wait_limit_w6}     # the cap w of builds B', B'', B''' (13.3, 14.3, 15.2); a build selector, not a dial
+
+
 def repair_net_spare(spare, n_shed, n_first):
     """Revision 5 section 14.2: the clamp's spare net of the intake's sheds per first send over the rate law's window; spare - 0.0 = spare exactly when nothing is shed."""
     return spare - n_shed / n_first
@@ -670,7 +682,7 @@ class Sim:
         self.n1 = int(round(c.rate2_t * c.rate)) if c.rate2 else 0           # units handed over before the rate changes
         self.dt2 = 1.0 / c.rate2 if c.rate2 else self.dt
         self.B_sim = c.cwnd_sim or float(c.pause_B)
-        if c.wait_limit_form not in ("k_t2", "rev4b", "rev5"):
+        if c.wait_limit_form != "k_t2" and c.wait_limit_form not in WAIT_LIMIT_LAWS:
             raise ValueError("wait_limit_form: %r" % (c.wait_limit_form,))
         self.cnt_on = c.rev4_gauge or c.clamp or c.wait_limit or c.send_gate                # the in_flight count and the D-hat rounds are kept
         self.net_on = c.clamp_net or c.net_gauge                                                # revision 5 (14.2): shed and first-send times over the rate law's window
@@ -1227,7 +1239,7 @@ class Sim:
             if self.net_on:
                 self.net_shed.append(t)
         if c.deq_expiry:                                         # 13.2: expire the head at the dequeue when a younger unit waits (after L1)
-            rev4b = c.wait_limit and c.wait_limit_form in ("rev4b", "rev5")
+            rev4b = c.wait_limit and c.wait_limit_form in WAIT_LIMIT_LAWS
             te_dq = self.tau_now(t)[0] if (c.wait_limit and not rev4b) else self.Te      # revision 4: the wait limit tau (= T exactly at x <= 1, +inf at T = inf)
             w_dq = self.cap_now(t)[0] if rev4b else math.inf                              # build B' (13.3): the second threshold, always computed beside a + R >= T
             while (self.u_next + 1 < self.units_total
@@ -1632,13 +1644,13 @@ class Sim:
         x, t_ov, R, o, raw, mu = self.ov_inputs(t)
         cp = max(self.Te - R, 0.0)
         y = self.cfg.delta * t_ov / (cp + max(1.0, x) * o)
-        law = wait_limit_w5 if self.cfg.wait_limit_form == "rev5" else wait_limit_w
+        law = WAIT_LIMIT_LAWS.get(self.cfg.wait_limit_form, wait_limit_w)
         return law(self.Te, R, o, self.cfg.delta, x, t_ov), cp, y, x, t_ov, R, o
 
     def rev4_tick(self, t):
         """At each dequeue: lambda_hat, mu_hat = D_hat, t_ov, K, tau and the counts the revision's step 1 reads.  No decision reads them."""
         c, r4 = self.cfg, self.r4
-        if c.wait_limit and c.wait_limit_form in ("rev4b", "rev5"):
+        if c.wait_limit and c.wait_limit_form in WAIT_LIMIT_LAWS:
             raw = self.rev4b_tick(t)
         else:
             tau, K, x, t_ov, R, o, den0, raw, mu = self.tau_now(t)
@@ -1703,7 +1715,8 @@ class Sim:
         g["was_ov"] = ov
         g["y_max"] = max(g["y_max"], y)
         if cp > 0.0:
-            ramp = (1.0 / max(1.0, y)) if self.cfg.wait_limit_form == "rev5" else min(1.0, 2.0 / (1.0 + y))
+            ramp = {"rev5": 1.0 / max(1.0, y), "rev6": 1.0 / (1.0 + max(self.cfg.delta * t_ov - (cp + max(1.0, x) * o), 0.0) / (max(1.0, x) * o))}.get(
+                self.cfg.wait_limit_form, min(1.0, 2.0 / (1.0 + y)))
             wc = (1.0 / max(1.0, x)) * ramp                     # w / c+, written without dividing by an infinite c+
             g["w_over_c_min"] = wc if g["w_over_c_min"] is None else min(g["w_over_c_min"], wc)
         if self.ht(self.units_total - 1) >= t:

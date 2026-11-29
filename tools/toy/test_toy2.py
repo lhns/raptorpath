@@ -2617,5 +2617,129 @@ class Rev5Law(unittest.TestCase):
         self.assertEqual(a["_trace"], b["_trace"])
 
 
+
+class Rev6Law(unittest.TestCase):
+    """Revision 6 section 15 (build B'''): R6, w = (c / xb) / (1 + (delta t_ov - (c + xb o))+ / (xb o)), the Kelly optimum on U's own log delay."""
+
+    R, O = 0.104, 0.095
+    PRESETS = (0.005, 0.03, 0.05, 0.1, 0.118, 0.5, 5.0, 50.0)
+
+    def w6(self, T=0.4, delta=50.0, x=1.24, t_ov=1.0):
+        return toy2.wait_limit_w6(T, self.R, self.O, delta, x, t_ov)
+
+    def w5(self, T=0.4, delta=50.0, x=1.24, t_ov=1.0):
+        return toy2.wait_limit_w5(T, self.R, self.O, delta, x, t_ov)
+
+    def test_inert_at_t_inf_never_nan_and_exact_at_headroom(self):
+        for delta in (0.005, 0.1, 0.5, 50.0, 1e6):
+            for x in (0.0, 1.0, 1.3, 100.0, math.nan):
+                for t_ov in (0.0, 1.0, 1e6):
+                    self.assertEqual(toy2.wait_limit_w6(math.inf, self.R, self.O, delta, x, t_ov), math.inf)
+                    for T in (0.0, 0.05, 0.4, 2.0):
+                        self.assertFalse(math.isnan(self.w6(T=T, delta=delta, x=x, t_ov=t_ov)))
+        for T in (0.05, 0.4, 2.0, 1e9):
+            for x in (0.0, 0.5, 1.0):
+                self.assertEqual(self.w6(T=T, x=x, t_ov=0.0), max(T - self.R, 0.0))
+
+    def test_bit_identical_to_r5_wherever_y_le_1(self):
+        for d in self.PRESETS:
+            for T in (0.4, 1.0, 2.0, math.inf):
+                for x in (0.5, 1.0, 1.226, 1.39):
+                    c = max(T - self.R, 0.0)
+                    sb = (c + max(1.0, x) * self.O) / d
+                    for f in (0.0, 0.1, 0.5, 0.999):
+                        t = f * sb if math.isfinite(sb) else 1e6
+                        self.assertEqual(self.w6(T=T, delta=d, x=x, t_ov=t), self.w5(T=T, delta=d, x=x, t_ov=t), (d, T, x, f))
+
+    def test_tail_and_faster_than_r5(self):
+        """Past the onset w (delta t_ov - c) = c o exactly, independent of x; below R5 at every y > 1."""
+        for d in (0.03, 0.05, 0.1, 50.0):
+            for T in (0.4, 2.0):
+                c = T - self.R
+                for x in (1.05, 1.237, 2.0):
+                    sb = (c + x * self.O) / d
+                    for k in (1.01, 1.5, 2.0, 5.0, 20.0):
+                        w = self.w6(T=T, delta=d, x=x, t_ov=k * sb)
+                        self.assertAlmostEqual(w * (d * k * sb - c), c * self.O, delta=1e-9 * c)
+                        self.assertLess(w, self.w5(T=T, delta=d, x=x, t_ov=k * sb))
+
+    def test_kelly_optimum_on_the_log_gain(self):
+        """15.2: f = (y - 1) / (y - a) maximises G(f) = -(delta / c) ln(1 - a f) + ln(1 - f) / t_ov over a grid of f in [0, 1); w = (c / xb)(1 - f)."""
+        for T, d, x, k in ((0.4, 0.05, 1.238, 1.8), (0.4, 0.1, 1.238, 3.7), (2.0, 0.1, 1.238, 1.2), (0.4, 50.0, 1.39, 40.0)):
+            c = T - self.R
+            a = c / (c + x * self.O)
+            sb = (c + x * self.O) / d
+            tov = k * sb
+            G = lambda f: -(d / c) * math.log(1.0 - a * f) + math.log(1.0 - f) / tov        # noqa: E731
+            grid = [i / 20000.0 for i in range(19999)]
+            fbest = max(grid, key=G)
+            f0 = (k - 1.0) / (k - a)
+            self.assertLess(abs(fbest - f0), 1e-4, (T, d, k))
+            self.assertAlmostEqual(self.w6(T=T, delta=d, x=x, t_ov=tov), (c / x) * (1.0 - f0), delta=1e-12)
+
+    def test_monotone(self):
+        for T in (0.4, 1.0, 2.0):
+            for x in (1.0, 1.24, 3.0):
+                for t_ov in (0.0, 0.01, 1.0, 40.0):
+                    ds = [self.w6(T=T, delta=d, x=x, t_ov=t_ov) for d in (0.005, 0.03, 0.1, 0.5, 5.0, 50.0, 1e3)]
+                    self.assertTrue(all(a >= b for a, b in zip(ds, ds[1:])))
+                    xs = [self.w6(T=T, x=xx, t_ov=t_ov) for xx in (0.5, 1.0, 1.1, 1.5, 3.0)]
+                    self.assertTrue(all(a >= b * (1.0 - 1e-12) for a, b in zip(xs, xs[1:])))      # past the onset w = c o / (delta t_ov - c) is flat in x: equal up to rounding
+        for d in self.PRESETS:
+            ts = [self.w6(delta=d, t_ov=t) for t in (0.0, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0)]
+            self.assertTrue(all(a >= b for a, b in zip(ts, ts[1:])))
+            Ts = [self.w6(T=T, delta=d, t_ov=2.0) for T in (0.1, 0.2, 0.4, 1.0, 2.0, 5.0)]
+            self.assertTrue(all(a <= b for a, b in zip(Ts, Ts[1:])))
+
+    def test_continuous_at_each_preset_within_the_derived_elasticity(self):
+        """15.3: |dw| / w at a +-2 % nudge of delta is at most 2 % times E = 1 + c / (xb o) (R5: E = 1), at every preset and every t_ov around the onset;
+        and the change shrinks in proportion to the nudge (2 %, 0.2 %, 0.02 %): Lipschitz, no step."""
+        x = 1.24
+        for d in self.PRESETS:
+            for T in (0.4, 2.0):
+                c = T - self.R
+                E = 1.0 + c / (x * self.O)
+                sb = (c + x * self.O) / d
+                for t_ov in (0.5 * sb, sb, 1.001 * sb, 1.01 * sb, 1.1 * sb, 5.0 * sb):
+                    w0 = self.w6(T=T, delta=d, x=x, t_ov=t_ov)
+                    for k in (0.98, 1.02):
+                        self.assertLessEqual(abs(self.w6(T=T, delta=d * k, x=x, t_ov=t_ov) - w0) / w0, 0.0205 * E, (d, T, t_ov, k))
+                    per = [abs(self.w6(T=T, delta=d * (1.0 + h), x=x, t_ov=t_ov) - w0) / w0 / h for h in (0.02, 0.002, 0.0002)]
+                    self.assertTrue(all(p <= 1.03 * E for p in per), (d, T, t_ov, per))
+
+    def test_branch_free(self):
+        import inspect
+        body = inspect.getsource(toy2.wait_limit_w6).split('"""')[2]
+        for bad in ("isinf", "isfinite", "if ", "else", "while"):
+            self.assertNotIn(bad, body)
+
+    def test_fingerprint_and_validation(self):
+        import batch3e
+        c = batch3e.new_cfg("OV", 0, 0.4, 0.0, 50.0, None, wait_limit=True, wait_limit_form="rev5", clamp=True)
+        self.assertNotEqual(batch3e.fingerprint(c), batch3e.fingerprint(dataclasses.replace(c, wait_limit_form="rev6")))
+        toy2.Sim(dataclasses.replace(c, wait_limit_form="rev6"))
+
+    def test_the_simulation_routes_to_r6(self):
+        """Executes: under overload (delta = 50, past the onset at once) a rev6 run's cap series is R6 of the run's own inputs and differs from rev5's;
+        where y <= 1 throughout (delta = 0.005, 2.4 s) the rev6 run is the rev5 run, trace for trace."""
+        import batch3e
+        base = dataclasses.replace(Rev4Step2.ov("new", n=48000), rev4_gauge=True, clamp=True, wait_limit=True, clamp_net=True, want_trace=True)
+        r5 = toy2.run(dataclasses.replace(base, wait_limit_form="rev5"))
+        r6 = toy2.run(dataclasses.replace(base, wait_limit_form="rev6"))
+        self.assertEqual(r6["rev4"]["wait_limit_form"], "rev6")
+        self.assertNotEqual(r5["_trace"], r6["_trace"])
+        sb = r6["rev4"]["onset_tov"]
+        o_hat = []
+        for t, n, w, age, x, tov, cp, n_on in r6["rev4"]["cap_series"]:
+            if w is not None and cp is not None and tov > 2.0 * sb and not n_on:
+                o_hat.append(w * (base.delta * tov - cp) / cp)          # = o_hat past the onset (15.3's tail), from window means
+        self.assertGreater(len(o_hat), 3)
+        self.assertLess(max(o_hat) / min(o_hat), 1.5)
+        self.assertTrue(0.01 < sorted(o_hat)[len(o_hat) // 2] < 0.3)
+        lo = dataclasses.replace(base, delta=0.005)
+        a, b = toy2.run(dataclasses.replace(lo, wait_limit_form="rev5")), toy2.run(dataclasses.replace(lo, wait_limit_form="rev6"))
+        self.assertEqual(batch3e.id3e({k: v for k, v in a.items() if k != "rev4"}, {k: v for k, v in b.items() if k != "rev4"}), [])
+        self.assertEqual(a["_trace"], b["_trace"])
+
 if __name__ == "__main__":
     unittest.main()
