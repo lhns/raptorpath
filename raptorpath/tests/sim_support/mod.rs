@@ -214,6 +214,13 @@ pub fn child() {
         let jitter = if jitter_ms == 0 { Jitter::None } else { Jitter::Uniform { max: Duration::from_millis(jitter_ms) } };
         let link = |loss: f64| LinkCfg { jitter, ..LinkCfg::default_40m(loss) };
         let net = SimNet::install(seed, srv_addrs.clone(), link(loss), link(0.0), None);
+        // `SIM_SLOW_MBIT=<f>` (+ `SIM_SLOW_DELAY_MS`): path 1's server gets a slow
+        // link in both directions (the dual-path slow-leg case).
+        if let (Some(mbit), true) = (std::env::var("SIM_SLOW_MBIT").ok().and_then(|v| v.parse::<f64>().ok()), npaths > 1) {
+            let delay_ms: u64 = std::env::var("SIM_SLOW_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+            let slow = |loss: f64| LinkCfg { rate_bps: mbit * 1e6, delay: Duration::from_millis(delay_ms), ..link(loss) };
+            net.set_server_link(srv_addrs[1], slow(loss), slow(0.0));
+        }
         let peer = |server: bool| RaptorpathConfig {
             server: server.then_some(true),
             bind: Some(if server {
@@ -249,6 +256,7 @@ pub fn child() {
     });
     drop(rt);
     std::fs::write(&out, net.trace()).unwrap();
+    println!("{}", raptorpath::test_seams::bound_summary());
     println!(
         "[SIM] seed={seed} outcome={outcome} virt_s={virt_s:.6} wall_s={:.3} events={}",
         wall0.elapsed().as_secs_f64(),

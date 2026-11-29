@@ -422,6 +422,8 @@ impl UnifiedDecoder {
         // the repair dedup set stays above the floor.
         if anchor.saturating_add(width as u64) <= self.floor {
             self.below_floor += 1;
+            #[cfg(feature = "test-seams")]
+            crate::test_seams::on_coded_below_floor();
             self.repairs_seen.remove(&key);
             return vec![];
         }
