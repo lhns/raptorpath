@@ -3194,3 +3194,110 @@ Fixed in this commit:
 - So a job added to `nightly.yml` on this branch could be run with `gh workflow run nightly.yml --ref three-knobs-dband`.
 - But a dispatch also runs nightly's whole matrix (cargo suites, up to 240 min), and once merged the job would run every night. Guarding it behind a dispatch input, installing numpy and uploading the store as an artifact is more than a few lines, and it is outside the tier conventions of ADR-0080. **None is added.**
 - **Route:** a Linux container or runner with ≥ 16 GB, running `confirm_rev6.py` with two added parts (OVEND6-c, FALSE-c), after the reader fix above.
+
+### 15.11 The onset is late against U's own objective; a candidate onset from U (R7), checked against the gate (2026-11-29; algebra and the fluid predictor only, no runs)
+
+**Correction to §15.10.3's framing (after review).**
+- The (a)/(b) split is dropped.
+- "The cause is the reader" is withdrawn. The registered defect stands under both scorings:
+  - in U, B″ beats the no-queue arm only for overloads ending by about 0.22/δ s;
+  - the measured cell is a sustained 40 s overload.
+- §15.10's numbers stand.
+
+#### 15.11.1 Where the factor of about 1.9 comes from
+
+R5's onset is s_b = (c + x̄ô)/δ (0.414/δ at T = 0.4). U's break-even in §15.10 is about 0.22/δ. Both are ∝ 1/δ, so their ratio is a property of the inputs, not of δ. Write u = c/(x̄ô) and a = u/(1 + u) (§15.2).
+
+```text
+   s_b  =  c / (δ·a)                                   the first slice's marginal gain δ·a/c against the hazard 1/t_ov (§13.2, linearised at d₁)
+   t₁   =  c / (δ·ln(1 + u))                           the whole band's U gain δ·ln(d₁/ô) against the stake c (§13.2, "unlinearised ... t₁ ≤ s_b")
+   t₁′  =  (c/x̄)·g / (δ·ln(1 + u)) ,   g = 1/(1 − κ·c/x̄)   the same with the stake the reserve actually returns (§15.10.1's lag)
+
+   s_b / t₁′  =  [ ln(1 + u)/a ] · [ x̄ / g ]  =  1.757 · 1.115  =  1.96        (T = 0.4, this cell)
+```
+
+The two factors:
+- **The gain.** Shedding the whole band gains δ·ln(1 + u), while the first slice gains only δ·a. The ratio ln(1 + u)/a ≥ 1, with equality only as u → 0. It is 1.76 at T = 0.4, 2.44 at T = 1 and 3.02 at T = 2.
+- **The stake.** It is §15.10's 25 % mispricing: 1.115 in this cell. It points the same way.
+
+**Does a forecast assumption make holding to s_b correct?**
+- **The forecast is not the difference.** Both lines use the same Gott hazard 1/t_ov. Holding to s_b would be U-optimal only under a hazard about 1.76/t_ov (times 1.115 with the lag), that is P(persist ≥ s | t) = (t/(t + s))^1.76. §13 does not derive that, and Gott gives exponent 1.
+- **What does hold the band to s_b** is a valuation premise, not a forecast: the band treated as a Kelly bankroll, with the log taken on the stake (§14.4).
+  - Under it, G(f) = −(δ/c)·ln(1 − a·f) + ln(1 − f)/t_ov.
+  - Its slope at f = 0 is 1/s_b − 1/t_ov (§15.2), whether the gain is linearised or not. So the onset is the first slice's break-even.
+  - Under U read as a flow (§13.2's own objective, risk-neutral in units), the value of shedding is V(f) = −δ·ln(1 − a·f) − f·c/t_ov. That is convex in f, so the whole band pays from t₁ on.
+- **§14.4 records the bankroll as "the Q33 choice"; it is not derived.** Against the law's own objective the onset is therefore late, by ln(1 + u)/a, and by the stake factor on top of that.
+
+**The sentence for the owner (Q33, with Q24).** "The sender values its reserve as a Kelly bankroll, shedding a slice only once that slice's own marginal delay gain beats the hazard, not when the whole band's U gain beats the stake."
+- **Accept:** s_b stands, and the band of §15.4 is the price of that premise.
+- **Reject:** the onset is t₁ (below).
+
+#### 15.11.2 A candidate onset from U: R7
+
+**The sentence.** Keep R5's ramp, and start it where U's flow says the whole band pays (t₁), not where the first slice pays (s_b).
+
+```text
+   w  =  ( c⁺/x̄ ) / max( 1 ,  δ·t_ov·ln(1 + c⁺/(x̄·ô)) / c⁺ )                                           (R7)
+```
+
+| symbol | provenance |
+|---|---|
+| c⁺, x̄, ô, t_ov, δ | §13.3, unchanged |
+| ln(1 + c⁺/(x̄ô)) = ln(d₁/ô) | U's own δ·log(delay) over the whole band (§13.2's t₁). Nothing is added |
+| the stake c⁺ (in seconds of service) | §13.2, unchanged |
+| max(1, ·) and the ramp 1/y | R5's (Q33), unchanged; gauged as `onset_bind` |
+
+**No new constant.** Against R5 the only change is that the divisor (c⁺ + x̄ô) becomes c⁺/ln(1 + c⁺/(x̄ô)).
+
+**The stake correction is not folded in.**
+- g needs κ = (λ − λ₂)/(λW), and λ₂, the rate after the end, is not known while the overload lasts. Folding it in would need a forecast of λ₂, which is a new input with no provenance.
+- The cleaner fix is the estimator: read an end faster than one λ̂ window. That is recorded and not changed here. Without g, R7's onset is the 1.76 part of the 1.96.
+
+**Shape.**
+- **Units:** δ·t_ov·ln(·)/c⁺ is dimensionless.
+- **R7's onset is never later than R5's.** Since ln(1 + u) ≥ u/(1 + u), t₁ ≤ s_b, and t₁ → s_b as u → 0 (a band small against the path's delay).
+- **Headroom (x̂ ≤ 1):** t_ov = 0, so w = c⁺ exactly, as in R5.
+- **The video price stays inert in 40 s.** In OV-long-v the onset moves from 202 / 402 / 602 s to 83 / 133 / 178 s at T = 1 / 2 / 3.
+- **T = ∞ is open.** c⁺ = ∞ makes ln(1 + ∞)/∞ = ∞/∞, which is NaN in IEEE arithmetic; the limit is 0, so w = ∞.
+  - Adopting R7 needs a NaN-free form that is the same expression at every T, with a test, because a branch at T = ∞ would be a mode bit.
+  - None is proposed here. **This is a blocker for adoption, not for the evaluation.**
+- **Monotone** in δ and t_ov (y increases).
+- **Bounded elasticities past the onset,** all in measured inputs: ∂ln w/∂ln δ = −1; ∂ln w/∂ln c ∈ [1, 2); ∂ln w/∂ln ô = u/((1 + u)·ln(1 + u)) ∈ (0, 1]; ∂ln w/∂ln x̄ ∈ (−1, 0].
+  - Each lies in the same bounded class as R5's (R5: −1, [1, 2), (0, 1], (−1, 0]).
+  - This is unlike R6, whose E = 1 + c/(x̄ô) is unbounded (§15.7.3).
+
+**The ±2 % continuity gate (checked first, before any number).**
+- Across δ/1.02 to 1.02·δ, w changes by at most the factor 1.0404, attained only past the onset, where w ∝ 1/δ. That is the same as R5, so a fixed SLOPE = 1 admits R7 at every reachable input.
+- At the onset itself there is a kink, not a step: the slope changes from 0 to −1, as in R5.
+- **R7 passes the gate by construction; R6 fails it (§15.8).**
+
+**What it costs (Q34).**
+- The earlier onset makes a false overload reading shed sooner.
+- In the CL drain at T = 2, δ = 50 (u ≈ 110), the onset moves from s_b ≈ 40 ms to t₁ ≈ 8 ms. That is a factor ln(1 + u)(1 + u)/u = 4.75, logarithmic in u rather than R6's linear E.
+- Q34 stays open and matters more under R7.
+
+#### 15.11.3 What R7 would close (fluid model of §15.1, t\* calibrated per T on B″; not a prediction for a run)
+
+At T = 0.4, p50 against the stored arm (positive: faster; the bar is 0.0086 s):
+
+| δ | 0.02 | 0.03 | 0.04 | 0.043 | 0.045 | 0.05 | 0.07 | 0.1 | 0.118 |
+|---|---|---|---|---|---|---|---|---|---|
+| R5 | −0.162 | −0.140 | −0.085 | −0.074 | −0.067 | −0.053 | −0.016 | +0.012 | +0.022 |
+| R7 | −0.108 | −0.046 | −0.015 | −0.009 | −0.005 | +0.003 | +0.024 | +0.040 | +0.046 |
+| R7 − R5 steady share | −0.0012 | −0.0008 | −0.0006 | −0.0006 | −0.0005 | −0.0005 | −0.0003 | −0.0002 | −0.0002 |
+
+- **The band narrows** from δ ≈ 0.078 to about 0.043 at T = 0.4. R6 reached 0.041 and failed the gate; R7 passes it.
+- **At δ = 0.05, R7 reads equivalent** (+3 ms), not dominates.
+- **At T = 1 and T = 2 the onset factor is larger** (2.44 and 3.02). p50 falls by 0.1–0.5 s at mid δ, at a share cost of up to −0.008 (T = 1) and −0.021 (T = 2). These are not the best point.
+- **Below δ ≈ 0.043 at T = 0.4,** the remainder is the ramp (Q33) and, below t₁ > t\* (δ ≲ 0.016), the onset itself.
+
+**In an overload that ends, R7 gives up the reserve earlier, by design.** By §15.10's U column, that is the side U prefers in this link; the reader cannot price it either way.
+
+**Status.**
+- R7 is a candidate. It is not adopted, and nothing is built or run.
+- **Owed before any run:**
+  1. the owner's answer to the sentence above;
+  2. a NaN-free form at T = ∞;
+  3. the gate test written red-first in `test_toy2` (±2 % at the presets, and the elasticity bounds above);
+  4. a registration in the §15.5 style.
+- The roadmap node stays open.
