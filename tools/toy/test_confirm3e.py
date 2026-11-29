@@ -120,6 +120,20 @@ class Reader(unittest.TestCase):
         self.assertEqual(sum(s["ot"]["0.4"]), 0)
         self.assertEqual(sum(s["ot"]["2"]), n)
 
+    def test_series_of_a_rate_that_falls(self):
+        """15.10: in a rate2 cell (an overload that ends) the handed counts follow toy2's hand-over times, not u * dt; the constant-rate path is unchanged."""
+        sm = toy2.Sim(test_toy2.Rev4Step2.ov("new", rate2=8000.0, rate2_t=1.0, n_total=20000))       # 1 s at 12 000/s, then 1 s at 8 000/s
+        u = np.arange(sm.units_total)
+        hand = np.where(u <= sm.n1, u * sm.dt, sm.n1 * sm.dt + (u - sm.n1) * sm.dt2)
+        for k in (0, 11999, 12000, 12001, 19999):
+            self.assertEqual(sm.ht(k), float(hand[k]))
+        s = CR.make_series(hand, hand + 0.05, sm.units_total, sm.dt, hand=hand)
+        self.assertEqual(s["handed"], [6000, 6000, 4000, 4000])                            # u * dt would bin these as 6 000, 6 000, 6 000, 2 000
+        self.assertEqual(s["handed"], s["deliv"])
+        dt, n = 0.01, 400
+        h = np.arange(n) * dt
+        self.assertEqual(CR.make_series(h, h + 0.1, n, dt), CR.make_series(h, h + 0.1, n, dt, hand=None))
+
     def test_p50_is_infinite_when_fewer_than_half_arrive(self):
         dt = 0.01
         n = 400

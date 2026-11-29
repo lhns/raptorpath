@@ -179,14 +179,16 @@ def run_job(job, seed):
         extra = dict(trace_sha=h.hexdigest(), trace_n=len(r["_trace"]))
     n = sm.n_sent
     tau = tau_of_cell(job.cell)
-    ser = CR.make_series(sm.h_seq[:n], sm.dlv[:n], sm.units_total, sm.dt)
+    u = np.arange(sm.units_total)
+    hand = np.where(u <= sm.n1, u * sm.dt, sm.n1 * sm.dt + (u - sm.n1) * sm.dt2) if sm.n1 else None      # toy2.Sim.ht, vectorised: a rate2 cell's hand-over times
+    ser = CR.make_series(sm.h_seq[:n], sm.dlv[:n], sm.units_total, sm.dt, hand=hand)
     r = batch3b.clean(r)
     r.update(extra)
     r["unfinished"] = int(r.get("finished") is False)
     r["delivered_by_t_limit"] = r["share_any"]
     r["series"] = ser
     r["confirm_design"] = job.design
-    r["last_hand"] = (sm.units_total - 1) * sm.dt
+    r["last_hand"] = sm.ht(sm.units_total - 1)
     r["units_total"] = sm.units_total
     return r
 

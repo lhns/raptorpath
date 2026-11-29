@@ -3000,3 +3000,191 @@ Each entry is the k to tie, then the k to clear the bar. ∞ means the onset lie
 - **So only an unbounded law could win across the band.** A fixed k would close only part of it. A k chosen by δ or T would be a mode switch. Either way, nothing here gives a number with provenance. **Direction closed.** Check 3, the search for a bounded slope's provenance, does not apply.
 
 **Outcome.** Cause confirmed (§15.1): the band comes from the reserve held until the onset s_b, then shed by a ramp. R5's ramp is too slow because it is linearised. R6, the unlinearised Kelly optimum, is fast enough at δ = 0.05, where it measured "dominates" as registered. **But R6 is refuted by the continuity gate, and the band stays open.** What remains is the owner's: Q33 (the ramp family) and Q24/Q32 (the onset and the forecast). One lead, not pursued: the steepness and the false-alarm cost may share a root, namely that the bet treats the overload reading as certain.
+
+### 15.10 The hedge's price: R5 against the no-queue arm in an overload that ends (2026-11-29; fluid predictor only, `tools/toy/rev5_hedge.py`, no runs)
+
+**Question.** §15.4 estimated, without deriving it, that the band is the price of hedging against an overload end that OV-long-c never delivers. This section derives that price. Take each δ in the band and T ∈ {0.4, 1, 2}. At what overload length does B″ (R5) tie today's no-queue Realtime (the stored arm, rt) on the registered reader? And does it win below that length?
+
+**The cell family OV-end(E).** It uses OV-long's link and λ = 12 000/s over [0, E], then λ₂ = 8 000/s until 40 s. That is OVEND's second rate (§15.7.5), and OVEND itself is E = 20. The reader is the one in §12.2 and §12.3, unchanged:
+- the window runs [H₁, 40 − τ] in hand-over time, with H₁ = the later fill + 1 s;
+- share and on time are taken over the units handed over in the window;
+- p50 is taken over every one of those units, with undelivered units at +∞, on the reader's 1 % bins;
+- the bars are max(0.05·(1 − share_rt), NF) and 0.05·p50_rt.
+
+#### 15.10.1 The model (formula first)
+
+Each arm is a fluid queue in hand-over time h.
+
+```text
+   B″, before E:  dequeued at τ with h = τ − w(τ), delay ô + w(τ), delivered fraction μ / (λ (1 − w′(τ)))      w = R5 (§14.3)
+   B″, the lag:   λ̂ is the 8·srtt boxcar, so after E  x̂(t) = [λ (W − t) + λ₂ t] / (W μ)  until x̂ ≤ 1 resets t_ov at
+                      t_r = W (λ − μ) / (λ − λ₂)
+                  until t_r the cap is R5 at the falling x̂, and heads older than it expire
+   B″, after:     the cap is c; every unit is delivered behind the draining backlog
+   rt:            delay p_rt, delivered fraction μ/λ (drop-tail) before E; after E, all delivered behind its link buffer
+   Z:             B″'s sender with the cap at 0 below the free band (the law's own alternative, shed at once): delay ô, μ/λ, no reserve
+```
+
+**The lag shed.** It is new here. §13.1 checked "the cap is restored when the overload ends" only for hand-over that stops.
+- While the head is shed, its age equals the cap. The cap rises at κ·w with κ = (λ − λ₂)/(λW). The head ages at 1 − μ/λ.
+- So heads expire while the head is still among the overload's units, and the reserve delivers only at the link rate:
+
+```text
+   ℓ  ≈  μ·w_E · ( x̄ − 1/(1 − κ·w_E) )⁺ ,           positive  ⇔  w_E < t_r
+```
+
+- Here: ℓ ≈ 290 units at T = 0.4 (259 in the stepped model). It is 0 at T ≥ 1, where w_E = c/x̄ ≥ 0.72 s > t_r = 0.46 s.
+
+**What the reader credits.** In the steady window, B″'s link spends [H₁, H₁ + w(H₁)] on units handed over before the window, so the window starts with a debit of μ·w(H₁). The reserve is therefore credited at
+
+```text
+   (λ − μ)·w_E − ℓ        against its whole-run worth   λ·w_E − ℓ          (the window credits (x̄ − 1)/x̄ = 19 % of it, before the lag)
+```
+
+**The three edges** (end time E; L_end = 40 − τ; S′ = §14.1's resend term, 22 units per second of overload):
+
+```text
+   share better beyond its bar   ⇔   E − H₁  <  [ (λ − μ)·w_E − ℓ ] / ( 0.05·(λ − μ) + S′ )               (the bar is 5 % of rt's own losses)
+   p50 tie, ends at              E_p  =  [ λ·H₁ + λ₂·(L_end − 2·t_d) ] / (λ + λ₂) ,    t_d = [ λ·w_E + μ(ô − d_h) − ℓ ] / (μ − λ₂)
+   U tie (B″ = rt in U, reserve at whole-run worth):   λ·w̄ − ℓ − μ·(p_rt − ô)  =  δ·μ·A·ln((ô + w̄)/p_rt)  +  S′·A      (A: overload in the run)
+```
+
+- **The p50 edge E_p** is the end time at which half the window's units are handed over after B″'s drain. Below it, both medians are post-end units at the headroom delay d_h. It does not contain δ, except through w_E inside t_d.
+
+| symbol | provenance |
+|---|---|
+| λ, λ₂, run length | declared: the cell (OV-long, OVEND) |
+| μ = λ/x̄, x̄ = 1.238, ô = 0.095 s, R = 0.104 s | measured: §13.5 and §14, via `rev6_fluid` |
+| p_rt = 0.172 s | measured: the stored arm's overload delay (§14.1) |
+| d_h = 0.028 s | measured: OV-end (§9.1), whole-run p50 of Revision 4 at δ = 50. **That it is equal in every arm is a premise**, gauged below |
+| T₀ = 1.25 s, H₁ = 2.7 s at T = 0.4 | measured: CTRL's onset_t − s_b, and §14.1's window. At T ≥ 1, H₁ = (c/x̄)/(1 − 1/x̄) + 1 s, B″'s fill |
+| W = 8·srtt ≈ 0.8 s; the t_ov reset at x̂ ≤ 1 | read: `toy2.lam_hat`, `toy2.ov_inputs` (srtt ≈ 0.1 s, from R = srtt + 4·rttvar + tick = 0.104 s) |
+| S′ = 22/s | measured: §14.1 term (2), 315/s · 0.07 |
+| NF = 10⁻⁴ | measured: OV-long-q's A/A floor, the one §14.8 used |
+| U = log(throughput) − δ·log(delay) | the paper's §1, per delivered unit |
+
+**Shape.**
+- Every edge is in seconds. E_p is a weighted mean of H₁ and L_end, shifted by the drain.
+- The share edge grows with the reserve and shrinks with the bar.
+- The U tie scales as 1/δ, because only the delay term carries δ.
+- At y ≤ 1, w_E = c/x̄ for every δ. So the share edge and E_p do not move with δ until the onset precedes E.
+
+**Calibration** (E = 40, the sustained cell, against the measured B″ rows):
+
+| T, δ | 0.4, 0.05 | 0.4, 0.1 | 0.4, 0.118 | 1, 0.1 | 1, 0.118 | 2, 0.1 | 2, 0.118 |
+|---|---|---|---|---|---|---|---|
+| p50, model | 0.223 s | 0.159 s | 0.150 s | 0.530 s | 0.461 s | 1.617 s | 1.393 s |
+| p50, measured | 0.225 s | 0.160 s | 0.150 s | 0.522 s | 0.461 s | 1.611 s | 1.383 s |
+
+- The share against rt at T = 0.4 is −0.0059 / −0.0065 / −0.0066 in the model, against −0.0055 / −0.0063 / −0.0065 measured.
+
+#### 15.10.2 The numbers
+
+**T = 0.4, the best point.** E is in seconds of hand-over, on a 0.5 s grid.
+
+| δ | s_b | reader word over E | share: better than rt for | p50 worse from E = | p50 loss, sustained | worst p50 loss (at E) | U: B″ beats rt for E ≤ | U: B″ beats Z for E ≤ |
+|---|---|---|---|---|---|---|---|---|
+| 0.01 | 41 s | dominates ≤ 5; equivalent to 15.5; worse after | E ≤ 5 | 16 | −0.163 s | −0.201 s (17) | 30 | 18.5 |
+| 0.02 | 21 s | the same | E ≤ 5 | 16 | −0.163 s | −0.201 s (17) | 16.5 | 10 |
+| 0.03 | 14 s | dominates ≤ 5; equivalent to 16; worse after | E ≤ 5 | 16.5 | −0.135 s | −0.151 s (17) | 11 | 7 |
+| 0.04 | 10 s | the same | E ≤ 5 | 16.5 | −0.082 s | −0.094 s (17) | 8 | 5 |
+| 0.05 | 8.3 s | dominates ≤ 5; equivalent to 16.5; worse after | E ≤ 5 | 17 | −0.051 s | −0.060 s (17) | 6.5 | 4 |
+| 0.06 | 6.9 s | the same | E ≤ 5 | 17 | −0.030 s | −0.038 s (17) | 5 | 3.5 |
+| 0.07 | 5.9 s | dominates ≤ 5; equivalent to 9.5; worse 10–40 (share 10–18.5, then p50) | E ≤ 5; worse 10–18.5 | 17 | −0.014 s | −0.022 s (17) | 4 | 3 |
+| 0.078 | 5.3 s | dominates ≤ 5; equivalent to 8; worse 8.5–20; equivalent after | E ≤ 5; worse 8.5–20 | 17 (one grid point) | −0.005 s | −0.013 s (17) | 3.5 | never |
+
+- **Without the lag shed** (the cap restored at E), every "dominates ≤ 5" becomes "dominates ≤ 6.5". The lag takes 259 of the 551 units that the window credits.
+- **Above the band** (δ = 0.1 and 0.118), B″ reads worse at E ≈ 6.5–17 s, through the descent's share cost against a bar that is thin at those E. It reads a trade at 17–22 s and dominates beyond. So the losing range moves from long overloads to short ones as δ rises. **No δ is at least as good at every E.**
+
+**T = 1 and T = 2.** No end time passes at either lifetime.
+- **Short overloads read a trade:** share better, on time worse. The held band puts each overload unit's delay at 0.82 s (T = 1) or 1.63 s (T = 2), late against τ = 0.4 s.
+- **Longer overloads read worse.** The word changes at E = 15–18 s (T = 1) and 29–35 s (T = 2), each earlier at higher δ.
+- **p50 reads worse from E = 15 s (T = 1) and 13 s (T = 2).**
+- The worst p50 loss is −0.79 s at T = 1 (E = 18) and −1.61 s at T = 2 (E = 20). The sustained losses are −0.65 s and −1.46 s.
+- **In U, B″ beats rt** at T = 1 for E ≤ 40 / 23 / 14 / 10 / 7 at δ = 0.01–0.05, and never at δ ≥ 0.06. At T = 2 it beats rt for E ≤ 21 / 14 at δ = 0.03 / 0.04, at every E at δ ≤ 0.02, and never at δ ≥ 0.05 (the window starts at 9 s).
+- They are not the best point, which is T = 0.4 in every cell here.
+
+#### 15.10.3 The outcome: (a) in U, and not on the registered reader
+
+**In U, the band is a priced hedge.**
+- B″'s reserve beats today's no-queue Realtime in U only if the overload ends early: at T = 0.4, by E_U ≈ 0.32/δ s of hand-over (6.5 s at δ = 0.05, 30 s at δ = 0.01).
+- Beyond that it loses: in a sustained 40 s overload, by 51 ms of p50 at δ = 0.05 and by 163 ms at δ ≤ 0.02.
+- **This is outcome (a), in the stated form:** "R5 loses by 51 ms (δ = 0.05) in a sustained overload of 40 s, and wins for overloads ending before 0.32/δ s". The tie length is finite, sensible and 1/δ in shape.
+
+**On the registered reader, the hedge cannot be seen.** At T = 0.4 the word over E is the same at every δ in the band:
+- "dominates" for overloads ending by E ≈ 5 s, from the share refund alone;
+- "equivalent" until E_p ≈ 16–17 s;
+- "worse" from there to the sustained cell.
+
+The reader's tie length does not contain δ, for two structural reasons, each in the formulas above:
+1. **The steady window starts after the reserve is built.** It credits the reserve at (λ − μ)·w_E, which is (x̄ − 1)/x̄ = 19 % of its worth, and the lag shed takes half of that. What is left clears the share bar only while the in-window overload is shorter than about 2 s.
+2. **p50 is a median.** It moves from post-end units to the overload's units at E_p, which is a weighted mean of the window's ends. The reserve's worth never enters it.
+
+**Moreover, the loss is not monotone in the overload's length.** It is worst near E ≈ 17 s (−60 ms at δ = 0.05, −0.20 s at δ ≤ 0.02), larger than the sustained figure. The reader's median then sits on B″'s youngest-overload units, which are still in the held band. So "loses by X in 40 s, wins below L" is true in U, but on the reader it holds only with L ≈ 5 s, the same for every δ, and the price peaks at a 17 s overload, not at 40 s.
+
+**(b) does not follow, so no onset term is named as the defect.**
+- Against its own alternative Z (shed at once, the same sender), B″ wins in U for E ≤ 4 s at δ = 0.05 (overload age ≈ 2.75 s) and for E ≤ 18.5 s at δ = 0.01. Ex post, holding pays for overloads up to about 0.3·s_b. The ex-ante bet holds to s_b under Gott's forecast.
+- That gap is the known linearisation (t₁ = c/(δ·ln(d₁/ô)) = 0.57·s_b, §15.1) plus Gott's prior. Neither is new, and neither is a mode question.
+- **One term is new and secondary: the stake.** §13.2 prices the stake as λ·(c/x̄ − w), forfeited only at an end. With the λ̂ lag at an end that falls to λ₂ > 0, the reserve is delivered at the link rate. It is worth ≈ μ·w_E/(1 − κw_E), not λ·w_E: here 0.9× rather than 1.24×, about 25 % less.
+  - That would move the onset earlier by the same factor.
+  - The cleaner fix is the reset: an end read faster than one λ̂ window. That is an estimator question, not a change to the law. It is recorded, and not changed here.
+
+**For the owner (Q32, sharpened).**
+- The band is the price of the hedge in U, at E_U ≈ 0.32/δ (T = 0.4).
+- The registered dominance reader cannot price it. Its window starts after the reserve is built, and its p50 is a median, so it would read B″ "worse" for any overload ending after about 16.5 s at every band δ, even in cells where the hedge pays in U.
+- **The choice:**
+  1. read the band through U, or through a reader whose window credits a reserve at its whole-run worth (start the window at the overload's start, or count units by delivery rather than by hand-over);
+  2. keep the reader, and accept that a reserve cannot win on it.
+- The roadmap node stays open.
+
+**Premises with gauges.**
+- **d_h equal in both arms.** Between E ≈ 5 and 16 s, p50 reads both arms at the headroom delay, against a 1.4 ms bar. A difference of 2 ms in the arms' headroom delay would turn "equivalent" into a word either way. It is gauged as each arm's steady p50 over the post-end windows.
+- **The reserve as the window credits it.** It is gauged by the delivered share of the hand-over window just before E (below).
+
+#### 15.10.4 Registration (written before any run; not run here)
+
+**A reader fix comes first.** `confirm_read.make_series` binned the units handed over at u·dt, and `confirm3e.run_job` set `last_hand` = (units − 1)·dt. In a rate2 cell both are wrong after `rate2_t`:
+- the windows' handed counts are compressed into the first units·dt seconds;
+- the window end moves.
+
+Fixed in this commit:
+- `make_series(…, hand=)` takes the hand-over time of every unit (toy2's `Sim.ht`, vectorised in `run_job`), and `last_hand = sm.ht(units − 1)`;
+- the constant-rate path is unchanged bit for bit, since `hand=None` keeps u·dt;
+- test: `test_confirm3e.Reader.test_series_of_a_rate_that_falls`.
+
+**Cell 1, the confirming one: OVEND6-c.**
+- **Setup:** OV-long's link, δ = 0.05, T = 0.4, `rate2 = 8000`, `rate2_t = 6.0`, `n_total = 344 000` (40 s).
+- **Rows:** B″ (R5, net clamp) and today's Realtime at δ = 0.05, both arms, 3 seeds each. Read on §15.5's rules, with the A/A floor of OV-long-q.
+- **Why E = 6 s:** it is where the two refund hypotheses give different words.
+
+| readout | the lag shed modelled (registered) | the cap restored at E (the alternative) |
+|---|---|---|
+| **the witness:** B″'s delivered share of the units handed over in [5.5, 6.0] s | **0.857 ± 0.01** | 0.900 |
+| the same window, rt | 0.808 ± 0.005 | 0.808 |
+| steady share, B″ − rt (bar ≈ 0.0012) | **+0.0008 ± 0.0004** | +0.0016 |
+| steady p50, both arms | d_h ≈ 0.028 s, equal within the 1.4 ms bar | the same |
+| word against rt | **equivalent** | dominates |
+| whole-run delivered, B″ − rt: (λw_E − ℓ − μ(p_rt − ô) − S′A)/units | +0.005 ± 0.002 | +0.006 |
+
+- **Against the engine-queue arm:** reported, not modelled.
+- **Read the witness first.** A value at 0.90 ± 0.01 refutes the lag-shed term (§15.10.1), and the share word then reads "dominates". A value at 0.86 confirms it.
+- **The p50 word rests on the d_h premise.** A gap above 1.4 ms between the arms' post-end p50 is reported as the premise failing, not as a word.
+
+**Cell 2, the false alarm: FALSE-c.** A false overload reading at a band δ, where the onset is the hedge's other side.
+- **Setup:** CL-long's outage drain, δ = 0.05, T = 0.4, `dhat_bias = 0.02`. Rows: B″ with the bias and B″ without it, 3 seeds.
+- **Mechanism:**
+  - At δ = 0.05, s_b = (c + x̄ô)/δ ≈ (0.382 + 0.018)/0.05 = 8 s, with c and ô as in CL (§15.8; CL-long's link is assumed to match).
+  - A false episode shorter than s_b moves only the free band, to c/x̂ ≥ c/1.04. So it can expire only heads in the last 4 % of the lifetime: about 15 ms of age at T = 0.4.
+  - This is the case the slow onset protects. At δ = 50 the same episode passes s_b within 40 ms (§15.8).
+- **Predicted:**
+  1. `ov_frac` > 0 in at least one seed (the bias does create false readings), and `y_max` ≤ 1 at every seed (no false episode as long as 8 s);
+  2. whole-run delivered and on time with the bias, against without it, within [−0.001, 0] at every seed;
+  3. recovery within 0.1 s.
+- **If `y_max` > 1 at any seed,** the ramp acted on a false reading. The bound is then void, and the cell is reported as a misprediction of the false-episode length.
+
+**Where these can run.**
+- Not on this host. The toy needs memory this host does not have, and the stage store is not here.
+- `.github/workflows` has no job that runs `tools/toy`: `ci.yml` runs `tools/ci/run_py_tests.py` and the roadmap checks.
+- `nightly.yml` and the others accept `workflow_dispatch`, but GitHub dispatches only workflows that exist on the default branch.
+- A toy-run workflow would therefore have to land on main first, with a results artifact upload. That is more than a few lines, and it is outside the tier conventions of ADR-0080. **None is added.**
+- **Route:** a Linux container or runner with ≥ 16 GB, running `confirm_rev6.py` with two added parts (OVEND6-c, FALSE-c), after the reader fix above.

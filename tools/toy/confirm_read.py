@@ -40,13 +40,16 @@ def tkey(tau):
     return "%g" % tau
 
 
-def make_series(h, dl, units_total, dt, taus=TAUS, width=W):
+def make_series(h, dl, units_total, dt, taus=TAUS, width=W, hand=None):
     """h: hand-over times of the sent seqs, dl: their delivery times (-1 when never delivered); units never sent have no entry and count as handed over, late.
+    hand: the hand-over time of every unit when the source rate changes (toy2 rate2, an overload that ends); None is the constant rate u * dt.
     Returns per-window lists: handed, deliv, ot and hist ([[bin, count], ...] over the delivered units)."""
     h = np.asarray(h, dtype=float)
     dl = np.asarray(dl, dtype=float)
-    nw = int(math.ceil(units_total * dt / width - 1e-9))
-    uw = np.minimum((np.arange(units_total) * dt / width + 1e-9).astype(int), nw - 1)
+    uh = np.arange(units_total) * dt if hand is None else np.asarray(hand, dtype=float)
+    span = units_total * dt if hand is None else float(uh[-1]) + dt
+    nw = int(math.ceil(span / width - 1e-9))
+    uw = np.minimum((uh / width + 1e-9).astype(int), nw - 1)
     handed = np.bincount(uw, minlength=nw)
     ws = np.minimum((h / width + 1e-9).astype(int), nw - 1)
     ok = dl >= 0
