@@ -3301,3 +3301,108 @@ At T = 0.4, p50 against the stored arm (positive: faster; the bar is 0.0086 s):
   3. the gate test written red-first in `test_toy2` (±2 % at the presets, and the elasticity bounds above);
   4. a registration in the §15.5 style.
 - The roadmap node stays open.
+
+### 15.12 Four paper checks of R7, and which arm the engine matches (2026-11-29; algebra and the fluid predictor only, no runs)
+
+**Correction to §15.11.3.** At δ = 0.05, T = 0.4, R7's +3 ms lies inside the 8.6 ms bar. That is a tie ("equivalent"), not a win.
+
+**Which arm the engine's own Realtime matches.**
+- §3 says the stored (no-queue) arm "flatters the engine". The engine sends a Realtime first send at once into quinn's 4 MiB datagram queue, which has no deadline, and the engine-queue arm models exactly that.
+- §14 and the note at the top of this document call the no-queue arm "the fair old-design baseline". The reason given there: the engine's hand-off gate (`reg-handoff-gate.md`, branch `sender-queue-law`) removes most of that queue.
+- That gate is not on this branch. The roadmap on main tracks its plan runs.
+- **So the shipped engine matches the engine-queue arm.** The no-queue arm is the engine as it would be with the unmerged hand-off gate.
+- In this δ range, R5 dominates the engine-queue arm in every overload cell. It loses only against the no-queue arm.
+- The results files' name "today's Realtime" covers both arms. It should be read as "today's design, with and without the engine queue".
+
+#### 15.12.1 Words in every registered cell
+
+The word is registered at each build's best finite-T point, T = 0.4 in every overload cell. T = 1 and T = 2 are reported only.
+- R5's T = 0.4 words were measured (`results-rev5.md`, `results-rev6.md`).
+- R7's words are on paper: the fluid model of §15.1, plus R7 − R5 from §15.11.3.
+
+**T = 0.4.** Share bars ≈ 0.0096, p50 bars ≈ 0.0086 s.
+
+| cell (δ) | R5 vs no-queue | R5 vs engine-queue | R7 vs no-queue (paper) | R7 vs engine-queue (paper) |
+|---|---|---|---|---|
+| OV-long-c (0.05) | **worse**: p50 −0.053 s | dominates | **equivalent**: p50 +0.003 s, share −0.0060 | dominates |
+| OV-long-m (0.1) | dominates (p50 +0.013 s) | dominates | dominates (p50 +0.040 s, share −0.0065) | dominates |
+| OV-long-q (0.118) | dominates (+0.022 s) | dominates | dominates (+0.046 s, −0.0067) | dominates |
+| OV-long (50) | dominates | dominates | dominates (R7's cap differs from R5's by under 1 ms past 8 ms) | dominates |
+| OV-long-v (0.005) | equivalent | equivalent | **identical to R5**: y_max = 0.83 (§15.12.3) | equivalent |
+| CLc, CLc-v, CL-long-v | identical to A | identical to A | identical where y_max·F ≤ 1 (F below); y = 0 throughout CLc and CLc-v (no sheds); CL-long-v (δ = 0.005) has s_b ≥ 200 s, so identical | the same (the two arms' rows are identical in these cells) |
+| CL, CL-long, CLw-long (50) | A's words (better on time) | the same | **not identical by arithmetic** (§15.12.4): the one live tick (CL, T = 2, seed 2, y_max = 0.35) reads y = 1.66 under R7. Word not predictable on paper | the same |
+
+F = ln(1 + u)·(1 + u)/u is R7's onset factor over R5. In CL, F = 3.25 at T = 0.4 and 4.75 at T = 2.
+
+**T = 1 and T = 2 (reported only).** Steady share against the no-queue arm. R5's figures are measured; R7's add §15.11.3's R7 − R5.
+
+| | R5 share (B″ level − 0.8082) | R7 share | share bar | R5 p50 | R7 p50 | engine-queue arm p50 |
+|---|---|---|---|---|---|---|
+| T = 1, δ = 0.1 / 0.118 | −0.0146 / −0.0151 | −0.017 / −0.017 | 0.0096 | 0.522 / 0.461 s | 0.271 / 0.244 s | ≈ 0.74 s |
+| T = 2, δ = 0.1 / 0.118 | −0.0199 / −0.0241 | −0.031 / −0.034 | 0.0096 | 1.611 / 1.383 s | 0.598 / 0.521 s | ≈ 0.74 s |
+| T = 1, δ = 0.05 | not run | R5 − 0.0048 | 0.0096 | 0.819 s (fluid) | 0.447 s | ≈ 0.74 s |
+| T = 2, δ = 0.05 | not run | R5 − 0.0214 | 0.0096 | 1.627 s (fluid) | 1.101 s | ≈ 0.74 s |
+
+**What R7 adds on share.** −0.008 is R7's largest added share cost at T = 1 (δ = 0.03), 0.83 of a bar. −0.021 is its largest at T = 2 (δ = 0.05), 2.2 bars.
+- Both add to R5's own deficit, which is already beyond the bar at T ≥ 1 against both arms.
+- So at T = 1 and T = 2, both laws read **worse** against the no-queue arm.
+- Against the engine-queue arm they read a **trade**: share worse beyond the bar, and delay better wherever p50 is below ≈ 0.74 s. R5 at T = 1 and δ = 0.05 (0.819 s) and R5 at T = 2 are worse on delay too.
+- **R7 does not change any registered word except OV-long-c against the no-queue arm** (worse becomes equivalent). The CL outage cells are not predictable on paper.
+
+#### 15.12.2 The ramp's provenance
+
+R7's onset t₁ comes from U read as a flow. Under that same reading, V(f) is convex in the shed fraction, so past t₁ the U optimum is the whole band at once (§15.11.1). The ramp w = (c/x̄)·t₁/t_ov is therefore not U's, and it is not Kelly's either: Kelly's ramp belongs to the onset s_b that R7 rejects.
+- **A Gott reading fits it.** t₁/t_ov is Gott's probability that an overload which has reached t₁ is still running at t_ov: P(D ≥ t | D ≥ t₁) = t₁/t under the scale-free prior. So R7 holds the band in proportion to that survival.
+- **But no objective is maximised by that rule, so it is a reading, not a derivation.**
+- **The honest sentence: "we kept R5's slope 1".** It is the slowest relaxation that passes the ±2 % gate with SLOPE = 1, and nothing more. The derivation stops here: the ramp is an open Q33 choice under R7, as under R5.
+
+#### 15.12.3 The onset at the video price, recomputed
+
+§15.11.2 gave the onsets in OV-long-v only for T ≥ 1. With the OV-long-v inputs (c = T − 0.105, x̂ = 1.226, ô = 0.095), t₁ = c/(δ·ln(1 + c/(x̂ô))):
+
+| T | 0.4 | 0.6 | 1 | 2 | 3 |
+|---|---|---|---|---|---|
+| R5 onset s_b | 82 s | 122 s | 202 s | 402 s | 602 s |
+| R7 onset t₁ | **47 s** | 60 s | 83 s | 133 s | 178 s |
+
+- **The margin over the cell.** The overload clock starts at ≈ 1.25 s and runs to the last hand-over at 40 s, so t_ov ≤ 38.75 s. At T = 0.4, y_max = 38.75/46.7 = 0.83, a margin of 8 s (17 %).
+- R7 is therefore identical to R5 in OV-long-v by arithmetic.
+- **The margin is thin.** An overload clock started 8 s earlier, or a cell longer than ≈ 48 s, would put R7's ramp to work at the video price.
+
+#### 15.12.4 The false alarm, the after-outage path, and T = ∞
+
+**Against the estimator's own resolution.**
+- In CL, R ≈ 0.018 s, so srtt ≲ 0.018 s. That gives λ̂'s window W = 8·srtt ≲ 0.14 s, and a D̂ round of about one srtt.
+- At δ = 50, T = 2, R5's onset is 40 ms: about 2–3 D̂ rounds, and under a third of W. R7's onset is 8 ms: **shorter than one D̂ round**. So under R7 a single high D̂ reading can start the shed.
+- The one false episode seen (§13.3, CL, T = 2, seed 2) lasted 14 ms. Under R5 it stays before the onset (y = 0.35, free band only). Under R7 it passes the onset (y = 1.66), and the cap falls to (c/x̄)/1.66 ≈ 1.19 s, so drain units older than 1.19 s expire.
+  - Those units are already late against τ = 0.4 s. So on time should not fall, but delivered would. The size is not derivable on paper.
+- **R7 turns §13.3's observed false episode into a shed.** That is a concrete Q34 cost.
+
+**The after-outage path (`model-defect-ge-after-outage`, §15.7.4, §15.8).** If the inferred chain starts t_ov during a drain, a blown burst estimate drives repair to R_MAX until the link overfills, D̂ falls below λ̂, and x̂ rises above 1.
+- That lasts the drain, which takes seconds. Both onsets (40 ms and 8 ms) are passed, so both laws shed.
+- They differ in depth past the onset: R7's cap is F = 4.75 times lower than R5's at the same age (R6's was about 56×).
+- The engine has no wait limit, and the toy cannot produce the chain (σ² = 1). So this stays an inferred risk, now 4.75× deeper under R7.
+
+**T = ∞ as one expression.** With b = x̄ô/(c⁺ + x̄ô), R7's ramp variable is
+
+```text
+   y  =  δ·t_ov·ln( b^(−b) ) / ( x̄ô·(1 − b) )          (= δ·t_ov·ln(1 + c⁺/(x̄ô))/c⁺ for finite c⁺ > 0)
+   w  =  ( c⁺/x̄ ) / max(1, y)
+```
+
+- **At T = ∞:** c⁺ = ∞ gives b = x̄ô/∞ = 0, b^(−b) = 0^(−0) = 1 (IEEE, Python, Rust and JS alike), ln 1 = 0 and y = 0/(x̄ô) = 0. Then w = ∞/x̄ = ∞.
+  - There is no isFinite, no comparison on Infinity, and no ∞/∞.
+  - It agrees with the log1p form to 1e−11 relative at c⁺ = 1e−6 and 1e6 (checked). At c⁺ = 1e300 it underflows to 0 where the log1p form gives 3e−298, which is harmless.
+- **One corner is still open: T ≤ R (c⁺ = 0).**
+  - There b = 1, and both ln(1^(−1)) and 1 − b are 0, so the expression is 0/0.
+  - R5 never meets this corner, because its divisor c⁺ + x̄ô is > 0.
+  - The first clause (a + R ≥ T) already expires every head there, but the law must still not produce NaN.
+  - **This blocks adoption with T ≤ R in range, as T = ∞ did before.** No fix is proposed here.
+
+**Status.** R7 is unchanged as a candidate: not adopted, not built, not run.
+- Against §15.11 it now carries:
+  - a ramp kept by choice ("slope 1"), not derived;
+  - a thin margin at the video price (8 s at T = 0.4);
+  - an onset below one estimator round at δ = 50 in CL, which turns the one observed false episode into a shed;
+  - the T ≤ R corner.
+- Owed before any run, as in §15.11: the owner's answer to the Kelly-bankroll sentence, a red-first gate test, and a registration.
