@@ -1502,6 +1502,16 @@ def test_eligibility_positive():
     check("eligible_red: a taper-missing line anywhere -> NOT ELIGIBLE", S.guard2_eligibility(_stage_files(sa=_stage_files()["sa"] + ["  S2-TAPER-MISSING A c2-100 S2 s42 rep1 (LIVE): taper unread"]))[0].startswith("GUARD2-ELIGIBILITY NOT ELIGIBLE"))
 
 
+
+def test_bracket_final_fields():
+    """Session 3 defect: the receiver prints below_floor as the last field of `dec[...]`; the token read `1]` and parsed to None, so the hold read clear on no readings."""
+    ln = "[RDIAG] busy=11% msgs=8594/s q_avg=0 q_max=0 cap=128 dec[rows=0 max_span=0 coeff_kb=0 recovered=401 seen=427 floor=3799 below_floor=1] wcap=200 prune_n=595 prune_max_us=220"
+    got = [lc.inum(lc.field(ln, k)) for k in ("recovered", "seen", "floor", "below_floor", "wcap")]
+    check("bracket_final_red: below_floor=1] reads 1 (and recovered / seen / floor / wcap beside it)", got == [401, 427, 3799, 1, 200], got)
+    w = S.readings([], [ln, ln.replace("below_floor=1", "below_floor=7")])
+    check("bracket_final_red: readings() takes the receiver's max below_floor from the real line", w.get("below_floor") == 7, w.get("below_floor"))
+    check("bracket_final_green: a value that holds a bracket, and plain tokens, are unchanged", lc.field("x a=cap:9/store:64/tokens:0 b=3", "a") == "cap:9/store:64/tokens:0" and lc.field("x b=3 c=4", "b") == "3" and lc.field("x b=]", "b") is None)
+
 TESTS = [test_s06_taper_red, test_s06_taper_green, test_s2_pslot_red, test_s2_pslot_green, test_s1_gauge_red, test_s1_gauge_green, test_b0_gauge_red, test_seat_sha_red_green, test_short_red_green,
          test_dnf_row, test_rows_never_raise, test_as_red_green, test_a1_red_green, test_a1_exact_matches_mc, test_unscoreable_red_green, test_replacement_cap, test_s06_stage_red_green,
          test_s06_dnf_red_green, test_belowfloor_red_green, test_succ_red_green, test_rate_table, test_owner_flag, test_block1, test_a1r_red_green, test_r1_red_green, test_r1_blind,
@@ -1510,7 +1520,7 @@ TESTS = [test_s06_taper_red, test_s06_taper_green, test_s2_pslot_red, test_s2_ps
          test_s06_precedence, test_slotfill_live_only, test_replaceable_set, test_r1_b0_gauge, test_r1_readouts, test_r1_complete, test_truncated, test_r2_blind, test_r2_missing_field,
          test_rho_witness_line, test_t_precedence, test_t_parser_agrees_with_verify4, test_g_block1,
          test_candidate_crash, test_truncation_every_verdict, test_ledger_drop_state, test_g2_taper_preconditions, test_r1_readout_values, test_t_bringup_attribution, test_partial_crash_cause, test_crash_without_shortfall, test_nonpass_lines, test_g_empty_sets, test_g_verdict_classes, test_t_aborts_and_incomplete, test_r1_voids, test_s2_taper_every_stage, test_nodata_candidate, test_r2_mixed_labels,
-         test_r1_s2_rows_must_have_run, test_taper_missing_is_named, test_below_floor_readings, test_nodata_text, test_eligibility_positive]
+         test_r1_s2_rows_must_have_run, test_taper_missing_is_named, test_below_floor_readings, test_nodata_text, test_eligibility_positive, test_bracket_final_fields]
 
 if __name__ == "__main__":
     import time
