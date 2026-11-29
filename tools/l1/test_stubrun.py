@@ -3028,11 +3028,11 @@ def make67(root, plan, path):
     for tree in ("P1", "P2"):
         lib = os.path.join(sb["root"], "seats", tree, "src", "tools", "l1", "lib.sh")
         txt = open(lib, newline="").read()
-        if "RWM_PERF_BURST RWM_PERF_RATE_MBIT" in txt:      # plan 68's lib.sh already forwards it
-            continue
-        assert txt.count("RWM_OOO_RETAIN RWM_PERF_TIMEOUT_S") == 1
+        # the tools-diff witness wants the pacer tree's lib.sh = the harness's + one " RWM_PERF_RATE_MBIT"; plan 68's harness lib.sh already forwards it (with RWM_PERF_BURST), so the tree repeats it
+        anchor = "RWM_PERF_RATE_MBIT RWM_PERF_TIMEOUT_S" if "RWM_PERF_BURST RWM_PERF_RATE_MBIT" in txt else "RWM_OOO_RETAIN RWM_PERF_TIMEOUT_S"
+        assert txt.count(anchor) == 1
         with open(lib, "w", newline="") as fh:
-            fh.write(txt.replace("RWM_OOO_RETAIN RWM_PERF_TIMEOUT_S", "RWM_OOO_RETAIN RWM_PERF_RATE_MBIT RWM_PERF_TIMEOUT_S"))
+            fh.write(txt.replace(anchor, anchor.replace("RWM_PERF_TIMEOUT_S", "RWM_PERF_RATE_MBIT RWM_PERF_TIMEOUT_S") if "RWM_PERF_BURST RWM_PERF_RATE_MBIT" in txt else anchor.replace("RWM_OOO_RETAIN ", "RWM_OOO_RETAIN RWM_PERF_RATE_MBIT ")))
     return sb
 
 
