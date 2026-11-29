@@ -329,8 +329,9 @@ done
   echo "VM BATCH 1 (status 67, plan $PLAN): suites/TESTS.txt, one score.txt per stage"
   for _st in "${P67STAGES[@]}"; do
     _d="$RUN/$(python3 -c "import plan67; print(plan67.STAGE_DIR['$_st'])")"
-    echo "== $_st"; grep -aE '^(VERDICT|GATE-67|GUARD2-ELIGIBILITY|A1|AS |R1|R2-HOLD|T |FAILED|S06-FAIL|NO VERDICT|UNSCOREABLE)' "$_d/score.txt" 2>/dev/null; ls "$_d" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
+    echo "== $_st"; grep -aE '^(VERDICT|GATE-67|GUARD2-ELIGIBILITY|BELOW-FLOOR-HOLD|A1|AS |R1|R2-HOLD|T |FAILED|S06-FAIL|NO VERDICT|UNSCOREABLE)' "$_d/score.txt" 2>/dev/null; ls "$_d" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
   done
+  echo "== GUARD 2 ELIGIBILITY (the five stage files, read together)"; python3 ./s67_score.py eligibility "$RUN" || echo "GUARD2-ELIGIBILITY NOT ELIGIBLE (the eligibility reader failed)"
   [ "${#P67CUT[@]}" = 0 ] || { echo "== CUT AT LD_HARD (${P67CUT[*]}): non-pass verdict lines of the cut stages (their passes read TRUNCATED; these were found)"; nonpass67 | sed 's/^/NONPASS-IN-CUT-STAGE /'; }
 } > "$RUN/score.txt"
 era "LD-ALL end plan $PLAN stages=${P67STAGES[*]} not-ok=${P67BAD[*]:-none} cut-at-LD_HARD=${P67CUT[*]:-none} raptorpath=$(pgrep -xc raptorpath) netns=$(sudo -n ip netns list 2>/dev/null | grep -c '^rp-')"

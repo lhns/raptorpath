@@ -1383,6 +1383,125 @@ def test_r2_mixed_labels():
     check("r2_mixed_green: all ACCT-LAST rows (the same label on both arms): no mixed note, read on all rows as before", "MIXED" not in t and "R2-HOLD CLEAR" in t, t[-600:])
 
 
+# ═════════════ harness 67g: reading rules for guard 2 (registration "Reading rules for guard 2 and the S06 merge") ═════════════
+def _s2_replace(rows, fn):
+    return [fn(r) if r["arm"] == "S2" else r for r in rows]
+
+
+def _crash(plan):
+    return lambda r: S.error_row(plan, r["cell"], "S2", r["seed"], r["rep"], 0, RuntimeError("x"))
+
+
+def _dnf_nopslot(r):
+    r = json.loads(json.dumps(r))
+    r["dnf"] = True
+    r["w67"].update({"pslot": None, "pre_ok": False})
+    return r
+
+
+def _void_rc(r):
+    return dict(S.error_row("67r", r["cell"], "S2", r["seed"], r["rep"], 0, RuntimeError("x")), status="VOID-RC", w67={"pre_ok": False, "s06": []})
+
+
+def test_r1_s2_rows_must_have_run():
+    """Rule 2: R1 needs 12 of 12 S2 rows LIVE with pslot > 0; fewer reads UNSCOREABLE, never PASS (the probe's ledgers)."""
+    for nm, fn in (("NO_DATA", _crash("67r")), ("VOID-RC", _void_rc), ("LIVE DNF without pslot", _dnf_nopslot)):
+        t = scored("67r", _s2_replace(ledger_rows("67r"), fn))
+        check(f"r1_s2_rows_red: all 12 S2 rows {nm}: R1 does not read PASS, it reads UNSCOREABLE naming the S2 rows", "R1 PASS" not in t and "\nR1 UNSCOREABLE" in t and "S2 rows" in t.split("\nR1 UNSCOREABLE")[1].split("\n")[0], t[-500:])
+    rows = ledger_rows("67r")
+    j = next(i for i, r in enumerate(rows) if r["arm"] == "S2")
+    rows[j]["w67"]["pslot"] = 0
+    t = scored("67r", rows)
+    check("r1_s2_rows_red: one S2 row with pslot = 0 (11 of 12): not R1 PASS", "R1 PASS" not in t, t[-400:])
+    rows = ledger_rows("67r")
+    j = next(i for i, r in enumerate(rows) if r["arm"] == "S2")
+    rows[j] = S.error_row("67r", rows[j]["cell"], "S2", rows[j]["seed"], rows[j]["rep"], 0, RuntimeError("x"))
+    rows[j]["w67"] = {}
+    t = scored("67r", rows)
+    check("r1_s2_rows_red: one S2 NO_DATA row without a witness dict (11 of 12): not R1 PASS", "R1 PASS" not in t, t[-400:])
+    t = scored("67r", ledger_rows("67r"))
+    check("r1_s2_rows_green: 12 of 12 S2 rows LIVE with pslot > 0: R1 PASS", "\nR1 PASS" in t, t[-400:])
+    rows = [S.error_row("67r", r["cell"], r["arm"], r["seed"], r["rep"], 0, RuntimeError("x")) if r["arm"] in ("S1", "B0") else r for r in ledger_rows("67r")]
+    t = scored("67r", rows)
+    check("a1r_rows_red: every S1 and B0 row crashed: A1-R does not read PASS", "A1-R PASS" not in t, t[-400:])
+
+
+def test_taper_missing_is_named():
+    """Rule 3: a missing taper= / plost= field is not 0: a named missing reading on every standing S2-family row (stage A, R1, R2, pool, dump) and on the G2 S2 rows; a positive per-row taper line on G2."""
+    for plan, arm, stage in (("67a", "S2", "A"), ("67r", "S2", "R1"), ("67p", "P2", "R2"), ("67p", "P2T", "R2"), ("67o", "S2P170", "pool"), ("67d", "S2D", "dump")):
+        rows = ledger_rows(plan)
+        j = next(i for i, r in enumerate(rows) if r["arm"] == arm)
+        rows[j]["w67"]["taper"] = None
+        t = scored(plan, rows)
+        r0 = rows[j]
+        hit = f"S2-TAPER-MISSING {stage} {r0['cell']} {arm} s{r0['seed']} rep{r0['rep']}"
+        check(f"taper_missing_red: {plan} {arm}: no taper= reading prints `{hit}` and guard 2 NOT ELIGIBLE", hit in t and "\nGUARD2-ELIGIBILITY NOT ELIGIBLE" in t, t[-600:])
+    rows = ledger_rows("67a")
+    j = next(i for i, r in enumerate(rows) if r["arm"] == "S1")
+    rows[j]["w67"]["taper"] = None
+    check("taper_missing_green: an S1 row without taper is not an S2-family hit", "S2-TAPER-MISSING" not in scored("67a", rows))
+    rows = _g_ledger("g2")
+    j = next(i for i, r in enumerate(rows) if r["arm"] == "CAND")
+    rows[j]["w67g"]["taper"] = None
+    t = _g_score("g2", rows, "g2-missing-taper.log")
+    check("taper_missing_red: G2 S2 row without taper= prints G2-TAPER-MISSING and GATE-67G2 does not PASS", "G2-TAPER-MISSING" in t and "GATE-67G2 PASS" not in t, t[-600:])
+    t = _g_score("g2", _g_ledger("g2"), "g2-taper-pos.log")
+    check("taper_read_green: clean G2 rows print one positive per-row taper reading each and still PASS", len(re.findall(r"^  G2-TAPER-READ \S+ CAND s\d+ rep\d+ taper=0 plost=0", t, re.M)) >= 4 and "GATE-67G2 PASS" in t, t[-600:])
+
+
+def test_below_floor_readings():
+    """Rule 4: clear with no below_floor readings is UNREAD, never clear; a per-row HOLD feeds BELOW-FLOOR-HOLD; both are non-pass lines."""
+    rows = ledger_rows("67a")
+    for r in rows:
+        if r["arm"] == "S2":
+            r["w67"]["below_floor"] = None
+    t = scored("67a", rows)
+    check("belowfloor_missing_red: no S2 below_floor readings: the cell line and the summary read UNREAD, not clear / no",
+          "BELOW-FLOOR-HOLD c2-100 UNREAD" in t and re.search(r"^BELOW-FLOOR-HOLD UNREAD", t, re.M) and "BELOW-FLOOR-HOLD no" not in t and "BELOW-FLOOR-HOLD c2-100 clear" not in t, t[-900:])
+    rows = ledger_rows("67a")
+    j = next(i for i, r in enumerate(rows) if r["arm"] == "S2" and r["cell"] == "c2-100")
+    rows[j]["w67"]["below_floor"] = 10 ** 7
+    t = scored("67a", rows)
+    check("belowfloor_perrow_red: one S2 row HOLD with the cell median clear: the summary reads YES and names the per-row hold", "BELOW-FLOOR-HOLD c2-100 clear" in t and re.search(r"^BELOW-FLOOR-HOLD YES \(.*c2-100 per-row", t, re.M), t[-900:])
+    check("belowfloor_nonpass: UNREAD and YES are non-pass lines, `no` is not", S.nonpass_lines(["BELOW-FLOOR-HOLD UNREAD (c2-100)", "BELOW-FLOOR-HOLD YES (c2-100)", "BELOW-FLOOR-HOLD no"]) == ["BELOW-FLOOR-HOLD UNREAD (c2-100)", "BELOW-FLOOR-HOLD YES (c2-100)"])
+    check("belowfloor_summary_grep: loopdiag_p67.sh copies BELOW-FLOOR-HOLD into $RUN/score.txt", "BELOW-FLOOR-HOLD" in open(os.path.join(HERE, "loopdiag_p67.sh"), encoding="utf-8").read().split("== $_st")[1].split("\n")[0])
+
+
+def test_nodata_text():
+    """Rule 5: the NO_DATA line does not claim a retry for the arms that are never replaced."""
+    rows = [S.error_row("67r", r["cell"], r["arm"], r["seed"], r["rep"], 0, RuntimeError("x")) if (r["arm"] == "S2" and r["seed"] == "42" and r["rep"] == 1) else r for r in ledger_rows("67r")]
+    t = scored("67r", rows)
+    line = next(ln for ln in t.splitlines() if ln.startswith("NO_DATA ROWS"))
+    check("nodata_text_red: an S2 NO_DATA row is not described as retried", "each retried once" not in line and "never replaced" in line, line)
+    nd = S.error_row("67r", "c2-100", "B0", "42", 1, 0, RuntimeError("x"))
+    lines = []
+    S.nodata_line([nd], lines.append)
+    check("nodata_text_green: a B0 NO_DATA row (a replaceable arm) keeps the retry text", "retried once" in lines[0] and "never replaced" not in lines[0], lines[0])
+
+
+def _stage_files(**over):
+    base = {"g2": ["GATE-67G2 PASS (p=0.5)", "  G2-TAPER-READ c2-100 CAND s42 rep1 taper=0 plost=0 pslot=5"],
+            "sa": ["AS PASS (p=0.5)", "S06-FAIL-ROWS 0", "BELOW-FLOOR-HOLD no", "VERDICT-67A AS PASS; A1 PASS; S06-FAIL rows 0"],
+            "r1": ["A1-R PASS", "R1 PASS", "VERDICT-67R A1-R PASS; R1 PASS"],
+            "r2": ["R2-HOLD CLEAR (not fired at this resolution)", "VERDICT-67P R2-HOLD CLEAR"],
+            "pool": ["VERDICT-67O REPORTED-ONLY (decides nothing here)"]}
+    base.update(over)
+    return base
+
+
+def test_eligibility_positive():
+    """Rule 1: a positive line, ELIGIBLE only when every rule holds, else NOT ELIGIBLE with every reason."""
+    ok = S.guard2_eligibility(_stage_files())
+    check("eligible_green: every stage clean -> GUARD2-ELIGIBILITY ELIGIBLE", ok[0].startswith("GUARD2-ELIGIBILITY ELIGIBLE"), ok)
+    bad = S.guard2_eligibility(_stage_files(r1=None, r2=["R2-HOLD UNSCOREABLE (x); guard 2 NOT ELIGIBLE"], sa=["AS PASS", "S06-FAIL-ROWS 0", "BELOW-FLOOR-HOLD UNREAD (c2-100)"], g2=["GATE-67G2 TRUNCATED (cut)"]))
+    txt = "\n".join(bad)
+    check("eligible_red: a missing stage, a non-pass R2, an unread below-floor and a TRUNCATED gate -> NOT ELIGIBLE listing every reason",
+          bad[0].startswith("GUARD2-ELIGIBILITY NOT ELIGIBLE") and all(x in txt for x in ("r1", "R2-HOLD", "BELOW-FLOOR-HOLD", "GATE-67G2")) and not any(x.startswith("GUARD2-ELIGIBILITY ELIGIBLE") for x in bad), txt)
+    check("eligible_red: R1-BLIND is NOT ELIGIBLE here (it needs Fable's read of A's and R2's witnesses)", S.guard2_eligibility(_stage_files(r1=["R1-BLIND", "VERDICT-67R A1-R PASS; R1-BLIND"]))[0].startswith("GUARD2-ELIGIBILITY NOT ELIGIBLE"))
+    check("eligible_red: no stage files at all -> NOT ELIGIBLE", S.guard2_eligibility({k: None for k in _stage_files()})[0].startswith("GUARD2-ELIGIBILITY NOT ELIGIBLE"))
+    check("eligible_red: a taper-missing line anywhere -> NOT ELIGIBLE", S.guard2_eligibility(_stage_files(sa=_stage_files()["sa"] + ["  S2-TAPER-MISSING A c2-100 S2 s42 rep1 (LIVE): taper unread"]))[0].startswith("GUARD2-ELIGIBILITY NOT ELIGIBLE"))
+
+
 TESTS = [test_s06_taper_red, test_s06_taper_green, test_s2_pslot_red, test_s2_pslot_green, test_s1_gauge_red, test_s1_gauge_green, test_b0_gauge_red, test_seat_sha_red_green, test_short_red_green,
          test_dnf_row, test_rows_never_raise, test_as_red_green, test_a1_red_green, test_a1_exact_matches_mc, test_unscoreable_red_green, test_replacement_cap, test_s06_stage_red_green,
          test_s06_dnf_red_green, test_belowfloor_red_green, test_succ_red_green, test_rate_table, test_owner_flag, test_block1, test_a1r_red_green, test_r1_red_green, test_r1_blind,
@@ -1390,7 +1509,8 @@ TESTS = [test_s06_taper_red, test_s06_taper_green, test_s2_pslot_red, test_s2_ps
          test_t_green_red, test_smoke_t, test_g1_red_green, test_g2_red_green, test_g_gate, test_smoke_g, test_fixtures_deterministic,
          test_s06_precedence, test_slotfill_live_only, test_replaceable_set, test_r1_b0_gauge, test_r1_readouts, test_r1_complete, test_truncated, test_r2_blind, test_r2_missing_field,
          test_rho_witness_line, test_t_precedence, test_t_parser_agrees_with_verify4, test_g_block1,
-         test_candidate_crash, test_truncation_every_verdict, test_ledger_drop_state, test_g2_taper_preconditions, test_r1_readout_values, test_t_bringup_attribution, test_partial_crash_cause, test_crash_without_shortfall, test_nonpass_lines, test_g_empty_sets, test_g_verdict_classes, test_t_aborts_and_incomplete, test_r1_voids, test_s2_taper_every_stage, test_nodata_candidate, test_r2_mixed_labels]
+         test_candidate_crash, test_truncation_every_verdict, test_ledger_drop_state, test_g2_taper_preconditions, test_r1_readout_values, test_t_bringup_attribution, test_partial_crash_cause, test_crash_without_shortfall, test_nonpass_lines, test_g_empty_sets, test_g_verdict_classes, test_t_aborts_and_incomplete, test_r1_voids, test_s2_taper_every_stage, test_nodata_candidate, test_r2_mixed_labels,
+         test_r1_s2_rows_must_have_run, test_taper_missing_is_named, test_below_floor_readings, test_nodata_text, test_eligibility_positive]
 
 if __name__ == "__main__":
     import time
