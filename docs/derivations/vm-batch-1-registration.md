@@ -911,7 +911,7 @@ Trees: git archives of S1 `507fb836ae1afa62a7cbcbb6679e0aca0ea0e712` and S2 `90a
 - **B0** is the merge base of `vmb-s1` and github/main (the main commit inside S1), not a moving main. Its sha is filled in at pin time: it moves at the seat re-merge. After the 2026-11-21 merge it was `9bc656bf`.
 - **What the push binid runs compared.** On the pushes of `vmb-s1` `6628e93b` and `vmb-s2` `3d06984e`, `binid.yml` compared main `9bc656bf` (base, base2: identical) against each seat head. Both passed only through the `binid: expected-change` line of `2d590cdc`. They did not compare old seat head against new. Old against new, dispatched with no opt-out: identical release binaries (archive and binary sha) for S1 `2d590cdc` → `6628e93b` (run 44938909897) and S2 `1953abd1` → `3d06984e` (run 44938912735).
 
-### Reading rules for guard 2 and the S06 merge (registered 2026-11-29, 15:15Z, during session 2, before any G2 row was scored)
+### Reading rules for guard 2 and the S06 merge (registered 2026-11-29 at 14:11Z, the commit time of `41c83e3a`, during session 2's G1 and before any G2 row ran; an earlier copy said 15:15Z, which was local time)
 
 A read-only audit of `s67_score.py` at the B0 pin (`706015b5`) found lines that can read PASS or clear when the rows they rest on never ran. A probe on synthetic ledgers reproduced it: with all 12 S2 rows of R1 as VOID-RC, or as LIVE DNF, without `pslot=`, R1 prints `VERDICT-67R A1-R PASS; R1 PASS`. No run-time branch of 67g or 67x reads a verdict line (`loopdiag_p67.sh` 246-319 only print them), so the harness is not changed mid-batch. These rules are added. Each can only turn a PASS into NOT ELIGIBLE or into a case for Fable's written read, never the reverse:
 
