@@ -2682,3 +2682,165 @@ T = 2's share is 0.002 off, from the end flush, so its band is widened.
 - **No Realtime word moves.** The ADR-0084 moves are listed in §14.7.
 
 **The row's result (post-data, `results-rev5.md`).** OV-long-c (δ = 0.05) reads, against the stored arm, share −0.0055 and p50 0.053 s slower: **worse**, exactly as predicted (−0.0055 ± 0.002, −0.053 ± 0.015 s). Against the engine-queue arm it **dominates**. So the boundary is measured, not only predicted: B″ is at least as good as today's no-queue Realtime for δ ≳ 0.08 and in the video cells, and worse on delay in between. That remainder is Q33 (a faster admissible relaxation, none known) and Q32 (whether a reserve U values should be held when the reading cannot price it); it is not fixable by a law that stays continuous in δ without an unprovenanced constant.
+
+## 15. Revision 6: the ramp on U's own log delay, and what remains of the band (2026-11-29; derivation and registration, written before any run of B‴)
+
+**Why.** Node `model-defect-three-knobs-delta-band`: for 0.005 < δ < 0.078, B″ delivers later than today's no-queue Realtime. At δ = 0.05 (OV-long-c) it was measured as predicted: p50 0.053 s slower (§14.8). §14.8 closed the question with "R5 is the fastest member of the Kelly family". That holds only for the gain **linearised at d₁** (§13.2's flow form). This section removes that linearisation and changes nothing else. It then registers what the result can close and what it cannot.
+
+### 15.1 The mechanism, with the numbers
+
+The setting is T = 0.4 in the OV-long link, where c = 0.296 s, x̄ = 1.238 and ô = 0.095 s, so c/x̄ = 0.239 s and c + x̄ô = 0.414 s.
+- **B″'s reader p50 is the delay of the unit handed over at h\*,** which is ô + w(t\*).
+  - Take §14.1 and the three measured R5 rows. The formula p50 = 0.095 + (c/x̄)·s_b/t\*, with t\* = 15.2 s, reproduces 0.225 / 0.160 / 0.150 s at δ = 0.05 / 0.1 / 0.118, each within 1 ms.
+  - The predictor is `tools/toy/rev6_fluid.py`.
+- **The stored arm sits at 0.172 s** (its 125 ms link buffer). To tie it, w(t\*) ≤ 0.077 s, a third of the band c/x̄.
+- **Two things set w(t\*).**
+  1. **The onset, s_b = (c + x̄ô)/δ = 0.414/δ.** For δ < 0.027, s_b > t\*. So every law that holds the band until s_b still holds all of it at the reader's median point. That covers R1, R5 and the linearised optimum BB of §13.8.
+  2. **The ramp past the onset.** R5's tail is w = (c/x̄)·s_b/t_ov, which is 0.130 s at δ = 0.05.
+- **Where the ramp's slope comes from.** R5 maximises G(f) = f/s_b + ln(1 − f)/t_ov (§14.4).
+  - Its gain term f/s_b is δ·Δd/d₁: the delay gain linearised at d₁ = c/x̄ + ô.
+  - But U's delay term is δ·log(delay), and log is concave in d. The linearisation therefore undercounts the gain from shedding the lower slices of the band, where the delay is already short.
+  - Shedding the whole band gains δ·ln(d₁/ô) = δ·1.257. The linearised gain is δ·a = δ·0.715, with a = (c/x̄)/d₁.
+
+### 15.2 The law (R6)
+
+**The sentence:** keep R5's bet, bankroll and onset, and read the delay gain as U reads it, as a log, not linearised.
+
+```text
+   G(f)  =  −(δ/c)·ln(1 − a·f)  +  ln(1 − f)/t_ov ,          a = c/(c + x̄ô) = (c/x̄)/d₁
+   G′(f) = 0   ⇒   f = (y − 1)/(y − a)                        (y = t_ov/s_b as before; y ≥ 1)
+```
+
+The law on its own line, as the code computes it:
+
+```text
+   w  =  ( c⁺/x̄ )  /  ( 1 + ( δ·t_ov − (c⁺ + x̄·ô) )⁺ / ( x̄·ô ) )                                   (R6)
+```
+
+- **Against R5:** R5 is the same line with `c⁺ + x̄·ô` as the last denominator in place of `x̄·ô`.
+- **Past the onset,** R6 reduces to `w = c·ô/(δ·t_ov − c)`. It reads most easily as a share of the unit's delay:
+
+```text
+   w/(w + ô)  =  min( c/(c + x̄ô) ,  c/(δ·t_ov) )
+```
+
+- So past the onset, the sender's wait may be at most the fraction c/(δ·t_ov) of the unit's delay.
+- Past the onset w no longer depends on x̄. x̄ only sets the onset and the free band.
+
+| symbol | provenance |
+|---|---|
+| c⁺, x̄, ô, t_ov, δ, s_b, y | §13.3, unchanged (measured, declared, or derived there) |
+| the log in G's gain | U's own δ·log(delay) (the paper's §1 dial table). The linearisation is removed; nothing is added |
+| the bankroll c and the log on the stake | R5's Kelly premise (§14.4), unchanged. **It is still the Q33 choice** |
+| (·)⁺ | the onset (y ≤ 1 gives 0). It is the same clamp as R5's max(1, y), gauged as `onset_bind` |
+
+**No new constant.** The only change against R5 is which term of x̄·d₁ divides the excess.
+
+**Checks of the optimum.**
+- G is concave at the stationary point (G″ ∝ a − 1 < 0), and that point is unique on [0, 1). So it is the maximum.
+- The gain term alone is convex, so the test checks the maximum on a grid of f.
+- At small f, G equals R5's G to first order: G′(0) = 1/s_b − 1/t_ov. So the onset is s_b again.
+- **§14.3's "fastest member of the Kelly family" holds only for the linearised gain.** §14 is left as written.
+
+### 15.3 Shape (before any number)
+
+- **Units:** δ·t_ov, c⁺ + x̄ô and x̄ô are all in seconds, so the ramp factor is dimensionless, and w is in seconds.
+- **Bit-identical to R5 wherever y ≤ 1.** There the excess is 0.0, the divisor is 1.0, and w = c⁺/x̄ exactly. That covers, by arithmetic:
+  - OV-long-v at every T within 40 s (s_b ≥ 200 s);
+  - every headroom row (y_max ≤ 0.35);
+  - the identity cells.
+- **T = ∞:** c⁺ = ∞, the excess is (finite − ∞)⁺ = 0.0, and w = ∞/x̄ = ∞. There is no NaN, because ô > 0 always (§13.3).
+- **T ≤ R:** c⁺ = 0 and w = 0, as in R5.
+- **Monotone:** non-increasing in δ, t_ov and x̄, and non-decreasing in T (past the onset ∂w/∂c > 0: the numerator rises and the denominator falls).
+- **Faster than R5 at every y > 1:** w₆/w₅ = y·x̄ô/(x̄ô + (y − 1)(c + x̄ô)) < 1.
+- **Continuous in δ, with a sharper kink.**
+  - Past the onset the elasticity is |∂ln w/∂ln δ| = δt_ov/(δt_ov − c). It is largest just past the onset, where it equals E = 1 + c/(x̄ô). R5's is 1.
+  - In this link E = 3.5 at T = 0.4 and 17 at T = 2. A +2 % nudge of δ at y = 1⁺ moves w by about −6.6 % at T = 0.4 and −25 % at T = 2.
+  - It is Lipschitz, not a step: the change shrinks in proportion to the nudge (tested at 2 %, 0.2 % and 0.02 %).
+  - **But E grows without bound as c/ô grows** (a long lifetime on a short path). So at large T/ô, R6 approaches the bang-bang it relaxes.
+  - That is the honest cost of following U's log. U's own optimum is a jump (§13.2), and the more the band dominates the delay, the closer the Kelly optimum comes to it. **Owner question Q35** (§15.6).
+- **The tail:** past the onset, w·(δt_ov − c) = c·ô exactly. R5's is w·t_ov = (c/x̄)·s_b.
+- **Q34 (a false overload at x̂ → 1⁺).**
+  - The onset is unchanged, so §13.8's 3× margin is unchanged.
+  - Past the onset R6 sheds more. Take a false overload of 2·s_b at T = 2 (δ = 50, x̄ = 1.0007, ô = 0.095): R5's cap is c/(2x̄) ≈ 0.95 s, and R6's is c·ô/(δ·2s_b − c) = 1.896·0.095/(2·2.01 − 1.896) ≈ 0.085 s.
+  - So a false episode that outlives s_b would shed nearly the whole backlog. This is reported here; Q34 stays open, and now matters more.
+- **NO-MODE-SWITCH.** One expression, with no comparison of a dial against a constant. Both terms are always computed, and the (·)⁺ is a max with 0.
+
+### 15.4 What it can close, predicted (the fluid model of 15.1, t\* = 15.2 s; `rev6_fluid.py`, which reads only)
+
+| δ | 0.005 | 0.01 | 0.02 | 0.03 | 0.04 | 0.045 | 0.05 | 0.07 | 0.1 | 0.118 | 0.5 | 50 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| R5 p50 against the stored arm, s (+: faster) | −0.162 | −0.162 | −0.162 | −0.140 | −0.085 | −0.067 | −0.053 | −0.016 | +0.012 | +0.022 | +0.064 | +0.077 |
+| R6 p50 against the stored arm, s | −0.162 | −0.162 | −0.162 | −0.098 | −0.013 | +0.005 | +0.017 | +0.040 | +0.054 | +0.058 | +0.073 | +0.077 |
+| R6 − R5 steady share (the in-window descent) | 0 | 0 | −0.0015 | −0.0011 | −0.0009 | −0.0008 | −0.0007 | −0.0005 | −0.0004 | −0.0003 | +0.0014 | 0 |
+
+**With the 0.0086 s bar, R6 reads worse below δ ≈ 0.041, equivalent up to about 0.048, and dominates above that.**
+- The band narrows from (0.005, 0.078) to about **(0.005, 0.041)**. It does not close.
+- **About 0.027–0.041 is the relaxation's price (Q33).** The linearised jump BB would already have shed at t\* (s_b < t\*), but the Kelly ramp has not shed enough.
+- **Below about 0.027 is the onset (Q24, Q32).** There s_b > t\*, so no law that keeps the band until s_b can help.
+  - U's unlinearised break-even for a full shed, t₁ = c/(δ·ln(d₁/ô)) = 0.236/δ (§13.2), would move that edge to about 0.016, but only through a jump.
+  - Moving the onset itself means changing Gott's hazard or U's flow reading.
+- **An estimate, not a derivation.** Read after the fact over this 40 s cell's whole run, holding the reserve buys only the end flush: about μ̂·c ≈ 2 900 units, about 0.6 % of throughput, for δ·ln(d₁/ô) of log delay.
+  - That break-even is δ ≈ 0.005.
+  - So in a sustained 40 s overload, U itself prefers no reserve over essentially the whole band. The band is the price of hedging against an end that this cell never delivers.
+- **The 0.005 lower edge belongs to the reader,** not to any law: §12.3 does not read delay at the video price.
+
+### 15.5 Registration (written before any run of B‴)
+
+**Build B‴** is B″ with `wait_limit_form = "rev6"` (R6 in place of R5). The net repair clamp and everything else are as in B″.
+
+**The store.** The stage store is not on this host, so every row runs fresh into a new store (`CONFIRM_OUT`).
+- The A/A floors are rebuilt from the JSON printed in `results-confirm3e.md` (OV-long), `results-confirm13.md` (OV-long-m) and `results-confirm13q.md` (OV-long-q).
+- The new rows at δ = 0.03 and 0.05 read OV-long-q's floor, as §14.8 did. At these shares the bars are set by their relative terms anyway: 0.05·(1 − share) ≈ 0.0096 and 0.05·p50 ≈ 0.0086 s.
+- The seeds are the registered ones.
+- **Driver:** `confirm_rev6.py --only PART`, with results going to `results-rev6.md`.
+
+| part | rows | runs |
+|---|---|---|
+| CTRL | B″ at δ = 0.05, T = 0.4, 6 seeds, with fresh rt (3 seeds) and rteq (3) | 12 |
+| C05 | B‴ at δ = 0.05, T = 0.4, 6 seeds, read against CTRL's rt and rteq | 6 |
+| C03 | B‴ at δ = 0.03, T = 0.4, 6 seeds; rt and rteq at δ = 0.03, 3 each | 12 |
+| MID | B‴ at δ = 0.1 and 0.118, at T = 0.4, 1 and 2, 6 seeds each; rt and rteq at each δ, 3 each | 48 |
+| OVL | B‴ at δ = 50, T = 0.4, 6 seeds; rt and rteq, 3 each | 12 |
+| K-OV | B‴ at T = 0.4, 6 seeds (reported only) | 6 |
+| WIT | CL at T = 2, seed 2 (the live overload tick of §13.8): B‴ and B″, traced | 2 |
+
+**Stop rules** (STOP6):
+1. **CTRL** must reproduce §14.8's stored reading: B″ against the stored arm at share −0.0055 ± 0.0005 and p50 −0.053 ± 0.003 s. Otherwise the fresh store is not comparable, and nothing else is read.
+2. **WIT:** B‴ ≡ B″ on the id3e keys and the trace. y_max there is 0.35, so R6 ≡ R5 by arithmetic.
+3. **§12.1's absolutes** hold on every new-model run.
+
+**Predictions** at T = 0.4, against today's no-queue arm rt. The bands are ±0.002 on shares and ±0.012 s on p50 unless stated.
+
+| part | share against rt | p50 against rt, s (+: B‴ faster) | B‴ p50 | word against rt | word against rteq |
+|---|---|---|---|---|---|
+| C05 (δ = 0.05) | −0.0062 | +0.017 | 0.155 s | **dominates** (equivalent at the band's low edge) | dominates |
+| C03 (δ = 0.03) | −0.0059 | −0.098 (±0.02) | 0.270 s | **worse** | dominates |
+| MID, δ = 0.1 | −0.0067 | +0.054 | 0.118 s | **dominates** | dominates |
+| MID, δ = 0.118 | −0.0068 | +0.058 | 0.114 s | **dominates** | dominates |
+| OVL (δ = 50) | −0.0019 (±0.003) | +0.077 (±0.005) | 0.095 s | **dominates**, the same as B″ within noise (s_b = 8 ms) | dominates |
+
+- **MID at T = 1 and T = 2 is reported only,** not the best point. The faster ramp sheds more of the band inside the window. Steady share is given against B″'s measured rows (`results-rev5.md`):
+
+| | T = 1, δ = 0.1 | T = 1, δ = 0.118 | T = 2, δ = 0.1 | T = 2, δ = 0.118 |
+|---|---|---|---|---|
+| y at t\* | 1.69 | 1.99 | 1.01 | 1.19 |
+| B‴ steady share − B″'s | −0.0035 ± 0.003 | −0.0030 ± 0.003 | −0.015 ± 0.006 | −0.013 ± 0.006 |
+| B‴ p50 | 0.20 ± 0.04 s | 0.17 ± 0.04 s | 1.42 s, band 0.4–1.6 s | 0.45 s, band 0.25–1.0 s |
+
+  - At T = 2 the reader's median point sits at the onset (y ≈ 1). The p50 there is therefore not predictable to better than the bands shown.
+- **The tail, per window past 1.05·s_b:** |w·(δt_ov − c)/(c·ô) − 1| ≤ 3 % (median). x̄ô is recovered as δ·`onset_tov` − c.
+- **K-OV:** within 0.005 of B″'s 0.7229 delivered and 0.164 s p50 (s_b ≈ 8 ms there too).
+- **Mispredictions, stated in advance.** If C05 reads worse, the fluid model's tail is wrong. If C03 reads not worse, the remaining band is lower than predicted. Either is reported as a misprediction.
+
+**Not rerun, by arithmetic:** OV-long-v, CLc, CLc-v, CL-long-v and the outage cells. y ≤ 1 throughout them, so B‴ ≡ B″ bit for bit; WIT is the one live witness. Two paths remain uncovered, as for B″.
+
+### 15.6 Owner questions
+
+- **Q35 (new).** R6's δ-elasticity at the onset is 1 + c/(x̄ô).
+  - It is continuous, but unbounded as the lifetime outgrows the path's queue delay, so at long T it nearly reproduces U's jump.
+  - **The choice:** accept that as the price of following U's log, or keep R5 (linearised, elasticity 1) and accept the wider band. Both are continuous, and neither adds a constant.
+- **Q33** stays open (Kelly's bankroll mapping), now with R6 as the candidate default.
+- **The remainder below δ ≈ 0.041** is Q33 (about 0.027–0.041) and Q24/Q32 (below about 0.027).
+  - **The choice:** accept it as the hedge's price in a sustained overload, or change the forecast.
+  - A fair test of the hedge needs a cell whose overload ends (Q32).
