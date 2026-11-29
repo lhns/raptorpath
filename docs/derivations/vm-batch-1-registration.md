@@ -868,6 +868,29 @@ Not changed: the sim digest compares sorted ok/FAILED lines only (adds nothing b
 - **Taken (coordinator, Fable's read).** The committed blob was placed at that path in the harness tree. `git hash-object` on the VM reads `5511b0aac33ddf54a3b3dd7fbebbc6d3516cd654`, the blob at main `706015b5`, so the test reads what its own fallback would. In a copy of the harness tree with that file, every `tools/l1` test_*.py except the stub run passed by hand (0 failures). The plan-67 scorers read no l1-raw file (s67_score.py names one in comments only). No code, registration or pin change. The lasting fix (the kept read set, plus a test that the export keeps every file a test reads) is on `harness67g`, to merge after the batch.
 - **Relaunched** at 12:42Z, writing `launch1b.out`. The failed run and its build logs are in `~/vmb1-in/s1-abort1/`. The run dir was restored from `s0-done/run`, and its REF manifests are equal to the failed run's. The stale target dirs were removed, because the build step requires fresh ones. Cost: about 1 h of the rehearsal. The new `LD_HARD` is launch + 2.25 h.
 
+### Session 1, second launch (2026-11-29): REHEARSAL-DONE, and the second amendment (binary pins)
+
+- `LD-ALL-REHEARSAL-DONE` at 13:50Z. The seven builds, the identity strings, the tools-diff witness, the suite reuse (HIT on S1 and S2) and the tools tests passed (`TOOLS-MANIFEST` `1a9800b308ca47ab957c192f54471db97b04886c24df1e99aeb975b783139d22`). Every stage smoke read SMOKE-PASS:
+  - G1, G2: every smoke row LIVE, with the seat witnesses (pslot on S2, none on S1; rr = 0);
+  - A: `[SUCC]` carries `rep_p50_us` and `orig_p50_us` on 3 of 3 rows;
+  - R1: S2 pslot > 0 with taper = 0, and S1 carries the four gauge prints;
+  - T: all 16 `T67REF` lines and `T67DONE`;
+  - R2.
+- `DUMP67=0`: the `[SUCC]` line carries both close times, so no dump twins run.
+- **The second amendment: the binary pins for sessions 2 and 3** (`LD_BIN_SHA_<SEAT>`, from the rehearsal's `AMENDMENT2.txt`). B0, S1 and S2 equal session 0's binid references.
+
+| seat | binary sha256 | commit |
+|---|---|---|
+| B0 | 8104fa027c9dea559c9ffdb0d5630117e70ffcd97a092e73700441446771be5b | 706015b5 |
+| S1 | 1460d9441fc4a5944e8401a58da7f87286ba671ba8a06fa720ee290ab0755b8b | e8ec60b1 |
+| S2 | dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a | 150020e1 |
+| P1 | dd3311f34082edf82397aeaf262827fc0667159e0c7548ef597ce77a5eb401c3 | 9db7d7d4 |
+| P2 | d8939771b5bbf3bd8f578244aefb8d339e57f0685e6697f9cef2da18b09e1d9d | 68f5788b |
+| P1T | 352b363ed540d8cf2d764893021e4e3e7119839315c0c45d62fb7e650b7a7acd | 9db7d7d4 (test seams) |
+| P2T | b61ebbad2135b0cfffd52ec44cdfec67281978305872c374ce54a0144e408975 | 68f5788b (test seams) |
+
+- The repeat reached N = 30 on both seats, with no cut. The prebuilt binaries for sessions 2 and 3 are the rehearsal's, persisted in `~/vmb1-in/s1-done/run/bins67/`, each checked against the table. `LD_PRIOR_TOOLS` is that run.
+
 ### VM pre-pin checks (2026-11-27, coordinator; output on the VM in `~/vmb1-in/check.out`)
 
 Trees: git archives of S1 `507fb836ae1afa62a7cbcbb6679e0aca0ea0e712` and S2 `90a13d59eafb7b8cd3abc5782b2ac7b49d9e5b8f`. No scored row; no session envelope.
