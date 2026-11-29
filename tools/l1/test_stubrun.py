@@ -169,8 +169,8 @@ case "$1" in
         gf="$(gates_fail)"      # plan 67pre: a gates failure on this seat's tree fails the solo re-run too (REAL), STUB_FLAKE passes it (FLAKE)
         case " $* " in
           *" --exact "*) ;;
-          *) if [ -n "${STUB_TARGETS:-}" ]; then      # plan 67pre: the registered touched-integration-test targets show in the suite log
-               for tg in holeclass_reachability recovery_bench sim_nack_test place_arms_reachability s06_no_copy s06_reactive sim_shed_reach sim_lost_tail; do echo "     Running tests/$tg.rs (target/release/deps/$tg-0)"; done
+          *) if [ -n "${STUB_TARGETS:-}" ]; then      # plan 67pre: the registered touched-integration-test targets show in the suite log (as on the real tree: s06_reactive / sim_shed_reach / sim_lost_tail need --features test-seams / sim and run only in the repeat's sim step, registration row #156: not in the suite logs)
+               for tg in holeclass_reachability recovery_bench sim_nack_test place_arms_reachability s06_no_copy; do echo "     Running tests/$tg.rs (target/release/deps/$tg-0)"; done
                echo "test config::stub_ok ... ok"
              fi
              bad=0
@@ -2930,7 +2930,7 @@ def case67pre(plan, path):
                 "gates-and-flake": {"STUB_GATES_FAIL": "S1:g_one", "STUB_FLAKE": FLAKE_TEST}, "gates-no-result": {"STUB_GATES_NORESULT": "1"}, "flake-not-quarantined": {"STUB_FLAKE": FLAKE_TEST},
                 "repeat-one-failure": {"STUB_REPEAT_FAIL": "2"}, "s2-dropped": {"LD_DROP_S2": "1"}, "visualizer-fail": {"STUB_VIS_FAIL": "1"}, "golden-fail": {"STUB_GOLDEN_FAIL": "1"},
                 "budget": {"LD_HARD_MIN_S": "99999999"}, "budget-step": {"LD_HARD_MIN_S": "1", "LD_HARD": str(int(time.time()) + 300)},
-                "lock-inherit-fail": {"STUB_LOCK_PARENT": "1"}, "binid-test-mismatch": {"STUB_BINTEST_FAIL": COMMIT67["S1"] + ":t_one"},
+                "lock-inherit-fail": {"STUB_LOCK_PARENT": "1"}, "tools-missing": {"STUB_MISSING_TOOLS": "wasm-pack wasm32-target"}, "binid-test-mismatch": {"STUB_BINTEST_FAIL": COMMIT67["S1"] + ":t_one"},
                 "binid-test-equal-b0": {"STUB_BINTEST_FAIL": COMMIT67["B0"] + "," + COMMIT67["S1"] + ":t_one"}}
         extra.update(envs.get(path, {}))
         if path == "seam-r67-n":      # a session-0 seam without the stub marker: R67_N alone (R67_T1_S is a seam too, so it goes with the marker)
@@ -2978,6 +2978,10 @@ def case67pre(plan, path):
         elif path == "seam-r67-n":
             check(f"{tag}: R67_N set without LD_TEST_SEAMS=1: rc 3, `ABORT-SEAM plan 67pre: test seam(s) active without LD_TEST_SEAMS=1: R67_N` before the locks, nothing ran (no cargo call, no child, no ledger)",
                   rc == 3 and "ABORT-SEAM plan 67pre: test seam(s) active without LD_TEST_SEAMS=1: R67_N" in out + e and cl == [] and not done and not os.path.exists(os.path.join(run_dir, "pre")) and out.count("LOCK-TAKEN") == 0, (rc, tail(out, 6), cl[:3]))
+        elif path == "tools-missing":
+            check(f"{tag}: step 0 (before the locks step and every other): wasm-pack and the wasm32 rustup target missing: rc 5, `ABORT-PREFLIGHT plan 67pre step tools: missing wasm-pack wasm32-target` on record, FAILED-ALL, nothing ran (no cargo call, no lockcheck, no pre dir, no record)",
+                  rc == 5 and failed and "ABORT-PREFLIGHT plan 67pre step tools: missing wasm-pack wasm32-target" in e and cl == [] and not done and no_record and no_ledger
+                  and not os.path.exists(os.path.join(run_dir, "pre")) and "LOCK-INHERITED" not in out, (rc, tail(e, 4), cl[:3]))
         elif path == "lock-inherit-fail":
             check(f"{tag}: step 0: a child that sees another parent pid cannot inherit the locks: rc 5, `ABORT-PREFLIGHT plan 67pre step locks: a child cannot inherit the session's locks` on record, FAILED-ALL, nothing after it (no cargo call, no repeat / binid output, no record), no LOCK-INHERITED in the child's log",
                   rc == 5 and failed and "ABORT-PREFLIGHT plan 67pre step locks: a child cannot inherit the session's locks" in e and cl == [] and not done and no_record and no_ledger and not os.path.exists(os.path.join(run_dir, "pre", "repeat.out"))
@@ -3043,9 +3047,10 @@ def case67pre(plan, path):
             tx = {s: pre("suites-" + s, "TESTS.txt") for s in seats[1:]}
             check(f"{tag}: each seat's suites wrote their own output dir ($RUN/pre/suites-<S>), the engine suites ran, the tools tests were skipped (session 1 runs them)",
                   all("TEST main rc=" in tx[s] and "TEST debug-witness rc=" in tx[s] and "TOOLS-TESTS-SKIPPED" in tx[s] and "TEST parsers" not in tx[s] and "TEST bashtests" not in tx[s] for s in seats[1:]), {s: tx[s][-300:] for s in tx})
-            s2list = "holeclass_reachability recovery_bench sim_nack_test place_arms_reachability s06_no_copy s06_reactive sim_shed_reach sim_lost_tail"
-            check(f"{tag}: the registered touched-integration-test targets are reported per seat as seen in the suite logs (S2: the eight sim / recovery / s06 / holeclass targets; S1: config::), no gate",
-                  "SESSION0 TARGETS seat=S1 seen=[config::] not-seen=[]" in e and (dropped or ("SESSION0 TARGETS seat=S2 seen=[%s] not-seen=[]" % s2list) in e), tail(e, 14))
+            s2list = "holeclass_reachability recovery_bench sim_nack_test place_arms_reachability s06_no_copy"
+            s2miss = "s06_reactive sim_shed_reach sim_lost_tail"      # the real tree: these run only in the repeat's sim step (registration row #156), never in the suite logs
+            check(f"{tag}: the registered touched-integration-test targets are reported per seat as seen in the suite logs (S2: the five default-feature targets seen, s06_reactive / sim_shed_reach / sim_lost_tail not seen as on the real tree; S1: config::), no gate",
+                  "SESSION0 TARGETS seat=S1 seen=[config::] not-seen=[]" in e and (dropped or ("SESSION0 TARGETS seat=S2 seen=[%s] not-seen=[%s]" % (s2list, s2miss)) in e), tail(e, 14))
             rp = pre("repeat", "REPEAT67.txt")
             check(f"{tag}: the repeat runs ran on {'S1' if dropped else 'S1 and S2'} (REPEAT67 lines, zero failing runs; the sim tests twice on S2) and the children inherited run_all's locks (LOCK-INHERITED twice each, never released by them)",
                   "REPEAT67 seat=S1 reached=3 of 3 failing_runs=0" in rp and (dropped or "REPEAT67 seat=S2 reached=3 of 3 failing_runs=0" in rp) and "REPEAT67-DONE bad=0" in rp and (dropped or sum(1 for a in by_seat["S2"] if "--test sim_shed_reach" in a and "--no-run" not in a) == 2)

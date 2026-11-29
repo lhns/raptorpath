@@ -8,6 +8,7 @@ The registration is docs/derivations/vm-batch-1-registration.md; the scorer's cl
 Run: python3 test_harness67.py"""
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -279,6 +280,48 @@ check("run_suites is parameterised (SUITES_REPO / SUITES_TT, SD; SUITES_NO_TOOLS
       'REPO="${SUITES_REPO:-$(cd "$HERE/../.." && pwd)}"' in runall and 'TT="${SUITES_TT:-$ROOT/target-tests}"' in runall and "SUITES_NO_TOOLS:-0" in runall and 'cd "${SUITES_REPO:-$(cd "$HERE/../.." && pwd)}"' in runall)
 check("lib_battery.sh: take_lock inherits a lock held by the live LB_LOCK_PARENT (LOCK-INHERITED, returns before taking, so release_locks never releases it); every other lock is taken or refused as before",
       'LB_LOCK_PARENT' in lib and 'LOCK-INHERITED $p from $LB_LOCK_PARENT' in lib and 'kill -0 "$LB_LOCK_PARENT"' in lib and lib.index("LOCK-INHERITED") < lib.index("command -v flock >/dev/null") and "LOCKS_TAKEN=\"$LOCKS_TAKEN $p\"" in lib)
+
+# ═══ the tool pre-check (batch 1's second launch died at step 5 with `wasm-pack: command not found`, 2.5 h in) ═══
+p67 = rd("loopdiag_p67.sh")
+_m = re.search(r"^p67_have\(\) .*?^p67_tools\(\) \{.*?^\}\n", p67, re.S | re.M)
+check("p67: the tool pre-check (p67_have / p67_tools) is in the envelope and runs before the seat pins and any step", bool(_m) and "\np67_tools\n" in p67 and p67.index("\np67_tools\n") < p67.index("# ── 1. the commit pins"), "")
+
+
+BASH = shutil.which("bash")      # resolved up front: with PATH replaced in env (the no-seam case), Popen looks "bash" up on THAT path
+
+
+def tcheck(name, ok, detail=""):
+    """a bash-running check: skipped (printed) where bash is absent"""
+    if BASH:
+        check(name, ok, detail)
+    else:
+        print("SKIP no bash: " + name)
+
+
+def tools_run(plan, drop="0", missing="", seams="1", path=None):
+    """p67_tools under bash with a stub fail_all: -> output. seams=1: presence is read from STUB_MISSING_TOOLS; seams=0 probes the PATH (path)."""
+    if not _m or not BASH:
+        return "no p67_tools" if not _m else "SKIP no bash"
+    env = dict(os.environ, PLAN=plan, LD_DROP_S2=drop, P67END="; NOTHING WAS RUN", STUB_MISSING_TOOLS=missing, LD_TEST_SEAMS=seams)
+    if path is not None:
+        env["PATH"] = path
+    script = 'fail_all() { echo "FAILALL $*"; exit 5; }\n' + _m.group(0) + "p67_tools; echo PASSED\n"
+    cp = subprocess.run([BASH, "-c", script], capture_output=True, text=True, env=env, timeout=60)
+    return cp.stdout + cp.stderr
+
+
+o = tools_run("67pre", missing="wasm-pack wasm32-target")
+tcheck("p67_tools: 67pre with wasm-pack and the wasm32 target missing: ABORT-PREFLIGHT plan 67pre step tools: missing wasm-pack wasm32-target", "FAILALL ABORT-PREFLIGHT plan 67pre step tools: missing wasm-pack wasm32-target; NOTHING WAS RUN" in o and "PASSED" not in o, o)
+o = tools_run("67pre", drop="1", missing="wasm-pack node base64 rustup wasm32-target")
+tcheck("p67_tools: 67pre under LD_DROP_S2=1 does not need the visualizer tools (the step does not run)", "PASSED" in o, o)
+o = tools_run("67pre", missing="ip tc ping tcpdump")
+tcheck("p67_tools: 67pre does not need the netns tools (it runs no row)", "PASSED" in o, o)
+o = tools_run("67x", missing="ip wasm-pack")
+tcheck("p67_tools: 67x needs the netns tools (ip) and not the visualizer ones", "step tools: missing ip;" in o and "wasm-pack" not in o, o)
+o = tools_run("67pre", missing="python3 sha256sum")
+tcheck("p67_tools: every plan needs python3 and sha256sum", "missing python3 sha256sum;" in o, o)
+o = tools_run("67pre", seams="0", path="/nonexistent")
+tcheck("p67_tools: without the seam it probes the PATH (command -v / rustup target list)", "step tools: missing" in o and "wasm-pack" in o and "wasm32-target" in o and "PASSED" not in o, o)
 
 if __name__ == "__main__":
     print("test_harness67: %d checks, %d failed" % (CHECKS, fails))
