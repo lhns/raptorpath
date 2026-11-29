@@ -777,7 +777,7 @@ run_suites() {
       local base=("$@")
       local cmd=() a seen=0
       for a in "${base[@]}"; do [ "$a" = "--" ] && seen=1; [ "$seen" = "0" ] && cmd+=("$a"); done
-      if ( cd "$REPO" && CARGO_TARGET_DIR="$TT" "${cmd[@]}" -- "$t" --exact --test-threads=1 ) > "$SD/test-$name-rerun.log" 2>&1           && grep -aqE "(^|[^[:alnum:]_:])test $t \.\.\. .*ok$|^test result: ok\. [1-9][0-9]* passed" "$SD/test-$name-rerun.log"; then
+      if ( cd "$REPO" && CARGO_TARGET_DIR="$TT" "${cmd[@]}" -- "$t" --exact --test-threads=1 ) > "$SD/test-$name-rerun.log" 2>&1           && grep -aqE "(^|[^[:alnum:]_:])test $t \.\.\. .*ok$" "$SD/test-$name-rerun.log"; then
         echo "FLAKE $name $t (passed on the immediate solo re-run)" >> "$SD/TESTS.txt"
         kind=FLAKE-FAILURE
       else

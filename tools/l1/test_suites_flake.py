@@ -69,6 +69,8 @@ if m and bash:
     check("a re-run that fails stays REAL-FAILURE", "REAL-FAILURE t net::flaky_one" in tt and "FLAKE-FAILURE t" not in tt, (out, tt))
     out, tt = run("# empty\n", 'echo "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out"; exit 0')
     check("a re-run that matched no test (0 passed) stays REAL-FAILURE", "REAL-FAILURE t net::flaky_one" in tt, (out, tt))
+    out, tt = run("# empty\n", 'echo "test other::t ... ok"; echo "test result: ok. 1 passed; 0 failed; 0 ignored"; echo "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out"; exit 0')
+    check("a multi-binary re-run whose ok result lines belong to other tests (no `test <t> ... ok` line, rc 0) stays REAL-FAILURE", "REAL-FAILURE t net::flaky_one" in tt and "FLAKE-FAILURE t" not in tt, (out, tt))
 # run_all's run_suites carries its own copy of the rule (session 0 uses it): the same line-reading regex
 ra = open(os.path.join(HERE, "loopdiag_run_all.sh"), encoding="utf-8", newline="").read()
 rxs = [re.search(r'grep -aqE "([^"]*)" "\$' + v + r'/test-\$name-rerun\.log"', t) for t, v in ((ra, "SD"), (src, "ROOT"))]
