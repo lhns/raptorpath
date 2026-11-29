@@ -19,9 +19,11 @@
 
 - **The reading is the full registered one.** It pairs each seed with a baseline seed, so it uses min(B‴ seeds, rt seeds) = 3 seeds. Seeds 0–2 of B‴ are stored, and the 6-seed part would give the same reading.
 - **The §12.1 absolutes are clean** on the 4 stored B‴ runs.
+- **The onset clamp's bind gauge** (`onset_bind`) is 0.217–0.218 for both B″ (6 seeds) and B‴ (4 seeds): R6 leaves the onset where it was, as derived. The clamp binds over the first s_b ≈ 8.3 s of the overload, so it is not degenerate.
+- **The store is in the session scratchpad and is not durable.** A rerun rebuilds it from the registered seeds.
 - **So the row that read "worse" under B″ (−0.053 s) reads "dominates" under B‴ at δ = 0.05.** That is one cell, one link and a 40 s overload. Whether the band's lower part (predicted worse at δ = 0.03) and the mid-price and δ = 50 cells hold as predicted is not yet measured.
 - **Costs and blockers recorded before this data (§15.7):**
-  - R6's onset elasticity is unbounded on short paths, so it fails the project's ±2 % no-mode-switch gate in spirit (§15.7.3). That blocks adoption until E has a bound with provenance.
+  - R6's onset elasticity is unbounded on short paths, so it fails the project's ±2 % no-mode-switch gate (§15.7.3; corrected in §15.8: up to 1.7× on this link at T = 2 and about 5.5× in the CL drain, against the 1.47× step the gate exists to catch). That blocks adoption until E has a bound with provenance.
   - Its faster shed costs units when an overload ends (OVEND, predicted −742 units at δ = 0.05), and more under a false overload reading (FALSE, GE). None of these is run yet.
 
 ## CTRL (driver output, unedited)

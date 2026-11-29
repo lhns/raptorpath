@@ -2952,3 +2952,20 @@ R5 has E = 1: a change of 1.02×, which passes with SLOPE = 1.
 - **Low confidence.** This prediction rests on D̂'s qualification rule, not on a measurement.
 
 **Reading.** All three are reported. They decide no word of §15.5. **Any claim that R6 is "a win" waits for them.**
+
+### 15.8 Corrections to §15.3 and §15.7 after the advisor's review (2026-11-29, post-data for C05 only; the registered text above is unchanged)
+
+1. **§15.7.4's engine chain, now read.**
+   - `raptorpath/src/control/fec_rate.rs:457–493` feeds `ge.mean_burst_length()` (the Gilbert–Elliott estimate, `raptorpath-math/src/gilbert_elliott.rs`, decay 0.999) into the rate law. Line 167 clamps that law to [0, `max_overhead`]. So a blown burst estimate does reach the repair rate and its cap.
+   - The rest of the chain is **inferred, not read in the engine**: the repair overfilling the link, D̂ falling below λ̂, and x̂ > 1 starting the overload clock. That last link exists only in the toy's law, and the engine has no wait limit yet.
+2. **The Q34 figure used the wrong cell's inputs.** §15.3 took c = 1.896 s and ô = 0.095 s from the overloaded OV-long link.
+   - **CL's inputs.** The false episode of §13.8 is in CL at T = 2, where c/x̂ = 1.981 s (x̂ = 1.0007), so c ≈ 1.982 s. §13.3's s_b ≈ 40 ms at δ = 50 then gives c + x̄ô ≈ 2.0 s, so ô ≈ 0.018 s.
+   - **At two s_b past the start:** R5's cap is c/(2x̄) ≈ 0.99 s, and R6's is c·ô/(δ·2s_b − c) ≈ 0.018 s, roughly ô itself. That is a gap of about 56×, not 11×.
+   - **R6's elasticity there is E = 1 + c/(x̄ô) ≈ 111.** So a false episode that outlives s_b at δ = 50 would shed essentially the whole drain backlog older than about 18 ms. The FALSE cell's bound [−0.02, 0] stands as registered, and this makes its lower end plausible.
+3. **The gate's worst case was understated.** The gate compares δ/1.02 with 1.02·δ. With the low end at the onset, the change is 1 + 0.0404·E, not 1 + 0.02·E:
+   - **OV-long link:** 1.14× at T = 0.4 and 1.70× at T = 2;
+   - **CL drain at T = 2:** about 5.5×, from that cell's measured inputs.
+   - The "5 ms path" rows of §15.7.3 are extrapolations, not measurements. Under a real overload ô is mostly the store pause's link queue, so a small ô arises in headroom or under a false overload reading (CL above).
+   - **The conclusion stands and is stronger.** The gate exists to catch a step of about 1.47×, and R6 exceeds that at T = 2 on the overloaded link and in the CL drain. **Adoption is blocked** until E has a bound with provenance.
+4. **The onset clamp's bind gauge for C05** (`onset_bind`, the fraction of overload dequeues with y ≤ 1): B″ 0.217–0.218 over 6 seeds, B‴ 0.217–0.218 over 4 seeds. The onset is unchanged, as derived. The clamp binds for the first s_b ≈ 8.3 s of a 38 s overload. It is not degenerate.
+5. **The source deny tests pass on the edited `toy2.py`** (`DenyTest`, `Stage3c.test_7`, `Stage3e.test_16`). The full `test_toy2` suite was stopped by the host's memory reaper and is still owed.
