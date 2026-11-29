@@ -4,7 +4,7 @@
 - **What ran:** CTRL in full (12 runs) and 4 of the 6 registered B‴ seeds at δ = 0.05.
 - **Not run:** C03 (δ = 0.03), MID, OVL, K-OV, WIT, and the three §15.7 cells (OVEND, FALSE, GE).
 - **No claim of a win is made.** Per §15.7, that waits for the §15.7 cells.
-- **To resume:** `CONFIRM_OUT=<store> python confirm_rev6.py --workers 1`, on a host with memory to spare (e.g. the Linux container). Stored runs are skipped.
+- **Not to be resumed:** after the ruling of §15.9, R6 is out and the remaining parts are withdrawn.
 
 **Where:** the Windows host, 1 worker, in a fresh store (§15.5). Driver: `confirm_rev6.py`.
 
