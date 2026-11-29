@@ -2844,3 +2844,111 @@ The law on its own line, as the code computes it:
 - **The remainder below δ ≈ 0.041** is Q33 (about 0.027–0.041) and Q24/Q32 (below about 0.027).
   - **The choice:** accept it as the hedge's price in a sustained overload, or change the forecast.
   - A fair test of the hedge needs a cell whose overload ends (Q32).
+
+### 15.7 Amendment after review: where R6's faster shed costs something, the continuity gate, and the band in overload age (2026-11-29; written before any run of these cells, while §15.5's chain runs)
+
+**Why.** The §15.5 plan has no cell in which shedding more past the onset can cost anything:
+- each of its overload cells is sustained;
+- every one of its headroom cells reads y ≤ 1.
+
+The advisor asked for two cells of that kind to be registered before any claim of a win: an overload that ends mid-run, and a false overload reading. It also asked for a check against the project's ±2 % gate.
+
+#### 15.7.1 Correction to 15.1
+
+The linearised gain δ·a = δ·0.715 is **57 %** of the true δ·ln(d₁/ô) = δ·1.257, not "about 0.7". The figures in 15.1 stand; only the ratio was misstated in the hand-off.
+
+#### 15.7.2 The band in overload age, not δ
+
+Both laws depend on δ and t_ov only through δ·t_ov. Past the onset:
+- R6: w = c·ô/(δt_ov − c);
+- R5: w = (c/x̄)(c + x̄ô)/(δt_ov).
+
+The edges below are for this link at T = 0.4:
+
+| edge | R6: δ·t_ov | R5: δ·t_ov |
+|---|---|---|
+| tie with the stored arm (w = 0.077 s) | 0.66 s | 1.28 s |
+| worse beyond the 0.0086 s bar (w > 0.0856 s) | 0.62 s | 1.16 s |
+| §14.8's transform edge (δ = 0.078 at t\* = 15.2 s) | | 1.19 s |
+
+- **The 0.041 edge belongs to this 40 s cell.** At the reader's median overload age t\* = 15.2 s, the worse edge is δ = 0.62/15.2 = 0.041.
+- **A cell with a longer sustained overload moves the edge down in δ.** A shorter overload moves it up.
+
+#### 15.7.3 The ±2 % gate (checked, not run)
+
+**The gate.** `raptorpath-visualizer/test_visualizer.mjs` §7d3 (the NO-MODE-SWITCH build gate) nudges δ by ±2 % around each preset (0.005, 0.5, 50). It allows a change in log₁₀ of the law of `1.5 × SLOPE × 2·log₁₀(1.02)` = 0.0258·SLOPE.
+- SLOPE is a **fixed constant per law**, its steepest analytic slope in decades per decade.
+- The comment says a flat bound "let a ~1.47× step through", which is the defect class the gate exists for.
+- `test_knobs.mjs` gates the knob laws at T ∈ {0.4, 2} with ±2 % nudges in the same spirit. It holds no wait-limit law today.
+
+**Neither R5 nor R6 is in either gate yet.** Both are toy-only (`tools/toy/toy2.py`).
+
+**R6 against that gate.** Across the 4 % window straddling the onset, w changes by the factor 1 + 0.02·E, with E = 1 + c/(x̄ô):
+
+| path and lifetime | E | change over ±2 % | log₁₀ change | SLOPE needed |
+|---|---|---|---|---|
+| OV-long link (ô = 0.095 s), T = 0.4 | 3.5 | 1.07× | 0.029 | 1.1 |
+| the same link, T = 2 | 17 | 1.35× | 0.13 | 5 |
+| 5 ms path (ô ≈ 0.0025 s), T = 0.4 | 97 | 2.9× | 0.47 | 18 |
+| 5 ms path, T = 2 | 614 | 13× | 1.1 | 44 |
+
+R5 has E = 1: a change of 1.02×, which passes with SLOPE = 1.
+
+- **E depends on measured inputs (c, x̄, ô) and has no upper bound.** So no fixed SLOPE constant admits R6 at every reachable input.
+- On a short path with a long lifetime, R6 changes by more than the 1.47× step the gate was written to catch.
+- **By the project's own gate, R6 as written is a step in all but name on short paths. That blocks adoption** in the visualizer and `raptorpath-core`. The toy tests in `Rev6Law` assert a bound derived from R6 itself (2 %·E), so they cannot catch this.
+- **This is a defect finding against R6, recorded before any data.** Fixing it would need an upper bound on E with provenance, for example a measured floor on ô. None is proposed here.
+
+**The same amplification applies to measurement noise.** Past the onset, ∂ln w/∂ln t_ov = −E and ∂ln w/∂ln c = +E, with E = δt_ov/(δt_ov − c). ∂ln w/∂ln ô = 1, and ∂ln w/∂ln x̄ = 0.
+- **c = T − R carries R's jitter.** A 5 ms wobble in R is:
+  - 1.7 % of c at T = 0.4, so 6 % in w (E = 3.5);
+  - 0.26 % at T = 2, so 4.5 % in w (E = 17);
+  - on a 5 ms path, multiplied by E ≈ 100–600.
+- **An error in t_ov's start is the same as an error in t_ov.** For example, an episode reset by one tick at x̂ ≤ 1.
+- R5 passes all of these through at elasticity ≤ 1.
+
+#### 15.7.4 The burst-estimate defect (`model-defect-ge-after-outage`): can it start the overload clock?
+
+**The engine mechanism, by reading.**
+- After a long outage, the Gilbert–Elliott mean-burst estimate explodes (B̂ ≈ 1.1·10⁸).
+- The burst term then drives the repair law to its cap R_MAX = 0.5.
+- If the repairs overfill the link (1.5·λ > C; in CL-long 15 000 > 12 500), first sends are delayed or dropped. The sender's first-send delivery rate D̂ then reads below λ̂ in rounds where it is flow-limited.
+- x̂ = λ̂/μ̂ > 1 starts t_ov. At δ = 50 and T = 2, s_b ≈ 40 ms, so the cap then sheds the drain's backlog. R6 sheds far more of it than R5 (15.3's Q34 numbers).
+- **So yes, it can, if the inflated repair outlives the drain while the sender is flow-limited.** The spare-capacity clamp limits repair to (cwnd − in_flight)/in_flight, which reduces this but does not remove it.
+
+**In the toy.** The toy evaluates its rate law at σ² = 1 and mean burst 1 (`controller_rate_parts`), so the estimator defect cannot occur there. The toy's proxy for it is stage 3e's bracket arm RB: r is held at R_MAX from the outage start until 3 s after its end (`rb_A`).
+
+#### 15.7.5 The three cells (run after §15.5's parts; parts `OVEND`, `FALSE`, `GE` of `confirm_rev6.py`)
+
+**OVEND: the overload ends mid-run.**
+- **Setup:** the OV-long link and δ = 0.05, T = 0.4. Hand-over runs at 12 000/s for 20 s, then 8 000/s for 20 s (`rate2 = 8000`, `rate2_t = 20`, 400 000 units, 40 s).
+- **Rows:** B‴, B″, and both Realtime arms at δ = 0.05, 3 seeds each.
+- **Readouts:**
+  - the whole-run delivered share;
+  - the share on time within 0.4 s;
+  - delivered share and p50 of the units handed over in [10, 20] s (past the onset, before the end).
+- **Mechanism (13.1's bill).** At the overload's end the queue refunds x̄·w_end of wait. B″ ends at w₅ = 0.105 s and B‴ at w₆ = 0.044 s (t_ov ≈ 18.8 s).
+- **Predicted, B‴ − B″:**
+  - **whole-run delivered:** −μ̂·x̄·(w₅ − w₆) = −742 units (band −1 100 to −400), −0.0019 of the share;
+  - **whole-run on time:** the same;
+  - **units handed over in [10, 20] s:** p50 0.166 ± 0.015 s against B″'s 0.238 ± 0.015 s.
+- **Today's no-queue arm** reads about 0.172 s there and is reported. The words against both arms are reported, not registered.
+- **The cost to state:** the faster shed buys 72 ms of delay over half the run for 0.19 % of the units. That trade is priced, not hidden.
+
+**FALSE: a false overload reading during a drain.**
+- **Setup:** CL-long (δ = 50), T = 2, with `dhat_bias = 0.02`, so x̂ reads 2 % high on every finite D̂. Seeds 0–2.
+- **Rows:** B‴ and B″, plus B″ without the bias as the reference.
+- **Readouts:** whole-run delivered, on time, recovery, the dequeue sheds (`intake_expired_deq`), `ov_frac` and `y_max`.
+- **Predicted:**
+  1. both biased rows read overload ticks (`ov_frac` > 0), and y_max > 1 in at least one seed;
+  2. B‴ sheds at least as many units as B″ at every seed, and its delivered is ≤ B″'s;
+  3. **size: not derived.** It depends on how old the backlog is when the false episode outlives s_b. The band B‴ − B″ delivered ∈ [−0.02, 0] is registered as a bound, not a prediction;
+  4. if `y_max` ≤ 1 in every seed, B‴ ≡ B″, and the cell is reported as having had no false episode longer than s_b at this bias.
+
+**GE: the burst-estimate proxy.**
+- **Setup:** CL-long (δ = 50), repair RB (r held at R_MAX until 3 s after the outage), T = 2, seeds 0–2.
+- **Rows:** B‴ and B″.
+- **Predicted:** B‴ ≡ B″ (y_max ≤ 1). The reason: while backlogged, the sender is not flow-limited, so D̂ = +∞ and x̂ = 0. Any reading with y_max > 1 is reported as the mechanism of 15.7.4 executing, and R6's extra shed is reported against B″.
+- **Low confidence.** This prediction rests on D̂'s qualification rule, not on a measurement.
+
+**Reading.** All three are reported. They decide no word of §15.5. **Any claim that R6 is "a win" waits for them.**

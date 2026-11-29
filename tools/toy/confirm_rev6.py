@@ -12,6 +12,9 @@ results-confirm13q.md.  Parts, in order (each writes DONE6-<part>; a stop writes
     OVL    B''' in OV-long (delta 50) at T = 0.4, 6 seeds; both Realtime arms at 50, 3 seeds
     K-OV   B''' and B'' at T = 0.4, 6 seeds (reported only)
     WIT    CL at T = 2, seed 2: B''' and B'' traced, identical (stop 2)
+    OVEND  15.7.5: the overload ends mid-run (12 000/s for 20 s, then 8 000/s), delta 0.05, T = 0.4; B''', B'' and both Realtime arms, 3 seeds (reported)
+    FALSE  15.7.5: CL-long T = 2 with dhat_bias 0.02 (x_hat reads 2 % high); B''', B'' and unbiased B'', 3 seeds (reported)
+    GE     15.7.5: CL-long T = 2 with repair RB (r at R_MAX until 3 s after the outage: the burst-estimate proxy); B''' and B'', 3 seeds (reported)
 
 Results go to results-rev6.md.
 """
@@ -46,8 +49,14 @@ if D03 not in B.CELLS:
     B.SWEEP[D03] = B.SWEEP["OV-long"]
     _delta_of6 = B.delta_of
     B.delta_of = lambda cell: D03_DELTA if cell == D03 else _delta_of6(cell)
-DELTA = {LOW: R5.LOW_DELTA, D03: D03_DELTA, K.M: K.M_DELTA, KQ.Q: KQ.Q_DELTA, "OV-long": 50.0}
-PARTS = ("CTRL", "C05", "C03", "MID", "OVL", "K-OV", "WIT")
+OVEND, OVEND_KW = "OV-end-c", dict(rate2=8000.0, rate2_t=20.0, n_total=400000)      # 15.7.5
+if OVEND not in B.CELLS:
+    B.CELLS[OVEND] = B._copy(B.CELLS, "OV-long")
+    B.SWEEP[OVEND] = B.SWEEP["OV-long"]
+    _delta_of7 = B.delta_of
+    B.delta_of = lambda cell: R5.LOW_DELTA if cell == OVEND else _delta_of7(cell)
+DELTA = {LOW: R5.LOW_DELTA, D03: D03_DELTA, K.M: K.M_DELTA, KQ.Q: KQ.Q_DELTA, "OV-long": 50.0, OVEND: R5.LOW_DELTA}
+PARTS = ("CTRL", "C05", "C03", "MID", "OVL", "K-OV", "WIT", "OVEND", "FALSE", "GE")
 T04 = ("lt", 0.4, 0.0)
 CTRL_BAND = dict(share=(-0.0055, 0.0005), p50=(-0.053, 0.003))       # 15.5 stop 1: 14.8's stored reading of B'' against the stored arm
 
@@ -76,6 +85,27 @@ def wit_jobs():
 
 
 MID_T = (0.4, 1.0, 2.0)
+T2 = ("lt", 2.0, 0.0)
+
+
+def ovend_jobs():
+    d = ("rt", R5.LOW_DELTA)
+    return [bjob(OVEND, T04, dict(B6_KW, **OVEND_KW), "Bppp", 3), bjob(OVEND, T04, dict(B5_KW, **OVEND_KW), "Bpp", 3),
+            C.CJob("%s | rt | %s" % (OVEND, B.row_name(d)), OVEND, "rt", d, 3, C.mk(OVEND, d, dict(OVEND_KW), rt_cwnd=True)),
+            C.CJob("%s | rteq | %s (engine queue)" % (OVEND, B.row_name(d)), OVEND, "rteq", d, 3, C.mk(OVEND, d, dict(OVEND_KW, eq=True), rt_cwnd=True))]
+
+
+def false_jobs():
+    return [bjob("CL-long", T2, dict(B6_KW, dhat_bias=0.02), "Bppp-bias", 3), bjob("CL-long", T2, dict(B5_KW, dhat_bias=0.02), "Bpp-bias", 3),
+            bjob("CL-long", T2, B5_KW, "Bpp", 3)]
+
+
+def ge_jobs():
+    out = []
+    for kw, tag in ((B6_KW, "Bppp-RB"), (B5_KW, "Bpp-RB")):
+        rb = B.row_builder("CL-long", T2, "RB", **dict(C.common(), **kw))
+        out.append(C.CJob("CL-long | %s | %s" % (tag, B.row_name(T2)), "CL-long", "B", T2, 3, (lambda s, rb=rb: C.smoke_fix(rb(s)))))
+    return out
 
 
 def part_jobs():
@@ -85,7 +115,7 @@ def part_jobs():
             "MID": [bjob(c, ("lt", t, 0.0), B6_KW, "Bppp") for c in (K.M, KQ.Q) for t in MID_T] + rt_rows(K.M) + rt_rows(KQ.Q),
             "OVL": [bjob("OV-long", T04, B6_KW, "Bppp")] + rt_rows("OV-long"),
             "K-OV": [bjob("K-OV", T04, B6_KW, "Bppp"), bjob("K-OV", T04, B5_KW, "Bpp")],
-            "WIT": wit_jobs()}
+            "WIT": wit_jobs(), "OVEND": ovend_jobs(), "FALSE": false_jobs(), "GE": ge_jobs()}
 
 
 def all_jobs6():
@@ -186,6 +216,31 @@ def read_kov6(jobs):
     return L
 
 
+def read_reported(part, jobs):
+    """15.7.5: whole-run delivered and on time, recovery, the dequeue sheds and the overload gauges per row; for OVEND also the units handed over in [10, 20] s."""
+    L = ["\n## %s (15.7.5, reported only)\n" % part,
+         "| row | seeds | whole-run delivered | whole-run on time | [10, 20] s delivered | [10, 20] s p50 | recovery | dequeue sheds | ov_frac | y_max |",
+         "|---|---|---|---|---|---|---|---|---|---|"]
+    for j in jobs:
+        rs = C.recs(j)
+        wh = [CR.whole(r["series"], r["tau"]) for r in rs]
+        mid = [CR.readouts(r["series"], list(range(20, 40)), r["tau"]) for r in rs] if part == "OVEND" else []
+        g4 = lambda k: R5.mean_of(rs, lambda r: (r.get("rev4") or {}).get(k))         # noqa: E731
+        L.append("| %s | %d | %.4f | %.4f | %s | %s | %s | %s | %s | %s |" % (
+            C.cell_label(j), len(rs), np.mean([w[0] for w in wh]), np.mean([w[1] for w in wh]),
+            R5.fmt(float(np.mean([m["share"] for m in mid]))) if mid else "-", R5.fmt(float(np.mean([m["p50"] for m in mid])), 3) if mid else "-",
+            R5.fmt(R5.mean_of(rs, C.rec_of), 2) if part != "OVEND" else "-", R5.fmt(R5.mean_of(rs, lambda r: r.get("intake_expired_deq")), 0),
+            R5.fmt(g4("ov_frac")), R5.fmt(g4("y_max"), 3)))
+    if part in ("FALSE", "GE"):
+        a, b = jobs[0], jobs[1]
+        L.append("\nPer seed, the first row minus the second (whole-run delivered units; dequeue sheds):\n")
+        for s in range(min(len(C.recs(a)), len(C.recs(b)))):
+            ra, rb = C.recs(a)[s], C.recs(b)[s]
+            L.append("- seed %d: delivered %+d, sheds %+d, identical: %s" % (s, ra["delivered"] - rb["delivered"], (ra.get("intake_expired_deq") or 0) - (rb.get("intake_expired_deq") or 0),
+                                                                     "yes" if not [x for x in C.ident_diff(rb, ra) if x != "trace"] else "no"))
+    return L
+
+
 # ---- the chain --------------------------------------------------------------------------------------------------------------------------
 def run_chain(workers, only=None):
     os.makedirs(C.OUT, exist_ok=True)
@@ -238,6 +293,8 @@ def run_chain(workers, only=None):
                              "yes" if not d else "NO: %s" % d, a["rev4"].get("y_max") or 0.0, b["rev4"].get("y_max") or 0.0, a["rev4"].get("n_cap_lt_c"), b["rev4"].get("n_cap_lt_c"))]
                 if d:
                     bad.append("WIT: B''' differs from B'' where y <= 1: %s" % d)
+            elif part in ("OVEND", "FALSE", "GE"):
+                lines = read_reported(part, jobs)
             lines.append("\n(%s: %d runs in the part, %.0f s wall at %d workers)\n" % (part, sum(j.nseeds for j in jobs), time.time() - t0, workers))
             append(lines)
             if bad:
