@@ -924,3 +924,11 @@ A read-only audit of `s67_score.py` at the B0 pin (`706015b5`) found lines that 
 7. **Nothing merges on session 2 alone.** G1 and G2 are Bulk-only (CLAUDE.md, `meas-guard-bulk-blind`). Both merges wait for session 3's off-Bulk stages, and guard 1 merges first.
 
 After the batch, the scorer gets these rules plus a positive ELIGIBLE line, red-first from the probes, on `harness67g`. Its re-score of the kept ledgers is a cross-check: a disagreement with the hand reading goes to Fable.
+
+### Session 2 (2026-11-29, 13:56Z to 15:41Z): G1 PASS, G2 PASS (Bulk only, not a merge)
+
+- **G1 (S1 against B0):** `GATE-41d[rank-minp] PASS (p=0.5804)`, `GATE-67G1 PASS`. 96 LIVE of 96; 0 replaced; per cell 12 CAND and 12 BASE rows, 0 witness failures, 0 rr > 0, 0 S06-FAIL.
+- **G2 (S2 against S1):** `GATE-41d[rank-minp] PASS (p=0.5078)`, `GATE-67G2 PASS`. 96 LIVE of 96; 0 NO_DATA, VOID or WITNESS-FAIL; 0 replaced; per cell 0 witness failures, 0 rr > 0, 0 S06-FAIL. The reading rules' ledger count: 48 S2 rows, every one with `taper=0`, `plost=0` and `pslot=0` present (not absent); 48 S1 rows with `taper=0` and `plost=0`. Bulk rows send no repair slots, so `pslot=0` is expected and the guard cannot see the S06 change.
+- **Blind clauses, as printed** (q95 > tol): c1s goodput and lag_E_srv; c1d goodput; c2 lag_E_cli and lag_E_srv; c8 lag_E_cli, lag_E_srv and inorder_delay_mean. **Lowest clause p:** c8 lag_E_cli 0.051 (x +8.97 %) and c2 goodput 0.052 (x +0.15 %), out of 22 clauses: what chance gives, recorded, not findings.
+- `resolution41d` was not computed (on the VM it is skipped by design; on the Windows host its multiprocessing fails); it waits until after the batch.
+- **Not a merge** (reading rule 7): both merges wait for session 3. Session 3 (67x, `LD_G2_FAIL67=0`) launched at 15:42Z. Session 2's run is in `~/vmb1-in/s2-done/`.
