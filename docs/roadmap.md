@@ -169,6 +169,7 @@ flowchart TB
         store_count_rule["store · ✔ Fixed delay-<br/>sample count: none<br/>stable"]
         rec_f2_merge_guard["rec · ✔ Framing fix<br/>regression test"]
         meas_s51_session["meas · ✔ First<br/>measurements away from<br/>bulk setting"]
+        rate_s06_plost_derivation["rate · ✔ Repair slots<br/>send only coded repair"]
         rate_evict_session["rate · ✔ Repair test<br/>with droppable late<br/>data"]
         rate_k4_input_checks>"rate · ⚠ Two repair-<br/>test readings<br/>explained"]
     end
@@ -181,7 +182,6 @@ flowchart TB
         store_defect_b0p_brake>"store · ⚠ Start-up<br/>sample skews the in-<br/>flight limit"]
         store_sampler_design[/"store · ○ How the in-<br/>flight limit samples<br/>delay"/]
         rate_delta_jitter_fix["rate · ○ Jitter margin<br/>reads wrong direction"]
-        rate_s06_plost_derivation["rate · ○ Repair slots<br/>send only coded repair"]
     end
     subgraph bd_9["Later (blocked or parked)"]
         store_fix_maxbw_minrtt[/"store · ⛔ Honest link-<br/>rate and delay<br/>measurements"/]
@@ -240,8 +240,10 @@ flowchart TB
     rec_defect_realtime_framing ~~~ rec_f2_merge_guard
     store_s62_j0 ~~~ rec_f2_merge_guard
     store_count_rule ~~~ meas_s51_session
+    rec_f2_merge_guard ~~~ rate_s06_plost_derivation
     rec_f2_merge_guard ~~~ rate_evict_session
     meas_s51_session ~~~ rate_k4_input_checks
+    rate_s06_plost_derivation ~~~ rate_k4_input_checks
     rate_evict_session ~~~ rate_k4_input_checks
     rate_k4_input_checks ~~~ cc_bbrrs_r2
     rate_k4_input_checks ~~~ store_law_derivation
@@ -251,10 +253,8 @@ flowchart TB
     model_three_knobs ~~~ store_defect_b0p_brake
     store_defect_b0p_brake ~~~ store_sampler_design
     store_defect_b0p_brake ~~~ rate_delta_jitter_fix
-    store_defect_b0p_brake ~~~ rate_s06_plost_derivation
     store_sampler_design ~~~ store_fix_maxbw_minrtt
     rate_delta_jitter_fix ~~~ store_fix_maxbw_minrtt
-    rate_s06_plost_derivation ~~~ store_fix_maxbw_minrtt
     store_fix_maxbw_minrtt ~~~ store_engine_form_impl
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
@@ -298,12 +298,12 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class cod_block_pipeline,rec_goal101,rate_r_battery,store_power_law,perf_threading_p2a,meas_c8_aggregation_arc dead
-    class cod_unified_span,cod_one_pipeline,rec_reliable_window,rate_fec_rate_v1,rate_dials_made_real,store_adr72_one_law,rec_defect_realtime_framing,place_marginal_cost,place_wire_price,cc_bbr_default,meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_guard_41c,model_wasm_l0,model_vis_continuum,infra_early_platform,infra_cleanup_0927,infra_fix_program,meas_s51_session succ
+    class cod_unified_span,cod_one_pipeline,rec_reliable_window,rate_fec_rate_v1,rate_dials_made_real,store_adr72_one_law,rec_defect_realtime_framing,place_marginal_cost,place_wire_price,cc_bbr_default,meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_guard_41c,model_wasm_l0,model_vis_continuum,infra_early_platform,infra_cleanup_0927,infra_fix_program,rate_s06_plost_derivation,meas_s51_session succ
     class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
     class rec_cost_ratio_decision,rate_retention_is_rho,model_user_three_dials,model_user_no_mode_switch,meas_user_consolidate_arc decided
     class rate_est_cadence,store_delta_cap,rec_f2_merge_guard,perf_ack_merge,perf_emit_batch_law0,perf_io_owner,perf_decoder_prune vsucc
     class rate_k4_input_checks,store_defect_b0p_brake,cc_quinn_bbr_collapse finding
-    class rate_delta_jitter_fix,store_sampler_design,rate_s06_plost_derivation next
+    class rate_delta_jitter_fix,store_sampler_design next
     class store_law_derivation,model_three_knobs inprog
     class store_s62_j0 mixed
     class cc_bbrrs_r1 bad
@@ -365,7 +365,7 @@ flowchart TB
 | Jitter margin reads wrong direction | ○ next | The sender sizes a jitter safety margin from the jitter of traffic coming back to it, not of the traffic it sends, so the margin is always at its minimum. The fix reads the jitter the receiver reports, with a derivation and a guard. |
 | Repair-rate readout | ○ next | Adding a readout of how much repair data the formula asks for and which limit is in control, without changing behaviour. |
 | Too much repair sent: verdict | ⚠ open | The repair rate spends about a fifth of the link on repair where real loss is about 3 %; decide whether that is a defect and derive the fix, in parallel with the re-send fix, since this is where the lost throughput is. |
-| Repair slots send only coded repair | ○ next | Some repair slots re-send a copy of an old packet instead of coded repair data. This removes that re-send path so every repair slot carries coded repair, after an ADR and the paper change, with tests that no copies go out and that dropping past-deadline packets still works. |
+| Repair slots send only coded repair | ✔ done · successful | S06 removed the copy path for repair, so repair goes as coded slots: on the hardest cell in-order delay fell from 5.7 s to 1.3 s and speed rose 6.6 %, at 16 to 21 % more sender CPU. It is merged to main. |
 | Late-data drop budget ignores ρ | ⚠ open | The budget for dropping late data when retention is partial (ρ below 1) is computed from a flawed loss estimate and does not use ρ at all; decide whether that is a defect and derive the budget from ρ. |
 | Decided repair-budget split never wired | ⚠ open | An earlier architecture decision (ADR-0050) set the repair sent ahead of losses to the total budget minus the expected re-sends; that code is called only from tests, and a re-send is not cancelled when decoding has already recovered its packet. |
 | Owner calls on repair-rate mismatches | ⛔ blocked | Owner decision on five mismatches between the paper and the code in how much repair data to send. |
@@ -393,6 +393,7 @@ flowchart TB
 | Honest link-rate and delay measurements | ⛔ blocked | An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix. |
 | Packets go to the cheapest path | ✔ done · successful | One continuous rule decides which path carries each packet, the one where adding it costs least, instead of equal striping or switching between load regimes. |
 | Spreading retransmissions across paths | ⏳ waiting | A wiring change that lets retransmissions be spread across paths differently has been built but never fully measured. |
+| Slow-leg repair arrives too late | ⚠ open | On the dual-path c8 cell the reliable placement law sends about 68 % of corrections to the slow leg, whose delay then grows past the receiver horizon (2 x W_cap), so about 40 k repair symbols with S06, or 90 k source copies on the old path, arrive too late to use. |
 | Paths priced by measured network delay | ✔ done · successful | Fixed a bug where an idle path could stay priced too high and never be used again, by pricing each path on its measured network delay. |
 | One record per path: design | ⏳ waiting | A design for keeping all of each path's measurements in one place instead of in several slightly different copies. |
 | Path measurements moved into one record | ⏳ waiting | Moving each path's measurements into one per-path record with no change in behaviour; it is built and waits for its merge check. |
@@ -439,7 +440,6 @@ flowchart TB
 | Delay readout prints whole milliseconds | ⚠ open | Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links. |
 | Measurements with droppable data | ⛔ blocked | A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself. |
 | Merge check only tests bulk | ○ next | The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone. |
-| Per-path readouts for two-path runs | ○ next | Fix the measurements that only work on one path, so the next two-path run can read the congestion-window clamp and saturation per path. |
 | Every test plan rehearsable offline | ○ next | Making sure every test plan can be rehearsed end to end without the real network, so a long test session does not die on a script bug. |
 | Merge check sees smaller changes | ○ next | Making the merge check sensitive to smaller CPU and delay changes, which it currently cannot see. |
 | Test hygiene fixes | ○ next | Fixing tests that pass for the wrong reason or depend on which machine they run on. |
@@ -449,7 +449,6 @@ flowchart TB
 | Cumulative progress benchmark | ○ next | One measurement of the current system against the early-July version, showing how much each result has improved since. |
 | Readouts for the last hand-set numbers | ⛔ blocked | Adding readouts or derivations for the last hand-set numbers, so none hides inside a formula. |
 | Owner call: stop, consolidate two-path results | ✔ done · n/a | The owner stopped the chase for aggregating two unequal paths and asked for the results to be consolidated into one verdict. |
-| VM batch 1: S06 merge guard | ▶ in progress | The VM test sessions that must pass before the S06 change and its test branches merge into main; every later engine build starts from that merge. |
 | Measure the price of disorder ω on a TCP-in-tunnel test | ⛔ blocked | Force late, out-of-order deliveries in the tunnel and measure what each one costs an inner TCP flow, so the receiver's ordering hold has a measured price instead of a guess. Runs after VM batch 1. 2026-11-22: the measurement harness is being built on branch omega-harness (new files only, stub-run tested, no VM contact), so it is ready when the VM is free during the sender build. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
@@ -492,7 +491,6 @@ flowchart TB
 | Defect fix program | ✔ done · successful ⚠ | A two-day program fixed self-caused defects, including a clean single path that could not finish a transfer, truncated loss reports and wrong loss-estimator feeds; two findings were recorded but not fixed. |
 | Workspace restructure | ⏳ waiting | Reorganising the repository layout in stages; the documentation and tools moves are done and the code splits are still open. |
 | Three known defects left unfixed | ⚠ open | Open problems recorded but not fixed: a loss estimate that never drops below a small floor, extra sender CPU when spreading over two paths, and an old acknowledgement option that releases too much. |
-| Tunnel must deliver in order | ⚠ open | Stop a config file from switching the TCP tunnel to out-of-order or bulk-object delivery; today the command line leaves the setting unset and the file value wins. |
 | CI on every push | ▶ in progress | Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests. |
 | Tests for unused code and config | ▶ in progress | Tests that fail when a function has no production caller, a passed parameter is ignored, or a config key does not reach the entry point that should read it. |
 | Model check over the real code | ⛔ blocked | Point the recovery model at the engine's own decision functions, once those are extracted. |
@@ -506,13 +504,12 @@ flowchart TB
 <!-- BEGIN GENERATED: ready-now -->
 **vm**
 
-- `rate-s06-plost-derivation`: Repair slots send only coded repair
-- `meas-s51-c8-gauges`: Per-path readouts for two-path runs
 - `meas-progress-baseline`: Cumulative progress benchmark
 
 **host-cargo**
 
 - `rate-delta-jitter-fix`: Jitter margin reads wrong direction
+- `place-defect-slow-leg-horizon`: Slow-leg repair arrives too late
 - `rate-fix-rate-readout`: Repair-rate readout
 - `model-fix-hint-keyed-paths`: Preset-keyed engine code made smooth
 - `meas-guard-resolution`: Merge check sees smaller changes
@@ -557,10 +554,6 @@ flowchart TB
 ## Running
 
 <!-- BEGIN GENERATED: running -->
-**vm**
-
-- `meas-vm-batch-1`: VM batch 1: S06 merge guard
-
 **host-cargo**
 
 - `model-shared-core`: Visualizer and engine share one code
@@ -672,7 +665,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 92 done, 2 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 96 done, 2 abandoned</summary>
 
 - `perf-s33-timer`: Lag tail timer hand-off (✔ done · unrated)
 - `perf-receiver-followups`: Receiver follow-ups (✔ done · successful)
@@ -769,6 +762,10 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `model-adr84-amend2`: Owner call: last copy, ack pairs (✔ done · n/a). The owner accepted two changes to the verdict rule: every give-up sends one last copy of the packet with the floor (a give-up forced by eviction has no copy and sends the floor alone), and the sender pairs the receiver's frontier and loss count from the ack that reached furthest, because acks arrive reordered on two paths.
 - `model-adr84-sender-first`: Owner call: sender side first (✔ done · n/a). The owner chose to build the sender half of the lost-packet fix right after VM batch 1, and the receiver half once, together with the out-of-order release rule, after the disorder price is measured. Until then a Realtime receiver keeps its old local give-up, so its 1 % promise is still not kept.
 - `model-toy-stage1`: Toy stage 1: sender give-up rules (✔ done · dead-end). A small offline simulation tested two extra sender rules for giving up on lost packets. Giving up on a whole run of missing packets at once saved budget in outages but never cut delay; a time-based give-up deadline cut one worst case but doubled repair traffic and made bursty loss worse. Both are dropped, so the accepted rule stays.
+- `infra-tunnel-inorder-guard`: Tunnel must deliver in order (✔ fixed). The tunnel used to apply four perf-only settings from a config file without saying so; it now refuses them with a clear message. Guard 1 of VM batch 1 passed and it is merged to main.
+- `meas-s51-c8-gauges`: Per-path readouts for two-path runs (✔ done · successful). Diagnostic gauges for the hardest test cell now print on main; VM batch 1 found no cost to speed or CPU from them.
+- `meas-vm-batch-1`: VM batch 1: S06 merge guard (✔ done · successful). The four-session VM batch ran to the end after four stopped launches; both guards passed and both merged to main, with the c8 below-floor hold diagnosed as a placement defect main already has.
+- `rate-s06-plost-derivation`: Repair slots send only coded repair (✔ done · successful). S06 removed the copy path for repair, so repair goes as coded slots: on the hardest cell in-order delay fell from 5.7 s to 1.3 s and speed rose 6.6 %, at 16 to 21 % more sender CPU. It is merged to main.
 
 </details>
 
@@ -1249,21 +1246,21 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 65 nodes (30 done, 8 in progress, 5 next, 4 blocked, 4 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 40 nodes (19 done, 5 in progress, 7 next, 5 blocked, 1 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 40 nodes (20 done, 5 in progress, 6 next, 5 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 71 nodes (37 done, 4 in progress, 3 next, 5 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 22 nodes (8 done, 3 in progress, 1 next, 1 blocked, 9 abandoned)
+- [place - placement](roadmap/tracks/place.md): 23 nodes (8 done, 3 in progress, 2 next, 1 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 27 nodes (11 done, 5 in progress, 1 next, 5 blocked, 2 parked, 3 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 33 nodes (22 done, 1 in progress, 3 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 68 nodes (49 done, 6 in progress, 7 next, 5 blocked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 68 nodes (51 done, 5 in progress, 6 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 56 nodes (27 done, 14 in progress, 10 next, 3 blocked, 1 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 30 nodes (21 done, 6 in progress, 1 next, 2 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 30 nodes (22 done, 5 in progress, 1 next, 2 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed
 
 <!-- BEGIN GENERATED: ratings -->
-0 of 190 rated nodes are confirmed by the owner.
+0 of 193 rated nodes are confirmed by the owner.
 
-Not yet confirmed: `cod-block-pipeline`, `cod-mettle`, `cod-backend-switch`, `cod-streaming-code`, `cod-gf256-simd`, `cod-rlc-all-profiles`, `cod-coded-only-wire`, `cod-systematic-wire`, `cod-fungible-window`, `cod-fmtcp`, `cod-legacy-rlc`, `cod-unified-span`, `cod-one-pipeline`, `cod-wire-compact`, `cod-debug-stall`, `rec-early-arq`, `rec-bulk-arq`, `rec-reliable-window`, `rec-proactive-repair`, `rec-present-at-stall`, `rec-inline-repair`, `rec-per-path-clocks`, `rec-mp-serial`, `rec-clock-candidates`, `rec-patience-derived`, `rec-rack-clocks`, `rec-cantelli-clock`, `rec-qnative-clock`, `rec-holddown-clock`, `rec-refresh-floor`, `rec-goal100`, `rec-goal101`, `rec-receiver-law`, `rec-wire-v9`, `rec-gap-horizon`, `rec-snapver-filter`, `rate-ge-hmm`, `rate-fec-rate-v1`, `rate-saturation-rstar`, `rate-rstar-window-mass`, `rate-taper-r`, `rate-leading-taper`, `rate-unified-shed`, `rate-est-cadence`, `rate-sender-truth-loss`, `rate-r-battery`, `rate-dials-made-real`, `store-xn-pool`, `store-percap-family`, `store-borrow`, `store-capw`, `store-honest-cap-family`, `store-plain-rs`, `store-pool-deliv`, `store-pool-anchor-flip`, `store-sack-prune`, `store-sack-release`, `store-sender-decoupling`, `store-sack-flowctl`, `store-reasm-bdp`, `store-src-bp`, `store-anchor-hygiene`, `store-three-term`, `store-coverage-term`, `store-slack-clock`, `store-composed-cap`, `store-cap-unification`, `store-honest-inputs`, `store-sum-cap`, `store-delta-cap`, `store-s18-one-law`, `store-adr72-one-law`, `store-s24-inputs`, `store-s27-premises`, `store-probe-gain`, `store-power-law`, `store-dw-window`, `store-s34-input`, `store-s60-pre`, `store-s60a`, `store-s60b`, `store-s61a`, `store-s61b`, `store-s61a-rerun`, `store-law-g-rederive`, `rec-s63-f2-first-contact`, `store-s62-j0`, `rec-f2-merge-guard`, `meas-harness-reuse`, `model-shared-core-0`, `model-endspeed`, `model-warm-start`, `place-marginal-cost`, `place-daps`, `place-rate-sample`, `place-slack`, `place-stage2-battery`, `place-hol`, `place-t-derived`, `place-frozen-echo`, `place-s38-wire`, `place-s41-iteration`, `place-wire-price`, `cc-copa-lite`, `cc-copa-sole-substrate`, `cc-cubic-substrate`, `cc-copa-wire-signal`, `cc-bbr-default`, `cc-bbrrs-r1`, `perf-parallelisation`, `perf-emit-batch-v1`, `perf-ack-merge`, `perf-recv-msg-wall`, `perf-rcvbuf`, `perf-emit-batch-law0`, `perf-quic-feeder`, `perf-threading-p0`, `perf-threading-p1`, `perf-threading-p2a`, `perf-io-owner`, `perf-d9-attribution`, `perf-sched-split`, `perf-q3-investigation`, `perf-receiver-r1`, `perf-s20-r1-collapse`, `perf-receiver-r2`, `perf-threading-r3`, `perf-s26-long-polls`, `perf-incremental-sack`, `perf-decoder-prune`, `perf-receiver-followups`, `meas-adr51-scenarios`, `meas-c8-aggregation-arc`, `meas-adr52-discipline`, `meas-formula-first`, `meas-coupling-model`, `meas-sf-accounting`, `meas-wire-v8`, `meas-v4-verification`, `meas-guard-41c`, `meas-harness-consolidation`, `meas-guard-clause-dry`, `meas-s58-session`, `model-wasm-l0`, `model-vis-continuum`, `model-review-37`, `model-wasm-audit`, `obs-status-endpoint`, `infra-early-platform`, `infra-mtu-floor`, `infra-consolidation`, `infra-net-seams`, `infra-cleanup-0927`, `infra-fix-program`, `infra-simplify-review`, `infra-simplify-batch1`, `infra-simplify-batch2`, `rec-p10a-repair-floor`, `place-submax-anchor`, `rate-c8-frontier-recopy`, `meas-s51-session`, `model-giveup-law`, `model-viz-fix`, `infra-tech-tree-skill`, `cc-aimd-v1`, `place-early-window-sched`, `store-latency-lever`, `store-sf-latency-feedback`, `infra-test-pinned-law-check`, `infra-test-recovery-model`, `infra-test-sim-spike`, `infra-test-recovery-counters`, `infra-test-mutation`, `perf-liveness-split`, `rate-deadline-rstar`, `perf-rtt-rescan`, `cod-gen-decoder-fix`, `cod-rlc-index`, `perf-native-geometry`, `model-s16-fountain`, `place-spare-repair`, `cc-btlbw-recovery`, `meas-anchor-era-suspect`, `store-queue-fix-premise`, `model-tier0-corrections`, `rec-p10b-reactive-repair`, `rec-rwm-phase-c`, `cod-systematic-deficit`, `rec-arq-overrequest-bound`, `model-toy-stage1`.
+Not yet confirmed: `cod-block-pipeline`, `cod-mettle`, `cod-backend-switch`, `cod-streaming-code`, `cod-gf256-simd`, `cod-rlc-all-profiles`, `cod-coded-only-wire`, `cod-systematic-wire`, `cod-fungible-window`, `cod-fmtcp`, `cod-legacy-rlc`, `cod-unified-span`, `cod-one-pipeline`, `cod-wire-compact`, `cod-debug-stall`, `rec-early-arq`, `rec-bulk-arq`, `rec-reliable-window`, `rec-proactive-repair`, `rec-present-at-stall`, `rec-inline-repair`, `rec-per-path-clocks`, `rec-mp-serial`, `rec-clock-candidates`, `rec-patience-derived`, `rec-rack-clocks`, `rec-cantelli-clock`, `rec-qnative-clock`, `rec-holddown-clock`, `rec-refresh-floor`, `rec-goal100`, `rec-goal101`, `rec-receiver-law`, `rec-wire-v9`, `rec-gap-horizon`, `rec-snapver-filter`, `rate-ge-hmm`, `rate-fec-rate-v1`, `rate-saturation-rstar`, `rate-rstar-window-mass`, `rate-taper-r`, `rate-leading-taper`, `rate-unified-shed`, `rate-est-cadence`, `rate-sender-truth-loss`, `rate-r-battery`, `rate-dials-made-real`, `store-xn-pool`, `store-percap-family`, `store-borrow`, `store-capw`, `store-honest-cap-family`, `store-plain-rs`, `store-pool-deliv`, `store-pool-anchor-flip`, `store-sack-prune`, `store-sack-release`, `store-sender-decoupling`, `store-sack-flowctl`, `store-reasm-bdp`, `store-src-bp`, `store-anchor-hygiene`, `store-three-term`, `store-coverage-term`, `store-slack-clock`, `store-composed-cap`, `store-cap-unification`, `store-honest-inputs`, `store-sum-cap`, `store-delta-cap`, `store-s18-one-law`, `store-adr72-one-law`, `store-s24-inputs`, `store-s27-premises`, `store-probe-gain`, `store-power-law`, `store-dw-window`, `store-s34-input`, `store-s60-pre`, `store-s60a`, `store-s60b`, `store-s61a`, `store-s61b`, `store-s61a-rerun`, `store-law-g-rederive`, `rec-s63-f2-first-contact`, `store-s62-j0`, `rec-f2-merge-guard`, `meas-harness-reuse`, `model-shared-core-0`, `model-endspeed`, `model-warm-start`, `place-marginal-cost`, `place-daps`, `place-rate-sample`, `place-slack`, `place-stage2-battery`, `place-hol`, `place-t-derived`, `place-frozen-echo`, `place-s38-wire`, `place-s41-iteration`, `place-wire-price`, `cc-copa-lite`, `cc-copa-sole-substrate`, `cc-cubic-substrate`, `cc-copa-wire-signal`, `cc-bbr-default`, `cc-bbrrs-r1`, `perf-parallelisation`, `perf-emit-batch-v1`, `perf-ack-merge`, `perf-recv-msg-wall`, `perf-rcvbuf`, `perf-emit-batch-law0`, `perf-quic-feeder`, `perf-threading-p0`, `perf-threading-p1`, `perf-threading-p2a`, `perf-io-owner`, `perf-d9-attribution`, `perf-sched-split`, `perf-q3-investigation`, `perf-receiver-r1`, `perf-s20-r1-collapse`, `perf-receiver-r2`, `perf-threading-r3`, `perf-s26-long-polls`, `perf-incremental-sack`, `perf-decoder-prune`, `perf-receiver-followups`, `meas-adr51-scenarios`, `meas-c8-aggregation-arc`, `meas-adr52-discipline`, `meas-formula-first`, `meas-coupling-model`, `meas-sf-accounting`, `meas-wire-v8`, `meas-v4-verification`, `meas-guard-41c`, `meas-harness-consolidation`, `meas-guard-clause-dry`, `meas-s58-session`, `model-wasm-l0`, `model-vis-continuum`, `model-review-37`, `model-wasm-audit`, `obs-status-endpoint`, `infra-early-platform`, `infra-mtu-floor`, `infra-consolidation`, `infra-net-seams`, `infra-cleanup-0927`, `infra-fix-program`, `infra-simplify-review`, `infra-simplify-batch1`, `infra-simplify-batch2`, `rec-p10a-repair-floor`, `place-submax-anchor`, `rate-c8-frontier-recopy`, `rate-s06-plost-derivation`, `meas-s51-c8-gauges`, `meas-s51-session`, `model-giveup-law`, `model-viz-fix`, `infra-tech-tree-skill`, `cc-aimd-v1`, `place-early-window-sched`, `store-latency-lever`, `store-sf-latency-feedback`, `infra-test-pinned-law-check`, `infra-test-recovery-model`, `infra-test-sim-spike`, `infra-test-recovery-counters`, `infra-test-mutation`, `perf-liveness-split`, `rate-deadline-rstar`, `perf-rtt-rescan`, `cod-gen-decoder-fix`, `cod-rlc-index`, `perf-native-geometry`, `model-s16-fountain`, `place-spare-repair`, `cc-btlbw-recovery`, `meas-anchor-era-suspect`, `store-queue-fix-premise`, `model-tier0-corrections`, `rec-p10b-reactive-repair`, `rec-rwm-phase-c`, `cod-systematic-deficit`, `rec-arq-overrequest-bound`, `model-toy-stage1`, `meas-vm-batch-1`.
 <!-- END GENERATED: ratings -->

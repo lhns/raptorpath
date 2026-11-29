@@ -34,13 +34,13 @@ flowchart TB
     rate_evict_epre["✔ Evicting-seat test<br/>suites and binary"]
     rate_c8_frontier_recopy["✔ c8 repair budget re-<br/>copies"]
     rate_overprovision_verdict>"⚠ Too much repair<br/>sent: verdict"]
+    rate_s06_plost_derivation["✔ Repair slots send<br/>only coded repair"]
     rate_defect_lowrate_cancel>"⚠ Low-rate repair<br/>cancelled by acks"]
     rate_evict_session["✔ Repair test with<br/>droppable late data"]
     rate_k4_input_checks>"⚠ Two repair-test<br/>readings explained"]
     rate_spare_clamp_verdict[/"○ Full-path repair<br/>cap: verdict"/]
     rate_delta_jitter_fix["○ Jitter margin reads<br/>wrong direction"]
     rate_fix_rate_readout["○ Repair-rate readout"]
-    rate_s06_plost_derivation["○ Repair slots send<br/>only coded repair"]
     rate_shed_budget_rho>"⚠ Late-data drop<br/>budget ignores ρ"]
     rate_adr50_split_unwired>"⚠ Decided repair-<br/>budget split never<br/>wired"]
     rate_law_reconcile[/"⛔ Repair rate: paper<br/>and code agree"/]
@@ -72,21 +72,21 @@ flowchart TB
     rate_defect_taper_inert ~~~ rate_evict_epre
     rate_evict_registration ~~~ rate_c8_frontier_recopy
     rate_spare_cwnd ~~~ rate_overprovision_verdict
-    rate_evict_epre ~~~ rate_defect_lowrate_cancel
-    rate_c8_frontier_recopy ~~~ rate_evict_session
-    rate_overprovision_verdict ~~~ rate_k4_input_checks
-    rate_defect_lowrate_cancel ~~~ rate_spare_clamp_verdict
+    rate_evict_epre ~~~ rate_s06_plost_derivation
+    rate_c8_frontier_recopy ~~~ rate_defect_lowrate_cancel
+    rate_overprovision_verdict ~~~ rate_evict_session
+    rate_s06_plost_derivation ~~~ rate_evict_session
+    rate_defect_lowrate_cancel ~~~ rate_evict_session
+    rate_evict_session ~~~ rate_k4_input_checks
     rate_evict_session ~~~ rate_spare_clamp_verdict
     rate_k4_input_checks ~~~ rate_delta_jitter_fix
     rate_spare_clamp_verdict ~~~ rate_fix_rate_readout
-    rate_spare_clamp_verdict ~~~ rate_s06_plost_derivation
-    rate_delta_jitter_fix ~~~ rate_shed_budget_rho
-    rate_fix_rate_readout ~~~ rate_adr50_split_unwired
-    rate_s06_plost_derivation ~~~ rate_law_reconcile
+    rate_spare_clamp_verdict ~~~ rate_shed_budget_rho
+    rate_delta_jitter_fix ~~~ rate_adr50_split_unwired
+    rate_fix_rate_readout ~~~ rate_law_reconcile
     rate_shed_budget_rho ~~~ rate_fix_estimators
-    rate_adr50_split_unwired ~~~ rate_fix_estimators
-    rate_law_reconcile ~~~ rate_fix_estimators
-    rate_fix_estimators ~~~ rate_fix_term_gauge
+    rate_adr50_split_unwired ~~~ rate_fix_term_gauge
+    rate_law_reconcile ~~~ rate_fix_rho_realtime
     rate_fix_estimators ~~~ rate_fix_rho_realtime
     rate_ge_hmm -.-> rate_ge_real_trace
     rate_saturation_rstar -.-> rate_defect_pfec
@@ -99,11 +99,11 @@ flowchart TB
     rate_defect_pfec --> rate_pfec_continuous
     rate_pfec_continuous --> rate_pfec_oracle
     rate_evict_registration --> rate_evict_epre
+    rate_c8_frontier_recopy --> rate_s06_plost_derivation
     rate_evict_epre --> rate_evict_session
     rate_evict_session --> rate_k4_input_checks
     rate_evict_session --> rate_spare_clamp_verdict
     rate_k4_input_checks --> rate_delta_jitter_fix
-    rate_c8_frontier_recopy --> rate_s06_plost_derivation
     rate_pfec_oracle --> rate_law_reconcile
     rate_fix_estimators --> rate_fix_term_gauge
     rate_law_reconcile --> rate_fix_rho_realtime
@@ -123,14 +123,14 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class rate_ge_hmm,rate_fec_rate_v1,rate_saturation_rstar,rate_deadline_rstar,rate_rstar_window_mass,rate_taper_r,rate_unified_shed,rate_rho_not_input,rate_dials_made_real,rate_c8_frontier_recopy succ
+    class rate_ge_hmm,rate_fec_rate_v1,rate_saturation_rstar,rate_deadline_rstar,rate_rstar_window_mass,rate_taper_r,rate_unified_shed,rate_rho_not_input,rate_dials_made_real,rate_c8_frontier_recopy,rate_s06_plost_derivation succ
     class rate_pfec_exact,rate_ge_real_trace,rate_pfec_continuous,rate_evict_registration,rate_spare_cwnd,rate_evict_epre,rate_evict_session unrated
     class rate_leading_taper,rate_sender_truth_loss,rate_r_battery dead
     class rate_est_cadence vsucc
     class rate_dof_ledger parked
     class rate_defect_pfec,rate_defect_taper_inert,rate_overprovision_verdict,rate_defect_lowrate_cancel,rate_k4_input_checks,rate_shed_budget_rho,rate_adr50_split_unwired finding
     class rate_pfec_oracle waiting
-    class rate_spare_clamp_verdict,rate_delta_jitter_fix,rate_fix_rate_readout,rate_s06_plost_derivation next
+    class rate_spare_clamp_verdict,rate_delta_jitter_fix,rate_fix_rate_readout next
     class rate_law_reconcile,rate_fix_estimators,rate_fix_term_gauge,rate_fix_rho_realtime blocked
 ```
 <!-- END GENERATED: track-rate -->
@@ -167,7 +167,7 @@ flowchart TB
 | `rate-fix-rate-readout` | Repair-rate readout | instrument | host-cargo | next | unrated |  |  |  |  |  |  | docs/derivations/s51-design.md §8 P2 |
 | `rate-c8-frontier-recopy` | c8 repair budget re-copies | research | no-cargo | done | successful | 2026-11-19 | 2026-11-19 | meas-s51-session |  |  | S06 copies the cum-ack blocker on every slot; 4–7× losses, mostly already received | status §51 block 51 Result, finding 1; status §51 block 51 Result, Addendum 2; docs/l1-raw/s51b/recopy |
 | `rate-overprovision-verdict` | Too much repair sent: verdict | defect-verdict | no-cargo | in-progress | unrated | 2026-11-19 |  | meas-s51-session |  |  |  | status §51 block 51 Result (r(δ) table, goodput against δ); status §51 block 51 Result, Addendum 2 (goodput arithmetic); owner decision 2026-11-19 (chose option b); status §51 block 51 Result, Addendum 3 |
-| `rate-s06-plost-derivation` | Repair slots send only coded repair | mechanism | vm | next | unrated |  |  | rate-c8-frontier-recopy |  |  |  | status §51 block 51 Result, Addendum 2; law ledger S06; owner decision 2026-11-19 (delete the copy branch); status §51 block 51 Result, Addendum 3; ADR-0079; docs/derivations/s06-delete-plan.md |
+| `rate-s06-plost-derivation` | Repair slots send only coded repair | mechanism | vm | done | successful | 2026-11-20 | 2026-11-29 | rate-c8-frontier-recopy |  |  | c8 in-order delay 5.7 s to 1.3 s and goodput +6.6 %, at 16 to 21 % more sender CPU per GB at Auto | status §51 block 51 Result, Addendum 2; law ledger S06; owner decision 2026-11-19 (delete the copy branch); status §51 block 51 Result, Addendum 3; ADR-0079; docs/derivations/s06-delete-plan.md |
 | `rate-shed-budget-rho` | Late-data drop budget ignores ρ | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  | docs/derivations/liveness-audit.md item 4 |
 | `rate-adr50-split-unwired` | Decided repair-budget split never wired | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  | status §51 Addendum 4 |
 | `rate-user-rate-law` | Owner calls on repair-rate mismatches | user-decision | user | blocked | n/a |  |  | model-paper-recon, rate-defect-pfec, meas-s51-session |  |  |  | plan user decision 11; status §3.10 item 2 (conflict for the owner) |
@@ -212,7 +212,7 @@ flowchart TB
 | `rate-fix-rate-readout` | Repair-rate readout |  |  | Adding a readout of how much repair data the formula asks for and which limit is in control, without changing behaviour. | Without it §51 reads only the granted r and reports the law's r, the clamps and the channel split as missing. rate-fix-term-gauge (R02) can merge into it if controller_rate returns its argmax bit-identically. Done when: a behaviour-neutral [RATE] readout on the [DIAG] cadence carries the law's r (mean, p50), r_anchor, r_late and β, the tail target, the spare-clamped rate with a per-leg bind fraction, the soft-saturation, overhead and W* clip bind fractions, the fraction of evaluations on the P_fec > 0 side, cod split by channel (proactive, margin, request), and a one-time echo of the resolved dial on both ends; a bit-identical test shows behaviour unchanged. Docs from s51-design merged to main 2026-11-27. |  |  |  |  |
 | `rate-c8-frontier-recopy` | c8 repair budget re-copies | the proactive copies are a defect in the taper copy decision (law ledger S06). Every proactive slot between two cumulative-ack advances copies the same blocking seq on its original send age, so copies run at 4–7× the true losses and mostly land at a receiver that already has the seq. | S06 copies the cum-ack blocker on every slot; 4–7× losses, mostly already received | Most repair slots re-send old data instead of sending a coded repair symbol (about two thirds on one path, nearly all on two); find out why and whether it is a defect. | c8 HA s42 r1: src 507 616, cod 2 124, taper = plost 119 684. Code-read lead (inference, ages unprinted): a taper copy neither removes nor re-stamps its retransmit_buffer entry, so an old unacked seq keeps its first send time and p_lost goes to 1; the cumulative ack lags the window by 20k-74k symbols at c8. Against repeated copies of one seq: rx_dup is about 24k against about 120k copies at c8. Which seqs are copied is the first question. First step: read the raw c8 diag-ld logs (kept on the VM in ~/b51c8/run) and, if needed, a host test that counts copies per seq. Law ledger S06 (P_lost retransmit) is the row it reports to. Done when: the mechanism is named with evidence and either a defect verdict is in the ledger or the reading is explained. |  |  |  |  |
 | `rate-overprovision-verdict` | Too much repair sent: verdict |  |  | The repair rate spends about a fifth of the link on repair where real loss is about 3 %; decide whether that is a defect and derive the fix, in parallel with the re-send fix, since this is where the lost throughput is. | Owner decision 2026-11-19: treat the over-provisioned rate as a defect now, in parallel with rate-s06-plost-derivation (option b). Consumed r 0.19-0.21 (c2) and 0.24-0.26 (c8) from Auto up against wire loss 0.026-0.039; goodput c2 90 to 76, c8 98 to 83 Mbit/s, wire-bound. Fixing S06 alone changes what fills the slots, not how many. Diagnosis on branch rate-overprovision (docs/derivations/rate-overprovision.md); law-ledger rows R01, R02, R04. Done when: a ledger verdict is recorded and a derived fix direction is reviewed. Was titled 'Repair rate over-provision verdict'. Docs from rate-overprovision merged to main 2026-11-27. |  |  |  |  |
-| `rate-s06-plost-derivation` | Repair slots send only coded repair |  |  | Some repair slots re-send a copy of an old packet instead of coded repair data. This removes that re-send path so every repair slot carries coded repair, after an ADR and the paper change, with tests that no copies go out and that dropping past-deadline packets still works. | Derivation on branch s06-derivation (docs/derivations/s06-plost-resend.md), Fable review, then the paper §3.2 amendment, then the engine law with a red-first host loopback test counting copies per seq (ptgt / pmax from c8-gauges) and the ±2 % δ continuity test. Goes before rate-delta-jitter-fix; rate-spare-clamp-verdict and the S08 fix wait for it (all edit the proactive-slot path). Getting goodput back also needs the rate law's r (R02 / R04) to come down; fixing S06 alone turns copies into coded repair. Done when: the law is in the paper, merged through a guard, and the copy count per seq is bounded by the test. 2026-11-20: ADR-0079 Amendment 1 accepted by the owner (superset claim false at rho < 1); branch s06-delete updated to main (a930a72b, CI green); merge held: tests/sim_shed_reach.rs (merged) reaches only the NACK site, identically on both trees, so a test reaching the slot site is owed before the comparison means anything. Slot site reached (slot-reach, merged): it judges only at a source emission, and the sim emitted the whole object at one instant; a paced sim client reaches it. Main vs a local merge into s06-delete, paced: the slot sheds go to 0 and the NACK site absorbs them (245/90 vs 250/0 at a forced 0.05 budget; 54/4 vs 38/0 derived); the final cumulative ack is 12147/12147 on both trees in every paced cell, so the failure shape is the same. The forced budget confounds two of three cells. The recovery model (slot site on, off, copies without shed) changes no property verdict. Same-shape evidence for the deletion; owner to decide whether the hold becomes merges with or after the verdict fix. Was titled 'Delete the taper copy branch'. Docs from s06-derivation merged to main 2026-11-27. |  |  | 3 | VM batch 1, guard 2; merges on its own PASS (owner 2026-11-20). Turns the 64 % (c2) and 98 % (c8) of proactive slots that are copies into coded repair; goodput expected unchanged; first copy-free reading of r, the prerequisite for the rate fix (up to 15 % goodput, 39 % CPU). |
+| `rate-s06-plost-derivation` | Repair slots send only coded repair | Guard 2 ELIGIBLE TO MERGE: G2, AS, R1 PASS; R2-HOLD clear; the c8 below-floor hold fired and was cleared by Fable written read | c8 in-order delay 5.7 s to 1.3 s and goodput +6.6 %, at 16 to 21 % more sender CPU per GB at Auto | S06 removed the copy path for repair, so repair goes as coded slots: on the hardest cell in-order delay fell from 5.7 s to 1.3 s and speed rose 6.6 %, at 16 to 21 % more sender CPU. It is merged to main. | Derivation on branch s06-derivation (docs/derivations/s06-plost-resend.md), Fable review, then the paper §3.2 amendment, then the engine law with a red-first host loopback test counting copies per seq (ptgt / pmax from c8-gauges) and the ±2 % δ continuity test. Goes before rate-delta-jitter-fix; rate-spare-clamp-verdict and the S08 fix wait for it (all edit the proactive-slot path). Getting goodput back also needs the rate law's r (R02 / R04) to come down; fixing S06 alone turns copies into coded repair. Done when: the law is in the paper, merged through a guard, and the copy count per seq is bounded by the test. 2026-11-20: ADR-0079 Amendment 1 accepted by the owner (superset claim false at rho < 1); branch s06-delete updated to main (a930a72b, CI green); merge held: tests/sim_shed_reach.rs (merged) reaches only the NACK site, identically on both trees, so a test reaching the slot site is owed before the comparison means anything. Slot site reached (slot-reach, merged): it judges only at a source emission, and the sim emitted the whole object at one instant; a paced sim client reaches it. Main vs a local merge into s06-delete, paced: the slot sheds go to 0 and the NACK site absorbs them (245/90 vs 250/0 at a forced 0.05 budget; 54/4 vs 38/0 derived); the final cumulative ack is 12147/12147 on both trees in every paced cell, so the failure shape is the same. The forced budget confounds two of three cells. The recovery model (slot site on, off, copies without shed) changes no property verdict. Same-shape evidence for the deletion; owner to decide whether the hold becomes merges with or after the verdict fix. Was titled 'Delete the taper copy branch'. Docs from s06-derivation merged to main 2026-11-27. |  |  | 3 | VM batch 1, guard 2; merges on its own PASS (owner 2026-11-20). Turns the 64 % (c2) and 98 % (c8) of proactive slots that are copies into coded repair; goodput expected unchanged; first copy-free reading of r, the prerequisite for the rate fix (up to 15 % goodput, 39 % CPU). |
 | `rate-shed-budget-rho` | Late-data drop budget ignores ρ |  |  | The budget for dropping late data when retention is partial (ρ below 1) is computed from a flawed loss estimate and does not use ρ at all; decide whether that is a defect and derive the budget from ρ. | Liveness audit item 4 (coordinator-verified): budget = residual_loss_after_fec(est.loss_rate(), r, A*, sigma2) (emit_source.rs:635), contract_rho is a literal 1.0 (sender_policy.rs:616); loss_rate() is the unweighted per-ack EWMA (Addendum 4). Block E PM s42 r1: bud=0.0000 on 351 of 366 ticks while shed rises to 1 934 (0.36 % of source). Done when: a ledger verdict and a derived budget in the paper. Was titled 'Shed budget ignores ρ'. |  |  |  |  |
 | `rate-adr50-split-unwired` | Decided repair-budget split never wired |  |  | An earlier architecture decision (ADR-0050) set the repair sent ahead of losses to the total budget minus the expected re-sends; that code is called only from tests, and a re-send is not cancelled when decoding has already recovered its packet. | Candidate causes of the r cost (audit item 1): BudgetAllocator::proactive_rate called only from tests (fec_rate.rs tests 629-650); the NACK serve loop has no decoder-state check (sender_phases.rs:790-880, coordinator-read). Sized only after the rate-law gauges (c8-gauges) and a no-copy reading. Done when: ledger verdicts and either wiring or a superseding ADR. Was titled 'ADR-0050 budget split unwired'. |  |  |  |  |
 | `rate-user-rate-law` | Owner calls on repair-rate mismatches |  |  | Owner decision on five mismatches between the paper and the code in how much repair data to send. | Needs the off-Bulk session's reading of r per cell (which side of the P_fec crossing the engine runs on). Done when: the owner rules on the W* budget (b(δ)·SRTT or retabulate the paper), the 200 cap, χ ≡ 0 on the tunnel, one RTTVAR, and P_fec(0) (paper form vs engine pin). 2026-11-19: target_tail_loss is a declared dial (CLI flag, Home / Datacenter profiles, ADR-0050) that the engine does not deliver and no gauge reads; kept unchanged pending a superseding ADR (owner); the deciding test is a flag sweep at fixed δ in the no-copy VM session, registered two-sided (status §51 Addendum 3). Was titled 'Owner calls on rate law'. |  |  |  |  |

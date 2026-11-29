@@ -115,6 +115,7 @@ gantt
     Is spare's cwnd enforced? :rate_spare_cwnd, 2026-11-16, 2026-11-19
     c8 repair budget re-copies :rate_c8_frontier_recopy, 2026-11-19, 2026-11-19
     Too much repair sent - verdict :active, rate_overprovision_verdict, 2026-11-19, 2026-11-29
+    Repair slots send only coded repair :rate_s06_plost_derivation, 2026-11-20, 2026-11-29
     Deadline-constrained r* for N paths :rate_deadline_rstar, 2026-07-07, 2026-07-07
     ρ not an engine input :rate_rho_not_input, 2026-08-20, 2026-08-21
     Exact P_fec by transfer matrix :rate_pfec_exact, 2026-07-02, 2026-07-02
@@ -194,6 +195,7 @@ gantt
     Placement frontier term :crit, place_hol, 2026-09-08, 2026-09-09
     Derived placement temperature :crit, place_t_derived, 2026-09-08, 2026-09-09
     Spreading retransmissions across paths :active, place_wdiv, 2026-09-08, 2026-11-29
+    Slow-leg repair arrives too late :place_defect_slow_leg_horizon, 2026-11-29, 2026-11-29
     Frozen app-echo srtt price :crit, place_frozen_echo, 2026-07-06, 2026-11-10
     Wire-clocked placement base :place_s38_wire, 2026-11-10, 2026-11-10
     Wire price, iteration once :place_s41_iteration, 2026-11-10, 2026-11-10
@@ -302,6 +304,7 @@ gantt
     Guard v2 implementation :meas_guard_v2_impl, 2026-11-13, 2026-11-13
     Off-Bulk benchmark design :meas_s51_design, 2026-11-13, 2026-11-13
     Off-Bulk sweep harness and scorer :meas_s51_harness, 2026-11-16, 2026-11-17
+    Per-path readouts for two-path runs :meas_s51_c8_gauges, 2026-11-20, 2026-11-29
     First measurements away from bulk setti… :meas_s51_session, 2026-11-19, 2026-11-19
     QUIC/MPTCP comparison and overhead taxo… :meas_transport_comparison, 2026-03-17, 2026-03-18
     Matrix benchmark, audit and dashboard :meas_matrix_bench, 2026-03-20, 2026-03-20
@@ -313,7 +316,7 @@ gantt
     Crown no-regression spot (wire v8) :meas_crown_spot_v8, 2026-09-08, 2026-09-08
     Full benchmark re-run (8 July) :meas_rerun_0708, 2026-07-08, 2026-07-08
     Gate-forwarding audit :meas_gate_audit, 2026-08-09, 2026-08-09
-    VM batch 1 - S06 merge guard :active, meas_vm_batch_1, 2026-11-21, 2026-11-29
+    VM batch 1 - S06 merge guard :meas_vm_batch_1, 2026-11-21, 2026-11-29
     section model - model and paper
     Visualizer and engine share one code :active, model_shared_core, 2026-11-14, 2026-11-29
     Shared core steps 0.1–0.3 :model_shared_core_0, 2026-11-14, 2026-11-14
@@ -385,7 +388,7 @@ gantt
     Later simplify batches :infra_simplify_batch2, 2026-11-12, 2026-11-12
     Workspace restructure :active, infra_restructure, 2026-11-12, 2026-11-29
     Three known defects left unfixed :active, infra_defect_recorded_not_fixed, 2026-09-30, 2026-11-29
-    Tunnel must deliver in order :active, infra_tunnel_inorder_guard, 2026-11-19, 2026-11-29
+    Tunnel must deliver in order :infra_tunnel_inorder_guard, 2026-11-19, 2026-11-29
     Inventory merges (first batch) :infra_inventory_merges, 2026-11-13, 2026-11-13
     Derivation and harness branches to main :infra_derivation_merges, 2026-11-19, 2026-11-19
     Roadmap tool packaged for reuse :infra_tech_tree_skill, 2026-11-20, 2026-11-20
@@ -404,5 +407,5 @@ gantt
     Deterministic simulation of the engine :active, infra_test_sim_engine, 2026-11-20, 2026-11-29
 ```
 
-Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-s06-plost-derivation`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-maxbw-minrtt`, `place-user-perleg-questions`, `place-per-leg-impl`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-user-bbrrs-promotion`, `cc-copa-consumers`, `cc-bbrrs-promote`, `cc-hybrid`, `perf-fix-burst-bound`, `perf-config-dropped`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-guard-bulk-blind`, `meas-s51-c8-gauges`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `obs-impl`, `infra-dead-code-batch`
+Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-maxbw-minrtt`, `place-user-perleg-questions`, `place-per-leg-impl`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-user-bbrrs-promotion`, `cc-copa-consumers`, `cc-bbrrs-promote`, `cc-hybrid`, `perf-fix-burst-bound`, `perf-config-dropped`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-guard-bulk-blind`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `obs-impl`, `infra-dead-code-batch`
 <!-- END GENERATED: timeline -->
