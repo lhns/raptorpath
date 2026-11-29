@@ -10281,7 +10281,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Between a delay price of about 0.005 and 0.078 the three-knob design delivers later than a no-queue Realtime sender; no fix found yet that avoids a step or an unexplained constant.'
-  notes: 'Measured in the toy simulation (OV-long-c at 0.05, registered before the run). Open until a continuous fix with provenance exists or the owner accepts the band.'
+  notes: 'Measured in the toy simulation (OV-long-c at 0.05, registered before the run). Open until a continuous fix with provenance exists or the owner accepts the band. 2026-11-29 (branch three-knobs-dband, derivation section 15, tools/toy/results-rev6.md): cause found and confirmed on one row. Rev5 maximises a Kelly growth rate whose delay gain is linearised, counting about 57 % of the true log-delay gain, so it sheds too little past the onset. Candidate R6 (the same bet on the unlinearised gain, no new constant) read as registered at delta 0.05 (dominates the no-queue arm, p50 +0.017 s; control reproduced). R6 is not adoptable: its delta-elasticity at the onset, 1 + c/(x bar o hat), has no upper bound and fails the plus/minus 2 % continuity gate (1.7x at T = 2, about 5.5x in the CL drain), and a false overload sheds almost the whole backlog. A one-pass check of whether a bounded slope with provenance suffices is running; otherwise the band stays open with R6 refuted.'
 - id: model-defect-ge-after-outage
   title: Burst estimate explodes after a long outage
   track: model
