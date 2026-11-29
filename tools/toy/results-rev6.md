@@ -8,6 +8,15 @@
 
 **Where:** the Windows host, 1 worker, in a fresh store (§15.5). Driver: `confirm_rev6.py`.
 
+## Outcome (2026-11-29, after the advisor's ruling; three-knobs-revision4.md §15.9)
+
+**Cause confirmed, R6 refuted by the continuity gate, band open.**
+- R6 measured "dominates" at δ = 0.05, as registered.
+- It fails the owner's ±2 % continuity rule: up to 1.7× at T = 2 on this link, and about 5.5× in the CL drain.
+- The remaining ~90 runs are not run.
+- No bounded slope can close the band. The constant δ-elasticity needed past R5's onset ranges from 1.86 to tie at δ = 0.05 (T = 0.4) to 11.5 at δ = 0.03, and to ∞ as the onset approaches the reader's median point. It grows with c/(x̄ô) too: 336 at T = 2, δ = 0.1. A slope of 1.5 gives p50 0.191 s against 0.172 s. So the direction is closed.
+- The δ = 0.05 reading paired the registered seeds 0–2 on both sides.
+
 ## Verdict so far
 
 | part | registered | measured | reading |

@@ -2969,3 +2969,34 @@ R5 has E = 1: a change of 1.02×, which passes with SLOPE = 1.
    - **The conclusion stands and is stronger.** The gate exists to catch a step of about 1.47×, and R6 exceeds that at T = 2 on the overloaded link and in the CL drain. **Adoption is blocked** until E has a bound with provenance.
 4. **The onset clamp's bind gauge for C05** (`onset_bind`, the fraction of overload dequeues with y ≤ 1): B″ 0.217–0.218 over 6 seeds, B‴ 0.217–0.218 over 4 seeds. The onset is unchanged, as derived. The clamp binds for the first s_b ≈ 8.3 s of a 38 s overload. It is not degenerate.
 5. **The source deny tests pass on the edited `toy2.py`** (`DenyTest`, `Stage3c.test_7`, `Stage3e.test_16`). The full `test_toy2` suite was stopped by the host's memory reaper and is still owed.
+
+### 15.9 Ruling and closing pass (2026-11-29; fluid predictor only, `tools/toy/rev6_slope.py`, no runs)
+
+**Ruling (advisor, via the coordinator).** R6 as written is out. It fails the owner's standing ±2 % continuity rule (§15.7.3, §15.8), and its CL figures (a 5.5× change across the gate window, a 56× gap to R5 under a false overload) are an instability on their own merits. The remaining ~90 runs of §15.5 and §15.7.5 are not run.
+
+**Seeds (check 0).** The δ = 0.05 reading paired B‴ seeds 0, 1 and 2 with the no-queue arm's seeds 0, 1 and 2. The reader takes the first n seeds of each row (`confirm3e.recs(job, n)`, n = min of the two rows). These are the registered seeds, not a selection from the four that finished.
+
+**Could a bounded slope do it? (checks 1 and 2).** Take the family of ramps with a constant δ-elasticity k past R5's onset:
+
+```text
+   w  =  ( c⁺/x̄ ) / max(1, y)^k            (R5: k = 1)
+```
+
+Its elasticity is k everywhere past the onset, so it would carry a fixed SLOPE in the gate. At the reader's median overload age t\* (calibrated on B″ as in §15.1), the k needed to tie the no-queue arm's 0.172 s, and to clear the 0.0086 s bar, is:
+
+| T | c/(x̄ô) | δ = 0.03 | 0.04 | 0.05 | 0.07 | 0.1 | 0.118 |
+|---|---|---|---|---|---|---|---|
+| 0.4 | 2.5 | 11.5 / 12.7 | 2.9 / 3.2 | **1.86 / 2.05** | 1.20 / 1.32 | 0.87 / 0.96 | 0.77 / 0.85 |
+| 1 | 7.6 | ∞ | ∞ | ∞ | 13.6 / 14.3 | 4.3 / 4.5 | 3.3 / 3.4 |
+| 2 | 16.1 | ∞ | ∞ | ∞ | ∞ | 336 / 349 | 17 / 18 |
+
+Each entry is the k to tie, then the k to clear the bar. ∞ means the onset lies after t\*, where no ramp past the onset helps.
+
+- **The advisor's figures check out:** about 1.9 to tie and 2.1 to clear at δ = 0.05 and T = 0.4. At k = 1.5, the gate's allowance over R5, p50 is 0.191 s against 0.172 s, which is still worse.
+- **The cells that need no steepening:**
+  - CL and the other headroom and outage cells never pass the onset (y ≤ 1), so any k is identical there;
+  - K-OV and OV-long are at δ = 50 (y\* ≫ 1), so k ≤ 1 already suffices.
+- **The needed slope is not roughly constant.** In one cell at T = 0.4 it rises from below 1 (δ ≥ 0.1) through 2 (δ = 0.05) and 11 (δ = 0.03) to ∞ as y\* → 1⁺. It also grows with c/(x̄ô), the same quantity that makes R6's own elasticity unbounded.
+- **So only an unbounded law could win across the band.** A fixed k would close only part of it. A k chosen by δ or T would be a mode switch. Either way, nothing here gives a number with provenance. **Direction closed.** Check 3, the search for a bounded slope's provenance, does not apply.
+
+**Outcome.** Cause confirmed (§15.1): the band comes from the reserve held until the onset s_b, then shed by a ramp. R5's ramp is too slow because it is linearised. R6, the unlinearised Kelly optimum, is fast enough at δ = 0.05, where it measured "dominates" as registered. **But R6 is refuted by the continuity gate, and the band stays open.** What remains is the owner's: Q33 (the ramp family) and Q24/Q32 (the onset and the forecast). One lead, not pursued: the steepness and the false-alarm cost may share a root, namely that the bet treats the overload reading as certain.
