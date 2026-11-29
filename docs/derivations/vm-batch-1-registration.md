@@ -856,6 +856,12 @@ Not changed: the sim digest compares sorted ok/FAILED lines only (adds nothing b
 - **The steps after the stop, by hand (2026-11-29, no lock contention, nothing scored).** In a scratch copy of S2's tree: `build_visualizer.sh` rc 0, every page check passing; `cargo test -p raptorpath-wasm golden` without `GOLDEN_CAPTURE`, 3 passed. `binid67_run.sh B0 S1 S2` at a scratch work path: `BINID67 PASS`, BINTEST B0 286, S1 288 passed, 0 failed. Its shas are not the references (the binary embeds the work path; only the session's `b67work` shas count). So every step of 67pre has now run once on this VM.
 - **Next:** session 0 relaunched at 08:51Z on the same pins, with a log watch plus a scheduled check every 20 min. The run is archived on the VM in `~/vmb1-in/s0-abort2/`.
 
+### Session 0, third launch (2026-11-29): DONE
+
+- `LD-ALL-SESSION0-DONE` at 11:39Z, every step passed: the locks; check on S1 and S2; the B0 gates; S1's and S2's suites (0 failures); the repeat, 30 of 30 with 0 failing runs on S1 and S2 (the sim targets twice); the S2 visualizer and golden test; `BINID67 PASS`.
+- Reference shas (registration 5.3, built at `$LD_ROOT/b67work`): B0 `8104fa027c9dea559c9ffdb0d5630117e70ffcd97a092e73700441446771be5b`, S1 `1460d9441fc4a5944e8401a58da7f87286ba671ba8a06fa720ee290ab0755b8b`, S2 `dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a`. BINTEST: B0 286, S1 288, S2 289 passed, 0 failed. (The scratch-path dry run gave the same three shas.)
+- The session-1 env is `LD_REF_MANIFEST_S1` and `LD_REF_MANIFEST_S2` under `$LD_ROOT/run`. `SESSION0.txt` and the run are copied to `~/vmb1-in/s0-done/`. Session 1 launched at 11:40Z.
+
 ### VM pre-pin checks (2026-11-27, coordinator; output on the VM in `~/vmb1-in/check.out`)
 
 Trees: git archives of S1 `507fb836ae1afa62a7cbcbb6679e0aca0ea0e712` and S2 `90a13d59eafb7b8cd3abc5782b2ac7b49d9e5b8f`. No scored row; no session envelope.
