@@ -268,3 +268,28 @@ pub fn on_gap_clamped(gap_start: u64, gap_end: u64, win_start: u64, win_end: u64
         );
     }
 }
+
+/// Coded (repair) symbols handed to the wire, per path (index = path id, the
+/// last slot takes any higher id), and the decoder's coded-only below-floor
+/// refusals. Read once at the end of a sim run (`bound_summary`).
+const BOUND_PATHS: usize = 8;
+static CODED_SENT: [AtomicU64; BOUND_PATHS] = [const { AtomicU64::new(0) }; BOUND_PATHS];
+static CODED_BELOW_FLOOR: AtomicU64 = AtomicU64::new(0);
+
+/// A wire send of `syms` on `path`: count the coded ones.
+pub fn on_wire(path: crate::scheduler::PathId, syms: &[WireSymbol]) {
+    let n = syms.iter().filter(|s| s.is_repair).count() as u64;
+    CODED_SENT[(path as usize).min(BOUND_PATHS - 1)].fetch_add(n, Relaxed);
+}
+
+/// The decoder refused a repair whose span lies wholly at or below its floor.
+pub fn on_coded_below_floor() {
+    CODED_BELOW_FLOOR.fetch_add(1, Relaxed);
+}
+
+/// `[BOUND] below_floor_coded=<n> sent=<p0>,<p1>,...`: one line, both peers of
+/// an in-process sim run share these statics.
+pub fn bound_summary() -> String {
+    let sent: Vec<String> = CODED_SENT.iter().map(|a| a.load(Relaxed).to_string()).collect();
+    format!("[BOUND] below_floor_coded={} sent={}", CODED_BELOW_FLOOR.load(Relaxed), sent.join(","))
+}

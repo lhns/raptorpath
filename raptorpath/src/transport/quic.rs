@@ -775,7 +775,7 @@ impl QuicTransport {
         //          `send_datagram` (which the owner calls; see
         //          `net::cpuprof` module docs).
         #[cfg(feature = "test-seams")]
-        if crate::test_seams::on_send(&batch.symbols, "batch") {
+        if { crate::test_seams::on_wire(path_id, &batch.symbols); crate::test_seams::on_send(&batch.symbols, "batch") } {
             return Ok(());
         }
         use crate::net::cpuprof::{timed, Seam};
@@ -813,7 +813,7 @@ impl QuicTransport {
         arena: &mut bytes::BytesMut,
     ) -> anyhow::Result<()> {
         #[cfg(feature = "test-seams")]
-        if crate::test_seams::on_send(std::slice::from_ref(sym), "single") {
+        if { crate::test_seams::on_wire(path_id, std::slice::from_ref(sym)); crate::test_seams::on_send(std::slice::from_ref(sym), "single") } {
             return Ok(());
         }
         if !crate::transport::protocol::wire_compact_active() {

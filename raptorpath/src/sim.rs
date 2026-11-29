@@ -122,6 +122,8 @@ struct NetState {
     next_port: u16,
     c2s: LinkCfg,
     s2c: LinkCfg,
+    /// Per-server link override (c2s, s2c), by the server's address.
+    per_server: BTreeMap<SocketAddr, (LinkCfg, LinkCfg)>,
     dirs: BTreeMap<(SocketAddr, SocketAddr), Dir>,
     blackout: Option<Blackout>,
 }
@@ -178,6 +180,7 @@ impl SimNet {
                 next_port: 50_000,
                 c2s,
                 s2c,
+                per_server: BTreeMap::new(),
                 dirs: BTreeMap::new(),
                 blackout,
             }),
@@ -187,6 +190,12 @@ impl SimNet {
         });
         *NET.lock().unwrap() = Some(net.clone());
         net
+    }
+
+    /// Give one server's path its own link in each direction (a slow leg).
+    /// Call before the first datagram of that path is sent.
+    pub fn set_server_link(&self, server: SocketAddr, c2s: LinkCfg, s2c: LinkCfg) {
+        self.st.lock().unwrap().per_server.insert(server, (c2s, s2c));
     }
 
     /// The trace so far, one event per line.
@@ -212,7 +221,13 @@ impl SimNet {
         self.last_virt_us.store(tus, Relaxed);
         let mut st = self.st.lock().unwrap();
         let to_server = st.servers.contains(&dst);
-        let cfg = if to_server { st.c2s.clone() } else { st.s2c.clone() };
+        let own = st.per_server.get(if to_server { &dst } else { &src });
+        let cfg = match (own, to_server) {
+            (Some((c, _)), true) => c.clone(),
+            (Some((_, s)), false) => s.clone(),
+            (None, true) => st.c2s.clone(),
+            (None, false) => st.s2c.clone(),
+        };
         // Stream key per direction: a server by its index, a client by its
         // virtual port. Never the server's real port: that is a harness
         // choice, and keying on it redrew every loss and jitter sample.
