@@ -932,3 +932,32 @@ After the batch, the scorer gets these rules plus a positive ELIGIBLE line, red-
 - **Blind clauses, as printed** (q95 > tol): c1s goodput and lag_E_srv; c1d goodput; c2 lag_E_cli and lag_E_srv; c8 lag_E_cli, lag_E_srv and inorder_delay_mean. **Lowest clause p:** c8 lag_E_cli 0.051 (x +8.97 %) and c2 goodput 0.052 (x +0.15 %), out of 22 clauses: what chance gives, recorded, not findings.
 - `resolution41d` was not computed (on the VM it is skipped by design; on the Windows host its multiprocessing fails); it waits until after the batch.
 - **Not a merge** (reading rule 7): both merges wait for session 3. Session 3 (67x, `LD_G2_FAIL67=0`) launched at 15:42Z. Session 2's run is in `~/vmb1-in/s2-done/`.
+
+### Session 3 (2026-11-29, 15:42Z to 17:52Z): every scored stage passed; guard 2 is NOT ELIGIBLE on the c8 below-floor hold
+
+All five stages ended `ok=1` with DONE, and no stage was TRUNCATED, NOT-STARTED or FAILED. There were no replacements (no `repl.log`) and no NO_DATA. The run is in `~/vmb1-in/s3-done/`, and the stage ledgers and diag logs were pulled to the coordinator's host.
+
+- **A:** 60 LIVE of 60 (S2 24, S1 24, B0 12). `AS PASS (p=1.0000)`: S2's goodput ranks above S1's in both cells (S 46.5 and 42.0 against a null mean near 78), so p = 1 is real. `A1 PASS (p=0.39353 exact; Monte Carlo 0.3010)`. `S06-FAIL-ROWS 0`. `[SUCC]` on 60 of 60.
+- **R1:** 30 LIVE. `A1-R PASS`, `R1 PASS`. Reading rule 2 is met by the ledger count: 12 of 12 S2 rows LIVE, complete, `pslot > 0`, `taper=0`. S1 taper > 0 on all 12, so it is not R1-BLIND.
+- **T:** `T PASS`. All four criteria are ok, with 20 transfers.
+- **R2:** 24 LIVE (P1, P2, P1T, P2T 6 each; LIVE DNF by the stage's design). `R2-HOLD CLEAR (not fired at this resolution)`: U and oldest_unchanged_max are identical on all 12 twin rows (U 0, max 1), so both exact p = 1. The twins' inert_sweeps are 24–78 on both arms: the `rec-evict-blocker-unresolved` signature, equal on P1T and P2T.
+- **Pool block:** REPORTED-ONLY. 18 LIVE, 0 DNF.
+- **Reading rule 3 (taper, per row from the ledgers):** every S2-family row in A, R1, R2 and the pool block has `taper=0` and `plost=0` present, and `pslot > 0`. An S2 client log prints the literal `taper=0` and `plost=0`.
+- **Reading rule 4 (below-floor): FIRED at c8, read by hand.**
+  - The scorer printed `BELOW-FLOOR-HOLD no` with `below_floor=None` on every row: a parser defect. The receiver prints `dec[... floor=N below_floor=N]`, the field reader returns `N]`, and the integer parse fails. The rule registered at 14:11Z catches this case (clear with no readings is not clear).
+  - Per-row max `below_floor` from the S2 and S1 server `[RDIAG]` lines:
+    - c2: S2 median 8 842 against 0.25 × S1's median 57 966 = 14 492, and against fill_coded 10 988 + 2 × 854 = 12 696. **Clear**; no row is over either limit.
+    - c8: S2 median 47 145 against 0.25 × S1's median 92 032 = 23 008. **FIRES on the registered 0.25 rule alone, on every row** (S2 rows 35 316–48 688). The second limit (15 914) rests on the unregistered 122 and is not needed.
+  - Fable's read: not cleared yet. The registration expected S2's below-floor arrivals near H-B's level (854 at c2, 122 at c8); they read about 10× that at c2 and about 400× at c8. A clearing read has to say what they are. A read-only diagnosis of the kept logs is running. The parser fix is on `harness67g`, red-first from the real line.
+- **Reported to the owner (OWNER-FLAG lines, as registered):**
+  - S2 against S1 cpu_cli/GB: +15.6 % at c2 (rank p 0.0001) and +20.9 % at c8 (p 0.0001).
+  - cpu_srv/GB: +8.2 % at c2 (p 0.0001) and +0.9 % at c8 (no flag).
+  - c8 in-order delay: 1 330.9 ms against 5 734.1 ms (−76.8 %, two-sided, resolution 50 % at 6 v 6).
+  - c8 goodput: 88.6 against 83.1.
+- **Guard 2: NOT ELIGIBLE today, not FAIL.** Every scored clause passed. Only the fired hold stands, pending Fable's written read.
+- **Guard 1 (§3.4):**
+  - S1's suites and repeats are green; G1, A1, A1-R and T PASS.
+  - **The §2.1 item 4 record** (found in CI; it had not been copied here):
+    - red tree `8761fc84` (CI run of `779c616d`): `config_round_trip_matches_the_table_at_every_entry_point` FAILED with exactly the four "tunnel run: `<key>`: the entry point's forced value moved: the file leaks through" lines;
+    - green tree `static-audits` `05a94a06` (CI run of `a46a3358`): 5 passed, 0 failed.
+  - **The merge follows S1's build:** `c8-gauges`, `tunnel-inorder-guard` and `c8-gauges-pfec`, each `--no-ff` with a `binid: expected-change` line. §3.4 names only the first two, but S1 also merged `c8-gauges-pfec` (the `pfec=` gauge, one of the four gauge prints its witnesses check). The merged tree is byte-identical to `vmb-s1` outside `docs/` and `tools/`, and in `tools/` too. The binid check (§5.3) is running.
