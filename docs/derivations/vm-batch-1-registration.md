@@ -871,11 +871,12 @@ Not changed: the sim digest compares sorted ok/FAILED lines only (adds nothing b
 ### Session 1, second launch (2026-11-29): REHEARSAL-DONE, and the second amendment (binary pins)
 
 - `LD-ALL-REHEARSAL-DONE` at 13:50Z. The seven builds, the identity strings, the tools-diff witness, the suite reuse (HIT on S1 and S2) and the tools tests passed (`TOOLS-MANIFEST` `1a9800b308ca47ab957c192f54471db97b04886c24df1e99aeb975b783139d22`). Every stage smoke read SMOKE-PASS:
-  - G1, G2: every smoke row LIVE, with the seat witnesses (pslot on S2, none on S1; rr = 0);
-  - A: `[SUCC]` carries `rep_p50_us` and `orig_p50_us` on 3 of 3 rows;
-  - R1: S2 pslot > 0 with taper = 0, and S1 carries the four gauge prints;
-  - T: all 16 `T67REF` lines and `T67DONE`;
-  - R2.
+  - G1: every smoke row LIVE; seat witnesses scw / plx / rlaw on S1, none on B0; rr = 0; bin_sha matches each row's seat;
+  - G2: every smoke row LIVE; pslot on S2, none on S1; rr = 0; bin_sha matches;
+  - A: every row LIVE with its precondition witnesses; `[SUCC]` carries `rep_p50_us` and `orig_p50_us` on 3 of 3 rows;
+  - R1: `window_reliable: true` on both ends of every row; S2 pslot > 0 with taper = 0; S1 carries the four gauge prints;
+  - T: one invocation per seat at auto; every endpoint log has its `resolved configuration` line; all 16 `T67REF` lines; the refusal line on B0; `T67DONE`;
+  - R2: every row LIVE; P1 taper > 0; P2 pslot > 0 with the `[SPAN]` median rr > 0; every pacer row prints the pacer echo; the twins P1T and P2T show `[ACCT]` on the client and `[ACCT-RX]` on the server in the kept log.
 - `DUMP67=0`: the `[SUCC]` line carries both close times, so no dump twins run.
 - **The second amendment: the binary pins for sessions 2 and 3** (`LD_BIN_SHA_<SEAT>`, from the rehearsal's `AMENDMENT2.txt`). B0, S1 and S2 equal session 0's binid references.
 
