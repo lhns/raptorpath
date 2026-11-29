@@ -51,14 +51,17 @@ def bins(x):
     return out
 
 
-def flat_arm(T, E, d_over):
-    """rt (d_over = P50_RT) or Z (d_over = O): before E a fraction MU / LAM delivered at d_over; after E all, behind the link excess MU (d_over - D_H)."""
+def flat_arm(T, E, d_over, credit=False):
+    """rt (d_over = P50_RT) or Z (d_over = O): before E a fraction MU / LAM delivered at d_over; after E all, behind the link excess MU (d_over - D_H).
+    credit: also count the link excess filled before the window (its whole-run worth), as b_arm counts its own."""
     h1, end = h1_of(T), RUN - TAU
     Ec = min(E, end)
     ho = np.arange(h1, Ec, DH) + DH / 2
     hp = np.arange(max(E, h1), end, DH) + DH / 2
     U = [MU * DH * np.ones(ho.size), (LAM - MU) * DH * np.ones(ho.size), LAM2 * DH * np.ones(hp.size)]
     X = [np.full(ho.size, d_over), np.full(ho.size, math.inf), D_H + np.maximum(MU * (d_over - D_H) - (MU - LAM2) * (hp - E), 0.0) / MU]
+    U.append(np.array([MU * (d_over - D_H) if credit else 0.0]))
+    X.append(np.array([d_over]))
     return np.concatenate(U), np.concatenate(X), 0.0
 
 
@@ -112,7 +115,7 @@ def b_arm(T, d, E, lag=True, credit=False):
             sx.append(D_H)
             break
     w1 = float(w5(T, d, XB, h1 - T0))
-    U += [np.asarray(sw), np.array([-RESEND * max(min(E, end) - h1, 0.0), MU * w1 if credit else 0.0])]   # 14.1 term (2); the credited fill
+    U += [np.asarray(sw), np.array([-RESEND * max(min(E, end) - h1, 0.0), MU * (w1 + O - D_H) if credit else 0.0])]   # 14.1 term (2); the credited fill (sender and link)
     X += [np.asarray(sx), np.array([0.0, O + w1])]
     return np.concatenate(U), np.concatenate(X), lagshed
 
@@ -136,11 +139,11 @@ def handed(T, E):
 _FLAT = {}
 
 
-def flat(T, E, kind):
-    if (T, E, kind) not in _FLAT:
-        U, X, _ = flat_arm(T, E, P50_RT if kind == "rt" else O)
-        _FLAT[(T, E, kind)] = read(U, X, handed(T, E))
-    return _FLAT[(T, E, kind)]
+def flat(T, E, kind, credit=False):
+    if (T, E, kind, credit) not in _FLAT:
+        U, X, _ = flat_arm(T, E, P50_RT if kind == "rt" else O, credit)
+        _FLAT[(T, E, kind, credit)] = read(U, X, handed(T, E))
+    return _FLAT[(T, E, kind, credit)]
 
 
 _B = {}
@@ -150,7 +153,7 @@ def compare(T, d, E, lag=True, base="rt", credit=False):
     if (T, d, E, lag, credit) not in _B:
         U, X, ls = b_arm(T, d, E, lag, credit)
         _B[(T, d, E, lag, credit)] = (read(U, X, handed(T, E)), ls)
-    (b, ls), r = _B[(T, d, E, lag, credit)], flat(T, E, base)
+    (b, ls), r = _B[(T, d, E, lag, credit)], flat(T, E, base, credit)
     bs, bp = max(0.05 * (1 - r["share"]), NF), 0.05 * r["p50"]
     ds, dot, dp = b["share"] - r["share"], b["ot"] - r["ot"], r["p50"] - b["p50"]
     worse = ds < -bs or dot < -bs or dp < -bp
@@ -191,11 +194,15 @@ def main():
             cr = {E: compare(T, d, E, credit=True) for E in Et}
             c_ = T - R
             t1 = c_ / (d * math.log((c_ / XB + O) / O))
+            wb = c_ / XB                                                          # the pre-onset reserve
+            ell = max(MU * wb * (XB - 1.0 / (1.0 - (LAM - LAM2) / (LAM * WIN) * wb)), 0.0)
+            A_U = (LAM * wb - ell - MU * (P50_RT - O)) / (d * MU * math.log((O + wb) / P50_RT) + RESEND)   # leading order: no drain term
+            t1 = "%.1f; leading-order U tie with rt at E = %.1f" % (t1, h1_of(T) + A_U)
             sh = spans([(E, "better" if r["ds"] > r["bs"] else "worse" if r["ds"] < -r["bs"] else "tie") for E, r in rs.items()])
             pp = spans([(E, "worse" if r["dp"] < -r["bp"] else "better" if r["dp"] > r["bp"] else "tie") for E, r in rs.items()])
             worst = min(Et, key=lambda E: rs[E]["dp"])
             e5, e20 = min(Et, key=lambda E: abs(E - 5)), min(Et, key=lambda E: abs(E - 20))
-            print("| %g | %.1f | %s | %s | %s | %s | %+.3f | %+.3f (%g) | %.0f / %.0f | %s | %s | %s / %s | %.1f |" % (
+            print("| %g | %.1f | %s | %s | %s | %s | %+.3f | %+.3f (%g) | %.0f / %.0f | %s | %s | %s / %s | %s |" % (
                 d, (T - R + XB * O) / d, spans([(E, r["w"]) for E, r in rs.items()]), spans([(E, r["w"]) for E, r in rn.items()]), sh, pp,
                 rs[Et[-1]]["dp"], rs[worst]["dp"], worst, rs[e5]["lag"], rs[e20]["lag"],
                 spans([(E, "yes" if r["dU"] > 0 else "no") for E, r in rz.items()]), spans([(E, "yes" if r["dU"] > 0 else "no") for E, r in rs.items()]),
