@@ -2741,5 +2741,147 @@ class Rev6Law(unittest.TestCase):
         self.assertEqual(batch3e.id3e({k: v for k, v in a.items() if k != "rev4"}, {k: v for k, v in b.items() if k != "rev4"}), [])
         self.assertEqual(a["_trace"], b["_trace"])
 
+
+class Rev7Law(unittest.TestCase):
+    """Revision 7' section 15.13: w = (c / xb) / max(1, y), y = delta (t_ov - R)+ S, S = ln(1 + c / (xb o)) / c in the b form (toy2.secant_odds).  Pure law, no build."""
+
+    R, O = 0.104, 0.095
+    PRESETS = (0.005, 0.01, 0.03, 0.043, 0.05, 0.078, 0.1, 0.118, 0.5, 5.0, 50.0)       # Bulk 0.005, Auto 0.5, Realtime 50, and every cell delta of 15.10-15.13
+
+    def w7(self, T=0.4, delta=50.0, x=1.24, t_ov=1.0, R=None, o=None, phi=toy2.SECANT_FLOOR):
+        return toy2.wait_limit_w7(T, self.R if R is None else R, self.O if o is None else o, delta, x, t_ov, phi)
+
+    def t1(self, T, d, x=1.24):
+        c = T - self.R
+        return c / (d * math.log1p(c / (max(1.0, x) * self.O)))
+
+    def test_secant_odds_equals_the_log1p_form_and_both_limits(self):
+        for xb in (1.0, 1.0007, 1.24, 3.0):
+            for o in (0.018, 0.095):
+                for c in (1e-9, 1e-6, 1e-3, 0.296, 1.896, 1e3, 1e6):
+                    self.assertAlmostEqual(toy2.secant_odds(c, xb, o) * c / math.log1p(c / (xb * o)), 1.0, delta=1e-6 if c < 1e-5 else 1e-11 if c < 1e2 else 1e-8)
+                self.assertEqual(toy2.secant_odds(0.0, xb, o), 0.0)                  # 0 / (xb o phi): no 0/0, no ZeroDivisionError
+                self.assertEqual(toy2.secant_odds(math.inf, xb, o), 0.0)             # 0^-0 = 1: no inf/inf
+                lim = toy2.secant_odds(1e-9, xb, o) * xb * o                          # the c -> 0+ limit is 1 / (xb o): secant = tangent on a band of no width
+                self.assertAlmostEqual(lim, 1.0, delta=1e-6)
+
+    def test_t_le_R_limit_is_zero_continuous_and_nan_free(self):
+        """15.13.2: at T <= R, w = 0.0 exactly (clause 1 expires every head there; the two clauses agree); w <= (T - R) / xb, so w -> 0 as T -> R+ with no step."""
+        for d in self.PRESETS + (1e6,):
+            for x in (0.0, 1.0, 1.3, 100.0, math.nan):
+                for t_ov in (0.0, self.R, 1.0, 1e6):
+                    for T in (0.0, 0.05, self.R - 1e-12, self.R):
+                        self.assertEqual(self.w7(T=T, delta=d, x=x, t_ov=t_ov), 0.0, (d, x, t_ov, T))
+                    prev = 0.0
+                    for h in (1e-15, 1e-12, 1e-9, 1e-6, 1e-3):
+                        T = self.R + h
+                        w = self.w7(T=T, delta=d, x=x, t_ov=t_ov)
+                        self.assertFalse(math.isnan(w))
+                        self.assertLessEqual(w, T - self.R)
+                        self.assertGreaterEqual(w, prev)                              # non-decreasing in T through the corner
+                        prev = w
+
+    def test_floor_value_does_not_reach_the_output(self):
+        for d in self.PRESETS:
+            for T in (0.0, self.R, self.R + 1e-20, self.R + 1e-16, 0.4, 2.0, math.inf):
+                for t_ov in (0.0, 0.5, 40.0):
+                    ws = {self.w7(T=T, delta=d, t_ov=t_ov, phi=p) for p in (2.0 ** -53, 2.0 ** -60, 5e-324)}
+                    self.assertEqual(len(ws), 1, (d, T, t_ov, ws))
+
+    def test_inert_at_t_inf_and_exact_at_headroom(self):
+        for d in self.PRESETS + (1e6,):
+            for x in (0.0, 1.0, 1.3, math.nan):
+                for t_ov in (0.0, 1.0, 1e6):
+                    self.assertEqual(self.w7(T=math.inf, delta=d, x=x, t_ov=t_ov), math.inf)
+        for T in (0.05, 0.4, 2.0, 1e9):
+            for x in (0.0, 0.5, 1.0):
+                self.assertEqual(self.w7(T=T, x=x, t_ov=0.0), max(T - self.R, 0.0))
+
+    def test_onset_is_one_round_after_r7s(self):
+        """15.13.3: for t_ov <= R the cap is c / xb exactly at every delta (no shed on the reading that started the clock); the onset is R + t1."""
+        for d in self.PRESETS:
+            for T in (0.4, 2.0):
+                for x in (1.0007, 1.24):
+                    c = T - self.R
+                    for t in (0.0, 0.5 * self.R, self.R):
+                        self.assertEqual(self.w7(T=T, delta=d, x=x, t_ov=t), c / max(1.0, x))
+                    on = self.R + self.t1(T, d, x)
+                    self.assertEqual(self.w7(T=T, delta=d, x=x, t_ov=on * (1 - 1e-9)), c / x)
+                    self.assertLess(self.w7(T=T, delta=d, x=x, t_ov=on * (1 + 1e-9)), c / x)
+                    self.assertLessEqual(on, (c + x * self.O) / d + self.R)              # never later than R5's onset plus the round
+
+    def test_kelly_on_the_secant_odds_and_U_break_even(self):
+        """15.13.1: f = 1 - t1 / t' (t' = t_ov - R) maximises G(f) = f / t1 + ln(1 - f) / t'; the odds 1 / t1 are U's whole-band break-even:
+        V(f) = -delta ln(1 - a f) - f c / t' is < 0 for every f in (0, 1] when t' < t1, and V(1) > 0 when t' > t1 (V convex)."""
+        for T, d, x in ((0.4, 0.05, 1.238), (2.0, 0.1, 1.238), (0.4, 50.0, 1.39), (2.0, 50.0, 1.0007)):
+            c = T - self.R
+            t1 = self.t1(T, d, x)
+            a = c / (c + x * self.O)
+            for k in (1.2, 3.0, 20.0):
+                tp = k * t1
+                f0 = 1.0 - t1 / tp
+                G = lambda f: f / t1 + math.log(1.0 - f) / tp            # noqa: E731
+                for df in (-1e-3, 1e-3):
+                    self.assertGreater(G(f0), G(f0 + df))
+                self.assertAlmostEqual(self.w7(T=T, delta=d, x=x, t_ov=tp + self.R), (c / x) * (1.0 - f0), delta=1e-12 * c)
+            V = lambda f, tp: -d * math.log(1.0 - a * f) - f * c / tp      # noqa: E731
+            self.assertTrue(all(V(i / 100.0, 0.99 * t1) < 0 for i in range(1, 101)))
+            self.assertGreater(V(1.0, 1.01 * t1), 0)
+
+    def test_continuity_within_2_percent_at_each_preset(self):
+        """CLAUDE.md gate: a +-2 % nudge of delta moves w by at most 2.05 % (SLOPE 1: past the onset w is proportional to 1 / delta), at every preset, through the
+        onset, at T in (R, inf) including T near R, and the change shrinks with the nudge (Lipschitz, no step)."""
+        for d in self.PRESETS:
+            for T in (self.R + 1e-6, 0.12, 0.4, 2.0, 1e4):
+                for x in (1.0007, 1.24, 3.0):
+                    on = self.R + self.t1(T, d, x)
+                    for t_ov in (0.5 * self.R, self.R, 0.5 * on, on, 1.001 * on, 1.01 * on, 1.1 * on, 5.0 * on, 100.0 * on):
+                        w0 = self.w7(T=T, delta=d, x=x, t_ov=t_ov)
+                        for k in (0.98, 1.02):
+                            self.assertLessEqual(abs(self.w7(T=T, delta=d * k, x=x, t_ov=t_ov) - w0) / w0, 0.0205, (d, T, x, t_ov, k))
+                        per = [abs(self.w7(T=T, delta=d * (1.0 + h), x=x, t_ov=t_ov) - w0) / w0 / h for h in (0.02, 0.002, 0.0002)]
+                        self.assertTrue(all(p <= 1.0 + 1e-6 for p in per), (d, T, t_ov, per))
+
+    def test_monotone(self):
+        for T in (0.4, 1.0, 2.0):
+            for x in (1.0, 1.24, 3.0):
+                for t_ov in (0.0, 0.01, 0.2, 1.0, 40.0):
+                    ds = [self.w7(T=T, delta=d, x=x, t_ov=t_ov) for d in (0.005, 0.03, 0.1, 0.5, 5.0, 50.0, 1e3)]
+                    self.assertTrue(all(a >= b for a, b in zip(ds, ds[1:])))
+                    xs = [self.w7(T=T, x=xx, t_ov=t_ov) for xx in (0.5, 1.0, 1.1, 1.5, 3.0)]
+                    self.assertTrue(all(a >= b for a, b in zip(xs, xs[1:])))
+        for d in self.PRESETS:
+            ts = [self.w7(delta=d, t_ov=t) for t in (0.0, 0.001, 0.01, 0.1, 0.2, 1.0, 10.0, 100.0)]
+            self.assertTrue(all(a >= b for a, b in zip(ts, ts[1:])))
+            Ts = [self.w7(T=T, delta=d, t_ov=2.0) for T in (0.0, self.R, 0.105, 0.2, 0.4, 1.0, 2.0, 5.0, math.inf)]
+            self.assertTrue(all(a <= b for a, b in zip(Ts, Ts[1:])))
+
+    def test_the_cl_false_episode_stays_before_the_onset(self):
+        """15.13.3: the one false episode seen (CL, T = 2, 14 ms, delta 50) reads y <= 1 under R7' (R5: 0.35; R7 of 15.11: 1.66).  CL inputs of 15.8."""
+        R, o, x = 0.0176, 0.018, 1.0007
+        self.assertEqual(self.w7(T=2.0, delta=50.0, x=x, t_ov=0.014, R=R, o=o), (2.0 - R) / x)
+
+    def test_branch_free(self):
+        import inspect
+        for fn in (toy2.wait_limit_w7, toy2.secant_odds):
+            body = inspect.getsource(fn).split('"""')[2]
+            for bad in ("isinf", "isfinite", "if ", "else", "while", "==", "<", ">"):
+                self.assertNotIn(bad, body)
+
+    def test_the_predictor_evaluates_this_law(self):
+        """rev7_fluid's vectorised R7' (the law rev5_hedge steps) is wait_limit_w7: the tables of 15.13.4 read the tested law."""
+        import numpy as np
+        import rev7_fluid
+        w = rev7_fluid.np_law("r7p")
+        for T in (0.0, 0.104, 0.4, 2.0, math.inf):
+            for d in (0.01, 0.05, 0.1, 50.0):
+                ts = np.array([0.0, 0.05, 0.104, 0.5, 4.0, 15.2, 40.0])
+                for x in (1.0, 1.238, 1.5):
+                    got = w(T, d, np.full(ts.size, x), ts)
+                    want = [toy2.wait_limit_w7(T, rev7_fluid.R, rev7_fluid.O, d, x, t) for t in ts]
+                    for g, v in zip(got, want):
+                        self.assertTrue(g == v or abs(g - v) <= 1e-12 * v, (T, d, x, g, v))
+
+
 if __name__ == "__main__":
     unittest.main()

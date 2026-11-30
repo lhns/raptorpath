@@ -366,6 +366,29 @@ def wait_limit_w6(T, R, o, delta, x, t_ov):
     return (c / xb) / (1.0 + max(delta * t_ov - (c + xb * o), 0.0) / (xb * o))
 
 
+SECANT_FLOOR = 2.0 ** -53      # 15.13.2: any value in (0, 2^-53] gives the same output bit for bit; it binds only where 1 - b is exactly 0, where the numerator is exactly 0
+                               # (it divides the numerator alone, so 0 / phi = 0 even at the least subnormal phi)
+
+
+def secant_odds(c, xb, o, phi=SECANT_FLOOR):
+    """Revision 7' section 15.13.1: the secant slope of U's delay gain over the band, S = ln(1 + c / (xb o)) / c = 1 / (xb L(d1, o)), L the logarithmic mean.
+    Written in b = xb o / (c + xb o) so that both corners are arithmetic: c = 0 gives b = 1, ln(1^-1) = 0 and 0 / (xb o phi) = 0.0 (the limit is 1 / (xb o);
+    w = 0 there either way); c = inf gives b = 0, 0^-0 = 1, ln 1 = 0 and S = 0.0.  No 0/0, no inf/inf, no comparison.  Relative error about eps / (b ln(1/b)):
+    1e-11 at c = 1e-6 s or 1e6 s; below c ~ 1e-15 s it reads 0 (w is then below 1e-15 s whatever S is)."""
+    b = xb * o / (c + xb * o)
+    return math.log(b ** -b) / max(1.0 - b, phi) / (xb * o)
+
+
+def wait_limit_w7(T, R, o, delta, x, t_ov, phi=SECANT_FLOOR):
+    """Revision 7' section 15.13 (not wired into a build): w [s] = (c / xb) / max(1, y), y = delta (t_ov - R)+ S, the Kelly fraction on the secant odds S
+    (U's whole-band break-even, 15.13.1), applied to the overload age the estimator has evidenced (one round R after the clock started, 15.13.3).
+    Onset t_ov = R + t1, t1 = c / (delta ln(1 + c / (xb o))).  T <= R: c = 0 and w = 0.0; T = inf: S = 0.0 and w = inf; t_ov <= R: w = c / xb exactly."""
+    c = max(T - R, 0.0)
+    xb = max(1.0, x)
+    y = delta * max(t_ov - R, 0.0) * secant_odds(c, xb, o, phi)
+    return (c / xb) / max(1.0, y)
+
+
 WAIT_LIMIT_LAWS = {"rev4b": wait_limit_w, "rev5": wait_limit_w5, "rev6": wait_limit_w6}     # the cap w of builds B', B'', B''' (13.3, 14.3, 15.2); a build selector, not a dial
 
 
