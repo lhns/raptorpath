@@ -988,7 +988,12 @@ Such a FAIL does not reopen F2, which §16 decided by its registered rule. F1 st
 1. **Branch `perf-knobs`** (BASE-P): CI green; with every knob unset, its decision traces equal `main`'s on the host sims.
 2. **Branch `gate-step2`:** the merge, then in CI: `cargo check --all-targets`, the release lib, `gates`, `hoff_gate_tests`, `sim_determinism`; `git merge-tree` re-checked; the `perf.rs` identity with `perf-knobs`.
 3. **Arm-off identity on the merged tree.** With the gate off and the default controller, `gate-step2` must give `main`'s decision traces byte for byte on the host sims (the `sim_cross_os` traces, as in 80e9e945's check). A clean textual merge does not show this.
-4. **`congestion_state()` source read:** confirm that no CAND code path calls quinn's `congestion_state()` under either arm, cited by file and line.
+4. **`congestion_state()` source read (done 2026-12-01 on `43a70ae8`):**
+   - The gate never calls it.
+   - Its only runtime caller is the `[QCC]` gauge, `io_owner.rs:1655–1657`. The call runs only on a pending DIAG request (`qcc_req`) and is timed (`qcns`).
+   - Its other callers are in `cc_sim.rs`, which is `#[cfg(test)]` (`transport/mod.rs:11`).
+   - The gate's cwnd comes from the published path stats (`io_owner.rs:1648`).
+   - Under `RWM_DIAG`, G and R4 pay that gauge's lock (about 212 reads per row); main has no such call. Stage K's R4 carries it too.
 5. **The plan-69 harness** on `launch68w` + `a31d72ea`:
    - stage G with the seats rebound (plan 67g's pattern);
    - stages K, A, RT, L and P as tables, with the witnesses above;
