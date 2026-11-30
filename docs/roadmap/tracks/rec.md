@@ -61,6 +61,7 @@ flowchart TB
     rec_realtime_delay_recheck["✔ Realtime delay re-<br/>check"]
     rec_mixed_rho_stall>"⚠ Mixed retention<br/>settings stall a<br/>transfer"]
     rec_shed_d_defects>"⚠ Give-up deadline D<br/>defects on main"]
+    rec_defect_shedh_frozen>"⚠ Receiver hold clamp<br/>runs as a constant"]
     rec_realtime_srv_lag_lean["⏸ Possible extra<br/>server delay after fix"]
     rec_framing_followups["○ Framing fix<br/>leftovers"]
     rec_w0_leg_question["⛔ Which path carries<br/>retransmissions"]
@@ -125,14 +126,14 @@ flowchart TB
     rec_s64_delay_lean ~~~ rec_realtime_delay_recheck
     rec_s64_delay_lean ~~~ rec_mixed_rho_stall
     rec_s64_delay_lean ~~~ rec_shed_d_defects
-    rec_realtime_delay_recheck ~~~ rec_realtime_srv_lag_lean
-    rec_mixed_rho_stall ~~~ rec_framing_followups
-    rec_shed_d_defects ~~~ rec_w0_leg_question
+    rec_realtime_delay_recheck ~~~ rec_defect_shedh_frozen
+    rec_mixed_rho_stall ~~~ rec_realtime_srv_lag_lean
+    rec_shed_d_defects ~~~ rec_framing_followups
+    rec_defect_shedh_frozen ~~~ rec_w0_leg_question
     rec_realtime_srv_lag_lean ~~~ rec_leverb_guard
     rec_framing_followups ~~~ rec_fix_perleg_clock_n1
-    rec_w0_leg_question ~~~ rec_fix_perleg_clock_n1
-    rec_leverb_guard ~~~ rec_recovery_timeouts
-    rec_fix_perleg_clock_n1 ~~~ rec_fix_refresh_clock
+    rec_w0_leg_question ~~~ rec_recovery_timeouts
+    rec_leverb_guard ~~~ rec_fix_refresh_clock
     rec_fix_perleg_clock_n1 ~~~ rec_fix_nack_throttle
     rec_recovery_timeouts ~~~ rec_retx_behind_source
     rec_fix_refresh_clock ~~~ rec_evict_blocker_unresolved
@@ -189,7 +190,7 @@ flowchart TB
     class rec_rwm_phase_c mixed
     class rec_recov_sp,rec_dispersion_est,rec_realtime_srv_lag_lean,rec_leverb_guard parked
     class rec_gap_horizon waiting
-    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_mixed_rho_stall,rec_shed_d_defects,rec_evict_blocker_unresolved finding
+    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_mixed_rho_stall,rec_shed_d_defects,rec_defect_shedh_frozen,rec_evict_blocker_unresolved finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
     class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source next
     class rec_w0_leg_question,rec_recovery_timeouts,rec_fix_refresh_clock,rec_adr84_guard blocked
@@ -265,6 +266,7 @@ flowchart TB
 | `rec-seqclass-law` | Sequential-classification repair law (§16.80) | law | no-cargo | done | unrated | 2026-09-06 | 2026-09-07 |  |  |  |  | commit 67a090b4; commit 971bda19; commit 6edf0c60; paper §16.80 |
 | `rec-mixed-rho-stall` | Mixed retention settings stall a transfer | defect-verdict | host-cargo | in-progress | unrated | 2026-11-20 |  |  |  |  |  | raptorpath/tests/sim_mixed_rho.rs |
 | `rec-adr84-guard` | Merge guard for the ADR-0084 sender side | research | vm | blocked | unrated | 2026-11-21 |  | meas-vm-batch-1, model-adr84-sender-first, model-floor-hold |  |  |  | docs/derivations/adr84-guard-registration.md (branch adr84-guard-registration); docs/derivations/adr84-engine-brief.md |
+| `rec-defect-shedh-frozen` | Receiver hold clamp runs as a constant | defect-verdict | no-cargo | next | unrated | 2026-11-30 |  |  |  |  | 60 ms at c2, 200 ms at c8 on every batch 1 row | docs/l1-raw/vmb1/slowleg-measure.md section 2; raptorpath/src/net/shed.rs (shed_recv_hold, SHEDH gauge) |
 | `rec-shed-d-defects` | Give-up deadline D defects on main | defect-verdict | host-cargo | next | unrated | 2026-11-22 |  |  |  |  |  | docs/derivations/tail-and-hold.md par. 3.2 (branch tail-fix-derivation); raptorpath/src/net/emit_source.rs:631; raptorpath/src/net/shed.rs:31 |
 
 ### Details per node
@@ -335,6 +337,7 @@ flowchart TB
 | `rec-seqclass-law` | Sequential-classification repair law (§16.80) | R4's c1 firing RESOLVED by a pre-stated prediction |  | The repair decision was written as one sequential test whose corner is a theorem with a bounded value; its two levers were specified as predictions and never built. | Split 2026-11-20 from meas-attribution-audit. Three parallel plans (session record 2026-09-06) led to it. |  |  |  |  |
 | `rec-mixed-rho-stall` | Mixed retention settings stall a transfer |  |  | A sender that may drop late data talking to a receiver that never skips a missing packet stalls almost at once (ack 49 of 12 147 in the simulation); matched settings finish. | Found by the ADR-0084 amendment worker on main code; each end reads its own setting today. The floor message of ADR-0084 resolves it; the test is un-ignored at the floor step. The reverse pairing (a sender that keeps data, a receiver that may skip) is specified by the rho-step-sites derivation. 2026-11-21 (ADR-0084 Amendment 3): the forward pairing goes green at the ADR-0084 floor step; the reverse pairing (rho = 1 sender, rho < 1 receiver) stays red until the release-rule build, because the receiver keeps its old arm. |  |  |  |  |
 | `rec-adr84-guard` | Merge guard for the ADR-0084 sender side |  |  | The test the sender-side give-up change must pass before it merges: the usual settings behave exactly as before, and at the low-latency setting each new part is shown to have actually run. | Pre-registration draft on branch adr84-guard-registration (11b7edb6), about 11 to 17 h in five VM sessions after batch 1. 2026-11-22 Fable review of the full text: not ready; revision round with its author: an age-gate witness (visit count printed, age refusals required at Auto or AGE-GATE-INERT finding), power sized for the floor-only cells (predicted verdict and floor-pass counts, rehearsal power check, pooled per-row floor-pass rule), last-copy identity at the last tick if counters can split, the admitted-verdict count renamed apart from the hold H, row precedence fixed (outcome labels above infra voids), the batch-1 harness rules adopted by name and harness84 derived from the merged harness67c, the exhaust rule made consistent (XL-NOT-EXHAUSTED precondition, XE-NOT-EXHAUSTED holds the merge), the pause witness at XE one rule, B84 outside the minimum in floor-only cells. Coordinator decision: the lost-tail sim gate T1 must assert its tail verdict was admitted; the pre-spent-allowance variant stays the L-TAIL record until the release-rule build. Owner items parked as defaults: W = 10 s with the max, one guard on the head with bisection seats, L-TAIL as an interim. Owner 2026-11-22: one guard on the whole head with pre-pinned bisection seats confirmed. Owner 2026-11-22: the lost-tail limit (L-TAIL) is NOT accepted as an interim: fix first. The sender build and this guard are on hold until the fix is chosen (node model-tail-and-hold). Revision rounds 1 and 2 done (a727535a): age-gate gauge, power resized (300 MB, 45 s window in the floor-only cells), V_adm rename, precedence with a timing-witness exception, batch-1 rules adopted, exhaust rule consistent, T1 a liveness gate that records the closing writer. Correction: the stage-1 offline-simulation finding that the floor overtakes its copy was a simulation artefact (copies and floors drew independent jitter on a FIFO path), not an engine risk. Owner 2026-11-23: ADR-0084 itself is under owner review (rejected as it stands); this guard and the sender build stay on hold. 2026-11-27: harness67c (plan 67 round 3, tools only) merged to main, so the BASE of VM batch 1 is main; seats vmb-s1 0069b792 and vmb-s2 1b27a1b6 re-merged on main (CI green), to merge main again. Still owed before launch: the S2 repeat command check, T2 red on S1, pacer seats (4ee1df9b on S1 and S2), Amendment 2 regenerated and reviewed, the owner word on Ceph (P0) and on the repair-slot merge after the ADR-0084 review. |  |  |  |  |
+| `rec-defect-shedh-frozen` | Receiver hold clamp runs as a constant | On every row, hold = 4 x the receiver QCLK SRTT exactly, and the fractions are all-or-nothing. | 60 ms at c2, 200 ms at c8 on every batch 1 row | First report of the receiver in-order hold bind fraction (VM batch 1, stages A and R1): the clamp input is frozen, because the receiver takes the largest path SRTT seen by a sender that sends almost nothing, so the hold is 60 ms (the floor) at c2 and 200 ms (an unmeasured 50 ms default times 4) at c8 on every row. The dial branch never ran (shedding is off at rho = 1) and the hold has no effect at rho = 1. A law measured pinned over its range: needs a ledger verdict. | MEASUREMENT DISCIPLINE 18 finding. Only stages A and R1 carry SHEDH lines; G1, G2, R2, pool and T cannot be reported. The 60/300/4 constants still have no provenance. |  |  |  |  |
 | `rec-shed-d-defects` | Give-up deadline D defects on main |  |  | Three faults in how the engine sets the age before a lost packet may be given up: on two paths it follows whichever path currently looks lossiest, so it jumps between the fast and slow path; before the first round-trip sample it uses a 50 ms placeholder; and it is only refreshed when new data is sent, so it freezes during the end of a transfer. | Found 2026-11-22 by the tail-and-hold derivation. The paper (par. 5.6) says D uses the largest RTprop over live paths, 0 before the first sample; main reads min(b,2) times the EWMA RTT of the highest-loss path (ties to the last maximum), seeded at 50 ms, refreshed only on source sends. Bounding tests owed now: an absolute ratio bound at two paths with the fast leg lossier, d_is_zero_before_the_first_sample, and a refresh-during-tail test. The fix (largest RTprop over live paths) is a precondition of option (c) at two paths. Separately, D from the smoothed RTT rather than RTprop decides whether the age half of the verdict can refuse at all at Auto (open; model-tail-and-hold). 2026-11-22 bounding tests merged (tests only, binid unchanged, CI runs all three): d_input_is_the_lossiest_path_not_the_largest_rtprop (5/25 ms legs, fast leg lossier: engine D 5 ms against paper 25 ms, ratio 0.2), d_uses_the_seed_before_the_first_sample (D = 25 ms at Realtime where the paper says 0; rename on fix), sim test d_is_frozen_while_no_source_is_sent (D stays 13 ms while the EWMA RTT rises from 211 to 928 ms in the tail). The fix itself is not built. Docs from tail-fix-derivation merged to main 2026-11-27. |  |  |  |  |
 
 ### Folded items per node
