@@ -769,7 +769,7 @@ Both run after VM batch 1 (Fable's order). Before the rehearsal: the unfiltered 
 | # | registered statistic | value (median [row range]) | verdict |
 |---|---|---|---|
 | 1 | W-phase median `qbw` (t ≥ 10 s): CAND ≥ 3× BASE per cell and arm, and ≥ 0.5× the lead-in median | CAND 0.95–1.09× link against BASE 0.04–0.20×. The weakest pair is W4: CAND 12.6 against BASE 2.5 MB/s, 5.1×. CAND's frame-phase median over its own lead-in (t < 5 s) is 0.98–1.04. The scorer does not print the lead-in clause; it comes from `split.py`. | **held** |
-| 2 | R4 p99 and max fall on every W cell (CAND < BASE), and CAND-R4 p99 ≤ 1.5× BASE-GATE p99 | R4 p99 BASE → CAND: W1 171 → 243 ms, W2 252 → 157, W4 147 → 132. Rows overlap on every cell (W1 143–285 against 163–252). CAND-R4 / BASE-GATE p99 = 5.2×, 3.7×, 2.4×. | **failed** |
+| 2 | R4 p99 and max fall on every W cell (CAND < BASE), and CAND-R4 p99 ≤ 1.5× BASE-GATE p99 | R4 p99 BASE → CAND: W1 171 → 243 ms, W2 252 → 157, W4 147 → 132; max 209 → 257, 297 → 166, 185 → 141. Rows overlap on every cell (W1 143–285 against 163–252). CAND-R4 / BASE-GATE p99 = 5.2×, 3.7×, 2.4×. | **failed** |
 | 3a | CAND-GATE `beta_max` ≥ 3× BASE-GATE's, per cell | 2 458 / 2 503 = 0.98×, 2 852 / 2 822 = 1.01×, 3 498 / 2 280 = 1.53× | **failed** |
 | 3b | closed share of turns well below BASE-GATE's | No gauge is named. Scorer `hand_bind` median: CAND 0.000 on every cell against BASE 0.010 / 0.038 / 0.035. Whole-run closed turns over all turns: about 0.04 on both seats. | below on the median; not "well below" on the turn share. Reported both ways, no verdict picked |
 | 3c | CAND-GATE p99 within ±25 % of CAND-R4's | 46 / 243 = 0.19, 43 / 157 = 0.27, 43 / 132 = 0.32 | **failed** (the gate is shorter) |
@@ -783,7 +783,7 @@ Both run after VM batch 1 (Fable's order). Before the rehearsal: the unfiltered 
 
 ### 15.2 Defect finding (post-data): the registered delay and `beta_max` readouts are set outside the frame phase
 
-The scorer's delay quantiles are over the whole run, and `beta_max` is over every window, cold start included. On the W cells the run opens with a 5 s saturating lead-in. These readouts are set there, not in the frame phase the predictions are about (MEASUREMENT DISCIPLINE 1 and 18: the readout measured something other than the mechanism under test). Read from `post/split.out` and `post/tmax.out` (cut at t = 10 s, the window `qbw_after` uses):
+The scorer's delay quantiles are over the whole run, and `beta_max` is over every window, cold start included. On the W cells the run opens with a 5 s saturating lead-in. These readouts are set there, not in the frame phase the predictions are about This is an observation `OUTSIDE THE PRE-REGISTERED SET`, with no verdict. Burst-phase delay is `NEEDS-MORE-<frame-phase delay readout>`. Read from `post/split.out` and `post/tmax.out` (cut at t = 10 s, the window `qbw_after` uses):
 
 - **The delay tail is the lead-in.**
   - Every CAND-R4 delay tick over 100 ms lies at t ≤ 7.3 s. The same holds on BASE-R4, except the W2 rows and XW4 r2, which also have ticks to 26–35 s.
@@ -802,7 +802,7 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
   - About 104 ticks per row, so p99 is the second-largest tick, and the values are quantised (25.0, 33.8 and 37.5 recur).
   - W2 separates: R4 falls with the fix (max 112–305 → 34–38 ms, frame B p95 max 119–245 → 30–46). W1 and W4 overlap, so they give no direction.
   - In the frame phase CAND-GATE and CAND-R4 are about equal (W2 +11 %, W4 +3 % on medians; W1 37.5 against 25.0, both tick-quantised).
-- **The headline, re-read.** On the fixed controller the gate's 5× shorter whole-run tail is the lead-in, where it binds on 4 % of turns and holds B near 200 datagrams against 1 000–2 400. During the bursts it barely acts. So §14.1's "corrected to on the collapsed controller" case is the one the frame phase supports. This conflicts with a read that keeps "the gate gives the shortest bursty tail" on the whole-run numbers.
+- **The headline, re-read.** On the fixed controller the gate's 5× shorter whole-run tail is the lead-in, where it binds on 4 % of turns and holds B near 200 datagrams against 1 000–2 400. During the bursts it barely acts: on CAND the gate's own frame-phase witness is not met (refusals per frame 0.043 against ≥ 0.5 at k = 20, below), so no burst-phase gate effect is witnessed (MEASUREMENT DISCIPLINE 1). The frame-phase delay null alone would not carry that, at n = 3 and 4 Hz ticks. So §14.1's "corrected to on the collapsed controller" case is the one the frame phase supports. This conflicts with a read that keeps "the gate gives the shortest bursty tail" on the whole-run numbers.
 - **68t, re-read the same way** (`post/split68t.out`; reported, §13 not edited). Most 68t W tails also sit in t < 10 s:
   - BASE: lead-in 109–338 ms against frames 30–62;
   - R4: lead-in 95–291 ms against frames 37.5–58.
@@ -825,11 +825,11 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
   - CAND-GATE 0.037 / 0.043 / 0.105 against 4.565 / 4.718 / 5.140;
   - BASE-GATE 0.249 / 0.955 / 1.522 against 5.151 / 5.999 / 6.263.
 - The BW cell's own condition (frames with a refusal ≥ 0.5 at k = 20) is not met on CAND W2 (0.043), and is met on BASE W2.
-- No other line of the report changes.
+- Against the recorded `rep68u/score.txt`, only the `refusals/frame` lines change, plus the way the `qcc` dict prints on all 36 ROW68 lines (key order and quoting from the raw re-read; same numbers). `score-fixed.txt` needs the raw dir (`report <ld.log> <diag-ld>`); without it the new field prints `-`.
 
-### 15.3 What it means
+### 15.3 What it means (the frame-phase numbers here are post-data)
 
 - **§12.1:** confirmed. Per-packet marking executes and holds b̂ (1.04× link against 0.04–0.19×). Its scope note stands.
 - **Hand-off gate:** on the fixed controller these frames (10–40 datagrams per 33 ms) sit below β, and the gate closes on 0.1–0.5 % of frame-phase turns. Its measured value here is the saturating lead-in (delay 30–83 ms against R4's 99–383 ms), at about 1.2 % goodput on both seats. The cell does not show a burst-phase benefit.
 - **The W cell:** the cell needs a delay readout restricted to the frame phase before it scores bursts. `beta_max` needs the same cut. Until then its whole-run tail is a lead-in reading.
-- **Gate Revision 5:** `ack_bind` on CAND reads 0.536 / 0.538 / 0.678 over the whole run (scorer mean) and 0.23–0.56 / 0.51–0.56 / 0.72–0.76 in the frame phase. BASE reads 0.91–1.00. This is lower than on the collapsed window but far above `sender-queue-law.md`'s ≤ 0.05 for app-limited bursts. So that prediction is refuted on these cells, and the cap would still bind on about half the burst turns. Whether a binding cap closes the gate (cap < B) is not read here.
+- **Gate Revision 5:** `ack_bind` on CAND reads 0.536 / 0.538 / 0.678 over the whole run (scorer mean) and 0.23–0.56 / 0.51–0.56 / 0.72–0.76 in the frame phase. BASE reads 0.91–1.00. This is lower than on the collapsed window but far above `sender-queue-law.md`'s ≤ 0.05 for app-limited bursts. That prediction had no registered refuter; it reads far above it here, and the cap would still bind on about half the burst turns. Whether a binding cap closes the gate (cap < B) is not read here.
