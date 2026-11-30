@@ -873,16 +873,23 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 
 | seat | tree | identity |
 |---|---|---|
-| **BASE** | `main` at launch, after the perf client's default-off offered-load knobs (`RWM_PERF_RATE_MBIT`, `RWM_PERF_BURST`; branch `perf-knobs`, from `269c11fe`, `9b3b30b3`, `05e758c9`) are merged. Without them the paced and low-rate cells cannot run on BASE (plan 68's LR and PC were unbuilt for this reason). The engine is otherwise unmodified main | rebuilt on the VM by 69a; sha recorded |
-| **CAND** | branch `gate-step2`: `handoff-gate` `43a70ae8` (the gate, the `bbr_rs` app-limited fix `d3697f66`, F3, `owner_timer_idle`) merged with the same `main` (`git merge-tree` clean). `git diff main gate-step2 -- raptorpath/src` lists only `handoff-gate`'s files | rebuilt by 69a; sha recorded; 69b runs both 69a shas (`LD_BIN_CONTROL` pattern), no rebuild |
+| **BASE** | unmodified `main` at launch | rebuilt on the VM by 69a; sha recorded |
+| **BASE-P** | branch `perf-knobs`: the same `main` plus the perf client's default-off offered-load knobs only (`RWM_PERF_RATE_MBIT`, `RWM_PERF_BURST`; cherry-picks of `269c11fe`, `9b3b30b3`, `05e758c9`). **Never merges**: VM batch 1's pattern (`vmb-p1` / `vmb-p2`, the pacer on S1 and S2 for stage R2 only). The pacer reached main in `4ee1df9b` and was lost in the `6d2e379b` squash; batch 1 then kept it off main. `git diff main perf-knobs -- raptorpath/src` lists `perf.rs`, `gates.rs`, `gates/tests.rs` only | rebuilt by 69b; sha recorded. Stages L and P only (no BASE without it can offer a paced or low-rate load) |
+| **CAND** | branch `gate-step2`: `handoff-gate` `43a70ae8` (the gate, the `bbr_rs` app-limited fix `d3697f66`, F3, `owner_timer_idle`) merged with the same `main` (`git merge-tree` clean before `perf-knobs`; re-checked after it). `git diff main gate-step2 -- raptorpath/src` lists only `handoff-gate`'s files, and **`git diff perf-knobs gate-step2 -- raptorpath/src/perf.rs` is empty**, so L and P compare one load source | rebuilt by 69a; sha recorded; 69b runs 69a's CAND and BASE shas (`LD_BIN_CONTROL` pattern) and builds BASE-P |
 
 | arm | seat | env beyond the stage's own | role |
 |---|---|---|---|
-| **B** | BASE | none (quinn's BBR) | baseline, scored |
+| **B** | BASE (BASE-P in L and P) | none (quinn's BBR) | baseline, scored |
 | **G** | CAND | `RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1` | candidate, scored |
 | **R4** | CAND | `RWM_QUIC_CC=bbr_rs` (gate off) | stage K only, reported |
 
-- **`RWM_DIAG=1` on every row of every arm** (plan 41d's base env).
+- **Controller witnesses (`VOID-WITNESS` otherwise):**
+  - every G and R4 row echoes `bbr_rs` ("burst-robust BBR" on the client);
+  - every B row echoes quinn's BBR;
+  - every G row echoes `gate=on`; every B and R4 row has no `gate=on`.
+  - `RWM_HOFF_GATE` joins the battery's `env -u` scrub list (it is not on it today, `loopdiag_battery.sh:678`), so no launch env leaks the arm onto B.
+
+- **`RWM_GEN=0 RWM_DIAG=1` on every row of every arm** (the battery's base env, `loopdiag_battery.sh:604`), plus plan 41d's `RWM_RTOBS=1 RWM_RDIAG=1`.
   - G's hand-off counters (`HoffCounters`) run whenever the gate is on (`io_owner.rs:447`: `diag || hoff_gate`). Their cost is part of the gate as shipped, so it belongs in the clause.
   - The `[HOFF]` line is DIAG-only: one `report()` per 250 ms tick. Its cost is not measured; predicted ≤ 0.5 % (labelled).
   - R4 under DIAG carries the counters and the line without the gate. So stage K's G/R4 isolates the gate's decision and timer, and R4/B is `bbr_rs` plus the gauges.
@@ -896,13 +903,13 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 
 | stage | cells | arms, rows | role and witnesses |
 |---|---|---|---|
-| **G** | plan 41d exactly: c1s and c1d at guard size, c2 and c8 at 600 MB, Bulk, `--window-reliable`, its order, seeds and relabelling | B, G: 96 | **scored**: clause set v2, rank-minp, one-sided, N_PERM 10 000, seed 4141, PASS iff p > 0.05. Witness on every G row: `gate=on` echoed; on c2 and c8 `hand_bind` > 0 (`VOID-INERT` otherwise) |
-| **K** | c2 and c8 Bulk at 600 MB, after G | B, G, R4 interleaved per group: 4 + 4 + 4 per cell = 24 | reported: in-session G/R4 and R4/B (68v found the CPU cost only cross-session). Its own interleave, so no block confound with G |
+| **G** | plan 41d exactly: c1s and c1d at guard size, c2 and c8 at 600 MB, Bulk, `--window-reliable`, its order, seeds and relabelling | B, G: 96 | **scored**: clause set v2, rank-minp, one-sided, N_PERM 10 000, seed 4141, PASS iff p > 0.05. Witnesses: the controller witnesses (§17.1); on c2 and c8 G rows `hand_bind` > 0 (`VOID-INERT` otherwise). G's B arm is the same-session no-gate price of `bbr_rs` plus the gate, at n = 12 |
 
-**Session 69b (reported only; the 69a binaries).**
+**Session 69b (reported only; the 69a binaries, BASE-P built).**
 
 | stage | cells | arms, rows | role and witnesses |
 |---|---|---|---|
+| **K** | c2 and c8 Bulk at 600 MB | B, G, R4 interleaved per group: 6 + 6 + 6 per cell = 36 | reported: separates `bbr_rs` from the gate (G/R4, R4/B) in its own interleave, so no block confound with another stage |
 | **A** | c2 and c8 Auto at 600 MB | B, G: 6 + 6 per cell = 24 | `cod` > 0 on B (`VOID-NOREPAIR`); `hand_bind` > 0 on G (`VOID-INERT`) |
 | **RT** | c2 Realtime at 100 MB, ρ = 1 (`window_reliable: true` on both ends, plan 64's stage R pattern) | B, G: 24 | delay and repair |
 | **L** | 68r's LR (Realtime ρ = 1, about 36 datagrams/s) | B, G: 12 | the β < 1 handling: G's repairs per source within B's row range ± A/A, and B max ≤ 2 on G. Not against the rate law's r: 68r read about 2.5 % repair against r ≈ 0.45 on every arm, BASE included (`rate-defect-lowrate-cancel`, open), which the gate does not own |
@@ -912,13 +919,11 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 - ρ < 1 is not run (Q-S11).
 - The scorer fix `s68fix68u` `a31d72ea` is merged into the harness.
 
-**Budget.**
-- The registered worst case is computed by the harness: `plan69.py budget`, every row at its timeout, plus builds and tests.
-- Each session must fit `LD_HARD` = launch + 4 h, less 600 s slack.
-- From the harness constants:
-  - 69a: about 5 000 s (41d) + 24 × 215 s + builds and tests ≈ 3.3 h;
-  - 69b: about 24 × 215 + 24 × 165 + 24 × 90 s + tests ≈ 3.3 h.
-- If `plan69.py budget` exceeds the limit, the stage row counts are cut before launch by a registered amendment, never during a session.
+**Budget (one basis: plan 67's, measured durations plus a registered allowance).**
+- Plan 67's registered 67g budget was 10 000 s for two 41d stages against LD_HARD = launch + 3 h. They ran 52 and 49 min (`docs/l1-raw/vmb1/launch2.out`). 600 MB Bulk rows run about 65 s in plans 68–68v; paced 60 s rows about 75 s.
+- **69a:** two builds about 20 min, tools tests about 8 min, the rehearsal-style smoke about 5 min, stage G about 52 min plus one replacement run (≤ 4 slots, about 10 min). About 1.6 h; registered worst case 10 000 s (67g's figure); `LD_HARD` = launch + 3 h.
+- **69b:** one build (BASE-P) about 10 min, tests about 8 min; K 36 × 65 s, A 24 × 65 s, RT 24 × 30 s, L and P 24 × 75 s. About 1.9 h; registered worst case 12 600 s; `LD_HARD` = launch + 4 h.
+- Both sit under the owner's 5 h cap. `plan69.py budget` holds these figures, and `loopdiag_run_all.sh` refuses a launch with less time left (plan 67's rule). Plan 67's truncation rules apply: a stage with under 1 800 s left is not started, and a cut stage is scored at the n it reached and reads no PASS.
 
 ### 17.3 Predictions (registered now)
 
@@ -932,7 +937,7 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 | c1d | goodput | 0.98–1.06 | unchanged from §4 |
 | c2 | goodput; cpu_cli/GB; cpu_srv/GB; inorder_delay_mean | 0.985–1.005; 1.04–1.12; 1.05–1.15; 0.08–0.20 | plan 68 within-session +7 % / +11 %, 344 → 41 ms; 68v found no saving |
 | c8 | goodput; cpu_cli/GB; cpu_srv/GB; inorder_delay_mean | 1.03–1.15; 1.03–1.12; 0.80–0.95; 0.01–0.06 | plan 68: +10.1 %, +7 %, −16 %, 4.23 → 0.12 s |
-| all | lag_E_cli, lag_E_srv | no band | no gate row has read them; the label prediction does not rest on them |
+| all | lag_E_cli, lag_E_srv | no band | `lag_E` is the main runtime's scheduling lag (`[LAG]` p99 − min, `threadpd_parse.lag_E`), printed only under `RWM_RTOBS`. No gate row has run with it (68–68v rows read `cli_lag_E` null), so there is no reading to band from. Both trees print `[LAG]` under `RWM_RTOBS` (`main.rs:235`). Direction, labelled: the owner's 1 ms timer adds wakes, so `lag_E_cli` may rise. The label prediction does not rest on these clauses |
 
 - **Label: FAIL, P(PASS) ≤ 0.05.**
   - c2 `cpu_cli/GB` reads +4 to +12 % against a BASE resolution of q95 |x| ≈ 0.016 at n = 12 (s54's guard sheet), so it is flagged with near certainty.
@@ -941,7 +946,8 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 - **Stage K, reported:** G/R4 cpu_cli/GB 1.04–1.10 on c2 and c8 (plan 68: +8.4 % and +6.5 %); R4/B within ±3 %.
 - **69b, reported:**
   - A: G's coded share ≤ 0.3 × B's under saturation.
-  - RT and L: delay within ±20 % of B's; repair as above.
+  - RT: an unpaced 100 MB Realtime transfer saturates the link, so the gate cuts its in-order delay as on Bulk: G/B 0.12–0.20 (§4's reported band).
+  - L: delay within ±20 % of B's; repair as its witness.
   - P: as its witness.
 
 ### 17.4 Session order and stops
@@ -953,9 +959,12 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 
 ### 17.5 Decision rule
 
-§5 as written, with one addition. A FAIL carried only by CPU clauses goes to the owner as a CPU-for-delay trade, with stage K's in-session price beside it, provided:
-- every goodput and delay clause is inside its band;
-- 69b's witnesses hold.
+§5 as written, with two additions.
+- A FAIL carried only by CPU clauses goes to the owner as a CPU-for-delay trade, with stage K's in-session price beside it, provided:
+  - every goodput and `inorder_delay_mean` clause is inside its band;
+  - 69b's witnesses hold.
+- A flag on a `lag_E` clause (no band) goes to the owner as a finding, with the rows' `[LAG]` p99 and max, not as part of a trade.
+- **A null on a scored clause.** A G or B row with a null in any of the 22 clause fields is `VOID-WITNESS` and is replaced under 41d's cap. The rehearsal must read all 22 non-null on a G row of each cell (§17.7).
 
 Such a FAIL does not reopen F2, which §16 decided by its registered rule. F1 stays the owner's call (§16).
 
@@ -976,13 +985,16 @@ Such a FAIL does not reopen F2, which §16 decided by its registered rule. F1 st
 
 ### 17.7 Before the 69a rehearsal
 
-1. **`perf-knobs` merged into main** (CI green; binid `expected-change`).
-2. **Branch `gate-step2`:** the merge, then in CI: `cargo check --all-targets`, the release lib, `gates`, `hoff_gate_tests`, `sim_determinism`.
+1. **Branch `perf-knobs`** (BASE-P): CI green; with every knob unset, its decision traces equal `main`'s on the host sims.
+2. **Branch `gate-step2`:** the merge, then in CI: `cargo check --all-targets`, the release lib, `gates`, `hoff_gate_tests`, `sim_determinism`; `git merge-tree` re-checked; the `perf.rs` identity with `perf-knobs`.
 3. **Arm-off identity on the merged tree.** With the gate off and the default controller, `gate-step2` must give `main`'s decision traces byte for byte on the host sims (the `sim_cross_os` traces, as in 80e9e945's check). A clean textual merge does not show this.
 4. **`congestion_state()` source read:** confirm that no CAND code path calls quinn's `congestion_state()` under either arm, cited by file and line.
 5. **The plan-69 harness** on `launch68w` + `a31d72ea`:
    - stage G with the seats rebound (plan 67g's pattern);
    - stages K, A, RT, L and P as tables, with the witnesses above;
    - `plan69.py budget` within §17.2's limit;
+   - `RWM_HOFF_GATE` added to the `env -u` scrub;
    - `test_stubrun` and the harness tests green.
-6. **Fable review** of this section and of the harness diff before VM contact.
+6. **The rehearsal smoke** holds a G row and a B row on each of c1s, c1d, c2 and c8 (no gate row ran on c1s or c1d in plans 68–68v), with every witness read and all 22 clause fields non-null.
+7. **A pointer in `docs/status.md`** on main names this section as plan 69's registration, before VM contact.
+8. **Fable review** of this section and of the harness diff before VM contact.
