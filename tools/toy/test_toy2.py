@@ -2909,5 +2909,41 @@ class Rev7Law(unittest.TestCase):
                         self.assertTrue(g == v or abs(g - v) <= 1e-12 * v, (T, d, x, g, v))
 
 
+class Q24Onset(unittest.TestCase):
+    """15.14 (exploratory, q24_fluid.law8; not a build): the onset factor kappa / (1 + kappa) of t1 maximises J(k_on) = int V(f(k), k) dk / k (Gott's survival
+    weight, cut at a fixed age K) over the ramps f = 1 - (k_on / k)^kappa, independent of u; and law8's onset is R + kappa / (1 + kappa) t1."""
+
+    def J(self, kon, kappa, u, K=1e4, n=40001):
+        import numpy as np
+        a, L = u / (1.0 + u), math.log1p(u)
+        lk = np.linspace(math.log(kon), math.log(K), n)
+        k = np.exp(lk)
+        f = 1.0 - (kon / k) ** kappa
+        v = -np.log(1.0 - a * f) - f * L / k
+        return float(((v[1:] + v[:-1]) * np.diff(lk)).sum() / 2.0)
+
+    def test_onset_factor_is_kappa_over_one_plus_kappa(self):
+        for kappa in (1.0, 2.0):
+            for u in (0.3, 2.517, 110.0):
+                lo, hi = 0.05, 3.0
+                for _ in range(60):
+                    m1, m2 = lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0
+                    lo, hi = (m1, hi) if self.J(m1, kappa, u) < self.J(m2, kappa, u) else (lo, m2)
+                self.assertAlmostEqual(0.5 * (lo + hi), kappa / (1.0 + kappa), delta=2e-3, msg=(kappa, u))
+
+    def test_law8_onset_and_r7p_at_twice_the_age(self):
+        import q24_fluid as Q
+        for T in (0.4, 2.0):
+            for d in (0.01, 0.05, 50.0):
+                c = T - Q.R
+                t1 = c / (d * math.log1p(c / (Q.XB * Q.O)))
+                for kappa in (1.0, 2.0):
+                    on = Q.R + kappa / (1.0 + kappa) * t1
+                    self.assertEqual(Q.law8(T, d, on * (1 - 1e-9), kappa=kappa), c / Q.XB)
+                    self.assertLess(Q.law8(T, d, on * (1 + 1e-9), kappa=kappa), c / Q.XB)
+                for t in (0.0, 1.0, 10.0, 40.0):                                     # kappa = 1: R8 is R7' at twice the evidenced age
+                    want = toy2.wait_limit_w7(T, Q.R, Q.O, d, Q.XB, Q.R + 2.0 * max(t - Q.R, 0.0))
+                    self.assertAlmostEqual(Q.law8(T, d, t), want, delta=1e-12 * c)
+
 if __name__ == "__main__":
     unittest.main()

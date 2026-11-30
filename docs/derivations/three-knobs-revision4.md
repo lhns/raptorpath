@@ -3704,3 +3704,130 @@ The review's points were each recomputed here before this was written. The text 
 **5. Every §15.13.4 cell reading is a fluid-model prediction.** Nothing in §15.13 calls `toy2.run`. The labels are now on the R5 p50 column, on "dominates the shipped engine in every sustained cell" (its +0.80 on-time comes from R5 and R6 measured rows, results-rev6 C05, not from R7′), on "had not run it for R7" (now: the fluid model had not been evaluated for R7), and on the OV-end table, which rests on the unvalidated lag-shed term ℓ.
 
 **Test (red-first):** `Rev7Law.test_the_laws_own_shed_loses_U_just_past_the_onset` pins k₀ = 1.529 and 2.932, V(f\*) < 0 inside (t₁, k₀t₁), > 0 beyond, R5's shed ≥ 0 everywhere past s_b, and the same sign through `wait_limit_w7` itself. Written against the claim "the shed never loses" (k₀ = 1) first, it fails.
+
+### 15.14 Q24: the onset as an ex-ante U optimum at a fixed gate slope (R8), and why no continuous law closes the band below δ ≈ 0.0155 (2026-11-30; algebra and `tools/toy/q24_fluid.py`, a fluid predictor; no runs; the predictions in §15.14.4 are written before any run)
+
+**The question.** Find a continuous, provenanced law that ties or beats the hand-off-gated engine (the no-queue Realtime arm) across δ ≈ 0.005–0.078. Fixed: no step or threshold on δ or ρ; no constant without provenance; the registered scoring and fairness rules (Q32 is not reopened). Open: t₁ and the flow reading, which §15.13.7 shows are choices.
+
+**The answer, in short.**
+- Under Gott's forecast and U, no continuous law ties below δ ≈ 0.0155. That edge is U's own jump at t₁.
+- The best gate-passing candidate found, R8, ties from δ ≈ 0.022. It pays with share words in overloads that end at about 4–16 s, OVEND6-c among them.
+- So this is a negative result for the band below 0.022, with the evidence below.
+
+#### 15.14.1 The objective: a summed reading of U (a new Q24 reading, labelled)
+
+§13.2 reads U as a flow and decides afresh at each instant. Under that reading the pointwise optimum is the jump at t₁, and every continuous law is a relaxation with no objective of its own (§15.12.2: "no objective is maximised by that rule").
+
+**The reading here.** The law is one fixed function of the state, chosen once. Score each candidate ramp by U's flow value summed over the overload's ages, each age weighted by Gott's survival P(D ≥ t) ∝ 1/t (the scale-free prior §13.2 cites). In k = t′/t₁:
+
+```text
+   J(k_on)  =  ∫ V( f(k), k ) dk/k ,      V/δ  =  −ln(1 − a·f)  −  f·ln(1 + u)/k ,      f  =  ( 1 − (k_on/k)^κ )⁺ ,      a = u/(1 + u)
+```
+
+- **The ramp family is the gate's.** Past an onset, w ∝ (t_on/t′)^κ has δ-elasticity exactly κ. That is the most a fixed SLOPE = κ admits (§15.7.3), so for each κ this is the steepest ramp the gate passes.
+- **For κ = 1 the family is not a restriction.** A dynamic program over every monotone ramp with δ-elasticity ≤ 1 (`python q24_fluid.py --dp`, u = 2.5 and 110) finds the same optimum: hold until k ≈ 0.50, then the steepest ramp at every point.
+- **The optimum, on paper.** Substitute s = k/k_on and cut the integral at a fixed age K (the session's end). The gain term then depends on k_on only through its upper limit, where it tends to ln(1 + u). The stake term gives ln(1 + u)·B/k_on, with B = ∫₁^∞ (1 − s^−κ) ds/s² = κ/(1 + κ). So:
+
+```text
+   dJ/dk_on  =  ( ln(1 + u)/k_on ) · ( B/k_on − 1 )     ⇒     k_on*  =  κ/(1 + κ)
+```
+
+- k_on\* is independent of u, of K, and of the gain's shape below its asymptote. Test: `Q24Onset.test_onset_factor_is_kappa_over_one_plus_kappa` (κ = 1, 2; u = 0.3, 2.5, 110).
+
+**What this reading costs, stated before any number:**
+1. **J itself diverges:** the gain tends to δ·ln(1 + u) per unit of ln t. Only dJ/dk_on converges, and only under a cut at a fixed age. That is the ill-posedness §13.2 records for the expectation under Gott. The fixed-age cut is the regularisation; a cut that scaled with k_on would give another answer. **A choice (Q24).**
+2. **It commits to a ramp shape,** against §13.2's "taken afresh at each instant". Re-optimised from any age past the onset, the same objective prefers the onset at its lower bound (shed more now; numerically k_on → 0 from k_now = 0.5, 1, 2, 4 at u = 2.5), i.e. it heads back to the jump. So it is not time-consistent: k_on\* = κ/(1 + κ) is the optimum only of the commitment made before the overload starts. **A choice (Q24).**
+3. **It sheds on (κ/(1 + κ)·t₁, t₁), where every shed has V < 0.** That breaks requirement 1 of §15.13.1, the requirement §15.13.7 says defines t₁. It buys the later ages' gain with those early losses.
+
+#### 15.14.2 The law (R8, exploratory; `q24_fluid.law8`, not in `toy2`)
+
+**The sentence:** R7′'s ramp, at the onset that maximises U summed over Gott's survival among the ramps the gate admits at SLOPE κ.
+
+```text
+   w  =  ( c⁺/x̄ ) / max( 1 ,  (1 + 1/κ)·δ·(t_ov − R)⁺·S )^κ ,          κ = 1                                   (R8)
+```
+
+| symbol | provenance |
+|---|---|
+| c⁺, x̄, ô, t_ov, δ, R, S | §15.13 (R7′), unchanged |
+| (1 + 1/κ) | derived in §15.14.1: k_on\* = κ/(1 + κ), under the summed reading (a Q24 choice) |
+| κ = 1 | **a designer choice**: the gate's SLOPE for this law. Any fixed κ passes the gate; κ → ∞ is the jump |
+| max(1, ·)^κ | the onset and the ramp, gauged as `onset_bind` |
+
+**Shape.**
+- **The onset** is at t_ov = R + t₁·κ/(1 + κ): half of t₁ past the round, at κ = 1.
+- **At κ = 1, R8 is R7′ evaluated at twice the evidenced age** (test `test_law8_onset_and_r7p_at_twice_the_age`).
+- **Past the onset** the δ-elasticity is −κ. It is continuous with a kink, and monotone as R7′.
+- **NO-MODE-SWITCH.** One expression, with no comparison of a dial against a constant.
+
+#### 15.14.3 The negative result, as a formula
+
+At the reader's median age t\* (calibrated on B″, §15.1), the law ties the no-queue arm on p50 when w(t\*) ≤ 0.077 + 0.0086 s. That is a held ratio ρ_h = w/(c/x̄) ≤ 0.358 at T = 0.4. With any onset ∝ 1/δ, here t_on = (κ/(1 + κ))·t₁ with t₁·δ = 0.235 s:
+
+```text
+   δ_min(κ)  =  t₁δ · ( κ/(1 + κ) ) / ( (t* − R) · ρ_h^(1/κ) )
+```
+
+| κ | 1 | 2 | 4 | 10 | ∞ (the jump) |
+|---|---|---|---|---|---|
+| δ_min (T = 0.4) | 0.0217 | 0.0173 | 0.0161 | 0.0157 | 0.0155 |
+
+- **δ_min falls with κ** to t₁δ/(t\* − R) = 0.0155, which is U's own jump. **No member reaches 0.005.**
+- **The structural reason.** Every onset that U and Gott give scales as 1/δ, so the band's lower edge scales as 1/t\*, which is a property of the cell's length.
+  - To tie at δ = 0.005 with κ = 1, onset·δ must be ≤ 0.027 s, 8.7× below t₁δ.
+  - A constant of that size would be fitted to t\* and the bar after reading them. It is an unprovenanced constant, and excluded.
+- **So below about 0.0155 only a different forecast or valuation can act** (Q24 proper: the hazard, or a stake not charged at Gott's rate). No such forecast or valuation with provenance is known here.
+
+#### 15.14.4 Predictions (fluid model only; nothing here calls `toy2.run`; written before any run)
+
+**OV-long-c (sustained, δ = 0.05, T = 0.4), against the no-queue arm:**
+- R8: p50 **+0.040 s** (bar 0.0086), share **−0.0063** (bar 0.0096), so **dominates**.
+- R7′: +0.003 s and −0.0060, equivalent.
+- Against the engine-queue arm, R8's share is −0.0075 (bar 0.0088): dominates.
+- **Falsifier:** a measured p50 gain below +0.0086 s, or a share below −0.0096.
+
+**The band, sustained, T = 0.4 (fluid):**
+
+| δ | 0.005 | 0.01 | 0.0155 | 0.02 | 0.022 | 0.025 | 0.03 | 0.05 | 0.078 | 0.118 | 50 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| R8 onset (s) | 23.6 | 11.9 | 7.70 | 5.99 | 5.45 | 4.81 | 4.03 | 2.46 | 1.61 | 1.10 | 0.106 |
+| R8 p50 vs no-queue (s) | −0.162 | −0.109 | −0.043 | −0.016 | −0.008 | +0.003 | +0.015 | +0.040 | +0.053 | +0.061 | +0.077 |
+| R8 word | worse | worse | worse | worse | equivalent | equivalent | dominates | dominates | dominates | dominates | dominates |
+| R7′ word | worse | worse | worse | worse | worse | worse | worse | equivalent | dominates | dominates | dominates |
+
+R8's shares sit at −0.0035 to −0.0064 against the 0.0096 bar throughout.
+
+**An ending overload: E = 10 s, δ = 0.05, T = 0.4** (OV-end(E), `rev5_hedge`; it rests on the unvalidated lag-shed term ℓ):
+- R8: **worse**, share **−0.0056** (bar 0.0026), p50 tied, on time −0.0056.
+- R7′: worse, −0.0037. R5: equivalent, −0.0005.
+- **In U against the no-queue arm:** R8 −0.0082, R7′ −0.0106. R8 is the better of the two in U here, and both lose to the arm.
+- **Falsifier:** a share above −0.0026. That would mean ℓ or the descent cost is wrong.
+
+**Other cells, R8 against R7′ (fluid or arithmetic):**
+- **OVEND6-c (E = 6):** R8 is **worse** (share −0.0039, bar 0.0012), where R7′ is equivalent. A registered word flips.
+- **OV-end(E) spans:**
+  - at δ = 0.05, R8 is worse at E = 4–16.5, a trade at 17–24.5, and dominates at 25–40 (R7′: worse 7.5–21, equivalent 21.5–40);
+  - at δ = 0.02, worse from E = 10 (R7′ from 16.5);
+  - at δ = 0.078, worse at 3–16.5.
+  - In U (R8 − R7′) at δ = 0.05: −0.0004 to −0.0008 for E = 4–6, positive from E = 8 (+0.0024 at 10, +0.0105 at 40).
+- **OV-long-v** at its registered T ≥ 1: the onset is 41.5 s (T = 1) against t_ov ≤ 38.75 s. It stays identical to R5, with a thin margin of 2.75 s. At T = 0.4, which is not registered there, the onset is 23.5 s and R8 would shed.
+- **The CL false episode (14 ms, δ = 50):** R8's onset is 18.8 ms (T = 0.4) and 21.8 ms (T = 2), so y is still 0 there. The margin falls from 1.9× to 1.56× at T = 2.
+- **FALSE-c (CL-long, δ = 0.05):** the onset is 1.27 s (R7′ 2.51 s, R5 8.0 s). Q34's cost doubles again.
+
+#### 15.14.5 Status and owner questions
+
+**R8 is the best continuous candidate found, not a solution.**
+- It narrows the sustained band from δ ≈ 0.044 to about 0.022.
+- It flips OVEND6-c to worse and widens the mid-E share loss.
+- It rests on a summed reading of U, which §13.2 calls ill-posed, regularised by a fixed-age cut.
+- Nothing is built or run.
+
+**What is still open.** By §15.14.3, no continuous law closes the band 0.005 < δ < 0.0155 under Gott and U. Between 0.0155 and 0.022 the edge depends on κ.
+
+**For the owner:**
+1. **Q24, the reading.** Keep the flow reading (§13.2: onset t₁ or s_b, a relaxation with no objective), or adopt the summed reading with a fixed-age cut (§15.14.1: onset κ/(1 + κ)·t₁; it has an objective, but it is not time-consistent and it sheds where V < 0).
+2. **κ, the gate slope.** It is a designer choice. κ = 1 ties from 0.022, κ = 2 from 0.017. A larger κ moves toward the jump and sharpens Q34.
+3. **The price in overloads that end** (Q32 as it stands, not reopened). R8 trades OVEND6-c and the share words at E ≈ 4–16 s for the sustained band. Is that acceptable under the registered scoring?
+4. **Below 0.0155:** accept the band as the price of Gott's forecast, or bring a forecast or stake with provenance (Q24 proper). This section found none.
+
+**Tests:** `python -m pytest -q test_toy2.py -k "Q24Onset or Rev7Law"` (14 tests). The fluid tables: `python q24_fluid.py` (a few minutes, low memory); the dynamic program: `python q24_fluid.py --dp`.
