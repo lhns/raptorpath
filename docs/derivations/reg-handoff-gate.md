@@ -867,56 +867,122 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 
 ## 17. Step 2 registration (Amendment 2, 2026-12-01, before any step-2 row)
 
-§4 was drafted on 26 Nov, before plans 68 to 68v. This section replaces §4's predictions and §6's open list with what those runs measured. §4's stage G and §5's decision rule stand, except where stated. Plan number: **69**.
+§4 was drafted on 26 Nov, before plans 68 to 68v. This section replaces §4's stages, predictions and cost, and §6's open list, with what those runs measured. §5's decision rule stands except where §17.5 says otherwise. Plan number: **69**, in two sessions (69a scored, 69b reported).
 
 ### 17.1 Seats and arms
 
-| seat | tree | binary identity |
+| seat | tree | identity |
 |---|---|---|
-| **BASE** | unmodified `main` at launch (sha pinned in the launch amendment) | rebuilt on the VM; sha recorded by the rehearsal |
-| **CAND** | branch `gate-step2`: `handoff-gate` `43a70ae8` (the gate, the `bbr_rs` app-limited fix `d3697f66`, F3, the `owner_timer_idle` counter) merged with the same `main`; `git merge-tree` is clean. `git diff main gate-step2 -- raptorpath/src` lists only `handoff-gate`'s files | rebuilt; sha recorded |
+| **BASE** | `main` at launch, after the perf client's default-off offered-load knobs (`RWM_PERF_RATE_MBIT`, `RWM_PERF_BURST`; branch `perf-knobs`, from `269c11fe`, `9b3b30b3`, `05e758c9`) are merged. Without them the paced and low-rate cells cannot run on BASE (plan 68's LR and PC were unbuilt for this reason). The engine is otherwise unmodified main | rebuilt on the VM by 69a; sha recorded |
+| **CAND** | branch `gate-step2`: `handoff-gate` `43a70ae8` (the gate, the `bbr_rs` app-limited fix `d3697f66`, F3, `owner_timer_idle`) merged with the same `main` (`git merge-tree` clean). `git diff main gate-step2 -- raptorpath/src` lists only `handoff-gate`'s files | rebuilt by 69a; sha recorded; 69b runs both 69a shas (`LD_BIN_CONTROL` pattern), no rebuild |
 
 | arm | seat | env beyond the stage's own | role |
 |---|---|---|---|
 | **B** | BASE | none (quinn's BBR) | baseline, scored |
 | **G** | CAND | `RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1` | candidate, scored |
-| **R** | CAND | `RWM_QUIC_CC=bbr_rs` (gate off) | reported only: prices the gate against `bbr_rs` alone in the same session (68v: the CPU cost is cross-session otherwise) |
+| **R4** | CAND | `RWM_QUIC_CC=bbr_rs` (gate off) | stage K only, reported |
 
-F1 and F2 are not in CAND (§16). The §8.4 amendment (reading cwnd for R) moves from "accepted before step 2" (§6) to "accepted before any merge". The decision rule (§5) already routes every merge question to the owner, so measuring first changes no decision.
+- **`RWM_DIAG=1` on every row of every arm** (plan 41d's base env).
+  - G's hand-off counters (`HoffCounters`) run whenever the gate is on (`io_owner.rs:447`: `diag || hoff_gate`). Their cost is part of the gate as shipped, so it belongs in the clause.
+  - The `[HOFF]` line is DIAG-only: one `report()` per 250 ms tick. Its cost is not measured; predicted ≤ 0.5 % (labelled).
+  - R4 under DIAG carries the counters and the line without the gate. So stage K's G/R4 isolates the gate's decision and timer, and R4/B is `bbr_rs` plus the gauges.
+- The G-row witness `hand_bind` comes from G's `[HOFF]` lines; BASE prints none.
+- F1 and F2 are not in CAND (§16).
+- The §8.4 amendment (reading cwnd for R) moves from "accepted before step 2" (§6) to "accepted before any merge". §5 already routes every merge question to the owner, so measuring first changes no decision.
 
-### 17.2 Stages (one session, about 3.5 h of rows; `LD_HARD` = launch + 5 h)
+### 17.2 Stages
+
+**Session 69a (scored).**
 
 | stage | cells | arms, rows | role and witnesses |
 |---|---|---|---|
-| **G** | plan 41d exactly (c1s and c1d at guard size, c2 and c8 at 600 MB, Bulk, `--window-reliable`; seeds and relabelling as 41d) | B, G: 96 | **scored** (rank-minp v2, PASS iff p > 0.05). Witness on every G row: `gate=on` echoed and `hand_bind` > 0 on c2 and c8 (`VOID-INERT` otherwise) |
-| **K** | c2 and c8 Bulk at 600 MB | R: 6 + 6 = 12 | reported: GATE against R4 and BASE against R4 in-session |
-| **A** | c2 and c8 Auto at 600 MB | B, G: 12 + 12 per cell = 48 | reported. `cod` > 0 on B (`VOID-NOREPAIR`); `hand_bind` > 0 on G (`VOID-INERT`) |
-| **R** | c2 Realtime at 100 MB, ρ = 1 (`window_reliable: true` on both ends) | B, G: 24 | reported |
-| **L** | 68r's low-rate cell (Realtime ρ = 1, about 36 datagrams/s) | B, G: 12 | reported. Witness of the β < 1 handling: repairs per source = r (±5 %) on both arms |
-| **P** | 68t's paced cell at 70 % of the link | B, G: 12 | reported. Witness that the clamp does not bind with headroom: `spare_bind` ≤ 0.05 on G |
+| **G** | plan 41d exactly: c1s and c1d at guard size, c2 and c8 at 600 MB, Bulk, `--window-reliable`, its order, seeds and relabelling | B, G: 96 | **scored**: clause set v2, rank-minp, one-sided, N_PERM 10 000, seed 4141, PASS iff p > 0.05. Witness on every G row: `gate=on` echoed; on c2 and c8 `hand_bind` > 0 (`VOID-INERT` otherwise) |
+| **K** | c2 and c8 Bulk at 600 MB, after G | B, G, R4 interleaved per group: 4 + 4 + 4 per cell = 24 | reported: in-session G/R4 and R4/B (68v found the CPU cost only cross-session). Its own interleave, so no block confound with G |
 
-- **The bursty stage (§4's B) is dropped.** 68u showed that on the fixed controller these frames sit below β (closed on 0.1–0.5 % of frame-phase turns; 0.043 refusals per frame against the 0.5 witness), so the stage would read `VOID-INERT`. Bursts that bind the gate need frames larger than β, a new cell; it is not needed for the merge question.
-- ρ < 1 is not run (Q-S11).
-- The scorer fix `s68fix68u` `a31d72ea` (refusals per frame) is merged into the harness before the rehearsal.
+**Session 69b (reported only; the 69a binaries).**
 
-### 17.3 Predictions (from plans 68–68v; registered now)
-
-| cell | scored clause (G / B) | band | source |
+| stage | cells | arms, rows | role and witnesses |
 |---|---|---|---|
-| c1s | goodput; cpu_cli/GB; cpu_srv/GB | 0.97–1.03; 1.00–1.10; 1.00–1.12 | the gate rarely binds at c1s (β ≈ 920 > its queue), but the owner timer still fires (§12.2: server cost is control-datagram wakes) |
-| c1d | goodput | 0.98–1.06 | unchanged |
-| c2 | goodput; cpu_cli/GB; cpu_srv/GB; in-order delay mean | 0.985–1.005; 1.04–1.12; 1.05–1.15; 0.08–0.20 | plan 68 within-session +7 % / +11 %, 344 → 41 ms; 68v adds no saving |
-| c8 | goodput; cpu_cli/GB; cpu_srv/GB; in-order delay mean | 1.03–1.15; 1.03–1.12; 0.80–0.95; 0.01–0.06 | plan 68: +10.1 %, +7 %, −16 %, 4.23 → 0.12 s |
+| **A** | c2 and c8 Auto at 600 MB | B, G: 6 + 6 per cell = 24 | `cod` > 0 on B (`VOID-NOREPAIR`); `hand_bind` > 0 on G (`VOID-INERT`) |
+| **RT** | c2 Realtime at 100 MB, ρ = 1 (`window_reliable: true` on both ends, plan 64's stage R pattern) | B, G: 24 | delay and repair |
+| **L** | 68r's LR (Realtime ρ = 1, about 36 datagrams/s) | B, G: 12 | the β < 1 handling: G's repairs per source within B's row range ± A/A, and B max ≤ 2 on G. Not against the rate law's r: 68r read about 2.5 % repair against r ≈ 0.45 on every arm, BASE included (`rate-defect-lowrate-cancel`, open), which the gate does not own |
+| **P** | 68r's PC (Auto, 70 % of the link) | B, G: 12 | the clamp with headroom: `spare_bind` ≤ 0.05 on G (68r read 0.018); coded share G within B's ± A/A |
 
-- **The label, as predicted now: FAIL, P(PASS) ≈ 0.15**, through c2 `cpu_cli/GB` or `cpu_srv/GB` (a 7–11 % cost against an A/A spread of about 6 % at n = 3, here n = 12). The §4 draft's 0.35 assumed the cost would be priced away; 68v measured that it is not.
-- **Reported, not scored:** stage K's G/R in-session CPU (predicted cpu_cli 1.05–1.10 on c2 and c8); stage A coded share G ≤ 0.3 × B's; stage R and L delay and repair as 68r; stage P coded share within A/A of B's.
+- **The bursty stage (§4's B) is dropped.** On the fixed controller these frames sit below β (68u: closed on 0.1–0.5 % of frame-phase turns, 0.043 refusals per frame against the 0.5 witness), so it would read `VOID-INERT`. Bursts that bind need frames larger than β: a new cell, not needed for the merge question.
+- ρ < 1 is not run (Q-S11).
+- The scorer fix `s68fix68u` `a31d72ea` is merged into the harness.
 
-### 17.4 Decision rule
+**Budget.**
+- The registered worst case is computed by the harness: `plan69.py budget`, every row at its timeout, plus builds and tests.
+- Each session must fit `LD_HARD` = launch + 4 h, less 600 s slack.
+- From the harness constants:
+  - 69a: about 5 000 s (41d) + 24 × 215 s + builds and tests ≈ 3.3 h;
+  - 69b: about 24 × 215 + 24 × 165 + 24 × 90 s + tests ≈ 3.3 h.
+- If `plan69.py budget` exceeds the limit, the stage row counts are cut before launch by a registered amendment, never during a session.
 
-§5 as written, plus: a FAIL carried only by CPU clauses, with every delay and goodput clause inside its band, goes to the owner as a CPU-for-delay trade with stage K's in-session price beside it. It does not reopen F1 or F2, which §16 decided by their registered rule.
+### 17.3 Predictions (registered now)
 
-### 17.5 Before the rehearsal
+- **The scored clauses** are clause set v2's 22: goodput, `cpu_cli/GB`, `cpu_srv/GB`, `lag_E_cli` and `lag_E_srv` on each of c1s, c1d, c2 and c8, plus `inorder_delay_mean` on c2 and c8.
+- **The test is one-sided:** only CAND worse can flag.
+- **The bands carry drift.** They come from plans 68 and 68r, whose BASE predates VM batch 1's merges.
 
-1. Branch `gate-step2` (merge, `cargo check --all-targets`, the release lib, `gates`, `sim_determinism`, `hoff_gate_tests` green in CI).
-2. The plan-69 harness on `launch68w` + `a31d72ea`: plan 41d's stage G with the seats rebound (plan 67g's pattern), stages K, A, R, L, P as tables with the witnesses above; `test_stubrun` and the harness tests green.
-3. Fable review of this section and of the harness diff before VM contact.
+| cell | clause (G / B) | band | source |
+|---|---|---|---|
+| c1s | goodput; cpu_cli/GB; cpu_srv/GB | 0.97–1.03; 1.00–1.10; 1.00–1.12 | the gate rarely binds (β ≈ 920 above its queue), but the owner timer still fires on control datagrams (§12.2) |
+| c1d | goodput | 0.98–1.06 | unchanged from §4 |
+| c2 | goodput; cpu_cli/GB; cpu_srv/GB; inorder_delay_mean | 0.985–1.005; 1.04–1.12; 1.05–1.15; 0.08–0.20 | plan 68 within-session +7 % / +11 %, 344 → 41 ms; 68v found no saving |
+| c8 | goodput; cpu_cli/GB; cpu_srv/GB; inorder_delay_mean | 1.03–1.15; 1.03–1.12; 0.80–0.95; 0.01–0.06 | plan 68: +10.1 %, +7 %, −16 %, 4.23 → 0.12 s |
+| all | lag_E_cli, lag_E_srv | no band | no gate row has read them; the label prediction does not rest on them |
+
+- **Label: FAIL, P(PASS) ≤ 0.05.**
+  - c2 `cpu_cli/GB` reads +4 to +12 % against a BASE resolution of q95 |x| ≈ 0.016 at n = 12 (s54's guard sheet), so it is flagged with near certainty.
+  - c2 `cpu_srv/GB` and c8 `cpu_cli/GB` are the second and third routes.
+  - §4's 0.35 assumed the cost would be priced away. 68v measured that it is not.
+- **Stage K, reported:** G/R4 cpu_cli/GB 1.04–1.10 on c2 and c8 (plan 68: +8.4 % and +6.5 %); R4/B within ±3 %.
+- **69b, reported:**
+  - A: G's coded share ≤ 0.3 × B's under saturation.
+  - RT and L: delay within ±20 % of B's; repair as above.
+  - P: as its witness.
+
+### 17.4 Session order and stops
+
+- 69a runs first. 69b runs only after 69a's ledger is complete, whatever its label, because it reads the off-Bulk behaviour the merge question needs (`meas-guard-bulk-blind`).
+- Stop rules are §3's and Amendment 1's:
+  - `fs_over` > 0 on any G row is a stop (the gate leaked);
+  - `gate=on` missing on a G row is a harness or build fault.
+
+### 17.5 Decision rule
+
+§5 as written, with one addition. A FAIL carried only by CPU clauses goes to the owner as a CPU-for-delay trade, with stage K's in-session price beside it, provided:
+- every goodput and delay clause is inside its band;
+- 69b's witnesses hold.
+
+Such a FAIL does not reopen F2, which §16 decided by its registered rule. F1 stays the owner's call (§16).
+
+### 17.6 The "before step 2" rules of §3 and the later "Next" lines
+
+| rule | status |
+|---|---|
+| c8 server CPU (GATE/BASE > 1.03 or `batch_i` < 0.9 × R4's) | `cpu_srv` read −16 %. The c8 leg-0 batch drop was diagnosed (§12.2: the burst loop ends at a closed gate; GSO sends are equal, so they are not the driver) and the cost is priced (§12, §16). Cleared |
+| c2 goodput (GATE/BASE < 0.995: attribute) | plan 68 read −1.0 %; 68v's BASE-GATE about −0.5 % against 68t's BASE (cross-session). **Not attributed.** It does not block: c2 goodput is a scored clause, its band includes the shortfall, and a FAIL there goes to the owner under §5 |
+| gate executes (`gate=on`, `hand_bind` > 0.5 at c2, B p95 ≤ β + one batch, RouteProbe reads > 0, `congestion_state()` reads = 0) | `gate=on` and `hand_bind` 0.65 on every row since 68. The B-over-β clause was replaced by `fs_over` = 0 (Amendment 1), which reads 0 since 68t. **`congestion_state()` = 0 is unwitnessed** (no gauge; `UNWITNESSED68`): a source read before the rehearsal (§17.7) |
+| clamp at Auto | 68r: the predicate pins repair off only on a full link, where Auto equals Bulk (ledger verdict). Cleared |
+| clamp with headroom (`spare_bind` > 0.05 stops) | 68r PC read 0.018; 68t put the onset between 75 and 80 %, as the arithmetic predicted. Cleared at 70 %. The curve's verdict is `rate-spare-clamp-verdict` (open; it does not block at 70 %) |
+| bursts with headroom | stage dropped (§17.2) |
+| low rate (repairs per source r ± 5 %, B max ≤ 2) | fired on every arm including BASE (68r): a rate-law finding, not the gate's. Stage L's witness is restated (§17.2) |
+| §8.4 step in time | reported; the amendment now precedes merge, not measurement (§17.1) |
+| §8 "Next": `fs_over` read skew | 68s's token witness found a real one-datagram leak; it was fixed, and 68t reads `fs_over` 0. Cleared |
+| §10 "Next": the `fs_over` fix; GBU r1's stall; the clamp curve | The fix is cleared as above. GBU r1's stall sat inside quinn and `bbr_rs`, not the gate (§11), on the controller before the app-limited fix; it is not re-read and does not block (no bursty stage). The clamp curve: `rate-spare-clamp-verdict` |
+
+### 17.7 Before the 69a rehearsal
+
+1. **`perf-knobs` merged into main** (CI green; binid `expected-change`).
+2. **Branch `gate-step2`:** the merge, then in CI: `cargo check --all-targets`, the release lib, `gates`, `hoff_gate_tests`, `sim_determinism`.
+3. **Arm-off identity on the merged tree.** With the gate off and the default controller, `gate-step2` must give `main`'s decision traces byte for byte on the host sims (the `sim_cross_os` traces, as in 80e9e945's check). A clean textual merge does not show this.
+4. **`congestion_state()` source read:** confirm that no CAND code path calls quinn's `congestion_state()` under either arm, cited by file and line.
+5. **The plan-69 harness** on `launch68w` + `a31d72ea`:
+   - stage G with the seats rebound (plan 67g's pattern);
+   - stages K, A, RT, L and P as tables, with the witnesses above;
+   - `plan69.py budget` within §17.2's limit;
+   - `test_stubrun` and the harness tests green.
+6. **Fable review** of this section and of the harness diff before VM contact.
