@@ -749,3 +749,10 @@ Fable's design (2026-11-27): the three changes since 68t are read apart, not as 
 ### 14.3 Order
 
 Both run after VM batch 1 (Fable's order). Before the rehearsal: the unfiltered `test_stubrun.py` on harness68 (the worker could not finish it on the host), on the VM between batch-1 sessions.
+
+### 14.4 Amendment 1 (2026-11-30, before any 68u or 68v row): the launch trees
+
+- **68u CAND tree:** `launch68w` `862ffa01` instead of `launch68u` `d4334177`. The engine is the same: `git diff d4334177 862ffa01` over `raptorpath/src`, the Cargo files, `raptorpath-math`, `raptorpath-core`, `gf256` and `vendor` is empty. The tools differ (92 files): launch68w is launch68u with main merged in (the VM batch 1 harness) and the plan-67 tools-diff fixture fix. Harness checks on the VM with these tools: `test_harness46` 10 of 10, `test_stubrun.py` unfiltered ALL OK. The rehearsal ran on this tree.
+- **68u BASE:** `bb7133f5`, rebuilt, pinned to 68t's CAND binary `e473d2503cbbb77eb6caf5845190aeca900a9377a184c23e01a10f4a32483c6e` (the identity check of §14.1). If the rebuild does not reproduce it, that is recorded as a finding and the launch uses the saved 68t binary (`LD_BIN_CONTROL`) instead.
+- **68v CAND tree:** a new branch `launch68v` `7b8d6dba`: launch68w's tools with `handoff-gate` `43a70ae8`'s engine (`git diff 43a70ae8 7b8d6dba -- raptorpath/src` and `git diff 862ffa01 7b8d6dba -- tools` are both empty). **68v BASE:** the 68u CAND binary, saved from the 68u session.
+- **Witness strings checked in the sources:** `qal=` in both 68v trees and the 68u CAND, absent from `bb7133f5`; `owner_timer_idle` only in the 68v CAND. Binary checksums are added below once the rehearsal records them.
