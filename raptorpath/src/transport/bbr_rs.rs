@@ -36,8 +36,25 @@
 //! share the timestamp and therefore the snapshot — same send state by
 //! construction).
 
+//!
+//! Window law (status §48, paper §8.4 "The substrate's window law, fixed").
+//! Three defects of the port are fixed, each against v1 (`tcp_bbr.c`):
+//! - Own ack clock: every ack-side time is a_e, read once per ACK event
+//!   (`BbrRsConfig::clock`; quinn's runtime clock in production), because
+//!   quinn's `now` is a per-poll stamp that can precede a datagram's arrival.
+//!   m̂ is the 10 s windowed minimum of r_e = a_e - max time_sent, not quinn's
+//!   lifetime `rtt.min()`; the sampler's interval guard is max(m̂, 1 ms).
+//! - Startup grows only while W < T(2.885) + e (the port compared a gain
+//!   with a byte count); Drain's window and exit test are both T(1);
+//!   ProbeBw is min(T(2) + A, W + a).
+//! - ProbeRtt is entered when the min filter expires, not on a 10 s timer. Its
+//!   window is f x b-hat x the pre-expiry m-hat (f = 0.75); it holds one clean
+//!   round (`RWM_BBR_PROBERTT_ROUNDS` rounds), then m-hat := the min of that
+//!   round's loop times and the filter stamp restarts
+//!   (docs/derivations/w1-round2-probertt.md).
+
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::VecDeque;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -157,6 +174,8 @@ struct SendRecord {
     delivered_time: Instant,
     /// `C.first_sent_time` at send time (start of the in-flight send burst).
     first_sent_time: Instant,
+    /// BBR `P.is_app_limited`: the packet left inside an app-limited bubble.
+    app_limited: bool,
 }
 
 /// Bound on retained send records — the engine's `RS_MAX_TRACKED` constant
@@ -164,6 +183,88 @@ struct SendRecord {
 /// acked) are pruned by the next ack at a later send time anyway; this
 /// bounds the pathological no-ack case.
 const RS_MAX_TRACKED: usize = 8192;
+
+/// Send-state snapshots in send order: a ring (`VecDeque`) bounded at
+/// `RS_MAX_TRACKED`, replacing a `BTreeMap<Instant, _>` that allocated per
+/// record and on every `split_off`.
+///
+/// Quinn's `Controller::on_ack` carries the acked packet's send `Instant`,
+/// not its number, so lookup is by send time. Send times are monotone in
+/// packet number, so the ring is sorted by key and a lookup is a binary
+/// search; an out-of-order `on_sent` (not expected) is inserted in place.
+/// Sizing: `RS_MAX_TRACKED` packets is ~9.8 MB in flight at 1200 B (1 Gbit/s
+/// x 80 ms), above any window the controller is run with. Overflow drops the
+/// oldest record and counts it (`overflow_drops`); a later ack older than
+/// every kept record then yields no sample, as before. Never panics. The
+/// buffer grows by doubling up to the bound, so steady state does not
+/// allocate per packet.
+#[derive(Clone, Debug, Default)]
+struct SendRing {
+    buf: VecDeque<(Instant, SendRecord)>,
+    overflow_drops: u64,
+}
+
+impl SendRing {
+    fn len(&self) -> usize {
+        self.buf.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.buf.is_empty()
+    }
+
+    /// Record `rec` at `at`; the first record at an instant wins. Whether `rec` was inserted.
+    fn insert_if_absent(&mut self, at: Instant, rec: SendRecord) -> bool {
+        match self.buf.back() {
+            Some(&(k, _)) if k == at => return false,
+            Some(&(k, _)) if k > at => {
+                let i = self.buf.partition_point(|e| e.0 < at);
+                if self.buf.get(i).is_some_and(|e| e.0 == at) {
+                    return false;
+                }
+                self.buf.insert(i, (at, rec));
+            }
+            _ => self.buf.push_back((at, rec)),
+        }
+        while self.buf.len() > RS_MAX_TRACKED {
+            self.buf.pop_front();
+            self.overflow_drops += 1;
+        }
+        true
+    }
+
+    /// The latest record with key <= `at`.
+    fn floor(&self, at: Instant) -> Option<(Instant, SendRecord)> {
+        // Acks arrive close to the front (older records were just dropped),
+        // so gallop from the front, then binary-search the bracket.
+        let n = self.buf.len();
+        let (mut lo, mut hi) = (0usize, 1usize);
+        while hi < n && self.buf[hi].0 <= at {
+            lo = hi;
+            hi = hi.saturating_mul(2).min(n);
+        }
+        let hi = hi.min(n);
+        // Invariant: every index < lo has key <= at (when lo > 0); find the
+        // first index in [lo, hi) with key > at, else hi.
+        let (mut a, mut b) = (lo, hi);
+        while a < b {
+            let m = a + (b - a) / 2;
+            if self.buf[m].0 <= at {
+                a = m + 1;
+            } else {
+                b = m;
+            }
+        }
+        a.checked_sub(1).map(|j| self.buf[j])
+    }
+
+    /// Drop records with key strictly older than `key`.
+    fn drop_older_than(&mut self, key: Instant) {
+        while self.buf.front().is_some_and(|e| e.0 < key) {
+            self.buf.pop_front();
+        }
+    }
+}
 
 /// The engine rs_* sampler's absolute interval floor (1 ms) — used until a
 /// real RTprop sample exists (scheduler/mod.rs `rs_on_delivered`).
@@ -181,13 +282,23 @@ pub(crate) struct RsBandwidthEstimation {
     first_sent_time: Option<Instant>,
     /// Outstanding send-state snapshots keyed by packet send `Instant`
     /// (one record per transmit timestamp; a GSO batch shares one).
-    sent: BTreeMap<Instant, SendRecord>,
+    sent: SendRing,
     max_filter: MinMax,
     acked_at_last_window: u64,
+    /// BBR `C.app_limited`: the bubble's end mark in `delivered` bytes (`C.delivered +
+    /// C.inflight` when the connection reported app-limited); open while `delivered`
+    /// has not passed it. Packets sent while it is open are stamped app-limited.
+    app_limited_until: Option<u64>,
+    /// The latest acked packet's send-time stamp (read by the Startup full-bandwidth clause).
+    last_ack_app_limited: bool,
     // DIAG counters (test/observability only — never gate control).
     samples_generated: u64,
     samples_rejected_interval: u64,
     samples_rejected_app_limited: u64,
+    /// SendRecords inserted stamped app-limited (a same-instant batch shares one record).
+    sends_marked: u64,
+    /// `mark_app_limited` calls that found no bubble open.
+    bubbles_opened: u64,
 }
 
 impl RsBandwidthEstimation {
@@ -202,16 +313,13 @@ impl RsBandwidthEstimation {
         let first_sent_time = self.first_sent_time.unwrap_or(now);
         let delivered_time = self.delivered_time.unwrap_or(now);
         // First packet of a same-instant batch wins (shared send state).
-        self.sent.entry(now).or_insert(SendRecord {
-            delivered: self.delivered,
-            delivered_time,
-            first_sent_time,
-        });
-        while self.sent.len() > RS_MAX_TRACKED {
-            let Some(&k) = self.sent.keys().next() else {
-                break;
-            };
-            self.sent.remove(&k);
+        let marked = self.app_limited_until.is_some();
+        let inserted = self.sent.insert_if_absent(
+            now,
+            SendRecord { delivered: self.delivered, delivered_time, first_sent_time, app_limited: marked },
+        );
+        if inserted && marked {
+            self.sends_marked += 1;
         }
     }
 
@@ -230,20 +338,26 @@ impl RsBandwidthEstimation {
     ) {
         self.delivered += bytes;
         self.delivered_time = Some(now);
+        if self.app_limited_until.is_some_and(|m| self.delivered > m) {
+            self.app_limited_until = None; // the bubble drained: delivered passed its mark
+        }
 
         // Snapshot for this packet: exact send instant, or the nearest
         // earlier one (older shared/pruned records still carry valid —
         // strictly older — send state, making the sample span LONGER,
         // never shorter: safe for a max filter).
-        let Some((&key, rec)) = self.sent.range(..=sent).next_back() else {
+        let Some((key, rec)) = self.sent.floor(sent) else {
             return;
         };
-        let rec = *rec;
         // Advance the burst-window start (BBR: C.first_sent_time =
         // P.sent_time) and drop records strictly older than this packet's
         // (acked or presumed lost — a later ack proves the wire moved on).
         self.first_sent_time = Some(sent);
-        self.sent = self.sent.split_off(&key);
+        self.sent.drop_older_than(key);
+        // A sample is app-limited if its packet was sent app-limited (per-packet, as
+        // BBR specifies); quinn's ack-time bit still counts, as before.
+        let app_limited = app_limited || rec.app_limited;
+        self.last_ack_app_limited = rec.app_limited;
 
         // send_elapsed spans the send spacing from the burst start to this
         // packet; ack_elapsed spans the same deliveries in wall time. The
@@ -279,6 +393,26 @@ impl RsBandwidthEstimation {
         }
         self.samples_generated += 1;
         self.max_filter.update_max(round, rate);
+    }
+
+    /// The connection reported app-limited at the end of an ack event with `in_flight`
+    /// bytes outstanding: open the bubble (BBR `C.app_limited = C.delivered + C.inflight`,
+    /// or 1). It lasts until that much more has been delivered.
+    pub(crate) fn mark_app_limited(&mut self, in_flight: u64) {
+        if self.app_limited_until.is_none() {
+            self.bubbles_opened += 1;
+        }
+        self.app_limited_until = Some((self.delivered + in_flight).max(1));
+    }
+
+    /// Witness counters `(sends_marked, bubbles_opened, rejected_app_limited)`. Observation only.
+    pub(crate) fn al_witness(&self) -> (u64, u64, u64) {
+        (self.sends_marked, self.bubbles_opened, self.samples_rejected_app_limited)
+    }
+
+    /// Whether the latest acked packet was sent app-limited.
+    pub(crate) fn last_ack_app_limited(&self) -> bool {
+        self.last_ack_app_limited
     }
 
     pub(crate) fn bytes_acked_this_window(&self) -> u64 {
@@ -347,10 +481,38 @@ pub struct BbrRs {
     init_cwnd: u64,
     min_cwnd: u64,
     prev_in_flight_count: u64,
-    exit_probe_rtt_at: Option<Instant>,
-    probe_rtt_last_started_at: Option<Instant>,
+    /// ProbeRtt's clean-round state. m̃: the min of r_e over the events after
+    /// the drain moment (`None` until one carries a sample).
+    probe_rtt_min: Option<Duration>,
+    /// P_d: the largest sent packet number at the drain moment (`None`
+    /// before it).
+    probe_rtt_drain_pn: Option<u64>,
+    /// E: the largest sent packet number when the first packet past P_d was
+    /// acked (`None` before it).
+    probe_rtt_end_pn: Option<u64>,
+    /// Clean rounds completed in this ProbeRtt.
+    probe_rtt_rounds_done: u32,
+    /// When the current ProbeRtt was entered.
+    probe_rtt_entered_at: Option<Instant>,
+    /// `[QCC]` counters: entries, µs in ProbeRtt (completed episodes), bytes
+    /// acked in events that began in ProbeRtt.
+    probe_rtt_entries: u64,
+    probe_rtt_us_done: u64,
+    probe_rtt_bytes: u64,
+    /// a_e of the last ACK event (observation only: the filter age gauge).
+    last_event_at: Option<Instant>,
+    /// m̂: the 10 s windowed minimum of the ack-event loop time r_e (ZERO
+    /// until the first event).
     min_rtt: Duration,
-    exiting_quiescence: bool,
+    /// t_m: when m̂ was last refreshed (`None` until the first event).
+    min_rtt_stamp: Option<Instant>,
+    /// The ACK event in progress (first `ack()` .. `on_end_acks`).
+    event: Option<AckEvent>,
+    /// Smoothed r_e (gain 1/8), observation only: the `[QCC]` `qsr_us`.
+    smoothed_loop: Duration,
+    /// quinn's own `rtt.min()` as last seen by `on_ack`: observation only
+    /// (the `[QCC]` gauge reads it beside `min_rtt`), never read by the law.
+    quinn_min_rtt: Duration,
     pacing_rate: u64,
     max_acked_packet_number: u64,
     max_sent_packet_number: u64,
@@ -388,10 +550,20 @@ impl BbrRs {
             init_cwnd: initial_window,
             min_cwnd: calculate_min_window(current_mtu as u64),
             prev_in_flight_count: 0,
-            exit_probe_rtt_at: None,
-            probe_rtt_last_started_at: None,
+            probe_rtt_min: None,
+            probe_rtt_drain_pn: None,
+            probe_rtt_end_pn: None,
+            probe_rtt_rounds_done: 0,
+            probe_rtt_entered_at: None,
+            probe_rtt_entries: 0,
+            probe_rtt_us_done: 0,
+            probe_rtt_bytes: 0,
+            last_event_at: None,
             min_rtt: Default::default(),
-            exiting_quiescence: false,
+            min_rtt_stamp: None,
+            event: None,
+            smoothed_loop: Default::default(),
+            quinn_min_rtt: Default::default(),
             pacing_rate: 0,
             max_acked_packet_number: 0,
             max_sent_packet_number: 0,
@@ -405,6 +577,90 @@ impl BbrRs {
             // rand 0.8 API (upstream uses 0.9's from_os_rng): OS-seeded.
             random_number_generator: crate::clock::std_rng(),
         }
+    }
+
+    /// One acked packet. The `Controller::on_ack` body, split out because
+    /// `RttEstimator` has no public constructor: unit tests drive this with
+    /// `quinn_min` (quinn's `rtt.min()`) directly.
+    ///
+    /// Every ack-side time is the event clock a_e, read once at the event's
+    /// first callback (paper §8.4): quinn's `now` is a per-poll stamp that can
+    /// precede the datagram's arrival. `_now` is that stamp, unused.
+    pub(crate) fn ack(
+        &mut self,
+        _now: Instant,
+        sent: Instant,
+        bytes: u64,
+        app_limited: bool,
+        quinn_min: Duration,
+    ) {
+        let a_e = match &mut self.event {
+            Some(e) => {
+                e.max_sent = e.max_sent.max(sent);
+                e.a_e
+            }
+            None => {
+                let a_e = self.config.clk();
+                self.event = Some(AckEvent { a_e, max_sent: sent });
+                a_e
+            }
+        };
+        // Per-flight sample; the interval guard is max(m̂, 1 ms) (the sampler
+        // floors at RS_MIN_INTERVAL).
+        self.max_bandwidth
+            .on_ack(a_e, sent, bytes, self.round_count, app_limited, self.min_rtt);
+        self.acked_bytes += bytes;
+        self.quinn_min_rtt = quinn_min;
+    }
+
+    /// The `[QCC]` gauge: the controller's own model, read off a clone.
+    pub(crate) fn qcc(&self) -> Qcc {
+        Qcc {
+            mode: match self.mode {
+                Mode::Startup => 'S',
+                Mode::Drain => 'D',
+                Mode::ProbeBw => 'B',
+                Mode::ProbeRtt => 'R',
+            },
+            rt_us: self.min_rtt.as_micros() as u64,
+            sr_us: self.smoothed_loop.as_micros() as u64,
+            bw: self.max_bandwidth.get_estimate(),
+            quinn_min_us: self.quinn_min_rtt.as_micros() as u64,
+            qrn: self.probe_rtt_entries,
+            qrus: self.probe_rtt_us_done
+                + match (self.mode, self.probe_rtt_entered_at, self.last_event_at) {
+                    (Mode::ProbeRtt, Some(a), Some(b)) => b.saturating_duration_since(a).as_micros() as u64,
+                    _ => 0,
+                },
+            qrb: self.probe_rtt_bytes,
+            qab: self.acked_bytes,
+            qal: self.max_bandwidth.al_witness(),
+            qage_us: match (self.min_rtt_stamp, self.last_event_at) {
+                (Some(t), Some(a)) => a.saturating_duration_since(t).as_micros() as u64,
+                _ => 0,
+            },
+        }
+    }
+
+    /// Outstanding send-state snapshots (what `congestion_state()` clones).
+    #[cfg(test)]
+    pub(crate) fn tracked_records(&self) -> usize {
+        self.max_bandwidth.sent.len()
+    }
+
+    /// DIAG snapshot of the sampler (nsbench48).
+    #[cfg(test)]
+    pub(crate) fn max_bandwidth_diag(&self) -> (u64, u64, u64, usize) {
+        self.max_bandwidth.rs_diag()
+    }
+
+    /// Test seam: plant the min-RTT model `d`, fresh as of the controller's
+    /// clock. Pre-fix this sets `min_rtt` and the ProbeRtt stamp; post-fix it
+    /// seeds the windowed filter. Tests using it are identical on both trees.
+    #[cfg(test)]
+    pub(crate) fn plant_min_rtt(&mut self, d: Duration) {
+        self.min_rtt = d;
+        self.min_rtt_stamp = Some(self.config.clk());
     }
 
     fn enter_startup_mode(&mut self) {
@@ -508,62 +764,84 @@ impl BbrRs {
         if self.mode == Mode::Startup && self.is_at_full_bandwidth {
             self.mode = Mode::Drain;
             self.pacing_gain = self.drain_gain;
-            self.cwnd_gain = self.high_cwnd_gain;
+            self.cwnd_gain = K_DRAIN_CWND_GAIN;
         }
         if self.mode == Mode::Drain && in_flight <= self.get_target_cwnd(1.0) {
             self.enter_probe_bandwidth_mode(now);
         }
     }
 
-    fn is_min_rtt_expired(&self, now: Instant, app_limited: bool) -> bool {
-        !app_limited
-            && self
-                .probe_rtt_last_started_at
-                .map(|last| now.saturating_duration_since(last) > Duration::from_secs(10))
-                .unwrap_or(true)
-    }
-
+    /// ProbeRtt: entered when the min filter expires, held for
+    /// `probe_rtt_rounds` clean rounds, then m̂ := m̃.
+    ///
+    /// A clean round is the span between P_d (the largest sent packet number at
+    /// the drain moment, the first event with in-flight below the ProbeRtt
+    /// window) and E (the largest sent packet number once a packet past P_d
+    /// has been acked): every packet in (P_d, E] was sent at the drained
+    /// window. The event that sets E does not also end the round.
     fn maybe_enter_or_exit_probe_rtt(
         &mut self,
-        now: Instant,
-        is_round_start: bool,
+        a_e: Instant,
         bytes_in_flight: u64,
-        app_limited: bool,
+        min_rtt_expired: bool,
+        r_e: Option<Duration>,
     ) {
-        let min_rtt_expired = self.is_min_rtt_expired(now, app_limited);
-        if min_rtt_expired && !self.exiting_quiescence && self.mode != Mode::ProbeRtt {
+        if min_rtt_expired && self.mode != Mode::ProbeRtt {
             self.mode = Mode::ProbeRtt;
             self.pacing_gain = 1.0;
-            // Do not decide on the time to exit ProbeRtt until the
-            // |bytes_in_flight| is at the target small value.
-            self.exit_probe_rtt_at = None;
-            self.probe_rtt_last_started_at = Some(now);
+            self.probe_rtt_min = None;
+            self.probe_rtt_drain_pn = None;
+            self.probe_rtt_end_pn = None;
+            self.probe_rtt_rounds_done = 0;
+            self.probe_rtt_entered_at = Some(a_e);
+            self.probe_rtt_entries += 1;
         }
-
-        if self.mode == Mode::ProbeRtt {
-            match self.exit_probe_rtt_at {
-                None => {
-                    // If the window has reached the appropriate size, schedule exiting
-                    // ProbeRtt.  The CWND during ProbeRtt is
-                    // kMinimumCongestionWindow, but we allow an extra packet since QUIC
-                    // checks CWND before sending a packet.
-                    if bytes_in_flight < self.get_probe_rtt_cwnd() + self.current_mtu {
-                        const K_PROBE_RTT_TIME: Duration = Duration::from_millis(200);
-                        self.exit_probe_rtt_at = Some(now + K_PROBE_RTT_TIME);
-                    }
-                }
-                Some(exit_time) if is_round_start && now >= exit_time => {
-                    if !self.is_at_full_bandwidth {
-                        self.enter_startup_mode();
-                    } else {
-                        self.enter_probe_bandwidth_mode(now);
-                    }
-                }
-                Some(_) => {}
+        if self.mode != Mode::ProbeRtt {
+            return;
+        }
+        let Some(p_d) = self.probe_rtt_drain_pn else {
+            // The window is kMinimumCongestionWindow-scaled, but we allow an
+            // extra packet since QUIC checks CWND before sending a packet. The
+            // drain-moment event's own sample is not taken: its packets were
+            // sent before the drain.
+            if bytes_in_flight < self.get_probe_rtt_cwnd() + self.current_mtu {
+                self.probe_rtt_drain_pn = Some(self.max_sent_packet_number);
             }
+            return;
+        };
+        if let Some(r) = r_e {
+            self.probe_rtt_min = Some(self.probe_rtt_min.map_or(r, |m| m.min(r)));
         }
-
-        self.exiting_quiescence = false;
+        match self.probe_rtt_end_pn {
+            None => {
+                if self.max_acked_packet_number > p_d {
+                    self.probe_rtt_end_pn = Some(self.max_sent_packet_number);
+                }
+            }
+            Some(e) if self.max_acked_packet_number >= e => {
+                self.probe_rtt_rounds_done += 1;
+                if self.probe_rtt_rounds_done < self.config.probe_rtt_rounds {
+                    self.probe_rtt_drain_pn = Some(e);
+                    self.probe_rtt_end_pn = None;
+                    return;
+                }
+                // The fresh minimum replaces whatever m̂ held; with no sample
+                // in the round the model is kept.
+                if let Some(m) = self.probe_rtt_min {
+                    self.min_rtt = m;
+                }
+                self.min_rtt_stamp = Some(a_e);
+                if let Some(entered) = self.probe_rtt_entered_at.take() {
+                    self.probe_rtt_us_done += a_e.saturating_duration_since(entered).as_micros() as u64;
+                }
+                if !self.is_at_full_bandwidth {
+                    self.enter_startup_mode();
+                } else {
+                    self.enter_probe_bandwidth_mode(a_e);
+                }
+            }
+            Some(_) => {}
+        }
     }
 
     fn get_target_cwnd(&self, gain: f32) -> u64 {
@@ -578,10 +856,17 @@ impl BbrRs {
         cwnd.max(self.min_cwnd)
     }
 
+    /// f: ProbeRtt's window as a fraction of the model target.
+    fn probe_rtt_gain(&self) -> f32 {
+        #[cfg(test)]
+        return self.config.probe_rtt_gain;
+        #[cfg(not(test))]
+        K_PROBE_RTT_GAIN
+    }
+
     fn get_probe_rtt_cwnd(&self) -> u64 {
-        const K_MODERATE_PROBE_RTT_MULTIPLIER: f32 = 0.75;
         if PROBE_RTT_BASED_ON_BDP {
-            return self.get_target_cwnd(K_MODERATE_PROBE_RTT_MULTIPLIER);
+            return self.get_target_cwnd(self.probe_rtt_gain());
         }
         self.min_cwnd
     }
@@ -612,27 +897,27 @@ impl BbrRs {
     }
 
     fn calculate_cwnd(&mut self, bytes_acked: u64, excess_acked: u64) {
-        if self.mode == Mode::ProbeRtt {
-            return;
-        }
-        let mut target_window = self.get_target_cwnd(self.cwnd_gain);
-        if self.is_at_full_bandwidth {
-            // Add the max recently measured ack aggregation to CWND.
-            target_window += self.ack_aggregation.max_ack_height.get();
-        } else {
-            // Add the most recent excess acked.  Because CWND never decreases in
-            // STARTUP, this will automatically create a very localized max filter.
-            target_window += excess_acked;
-        }
-        // Instead of immediately setting the target CWND as the new one, BBR grows
-        // the CWND towards |target_window| by only increasing it |bytes_acked| at a
-        // time.
-        if self.is_at_full_bandwidth {
-            self.cwnd = target_window.min(self.cwnd + bytes_acked);
-        } else if (self.cwnd_gain < target_window as f32) || (self.acked_bytes < self.init_cwnd) {
-            // If the connection is not yet out of startup phase, do not decrease
-            // the window.
-            self.cwnd += bytes_acked;
+        match self.mode {
+            Mode::ProbeRtt => return,
+            // Drain: W = T(1), and the exit test is on the same T(1), the only
+            // window form whose exit is reachable under a backlog.
+            Mode::Drain => self.cwnd = self.get_target_cwnd(self.cwnd_gain),
+            _ if self.is_at_full_bandwidth => {
+                // ProbeBw: W <- min(T(g_c) + A, W + a), A the 10-round max ack height.
+                let target_window =
+                    self.get_target_cwnd(self.cwnd_gain) + self.ack_aggregation.max_ack_height.get();
+                self.cwnd = target_window.min(self.cwnd + bytes_acked);
+            }
+            _ => {
+                // Startup (v1 bbr_set_cwnd): grow by the acked bytes only while
+                // the window is below the model target (plus the most recent
+                // excess acked) or the initial window has not been delivered.
+                // Never decreases.
+                let target_window = self.get_target_cwnd(self.cwnd_gain) + excess_acked;
+                if self.cwnd < target_window || self.acked_bytes < self.init_cwnd {
+                    self.cwnd += bytes_acked;
+                }
+            }
         }
 
         // Enforce the limits on the congestion window.
@@ -727,28 +1012,49 @@ impl Controller for BbrRs {
         app_limited: bool,
         rtt: &RttEstimator,
     ) {
-        // The changed call: per-flight sample with the RTprop interval guard
-        // (rtt.min() — quinn's packet-timed floor; RS_MIN_INTERVAL until
-        // real samples exist / for sub-ms LAN paths).
-        self.max_bandwidth
-            .on_ack(now, sent, bytes, self.round_count, app_limited, rtt.min());
-        self.acked_bytes += bytes;
-        if self.is_min_rtt_expired(now, app_limited) || self.min_rtt > rtt.min() {
-            self.min_rtt = rtt.min();
-        }
+        self.ack(now, sent, bytes, app_limited, rtt.min());
     }
 
     fn on_end_acks(
         &mut self,
-        now: Instant,
+        _now: Instant,
         in_flight: u64,
         app_limited: bool,
         largest_packet_num_acked: Option<u64>,
     ) {
+        let event = self.event.take();
+        let a_e = event.map_or_else(|| self.config.clk(), |e| e.a_e);
+
+        // v1 bbr_update_min_rtt on the event clock: r_e = a_e - max s_k.
+        let min_rtt_expired = self
+            .min_rtt_stamp
+            .is_some_and(|t| a_e.saturating_duration_since(t) > MIN_RTT_WINDOW);
+        if let Some(e) = event {
+            let r_e = a_e.saturating_duration_since(e.max_sent);
+            self.smoothed_loop = if self.smoothed_loop.is_zero() {
+                r_e
+            } else {
+                // 7/8 old + 1/8 new
+                (self.smoothed_loop * 7 + r_e) / 8
+            };
+            // In ProbeRtt the minimum is m̃ alone; m̂ stays the pre-expiry model
+            // the window is built on.
+            if self.mode != Mode::ProbeRtt && (self.min_rtt_stamp.is_none() || r_e <= self.min_rtt) {
+                self.min_rtt = r_e;
+                self.min_rtt_stamp = Some(a_e);
+            }
+        }
+
+        if app_limited {
+            self.max_bandwidth.mark_app_limited(in_flight);
+        }
         let bytes_acked = self.max_bandwidth.bytes_acked_this_window();
+        if self.mode == Mode::ProbeRtt {
+            self.probe_rtt_bytes += bytes_acked;
+        }
         let excess_acked = self.ack_aggregation.update_ack_aggregation_bytes(
             bytes_acked,
-            now,
+            a_e,
             self.round_count,
             self.max_bandwidth.get_estimate(),
         );
@@ -770,16 +1076,24 @@ impl Controller for BbrRs {
         self.update_recovery_state(is_round_start);
 
         if self.mode == Mode::ProbeBw {
-            self.update_gain_cycle_phase(now, in_flight);
+            self.update_gain_cycle_phase(a_e, in_flight);
         }
 
         if is_round_start && !self.is_at_full_bandwidth {
-            self.check_if_full_bw_reached(app_limited);
+            // an app-limited round, by quinn's ack-time bit or by its packets' send-time stamp
+            let round_app_limited = app_limited || self.max_bandwidth.last_ack_app_limited();
+            self.check_if_full_bw_reached(round_app_limited);
         }
 
-        self.maybe_exit_startup_or_drain(now, in_flight);
+        self.maybe_exit_startup_or_drain(a_e, in_flight);
 
-        self.maybe_enter_or_exit_probe_rtt(now, is_round_start, in_flight, app_limited);
+        self.maybe_enter_or_exit_probe_rtt(
+            a_e,
+            in_flight,
+            min_rtt_expired,
+            event.map(|e| a_e.saturating_duration_since(e.max_sent)),
+        );
+        self.last_event_at = Some(a_e);
 
         // After the model is updated, recalculate the pacing rate and congestion window.
         self.calculate_pacing_rate();
@@ -837,17 +1151,127 @@ impl Controller for BbrRs {
     }
 }
 
+/// The controller's own model, for the `[QCC]` gauge line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Qcc {
+    /// `S`tartup, `D`rain, `B` (ProbeBw), `R` (ProbeRtt).
+    pub mode: char,
+    /// m̂ (µs): the controller's min-RTT model.
+    pub rt_us: u64,
+    /// Smoothed ack-event loop time r_e (µs).
+    pub sr_us: u64,
+    /// b̂ (bytes/s): the windowed-max delivery rate.
+    pub bw: u64,
+    /// quinn's own `rtt.min()` (µs), beside m̂.
+    pub quinn_min_us: u64,
+    /// Cumulative ProbeRtt entries.
+    pub qrn: u64,
+    /// Cumulative µs spent in ProbeRtt, drain included.
+    pub qrus: u64,
+    /// Cumulative bytes acked in events that began in ProbeRtt.
+    pub qrb: u64,
+    /// Cumulative bytes acked in total.
+    pub qab: u64,
+    /// The min filter's age (µs) at the last ACK event: a_e - t_m.
+    pub qage_us: u64,
+    /// App-limited witness: sends stamped / bubbles opened / samples rejected as app-limited.
+    pub qal: (u64, u64, u64),
+}
+
+/// The `[QCC]` read of a connection's controller (`congestion_state()`'s
+/// clone): `None` when the connection runs another controller.
+pub(crate) fn qcc_of(c: Box<dyn Controller>) -> Option<Qcc> {
+    c.into_any().downcast::<BbrRs>().ok().map(|b| b.qcc())
+}
+
+impl Qcc {
+    /// One path's `[QCC]` block: `p<id>:qm=<S|D|B|R> qrt_us=<m̂> qsr_us=<smoothed
+    /// r_e> qbw=<b̂ B/s> qmin_us=<quinn's rtt.min()> qcns=<last>/<reads>/<mean>`,
+    /// the last field the host cost (ns) of the `congestion_state()` read.
+    pub(crate) fn token(&self, path: u32, last_ns: u64, reads: u64, mean_ns: u64) -> String {
+        format!(
+            " p{path}:qm={} qrt_us={} qsr_us={} qbw={} qmin_us={} qcns={last_ns}/{reads}/{mean_ns}              qrn={} qrus={} qrb={} qab={} qage_us={} qal={}/{}/{}",
+            self.mode, self.rt_us, self.sr_us, self.bw, self.quinn_min_us,
+            self.qrn, self.qrus, self.qrb, self.qab, self.qage_us,
+            self.qal.0, self.qal.1, self.qal.2
+        )
+    }
+}
+
+/// The ack-side clock: quinn's runtime clock in production, injectable for
+/// host tests.
+#[derive(Clone)]
+pub(crate) struct Clock(Arc<dyn Fn() -> Instant + Send + Sync>);
+
+impl Debug for Clock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Clock")
+    }
+}
+
 /// Configuration for the [`BbrRs`] congestion controller (mirrors upstream
-/// `BbrConfig`: `initial_window` is the only knob, same default).
+/// `BbrConfig`: `initial_window` is the only knob, same default; `clock` is
+/// the test seam, inert before the §48 fix).
 #[derive(Debug, Clone)]
 pub struct BbrRsConfig {
     initial_window: u64,
+    /// `None`: `tokio::time::Instant::now().into_std()`, quinn's own runtime
+    /// clock (quinn `runtime/tokio.rs`), so it shares a time base with the
+    /// send stamps under paused test time.
+    clock: Option<Clock>,
+    /// `RWM_BBR_PROBERTT_ROUNDS`: the clean rounds ProbeRtt samples before it
+    /// installs its minimum (default 1). A diagnostic arm: one rule,
+    /// parameterised by the count.
+    probe_rtt_rounds: u32,
+    /// Test-only override of the ProbeRtt window factor f (mutation checks).
+    #[cfg(test)]
+    probe_rtt_gain: f32,
+}
+
+/// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
+const PROBE_RTT_ROUNDS_ENV: &str = "RWM_BBR_PROBERTT_ROUNDS";
+
+/// `RWM_BBR_PROBERTT_ROUNDS` resolved: a positive integer, else 1.
+pub(crate) fn resolve_probe_rtt_rounds(raw: Option<&str>) -> u32 {
+    raw.and_then(|s| s.trim().parse::<u32>().ok()).filter(|n| *n >= 1).unwrap_or(1)
 }
 
 impl Default for BbrRsConfig {
     fn default() -> Self {
         Self {
             initial_window: K_MAX_INITIAL_CONGESTION_WINDOW * BASE_DATAGRAM_SIZE,
+            clock: None,
+            probe_rtt_rounds: resolve_probe_rtt_rounds(std::env::var(PROBE_RTT_ROUNDS_ENV).ok().as_deref()),
+            #[cfg(test)]
+            probe_rtt_gain: K_PROBE_RTT_GAIN,
+        }
+    }
+}
+
+impl BbrRsConfig {
+    /// A config whose ack clock is `f` (host tests).
+    #[cfg(test)]
+    pub(crate) fn with_clock(f: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
+        Self { clock: Some(Clock(Arc::new(f))), probe_rtt_rounds: 1, ..Self::default() }
+    }
+
+    /// The ProbeRtt round count and window factor under test.
+    #[cfg(test)]
+    pub(crate) fn with_probe_rtt(mut self, rounds: u32, gain: f32) -> Self {
+        self.probe_rtt_rounds = rounds;
+        self.probe_rtt_gain = gain;
+        self
+    }
+
+    /// The ProbeRtt round count, for the construction echo.
+    pub(crate) fn probe_rtt_rounds(&self) -> u32 {
+        self.probe_rtt_rounds
+    }
+
+    fn clk(&self) -> Instant {
+        match &self.clock {
+            Some(c) => (c.0)(),
+            None => tokio::time::Instant::now().into_std(),
         }
     }
 }
@@ -856,6 +1280,14 @@ impl ControllerFactory for BbrRsConfig {
     fn build(self: Arc<Self>, _now: Instant, current_mtu: u16) -> Box<dyn Controller> {
         Box::new(BbrRs::new(self, current_mtu))
     }
+}
+
+/// One ACK event: a_e = the event clock (read once, at its first callback);
+/// `max_sent` = the latest send stamp of a packet newly acked in it.
+#[derive(Debug, Clone, Copy)]
+struct AckEvent {
+    a_e: Instant,
+    max_sent: Instant,
 }
 
 #[derive(Debug, Default, Copy, Clone)]
@@ -954,6 +1386,10 @@ fn calculate_min_window(current_mtu: u64) -> u64 {
 const K_DEFAULT_HIGH_GAIN: f32 = 2.885;
 // The newly derived CWND gain for STARTUP, 2.
 const K_DERIVED_HIGH_CWNDGAIN: f32 = 2.0;
+// Drain's window gain: T(1) (v1 drains with a pacing gain quinn ignores).
+const K_DRAIN_CWND_GAIN: f32 = 1.0;
+// v1 `bbr_min_rtt_win_sec`.
+const MIN_RTT_WINDOW: Duration = Duration::from_secs(10);
 // The cycle of gains used during the ProbeBw stage.
 const K_PACING_GAIN: [f32; 8] = [1.25, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
 
@@ -964,11 +1400,45 @@ const K_ROUND_TRIPS_WITHOUT_GROWTH_BEFORE_EXITING_STARTUP: u8 = 3;
 const K_MAX_INITIAL_CONGESTION_WINDOW: u64 = 200;
 
 const PROBE_RTT_BASED_ON_BDP: bool = true;
+// ProbeRtt's window factor f (quinn's "moderate" multiplier).
+const K_PROBE_RTT_GAIN: f32 = 0.75;
 const DRAIN_TO_TARGET: bool = true;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The send ring matches the old BTreeMap semantics (first-at-instant
+    /// wins, floor lookup, drop-older) and its overflow rule: drop the oldest,
+    /// count it, never panic.
+    #[test]
+    fn send_ring_semantics_and_overflow() {
+        let t0 = Instant::now();
+        let at = |i: u64| t0 + Duration::from_nanos(i);
+        let rec = |d: u64| SendRecord { delivered: d, delivered_time: t0, first_sent_time: t0, app_limited: false };
+        let mut r = SendRing::default();
+        r.insert_if_absent(at(10), rec(1));
+        r.insert_if_absent(at(10), rec(2)); // same instant: first wins
+        r.insert_if_absent(at(30), rec(3));
+        r.insert_if_absent(at(20), rec(4)); // out of order: placed in order
+        assert_eq!(r.len(), 3);
+        assert_eq!(r.floor(at(10)).unwrap().1.delivered, 1);
+        assert_eq!(r.floor(at(25)).unwrap().1.delivered, 4);
+        assert!(r.floor(at(9)).is_none());
+        r.drop_older_than(at(20));
+        assert_eq!(r.len(), 2);
+        assert!(r.floor(at(19)).is_none());
+
+        let mut r = SendRing::default();
+        for i in 0..(RS_MAX_TRACKED as u64 + 100) {
+            r.insert_if_absent(at(i + 1), rec(i));
+        }
+        assert_eq!(r.len(), RS_MAX_TRACKED);
+        assert_eq!(r.overflow_drops, 100);
+        assert_eq!(r.floor(at(RS_MAX_TRACKED as u64 + 100)).unwrap().1.delivered, RS_MAX_TRACKED as u64 + 99);
+        assert!(r.floor(at(100)).is_none(), "the oldest 100 were dropped");
+        assert!(r.floor(at(101)).is_some());
+    }
 
     const MS: Duration = Duration::from_millis(1);
 
@@ -1121,13 +1591,12 @@ mod tests {
         let mut bbr = BbrRs::new(cfg, 1200);
         let t0 = Instant::now();
         // Established model: RTprop 10 ms, bw 12 MB/s (~100 mbit).
-        bbr.min_rtt = 10 * MS;
+        // m̂ planted through the filter, fresh now: keeps ProbeRtt out of the
+        // law under test.
+        bbr.plant_min_rtt(10 * MS);
         bbr.max_bandwidth.max_filter.update_max(1, 12_000_000);
         bbr.is_at_full_bandwidth = true;
         bbr.mode = Mode::ProbeBw;
-        // Keep the spurious-ProbeRtt entry out of the law under test (the
-        // 10-s min-RTT refresh is upstream behavior, not this law).
-        bbr.probe_rtt_last_started_at = Some(t0);
         bbr.cwnd = bbr.get_target_cwnd(2.0);
         let bdp = bbr.get_target_cwnd(1.0); // = bw x RTprop = 120 kB
         // Drive rounds that each carry loss (GE + tail-drop cell class):
@@ -1175,7 +1644,7 @@ mod tests {
         // Drive the estimator directly (the controller's cwnd law reads
         // get_target_cwnd = gain × bw × min_rtt): plant an honest bw and a
         // floor, then check the target-cwnd arithmetic stays ~2×BDP class.
-        bbr.min_rtt = 10 * MS;
+        bbr.plant_min_rtt(10 * MS);
         bbr.max_bandwidth.max_filter.update_max(1, 12_000_000); // 12 MB/s
         let target = bbr.get_target_cwnd(2.0);
         let bdp = 12_000_000u64 / 100; // bw × 10 ms = 120 kB
@@ -1183,5 +1652,577 @@ mod tests {
             target >= 2 * bdp * 9 / 10 && target <= 2 * bdp * 11 / 10,
             "target cwnd {target} must be ~2×BDP ({bdp})"
         );
+    }
+
+    // ── §48 window-law tests (identical on the pre-fix and post-fix trees) ─
+
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// A controller on an injectable ack clock, driven one ACK event at a
+    /// time. `RttEstimator` cannot be built here, so it drives `ack()`.
+    struct H {
+        bbr: BbrRs,
+        base: Instant,
+        clock: Arc<AtomicU64>,
+        pn: u64,
+    }
+
+    impl H {
+        fn new() -> Self {
+            Self::with_probe_rtt(1, K_PROBE_RTT_GAIN)
+        }
+
+        fn with_probe_rtt(rounds: u32, gain: f32) -> Self {
+            let base = Instant::now();
+            let clock = Arc::new(AtomicU64::new(0));
+            let c = clock.clone();
+            let cfg = Arc::new(
+                BbrRsConfig::with_clock(move || base + Duration::from_nanos(c.load(Ordering::Relaxed)))
+                    .with_probe_rtt(rounds, gain),
+            );
+            Self { bbr: BbrRs::new(cfg, 1200), base, clock, pn: 0 }
+        }
+
+        fn at(&self, t: Duration) -> Instant {
+            self.base + t
+        }
+
+        /// One ACK event at time `t` (>= `rtt`): `n` 1200-B packets sent at
+        /// `t - rtt` and acked together. The clock reads `t`, quinn's stamp
+        /// is also `t`, quinn's `rtt.min()` is `rtt`.
+        fn event(&mut self, t: Duration, rtt: Duration, n: u64, app_limited: bool, in_flight: u64) {
+            self.clock.store(t.as_nanos() as u64, Ordering::Relaxed);
+            let sent = self.at(t - rtt);
+            for _ in 0..n {
+                self.pn += 1;
+                self.bbr.on_sent(sent, 1200, self.pn);
+            }
+            for _ in 0..n {
+                self.bbr.ack(self.at(t), sent, 1200, app_limited, rtt);
+            }
+            self.bbr.on_end_acks(self.at(t), in_flight, app_limited, Some(self.pn));
+        }
+    }
+
+    /// Status §48 test 6. v1 grows the Startup window only while it is below
+    /// the model target. The port compared a gain with a byte count (always
+    /// true), so with the store keeping the flow app-limited (Startup never
+    /// ends) the window was the sum of the acked bytes.
+    #[test]
+    fn startup_window_is_bounded_by_the_model_target() {
+        let mut h = H::new();
+        h.bbr.plant_min_rtt(10 * MS);
+        h.bbr.max_bandwidth.max_filter.update_max(0, 12_000_000);
+        let target = h.bbr.get_target_cwnd(K_DEFAULT_HIGH_GAIN); // 2.885 x 120 kB
+        assert!((340_000..=350_000).contains(&target), "plant: target {target}");
+        let acked_per_event = 100 * 1200;
+        let mut max_e = 0;
+        for i in 0..50u32 {
+            // app-limited: the full-bandwidth check is skipped, Startup stays
+            h.event(10 * MS * (i + 2), 10 * MS, 100, true, 0);
+            max_e = max_e.max(h.bbr.ack_aggregation.max_ack_height.get());
+        }
+        assert_eq!(h.bbr.mode, Mode::Startup, "the regime under test is app-limited Startup");
+        let w = h.bbr.window();
+        assert!(
+            w <= target + max_e + acked_per_event,
+            "Startup window {w} exceeds T(2.885) {target} + max excess {max_e} + one event {acked_per_event}"
+        );
+    }
+
+    /// Status §48 test 7. With in_flight held at the window (a backlog), the
+    /// exit test F <= T(1) must be reachable: Drain's window is T(1).
+    #[test]
+    fn drain_exits_under_a_backlog() {
+        let mut h = H::new();
+        h.bbr.plant_min_rtt(10 * MS);
+        h.bbr.max_bandwidth.max_filter.update_max(0, 12_000_000);
+        let (mut full_at, mut bw_at) = (None, None);
+        for i in 0..60u32 {
+            if h.bbr.is_at_full_bandwidth {
+                // a nonzero ack-aggregation term: Drain's window and exit test
+                // must both leave it out (T(1), not T(1) + A)
+                let round = h.bbr.round_count;
+                h.bbr.ack_aggregation.max_ack_height.update_max(round, 50_000);
+            }
+            let backlog = h.bbr.window(); // in flight held at W
+            h.event(10 * MS * (i + 2), 10 * MS, 100, false, backlog);
+            assert_ne!(h.bbr.mode, Mode::ProbeRtt, "a ProbeRtt in between voids the test (event {i})");
+            if full_at.is_none() && h.bbr.is_at_full_bandwidth {
+                full_at = Some(i);
+            }
+            if full_at.is_some() && bw_at.is_none() && h.bbr.mode == Mode::ProbeBw {
+                bw_at = Some(i);
+            }
+        }
+        let f = full_at.expect("full bandwidth never reached: the scenario is broken");
+        let b = bw_at.unwrap_or_else(|| {
+            panic!(
+                "Drain (entered at event {f}) never exited to ProbeBw under a backlog; mode {:?}, W {}, T(1) {}",
+                h.bbr.mode,
+                h.bbr.window(),
+                h.bbr.get_target_cwnd(1.0)
+            )
+        });
+        // events are one m̂ (10 ms) apart
+        assert!(b - f <= 3, "Drain took {} m̂ (events {f} -> {b})", b - f);
+    }
+
+    /// Status §48 test 8. v1 enters ProbeRtt when the min filter has expired
+    /// (no sample at or below m̂ for 10 s), not on a timer.
+    #[test]
+    fn probe_rtt_fires_only_on_an_expired_min_filter() {
+        let mut h = H::new();
+        let s = Duration::from_secs;
+        let mut entries: Vec<Duration> = Vec::new();
+        let mut in_probe_rtt = false;
+        let mut run = |h: &mut H, t: Duration, rtt: Duration| {
+            h.event(t, rtt, 10, false, 0);
+            let now = h.bbr.mode == Mode::ProbeRtt;
+            if now && !in_probe_rtt {
+                entries.push(t);
+            }
+            in_probe_rtt = now;
+            entries.len()
+        };
+        // a new minimum every second for 31 s (r_e falls 1 us per second, so
+        // the test holds under both `<` and `<=`), from the very first
+        // non-app-limited event
+        for sec in 1..=31u32 {
+            let n = run(&mut h, s(sec as u64), 10 * MS - Duration::from_micros(sec as u64));
+            assert_eq!(n, 0, "ProbeRtt at t={sec}s while r_e refreshes the filter every second");
+        }
+        // refreshes stop (r_e above m̂): exactly one ProbeRtt, when the filter expires
+        for sec in 32..=45 {
+            run(&mut h, s(sec), 15 * MS);
+        }
+        assert_eq!(entries.len(), 1, "ProbeRtt entries {entries:?}");
+        assert!(
+            entries[0] > s(41) && entries[0] <= s(42),
+            "ProbeRtt at {:?}, expected at t_m + 10 s = 41 s (first event past it: 42 s)",
+            entries[0]
+        );
+    }
+
+    /// Status §48 follow-up (report only): TIED r_e samples, as a quantised
+    /// clock produces. The shipped filter refreshes t_m on `r_e <= m̂` (v1
+    /// `bbr_update_min_rtt`), so a recurring minimum keeps it fresh and ProbeRtt
+    /// never fires. The §8.4 formula line reads `r_e < m̂`; a strict filter
+    /// would restamp only on a new minimum, so on the same samples it expires
+    /// 10 s after the first sample and again after every ProbeRtt exit. That
+    /// second half is a model of the strict rule (`strict_entries`), not the
+    /// controller; the law is not changed.
+    #[test]
+    fn tied_min_rtt_samples_keep_the_filter_fresh_under_le_and_would_fire_probe_rtt_under_lt() {
+        let mut h = H::new();
+        let mut entries: Vec<u64> = Vec::new();
+        let mut in_probe_rtt = false;
+        for sec in 1..=40u64 {
+            h.event(Duration::from_secs(sec), 10 * MS, 10, false, 0); // r_e == m̂ every second
+            let now = h.bbr.mode == Mode::ProbeRtt;
+            if now && !in_probe_rtt {
+                entries.push(sec);
+            }
+            in_probe_rtt = now;
+        }
+        assert!(entries.is_empty(), "`<=`: ProbeRtt at {entries:?} while the minimum recurs every second");
+
+        // strict `<`: t_m moves only on a new minimum (the first sample), and on ProbeRtt
+        // exit one event after entry
+        let (mut t_m, mut strict_entries) = (1u64, Vec::new());
+        let mut sec = 2;
+        while sec <= 40 {
+            if sec - t_m > 10 {
+                strict_entries.push(sec);
+                t_m = sec + 1; // exit one event later restamps
+                sec += 1;
+            }
+            sec += 1;
+        }
+        println!("[bbr_rs tie] `<=`: ProbeRtt entries {entries:?}; strict `<` (model): {strict_entries:?} over 40 s of tied samples");
+        assert_eq!(strict_entries, vec![12, 24, 36]);
+    }
+
+    // ── W1 round 2: a one-round, delta-free ProbeRtt (derivation
+    //    w1-round2-probertt.md, T1-T3 and the advisor additions) ──
+
+    fn sec(s: u64) -> Duration {
+        Duration::from_secs(s)
+    }
+
+    impl H {
+        /// Plant m̂ = `d`, fresh as of clock time `t0`.
+        fn plant_at(&mut self, t0: Duration, d: Duration) {
+            self.clock.store(t0.as_nanos() as u64, Ordering::Relaxed);
+            self.bbr.plant_min_rtt(d);
+        }
+
+        fn in_r(&self) -> bool {
+            self.bbr.mode == Mode::ProbeRtt
+        }
+
+        /// A free-form ACK event at `t`: send `send` new packets at `t - rtt`,
+        /// ack `samples` of them as loop-time samples of `rtt`, and report
+        /// `acked` as the largest acked packet number (`None`: no `on_end_acks`
+        /// call at all). `samples == 0` with `acked` set is an event without a
+        /// sample.
+        fn raw(&mut self, t: Duration, rtt: Duration, send: u64, samples: u64, acked: Option<u64>, in_flight: u64) {
+            self.clock.store(t.as_nanos() as u64, Ordering::Relaxed);
+            let sent = self.at(t.saturating_sub(rtt));
+            for _ in 0..send {
+                self.pn += 1;
+                self.bbr.on_sent(sent, 1200, self.pn);
+            }
+            for _ in 0..samples {
+                self.bbr.ack(self.at(t), sent, 1200, false, rtt);
+            }
+            if acked.is_some() {
+                self.bbr.on_end_acks(self.at(t), in_flight, false, acked);
+            }
+        }
+
+        /// Events every second up to 9 s past `t0`, then every `step` until the
+        /// first event in ProbeRtt (the filter has expired); the loaded `rtt`
+        /// never refreshes it. Returns that event's time.
+        fn drive_to_entry(&mut self, t0: Duration, step: Duration, rtt: Duration, n: u64, app_limited: bool) -> Duration {
+            for k in 1..=9 {
+                self.event(t0 + sec(k), rtt, n, app_limited, 0);
+                assert!(!self.in_r(), "ProbeRtt at {k} s: the filter has not expired");
+            }
+            let mut t = t0 + sec(9);
+            while t < t0 + sec(13) {
+                t += step;
+                self.event(t, rtt, n, app_limited, 0);
+                if self.in_r() {
+                    assert!(t - t0 > sec(10), "ProbeRtt entered at {:?} after the plant, before expiry", t - t0);
+                    return t;
+                }
+            }
+            panic!("no ProbeRtt within 13 s of the plant");
+        }
+    }
+
+    /// W1r2 T1. In ProbeRtt the window is f x b-hat x (the pre-expiry model),
+    /// not f x the loaded sample the expiry event carries.
+    #[test]
+    fn probe_rtt_window_is_f_times_the_pre_expiry_model() {
+        let mut h = H::new();
+        h.plant_at(sec(1), 10 * MS);
+        let mut t = sec(1);
+        while !h.in_r() {
+            t += 10 * MS;
+            assert!(t < sec(13), "no ProbeRtt");
+            h.event(t, 25 * MS, 100, false, 1_000_000);
+        }
+        assert_eq!(t, sec(1) + sec(10) + 10 * MS, "first event past the 10 s window");
+        let q = h.bbr.qcc();
+        assert!(q.bw >= 1_000_000, "non-vacuity: b-hat {} B/s", q.bw);
+        let expect = (0.75f64 * (10_000 * q.bw) as f64 / 1e6) as u64;
+        assert!(expect > 4800, "non-vacuity: expected window {expect} above min_cwnd");
+        let w = h.bbr.window();
+        assert!(w.abs_diff(expect) <= 1, "ProbeRtt window {w}, expected 0.75 x b-hat x 10 ms = {expect} (b-hat {})", q.bw);
+        assert_eq!(q.rt_us, 10_000, "m-hat must not be reset to the loaded sample (25 ms) on entry");
+    }
+
+    /// W1r2 T2 (anchors 2, 10 and 40 ms): with the drain already met at entry,
+    /// ProbeRtt holds exactly one clean round. The entry event is the drain
+    /// moment, the next event sets E, the one after exits: time in ProbeRtt =
+    /// 2 m-hat.
+    #[test]
+    fn probe_rtt_holds_one_clean_round_at_two_rtts() {
+        for a_us in [2_000u64, 10_000, 40_000] {
+            let a = Duration::from_micros(a_us);
+            let mut h = H::new();
+            h.plant_at(sec(1), a);
+            let te = h.drive_to_entry(sec(1), a, 2 * a, 10, false);
+            h.event(te + a, a, 10, false, 0);
+            assert!(h.in_r(), "anchor {a:?}: left ProbeRtt at entry+1 (E is set there, the exit test runs later)");
+            h.event(te + 2 * a, a, 10, false, 0);
+            assert!(!h.in_r(), "anchor {a:?}: still in ProbeRtt at entry+2, i.e. 2 m-hat after entry");
+            assert_eq!(h.bbr.qcc().rt_us, a_us, "anchor {a:?}: fresh min installed");
+        }
+    }
+
+    /// The diagnostic arm: one rule, parameterised by the round count. N clean
+    /// rounds exit at event 2N after entry.
+    #[test]
+    fn probe_rtt_round_count_parameter_holds_n_clean_rounds() {
+        assert_eq!(resolve_probe_rtt_rounds(None), 1);
+        assert_eq!(resolve_probe_rtt_rounds(Some("0")), 1);
+        assert_eq!(resolve_probe_rtt_rounds(Some("x")), 1);
+        assert_eq!(resolve_probe_rtt_rounds(Some(" 3 ")), 3);
+        let a = 10 * MS;
+        for n in 1..=3u32 {
+            let mut h = H::with_probe_rtt(n, K_PROBE_RTT_GAIN);
+            h.plant_at(sec(1), a);
+            let te = h.drive_to_entry(sec(1), a, 2 * a, 10, false);
+            let mut exit_at = None;
+            for k in 1..=(2 * n + 2) {
+                h.event(te + a * k, a, 10, false, 0);
+                if !h.in_r() {
+                    exit_at = Some(k);
+                    break;
+                }
+            }
+            assert_eq!(exit_at, Some(2 * n), "{n} clean round(s): exit at event 2N after entry");
+        }
+    }
+
+    /// W1r2 T3 case A: ProbeRtt installs the min of the clean round's samples
+    /// (the drain-moment event's loaded sample excluded), not the loaded
+    /// expiry sample.
+    #[test]
+    fn probe_rtt_exit_installs_the_fresh_round_min() {
+        let mut h = H::new();
+        h.plant_at(Duration::ZERO, 10 * MS);
+        let mut t = Duration::ZERO;
+        while !h.in_r() {
+            t += 100 * MS;
+            assert!(t < sec(13), "no ProbeRtt");
+            h.event(t, 25 * MS, 10, false, 0);
+        }
+        assert_eq!(h.bbr.qcc().rt_us, 10_000, "pre-expiry model kept in ProbeRtt");
+        h.event(t + 100 * MS, 12 * MS, 10, false, 0);
+        h.event(t + 200 * MS, Duration::from_micros(11_500), 10, false, 0);
+        assert!(!h.in_r(), "exit at entry+2");
+        for k in 3..6 {
+            h.event(t + 100 * MS * k, Duration::from_micros(11_800), 10, false, 0);
+        }
+        assert_eq!(h.bbr.qcc().rt_us, 11_500, "m-hat is the clean round's min, not the 25 ms expiry sample");
+    }
+
+    /// W1r2 T3 case B: a latched-low model (the section 47 scale, 50 us) is
+    /// discarded by one drained round.
+    #[test]
+    fn probe_rtt_refreshes_a_latched_low_min() {
+        let mut h = H::new();
+        h.plant_at(Duration::ZERO, Duration::from_micros(50));
+        let mut t = Duration::ZERO;
+        while !h.in_r() {
+            t += 100 * MS;
+            assert!(t < sec(13), "no ProbeRtt");
+            h.event(t, 2 * MS, 100, false, 0);
+        }
+        assert_eq!(h.bbr.window(), 4800, "0.75 x b-hat x 50 us is below min_cwnd");
+        h.event(t + 100 * MS, 2 * MS, 100, false, 0);
+        h.event(t + 200 * MS, 2 * MS, 100, false, 0);
+        assert!(!h.in_r());
+        let q = h.bbr.qcc();
+        assert_eq!(q.rt_us, 2_000);
+        assert!(h.bbr.window() >= 2 * q.bw * 2 / 1000, "window {} < 2 b-hat m-hat", h.bbr.window());
+    }
+
+    /// Advisor (a): expiry on an app-limited leg. Entry reads only the filter
+    /// age (it needs no non-app-limited ack), and the clean round's samples
+    /// refresh m-hat although every event is app-limited. Before the fix the
+    /// expiry event itself reset m-hat to its sample.
+    #[test]
+    fn probe_rtt_expiry_on_an_app_limited_leg_still_refreshes_m_hat() {
+        for idle_gap in [false, true] {
+            let mut h = H::new();
+            h.plant_at(sec(1), 10 * MS);
+            let te = if idle_gap {
+                // no ack for 20 s, then the first (app-limited) ack
+                h.event(sec(2), 15 * MS, 10, true, 0);
+                let t = sec(22);
+                h.event(t, 15 * MS, 10, true, 0);
+                assert!(h.in_r(), "idle restart: the first ack past expiry enters ProbeRtt");
+                t
+            } else {
+                h.drive_to_entry(sec(1), 100 * MS, 15 * MS, 10, true)
+            };
+            assert_eq!(h.bbr.qcc().rt_us, 10_000, "idle={idle_gap}: the pre-expiry model, not the expiry sample");
+            h.event(te + 100 * MS, 15 * MS, 10, true, 0);
+            assert!(h.in_r());
+            h.event(te + 200 * MS, 15 * MS, 10, true, 0);
+            assert!(!h.in_r(), "idle={idle_gap}: an app-limited leg must still exit at entry+2");
+            assert_eq!(h.bbr.qcc().rt_us, 15_000, "idle={idle_gap}: refreshed from the app-limited clean round");
+            assert_eq!(h.bbr.qcc().qage_us, 0, "idle={idle_gap}: the stamp restarted at exit");
+        }
+    }
+
+    /// Advisor (b), all samples lost: the events after the drain carry no
+    /// sample. m-hat is kept (never empty or zero) and the state still exits,
+    /// on the second event past the drain.
+    #[test]
+    fn probe_rtt_with_no_post_drain_samples_keeps_m_hat_and_exits() {
+        let mut h = H::new();
+        h.plant_at(sec(1), 10 * MS);
+        let te = h.drive_to_entry(sec(1), 20 * MS, 25 * MS, 10, false);
+        for k in 1..=2u32 {
+            let top = h.pn + 5;
+            h.raw(te + 20 * MS * k, 25 * MS, 5, 0, Some(top), 0);
+            if k == 1 {
+                assert!(h.in_r(), "E is set at the first post-drain ack");
+            }
+        }
+        assert!(!h.in_r(), "exit at the second event past the drain even with no sample");
+        let q = h.bbr.qcc();
+        assert_eq!(q.rt_us, 10_000, "no sample: the model is kept");
+        assert_eq!(q.qage_us, 0);
+    }
+
+    /// Advisor (b), nothing sent after P_d: acks that cover only packets sent
+    /// before the drain do not set E, so ProbeRtt waits. The wait is harmless
+    /// (the leg is idle) and ends exactly two events after the first
+    /// post-drain ack.
+    #[test]
+    fn probe_rtt_waits_for_the_first_post_drain_ack_then_exits() {
+        let mut h = H::new();
+        h.plant_at(sec(1), 10 * MS);
+        let te = h.drive_to_entry(sec(1), 20 * MS, 25 * MS, 10, false);
+        let p_d = h.pn;
+        for k in 1..=50u32 {
+            let t = te + 100 * MS * k;
+            h.clock.store(t.as_nanos() as u64, Ordering::Relaxed);
+            h.bbr.ack(h.at(t), h.at(t - 30 * MS), 1200, false, 30 * MS);
+            h.bbr.on_end_acks(h.at(t), 0, false, Some(p_d));
+            assert!(h.in_r(), "event {k}: no post-drain ack yet");
+        }
+        let t = te + sec(6);
+        h.event(t, 12 * MS, 10, false, 0);
+        assert!(h.in_r());
+        h.event(t + 20 * MS, 12 * MS, 10, false, 0);
+        assert!(!h.in_r());
+        assert_eq!(h.bbr.qcc().rt_us, 12_000);
+    }
+
+    /// Advisor (c): a loss burst across the markers. The packets after P_d are
+    /// lost, then E itself is lost; ProbeRtt still exits at the second acking
+    /// event past the drain, with the min over the samples that arrived.
+    #[test]
+    fn probe_rtt_exits_after_burst_loss_across_the_markers() {
+        let mut h = H::new();
+        h.plant_at(sec(1), 10 * MS);
+        let te = h.drive_to_entry(sec(1), 20 * MS, 25 * MS, 10, false);
+        // 30 packets after the drain, all lost
+        h.raw(te + 5 * MS, Duration::ZERO, 30, 0, None, 0);
+        // 10 more: the first ack past P_d sets E = the last of these
+        let top = h.pn + 10;
+        h.raw(te + 20 * MS, 12 * MS, 10, 3, Some(top - 7), 0);
+        assert!(h.in_r(), "E set, not yet reached");
+        let e = h.pn;
+        // 30 more, lost (E is among the unacked); then 10 more, the last acked
+        h.raw(te + 30 * MS, Duration::ZERO, 30, 0, None, 0);
+        let top = h.pn + 10;
+        h.raw(te + 60 * MS, 18 * MS, 10, 3, Some(top), 0);
+        assert!(top >= e);
+        assert!(!h.in_r(), "exit at the first ack >= E, the second acking event after the drain");
+        assert_eq!(h.bbr.qcc().rt_us, 12_000, "the min of the samples that arrived (12 ms, 18 ms)");
+    }
+
+    /// NO-MODE-SWITCH witness: ProbeRtt reads no dial. The config holds no
+    /// delta, rho or hint, and two identical streams give identical windows.
+    #[test]
+    fn probe_rtt_window_reads_no_dial() {
+        let dbg = format!("{:?}", BbrRsConfig::default()).to_lowercase();
+        for k in ["delta", "rho", "hint"] {
+            assert!(!dbg.contains(k), "{k} in the controller config: {dbg}");
+        }
+        let trace = || {
+            let mut h = H::new();
+            h.plant_at(sec(1), 10 * MS);
+            let te = h.drive_to_entry(sec(1), 10 * MS, 25 * MS, 20, false);
+            let mut v = vec![h.bbr.window()];
+            for k in 1..=2 {
+                h.event(te + 10 * MS * k, 10 * MS, 20, false, 0);
+                v.push(h.bbr.window());
+            }
+            v
+        };
+        assert_eq!(trace(), trace());
+    }
+    // ── §12.1: per-packet app-limited marking (BBR's P.is_app_limited) ────
+
+    /// Execution witness behind `qal=`: an app-limited ack event opens a bubble and the
+    /// sends after it are stamped; a never-app-limited run counts 0/0/0.
+    #[test]
+    fn qal_witness_counts_marked_sends_and_bubbles() {
+        let rtt = 10 * MS;
+        let mut h = H::new();
+        for k in 0..20u32 {
+            h.event(rtt + MS * (k * 10), rtt, 10, false, 0);
+        }
+        assert_eq!(h.bbr.qcc().qal, (0, 0, 0), "never app-limited");
+
+        let mut h = H::new();
+        h.event(rtt, rtt, 10, true, 12_000); // bubble opens at the end of this ack event
+        let b = h.bbr.qcc().qal;
+        assert_eq!((b.0, b.1), (0, 1));
+        h.event(rtt + 10 * MS, rtt, 10, true, 12_000); // sends in the bubble are marked
+        let q = h.bbr.qcc().qal;
+        assert_eq!(q.0, 1, "one record for the same-instant batch of 10 sends: {q:?}");
+        assert!(q.1 >= 1, "bubbles_opened {q:?}");
+    }
+
+
+    /// A bursty app-limited flight acked while quinn's bit reads `false` (the ack-time
+    /// bit: quinn is still sending, or window- or pacing-blocked) must not lower the
+    /// max, even more than one filter window of rounds later. Today the unflagged
+    /// sample replaces the expired filter with one frame's delivery rate.
+    #[test]
+    fn an_app_limited_flight_acked_unflagged_cannot_lower_the_max() {
+        let t0 = Instant::now();
+        let mut est = RsBandwidthEstimation::default();
+        let rtprop = 10 * MS;
+        let pkt: u64 = 1200;
+        let mut send_t = t0;
+        for _ in 0..300 {
+            est.on_sent(send_t, pkt);
+            send_t += Duration::from_micros(100);
+        }
+        let mut sent_t = t0;
+        let mut ack_t = t0 + rtprop;
+        for _ in 0..300 {
+            est.on_ack(ack_t, sent_t, pkt, 1, false, rtprop);
+            sent_t += Duration::from_micros(100);
+            ack_t += Duration::from_micros(100);
+        }
+        let established = est.get_estimate();
+        assert!(established > 0);
+        // The connection reports app-limited at the end of this ack event, with one flight outstanding.
+        est.mark_app_limited(50 * pkt);
+        // The burst: sent inside the bubble, spaced like a frame (1/10 of the rate), acked unflagged
+        // 20 rounds later (the filter's window is 10).
+        let mut send_t = ack_t + MS;
+        for _ in 0..50 {
+            est.on_sent(send_t, pkt);
+            send_t += MS;
+        }
+        let mut sent_t = ack_t + MS;
+        let mut ack_t2 = ack_t + MS + rtprop;
+        for _ in 0..50 {
+            est.on_ack(ack_t2, sent_t, pkt, 21, false, rtprop);
+            sent_t += MS;
+            ack_t2 += MS;
+        }
+        assert_eq!(est.get_estimate(), established, "unflagged acks of an app-limited flight depressed the max");
+    }
+
+    /// Startup must not leave on an app-limited round: three ack events, the first
+    /// reporting app-limited with a flight outstanding, then two the connection
+    /// reports unflagged (the second with a loss, so recovery is entered). Every packet
+    /// of those flights was sent inside the bubble.
+    #[test]
+    fn startup_does_not_exit_on_an_app_limited_round() {
+        let mut h = H::new();
+        h.bbr.plant_min_rtt(10 * MS);
+        h.event(10 * MS * 2, 10 * MS, 100, true, 100 * 1200);
+        h.event(10 * MS * 3, 10 * MS, 100, false, 100 * 1200);
+        // a loss in the next flight: recovery, which is what ends Startup on an unflagged round
+        let t = 10 * MS * 4;
+        h.clock.store(t.as_nanos() as u64, Ordering::Relaxed);
+        let sent = h.at(t - 10 * MS);
+        for _ in 0..100 {
+            h.pn += 1;
+            h.bbr.on_sent(sent, 1200, h.pn);
+        }
+        for _ in 0..100 {
+            h.bbr.ack(h.at(t), sent, 1200, false, 10 * MS);
+        }
+        h.bbr.on_congestion_event(h.at(t), sent, false, 1200);
+        h.bbr.on_end_acks(h.at(t), 100 * 1200, false, Some(h.pn));
+        assert_eq!(h.bbr.mode, Mode::Startup, "left Startup on a round whose packets were all sent app-limited");
+        assert!(!h.bbr.is_at_full_bandwidth);
     }
 }

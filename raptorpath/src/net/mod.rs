@@ -17,6 +17,8 @@ pub mod control_msg;
 pub(crate) mod delivery;
 pub mod cpuprof;
 pub mod diag;
+pub mod hoff;
+pub mod hoff_gate;
 pub mod emit_source;
 pub mod eta;
 pub mod framing;
@@ -2040,6 +2042,8 @@ async fn run_window_sender(
     // The emission step's handles, built at each emission site: the
     // scheduler and the FEC controller are lent to it as `&mut` for that call
     // only (threading Q2).
+    // The hand-off gate (paper §6.8): inert unless `RWM_HOFF_GATE`.
+    let mut hg = hoff_gate::HandoffGate::new(pol.hoff_gate_on);
     macro_rules! sctx {
         () => {
             SenderCtx {
@@ -2050,6 +2054,7 @@ async fn run_window_sender(
                 batch_counter,
                 window_ack_seq,
                 copa_feed: copa_feed.as_ref(),
+                hg: &mut hg,
             }
         };
     }
@@ -2470,6 +2475,15 @@ async fn run_window_sender(
             pol.store_max
         };
         let tx_paused = reliable && (store_len >= effective_store_cap || cwnd_full); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.store_cap = effective_store_cap as u64; }
+        // The hand-off gate (paper §6.8; `RWM_HOFF_GATE`): pauses the intake while no path
+        // has room (B_i < β_i), at every ρ. It opens the turn (latching the last turn's
+        // spare predicate) and arms the 1 ms poll that re-reads it. `tx_paused` is
+        // untouched.
+        let gate_paused = if hg.on() {
+            hg.begin_turn_live(now_us(), tun.has_queued(), tx_paused, &*scheduler, transport)
+        } else {
+            false
+        };
 
         // wnd2/relgap tracking (see decls): the release
         // frontier is max(highest SACK-released seq, cumulative ack) —
@@ -2503,6 +2517,7 @@ async fn run_window_sender(
                     transport,
                     stats,
                     window_ack_seq,
+                    hg: &mut hg,
                 },
                 DiagInputs {
                     tx_paused,
@@ -2826,6 +2841,9 @@ async fn run_window_sender(
         // channel back-pressures here (charged to `busy`, as the quinn
         // handoff it replaces was). Nothing is staged across a wait.
         txp.sec(TxSec::Flush);
+        if hg.on() {
+            hg.end_turn_live();
+        }
         transport.flush(&mut st.tx).await;
         txp.sec(TxSec::Select);
         // Wait attribution: which `select!` arm woke this iteration. Every arm below writes its
@@ -2840,13 +2858,18 @@ async fn run_window_sender(
         // `[DIAG]` charges it to `busy`; the dead-wall gauge reads it to
         // tell a busy wake from a productive one. Clock read only when one
         // of the two instruments is on.
-        let (await_start_us, body_us) = if pol.diag_on || pol.walldiag_on {
+        let (await_start_us, body_us) = if pol.diag_on || pol.walldiag_on || hg.on() {
             let t = now_us();
             let body = if pol.diag_on {
-                dg.wait_enter_await(t)
+                let b = dg.wait_enter_await(t);
+                dg.hoff.iter_work(b);
+                b
             } else {
                 t.saturating_sub(wall_resolved_us)
             };
+            if hg.on() {
+                hg.iter_work(t, body);
+            }
             (t, body)
         } else {
             (0, 0)
@@ -2855,12 +2878,12 @@ async fn run_window_sender(
             // Backpressure poll (reliable): with TUN reads gated off, wake
             // at ack timescale to observe store drain via the ack path
             // below (mirrors the block sender's 1 ms backpressure poll).
-            _ = tokio::time::sleep_until(poll_1ms), if tx_paused => { wait_arm = 1; None },
+            _ = tokio::time::sleep_until(poll_1ms), if hoff_gate::poll_armed(tx_paused, gate_paused) => { wait_arm = 1; None },
             // Pacing wake — when source sends are paced-off (bucket
             // empty), wake at 1 ms to refill it. Without this the select could
             // block in read_packet with the pacing gate closed and stall intake.
             _ = tokio::time::sleep_until(poll_1ms),
-                if pol.cc_pace && !tx_paused && st.src_tokens < 1.0 => { wait_arm = 2; None },
+                if pol.cc_pace && !tx_paused && !gate_paused && st.src_tokens < 1.0 => { wait_arm = 2; None },
             // Threading Q2 — the input arm: TX-direction control input (the
             // client's acks, PathReport, Ping), drained whole by ONE
             // `recv_many` and handled here, in the sender (`on_window_ack`
@@ -2896,7 +2919,7 @@ async fn run_window_sender(
                 None
             }
             p = tun.read_packet(),
-                if !tx_paused && (!pol.cc_pace || st.src_tokens >= 1.0) => { wait_arm = 0; Some(p) },
+                if !tx_paused && !gate_paused && (!pol.cc_pace || st.src_tokens >= 1.0) => { wait_arm = 0; Some(p) },
             // Generation coding: a 1 ms emission poll so the loop keeps waking to
             // run the paced coded-emission block even when no TUN packet is ready
             // (the tail — all sources read but the last generations still need
@@ -3046,12 +3069,19 @@ async fn run_window_sender(
                 // Flush any remaining packed data before shutdown
                 if pol.use_packing {
                     if let Some(packed) = packer.flush() {
+                        if hg.on() {
+                            let _ = hg.check_live(false);
+                            hg.set_bypass(Some(hoff_gate::Bypass::Shutdown));
+                        }
                         emit_source(
                     packed.into(),
                     &mut st,
                     &pol,
                     &mut sctx!(),
                 );
+                        if hg.on() {
+                            hg.set_bypass(None);
+                        }
                     }
                 }
                 // Send Shutdown on all paths (the path set is collected first).
@@ -3076,12 +3106,19 @@ async fn run_window_sender(
                 txp.sec(TxSec::ArmPack);
                 // Flush timeout expired — emit partial packed symbol
                 if let Some(packed) = packer.flush() {
+                    if hg.on() {
+                        let _ = hg.check_live(false);
+                        hg.set_bypass(Some(hoff_gate::Bypass::Timer));
+                    }
                     emit_source(
                     packed.into(),
                     &mut st,
                     &pol,
                     &mut sctx!(),
                 );
+                    if hg.on() {
+                        hg.set_bypass(None);
+                    }
                 }
                 None
             }
@@ -3094,11 +3131,14 @@ async fn run_window_sender(
         // sender's wait-reason attribution, which says where idle sender time
         // (`sidle`) goes. Unlike `gd_us` it has no `generation` guard: the
         // arms it names exist in every window mode.
-        let resolved_us = if pol.diag_on || pol.walldiag_on { now_us() } else { 0 };
+        let resolved_us = if pol.diag_on || pol.walldiag_on || hg.on() { now_us() } else { 0 };
         if pol.diag_on && wait_arm < WAIT_BUCKETS {
             // The await only: the body before it went to `busy` above.
             let dt = dg.wait_resolve(resolved_us);
             dg.wait_us[wait_arm] += dt;
+            if wait_arm == 1 {
+                dg.hoff.paused_wait(dt);
+            }
             dg.wait_n += 1;
             // `wake[..]` (P1, D1): which arm woke the loop, as a cumulative
             // COUNT (the wait shares above are time). `timer_acked`
@@ -3110,6 +3150,10 @@ async fn run_window_sender(
             if (wait_arm == 1 || wait_arm == 2) && !sender_in.is_empty() {
                 dg.wake_timer_acked += 1;
             }
+        }
+        if hg.on() && wait_arm == 1 {
+            // τ̂_p: the realized wait of the 1 ms backpressure poll.
+            hg.paused_wait(resolved_us, resolved_us.saturating_sub(await_start_us));
         }
         wall_resolved_us = resolved_us;
         // ── The dead-wall gauge (`RWM_WALLDIAG`, net/walldiag.rs) ─────────
@@ -3138,8 +3182,19 @@ async fn run_window_sender(
             }
         }
 
-        if let Some(packet) = packet {
+        // The intake's emission. Arm off: here, as ever. Armed (paper §6.8): each turn
+        // stages control first, then resends, then first sends, so the packet waits
+        // for the resend phase below (`deferred_intake`).
+        macro_rules! emit_intake {
+            ($packet:expr) => {
+        if let Some(packet) = $packet {
             txp.sec(TxSec::Emit);
+            if hg.on() {
+                // The packet read from the intake is a first send waiting: a closed path refuses it.
+                let _ = hg.check_live(true);
+                // The first emission below passes without asking the gate again.
+                hg.set_bypass(Some(hoff_gate::Bypass::Defer));
+            }
             let pkt = match packet {
                 Some(p) => {
                     // `RWM_COMPLETION_EXPOSURE`: the admitted bytes drain the
@@ -3153,12 +3208,19 @@ async fn run_window_sender(
                     // Flush remaining packed data before exit
                     if pol.use_packing {
                         if let Some(packed) = packer.flush() {
+                            if hg.on() {
+                                let _ = hg.check_live(false);
+                                hg.set_bypass(Some(hoff_gate::Bypass::Shutdown));
+                            }
                             emit_source(
                     packed.into(),
                     &mut st,
                     &pol,
                     &mut sctx!(),
                 );
+                            if hg.on() {
+                                hg.set_bypass(None);
+                            }
                         }
                     }
                     // `[WALL]`/`[CCAP]`: see the shutdown arm above — emitted
@@ -3181,6 +3243,9 @@ async fn run_window_sender(
                     &mut sctx!(),
                 );
                 }
+                if hg.on() {
+                    hg.set_bypass(None);
+                }
             } else {
                 // Legacy: one packet per symbol (padded)
                 let framed = framing::frame_window_packet(&pkt, symbol_size);
@@ -3197,6 +3262,10 @@ async fn run_window_sender(
                 );
                 if eb_gauge {
                     dg.eb.on_symbol(st.last_source_path);
+                }
+                if hg.on() {
+                    // The burst below re-checks the gate before every first send.
+                    hg.set_bypass(None);
                 }
                 // ── RWM_EMIT_BATCH pacer-quantum burst intake ─────────────
                 // Drain already-queued TUN packets without re-arming the
@@ -3226,7 +3295,16 @@ async fn run_window_sender(
                             ) >= effective_store_cap
                         {
                             why = emit_burst::BurstEnd::Store;
+                            if hg.on() {
+                                hg.note_store_end();
+                            }
                             break; // store headroom exhausted (flow control)
+                        }
+                        if hg.on() && !hg.check_live(tun.has_queued()) {
+                            // Every path is closed (a first send waiting stays in the intake); the
+                            // decision comes before the read, whether or not the intake looks empty.
+                            why = emit_burst::BurstEnd::Drained;
+                            break;
                         }
                         if pol.cc_pace && st.src_tokens < 1.0 {
                             why = emit_burst::BurstEnd::Tokens;
@@ -3263,6 +3341,14 @@ async fn run_window_sender(
                 }
                 // [EMIT-BURST-END]
             }
+        }
+            };
+        }
+        let mut deferred_intake = None;
+        if hg.on() {
+            deferred_intake = packet;
+        } else {
+            emit_intake!(packet);
         }
 
         txp.sec(TxSec::Nbud);
@@ -3454,6 +3540,9 @@ async fn run_window_sender(
                     let now_r = now_us();
                     let seqs = batch_counter.next(path);
                     let batch = SymbolBatch::new(vec![sym], now_r, seqs, path);
+                    if copy_seq.is_some() {
+                        st.tx.mark(crate::transport::io_owner::SendKind::Resend);
+                    }
                     let sent = match transport.send_symbols(&mut st.tx, path, batch) {
                         Ok(()) => true,
                         Err(e) => {
@@ -3501,6 +3590,9 @@ async fn run_window_sender(
                         // `[DIAG] retx=` counts source retransmits only; a
                         // coded answer is `cod=`.
                         dg.diag_retx += 1;
+                        if pol.diag_on {
+                            dg.hoff.resend_on(path as u32);
+                        }
                     } else {
                         reqs_coded += 1;
                     }
@@ -3550,6 +3642,9 @@ async fn run_window_sender(
             nack_repairs_this_period: &mut nack_repairs_this_period,
             mp_evid_max: &mut mp_evid_max,
         });
+        if hg.on() {
+            emit_intake!(deferred_intake.take());
+        }
         txp.sec(TxSec::AckAdv);
         // Advance encoder window based on receiver ACKs (v9: the peer's
         // `next_expected`, the count of its delivered prefix).
@@ -3827,6 +3922,8 @@ mod tests;
 mod sack_memo_tests;
 #[cfg(test)]
 mod hotpath_pin;
+#[cfg(test)]
+mod hoff_gate_tests;
 #[cfg(test)]
 mod decision_trace_pin;
 
