@@ -425,7 +425,6 @@ flowchart TB
 | Deriving the send-burst size | ○ next | Working out how many packets the sender should send in one burst instead of using a hand-picked sixty-four. |
 | Benchmark tool ignores the config file | ⚠ open | The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run. |
 | Gate costs CPU through a timer | ○ next | The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too. |
-| Gate CPU and timer counter session | ○ next | A real-network session that measures the CPU the hand-off gate costs and counts how often its owner timer fires, on the tree with the cheaper gate decision. |
 | Repair-share bound counts every slot | ▶ in progress | The check on the measured repair share forgot that some repair slots are spent re-sending old data instead of new repair symbols. The fix adds them, and the model's definition is checked to mean the same thing. |
 | Collapse detector misfires on large limits | ⚠ open | The rule that tells a collapsed run from a healthy one wrongly flags healthy comparison runs with a large in-flight limit on the slower test link; the wide delay tail there is not yet explained. |
 | Standard test scenarios and pass criteria | ✔ done · successful | Fixed a set of standard test scenarios with falsifiable win conditions, and got the simulated gate suite to pass them. |
@@ -511,7 +510,6 @@ flowchart TB
 **vm**
 
 - `meas-progress-baseline`: Cumulative progress benchmark
-- `perf-vm-68v-gate-cpu`: Gate CPU and timer counter session
 - `model-vm-handoff-gate-guard`: Scored test of the hand-off gate
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
@@ -665,7 +663,7 @@ flowchart TB
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-11-30.
+Generated on 2026-12-01.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -673,7 +671,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 97 done, 2 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 98 done, 2 abandoned</summary>
 
 - `perf-s33-timer`: Lag tail timer hand-off (✔ done · unrated)
 - `perf-receiver-followups`: Receiver follow-ups (✔ done · successful)
@@ -774,7 +772,8 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `meas-s51-c8-gauges`: Per-path readouts for two-path runs (✔ done · successful). Diagnostic gauges for the hardest test cell now print on main; VM batch 1 found no cost to speed or CPU from them.
 - `meas-vm-batch-1`: VM batch 1: S06 merge guard (✔ done · successful). The four-session VM batch ran to the end after four stopped launches; both guards passed and both merged to main, with the c8 below-floor hold diagnosed as a placement defect main already has.
 - `rate-s06-plost-derivation`: Repair slots send only coded repair (✔ done · successful). S06 removed the copy path for repair, so repair goes as coded slots: on the hardest cell in-order delay fell from 5.7 s to 1.3 s and speed rose 6.6 %, at 16 to 21 % more sender CPU. It is merged to main.
-- `cc-vm-68u-app-limited`: Check of the idle-sender BBR fix (✔ done · unrated). A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. The rehearsal is running.
+- `cc-vm-68u-app-limited`: Check of the idle-sender BBR fix (✔ done · unrated). A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. It held the estimate; done.
+- `perf-vm-68v-gate-cpu`: Gate CPU and timer counter session (✔ done · unrated). A real-network session that measured the CPU the hand-off gate costs after trimming its per-send reads, and counted how often its owner timer wakes for nothing. The trim saved no measurable CPU; about a third of timer wakes are empty, but fixing them would recover far less than the gate costs, so that fix is not built.
 
 </details>
 
@@ -1259,7 +1258,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [store - store law](roadmap/tracks/store.md): 71 nodes (37 done, 4 in progress, 3 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 24 nodes (8 done, 3 in progress, 3 next, 1 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 28 nodes (12 done, 5 in progress, 1 next, 5 blocked, 2 parked, 3 abandoned)
-- [perf - performance](roadmap/tracks/perf.md): 34 nodes (22 done, 1 in progress, 4 next, 7 abandoned)
+- [perf - performance](roadmap/tracks/perf.md): 34 nodes (23 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 69 nodes (51 done, 5 in progress, 7 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 58 nodes (27 done, 11 in progress, 11 next, 4 blocked, 4 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)

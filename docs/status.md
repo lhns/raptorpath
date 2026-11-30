@@ -329,6 +329,10 @@ row is flagged in the table, not averaged in silently. Reason: 27 of 110
 static-arm rows were locked (c1d 10 of 59, c8 17 of 51; §38 amendment 2),
 and an unflagged lock-out reads as a cap effect.
 
+### 3.11 Registered sessions held in derivation documents (since plan 66)
+
+- **Plan 69, the hand-off gate's scored session (step 2):** registered in `docs/derivations/reg-handoff-gate.md` section 17 on branch `sender-queue-law` (2026-12-01, before any step-2 row). Session 69a scores plan 41d's guard (B = main, G = `bbr_rs` with the gate); 69b is reported only (in-session price against `bbr_rs` alone; Auto, Realtime, low-rate and paced stages). Predicted label: FAIL through c2 client CPU per GB. Plans 68 to 68v (reported only) are recorded in sections 7 to 16 of the same document.
+
 ## Index of closed sections
 
 Each closed section lives in its own file under `docs/status/`; every `§N` cite resolves here. Split from `docs/status.md` at 2d3b2069 (`git log --follow` does not track the split). New pre-registrations get their own file.
