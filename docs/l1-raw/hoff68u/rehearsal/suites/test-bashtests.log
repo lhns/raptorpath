@@ -1,0 +1,72 @@
+ok    sourcing does not set -e
+ok    field n= is not read out of mean= (120)
+ok    field frac_gt_half (0.3100)
+ok    field rtt reads the head, not wrtt= (41.2ms)
+ok    field stops at '|' (3)
+ok    field '-' is empty ()
+ok    field absent key is empty ()
+ok    field on an empty line is empty ()
+ok    lastline strips colour and CR ([RFA] fires=2)
+ok    lastline on a missing file is empty ()
+ok    countlines (2)
+ok    countlines on a missing file is 0, not empty (0)
+ok    count_final: plain, prefixed, glued-timestamp flushes; not final=10/xfinal=1 (3)
+ok    count_final: the sender's [ETA] is its own kind (1)
+ok    count_final on a missing file is 0 (0)
+ok    crlf_guard passes an LF file
+ok    crlf_guard refuses a CR file (exit 3) (3)
+ok    prove_sentinels writes the proof line
+ok    probes leave nothing behind (0)
+ok    seed_done: an EMPTY ledger fails (FAILED-S42)
+ok    seed_done: the terminal line EARNS DONE (DONE-S42)
+ok    release_locks removes the lock
+ok    a held lock is refused (exit 4) (4)
+ok    a refused lock is not removed (999 other)
+ok    the EXIT trap releases the lock
+ok    TERM exits 143 (143)
+ok    TERM releases the lock
+ok    TERM does not resume the script
+ok    take_lock writes the owner token through its fd
+ok    a flock(1) user finds the lock held
+ok    an 'exec 8>; flock -n 8' user finds the lock held
+ok    a noclobber creator finds the lock held
+ok    a second take_lock is refused (exit 4) (4)
+ok    release removes the file
+ok    release closes the flock fd (0)
+ok    after release the path's flock is free
+ok    a file held by a foreign flock is refused (exit 4) (rc=4)
+ok    the foreign holder's file is untouched (foreign)
+ok    two locks hold two fds (2)
+ok    both released
+ok    a lock held by the live LB_LOCK_PARENT is inherited (LOCK-INHERITED, rc 0)
+ok    release_locks does not release an inherited lock
+ok    the parent's lock file is untouched
+ok    a lock held by another pid than LB_LOCK_PARENT is refused (exit 4) (4)
+ok    a lock whose LB_LOCK_PARENT is dead is refused (exit 4) (4)
+ok    without LB_LOCK_PARENT the same lock is refused (exit 4) (4)
+ok    an inheriting child leaves the parent's lock file in place after explicit (file exists, parent's pid line)
+ok    an inheriting child leaves the parent's lock file in place after exit (file exists, parent's pid line)
+ok    an inheriting child leaves the parent's lock file in place after int (file exists, parent's pid line)
+ok    an inheriting child leaves the parent's lock file in place after term (file exists, parent's pid line)
+ok    preflight passes a binary carrying the gate
+ok    preflight refuses a missing gate (exit 5) (5)
+ok    preflight refuses a missing binary (exit 4) (4)
+test_lib_battery.sh: ALL CHECKS PASS
+== 1. aw_drain_probe on an IDLE box (pgrep exits 1 — the healthy path)
+  ok   the caller survives the probe
+  ok   and reaches the line after it
+  ok   drain_pids_t0 is recorded as 0
+== 2. aw_drain_probe WITH a survivor — the arm-correlation case itself
+  ok   the caller survives with a survivor present
+  ok   and reaches the line after it
+  ok   drain_pids_t0 counts the survivor (=1)
+  ok   the survivor's state is captured
+== 3. FIRST WRITE WINS — the attribution rule, not decoration
+  ok   the FIRST cause is the recorded one
+  ok   exactly one abort_cause line
+  ok   the consequence is kept, not scored
+== 4. the reader's two absent-record verdicts stay distinct
+  ok   a missing record reads no_record
+  ok   a record with no cause reads none
+
+abort-witness gate: 12 passed, 0 failed

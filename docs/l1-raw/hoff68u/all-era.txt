@@ -1,0 +1,21 @@
+LD-ALL start plan=68u load=0.04 0.47 0.99 1/390 2130955 2026-11-30T19:52:18Z
+LD-ALL precondition met procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.00 avg60=0.16 avg300=0.15 total=5783937218 2026-11-30T19:52:27Z
+LD-ALL plan 68u budget: 7191s to LD_HARD (at least 4500s required: the worst case of the status) 2026-11-30T19:52:27Z
+LOCK-TAKEN /tmp/rwm-vm.lock (noclobber + flock fd 10)
+LOCK-TAKEN ~/rp.lock (noclobber + flock fd 11)
+LD-ALL locks held; cotenants cargo=0 rustc=0 load=0.04 0.47 0.99; io=full avg10=0.00 avg60=0.16 avg300=0.15 total=5783937218 2026-11-30T19:52:27Z
+LD-ALL plan 68u pre-flight: 4913932 KB free on /dev/shm (need 1048576) 2026-11-30T19:52:27Z
+LD-ALL parser test ok 2026-11-30T19:54:00Z
+LD-ALL built wall=370s 2026-11-30T20:00:10Z
+LD-ALL binary 3c0997eb8492235768ca2c0fb88ca6f4f80145e0dd5b4a5f2d2f9462ff7d9fe3 2026-11-30T20:00:10Z
+LD-ALL CAND bin_sha equals the registered value 3c0997eb8492235768ca2c0fb88ca6f4f80145e0dd5b4a5f2d2f9462ff7d9fe3 2026-11-30T20:00:10Z
+LD-ALL CONTROL bin_sha equals the pinned value e473d2503cbbb77eb6caf5845190aeca900a9377a184c23e01a10f4a32483c6e 2026-11-30T20:06:11Z
+LD-ALL test parsers rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-11-30T20:16:48Z
+LD-ALL test bashtests rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-11-30T20:16:54Z
+LD-ALL suites done tfail=0 2026-11-30T20:16:54Z
+LD-ALL suites ok; before the guard procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.00 avg60=0.00 avg300=0.00 total=5785272905 2026-11-30T20:17:02Z
+LD-ALL stage rep68u (plan 68u) smoke; procs_running=[1,1,1,1,13,] cargo=0 rustc=0 io=full avg10=0.00 avg60=0.00 avg300=0.00 total=5785272963 2026-11-30T20:17:10Z
+LD-ALL stage rep68u SMOKE-PASS 2026-11-30T20:19:50Z
+LD-ALL stage rep68u battery rc=0 wall=1437s 2026-11-30T20:43:47Z
+LD-ALL stage rep68u end ok=1  2026-11-30T20:43:47Z
+LD-ALL end plan 68u rep68u_ok=1 raptorpath=0 netns=0 2026-11-30T20:43:47Z
