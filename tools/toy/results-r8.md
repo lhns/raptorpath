@@ -29,12 +29,17 @@
 The reading rules are §12.2, §12.3 and §15.5's, unchanged: dominance at T = 0.4 on the paired steady window [H₁, 40 − τ]. The undelivered count at +∞ in p50.
 - **Bars (registered rule):** share and on time `max(0.05·(1 − ref), 1/units, NF_n)`, p50 `max(NF_n, 0.05·p50_ref)`. Here ref is the baseline's paired-window mean at n seeds, and NF_n is OV-long-q's A/A floor at n (n = 3: share 1.02e−4, on time 1.02e−4, p50 0).
 - **The paired n is min(build seeds, baseline seeds) = 3 in every cell.** Seeds 3–5 of the 6-seed rows appear only in the gauge rows.
-- **No doubling.** The bar values below are the ones the predictions assumed. The run prints the bars it actually used, and a bar that differs is reported as such.
+- **No doubling.** An "undetermined" word is possible: at n = 3 the reader returns one when an interval straddles a bar, and §12.3 would allow one doubling.
+  - It is reported as **undetermined**, with its interval, and neither confirms nor refutes a predicted word.
+  - If its interval lies entirely above −bar, it is also reported as "not worse (undetermined)" (§14.5's rule).
+- **Falsifiers are read at the bar the run prints:** the registered rule at n = 3, applied to the measured baseline. The "≈" values below are what the predictions assumed, not the thresholds.
+- **Number bands.** Where a cell predicts numbers as well as a word, §15.5's bands are applied (±0.002 on share, ±0.012 s on p50), and each number is reported "in band" or "out of band". A word can hold while its numbers fall out of band; both are reported.
 - **1/units** uses the cell's base `n_total` (480 000) in the ending-overload cells, as in `confirm_rev6`. It is 2.1e−6 and never binds.
 
 | cell | rows (seeds) | paired n | bars the predictions assume |
 |---|---|---|---|
 | **OV-long-c** (δ = 0.05, T = 0.4, sustained) | B″ (IDENT's 6), R7′ 6, R8 6; no-queue rt 3, engine-queue rteq 3 | 3 | share 0.0096, p50 0.0086 s against rt; share 0.0088 against rteq |
+| **OV-long-e** (δ = 0.022, T = 0.4, sustained: R8's band edge, §15.14.4) | B″ 6, R7′ 6, R8 6; no-queue rt 3 | 3 | share ≈ 0.0096, p50 ≈ 0.0086 s against rt |
 | **OVEND6-c** (12 000/s for 6 s, then 8 000/s; 344 000 units, 40 s) | B″, R7′, R8, rt, rteq: 3 each | 3 | share ≈ 0.0012, p50 ≈ 0.0014 s against rt |
 | **OVEND10-c** (the same with E = 10 s; 360 000 units) | B″, R7′, R8, rt, rteq: 3 each | 3 | share ≈ 0.0026 against rt |
 | **FALSE-c** (CL-long's drain, δ = 0.05, T = 0.4, `dhat_bias` 0.02) | each of B″, R7′, R8 with and without the bias: 3 each | per seed | the fixed bounds below (no bar) |
@@ -49,10 +54,17 @@ Baselines: the no-queue arm (today's Realtime with no engine queue: the hand-off
 
 A stop ends the chain before the next part.
 
-**Execution witnesses** (a miss means the law did not run as derived, not a refuted outcome):
-- OV-long-c `onset_tov`: R7′ 4.81 s, R8 2.46 s, B″ 8.27 s, each within ±15 %;
-- `age_bind` > 0 for R7′ and R8;
-- `yfloor_ov_n` = 0 in every overload row (T = 0.4 > R).
+**Execution witnesses.** A miss means the law did not run as derived, and it **voids that row's word in both directions**: the word is reported, neither confirmed nor refuted.
+- **`onset_tov` in the two sustained cells**, the seed mean within ±15 %. The three bands are disjoint, so the witness tells the builds apart:
+
+  | cell | B″ | R7′ | R8 |
+  |---|---|---|---|
+  | OV-long-c | 8.27 s | 4.81 s | 2.46 s |
+  | OV-long-e | 18.80 s | 10.80 s | 5.45 s |
+
+- **`yfloor_ov_n` = 0** in every overload row (T = 0.4 > R).
+- **`age_bind` is reported, but it is not a witness.** It counts t_ov ≤ R whatever the law; B″'s IDENT row reads 0.0026.
+- **In the ending-overload and false-episode cells,** `onset_tov` is reported and is not a witness. B″'s onset is not reached before E = 6 s.
 
 ### Predictions (copied from the paper, fluid model; not chosen after any run)
 
@@ -64,7 +76,29 @@ A stop ends the chain before the next part.
 | R7′ | −0.0060 | +0.003 s | **equivalent** | dominates (share −0.0072) |
 | R8 | −0.0063 | +0.040 s | **dominates** | dominates (share −0.0075) |
 
-- **Falsifiers.** R8: a p50 gain below +0.0086 s or a share below −0.0096. R7′: either readout beyond its bar.
+- **Falsifiers,** at the printed bars:
+  - **R8:** a p50 gain below the p50 bar (≈ +0.0086 s), or a share below −bar (≈ −0.0096).
+  - **R7′:** either readout beyond its bar, in either direction.
+  - **Against the engine-queue arm,** the predicted "dominates" for R7′ and for R8 is falsified by a share below −bar (≈ −0.0088), or by any other word.
+- **Number bands** (§15.5): R8 share −0.0063 ± 0.002 and p50 +0.040 ± 0.012 s; R7′ share −0.0060 ± 0.002 and p50 +0.003 ± 0.012 s.
+  - R8's word passes at any p50 gain of 0.0086 s or more, so its band is what tests the predicted size.
+
+**OV-long-e (δ = 0.022, sustained, T = 0.4): R8's band edge** (§15.14.4).
+- The values come from `q24_fluid.law8` and `rev7_fluid` evaluated at δ = 0.022, the machinery of §15.14.4's tables.
+
+Against the no-queue arm:
+
+| build | share | p50 (positive: faster) | word |
+|---|---|---|---|
+| B″ | −0.0041 | −0.162 s | worse |
+| R7′ | −0.0052 | −0.092 s | worse |
+| R8 | −0.0059 | **−0.0076 s** | **equivalent**: a tie at the edge, 1 ms inside the bar |
+
+- **Falsifiers:** for R8, any word other than equivalent, in either direction; for B″ and R7′, any word other than worse.
+- **Bands:** ±0.002 on share, ±0.012 s on p50.
+  - R8's p50 band, [−0.020, +0.004] s, straddles the bar. If R8 reads "worse" in band, that is reported as the edge sitting a few ms lower than predicted, and as a falsified word.
+- **The no-queue arm at δ = 0.022 runs fresh,** 3 seeds.
+  - The prediction assumes its p50 is 0.172 s, as at δ = 0.05 and 0.1, because the arm has no queue.
 
 **OVEND10-c (E = 10 s; §15.13.5, §15.14.4; rests on the lag-shed term ℓ, unvalidated):**
 
@@ -74,7 +108,11 @@ A stop ends the chain before the next part.
 | R7′ | −0.0037 | tied | | **worse** |
 | R8 | −0.0056 | tied | −0.0056 | **worse** |
 
-- **Falsifier.** R8's share above −0.0026, which would mean ℓ or the descent cost is wrong.
+- **Falsifiers,** at the printed bar (≈ 0.0026):
+  - **R8:** a share above −bar (§15.14.4), which would mean ℓ or the descent cost is wrong;
+  - **R7′:** a share at or above −bar. Its predicted margin is only 0.0011;
+  - **B″:** a share outside ±bar, that is, any word other than equivalent.
+- **p50 sits in post-overload headroom in both ending-overload cells** (the medians are post-end units at d_h). These words are therefore share-only in effect. The p50 comparison is printed, and the d_h premise is read as in OVEND6-c.
 - U against rt (R8 −0.0082, R7′ −0.0106) is not a reader readout. It is not scored.
 - The engine-queue arm is reported only.
 
@@ -88,7 +126,16 @@ A stop ends the chain before the next part.
 | word against rt | **equivalent** | **equivalent** | **worse** | |
 | whole-run delivered, build − rt | +0.005 ± 0.002 | reported | reported | |
 
-- **Read the witness first.** At 0.90 ± 0.01 the lag-shed term is refuted, and B″'s share word becomes "dominates".
+- **Falsifiers,** at the printed bar (≈ 0.0012):
+  - **R7′:** any word other than equivalent, that is, a share outside ±bar (its band is −0.0001 ± 0.0004);
+  - **R8:** a share at or above −bar;
+  - **B″:** any word other than equivalent, if the witness confirms ℓ.
+- **Read the witness first** (B″'s row, seed mean). Every ending-overload prediction rests on ℓ:
+  - **0.847–0.867** (0.857 ± 0.01): ℓ holds, and every OVEND6-c and OVEND10-c word above is scored.
+  - **0.89–0.91** (0.900 ± 0.01): ℓ is refuted.
+    - B″'s OVEND6-c word is then predicted "dominates", and is scored against that.
+    - The OVEND6-c and OVEND10-c words of R7′ and R8, and B″'s OVEND10-c word, are **void**. They were derived with ℓ, so they are reported, neither confirmed nor falsified.
+  - **Outside both, including the unassigned gap 0.867–0.89:** neither hypothesis holds. Every ending-overload word is **void** and reported only; the witness value itself is the finding.
 - **The p50 word rests on the d_h premise.** A gap of more than 1.4 ms between the arms' p50 is reported as the premise failing, not as a word.
 - The engine-queue arm is reported only.
 
@@ -101,15 +148,29 @@ A stop ends the chain before the next part.
 - **R8:** the paper gives only its onset (1.27 s). Its rows are read with the same three readouts and **reported only**.
 
 **FALSE at δ = 50 (§15.13.5; CL inputs, R ≈ 17.6 ms):**
-- **R7′:** false episodes under the bias stay shorter than its onset R + t₁ = 26 ms. That is `y_max` ≤ 1 at every biased seed, with `tov_max` reported.
-- **B″:** the same against 40 ms.
+- **Precondition, as in FALSE-c:** `ov_frac` > 0 in at least one biased seed. Without it there was no false reading: the cell is void, and a `y_max` ≤ 1 shows nothing.
+- **Two registered predictions conflict here; this one stands, decided before the run.**
+  - §15.7.5 item 1 registered `y_max` > 1 in at least one seed for B″, that is, an episode longer than B″'s 40 ms onset.
+  - §15.13.5 registers R7′'s episodes as shorter than R7′'s 26 ms onset.
+  - An episode over 40 ms would refute R7′ too, so at most one can stand.
+  - **§15.13.5 is the prediction:** it is later, and was written with the one observed false episode (14 ms) in hand. §15.7.5 item 1 is its registered alternative.
+  - The first draft of this registration said "B″: the same against 40 ms". That line was not from the paper and is withdrawn.
+- **Reading, on `tov_max` of the biased rows.** The biased rows of the three builds are the same run until an onset is reached, so one episode length reads all of them:
+  - under 26 ms at every seed: §15.13.5 confirmed, §15.7.5 item 1 refuted;
+  - over 40 ms at any seed: §15.7.5 item 1 confirmed, §15.13.5 refuted;
+  - between the two: both refuted.
+  - Each build's own `y_max` is printed beside it.
 - **R8** (onset 21.8 ms): reported only.
 - Delivered, on time and recovery, biased − unbiased, are reported only (§15.7.5 registered none).
 - **This is the cell that tests blocker 3's fix,** the onset placed one estimator round after the clock starts.
 
+**Non-blocking, labelled.**
+- **R8's onset (1.27 s) is the earliest in FALSE-c.** In a biased seed whose `tov_max` stays below it, the three builds' biased rows are the same run; the report says so.
+- **A law-side onset is printed in each gauge row:** the start of the first `cap_series` window that holds a tick with y > 1.
+
 **Not run:** the CTRL re-run of every other §14 cell, T = 1 and T = 2, and K-OV.
 
-**Budget and cut rule.** 84 scored runs (CTRL 6, OV-long-c 12, OVEND6-c 15, OVEND10-c 15, FALSE-c 18, FALSE at δ = 50 18) plus 6 + 1 + 1 identity runs, at 6 workers, total under 5 h.
+**Budget and cut rule.** 105 scored runs (CTRL 6, OV-long-c 12, OV-long-e 21, OVEND6-c 15, OVEND10-c 15, FALSE-c 18, FALSE at δ = 50 18) plus 6 + 1 + 1 identity runs, at 6 workers, total under 5 h.
 - If the IDENT wall times project the scored parts past 4 h, the cut is made in a commit before any scored row, in this order: FALSE at δ = 50 dropped first; then the 6-seed rows of R7′ and R8 at OV-long-c cut to 3 seeds (the paired n stays 3).
 - No cut after a scored row has run.
 

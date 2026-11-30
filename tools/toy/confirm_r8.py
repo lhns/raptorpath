@@ -7,6 +7,7 @@ Parts, in order (each writes DONER8-<part>; a stop writes STOPR8 and ends the pr
     IDENT    B'' at OV-long-c, T = 0.4, 6 seeds: the stored row of results-rev6 (CTRL), reproduced column for column (not scored; also the timing rows)
     CTRL     today's Realtime at delta 0.05, both arms, 3 seeds; B'' (IDENT's runs) against them must read 14.8 (stop 1)
     C05      R7' and R8 at OV-long-c, T = 0.4, 6 seeds, against CTRL's baselines
+    EDGE     OV-long-e (delta 0.022, R8's band edge, 15.14.4): B'', R7', R8 6 seeds; the no-queue arm at 0.022, 3 seeds
     OVEND6   OVEND6-c (15.10.4): 12 000/s for 6 s, then 8 000/s to 40 s; B'', R7', R8, both Realtime arms, 3 seeds
     OVEND10  the same with the end at E = 10 s (15.13.5, 15.14.4)
     FALSEC   FALSE-c (15.10.4): CL-long's drain at delta 0.05, T = 0.4, dhat_bias 0.02, each law with and without the bias, 3 seeds
@@ -51,13 +52,14 @@ def _cell(name, src, delta):
         B.delta_of = lambda cell, prev=prev: delta if cell == name else prev(cell)
 
 
-OVEND6, OVEND10, FALSEC = "OVEND6-c", "OVEND10-c", "CL-long-c"
+OVEND6, OVEND10, FALSEC, EDGE, D_EDGE = "OVEND6-c", "OVEND10-c", "CL-long-c", "OV-long-e", 0.022
 END_KW = {OVEND6: dict(rate2=8000.0, rate2_t=6.0, n_total=344000), OVEND10: dict(rate2=8000.0, rate2_t=10.0, n_total=360000)}     # 40 s of hand-over each
 _cell(OVEND6, "OV-long", D05)
 _cell(OVEND10, "OV-long", D05)
 _cell(FALSEC, "CL-long", D05)
-DELTA = {LOW: D05, OVEND6: D05, OVEND10: D05, FALSEC: D05, "CL-long": 50.0}
-PARTS = ("IDENT", "CTRL", "C05", "OVEND6", "OVEND10", "FALSEC", "FALSE50")
+_cell(EDGE, "OV-long", D_EDGE)        # R8's band edge (15.14.4), registered in review
+DELTA = {EDGE: D_EDGE, LOW: D05, OVEND6: D05, OVEND10: D05, FALSEC: D05, "CL-long": 50.0}
+PARTS = ("IDENT", "CTRL", "C05", "EDGE", "OVEND6", "OVEND10", "FALSEC", "FALSE50")
 CTRL_BAND = R6.CTRL_BAND
 WITNESS_BINS = (11,)                    # OVEND6-c's witness: the units handed over in [5.5, 6.0] s (0.5 s windows)
 
@@ -87,6 +89,7 @@ def part_jobs():
     ident = [bjob(LOW, T04, "B''", 6)]
     return {"IDENT": ident, "CTRL": rt_rows(LOW),
             "C05": [bjob(LOW, T04, law, 6) for law in ("R7'", "R8")],
+            "EDGE": [bjob(EDGE, T04, law, 6) for law in LAW_KW] + rt_rows(EDGE)[:1],
             "OVEND6": [bjob(OVEND6, T04, law, 3, END_KW[OVEND6]) for law in LAW_KW] + rt_rows(OVEND6, END_KW[OVEND6]),
             "OVEND10": [bjob(OVEND10, T04, law, 3, END_KW[OVEND10]) for law in LAW_KW] + rt_rows(OVEND10, END_KW[OVEND10]),
             "FALSEC": false_jobs(FALSEC, T04), "FALSE50": false_jobs("CL-long", T2)}
@@ -107,6 +110,7 @@ def load_nf8():
     for cell in (OVEND6, OVEND10):
         nf[cell] = nf[KQ.Q]                 # 15.10.4: OV-long-q's floor (the same link, load and T)
     nf[FALSEC] = nf["CL-long"]
+    nf[EDGE] = nf[KQ.Q]
     return nf
 
 
@@ -119,20 +123,29 @@ def g4(rs, k):
     return R5.mean_of(rs, lambda r: (r.get("rev4") or {}).get(k))
 
 
+def law_onset(r):
+    """The start of the first cap_series window holding a tick with y > 1 (window start minus the first overload's start), or None."""
+    t0 = (r.get("rev4") or {}).get("ov_t0")
+    for t, n, w, age, x, tov, cp, n_on in (r.get("rev4") or {}).get("cap_series") or []:
+        if n_on < n and t0 is not None:
+            return t - t0
+    return None
+
+
 def gauge_rows8(jobs):
     """Every clamp's bind fraction per row (CLAUDE.md): onset_bind, age_bind, net_bind / first sends, the secant-floor ticks; and the onset witness."""
-    L = ["| row | seeds | whole-run delivered | on time (whole run) | repairs sent | decoded | onset_tov (s) | onset_bind | age_bind | y_max | tov_max (s) | floor ticks | net_bind / first sends | w_min_over_c |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    L = ["| row | seeds | whole-run delivered | on time (whole run) | repairs sent | decoded | onset_tov (s) | onset_bind | age_bind | y_max | tov_max (s) | floor ticks | net_bind / first sends | w_min_over_c | law-side onset (s) |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for j in jobs:
         rs = C.recs(j)
         if not rs:
             continue
         ot = R5.mean_of(rs, lambda r: sum(r["series"]["ot"][CR.tkey(r["tau"])]) / max(sum(r["series"]["handed"]), 1))
         nb = R5.mean_of(rs, lambda r: (R5.net_of(r).get("bind") or 0) / max(R5.net_of(r).get("n") or 1, 1)) if j.design == "B" else None
-        L.append("| %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+        L.append("| %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             C.cell_label(j), len(rs), R5.fmt(R5.mean_of(rs, lambda r: r["share_any"])), R5.fmt(ot), R5.fmt(R5.mean_of(rs, lambda r: r["gauges"]["rep_sent"]), 0),
             R5.fmt(R5.mean_of(rs, lambda r: r["gauges"]["dec_units"]), 0), R5.fmt(g4(rs, "onset_tov"), 3), R5.fmt(g4(rs, "onset_bind"), 3), R5.fmt(g4(rs, "age_bind"), 4),
-            R5.fmt(g4(rs, "y_max"), 3), R5.fmt(g4(rs, "tov_max"), 3), R5.fmt(g4(rs, "yfloor_ov_n"), 0), R5.fmt(nb, 3), R5.fmt(g4(rs, "w_min_over_c"), 4)))
+            R5.fmt(g4(rs, "y_max"), 3), R5.fmt(g4(rs, "tov_max"), 3), R5.fmt(g4(rs, "yfloor_ov_n"), 0), R5.fmt(nb, 3), R5.fmt(g4(rs, "w_min_over_c"), 4), R5.fmt(R5.mean_of(rs, law_onset), 1)))
     return L
 
 
@@ -241,6 +254,8 @@ def run_chain(workers, only=None, upto=None):
                         bad.append("CTRL: B'' %s %.4f outside %.4f +- %.4f" % (k, v[k]["mean"], c0, b))
             elif part == "C05":
                 lines, _ = read_dom8(LOW, [("B''", pj["IDENT"])] + [(law_of(j), [j]) for j in jobs], pj["CTRL"], nf)
+            elif part == "EDGE":
+                lines, _ = read_dom8(EDGE, [(law_of(j), [j]) for j in jobs if j.design == "B"], [j for j in jobs if j.design != "B"], nf)
             elif part in ("OVEND6", "OVEND10"):
                 cell = OVEND6 if part == "OVEND6" else OVEND10
                 bj = [j for j in jobs if j.design == "B"]
