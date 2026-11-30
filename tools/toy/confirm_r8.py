@@ -157,7 +157,7 @@ def read_dom8(cell, builds, base, nf):
     L.append("\n| build | baseline | n | share bar | p50 bar | steady share (build / base) | steady p50 (build / base) |")
     L.append("|---|---|---|---|---|---|---|")
     for (b, bn), v in sorted(best.items()):
-        L.append("| %s | %s | %d | %.4g | %.4g | %.4f / %.4f | %.4f / %.4f |" % (b, bn.split(" | ", 1)[1], v["n"], v["bar"]["share"], v["bar"]["p50"], float(np.mean(v["xs"]["share"])),
+        L.append("| %s | %s | %d | %.4g | %.4g | %.4f / %.4f | %.4f / %.4f |" % (b, bn.split(" | ", 1)[1].replace(" | ", "; "), v["n"], v["bar"]["share"], v["bar"]["p50"], float(np.mean(v["xs"]["share"])),
                                                                      float(np.mean(v["ys"]["share"])), float(np.nanmean(np.where(np.isfinite(v["xs"]["p50"]), v["xs"]["p50"], np.nan))),
                                                                      float(np.nanmean(v["ys"]["p50"]))))
     return L, best

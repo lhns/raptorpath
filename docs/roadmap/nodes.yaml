@@ -10269,6 +10269,7 @@ nodes:
   evidence:
   - tools/toy/results-rev5.md
   - docs/derivations/three-knobs-revision4.md section 14
+  - tools/toy/results-r8.md
   verdict_quote: ''
   headline: ''
   depends_on:
@@ -10281,7 +10282,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Between a delay price of about 0.005 and 0.078 the three-knob design delivers later than a no-queue Realtime sender; no fix found yet that avoids a step or an unexplained constant.'
-  notes: 'Measured in the toy simulation (OV-long-c at 0.05, registered before the run). Open until a continuous fix with provenance exists or the owner accepts the band. 2026-11-30 (branch three-knobs-q24, derivation sections 15.13.7 and 15.14, fluid model only, no runs): R7'' provenance corrected (its onset t1 is a designer choice, not forced by U; its own shed loses U just past the onset). Candidate R8 (onset half of t1, from U summed over Gott''s survival at gate slope 1) is predicted to tie from delta about 0.022 and to dominate OV-long-c, but flips OVEND6-c to worse. Below delta about 0.0155 no gate-slope law with an onset from U and Gott ties at T = 0.4 on p50 (the band edge scales with the cell length; an earlier onset needs a constant fitted to the cell); closing it needs a different forecast or valuation (Q24).'
+  notes: 'Measured in the toy simulation (OV-long-c at 0.05, registered before the run). Open until a continuous fix with provenance exists or the owner accepts the band. 2026-11-30 (branch three-knobs-q24, derivation sections 15.13.7 and 15.14, fluid model only, no runs): R7'' provenance corrected (its onset t1 is a designer choice, not forced by U; its own shed loses U just past the onset). Candidate R8 (onset half of t1, from U summed over Gott''s survival at gate slope 1) is predicted to tie from delta about 0.022 and to dominate OV-long-c, but flips OVEND6-c to worse. Below delta about 0.0155 no gate-slope law with an onset from U and Gott ties at T = 0.4 on p50 (the band edge scales with the cell length; an earlier onset needs a constant fitted to the cell); closing it needs a different forecast or valuation (Q24). 2026-11-30 (branch three-knobs-r8sim, results-r8.md, registered before the runs): R7'' and R8 simulated as toy builds. Every scored prediction held: against the gated engine R7'' ties at delta 0.05 and loses at 0.022; R8 dominates at 0.05 and ties at 0.022, so the sustained losing band shrinks to below about 0.022 under R8. The price is measured too: in overloads ending at 6 or 10 s R8 loses on share (R7'' at 10 s), where Revision 5 is equivalent. The false-reading cells did not exercise the earlier onsets (no false reading at delta 0.05; only the known 14 ms episode at 50). Still open: below 0.022, and the owner choice between sustained delay and short-overload share.'
 - id: model-defect-ge-after-outage
   title: Burst estimate explodes after a long outage
   track: model
