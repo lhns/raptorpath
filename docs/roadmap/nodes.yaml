@@ -10259,7 +10259,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too.'
-  notes: 'Priced in reg-handoff-gate section 12 (within-session GATE against R4; plan 68 K cells +6.8/+7.0 % against BASE; the +11-14 % in section 11 was partly session drift). Producer view reads 32-38 % of the delta (about 1 us per first send, read twice at 9b3b30b3; the fs_over fix a47da148 removed one read). The rest: the owner republish timer arms on every publish that reads quinn tx short, including control datagrams, and its deadline never moves (io_owner.rs:1231-1240, :1490). Fixes: F1 arm the timer only while the gate is closed (changes tau_o samples, a law input: decision owed), F2 recompute the deadline from the last publish (needs an owner_timer_idle counter), F3 decision reads load 5 inputs instead of 22. Rejected: minimum batch. Blocks step 2 registration (the guard scores CPU).'
+  notes: 'Priced in reg-handoff-gate section 12 (within-session GATE against R4; plan 68 K cells +6.8/+7.0 % against BASE; the +11-14 % in section 11 was partly session drift). Producer view reads 32-38 % of the delta (about 1 us per first send, read twice at 9b3b30b3; the fs_over fix a47da148 removed one read). The rest: the owner republish timer arms on every publish that reads quinn tx short, including control datagrams, and its deadline never moves (io_owner.rs:1231-1240, :1490). Fixes: F1 arm the timer only while the gate is closed (changes tau_o samples, a law input: decision owed), F2 recompute the deadline from the last publish (needs an owner_timer_idle counter), F3 decision reads load 5 inputs instead of 22. Rejected: minimum batch. Blocks step 2 registration (the guard scores CPU). Plan 68v (2026-11-30): F3 saves about nothing (producer time unchanged); F2 fails its registered cost rule (empty wakes worth at most 0.9-1.4 s/GB against a 4-7 s/GB need) and is not built; F1 stays with the owner (it moves tau_o samples). The cost now goes into the scored test as measured.'
 - id: model-sender-queue-law
   title: Sender hand-off gate
   track: model
@@ -10480,23 +10480,47 @@ nodes:
   title: Gate CPU and timer counter session
   track: perf
   kind: research
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/derivations/reg-handoff-gate.md section 16 (branch sender-queue-law)
+  - docs/l1-raw/hoff68v/ (branch sender-queue-law)
   verdict_quote: ''
-  headline: ''
+  headline: 'the decision-read trim saves about nothing; the timer fix fails its cost rule'
   depends_on: []
   replaced_by: []
   qualified_by: []
   lane: vm
   queue_order: 2
   order_reason: 'Second: it follows plan 68u and prices the gate cost that blocks the scored hand-off test.'
+  start: '2026-11-30'
+  end: '2026-11-30'
+  folded: []
+  overview: false
+  plain: 'A real-network session that measured the CPU the hand-off gate costs after trimming its per-send reads, and counted how often its owner timer wakes for nothing. The trim saved no measurable CPU; about a third of timer wakes are empty, but fixing them would recover far less than the gate costs, so that fix is not built.'
+  notes: 'Plan 68v, 27/27 LIVE. Witness met (owner_timer_idle on 18/18 CAND rows). F3: client CPU/GB CAND against BASE +0.40 (K2), +0.47 (K8), no change resolvable at n = 3; sender-loop busy time per GB did not fall (+0.14, +0.37), so F3 saves about nothing. Goodput and gate fields unchanged. Idle wakes are 0.29-0.33 of timer wakes. F2 rule: S = 0.64-0.93 (K2), 0.93-1.35 (K8) s/GB against E = 4.12, 6.74 s/GB; F2 not built. Deviation: c_wake taken from section 12.2 clean cells (68r/68s), since 68t has none. tau_o reads 2.970 ms on every row: queued as meas-defect-tau-o-pinned.'
+- id: meas-defect-tau-o-pinned
+  title: Owner-wait input reads one constant
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence:
+  - docs/derivations/reg-handoff-gate.md section 16 (branch sender-queue-law)
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  qualified_by: []
+  lane: host-cargo
+  queue_order: 0
+  order_reason: ''
   start: ''
   end: ''
   folded: []
   overview: false
-  plain: 'A real-network session that measures the CPU the hand-off gate costs and counts how often its owner timer fires, on the tree with the cheaper gate decision.'
-  notes: 'Plan 68v. Candidate tree on branch launch68v (7b8d6dba): F3 (the decision reads 5 inputs instead of 22) and the owner_timer_idle counter. Done when: CPU per gigabyte against the baseline and the timer counter are reported. Fixes F1 and F2 are described in perf-handoff-gate-cpu.'
+  plain: 'The hand-off gate''s owner-wait estimate, an input to its threshold, reads 2.97 ms on every row of two sessions while the producer-side estimate moves. Either it is a histogram edge or the samples it is built from are wrong; find which and fix it.'
+  notes: 'Found in plan 68v (27/27 rows tau_o=2.970 ms (meas), as in plan 68). MEASUREMENT DISCIPLINE 17: a law input pinned over its operating range is a defect finding. Check the p99 estimator buckets (io_owner.rs:1433-1437) and whether empty timer wakes feed its samples.'
 - id: model-vm-handoff-gate-guard
   title: Scored test of the hand-off gate
   track: model
@@ -10517,7 +10541,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured.'
-  notes: 'Done when: the guard v2 session gate against main is scored and PASS or FAIL is reported (model-sender-queue-law plan, registered in reg-handoff-gate.md). Runs after plans 68u and 68v. 2026-11-30 owed before the W cells score bursts: frame-phase readouts (delay quantiles and beta_max at t >= 10 s), since plan 68u showed the whole-run tail is the lead-in; the burst witness (refusals per frame >= 0.5) was not met on the fixed controller (0.043).'
+  notes: 'Done when: the guard v2 session gate against main is scored and PASS or FAIL is reported (model-sender-queue-law plan, registered in reg-handoff-gate.md). Runs after plans 68u and 68v. 2026-11-30 owed before the W cells score bursts: frame-phase readouts (delay quantiles and beta_max at t >= 10 s), since plan 68u showed the whole-run tail is the lead-in; the burst witness (refusals per frame >= 0.5) was not met on the fixed controller (0.043). From plan 68v: the Bulk CPU cost is cross-session (+15 % / +21 % against 68t, +8.4 % / +6.5 % within plan 68), so the scored test needs a no-gate arm in the same session to price it.'
 - id: place-vm-below-floor-gauge
   title: Per-path below-floor gauge session
   track: place
