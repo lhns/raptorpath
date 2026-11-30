@@ -112,3 +112,19 @@ A stop ends the chain before the next part.
 **Budget and cut rule.** 84 scored runs (CTRL 6, OV-long-c 12, OVEND6-c 15, OVEND10-c 15, FALSE-c 18, FALSE at δ = 50 18) plus 6 + 1 + 1 identity runs, at 6 workers, total under 5 h.
 - If the IDENT wall times project the scored parts past 4 h, the cut is made in a commit before any scored row, in this order: FALSE at δ = 50 dropped first; then the 6-seed rows of R7′ and R8 at OV-long-c cut to 3 seeds (the paired n stays 3).
 - No cut after a scored row has run.
+
+## Identity check (run 2026-11-30, before any scored row; not scored)
+
+- **Runner:** the container above, source shipped as a tar of this branch's `tools/toy`, with the base commit e118afe9 as `git archive`.
+- **IDENT passes.** B″ at OV-long-c, T = 0.4, 6 seeds (fingerprint 8c9773dff0…), reproduces the `results-rev6.md` CTRL row on all ten printed columns at their printed precision: 0.8094, 0.8094, 198, 147, 9586, 355353, 3600.3, 9.53, 4.81 and 0.1730.
+- **Seed 0, base commit against this branch** (`check_ident_r8.py compare`): every one of the 124 top-level keys is equal, the `rev4` block included key by key. Two readouts are NaN in both (`iso_p50`, `iso_mean`, which are empty). The branch adds only `age_bind`, `tov_max` and `yfloor_ov_n`.
+- **B″'s new gauges on this row:**
+  - `onset_tov` 8.215 s (predicted 8.27 s, inside ±15 %);
+  - `onset_bind` 0.217 (as results-rev6);
+  - `age_bind` 0.0026 (R5 has no age clamp; the share is reported only);
+  - `tov_max` 38.74 s;
+  - `yfloor_ov_n` 0;
+  - net clamp bind fraction 0.907 (§14.8: 0.75–0.91).
+- **Timing:** 145–151 s per OV-long-c run at 6 workers, with the server's load near 24–31 from other work.
+  - That projects the 84 scored runs at about 6 workers × 150 s → roughly 40–60 min.
+  - That is inside the budget, so no cut.

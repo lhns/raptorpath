@@ -35,7 +35,7 @@ def diff(a, b, path=""):
             else:
                 bad += diff(a[k], b[k], path + "/" + k)
         return bad
-    return [] if a == b else [path]
+    return [] if a == b or (a != a and b != b) else [path]          # NaN == NaN (an empty readout stored as NaN)
 
 
 def compare(pa, pb):
