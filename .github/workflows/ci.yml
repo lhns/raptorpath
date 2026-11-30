@@ -18,6 +18,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2.7.8
         with: { shared-key: debug }
       - run: cargo test -p raptorpath --lib gates
+      # Engine source deny test (NO-MODE-SWITCH, ADR-0084 Amendment 1 item 2).
+      - run: cargo test -p raptorpath --test rho_deny_list
   math-core:
     runs-on: ubuntu-24.04
     steps:
