@@ -416,7 +416,6 @@ flowchart TB
 | Our own BBR made the default | ⛔ blocked | Making our BBR controller the default, recorded as a new architecture decision. |
 | BBR/Copa hybrid build | ⏸ parked | Designing a controller that blends BBR's speed with Copa's low queues, with pass or fail targets fixed before anything is built. |
 | Our BBR forgets the link rate when the sender idles | ⚠ open | When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path. |
-| Check of the idle-sender BBR fix | ▶ in progress | A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. The rehearsal is running. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -565,10 +564,6 @@ flowchart TB
 ## Running
 
 <!-- BEGIN GENERATED: running -->
-**vm**
-
-- `cc-vm-68u-app-limited`: Check of the idle-sender BBR fix
-
 **host-cargo**
 
 - `model-shared-core`: Visualizer and engine share one code
@@ -678,7 +673,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 96 done, 2 abandoned</summary>
+<details><summary><b>Nov 2026</b>: 97 done, 2 abandoned</summary>
 
 - `perf-s33-timer`: Lag tail timer hand-off (✔ done · unrated)
 - `perf-receiver-followups`: Receiver follow-ups (✔ done · successful)
@@ -779,6 +774,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `meas-s51-c8-gauges`: Per-path readouts for two-path runs (✔ done · successful). Diagnostic gauges for the hardest test cell now print on main; VM batch 1 found no cost to speed or CPU from them.
 - `meas-vm-batch-1`: VM batch 1: S06 merge guard (✔ done · successful). The four-session VM batch ran to the end after four stopped launches; both guards passed and both merged to main, with the c8 below-floor hold diagnosed as a placement defect main already has.
 - `rate-s06-plost-derivation`: Repair slots send only coded repair (✔ done · successful). S06 removed the copy path for repair, so repair goes as coded slots: on the hardest cell in-order delay fell from 5.7 s to 1.3 s and speed rose 6.6 %, at 16 to 21 % more sender CPU. It is merged to main.
+- `cc-vm-68u-app-limited`: Check of the idle-sender BBR fix (✔ done · unrated). A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. The rehearsal is running.
 
 </details>
 
@@ -1262,7 +1258,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 40 nodes (20 done, 5 in progress, 6 next, 5 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 71 nodes (37 done, 4 in progress, 3 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 24 nodes (8 done, 3 in progress, 3 next, 1 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 28 nodes (11 done, 6 in progress, 1 next, 5 blocked, 2 parked, 3 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 28 nodes (12 done, 5 in progress, 1 next, 5 blocked, 2 parked, 3 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 34 nodes (22 done, 1 in progress, 4 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 69 nodes (51 done, 5 in progress, 7 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 58 nodes (27 done, 11 in progress, 11 next, 4 blocked, 4 parked, 1 abandoned)

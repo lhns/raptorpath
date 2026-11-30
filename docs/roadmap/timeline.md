@@ -230,7 +230,7 @@ gantt
     AIMD congestion control (first CC) :crit, cc_aimd_v1, 2026-03-12, 2026-03-13
     BtlBw-anchored window recovery :cc_btlbw_recovery, 2026-07-04, 2026-07-04
     Our BBR forgets the link rate when the… :cc_defect_bbrrs_app_limited, 2026-11-27, 2026-11-30
-    Check of the idle-sender BBR fix :active, cc_vm_68u_app_limited, 2026-11-30, 2026-11-30
+    Check of the idle-sender BBR fix :cc_vm_68u_app_limited, 2026-11-30, 2026-11-30
     section perf - performance
     Engine or receiver parallelisation :crit, perf_parallelisation, 2026-07-08, 2026-07-21
     Emission batching, first attempt :crit, perf_emit_batch_v1, 2026-07-27, 2026-07-27

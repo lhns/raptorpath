@@ -10219,7 +10219,7 @@ nodes:
   folded: []
   overview: false
   plain: 'A proposed change to the hand-off gate: cap its limit by the rate at which the network actually acknowledges data, so the limit cannot jump to two or three times its normal value after the controller restores its window.'
-  notes: 'Revision 5, proposed only (sender-queue-law section 10, 701a0f41): beta = min(N (W/srtt) L, (W - F)+ + N xdot L) / s, N = 1.25, xdot = bytes acked over the last srtt / srtt; a clamp with an ack_bind gauge, no dial. Not built: the gate already holds its bound at admission (B p50 - beta p50 about -1), the predicted gain (1-2 ms of staged data) is below the A/A spread, the over-read mechanism is unproven, two choices (N on the ack rate, no window-growth term) lack provenance, and Startup is a named risk. Next: its gauges (beta_max with W, srtt, L; ack_bind; the U bound) on the next candidate, reported only. 2026-11-27 parked pending plan 68u (Fable, corrected 2026-11-28): plan 68t read the cap binding on about 90 % of bursty turns, but on the collapsed bbr_rs window that the app-limited fix changes; ack_bind is re-read on the fixed controller in 68u (reg-handoff-gate.md section 14) before any verdict.'
+  notes: 'Revision 5, proposed only (sender-queue-law section 10, 701a0f41): beta = min(N (W/srtt) L, (W - F)+ + N xdot L) / s, N = 1.25, xdot = bytes acked over the last srtt / srtt; a clamp with an ack_bind gauge, no dial. Not built: the gate already holds its bound at admission (B p50 - beta p50 about -1), the predicted gain (1-2 ms of staged data) is below the A/A spread, the over-read mechanism is unproven, two choices (N on the ack rate, no window-growth term) lack provenance, and Startup is a named risk. Next: its gauges (beta_max with W, srtt, L; ack_bind; the U bound) on the next candidate, reported only. 2026-11-27 parked pending plan 68u (Fable, corrected 2026-11-28): plan 68t read the cap binding on about 90 % of bursty turns, but on the collapsed bbr_rs window that the app-limited fix changes; ack_bind is re-read on the fixed controller in 68u (reg-handoff-gate.md section 14) before any verdict. 2026-11-30 re-read on the fixed controller (plan 68u): ack_bind 0.54 / 0.54 / 0.68 whole-run (0.23 to 0.76 in the frame phase) against at most 0.05 predicted for bursts. It still binds on about half the burst turns, so it stays parked until a replay checks whether the cap falls below B.'
 - id: cc-defect-bbrrs-app-limited
   title: Our BBR forgets the link rate when the sender idles
   track: cc
@@ -10239,7 +10239,7 @@ nodes:
   folded: []
   overview: false
   plain: 'When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path.'
-  notes: 'Found in plan 68s (bursty Realtime, row GBU r1, 0.8 s stall) by reg-handoff-gate section 12: bbr_rs honours an app-limited flag (bbr_rs.rs:370-373) but quinn-proto 0.11.14 supplies one connection-level bit at ACK time (connection/mod.rs:940), not per packet at send time as BBR specifies; on_sent records no app-limited state (bbr_rs.rs:292-313), so unflagged ACKs mid-burst shrink b-hat, and the first unflagged sample after 10 rounds replaces the max (:125). The Startup exit has a second clause on the same bit (:953-955). R4 (bbr_rs without the gate) shows the same falls. Blocks making bbr_rs the default with or without the gate. Fix proposed: per-packet marking in RsBandwidthEstimation with two red-first tests.'
+  notes: 'Found in plan 68s (bursty Realtime, row GBU r1, 0.8 s stall) by reg-handoff-gate section 12: bbr_rs honours an app-limited flag (bbr_rs.rs:370-373) but quinn-proto 0.11.14 supplies one connection-level bit at ACK time (connection/mod.rs:940), not per packet at send time as BBR specifies; on_sent records no app-limited state (bbr_rs.rs:292-313), so unflagged ACKs mid-burst shrink b-hat, and the first unflagged sample after 10 rounds replaces the max (:125). The Startup exit has a second clause on the same bit (:953-955). R4 (bbr_rs without the gate) shows the same falls. Blocks making bbr_rs the default with or without the gate. Fix proposed: per-packet marking in RsBandwidthEstimation with two red-first tests. 2026-11-30 plan 68u: per-packet app-limited marking (d3697f66) fixes the bandwidth-estimate collapse off Bulk (prediction 1 held); ready to merge with the hand-off gate''s guard, its frame-phase delay gain shown on W2 only.'
 - id: perf-handoff-gate-cpu
   title: Gate costs CPU through a timer
   track: perf
@@ -10456,11 +10456,13 @@ nodes:
   title: Check of the idle-sender BBR fix
   track: cc
   kind: research
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/derivations/reg-handoff-gate.md section 15 (branch sender-queue-law)
+  - docs/l1-raw/hoff68u/ (branch sender-queue-law)
   verdict_quote: ''
-  headline: ''
+  headline: bandwidth estimate held at 0.95-1.09 x link (old 0.04-0.20 x)
   depends_on:
   - cc-defect-bbrrs-app-limited
   replaced_by: []
@@ -10469,11 +10471,11 @@ nodes:
   queue_order: 1
   order_reason: 'First: the fix is built and its rehearsal is running; later sessions read the controller it changes.'
   start: '2026-11-30'
-  end: ''
+  end: '2026-11-30'
   folded: []
   overview: false
   plain: 'A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. The rehearsal is running.'
-  notes: 'Plan 68u. Done when: the scored run on the fixed controller is reported against main, off Bulk, and ack_bind is re-read on it (reg-handoff-gate.md section 14). Rehearsal running 2026-11-30.'
+  notes: 'Plan 68u. Done when: the scored run on the fixed controller is reported against main, off Bulk, and ack_bind is re-read on it (reg-handoff-gate.md section 14). Rehearsal running 2026-11-30. 2026-11-30 RAN 36 of 36 (reg-handoff-gate section 15 and ledger docs/l1-raw/hoff68u on branch sender-queue-law 9b9235d4; launch trees per Amendment 1, section 14.4; base identity reproduced). The fix executes (WITNESS-QAL 18 of 18): the bandwidth estimate holds at the link rate (CAND 0.95 to 1.09 x link against BASE 0.04 to 0.20 x), so section 12.1 is confirmed. The delay predictions failed on whole-run readouts that the 5 s lead-in sets; in the frame phase GATE and R4 are about equal, so the bursty-tail headline holds only on the collapsed controller. A scorer defect (refusals per frame divided whole-run refusals by frame count; about 98 % fall in the lead-in) is fixed on branch s68fix68u a31d72ea, red first. A first launch aborted at the idle precondition with nothing run.'
 - id: perf-vm-68v-gate-cpu
   title: Gate CPU and timer counter session
   track: perf
@@ -10515,7 +10517,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured.'
-  notes: 'Done when: the guard v2 session gate against main is scored and PASS or FAIL is reported (model-sender-queue-law plan, registered in reg-handoff-gate.md). Runs after plans 68u and 68v.'
+  notes: 'Done when: the guard v2 session gate against main is scored and PASS or FAIL is reported (model-sender-queue-law plan, registered in reg-handoff-gate.md). Runs after plans 68u and 68v. 2026-11-30 owed before the W cells score bursts: frame-phase readouts (delay quantiles and beta_max at t >= 10 s), since plan 68u showed the whole-run tail is the lead-in; the burst witness (refusals per frame >= 0.5) was not met on the fixed controller (0.043).'
 - id: place-vm-below-floor-gauge
   title: Per-path below-floor gauge session
   track: place

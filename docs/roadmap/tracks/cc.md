@@ -27,7 +27,7 @@ flowchart TB
     cc_pacing_seam["⏳ Pacing hook in our<br/>library copy"]
     cc_defect_copa_minrtt>"⚠ Minimum delay<br/>includes our own queue"]
     cc_defect_bbrrs_app_limited>"⚠ Our BBR forgets the<br/>link rate when the<br/>sender idles"]
-    cc_vm_68u_app_limited["▶ Check of the idle-<br/>sender BBR fix"]
+    cc_vm_68u_app_limited["✔ Check of the idle-<br/>sender BBR fix"]
     cc_s48d_session["⛔ Our BBR round 2:<br/>network test"]
     cc_pacing_seam_reading["⛔ First measurement of<br/>controller-set pacing"]
     cc_bbrrs_promote["⛔ Our own BBR made the<br/>default"]
@@ -98,14 +98,13 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class cc_cubic_substrate,cc_aimd_v1,cc_copa_sole_substrate dead
-    class cc_early_delay_cc,cc_bbrrs_v1,cc_s48_host_gate unrated
+    class cc_early_delay_cc,cc_bbrrs_v1,cc_s48_host_gate,cc_vm_68u_app_limited unrated
     class cc_copa_lite,cc_copa_wire_signal,cc_bbr_default succ
     class cc_btlbw_recovery mixed
     class cc_adr68_fusion,cc_hybrid parked
     class cc_quinn_bbr_collapse,cc_defect_copa_minrtt,cc_defect_bbrrs_app_limited finding
     class cc_bbrrs_r1 bad
     class cc_bbrrs_r2,cc_pacing_audit,cc_pacing_seam waiting
-    class cc_vm_68u_app_limited inprog
     class cc_s48d_session,cc_pacing_seam_reading,cc_bbrrs_promote,cc_copa_consumers blocked
 ```
 <!-- END GENERATED: track-cc -->
@@ -142,7 +141,7 @@ flowchart TB
 | `cc-aimd-v1` | AIMD congestion control (first CC) | mechanism | host-cargo | abandoned | superseded | 2026-03-12 | 2026-03-13 |  | cc-early-delay-cc |  |  | ADR-0009 |
 | `cc-btlbw-recovery` | BtlBw-anchored window recovery | mechanism | vm | done | mixed | 2026-07-04 | 2026-07-04 |  |  |  |  | commit fa433ac7; paper §12.6; commit 2fd9ab6f |
 | `cc-defect-bbrrs-app-limited` | Our BBR forgets the link rate when the sender idles | defect-verdict | host-cargo | next | unrated | 2026-11-27 |  |  |  |  |  | docs/derivations/reg-handoff-gate.md section 12 (branch sender-queue-law ff0cd203) |
-| `cc-vm-68u-app-limited` | Check of the idle-sender BBR fix | research | vm | in-progress | unrated | 2026-11-30 |  | cc-defect-bbrrs-app-limited |  |  |  |  |
+| `cc-vm-68u-app-limited` | Check of the idle-sender BBR fix | research | vm | done | unrated | 2026-11-30 | 2026-11-30 | cc-defect-bbrrs-app-limited |  |  | bandwidth estimate held at 0.95-1.09 x link (old 0.04-0.20 x) | docs/derivations/reg-handoff-gate.md section 15 (branch sender-queue-law); docs/l1-raw/hoff68u/ (branch sender-queue-law) |
 
 ### Details per node
 
@@ -174,8 +173,8 @@ flowchart TB
 | `cc-hybrid` | BBR/Copa hybrid build |  |  | Designing a controller that blends BBR's speed with Copa's low queues, with pass or fail targets fixed before anything is built. | The forward build of the cc-adr68-fusion design. Done when: a registration with falsifiable per-cell targets (ADR-0068 bars: shal8 >= 75 Mbit, jit0-jit25 >= 0.9x without the standing queue) is committed before any build. |  |  |  |  |
 | `cc-aimd-v1` | AIMD congestion control (first CC) | AIMD congestion control with FEC-aware loss response. Slow start, congestion avoidance, multiplicative decrease on congestion loss, gentle reduction on FEC-recovered loss. |  | The first congestion control backed off on loss like classic TCP and was replaced a day later by a delay-based one. | ADR-0009 closed the missing-CC gap with AIMD on 2026-03-12; replaced by BBR-style delay-based CC (ADR-0019) on 2026-03-13. End date is the replacement's start. |  |  |  |  |
 | `cc-btlbw-recovery` | BtlBw-anchored window recovery | Kept for sustained-throughput/multipath payoff. |  | After a backoff the congestion window was pulled back toward the bandwidth-delay product; the window recovered, but transfer completion time did not improve. | Split 2026-11-20 from cc-copa-lite, where it was folded as branch P-CC (own refuted verdict). Mixed (review 2026-11-20): the window reaches the bandwidth-delay product and was kept for sustained throughput, but completion did not move. |  |  |  |  |
-| `cc-defect-bbrrs-app-limited` | Our BBR forgets the link rate when the sender idles |  |  | When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path. | Found in plan 68s (bursty Realtime, row GBU r1, 0.8 s stall) by reg-handoff-gate section 12: bbr_rs honours an app-limited flag (bbr_rs.rs:370-373) but quinn-proto 0.11.14 supplies one connection-level bit at ACK time (connection/mod.rs:940), not per packet at send time as BBR specifies; on_sent records no app-limited state (bbr_rs.rs:292-313), so unflagged ACKs mid-burst shrink b-hat, and the first unflagged sample after 10 rounds replaces the max (:125). The Startup exit has a second clause on the same bit (:953-955). R4 (bbr_rs without the gate) shows the same falls. Blocks making bbr_rs the default with or without the gate. Fix proposed: per-packet marking in RsBandwidthEstimation with two red-first tests. |  |  |  |  |
-| `cc-vm-68u-app-limited` | Check of the idle-sender BBR fix |  |  | A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. The rehearsal is running. | Plan 68u. Done when: the scored run on the fixed controller is reported against main, off Bulk, and ack_bind is re-read on it (reg-handoff-gate.md section 14). Rehearsal running 2026-11-30. |  |  | 1 | First: the fix is built and its rehearsal is running; later sessions read the controller it changes. |
+| `cc-defect-bbrrs-app-limited` | Our BBR forgets the link rate when the sender idles |  |  | When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path. | Found in plan 68s (bursty Realtime, row GBU r1, 0.8 s stall) by reg-handoff-gate section 12: bbr_rs honours an app-limited flag (bbr_rs.rs:370-373) but quinn-proto 0.11.14 supplies one connection-level bit at ACK time (connection/mod.rs:940), not per packet at send time as BBR specifies; on_sent records no app-limited state (bbr_rs.rs:292-313), so unflagged ACKs mid-burst shrink b-hat, and the first unflagged sample after 10 rounds replaces the max (:125). The Startup exit has a second clause on the same bit (:953-955). R4 (bbr_rs without the gate) shows the same falls. Blocks making bbr_rs the default with or without the gate. Fix proposed: per-packet marking in RsBandwidthEstimation with two red-first tests. 2026-11-30 plan 68u: per-packet app-limited marking (d3697f66) fixes the bandwidth-estimate collapse off Bulk (prediction 1 held); ready to merge with the hand-off gate's guard, its frame-phase delay gain shown on W2 only. |  |  |  |  |
+| `cc-vm-68u-app-limited` | Check of the idle-sender BBR fix |  | bandwidth estimate held at 0.95-1.09 x link (old 0.04-0.20 x) | A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. The rehearsal is running. | Plan 68u. Done when: the scored run on the fixed controller is reported against main, off Bulk, and ack_bind is re-read on it (reg-handoff-gate.md section 14). Rehearsal running 2026-11-30. 2026-11-30 RAN 36 of 36 (reg-handoff-gate section 15 and ledger docs/l1-raw/hoff68u on branch sender-queue-law 9b9235d4; launch trees per Amendment 1, section 14.4; base identity reproduced). The fix executes (WITNESS-QAL 18 of 18): the bandwidth estimate holds at the link rate (CAND 0.95 to 1.09 x link against BASE 0.04 to 0.20 x), so section 12.1 is confirmed. The delay predictions failed on whole-run readouts that the 5 s lead-in sets; in the frame phase GATE and R4 are about equal, so the bursty-tail headline holds only on the collapsed controller. A scorer defect (refusals per frame divided whole-run refusals by frame count; about 98 % fall in the lead-in) is fixed on branch s68fix68u a31d72ea, red first. A first launch aborted at the idle precondition with nothing run. |  |  | 1 | First: the fix is built and its rehearsal is running; later sessions read the controller it changes. |
 
 ### Folded items per node
 
