@@ -834,3 +834,33 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 - **Hand-off gate:** on the fixed controller these frames (10–40 datagrams per 33 ms) sit below β, and the gate closes on 0.1–0.5 % of frame-phase turns. Its measured value here is the saturating lead-in (delay 30–83 ms against R4's 99–383 ms), at about 1.2 % goodput on both seats. The cell does not show a burst-phase benefit.
 - **The W cell:** the cell needs a delay readout restricted to the frame phase before it scores bursts. `beta_max` needs the same cut. Until then its whole-run tail is a lead-in reading.
 - **Gate Revision 5:** `ack_bind` on CAND reads 0.536 / 0.538 / 0.678 over the whole run (scorer mean) and 0.23–0.56 / 0.51–0.56 / 0.72–0.76 in the frame phase. BASE reads 0.91–1.00. This is lower than on the collapsed window but far above `sender-queue-law.md`'s ≤ 0.05 for app-limited bursts. That prediction had no registered refuter; it reads far above it here, and the cap would still bind on about half the burst turns. Whether a binding cap closes the gate (cap < B) is not read here.
+
+## 16. Plan 68v result (2026-12-01, post-data, reported only)
+
+**Ran** on the VM: 27 of 27 rows LIVE, n = 3, seed 42, `stops=0`. CAND binary `db258297…` (launch68v `7b8d6dba`), BASE `3c0997eb…` (the saved 68u CAND binary through `LD_BIN_CONTROL`). Both match §14.4. Ledger in `docs/l1-raw/hoff68v/`; per-row logs in `rep68v/diag-ld.tgz`; post-data script and output in `post/` (`python -I busy.py <extracted diag-ld>`). Rows move 600 MB each (`ld.log` `bytes=600000000`), the GB used below.
+
+**Witness.** `WITNESS-IDLE` 18 of 18: every CAND row prints `owner_timer_idle`; BASE prints it absent. Met.
+
+| # | registered statistic | value (median [row range]) | verdict |
+|---|---|---|---|
+| 1 | F3: client CPU/GB, CAND against BASE, falls 0 to 0.86 s/GB on K2, K8 (reported beside the T spread) | K2 34.22 [33.73–34.85] against 33.82 [33.73–33.98]; K8 39.88 [39.50–39.98] against 39.42 [38.25–39.72]; A2 35.63 against 35.02. T−BASE on the same CAND binary: +0.08, +0.15, −0.99. | no fall seen; no change resolvable at n = 3 |
+| 1w | F3's witness (§12.3: Σ`busy_us` per GB, the sender loop's body time) | K2 9.94 [9.71–10.23] against 9.80 [9.77–9.91] (T 9.82); K8 12.06 [11.83–12.13] against 11.69 [11.63–11.89] (T 11.94) | the producer time did not fall; a fall of 0.8 s/GB would be outside both row ranges. **F3 saves about nothing**, the zero end of its range |
+| 2 | goodput ±1 % and the gate's decision fields unchanged | goodput CAND/BASE 1.000, 0.999, 1.003. `hand_bind` 0.655/0.656, 0.723/0.722, 0.653/0.656; `spare_bind` 0.988/0.989, 0.965/0.965, 0.988/0.988; batch 17.5/17.4, 16.8/16.8, 17.4/17.4 | held |
+| 3 | `qal=` `sends_marked` about 0 on K2, K8 | CAND median 381 (K2) and 1 887 (K8, both legs) per row against about 506 k first sends; one row (TK2 r1) 12 569, the row with `starve` 0.071 and `app_limited` 0.155. BASE marks the same order (820, 1 786). | held on count. The tolerance (≤ 0.4 % on 17 of 18 rows) is post-data: "about 0" had no number. The premise "Bulk is never app-limited" is false: bubbles open on 18 of 18 rows, BASE too. Not caused by F3. |
+
+**New gauge.** `owner_timer_idle / owner_timer_wakes` = 0.32 (K2), 0.29 (K8), 0.33 (A2), tight across rows: about a third of the owner's timer wakes publish nothing (§12.2's stale deadline, now counted).
+
+**Decision rule for F2 (§14.2), as registered:**
+- Idle wakes per GB: K2 9 581 / 0.6 = 16.0 k; K8 14 001 / 0.6 = 23.3 k.
+- c_wake: **deviation.** §14.2 names "68t's clean cells (§12.2's method)", but 68t has no cell that meets §12.2's rule 1 (PC, LR and BU are 68r and 68s cells). The value used is §12.2's own per-wake residual on its clean cells: 40–58 µs (BU 40, PC 51, LR 58). It is an upper bound for an empty wake, since an empty wake skips the publish (three connection locks) that the residual prices.
+- S = 16.0 k × 40–58 µs = 0.64–0.93 s/GB (K2); 23.3 k × 40–58 µs = 0.93–1.35 s/GB (K8).
+- E = CAND client CPU/GB − BASE-of-68t − T spread: K2 34.22 − 29.78 − 0.32 = 4.12 s/GB; K8 39.88 − 32.82 − 0.32 = 6.74 s/GB.
+- Break-even: E per idle wake is 258 µs (K2) and 289 µs (K8), about five times the dearest wake measured.
+- **S's lower end < E on both cells (its upper end too). F2 is not built.** Step 2 registers the Bulk CPU cost as measured.
+- Robustness (post-data, labelled): E is cross-session. This session's BASE-GATE already reads +1.5 s/GB (K2) and +2.2 (K8) over 68t's GATE, on the same gate engine plus the app-limited fix. Plan 68's within-session cost of the gate (+2.47 and +2.15 s/GB against R4), less the spread, still exceeds S's upper end, so drift does not carry the verdict.
+- F1 is not decided by this rule: it moves τ̂_o's sample set, so it stays with the owner.
+
+**What this changes:**
+- **The gate's Bulk CPU cost stands as measured.** Cross-session it reads +15 % (K2) and +21 % (K8) against 68t's no-gate BASE; within plan 68's session it was +8.4 % and +6.5 % against R4. The scored test (step 2) needs a no-gate arm in the same session to price it.
+- **§12.2's split is in doubt.** The producer reads were a third of the cost; trimming them (F3) left producer time unchanged. Either the reads were not the producer's cost or F3 does not remove them in vivo (no in-vivo read counter exists; the host test pins only that F3 reads the same inputs).
+- **τ̂_o reads 2.970 ms on all 27 rows**, as in plan 68, while τ̂_p moves (2.67–2.89 ms on one row's lines). A constant law input across cells and seats is a pinned-input finding (MEASUREMENT DISCIPLINE 17) until shown to be a real measurement; it is queued, together with whether the empty wakes feed its samples.
