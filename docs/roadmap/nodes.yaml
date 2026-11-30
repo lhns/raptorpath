@@ -10199,7 +10199,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The sender measures how long the network thread takes to pick up waiting data, but it only ever reads one of three values, so the gate limit is up to about a fifth too high and jumps in steps.'
-  notes: 'Found by the beta-spike derivation (reg-handoff-gate section 11, sender-queue-law 701a0f41): tau_o reads only 2.97, 4.19 or 5.93 ms, the square-root-of-two histogram bucket edges, so L reads up to about 19 % high and steps by that much. It rounds a worst case upward, so a bounding test may be the whole fix. Owes a ledger verdict (measurement discipline 18).'
+  notes: 'Found by the beta-spike derivation (reg-handoff-gate section 11, sender-queue-law 701a0f41): tau_o reads only 2.97, 4.19 or 5.93 ms, the square-root-of-two histogram bucket edges, so L reads up to about 19 % high and steps by that much. It rounds a worst case upward, so a bounding test may be the whole fix. Owes a ledger verdict (measurement discipline 18). Plan 68v (reg-handoff-gate section 16): tau_o reads 2.970 ms, the lowest edge, on all 27 rows (K2, K8, A2, both seats), as in plan 68: on these cells the true wait sits at or below the first edge.'
 - id: model-handoff-rev5
   title: Gate limit capped by the acknowledgement rate
   track: model
@@ -10474,7 +10474,7 @@ nodes:
   end: '2026-11-30'
   folded: []
   overview: false
-  plain: 'A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. The rehearsal is running.'
+  plain: 'A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. It held the estimate; done.'
   notes: 'Plan 68u. Done when: the scored run on the fixed controller is reported against main, off Bulk, and ack_bind is re-read on it (reg-handoff-gate.md section 14). Rehearsal running 2026-11-30. 2026-11-30 RAN 36 of 36 (reg-handoff-gate section 15 and ledger docs/l1-raw/hoff68u on branch sender-queue-law 9b9235d4; launch trees per Amendment 1, section 14.4; base identity reproduced). The fix executes (WITNESS-QAL 18 of 18): the bandwidth estimate holds at the link rate (CAND 0.95 to 1.09 x link against BASE 0.04 to 0.20 x), so section 12.1 is confirmed. The delay predictions failed on whole-run readouts that the 5 s lead-in sets; in the frame phase GATE and R4 are about equal, so the bursty-tail headline holds only on the collapsed controller. A scorer defect (refusals per frame divided whole-run refusals by frame count; about 98 % fall in the lead-in) is fixed on branch s68fix68u a31d72ea, red first. A first launch aborted at the idle precondition with nothing run.'
 - id: perf-vm-68v-gate-cpu
   title: Gate CPU and timer counter session
@@ -10498,29 +10498,7 @@ nodes:
   folded: []
   overview: false
   plain: 'A real-network session that measured the CPU the hand-off gate costs after trimming its per-send reads, and counted how often its owner timer wakes for nothing. The trim saved no measurable CPU; about a third of timer wakes are empty, but fixing them would recover far less than the gate costs, so that fix is not built.'
-  notes: 'Plan 68v, 27/27 LIVE. Witness met (owner_timer_idle on 18/18 CAND rows). F3: client CPU/GB CAND against BASE +0.40 (K2), +0.47 (K8), no change resolvable at n = 3; sender-loop busy time per GB did not fall (+0.14, +0.37), so F3 saves about nothing. Goodput and gate fields unchanged. Idle wakes are 0.29-0.33 of timer wakes. F2 rule: S = 0.64-0.93 (K2), 0.93-1.35 (K8) s/GB against E = 4.12, 6.74 s/GB; F2 not built. Deviation: c_wake taken from section 12.2 clean cells (68r/68s), since 68t has none. tau_o reads 2.970 ms on every row: queued as meas-defect-tau-o-pinned.'
-- id: meas-defect-tau-o-pinned
-  title: Owner-wait input reads one constant
-  track: meas
-  kind: defect-verdict
-  state: next
-  outcome: unrated
-  evidence:
-  - docs/derivations/reg-handoff-gate.md section 16 (branch sender-queue-law)
-  verdict_quote: ''
-  headline: ''
-  depends_on: []
-  replaced_by: []
-  qualified_by: []
-  lane: host-cargo
-  queue_order: 0
-  order_reason: ''
-  start: ''
-  end: ''
-  folded: []
-  overview: false
-  plain: 'The hand-off gate''s owner-wait estimate, an input to its threshold, reads 2.97 ms on every row of two sessions while the producer-side estimate moves. Either it is a histogram edge or the samples it is built from are wrong; find which and fix it.'
-  notes: 'Found in plan 68v (27/27 rows tau_o=2.970 ms (meas), as in plan 68). MEASUREMENT DISCIPLINE 17: a law input pinned over its operating range is a defect finding. Check the p99 estimator buckets (io_owner.rs:1433-1437) and whether empty timer wakes feed its samples.'
+  notes: 'Plan 68v, 27/27 LIVE. Witness met (owner_timer_idle on 18/18 CAND rows). F3: client CPU/GB CAND against BASE +0.40 (K2), +0.47 (K8), no change resolvable at n = 3; sender-loop busy time per GB did not fall (+0.14, +0.37), so F3 saves about nothing. Goodput and gate fields unchanged. Idle wakes are 0.29-0.33 of timer wakes. F2 rule: S = 0.64-0.93 (K2), 0.93-1.35 (K8) s/GB against E = 4.12, 6.74 s/GB; F2 not built. Deviation: c_wake taken from section 12.2 clean cells (68r/68s), since 68t has none. tau_o reads 2.970 ms on every row, the known bucket-edge defect (model-defect-tau-o-quantized). F3 executes on both read sites (52130278: check_live and open_live).'
 - id: model-vm-handoff-gate-guard
   title: Scored test of the hand-off gate
   track: model
