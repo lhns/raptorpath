@@ -2945,5 +2945,127 @@ class Q24Onset(unittest.TestCase):
                     want = toy2.wait_limit_w7(T, Q.R, Q.O, d, Q.XB, Q.R + 2.0 * max(t - Q.R, 0.0))
                     self.assertAlmostEqual(Q.law8(T, d, t), want, delta=1e-12 * c)
 
+
+class R8Build(unittest.TestCase):
+    """R7' (15.13) and R8 (15.14) wired into toy2 as builds beside B'' ("rev7p", "rev8"): the same machinery, each with its own y in the gauges
+    (onset_bind, onset_t, y_max, w_min_over_c), age_bind, the t_ov maximum, and the secant-floor ticks (c+ ~ 0, 15.13.7 item 4) counted apart."""
+
+    R, O = 0.104, 0.095
+    PRESETS = Rev7Law.PRESETS
+
+    def w8(self, T=0.4, delta=50.0, x=1.24, t_ov=1.0, R=None):
+        return toy2.wait_limit_w8(T, self.R if R is None else R, self.O, delta, x, t_ov)
+
+    def test_w8_is_q24_law8_and_its_vectorised_form(self):
+        import numpy as np
+        import q24_fluid as Q
+        for T in (0.0, Q.R, 0.4, 2.0, math.inf):
+            for d in (0.005, 0.05, 50.0):
+                for x in (1.0, 1.238, 1.5):
+                    ts = [0.0, 0.05, Q.R, 0.5, 4.0, 15.2, 40.0]
+                    got = Q.np_law8(1.0)(T, d, np.full(len(ts), x), np.array(ts))
+                    for t, g in zip(ts, got):
+                        v = toy2.wait_limit_w8(T, Q.R, Q.O, d, x, t)
+                        self.assertEqual(v, Q.law8(T, d, t, xb=x), (T, d, x, t))
+                        self.assertTrue(g == v or abs(g - v) <= 1e-12 * v, (T, d, x, t, g, v))
+
+    def test_w8_corners_continuity_monotone_branch_free(self):
+        import inspect
+        for d in self.PRESETS:
+            for x in (0.0, 1.0, 1.3, math.nan):
+                for t_ov in (0.0, 1.0, 1e6):
+                    self.assertEqual(self.w8(T=math.inf, delta=d, x=x, t_ov=t_ov), math.inf)
+                    for T in (0.0, self.R):
+                        self.assertEqual(self.w8(T=T, delta=d, x=x, t_ov=t_ov), 0.0)
+            for T in (self.R + 1e-6, 0.4, 2.0, 1e4):
+                for x in (1.0007, 1.24):
+                    c = T - self.R
+                    on = self.R + 0.5 * c / (d * math.log1p(c / (x * self.O)))
+                    self.assertEqual(self.w8(T=T, delta=d, x=x, t_ov=on * (1 - 1e-9)), c / x)
+                    self.assertLess(self.w8(T=T, delta=d, x=x, t_ov=on * (1 + 1e-9)), c / x)
+                    for t_ov in (0.5 * on, on, 1.01 * on, 5.0 * on, 100.0 * on):
+                        w0 = self.w8(T=T, delta=d, x=x, t_ov=t_ov)
+                        for k in (0.98, 1.02):
+                            self.assertLessEqual(abs(self.w8(T=T, delta=d * k, x=x, t_ov=t_ov) - w0) / w0, 0.0205, (d, T, x, t_ov, k))
+            ts = [self.w8(delta=d, t_ov=t) for t in (0.0, 0.01, 0.1, 0.2, 1.0, 10.0, 100.0)]
+            self.assertTrue(all(a >= b for a, b in zip(ts, ts[1:])))
+            Ts = [self.w8(T=T, delta=d, t_ov=2.0) for T in (0.0, self.R, 0.105, 0.4, 2.0, math.inf)]
+            self.assertTrue(all(a <= b for a, b in zip(Ts, Ts[1:])))
+        ds = [self.w8(delta=d, t_ov=5.0) for d in (0.005, 0.05, 0.5, 50.0)]
+        self.assertTrue(all(a >= b for a, b in zip(ds, ds[1:])))
+        for fn in (toy2.wait_limit_w8, toy2.onset_y5):
+            body = inspect.getsource(fn).split('"""')[2]
+            for bad in ("isinf", "isfinite", "if ", "else", "while", "==", "<", ">"):
+                self.assertNotIn(bad, body)
+
+    def test_each_form_has_its_own_gauge_y(self):
+        """The gauges read the build's own y: the cap is (c / xb) * ramp(y) with y = 1 at the build's onset, for rev5, rev7p and rev8."""
+        laws = {"rev5": (toy2.wait_limit_w5, toy2.onset_y5, lambda y: 1.0 / max(1.0, y)), "rev7p": (toy2.wait_limit_w7, toy2.onset_y7, lambda y: 1.0 / max(1.0, y)),
+                "rev8": (toy2.wait_limit_w8, toy2.onset_y8, lambda y: 1.0 / max(1.0, y) ** toy2.R8_KAPPA)}
+        self.assertIs(toy2.WAIT_LIMIT_LAWS["rev7p"], toy2.wait_limit_w7)
+        self.assertIs(toy2.WAIT_LIMIT_LAWS["rev8"], toy2.wait_limit_w8)
+        for form, (law, yf, ramp) in laws.items():
+            self.assertIs(toy2.ONSET_Y.get(form, toy2.onset_y5), yf)
+            for T in (0.4, 2.0):
+                for d in (0.05, 50.0):
+                    for t in (0.0, 0.05, 0.2, 3.0, 40.0):
+                        c, xb = T - self.R, 1.24
+                        y, fl = yf(c, xb, self.O, d, t, self.R)
+                        self.assertFalse(fl)
+                        self.assertAlmostEqual(law(T, self.R, self.O, d, xb, t), (c / xb) * ramp(y), delta=1e-12 * c)
+            y, fl = yf(0.0, 1.24, self.O, 0.05, 40.0, self.R)                          # T <= R: R7'/R8 read y = 0 there (the misreading); flagged
+            self.assertEqual(fl, form != "rev5")
+            if form != "rev5":
+                self.assertEqual(y, 0.0)
+
+    def test_the_simulation_routes_to_each_law_and_the_gauges_read_its_y(self):
+        """Executes: at delta = 50 (past every onset within the run) rev7p and rev8 runs differ from rev5's; their onset is one round or more after the clock
+        starts (R5: 8 ms), R8's earlier than R7''s; age_bind > 0 (t_ov <= R ticks exist) and the cap series matches the form's ramp at the series' own y.
+        At delta = 0.005 over 4 s (every onset > 20 s) all three are the same run, trace for trace."""
+        import batch3e
+        base = dataclasses.replace(Rev4Step2.ov("new", n=48000), rev4_gauge=True, clamp=True, wait_limit=True, clamp_net=True, want_trace=True)
+        r = {f: toy2.run(dataclasses.replace(base, wait_limit_form=f)) for f in ("rev5", "rev7p", "rev8")}
+        for f in ("rev7p", "rev8"):
+            g = r[f]["rev4"]
+            self.assertEqual(g["wait_limit_form"], f)
+            self.assertNotEqual(r[f]["_trace"], r["rev5"]["_trace"])
+            self.assertGreater(g["age_bind"], 0.0)
+            self.assertEqual(g["yfloor_ov_n"], 0)
+            self.assertGreater(g["onset_tov"], 0.08)                                # >= one round (R ~ 0.1 s here); R5 reads ~ 0.008 s
+            self.assertGreater(g["y_max"], 1.0)
+            self.assertLess(g["onset_bind"], 1.0)
+            self.assertGreater(g["tov_max"], g["onset_tov"])
+        self.assertLess(r["rev5"]["rev4"]["onset_tov"], 0.03)
+        self.assertLess(r["rev8"]["rev4"]["onset_tov"], r["rev7p"]["rev4"]["onset_tov"])
+        lo = dataclasses.replace(base, delta=0.005, n_total=48000)
+        a = {f: toy2.run(dataclasses.replace(lo, wait_limit_form=f)) for f in ("rev5", "rev7p", "rev8")}
+        for f in ("rev7p", "rev8"):
+            self.assertEqual(batch3e.id3e({k: v for k, v in a["rev5"].items() if k != "rev4"}, {k: v for k, v in a[f].items() if k != "rev4"}), [])
+            self.assertEqual(a["rev5"]["_trace"], a[f]["_trace"])
+            self.assertEqual(a[f]["rev4"]["onset_bind"], 1.0)
+
+    def test_t_le_R_ticks_are_counted_apart(self):
+        """15.13.7 item 4: at T <= R (c+ = 0) R7' and R8 read y = 0; those overload dequeues leave onset_bind / age_bind / y_max and are counted in yfloor_ov_n.
+        R5's y is true there, so its gauges keep every tick (yfloor_ov_n = 0)."""
+        base = dataclasses.replace(Rev4Step2.ov("new", n=24000), T=0.05, rev4_gauge=True, clamp=True, wait_limit=True, clamp_net=True)
+        for f in ("rev7p", "rev8"):
+            g = toy2.run(dataclasses.replace(base, wait_limit_form=f))["rev4"]
+            self.assertGreater(g["yfloor_ov_n"], 0)
+            self.assertIsNone(g["onset_bind"])
+            self.assertIsNone(g["age_bind"])
+            self.assertEqual(g["y_max"], 0.0)
+        g5 = toy2.run(dataclasses.replace(base, wait_limit_form="rev5"))["rev4"]
+        self.assertEqual(g5["yfloor_ov_n"], 0)
+        self.assertIsNotNone(g5["onset_bind"])
+
+    def test_fingerprints(self):
+        import batch3e
+        c = batch3e.new_cfg("OV", 0, 0.4, 0.0, 50.0, None, wait_limit=True, wait_limit_form="rev5", clamp=True)
+        fps = {batch3e.fingerprint(dataclasses.replace(c, wait_limit_form=f)) for f in ("rev5", "rev6", "rev7p", "rev8")}
+        self.assertEqual(len(fps), 4)
+        for f in ("rev7p", "rev8"):
+            toy2.Sim(dataclasses.replace(c, wait_limit_form=f))
+
+
 if __name__ == "__main__":
     unittest.main()
