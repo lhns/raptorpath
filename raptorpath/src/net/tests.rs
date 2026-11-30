@@ -277,10 +277,13 @@ fn shed_recv_hold_delta_dial_and_legacy_fallback() {
 /// bind-fraction gauge", asserted as arithmetic. A gauge whose classes do
 /// not sum to its own denominator is not a bind fraction.
 ///
-/// The counters are process-global and every test in this module that
-/// calls `shed_recv_hold` feeds them, so this reads the DELTAS it causes
-/// itself rather than absolute values — the only form that survives a
-/// parallel runner.
+/// The counters are process-global, and any test in this binary may call
+/// `shed_recv_hold` concurrently (this module's other shed tests, and the
+/// receiver through `receiver.rs`). A foreign call landing between the two
+/// snapshots moves the deltas, so one window proves nothing (nightly
+/// 46347015894: 1 of 30 failed). The test therefore retries until one
+/// window holds exactly its own four calls. A counting defect breaks every
+/// window, so it still fails; interference only spoils the window it hits.
 #[test]
 fn shedh_partitions_every_evaluation() {
     use std::sync::atomic::Ordering::Relaxed;
@@ -294,26 +297,38 @@ fn shedh_partitions_every_evaluation() {
             SHEDH.interior.load(Relaxed),
         )
     };
-    let a = snap();
     // One of each class, by construction: dial; floor-bound (4·10 = 40 ms
     // < 60); cap-bound (4·200 = 800 ms > 300); interior (4·20 = 80 ms).
-    shed_recv_hold(Duration::from_millis(80), true, true);
-    shed_recv_hold(Duration::from_millis(10), false, false);
-    shed_recv_hold(Duration::from_millis(200), false, false);
-    shed_recv_hold(Duration::from_millis(20), false, false);
-    let b = snap();
-    let d = |i: usize| match i {
-        0 => b.0 - a.0,
-        1 => b.1 - a.1,
-        2 => b.2 - a.2,
-        3 => b.3 - a.3,
-        4 => b.4 - a.4,
-        _ => b.5 - a.5,
-    };
-    assert_eq!(d(0), 4, "every call must be one evaluation");
-    assert_eq!(d(1) + d(2), d(0), "dial + legacy must be evals");
-    assert_eq!(d(3) + d(4) + d(5), d(2), "the three clamp classes must be legacy");
-    assert_eq!((d(1), d(3), d(4), d(5)), (1, 1, 1, 1), "one of each class");
+    // Deltas, in snapshot order: evals, dial, legacy, floor, cap, interior.
+    const EXPECT: [u64; 6] = [4, 1, 3, 1, 1, 1];
+    // Bounded by time, not count: back-to-back windows take microseconds,
+    // so a concurrent caller on a hot loop could spoil any fixed number.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let mut last = [0u64; 6];
+    let mut windows = 0u32;
+    let mut quiet = false;
+    while !quiet && (windows == 0 || std::time::Instant::now() < deadline) {
+        if windows > 0 {
+            std::thread::yield_now();
+        }
+        windows += 1;
+        let a = snap();
+        shed_recv_hold(Duration::from_millis(80), true, true);
+        shed_recv_hold(Duration::from_millis(10), false, false);
+        shed_recv_hold(Duration::from_millis(200), false, false);
+        shed_recv_hold(Duration::from_millis(20), false, false);
+        let b = snap();
+        last = [b.0 - a.0, b.1 - a.1, b.2 - a.2, b.3 - a.3, b.4 - a.4, b.5 - a.5];
+        quiet = last == EXPECT;
+    }
+    // EXPECT is the partition: dial + legacy = evals (1 + 3 = 4) and
+    // floor + cap + interior = legacy (1 + 1 + 1 = 3), one of each class.
+    assert!(
+        quiet,
+        "no window in 2 s ({windows} tried) counted exactly the four calls; \
+         last deltas [evals, dial, legacy, floor, cap, interior] = {last:?}, \
+         want {EXPECT:?}"
+    );
     // The line renders, carries the constants it is auditing, and ends on
     // a field a concurrent stderr writer can corrupt without losing a
     // datum (the `fa_class` convention — here the two clamp rails).
