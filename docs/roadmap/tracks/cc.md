@@ -27,6 +27,7 @@ flowchart TB
     cc_pacing_seam["⏳ Pacing hook in our<br/>library copy"]
     cc_defect_copa_minrtt>"⚠ Minimum delay<br/>includes our own queue"]
     cc_defect_bbrrs_app_limited>"⚠ Our BBR forgets the<br/>link rate when the<br/>sender idles"]
+    cc_vm_68u_app_limited["▶ Check of the idle-<br/>sender BBR fix"]
     cc_s48d_session["⛔ Our BBR round 2:<br/>network test"]
     cc_pacing_seam_reading["⛔ First measurement of<br/>controller-set pacing"]
     cc_bbrrs_promote["⛔ Our own BBR made the<br/>default"]
@@ -52,9 +53,10 @@ flowchart TB
     cc_bbrrs_r2 ~~~ cc_pacing_seam
     cc_pacing_audit ~~~ cc_defect_copa_minrtt
     cc_pacing_audit ~~~ cc_defect_bbrrs_app_limited
-    cc_pacing_seam ~~~ cc_s48d_session
-    cc_defect_copa_minrtt ~~~ cc_pacing_seam_reading
+    cc_pacing_seam ~~~ cc_vm_68u_app_limited
+    cc_defect_copa_minrtt ~~~ cc_s48d_session
     cc_defect_bbrrs_app_limited ~~~ cc_pacing_seam_reading
+    cc_vm_68u_app_limited ~~~ cc_bbrrs_promote
     cc_s48d_session ~~~ cc_bbrrs_promote
     cc_pacing_seam_reading ~~~ cc_bbrrs_promote
     cc_bbrrs_promote ~~~ cc_hybrid
@@ -74,12 +76,13 @@ flowchart TB
     cc_adr68_fusion --> cc_pacing_audit
     cc_pacing_audit --> cc_pacing_seam
     cc_bbrrs_r2 --> cc_pacing_seam
+    cc_defect_bbrrs_app_limited --> cc_vm_68u_app_limited
     cc_bbrrs_r2 --> cc_s48d_session
     cc_pacing_seam --> cc_pacing_seam_reading
     cc_s48d_session --> cc_bbrrs_promote
     cc_bbrrs_promote --> cc_hybrid
     cc_pacing_audit --> cc_hybrid
-    linkStyle 29,32 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 30,33 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -102,6 +105,7 @@ flowchart TB
     class cc_quinn_bbr_collapse,cc_defect_copa_minrtt,cc_defect_bbrrs_app_limited finding
     class cc_bbrrs_r1 bad
     class cc_bbrrs_r2,cc_pacing_audit,cc_pacing_seam waiting
+    class cc_vm_68u_app_limited inprog
     class cc_s48d_session,cc_pacing_seam_reading,cc_bbrrs_promote,cc_copa_consumers blocked
 ```
 <!-- END GENERATED: track-cc -->
@@ -138,6 +142,7 @@ flowchart TB
 | `cc-aimd-v1` | AIMD congestion control (first CC) | mechanism | host-cargo | abandoned | superseded | 2026-03-12 | 2026-03-13 |  | cc-early-delay-cc |  |  | ADR-0009 |
 | `cc-btlbw-recovery` | BtlBw-anchored window recovery | mechanism | vm | done | mixed | 2026-07-04 | 2026-07-04 |  |  |  |  | commit fa433ac7; paper §12.6; commit 2fd9ab6f |
 | `cc-defect-bbrrs-app-limited` | Our BBR forgets the link rate when the sender idles | defect-verdict | host-cargo | next | unrated | 2026-11-27 |  |  |  |  |  | docs/derivations/reg-handoff-gate.md section 12 (branch sender-queue-law ff0cd203) |
+| `cc-vm-68u-app-limited` | Check of the idle-sender BBR fix | research | vm | in-progress | unrated | 2026-11-30 |  | cc-defect-bbrrs-app-limited |  |  |  |  |
 
 ### Details per node
 
@@ -150,7 +155,7 @@ flowchart TB
 | `cc-copa-wire-signal` | Copa wire signal, compete mode | Accepted (Copa-sole = the queue/tail arm of the CC policy surface; `RWM_COPA_COMPETE` built, default OFF) | 0.4–0.6× BBR's bulk throughput | Built Copa's wire signal and a competing mode, which reached 0.4 to 0.6 times BBR's bulk throughput; it was accepted as the queue and tail-latency option, with the competing mode left off by default. | ADR date is the 2026-07-21 migration; built 2026-07-13, compete mode 2026-07-19. RWM_COPA_COMPETE is a §3.3 debt. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date. |  |  |  |  |
 | `cc-bbr-default` | Switch to BBR congestion control | Accepted (BBR default; Cubic retained as explicit opt-out) | plain 17.5 → plain+BBR 74.5 pooled, ×4.3 | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. | Start 2026-07-13 (the substrate ceiling was named in 0d9f26e7); ADR date is the migration. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date. Was titled 'BBR as substrate default'. |  |  |  |  |
 | `cc-bbrrs-v1` | bbr_rs first version |  |  | Built the first version of our own BBR controller and tested it at 21 to 22 Mbit; it failed its target twice, nothing was switched on and the default stayed unchanged. | fix/shal8-anchor merge (2026-08-07). git log 2eb88de3 (not a raw record): "bbr_rs falsified x2 at 21-22 Mbit (gate >=70, NO FLIP, default unchanged)". The raw record has no verdict. Folded Ship The Wins 2 (shal8 anchor): pre-registration c319ef91, RESULTS 2eb88de3 (STRUCTURAL BOUND, NO FLIP). |  |  |  |  |
-| `cc-adr68-fusion` | Copa-BBR fusion | Proposed (prerequisite battery complete — see the measured-baseline addendum; no build scheduled) |  | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. | Owner asked for a fusion ADR 2026-07-21 (an improved Copa would be best); prerequisite battery (adversarial cells) complete; plan W2 future track. Folds paper §11.1 open question 12. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date. Folded the Adversarial cells B1 commits (2026-08 audit; mapped outcome there: unrated). |  |  |  |  |
+| `cc-adr68-fusion` | Copa-BBR fusion | Proposed (prerequisite battery complete — see the measured-baseline addendum; no build scheduled) |  | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. | Owner asked for a fusion ADR 2026-07-21 (an improved Copa would be best); prerequisite battery (adversarial cells) complete; plan W2 future track. Folds paper §11.1 open question 12. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date. Folded the Adversarial cells B1 commits (2026-08 audit; mapped outcome there: unrated). 2026-11-30: the Copa/BBR fusion ADR amendment (branch adr68-amend, unmerged) has waited for the owner since 2026-11-27. |  |  |  |  |
 | `cc-quinn-bbr-collapse` | Default BBR sending window collapses | the collapse is a latched-low min_rtt (W = 2·b̂·m̂); quinn's startup growth is unbounded, so the store is the only brake; led to §48 |  | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. | Still live: quinn BBR is main's default controller (status §1), and bbr_rs, the fix, is not promoted. Dates: status-section end dates are the section file's last edit, not the verdict date. Was titled 'Quinn BBR window collapse'. |  |  |  |  |
 | `cc-s48-host-gate` | bbr_rs host gate | `STOP-NOT-REPRODUCED` as registered (50 µs misdrives quinn's sampler); on 10 µs quinn collapses (share 0.81) and `bbr_rs` holds the pipe at every phase, post hoc |  |  | Split 2026-11-16 from 'Fixed bbr_rs versus quinn BBR': cc_sim red/green tests of quinn's BBR against the fixed bbr_rs, no VM. |  |  |  |  |
 | `cc-bbrrs-r1` | Our own BBR against the default | VERDICT48 REGRESSION by the ladder; the collapse is gone, the cost is c8 CPU and 1.5–2.6 % goodput at c2/c8 | wire RTT at c2 112.4 → 21.8 ms | Our own fixed BBR controller stopped the default controller's window collapse but cost a little throughput and CPU, so it was not adopted; a later check also found it delayed delivery. | §48b VERDICT48 REGRESSION: collapse controlled, cost c8 CPU and 1.5-2.6 % goodput. Code at archive/bbr-rs. The §48 host gate is its own node (cc-s48-host-gate). Builds on the in-tree bbr_rs first written for the shal8 cell on 2026-08-07 (git 51bc04bd). Was titled 'Fixed bbr_rs versus quinn BBR'. |  |  |  |  |
@@ -170,6 +175,7 @@ flowchart TB
 | `cc-aimd-v1` | AIMD congestion control (first CC) | AIMD congestion control with FEC-aware loss response. Slow start, congestion avoidance, multiplicative decrease on congestion loss, gentle reduction on FEC-recovered loss. |  | The first congestion control backed off on loss like classic TCP and was replaced a day later by a delay-based one. | ADR-0009 closed the missing-CC gap with AIMD on 2026-03-12; replaced by BBR-style delay-based CC (ADR-0019) on 2026-03-13. End date is the replacement's start. |  |  |  |  |
 | `cc-btlbw-recovery` | BtlBw-anchored window recovery | Kept for sustained-throughput/multipath payoff. |  | After a backoff the congestion window was pulled back toward the bandwidth-delay product; the window recovered, but transfer completion time did not improve. | Split 2026-11-20 from cc-copa-lite, where it was folded as branch P-CC (own refuted verdict). Mixed (review 2026-11-20): the window reaches the bandwidth-delay product and was kept for sustained throughput, but completion did not move. |  |  |  |  |
 | `cc-defect-bbrrs-app-limited` | Our BBR forgets the link rate when the sender idles |  |  | When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path. | Found in plan 68s (bursty Realtime, row GBU r1, 0.8 s stall) by reg-handoff-gate section 12: bbr_rs honours an app-limited flag (bbr_rs.rs:370-373) but quinn-proto 0.11.14 supplies one connection-level bit at ACK time (connection/mod.rs:940), not per packet at send time as BBR specifies; on_sent records no app-limited state (bbr_rs.rs:292-313), so unflagged ACKs mid-burst shrink b-hat, and the first unflagged sample after 10 rounds replaces the max (:125). The Startup exit has a second clause on the same bit (:953-955). R4 (bbr_rs without the gate) shows the same falls. Blocks making bbr_rs the default with or without the gate. Fix proposed: per-packet marking in RsBandwidthEstimation with two red-first tests. |  |  |  |  |
+| `cc-vm-68u-app-limited` | Check of the idle-sender BBR fix |  |  | A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. The rehearsal is running. | Plan 68u. Done when: the scored run on the fixed controller is reported against main, off Bulk, and ack_bind is re-read on it (reg-handoff-gate.md section 14). Rehearsal running 2026-11-30. |  |  | 1 | First: the fix is built and its rehearsal is running; later sessions read the controller it changes. |
 
 ### Folded items per node
 

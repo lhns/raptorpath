@@ -31,6 +31,7 @@ flowchart TB
     place_per_leg_relocate["⏳ Path measurements<br/>moved into one record"]
     place_defect_slow_leg_horizon>"⚠ Slow-leg repair<br/>arrives too late"]
     place_per_leg_impl["⛔ One record per path:<br/>build"]
+    place_vm_below_floor_gauge["○ Per-path below-floor<br/>gauge session"]
     place_early_window_sched ~~~ place_marginal_cost
     place_early_window_sched ~~~ place_frozen_echo
     place_early_window_sched ~~~ place_spare_repair
@@ -55,7 +56,7 @@ flowchart TB
     place_path_event ~~~ place_per_leg_relocate
     place_per_leg_state ~~~ place_defect_slow_leg_horizon
     place_per_leg_relocate ~~~ place_per_leg_impl
-    place_defect_slow_leg_horizon ~~~ place_per_leg_impl
+    place_defect_slow_leg_horizon ~~~ place_vm_below_floor_gauge
     place_early_window_sched -.-> place_marginal_cost
     place_frozen_echo -.-> place_wire_price
     place_stage2_battery --> place_hol
@@ -89,6 +90,7 @@ flowchart TB
     class place_s41_iteration mixed
     class place_defect_slow_leg_horizon finding
     class place_per_leg_impl blocked
+    class place_vm_below_floor_gauge next
 ```
 <!-- END GENERATED: track-place -->
 
@@ -120,6 +122,7 @@ flowchart TB
 | `place-spare-repair` | Proactive repair on the spare path | mechanism | vm | abandoned | dead-end | 2026-07-08 | 2026-07-08 |  |  |  |  | commit ea20927f; commit 6c938427 |
 | `place-quad-lockin` | Four-path lock-in defect retracted | defect-verdict | host-cargo | done | unrated | 2026-08-17 | 2026-08-18 |  |  |  |  | commit 0128bb5c |
 | `place-anchor-consolidate` | Slow-path anchor diagnosis | research | vm | done | unrated | 2026-07-13 | 2026-07-13 |  |  |  |  | commit d63ffce7 |
+| `place-vm-below-floor-gauge` | Per-path below-floor gauge session | research | vm | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -148,6 +151,7 @@ flowchart TB
 | `place-spare-repair` | Proactive repair on the spare path | Verdict: C8 bar (>15.7, factor>1) NOT met by any arm. |  | Proactive repair was sent on the slower spare path to keep the fast path for new data; it lowered throughput in every arm and stayed off by default. | Its merge ea20927f carries the aggregation arc's 2026-07-08 "final verdict" (meas-c8-aggregation-arc). |  |  |  |  |
 | `place-quad-lockin` | Four-path lock-in defect retracted | merge: sweep item 6 REFUTED - the quad lock-in was the bench's own pid<2 gauge guards; placement is fine; RWM_COLD_PLACE kept gated for the unmeasured late-join regime |  | A suspected placement lock-in on four-path links turned out to be the bench's own gauge guards; placement was fine, and the cold-start gate stays off for the unmeasured late-join case. | Split 2026-11-20 from store-cap-law-cluster (sweep item 6, a placement verdict). |  |  |  |  |
 | `place-anchor-consolidate` | Slow-path anchor diagnosis | §16.14 CONSOLIDATE refuted, FIXABLE |  | A diagnostic traced the slow path's rate anchor end to end: contrary to the paper's reading the anchor does establish, but its bandwidth estimate swings about 4000-fold because it is clocked by decoding; the consolidation proposal was refuted and the anchor judged fixable. | Was folded in place-submax-anchor (2026-07-13). |  |  |  |  |
+| `place-vm-below-floor-gauge` | Per-path below-floor gauge session |  |  | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. | Spec in docs/l1-raw/vmb1/slowleg-measure.md. Done when: the per-path below-floor print is read on the c8 cell and the leg attribution of the slow-leg defect is confirmed or refuted. Related defect: place-defect-slow-leg-horizon. |  |  | 4 | Fourth: a diagnostic of an existing defect, after the sessions that gate engine changes. |
 
 ### Folded items per node
 

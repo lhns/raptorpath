@@ -87,7 +87,7 @@ gantt
     Out-of-order object delivery (Phase C) :rec_rwm_phase_c, 2026-07-06, 2026-07-06
     Bounded ARQ over-request :rec_arq_overrequest_bound, 2026-07-08, 2026-07-08
     Sequential-classification repair law (§… :rec_seqclass_law, 2026-09-06, 2026-09-07
-    Mixed retention settings stall a transf… :active, rec_mixed_rho_stall, 2026-11-20, 2026-11-30
+    Mixed retention settings stall a transf… :rec_mixed_rho_stall, 2026-11-20, 2026-11-30
     Merge guard for the ADR-0084 sender side :rec_adr84_guard, 2026-11-21, 2026-11-30
     Receiver hold clamp runs as a constant :rec_defect_shedh_frozen, 2026-11-30, 2026-11-30
     Give-up deadline D defects on main :rec_shed_d_defects, 2026-11-22, 2026-11-30
@@ -230,6 +230,7 @@ gantt
     AIMD congestion control (first CC) :crit, cc_aimd_v1, 2026-03-12, 2026-03-13
     BtlBw-anchored window recovery :cc_btlbw_recovery, 2026-07-04, 2026-07-04
     Our BBR forgets the link rate when the… :cc_defect_bbrrs_app_limited, 2026-11-27, 2026-11-30
+    Check of the idle-sender BBR fix :active, cc_vm_68u_app_limited, 2026-11-30, 2026-11-30
     section perf - performance
     Engine or receiver parallelisation :crit, perf_parallelisation, 2026-07-08, 2026-07-21
     Emission batching, first attempt :crit, perf_emit_batch_v1, 2026-07-27, 2026-07-27
@@ -349,11 +350,11 @@ gantt
     Tier-1 literature re-scores :model_tier1_rescores, 2026-08-19, 2026-08-19
     Tier-0 paper claim corrections :model_tier0_corrections, 2026-08-19, 2026-08-19
     Concise rewrite of the model paper :model_paper_rewrite, 2026-09-27, 2026-09-27
-    Make all twelve ρ splits continuous :active, model_rho_step_sites, 2026-11-20, 2026-11-30
+    Make all twelve ρ splits continuous :model_rho_step_sites, 2026-11-20, 2026-11-30
     The most efficient give-up rule below ρ… :model_skip_rule_efficiency, 2026-11-21, 2026-11-30
     Toy stage 1 - sender give-up rules :model_toy_stage1, 2026-11-21, 2026-11-21
     Offline simulation stage 2 - plan :active, model_toy_stage2_plan, 2026-11-21, 2026-11-30
-    Fix the lost tail, re-derive the hold :active, model_tail_and_hold, 2026-11-22, 2026-11-30
+    Fix the lost tail, re-derive the hold :model_tail_and_hold, 2026-11-22, 2026-11-30
     Owner call - last copy, ack pairs :model_adr84_amend2, 2026-11-21, 2026-11-21
     Owner call - sender side first :model_adr84_sender_first, 2026-11-21, 2026-11-21
     Store law sits at its clamp :model_defect_store_law_constant, 2026-11-26, 2026-11-30
@@ -369,7 +370,7 @@ gantt
     Repair rate sized for a wider window th… :model_defect_rate_vs_span, 2026-11-24, 2026-11-30
     The interactive simulator on the three-… :active, model_viz_three_knobs, 2026-11-24, 2026-11-30
     The ordering hold H_o(δ) for design U :model_ordering_hold, 2026-11-21, 2026-11-30
-    How long the floor pass waits :active, model_floor_hold, 2026-11-21, 2026-11-30
+    How long the floor pass waits :model_floor_hold, 2026-11-21, 2026-11-30
     section obs - observability
     Runtime status endpoint :obs_status_endpoint, 2026-03-12, 2026-03-12
     Gate-setting liveness echo :obs_gates_echo, 2026-08-09, 2026-08-09
@@ -408,5 +409,5 @@ gantt
     Deterministic simulation of the engine :active, infra_test_sim_engine, 2026-11-20, 2026-11-30
 ```
 
-Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-maxbw-minrtt`, `place-user-perleg-questions`, `place-per-leg-impl`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-user-bbrrs-promotion`, `cc-copa-consumers`, `cc-bbrrs-promote`, `cc-hybrid`, `perf-fix-burst-bound`, `perf-config-dropped`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-guard-bulk-blind`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `obs-impl`, `infra-dead-code-batch`
+Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-maxbw-minrtt`, `place-user-perleg-questions`, `place-per-leg-impl`, `place-vm-below-floor-gauge`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-user-bbrrs-promotion`, `cc-copa-consumers`, `cc-bbrrs-promote`, `cc-hybrid`, `perf-fix-burst-bound`, `perf-config-dropped`, `perf-vm-68v-gate-cpu`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-guard-bulk-blind`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `meas-compare-quic-mptcp-tcp`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `model-vm-handoff-gate-guard`, `model-three-knobs-proof-rest`, `obs-impl`, `infra-dead-code-batch`
 <!-- END GENERATED: timeline -->
