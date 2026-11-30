@@ -757,6 +757,7 @@ Both run after VM batch 1 (Fable's order). Before the rehearsal: the unfiltered 
 - **68v CAND tree:** a new branch `launch68v` `7b8d6dba`: launch68w's tools with `handoff-gate` `43a70ae8`'s engine (`git diff 43a70ae8 7b8d6dba -- raptorpath/src` and `git diff 862ffa01 7b8d6dba -- tools` are both empty). **68v BASE:** the 68u CAND binary, saved from the 68u session.
 - **Witness strings checked in the sources:** `qal=` in both 68v trees and the 68u CAND, absent from `bb7133f5`; `owner_timer_idle` only in the 68v CAND. Binary checksums are added below once the rehearsal records them.
 - **Recorded by the 68u rehearsal (2026-11-30):** CAND binary `3c0997eb8492235768ca2c0fb88ca6f4f80145e0dd5b4a5f2d2f9462ff7d9fe3` (carries `qal=`, no `owner_timer_idle`); the rebuilt BASE `bb7133f5` equals the pin `e473d250…` (identity check passed). The CAND binary is saved on the VM for 68v's BASE seat. The launch pins `LD_BIN_SHA_CAND` and `LD_BIN_SHA_CONTROL` to these two values.
+- **Recorded by the 68v rehearsal (2026-11-30, before any 68v row):** CAND binary (launch68v `7b8d6dba`) `db25829756b595fefd87433d661d78d37ef82953e3dffc6162de5271945d9393`, carrying `owner_timer_idle` and `qal=`; BASE = the saved 68u CAND binary through `LD_BIN_CONTROL`, equal to its pin `3c0997eb…`. Smoke rows: the scorer's `owner_timer_idle` (9778 on GK2) equals the raw `[HOFF]` line. The launch pins both values.
 
 ## 15. Plan 68u result (2026-11-30, post-data, reported only)
 
