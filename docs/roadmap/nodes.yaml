@@ -1731,11 +1731,10 @@ nodes:
   title: Two repair-test readings explained
   track: rate
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
-  - status §51 block E Result
-  - status "The two K4 input checks, post hoc"
+  - 'docs/status.md: The two K4 input checks, post hoc (2026-11-19)'
   verdict_quote: ''
   headline: Jitter input reads the wrong direction; the bound was miscounted
   depends_on:
@@ -1744,11 +1743,11 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-19'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: true
   plain: Two readings from the paced repair test needed explaining before the comparison with the model. The jitter allowance reads the jitter of the wrong direction, so it always sits at its minimum (an engine defect to fix). The repair share only looked too high because the bound it was checked against forgot one kind of repair slot.
-  notes: 'Delta: J is the sender endpoint''s own receive-side jitter (reverse direction); the forward jitter from WindowAck reaches only the monitor stat; every committed SPAN line reads Delta 1, including §61''s 5 ms-jitter c3 rows (law ledger S03). W1: debt slots are counted emitted before being spent as a coded repair or a P_lost retransmit; cod counts only the first. With plost added, in count form (Δcod + Δplost)/Σdbt_acc, the bound holds on all ten rows; the rate form with the SPAN rr median still fails three PM rows. The oracle spec''s K4 target cod/(rr*src) needs reconciling. Was titled ''Two checks before the repair-share comparison''. Open (2026-11-20): the jitter-direction defect it found is not fixed; the fix is rate-delta-jitter-fix.'
+  notes: 'Delta: J is the sender endpoint''s own receive-side jitter (reverse direction); the forward jitter from WindowAck reaches only the monitor stat; every committed SPAN line reads Delta 1, including §61''s 5 ms-jitter c3 rows (law ledger S03). W1: debt slots are counted emitted before being spent as a coded repair or a P_lost retransmit; cod counts only the first. With plost added, in count form (Δcod + Δplost)/Σdbt_acc, the bound holds on all ten rows; the rate form with the SPAN rr median still fails three PM rows. The oracle spec''s K4 target cod/(rr*src) needs reconciling. Was titled ''Two checks before the repair-share comparison''. Open (2026-11-20): the jitter-direction defect it found is not fixed; the fix is rate-delta-jitter-fix. Closed 2026-12-01: both readings explained in status (Fable-reviewed); the jitter fix is rate-delta-jitter-fix.'
 - id: rate-delta-jitter-fix
   title: Jitter margin reads wrong direction
   track: rate
@@ -2792,12 +2791,10 @@ nodes:
   title: What enforces the latency setting
   track: store
   kind: law
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
-  - derivation w1-who-limits.md (branch derive-w1)
-  - branch derive-w1
-  - branch w1r2
+  - 'derivation docs merged 9b6e452b (w1r2)'
   verdict_quote: The final pick waits on §48b's cost attribution (Section 5).
   headline: ''
   depends_on:
@@ -2807,12 +2804,12 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-12'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: Working out whether the congestion controller or the in-flight data limit should carry the latency setting; the answer so far is the limit.
   waiting_on: ''
-  notes: 'Derivation (derive-w1, w1r2): δ''s seat on the store, bbr_rs window δ-free; waits on owner questions U1-U3 (plan user decision 10). Its three owner questions are answered (owner decisions 1, 2 and 8); only the docs merge is left. Was titled ''Who limits at each δ''. Docs from derive-w1, w1r2 merged to main 2026-11-27.'
+  notes: 'Derivation (derive-w1, w1r2): δ''s seat on the store, bbr_rs window δ-free; waits on owner questions U1-U3 (plan user decision 10). Its three owner questions are answered (owner decisions 1, 2 and 8); only the docs merge is left. Was titled ''Who limits at each δ''. Docs from derive-w1, w1r2 merged to main 2026-11-27. Closed 2026-12-01: answered in the w1r2 derivation docs on main (9b6e452b).'
 - id: store-s54-budget
   title: Store-budget test design
   track: store
@@ -4037,11 +4034,10 @@ nodes:
   title: 'One record per path: design'
   track: place
   kind: mechanism
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
-  - derivation w3-per-leg-state.md (branch perleg-design)
-  - branch perleg-design
+  - 'docs/derivations per-leg design, merged 5c1a6194 (perleg-design)'
   verdict_quote: ''
   headline: ''
   depends_on:
@@ -4051,12 +4047,12 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-12'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: A design for keeping all of each path's measurements in one place instead of in several slightly different copies.
   waiting_on: the owner's answers to the remaining per-path questions, then merge to main
-  notes: 'Design only (plan W3.2); prerequisite of W3.3/W3.4; open owner questions (plan user decision 9). The per-leg state takes over the wire price''s inputs. Answered: question 4 (decision 4, 2026-11-16) and question 1 (decision 10, 2026-11-17). Was titled ''One per-leg state design''. Docs from perleg-design merged to main 2026-11-27.'
+  notes: 'Design only (plan W3.2); prerequisite of W3.3/W3.4; open owner questions (plan user decision 9). The per-leg state takes over the wire price''s inputs. Answered: question 4 (decision 4, 2026-11-16) and question 1 (decision 10, 2026-11-17). Was titled ''One per-leg state design''. Docs from perleg-design merged to main 2026-11-27. Closed 2026-12-01: the design is merged (5c1a6194); its open questions belong to place-user-perleg-questions.'
 - id: place-per-leg-relocate
   title: Path measurements moved into one record
   track: place
@@ -5765,10 +5761,10 @@ nodes:
   title: Merge check misreads start and end
   track: meas
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
-  - status §3.10 item 7
+  - 'docs/status.md section 41d (merge guard v2: start-up RTT floor off at c2/c8)'
   verdict_quote: The guard clause rtp_floor_p0 measures the end-of-run drain, not the path (§53 Erratum 1).
   headline: 6/12 BASE and 5/12 CAND rows
   depends_on:
@@ -5777,11 +5773,11 @@ nodes:
   qualified_by: []
   lane: none
   start: '2026-11-13'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'Open problem: one reading in the merge check measured the start or the end of a run rather than the network path, so it scored good fixes as worse.'
-  notes: Open until guard v2 is implemented (meas-guard-v2-impl). Was titled 'Start-up floor clause measures drain'.
+  notes: 'Open until guard v2 is implemented (meas-guard-v2-impl). Was titled ''Start-up floor clause measures drain''. Closed 2026-12-01: guard v2 (meas-guard-v2-impl, done) makes the start-up floor reported-only at c2/c8.'
 - id: meas-guard-clause-dry
   title: Guard clause dry run
   track: meas
@@ -6722,10 +6718,10 @@ nodes:
   title: Three planned checks never ran
   track: model
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
-  - status §53 Erratum 2 (cbe2be3f)
+  - 'docs/status.md section 54 pre-flight (bound-tests wasm pool test and the reachability suites ran green)'
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -6733,11 +6729,11 @@ nodes:
   qualified_by: []
   lane: none
   start: '2026-11-13'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'Open problem: three checks planned for the last test session, including the visualizer build, were never run and move to the next session.'
-  notes: 'No raw record. Status §53 Erratum 2 (cbe2be3f): the visualizer build, the native golden test and the bound-tests wasm pool test were registered for the pre-flight but not run; they move to the next VM session''s pre-flight. Was titled ''Erratum: pre-flight tests not run''.'
+  notes: 'No raw record. Status §53 Erratum 2 (cbe2be3f): the visualizer build, the native golden test and the bound-tests wasm pool test were registered for the pre-flight but not run; they move to the next VM session''s pre-flight. Was titled ''Erratum: pre-flight tests not run''. Closed 2026-12-01: all three checks ran in the section 54 pre-flight.'
 - id: meas-defect-eta-witness
   title: Finish-time check uses the wrong delay
   track: meas
@@ -6783,10 +6779,10 @@ nodes:
   title: Delay readout prints whole milliseconds
   track: meas
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
-  - status §3.5 item 4
+  - 'raptorpath/src/net/diag.rs:701 rtp_us= (27e0e770)'
   verdict_quote: '[DIAG] rtp prints whole milliseconds.'
   headline: ''
   depends_on: []
@@ -6794,11 +6790,11 @@ nodes:
   qualified_by: []
   lane: none
   start: '2026-09-27'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.'
-  notes: Status §3.5 item 4. Undated raw record; date approximate (the cleanup).
+  notes: 'Status §3.5 item 4. Undated raw record; date approximate (the cleanup). Closed 2026-12-01: [DIAG] prints rtp_us= since 27e0e770.'
 - id: infra-defect-recorded-not-fixed
   title: Three known defects left unfixed
   track: infra
@@ -6981,7 +6977,7 @@ nodes:
   title: Measurements with droppable data
   track: meas
   kind: research
-  state: blocked
+  state: next
   outcome: unrated
   evidence:
   - docs/derivations/s51-design.md §2.3, §8 P4
@@ -6997,7 +6993,7 @@ nodes:
   folded: []
   overview: false
   plain: A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself.
-  notes: 'This is where the P_fec step (R03) becomes visible in δ (the shed budget). Lane: host-cargo for the CLI and perf changes, then the VM session. Done when: a numeric (or at least carrier-independent) ρ is settable on the CLI, the perf driver completes with declared loss (delivered fraction), chunks carry a send stamp, and a reported session measures ρ < 1 rows with resolution delay and the abandoned fraction. Was titled ''Partial-reliability measurement block''. Docs from s51-design merged to main 2026-11-27.'
+  notes: 'This is where the P_fec step (R03) becomes visible in δ (the shed budget). Lane: host-cargo for the CLI and perf changes, then the VM session. Done when: a numeric (or at least carrier-independent) ρ is settable on the CLI, the perf driver completes with declared loss (delivered fraction), chunks carry a send stamp, and a reported session measures ρ < 1 rows with resolution delay and the abandoned fraction. Was titled ''Partial-reliability measurement block''. Docs from s51-design merged to main 2026-11-27. 2026-12-01: state corrected from blocked: every dependency is done.'
 - id: rate-c8-frontier-recopy
   title: c8 repair budget re-copies
   track: rate
@@ -8829,7 +8825,7 @@ nodes:
   title: Model check over the real code
   track: infra
   kind: instrument
-  state: blocked
+  state: next
   outcome: unrated
   evidence:
   - docs/derivations/test-detection-plan.md
@@ -8844,7 +8840,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Point the recovery model at the engine''s own decision functions, once those are extracted.'
-  notes: 'Plan S9. Owner 2026-11-20 (plan decision 7): the extraction grows to the gap clamp, the tail-sweep target and the intake pause, with reliable as a clamp bound; at the next quiet point, through the proof ladder and a guard batch. Design merged: docs/derivations/core-extraction-recovery.md (Fable-reviewed). Steps 0-1 (decision pin digest, core functions) can land now; steps 2-4 need the VM guard and go after s06-delete, c8-gauges and recovery-counters merge. The intake pause keeps its seat mapping in the engine until the evicting-seat fix is chosen. Still blocked on infra-test-recovery-model.'
+  notes: 'Plan S9. Owner 2026-11-20 (plan decision 7): the extraction grows to the gap clamp, the tail-sweep target and the intake pause, with reliable as a clamp bound; at the next quiet point, through the proof ladder and a guard batch. Design merged: docs/derivations/core-extraction-recovery.md (Fable-reviewed). Steps 0-1 (decision pin digest, core functions) can land now; steps 2-4 need the VM guard and go after s06-delete, c8-gauges and recovery-counters merge. The intake pause keeps its seat mapping in the engine until the evicting-seat fix is chosen. Still blocked on infra-test-recovery-model. 2026-12-01: state corrected from blocked: every dependency is done.'
 - id: infra-test-pub-narrowing
   title: Make the compiler report dead code
   track: infra
@@ -10084,14 +10080,15 @@ nodes:
   title: Store law sits at its clamp
   track: model
   kind: defect-verdict
-  state: next
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - docs/derivations/sender-queue-law.md (branch sender-queue-law 0ef6fee6)
   verdict_quote: 'The shipped cap sits at its N x P clamp on 100 % of c1s, 80-82 % of c2 and 71-72 % of c8 lines in 48b, under both controllers.'
   headline: ''
   depends_on: []
-  replaced_by: []
+  replaced_by:
+  - store-defect-cap-constant
   qualified_by: []
   lane: no-cargo
   start: '2026-11-26'
@@ -10099,7 +10096,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The store law''s cap is pinned at its resource bound most of the time, because its inputs over-read 7 to 15 times, so its delay-price term has no effect.'
-  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict.'
+  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict. 2026-12-01: duplicate of store-defect-cap-constant (same finding: the store law sits at its clamp); folded there.'
 - id: model-defect-inflight-count
   title: Engine in-flight count reads low
   track: model
