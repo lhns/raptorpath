@@ -757,3 +757,79 @@ Both run after VM batch 1 (Fable's order). Before the rehearsal: the unfiltered 
 - **68v CAND tree:** a new branch `launch68v` `7b8d6dba`: launch68w's tools with `handoff-gate` `43a70ae8`'s engine (`git diff 43a70ae8 7b8d6dba -- raptorpath/src` and `git diff 862ffa01 7b8d6dba -- tools` are both empty). **68v BASE:** the 68u CAND binary, saved from the 68u session.
 - **Witness strings checked in the sources:** `qal=` in both 68v trees and the 68u CAND, absent from `bb7133f5`; `owner_timer_idle` only in the 68v CAND. Binary checksums are added below once the rehearsal records them.
 - **Recorded by the 68u rehearsal (2026-11-30):** CAND binary `3c0997eb8492235768ca2c0fb88ca6f4f80145e0dd5b4a5f2d2f9462ff7d9fe3` (carries `qal=`, no `owner_timer_idle`); the rebuilt BASE `bb7133f5` equals the pin `e473d250…` (identity check passed). The CAND binary is saved on the VM for 68v's BASE seat. The launch pins `LD_BIN_SHA_CAND` and `LD_BIN_SHA_CONTROL` to these two values.
+
+## 15. Plan 68u result (2026-11-30, post-data, reported only)
+
+**Ran** on the VM: 36 of 36 rows LIVE, n = 3, seed 42, `stops=0`. CAND binary `3c0997eb…` (launch68w `862ffa01`), BASE `e473d250…` (`bb7133f5` rebuilt; equals 68t's CAND, so the §14.1 identity check passed). Both shas match §14.4. A first launch aborted at the idle precondition (`procs_running` 11) and ran nothing. Ledger, launch logs and the rehearsal are in `docs/l1-raw/hoff68u/`. The per-row logs are in `rep68u/diag-ld.tgz`. Post-data scripts and their output are in `post/`; run them as `python -I split.py <tools/l1> <diag-ld>`.
+
+**Witness.** `WITNESS-QAL` is met: 18 of 18 CAND rows show `sends_marked` > 0 (5 009–14 479). BASE prints no `qal=` (18 of 18), as expected. The fix executes, so nothing is VOID.
+
+### 15.1 The predictions, on the registered statistics (the scorer's whole-run readouts)
+
+| # | registered statistic | value (median [row range]) | verdict |
+|---|---|---|---|
+| 1 | W-phase median `qbw` (t ≥ 10 s): CAND ≥ 3× BASE per cell and arm, and ≥ 0.5× the lead-in median | CAND 0.95–1.09× link against BASE 0.04–0.20×. The weakest pair is W4: CAND 12.6 against BASE 2.5 MB/s, 5.1×. CAND's frame-phase median over its own lead-in (t < 5 s) is 0.98–1.04. The scorer does not print the lead-in clause; it comes from `split.py`. | **held** |
+| 2 | R4 p99 and max fall on every W cell (CAND < BASE), and CAND-R4 p99 ≤ 1.5× BASE-GATE p99 | R4 p99 BASE → CAND: W1 171 → 243 ms, W2 252 → 157, W4 147 → 132; max 209 → 257, 297 → 166, 185 → 141. Rows overlap on every cell (W1 143–285 against 163–252). CAND-R4 / BASE-GATE p99 = 5.2×, 3.7×, 2.4×. | **failed** |
+| 3a | CAND-GATE `beta_max` ≥ 3× BASE-GATE's, per cell | 2 458 / 2 503 = 0.98×, 2 852 / 2 822 = 1.01×, 3 498 / 2 280 = 1.53× | **failed** |
+| 3b | closed share of turns well below BASE-GATE's | No gauge is named. Scorer `hand_bind` median: CAND 0.000 on every cell against BASE 0.010 / 0.038 / 0.035. Whole-run closed turns over all turns: about 0.04 on both seats. | below on the median; not "well below" on the turn share. Reported both ways, no verdict picked |
+| 3c | CAND-GATE p99 within ±25 % of CAND-R4's | 46 / 243 = 0.19, 43 / 157 = 0.27, 43 / 132 = 0.32 | **failed** (the gate is shorter) |
+| 4 | goodput equal ±2 % on every seat-arm | Unrounded medians: the highest over the lowest seat-arm is +1.2 % on each cell. The GATE arms are 1.2 % lower on both seats. Rows YW1 r1 (14.12) and GW2 r3 (15.07) sit 3.4 % and 3.3 % under their cell's highest median. | **held** (on medians) |
+
+**Falsifiers, applied literally.**
+- The witness is met and prediction 1 held, so §12.1's diagnosis stands. Under per-packet marking b̂ holds at the link rate instead of collapsing to one frame's rate.
+- Prediction 2 failed with 1 met, so the registered consequence fires: "b̂ was not what throttled R4". It is recorded.
+- Prediction 3 has no registered falsifier.
+- The headline's correction clause ("if CAND-R4 lands near CAND-GATE") does not fire on the registered statistic.
+
+### 15.2 Defect finding (post-data): the registered delay and `beta_max` readouts are set outside the frame phase
+
+The scorer's delay quantiles are over the whole run, and `beta_max` is over every window, cold start included. On the W cells the run opens with a 5 s saturating lead-in. These readouts are set there, not in the frame phase the predictions are about This is an observation `OUTSIDE THE PRE-REGISTERED SET`, with no verdict. Burst-phase delay is `NEEDS-MORE-<frame-phase delay readout>`. Read from `post/split.out` and `post/tmax.out` (cut at t = 10 s, the window `qbw_after` uses):
+
+- **The delay tail is the lead-in.**
+  - Every CAND-R4 delay tick over 100 ms lies at t ≤ 7.3 s. The same holds on BASE-R4, except the W2 rows and XW4 r2, which also have ticks to 26–35 s.
+  - No GATE row has a tick over 100 ms.
+  - During the lead-in `qbw` is 12–13 MB/s on all four seat-arms, so b̂ is not collapsed there on either seat.
+  - The R4 lead-in backlog is B p95 max 1 066–2 402 datagrams on both seats, against 168–396 on GATE. With the gate off, quinn's queue fills during the saturating lead-in.
+  - So prediction 2's falsifier is right about the tail it read: b̂ did not cause it. **It does not test §12.1's mechanism, and it is not a finding against §12.1.** It is a finding against §14.1's premise that R4's tail on this cell was a frame burst throttled by the window.
+- **Frame-phase delay** (t ≥ 10 s, p99 row range):
+
+  | cell | BASE-R4 | CAND-R4 | BASE-GATE | CAND-GATE |
+  |---|---|---|---|---|
+  | W1 | 27.5–37.5 | 25.0–30.0 | 37.5–55.0 | 26.2–37.5 |
+  | W2 | 67.5–105.0 | 33.8 | 32.5–46.9 | 33.8–37.5 |
+  | W4 | 37.5–75.0 | 37.5–60.0 | 39.4–41.3 | 34.7–51.6 |
+
+  - About 104 ticks per row, so p99 is the second-largest tick, and the values are quantised (25.0, 33.8 and 37.5 recur).
+  - W2 separates: R4 falls with the fix (max 112–305 → 34–38 ms, frame B p95 max 119–245 → 30–46). W1 and W4 overlap, so they give no direction.
+  - In the frame phase CAND-GATE and CAND-R4 are about equal (W2 +11 %, W4 +3 % on medians; W1 37.5 against 25.0, both tick-quantised).
+- **The headline, re-read.** On the fixed controller the gate's 5× shorter whole-run tail is the lead-in, where it binds on 4 % of turns and holds B near 200 datagrams against 1 000–2 400. During the bursts it barely acts: on CAND the gate's own frame-phase witness is not met (refusals per frame 0.043 against ≥ 0.5 at k = 20, below), so no burst-phase gate effect is witnessed (MEASUREMENT DISCIPLINE 1). The frame-phase delay null alone would not carry that, at n = 3 and 4 Hz ticks. So §14.1's "corrected to on the collapsed controller" case is the one the frame phase supports. This conflicts with a read that keeps "the gate gives the shortest bursty tail" on the whole-run numbers.
+- **68t, re-read the same way** (`post/split68t.out`; reported, §13 not edited). Most 68t W tails also sit in t < 10 s:
+  - BASE: lead-in 109–338 ms against frames 30–62;
+  - R4: lead-in 95–291 ms against frames 37.5–58.
+  - Only the W4 r1 rows of those two arms show a frame-phase tail (BASE 688 ms max; R4 1 494 ms), on the collapsed controller.
+  - So §13's "shortest bursty tail" was mostly a lead-in reading.
+- **`beta_max`.** The whole-run maxima of 2 280–3 498 (W 241 kB, L at its 2 ms floor) come from t < 2 s on both seats. From t = 2 to 10 s they read 200–742. In the frame phase, β moves as prediction 3 argued:
+  - per-window β median: CAND-GATE 125–157 against BASE-GATE 16–48;
+  - frame-phase `beta_max`, cell max over rows: 417 / 68 = 6.1×, 388 / 88 = 4.4×, 1 920 / 191 = 10×.
+- **Closed share, frame phase:** CAND-GATE 0.0014–0.0048 of turns against BASE-GATE 0.017–0.039 (5–20× lower). On R4 arms `hand_bind` is the shadow model's reading, never a refusal.
+
+**Parser check (asked post-data).** `hand_bind = 0.000` on every CAND arm is real, not a parser miss.
+- The raw `[HOFF]` lines have the same format on both binaries (GW1, RW1, XW1 and YW1 r1 read field by field).
+- On CAND most windows after the lead-in read exactly 0, so the median over windows is 0.
+- The refusal counts agree too: GW1 r1 has 4 447 closed turns at t = 2–10 s and 29 after, which sums to the scorer's 4 476.
+- The unfixed scorer re-run on the host reproduces `rep68u/score.txt` byte-identically.
+
+**The defective readout is `refusals/frame`.** It divides whole-run refusals by the 909 frames, but about 98 % of those refusals are lead-in refusals.
+- Fixed on `s68fix68u` `a31d72ea` (off launch68w), red first in `test_s68.py`. The fix also makes `report <ledger> <raw>` re-read the cell lines, not only ROW68.
+- Re-run on this ledger (`post/score-fixed.txt`), frame-phase refusals per frame against the recorded whole-run figure:
+  - CAND-GATE 0.037 / 0.043 / 0.105 against 4.565 / 4.718 / 5.140;
+  - BASE-GATE 0.249 / 0.955 / 1.522 against 5.151 / 5.999 / 6.263.
+- The BW cell's own condition (frames with a refusal ≥ 0.5 at k = 20) is not met on CAND W2 (0.043), and is met on BASE W2.
+- Against the recorded `rep68u/score.txt`, only the `refusals/frame` lines change, plus the way the `qcc` dict prints on all 36 ROW68 lines (key order and quoting from the raw re-read; same numbers). `score-fixed.txt` needs the raw dir (`report <ld.log> <diag-ld>`); without it the new field prints `-`.
+
+### 15.3 What it means (the frame-phase numbers here are post-data)
+
+- **§12.1:** confirmed. Per-packet marking executes and holds b̂ (1.04× link against 0.04–0.19×). Its scope note stands.
+- **Hand-off gate:** on the fixed controller these frames (10–40 datagrams per 33 ms) sit below β, and the gate closes on 0.1–0.5 % of frame-phase turns. Its measured value here is the saturating lead-in (delay 30–83 ms against R4's 99–383 ms), at about 1.2 % goodput on both seats. The cell does not show a burst-phase benefit.
+- **The W cell:** the cell needs a delay readout restricted to the frame phase before it scores bursts. `beta_max` needs the same cut. Until then its whole-run tail is a lead-in reading.
+- **Gate Revision 5:** `ack_bind` on CAND reads 0.536 / 0.538 / 0.678 over the whole run (scorer mean) and 0.23–0.56 / 0.51–0.56 / 0.72–0.76 in the frame phase. BASE reads 0.91–1.00. This is lower than on the collapsed window but far above `sender-queue-law.md`'s ≤ 0.05 for app-limited bursts. That prediction had no registered refuter; it reads far above it here, and the cap would still bind on about half the burst turns. Whether a binding cap closes the gate (cap < B) is not read here.
