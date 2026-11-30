@@ -3413,7 +3413,7 @@ This section answers the four blockers that §15.12 left on R7. The answer is a 
 
 #### 15.13.1 Blocker 1: the ramp, derived as far as it can be
 
-**From U alone, no ramp can be derived.**
+**From U alone, read as a flow (§13.2's Q24 choice), no ramp can be derived.** (Qualified in §15.13.7: with a log on the stake, R6's G of §15.2, there is an interior optimum, so the claim holds only under the flow reading.)
 - The value of shedding the fraction f of the band, with U read as a flow (§13.2, §15.11.1), is
 
 ```text
@@ -3431,13 +3431,13 @@ This section answers the four blockers that §15.12 left on R7. The answer is a 
 
 With fixed odds, the onset is 1/ρ and the ramp is the Kelly fraction. Neither is a separate choice.
 
-**U forces the odds.** Two requirements, each U's own:
+**Two requirements select the odds among fixed odds** (written as "U forces the odds"; overstated, corrected in §15.13.7: requirement 2 restates "onset ≤ t₁", requirement 1 holds only weakly, and the shed f\* itself loses U on part of the ramp):
 1. **No shed where every shed loses U.** By convexity V(f) ≤ f·V(1), so for t′ < t₁ every f in (0, 1] has V(f) < 0.
 2. **The shed starts where shedding the whole band pays.** V(1) > 0 for every t′ > t₁.
 
 - If ρ > 1/t₁, the law sheds on (1/ρ, t₁), which breaks requirement 1.
 - If ρ < 1/t₁, it holds the whole band on (t₁, 1/ρ), which breaks requirement 2. That is R5: it uses the tangent odds ρ = δa/c = 1/s_b.
-- **So the odds are the secant of U's delay term over the band, and nothing else meets both requirements:**
+- **So among fixed odds, only the secant of U's delay term over the band meets both requirements as worded** (§15.13.7: §14.3's horizon family meets them too, so they fix the onset, not the ramp; the secant is a designer choice):
 
 ```text
    ρ  =  1/t₁  =  δ·ln(1 + c/(x̄ô)) / c  =  δ / ( x̄·L(d₁, ô) ) ,          L(p, q) = (p − q)/ln(p/q) , the logarithmic mean
@@ -3451,23 +3451,23 @@ With fixed odds, the onset is 1/ρ and the ramp is the Kelly fraction. Neither i
    f  =  1 − t₁/t′          w  =  (c/x̄)·(1 − f)  =  (c/x̄) / max(1, t′/t₁)
 ```
 
-This is R7's ramp exactly. Test: `test_kelly_on_the_secant_odds_and_U_break_even`.
+This is R7's ramp in t′; R7's is in t_ov, and the two differ by the round R (§15.13.3, §15.13.7). Test: `test_kelly_on_the_secant_odds_and_U_break_even`.
 
 **Why the odds are fixed rather than U's own curved gain.**
 - Using U's own curvature in place of fixed odds gives R6 (§15.2), whose δ-elasticity 1 + c/(x̄ô) has no bound; the ±2 % gate refuted it (§15.8, §15.9).
 - With fixed odds, w ∝ 1/δ past the onset, so the elasticity is exactly −1.
-- So "fixed odds" is the part of the Kelly premise that the gate leaves standing. It is the Q33 premise, not a new one.
+- So "fixed odds" is the part of the Kelly premise that the gate leaves standing. Fixed odds are the Q33 premise; **the chord (secant) odds are an added premise.** §15.11.1 says the bankroll premise gives the onset s_b (the tangent odds), so the secant is not that premise (§15.13.7).
 
 **Correction to §15.12.2.**
 - "Kelly's ramp belongs to the onset s_b that R7 rejects" is wrong. Kelly's ramp belongs to whatever fixed odds are posted: tangent odds give s_b, secant odds give t₁.
-- The sentence "we kept R5's slope 1" and the Gott-survival reading are withdrawn. The ramp is Kelly's, on the odds that U forces.
+- The sentence "we kept R5's slope 1" and the Gott-survival reading are withdrawn. The ramp is Kelly's, on the secant odds, which are a designer choice (§15.13.7), not forced by U.
 
 **Against the doc's other figures** (T = 0.4, OV-long link):
 - s_b = 0.414/δ is the tangent onset.
 - t₁ = 0.235/δ is the secant onset.
 - §15.10's ex-post U break-even, E_U ≈ 0.22/δ s of hand-over, is a different quantity: an end time, inside the window, with the stake factor g. It agrees with t₁ to about 7 %, which is a consistency check, not provenance.
 
-**Blocker 1: closed to R5's level.** R7′'s ramp now rests on exactly what R5's rests on, the Q33 bankroll premise with fixed odds, and on nothing else. That a ramp cannot come from U alone is shown above, not assumed.
+**Blocker 1: closed to R5's level, plus one choice** (corrected in §15.13.7). R7′'s ramp rests on what R5's rests on, the Q33 bankroll premise with fixed odds, and on one more premise: the secant odds, i.e. t₁ as the onset, a designer choice (the earliest onset meeting the weak requirement 1). That a ramp cannot come from U alone is shown above under the flow reading (Q24), not in general.
 
 #### 15.13.2 Blocker 2: T ≤ R in one expression
 
@@ -3518,14 +3518,14 @@ This is R7's ramp exactly. Test: `test_kelly_on_the_secant_odds_and_U_break_even
 | R (the round) | the law's own input (§13.3): R = srtt + max(4·rttvar, g) + ack_delay_max (RFC 6298 §2, RFC 9002 §6.2.1; `toy2.R_now`). A D̂ round closes on the first report that covers a datagram sent after the round began (`toy2.dhat_close_round`), and R is the time by which such a report is due. No new input |
 | (·)⁺ on the age | the evidenced age. It is a clamp, gauged as `age_bind` (the share of overload dequeues with t_ov ≤ R), owed in the build |
 | max(1, ·) | the Kelly onset (§15.13.1), gauged as `onset_bind` (unchanged) |
-| the ramp 1/y | Kelly's fraction at the secant odds (§15.13.1; Q33's bankroll premise) |
+| the ramp 1/y | Kelly's fraction (Q33's bankroll premise) at the secant odds, which are a designer choice, not forced (§15.13.1, §15.13.7) |
 
 **Shape.**
 - **The onset is at t_ov = R + t₁ ≥ R at every δ.** For t_ov ≤ R, w = c⁺/x̄ exactly (`test_onset_is_one_round_after_r7s`).
 - **δ enters only through the linear factor in y.** Past the onset w ∝ 1/δ: the elasticity is exactly −1, so a ±2 % nudge moves w by at most 2.04 %. The kink at y = 1 is a change of slope, not a step.
   - `test_continuity_within_2_percent_at_each_preset` checks this at δ ∈ {0.005, 0.01, 0.03, 0.043, 0.05, 0.078, 0.1, 0.118, 0.5, 5, 50} (Bulk, Auto, Realtime and every cell δ), at T from R + 10⁻⁶ to 10⁴, through the onset, at 2 %, 0.2 % and 0.02 %.
 - **Monotone:** non-increasing in δ, t_ov and x̄; non-decreasing in T through T = R and up to ∞ (`test_monotone`).
-- **In t_ov past the onset** the elasticity is −t/(t − R), which lies in [−(1 + R/t₁), −1). The time profile is R7's moved later by R, and it is no steeper in absolute time. It is state, not a dial.
+- **In t_ov past the onset** the elasticity is −t/(t − R), which lies in [−(1 + R/t₁), −1). That bound grows with δ (about 23 at δ = 50, T = 0.4) and R is a noisy input (§15.13.7). The time profile is R7's moved later by R, and it is no steeper in absolute time. It is state, not a dial.
 - **NO-MODE-SWITCH.** One expression, with three max clamps (c⁺, the age, the onset) and the output-free φ. Nothing compares a dial with a constant (`test_branch_free` denies `if`, `else`, `==`, `<` and `>` in both functions).
 
 **Against blocker 3** (CL drain, δ = 50; §15.8's inputs: x̄ = 1.0007, ô = 0.018 s, R = 0.0176 s):
@@ -3544,7 +3544,7 @@ This is R7's ramp exactly. Test: `test_kelly_on_the_secant_odds_and_U_break_even
 
 #### 15.13.4 Blocker 4: R7′ in every cell §15.12 checked
 
-The tools:
+**Every cell reading in this subsection is a fluid-model prediction; nothing here calls `toy2.run`** (labelled after review, §15.13.7). The tools:
 - `rev7_fluid.py` holds §15.1's fluid model (t\* = 15.22 s at T = 0.4).
 - §15.10's OV-end(E) model (`rev5_hedge`) runs with each law put in turn into its stepped queue.
 - Shares are anchored on B″'s measured rows at δ = 0.05 and moved by each law's descent cost (§13.10.2).
@@ -3552,7 +3552,7 @@ The tools:
 
 **Sustained OV-long, T = 0.4, against the hand-off-gated engine (no-queue arm).** p50 is positive when faster, with a bar of 0.0086 s. The share bar is 0.0096, and the engine-queue arm's share bar is 0.0088.
 
-| δ | onset R5 / R7′ | p50 R5 | p50 R7 | p50 R7′ | R7′ share | word, R7′ vs no-queue | R7′ share vs engine-queue |
+| δ | onset R5 / R7′ | p50 R5 (fluid) | p50 R7 (fluid) | p50 R7′ (fluid) | R7′ share | word, R7′ vs no-queue | R7′ share vs engine-queue |
 |---|---|---|---|---|---|---|---|
 | 0.005 | 82.7 / 47.2 s | −0.162 | −0.162 | −0.162 | −0.0015 | worse | −0.0027 |
 | 0.01 | 41.4 / 23.6 s | −0.162 | −0.162 | −0.162 | −0.0035 | worse | −0.0047 |
@@ -3573,7 +3573,7 @@ The tools:
   - It ties from δ ≈ 0.044 and dominates from about 0.06.
   - For 0.005 < δ < 0.044 it reads worse on p50: −0.162 s for δ ≤ 0.015, where R7′'s onset falls after t\*, so no ramp can act; −0.109 s at 0.02; −0.016 s at 0.04.
   - That is R7's band (§15.11.3), and blockers 1–3 do not move it. What remains is the price of the relaxation. U's own optimum, the jump at t₁, would tie down to δ ≈ 0.0155, where t₁ = t\*; below that, only the onset or the forecast can act (Q24). The jump is excluded by the no-mode-switch rule.
-- **Against the shipped engine (engine-queue arm),** R7′ dominates at every δ in the sustained cell. Its share sits 0.0013–0.0061 inside the bar, its p50 (at most 0.334 s) is at least 0.4 s better than the arm's ≈ 0.74 s, and its on time is about +0.80 (results-rev6 C05, R5 and R6 rows). The thinnest margin is 0.0013, at δ = 0.1–0.118.
+- **Against the shipped engine (engine-queue arm),** R7′ is predicted (fluid) to dominate at every δ in the sustained cell; the on-time figure below is R5's and R6's measured rows, not R7′'s. Its share sits 0.0013–0.0061 inside the bar, its p50 (at most 0.334 s) is at least 0.4 s better than the arm's ≈ 0.74 s, and its on time is about +0.80 (results-rev6 C05, R5 and R6 rows). The thinnest margin is 0.0013, at δ = 0.1–0.118.
 
 **The registered cells** (T = 0.4 words; R5's measured, R7′'s on paper):
 
@@ -3595,7 +3595,7 @@ The tools:
 - share against R5: −0.0048 / −0.0024 / −0.0020 at T = 1, and −0.0214 / −0.0115 / −0.0097 at T = 2.
 - The words are as in §15.12.1: worse against the no-queue arm, and a trade against the engine-queue arm.
 
-**In an overload that ends: the OV-end(E) family at T = 0.4, against the no-queue arm.** This is new against §15.12, which had not run it for R7.
+**In an overload that ends: the OV-end(E) family at T = 0.4, against the no-queue arm.** This is new against §15.12, which had not evaluated the fluid model for R7. Every entry rests on the unvalidated lag-shed term ℓ (§15.10.1; OVEND6-c's witness, §15.13.5).
 
 | δ | R7′ word over E (s of hand-over) | R5's word (§15.10.2) | OVEND6-c (E = 6): R5 / R7′ |
 |---|---|---|---|
@@ -3617,7 +3617,7 @@ The tools:
 - **Against the engine-queue arm the family is not modelled** (as in §15.10.4).
 
 **Blocker 4: answered, not closed in R7′'s favour.**
-- R7′ keeps R7's results: OV-long-c becomes equivalent, the band narrows to δ ≈ 0.044, and R7′ dominates the shipped engine in every sustained cell.
+- R7′ keeps R7's results: OV-long-c becomes equivalent, the band narrows to δ ≈ 0.044, and R7′ is predicted (fluid) to dominate the shipped engine in every sustained cell.
 - It does not tie the gated engine across 0.005–0.078.
 - In overloads ending at E ≈ 5–21 s it reads worse on share than R5 does.
 
@@ -3649,15 +3649,58 @@ The tools:
 
 | blocker | status |
 |---|---|
-| 1, the ramp | closed to R5's level: Kelly at fixed odds (Q33), with the odds forced by U. Shown not derivable from U alone |
+| 1, the ramp | Kelly at fixed odds (Q33) on the secant odds, a designer choice, not forced by U (§15.13.7). Not derivable from U read as a flow (Q24); with a log on the stake there is an interior optimum |
 | 2, T ≤ R | closed: one expression, w = 0, no step, φ never reaches the output |
 | 3, the onset | closed: onset R + t₁ ≥ one round, continuous in δ, with R's provenance |
-| 4, the cells | answered: the band narrows to δ ≈ 0.044 and no further. R7′ dominates the shipped engine in every sustained cell, and trades words against R5 in overloads that end |
+| 4, the cells | answered on the fluid model only: the band narrows to δ ≈ 0.044 and no further. R7′ is predicted to dominate the shipped engine in every sustained cell, and trades words against R5 in overloads that end |
 
 **For the owner:**
-1. **Q33 with secant odds.** "The sender values its reserve as a Kelly bankroll at fixed odds, the odds being U's whole-band delay gain per unit of band." Accept, or keep R5's tangent odds (s_b).
+1. **Q33 with secant odds: t₁ is a designer choice.** "The sender values its reserve as a Kelly bankroll at fixed odds, the odds being U's whole-band delay gain per unit of band." t₁ is the earliest onset meeting the weak requirement 1 (§15.13.7), not forced. Accept, or keep R5's tangent odds (s_b), the onset at which the shed never loses U.
 2. **The round.** R (the round's due time) against srtt (its mean, which thins the margin at the CL episode, now 26 ms against 14 ms) or two rounds.
 3. **Q32, sharpened.** R7′ buys OV-long-c and long overloads at the price of share words in overloads that end at about 5–21 s. U prefers R7′ there except just past its onset. Which scoring decides?
 4. **The band 0.005 < δ < 0.044.** Below about 0.0155 it is the onset itself (t₁ > t\*); above, it is the Kelly relaxation's price. Accept it as the price of continuity, or reopen the forecast (Q24).
 
-**Tests:** `python -m unittest test_toy2.Rev7Law` (11 tests) passes, together with `DenyTest`.
+**Tests:** `python -m unittest test_toy2.Rev7Law` (12 tests, with §15.13.7's) passes, together with `DenyTest`.
+
+#### 15.13.7 Correction after an independent review: R7′'s provenance (2026-11-30; algebra and the fluid predictor only, no runs)
+
+The review's points were each recomputed here before this was written. The text above is edited only where it overstated; this subsection is the record.
+
+**1. "From U alone, no ramp" is conditional on the flow reading.**
+- V(f) is convex only because U is read as a flow, the stake charged linearly as f·c/t′ (§13.2, "the one step that is a choice (Q24)").
+- With a log on the stake (R6's G, §15.2), G″ < 0 at its stationary point and there is an interior optimum, a ramp. So the claim holds under Q24's flow reading, not unconditionally. §15.13.1's bold line and §15.13.6's table now say so.
+
+**2. "U forces the secant odds" is overstated.**
+- Among fixed odds, only ρ = 1/t₁ meets both requirements **as worded**. But:
+  - requirement 2 ("the shed starts where shedding the whole band pays") is "onset ≤ t₁" restated, which is the open owner question of §15.11.1 and §15.13.6 item 1;
+  - requirement 1 holds only weakly. V′(0) = δa − c/t′ < 0 until t′ = s_b, so small sheds lose U on (t₁, s_b), and so does the law's own shed f\* = 1 − t₁/t′ on part of that range.
+- **V(f\*) < 0 for t′ ∈ (t₁, k₀·t₁).** V/δ depends only on u = c/(x̄ô) and k = t′/t₁:
+
+```text
+   V(f*)/δ  =  −ln(1 − a·(1 − 1/k))  −  (1 − 1/k)·ln(1 + u)/k ,       a = u/(1 + u)
+```
+
+  | inputs | u | k₀ (V(f\*) = 0) | s_b/t₁ |
+  |---|---|---|---|
+  | OV-long link, T = 0.4 (x̄ 1.238, ô 0.095, R 0.104) | 2.52 | **1.529** | 1.757 |
+  | the same link, T = 1 | 7.62 | 1.886 | 2.437 |
+  | the same link, T = 2 | 16.1 | 2.164 | 3.016 |
+  | CL inputs, T = 2 (x̄ 1.0007, ô 0.018, R 0.0176) | 110 | **2.932** | 4.753 |
+
+- R5's shed never loses to holding: past s_b, V′(0) ≥ 0 and V is convex with V(0) = 0, so V(f) ≥ 0 for every f.
+- **§15.13.4's own dU row shows the loss.** On the fluid predictor (`rev5_hedge` with each law), R7′ − R5 in U at δ = 0.05 is negative for overloads ending at E ≈ 5.5–9.5 s (−0.0003 at E = 6, −0.0006 at E = 7–8), positive from E = 10. That is the window just past R7′'s onset (4.81 s), where its shed loses.
+- **"The shed never loses to holding" is equally a U requirement, and it selects s_b.** No continuous ramp starting at 0 meets both it and requirement 2: a ramp from an onset below s_b has small sheds with V < 0, and an onset at s_b breaks requirement 2.
+- **The requirements fix only the onset.** §14.3's horizon family on the secant odds, f = (t′ − t₁)/(t′ + s), is 0 for t′ ≤ t₁ and positive past it, so it meets both requirements at every s ≥ 0. The ramp f = 1 − t₁/t′ (s = 0) comes from §13.2's "taken afresh at each instant", as in R5, not from the requirements.
+- **"The Q33 premise, not a new one" is overstated.** §15.11.1 records that the bankroll premise gives the onset s_b. The chord odds are an added premise.
+- **So R7′ becomes: t₁ is a designer choice (owner question), the earliest onset meeting the weak requirement 1.** It is not forced by U.
+
+**3. Kelly = R7's ramp holds in t′, not t_ov.** R7′'s ramp is 1 − t₁/t′ with t′ = (t_ov − R)⁺; R7's is 1 − t₁/t_ov. They agree as functions of the forecast's age, not of the clock.
+
+**4. Non-blocking, recorded.**
+- **The computed y steps to 0 near c⁺ ≈ 10⁻¹⁷ s.** `secant_odds` reads 8.39 / 9.72 at c⁺ = 10⁻¹⁵ / 10⁻¹⁶ s (the limit 1/(x̄ô) = 8.50) and 0.0 from about 10⁻¹⁷ s, and at c⁺ = 0. w is below 10⁻¹⁵ s either way, but a `y_max` or `onset_bind` gauge read at T ≤ R (or within 10⁻¹⁷ s of it) would report "before the onset" where the true y is positive. Those gauges must exclude rows with T ≤ R, or report them separately (`den_bind`'s set).
+- **ô > 0 is now a hard precondition.** At ô = 0, `secant_odds` raises ZeroDivisionError (x̄ô = 0 in the last divisor), where R5 returns a value for c⁺ > 0. §13.3's ô is > 0 always (the RFC seed), so this is a precondition, not a reachable defect; it is stated here and in the code is left as is.
+- **The age elasticity bound 1 + R/t₁ grows with δ** (t₁ ∝ 1/δ): about 1.02 at δ = 0.05 and about 23 at δ = 50 (T = 0.4), and R is a noisy input. It is state, not a dial, so the ±2 % gate in δ does not see it; a jitter of R moves w past the onset by up to that factor in relative terms.
+
+**5. Every §15.13.4 cell reading is a fluid-model prediction.** Nothing in §15.13 calls `toy2.run`. The labels are now on the R5 p50 column, on "dominates the shipped engine in every sustained cell" (its +0.80 on-time comes from R5 and R6 measured rows, results-rev6 C05, not from R7′), on "had not run it for R7" (now: the fluid model had not been evaluated for R7), and on the OV-end table, which rests on the unvalidated lag-shed term ℓ.
+
+**Test (red-first):** `Rev7Law.test_the_laws_own_shed_loses_U_just_past_the_onset` pins k₀ = 1.529 and 2.932, V(f\*) < 0 inside (t₁, k₀t₁), > 0 beyond, R5's shed ≥ 0 everywhere past s_b, and the same sign through `wait_limit_w7` itself. Written against the claim "the shed never loses" (k₀ = 1) first, it fails.

@@ -2828,6 +2828,32 @@ class Rev7Law(unittest.TestCase):
             self.assertTrue(all(V(i / 100.0, 0.99 * t1) < 0 for i in range(1, 101)))
             self.assertGreater(V(1.0, 1.01 * t1), 0)
 
+    def test_the_laws_own_shed_loses_U_just_past_the_onset(self):
+        """15.13.7: requirement 1 holds only weakly.  At the law's own shed f* = 1 - t1 / t', V(f*) = -delta ln(1 - a f*) - f* c / t' < 0 for t' in (t1, k0 t1),
+        k0 = 1.529 (OV-long link, T = 0.4) and 2.932 (CL inputs, T = 2); V(f*) > 0 beyond.  V / delta depends on u = c / (xb o) and k = t' / t1 only.
+        R5's shed (onset s_b, V'(0) >= 0 there) never loses.  Fails if a law of this family is claimed to have a shed that never loses U."""
+        def v_over_delta(k, u, onset_ratio=1.0):
+            a, L = u / (1.0 + u), math.log1p(u)
+            f = max(1.0 - onset_ratio / k, 0.0)
+            return -math.log(1.0 - a * f) - f * L / k
+        for (T, R, o, x), k0 in (((0.4, self.R, self.O, 1.238), 1.529), ((2.0, 0.0176, 0.018, 1.0007), 2.932)):
+            u = (T - R) / (x * o)
+            lo, hi = 1.0 + 1e-9, 1e3
+            for _ in range(200):
+                m = 0.5 * (lo + hi)
+                lo, hi = (m, hi) if v_over_delta(m, u) < 0 else (lo, m)
+            self.assertAlmostEqual(hi, k0, delta=1e-3)
+            self.assertTrue(all(v_over_delta(1.0 + (k0 - 1.0) * i / 50.0, u) < 0 for i in range(1, 50)))
+            self.assertTrue(all(v_over_delta(k0 * (1.0 + i / 10.0), u) > 0 for i in range(1, 50)))
+            sb_over_t1 = math.log1p(u) * (1.0 + u) / u                            # R5's onset in units of t1; its shed f = 1 - s_b / t'
+            self.assertTrue(all(v_over_delta(sb_over_t1 * (1.0 + i / 20.0), u, sb_over_t1) >= 0 for i in range(1, 200)))
+            c = T - R                                                              # and through the law itself: w7 at t' = 1.2 t1 is the shed f*
+            d = 0.05
+            t1 = c / (d * math.log1p(u))
+            f = 1.0 - toy2.wait_limit_w7(T, R, o, d, x, R + 1.2 * t1) / (c / x)
+            self.assertAlmostEqual(f, 1.0 - 1.0 / 1.2, delta=1e-9)
+            self.assertLess(-d * math.log(1.0 - (u / (1.0 + u)) * f) - f * c / (1.2 * t1), 0.0)
+
     def test_continuity_within_2_percent_at_each_preset(self):
         """CLAUDE.md gate: a +-2 % nudge of delta moves w by at most 2.05 % (SLOPE 1: past the onset w is proportional to 1 / delta), at every preset, through the
         onset, at T in (R, inf) including T near R, and the change shrinks with the nudge (Lipschitz, no step)."""
