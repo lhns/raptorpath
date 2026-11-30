@@ -326,7 +326,7 @@ with tempfile.TemporaryDirectory() as td:
     sr.report(led, out=lambda s_: b7.write(s_ + "\n"))
     t7 = b7.getvalue()
     check("the 68t report prints the BW witnesses as READ68 lines (ProbeBw share after 10 s, refusals per frame on GATE) and the GATE window gauges; none of them is a stop",
-          "READ68 W2 GATE k=20 qm=B share of [QCC] lines after 10 s=0.95" in t7 and "refusals/frame=" in t7 and "READ68 W2 BASE k=20" in t7 and "READ68 W2 GATE p0 u_over=" in t7 and "STOP68" not in t7, t7[-1500:])
+          "READ68 W2 GATE k=20 qm=B share of [QCC] lines after 10 s=0.95" in t7 and "refusals/frame(t>=10s)=" in t7 and "READ68 W2 BASE k=20" in t7 and "READ68 W2 GATE p0 u_over=" in t7 and "STOP68" not in t7, t7[-1500:])
 os.environ["LD_PLAN"] = "68"
 # ── 8. plans 68u / 68v: qal= and qbw readouts, the per-row and per-seat-arm lines, the witnesses (reported only) ──
 QL = "[QCC] t=%.1fs p0:qm=B qrt_us=10000 qsr_us=500 qbw=%d qmin_us=9900 qcns=900/10/880              qrn=1 qrus=2 qrb=3 qab=4 qage_us=5%s"
@@ -403,6 +403,34 @@ check("an X row with the gate on is r4-gate-on", "STOP68 r4-gate-on XW2" in tx, 
 v_noidle = [dict(x, t68=dict(x["t68"], hoff=dict(x["t68"]["hoff"], owner_timer_idle=None))) if x["arm"] == "TK2" else x for x in v_rows]
 rc, tn = run_fix("68v", v_noidle)
 check("WITNESS-IDLE drops by the CAND rows that print no owner_timer_idle (3 of 6 print it); reported, not a stop", "WITNESS-IDLE cand_rows_printing_owner_timer_idle=3/6" in tn and "STOP68" not in tn, tn[-400:])
+# ── 9. refusals per frame reads the frame phase (68u post-data): on the W cells about 98 % of a row's refusals fall in the saturating lead-in, so whole-run refusals / BW_FRAMES is not a per-frame reading ──
+fr_lines = ([mk(2.0 + 0.25 * k, "on", 0.62, 400) for k in range(32)]            # lead-in, t 2.0 .. 9.75 s: 32 x 248 closed turns
+            + [mk(10.0 + 0.25 * k, "on", 0.010, 400) for k in range(40)])     # frames, t 10.0 .. 19.75 s: 40 x 4 closed turns over 10.0 s
+hf = sr.hoff_summary(fr_lines)
+check("hoff_summary splits refusals at t = 10 s (the window qbw_after and qm_b_share read): frame-phase refusals 160 over a 10.0 s span, the whole-run count unchanged (8096)",
+      hf["refusals"] == 32 * 248 + 40 * 4 and (hf.get("frames") or {}).get("refusals") == 160 and abs(((hf.get("frames") or {}).get("span_s") or 0) - 10.0) < 1e-9, hf.get("frames"))
+f_rows = [dict(x, t68=dict(x["t68"], hoff=sr.hoff_summary(fr_lines))) if x["arm"] in ("GW2", "YW2") else x for x in u_rows]
+rc, tf = run_fix("68u", f_rows)
+check("READ68 prints refusals per frame over the frame phase (160 / (10.0 s / 33 ms) = 0.528) beside the whole-run count over BW_FRAMES (8096 / 909 = 8.906), labelled as such",
+      "refusals/frame(t>=10s)=0.528" in tf and "refusals/frame(whole run, lead-in included)=8.906" in tf and "STOP68" not in tf, [ln for ln in tf.splitlines() if "refusals/frame" in ln][:2])
+os.environ["LD_PLAN"] = "68u"
+with tempfile.TemporaryDirectory() as td:      # `report <ledger> <raw>`: the re-read readouts must reach the cell lines too, not only ROW68 (the ledger's t68 here has no frame split)
+    led = os.path.join(td, "ld.log")
+    with open(led, "w", newline="\n") as fh:
+        for r in u_rows:
+            fh.write("P38ROW " + json.dumps(r) + "\n")
+    for r in u_rows:
+        base = os.path.join(td, f"{r['cell']}@def-{r['arm']}-s{r['seed']}-r{r['rep']}-a1-")
+        with open(base + "c.log", "w", newline="\n") as fh:
+            fh.write("\n".join(fr_lines if r["arm"][0] in "GY" else [ln.replace("gate=on", "gate=off") for ln in fr_lines]) + "\n")
+        for suf in ("s.log", "drv.out"):
+            open(base + suf, "w").close()
+    b9 = io.StringIO()
+    sr.report(led, out=lambda s_: b9.write(s_ + "\n"), raw=td)
+    t9 = b9.getvalue()
+os.environ["LD_PLAN"] = "68"
+check("report with a raw diag dir: READ68 reads the re-parsed rows (frame-phase refusals/frame 0.528 on W2 GATE), and ROW68 shows the re-parsed refusals (8096)",
+      re.search(r"READ68 W2 GATE k=20 .*refusals/frame\(t>=10s\)=0\.528", t9) is not None and re.search(r"ROW68 GW2 s42 r1: .*refusals=8096 ", t9) is not None, [ln for ln in t9.splitlines() if "W2 GATE k=20" in ln or "ROW68 GW2 s42 r1" in ln][:2])
 check("the 68t / 68 report path is unchanged by the new plans: arms_of under LD_PLAN=68t is the 68t set (W cells B, R, G)", (os.environ.__setitem__("LD_PLAN", "68t") or True) and plan68.arms_of("W2") == ("B", "R", "G") and plan68.arms_of("K2") == ("B", "R", "G", "Q") and (os.environ.__setitem__("LD_PLAN", "68") or True))
 os.environ["LD_PLAN"] = "68"
 print("FAILED %d" % fails if fails else "ALL OK")

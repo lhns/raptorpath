@@ -35,6 +35,7 @@ sys.path.insert(0, HERE)
 import plan68  # noqa: E402
 
 WARM_S = 2.0                       # [HOFF] windows before this are the warm-up and the first ticks
+FRAME_T_MIN = 10.0                 # a W cell's frame phase: the [HOFF] / [QCC] lines at t >= this (the lead-in and its drain are over), as qbw_after and qm_b_share read
 CELLS_ORDER = plan68.CELL_ORDER
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _PATH = re.compile(r"\bp(\d+)\[([^\]]*)\]")
@@ -269,6 +270,12 @@ def hoff_summary(lines):
         # the witness counters are totals of the whole run, warm-up windows included
         out["paths"][i].update(witness_of([w["paths"][i] for w in ws if i in w["paths"]]))
     out["refusals"] = sum(p["refusals"] for p in out["paths"].values())
+    # the frame phase of a W cell (t >= FRAME_T_MIN, the window qbw_after and qm_b_share read): the refusals of its windows and the time they cover
+    # (from the last window before it), so a per-frame rate does not count the saturating lead-in's refusals (68u: about 98 % of the row's)
+    fw = [w for w in ws if w["t"] >= FRAME_T_MIN]
+    pre = [w["t"] for w in ws if w["t"] < FRAME_T_MIN]
+    out["frames"] = {"t_min": FRAME_T_MIN, "span_s": (fw[-1]["t"] - (pre[-1] if pre else fw[0]["t"])) if fw else None,
+                     "refusals": sum(round(p["hand_bind"] * p["n"]) for w in fw if w["gate"] == "on" for p in w["paths"].values() if _num(p.get("hand_bind")) and _num(p.get("n"))) if fw else None}
     return out
 
 
@@ -390,11 +397,11 @@ def report(path, out=print, raw=None, ref=None):
     def stop(msg):
         stops.append(msg)
         out("STOP68 " + msg)
+    if raw:      # the re-read readouts replace the ledger's t68 for every line of the report, not only the ROW68 lines
+        cnt = [(lambda t_: dict(r, t68=t_) if t_ else r)(_reparse(r, raw)) for r in cnt]
     out(f"S68 REPORT rows={len(cnt)}/{plan68.expect_rows()} (step 1 of the hand-off gate: reported only, no label)")
     for r in sorted(cnt, key=lambda r: (int(r["rep"]), plan68.CELL_ORDER.index(plan68.arm_parse(r["arm"])[1]), r["arm"])):
-        t = (_reparse(r, raw) if raw else None) or r.get("t68") or {}
-        if raw and t:
-            r = dict(r, t68=t)
+        t = r.get("t68") or {}
         if not t:
             out(f"ROW68 {r['arm']} s{r['seed']} r{r['rep']}: status={r.get('status')} no t68 ({r.get('t68_error')})")
             continue
@@ -612,8 +619,11 @@ def _window_reads(groups, out):
             if code in ("W1", "W2", "W4"):
                 k = 10 * int(code[1])
                 refs = [sum(p["refusals"] for p in (((_t(x).get("hoff") or {}).get("paths") or {}).values())) for x in rs]
+                fr = [(_t(x).get("hoff") or {}).get("frames") or {} for x in rs]
+                rpf = [f["refusals"] / (f["span_s"] * 1000.0 / plan68.BURST_PERIOD_MS) for f in fr if _num(f.get("refusals")) and _num(f.get("span_s")) and f["span_s"] > 0]
                 out(f"READ68 {code} {plan68.ARM_NAME[a]} k={k} qm=B share of [QCC] lines after 10 s={_f(_med(_col(rs, lambda x: _t(x).get('qm_b_share'))), 2)} (BW needs >= 0.90) "
-                    f"refusals/frame={_f(_med([r / plan68.BW_FRAMES for r in refs]), 3) if a in ('G', 'Y') else '-'} (BW needs frames with a refusal >= 0.5 at k = 20)")
+                    f"refusals/frame(t>=10s)={_f(_med(rpf), 3) if a in ('G', 'Y') else '-'} (BW needs frames with a refusal >= 0.5 at k = 20) "
+                    f"refusals/frame(whole run, lead-in included)={_f(_med([r / plan68.BW_FRAMES for r in refs]), 3) if a in ('G', 'Y') else '-'}")
 
 
 def _mr(vals, nd=1):
