@@ -1,0 +1,22 @@
+SENTINEL-WRITABLE /dev/shm/ld68u/run/all.out (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/DONE-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/FAILED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/TRUNCATED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/REHEARSAL-R2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/REHEARSAL-G2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/all-era.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/TESTS.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/TESTS-OK (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/TESTS-FAIL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/SMOKE-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/REHEARSAL-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/ABORT-SMOKE (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/BINSHA.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/smoke.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/smoke-check.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/ld.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/score.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/parser-test.log (probed as VMUSER, create+unlink)
+SENTINEL-PROOF-COMPLETE 2026-11-30T19:50:35Z user=VMUSER dir=/dev/shm/ld68u/run launch=2026-11-30T19:50:35Z
+LD-ALL start plan=68u load=0.26 0.68 1.12 1/390 2130669 2026-11-30T19:50:35Z
+ABORT-PRECONDITION procs_running=[1,1,1,1,11,] cargo=0 rustc=0; NOTHING WAS RUN 2026-11-30T19:50:43Z

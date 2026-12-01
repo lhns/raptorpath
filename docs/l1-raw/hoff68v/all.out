@@ -1,0 +1,57 @@
+SENTINEL-WRITABLE /dev/shm/ld68v/run/DONE-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/FAILED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/TRUNCATED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/REHEARSAL-R2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/REHEARSAL-G2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/all-era.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/TESTS.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/TESTS-OK (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/TESTS-FAIL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/SMOKE-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/REHEARSAL-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/ABORT-SMOKE (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/BINSHA.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/smoke.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/smoke-check.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/ld.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/score.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68v/run/parser-test.log (probed as VMUSER, create+unlink)
+SENTINEL-PROOF-COMPLETE 2026-11-30T22:03:26Z user=VMUSER dir=/dev/shm/ld68v/run launch=2026-11-30T22:03:26Z
+LD-ALL start plan=68v load=0.18 0.81 0.89 1/395 2174503 2026-11-30T22:03:26Z
+LD-ALL precondition met procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=3.35 avg60=2.62 avg300=0.80 total=5793694903 2026-11-30T22:03:34Z
+LD-ALL plan 68v budget: 8992s to LD_HARD (at least 7500s required: the worst case of the status) 2026-11-30T22:03:34Z
+LOCK-TAKEN /tmp/rwm-vm.lock (noclobber + flock fd 10)
+LOCK-TAKEN ~/rp.lock (noclobber + flock fd 11)
+LD-ALL locks held; cotenants cargo=0 rustc=0 load=0.17 0.80 0.89; io=full avg10=3.35 avg60=2.62 avg300=0.80 total=5793694903 2026-11-30T22:03:34Z
+LD-ALL plan 68v pre-flight: 4876452 KB free on /dev/shm (need 1048576) 2026-11-30T22:03:34Z
+LD-ALL parser test ok 2026-11-30T22:05:07Z
+LD-ALL built wall=343s 2026-11-30T22:10:50Z
+LD-ALL binary db25829756b595fefd87433d661d78d37ef82953e3dffc6162de5271945d9393 2026-11-30T22:10:50Z
+LD-ALL CAND bin_sha equals the registered value db25829756b595fefd87433d661d78d37ef82953e3dffc6162de5271945d9393 2026-11-30T22:10:50Z
+LD-ALL CONTROL binary taken from ~/bins68u/CAND-raptorpath (no build) 2026-11-30T22:10:50Z
+LD-ALL CONTROL bin_sha equals the pinned value 3c0997eb8492235768ca2c0fb88ca6f4f80145e0dd5b4a5f2d2f9462ff7d9fe3 2026-11-30T22:10:50Z
+LD-ALL test parsers rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-11-30T22:20:45Z
+LD-ALL test bashtests rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-11-30T22:20:51Z
+LD-ALL suites done tfail=0 2026-11-30T22:20:51Z
+LD-ALL suites ok; before the guard procs_running=[1,1,3,1,1,] cargo=0 rustc=0 io=full avg10=0.00 avg60=0.00 avg300=0.00 total=5794965282 2026-11-30T22:20:59Z
+LD-ALL stage rep68v (plan 68v) smoke; procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.00 avg60=0.00 avg300=0.00 total=5794965367 2026-11-30T22:21:08Z
+SMOKE68 kind=smoke rows=3 slots=3
+PASS every smoke row ran
+PASS YK2: the row carries its t68 readouts
+PASS YK2: the row ran its seat's binary (no bin-sha problem)
+PASS YK2: [HOFF] lines on the sending end
+  REPORTED YK2: gate=on gate_echo=1 probe_acks=70772.0 refusals=52244 status=LIVE
+PASS GK2: the row carries its t68 readouts
+PASS GK2: the row ran its seat's binary (no bin-sha problem)
+PASS GK2: [HOFF] lines on the sending end
+  REPORTED GK2: gate=on gate_echo=1 probe_acks=70588.0 refusals=51627 status=LIVE
+PASS TK2: the row carries its t68 readouts
+PASS TK2: the row ran its seat's binary (no bin-sha problem)
+PASS TK2: [HOFF] lines on the sending end
+  REPORTED TK2: gate=on gate_echo=1 probe_acks=70477.0 refusals=51941 status=LIVE
+SMOKE-PASS
+LD-ALL stage rep68v SMOKE-PASS 2026-11-30T22:23:58Z
+LD-ALL stage rep68v battery rc=0 wall=1452s 2026-11-30T22:48:10Z
+CHECK68V done=True slots=27/27 rows=27 extra=0
+LD-ALL stage rep68v end ok=1  2026-11-30T22:48:10Z
+LD-ALL end plan 68v rep68v_ok=1 raptorpath=0 netns=0 2026-11-30T22:48:10Z

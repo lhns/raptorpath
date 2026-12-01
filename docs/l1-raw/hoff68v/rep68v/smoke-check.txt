@@ -1,0 +1,15 @@
+SMOKE68 kind=smoke rows=3 slots=3
+PASS every smoke row ran
+PASS YK2: the row carries its t68 readouts
+PASS YK2: the row ran its seat's binary (no bin-sha problem)
+PASS YK2: [HOFF] lines on the sending end
+  REPORTED YK2: gate=on gate_echo=1 probe_acks=70772.0 refusals=52244 status=LIVE
+PASS GK2: the row carries its t68 readouts
+PASS GK2: the row ran its seat's binary (no bin-sha problem)
+PASS GK2: [HOFF] lines on the sending end
+  REPORTED GK2: gate=on gate_echo=1 probe_acks=70588.0 refusals=51627 status=LIVE
+PASS TK2: the row carries its t68 readouts
+PASS TK2: the row ran its seat's binary (no bin-sha problem)
+PASS TK2: [HOFF] lines on the sending end
+  REPORTED TK2: gate=on gate_echo=1 probe_acks=70477.0 refusals=51941 status=LIVE
+SMOKE-PASS
