@@ -4204,3 +4204,187 @@ Here λ = 10 000/s and N = 200 000 units.
 - As x̂ → 1⁻ the rule drops at any δ, because t_c → ∞.
 - Just above 1, the overload law (§13.3; R5–R8) holds until its onset, under Gott's forecast.
 - The two sides price the same bet with different persistence assumptions: certain on the drain side, Gott's on the overload side. Joining them needs one forecast for both. That choice is open in the same way as Q24, and until it is made the rule has a step in state at x̂ = 1.
+
+#### 15.16.6 Corrections after an independent review (2026-12-01; post-data; 15.16.1–15.16.3 stay as registered)
+
+The review re-ran seed 30 of the FRESH part and reproduced it bit for bit, with the per-unit arrays and the wait limit's gauges kept. These corrections follow from it.
+
+**1. The closure in 15.16.1 is a choice, not a derivation.**
+- §2 assumes one delay d₀ for every unit, so it cannot pick how delays are aggregated over a run.
+- The paper already scores runs another way. fec-arq-model.md §7.4 ("Scoring") uses `ΔU = ln(g/g_CTL) − δ·ln(lat_p95/lat_p95,CTL)`, and 15.16.1 did not cite it.
+- **The mean of ln d over delivered units has a selection defect.** Dropping slow units raises U. On seed 30 at δ = 50, the old design would gain +4.5 by keeping only its fastest 12.8 % of units.
+- **It also contradicts T's own meaning** ("beyond T the data is useless", three-knobs.md §4). A unit just under T scores far below a unit just over T, which scores 0.
+- So 15.16.4's words rest on a scoring rule with a known defect. 15.16.7 replaces it. The words are re-tested in 15.16.8 on fresh seeds.
+
+**Sensitivity of ΔU to the aggregation** (review, seed 30, δ = 50; the build minus the no-queue arm):
+
+| form | T = 2 | T = 0.4 |
+|---|---|---|
+| mean of ln d over delivered units (15.16.1, registered) | −109.70 | −15.16 |
+| ln of mean d | −208.7 | −71.6 |
+| §7.4: ln g − δ·ln p95, p95 over delivered units | −263 | −163 |
+| sum of ln(T/d) over N | −88.2 | −10.9 |
+| over all N, a unit not delivered by T charged T (U_N, 15.16.7) | −88.2 | −10.9 |
+| mean of ln d, no T cut | −109.75 | −15.16 |
+| ln g − δ·ln p50 | −9.2 | **+1.3** |
+
+The median form is the only one that flips the sign.
+
+**2. "The sign does not depend on run length" (15.16.1) is false.**
+- Outside the outage, the build's mean ln d is 0.065 below the arm's, at every seed and cell. At δ = 50 that is worth about +3.2 in U to the build. Its cause is in item 6.
+- This offset is a per-unit constant, so it does not shrink as the run grows, while the outage's effect falls as 1/N.
+- Extending the steady state synthetically (review): the mean-ln sign flips at about 5.5× the run length at T = 0.4, and at about 35× at T = 2.
+- Falsifier 3's bound of 0.1 was too loose. It allows an offset worth about 5 in U.
+- The break-even δ from the arrays is 0.035 at T = 2, outside 15.16.2's range of 0.04–0.09, and 0.057 at T = 0.4.
+
+**3. The cause given in 15.16.4 for the T = 2 band miss is wrong.**
+- The miss is not the forward delay q. The drain's population is 0.482 of the run, against the fluid model's 0.445: the link queue fills and flushes around the intake drain.
+- T = 0.4 landed in band because two errors offset each other.
+
+**4. "The overload clock never starts" (15.16.4) is too strong.**
+- On stored seed 2 it did start: 151 dequeues with x̂ > 1 over 14 ms from 3.684 s, with y up to 0.35. Nothing was shed.
+- x̂ peaks at 0.91–0.945 at the drain's start.
+- The correct statement: in this drain the wait limit never reaches an onset, so δ never sheds the backlog.
+- results-q34.md carried no execution witness, because the scorer dropped the gauges. 15.16.8 adds them.
+
+**5. The proposal (15.16.5) has a derivation error, and its open problems were understated.**
+- **The loss side omits the head's own term.** Under U_run the condition is:
+
+```text
+   δ · [ x̂/(1 − x̂) · ln(1 + a/ô)  +  ln( (a + ô)/d_g ) ]  ≥  1          (break-even about δ = 0.049 at the drain's inputs)
+```
+
+- **A forecast is needed after all.** d_g is a run-level quantity, so the condition is not forecast-free.
+- **The 0.066 figure was compared with a whole-backlog figure.** The rule decides one head at a time.
+- **Its left side is R7′'s y,** with band a, horizon t_c and x̄ = 1.
+- **The open problems, in full:**
+  - It sheds at T = ∞ against requirement 1. At Auto (δ = 0.5, T = ∞) and x̂ = 0.83 it sheds a 1.5 s backlog down to 37 ms, and it does so at any x̂ above about 0.39.
+  - Its small-a limit is §8(b)'s rejected form.
+  - It negates requirement 2 (identity at headroom) inside a drain.
+  - It steps at x̂ → 1.
+- It stays a PROPOSAL. **I recommend against building it as written.** 15.16.9 restates it under U_N.
+
+**6. The steady offset has a cause: the receiver, not the sender** (investigated after the review, on seed 30).
+- The old design's units are about 0.2 ms slower in the steady state. Its mean fwd delay is 6.06 ms against 5.66 ms, and its p50 is 5.81 ms against 5.61 ms, at equal link utilisation (0.906–0.908) and an equal resend count per window.
+- Its receiver differs: today's receiver `R0e` holds units in order (H = ∞), while the builds use `RH` with H = 0. A unit behind a hole waits there until the hole is filled.
+- **Swapping only the receiver swaps the offset exactly** (19 000-unit runs, the steady window [0.5, 1.9) s):
+  - the old design with `recv="RH", Hk=0` reads mean ln d −5.1778, the build's value;
+  - the build with `recv="R0e", Hk=∞` reads −5.1153, the old design's value.
+- Changing the sender (S5), the window or pause (`cwnd_sim`, `pause_B`) or the repair edge leaves it unchanged.
+- **So the offset is the order hold H** (three-knobs.md §4, "H = 0 for a call"). It is a gain from the order knob, not from the wait limit or the lifetime. It has to be separated from the drain's effect, and 15.16.7's steady-corrected ΔU\*_N does that.
+
+#### 15.16.7 The closure without the selection defect (derivation; the numbers below are read from the review's seed-30 arrays, so they are post-data inputs, not tests)
+
+**The form.** Score every unit handed over. A unit not delivered by T (lost, expired, never sent, or delivered after T) is charged delay T:
+
+```text
+   U_N(T, δ)  =  ln( n_T / N )  −  δ · (1/N) · Σ_{i=1..N} ln min( d_i , T ) ,        d_i = +∞ for a unit never delivered
+```
+
+| symbol | provenance |
+|---|---|
+| ln(n_T/N) | §7.4's throughput term ln g, with g read as the share delivered within the lifetime (L1's meaning of T) |
+| min(d_i, T) | T declared: beyond its lifetime a unit is as useless as a unit at T, so its delay is capped there, and its delay charge does not drop when it is dropped |
+| (1/N)·Σ ln | the per-unit additive reading (U's δ·Δd/d charge per unit), now over every unit handed over, so the set being averaged does not depend on what is delivered |
+| δ, N | as in 15.16.1; ρ still absent (three-knobs.md §2.9) |
+
+**Checks** (tests in `test_q34.py`).
+- **Selection.** Dropping a delivered unit of delay d < T changes U_N by `−1/n_T − δ·ln(T/d)/N < 0` (test `test_dropping_a_delivered_unit_never_raises_un`). Keeping only the fastest units can never raise U_N.
+- **Monotone.** A unit's contribution is non-increasing in its own delay, all the way to +∞.
+- **At d = T.** The delay term is continuous. The throughput term steps by one unit's share (ln n_T − ln(n_T − 1) ≈ 1/n_T) as d crosses T. That step is L1's definition of the lifetime, applied per unit. It is not a comparison of a dial with a constant, and summed over a delay distribution with no atom at T, U_N is continuous in T. A form with no step at all would have to drop the throughput term, and then a loss would cost nothing as δ → 0. So the step is kept, and stated here.
+- **No dial threshold.** T enters only as min(d, T) and as the per-unit comparison d ≤ T. U_N is linear in δ.
+- **T = ∞.** Every unit that is never delivered contributes ln ∞, so U_N = −∞ for any arm that loses a unit. That is requirement 1 ("at T = ∞ nothing is dropped") as a property of the objective (test `test_un_at_T_infinite_scores_any_lost_unit_minus_infinity`).
+
+**Compared with §7.4's p95 form.**
+- §7.4 uses the same family, ln g − δ·ln(a delay statistic), but its statistic is a quantile.
+- Over delivered units it keeps the selection defect, since dropping the tail lowers p95. On seed 30 it reads −263 at T = 2 and −163 at T = 0.4.
+- With lost units charged at T, it reads the arm's 7.5 % loss as its p95 (= T) and flips sign: +15.5 at T = 2 and +0.02 at T = 0.4.
+- A quantile reads one point of the distribution, so it jumps when mass crosses it. U_N's geometric mean of min(d, T) uses every unit, with losses capped at T.
+- So U_N is proposed as the scoring for the drain cells. Whether it should replace §7.4's form for the recovery batteries is not decided here.
+
+**Run length, and the steady-corrected score.**
+- U_N is still per-unit additive, so the steady offset of 15.16.6 item 6 (Δm_ss, build minus arm, mean ln min(d, T) over the steady windows) adds a constant δ·Δm_ss to ΔU_N, while the outage's part scales as 1/N.
+- The outage is therefore read on
+
+```text
+   ΔU*_N  =  ΔU_N  +  δ · Δm_ss ,        Δm_ss = unit-weighted mean over the pre-outage [0.5, 2.0) s and post-drain [12, 19.5) s hand-over windows
+```
+
+  - ΔU\*_N removes the offset as if it applied to every unit.
+  - N·ΔU\*_N, the outage's increment, does not depend on the run length to first order.
+  - ΔU_N for the whole 20 s run is reported beside it.
+- From the seed-30 arrays, ΔU_N's sign flips at about 28× the run length at T = 2 and 4.4× at T = 0.4, at both δ. ΔU\*_N's sign does not flip.
+
+**Seed-30 values** (review arrays; inputs to 15.16.8's bands):
+
+| cell | ΔU_N | Δm_ss pre / post | ΔU\*_N | break-even δ, whole run / steady-corrected |
+|---|---|---|---|---|
+| δ 50, T 2 | −88.20 | −0.063 / −0.065 | −91.43 | 0.043 / 0.042 |
+| δ 50, T 0.4 | −10.89 | −0.063 / −0.065 | −14.11 | 0.079 / 0.061 |
+| δ 20, T 2 | −35.36 | −0.061 / −0.066 | −36.67 | 0.043 / 0.042 |
+| δ 20, T 0.4 | −4.30 | −0.060 / −0.066 | −5.60 | 0.080 / 0.061 |
+
+#### 15.16.8 Registration (written and committed before any run of these seeds)
+
+**Cells.**
+- 15.16.3's rows, unchanged: CL-long at δ = 50 and `CL-long-20` at δ = 20; builds B″, R7′ and R8 at T = 2 and T = 0.4; the no-queue arm as baseline; the engine-queue arm reported.
+- Seeds **40, 41, 42**, which no part has used. 48 runs.
+- They are preceded by **IDENT2**, a re-run of seed 30 for all 16 rows, not scored. Its gate requires:
+  - every mean-ln ΔU to equal results-q34.md FRESH at seed 30, to 3 decimals;
+  - every B″ ΔU_N to equal the table above to ±0.0015.
+- The runner is `tools/toy/q34n_score.py` in `toyneg:py311` on the Docker host.
+
+**Score.** ΔU_N and ΔU\*_N, paired per seed, build minus the no-queue arm. Reported beside them:
+- the steady offsets, pre and post, separately;
+- the mean-ln form of 15.16.1;
+- both p95 forms;
+- the gauges, as the execution witness: `ov_frac`, `tov_max`, `y_max`, `onset_t`, `n_cap_lt_c`, `w_min_over_c`, the peak of x̂ (the largest 10 ms bin minimum of x_raw) and the dequeue-expiry count.
+
+**Reading.** "Worse" if the value is < 0 at all three seeds, "better" if > 0 at all three, otherwise "mixed". The word is read on ΔU\*_N (the outage), and ΔU_N's word is reported.
+
+**Predictions.** The bands are the seed-30 value widened by the T = 2 build's seed spread on seeds 30–32 (1.6) and by the T = 0.4 spread (0.3), scaled to δ.
+
+| cell | ΔU_N band | ΔU\*_N band | word (both) |
+|---|---|---|---|
+| δ 50, T 2 | [−91, −85] | [−94.5, −88.5] | worse |
+| δ 50, T 0.4 | [−11.5, −10.3] | [−14.8, −13.4] | worse |
+| δ 20, T 2 | [−36.5, −34.3] | [−37.9, −35.5] | worse |
+| δ 20, T 0.4 | [−4.6, −4.0] | [−5.95, −5.25] | worse |
+
+- **Steady offset Δm_ss:** −0.064 ± 0.006 in both windows, every build, cell and T. Its cause is the receiver's order hold (15.16.6 item 6).
+- **The three builds:** identical in every scored number at every seed.
+- **Execution witness, every build row:**
+  - `onset_t` is none, `y_max` < 1 and `w_min_over_c` ≥ 0.99: the wait limit never reaches an onset;
+  - `ov_frac` ≤ 0.002 and `tov_max` ≤ 0.05 s;
+  - the x̂ peak is in [0.85, 1.05];
+  - the dequeue-expiry count is 0 at T = 2. At T = 0.4 it is §13.2's lifetime expiry during the outage, which is reported and not a wait-limit witness.
+- **The engine-queue arm:** equal to the no-queue arm to within 0.01 in U_N.
+
+**Falsifiers.**
+1. A cell whose word is not "worse" on ΔU\*_N.
+2. A value outside its band (reported "out of band"; the word stands).
+3. Δm_ss outside −0.064 ± 0.006 in either window.
+4. A build row whose witness fails (the row is then void as a test of "the wait limit does not act").
+5. The builds differing at a seed.
+
+#### 15.16.9 The proposal restated under U_N (PROPOSAL; not built, not run; not recommended as written)
+
+**The bet.** Take a draining backlog (x̂ < 1) with the head of age a.
+- Dropping the head moves its own charge from ln(a + ô) to ln T and costs one unit of throughput.
+- Every unit sent for the rest of the drain is one service time younger, a gain of ln(1 + a/ô)·x̂/(1 − x̂) in Σ ln d, as in 15.16.5.
+- Both sides carry 1/N (the throughput step is 1/n_T ≈ 1/N), so:
+
+```text
+   drop the head   ⇔   δ · [ x̂/(1 − x̂) · ln(1 + a/ô)  −  ln( T/(a + ô) ) ]  ≥  N/n_T ≈ 1          (x̂ < 1)
+```
+
+- **Inert at T = ∞.** The head's own term is −∞, so it never sheds there. Requirement 1 holds, Auto and Bulk at T = ∞ included.
+- **No run-level d_g, hence no forecast for the head's own term.**
+- **At the drain's inputs** (x̂ = 0.83, ô = 0.073 s) it breaks even at δ = 0.068 for a 1.5 s head at T = 2, and δ = 0.12 for a 0.33 s head at T = 0.4.
+- **At δ = 50** it sheds heads older than about 56 ms at T = 2 and 25 ms at T = 0.4. At δ = 0.5 those ages are 108 ms and 64 ms.
+
+**Open problems (it stays a PROPOSAL).**
+1. **Requirement 2 (identity at headroom).** It changes the trace inside every drain at a finite T, at any δ where a backlog's head passes its age. That covers every finite-T drain at δ ≥ about 0.07, the Realtime point included.
+2. **The overlap with §8(b).** §8(b) was rejected partly for dropping CL-long's post-outage backlog. This rule does that too, at a finite T and a high δ, on purpose. Whether that is now wanted is a scoring question, and U_N answers it only if U_N is accepted as the objective.
+3. **The step at x̂ → 1.** As x̂ → 1⁻, t_c → ∞ and the rule sheds at any finite T, while the overload law just above 1 holds until its onset under Gott's forecast. One persistence forecast has to cover both sides, a choice of the Q24 kind. Until then the rule has a step in state at x̂ = 1.
+4. **The certain drain.** x̂ is taken to hold for t_c. A drain whose input rises again is not priced.
