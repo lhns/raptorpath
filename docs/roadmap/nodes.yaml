@@ -1599,7 +1599,7 @@ nodes:
   overview: false
   waiting_on: the evicting-seat test's measured rows
   plain: A test that runs the engine's real encoder and decoder to measure how often repair data recovers a loss, to settle the repair-rate formula.
-  notes: 'Spec (rounds 7–8 with Fable): it calls the engine''s RLC encoder/decoder, TaperBudget, D(δ) and the span seat; the debt loop is copied and K4 witnesses it against engine W1 on a recorded row; known answers K0–K4 before any reading; decidable at A* 3–7, report-only in the W 201 body. The branch pfec-oracle (08bdfa96, not merged) holds the test-only oracle with K0–K3. Done when: K0–K4 pass and the oracle''s P_fec at the audit cells is recorded, with its registration before the run. Was titled ''Executed sliding P_fec oracle''.'
+  notes: 'Spec (rounds 7–8 with Fable): it calls the engine''s RLC encoder/decoder, TaperBudget, D(δ) and the span seat; the debt loop is copied and K4 witnesses it against engine W1 on a recorded row; known answers K0–K4 before any reading; decidable at A* 3–7, report-only in the W 201 body. The branch pfec-oracle (08bdfa96, not merged) holds the test-only oracle with K0–K3. Done when: K0–K4 pass and the oracle''s P_fec at the audit cells is recorded, with its registration before the run. Was titled ''Executed sliding P_fec oracle''. 2026-12-01: carries the K4-target reconciliation from rate-k4-input-checks (the oracle spec''s cod/(rr*src) against the count form (dcod + dplost)/sum dbt_acc that holds on 10/10 rows).'
 - id: rate-defect-taper-inert
   title: Repair-timing shape has no effect
   track: rate
@@ -4388,7 +4388,7 @@ nodes:
   overview: true
   plain: Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs.
   waiting_on: the per-packet cost fix, then the bbr_rs round-2 session
-  notes: 'Start set to the owner call (2026-11-12); the branches carry 2026-11-10 commits from the bbr48 ancestry. bbrrs-r2 folded into its rebased successor bbrrs-r3 (2026-11-13): one-round δ-free ProbeRtt, cc_sim quinn-dump. Ratchet prediction failed (nm.txt c34d4431). Was titled ''bbr_rs round 2 fixes''. Branches bbrrs-r2, bbrrs-r3 archived 2026-11-27 as tags archive/<name> (work kept).'
+  notes: 'Start set to the owner call (2026-11-12); the branches carry 2026-11-10 commits from the bbr48 ancestry. bbrrs-r2 folded into its rebased successor bbrrs-r3 (2026-11-13): one-round δ-free ProbeRtt, cc_sim quinn-dump. Ratchet prediction failed (nm.txt c34d4431). Was titled ''bbr_rs round 2 fixes''. Branches bbrrs-r2, bbrrs-r3 archived 2026-11-27 as tags archive/<name> (work kept). 2026-12-01: the round-2 code now sits inside branch handoff-gate (74651de2 ring, d999d028 ns gate, 0dbb8267 ProbeRtt, c407bd99 window law, d3697f66 app-limited fix). Done when it is on main behind its arm: plan 69 stage G2 (both arms off against main) decides that default-off merge.'
 - id: cc-pacing-audit
   title: Can our controller set the pace
   track: cc
@@ -6993,7 +6993,7 @@ nodes:
   folded: []
   overview: false
   plain: A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself.
-  notes: 'This is where the P_fec step (R03) becomes visible in δ (the shed budget). Lane: host-cargo for the CLI and perf changes, then the VM session. Done when: a numeric (or at least carrier-independent) ρ is settable on the CLI, the perf driver completes with declared loss (delivered fraction), chunks carry a send stamp, and a reported session measures ρ < 1 rows with resolution delay and the abandoned fraction. Was titled ''Partial-reliability measurement block''. Docs from s51-design merged to main 2026-11-27. 2026-12-01: state corrected from blocked: every dependency is done.'
+  notes: 'This is where the P_fec step (R03) becomes visible in δ (the shed budget). Lane: host-cargo for the CLI and perf changes, then the VM session. Done when: a numeric (or at least carrier-independent) ρ is settable on the CLI, the perf driver completes with declared loss (delivered fraction), chunks carry a send stamp, and a reported session measures ρ < 1 rows with resolution delay and the abandoned fraction. Was titled ''Partial-reliability measurement block''. Docs from s51-design merged to main 2026-11-27. 2026-12-01: state corrected from blocked: every dependency is done. Queued behind plan 69 in the VM lane; its CLI and perf changes collide with perf.rs (perf-knobs, gate-step2) and wait for the engine freeze to end. May become moot if the three-knob model replaces rho as an input.'
 - id: rate-c8-frontier-recopy
   title: c8 repair budget re-copies
   track: rate
@@ -7455,18 +7455,19 @@ nodes:
   title: 'Our BBR round 2: network test'
   track: cc
   kind: mechanism
-  state: blocked
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - plan W1 §48b RESULT (round 2 = §48d)
   - status §41d §48b addendum
-  verdict_quote: ''
+  verdict_quote: 'It replaces the §48d draft (reg-48d-draft.md on w1r2), which does not run as a scored session (sender-queue-law.md §1.4, §6).'
   headline: ''
   depends_on:
   - cc-bbrrs-r2
   - perf-bbrrs-ring-fix
   - meas-guard-v2-impl
-  replaced_by: []
+  replaced_by:
+  - model-vm-handoff-gate-guard
   qualified_by: []
   lane: vm
   start: ''
@@ -7474,7 +7475,7 @@ nodes:
   folded: []
   overview: false
   plain: Real-network test of the second round of fixes to our own BBR controller, now also measuring how long data waits before delivery.
-  notes: 'Done when: the §48d Result is in status with in-order delay registered as a readout and the §48b +46 % c8 in-order-delay cost carried as a known cost; the label goes to the owner. Was titled ''bbr_rs controller, round 2''.'
+  notes: 'Done when: the §48d Result is in status with in-order delay registered as a readout and the §48b +46 % c8 in-order-delay cost carried as a known cost; the label goes to the owner. Was titled ''bbr_rs controller, round 2''. 2026-12-01: superseded by plan 69 (model-vm-handoff-gate-guard): the hand-off gate registration''s header records that the section 48d draft does not run as a scored session; plan 69 scores bbr_rs round 2 with the gate (G1), both arms off (G2), and bbr_rs alone in-session (stage K).'
 - id: cc-pacing-seam-reading
   title: First measurement of controller-set pacing
   track: cc
@@ -7508,7 +7509,7 @@ nodes:
   headline: ''
   depends_on:
   - meas-adversarial-cells-build
-  - cc-s48d-session
+  - model-vm-handoff-gate-guard
   replaced_by: []
   qualified_by: []
   lane: vm
@@ -7517,7 +7518,7 @@ nodes:
   folded: []
   overview: false
   plain: Measuring the current system, our BBR controller and the Copa controller on the harder network conditions.
-  notes: 'Done when: BASE, bbr_rs and Copa-sole are measured on the jitter, shallow-buffer and policer cells on the current substrate, results in status. Waits for the controller''s round-two session (cc-s48d-session): it measures the controllers after those changes (its former queue reason, ''after the controller changes it is meant to measure''). Was titled ''Adversarial cells measured''.'
+  notes: 'Done when: BASE, bbr_rs and Copa-sole are measured on the jitter, shallow-buffer and policer cells on the current substrate, results in status. Waits for the controller''s round-two session (cc-s48d-session): it measures the controllers after those changes (its former queue reason, ''after the controller changes it is meant to measure''). Was titled ''Adversarial cells measured''. 2026-12-01: depends on plan 69 (model-vm-handoff-gate-guard) instead of the superseded cc-s48d-session.'
 - id: store-engine-form-guard
   title: Network check of rebuilt in-flight limit
   track: store
@@ -7792,7 +7793,7 @@ nodes:
   verdict_quote: ''
   headline: ''
   depends_on:
-  - cc-s48d-session
+  - model-vm-handoff-gate-guard
   replaced_by: []
   qualified_by: []
   lane: user
@@ -7801,7 +7802,7 @@ nodes:
   folded: []
   overview: false
   plain: Owner decision on whether our BBR controller replaces the standard one by default.
-  notes: 'Done when: the owner decides on the §48d label whether bbr_rs replaces quinn BBR as the default (and whether quinn BBR stays as a reference arm). Was titled ''Owner call: bbr_rs promotion''.'
+  notes: 'Done when: the owner decides on the §48d label whether bbr_rs replaces quinn BBR as the default (and whether quinn BBR stays as a reference arm). Was titled ''Owner call: bbr_rs promotion''. 2026-12-01: depends on plan 69 (model-vm-handoff-gate-guard) instead of the superseded cc-s48d-session.'
 - id: cod-user-generation-seat
   title: 'Owner call: keep cross-path coding'
   track: cod
@@ -10096,7 +10097,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The store law''s cap is pinned at its resource bound most of the time, because its inputs over-read 7 to 15 times, so its delay-price term has no effect.'
-  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict. 2026-12-01: duplicate of store-defect-cap-constant (same finding: the store law sits at its clamp); folded there.'
+  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict. 2026-12-01: duplicate of store-defect-cap-constant (same finding: the store law sits at its clamp); folded there. Evidence to be replaced by its law-ledger row (ledger-verdicts worker) when recorded.'
 - id: model-defect-inflight-count
   title: Engine in-flight count reads low
   track: model
