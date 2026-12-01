@@ -264,7 +264,7 @@ stage69() { # name
   else
     [ "$brc" = "0" ] && [ "$fault" = 0 ] && python3 ./plan69.py check "$bplan" "$dir/ld.log" && ok=1
   fi
-  era "LD-ALL stage $name end ok=$ok fault=$fault $(grep -aE '^(GATE-69G|REPORT69|STOPS69)' "$dir/score.txt" | tr '\n' ';' | cut -c1-300)"
+  era "LD-ALL stage $name end ok=$ok fault=$fault $(grep -aE '^(GATE-69G|REPORT69|STOPS69 )' "$dir/score.txt" | tr '\n' ';' | cut -c1-300)"
   [ -z "$w" ] || era "LD-ALL stage $name resolution NOT computed on the VM; on the host: python3 tools/l1/place38_parse.py resolution41d <pulled run dir>/$name/ld.log"
   [ "$fault" = 1 ] && return 1      # a harness fault (ABORT-SCORE, ABORT-BATTERY, ABORT-REPLACE) takes precedence over a TRUNCATED return
   [ -e "$dir/TRUNCATED" ] && return 7
