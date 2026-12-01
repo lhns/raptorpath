@@ -4733,3 +4733,85 @@ So the engine guard scores the mean and never the p95. It is a mean of delay in 
 - The gauge reports the first dequeue at which R9 would expire a head that R7′ keeps (`r9.first`), the count, and the largest excess a − w9. Before that instant the two traces are equal.
 - **A cell with no such dequeue is predicted identical to R7′** in all its registered readouts. **A cell with one gets a written fluid prediction of its cost** before its R9 rows run.
 - Each driver's IDENT and CTRL stops must pass before any R9 row of it is read.
+
+#### 15.17.4a Result of R9 in the sweep (post-data; `results-q34.md` SWEEP-R9; registration 7c1ce85e unchanged)
+
+**Identity gate.** At every δ of 15.17.2, B″ reproduced SWEEP's printed values.
+
+**R9 against the no-queue arm, ΔU_N** (seeds 60 / 61 / 62; B″ beside it):
+
+| δ | T = 2: R9 | B″ | R9 sheds | T = 0.4: R9 | B″ | R9 sheds |
+|---|---|---|---|---|---|---|
+| 0.02–0.2 | = B″ | | no | = B″ | | no |
+| 0.5 | = B″ (onset at 5.2 s; no head reached w) | −0.81…−0.85 | no | = B″ | −0.12 | no |
+| 2 | **−2.01 / −2.01 / −1.99** | −3.55…−3.59 | 6 127–6 196 units | = B″ (onset at 4.48 s; no head reached w) | −0.54 | **no** |
+| 20 | **−6.16 / −6.57 / −6.23** | −35.7…−36.7 | 12 120–12 349 | **−4.94 / −5.03 / −4.98** | −5.53…−5.62 | 725–735 extra |
+| 50 | **−10.73 / −11.13 / −10.74** | −89.4…−92.8 | 13 180–13 662 | **−11.52 / −11.82 / −11.58** | −13.89…−14.20 | 969–974 extra |
+
+**Against the registered predictions.**
+- **Held:**
+  - R9 is identical to B″ at δ ≤ 0.2, and also at 0.5.
+  - It sheds at δ = 2 (T = 2), 20 and 50.
+  - Wherever it sheds, its ΔU_N is above B″'s.
+- **Falsifier 2 fired at δ = 2, T = 0.4.** The drain onset came at 4.48 s, but no head reached w. The evidence clock starts when D̂ turns finite, about 0.8 s after the outage ends (4.3 s), and by then most of the 0.33 s backlog has drained.
+- **Falsifier 4 (bands) fired in five cells, all on the same side.** R9 recovers less than predicted:
+  - δ = 2, T = 2: −2.0 against [−1.5, 0];
+  - δ = 20 and δ = 50, both T, out of band below.
+- **The word against the old design stays "worse"** in every cell, though the δ = 50, T = 2 loss falls from about −91 to about −11.
+
+**Why R9 still loses at high δ (read from the gauges and the law's own shape).**
+1. **A standing remainder.** Past the onset the head settles where a·y(a) = c⁺, about 50–70 ms at δ = 50 (w_min/c⁺ = 0.056, so w ≈ 0.11 s at T = 2). The Kelly fraction keeps a queue proportional to 1/√δ, and at δ = 50 every millisecond of it is priced (§15.16.6).
+2. **The evidence lag.** h_e counts from D̂ turning finite. The units drained before the onset, 0.17 s after the outage at T = 2 and 0.8 s at T = 0.4, are kept at full age. At T = 0.4 that lag is most of the drain.
+3. **The break-even gap** of 15.17.3: R9 first sheds at δ between 0.5 and 2, while U_N's whole-run break-even is 0.042 (T = 2) and 0.062 (T = 0.4). Between those values R9 is B″.
+- None of the three is closed here with a fitted constant.
+- **The p95 form** reads R9 almost equal to the arm at δ ≥ 20 (+0.006 to +0.016), because R9 now loses about 7 % too, so both p95 equal T.
+
+#### 15.17.6 Step 4: the gauge-first pass, and the registration of the cells where R9 departs (written before any of their R9 rows ran)
+
+**GAUGE-R9** (`results-q34.md`; seed 0; R7′ as the build, R9's cap as a readout). It covered 74 unique build configurations across the seven drivers.
+- **No divergence in 66 of them.** R9 would expire no head that R7′ keeps in:
+  - every overload cell: OV-long at δ = 50, OV-long-c/d/e/f/g/m/q/v, K-OV, OVEND6-c, OVEND10-c and OV-end-c, at every registered T;
+  - every low-δ drain: CL-long-c (δ = 0.05, including its FALSE-c, FALSE1 and FALSE3 biases) and CL-long-v;
+  - every headroom cell: CLc and CLc-v;
+  - every T = ∞ row;
+  - CLw-long at T = 0.4.
+- **Divergence in 8.** These are the δ = 50 outage drains:
+
+| configuration | R9 first sheds at (s) |
+|---|---|
+| CL, T = 0.4 | 4.35 |
+| CL, T = 2 | 3.70 |
+| CL-long, T = 0.4 | 4.35 |
+| CL-long, T = 2 (unbiased, FALSE50 b = 0.02, FALSE2 b = 0.108, GE's repair-RB row) | 3.70–3.79 |
+| CLw-long, T = 2 | 5.84 |
+
+**Prediction for the 66.** R9 equals R7′ trace for trace at every registered seed. Their registered readouts are R7′'s:
+- **Where R7′ was run:** results-r8 and results-neg (OV-long-c, OV-long-e/f/g, OVEND6-c, OVEND10-c, FALSE-c, FALSE1/2/3, EQ). Those readouts carry over unchanged.
+- **Where the registered build was B, B′ or B″ and R7′ was never run** (confirm3e, confirm13, confirm13q, confirm_rev5 and confirm_rev6's B‴ cells), R9's readouts are R7′'s, and **those R7′ rows are owed**. They are not run in this round.
+- The seed-0 gauge covers seed 0 only. A divergence at another seed would show as a trace difference in the owed rows.
+
+**Registration of the 8 (STEP4, `tools/toy/q34r4_score.py`).**
+- Cells: CL, CL-long and CLw-long at δ = 50, T = 2 and T = 0.4, with R9 and R7′ against both of today's Realtime arms. Every row keeps its registered receiver (builds RH with H = 0; the arms R0e with H = ∞).
+- Also CL-long at T = 2 with D̂ bias 0.02 (FALSE50) and 0.108 (FALSE2), R9 against R7′.
+- Seeds 0–2, the registered seeds of these B rows. Their R7′ readouts were seen before (results-neg RT50 for CL-long), so **only the R9 rows are new.**
+- 66 runs.
+- **Readouts:** the outage cells' registered ones (confirm3e: whole-run delivered, on time within 0.4 s, recovery), plus ΔU_N against the no-queue arm.
+
+**Predictions (R9).**
+
+| cell | delivered | on time (0.4 s) | recovery | ΔU_N vs arm |
+|---|---|---|---|---|
+| CL-long, T = 2 | [0.925, 0.945] (R7′ 0.999) | [0.86, 0.94] (R7′ 0.638) | [0, 1.5] s (R7′ 5.9) | [−15, −5] (R7′ ≈ −88) |
+| CL-long, T = 0.4 | [0.930, 0.942] (R7′ 0.9415) | equal to delivered within 0.003 | 0 | [−14, −9] |
+| CL, T = 2 / 0.4 | the same direction as CL-long | higher than R7′ at T = 2 | shorter than R7′ at T = 2 | larger magnitude than CL-long (the run is half as long, so the outage's share doubles) |
+| CLw-long, T = 2 | lower than R7′ | higher than R7′ | shorter than R7′ | the same direction |
+| CLw-long, T = 0.4 | not run (no divergence) | | | |
+
+- **The biased rows (FALSE50, FALSE2):** R9's biased and unbiased rows differ by less than R7′'s do, since R9 sheds the backlog with or without the false reading. Predicted |Δdelivered| ≤ 0.02, against R7′'s −0.036 to −0.073 at b = 0.108.
+- **Words against the old design** on the registered readouts:
+  - at T = 2: delivered better or equal, on time within 0.07 of the arm's 0.925 (sign not predicted), recovery worse than the arm's 0;
+  - at T = 0.4: delivered and on time better (≥ 0.925), recovery equal.
+- **Falsifiers:**
+  - R9 equal to R7′ in any of the 8;
+  - any number outside its band (reported);
+  - a biased-minus-unbiased difference for R9 larger than R7′'s.
