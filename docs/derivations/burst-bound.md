@@ -446,3 +446,10 @@ f5b86db9; §7 starts at line 3290). Proposed text:
 
   It changes the binary (`binid: expected-change`) and needs a guard with off-Bulk stages (Auto, and δ = 50 as a
   number), because the hold moves the repair path.
+
+## Coordinator review note
+
+- K-CLOSE is decided by CPU and goodput clauses on Bulk arms only; the loop-hold effect is REPORTED only
+  (predicted below resolution). So a K-close records 64 as a declared constant on CPU evidence; it does
+  not test the latency side of the model (§3 found 64 over τ_b at c1). That side stays with T and its
+  honest-RTprop input (E03), and any engine change to the burst still needs an off-Bulk guard.

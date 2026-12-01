@@ -229,6 +229,11 @@ Append one line:
 
 ### 3.3 §8.4 min filter, for main (target: §8.4 "The substrate's window law, fixed", `:4039`)
 
+**Coordinator review note.** The `≤` box below matches the §48 candidate and the gate head, not main
+(main: `bbr_rs.rs:736`, strict, lifetime `rtt.min()`). Applied before the gate merges, it would make
+the paper disagree with main. So only A.4 (§3.1) can land now; the §8.4 sign lands with the gate
+merge (with §3.4), or main's box is rewritten to describe the strict lifetime minimum in the meantime.
+
 The box describes the §48 candidate (`c407bd99`), which main does not carry. Fix the sign to match
 that candidate:
 

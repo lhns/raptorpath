@@ -116,6 +116,12 @@ sources sent since the previous one (a ≥ m).
 | floor at 0 | not needed (only −1 steps, taken at D ≥ 1) | must go: D < 0 is credit for repairs sent ahead of the ack | the floor is what forgives |
 
 **What the ack advance should be credited against:**
+- **Why the subtraction exists, and why S drops it.** It came in with ADR-0037's fractional repair
+  accumulator (d8925b4f, 2026-03-18; then `newly_acked × loss × REPAIR_FACTOR`), with the stated
+  reason "ACK'd symbols no longer need proactive coverage". That is true of the symbol and false of
+  the share: repair is window-fungible, so a share not yet emitted when its source is acknowledged
+  still covers the sources that remain in flight. The reason was never derived against the
+  per-source sentence of §3.3; S answers it by moving the bound to the bank cap (live W).
 - **Under S: nothing in the bank.** Repairs are window-fungible (§3.3, premise A1 of
   `rate-overprovision.md` §3.3). A source acknowledged before its share went out passes that share
   to the sources still in the window. The only legitimate bound is the bank cap, which reads the
