@@ -4776,6 +4776,8 @@ fn charge_recovery_closes_the_un_metered_wire_and_composes_with_the_release() {
 /// sequence without a charge releases a slot some other datagram paid for.
 /// Red today: the SACK-gap retransmit and the NACK repair margin in
 /// `serve_gaps` charge only under `RWM_CHARGE_RECOVERY` (default off).
+/// A text pin: it reads the source and proves nothing about execution; the
+/// execution witness (I == n - E on a lossy loopback) is owed with the fix.
 #[test]
 #[ignore = "red until model-fix-inflight-count lands (docs/derivations/inflight-count.md)"]
 fn every_path_seq_is_charged_to_in_flight() {
@@ -4814,8 +4816,9 @@ fn every_path_seq_is_charged_to_in_flight() {
 /// model at 8 symbols per source batch, where the gap under-prices the lost
 /// batch by 7 and hides that over-release; this test bounds that divergence.
 /// Single path, c2-shaped (1.3 % loss, two recovery datagrams per drop: the
-/// retransmit and one margin repair). It reads the shipped charge gate, so it
-/// turns green when the default charges the recovery channels.
+/// retransmit and one margin repair). It reads the process-global charge gate,
+/// so it turns green when the default charges the recovery channels (and must
+/// pass `true` once the gate is deleted). The model has no leak guard.
 #[test]
 #[ignore = "red until model-fix-inflight-count lands (docs/derivations/inflight-count.md)"]
 fn ledger_closes_at_one_symbol_per_batch_with_recovery() {
