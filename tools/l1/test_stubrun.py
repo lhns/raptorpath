@@ -3773,13 +3773,13 @@ def fake_run69a(root, complete=True, bad_sha=False):
     return d
 
 
-def fake_run69r(root, bad_sha=False, with_amendment=True):
+def fake_run69r(root, bad_sha=False, with_amendment=True, defect=""):
     """The rehearsal's run dir a launch reads (LD_RUN69R): BINSHA.txt with a seat= line per seat, and AMENDMENT69.txt."""
     d = os.path.join(root, "run69r")
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "BINSHA.txt"), "w", newline="\n") as fh:
         for seat in plan69.SEAT_ORDER:
-            fh.write("%s  /dev/shm/ld/bin-%s/raptorpath  seat=%s commit=%s\n" % ("0" * 64 if (bad_sha and seat == "CAND") else sha69(seat), seat, seat, COMMIT69[seat]))
+            fh.write("%s  /dev/shm/ld/bin-%s/raptorpath  seat=%s commit=%s\n" % ("0" * 64 if (bad_sha and seat == "CAND") else sha69(seat, defect), seat, seat, COMMIT69[seat]))
     if with_amendment:
         open(os.path.join(d, "AMENDMENT69.txt"), "w").write("AMENDMENT69 stub\n")
     return d
@@ -3804,7 +3804,7 @@ def case69(plan, path):
             for s_ in seats_:
                 extra["LD_BIN_PREBUILT_" + s_] = px(os.path.join(sb["logs"], "prebuilt-" + s_))
                 extra["LD_BIN_SHA_" + s_] = sha69(s_, path)
-            extra["LD_RUN69R"] = px(fake_run69r(root, bad_sha=(path == "rehearsal-sha-mismatch"), with_amendment=(path != "rehearsal-missing")))
+            extra["LD_RUN69R"] = px(fake_run69r(root, bad_sha=(path == "rehearsal-sha-mismatch"), with_amendment=(path != "rehearsal-missing"), defect=path))
             extra["LD_HARD"] = str(int(time.time()) + (6 * 3600 if path == "hard-far" else (10700 if plan == "69a" else 14300)))      # the registered offset (69a +3 h, 69b +4 h) less a little; hard-far is 6 h
             if plan == "69b":
                 extra["LD_RUN69A"] = px(fake_run69a(root, complete=(path != "order-incomplete"), bad_sha=(path == "order-sha-mismatch")))
@@ -3899,14 +3899,15 @@ def case69(plan, path):
             g1 = ledger("g1") + ledger("g1", "repl.log")
             ldtxt = open(os.path.join(run_dir, "g1", "ld.log"), errors="replace").read()
             sc1 = score("g1")
+            n_g1 = int(subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "plan69.py"), "count", "41d", "g1"], capture_output=True, text=True).stdout.split()[0])      # the sandbox's (fast-mode) table
             stopped = path in ("nogate", "fsover")
             if stopped:
                 check(f"{tag}: stage G1 stops after the leaking G row (FAILED-g1, exit 6, STOP69 and LD-BATTERY-STOPPED on record), fewer rows than its table, it is still scored (GATE-69G1 STOP), G2 still ran, the session ends FAILED-ALL",
-                      os.path.exists(os.path.join(run_dir, "g1", "FAILED-g1")) and len(ledger("g1")) < len(plan69.g_table("g1")) and "STOP69" in ldtxt and "LD-BATTERY-STOPPED" in ldtxt and re.search(r"^GATE-69G1 STOP", sc1, re.M)
+                      os.path.exists(os.path.join(run_dir, "g1", "FAILED-g1")) and len(ledger("g1")) < n_g1 and "STOP69" in ldtxt and "LD-BATTERY-STOPPED" in ldtxt and re.search(r"^GATE-69G1 STOP", sc1, re.M)
                       and os.path.exists(os.path.join(run_dir, "g2", "DONE")) and os.path.exists(os.path.join(run_dir, "FAILED-ALL")), (len(g1), sc1[-300:], tail(e, 6)))
             else:
-                check(f"{tag}: no block-1 stop: G1 runs its whole table (DONE, {len(plan69.g_table('g1'))} rows), the voided G rows carry their label, and the verdict reads UNSCOREABLE (never PASS), the session still ends DONE",
-                      os.path.exists(os.path.join(run_dir, "g1", "DONE")) and len(ledger("g1")) == len(plan69.g_table("g1")) and "BLOCK1" not in ldtxt and not os.path.exists(os.path.join(run_dir, "g1", "FAILED-g1"))
+                check(f"{tag}: no block-1 stop: G1 runs its whole table (DONE, its whole table), the voided G rows carry their label, and the verdict reads UNSCOREABLE (never PASS), the session still ends DONE",
+                      os.path.exists(os.path.join(run_dir, "g1", "DONE")) and len(ledger("g1")) == n_g1 and "BLOCK1" not in ldtxt and not os.path.exists(os.path.join(run_dir, "g1", "FAILED-g1"))
                       and any(r["arm"] == "CAND" and ("VOID-WITNESS" in r["void69"] or "VOID-INERT" in r["void69"]) for r in g1) and re.search(r"^GATE-69G1 UNSCOREABLE", sc1, re.M) and rc == 0, (len(g1), sc1[-300:], rc))
             EXECUTED.add((plan, path))
             return
