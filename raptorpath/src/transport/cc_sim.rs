@@ -1740,6 +1740,7 @@ fn gp_run(name: &str, cc: Cc, rev: Rev, loss: bool, seed: u64, secs: u64) -> GpR
         let rb = ss.iter().filter(|s| s.rec_bound).count() as f64 / n;
         let bl = ss.iter().filter(|s| s.backlog).count() as f64 / n;
         let mut w: Vec<f64> = ss.iter().map(|s| s.w as f64).collect();
+        let mut cw: Vec<f64> = ss.iter().map(|s| s.cwnd as f64).collect();
         let (m, bw, sr) = if cc == Cc::QuinnBbr {
             let mut m: Vec<f64> =
                 r.quinn_min_rtt.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_micros() as f64).collect();
@@ -1751,10 +1752,11 @@ fn gp_run(name: &str, cc: Cc, rev: Rev, loss: bool, seed: u64, secs: u64) -> GpR
             (gp_med(&mut m), gp_med(&mut bw), gp_med(&mut sr))
         };
         out += &format!(
-            "\n    e[{:.2},{:.2}] m={m:.0}us b={bw:.2}MB/s W={:.0} sr={sr:.0}us fill={fill:.4} util={ut:.4} recbound={rb:.3} backlog={bl:.3}",
+            "\n    e[{:.2},{:.2}] m={m:.0}us b={bw:.2}MB/s W={:.0} cwnd={:.0} sr={sr:.0}us fill={fill:.4} util={ut:.4} recbound={rb:.3} backlog={bl:.3}",
             a.as_secs_f64(),
             b.as_secs_f64(),
-            gp_med(&mut w)
+            gp_med(&mut w),
+            gp_med(&mut cw)
         );
     }
     println!("{out}");
