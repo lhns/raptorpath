@@ -51,6 +51,11 @@ if [ "${LD_TEST_SEAMS:-}" = 1 ] && [ "${LD_PIN_PREFIX_CHECK:-}" != 1 ]; then P69
 declare -A P69REHSHA
 if [ "$REHEARSE" != 1 ]; then
   { [ -n "${LD_RUN69R:-}" ] && [ -f "$LD_RUN69R/BINSHA.txt" ] && [ -f "$LD_RUN69R/AMENDMENT69.txt" ]; } || fail_all "ABORT-REHEARSAL69 plan $PLAN needs LD_RUN69R (the rehearsal's run dir: BINSHA.txt and AMENDMENT69.txt); NOTHING WAS RUN"
+  # the rehearsal's run dir must be a PASSED rehearsal: no FAILED-ALL, and every stage of both sessions has its REHEARSAL-PASS
+  [ ! -e "$LD_RUN69R/FAILED-ALL" ] || fail_all "ABORT-REHEARSAL69 plan $PLAN: $LD_RUN69R has FAILED-ALL (the rehearsal failed); NOTHING WAS RUN"
+  for _rs in g1 g2 k a rt l p; do
+    [ -e "$LD_RUN69R/$_rs/REHEARSAL-PASS" ] || fail_all "ABORT-REHEARSAL69 plan $PLAN: $LD_RUN69R/$_rs/REHEARSAL-PASS is missing (the rehearsal did not pass every stage); NOTHING WAS RUN"
+  done
   for _s in "${P69NEED[@]}"; do
     # the seat's sha comes from AMENDMENT69.txt's BINSHA line (the rehearsal's own record) and must equal BINSHA.txt's seat= line; its commit= must carry the registered pin prefix
     read -r _k _seat _sha _commit <<< "$(grep -a "^BINSHA $_s " "$LD_RUN69R/AMENDMENT69.txt" | head -n 1)"
@@ -60,6 +65,7 @@ if [ "$REHEARSE" != 1 ]; then
     [ "$_bs" = "$_sha" ] || fail_all "ABORT-REHEARSAL69 plan $PLAN seat $_s: AMENDMENT69.txt says $_sha but BINSHA.txt says ${_bs:-<none>}; NOTHING WAS RUN"
     if [ "$P69PREFIX_ON" = 1 ]; then
       _pp="$(python3 ./plan69.py pin-prefix "$_s")"
+      [ -n "$_pp" ] || fail_all "ABORT-REHEARSAL69 plan $PLAN seat $_s: no registered pin prefix (fail closed); NOTHING WAS RUN"
       case "${_commit#commit=}" in "$_pp"*) ;; *) fail_all "ABORT-REHEARSAL69 plan $PLAN seat $_s: the rehearsal's commit '${_commit#commit=}' does not carry the registered prefix $_pp; NOTHING WAS RUN" ;; esac
     fi
   done
@@ -83,7 +89,8 @@ for _s in "${P69NEED[@]}"; do
     [ -n "$_pv" ] || fail_all "ABORT-SEAT plan 69 seat $_s: $_penv is unset (the commit pin of a built seat is required, none has a default); NOTHING WAS RUN"
     P69PIN[$_s]="$_pv"
     _pp="$(python3 ./plan69.py pin-prefix "$_s")"
-    if [ -n "$_pp" ] && [ "$P69PREFIX_ON" = 1 ]; then
+    if [ "$P69PREFIX_ON" = 1 ]; then
+      [ -n "$_pp" ] || fail_all "ABORT-SEAT plan 69 seat $_s: no registered pin prefix (fail closed); NOTHING WAS RUN"
       case "$_pv" in "$_pp"*) ;; *) fail_all "ABORT-SEAT plan 69 seat $_s: $_penv=$_pv is not the registered pin $_pp (section 17.1: main pinned to the tree gate-step2 was merged on, not main at launch); NOTHING WAS RUN" ;; esac
     fi
   fi
@@ -208,45 +215,57 @@ stage69() { # name
   timeout "$bto" sudo -n env "${SENV[@]}" LD_TAG=ld bash ./loopdiag_battery.sh
   brc=$?
   era "LD-ALL stage $name battery rc=$brc wall=$(( $(date +%s) - T1 ))s"
+  local fault=0
+  # the ledger is created by the battery under `sudo -n` (root-owned): every append goes through the same sudo path and its exit status is checked (a failed append is a HARNESS FAULT, ABORT-SCORE)
+  ledger_append() { # file text: the text and a newline are appended (a function argument, not a pipe: the fault flag must survive in this shell)
+    printf '%s\n' "$2" | sudo -n tee -a "$1" > /dev/null || { era "ABORT-SCORE stage $name: cannot append to $1 (sudo -n tee -a failed): a harness fault"; fault=1; return 1; }
+  }
   if [ "$brc" = "124" ]; then
-    { echo; echo "LD-BATTERY-TRUNCATED at LD_HARD $(date +%s)"; } >> "$dir/ld.log"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the battery hit LD_HARD (LD-BATTERY-TRUNCATED in $dir/ld.log)"
+    ledger_append "$dir/ld.log" "$(printf '\nLD-BATTERY-TRUNCATED at LD_HARD %s' "$(date +%s)")"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the battery hit LD_HARD (LD-BATTERY-TRUNCATED in $dir/ld.log)"
+  elif [ "$brc" != "0" ]; then
+    era "ABORT-BATTERY stage $name: the battery exited $brc (not 0, not the timeout's 124): a harness fault, the stage is not DONE"; fault=1
   fi
   if [ "$brc" = "0" ] && [ -n "$w" ]; then
     # plan 41d's replacement rule: a slot voided by a witness (not DNF, not crash) is re-run once, at most 4
     python3 ./place38_parse.py replacements41c "$dir/ld.log" > "$dir/repl-slots.txt" 2> "$dir/repl-slots.err"
     local rrc=$?
     if [ "$rrc" = "3" ]; then era "LD-ALL stage $name: TOO-MANY voided slots, no replacement runs; the guard reads NO VERDICT ($(cat "$dir/repl-slots.err"))"
-    elif [ "$rrc" = "0" ] && [ -s "$dir/repl-slots.txt" ]; then
+    elif [ "$rrc" != "0" ]; then era "ABORT-REPLACE stage $name: replacements41c exited $rrc ($dir/repl-slots.err): a harness fault, the stage is not DONE"; fault=1
+    elif [ -s "$dir/repl-slots.txt" ]; then
       bto=$(( LD_HARD - $(date +%s) ))
       if [ "$bto" -ge 900 ]; then
         era "LD-ALL stage $name: re-running $(wc -l < "$dir/repl-slots.txt") voided slot(s) once: $(tr '\n' ';' < "$dir/repl-slots.txt")"
         timeout "$bto" sudo -n env "${SENV[@]}" LD_REPL_FILE="$dir/repl-slots.txt" LD_TAG=repl bash ./loopdiag_battery.sh
         rrc=$?
         era "LD-ALL stage $name: replacement run rc=$rrc"
-        if [ "$rrc" = "124" ]; then { echo; echo "LD-BATTERY-TRUNCATED at LD_HARD $(date +%s)"; } >> "$dir/repl.log"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the replacement run hit LD_HARD"; fi
-      else era "ABORT-BUDGET stage $name replacement: ${bto}s left before LD_HARD (need 900)"; fi
+        if [ "$rrc" = "124" ]; then ledger_append "$dir/repl.log" "$(printf '\nLD-BATTERY-TRUNCATED at LD_HARD %s' "$(date +%s)")"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the replacement run hit LD_HARD"
+        elif [ "$rrc" != "0" ]; then era "ABORT-REPLACE stage $name: the replacement battery exited $rrc: a harness fault, the stage is not DONE"; fault=1; fi
+      else era "TRUNCATED stage $name: ${bto}s left before LD_HARD for the replacement run (need 900): the voided slots stay unreplaced, the stage reads TRUNCATED"; touch "$dir/TRUNCATED"; fi
     fi
   fi
-  local scrc=0 stopk=p
-  if [ -n "$w" ]; then python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" > "$dir/score.txt" 2>&1; scrc=$?; stopk=g
+  local scrc=0
+  if [ -n "$w" ]; then python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" > "$dir/score.txt" 2>&1; scrc=$?
   else python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" > "$dir/score.txt" 2>&1; scrc=$?; fi
   # a scorer that dies (a traceback, an import error) is a HARNESS FAULT, never a verdict or a stop
-  [ "$scrc" = 0 ] || { era "ABORT-SCORE stage $name: s69_score.py exited $scrc ($dir/score.txt): a harness fault, not a verdict"; brc=99; }
-  # the stops (section 17.4) are a LABEL, recorded in the ledger (count + rows) after the replacement run: the stage is still DONE
-  local stopsl
+  [ "$scrc" = 0 ] || { era "ABORT-SCORE stage $name: s69_score.py exited $scrc ($dir/score.txt): a harness fault, not a verdict"; fault=1; }
+  # the stops (section 17.4) are a LABEL, recorded in the ledger (count + rows) after the replacement run: the stage is still DONE. A stop reader that dies is ABORT-SCORE only, never a stop
+  local stopsl=""
   if [ -n "$w" ]; then stopsl="$(python3 ./s69_score.py stops g "$dir/ld.log" "$dir/repl.log" 2>/dev/null)"; else stopsl="$(python3 ./s69_score.py stops p "$dir/ld.log" 2>/dev/null)"; fi
-  [ -n "$stopsl" ] || { era "ABORT-SCORE stage $name: the stop reader failed: a harness fault"; brc=99; }
-  echo "$stopsl" >> "$dir/ld.log"
-  case "$stopsl" in "STOPS69 count=0 "*) ;; *) touch "$dir/STOP"; P69STOPPED+=("$name"); era "STOP stage $name: $stopsl (a label: the stage ran its full table and is scored; PASS is withheld)" ;; esac
+  case "$stopsl" in
+    "STOPS69 count=0 "*) ledger_append "$dir/ld.log" "$stopsl" ;;
+    "STOPS69 count="*) ledger_append "$dir/ld.log" "$stopsl"; touch "$dir/STOP"; P69STOPPED+=("$name"); era "STOP stage $name: $stopsl (a label: the stage ran its full table and is scored; PASS is withheld)" ;;
+    *) era "ABORT-SCORE stage $name: the stop reader failed (no STOPS69 line): a harness fault, not a stop"; fault=1 ;;
+  esac
   if [ -n "$w" ]; then
     nrows=$(grep -ac '^P38ROW ' "$dir/ld.log")
-    [ "$brc" = "0" ] && [ "$nrows" = "$G_ROWS69" ] && ok=1
+    [ "$brc" = "0" ] && [ "$fault" = 0 ] && [ "$nrows" = "$G_ROWS69" ] && ok=1
     [ "$nrows" = "$G_ROWS69" ] || era "ABORT-ROWS stage $name: $nrows P38ROW lines, the guard's design is $G_ROWS69"
   else
-    [ "$brc" = "0" ] && python3 ./plan69.py check "$bplan" "$dir/ld.log" && ok=1
+    [ "$brc" = "0" ] && [ "$fault" = 0 ] && python3 ./plan69.py check "$bplan" "$dir/ld.log" && ok=1
   fi
-  era "LD-ALL stage $name end ok=$ok $(grep -aE '^(GATE-69G|REPORT69|STOP69)' "$dir/score.txt" | head -3 | tr '\n' ';' | cut -c1-200)"
+  era "LD-ALL stage $name end ok=$ok fault=$fault $(grep -aE '^(GATE-69G|REPORT69|STOPS69)' "$dir/score.txt" | tr '\n' ';' | cut -c1-300)"
   [ -z "$w" ] || era "LD-ALL stage $name resolution NOT computed on the VM; on the host: python3 tools/l1/place38_parse.py resolution41d <pulled run dir>/$name/ld.log"
+  [ "$fault" = 1 ] && return 1      # a harness fault (ABORT-SCORE, ABORT-BATTERY, ABORT-REPLACE) takes precedence over a TRUNCATED return
   [ -e "$dir/TRUNCATED" ] && return 7
   [ "$ok" = "1" ] && touch "$dir/DONE" && return 0
   return 1

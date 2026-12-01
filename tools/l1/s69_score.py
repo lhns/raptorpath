@@ -142,23 +142,29 @@ def slot_of(r):
 
 
 def stop_rows(rows_all):
-    """-> [(row, reading)] of the stage's stops, from every row run in ledger order (ld.log then repl.log): fs_over > 0 on any row; a gate-missing fault only on the FINAL row of its slot (a replacement that also lacks gate=on)."""
-    final = {}
+    """-> [(row, [reasons])]: one entry per STOP ROW (a row with two reasons counts once), from every row run in ledger order (ld.log then repl.log).
+    fs_over > 0 is a stop on any row run (a voided original, a DNF included). A gate-missing fault (HARNESS-FAULT) is a stop only on the FINAL row of a slot that WAS replaced (the replacement also lacks gate=on) and is not a DNF:
+    an unreplaced gate-off row (the cap used, too little time, a cut) stays an unreplaced void (UNSCOREABLE / NO VERDICT), never a stop."""
+    final, count = {}, {}
     for r in rows_all:
         final[slot_of(r)] = r
+        count[slot_of(r)] = count.get(slot_of(r), 0) + 1
     out = []
     for r in rows_all:
+        reasons = []
         for s in r.get("stop69") or []:
-            if s.startswith("HARNESS-FAULT") and final[slot_of(r)] is not r:
+            if s.startswith("HARNESS-FAULT") and not (final[slot_of(r)] is r and count[slot_of(r)] > 1 and not r.get("dnf")):
                 continue
-            out.append((r, s))
+            reasons.append(s)
+        if reasons:
+            out.append((r, reasons))
     return out
 
 
 def stops_line(kind, paths):
     rows_all = (pp.rows_of(paths)[0] if kind == "g" else rows_of(paths)[0])
     st = stop_rows(rows_all)
-    return f"STOPS69 count={len(st)} rows=" + (";".join(f"{r['cell']}/{r['arm']}/s{r['seed']}/r{r['rep']}:{s}" for r, s in st) or "none")
+    return f"STOPS69 count={len(st)} rows=" + (";".join(f"{r['cell']}/{r['arm']}/s{r['seed']}/r{r['rep']}:{'+'.join(rs)}" for r, rs in st) or "none")
 
 
 # section 17.3's bands of G / B per cell and clause (the medians of the live rows, after replacements); G2 (Z / B) has none registered
@@ -199,8 +205,9 @@ def band69(rows, which, out):
 
 
 def score69g(paths, out=print, which="g1"):
-    """score41d's output (the TRUNCATED mapping of plan 67), then the G witness table and `GATE-69G1|2 <class>`. Classes: FAIL = GATE-41d FAIL; STOP = a G row leaked or lacks gate=on; UNSCOREABLE = an unreplaced witness void
-    or an abort token; NO VERDICT; TRUNCATED; PASS."""
+    """score41d's output (the TRUNCATED mapping of plan 67), then the G witness table, the BAND69 lines, the STOPS69 line and `GATE-69G1|2 <class> (...)`. The class is computed in this order: UNSCOREABLE (an abort token), NO VERDICT
+    (more than 4 voided slots, or 41d's own), UNSCOREABLE (an unreplaced witness void), FAIL, TRUNCATED (a cut battery), PASS. A STOP is a LABEL: it only replaces PASS / TRUNCATED (`GATE-69G1 STOP (computed PASS; ...)`) and is
+    appended to any other class; it never masks a FAIL."""
     tr = s67.truncated(paths)
 
     def out41(ln):
@@ -226,8 +233,8 @@ def score69g(paths, out=print, which="g1"):
     for r in unrep:
         out(f"  {'/'.join(r.get('void69') or ['WITNESS-FAIL'])} {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} not replaced: {'; '.join(r.get('problems') or [])}")
     stops = stop_rows(rows_all)
-    for r, s in stops:
-        out(f"  STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): {s}")
+    for r, rs in stops:
+        out(f"  STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): {'; '.join(rs)}")
     out(stops_line("g", paths))
     aborted = sorted({t for t in tokens if t in pp.ABORT_TOKENS})
     name = "GATE-69G" + which[1:]

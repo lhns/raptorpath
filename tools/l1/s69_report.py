@@ -10,7 +10,7 @@ TOL69 <stage> <cell> <readout> <arm>/B diff=<d> tol=<t> inside|outside, the tole
   goodput                                   |G or Z / B - 1| <= 1.5 %                         (Z against B in A and RT: 17.5's "inside B's row range +- A/A")
   in-order delay mean                       |Z / B - 1| <= 25 % (A, RT); L: |G / B - 1| <= 20 % (17.3); RT: G / B in 0.12..0.20 (17.3)
   coded share, repairs per source           |a - b| <= max(25 % of b, 0.005)
-  A: G coded share <= 0.3 x B's (17.3); P: spare_bind of G <= 0.05; L: B max of G <= max(2, B's B max); K: G / R4 cpu_cli/GB in 1.04..1.10, R4 / B cpu_cli/GB within 3 % (17.3)
+  A: G coded share <= 0.3 x B's (17.3); P: spare_bind of G <= 0.05; L: B max of G <= max(2, B's B max, else 3 = 68r's stored BASE reading when B is unread); K: G / R4 cpu_cli/GB in 1.04..1.10, R4 / B cpu_cli/GB within 3 % (17.3)
 """
 import os
 import sys
@@ -74,9 +74,12 @@ def tol_max(a, limit):
     return a, f"<={limit}", (_num(a) and a <= limit) if _num(a) else None
 
 
+BMAX_68R_BASE = 3      # 68r's stored BASE reading of B max on LR (both arms read 3)
+
+
 def tol_bmax(g, b):
-    """B max on G against B: G <= max(2, B) (stored 68r rows read 3 on both arms)."""
-    lim = max(2, b) if _num(b) else 2
+    """B max on G against B: G <= max(2, B's B max if read, else 3 = 68r's stored BASE reading). BASE-P prints no [HOFF], so B is normally unread."""
+    lim = max(2, b) if _num(b) else max(2, BMAX_68R_BASE)
     return g, lim, (g <= lim) if _num(g) else None
 
 
@@ -116,8 +119,8 @@ def report(plan_id, paths, out=print):
         if r["status"] != "LIVE":
             out(f"VOID69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {r['status']} {'; '.join(r.get('problems') or [])}")
     stops = s69_score.stop_rows(rows_all)      # fs_over > 0 on any row run; a gate-missing fault only when the slot's final row (the replacement) lacks it: a LABEL, the report is always computed
-    for r, s in stops:
-        out(f"STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {s}")
+    for r, rs in stops:
+        out(f"STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {'; '.join(rs)}")
     out(s69_score.stops_line("p", paths))
     for cell in plan69.STAGE_CELLS[st]:
         by = {a: [r for r in rows if r["cell"] == cell and r["arm"] == a and r["status"] == "LIVE"] for a in plan69.STAGE_ARMS[st]}
@@ -135,7 +138,11 @@ def report(plan_id, paths, out=print):
             ts = _f(t) if _num(t) else ("-" if t is None else str(t))
             verdict = 'inside' if ok else 'outside' if ok is not None else 'unread'
             if name == "B_max":
-                out(f"TOL69 {st} {cell} B_max G vs B: G={_f(d, 1)} B={_f(meds.get(('B', 'B_max')), 1)} limit=max(2,B) {verdict}")
+                bv = meds.get(('B', 'B_max'))
+                if _num(bv):
+                    out(f"TOL69 {st} {cell} B_max G vs B: G={_f(d, 1)} B={_f(bv, 1)} limit=max(2,B) {verdict}")
+                else:
+                    out(f"TOL69 {st} {cell} B_max G vs B: G={_f(d, 1)} B=- (unread; limit from 68r BASE = {BMAX_68R_BASE}) limit=max(2,{BMAX_68R_BASE}) {verdict}")
             else:
                 out(f"TOL69 {st} {cell} {name} {pair} diff={_f(d)} tol={ts} {verdict}")
     out(f"REPORT69 REPORTED-ONLY stage={st} rows={len(rows)}")

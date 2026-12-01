@@ -158,19 +158,22 @@ out = []
 rc = s.smoke69g(ledger(smoke_rows("g2"), "smoke2.log"), "g2", out.append)
 check("smoke69g (G2): a B row and a Z row on c2 pass", rc == 0, out)
 def stops_of(rows):
-    return [s_ for _, s_ in s.stop_rows(rows)]
+    return [rs for _, rs in s.stop_rows(rows)]
 
 
 orig_nogate = srow("c2-100", "CAND", stop69=["HARNESS-FAULT gate=on missing"], status="WITNESS-FAIL", void69=["VOID-WITNESS"])
 repl_ok = srow("c2-100", "CAND")
 repl_bad = srow("c2-100", "CAND", stop69=["HARNESS-FAULT gate=on missing"], status="WITNESS-FAIL", void69=["VOID-WITNESS"])
 leak_orig = srow("c2-100", "CAND", stop69=["fs_over=4"], status="WITNESS-FAIL", void69=["VOID-WITNESS"])
-check("stop_rows: fs_over > 0 is a stop on ANY row run (a voided original included); a G row without gate=on is a stop only if the slot's FINAL row (the replacement) lacks it too",
-      stops_of([leak_orig, repl_ok]) == ["fs_over=4"] and stops_of([orig_nogate, repl_ok]) == [] and stops_of([orig_nogate, repl_bad]) == ["HARNESS-FAULT gate=on missing"] and stops_of([orig_nogate]) == ["HARNESS-FAULT gate=on missing"]
-      and stops_of([srow("c2-100", "CAND")]) == [])
-lg = ledger([orig_nogate, repl_bad, srow("c8-100", "CAND", stop69=["fs_over=1"])], "ld.log")
-check("stops_line (g): one STOPS69 line with the count and the rows; a clean ledger reads count=0", s.stops_line("g", [lg]).startswith("STOPS69 count=2 rows=c2-100/CAND/s42/r1:HARNESS-FAULT") and "c8-100/CAND/s42/r1:fs_over=1" in s.stops_line("g", [lg])
-      and s.stops_line("g", [ledger([srow("c2-100", "CAND")], "ld2.log")]) == "STOPS69 count=0 rows=none")
+two = srow("c2-100", "CAND", stop69=["fs_over=2", "HARNESS-FAULT gate=on missing"], status="WITNESS-FAIL", void69=["VOID-WITNESS"])
+dnf_bad = srow("c2-100", "CAND", stop69=["HARNESS-FAULT gate=on missing"], status="LIVE", dnf=True)
+check("stop_rows: fs_over > 0 is a stop on ANY row run (a voided original, a DNF included); a gate-off G row is a stop ONLY if its slot WAS replaced and the replacement (the final row, not a DNF) lacks it too: an UNREPLACED gate-off row is an unreplaced void, not a stop; one entry per ROW",
+      stops_of([leak_orig, repl_ok]) == [["fs_over=4"]] and stops_of([orig_nogate, repl_ok]) == [] and stops_of([orig_nogate, repl_bad]) == [["HARNESS-FAULT gate=on missing"]] and stops_of([orig_nogate]) == []
+      and stops_of([srow("c2-100", "CAND")]) == [] and stops_of([orig_nogate, dnf_bad]) == [] and stops_of([two]) == [["fs_over=2"]] and stops_of([srow("c2-100", "CAND", stop69=["fs_over=2"]), repl_bad]) == [["fs_over=2"], ["HARNESS-FAULT gate=on missing"]]
+      and stops_of([orig_nogate, srow("c2-100", "CAND", stop69=["fs_over=2", "HARNESS-FAULT gate=on missing"], status="WITNESS-FAIL")]) == [["fs_over=2", "HARNESS-FAULT gate=on missing"]])
+lg = ledger([orig_nogate, repl_bad, srow("c8-100", "CAND", stop69=["fs_over=1", "HARNESS-FAULT gate=on missing"], status="LIVE")], "ld.log")
+check("stops_line (g): one STOPS69 line with the count BY ROW and the rows (two reasons listed, counted once); a clean ledger reads count=0",
+      s.stops_line("g", [lg]).startswith("STOPS69 count=2 rows=c2-100/CAND/s42/r1:HARNESS-FAULT") and "c8-100/CAND/s42/r1:fs_over=1" in s.stops_line("g", [lg]) and s.stops_line("g", [ledger([srow("c2-100", "CAND")], "ld2.log")]) == "STOPS69 count=0 rows=none")
 
 check("no block-1 stop is left in plan 69 (section 17 registers two stops only: fs_over > 0 on a G row, a G row without gate=on)",
       not hasattr(s, "block1_g") and not hasattr(s, "block1") and not hasattr(plan69, "block1_n") and "s69_score.py block1" not in bat and "BLOCK1-OK69" not in bat and "G_BLOCK1_N" not in rd("s69_score.py"))
@@ -232,6 +235,19 @@ check("replace(): a precondition void of a B row is replaceable once, a G fs_ove
       and not plan69.replaceable("LIVE", "B", "69bk"))
 check("seams: the registered design shows none; a shrunk constant is named", plan69.seams(96) == [] and plan69.seams(16) == ["G_ROWS69=16(registered 96)"])
 check("BASE is pinned to main 3906ac6f (plan69.PIN_PREFIX); the envelope refuses another BASE pin unless the stub marker is set", plan69.PIN_PREFIX["BASE"] == "3906ac6f" and "is not the registered pin" in rd("loopdiag_p69.sh") and 'plan69.py pin-prefix "$_s"' in rd("loopdiag_p69.sh"))
+pe = rd("loopdiag_p69.sh")
+check("harness faults: ledger appends go through `sudo -n tee -a` with their exit status checked (the TRUNCATED lines included); an empty stop line is ABORT-SCORE and never a stop (the `*)` branch); an aborting replacement battery / a replacements41c crash is ABORT-REPLACE (not DONE); the 900 s skip ends TRUNCATED; a fault takes precedence over the TRUNCATED return",
+      'sudo -n tee -a "$1"' in pe and "{ echo; echo" not in pe and "| ledger_append" not in pe and '*) era "ABORT-SCORE stage $name: the stop reader failed (no STOPS69 line): a harness fault, not a stop"; fault=1 ;;' in pe and "ABORT-REPLACE stage $name: replacements41c exited" in pe
+      and "the replacement battery exited $rrc: a harness fault" in pe and "for the replacement run (need 900): the voided slots stay unreplaced, the stage reads TRUNCATED" in pe and "ABORT-BATTERY stage" in pe and pe.index('[ "$fault" = 1 ] && return 1') < pe.index('[ -e "$dir/TRUNCATED" ] && return 7') and "stopk" not in pe
+      and "head -3" not in pe and "REPORT69|STOPS69" in pe)
+check("launches refuse a rehearsal run dir with FAILED-ALL or without every stage's REHEARSAL-PASS; an empty pin prefix fails closed (both prefix checks)",
+      '[ ! -e "$LD_RUN69R/FAILED-ALL" ]' in pe and 'REHEARSAL-PASS" ] || fail_all' in pe and pe.count("no registered pin prefix (fail closed)") == 2 and 'if [ -n "$_pp" ] && [ "$P69PREFIX_ON" = 1 ]' not in pe)
+bm = []
+s69_report.report("69bl", [led69([prow("B", B_max=None), prow("G", B_max=3.0)], "l5.log")], bm.append)
+bm2 = []
+s69_report.report("69bl", [led69([prow("B", B_max=None), prow("G", B_max=4.0)], "l6.log")], bm2.append)
+check("L's B max with B unread (BASE-P prints no [HOFF]): limit = max(2, 3) from 68r's stored BASE reading, printed `B=- (unread; limit from 68r BASE = 3)`; G=3 inside, G=4 outside",
+      "TOL69 l c2-100 B_max G vs B: G=3.0 B=- (unread; limit from 68r BASE = 3) limit=max(2,3) inside" in bm and "TOL69 l c2-100 B_max G vs B: G=4.0 B=- (unread; limit from 68r BASE = 3) limit=max(2,3) outside" in bm2, (bm[-2:], bm2[-2:]))
 check("the engine-freeze check is documented as an operator step on the host in loopdiag_p69.sh", "git diff 3906ac6f main -- raptorpath/" in rd("loopdiag_p69.sh") and "Operator steps on the HOST" in rd("loopdiag_p69.sh"))
 pe = rd("loopdiag_p69.sh")
 check("rehearsal binding: a rehearsal refuses LD_BIN_PREBUILT_* (ABORT-SEAT); AMENDMENT69.txt is a run_all SENTINEL (a stale one cannot survive); a launch takes the seat shas from AMENDMENT69.txt's BINSHA lines, requires them equal to BINSHA.txt's and the commit= to carry the registered prefix (BASE-P included); LD_TEST_SEAMS=1 disabling the prefix checks is logged",
@@ -250,7 +266,7 @@ check("smoke (69b) fails when a smoke row carries a stop reading, passes without
       and s.smoke("69bk", led69([dict(prow(a), stop69=[], problems=[]) for a in ("B", "G", "R4")], "sk2.log"), lambda x: None) == 0)
 check("a stop is a LABEL, not a halt: the battery has no stopg / stopp call and no LD-BATTERY-STOPPED, the envelope has no rc-6 stage abort or FAILED-<stage> for a stop, records STOPS69 (count + rows) in the ledger after the replacement run and marks STOP / STOPPED-ALL; a dying scorer is ABORT-SCORE (a harness fault)",
       "s69_score.py stopg" not in bat and "s69_score.py stopp" not in bat and "LD-BATTERY-STOPPED" not in bat and "LD-BATTERY-STOPPED" not in rd("loopdiag_p69.sh") and "return 6" not in rd("loopdiag_p69.sh") and 'stopped=1' not in rd("loopdiag_p69.sh")
-      and 'python3 ./s69_score.py stops g "$dir/ld.log" "$dir/repl.log"' in rd("loopdiag_p69.sh") and 'echo "$stopsl" >> "$dir/ld.log"' in rd("loopdiag_p69.sh") and "STOPPED-ALL" in rd("loopdiag_p69.sh") and "ABORT-SCORE" in rd("loopdiag_p69.sh")
+      and 'python3 ./s69_score.py stops g "$dir/ld.log" "$dir/repl.log"' in rd("loopdiag_p69.sh") and 'ledger_append "$dir/ld.log" "$stopsl"' in rd("loopdiag_p69.sh") and "STOPPED-ALL" in rd("loopdiag_p69.sh") and "ABORT-SCORE" in rd("loopdiag_p69.sh")
       and "grep -aq 'LD-BATTERY-DONE'" in rd("loopdiag_p69.sh"))
 check("RWM_BBR_PROBERTT_ROUNDS is in the battery's env -u scrub list and its header line", "-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in bat and "RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS" in bat)
 check("launches need LD_RUN69R and compare every seat's sha with its seat= line there; the pin prefixes of CAND (0522c480) and BASE-P (5bb8c147) are registered",

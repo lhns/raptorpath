@@ -863,7 +863,7 @@ def gen68(cli, srv, drv, nbytes, fam, hint, base, hoff=True, cum=False):
 
 # ── plan 69 (s69_score): the hand-off gate, step 2. The seat is read from RWM_BIN (.../bin-<SEAT>/raptorpath): BASE and BASEP print no [HOFF]; CAND rows (G, R4, Z) print one per tick, gate=on only under RWM_HOFF_GATE=1. The controller echo follows
 # RWM_QUIC_CC (bbr_rs: burst-robust BBR + [QCC]; unset: quinn's BBR, no [QCC]). STUB_BAD69 (comma list of defect[@arm]): nogate (the G rows print gate=off), noecho (G rows echo quinn's BBR), inert (hand_bind 0 on G),
-# fsover (fs_over=3 on G), norepair (cod 0 on every row), gateonz (the Z rows print gate=on), nullcpu (no CPU line: a null clause field), nogateonce (the first G row of a stage prints gate=off, its replacement gate=on). ──
+# fsover (fs_over=3 on G), norepair (cod 0 on every row), gateonz (the Z rows print gate=on), nullcpu (no CPU line: a null clause field), nogateonce (the first G row of a stage prints gate=off, its replacement gate=on), nogatekey (every invocation of the first G row's seed / cell key lacks gate=on). ──
 def bad69():
     return set(x.split("@")[0] for x in os.environ.get("STUB_BAD69", "").split(",") if x)
 
@@ -879,6 +879,13 @@ def add69(rl, seat, fam, paced=False):
     if seat != "CAND":
         return rl
     gate = os.environ.get("RWM_HOFF_GATE") == "1" and "nogate" not in bad
+    if gate and "nogatekey" in bad:      # every invocation of the FIRST G row's key (seed, cell): its replacement lacks gate=on too (a stop, section 17.4)
+        marker = os.path.join(TMP, "nogatekey-%s-%s" % (os.environ.get("LD_PLAN", ""), os.environ.get("LD_WITNESS69", "")))
+        key = "%s/%s" % (os.environ.get("SEED", ""), fam)
+        if not os.path.exists(marker):
+            open(marker, "w").write(key)
+        if open(marker).read() == key:
+            gate = False
     if gate and "nogateonce" in bad:      # only the FIRST G row of the stage prints gate=off (its replacement is right: a void, not a stop)
         marker = os.path.join(TMP, "nogateonce-%s-%s" % (os.environ.get("LD_PLAN", ""), os.environ.get("LD_WITNESS69", "")))
         if not os.path.exists(marker):
