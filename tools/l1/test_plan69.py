@@ -235,7 +235,7 @@ check("BASE is pinned to main 3906ac6f (plan69.PIN_PREFIX); the envelope refuses
 check("the engine-freeze check is documented as an operator step on the host in loopdiag_p69.sh", "git diff 3906ac6f main -- raptorpath/" in rd("loopdiag_p69.sh") and "Operator steps on the HOST" in rd("loopdiag_p69.sh"))
 pe = rd("loopdiag_p69.sh")
 check("rehearsal binding: a rehearsal refuses LD_BIN_PREBUILT_* (ABORT-SEAT); AMENDMENT69.txt is a run_all SENTINEL (a stale one cannot survive); a launch takes the seat shas from AMENDMENT69.txt's BINSHA lines, requires them equal to BINSHA.txt's and the commit= to carry the registered prefix (BASE-P included); LD_TEST_SEAMS=1 disabling the prefix checks is logged",
-      "the rehearsal BUILDS every seat" in pe and 'SENTINELS="AMENDMENT69.txt' in ra and 'grep -a "^BINSHA $_s " "$LD_RUN69R/AMENDMENT69.txt"' in pe and "AMENDMENT69.txt says" in pe and "does not carry the registered prefix" in pe
+      "the rehearsal BUILDS every seat" in pe and 'AMENDMENT69.txt STOPPED-ALL"' in ra and 'SENTINELS="DONE-ALL FAILED-ALL TRUNCATED-ALL' in ra and 'grep -a "^BINSHA $_s " "$LD_RUN69R/AMENDMENT69.txt"' in pe and "AMENDMENT69.txt says" in pe and "does not carry the registered prefix" in pe
       and "the registered commit-pin prefix checks are DISABLED" in pe and "LD_PIN_PREFIX_CHECK" in pe and plan69.PIN_PREFIX["BASEP"] == "5bb8c147")
 check("the new files are in the crlf guards of run_all and the battery", all(f in ra and f in bat for f in ("plan69.py", "s69_score.py", "s69_report.py", "test_plan69.py")))
 # ── the review's items ──
