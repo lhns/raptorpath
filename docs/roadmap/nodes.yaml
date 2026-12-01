@@ -10473,7 +10473,7 @@ nodes:
   title: Why the tests missed the formula defects
   track: meas
   kind: research
-  state: blocked
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -10485,12 +10485,12 @@ nodes:
   lane: no-cargo
   queue_order: null
   order_reason: ''
-  start: ''
+  start: '2026-12-01'
   end: ''
   folded: []
   overview: false
   plain: 'Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later.'
-  notes: 'Owner, 2026-12-01: ''i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier''. Inputs: the nine group reports and their reviews (scratchpad ledger-plan), today''s in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap.'
+  notes: 'Owner, 2026-12-01: ''i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier''. Inputs: the nine group reports and their reviews (scratchpad ledger-plan), today''s in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap. 2026-12-01 started: Fable planning the review (scratchpad validation-review/plan.md), then an independent review of the plan.'
 - id: model-fix-srtt-sample-gain
   title: Smoothed round trip that actually smooths
   track: model
@@ -10891,7 +10891,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Derive or plan every law in the formula ledger that does not read OK, each with how its correctness is verified: a test failing on today''s code, anchor values, continuity through presets, a bind gauge per clamp, an execution witness.'
-  notes: '2026-12-01: 74 of 87 rows are not OK. Wave 1 out (scratchpad ledger-plan: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py.'
+  notes: '2026-12-01: 74 of 87 rows are not OK. Wave 1 out (scratchpad ledger-plan: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py. 2026-12-01 wave complete: all nine groups derived, independently reviewed (each reviewer reproduced numbers) and revised; files in scratchpad ledger-plan (clocks, inputs, F, R, S, C, K, M, G). Most rows are PLAN with a concrete next step and verification; first drafts carried material errors in every group (LESSONS.md). Ledger corrections go through model-ledger-corrections.'
 - id: cc-fix-bbrrs-loaded-floor
   title: Our BBR's window covers the loaded loop time
   track: cc

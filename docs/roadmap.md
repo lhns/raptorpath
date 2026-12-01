@@ -459,7 +459,7 @@ flowchart TB
 | Cumulative progress benchmark | ○ next | One measurement of the current system against the early-July version, showing how much each result has improved since. |
 | Readouts for the last hand-set numbers | ⛔ blocked | Adding readouts or derivations for the last hand-set numbers, so none hides inside a formula. |
 | Owner call: stop, consolidate two-path results | ✔ done · n/a | The owner stopped the chase for aggregating two unequal paths and asked for the results to be consolidated into one verdict. |
-| Why the tests missed the formula defects | ⛔ blocked | Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later. |
+| Why the tests missed the formula defects | ▶ in progress | Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later. |
 | Measure the price of disorder ω on a TCP-in-tunnel test | ⛔ blocked | Force late, out-of-order deliveries in the tunnel and measure what each one costs an inner TCP flow, so the receiver's ordering hold has a measured price instead of a guess. Runs after VM batch 1. 2026-11-22: the measurement harness is being built on branch omega-harness (new files only, stub-run tested, no VM contact), so it is ready when the VM is free during the sender build. |
 | Comparison with QUIC, MPTCP and TCP | ○ next | Measure our tunnel against QUIC, MPTCP and plain TCP on the same tests, as the owner asked. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
@@ -602,6 +602,7 @@ flowchart TB
 - `model-three-knobs`: Three application knobs (lifetime T, delay price, order hold H)
 - `model-fix-drain-backlog`: One wait law across the overload edge
 - `model-fix-clocks`: Honest clocks for every law
+- `meas-validation-gap-review`: Why the tests missed the formula defects
 - `model-ledger-derivation-wave`: Derive every open ledger law
 - `model-viz-three-knobs`: The interactive simulator on the three-knob model
 
@@ -1309,7 +1310,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 3 next, 2 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (12 done, 6 in progress, 5 next, 6 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (23 done, 1 in progress, 4 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 70 nodes (55 done, 1 in progress, 8 next, 5 blocked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 70 nodes (55 done, 2 in progress, 8 next, 4 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 67 nodes (33 done, 16 in progress, 7 next, 5 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 30 nodes (22 done, 5 in progress, 2 next, 1 blocked)
