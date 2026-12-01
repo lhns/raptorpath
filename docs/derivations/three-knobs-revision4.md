@@ -4388,3 +4388,35 @@ The median form is the only one that flips the sign.
 2. **The overlap with §8(b).** §8(b) was rejected partly for dropping CL-long's post-outage backlog. This rule does that too, at a finite T and a high δ, on purpose. Whether that is now wanted is a scoring question, and U_N answers it only if U_N is accepted as the objective.
 3. **The step at x̂ → 1.** As x̂ → 1⁻, t_c → ∞ and the rule sheds at any finite T, while the overload law just above 1 holds until its onset under Gott's forecast. One persistence forecast has to cover both sides, a choice of the Q24 kind. Until then the rule has a step in state at x̂ = 1.
 4. **The certain drain.** x̂ is taken to hold for t_c. A drain whose input rises again is not priced.
+
+#### 15.16.10 Result of 15.16.8 (2026-12-01; post-data, `tools/toy/results-q34.md` IDENT2 and FRESH2; the registration above is unchanged)
+
+**IDENT2 passed.** At seed 30, every mean-ln ΔU equals results-q34.md FRESH, and every B″ ΔU_N equals the review's arrays.
+
+**FRESH2 (seeds 40, 41, 42), the build minus the no-queue arm:**
+
+| cell | ΔU_N per seed | band | ΔU\*_N per seed | band | word (ΔU\*_N; ΔU_N the same) |
+|---|---|---|---|---|---|
+| δ 50, T 2 | −85.98 / −85.74 / −88.58 | in | −89.21 / −89.03 / −91.82 | in | **worse** |
+| δ 50, T 0.4 | −10.66 / −10.34 / −10.97 | in | −13.89 / −13.63 / −14.20 | in | **worse** |
+| δ 20, T 2 | −34.35 / −34.95 / −35.34 | in | −35.69 / −36.29 / −36.66 | in | **worse** |
+| δ 20, T 0.4 | −4.27 / −4.22 / −4.33 | in | −5.60 / −5.55 / −5.65 | in | **worse** |
+
+**Falsifiers.**
+- **1 did not fire.** Every word is "worse".
+- **2 did not fire.** Every value is in its band.
+- **3 did not fire.** Δm_ss is −0.059 to −0.068 in both windows, at every seed and cell.
+- **5 did not fire.** B″, R7′ and R8 are identical in every scored number and every gauge at every seed.
+- **The engine-queue arm** equals the no-queue arm exactly.
+
+**Falsifier 4, the witness, fired on one gauge at T = 0.4.**
+- The registered x̂-peak band was [0.85, 1.05]. The T = 0.4 rows read 0.816–0.824, at every seed and δ. The band was taken from the T = 2 drain, whose backlog is longer.
+- So the six T = 0.4 build rows are void as a test of "the wait limit does not act".
+- The gauges that show whether it acts all read nothing at every row, T = 2 and T = 0.4 alike: `ov_frac` 0, `tov_max` 0, `y_max` 0, `onset_t` none, `n_cap_lt_c` 0, `w_min_over_c` 1.000. On these seeds the overload clock never started.
+- At T = 2 the x̂ peak is 0.92–0.96, inside its band. The dequeue expiries are 0 at T = 2, and 375–384 at T = 0.4: those are §13.2's lifetime expiries during the outage.
+
+**What it says.** Scored over every unit handed over, with losses charged at T and the receiver's steady offset removed, the three-knob builds lose to the old design in this drain at δ = 50 and δ = 20, at T = 2 and at T = 0.4.
+- The wait limit does not act there.
+- The outage's backlog is kept at whatever size T allows.
+- Under U_N each of its units costs more delay than its delivery is worth, from about δ = 0.04 (T = 2) or 0.06 (T = 0.4) upward. That estimate is from seed 30, not tested here.
+- Whether U_N is the objective, and whether a drain rule like 15.16.9 is wanted, is left open.
