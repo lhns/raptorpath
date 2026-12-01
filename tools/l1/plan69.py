@@ -83,9 +83,9 @@ GUARD_CELLS = ("c1s-400", "c1d-400", C2, C8)
 
 # registered worst cases (section 17.2): the seconds the session needs before LD_HARD. 69a: LD_HARD = launch + 3 h; 69b: launch + 4 h. COMPUTED_S is the section's own arithmetic (builds, tests, smoke, rows x measured
 # duration, replacement runs), kept beside the registered figure so a test asserts computed <= registered <= the hard offset; the rehearsal figures are this file's (section 17.2 is silent): builds + tools tests + the smoke.
-BUDGET_S = {"69a": 10000, "69b": 12600, "69a-rehearsal": 3600, "69b-rehearsal": 2400}
-COMPUTED_S = {"69a": 2 * 600 + 480 + 300 + 2 * (52 * 60 + 600),        # two builds 20 min, tools tests 8, smoke 5, G1 and G2 52 min each, one replacement run (<= 4 slots, 10 min) per stage = 9 420 s
-              "69b": 600 + 480 + 36 * 65 + 36 * 65 + 36 * 30 + 24 * 75}   # BASE-P build 10 min, tests 8, K / A 36 x 65 s, RT 36 x 30 s, L and P 24 x 75 s = 8 640 s (about 2.4 h; the replacement runs sit in the registered margin)
+BUDGET_S = {"69a": 10000, "69b": 12600, "69a-rehearsal": 4500, "69b-rehearsal": 4500}      # the rehearsal builds three seats (about 30 min), runs the tools tests (8 min) and every smoke; it is the same session for both tokens
+COMPUTED_S = {"69a": 2 * (52 * 60 + 600) + 260,      # G1 and G2 52 min each, one replacement run (<= 4 slots, 10 min) per stage, installs and parser about 260 s: 7 700 s. Nothing is built (the rehearsal built), the tools tests are reused
+              "69b": 260 + 2 * 36 * 65 + 36 * 30 + 24 * 75}   # installs 260 s, K and A 36 x 65 s, RT 36 x 30 s, L and P 24 x 75 s = 7 820 s (the replacement runs sit in the registered margin)
 HARD_OFFSET_S = {"69a": 3 * 3600, "69b": 4 * 3600}
 MIN_STAGE_S = 1800        # plan 67's truncation rule: a stage with less than this left before LD_HARD is not started
 MIN_REPL_S = 900          # a replacement run with less than this left is not started

@@ -58,8 +58,8 @@ check("the stage order: 69a = G1 then G2, 69b = K, A, RT, L, P; the seats of 69b
 check("the echo constants equal bbr48_score's", (s.STOCK_ECHO, s.BRS_ECHO) == (b48.STOCK_ECHO, b48.BRS_ECHO))
 
 # ── budgets (section 17.2) ──
-check("budgets: 69a 10 000 s under LD_HARD = launch + 3 h, 69b 12 600 s under + 4 h, and each covers its own arithmetic (computed 9 420 s / 8 640 s)",
-      plan69.BUDGET_S["69a"] == 10000 and plan69.BUDGET_S["69b"] == 12600 and plan69.COMPUTED_S == {"69a": 9420, "69b": 8640}
+check("budgets: 69a 10 000 s under LD_HARD = launch + 3 h, 69b 12 600 s under + 4 h, and each covers its own arithmetic (computed 7 700 s / 7 820 s, no build)",
+      plan69.BUDGET_S["69a"] == 10000 and plan69.BUDGET_S["69b"] == 12600 and plan69.COMPUTED_S == {"69a": 7700, "69b": 7820}
       and all(plan69.COMPUTED_S[k] <= plan69.BUDGET_S[k] <= plan69.HARD_OFFSET_S[k] for k in ("69a", "69b")) and plan69.HARD_OFFSET_S == {"69a": 10800, "69b": 14400} and plan69.MIN_STAGE_S == 1800)
 ra = rd("loopdiag_run_all.sh")
 check("run_all refuses a launch with less than plan69.py budget left (ABORT-BUDGET, nothing run), the rehearsal with its own figure",

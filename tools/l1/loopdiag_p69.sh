@@ -3,20 +3,27 @@
 # SOURCED by loopdiag_run_all.sh (P69=1) after the locks, the launch precondition, the budget guard, the tools gates and the definitions of run_suites / reuse_prior_tools; it never returns (every path exits).
 # Modelled on loopdiag_p67.sh (per-seat variables LD_BIN_<SEAT> / LD_SHA_<SEAT>), without its S2 family, tunnel stage, suite-reuse manifests and tools-diff witness (no seat has its own tools tree: BASE-P differs from main in raptorpath/src only).
 #
-#   LD_PLAN=69a   stages G1 (B against G) then G2 (B against Z): plan 41d twice (LD_WITNESS69 = g1 | g2), the BASE seat on the BASE arm and the CAND seat on the CAND arm (G1: bbr_rs + the gate; G2: no arm env). Seats BASE, CAND: BUILT here
-#                 (builds are in the registered budget) unless LD_BIN_PREBUILT_<SEAT> is given.
-#   LD_PLAN=69b   stages K, A, RT, L, P (reported only). BASE and CAND are 69a's binaries: LD_BIN_PREBUILT_<SEAT> + LD_BIN_SHA_<SEAT> required (ABORT-BUILD otherwise, 69b never builds them) and equal to the shas in 69a's BINSHA.txt
-#                 (LD_RUN69A = 69a's run dir; a launch needs it and its two guard ledgers complete: ABORT-ORDER). BASE-P is built here (or LD_BIN_PREBUILT_BASEP + its pin).
-#   LD_REHEARSE=1 builds / installs the seats, runs the tools tests and the smoke of every stage (69a: a B row and a G row on each of c1s, c1d, c2, c8, then a B row and a Z row on c2; every witness read, the 22 clause fields non-null), no battery;
-#                 it RECORDS the binary shas ($RUN/BINSHA.txt, AMENDMENT69.txt); a launch checks them (LD_BIN_SHA_<SEAT>, required).
+#   LD_PLAN=69a   LAUNCH: stages G1 (B against G) then G2 (B against Z): plan 41d twice (LD_WITNESS69 = g1 | g2), the BASE seat on the BASE arm and the CAND seat on the CAND arm (G1: bbr_rs + the gate; G2: no arm env).
+#                 Seats BASE, CAND: INSTALLED from the rehearsal's saved binaries (LD_BIN_PREBUILT_<SEAT> + LD_BIN_SHA_<SEAT>), nothing is built. No smoke of its own (the rehearsal is the smoke).
+#   LD_PLAN=69b   LAUNCH: stages K, A, RT, L, P (reported only). BASE, CAND and BASE-P are installed the same way; BASE and CAND must equal 69a's shas (LD_RUN69A = 69a's run dir; a launch needs it and its two guard
+#                 ledgers complete: ABORT-ORDER).
+#   LD_REHEARSE=1 (either token) BUILDS BASE, CAND and BASE-P, records the shas ($RUN/BINSHA.txt, AMENDMENT69.txt), saves the binaries ($RUN/bins69), runs the tools tests and the smoke of every stage of both sessions (69a: a B row and a G row on each of c1s, c1d, c2, c8,
+#                 then a B row and a Z row on c2; every witness read, the 22 clause fields non-null), no battery.
 # Pins: a BUILT seat needs LD_PIN_<SEAT> (its commit, equal to $ROOT/seats/<tree>/COMMIT, ABORT-SEAT). Abort classes: ABORT-SEAT, ABORT-BUILD, ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET, ABORT-ORDER, ABORT-SEAM.
 # Test seams (LD_HARD_MIN_S, LD_ROW_BYTES, LD_BLOCK_ROW_S and the fast-mode constants of plan69.py / G_ROWS69): loopdiag_run_all.sh aborts ABORT-SEAM before the locks unless LD_TEST_SEAMS=1 (the stub marker).
 # Truncation rules are plan 67's: a stage with under 1800 s left is not started (ABORT-BUDGET, rc 8), a cut stage is scored at the n it reached and reads no PASS (TRUNCATED, rc 7), a replacement run needs 900 s.
 
 G_ROWS69=96     # stage G1 / G2's registered design (test_stubrun's fast mode shrinks it)
+# Section 17.2 (67g's pattern): the REHEARSAL (LD_REHEARSE=1, either token) builds BASE, CAND and BASE-P, records their shas and saves the binaries ($RUN/bins69) and smokes every stage of both sessions; 69a and 69b only INSTALL the saved
+# binaries against their pins (LD_BIN_PREBUILT_<SEAT> + LD_BIN_SHA_<SEAT>) and build nothing; the tools tests are reused (LD_PRIOR_TOOLS) when tools/l1 is byte-identical.
 P69SESSION="$PLAN"
-P69STAGES=($(python3 ./plan69.py stages "$P69SESSION"))
-P69NEED=($(python3 -c "import plan69; print(*plan69.SESSION_SEATS['$P69SESSION'])"))
+if [ "$REHEARSE" = 1 ]; then
+  P69STAGES=($(python3 ./plan69.py stages 69a) $(python3 ./plan69.py stages 69b))
+  P69NEED=(BASE CAND BASEP)
+else
+  P69STAGES=($(python3 ./plan69.py stages "$P69SESSION"))
+  P69NEED=($(python3 -c "import plan69; print(*plan69.SESSION_SEATS['$P69SESSION'])"))
+fi
 era "LD-ALL plan $PLAN seats: ${P69NEED[*]} stages: ${P69STAGES[*]}"
 
 # ── 0. session order (section 17.4): 69b runs only after 69a's ledger is complete, whatever its label; its BASE / CAND binaries are 69a's by sha ──
@@ -41,8 +48,8 @@ for _s in "${P69NEED[@]}"; do
   P69TREE[$_s]="$(python3 -c "import plan69; print(plan69.SEATS['$_s']['tree'])")"
   _pre="LD_BIN_PREBUILT_$_s"
   if [ -n "${!_pre:-}" ]; then P69PRE[$_s]=1; else P69PRE[$_s]=0; fi
-  if [ "$PLAN" = "69b" ] && [ "$_s" != "BASEP" ] && [ "${P69PRE[$_s]}" != 1 ]; then
-    fail_all "ABORT-BUILD plan 69b never builds $_s (69a's binary by sha): $_pre and LD_BIN_SHA_$_s are required; NOTHING WAS RUN"
+  if [ "$REHEARSE" != 1 ] && [ "${P69PRE[$_s]}" != 1 ]; then
+    fail_all "ABORT-BUILD plan $PLAN launches never build (the rehearsal built and saved $_s): $_pre and LD_BIN_SHA_$_s are required; NOTHING WAS RUN"
   fi
   _penv="$(python3 ./plan69.py pin "$_s")"
   _pv="${!_penv:-}"

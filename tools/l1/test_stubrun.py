@@ -3787,14 +3787,13 @@ def case69(plan, path):
         sb = make69(root, plan, path)
         extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMIT69["BASE"], "LD_PIN_CAND": COMMIT69["CAND"], "LD_PIN_BASEP": COMMIT69["BASEP"], "LD_TEST_SEAMS": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log"}
         rehearse = path.startswith("rehearse") or path in ("smoke-null", "g-smoke-null")
-        if plan == "69a":
-            if not rehearse:
-                extra.update({"LD_BIN_SHA_BASE": sha69("BASE", path), "LD_BIN_SHA_CAND": sha69("CAND", path)})
-        else:
-            extra.update({"LD_BIN_PREBUILT_BASE": px(os.path.join(sb["logs"], "prebuilt-BASE")), "LD_BIN_PREBUILT_CAND": px(os.path.join(sb["logs"], "prebuilt-CAND")),
-                          "LD_BIN_SHA_BASE": sha69("BASE"), "LD_BIN_SHA_CAND": sha69("CAND")})
-            if not rehearse:
-                extra.update({"LD_BIN_SHA_BASEP": sha69("BASEP"), "LD_RUN69A": px(fake_run69a(root, complete=(path != "order-incomplete"), bad_sha=(path == "order-sha-mismatch")))})
+        if not rehearse:      # a LAUNCH installs the rehearsal's saved binaries (prebuilt + sha) and builds nothing (section 17.2, 67g's pattern)
+            seats_ = ("BASE", "CAND") if plan == "69a" else ("BASE", "CAND", "BASEP")
+            for s_ in seats_:
+                extra["LD_BIN_PREBUILT_" + s_] = px(os.path.join(sb["logs"], "prebuilt-" + s_))
+                extra["LD_BIN_SHA_" + s_] = sha69(s_, path)
+            if plan == "69b":
+                extra["LD_RUN69A"] = px(fake_run69a(root, complete=(path != "order-incomplete"), bad_sha=(path == "order-sha-mismatch")))
         bad = {"nogate": "nogate", "noecho": "noecho", "inert": "inert", "fsover": "fsover", "norepair": "norepair", "gateonz": "gateonz", "smoke-null": "nullcpu", "g-smoke-null": "nullcpu"}
         if path in bad:
             extra["STUB_BAD69"] = bad[path]
@@ -3803,7 +3802,7 @@ def case69(plan, path):
         if path == "seam-without-marker":
             extra.pop("LD_TEST_SEAMS")
         if path == "pin-missing":
-            extra.pop("LD_PIN_CAND")
+            extra.pop("LD_PIN_BASE")
         if path == "order-missing":
             extra.pop("LD_RUN69A", None)
         if path == "base-not-prebuilt":
@@ -3823,7 +3822,7 @@ def case69(plan, path):
         builds = [c for c in cargo if "|build " in c]
         tests = [c for c in cargo if "|test " in c]
         calls = drv69(sb)
-        stages = plan69.stages(plan)
+        stages = plan69.stages("69a") + plan69.stages("69b") if rehearse else plan69.stages(plan)      # the rehearsal smokes every stage of both sessions
 
         def ledger(st, name="ld.log"):
             return led56(os.path.join(run_dir, st), name)
@@ -3840,13 +3839,13 @@ def case69(plan, path):
         if path == "seam-without-marker":
             return refused("ABORT-SEAM plan %s" % plan, 3)
         if path == "pin-missing":
-            return refused("ABORT-SEAT plan 69 seat CAND: LD_PIN_CAND is unset", 5)
+            return refused("ABORT-SEAT plan 69 seat BASE: LD_PIN_BASE is unset", 5)
         if path == "order-missing":
             return refused("ABORT-ORDER plan 69b needs LD_RUN69A", 5)
         if path in ("order-incomplete", "order-sha-mismatch"):
             return refused("ABORT-ORDER plan 69b" + (": 69a's ledger" if path == "order-incomplete" else " seat CAND"), 5, builds_n=0)
         if path == "base-not-prebuilt":
-            return refused("ABORT-BUILD plan 69b never builds BASE", 5)
+            return refused("ABORT-BUILD plan %s launches never build" % plan, 5)
         if path in ("seat-base-has-gate", "seat-cand-no-hoff"):
             want = "plan 69 seat BASE: the binary carries 'RWM_HOFF_GATE'" if path == "seat-base-has-gate" else "plan 69 seat CAND: the binary has no '[HOFF] t=' string"
             check(f"{tag}: a seat binary that is not the registered build is ABORT-SEAT before any row ({want})", rc == 5 and failed and want in e and rows == [] and calls == [], (rc, tail(e, 5)))
@@ -3884,32 +3883,34 @@ def case69(plan, path):
             EXECUTED.add((plan, path))
             return
         check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
-        if plan == "69a":
-            check(f"{tag}: both seats built (2 builds, no engine suite: the tools tests only), the pins {'recorded' if rehearse else 'checked'}, every seat's binary in BINSHA.txt",
-                  len(builds) == 2 and tests == [] and all(sha69(s_) in open(os.path.join(run_dir, "BINSHA.txt")).read() for s_ in ("BASE", "CAND")), (builds, tail(e, 8)))
-        else:
-            check(f"{tag}: BASE and CAND prebuilt (69a's, by sha), only BASE-P built, no engine suite", len(builds) == 1 and tests == [] and sha69("BASEP") in open(os.path.join(run_dir, "BINSHA.txt")).read()
-                  and sha69("BASE") in open(os.path.join(run_dir, "BINSHA.txt")).read(), (builds, tail(e, 8)))
+        bs_ = open(os.path.join(run_dir, "BINSHA.txt")).read()
         if rehearse:
-            if plan == "69a":
+            check(f"{tag}: the rehearsal BUILDS BASE, CAND and BASE-P (3 builds, no engine suite: the tools tests only), records their shas and saves the binaries (bins69)",
+                  len(builds) == 3 and tests == [] and all(sha69(s_) in bs_ and os.path.exists(os.path.join(run_dir, "bins69", s_ + "-raptorpath")) for s_ in plan69.SEAT_ORDER), (builds, tail(e, 8)))
+        else:
+            check(f"{tag}: a launch installs the saved binaries against their pins and builds NOTHING (no cargo build, no engine suite)",
+                  builds == [] and tests == [] and all(sha69(s_) in bs_ for s_ in plan69.SESSION_SEATS[plan]), (builds, tail(e, 8)))
+        if rehearse:
+            if True:      # the 69a stages' smoke (the first 10 driver calls)
                 smk = plan69.g_table("g1", True) + plan69.g_table("g2", True)
                 n_rows = len(smk)
+                n_b = sum(len(plan69.smoke_table(st)) for st in plan69.stages("69b"))
                 check(f"{tag}: the rehearsal ran a BASE row and a CAND row on each of c1s, c1d, c2, c8 (G1, G on the CAND seat with bbr_rs and the gate) and a BASE and a CAND row on c2 (G2: Z, no arm env), no battery, every smoke check SMOKE-PASS with all 22 clause fields non-null",
-                      len(rows) == n_rows and all("SMOKE-PASS" in smoke_text(os.path.join(run_dir, st)) for st in stages) and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in stages)
+                      len(rows) == n_rows + n_b and all("SMOKE-PASS" in smoke_text(os.path.join(run_dir, st)) for st in stages) and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in stages)
                       and [c[-3:] for c in calls[:8]] == [["qcc=unset", "hoff=unset", "bindir=bin-BASE"], ["qcc=bbr_rs", "hoff=1", "bindir=bin-CAND"]] * 4
-                      and [c[-3:] for c in calls[8:]] == [["qcc=unset", "hoff=unset", "bindir=bin-BASE"], ["qcc=unset", "hoff=unset", "bindir=bin-CAND"]], (len(rows), calls[:3], calls[8:]))
+                      and [c[-3:] for c in calls[8:10]] == [["qcc=unset", "hoff=unset", "bindir=bin-BASE"], ["qcc=unset", "hoff=unset", "bindir=bin-CAND"]], (len(rows), calls[:3], calls[8:]))
                 led = ledger("g1", "smoke.log") + ledger("g2", "smoke.log")
                 import s69_score
                 check(f"{tag}: every smoke row is LIVE, carries its witness readings (gate=on only on the G rows, no [QCC] block on Z) and none of the cell's clause fields is null (22 over the four cells in G1)",
                       len(led) == n_rows and all(r["status"] == "LIVE" and r.get("w69") and not r["void69"] and not s69_score.null_clause_fields(r) for r in led)
                       and {tuple(r["w69"]["gates"]) for r in ledger("g1", "smoke.log") if r["arm"] == "CAND"} == {("on",)} and {tuple(r["w69"]["gates"]) for r in led if r["arm"] == "BASE"} == {()}
                       and all(not r["w69"]["qcc_block"] for r in ledger("g2", "smoke.log")), [(r["cell"], r["arm"], r["status"], r["problems"]) for r in led if r["status"] != "LIVE"])
-            else:
-                smk = [(st, plan69.smoke_table(st)) for st in stages]
+            if True:      # the 69b stages' smoke (the driver calls after the first 10)
+                smk = [(st, plan69.smoke_table(st)) for st in plan69.stages("69b")]
                 check(f"{tag}: the rehearsal ran the smoke of every stage (one row per arm: K B/G/R4, A and RT B/G/Z, L and P B/G with B on BASE-P) on its seat with its own env, no battery, every smoke SMOKE-PASS",
-                      len(rows) == sum(len(t) for _, t in smk) and all("SMOKE-PASS" in smoke_text(os.path.join(run_dir, st)) for st in stages) and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in stages)
-                      and [c[-1] for c in calls] == ["bindir=bin-%s" % plan69.seat_of(plan69.STAGE_PLAN[st], a) for st, t in smk for _, _, a, _, _ in t]
-                      and [c[-2] for c in calls] == ["hoff=1" if a == "G" else "hoff=unset" for st, t in smk for _, _, a, _, _ in t], (len(rows), calls[:6]))
+                      len(rows) == 10 + sum(len(t) for _, t in smk) and all("SMOKE-PASS" in smoke_text(os.path.join(run_dir, st)) for st in stages) and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in stages)
+                      and [c[-1] for c in calls[10:]] == ["bindir=bin-%s" % plan69.seat_of(plan69.STAGE_PLAN[st], a) for st, t in smk for _, _, a, _, _ in t]
+                      and [c[-2] for c in calls[10:]] == ["hoff=1" if a == "G" else "hoff=unset" for st, t in smk for _, _, a, _, _ in t], (len(rows), calls[:6]))
             EXECUTED.add((plan, path))
             return
         # ── a launch ──
