@@ -964,11 +964,6 @@ impl BbrRs {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn m_ld_diag(&self) -> u64 {
-        self.rs.m_ld.as_micros() as u64
-    }
-
     /// a_linux: Linux v6.6 `bbr_update_ack_aggregation`, once per ACK event
     /// (there is no per-ACK granularity here). The epoch reset falls through:
     /// the event's bytes are counted into the fresh epoch. Not modelled: the

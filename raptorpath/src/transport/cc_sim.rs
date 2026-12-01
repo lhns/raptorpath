@@ -1748,7 +1748,6 @@ struct GpRun {
     seed: u64,
     goodput: f64,
     util: f64,
-    min_fill: f64,
     eps: Vec<EpStat>,
     tail_drops: u64,
     ev: EvDiag,
@@ -1778,7 +1777,6 @@ fn gp_run(name: &str, cc: Cc, rev: Rev, loss: bool, seed: u64, secs: u64) -> GpR
         r.ge_drops,
         r.tail_drops
     );
-    let mut min_fill = f64::MAX;
     let mut eps = Vec::new();
     for (a, b) in gp_epochs(&r, cc, end) {
         let sp = (b - a).as_secs_f64();
@@ -1786,7 +1784,6 @@ fn gp_run(name: &str, cc: Cc, rev: Rev, loss: bool, seed: u64, secs: u64) -> GpR
         let (pb, wb) = rx_at(&r, b);
         let fill = (pb - pa) as f64 / (c2_rate() * sp);
         let ut = (wb - wa) as f64 / (c2_rate() * sp);
-        min_fill = min_fill.min(fill);
         let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t < b).collect();
         let n = ss.len().max(1) as f64;
         let mut ow: Vec<f64> = r.owd.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_secs_f64() * 1e3).collect();
@@ -1834,7 +1831,7 @@ fn gp_run(name: &str, cc: Cc, rev: Rev, loss: bool, seed: u64, secs: u64) -> GpR
         ev.rounds, ev.restarts, ev.now_ne
     );
     println!("{out}");
-    GpRun { name: name.to_string(), loss, seed, goodput, util, min_fill, eps, tail_drops: r.tail_drops, ev }
+    GpRun { name: name.to_string(), loss, seed, goodput, util, eps, tail_drops: r.tail_drops, ev }
 }
 
 fn env_u64(k: &str, d: u64) -> u64 {
