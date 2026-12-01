@@ -1,0 +1,9 @@
+A2 GATE(CAND)    busy s/GB rows=[9.897, 10.386, 11.0] median=10.386
+A2 T-twin(CAND)  busy s/GB rows=[9.95, 9.917, 10.549] median=9.950
+A2 BASE          busy s/GB rows=[10.14, 10.766, 10.184] median=10.184
+K2 GATE(CAND)    busy s/GB rows=[10.233, 9.706, 9.942] median=9.942
+K2 T-twin(CAND)  busy s/GB rows=[10.084, 9.801, 9.818] median=9.818
+K2 BASE          busy s/GB rows=[9.802, 9.906, 9.77] median=9.802
+K8 GATE(CAND)    busy s/GB rows=[12.131, 11.827, 12.06] median=12.060
+K8 T-twin(CAND)  busy s/GB rows=[12.168, 11.342, 11.938] median=11.938
+K8 BASE          busy s/GB rows=[11.629, 11.893, 11.688] median=11.688

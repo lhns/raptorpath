@@ -3146,6 +3146,144 @@ fast path parks the un-SACKed frontier span. Whether pooling loses at c8
 because demands are correlated, or demands are correlated because of pooling,
 needs a per-path-account arm at the same geometry.
 
+### 6.8 The hand-off reserve (proposed, not shipped)
+
+*Status: derivation only (`docs/derivations/sender-queue-law.md`). No engine code implements it. It is stated here first, by the formula-first rule.*
+
+**The sentence.** Hand quinn no more than its pacer can send before the sender looks again. Everything else waits in the sender, where it can be shed by age, overtaken by a resend, and seen by placement and the repair clamp.
+
+**Why a bound is needed.** Every datagram for a path goes into one quinn-proto FIFO per connection (`Datagrams::send`: push back, drop the oldest at 4 MiB, no priority, no deadline). That includes first sends, gap and margin resends, repair and control. The engine bounds what enters it only through the pooled store (Section 6.1), so the store's whole surplus over the wire sits there.
+- §48b's ledger measures it. At c2 the store holds n = 2 048 in both arms. Under quinn's BBR about 1 100 are on the wire and 840 in the FIFO. Under `bbr_rs` about 230 are on the wire and 1 800 in the FIFO.
+- Delivered delay follows A_i ≈ wrtt_i + B_i/x_i, within 2–15 % on four legs. That is about n/x ≈ 206 ms in both arms.
+- On c8's slow leg the FIFO holds 480–990 datagrams over 4–16 s under `bbr_rs`, so every resend placed there waits 0.24–0.49 s before it reaches the wire.
+
+**Why the bound is δ-free.** Throughput depends on the FIFO only through whether it is empty: x_i = min(L_i, F_i/R̄_i), with F_i ≤ W_i set by the controller (Section 8.4).
+- So a datagram above what the pacer releases before the next hand-off buys no throughput at any δ.
+- It also adds B/x of delay to everything behind it.
+
+That band is free in the sense of the three-knob derivation's Revision 4 §13.1. The law is δ-free by U = log x − δ·log d, not by assumption.
+
+**The law** (per path i; revision 4, 2026-11-26).
+- **What changed from revision 3.** L_i is built from *realized* timer waits, which doubles it. The repair clamp's window form is withdrawn; the clamp now reads how the producer's last turn for the path ended.
+- **What is gated.** Only first sends are gated.
+- **What is exempt.** Control datagrams, resends and repair are staged by the same producer turn and count in B_i, but the bound does not hold them back. Repair is clamped separately, by the predicate below.
+
+```text
+   a first send is handed to path i  ⇔  B_i < β_i   (and the store's pause is open, Section 6.1)
+   β_i      =  R_i · L_i / s_i
+   R_i      =  1.25 · cwnd_i / srtt_i                      quinn's pacer refill (the controller's r_i when it supplies one)
+   L_i      =  τ̂_o + ℓ̂_o + τ̂_p + ℓ̂_p                       the worst-case time from quinn draining to the producer handing again
+   spare_i  =  0   if path i refused a first send (B_i ≥ β_i with a first send waiting) during the last completed producer turn
+               +∞  otherwise (the turn's waiting first sends all found room, or the source ran dry); +∞ at cold start
+               held for the whole current turn; a turn that ends because the store is full does not update it
+   r_eff    =  min( r_law , spare )      at the existing seams (emit_source cadence, fec_rate taper grant)
+   spare    =  max over active paths of spare_i      (the scheduler-wide value; today it is the min of the Copa-cwnd spares, `Scheduler::spare_capacity`);
+               repair placement reads the per-path spare_i
+   owner:   while hand_i − tx_i > 0 at its last publish, republish every VIEW_REFRESH (new; it reverses the owner's
+            "no timer: an idle owner never wakes" rule only while the owner holds unsent data, and is gauged as owner_timer_wakes)
+   producer: the 1 ms backpressure poll is armed whenever the source is paused by the gate or the store, at every ρ
+            (today it is armed by `tx_paused`, which carries `reliable &&`)
+```
+
+| symbol | meaning | provenance |
+|---|---|---|
+| B_i | datagrams the producer has staged for path i that quinn has not transmitted (its own staged count minus quinn's `tx`) | measured |
+| R_i | the refill rate of quinn's pacer token bucket, bytes/s | cited: RFC 9002 §7.7, "rate = N * congestion_window / smoothed_rtt", with N = 1.25 as the example of "a value for N that is small, but at least 1", so that "variations in RTT do not result in underutilization of the congestion window" (quoted from the RFC as fetched). quinn-proto: `new_tokens = window · 1.25 · elapsed_rtts`, at `pacing.rs:110` in the vendored copy and `:92` upstream 0.11.14 (Section 8.4's citation); the offset is the seam's added lines. Under `RWM_BBR_PACE` the controller's r_i applies (ADR-0075) |
+| cwnd_i | quinn's congestion window, as the inner controller's `window()` (for `bbr_rs`, min(cwnd, w_rec)) | measured: an atomic the `RouteProbe` wrapper publishes, never `congestion_state()` |
+| srtt_i | quinn's smoothed RTT | measured: the owner's view |
+| τ̂_p | the producer's realized wait on its 1 ms backpressure poll | measured: the p99 over the last second of the paused-arm wait per wake (`[DIAG]` `wait[paused]` share × await time / Δ`wake[paused]`). On §48b it reads 1.75–2.4 ms p50 and 2.0–3.7 ms p99 (`handoff/q8_out.txt`), not 1 ms. The cited period `poll_1ms` is its floor and cold-start value; the floor gets a bind gauge |
+| τ̂_o | the owner's realized wait on its VIEW_REFRESH republish timer | measured once built, as for τ̂_p; floor and cold start `VIEW_REFRESH` = 1 ms. The timer does not exist yet, so ≈ 2 ms (the same runtime timer as τ̂_p) is an assumption until measured; `reopen_i` gauges it |
+| ℓ̂_o, ℓ̂_p | the owner's work per poll and the producer's work per loop iteration | measured: p99 over the last second. §48b has only means for the owner (`[IOWN]` quinn-call time per poll, ≈ 10–20 µs at c2 and c8, ≈ 0.12 ms at c1s), so its p99 is a new gauge. The producer's p99 of `[DIAG]` busy_us/n is 96 µs at c2, 557 µs at c8 and 504 µs at c1s |
+| s_i | the path's datagram size | measured |
+| r_law | the rate law r(β(δ)) | Section 4, unchanged |
+
+**Why L_i is bounded, and what reopens a closed gate.**
+- **What L_i replaces, and why.** A measured hand-off interval, or a measured snapshot age, grows without bound in an outage or with the gate closed. Either would open β to the backlog in the post-outage drain (at c2: 12 900/s × 1.5 s ≈ 19 000 datagrams).
+- **Why silence cannot raise L_i.** It is built from two timer periods, read as their realized waits, and two per-iteration work times. Silence leaves timer latency unchanged and lowers per-iteration work.
+- **The reopen event.**
+  1. Quinn drains below β_i.
+  2. The owner's republish timer fires within τ̂_o and publishes within ℓ̂_o.
+  3. The paused producer's poll fires within τ̂_p and hands within ℓ̂_p.
+
+  So a closed gate reopens within L_i with no inbound traffic and no command. Without the republish rule, a stale view survives until the next inbound datagram: about one RTT per batch with acks flowing, and indefinitely without them.
+- **Why β_i is R_i·L_i.** That is what the pacer can release, at its refill rate, before the producer hands again. A full bucket can add up to its capacity (10–256 MTU) at once; `starve_i` gauges whether that ever empties the queue while the window is open.
+- **The 1.25 is not a gain of ours.** It is neither BBR's ProbeBw pacing gain nor a choice made here: it is quinn's pacer law, read through to the bound.
+- **R_i follows the window as it grows,** so the bound never throttles Startup or ProbeBw.
+
+**Why the clamp reads the last turn, not a window.**
+- **The test any clamp must pass.** Spare is capacity the source is not using. So it must read 0 whenever a first send waits for the path, at any β, and must not bind while none does.
+- **The window form fails it.**
+  - In loss recovery `bbr_rs`'s window is min(W, w_rec), with w_rec ≥ T(1) = b̂·m̂. For an app-limited flow that is ≈ F, so spare reads ≈ 0 with link headroom on every lossy path.
+  - In ProbeBw it reads ≈ 2·(b̂/x)·(m̂/R̄₀) − 1 + A/F, which is the probing margin (1.1–1.8 at c2 by Section 8.4), not link headroom.
+- **The B/β form fails it too.** Over one refill cycle at c2, B runs from about β − batch up to β, so its spare averages ≈ batch/(2β) and never reads 0 under saturation. At β < 1 it reads 0 whenever one datagram is staged.
+- **The predicate passes all four cases:**
+  - a call with headroom, Startup and recovery included: each turn ends dry, so repair is r (a recovery window that really blocks a send makes a first send wait, which is true saturation);
+  - a call under overload: the path refuses first sends, so repair is 0;
+  - c2 saturated: 0;
+  - c2 paced at 70 %: +∞.
+- **Expected, not yet read by any row or test: it self-limits near capacity.** Repair that pushes the path over capacity makes the path refuse a first send, which stops repair until the source alone fits. Repair then runs at a duty cycle, filling what the source leaves.
+- **Per path, at N ≥ 2.** The intake is pooled, so a first send refused by a full path goes to a path with room. The refusing path reads 0 and the path that took it reads +∞.
+  - The scheduler-wide spare becomes the max over active paths: repair has somewhere to go if any path has room, and placement routes it there.
+  - Today's aggregation is the min of Copa-cwnd spares over the paths flagged active. That changes here.
+- **The latch.** The seam reads spare per emitted source, right after that source's own admission. So the value used is the last *completed* turn's, held for the whole current turn.
+- **The store pause.** A turn that ends because the store is full has no first send waiting for a path. It leaves the predicate unchanged.
+- **Saturating transfers lose proactive repair.** Any transfer that saturates its path off Bulk (Auto or Realtime) has paths refusing first sends on most turns, so its proactive repair is off. Recovery is then by resend. That is §3.3's intended semantics: repair displaces a source one for one on a window-bound path. Stage A of the registration shows it.
+- **A known limit: bursts with headroom.** A source that sends in bursts, such as a video frame of ≈ 10 datagrams every 33 ms, can exceed β while the link is idle.
+  - In ProbeBw after a non-app-limited episode, W ≈ 2·b̂·m̂ + A ≈ 24 datagrams at ≈ 300/s and 40 ms, so R ≈ 750/s and β ≈ 3.
+  - The frame then goes out in chunks of β, one L apart (≈ 4 ms each), and its repair is cut while the link idles.
+  - Covering quinn's bucket capacity in β (clamp(W·2 ms/srtt, 10, 256) MTU) would fix this, but would hold ≈ 10 datagrams (≈ 0.28 s at 36/s) in quinn under a call-rate overload.
+  - This revision does not choose. The limit is registered with a bursty Realtime row, and its result decides whether β takes the bucket term.
+- **It is a state predicate, not a dial comparison.** It is like the three-knob intake's "a younger unit is waiting". It is discontinuous in queue state, but no dial selects it.
+- **It reads no window,** which narrows the Section 8.4 amendment below to R_i alone.
+
+**Shape.**
+- **Units.** β_i is datagrams. spare_i is in {0, +∞} and enters through min(r_law, ·).
+- **Per path.** N enters only through the store bound and the scheduler-wide spare's "some live path".
+- **Dials.** No δ, ρ, T or hint enters β_i or spare_i.
+- **Monotone.** β_i rises with cwnd, the timer waits and the work times, and falls with srtt.
+
+**Size, on the §48b CAND rows** (τ̂_o assumed 2.0 ms; τ̂_p p99 from `q8_out.txt`; work times as above):
+
+| cell | L (ms) | β (datagrams) | at the path's rate | measured batch | quinn's queue today |
+|---|---|---|---|---|---|
+| c2 | 4.17 | ≈ 54 | ≈ 5.6 ms | 22 | ≈ 1 800 |
+| c8 fast leg | 4.64 | ≈ 61 | ≈ 6.9 ms | 25.6 | ≈ 970 |
+| c8 slow leg | 4.64 | ≈ 12 | ≈ 6.7 ms | 5.2 | 480–990 |
+| c1s | 6.34 | ≈ 920 | ≈ 10 ms | 57 | ≈ 715 |
+| a 36/s call, ProbeBw (cwnd 7–11 datagrams) | ≈ 4.2 | ≈ 0.4–0.6 | — | 1 | — |
+
+- **β is ≥ 2.3× today's batch on every path,** so admission forces no finer hand-offs.
+- **At c1s β exceeds today's queue,** so the gate rarely binds there and changes c1s little.
+- **At a call rate β < 1.** A first send is handed when quinn's queue is empty, which at 36/s it is within microseconds. Its repair is exempt and staged with it.
+- **Exceptions.** In Startup at W_init (200 × 1 200 B), which `bbr_rs` does not leave while app-limited, β ≈ 10 at 100 ms. Under quinn's BBR β is tens of datagrams.
+
+**What it changes, and what it does not.**
+- **Send gate and repair clamp.** Today both read Copa's cwnd and an engine in-flight count that §48b measures at 33–37 at c2 against ≈ 2 000 outstanding, and neither binds at c2 or c8. Under this law the gate reads B_i against β_i, and the clamp reads the predicate.
+- **Placement.** Its load term I_i/W_i (Section 5.7) would become B_i/β_i. That is not in the first build.
+- **The store.** The store law is unchanged; its δ term is the open seat below. With quinn's queue empty, Copa's echo-clock RTprop no longer reads it, so the cap can fall from its pin. `store_pin` and a store-limited share are gauged.
+- **No ρ bit selects the gate,** and the poll that re-reads it is armed at every ρ.
+- **At ρ < 1** the gate adds a source pause where today there is none. Units then wait in the source's queue (the TUN channel, then the kernel's tail drop) instead of quinn's drop-oldest FIFO. The shedding law that belongs there is the three-knob lifetime T (the intake's L1 and wait limit). Promotion at ρ < 1 depends on it, and no interim law is added.
+
+**Amendment to Section 8.4.** Section 8.4 says that "any of our laws that reads the substrate's window or its RTT reads them too" (the authority handover and the ProbeRtt dip), "one more reason the substrate window is not a store-law input". This law reads the window and the RTT in one place, R_i.
+- That is not a store-law input, but the reasoning applies: the ProbeRtt dip passes into β as a step in time, about one round after W1r2.
+- So this section **amends** Section 8.4 for R_i only: the hand-off reserve may read the substrate's window through the `RouteProbe` atomic, because it bounds what the actuator will take. β is gauged across ProbeRtt episodes.
+- **Until the amendment is accepted,** the read, the republish timer and the gate run only behind a default-off diagnostic environment arm, which is an experiment arm, not a dial.
+
+**Gauges.**
+- **Bind gauges:**
+  - `hand_bind_i`: the share of producer turns that end with the gate closed, reported with the quantiles of β_i and B_i;
+  - `spare_bind`: the share of first sends whose repair is cut by the predicate;
+  - `tau_floor_bind`: the share of reads where a timer term sits at its cited floor;
+  - `store_pin`: the share of lines with n ≥ N·P.
+- **Premise gauges:**
+  - `reopen_i`: from quinn's queue falling below β_i to the next hand-off, which must be ≤ L_i;
+  - `owner_timer_wakes`;
+  - `starve_i`;
+  - `app_limited_i`;
+  - `batch_i`;
+  - the `RouteProbe` read counter.
+
+**Open: the δ seat.** The law keeps δ out of the hand-off. Where δ sits for the queue that now waits in the sender is open. The candidates are the three-knob intake's wait limit, and a δ-priced brake below the controller's window (Section 6.1's q(δ), W1.2's candidate A).
 
 ---
 
@@ -5155,6 +5293,7 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
    stall(δ, ρ)  =  (1 − ρ)·D(δ) + ρ·(9/8·SRTT + SRTT)                        contract_stall_s
    pause        ⇔  (H + 1 − F − |released|) ≥ cap  ∨  cwnd_full   (every ρ)   ADR-0084, pending; main: store_len ≥ cap ∨ cwnd_full, at ρ = 1 only
    burst b      =  emit_burst   (every N; no path-count input; RWM_EMIT_BATCH, on)  emit_burst_bound
+   β_i          =  1.25·cwnd_i/srtt_i · (τ̂_o + ℓ̂_o + τ̂_p + ℓ̂_p)/s_i ;  hand a first send ⇔ B_i < β_i ;  spare_i = 0 if path i refused a first send in the last completed turn, else +∞ ;  spare = max_i spare_i   (Section 6.8, proposed)  —
 ```
 
 ### A.6 The recovery decision (Section 7)

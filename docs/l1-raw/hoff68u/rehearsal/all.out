@@ -1,0 +1,57 @@
+SENTINEL-WRITABLE /dev/shm/ld68u/run/DONE-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/FAILED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/TRUNCATED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/REHEARSAL-R2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/REHEARSAL-G2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/all-era.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/TESTS.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/TESTS-OK (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/TESTS-FAIL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/SMOKE-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/REHEARSAL-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/ABORT-SMOKE (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/BINSHA.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/smoke.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/smoke-check.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/ld.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/score.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld68u/run/parser-test.log (probed as VMUSER, create+unlink)
+SENTINEL-PROOF-COMPLETE 2026-11-30T19:22:31Z user=VMUSER dir=/dev/shm/ld68u/run launch=2026-11-30T19:22:31Z
+LD-ALL start plan=68u load=0.08 0.38 1.25 1/400 2117226 2026-11-30T19:22:31Z
+LD-ALL precondition met procs_running=[1,2,1,1,1,] cargo=0 rustc=0 io=full avg10=1.77 avg60=0.87 avg300=0.25 total=5780400282 2026-11-30T19:22:39Z
+LD-ALL plan 68u budget: 4192s to LD_HARD (at least 3600s required: the worst case of the status) 2026-11-30T19:22:39Z
+LOCK-TAKEN /tmp/rwm-vm.lock (noclobber + flock fd 10)
+LOCK-TAKEN ~/rp.lock (noclobber + flock fd 11)
+LD-ALL locks held; cotenants cargo=0 rustc=0 load=0.07 0.36 1.24; io=full avg10=1.77 avg60=0.87 avg300=0.25 total=5780400282 2026-11-30T19:22:39Z
+LD-ALL plan 68u pre-flight: 4932560 KB free on /dev/shm (need 1048576) 2026-11-30T19:22:39Z
+LD-ALL parser test ok 2026-11-30T19:24:13Z
+LD-ALL built wall=335s 2026-11-30T19:29:48Z
+LD-ALL binary 3c0997eb8492235768ca2c0fb88ca6f4f80145e0dd5b4a5f2d2f9462ff7d9fe3 2026-11-30T19:29:48Z
+LD-ALL plan 68 CAND bin_sha RECORDED (rehearsal): 3c0997eb8492235768ca2c0fb88ca6f4f80145e0dd5b4a5f2d2f9462ff7d9fe3 -- register it as LD_BIN_SHA_CAND for the launch 2026-11-30T19:29:48Z
+LD-ALL CONTROL bin_sha equals the pinned value e473d2503cbbb77eb6caf5845190aeca900a9377a184c23e01a10f4a32483c6e 2026-11-30T19:35:40Z
+LD-ALL test parsers rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-11-30T19:46:30Z
+LD-ALL test bashtests rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-11-30T19:46:36Z
+LD-ALL suites done tfail=0 2026-11-30T19:46:36Z
+LD-ALL suites ok; before the guard procs_running=[1,1,1,2,1,] cargo=0 rustc=0 io=full avg10=0.00 avg60=0.00 avg300=0.00 total=5782872981 2026-11-30T19:46:44Z
+LD-ALL stage rep68u (plan 68u) smoke; procs_running=[2,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.49 avg60=0.14 avg300=0.03 total=5782983771 2026-11-30T19:46:52Z
+SMOKE68 kind=rehearsal rows=4 slots=4
+PASS every smoke row ran
+PASS XW2: the row carries its t68 readouts
+PASS XW2: the row ran its seat's binary (no bin-sha problem)
+PASS XW2: [HOFF] lines on the sending end
+  REPORTED XW2: gate=off gate_echo=0 probe_acks=25529.0 refusals=0 status=LIVE
+PASS YW2: the row carries its t68 readouts
+PASS YW2: the row ran its seat's binary (no bin-sha problem)
+PASS YW2: [HOFF] lines on the sending end
+  REPORTED YW2: gate=on gate_echo=1 probe_acks=25288.0 refusals=5189 status=LIVE
+PASS RW2: the row carries its t68 readouts
+PASS RW2: the row ran its seat's binary (no bin-sha problem)
+PASS RW2: [HOFF] lines on the sending end
+  REPORTED RW2: gate=off gate_echo=0 probe_acks=26846.0 refusals=0 status=LIVE
+PASS GW2: the row carries its t68 readouts
+PASS GW2: the row ran its seat's binary (no bin-sha problem)
+PASS GW2: [HOFF] lines on the sending end
+  REPORTED GW2: gate=on gate_echo=1 probe_acks=25705.0 refusals=4161 status=LIVE
+SMOKE-PASS
+LD-ALL stage rep68u SMOKE-PASS 2026-11-30T19:49:33Z
+LD-ALL REHEARSAL-PASS stage rep68u (smoke only, no battery) 2026-11-30T19:49:33Z
