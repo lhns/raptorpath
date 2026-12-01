@@ -462,7 +462,7 @@ flowchart TB
 | Offline simulation stage 2: plan | ▶ in progress | Rewrite the plan for the second run of the offline simulation, which compares receiver rules (how long to hold out-of-order packets), fixing the weak spots stage 1 exposed before anything runs. |
 | Fix the lost tail; re-derive the hold | ⏸ parked | The owner rejected two parts of the sender-first plan: a lost packet at the end of a transfer may wait without limit once the receiver's old early skips have used up the allowance, and the receiver waits a fixed-window delay before honouring the sender's skip message. This derivation prices the ways to fix the first before the sender build ships, and re-derives the second without the borrowed 10 s window. |
 | Hand-off latency read in coarse steps | ⚠ open | The sender measures how long the network thread takes to pick up waiting data, but it only ever reads one of three values, so the gate limit is up to about a fifth too high and jumps in steps. |
-| Honest in-flight count | ○ next | The engine's count of data in flight reads about 35 where about 2 000 symbols are outstanding at two paths, and two placement laws read it. Find why and fix it. |
+| Honest in-flight count | ▶ in progress | The engine's count of data in flight reads about 35 where about 2 000 symbols are outstanding at two paths, and two placement laws read it. Find why and fix it. |
 | Gate limit capped by the acknowledgement rate | ⏸ parked | A proposed change to the hand-off gate: cap its limit by the rate at which the network actually acknowledges data, so the limit cannot jump to two or three times its normal value after the controller restores its window. |
 | Sender hand-off gate | ▶ in progress | Everything the sender hands to the network waits in one unmanaged first-in first-out queue in the network library, so with our own BBR controller the waiting data moved from the link into the sender instead of going away. A hand-off gate keeps only a few milliseconds staged per path, so data waits in the sender's own queue where the lifetime and delay price can act on it. |
 | Three application knobs (lifetime T, delay price, order hold H) | ▶ in progress | Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise. |
@@ -472,7 +472,7 @@ flowchart TB
 | The interactive simulator on the three-knob model | ▶ in progress | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
 | The ordering hold H_o(δ) for design U | ⛔ blocked | How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured. |
 | How long the floor pass waits | ⏸ parked | How long a receiver waits after the sender's skip message before passing the holes below it. |
-| Scored test of the hand-off gate | ○ next | The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured. |
+| Scored test of the hand-off gate | ▶ in progress | The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured. |
 | Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
 | One metrics system: design | ⏳ waiting | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
@@ -496,7 +496,6 @@ flowchart TB
 
 - `meas-s51b-rho`: Measurements with droppable data
 - `meas-progress-baseline`: Cumulative progress benchmark
-- `model-vm-handoff-gate-guard`: Scored test of the hand-off gate
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
 
@@ -513,7 +512,6 @@ flowchart TB
 - `infra-test-model-real-decisions`: Model check over the real code
 - `perf-config-dropped`: Benchmark tool ignores the config file
 - `infra-dead-code-batch`: Remove 24 dead functions
-- `model-fix-inflight-count`: Honest in-flight count
 - `cc-defect-bbrrs-app-limited`: Our BBR forgets the link rate when the sender idles
 - `perf-handoff-gate-cpu`: Gate costs CPU through a timer
 
@@ -531,19 +529,23 @@ flowchart TB
 - `perf-fix-burst-bound`: Deriving the send-burst size
 - `model-defect-tau-o-quantized`: Hand-off latency read in coarse steps
 - `model-defect-three-knobs-delta-band`: Three-knob Revision 5 slower at low-mid delay price
-- `model-defect-stale-backlog-high-delta`: Stale backlog kept at a high delay price
 - `model-defect-rate-vs-span`: Repair rate sized for a wider window than each repair covers
 <!-- END GENERATED: ready-now -->
 
 ## Running
 
 <!-- BEGIN GENERATED: running -->
+**vm**
+
+- `model-vm-handoff-gate-guard`: Scored test of the hand-off gate
+
 **host-cargo**
 
 - `model-shared-core`: Visualizer and engine share one code
 - `model-wasm-fixes`: Visualizer model fixes
 - `infra-test-static-audits`: Tests for unused code and config
 - `infra-test-sim-engine`: Deterministic simulation of the engine
+- `model-fix-inflight-count`: Honest in-flight count
 
 **no-cargo**
 
@@ -1259,7 +1261,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [cc - congestion control](roadmap/tracks/cc.md): 29 nodes (12 done, 5 in progress, 1 next, 5 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 34 nodes (23 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 69 nodes (55 done, 1 in progress, 8 next, 4 blocked, 1 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 60 nodes (33 done, 10 in progress, 8 next, 4 blocked, 4 parked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 60 nodes (33 done, 13 in progress, 5 next, 4 blocked, 4 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 30 nodes (22 done, 5 in progress, 2 next, 1 blocked)
 <!-- END GENERATED: tracks -->

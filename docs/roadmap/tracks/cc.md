@@ -30,10 +30,10 @@ flowchart TB
     cc_vm_68u_app_limited["✔ Check of the idle-<br/>sender BBR fix"]
     cc_s48d_session["↷ Our BBR round 2:<br/>network test"]
     cc_pacing_seam_reading["⛔ First measurement of<br/>controller-set pacing"]
-    cc_copa_consumers["⛔ Copa readers use<br/>shared path records"]
     cc_vm_bbrrs_alone_guard["⛔ Scored test of our<br/>BBR without the gate"]
     cc_bbrrs_promote["⛔ Our own BBR made the<br/>default"]
     cc_hybrid["⏸ BBR/Copa hybrid<br/>build"]
+    cc_copa_consumers["⛔ Copa readers use<br/>shared path records"]
     cc_cubic_substrate ~~~ cc_early_delay_cc
     cc_aimd_v1 ~~~ cc_copa_lite
     cc_aimd_v1 ~~~ cc_btlbw_recovery
@@ -57,12 +57,12 @@ flowchart TB
     cc_pacing_seam ~~~ cc_vm_68u_app_limited
     cc_defect_copa_minrtt ~~~ cc_s48d_session
     cc_defect_bbrrs_app_limited ~~~ cc_pacing_seam_reading
-    cc_vm_68u_app_limited ~~~ cc_copa_consumers
+    cc_vm_68u_app_limited ~~~ cc_vm_bbrrs_alone_guard
     cc_s48d_session ~~~ cc_vm_bbrrs_alone_guard
     cc_pacing_seam_reading ~~~ cc_vm_bbrrs_alone_guard
-    cc_copa_consumers ~~~ cc_bbrrs_promote
     cc_vm_bbrrs_alone_guard ~~~ cc_bbrrs_promote
     cc_bbrrs_promote ~~~ cc_hybrid
+    cc_bbrrs_promote ~~~ cc_copa_consumers
     cc_cubic_substrate -.-> cc_bbr_default
     cc_aimd_v1 -.-> cc_early_delay_cc
     cc_copa_lite -.-> cc_defect_copa_minrtt
@@ -107,7 +107,7 @@ flowchart TB
     class cc_quinn_bbr_collapse,cc_defect_copa_minrtt,cc_defect_bbrrs_app_limited finding
     class cc_bbrrs_r1 bad
     class cc_bbrrs_r2,cc_pacing_audit,cc_pacing_seam waiting
-    class cc_pacing_seam_reading,cc_copa_consumers,cc_vm_bbrrs_alone_guard,cc_bbrrs_promote blocked
+    class cc_pacing_seam_reading,cc_vm_bbrrs_alone_guard,cc_bbrrs_promote,cc_copa_consumers blocked
 ```
 <!-- END GENERATED: track-cc -->
 

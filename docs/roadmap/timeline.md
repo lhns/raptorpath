@@ -364,15 +364,18 @@ gantt
     Network library queue unmanaged :model_defect_quinn_queue, 2026-11-26, 2026-12-01
     Placement blind to the send queue :model_defect_placement_blind, 2026-11-26, 2026-12-01
     Hand-off latency read in coarse steps :model_defect_tau_o_quantized, 2026-11-27, 2026-12-01
+    Honest in-flight count :active, model_fix_inflight_count, 2026-12-01, 2026-12-01
     Gate limit capped by the acknowledgemen… :model_handoff_rev5, 2026-11-27, 2026-12-01
     Sender hand-off gate :active, model_sender_queue_law, 2026-11-26, 2026-12-01
     Three application knobs (lifetime T, de… :active, model_three_knobs, 2026-11-23, 2026-12-01
     Three-knob Revision 5 slower at low-mid… :model_defect_three_knobs_delta_band, 2026-11-27, 2026-12-01
+    Stale backlog kept at a high delay price :active, model_defect_stale_backlog_high_delta, 2026-12-01, 2026-12-01
     Burst estimate explodes after a long ou… :model_defect_ge_after_outage, 2026-11-25, 2026-12-01
     Repair rate sized for a wider window th… :model_defect_rate_vs_span, 2026-11-24, 2026-12-01
     The interactive simulator on the three-… :active, model_viz_three_knobs, 2026-11-24, 2026-12-01
     The ordering hold H_o(δ) for design U :model_ordering_hold, 2026-11-21, 2026-12-01
     How long the floor pass waits :model_floor_hold, 2026-11-21, 2026-12-01
+    Scored test of the hand-off gate :active, model_vm_handoff_gate_guard, 2026-12-01, 2026-12-01
     section obs - observability
     Runtime status endpoint :obs_status_endpoint, 2026-03-12, 2026-03-12
     Gate-setting liveness echo :obs_gates_echo, 2026-08-09, 2026-08-09
@@ -411,5 +414,5 @@ gantt
     Deterministic simulation of the engine :active, infra_test_sim_engine, 2026-11-20, 2026-12-01
 ```
 
-Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-maxbw-minrtt`, `place-per-leg-impl`, `place-fix-temperature`, `place-vm-below-floor-gauge`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-vm-bbrrs-alone-guard`, `cc-user-bbrrs-promotion`, `cc-copa-consumers`, `cc-bbrrs-promote`, `cc-hybrid`, `perf-fix-burst-bound`, `perf-config-dropped`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-guard-bulk-blind`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `meas-compare-quic-mptcp-tcp`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `model-fix-inflight-count`, `model-defect-stale-backlog-high-delta`, `model-vm-handoff-gate-guard`, `model-three-knobs-proof-rest`, `obs-impl`, `infra-dead-code-batch`
+Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-maxbw-minrtt`, `place-per-leg-impl`, `place-fix-temperature`, `place-vm-below-floor-gauge`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-vm-bbrrs-alone-guard`, `cc-user-bbrrs-promotion`, `cc-copa-consumers`, `cc-bbrrs-promote`, `cc-hybrid`, `perf-fix-burst-bound`, `perf-config-dropped`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-guard-bulk-blind`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `meas-compare-quic-mptcp-tcp`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `model-three-knobs-proof-rest`, `obs-impl`, `infra-dead-code-batch`
 <!-- END GENERATED: timeline -->
