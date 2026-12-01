@@ -67,7 +67,8 @@ def reading(cli, srv, drv=None, row=None, nbytes=None, cell="c2-100", arm="G"):
     paths = list((h.get("paths") or {}).values())
     num = lambda v: [x for x in v if isinstance(x, (int, float))]      # noqa: E731
     fso = num([p.get("fs_over") for p in paths])
-    w = {"cc": m.get("cc"), "gates": h.get("gates") or [], "hoff_lines": h.get("n_lines") or 0,
+    r7 = s67.readings(cli, srv, samples=False)      # the sender's last [DIAG] line: cod = the cumulative repair symbols (cum=<src>/<cod>/..), the registered `cod`
+    w = {"cod": r7.get("cod"), "cc": m.get("cc"), "gates": h.get("gates") or [], "hoff_lines": h.get("n_lines") or 0,
          "qcc_block": any("[QCC]" in ln for ln in cli),
          "fs_over": int(sum(fso)) if fso else None,
          "hand_bind": max(num([p.get("hand_bind_mean") for p in paths]) or [None], key=lambda x: -1 if x is None else x),
@@ -97,8 +98,8 @@ def witness_problems(kind, cell, w, stage, row=None):
         out.append(("VOID-WITNESS", "qcc-bbr_rs-block-on-Z"))
     if kind == "G" and cell in LONG_CELLS and stage in ("g1", "k", "a") and not (w["hand_bind"] or 0) > 0:
         out.append(("VOID-INERT", f"hand_bind={w['hand_bind']} on G at {cell} (want > 0)"))
-    if stage == "a" and kind in ("B", "Z") and not (w["cod_src"] or 0) > 0:
-        out.append(("VOID-NOREPAIR", f"cod={w['cod_src']} on {kind} (want > 0)"))
+    if stage == "a" and kind in ("B", "Z") and not (w.get("cod") or 0) > 0:
+        out.append(("VOID-NOREPAIR", f"cod={w.get('cod')} on {kind} (want > 0)"))
     if stage in ("g1", "g2") and row is not None and not row.get("dnf"):
         nulls = null_clause_fields(row)
         if nulls:

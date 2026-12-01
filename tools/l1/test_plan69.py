@@ -74,7 +74,7 @@ check("the scrub precedes the arm env on the command line (a G row's own RWM_HOF
 
 # ── witnesses ──
 def W(**kw):
-    w = {"cc": "bbr", "gates": [], "hoff_lines": 0, "qcc_block": False, "fs_over": None, "hand_bind": None, "spare_bind": None, "B_max": None, "cod_src": 0.1, "coded_share": 0.1}
+    w = {"cc": "bbr", "gates": [], "hoff_lines": 0, "qcc_block": False, "fs_over": None, "hand_bind": None, "spare_bind": None, "B_max": None, "cod": 5, "cod_src": 0.1, "coded_share": 0.1}
     w.update(kw)
     return w
 
@@ -100,8 +100,8 @@ check("VOID-INERT: hand_bind <= 0 (or unread) on a G row at c2 / c8 in G1, K, A;
       labels("G", "c2-100", W(**dict(G_OK, hand_bind=0.0)), "g1") == ["VOID-INERT"] and labels("G", "c8-100", W(**dict(G_OK, hand_bind=None)), "a") == ["VOID-INERT"] and labels("G", "c2-100", W(**dict(G_OK, hand_bind=0.0)), "k") == ["VOID-INERT"]
       and labels("G", "c8-100", W(**G_OK), "g1") == [] and labels("G", "c1s-400", W(**dict(G_OK, hand_bind=0.0)), "g1") == [] and labels("G", "c2-100", W(**dict(G_OK, hand_bind=0.0)), "rt") == [] and labels("G", "c2-100", W(**dict(G_OK, hand_bind=0.0)), "l") == [])
 check("VOID-NOREPAIR: cod <= 0 on a B or Z row of stage A; a G row, another stage and cod > 0 are clean",
-      labels("B", "c2-100", W(cod_src=0), "a") == ["VOID-NOREPAIR"] and labels("Z", "c8-100", W(cod_src=None), "a") == ["VOID-NOREPAIR"] and labels("B", "c2-100", W(cod_src=0.2), "a") == [] and labels("Z", "c2-100", W(cod_src=0.2), "a") == []
-      and labels("G", "c2-100", W(**dict(G_OK, cod_src=0)), "a") == [] and labels("B", "c2-100", W(cod_src=0), "k") == [] and labels("B", "c2-100", W(cod_src=0), "rt") == [])
+      labels("B", "c2-100", W(cod=0), "a") == ["VOID-NOREPAIR"] and labels("Z", "c8-100", W(cod=None), "a") == ["VOID-NOREPAIR"] and labels("B", "c2-100", W(cod=3), "a") == [] and labels("Z", "c2-100", W(cod=3), "a") == []
+      and labels("G", "c2-100", W(**dict(G_OK, cod=0)), "a") == [] and labels("B", "c2-100", W(cod=0), "k") == [] and labels("B", "c2-100", W(cod=0), "rt") == [])
 full = {"mbps": 90.0, "cpu_cli": 1.0, "cpu_srv": 1.0, "cli_lag_E": 10.0, "srv_lag_E": 10.0, "inorder_mean": 40.0}
 check("null clause fields (G1 / G2 rows that are not DNF): each of the cell's fields null voids the row; a DNF row is exempt; a full row and the stages K..P are clean",
       all(labels("B", "c2-100", W(), "g1", dict(full, cell="c2-100", **{k: None})) == ["VOID-WITNESS"] for k in full)
