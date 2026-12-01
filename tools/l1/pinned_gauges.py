@@ -38,6 +38,11 @@ SCOPES = {
     "below r = eps/(1-eps)": ["c2 B", "c8 B"],
     "c8: the law sees only old holes": ["c8 B", "c8 A", "c8 R"],
     "rho inert at Auto and Realtime under the shipped R": [],  # M04, model only
+    "c2 at every δ": ["c2 B", "c2 A", "c2 R"],  # F01, the §51 block 51 sweep
+    "owed = 0 at every r": SEATS,  # S10, owed=0.00 on every [SPAN] line
+    "floor 1": SEATS,  # S03, delta=Some(1) on every [SPAN] line
+    "c8: P_lost ≈ 1 on the blocker": ["c8 B", "c8 A", "c8 R"],  # S06, no gauge spec
+    "paced c2": ["E"],  # K04, block E paced rows (PL is not a seat); no gauge spec
 }
 
 # tick predicates: parsed line (plib.parse) -> bool
