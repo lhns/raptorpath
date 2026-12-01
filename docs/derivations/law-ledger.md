@@ -346,7 +346,7 @@ ship with the hand-off gate (plan 69).
 - Gauges and derivations for the remaining constants.
 - The opt-in seats (F05, R09) wait for their disposition.
 
-Ranks 67–77 are the ρ = 1 step sites (G01–G12). Ranks 78–87 owe no fix: E05, E06, F06, R08 and the six δ maps.
+Ranks 67–77 are the ρ = 1 step sites (G01–G12). Ranks 78–87 owe no fix: E05, F06, R08 and the six δ maps. E06 sits here by rank only: since 2026-12-01 it is DISHONEST-INPUT on c8's no-copy arm and has a fix class (rank not yet revised).
 
 **Dependency graph (only edges that gate a fix).**
 
@@ -357,9 +357,9 @@ Ranks 67–77 are the ρ = 1 step sites (G01–G12). Ranks 78–87 owe no fix: E
         └─(soft) K09/K10 §48b may supply the RTprop candidate
    C02 ═ C03 (ship together) ; C09 gauge informs C03's liveness
    E01 ─→ E11 ─→ C05, C01, C04, C06 ;  E01 ─→ E10 ═ C07 (ship together)
-   E01 ─→ S01 ─→ S02, S04 ;  E01 ─→ E09 ─→ S06, R05
+   E01 ─→ S01 ─→ S02, S04 ;  E01 ─→ E09 ─→ R05   (S06 is dead code since ADR-0079, OK)
    R01 measurement ─→ R02, R03, R04, R06, R07, S10, C11
-   R03 ─→ S04, C13, M04
+   R03 ─→ S04, M04   (C13's site is gone, c42331e9)
 ```
 
 `ships_with` overrides the order that `depends_on` alone suggests. F01 depends on E03 and E04, but
