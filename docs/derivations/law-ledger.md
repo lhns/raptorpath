@@ -183,7 +183,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [G11](#g11) | receiver shed hold arm (recv_shed_on) | MODE-SWITCH(live) | P2 | 76 | G09, S05 |
 | [G12](#g12) | receiver hole timer (refresh vs give-up) | MODE-SWITCH(live) | P2 | 77 | G09 |
 | [E05](#e05) | quinn wire SRTT (wire_rtt mirror) | OK | P3 | 78 | - |
-| [E06](#e06) | per-path loss estimate eps-hat (tx EWMA) and its feed | DISHONEST-INPUT(c8, no-copy arm) | P3 | 79 | K11 |
+| [E06](#e06) | per-path loss estimate eps-hat (tx EWMA) and its feed | DISHONEST-INPUT(c8, no-copy arm) | P3 | 79 | - |
 | [F06](#f06) | SACK-clocked release (store_gate_released) | OK | P3 | 80 | - |
 | [R08](#r08) | rate cadence min(5 ms, SRTT/4) | OK | P3 | 81 | E01 |
 | [D01](#d01) | delta(hint) named points / delta_price | OK | P3 | 82 | - |
@@ -544,7 +544,7 @@ a branch.
 - *7. inputs honest?:* honest at c2 and on the copy-era arms; DISHONEST at c8 on the no-copy arm: datagrams quinn evicts from a full send buffer (K11) took a per-path sequence number and never reached the wire, and the peer's tracker counts them as path loss
 - *8. NO-MODE-SWITCH:* none
 - *9. verdict:* **DISHONEST-INPUT(c8, no-copy arm)**: fed loss matches per-datagram truth 0.95-1.03x (§3.6, §3.8); reorder branch tested only in unit tests. Ledger wave 2026-12-01 (inputs review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (inputs review): **DISHONEST-INPUT at c8 on the no-copy arm, the arm main ships.** VM batch 1 Stage A (docs/l1-raw/vmb1/sa-diag-ld.tgz, folder sa/diag-ld; all Auto; post hoc): fed loss (plc at row end) over the harness's per-datagram truth reads 1.26 / 1.46 / 2.12 (min / median / max) on 12/12 rows of c8-100 S2 leg 0, against 1.00 on all 30 c2 rows and 0.99-1.01 on the copy-era arms B0 and S1 at c8 (36 leg-rows); c8 S2 leg 1 reads 0.97-1.28 (one row above 1.1). On c8 S2 leg 0 the excess of fed over wire loss equals dgq0[full=] (hand-offs that met a byte-full quinn send buffer, the eviction predicate, net/diag.rs:745-767; median 6 086, range 3 676-16 347) within 2 % (excess/full 0.98-1.00). The eviction itself is quinn's and was not read. Effect: eps-hat of c8 leg 0 is inflated about 1.5x, and every c8 S2 reading of E07, E08 and R02 is against the wrong reference. Owed: a host red test (fill a path's send buffer, hand off 100 more, deliver the rest without loss, assert fed loss 0) and the witness dgq full= > 0 with dgev on the same row
-- *10. fix class, priority:* input: do not evict, or do not count an evicted datagram as sent (direction from the inputs review, not derived). Prediction under the hand-off gate: full = 0 and fed/truth 0.99-1.01 on c8 leg 0; **P3**, rank 79; depends on K11
+- *10. fix class, priority:* input: do not evict, or do not count an evicted datagram as sent (direction from the inputs review, not derived). Prediction under the hand-off gate: full = 0 and fed/truth 0.99-1.01 on c8 leg 0; **P3**, rank 79
 - *flags:* measured yes, gauge yes
 
 #### E07
@@ -593,7 +593,7 @@ a branch.
 
 **RTTVAR stand-ins (0.1*SRTT for P_lost, 0.125*SRTT for chi)** (chi opt-in only (RWM_COMPLETION_EXPOSURE); the P_lost stand-in was removed with S06)
 
-- *1. location:* net/sender_phases.rs:1317 (0.125*srtt, the chi arm); the 0.1*srtt P_lost stand-in (was net/channel_set.rs:69) was removed with S06 (a2262a4e); measured variants unused by any law: copa.rs:970 rtt_var_sq, :979 rtt_mdev, path.rs:798 qsp_us, :943 tlag_us
+- *1. location:* net/sender_phases.rs:1317 (0.125*srtt, the chi arm); the 0.1*srtt P_lost stand-in was removed with S06 (a2262a4e; it was at net/channel_set.rs line 69); measured variants unused by any law: copa.rs:970 rtt_var_sq, :979 rtt_mdev, path.rs:798 qsp_us, :943 tlag_us
 - *2. formula (code):* 
 
   ```text
@@ -1280,7 +1280,7 @@ a branch.
 
 **shed budget** (rho < 1 (Realtime default))
 
-- *1. location:* net/emit_source.rs:635-641 shed_budget_frac = residual_loss_after_fec (control/fec_rate.rs:784); shed_allowed net/shed.rs:39
+- *1. location:* net/emit_source.rs:635-641 shed_budget_frac = residual_loss_after_fec (control/fec_rate.rs:819); shed_allowed net/shed.rs:39
 - *2. formula (code):* 
 
   ```text
@@ -1338,7 +1338,7 @@ a branch.
 - *6. clamp bind:* [0,1]
 - *7. inputs honest?:* none on main (the removed law read srtt = E01 of the worst-eps path and rttvar = 0.1*srtt)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **OK**: status §51 block 51, the copy diagnosis (2026-11-19). The earlier DEGENERATE(L1: never fires) is withdrawn: at ρ = 1 the decision fires on every row above Bulk in both cells of the off-Bulk sweep. Formula against its sentence: the paper's P_lost is the posterior that a symbol sent once is still missing, and assumes a spread of ages in the buffer (§3.2). The code evaluates it on one seq only, `retransmit_buffer.first()`, the cumulative-ack blocker, on its ORIGINAL send age, on every debt slot. A copy re-stamps nothing, writes no `nack_retx_at` and is not conditioned on copies in flight, so between two cumulative advances every slot copies the same seq. Measured: copies are 4–7× true wire losses, at least about 70 % land below the receiver's decode floor, and the NACK path already resends each loss about once. At c8 the blocker's age (5–7 s) pins P_lost at about 1, so no proactive coded symbol is sent on two paths at any δ. An honest E01 makes it worse (an earlier knee); E09 cannot matter at that age. So E01 / E09 are inputs, not the cause.. Ledger wave 2026-12-01 (S review): **dead on main.** ADR-0079 deleted the copy branch (a2262a4e); every proactive slot is coded (emit_source.rs:755-760) and paper §3.2 records the removed law. The PINNED, UNDERIVED and DISHONEST-INPUT tags described that law and are withdrawn; OK now means the shipped constant (no copies). Witness: taper=0, plost=0 and pslot>0 at row end on 24/24 S2 rows of VM batch 1 Stage A (docs/l1-raw/vmb1/sa-diag-ld.tgz, folder sa/diag-ld; all Auto; post hoc). Rank and priority are left for the owner
+- *9. verdict:* **OK**: status §51 block 51, the copy diagnosis (2026-11-19). The earlier DEGENERATE(L1: never fires) is withdrawn: at ρ = 1 the decision fires on every row above Bulk in both cells of the off-Bulk sweep. Formula against its sentence: the paper's P_lost is the posterior that a symbol sent once is still missing, and assumes a spread of ages in the buffer (§3.2). The code evaluates it on one seq only, `retransmit_buffer.first()`, the cumulative-ack blocker, on its ORIGINAL send age, on every debt slot. A copy re-stamps nothing, writes no `nack_retx_at` and is not conditioned on copies in flight, so between two cumulative advances every slot copies the same seq. Measured: copies are 4–7× true wire losses, at least about 70 % land below the receiver's decode floor, and the NACK path already resends each loss about once. At c8 the blocker's age (5–7 s) pins P_lost at about 1, so no proactive coded symbol is sent on two paths at any δ. An honest E01 makes it worse (an earlier knee); E09 cannot matter at that age. So E01 / E09 are inputs, not the cause. Ledger wave 2026-12-01 (S review): **dead on main.** ADR-0079 deleted the copy branch (a2262a4e); every proactive slot is coded (emit_source.rs:755-760) and paper §3.2 records the removed law. The PINNED, UNDERIVED and DISHONEST-INPUT tags described that law and are withdrawn; OK now means the shipped constant (no copies). Witness: taper=0, plost=0 and pslot>0 at row end on 24/24 S2 rows of VM batch 1 Stage A (docs/l1-raw/vmb1/sa-diag-ld.tgz, folder sa/diag-ld; all Auto; post hoc). Rank and priority are left for the owner
 - *10. fix class, priority:* done: deleted on main (ADR-0079, a2262a4e); bounded by tests/s06_no_copy.rs and tests/sim_s06_nack.rs; **P2**, rank 33
 - *flags:* measured yes, gauge yes
 
@@ -1415,7 +1415,7 @@ a branch.
 
 **proactive repair emission (taper density and TaperBudget accrual)** (default (RWM_TAPER_R on): how r reaches the wire)
 
-- *1. location:* control/fec_rate.rs:739-768 TaperBudget::accrue (TaperFunction :600-640); single production call net/emit_source.rs:580-592 (rate = flat_rate = window_rate.min(spare), and the same spare)
+- *1. location:* control/fec_rate.rs:739-768 TaperBudget::accrue (TaperFunction :633); single production call net/emit_source.rs:580-592 (rate = flat_rate = window_rate.min(spare), and the same spare)
 - *2. formula (code):* 
 
   ```text
@@ -1460,7 +1460,7 @@ a branch.
 
 **packet threshold 3 and the 20-gap report horizon** (default, N >= 2)
 
-- *1. location:* net/recovery_laws.rs:142 MP_PACKET_THRESHOLD = 3, :166 mp_fast_lost; net/mod.rs:225 MAX_NACK_GAPS = 20; net/sack.rs:52-91 sack_to_gaps truncates to the 20 oldest runs
+- *1. location:* net/recovery_laws.rs:142 MP_PACKET_THRESHOLD = 3, :166 mp_fast_lost; net/mod.rs:225 MAX_NACK_GAPS = 20; net/sack.rs:77 sack_to_gaps truncates to the 20 oldest runs (:83)
 - *2. formula (code):* 
 
   ```text
@@ -1502,7 +1502,7 @@ a branch.
 
 **legacy age gate srtt/2 (the shipped N = 1 recovery law)** (default, every single-path cell (c1s, c2, c3))
 
-- *1. location:* net/recovery_laws.rs:266 legacy_age_ripe; net/sender_phases.rs:958-964 (the else branch when !(recov_mp_law && N > 1) and !(recov_sp && N <= 1); RWM_RECOV_SP default off)
+- *1. location:* net/recovery_laws.rs:266 legacy_age_ripe; net/sender_phases.rs:962 (the else branch when !(recov_mp_law && N > 1) and !(recov_sp && N <= 1); RWM_RECOV_SP default off)
 - *2. formula (code):* 
 
   ```text
@@ -1544,7 +1544,7 @@ a branch.
 
 **tail-sweep timeout** (default, every reliable cell)
 
-- *1. location:* net/recovery_laws.rs:331 tail_sweep_timeout_us (called net/mod.rs:2806); TAIL_SWEEP_MIN/MAX net/mod.rs:250-251
+- *1. location:* net/recovery_laws.rs:331 tail_sweep_timeout_us (called net/mod.rs:2806, fire :3033-3036); TAIL_SWEEP_MIN/MAX net/mod.rs:250-251
 - *2. formula (code):* 
 
   ```text
@@ -1607,7 +1607,7 @@ a branch.
 
 **NACK repair throttle (NackCongestionState x MAX_NACK_REPAIRS_PER_NACK, per-period nack cap)** (default, every reliable cell)
 
-- *1. location:* net/mod.rs:255-344 NackCongestionState, :227 MAX_NACK_REPAIRS_PER_NACK = 10, :352 IDLE_RECOVERY_FLOOR 0.1, :3270-3337 refresh every 5 ms (inputs net/channel_set.rs:65 nack_congestion_inputs); BudgetAllocator control/fec_rate.rs; enforced net/sender_phases.rs:672, :814
+- *1. location:* net/mod.rs:258-346 NackCongestionState, :227 MAX_NACK_REPAIRS_PER_NACK = 10, :352 IDLE_RECOVERY_FLOOR 0.1, :3270-3337 refresh every 5 ms (inputs net/channel_set.rs:65 nack_congestion_inputs); BudgetAllocator control/fec_rate.rs; enforced net/sender_phases.rs:664, :806
 - *2. formula (code):* 
 
   ```text
@@ -1728,12 +1728,12 @@ a branch.
 - *3. paper:* A.7, §8.2; §11.2 rows (queue_target_mult, anchor 0.85/0.25/1.0)
 - *4. derivation:* mult a declared corner; 0.85 set by one measurement; 0.25, 1.0 untested
 - *5. measured in regime?:* c8: cwnd 10-20 k vs in-flight 0.1-1 k (p0-dwell-diag §4): inflated by the anchor floor from E03/E04
-- *6. clamp bind:* [8, 10000], floor 0.85*bdp: [DIAG] scw= since c207e000; the ceiling binds at c2 (evidence; PINNED(c2) owed)
+- *6. clamp bind:* [8, 10000], floor 0.85*bdp: [DIAG] scw= prints the cwnd per path since c207e000 (a value, no bind counter); the ceiling binds at c2 (evidence; PINNED(c2) owed)
 - *7. inputs honest?:* app-echo (E01-class) and bdp from E03 x E04
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): queue_target_mult 1.08/1.125/1.25 by hint (§3.3)
 - *9. verdict:* **MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT**: cwnd reaches only placement's queue term and the active_paths filter; the hint table is a §3.3 debt. Ledger wave 2026-12-01 (K review): **Meets PINNED(c2).** cwnd = MAX_CWND on 0.591 / 0.698 / 0.759 of ticks at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats), predicate cwnd_max), above the 0.5 threshold; the K review reads 0.78-0.81 on the 24 bbr48b c2 rows and the pin absorbing (share 1.000 from t = 30 s). c8 R reads 0.787 and stays on the owed list (the scope string covers c8 only as a whole). What lifts c8's cwnd above the anchor floor is open. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag
 - *10. fix class, priority:* delete or reduce (§44 item 4: a controller that supplies one denominator); **P3**, rank 47; depends on E03, E04
-- *flags:* measured partial, gauge yes
+- *flags:* measured partial, gauge partial
 
 #### K02
 
@@ -2042,7 +2042,7 @@ a branch.
 
 **wasm give-up law (cartoon + sim; was V5/V6 and W14)** (model only (UI))
 
-- *1. location:* raptorpath-wasm/src/lib.rs:296 giveup_budget (JS export), sim give-up loop :2566; interactive-visualizer.html:3671-3678 cartoon law (merge 56388aee)
+- *1. location:* raptorpath-wasm/src/lib.rs:296 giveup_budget (JS export), sim give-up loop :2566; the cartoon law in interactive-visualizer.html (merge 56388aee; line in evidence)
 - *2. formula (code):* 
 
   ```text
@@ -2055,7 +2055,7 @@ a branch.
 - *6. clamp bind:* the min: giveup_law_tests and the UI gate report which argument is smaller, which is not a bind gauge (it does not say whether the budget limited the count)
 - *7. inputs honest?:* R inherits R03 (provisional until the sliding per-loss P_fec lands)
 - *8. NO-MODE-SWITCH:* none (one formula; rho = 1 is the retain point; the engine still switches seats on reliable)
-- *9. verdict:* **DEGENERATE(rho inert at Auto and Realtime under the shipped R), DIVERGENT**: giveup_law_tests + UI gate; sim gives up 4-10 (was 23-28) on the harsh cells, 0 at rho = 1; diverges from the engine only for 0 < 1 - rho < R. Ledger wave 2026-12-01 (M review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (M review): the paper pointer is stale; the reported 'bind' is not a bind gauge. The give-up counts above are one seed per cell (the sim's seed is a hash of the cell) (raptorpath-wasm lib.rs:2096 seeds from the bits of eps and q), so each count is one draw; the M review reads the DEGENERATE scope narrower than its string on a 24-seed ensemble (not re-run here; the string is kept, tools/l1/pinned_gauges.py maps it)
+- *9. verdict:* **DEGENERATE(rho inert at Auto and Realtime under the shipped R), DIVERGENT**: giveup_law_tests + UI gate; sim gives up 4-10 (was 23-28) on the harsh cells, 0 at rho = 1; diverges from the engine only for 0 < 1 - rho < R. Ledger wave 2026-12-01 (M review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (M review): the paper pointer is stale; the reported 'bind' is not a bind gauge. The give-up counts above are one seed per cell (the sim's seed is a hash of the cell) (raptorpath-wasm lib.rs:2096 seeds from the bits of eps and q), so each count is one draw; the M review reads the DEGENERATE scope narrower than its string on a 24-seed ensemble (not re-run here; the string is kept, tools/l1/pinned_gauges.py maps it); the page's cartoon law sits at interactive-visualizer.html:3671-3678
 - *10. fix class, priority:* done (model); the engine seat switch stays (W3.2 if-reliable debt); rho-inert reading conditional on R03; **P3**, rank 43; depends on R03
 - *flags:* measured n/a, gauge partial
 
