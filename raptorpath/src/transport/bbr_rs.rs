@@ -502,13 +502,27 @@ pub(crate) struct Rev {
     pub al: bool,
     /// Candidate fix: ProbeBw's window reads max(m̂, m_ld).
     pub fix_loaded_floor: bool,
+    /// D17 diagnostic: A := 0 in ProbeBw's target.
+    pub a_off: bool,
+    /// D12: the ack-aggregation update reads quinn's per-poll `now`, not a_e.
+    pub aclock: bool,
+    /// A as Linux v6.6 bbr_update_ack_aggregation / bbr_ack_aggregation_cwnd.
+    pub a_linux: bool,
+    /// Candidate law: W = min(max(T(2) + A, b-hat R_u), W + acked), literal
+    /// window-limited test (prev_in_flight + mtu >= window).
+    pub fill_evidence: bool,
+    /// fill_evidence with the window-limited test on the in-flight before the
+    /// event's acks (in_flight + acked + mtu >= window).
+    pub fill_evidence_pk: bool,
+    /// Reviewer's alternative: W = b-hat (m-hat + max(m-hat, m_ld)) + A.
+    pub alt_sum: bool,
 }
 
 #[cfg(test)]
 impl Rev {
     /// Every switch on except `minrtt`: quinn's BBR with only the min-RTT filter changed.
     pub(crate) fn minimal() -> Self {
-        Self { sampler: true, minrtt: false, probertt: true, startup: true, drain: true, recfloor: true, al: true, fix_loaded_floor: false }
+        Self { sampler: true, probertt: true, startup: true, drain: true, recfloor: true, al: true, ..Self::default() }
     }
 
     pub(crate) fn only(name: &str) -> Self {
@@ -524,6 +538,12 @@ impl Rev {
             "rev_al" => r.al = true,
             "minimal" => r = Self::minimal(),
             "fix_loaded_floor" => r.fix_loaded_floor = true,
+            "a_off" => r.a_off = true,
+            "rev_aclock" => r.aclock = true,
+            "a_linux" => r.a_linux = true,
+            "fill_evidence" => r.fill_evidence = true,
+            "fill_evidence_pk" => r.fill_evidence_pk = true,
+            "alt_sum" => r.alt_sum = true,
             n => panic!("unknown variant {n}"),
         }
         r
@@ -594,6 +614,45 @@ struct RevState {
     ld_min: Option<Duration>,
     /// m_ld (ZERO before the first loaded round has been measured).
     m_ld: Duration,
+    /// a_linux: extra_acked[2], the slot in use, rounds since rotation, the epoch.
+    lx_extra: [u64; 2],
+    lx_idx: usize,
+    lx_rtts: u32,
+    lx_epoch_acked: u64,
+    lx_epoch_start: Option<Instant>,
+    /// A (bytes) as the last ProbeBw window computation used it.
+    last_a: u64,
+    /// Events where quinn's per-poll `now` differed from a_e.
+    now_ne: u64,
+    /// fill_evidence: R_u (ZERO until a qualifying round), the open round's
+    /// start, bytes delivered and app-limited flag.
+    ru: Duration,
+    rd_start: Option<Instant>,
+    rd_delivered: u64,
+    rd_al: bool,
+    /// Rounds judged in ProbeBw: [total, (i) not app-limited, (i)&(ii)
+    /// window-limited, (i)&(ii)&(iii) under-delivered].
+    ev_rounds: [u64; 4],
+    /// R_u restarts (m-hat's stamp changed).
+    ev_restarts: u64,
+    /// ProbeBw window computations / those where b-hat R_u > T(2) + A.
+    ev_bind_n: u64,
+    ev_bind_d: u64,
+    /// m-hat's stamp at the start of the event.
+    stamp_before: Option<Instant>,
+}
+
+/// Test-only readout of the variants' state (observation only).
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct EvDiag {
+    pub a_bytes: u64,
+    pub bind_n: u64,
+    pub bind_d: u64,
+    pub ru_us: u64,
+    pub rounds: [u64; 4],
+    pub restarts: u64,
+    pub now_ne: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -802,6 +861,8 @@ impl BbrRs {
     fn model_min_rtt(&self) -> Duration {
         if self.config.rev.fix_loaded_floor && self.mode == Mode::ProbeBw {
             self.min_rtt.max(self.rs.m_ld)
+        } else if self.config.rev.alt_sum && self.mode == Mode::ProbeBw {
+            (self.min_rtt + self.min_rtt.max(self.rs.m_ld)) / 2
         } else {
             self.min_rtt
         }
@@ -866,7 +927,7 @@ impl BbrRs {
     /// ends, taken like ProbeRtt's m̃ (events after the drain moment).
     #[cfg(test)]
     fn ld_update(&mut self, r_e: Option<Duration>) {
-        if !self.config.rev.fix_loaded_floor || self.rs.ld_stage != 1 {
+        if !(self.config.rev.fix_loaded_floor || self.config.rev.alt_sum) || self.rs.ld_stage != 1 {
             return;
         }
         let Some(p_d) = self.rs.ld_drain_pn else { return };
@@ -886,6 +947,135 @@ impl BbrRs {
                 self.rs.ld_stage = 2;
             }
             Some(_) => {}
+        }
+    }
+
+    /// Test accessors for the variants' state.
+    #[cfg(test)]
+    pub(crate) fn ev_diag(&self) -> EvDiag {
+        EvDiag {
+            a_bytes: self.rs.last_a,
+            bind_n: self.rs.ev_bind_n,
+            bind_d: self.rs.ev_bind_d,
+            ru_us: self.rs.ru.as_micros() as u64,
+            rounds: self.rs.ev_rounds,
+            restarts: self.rs.ev_restarts,
+            now_ne: self.rs.now_ne,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn m_ld_diag(&self) -> u64 {
+        self.rs.m_ld.as_micros() as u64
+    }
+
+    /// a_linux: Linux v6.6 `bbr_update_ack_aggregation`, once per ACK event
+    /// (there is no per-ACK granularity here). The epoch reset falls through:
+    /// the event's bytes are counted into the fresh epoch. Not modelled: the
+    /// idle-restart epoch reset (CA_EVENT_TX_START), the u16 slot width.
+    #[cfg(test)]
+    fn linux_update(&mut self, acked: u64, a_e: Instant, round_start: bool) {
+        if acked == 0 {
+            return;
+        }
+        let bw = self.max_bandwidth.get_estimate();
+        let mtu = self.current_mtu;
+        let cwnd = self.cwnd;
+        let s = &mut self.rs;
+        if round_start {
+            s.lx_rtts = (s.lx_rtts + 1).min(0x1F);
+            if s.lx_rtts >= 5 {
+                s.lx_rtts = 0;
+                s.lx_idx ^= 1;
+                s.lx_extra[s.lx_idx] = 0;
+            }
+        }
+        let epoch_us = a_e.saturating_duration_since(s.lx_epoch_start.unwrap_or(a_e)).as_micros();
+        let mut expected = (bw as u128 * epoch_us / 1_000_000) as u64;
+        if s.lx_epoch_acked <= expected || s.lx_epoch_acked + acked >= (1u64 << 20) * mtu {
+            s.lx_epoch_acked = 0;
+            s.lx_epoch_start = Some(a_e);
+            expected = 0;
+        }
+        s.lx_epoch_acked = (s.lx_epoch_acked + acked).min(0xFFFFF * mtu);
+        let extra = s.lx_epoch_acked.saturating_sub(expected).min(cwnd);
+        if extra > s.lx_extra[s.lx_idx] {
+            s.lx_extra[s.lx_idx] = extra;
+        }
+    }
+
+    /// Linux `bbr_ack_aggregation_cwnd`: min(max(slots), b-hat x 100 ms).
+    #[cfg(test)]
+    fn linux_term(&self) -> u64 {
+        let bw = self.max_bandwidth.get_estimate();
+        self.rs.lx_extra[0].max(self.rs.lx_extra[1]).min(bw / 10)
+    }
+
+    /// ProbeBw's target under the variants (identical to `default_target`
+    /// when none applies). `default_target` = T(g_c) + A of the shipped law.
+    #[cfg(test)]
+    fn rev_target(&mut self, default_target: u64) -> u64 {
+        let rev = self.config.rev;
+        self.rs.last_a = self.ack_aggregation.max_ack_height.get();
+        if self.mode != Mode::ProbeBw {
+            return default_target;
+        }
+        let t = self.get_target_cwnd(self.cwnd_gain);
+        let a = if rev.a_off {
+            0
+        } else if rev.a_linux {
+            self.linux_term()
+        } else {
+            self.ack_aggregation.max_ack_height.get()
+        };
+        self.rs.last_a = a;
+        let mut target = t + a;
+        if rev.fill_evidence || rev.fill_evidence_pk {
+            let bru = (self.max_bandwidth.get_estimate() as u128 * self.rs.ru.as_micros() / 1_000_000) as u64;
+            self.rs.ev_bind_d += 1;
+            if bru > target {
+                self.rs.ev_bind_n += 1;
+                target = bru;
+            }
+        }
+        target
+    }
+
+    /// fill_evidence: judge the round that just ended (this event starts the
+    /// next one) and keep the open round's accumulators. Runs before the
+    /// window is recomputed and before `prev_in_flight_count` is overwritten.
+    #[cfg(test)]
+    fn evidence_round(&mut self, a_e: Instant, is_round_start: bool, bytes_acked: u64, in_flight: u64, al: bool) {
+        let rev = self.config.rev;
+        if !(rev.fill_evidence || rev.fill_evidence_pk) {
+            return;
+        }
+        if is_round_start {
+            if let (Some(t0), true) = (self.rs.rd_start, self.mode == Mode::ProbeBw && self.is_at_full_bandwidth) {
+                let dur = a_e.saturating_duration_since(t0);
+                self.rs.ev_rounds[0] += 1;
+                if !self.rs.rd_al {
+                    self.rs.ev_rounds[1] += 1;
+                    let before = if rev.fill_evidence_pk { in_flight + bytes_acked } else { self.prev_in_flight_count };
+                    if before + self.current_mtu >= self.window() {
+                        self.rs.ev_rounds[2] += 1;
+                        let b = self.max_bandwidth.get_estimate() as u128;
+                        if (self.rs.rd_delivered as u128) * 1_000_000 < b * dur.as_micros() {
+                            self.rs.ev_rounds[3] += 1;
+                            self.rs.ru = self.rs.ru.max(dur);
+                        }
+                    }
+                }
+            }
+            self.rs.rd_start = Some(a_e);
+            self.rs.rd_delivered = bytes_acked;
+            self.rs.rd_al = al;
+        } else {
+            if self.rs.rd_start.is_none() {
+                self.rs.rd_start = Some(a_e);
+            }
+            self.rs.rd_delivered += bytes_acked;
+            self.rs.rd_al |= al;
         }
     }
 
@@ -1052,7 +1242,7 @@ impl BbrRs {
             self.enter_probe_bandwidth_mode(now);
             #[cfg(test)]
             {
-                if self.config.rev.fix_loaded_floor && self.rs.ld_stage == 0 {
+                if (self.config.rev.fix_loaded_floor || self.config.rev.alt_sum) && self.rs.ld_stage == 0 {
                     self.rs.ld_stage = 1;
                     self.rs.ld_drain_pn = Some(self.max_sent_packet_number);
                 }
@@ -1213,6 +1403,8 @@ impl BbrRs {
                 // ProbeBw: W <- min(T(g_c) + A, W + a), A the 10-round max ack height.
                 let target_window =
                     self.get_target_cwnd(self.cwnd_gain) + self.ack_aggregation.max_ack_height.get();
+                #[cfg(test)]
+                let target_window = self.rev_target(target_window);
                 self.cwnd = target_window.min(self.cwnd + bytes_acked);
             }
             _ => {
@@ -1346,6 +1538,13 @@ impl Controller for BbrRs {
         }
         let event = self.event.take();
         let a_e = event.map_or_else(|| self.config.clk(), |e| e.a_e);
+        #[cfg(test)]
+        {
+            self.rs.stamp_before = self.min_rtt_stamp;
+            if now != a_e {
+                self.rs.now_ne += 1;
+            }
+        }
 
         // v1 bbr_update_min_rtt on the event clock: r_e = a_e - max s_k.
         let min_rtt_expired = self
@@ -1372,6 +1571,12 @@ impl Controller for BbrRs {
             self.rev_min_update(a_e, r_e);
         }
 
+        #[cfg(test)]
+        if self.min_rtt_stamp != self.rs.stamp_before {
+            // fill_evidence: R_u restarts with m-hat's stamp
+            self.rs.ru = Duration::ZERO;
+            self.rs.ev_restarts += 1;
+        }
         if app_limited {
             self.max_bandwidth.mark_app_limited(in_flight);
         }
@@ -1379,9 +1584,13 @@ impl Controller for BbrRs {
         if self.mode == Mode::ProbeRtt {
             self.probe_rtt_bytes += bytes_acked;
         }
+        #[cfg(test)]
+        let agg_clock = if self.config.rev.aclock { now } else { a_e };
+        #[cfg(not(test))]
+        let agg_clock = a_e;
         let excess_acked = self.ack_aggregation.update_ack_aggregation_bytes(
             bytes_acked,
-            a_e,
+            agg_clock,
             self.round_count,
             self.max_bandwidth.get_estimate(),
         );
@@ -1398,6 +1607,15 @@ impl Controller for BbrRs {
                 self.current_round_trip_end_packet_number = self.max_sent_packet_number;
                 self.round_count += 1;
             }
+        }
+
+        #[cfg(test)]
+        {
+            if self.config.rev.a_linux {
+                self.linux_update(bytes_acked, a_e, is_round_start);
+            }
+            let al = app_limited || self.max_bandwidth.last_ack_app_limited();
+            self.evidence_round(a_e, is_round_start, bytes_acked, in_flight, al);
         }
 
         self.update_recovery_state(is_round_start);
