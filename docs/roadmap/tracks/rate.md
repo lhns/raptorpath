@@ -51,6 +51,7 @@ flowchart TB
     rate_fix_window_clamp[/"○ Repair window law<br/>that responds to loss"/]
     rate_fix_loss_estimator[/"○ Loss estimator that<br/>reads bursty loss"/]
     rate_fix_burst_variance[/"○ Loss-burst variance<br/>as its sentence<br/>defines it"/]
+    rate_defect_loss_feed_local_drops>"⚠ Loss feed counts<br/>local send-buffer<br/>drops as wire loss"]
     rate_ge_hmm ~~~ rate_pfec_exact
     rate_fec_rate_v1 ~~~ rate_deadline_rstar
     rate_saturation_rstar ~~~ rate_ge_real_trace
@@ -95,6 +96,9 @@ flowchart TB
     rate_fix_term_gauge ~~~ rate_fix_window_clamp
     rate_fix_rho_realtime ~~~ rate_fix_loss_estimator
     rate_fix_pfec_engine_gap ~~~ rate_fix_burst_variance
+    rate_fix_window_clamp ~~~ rate_defect_loss_feed_local_drops
+    rate_fix_loss_estimator ~~~ rate_defect_loss_feed_local_drops
+    rate_fix_burst_variance ~~~ rate_defect_loss_feed_local_drops
     rate_ge_hmm -.-> rate_ge_real_trace
     rate_saturation_rstar -.-> rate_defect_pfec
     rate_ge_hmm --> rate_rstar_window_mass
@@ -115,7 +119,7 @@ flowchart TB
     rate_fix_estimators --> rate_fix_term_gauge
     rate_law_reconcile --> rate_fix_rho_realtime
     rate_fix_estimators --> rate_fix_rho_realtime
-    linkStyle 44,45,48 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 47,48,51 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -135,7 +139,7 @@ flowchart TB
     class rate_leading_taper,rate_sender_truth_loss,rate_r_battery dead
     class rate_est_cadence vsucc
     class rate_dof_ledger parked
-    class rate_defect_pfec,rate_overprovision_verdict,rate_shed_budget_rho,rate_adr50_split_unwired finding
+    class rate_defect_pfec,rate_overprovision_verdict,rate_shed_budget_rho,rate_adr50_split_unwired,rate_defect_loss_feed_local_drops finding
     class rate_pfec_oracle waiting
     class rate_delta_jitter_fix,rate_fix_rate_readout,rate_fix_pfec_engine_gap,rate_fix_window_clamp,rate_fix_loss_estimator,rate_fix_burst_variance next
     class rate_law_reconcile,rate_fix_estimators,rate_fix_rho_realtime blocked
@@ -191,6 +195,7 @@ flowchart TB
 | `rate-fix-window-clamp` | Repair window law that responds to loss | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rate-fix-loss-estimator` | Loss estimator that reads bursty loss | law | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rate-fix-burst-variance` | Loss-burst variance as its sentence defines it | law | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `rate-defect-loss-feed-local-drops` | Loss feed counts local send-buffer drops as wire loss | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -240,6 +245,7 @@ flowchart TB
 | `rate-fix-window-clamp` | Repair window law that responds to loss |  |  | The repair window law never responds to the loss estimate or its variance, and at c2 and c8 its output has no effect at all: a separate head-side cap of 200 sets the window (review: wsize 201 was the wrong witness). | From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/R.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Reduction to one term: decide with Fable unless an accepted ADR reserves it. ledger: R07 |  |  |  |  |
 | `rate-fix-loss-estimator` | Loss estimator that reads bursty loss |  |  | The loss-rate estimator reads below the true loss on about 60 % of ticks because it treats each loss burst as a new regime; the registered per-datagram feed fix is wrong. | From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate: dispersion-tempered, needs a declared memory length. Must not ship before the saturation-term fix (R04). ledger: E07 |  |  |  |  |
 | `rate-fix-burst-variance` | Loss-burst variance as its sentence defines it |  |  | The burst-variance estimator computes 2g/(p+r) - 1 where the sentence needs g* + g(2/(p+r) - 2), an over-read of 1.05-1.28x. | From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Three host tests; readout rides rate-fix-rate-readout. ledger: E08 |  |  |  |  |
+| `rate-defect-loss-feed-local-drops` | Loss feed counts local send-buffer drops as wire loss |  |  | At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn's full send buffer look like wire loss to the receiver; the formula ledger marks this input OK. | Found 2026-12-01 by the independent review of the ledger wave's inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 |  |  |  |  |
 
 ### Folded items per node
 

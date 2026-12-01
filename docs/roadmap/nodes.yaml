@@ -10850,6 +10850,27 @@ nodes:
   overview: false
   plain: 'The derivation workers found about 35 places where the formula ledger disagrees with the code or the stored data (missing pinned tags, stale gauges, wrong dependencies, stale line numbers).'
   notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/all groups.md); post-hoc numbers from stored logs; Applied only after each group''s review; the ledger has one writer.'
+- id: rate-defect-loss-feed-local-drops
+  title: Loss feed counts local send-buffer drops as wire loss
+  track: rate
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  qualified_by: []
+  lane: no-cargo
+  queue_order: null
+  order_reason: ''
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn''s full send buffer look like wire loss to the receiver; the formula ledger marks this input OK.'
+  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06'
 - id: model-ledger-derivation-wave
   title: Derive every open ledger law
   track: model
