@@ -469,7 +469,7 @@ flowchart TB
 | Sender hand-off gate | ▶ in progress | Everything the sender hands to the network waits in one unmanaged first-in first-out queue in the network library, so with our own BBR controller the waiting data moved from the link into the sender instead of going away. A hand-off gate keeps only a few milliseconds staged per path, so data waits in the sender's own queue where the lifetime and delay price can act on it. |
 | Three application knobs (lifetime T, delay price, order hold H) | ▶ in progress | Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise. |
 | Three-knob Revision 5 slower at low-mid delay price | ⚠ open | Between a delay price of about 0.005 and 0.078 the three-knob design delivers later than a no-queue Realtime sender; no fix found yet that avoids a step or an unexplained constant. |
-| One wait law across the overload edge | ○ next | Extend the three-knob wait law so its delay trade also prices a backlog that is draining with spare capacity, as one formula continuous across the overload edge and inert when the lifetime is infinite. |
+| One wait law across the overload edge | ▶ in progress | Extend the three-knob wait law so its delay trade also prices a backlog that is draining with spare capacity, as one formula continuous across the overload edge and inert when the lifetime is infinite. |
 | Honest clocks for every law | ▶ in progress | Decide which measured round trip each law needs (queue-free, smoothed, per path) and feed it from an estimator that measures it honestly; thirteen laws read the app-echo round trip today. |
 | Retire the retention-selected seat branches | ⏸ parked | Eleven places in the engine pick a different behaviour from the retention dial (the seat split); each must become one formula continuous in the dial, or be retired. |
 | Derive every open ledger law | ▶ in progress | Derive or plan every law in the formula ledger that does not read OK, each with how its correctness is verified: a test failing on today's code, anchor values, continuity through presets, a bind gauge per clamp, an execution witness. |
@@ -535,7 +535,6 @@ flowchart TB
 - `perf-fix-burst-bound`: Deriving the send-burst size
 - `model-defect-tau-o-quantized`: Hand-off latency read in coarse steps
 - `model-defect-three-knobs-delta-band`: Three-knob Revision 5 slower at low-mid delay price
-- `model-fix-drain-backlog`: One wait law across the overload edge
 - `store-fix-allowance-inputs`: Honest inputs for the store allowance
 - `model-defect-rate-vs-span`: Repair rate sized for a wider window than each repair covers
 <!-- END GENERATED: ready-now -->
@@ -562,6 +561,7 @@ flowchart TB
 - `model-toy-stage2-plan`: Offline simulation stage 2: plan
 - `model-sender-queue-law`: Sender hand-off gate
 - `model-three-knobs`: Three application knobs (lifetime T, delay price, order hold H)
+- `model-fix-drain-backlog`: One wait law across the overload edge
 - `model-fix-clocks`: Honest clocks for every law
 - `model-ledger-derivation-wave`: Derive every open ledger law
 - `model-viz-three-knobs`: The interactive simulator on the three-knob model
@@ -1271,7 +1271,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [cc - congestion control](roadmap/tracks/cc.md): 30 nodes (12 done, 6 in progress, 1 next, 5 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 34 nodes (23 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 69 nodes (55 done, 1 in progress, 8 next, 4 blocked, 1 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 64 nodes (33 done, 15 in progress, 6 next, 4 blocked, 5 parked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 64 nodes (33 done, 16 in progress, 5 next, 4 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 30 nodes (22 done, 5 in progress, 2 next, 1 blocked)
 <!-- END GENERATED: tracks -->

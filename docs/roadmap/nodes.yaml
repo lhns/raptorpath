@@ -10389,7 +10389,7 @@ nodes:
   title: One wait law across the overload edge
   track: model
   kind: law
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -10400,12 +10400,12 @@ nodes:
   lane: no-cargo
   queue_order: null
   order_reason: ''
-  start: ''
+  start: '2026-12-01'
   end: ''
   folded: []
   overview: false
   plain: 'Extend the three-knob wait law so its delay trade also prices a backlog that is draining with spare capacity, as one formula continuous across the overload edge and inert when the lifetime is infinite.'
-  notes: 'From model-defect-stale-backlog-high-delta (2026-12-01). Toy only. First a registered fixed-delta sweep of the drain across the predicted break-even (about 0.07 at T 2, 0.12 at T 0.4) on fresh seeds. Then one law: the drain term is the existing odds term with band a and horizon t_c (q34 review), so build it as one expression across x-hat = 1, not a second rule. Done when: continuity at x-hat -> 1 and inert at T = infinity hold as absolute tests, and every earlier registered three-knob cell is rerun under its own registered readouts with the cost predicted first (requirement 2, identity at headroom, is the design''s own choice and may be revised; requirement 1 stays binding). Units still queued at run end need a defined charge before any T = infinity cell is scored.'
+  notes: 'From model-defect-stale-backlog-high-delta (2026-12-01). Toy only. First a registered fixed-delta sweep of the drain across the predicted break-even (about 0.07 at T 2, 0.12 at T 0.4) on fresh seeds. Then one law: the drain term is the existing odds term with band a and horizon t_c (q34 review), so build it as one expression across x-hat = 1, not a second rule. Done when: continuity at x-hat -> 1 and inert at T = infinity hold as absolute tests, and every earlier registered three-knob cell is rerun under its own registered readouts with the cost predicted first (requirement 2, identity at headroom, is the design''s own choice and may be revised; requirement 1 stays binding). Units still queued at run end need a defined charge before any T = infinity cell is scored. 2026-12-01 first law R9 (branch q34-utility b083f018, three-knobs-revision4.md 15.17; registrations b4d2ba5b, 7c1ce85e, 799be9ea): one wait law across x-hat = 1 (Gott evidence age combined harmonically with the backlog clearing time; the harmonic step is a choice), continuous at the edge, inert at T = infinity, trace-identical to R7'' in 66 of 74 registered configurations. In the 8 high-delta outage drains it removes most of the loss (CL-long T 2: Delta U_N -88 -> -7.7) but does not tie the old design; it never sheds below delta about 0.5 against a break-even of 0.04-0.06; at T 0.4 it costs 0.9 s of recovery (registered 0: missed); a false reading no longer changes its outcome. Open: the Kelly-ramp remainder, the evidence lag, the low-delta gap, the harmonic choice; R7''/R9 rows owed for the cells registered on B, B'', B''''. Independent review owed.'
 - id: model-fix-clocks
   title: Honest clocks for every law
   track: model
