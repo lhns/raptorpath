@@ -423,3 +423,217 @@ Dominance (12.3), paired steady window, n = paired seeds:
 - **Bands:** ±0.002 on share and ±0.012 s on p50. results-r8's R8 share against this arm read 0.0021 outside its band, so out-of-band shares are expected to be possible.
 
 **Budget:** 9 + 15 + 18 + 18 + 18 runs, under 30 minutes.
+
+## Follow-up results (2026-12-01; run after the follow-up registration 205e09b9; 141 runs, about 13 minutes at 12 workers)
+
+| part | prediction | measured | verdict |
+|---|---|---|---|
+| EQ, e / f / g, every build | dominates the engine-queue arm | **dominates** in all 9 rows. Share −0.0045 / −0.0062 / −0.0073 (e), −0.0027 / −0.0051 / −0.0068 (f), −0.0009 / −0.0036 / −0.0060 (g), against a 0.0096 bar; the arm's p50 is 0.7293 s (the premise holds) | **held.** Every share is in band. Four p50 gains are 13–18 ms out of the ±12 ms band (R7′ at e and f, R8 at f and g; the builds are faster than predicted) |
+| RT50, the arms in the δ = 50 drain | 0.925 / 0.925 / 0 s | rt and rteq both 0.9251 / 0.9251 / 0.00 s | held |
+| RT50, builds at T = 0.4 | 0.940 ± 0.003, identical, recovery 0 | 0.9415 / 0.9414 / 0.00 s, all three identical | held |
+| RT50, the words | worse than the old design at T = 2 (on time, recovery); better at T = 0.4 | T = 2: on time 0.638 against 0.925, recovery 5.9 s against 0 s, delivered 0.999 against 0.925. T = 0.4: delivered and on time 0.941 against 0.925, recovery equal | **held** |
+| FRESH1 (δ = 0.05, T = 2, b 0.183, seeds 3–5) | R8 crosses at about 9.6 s; R7′ and B″ do not; every difference 0 | R8 `y_max` 1.256 / 1.264 / 1.274, onset 9.62 s; R7′ 0.63, B″ 0.19; every difference exactly 0. Witness: `ov_t0` 3.66–3.68 s, `tov_max` 7.36–7.54 s | **held** |
+| FRESH2 (δ = 50, T = 2, b 0.108, seeds 3–5): crossing, witness | every build crosses; `ov_t0` and `onset_t` in band | all cross (`y_max` 1.36–6.5); `ov_t0` 3.64–3.69 s, `onset_t` 3.67–3.73 s | held |
+| FRESH2: fixed bounds | delivered in [−0.10, −0.01]; on time > 0; recovery no later | **B″ seed 3: delivered −0.0052, outside the bound.** Every other row is inside: B″ −0.036 / −0.038; R7′ −0.046 to −0.059; R8 −0.058 to −0.061. On time > 0 and recovery earlier in every row | **failed** (one row of nine) |
+| FRESH2: number ranges | B″ [−0.084, −0.019], R7′ [−0.091, −0.043], R8 [−0.093, −0.048] (with the on-time and recovery ranges) | B″ seed 3 is out on all three readouts (on time +0.028, recovery 5.5 s); R7′ seed 3's recovery is 1.3 s (range [0, 1.0]); every other number is in range | partly out |
+| FALSE3 (δ = 0.05, T = 2, b 0.335, seeds 3–5) | every build sheds before any onset (delivered < 0) | **delivered, on time and recovery differences exactly 0** in all nine rows. R8 crosses at about 10.0 s (`y_max` 1.18–1.20) and sheds nothing | **failed** |
+
+**What the misses say.**
+- **FRESH2, B″ at seed 3.**
+  - The false clock ran 54 ms. B″'s y reached only 1.36, so w stayed at about 1.3 s and only the oldest heads went.
+  - The shed ends the high-x_raw rise, so the episode does not grow after it. This is the same mechanism as seed 2's band miss in FALSE2.
+  - B″'s onset, 40 ms after the clock starts, sits at the edge of that short rise. Whether it sheds 0.5 % or 4 % depends on the rise's length at the seed.
+  - R7′ and R8 cross earlier in their own y and shed the whole backlog at every seed.
+- **FALSE3.**
+  - b₃ = 0.335 was the least shedding bias at CAL seeds 0–1, with an excess of only 5 ms. On seeds 3–5 the head at the drain's start is younger (the episodes start at 3.66–3.68 s, as at seeds 0–1), so c⁺/x̄ ≈ 1.53 s stays above it.
+  - So the cost before the onset does exist (seed 2: 161 ms of excess at 0.335), but its least bias is seed-dependent. On fresh seeds it is above 0.335.
+  - The registered cell did not produce a cost. It is reported failed, not re-tuned.
+
+**What this means.**
+- **The engine-queue arm.** Below the edge (δ = 0.022, 0.015, 0.01) every build dominates the shipped engine-queue arm, by +0.40 to +0.56 s on p50 and +0.80 on on time, at a share cost of 0.001–0.007 inside the bar.
+  - If the hand-off gate does not become the default, the band where the three-knob builds lose closes at these δ in sustained overload.
+  - Against the gated arm it stays open, as Part 1 measured.
+- **The δ = 50 drain under a correct reading.** Both old arms drop the outage's units: 0.925 delivered, 0.925 on time, recovery 0.
+  - At T = 2 every build keeps the 1.5 s stale backlog. They are worse than the old design on on time (−0.29) and recovery (+5.8 s), and better only on delivered (+0.074).
+  - At T = 0.4 they beat it on both delivered and on time (0.941 against 0.925).
+  - So the loss is the lifetime choice T = 2 at δ = 50, not the law.
+- **False readings.**
+  - The fresh-seed FRESH1 rows hold: at δ = 0.05, T = 2, a bias of 0.183 makes R8's ramp cross with no shed, at every seed.
+  - At δ = 50 a bias of 0.108 makes R7′ and R8 shed the backlog at every seed. B″ sheds 0.5–4 % depending on the seed; one row fell outside its registered bound.
+  - The region where reading, duration and a shed at or past the onset all hold is empty for δ ∈ [0.022, 0.05] (fluid scan and traces).
+  - The cost before the onset, which every build pays alike, appeared on one CAL seed only. On fresh seeds it needs a bias above 0.335.
+  - **No result here supports "false readings cost nothing":**
+    - at δ = 50 they cost 3–6 % of delivered units (and buy on time);
+    - at mid δ a large enough bias sheds in every build;
+    - neither cost depends on the earlier onsets of R7′ and R8.
+
+## Follow-up driver output
+
+### OV-long-e (delta = 0.022)
+
+| row | seeds | whole-run delivered | on time (whole run) | repairs sent | decoded | onset_tov (s) | onset_bind | age_bind | y_max | tov_max (s) | floor ticks | net_bind / first sends | w_min_over_c | law-side onset (s) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Bpp; lifetime T=0p4, hold 0 (S5) | 3 | 0.8116 | 0.8116 | 149 | 117 | 18.621 | 0.486 | 0.0026 | 2.179 | 38.836 | 0 | 0.909 | 0.3926 | 18.2 |
+| R7p; lifetime T=0p4, hold 0 (S5) | 3 | 0.8099 | 0.8099 | 149 | 117 | 10.697 | 0.282 | 0.0026 | 3.855 | 38.773 | 0 | 0.908 | 0.2233 | 10.4 |
+| R8; lifetime T=0p4, hold 0 (S5) | 3 | 0.8089 | 0.8089 | 149 | 117 | 5.383 | 0.143 | 0.0026 | 7.495 | 38.738 | 0 | 0.906 | 0.1117 | 5.2 |
+| rteq; today's Realtime, delta=0p022 (E-rt) (engine queue) | 3 | 0.8246 | 0.0422 | 96 | 19 | - | - | - | - | - | - | - | - | - |
+
+Dominance (12.3), paired steady window, n = paired seeds:
+
+| build | baseline | best point | share | on time | p50 | outcome |
+|---|---|---|---|---|---|---|
+| B'' | rteq; today's Realtime, delta=0p022 (E-rt) (engine queue) | T=0p4 | -0.00447 [-0.00463, -0.00429] | 0.805 [0.804, 0.805] | 0.397 [0.397, 0.397] | dominates |
+| R7' | rteq; today's Realtime, delta=0p022 (E-rt) (engine queue) | T=0p4 | -0.00618 [-0.00625, -0.00604] | 0.803 [0.803, 0.803] | 0.482 [0.48, 0.483] | dominates |
+| R8 | rteq; today's Realtime, delta=0p022 (E-rt) (engine queue) | T=0p4 | -0.00733 [-0.0074, -0.00724] | 0.802 [0.801, 0.802] | 0.559 [0.559, 0.559] | dominates |
+
+| build | baseline | n | share bar | p50 bar | steady share (build / base) | steady p50 (build / base) |
+|---|---|---|---|---|---|---|
+| B'' | rteq; today's Realtime, delta=0p022 (E-rt) (engine queue) | 3 | 0.009551 | 0.03647 | 0.8045 / 0.8090 | 0.3323 / 0.7293 |
+| R7' | rteq; today's Realtime, delta=0p022 (E-rt) (engine queue) | 3 | 0.009551 | 0.03647 | 0.8028 / 0.8090 | 0.2474 / 0.7293 |
+| R8 | rteq; today's Realtime, delta=0p022 (E-rt) (engine queue) | 3 | 0.009551 | 0.03647 | 0.8017 / 0.8090 | 0.1706 / 0.7293 |
+
+### OV-long-f (delta = 0.015)
+
+| row | seeds | whole-run delivered | on time (whole run) | repairs sent | decoded | onset_tov (s) | onset_bind | age_bind | y_max | tov_max (s) | floor ticks | net_bind / first sends | w_min_over_c | law-side onset (s) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Bpp; lifetime T=0p4, hold 0 (S5) | 3 | 0.8136 | 0.8136 | 122 | 96 | 27.315 | 0.707 | 0.0025 | 1.497 | 38.864 | 0 | 0.911 | 0.5740 | 27.2 |
+| R7p; lifetime T=0p4, hold 0 (S5) | 3 | 0.8109 | 0.8109 | 122 | 96 | 15.587 | 0.408 | 0.0026 | 2.686 | 38.819 | 0 | 0.909 | 0.3272 | 15.2 |
+| R8; lifetime T=0p4, hold 0 (S5) | 3 | 0.8094 | 0.8094 | 122 | 96 | 7.838 | 0.207 | 0.0026 | 5.177 | 38.767 | 0 | 0.907 | 0.1638 | 7.7 |
+| rteq; today's Realtime, delta=0p015 (E-rt) (engine queue) | 3 | 0.8247 | 0.0424 | 72 | 4 | - | - | - | - | - | - | - | - | - |
+
+Dominance (12.3), paired steady window, n = paired seeds:
+
+| build | baseline | best point | share | on time | p50 | outcome |
+|---|---|---|---|---|---|---|
+| B'' | rteq; today's Realtime, delta=0p015 (E-rt) (engine queue) | T=0p4 | -0.00272 [-0.00284, -0.00253] | 0.806 [0.806, 0.806] | 0.397 [0.397, 0.397] | dominates |
+| R7' | rteq; today's Realtime, delta=0p015 (E-rt) (engine queue) | T=0p4 | -0.00514 [-0.00523, -0.00505] | 0.804 [0.804, 0.804] | 0.413 [0.413, 0.413] | dominates |
+| R8 | rteq; today's Realtime, delta=0p015 (E-rt) (engine queue) | T=0p4 | -0.00683 [-0.00691, -0.00671] | 0.802 [0.802, 0.802] | 0.523 [0.521, 0.523] | dominates |
+
+| build | baseline | n | share bar | p50 bar | steady share (build / base) | steady p50 (build / base) |
+|---|---|---|---|---|---|---|
+| B'' | rteq; today's Realtime, delta=0p015 (E-rt) (engine queue) | 3 | 0.009549 | 0.03647 | 0.8063 / 0.8090 | 0.3323 / 0.7293 |
+| R7' | rteq; today's Realtime, delta=0p015 (E-rt) (engine queue) | 3 | 0.009549 | 0.03647 | 0.8039 / 0.8090 | 0.3162 / 0.7293 |
+| R8 | rteq; today's Realtime, delta=0p015 (E-rt) (engine queue) | 3 | 0.009549 | 0.03647 | 0.8022 / 0.8090 | 0.2068 / 0.7293 |
+
+### OV-long-g (delta = 0.01)
+
+| row | seeds | whole-run delivered | on time (whole run) | repairs sent | decoded | onset_tov (s) | onset_bind | age_bind | y_max | tov_max (s) | floor ticks | net_bind / first sends | w_min_over_c | law-side onset (s) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Bpp; lifetime T=0p4, hold 0 (S5) | 3 | 0.8155 | 0.8155 | 90 | 71 | - | 1.000 | 0.0025 | 0.999 | 38.841 | 0 | 0.911 | 0.8069 | - |
+| R7p; lifetime T=0p4, hold 0 (S5) | 3 | 0.8125 | 0.8125 | 90 | 71 | 23.292 | 0.605 | 0.0026 | 1.858 | 38.845 | 0 | 0.910 | 0.4908 | 23.2 |
+| R8; lifetime T=0p4, hold 0 (S5) | 3 | 0.8102 | 0.8102 | 90 | 71 | 11.740 | 0.309 | 0.0026 | 3.510 | 38.772 | 0 | 0.907 | 0.2455 | 11.7 |
+| rteq; today's Realtime, delta=0p01 (E-rt) (engine queue) | 3 | 0.8247 | 0.0428 | 45 | 3 | - | - | - | - | - | - | - | - | - |
+
+Dominance (12.3), paired steady window, n = paired seeds:
+
+| build | baseline | best point | share | on time | p50 | outcome |
+|---|---|---|---|---|---|---|
+| B'' | rteq; today's Realtime, delta=0p01 (E-rt) (engine queue) | T=0p4 | -0.000893 [-0.000993, -0.000752] | 0.808 [0.808, 0.808] | 0.395 [0.394, 0.397] | dominates |
+| R7' | rteq; today's Realtime, delta=0p01 (E-rt) (engine queue) | T=0p4 | -0.00358 [-0.00374, -0.0034] | 0.805 [0.805, 0.806] | 0.397 [0.397, 0.397] | dominates |
+| R8 | rteq; today's Realtime, delta=0p01 (E-rt) (engine queue) | T=0p4 | -0.00601 [-0.00606, -0.00592] | 0.803 [0.803, 0.803] | 0.466 [0.465, 0.468] | dominates |
+
+| build | baseline | n | share bar | p50 bar | steady share (build / base) | steady p50 (build / base) |
+|---|---|---|---|---|---|---|
+| B'' | rteq; today's Realtime, delta=0p01 (E-rt) (engine queue) | 3 | 0.009549 | 0.03647 | 0.8081 / 0.8090 | 0.3345 / 0.7293 |
+| R7' | rteq; today's Realtime, delta=0p01 (E-rt) (engine queue) | 3 | 0.009549 | 0.03647 | 0.8054 / 0.8090 | 0.3323 / 0.7293 |
+| R8 | rteq; today's Realtime, delta=0p01 (E-rt) (engine queue) | 3 | 0.009549 | 0.03647 | 0.8030 / 0.8090 | 0.2634 / 0.7293 |
+
+(EQ: 18 runs, 1067 s wall at 12 workers)
+
+
+### RT50: the no-queue and engine-queue arms in the delta 50 drain (CL-long), against the builds' unbiased rows at T = 2 and T = 0.4
+
+| row | seeds | whole-run delivered | on time (whole run) | repairs sent | decoded | onset_tov (s) | onset_bind | age_bind | y_max | tov_max (s) | floor ticks | net_bind / first sends | w_min_over_c | law-side onset (s) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| rt; today's Realtime, delta=50 (E-rt) | 3 | 0.9251 | 0.9251 | 20397 | 5584 | - | - | - | - | - | - | - | - | - |
+| rteq; today's Realtime, delta=50 (E-rt) (engine queue) | 3 | 0.9251 | 0.9251 | 20397 | 5584 | - | - | - | - | - | - | - | - | - |
+| Bpp; lifetime T=2, hold 0 (S5) | 3 | 0.9990 | 0.6384 | 12912 | 3928 | - | 1.000 | 1.0000 | 0.117 | 0.005 | 0 | 0.000 | 0.9998 | - |
+| R7p; lifetime T=2, hold 0 (S5) | 3 | 0.9990 | 0.6384 | 12912 | 3928 | - | 1.000 | 1.0000 | 0.000 | 0.005 | 0 | 0.000 | 0.9998 | - |
+| R8; lifetime T=2, hold 0 (S5) | 3 | 0.9990 | 0.6384 | 12912 | 3928 | - | 1.000 | 1.0000 | 0.000 | 0.005 | 0 | 0.000 | 0.9998 | - |
+| Bpp; lifetime T=0p4, hold 0 (S5) | 3 | 0.9415 | 0.9414 | 18847 | 5234 | - | - | - | 0.000 | 0.000 | 0 | 0.050 | 1.0000 | - |
+| R7p; lifetime T=0p4, hold 0 (S5) | 3 | 0.9415 | 0.9414 | 18847 | 5234 | - | - | - | 0.000 | 0.000 | 0 | 0.050 | 1.0000 | - |
+| R8; lifetime T=0p4, hold 0 (S5) | 3 | 0.9415 | 0.9414 | 18847 | 5234 | - | - | - | 0.000 | 0.000 | 0 | 0.050 | 1.0000 | - |
+
+| row | seed | delivered | on time | recovery (s) |
+|---|---|---|---|---|
+| rt; today's Realtime, delta=50 (E-rt) | 0 | 0.9251 | 0.9251 | 0.00 |
+| rt; today's Realtime, delta=50 (E-rt) | 1 | 0.9251 | 0.9251 | 0.00 |
+| rt; today's Realtime, delta=50 (E-rt) | 2 | 0.9250 | 0.9250 | 0.00 |
+| rteq; today's Realtime, delta=50 (E-rt) (engine queue) | 0 | 0.9251 | 0.9251 | 0.00 |
+| rteq; today's Realtime, delta=50 (E-rt) (engine queue) | 1 | 0.9251 | 0.9251 | 0.00 |
+| rteq; today's Realtime, delta=50 (E-rt) (engine queue) | 2 | 0.9250 | 0.9250 | 0.00 |
+| Bpp; lifetime T=2, hold 0 (S5) | 0 | 0.9990 | 0.6400 | 5.80 |
+| Bpp; lifetime T=2, hold 0 (S5) | 1 | 0.9991 | 0.6437 | 5.80 |
+| Bpp; lifetime T=2, hold 0 (S5) | 2 | 0.9988 | 0.6315 | 6.00 |
+| R7p; lifetime T=2, hold 0 (S5) | 0 | 0.9990 | 0.6400 | 5.80 |
+| R7p; lifetime T=2, hold 0 (S5) | 1 | 0.9991 | 0.6437 | 5.80 |
+| R7p; lifetime T=2, hold 0 (S5) | 2 | 0.9988 | 0.6315 | 6.00 |
+| R8; lifetime T=2, hold 0 (S5) | 0 | 0.9990 | 0.6400 | 5.80 |
+| R8; lifetime T=2, hold 0 (S5) | 1 | 0.9991 | 0.6437 | 5.80 |
+| R8; lifetime T=2, hold 0 (S5) | 2 | 0.9988 | 0.6315 | 6.00 |
+| Bpp; lifetime T=0p4, hold 0 (S5) | 0 | 0.9412 | 0.9412 | 0.00 |
+| Bpp; lifetime T=0p4, hold 0 (S5) | 1 | 0.9422 | 0.9422 | 0.00 |
+| Bpp; lifetime T=0p4, hold 0 (S5) | 2 | 0.9409 | 0.9409 | 0.00 |
+| R7p; lifetime T=0p4, hold 0 (S5) | 0 | 0.9412 | 0.9412 | 0.00 |
+| R7p; lifetime T=0p4, hold 0 (S5) | 1 | 0.9422 | 0.9422 | 0.00 |
+| R7p; lifetime T=0p4, hold 0 (S5) | 2 | 0.9409 | 0.9409 | 0.00 |
+| R8; lifetime T=0p4, hold 0 (S5) | 0 | 0.9412 | 0.9412 | 0.00 |
+| R8; lifetime T=0p4, hold 0 (S5) | 1 | 0.9422 | 0.9422 | 0.00 |
+| R8; lifetime T=0p4, hold 0 (S5) | 2 | 0.9409 | 0.9409 | 0.00 |
+
+(RT50: 15 runs, 104 s wall at 12 workers)
+
+
+### FRESH1 (CL-long-c, delta 0.05, T = 2, dhat_bias 0.183, seeds (3, 4, 5))
+
+
+| law | seed | delivered (bias - none) | on time (bias - none) | recovery biased / none (s) | ov_t0 (s) | onset_t (s) | tov_max (s) | y_max (bias) |
+|---|---|---|---|---|---|---|---|---|
+| B'' | 3 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.663 | - | 7.366 | 0.185 |
+| B'' | 4 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.669 | - | 7.362 | 0.186 |
+| B'' | 5 | +0.00000 | +0.00000 | 5.90 / 5.90 | 3.682 | - | 7.536 | 0.189 |
+| R7' | 3 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.663 | - | 7.366 | 0.628 |
+| R7' | 4 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.669 | - | 7.362 | 0.632 |
+| R7' | 5 | +0.00000 | +0.00000 | 5.90 / 5.90 | 3.682 | - | 7.536 | 0.637 |
+| R8 | 3 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.663 | 9.621 | 7.366 | 1.256 |
+| R8 | 4 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.669 | 9.627 | 7.362 | 1.264 |
+| R8 | 5 | +0.00000 | +0.00000 | 5.90 / 5.90 | 3.682 | 9.618 | 7.536 | 1.274 |
+
+(FRESH1: 36 runs, 169 s wall at 12 workers)
+
+
+### FRESH2 (CL-long, delta 50, T = 2, dhat_bias 0.108, seeds (3, 4, 5))
+
+
+| law | seed | delivered (bias - none) | on time (bias - none) | recovery biased / none (s) | ov_t0 (s) | onset_t (s) | tov_max (s) | y_max (bias) |
+|---|---|---|---|---|---|---|---|---|
+| B'' | 3 | -0.00518 | +0.02788 | 5.50 / 6.00 | 3.683 | 3.723 | 0.054 | 1.360 |
+| B'' | 4 | -0.03632 | +0.18664 | 2.10 / 5.80 | 3.643 | 3.683 | 0.104 | 2.618 |
+| B'' | 5 | -0.03793 | +0.19171 | 2.20 / 6.10 | 3.694 | 3.734 | 0.102 | 2.567 |
+| R7' | 3 | -0.04615 | +0.23383 | 1.30 / 6.00 | 3.683 | 3.713 | 0.054 | 3.258 |
+| R7' | 4 | -0.05649 | +0.28757 | 0.10 / 5.80 | 3.643 | 3.673 | 0.076 | 5.698 |
+| R7' | 5 | -0.05911 | +0.29691 | 0.10 / 6.10 | 3.694 | 3.724 | 0.076 | 5.761 |
+| R8 | 3 | -0.06096 | +0.29359 | 0.00 / 6.00 | 3.683 | 3.711 | 0.054 | 6.516 |
+| R8 | 4 | -0.05839 | +0.28724 | 0.00 / 5.80 | 3.643 | 3.671 | 0.054 | 6.364 |
+| R8 | 5 | -0.06129 | +0.29615 | 0.00 / 6.10 | 3.694 | 3.722 | 0.054 | 6.342 |
+
+(FRESH2: 36 runs, 128 s wall at 12 workers)
+
+
+### FALSE3 (CL-long-c, delta 0.05, T = 2, dhat_bias 0.335, seeds (3, 4, 5))
+
+
+| law | seed | delivered (bias - none) | on time (bias - none) | recovery biased / none (s) | ov_t0 (s) | onset_t (s) | tov_max (s) | y_max (bias) |
+|---|---|---|---|---|---|---|---|---|
+| B'' | 3 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.663 | - | 7.366 | 0.184 |
+| B'' | 4 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.669 | - | 7.362 | 0.184 |
+| B'' | 5 | +0.00000 | +0.00000 | 5.90 / 5.90 | 3.682 | - | 7.536 | 0.188 |
+| R7' | 3 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.663 | - | 7.366 | 0.590 |
+| R7' | 4 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.669 | - | 7.362 | 0.594 |
+| R7' | 5 | +0.00000 | +0.00000 | 5.90 / 5.90 | 3.682 | - | 7.536 | 0.599 |
+| R8 | 3 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.663 | 9.997 | 7.366 | 1.181 |
+| R8 | 4 | +0.00000 | +0.00000 | 5.70 / 5.70 | 3.669 | 9.981 | 7.362 | 1.189 |
+| R8 | 5 | +0.00000 | +0.00000 | 5.90 / 5.90 | 3.682 | 10.004 | 7.536 | 1.197 |
+
+(FALSE3: 36 runs, 62 s wall at 12 workers)
+
