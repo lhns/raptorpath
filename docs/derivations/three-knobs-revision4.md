@@ -4139,3 +4139,68 @@ Here λ = 10 000/s and N = 200 000 units.
 **Post-hoc only, not a test.**
 - RT50's stored seeds 0–2 (δ = 50, T = 2 and T = 0.4, both arms and the builds) are re-run in the same container and scored with the same code. Their delivered, on-time and recovery numbers have already been read, so their U scores are reported as post-hoc.
 - They also serve as the identity gate. The re-run must reproduce results-neg.md's printed per-seed delivered, on time and recovery, or the chain stops before any fresh row is read.
+
+#### 15.16.4 Result (2026-12-01; post-data, `tools/toy/results-q34.md`; the registered text above is unchanged)
+
+**The identity gate (post-hoc part) passed.** The re-run of RT50's seeds 0–2 reproduced every per-seed delivered, on-time and recovery figure printed in results-neg.md. The chain then ran the registered cells: 48 runs, seeds 30–32.
+
+**The registered cells (fresh seeds 30, 31, 32).** ΔU = U_build − U_old against the no-queue arm:
+
+| cell | ΔU per seed | word | registered band | band reading |
+|---|---|---|---|---|
+| δ = 50, T = 2 | −109.70 / −108.08 / −108.16 | **worse** | −42 to −105 | out of band (below) |
+| δ = 50, T = 0.4 | −15.16 / −15.45 / −15.44 | **worse** | −4.0 to −18.6 | in band |
+| δ = 20, T = 2 | −43.95 / −43.77 / −43.11 | **worse** | −17 to −42 | out of band (below) |
+| δ = 20, T = 0.4 | −6.01 / −6.11 / −6.11 | **worse** | −1.6 to −7.4 | in band |
+
+- **The words held in all four cells**, at T = 0.4 as well as at T = 2. Falsifier 1 did not fire.
+- **Falsifier 2 fired at T = 2, in both cells.** ΔU came out 3–5 % below the band's low end.
+  - The measured pre-outage delay is about 6 ms (mean ln d ≈ −5.11 to −5.18). That is the band's low end for d₀.
+  - So the fluid model's drain-delay term is slightly short at T = 2. The likely cause is the forward delay q, which was taken as 0.073 s.
+  - The word stands, as registered.
+- **Falsifier 3 did not fire.** The pre-outage mean of ln d differs by 0.06–0.07 between a build and the arm, inside the 0.1 bound. So the difference sits in the outage and its drain.
+- **Falsifier 4 did not fire.** B″, R7′ and R8 are identical in every scored number at every seed.
+- **The ln-of-mean form agrees.** It has the same sign everywhere and about twice the magnitude.
+- **The engine-queue arm equals the no-queue arm exactly**, at every seed.
+- **The throughput term is +0.077 at T = 2 and +0.017–0.018 at T = 0.4.** In every cell it is 2–3 orders of magnitude smaller than the delay term.
+
+**Post-hoc (RT50's seeds 0–2; not a test).** These read the same: −108.7 / −107.7 / −111.2 at T = 2 and −15.27 / −15.22 / −15.23 at T = 0.4, with every word "worse".
+
+**What this says about the node.**
+- Under the model's own utility, every three-knob build loses to the old design in the high-price drain at both lifetimes. So the attribution "the loss is T = 2, not the law" (§15.15.4) is refuted.
+- The builds keep the stale backlog at any T. The drain has headroom (x̂ ≈ 0.83), so the wait limit's overload clock never starts and δ never acts on the backlog. T only sets the backlog's size.
+
+#### 15.16.5 PROPOSAL (not a decision; not built, not run): a head-drop term for a backlog that is draining
+
+**The bet, priced as §2 prices it.** Take a draining backlog: x̂ = λ̂/μ̂ < 1, with the head of age a.
+- Dropping the head makes every unit sent for the rest of the drain one service time 1/μ̂ younger. The drain lasts t_c = a·x̂/(1 − x̂).
+- The forward delay is ô, and a unit sent at time t of the drain waits d(t) = ô + a·(1 − t/t_c).
+- The gain in U is δ·∫₀^{t_c} dt/d(t) = δ·(t_c/a)·ln(1 + a/ô). The loss is one unit. Both carry the same factor 1/n_T, so the horizon cancels and no forecast is needed.
+
+```text
+   drop the head   ⇔   δ · ( x̂ / (1 − x̂) ) · ln( 1 + a/ô )  ≥  1          (x̂ < 1)
+```
+
+| symbol | provenance |
+|---|---|
+| δ | declared |
+| x̂ = λ̂/μ̂ | measured, as in §3.2 |
+| a | measured: the head's age |
+| ô | measured, as in §17.1 |
+| the bet | §2's accounting under the per-unit U of §15.16.1; the drain is taken as certain while x̂ holds |
+
+**Shape.**
+- It is a threshold in a at fixed inputs, so expiry stays monotone in age.
+- It is linear in δ: the aggregate moves continuously through every preset.
+- **At the drain's measured inputs** (x̂ = 0.83, a = 1.5 s, ô = 0.073 s) it breaks even at δ ≈ 0.066. That falls inside the fluid break-even range of §15.16.2 (0.04–0.09).
+- So it would shed the backlog at δ = 50 and δ = 20, and hold it at δ = 0.05.
+
+**Open problem 1: it sheds at T = ∞, which breaks requirement 1 (§1).**
+- Nothing in the rule reads T. It also overlaps §8(b)'s rejected priced hold: §8(b) dropped CL-long's post-outage backlog, and that drop was one reason it was rejected.
+- §1's "an outage must not read as overload", and the backlog-keeping it protects, were argued on the delivered and on-time readouts, not on U.
+- So either the requirement gives way at a high δ, or the stake must be tied to T. No provenanced way to tie it to T is known here.
+
+**Open problem 2: a discontinuity at x̂ → 1.**
+- As x̂ → 1⁻ the rule drops at any δ, because t_c → ∞.
+- Just above 1, the overload law (§13.3; R5–R8) holds until its onset, under Gott's forecast.
+- The two sides price the same bet with different persistence assumptions: certain on the drain side, Gott's on the overload side. Joining them needs one forecast for both. That choice is open in the same way as Q24, and until it is made the rule has a step in state at x̂ = 1.
