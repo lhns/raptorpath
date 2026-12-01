@@ -444,8 +444,8 @@ flowchart TB
 | Combining a fast and slow path | ↷ superseded | Early attempts to add up the speed of a fast and a slow path were judged a failure, but the tests were later shown to be blocked by three hidden problems. |
 | Tests ran with cross-path coding off | ✔ fixed | A period when the test rig never switched on cross-path group coding, so results that were meant to measure it cannot be trusted; fixed by a new baseline with a check that the feature is live. |
 | What works where, on real hardware | ✔ done · unrated | After the picture of what works where had been overturned three times, the settled real-hardware evidence was consolidated into one verdict; its recommendation became the default settings. |
-| Measurement discipline | ✔ done · successful | Wrote down the measurement rules every real-network result must follow, such as fixing predictions before a run. |
-| Formula-first review | ✔ done · successful | After a limit rule turned out to be wrong in shape despite passing every test, every rule must now be written as a formula and derived before it is coded. |
+| Measurement discipline | ✔ done · successful ⚠ | Wrote down the measurement rules every real-network result must follow, such as fixing predictions before a run. |
+| Formula-first review | ✔ done · successful ⚠ | After a limit rule turned out to be wrong in shape despite passing every test, every rule must now be written as a formula and derived before it is coded. |
 | What actually fills each gap | ✔ done · unrated | An audit of what actually fills each gap left by a missing packet showed that a headline counter averaged two different cases: on one path under 1 % of gaps fill by themselves, on two paths over 92 % do. |
 | Statistical merge check | ✔ done · successful ⚠ | Built the statistical check that every change must pass before merging, calibrated against identical runs. |
 | Measurements with droppable data | ○ next | A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself. |
@@ -462,6 +462,14 @@ flowchart TB
 | Why the tests missed the formula defects | ▶ in progress | Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later. |
 | Measure the price of disorder ω on a TCP-in-tunnel test | ⛔ blocked | Force late, out-of-order deliveries in the tunnel and measure what each one costs an inner TCP flow, so the receiver's ordering hold has a measured price instead of a guess. Runs after VM batch 1. 2026-11-22: the measurement harness is being built on branch omega-harness (new files only, stub-run tested, no VM contact), so it is ready when the VM is free during the sender build. |
 | Comparison with QUIC, MPTCP and TCP | ○ next | Measure our tunnel against QUIC, MPTCP and plain TCP on the same tests, as the owner asked. |
+| Reviews that recompute a number | ○ next | Before a derivation, a registration or a formula verdict counts, a second agent recomputes its numbers with its own committed script, must find a wrong number planted in the copy it reads, and writes the verdict line itself. |
+| Every stored log set is read | ○ next | A check that every archive of stored test-run logs is either read by the standing checks or listed as left out with a reason, so a new set of runs cannot be skipped without anyone noticing. |
+| Estimates checked against wire truth | ○ next | On every stored test run, the loss rate the engine feeds its formulas is compared with the loss counted on the wire, per path; a run where they differ by more than a tenth fails, and nothing can be concluded about a formula from a run whose input was wrong. |
+| Estimator memory in round trips | ○ next | Each smoothed estimate states how many round trips it remembers, and a test drives a sudden change at the engine's real sample rate and checks how many round trips the estimate takes to follow. |
+| Every law runs and moves | ⛔ blocked | For every new set of test runs, a check that each formula actually ran, that its output moved, and that it was not stuck at a limit after start-up, naming which limit set the value. |
+| Merge check gets absolute clauses | ⛔ blocked | The merge check compares a change with main, so a fault present in both passes; it gains checks against the truth on each side (fed loss against wire loss, in-flight count against outstanding) alongside the comparison. |
+| Predictions fixed before simulator runs | ○ next | Results from the simulators that feed a decision follow the same rule as real-network runs: the cells, the scoring and the prediction are committed first, and the random seeds are derived from that commit so they cannot be picked afterwards. |
+| Measurement rules followed by hand | ⚠ open | The rules that would have caught today's faults already existed (prove the mechanism ran, a gauge per limit, formula first, no bulk-only merge check), but nothing checks them, so they held only where someone remembered. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -501,6 +509,7 @@ flowchart TB
 | How long the floor pass waits | ⏸ parked | How long a receiver waits after the sender's skip message before passing the holes below it. |
 | Scored test of the hand-off gate | ▶ in progress | The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured. |
 | Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
+| Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
 | One metrics system: design | ⏳ waiting | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
@@ -514,6 +523,18 @@ flowchart TB
 | Make the compiler report dead code | ⛔ blocked | Make most of the engine's items crate-private so the compiler reports dead code. |
 | Remove 24 dead functions | ○ next | Delete code the audit found dead (22 functions, 2 parameters) and the tests that only test those dead copies. |
 | Deterministic simulation of the engine | ▶ in progress | Run both ends of a transfer in one process on a virtual clock, so a stall or timeout test replays exactly and runs in a fraction of a second. |
+| Ledger and rule claims checked | ○ next | A check on every push that what the formula list and the project rules claim is true of the code: each named function and test exists, each named check really runs, and each item marked as owed points at open work. |
+| Leftover lists get owners | ○ next | Every list of known failures that a check tolerates (surviving mutants, pinned formulas, quarantined and ignored tests) needs a class, an open work item and a date on each line, and a nightly job left red for two nights fails the build. |
+| Red tests proven red | ○ next | A test may be called failing-on-today's-code only when CI has run it and seen it fail with the message it names; a failure for any other reason, or a test the scanner cannot classify, fails the build. |
+| Every surviving mutant classed | ○ next | Each mutation of the maths code that no test notices is labelled as harmless, dead code to delete, or a missing test with an open work item, and the list may only shrink. |
+| No claimed-tested function survives mutation | ⛔ blocked | If the rules or the formula list say a function is covered by a test, a mutation of that function that no test notices fails the weekly check. |
+| Simulator checks count against truth | ○ next | In the simulated network, where the truth is known exactly, a single-path run with loss checks on every tick that the engine's count of data in flight is at least what is on the link, and the same run without loss shows the check stays quiet when nothing is wrong. |
+| Simulator truth checks, full set | ⛔ blocked | The simulator's truth checks widened to two unequal paths, all three delay settings and every estimator the formulas read: fed loss against dropped packets, round-trip clocks against the configured delay, and delivered rate against the link for each congestion controller. |
+| Mutation runs on engine laws | ⛔ blocked | The weekly mutation run is extended from the maths library to the engine's own formula files, and only those, so a formula or an accounting step that no test pins shows up. |
+| Pinned-formula check reads old logs | ⚠ open | The check that flags formulas stuck at a limit reads only the log sets it was built on; the runs committed since are never read, and 104 cells it tolerates have no owner or date. |
+| Surviving mutants listed, never read | ⚠ open | The weekly mutation run tolerates 380 known survivors and fails only on a new one, so 20 survivors in a function the project rules call tested went unread for eleven days. |
+| Coverage job red nine nights | ⚠ open | The nightly per-setting coverage job failed nine nights in a row and nobody acted on it; its table is only a report, so code that never runs does not fail anything. |
+| Recovery account misses in-flight count | ⚠ open | The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -552,6 +573,8 @@ flowchart TB
 - `perf-fix-send-buffer-bound`: Send buffer bound in step with the pooled store
 - `model-delete-dead-laws`: Delete laws that no longer run
 - `cc-fix-bbrrs-loaded-floor`: Our BBR's window covers the loaded loop time
+- `infra-gate-sim-truth-slice`: Simulator checks count against truth
+- `meas-gate-estimator-memory`: Estimator memory in round trips
 
 **no-cargo**
 
@@ -576,6 +599,22 @@ flowchart TB
 - `rate-defect-loss-feed-local-drops`: Loss feed counts local send-buffer drops as wire loss
 - `cc-defect-bbrrs-c8-delay`: Our BBR without the gate moves the slow leg's queue into quinn
 - `model-defect-rate-vs-span`: Repair rate sized for a wider window than each repair covers
+- `meas-gate-review-repro`: Reviews that recompute a number
+- `meas-gate-archive-manifest`: Every stored log set is read
+- `meas-gate-truth-ratios`: Estimates checked against wire truth
+- `infra-gate-ledger-claims`: Ledger and rule claims checked
+- `infra-gate-residue-reader`: Leftover lists get owners
+- `infra-gate-defect-test-scanner`: Red tests proven red
+- `infra-gate-mutants-classed`: Every surviving mutant classed
+- `meas-gate-sim-registration`: Predictions fixed before simulator runs
+
+**none**
+
+- `infra-defect-pinned-check-frozen`: Pinned-formula check reads old logs
+- `infra-defect-mutants-baseline-unread`: Surviving mutants listed, never read
+- `infra-defect-seat-coverage-unread`: Coverage job red nine nights
+- `infra-defect-recovery-account-scope`: Recovery account misses in-flight count
+- `meas-defect-rules-by-hand`: Measurement rules followed by hand
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -1310,10 +1349,10 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 3 next, 2 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (12 done, 6 in progress, 5 next, 6 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (23 done, 1 in progress, 4 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 70 nodes (55 done, 2 in progress, 8 next, 4 blocked, 1 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 67 nodes (33 done, 16 in progress, 7 next, 5 blocked, 5 parked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 78 nodes (55 done, 2 in progress, 14 next, 6 blocked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 68 nodes (33 done, 16 in progress, 7 next, 6 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 30 nodes (22 done, 5 in progress, 2 next, 1 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 42 nodes (22 done, 5 in progress, 11 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

@@ -75,6 +75,14 @@ flowchart TB
     meas_fix_gauges_p3["⛔ Readouts for the<br/>last hand-set numbers"]
     meas_disorder_price["⛔ Measure the price of<br/>disorder ω on a TCP-<br/>in-tunnel test"]
     meas_compare_quic_mptcp_tcp["○ Comparison with<br/>QUIC, MPTCP and TCP"]
+    meas_gate_review_repro["○ Reviews that<br/>recompute a number"]
+    meas_gate_archive_manifest["○ Every stored log set<br/>is read"]
+    meas_gate_truth_ratios["○ Estimates checked<br/>against wire truth"]
+    meas_gate_estimator_memory["○ Estimator memory in<br/>round trips"]
+    meas_gate_law_liveness["⛔ Every law runs and<br/>moves"]
+    meas_gate_guard_absolute["⛔ Merge check gets<br/>absolute clauses"]
+    meas_gate_sim_registration["○ Predictions fixed<br/>before simulator runs"]
+    meas_defect_rules_by_hand>"⚠ Measurement rules<br/>followed by hand"]
     meas_l0_sim_bench ~~~ meas_transport_comparison
     meas_l0_sim_bench ~~~ meas_matrix_bench
     meas_l0_sim_bench ~~~ meas_adr51_scenarios
@@ -147,14 +155,25 @@ flowchart TB
     meas_adversarial_cells_run ~~~ meas_fix_gauges_p3
     meas_competitor_battery ~~~ meas_disorder_price
     meas_progress_baseline ~~~ meas_compare_quic_mptcp_tcp
-    meas_fix_gauges_p3 ~~~ meas_compare_quic_mptcp_tcp
+    meas_fix_gauges_p3 ~~~ meas_gate_review_repro
+    meas_disorder_price ~~~ meas_gate_archive_manifest
+    meas_compare_quic_mptcp_tcp ~~~ meas_gate_truth_ratios
+    meas_gate_review_repro ~~~ meas_gate_estimator_memory
+    meas_gate_archive_manifest ~~~ meas_gate_law_liveness
+    meas_gate_truth_ratios ~~~ meas_gate_guard_absolute
+    meas_gate_estimator_memory ~~~ meas_gate_sim_registration
+    meas_gate_law_liveness ~~~ meas_defect_rules_by_hand
+    meas_gate_guard_absolute ~~~ meas_defect_rules_by_hand
+    meas_gate_sim_registration ~~~ meas_defect_rules_by_hand
     meas_l0_sim_bench --> meas_transport_comparison
     meas_l0_sim_bench --> meas_matrix_bench
     meas_adr51_scenarios --> meas_l1_harness
     meas_c8_aggregation_arc -.-> meas_regime_map
     meas_c8_aggregation_arc --> meas_regime_map
+    meas_adr52_discipline -.-> meas_defect_rules_by_hand
     meas_pipeline_verification --> meas_coupling_model
     meas_pipeline_verification --> meas_sf_accounting
+    meas_formula_first -.-> meas_defect_rules_by_hand
     meas_wire_v8 -.-> meas_defect_eta_witness
     meas_defect_rtp_floor --> meas_guard_clause_dry
     meas_guard_clause_dry --> meas_guard_v2_impl
@@ -167,7 +186,10 @@ flowchart TB
     meas_guard_bulk_blind --> meas_vm_batch_1
     meas_adversarial_cells_build --> meas_adversarial_cells_run
     meas_s51_session --> meas_fix_gauges_p3
-    linkStyle 80 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    meas_gate_archive_manifest --> meas_gate_law_liveness
+    meas_gate_truth_ratios --> meas_gate_guard_absolute
+    meas_guard_bulk_blind --> meas_gate_guard_absolute
+    linkStyle 87,90,91 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -187,9 +209,9 @@ flowchart TB
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect dead
     class meas_sf_accounting mixed
     class meas_validation_gap_review,meas_w1_bracket_fix inprog
-    class meas_defect_cr61_large_pool finding
-    class meas_s51b_rho,meas_guard_bulk_blind,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_progress_baseline,meas_compare_quic_mptcp_tcp next
-    class meas_adversarial_cells_run,meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price blocked
+    class meas_defect_cr61_large_pool,meas_defect_rules_by_hand finding
+    class meas_s51b_rho,meas_guard_bulk_blind,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration next
+    class meas_adversarial_cells_run,meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
 ```
 <!-- END GENERATED: track-meas -->
 
@@ -211,9 +233,9 @@ flowchart TB
 | `meas-c8-aggregation-arc` | Combining a fast and slow path | research | vm | abandoned | superseded | 2026-07-06 | 2026-07-19 | place-marginal-cost | meas-regime-map |  |  | paper §10 row "Arc concluded" aggregation verdict |
 | `meas-gen-inert-era` | Tests ran with cross-path coding off | defect-verdict | vm | done | unrated | 2026-07-07 | 2026-07-13 |  |  |  |  | paper §10 row Generation-inert era; ADR-0053 |
 | `meas-regime-map` | What works where, on real hardware | research | vm | done | unrated | 2026-07-19 | 2026-07-27 | meas-user-consolidate-arc |  |  |  | commit acefc473 |
-| `meas-adr52-discipline` | Measurement discipline | instrument | no-cargo | done | successful | 2026-07-21 | 2026-08-08 |  |  |  |  | ADR-0052 |
+| `meas-adr52-discipline` | Measurement discipline | instrument | no-cargo | done | successful | 2026-07-21 | 2026-08-08 |  |  | meas-defect-rules-by-hand |  | ADR-0052 |
 | `meas-adversarial-b1` | Adversarial policer map | research | vm | done | unrated | 2026-08-06 | 2026-08-06 |  |  |  |  | commit 754139c3 |
-| `meas-formula-first` | Formula-first review | instrument | no-cargo | done | successful | 2026-08-12 | 2026-09-27 |  |  |  |  | branch ADR-0070 |
+| `meas-formula-first` | Formula-first review | instrument | no-cargo | done | successful | 2026-08-12 | 2026-09-27 |  |  | meas-defect-rules-by-hand |  | branch ADR-0070 |
 | `meas-pipeline-verification` | Pipeline verification matrix | research | vm | done | unrated | 2026-08-11 | 2026-08-12 |  |  |  |  | branch PIPELINE VERIFICATION MATRIX |
 | `meas-coupling-model` | Coupling model (frontier span) | research | vm | done | dead-end | 2026-08-11 | 2026-08-12 | meas-pipeline-verification |  |  |  | commit 7ad65ef1; commit cb422e2d |
 | `meas-sf-accounting` | SF accounting axis | research | vm | done | mixed | 2026-08-11 | 2026-08-11 | meas-pipeline-verification |  |  |  | commit 4f67ba7d; commit 4131d254 |
@@ -268,6 +290,14 @@ flowchart TB
 | `meas-validation-gap-review` | Why the tests missed the formula defects | research | no-cargo | in-progress | unrated | 2026-12-01 |  | model-ledger-derivation-wave |  |  |  |  |
 | `meas-disorder-price` | Measure the price of disorder ω on a TCP-in-tunnel test | research | vm | blocked | unrated |  |  | model-ordering-hold |  |  |  | docs/derivations/ordering-hold.md; docs/derivations/disorder-price-registration.md |
 | `meas-compare-quic-mptcp-tcp` | Comparison with QUIC, MPTCP and TCP | research | vm | next | unrated |  |  |  |  |  |  |  |
+| `meas-gate-review-repro` | Reviews that recompute a number | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-gate-archive-manifest` | Every stored log set is read | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-gate-truth-ratios` | Estimates checked against wire truth | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-gate-estimator-memory` | Estimator memory in round trips | instrument | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-gate-law-liveness` | Every law runs and moves | instrument | no-cargo | blocked | unrated |  |  | meas-gate-archive-manifest |  |  |  |  |
+| `meas-gate-guard-absolute` | Merge check gets absolute clauses | instrument | no-cargo | blocked | unrated |  |  | meas-gate-truth-ratios, meas-guard-bulk-blind |  |  |  |  |
+| `meas-gate-sim-registration` | Predictions fixed before simulator runs | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-defect-rules-by-hand` | Measurement rules followed by hand | defect-verdict | none | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -343,6 +373,14 @@ flowchart TB
 | `meas-validation-gap-review` | Why the tests missed the formula defects |  |  | Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later. | Owner, 2026-12-01: 'i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier'. Inputs: the nine group reports and their reviews (scratchpad ledger-plan), today's in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap. 2026-12-01 started: Fable planning the review (scratchpad validation-review/plan.md), then an independent review of the plan. |  |  |  |  |
 | `meas-disorder-price` | Measure the price of disorder ω on a TCP-in-tunnel test |  |  | Force late, out-of-order deliveries in the tunnel and measure what each one costs an inner TCP flow, so the receiver's ordering hold has a measured price instead of a guess. Runs after VM batch 1. 2026-11-22: the measurement harness is being built on branch omega-harness (new files only, stub-run tested, no VM contact), so it is ready when the VM is free during the sender build. | ordering-hold.md par. 1: per released-then-filled hole, inner goodput deficit and retransmits against a matched no-release run, per inner stack (Linux Cubic with RACK and DSACK undo; RACK off). Warning carried to the owner: modern TCP tolerates reordering, so omega may be small and Auto/Bulk would then reorder in normal operation. Owner 2026-11-21: measure omega on this test and follow its result. Pre-registered in disorder-price-registration.md (round 4): netem reorderer in rp-* namespaces, no engine code; REL - CLEAN and HOLD - CLEAN scored, omega derived; Linux stack first, 8 flows, standing queue measured through the tunnel, holds split within/beyond the standing delay; about 20 h of VM at n = 8, up to about 27 h after cuts at the n = 24 clamp, more than 20 h goes back to the owner. Size default (2026-11-21, Fable, awaiting owner confirmation): session R first (about 2.5 h, measures the tunnel queue and noise, settling the 14 h or 20 h+ case), then the Linux-defaults phase with the registered cut order capped at 20 h; anything above 20 h returns to the owner before launch; the classic stack (about 8 h) is decided with the first result. Runs after VM batch 1. Owner 2026-11-22: the three declared choices (Linux defaults, one inner byte = one wire byte, 8 flows) and the size default (session R first, Linux phase capped at 20 h, second stack deferred) confirmed. Harness on branch omega-harness (0bf6fff5, CI green); review round: score a capped session at the n reached (registration 9.3), rehearse the tunnel bring-up and R0, a netem seed reproducibility check, the interpretations as a draft amendment. 2026-11-30 deferred: a Fable verdict is owed first, because the three-knob design may remove the price of disorder as a subject (the order hold becomes an application knob). Harness on omega-harness stays ready. |  |  |  |  |
 | `meas-compare-quic-mptcp-tcp` | Comparison with QUIC, MPTCP and TCP |  |  | Measure our tunnel against QUIC, MPTCP and plain TCP on the same tests, as the owner asked. | Owner ask, added 2026-11-30 from items dropped from the tree. The progress benchmark (node meas-progress-baseline) is ready but has never been run. Done when: one same-session battery reports goodput, CPU per byte and delivered delay for each protocol against current main. 2026-12-01: given a VM queue slot after the BBR-alone guard and the below-floor gauge session (owner ask with no active work). |  |  |  |  |
+| `meas-gate-review-repro` | Reviews that recompute a number |  |  | Before a derivation, a registration or a formula verdict counts, a second agent recomputes its numbers with its own committed script, must find a wrong number planted in the copy it reads, and writes the verdict line itself. | Plan gate 1. The proposer never writes the verdict. Artifact CI inspects: docs/reviews/<doc>/review.yaml (doc blob sha, reviewer scripts, input archives with sha256, output hashes, plant_hash and its reveal, found, overturned phrases, verdict). Done when: the protocol and checklist are in docs/measurement-discipline.md; tools/ci/review_check.py runs in the tools job and is red and green on fixtures in tools/ci/test_ci_tools.py (no manifest for a change that touches a ledger loc function, a rerun output that differs, a plant not found, a plant hash that does not match its reveal, an overturned phrase still outside struck text); and one real review has run under it with its planted number found. Fixture from today: ledger-plan/inputs-work/inputs.before-review.md (E06) and inputs.md line 384, which still says E06 is honest after the review. Recall is reported from before-review copies kept from now on. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed) |  |  |  |  |
+| `meas-gate-archive-manifest` | Every stored log set is read |  |  | A check that every archive of stored test-run logs is either read by the standing checks or listed as left out with a reason, so a new set of runs cannot be skipped without anyone noticing. | Plan gates 2 and 7, shared part. Done when tools/l1/archives_manifest.py --check runs in tier A: every archive under docs/l1-raw is named in a committed summary (pinned_summary.json, truth_summary.json) or in tools/l1/archives_excluded.txt with a reason, a roadmap node and a date; red on a fixture archive that is in neither. First-day state: the log sets committed since 2026-11-21 (vmb1, hoff68 to 68v, bbr48b) are unread by the pinned-law check and start on the exclusion list. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed) |  |  |  |  |
+| `meas-gate-truth-ratios` | Estimates checked against wire truth |  |  | On every stored test run, the loss rate the engine feeds its formulas is compared with the loss counted on the wire, per path; a run where they differ by more than a tenth fails, and nothing can be concluded about a formula from a run whose input was wrong. | Plan gate 2. One band rule: per row and leg, fed loss / [TRUTH] loss in [0.90, 1.10]. Noise floor: 0.99-1.01 on the 66 honest leg-rows of VM batch 1 stage A (ledger-plan/inputs-work/plc_rows.out, re-run advrev2/plc_rows.rerun.out); the ledger quotes 0.95-1.03 for earlier batteries (not re-read). The band is post hoc until a fresh battery confirms it. No ledger verdict silences a ratio: an out-of-band row class passes only while it is on tools/l1/truth_owed.txt with an open roadmap node and a date, and that line fails when its node is done or the row no longer reproduces. Scorers label any clause of a law that reads an out-of-band input NEEDS-MORE-<node>; no mechanism verdict or guard PASS is drawn from such a row, except the guard of the change that fixes that input. Ratios with no honest reading yet (in-flight count over outstanding, each clock over the wire round trip) print UNBANDED with a node and a date. Done when tools/l1/truth_check.py runs in tier A over a committed truth_summary.json and is red and green on three fixtures in tools/l1/test_truth_check.py: c8 S2 leg 0 (12 of 12 rows out, red), the one c8 S2 leg 1 row at 1.28 (red by the per-row rule; the median is 1.00), the 66 honest leg-rows (green). Catches ledger E06; prints E15. Seed rows of the formula ledger (not cover for them): E06. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed) |  |  |  |  |
+| `meas-gate-estimator-memory` | Estimator memory in round trips |  |  | Each smoothed estimate states how many round trips it remembers, and a test drives a sudden change at the engine's real sample rate and checks how many round trips the estimate takes to follow. | Plan gate 11 (root-cause row 3). Artifact CI inspects: a memory: field per estimator row of the ledger naming its test (checked by ledger_check.py). Done when a step-response test per estimator (smoothed round trip, loss EWMA, the min and max filters) runs at a stored row's sample cadence and asserts the time to within 1 % of the new level in round trips against the declared memory; deterministic, so no noise band. Seed: the smoothed round trip remembers 7.5 samples at 1-80 kHz (ledger-plan clocks.md, ewma_anchor outputs); the test lands red as a defect test of model-fix-srtt-sample-gain, with the reference computed from RFC 6298's two lines at one sample per round trip, not from the proposed form. Seed rows of the formula ledger (not cover for them): E01. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed) |  |  |  |  |
+| `meas-gate-law-liveness` | Every law runs and moves |  |  | For every new set of test runs, a check that each formula actually ran, that its output moved, and that it was not stuck at a limit after start-up, naming which limit set the value. | Plan gate 7. Done when the pinned-law check reads every archive on the manifest, takes bind shares on post-boot ticks only, names the binding bound per clamp, gives a row that never ran at any seat a NEVER-RUNS verdict, and the seat-coverage table fails on a default-path ledger row that is MISS in every seat. Classes use the spread over a cell's rows: PIN when every row is at or above the ledger's 0.5, moving when every row is below, MIXED otherwise (reported, not failed). Red fixtures: R07's wsize 201, set by the head-side cap and not by the law's own clip (ledger-plan R.md line 32); F01's whole-run [SUMCAP] pin 0.74-0.98 at c8 against 0.97-1.00 on late ticks (F.md line 583). New gauges need engine bytes behind RWM_DIAG, after the freeze. Seed rows of the formula ledger (not cover for them): F01, R07. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed) |  |  |  |  |
+| `meas-gate-guard-absolute` | Merge check gets absolute clauses |  |  | The merge check compares a change with main, so a fault present in both passes; it gains checks against the truth on each side (fed loss against wire loss, in-flight count against outstanding) alongside the comparison. | Plan gate 8. Done when the guard scorer reads truth_check's ratios as witnesses on both arms and a stub-run fixture with the same out-of-band ratio on BASE and CAND does not PASS. Seed, not shown: the guard of model-fix-inflight-count reads the count ratio red on BASE and green on CAND at c2 Auto. Thresholds: the truth band of meas-gate-truth-ratios; the comparison keeps rank-minp, calibrated on identical runs. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed) |  |  |  |  |
+| `meas-gate-sim-registration` | Predictions fixed before simulator runs |  |  | Results from the simulators that feed a decision follow the same rule as real-network runs: the cells, the scoring and the prediction are committed first, and the random seeds are derived from that commit so they cannot be picked afterwards. | Plan gate 9; measurement-discipline rule 11 extended to the engine sim, cc_sim and tools/toy. Artifact CI inspects: a results file's 'registration: <sha>' line. Done when tools/ci/registration_check.py runs in tier A: the sha is an ancestor of the results commit, the scorer's hash equals the registered one, and each seed equals the first 8 bytes of sha256(registration sha, cell id, index) for index 0 to n-1, with n and the smallest effect it can show stated in the registration (no floor for n yet: a candidate passed at 8 seeds and failed at 32); red and green on fixtures in tools/ci/test_ci_tools.py. Seed: the stale-backlog first draft, scored on runs already read (three-knobs-revision4.md 15.16 and its three registrations). Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed) |  |  |  |  |
+| `meas-defect-rules-by-hand` | Measurement rules followed by hand |  |  | The rules that would have caught today's faults already existed (prove the mechanism ran, a gauge per limit, formula first, no bulk-only merge check), but nothing checks them, so they held only where someone remembered. | Found 2026-12-01 (validation-gap review, fifth root cause). Rules 1, 17 and 18 of docs/measurement-discipline.md and CLAUDE.md's formula-first and Bulk-only-guard rules have no artifact a check reads; render.py --check and ledger_cover.py run in no workflow. Each gate of the plan names the artifact CI inspects. Fixed by infra-gate-ledger-claims and meas-gate-review-repro. |  |  |  |  |
 
 ### Folded items per node
 

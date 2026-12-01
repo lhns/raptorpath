@@ -49,7 +49,6 @@ flowchart TB
     model_defect_tau_o_quantized>"⚠ Hand-off latency<br/>read in coarse steps"]
     model_handoff_rev5[/"⏸ Gate limit capped by<br/>the acknowledgement<br/>rate"/]
     model_defect_three_knobs_delta_band>"⚠ Three-knob Revision<br/>5 slower at low-mid<br/>delay price"]
-    model_fix_inflight_count[/"▶ Honest in-flight<br/>count"/]
     model_fix_drain_backlog[/"▶ One wait law across<br/>the overload edge"/]
     model_fix_clocks[/"▶ Honest clocks for<br/>every law"/]
     model_ledger_derivation_wave["▶ Derive every open<br/>ledger law"]
@@ -70,6 +69,8 @@ flowchart TB
     model_delete_dead_laws["○ Delete laws that no<br/>longer run"]
     model_ledger_corrections["○ Correct the formula<br/>ledger against the<br/>code"]
     model_three_knobs_proof_rest["⛔ Rest of the three-<br/>knob proof plan"]
+    model_fix_inflight_count[/"▶ Honest in-flight<br/>count"/]
+    model_gate_ledger_units["⛔ Units checked along<br/>ledger edges"]
     model_paper_v1 ~~~ model_open_points
     model_paper_v1 ~~~ model_visualizer_v1
     model_open_points ~~~ model_wasm_l0
@@ -112,10 +113,9 @@ flowchart TB
     model_defect_quinn_queue ~~~ model_defect_tau_o_quantized
     model_defect_placement_blind ~~~ model_handoff_rev5
     model_sender_queue_law ~~~ model_defect_three_knobs_delta_band
-    model_defect_tau_o_quantized ~~~ model_fix_inflight_count
-    model_handoff_rev5 ~~~ model_fix_drain_backlog
-    model_defect_three_knobs_delta_band ~~~ model_fix_clocks
-    model_fix_inflight_count ~~~ model_ledger_derivation_wave
+    model_defect_tau_o_quantized ~~~ model_fix_drain_backlog
+    model_handoff_rev5 ~~~ model_fix_clocks
+    model_defect_three_knobs_delta_band ~~~ model_ledger_derivation_wave
     model_fix_drain_backlog ~~~ model_defect_stale_backlog_high_delta
     model_fix_clocks ~~~ model_fix_hint_keyed_paths
     model_ledger_derivation_wave ~~~ model_vm_handoff_gate_guard
@@ -123,8 +123,8 @@ flowchart TB
     model_fix_hint_keyed_paths ~~~ model_fix_paper_p2
     model_vm_handoff_gate_guard ~~~ model_fix_paper_p3
     model_wasm_fixes ~~~ model_rho_step_sites
-    model_fix_paper_p2 ~~~ model_rho_step_sites
-    model_fix_paper_p3 ~~~ model_rho_step_sites
+    model_fix_paper_p2 ~~~ model_skip_rule_efficiency
+    model_fix_paper_p3 ~~~ model_skip_rule_efficiency
     model_rho_step_sites ~~~ model_skip_rule_efficiency
     model_skip_rule_efficiency ~~~ model_toy_stage1
     model_toy_stage1 ~~~ model_toy_stage2_plan
@@ -135,6 +135,9 @@ flowchart TB
     model_tail_and_hold ~~~ model_delete_dead_laws
     model_fix_seat_rho_branches ~~~ model_ledger_corrections
     model_fix_srtt_sample_gain ~~~ model_three_knobs_proof_rest
+    model_delete_dead_laws ~~~ model_fix_inflight_count
+    model_ledger_corrections ~~~ model_gate_ledger_units
+    model_three_knobs_proof_rest ~~~ model_gate_ledger_units
     model_paper_v1 --> model_open_points
     model_visualizer_v1 --> model_wasm_l0
     model_wasm_l0 -.-> model_defect_tcut
@@ -164,7 +167,7 @@ flowchart TB
     model_ordering_hold --> model_tail_and_hold
     model_fix_clocks --> model_fix_srtt_sample_gain
     model_three_knobs --> model_three_knobs_proof_rest
-    linkStyle 67,69,70,72,79 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 69,71,72,74,81 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -184,10 +187,10 @@ flowchart TB
     class model_s16_fountain,model_toy_stage1 dead
     class model_mode_switch_debts,model_open_constants,model_defect_rho_inert,model_defect_rate_vs_span,model_defect_tau_o_quantized,model_defect_three_knobs_delta_band,model_defect_stale_backlog_high_delta finding
     class model_paper_recon waiting
-    class model_shared_core,model_three_knobs,model_viz_three_knobs,model_sender_queue_law,model_fix_inflight_count,model_fix_drain_backlog,model_fix_clocks,model_ledger_derivation_wave,model_vm_handoff_gate_guard,model_wasm_fixes,model_toy_stage2_plan inprog
+    class model_shared_core,model_three_knobs,model_viz_three_knobs,model_sender_queue_law,model_fix_drain_backlog,model_fix_clocks,model_ledger_derivation_wave,model_vm_handoff_gate_guard,model_wasm_fixes,model_toy_stage2_plan,model_fix_inflight_count inprog
     class model_floor_hold,model_handoff_rev5,model_rho_step_sites,model_tail_and_hold,model_fix_seat_rho_branches parked
     class model_fix_hint_keyed_paths,model_fix_paper_p2,model_delete_dead_laws,model_ledger_corrections next
-    class model_fix_paper_p3,model_skip_rule_efficiency,model_ordering_hold,model_fix_srtt_sample_gain,model_three_knobs_proof_rest blocked
+    class model_fix_paper_p3,model_skip_rule_efficiency,model_ordering_hold,model_fix_srtt_sample_gain,model_three_knobs_proof_rest,model_gate_ledger_units blocked
 ```
 <!-- END GENERATED: track-model -->
 
@@ -243,7 +246,7 @@ flowchart TB
 | `model-defect-quinn-queue` | Network library queue unmanaged | defect-verdict | no-cargo | done | unrated | 2026-11-26 | 2026-12-01 |  |  |  |  | docs/derivations/law-ledger.yaml row K11 (ledger-verdicts 55747f10, merged 2026-12-01) |
 | `model-defect-placement-blind` | Placement blind to the send queue | defect-verdict | no-cargo | done | unrated | 2026-11-26 | 2026-12-01 |  |  |  |  | docs/derivations/law-ledger.yaml row K05 (ledger-verdicts 55747f10, merged 2026-12-01) |
 | `model-defect-tau-o-quantized` | Hand-off latency read in coarse steps | defect-verdict | no-cargo | next | unrated | 2026-11-27 |  |  |  |  |  | docs/derivations/reg-handoff-gate.md section 11 (branch sender-queue-law 701a0f41) |
-| `model-fix-inflight-count` | Honest in-flight count | law | host-cargo | in-progress | unrated | 2026-12-01 |  |  |  |  |  | docs/derivations/law-ledger.yaml row E15 |
+| `model-fix-inflight-count` | Honest in-flight count | law | host-cargo | in-progress | unrated | 2026-12-01 |  | infra-gate-sim-truth-slice, meas-guard-bulk-blind |  |  |  | docs/derivations/law-ledger.yaml row E15 |
 | `model-handoff-rev5` | Gate limit capped by the acknowledgement rate | law | no-cargo | parked | unrated | 2026-11-27 |  |  |  |  |  | docs/derivations/sender-queue-law.md section 10 (branch sender-queue-law 701a0f41) |
 | `model-sender-queue-law` | Sender hand-off gate | law | no-cargo | in-progress | unrated | 2026-11-26 |  |  |  |  |  | docs/derivations/sender-queue-law.md (branch sender-queue-law 4357245d); docs/derivations/reg-handoff-gate.md section 8 (branch sender-queue-law f69feea0) |
 | `model-three-knobs` | Three application knobs (lifetime T, delay price, order hold H) | law | no-cargo | in-progress | unrated | 2026-11-23 |  |  |  |  |  | docs/derivations/three-knobs.md |
@@ -263,6 +266,7 @@ flowchart TB
 | `model-floor-hold` | How long the floor pass waits | law | no-cargo | parked | unrated | 2026-11-21 |  |  |  |  |  | ADR-0084 Amendment 3; docs/derivations/floor-hold.md |
 | `model-vm-handoff-gate-guard` | Scored test of the hand-off gate | research | vm | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
 | `model-three-knobs-proof-rest` | Rest of the three-knob proof plan | research | host-cargo | blocked | unrated |  |  | model-three-knobs |  |  |  |  |
+| `model-gate-ledger-units` | Units checked along ledger edges | instrument | no-cargo | blocked | unrated |  |  | infra-gate-ledger-claims |  |  |  |  |
 
 ### Details per node
 
@@ -335,6 +339,7 @@ flowchart TB
 | `model-floor-hold` | How long the floor pass waits |  |  | How long a receiver waits after the sender's skip message before passing the holes below it. | Reads the last-copy rule (model-adr84-amend2: the copy travels with the floor, which is what H waits for); no depends_on edge, because the sender build (rec-evict-blocker-unresolved, upstream of every ADR-0084 model node) depends on this node. Owner 2026-11-21 (ADR-0084 Amendment 3, Q-b (iii), node model-adr84-sender-first): derive the floor pass hold H properly before the floor-pass step (brief step 8) is built; options (i) shed_recv_hold as is (bit-selected) and (ii) SRTT/2 are not adopted. Today shed_recv_hold is UNDERIVED (paper par. 11.3, rho-step-sites C11); ordering-hold par. 8 path-support H not adopted (the receiver has no per-seq path map; an observed maximum never comes down). Derivation on branch floor-hold-derivation (docs/derivations/floor-hold.md), reviewed by Fable before merge. Done when: H is one expression from receiver-observable quantities with provenance per symbol and its bind gauges, accepted, and the step-1 test bounds H_max are restated from it. 2026-11-21 derivation on branch floor-hold-derivation: H = windowed max over W = 10 s of the RFC 4737 reordering late time offset, any path, with send order taken from send_timestamp_us; no wire field, no rho/delta/hint; H = 0 at N = 1 FIFO (so H_max = 0 in T1, T2, T1prime), about the skew at N = 2. Fable-reviewed twice and merged to main. W = 10 s and the max (not a quantile) are defaults awaiting owner confirmation before the floor-pass step is built; the toy W sweep informs W. Owner 2026-11-22: W = 10 s is NOT confirmed (the owner: the fixed delay sounds wrong). H is being re-derived without the borrowed window, including whether the receiver can act on the floor from per-path order alone (node model-tail-and-hold). 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. seat sites (paper 11.3 rows C10, C11 = ledger G10, G11; see model-fix-seat-rho-branches) |  |  |  |  |
 | `model-vm-handoff-gate-guard` | Scored test of the hand-off gate |  |  | The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured. | Done when: the guard v2 session gate against main is scored and PASS or FAIL is reported (model-sender-queue-law plan, registered in reg-handoff-gate.md). Runs after plans 68u and 68v. 2026-11-30 owed before the W cells score bursts: frame-phase readouts (delay quantiles and beta_max at t >= 10 s), since plan 68u showed the whole-run tail is the lead-in; the burst witness (refusals per frame >= 0.5) was not met on the fixed controller (0.043). From plan 68v: the Bulk CPU cost is cross-session (+15 % / +21 % against 68t, +8.4 % / +6.5 % within plan 68), so the scored test needs a no-gate arm in the same session to price it. 2026-12-01: registered as plan 69 (reg-handoff-gate section 17, sender-queue-law): 69a scored (plan 41d, main against bbr_rs plus the gate), 69b reported (in-session price against bbr_rs alone, Auto, Realtime, low-rate, paced; the paced seat is main plus the perf pacer, never merges). Predicted FAIL through c2 client CPU per GB (P(PASS) <= 0.05). Building: the candidate tree gate-step2, the harness harness69, the pacer seat perf-knobs. 2026-12-01: harness branch harness69 269674bd (two independent reviews; a stop is a label, reg 17.4; stub run 1647 ok on Linux). Seats on the VM: BASE 3906ac6f, CAND 0522c480, BASE-P 5bb8c147. Rehearsal launched 10:28Z (builds all three seats, smokes every stage); then 69a (+3 h), 69b (+4 h). 2026-12-01 ordering hazard found by two ledger groups independently (F, K): the gate drains quinn's queue, so Copa's delay estimate falls and its window clamp and the store pin release onto over-read inputs; the gate ships with the store at N x P or after the store fix. 2026-12-01 plan 69a RAN 17:44-19:36Z (96 + 96 rows, no stop, no void, host re-score with harness69 1c225470 agrees exactly with the VM). G1 (bbr_rs + gate against main): FAIL, p = 0.0009, as predicted; clauses at the permutation floor (p = 0.0001): c2 cpu_cli +8.1 % (the predicted route), c2 cpu_srv +7.2 %, c8 cpu_cli +8.7 %, c1s cpu_cli +3.4 %, and c2 goodput -0.52 %; in-order delay c2 -87 %, c8 -97 %; c8 goodput +8.1 %, c1s +7.5 % (above its band, so the registered CPU-for-delay route's proviso is not met). G2 (both arms off against main): PASS, p = 0.073 (predicted P(PASS) about 0.9), closest clause c2 cpu_cli +2.6 % (p 0.0045). The default-off merge still waits on 69b's Z rows in A and RT, green CI and a binid line. Plan 69b launched 20:17Z. |  |  | 3 | Third: the guard scores CPU, so it waits for plan 68v, and it needs the fixed controller from plan 68u. |
 | `model-three-knobs-proof-rest` | Rest of the three-knob proof plan |  |  | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. | Plan in docs/derivations/three-knobs-proof-plan.md (stage 3f, section 6). Added 2026-11-30 from items dropped from the tree. Done when: the two-path stage, the robustness and smoothness checks and the finite-lifetime engine test pass, and the engine build and a scored VM test are green. Waits on model-three-knobs (a next node needs its prerequisites done). |  |  |  |  |
+| `model-gate-ledger-units` | Units checked along ledger edges |  |  | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. | Plan gate 12. Artifact CI inspects: a units: map per ledger row (unit and denominator of each input and of the output). Done when tools/ci/ledger_check.py fails on a depends_on edge whose two ends disagree; fixtures from today's cases: F01 reads a rate of datagrams handed over as a rate sent (E04), E01 is per sample where its readers assume per round trip, R07 multiplies an Auto clock by a Realtime rate, F07 compares slots with milliseconds. Not shown as a check. Seed rows of the formula ledger (not cover for them): E01, E04, F01, F07, R07. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed) |  |  |  |  |
 
 ### Folded items per node
 
