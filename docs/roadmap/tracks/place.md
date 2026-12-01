@@ -31,9 +31,9 @@ flowchart TB
     place_per_leg_relocate["⏳ Path measurements<br/>moved into one record"]
     place_defect_slow_leg_horizon>"⚠ Slow-leg repair<br/>arrives too late"]
     place_per_leg_impl["⛔ One record per path:<br/>build"]
-    place_fix_load_term[/"○ Placement load term<br/>that reads the real<br/>queue"/]
     place_vm_below_floor_gauge["○ Per-path below-floor<br/>gauge session"]
     place_fix_temperature[/"⛔ Placement<br/>temperature re-derived"/]
+    place_fix_load_term[/"⛔ Placement load term<br/>that reads the real<br/>queue"/]
     place_early_window_sched ~~~ place_marginal_cost
     place_early_window_sched ~~~ place_frozen_echo
     place_early_window_sched ~~~ place_spare_repair
@@ -58,11 +58,11 @@ flowchart TB
     place_path_event ~~~ place_per_leg_relocate
     place_per_leg_state ~~~ place_defect_slow_leg_horizon
     place_per_leg_relocate ~~~ place_per_leg_impl
-    place_defect_slow_leg_horizon ~~~ place_fix_load_term
     place_defect_slow_leg_horizon ~~~ place_vm_below_floor_gauge
-    place_per_leg_impl ~~~ place_fix_temperature
-    place_fix_load_term ~~~ place_fix_temperature
-    place_vm_below_floor_gauge ~~~ place_fix_temperature
+    place_defect_slow_leg_horizon ~~~ place_fix_temperature
+    place_per_leg_impl ~~~ place_fix_load_term
+    place_vm_below_floor_gauge ~~~ place_fix_load_term
+    place_fix_temperature ~~~ place_fix_load_term
     place_early_window_sched -.-> place_marginal_cost
     place_frozen_echo -.-> place_wire_price
     place_stage2_battery --> place_hol
@@ -95,8 +95,8 @@ flowchart TB
     class place_s38_wire bad
     class place_s41_iteration mixed
     class place_defect_slow_leg_horizon finding
-    class place_per_leg_impl,place_fix_temperature blocked
-    class place_fix_load_term,place_vm_below_floor_gauge next
+    class place_per_leg_impl,place_fix_temperature,place_fix_load_term blocked
+    class place_vm_below_floor_gauge next
 ```
 <!-- END GENERATED: track-place -->
 
@@ -129,7 +129,7 @@ flowchart TB
 | `place-quad-lockin` | Four-path lock-in defect retracted | defect-verdict | host-cargo | done | unrated | 2026-08-17 | 2026-08-18 |  |  |  |  | commit 0128bb5c |
 | `place-anchor-consolidate` | Slow-path anchor diagnosis | research | vm | done | unrated | 2026-07-13 | 2026-07-13 |  |  |  |  | commit d63ffce7 |
 | `place-fix-temperature` | Placement temperature re-derived | law | no-cargo | blocked | unrated |  |  | model-fix-inflight-count |  |  |  | docs/derivations/law-ledger.yaml row K06 |
-| `place-fix-load-term` | Placement load term that reads the real queue | law | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `place-fix-load-term` | Placement load term that reads the real queue | law | host-cargo | blocked | unrated |  |  | model-fix-inflight-count |  |  |  |  |
 | `place-vm-below-floor-gauge` | Per-path below-floor gauge session | research | vm | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node

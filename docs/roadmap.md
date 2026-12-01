@@ -352,8 +352,8 @@ flowchart TB
 | Merge guard for the ADR-0084 sender side | ⛔ blocked | The test the sender-side give-up change must pass before it merges: the usual settings behave exactly as before, and at the low-latency setting each new part is shown to have actually run. |
 | Give-up deadline D defects on main | ⏸ parked | Three faults in how the engine sets the age before a lost packet may be given up: on two paths it follows whichever path currently looks lossiest, so it jumps between the fast and slow path; before the first round-trip sample it uses a 50 ms placeholder; and it is only refreshed when new data is sent, so it freezes during the end of a transfer. |
 | Recovery timer that is a timeout, not a poll | ○ next | The tail-sweep timer is capped at 100 ms below a 180-2 268 ms loop, so it expires 361-572 times a run as a poll. |
-| NACK resend budget that scales with the rate | ○ next | The NACK budget floor is an absolute 10 resends per 5 ms, which falls short above about 2 000 lost symbols a second; its gauges already show 2.9-12.5 % of gap reports dropped. |
-| Span deadline from the path delay, not the queue | ○ next | The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick. |
+| NACK resend budget that scales with the rate | ⛔ blocked | The NACK budget floor is an absolute 10 resends per 5 ms, which falls short above about 2 000 lost symbols a second; its gauges already show 2.9-12.5 % of gap reports dropped. |
+| Span deadline from the path delay, not the queue | ⛔ blocked | The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick. |
 | Sender deadline and receiver hold disagree | ⚠ open | On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
@@ -404,7 +404,7 @@ flowchart TB
 | Path measurements moved into one record | ⏳ waiting | Moving each path's measurements into one per-path record with no change in behaviour; it is built and waits for its merge check. |
 | One record per path: build | ⛔ blocked | Keeping all of each path's measurements in one place instead of in several slightly different copies. |
 | Placement temperature re-derived | ⛔ blocked | The placement law's fixed temperature 0.15 reads two to four times too hot against the spread the network actually shows, on the law's own delay reference. Correct the paper sentence and re-derive the temperature from measured inputs once the in-flight count and the network-library queue are honest. |
-| Placement load term that reads the real queue | ○ next | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. |
+| Placement load term that reads the real queue | ⛔ blocked | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. |
 | Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
@@ -459,7 +459,6 @@ flowchart TB
 | Cumulative progress benchmark | ○ next | One measurement of the current system against the early-July version, showing how much each result has improved since. |
 | Readouts for the last hand-set numbers | ⛔ blocked | Adding readouts or derivations for the last hand-set numbers, so none hides inside a formula. |
 | Owner call: stop, consolidate two-path results | ✔ done · n/a | The owner stopped the chase for aggregating two unequal paths and asked for the results to be consolidated into one verdict. |
-| Why the tests missed the formula defects | ▶ in progress | Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later. |
 | Measure the price of disorder ω on a TCP-in-tunnel test | ⛔ blocked | Force late, out-of-order deliveries in the tunnel and measure what each one costs an inner TCP flow, so the receiver's ordering hold has a measured price instead of a guess. Runs after VM batch 1. 2026-11-22: the measurement harness is being built on branch omega-harness (new files only, stub-run tested, no VM contact), so it is ready when the VM is free during the sender build. |
 | Comparison with QUIC, MPTCP and TCP | ○ next | Measure our tunnel against QUIC, MPTCP and plain TCP on the same tests, as the owner asked. |
 | Reviews that recompute a number | ○ next | Before a derivation, a registration or a formula verdict counts, a second agent recomputes its numbers with its own committed script, must find a wrong number planted in the copy it reads, and writes the verdict line itself. |
@@ -525,6 +524,7 @@ flowchart TB
 | Deterministic simulation of the engine | ▶ in progress | Run both ends of a transfer in one process on a virtual clock, so a stall or timeout test replays exactly and runs in a fraction of a second. |
 | Ledger and rule claims checked | ○ next | A check on every push that what the formula list and the project rules claim is true of the code: each named function and test exists, each named check really runs, and each item marked as owed points at open work. |
 | Leftover lists get owners | ○ next | Every list of known failures that a check tolerates (surviving mutants, pinned formulas, quarantined and ignored tests) needs a class, an open work item and a date on each line, and a nightly job left red for two nights fails the build. |
+| Push-range merge rule for law fixes | ⛔ blocked | A CI check over each pushed range: a commit that changes an engine law must name the defect it fixes, have shown that defect red first, and name a stored guard result with an off-Bulk stage; a change touching a law's code without that must say why no law changes. |
 | Red tests proven red | ○ next | A test may be called failing-on-today's-code only when CI has run it and seen it fail with the message it names; a failure for any other reason, or a test the scanner cannot classify, fails the build. |
 | Every surviving mutant classed | ○ next | Each mutation of the maths code that no test notices is labelled as harmless, dead code to delete, or a missing test with an open work item, and the list may only shrink. |
 | No claimed-tested function survives mutation | ⛔ blocked | If the rules or the formula list say a function is covered by a test, a mutation of that function that no test notices fails the weekly check. |
@@ -566,9 +566,6 @@ flowchart TB
 - `rate-fix-loss-estimator`: Loss estimator that reads bursty loss
 - `rate-fix-burst-variance`: Loss-burst variance as its sentence defines it
 - `rec-fix-recovery-timer`: Recovery timer that is a timeout, not a poll
-- `rec-fix-nack-budget`: NACK resend budget that scales with the rate
-- `rec-fix-span-deadline-clock`: Span deadline from the path delay, not the queue
-- `place-fix-load-term`: Placement load term that reads the real queue
 - `cc-fix-bbrrs-ack-height`: Gauge and provenance for our BBR's ack-height term
 - `perf-fix-send-buffer-bound`: Send buffer bound in step with the pooled store
 - `model-delete-dead-laws`: Delete laws that no longer run
@@ -607,14 +604,6 @@ flowchart TB
 - `infra-gate-defect-test-scanner`: Red tests proven red
 - `infra-gate-mutants-classed`: Every surviving mutant classed
 - `meas-gate-sim-registration`: Predictions fixed before simulator runs
-
-**none**
-
-- `infra-defect-pinned-check-frozen`: Pinned-formula check reads old logs
-- `infra-defect-mutants-baseline-unread`: Surviving mutants listed, never read
-- `infra-defect-seat-coverage-unread`: Coverage job red nine nights
-- `infra-defect-recovery-account-scope`: Recovery account misses in-flight count
-- `meas-defect-rules-by-hand`: Measurement rules followed by hand
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -641,7 +630,6 @@ flowchart TB
 - `model-three-knobs`: Three application knobs (lifetime T, delay price, order hold H)
 - `model-fix-drain-backlog`: One wait law across the overload edge
 - `model-fix-clocks`: Honest clocks for every law
-- `meas-validation-gap-review`: Why the tests missed the formula defects
 - `model-ledger-derivation-wave`: Derive every open ledger law
 - `model-viz-three-knobs`: The interactive simulator on the three-knob model
 
@@ -733,13 +721,14 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 17 done</summary>
+<details><summary><b>Dec 2026</b>: 18 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
 - `meas-defect-eta-witness`: Finish-time check uses the wrong delay (✔ fixed). Open problem: the script that checks the finish-time prediction uses a different delay than the formula itself, and one of its checks fails.
   - Sender ETA exit flush (2026-09-30)
 - `meas-defect-rtp-floor`: Merge check misreads start and end (✔ fixed). Open problem: one reading in the merge check measured the start or the end of a run rather than the network path, so it scored good fixes as worse.
+- `meas-validation-gap-review`: Why the tests missed the formula defects (✔ done · unrated). Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later.
 - `model-bound-tests-unrun`: Three planned checks never ran (✔ fixed). Open problem: three checks planned for the last test session, including the visualizer build, were never run and move to the next session.
 - `model-defect-ge-after-outage`: Burst estimate explodes after a long outage (✔ fixed). Open problem, found in the simulator, which uses the engine's shared burst estimator: after a long total outage at a high send rate the estimator's memory of good-after-bad transitions decays to nearly zero, so the first good packet makes the estimated burst length about a hundred million and the loss variance about 2 000. The repair rate then sits at its cap until the estimate settles (about 3 s at 1 000/s, 0.1 s at 10 000/s). Whether the engine reaches this state depends on how it feeds the estimator after an outage (one lump on the first ack).
 - `model-defect-inflight-count`: Engine in-flight count reads low (✔ fixed). The engine's per-path in-flight count, read by the send gate, the repair clamp and placement, is about 60 times below what is actually outstanding, so those three never see the real load.
@@ -1343,16 +1332,16 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 70 nodes (31 done, 6 in progress, 8 next, 4 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 70 nodes (31 done, 6 in progress, 6 next, 6 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 45 nodes (25 done, 3 in progress, 9 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 3 next, 5 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 3 next, 2 blocked, 9 abandoned)
+- [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 2 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (12 done, 6 in progress, 5 next, 6 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (23 done, 1 in progress, 4 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 78 nodes (55 done, 2 in progress, 14 next, 6 blocked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 78 nodes (56 done, 2 in progress, 13 next, 6 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 68 nodes (33 done, 16 in progress, 7 next, 6 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 42 nodes (22 done, 5 in progress, 11 next, 4 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 43 nodes (22 done, 9 in progress, 7 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

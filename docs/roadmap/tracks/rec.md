@@ -74,9 +74,9 @@ flowchart TB
     rec_evict_blocker_unresolved>"⏸ Lost packet neither<br/>resent nor dropped"]
     rec_adr84_guard["⛔ Merge guard for the<br/>ADR-0084 sender side"]
     rec_fix_recovery_timer[/"○ Recovery timer that<br/>is a timeout, not a<br/>poll"/]
-    rec_fix_nack_budget[/"○ NACK resend budget<br/>that scales with the<br/>rate"/]
-    rec_fix_span_deadline_clock[/"○ Span deadline from<br/>the path delay, not<br/>the queue"/]
+    rec_fix_span_deadline_clock[/"⛔ Span deadline from<br/>the path delay, not<br/>the queue"/]
     rec_defect_deadline_hold_mismatch>"⚠ Sender deadline and<br/>receiver hold disagree"]
+    rec_fix_nack_budget[/"⛔ NACK resend budget<br/>that scales with the<br/>rate"/]
     rec_early_arq ~~~ rec_bulk_arq
     rec_nack_congestion ~~~ rec_p10a_repair_floor
     rec_plost_sack ~~~ rec_reliable_window
@@ -143,11 +143,11 @@ flowchart TB
     rec_fix_refresh_clock ~~~ rec_evict_blocker_unresolved
     rec_fix_nack_throttle ~~~ rec_adr84_guard
     rec_retx_behind_source ~~~ rec_fix_recovery_timer
-    rec_evict_blocker_unresolved ~~~ rec_fix_nack_budget
-    rec_adr84_guard ~~~ rec_fix_span_deadline_clock
-    rec_fix_recovery_timer ~~~ rec_defect_deadline_hold_mismatch
-    rec_fix_nack_budget ~~~ rec_defect_deadline_hold_mismatch
-    rec_fix_span_deadline_clock ~~~ rec_defect_deadline_hold_mismatch
+    rec_evict_blocker_unresolved ~~~ rec_fix_span_deadline_clock
+    rec_adr84_guard ~~~ rec_defect_deadline_hold_mismatch
+    rec_fix_recovery_timer ~~~ rec_fix_nack_budget
+    rec_fix_span_deadline_clock ~~~ rec_fix_nack_budget
+    rec_defect_deadline_hold_mismatch ~~~ rec_fix_nack_budget
     rec_nack_congestion -.-> rec_fix_nack_throttle
     rec_per_path_clocks -.-> rec_defect_qclk_clamp
     rec_per_path_clocks -.-> rec_defect_hole_law
@@ -202,8 +202,8 @@ flowchart TB
     class rec_gap_horizon waiting
     class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_defect_deadline_hold_mismatch finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
-    class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer,rec_fix_nack_budget,rec_fix_span_deadline_clock next
-    class rec_w0_leg_question,rec_recovery_timeouts,rec_fix_refresh_clock,rec_adr84_guard blocked
+    class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer next
+    class rec_w0_leg_question,rec_recovery_timeouts,rec_fix_refresh_clock,rec_adr84_guard,rec_fix_span_deadline_clock,rec_fix_nack_budget blocked
 ```
 <!-- END GENERATED: track-rec -->
 
@@ -279,8 +279,8 @@ flowchart TB
 | `rec-defect-shedh-frozen` | Receiver hold clamp runs as a constant | defect-verdict | no-cargo | done | unrated | 2026-11-30 | 2026-12-01 |  |  |  | 60 ms at c2, 200 ms at c8 on every batch 1 row | docs/derivations/law-ledger.yaml row S05 (ledger-verdicts 55747f10, merged 2026-12-01) |
 | `rec-shed-d-defects` | Give-up deadline D defects on main | defect-verdict | host-cargo | parked | unrated | 2026-11-22 |  |  |  |  |  | docs/derivations/tail-and-hold.md par. 3.2 (branch tail-fix-derivation); raptorpath/src/net/emit_source.rs:631; raptorpath/src/net/shed.rs:31 |
 | `rec-fix-recovery-timer` | Recovery timer that is a timeout, not a poll | law | host-cargo | next | unrated |  |  |  |  |  |  |  |
-| `rec-fix-nack-budget` | NACK resend budget that scales with the rate | law | host-cargo | next | unrated |  |  |  |  |  |  |  |
-| `rec-fix-span-deadline-clock` | Span deadline from the path delay, not the queue | law | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `rec-fix-nack-budget` | NACK resend budget that scales with the rate | law | host-cargo | blocked | unrated |  |  | model-fix-inflight-count |  |  |  |  |
+| `rec-fix-span-deadline-clock` | Span deadline from the path delay, not the queue | law | host-cargo | blocked | unrated |  |  | cc-fix-copa-minrtt-loop |  |  |  |  |
 | `rec-defect-deadline-hold-mismatch` | Sender deadline and receiver hold disagree | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node

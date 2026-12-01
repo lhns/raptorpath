@@ -10481,9 +10481,11 @@ nodes:
   title: Why the tests missed the formula defects
   track: meas
   kind: research
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - 'docs/derivations/validation-gaps-plan.md (e37d680d)'
+  - 'scratchpad validation-review: two independent reviews and a delta review'
   verdict_quote: ''
   headline: ''
   depends_on:
@@ -10494,11 +10496,11 @@ nodes:
   queue_order: null
   order_reason: ''
   start: '2026-12-01'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later.'
-  notes: 'Owner, 2026-12-01: ''i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier''. Inputs: the nine group reports and their reviews (scratchpad ledger-plan), today''s in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap. 2026-12-01 started: Fable planning the review (scratchpad validation-review/plan.md), then an independent review of the plan.'
+  notes: 'Owner, 2026-12-01: ''i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier''. Inputs: the nine group reports and their reviews (scratchpad ledger-plan), today''s in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap. 2026-12-01 started: Fable planning the review (scratchpad validation-review/plan.md), then an independent review of the plan. Done 2026-12-01: the plan (root causes, 12 gates, what not to do) is on main, reviewed by two independent Fable reviewers plus a delta review; its 22 gate and defect nodes are on the roadmap (meas-gate-*, infra-gate-*, infra-defect-*, meas-defect-rules-by-hand). Owed to the owner: two CLAUDE.md corrections (the rho deny test landed; find_t_cut has no bounding test).'
 - id: model-fix-srtt-sample-gain
   title: Smoothed round trip that actually smooths
   track: model
@@ -10694,12 +10696,13 @@ nodes:
   title: NACK resend budget that scales with the rate
   track: rec
   kind: law
-  state: next
+  state: blocked
   outcome: unrated
   evidence: []
   verdict_quote: ''
   headline: ''
-  depends_on: []
+  depends_on:
+  - model-fix-inflight-count
   replaced_by: []
   qualified_by: []
   lane: host-cargo
@@ -10715,12 +10718,13 @@ nodes:
   title: Span deadline from the path delay, not the queue
   track: rec
   kind: law
-  state: next
+  state: blocked
   outcome: unrated
   evidence: []
   verdict_quote: ''
   headline: ''
-  depends_on: []
+  depends_on:
+  - cc-fix-copa-minrtt-loop
   replaced_by: []
   qualified_by: []
   lane: host-cargo
@@ -10757,12 +10761,13 @@ nodes:
   title: Placement load term that reads the real queue
   track: place
   kind: law
-  state: next
+  state: blocked
   outcome: unrated
   evidence: []
   verdict_quote: ''
   headline: ''
-  depends_on: []
+  depends_on:
+  - model-fix-inflight-count
   replaced_by: []
   qualified_by: []
   lane: host-cargo
@@ -11259,7 +11264,7 @@ nodes:
   folded: []
   overview: false
   plain: Before a derivation, a registration or a formula verdict counts, a second agent recomputes its numbers with its own committed script, must find a wrong number planted in the copy it reads, and writes the verdict line itself.
-  notes: 'Plan gate 1. The proposer never writes the verdict. Artifact CI inspects: docs/reviews/<doc>/review.yaml (doc blob sha, reviewer scripts, input archives with sha256, output hashes, plant_hash and its reveal, found, overturned phrases, verdict). Done when: the protocol and checklist are in docs/measurement-discipline.md; tools/ci/review_check.py runs in the tools job and is red and green on fixtures in tools/ci/test_ci_tools.py (no manifest for a change that touches a ledger loc function, a rerun output that differs, a plant not found, a plant hash that does not match its reveal, an overturned phrase still outside struck text); and one real review has run under it with its planted number found. Fixture from today: ledger-plan/inputs-work/inputs.before-review.md (E06) and inputs.md line 384, which still says E06 is honest after the review. Recall is reported from before-review copies kept from now on. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 1. The proposer never writes the verdict. Artifact CI inspects: docs/reviews/<doc>/review.yaml (doc blob sha, reviewer scripts, input archives with sha256, output hashes, plant_hash and its reveal, found, overturned phrases, verdict). Done when: the protocol and checklist are in docs/measurement-discipline.md; tools/ci/review_check.py runs in the tools job and is red and green on fixtures in tools/ci/test_ci_tools.py (no manifest for a change that touches a ledger loc function, a rerun output that differs, a plant not found, a plant hash that does not match its reveal, an overturned phrase still outside struck text); and one real review has run under it with its planted number found. Fixture from today: ledger-plan/inputs-work/inputs.before-review.md (E06) and inputs.md line 384, which still says E06 is honest after the review. Recall is reported from before-review copies kept from now on. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-archive-manifest
   title: Every stored log set is read
   track: meas
@@ -11278,7 +11283,7 @@ nodes:
   folded: []
   overview: false
   plain: A check that every archive of stored test-run logs is either read by the standing checks or listed as left out with a reason, so a new set of runs cannot be skipped without anyone noticing.
-  notes: 'Plan gates 2 and 7, shared part. Done when tools/l1/archives_manifest.py --check runs in tier A: every archive under docs/l1-raw is named in a committed summary (pinned_summary.json, truth_summary.json) or in tools/l1/archives_excluded.txt with a reason, a roadmap node and a date; red on a fixture archive that is in neither. First-day state: the log sets committed since 2026-11-21 (vmb1, hoff68 to 68v, bbr48b) are unread by the pinned-law check and start on the exclusion list. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gates 2 and 7, shared part. Done when tools/l1/archives_manifest.py --check runs in tier A: every archive under docs/l1-raw is named in a committed summary (pinned_summary.json, truth_summary.json) or in tools/l1/archives_excluded.txt with a reason, a roadmap node and a date; red on a fixture archive that is in neither. First-day state: the log sets committed since 2026-11-21 (vmb1, hoff68 to 68v, bbr48b) are unread by the pinned-law check and start on the exclusion list. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-truth-ratios
   title: Estimates checked against wire truth
   track: meas
@@ -11297,7 +11302,7 @@ nodes:
   folded: []
   overview: false
   plain: On every stored test run, the loss rate the engine feeds its formulas is compared with the loss counted on the wire, per path; a run where they differ by more than a tenth fails, and nothing can be concluded about a formula from a run whose input was wrong.
-  notes: 'Plan gate 2. One band rule: per row and leg, fed loss / [TRUTH] loss in [0.90, 1.10]. Noise floor: 0.99-1.01 on the 66 honest leg-rows of VM batch 1 stage A (ledger-plan/inputs-work/plc_rows.out, re-run advrev2/plc_rows.rerun.out); the ledger quotes 0.95-1.03 for earlier batteries (not re-read). The band is post hoc until a fresh battery confirms it. No ledger verdict silences a ratio: an out-of-band row class passes only while it is on tools/l1/truth_owed.txt with an open roadmap node and a date, and that line fails when its node is done or the row no longer reproduces. Scorers label any clause of a law that reads an out-of-band input NEEDS-MORE-<node>; no mechanism verdict or guard PASS is drawn from such a row, except the guard of the change that fixes that input. Ratios with no honest reading yet (in-flight count over outstanding, each clock over the wire round trip) print UNBANDED with a node and a date. Done when tools/l1/truth_check.py runs in tier A over a committed truth_summary.json and is red and green on three fixtures in tools/l1/test_truth_check.py: c8 S2 leg 0 (12 of 12 rows out, red), the one c8 S2 leg 1 row at 1.28 (red by the per-row rule; the median is 1.00), the 66 honest leg-rows (green). Catches ledger E06; prints E15. Seed rows of the formula ledger (not cover for them): E06. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 2. One band rule: per row and leg, fed loss / [TRUTH] loss in [0.90, 1.10]. Noise floor: 0.99-1.01 on the 66 honest leg-rows of VM batch 1 stage A (ledger-plan/inputs-work/plc_rows.out, re-run advrev2/plc_rows.rerun.out); the ledger quotes 0.95-1.03 for earlier batteries (not re-read). The band is post hoc until a fresh battery confirms it. No ledger verdict silences a ratio: an out-of-band row class passes only while it is on tools/l1/truth_owed.txt with an open roadmap node and a date, and that line fails when its node is done or the row no longer reproduces. Scorers label any clause of a law that reads an out-of-band input NEEDS-MORE-<node>; no mechanism verdict or guard PASS is drawn from such a row, except the guard of the change that fixes that input. Ratios with no honest reading yet (in-flight count over outstanding, each clock over the wire round trip) print UNBANDED with a node and a date. Done when tools/l1/truth_check.py runs in tier A over a committed truth_summary.json and is red and green on three fixtures in tools/l1/test_truth_check.py: c8 S2 leg 0 (12 of 12 rows out, red), the one c8 S2 leg 1 row at 1.28 (red by the per-row rule; the median is 1.00), the 66 honest leg-rows (green). Catches ledger E06; prints E15. Seed rows of the formula ledger (not cover for them): E06. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: infra-gate-ledger-claims
   title: Ledger and rule claims checked
   track: infra
@@ -11316,7 +11321,7 @@ nodes:
   folded: []
   overview: false
   plain: 'A check on every push that what the formula list and the project rules claim is true of the code: each named function and test exists, each named check really runs, and each item marked as owed points at open work.'
-  notes: 'Plan gate 3a and 3b. Done when the tools job runs docs/derivations/law-ledger/render.py --check, tools/roadmap/ledger_cover.py, tools/ci/ledger_check.py (every loc is file::fn and resolves; every test a row names exists in a .rs file on main, or the row says branch: and is listed as unmerged; every gauge: yes names a token found in the source; a verdict names the battery and binary it was read on) and tools/ci/claims_check.py (each CLAUDE.md enforcement bullet names path::test and the workflow that runs it; each owed item carries a node id and fails when that node is done). Red fixtures in tools/ci/test_ci_tools.py from live cases: ledger G02 cites sack_release_step_is_bounded and no .rs file has it; K10 cites a test that exists only on BBR branches; C13''s loc at main 0c33af95 (line 1213, the function at 1289); CLAUDE.md''s bounding test for find_t_cut; CLAUDE.md''s ''owed'' rho deny test, which has landed. Needs the owner: the CLAUDE.md bullet format. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 3a and 3b. Done when the tools job runs docs/derivations/law-ledger/render.py --check, tools/roadmap/ledger_cover.py, tools/ci/ledger_check.py (every loc is file::fn and resolves; every test a row names exists in a .rs file on main, or the row says branch: and is listed as unmerged; every gauge: yes names a token found in the source; a verdict names the battery and binary it was read on) and tools/ci/claims_check.py (each CLAUDE.md enforcement bullet names path::test and the workflow that runs it; each owed item carries a node id and fails when that node is done). Red fixtures in tools/ci/test_ci_tools.py from live cases: ledger G02 cites sack_release_step_is_bounded and no .rs file has it; K10 cites a test that exists only on BBR branches; C13''s loc at main 0c33af95 (line 1213, the function at 1289); CLAUDE.md''s bounding test for find_t_cut; CLAUDE.md''s ''owed'' rho deny test, which has landed. Needs the owner: the CLAUDE.md bullet format. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: infra-gate-residue-reader
   title: Leftover lists get owners
   track: infra
@@ -11335,7 +11340,31 @@ nodes:
   folded: []
   overview: false
   plain: Every list of known failures that a check tolerates (surviving mutants, pinned formulas, quarantined and ignored tests) needs a class, an open work item and a date on each line, and a nightly job left red for two nights fails the build.
-  notes: 'Plan gate 3c. Artifact CI inspects: the lists themselves and the scheduled runs'' conclusions. Done when tools/ci/residue.py runs in tier A, prints one page (size and oldest line of tools/ci/mutants-baseline.txt, tools/l1/pinned_owed.txt, truth_owed.txt, both quarantine lists, ignored tests), fails on a line without class, node and date once it is 14 days old, and fails when the latest two scheduled runs of nightly, mutants or seat-coverage on main are both red; red and green on fixtures in tools/ci/test_ci_tools.py. Floor for the two-night rule: main''s nightly failed 2 of 11 single nights (22 and 30 Nov) and never two in a row; seat-coverage failed nine in a row. First-day state: 380 baseline lines, 104 owed cells, 46 ignores with a reason and 24 bare. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 3c. Artifact CI inspects: the lists themselves and the scheduled runs'' conclusions. Done when tools/ci/residue.py runs in tier A, prints one page (size and oldest line of tools/ci/mutants-baseline.txt, tools/l1/pinned_owed.txt, truth_owed.txt, both quarantine lists, ignored tests), fails on a line without class, node and date once it is 14 days old, and fails when the latest two scheduled runs of nightly, mutants or seat-coverage on main are both red; red and green on fixtures in tools/ci/test_ci_tools.py. Floor for the two-night rule: main''s nightly failed 2 of 11 single nights (22 and 30 Nov) and never two in a row; seat-coverage failed nine in a row. First-day state: 380 baseline lines, 104 owed cells, 46 ignores with a reason and 24 bare. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
+- id: infra-gate-merge-rule
+  title: Push-range merge rule for law fixes
+  track: infra
+  kind: instrument
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - infra-gate-defect-test-scanner
+  - infra-gate-ledger-claims
+  - meas-guard-bulk-blind
+  replaced_by: []
+  qualified_by: []
+  lane: host-cargo
+  queue_order: null
+  order_reason: ''
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'A CI check over each pushed range: a commit that changes an engine law must name the defect it fixes, have shown that defect red first, and name a stored guard result with an off-Bulk stage; a change touching a law''s code without that must say why no law changes.'
+  notes: 'Split from infra-gate-defect-test-scanner by the 2026-12-01 delta review of docs/derivations/validation-gaps-plan.md (gate 4). Needs the file::fn loc form (infra-gate-ledger-claims) and the off-Bulk guard form (meas-guard-bulk-blind). Must define: the range base as binid.yml does (merge base off main, HEAD~1 fallback), lines read anywhere in base..HEAD, the guard file tied to a candidate sha in the range, ''non-test file'' (inline mod tests, *_tests.rs, test-seam files), red tests on main in an earlier push, and a third label for a default-off arm merged under a registration that predates the check (so plan 69''s registered gate-step2 merge is neither blocked nor mislabelled). Applies only to ranges after the check lands.'
 - id: infra-gate-defect-test-scanner
   title: Red tests proven red
   track: infra
@@ -11354,7 +11383,7 @@ nodes:
   folded: []
   overview: false
   plain: A test may be called failing-on-today's-code only when CI has run it and seen it fail with the message it names; a failure for any other reason, or a test the scanner cannot classify, fails the build.
-  notes: 'Plan gate 4, on tools/ci/expected_failure.py. Today it accepts any FAILED (a panic on a missing input counts as red) and silently skips an ignore reason that does not start with a node id (branch inflight-diag: ''red until model-fix-inflight-count lands ...''). Done when: every defect test''s reason reads ''<node-id>: <text> | expect: <substring>'' and the job requires that substring in the panic message; every #[ignore] carries a reason from a fixed set of prefixes (a node id, slow, bench, manual, needs-vm) or fails the scan; a push range whose commits carry ''fixes: <node-id>'' must show that node''s defect tests in the list at the range''s base and none ignored at its head (computed from github.event.before; no per-commit order check, CI sees only the push head). The same range check carries the merge rule for law fixes, so it does not rest on roadmap edges: a range that touches non-test files under raptorpath/src and carries ''fixes: <node-id>'' fails unless raptorpath/tests/sim_truth.rs exists at the head and is named in the sim job of .github/workflows/ci.yml, and the commit carries ''guard: <stored guard output>'' whose scored file shows at least one off-Bulk stage with its execution witness (the form meas-guard-bulk-blind defines); a range that touches a function named in a ledger loc with neither ''fixes: <node-id>'' nor ''no-law-change: <reason>'' fails. Fixtures in tools/ci/test_ci_tools.py, red and green: a defect test that passes (the G01 shape: 986 > 0, scratchpad dk/out-greview), one that fails with another message, a reason with the node id not at the start, a bare ignore, a law fix pushed with no sim_truth test, one with a Bulk-only guard output, one with no fixes line. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 4, on tools/ci/expected_failure.py. Today it accepts any FAILED (a panic on a missing input counts as red) and silently skips an ignore reason that does not start with a node id (branch inflight-diag: ''red until model-fix-inflight-count lands ...''). Done when: every defect test''s reason reads ''<node-id>: <text> | expect: <substring>'' and the job requires that substring in the panic message; every #[ignore] carries a reason from a fixed set of prefixes (a node id, slow, bench, manual, needs-vm) or fails the scan; a push range whose commits carry ''fixes: <node-id>'' must show that node''s defect tests in the list at the range''s base and none ignored at its head (computed from github.event.before; no per-commit order check, CI sees only the push head). The same range check carries the merge rule for law fixes, so it does not rest on roadmap edges: a range that touches non-test files under raptorpath/src and carries ''fixes: <node-id>'' fails unless raptorpath/tests/sim_truth.rs exists at the head and is named in the sim job of .github/workflows/ci.yml, and the commit carries ''guard: <stored guard output>'' whose scored file shows at least one off-Bulk stage with its execution witness (the form meas-guard-bulk-blind defines); a range that touches a function named in a ledger loc with neither ''fixes: <node-id>'' nor ''no-law-change: <reason>'' fails. Fixtures in tools/ci/test_ci_tools.py, red and green: a defect test that passes (the G01 shape: 986 > 0, scratchpad dk/out-greview), one that fails with another message, a reason with the node id not at the start, a bare ignore, a law fix pushed with no sim_truth test, one with a Bulk-only guard output, one with no fixes line. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) 2026-12-01 (delta review): the push-range merge rule moved to infra-gate-merge-rule, which needs the file::fn loc form and the off-Bulk guard form; this node keeps the red-shown-red scanner, which is doable now.'
 - id: infra-gate-mutants-classed
   title: Every surviving mutant classed
   track: infra
@@ -11373,7 +11402,7 @@ nodes:
   folded: []
   overview: false
   plain: Each mutation of the maths code that no test notices is labelled as harmless, dead code to delete, or a missing test with an open work item, and the list may only shrink.
-  notes: 'Plan gate 5b and 5c. Done when every line of tools/ci/mutants-baseline.txt (380 today; 32 classed by docs/derivations/mutation-triage-rate.md) carries a class (equivalent, dead with a delete node, owed with a node) and tools/ci/mutants_compare.py fails on an unclassed line and on any growth; fixtures in tools/ci/test_ci_tools.py. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 5b and 5c. Done when every line of tools/ci/mutants-baseline.txt (380 today; 32 classed by docs/derivations/mutation-triage-rate.md) carries a class (equivalent, dead with a delete node, owed with a node) and tools/ci/mutants_compare.py fails on an unclassed line and on any growth; fixtures in tools/ci/test_ci_tools.py. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: infra-gate-mutants-claims
   title: No claimed-tested function survives mutation
   track: infra
@@ -11394,7 +11423,7 @@ nodes:
   folded: []
   overview: false
   plain: If the rules or the formula list say a function is covered by a test, a mutation of that function that no test notices fails the weekly check.
-  notes: 'Plan gate 5a. Done when tools/ci/mutants_compare.py fails on a baseline line whose function a CLAUDE.md bullet, a ledger derivation field or an ADR names as bounded or tested (fixture: find_t_cut, 20 baseline lines, among them ''replace find_t_cut -> f64 with 0.0''), and main is green because find_t_cut is deleted (it has no reader left; ledger C13, node model-delete-dead-laws) together with its baseline lines and the CLAUDE.md sentence. Seed rows of the formula ledger (not cover for them): C13. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 5a. Done when tools/ci/mutants_compare.py fails on a baseline line whose function a CLAUDE.md bullet, a ledger derivation field or an ADR names as bounded or tested (fixture: find_t_cut, 20 baseline lines, among them ''replace find_t_cut -> f64 with 0.0''), and main is green because find_t_cut is deleted (it has no reader left; ledger C13, node model-delete-dead-laws) together with its baseline lines and the CLAUDE.md sentence. Seed rows of the formula ledger (not cover for them): C13. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: infra-gate-sim-truth-slice
   title: Simulator checks count against truth
   track: infra
@@ -11414,7 +11443,7 @@ nodes:
   folded: []
   overview: false
   plain: In the simulated network, where the truth is known exactly, a single-path run with loss checks on every tick that the engine's count of data in flight is at least what is on the link, and the same run without loss shows the check stays quiet when nothing is wrong.
-  notes: 'Plan gate 6a; test-seams and sim only, so the release binary is unchanged (binid) and the engine freeze does not block it. Cell pair: one path, the harness default link (40 Mbit/s, 10 ms each way, 4 ms jitter), Bulk, reliable, source paced at 20 Mbit/s; red arm link loss 1.3 %, green arm loss 0 with the witness retx = 0. The parser reads the client''s data sender only (cum above 1): the one-process sim also prints the server''s reply sender, 9 of 88 [DIAG] lines per log (cum=1/0/1, cwnd=10, infl=0). Asserted on post-boot [DIAG] ticks: the in-flight count is at least the datagrams on the sim link at that instant (socket trace: data-direction sends not dropped, minus receives), a lower bound that needs no band. Done when tests/sim_truth.rs is in the sim CI job, red on the lossy arm as a defect test of model-fix-inflight-count with its expected message, green on the clean arm, and the cell states what it cannot show (FIFO link, 1 ms steps, 60 s wall). Shown post hoc by two unregistered probes on main 1adeeb14 (scratchpad validation-review/work/probe2_read.out): paced clean count/wire 2.05 (p05 1.77) with retx 0; paced with loss 0.21 (60 of 60 late ticks below 0.5); unpaced default 0.03 against 1.04 and 0.79 with RWM_CHARGE_RECOVERY=1 (seed 7 still below the bound). Open from the probes: the unpaced cell drops 14 % of its sends at the sim queue and is no stand-in for c2; a loss-free unpaced run is not a control. Qualifies the recovery account of ADR-0081, which holds one identity and not this count. Seed rows of the formula ledger (not cover for them): E15. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 6a; test-seams and sim only, so the release binary is unchanged (binid) and the engine freeze does not block it. Cell pair: one path, the harness default link (40 Mbit/s, 10 ms each way, 4 ms jitter), Bulk, reliable, source paced at 20 Mbit/s; red arm link loss 1.3 %, green arm loss 0 with the witness retx = 0. The parser reads the client''s data sender only (cum above 1): the one-process sim also prints the server''s reply sender, 9 of 88 [DIAG] lines per log (cum=1/0/1, cwnd=10, infl=0). Asserted on post-boot [DIAG] ticks: the in-flight count is at least the datagrams on the sim link at that instant (socket trace: data-direction sends not dropped, minus receives), a lower bound that needs no band. Done when tests/sim_truth.rs is in the sim CI job, red on the lossy arm as a defect test of model-fix-inflight-count with its expected message, green on the clean arm, and the cell states what it cannot show (FIFO link, 1 ms steps, 60 s wall). Shown post hoc by two unregistered probes on main 1adeeb14 (scratchpad validation-review/work/probe2_read.out): paced clean count/wire 2.05 (p05 1.77) with retx 0; paced with loss 0.21 (60 of 60 late ticks below 0.5); unpaced default 0.03 against 1.04 and 0.79 with RWM_CHARGE_RECOVERY=1 (seed 7 still below the bound). Open from the probes: the unpaced cell drops 14 % of its sends at the sim queue and is no stand-in for c2; a loss-free unpaced run is not a control. Qualifies the recovery account of ADR-0081, which holds one identity and not this count. Seed rows of the formula ledger (not cover for them): E15. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: infra-gate-sim-truth-matrix
   title: Simulator truth checks, full set
   track: infra
@@ -11434,7 +11463,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The simulator''s truth checks widened to two unequal paths, all three delay settings and every estimator the formulas read: fed loss against dropped packets, round-trip clocks against the configured delay, and delivered rate against the link for each congestion controller.'
-  notes: 'Plan gate 6, the rest. Bands come from registered seeds on a control cell, measured before a band is fixed; the seed count is stated in the registration and has no floor yet (a candidate passed at 8 seeds and failed at 32). Seeds owed: our BBR''s c2 fill (0.785 in cc_sim, not yet in the engine sim); fed loss with a full quinn send buffer (not checked that the sim can fill it). Done when each estimator row of the ledger names its sim cell or says why the sim cannot show it. Seed rows of the formula ledger (not cover for them): E01, E03, E06, E15, K10. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 6, the rest. Bands come from registered seeds on a control cell, measured before a band is fixed; the seed count is stated in the registration and has no floor yet (a candidate passed at 8 seeds and failed at 32). Seeds owed: our BBR''s c2 fill (0.785 in cc_sim, not yet in the engine sim); fed loss with a full quinn send buffer (not checked that the sim can fill it). Done when each estimator row of the ledger names its sim cell or says why the sim cannot show it. Seed rows of the formula ledger (not cover for them): E01, E03, E06, E15, K10. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-estimator-memory
   title: Estimator memory in round trips
   track: meas
@@ -11453,7 +11482,7 @@ nodes:
   folded: []
   overview: false
   plain: Each smoothed estimate states how many round trips it remembers, and a test drives a sudden change at the engine's real sample rate and checks how many round trips the estimate takes to follow.
-  notes: 'Plan gate 11 (root-cause row 3). Artifact CI inspects: a memory: field per estimator row of the ledger naming its test (checked by ledger_check.py). Done when a step-response test per estimator (smoothed round trip, loss EWMA, the min and max filters) runs at a stored row''s sample cadence and asserts the time to within 1 % of the new level in round trips against the declared memory; deterministic, so no noise band. Seed: the smoothed round trip remembers 7.5 samples at 1-80 kHz (ledger-plan clocks.md, ewma_anchor outputs); the test lands red as a defect test of model-fix-srtt-sample-gain, with the reference computed from RFC 6298''s two lines at one sample per round trip, not from the proposed form. Seed rows of the formula ledger (not cover for them): E01. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 11 (root-cause row 3). Artifact CI inspects: a memory: field per estimator row of the ledger naming its test (checked by ledger_check.py). Done when a step-response test per estimator (smoothed round trip, loss EWMA, the min and max filters) runs at a stored row''s sample cadence and asserts the time to within 1 % of the new level in round trips against the declared memory; deterministic, so no noise band. Seed: the smoothed round trip remembers 7.5 samples at 1-80 kHz (ledger-plan clocks.md, ewma_anchor outputs); the test lands red as a defect test of model-fix-srtt-sample-gain, with the reference computed from RFC 6298''s two lines at one sample per round trip, not from the proposed form. Seed rows of the formula ledger (not cover for them): E01. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-law-liveness
   title: Every law runs and moves
   track: meas
@@ -11473,7 +11502,7 @@ nodes:
   folded: []
   overview: false
   plain: For every new set of test runs, a check that each formula actually ran, that its output moved, and that it was not stuck at a limit after start-up, naming which limit set the value.
-  notes: 'Plan gate 7. Done when the pinned-law check reads every archive on the manifest, takes bind shares on post-boot ticks only, names the binding bound per clamp, gives a row that never ran at any seat a NEVER-RUNS verdict, and the seat-coverage table fails on a default-path ledger row that is MISS in every seat. Classes use the spread over a cell''s rows: PIN when every row is at or above the ledger''s 0.5, moving when every row is below, MIXED otherwise (reported, not failed). Red fixtures: R07''s wsize 201, set by the head-side cap and not by the law''s own clip (ledger-plan R.md line 32); F01''s whole-run [SUMCAP] pin 0.74-0.98 at c8 against 0.97-1.00 on late ticks (F.md line 583). New gauges need engine bytes behind RWM_DIAG, after the freeze. Seed rows of the formula ledger (not cover for them): F01, R07. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 7. Done when the pinned-law check reads every archive on the manifest, takes bind shares on post-boot ticks only, names the binding bound per clamp, gives a row that never ran at any seat a NEVER-RUNS verdict, and the seat-coverage table fails on a default-path ledger row that is MISS in every seat. Classes use the spread over a cell''s rows: PIN when every row is at or above the ledger''s 0.5, moving when every row is below, MIXED otherwise (reported, not failed). Red fixtures: R07''s wsize 201, set by the head-side cap and not by the law''s own clip (ledger-plan R.md line 32); F01''s whole-run [SUMCAP] pin 0.74-0.98 at c8 against 0.97-1.00 on late ticks (F.md line 583). New gauges need engine bytes behind RWM_DIAG, after the freeze. Seed rows of the formula ledger (not cover for them): F01, R07. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-guard-absolute
   title: Merge check gets absolute clauses
   track: meas
@@ -11494,7 +11523,7 @@ nodes:
   folded: []
   overview: false
   plain: The merge check compares a change with main, so a fault present in both passes; it gains checks against the truth on each side (fed loss against wire loss, in-flight count against outstanding) alongside the comparison.
-  notes: 'Plan gate 8. Done when the guard scorer reads truth_check''s ratios as witnesses on both arms and a stub-run fixture with the same out-of-band ratio on BASE and CAND does not PASS. Seed, not shown: the guard of model-fix-inflight-count reads the count ratio red on BASE and green on CAND at c2 Auto. Thresholds: the truth band of meas-gate-truth-ratios; the comparison keeps rank-minp, calibrated on identical runs. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 8. Done when the guard scorer reads truth_check''s ratios as witnesses on both arms and a stub-run fixture with the same out-of-band ratio on BASE and CAND does not PASS. Seed, not shown: the guard of model-fix-inflight-count reads the count ratio red on BASE and green on CAND at c2 Auto. Thresholds: the truth band of meas-gate-truth-ratios; the comparison keeps rank-minp, calibrated on identical runs. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-sim-registration
   title: Predictions fixed before simulator runs
   track: meas
@@ -11513,7 +11542,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Results from the simulators that feed a decision follow the same rule as real-network runs: the cells, the scoring and the prediction are committed first, and the random seeds are derived from that commit so they cannot be picked afterwards.'
-  notes: 'Plan gate 9; measurement-discipline rule 11 extended to the engine sim, cc_sim and tools/toy. Artifact CI inspects: a results file''s ''registration: <sha>'' line. Done when tools/ci/registration_check.py runs in tier A: the sha is an ancestor of the results commit, the scorer''s hash equals the registered one, and each seed equals the first 8 bytes of sha256(registration sha, cell id, index) for index 0 to n-1, with n and the smallest effect it can show stated in the registration (no floor for n yet: a candidate passed at 8 seeds and failed at 32); red and green on fixtures in tools/ci/test_ci_tools.py. Seed: the stale-backlog first draft, scored on runs already read (three-knobs-revision4.md 15.16 and its three registrations). Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 9; measurement-discipline rule 11 extended to the engine sim, cc_sim and tools/toy. Artifact CI inspects: a results file''s ''registration: <sha>'' line. Done when tools/ci/registration_check.py runs in tier A: the sha is an ancestor of the results commit, the scorer''s hash equals the registered one, and each seed equals the first 8 bytes of sha256(registration sha, cell id, index) for index 0 to n-1, with n and the smallest effect it can show stated in the registration (no floor for n yet: a candidate passed at 8 seeds and failed at 32); red and green on fixtures in tools/ci/test_ci_tools.py. Seed: the stale-backlog first draft, scored on runs already read (three-knobs-revision4.md 15.16 and its three registrations). Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: infra-gate-mutants-engine-laws
   title: Mutation runs on engine laws
   track: infra
@@ -11534,7 +11563,7 @@ nodes:
   folded: []
   overview: false
   plain: The weekly mutation run is extended from the maths library to the engine's own formula files, and only those, so a formula or an accounting step that no test pins shows up.
-  notes: 'Plan gate 10. cargo mutants --file on net/recovery_laws.rs, net/store_cap.rs, control/estimator.rs, scheduler/path.rs, scheduler/place.rs against the lib tests and the sim truth cell, weekly; not the whole engine. Done when the baseline for these files is classed and the mutant that deletes one charge_in_flight call is caught (not shown today). Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 10. cargo mutants --file on net/recovery_laws.rs, net/store_cap.rs, control/estimator.rs, scheduler/path.rs, scheduler/place.rs against the lib tests and the sim truth cell, weekly; not the whole engine. Done when the baseline for these files is classed and the mutant that deletes one charge_in_flight call is caught (not shown today). Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: model-gate-ledger-units
   title: Units checked along ledger edges
   track: model
@@ -11554,12 +11583,12 @@ nodes:
   folded: []
   overview: false
   plain: Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in.
-  notes: 'Plan gate 12. Artifact CI inspects: a units: map per ledger row (unit and denominator of each input and of the output). Done when tools/ci/ledger_check.py fails on a depends_on edge whose two ends disagree; fixtures from today''s cases: F01 reads a rate of datagrams handed over as a rate sent (E04), E01 is per sample where its readers assume per round trip, R07 multiplies an Auto clock by a Realtime rate, F07 compares slots with milliseconds. Not shown as a check. Seed rows of the formula ledger (not cover for them): E01, E04, F01, F07, R07. Source: scratchpad validation-review/plan.md (2026-12-01, reviewed once; not yet committed)'
+  notes: 'Plan gate 12. Artifact CI inspects: a units: map per ledger row (unit and denominator of each input and of the output). Done when tools/ci/ledger_check.py fails on a depends_on edge whose two ends disagree; fixtures from today''s cases: F01 reads a rate of datagrams handed over as a rate sent (E04), E01 is per sample where its readers assume per round trip, R07 multiplies an Auto clock by a Realtime rate, F07 compares slots with milliseconds. Not shown as a check. Seed rows of the formula ledger (not cover for them): E01, E04, F01, F07, R07. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: infra-defect-pinned-check-frozen
   title: Pinned-formula check reads old logs
   track: infra
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -11568,17 +11597,17 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: none
-  start: ''
+  start: '2026-12-01'
   end: ''
   folded: []
   overview: false
   plain: The check that flags formulas stuck at a limit reads only the log sets it was built on; the runs committed since are never read, and 104 cells it tolerates have no owner or date.
-  notes: Found 2026-12-01 (validation-gap review). tools/l1/pinned_gauges.py ARCHIVES names s51b and s51e only; vmb1, hoff68 to 68v and bbr48b are unread; tools/l1/pinned_owed.txt holds 104 lines; shares are whole-run. C06 and C08 read pinned at c2 and were untagged until today's ledger corrections. Fixed by meas-gate-archive-manifest and meas-gate-law-liveness.
+  notes: 'Found 2026-12-01 (validation-gap review). tools/l1/pinned_gauges.py ARCHIVES names s51b and s51e only; vmb1, hoff68 to 68v and bbr48b are unread; tools/l1/pinned_owed.txt holds 104 lines; shares are whole-run. C06 and C08 read pinned at c2 and were untagged until today''s ledger corrections. Fixed by meas-gate-archive-manifest and meas-gate-law-liveness. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate.'
 - id: infra-defect-mutants-baseline-unread
   title: Surviving mutants listed, never read
   track: infra
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -11587,17 +11616,17 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: none
-  start: ''
+  start: '2026-12-01'
   end: ''
   folded: []
   overview: false
   plain: The weekly mutation run tolerates 380 known survivors and fails only on a new one, so 20 survivors in a function the project rules call tested went unread for eleven days.
-  notes: 'Found 2026-12-01 (ledger wave C13, validation-gap review). tools/ci/mutants-baseline.txt lists 20 find_t_cut lines since 2026-11-20; docs/derivations/mutation-triage-rate.md left the function for a next pass; CLAUDE.md claims a bounding test. The run covers raptorpath-math only. Fixed by infra-gate-mutants-classed and infra-gate-mutants-claims. Seed rows of the formula ledger (not cover for them): C13.'
+  notes: 'Found 2026-12-01 (ledger wave C13, validation-gap review). tools/ci/mutants-baseline.txt lists 20 find_t_cut lines since 2026-11-20; docs/derivations/mutation-triage-rate.md left the function for a next pass; CLAUDE.md claims a bounding test. The run covers raptorpath-math only. Fixed by infra-gate-mutants-classed and infra-gate-mutants-claims. Seed rows of the formula ledger (not cover for them): C13. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate.'
 - id: infra-defect-seat-coverage-unread
   title: Coverage job red nine nights
   track: infra
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -11606,17 +11635,17 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: none
-  start: ''
+  start: '2026-12-01'
   end: ''
   folded: []
   overview: false
   plain: The nightly per-setting coverage job failed nine nights in a row and nobody acted on it; its table is only a report, so code that never runs does not fail anything.
-  notes: 'Found 2026-12-01 (validation-gap review, run history). Scheduled runs on main failed 2026-11-21 to 11-29, each on the shed-site step (the one log read, run 46222018604: a stale miss_reason). Fixed by infra-gate-residue-reader and meas-gate-law-liveness.'
+  notes: 'Found 2026-12-01 (validation-gap review, run history). Scheduled runs on main failed 2026-11-21 to 11-29, each on the shed-site step (the one log read, run 46222018604: a stale miss_reason). Fixed by infra-gate-residue-reader and meas-gate-law-liveness. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate.'
 - id: infra-defect-recovery-account-scope
   title: Recovery account misses in-flight count
   track: infra
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -11625,17 +11654,17 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: none
-  start: ''
+  start: '2026-12-01'
   end: ''
   folded: []
   overview: false
   plain: The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing.
-  notes: 'Found 2026-12-01 (inflight-count.md on branch inflight-diag; validation-gap review). net/account.rs holds one identity, S_sent = A + H + E + O_serv + O_strand; PathState::in_flight has no closed account, and the in-test model xpath_ledger_model ran at 8 symbols per batch where the engine sends 1. Fixed by infra-gate-sim-truth-slice. Seed rows of the formula ledger (not cover for them): E15.'
+  notes: 'Found 2026-12-01 (inflight-count.md on branch inflight-diag; validation-gap review). net/account.rs holds one identity, S_sent = A + H + E + O_serv + O_strand; PathState::in_flight has no closed account, and the in-test model xpath_ledger_model ran at 8 symbols per batch where the engine sends 1. Fixed by infra-gate-sim-truth-slice. Seed rows of the formula ledger (not cover for them): E15. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate.'
 - id: meas-defect-rules-by-hand
   title: Measurement rules followed by hand
   track: meas
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -11644,9 +11673,9 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: none
-  start: ''
+  start: '2026-12-01'
   end: ''
   folded: []
   overview: false
   plain: The rules that would have caught today's faults already existed (prove the mechanism ran, a gauge per limit, formula first, no bulk-only merge check), but nothing checks them, so they held only where someone remembered.
-  notes: Found 2026-12-01 (validation-gap review, fifth root cause). Rules 1, 17 and 18 of docs/measurement-discipline.md and CLAUDE.md's formula-first and Bulk-only-guard rules have no artifact a check reads; render.py --check and ledger_cover.py run in no workflow. Each gate of the plan names the artifact CI inspects. Fixed by infra-gate-ledger-claims and meas-gate-review-repro.
+  notes: 'Found 2026-12-01 (validation-gap review, fifth root cause). Rules 1, 17 and 18 of docs/measurement-discipline.md and CLAUDE.md''s formula-first and Bulk-only-guard rules have no artifact a check reads; render.py --check and ledger_cover.py run in no workflow. Each gate of the plan names the artifact CI inspects. Fixed by infra-gate-ledger-claims and meas-gate-review-repro. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate.'
