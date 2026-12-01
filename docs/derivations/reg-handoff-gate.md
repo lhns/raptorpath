@@ -874,7 +874,7 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 | seat | tree | identity |
 |---|---|---|
 | **BASE** | unmodified `main`, pinned to the engine tree `gate-step2` was merged on: `main` `3906ac6f` for everything under `raptorpath/` (and the vendored crates). **Engine freeze:** nothing under `raptorpath/` merges into main until 69b ends. At launch, `git diff 3906ac6f main -- raptorpath/` must be empty, or the merge, CI and arm-off identity are redone before any row | rebuilt on the VM by 69a; sha recorded |
-| **BASE-P** | branch `perf-knobs`: the same `main` plus the perf client's default-off offered-load knobs only (`RWM_PERF_RATE_MBIT`, `RWM_PERF_BURST`; cherry-picks of `269c11fe`, `9b3b30b3`, `05e758c9`). **Never merges**: VM batch 1's pattern (`vmb-p1` / `vmb-p2`, the pacer on S1 and S2 for stage R2 only). The pacer reached main in `4ee1df9b` and was lost in the `6d2e379b` squash; batch 1 then kept it off main. `git diff main perf-knobs -- raptorpath/src` lists `perf.rs`, `gates.rs`, `gates/tests.rs` only | rebuilt by 69b; sha recorded. Stages L and P only (no BASE without it can offer a paced or low-rate load) |
+| **BASE-P** | branch `perf-knobs`: the same `main` plus the perf client's default-off offered-load knobs only (`RWM_PERF_RATE_MBIT`, `RWM_PERF_BURST`; cherry-picks of `269c11fe`, `9b3b30b3`, `05e758c9`). **The branch itself never merges** (if G2 merges `gate-step2`, the same default-off knobs reach main with it, since CAND carries them): VM batch 1's pattern (`vmb-p1` / `vmb-p2`, the pacer on S1 and S2 for stage R2 only). The pacer reached main in `4ee1df9b` and was lost in the `6d2e379b` squash; batch 1 then kept it off main. `git diff main perf-knobs -- raptorpath/src` lists `perf.rs`, `gates.rs`, `gates/tests.rs` only | rebuilt by 69b; sha recorded. Stages L and P only (no BASE without it can offer a paced or low-rate load) |
 | **CAND** | branch `gate-step2`: `handoff-gate` `43a70ae8` (the gate, the `bbr_rs` app-limited fix `d3697f66`, F3, `owner_timer_idle`) merged with the same `main` (`git merge-tree` clean before `perf-knobs`; re-checked after it). `git diff main gate-step2 -- raptorpath/src` lists only `handoff-gate`'s files, and **`git diff perf-knobs gate-step2 -- raptorpath/src/perf.rs` is empty**, so L and P compare one load source | rebuilt by 69a; sha recorded; 69b runs 69a's CAND and BASE shas (`LD_BIN_CONTROL` pattern) and builds BASE-P |
 
 | arm | seat | env beyond the stage's own | role |
@@ -897,7 +897,7 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
   - R4 under DIAG carries the counters and the line without the gate. So stage K's G/R4 isolates the gate's decision and timer, and R4/B is `bbr_rs` plus the gauges.
 - The G-row witness `hand_bind` comes from G's `[HOFF]` lines; BASE prints none.
 - F1 and F2 are not in CAND (§16).
-- The §8.4 amendment (reading cwnd for R) moves from "accepted before step 2" (§6) to "accepted before any merge". §5 already routes every merge question to the owner, so measuring first changes no decision.
+- The §8.4 amendment (reading cwnd for R) moves from "accepted before step 2" (§6) to "accepted before any default change". Q-S10's ruling allows reading cwnd behind a default-off arm until the amendment is accepted, so a default-off merge (G2) is inside it, and making the gate the default (G1's question) is not. §5 already routes that question to the owner, so measuring first changes no decision.
 
 ### 17.2 Stages
 
@@ -915,8 +915,8 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 | **K** | c2 and c8 Bulk at 600 MB | B, G, R4 interleaved per group: 6 + 6 + 6 per cell = 36 | reported: separates `bbr_rs` from the gate (G/R4, R4/B) in its own interleave, so no block confound with another stage |
 | **A** | c2 and c8 Auto at 600 MB | B, G, Z: 6 + 6 + 6 per cell = 36 | `cod` > 0 on B and Z (`VOID-NOREPAIR`); `hand_bind` > 0 on G (`VOID-INERT`). Z is G2's off-Bulk stage (`meas-guard-bulk-blind`) |
 | **RT** | c2 Realtime at 100 MB, ρ = 1 (`window_reliable: true` on both ends, plan 64's stage R pattern) | B, G, Z: 12 + 12 + 12 = 36 | delay and repair; Z is G2's off-Bulk stage |
-| **L** | 68r's LR (Realtime ρ = 1, about 36 datagrams/s) | B, G: 12 | the β < 1 handling: G's repairs per source within B's row range ± A/A, and B max ≤ 2 on G. Not against the rate law's r: 68r read about 2.5 % repair against r ≈ 0.45 on every arm, BASE included (`rate-defect-lowrate-cancel`, open), which the gate does not own |
-| **P** | 68r's PC (Auto, 70 % of the link) | B, G: 12 | the clamp with headroom: `spare_bind` ≤ 0.05 on G (68r read 0.018); coded share G within B's ± A/A |
+| **L** | 68r's LR (Realtime ρ = 1, about 36 datagrams/s) | B, G: 12 | the β < 1 handling: G's repairs per source within the registered tolerance of B's (§17.5), and B max ≤ 2 on G. Not against the rate law's r: 68r read about 2.5 % repair against r ≈ 0.45 on every arm, BASE included (`rate-defect-lowrate-cancel`, open), which the gate does not own |
+| **P** | 68r's PC (Auto, 70 % of the link) | B, G: 12 | the clamp with headroom: `spare_bind` ≤ 0.05 on G (68r read 0.018); coded share G within the registered tolerance of B's (§17.5) |
 
 - **The bursty stage (§4's B) is dropped.** On the fixed controller these frames sit below β (68u: closed on 0.1–0.5 % of frame-phase turns, 0.043 refusals per frame against the 0.5 witness), so it would read `VOID-INERT`. Bursts that bind need frames larger than β: a new cell, not needed for the merge question.
 - ρ < 1 is not run (Q-S11).
@@ -924,8 +924,9 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 
 **Budget (one basis: plan 67's, measured durations plus a registered allowance).**
 - Plan 67's registered 67g budget was 10 000 s for two 41d stages against LD_HARD = launch + 3 h. They ran 52 and 49 min (`docs/l1-raw/vmb1/launch2.out`). 600 MB Bulk rows run about 65 s in plans 68–68v; paced 60 s rows about 75 s.
-- **69a:** two builds about 20 min, tools tests about 8 min, the smoke about 5 min, stages G1 and G2 about 52 min each, plus one replacement run per stage (≤ 4 slots, about 10 min each). About 2.6 h; registered worst case 10 000 s (67g's figure, sized for two 41d stages); `LD_HARD` = launch + 3 h.
-- **69b:** one build (BASE-P) about 10 min, tests about 8 min; K 36 × 65 s, A 36 × 65 s, RT 36 × 30 s, L and P 24 × 75 s. About 2.2 h; registered worst case 12 600 s; `LD_HARD` = launch + 4 h.
+- **Binaries come from the rehearsal (67g's pattern).** The plan-69 rehearsal builds BASE, CAND and BASE-P, records their shas, and saves them. 69a and 69b install the saved binaries against their pins and build nothing; tools tests are reused when `tools/l1` is byte-identical. 67g did exactly this: seats installed in 1 s, then the two 41d stages ran 2 926 s and 2 932 s (`docs/l1-raw/vmb1/launch2.out`).
+- **69a:** locks, parser test and installs about 4 min; G1 and G2 about 2 930 s each; one replacement run per stage (≤ 4 slots, about 10 min each). About 6 100–7 300 s; registered worst case 10 000 s (67g's figure); `LD_HARD` = launch + 3 h.
+- **69b:** installs and tests about 10 min; K 36 × 65 s, A 36 × 65 s, RT 36 × 30 s, L and P 24 × 75 s. About 2.2 h; registered worst case 12 600 s; `LD_HARD` = launch + 4 h.
 - Both sit under the owner's 5 h cap. `plan69.py budget` holds these figures, and `loopdiag_run_all.sh` refuses a launch with less time left (plan 67's rule). Plan 67's truncation rules apply: a stage with under 1 800 s left is not started, and a cut stage is scored at the n it reached and reads no PASS.
 
 ### 17.3 Predictions (registered now)
@@ -964,10 +965,16 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 ### 17.5 Decision rule
 
 §5 as written for G1, plus the following.
-- **G2 decides the default-off merge.** G2 PASS, with Z's A and RT rows inside B's row range ± A/A on goodput, coded share and in-order delay: `gate-step2` merges into main with both arms default off. That changes no default, so it needs no owner call (as every default-off arm merged before it). Any other G2 result: no merge; the failing clause goes to the owner with the diagnosis.
+- **G2 decides the default-off merge.** G2 PASS, with Z's A and RT rows within the tolerances below of B's medians on goodput, coded share and in-order delay, and the gate's law in the paper on main first (§6.8 as proposed, from `sender-queue-law`; CLAUDE.md: the formula and its derivation in the paper before the code): `gate-step2` merges into main with both arms default off. That changes no default, so it needs no owner call (as every default-off arm merged before it). Any other G2 result: no merge; the failing clause goes to the owner with the diagnosis.
 - A FAIL carried only by CPU clauses goes to the owner as a CPU-for-delay trade, with stage K's in-session price beside it, provided:
   - every goodput and `inorder_delay_mean` clause is inside its band;
   - 69b's witnesses hold.
+- **The reported tolerances ("within A/A"), registered now.** 69b has no twin arm, so its tolerances come from measured spreads at n = 3 between identical arms (68s: about 6 % CPU and 20 % delay; 68v's T twin: goodput 0.1–0.3 %, client CPU 0.9–4.5 %; 68r: coded share 0.133 against 0.136). Medians of a stage's rows, G or Z against B:
+  - goodput ±1.5 %;
+  - in-order delay mean ±25 %;
+  - coded share and repairs per source ±25 % relative, or ±0.005 absolute, whichever is larger;
+  - `spare_bind` on G ≤ 0.05 absolute (P's witness);
+  - B max on G ≤ 2 (L's witness).
 - A flag on a `lag_E` clause (no band) goes to the owner as a finding, with the rows' `[LAG]` p99 and max, not as part of a trade.
 - **A null on a scored clause.** A G or B row with a null in any of the 22 clause fields is `VOID-WITNESS` and is replaced under 41d's cap. The rehearsal must read all 22 non-null on a G row of each cell (§17.7).
 
