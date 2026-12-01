@@ -163,5 +163,42 @@ pooled2 = [l for l in out2.splitlines() if POOLED_ROW.match(l)]
 check(pooled == pooled2 and len(pooled) == 4, "pooled table identical (n counts not inflated)")
 check(all("(n=2)" in l for l in pooled), "n = 2 reps per cell x site, not 3")
 
+# ── 5. THE REF IS THE LAW'S SRTT (min_i srtt_i), NOT RTprop (tau_us) ──────
+# `[ETA] tau_us` is RTprop (sender) or RTprop-else-SRTT (receiver); the law's
+# ref (fec-arq-model.md, "ref = min_j s_j ... echo-clocked") is the per-path
+# SRTT, printed on `[DIAG]` as `p<i>:... rtt=<ms>/wrtt=`. The two routes
+# disagree 3-4x on a standing queue (RTprop 10 ms, SRTT 34 ms here).
+def diag(rtts):
+    s = "[DIAG] t=1.0s win=1/2 rtt=%.1fms" % max(rtts)
+    for i, r in enumerate(rtts):
+        s += (" p%d:infl=1/sinfl=0/bdp5(cap0) sout=1 khr=1.00 btlbw=1 est=Y pl=0.0000 cmp=- "
+              "rtt=%d/wrtt=%d/rtp10ms rtp_us=10000 sig_us=-/n0" % (i + 1, r, r - 2))
+    return s
+
+
+one = parse_text(ledger([("tm-c.log", sender(1900, 40)), ("tm-c.log", diag([34])),
+                         ("tm-c.log", diag([36])), ("tm-c.log", diag([35]))]))
+rows = s4.score(one, {}, 30, 0.5)
+pt, ref, src, ratio, t_eff, why = rows[0]
+check(ref == 35000.0 and src.startswith("srtt"),
+      "ref is the median per-path DIAG rtt (35 ms), not tau_us: got %r %r" % (ref, src))
+check(abs(ratio - 1900.0 / 35000.0) < 1e-9, "sigma/ref divides by SRTT, got %r" % ratio)
+
+# multi-path: ref = min over paths of each path's SRTT
+two = parse_text(ledger([("tm-c.log", sender(1900, 40, 2600, 41)),
+                         ("tm-c.log", diag([20, 60])), ("tm-c.log", diag([20, 60]))]))
+rows = s4.score(two, {}, 30, 0.5)
+check(all(r[1] == 20000.0 for r in rows), "multi-path ref = min_i srtt_i (20 ms)")
+
+# no DIAG in the artefact: falls back to tau_us, and says it is NOT the law's route
+fb = parse_text(ledger([("tm-c.log", sender(1900, 40))]))
+pt, ref, src, ratio, t_eff, why = s4.score(fb, {}, 30, 0.5)[0]
+check(ref == 10000.0 and "RTPROP" in src and any("RTPROP" in w for w in why),
+      "tau_us fallback is tagged RTPROP-ROUTE: %r %r" % (src, why))
+
+# --ref-us still wins over nothing but loses to a measured SRTT
+pt, ref, src, ratio, t_eff, why = s4.score(one, {"c2": 99999.0}, 30, 0.5)[0]
+check(ref == 35000.0, "measured SRTT beats the --ref-us surrogate")
+
 print("test_eta_s4: %d checks, %d failed" % (CHECKS, len(FAILS)))
 sys.exit(1 if FAILS else 0)

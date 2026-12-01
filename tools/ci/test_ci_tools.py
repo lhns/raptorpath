@@ -54,6 +54,24 @@ class FlakeRule(unittest.TestCase):
         rows = fr.pass_table(["t [c] ok"] * 29 + ["t [c] FAILED", "u [c] ok"], 30)
         self.assertEqual(rows, [("t", "c", 29, 1), ("u", "c", 1, 0)])
 
+    def test_quarantine_exit_after_n_clean_runs(self):  # ADR-0080 decision 3
+        q = fr.parse_quarantine(Q)
+        P = lambda ok, bad, name="a::slow_timing_test": [f"{name} [c] ok"] * ok + [f"{name} [c] FAILED"] * bad
+        self.assertEqual(fr.exit_status(P(30, 0), q, 30), {"slow_timing_test": "EXIT-ELIGIBLE"})
+        self.assertEqual(fr.exit_status(P(29, 0), q, 30), {"slow_timing_test": "STAYS (29/30 clean runs)"})
+        self.assertEqual(fr.exit_status(P(30, 1), q, 30), {"slow_timing_test": "STAYS (failed 1x)"})  # one failure sends it back
+        self.assertEqual(fr.exit_status(P(30, 0, "a::other"), q, 30), {"slow_timing_test": "STAYS (no runs: the repeat job must run it with --include-ignored)"})
+
+    def test_cli_exit_report_is_informational(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "q.txt").write_text(Q)
+            (d / "p.txt").write_text("a::slow_timing_test [c] ok\n" * 30)
+            r = subprocess.run([sys.executable, str(HERE / "flake_rule.py"), "--quarantine", str(d / "q.txt"), "--passes", str(d / "p.txt"),
+                                "--runs", "30", "--exit-after", "30"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0)
+            self.assertIn("EXIT-ELIGIBLE  slow_timing_test", r.stdout)
+
     def test_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)

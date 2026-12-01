@@ -34,7 +34,7 @@ done
 {
   echo "## Repeat run: $N iterations of the tier-A set"
   echo '```'
-  python3 tools/ci/flake_rule.py --failures "$OUT/failures.txt" --passes "$OUT/passes.txt" --runs "$N"
+  python3 tools/ci/flake_rule.py --failures "$OUT/failures.txt" --passes "$OUT/passes.txt" --runs "$N" --exit-after 30
   rc=$?
   echo '```'
   echo "$rc" > "$OUT/rc.txt"

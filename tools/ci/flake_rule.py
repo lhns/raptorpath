@@ -62,6 +62,32 @@ def pass_table(pass_lines, runs):
     return [(n, c, ok[(n, c)], bad[(n, c)]) for n, c in keys]
 
 
+def exit_status(pass_lines, q, n):
+    """ADR-0080 decision 3: per quarantined test, EXIT-ELIGIBLE after n clean runs and no failure
+    (one failure sends it back). -> {entry: verdict}. Report only: removing the entry and the #[ignore]
+    stays a reviewed change. A test that never ran (it is #[ignore]d) has no data and stays."""
+    ok, bad = collections.Counter(), collections.Counter()
+    for l in pass_lines:
+        if not l.strip():
+            continue
+        head, _, st = l.rstrip().rpartition(" ")
+        name = split_failure(head)[0]
+        for e in q:
+            if name == e or name.endswith("::" + e):
+                (ok if st == "ok" else bad)[e] += 1
+    out = {}
+    for e in q:
+        if bad[e]:
+            out[e] = f"STAYS (failed {bad[e]}x)"
+        elif not ok[e]:
+            out[e] = "STAYS (no runs: the repeat job must run it with --include-ignored)"
+        elif ok[e] < n:
+            out[e] = f"STAYS ({ok[e]}/{n} clean runs)"
+        else:
+            out[e] = "EXIT-ELIGIBLE"
+    return out
+
+
 def report(failure_lines, q, runs=None, pass_lines=None):
     outside, inside = classify(failure_lines, q)
     o = []
@@ -86,6 +112,7 @@ def main():
     ap.add_argument("--failures")
     ap.add_argument("--passes")
     ap.add_argument("--runs", type=int)
+    ap.add_argument("--exit-after", type=int, help="with --passes: report which quarantined tests have n clean runs (ADR-0080 decision 3)")
     a = ap.parse_args()
     qp = pathlib.Path(a.quarantine)
     try:
@@ -99,6 +126,9 @@ def main():
     pl = pathlib.Path(a.passes).read_text(encoding="utf-8", errors="replace").splitlines() if a.passes else None
     text, bad = report(fl, q, a.runs, pl)
     print(text)
+    if a.exit_after and pl is not None:
+        for e, v in exit_status(pl, q, a.exit_after).items():
+            print(f"{v.split(' ')[0]}  {e}" + ("" if v == "EXIT-ELIGIBLE" else " " + v[len("STAYS "):]) + (" -> remove the entry and its #[ignore]" if v == "EXIT-ELIGIBLE" else ""))
     return 1 if bad else 0
 
 
