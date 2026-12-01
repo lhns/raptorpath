@@ -10469,6 +10469,28 @@ nodes:
   overview: false
   plain: 'Eleven places in the engine pick a different behaviour from the retention dial (the seat split); each must become one formula continuous in the dial, or be retired.'
   notes: 'Recorded debt (CLAUDE.md no-mode-switch rule; engine rho deny test raptorpath/tests/rho_deny_list.rs pins them). Parked: the seat machinery is ADR-0084''s subject, whose build work the owner froze on 22 Nov; the three-knob proposal may retire it. Done when each row reads OK or is retired. ledger: G01, G02, G03, G04, G06, G07, G08, G09, G10, G11, G12'
+- id: meas-validation-gap-review
+  title: Why the tests missed the formula defects
+  track: meas
+  kind: research
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - model-ledger-derivation-wave
+  replaced_by: []
+  qualified_by: []
+  lane: no-cargo
+  queue_order: null
+  order_reason: ''
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later.'
+  notes: 'Owner, 2026-12-01: ''i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier''. Inputs: the nine group reports and their reviews (scratchpad ledger-plan), today''s in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap.'
 - id: model-ledger-derivation-wave
   title: Derive every open ledger law
   track: model
