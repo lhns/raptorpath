@@ -167,9 +167,9 @@ repl_bad = srow("c2-100", "CAND", stop69=["HARNESS-FAULT gate=on missing"], stat
 leak_orig = srow("c2-100", "CAND", stop69=["fs_over=4"], status="WITNESS-FAIL", void69=["VOID-WITNESS"])
 two = srow("c2-100", "CAND", stop69=["fs_over=2", "HARNESS-FAULT gate=on missing"], status="WITNESS-FAIL", void69=["VOID-WITNESS"])
 dnf_bad = srow("c2-100", "CAND", stop69=["HARNESS-FAULT gate=on missing"], status="LIVE", dnf=True)
-check("stop_rows: fs_over > 0 is a stop on ANY row run (a voided original, a DNF included); a gate-off G row is a stop ONLY if its slot WAS replaced and the replacement (the final row, not a DNF) lacks it too: an UNREPLACED gate-off row is an unreplaced void, not a stop; one entry per ROW",
+check("stop_rows: fs_over > 0 is a stop on ANY row run (a voided original, a DNF included); a gate-off G row is a stop ONLY if its slot WAS replaced and the replacement (the final row, a DNF included) lacks it too: an UNREPLACED gate-off row is an unreplaced void, not a stop; one entry per ROW",
       stops_of([leak_orig, repl_ok]) == [["fs_over=4"]] and stops_of([orig_nogate, repl_ok]) == [] and stops_of([orig_nogate, repl_bad]) == [["HARNESS-FAULT gate=on missing"]] and stops_of([orig_nogate]) == []
-      and stops_of([srow("c2-100", "CAND")]) == [] and stops_of([orig_nogate, dnf_bad]) == [] and stops_of([two]) == [["fs_over=2"]] and stops_of([srow("c2-100", "CAND", stop69=["fs_over=2"]), repl_bad]) == [["fs_over=2"], ["HARNESS-FAULT gate=on missing"]]
+      and stops_of([srow("c2-100", "CAND")]) == [] and stops_of([orig_nogate, dnf_bad]) == [["HARNESS-FAULT gate=on missing"]] and stops_of([two]) == [["fs_over=2"]] and stops_of([srow("c2-100", "CAND", stop69=["fs_over=2"]), repl_bad]) == [["fs_over=2"], ["HARNESS-FAULT gate=on missing"]]
       and stops_of([orig_nogate, srow("c2-100", "CAND", stop69=["fs_over=2", "HARNESS-FAULT gate=on missing"], status="WITNESS-FAIL")]) == [["fs_over=2", "HARNESS-FAULT gate=on missing"]])
 lg = ledger([orig_nogate, repl_bad, srow("c8-100", "CAND", stop69=["fs_over=1", "HARNESS-FAULT gate=on missing"], status="LIVE")], "ld.log")
 check("stops_line (g): one STOPS69 line with the count BY ROW and the rows (two reasons listed, counted once); a clean ledger reads count=0",

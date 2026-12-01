@@ -143,7 +143,7 @@ def slot_of(r):
 
 def stop_rows(rows_all):
     """-> [(row, [reasons])]: one entry per STOP ROW (a row with two reasons counts once), from every row run in ledger order (ld.log then repl.log).
-    fs_over > 0 is a stop on any row run (a voided original, a DNF included). A gate-missing fault (HARNESS-FAULT) is a stop only on the FINAL row of a slot that WAS replaced (the replacement also lacks gate=on) and is not a DNF:
+    fs_over > 0 is a stop on any row run (a voided original, a DNF included). A gate-missing fault (HARNESS-FAULT) is a stop only on the FINAL row of a slot that WAS replaced (the replacement also lacks gate=on), whatever voided the first row and whether or not the final row finished (a DNF included):
     an unreplaced gate-off row (the cap used, too little time, a cut) stays an unreplaced void (UNSCOREABLE / NO VERDICT), never a stop."""
     final, count = {}, {}
     for r in rows_all:
@@ -153,7 +153,7 @@ def stop_rows(rows_all):
     for r in rows_all:
         reasons = []
         for s in r.get("stop69") or []:
-            if s.startswith("HARNESS-FAULT") and not (final[slot_of(r)] is r and count[slot_of(r)] > 1 and not r.get("dnf")):
+            if s.startswith("HARNESS-FAULT") and not (final[slot_of(r)] is r and count[slot_of(r)] > 1):
                 continue
             reasons.append(s)
         if reasons:
