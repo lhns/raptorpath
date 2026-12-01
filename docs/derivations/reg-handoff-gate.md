@@ -1031,3 +1031,20 @@ Such a FAIL does not reopen F2, which §16 decided by its registered rule. F1 st
 6. **The rehearsal smoke** holds a G row and a B row on each of c1s, c1d, c2 and c8, plus one Z row on c2, (no gate row ran on c1s or c1d in plans 68–68v), with every witness read and all 22 clause fields non-null.
 7. **A pointer in `docs/status.md`** on main names this section as plan 69's registration, before VM contact.
 8. **Fable review** of this section and of the harness diff before VM contact.
+
+### 17.8 Readings added before any row (2026-12-01; reported only, decide nothing in plan 69)
+
+The derivations batch (`derivations-batch` `c0bcb728`, docs only) and the law ledger registered predictions that plan 69's rows will also produce. They are fixed here, before the smoke rows run, so that none of them becomes a post-data reading. Each is read by a committed post-data script in the result's `post/` directory (the `busy.py` pattern), not by the harness, and each is reported beside its prediction.
+
+| readout | stage, arms | prediction | source |
+|---|---|---|---|
+| proactive slots `pslot=`; repair debt max; reactive margin repairs per report | L (B and G) | `pslot=` 0 on every row; debt max < 0.5; margin ≥ 0.85 per report | `repair-debt-accounting.md` (the shipped debt emits floor(m·r) per ack cycle; m ≈ 0.41 at this cell) |
+| the rate law's winning term (`[SPAN] rlaw=` shares) | A (B and Z) | window-mass term 0.65–0.85 of ticks at c2, 0.75–0.90 at c8 | VM batch 1 stage A read 0.74 and 0.83 (`docs/l1-raw/vmb1/sa/score.txt`) |
+| the loss-burst variance σ² (if the field is printed) | A (B and Z) | 15–19 at c2, 18–23 at c8 | `rate-overprovision-fix.md` §9 |
+| resends per hole and the decode share of closed holes | A (B and Z) | about 0.97 resends per hole at c2 Auto with about 85 % of holes closed by decode | `adr50-split-choice.md` |
+
+If a field is not printed by these binaries, the line reads `UNREAD (no field)`; it is not a failure.
+
+**Known candidate defects in the CAND tree, stated before data (fixed after plan 69, not in it):**
+- **τ̂_o can read up to 6 % low.** The latency histogram's even buckets report below their real top (ledger K12: bucket 42 holds [2.10, 3.15) ms and reports 2.97). That lowers L and β slightly, so the gate errs closed. Any `hand_bind` reading carries this.
+- **A burst ended by the gate is filed as `drained`** in the burst-end classes (`burst-bound.md`). Burst-end shares on G rows therefore over-count `drained` and need a `gate:` class; they are not read as a burst-law result.
