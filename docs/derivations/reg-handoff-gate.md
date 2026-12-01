@@ -1009,6 +1009,7 @@ Such a FAIL does not reopen F2, which §16 decided by its registered rule. F1 st
   - `cargo check --workspace --all-targets` exit 0.
 - **Arm-off identity (item 3):** the seven `sim_cross_os` traces equal main `3906ac6f`'s byte for byte (7/7, same image).
 - **Gate-on identity:** with `RWM_HOFF_GATE=1`, `96b41032` gives the same seven traces as the pre-fix `9517174c` (7/7). All 14 logs print `gate=on`, and every armed trace differs from its arm-off trace, so the refactor left the measured gate's behaviour (plans 68 to 68v) unchanged.
+- **The final head `0522c480` itself** (Docker, same image): `rho_deny_list` 2/2, `cargo check --workspace --all-targets` exit 0, and the seven gate-off traces equal main `3906ac6f`'s (7/7).
 - **Still owed before the rehearsal:**
   - CI green on `0522c480` (required before any merge);
   - the plan-69 harness and its review.
