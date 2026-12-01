@@ -530,7 +530,7 @@ a branch.
 
 **per-path loss estimate eps-hat (tx EWMA) and its feed** (default, every cell)
 
-- *1. location:* control/estimator.rs:310 record_batch, :498 loss_rate() (alpha 0.1); credit LossCredit estimator.rs:35-57; tracker net/mod.rs:3698
+- *1. location:* control/estimator.rs:310 record_batch, :498 loss_rate() (alpha 0.1); credit LossCredit estimator.rs:35-57; tracker net/mod.rs:3725 PathBatchTracker, record_batch :3764
 - *2. formula (code):* 
 
   ```text
@@ -543,7 +543,7 @@ a branch.
 - *6. clamp bind:* none
 - *7. inputs honest?:* honest (datagram-level truth match)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **OK**: fed loss matches per-datagram truth 0.95-1.03x (§3.6, §3.8); reorder branch tested only in unit tests
+- *9. verdict:* **OK**: fed loss matches per-datagram truth 0.95-1.03x (§3.6, §3.8); reorder branch tested only in unit tests. Ledger wave 2026-12-01 (inputs review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* none; **P3**, rank 79
 - *flags:* measured yes, gauge yes
 
@@ -872,7 +872,7 @@ a branch.
 
 **pooled store cap** (default, every reliable cell)
 
-- *1. location:* net/store_cap.rs:76 pooled_store_cap, :177 unclamped, :162 multiplier; seat net/sender_phases.rs:191 (5 ms refresh :64); input net/channel_set.rs:125 store_cap_pool_inputs; gate net/mod.rs:2393
+- *1. location:* net/store_cap.rs:76 pooled_store_cap, :182 unclamped, :167 multiplier; seat net/sender_phases.rs:60 refresh_store_cap, call :191 (5 ms refresh :64; Copa-feed seat :109); input net/channel_set.rs:113 store_cap_pool_inputs; gate net/mod.rs:2472
 - *2. formula (code):* 
 
   ```text
@@ -885,7 +885,7 @@ a branch.
 - *6. clamp bind:* ceiling N*2048: gauge [SUMCAP] pin=, 0.74-0.98 (c8), ~0.7 (c1s); floor 10: [SUMCAP] floor=; boot 128: no gauge; law asks 12-43 k at c8 ([DCAP] ask=)
 - *7. inputs honest?:* both inputs DISHONEST (E03 min_rtt 7-33x, E04 max_bw 11-24x), so ask = 3-10x the ceiling and a positive loop queue -> min_rtt -> ask is cut only by the clamp (p0-dwell-diag §4). With honest inputs the law undershoots (no hole/dwell term): W1 H1, §44 erratum (b0 offset has no engine source)
 - *8. NO-MODE-SWITCH:* none on the default seat. Path-count: none (ADR-0072). rho: see F02
-- *9. verdict:* **PINNED(c8,c1s,c2 at every δ), DISHONEST-INPUT**: pin = 0.74-0.98 at c8 on main (§53 Erratum 1); ask 12-43 k vs 4096; honest-input form collapses to the floor at c2 (W1 H1) - the law needs its hole/dwell term in the same change as honest inputs. The replacement law (store-law R6.2/R6.7) carries its own rows: F07 (allowance SHORT at c2, s60) and E13 (l-hat) **Pinned at every δ, and it sets the c2 delay** (status §51, the store-law state entry, 2026-11-19; `store-law-state` `bdc9f431`): on the 152 sweep rows the cap sits at N·2048 on 97–100 % of LATE ticks (arm medians) at every δ. The ask (1+q)·Σ max_bw·min_rtt is 3–34× above that ceiling, because `btlbw` reads 6–19× the link and `rtp` 5–25× the floor (E03, E04), so δ (through q) moves nothing. At c2 the in-order delay is 1.49–1.60 × 2048/λ_src on all 14 arms (coordinator-reproduced from the score file: Bulk 0.215 s → 340 ms, Auto 0.255 s → 394–403 ms, named Realtime 0.120 s → 187 ms), so the delay is the store's standing queue. Delay rises with δ only because repair lowers the source rate through a fixed store. At c8 it is 10–14 × 2048/λ_src (the old holes). The (1+r) unit mismatch is still on main: `max_bw` counts every datagram on the path (1.03 at Bulk, 1.22–1.32 at Auto).. 2026-12-01 (store-defect-cap-constant, with the folded model-defect-store-law-constant): the §48b readings above, inputs 7-15x over (Copa BtlBw 7-14x the leg's transmit rate, RTprop the 190 ms echo clock at c2), so delta has no authority in the cap. **Units (under DISHONEST-INPUT, an input in the wrong unit; per-leg design Q8, raptorpath/docs/derivations/w3-per-leg-state.md §2 and §6 item 8):** max_bw counts every datagram on the path (source and repair), so Σ max_bw*min_rtt is in wire symbols, while the store it caps holds source seqs: the ask is (1 + r) too large in the store's unit; status §51 store-law state measures the factor at 1.03 at Bulk and 1.22-1.32 at Auto. Moot while the clamp binds; it matters the moment the inputs are honest. The paper's §6.1 says only 'symbols', so this is not a code-paper divergence; it is E04's input read in wire units where the sentence counts source seqs. Fix direction: convert in the store-law derivation (W3.3), and say the unit in §6.1
+- *9. verdict:* **PINNED(c8,c1s,c2 at every δ), DISHONEST-INPUT**: pin = 0.74-0.98 at c8 on main (§53 Erratum 1); ask 12-43 k vs 4096; honest-input form collapses to the floor at c2 (W1 H1) - the law needs its hole/dwell term in the same change as honest inputs. The replacement law (store-law R6.2/R6.7) carries its own rows: F07 (allowance SHORT at c2, s60) and E13 (l-hat) **Pinned at every δ, and it sets the c2 delay** (status §51, the store-law state entry, 2026-11-19; `store-law-state` `bdc9f431`): on the 152 sweep rows the cap sits at N·2048 on 97–100 % of LATE ticks (arm medians) at every δ. The ask (1+q)·Σ max_bw·min_rtt is 3–34× above that ceiling, because `btlbw` reads 6–19× the link and `rtp` 5–25× the floor (E03, E04), so δ (through q) moves nothing. At c2 the in-order delay is 1.49–1.60 × 2048/λ_src on all 14 arms (coordinator-reproduced from the score file: Bulk 0.215 s → 340 ms, Auto 0.255 s → 394–403 ms, named Realtime 0.120 s → 187 ms), so the delay is the store's standing queue. Delay rises with δ only because repair lowers the source rate through a fixed store. At c8 it is 10–14 × 2048/λ_src (the old holes). The (1+r) unit mismatch is still on main: `max_bw` counts every datagram on the path (1.03 at Bulk, 1.22–1.32 at Auto).. 2026-12-01 (store-defect-cap-constant, with the folded model-defect-store-law-constant): the §48b readings above, inputs 7-15x over (Copa BtlBw 7-14x the leg's transmit rate, RTprop the 190 ms echo clock at c2), so delta has no authority in the cap. **Units (under DISHONEST-INPUT, an input in the wrong unit; per-leg design Q8, raptorpath/docs/derivations/w3-per-leg-state.md §2 and §6 item 8):** max_bw counts every datagram on the path (source and repair), so Σ max_bw*min_rtt is in wire symbols, while the store it caps holds source seqs: the ask is (1 + r) too large in the store's unit; status §51 store-law state measures the factor at 1.03 at Bulk and 1.22-1.32 at Auto. Moot while the clamp binds; it matters the moment the inputs are honest. The paper's §6.1 says only 'symbols', so this is not a code-paper divergence; it is E04's input read in wire units where the sentence counts source seqs. Fix direction: convert in the store-law derivation (W3.3), and say the unit in §6.1. Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* law change needing a battery, shipped with the input fixes; **P0**, rank 3; depends on E03, E04; ships with E03, E04, F07, E13
 - *flags:* measured yes, gauge yes
 
@@ -893,7 +893,7 @@ a branch.
 
 **store gate scope (tx_paused / plain_dyn_cap require reliable)** (rho < 1 (Realtime default))
 
-- *1. location:* net/mod.rs:2393 tx_paused = reliable && (...); net/sender_policy.rs:521 plain_dyn_cap = reliable && ...
+- *1. location:* net/mod.rs:2472 tx_paused = reliable && (...); net/sender_policy.rs:521 plain_dyn_cap = reliable && ...
 - *2. formula (code):* 
 
   ```text
@@ -906,7 +906,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): the reliable bool selects whether any outstanding gate exists
-- *9. verdict:* **MODE-SWITCH(live)**: §3.3 last row; at rho < 1 there is no sent_store and no store gate (paper §6.1). Re-read on 060db8af: net/mod.rs:2473 and the burst copy :3219, net/sender_policy.rs:522 (docs/derivations/adr84-engine-brief.md §1, A4-A6)
+- *9. verdict:* **MODE-SWITCH(live)**: §3.3 last row; at rho < 1 there is no sent_store and no store gate (paper §6.1). Re-read on 060db8af: net/mod.rs:2473 and the burst copy :3219, net/sender_policy.rs:522 (docs/derivations/adr84-engine-brief.md §1, A4-A6). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* removed by the ADR-0084 engine change (pending): the pause and the pooled cap at every rho, no rho input (Amendment 1 group A); **P2**, rank 28; depends on F01
 - *flags:* measured no, gauge no
 
@@ -914,7 +914,7 @@ a branch.
 
 **emission burst bound (Law 0, RWM_EMIT_BURST = 64)** (default, rho = 1, non-Realtime)
 
-- *1. location:* net/emit_burst.rs:28 emit_burst_bound(q) = q; gates.rs:363-365 (default 64, clamp [2,512]); loop net/mod.rs:3135
+- *1. location:* net/emit_burst.rs:28 emit_burst_bound(q) = q; gates.rs:363-365 (default 64, clamp [2,512]); loop net/mod.rs:3214
 - *2. formula (code):* 
 
   ```text
@@ -927,7 +927,7 @@ a branch.
 - *6. clamp bind:* the law is a constant; gauge eb_end cap: on [DIAG]
 - *7. inputs honest?:* none
 - *8. NO-MODE-SWITCH:* scope excludes rho < 1 and Realtime packing (S09)
-- *9. verdict:* **PINNED(c1s,c1d), UNDERIVED**: the cap ends 0.83-0.84 of bursts at c1s/c1d (§11.2); 64 never swept
+- *9. verdict:* **PINNED(c1s,c1d), UNDERIVED**: the cap ends 0.83-0.84 of bursts at c1s/c1d (§11.2); 64 never swept. Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* sweep or derive (a CPU/latency quantum, not a correctness law); **P2**, rank 29
 - *flags:* measured yes, gauge yes
 
@@ -935,7 +935,7 @@ a branch.
 
 **store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0, RWM_THREE_TERM)** (opt-in)
 
-- *1. location:* net/sender_phases.rs:179 (three-term), :210 (control chain clamp(2*bdp,10,1024)); store_cap.rs:162/:190; three_term_store_cap store_cap.rs:552
+- *1. location:* net/sender_phases.rs:179 (three-term), :210 (control chain clamp(2*bdp,10,1024)), :85-132 (Copa-feed seat, Sigma cwnd base); store_cap.rs:167/:196; three_term_store_cap store_cap.rs:557
 - *2. formula (code):* 
 
   ```text
@@ -948,7 +948,7 @@ a branch.
 - *6. clamp bind:* 1024 bound in every post-warm-up c1s window while it was the shipped single-path ceiling (§11.2)
 - *7. inputs honest?:* as F01
 - *8. NO-MODE-SWITCH:* experiment gates, not dials
-- *9. verdict:* **UNDERIVED**: kept as A/B arms; the quadratic SUM_CAP=0 arm is pinned as a documented defect (path_scaled_store_cap_value_is_quadratic_in_n_the_documented_defect)
+- *9. verdict:* **UNDERIVED**: kept as A/B arms; the quadratic SUM_CAP=0 arm is pinned as a documented defect (path_scaled_store_cap_value_is_quadratic_in_n_the_documented_defect). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* delete when the F01 fix lands (keep one control); **P3**, rank 64; depends on F01
 - *flags:* measured partial, gauge partial
 
@@ -956,7 +956,7 @@ a branch.
 
 **generation pipeline depth M* (opt-in seat)** (opt-in (--window-generation-coding))
 
-- *1. location:* net/mod.rs:473 gen_pipe_depth, :448 GEN_PIPE_MAX_GENS = 32; refresh :2245-2271
+- *1. location:* net/mod.rs:475 gen_pipe_depth, :450 GEN_PIPE_MAX_GENS = 32; refresh :2310-2345 (rate filter: 8 buckets of 500 ms under RWM_MSTAR_ANCHOR, else 4 of 2 s, :2316-2317)
 - *2. formula (code):* 
 
   ```text
@@ -969,7 +969,7 @@ a branch.
 - *6. clamp bind:* [2,32]: no bind gauge ([GPIPE] prints changes only)
 - *7. inputs honest?:* RTprop = max over live of Copa min_rtt (E03)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED**: opt-in seat with no keep-or-remove decision (§3.2)
+- *9. verdict:* **UNDERIVED**: opt-in seat with no keep-or-remove decision (§3.2). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* decide the seat's disposition (§3.2) first; **P3**, rank 65; depends on E03
 - *flags:* measured no, gauge no
 
@@ -1064,7 +1064,7 @@ a branch.
 
 **P_fec normal approximation (truncated)** (default via r_sat (R04) and rho < 1 via the shed budget (S04))
 
-- *1. location:* raptorpath-math/src/lib.rs:885 p_fec_normal (cut :886-888); callers r_saturation lib.rs:917 and residual_loss_after_fec (net/emit_source.rs:588)
+- *1. location:* raptorpath-math/src/lib.rs:920 p_fec_normal (cut :921-923); callers r_saturation lib.rs:952 (via :970) and residual_loss_after_fec (control/fec_rate.rs:819, called at net/emit_source.rs:636)
 - *2. formula (code):* 
 
   ```text
@@ -1077,7 +1077,7 @@ a branch.
 - *6. clamp bind:* the cut; no gauge
 - *7. inputs honest?:* eps = E06/E07, sigma2 = E08, W = A* (shed) or encoder window
 - *8. NO-MODE-SWITCH:* a threshold on r that selects a branch (not a dial threshold; a step in the law)
-- *9. verdict:* **DIVERGENT, DEGENERATE(below r = eps/(1-eps))**: 0 -> 1/2 step at r = eps/(1-eps) (wasm audit W22), bounded by test_p_fec_normal_vs_paper_phi_divergence_is_bounded; under the sliding bound premises the shipped form over-predicts recovery at A* 3-7 (20/20 cells)
+- *9. verdict:* **DIVERGENT, DEGENERATE(below r = eps/(1-eps))**: 0 -> 1/2 step at r = eps/(1-eps) (wasm audit W22), bounded by test_p_fec_normal_vs_paper_phi_divergence_is_bounded; under the sliding bound premises the shipped form over-predicts recovery at A* 3-7 (20/20 cells). Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* derivation open (docs/derivations/pfec-continuous.md): the §4.2 event is the window event; block-exact C6 does not ship; next = an executed sliding oracle; **P2**, rank 22; ships with M04
 - *flags:* measured no, gauge no
 
@@ -1085,7 +1085,7 @@ a branch.
 
 **r_saturation soft cap** (default (saturation_cap on))
 
-- *1. location:* raptorpath-math/src/lib.rs:917 r_saturation; soft_saturate lib.rs:1058 (s = 0.1*r_sat)
+- *1. location:* raptorpath-math/src/lib.rs:952 r_saturation; soft_saturate lib.rs:1117 (s = 0.1*r_sat)
 - *2. formula (code):* 
 
   ```text
@@ -1098,7 +1098,7 @@ a branch.
 - *6. clamp bind:* grid [0.01, 1]; no engine gauge
 - *7. inputs honest?:* inherits R03's step through P_fec; srtt = E01
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED, DIVERGENT, DISHONEST-INPUT**: four constants with no provenance; its cost curve carries the P_fec cut (R03) **DISHONEST-INPUT** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): r_sat reads a dwell-inclusive srtt (564–600 ms at c8 against the design's 250 ms). That puts the live r_sat near 0.32, so c8's consumed r above the predicted 0.245–0.250 is in r_sat's inputs, not a breach of the cap. No r_sat gauge exists.
+- *9. verdict:* **UNDERIVED, DIVERGENT, DISHONEST-INPUT**: four constants with no provenance; its cost curve carries the P_fec cut (R03) **DISHONEST-INPUT** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): r_sat reads a dwell-inclusive srtt (564–600 ms at c8 against the design's 250 ms). That puts the live r_sat near 0.32, so c8's consumed r above the predicted 0.245–0.250 is in r_sat's inputs, not a breach of the cap. No r_sat gauge exists. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* paper + gauge; **P2**, rank 23; depends on R03, E01
 - *flags:* measured no, gauge no
 
@@ -1106,7 +1106,7 @@ a branch.
 
 **completion exposure chi and BULK_TAIL_BUDGET** (default at Bulk (chi = 0 on the tunnel))
 
-- *1. location:* raptorpath-math/src/lib.rs:564 completion_exposure, :123 BULK_TAIL_BUDGET = 0.05; engine net/sender_phases.rs:1316 (only under RWM_COMPLETION_EXPOSURE)
+- *1. location:* raptorpath-math/src/lib.rs:564 completion_exposure, :123 BULK_TAIL_BUDGET = 0.05; engine net/sender_phases.rs:1317 (only under RWM_COMPLETION_EXPOSURE)
 - *2. formula (code):* 
 
   ```text
@@ -1119,7 +1119,7 @@ a branch.
 - *6. clamp bind:* [0,1]
 - *7. inputs honest?:* T_rem unavailable on the tunnel; rttvar = 0.125*srtt (E09)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED, DEGENERATE(tunnel)**: chi never evaluated on the tunnel (without_the_arm_chi_is_never_evaluated_and_the_gauge_says_so)
+- *9. verdict:* **UNDERIVED, DEGENERATE(tunnel)**: chi never evaluated on the tunnel (without_the_arm_chi_is_never_evaluated_and_the_gauge_says_so). Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* owner call (paper-recon Q3: is chi = 0 the tunnel contract?); **P2**, rank 27; depends on E09
 - *flags:* measured no, gauge yes
 
@@ -1148,7 +1148,7 @@ a branch.
 
 **W* derived window and the keep-behind clip** (default)
 
-- *1. location:* raptorpath-math/src/lib.rs:1000 derive_window; control/fec_rate.rs:531-553 (budget 0.0); net/sender_phases.rs:1375 keep_behind = W*.clamp(16, win_cap=200)
+- *1. location:* raptorpath-math/src/lib.rs:1035 derive_window; control/fec_rate.rs:566-590 (budget 0.0); net/sender_phases.rs:1376-1379 keep_behind = W*.clamp(16, win_cap=200)
 - *2. formula (code):* 
 
   ```text
@@ -1161,7 +1161,7 @@ a branch.
 - *6. clamp bind:* [16,512] then [16,200]: no gauge
 - *7. inputs honest?:* eps = E07 upper (0.95), srtt = E01, rate = est tput
 - *8. NO-MODE-SWITCH:* none (b(delta)*SRTT would be continuous; paper-recon Q1)
-- *9. verdict:* **DIVERGENT, UNDERIVED**: bounded by derived_window_runs_one_rtt_budget_at_every_delta and keep_behind_is_w_star_clipped_to_the_seat_cap; 200 unprovenanced
+- *9. verdict:* **DIVERGENT, UNDERIVED**: bounded by derived_window_runs_one_rtt_budget_at_every_delta and keep_behind_is_w_star_clipped_to_the_seat_cap; 200 unprovenanced. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* owner call (paper-recon Q1/Q2), then gauge; **P2**, rank 21; depends on E07, E01
 - *flags:* measured no, gauge no
 
@@ -1190,7 +1190,7 @@ a branch.
 
 **generation repair floor 0.15 / 0.20 (opt-in seat)** (opt-in)
 
-- *1. location:* net/sender_policy.rs:349 gen_repair_floor; net/emit_source.rs:686
+- *1. location:* net/sender_policy.rs:349 gen_repair_floor; net/emit_source.rs:743-744
 - *2. formula (code):* 
 
   ```text
@@ -1203,7 +1203,7 @@ a branch.
 - *6. clamp bind:* [0,2]
 - *7. inputs honest?:* none
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED, DIVERGENT**: generation_repair_floor_is_the_constant_prior bounds it; seat has no disposition
+- *9. verdict:* **UNDERIVED, DIVERGENT**: generation_repair_floor_is_the_constant_prior bounds it; seat has no disposition. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* decide the seat (§3.2); **P3**, rank 66
 - *flags:* measured no, gauge no
 
@@ -1214,7 +1214,7 @@ a branch.
 
 **span deadline D** (default (feeds A*); shed at rho < 1)
 
-- *1. location:* net/shed.rs:31 shed_deadline_us; net/emit_source.rs:567-583 (rtprop := est.rtt())
+- *1. location:* net/shed.rs:31 shed_deadline_us; net/emit_source.rs:615-634 (rtprop := est.rtt() :615)
 - *2. formula (code):* 
 
   ```text
@@ -1227,7 +1227,7 @@ a branch.
 - *6. clamp bind:* b capped at 2
 - *7. inputs honest?:* DISHONEST: an EWMA of E01 named rtprop (§44 item 3)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DIVERGENT, DISHONEST-INPUT**: bounded by span_deadline_reads_the_ewma_rtt_not_rtprop; reads the dwell-inclusive EWMA, not RTprop
+- *9. verdict:* **DIVERGENT, DISHONEST-INPUT**: bounded by span_deadline_reads_the_ewma_rtt_not_rtprop; reads the dwell-inclusive EWMA, not RTprop. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* input (read RTprop from a wire clock); **P2**, rank 30; depends on E01, E03
 - *flags:* measured no, gauge yes
 
@@ -1235,7 +1235,7 @@ a branch.
 
 **span width A*** (default (trailing repair span))
 
-- *1. location:* net/emit_source.rs:573
+- *1. location:* net/emit_source.rs:621-622
 - *2. formula (code):* 
 
   ```text
@@ -1248,7 +1248,7 @@ a branch.
 - *6. clamp bind:* [1, W]: [SPAN] a_star= gauge, no bind fraction
 - *7. inputs honest?:* D from S01, rate from E12
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DISHONEST-INPUT**: inherits S01's dwell-inclusive D
+- *9. verdict:* **DISHONEST-INPUT**: inherits S01's dwell-inclusive D. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* follows S01; **P3**, rank 52; depends on S01, E12
 - *flags:* measured no, gauge partial
 
@@ -1256,7 +1256,7 @@ a branch.
 
 **trailing offset Delta** (default (trailing repair span))
 
-- *1. location:* net/emit_source.rs:575-577; jitter control/estimator.rs:550 (RFC 3550, receiver arrivals)
+- *1. location:* net/emit_source.rs:623-625; jitter control/estimator.rs:550 (RFC 3550, receiver arrivals)
 - *2. formula (code):* 
 
   ```text
@@ -1269,7 +1269,7 @@ a branch.
 - *6. clamp bind:* floor 1 binds on every measured line; 64: no gauge
 - *7. inputs honest?:* **no**: the sender reads its own endpoint's receive-side arrival jitter (the reverse direction, `Scheduler::sync_rx` mirror), 0 on one-way runs; the peer-reported forward jitter (`WindowAck.jitter_us`) reaches only the monitor stat
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED, DISHONEST-INPUT, PINNED(floor 1)**: the 64 has no provenance and no bind gauge (§11.2). **DISHONEST-INPUT, PINNED(floor 1)**: wrong-direction jitter, so Δ sits at its floor on every measured run; the pinned-law check (tools/l1/pinned_law_check.py) reads delta mode 1 on 1.000 of ticks at all seven seats (§51 block 51 c2/c8 arms and block E)
+- *9. verdict:* **UNDERIVED, DISHONEST-INPUT, PINNED(floor 1)**: the 64 has no provenance and no bind gauge (§11.2). **DISHONEST-INPUT, PINNED(floor 1)**: wrong-direction jitter, so Δ sits at its floor on every measured run; the pinned-law check (tools/l1/pinned_law_check.py) reads delta mode 1 on 1.000 of ticks at all seven seats (§51 block 51 c2/c8 arms and block E). Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* input fix (read the peer-reported forward jitter) + gauge (print J); **P3**, rank 53
 - *flags:* measured yes, gauge no
 
@@ -1280,7 +1280,7 @@ a branch.
 
 **shed budget** (rho < 1 (Realtime default))
 
-- *1. location:* net/emit_source.rs:587 shed_budget_frac = residual_loss_after_fec (control/fec_rate.rs:784); shed_allowed net/shed.rs:39
+- *1. location:* net/emit_source.rs:635-641 shed_budget_frac = residual_loss_after_fec (control/fec_rate.rs:784); shed_allowed net/shed.rs:39
 - *2. formula (code):* 
 
   ```text
@@ -1293,7 +1293,7 @@ a branch.
 - *6. clamp bind:* [0,1]
 - *7. inputs honest?:* eps = E06, D = S01 (dwell), A* = S02; cached with the taper cache (S07)
 - *8. NO-MODE-SWITCH:* armed only at rho < 1 (shed_armed); itself continuous
-- *9. verdict:* **DIVERGENT, DISHONEST-INPUT**: budget halves where r* crosses eps/(1-eps) (wasm audit step table, W22)
+- *9. verdict:* **DIVERGENT, DISHONEST-INPUT**: budget halves where r* crosses eps/(1-eps) (wasm audit step table, W22). Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* follows R03 and S01; **P2**, rank 31; depends on R03, S01
 - *flags:* measured partial, gauge yes
 
@@ -1370,7 +1370,7 @@ a branch.
 
 **Realtime duplicate source send** (Realtime only)
 
-- *1. location:* net/emit_source.rs:461 if pol.protocol_hint == Realtime; scheduler/mod.rs:552 redundant_source_path
+- *1. location:* net/emit_source.rs:509 if pol.protocol_hint == Realtime; scheduler/mod.rs:552 redundant_source_path
 - *2. formula (code):* 
 
   ```text
@@ -1383,7 +1383,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): hint equality
-- *9. verdict:* **MODE-SWITCH(live), UNDERIVED**: §3.3 row 1; no test, no gauge
+- *9. verdict:* **MODE-SWITCH(live), UNDERIVED**: §3.3 row 1; no test, no gauge. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* law (price the duplicate on the rate law) or delete; **P2**, rank 34
 - *flags:* measured no, gauge no
 
@@ -1415,7 +1415,7 @@ a branch.
 
 **proactive repair emission (taper density and TaperBudget accrual)** (default (RWM_TAPER_R on): how r reaches the wire)
 
-- *1. location:* control/fec_rate.rs:739-768 TaperBudget::accrue (TaperFunction :600-640); single production call net/emit_source.rs:574-590 (rate = flat_rate = window_rate.min(spare), and the same spare)
+- *1. location:* control/fec_rate.rs:739-768 TaperBudget::accrue (TaperFunction :600-640); single production call net/emit_source.rs:580-592 (rate = flat_rate = window_rate.min(spare), and the same spare)
 - *2. formula (code):* 
 
   ```text
@@ -1428,7 +1428,7 @@ a branch.
 - *6. clamp bind:* spare and the 1.0-per-source cap: no gauge
 - *7. inputs honest?:* r from R01, q from E08, spare from K04 (inflated cwnd)
 - *8. NO-MODE-SWITCH:* RWM_TAPER_R experiment gate
-- *9. verdict:* **DIVERGENT, DEGENERATE(as wired)**: A.2's formula is the emitter §3.3 says was fixed; the shipped grant law appears only in code **Evidence** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): `TaperBudget::accrue` passes the rate straight through, with `owed=0.00` on all 16 843 `[SPAN]` lines, so the emitted rate is min(r, spare). **Reason corrected** (liveness audit, 2026-11-19): it is PINNED at `owed = 0` at every r, not DEGENERATE(r = 0); the emitted rate is min(r, spare).. **2026-12-01 (rate-defect-taper-inert): DEGENERATE(as wired) replaces PINNED(owed = 0 at every r)**: owed = 0 is not a clamp bind. The identity: the call site passes rate = min(window_rate, spare) and the same spare, so after owed += rate the grant is min(owed = rate, max(r*shape, rate) >= rate, spare >= rate, 1) = rate (r <= max_overhead 0.5), and owed returns to 0 for any q and any phase: the taper shape cannot act. K0 on branch pfec-oracle 08bdfa96 (pfec_oracle.rs k0_r_zero_and_grant_is_rate; read, not re-run; its commit records K0-K3 passing) asserts grant == rate bit for bit at r 0.0791-0.5 with spare > r; the field reads owed = 0.00 on 16 843 / 16 843 [SPAN] lines and owed mode 0 on 1.000 of ticks at every seat with r > 0. Fix direction: the paper writes the grant law (or deletes the re-timing); it can only act where spare < rate
+- *9. verdict:* **DIVERGENT, DEGENERATE(as wired)**: A.2's formula is the emitter §3.3 says was fixed; the shipped grant law appears only in code **Evidence** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): `TaperBudget::accrue` passes the rate straight through, with `owed=0.00` on all 16 843 `[SPAN]` lines, so the emitted rate is min(r, spare). **Reason corrected** (liveness audit, 2026-11-19): it is PINNED at `owed = 0` at every r, not DEGENERATE(r = 0); the emitted rate is min(r, spare).. **2026-12-01 (rate-defect-taper-inert): DEGENERATE(as wired) replaces PINNED(owed = 0 at every r)**: owed = 0 is not a clamp bind. The identity: the call site passes rate = min(window_rate, spare) and the same spare, so after owed += rate the grant is min(owed = rate, max(r*shape, rate) >= rate, spare >= rate, 1) = rate (r <= max_overhead 0.5), and owed returns to 0 for any q and any phase: the taper shape cannot act. K0 on branch pfec-oracle 08bdfa96 (pfec_oracle.rs k0_r_zero_and_grant_is_rate; read, not re-run; its commit records K0-K3 passing) asserts grant == rate bit for bit at r 0.0791-0.5 with spare > r; the field reads owed = 0.00 on 16 843 / 16 843 [SPAN] lines and owed mode 0 on 1.000 of ticks at every seat with r > 0. Fix direction: the paper writes the grant law (or deletes the re-timing); it can only act where spare < rate. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* paper (write the grant law on its own line; retire A.2's raw-density line); **P3**, rank 41; depends on R01
 - *flags:* measured no, gauge no
 
@@ -1460,7 +1460,7 @@ a branch.
 
 **packet threshold 3 and the 20-gap report horizon** (default, N >= 2)
 
-- *1. location:* net/recovery_laws.rs:142 MP_PACKET_THRESHOLD = 3, :166 mp_fast_lost; net/mod.rs:223 MAX_NACK_GAPS = 20; net/sack.rs:52-91 sack_to_gaps truncates to the 20 oldest runs
+- *1. location:* net/recovery_laws.rs:142 MP_PACKET_THRESHOLD = 3, :166 mp_fast_lost; net/mod.rs:225 MAX_NACK_GAPS = 20; net/sack.rs:52-91 sack_to_gaps truncates to the 20 oldest runs
 - *2. formula (code):* 
 
   ```text
@@ -1473,7 +1473,7 @@ a branch.
 - *6. clamp bind:* the 20-run horizon is a clamp on which holes the law can see: no gauge on main (the snapver branch's horizon test measures it). **The SACK encoding cap binds at c8** (status §51 block 51; evidence pending a verdict): `MAX_SACK_RANGES` = 64, and `[SACKI] ranges/reports` reads 63.7 on c8 HA s42 r1 (1 754 631 / 27 557), 63.0–63.9 on every c8 HA / RM / RP row, against 3.7 at c2 (95 119 / 25 824). So every c8 report is truncated at the cap, and which holes a report can name is set by the cap, not by the loss pattern. That clamp needs its own derivation or a verdict, alongside the 20-run horizon.
 - *7. inputs honest?:* fed gap reports; stale reports from the slow return leg feed it false evidence (C03)
 - *8. NO-MODE-SWITCH:* N >= 2 only (as C01)
-- *9. verdict:* **UNDERIVED, DEGENERATE(c8: the law sees only old holes)**: c8 on main: holes judged at ~3.5 s, tail 3.95 s, in-order delay ~5.3 s; lever B (64-gap) cuts the tail to 0.36 s (§53)
+- *9. verdict:* **UNDERIVED, DEGENERATE(c8: the law sees only old holes)**: c8 on main: holes judged at ~3.5 s, tail 3.95 s, in-order delay ~5.3 s; lever B (64-gap) cuts the tail to 0.36 s (§53). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* law change needing a battery (lever B horizon), shipped with C03; **P0**, rank 7; ships with C03
 - *flags:* measured yes, gauge partial
 
@@ -1502,7 +1502,7 @@ a branch.
 
 **legacy age gate srtt/2 (the shipped N = 1 recovery law)** (default, every single-path cell (c1s, c2, c3))
 
-- *1. location:* net/recovery_laws.rs:222 legacy_age_ripe; net/sender_phases.rs:958-964 (the else branch when !(recov_mp_law && N > 1) and !(recov_sp && N <= 1); RWM_RECOV_SP default off)
+- *1. location:* net/recovery_laws.rs:266 legacy_age_ripe; net/sender_phases.rs:958-964 (the else branch when !(recov_mp_law && N > 1) and !(recov_sp && N <= 1); RWM_RECOV_SP default off)
 - *2. formula (code):* 
 
   ```text
@@ -1515,7 +1515,7 @@ a branch.
 - *6. clamp bind:* none (10 ms only via the pool fallback)
 - *7. inputs honest?:* DISHONEST: srtt_pool = E11 (dwell-inclusive) against an age from the original send
 - *8. NO-MODE-SWITCH:* path-count switch: N = 1 runs this, N >= 2 runs C01/C02 (column-8 note; a step at N = 1 -> 2, like the guard ADR-0072 removed from the store)
-- *9. verdict:* **DIVERGENT, UNDERIVED, DISHONEST-INPUT**: code: sender_phases.rs:898 needs mp_n_paths > 1 and :937 needs RWM_RECOV_SP (off), so :958 is the N = 1 law; paper §11.2 says it runs only with per-path detection off. Likely inert in effect, never gauged **The N = 1 age gate never suppressed** (liveness audit, 2026-11-19, worker read): the age-suppression counter is 0 on every tick of the 24 c2 rows and the 12 block E rows read, against about 13.5k fires per row. So the shipped N = 1 law is effectively constant true.
+- *9. verdict:* **DIVERGENT, UNDERIVED, DISHONEST-INPUT**: code: sender_phases.rs:898 needs mp_n_paths > 1 and :937 needs RWM_RECOV_SP (off), so :958 is the N = 1 law; paper §11.2 says it runs only with per-path detection off. Likely inert in effect, never gauged **The N = 1 age gate never suppressed** (liveness audit, 2026-11-19, worker read): the age-suppression counter is 0 on every tick of the 24 c2 rows and the 12 block E rows read, against about 13.5k fires per row. So the shipped N = 1 law is effectively constant true. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* paper correction now; law (C01 at N = 1, RWM_RECOV_SP exists as the off arm) with a battery; **P2**, rank 19; depends on E11
 - *flags:* measured no, gauge yes
 
@@ -1523,7 +1523,7 @@ a branch.
 
 **per-sequence retransmit cooldown** (default, every reliable cell (largest at N >= 2))
 
-- *1. location:* net/recovery_laws.rs:273 retx_cooldown_us, :279 cooldown_elapsed; net/sender_phases.rs:716, :882
+- *1. location:* net/recovery_laws.rs:317 retx_cooldown_us, :323 cooldown_elapsed; net/sender_phases.rs:713, :879
 - *2. formula (code):* 
 
   ```text
@@ -1536,7 +1536,7 @@ a branch.
 - *6. clamp bind:* 10 ms floor: mpd_supp_cool counts suppressions, no bind fraction
 - *7. inputs honest?:* DISHONEST: E11, the slowest leg's dwell-inclusive clock, applied to every seq
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DISHONEST-INPUT, UNDERIVED**: cooldown = 257-542 ms at c8 for seqs whose leg RTT is 10 ms (p0-dwell-diag §4)
+- *9. verdict:* **DISHONEST-INPUT, UNDERIVED**: cooldown = 257-542 ms at c8 for seqs whose leg RTT is 10 ms (p0-dwell-diag §4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* input (per-path wire clock of the retransmit's leg); **P1**, rank 14; depends on E11
 - *flags:* measured yes, gauge partial
 
@@ -1544,7 +1544,7 @@ a branch.
 
 **tail-sweep timeout** (default, every reliable cell)
 
-- *1. location:* net/recovery_laws.rs:287 tail_sweep_timeout_us; net/mod.rs:2708-2734, fire :2951-2963; TAIL_SWEEP_MIN/MAX net/mod.rs:248-249
+- *1. location:* net/recovery_laws.rs:331 tail_sweep_timeout_us (called net/mod.rs:2806); TAIL_SWEEP_MIN/MAX net/mod.rs:250-251
 - *2. formula (code):* 
 
   ```text
@@ -1557,7 +1557,7 @@ a branch.
 - *6. clamp bind:* 100 ms upper: [QCLK] site=sender w_us distribution (no explicit bind counter)
 - *7. inputs honest?:* E11 (dwell-inclusive); the clamp hides it
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **PINNED(c8), UNDERIVED, DISHONEST-INPUT**: 100 ms at p05 and p95 on 30/30 c8 rows; 3-8 fires per run (§3.10 item 4)
+- *9. verdict:* **PINNED(c8), UNDERIVED, DISHONEST-INPUT**: 100 ms at p05 and p95 on 30/30 c8 rows; 3-8 fires per run (§3.10 item 4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* law (derive from self-heal lateness F, §11.2) after E11; **P2**, rank 20; depends on E11
 - *flags:* measured yes, gauge partial
 
@@ -1565,7 +1565,7 @@ a branch.
 
 **receiver hole refresh (hole_nack_refresh)** (default, every reliable one-way transfer)
 
-- *1. location:* net/recovery_laws.rs:296 hole_nack_refresh; caller net/receiver.rs:741 (reliable only); HOLE_NACK_REFRESH_MIN/MAX net/mod.rs:239-240
+- *1. location:* net/recovery_laws.rs:340 hole_nack_refresh; caller net/receiver.rs:738 (reliable only); HOLE_NACK_REFRESH_MIN/MAX net/mod.rs:241-242
 - *2. formula (code):* 
 
   ```text
@@ -1578,7 +1578,7 @@ a branch.
 - *6. clamp bind:* [25,100] ms: [QCLK] site=receiver
 - *7. inputs honest?:* DEGENERATE: E10 (seed); the seed gives exactly the None fallback
 - *8. NO-MODE-SWITCH:* reliable only; rho < 1 uses S05
-- *9. verdict:* **DEGENERATE(all one-way cells), UNDERIVED**: a constant 100 ms on every c8 row because its input is the seed (§3.10 item 6). Feeding it the data sender's current app-echo srtt (257-542 ms at c8) would still clamp to 100 ms (DEGENERATE -> PINNED, same output); the output moves only where an honest srtt < 50 ms (c1s, c2 propagation), so it needs E01 first
+- *9. verdict:* **DEGENERATE(all one-way cells), UNDERIVED**: a constant 100 ms on every c8 row because its input is the seed (§3.10 item 6). Feeding it the data sender's current app-echo srtt (257-542 ms at c8) would still clamp to 100 ms (DEGENERATE -> PINNED, same output); the output moves only where an honest srtt < 50 ms (c1s, c2 propagation), so it needs E01 first. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* input (E10 after E01), then derive the cadence; **P1**, rank 13; depends on E10, E01; ships with E10
 - *flags:* measured yes, gauge yes
 
@@ -1586,7 +1586,7 @@ a branch.
 
 **gap-report minimum interval GAP_ACK_MIN_INTERVAL = 2 ms** (default)
 
-- *1. location:* net/mod.rs:234; net/receiver.rs:1929-1932
+- *1. location:* net/mod.rs:236; net/receiver.rs:1959
 - *2. formula (code):* 
 
   ```text
@@ -1599,7 +1599,7 @@ a branch.
 - *6. clamp bind:* 2 ms: [LATE] sampler_bind
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED**: §11.2: 'none yet; it sets the alpha ~ 1 corner'
+- *9. verdict:* **UNDERIVED**: §11.2: 'none yet; it sets the alpha ~ 1 corner'. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* paper; **P3**, rank 56
 - *flags:* measured partial, gauge yes
 
@@ -1607,7 +1607,7 @@ a branch.
 
 **NACK repair throttle (NackCongestionState x MAX_NACK_REPAIRS_PER_NACK, per-period nack cap)** (default, every reliable cell)
 
-- *1. location:* net/mod.rs:255-344 NackCongestionState, :225 MAX_NACK_REPAIRS_PER_NACK = 10, :350 IDLE_RECOVERY_FLOOR 0.1, :3190-3257 refresh every 5 ms; BudgetAllocator control/fec_rate.rs; enforced net/sender_phases.rs:672, :814
+- *1. location:* net/mod.rs:255-344 NackCongestionState, :227 MAX_NACK_REPAIRS_PER_NACK = 10, :352 IDLE_RECOVERY_FLOOR 0.1, :3270-3337 refresh every 5 ms (inputs net/channel_set.rs:65 nack_congestion_inputs); BudgetAllocator control/fec_rate.rs; enforced net/sender_phases.rs:672, :814
 - *2. formula (code):* 
 
   ```text
@@ -1620,7 +1620,7 @@ a branch.
 - *6. clamp bind:* 10 per report; m in [0,1]: no gauge found
 - *7. inputs honest?:* rising-RTT input is E01-class (dwell-inclusive), so a growing sender queue reads as congestion
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED**: a default-path AIMD heuristic with seven constants and no paper entry. Inference, not measured: at c8 ~1 400 old holes (p0-dwell-diag §2.2) compete for <= 10 retransmits per report
+- *9. verdict:* **UNDERIVED**: a default-path AIMD heuristic with seven constants and no paper entry. Inference, not measured: at c8 ~1 400 old holes (p0-dwell-diag §2.2) compete for <= 10 retransmits per report. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* gauge first, then paper or delete; **P1**, rank 16; depends on E01
 - *flags:* measured no, gauge no
 
@@ -1979,7 +1979,7 @@ a branch.
 
 **wasm store pool 512 per path** (model only)
 
-- *1. location:* raptorpath-wasm/src/lib.rs:352 STORE_PER_PATH, :1303 stall
+- *1. location:* raptorpath-wasm/src/lib.rs:422 STORE_PER_PATH, :2463 stall
 - *2. formula (code):* 
 
   ```text
@@ -1992,7 +1992,7 @@ a branch.
 - *6. clamp bind:* the whole law is a constant
 - *7. inputs honest?:* none
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DIVERGENT, UNDERIVED**: bounded by wasm_pool_is_constant_per_path_whatever_the_dial_and_bdp
+- *9. verdict:* **DIVERGENT, UNDERIVED**: bounded by wasm_pool_is_constant_per_path_whatever_the_dial_and_bdp. Ledger wave 2026-12-01 (M review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* model (adopt §6.1 after F01 settles; golden re-capture); **P3**, rank 45; depends on F01
 - *flags:* measured n/a, gauge yes
 
@@ -2000,7 +2000,7 @@ a branch.
 
 **wasm tail target interpolation (Bulk anchor 0.05)** (model only (UI))
 
-- *1. location:* raptorpath-wasm/src/lib.rs:247-261 sim_tail_target_of_delta
+- *1. location:* raptorpath-math/src/span_forms.rs:69 sim_tail_target_of_delta (moved from raptorpath-wasm, e5cef8ce)
 - *2. formula (code):* 
 
   ```text
@@ -2013,7 +2013,7 @@ a branch.
 - *6. clamp bind:* flat outside [0.005, 50] (never reached from the UI)
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* continuous; slope kink at Auto (wasm audit W1, class A)
-- *9. verdict:* **DIVERGENT**: bounded by test_sim_engine_tail_anchor_divergence_is_bounded (log10 50)
+- *9. verdict:* **DIVERGENT**: bounded by test_sim_engine_tail_anchor_divergence_is_bounded (log10 50). Ledger wave 2026-12-01 (M review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* model; **P3**, rank 46
 - *flags:* measured n/a, gauge n/a
 
@@ -2042,7 +2042,7 @@ a branch.
 
 **wasm give-up law (cartoon + sim; was V5/V6 and W14)** (model only (UI))
 
-- *1. location:* raptorpath-wasm/src/lib.rs giveup_budget (JS export) and the sim give-up loop; interactive-visualizer.html cartoon law (merge 56388aee)
+- *1. location:* raptorpath-wasm/src/lib.rs:296 giveup_budget (JS export), sim give-up loop :2566; interactive-visualizer.html:3671-3678 cartoon law (merge 56388aee)
 - *2. formula (code):* 
 
   ```text
@@ -2055,7 +2055,7 @@ a branch.
 - *6. clamp bind:* the min; bind fraction reported by giveup_law_tests and the UI gate
 - *7. inputs honest?:* R inherits R03 (provisional until the sliding per-loss P_fec lands)
 - *8. NO-MODE-SWITCH:* none (one formula; rho = 1 is the retain point; the engine still switches seats on reliable)
-- *9. verdict:* **DEGENERATE(rho inert at Auto and Realtime under the shipped R), DIVERGENT**: giveup_law_tests + UI gate; sim gives up 4-10 (was 23-28) on the harsh cells, 0 at rho = 1; diverges from the engine only for 0 < 1 - rho < R
+- *9. verdict:* **DEGENERATE(rho inert at Auto and Realtime under the shipped R), DIVERGENT**: giveup_law_tests + UI gate; sim gives up 4-10 (was 23-28) on the harsh cells, 0 at rho = 1; diverges from the engine only for 0 < 1 - rho < R. Ledger wave 2026-12-01 (M review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* done (model); the engine seat switch stays (W3.2 if-reliable debt); rho-inert reading conditional on R03; **P3**, rank 43; depends on R03; ships with C13
 - *flags:* measured n/a, gauge yes
 
@@ -2066,7 +2066,7 @@ a branch.
 
 **placement split (place_symbol law vs best-goodput pick)** (rho < 1 (Realtime default) and any declared rho < 1)
 
-- *1. location:* net/emit_source.rs:356 source, :863 correction; net/sender_phases.rs:973 NACK resend, :1118 repair margin (main 060db8af)
+- *1. location:* net/emit_source.rs:362 source, :795 correction; net/sender_phases.rs:978 NACK resend, :1123 repair margin (main 0c33af95)
 - *2. formula (code):* 
 
   ```text
@@ -2079,7 +2079,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers
-- *9. verdict:* **MODE-SWITCH(live)**: bounded by rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs
+- *9. verdict:* **MODE-SWITCH(live)**: bounded by rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* law: place_symbol at every rho after a Realtime N = 2 battery; **P2**, rank 67
 - *flags:* measured no, gauge no
 
@@ -2087,7 +2087,7 @@ a branch.
 
 **SACK release scope (store_sack_release_on, sender_sack_tx)** (rho < 1 (Realtime default) and any declared rho < 1)
 
-- *1. location:* net/sender_policy.rs:628; net/mod.rs:1103
+- *1. location:* net/sender_policy.rs:628; net/mod.rs:1102
 - *2. formula (code):* 
 
   ```text
@@ -2100,7 +2100,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers
-- *9. verdict:* **MODE-SWITCH(live)**: the step reaches decision 3's pause through its input |released| (identically 0 at rho < 1), Delta O in [0, received_above]; bounded by T7c sack_release_step_is_bounded and rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs
+- *9. verdict:* **MODE-SWITCH(live)**: the step reaches decision 3's pause through its input |released| (identically 0 at rho < 1), Delta O in [0, received_above]; bounded by T7c sack_release_step_is_bounded and rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* derive store_gate_released under give-up advances (ADR-0084 question 8), then release at every rho; **P2**, rank 68
 - *flags:* measured no, gauge no
 
@@ -2150,7 +2150,7 @@ a branch.
 
 **receiver request arms scope (request_law_armed, request_arm; gates default off)** (opt-in (RWM_RECV_REQUEST_LAW, rank feedback))
 
-- *1. location:* net/mod.rs:1049, :1058 via net/sack.rs:36; net/mod.rs:1752
+- *1. location:* net/mod.rs:1048, :1057 via net/sack.rs:36; net/mod.rs:1751
 - *2. formula (code):* 
 
   ```text
@@ -2163,7 +2163,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers
-- *9. verdict:* **MODE-SWITCH(live)**: bounded by rho1_debt_bounds::c06_request_arms_step_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs
+- *9. verdict:* **MODE-SWITCH(live)**: bounded by rho1_debt_bounds::c06_request_arms_step_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* law: a request law that skips holes the rho < 1 receiver already passed; **P3**, rank 71
 - *flags:* measured no, gauge no
 
@@ -2213,7 +2213,7 @@ a branch.
 
 **receiver reorder buffer seat (never-pass buffer vs hold/expiry/force-drain)** (rho < 1 (Realtime default) and any declared rho < 1)
 
-- *1. location:* net/receiver.rs:163; net/reorder.rs:88, :118, :182
+- *1. location:* net/receiver.rs:163; net/reorder.rs:90, :127, :200
 - *2. formula (code):* 
 
   ```text
@@ -2226,7 +2226,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers
-- *9. verdict:* **MODE-SWITCH(live)**: bounded by rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs
+- *9. verdict:* **MODE-SWITCH(live)**: bounded by rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* derivation: receiver budget (1 - rho)*frontier, memory bound by the sender's pooled B (ADR-0084 question 5); **P2**, rank 74
 - *flags:* measured no, gauge no
 
