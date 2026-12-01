@@ -1041,6 +1041,14 @@ Such a FAIL does not reopen F2, which §16 decided by its registered rule. F1 st
 7. **A pointer in `docs/status.md`** on main names this section as plan 69's registration, before VM contact.
 8. **Fable review** of this section and of the harness diff before VM contact.
 
+**Rehearsal (2026-12-01, harness `harness69` `5479dac8`, VM run dir `~/n69r2/ld/run`).** The first rehearsal (10:28Z) ended ABORT-TESTS on two plan-67 harness checks broken by a sentinel-list edit; it built BASE and BASE-P to the same shas as below. The second (16:09Z–17:00Z) ended `LD-ALL-REHEARSAL-DONE` with SMOKE-PASS and REHEARSAL-PASS on all seven stages (g1 g2 k a rt l p); every smoke row LIVE with every witness read, no STOP reading, each row's binary sha equal to its seat, all 22 clause fields non-null on G1's smoke rows. Recorded binaries (built on the VM, saved in `bins69`):
+- BASE `dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a` (commit `3906ac6f`)
+- CAND `cae42aff33f376d247946e389d2a4fbd6d1ea25d9867b571bd0d8e29cb6e42ef` (commit `0522c480`)
+- BASE-P `3d4d1455ae0e2e251c08580a124d8d6dac50c55ff8f160f217fa6d20d8a98ad9` (commit `5bb8c147`)
+- tools manifest `3da397fbeef4b0f1969dbe589daf9ebfb947b0e619019eefed9cdf6982832f0e`
+
+Known limits of the harness, stated before any scored row: the stop and truncation sidecars append, so a re-entered stage directory would accumulate records (each launch uses a fresh run directory); no stub case covers a cut 69b stage (a static check covers the marker and rc-7 path); the rehearsal smokes 69b but does not run the report, so the TOL69 lines are first printed by 69b itself.
+
 ### 17.8 Readings added before any row (2026-12-01; reported only, decide nothing in plan 69)
 
 The derivations batch (`derivations-batch` `c0bcb728`, docs only) and the law ledger registered predictions that plan 69's rows will also produce. They are fixed here, before the smoke rows run, so that none of them becomes a post-data reading. Each is read by a committed post-data script in the result's `post/` directory (the `busy.py` pattern), not by the harness, and each is reported beside its prediction.
