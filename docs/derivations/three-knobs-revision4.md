@@ -4037,3 +4037,105 @@ Here λ = 10 000/s and N = 200 000 units.
 
 - So below the edge the builds lose to the hand-off-gated engine but are predicted to beat the shipped engine-queue arm.
 - If the gate does not become the default, the engine-queue arm is the design the three knobs must beat. Against it, the sustained band would then be closed on the fluid model at every δ.
+
+### 15.16 The utility the model optimises, scored per unit, and the δ = 50 drain under it (2026-12-01; derivation and registration, written and committed before any run of the registered cells; roadmap node `model-defect-stale-backlog-high-delta`)
+
+**The question (Q34 as the node states it).** Does delivering a unit inside its lifetime T but behind the 0.4 s readout bar count as a loss? §15.15.3 left it open: "Whether U counts it as a loss depends on how U values a unit 1.5 s late at δ = 50. That is not scored here." §15.15.4 then read the δ = 50 drain (RT50) on the on-time readout and attributed the builds' loss to T = 2. That attribution is post-hoc. This subsection fixes the utility first, then registers what it predicts on cells that have not run.
+
+#### 15.16.1 What the derivation defines, and the gap
+
+**Defined.** Every bet in this document is priced in the paper's U (§1 dial table, §8.2; Copa [Copa2018]):
+
+```text
+   U  =  ln(throughput)  −  δ · ln(delay)
+```
+
+- §2 and §13.2 use only its marginal form: a lost unit costs its share of the horizon's units, and a delay change costs δ·Δd/d. The paper's own currency is the same (fec-arq-model.md: "a bandwidth fraction enters linearly, a delay as δ·Δd/d").
+- T is the give-up age: "the limit beyond which the data is useless" (three-knobs.md §4), enforced by L1.
+- The 0.4 s bar is a readout reference (three-knobs.md §11 item 1, `share_by_0p4`). It is not a dial, and U does not contain it.
+
+**The gap.** U is written for one flow at one delay, and §2 assumes every unit has the same delay d₀. Nothing in the derivation says how a run whose units have different delays is scored, or how a unit delivered after T counts. So the on-time and recovery readouts that §15.15.4 scored are not the model's objective, and the objective was never evaluated on a run.
+
+**Closing it, from the existing dials only.** Read U over a run of N handed-over units, unit by unit:
+
+```text
+   U_run(T, δ)  =  ln( n_T / N )  −  δ · (1/n_T) · Σ_{i ∈ D_T} ln d_i ,        D_T = { i : delivered, d_i ≤ T } ,   n_T = |D_T|
+```
+
+| symbol | provenance |
+|---|---|
+| d_i | measured: delivery minus hand-over of unit i, in seconds (the age T is measured in, L1) |
+| D_T, n_T | T declared: a unit delivered after T is worthless by T's definition, so it leaves both terms. This is L1's per-unit comparison of an age with T, the kind §2.10 accepts; nothing compares a dial with a constant |
+| N | the cell: every unit handed over, expired and never-sent units included (the denominator `share_any` already uses) |
+| ln(n_T/N) | U's throughput term, with the run as the horizon (see "run length" below) |
+| mean of ln d_i | **derived:** the one aggregation whose marginal is §2's per-unit charge. Changing one unit's delay by Δd changes U by −(δ/n_T)·Δd/d, the same rule for every unit. The other reading, δ·ln(mean d), charges Δd against the mean delay, so a unit's charge depends on the other units' delays; it is computed as a sensitivity, not as the score |
+| δ | declared, unchanged. U is linear in δ, so it is continuous through every preset with no step |
+| ρ | absent. Under the three-knob proposal ρ is a reported outcome, not a dial (three-knobs.md §2.9); feeding it into the objective would make the loop that section forbids |
+
+- **Units.** d_i appears only in a mean of logs, and arms are compared by differences, so any reference delay cancels. ΔU is dimensionless.
+- **Run length.** Both the throughput difference and the delay difference caused by an outage scale as (units the outage touches)/N. So the sign of ΔU, and any break-even δ, does not depend on the run length; the magnitude falls as 1/N.
+
+**The answer to Q34, as a formula.** Adding one unit of delay d to D_T changes U by
+
+```text
+   ∂U  =  (1/n_T) · [ 1  −  δ · ln( d / d_g ) ] ,          d_g = exp( mean of ln d_i over D_T ),   the run's geometric-mean delay
+```
+
+- A late unit inside its lifetime is **never scored as a loss by a bar**. It carries a delay charge, continuous in d and in δ.
+- It is a **net loss** exactly when d > d_g·e^{1/δ}. At δ = 50, e^{1/δ} = 1.020: a unit more than 2 % slower than the run's geometric mean is worth less than nothing. At δ = 0.5 the crossing is 7.4·d_g. At δ = 0.005 it is e^{200}·d_g, so within any finite T no unit is a net loss.
+- So under the model's own utility, every unit of a 1.5 s post-outage backlog at δ = 50 is a net loss. What was missing was the scoring rule, not an owner preference.
+
+#### 15.16.2 What it predicts for the δ = 50 drain (fluid model; written before any registered row runs)
+
+**Inputs.** All come from §15.15 and were measured on earlier runs (labelled as such):
+- CL-long: λ = 10 000/s, N = 200 000, outage [2.0, 3.5] s;
+- in the drain, the head's age falls at s = 0.203 per second, and the forward delay is q ≈ 0.073 s;
+- the backlog's head is 1.5 s old at T = 2, and about 0.33 s at T = 0.4 (from the stored delivered shares 0.9990 and 0.9415 against 0.9251).
+- The old design's per-unit delay is not stored anywhere. It enters as a band, d₀ ∈ [0.006, 0.1] s: from the 5 ms one-way delay plus serialisation, up to the drain's full link queue.
+
+**The fluid ΔU** (builds minus the no-queue arm).
+- The drain delivers the units handed over from (outage end − a₀) to the drain's end. That is a fraction f = λ(a₀ + a₀/s)/N of the run, at delay a + q, with a falling linearly from a₀ to 0.
+- The old design delivers its units at d₀.
+
+```text
+   ΔU  ≈  ln( S_build / S_old )  −  δ · ( f / S_build ) · ( m(a₀) − ln d₀ ) ,        m(a₀) = ( F(a₀ + q) − F(q) ) / a₀ ,   F(x) = x ln x − x
+```
+
+| cell | f | throughput term | delay difference (mean ln d), d₀ = 0.1 / 0.006 s | ΔU | break-even δ\* |
+|---|---|---|---|---|---|
+| δ = 50, T = 2 | 0.445 | +0.077 | 0.85 / 2.10 | **−42 to −105** | 0.04–0.09 |
+| δ = 50, T = 0.4 | 0.098 | +0.018 | 0.080 / 0.37 | **−4.0 to −18.6** | 0.05–0.22 |
+| δ = 20, T = 2 | 0.445 | +0.077 | 0.85 / 2.10 | **−17 to −42** | 0.04–0.09 |
+| δ = 20, T = 0.4 | 0.098 | +0.018 | 0.080 / 0.37 | **−1.6 to −7.4** | 0.05–0.22 |
+
+- **The prediction: the old design wins under U in all four cells, at T = 0.4 as well as at T = 2.** The T = 0.4 word on the on-time readout ("better") does not carry over. At δ = 50 the 0.33 s backlog costs far more in delay than its +0.016 of delivered share buys.
+- **If this holds, the attribution "the loss is T = 2, not the law" is wrong.** T only sets how large the stale backlog is. The builds keep it at any T, because the drain has headroom (x̂ = λ̂/μ̂ ≈ 0.83 < 1): the wait limit's overload clock never starts, so δ never acts on the backlog.
+- **Inputs not banded.** δ = 20 uses δ = 50's drain inputs (s, q). The rate law moves with δ through β(δ), which shifts f slightly.
+- **The three builds are predicted identical to each other at every seed.** Their laws differ only past an onset, and no onset is read in a headroom drain (RT50's rows are identical).
+
+#### 15.16.3 Registration (the cells, the score, the reading, the falsifiers)
+
+**Cells (fresh: no row of any of them has run).**
+- CL-long's drain (§15.15.4 RT50's cell) at δ = 50, and at a neighbouring δ = 20 (a new cell, `CL-long-20`, with the same link, load and outage).
+- Seeds **30, 31, 32**. CL-long's stored rows used seeds 0–23, and no other part used 30–32.
+- Builds B″, R7′ and R8 (`confirm_r8.LAW_KW`, unbiased), at T = 2 and T = 0.4.
+- The old design is the no-queue arm (today's Realtime, hand-off-gated) at the cell's δ, and it is the baseline. The engine-queue arm is run beside it and reported.
+- In all: 2 δ × (3 builds × 2 T + 2 arms) × 3 seeds = 48 runs, in the `toyneg:py311` container on the Docker host.
+
+**The score.** It is fixed here and computed by `tools/toy/q34_score.py`, committed with this registration.
+- For each run and each T ∈ {0.4, 2}, it records n_T, Σ ln d_i over D_T, and N, from the run's per-unit hand-over and delivery times (`toy2.Sim.h_seq`, `dlv`).
+- The old design is scored at the same T as the build it is compared with, and at the cell's δ.
+- **ΔU = U_build − U_old, paired per seed.** It is reported with its two terms (throughput, and δ × delay), and with the ln-of-mean-delay form as a sensitivity only.
+- **A witness of where the difference sits:** the mean of ln d over units handed over before the outage, in [0.5, 2.0) s, per row. It is predicted equal between builds and arm within 0.1. The steady state is common to both: results-confirm3e reads their steady p50s 0.2–0.4 ms apart.
+
+**Reading.** "Worse" if ΔU < 0 at all three seeds, "better" if ΔU > 0 at all three, otherwise "mixed". There is no bar: the predicted margins are 10³–10⁴ times the throughput term's seed spread.
+
+**Falsifiers.**
+1. Any cell reading "better" or "mixed".
+2. A ΔU outside its band in the table above at any seed. It is reported "out of band"; the word still stands.
+3. The pre-outage witness differing by more than 0.1 between a build and the arm.
+4. The three builds differing from one another at a seed in any scored number (they are predicted identical).
+
+**Post-hoc only, not a test.**
+- RT50's stored seeds 0–2 (δ = 50, T = 2 and T = 0.4, both arms and the builds) are re-run in the same container and scored with the same code. Their delivered, on-time and recovery numbers have already been read, so their U scores are reported as post-hoc.
+- They also serve as the identity gate. The re-run must reproduce results-neg.md's printed per-seed delivered, on time and recovery, or the chain stops before any fresh row is read.
