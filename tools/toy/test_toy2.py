@@ -3058,6 +3058,41 @@ class R8Build(unittest.TestCase):
         self.assertEqual(g5["yfloor_ov_n"], 0)
         self.assertIsNotNone(g5["onset_bind"])
 
+    def test_raw_reading_series_bounds_every_false_episode(self):
+        """15.15.2: the gauge xraw_series holds, per 10 ms bin of dequeues, the minimum of the RAW reading x_raw = lambda_hat / D_hat (no bias; 0 where D_hat is
+        +inf), the tick count and the bin means of x_raw, o_hat and R.  It decides nothing.  Absolute checks in a CL-long drain with dhat_bias b: the counts sum to the ticks; before the biased run's
+        first overload tick its series equals the unbiased run's bin for bin; and the false-episode rule of 15.15.2 holds: any run of consecutive bins whose
+        minimum exceeds 1 - b is a clock the law sees, so tov_max >= its span less two bins, and a bin whose minimum exceeds 1 - b is all overload ticks."""
+        import batch3e
+        base = batch3e.new_cfg("CL-long", 0, 0.4, 0.0, 50.0, batch3e.rp("RL"), n_total=50000, rev4_gauge=True, clamp=True, elig="rack",
+                                floor_repeat="evidenced_overdue", wait_limit=True, wait_limit_form="rev5", clamp_net=True)
+        r0 = toy2.run(base)["rev4"]
+        b = 0.25
+        r1 = toy2.run(dataclasses.replace(base, dhat_bias=b))["rev4"]
+        for g in (r0, r1):
+            s = g["xraw_series"]
+            self.assertGreater(len(s), 100)
+            self.assertEqual(sum(e[2] for e in s), g["n_ticks"])
+            self.assertTrue(all(a[0] < c[0] for a, c in zip(s, s[1:])))
+            self.assertTrue(all(0.0 <= e[1] <= e[3] + 1e-12 and e[4] > 0.0 and e[5] > 0.0 for e in s))
+        self.assertGreater(r1["ov_frac"], 0.0)                                  # the bias makes a false reading here (x_raw ~ 0.8 in the drain)
+        self.assertEqual(r0["ov_frac"], 0.0)
+        t0 = r1["ov_t0"]
+        pre0 = [e for e in r0["xraw_series"] if e[0] + toy2.XRAW_BIN <= t0]
+        pre1 = [e for e in r1["xraw_series"] if e[0] + toy2.XRAW_BIN <= t0]
+        self.assertGreater(len(pre1), 10)
+        self.assertEqual(pre0, pre1)
+        th = 1.0 - b
+        best, run = 0.0, None
+        for t, m, *_ in r1["xraw_series"]:
+            if m > th:
+                run = t if run is None else run
+                best = max(best, t + toy2.XRAW_BIN - run)
+            else:
+                run = None
+        self.assertGreater(best, 0.05)
+        self.assertGreaterEqual(r1["tov_max"], best - 2 * toy2.XRAW_BIN)
+
     def test_fingerprints(self):
         import batch3e
         c = batch3e.new_cfg("OV", 0, 0.4, 0.0, 50.0, None, wait_limit=True, wait_limit_form="rev5", clamp=True)

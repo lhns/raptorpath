@@ -418,6 +418,7 @@ def onset_y8(cp, xb, o, delta, t_ov, R):
 
 
 WAIT_LIMIT_LAWS = {"rev4b": wait_limit_w, "rev5": wait_limit_w5, "rev6": wait_limit_w6, "rev7p": wait_limit_w7, "rev8": wait_limit_w8}     # the cap w of builds B', B'', B''', R7', R8 (13.3, 14.3, 15.2, 15.13, 15.14); a build selector, not a dial
+XRAW_BIN = 0.01                # 15.15.2: the gauge xraw_series bins the raw reading lambda_hat / D_hat per 10 ms of dequeues (a readout; no decision reads it)
 ONSET_Y = {"rev7p": onset_y7, "rev8": onset_y8}       # each build's own ramp variable for the gauges; the other forms read onset_y5 (unchanged)
 
 
@@ -1736,12 +1737,19 @@ class Sim:
         r4 = self.r4
         w, cp, y, x, t_ov, R, o = self.cap_now(t)
         g = r4.setdefault("b", dict(ov_n=0, onset_n=0, onset_t=None, onset_tov=None, cap_lt_c=0, series={}, ov_t0=None, was_ov=False, resets=0, y_max=0.0, w_over_c_min=None,
-                                    last_age=None, last_t=None, floor_n=0, yfloor_n=0, age_n=0, tov_max=0.0))
+                                    last_age=None, last_t=None, floor_n=0, yfloor_n=0, age_n=0, tov_max=0.0, xr={}))
         raw = self.dh.value()
         age = t - self.ht(self.u_next)
         r4["ticks"] += 1
         ov = x > 1.0
         r4["ov"] += ov
+        xr = g["xr"].setdefault(int(t / XRAW_BIN), [math.inf, 0, 0.0, 0.0, 0.0])     # 15.15.2: the raw reading x (1 - dhat_bias) = lambda_hat / D_hat (0 at D_hat = inf):
+        xv = x * (1.0 - self.cfg.dhat_bias)                                       # its bin minimum, the tick count, and the sums of x_raw, o_hat and R (the law's other inputs)
+        xr[0] = min(xr[0], xv)
+        xr[1] += 1
+        xr[2] += xv
+        xr[3] += o
+        xr[4] += R
         tr = self.Te - R
         r4["den_bind"] += tr < 0.0                          # T < R: c+ clamps to 0 (section 13.2 already expires every head)
         r4["tau_lt_T"] += w < cp                            # counterpart of n_tau_lt_T: n_cap_lt_c
@@ -1788,7 +1796,8 @@ class Sim:
         series = [(k * 0.5, b[0], fin(b[1] / b[0]), b[2] / b[0], b[3] / b[0], b[4] / b[0], fin(b[5] / b[0]), b[6]) for k, b in sorted(g["series"].items())]       # window start, n, mean w, mean head age, mean x, mean t_ov, mean c+, n with y <= 1
         res = dict(wait_limit_form=self.cfg.wait_limit_form, onset_bind=(g["onset_n"] / g["ov_n"]) if g["ov_n"] else None, onset_t=g["onset_t"], ov_t0=g["ov_t0"], onset_tov=g["onset_tov"], n_cap_lt_c=int(g["cap_lt_c"]), cap_series=series,
                    tov_resets=int(g["resets"]), y_max=g["y_max"], w_min_over_c=g["w_over_c_min"], reserve_end=None, floor_bind=g["floor_n"] / n,
-                   age_bind=(g["age_n"] / g["ov_n"]) if g["ov_n"] else None, yfloor_ov_n=int(g["yfloor_n"]), tov_max=g["tov_max"])
+                   age_bind=(g["age_n"] / g["ov_n"]) if g["ov_n"] else None, yfloor_ov_n=int(g["yfloor_n"]), tov_max=g["tov_max"],
+                   xraw_series=[(k * XRAW_BIN, v[0], v[1], v[2] / v[1], v[3] / v[1], v[4] / v[1]) for k, v in sorted(g["xr"].items())])     # (bin start, min x_raw, n, mean x_raw, mean o_hat, mean R)
         la = g["last_age"]
         if la is not None:
             cut = self.ht(self.units_total - 1) - la
