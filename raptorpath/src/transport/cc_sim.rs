@@ -2258,24 +2258,31 @@ fn every_epoch_fills(rev: Rev, seed: u64, loss: bool) {
     assert!(bad.is_empty(), "epochs below 0.98 x the payload ceiling: {bad:?}");
 }
 
-macro_rules! seed23_tests {
-    ($($name:ident => $rev:expr),* $(,)?) => {$(
+macro_rules! epoch_fill_tests {
+    ($($name:ident => ($rev:expr, $seed:expr)),* $(,)?) => {$(
         #[test]
-        #[ignore = "experiment: seed 23, GE loss, every epoch fills (red where the window limits the sender)"]
+        #[ignore = "experiment: GE loss on, every epoch fills (red where the window limits the sender)"]
         fn $name() {
-            every_epoch_fills(Rev::only($rev), 23, true);
+            every_epoch_fills(Rev::only($rev), $seed, true);
         }
     )*};
 }
 
-seed23_tests! {
-    bbr_rs_c2_every_epoch_fills_seed23_loss_default => "default",
-    bbr_rs_c2_every_epoch_fills_seed23_loss_fix_loaded_floor => "fix_loaded_floor",
-    bbr_rs_c2_every_epoch_fills_seed23_loss_alt_sum => "alt_sum",
-    bbr_rs_c2_every_epoch_fills_seed23_loss_fill_evidence_pk => "fill_evidence_pk",
-    bbr_rs_c2_every_epoch_fills_seed23_loss_rev_drain => "rev_drain",
-    bbr_rs_c2_every_epoch_fills_seed23_loss_a_linux => "a_linux",
-    bbr_rs_c2_every_epoch_fills_seed23_loss_minimal => "minimal",
+// Seed 2 is default's worst epoch at 100 Mbit/s (e[2, 10] fill 0.756); seed 23
+// is fix_loaded_floor's and alt_sum's (e[20.08, 30.08] fill 0.868).
+epoch_fill_tests! {
+    bbr_rs_c2_every_epoch_fills_seed2_loss_default => ("default", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_fix_loaded_floor => ("fix_loaded_floor", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_alt_sum => ("alt_sum", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_fill_evidence => ("fill_evidence", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_fill_evidence_pk => ("fill_evidence_pk", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_a_linux => ("a_linux", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_rev_aclock => ("rev_aclock", 2),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_default => ("default", 23),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_fix_loaded_floor => ("fix_loaded_floor", 23),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_alt_sum => ("alt_sum", 23),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_fill_evidence_pk => ("fill_evidence_pk", 23),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_a_linux => ("a_linux", 23),
 }
 
 /// Any seed/variant/loss from the environment: BBRGP_VARIANTS (first), BBRGP_SEED, BBRGP_LOSS=0|1.
