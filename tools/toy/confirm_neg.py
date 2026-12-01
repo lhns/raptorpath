@@ -41,8 +41,10 @@ DELTA = dict(R8.DELTA, **{NEGF: 0.015, NEGG: 0.01})
 R8.DELTA.update(DELTA)                    # confirm_r8's readers key on its DELTA
 PARTS = ("CAL", "IDENT", "CTRL", "NEGF", "NEGG", "FALSE1", "FALSE2")
 DRAINS = (("FALSE-c", FALSEC, T04), ("FALSE-cT2", FALSEC, T2), ("FALSE-50", "CL-long", T2))     # (label, cell, key): the three CL-long drains of CAL
-# 15.15.3, fixed after CAL and before any FALSE row: the drain and the bias of each FALSE part (None until then; the part refuses to run)
-FALSE_SET = {"FALSE1": None, "FALSE2": None}
+# 15.15.3, fixed after CAL and before any FALSE row: the drain and the bias of each FALSE part
+# FALSE1: the delta 0.05, T = 2 drain at b1 = max over seeds of R8's b* (0.178, 0.180, 0.183); FALSE2: the delta 50, T = 2 drain at b2 = max over seeds and builds
+# of b* (B'' 0.108, 0.097, 0.107; R7' the same; R8 0.078, 0.097, 0.107).  The delta 0.05, T = 0.4 drain (FALSE-c) has no b* below 0.6 for any build.
+FALSE_SET = {"FALSE1": (FALSEC, T2, 0.183), "FALSE2": ("CL-long", T2, 0.108)}
 
 
 def unbiased(cell, key, law, n=3):
@@ -84,34 +86,45 @@ def init_worker_neg(reg):
 
 # ---- 15.15.2: the false-episode rule on the raw-reading series ----------------------------------------------------------------------------
 def episode_y(series, form, delta, T, b):
-    """The law's own y along every false episode the bias b would open on this unbiased series (15.15.2): an episode is a run of consecutive bins whose
-    minimum raw reading exceeds 1 - b; at each bin of it t_ov is at least (bin start - episode start), x_bar is the bin's mean x_raw / (1 - b), o_hat and R its
-    means.  Returns (y_max, the first bin start with y >= 1 or None, [(start, end) of each episode at least 0.1 s long])."""
+    """15.15.2's three inequalities on one unbiased series at bias b.  Reading: an episode is a run of consecutive bins whose minimum raw reading exceeds
+    1 - b.  Duration: in each bin of it t_ov is at least (bin start - episode start); x_bar is the bin's mean x_raw / (1 - b), o_hat and R its means; y is the
+    build's own (toy2.ONSET_Y).  Cost: the build's cap w = law(T, R, o_hat, delta, x_bar, t_ov) against the head's largest age a in the bin; a head is shed
+    where a >= w, which can happen before y = 1 (w = c / x_bar there).  Returns a dict: y_max, onset (the first bin start with y >= 1), shed_t (the first bin
+    start with a >= w), excess (the largest a - w, s; the shed is about lambda * excess units), and eps [(start, end)] of the episodes at least 0.1 s long.
+    The series is the unbiased run's, so every readout after shed_t is a prediction from a trace the biased run has left."""
     th = 1.0 - b
     yf = toy2.ONSET_Y.get(form, toy2.onset_y5)
-    y_max, first, eps, start, last = 0.0, None, [], None, None
-    for t, m, n, xm, o, R in series:
+    law = toy2.WAIT_LIMIT_LAWS[form]
+    out = dict(y_max=0.0, onset=None, shed_t=None, excess=0.0, eps=[])
+    start, last = None, None
+    for t, m, n, xm, o, R, a in series:
         if m > th:
             start = t if start is None else start
             last = t + toy2.XRAW_BIN
-            y, _ = yf(max(T - R, 0.0), max(1.0, xm / th), o, delta, t - start, R)
-            y_max = max(y_max, y)
-            if first is None and y >= 1.0:
-                first = t
+            xb = max(1.0, xm / th)
+            y, _ = yf(max(T - R, 0.0), xb, o, delta, t - start, R)
+            w = law(T, R, o, delta, xb, t - start)
+            out["y_max"] = max(out["y_max"], y)
+            if out["onset"] is None and y >= 1.0:
+                out["onset"] = t
+            if a >= w:
+                out["excess"] = max(out["excess"], a - w)
+                if out["shed_t"] is None:
+                    out["shed_t"] = t
         else:
             if start is not None and last - start >= 0.1:
-                eps.append((start, last))
+                out["eps"].append((start, last))
             start = None
     if start is not None and last - start >= 0.1:
-        eps.append((start, last))
-    return y_max, first, eps
+        out["eps"].append((start, last))
+    return out
 
 
 def b_star(series, form, delta, T, step=0.001, hi=0.6):
     """The least bias on a 0.001 grid at which episode_y reaches y = 1 (15.15.2), or None below hi."""
     k = 1
     while k * step < hi:
-        if episode_y(series, form, delta, T, k * step)[1] is not None:
+        if episode_y(series, form, delta, T, k * step)["onset"] is not None:
             return round(k * step, 3)
         k += 1
     return None
@@ -127,7 +140,7 @@ def read_cal(jobs):
             fin = sum(e[2] for e in ser if e[1] > 0.0) / max(sum(e[2] for e in ser), 1)
             top = max(ser, key=lambda e: e[1])
             bs = {law: b_star(ser, FORM[law], d, T) for law in LAW_KW}
-            ep = episode_y(ser, "rev8", d, T, bs["R8"])[2] if bs["R8"] else []
+            ep = episode_y(ser, "rev8", d, T, bs["R8"])["eps"] if bs["R8"] else []
             L.append("| %s | %d | %.3f | %.4f (%.2f) | %s | %s | %s | %s |" % (lab, s, fin, top[1], top[0], bs["B''"], bs["R7'"], bs["R8"],
                                                                          ", ".join("%.2f-%.2f" % e for e in ep)))
     return L
@@ -204,7 +217,7 @@ def false_detail(jobs, cell, key, b):
         ra, ru = C.recs(a), C.recs(u)
         for s in range(min(len(ra), len(ru))):
             g = ra[s]["rev4"]
-            pred = episode_y(ru[s]["rev4"]["xraw_series"], FORM[law], DELTA[cell], key[1], b)[1]
+            pred = episode_y(ru[s]["rev4"]["xraw_series"], FORM[law], DELTA[cell], key[1], b)["onset"]
             L.append("| %s | %d | %s | %s | %s | %s | %.3f | %s |" % (law, s, f(g.get("ov_t0")), f(g.get("onset_t")), f(g.get("onset_tov")), f(g.get("tov_max")),
                                                                 g.get("y_max") or 0.0, f(pred)))
     return L

@@ -3060,7 +3060,7 @@ class R8Build(unittest.TestCase):
 
     def test_raw_reading_series_bounds_every_false_episode(self):
         """15.15.2: the gauge xraw_series holds, per 10 ms bin of dequeues, the minimum of the RAW reading x_raw = lambda_hat / D_hat (no bias; 0 where D_hat is
-        +inf), the tick count and the bin means of x_raw, o_hat and R.  It decides nothing.  Absolute checks in a CL-long drain with dhat_bias b: the counts sum to the ticks; before the biased run's
+        +inf), the tick count, the bin means of x_raw, o_hat and R, and the head's largest age.  It decides nothing.  Absolute checks in a CL-long drain with dhat_bias b: the counts sum to the ticks; before the biased run's
         first overload tick its series equals the unbiased run's bin for bin; and the false-episode rule of 15.15.2 holds: any run of consecutive bins whose
         minimum exceeds 1 - b is a clock the law sees, so tov_max >= its span less two bins, and a bin whose minimum exceeds 1 - b is all overload ticks."""
         import batch3e
@@ -3075,6 +3075,8 @@ class R8Build(unittest.TestCase):
             self.assertEqual(sum(e[2] for e in s), g["n_ticks"])
             self.assertTrue(all(a[0] < c[0] for a, c in zip(s, s[1:])))
             self.assertTrue(all(0.0 <= e[1] <= e[3] + 1e-12 and e[4] > 0.0 and e[5] > 0.0 for e in s))
+            self.assertTrue(all(0.0 <= e[6] < 0.4 for e in s))                  # the head after the expiry loop: a + R < T = 0.4
+            self.assertGreater(max(e[6] for e in s), 0.2)                       # the outage's backlog reaches the head
         self.assertGreater(r1["ov_frac"], 0.0)                                  # the bias makes a false reading here (x_raw ~ 0.8 in the drain)
         self.assertEqual(r0["ov_frac"], 0.0)
         t0 = r1["ov_t0"]

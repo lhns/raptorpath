@@ -3831,3 +3831,145 @@ R8's shares sit at −0.0035 to −0.0064 against the 0.0096 bar throughout.
 4. **Below 0.0155:** accept the band as the price of Gott's forecast, or bring a forecast or stake with provenance (Q24 proper). This section found none.
 
 **Tests:** `python -m pytest -q test_toy2.py -k "Q24Onset or Rev7Law"` (14 tests). The fluid tables: `python q24_fluid.py` (a few minutes, low memory); the dynamic program: `python q24_fluid.py --dp`.
+
+### 15.15 The band below the edge, simulated, and a false reading that happens (2026-12-01; the fluid predictor of §15.14 and the raw-reading gauge `xraw_series`; predictions written and committed before any scored row; registration and results in `tools/toy/results-neg.md`)
+
+results-r8 left two things untested:
+- nothing below δ = 0.022 was simulated, so §15.14.3's negative result had no row;
+- the FALSE cells made no false reading, so the cost of an earlier onset on a misread delay estimate (Q34) had no row either.
+
+#### 15.15.1 Below the edge: OV-long-f (δ = 0.015) and OV-long-g (δ = 0.01), fluid predictions
+
+**The cells.** OV-long-c's shape (12 000/s against a 10 000/s link, 40 s, T = 0.4), at δ = 0.015 (f) and 0.01 (g). The builds are B″, R7′ and R8 (κ = 1); the baseline is the no-queue arm.
+
+**The formulas** (§15.13, §15.14). With c = T − R = 0.296 s, x̄ = 1.238, ô = 0.095 s and R = 0.104 s, t₁δ = c/ln(1 + c/(x̄ô)) = 0.2354 s and s_bδ = c + x̄ô = 0.4136 s.
+
+```text
+   onset (in t_ov):   B''  s_b = (c + x̄ô)/δ        R7'  R + t₁        R8  R + t₁/2
+   p50 gain against the no-queue arm  =  p_nq − ( ô + w(t*) ) ,     p_nq = 0.172 s ,   t* = 15.22 s
+   w(t*)/(c/x̄)  =  1/max(1, y(t*)) :   B''  δt*/(s_bδ)      R7'  δ(t* − R)/(t₁δ)      R8  2δ(t* − R)/(t₁δ)
+```
+
+| δ | onset B″ / R7′ / R8 (s) | y(t\*) B″ / R7′ / R8 | p50 gain B″ / R7′ / R8 (s) | share B″ / R7′ / R8 | word, every build |
+|---|---|---|---|---|---|
+| 0.015 | 27.57 / 15.80 / 7.95 | 0.55 / 0.96 / 1.93 | −0.162 / −0.162 / −0.047 | −0.0029 / −0.0045 / −0.0056 | worse (on p50; every share is inside the 0.0096 bar) |
+| 0.01 | 41.36 (past the run's last overload age, about 38.7 s: no onset) / 23.64 / 11.87 | 0.37 / 0.64 / 1.28 | −0.162 / −0.162 / −0.109 | −0.0015 / −0.0035 / −0.0050 | worse |
+
+The values come from `q24_fluid.law8` and `rev7_fluid.law5` / `law7p`, with the shares anchored as in §15.13.4. At δ = 0.022 the same machinery predicted results-r8's rows to within 0.0007 on share and 2 ms on p50.
+
+**What these cells test, and what they do not.**
+- **Every word is "worse", so the words are cheap.** The test is in the numbers. R8's p50 at 0.015 (−0.047 s) and at 0.01 (−0.109 s), within §15.5's ±0.012 s band, checks §15.14.3's mapping from onset to p50 below the edge (δ_min(1) = 0.0217).
+- **At δ = 0.015 the family bound reduces to R + t₁ > t\*** (δ_min(κ → ∞) = t₁δ/(t\* − R) = 0.0155), and R7′ measures that.
+  - R7′'s onset (15.80 s) falls 0.58 s after t\* (15.22 s). So **R7′'s p50 equals B″'s**: no part of R7′'s ramp acts before the reader's median.
+  - The margin is thin. results-r8's onsets read about 1 % early, which would leave 0.42 s.
+- **κ > 1 is not simulated.** A κ = 2 member (δ_min 0.0173) would need its own build, and the jump (κ = ∞) is excluded by the no-mode-switch rule.
+  - So the cells test the bound's formula at κ = 1, and its κ → ∞ limit through R7′'s onset. They do not test the family as a whole.
+
+#### 15.15.2 The false reading, formula first
+
+**Where the bias enters.**
+- x = λ̂/μ̂ with μ̂ = D̂·(1 − b) (`toy2.ov_inputs`).
+- D̂ is +∞ unless each of the last 10 rounds was flow-limited, meaning the sender paused on its window, with no pause longer than R (`toy2.DHat`).
+- The bias reaches the run only through the dequeue cap: a head is shed when its age a ≥ w = (c⁺/x̄)/max(1, y)^κ (the second dequeue threshold, `w_dq` in `toy2`).
+- x_raw = λ̂/D̂ is the unbiased reading (0 where D̂ = +∞).
+
+Three inequalities decide what a bias does:
+
+```text
+   reading:    x_raw(t) > 1 − b            on an interval I              (the false clock runs on I; t_ov = t − start(I))
+   duration:   y_L( t_ov, x̄ = x_raw/(1 − b), ô, R ) ≥ 1  somewhere in I     (the build's onset is inside the episode)
+   cost:       a(t) ≥ w_L(t)                somewhere in I                (a head is shed: only here does the run change)
+```
+
+**Reading.**
+- In a headroom drain the sender is flow-limited only while it drains a backlog. D̂ is then the bottleneck's delivery rate of source datagrams, so x_raw ≈ λ/C.
+  - CL-long: 10 000/12 500 = 0.8. The measured value is 0.83 in the drain, with a short rise toward 0.9–1.0 in its first 0.1–0.4 s.
+- Outside the drain D̂ = +∞ and x_raw = 0, so **no multiplicative bias reads a false overload there**.
+- A false clock needs b > 1 − x_raw: about 0.17–0.2 over the drain, or about 0.1 for the short rise at its start. That is 5–10 times results-r8's 0.02, which is why FALSE-c read nothing.
+
+**Duration.**
+- The episode lasts at most the drain's flow-limited span F.
+- The onset grows with x̄, through ln(1 + c/(x̄ô)) and c + x̄ô. So a larger bias never makes the onset earlier, and a build can cross only if its onset at x̄ = 1 is shorter than F.
+- In the drain's own inputs (ô ≈ 0.073 s, R ≈ 0.082 s, measured):
+  - **CL-long, δ = 0.05, T = 0.4 (FALSE-c):** F = 0.70 s (4.26–4.96 s). R8's onset at x̄ = 1 is about 2.0 s, and R7′'s and B″'s are later. **No bias crosses, for any build**: the rule reads y ≤ 0.31 at b = 0.3, and no crossing below 0.6.
+  - **CL-long, δ = 0.05, T = 2:** F ≈ 7.4–7.6 s (3.67–11.3 s). R8's onset, R + t₁/2 ≈ 5.9 s, fits. R7′'s R + t₁ ≈ 11.7 s and B″'s s_b ≈ 40 s do not, at any bias: the rule reads y ≈ 0.64 and 0.19 at the end of the span.
+  - **CL-long, δ = 50, T = 2:** the onsets are 20–40 ms. The short high-x_raw rise at the drain's start (0.12–0.43 s at b ≈ 0.1) holds all three.
+
+**Cost.**
+- Before the onset w = c⁺/x̄, so a bias can shed while y < 1. Past the onset w falls as 1/y^κ.
+- **In the T = 2 drain nothing is shed at δ = 0.05.**
+  - The head is at most 1.50–1.53 s old, at the drain's start; c⁺/x̄ is about 1.89 s before any onset.
+  - R8's onset comes at about 9.6 s, when the head is young.
+- **At δ = 50, about λ·(a − w) units are shed at once.** w falls to 0.07–0.7 s within 40 ms of the episode's start, while the head is 1.5 s old.
+
+**The rule as evaluated** (`confirm_neg.episode_y`).
+- It was fixed in commit b8968ec2, before the calibration rows ran. The head-age term was added before they were re-run.
+- It reads the unbiased run's `xraw_series`. Per 10 ms bin, that series holds:
+  - the minimum x_raw and the tick count;
+  - the means of x_raw, ô and R;
+  - the head's largest age after the expiry loop.
+- An episode is a run of consecutive bins whose minimum is above 1 − b.
+  - t_ov in a bin is at least (bin start − episode start).
+  - x̄ is the bin's mean x_raw/(1 − b).
+- Until the first shed, the biased run is the unbiased one. Test `R8Build.test_raw_reading_series_bounds_every_false_episode` checks the series bin for bin up to the first false tick.
+  - So the reading, the duration and the first shed are predicted exactly, up to the bin width.
+  - Everything after a shed is a fluid estimate.
+
+**The least bias** b\*_L is the least b on a 0.001 grid at which build L's y reaches 1. **Across seeds, the registered bias is the maximum of the per-seed b\*,** so that every seed crosses.
+
+**The fluid estimates after a shed.**
+- In the drain, the head's age falls at a constant rate s = (C_eff − λ)/λ. Measured: 1.5 s over the 7.4 s drain, so s = 0.203.
+- A shed of the largest excess E = max_I (a − w)⁺ removes λE units. Every later unit's wait is then E/(1 + s) shorter.
+
+```text
+   delivered (bias − none)   ≈  −λE/N
+   on time   (bias − none)   ≈  +min( λE/(s·N) ,  late share − λE/N )          (late units handed after the cut become timely)
+   recovery  (bias − none)   ≈  −min( recovery , E/s )
+```
+
+Here λ = 10 000/s and N = 200 000 units.
+
+#### 15.15.3 The registered biases and what each build does (calibration rows read first, as inputs; then registered)
+
+**The calibration (CAL, not scored).**
+- The unbiased B″ rows of the three drains (3 seeds each) were run and read before this subsection was written. This is the same use as t\*, read from B″'s rows before §15.4.
+- They are inputs to the rule above, and also the minus side of every scored difference.
+- results-neg.md reports them with the per-seed b\*.
+
+| drain | b\* per seed: B″ | R7′ | R8 | registered |
+|---|---|---|---|---|
+| δ = 0.05, T = 0.4 (FALSE-c) | none below 0.6 | none | none | not run: no bias crosses |
+| δ = 0.05, T = 2 (**FALSE1**) | none | none | 0.178, 0.180, 0.183 | **b₁ = 0.183** |
+| δ = 50, T = 2 (**FALSE2**) | 0.108, 0.097, 0.107 | 0.108, 0.097, 0.107 | 0.078, 0.097, 0.107 | **b₂ = 0.108** (every build crosses at every seed) |
+
+**FALSE1 (δ = 0.05, T = 2, b = 0.183): a false onset that costs nothing.**
+- R8's y crosses 1 at every seed: y_max 1.26 / 1.28 / 1.29, with the onset at about 9.61–9.64 s (t_ov ≈ 5.95 s, against R + t₁/2 ≈ 5.9 s).
+- Neither of the other builds crosses: R7′'s y_max is 0.63–0.65 and B″'s is 0.19.
+- No build sheds a head: the cost inequality never holds, E = 0.
+  - So every biased row is its unbiased row: delivered, on time and recovery differ by exactly 0.
+- The false clock: the first false tick comes at 3.67–3.69 s, and the longest episode lasts 7.40 / 7.56 / 7.60 s.
+
+**FALSE2 (δ = 50, T = 2, b = 0.108): a false onset that sheds the backlog.**
+
+| build | onset (s) | first shed (s) | E (s) | delivered | on time | recovery (s) |
+|---|---|---|---|---|---|---|
+| B″ | 3.71 / 3.69 / 3.73 | 3.73 / 3.71 / 3.75 | 0.78 / 0.87 / 1.29 | −0.039 / −0.044 / −0.064 | +0.19 / +0.22 / +0.30 | 5.70 → 1.9, 5.80 → 1.5, 6.00 → about 0 |
+| R7′ | 3.71 / 3.69 / 3.73 | 3.71 / 3.69 / 3.73 | 1.26 / 1.27 / 1.42 | −0.063 / −0.064 / −0.071 | +0.30 / +0.29 / +0.30 | about 0 |
+| R8 | 3.70 / 3.69 / 3.72 | 3.71 / 3.69 / 3.72 | 1.37 / 1.37 / 1.46 | −0.069 / −0.068 / −0.073 | +0.29 / +0.29 / +0.29 | about 0 |
+
+- **The reading.**
+  - At δ = 50, a D̂ read 10.8 % low makes every build shed most of a 1.5 s post-outage backlog, within 40 ms of the drain's start.
+  - That costs 4–7 % of delivered units. All of them were late against τ = 0.4 s in the unbiased run.
+  - The units behind them become timely, so on time rises by about 0.2–0.3.
+- **R7′'s onset one round late (blocker 3) does not help here.** The episode (0.12–0.43 s) is longer than R + t₁ (about 0.1 s).
+- **So at δ = 50 the false reading is not a Q34 cost on the reader's on-time readout.** It is a cost in delivered share.
+  - Whether U counts it as a loss depends on how U values a unit 1.5 s late at δ = 50. That is not scored here.
+
+**What would falsify the rule:**
+- at FALSE1:
+  - R8 not crossing at some seed;
+  - R7′ or B″ crossing;
+  - any difference other than 0;
+- at FALSE2:
+  - a build not crossing;
+  - a shed outside the bounds in results-neg.md.

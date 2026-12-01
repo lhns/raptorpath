@@ -1743,8 +1743,9 @@ class Sim:
         r4["ticks"] += 1
         ov = x > 1.0
         r4["ov"] += ov
-        xr = g["xr"].setdefault(int(t / XRAW_BIN), [math.inf, 0, 0.0, 0.0, 0.0])     # 15.15.2: the raw reading x (1 - dhat_bias) = lambda_hat / D_hat (0 at D_hat = inf):
-        xv = x * (1.0 - self.cfg.dhat_bias)                                       # its bin minimum, the tick count, and the sums of x_raw, o_hat and R (the law's other inputs)
+        xr = g["xr"].setdefault(int(t / XRAW_BIN), [math.inf, 0, 0.0, 0.0, 0.0, 0.0])     # 15.15.2: the raw reading x (1 - dhat_bias) = lambda_hat / D_hat (0 at D_hat = inf):
+        xv = x * (1.0 - self.cfg.dhat_bias)                                       # its bin minimum, the tick count, the sums of x_raw, o_hat and R (the law's other inputs),
+        xr[5] = max(xr[5], age)                                                   # and the head's largest age after the expiry loop (the cost inequality a >= w)
         xr[0] = min(xr[0], xv)
         xr[1] += 1
         xr[2] += xv
@@ -1797,7 +1798,7 @@ class Sim:
         res = dict(wait_limit_form=self.cfg.wait_limit_form, onset_bind=(g["onset_n"] / g["ov_n"]) if g["ov_n"] else None, onset_t=g["onset_t"], ov_t0=g["ov_t0"], onset_tov=g["onset_tov"], n_cap_lt_c=int(g["cap_lt_c"]), cap_series=series,
                    tov_resets=int(g["resets"]), y_max=g["y_max"], w_min_over_c=g["w_over_c_min"], reserve_end=None, floor_bind=g["floor_n"] / n,
                    age_bind=(g["age_n"] / g["ov_n"]) if g["ov_n"] else None, yfloor_ov_n=int(g["yfloor_n"]), tov_max=g["tov_max"],
-                   xraw_series=[(k * XRAW_BIN, v[0], v[1], v[2] / v[1], v[3] / v[1], v[4] / v[1]) for k, v in sorted(g["xr"].items())])     # (bin start, min x_raw, n, mean x_raw, mean o_hat, mean R)
+                   xraw_series=[(k * XRAW_BIN, v[0], v[1], v[2] / v[1], v[3] / v[1], v[4] / v[1], v[5]) for k, v in sorted(g["xr"].items())])     # (bin start, min x_raw, n, mean x_raw, mean o_hat, mean R, max head age)
         la = g["last_age"]
         if la is not None:
             cut = self.ht(self.units_total - 1) - la
