@@ -326,9 +326,9 @@ rows:
   measured: "yes"
   gauge: "yes"
   fix_class: "delete from the law (sampler-design.md §2.1, owner question O1): a count-free location makes the brake 0 by construction; under a minimum law, the count-matched zero-load ladder M0(n) replaces it"
-  depends_on: []
+  depends_on: [E03]
   ships_with: [F07, F01, E13]
-  evidence: "count-rule.md §2: F = min(m, l + b0p) + b0p spreads 37.2-46.2 (61c) and 42.9-138.5 ms (61a) through b0p while the native minimum differs by 0.4 ms; sampler-design.md §1.1 (b0p against the brake at the native and the knee count) and §1.5 (K1 fails on static pools, K2 shows any at-load brake is circular)"
+  evidence: "count-rule.md §2: F = min(m, l + b0p) + b0p spreads 37.2-46.2 (61c) and 42.9-138.5 ms (61a) through b0p while the native minimum differs by 0.4 ms; sampler-design.md §1.1 (b0p against the brake at the native and the knee count) and §1.5 (K1 fails on static pools, K2 shows any at-load brake is circular). Ledger wave 2026-12-01 (clocks review): m in b0p is Copa min_rtt at the window close (slaw-gauge d416d59b scheduler/path.rs:638-641 slaw_close), so the row depends on E03"
 
 - id: E15
   name: "engine per-path in-flight count (PathState::in_flight)"
@@ -348,9 +348,9 @@ rows:
   measured: "partial"
   gauge: "partial"
   fix_class: "input: identify the release defect (code read), or replace the count by B_i under the hand-off gate (sender-queue-law.md §2.6-2.7)"
-  depends_on: []
+  depends_on: [E02]
   ships_with: []
-  evidence: "2026-12-01 (model-defect-inflight-count): 33-37 at c2 against about 2 000 outstanding, a factor of about 60 (sender-queue-law.md (branch sender-queue-law 69c0cee5) §1.3, §9 item 2); the send gate, the repair clamp's spare and placement's I/W all read it. Shown at c2 only; not generalised to c1s, c1d or c8"
+  evidence: "2026-12-01 (model-defect-inflight-count): 33-37 at c2 against about 2 000 outstanding, a factor of about 60 (sender-queue-law.md (branch sender-queue-law 69c0cee5) §1.3, §9 item 2); the send gate, the repair clamp's spare and placement's I/W all read it. Shown at c2 only; not generalised to c1s, c1d or c8. Ledger wave 2026-12-01 (clocks review, inputs review): the expiry backstop max(4*SRTT, 250 ms) reads p.srtt() (scheduler/path.rs:1174, E02), so the row depends on E02"
 
 # ---------------------------------------------------------------- delta maps
 - id: D01
@@ -500,13 +500,13 @@ rows:
   clamp: "ceiling N*2048: gauge [SUMCAP] pin=, 0.74-0.98 (c8), ~0.7 (c1s); floor 10: [SUMCAP] floor=; boot 128: no gauge; law asks 12-43 k at c8 ([DCAP] ask=)"
   inputs: "both inputs DISHONEST (E03 min_rtt 7-33x, E04 max_bw 11-24x), so ask = 3-10x the ceiling and a positive loop queue -> min_rtt -> ask is cut only by the clamp (p0-dwell-diag §4). With honest inputs the law undershoots (no hole/dwell term): W1 H1, §44 erratum (b0 offset has no engine source)"
   modeswitch: "none on the default seat. Path-count: none (ADR-0072). rho: see F02"
-  verdicts: ["PINNED(c8,c1s,c2 at every δ)", DISHONEST-INPUT]
+  verdicts: ["PINNED(c8,c1s,c2 at every δ)", DISHONEST-INPUT, UNDERIVED]
   measured: "yes"
   gauge: "yes"
   fix_class: law change needing a battery, shipped with the input fixes
   depends_on: [E03, E04]
   ships_with: [E03, E04, F07, E13]
-  evidence: "pin = 0.74-0.98 at c8 on main (§53 Erratum 1); ask 12-43 k vs 4096; honest-input form collapses to the floor at c2 (W1 H1) - the law needs its hole/dwell term in the same change as honest inputs. The replacement law (store-law R6.2/R6.7) carries its own rows: F07 (allowance SHORT at c2, s60) and E13 (l-hat) **Pinned at every δ, and it sets the c2 delay** (status §51, the store-law state entry, 2026-11-19; `store-law-state` `bdc9f431`): on the 152 sweep rows the cap sits at N·2048 on 97–100 % of LATE ticks (arm medians) at every δ. The ask (1+q)·Σ max_bw·min_rtt is 3–34× above that ceiling, because `btlbw` reads 6–19× the link and `rtp` 5–25× the floor (E03, E04), so δ (through q) moves nothing. At c2 the in-order delay is 1.49–1.60 × 2048/λ_src on all 14 arms (coordinator-reproduced from the score file: Bulk 0.215 s → 340 ms, Auto 0.255 s → 394–403 ms, named Realtime 0.120 s → 187 ms), so the delay is the store's standing queue. Delay rises with δ only because repair lowers the source rate through a fixed store. At c8 it is 10–14 × 2048/λ_src (the old holes). The (1+r) unit mismatch is still on main: `max_bw` counts every datagram on the path (1.03 at Bulk, 1.22–1.32 at Auto).. 2026-12-01 (store-defect-cap-constant, with the folded model-defect-store-law-constant): the §48b readings above, inputs 7-15x over (Copa BtlBw 7-14x the leg's transmit rate, RTprop the 190 ms echo clock at c2), so delta has no authority in the cap. **Units (under DISHONEST-INPUT, an input in the wrong unit; per-leg design Q8, raptorpath/docs/derivations/w3-per-leg-state.md §2 and §6 item 8):** max_bw counts every datagram on the path (source and repair), so Σ max_bw*min_rtt is in wire symbols, while the store it caps holds source seqs: the ask is (1 + r) too large in the store's unit; status §51 store-law state measures the factor at 1.03 at Bulk and 1.22-1.32 at Auto. Moot while the clamp binds; it matters the moment the inputs are honest. The paper's §6.1 says only 'symbols', so this is not a code-paper divergence; it is E04's input read in wire units where the sentence counts source seqs. Fix direction: convert in the store-law derivation (W3.3), and say the unit in §6.1. Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95"
+  evidence: "pin = 0.74-0.98 at c8 on main (§53 Erratum 1); ask 12-43 k vs 4096; honest-input form collapses to the floor at c2 (W1 H1) - the law needs its hole/dwell term in the same change as honest inputs. The replacement law (store-law R6.2/R6.7) carries its own rows: F07 (allowance SHORT at c2, s60) and E13 (l-hat) **Pinned at every δ, and it sets the c2 delay** (status §51, the store-law state entry, 2026-11-19; `store-law-state` `bdc9f431`): on the 152 sweep rows the cap sits at N·2048 on 97–100 % of LATE ticks (arm medians) at every δ. The ask (1+q)·Σ max_bw·min_rtt is 3–34× above that ceiling, because `btlbw` reads 6–19× the link and `rtp` 5–25× the floor (E03, E04), so δ (through q) moves nothing. At c2 the in-order delay is 1.49–1.60 × 2048/λ_src on all 14 arms (coordinator-reproduced from the score file: Bulk 0.215 s → 340 ms, Auto 0.255 s → 394–403 ms, named Realtime 0.120 s → 187 ms), so the delay is the store's standing queue. Delay rises with δ only because repair lowers the source rate through a fixed store. At c8 it is 10–14 × 2048/λ_src (the old holes). The (1+r) unit mismatch is still on main: `max_bw` counts every datagram on the path (1.03 at Bulk, 1.22–1.32 at Auto).. 2026-12-01 (store-defect-cap-constant, with the folded model-defect-store-law-constant): the §48b readings above, inputs 7-15x over (Copa BtlBw 7-14x the leg's transmit rate, RTprop the 190 ms echo clock at c2), so delta has no authority in the cap. **Units (under DISHONEST-INPUT, an input in the wrong unit; per-leg design Q8, raptorpath/docs/derivations/w3-per-leg-state.md §2 and §6 item 8):** max_bw counts every datagram on the path (source and repair), so Σ max_bw*min_rtt is in wire symbols, while the store it caps holds source seqs: the ask is (1 + r) too large in the store's unit; status §51 store-law state measures the factor at 1.03 at Bulk and 1.22-1.32 at Auto. Moot while the clamp binds; it matters the moment the inputs are honest. The paper's §6.1 says only 'symbols', so this is not a code-paper divergence; it is E04's input read in wire units where the sentence counts source seqs. Fix direction: convert in the store-law derivation (W3.3), and say the unit in §6.1. Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): **UNDERIVED added.** Boot 128 is 'a fit to one cell's link budget, never swept' (paper §11.2 register row), which meets section 1's UNDERIVED criterion; the knee 2048 does not, being a resource bound stated outside the law, though its value is a stale sweep"
 
 - id: F02
   name: store gate scope (tx_paused / plain_dyn_cap require reliable)
@@ -548,9 +548,9 @@ rows:
   measured: "yes"
   gauge: "yes"
   fix_class: sweep or derive (a CPU/latency quantum, not a correctness law)
-  depends_on: []
+  depends_on: [E03]
   ships_with: []
-  evidence: "the cap ends 0.83-0.84 of bursts at c1s/c1d (§11.2); 64 never swept. Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95"
+  evidence: "the cap ends 0.83-0.84 of bursts at c1s/c1d (§11.2); 64 never swept. Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): the derived form T of burst-bound.md (tau_b = q(delta)*RTprop_min) reads RTprop and names that input as blocking (burst-bound.md, 'Input dependency'), so the row depends on E03; the shipped constant reads none"
 
 - id: F04
   name: store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0, RWM_THREE_TERM)
@@ -813,9 +813,9 @@ rows:
   measured: "partial"
   gauge: "yes"
   fix_class: none
-  depends_on: []
+  depends_on: [E01]
   ships_with: []
-  evidence: "rate_cadence_is_one_period_stale_and_bounded; r ~ 0 so staleness is moot on L1"
+  evidence: "rate_cadence_is_one_period_stale_and_bounded; r ~ 0 so staleness is moot on L1. Ledger wave 2026-12-01 (clocks review): its srtt input is E01 (row inputs), now listed as an edge; cosmetic while the verdict is OK"
 
 - id: R09
   name: generation repair floor 0.15 / 0.20 (opt-in seat)
@@ -1101,7 +1101,7 @@ rows:
   measured: "yes"
   gauge: "partial"
   fix_class: law change needing a battery (lever B horizon), shipped with C03
-  depends_on: []
+  depends_on: [F01]
   ships_with: [C03]
   evidence: "c8 on main: holes judged at ~3.5 s, tail 3.95 s, in-order delay ~5.3 s; lever B (64-gap) cuts the tail to 0.36 s (§53). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95"
 
@@ -1191,7 +1191,7 @@ rows:
   fix_class: law (derive from self-heal lateness F, §11.2) after E11
   depends_on: [E11]
   ships_with: []
-  evidence: "100 ms at p05 and p95 on 30/30 c8 rows; 3-8 fires per run (§3.10 item 4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95"
+  evidence: "100 ms at p05 and p95 on 30/30 c8 rows; 3-8 fires per run (§3.10 item 4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review): **Meets PINNED at c2 too.** The pinned-law check reads the 100 ms cap latched in 6/6, 4/6 and 6/6 rows at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats)). '3-8 fires per run' counts fires at c8; the timer itself expires 477-556 times per row at c2 and 504-540 at c8 (sweeps= at row end, VM batch 1 Stage A, docs/l1-raw/vmb1/sa-diag-ld.tgz, 30 rows per cell, post hoc). The C review also reads the 25 ms floor on 9/9 plan 68r LR rows (outside the seats; not re-read here). The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag"
 
 - id: C07
   name: receiver hole refresh (hole_nack_refresh)
@@ -1235,7 +1235,7 @@ rows:
   fix_class: paper
   depends_on: []
   ships_with: []
-  evidence: "§11.2: 'none yet; it sets the alpha ~ 1 corner'. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95"
+  evidence: "§11.2: 'none yet; it sets the alpha ~ 1 corner'. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review): **Meets PINNED(c2, c8).** [LATE] sampler_bind median 1.000 at the three c2 seats and 0.900 / 0.932 / 0.966 at c8 B / A / R (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats)), above the 0.5 threshold. Seat E reads 0.984 and stays on the owed list (no scope string maps it for this row); the C review reads 0.0 on 9/9 plan 68r LR rows. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag"
 
 - id: C09
   name: NACK repair throttle (NackCongestionState x MAX_NACK_REPAIRS_PER_NACK, per-period nack cap)
@@ -1249,15 +1249,15 @@ rows:
   derivation: "none (thresholds 1.1, 0.001, 1 ms, 2, 0.5, 0.1, 10)"
   regime: "not measured; no gauge of how often the per-report cap or the multiplier binds. The snapver liveness note names 'a spent repair budget drops it' as a live case on main"
   clamp: "10 per report; m in [0,1]: no gauge found"
-  inputs: "rising-RTT input is E01-class (dwell-inclusive), so a growing sender queue reads as congestion"
+  inputs: "the RTT input is Copa min_rtt of the worst-eps path (E03; net/channel_set.rs:65-70 nack_congestion_inputs), not E01"
   modeswitch: "none"
   verdicts: [UNDERIVED]
   measured: "no"
   gauge: "no"
   fix_class: gauge first, then paper or delete
-  depends_on: [E01]
+  depends_on: [E03]
   ships_with: []
-  evidence: "a default-path AIMD heuristic with seven constants and no paper entry. Inference, not measured: at c8 ~1 400 old holes (p0-dwell-diag §2.2) compete for <= 10 retransmits per report. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95"
+  evidence: "a default-path AIMD heuristic with seven constants and no paper entry. Inference, not measured: at c8 ~1 400 old holes (p0-dwell-diag §2.2) compete for <= 10 retransmits per report. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (clocks review): the throttle reads p.copa_min_rtt() of the worst-eps path (channel_set.rs:67), so its clock edge is E03, not E01. Whether the halving branch ever fires on a 10 s minimum is not settled here"
 
 - id: C10
   name: reactive repair margin ceil(retx*eps)
@@ -1359,16 +1359,16 @@ rows:
   paper: "A.7, §8.2; §11.2 rows (queue_target_mult, anchor 0.85/0.25/1.0)"
   derivation: "mult a declared corner; 0.85 set by one measurement; 0.25, 1.0 untested"
   regime: "c8: cwnd 10-20 k vs in-flight 0.1-1 k (p0-dwell-diag §4): inflated by the anchor floor from E03/E04"
-  clamp: "[8, 10000], floor 0.85*bdp: no gauge"
+  clamp: "[8, 10000], floor 0.85*bdp: [DIAG] scw= since c207e000; the ceiling binds at c2 (evidence; PINNED(c2) owed)"
   inputs: "app-echo (E01-class) and bdp from E03 x E04"
   modeswitch: "MODE-SWITCH(live): queue_target_mult 1.08/1.125/1.25 by hint (§3.3)"
   verdicts: ["MODE-SWITCH(live)", UNDERIVED, DISHONEST-INPUT]
   measured: "partial"
-  gauge: "partial"
+  gauge: "yes"
   fix_class: "delete or reduce (§44 item 4: a controller that supplies one denominator)"
   depends_on: [E03, E04]
   ships_with: []
-  evidence: "cwnd reaches only placement's queue term and the active_paths filter; the hint table is a §3.3 debt"
+  evidence: "cwnd reaches only placement's queue term and the active_paths filter; the hint table is a §3.3 debt. Ledger wave 2026-12-01 (K review): **Meets PINNED(c2).** cwnd = MAX_CWND on 0.591 / 0.698 / 0.759 of ticks at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats), predicate cwnd_max), above the 0.5 threshold; the K review reads 0.78-0.81 on the 24 bbr48b c2 rows and the pin absorbing (share 1.000 from t = 30 s). c8 R reads 0.787 and stays on the owed list (the scope string covers c8 only as a whole). What lifts c8's cwnd above the anchor floor is open. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag"
 
 - id: K02
   name: Copa delta off the wire signal (constant 0.5)
@@ -1454,7 +1454,7 @@ rows:
   measured: "yes"
   gauge: "yes"
   fix_class: paper (A.4 lines), then derive the cold price
-  depends_on: [E15]
+  depends_on: [E15, E02, K01, K11]
   ships_with: []
   evidence: "place_costs_match_the_pinned_wired_table pins the code; A.4's c_i and E_i lines describe superseded forms. 2026-12-01 (model-defect-placement-blind; sender-queue-law.md (branch sender-queue-law 69c0cee5) §1.2, §2.7): the price reads the wire RTT and a near-zero I/W, so it cannot see datagrams waiting in quinn's queue. Measured at c8 under bbr_rs (CAND, 12 rows): leg 1 runs at line rate, leg 1's wire RTT falls 250 -> 90 ms while its queue rises to about 0.5 s, so the price falls where the delay rose; bursts from the store-cap steps wait 0.24-0.49 s there. Under quinn BBR (BASE) the same bursts sit on the link, where the wire RTT (246-284 ms) does price them. Fix direction: I_i/W_i -> B_i/beta_i under the gate"
 
@@ -1721,7 +1721,7 @@ rows:
   measured: "no"
   gauge: "no"
   fix_class: "law: place_symbol at every rho after a Realtime N = 2 battery"
-  depends_on: []
+  depends_on: [K05]
   ships_with: []
   evidence: "bounded by rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95"
 
@@ -1765,7 +1765,7 @@ rows:
   measured: "no"
   gauge: "no"
   fix_class: "battery: run at every rho (the law reads no rho)"
-  depends_on: []
+  depends_on: [G12]
   ships_with: []
   evidence: "bounded by rho1_debt_bounds::c03_recov_mp_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs"
 
@@ -1787,7 +1787,7 @@ rows:
   measured: "no"
   gauge: "no"
   fix_class: "battery: run at every rho"
-  depends_on: []
+  depends_on: [G12]
   ships_with: []
   evidence: "bounded by rho1_debt_bounds::c04_recov_sp_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs"
 
@@ -1853,7 +1853,7 @@ rows:
   measured: "no"
   gauge: "no"
   fix_class: "derivation: define each corner at rho < 1, then drop the refusal"
-  depends_on: []
+  depends_on: [G09, G10]
   ships_with: []
   evidence: "bounded by rho1_debt_bounds::c08_corner_refusal_is_config_only (owed); allowlisted once in tests/rho_deny_list.rs"
 
@@ -1919,7 +1919,7 @@ rows:
   measured: "no"
   gauge: "no"
   fix_class: "follows G09; SRTT/2 becomes b(delta)*SRTT"
-  depends_on: []
+  depends_on: [G09, S05]
   ships_with: []
   evidence: "bounded by rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs"
 
@@ -1941,6 +1941,6 @@ rows:
   measured: "no"
   gauge: "no"
   fix_class: "follows G09: refresh at every rho, expiry inside the receiver budget"
-  depends_on: []
+  depends_on: [G09]
   ships_with: []
   evidence: "bounded by rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs"
