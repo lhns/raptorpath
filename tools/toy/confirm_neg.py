@@ -39,7 +39,12 @@ R8._cell(NEGF, "OV-long", 0.015)
 R8._cell(NEGG, "OV-long", 0.01)
 DELTA = dict(R8.DELTA, **{NEGF: 0.015, NEGG: 0.01})
 R8.DELTA.update(DELTA)                    # confirm_r8's readers key on its DELTA
-PARTS = ("CAL", "IDENT", "CTRL", "NEGF", "NEGG", "FALSE1", "FALSE2")
+PARTS = ("CAL", "IDENT", "CTRL", "NEGF", "NEGG", "FALSE1", "FALSE2", "EQ", "RT50", "FRESH1", "FRESH2", "FALSE3")
+# The follow-up (15.15.4), registered before these parts run.  FRESH1 / FRESH2 rerun FALSE1 / FALSE2's registered biases unchanged on seeds FRESH_SEEDS, which
+# neither CAL nor a scored row used; FALSE3 is the reading-and-cost cell at delta 0.05, T = 2 (b3 = max over CAL seeds of the least bias at which the rule
+# sheds a head: 0.335, 0.335, 0.26), on the same fresh seeds.
+FRESH_SEEDS = (3, 4, 5)
+FALSE3_SET = (FALSEC, T2, 0.335)
 DRAINS = (("FALSE-c", FALSEC, T04), ("FALSE-cT2", FALSEC, T2), ("FALSE-50", "CL-long", T2))     # (label, cell, key): the three CL-long drains of CAL
 # 15.15.3, fixed after CAL and before any FALSE row: the drain and the bias of each FALSE part
 # FALSE1: the delta 0.05, T = 2 drain at b1 = max over seeds of R8's b* (0.178, 0.180, 0.183); FALSE2: the delta 50, T = 2 drain at b2 = max over seeds and builds
@@ -71,7 +76,52 @@ def part_jobs():
             "IDENT": [R8.bjob(LOW, T04, "B''", 6)], "CTRL": R8.rt_rows(LOW)[:1],
             "NEGF": [R8.bjob(NEGF, T04, law, 3) for law in LAW_KW] + R8.rt_rows(NEGF)[:1],
             "NEGG": [R8.bjob(NEGG, T04, law, 3) for law in LAW_KW] + R8.rt_rows(NEGG)[:1],
-            "FALSE1": false_jobs("FALSE1"), "FALSE2": false_jobs("FALSE2")}
+            "FALSE1": false_jobs("FALSE1"), "FALSE2": false_jobs("FALSE2"),
+            "EQ": [rteq(c) for c in (R8.EDGE, NEGF, NEGG)] + [R8.bjob(R8.EDGE, T04, law, 3) for law in LAW_KW],
+            "RT50": R8.rt_rows("CL-long") + [unbiased("CL-long", T04, law) for law in LAW_KW],
+            "FRESH1": fresh_jobs(FALSE_SET["FALSE1"]), "FRESH2": fresh_jobs(FALSE_SET["FALSE2"]), "FALSE3": fresh_jobs(FALSE3_SET)}
+
+
+def rteq(cell):
+    return R8.rt_rows(cell)[1]
+
+
+def fresh_jobs(st):
+    """Each build with and without the bias, 6 seeds registered; only FRESH_SEEDS run and are read."""
+    cell, key, b = st
+    out = []
+    for law in LAW_KW:
+        out += [biased(cell, key, law, b, n=6), unbiased(cell, key, law, n=6)]
+    return out
+
+
+def recs_at(job, seeds):
+    out = []
+    for s_ in seeds:
+        r = C.load(job.fp, s_)
+        if r is None:
+            break
+        r["tau"] = C.tau_of_cell(job.cell)
+        out.append(r)
+    return out
+
+
+def read_fresh(jobs, st):
+    """Per law and fresh seed: biased minus unbiased (delivered, on time, recovery), the biased row's false clock and y, and the biased recovery."""
+    import confirm_read as CR
+    cell, key, b = st
+    f = lambda v: "-" if v is None else "%.3f" % v          # noqa: E731
+    L = ["\n| law | seed | delivered (bias - none) | on time (bias - none) | recovery biased / none (s) | ov_t0 (s) | onset_t (s) | tov_max (s) | y_max (bias) |",
+         "|---|---|---|---|---|---|---|---|---|"]
+    for k in range(0, len(jobs), 2):
+        a, u = jobs[k], jobs[k + 1]
+        ra, ru = recs_at(a, FRESH_SEEDS), recs_at(u, FRESH_SEEDS)
+        for s_, x, y in zip(FRESH_SEEDS, ra, ru):
+            wa, wu = CR.whole(x["series"], x["tau"]), CR.whole(y["series"], y["tau"])
+            g = x["rev4"]
+            L.append("| %s | %d | %+.5f | %+.5f | %.2f / %.2f | %s | %s | %s | %.3f |" % (R8.law_of(a), s_, wa[0] - wu[0], wa[1] - wu[1], C.rec_of(x), C.rec_of(y),
+                                                                                f(g.get("ov_t0")), f(g.get("onset_t")), f(g.get("tov_max")), g.get("y_max") or 0.0))
+    return L
 
 
 def all_jobs_neg():
@@ -171,8 +221,9 @@ def run_chain(workers, only=None):
                 print("%s: not registered yet (FALSE_SET)" % part, flush=True)
                 return 1
             t0 = time.time()
-            C.run_pool(pool, C.tasks_of(jobs), part)
-            bad = R8.K.absolutes([j for j in jobs if j.design == "B"])
+            fresh = part in ("FRESH1", "FRESH2", "FALSE3")
+            C.run_pool(pool, [(j.fp, s_) for j in jobs for s_ in FRESH_SEEDS] if fresh else C.tasks_of(jobs), part)
+            bad = [] if fresh else R8.K.absolutes([j for j in jobs if j.design == "B"])
             lines = []
             if part == "CAL":
                 lines = read_cal(jobs)
@@ -188,6 +239,25 @@ def run_chain(workers, only=None):
             elif part in ("NEGF", "NEGG"):
                 cell = NEGF if part == "NEGF" else NEGG
                 lines, _ = R8.read_dom8(cell, [(R8.law_of(j), [j]) for j in jobs if j.design == "B"], [j for j in jobs if j.design != "B"], nf)
+            elif part == "EQ":
+                lines = []
+                for j in [x for x in jobs if x.design != "B"]:
+                    src = [x for x in jobs if x.design == "B"] if j.cell == R8.EDGE else pj["NEGF" if j.cell == NEGF else "NEGG"]
+                    bl = [(R8.law_of(x), [x]) for x in src if x.design == "B"]
+                    lines += R8.read_dom8(j.cell, bl, [j], nf)[0]
+            elif part == "RT50":
+                lines = ["\n### RT50: the no-queue and engine-queue arms in the delta 50 drain (CL-long), against the builds' unbiased rows at T = 2 and T = 0.4\n"]
+                rows = jobs[:2] + [unbiased("CL-long", key_, law) for key_ in (T2, T04) for law in LAW_KW]
+                lines += R8.gauge_rows8(rows)
+                lines += ["\n| row | seed | delivered | on time | recovery (s) |", "|---|---|---|---|---|"]
+                import confirm_read as CR
+                for j in rows:
+                    for s_, r in enumerate(C.recs(j)):
+                        w = CR.whole(r["series"], r["tau"])
+                        lines.append("| %s | %d | %.4f | %.4f | %.2f |" % (C.cell_label(j), s_, w[0], w[1], C.rec_of(r)))
+            elif fresh:
+                st = FALSE_SET["FALSE1"] if part == "FRESH1" else FALSE_SET["FALSE2"] if part == "FRESH2" else FALSE3_SET
+                lines = ["\n### %s (%s, delta %g, T = %g, dhat_bias %g, seeds %s)\n" % (part, st[0], DELTA[st[0]], st[1][1], st[2], FRESH_SEEDS)] + read_fresh(jobs, st)
             else:
                 cell, key, b = FALSE_SET[part]
                 lines = ["\n### %s (%s, delta %g, T = %g, dhat_bias %g)\n" % (part, cell, DELTA[cell], key[1], b)]

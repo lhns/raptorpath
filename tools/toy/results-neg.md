@@ -190,7 +190,7 @@ A stop ends the chain before the next part.
 - **False readings.**
   - In this toy, a multiplicative D̂ bias can only misread inside a flow-limited drain. Elsewhere D̂ is +∞.
   - In the registered T = 0.4 drain, no bias up to 0.6 makes any build cross: the span is 0.70 s and the onsets are about 2 s. Raising the bias in FALSE-c would never have worked.
-  - At δ = 0.05, T = 2, a bias of 0.183 gives a 7.5 s false clock. R8's ramp crosses 1, but **it sheds nothing**, since its cap stays above the head's age. The cost is exactly 0 for every build.
+  - At δ = 0.05, T = 2, a bias of 0.183 gives a 7.5 s false clock. R8's ramp crosses 1 but sheds no head at this bias, since its cap stays above the head's age; the difference is exactly 0 for every build at this bias. A larger bias (0.26–0.335) sheds before any onset, in every build alike (§15.15.4).
   - At δ = 50, T = 2, a bias of 0.108 makes every build shed most of the post-outage backlog within 40 ms: delivered −3 to −7 %. All of those units were late, and **on time rises by +0.17 to +0.30**, with recovery 3–6 s sooner.
   - So in these cells the earlier onsets of R7′ and R8 have no cost at δ = 0.05, and at δ = 50 they cost delivered share for a large on-time gain. Whether U scores that as a loss is not settled here (Q34).
 - **Open.**
@@ -364,3 +364,62 @@ Dominance (12.3), paired steady window, n = paired seeds:
 
 (FALSE2: 18 runs, 159 s wall at 10 workers)
 
+
+## Follow-up registration (after review; written and committed before the parts EQ, RT50, FRESH1, FRESH2 and FALSE3 run; §15.15.4)
+
+**Status of FALSE1 and FALSE2 above.**
+- The biases were found by the rule on the unbiased CAL traces of seeds 0–2, not by biased trial rows. Those traces are the unbiased side of each scored difference.
+- So the crossings on seeds 0–2 are witnesses by construction, and confirm only the rule's agreement with the simulator. Their "held" is withdrawn.
+- **Only FRESH1 and FRESH2 (seeds 3, 4, 5) may read held.**
+
+**The region where all three inequalities hold** (reading, duration, a shed at or after the onset) is **empty** for δ ∈ [0.022, 0.05] and T ∈ [0.4, 3]. This comes from the fluid scan `neg_region.py` and from the CAL traces (no b < 0.99, any build), so no such cell is registered.
+- The fluid scan's "cost before onset" column overstates at T ≤ 1.5, because it assumes the head sits at c. The traces give 0.705 at T = 0.4.
+- **What does cost** is reading plus cost before any onset, which every build pays alike: **FALSE3**.
+
+**Parts, seeds and predictions.**
+
+*FRESH1* (CL-long drain, δ = 0.05, T = 2, `dhat_bias` 0.183, seeds 3–5, each build with and without the bias).
+- **Witness:** `ov_t0` in [3.6, 3.8] s and `tov_max` in [7.3, 7.7] s at every biased seed. A miss voids the seed.
+- **R8:** `y_max` in [1.0, 1.6] and `onset_t` in [9.3, 9.9] s at every seed.
+- **R7′:** `y_max` in [0.5, 1.0). **B″:** `y_max` in [0.1, 0.3].
+- **Every build:** delivered, on time and recovery, biased minus unbiased, exactly 0.
+- **Falsifiers:** R8 not crossing at a seed (b₁ sat at seed 2's own b\*, so this can happen); R7′ or B″ crossing; any nonzero difference.
+
+*FRESH2* (CL-long drain, δ = 50, T = 2, `dhat_bias` 0.108, seeds 3–5).
+- **Witness:** `ov_t0` in [3.6, 3.8] s and `onset_t` in [3.65, 3.80] s.
+- **Every build crosses** (`y_max` > 1) at every seed.
+- **Fixed bounds:**
+  - delivered (bias − none) in [−0.10, −0.01];
+  - on time (bias − none) > 0;
+  - biased recovery ≤ unbiased + 0.1 s.
+- **Number ranges** (seeds 0–2's per-seed predictions, widened by their bands):
+
+| build | delivered | on time | recovery, biased |
+|---|---|---|---|
+| B″ | [−0.084, −0.019] | [+0.11, +0.38] | [0, 2.9] s |
+| R7′ | [−0.091, −0.043] | [+0.21, +0.38] | [0, 1.0] s |
+| R8 | [−0.093, −0.048] | [+0.21, +0.38] | [0, 1.0] s |
+
+*FALSE3* (CL-long drain, δ = 0.05, T = 2, `dhat_bias` 0.335 = the maximum over CAL seeds of the least bias at which the rule sheds a head: 0.335, 0.335, 0.26; seeds 3–5).
+- **Every build sheds before any onset:** delivered (bias − none) < 0 at every seed. The shed is the same in every build, so the delivered differences of B″, R7′ and R8 agree within ±0.0005 at each seed.
+- **On time:** (bias − none) ≥ 0.
+- **R8** crosses later, at about 10 s (`y_max` 1.19–1.22 on CAL seeds), and adds no shed (the region above is empty). **R7′ and B″** do not cross (`y_max` < 1).
+- **Size at the edge:** about −0.0003 delivered at CAL seeds 0–1 and −0.008 at seed 2. Reported, not banded.
+- **Falsifiers:** a zero or positive delivered difference at a seed; builds disagreeing beyond ±0.0005.
+
+*RT50* (CL-long, δ = 50, 3 seeds): the no-queue arm and the engine-queue arm, and the builds' unbiased rows at T = 0.4 (T = 2 is stored above).
+- **Predicted, from the stored 12-seed rows in results-confirm3e:**
+  - both arms: delivered 0.925 ± 0.003, on time 0.925 ± 0.003, recovery 0 s;
+  - the builds at T = 0.4: delivered 0.940 ± 0.003, on time equal to delivered within 0.003, recovery 0 s, all three builds identical (no onset).
+- **Words, read on these readouts:**
+  - at T = 2 the builds are **worse than the old design** on on time (−0.29) and recovery (+5.8 s), and better on delivered;
+  - at T = 0.4 they are **better** on delivered and on time, with recovery equal.
+- **Falsifier:** the arms outside the bands, or the opposite sign of either comparison.
+
+*EQ* (OV-long-e, -f and -g; the engine-queue arm, 3 seeds; the build rows of -f and -g are stored, and -e's are re-run).
+- **Predicted, every build:** **dominates**. The fluid shares and p50 gains are in §15.15.4's table.
+- **Premise:** the arm's steady p50 is 0.729 ± 0.03 s. If it falls outside, the p50 numbers are void and the words are still read.
+- **Falsifier:** a share below −bar (printed, ≈ 0.0096), or any other word.
+- **Bands:** ±0.002 on share and ±0.012 s on p50. results-r8's R8 share against this arm read 0.0021 outside its band, so out-of-band shares are expected to be possible.
+
+**Budget:** 9 + 15 + 18 + 18 + 18 runs, under 30 minutes.

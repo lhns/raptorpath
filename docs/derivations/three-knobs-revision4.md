@@ -3942,7 +3942,7 @@ Here λ = 10 000/s and N = 200 000 units.
 | δ = 0.05, T = 2 (**FALSE1**) | none | none | 0.178, 0.180, 0.183 | **b₁ = 0.183** |
 | δ = 50, T = 2 (**FALSE2**) | 0.108, 0.097, 0.107 | 0.108, 0.097, 0.107 | 0.078, 0.097, 0.107 | **b₂ = 0.108** (every build crosses at every seed) |
 
-**FALSE1 (δ = 0.05, T = 2, b = 0.183): a false onset that costs nothing.**
+**FALSE1 (δ = 0.05, T = 2, b = 0.183): a false onset with no shed at this bias (the cost inequality does not hold; a larger bias sheds before any onset, §15.15.4).**
 - R8's y crosses 1 at every seed: y_max 1.26 / 1.28 / 1.29, with the onset at about 9.61–9.64 s (t_ov ≈ 5.95 s, against R + t₁/2 ≈ 5.9 s).
 - Neither of the other builds crosses: R7′'s y_max is 0.63–0.65 and B″'s is 0.19.
 - No build sheds a head: the cost inequality never holds, E = 0.
@@ -3973,3 +3973,67 @@ Here λ = 10 000/s and N = 200 000 units.
 - at FALSE2:
   - a build not crossing;
   - a shed outside the bounds in results-neg.md.
+
+#### 15.15.4 After review: how b\* was found, fresh seeds, the region where all three inequalities hold, and the old design in the δ = 50 drain (2026-12-01; registered before the parts EQ, RT50, FRESH1, FRESH2 and FALSE3 run)
+
+**How the least crossing bias was found.**
+- It came from the formula on the unbiased trace, not from biased trial rows.
+- `confirm_neg.b_star` evaluates `episode_y` on each CAL seed's unbiased `xraw_series`, at b = 0.001, 0.002, …. It returns the first b at which the build's own y reaches 1 inside an episode.
+- No biased row of any drain was run before the registration (78673ec4). The only biased simulation before it was the unit test's: δ = 50, T = 0.4, b = 0.25, a 50 000-unit cell, seed 0. It was not read for the choice.
+- **Consequence.** On seeds 0–2 the registered crossings are witnesses by construction: the rule was tuned on those very traces, and the biased run equals the unbiased one until the first shed. So FALSE1 and FALSE2 on seeds 0–2 confirm only that the rule computes what the simulator does. **Only rows on fresh seeds may read "held."**
+
+**Fresh seeds (FRESH1, FRESH2).**
+- FALSE1's and FALSE2's registered biases (0.183 and 0.108) are re-run unchanged on seeds **3, 4, 5**, which neither CAL nor any scored row used. Each build runs with and without the bias.
+- Because b₁ and b₂ are the maxima of the per-seed b\* on seeds 0–2, a fresh seed can need more. A miss there is a real miss.
+
+**The region where all three inequalities hold** (reading, duration, cost at or after the onset), for δ ∈ [0.022, 0.05] and T ∈ [0.4, 3], in the CL-long drain.
+- **Fluid model.** The drain is described by:
+  - x_raw = 0.83;
+  - the head's age a(t) = a_s − s·t, with s = 0.203 and a_s = min(1.5 s, c);
+  - the span F = a_s/s;
+  - ô = 0.073 s and R = 0.082 s.
+- For each build and each b ∈ (0.18, 0.995) it asks whether some t ≤ F has y(t) ≥ 1 and a(t) ≥ w(t). Using the unbiased a(t) after any earlier shed makes this an upper bound on a, so it can only overstate the region.
+- **The region is empty for every build, every δ in the range and every T** (δ = 0.022, 0.03, 0.04, 0.05; T = 0.4, 0.7, 1, 1.5, 2, 3).
+- **Why.** Past the onset w = (c/x̄)/y, and y reaches 1 only at t ≥ τ_L. By then the head has aged down by s·τ_L. Taking R8's ramp:
+
+```text
+   a ≥ w past the onset  ⇒  x̄·y(t)·(1 − t/F) ≥ c/a_s ≥ 1 ;  y(t) ≈ (t − R)/(τ − R)  ⇒  max over t of y(1 − t/F) ≈ F/(4τ)  ⇒  F ≳ 4τ/x̄
+```
+
+- Every onset in this range is too long against F:
+  - R8's onset at δ ≤ 0.05 is τ ≥ 5.9 s at T = 2, against F ≈ 7.4 s.
+  - For c < 1.5 s both F and τ scale with c, with F/τ ≈ 2.5·δ·ln(1 + c/(x̄ô)) ≤ 0.4 at δ = 0.05.
+  - A larger x̄ does not help: it lengthens τ (through ln(1 + c/(x̄ô)) and c + x̄ô) in proportion.
+- **The traces agree.** On the CAL traces (δ = 0.05, T = 0.4 and T = 2, seeds 0–2), no b < 0.99 gives a shed at or after an onset, for any build.
+- **So no cell in δ ∈ [0.022, 0.05] has all three.** That is the result for this question, and no three-inequality cell is registered.
+
+**What does cost: reading and cost without the onset.**
+- Before any onset the cap is c⁺/x̄. A bias large enough that x̄ > c⁺/a sheds the drain's oldest heads at the start of the episode. It does so in every build alike, because y plays no part before the onset.
+- On the CAL traces the least such bias is:
+  - **0.335, 0.335, 0.26** at δ = 0.05, T = 2 (the head is 1.50–1.53 s old against c⁺ = 1.92 s);
+  - 0.705 at T = 0.4.
+- **So a false reading does have a cost in this drain.** At a mid δ it is paid by every build equally, B″ included. It is not paid by the earlier onsets of R7′ and R8.
+- **This is cell FALSE3:** δ = 0.05, T = 2, **b₃ = 0.335**, the maximum over the CAL seeds. It is scored on the fresh seeds 3–5.
+
+**The δ = 50 drain under a correct reading (RT50).**
+- At T = 2 every build keeps the 1.5 s post-outage backlog, because no overload is read.
+- The no-queue arm (today's Realtime, hand-off-gated) has no queue, so the outage's units are never queued behind it.
+- The stored rows (results-confirm3e, CL-long, 12 seeds) predict:
+  - the no-queue arm and the engine-queue arm alike: delivered 0.925, on time 0.925, recovery 0 s;
+  - the builds at T = 2: 0.999 / 0.638 / 5.7–6.0 s;
+  - B at T = 0.4: 0.940 / 0.940 / 0 s.
+- **So at T = 2 the builds are worse than the old design in this drain** (on time −0.29, recovery 5.8 s later) and better only on delivered (+0.074). At T = 0.4 they are better on both delivered and on time.
+- Both arms are run fresh, beside the builds' unbiased rows at T = 2 (stored) and T = 0.4 (run now).
+
+**The engine-queue arm below the edge (EQ).**
+- OV-long-e, -f and -g did not carry the engine-queue arm. It is run now, 3 seeds each, beside the build rows: the stored -f and -g rows, and -e's re-run (it was in results-r8's store, which is gone).
+- **Fluid prediction:** the builds' share against it is B″'s measured −0.0067 at δ = 0.05 plus the descent difference (§15.13.4); the p50 gain is p_eq − (ô + w(t\*)), with p_eq = 0.729 s (results-r8, δ = 0.05) as a premise.
+
+| δ | share B″ / R7′ / R8 | p50 gain B″ / R7′ / R8 (s) | word, every build |
+|---|---|---|---|
+| 0.022 | −0.0053 / −0.0064 / −0.0071 | +0.395 / +0.465 / +0.550 | dominates |
+| 0.015 | −0.0041 / −0.0057 / −0.0068 | +0.395 / +0.395 / +0.510 | dominates |
+| 0.01 | −0.0027 / −0.0047 / −0.0062 | +0.395 / +0.395 / +0.448 | dominates |
+
+- So below the edge the builds lose to the hand-off-gated engine but are predicted to beat the shipped engine-queue arm.
+- If the gate does not become the default, the engine-queue arm is the design the three knobs must beat. Against it, the sustained band would then be closed on the fluid model at every δ.
