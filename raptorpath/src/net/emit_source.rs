@@ -358,7 +358,7 @@ pub(crate) fn place_first_send_best(
     let source_path = if hg.on() {
         sched.best_source_path_among(&|id| open.contains(&id)).unwrap_or(0)
     } else {
-        super::select_source_path(sched)
+        select_source_path(sched)
     };
     if hg.on() {
         hg.note_first_send_live(source_path);
