@@ -962,6 +962,9 @@ The scorer's delay quantiles are over the whole run, and `beta_max` is over ever
 - Stop rules are §3's and Amendment 1's:
   - `fs_over` > 0 on any G row is a stop (the gate leaked);
   - `gate=on` missing on a G row is a harness or build fault: the row is `VOID-WITNESS` and replaced first (§17.1); it is a stop only if the replacement lacks `gate=on` too.
+- **Which gate-off rows are stops (fixed 2026-12-01 before any scored row, from the harness review).** A slot whose final row, after its one replacement, lacks `gate=on` is a stop, whatever voided the first row and whether or not the final row finished. A never-replaced gate-off row that did not finish takes plan 41d's worst-rank rule and is reported beside the label; it can only push toward FAIL.
+- **Labels of record come from a host re-score** of the saved run directory with the corrected scorer (`harness69` `1c225470`, `s69_score.py`). The VM runs the rehearsed tools (`5479dac8`); its own `score.txt` is reported beside the re-score. When no stop case occurred, the two must agree exactly on verdict and p; a difference is a finding.
+- **Run directories:** every launch uses a fresh `LD_ROOT` and `LD_SHM` (checked absent before launch), because stage directories are not cleared and their markers feed the label.
 - **A stop is a label, not a halt** (as in plan 68, which ran 36 of 36 rows with `stops=20`, §8). The stage runs its whole table, and its registered test (G1, G2) or report (69b) is computed and printed. A stop withholds PASS and never masks a FAIL; the ledger records the stop count and rows. Only the stop check's own stop code counts as a stop; any other failure of that check is a harness fault. (Added 2026-12-01 before any row, from the harness review: the drafted harness halted the stage, a rule §3 does not register.)
 
 ### 17.5 Decision rule
