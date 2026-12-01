@@ -112,7 +112,7 @@ gantt
     Evicting-seat m̄ registration :rate_evict_registration, 2026-11-16, 2026-11-17
     Evicting-seat test suites and binary :rate_evict_epre, 2026-11-18, 2026-11-18
     Repair test with droppable late data :rate_evict_session, 2026-11-19, 2026-11-19
-    Two repair-test readings explained :active, rate_k4_input_checks, 2026-11-19, 2026-12-01
+    Two repair-test readings explained :rate_k4_input_checks, 2026-11-19, 2026-12-01
     Is spare's cwnd enforced? :rate_spare_cwnd, 2026-11-16, 2026-11-19
     c8 repair budget re-copies :rate_c8_frontier_recopy, 2026-11-19, 2026-11-19
     Too much repair sent - verdict :active, rate_overprovision_verdict, 2026-11-19, 2026-12-01
@@ -162,7 +162,7 @@ gantt
     Engine path for dispersion :store_s42_engine_path, 2026-11-10, 2026-11-10
     Oracle store law, closed loop :store_engine_form, 2026-11-10, 2026-11-10
     Oracle store law re-tuned :store_s43b_retuned, 2026-11-10, 2026-11-10
-    What enforces the latency setting :active, store_w1_who_limits, 2026-11-12, 2026-12-01
+    What enforces the latency setting :store_w1_who_limits, 2026-11-12, 2026-12-01
     Store-budget test design :store_s54_budget, 2026-11-13, 2026-11-13
     Deriving the in-flight data limit :active, store_law_derivation, 2026-11-14, 2026-12-01
     Store-pool sweep :store_s56_sweep, 2026-11-14, 2026-11-14
@@ -201,7 +201,7 @@ gantt
     Wire-clocked placement base :place_s38_wire, 2026-11-10, 2026-11-10
     Wire price, iteration once :place_s41_iteration, 2026-11-10, 2026-11-10
     Paths priced by measured network delay :place_wire_price, 2026-11-10, 2026-11-12
-    One record per path - design :active, place_per_leg_state, 2026-11-12, 2026-12-01
+    One record per path - design :place_per_leg_state, 2026-11-12, 2026-12-01
     Path measurements moved into one record :active, place_per_leg_relocate, 2026-11-16, 2026-12-01
     Sub-max quantile rate anchor :crit, place_submax_anchor, 2026-07-12, 2026-07-27
     Path event after promotion :place_path_event, 2026-11-10, 2026-11-10
@@ -297,13 +297,13 @@ gantt
     Verification of the new main :meas_v4_verification, 2026-10-04, 2026-10-05
     Statistical merge check :meas_guard_41c, 2026-11-10, 2026-11-11
     Harness on main, rehearsal mode :meas_harness_consolidation, 2026-11-12, 2026-11-12
-    Merge check misreads start and end :active, meas_defect_rtp_floor, 2026-11-13, 2026-12-01
+    Merge check misreads start and end :meas_defect_rtp_floor, 2026-11-13, 2026-12-01
     Guard clause dry run :meas_guard_clause_dry, 2026-11-13, 2026-11-13
     Dial-pin fix suites, binary identity :meas_s58_session, 2026-11-14, 2026-11-14
     Merge guard v2 accepted :meas_guard_v2, 2026-11-13, 2026-11-13
     Finish-time check uses the wrong delay :active, meas_defect_eta_witness, 2026-09-09, 2026-12-01
     Two-path baseline runs sometimes collap… :active, meas_defect_c8_bimodal, 2026-09-09, 2026-12-01
-    Delay readout prints whole milliseconds :active, meas_defect_diag_rtp_ms, 2026-09-27, 2026-12-01
+    Delay readout prints whole milliseconds :meas_defect_diag_rtp_ms, 2026-09-27, 2026-12-01
     Guard v2 implementation :meas_guard_v2_impl, 2026-11-13, 2026-11-13
     Off-Bulk benchmark design :meas_s51_design, 2026-11-13, 2026-11-13
     Off-Bulk sweep harness and scorer :meas_s51_harness, 2026-11-16, 2026-11-17
@@ -339,7 +339,7 @@ gantt
     Wasm mode-switch audit :model_wasm_audit, 2026-11-13, 2026-11-14
     T_cut give-up law pinned :model_defect_tcut, 2026-11-13, 2026-11-14
     Wasm dead second machine :model_defect_dead_machine, 2026-11-13, 2026-11-14
-    Three planned checks never ran :active, model_bound_tests_unrun, 2026-11-13, 2026-12-01
+    Three planned checks never ran :model_bound_tests_unrun, 2026-11-13, 2026-12-01
     Audit of every formula :model_law_ledger, 2026-11-13, 2026-11-13
     Owner calls on wasm audit :model_user_wasm_calls, 2026-11-14, 2026-11-14
     Model give-up law :model_giveup_law, 2026-11-14, 2026-11-14
