@@ -4420,3 +4420,108 @@ The median form is the only one that flips the sign.
 - The outage's backlog is kept at whatever size T allows.
 - Under U_N each of its units costs more delay than its delivery is worth, from about δ = 0.04 (T = 2) or 0.06 (T = 0.4) upward. That estimate is from seed 30, not tested here.
 - Whether U_N is the objective, and whether a drain rule like 15.16.9 is wanted, is left open.
+
+#### 15.16.11 Second review round: what aba37f12 held, the properties a run score must have, where requirements 1 and 2 come from, and receivers matched (2026-12-01; registration in part (d), written before any run of seeds 50–52)
+
+**(a) What the registration commit aba37f12 contained.** Checked with `git show aba37f12`.
+- It already held the steady-corrected reading `ΔU*_N = ΔU_N + δ·Δm_ss` (§15.16.7).
+- It held the reading rule that the word is read on ΔU\*_N, and every band in §15.16.8, the witness bands included: x̂ peak in [0.85, 1.05], `ov_frac` ≤ 0.002, `tov_max` ≤ 0.05 s, `y_max` < 1, no onset, `w_min_over_c` ≥ 0.99.
+- No band or reading in §15.16.10 was added after the run.
+- **What ΔU\*_N assumes.** It removes the receiver's steady offset as if the order hold cost the same during the drain as in the steady state. Part (d) tests that assumption by matching receivers instead of subtracting.
+
+**(b) The properties a run score must have, checked before any verdict is quoted.**
+
+| property | U_N (§15.16.7) | §7.4 p95 form, delivered units only | §7.4 p95 form, lost units at T |
+|---|---|---|---|
+| P1: dropping a delivered unit never raises the score | **holds**, strictly: −1/n_T − δ·ln(T/d)/N < 0 | **fails**: dropping tail units lowers p95 | holds, weakly: the dropped unit moves to T, so p95 can only rise |
+| P2: non-increasing in each unit's delay | holds, strictly below T | holds, weakly: flat except at the quantile | holds, weakly: flat except at the quantile |
+| P3: every unit's delay counts | holds: each unit enters with weight 1/N | **fails**: only the 95th-percentile unit moves the score | **fails**: the same |
+| P4: continuous in δ | holds: linear | holds: linear | holds: linear |
+| P5: no jump as the lost share crosses about 5 % | holds: each lost unit adds δ·ln(T/d)/N and 1/n_T | holds: losses enter only through ln g | **fails**: once losses exceed 5 %, p95 jumps to T, a step of δ·ln(T/p95) |
+| P6: sees an outage that touches under 5 % of units | holds | **fails**: the tail beyond p95 is invisible | **fails**: the same |
+| P7: a unit's delay charge is continuous at d = T | holds (only the throughput term steps, by 1/n_T: L1's definition of T) | delay term undefined beyond T | holds |
+| P8: T = ∞ prices a lost unit infinitely (requirement 1) | holds: ln ∞ | **fails**: losses only through ln g | holds only if losses exceed 5 % |
+| P9: an outage's effect scales with run length as the outage's share | holds (1/N); a steady offset does not shrink, so it is read separately | holds only while the outage's share is above 5 % | the same |
+
+- **The §7.4 p95 form with lost units charged at T reads the builds BETTER than the old design.**
+  - Seed 30: +15.5 at T = 2 and +0.02 at T = 0.4.
+  - Seeds 40–42: +16.6 / +16.7 / +15.5 at T = 2, and +0.02 at T = 0.4.
+  - The reason is P5. The old design loses 7.5 % of units, more than 5 %, so its p95 is T itself. The builds lose 0.14 % at T = 2, so their p95 is 1.47 s.
+  - At T = 0.4 both lose more than 5 % (5.9 % against 7.5 %), so both p95 equal T, and the score reduces to the throughput term.
+- **So "worse" holds for the mean-type scores** (U_N, the per-unit mean of ln d, ln of the mean) **and fails for the quantile score**.
+- That quantile score fails P3, P5 and P6, and its sign here comes from the old design's loss crossing the 5 % point. The delivered-units p95 form reads "worse" (−263 / −163) but fails P1.
+- No score here meets every property; U_N meets all but the 1/n_T step of P7, which is the definition of T. That is a reason to prefer U_N, not proof that U_N is the owner's objective.
+
+**(c) Where requirements 1 and 2 come from.**
+- **The numbered list was never written into the repository.** §1 ("What the requirements force") cites requirements 1–5 by number from the start, in its first draft 2c8ced19 ("Requirement 1, read with "τ small at zero headroom", restricts τ's form…"). The list came from the brief for Revision 4, which is not in the repository.
+- **The commit message of 2c8ced19** states what the draft meant by 1 and 2: "Inert at T = inf by arithmetic, identical to Revision 3 wherever hand-over rate <= held capacity (CL-long)."
+- **What the repository has for requirement 1 (inert at T = ∞):**
+  - three-knobs.md, the owner's proposal (2026-11-23, written up by the derivation's author and labelled "Proposal (owner, 2026-11-23)"): "T = ∞ means "never give up" (today's ρ = 1), reached as a limit and not handled as a special case."
+  - three-knobs.md §2.10, the design's own table: L1 "at T = ∞: never true, so nothing is dropped".
+  - three-knobs.md §4, the design's named points: Bulk "T = ∞ … none (bit-identical, P1)".
+  - None of the verbatim owner quotes listed in three-knobs.md mentions T = ∞ or overload. So requirement 1 rests on the owner's "never give up" as written up in the proposal, and on the design's Bulk bit-identity.
+- **What the repository has for requirement 2 (identity at headroom, "τ small at zero headroom"):**
+  - Only the design's own argument, in §1 of this file: "An outage must not read as overload. … At T = 0.4 it would lose the λ·(T − R) ≈ 3 850 units that currently survive, about 1.9 points of CL-long's 94.1 %, which is the order of the leads CL-long's PASS rests on. At T = 2 it would lose the whole 15 000-unit backlog."
+  - three-knobs.md §13.2: "At no overload the head is sent at age ≈ 0 and nothing expires either."
+  - No owner statement or ADR states it. So requirement 2 is the design's own choice, argued on the delivered and on-time readouts, and those are the readouts §15.16 found are not U.
+  - It holds no ADR status, so it can be revisited without superseding an accepted decision.
+
+**(d) Registration: receivers matched.** The arms differ in two parts:
+- the sender law;
+- the receiver's order hold: the builds use `RH` with H = 0, today's Realtime uses `R0e` with H = ∞ (§15.16.6 item 6).
+
+Until both arms have the same receiver, the loss is not attributed to the sender.
+
+**Cells.**
+- The four cells: CL-long at δ = 50 and `CL-long-20` at δ = 20, at T = 2 and T = 0.4.
+- Builds B″, R7′ and R8, against the no-queue arm.
+- Two pairings, each with the same receiver on both sides:
+
+| pairing | receiver on both sides |
+|---|---|
+| **RH0** | `recv = "RH"`, `Hk = 0`: the old arm gets the builds' receiver |
+| **R0e** | `recv = "R0e"`, `Hk = ∞`, `r0e_max = 500` (the old arm's own value): the builds get the old arm's receiver |
+
+- Only these three receiver fields change. Every sender field stays as registered.
+- Seeds **50, 51, 52**, which no part has used. 2 δ × 2 receivers × (6 build rows + 1 arm) × 3 seeds = 84 runs.
+- Runner: `tools/toy/q34m_score.py --part MATCH` in `toyneg:py311` on the Docker host.
+
+**Calibration, read before these bands were written (CAL; seed 30, already seen; not scored; results-q34.md).**
+- With receivers matched, the steady offset is gone: |Δm_ss| ≤ 0.001 in every row. That confirms the receiver as its cause.
+- Seed-30 values:
+
+| cell | ΔU_N, RH0 | ΔU_N, R0e | p95 form (lost at T), RH0 / R0e |
+|---|---|---|---|
+| δ 50, T 2 | −91.20 | −78.24 | +15.46 / +18.86 |
+| δ 50, T 0.4 | −13.88 | −14.11 | +0.017 / +0.013 |
+| δ 20, T 2 | −36.60 | −29.66 | +6.18 / +8.32 |
+| δ 20, T 0.4 | −5.54 | −5.49 | +0.017 / +0.014 |
+
+- With the in-order receiver at T = 2, the builds deliver 0.9942 instead of 0.9988: units held behind holes miss T.
+
+**Predictions.** The bands are the seed-30 value widened by the seed spread seen on seeds 30 and 40–42 (±3 at T = 2, δ 50; ±0.7 at T = 0.4, δ 50; scaled by δ).
+
+| cell | ΔU_N band, RH0 | ΔU_N band, R0e | word, ΔU_N | p95 form band, RH0 / R0e | word, p95 form |
+|---|---|---|---|---|---|
+| δ 50, T 2 | [−94.5, −87.5] | [−82, −74.5] | worse | [+14, +17.5] / [+17, +21] | better |
+| δ 50, T 0.4 | [−14.6, −13.2] | [−14.9, −13.3] | worse | [+0.010, +0.020] / [+0.008, +0.020] | better |
+| δ 20, T 2 | [−37.9, −35.3] | [−31.2, −28.2] | worse | [+5.5, +7.0] / [+7.4, +9.2] | better |
+| δ 20, T 0.4 | [−5.9, −5.2] | [−5.85, −5.15] | worse | [+0.010, +0.020] / [+0.008, +0.020] | better |
+
+- **Steady offset:** |Δm_ss| ≤ 0.005 in both windows, every row.
+- **The builds:** identical in every number at every seed.
+- **Witness, every build row:**
+  - `onset_t` is none, `y_max` < 1, `n_cap_lt_c` = 0 and `w_min_over_c` ≥ 0.99;
+  - the x̂ peak is in [0.78, 1.0];
+  - dequeue expiries are 0 at T = 2.
+
+**Falsifiers.**
+1. A ΔU_N word other than "worse" in either pairing.
+2. A band miss, reported with the word standing.
+3. |Δm_ss| > 0.005.
+4. The builds differing.
+5. A witness showing an onset, or `w_min_over_c` < 0.99. That voids the row as evidence that the wait limit does not act.
+
+**What the outcome attributes.**
+- If the RH0 pairing reads "worse" with the witness clean, the loss is in the sender. Given the witness, it is not anything the wait limit does: it is the sender keeping the outage's backlog for as long as T allows (L1 and §13.2's `a + R ≥ T`), with no rule that prices that backlog.
+- If R0e also reads "worse", the order hold is not what makes the builds lose.
