@@ -120,6 +120,7 @@ const ALLOWLIST: &[(&str, &str)] = &[
     ("scheduler/path.rs::PathState::sender_truth_release_batch", "D: refuted release law kept for the negative result (doc: no production call site); nothing calls this batch form, the bounding test uses sender_truth_release_delta (net/tests.rs:4138)"),
     ("sim.rs::LinkCfg::default_40m", "T: sim-harness constructor for tests/sim_support/mod.rs:157 (the sim feature is test-only)"),
     ("sim.rs::SimNet::install", "T: sim-harness entry for tests/sim_support/mod.rs:158 (the sim feature is test-only)"),
+    ("sim.rs::SimNet::set_server_link", "T: sim-harness per-path link for tests/sim_support/mod.rs:222 (the sim feature is test-only)"),
     ("sim.rs::SimNet::trace", "T: sim-harness readout for tests/sim_support/mod.rs:187 (the sim feature is test-only)"),
     ("task_obs.rs::RxProbe::counters", "T: readout for task_obs.rs:1601-1605"),
     ("transport/io_owner.rs::first_identity_violation", "T: lock-order witness for tests/lock_order_loopback.rs:65"),
