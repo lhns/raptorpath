@@ -317,30 +317,45 @@ fn test_corrupt_framed(framed: bytes::Bytes) -> bytes::Bytes {
     bytes::Bytes::from(bad)
 }
 
-/// Feed one framed packet to the encoder, place it on the wire, account for
-/// it, and emit the proactive repair its taper budget owes.
-#[allow(clippy::too_many_arguments)]
-/// The placement of one first send and its witness staging (the hand-off gate's
-/// candidate step, one function so a host test can call it).
-pub(crate) fn place_first_send(
-    hg: &mut super::hoff_gate::HandoffGate,
-    sched: &crate::scheduler::Scheduler,
-    reliable: bool,
-) -> u32 {
-    // With the gate on, the candidates are the paths the site's own decision admitted
-    // (`check` before the read): one decision pays for one send, no second read.
+/// The hand-off gate's candidate step for one first send: with the gate on, the
+/// paths the site's own decision admitted (`check` before the read), so one
+/// decision pays for one send and there is no second read. Takes no retention bit;
+/// the caller's one `reliable` branch picks the placement law.
+fn first_send_open(hg: &super::hoff_gate::HandoffGate) -> Vec<u32> {
     let open = if hg.on() { hg.granted() } else { Vec::new() };
     debug_assert!(
         !hg.on() || hg.bypass().is_some() || !hg.has_views() || !open.is_empty(),
         "an untagged first send reached placement with no admitted path"
     );
-    let source_path = if reliable {
-        if hg.on() {
-            sched.place_symbol_among(false, &[], &|id| open.contains(&id)).unwrap_or(0)
-        } else {
-            sched.place_symbol(false, &[]).unwrap_or(0)
-        }
-    } else if hg.on() {
+    open
+}
+
+/// Placement of one first send by the per-symbol law (the reliable arm), and its
+/// witness staging.
+pub(crate) fn place_first_send_symbol(
+    hg: &mut super::hoff_gate::HandoffGate,
+    sched: &crate::scheduler::Scheduler,
+) -> u32 {
+    let open = first_send_open(hg);
+    let source_path = if hg.on() {
+        sched.place_symbol_among(false, &[], &|id| open.contains(&id)).unwrap_or(0)
+    } else {
+        sched.place_symbol(false, &[]).unwrap_or(0)
+    };
+    if hg.on() {
+        hg.note_first_send_live(source_path);
+    }
+    source_path
+}
+
+/// Placement of one first send on the single best path (the non-reliable arm),
+/// and its witness staging.
+pub(crate) fn place_first_send_best(
+    hg: &mut super::hoff_gate::HandoffGate,
+    sched: &crate::scheduler::Scheduler,
+) -> u32 {
+    let open = first_send_open(hg);
+    let source_path = if hg.on() {
         sched.best_source_path_among(&|id| open.contains(&id)).unwrap_or(0)
     } else {
         super::select_source_path(sched)
@@ -351,6 +366,9 @@ pub(crate) fn place_first_send(
     source_path
 }
 
+/// Feed one framed packet to the encoder, place it on the wire, account for
+/// it, and emit the proactive repair its taper budget owes.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_source(
     framed: bytes::Bytes,
     st: &mut SenderState,
@@ -394,7 +412,11 @@ pub(crate) fn emit_source(
     //
     // Hand-off gate (paper §6.8): a first send goes to a path with room
     // (B_i < β_i), through the same placement law restricted to those paths.
-    let source_path = place_first_send(&mut *ctx.hg, &*ctx.scheduler, pol.reliable);
+    let source_path = if pol.reliable {
+        place_first_send_symbol(&mut *ctx.hg, &*ctx.scheduler)
+    } else {
+        place_first_send_best(&mut *ctx.hg, &*ctx.scheduler)
+    };
     st.last_source_path = source_path;
     // ── `[ETA]`: stamp the sender's own prediction ───────────────────────
     // `E_picked` is `E_i` (`Scheduler::place_e`) of the path the placement

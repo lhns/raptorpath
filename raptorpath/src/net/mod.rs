@@ -3185,9 +3185,13 @@ async fn run_window_sender(
         // The intake's emission. Arm off: here, as ever. Armed (paper §6.8): each turn
         // stages control first, then resends, then first sends, so the packet waits
         // for the resend phase below (`deferred_intake`).
-        macro_rules! emit_intake {
-            ($packet:expr) => {
-        if let Some(packet) = $packet {
+        // Two passes over the phases: arm off emits in pass 0 (before the gap phase), armed
+        // emits in pass 1 (after it). One copy of the emission and its burst, so the
+        // store-headroom check stays one reader in this body.
+        let mut deferred_intake = packet;
+        for late in [false, true] {
+        if late == hg.on() {
+        if let Some(packet) = deferred_intake.take() {
             txp.sec(TxSec::Emit);
             if hg.on() {
                 // The packet read from the intake is a first send waiting: a closed path refuses it.
@@ -3342,15 +3346,8 @@ async fn run_window_sender(
                 // [EMIT-BURST-END]
             }
         }
-            };
         }
-        let mut deferred_intake = None;
-        if hg.on() {
-            deferred_intake = packet;
-        } else {
-            emit_intake!(packet);
-        }
-
+        if !late {
         txp.sec(TxSec::Nbud);
         // Process gap reports → retransmit exact source symbols + repair margin.
         // Congestion backoff + ADR-0050 budget state is refreshed at
@@ -3642,8 +3639,7 @@ async fn run_window_sender(
             nack_repairs_this_period: &mut nack_repairs_this_period,
             mp_evid_max: &mut mp_evid_max,
         });
-        if hg.on() {
-            emit_intake!(deferred_intake.take());
+        }
         }
         txp.sec(TxSec::AckAdv);
         // Advance encoder window based on receiver ACKs (v9: the peer's
