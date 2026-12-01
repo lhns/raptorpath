@@ -4551,3 +4551,71 @@ Until both arms have the same receiver, the loss is not attributed to the sender
   - At T = 2 the in-order receiver makes the builds lose less: −77 against −92 at δ 50. In the build it costs units held behind holes past T, and those units are charged T rather than their late delay.
 - §15.16.7's ΔU\*_N at δ 50, T 2 (seeds 40–42: −89.2 / −89.0 / −91.8) agrees with the RH0 pairing to within the seed spread. So, on this drain, subtracting the steady offset was a good stand-in for the RH0 pairing; it says nothing about the R0e pairing.
 - **The quantile score reads the opposite way** in every cell and both pairings. As §15.16.11 (b) says, that sign comes from the old design's 7.5 % loss crossing the 5 % point (P5), not from the delays.
+
+### 15.17 One wait law across the overload edge (roadmap node `model-fix-drain-backlog`; toy only; 2026-12-01)
+
+**Decision this section works under (coordinator, with Fable).** U_N does not become the paper's objective, and §7.4 stays as it is. The finding of §15.16 is that the wait law applies its own δ trade only above x̂ = 1. This section makes that trade apply on both sides of x̂ = 1.
+
+#### 15.17.1 Two facts, checked and quoted
+
+**1. §2 derives the wait limit as a mean-type trade:** δ·Δd/d is charged per unit, summed over the units that benefit, against one unit's share of the horizon's units. Quoted from §2:
+- "**Refund.** … The drop makes every unit sent during the persistence 1/μ̂ younger, so ΔU = +δ·(1/μ̂)/d₀."
+- "**Loss.** One unit leaves the throughput term. That term is averaged over the horizon the forecast speaks for, N = μ̂·t_h units, so ΔU = −1/(μ̂·t_h)."
+
+§13.2 keeps the same shape in flow form: "expected throughput cost per second = h · λ·(c/x − w) / μ …; delay gain per second = δ · (c/x − w) / d₁ … (relative delay, linearised at the status quo d₁, as §2 charges against d₀)".
+
+So the law's own trade is a per-unit mean of relative delay against a per-unit share. No quantile appears anywhere in its derivation.
+
+**2. The VM guard's delay clause in clause set v2, `inorder_delay_mean`, is an arithmetic mean.** It is the mean of the client's per-tick in-order delay samples, in ms.
+- `tools/l1/threadp1_parse.py`, `inorder_delay_stats`: `return {"mean": sum(d) / len(d), "p95": d[...], "n": len(d)}`.
+- `tools/l1/place38_parse.py` (status 41d): `row["inorder_mean"] = st["mean"] * 1e3`, and `row["inorder_p95"] = …  # reported only: quantised at the 250 ms tick, never scored`.
+- `docs/derivations/guard-clause-dry.md`: "the one-sided clause `inorder_delay_mean` (B mean, higher is worse, ms …) … B p95 never scored".
+
+So the engine guard scores the mean and never the p95. It is a mean of delay in ms, not of ln d, and it is sampled per 250 ms tick, not per unit.
+
+#### 15.17.2 Registration: a fixed-δ sweep of the drain across the break-even (written before any run of these seeds)
+
+**Cells.**
+- CL-long's drain (link, load and outage unchanged) at δ ∈ {0.02, 0.05, 0.1, 0.2, 0.5, 2}, each a cell of its own (`CL-long-d<δ>`), at T = 2 and T = 0.4.
+- Builds B″, R7′ and R8, against the no-queue arm.
+- Receivers matched as RH0: the arm uses the builds' receiver, `RH` with H = 0.
+- Seeds **60, 61, 62** (unused).
+- In all: 6 δ × 7 rows × 3 seeds = 126 runs, by `tools/toy/q34s_score.py` in `toyneg:py311` on the Docker host.
+
+**Score.**
+- ΔU_N (§15.16.7) per seed, build minus arm. It is the mean-type score, the shape of the law's own trade (15.17.1).
+- §7.4's p95 form with losses charged at T, reported beside it.
+- Witness per build row: `onset_t`, `y_max`, `w_min_over_c` and the x̂ peak.
+
+**Prediction.**
+- It comes from the seed-30 calibration of §15.16.11, receivers RH0. There ΔU_N = thr − δ·D, with:
+
+| T | thr | D | δ = 50 point | δ = 20 point |
+|---|---|---|---|---|
+| 2 | +0.0764 | 1.826 | −91.20 | −36.60 |
+| 0.4 | +0.0172 | 0.278 | −13.88 | −5.54 |
+
+- Assumption: thr and D do not depend on δ.
+- **Break-even of the whole run:** δ\* = thr/D = **0.042 at T = 2** and **0.062 at T = 0.4**.
+  - This is lower than the per-head break-even of the proposal (§15.16.9: 0.068 and 0.12). The whole-run figure averages over the backlog, while the per-head figure is the bar for shedding one head.
+
+| δ | ΔU_N predicted, T = 2 | word | ΔU_N predicted, T = 0.4 | word |
+|---|---|---|---|---|
+| 0.02 | +0.040 | better | +0.0116 | better |
+| 0.05 | −0.015 | worse | +0.0033 | better (thin) |
+| 0.1 | −0.106 | worse | −0.0106 | worse |
+| 0.2 | −0.289 | worse | −0.038 | worse |
+| 0.5 | −0.84 | worse | −0.122 | worse |
+| 2 | −3.58 | worse | −0.54 | worse |
+
+- **Band** for each value: ±(0.003 + 0.08·δ·D). The 0.08 covers the seed spread (±2 %) and an unknown δ-dependence of the repair rate.
+- **The registered claim:** ΔU_N changes sign once per T, between δ = 0.02 and 0.05 at T = 2, and between 0.05 and 0.1 at T = 0.4.
+  - Within the T = 0.4 band, the 0.05 point is not resolved from 0.
+- **The p95 form** reads "better" at every δ, because the arm's 7.5 % loss sets its p95 to T. At T = 0.4 it equals the throughput term.
+- **Witness:** every build row has no onset, `y_max` < 1, `w_min_over_c` ≥ 0.99, and an x̂ peak in [0.78, 1.0]. At δ ≤ 2 in a headroom drain no overload is read.
+
+**Falsifiers.**
+1. A sign change outside the registered intervals, or more than one sign change per T.
+2. A value outside its band. It is reported, and the word stands.
+3. A witness showing an onset. That voids the row.
+4. The builds differing.
