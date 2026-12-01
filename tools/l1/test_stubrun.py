@@ -3862,12 +3862,13 @@ def case69(plan, path):
             g1calls = calls[:8]
             b_hoff = {c[-2] for c in g1calls if c[-1] == "bindir=bin-BASE"}
             led = led56(os.path.join(run_dir, "g1"), "smoke.log")
+            led2 = led56(os.path.join(run_dir, "g2"), "smoke.log")
             if path == "scrub":
                 check(f"{tag}: with RWM_HOFF_GATE injected into the battery's environment (the launch env leaking the arm) every BASE (B) row's driver env still has no gate, the G rows have it, the smoke passes",
                       rc == 0 and b_hoff == {"hoff=unset"} and {c[-2] for c in g1calls if c[-1] == "bindir=bin-CAND"} == {"hoff=1"} and "SMOKE-PASS" in smoke_text(os.path.join(run_dir, "g1")), (rc, g1calls[:4], tail(e, 4)))
             else:
-                check(f"{tag}: red: with `-u RWM_HOFF_GATE` removed from the battery the same injection reaches the B rows (driver env hoff=1) and the B rows void (gate=on on B), so the rehearsal fails",
-                      rc == 5 and b_hoff == {"hoff=1"} and any(r["arm"] == "BASE" and any("gate=on on B" in x for x in r["problems"]) for r in led) and "ABORT-SMOKE" in e, (rc, g1calls[:4], [(r["arm"], r["problems"]) for r in led][:3]))
+                check(f"{tag}: red: with `-u RWM_HOFF_GATE` removed from the battery the same injection reaches the B rows (driver env hoff=1) and turns the gate on in the Z row of G2 (the CAND binary with no arm env: void, gate=on on Z), so the rehearsal fails",
+                      rc == 5 and b_hoff == {"hoff=1"} and any(r["arm"] == "CAND" and any("gate=on on Z" in x for x in r["problems"]) for r in led2) and "ABORT-SMOKE" in e, (rc, g1calls[:4], [(r["arm"], r["problems"]) for r in led][:3]))
             EXECUTED.add((plan, path))
             return
         if plan == "69a" and path in ("nogate", "noecho", "inert", "fsover"):
@@ -3882,7 +3883,8 @@ def case69(plan, path):
                   any(r["arm"] == "CAND" and (r["stop69"] if stopped else ("VOID-WITNESS" in r["void69"] or "VOID-INERT" in r["void69"])) for r in g1), [(r["arm"], r["status"], r["void69"], r["stop69"]) for r in g1][:4])
             EXECUTED.add((plan, path))
             return
-        check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
+        if not (plan == "69b" and path in ("nogate", "noecho", "inert", "norepair", "gateonz", "fsover")):      # the 69b defect paths end FAILED-ALL by design
+            check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
         bs_ = open(os.path.join(run_dir, "BINSHA.txt")).read()
         if rehearse:
             check(f"{tag}: the rehearsal BUILDS BASE, CAND and BASE-P (3 builds, no engine suite: the tools tests only), records their shas and saves the binaries (bins69)",
