@@ -3830,11 +3830,11 @@ def case69(plan, path):
             extra["LD_PIN_BASE"] = "ba5e" + "0" * 36      # not main 3906ac6f
         if path == "rehearsal-prebuilt":
             extra["LD_BIN_PREBUILT_BASE"] = px(os.path.join(sb["logs"], "prebuilt-BASE"))
-        with open(os.path.join(sb["bin"], "tee"), "w", newline="\n") as fh:      # the ledger appends go through `sudo -n tee -a`: this wrapper fails them when STUB_TEE_FAIL is set (only for a ld.log target)
-            fh.write('#!/bin/bash\ncase "$*" in *ld.log*) [ -n "${STUB_TEE_FAIL:-}" ] && exit 1 ;; esac\nexec /usr/bin/tee "$@"\n')
-        os.chmod(os.path.join(sb["bin"], "tee"), 0o755)
-        if path == "append-fails":
-            extra["STUB_TEE_FAIL"] = "1"
+        if path == "append-fails":      # the stop record's sidecar cannot be written: ABORT-SCORE (a harness fault)
+            ps_ = os.path.join(sb["repo"], "tools", "l1", "loopdiag_p69.sh")
+            tp_ = open(ps_, newline="", encoding="utf-8").read()
+            assert tp_.count('sidecar_write "$dir/stops69.txt" "$stopsl"') == 2
+            open(ps_, "w", newline="", encoding="utf-8").write(tp_.replace('sidecar_write "$dir/stops69.txt" "$stopsl"', 'sidecar_write "/nonexistent-dir/stops69.txt" "$stopsl"'))
         if path == "stops-dies":
             sc_ = os.path.join(sb["repo"], "tools", "l1", "s69_score.py")
             tx_ = open(sc_, newline="", encoding="utf-8").read()
@@ -3941,7 +3941,7 @@ def case69(plan, path):
             EXECUTED.add((plan, path))
             return
         if plan == "69a" and path in ("stops-dies", "append-fails", "replacement-crash"):
-            want = {"stops-dies": "ABORT-SCORE stage g1: the stop reader failed", "append-fails": "ABORT-SCORE stage g1: cannot append to", "replacement-crash": "ABORT-REPLACE stage g1: replacements41c exited 2"}[path]
+            want = {"stops-dies": "ABORT-SCORE stage g1: the stop reader failed", "append-fails": "ABORT-SCORE stage g1: cannot write /nonexistent-dir/stops69.txt", "replacement-crash": "ABORT-REPLACE stage g1: replacements41c exited 2"}[path]
             check(f"{tag}: `{want}` is a HARNESS FAULT: on record, the stage is not DONE, the session ends FAILED-ALL (rc 5), and it is never recorded as a STOP (no STOP marker, no STOPPED-ALL)",
                   want.split(": ", 1)[1] in e and not os.path.exists(os.path.join(run_dir, "g1", "DONE")) and rc == 5 and os.path.exists(os.path.join(run_dir, "FAILED-ALL")) and not os.path.exists(os.path.join(run_dir, "g1", "STOP"))
                   and not os.path.exists(os.path.join(run_dir, "STOPPED-ALL")), (rc, tail(e, 6)))
@@ -3958,7 +3958,7 @@ def case69(plan, path):
             ldtxt = open(os.path.join(run_dir, "g1", "ld.log"), errors="replace").read()
             sc1 = score("g1")
             n_g1 = int(subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "plan69.py"), "count", "41d", "g1"], capture_output=True, text=True).stdout.split()[0])      # the sandbox's (fast-mode) table
-            stops = re.search(r"^STOPS69 count=(\d+)", ldtxt, re.M)
+            stops = re.search(r"^STOPS69 count=(\d+)", open(os.path.join(run_dir, "g1", "stops69.txt"), errors="replace").read(), re.M)
             common = (os.path.exists(os.path.join(run_dir, "g1", "DONE")) and os.path.exists(os.path.join(run_dir, "g2", "DONE")) and len(ledger("g1")) == n_g1 and not os.path.exists(os.path.join(run_dir, "g1", "FAILED-g1"))
                       and "LD-BATTERY-STOPPED" not in ldtxt and "VERDICT" in sc1 and stops is not None and rc == 0 and "LD-ALL-DONE" in out)
             if path == "nogate":
@@ -3966,7 +3966,7 @@ def case69(plan, path):
                       common and stops.group(1) == "0" and re.search(r"^GATE-69G1 NO VERDICT", sc1, re.M) and not os.path.exists(os.path.join(run_dir, "g1", "STOP")) and not os.path.exists(os.path.join(run_dir, "STOPPED-ALL")), (stops and stops.group(0), sc1[-300:]))
             elif path in ("nogate-key", "fsover"):
                 n_ = int(stops.group(1)) if stops else 0
-                check(f"{tag}: a leaking G1 is a LABEL, not a halt: G1 runs its whole table (DONE), is scored in full (score41d's VERDICT printed), the ledger records STOPS69 count={n_} > 0 with the rows, G1 gets the STOP / FAIL-with-stops label (never PASS), the stage and the session carry STOP / STOPPED-ALL markers that agree with score.txt, G2 still ran, the session ends DONE",
+                check(f"{tag}: a leaking G1 is a LABEL, not a halt: G1 runs its whole table (DONE), is scored in full (score41d's VERDICT printed), the user-owned sidecar stops69.txt records STOPS69 count={n_} > 0 with the rows (the root-owned ledger is not touched), G1 gets the STOP / FAIL-with-stops label (never PASS), the stage and the session carry STOP / STOPPED-ALL markers that agree with score.txt, G2 still ran, the session ends DONE",
                       common and n_ > 0 and re.search(r"^GATE-69G1 (STOP|FAIL|NO VERDICT|UNSCOREABLE)", sc1, re.M) and "stop row(s)" in sc1 + "STOP" and not re.search(r"^GATE-69G1 PASS", sc1, re.M) and os.path.exists(os.path.join(run_dir, "g1", "STOP"))
                       and os.path.exists(os.path.join(run_dir, "STOPPED-ALL")) and "SESSION-STOPS69 stages=g1" in open(os.path.join(run_dir, "score.txt"), errors="replace").read(), (len(g1), stops and stops.group(0), sc1[-300:], rc))
             elif path == "nogate-once":
@@ -4068,12 +4068,12 @@ def case69(plan, path):
         ldtxt = open(os.path.join(run_dir, stage, "ld.log"), errors="replace").read()
         if label == "ONCE":
             first_g = [r for r in rows_by[stage] if r["arm"] == "G"][0]
-            stops = re.search(r"^STOPS69 count=(\d+)", ldtxt, re.M)
+            stops = re.search(r"^STOPS69 count=(\d+)", open(os.path.join(run_dir, stage, "stops69.txt"), errors="replace").read(), re.M)
             check(f"{tag}: the first G row lacks gate=on: VOID-WITNESS, replaced (REPLACE69), the replacement has gate=on, so STOPS69 count=0 and no STOP marker (a stop only if the replacement also lacks it)",
                   "REPLACE69 " in ldtxt and any(r["arm"] == "G" and r["status"] == "VOID-WITNESS" for r in rows_by[stage]) and stops and stops.group(1) == "0" and not os.path.exists(os.path.join(run_dir, stage, "STOP")) and not os.path.exists(os.path.join(run_dir, "STOPPED-ALL"))
                   and os.path.exists(os.path.join(run_dir, stage, "DONE")), (first_g["status"], stops and stops.group(0)))
         elif label is None:
-            stops = re.search(r"^STOPS69 count=(\d+)", ldtxt, re.M)
+            stops = re.search(r"^STOPS69 count=(\d+)", open(os.path.join(run_dir, stage, "stops69.txt"), errors="replace").read(), re.M)
             n_ = int(stops.group(1)) if stops else 0
             check(f"{tag}: a leaking G row is a LABEL, not a halt: the stage runs its whole table (DONE, every slot present), the report is computed (REPORT69 line) and prints STOP69 rows, the ledger records STOPS69 count={n_}, the stage has a STOP marker, every other stage ran, and the session ends DONE with STOPPED-ALL",
                   os.path.exists(os.path.join(run_dir, stage, "DONE")) and not os.path.exists(os.path.join(run_dir, stage, "FAILED-" + stage)) and n_ > 0 and os.path.exists(os.path.join(run_dir, stage, "STOP")) and "STOP69" in score(stage) and "REPORT69 REPORTED-ONLY" in score(stage)

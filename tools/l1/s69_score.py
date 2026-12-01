@@ -161,6 +161,13 @@ def stop_rows(rows_all):
     return out
 
 
+def sidecar_record(paths, out):
+    """The envelope's stop record, written to a user-owned sidecar beside the (root-owned) ledger: echoed here so score.txt carries it."""
+    p = os.path.join(os.path.dirname(paths[0]), "stops69.txt")
+    if os.path.exists(p):
+        out("STOPS69-RECORD " + open(p, errors="replace").read().strip().replace("\n", " | "))
+
+
 def stops_line(kind, paths):
     rows_all = (pp.rows_of(paths)[0] if kind == "g" else rows_of(paths)[0])
     st = stop_rows(rows_all)
@@ -208,7 +215,7 @@ def score69g(paths, out=print, which="g1"):
     """score41d's output (the TRUNCATED mapping of plan 67), then the G witness table, the BAND69 lines, the STOPS69 line and `GATE-69G1|2 <class> (...)`. The class is computed in this order: UNSCOREABLE (an abort token), NO VERDICT
     (more than 4 voided slots, or 41d's own), UNSCOREABLE (an unreplaced witness void), FAIL, TRUNCATED (a cut battery), PASS. A STOP is a LABEL: it only replaces PASS / TRUNCATED (`GATE-69G1 STOP (computed PASS; ...)`) and is
     appended to any other class; it never masks a FAIL."""
-    tr = s67.truncated(paths)
+    tr = s67.truncated(paths) or os.path.exists(os.path.join(os.path.dirname(paths[0]), "TRUNCATED"))      # the envelope records a cut as the user-owned TRUNCATED marker (the ledger itself is root-owned)
 
     def out41(ln):
         if tr and re.match(r"^(VERDICT )?GATE-41d(\[[^\]]*\])?\s", ln) and s67.passing(re.sub(r"^(VERDICT )?GATE-41d(\[[^\]]*\])?", "GATE", ln)):
@@ -236,6 +243,7 @@ def score69g(paths, out=print, which="g1"):
     for r, rs in stops:
         out(f"  STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): {'; '.join(rs)}")
     out(stops_line("g", paths))
+    sidecar_record(paths, out)
     aborted = sorted({t for t in tokens if t in pp.ABORT_TOKENS})
     name = "GATE-69G" + which[1:]
     band69(rows, which, out)

@@ -216,12 +216,13 @@ stage69() { # name
   brc=$?
   era "LD-ALL stage $name battery rc=$brc wall=$(( $(date +%s) - T1 ))s"
   local fault=0
-  # the ledger is created by the battery under `sudo -n` (root-owned): every append goes through the same sudo path and its exit status is checked (a failed append is a HARNESS FAULT, ABORT-SCORE)
-  ledger_append() { # file text: the text and a newline are appended (a function argument, not a pipe: the fault flag must survive in this shell)
-    printf '%s\n' "$2" | sudo -n tee -a "$1" > /dev/null || { era "ABORT-SCORE stage $name: cannot append to $1 (sudo -n tee -a failed): a harness fault"; fault=1; return 1; }
+  # the battery's ledger is created under `sudo -n` (root-owned 0644): the envelope's own records go to USER-OWNED sidecars beside it (stops69.txt, truncated69.txt, the TRUNCATED / STOP markers), never into the ledger;
+  # a failed write is a HARNESS FAULT (ABORT-SCORE)
+  sidecar_write() { # file text: appended (a function argument, not a pipe: the fault flag must survive in this shell)
+    printf '%s\n' "$2" >> "$1" || { era "ABORT-SCORE stage $name: cannot write $1: a harness fault"; fault=1; return 1; }
   }
   if [ "$brc" = "124" ]; then
-    ledger_append "$dir/ld.log" "$(printf '\nLD-BATTERY-TRUNCATED at LD_HARD %s' "$(date +%s)")"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the battery hit LD_HARD (LD-BATTERY-TRUNCATED in $dir/ld.log)"
+    sidecar_write "$dir/truncated69.txt" "LD-BATTERY-TRUNCATED at LD_HARD $(date +%s)"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the battery hit LD_HARD (truncated69.txt and the TRUNCATED marker beside the ledger)"
   elif [ "$brc" != "0" ]; then
     era "ABORT-BATTERY stage $name: the battery exited $brc (not 0, not the timeout's 124): a harness fault, the stage is not DONE"; fault=1
   fi
@@ -238,24 +239,24 @@ stage69() { # name
         timeout "$bto" sudo -n env "${SENV[@]}" LD_REPL_FILE="$dir/repl-slots.txt" LD_TAG=repl bash ./loopdiag_battery.sh
         rrc=$?
         era "LD-ALL stage $name: replacement run rc=$rrc"
-        if [ "$rrc" = "124" ]; then ledger_append "$dir/repl.log" "$(printf '\nLD-BATTERY-TRUNCATED at LD_HARD %s' "$(date +%s)")"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the replacement run hit LD_HARD"
+        if [ "$rrc" = "124" ]; then sidecar_write "$dir/truncated69.txt" "LD-BATTERY-TRUNCATED (replacement run) at LD_HARD $(date +%s)"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the replacement run hit LD_HARD"
         elif [ "$rrc" != "0" ]; then era "ABORT-REPLACE stage $name: the replacement battery exited $rrc: a harness fault, the stage is not DONE"; fault=1; fi
       else era "TRUNCATED stage $name: ${bto}s left before LD_HARD for the replacement run (need 900): the voided slots stay unreplaced, the stage reads TRUNCATED"; touch "$dir/TRUNCATED"; fi
     fi
   fi
+  # the stops (section 17.4) are a LABEL, recorded in the user-owned sidecar stops69.txt (count + rows) after the replacement run and BEFORE scoring (the scorer echoes it): the stage is still DONE. A stop reader that dies is ABORT-SCORE only, never a stop
+  local stopsl=""
+  if [ -n "$w" ]; then stopsl="$(python3 ./s69_score.py stops g "$dir/ld.log" "$dir/repl.log" 2>/dev/null)"; else stopsl="$(python3 ./s69_score.py stops p "$dir/ld.log" 2>/dev/null)"; fi
+  case "$stopsl" in
+    "STOPS69 count=0 "*) sidecar_write "$dir/stops69.txt" "$stopsl" ;;
+    "STOPS69 count="*) sidecar_write "$dir/stops69.txt" "$stopsl"; touch "$dir/STOP"; P69STOPPED+=("$name"); era "STOP stage $name: $stopsl (a label: the stage ran its full table and is scored; PASS is withheld)" ;;
+    *) era "ABORT-SCORE stage $name: the stop reader failed (no STOPS69 line): a harness fault, not a stop"; fault=1 ;;
+  esac
   local scrc=0
   if [ -n "$w" ]; then python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" > "$dir/score.txt" 2>&1; scrc=$?
   else python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" > "$dir/score.txt" 2>&1; scrc=$?; fi
   # a scorer that dies (a traceback, an import error) is a HARNESS FAULT, never a verdict or a stop
   [ "$scrc" = 0 ] || { era "ABORT-SCORE stage $name: s69_score.py exited $scrc ($dir/score.txt): a harness fault, not a verdict"; fault=1; }
-  # the stops (section 17.4) are a LABEL, recorded in the ledger (count + rows) after the replacement run: the stage is still DONE. A stop reader that dies is ABORT-SCORE only, never a stop
-  local stopsl=""
-  if [ -n "$w" ]; then stopsl="$(python3 ./s69_score.py stops g "$dir/ld.log" "$dir/repl.log" 2>/dev/null)"; else stopsl="$(python3 ./s69_score.py stops p "$dir/ld.log" 2>/dev/null)"; fi
-  case "$stopsl" in
-    "STOPS69 count=0 "*) ledger_append "$dir/ld.log" "$stopsl" ;;
-    "STOPS69 count="*) ledger_append "$dir/ld.log" "$stopsl"; touch "$dir/STOP"; P69STOPPED+=("$name"); era "STOP stage $name: $stopsl (a label: the stage ran its full table and is scored; PASS is withheld)" ;;
-    *) era "ABORT-SCORE stage $name: the stop reader failed (no STOPS69 line): a harness fault, not a stop"; fault=1 ;;
-  esac
   if [ -n "$w" ]; then
     nrows=$(grep -ac '^P38ROW ' "$dir/ld.log")
     [ "$brc" = "0" ] && [ "$fault" = 0 ] && [ "$nrows" = "$G_ROWS69" ] && ok=1
