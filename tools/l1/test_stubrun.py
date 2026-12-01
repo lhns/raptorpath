@@ -3853,7 +3853,7 @@ def case69(plan, path):
             return
         marker = "LD-ALL-REHEARSAL-DONE" if rehearse else "LD-ALL-DONE"
         if path in ("smoke-null", "g-smoke-null"):
-            sm = smoke_text(os.path.join(run_dir, "g1" if plan == "69a" else "k"))
+            sm = smoke_text(os.path.join(run_dir, "g1"))
             check(f"{tag}: a null clause field on a smoke row fails the rehearsal (ABORT-SMOKE, rc 5, no REHEARSAL-DONE, the criterion prints FAIL)",
                   rc == 5 and "ABORT-SMOKE" in e and "LD-ALL-REHEARSAL-DONE" not in out and ("FAIL all of the cell's clause fields" in sm or "FAIL every smoke row is LIVE" in sm), (rc, sm[-600:]))
             EXECUTED.add((plan, path))
