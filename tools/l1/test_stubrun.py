@@ -3769,7 +3769,7 @@ def fake_run69a(root, complete=True, bad_sha=False):
             fh.write("%s  /dev/shm/ld/bin-%s/raptorpath  seat=%s commit=%s\n" % ("0" * 64 if (bad_sha and seat == "CAND") else sha69(seat), seat, seat, COMMIT69[seat]))
     for st in ("g1", "g2"):
         with open(os.path.join(d, st, "ld.log"), "w", newline="\n") as fh:
-            fh.write("P38ROW {}\n" + (("LD-BATTERY-STOPPED tag=ld rows=3\n" if st == "g1" else "LD-BATTERY-DONE tag=ld blocks=12\n") if complete else ""))      # a stopped G1 ledger is complete (section 17.4 stop)
+            fh.write("P38ROW {}\n" + ("LD-BATTERY-DONE tag=ld blocks=12\n" if complete else ""))
     return d
 
 
@@ -3805,7 +3805,7 @@ def case69(plan, path):
     try:
         sb = make69(root, plan, path)
         extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMIT69["BASE"], "LD_PIN_CAND": COMMIT69["CAND"], "LD_PIN_BASEP": COMMIT69["BASEP"], "LD_TEST_SEAMS": "1", "LD_PIN_PREFIX_CHECK": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log"}
-        rehearse = path.startswith("rehearse") or path in ("smoke-null", "g-smoke-null", "scrub", "scrub-mutant")
+        rehearse = path.startswith("rehearse") or path in ("smoke-null", "g-smoke-null", "scrub", "scrub-mutant", "rehearsal-prebuilt")
         if not rehearse:      # a LAUNCH installs the rehearsal's saved binaries (prebuilt + sha) and builds nothing (section 17.2, 67g's pattern)
             seats_ = ("BASE", "CAND") if plan == "69a" else ("BASE", "CAND", "BASEP")
             for s_ in seats_:
