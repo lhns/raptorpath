@@ -14,18 +14,22 @@ so the deciding measurement is a RATIO, not a latency.  `sigma_hat_e` is the
 `net/eta.rs` as `sig_us=<us>/n<pairs>` on BOTH `[ETA]` lines; `ref` is
 `min_i srtt_i` over the active paths.
 
-**THE REF FIELD THIS SCRIPT USES IS `tau_us`, OFF THE SAME `[ETA]` LINE**, and
-that choice is the whole hygiene of the script.  `net/eta.rs` feeds each
-path's tau-lag estimator with `tau = Duration::from_micros(p.tau_us)` --
-"the path's reference lag (RTprop when the receiver has one, its SRTT
-otherwise)".  So `tau_us` is the reference the dispersion was ALREADY measured
-against, and at a SINGLE-PATH cell `min_i srtt_i` IS that one path's srtt.
-Reading `ref` off a `[DIAG]` line instead would introduce a second clock that
-can disagree with the first, which is exactly the failure the pre-registration
-("the preferred route, because the two refs then cannot disagree") named.
-`--ref-us` exists for the case where `tau_us` is absent from the artefact; a
-run scored through `--ref-us` is flagged SURROGATE-REF in the output and is
-not a clean reading.
+**THE REF THIS SCRIPT USES IS THE LAW'S: `min_i srtt_i`, THE ECHO-CLOCKED
+SMOOTHED RTT** (fec-arq-model.md, "ref = min_j s_j is echo-clocked").  The
+sender prints it per path on `[DIAG]` as `p<i>:... rtt=<ms>/wrtt=` (the
+estimator's `rtt()`, whole ms).  The script takes, per path, the median of the
+non-zero `rtt=` samples over the run's `[DIAG]` lines (same ledger, same
+cell/seed/arm/size) and the min over paths.
+
+The earlier version used `tau_us` off the `[ETA]` line.  That is NOT the law's
+route: `tau_us` is RTprop (sender) or RTprop-else-SRTT (receiver), the lag
+the dispersion estimator is windowed on.  On a standing queue RTprop is 3-4x
+below SRTT (eta-witness defect, status 3.1 item 3), so the ratio and the
+sigma-hat witness were scored against the wrong clock.  `tau_us` is now only a
+FALLBACK for ledgers that carry no `[DIAG]` (e.g. the crown-spot scrape); such
+a row is tagged `RTPROP-ROUTE` and trips the UNREADABLE limb as a
+reading against the wrong clock.  `--ref-us` stays the last resort and is
+flagged SURROGATE-REF.
 
 The inverse of the identity gives the temperature the derived law would have
 produced, which is the number to hold against the shipped 0.15:
@@ -33,7 +37,7 @@ produced, which is the number to hold against the shipped 0.15:
     T_eff = (sqrt(6)/pi) * sigma_hat_e / ref
 
 Multi-path cells pool the per-path `sig_us` as an RMS over the candidate set
-(the pre-registration's own rule); the ref is then `min_i tau_us`.
+(the pre-registration's own rule); the ref is then `min_i srtt_i`.
 
 READING RULE (pre-stated; this script only reports which limb fires).
 ---------------------------------------------------------------------
@@ -87,6 +91,9 @@ RE_PATH = re.compile(
     r"\bp(?P<id>\d+):(?P<body>.*?)(?=\s+p\d+:|$)"
 )
 RE_FIELD = re.compile(r"(\w+)=([^\s]+)")
+# `[DIAG]` per-path chunk: `p<i>:infl=.. ... rtt=<ms>/wrtt=<ms>/rtp..` (rtt is
+# the echo SRTT, `net/diag.rs` `p.estimator.rtt()`; 0 = no sample).
+RE_DIAG_RTT = re.compile(r"\bp(\d+):infl=.*?\srtt=([\d.]+)/wrtt=")
 # log context lines written by crownspot8.sh / tail_matrix.sh
 RE_STAGE = re.compile(r"CROWNSPOT stage seed=(?P<seed>\S+) cell=(?P<cell>\S+)")
 RE_ARM = re.compile(r"^---\s+(?P<arm>\S+)\s+(?P<size>\d+)B\b")
@@ -113,7 +120,7 @@ class Point:
     """One path's reading off one `[ETA]` line."""
 
     __slots__ = ("cell", "seed", "endpoint", "arm", "size", "site",
-                 "path", "sigma_us", "pairs", "tau_us", "bind", "srtt_src",
+                 "path", "sigma_us", "pairs", "tau_us", "bind", "srtt_src", "srtt_us",
                  "t_eff_engine", "final")
 
     def __init__(self, **kw):
@@ -197,6 +204,10 @@ def merge_points(pts, new):
     return pts
 
 
+def _ctx_key(ctx):
+    return tuple(ctx.get(k, "-") for k in ("cell", "seed", "arm", "size"))
+
+
 def parse_ledger(path):
     """`[ETA]` points off a ledger. Lines are read through `l1common.read`, so
     a `tracing` record glued onto an `[ETA] ... final=1` line is split off
@@ -205,6 +216,7 @@ def parse_ledger(path):
         raise FileNotFoundError(path)
     ctx = {}
     pts = []
+    rtts = defaultdict(lambda: defaultdict(list))   # ctx key -> path -> [ms]
     for line in read(path):
         sm = RE_STAGE.search(line)
         if sm:
@@ -216,6 +228,17 @@ def parse_ledger(path):
             ctx["size"] = am.group("size")
         if "[ETA]" in line:
             merge_points(pts, parse_eta_line(line, ctx))
+        elif "[DIAG]" in line:
+            k = _ctx_key(ctx)
+            for dm in RE_DIAG_RTT.finditer(line):
+                v = float(dm.group(2))
+                if v > 0:
+                    rtts[k][dm.group(1)].append(v)
+    for pt in pts:
+        by_path = rtts.get(_ctx_key({"cell": pt.cell, "seed": pt.seed,
+                                     "arm": pt.arm, "size": pt.size}))
+        if by_path:
+            pt.srtt_us = min(med(v) for v in by_path.values()) * 1000.0
     return pts
 
 
@@ -252,10 +275,13 @@ def transcribed_points():
 
 # ── Scoring ────────────────────────────────────────────────────────────
 def resolve_ref(pt, ref_override):
-    """(ref_us, source_tag).  `tau_us` wins; `--ref-us`/cell table is a
-    SURROGATE and says so."""
+    """(ref_us, source_tag).  The law's ref is min_i srtt_i (`[DIAG] rtt=`);
+    `tau_us` is RTprop, a different clock, so it is only a tagged fallback;
+    `--ref-us`/cell table is a SURROGATE and says so."""
+    if pt.srtt_us:
+        return pt.srtt_us, "srtt(DIAG)"
     if pt.tau_us:
-        return pt.tau_us, "tau_us"
+        return pt.tau_us, "RTPROP-ROUTE(tau_us)"
     if pt.cell in ref_override:
         return ref_override[pt.cell], "SURROGATE(--ref-us)"
     if pt.cell in CELL_RTT_US:
@@ -281,7 +307,7 @@ def score(points, ref_override, min_pairs, max_bind):
             why.append("bind NOT IN ARTEFACT")
         elif pt.bind >= max_bind:
             why.append("bind=%.4f >= %.2f" % (pt.bind, max_bind))
-        if src.startswith("SURROGATE"):
+        if src.startswith(("SURROGATE", "RTPROP")):
             why.append(src)
         if pt.sigma_us is not None and ref:
             ratio = pt.sigma_us / ref
@@ -322,7 +348,7 @@ def reading(pooled, rows):
                 % cells[0])
     hard = [w for _, _, _, _, _, w in rows
             if any(("pairs=" in x or "bind=" in x or "NOT IN ARTEFACT" in x)
-                   for x in w)]
+                   or "RTPROP" in x for x in w)]
     verdict_note = ""
     if hard:
         verdict_note = (" (and %d of %d readings trip the UNREADABLE limb: "

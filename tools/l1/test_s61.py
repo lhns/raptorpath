@@ -118,6 +118,41 @@ s.cr61([qrow] + [mk(120, 17.0, [31.0] * 100) for _ in range(3)], 88, x_own)
 s.cr61([qok] + [mk(120, 17.0, [31.0] * 100) for _ in range(3)], 88, x_own)
 check("at and above K1 qshare needs the goodput cut too: qshare 0.33 at the arm's normal goodput is not a collapse, at 0.18 x the arm median it is", qok.flag is False and qrow.flag is True, (qok.flag, qrow.flag))
 
+# ═══ 3b. CR61's ratio clause at a large control pool: the BOUND on the defect (roadmap meas-defect-cr61-large-pool) ═══
+# Bound, from the clause's own formula. At and above K1 the ratio clause is  E90_own / (p90 - tmin)_own > 1.5  with NO goodput term and no
+# queue-share term: it compares the p90 of the row's per-tick [DIAG] `rtt` (echo clock, store-dwell inclusive) above its native tmin with the native
+# window p90 above the same tmin. It is a statement about two tail widths, so it separates health from collapse only while the echo tail and the native
+# tail are the same quantity within 1.5x. Measured (status 61a Result): they are not at c3 W 2 048 (ratio 1.51-1.90 on six rows at full goodput,
+# qshare 0), they are at every c3 pool <= 176 (0.87-1.02) and at c2 (0.97-1.06). So the clause must NOT be read at a >= 2 048 c3 pool until
+# re-derived; the six misfires below are the pinned size of the defect, not an acceptable behaviour.
+D_ = 20.0      # native p90 - tmin, ms
+at_ratio = mk(2048, 17.0, [30.0] * 90 + [30.0 + 1.5 * D_] * 10, tmin=30.0, p90=30.0 + D_)         # E90_own == 1.5 * D exactly
+over_ratio = mk(2048, 17.0, [30.0] * 85 + [30.0 + 1.6 * D_] * 15, tmin=30.0, p90=30.0 + D_)       # ratio 1.6, full goodput, qshare 0
+s.cr61([at_ratio] + [mk(2048, 17.0, [30.0] * 100, tmin=30.0, p90=33.0) for _ in range(3)], 88, x_own)
+s.cr61([over_ratio] + [mk(2048, 17.0, [30.0] * 100, tmin=30.0, p90=33.0) for _ in range(3)], 88, x_own)
+check("the ratio clause is strict at 1.5 (E90_own = 1.5 D is not flagged) and goodput-blind: ratio 1.6 at the arm's normal goodput with qshare 0 IS flagged (the misfire mechanism, absolute)",
+      at_ratio.flag is False and over_ratio.flag is True, (at_ratio.flag, over_ratio.flag))
+
+_SC61 = os.path.join(HERE, "..", "..", "docs", "l1-raw", "s61")
+_A = os.path.join(_SC61, "rep61a-score.txt")
+if os.path.exists(_A):
+    import re as _re2
+    _cr = _re2.compile(r"^\s+CR61 G(\d+) s\d+ r\d+: qshare=([\d.]+) gp_low=(\d) ratio=([\d.]+) -> (ok|COLLAPSED)$")
+    _rows = [(int(m.group(1)), float(m.group(2)), int(m.group(3)), float(m.group(4)), m.group(5))
+             for m in (_cr.match(ln) for ln in open(_A, encoding="utf-8")) if m]
+    _big = [r for r in _rows if r[0] == 2048]
+    _small = [r for r in _rows if r[0] <= 176]
+    check("HOST stored 61a score (c3): 18 CR61 rows, 6 at W 2 048 and 12 at W <= 176", len(_rows) == 18 and len(_big) == 6 and len(_small) == 12, (len(_rows), len(_big), len(_small)))
+    check("BOUND: at c3 W 2 048 the ratio clause flags 6 of 6 rows, every one with qshare 0 and normal goodput (gp_low 0), ratio 1.51-1.90: all misfires (status 61a Result)",
+          all(r[4] == "COLLAPSED" and r[1] == 0.0 and r[2] == 0 and 1.51 <= r[3] <= 1.90 for r in _big), _big)
+    check("BOUND: at c3 W <= 176 the same clause reads 0.87-1.02 and flags none, so the misfire is the large-pool regime and not the cell",
+          all(r[4] == "ok" and 0.87 <= r[3] <= 1.02 for r in _small), _small)
+    _B = os.path.join(_SC61, "rep61b-score.txt")
+    _C = os.path.join(_SC61, "rep61c-score.txt")
+    if os.path.exists(_B) and os.path.exists(_C):
+        check("BOUND: c2 (61b) flags 0 of 30 rows and c3 61c flags none: the defect does not reach them",
+              "COLLAPSED rows 0/30" in open(_B, encoding="utf-8").read() and "COLLAPSED rows: none" in open(_C, encoding="utf-8").read())
+
 # ═══ 4. the pilot ═══
 check("pilot (Amendment 2): u88 < 0.95 <= u128 is PROPORTIONAL, min(88 * 0.95 / u88, 128): u 0.80 / 1.00 -> 104.5 (the old interpolation read 118)", near(s.pilot_knee(0.80, 1.00), 104.5, 0.05) and plan61.pilot_detail(0.80, 1.00)[1] == "proportional")
 check("pilot: both below 0.95 with u128 > u88 extrapolates the secant (0.6 / 0.85 -> 128 + 0.10 * 40 / 0.25 = 144)", near(s.pilot_knee(0.6, 0.85), 144.0))
