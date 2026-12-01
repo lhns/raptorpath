@@ -516,6 +516,10 @@ pub(crate) struct Rev {
     pub fill_evidence_pk: bool,
     /// Reviewer's alternative: W = b-hat (m-hat + max(m-hat, m_ld)) + A.
     pub alt_sum: bool,
+    /// Textbook Linux v1 (use with `a_linux`; `Rev::only("textbook")` sets both):
+    /// strict min-RTT filter, Linux ProbeRtt (4-packet window, max(200 ms, one
+    /// round) hold, m̂ by the filter rule meanwhile, stamp restart on exit).
+    pub textbook: bool,
 }
 
 #[cfg(test)]
@@ -544,6 +548,10 @@ impl Rev {
             "fill_evidence" => r.fill_evidence = true,
             "fill_evidence_pk" => r.fill_evidence_pk = true,
             "alt_sum" => r.alt_sum = true,
+            "textbook" => {
+                r.a_linux = true;
+                r.textbook = true;
+            }
             n => panic!("unknown variant {n}"),
         }
         r
@@ -620,6 +628,11 @@ struct RevState {
     lx_rtts: u32,
     lx_epoch_acked: u64,
     lx_epoch_start: Option<Instant>,
+    /// textbook ProbeRtt: when the hold ends (`None` until in-flight drained),
+    /// the packet number whose ack is the hold's round, and whether it was acked.
+    lx_done_at: Option<Instant>,
+    lx_round_pn: u64,
+    lx_round_done: bool,
     /// A (bytes) as the last ProbeBw window computation used it.
     last_a: u64,
     /// Events where quinn's per-poll `now` differed from a_e.
@@ -872,7 +885,15 @@ impl BbrRs {
     #[cfg(test)]
     fn rev_min_update(&mut self, a_e: Instant, r_e: Duration) {
         let rev = self.config.rev;
-        if rev.minrtt {
+        if rev.textbook {
+            // Linux v1 bbr_update_min_rtt: r_e < m̂ STRICTLY, or the 10 s window expired
+            // (the expiry test is the same one that enters ProbeRtt). Runs in every mode.
+            let expired = self.min_rtt_stamp.is_some_and(|t| a_e.saturating_duration_since(t) > MIN_RTT_WINDOW);
+            if self.min_rtt_stamp.is_none() || r_e < self.min_rtt || expired {
+                self.min_rtt = r_e;
+                self.min_rtt_stamp = Some(a_e);
+            }
+        } else if rev.minrtt {
             // m̂ is set in `ack()`; the stamp only drives our own ProbeRtt trigger.
             if self.mode != Mode::ProbeRtt && (self.min_rtt_stamp.is_none() || r_e <= self.min_rtt) {
                 self.min_rtt_stamp = Some(a_e);
@@ -919,6 +940,52 @@ impl BbrRs {
                     }
                 }
                 Some(_) => {}
+            }
+        }
+    }
+
+    /// textbook: Linux v1 ProbeRtt (bbr_update_min_rtt's second half). `expired`
+    /// is the filter test taken before this event's refresh, as Linux's
+    /// `filter_expired`. Window 4 packets (`window()`), hold max(200 ms, one
+    /// round) after in-flight <= 4 packets, the stamp restarts on exit.
+    #[cfg(test)]
+    fn lx_probe_rtt(&mut self, a_e: Instant, in_flight: u64, expired: bool) {
+        if expired && self.mode != Mode::ProbeRtt {
+            self.mode = Mode::ProbeRtt;
+            self.pacing_gain = 1.0;
+            self.rs.lx_done_at = None;
+            self.rs.lx_round_done = false;
+            self.probe_rtt_entered_at = Some(a_e);
+            self.probe_rtt_entries += 1;
+        }
+        if self.mode != Mode::ProbeRtt {
+            return;
+        }
+        // Linux marks the connection app-limited for the whole of ProbeRtt.
+        self.max_bandwidth.mark_app_limited(in_flight);
+        match self.rs.lx_done_at {
+            None => {
+                if in_flight <= self.min_cwnd {
+                    self.rs.lx_done_at = Some(a_e + Duration::from_millis(200));
+                    self.rs.lx_round_pn = self.max_sent_packet_number;
+                    self.rs.lx_round_done = false;
+                }
+            }
+            Some(done_at) => {
+                if self.max_acked_packet_number > self.rs.lx_round_pn {
+                    self.rs.lx_round_done = true;
+                }
+                if self.rs.lx_round_done && a_e > done_at {
+                    self.min_rtt_stamp = Some(a_e);
+                    if let Some(entered) = self.probe_rtt_entered_at.take() {
+                        self.probe_rtt_us_done += a_e.saturating_duration_since(entered).as_micros() as u64;
+                    }
+                    if !self.is_at_full_bandwidth {
+                        self.enter_startup_mode();
+                    } else {
+                        self.enter_probe_bandwidth_mode(a_e);
+                    }
+                }
             }
         }
     }
@@ -1633,7 +1700,14 @@ impl Controller for BbrRs {
         let rev_probertt = self.config.rev.probertt;
         #[cfg(not(test))]
         let rev_probertt = false;
-        if rev_probertt {
+        #[cfg(test)]
+        let textbook = self.config.rev.textbook;
+        #[cfg(not(test))]
+        let textbook = false;
+        if textbook {
+            #[cfg(test)]
+            self.lx_probe_rtt(a_e, in_flight, min_rtt_expired);
+        } else if rev_probertt {
             #[cfg(test)]
             self.rev_probe_rtt(now, a_e, is_round_start, in_flight, app_limited);
         } else {
@@ -1675,6 +1749,10 @@ impl Controller for BbrRs {
     }
 
     fn window(&self) -> u64 {
+        #[cfg(test)]
+        if self.mode == Mode::ProbeRtt && self.config.rev.textbook {
+            return self.min_cwnd;
+        }
         if self.mode == Mode::ProbeRtt {
             return self.get_probe_rtt_cwnd();
         } else if self.recovery_state.in_recovery() && self.mode != Mode::Startup {

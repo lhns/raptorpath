@@ -50,6 +50,8 @@ enum Cc {
     /// Quinn's BBR behind a wrapper that captures a real `RttEstimator`
     /// (bench seam: the type has no public constructor).
     Probe,
+    /// Test-only oracle: a constant window (bytes), no loss response.
+    ConstW(u64),
 }
 
 // ── the link ────────────────────────────────────────────────────────────
@@ -378,6 +380,7 @@ fn run(sc: &Sc) -> Run {
         }
         Cc::QuinnBbr => Arc::new(BbrConfig::default()),
         Cc::Probe => Arc::new(RttProbe),
+        Cc::ConstW(w) => Arc::new(ConstWCfg(w)),
     };
     let (server_cfg, _) = QuicTransport::generate_self_signed_config(None).unwrap();
     let client_cfg: ClientConfig = QuicTransport::make_client_config(None, Some(cc));
@@ -545,7 +548,7 @@ fn run(sc: &Sc) -> Run {
                     }
                     q
                 }
-                Cc::Probe => None,
+                Cc::Probe | Cc::ConstW(_) => None,
                 Cc::QuinnBbr => {
                     // another controller: the engine prints no [QCC] for it
                     assert!(qcc_of(conn.congestion_state().clone_box()).is_none());
@@ -586,7 +589,7 @@ fn run(sc: &Sc) -> Run {
                     let m = dbg_field(&dbg, "mode: ");
                     (cw, inr && m != "Startup" && m != "ProbeRtt" && rw < cw, EvDiag::default())
                 }
-                Cc::Probe => (0, false, EvDiag::default()),
+                Cc::Probe | Cc::ConstW(_) => (0, false, EvDiag::default()),
             };
             r.samples.push(Sample { t: tau, w, qcc, cwnd, rec_bound, backlog, ev });
             if sc.cc == Cc::QuinnBbr && tau.as_nanos() % (10 * MS).as_nanos() == 0 {
@@ -646,7 +649,7 @@ fn c1_run(cc: Cc, stale: bool) -> &'static Run {
         (Cc::BbrRs, true) => 0,
         (Cc::QuinnBbr, true) => 1,
         (Cc::QuinnBbr, false) => 2,
-        (Cc::BbrRsF125, _) | (Cc::BbrRs, false) | (Cc::Probe, _) => unreachable!("not a registered scenario"),
+        (Cc::BbrRsF125, _) | (Cc::BbrRs, false) | (Cc::Probe, _) | (Cc::ConstW(_), _) => unreachable!("not a registered scenario"),
     };
     RUNS[slot].get_or_init(|| run(&c1(cc, stale)))
 }
@@ -1471,6 +1474,36 @@ impl Controller for ProbeCc {
     }
     fn initial_window(&self) -> u64 {
         self.0.initial_window()
+    }
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+        self
+    }
+}
+
+/// Oracle controller: a constant window `.0` bytes, no loss response (quinn's pacer as usual).
+#[derive(Debug)]
+struct ConstWCfg(u64);
+
+impl ControllerFactory for ConstWCfg {
+    fn build(self: Arc<Self>, _now: Instant, _mtu: u16) -> Box<dyn Controller> {
+        Box::new(ConstWCc(self.0))
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ConstWCc(u64);
+
+impl Controller for ConstWCc {
+    fn on_congestion_event(&mut self, _: Instant, _: Instant, _: bool, _: u64) {}
+    fn on_mtu_update(&mut self, _: u16) {}
+    fn window(&self) -> u64 {
+        self.0
+    }
+    fn clone_box(&self) -> Box<dyn Controller> {
+        Box::new(self.clone())
+    }
+    fn initial_window(&self) -> u64 {
+        self.0
     }
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
         self
@@ -2448,4 +2481,164 @@ fn c2_jitter_sweep() {
             if worst.min_fill_f < 0.95 { "IDLES" } else { "ok" }
         );
     }
+}
+
+// -- control and oracle (registration: docs/derivations/bbrrs-control-oracle-registration.md) --
+//
+// `cargo test --release -p raptorpath --lib transport::cc_sim::c2_control_oracle -- --ignored --nocapture`.
+// Prints one `CO` line per run (aggregated by the caller). Knobs: BBRGP_THREADS (8), BBRGP_SEEDS (32;
+// default and textbook), BBRGP_CSEEDS (const_w, default = SEEDS), BBRGP_DUR (s, 32), BBRGP_RUN=1|2|0
+// (run 1 = default+textbook, run 2 = default+const_w, 0 = all), BBRGP_ONLY=<d_ms>.
+
+#[derive(Clone, Copy)]
+enum CoVar {
+    Default,
+    Textbook,
+    ConstW(f64),
+}
+
+#[derive(Clone, Copy)]
+struct CoJob {
+    d_us: u64,
+    j_us: u64,
+    rate_mbit: u64,
+    loss: bool,
+    var: CoVar,
+    seed: u64,
+}
+
+/// Payload share of a wire datagram (dg_max / wire_max), from a short run; the link's payload rate is rate x this.
+fn co_payload_factor() -> f64 {
+    static F: OnceLock<f64> = OnceLock::new();
+    *F.get_or_init(|| {
+        let r = run(&c2_jitter(Duration::from_secs(3), Cc::BbrRs));
+        r.dg_max as f64 / r.wire_max as f64
+    })
+}
+
+fn co_run(c: CoJob, secs: u64) -> String {
+    let rate = c.rate_mbit as f64 * 125_000.0;
+    let f0 = co_payload_factor();
+    let (cc, rev, k) = match c.var {
+        CoVar::Default => (Cc::BbrRs, Rev::default(), 0.0),
+        CoVar::Textbook => (Cc::BbrRs, Rev::only("textbook"), 0.0),
+        CoVar::ConstW(k) => {
+            let r_ref = 2.0 * (c.d_us + c.j_us) as f64 * 1e-6;
+            (Cc::ConstW((k * rate * f0 * r_ref).round() as u64), Rev::default(), k)
+        }
+    };
+    let mut sc = c2_jitter(Duration::from_secs(secs), cc);
+    let d = Duration::from_micros(c.d_us);
+    sc.rate = rate;
+    sc.delay = Arc::new(move |_| d);
+    sc.jitter = Duration::from_micros(c.j_us);
+    sc.bulk_until = sc.dur;
+    sc.seed = c.seed;
+    sc.rev = rev;
+    if c.loss {
+        sc.ge = Some((0.013, 0.5));
+    }
+    let r = run(&sc);
+    let end = sc.dur;
+    let from = Duration::from_secs(2);
+    let f = r.dg_max as f64 / r.wire_max as f64;
+    let (p0, _) = rx_at(&r, from);
+    let (p1, _) = rx_at(&r, end);
+    let goodput = (p1 - p0) as f64 * 8.0 / (end - from).as_secs_f64() / 1e6;
+    let epochs: Vec<(Duration, Duration)> = match c.var {
+        CoVar::ConstW(_) => {
+            let mut v = Vec::new();
+            let mut a = from;
+            while a < end {
+                v.push((a, (a + Duration::from_secs(10)).min(end)));
+                a += Duration::from_secs(10);
+            }
+            v
+        }
+        _ => gp_epochs(&r, Cc::BbrRs, end),
+    };
+    let (mut ws, mut owds, mut mh) = (Vec::new(), Vec::new(), Vec::new());
+    let mut eps = String::new();
+    for (a, b) in epochs {
+        let (pa, _) = rx_at(&r, a);
+        let (pb, _) = rx_at(&r, b);
+        let fill = (pb - pa) as f64 / (rate * (b - a).as_secs_f64()) / f;
+        let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t < b).collect();
+        ws.extend(ss.iter().map(|s| s.w as f64));
+        mh.extend(ss.iter().filter_map(|s| s.qcc.map(|q| q.rt_us as f64 / 1e3)));
+        owds.extend(r.owd.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_secs_f64() * 1e3));
+        eps.push_str(&format!(" {:.2}-{:.2}:{:.4}", a.as_secs_f64(), b.as_secs_f64(), fill));
+    }
+    let nr = if matches!(c.var, CoVar::ConstW(_)) { 0 } else { episodes(&r).len() };
+    format!(
+        "CO d={} j={} rate={} loss={} v={} k={} seed={} f={:.5} W0={} gp={:.3} owd={:.3} w={:.0} mh={:.3} pr={} ep={}",
+        c.d_us as f64 / 1e3,
+        c.j_us as f64 / 1e3,
+        c.rate_mbit,
+        c.loss as u8,
+        match c.var {
+            CoVar::Default => "default",
+            CoVar::Textbook => "textbook",
+            CoVar::ConstW(_) => "const_w",
+        },
+        k,
+        c.seed,
+        f,
+        if let Cc::ConstW(w) = cc { w } else { 0 },
+        goodput,
+        gp_med(&mut owds),
+        gp_med(&mut ws),
+        gp_med(&mut mh),
+        nr,
+        eps
+    )
+}
+
+#[test]
+#[ignore = "experiment: control and oracle runs, prints CO lines"]
+fn c2_control_oracle() {
+    let t0 = Instant::now();
+    let secs = env_u64("BBRGP_DUR", 32);
+    let seeds = env_u64("BBRGP_SEEDS", 32);
+    let cseeds = env_u64("BBRGP_CSEEDS", seeds);
+    let which = env_u64("BBRGP_RUN", 0);
+    let only = env_u64("BBRGP_ONLY", 0);
+    let cells: [(u64, &[u64]); 2] = [(5000, &[2000, 3000, 4000]), (20000, &[8000, 12000])];
+    let ks = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
+    let mut jobs = Vec::new();
+    for (d_us, js) in cells {
+        if only != 0 && only * 1000 != d_us {
+            continue;
+        }
+        for &j_us in js {
+            for rate_mbit in [20, 100] {
+                for loss in [false, true] {
+                    let mut vars: Vec<(CoVar, u64)> = vec![(CoVar::Default, seeds)];
+                    if which != 2 {
+                        vars.push((CoVar::Textbook, seeds));
+                    }
+                    if which != 1 {
+                        vars.extend(ks.map(|k| (CoVar::ConstW(k), cseeds)));
+                    }
+                    for (var, n) in vars {
+                        for seed in 1..=n {
+                            jobs.push(CoJob { d_us, j_us, rate_mbit, loss, var, seed });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("CO jobs={} threads={} payload_factor={:.5}", jobs.len(), env_u64("BBRGP_THREADS", 8), co_payload_factor());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(c) = jobs.get(i) else { break };
+                println!("{}", co_run(*c, secs));
+            });
+        }
+    });
+    println!("CO wall={:.0}s", t0.elapsed().as_secs_f64());
 }
