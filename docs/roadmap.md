@@ -424,6 +424,8 @@ flowchart TB
 | Copa minimum delay that does not feed on its own queue | ⛔ blocked | Copa's minimum-delay filter sits inside the store's own loop and grows or collapses; it needs a queue-free sample class, not only a better input. |
 | Copa queue detector that sees a long queue | ○ next | Copa's queue floor is a quantile of its own signal, so a queue held for more than 10 s is never detected, and its window sits at the 10 000 clamp on most c2 ticks. |
 | Gauge and provenance for our BBR's ack-height term | ○ next | Our BBR's ack-height term is 12-25 % of its window at the median (40-48 % at p95) with no gauge and no provenance beyond the port. |
+| Our BBR's window covers the loaded loop time | ○ next | Our BBR's ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths. |
+| Our BBR without the gate moves the slow leg's queue into quinn | ⚠ open | At c8 our BBR without the gate reads 1.45 times the in-order delay of the standard BBR, because the slow leg's queue moves from the network emulator into quinn's send queue, and the slow leg's tail and reorder waits grow. |
 | Our BBR loses about 1 % goodput at c2 | ⚠ open | On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
@@ -549,6 +551,7 @@ flowchart TB
 - `cc-fix-bbrrs-ack-height`: Gauge and provenance for our BBR's ack-height term
 - `perf-fix-send-buffer-bound`: Send buffer bound in step with the pooled store
 - `model-delete-dead-laws`: Delete laws that no longer run
+- `cc-fix-bbrrs-loaded-floor`: Our BBR's window covers the loaded loop time
 
 **no-cargo**
 
@@ -571,6 +574,7 @@ flowchart TB
 - `rec-defect-deadline-hold-mismatch`: Sender deadline and receiver hold disagree
 - `model-ledger-corrections`: Correct the formula ledger against the code
 - `rate-defect-loss-feed-local-drops`: Loss feed counts local send-buffer drops as wire loss
+- `cc-defect-bbrrs-c8-delay`: Our BBR without the gate moves the slow leg's queue into quinn
 - `model-defect-rate-vs-span`: Repair rate sized for a wider window than each repair covers
 <!-- END GENERATED: ready-now -->
 
@@ -1303,7 +1307,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 45 nodes (25 done, 3 in progress, 9 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 3 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 3 next, 2 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 33 nodes (12 done, 6 in progress, 3 next, 6 blocked, 2 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (12 done, 6 in progress, 5 next, 6 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (23 done, 1 in progress, 4 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 70 nodes (55 done, 1 in progress, 8 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 67 nodes (33 done, 16 in progress, 7 next, 5 blocked, 5 parked, 1 abandoned)

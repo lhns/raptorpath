@@ -10892,6 +10892,48 @@ nodes:
   overview: false
   plain: 'Derive or plan every law in the formula ledger that does not read OK, each with how its correctness is verified: a test failing on today''s code, anchor values, continuity through presets, a bind gauge per clamp, an execution witness.'
   notes: '2026-12-01: 74 of 87 rows are not OK. Wave 1 out (scratchpad ledger-plan: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py.'
+- id: cc-fix-bbrrs-loaded-floor
+  title: Our BBR's window covers the loaded loop time
+  track: cc
+  kind: law
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  qualified_by: []
+  lane: host-cargo
+  queue_order: null
+  order_reason: ''
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Our BBR''s ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths.'
+  notes: 'Candidate (unreviewed, simulator only, branch bbrrs-std 31fdb070): W = min(2 b-hat max(m-hat, m_ld) + A, W + acked), m_ld = minimum loop time over the latest clean round at in-flight <= T(1) while backlogged (after Drain, then each ProbeRtt round); no new constant, no dial branch; reduces to v1 on a jitter-free path. Sim: min epoch fill 0.975 against 0.81 today, goodput equal to quinn''s (97.5 Mbit/s), collapse test still PASS, window 335 kB / owd +2.7 ms (quinn''s sim window 300-600 kB, in vivo 1.2-2 MB). Red test bbr_rs_c2_window_fills_the_link_with_a_jitter_floor_m_hat (0.785 today, 0.977 fixed). Owed first: the paper derivation (CLAUDE.md formula first), the independent review, bind gauges for m_ld > m-hat and A/W. Alternative untested: W = b-hat (m-hat + R_ld) + A. Lands after the engine freeze. ledger: K10'
+- id: cc-defect-bbrrs-c8-delay
+  title: Our BBR without the gate moves the slow leg's queue into quinn
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  qualified_by: []
+  lane: no-cargo
+  queue_order: null
+  order_reason: ''
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'At c8 our BBR without the gate reads 1.45 times the in-order delay of the standard BBR, because the slow leg''s queue moves from the network emulator into quinn''s send queue, and the slow leg''s tail and reorder waits grow.'
+  notes: '2026-12-01 (unreviewed, scratchpad bbrgp/bbr-c8 section): BASE slow-leg queue B1 about 0, window 1.6-2 MB; R4 B1 median 340-390, p90 1 000-1 200 datagrams; per-leg delivered delay about equal (leg 1 +5-15 %, leg 0 -40 %). The hand-off gate removes it (B1 about 16). Owed: a per-leg reorder-wait readout.'
 - id: cc-defect-bbrrs-c2-goodput
   title: Our BBR loses about 1 % goodput at c2
   track: cc
@@ -10912,7 +10954,7 @@ nodes:
   folded: []
   overview: false
   plain: 'On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why.'
-  notes: '2026-12-01, from plan 68/68r stage K (n = 3, not scored, before the idle-sender fix): R4/BASE goodput 0.988 (c2), 0.994 (c8), 0.988 (c2 Auto); CPU about equal (0.96-1.01); in-order delay equal at c2, 1.45x at c8. reg-handoff-gate 17.6 lists the c2 shortfall as not attributed. Diagnosis from stored controller logs and cc_sim only (no VM, no engine merge).'
+  notes: '2026-12-01, from plan 68/68r stage K (n = 3, not scored, before the idle-sender fix): R4/BASE goodput 0.988 (c2), 0.994 (c8), 0.988 (c2 Auto); CPU about equal (0.96-1.01); in-order delay equal at c2, 1.45x at c8. reg-handoff-gate 17.6 lists the c2 shortfall as not attributed. Diagnosis from stored controller logs and cc_sim only (no VM, no engine merge). 2026-12-01 diagnosis (unreviewed; scratchpad bbrgp/bbr-c2-goodput.md, simulator branch bbrrs-std 31fdb070): the shortfall is link idle (0.26-1.66 s per row against 0.02-0.10 on BASE), from 10 s min-filter epochs where m-hat reads the path''s jitter floor (4.8-5.1 ms on a 5 +- 3 ms path) while a backlogged flow''s loop is about 15 ms, so W = 2 b-hat m-hat + A falls below the BDP; about 70-80 % of the loss, ProbeRtt 10-20 %. n = 3 (68r/68s/68t re-read plan 68''s rows): all 3 R4 rows below all 3 BASE rows at K2 and A2. Reproduced in cc_sim (8 seeds). quinn''s BBR is not the target: at c2 its window is 8-13 x the BDP (bufferbloat). Fix: cc-fix-bbrrs-loaded-floor. Prediction for the BBR-alone guard on the plan-69 binaries (no fix): c2 goodput R4/B median 0.989, the guard FAILs on that clause.'
 - id: model-defect-stale-backlog-high-delta
   title: Stale backlog kept at a high delay price
   track: model
