@@ -467,6 +467,7 @@ flowchart TB
 | Sender hand-off gate | ▶ in progress | Everything the sender hands to the network waits in one unmanaged first-in first-out queue in the network library, so with our own BBR controller the waiting data moved from the link into the sender instead of going away. A hand-off gate keeps only a few milliseconds staged per path, so data waits in the sender's own queue where the lifetime and delay price can act on it. |
 | Three application knobs (lifetime T, delay price, order hold H) | ▶ in progress | Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise. |
 | Three-knob Revision 5 slower at low-mid delay price | ⚠ open | Between a delay price of about 0.005 and 0.078 the three-knob design delivers later than a no-queue Realtime sender; no fix found yet that avoids a step or an unexplained constant. |
+| One wait law across the overload edge | ○ next | Extend the three-knob wait law so its delay trade also prices a backlog that is draining with spare capacity, as one formula continuous across the overload edge and inert when the lifetime is infinite. |
 | Stale backlog kept at a high delay price | ⚠ open | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. |
 | Repair rate sized for a wider window than each repair covers | ⚠ open | Open problem, found while planning the repair stage and confirmed by an independent read: the repair rate is sized as if each repair protects a whole window, but each repair only covers about half of it (3 units against a window floor of 16 at call rates), so the promised protection (99.7 %) is far above what the coding delivers (about 80 %). The window floor of 16 and the saturation knee also bind over the operating range; each needs a ledger verdict. |
 | The interactive simulator on the three-knob model | ▶ in progress | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
@@ -529,6 +530,7 @@ flowchart TB
 - `perf-fix-burst-bound`: Deriving the send-burst size
 - `model-defect-tau-o-quantized`: Hand-off latency read in coarse steps
 - `model-defect-three-knobs-delta-band`: Three-knob Revision 5 slower at low-mid delay price
+- `model-fix-drain-backlog`: One wait law across the overload edge
 - `model-defect-rate-vs-span`: Repair rate sized for a wider window than each repair covers
 <!-- END GENERATED: ready-now -->
 
@@ -1261,7 +1263,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [cc - congestion control](roadmap/tracks/cc.md): 29 nodes (12 done, 5 in progress, 1 next, 5 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 34 nodes (23 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 69 nodes (55 done, 1 in progress, 8 next, 4 blocked, 1 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 60 nodes (33 done, 13 in progress, 5 next, 4 blocked, 4 parked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 61 nodes (33 done, 13 in progress, 6 next, 4 blocked, 4 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 30 nodes (22 done, 5 in progress, 2 next, 1 blocked)
 <!-- END GENERATED: tracks -->
