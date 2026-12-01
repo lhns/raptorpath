@@ -184,7 +184,7 @@ Moving it changes t_sym by the recovery share (about 2.5 % at c2). That is a sep
 **Test 1, `every_path_seq_is_charged_to_in_flight`, runs against the engine's own source.**
 - It is a source pin, in the style of `rate_law_feedback_leg_is_the_open_loop_budget` (`control/fec_rate/tests.rs:963`), because `serve_gaps` has no unit to call.
 - For each of the 8 `batch_counter.next(` sites in `emit_source.rs`, `sender_phases.rs` and `net/mod.rs`, the text up to the next `charge_in_flight(` must not contain `charge_recovery_active()` and must not take another sequence first.
-- It fails today on `sender_phases.rs` 1054 and 1139. It passes under fix A, and under the helper form if the helper is the one site.
+- It fails today on `sender_phases.rs` 1054 and 1139, and on those two sites only. It passes under fix A. Under the helper form, the site count in the first assert drops to the helper's one site and is edited with it.
 
 ```rust
 #[test]
@@ -198,9 +198,9 @@ fn every_path_seq_is_charged_to_in_flight() {
     let mut sites = 0;
     let mut bad = Vec::new();
     for (name, src) in files {
-        for (at, _) in src.match_indices("batch_counter.next(") {
+        for (at, pat) in src.match_indices("batch_counter.next(") {
             sites += 1;
-            let rest = &src[at..];
+            let rest = &src[at + pat.len()..];
             let line = src[..at].lines().count();
             match rest.find("charge_in_flight(") {
                 None => bad.push(format!("{name}:{line}: no charge after the sequence")),
@@ -224,6 +224,7 @@ fn every_path_seq_is_charged_to_in_flight() {
 - The engine sends one symbol per batch, where the gap prices exactly and nothing offsets.
 - This test runs the same model at 1 symbol per batch. It is single-path and c2-shaped: 1.3 % loss, two recovery datagrams per drop, a 500-datagram window. The charge parameter is the resolved shipped gate, so the test turns green when the default charges.
 - It is a model, not the engine. Test 1 is the engine check. This one pins why the model said "closed".
+- Run in Docker on this branch: red today, with 1 586 releases landing on an empty count (exactly the recovery datagrams: wire 61 586, charges 60 000), the count on its floor at 70 % of acks, and a mean of 71 against a true window of 498. The same model reads the c2 shape. With `RWM_CHARGE_RECOVERY=1` it passes.
 
 ```rust
 #[test]
