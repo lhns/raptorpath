@@ -4787,9 +4787,9 @@ fn every_path_seq_is_charged_to_in_flight() {
     let mut sites = 0;
     let mut bad = Vec::new();
     for (name, src) in files {
-        for (at, _) in src.match_indices("batch_counter.next(") {
+        for (at, pat) in src.match_indices("batch_counter.next(") {
             sites += 1;
-            let rest = &src[at..];
+            let rest = &src[at + pat.len()..];
             let line = src[..at].lines().count();
             match rest.find("charge_in_flight(") {
                 None => bad.push(format!("{name}:{line}: no charge after the sequence")),
