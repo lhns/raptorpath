@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Plan 69b's REPORT (section 17.2: stages K, A, RT, L, P are REPORTED ONLY): per stage, per readout, the median and the row range of each arm over its LIVE rows, and the ratios the registration names. It prints no PASS / FAIL and
-no verdict label; a voided row is listed with its label, a stop reading (fs_over > 0, a G row without gate=on) is printed as STOP69.
+"""Plan 69b's REPORT (section 17.2: stages K, A, RT, L, P are REPORTED ONLY): per stage, per readout, the median and the row range of each arm over its LIVE rows, the ratios the registration names, and one TOL69 line per registered
+pair. It prints no PASS / FAIL and no verdict label; a voided row is listed with its label, a stop reading (fs_over > 0, a G row without gate=on) is printed as STOP69.
 
     s69_report.py <plan> <ledger>     plan 69bk | 69ba | 69brt | 69bl | 69bp
-Readouts: K: cpu_cli/GB, cpu_srv/GB, goodput, in-order delay (B, G, R4; G/R4 and R4/B).  A: coded share, hand_bind, and goodput / in-order delay (B, G, Z).  RT: in-order delay (B, G, Z).  L: repairs per source (cod/src), B max (G).
-P: spare_bind, coded share (B, G).  Z against B (stages A, RT): the Z median and whether it lies inside B's row range, for goodput, coded share and in-order delay (the G2 merge rule's input; a reading, not a label).
+Readouts: K: cpu_cli/GB, cpu_srv/GB, goodput, in-order delay (B, G, R4; G/R4 and R4/B).  A: coded share, hand_bind, goodput, in-order delay (B, G, Z).  RT: in-order delay, coded share, repairs per source, goodput (B, G, Z).
+L: repairs per source (cod/src), in-order delay, B max (G).  P: spare_bind, coded share (B, G).
+
+TOL69 <stage> <cell> <readout> <arm>/B diff=<d> tol=<t> inside|outside, the tolerances of section 17.5 / 17.3 on the MEDIANS of the live rows (a reading, not a label):
+  goodput                                   |G or Z / B - 1| <= 1.5 %                         (Z against B in A and RT: 17.5's "inside B's row range +- A/A")
+  in-order delay mean                       |Z / B - 1| <= 25 % (A, RT); L: |G / B - 1| <= 20 % (17.3); RT: G / B in 0.12..0.20 (17.3)
+  coded share, repairs per source           |a - b| <= max(25 % of b, 0.005)
+  A: G coded share <= 0.3 x B's (17.3); P: spare_bind of G <= 0.05; L: B max of G <= 2; K: G / R4 cpu_cli/GB in 1.04..1.10, R4 / B cpu_cli/GB within 3 % (17.3)
 """
 import os
 import sys
@@ -13,14 +19,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plan69  # noqa: E402
 
+CPU_CLI = lambda r: r["w69"].get("cpu_cli_gb")      # noqa: E731
 READOUTS = {      # stage -> [(name, getter(row) -> number | None)]
-    "k": [("cpu_cli/GB", lambda r: r["w69"].get("cpu_cli_gb")), ("cpu_srv/GB", lambda r: r["w69"].get("cpu_srv_gb")), ("goodput_mbit", lambda r: r.get("mbps")), ("inorder_delay_ms", lambda r: r["w69"].get("inorder_mean_ms"))],
+    "k": [("cpu_cli/GB", CPU_CLI), ("cpu_srv/GB", lambda r: r["w69"].get("cpu_srv_gb")), ("goodput_mbit", lambda r: r.get("mbps")), ("inorder_delay_ms", lambda r: r["w69"].get("inorder_mean_ms"))],
     "a": [("coded_share", lambda r: r["w69"].get("coded_share")), ("hand_bind", lambda r: r["w69"].get("hand_bind")), ("goodput_mbit", lambda r: r.get("mbps")), ("inorder_delay_ms", lambda r: r["w69"].get("inorder_mean_ms"))],
-    "rt": [("inorder_delay_ms", lambda r: r["w69"].get("inorder_mean_ms")), ("coded_share", lambda r: r["w69"].get("coded_share")), ("goodput_mbit", lambda r: r.get("mbps"))],
-    "l": [("repairs_per_source", lambda r: r["w69"].get("cod_src")), ("B_max", lambda r: r["w69"].get("B_max"))],
+    "rt": [("inorder_delay_ms", lambda r: r["w69"].get("inorder_mean_ms")), ("coded_share", lambda r: r["w69"].get("coded_share")), ("repairs_per_source", lambda r: r["w69"].get("cod_src")),
+           ("goodput_mbit", lambda r: r.get("mbps"))],
+    "l": [("repairs_per_source", lambda r: r["w69"].get("cod_src")), ("inorder_delay_ms", lambda r: r["w69"].get("inorder_mean_ms")), ("B_max", lambda r: r["w69"].get("B_max"))],
     "p": [("spare_bind", lambda r: r["w69"].get("spare_bind")), ("coded_share", lambda r: r["w69"].get("coded_share"))],
 }
 RATIOS = {"k": (("G", "R4"), ("R4", "B"), ("G", "B")), "a": (("G", "B"), ("Z", "B")), "rt": (("G", "B"), ("Z", "B")), "l": (("G", "B"),), "p": (("G", "B"),)}
+ABS_FLOOR = 0.005      # coded share and repairs per source: 25 % relative or 0.005 absolute, whichever is larger
 
 
 def _num(x):
@@ -37,6 +46,55 @@ def _med(v):
 
 def _f(x, nd=3):
     return "-" if x is None else f"{x:.{nd}f}"
+
+
+def tol_rel(a, b, tol):
+    """-> (diff, tol, inside): the relative difference of the medians against a relative tolerance."""
+    if not (_num(a) and _num(b)) or not b:
+        return None, tol, None
+    d = a / b - 1
+    return d, tol, abs(d) <= tol
+
+
+def tol_share(a, b):
+    """coded share / repairs per source: |a - b| <= max(25 % of b, 0.005)."""
+    if not (_num(a) and _num(b)):
+        return None, None, None
+    t = max(0.25 * abs(b), ABS_FLOOR)
+    return abs(a - b), t, abs(a - b) <= t
+
+
+def tol_ratio_band(a, b, lo, hi):
+    if not (_num(a) and _num(b)) or not b:
+        return None, f"{lo}..{hi}", None
+    return a / b, f"{lo}..{hi}", lo <= a / b <= hi
+
+
+def tol_max(a, limit):
+    return a, f"<={limit}", (_num(a) and a <= limit) if _num(a) else None
+
+
+def tolerances(st, med):
+    """-> [(readout, arm_pair_label, (diff, tol, inside))] of the registered pairs of the stage; med(arm, readout) is the median over the live rows of a (cell, arm)."""
+    out = []
+    if st in ("a", "rt"):
+        out += [("goodput_mbit", "Z/B", tol_rel(med("Z", "goodput_mbit"), med("B", "goodput_mbit"), 0.015)),
+                ("inorder_delay_ms", "Z/B", tol_rel(med("Z", "inorder_delay_ms"), med("B", "inorder_delay_ms"), 0.25)),
+                ("coded_share", "Z/B", tol_share(med("Z", "coded_share"), med("B", "coded_share")))]
+    if st == "a":
+        out += [("coded_share", "G/B", tol_ratio_band(med("G", "coded_share"), med("B", "coded_share"), 0.0, 0.3))]      # 17.3: G's coded share <= 0.3 x B's
+    if st == "rt":
+        out += [("repairs_per_source", "Z/B", tol_share(med("Z", "repairs_per_source"), med("B", "repairs_per_source"))),
+                ("inorder_delay_ms", "G/B", tol_ratio_band(med("G", "inorder_delay_ms"), med("B", "inorder_delay_ms"), 0.12, 0.20))]      # 17.3 RT: G / B 0.12..0.20
+    if st == "l":
+        out += [("repairs_per_source", "G/B", tol_share(med("G", "repairs_per_source"), med("B", "repairs_per_source"))),
+                ("inorder_delay_ms", "G/B", tol_rel(med("G", "inorder_delay_ms"), med("B", "inorder_delay_ms"), 0.20)),
+                ("B_max", "G/B", tol_max(med("G", "B_max"), 2))]
+    if st == "p":
+        out += [("coded_share", "G/B", tol_share(med("G", "coded_share"), med("B", "coded_share"))), ("spare_bind", "G/B", tol_max(med("G", "spare_bind"), 0.05))]
+    if st == "k":
+        out += [("cpu_cli/GB", "G/R4", tol_ratio_band(med("G", "cpu_cli/GB"), med("R4", "cpu_cli/GB"), 1.04, 1.10)), ("cpu_cli/GB", "R4/B", tol_rel(med("R4", "cpu_cli/GB"), med("B", "cpu_cli/GB"), 0.03))]
+    return out
 
 
 def report(plan_id, paths, out=print):
@@ -56,16 +114,18 @@ def report(plan_id, paths, out=print):
     for cell in plan69.STAGE_CELLS[st]:
         by = {a: [r for r in rows if r["cell"] == cell and r["arm"] == a and r["status"] == "LIVE"] for a in plan69.STAGE_ARMS[st]}
         out(f"CELL69 {cell} live rows " + " ".join(f"{a}={len(v)}" for a, v in by.items()))
+        meds = {}
         for name, get in READOUTS[st]:
             vals = {a: [x for x in (get(r) for r in v) if _num(x)] for a, v in by.items()}
             for a, v in vals.items():
+                meds[(a, name)] = _med(v)
                 out(f"READ69 {st} {cell} {name} arm={a} n={len(v)} med={_f(_med(v))} range={_f(min(v) if v else None)}..{_f(max(v) if v else None)}")
             for num, den in RATIOS[st]:
                 mn, md = _med(vals[num]), _med(vals[den])
                 out(f"RATIO69 {st} {cell} {name} {num}/{den} = {_f(mn / md if _num(mn) and _num(md) and md else None)}")
-            if "Z" in by and vals["B"] and vals["Z"]:
-                zm = _med(vals["Z"])
-                out(f"ZINB69 {st} {cell} {name} Z median {_f(zm)} {'inside' if min(vals['B']) <= zm <= max(vals['B']) else 'outside'} B's row range {_f(min(vals['B']))}..{_f(max(vals['B']))}")
+        for name, pair, (d, t, ok) in tolerances(st, lambda a, n: meds.get((a, n))):
+            ts = _f(t) if _num(t) else ("-" if t is None else str(t))
+            out(f"TOL69 {st} {cell} {name} {pair} diff={_f(d)} tol={ts} {'inside' if ok else 'outside' if ok is not None else 'unread'}")
     out(f"REPORT69 REPORTED-ONLY stage={st} rows={len(rows)}")
     return 0
 

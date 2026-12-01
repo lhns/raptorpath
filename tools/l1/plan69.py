@@ -5,7 +5,7 @@ witnesses and the scorers are s69_score.py, the 69b report is s69_report.py; the
 Sessions (LD_PLAN):  69a  stages G1 then G2, scored: plan 41d exactly (c1s, c1d, c2, c8 Bulk, --window-reliable, its order, seeds and relabelling), the seats rebound as plan 67g's G1 / G2 do:
                           B = the BASE seat (main, quinn's BBR) on the battery's BASE arm; the battery's CAND arm is the CAND seat (gate-step2): G1 = G (RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1),
                           G2 = Z (no arm env: quinn's BBR, no gate). LD_WITNESS69 = g1 | g2
-                     69b  stages K, A, RT, L, P, REPORTED ONLY (no label, no verdict); BASE and CAND are 69a's binaries by sha (never built here), BASE-P is built here
+                     69b  stages K, A, RT, L, P, REPORTED ONLY (no label, no verdict); BASE and CAND are 69a's binaries by sha (never built here), BASE-P: the REHEARSAL builds BASE, CAND and BASE-P and saves the binaries; 69a and 69b only install them by sha (LD_RUN69R)
                      69a / 69b with LD_REHEARSE=1: builds and tools tests, then the smoke of every stage, no battery (69a: one G row and one B row on each of c1s, c1d, c2, c8 with every witness read and all 22 clause fields non-null)
 Battery plans:       41d (stages G1 / G2, LD_WITNESS69=g1|g2)   69bk (K)   69ba (A)   69brt (RT)   69bl (L)   69bp (P)
 
@@ -21,7 +21,6 @@ Battery plans:       41d (stages G1 / G2, LD_WITNESS69=g1|g2)   69bk (K)   69ba 
     plan69.py replace <plan> <ledger> <cell> <arm> <seed> <rep>   battery helper: prints the reason, rc 0 iff the slot's one row is a replaceable void and the stage's cap is not used up
     plan69.py stages <69a|69b>               the session's stage names in run order
     plan69.py stage-seats <stage>            the seats the stage runs (the battery checks each against its pin and strings)
-    plan69.py block1n <plan>                 the rows of the stage's first block (the block-1 rule: after that many rows the first row of each arm must be LIVE with its witnesses)
 
 Arms (section 17.1): B = BASE seat (BASE-P in L and P), no env; G = CAND seat, RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1; R4 = CAND seat, RWM_QUIC_CC=bbr_rs (the gate off; stage K only); Z = CAND seat, no env (stages G2, A, RT). RWM_GEN=0 RWM_DIAG=1 are the battery's base env on every
 row, RWM_RTOBS=1 RWM_RDIAG=1 its instrument env (plan 41d's), so no arm env repeats them.
@@ -36,8 +35,8 @@ import plan68  # noqa: E402      # L and P are plan 68's LR and PC cells: their 
 C2, C8 = "c2-100", "c8-100"
 SEEDS = ("42", "7")
 N_GROUPS_K = 6            # stage K: 6 groups per cell x (B, G, R4) = 36 rows
-N_GROUPS_A = 6            # stage A: 6 groups per cell x (B, G) = 24 rows
-N_GROUPS_RT = 12          # stage RT: 12 pairs = 24 rows
+N_GROUPS_A = 6            # stage A: 6 groups per cell x (B, G, Z) = 36 rows
+N_GROUPS_RT = 12          # stage RT: 12 groups x (B, G, Z) = 36 rows
 N_GROUPS_L = 6            # stage L: 6 pairs = 12 rows
 N_GROUPS_P = 6            # stage P: 6 pairs = 12 rows
 MAX_REPLACED = 4          # plan 67's cap for every stage but R1 (the reported stages replace a precondition-witness void once, at most this many slots per stage)
@@ -60,7 +59,7 @@ SEATS = {
 }
 SEAT_ORDER = ("BASE", "CAND", "BASEP")
 # section 17.1: BASE is main PINNED to the tree gate-step2 was merged on (3906ac6f, not "main at launch": main's tools and engine files have moved since). The envelope refuses any other BASE commit pin (ABORT-SEAT) unless the stub marker LD_TEST_SEAMS=1 is set.
-PIN_PREFIX = {"BASE": "3906ac6f"}
+PIN_PREFIX = {"BASE": "3906ac6f", "CAND": "0522c480", "BASEP": "5bb8c147"}      # CAND = gate-step2 head, BASE-P = perf-knobs head: checked wherever a seat's pin is required (the rehearsal builds all three)
 
 # ── sessions and stages ──
 STAGES = ("g1", "g2", "k", "a", "rt", "l", "p")
@@ -188,12 +187,6 @@ def expect_slots(plan_id):
     return {(c, a, sd, str(rp)) for c, _, a, sd, rp in plan(plan_id)}
 
 
-def block1_n(plan_id):
-    """Rows of the first block: the first group of the stage (one row per arm per cell)."""
-    st = PLAN_STAGE.get(plan_id)
-    return 0 if st is None else len(STAGE_ARMS[st]) * len(STAGE_CELLS[st])
-
-
 def replace_cap(plan_id):
     return MAX_REPLACED
 
@@ -284,6 +277,9 @@ def main(argv):
     if cmd == "pin":
         print(SEATS[a[0]]["pin_env"])
         return 0
+    if cmd == "hard-offset":
+        print(HARD_OFFSET_S[a[0]])
+        return 0
     if cmd == "pin-prefix":
         print(PIN_PREFIX.get(a[0], ""))
         return 0
@@ -292,9 +288,6 @@ def main(argv):
         return 0
     if cmd == "budget":
         print(BUDGET_S[a[0]])
-        return 0
-    if cmd == "block1n":
-        print(block1_n(a[0]))
         return 0
     if cmd == "stages":
         print(*stages(a[0]))

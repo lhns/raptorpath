@@ -11,6 +11,8 @@
 #                 then a B row and a Z row on c2; every witness read, the 22 clause fields non-null), no battery.
 # Pins: a BUILT seat needs LD_PIN_<SEAT> (its commit, equal to $ROOT/seats/<tree>/COMMIT, ABORT-SEAT). Abort classes: ABORT-SEAT, ABORT-BUILD, ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET, ABORT-ORDER, ABORT-SEAM.
 # Test seams (LD_HARD_MIN_S, LD_ROW_BYTES, LD_BLOCK_ROW_S and the fast-mode constants of plan69.py / G_ROWS69): loopdiag_run_all.sh aborts ABORT-SEAM before the locks unless LD_TEST_SEAMS=1 (the stub marker).
+# Operator steps on the HOST, before the rehearsal (section 17.1, 17.7): the engine freeze check `git diff 3906ac6f main -- raptorpath/` must be empty (else the merge, CI and the arm-off identity are redone); this script cannot check it (no repo on the VM).
+# Launches (69a, 69b) also need LD_RUN69R (the rehearsal's run dir): each seat's sha must equal its seat= line in $LD_RUN69R/BINSHA.txt (ABORT-REHEARSAL69), and LD_HARD within the registered offset of now (run_all).
 # Truncation rules are plan 67's: a stage with under 1800 s left is not started (ABORT-BUDGET, rc 8), a cut stage is scored at the n it reached and reads no PASS (TRUNCATED, rc 7), a replacement run needs 900 s.
 
 G_ROWS69=96     # stage G1 / G2's registered design (test_stubrun's fast mode shrinks it)
@@ -31,7 +33,7 @@ declare -A P69RECSHA
 if [ "$PLAN" = "69b" ]; then
   if [ -n "${LD_RUN69A:-}" ]; then
     for _st in g1 g2; do
-      grep -aq 'LD-BATTERY-DONE' "$LD_RUN69A/$_st/ld.log" 2>/dev/null || fail_all "ABORT-ORDER plan 69b: 69a's ledger $LD_RUN69A/$_st/ld.log is not complete (no LD-BATTERY-DONE): 69b runs after 69a's ledger is complete; NOTHING WAS RUN"
+      grep -aqE 'LD-BATTERY-(DONE|STOPPED)' "$LD_RUN69A/$_st/ld.log" 2>/dev/null || fail_all "ABORT-ORDER plan 69b: 69a's ledger $LD_RUN69A/$_st/ld.log is not complete (no LD-BATTERY-DONE / LD-BATTERY-STOPPED): 69b runs after 69a's ledger is complete; NOTHING WAS RUN"
     done
     for _s in BASE CAND; do
       P69RECSHA[$_s]="$(sed -n "s/^\([0-9a-f]\{64\}\)  .*  seat=$_s .*/\1/p" "$LD_RUN69A/BINSHA.txt" 2>/dev/null | head -n 1)"
@@ -40,6 +42,16 @@ if [ "$PLAN" = "69b" ]; then
   elif [ "$REHEARSE" != 1 ]; then
     fail_all "ABORT-ORDER plan 69b needs LD_RUN69A (69a's run dir: its ledgers and BINSHA.txt); NOTHING WAS RUN"
   fi
+fi
+
+# ── 0b. a launch installs the REHEARSAL's binaries: its run dir (LD_RUN69R) names each seat's sha ──
+declare -A P69REHSHA
+if [ "$REHEARSE" != 1 ]; then
+  { [ -n "${LD_RUN69R:-}" ] && [ -f "$LD_RUN69R/BINSHA.txt" ] && [ -f "$LD_RUN69R/AMENDMENT69.txt" ]; } || fail_all "ABORT-REHEARSAL69 plan $PLAN needs LD_RUN69R (the rehearsal's run dir: BINSHA.txt and AMENDMENT69.txt); NOTHING WAS RUN"
+  for _s in "${P69NEED[@]}"; do
+    P69REHSHA[$_s]="$(sed -n "s/^\([0-9a-f]\{64\}\)  .*  seat=$_s .*/\1/p" "$LD_RUN69R/BINSHA.txt" | head -n 1)"
+    [ -n "${P69REHSHA[$_s]}" ] || fail_all "ABORT-REHEARSAL69 plan $PLAN: no seat=$_s line in $LD_RUN69R/BINSHA.txt; NOTHING WAS RUN"
+  done
 fi
 
 # ── 1. the commit pins and the source trees of the seats that are BUILT (ABORT-SEAT) ──
@@ -101,6 +113,10 @@ for _s in "${P69NEED[@]}"; do
     era "LD-ALL seat $_s binary ${P69SHA[$_s]} RECORDED (no $_pin: the rehearsal records it for the launch)"
   else
     fail_all "ABORT-BUILD plan 69 seat $_s: a launch needs $_pin (the sha the rehearsal recorded); NOTHING WAS RUN"
+  fi
+  if [ -n "${P69REHSHA[$_s]:-}" ]; then
+    [ "${P69SHA[$_s]}" = "${P69REHSHA[$_s]}" ] || fail_all "ABORT-REHEARSAL69 plan $PLAN seat $_s: ${P69SHA[$_s]} is not the rehearsal's binary ${P69REHSHA[$_s]} (BINSHA.txt of $LD_RUN69R)"
+    era "LD-ALL seat $_s is the rehearsal's binary (sha equals the seat=$_s line of $LD_RUN69R/BINSHA.txt)"
   fi
   if [ -n "${P69RECSHA[$_s]:-}" ]; then
     [ "${P69SHA[$_s]}" = "${P69RECSHA[$_s]}" ] || fail_all "ABORT-ORDER plan 69b seat $_s: ${P69SHA[$_s]} is not 69a's binary ${P69RECSHA[$_s]} (BINSHA.txt of $LD_RUN69A)"
@@ -180,7 +196,8 @@ stage69() { # name
   if [ "$brc" = "124" ]; then
     { echo; echo "LD-BATTERY-TRUNCATED at LD_HARD $(date +%s)"; } >> "$dir/ld.log"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the battery hit LD_HARD (LD-BATTERY-TRUNCATED in $dir/ld.log)"
   fi
-  if [ "$brc" = "6" ]; then touch "$dir/FAILED-$name"; era "FAILED-$name stage $name stopped by the block-1 rule or a STOP (the next stage still runs)"; return 6; fi
+  local stopped=0
+  if [ "$brc" = "6" ]; then stopped=1; era "STOP stage $name: a G row leaked (fs_over > 0) or lacks gate=on (LD-BATTERY-STOPPED in its ledger); the stage is still scored, the next stage still runs"; fi
   if [ "$brc" = "0" ] && [ -n "$w" ]; then
     # plan 41d's replacement rule: a slot voided by a witness (not DNF, not crash) is re-run once, at most 4
     python3 ./place38_parse.py replacements41c "$dir/ld.log" > "$dir/repl-slots.txt" 2> "$dir/repl-slots.err"
@@ -208,6 +225,7 @@ stage69() { # name
   fi
   era "LD-ALL stage $name end ok=$ok $(grep -aE '^(GATE-69G|REPORT69|STOP69)' "$dir/score.txt" | head -3 | tr '\n' ';' | cut -c1-200)"
   [ -z "$w" ] || era "LD-ALL stage $name resolution NOT computed on the VM; on the host: python3 tools/l1/place38_parse.py resolution41d <pulled run dir>/$name/ld.log"
+  [ "$stopped" = 1 ] && { touch "$dir/FAILED-$name"; return 6; }
   [ -e "$dir/TRUNCATED" ] && return 7
   [ "$ok" = "1" ] && touch "$dir/DONE" && return 0
   return 1

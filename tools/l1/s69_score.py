@@ -5,15 +5,15 @@ Tables and constants are plan69.py's; the 69b report is s69_report.py.
     s69_score.py row <plan> <cell> <arm> <seed> <rep> <rc> <wall> <drv> <cli> <srv> <cot> <sha>   one `P69ROW {json}` line (a 69b stage plan: 69bk 69ba 69brt 69bl 69bp; LD_SHA_<SEAT> = the seat's expected sha)
     s69_score.py score <plan> <ledger>          the 69b stage's REPORTED-ONLY report (s69_report.py), no label
     s69_score.py smoke <plan> <smoke.log>       PASS / FAIL criteria, then SMOKE-PASS | SMOKE-FAIL (rc 0 / 1)
-    s69_score.py block1 <plan> <ledger>         rc 0 iff every arm's FIRST row is LIVE (witnesses held)
-    s69_score.py scoreg <g1|g2> <ld.log> [<repl.log>] | smokeg <g1|g2> <smoke.log> | block1g <g1|g2> <ld.log> | stopg <ld.log>     stage G1 / G2 (plan 41d's P38ROW ledgers)
+    s69_score.py stopp <ledger>                 rc 1 iff a G row of a 69b stage leaked (fs_over > 0) or lacks gate=on
+    s69_score.py scoreg <g1|g2> <ld.log> [<repl.log>] | smokeg <g1|g2> <smoke.log> | stopg <ld.log>     stage G1 / G2 (plan 41d's P38ROW ledgers)
     hooks for place38_parse (stage G1 / G2): g_row(row, arm, cli, srv, drv, sha, sha_cand, sha_base, which)
     rows_of(paths) -> (rows, tokens): the P69ROW lines in order and the ABORT tokens.
 
 Row witnesses (section 17.1 / 17.2). A failing PRECONDITION is a row void, replaced once under the stage's cap (41d's cap on G1 / G2: the 41d status stays WITNESS-FAIL, the registered label rides in row["void69"]):
   VOID-WITNESS  the controller echo (G and R4: bbr_rs, "burst-robust BBR" on the client; B and Z: quinn's BBR), the gate token (every G row gate=on and no other arm any gate=on; no Z row carries a [QCC] block), an unreadable
                 fs_over on a G row, a null in any of the 22 clause fields (stages G1 / G2: a G, B or Z row that is not a DNF), the pacing echo (L, P), a missing seat / sha (VOID-SEAT)
-  VOID-INERT    hand_bind <= 0 on a G row at c2 / c8 (stages G1, K, A)
+  VOID-INERT    hand_bind <= 0 on a G row at c2 / c8 (stages G1 and A, the two §17.2 registers it for)
   VOID-NOREPAIR cod <= 0 on a B or Z row of stage A
   VOID-RHO      window_reliable: true missing on an end (RT, L: Realtime at rho = 1)
 STOP (never a void, never replaced; read on every row run, voided originals included): fs_over > 0 on a G row (the gate leaked); a G row without gate=on is a harness or build fault (HARNESS-FAULT69).
@@ -38,7 +38,6 @@ STOCK_ECHO, BRS_ECHO = "quinn congestion controller: BBR", "burst-robust BBR"   
 INFRA = ("VOID-COTENANT", "VOID-ONDISK", "CONTAMINATED", "VOID-SEAT")
 CRASH = ("VOID-RC", "NO_DATA")
 LABELS = ("VOID-WITNESS", "VOID-INERT", "VOID-NOREPAIR", "VOID-RHO")
-G_BLOCK1_N = 8        # plan 41c's first group: one BASE and one CAND row on each of the four cells
 LONG_CELLS = (plan69.C2, plan69.C8)
 
 
@@ -96,7 +95,7 @@ def witness_problems(kind, cell, w, stage, row=None):
         out.append(("VOID-WITNESS", f"gate=on on {kind}"))
     if kind == "Z" and w["qcc_block"]:
         out.append(("VOID-WITNESS", "qcc-bbr_rs-block-on-Z"))
-    if kind == "G" and cell in LONG_CELLS and stage in ("g1", "k", "a") and not (w["hand_bind"] or 0) > 0:
+    if kind == "G" and cell in LONG_CELLS and stage in ("g1", "a") and not (w["hand_bind"] or 0) > 0:
         out.append(("VOID-INERT", f"hand_bind={w['hand_bind']} on G at {cell} (want > 0)"))
     if stage == "a" and kind in ("B", "Z") and not (w.get("cod") or 0) > 0:
         out.append(("VOID-NOREPAIR", f"cod={w.get('cod')} on {kind} (want > 0)"))
@@ -113,7 +112,7 @@ def stop_of(kind, w):
     if kind == "G":
         if (w.get("fs_over") or 0) > 0:
             s.append(f"fs_over={w['fs_over']}")
-        if w.get("gates") != ["on"]:
+        if (w.get("hoff_lines") or 0) > 0 and w.get("gates") != ["on"]:      # a row with no [HOFF] output at all (a crash, NO_DATA) takes 41d's crash path, not a STOP
             s.append("HARNESS-FAULT gate=on missing")
     return s
 
@@ -137,17 +136,6 @@ def g_row(row, arm, cli, srv, drv, sha, sha_cand, sha_base, which):
     return p + ([] if row.get("dnf") else [f"{lab}: {txt}" for lab, txt in probs])
 
 
-def block1_g(which, path, out=print):
-    rows, _ = pp.rows_of([path])
-    first = {}
-    for r in rows:
-        first.setdefault((r["cell"], r["arm"]), r)
-    bad = [f"{c} {a}: {r['status']} {'; '.join(r.get('problems') or [])}" for (c, a), r in sorted(first.items()) if r["status"] != "LIVE"]
-    for b in bad:
-        out("BLOCK1-FAIL69 " + b)
-    return 1 if bad else 0
-
-
 def stop_g(path, out=print):
     """rc 1 iff any G row run so far (any status, voided originals included) leaked (fs_over > 0) or lacks gate=on."""
     rows, _ = pp.rows_of([path])
@@ -164,6 +152,43 @@ def stop_p(path, out=print):
     for r in bad:
         out(f"STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {'; '.join(r['stop69'])}")
     return 1 if bad else 0
+
+
+# section 17.3's bands of G / B per cell and clause (the medians of the live rows, after replacements); G2 (Z / B) has none registered
+BANDS = {"c1s-400": {"goodput": (0.97, 1.03), "cpu_cli/GB": (1.00, 1.10), "cpu_srv/GB": (1.00, 1.12)}, "c1d-400": {"goodput": (0.98, 1.06)},
+         "c2-100": {"goodput": (0.985, 1.005), "cpu_cli/GB": (1.04, 1.12), "cpu_srv/GB": (1.05, 1.15), "inorder_delay_mean": (0.08, 0.20)},
+         "c8-100": {"goodput": (1.03, 1.15), "cpu_cli/GB": (1.03, 1.12), "cpu_srv/GB": (0.80, 0.95), "inorder_delay_mean": (0.01, 0.06)}}
+BAND_KEY = {"goodput": lambda r: r.get("mbps"), "cpu_cli/GB": lambda r: None if not r.get("cpu_cli") or not r.get("bytes") else r["cpu_cli"] / (r["bytes"] / 1e9),
+            "cpu_srv/GB": lambda r: None if not r.get("cpu_srv") or not r.get("bytes") else r["cpu_srv"] / (r["bytes"] / 1e9), "inorder_delay_mean": lambda r: r.get("inorder_mean")}
+
+
+def _med(v):
+    v = sorted(x for x in v if isinstance(x, (int, float)))
+    if not v:
+        return None
+    n = len(v)
+    return v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2])
+
+
+def band69(rows, which, out):
+    """One BAND69 line per cell and clause: the median ratio of the candidate arm (G in G1, Z in G2) to B against the registered band (G1 only), and a summary of the goodput and inorder_delay_mean clauses (17.5's CPU-only route needs them inside)."""
+    arm = plan69.G_CAND_ARM[which]
+    inside_all = True
+    for cell, clauses in BANDS.items():
+        for clause, (lo, hi) in clauses.items():
+            def med(a):
+                return _med([BAND_KEY[clause](r) for r in rows if r["cell"] == cell and r["arm"] == a and r["status"] == "LIVE" and not r.get("dnf")])
+            c, b = med("CAND"), med("BASE")
+            ratio = None if c is None or not b else c / b
+            if which == "g1":
+                ok = ratio is not None and lo <= ratio <= hi
+                if clause in ("goodput", "inorder_delay_mean"):
+                    inside_all = inside_all and ok
+                out(f"BAND69 g1 {cell} {clause} {arm}/B ratio={'-' if ratio is None else '%.3f' % ratio} band={lo}..{hi} {'inside' if ok else 'outside'}")
+            else:
+                out(f"BAND69 g2 {cell} {clause} {arm}/B ratio={'-' if ratio is None else '%.3f' % ratio} band=none (section 17.3 registers bands for G / B only)")
+    if which == "g1":
+        out(f"BAND69-SUMMARY g1 goodput and inorder_delay_mean clauses {'all inside' if inside_all else 'NOT all inside'} their bands (17.5's CPU-only route needs all inside)")
 
 
 def score69g(paths, out=print, which="g1"):
@@ -190,27 +215,29 @@ def score69g(paths, out=print, which="g1"):
                 for lab in r.get("void69") or []:
                     labs[lab] = labs.get(lab, 0) + 1
         out(f"  {cell:<8} B rows {len([r for r in rs if r['arm'] == 'BASE'])} {plan69.G_CAND_ARM[which]} rows {len([r for r in rs if r['arm'] == 'CAND'])}  voids read (every row run) {labs or 'none'}")
-    unrep = [r for r in rows if r["status"] == "WITNESS-FAIL" and r.get("void69")]
+    unrep = [r for r in rows if r["status"] == "WITNESS-FAIL"]
     for r in unrep:
-        out(f"  {'/'.join(r['void69'])} {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} not replaced: {'; '.join(r.get('problems') or [])}")
+        out(f"  {'/'.join(r.get('void69') or ['WITNESS-FAIL'])} {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} not replaced: {'; '.join(r.get('problems') or [])}")
     stops = [r for r in rows_all if r.get("stop69")]
     for r in stops:
         out(f"  STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): {'; '.join(r['stop69'])}")
     aborted = sorted({t for t in tokens if t in pp.ABORT_TOKENS})
     name = "GATE-69G" + which[1:]
-    why, un = [], []
+    un = []
     if aborted:
         un.append("abort " + ",".join(aborted))
     if unrep:
         un.append(f"{len(unrep)} unreplaced witness void(s)")
+    band69(rows, which, out)
+    # check order: STOP > an abort or an unreplaced void (UNSCOREABLE) > NO VERDICT > FAIL > a cut battery (TRUNCATED) > PASS, so this line agrees with score41d's own VERDICT line above
     if stops:
         cls, txt = "STOP", f"{len(stops)} G row(s) leaked or lack gate=on; the gate or the harness is at fault"
-    elif res["gate"] == "FAIL":
-        cls, txt = "FAIL", "GATE-41d FAIL"
     elif un:
         cls, txt = "UNSCOREABLE", "; ".join(un) + "; re-run"
     elif res["gate"] == "NO VERDICT":
         cls, txt = "NO VERDICT", "GATE-41d NO VERDICT, re-run"
+    elif res["gate"] == "FAIL":
+        cls, txt = "FAIL", "GATE-41d FAIL"
     elif res["gate"] != "PASS":
         cls, txt = "UNSCOREABLE", f"GATE-41d {res['gate']}"
     elif tr:
@@ -237,6 +264,7 @@ def smoke69g(path, which="g1", out=print):
     crit("every smoke row is LIVE", [f"{r['cell']} {r['arm']}: {r['status']} {r.get('problems')}" for r in rs if r["status"] != "LIVE"])
     crit(f"every witness is read and holds (controller echo, gate token, {'[QCC] block, ' if which == 'g2' else ''}fs_over, hand_bind on c2 / c8 G rows)",
          [f"{r['cell']} {r['arm']}: {r.get('void69') or 'no w69'}" for r in rs if r.get("w69") is None or r.get("void69")])
+    crit("no STOP reading on any smoke row (fs_over > 0 on G, a G row without gate=on)", [f"{r['cell']} {r['arm']}: {r['stop69']}" for r in rs if r.get("stop69")])
     crit("all of the cell's clause fields are non-null on every smoke row (22 over the four cells in G1)", [f"{r['cell']} {r['arm']}: null {null_clause_fields(r)}" for r in rs if null_clause_fields(r)])
     crit("the 600 MB rows carry their size", [f"{r['cell']} {r['arm']}: bytes={r.get('bytes')}" for r in rs if r["cell"] in LONG_CELLS and r.get("bytes") != pp.BYTES41D[r["cell"]]])
     crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
@@ -292,6 +320,9 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         row["status"] = cur if cur in INFRA + CRASH else "VOID-SEAT"
     elif cur in INFRA + CRASH:
         pass
+    elif cur == "WITNESS-FAIL" and not dnf:      # make_row's own witness failure (a gauge or pipe echo): the same replaceable void
+        row["status"] = "VOID-WITNESS"
+        row["problems"].extend(f"{lab}: {txt}" for lab, txt in probs)
     elif probs and not dnf:
         row["problems"].extend(f"{lab}: {txt}" for lab, txt in probs)
         row["status"] = sorted((lab for lab, _ in probs), key=LABELS.index)[0]
@@ -325,17 +356,6 @@ def live(rows, cell, arm):
     return [r for r in rows if r["cell"] == cell and r["arm"] == arm and r["status"] == "LIVE"]
 
 
-def block1(plan_id, path, out=print):
-    rows, _ = rows_of([path])
-    first = {}
-    for r in rows:
-        first.setdefault((r["cell"], r["arm"]), r)
-    bad = [f"{c} {a}: {r['status']} {'; '.join(r['problems'])}" for (c, a), r in sorted(first.items()) if r["status"] != "LIVE"]
-    for b in bad:
-        out("BLOCK1-FAIL69 " + b)
-    return 1 if bad else 0
-
-
 def smoke(plan_id, path, out=print):
     rows, _ = rows_of([path])
     got = {(r["cell"], r["arm"]): r for r in rows}
@@ -349,6 +369,7 @@ def smoke(plan_id, path, out=print):
     crit("every smoke row ran", [f"{c} {a}: no row" for c, a in want if (c, a) not in got])
     rs = [got[k] for k in want if k in got]
     crit("every smoke row is LIVE with every witness read", [f"{r['cell']} {r['arm']}: {r['status']} {r['problems']}" for r in rs if r["status"] != "LIVE"])
+    crit("no STOP reading on any smoke row (fs_over > 0 on G, a G row without gate=on)", [f"{r['cell']} {r['arm']}: {r['stop69']}" for r in rs if r.get("stop69")])
     crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
     if bad:
         out("SMOKE-FAIL " + "; ".join(bad))
@@ -384,15 +405,11 @@ def main(argv):
         return 0
     if cmd == "smoke":
         return smoke(a[0], a[1])
-    if cmd == "block1":
-        return block1(a[0], a[1])
     if cmd == "scoreg":
         score69g(a[1:], print, a[0])
         return 0
     if cmd == "smokeg":
         return smoke69g(a[1], a[0])
-    if cmd == "block1g":
-        return block1_g(a[0], a[1])
     if cmd == "stopg":
         return stop_g(a[0])
     if cmd == "stopp":

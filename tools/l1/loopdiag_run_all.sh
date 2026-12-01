@@ -423,10 +423,14 @@ if [ "$P67" = 1 ]; then
   [ "$P67_LEFT" -ge "${LD_HARD_MIN_S:-$P67_NEED}" ] || { era "ABORT-BUDGET plan $PLAN: ${P67_LEFT}s before LD_HARD, need at least ${LD_HARD_MIN_S:-$P67_NEED}s; NOTHING WAS RUN"; exit 3; }
 fi
 if [ "$P69" = 1 ]; then
-  # Plan 69 (section 17.2): refuse with less than the registered worst case before LD_HARD (plan69.BUDGET_S: 69a = 10 000 s, LD_HARD = launch + 3 h; 69b = 12 600 s, + 4 h; the rehearsals 3 600 s / 2 400 s; LD_HARD_MIN_S is a test seam).
+  # Plan 69 (section 17.2): refuse with less than the registered worst case before LD_HARD (plan69.BUDGET_S: 69a = 10 000 s, LD_HARD = launch + 3 h; 69b = 12 600 s, + 4 h; the rehearsal 4 500 s; LD_HARD_MIN_S is a test seam).
   P69_NEED="$(python3 ./plan69.py budget "$PLAN$([ "$REHEARSE" = 1 ] && echo -rehearsal)")"
   P69_LEFT=$(( LD_HARD - $(date +%s) ))
   era "LD-ALL plan $PLAN budget: ${P69_LEFT}s to LD_HARD (at least ${LD_HARD_MIN_S:-$P69_NEED}s required: the worst case of the registration)"
+  if [ "$REHEARSE" != 1 ]; then      # a launch's LD_HARD is the registered offset from now (69a +3 h, 69b +4 h): a later one would let the session overrun its budget basis
+    P69_HARD_MAX="$(python3 ./plan69.py hard-offset "$PLAN")"
+    [ "$P69_LEFT" -le $(( P69_HARD_MAX + 300 )) ] || { era "ABORT-BUDGET plan $PLAN: LD_HARD is ${P69_LEFT}s away, the registered offset is ${P69_HARD_MAX}s (+ 300 s slack); NOTHING WAS RUN"; exit 3; }
+  fi
   [ "$P69_LEFT" -ge "${LD_HARD_MIN_S:-$P69_NEED}" ] || { era "ABORT-BUDGET plan $PLAN: ${P69_LEFT}s before LD_HARD, need at least ${LD_HARD_MIN_S:-$P69_NEED}s; NOTHING WAS RUN"; exit 3; }
 fi
 if [ "$P65" = 1 ]; then

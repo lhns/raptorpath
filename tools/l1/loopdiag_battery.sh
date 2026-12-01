@@ -635,7 +635,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     cd "$PERFDIR" || { _lb_say "ABORT-BIN $name: no tools dir $PERFDIR"; exit 5; }      # plan 67: a pacer seat's own tools tree; every other row: $HERE (a no-op)
     env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
         -u RWM_RTOBS -u RWM_ACKDIAG -u RWM_LOOPDIAG -u RWM_IO_RT -u RWM_STORE_PATHS \
-        -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_HOFF_GATE -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM \
+        -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM \
         -u RWM_ORACLE_L_DGPS -u RWM_ORACLE_HOLD -u RWM_ORACLE_DIAG -u RWM_ORACLE_GAIN -u RWM_ORACLE_BRAKE_OFFSET_US \
         -u RWM_EVENT -u RWM_EVENT_QDISC -u RWM_EVENT_ONSET_S -u RWM_EVENT_HOLD_S -u RWM_RTT_DUMP -u RWM_RTT_DUMP_MAX -u RWM_NETEM_WITNESS \
         "${SCRUB_EXTRA[@]}" "${arm_env[@]}" "${evt_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" \
@@ -715,7 +715,7 @@ echo "=== binary $BIN sha256 $WANT" >> "$OUT"
 # Plan 67 (stages A / R1 / R2 / pool / dump, and stage G: plan 41d with LD_WITNESS67): the drop state rides IN the ledger (s67_score.py reads it, the environment is only its fallback), so a pulled ledger scores on the host exactly as on the VM
 if [ "$P69" = 1 ] || [ -n "$W69" ]; then echo "LD-PLAN69 plan=$PLAN${W69:+ stage=$W69} seats=${LD_SEATS69:-}" >> "$OUT"; fi
 if [ "$P67" = 1 ] || [ -n "$W67" ]; then echo "LD-PLAN67 plan=$PLAN${W67:+ stage=$W67} drop_s2=${LD_DROP_S2:-0}" >> "$OUT"; fi
-echo "=== env RWM_GEN=0 RWM_DIAG=1 ${INSTR_ENV[*]} bulk window runs=1; every arm env -u RWM_EST_CADENCE RWM_POOL_ANCHOR RWM_EMIT_BATCH RWM_EMIT_BURST RWM_RTOBS RWM_ACKDIAG RWM_LOOPDIAG RWM_IO_RT RWM_STORE_PATHS RWM_PLAIN_RS RWM_STORE RWM_QUIC_CC RWM_HOFF_GATE RWM_STORE_LAW RWM_RDIAG RWM_PCAP_DIR RWM_UNIFIED RWM_UNIFIED_SHED RWM_C_RELIABLE RWM_SLAW RWM_THREE_TERM RWM_SUCC_DUMP RWM_SUCC_DUMP_MAX RWM_STORE_PATH_POOL; plan=$PLAN witness54=$W54 (plan 36: no ACKDIAG/LOOPDIAG; CAP<n> sets RWM_PCAP_DIR=<pcap dir>) (plan 34 adds RWM_RDIAG=1); S<n>/DEF<n> set RWM_STORE=<n>, BRS<n> sets RWM_QUIC_CC=bbr_rs RWM_STORE=<n>, PWR sets RWM_STORE_LAW=power, KNEE sets RWM_STORE=<cell knee>" >> "$OUT"
+echo "=== env RWM_GEN=0 RWM_DIAG=1 ${INSTR_ENV[*]} bulk window runs=1; every arm env -u RWM_EST_CADENCE RWM_POOL_ANCHOR RWM_EMIT_BATCH RWM_EMIT_BURST RWM_RTOBS RWM_ACKDIAG RWM_LOOPDIAG RWM_IO_RT RWM_STORE_PATHS RWM_PLAIN_RS RWM_STORE RWM_QUIC_CC RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS RWM_STORE_LAW RWM_RDIAG RWM_PCAP_DIR RWM_UNIFIED RWM_UNIFIED_SHED RWM_C_RELIABLE RWM_SLAW RWM_THREE_TERM RWM_SUCC_DUMP RWM_SUCC_DUMP_MAX RWM_STORE_PATH_POOL; plan=$PLAN witness54=$W54 (plan 36: no ACKDIAG/LOOPDIAG; CAP<n> sets RWM_PCAP_DIR=<pcap dir>) (plan 34 adds RWM_RDIAG=1); S<n>/DEF<n> set RWM_STORE=<n>, BRS<n> sets RWM_QUIC_CC=bbr_rs RWM_STORE=<n>, PWR sets RWM_STORE_LAW=power, KNEE sets RWM_STORE=<cell knee>" >> "$OUT"
 [ "${#SCRUB_EXTRA[@]}" -gt 0 ] && echo "=== scrub (plans 51 / 51e) ${SCRUB_EXTRA[*]}" >> "$OUT"
 lscpu | grep -E 'Model name|Flags|^CPU\(s\)' | head -3 >> "$OUT" || true
 
@@ -948,21 +948,14 @@ plan41c() { # smoke -> the whole plan (0), or the two smoke rows (1)
   # Plan 67 stage G (LD_WITNESS67 = g1 | g2, registration 5.2): after block 1 (s67_score.G_BLOCK1_N = 8 rows: plan 41c's first group, the smallest prefix that holds every (cell, arm) once) each (cell, arm)'s first row must be LIVE
   # with its G witnesses, else the stage stops (exit 6: FAILED-<stage>, the envelope goes on to the next stage). Not on the smoke, not on the replacement run.
   [ -z "$W67" ] || [ "$1" = "1" ] || [ -n "${LD_REPL_FILE:-}" ] || b1g="$(python3 -c 'import s67_score; print(s67_score.G_BLOCK1_N)')"
-  [ -z "$W69" ] || [ "$1" = "1" ] || [ -n "${LD_REPL_FILE:-}" ] || b1g="$(python3 -c 'import s69_score; print(s69_score.G_BLOCK1_N)')"
   for line in "${tbl[@]}"; do
     read -r cell store arm seed rep <<< "$line"
     run_one "$cell" "$arm" "$seed" "$rep" "$store"
     n=$(( n + 1 ))
-    if [ -n "$W69" ] && [ "$1" != "1" ] && ! python3 ./s69_score.py stopg "$OUT" >> "$OUT" 2>&1; then      # plan 69: fs_over > 0 on a G row (the gate leaked) or a G row without gate=on stops the stage after that row (a stop, never a void)
+    if [ -n "$W69" ] && ! python3 ./s69_score.py stopg "$OUT" >> "$OUT" 2>&1; then      # plan 69 (section 17.4): fs_over > 0 on a G row (the gate leaked) or a G row without gate=on stops the stage after that row, the smoke included (a stop, never a void). The ledger still gets its terminal marker and is scored
       echo "FAILED-STAGE69 plan 41d ($W69) STOP after row $n: a G row leaked (fs_over > 0) or lacks gate=on $(date -u +%FT%TZ)" >> "$OUT"
+      echo "LD-BATTERY-STOPPED tag=$TAG rows=$n $(date -u +%FT%TZ)" >> "$OUT"
       _lb_say "FAILED-STAGE69 plan 41d ($W69) -- STOP (fs_over / gate=on)"; exit 6
-    fi
-    if [ -n "$W69" ] && [ "$b1g" -gt 0 ] && [ "$n" -eq "$b1g" ]; then
-      if ! python3 ./s69_score.py block1g "$W69" "$OUT" >> "$OUT" 2>&1; then
-        echo "FAILED-STAGE69 plan 41d ($W69) after block 1 ($n rows): a (cell, arm)'s first real row is not LIVE with its witnesses; the stage stops $(date -u +%FT%TZ)" >> "$OUT"
-        _lb_say "FAILED-STAGE69 plan 41d ($W69) -- stage stopped (block-1 rule)"; exit 6
-      fi
-      echo "BLOCK1-OK69 plan 41d ($W69) ($n rows)" >> "$OUT"
     fi
     if [ -n "$W67" ] && [ "$b1g" -gt 0 ] && [ "$n" -eq "$b1g" ]; then
       if ! python3 ./s67_score.py block1g "$W67" "$OUT" >> "$OUT" 2>&1; then
@@ -1372,24 +1365,17 @@ run_slot69() { # cell arm seed rep store
 }
 plan69() { # smoke -> the whole table (0), or the smoke rows (1)
   local -a tbl
-  local line cell store arm seed rep n=0 b1
+  local line cell store arm seed rep n=0
   if [ "$1" = "1" ]; then mapfile -t tbl < <(python3 ./plan69.py plan "$PLAN" smoke); else mapfile -t tbl < <(python3 ./plan69.py plan "$PLAN"); fi
   [ "${#tbl[@]}" -gt 0 ] && [ "${#tbl[@]}" -eq "$(python3 ./plan69.py count "$PLAN" $([ "$1" = "1" ] && echo smoke))" ] || { echo "ABORT-PLAN69 table has ${#tbl[@]} rows (plan69.py count disagrees)" >> "$OUT"; exit 3; }
-  b1="$(python3 ./plan69.py block1n "$PLAN")"
   for line in "${tbl[@]}"; do
     read -r cell store arm seed rep <<< "$line"
     if [ "$1" = "1" ]; then run_one "$cell" "$arm" "$seed" "$rep" "$store"; else run_slot69 "$cell" "$arm" "$seed" "$rep" "$store"; fi
     n=$(( n + 1 ))
-    if [ "$1" != "1" ] && ! python3 ./s69_score.py stopp "$OUT" >> "$OUT" 2>&1; then      # fs_over > 0 on a G row (the gate leaked) or a G row without gate=on: a stop, read on every row run, never a void
+    if ! python3 ./s69_score.py stopp "$OUT" >> "$OUT" 2>&1; then      # fs_over > 0 on a G row (the gate leaked) or a G row without gate=on: a stop, read on every row run (the smoke included), never a void; the ledger gets its terminal marker
       echo "FAILED-STAGE69 plan $PLAN STOP after row $n: a G row leaked (fs_over > 0) or lacks gate=on $(date -u +%FT%TZ)" >> "$OUT"
+      echo "LD-BATTERY-STOPPED tag=$TAG rows=$n $(date -u +%FT%TZ)" >> "$OUT"
       _lb_say "FAILED-STAGE69 plan $PLAN -- STOP (fs_over / gate=on)"; exit 6
-    fi
-    if [ "$1" != "1" ] && [ "$b1" -gt 0 ] && [ "$n" -eq "$b1" ]; then
-      if ! python3 ./s69_score.py block1 "$PLAN" "$OUT" >> "$OUT" 2>&1; then
-        echo "FAILED-STAGE69 plan $PLAN after block 1 ($n rows): an arm's first real row is not LIVE with its precondition witnesses; the stage stops $(date -u +%FT%TZ)" >> "$OUT"
-        _lb_say "FAILED-STAGE69 plan $PLAN -- stage stopped (block-1 rule)"; exit 6
-      fi
-      echo "BLOCK1-OK69 plan $PLAN ($n rows)" >> "$OUT"
     fi
   done
   if [ "$1" != "1" ]; then
