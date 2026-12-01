@@ -1604,11 +1604,10 @@ nodes:
   title: Repair-timing shape has no effect
   track: rate
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
-  - status "Owner decisions (2026-11-14)" erratum, second correction
-  - commit 2a622525
+  - 'docs/derivations/law-ledger.yaml row S10 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: '`TaperBudget::accrue` has one production call site (`emit_source.rs:543–549`). It is passed `flat_rate = window_rate.min(spare)` and the same `spare`, so grant == rate on every call; the taper shape is inert as wired.'
   headline: ''
   depends_on: []
@@ -1616,11 +1615,11 @@ nodes:
   qualified_by: []
   lane: none
   start: '2026-11-14'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'Open problem: the law that shapes when repairs are sent has no effect as the code calls it, so repairs go out at the flat rate.'
-  notes: Checked by reading and a 10⁵-call Python port; taper_emission_l0.rs asserts nothing. The ledger verdict (a degenerate law as wired) waits for the oracle's K0 in Rust (rate-pfec-oracle). Was titled 'TaperBudget shape inert as wired'. Was titled 'Repair taper shape inert as wired'.
+  notes: 'Checked by reading and a 10⁵-call Python port; taper_emission_l0.rs asserts nothing. The ledger verdict (a degenerate law as wired) waits for the oracle''s K0 in Rust (rate-pfec-oracle). Was titled ''TaperBudget shape inert as wired''. Was titled ''Repair taper shape inert as wired''. Closed 2026-12-01 on its ledger verdict: DEGENERATE(as wired): the call site always grants exactly the rate; replaces the liveness audit''s PINNED(owed = 0). K0 (pfec-oracle 08bdfa96) read, not re-run.'
 - id: rate-evict-registration
   title: Evicting-seat m̄ registration
   track: rate
@@ -1709,11 +1708,10 @@ nodes:
   title: 'Full-path repair cap: verdict'
   track: rate
   kind: law
-  state: next
+  state: done
   outcome: unrated
   evidence:
-  - status §51 block E Result
-  - status §60 Amendment 2
+  - 'docs/derivations/law-ledger.yaml row K04 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: ''
   headline: ''
   depends_on:
@@ -1726,7 +1724,7 @@ nodes:
   folded: []
   overview: false
   plain: Deciding, from a run that does not overload the link, whether the cap that zeroes the repair rate on a full path is a defect.
-  notes: '§60 Amendment 2 (one rehearsal row, n = 1, an observation): flat_rate = window_rate.min(spare) read r = 0 in 46 of 53 sending windows, with spare = 0 on every saturated tick; the unclamped window_rate is not printed. FORMULA-FIRST: every clamp gets a bind-fraction gauge. Done when: the bind fraction is reported on a row that is not overdriven and the clamp''s ledger verdict is recorded. Was titled ''Spare clamp on Realtime: verdict''.'
+  notes: '§60 Amendment 2 (one rehearsal row, n = 1, an observation): flat_rate = window_rate.min(spare) read r = 0 in 46 of 53 sending windows, with spare = 0 on every saturated tick; the unclamped window_rate is not printed. FORMULA-FIRST: every clamp gets a bind-fraction gauge. Done when: the bind fraction is reported on a row that is not overdriven and the clamp''s ledger verdict is recorded. Was titled ''Spare clamp on Realtime: verdict''. Closed 2026-12-01 on its ledger verdict: DEGENERATE as a headroom law (block E rows PL and PM read phi = 0 over 1 105 windows each; the overdriven row 0.960). The hand-off gate''s spare_bind readings measure the gate''s predicate, not this clamp: they are the fix direction.'
 - id: rate-k4-input-checks
   title: Two repair-test readings explained
   track: rate
@@ -3252,10 +3250,10 @@ nodes:
   title: Start-up sample skews the in-flight limit
   track: store
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
-  - status "The count-rule derivation"
+  - 'docs/derivations/law-ledger.yaml row E14 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: So one window sets F for the whole row
   headline: F swings 37-139 ms from one boot window
   depends_on:
@@ -3268,7 +3266,7 @@ nodes:
   folded: []
   overview: true
   plain: The in-flight data limit estimates its delay floor from the first few quarter-seconds of a connection, so one odd early sample can skew it for the whole run.
-  notes: 'b0p = max(tmin - m-hat) over the first 8 windows of the 250 ms sampler (slaw.rs:150-165, slaw-gauge d416d59b), latched during the start transient while m-hat still falls; boot windows hold 3-223 samples, so one window sets F for the row (37.2-46.2 ms on 61c, 42.9-138.5 on 61a). s62''s D0 equals the steady-state brake (3.36 ms at J = 0). Owed: the law-ledger row beside F07 and E13, and the check whether the 61a row with the 103.4 ms brake is G12 s42 r5, the B1 outlier both §61a Results left open. Done when: the ledger row is recorded and the outlier check is in status. Was titled ''Boot-time brake estimate latches transients''.'
+  notes: 'b0p = max(tmin - m-hat) over the first 8 windows of the 250 ms sampler (slaw.rs:150-165, slaw-gauge d416d59b), latched during the start transient while m-hat still falls; boot windows hold 3-223 samples, so one window sets F for the row (37.2-46.2 ms on 61c, 42.9-138.5 on 61a). s62''s D0 equals the steady-state brake (3.36 ms at J = 0). Owed: the law-ledger row beside F07 and E13, and the check whether the 61a row with the 103.4 ms brake is G12 s42 r5, the B1 outlier both §61a Results left open. Done when: the ledger row is recorded and the outlier check is in status. Was titled ''Boot-time brake estimate latches transients''. Closed 2026-12-01 on its ledger verdict: the row already holds it; the outlier is G12 s42 r5 (status).'
 - id: store-sampler-design
   title: How the in-flight limit samples delay
   track: store
@@ -3512,11 +3510,10 @@ nodes:
   title: In-flight safety margin too small
   track: store
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
-  - status §60 Result
-  - derivation store-law-r67.md
+  - 'docs/derivations/law-ledger.yaml row F07 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: D = +1.692 ms, 90 % CI [+1.588, +1.836] on a floor converged to 0.18 ms
   headline: SHORT 1.69 ms at c2
   depends_on:
@@ -3525,11 +3522,11 @@ nodes:
   qualified_by: []
   lane: none
   start: '2026-11-16'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'Open problem: with correctly measured delay floors, the in-flight data limit''s safety margin is too small on the 100 Mbit single-path test, so it would set the limit below the point where throughput tops out.'
-  notes: 'Needs a law-ledger verdict under F01 (FORMULA-FIRST), in R6.7''s derivation (open item 2, the allowance form). With it: l (the lifetime echo minimum) is load-dependent (P3 RISES at c2 and c8 leg 0), under E03. Owed: the ledger''s F07 entry updated to cite the §61a re-run Result (status §61a re-run Result: ''F07''s ledger entry is owed an update''); F07 stays UNDERIVED. Done when: that ledger row is updated and the allowance''s verdict is recorded. Was titled ''Allowance short of 100 Mbit knee''.'
+  notes: 'Needs a law-ledger verdict under F01 (FORMULA-FIRST), in R6.7''s derivation (open item 2, the allowance form). With it: l (the lifetime echo minimum) is load-dependent (P3 RISES at c2 and c8 leg 0), under E03. Owed: the ledger''s F07 entry updated to cite the §61a re-run Result (status §61a re-run Result: ''F07''s ledger entry is owed an update''); F07 stays UNDERIVED. Done when: that ledger row is updated and the allowance''s verdict is recorded. Was titled ''Allowance short of 100 Mbit knee''. Closed 2026-12-01 on its ledger verdict: UNDERIVED, citing the section 61a re-run (0.46 against 0.80 S_F; it covers c3 by 2-10 ms) and Erratum 1.'
 - id: rec-defect-realtime-framing
   title: Realtime receiver misread packets (fixed)
   track: rec
@@ -3726,7 +3723,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Open problem: on the hardest two-path test the in-flight data limit is stuck at its ceiling, because both of its inputs read far too high.'
-  notes: 'Plan 2026-11-13: the store law becomes its own track (items 8-9). Was titled ''Store cap pinned at its clamp''.'
+  notes: 'Plan 2026-11-13: the store law becomes its own track (items 8-9). Was titled ''Store cap pinned at its clamp''. 2026-12-01 ledger F01: PINNED(c8, c1s, c2 at every delta) and DISHONEST-INPUT, with the 48b readings (100 % c1s, 80-82 % c2, 71-72 % c8); per-leg Q8''s units mismatch (wire symbols against source seqs, a factor 1 + r: 1.03 Bulk, 1.22-1.32 Auto) is filed under it. Stays open: the cap is still pinned.'
 - id: place-marginal-cost
   title: Packets go to the cheapest path
   track: place
@@ -6754,7 +6751,7 @@ nodes:
   - Sender ETA exit flush (2026-09-30, commit d6c1c414)
   overview: false
   plain: 'Open problem: the script that checks the finish-time prediction uses a different delay than the formula itself, and one of its checks fails.'
-  notes: 'Status §3.1 item 3: exit flush fixed, but eta_s4.py uses RTprop where the law uses SRTT and the σ̂ witness fails at c7/sc3. Undated raw record; date approximate (Stage-2 close). Was titled ''ETA route and σ witness mismatch''. 2026-12-01 (branch tools-hygiene 77a83837, not merged): eta_s4.py now scores against the law''s ref min_i SRTT ([DIAG] rtt=), RTprop only as a tagged fallback. The routes disagree 3-8x on stored rows and still about 3x on plan 68v''s low-queue gate rows (c2 0.047 against 0.140), so on the law''s route the shipped placement temperature 0.15 reads 0.04-0.09. Which clock the identity needs is a formula question: verdict owed (ledger-verdicts worker). No c7/sc3 [ETA] ledger is stored.'
+  notes: 'Status §3.1 item 3: exit flush fixed, but eta_s4.py uses RTprop where the law uses SRTT and the σ̂ witness fails at c7/sc3. Undated raw record; date approximate (Stage-2 close). Was titled ''ETA route and σ witness mismatch''. 2026-12-01 (branch tools-hygiene 77a83837, not merged): eta_s4.py now scores against the law''s ref min_i SRTT ([DIAG] rtt=), RTprop only as a tagged fallback. The routes disagree 3-8x on stored rows and still about 3x on plan 68v''s low-queue gate rows (c2 0.047 against 0.140), so on the law''s route the shipped placement temperature 0.15 reads 0.04-0.09. Which clock the identity needs is a formula question: verdict owed (ledger-verdicts worker). No c7/sc3 [ETA] ledger is stored. 2026-12-01 ledger K06: the identity needs the echo srtt as its ref (the costs'' divisor); the script''s old tau_us route was the mismatch, not the law. The shipped T = 0.15 is provisionally 2.1-4.1 times too hot (T* 0.037-0.072 by cell; the ref includes queue dwell). Provisional because the instrument''s own witness fails (receiver dispersion above the sender''s). Fix: place-fix-temperature.'
 - id: meas-defect-c8-bimodal
   title: Two-path baseline runs sometimes collapse
   track: meas
@@ -6817,7 +6814,7 @@ nodes:
   - 'Fix-program status: fixed items and recorded-not-fixed findings (2026-09-30, commit 46f53904)'
   overview: false
   plain: 'Open problems recorded but not fixed: a loss estimate that never drops below a small floor, extra sender CPU when spreading over two paths, and an old acknowledgement option that releases too much.'
-  notes: 'Status §3.7 rows: the BOCD predictive_loss_upper floor (≈ 0.0354 on clean links, unverified), balanced v9 striping at ≈ 1.34x sender kernel CPU at the dual c1 cell, and the per-batch Ack arm releasing more than was sent under reorder. Undated raw records; date approximate (fix-program VM runs). Was titled ''Recorded, not fixed''.'
+  notes: 'Status §3.7 rows: the BOCD predictive_loss_upper floor (≈ 0.0354 on clean links, unverified), balanced v9 striping at ≈ 1.34x sender kernel CPU at the dual c1 cell, and the per-batch Ack arm releasing more than was sent under reorder. Undated raw records; date approximate (fix-program VM runs). Was titled ''Recorded, not fixed''. 2026-12-01 item (a), ledger E07: UNDERIVED; the 0.0354 BOCD floor reproduces from the formula at one symbol per update (law-ledger/bocd_floor.py), and hazard 0.01 is declared for 2 s intervals while the estimator updates per ack or every 10 ms. Owed: the floor''s share of ticks on a current row; items (b) and (c) untouched.'
 - id: rec-leverb-c1d-cost
   title: Wider loss reports add duplicates
   track: rec
@@ -7040,7 +7037,7 @@ nodes:
   folded: []
   overview: false
   plain: The repair rate spends about a fifth of the link on repair where real loss is about 3 %; decide whether that is a defect and derive the fix, in parallel with the re-send fix, since this is where the lost throughput is.
-  notes: 'Owner decision 2026-11-19: treat the over-provisioned rate as a defect now, in parallel with rate-s06-plost-derivation (option b). Consumed r 0.19-0.21 (c2) and 0.24-0.26 (c8) from Auto up against wire loss 0.026-0.039; goodput c2 90 to 76, c8 98 to 83 Mbit/s, wire-bound. Fixing S06 alone changes what fills the slots, not how many. Diagnosis on branch rate-overprovision (docs/derivations/rate-overprovision.md); law-ledger rows R01, R02, R04. Done when: a ledger verdict is recorded and a derived fix direction is reviewed. Was titled ''Repair rate over-provision verdict''. Docs from rate-overprovision merged to main 2026-11-27.'
+  notes: 'Owner decision 2026-11-19: treat the over-provisioned rate as a defect now, in parallel with rate-s06-plost-derivation (option b). Consumed r 0.19-0.21 (c2) and 0.24-0.26 (c8) from Auto up against wire loss 0.026-0.039; goodput c2 90 to 76, c8 98 to 83 Mbit/s, wire-bound. Fixing S06 alone changes what fills the slots, not how many. Diagnosis on branch rate-overprovision (docs/derivations/rate-overprovision.md); law-ledger rows R01, R02, R04. Done when: a ledger verdict is recorded and a derived fix direction is reviewed. Was titled ''Repair rate over-provision verdict''. Docs from rate-overprovision merged to main 2026-11-27. 2026-12-01: the R01, R02, R04 and E07 verdicts are in the ledger yaml (ledger-verdicts); rate-overprovision.md section 5''s fuller proposals are not adopted (R02 says why). Open: the fix direction''s review.'
 - id: rate-s06-plost-derivation
   title: Repair slots send only coded repair
   track: rate
@@ -9989,11 +9986,10 @@ nodes:
   title: Receiver hold clamp runs as a constant
   track: rec
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
-  - docs/l1-raw/vmb1/slowleg-measure.md section 2
-  - raptorpath/src/net/shed.rs (shed_recv_hold, SHEDH gauge)
+  - 'docs/derivations/law-ledger.yaml row S05 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: 'On every row, mean hold = 4 × the receiver''s `[QCLK]` `srtt_us_mean` exactly, and the fractions are all-or-nothing (0.24–0.63 M evaluations per row).'
   headline: 60 ms at c2, 200 ms at c8 on every batch 1 row
   depends_on: []
@@ -10001,11 +9997,11 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-30'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'First report of the receiver in-order hold bind fraction (VM batch 1, stages A and R1, one-way bulk rows): the clamp input is frozen there, because the receiver takes the largest path SRTT seen by a sender that sends almost nothing, so the hold is 60 ms (the floor) at c2 and 200 ms (an unmeasured 50 ms default times 4) at c8 on every row. The dial branch never ran (shedding is off at rho = 1) and the hold has no effect at rho = 1. A law measured pinned over its range: needs a ledger verdict.'
-  notes: 'MEASUREMENT DISCIPLINE 18 finding. Only stages A and R1 carry SHEDH lines; G1, G2, R2, pool and T cannot be reported. The 60/300/4 constants still have no provenance. Code read 2026-11-30: the input is the maximum srtt over the receiver''s own live_tx_views (receiver.rs:697, :1742), and ReorderBuffer::new_reliable ignores the timeout (reorder.rs:43-51), so at rho = 1 the hold has no effect. The same input feeds option (ii) of rho-step-sites Q-a/Q-b (SRTT/2 at every receiver), so (ii) would also be a constant until the receiver gets a measured srtt. 2026-11-30 the gauge test shedh_partitions_every_evaluation failed 1 of 30 in the nightly repeat (a concurrent caller on the process-global counters); fixed test-only on shedh-flake f6512d92 (retry up to 2 s until one window holds exactly its own four calls), nightly repeat on the branch 30 of 30 green, merged. Correction 2026-11-30: frozen only on one-way rows. On the batch 1 tunnel rows (two-way traffic, ~/vmb1-in s3-done tun diag-ld on the VM) the server receiver reads a measured srtt (QCLK site=receiver srtt_us_mean 128 to 131 ms over 53 to 62 k evaluations on B0 and S1 auto-tb; extract in docs/l1-raw/vmb1/tun/qclk-receiver.txt), so the input moves there; those rows carry no SHEDH line, so the bind fraction under two-way traffic is still unreported.'
+  notes: 'MEASUREMENT DISCIPLINE 18 finding. Only stages A and R1 carry SHEDH lines; G1, G2, R2, pool and T cannot be reported. The 60/300/4 constants still have no provenance. Code read 2026-11-30: the input is the maximum srtt over the receiver''s own live_tx_views (receiver.rs:697, :1742), and ReorderBuffer::new_reliable ignores the timeout (reorder.rs:43-51), so at rho = 1 the hold has no effect. The same input feeds option (ii) of rho-step-sites Q-a/Q-b (SRTT/2 at every receiver), so (ii) would also be a constant until the receiver gets a measured srtt. 2026-11-30 the gauge test shedh_partitions_every_evaluation failed 1 of 30 in the nightly repeat (a concurrent caller on the process-global counters); fixed test-only on shedh-flake f6512d92 (retry up to 2 s until one window holds exactly its own four calls), nightly repeat on the branch 30 of 30 green, merged. Correction 2026-11-30: frozen only on one-way rows. On the batch 1 tunnel rows (two-way traffic, ~/vmb1-in s3-done tun diag-ld on the VM) the server receiver reads a measured srtt (QCLK site=receiver srtt_us_mean 128 to 131 ms over 53 to 62 k evaluations on B0 and S1 auto-tb; extract in docs/l1-raw/vmb1/tun/qclk-receiver.txt), so the input moves there; those rows carry no SHEDH line, so the bind fraction under two-way traffic is still unreported. Closed 2026-12-01 on its ledger verdict: DIVERGENT, UNDERIVED, PINNED(c2), DEGENERATE(c8: the 50 ms seed). The bind under two-way traffic stays owed: no tunnel row carries a [SHEDH] line.'
 - id: rec-shed-d-defects
   title: Give-up deadline D defects on main
   track: rec
@@ -10082,7 +10078,7 @@ nodes:
   state: done
   outcome: unrated
   evidence:
-  - 'roadmap node store-defect-cap-constant (the same finding, carried there)'
+  - 'docs/derivations/law-ledger.yaml row F01 (ledger-verdicts 55747f10)'
   verdict_quote: 'The shipped cap sits at its N x P clamp on 100 % of c1s, 80-82 % of c2 and 71-72 % of c8 lines in 48b, under both controllers.'
   headline: ''
   depends_on: []
@@ -10100,10 +10096,10 @@ nodes:
   title: Engine in-flight count reads low
   track: model
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
-  - docs/derivations/sender-queue-law.md (branch sender-queue-law 0ef6fee6)
+  - 'docs/derivations/law-ledger.yaml row E15 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: 'The per-path in_flight reads 33-37 at c2 while about 2 000 seqs are outstanding.'
   headline: ''
   depends_on: []
@@ -10111,19 +10107,19 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-26'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'The engine''s per-path in-flight count, read by the send gate, the repair clamp and placement, is about 60 times below what is actually outstanding, so those three never see the real load.'
-  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict.'
+  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict. Closed 2026-12-01 on its ledger verdict: DISHONEST-INPUT: the count reads 33-37 at c2 against about 2 000 outstanding (c2 only). K04 and K05 depend on it. Its cause is model-fix-inflight-count.'
 - id: model-defect-quinn-queue
   title: Network library queue unmanaged
   track: model
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
-  - docs/derivations/sender-queue-law.md (branch sender-queue-law 0ef6fee6)
+  - 'docs/derivations/law-ledger.yaml row K11 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: 'One 4 MiB drop-oldest FIFO per path, no priority or deadline, holds the store''s surplus: 840 datagrams under quinn BBR and 1 800 under bbr_rs at c2.'
   headline: ''
   depends_on: []
@@ -10131,19 +10127,19 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-26'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'Everything the sender hands over waits in one first-in first-out queue in the network library, with no priority and no deadline, so resends and control messages wait behind hundreds of new datagrams.'
-  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict.'
+  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict. Closed 2026-12-01 on its ledger verdict: UNDERIVED: a 4 MiB drop-oldest FIFO (quic.rs:952) with no drop gauge. The fix is the hand-off gate (plan 69).'
 - id: model-defect-placement-blind
   title: Placement blind to the send queue
   track: model
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
-  - docs/derivations/sender-queue-law.md (branch sender-queue-law 0ef6fee6)
+  - 'docs/derivations/law-ledger.yaml row K05 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: 'Placement prices legs on wire RTT plus an in-flight ratio that reads near zero; bursts wait 0.24-0.49 s on c8''s slow leg.'
   headline: ''
   depends_on: []
@@ -10151,19 +10147,19 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-26'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'Placement chooses a path by its network round trip and an in-flight count that reads near zero, so it cannot see data already waiting in the send queue and overloads the slow path.'
-  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict.'
+  notes: 'Found by the sender hand-off derivation from the bbr48b ledgers; owes a ledger verdict. Closed 2026-12-01 on its ledger verdict: DISHONEST-INPUT added: the 0.24-0.49 s wait is measured at c8 under bbr_rs only; under quinn''s BBR the burst sits on the link, where the wire RTT prices it.'
 - id: rate-defect-lowrate-cancel
   title: Low-rate repair cancelled by acks
   track: rate
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
-  - docs/derivations/reg-handoff-gate.md section 9 (branch sender-queue-law 4fa7e583)
+  - 'docs/derivations/law-ledger.yaml row C11 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -10171,11 +10167,11 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-27'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'At a low sending rate each packet is acknowledged before the next one goes out, and every acknowledgement cancels the repair it owed, so Realtime at 36 packets a second sends about 2.5 % repair where its own law asks for about 45 %, on every design.'
-  notes: 'Found in plan 68r cell LR, all arms (BASE, R4, GATE). Each source adds r to the repair debt (emit_source.rs:767), repair goes out only at debt >= 1 (:770), each ack advance subtracts newly_acked x r (sender_phases.rs:1328-1329); at 27.8 ms between sources against an 11 ms RTT the debt never reaches 1 (p50 0.03, max 0.21-0.33). The 2.4 % sent is reactive repair; the margin ceil(retransmitted x eps) (sender_phases.rs:1113) always binds. Proactive law degenerate over this range: a defect finding owing a ledger verdict (CLAUDE.md). The registered LR rule (repairs per source = r +- 5 %) compares accrual with emission after cancellation and cannot pass; step 2''s stage-L rule must be rewritten.'
+  notes: 'Found in plan 68r cell LR, all arms (BASE, R4, GATE). Each source adds r to the repair debt (emit_source.rs:767), repair goes out only at debt >= 1 (:770), each ack advance subtracts newly_acked x r (sender_phases.rs:1328-1329); at 27.8 ms between sources against an 11 ms RTT the debt never reaches 1 (p50 0.03, max 0.21-0.33). The 2.4 % sent is reactive repair; the margin ceil(retransmitted x eps) (sender_phases.rs:1113) always binds. Proactive law degenerate over this range: a defect finding owing a ledger verdict (CLAUDE.md). The registered LR rule (repairs per source = r +- 5 %) compares accrual with emission after cancellation and cannot pass; step 2''s stage-L rule must be rewritten. Closed 2026-12-01 on its ledger verdict: DEGENERATE(Realtime low rate: one ack advance per source), sender_phases.rs:1332-1333 and emit_source.rs:748/751; R01 and C10 carry a note. The debt-accounting derivation stays open (C10''s ceil).'
 - id: model-defect-tau-o-quantized
   title: Hand-off latency read in coarse steps
   track: model
@@ -10195,7 +10191,52 @@ nodes:
   folded: []
   overview: false
   plain: 'The sender measures how long the network thread takes to pick up waiting data, but it only ever reads one of three values, so the gate limit is up to about a fifth too high and jumps in steps.'
-  notes: 'Found by the beta-spike derivation (reg-handoff-gate section 11, sender-queue-law 701a0f41): tau_o reads only 2.97, 4.19 or 5.93 ms, the square-root-of-two histogram bucket edges, so L reads up to about 19 % high and steps by that much. It rounds a worst case upward, so a bounding test may be the whole fix. Owes a ledger verdict (measurement discipline 18). Plan 68v (reg-handoff-gate section 16): tau_o reads 2.970 ms, the lowest edge, on all 27 rows (K2, K8, A2, both seats), as in plan 68: on these cells the true wait sits at or below the first edge.'
+  notes: 'Found by the beta-spike derivation (reg-handoff-gate section 11, sender-queue-law 701a0f41): tau_o reads only 2.97, 4.19 or 5.93 ms, the square-root-of-two histogram bucket edges, so L reads up to about 19 % high and steps by that much. It rounds a worst case upward, so a bounding test may be the whole fix. Owes a ledger verdict (measurement discipline 18). Plan 68v (reg-handoff-gate section 16): tau_o reads 2.970 ms, the lowest edge, on all 27 rows (K2, K8, A2, both seats), as in plan 68: on these cells the true wait sits at or below the first edge. 2026-12-01 ledger K12 (branch-only row): UNDERIVED and DEGENERATE(plan 68v cells). New: the histogram''s even buckets report below their real top (bucket 42 holds [2.10, 3.15) ms and reports 2.97), so tau_o can read up to 6 % low and does NOT round the worst case upward. Fix: a red-first bounding test and the edge fix on the gate tree, after plan 69 (the candidate is frozen for it).'
+- id: place-fix-temperature
+  title: Placement temperature re-derived
+  track: place
+  kind: law
+  state: blocked
+  outcome: unrated
+  evidence:
+  - 'docs/derivations/law-ledger.yaml row K06'
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - model-fix-inflight-count
+  replaced_by: []
+  qualified_by: []
+  lane: no-cargo
+  queue_order: null
+  order_reason: ''
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'The placement law''s fixed temperature 0.15 reads two to four times too hot against the spread the network actually shows, on the law''s own delay reference. Correct the paper sentence and re-derive the temperature from measured inputs once the in-flight count and the network-library queue are honest.'
+  notes: 'From ledger K06 (2026-12-01). Formula first, in the paper: the Luce/Gumbel identity T = (sqrt 6/pi) sigma_e/ref with ref = min srtt (echo-clocked). Wait for E15 (model-fix-inflight-count) and K11 (the hand-off gate) so the ref is not queue dwell; fix the instrument''s witness (receiver dispersion above the sender''s) first.'
+- id: model-fix-inflight-count
+  title: Honest in-flight count
+  track: model
+  kind: law
+  state: next
+  outcome: unrated
+  evidence:
+  - 'docs/derivations/law-ledger.yaml row E15'
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  qualified_by: []
+  lane: host-cargo
+  queue_order: null
+  order_reason: ''
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'The engine''s count of data in flight reads about 35 where about 2 000 symbols are outstanding at two paths, and two placement laws read it. Find why and fix it.'
+  notes: 'From ledger E15 (2026-12-01): DISHONEST-INPUT, shown at c2 only; K04 and K05 depend on it. Cause not identified. Engine change: after the engine freeze (plan 69), red-first, with a gauge.'
 - id: model-handoff-rev5
   title: Gate limit capped by the acknowledgement rate
   track: model
@@ -10333,7 +10374,7 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: no-cargo
-  queue_order: 0
+  queue_order: null
   order_reason: ''
   start: ''
   end: ''
@@ -10345,11 +10386,10 @@ nodes:
   title: Burst estimate explodes after a long outage
   track: model
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
-  - raptorpath-math/src/gilbert_elliott.rs (per-symbol decay 0.999, p_bg)
-  - raptorpath-wasm report_outage_aftermath_against_the_send_rate (branch viz-three-knobs 5be0de5c)
+  - 'docs/derivations/law-ledger.yaml row E08 (ledger-verdicts 55747f10, merged 2026-12-01)'
   verdict_quote: 'The 15 000 consecutive losses decay the Good-after-Bad counter to about 0; when the first Good arrives the mean-burst estimate peaks at about 1.1e8 and sigma2 at about 2 000.'
   headline: B-hat about 1.1e8 after a 1.5 s outage at 10 000/s
   depends_on: []
@@ -10357,11 +10397,11 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-25'
-  end: ''
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: 'Open problem, found in the simulator, which uses the engine''s shared burst estimator: after a long total outage at a high send rate the estimator''s memory of good-after-bad transitions decays to nearly zero, so the first good packet makes the estimated burst length about a hundred million and the loss variance about 2 000. The repair rate then sits at its cap until the estimate settles (about 3 s at 1 000/s, 0.1 s at 10 000/s). Whether the engine reaches this state depends on how it feeds the estimator after an outage (one lump on the first ack).'
-  notes: 'Not fixed; needs an engine read of record_batch on the post-outage lump and a ledger verdict.'
+  notes: 'Not fixed; needs an engine read of record_batch on the post-outage lump and a ledger verdict. Closed 2026-12-01 on its ledger verdict: from a code read and a port: the engine feeds the whole outage as one lump; its burst estimate reads about 1 000 after the call (the model 1.1e8, likely read mid-feed); the sigma^2 ~ 2 000 blow-up is reachable for a lump of about 15 000 symbols with 2+ receives on one ack. A bounding test is owed (how many symbols the engine sends to a dead path).'
 - id: model-defect-rate-vs-span
   title: Repair rate sized for a wider window than each repair covers
   track: model
