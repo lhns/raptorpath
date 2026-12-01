@@ -10260,8 +10260,8 @@ nodes:
   end: ''
   folded: []
   overview: false
-  plain: 'The engine''s count of data in flight reads about 35 where about 2 000 symbols are outstanding at two paths, and two placement laws read it. Find why and fix it.'
-  notes: 'From ledger E15 (2026-12-01): DISHONEST-INPUT, shown at c2 only; K04 and K05 depend on it. Cause not identified. Engine change: after the engine freeze (plan 69), red-first, with a gauge. 2026-12-01: diagnosis started (branch inflight-diag, docs/derivations/inflight-count.md: cause, formula, red-first test, gauge); the engine fix lands after the freeze.'
+  plain: 'The engine''s count of data in flight reads about 35 where about 2 000 datagrams are outstanding on the single c2 path, because two recovery senders do not charge it; two placement laws read it. Fix it.'
+  notes: 'From ledger E15 (2026-12-01): DISHONEST-INPUT, shown at c2 only; K04 and K05 depend on it. Cause not identified. Engine change: after the engine freeze (plan 69), red-first, with a gauge. 2026-12-01: diagnosis started (branch inflight-diag, docs/derivations/inflight-count.md: cause, formula, red-first test, gauge); the engine fix lands after the freeze. 2026-12-01 cause found and reviewed (branch inflight-diag ad0c65c4, docs/derivations/inflight-count.md): the SACK-gap retransmit (sender_phases.rs:1054) and the NACK repair margin (:1139) take a per-path sequence without charging in_flight (charged only under RWM_CHARGE_RECOVERY, off), while the ack arm releases every sequence the receiver counts, so the count sits on its floor (decay = recovery send rate, ratio 1.006 over 323 ticks). c2 is single-path. Fix: charge every sequence and delete the leak guard (report.rs:183-185, which would cut an honest count by a quarter); paper edits first (fec-arq-model.md:1327-1330, :2244, :3261, formula line); gauges ifd=, lgc=, swp=; guard needs off-Bulk and preset-continuity stages, binid expected-change. After the engine freeze.'
 - id: model-handoff-rev5
   title: Gate limit capped by the acknowledgement rate
   track: model
