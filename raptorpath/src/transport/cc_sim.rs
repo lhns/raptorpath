@@ -317,7 +317,7 @@ struct Run {
     tracked: Vec<usize>,
     /// (t, datagram payload bytes, wire bytes) the server has received, logged on change.
     rx_log: Vec<(Duration, u64, u64)>,
-    /// Longest datagram payload / longest wire datagram the server received.
+    /// Longest datagram payload / the most common wire datagram size (a full data packet) the server received.
     dg_max: usize,
     wire_max: usize,
     /// GE-dropped client datagrams.
@@ -394,6 +394,7 @@ fn run(sc: &Sc) -> Run {
     let mut ge_rng = 33 + 1000 * sc.seed;
     let mut ge_bad = false;
     let mut wire_rx = 0u64;
+    let mut size_hist: std::collections::HashMap<usize, u64> = Default::default();
     let mut planted = false;
     let mut out: Vec<Vec<u8>> = Vec::new();
     let payload = Bytes::from(vec![0xA5u8; DGRAM]);
@@ -416,7 +417,7 @@ fn run(sc: &Sc) -> Run {
         for (arr, pkt) in c2s.take_arrived(tau) {
             server_max_seen = server_max_seen.max(pkt.wire_sent);
             wire_rx += pkt.data.len() as u64;
-            r.wire_max = r.wire_max.max(pkt.data.len());
+            *size_hist.entry(pkt.data.len()).or_insert(0) += 1;
             server.rx(base + arr, &pkt.data, &mut out);
         }
         server.step(now);
@@ -590,6 +591,7 @@ fn run(sc: &Sc) -> Run {
     }
     r.tail_drops = c2s.tail_drops + s2c.tail_drops;
     r.dg_max = server.dg_max;
+    r.wire_max = size_hist.iter().max_by_key(|(_, n)| **n).map_or(0, |(l, _)| *l);
     if sc.cc == Cc::QuinnBbr {
         let b = client.conn.as_ref().unwrap().congestion_state().clone_box().into_any().downcast::<Bbr>().unwrap();
         r.quinn_final_dbg = format!("{:?}", *b);
@@ -1894,7 +1896,9 @@ fn c2_collapse_readouts() {
                 let late: Vec<&Sample> = r.samples.iter().filter(|x| x.t >= Duration::from_secs(1)).collect();
                 let r2b = late.iter().filter(|x| x.w < BDP_TRUE / 2 && x.backlog).count() as f64 / late.len() as f64;
                 let line = format!(
-                    "COLLAPSE {n:18} share(W<BDP)={share:.4} minW={minw} collapse(share>0.5)={} hold(share<=0.05&&minW>=BDP/2)={} R2b={r2b:.4} witness={} burst_drops={} stale_events={}",
+                    "COLLAPSE {n:18} cc={cc:?} medW={} lastmode={:?} share(W<BDP)={share:.4} minW={minw} collapse(share>0.5)={} hold(share<=0.05&&minW>=BDP/2)={} R2b={r2b:.4} witness={} burst_drops={} stale_events={}",
+                    { let mut v: Vec<f64> = r.samples.iter().filter(|x| x.t >= a && x.t <= b).map(|x| x.w as f64).collect(); gp_med(&mut v) as u64 },
+                    r.samples.last().and_then(|x| x.qcc).map(|q| q.mode),
                     if share > 0.5 { "PASS" } else { "fail" },
                     if share <= 0.05 && minw >= BDP_TRUE / 2 { "PASS" } else { "fail" },
                     r.witness,
