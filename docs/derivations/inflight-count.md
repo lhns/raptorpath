@@ -176,6 +176,31 @@ The scripts and their outputs are committed beside the §48b ones, in `docs/l1-r
 - *Unit mismatch.* All window batches are one symbol (§2).
 - *Release larger than `d_expected`.* `LossCredit::apply` leaves `expected` unchanged (§2).
 
+**4.4 Note, 2026-12-01: the "zero every 2 s" in the engine sim is a second sender's line.**
+
+*The lead.* A probe of the E15 seed cell in the engine sim (`sim_determinism` child, env knobs only; logs in the session's `validation-review/work/probe1` and `probe2`) saw `[DIAG] infl=0` at every multiple of 2 s, in every cell. That is the report task's cadence, and the report task holds the leak guard.
+
+*The trace.* At each multiple of 2 s the sim log carries two `[DIAG]` lines with the same `t=`. For example, `cell-paced-clean.log` at t = 4.0 s has:
+- `win=0/128 ... src=0sym/s cum=1/0/1 ... cwnd=10 infl=0 ... rtt=28.0ms`;
+- `win=59/254 ... src=2080sym/s cum=8306/0/8247 ... cwnd=10000 infl=59 ... rtt=26.7ms`.
+
+*Why it is a second sender.* The zero line is the other end's sender, the perf server's reply direction. It has sent one symbol (`cum=1/0/1`, the 64-byte ack object), its cwnd never left `INITIAL_CWND` = 10, and its store window is 0/128.
+- The sim child runs server and client in one process, so both senders print to one stream.
+- On the VM they are separate processes, and the same line appears every 2 s in the server logs: every `c2-100@def-*-s.log` starts `[DIAG] t=2.0s win=0/128 ... cum=1/0/1 ... cwnd=10 infl=0`. No client log (`-c.log`) has a `cum=1/0/1` line.
+- *Inference, not traced:* the idle reply sender's loop prints only when the report tick wakes it, hence the 2 s cadence.
+
+*What it is not.*
+- Not the leak guard. The guard cuts a quarter, so it cannot produce exactly 0 from a positive count, and it needs `in_flight > cwnd` (59 against 10 000 here).
+- Not a reset in the report task. No `path timed out` or `path recovered` line appears in the probe logs.
+- The client's own count on those ticks is the second line, which is not zero.
+
+*Consequences.*
+- Any per-tick average over the sim log that keeps the zero lines is biased low. In `cell-paced-clean.log` they are 9 of 88 lines, about 10 %. The probe's count/link ratios should be re-read with lines keyed on `cum=1/0/1` (or `cwnd=10`, `src=0`) dropped.
+  - The ordering in its table survives: paced clean 2.03, paced 1.3 % loss 0.21, unpaced 1.3 % loss 0.03, and 1.03 / 0.77 with `RWM_CHARGE_RECOVERY=1`.
+  - With the gate on, the count recovers from 0.03 or 0.21 to about 1. That is the cause of §3 reproduced in the sim.
+- The stored VM rows of §4.1-4.2 are client logs and contain no such line, so §4 is unaffected.
+- **Fix A does not change.** The leak guard still has to go, for the reason in §6: it fires once the count is honest. This lead neither shows it firing nor rules that out.
+
 ## 5. The formula the laws need
 
 The quantity is "datagrams of path i sent and not yet acknowledged or declared lost". That sentence is the ledger's paraphrase in E15's `paper:` field. The paper itself defines I_i differently, as the charge log "charged at placement, released by ack or expiry" (`docs/fec-arq-model.md:2244`). As one expression:
