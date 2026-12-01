@@ -104,8 +104,5 @@ OWED S02 c8_A PIN | astar_ge_w on 0.973 of 624 ticks
 OWED S02 c8_B PIN | astar_ge_w on 0.972 of 505 ticks
 OWED S02 c8_R PIN | astar_ge_w on 1.000 of 653 ticks
 OWED S05 E PIN | floor_frac median 1.000 over 5 rows
-OWED S05 c2_A PIN | floor_frac median 1.000 over 6 rows
-OWED S05 c2_B PIN | floor_frac median 1.000 over 6 rows
-OWED S05 c2_R PIN | floor_frac median 1.000 over 6 rows
 OWED S10 c2_B UZ | owed = 0 on 1.000 of 612 ticks, witness rr_pos never held
 OWED S10 c8_B UZ | owed = 0 on 1.000 of 505 ticks, witness rr_pos never held
