@@ -1464,11 +1464,11 @@ rows:
   rank: 60
   priority: P3
   reach: default
-  loc: "scheduler/place.rs:18 PLACE_TEMPERATURE, :160 softmax"
+  loc: "scheduler/place.rs:18 PLACE_TEMPERATURE, :160 softmax; ref = place_ref_srtt :234-246 (min over active legs of the echo srtt, floored 1 ms), shared with the temperature by design (:204-206); sigma-hat_e = net/eta.rs sig_us (tau-lag dispersion of e = rtt - (eta_rel + RTprop/2) at lag tau = RTprop); removed derived arm archive/RWM_PLACE_T_DERIVED place.rs:158-200"
   formula: "P_i proportional to exp(-(c_i - min c)/0.15)"
   paper: "A.4, §5.7, §11.2"
   derivation: "none: the argmax of a four-point sweep whose verdict failed; derived form (sqrt6/pi)*sigma_e/ref exists (removed arm)"
-  regime: "Track A: '0.15 is not a stable quantile'"
+  regime: "law route (sig_us / min_i [DIAG] rtt=, tools/l1/eta_s4.py at tools-hygiene 77a83837; reported by the coordinator, per row, not re-run here): stored c2 / c8 rows sigma/ref median 0.048 / 0.071; plan 68v gate rows GK2 r1 0.047, GK8 r1 0.092 (one row each, Bulk); against 0.192 = pi*0.15/sqrt(6). The old tau_us route read 0.17 / 0.27 and 0.140 / 0.150. A pooled re-run of 77a83837 on the 68v GK2/GK8 logs here (cell context not parsed, so the script itself reads UNREADABLE) gives sender 0.047-0.185, median 0.064 (n = 9), receiver median 0.127"
   clamp: "n/a"
   inputs: "c_i (K05)"
   modeswitch: "none"
@@ -1478,7 +1478,7 @@ rows:
   fix_class: derive (sigma_e on the [ETA] stream)
   depends_on: [K05]
   ships_with: []
-  evidence: "§11.2 PLACE_TEMPERATURE row"
+  evidence: "§11.2 PLACE_TEMPERATURE row. **2026-12-01 (the Luce/Gumbel identity, paper §5.7):** the identity is in cost units, sigma(E_i error)/ref = pi*T/sqrt(6), with ref the divisor place_costs applies, the echo-clocked min_j s_j; the code shares that ref with the temperature on purpose and the removed derived arm computed T from sig_us / ref_srtt. So the law has no clock mismatch: sigma is in seconds at any lag, and tau = RTprop only sets which dispersion is measured. The mismatch was the script's old route, which divided by tau_us (RTprop) instead of the law's ref; on a standing queue RTprop is 3-4x below SRTT, which is why the routes do not meet, and on the 68v rows bbr_rs and the gate still hold a queue of about 2 RTprop (inferred from K10's 2.2 x BDP window; rtt=/wrtt=/tau_us not read on those rows). **Shipped T = 0.15: off by the factor, provisionally.** On the law's route T* = (sqrt(6)/pi)*sigma/ref = 0.037-0.072, so 0.15 is 2.1-4.1x too hot, by cell, because ref carries dwell (paper §5.7 already says T is load-dependent in seconds). Not tagged DIVERGENT yet: the instrument's own witness (sigma_sender >= sigma_recv, eta.rs header) is not passed on these logs (pooled receiver median above the sender's), so the reading is owed a passing witness first (meas-defect-eta-witness). The round-trip error e also over-reads the forward error. Fix direction: not a new constant. Correct the paper's sentence 'asserts sigma_e ~ 0.19*ref at every cell', then re-derive T after E15 and K11 (honest load term and queue) on the estimator cadence, per the removed arm's re-ask conditions (paper §9.8 table)"
 
 - id: K07
   name: diversity weight w_div = 1.0
@@ -1576,7 +1576,7 @@ rows:
   reach: "default, every cell: every first send, resend, repair and control datagram"
   loc: "transport/quic.rs:952, :997 datagram_send_buffer_size(4 MiB); quinn-proto datagrams.rs:39-55 push_back / pop-front-when-over, :167 write (not in repo); every send stages through quic.rs send_symbols / send_symbol and io_owner.rs send_one (sender-queue-law.md (branch sender-queue-law 69c0cee5) §1.1)"
   formula: "B_i <- B_i + staged ; while bytes(B_i) > 4 MiB: drop the oldest ; quinn sends from the front when its window and pacer allow"
-  paper: "not in the paper on main; §6.8 on branch sender-queue-law names it and proposes the hand-off gate (B_i < beta_i)"
+  paper: "§6.8 'The hand-off reserve (proposed, not shipped)' names it and proposes the hand-off gate (B_i < beta_i); no shipped law reads B_i"
   derivation: "none: 4 MiB is a resource bound with no stated provenance, and no engine law sees B_i"
   regime: "measured (sender-queue-law.md (branch sender-queue-law 69c0cee5) §1.1-1.3, §48b ledgers; Bulk): B 840 under quinn BBR and 1 804 under bbr_rs at c2; 480-990 (median, 4-16 s) on c8's slow leg under bbr_rs; the app-echo clock equals wrtt + B/x within 2-15 % on four cells (I2)"
   clamp: "4 MiB drop-oldest: no bind (drop) gauge on main"
@@ -1598,7 +1598,7 @@ rows:
   reach: "candidate (RWM_HOFF_GATE=1): one of the four terms of L in beta_i"
   loc: "github/handoff-gate 43a70ae8: net/hoff_gate.rs:193-215 HistRoll::update (tau_o = hist_p99_s over a 1 s roll), :418; net/hoff.rs:106 hist_p99_s (returns the bucket's upper edge); transport/io_owner.rs:268 WorkHist::upper_ns(k) = 2^((k+1)/2) ns, two buckets per octave; samples io_owner.rs:1460 timer_wait.record"
   formula: "tau_o = upper edge of the bucket holding the p99 of the owner's republish-timer wait over the last 1 s = 2^((k+1)/2) ns ; L = tau_o + l_o + tau_p + l_p (timer terms floored at 1 ms) ; beta_i = 1.25*cwnd_i/srtt_i * L / s_i"
-  paper: "§6.8 on branch sender-queue-law: tau_o is 'the owner's realized wait on its VIEW_REFRESH republish timer', measured. The code reads it rounded up to a sqrt(2) bucket edge"
+  paper: "§6.8 (proposed, not shipped): tau_o is 'the owner's realized wait on its VIEW_REFRESH republish timer', measured. The code reads it rounded up to a sqrt(2) bucket edge"
   derivation: "the sqrt(2) quantizer has no provenance (reg-handoff-gate.md §11.2(b)), and its reported edge does not match its bucketing (io_owner.rs bucket against upper_ns)"
   regime: "measured: tau_o takes only 2.97, 4.19 or 5.93 ms on the 68s rows (reg-handoff-gate.md §11.2(b) on sender-queue-law); 2.970 ms on all 27 rows of plan 68v (§16; K2, K8, A2, both seats) and in plan 68. Code read: WorkHist::bucket splits each octave at 1.5*2^e, while upper_ns reports 2^((k+1)/2) = 1.414*2^e for even k, so bucket 42 holds [2.097, 3.146) ms and reports 2.966 ms. A reading of 2.970 means the p99 lies in [2.10, 3.15) ms: up to 6 % above the reading, or up to 29 % below it"
   clamp: "the 1 ms timer floor never binds here; the quantizer itself has no gauge"
