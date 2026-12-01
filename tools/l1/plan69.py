@@ -59,6 +59,8 @@ SEATS = {
     "BASEP": {"tree": "BASEP", "pin_env": "LD_PIN_BASEP", "need": ("RWM_STORE", "RWM_PERF_BURST") + PACER, "forbid": ("RWM_HOFF_GATE", HOFF_GAUGE)},
 }
 SEAT_ORDER = ("BASE", "CAND", "BASEP")
+# section 17.1: BASE is main PINNED to the tree gate-step2 was merged on (3906ac6f, not "main at launch": main's tools and engine files have moved since). The envelope refuses any other BASE commit pin (ABORT-SEAT) unless the stub marker LD_TEST_SEAMS=1 is set.
+PIN_PREFIX = {"BASE": "3906ac6f"}
 
 # ── sessions and stages ──
 STAGES = ("g1", "g2", "k", "a", "rt", "l", "p")
@@ -281,6 +283,9 @@ def main(argv):
         return 0
     if cmd == "pin":
         print(SEATS[a[0]]["pin_env"])
+        return 0
+    if cmd == "pin-prefix":
+        print(PIN_PREFIX.get(a[0], ""))
         return 0
     if cmd == "seams":
         print(" ".join(seams(int(a[0]) if a and a[0].isdigit() else None)))

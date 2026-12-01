@@ -204,6 +204,7 @@ check("replace(): a precondition void of a B row is replaceable once, a G fs_ove
       plan69.replaceable("VOID-WITNESS", "B", "69bk") and plan69.replaceable("VOID-INERT", "G", "69bk") and plan69.replaceable("NO_DATA", "B", "69bk") and not plan69.replaceable("NO_DATA", "G", "69bk") and not plan69.replaceable("VOID-SEAT", "B", "69bk")
       and not plan69.replaceable("LIVE", "B", "69bk"))
 check("seams: the registered design shows none; a shrunk constant is named", plan69.seams(96) == [] and plan69.seams(16) == ["G_ROWS69=16(registered 96)"])
+check("BASE is pinned to main 3906ac6f (plan69.PIN_PREFIX); the envelope refuses another BASE pin unless the stub marker is set", plan69.PIN_PREFIX == {"BASE": "3906ac6f"} and "is not the registered pin" in rd("loopdiag_p69.sh") and 'plan69.py pin-prefix "$_s"' in rd("loopdiag_p69.sh"))
 check("the new files are in the crlf guards of run_all and the battery", all(f in ra and f in bat for f in ("plan69.py", "s69_score.py", "s69_report.py", "test_plan69.py")))
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

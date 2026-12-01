@@ -49,6 +49,10 @@ for _s in "${P69NEED[@]}"; do
   if [ "${P69PRE[$_s]}" != 1 ] || [ "$PLAN" = "69a" ]; then      # a built seat needs its commit pin; 69a's BASE pin also rides to the battery (LD_BASE_SHA of plan 41d)
     [ -n "$_pv" ] || fail_all "ABORT-SEAT plan 69 seat $_s: $_penv is unset (the commit pin of a built seat is required, none has a default); NOTHING WAS RUN"
     P69PIN[$_s]="$_pv"
+    _pp="$(python3 ./plan69.py pin-prefix "$_s")"
+    if [ -n "$_pp" ] && [ "${LD_TEST_SEAMS:-}" != 1 ]; then
+      case "$_pv" in "$_pp"*) ;; *) fail_all "ABORT-SEAT plan 69 seat $_s: $_penv=$_pv is not the registered pin $_pp (section 17.1: main pinned to the tree gate-step2 was merged on, not main at launch); NOTHING WAS RUN" ;; esac
+    fi
   fi
   if [ "${P69PRE[$_s]}" != 1 ]; then
     _cf="$ROOT/seats/${P69TREE[$_s]}/COMMIT"
