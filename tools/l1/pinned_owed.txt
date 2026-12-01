@@ -53,9 +53,6 @@ OWED E06 c8_A PIN | pl mode 0 on 0.856 of 1254 ticks
 OWED E06 c8_B PIN | pl mode 0 on 0.878 of 1017 ticks
 OWED E06 c8_R PIN | pl mode 0 on 0.881 of 1311 ticks
 OWED F01 E NR | no SUMCAP line at the seat
-OWED F01 c2_A PIN | pin median 0.835 over 6 rows
-OWED F01 c2_B PIN | pin median 0.803 over 6 rows
-OWED F01 c2_R PIN | pin median 0.857 over 6 rows
 OWED F02 E PIN | win.1 mode 1024 on 1.000 of 1165 ticks
 OWED F02 c2_A PIN | win.1 mode 2048 on 0.857 of 1466 ticks
 OWED F02 c2_B PIN | win.1 mode 2048 on 0.781 of 1231 ticks
@@ -106,21 +103,6 @@ OWED S02 c2_R PIN | astar_ge_w on 1.000 of 823 ticks
 OWED S02 c8_A PIN | astar_ge_w on 0.973 of 624 ticks
 OWED S02 c8_B PIN | astar_ge_w on 0.972 of 505 ticks
 OWED S02 c8_R PIN | astar_ge_w on 1.000 of 653 ticks
-OWED S03 E PIN | delta mode 1 on 1.000 of 580 ticks
-OWED S03 c2_A PIN | delta mode 1 on 1.000 of 729 ticks
-OWED S03 c2_B PIN | delta mode 1 on 1.000 of 612 ticks
-OWED S03 c2_R PIN | delta mode 1 on 1.000 of 823 ticks
-OWED S03 c8_A PIN | delta mode 1 on 1.000 of 624 ticks
-OWED S03 c8_B PIN | delta mode 1 on 1.000 of 505 ticks
-OWED S03 c8_R PIN | delta mode 1 on 1.000 of 653 ticks
 OWED S05 E PIN | floor_frac median 1.000 over 5 rows
-OWED S05 c2_A PIN | floor_frac median 1.000 over 6 rows
-OWED S05 c2_B PIN | floor_frac median 1.000 over 6 rows
-OWED S05 c2_R PIN | floor_frac median 1.000 over 6 rows
-OWED S10 E PIN | owed mode 0 on 1.000 of 580 ticks
-OWED S10 c2_A PIN | owed mode 0 on 1.000 of 729 ticks
 OWED S10 c2_B UZ | owed = 0 on 1.000 of 612 ticks, witness rr_pos never held
-OWED S10 c2_R PIN | owed mode 0 on 1.000 of 823 ticks
-OWED S10 c8_A PIN | owed mode 0 on 1.000 of 624 ticks
 OWED S10 c8_B UZ | owed = 0 on 1.000 of 505 ticks, witness rr_pos never held
-OWED S10 c8_R PIN | owed mode 0 on 1.000 of 653 ticks

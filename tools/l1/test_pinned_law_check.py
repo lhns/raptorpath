@@ -4,7 +4,7 @@
   1. classifier fixtures with KNOWN answers (every gauge kind, the threshold edge, UZ with and without its witness);
   2. ledger reading: the threshold, the verdict scopes, an unknown scope string fails;
   3. the committed state: green, and the committed summary is fresh against the archive hashes;
-  4. the known defect: F01 (pooled store cap) with its PINNED verdict removed is RED and names F01's c8 cells;
+  4. the known defect: F01 (pooled store cap) with its PINNED verdict removed is RED and names F01's c8 and c2 cells;
      an unlisted cell is RED; a bogus owed line is RED (stale entry); a UZ cell cannot be covered by a verdict.
 Set PINNED_FULL=1 to also rebuild the summary from the archives (pinned_summary.py --check, about 20 s).
 Run: python3 test_pinned_law_check.py"""
@@ -78,9 +78,11 @@ check("gate: every row at its off value is NR, any row on is EX",
 # 2. ledger reading
 lthr, verdicts = plc.read_ledger(plc.LEDGER)
 check("ledger threshold is read as 0.5", lthr == 0.5, lthr)
-check("ledger verdict tags are read (F01 carries PINNED(c8,c1s) and DISHONEST-INPUT)",
-      verdicts.get("F01") == ["PINNED(c8,c1s)", "DISHONEST-INPUT"], verdicts.get("F01"))
-check("F01's verdict covers the three c8 seats and no c2 seat", plc.covered_seats(verdicts["F01"], "F01") == {"c8 B", "c8 A", "c8 R"})
+F01_PIN = "PINNED(c8,c1s,c2 at every δ)"
+check("ledger verdict tags are read (F01 carries %s and DISHONEST-INPUT)" % F01_PIN,
+      F01_PIN in verdicts.get("F01", []) and "DISHONEST-INPUT" in verdicts.get("F01", []), verdicts.get("F01"))
+C8, C2 = {"c8 B", "c8 A", "c8 R"}, {"c2 B", "c2 A", "c2 R"}
+check("F01's verdict covers the three c8 and the three c2 seats, not E", plc.covered_seats(verdicts["F01"], "F01") == C8 | C2)
 try:
     plc.covered_seats(["PINNED(somewhere new)"], "ZZ")
     check("an unknown verdict scope string fails", False)
@@ -115,12 +117,12 @@ check("F01 replay: a logged cap that differs from the law, or a constant unclamp
 
 # 4. red runs on scratch copies
 ledger_text = open(plc.LEDGER, encoding="utf-8").read()
-no_f01 = ledger_text.replace('verdicts: ["PINNED(c8,c1s)", DISHONEST-INPUT]', "verdicts: [DISHONEST-INPUT]", 1)
+no_f01 = ledger_text.replace('"%s", ' % F01_PIN, "", 1)
 check("scratch ledger differs from the committed one", no_f01 != ledger_text)
 p = scratch(no_f01, "law-ledger.yaml")
 red = plc.run(ledger=p)
-check("F01 with its PINNED verdict removed: RED on every c8 cell (DISHONEST-INPUT does not cover a pin)",
-      all(any(x.startswith("UNVERDICTED F01 %s PIN" % s) for x in red) for s in ("c8 B", "c8 A", "c8 R")), red[:5])
+check("F01 with its PINNED verdict removed: RED on every c8 and c2 cell (DISHONEST-INPUT does not cover a pin)",
+      all(any(x.startswith("UNVERDICTED F01 %s PIN" % s) for x in red) for s in sorted(C8 | C2)), red[:5])
 check("... and only F01 changes", all(x.split()[1] == "F01" for x in red), red[:5])
 r = subprocess.run([sys.executable, os.path.join(HERE, "pinned_law_check.py"), "--ledger", p], capture_output=True, text=True)
 check("CLI exits 1 on the scratch ledger", r.returncode == 1 and "FAIL UNVERDICTED F01 c8 R PIN" in r.stdout, r.stdout[-600:])
