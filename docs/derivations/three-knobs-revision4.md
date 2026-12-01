@@ -4525,3 +4525,29 @@ Until both arms have the same receiver, the loss is not attributed to the sender
 **What the outcome attributes.**
 - If the RH0 pairing reads "worse" with the witness clean, the loss is in the sender. Given the witness, it is not anything the wait limit does: it is the sender keeping the outage's backlog for as long as T allows (L1 and §13.2's `a + R ≥ T`), with no rule that prices that backlog.
 - If R0e also reads "worse", the order hold is not what makes the builds lose.
+
+#### 15.16.12 Result of 15.16.11 (d): receivers matched (2026-12-01; post-data, `tools/toy/results-q34.md` MATCH; the registration is unchanged)
+
+**Seeds 50, 51, 52, the build minus the no-queue arm, both with the same receiver:**
+
+| cell | ΔU_N, RH0 | ΔU_N, R0e | word, ΔU_N | p95 form (lost at T), RH0 | p95 form (lost at T), R0e | word, p95 form |
+|---|---|---|---|---|---|---|
+| δ 50, T 2 | −92.71 / −89.66 / −94.16 | −78.79 / −75.10 / −77.17 | worse, both | +15.12 / +16.67 / +14.72 | +18.70 / +20.51 / +19.63 | better, both |
+| δ 50, T 0.4 | −14.25 / −13.78 / −14.09 | −14.35 / −13.96 / −14.29 | worse, both | +0.017 / +0.018 / +0.017 | +0.013 / +0.014 / +0.013 | better, both |
+| δ 20, T 2 | −35.51 / −36.56 / −36.47 | −29.96 / −29.98 / −30.79 | worse, both | +6.71 / +6.42 / +6.39 | +8.26 / +8.25 / +7.89 | better, both |
+| δ 20, T 0.4 | −5.60 / −5.48 / −5.63 | −5.66 / −5.57 / −5.71 | worse, both | +0.018 / +0.018 / +0.017 | +0.014 / +0.014 / +0.013 | better, both |
+
+- **Bands.** Every value is inside its registered band.
+- **No falsifier fired.**
+  - |Δm_ss| ≤ 0.002 in every row.
+  - B″, R7′ and R8 are identical in every number.
+  - The witness is clean in every build row: `ov_frac` 0, `tov_max` 0, `y_max` 0, no onset, `n_cap_lt_c` 0, `w_min_over_c` 1.000, x̂ peak 0.818–0.983. Dequeue expiries are 0 at T = 2; at T = 0.4 they are 356–382 lifetime expiries during the outage.
+
+**What it attributes.**
+- With the same receiver on both sides, the builds lose under U_N in all four cells, under either receiver.
+- The loss is in the sender, and by the witness it is not anything the wait limit does: the wait limit never acts in this drain. It is the outage's backlog, which the sender keeps for as long as T allows, with no rule that prices it.
+- The order hold is not the cause.
+  - At T = 0.4 the two pairings agree within 0.2.
+  - At T = 2 the in-order receiver makes the builds lose less: −77 against −92 at δ 50. In the build it costs units held behind holes past T, and those units are charged T rather than their late delay.
+- §15.16.7's ΔU\*_N at δ 50, T 2 (seeds 40–42: −89.2 / −89.0 / −91.8) agrees with the RH0 pairing to within the seed spread. So, on this drain, subtracting the steady offset was a good stand-in for the RH0 pairing; it says nothing about the R0e pairing.
+- **The quantile score reads the opposite way** in every cell and both pairings. As §15.16.11 (b) says, that sign comes from the old design's 7.5 % loss crossing the 5 % point (P5), not from the delays.
