@@ -647,6 +647,9 @@ class Cfg:
     clamp: bool = False            # revision 4 step 2 (3.3): repair accrues min(r, max(spare, 0)), spare = (cwnd_sim - in_flight) / in_flight
     wait_limit: bool = False       # revision 4 step 2 (3.1): the dequeue expiry reads tau = T - K / (T - R + o_hat) in place of T
     wait_limit_form: str = "k_t2"  # revision 4 section 13.7: with wait_limit, "k_t2" = build B (tau = T - K / (T - R + o_hat)); "rev4b" = build B' (13.3: expire at a + R >= T or a >= w).  A build selector of the offline simulation, not a dial
+    oracle_cut_age: float = math.inf   # 15.19 (an oracle, not a law): at t >= oracle_cut_t expire every queued unit handed over before oracle_cut_t - oracle_cut_age
+    oracle_cut_t: float = math.inf     # 15.19: the instant the oracle acts (the outage's end in the drain cells)
+    oracle_x: float = 0.0              # 15.19: the true x the drain forms read from oracle_cut_t on while D_hat has no evidence (0 = off)
     r9_gauge: bool = False         # 15.17.4: R9's cap computed beside the build's own at every dequeue, as a readout only (the first dequeue where R9 would expire a head this build keeps)
     floor_repeat: str = ""         # revision 4 section 10: "evidenced" = send a standalone floor only when the receiver may not know it (ordinals); "evidenced_overdue" (10.7) also waits until the newest covering data carrier is overdue (R); "" = today's rule
     elig: str = ""                 # revision 4 section 11.2: "rack" = the blocker sweep resends a seq only once its last send is overdue: deadline max(last_send(b) + max(P, R), last_fire + P), P_reach = max(P, R)
@@ -1362,6 +1365,7 @@ class Sim:
             while (self.u_next + 1 < self.units_total
                    and self.ht(self.u_next + 1) <= t
                    and (dequeue_expired(te_dq, t - self.ht(self.u_next), self.R_now() + c.R_bias)
+                        or (t >= c.oracle_cut_t and self.ht(self.u_next) < c.oracle_cut_t - c.oracle_cut_age)
                         or t - self.ht(self.u_next) >= (self.cap_now(t, t - self.ht(self.u_next))[0] if r9 else w_dq))):
                 if self.first_deq_exp is None:
                     self.first_deq_exp = t
@@ -1743,6 +1747,8 @@ class Sim:
         raw = self.dh.value()
         mu = raw * (1.0 - c.dhat_bias)
         x = lam / mu
+        if c.oracle_x > 0.0 and t >= c.oracle_cut_t and not x > 0.0:
+            x = c.oracle_x                                       # 15.19: evidence handed to the law at the outage's end (an oracle)
         if not x > 1.0:
             self.t_ov0 = t
         if not x > 0.0:

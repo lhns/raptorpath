@@ -5091,3 +5091,68 @@ At T = 0.4 and δ ≥ 20, every shedding form has:
 5. **No form is proposed as the law here.**
    - MIN-a has the cleanest provenance (a cited median, deterministic clearing, the U_N head term) and a bounded slope at x̂ = 1. But its age test is not monotone where h_e binds.
    - SUM-a is not usable above x̂ = 1 as written.
+
+### 15.19 How much any wait law could still gain in the drain, and when to stop law rounds (2026-12-01; registered before the oracle cells run; no law rounds after this)
+
+**Why this section.** On the roadmap (28c23db3), candidate rounds on the drain law are paused. Before any further round, this section sets the same stopping logic used for BBR:
+1. bound what any wait law could do;
+2. split the remaining gap into the estimator's part and the law's part;
+3. stop when the headroom is inside the seed spread, or when the cause lies in the estimator.
+
+#### 15.19.1 The oracle bound
+
+**CUT(a\*).** R7′ plus one oracle cut at the outage's end (t = 3.5 s): every queued unit handed over before 3.5 − a\* is expired at once.
+- **Why it bounds every FIFO head-drop wait law in this drain.** Under any per-unit score that charges a unit's delay to the units behind it (U_N, the §2 trade), shedding a given set of units earlier never makes any unit later. And among sets of equal size, the oldest units are the right ones to shed.
+  - So for each number of shed units, the best a wait law could do is to shed the oldest of them at the first instant it knows the drain exists, which is the outage's end.
+  - Scanning a\* scans that number.
+- **Grid:** a\* ∈ {0, 0.05, 0.1, 0.2, 0.4, 0.8} s at T = 2, and {0, 0.05, 0.1, 0.2} s at T = 0.4. a\* = 0 sheds the whole queued outage backlog, the old design's choice.
+- **The bound per score** is the best seed-mean over the oracle rows: every CUT row, plus the LAG0 rows of 15.19.2.
+- **What it does not bound:**
+  - The link queue. The units already in the link buffer at the outage's end (ô 53–77 ms, §15.18.1 item 5) are out of any wait law's reach, and are in every row.
+  - Non-FIFO service, which §13.2 refused.
+
+#### 15.19.2 The estimator's part against the law's part
+
+**LAG0.** MIN-a and SUM-a are handed the true x̂ = 0.83 from the outage's end, while D̂ has no evidence yet. This is the measured drain mean of §15.15.4. So their evidence clock starts at 3.5 s instead of after D̂'s 10 flow-limited rounds (0.166 s at T = 2, 0.756 s at T = 0.4).
+- The gap between a law row (MIN-a or SUM-a at T = 2; R7′ at T = 0.4) and the oracle bound splits as:
+  - **estimator:** LAG0 minus the law;
+  - **law:** the bound minus LAG0.
+- The share LAG0 recovers is printed per score.
+
+#### 15.19.3 The stopping rule (registered)
+
+**Stop law rounds on this drain** when, on ΔU_N and on §7.4's literal score alike, either:
+- (a) the headroom (bound minus the best law row) is inside the law row's seed spread (max − min over the three seeds); or
+- (b) at least half of the headroom is recovered by LAG0. The cause then lies in the estimator's evidence lag, and the next round belongs to D̂ (roadmap), not to the wait law.
+
+Only if neither holds on either score is another law round justified. It then needs a stated reason why its family can reach the bound.
+
+#### 15.19.4 Registration
+
+**Cells.**
+- CL-long's drain at δ ∈ {0.5, 2, 20, 50}, T = 2 and T = 0.4, receivers RH0 on both sides.
+- Rows: R7′, MIN-a, SUM-a (the law references, re-run on these seeds); MIN-a LAG0 and SUM-a LAG0; the CUT rows; the no-queue arm.
+- Seeds **80, 81, 82** (unused). 4 δ × 21 rows × 3 seeds = 252 runs, by `tools/toy/q34o_score.py` in `toyneg:py311`.
+- **Readouts:** delivered, on time within 0.4 s, recovery, ΔU_N and §7.4's literal score, every row.
+- **The oracle fields are inert by default.** With them at their defaults (`oracle_cut_age` = ∞, `oracle_cut_t` = ∞, `oracle_x` = 0), every build's trace equals 15c073f9's (`check_ident_r9.py`, run before the oracle rows are read).
+
+**Predictions.**
+
+| cell | best ΔU_N of any CUT | at a\* |
+|---|---|---|
+| δ = 50, T = 2 | [−6, −1] | ≤ 0.05 |
+| δ = 20, T = 2 | [−3, 0] | ≤ 0.1 |
+| δ = 2, T = 2 | [−0.4, +0.05] | ≤ 0.2 |
+| δ = 0.5, T = 2 | [−0.25, +0.05] | |
+| δ = 50, T = 0.4 | [−10, −4] | 0 |
+| δ = 20, T = 0.4 | [−4, −1.5] | 0 |
+
+- **Headroom above the best law row on ΔU_N:**
+  - at T = 2 and δ ≥ 20, 2–6 (outside the seed spread);
+  - at T = 0.4 and δ ≥ 20, 2–8 above R7′.
+- **LAG0's share of that headroom:** at T = 0.4 at least 0.5 (the 0.756 s lag is most of the drain); at T = 2 below 0.5.
+- **§7.4's literal score:** the best CUT is above every law row at T = 2 for δ ≥ 2. At T = 0.4 the headroom on it is within ±5 % of the law's value (it is flat).
+- **Predicted outcome of the stopping rule:**
+  - at T = 0.4: rule (b) holds, so the cause is the estimator;
+  - at T = 2: neither rule holds at δ ≥ 20, where a law round could still gain, at δ ≤ 2 rule (a) holds.
+  - Each rule is applied as written to the measured table, whatever this prediction says.
