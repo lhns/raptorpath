@@ -3786,10 +3786,10 @@ def case69(plan, path):
     try:
         sb = make69(root, plan, path)
         extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMIT69["BASE"], "LD_PIN_CAND": COMMIT69["CAND"], "LD_PIN_BASEP": COMMIT69["BASEP"], "LD_TEST_SEAMS": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log"}
-        rehearse = path.startswith("rehearse")
+        rehearse = path.startswith("rehearse") or path in ("smoke-null", "g-smoke-null")
         if plan == "69a":
             if not rehearse:
-                extra.update({"LD_BIN_SHA_BASE": sha69("BASE"), "LD_BIN_SHA_CAND": sha69("CAND")})
+                extra.update({"LD_BIN_SHA_BASE": sha69("BASE", path), "LD_BIN_SHA_CAND": sha69("CAND", path)})
         else:
             extra.update({"LD_BIN_PREBUILT_BASE": px(os.path.join(sb["logs"], "prebuilt-BASE")), "LD_BIN_PREBUILT_CAND": px(os.path.join(sb["logs"], "prebuilt-CAND")),
                           "LD_BIN_SHA_BASE": sha69("BASE"), "LD_BIN_SHA_CAND": sha69("CAND")})
@@ -3938,14 +3938,17 @@ def case69(plan, path):
         # 69b launch: the reported stages
         import s69_score
         rows_by = {st: [json.loads(ln[len("P69ROW "):]) for ln in open(os.path.join(run_dir, st, "ld.log"), errors="replace") if ln.startswith("P69ROW ")] for st in stages}
-        exp = {st: plan69.plan(plan69.STAGE_PLAN[st]) for st in stages}
+        def sandbox_table(p_):      # the sandbox's own (fast-mode shrunk) copy of plan69.py prints the table the battery ran
+            o_ = subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "plan69.py"), "plan", p_], capture_output=True, text=True).stdout.splitlines()
+            return [(a_[0], a_[1], a_[2], a_[3], int(a_[4])) for a_ in (x_.split() for x_ in o_)]
+        exp = {st: sandbox_table(plan69.STAGE_PLAN[st]) for st in stages}
         if path == "full":
             check(f"{tag}: every stage's ledger holds exactly its table's slots in the registered order, one row each, and every stage ends DONE",
                   all([(r["cell"], r["arm"], str(r["seed"]), str(r["rep"])) for r in rows_by[st]] == [(c, a, sd, str(rp)) for c, _, a, sd, rp in exp[st]] for st in stages) and all(os.path.exists(os.path.join(run_dir, st, "DONE")) for st in stages),
                   {st: len(rows_by[st]) for st in stages})
             calls_exp = [x for st in stages for x in exp[st]]
-            check(f"{tag}: the driver saw the 69b smoke rows and then every slot in order with the arm's own env and seat binary (B: neither controller override nor gate; G: both; R4: bbr_rs only; Z: neither, on the CAND binary; B on BASE-P in L and P)",
-                  [c[-3:] for c in calls[sum(len(plan69.smoke_table(st)) for st in stages) if False else 0:]][-len(calls_exp):] == [["qcc=bbr_rs" if a in ("G", "R4") else "qcc=unset", "hoff=1" if a == "G" else "hoff=unset",
+            check(f"{tag}: the driver saw every slot in order with the arm's own env and seat binary (B: neither controller override nor gate; G: both; R4: bbr_rs only; Z: neither, on the CAND binary; B on BASE-P in L and P)",
+                  [c[-3:] for c in calls] == [["qcc=bbr_rs" if a in ("G", "R4") else "qcc=unset", "hoff=1" if a == "G" else "hoff=unset",
                                                                                                                                           "bindir=bin-%s" % plan69.seat_of(plan69.STAGE_PLAN[st], a)] for st in stages for _, _, a, _, _ in exp[st]], len(calls))
             reports = {st: score(st) for st in stages}
             check(f"{tag}: every stage's report is REPORTED-ONLY (a REPORT69 line, READ69 / RATIO69 lines, no PASS / FAIL / VERDICT token), K prints the G/R4 and R4/B ratios, A and RT the Z-against-B lines",
@@ -3954,7 +3957,7 @@ def case69(plan, path):
             live = [r for st in stages for r in rows_by[st] if r["status"] == "LIVE"]
             check(f"{tag}: every row is LIVE with its witnesses read: G rows gate=on and bbr_rs and fs_over 0; R4 bbr_rs and gate=off; B and Z quinn's BBR, no gate=on, Z no [QCC]; cod > 0 on the B and Z rows of stage A; hand_bind > 0 on G at c2 / c8 in K and A",
                   len(live) == sum(len(v) for v in rows_by.values()) and all((r["w69"]["gates"] == ["on"] and r["w69"]["cc"] == "bbr_rs") if r["arm"] == "G" else ((r["w69"]["cc"] == "bbr_rs" and r["w69"]["gates"] == ["off"]) if r["arm"] == "R4" else (r["w69"]["cc"] == "bbr" and "on" not in r["w69"]["gates"]))
-                                                                  for r in live) and all((r["w69"]["cod_src"] or 0) > 0 for r in rows_by["a"] if r["arm"] in ("B", "Z")) and all(r["w69"]["hand_bind"] > 0 for st in ("k", "a") for r in rows_by[st] if r["arm"] == "G"), [(r["arm"], r["status"], r["problems"]) for r in live if r["status"] != "LIVE"][:2])
+                                                                  for r in live) and all((r["w69"]["cod"] or 0) > 0 for r in rows_by["a"] if r["arm"] in ("B", "Z")) and all(r["w69"]["hand_bind"] > 0 for st in ("k", "a") for r in rows_by[st] if r["arm"] == "G"), [(r["arm"], r["status"], r["problems"]) for r in live if r["status"] != "LIVE"][:2])
             check(f"{tag}: B ran the BASE seat's binary in K, A and RT and BASE-P's in L and P; every row's bin_sha equals its seat's pin",
                   all(r["bin_sha"] == {"BASE": sha69("BASE"), "BASEP": sha69("BASEP"), "CAND": sha69("CAND")}[plan69.seat_of(plan69.STAGE_PLAN[st], r["arm"])] for st in stages for r in rows_by[st]), None)
             EXECUTED.add((plan, path))
