@@ -2629,6 +2629,8 @@ fn c2_control_oracle() {
             }
         }
     }
+    // Seed-major order (const_w seeds past 16 last), so a stopped run holds whole seeds.
+    jobs.sort_by_key(|j| (matches!(j.var, CoVar::ConstW(_)) && j.seed > 16, j.seed));
     println!("CO jobs={} threads={} payload_factor={:.5}", jobs.len(), env_u64("BBRGP_THREADS", 8), co_payload_factor());
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
