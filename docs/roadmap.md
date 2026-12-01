@@ -403,6 +403,7 @@ flowchart TB
 | Pacing hook in our library copy | ⏳ waiting | Adding a small hook to our own copy of the network library so our controller can set the sending pace. |
 | Minimum delay includes our own queue | ⚠ open | Open problem: the minimum delay the system measures includes time spent in its own send queue, so it reads ten or more times too high. |
 | First measurement of controller-set pacing | ⛔ blocked | First measurement of letting our controller set the sending pace itself, watching how much data then waits in the send queue. |
+| Scored test of our BBR without the gate | ⛔ blocked | The scored real-network test of our own BBR controller alone (no hand-off gate) against main, with the window-collapse check on the same binary, so the owner can decide whether it becomes the default. |
 | Owner call: make our BBR default | ⛔ blocked | Owner decision on whether our BBR controller replaces the standard one by default. |
 | Copa readers use shared path records | ⛔ blocked | Moving the parts that read the Copa controller onto the shared per-path measurements and replacing its per-setting table with one smooth rule. |
 | Our own BBR made the default | ⛔ blocked | Making our BBR controller the default, recorded as a new architecture decision. |
@@ -624,7 +625,8 @@ flowchart TB
 1. `cc-vm-68u-app-limited`: Check of the idle-sender BBR fix. First: the fix is built and its rehearsal is running; later sessions read the controller it changes.
 2. `perf-vm-68v-gate-cpu`: Gate CPU and timer counter session. Second: it follows plan 68u and prices the gate cost that blocks the scored hand-off test.
 3. `model-vm-handoff-gate-guard`: Scored test of the hand-off gate. Third: the guard scores CPU, so it waits for plan 68v, and it needs the fixed controller from plan 68u.
-4. `place-vm-below-floor-gauge`: Per-path below-floor gauge session. Fourth: a diagnostic of an existing defect, after the sessions that gate engine changes.
+4. `cc-vm-bbrrs-alone-guard`: Scored test of our BBR without the gate. Right after plan 69: it runs on the plan-69 binaries, and the owner asked where our BBR stands (2026-12-01).
+5. `place-vm-below-floor-gauge`: Per-path below-floor gauge session. Fourth: a diagnostic of an existing defect, after the sessions that gate engine changes.
 <!-- END GENERATED: queue -->
 
 ## Timeline
@@ -1254,7 +1256,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 40 nodes (25 done, 3 in progress, 4 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 71 nodes (40 done, 3 in progress, 1 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 25 nodes (10 done, 2 in progress, 2 next, 2 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 28 nodes (12 done, 5 in progress, 1 next, 4 blocked, 2 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 29 nodes (12 done, 5 in progress, 1 next, 5 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 34 nodes (23 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 69 nodes (55 done, 1 in progress, 8 next, 4 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 60 nodes (33 done, 10 in progress, 8 next, 4 blocked, 4 parked, 1 abandoned)

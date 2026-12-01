@@ -31,6 +31,7 @@ flowchart TB
     cc_s48d_session["↷ Our BBR round 2:<br/>network test"]
     cc_pacing_seam_reading["⛔ First measurement of<br/>controller-set pacing"]
     cc_copa_consumers["⛔ Copa readers use<br/>shared path records"]
+    cc_vm_bbrrs_alone_guard["⛔ Scored test of our<br/>BBR without the gate"]
     cc_bbrrs_promote["⛔ Our own BBR made the<br/>default"]
     cc_hybrid["⏸ BBR/Copa hybrid<br/>build"]
     cc_cubic_substrate ~~~ cc_early_delay_cc
@@ -57,9 +58,10 @@ flowchart TB
     cc_defect_copa_minrtt ~~~ cc_s48d_session
     cc_defect_bbrrs_app_limited ~~~ cc_pacing_seam_reading
     cc_vm_68u_app_limited ~~~ cc_copa_consumers
-    cc_s48d_session ~~~ cc_bbrrs_promote
-    cc_pacing_seam_reading ~~~ cc_bbrrs_promote
-    cc_copa_consumers ~~~ cc_hybrid
+    cc_s48d_session ~~~ cc_vm_bbrrs_alone_guard
+    cc_pacing_seam_reading ~~~ cc_vm_bbrrs_alone_guard
+    cc_copa_consumers ~~~ cc_bbrrs_promote
+    cc_vm_bbrrs_alone_guard ~~~ cc_bbrrs_promote
     cc_bbrrs_promote ~~~ cc_hybrid
     cc_cubic_substrate -.-> cc_bbr_default
     cc_aimd_v1 -.-> cc_early_delay_cc
@@ -79,9 +81,10 @@ flowchart TB
     cc_defect_bbrrs_app_limited --> cc_vm_68u_app_limited
     cc_bbrrs_r2 --> cc_s48d_session
     cc_pacing_seam --> cc_pacing_seam_reading
+    cc_vm_bbrrs_alone_guard --> cc_bbrrs_promote
     cc_bbrrs_promote --> cc_hybrid
     cc_pacing_audit --> cc_hybrid
-    linkStyle 30,33 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 31,34 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -104,7 +107,7 @@ flowchart TB
     class cc_quinn_bbr_collapse,cc_defect_copa_minrtt,cc_defect_bbrrs_app_limited finding
     class cc_bbrrs_r1 bad
     class cc_bbrrs_r2,cc_pacing_audit,cc_pacing_seam waiting
-    class cc_pacing_seam_reading,cc_copa_consumers,cc_bbrrs_promote blocked
+    class cc_pacing_seam_reading,cc_copa_consumers,cc_vm_bbrrs_alone_guard,cc_bbrrs_promote blocked
 ```
 <!-- END GENERATED: track-cc -->
 
@@ -133,7 +136,8 @@ flowchart TB
 | `cc-s48d-session` | Our BBR round 2: network test | mechanism | vm | abandoned | superseded |  |  | cc-bbrrs-r2, perf-bbrrs-ring-fix, meas-guard-v2-impl | model-vm-handoff-gate-guard |  |  | plan W1 §48b RESULT (round 2 = §48d); status §41d §48b addendum |
 | `cc-pacing-seam-reading` | First measurement of controller-set pacing | research | vm | blocked | unrated |  |  | cc-pacing-seam |  |  |  | plan W2.5 (first reading after §48d) |
 | `cc-user-adr68-direction` | Owner call: hybrid controller direction | user-decision | user | done | n/a |  |  | cc-pacing-audit |  |  |  | plan user decision 2; branch adr68-amend; status Owner decisions (2026-11-16) item 3 |
-| `cc-user-bbrrs-promotion` | Owner call: make our BBR default | user-decision | user | blocked | n/a |  |  | model-vm-handoff-gate-guard |  |  |  | plan W1.5, user decision 1 |
+| `cc-vm-bbrrs-alone-guard` | Scored test of our BBR without the gate | research | vm | blocked | unrated |  |  | model-vm-handoff-gate-guard |  |  |  |  |
+| `cc-user-bbrrs-promotion` | Owner call: make our BBR default | user-decision | user | blocked | n/a |  |  | cc-vm-bbrrs-alone-guard, model-vm-handoff-gate-guard |  |  |  | plan W1.5, user decision 1 |
 | `cc-copa-consumers` | Copa readers use shared path records | mechanism | host-cargo | blocked | unrated |  |  | place-per-leg-impl, meas-s51-session, store-fix-maxbw-minrtt |  |  |  | plan W3.4, W3.6a; status §3.3 |
 | `cc-bbrrs-promote` | Our own BBR made the default | mechanism | host-cargo | blocked | unrated |  |  | cc-user-bbrrs-promotion |  |  |  | plan W1.5 |
 | `cc-hybrid` | BBR/Copa hybrid build | research | no-cargo | parked | unrated |  |  | cc-adr68-fusion, cc-bbrrs-promote, meas-adversarial-cells-run, cc-user-adr68-direction |  |  |  | plan W2.4 |
@@ -166,7 +170,8 @@ flowchart TB
 | `cc-s48d-session` | Our BBR round 2: network test | It replaces the §48d draft (reg-48d-draft.md on w1r2), which does not run as a scored session (sender-queue-law.md §1.4, §6). |  | Real-network test of the second round of fixes to our own BBR controller, now also measuring how long data waits before delivery. | Done when: the §48d Result is in status with in-order delay registered as a readout and the §48b +46 % c8 in-order-delay cost carried as a known cost; the label goes to the owner. Was titled 'bbr_rs controller, round 2'. 2026-12-01: superseded by plan 69 (model-vm-handoff-gate-guard): the hand-off gate registration's header records that the section 48d draft does not run as a scored session; plan 69 scores bbr_rs round 2 with the gate (G1), both arms off (G2), and bbr_rs alone in-session (stage K). |  |  |  |  |
 | `cc-pacing-seam-reading` | First measurement of controller-set pacing |  |  | First measurement of letting our controller set the sending pace itself, watching how much data then waits in the send queue. | Done when: a reported-only c2/c8 diagnostic of RWM_BBR_PACE is in status with quinn's send-buffer backlog registered as a readout. Was titled 'Pacing seam first reading'. |  |  |  |  |
 | `cc-user-adr68-direction` | Owner call: hybrid controller direction |  |  | The owner accepted that the future hybrid controller grows out of our BBR controller instead of being a second one, on condition of its round-two result. | Accepted 2026-11-16, conditional on §48d: the hybrid grows out of bbr_rs (status Owner decisions (2026-11-16), item 3). Was titled 'Owner call: ADR-0068 direction'. |  |  |  |  |
-| `cc-user-bbrrs-promotion` | Owner call: make our BBR default |  |  | Owner decision on whether our BBR controller replaces the standard one by default. | Done when: the owner decides on the §48d label whether bbr_rs replaces quinn BBR as the default (and whether quinn BBR stays as a reference arm). Was titled 'Owner call: bbr_rs promotion'. 2026-12-01: depends on plan 69 (model-vm-handoff-gate-guard) instead of the superseded cc-s48d-session. |  |  |  |  |
+| `cc-vm-bbrrs-alone-guard` | Scored test of our BBR without the gate |  |  | The scored real-network test of our own BBR controller alone (no hand-off gate) against main, with the window-collapse check on the same binary, so the owner can decide whether it becomes the default. | Registered 2026-12-01 in reg-handoff-gate.md 17.5 before any plan-69 row: plan 41d guard of R4 (bbr_rs, gate off) against B on the 69a binaries, rank-minp, PASS iff p > 0.05; the counters-only price read from G2 (Z/B); the collapse witness is section 48 R2b on c1s/c1d (CAND median <= 0.05, no row > 0.25), with B's R2b as proof the collapse is present (else add the 5 GB c1s stage). Done when the guard is scored and its label, with R2b, goes to the owner (cc-user-bbrrs-promotion). Its own registration and rehearsal come first. |  |  | 4 | Right after plan 69: it runs on the plan-69 binaries, and the owner asked where our BBR stands (2026-12-01). |
+| `cc-user-bbrrs-promotion` | Owner call: make our BBR default |  |  | Owner decision on whether our BBR controller replaces the standard one by default. | Done when: the owner decides on the §48d label whether bbr_rs replaces quinn BBR as the default (and whether quinn BBR stays as a reference arm). Was titled 'Owner call: bbr_rs promotion'. 2026-12-01: depends on plan 69 (model-vm-handoff-gate-guard) instead of the superseded cc-s48d-session. 2026-12-01: now waits on the scored guard of bbr_rs alone (cc-vm-bbrrs-alone-guard, reg-handoff-gate 17.5), not on plan 69: plan 69 scores bbr_rs only together with the gate. |  |  |  |  |
 | `cc-copa-consumers` | Copa readers use shared path records |  |  | Moving the parts that read the Copa controller onto the shared per-path measurements and replacing its per-setting table with one smooth rule. | Law ledger: K01, K02, K03, K04, K08, E02 (P3): Copa's legacy controller and its readers, deleted or reduced; one clock. Done when: the four Copa cwnd consumers read the per-leg state and queue_target_mult is one continuous function of δ (no hint table), with continuity tests through every preset. Was titled 'Copa consumers onto per-leg state'. |  |  |  |  |
 | `cc-bbrrs-promote` | Our own BBR made the default |  |  | Making our BBR controller the default, recorded as a new architecture decision. | Law ledger: K09 (rank 9, P1): replace quinn BBR as the default substrate. Done when: a new ADR supersedes ADR-0054's default and the bbr_rs code, [QCC] gauges and cc_sim merge to main after a guard v2 PASS. Was titled 'bbr_rs promotion'. |  |  |  |  |
 | `cc-hybrid` | BBR/Copa hybrid build |  |  | Designing a controller that blends BBR's speed with Copa's low queues, with pass or fail targets fixed before anything is built. | The forward build of the cc-adr68-fusion design. Done when: a registration with falsifiable per-cell targets (ADR-0068 bars: shal8 >= 75 Mbit, jit0-jit25 >= 0.9x without the standing queue) is committed before any build. |  |  |  |  |
