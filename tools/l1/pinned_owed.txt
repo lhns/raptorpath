@@ -17,16 +17,7 @@ OWED C04 c2_R PIN | mpr.supp.1 = 0 on all 1645 ticks (witness fired on 1645)
 OWED C04 c8_A NR | precondition np1 never held in 1254 ticks
 OWED C04 c8_B NR | precondition np1 never held in 1017 ticks
 OWED C04 c8_R NR | precondition np1 never held in 1311 ticks
-OWED C06 c2_A PIN | latched in 6/6 rows
-OWED C06 c2_B PIN | latched in 4/6 rows
-OWED C06 c2_R PIN | latched in 6/6 rows
 OWED C08 E PIN | sampler_bind median 0.984 over 5 rows
-OWED C08 c2_A PIN | sampler_bind median 1.000 over 6 rows
-OWED C08 c2_B PIN | sampler_bind median 1.000 over 6 rows
-OWED C08 c2_R PIN | sampler_bind median 1.000 over 6 rows
-OWED C08 c8_A PIN | sampler_bind median 0.932 over 6 rows
-OWED C08 c8_B PIN | sampler_bind median 0.900 over 6 rows
-OWED C08 c8_R PIN | sampler_bind median 0.966 over 6 rows
 OWED C09 E PIN | nbud10 on 0.938 of 1165 ticks
 OWED C09 c2_A PIN | nbud10 on 0.894 of 1466 ticks
 OWED C09 c2_B PIN | nbud10 on 0.876 of 1231 ticks
@@ -71,9 +62,6 @@ OWED F04 c8_A NR | RWM_THREE_TERM=0 on 6/6 rows
 OWED F04 c8_B NR | RWM_THREE_TERM=0 on 6/6 rows
 OWED F04 c8_R NR | RWM_THREE_TERM=0 on 6/6 rows
 OWED F06 E NR | no srel.1 field at the seat
-OWED K01 c2_A PIN | cwnd_max on 0.698 of 1466 ticks
-OWED K01 c2_B PIN | cwnd_max on 0.591 of 1231 ticks
-OWED K01 c2_R PIN | cwnd_max on 0.759 of 1645 ticks
 OWED K01 c8_R PIN | cwnd_max on 0.787 of 1311 ticks
 OWED K08 E NR | RWM_XPATH_REPAIR=0 on 5/5 rows
 OWED K08 c2_A NR | RWM_XPATH_REPAIR=0 on 6/6 rows

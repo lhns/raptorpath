@@ -95,7 +95,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 
 <!-- BEGIN:dist -->
 - rows: 87
-- verdict tags (a row may carry several): OK 14, DIVERGENT 18, UNDERIVED 37, PINNED 5, DEGENERATE 13, DISHONEST-INPUT 26, MODE-SWITCH 16
+- verdict tags (a row may carry several): OK 14, DIVERGENT 18, UNDERIVED 37, PINNED 7, DEGENERATE 13, DISHONEST-INPUT 26, MODE-SWITCH 16
 - rows that are OK only: 14, of which not measured in regime (OK but unverified): 10 (D01, D02, D03, D04, D05, D06, R06, R08, C12, M03)
 - priorities: P0 8, P1 11, P2 28, P3 40
 <!-- END:dist -->
@@ -124,7 +124,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [R01](#r01) | rate mix r(beta) | DEGENERATE(L1 cells: Bulk with chi = 0) | P1 | 17 | R02, R05 |
 | [R02](#r02) | controller_rate (anchor term body) | UNDERIVED, DISHONEST-INPUT | P1 | 18 | E07, E08, E01 |
 | [C04](#c04) | legacy age gate srtt/2 (the shipped N = 1 recovery law) | DIVERGENT, UNDERIVED, DISHONEST-INPUT | P2 | 19 | E11 |
-| [C06](#c06) | tail-sweep timeout | PINNED(c8), UNDERIVED, DISHONEST-INPUT | P2 | 20 | E11 |
+| [C06](#c06) | tail-sweep timeout | PINNED(c2, c8), UNDERIVED, DISHONEST-INPUT | P2 | 20 | E11 |
 | [R07](#r07) | W* derived window and the keep-behind clip | DIVERGENT, UNDERIVED | P2 | 21 | E07, E01 |
 | [R03](#r03) | P_fec normal approximation (truncated) | DIVERGENT, DEGENERATE(below r = eps/(1-eps)) | P2 | 22 | - |
 | [R04](#r04) | r_saturation soft cap | UNDERIVED, DIVERGENT, DISHONEST-INPUT | P2 | 23 | R03, E01 |
@@ -151,7 +151,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [M03](#m03) | wasm rate beta-guard and the dead classic-hint machine | OK | P3 | 44 | - |
 | [M01](#m01) | wasm store pool 512 per path | DIVERGENT, UNDERIVED | P3 | 45 | F01 |
 | [M02](#m02) | wasm tail target interpolation (Bulk anchor 0.05) | DIVERGENT | P3 | 46 | - |
-| [K01](#k01) | Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull) | MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT | P3 | 47 | E03, E04 |
+| [K01](#k01) | Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull) | MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2) | P3 | 47 | E03, E04 |
 | [K02](#k02) | Copa delta off the wire signal (constant 0.5) | DIVERGENT | P3 | 48 | K01 |
 | [K03](#k03) | Copa wire-mode law and TCP-compete mode (opt-in) | MODE-SWITCH(live) | P3 | 49 | - |
 | [K04](#k04) | spare capacity and the active_paths saturation filter | DISHONEST-INPUT, DEGENERATE(paced c2) | P3 | 50 | K01, E15 |
@@ -160,7 +160,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [S03](#s03) | trailing offset Delta | UNDERIVED, DISHONEST-INPUT, PINNED(floor 1) | P3 | 53 | - |
 | [S07](#s07) | taper-cache staleness 50 ms | UNDERIVED | P3 | 54 | - |
 | [R06](#r06) | r*_mass burst-tail provisioning (RWM_RSTAR_TAIL) | OK | P3 | 55 | E08 |
-| [C08](#c08) | gap-report minimum interval GAP_ACK_MIN_INTERVAL = 2 ms | UNDERIVED | P3 | 56 | - |
+| [C08](#c08) | gap-report minimum interval GAP_ACK_MIN_INTERVAL = 2 ms | UNDERIVED, PINNED(c2, c8) | P3 | 56 | - |
 | [C10](#c10) | reactive repair margin ceil(retx*eps) | UNDERIVED | P3 | 57 | - |
 | [C11](#c11) | repair debt reduction (debt -= nacked*r) | UNDERIVED, DEGENERATE(r = 0), DEGENERATE(Realtime low rate: one ack advance per source) | P3 | 58 | R01 |
 | [C12](#c12) | receiver request law (l*, request_bar, request_m; off) | OK | P3 | 59 | - |
@@ -1557,7 +1557,7 @@ a branch.
 - *6. clamp bind:* 100 ms upper: [QCLK] site=sender w_us distribution (no explicit bind counter)
 - *7. inputs honest?:* E11 (dwell-inclusive); the clamp hides it
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **PINNED(c8), UNDERIVED, DISHONEST-INPUT**: 100 ms at p05 and p95 on 30/30 c8 rows; 3-8 fires per run (§3.10 item 4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review): **Meets PINNED at c2 too.** The pinned-law check reads the 100 ms cap latched in 6/6, 4/6 and 6/6 rows at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats)). '3-8 fires per run' counts fires at c8; the timer itself expires 477-556 times per row at c2 and 504-540 at c8 (sweeps= at row end, VM batch 1 Stage A, docs/l1-raw/vmb1/sa-diag-ld.tgz, 30 rows per cell, post hoc). The C review also reads the 25 ms floor on 9/9 plan 68r LR rows (outside the seats; not re-read here). The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag
+- *9. verdict:* **PINNED(c2, c8), UNDERIVED, DISHONEST-INPUT**: 100 ms at p05 and p95 on 30/30 c8 rows; 3-8 fires per run (§3.10 item 4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review): **Meets PINNED at c2 too.** The pinned-law check reads the 100 ms cap latched in 6/6, 4/6 and 6/6 rows at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats)). '3-8 fires per run' counts fires at c8; the timer itself expires 477-556 times per row at c2 and 504-540 at c8 (sweeps= at row end, VM batch 1 Stage A, docs/l1-raw/vmb1/sa-diag-ld.tgz, 30 rows per cell, post hoc). The C review also reads the 25 ms floor on 9/9 plan 68r LR rows (outside the seats; not re-read here). The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag
 - *10. fix class, priority:* law (derive from self-heal lateness F, §11.2) after E11; **P2**, rank 20; depends on E11
 - *flags:* measured yes, gauge partial
 
@@ -1599,7 +1599,7 @@ a branch.
 - *6. clamp bind:* 2 ms: [LATE] sampler_bind
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED**: §11.2: 'none yet; it sets the alpha ~ 1 corner'. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review): **Meets PINNED(c2, c8).** [LATE] sampler_bind median 1.000 at the three c2 seats and 0.900 / 0.932 / 0.966 at c8 B / A / R (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats)), above the 0.5 threshold. Seat E reads 0.984 and stays on the owed list (no scope string maps it for this row); the C review reads 0.0 on 9/9 plan 68r LR rows. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag
+- *9. verdict:* **UNDERIVED, PINNED(c2, c8)**: §11.2: 'none yet; it sets the alpha ~ 1 corner'. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review): **Meets PINNED(c2, c8).** [LATE] sampler_bind median 1.000 at the three c2 seats and 0.900 / 0.932 / 0.966 at c8 B / A / R (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats)), above the 0.5 threshold. Seat E reads 0.984 and stays on the owed list (no scope string maps it for this row); the C review reads 0.0 on 9/9 plan 68r LR rows. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag
 - *10. fix class, priority:* paper; **P3**, rank 56
 - *flags:* measured partial, gauge yes
 
@@ -1731,7 +1731,7 @@ a branch.
 - *6. clamp bind:* [8, 10000], floor 0.85*bdp: [DIAG] scw= prints the cwnd per path since c207e000 (a value, no bind counter); the ceiling binds at c2 (evidence; PINNED(c2) owed)
 - *7. inputs honest?:* app-echo (E01-class) and bdp from E03 x E04
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): queue_target_mult 1.08/1.125/1.25 by hint (§3.3)
-- *9. verdict:* **MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT**: cwnd reaches only placement's queue term and the active_paths filter; the hint table is a §3.3 debt. Ledger wave 2026-12-01 (K review): **Meets PINNED(c2).** cwnd = MAX_CWND on 0.591 / 0.698 / 0.759 of ticks at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats), predicate cwnd_max), above the 0.5 threshold; the K review reads 0.78-0.81 on the 24 bbr48b c2 rows and the pin absorbing (share 1.000 from t = 30 s). c8 R reads 0.787 and stays on the owed list (the scope string covers c8 only as a whole). What lifts c8's cwnd above the anchor floor is open. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag
+- *9. verdict:* **MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2)**: cwnd reaches only placement's queue term and the active_paths filter; the hint table is a §3.3 debt. Ledger wave 2026-12-01 (K review): **Meets PINNED(c2).** cwnd = MAX_CWND on 0.591 / 0.698 / 0.759 of ticks at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats), predicate cwnd_max), above the 0.5 threshold; the K review reads 0.78-0.81 on the 24 bbr48b c2 rows and the pin absorbing (share 1.000 from t = 30 s). c8 R reads 0.787 and stays on the owed list (the scope string covers c8 only as a whole). What lifts c8's cwnd above the anchor floor is open. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag
 - *10. fix class, priority:* delete or reduce (§44 item 4: a controller that supplies one denominator); **P3**, rank 47; depends on E03, E04
 - *flags:* measured partial, gauge partial
 

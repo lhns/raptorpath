@@ -17,6 +17,7 @@ flowchart TB
     meas_l2_multipath["✔ Multipath and tail<br/>evaluation"]
     meas_c8_aggregation_arc["↷ Combining a fast and<br/>slow path"]
     meas_gen_inert_era>"✔ Tests ran with<br/>cross-path coding off"]
+    meas_user_consolidate_arc{{"✔ Owner call: stop,<br/>consolidate two-path<br/>results"}}
     meas_rerun_0708["✔ Full benchmark re-<br/>run (8 July)"]
     meas_regime_map["✔ What works where, on<br/>real hardware"]
     meas_adr52_discipline["✔ Measurement<br/>discipline"]
@@ -40,6 +41,7 @@ flowchart TB
     meas_defect_31mbit>"✔ 31 Mbit/s cap:<br/>generation coding on"]
     meas_attribution_audit["✔ What actually fills<br/>each gap"]
     meas_wire_v8["✔ Wire v8 instruments<br/>and owed findings"]
+    meas_5h_cap{{"✔ Owner rule: 5 h<br/>measurement cap"}}
     meas_crown_spot_v8["✔ Crown no-regression<br/>spot (wire v8)"]
     meas_defect_eta_witness>"✔ Finish-time check<br/>uses the wrong delay"]
     meas_defect_c8_bimodal>"✔ Two-path baseline<br/>runs sometimes<br/>collapse"]
@@ -50,11 +52,13 @@ flowchart TB
     meas_harness_consolidation["✔ Harness on main,<br/>rehearsal mode"]
     meas_defect_rtp_floor>"✔ Merge check misreads<br/>start and end"]
     meas_guard_clause_dry["✔ Guard clause dry run"]
+    meas_guard_v2{{"✔ Merge guard v2<br/>accepted"}}
     meas_guard_v2_impl["✔ Guard v2<br/>implementation"]
     meas_s51_design["✔ Off-Bulk benchmark<br/>design"]
     meas_s58_session["✔ Dial-pin fix suites,<br/>binary identity"]
     meas_s51_harness["✔ Off-Bulk sweep<br/>harness and scorer"]
     meas_harness_reuse["✔ Cheaper sessions by<br/>reuse"]
+    meas_user_test_cost{{"✔ Owner call on test<br/>cost"}}
     meas_s51_session["✔ First measurements<br/>away from bulk setting"]
     meas_s51_c8_gauges["✔ Per-path readouts<br/>for two-path runs"]
     meas_validation_gap_review["✔ Why the tests missed<br/>the formula defects"]
@@ -90,15 +94,15 @@ flowchart TB
     meas_matrix_bench ~~~ meas_l2_multipath
     meas_adr51_scenarios ~~~ meas_c8_aggregation_arc
     meas_l1_harness ~~~ meas_gen_inert_era
-    meas_l2_multipath ~~~ meas_rerun_0708
-    meas_c8_aggregation_arc ~~~ meas_regime_map
-    meas_gen_inert_era ~~~ meas_adr52_discipline
+    meas_l2_multipath ~~~ meas_user_consolidate_arc
+    meas_c8_aggregation_arc ~~~ meas_rerun_0708
+    meas_gen_inert_era ~~~ meas_regime_map
+    meas_user_consolidate_arc ~~~ meas_adr52_discipline
     meas_rerun_0708 ~~~ meas_adversarial_b1
     meas_regime_map ~~~ meas_gate_audit
     meas_adr52_discipline ~~~ meas_pipeline_verification
     meas_adversarial_b1 ~~~ meas_pipeline_verification
-    meas_gate_audit ~~~ meas_pipeline_verification
-    meas_pipeline_verification ~~~ meas_coupling_model
+    meas_gate_audit ~~~ meas_coupling_model
     meas_pipeline_verification ~~~ meas_sf_accounting
     meas_pipeline_verification ~~~ meas_anchor_era_suspect
     meas_coupling_model ~~~ meas_ack_cadence
@@ -115,26 +119,29 @@ flowchart TB
     meas_sigma_c8 ~~~ meas_defect_31mbit
     meas_eppen_c8 ~~~ meas_attribution_audit
     meas_defect_shared_seed ~~~ meas_wire_v8
-    meas_defect_31mbit ~~~ meas_crown_spot_v8
-    meas_attribution_audit ~~~ meas_defect_eta_witness
-    meas_wire_v8 ~~~ meas_defect_c8_bimodal
+    meas_defect_31mbit ~~~ meas_5h_cap
+    meas_attribution_audit ~~~ meas_crown_spot_v8
+    meas_wire_v8 ~~~ meas_defect_eta_witness
+    meas_5h_cap ~~~ meas_defect_c8_bimodal
     meas_crown_spot_v8 ~~~ meas_defect_diag_rtp_ms
     meas_defect_eta_witness ~~~ meas_gso_truth
     meas_defect_c8_bimodal ~~~ meas_v4_verification
     meas_defect_diag_rtp_ms ~~~ meas_guard_41c
     meas_gso_truth ~~~ meas_harness_consolidation
     meas_v4_verification ~~~ meas_defect_rtp_floor
-    meas_guard_41c ~~~ meas_defect_rtp_floor
+    meas_guard_41c ~~~ meas_guard_clause_dry
     meas_harness_consolidation ~~~ meas_guard_clause_dry
     meas_defect_rtp_floor ~~~ meas_guard_clause_dry
-    meas_guard_clause_dry ~~~ meas_guard_v2_impl
-    meas_guard_clause_dry ~~~ meas_s51_design
-    meas_guard_clause_dry ~~~ meas_s58_session
+    meas_guard_clause_dry ~~~ meas_guard_v2
+    meas_guard_v2 ~~~ meas_guard_v2_impl
+    meas_guard_v2 ~~~ meas_s51_design
+    meas_guard_v2 ~~~ meas_s58_session
     meas_guard_v2_impl ~~~ meas_s51_harness
     meas_s51_design ~~~ meas_harness_reuse
-    meas_s58_session ~~~ meas_harness_reuse
+    meas_s58_session ~~~ meas_user_test_cost
     meas_s51_harness ~~~ meas_s51_session
     meas_harness_reuse ~~~ meas_s51_session
+    meas_user_test_cost ~~~ meas_s51_session
     meas_s51_session ~~~ meas_s51_c8_gauges
     meas_s51_session ~~~ meas_validation_gap_review
     meas_s51_session ~~~ meas_defect_rules_by_hand
@@ -169,15 +176,18 @@ flowchart TB
     meas_l0_sim_bench --> meas_matrix_bench
     meas_adr51_scenarios --> meas_l1_harness
     meas_c8_aggregation_arc -.-> meas_regime_map
-    meas_c8_aggregation_arc --> meas_regime_map
+    meas_c8_aggregation_arc --> meas_user_consolidate_arc
+    meas_user_consolidate_arc --> meas_regime_map
     meas_adr52_discipline -.-> meas_defect_rules_by_hand
     meas_pipeline_verification --> meas_coupling_model
     meas_pipeline_verification --> meas_sf_accounting
     meas_formula_first -.-> meas_defect_rules_by_hand
     meas_wire_v8 -.-> meas_defect_eta_witness
+    meas_guard_41c -.-> meas_guard_v2
     meas_defect_rtp_floor --> meas_guard_clause_dry
-    meas_guard_clause_dry --> meas_guard_v2_impl
-    meas_guard_clause_dry --> meas_s51_design
+    meas_guard_clause_dry --> meas_guard_v2
+    meas_guard_v2 --> meas_guard_v2_impl
+    meas_guard_v2 --> meas_s51_design
     meas_s51_design --> meas_s51_session
     meas_s51_harness --> meas_s51_session
     meas_s51_session --> meas_s51_c8_gauges
@@ -189,7 +199,7 @@ flowchart TB
     meas_gate_archive_manifest --> meas_gate_law_liveness
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
-    linkStyle 87,90,91 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 91,94,95,96 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -207,6 +217,7 @@ flowchart TB
     class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_adversarial_cells_build unrated
     class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_blocke_pacing_gate,meas_blocke_steady_rule,meas_vm_batch_1 succ
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect dead
+    class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting mixed
     class meas_defect_rules_by_hand,meas_defect_cr61_large_pool finding
     class meas_w1_bracket_fix inprog

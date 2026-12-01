@@ -100,6 +100,18 @@ def find_cycle(nodes):
     return None
 
 
+def open_prereqs(cfg, by, n):
+    """Hard prerequisites of n that are not done and whose kind blocks (`blocks: false`: a diagnosis can start on it)."""
+    return [d for d in n["depends_on"] if d in by and by[d]["state"] != "done" and cfg.kinds[by[d]["kind"]]["blocks"]]
+
+
+def open_blockers(cfg, by, n):
+    """The prerequisites that keep n from being `next`. Empty for kinds the readiness rule does not cover
+    (owner gates, and unrated kinds such as defects)."""
+    k = cfg.kinds[n["kind"]]
+    return [] if k["owner_gate"] or not k["rated"] else open_prereqs(cfg, by, n)
+
+
 def validate_nodes(cfg, nodes):
     errors, warnings = [], []
     if not isinstance(nodes, list):
@@ -209,11 +221,10 @@ def validate_nodes(cfg, nodes):
                 warnings.append(f"{nid}: queue_order on a node that is not a forward node in the queue lane")
         if (n["overview"] or n["state"] in build.FORWARD_STATES) and not n.get("plain"):
             warnings.append(f"{nid}: overview/forward node without a 'plain' sentence")
-        if n["state"] == "next" and not k["owner_gate"] and k["rated"]:
-            for d in n["depends_on"]:
-                # an open prerequisite of a kind with `blocks: false` does not block (a diagnosis can start on it)
-                if d in by and by[d]["state"] != "done" and cfg.kinds[by[d]["kind"]]["blocks"]:
-                    errors.append(f"{nid}: state next but depends_on '{d}' is {by[d]['state']}, not done")
+        if n["state"] == "next":
+            # an open prerequisite of a kind with `blocks: false` does not block (a diagnosis can start on it)
+            for d in open_blockers(cfg, by, n):
+                errors.append(f"{nid}: state next but depends_on '{d}' is {by[d]['state']}, not done")
         if n.get("waiting_on") and n["state"] != "in-progress":
             warnings.append(f"{nid}: waiting_on on a node that is not in-progress")
         if n.get("qualified_by") and n["state"] != "done":
@@ -247,19 +258,19 @@ def validate_nodes(cfg, nodes):
 
     if done_unrated:
         warnings.append(f"{_count(len(done_unrated), 'done node')} unrated (no quoted verdict yet): " + ", ".join(done_unrated))
-    finished = collections.defaultdict(int)  # start month -> done or abandoned nodes
-    drawn = set()  # start months holding an overview node
+    finished = collections.defaultdict(int)  # start band (month, or week with layout.band) -> done or abandoned nodes
+    drawn = set()  # start bands holding an overview node
     for n in good:
-        ym = str(n["start"])[:7]
+        ym = build.band_key(cfg, n["start"])
         if ym:
             finished[ym] += n["state"] in ("done", "abandoned")
             if n["overview"]:
                 drawn.add(ym)
-    now = datetime.date.today().strftime("%Y-%m")
+    now = build.band_key(cfg, datetime.date.today())
     bare = [ym for ym in sorted(finished) if finished[ym] and ym not in drawn and ym != now]
     if bare:
-        warnings.append("overview: months with finished work but no overview node (pick their turning points): "
-                        + ", ".join(f"{build.month_name(ym)} ({finished[ym]})" for ym in bare))
+        warnings.append(f"overview: {cfg.layout['band']}s with finished work but no overview node (pick their turning points): "
+                        + ", ".join(f"{build.band_name(ym)} ({finished[ym]})" for ym in bare))
     unconfirmed = [n for n in good if build.is_rated(n) and not n.get("confirmed")]
     if unconfirmed:
         warnings.append(f"{_count(len(unconfirmed), 'rated node')} not confirmed by the owner")

@@ -31,9 +31,32 @@ The overview is the front page: the work someone should see first. **Choosing it
 - turning points: the result that changed what came next;
 - shipped mechanisms that later work builds on;
 - refutations that changed direction;
-- owner decisions (once made and picked, they are drawn in the overview only, as their own shape).
+- owner decisions (once made they are drawn as their own shape in the track trees, and in the overview when picked).
 
-Set the config's `overview` range from that granularity and the length of the history (months × per-month picks), not from a fixed number. The check warns for each past month that has finished work but no overview node.
+Set the config's `overview` range from that granularity and the length of the history (months × per-month picks), not from a fixed number. The check warns for each past band (month, or week with `layout.band: week`) that has finished work but no overview node. For a history of about a month, set `layout.band: week` so the overview is not one box.
+
+## Command
+**Use `scripts/tree.py` for every query and every edit of the nodes file.** Do not hand-edit `nodes.yaml` and do not write ad-hoc edit scripts: they have broken quoting (apostrophes, doubled quotes), duplicated ids and left a `next` node behind an unfinished prerequisite. A write changes only the target node's lines (every other byte, including each line's own line end, stays), refuses with a message and writes nothing when the edit would add a validation error under `check.py`'s node rules, and replaces the file atomically. Errors the file already had do not block an edit that adds none; `tree.py` says how many there were.
+```sh
+python <skill>/scripts/tree.py list [--state S] [--track T] [--lane L] [--kind K] [--text REGEX] [--open] [--json]
+python <skill>/scripts/tree.py show ID           # fields, what it waits on, what waits on it
+python <skill>/scripts/tree.py deps ID [--down] [--depth N]   # prerequisites; --down: dependants
+python <skill>/scripts/tree.py ready             # the page's Ready now list
+python <skill>/scripts/tree.py running           # every in-progress node, also those waiting on something
+python <skill>/scripts/tree.py add ID --title T --track T --kind K [--lane L] [--plain P] [--notes N] [--depends A,B] [--state S]
+python <skill>/scripts/tree.py add ID ... --state done --evidence E [--evidence E2] [--start D] [--end D] [--outcome O --quote Q]   # a finished node in one call
+python <skill>/scripts/tree.py delete ID [--force]   # refused while other nodes refer to it; --force drops those references
+python <skill>/scripts/tree.py note ID "text"    # appends "<date>: text" to notes
+python <skill>/scripts/tree.py set ID FIELD VALUE
+python <skill>/scripts/tree.py close ID --evidence E [--evidence E2] [--end D] [--note TEXT] [--outcome O --quote Q]
+```
+- `add` works on an empty file, a comment-only file, `[]` and `nodes: []`. `--lane` is required unless the config has one lane. An owner-gate kind gets outcome `n/a`.
+- A node that would be `next` behind a prerequisite that is not done becomes `blocked` (by `add`, `set state` and `set depends_on` alike). `close` lists the nodes it unblocks.
+- `set`: id lists comma-separated, `evidence` and `folded` as a JSON list, an empty value removes an optional field. `state` fills the dates it needs (start, end) and a reopened node loses its end. `close` adds to the node's evidence.
+- `tree.py` rewrites an edited field whole: a comment inside its value or after it on the same line is lost; own-line comments stay. It refuses text with U+2028, U+2029 or U+0085.
+- Still by hand: the config (`tech-tree.yaml`), renaming an id or moving a node to another track (add the new node, move the edges, delete the old one), and the text outside the generated regions of the page.
+
+The pages are not rebuilt: run `build.py` and `check.py` afterwards (next section).
 
 ## Same push
 Update the tree in the same push as each result, merge or owner decision: the node's state, outcome and quote, its plain sentence, and any nodes it creates or unblocks. Before the push:
@@ -67,6 +90,7 @@ Python 3 and PyYAML. All take `--config` (default `./tech-tree.yaml`).
 | script | does |
 | --- | --- |
 | `build.py [--today DATE]` | rewrites the generated regions, the track pages and the timeline |
+| `tree.py CMD` | queries and edits nodes.yaml (see Command) |
 | `check.py` | validates nodes.yaml and that every page is fresh and shows every recorded field; exit 1 on errors |
 | `history_gap.py --out DIR` | measures which commits the tree accounts for (CSV and summary; not for committing) |
 | `validate_records.py DIR` | validates extractor records; writes `validated.yaml` |

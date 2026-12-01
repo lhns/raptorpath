@@ -26,7 +26,7 @@ class Wrappers(unittest.TestCase):
         c = tree_config.load(ROOT / "docs" / "roadmap" / "tech-tree.yaml")
         self.assertEqual(c.queue_lane, "vm")
         self.assertEqual(c.overview, {"min": 50, "max": 60})
-        self.assertEqual(c.layout, {"overview_width": 3, "track_width": 3, "band_min": 1})
+        self.assertEqual(c.layout, {"overview_width": 3, "track_width": 3, "band_min": 1, "band": "month"})
         self.assertTrue(c.kinds["user-decision"]["owner_gate"])
         self.assertEqual(c.kinds["user-decision"]["shape"], "hexagon")
         self.assertFalse(c.kinds["defect-verdict"]["rated"])

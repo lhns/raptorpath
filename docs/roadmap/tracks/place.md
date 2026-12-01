@@ -29,6 +29,7 @@ flowchart TB
     place_path_event["✔ Path event after<br/>promotion"]
     place_per_leg_state["✔ One record per path:<br/>design"]
     place_per_leg_relocate["⏳ Path measurements<br/>moved into one record"]
+    place_user_perleg_questions{{"✔ Owner calls on per-<br/>path record design"}}
     place_defect_slow_leg_horizon>"⚠ Slow-leg repair<br/>arrives too late"]
     place_per_leg_impl["⛔ One record per path:<br/>build"]
     place_vm_below_floor_gauge["○ Per-path below-floor<br/>gauge session"]
@@ -56,9 +57,10 @@ flowchart TB
     place_wire_price ~~~ place_path_event
     place_wire_price ~~~ place_per_leg_state
     place_path_event ~~~ place_per_leg_relocate
+    place_per_leg_state ~~~ place_user_perleg_questions
     place_per_leg_state ~~~ place_defect_slow_leg_horizon
     place_per_leg_relocate ~~~ place_per_leg_impl
-    place_defect_slow_leg_horizon ~~~ place_vm_below_floor_gauge
+    place_user_perleg_questions ~~~ place_vm_below_floor_gauge
     place_defect_slow_leg_horizon ~~~ place_fix_temperature
     place_per_leg_impl ~~~ place_fix_load_term
     place_vm_below_floor_gauge ~~~ place_fix_load_term
@@ -72,6 +74,7 @@ flowchart TB
     place_wire_price --> place_path_event
     place_wire_price --> place_per_leg_state
     place_per_leg_state --> place_per_leg_relocate
+    place_per_leg_state --> place_user_perleg_questions
     place_wdiv --> place_defect_slow_leg_horizon
     place_per_leg_relocate --> place_per_leg_impl
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
@@ -94,6 +97,7 @@ flowchart TB
     class place_wdiv,place_per_leg_relocate waiting
     class place_s38_wire bad
     class place_s41_iteration mixed
+    class place_user_perleg_questions decided
     class place_defect_slow_leg_horizon finding
     class place_per_leg_impl,place_fix_temperature,place_fix_load_term blocked
     class place_vm_below_floor_gauge next

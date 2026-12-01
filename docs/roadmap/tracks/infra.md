@@ -17,6 +17,7 @@ flowchart TB
     infra_fix_program["✔ Defect fix program"]
     infra_defect_recorded_not_fixed>"⚠ Three known defects<br/>left unfixed"]
     infra_simplify_review["✔ Simplification<br/>review"]
+    infra_adr73{{"✔ Promote or archive<br/>at verdict"}}
     infra_simplify_batch1["✔ Simplify batch 1"]
     infra_simplify_batch2["✔ Later simplify<br/>batches"]
     infra_restructure["⏳ Workspace<br/>restructure"]
@@ -57,8 +58,9 @@ flowchart TB
     infra_net_seams ~~~ infra_defect_recorded_not_fixed
     infra_cleanup_0927 ~~~ infra_simplify_review
     infra_fix_program ~~~ infra_simplify_review
-    infra_defect_recorded_not_fixed ~~~ infra_simplify_batch1
-    infra_simplify_review ~~~ infra_simplify_batch1
+    infra_defect_recorded_not_fixed ~~~ infra_adr73
+    infra_simplify_review ~~~ infra_adr73
+    infra_adr73 ~~~ infra_simplify_batch1
     infra_simplify_batch1 ~~~ infra_simplify_batch2
     infra_simplify_batch1 ~~~ infra_restructure
     infra_simplify_batch1 ~~~ infra_inventory_merges
@@ -94,7 +96,8 @@ flowchart TB
     infra_gate_mutants_claims ~~~ infra_gate_sim_truth_matrix
     infra_gate_sim_truth_slice ~~~ infra_gate_mutants_engine_laws
     infra_fix_program -.-> infra_defect_recorded_not_fixed
-    infra_simplify_review --> infra_simplify_batch1
+    infra_simplify_review --> infra_adr73
+    infra_adr73 --> infra_simplify_batch1
     infra_simplify_batch1 --> infra_simplify_batch2
     infra_inventory_merges --> infra_tech_tree_skill
     infra_tech_tree_skill --> infra_roadmap_on_skill
@@ -116,7 +119,7 @@ flowchart TB
     infra_gate_sim_truth_slice --> infra_gate_sim_truth_matrix
     infra_gate_mutants_classed --> infra_gate_mutants_engine_laws
     infra_gate_sim_truth_slice --> infra_gate_mutants_engine_laws
-    linkStyle 42,47,48,50,53 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 43,49,50,52,55 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -133,6 +136,7 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class infra_early_platform,infra_mtu_floor,infra_consolidation,infra_net_seams,infra_cleanup_0927,infra_fix_program,infra_simplify_review,infra_simplify_batch1,infra_simplify_batch2,infra_tunnel_inorder_guard,infra_tech_tree_skill,infra_test_pinned_law_check,infra_test_recovery_model,infra_test_sim_spike,infra_test_recovery_counters,infra_test_mutation succ
     class infra_defect_recorded_not_fixed,infra_defect_pinned_check_frozen,infra_defect_mutants_baseline_unread,infra_defect_seat_coverage_unread,infra_defect_recovery_account_scope finding
+    class infra_adr73 decided
     class infra_restructure waiting
     class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_seat_coverage,infra_scrub_vm_user unrated
     class infra_test_ci_gate,infra_test_static_audits,infra_test_sim_engine inprog

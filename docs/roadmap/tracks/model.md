@@ -10,10 +10,12 @@ Scope: the model, paper and visualizer: paper, wasm L0 model, NO-MODE-SWITCH aud
 ```mermaid
 flowchart TB
     model_paper_v1["✔ Unified FEC/ARQ<br/>model paper"]
+    model_user_three_dials{{"✔ Owner call: three<br/>dials"}}
     model_open_points["✔ Resolve the paper's<br/>open points"]
     model_visualizer_v1["✔ First visualizer:<br/>triangle and BOCD"]
     model_wasm_l0["✔ Shared math library<br/>and browser simulator"]
     model_math_verification["✔ Mathematical<br/>verification of the<br/>model"]
+    model_user_no_mode_switch{{"✔ Owner rule: no mode<br/>switches"}}
     model_s16_fountain["↷ Fountain aggregation<br/>claim (paper #167;16)"]
     model_vis_continuum["✔ Visualizer rebuilt<br/>on one smooth law"]
     model_tier1_rescores["✔ Tier-1 literature<br/>re-scores"]
@@ -29,6 +31,7 @@ flowchart TB
     model_defect_dead_machine>"✔ Wasm dead second<br/>machine"]
     model_bound_tests_unrun>"✔ Three planned checks<br/>never ran"]
     model_law_ledger["✔ Audit of every<br/>formula"]
+    model_user_wasm_calls{{"✔ Owner calls on wasm<br/>audit"}}
     model_shared_core_0["✔ Shared core steps<br/>0.1–0.3"]
     model_shared_core["▶ Visualizer and<br/>engine share one code"]
     model_endspeed["✔ Phase-6 forms and<br/>end-of-run speed"]
@@ -54,6 +57,7 @@ flowchart TB
     model_defect_stale_backlog_high_delta>"⚠ Stale backlog kept<br/>at a high delay price"]
     model_fix_hint_keyed_paths["○ Preset-keyed engine<br/>code made smooth"]
     model_vm_handoff_gate_guard["▶ Scored test of the<br/>hand-off gate"]
+    model_user_weak_identity{{"✔ Owner call: weaker<br/>binary identity"}}
     model_wasm_fixes["▶ Visualizer model<br/>fixes"]
     model_fix_paper_p2["○ Paper fixes: path<br/>choice, our BBR"]
     model_fix_paper_p3["⛔ Four unstated rules<br/>added to paper"]
@@ -61,7 +65,9 @@ flowchart TB
     model_skip_rule_efficiency[/"⛔ The most efficient<br/>give-up rule below ρ =<br/>1"/]
     model_toy_stage1["✔ Toy stage 1: sender<br/>give-up rules"]
     model_toy_stage2_plan["▶ Offline simulation<br/>stage 2: plan"]
+    model_adr84_amend2{{"✔ Owner call: last<br/>copy, ack pairs"}}
     model_ordering_hold[/"⛔ The ordering hold<br/>H_o(δ) for design U"/]
+    model_adr84_sender_first{{"✔ Owner call: sender<br/>side first"}}
     model_tail_and_hold[/"⏸ Fix the lost tail;<br/>re-derive the hold"/]
     model_fix_drain_evidence_lag[/"○ Rate evidence soon<br/>after an outage"/]
     model_fix_drain_backlog[/"⛔ One wait law across<br/>the overload edge"/]
@@ -73,28 +79,31 @@ flowchart TB
     model_fix_inflight_count[/"▶ Honest in-flight<br/>count"/]
     model_gate_ledger_units["⛔ Units checked along<br/>ledger edges"]
     model_paper_v1 ~~~ model_open_points
-    model_paper_v1 ~~~ model_visualizer_v1
+    model_user_three_dials ~~~ model_visualizer_v1
     model_open_points ~~~ model_wasm_l0
     model_visualizer_v1 ~~~ model_math_verification
-    model_visualizer_v1 ~~~ model_s16_fountain
-    model_wasm_l0 ~~~ model_vis_continuum
-    model_math_verification ~~~ model_tier1_rescores
+    model_visualizer_v1 ~~~ model_user_no_mode_switch
+    model_wasm_l0 ~~~ model_s16_fountain
+    model_math_verification ~~~ model_vis_continuum
+    model_user_no_mode_switch ~~~ model_tier1_rescores
     model_s16_fountain ~~~ model_tier0_corrections
     model_vis_continuum ~~~ model_mode_switch_debts
     model_tier1_rescores ~~~ model_open_constants
     model_tier0_corrections ~~~ model_paper_rewrite
     model_mode_switch_debts ~~~ model_review_37
     model_open_constants ~~~ model_paper_recon
-    model_paper_rewrite ~~~ model_paper_recon
-    model_review_37 ~~~ model_bound_tests
+    model_paper_rewrite ~~~ model_bound_tests
+    model_review_37 ~~~ model_wasm_audit
     model_paper_recon ~~~ model_wasm_audit
     model_bound_tests ~~~ model_defect_tcut
     model_wasm_audit ~~~ model_defect_dead_machine
     model_wasm_audit ~~~ model_bound_tests_unrun
     model_defect_tcut ~~~ model_law_ledger
-    model_defect_dead_machine ~~~ model_shared_core_0
-    model_bound_tests_unrun ~~~ model_shared_core_0
-    model_law_ledger ~~~ model_shared_core
+    model_defect_dead_machine ~~~ model_user_wasm_calls
+    model_bound_tests_unrun ~~~ model_user_wasm_calls
+    model_law_ledger ~~~ model_shared_core_0
+    model_user_wasm_calls ~~~ model_shared_core_0
+    model_shared_core_0 ~~~ model_shared_core
     model_shared_core_0 ~~~ model_endspeed
     model_shared_core_0 ~~~ model_giveup_law
     model_shared_core ~~~ model_viz_fix
@@ -119,18 +128,23 @@ flowchart TB
     model_defect_three_knobs_delta_band ~~~ model_defect_stale_backlog_high_delta
     model_fix_clocks ~~~ model_fix_hint_keyed_paths
     model_ledger_derivation_wave ~~~ model_vm_handoff_gate_guard
-    model_defect_stale_backlog_high_delta ~~~ model_wasm_fixes
-    model_fix_hint_keyed_paths ~~~ model_fix_paper_p2
-    model_vm_handoff_gate_guard ~~~ model_fix_paper_p3
+    model_defect_stale_backlog_high_delta ~~~ model_user_weak_identity
+    model_fix_hint_keyed_paths ~~~ model_wasm_fixes
+    model_vm_handoff_gate_guard ~~~ model_fix_paper_p2
+    model_user_weak_identity ~~~ model_fix_paper_p3
     model_wasm_fixes ~~~ model_rho_step_sites
-    model_fix_paper_p2 ~~~ model_rho_step_sites
+    model_fix_paper_p2 ~~~ model_skip_rule_efficiency
     model_fix_paper_p3 ~~~ model_skip_rule_efficiency
     model_rho_step_sites ~~~ model_skip_rule_efficiency
     model_skip_rule_efficiency ~~~ model_toy_stage1
     model_toy_stage1 ~~~ model_toy_stage2_plan
+    model_toy_stage1 ~~~ model_adr84_amend2
     model_toy_stage1 ~~~ model_ordering_hold
-    model_toy_stage2_plan ~~~ model_tail_and_hold
-    model_ordering_hold ~~~ model_fix_drain_evidence_lag
+    model_toy_stage2_plan ~~~ model_adr84_sender_first
+    model_adr84_amend2 ~~~ model_adr84_sender_first
+    model_ordering_hold ~~~ model_adr84_sender_first
+    model_adr84_sender_first ~~~ model_tail_and_hold
+    model_adr84_sender_first ~~~ model_fix_drain_evidence_lag
     model_tail_and_hold ~~~ model_fix_drain_backlog
     model_fix_drain_evidence_lag ~~~ model_fix_seat_rho_branches
     model_fix_drain_evidence_lag ~~~ model_fix_srtt_sample_gain
@@ -151,10 +165,13 @@ flowchart TB
     model_vis_continuum --> model_wasm_audit
     model_wasm_audit --> model_defect_tcut
     model_wasm_audit --> model_defect_dead_machine
-    model_wasm_audit --> model_shared_core_0
+    model_wasm_audit --> model_user_wasm_calls
+    model_user_wasm_calls --> model_shared_core_0
     model_shared_core_0 --> model_shared_core
+    model_user_wasm_calls --> model_giveup_law
     model_defect_tcut --> model_giveup_law
     model_giveup_law -.-> model_defect_rho_inert
+    model_user_wasm_calls --> model_viz_fix
     model_defect_dead_machine --> model_viz_fix
     model_giveup_law --> model_defect_rho_inert
     model_endspeed --> model_warm_start
@@ -165,12 +182,14 @@ flowchart TB
     model_rho_step_sites --> model_skip_rule_efficiency
     model_skip_rule_efficiency --> model_toy_stage1
     model_toy_stage1 --> model_toy_stage2_plan
+    model_skip_rule_efficiency --> model_adr84_amend2
     model_skip_rule_efficiency --> model_ordering_hold
-    model_ordering_hold --> model_tail_and_hold
+    model_ordering_hold --> model_adr84_sender_first
+    model_adr84_sender_first --> model_tail_and_hold
     model_fix_drain_evidence_lag --> model_fix_drain_backlog
     model_fix_clocks --> model_fix_srtt_sample_gain
     model_three_knobs --> model_three_knobs_proof_rest
-    linkStyle 70,72,73,75,82 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 78,80,81,83,92 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -186,6 +205,7 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class model_paper_v1,model_open_points,model_visualizer_v1,model_math_verification,model_tier1_rescores,model_paper_rewrite,model_bound_tests,model_law_ledger unrated
+    class model_user_three_dials,model_user_no_mode_switch,model_user_wasm_calls,model_user_weak_identity,model_adr84_amend2,model_adr84_sender_first decided
     class model_wasm_l0,model_vis_continuum,model_tier0_corrections,model_review_37,model_wasm_audit,model_defect_tcut,model_defect_dead_machine,model_bound_tests_unrun,model_shared_core_0,model_endspeed,model_giveup_law,model_viz_fix,model_warm_start,model_defect_ge_after_outage,model_defect_store_law_constant,model_defect_inflight_count,model_defect_quinn_queue,model_defect_placement_blind succ
     class model_s16_fountain,model_toy_stage1 dead
     class model_mode_switch_debts,model_open_constants,model_defect_rho_inert,model_defect_rate_vs_span,model_defect_tau_o_quantized,model_defect_three_knobs_delta_band,model_defect_stale_backlog_high_delta finding
@@ -333,7 +353,7 @@ flowchart TB
 | `model-fix-clocks` | Honest clocks for every law |  |  | Decide which measured round trip each law needs (queue-free, smoothed, per path) and feed it from an estimator that measures it honestly; thirteen laws read the app-echo round trip today. | Derivation out 2026-12-01 (scratchpad ledger-plan clocks.md, independent review before the ledger). Done when the three clock rows read OK on main and every dependent row reads its declared clock. ledger: E01, E03, E11 |  |  |  |  |
 | `model-fix-seat-rho-branches` | Retire the retention-selected seat branches |  |  | Eleven places in the engine pick a different behaviour from the retention dial (the seat split); each must become one formula continuous in the dial, or be retired. | Recorded debt (CLAUDE.md no-mode-switch rule; engine rho deny test raptorpath/tests/rho_deny_list.rs pins them). Parked: the seat machinery is ADR-0084's subject, whose build work the owner froze on 22 Nov; the three-knob proposal may retire it. Done when each row reads OK or is retired. ledger: G01, G02, G03, G04, G06, G07, G08, G09, G10, G11, G12 |  |  |  |  |
 | `model-fix-srtt-sample-gain` | Smoothed round trip that actually smooths |  |  | The smoothed round-trip time applies its 1/8 gain per sample at thousands of samples a second, so it remembers well under one round trip; make it smooth over round trips as RFC 6298 assumes. | From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/clocks.md, review-clocks); post-hoc numbers from stored logs; reviewed once, under revision. Red test against the RFC one-sample-per-round-trip sequence (not against the proposed form), plus step-down and outlier-after-idle cases. ledger: E01 |  |  |  |  |
-| `model-delete-dead-laws` | Delete laws that no longer run |  |  | Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model's cut-time function, four static store switches, the cross-path repair opt-in. | From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/S, C, F, K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084's A6. ledger: S06, C13, F04, K08 |  |  |  |  |
+| `model-delete-dead-laws` | Delete laws that no longer run |  |  | Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model's cut-time function, four static store switches, the cross-path repair opt-in. | From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/S, C, F, K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084's A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved). |  |  |  |  |
 | `model-ledger-corrections` | Correct the formula ledger against the code |  |  | The derivation workers found about 35 places where the formula ledger disagrees with the code or the stored data (missing pinned tags, stale gauges, wrong dependencies, stale line numbers). | From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/all groups.md); post-hoc numbers from stored logs; Applied only after each group's review; the ledger has one writer. |  |  |  |  |
 | `model-ledger-derivation-wave` | Derive every open ledger law |  |  | Derive or plan every law in the formula ledger that does not read OK, each with how its correctness is verified: a test failing on today's code, anchor values, continuity through presets, a bind gauge per clamp, an execution witness. | 2026-12-01: 74 of 87 rows are not OK. Wave 1 out (scratchpad ledger-plan: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py. 2026-12-01 wave complete: all nine groups derived, independently reviewed (each reviewer reproduced numbers) and revised; files in scratchpad ledger-plan (clocks, inputs, F, R, S, C, K, M, G). Most rows are PLAN with a concrete next step and verification; first drafts carried material errors in every group (LESSONS.md). Ledger corrections go through model-ledger-corrections. |  |  |  |  |
 | `model-defect-stale-backlog-high-delta` | Stale backlog kept at a high delay price |  |  | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. | Found 2026-12-01 by the false-reading cells (delta 50, T 2, CL-long drain). Owed: what the no-queue baseline does in that drain (registered first); if it sheds the backlog, the builds are worse than the old design there. Links to the open Q34 question (whether dropping already-late units counts as a loss). 2026-12-01 baseline run (RT50, branch three-knobs-neg 14d945e4, tools/toy/results-neg.md, three-knobs-revision4.md section 15.15): both old arms drop the outage's units (delivered and on time 0.9251, recovery 0 s). At T = 2 the builds keep the 1.5 s backlog the lifetime allows: on time 0.638 against 0.925 and recovery 5.9 s against 0, but delivered 0.999 against 0.925. At T = 0.4 every build beats the old design (on time 0.941 against 0.925, recovery equal). The attribution to the declared lifetime T = 2 rather than the law is post-hoc. Owed: score this drain with the model's own utility at delta 50; if the derivation cannot (Q34: whether delivering units inside their lifetime but behind the deadline counts as a loss), that is the formula gap to close, not an owner call. 2026-12-01: branch q34-utility: the model's utility written down and a prediction registered on fresh cells and seeds before they run; the stored-run scoring is reported as post-hoc only. 2026-12-01 result (branch q34-utility f335d0a4, three-knobs-revision4.md 15.16; registrations 4f73a89f, aba37f12, 5a297df2, fresh seeds each time, independent review): with receivers matched, every build loses the drain in all four cells (delta 50 and 20, T 2 and 0.4) under a mean-type run score (every unit counts, a unit not delivered by T charged T), and wins under the paper's section 7.4 p95 score with losses at T, because the old design's 7.5 % loss becomes its p95. The lifetime attribution is refuted; the receiver hold explains only a steady offset. Cause: the sender keeps the outage backlog for as long as T allows and the wait limit never acts (witness: no onset, y 0; x-hat peaks 0.82-0.98 in the drain), so the law applies its own delta trade only above x-hat = 1. Formula gap: section 2's per-unit trade against section 7.4's score. Fix: model-fix-drain-backlog. |  |  |  |  |

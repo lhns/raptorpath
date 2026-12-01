@@ -1185,7 +1185,7 @@ rows:
   clamp: "100 ms upper: [QCLK] site=sender w_us distribution (no explicit bind counter)"
   inputs: "E11 (dwell-inclusive); the clamp hides it"
   modeswitch: "none"
-  verdicts: ["PINNED(c8)", UNDERIVED, DISHONEST-INPUT]
+  verdicts: ["PINNED(c2, c8)", UNDERIVED, DISHONEST-INPUT]
   measured: "yes"
   gauge: "partial"
   fix_class: law (derive from self-heal lateness F, §11.2) after E11
@@ -1229,7 +1229,7 @@ rows:
   clamp: "2 ms: [LATE] sampler_bind"
   inputs: "n/a"
   modeswitch: "none"
-  verdicts: [UNDERIVED]
+  verdicts: [UNDERIVED, "PINNED(c2, c8)"]
   measured: "partial"
   gauge: "yes"
   fix_class: paper
@@ -1362,7 +1362,7 @@ rows:
   clamp: "[8, 10000], floor 0.85*bdp: [DIAG] scw= prints the cwnd per path since c207e000 (a value, no bind counter); the ceiling binds at c2 (evidence; PINNED(c2) owed)"
   inputs: "app-echo (E01-class) and bdp from E03 x E04"
   modeswitch: "MODE-SWITCH(live): queue_target_mult 1.08/1.125/1.25 by hint (§3.3)"
-  verdicts: ["MODE-SWITCH(live)", UNDERIVED, DISHONEST-INPUT]
+  verdicts: ["MODE-SWITCH(live)", UNDERIVED, DISHONEST-INPUT, "PINNED(c2)"]
   measured: "partial"
   gauge: "partial"
   fix_class: "delete or reduce (§44 item 4: a controller that supplies one denominator)"

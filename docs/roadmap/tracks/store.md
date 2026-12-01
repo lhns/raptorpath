@@ -54,6 +54,8 @@ flowchart TB
     store_w1_who_limits[/"✔ What enforces the<br/>latency setting"/]
     store_s54_budget["✔ Store-budget test<br/>design"]
     store_defect_delta_nan>"✔ Latency-dial setting<br/>pinned the store cap"]
+    store_user_u1u3{{"✔ Owner calls on who<br/>sets latency"}}
+    store_user_jitter_sweep{{"✔ Owner call on the<br/>jitter sweep"}}
     store_defect_cap_constant>"⚠ In-flight limit<br/>stuck at its ceiling"]
     store_law_derivation["▶ Deriving the in-<br/>flight data limit"]
     store_s56_sweep["✔ Store-pool sweep"]
@@ -131,9 +133,12 @@ flowchart TB
     store_engine_form ~~~ store_w1_who_limits
     store_engine_form ~~~ store_s54_budget
     store_s43b_retuned ~~~ store_defect_delta_nan
-    store_w1_who_limits ~~~ store_defect_cap_constant
-    store_s54_budget ~~~ store_defect_cap_constant
-    store_defect_delta_nan ~~~ store_law_derivation
+    store_w1_who_limits ~~~ store_user_u1u3
+    store_s54_budget ~~~ store_user_jitter_sweep
+    store_defect_delta_nan ~~~ store_defect_cap_constant
+    store_user_u1u3 ~~~ store_defect_cap_constant
+    store_user_jitter_sweep ~~~ store_defect_cap_constant
+    store_defect_cap_constant ~~~ store_law_derivation
     store_defect_cap_constant ~~~ store_s56_sweep
     store_law_derivation ~~~ store_s57a_burst
     store_s56_sweep ~~~ store_s57b_c1d
@@ -196,6 +201,7 @@ flowchart TB
     store_s40_p90 --> store_s42_engine_path
     store_s42_engine_path --> store_engine_form
     store_engine_form --> store_s43b_retuned
+    store_w1_who_limits --> store_user_u1u3
     store_s54_budget --> store_law_derivation
     store_defect_cap_constant --> store_law_derivation
     store_s54_budget --> store_s56_sweep
@@ -210,7 +216,7 @@ flowchart TB
     store_s60a --> store_s60b
     store_s60a --> store_defect_allowance_short
     store_s60b --> store_s61a
-    store_w1_who_limits --> store_s61a
+    store_user_u1u3 --> store_s61a
     store_s60b --> store_s61b
     store_s61a --> store_s61a_rerun
     store_s61a_rerun --> store_law_g_rederive
@@ -219,12 +225,12 @@ flowchart TB
     store_s62_j0 --> store_count_rule
     store_count_rule --> store_defect_b0p_brake
     store_defect_b0p_brake --> store_sampler_design
-    store_w1_who_limits --> store_engine_form_impl
+    store_user_u1u3 --> store_engine_form_impl
     store_fix_maxbw_minrtt --> store_engine_form_impl
     store_engine_form_impl --> store_engine_form_guard
     store_engine_form_impl --> store_delta_seat
     store_delta_seat --> store_s48c_session
-    linkStyle 86,98,100,104 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 89,101,103,107 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -245,6 +251,7 @@ flowchart TB
     class store_latency_lever,store_cap_unification,store_s60a,store_s60b,store_s61a_rerun,store_law_g_rederive,store_s62_j0 mixed
     class store_deadwall_modehunt,store_cap_law_cluster,store_input_search,store_s36_dispersion,store_s40_p90,store_s42_engine_path,store_engine_form,store_s43b_retuned,store_w1_who_limits,store_s54_budget,store_s56_sweep,store_s57a_burst,store_s57b_c1d,store_law_r67,store_count_rule unrated
     class store_delta_cap vsucc
+    class store_user_u1u3,store_user_jitter_sweep decided
     class store_defect_cap_constant finding
     class store_law_derivation inprog
     class store_slaw_gauge waiting

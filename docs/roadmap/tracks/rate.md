@@ -13,6 +13,7 @@ flowchart TB
     rate_fec_rate_v1[/"✔ First automatic<br/>repair-rate control"/]
     rate_saturation_rstar[/"✔ Saturation-aware r*<br/>and window"/]
     rate_pfec_exact[/"✔ Exact P_fec by<br/>transfer matrix"/]
+    rate_retention_is_rho{{"✔ Owner call:<br/>retention is ρ"}}
     rate_deadline_rstar[/"✔ Deadline-constrained<br/>r* for N paths"/]
     rate_ge_real_trace["✔ Real-trace check of<br/>the loss model"]
     rate_rstar_window_mass[/"✔ r* window-mass<br/>provisioning"/]
@@ -26,9 +27,9 @@ flowchart TB
     rate_r_battery["✖ Sending repair ahead<br/>of losses"]
     rate_dof_ledger[/"⏸ Repair-result<br/>feedback into repair<br/>rate"/]
     rate_defect_pfec>"⚠ Repair-success<br/>estimate jumps, not<br/>curves"]
+    rate_defect_taper_inert>"✔ Repair-timing shape<br/>has no effect"]
     rate_pfec_continuous["✔ Continuous P_fec<br/>derivation"]
     rate_pfec_oracle["⏳ Reference test of<br/>repair success"]
-    rate_defect_taper_inert>"✔ Repair-timing shape<br/>has no effect"]
     rate_evict_registration["✔ Evicting-seat m̄<br/>registration"]
     rate_spare_cwnd["✔ Is spare's cwnd<br/>enforced?"]
     rate_evict_epre["✔ Evicting-seat test<br/>suites and binary"]
@@ -53,9 +54,10 @@ flowchart TB
     rate_fix_burst_variance[/"○ Loss-burst variance<br/>as its sentence<br/>defines it"/]
     rate_defect_loss_feed_local_drops>"⚠ Loss feed counts<br/>local send-buffer<br/>drops as wire loss"]
     rate_ge_hmm ~~~ rate_pfec_exact
-    rate_fec_rate_v1 ~~~ rate_deadline_rstar
-    rate_saturation_rstar ~~~ rate_ge_real_trace
-    rate_pfec_exact ~~~ rate_rstar_window_mass
+    rate_fec_rate_v1 ~~~ rate_retention_is_rho
+    rate_saturation_rstar ~~~ rate_deadline_rstar
+    rate_pfec_exact ~~~ rate_ge_real_trace
+    rate_retention_is_rho ~~~ rate_rstar_window_mass
     rate_deadline_rstar ~~~ rate_taper_r
     rate_ge_real_trace ~~~ rate_leading_taper
     rate_rstar_window_mass ~~~ rate_unified_shed
@@ -63,26 +65,26 @@ flowchart TB
     rate_leading_taper ~~~ rate_sender_truth_loss
     rate_unified_shed ~~~ rate_rho_not_input
     rate_est_cadence ~~~ rate_dials_made_real
-    rate_sender_truth_loss ~~~ rate_dials_made_real
+    rate_sender_truth_loss ~~~ rate_r_battery
     rate_rho_not_input ~~~ rate_r_battery
     rate_dials_made_real ~~~ rate_r_battery
     rate_r_battery ~~~ rate_dof_ledger
     rate_r_battery ~~~ rate_defect_pfec
+    rate_r_battery ~~~ rate_defect_taper_inert
     rate_dof_ledger ~~~ rate_pfec_continuous
     rate_defect_pfec ~~~ rate_pfec_continuous
+    rate_defect_taper_inert ~~~ rate_pfec_continuous
     rate_pfec_continuous ~~~ rate_pfec_oracle
-    rate_pfec_continuous ~~~ rate_defect_taper_inert
     rate_pfec_continuous ~~~ rate_evict_registration
-    rate_pfec_oracle ~~~ rate_spare_cwnd
-    rate_defect_taper_inert ~~~ rate_evict_epre
+    rate_pfec_continuous ~~~ rate_spare_cwnd
+    rate_pfec_oracle ~~~ rate_evict_epre
     rate_evict_registration ~~~ rate_c8_frontier_recopy
     rate_spare_cwnd ~~~ rate_overprovision_verdict
     rate_evict_epre ~~~ rate_s06_plost_derivation
     rate_c8_frontier_recopy ~~~ rate_defect_lowrate_cancel
     rate_overprovision_verdict ~~~ rate_evict_session
-    rate_s06_plost_derivation ~~~ rate_evict_session
-    rate_defect_lowrate_cancel ~~~ rate_evict_session
-    rate_evict_session ~~~ rate_k4_input_checks
+    rate_s06_plost_derivation ~~~ rate_k4_input_checks
+    rate_defect_lowrate_cancel ~~~ rate_spare_clamp_verdict
     rate_evict_session ~~~ rate_spare_clamp_verdict
     rate_k4_input_checks ~~~ rate_delta_jitter_fix
     rate_spare_clamp_verdict ~~~ rate_fix_rate_readout
@@ -104,6 +106,7 @@ flowchart TB
     rate_ge_hmm --> rate_rstar_window_mass
     rate_fec_rate_v1 --> rate_rstar_window_mass
     rate_taper_r -.-> rate_defect_taper_inert
+    rate_retention_is_rho --> rate_unified_shed
     rate_fec_rate_v1 --> rate_est_cadence
     rate_dials_made_real --> rate_r_battery
     rate_r_battery --> rate_dof_ledger
@@ -119,7 +122,7 @@ flowchart TB
     rate_fix_estimators --> rate_fix_term_gauge
     rate_law_reconcile --> rate_fix_rho_realtime
     rate_fix_estimators --> rate_fix_rho_realtime
-    linkStyle 47,48,51 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 48,49,52 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -136,6 +139,7 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class rate_ge_hmm,rate_fec_rate_v1,rate_saturation_rstar,rate_deadline_rstar,rate_rstar_window_mass,rate_taper_r,rate_unified_shed,rate_rho_not_input,rate_dials_made_real,rate_defect_taper_inert,rate_c8_frontier_recopy,rate_s06_plost_derivation,rate_defect_lowrate_cancel,rate_k4_input_checks succ
     class rate_pfec_exact,rate_ge_real_trace,rate_pfec_continuous,rate_evict_registration,rate_spare_cwnd,rate_evict_epre,rate_evict_session,rate_spare_clamp_verdict,rate_fix_term_gauge unrated
+    class rate_retention_is_rho decided
     class rate_leading_taper,rate_sender_truth_loss,rate_r_battery dead
     class rate_est_cadence vsucc
     class rate_dof_ledger parked

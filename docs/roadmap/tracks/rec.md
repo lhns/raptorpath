@@ -32,6 +32,7 @@ flowchart TB
     rec_clock_candidates[/"✖ Derived recovery<br/>sweep"/]
     rec_rack_clocks[/"✖ RACK-shaped recovery<br/>clocks"/]
     rec_cantelli_clock[/"✖ Cantelli quantile<br/>recovery clock"/]
+    rec_cost_ratio_decision{{"✔ Owner ruling: derive<br/>the timer ratio"}}
     rec_alpha_sweep["✔ Alpha-sweep of the<br/>recovery clock"]
     rec_goal100["✔ Recovery primitives<br/>and σ"]
     rec_qnative_clock[/"✖ Quantile-native<br/>clock sweep"/]
@@ -54,6 +55,7 @@ flowchart TB
     rec_defect_base_duplicates>"⚠ Unexplained<br/>duplicate packets on<br/>main"]
     rec_s54_session["✔ Snapshot filter<br/>guard, store budget"]
     rec_wire_clock_derivation["✔ Recovery-clock<br/>derivation (wire<br/>clock)"]
+    rec_user_framing_fix{{"✔ Owner calls on the<br/>framing fix"}}
     rec_defect_realtime_framing>"✔ Realtime receiver<br/>misread packets<br/>(fixed)"]
     rec_s63_f2_first_contact["✔ Framing fix on<br/>failed rows"]
     rec_f2_merge_guard["✔ Framing fix<br/>regression test"]
@@ -97,9 +99,12 @@ flowchart TB
     rec_recov_sp ~~~ rec_clock_candidates
     rec_patience_derived ~~~ rec_rack_clocks
     rec_recovery_bench ~~~ rec_cantelli_clock
-    rec_clock_candidates ~~~ rec_alpha_sweep
-    rec_rack_clocks ~~~ rec_goal100
-    rec_cantelli_clock ~~~ rec_qnative_clock
+    rec_clock_candidates ~~~ rec_cost_ratio_decision
+    rec_rack_clocks ~~~ rec_alpha_sweep
+    rec_cantelli_clock ~~~ rec_alpha_sweep
+    rec_cost_ratio_decision ~~~ rec_alpha_sweep
+    rec_alpha_sweep ~~~ rec_goal100
+    rec_alpha_sweep ~~~ rec_qnative_clock
     rec_alpha_sweep ~~~ rec_holddown_clock
     rec_goal100 ~~~ rec_refresh_floor
     rec_qnative_clock ~~~ rec_dispersion_est
@@ -121,9 +126,10 @@ flowchart TB
     rec_defect_hole_law ~~~ rec_defect_base_duplicates
     rec_defect_refresh_input ~~~ rec_s54_session
     rec_leverb_c1d_cost ~~~ rec_wire_clock_derivation
-    rec_defect_base_duplicates ~~~ rec_defect_realtime_framing
-    rec_s54_session ~~~ rec_s63_f2_first_contact
-    rec_wire_clock_derivation ~~~ rec_s63_f2_first_contact
+    rec_defect_base_duplicates ~~~ rec_user_framing_fix
+    rec_s54_session ~~~ rec_defect_realtime_framing
+    rec_wire_clock_derivation ~~~ rec_defect_realtime_framing
+    rec_user_framing_fix ~~~ rec_defect_realtime_framing
     rec_defect_realtime_framing ~~~ rec_s63_f2_first_contact
     rec_s63_f2_first_contact ~~~ rec_f2_merge_guard
     rec_f2_merge_guard ~~~ rec_s64_delay_lean
@@ -179,7 +185,7 @@ flowchart TB
     rec_s54_session --> rec_fix_perleg_clock_n1
     rec_wire_clock_derivation --> rec_fix_perleg_clock_n1
     rec_fix_perleg_clock_n1 --> rec_recovery_timeouts
-    linkStyle 71,72,73,83 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 75,76,77,87 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -199,6 +205,7 @@ flowchart TB
     class rec_p10a_repair_floor,rec_inline_repair,rec_proactive_repair,rec_present_at_stall,rec_mp_serial,rec_patience_derived,rec_clock_candidates,rec_rack_clocks,rec_cantelli_clock,rec_qnative_clock,rec_holddown_clock,rec_refresh_floor,rec_goal101,rec_receiver_law dead
     class rec_rwm_phase_c mixed
     class rec_recov_sp,rec_dispersion_est,rec_mixed_rho_stall,rec_shed_d_defects,rec_realtime_srv_lag_lean,rec_leverb_guard,rec_evict_blocker_unresolved parked
+    class rec_cost_ratio_decision,rec_user_framing_fix decided
     class rec_gap_horizon waiting
     class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_defect_deadline_hold_mismatch finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc

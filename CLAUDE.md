@@ -48,12 +48,12 @@ Enforcement (do not weaken these; extend them when touching this area):
 Both mjs gates run in `build_visualizer.sh`, which CI runs on every push;
 a failure fails the build.
 
-Engine enforcement (owed): an engine source deny test (ADR-0084 Amendment
-1) fails on any comparison on ρ that selects a branch in engine code. The
-only exceptions are sites the owner accepted in an ADR, pinned by name in
-the test, so the list can shrink and never grow. Add the test's path here
-when it lands. Hint and δ comparisons in the engine are not yet covered
-by any test.
+Engine enforcement: `raptorpath/tests/rho_deny_list.rs` (CI `gates` job)
+fails on any comparison on ρ that selects a branch in engine code (ADR-0084
+Amendment 1). The only exceptions are Amendment 3's `rho1-debt-exception`
+rows, pinned by name; everything else is recorded debt with pinned
+ceilings, so the list can shrink and never grow. Hint and δ comparisons in
+the engine are not yet covered by any test.
 
 ## Process rules (pointers; the detail lives where linked)
 
@@ -120,8 +120,10 @@ the model; none asked whether the model was right.
   sha). A model-side step is a deliberate model change with a
   `GOLDEN_CAPTURE=1` re-capture. Code that moves from now on is class A
   only: no hint type, no δ/ρ- or path-count-selected branch, no env read.
-  Known debt already in `raptorpath-math` (`p_fec_normal`'s cut, W22;
-  `find_t_cut`'s cap, W14) keeps a bounding test until it is fixed.
+  Known debt already in `raptorpath-math`: `p_fec_normal`'s cut (W22)
+  keeps a bounding test until it is fixed. `find_t_cut` (W14) has no
+  bounding test and no reader since its call site went (`c42331e9`); it is
+  deleted, not bounded (roadmap `model-delete-dead-laws`, ledger C13).
   A decision is shared only when the model holds all its inputs, with an
   "executes" witness. Simulation plumbing (link, RNG, stepping, hint
   selection) stays in `raptorpath-wasm`.
