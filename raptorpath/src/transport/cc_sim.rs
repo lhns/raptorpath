@@ -2292,3 +2292,160 @@ fn c2_every_epoch_fills_env() {
     let n = gp_selected().remove(0);
     every_epoch_fills(Rev::only(&n), env_u64("BBRGP_SEED", 23), env_u64("BBRGP_LOSS", 1) == 1);
 }
+
+// -- jitter sweep (registration: docs/derivations/bbrrs-jitter-sweep-registration.md) --
+//
+// `cargo test --release -p raptorpath --lib transport::cc_sim::c2_jitter_sweep -- --ignored --nocapture`.
+// Knobs: BBRGP_THREADS (default 8), BBRGP_SEEDS (default 32), BBRGP_QSEEDS (quinn, default = SEEDS),
+// BBRGP_QLOSS=0 drops quinn's loss-on half, BBRGP_DUR (s, default 32), BBRGP_ONLY=<d_ms> restricts to one delay.
+
+#[derive(Clone, Copy)]
+struct SweepCell {
+    d_us: u64,
+    j_us: u64,
+    rate_mbit: u64,
+    loss: bool,
+    cc: Cc,
+    seed: u64,
+}
+
+struct SweepRes {
+    cell: SweepCell,
+    goodput: f64,
+    min_fill_f: f64,
+    min_ep: (f64, f64),
+    aob: f64,
+    m_worst: f64,
+    w: f64,
+    owd: f64,
+}
+
+fn sweep_run(c: SweepCell, secs: u64) -> SweepRes {
+    let rate = c.rate_mbit as f64 * 125_000.0;
+    let mut sc = c2_jitter(Duration::from_secs(secs), c.cc);
+    let d = Duration::from_micros(c.d_us);
+    sc.rate = rate;
+    sc.delay = Arc::new(move |_| d);
+    sc.jitter = Duration::from_micros(c.j_us);
+    sc.bulk_until = sc.dur;
+    sc.seed = c.seed;
+    if c.loss {
+        sc.ge = Some((0.013, 0.5));
+    }
+    let r = run(&sc);
+    let end = sc.dur;
+    let from = Duration::from_secs(2);
+    let f = r.dg_max as f64 / r.wire_max as f64;
+    let (p0, _) = rx_at(&r, from);
+    let (p1, _) = rx_at(&r, end);
+    let goodput = (p1 - p0) as f64 * 8.0 / (end - from).as_secs_f64() / 1e6;
+    let (mut min_fill, mut min_ep, mut m_worst) = (f64::INFINITY, (0.0, 0.0), f64::NAN);
+    let mut ws = Vec::new();
+    let mut owds = Vec::new();
+    for (a, b) in gp_epochs(&r, c.cc, end) {
+        let (pa, _) = rx_at(&r, a);
+        let (pb, _) = rx_at(&r, b);
+        let fill = (pb - pa) as f64 / (rate * (b - a).as_secs_f64()) / f;
+        let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t < b).collect();
+        ws.extend(ss.iter().map(|s| s.w as f64));
+        owds.extend(r.owd.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_secs_f64() * 1e3));
+        if fill < min_fill {
+            min_fill = fill;
+            min_ep = (a.as_secs_f64(), b.as_secs_f64());
+            let mut m: Vec<f64> = if c.cc == Cc::QuinnBbr {
+                r.quinn_min_rtt.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_micros() as f64).collect()
+            } else {
+                ss.iter().map(|s| s.qcc.unwrap().rt_us as f64).collect()
+            };
+            m_worst = gp_med(&mut m) / 1e3;
+        }
+    }
+    let aob = if c.cc == Cc::QuinnBbr {
+        f64::NAN
+    } else {
+        let mut ao: Vec<f64> = r
+            .samples
+            .iter()
+            .filter(|s| s.t >= from)
+            .filter_map(|s| s.qcc.filter(|q| q.mode == 'B' && q.bw > 0).map(|q| s.ev.a_bytes as f64 / q.bw as f64 * 1e3))
+            .collect();
+        gp_med(&mut ao)
+    };
+    SweepRes { cell: c, goodput, min_fill_f: min_fill, min_ep, aob, m_worst, w: gp_med(&mut ws), owd: gp_med(&mut owds) }
+}
+
+#[test]
+#[ignore = "experiment: jitter sweep, prints SWEEPJ lines"]
+fn c2_jitter_sweep() {
+    let t0 = Instant::now();
+    let secs = env_u64("BBRGP_DUR", 32);
+    let seeds = env_u64("BBRGP_SEEDS", 32);
+    let qseeds = env_u64("BBRGP_QSEEDS", seeds);
+    let qloss = env_u64("BBRGP_QLOSS", 1) == 1;
+    let only = env_u64("BBRGP_ONLY", 0);
+    let grid: [(u64, [u64; 6]); 2] = [(5000, [0, 500, 1000, 2000, 3000, 4000]), (20000, [0, 2000, 4000, 8000, 12000, 16000])];
+    let mut jobs = Vec::new();
+    for (d_us, js) in grid {
+        if only != 0 && only * 1000 != d_us {
+            continue;
+        }
+        for j_us in js {
+            for rate_mbit in [20, 100] {
+                for loss in [false, true] {
+                    for cc in [Cc::BbrRs, Cc::QuinnBbr] {
+                        if cc == Cc::QuinnBbr && loss && !qloss {
+                            continue;
+                        }
+                        let n = if cc == Cc::QuinnBbr { qseeds } else { seeds };
+                        for seed in 1..=n {
+                            jobs.push(SweepCell { d_us, j_us, rate_mbit, loss, cc, seed });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("SWEEPJ jobs={} threads={}", jobs.len(), env_u64("BBRGP_THREADS", 8));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(Vec::<SweepRes>::new());
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(c) = jobs.get(i) else { break };
+                let r = sweep_run(*c, secs);
+                done.lock().unwrap().push(r);
+            });
+        }
+    });
+    let done = done.into_inner().unwrap();
+    println!("SWEEPJ wall={:.0}s", t0.elapsed().as_secs_f64());
+    let key = |c: &SweepCell| (c.d_us, c.j_us, c.rate_mbit, c.loss, c.cc == Cc::QuinnBbr);
+    let mut keys: Vec<_> = done.iter().map(|r| key(&r.cell)).collect();
+    keys.sort();
+    keys.dedup();
+    for k in keys {
+        let v: Vec<&SweepRes> = done.iter().filter(|r| key(&r.cell) == k).collect();
+        let worst = v.iter().min_by(|a, b| a.min_fill_f.partial_cmp(&b.min_fill_f).unwrap()).unwrap();
+        let mean = v.iter().map(|r| r.goodput).sum::<f64>() / v.len() as f64;
+        let med = |f: &dyn Fn(&SweepRes) -> f64| nan_med(v.iter().map(|r| f(r)));
+        println!(
+            "SWEEPJ d={}ms j={}ms rate={}M loss={} cc={} n={} min_fill/f={:.4} (seed {} e[{:.2},{:.2}]) goodput={mean:.2}Mbit/s aob={:.2}ms m_worst={:.2}ms W={:.0} owd={:.2}ms {}",
+            k.0 as f64 / 1e3,
+            k.1 as f64 / 1e3,
+            k.2,
+            if k.3 { "on" } else { "off" },
+            if k.4 { "quinn" } else { "bbr_rs" },
+            v.len(),
+            worst.min_fill_f,
+            worst.cell.seed,
+            worst.min_ep.0,
+            worst.min_ep.1,
+            med(&|r| r.aob),
+            med(&|r| r.m_worst),
+            med(&|r| r.w),
+            med(&|r| r.owd),
+            if worst.min_fill_f < 0.95 { "IDLES" } else { "ok" }
+        );
+    }
+}
