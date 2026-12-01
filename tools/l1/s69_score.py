@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""Plan 69 (the hand-off gate on bbr_rs against main, step 2: docs/derivations/reg-handoff-gate.md section 17): the row parser, the row witnesses (as row voids), the stage G1 / G2 hooks and scorer, the smokes and the block-1 / stop checks.
+Tables and constants are plan69.py's; the 69b report is s69_report.py.
+
+    s69_score.py row <plan> <cell> <arm> <seed> <rep> <rc> <wall> <drv> <cli> <srv> <cot> <sha>   one `P69ROW {json}` line (a 69b stage plan: 69bk 69ba 69brt 69bl 69bp; LD_SHA_<SEAT> = the seat's expected sha)
+    s69_score.py score <plan> <ledger>          the 69b stage's REPORTED-ONLY report (s69_report.py), no label
+    s69_score.py smoke <plan> <smoke.log>       PASS / FAIL criteria, then SMOKE-PASS | SMOKE-FAIL (rc 0 / 1)
+    s69_score.py block1 <plan> <ledger>         rc 0 iff every arm's FIRST row is LIVE (witnesses held)
+    s69_score.py scoreg <g1|g2> <ld.log> [<repl.log>] | smokeg <g1|g2> <smoke.log> | block1g <g1|g2> <ld.log> | stopg <ld.log>     stage G1 / G2 (plan 41d's P38ROW ledgers)
+    hooks for place38_parse (stage G1 / G2): g_row(row, arm, cli, srv, drv, sha, sha_cand, sha_base, which)
+    rows_of(paths) -> (rows, tokens): the P69ROW lines in order and the ABORT tokens.
+
+Row witnesses (section 17.1 / 17.2). A failing PRECONDITION is a row void, replaced once under the stage's cap (41d's cap on G1 / G2: the 41d status stays WITNESS-FAIL, the registered label rides in row["void69"]):
+  VOID-WITNESS  the controller echo (G and R4: bbr_rs, "burst-robust BBR" on the client; B and Z: quinn's BBR), the gate token (every G row gate=on and no other arm any gate=on; no Z row carries a [QCC] block), an unreadable
+                fs_over on a G row, a null in any of the 22 clause fields (stages G1 / G2: a G, B or Z row that is not a DNF), the pacing echo (L, P), a missing seat / sha (VOID-SEAT)
+  VOID-INERT    hand_bind <= 0 on a G row at c2 / c8 (stages G1, K, A)
+  VOID-NOREPAIR cod <= 0 on a B or Z row of stage A
+  VOID-RHO      window_reliable: true missing on an end (RT, L: Realtime at rho = 1)
+STOP (never a void, never replaced; read on every row run, voided originals included): fs_over > 0 on a G row (the gate leaked); a G row without gate=on is a harness or build fault (HARNESS-FAULT69).
+"""
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import l1common as lc  # noqa: E402
+import plan69  # noqa: E402
+import place38_parse as pp  # noqa: E402
+import place41b_score as pb  # noqa: E402
+import s67_score as s67  # noqa: E402
+import s68_report  # noqa: E402
+import stage3_parse as sp  # noqa: E402
+from threadp1_parse import inorder_delay_stats, last_tick_s  # noqa: E402
+
+STOCK_ECHO, BRS_ECHO = "quinn congestion controller: BBR", "burst-robust BBR"      # bbr48_score.STOCK_ECHO / BRS_ECHO (a test asserts it)
+INFRA = ("VOID-COTENANT", "VOID-ONDISK", "CONTAMINATED", "VOID-SEAT")
+CRASH = ("VOID-RC", "NO_DATA")
+LABELS = ("VOID-WITNESS", "VOID-INERT", "VOID-NOREPAIR", "VOID-RHO")
+G_BLOCK1_N = 8        # plan 41c's first group: one BASE and one CAND row on each of the four cells
+LONG_CELLS = (plan69.C2, plan69.C8)
+
+
+def _register():
+    for a in ("B", "G", "R4", "Z"):
+        pp.AFAM.setdefault(a, "CAND")      # the stage's own witnesses are this module's; place38_parse reads them as a promoted build's
+
+
+_register()
+
+
+def clause_keys(cell):
+    """The row keys of clause set v2's scored fields at a cell (goodput, cpu x2, lag_E x2, and inorder_delay_mean on the long cells): 22 over the four guard cells."""
+    return [k for _, k, _ in pb.clause_defs(cell, "v2")]
+
+
+def null_clause_fields(row):
+    return [k for k in clause_keys(row["cell"]) if row.get(k) is None]
+
+
+# ── the readings ──
+def reading(cli, srv, drv=None, row=None, nbytes=None, cell="c2-100", arm="G"):
+    """One row's witness readings (JSON-able), from the sender's log: the controller echo, the gate token, the [QCC] block, fs_over, hand_bind, spare_bind, B max, and s68_report's row metrics."""
+    m = s68_report.row_metrics(cli, srv, drv or [], nbytes, cell, arm, (row or {}).get("mbps"), row=row)
+    h = m.get("hoff") or {}
+    paths = list((h.get("paths") or {}).values())
+    num = lambda v: [x for x in v if isinstance(x, (int, float))]      # noqa: E731
+    fso = num([p.get("fs_over") for p in paths])
+    w = {"cc": m.get("cc"), "gates": h.get("gates") or [], "hoff_lines": h.get("n_lines") or 0,
+         "qcc_block": any("[QCC]" in ln for ln in cli),
+         "fs_over": int(sum(fso)) if fso else None,
+         "hand_bind": max(num([p.get("hand_bind_mean") for p in paths]) or [None], key=lambda x: -1 if x is None else x),
+         "spare_bind": max(num([p.get("spare_bind_mean") for p in paths]) or [None], key=lambda x: -1 if x is None else x),
+         "B_max": max(num([p.get("B_max") for p in paths]) or [None], key=lambda x: -1 if x is None else x),
+         "cod_src": m.get("cod_src"), "coded_share": m.get("coded_share"), "rr": m.get("rr"),
+         "cpu_cli_gb": m.get("cpu_cli_gb"), "cpu_srv_gb": m.get("cpu_srv_gb"), "inorder_mean_ms": m.get("inorder_mean_ms")}
+    return w
+
+
+def witness_problems(kind, cell, w, stage, row=None):
+    """-> [(label, text)] of the failed precondition witnesses of a row of arm kind B | G | R4 | Z at `stage` (g1 g2 k a rt l p)."""
+    out = []
+    want_brs = kind in ("G", "R4")
+    if want_brs and w["cc"] != "bbr_rs":
+        out.append(("VOID-WITNESS", f"cc-echo={w['cc']} on {kind} (want bbr_rs: 'burst-robust BBR' on the client)"))
+    if not want_brs and w["cc"] != "bbr":
+        out.append(("VOID-WITNESS", f"cc-echo={w['cc']} on {kind} (want quinn's BBR: 'quinn congestion controller: BBR' on the client)"))
+    if kind == "G":
+        if w["gates"] != ["on"]:
+            out.append(("VOID-WITNESS", f"gate-not-on gates={w['gates']} hoff_lines={w['hoff_lines']} on G"))
+        if w["fs_over"] is None:
+            out.append(("VOID-WITNESS", "fs-over-unreadable on G"))
+    elif "on" in w["gates"]:
+        out.append(("VOID-WITNESS", f"gate=on on {kind}"))
+    if kind == "Z" and w["qcc_block"]:
+        out.append(("VOID-WITNESS", "qcc-bbr_rs-block-on-Z"))
+    if kind == "G" and cell in LONG_CELLS and stage in ("g1", "k", "a") and not (w["hand_bind"] or 0) > 0:
+        out.append(("VOID-INERT", f"hand_bind={w['hand_bind']} on G at {cell} (want > 0)"))
+    if stage == "a" and kind in ("B", "Z") and not (w["cod_src"] or 0) > 0:
+        out.append(("VOID-NOREPAIR", f"cod={w['cod_src']} on {kind} (want > 0)"))
+    if stage in ("g1", "g2") and row is not None and not row.get("dnf"):
+        nulls = null_clause_fields(row)
+        if nulls:
+            out.append(("VOID-WITNESS", "null-clause-field:" + ",".join(nulls)))
+    return out
+
+
+def stop_of(kind, w):
+    """-> the STOP / fault readings of a G row (never a void): fs_over > 0, no gate=on."""
+    s = []
+    if kind == "G":
+        if (w.get("fs_over") or 0) > 0:
+            s.append(f"fs_over={w['fs_over']}")
+        if w.get("gates") != ["on"]:
+            s.append("HARNESS-FAULT gate=on missing")
+    return s
+
+
+# ── stage G1 / G2 (plan 41d with the seats rebound) ──
+def g_kind(which, arm):
+    return "B" if arm == "BASE" else plan69.G_CAND_ARM[which]
+
+
+def g_row(row, arm, cli, srv, drv, sha, sha_cand, sha_base, which):
+    """Stage G1 / G2's side of one row (LD_WITNESS69 = g1 | g2, plan 41d): fills row["w69"] / row["void69"] / row["stop69"], returns the problems that void the row (the seat / sha comparison and the witnesses)."""
+    import pool54_score
+    p = pool54_score.sha_problems(arm, sha, sha_cand, sha_base)
+    kind = g_kind(which, arm)
+    w = reading(cli, srv, drv, row, row.get("bytes"), row["cell"], arm)
+    probs = witness_problems(kind, row["cell"], w, which, row)
+    w["kind"], w["which"] = kind, which
+    row["w69"] = w
+    row["void69"] = sorted({lab for lab, _ in probs})
+    row["stop69"] = stop_of(kind, w)
+    return p + ([] if row.get("dnf") else [f"{lab}: {txt}" for lab, txt in probs])
+
+
+def block1_g(which, path, out=print):
+    rows, _ = pp.rows_of([path])
+    first = {}
+    for r in rows:
+        first.setdefault((r["cell"], r["arm"]), r)
+    bad = [f"{c} {a}: {r['status']} {'; '.join(r.get('problems') or [])}" for (c, a), r in sorted(first.items()) if r["status"] != "LIVE"]
+    for b in bad:
+        out("BLOCK1-FAIL69 " + b)
+    return 1 if bad else 0
+
+
+def stop_g(path, out=print):
+    """rc 1 iff any G row run so far (any status, voided originals included) leaked (fs_over > 0) or lacks gate=on."""
+    rows, _ = pp.rows_of([path])
+    bad = [r for r in rows if r.get("stop69")]
+    for r in bad:
+        out(f"STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {'; '.join(r['stop69'])}")
+    return 1 if bad else 0
+
+
+def stop_p(path, out=print):
+    """rc 1 iff any G row of a 69b stage ledger (any status) leaked or lacks gate=on."""
+    rows, _ = rows_of([path])
+    bad = [r for r in rows if r.get("stop69")]
+    for r in bad:
+        out(f"STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {'; '.join(r['stop69'])}")
+    return 1 if bad else 0
+
+
+def score69g(paths, out=print, which="g1"):
+    """score41d's output (the TRUNCATED mapping of plan 67), then the G witness table and `GATE-69G1|2 <class>`. Classes: FAIL = GATE-41d FAIL; STOP = a G row leaked or lacks gate=on; UNSCOREABLE = an unreplaced witness void
+    or an abort token; NO VERDICT; TRUNCATED; PASS."""
+    tr = s67.truncated(paths)
+
+    def out41(ln):
+        if tr and re.match(r"^(VERDICT )?GATE-41d(\[[^\]]*\])?\s", ln) and s67.passing(re.sub(r"^(VERDICT )?GATE-41d(\[[^\]]*\])?", "GATE", ln)):
+            ln = re.sub(r"(GATE-41d(?:\[[^\]]*\])?)\s.*", r"\1 TRUNCATED (the battery was cut at LD_HARD)", ln)
+        out(ln)
+    res = pp._score_guard(paths, out41, "v2")
+    rows_all, tokens = pp.rows_of(paths)
+    rows, _ = pp.apply_replacements(rows_all)
+    out("")
+    out(f"G-WITNESS69 ({which}: row witnesses outside the min-p family; the verdict above is score41d's; arms B = BASE seat, {plan69.G_CAND_ARM[which]} = CAND seat)")
+    for cell in plan69.GUARD_CELLS:
+        rs = [r for r in rows if r["cell"] == cell]
+        if not rs:
+            continue
+        labs = {}
+        for r in rows_all:
+            if r["cell"] == cell:
+                for lab in r.get("void69") or []:
+                    labs[lab] = labs.get(lab, 0) + 1
+        out(f"  {cell:<8} B rows {len([r for r in rs if r['arm'] == 'BASE'])} {plan69.G_CAND_ARM[which]} rows {len([r for r in rs if r['arm'] == 'CAND'])}  voids read (every row run) {labs or 'none'}")
+    unrep = [r for r in rows if r["status"] == "WITNESS-FAIL" and r.get("void69")]
+    for r in unrep:
+        out(f"  {'/'.join(r['void69'])} {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} not replaced: {'; '.join(r.get('problems') or [])}")
+    stops = [r for r in rows_all if r.get("stop69")]
+    for r in stops:
+        out(f"  STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): {'; '.join(r['stop69'])}")
+    aborted = sorted({t for t in tokens if t in pp.ABORT_TOKENS})
+    name = "GATE-69G" + which[1:]
+    why, un = [], []
+    if aborted:
+        un.append("abort " + ",".join(aborted))
+    if unrep:
+        un.append(f"{len(unrep)} unreplaced witness void(s)")
+    if stops:
+        cls, txt = "STOP", f"{len(stops)} G row(s) leaked or lack gate=on; the gate or the harness is at fault"
+    elif res["gate"] == "FAIL":
+        cls, txt = "FAIL", "GATE-41d FAIL"
+    elif un:
+        cls, txt = "UNSCOREABLE", "; ".join(un) + "; re-run"
+    elif res["gate"] == "NO VERDICT":
+        cls, txt = "NO VERDICT", "GATE-41d NO VERDICT, re-run"
+    elif res["gate"] != "PASS":
+        cls, txt = "UNSCOREABLE", f"GATE-41d {res['gate']}"
+    elif tr:
+        cls, txt = "TRUNCATED", "the battery was cut at LD_HARD: this is not the registered design"
+    else:
+        cls, txt = "PASS", ""
+    out(f"{name} {cls}" + (f" ({txt})" if txt else ""))
+    return dict(res, truncated=tr, gate=cls), len(stops), len(unrep)
+
+
+def smoke69g(path, which="g1", out=print):
+    """The rehearsal criteria (section 17.7 item 6): a B row and a G (Z) row on each cell of the stage's smoke table, every one LIVE with its seat's binary and every witness read, and all of the cell's clause fields non-null."""
+    rows, _ = pp.rows_of([path])
+    got = {(r["cell"], r["arm"]): r for r in rows}
+    bad = []
+
+    def crit(name, fails):
+        out(("PASS " if not fails else "FAIL ") + name + ("" if not fails else ": " + "; ".join(fails)))
+        bad.extend(fails)
+    want = [(c, a) for c, _, a, _, _ in plan69.g_table(which, True)]
+    out(f"SMOKE69G {which} rows={len(rows)}/{len(want)}")
+    crit("every smoke row ran", [f"{c} {a}: no row" for c, a in want if (c, a) not in got])
+    rs = [got[k] for k in want if k in got]
+    crit("every smoke row is LIVE", [f"{r['cell']} {r['arm']}: {r['status']} {r.get('problems')}" for r in rs if r["status"] != "LIVE"])
+    crit(f"every witness is read and holds (controller echo, gate token, {'[QCC] block, ' if which == 'g2' else ''}fs_over, hand_bind on c2 / c8 G rows)",
+         [f"{r['cell']} {r['arm']}: {r.get('void69') or 'no w69'}" for r in rs if r.get("w69") is None or r.get("void69")])
+    crit("all of the cell's clause fields are non-null on every smoke row (22 over the four cells in G1)", [f"{r['cell']} {r['arm']}: null {null_clause_fields(r)}" for r in rs if null_clause_fields(r)])
+    crit("the 600 MB rows carry their size", [f"{r['cell']} {r['arm']}: bytes={r.get('bytes')}" for r in rs if r["cell"] in LONG_CELLS and r.get("bytes") != pp.BYTES41D[r["cell"]]])
+    crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
+    if bad:
+        out("SMOKE-FAIL " + "; ".join(bad))
+        return 1
+    out("SMOKE-PASS")
+    return 0
+
+
+# ── stages K, A, RT, L, P (reported only) ──
+def sha_problems(seat, sha):
+    want = os.environ.get("LD_SHA_" + (seat or ""))
+    if not want or not sha:
+        return [f"bin-sha-uncheckable (row sha {str(sha)[:12] or None}, seat {seat} expects {str(want)[:12] or None}: LD_SHA_{seat} did not reach the parser)"]
+    return [] if sha == want else [f"bin-sha={str(sha)[:12]} (want {want[:12]} for seat {seat})"]
+
+
+def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=None):
+    st = plan69.PLAN_STAGE[plan_id]
+    seat = plan69.seat_of(plan_id, arm)
+    sp.ARM_SPEC[arm] = ("window", "Rlc", plan69.STAGE_HINT[st], "ACTIVE")
+    row = pp.make_row(cell, arm, seed, rep, rc, wall, drv, cli, srv, int(cot or 0), sha, "def")
+    row["plan69"], row["plan"], row["stage"], row["seat"] = True, plan_id, st, seat
+    spec = plan69.armspec(plan_id, cell, arm)
+    row["bytes"] = int(os.environ["LD_ROW_BYTES"]) if os.environ.get("LD_ROW_BYTES") else (spec[0] if spec else None)
+    if (row.get("pipe_cli") == ["window", "Rlc", "realtime"] and row.get("pipe_srv") == ["window", "Rlc", "realtime"] and any(s67.REALTIME_ECHO in ln for ln in cli)
+            and any(s67.REALTIME_ECHO in ln for ln in srv) and "window-line-missing-on-window" in row["problems"]):
+        row["problems"].remove("window-line-missing-on-window")      # a Realtime row never prints the reliable-window line (plan 59's rule)
+        if row["status"] == "WITNESS-FAIL" and not row["problems"]:
+            row["status"] = "LIVE"
+    stt = inorder_delay_stats(cli)
+    row["inorder_mean"] = stt["mean"] * 1e3 if stt else None
+    row["inorder_p95"] = stt["p95"] * 1e3 if stt else None
+    row["tick_span_s"] = last_tick_s(cli)
+    w = reading(cli, srv, drv, row, row["bytes"], cell, arm)
+    r7 = s67.readings(cli, srv, samples=False)
+    w["wr_cli"], w["wr_srv"], w["pace_echo"], w["pace_gate_cli"] = r7.get("wr_cli"), r7.get("wr_srv"), r7.get("pace_echo"), r7.get("pace_gate_cli")
+    probs = witness_problems(arm, cell, w, st, None)
+    if st in ("rt", "l") and not (w["wr_cli"] is True and w["wr_srv"] is True):
+        probs.append(("VOID-RHO", f"rho-not-one-witness cli={w['wr_cli']} srv={w['wr_srv']} (want window_reliable: true on both ends)"))
+    if st in ("l", "p"):
+        tok = [x.split("=", 1)[1] for x in spec[3] if x.startswith("RWM_PERF_RATE_MBIT=")][0]
+        if not w["pace_echo"] or w["pace_gate_cli"] != tok:
+            probs.append(("VOID-WITNESS", f"pace-echo={w['pace_echo']} gate_cli={w['pace_gate_cli']} (want {tok})"))
+    row["w69"], row["stop69"] = w, stop_of(arm, w)
+    row["void69"] = sorted({lab for lab, _ in probs})
+    sha_p = sha_problems(seat, sha)
+    dnf = bool(row.get("dnf"))
+    cur = row["status"]
+    if sha_p:
+        row["problems"].extend(sha_p)
+        row["status"] = cur if cur in INFRA + CRASH else "VOID-SEAT"
+    elif cur in INFRA + CRASH:
+        pass
+    elif probs and not dnf:
+        row["problems"].extend(f"{lab}: {txt}" for lab, txt in probs)
+        row["status"] = sorted((lab for lab, _ in probs), key=LABELS.index)[0]
+    elif cur == "LIVE" and st in ("k", "a") and not dnf and row["tick_span_s"] < pb.MIN_TICK_S:
+        row["status"] = "VOID-SHORT"
+        row["problems"].append(f"short-row last-tick={row['tick_span_s']}s (< {pb.MIN_TICK_S:g} s)")
+    return row
+
+
+def error_row(plan_id, cell, arm, seed, rep, rc, e):
+    return {"plan69": True, "plan": plan_id, "cell": cell, "arm": arm, "store": "def", "seed": str(seed), "rep": int(rep), "rc": int(rc) if str(rc).lstrip("-").isdigit() else 1,
+            "status": "NO_DATA", "problems": [f"parser-error {type(e).__name__}: {e}"], "dnf": None, "w69": {}, "stop69": [], "mbps": None, "cpu_cli": None, "cpu_srv": None}
+
+
+def rows_of(paths):
+    rows, tokens = [], []
+    for path in paths:
+        for ln in lc.read(path):
+            if ln.startswith("P69ROW "):
+                try:
+                    rows.append(json.loads(ln[len("P69ROW "):]))
+                except ValueError:
+                    tokens.append("MALFORMED-P69ROW")
+            for t in pp.ABORT_TOKENS:
+                if ln.startswith(t):
+                    tokens.append(t)
+    return rows, tokens
+
+
+def live(rows, cell, arm):
+    return [r for r in rows if r["cell"] == cell and r["arm"] == arm and r["status"] == "LIVE"]
+
+
+def block1(plan_id, path, out=print):
+    rows, _ = rows_of([path])
+    first = {}
+    for r in rows:
+        first.setdefault((r["cell"], r["arm"]), r)
+    bad = [f"{c} {a}: {r['status']} {'; '.join(r['problems'])}" for (c, a), r in sorted(first.items()) if r["status"] != "LIVE"]
+    for b in bad:
+        out("BLOCK1-FAIL69 " + b)
+    return 1 if bad else 0
+
+
+def smoke(plan_id, path, out=print):
+    rows, _ = rows_of([path])
+    got = {(r["cell"], r["arm"]): r for r in rows}
+    want = [(c, a) for c, _, a, _, _ in plan69.plan(plan_id, True)]
+    bad = []
+
+    def crit(name, fails):
+        out(("PASS " if not fails else "FAIL ") + name + ("" if not fails else ": " + "; ".join(fails)))
+        bad.extend(fails)
+    out(f"SMOKE69 {plan_id} rows={len(rows)}/{len(want)}")
+    crit("every smoke row ran", [f"{c} {a}: no row" for c, a in want if (c, a) not in got])
+    rs = [got[k] for k in want if k in got]
+    crit("every smoke row is LIVE with every witness read", [f"{r['cell']} {r['arm']}: {r['status']} {r['problems']}" for r in rs if r["status"] != "LIVE"])
+    crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
+    if bad:
+        out("SMOKE-FAIL " + "; ".join(bad))
+        return 1
+    out("SMOKE-PASS")
+    return 0
+
+
+def score(plan_id, paths, out=print):
+    import s69_report
+    return s69_report.report(plan_id, paths, out)
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+    cmd, a = argv[0], argv[1:]
+    if cmd == "row":
+        plan_id, a = (a[0], a[1:]) if a and a[0].startswith("69") else (os.environ.get("LD_PLAN", ""), a)
+        cell, arm, seed, rep, rc, wall, drv, cli, srv = a[:9]
+        cot = a[9] if len(a) > 9 else 0
+        sha = a[10] if len(a) > 10 else None
+        os.environ.setdefault("LD_PLAN", plan_id)
+        try:
+            r = row_of(plan_id, cell, arm, seed, rep, rc, wall, lc.read(drv), lc.read(cli), lc.read(srv), cot, sha)
+        except Exception as e:      # never raise: a parser that dies deletes the rows the abort accounting is made of
+            r = error_row(plan_id, cell, arm, seed, rep, rc, e)
+        print("P69ROW " + json.dumps(r, sort_keys=True, default=str))
+        return 0
+    if cmd == "score":
+        score(a[0], a[1:])
+        return 0
+    if cmd == "smoke":
+        return smoke(a[0], a[1])
+    if cmd == "block1":
+        return block1(a[0], a[1])
+    if cmd == "scoreg":
+        score69g(a[1:], print, a[0])
+        return 0
+    if cmd == "smokeg":
+        return smoke69g(a[1], a[0])
+    if cmd == "block1g":
+        return block1_g(a[0], a[1])
+    if cmd == "stopg":
+        return stop_g(a[0])
+    if cmd == "stopp":
+        return stop_p(a[0])
+    print(f"unknown command {cmd}")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -81,6 +81,7 @@ cd "$HERE" || { echo "ABORT-CD $HERE"; exit 3; }
 source ./lib_battery.sh
 declare -F crlf_guard >/dev/null || { echo "ABORT-LIB lib_battery.sh did not load"; exit 3; }
 crlf_guard plan68.py s68_report.py test_harness68.py test_s68.py
+crlf_guard plan69.py s69_score.py s69_report.py test_plan69.py loopdiag_p69.sh
 crlf_guard lib.sh lib_battery.sh loopdiag_battery.sh loopdiag_parse.py anchordiag_parse.py stage3_parse.py \
     storelaw_parse.py disp36.py disp40.py place38_parse.py place41b_score.py bbr48_score.py test_bbr48_parse.py tail52_score.py test_tail52.py snap53_score.py test_snap53.py pool54_score.py test_pool54.py pool56_score.py test_pool56.py pool57_score.py test_pool57.py mbar59_score.py test_mbar59.py plan60.py s60_score.py test_s60.py plan61.py s61_score.py test_s61.py test_harness61.py plan62.py s62_score.py test_s62.py test_harness62.py place43_parse.py place46_parse.py event_inject.py test_guard_v2.py perf_rwm_c.sh topo.sh topo_dual.sh l1common.py plan64.py rt64_score.py framing64.py s65_score.py plan51e.py s51e_score.py plan51.py s51_score.py test_s51e.py test_s51.py plan63.py test_harness63.py test_harness51.py plan68.py s68_report.py test_harness68.py test_s68.py plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py tun67_battery.sh loopdiag_p67.sh repeat67_run.sh binid67_run.sh lockcheck67.sh
 
@@ -97,7 +98,8 @@ TMPD="${LD_TMPD:-/tmp}"
 P61=0; case "$PLAN" in 61a|61b) P61=1 ;; esac      # status 61 (the c3 sweep): single-seat like plan 60, its own tables (plan61.py)
 P62=0; case "$PLAN" in 62r0|62a) P62=1 ;; esac      # status 62 (c3 at jitter 0): plan 61's shape, its own tables (plan62.py)
 P67=0; case "$PLAN" in 67a|67r|67p|67o|67d) P67=1 ;; esac      # status 67 (VM batch 1): stages A / R1 / R2 / the pool block / the dump twins (stage G is plan 41d with LD_WITNESS67, stage T is tun67_battery.sh)
-{ [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
+P69=0; case "$PLAN" in 69bk|69ba|69brt|69bl|69bp) P69=1 ;; esac      # status 69 (the hand-off gate, step 2): stages K / A / RT / L / P of session 69b (stages G1 / G2 are plan 41d with LD_WITNESS69)
+{ [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (69bk|69ba|69brt|69bl|69bp|68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
 # Plans 43 and 43b share the oracle code path (P43=1).
 P43=0; { [ "$PLAN" = "43" ] || [ "$PLAN" = "43b" ]; } && P43=1
 # Plan 43b: the plan variables must be set (an amendment sets them); unset = nothing is run.
@@ -159,7 +161,11 @@ P64=0; P65=0; [ "$PLAN" = "65" ] && P65=1
 # from the envelope; the pacer seats' rows run their OWN tools tree's perf_rwm_c.sh (LD_TOOLS_<SEAT>: the tree whose lib.sh forwards RWM_PERF_RATE_MBIT, registration 1.2). Bytes, timeout, hint and env come from plan67.py
 # armspec; a row runs ONCE per attempt (TRIES=1) and a precondition-witness void is re-run once by run_slot67 (plan67.py replace decides from the ledger); an S06-FAIL row never is.
 [ "$P67" = 1 ] && { TRIES=1; P38=1; PCAND=1; }
+# Plan 69 (status 69, reg-handoff-gate.md section 17; plan69.py, s69_score.py): stage G1 / G2 = plan 41d with LD_WITNESS69 = g1 | g2 (BASE arm = the BASE seat, CAND arm = the CAND seat: G1 with bbr_rs + the gate, G2 with no arm env = Z); stages K / A / RT / L / P
+# (69bk 69ba 69brt 69bl 69bp) run the binary of each arm's SEAT (plan69.py seat: LD_BIN_<SEAT> / LD_SHA_<SEAT>), one row per attempt (TRIES=1), a precondition-witness void re-run once (plan69.py replace); bytes, timeout, hint and env from plan69.py armspec.
+[ "$P69" = 1 ] && { TRIES=1; P38=1; PCAND=1; }
 HINT=bulk; [ "$P59" = 1 ] && HINT=realtime; [ "$P64" = 1 ] && HINT=realtime
+W69="${LD_WITNESS69:-}"; { [ -z "$W69" ] || { [ "$PLAN" = "41d" ] && { [ "$W69" = "g1" ] || [ "$W69" = "g2" ]; }; }; } || { echo "ABORT-PLAN LD_WITNESS69=$W69 is defined for the plan-41d stage only (g1|g2), not $PLAN"; exit 3; }
 W67="${LD_WITNESS67:-}"; { [ -z "$W67" ] || { [ "$PLAN" = "41d" ] && { [ "$W67" = "g1" ] || [ "$W67" = "g2" ]; }; }; } || { echo "ABORT-PLAN LD_WITNESS67=$W67 is defined for the plan-41d stage only (g1|g2), not $PLAN"; exit 3; }
 # Plan 64's stage G = plan 41d + the F2 row witnesses (LD_WITNESS64=1; run_all carries it for LD_PLAN=64): the parser reads it.
 W64="${LD_WITNESS64:-0}"; [ "$W64" = 1 ] && [ "$PLAN" != "41d" ] && { echo "ABORT-PLAN LD_WITNESS64=1 is defined for the plan-41d stage only, not $PLAN"; exit 3; }
@@ -180,6 +186,7 @@ P63=0; [ "$PLAN" = "63" ] && { P63=1; P38=1; PCAND=1; TRIES=1; }
 P68=0; P68R=0; P68S=0; P68T=0; P68U=0; P68V=0; { [ "$PLAN" = "68" ] || [ "$PLAN" = "68r" ] || [ "$PLAN" = "68s" ] || [ "$PLAN" = "68t" ] || [ "$PLAN" = "68u" ] || [ "$PLAN" = "68v" ]; } && { P68=1; P63=1; P38=1; PCAND=1; }; [ "$PLAN" = "68r" ] && P68R=1; [ "$PLAN" = "68s" ] && P68S=1; [ "$PLAN" = "68t" ] && P68T=1; [ "$PLAN" = "68u" ] && P68U=1; [ "$PLAN" = "68v" ] && P68V=1      # 68r = plan68.py's rerun table (36 rows); 68s = its second rerun (30 rows)
 SCRUB_EXTRA=()
 { [ "$P51" = 1 ] || [ "$P51E" = 1 ] || [ "$P63" = 1 ] || [ "$P67" = 1 ]; } && SCRUB_EXTRA=(-u RWM_DELTA -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_MIN_R -u RWM_CC_PACE -u RWM_PERF_RATE_MBIT)
+{ [ "$P69" = 1 ] || [ -n "$W69" ]; } && SCRUB_EXTRA+=(-u RWM_PERF_RATE_MBIT -u RWM_PERF_BURST)      # plan 69: no row inherits a pacing source (K, A, RT and the guard stages are unpaced; L and P set the rate through their arm env)
 [ "$P68" = 1 ] && SCRUB_EXTRA+=(-u RWM_HOFF_GATE -u RWM_PERF_BURST)      # plan 68: R4 leaves the gate unset whatever the shell holds; no row inherits a burst source (the BU arms set it) (RWM_QUIC_CC is scrubbed for every plan below)
 # Plan 54 (the guard) is plan 41d unchanged; LD_WITNESS54=1 (run_all carries it for LD_PLAN=54) adds the row witnesses in the parser and the [SNAPV] preflight below.
 W54="${LD_WITNESS54:-0}"; [ "$W54" = 1 ] && [ "$PLAN" != "41d" ] && { echo "ABORT-PLAN LD_WITNESS54=1 is defined for the plan-41d stage only, not $PLAN"; exit 3; }
@@ -221,6 +228,7 @@ fi
 if [ "$P62" = 1 ]; then INSTR_ENV=(RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=120 RWM_NETEM_WITNESS=1); KEEP_PAT="$KEEP_PAT|\[NETEM\]"; fi
 # Plan 67: the guard's instrument env (RWM_RTOBS gives the [LAG] lines, RWM_RDIAG the receiver's below_floor); the per-row timeout is the arm's (tmo_env). The twins' [ACCT] / [ACCT-RX] lines are kept in the ledger by run_one (ACCT-KEPT).
 [ "$P67" = 1 ] && INSTR_ENV=(RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=200)
+[ "$P69" = 1 ] && INSTR_ENV=(RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=200)      # plan 69: plan 41d's instrument env on every row (section 17.1); the per-row timeout is the arm's (tmo_env)
 # Plan 51e: plan 59's env (RWM_DIAG=1 RWM_RDIAG=1, no RWM_RTOBS); the per-row timeout is the arm's (75 s paced, 30 s U). Plan 51: plan 48-54's guard env (RWM_RTOBS=1 RWM_RDIAG=1) at 200 s.
 [ "$P51E" = 1 ] && INSTR_ENV=(RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=75)
 [ "$P63" = 1 ] && INSTR_ENV=(RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=75)      # plan 63: plan 51e's instrument env; the per-row timeout is the arm's (tmo_env)
@@ -309,6 +317,21 @@ if [ "$P67" = 1 ]; then
       esac
     done < <(python3 ./plan67.py strings "$_seat")
     { [ -z "${!_tv:-}" ] || [ -f "${!_tv}/perf_rwm_c.sh" ]; } || { _lb_say "ABORT-BIN plan 67 seat $_seat: no perf_rwm_c.sh in ${!_tv}"; exit 5; }
+  done
+fi
+if [ "$P69" = 1 ] || [ -n "$W69" ]; then
+  # Plan 69: every seat this stage runs, before any row: the file, its sha against the pin the envelope checked, and the strings that identify it (plan69.py strings: ABORT-SEAT on a mix-up of two trees).
+  for _seat in ${LD_SEATS69:?LD_SEATS69 (the seats this stage runs)}; do
+    _bv="LD_BIN_$_seat"; _sv="LD_SHA_$_seat"
+    [ -n "${!_bv:-}" ] && [ -n "${!_sv:-}" ] || { _lb_say "ABORT-SHA plan 69 seat $_seat: $_bv / $_sv unset"; exit 5; }
+    preflight_binary "${!_bv}" "RWM_STORE"
+    [ "$(sha256sum "${!_bv}" | cut -d' ' -f1)" = "${!_sv}" ] || { _lb_say "ABORT-SHA plan 69 seat $_seat: ${!_bv} does not hash to its pin ${!_sv}"; exit 5; }
+    while read -r _kind _str; do
+      case "$_kind" in
+        need) grep -aqF -- "$_str" "${!_bv}" 2>/dev/null || { _lb_say "ABORT-SEAT plan 69 seat $_seat: the binary has no '$_str' string"; exit 5; } ;;
+        forbid) ! grep -aqF -- "$_str" "${!_bv}" 2>/dev/null || { _lb_say "ABORT-SEAT plan 69 seat $_seat: the binary carries '$_str'"; exit 5; } ;;
+      esac
+    done < <(python3 ./plan69.py strings "$_seat")
   done
 fi
 if [ "$P68" = 1 ]; then
@@ -444,6 +467,17 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     RBIN="${!p67_bv:-}"; RWANT="${!p67_sv:-}"
     [ -z "${!p67_tv:-}" ] || PERFDIR="${!p67_tv}"
   fi
+  local p69_arm_env=""
+  if [ "$P69" = 1 ]; then
+    # Plan 69 (stages K / A / RT / L / P): bytes / timeout / hint / env from plan69.py armspec (the ONE table) and the binary of the arm's seat (B is BASE-P in L and P).
+    local p69_spec p69_tmo p69_seat p69_bv p69_sv
+    p69_spec="$(python3 ./plan69.py armspec "$PLAN" "$cell" "$arm")" || { echo "UNKNOWN-ARM $arm at $cell (plan $PLAN)" >> "$OUT"; return 0; }
+    read -r bytes p69_tmo HINT p69_arm_env <<< "$p69_spec"
+    rowbytes="$bytes"; tmo_env=(RWM_PERF_TIMEOUT_S="$p69_tmo")
+    p69_seat="$(python3 ./plan69.py seat "$PLAN" "$arm")" || { echo "UNKNOWN-ARM $arm (plan 69: no seat)" >> "$OUT"; return 0; }
+    p69_bv="LD_BIN_$p69_seat"; p69_sv="LD_SHA_$p69_seat"
+    RBIN="${!p69_bv:-}"; RWANT="${!p69_sv:-}"
+  fi
   if [ "$P68" = 1 ]; then
     # Plan 68: the row's bytes, timeout, hint and env from plan68.py armspec; B<cell> runs the BASE seat's binary, R<cell> / G<cell> the CAND's (an UNBUILT cell is refused here).
     local p68_spec p68_tmo
@@ -479,7 +513,9 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     evt_env=(RWM_EVENT="$(python3 ./place46_parse.py event "$variant")")
     [ "$rep" = "0" ] && evt_env+=(RWM_EVENT_QDISC=1)
   fi
-  if [ "$P67" = 1 ]; then
+  if [ "$P69" = 1 ]; then
+    read -r -a arm_env <<< "$p69_arm_env"      # plan69.py armspec: the stage cell's env (rho = 1, the pacing rate), then the arm's (B none, G bbr_rs + the gate, R4 bbr_rs, Z none)
+  elif [ "$P67" = 1 ]; then
     read -r -a arm_env <<< "$p67_arm_env"      # plan67.py armspec: RWM_STORE_PATH_POOL=<pool> (the pool block), RWM_SUCC_DUMP=1 (the dump twins), plan 51e's PM env (R2: RWM_SLAW first, RWM_C_RELIABLE=0, RWM_PERF_RATE_MBIT=35)
   elif [ "$P51" = 1 ] || [ "$P51E" = 1 ] || [ "$P63" = 1 ]; then
     read -r -a arm_env <<< "$p51_arm_env"      # plan51.py: RWM_DELTA=<v> on a numeric arm, nothing on a named-hint arm; plan51e.py: RWM_SLAW first, RWM_C_RELIABLE=0, RWM_PERF_RATE_MBIT on PL / PM
@@ -560,7 +596,9 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
           # RB = the BASE seat's binary, RC = the CAND seat's (plan64.SEAT_OF is the scorer's copy); neither sets any env: the row differs by binary alone
           [ "$arm" = "RB" ] && { RBIN="$BIN_BASE"; RWANT="$WANT_BASE"; } ;;
     CAND) [ "$PCAND" = 1 ] || { echo "UNKNOWN-ARM $arm (plan 41c/46/48 only)" >> "$OUT"; return 0; }
-          [ "$P48" = 1 ] && arm_env=(RWM_QUIC_CC=bbr_rs) ;;
+          [ "$P48" = 1 ] && arm_env=(RWM_QUIC_CC=bbr_rs)
+          [ "$W69" = "g1" ] && arm_env=(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1)      # plan 69 G1: the CAND arm is G (plan69.G_CAND_ENV is the table's copy; test_plan69 asserts it); G2 sets nothing: the CAND arm is Z (quinn's BBR, no gate)
+          ;;
     PWR) arm_env=(RWM_STORE_LAW=power) ;;
     KNEE) [[ "$knee" =~ ^[0-9]+$ ]] || { echo "UNKNOWN-KNEE $cell '$knee'" >> "$OUT"; return 0; }
           arm_env=(RWM_STORE="$knee") ;;
@@ -597,7 +635,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     cd "$PERFDIR" || { _lb_say "ABORT-BIN $name: no tools dir $PERFDIR"; exit 5; }      # plan 67: a pacer seat's own tools tree; every other row: $HERE (a no-op)
     env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
         -u RWM_RTOBS -u RWM_ACKDIAG -u RWM_LOOPDIAG -u RWM_IO_RT -u RWM_STORE_PATHS \
-        -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM \
+        -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_HOFF_GATE -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM \
         -u RWM_ORACLE_L_DGPS -u RWM_ORACLE_HOLD -u RWM_ORACLE_DIAG -u RWM_ORACLE_GAIN -u RWM_ORACLE_BRAKE_OFFSET_US \
         -u RWM_EVENT -u RWM_EVENT_QDISC -u RWM_EVENT_ONSET_S -u RWM_EVENT_HOLD_S -u RWM_RTT_DUMP -u RWM_RTT_DUMP_MAX -u RWM_NETEM_WITNESS \
         "${SCRUB_EXTRA[@]}" "${arm_env[@]}" "${evt_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" \
@@ -648,6 +686,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
   [ "$P38" = 1 ] && parser=./place38_parse.py
   [ "$P43" = 1 ] && parser=./place43_parse.py
   [ "$P46" = 1 ] && parser=./place46_parse.py
+  [ "$P69" = 1 ] && parser=./s69_score.py      # plan 69 stages K / A / RT / L / P: the row parser reads LD_SHA_<SEAT>, prints P69ROW
   [ "$P67" = 1 ] && parser=./s67_score.py      # plan 67: the row parser takes the plan from LD_PLAN, reads LD_SHA_<SEAT>, prints P67ROW
   if LD_PLAN="$PLAN" LD_ROW_BYTES="$rowbytes" LD_ONDISK="$ondisk" LD_IO_FULL10="$io_max" LD_IO_B="$io_b" LD_IO_A="$io_a" LD_PROCS_B="$procs_b" LD_PROCS_A="$procs_a" LD_PCAP_DIR="$pdir" LD_TABLE_DIR="$OUTDIR/tables" P38_STORE="${p38store:-def}" \
       P46_VARIANT="$variant" LD_EVT="$base-evt.txt" LD_EVTQ="$base-evtq.txt" \
@@ -674,8 +713,9 @@ echo "=== LOOP-DIAG BATTERY tag=$TAG smoke=${LD_SMOKE:-0} $(date -u +%FT%TZ)" >>
 echo "=== binary $BIN sha256 $WANT" >> "$OUT"
 { [ "$P41" = 1 ] || [ "$P46" = 1 ] || [ "$P63" = 1 ]; } && echo "=== binary-base $BIN_BASE sha256 $WANT_BASE" >> "$OUT"
 # Plan 67 (stages A / R1 / R2 / pool / dump, and stage G: plan 41d with LD_WITNESS67): the drop state rides IN the ledger (s67_score.py reads it, the environment is only its fallback), so a pulled ledger scores on the host exactly as on the VM
+if [ "$P69" = 1 ] || [ -n "$W69" ]; then echo "LD-PLAN69 plan=$PLAN${W69:+ stage=$W69} seats=${LD_SEATS69:-}" >> "$OUT"; fi
 if [ "$P67" = 1 ] || [ -n "$W67" ]; then echo "LD-PLAN67 plan=$PLAN${W67:+ stage=$W67} drop_s2=${LD_DROP_S2:-0}" >> "$OUT"; fi
-echo "=== env RWM_GEN=0 RWM_DIAG=1 ${INSTR_ENV[*]} bulk window runs=1; every arm env -u RWM_EST_CADENCE RWM_POOL_ANCHOR RWM_EMIT_BATCH RWM_EMIT_BURST RWM_RTOBS RWM_ACKDIAG RWM_LOOPDIAG RWM_IO_RT RWM_STORE_PATHS RWM_PLAIN_RS RWM_STORE RWM_QUIC_CC RWM_STORE_LAW RWM_RDIAG RWM_PCAP_DIR RWM_UNIFIED RWM_UNIFIED_SHED RWM_C_RELIABLE RWM_SLAW RWM_THREE_TERM RWM_SUCC_DUMP RWM_SUCC_DUMP_MAX RWM_STORE_PATH_POOL; plan=$PLAN witness54=$W54 (plan 36: no ACKDIAG/LOOPDIAG; CAP<n> sets RWM_PCAP_DIR=<pcap dir>) (plan 34 adds RWM_RDIAG=1); S<n>/DEF<n> set RWM_STORE=<n>, BRS<n> sets RWM_QUIC_CC=bbr_rs RWM_STORE=<n>, PWR sets RWM_STORE_LAW=power, KNEE sets RWM_STORE=<cell knee>" >> "$OUT"
+echo "=== env RWM_GEN=0 RWM_DIAG=1 ${INSTR_ENV[*]} bulk window runs=1; every arm env -u RWM_EST_CADENCE RWM_POOL_ANCHOR RWM_EMIT_BATCH RWM_EMIT_BURST RWM_RTOBS RWM_ACKDIAG RWM_LOOPDIAG RWM_IO_RT RWM_STORE_PATHS RWM_PLAIN_RS RWM_STORE RWM_QUIC_CC RWM_HOFF_GATE RWM_STORE_LAW RWM_RDIAG RWM_PCAP_DIR RWM_UNIFIED RWM_UNIFIED_SHED RWM_C_RELIABLE RWM_SLAW RWM_THREE_TERM RWM_SUCC_DUMP RWM_SUCC_DUMP_MAX RWM_STORE_PATH_POOL; plan=$PLAN witness54=$W54 (plan 36: no ACKDIAG/LOOPDIAG; CAP<n> sets RWM_PCAP_DIR=<pcap dir>) (plan 34 adds RWM_RDIAG=1); S<n>/DEF<n> set RWM_STORE=<n>, BRS<n> sets RWM_QUIC_CC=bbr_rs RWM_STORE=<n>, PWR sets RWM_STORE_LAW=power, KNEE sets RWM_STORE=<cell knee>" >> "$OUT"
 [ "${#SCRUB_EXTRA[@]}" -gt 0 ] && echo "=== scrub (plans 51 / 51e) ${SCRUB_EXTRA[*]}" >> "$OUT"
 lscpu | grep -E 'Model name|Flags|^CPU\(s\)' | head -3 >> "$OUT" || true
 
@@ -898,8 +938,9 @@ plan41c() { # smoke -> the whole plan (0), or the two smoke rows (1)
     mapfile -t tbl < "$LD_REPL_FILE"
     { [ "${#tbl[@]}" -ge 1 ] && [ "${#tbl[@]}" -le 4 ]; } || { echo "ABORT-PLAN41C replacement list has ${#tbl[@]} rows (1 to 4)" >> "$OUT"; exit 3; }
   elif [ "$1" = "1" ]; then
-    mapfile -t tbl < <(if [ "$PLAN" = "41d" ]; then python3 ./place38_parse.py plan41d smoke; else python3 ./place38_parse.py plan41c smoke; fi)        # plan 41d adds a 600 MB c8 row
-    [ "${#tbl[@]}" -eq "$([ "$PLAN" = "41d" ] && echo 3 || echo 2)" ] || { echo "ABORT-PLAN41C smoke table has ${#tbl[@]} rows" >> "$OUT"; exit 3; }
+    if [ -n "$W69" ]; then mapfile -t tbl < <(python3 ./plan69.py plan 41d "$W69" smoke)      # plan 69: a BASE and a CAND row on each of c1s, c1d, c2, c8 (G2: c2 only), section 17.7 item 6
+    else mapfile -t tbl < <(if [ "$PLAN" = "41d" ]; then python3 ./place38_parse.py plan41d smoke; else python3 ./place38_parse.py plan41c smoke; fi); fi        # plan 41d adds a 600 MB c8 row
+    [ "${#tbl[@]}" -eq "$([ -n "$W69" ] && python3 ./plan69.py count 41d "$W69" smoke || { [ "$PLAN" = "41d" ] && echo 3 || echo 2; })" ] || { echo "ABORT-PLAN41C smoke table has ${#tbl[@]} rows" >> "$OUT"; exit 3; }
   else
     mapfile -t tbl < <(if [ "$PLAN" = "41d" ]; then python3 ./place38_parse.py plan41d; else python3 ./place38_parse.py plan41c; fi)
     [ "${#tbl[@]}" -eq 96 ] || { echo "ABORT-PLAN41C table has ${#tbl[@]} rows (96)" >> "$OUT"; exit 3; }
@@ -907,11 +948,23 @@ plan41c() { # smoke -> the whole plan (0), or the two smoke rows (1)
   # Plan 67 stage G (LD_WITNESS67 = g1 | g2, registration 5.2): after block 1 (s67_score.G_BLOCK1_N = 8 rows: plan 41c's first group, the smallest prefix that holds every (cell, arm) once) each (cell, arm)'s first row must be LIVE
   # with its G witnesses, else the stage stops (exit 6: FAILED-<stage>, the envelope goes on to the next stage). Not on the smoke, not on the replacement run.
   [ -z "$W67" ] || [ "$1" = "1" ] || [ -n "${LD_REPL_FILE:-}" ] || b1g="$(python3 -c 'import s67_score; print(s67_score.G_BLOCK1_N)')"
+  [ -z "$W69" ] || [ "$1" = "1" ] || [ -n "${LD_REPL_FILE:-}" ] || b1g="$(python3 -c 'import s69_score; print(s69_score.G_BLOCK1_N)')"
   for line in "${tbl[@]}"; do
     read -r cell store arm seed rep <<< "$line"
     run_one "$cell" "$arm" "$seed" "$rep" "$store"
     n=$(( n + 1 ))
-    if [ "$b1g" -gt 0 ] && [ "$n" -eq "$b1g" ]; then
+    if [ -n "$W69" ] && [ "$1" != "1" ] && ! python3 ./s69_score.py stopg "$OUT" >> "$OUT" 2>&1; then      # plan 69: fs_over > 0 on a G row (the gate leaked) or a G row without gate=on stops the stage after that row (a stop, never a void)
+      echo "FAILED-STAGE69 plan 41d ($W69) STOP after row $n: a G row leaked (fs_over > 0) or lacks gate=on $(date -u +%FT%TZ)" >> "$OUT"
+      _lb_say "FAILED-STAGE69 plan 41d ($W69) -- STOP (fs_over / gate=on)"; exit 6
+    fi
+    if [ -n "$W69" ] && [ "$b1g" -gt 0 ] && [ "$n" -eq "$b1g" ]; then
+      if ! python3 ./s69_score.py block1g "$W69" "$OUT" >> "$OUT" 2>&1; then
+        echo "FAILED-STAGE69 plan 41d ($W69) after block 1 ($n rows): a (cell, arm)'s first real row is not LIVE with its witnesses; the stage stops $(date -u +%FT%TZ)" >> "$OUT"
+        _lb_say "FAILED-STAGE69 plan 41d ($W69) -- stage stopped (block-1 rule)"; exit 6
+      fi
+      echo "BLOCK1-OK69 plan 41d ($W69) ($n rows)" >> "$OUT"
+    fi
+    if [ -n "$W67" ] && [ "$b1g" -gt 0 ] && [ "$n" -eq "$b1g" ]; then
       if ! python3 ./s67_score.py block1g "$W67" "$OUT" >> "$OUT" 2>&1; then
         echo "FAILED-STAGE67 plan 41d ($W67) after block 1 ($n rows): a (cell, arm)'s first real row is not LIVE with its G witnesses; the stage stops $(date -u +%FT%TZ)" >> "$OUT"
         _lb_say "FAILED-STAGE67 plan 41d ($W67) -- stage stopped (block-1 rule)"; exit 6
@@ -1301,6 +1354,58 @@ if [ "$P67" = 1 ]; then
   plan67 0
   echo "=== ARMCOUNTS $(date -u +%FT%TZ)" >> "$OUT"
   grep -ac '^P67ROW ' "$OUT" | sed 's/^/ROWS /' >> "$OUT"
+  echo "LD-BATTERY-DONE tag=$TAG blocks=$BLOCK $(date -u +%FT%TZ)" >> "$OUT"
+  exit 0
+fi
+
+# ── plan 69 (stages K / A / RT / L / P of session 69b; reported only): one stage per battery launch (LD_PLAN = 69bk | 69ba | 69brt | 69bl | 69bp); the table, the row specs and the replacement cap are plan69.py's ──
+run_slot69() { # cell arm seed rep store
+  local why
+  ATTEMPT_OFF=0
+  run_one "$@"
+  if why="$(python3 ./plan69.py replace "$PLAN" "$OUT" "$1" "$2" "$3" "$4")"; then
+    echo "REPLACE69 $1 $2 s$3 rep=$4 reason=$why $(date -u +%T)" >> "$OUT"
+    ATTEMPT_OFF=10      # the replacement's per-row logs are a11 / a12: the void row's a1 / a2 stay as evidence
+    run_one "$@"
+    ATTEMPT_OFF=0
+  fi
+}
+plan69() { # smoke -> the whole table (0), or the smoke rows (1)
+  local -a tbl
+  local line cell store arm seed rep n=0 b1
+  if [ "$1" = "1" ]; then mapfile -t tbl < <(python3 ./plan69.py plan "$PLAN" smoke); else mapfile -t tbl < <(python3 ./plan69.py plan "$PLAN"); fi
+  [ "${#tbl[@]}" -gt 0 ] && [ "${#tbl[@]}" -eq "$(python3 ./plan69.py count "$PLAN" $([ "$1" = "1" ] && echo smoke))" ] || { echo "ABORT-PLAN69 table has ${#tbl[@]} rows (plan69.py count disagrees)" >> "$OUT"; exit 3; }
+  b1="$(python3 ./plan69.py block1n "$PLAN")"
+  for line in "${tbl[@]}"; do
+    read -r cell store arm seed rep <<< "$line"
+    if [ "$1" = "1" ]; then run_one "$cell" "$arm" "$seed" "$rep" "$store"; else run_slot69 "$cell" "$arm" "$seed" "$rep" "$store"; fi
+    n=$(( n + 1 ))
+    if [ "$1" != "1" ] && ! python3 ./s69_score.py stopp "$OUT" >> "$OUT" 2>&1; then      # fs_over > 0 on a G row (the gate leaked) or a G row without gate=on: a stop, read on every row run, never a void
+      echo "FAILED-STAGE69 plan $PLAN STOP after row $n: a G row leaked (fs_over > 0) or lacks gate=on $(date -u +%FT%TZ)" >> "$OUT"
+      _lb_say "FAILED-STAGE69 plan $PLAN -- STOP (fs_over / gate=on)"; exit 6
+    fi
+    if [ "$1" != "1" ] && [ "$b1" -gt 0 ] && [ "$n" -eq "$b1" ]; then
+      if ! python3 ./s69_score.py block1 "$PLAN" "$OUT" >> "$OUT" 2>&1; then
+        echo "FAILED-STAGE69 plan $PLAN after block 1 ($n rows): an arm's first real row is not LIVE with its precondition witnesses; the stage stops $(date -u +%FT%TZ)" >> "$OUT"
+        _lb_say "FAILED-STAGE69 plan $PLAN -- stage stopped (block-1 rule)"; exit 6
+      fi
+      echo "BLOCK1-OK69 plan $PLAN ($n rows)" >> "$OUT"
+    fi
+  done
+  if [ "$1" != "1" ]; then
+    echo "BLOCK-COMPLETE ${#tbl[@]} slots $(date -u +%FT%TZ)" >> "$OUT"
+    BLOCK=1
+  fi
+}
+if [ "$P69" = 1 ]; then
+  if [ "${LD_SMOKE:-0}" = "1" ]; then
+    plan69 1
+    echo "LD-BATTERY-DONE tag=$TAG blocks=0 $(date -u +%FT%TZ)" >> "$OUT"
+    exit 0
+  fi
+  plan69 0
+  echo "=== ARMCOUNTS $(date -u +%FT%TZ)" >> "$OUT"
+  grep -ac '^P69ROW ' "$OUT" | sed 's/^/ROWS /' >> "$OUT"
   echo "LD-BATTERY-DONE tag=$TAG blocks=$BLOCK $(date -u +%FT%TZ)" >> "$OUT"
   exit 0
 fi

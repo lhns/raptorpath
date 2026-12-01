@@ -72,6 +72,7 @@ if [ "$1" = "install" ]; then      # no root on the box: drop -o / -g
   shift; a=(); while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; *) a+=("$1"); shift ;; esac; done; set -- install "${a[@]}"
 fi
 keep=()
+[ -n "${STUB_INJECT_HOFF:-}" ] && keep+=("RWM_HOFF_GATE=1")      # plan 69: an ambient RWM_HOFF_GATE reaching the battery (the launch env leaking the arm): only the battery's `env -u` scrub keeps it off a B row
 for n in PATH HOME TMP TEMP TMPDIR SYSTEMROOT SystemRoot WINDIR windir COMSPEC USERPROFILE MSYSTEM LD_DEVSHM LD_PROCFS LD_TMPD $(compgen -e | grep '^STUB_'); do
   [ -n "${!n+x}" ] && keep+=("$n=${!n}")
 done
@@ -311,6 +312,12 @@ FAST_PATCHES = [
     ("plan67.py", "MIN_LIVE_A = 10  ", "MIN_LIVE_A = 2  ", 1),
     ("plan67.py", "MIN_LIVE_B0 = 4  ", "MIN_LIVE_B0 = 1  ", 1),
     ("plan67.py", "MIN_TWIN = 5  ", "MIN_TWIN = 2  ", 1),
+    ("plan69.py", "N_GROUPS_K = 6  ", "N_GROUPS_K = 2  ", 1),
+    ("plan69.py", "N_GROUPS_A = 6  ", "N_GROUPS_A = 2  ", 1),
+    ("plan69.py", "N_GROUPS_RT = 12  ", "N_GROUPS_RT = 2  ", 1),
+    ("plan69.py", "N_GROUPS_L = 6  ", "N_GROUPS_L = 2  ", 1),
+    ("plan69.py", "N_GROUPS_P = 6  ", "N_GROUPS_P = 2  ", 1),
+    ("loopdiag_p69.sh", "G_ROWS69=96     #", "G_ROWS69=16     #", 1),
     ("place46_parse.py", "SCORED_REPS = (1, 2)", "SCORED_REPS = (1,)", 1),
     ("place46_parse.py", 'SEEDS46 = ("42", "7")', 'SEEDS46 = ("42",)', 1),
     ("place46_parse.py", "EXPECT_ROWS46 = 22 ", "EXPECT_ROWS46 = 8 ", 1),
@@ -3711,7 +3718,270 @@ def extra_binid(kind):
         shutil.rmtree(root, ignore_errors=True)
 
 
+# ── plan 69 (status 69, the hand-off gate on bbr_rs against main, step 2: reg-handoff-gate.md section 17). 69a = the scored guards G1 (B against G) and G2 (B against Z), 69b = the reported stages K, A, RT, L, P. Three seats (BASE, CAND, BASE-P),
+#    one source tree each ($ROOT/seats/<seat>/src: a copy of the sandbox repo); the cargo stub copies $STUB_SEATDIR/<seat>.bin, whose comment lines carry the strings plan69.SEATS says the real binary holds. 69b's BASE and CAND are prebuilt (69a's
+#    binaries by sha) and its LD_RUN69A is a minimal copy of a 69a run dir (BINSHA.txt and the two complete guard ledgers). ──
+import plan69  # noqa: E402
+
+COMMIT69 = {"BASE": "ba5e" + "0" * 36, "CAND": "ca4d" + "0" * 36, "BASEP": "bb5e" + "0" * 36}
+
+
+def bin_text69(seat, defect=""):
+    need = list(plan69.SEATS[seat]["need"])
+    if defect == "seat-base-has-gate" and seat == "BASE":
+        need.append("RWM_HOFF_GATE")
+    if defect == "seat-cand-no-hoff" and seat == "CAND":
+        need = [x for x in need if x != "[HOFF] t="]
+    return "#!/bin/sh\n# stub engine binary, plan 69 seat %s\n" % seat + "".join("# %s\n" % x for x in need) + "exit 0\n"
+
+
+def sha69(seat, defect=""):
+    return hashlib.sha256(bin_text69(seat, defect).encode()).hexdigest()
+
+
+def make69(root, plan, path):
+    sb = make_sandbox(root, plan, None)
+    sd = os.path.join(sb["logs"], "seatbins")
+    os.makedirs(sd, exist_ok=True)
+    for seat in plan69.SEAT_ORDER:
+        with open(os.path.join(sd, seat + ".bin"), "w", newline="\n") as fh:
+            fh.write(bin_text69(seat, path))
+        pre = os.path.join(sb["logs"], "prebuilt-" + seat)
+        with open(pre, "w", newline="\n") as fh:
+            fh.write(bin_text69(seat, path))
+        os.chmod(pre, 0o755)
+    sb["seatdir"] = sd
+    for seat in plan69.SEAT_ORDER:
+        dst = os.path.join(sb["root"], "seats", seat, "src")
+        shutil.copytree(sb["repo"], dst)
+        with open(os.path.join(sb["root"], "seats", seat, "COMMIT"), "w", newline="\n") as fh:
+            fh.write(COMMIT69[seat] + "\n")
+    return sb
+
+
+def fake_run69a(root, complete=True, bad_sha=False):
+    """A minimal 69a run dir: BINSHA.txt (the BASE and CAND lines) and the two guard ledgers (complete or not)."""
+    d = os.path.join(root, "run69a")
+    os.makedirs(os.path.join(d, "g1"))
+    os.makedirs(os.path.join(d, "g2"))
+    with open(os.path.join(d, "BINSHA.txt"), "w", newline="\n") as fh:
+        for seat in ("BASE", "CAND"):
+            fh.write("%s  /dev/shm/ld/bin-%s/raptorpath  seat=%s commit=%s\n" % ("0" * 64 if (bad_sha and seat == "CAND") else sha69(seat), seat, seat, COMMIT69[seat]))
+    for st in ("g1", "g2"):
+        with open(os.path.join(d, st, "ld.log"), "w", newline="\n") as fh:
+            fh.write("P38ROW {}\n" + ("LD-BATTERY-DONE tag=ld blocks=12\n" if complete else ""))
+    return d
+
+
+def drv69(sb):
+    """The driver lines (drv8.log): scenario a, b, hint, bytes, mode, timeout, rate, burst, reliable, diag, qcc, hoff, the binary's directory."""
+    p = os.path.join(sb["logs"], "drv8.log")
+    return [ln.split() for ln in open(p).read().splitlines()] if os.path.exists(p) else []
+
+
+def case69(plan, path):
+    import json
+    tag = "%s/%s" % (plan, path)
+    root = tempfile.mkdtemp(prefix="stubrun-")
+    try:
+        sb = make69(root, plan, path)
+        extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMIT69["BASE"], "LD_PIN_CAND": COMMIT69["CAND"], "LD_PIN_BASEP": COMMIT69["BASEP"], "LD_TEST_SEAMS": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log"}
+        rehearse = path.startswith("rehearse")
+        if plan == "69a":
+            if not rehearse:
+                extra.update({"LD_BIN_SHA_BASE": sha69("BASE"), "LD_BIN_SHA_CAND": sha69("CAND")})
+        else:
+            extra.update({"LD_BIN_PREBUILT_BASE": px(os.path.join(sb["logs"], "prebuilt-BASE")), "LD_BIN_PREBUILT_CAND": px(os.path.join(sb["logs"], "prebuilt-CAND")),
+                          "LD_BIN_SHA_BASE": sha69("BASE"), "LD_BIN_SHA_CAND": sha69("CAND")})
+            if not rehearse:
+                extra.update({"LD_BIN_SHA_BASEP": sha69("BASEP"), "LD_RUN69A": px(fake_run69a(root, complete=(path != "order-incomplete"), bad_sha=(path == "order-sha-mismatch")))})
+        bad = {"nogate": "nogate", "noecho": "noecho", "inert": "inert", "fsover": "fsover", "norepair": "norepair", "gateonz": "gateonz", "smoke-null": "nullcpu", "g-smoke-null": "nullcpu"}
+        if path in bad:
+            extra["STUB_BAD69"] = bad[path]
+        if path == "budget":
+            extra["LD_HARD_MIN_S"] = "99999999"
+        if path == "seam-without-marker":
+            extra.pop("LD_TEST_SEAMS")
+        if path == "pin-missing":
+            extra.pop("LD_PIN_CAND")
+        if path == "order-missing":
+            extra.pop("LD_RUN69A", None)
+        if path == "base-not-prebuilt":
+            extra.pop("LD_BIN_PREBUILT_BASE")
+        if path in ("scrub", "scrub-mutant"):
+            extra["STUB_INJECT_HOFF"] = "1"
+        if path == "scrub-mutant":
+            bt = os.path.join(sb["repo"], "tools", "l1", "loopdiag_battery.sh")
+            txt = open(bt, newline="", encoding="utf-8").read()
+            assert txt.count("-u RWM_HOFF_GATE -u RWM_STORE_LAW") == 1
+            with open(bt, "w", newline="", encoding="utf-8") as fh:
+                fh.write(txt.replace("-u RWM_HOFF_GATE -u RWM_STORE_LAW", "-u RWM_STORE_LAW"))
+        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse or path in ("scrub", "scrub-mutant"), extra_env=extra)
+        e = era(sb)
+        run_dir = os.path.join(sb["root"], "run")
+        failed = os.path.exists(os.path.join(run_dir, "FAILED-ALL"))
+        builds = [c for c in cargo if "|build " in c]
+        tests = [c for c in cargo if "|test " in c]
+        calls = drv69(sb)
+        stages = plan69.stages(plan)
+
+        def ledger(st, name="ld.log"):
+            return led56(os.path.join(run_dir, st), name)
+
+        def score(st):
+            return open(os.path.join(run_dir, st, "score.txt"), errors="replace").read() if os.path.exists(os.path.join(run_dir, st, "score.txt")) else ""
+
+        def refused(text, rc_want, builds_n=0):
+            check(f"{tag}: `{text}` on record, rc {rc_want}, nothing measured (no row-parser call, no driver call), {builds_n} build(s)",
+                  rc == rc_want and text in out + e and rows == [] and calls == [] and len(builds) == builds_n, (rc, tail(out, 6), tail(e, 6), builds))
+            EXECUTED.add((plan, path))
+        if path == "budget":
+            return refused("ABORT-BUDGET plan %s" % plan, 3)
+        if path == "seam-without-marker":
+            return refused("ABORT-SEAM plan %s" % plan, 3)
+        if path == "pin-missing":
+            return refused("ABORT-SEAT plan 69 seat CAND: LD_PIN_CAND is unset", 5)
+        if path == "order-missing":
+            return refused("ABORT-ORDER plan 69b needs LD_RUN69A", 5)
+        if path in ("order-incomplete", "order-sha-mismatch"):
+            return refused("ABORT-ORDER plan 69b" + (": 69a's ledger" if path == "order-incomplete" else " seat CAND"), 5, builds_n=0)
+        if path == "base-not-prebuilt":
+            return refused("ABORT-BUILD plan 69b never builds BASE", 5)
+        if path in ("seat-base-has-gate", "seat-cand-no-hoff"):
+            want = "plan 69 seat BASE: the binary carries 'RWM_HOFF_GATE'" if path == "seat-base-has-gate" else "plan 69 seat CAND: the binary has no '[HOFF] t=' string"
+            check(f"{tag}: a seat binary that is not the registered build is ABORT-SEAT before any row ({want})", rc == 5 and failed and want in e and rows == [] and calls == [], (rc, tail(e, 5)))
+            EXECUTED.add((plan, path))
+            return
+        marker = "LD-ALL-REHEARSAL-DONE" if rehearse else "LD-ALL-DONE"
+        if path in ("smoke-null", "g-smoke-null"):
+            sm = smoke_text(os.path.join(run_dir, "g1" if plan == "69a" else "k"))
+            check(f"{tag}: a null clause field on a smoke row fails the rehearsal (ABORT-SMOKE, rc 5, no REHEARSAL-DONE, the criterion prints FAIL)",
+                  rc == 5 and "ABORT-SMOKE" in e and "LD-ALL-REHEARSAL-DONE" not in out and ("FAIL all of the cell's clause fields" in sm or "FAIL every smoke row is LIVE" in sm), (rc, sm[-600:]))
+            EXECUTED.add((plan, path))
+            return
+        if path in ("scrub", "scrub-mutant"):
+            g1calls = calls[:8]
+            b_hoff = {c[-2] for c in g1calls if c[-1] == "bindir=bin-BASE"}
+            led = led56(os.path.join(run_dir, "g1"), "smoke.log")
+            if path == "scrub":
+                check(f"{tag}: with RWM_HOFF_GATE injected into the battery's environment (the launch env leaking the arm) every BASE (B) row's driver env still has no gate, the G rows have it, the smoke passes",
+                      rc == 0 and b_hoff == {"hoff=unset"} and {c[-2] for c in g1calls if c[-1] == "bindir=bin-CAND"} == {"hoff=1"} and "SMOKE-PASS" in smoke_text(os.path.join(run_dir, "g1")), (rc, g1calls[:4], tail(e, 4)))
+            else:
+                check(f"{tag}: red: with `-u RWM_HOFF_GATE` removed from the battery the same injection reaches the B rows (driver env hoff=1) and the B rows void (gate=on on B), so the rehearsal fails",
+                      rc == 5 and b_hoff == {"hoff=1"} and any(r["arm"] == "BASE" and any("gate=on on B" in x for x in r["problems"]) for r in led) and "ABORT-SMOKE" in e, (rc, g1calls[:4], [(r["arm"], r["problems"]) for r in led][:3]))
+            EXECUTED.add((plan, path))
+            return
+        if plan == "69a" and path in ("nogate", "noecho", "inert", "fsover"):
+            # one defect on every invocation of stage G1: a G row that leaked / lacks gate=on is a STOP after that row; any other void (replaced once on the guard's own rule, still void) trips the block-1 rule; G2 (no gate arm) still runs
+            g1 = ledger("g1")
+            ldtxt = open(os.path.join(run_dir, "g1", "ld.log"), errors="replace").read()
+            stopped = path in ("nogate", "fsover")
+            check(f"{tag}: stage G1 stops (FAILED-g1, exit 6; {'STOP69 on record: the G row leaked / lacks gate=on' if stopped else 'BLOCK1-FAIL69: the first G row is a witness void'}), G1 has fewer rows than its table, the session ends FAILED-ALL, and G2 still ran to its end",
+                  os.path.exists(os.path.join(run_dir, "g1", "FAILED-g1")) and len(g1) < len(plan69.g_table("g1")) and os.path.exists(os.path.join(run_dir, "FAILED-ALL")) and os.path.exists(os.path.join(run_dir, "g2", "DONE"))
+                  and (("STOP69" in ldtxt and "FAILED-STAGE69" in ldtxt) if stopped else ("BLOCK1-FAIL69" in ldtxt)), (len(g1), tail(e, 6)))
+            check(f"{tag}: the voided row carries its registered label (never LIVE)" if not stopped else f"{tag}: the stopping G row keeps its STOP69 reading in the ledger",
+                  any(r["arm"] == "CAND" and (r["stop69"] if stopped else ("VOID-WITNESS" in r["void69"] or "VOID-INERT" in r["void69"])) for r in g1), [(r["arm"], r["status"], r["void69"], r["stop69"]) for r in g1][:4])
+            EXECUTED.add((plan, path))
+            return
+        check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
+        if plan == "69a":
+            check(f"{tag}: both seats built (2 builds, no engine suite: the tools tests only), the pins {'recorded' if rehearse else 'checked'}, every seat's binary in BINSHA.txt",
+                  len(builds) == 2 and tests == [] and all(sha69(s_) in open(os.path.join(run_dir, "BINSHA.txt")).read() for s_ in ("BASE", "CAND")), (builds, tail(e, 8)))
+        else:
+            check(f"{tag}: BASE and CAND prebuilt (69a's, by sha), only BASE-P built, no engine suite", len(builds) == 1 and tests == [] and sha69("BASEP") in open(os.path.join(run_dir, "BINSHA.txt")).read()
+                  and sha69("BASE") in open(os.path.join(run_dir, "BINSHA.txt")).read(), (builds, tail(e, 8)))
+        if rehearse:
+            if plan == "69a":
+                smk = plan69.g_table("g1", True) + plan69.g_table("g2", True)
+                n_rows = len(smk)
+                check(f"{tag}: the rehearsal ran a BASE row and a CAND row on each of c1s, c1d, c2, c8 (G1, G on the CAND seat with bbr_rs and the gate) and a BASE and a CAND row on c2 (G2: Z, no arm env), no battery, every smoke check SMOKE-PASS with all 22 clause fields non-null",
+                      len(rows) == n_rows and all("SMOKE-PASS" in smoke_text(os.path.join(run_dir, st)) for st in stages) and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in stages)
+                      and [c[-3:] for c in calls[:8]] == [["qcc=unset", "hoff=unset", "bindir=bin-BASE"], ["qcc=bbr_rs", "hoff=1", "bindir=bin-CAND"]] * 4
+                      and [c[-3:] for c in calls[8:]] == [["qcc=unset", "hoff=unset", "bindir=bin-BASE"], ["qcc=unset", "hoff=unset", "bindir=bin-CAND"]], (len(rows), calls[:3], calls[8:]))
+                led = ledger("g1", "smoke.log") + ledger("g2", "smoke.log")
+                import s69_score
+                check(f"{tag}: every smoke row is LIVE, carries its witness readings (gate=on only on the G rows, no [QCC] block on Z) and none of the cell's clause fields is null (22 over the four cells in G1)",
+                      len(led) == n_rows and all(r["status"] == "LIVE" and r.get("w69") and not r["void69"] and not s69_score.null_clause_fields(r) for r in led)
+                      and {tuple(r["w69"]["gates"]) for r in ledger("g1", "smoke.log") if r["arm"] == "CAND"} == {("on",)} and {tuple(r["w69"]["gates"]) for r in led if r["arm"] == "BASE"} == {()}
+                      and all(not r["w69"]["qcc_block"] for r in ledger("g2", "smoke.log")), [(r["cell"], r["arm"], r["status"], r["problems"]) for r in led if r["status"] != "LIVE"])
+            else:
+                smk = [(st, plan69.smoke_table(st)) for st in stages]
+                check(f"{tag}: the rehearsal ran the smoke of every stage (one row per arm: K B/G/R4, A and RT B/G/Z, L and P B/G with B on BASE-P) on its seat with its own env, no battery, every smoke SMOKE-PASS",
+                      len(rows) == sum(len(t) for _, t in smk) and all("SMOKE-PASS" in smoke_text(os.path.join(run_dir, st)) for st in stages) and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in stages)
+                      and [c[-1] for c in calls] == ["bindir=bin-%s" % plan69.seat_of(plan69.STAGE_PLAN[st], a) for st, t in smk for _, _, a, _, _ in t]
+                      and [c[-2] for c in calls] == ["hoff=1" if a == "G" else "hoff=unset" for st, t in smk for _, _, a, _, _ in t], (len(rows), calls[:6]))
+            EXECUTED.add((plan, path))
+            return
+        # ── a launch ──
+        if plan == "69a":
+            fast_rows = 16
+            g1, g2 = ledger("g1") + ledger("g1", "repl.log"), ledger("g2") + ledger("g2", "repl.log")
+            sc1, sc2 = score("g1"), score("g2")
+            check(f"{tag}: both guards ran their table (G1 {len(g1)}, G2 {len(g2)} rows incl. the replaced slots), each scored by score41d's own output followed by its G-witness table and a GATE-69G line",
+                  len([r for r in g1 if r["status"] != "VOID-SHORT"]) >= fast_rows and "MERGE-CANDIDATE GUARD v2" in sc1 and "MERGE-CANDIDATE GUARD v2" in sc2 and "G-WITNESS69 (g1" in sc1 and "G-WITNESS69 (g2" in sc2
+                  and re.search(r"^GATE-69G1 ", sc1, re.M) and re.search(r"^GATE-69G2 ", sc2, re.M), (len(g1), len(g2), sc1[-400:]))
+            hd1 = open(os.path.join(run_dir, "g1", "ld.log"), errors="replace").read()
+            hd2 = open(os.path.join(run_dir, "g2", "ld.log"), errors="replace").read()
+            heads = lambda t, arm: set(re.findall(r"arm=%s attempt=\d+ .*? arm_env='([^']*)' bin=(\S+)" % arm, t))      # noqa: E731
+            check(f"{tag}: routing from the ledger's own header lines: G1 CAND rows ran arm_env 'RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1' on the CAND seat's binary, G2 CAND rows (Z) arm_env '' on the same binary, every BASE row arm_env '' on the BASE seat's",
+                  {e_ for e_, _ in heads(hd1, "CAND")} == {"RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1"} and {e_ for e_, _ in heads(hd2, "CAND")} == {""} and {e_ for e_, _ in heads(hd1, "BASE") | heads(hd2, "BASE")} == {""}
+                  and all(b.endswith("bin-CAND/raptorpath") for _, b in heads(hd1, "CAND") | heads(hd2, "CAND")) and all(b.endswith("bin-BASE/raptorpath") for _, b in heads(hd1, "BASE") | heads(hd2, "BASE")), (heads(hd1, "CAND"), heads(hd2, "CAND")))
+            live = [r for r in g1 + g2 if r["status"] == "LIVE"]
+            check(f"{tag}: every LIVE row carries its witness readings: G rows gate=on, bbr_rs, fs_over 0 and hand_bind > 0 at c2 / c8; B and Z rows quinn's BBR and no gate=on; Z rows no [QCC] block; no STOP",
+                  live and all((r["w69"]["cc"] == "bbr_rs" and r["w69"]["gates"] == ["on"] and r["w69"]["fs_over"] == 0 and (r["cell"] not in ("c2-100", "c8-100") or r["w69"]["hand_bind"] > 0)) if r["w69"]["kind"] == "G" else
+                                (r["w69"]["cc"] == "bbr" and "on" not in r["w69"]["gates"] and not (r["w69"]["kind"] == "Z" and r["w69"]["qcc_block"])) for r in live) and not any(r["stop69"] for r in g1 + g2), live[:1])
+            voided = [r for r in g1 if r["status"] == "VOID-SHORT"]
+            check(f"{tag}: plan 41d's replacement rule still runs on the guard (STUB_SHORT_ONCE: the voided BASE slot is re-run once and read LIVE)", all(any(x["status"] == "LIVE" and (x["cell"], x["arm"], x["seed"], x["rep"]) == (v["cell"], v["arm"], v["seed"], v["rep"]) for x in g1) for v in voided), voided[:1])
+            check(f"{tag}: DONE-ALL, score.txt, one directory per stage", os.path.exists(os.path.join(run_dir, "DONE-ALL")) and os.path.exists(os.path.join(run_dir, "score.txt")), tail(e, 8))
+            EXECUTED.add((plan, path))
+            return
+        # 69b launch: the reported stages
+        import s69_score
+        rows_by = {st: [json.loads(ln[len("P69ROW "):]) for ln in open(os.path.join(run_dir, st, "ld.log"), errors="replace") if ln.startswith("P69ROW ")] for st in stages}
+        exp = {st: plan69.plan(plan69.STAGE_PLAN[st]) for st in stages}
+        if path == "full":
+            check(f"{tag}: every stage's ledger holds exactly its table's slots in the registered order, one row each, and every stage ends DONE",
+                  all([(r["cell"], r["arm"], str(r["seed"]), str(r["rep"])) for r in rows_by[st]] == [(c, a, sd, str(rp)) for c, _, a, sd, rp in exp[st]] for st in stages) and all(os.path.exists(os.path.join(run_dir, st, "DONE")) for st in stages),
+                  {st: len(rows_by[st]) for st in stages})
+            calls_exp = [x for st in stages for x in exp[st]]
+            check(f"{tag}: the driver saw the 69b smoke rows and then every slot in order with the arm's own env and seat binary (B: neither controller override nor gate; G: both; R4: bbr_rs only; Z: neither, on the CAND binary; B on BASE-P in L and P)",
+                  [c[-3:] for c in calls[sum(len(plan69.smoke_table(st)) for st in stages) if False else 0:]][-len(calls_exp):] == [["qcc=bbr_rs" if a in ("G", "R4") else "qcc=unset", "hoff=1" if a == "G" else "hoff=unset",
+                                                                                                                                          "bindir=bin-%s" % plan69.seat_of(plan69.STAGE_PLAN[st], a)] for st in stages for _, _, a, _, _ in exp[st]], len(calls))
+            reports = {st: score(st) for st in stages}
+            check(f"{tag}: every stage's report is REPORTED-ONLY (a REPORT69 line, READ69 / RATIO69 lines, no PASS / FAIL / VERDICT token), K prints the G/R4 and R4/B ratios, A and RT the Z-against-B lines",
+                  all(re.search(r"^REPORT69 REPORTED-ONLY stage=%s " % st, reports[st], re.M) and not re.search(r"PASS|FAIL|VERDICT", reports[st]) for st in stages) and "RATIO69 k c2-100 cpu_cli/GB G/R4" in reports["k"] and "RATIO69 k c2-100 cpu_cli/GB R4/B" in reports["k"]
+                  and "ZINB69 a c2-100 coded_share" in reports["a"] and "ZINB69 rt c2-100 inorder_delay_ms" in reports["rt"] and "READ69 l c2-100 repairs_per_source arm=G" in reports["l"] and "READ69 p c2-100 spare_bind arm=G" in reports["p"], reports["k"][-600:])
+            live = [r for st in stages for r in rows_by[st] if r["status"] == "LIVE"]
+            check(f"{tag}: every row is LIVE with its witnesses read: G rows gate=on and bbr_rs and fs_over 0; R4 bbr_rs and gate=off; B and Z quinn's BBR, no gate=on, Z no [QCC]; cod > 0 on the B and Z rows of stage A; hand_bind > 0 on G at c2 / c8 in K and A",
+                  len(live) == sum(len(v) for v in rows_by.values()) and all((r["w69"]["gates"] == ["on"] and r["w69"]["cc"] == "bbr_rs") if r["arm"] == "G" else ((r["w69"]["cc"] == "bbr_rs" and r["w69"]["gates"] == ["off"]) if r["arm"] == "R4" else (r["w69"]["cc"] == "bbr" and "on" not in r["w69"]["gates"]))
+                                                                  for r in live) and all((r["w69"]["cod_src"] or 0) > 0 for r in rows_by["a"] if r["arm"] in ("B", "Z")) and all(r["w69"]["hand_bind"] > 0 for st in ("k", "a") for r in rows_by[st] if r["arm"] == "G"), [(r["arm"], r["status"], r["problems"]) for r in live if r["status"] != "LIVE"][:2])
+            check(f"{tag}: B ran the BASE seat's binary in K, A and RT and BASE-P's in L and P; every row's bin_sha equals its seat's pin",
+                  all(r["bin_sha"] == {"BASE": sha69("BASE"), "BASEP": sha69("BASEP"), "CAND": sha69("CAND")}[plan69.seat_of(plan69.STAGE_PLAN[st], r["arm"])] for st in stages for r in rows_by[st]), None)
+            EXECUTED.add((plan, path))
+            return
+        # defects of 69b: one injected on every invocation. A G row that leaked / lacks gate=on is a STOP after that row; any other void is replaced once (still void) and, being the first row of its arm, trips the block-1 rule.
+        stage, arm, label = {"nogate": ("k", "G", None), "noecho": ("k", "G", "VOID-WITNESS"), "inert": ("k", "G", "VOID-INERT"), "norepair": ("a", "B", "VOID-NOREPAIR"), "gateonz": ("a", "Z", "VOID-WITNESS"), "fsover": ("k", "G", None)}[path]
+        rr = [r for r in rows_by.get(stage, []) if r["arm"] == arm]
+        ldtxt = open(os.path.join(run_dir, stage, "ld.log"), errors="replace").read()
+        if label is None:
+            check(f"{tag}: a G row that leaked (fs_over > 0) or lacks gate=on is a STOP: the stage stops after that row (FAILED-{stage} marker, exit 6, STOP69 on record), the row is kept, the session ends FAILED-ALL",
+                  os.path.exists(os.path.join(run_dir, stage, "FAILED-" + stage)) and rr and rr[0]["stop69"] and len(rows_by[stage]) < len(exp[stage]) and "STOP69" in ldtxt and "FAILED-STAGE69" in ldtxt and os.path.exists(os.path.join(run_dir, "FAILED-ALL")),
+                  (len(rows_by[stage]), rr[:1], tail(e, 6)))
+        else:
+            check(f"{tag}: the injected defect voids the arm's first row as {label} (replaced once, still void: REPLACE69 on record), and the block-1 rule stops the stage (BLOCK1-FAIL69, FAILED-{stage}), the session ends FAILED-ALL",
+                  rr and rr[0]["status"] == label and "REPLACE69" in ldtxt and "BLOCK1-FAIL69" in ldtxt and os.path.exists(os.path.join(run_dir, stage, "FAILED-" + stage)) and os.path.exists(os.path.join(run_dir, "FAILED-ALL")),
+                  [(r["arm"], r["status"], r["problems"]) for r in rows_by[stage]][:6])
+        EXECUTED.add((plan, path))
+    finally:
+        if os.environ.get("STUBRUN_KEEP"):
+            print("     kept sandbox", root)
+        else:
+            shutil.rmtree(root, ignore_errors=True)
+
+
 def case(plan, path):
+    if plan in ("69a", "69b"):
+        return case69(plan, path)
     if plan in ALL67:
         return case67(plan, path)
     if plan == "63":
@@ -3937,7 +4207,7 @@ def want(name):
     return sel is None or name in sel
 
 
-all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "67pre", "67", "67g", "67x") for v in hp.HARNESS_PATHS[p]]
+all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "67pre", "67", "67g", "67x", "69a", "69b") for v in hp.HARNESS_PATHS[p]]
 phase1 = [(p, v) for p, v in all_cases if not v.startswith("prior-tests") and not (p == "64" and v in P64_AFTER) and not (p == "65" and v in P65_AFTER) and p not in ("67g", "67x")]
 phase2 = [(p, v) for p, v in all_cases if v.startswith("prior-tests") or (p == "64" and v in P64_AFTER) or (p == "65" and v in P65_AFTER) or p in ("67g", "67x")]      # plan 67's launches (67g, 67x) consume the rehearsal's binaries and tools result (REH67); plan 64's launch cases consume the rehearsal's binaries and tools result (REH64)
 t_all = time.time()
@@ -4066,6 +4336,6 @@ if not only:
     check("a changed byte in Cargo.lock, a Cargo.toml, vendor/ or the math / wasm sources each invalidates the suite reuse (ABORT-TESTS)", EXTRA_DONE == set(EXTRA_MISMATCH), set(EXTRA_MISMATCH) ^ EXTRA_DONE)
     check("ADR-0080's flake rule runs in run_suites: a flake outside quarantine.txt aborts (flake-not-quarantined), one on it is recorded and passes (flake-quarantined)", FLAKE_DONE == set(EXTRA_FLAKE), set(EXTRA_FLAKE) ^ FLAKE_DONE)
     check("HARNESS_PATHS covers exactly the candidate plans of run_all (41c, 41d, 46, 47, 48, 52, 53, 54, 54b, 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65) -- the plans LD_REHEARSE is defined for (LD_PRIOR_TESTS: all but 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65, whose reuse is the reference manifest or none)",
-          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "67pre", "67", "67g", "67x", "68", "68r", "68s", "68t", "68u", "68v"})
+          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "67pre", "67", "67g", "67x", "68", "68r", "68s", "68t", "68u", "68v", "69a", "69b"})
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

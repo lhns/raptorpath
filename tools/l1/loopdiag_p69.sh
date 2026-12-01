@@ -1,0 +1,234 @@
+#!/bin/bash
+# Plan 69 (the hand-off gate on bbr_rs against main, step 2: docs/derivations/reg-handoff-gate.md section 17; plan69.py, s69_score.py, s69_report.py): the SESSION ENVELOPE of LD_PLAN = 69a | 69b.
+# SOURCED by loopdiag_run_all.sh (P69=1) after the locks, the launch precondition, the budget guard, the tools gates and the definitions of run_suites / reuse_prior_tools; it never returns (every path exits).
+# Modelled on loopdiag_p67.sh (per-seat variables LD_BIN_<SEAT> / LD_SHA_<SEAT>), without its S2 family, tunnel stage, suite-reuse manifests and tools-diff witness (no seat has its own tools tree: BASE-P differs from main in raptorpath/src only).
+#
+#   LD_PLAN=69a   stages G1 (B against G) then G2 (B against Z): plan 41d twice (LD_WITNESS69 = g1 | g2), the BASE seat on the BASE arm and the CAND seat on the CAND arm (G1: bbr_rs + the gate; G2: no arm env). Seats BASE, CAND: BUILT here
+#                 (builds are in the registered budget) unless LD_BIN_PREBUILT_<SEAT> is given.
+#   LD_PLAN=69b   stages K, A, RT, L, P (reported only). BASE and CAND are 69a's binaries: LD_BIN_PREBUILT_<SEAT> + LD_BIN_SHA_<SEAT> required (ABORT-BUILD otherwise, 69b never builds them) and equal to the shas in 69a's BINSHA.txt
+#                 (LD_RUN69A = 69a's run dir; a launch needs it and its two guard ledgers complete: ABORT-ORDER). BASE-P is built here (or LD_BIN_PREBUILT_BASEP + its pin).
+#   LD_REHEARSE=1 builds / installs the seats, runs the tools tests and the smoke of every stage (69a: a B row and a G row on each of c1s, c1d, c2, c8, then a B row and a Z row on c2; every witness read, the 22 clause fields non-null), no battery;
+#                 it RECORDS the binary shas ($RUN/BINSHA.txt, AMENDMENT69.txt); a launch checks them (LD_BIN_SHA_<SEAT>, required).
+# Pins: a BUILT seat needs LD_PIN_<SEAT> (its commit, equal to $ROOT/seats/<tree>/COMMIT, ABORT-SEAT). Abort classes: ABORT-SEAT, ABORT-BUILD, ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET, ABORT-ORDER, ABORT-SEAM.
+# Test seams (LD_HARD_MIN_S, LD_ROW_BYTES, LD_BLOCK_ROW_S and the fast-mode constants of plan69.py / G_ROWS69): loopdiag_run_all.sh aborts ABORT-SEAM before the locks unless LD_TEST_SEAMS=1 (the stub marker).
+# Truncation rules are plan 67's: a stage with under 1800 s left is not started (ABORT-BUDGET, rc 8), a cut stage is scored at the n it reached and reads no PASS (TRUNCATED, rc 7), a replacement run needs 900 s.
+
+G_ROWS69=96     # stage G1 / G2's registered design (test_stubrun's fast mode shrinks it)
+P69SESSION="$PLAN"
+P69STAGES=($(python3 ./plan69.py stages "$P69SESSION"))
+P69NEED=($(python3 -c "import plan69; print(*plan69.SESSION_SEATS['$P69SESSION'])"))
+era "LD-ALL plan $PLAN seats: ${P69NEED[*]} stages: ${P69STAGES[*]}"
+
+# ── 0. session order (section 17.4): 69b runs only after 69a's ledger is complete, whatever its label; its BASE / CAND binaries are 69a's by sha ──
+declare -A P69RECSHA
+if [ "$PLAN" = "69b" ]; then
+  if [ -n "${LD_RUN69A:-}" ]; then
+    for _st in g1 g2; do
+      grep -aq 'LD-BATTERY-DONE' "$LD_RUN69A/$_st/ld.log" 2>/dev/null || fail_all "ABORT-ORDER plan 69b: 69a's ledger $LD_RUN69A/$_st/ld.log is not complete (no LD-BATTERY-DONE): 69b runs after 69a's ledger is complete; NOTHING WAS RUN"
+    done
+    for _s in BASE CAND; do
+      P69RECSHA[$_s]="$(sed -n "s/^\([0-9a-f]\{64\}\)  .*  seat=$_s .*/\1/p" "$LD_RUN69A/BINSHA.txt" 2>/dev/null | head -n 1)"
+      [ -n "${P69RECSHA[$_s]}" ] || fail_all "ABORT-ORDER plan 69b: no seat=$_s line in $LD_RUN69A/BINSHA.txt; NOTHING WAS RUN"
+    done
+  elif [ "$REHEARSE" != 1 ]; then
+    fail_all "ABORT-ORDER plan 69b needs LD_RUN69A (69a's run dir: its ledgers and BINSHA.txt); NOTHING WAS RUN"
+  fi
+fi
+
+# ── 1. the commit pins and the source trees of the seats that are BUILT (ABORT-SEAT) ──
+declare -A P69TREE P69PIN P69PRE
+for _s in "${P69NEED[@]}"; do
+  P69TREE[$_s]="$(python3 -c "import plan69; print(plan69.SEATS['$_s']['tree'])")"
+  _pre="LD_BIN_PREBUILT_$_s"
+  if [ -n "${!_pre:-}" ]; then P69PRE[$_s]=1; else P69PRE[$_s]=0; fi
+  if [ "$PLAN" = "69b" ] && [ "$_s" != "BASEP" ] && [ "${P69PRE[$_s]}" != 1 ]; then
+    fail_all "ABORT-BUILD plan 69b never builds $_s (69a's binary by sha): $_pre and LD_BIN_SHA_$_s are required; NOTHING WAS RUN"
+  fi
+  _penv="$(python3 ./plan69.py pin "$_s")"
+  _pv="${!_penv:-}"
+  if [ "${P69PRE[$_s]}" != 1 ] || [ "$PLAN" = "69a" ]; then      # a built seat needs its commit pin; 69a's BASE pin also rides to the battery (LD_BASE_SHA of plan 41d)
+    [ -n "$_pv" ] || fail_all "ABORT-SEAT plan 69 seat $_s: $_penv is unset (the commit pin of a built seat is required, none has a default); NOTHING WAS RUN"
+    P69PIN[$_s]="$_pv"
+  fi
+  if [ "${P69PRE[$_s]}" != 1 ]; then
+    _cf="$ROOT/seats/${P69TREE[$_s]}/COMMIT"
+    case "$(cat "$_cf" 2>/dev/null)" in "$_pv"*) ;; *) fail_all "ABORT-SEAT plan 69 seat $_s: $_cf is '$(cat "$_cf" 2>/dev/null)', not the pin $_pv ($_penv); NOTHING WAS RUN" ;; esac
+  fi
+done
+era "LD-ALL seat commits: $(for _s in "${P69NEED[@]}"; do echo -n "$_s=${P69PIN[$_s]:-prebuilt} "; done)"
+
+# ── 2. the binaries: built or prebuilt, installed onto the root-owned tmpfs tree, sha-checked against the pins (a rehearsal RECORDS them) ──
+sudo -n mkdir -p "$SHM" "$RUN" && sudo -n chmod 1777 "$SHM" "$RUN" || fail_all "ABORT-SHM cannot create the root-owned tmpfs tree"
+declare -A P69BIN P69SHA
+mkdir -p "$RUN/bins69"
+T0=$(date +%s)
+: > "$RUN/BINSHA.txt"
+for _s in "${P69NEED[@]}"; do
+  _tree="${P69TREE[$_s]}"
+  _pre="LD_BIN_PREBUILT_$_s"; _pin="LD_BIN_SHA_$_s"
+  _out="$SHM/bin-$_s/raptorpath"
+  sudo -n mkdir -p "$SHM/bin-$_s" && sudo -n chmod 1777 "$SHM/bin-$_s" || fail_all "ABORT-SHM cannot create $SHM/bin-$_s"
+  if [ "${P69PRE[$_s]}" = 1 ]; then
+    [ -n "${!_pin:-}" ] || fail_all "ABORT-BUILD plan 69: $_pre needs $_pin (the registered sha); NOTHING WAS RUN"
+    [ -f "${!_pre}" ] && [ -x "${!_pre}" ] || fail_all "ABORT-BUILD plan 69: $_pre=${!_pre} is not an executable file; NOTHING WAS RUN"
+    _src="${!_pre}"; era "LD-ALL seat $_s: binary prebuilt from $_src (no build)"
+  else
+    _sdir="$ROOT/seats/$_tree/src/raptorpath"; _tgt="$ROOT/target-$_s"
+    [ -d "$_sdir" ] || fail_all "ABORT-BUILD plan 69 seat $_s: no source tree $_sdir"
+    [ ! -e "$_sdir/target" ] && [ ! -e "$_tgt" ] || fail_all "ABORT-BUILD plan 69 seat $_s: $_sdir/target or $_tgt is not fresh"
+    ( cd "$_sdir" && CARGO_TARGET_DIR="$_tgt" CARGO_BUILD_JOBS=4 "$CARGO" build --release --bin raptorpath ) > "$ROOT/build-$_s.log" 2>&1 || fail_all "ABORT-BUILD plan 69 seat $_s ($ROOT/build-$_s.log)"
+    _src="$_tgt/release/raptorpath"
+  fi
+  sudo -n install -m 0755 -o root -g root "$_src" "$_out" || fail_all "ABORT-BUILD plan 69 seat $_s: copy"
+  P69BIN[$_s]="$_out"; P69SHA[$_s]="$(sha256sum "$_out" | cut -d' ' -f1)"
+  echo "${P69SHA[$_s]}  $_out  seat=$_s commit=${P69PIN[$_s]:-prebuilt}" >> "$RUN/BINSHA.txt"
+  cp "$_src" "$RUN/bins69/$_s-raptorpath" || fail_all "ABORT-BUILD plan 69: cannot keep $_s's binary in $RUN/bins69"
+  if [ -n "${!_pin:-}" ]; then
+    [ "${P69SHA[$_s]}" = "${!_pin}" ] || fail_all "ABORT-BUILD plan 69 seat $_s: built / installed ${P69SHA[$_s]} != pinned $_pin ${!_pin}"
+    era "LD-ALL seat $_s binary ${P69SHA[$_s]} equals its pin"
+  elif [ "$REHEARSE" = 1 ]; then
+    era "LD-ALL seat $_s binary ${P69SHA[$_s]} RECORDED (no $_pin: the rehearsal records it for the launch)"
+  else
+    fail_all "ABORT-BUILD plan 69 seat $_s: a launch needs $_pin (the sha the rehearsal recorded); NOTHING WAS RUN"
+  fi
+  if [ -n "${P69RECSHA[$_s]:-}" ]; then
+    [ "${P69SHA[$_s]}" = "${P69RECSHA[$_s]}" ] || fail_all "ABORT-ORDER plan 69b seat $_s: ${P69SHA[$_s]} is not 69a's binary ${P69RECSHA[$_s]} (BINSHA.txt of $LD_RUN69A)"
+    era "LD-ALL seat $_s is 69a's binary (sha equals the seat=$_s line of 69a's BINSHA.txt)"
+  fi
+done
+era "LD-ALL seats installed wall=$(( $(date +%s) - T0 ))s"
+for _a in "${P69NEED[@]}"; do for _b in "${P69NEED[@]}"; do
+  [[ "$_a" < "$_b" ]] && [ "${P69SHA[$_a]}" = "${P69SHA[$_b]}" ] && fail_all "ABORT-BUILD plan 69: seats $_a and $_b are the same binary (${P69SHA[$_a]})"
+done; done
+
+# ── 3. the seat identity: the strings each binary must and must not hold (ABORT-SEAT, before any row, a rehearsal included) ──
+for _s in "${P69NEED[@]}"; do
+  while read -r _kind _str; do
+    case "$_kind" in
+      need) grep -aqF -- "$_str" "${P69BIN[$_s]}" || fail_all "ABORT-SEAT plan 69 seat $_s: the binary has no '$_str' string: it is not the registered build" ;;
+      forbid) ! grep -aqF -- "$_str" "${P69BIN[$_s]}" || fail_all "ABORT-SEAT plan 69 seat $_s: the binary carries '$_str': it is not the registered build" ;;
+    esac
+  done < <(python3 ./plan69.py strings "$_s")
+done
+era "LD-ALL seat identity strings hold for ${P69NEED[*]}"
+
+# ── 4. the tools tests (python and bash): a rehearsal always runs them and writes TOOLS-TESTS-OK + TOOLS-MANIFEST.sha256; a launch reuses them (LD_PRIOR_TOOLS) on a byte-identical tools/l1, else runs them. No engine suites here: they ran in CI (17.7 items 1-3) ──
+SD="$RUN/suites"; mkdir -p "$SD"
+ENGINE_SUITES=0; ENGINE_WHY="(plan 69: the engine suites ran in CI on the merged trees, section 17.7 items 1 to 3; the tools tests run)"
+if [ "$REHEARSE" != 1 ] && [ -n "${LD_PRIOR_TOOLS:-}" ] && reuse_prior_tools; then
+  echo "ENGINE-SUITES-REUSED $ENGINE_WHY" > "$SD/TESTS.txt"; echo "TOOLS-TESTS-REUSED $PRIOR_TOOLS_DIR" >> "$SD/TESTS.txt"
+else
+  run_suites || fail_all "ABORT-TESTS ($SD/TESTS.txt)"
+fi
+era "LD-ALL tools tests ok"
+
+# ── 5. one stage ──
+# returns 0 = ran to the end, 1 = did not complete, 2 = the rehearsal's smoke passed, 6 = the block-1 rule or a STOP (fs_over) stopped it (FAILED-<stage>; the next stage still runs), 7 = cut at LD_HARD (TRUNCATED), 8 = not started: under 1800 s left (ABORT-BUDGET).
+P69_EXIT_NONPASS=7
+stage69() { # name
+  local name="$1" bplan dir smk scr chk bto brc ok=0 w="" s sbrc smrc nrows T1 seats
+  bplan="$(python3 -c "import plan69; print(plan69.STAGE_PLAN['$name'])")"
+  dir="$RUN/$name"
+  mkdir -p "$dir"
+  seats="$(python3 ./plan69.py stage-seats "$name")"
+  local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_SEATS69="$seats")
+  [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}")
+  case "$name" in
+    g1|g2)
+      w="$name"
+      SENV+=(LD_BIN="${P69BIN[CAND]}" LD_SHA="${P69SHA[CAND]}" LD_BIN_BASE="${P69BIN[BASE]}" LD_SHA_BASE="${P69SHA[BASE]}" LD_BASE_SHA="${P69PIN[BASE]}" LD_PLAN=41d LD_WITNESS69="$w")
+      for s in $seats; do SENV+=("LD_BIN_$s=${P69BIN[$s]}" "LD_SHA_$s=${P69SHA[$s]}"); done
+      smk=(smokeg "$w"); scr=(scoreg "$w") ;;
+    *)
+      SENV+=(LD_BIN="${P69BIN[CAND]}" LD_SHA="${P69SHA[CAND]}" LD_PLAN="$bplan")
+      for s in $seats; do SENV+=("LD_BIN_$s=${P69BIN[$s]}" "LD_SHA_$s=${P69SHA[$s]}"); done
+      smk=(smoke "$bplan"); scr=(score "$bplan") ;;
+  esac
+  if [ "$REHEARSE" = 1 ]; then
+    era "LD-ALL stage $name smoke; $(prec_samples | cut -d" " -f2-) io=$(grep '^full' "$PROCFS"/pressure/io)"
+    local smkto=$(( LD_HARD - $(date +%s) )); [ "$smkto" -le 1800 ] || smkto=1800
+    if [ "$smkto" -lt 1 ]; then touch "$dir/ABORT-SMOKE"; era "ABORT-SMOKE stage $name: no time left before LD_HARD (the smoke runs for min(1800 s, the time left))"; return 1; fi
+    timeout "$smkto" sudo -n env "${SENV[@]}" LD_TAG=smoke LD_SMOKE=1 bash ./loopdiag_battery.sh
+    sbrc=$?
+    if [ "$sbrc" = "124" ]; then touch "$dir/ABORT-SMOKE"; era "ABORT-SMOKE stage $name: the smoke timed out after ${smkto}s"; return 1; fi
+    python3 ./s69_score.py "${smk[@]}" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1
+    smrc=$?
+    if [ "$sbrc" != "0" ] || [ "$smrc" != "0" ]; then
+      cat "$dir/smoke-check.txt" 2>/dev/null; touch "$dir/ABORT-SMOKE"
+      era "ABORT-SMOKE stage $name (smoke-check.txt)"; return 1
+    fi
+    cat "$dir/smoke-check.txt"; touch "$dir/SMOKE-PASS" "$dir/REHEARSAL-PASS"; era "LD-ALL stage $name SMOKE-PASS (rehearsal: smoke only, no battery)"
+    return 2
+  fi
+  bto=$(( LD_HARD - $(date +%s) ))
+  if [ "$bto" -lt 1800 ]; then era "ABORT-BUDGET stage $name: ${bto}s left before LD_HARD (need 1800): not started"; touch "$dir/NOT-STARTED"; return 8; fi
+  T1=$(date +%s)
+  timeout "$bto" sudo -n env "${SENV[@]}" LD_TAG=ld bash ./loopdiag_battery.sh
+  brc=$?
+  era "LD-ALL stage $name battery rc=$brc wall=$(( $(date +%s) - T1 ))s"
+  if [ "$brc" = "124" ]; then
+    { echo; echo "LD-BATTERY-TRUNCATED at LD_HARD $(date +%s)"; } >> "$dir/ld.log"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the battery hit LD_HARD (LD-BATTERY-TRUNCATED in $dir/ld.log)"
+  fi
+  if [ "$brc" = "6" ]; then touch "$dir/FAILED-$name"; era "FAILED-$name stage $name stopped by the block-1 rule or a STOP (the next stage still runs)"; return 6; fi
+  if [ "$brc" = "0" ] && [ -n "$w" ]; then
+    # plan 41d's replacement rule: a slot voided by a witness (not DNF, not crash) is re-run once, at most 4
+    python3 ./place38_parse.py replacements41c "$dir/ld.log" > "$dir/repl-slots.txt" 2> "$dir/repl-slots.err"
+    local rrc=$?
+    if [ "$rrc" = "3" ]; then era "LD-ALL stage $name: TOO-MANY voided slots, no replacement runs; the guard reads NO VERDICT ($(cat "$dir/repl-slots.err"))"
+    elif [ "$rrc" = "0" ] && [ -s "$dir/repl-slots.txt" ]; then
+      bto=$(( LD_HARD - $(date +%s) ))
+      if [ "$bto" -ge 900 ]; then
+        era "LD-ALL stage $name: re-running $(wc -l < "$dir/repl-slots.txt") voided slot(s) once: $(tr '\n' ';' < "$dir/repl-slots.txt")"
+        timeout "$bto" sudo -n env "${SENV[@]}" LD_REPL_FILE="$dir/repl-slots.txt" LD_TAG=repl bash ./loopdiag_battery.sh
+        rrc=$?
+        era "LD-ALL stage $name: replacement run rc=$rrc"
+        if [ "$rrc" = "124" ]; then { echo; echo "LD-BATTERY-TRUNCATED at LD_HARD $(date +%s)"; } >> "$dir/repl.log"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the replacement run hit LD_HARD"; fi
+      else era "ABORT-BUDGET stage $name replacement: ${bto}s left before LD_HARD (need 900)"; fi
+    fi
+  fi
+  if [ -n "$w" ]; then python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" > "$dir/score.txt" 2>&1
+  else python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" > "$dir/score.txt" 2>&1; fi
+  if [ -n "$w" ]; then
+    nrows=$(grep -ac '^P38ROW ' "$dir/ld.log")
+    [ "$brc" = "0" ] && [ "$nrows" = "$G_ROWS69" ] && ok=1
+    [ "$nrows" = "$G_ROWS69" ] || era "ABORT-ROWS stage $name: $nrows P38ROW lines, the guard's design is $G_ROWS69"
+  else
+    [ "$brc" = "0" ] && python3 ./plan69.py check "$bplan" "$dir/ld.log" && ok=1
+  fi
+  era "LD-ALL stage $name end ok=$ok $(grep -aE '^(GATE-69G|REPORT69|STOP69)' "$dir/score.txt" | head -3 | tr '\n' ';' | cut -c1-200)"
+  [ -z "$w" ] || era "LD-ALL stage $name resolution NOT computed on the VM; on the host: python3 tools/l1/place38_parse.py resolution41d <pulled run dir>/$name/ld.log"
+  [ -e "$dir/TRUNCATED" ] && return 7
+  [ "$ok" = "1" ] && touch "$dir/DONE" && return 0
+  return 1
+}
+
+# ── 6. the session ──
+if [ "$REHEARSE" = 1 ]; then
+  for _st in "${P69STAGES[@]}"; do
+    stage69 "$_st"; _rc=$?
+    [ "$_rc" = "2" ] && continue
+    fail_all "rehearsal: stage $_st smoke did not pass ($_st)"
+  done
+  {
+    echo "AMENDMENT69 plan $PLAN rehearsal $(date -u +%FT%TZ)"
+    for _s in "${P69NEED[@]}"; do echo "BINSHA $_s ${P69SHA[$_s]} commit=${P69PIN[$_s]:-prebuilt}"; done
+    echo "TOOLS-MANIFEST $(sha256sum "$SD/TOOLS-MANIFEST.sha256" 2>/dev/null | cut -d' ' -f1)"
+  } > "$RUN/AMENDMENT69.txt"
+  cat "$RUN/AMENDMENT69.txt"
+  persist; echo "LD-ALL-REHEARSAL-DONE"; exit 0
+fi
+P69BAD=(); P69CUT=()
+for _st in "${P69STAGES[@]}"; do
+  stage69 "$_st"; _rc=$?
+  case "$_rc" in 0) ;; 7|8) P69CUT+=("$_st(rc=$_rc)") ;; *) P69BAD+=("$_st(rc=$_rc)") ;; esac
+done
+{
+  echo "HAND-OFF GATE STEP 2 (status 69, plan $PLAN): suites/TESTS.txt, one score.txt per stage"
+  for _st in "${P69STAGES[@]}"; do
+    echo "== $_st"; grep -aE '^(VERDICT|GATE-69G|GATE-41d|REPORT69|STOP69|NO VERDICT|UNSCOREABLE)' "$RUN/$_st/score.txt" 2>/dev/null; ls "$RUN/$_st" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
+  done
+} > "$RUN/score.txt"
+era "LD-ALL end plan $PLAN stages=${P69STAGES[*]} not-ok=${P69BAD[*]:-none} cut-at-LD_HARD=${P69CUT[*]:-none} raptorpath=$(pgrep -xc raptorpath) netns=$(sudo -n ip netns list 2>/dev/null | grep -c '^rp-')"
+if [ "${#P69BAD[@]}" = 0 ] && [ "${#P69CUT[@]}" = 0 ]; then touch "$RUN/DONE-ALL"; persist; echo "LD-ALL-DONE"; exit 0; fi
+if [ "${#P69BAD[@]}" = 0 ]; then era "LD-ALL TRUNCATED: plan $PLAN cut at LD_HARD: ${P69CUT[*]} (verdicts read TRUNCATED; not a pass, not a failure)"; touch "$RUN/TRUNCATED-ALL"; persist; echo "LD-ALL-TRUNCATED"; exit $P69_EXIT_NONPASS; fi
+fail_all "plan $PLAN: stages not run to the end: ${P69BAD[*]}${P69CUT[*]:+; cut at LD_HARD: ${P69CUT[*]}}"
