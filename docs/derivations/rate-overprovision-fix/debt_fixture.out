@@ -1,0 +1,7 @@
+n 2000 r 0.437 m 1: code 0  S 874  U(q=0.51) 445   [closed forms: code n/m*floor(m r) = 0, S floor(n r) = 874]
+n 2000 r 0.437 m 3: code 666  S 874  U(q=0.51) 627   [closed forms: code n/m*floor(m r) = 666, S floor(n r) = 874]
+n 2000 r 0.437 m 10: code 800  S 874  U(q=0.51) 790   [closed forms: code n/m*floor(m r) = 800, S floor(n r) = 874]
+m 3 r 0.3234: code 0  S 970
+m 3 r 0.3300: code 0  S 990
+m 3 r 0.3366: code 1000  S 1009
+m 3 r 0.3334: code 1000  S 1000
