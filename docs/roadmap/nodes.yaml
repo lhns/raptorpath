@@ -7829,12 +7829,11 @@ nodes:
   title: Owner calls on per-path record design
   track: place
   kind: user-decision
-  state: next
+  state: done
   outcome: n/a
   evidence:
-  - plan user decision 9
-  - status Owner decisions (2026-11-16) item 4
-  - status Owner decisions (2026-11-17) item 10
+  - 'owner decisions 4 (2026-11-16) and 5 (2026-11-17) answered Q4 and Q1'
+  - 'Q2, Q3, Q5, Q7, Q8 moved into place-per-leg-impl, Q6 into rec-recovery-timeouts (2026-12-01)'
   verdict_quote: ''
   headline: ''
   depends_on:
@@ -7842,12 +7841,12 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: user
-  start: ''
-  end: ''
+  start: '2026-11-16'
+  end: '2026-12-01'
   folded: []
   overview: false
   plain: Owner decision on five open design questions for keeping each path's measurements in one place.
-  notes: 'Q4 reseed (2026-11-16); Q1 queue_target_mult = 1 + q(delta) (2026-11-17). Q2-3 and 5-8 belong to Phase B / W3.3. Done when: those are answered. Was titled ''Owner calls on per-leg design''.'
+  notes: 'Q4 reseed (2026-11-16); Q1 queue_target_mult = 1 + q(delta) (2026-11-17). Q2-3 and 5-8 belong to Phase B / W3.3. Done when: those are answered. Was titled ''Owner calls on per-leg design''. Closed 2026-12-01: the owner answered the two questions the relocation needs (Q1, Q4). The rest are design questions of the builds that own them (the owner: decide with Fable), each now in that node''s done criterion, derivation first; none needs an owner call.'
 - id: place-per-leg-impl
   title: 'One record per path: build'
   track: place
@@ -7861,7 +7860,6 @@ nodes:
   depends_on:
   - place-per-leg-relocate
   - place-per-leg-state
-  - place-user-perleg-questions
   replaced_by: []
   qualified_by: []
   lane: host-cargo
@@ -7870,7 +7868,7 @@ nodes:
   folded: []
   overview: false
   plain: Keeping all of each path's measurements in one place instead of in several slightly different copies.
-  notes: 'Done when: one per-leg struct (m̂, b̂, RTT σ, app-echo spread, idle rule) replaces the two srtt copies, with the store-cap units bounding test and migration step A1 tests green in the VM pre-flight. The relocation (Phase A) is its own node, place-per-leg-relocate; this node is Phase B and W3.3, which wait on the remaining per-leg questions (2-3, 5-8). Was titled ''Per-leg state implementation''.'
+  notes: 'Done when: one per-leg struct (m̂, b̂, RTT σ, app-echo spread, idle rule) replaces the two srtt copies, with the store-cap units bounding test and migration step A1 tests green in the VM pre-flight. The relocation (Phase A) is its own node, place-per-leg-relocate; this node is Phase B and W3.3, which wait on the remaining per-leg questions (2-3, 5-8). Was titled ''Per-leg state implementation''. 2026-12-01 (questions moved here from place-user-perleg-questions; raptorpath/docs/derivations/w3-per-leg-state.md section 6): this build answers, derivation first, Q2 (where the send-interval sampler for the idle and app-limited rule lands; it changes the store law''s b-hat), Q3 (S''s horizon and the empty-window chain), Q7 (the cap chain''s cold start against Copa''s warm-up ramp) and Q8 (the store cap''s mixed wire and source units, a formula-first defect; ledger verdict owed). Q5 (retarget or delete the leak backstop) and Q7 are read from the relocation''s A4 gauge (place-per-leg-relocate); the threshold is registered before the gauge is read. Before the build: redo the design''s section 1 inventory on the gate tree (the hand-off gate added per-path state). Behind the engine freeze until plan 69 ends.'
 - id: store-engine-form-impl
   title: In-flight limit rebuilt on measured inputs
   track: store
@@ -7964,7 +7962,7 @@ nodes:
   folded: []
   overview: false
   plain: Re-deriving the retransmit timers from the new in-flight limit, so they stop sitting at a fixed hand-set ceiling.
-  notes: 'Law ledger: C06 (rank 20, P2), the tail sweep, derived from self-heal lateness after E11. Done when: the tail-sweep and refresh clocks are re-derived on the store law''s hold time H with measured inputs and a bind-fraction gauge; the 100 ms clamp no longer binds always at c8. Was titled ''Recovery timeouts after store law''.'
+  notes: 'Law ledger: C06 (rank 20, P2), the tail sweep, derived from self-heal lateness after E11. Done when: the tail-sweep and refresh clocks are re-derived on the store law''s hold time H with measured inputs and a bind-fraction gauge; the 100 ms clamp no longer binds always at c8. Was titled ''Recovery timeouts after store law''. 2026-12-01: also answers per-leg Q6 (raptorpath/docs/derivations/w3-per-leg-state.md section 6): the recovery clocks'' max over idle-frozen legs.'
 - id: model-wasm-fixes
   title: Visualizer model fixes
   track: model

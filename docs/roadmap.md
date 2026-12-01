@@ -395,7 +395,6 @@ flowchart TB
 | Slow-leg repair arrives too late | ⚠ open | On the dual-path c8 cell the reliable placement law sends about 68 % of corrections to the slow leg, whose delay then grows past the receiver horizon (2 x W_cap), so about 40 k repair symbols with S06, or 90 k source copies on the old path, arrive too late to use. |
 | Paths priced by measured network delay | ✔ done · successful | Fixed a bug where an idle path could stay priced too high and never be used again, by pricing each path on its measured network delay. |
 | Path measurements moved into one record | ⏳ waiting | Moving each path's measurements into one per-path record with no change in behaviour; it is built and waits for its merge check. |
-| Owner calls on per-path record design | ○ next | Owner decision on five open design questions for keeping each path's measurements in one place. |
 | One record per path: build | ⛔ blocked | Keeping all of each path's measurements in one place instead of in several slightly different copies. |
 | Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
@@ -634,7 +633,6 @@ flowchart TB
 - `rate-user-rate-law`: Owner calls on repair-rate mismatches
 - `cc-user-bbrrs-promotion`: Owner call: make our BBR default
 - `cod-user-generation-seat`: Owner call: keep cross-path coding
-- `place-user-perleg-questions`: Owner calls on per-path record design
 <!-- END GENERATED: waiting-on-owner -->
 
 ## VM queue
@@ -659,12 +657,13 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 6 done</summary>
+<details><summary><b>Dec 2026</b>: 7 done</summary>
 
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
 - `meas-defect-rtp-floor`: Merge check misreads start and end (✔ fixed). Open problem: one reading in the merge check measured the start or the end of a run rather than the network path, so it scored good fixes as worse.
 - `model-bound-tests-unrun`: Three planned checks never ran (✔ fixed). Open problem: three checks planned for the last test session, including the visualizer build, were never run and move to the next session.
 - `place-per-leg-state`: One record per path: design (✔ done · unrated). A design for keeping all of each path's measurements in one place instead of in several slightly different copies.
+- `place-user-perleg-questions`: Owner calls on per-path record design (✔ done · n/a). Owner decision on five open design questions for keeping each path's measurements in one place.
 - `rate-k4-input-checks`: Two repair-test readings explained (✔ fixed). Two readings from the paced repair test needed explaining before the comparison with the model. The jitter allowance reads the jitter of the wrong direction, so it always sits at its minimum (an engine defect to fix). The repair share only looked too high because the bound it was checked against forgot one kind of repair slot.
 - `store-w1-who-limits`: What enforces the latency setting (✔ done · unrated). Working out whether the congestion controller or the in-flight data limit should carry the latency setting; the answer so far is the limit.
 
@@ -1257,7 +1256,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rec - recovery](roadmap/tracks/rec.md): 66 nodes (30 done, 6 in progress, 5 next, 4 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 40 nodes (21 done, 4 in progress, 6 next, 5 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 71 nodes (38 done, 3 in progress, 3 next, 5 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 24 nodes (9 done, 2 in progress, 3 next, 1 blocked, 9 abandoned)
+- [place - placement](roadmap/tracks/place.md): 24 nodes (10 done, 2 in progress, 2 next, 1 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 28 nodes (12 done, 5 in progress, 1 next, 4 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 34 nodes (23 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 69 nodes (53 done, 3 in progress, 8 next, 4 blocked, 1 abandoned)
