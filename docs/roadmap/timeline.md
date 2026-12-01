@@ -302,7 +302,7 @@ gantt
     Guard clause dry run :meas_guard_clause_dry, 2026-11-13, 2026-11-13
     Dial-pin fix suites, binary identity :meas_s58_session, 2026-11-14, 2026-11-14
     Merge guard v2 accepted :meas_guard_v2, 2026-11-13, 2026-11-13
-    Finish-time check uses the wrong delay :active, meas_defect_eta_witness, 2026-09-09, 2026-12-01
+    Finish-time check uses the wrong delay :meas_defect_eta_witness, 2026-09-09, 2026-12-01
     Two-path baseline runs sometimes collap… :meas_defect_c8_bimodal, 2026-09-09, 2026-12-01
     Delay readout prints whole milliseconds :meas_defect_diag_rtp_ms, 2026-09-27, 2026-12-01
     Guard v2 implementation :meas_guard_v2_impl, 2026-11-13, 2026-11-13
