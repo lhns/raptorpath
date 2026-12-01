@@ -2094,13 +2094,18 @@ const C2_STALE_L_US: [u64; 7] = [2000, 3000, 4000, 5000, 6000, 7000, 8000];
 
 /// c2 at 100 Mbit/s, bulk, 8 s: 40 stale events from 2.0005 s every 100 ms,
 /// a 28-datagram client loss burst at 4 s. No ProbeRtt falls inside (10 s).
-fn c2_stale_sc(rev: Rev) -> Sc {
+/// `plant`: m-hat := 4.9 ms at the first ProbeBw sample after 1 s (the c2
+/// floor; without it no variant's window dips: BbrRs reads a_e, not the stale stamp).
+fn c2_stale_sc(rev: Rev, plant: bool) -> Sc {
     let mut sc = c2_jitter(Duration::from_secs(8), Cc::BbrRs);
     sc.bulk_until = sc.dur;
     sc.rev = rev;
     sc.stale = Some((Duration::from_micros(2_000_500), Duration::from_millis(100), 40));
     sc.stale_l = &C2_STALE_L_US;
     sc.loss_burst = Some((Duration::from_secs(4), 28));
+    if plant {
+        sc.plant_at_probebw = Some(Duration::from_micros(4900));
+    }
     sc
 }
 
@@ -2125,8 +2130,8 @@ fn c2_bdp() -> f64 {
     c2_rate() * 0.010
 }
 
-fn c2_stale_run(rev: Rev) -> StaleRes {
-    let r = run(&c2_stale_sc(rev));
+fn c2_stale_run(rev: Rev, plant: bool) -> StaleRes {
+    let r = run(&c2_stale_sc(rev, plant));
     let at = |a: f64, b: f64| -> Vec<&Sample> {
         r.samples.iter().filter(|s| s.t >= Duration::from_secs_f64(a) && s.t <= Duration::from_secs_f64(b)).collect()
     };
@@ -2159,9 +2164,9 @@ fn c2_stale_run(rev: Rev) -> StaleRes {
     }
 }
 
-fn print_stale(n: &str, x: &StaleRes) {
+fn print_stale(n: &str, plant: bool, x: &StaleRes) {
     println!(
-        "STALEC2 {n:18} bind[3,5]={:.3} share(W<0.5BDP&backlog)[4,7]={:.4} med_b/link={:.3} medW={:.0} A/b={:.2}ms R_u={:.2}ms witness={} burst_drops={} stale_events={} now_ne={}",
+        "STALEC2 {n:18} planted={plant} bind[3,5]={:.3} share(W<0.5BDP&backlog)[4,7]={:.4} med_b/link={:.3} medW={:.0} A/b={:.2}ms R_u={:.2}ms witness={} burst_drops={} stale_events={} now_ne={}",
         x.bind,
         x.share,
         x.med_b / x.link,
@@ -2180,27 +2185,40 @@ fn print_stale(n: &str, x: &StaleRes) {
 #[ignore = "experiment: prints STALEC2 lines"]
 fn c2_stale_collapse_readouts() {
     for n in gp_selected() {
-        print_stale(&n, &c2_stale_run(Rev::only(&n)));
+        for plant in [false, true] {
+            print_stale(&n, plant, &c2_stale_run(Rev::only(&n), plant));
+        }
     }
 }
 
-/// The new term acts where the window can collapse: the c2 link with stale
-/// stamps and a loss burst. Witnesses: the harness fired (28 drops, 40 stale
-/// events, a stale sample below the path floor) and b-hat R_u bound on >= 0.3
-/// of ProbeBw window computations in the 2 s around the burst. Law: after
-/// the burst <= 5 % of samples have W < 0.5 BDP while backlogged, and b-hat
-/// does not run away (median <= 1.1 x link).
-#[test]
-#[ignore = "candidate law (fill_evidence): needs its test-only switch"]
-fn bbr_rs_c2_stale_burst_keeps_the_pipe_with_fill_evidence() {
-    let x = c2_stale_run(Rev::only("fill_evidence"));
-    print_stale("fill_evidence", &x);
+/// Does the new term act where the window can collapse? The c2 link with
+/// stale stamps and a loss burst, m-hat planted at the c2 floor.
+/// Witnesses: the harness fired (28 drops, 40 stale events, stale polls
+/// reached the controller: `now != a_e` on some events) and b-hat R_u bound
+/// on >= 0.3 of ProbeBw window computations in the 2 s around the burst.
+/// Law: after the burst <= 5 % of samples have W < 0.5 BDP while backlogged,
+/// and b-hat does not run away (median <= 1.1 x link).
+fn stale_burst_check(name: &str) {
+    let x = c2_stale_run(Rev::only(name), true);
+    print_stale(name, true, &x);
     assert_eq!(x.burst_drops, 28);
     assert_eq!(x.stale_events, 40);
-    assert!(x.witness > 0, "VOID-SIM: no stale sample below the path floor");
+    assert!(x.now_ne > 0, "VOID-SIM: no event saw a stale poll stamp");
     assert!(x.bind >= 0.3, "witness: the term bound on only {:.3} of window computations", x.bind);
     assert!(x.share <= 0.05, "share of W < 0.5 BDP while backlogged {:.4} > 0.05", x.share);
     assert!(x.med_b <= 1.1 * x.link, "b-hat runaway: median {:.0} > 1.1 x link", x.med_b);
+}
+
+#[test]
+#[ignore = "candidate law (fill_evidence): needs its test-only switch"]
+fn bbr_rs_c2_stale_burst_keeps_the_pipe_with_fill_evidence() {
+    stale_burst_check("fill_evidence");
+}
+
+#[test]
+#[ignore = "candidate law (fill_evidence_pk): needs its test-only switch"]
+fn bbr_rs_c2_stale_burst_keeps_the_pipe_with_fill_evidence_pk() {
+    stale_burst_check("fill_evidence_pk");
 }
 
 // -- every epoch fills, seed 23 with loss ------------------------------------
@@ -2240,10 +2258,24 @@ fn every_epoch_fills(rev: Rev, seed: u64, loss: bool) {
     assert!(bad.is_empty(), "epochs below 0.98 x the payload ceiling: {bad:?}");
 }
 
-#[test]
-#[ignore = "red by design: the window limits the sender (seed 23, GE loss)"]
-fn bbr_rs_c2_every_epoch_fills_seed23_loss_default() {
-    every_epoch_fills(Rev::default(), 23, true);
+macro_rules! seed23_tests {
+    ($($name:ident => $rev:expr),* $(,)?) => {$(
+        #[test]
+        #[ignore = "experiment: seed 23, GE loss, every epoch fills (red where the window limits the sender)"]
+        fn $name() {
+            every_epoch_fills(Rev::only($rev), 23, true);
+        }
+    )*};
+}
+
+seed23_tests! {
+    bbr_rs_c2_every_epoch_fills_seed23_loss_default => "default",
+    bbr_rs_c2_every_epoch_fills_seed23_loss_fix_loaded_floor => "fix_loaded_floor",
+    bbr_rs_c2_every_epoch_fills_seed23_loss_alt_sum => "alt_sum",
+    bbr_rs_c2_every_epoch_fills_seed23_loss_fill_evidence_pk => "fill_evidence_pk",
+    bbr_rs_c2_every_epoch_fills_seed23_loss_rev_drain => "rev_drain",
+    bbr_rs_c2_every_epoch_fills_seed23_loss_a_linux => "a_linux",
+    bbr_rs_c2_every_epoch_fills_seed23_loss_minimal => "minimal",
 }
 
 /// Any seed/variant/loss from the environment: BBRGP_VARIANTS (first), BBRGP_SEED, BBRGP_LOSS=0|1.
