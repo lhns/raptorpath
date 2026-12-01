@@ -5000,3 +5000,94 @@ So the engine guard scores the mean and never the p95. It is a mean of delay in 
   - a shedding form with ΔU_N below R7′'s;
   - SUM-a not shedding at overload onset in OVD;
   - the T = ∞ trace test failing.
+
+#### 15.18.4 Result (post-data; `results-q34.md` V; registration db99efdf unchanged)
+
+**Identity.**
+- `check_ident_r9.py` against b083f018's toy2.py matched 26 of 26 traces: B″, R7′, R8 and R9 at T = 0.4, 2 and ∞ in CL-long and OV-long, and both Realtime arms in CL-long. So this round changed no earlier build, R9 included.
+- The T = ∞ trace test passed for MIN-c, MIN-a, SUM-a and R9 (`test_r10.py`, 12 tests; with `test_r9.py`, 24 pass).
+
+**The drain (receivers RH0; seeds 70–72).** ΔU_N against the no-queue arm, as the mean of the three seeds. "=" means identical to R7′ in every readout.
+
+| δ | T | R7′ | R9 | MIN-c | MIN-a | SUM-a |
+|---|---|---|---|---|---|---|
+| 0.02 | 2 | +0.042 | = | = | = | = |
+| 0.05 | 2 | −0.012 | = | = | = | = |
+| 0.1 | 2 | −0.101 | = | = | −0.094 | = |
+| 0.2 | 2 | −0.281 | = | = | −0.139 | −0.190 |
+| 0.5 | 2 | −0.832 | = | −0.739 | −0.224 | −0.228 |
+| 2 | 2 | −3.58 | −2.01 | −1.54 | −0.51 | −0.37 |
+| 20 | 2 | −36.3 | −6.28 | −5.34 | −3.69 | −2.81 |
+| 50 | 2 | −91.4 | −10.9 | −9.38 | −9.20 | −7.17 |
+| 0.02–0.5 | 0.4 | +0.011 … −0.125 | = | = | = | = |
+| 2 | 0.4 | −0.550 | = | = | −0.505 | −0.548 (2 of 3 seeds shed) |
+| 20 | 0.4 | −5.65 | −5.08 | −4.87 | −4.94 | −5.20 |
+| 50 | 0.4 | −14.3 | −11.9 | −11.6 | −12.4 | −13.0 |
+
+**Registered readouts where the forms shed** (seed means).
+
+At T = 2:
+
+| δ | R7′ | MIN-a | SUM-a |
+|---|---|---|---|
+| 0.5 | 0.999 / 0.637 / 5.9 s | 0.940 / 0.865 / 1.2 s | 0.943 / 0.889 / 0.9 s |
+| 2 | — | 0.930 / 0.892 / 0.7 s | 0.928 / 0.908 / 0.4 s |
+
+(delivered / on time / recovery)
+
+At T = 0.4 and δ ≥ 20, every shedding form has:
+- delivered 0.935–0.941, against R7′'s 0.938–0.942;
+- recovery 0.9–1.0 s, against R7′'s 0.
+
+**§7.4's literal score** (ln g − δ·ln p95 over delivered units, build minus arm):
+- **T = 0.4:** flat. Every form is within 0.1 of R7′ at every δ; for example −173.9 against −173.8 at δ = 50.
+- **T = 2:** below R7′ wherever a form sheds at δ ≤ 0.5 (e.g. MIN-a −0.475 against −0.471 at δ = 0.1; −2.73 against −2.67 at δ = 0.5). Above it from δ = 2 (SUM-a −3.8 against −10.9; at δ = 50, −27 to −61 against −274).
+- **The p95 form with losses at T** reads as before: it is driven by the arm's 7.5 % loss.
+
+**OVD (overload from 4.5 s at 13 000/s).**
+
+| δ | T | R7′ | R9 | MIN-c | MIN-a | SUM-a |
+|---|---|---|---|---|---|---|
+| 0.05 | 2 | 0.961 / 0.081 / −0.039 | 0.955 / 0.081 / −0.044 | as R9 | 0.885 / 0.321 / −0.084 | 0.888 / 0.820 / **−0.007** |
+| 0.05 | 0.4 | 0.895 / = / −0.032 | 0.895 / −0.031 | as R9 | 0.889 / −0.006 | 0.891 / **+0.004** |
+| 50 | 2 | 0.887 / 0.813 / −8.05 | 0.888 / 0.878 / +1.13 | 0.887 / 0.878 / +0.42 | 0.885 / 0.865 / +2.54 | 0.884 / 0.872 / **+4.93** |
+| 50 | 0.4 | 0.891 / = / +2.21 | +3.31 | +3.38 | +3.23 | +3.18 |
+
+(delivered / on time / ΔU_N; the arm delivers 0.888)
+
+- In OVD at δ = 0.05, T = 2, R7′ is on time for only 8 % of units: its 2 s lifetime holds the overload queue at about 2 s.
+
+**Against the registration.**
+- **Least shedding δ, T = 2: held for every form.**
+  - R9 between 0.5 and 2; MIN-c at 0.5; MIN-a at 0.1; SUM-a at 0.2.
+  - Each form is identical to R7′ below its range.
+- **Least shedding δ, T = 0.4: missed for three forms** (the fluid model's T = 0.4 drain, with its 0.756 s evidence lag, still runs too early):
+  - MIN-a does not shed at 0.5 (predicted from 0.18–0.38);
+  - MIN-c does not shed at 2 (predicted 1.9, marginal);
+  - SUM-a sheds at δ = 2 on 2 of 3 seeds.
+- **Held:** "a shedding form reads ΔU_N above R7′'s", at every δ and T.
+- **Held:** at T = 2, delivered falls and on time rises; at T = 0.4, recovery is ≥ 0.
+- **"Band a at least as high as R9 at δ ≥ 20":** held at T = 2, with MIN-a and SUM-a inside the [−12, 0] band at δ = 50. **Missed at T = 0.4:** SUM-a at δ = 20 and 50, and MIN-a at δ = 50, read below R9.
+- **§7.4 literal score:** held flat at T = 0.4. **Missed at T = 2 for δ ≤ 0.5:** shedding lowers the literal score there (registered "higher wherever a form sheds"). It is higher from δ = 2.
+- **OVD:**
+  - R9 and MIN-c shed earlier than R7′ (more dequeue expiries at δ = 0.05, T = 2: 11 000 against 9 400), with delivered within 0.01 at δ = 0.05. **Held.**
+  - "Lower delivered at δ = 50" **missed**: R9 0.888 against R7′ 0.887.
+  - SUM-a sheds from the overload's start. **Held.** Its delivered 0.888 is 0.073 below R7′ (registered "> 0.05", held), but MIN-a's 0.885 is lower still (registered "the lowest", missed).
+  - In OVD, every derived form beats R7′ on ΔU_N at δ = 50. At δ = 0.05, T = 2, SUM-a is at −0.007, against R7′'s −0.039.
+- **T = ∞ trace test: held.**
+
+**What it says.**
+1. **The derived band-a forms (the head's own bet) recover the most at T = 2.**
+   - At δ = 2, MIN-a and SUM-a remove 86–90 % of R7′'s loss (R9 44 %).
+   - At δ = 20, they remove 90–92 % (R9 83 %).
+   - Their first shed is at δ ≈ 0.1–0.2, against U_N's break-even of 0.042.
+   - None ties the old design at δ ≥ 2. The residue at δ = 50 (−7 to −9) is the link queue and the last ~50 ms the head term keeps.
+2. **At T = 0.4 no form helps much.**
+   - At δ ≥ 20 every shedding form costs 0.9–1.0 s of recovery and 0.1–0.6 % of delivered.
+   - It gains 0.5–0.8 on ΔU_N at δ = 20 and 1.3–2.7 at δ = 50, and §7.4's literal score is flat.
+   - The short drain is mostly over before D̂'s 10-round evidence arrives.
+3. **§7.4's literal score and U_N disagree at low δ on whether shedding pays** (T = 2, δ ≤ 0.5). They agree from δ = 2.
+4. **SUM-a, run only to measure it, sheds the whole overload backlog at any δ** (its log divergence). In OVD at δ = 0.05 that is the best ΔU_N but costs 0.07 of delivered. That is the Q24-type join question in numbers.
+5. **No form is proposed as the law here.**
+   - MIN-a has the cleanest provenance (a cited median, deterministic clearing, the U_N head term) and a bounded slope at x̂ = 1. But its age test is not monotone where h_e binds.
+   - SUM-a is not usable above x̂ = 1 as written.
