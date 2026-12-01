@@ -265,6 +265,6 @@ HARNESS_PATHS = {
     "68t": ("rehearse", "full"),
     "68u": ("rehearse", "full"),
     "68v": ("rehearse", "full"),
-    "69a": ("rehearse", "full", "nogate", "noecho", "inert", "fsover", "smoke-null", "scrub", "scrub-mutant", "seat-base-has-gate", "seat-cand-no-hoff", "pin-missing", "budget", "seam-without-marker", "base-not-prebuilt", "hard-far", "rehearsal-unset", "rehearsal-missing", "rehearsal-sha-mismatch"),
-    "69b": ("rehearse", "full", "nogate", "noecho", "inert", "norepair", "gateonz", "fsover", "smoke-null", "order-missing", "order-incomplete", "order-sha-mismatch", "base-not-prebuilt", "budget", "hard-far", "rehearsal-unset", "rehearsal-missing", "rehearsal-sha-mismatch"),
+    "69a": ("rehearse", "full", "nogate", "noecho", "inert", "fsover", "smoke-null", "scrub", "scrub-mutant", "seat-base-has-gate", "seat-cand-no-hoff", "pin-missing", "budget", "seam-without-marker", "base-not-prebuilt", "hard-far", "rehearsal-unset", "rehearsal-missing", "rehearsal-sha-mismatch", "nogate-once", "score-crash", "rehearsal-prebuilt", "rehearsal-amend-mismatch", "rehearsal-commit-prefix", "pin-prefix"),
+    "69b": ("rehearse", "full", "nogate", "noecho", "inert", "norepair", "gateonz", "fsover", "smoke-null", "order-missing", "order-incomplete", "order-sha-mismatch", "base-not-prebuilt", "budget", "hard-far", "rehearsal-unset", "rehearsal-missing", "rehearsal-sha-mismatch", "nogate-once", "rehearsal-prebuilt", "rehearsal-amend-mismatch", "rehearsal-commit-prefix"),
 }

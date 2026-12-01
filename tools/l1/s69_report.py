@@ -10,7 +10,7 @@ TOL69 <stage> <cell> <readout> <arm>/B diff=<d> tol=<t> inside|outside, the tole
   goodput                                   |G or Z / B - 1| <= 1.5 %                         (Z against B in A and RT: 17.5's "inside B's row range +- A/A")
   in-order delay mean                       |Z / B - 1| <= 25 % (A, RT); L: |G / B - 1| <= 20 % (17.3); RT: G / B in 0.12..0.20 (17.3)
   coded share, repairs per source           |a - b| <= max(25 % of b, 0.005)
-  A: G coded share <= 0.3 x B's (17.3); P: spare_bind of G <= 0.05; L: B max of G <= 2; K: G / R4 cpu_cli/GB in 1.04..1.10, R4 / B cpu_cli/GB within 3 % (17.3)
+  A: G coded share <= 0.3 x B's (17.3); P: spare_bind of G <= 0.05; L: B max of G <= max(2, B's B max); K: G / R4 cpu_cli/GB in 1.04..1.10, R4 / B cpu_cli/GB within 3 % (17.3)
 """
 import os
 import sys
@@ -74,6 +74,12 @@ def tol_max(a, limit):
     return a, f"<={limit}", (_num(a) and a <= limit) if _num(a) else None
 
 
+def tol_bmax(g, b):
+    """B max on G against B: G <= max(2, B) (stored 68r rows read 3 on both arms)."""
+    lim = max(2, b) if _num(b) else 2
+    return g, lim, (g <= lim) if _num(g) else None
+
+
 def tolerances(st, med):
     """-> [(readout, arm_pair_label, (diff, tol, inside))] of the registered pairs of the stage; med(arm, readout) is the median over the live rows of a (cell, arm)."""
     out = []
@@ -89,7 +95,7 @@ def tolerances(st, med):
     if st == "l":
         out += [("repairs_per_source", "G/B", tol_share(med("G", "repairs_per_source"), med("B", "repairs_per_source"))),
                 ("inorder_delay_ms", "G/B", tol_rel(med("G", "inorder_delay_ms"), med("B", "inorder_delay_ms"), 0.20)),
-                ("B_max", "G/B", tol_max(med("G", "B_max"), 2))]
+                ("B_max", "G/B", tol_bmax(med("G", "B_max"), med("B", "B_max")))]      # section 17.5 (L): B max on G <= max(2, B's B max)
     if st == "p":
         out += [("coded_share", "G/B", tol_share(med("G", "coded_share"), med("B", "coded_share"))), ("spare_bind", "G/B", tol_max(med("G", "spare_bind"), 0.05))]
     if st == "k":
@@ -109,8 +115,10 @@ def report(plan_id, paths, out=print):
     for r in rows_all:
         if r["status"] != "LIVE":
             out(f"VOID69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {r['status']} {'; '.join(r.get('problems') or [])}")
-        if r.get("stop69"):
-            out(f"STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {'; '.join(r['stop69'])}")
+    stops = s69_score.stop_rows(rows_all)      # fs_over > 0 on any row run; a gate-missing fault only when the slot's final row (the replacement) lacks it: a LABEL, the report is always computed
+    for r, s in stops:
+        out(f"STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {s}")
+    out(s69_score.stops_line("p", paths))
     for cell in plan69.STAGE_CELLS[st]:
         by = {a: [r for r in rows if r["cell"] == cell and r["arm"] == a and r["status"] == "LIVE"] for a in plan69.STAGE_ARMS[st]}
         out(f"CELL69 {cell} live rows " + " ".join(f"{a}={len(v)}" for a, v in by.items()))
@@ -125,7 +133,11 @@ def report(plan_id, paths, out=print):
                 out(f"RATIO69 {st} {cell} {name} {num}/{den} = {_f(mn / md if _num(mn) and _num(md) and md else None)}")
         for name, pair, (d, t, ok) in tolerances(st, lambda a, n: meds.get((a, n))):
             ts = _f(t) if _num(t) else ("-" if t is None else str(t))
-            out(f"TOL69 {st} {cell} {name} {pair} diff={_f(d)} tol={ts} {'inside' if ok else 'outside' if ok is not None else 'unread'}")
+            verdict = 'inside' if ok else 'outside' if ok is not None else 'unread'
+            if name == "B_max":
+                out(f"TOL69 {st} {cell} B_max G vs B: G={_f(d, 1)} B={_f(meds.get(('B', 'B_max')), 1)} limit=max(2,B) {verdict}")
+            else:
+                out(f"TOL69 {st} {cell} {name} {pair} diff={_f(d)} tol={ts} {verdict}")
     out(f"REPORT69 REPORTED-ONLY stage={st} rows={len(rows)}")
     return 0
 

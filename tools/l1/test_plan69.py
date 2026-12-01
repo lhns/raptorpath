@@ -157,8 +157,21 @@ check("smoke69g: a witness void on a smoke row fails the rehearsal", rc == 1, ou
 out = []
 rc = s.smoke69g(ledger(smoke_rows("g2"), "smoke2.log"), "g2", out.append)
 check("smoke69g (G2): a B row and a Z row on c2 pass", rc == 0, out)
-ld = ledger([srow("c2-100", "CAND", stop69=["fs_over=4"], status="WITNESS-FAIL")], "ld.log")
-check("stopg: a G row with fs_over > 0 stops the stage even when the row is voided; a clean ledger does not", s.stop_g(ld, lambda x: None) == 1 and s.stop_g(ledger([srow("c2-100", "CAND")], "ld2.log"), lambda x: None) == 0)
+def stops_of(rows):
+    return [s_ for _, s_ in s.stop_rows(rows)]
+
+
+orig_nogate = srow("c2-100", "CAND", stop69=["HARNESS-FAULT gate=on missing"], status="WITNESS-FAIL", void69=["VOID-WITNESS"])
+repl_ok = srow("c2-100", "CAND")
+repl_bad = srow("c2-100", "CAND", stop69=["HARNESS-FAULT gate=on missing"], status="WITNESS-FAIL", void69=["VOID-WITNESS"])
+leak_orig = srow("c2-100", "CAND", stop69=["fs_over=4"], status="WITNESS-FAIL", void69=["VOID-WITNESS"])
+check("stop_rows: fs_over > 0 is a stop on ANY row run (a voided original included); a G row without gate=on is a stop only if the slot's FINAL row (the replacement) lacks it too",
+      stops_of([leak_orig, repl_ok]) == ["fs_over=4"] and stops_of([orig_nogate, repl_ok]) == [] and stops_of([orig_nogate, repl_bad]) == ["HARNESS-FAULT gate=on missing"] and stops_of([orig_nogate]) == ["HARNESS-FAULT gate=on missing"]
+      and stops_of([srow("c2-100", "CAND")]) == [])
+lg = ledger([orig_nogate, repl_bad, srow("c8-100", "CAND", stop69=["fs_over=1"])], "ld.log")
+check("stops_line (g): one STOPS69 line with the count and the rows; a clean ledger reads count=0", s.stops_line("g", [lg]).startswith("STOPS69 count=2 rows=c2-100/CAND/s42/r1:HARNESS-FAULT") and "c8-100/CAND/s42/r1:fs_over=1" in s.stops_line("g", [lg])
+      and s.stops_line("g", [ledger([srow("c2-100", "CAND")], "ld2.log")]) == "STOPS69 count=0 rows=none")
+
 check("no block-1 stop is left in plan 69 (section 17 registers two stops only: fs_over > 0 on a G row, a G row without gate=on)",
       not hasattr(s, "block1_g") and not hasattr(s, "block1") and not hasattr(plan69, "block1_n") and "s69_score.py block1" not in bat and "BLOCK1-OK69" not in bat and "G_BLOCK1_N" not in rd("s69_score.py"))
 
@@ -194,10 +207,16 @@ check("the A report prints coded share and hand_bind, Z against B (inside / outs
       "READ69 a c2-100 coded_share arm=Z" in txt and "READ69 a c2-100 hand_bind arm=G n=1 med=0.600" in txt and "TOL69 a c2-100 goodput_mbit Z/B diff=0.000 tol=0.015 inside" in txt and "TOL69 a c2-100 coded_share Z/B diff=0.000 tol=0.025 inside" in txt and "TOL69 a c2-100 inorder_delay_ms Z/B diff=-0.867 tol=0.250 outside" in txt and "ZINB69" not in txt and "VOID69 c2-100 Z s7 rep1: VOID-NOREPAIR" in txt, txt[-900:])
 out = []
 s69_report.report("69bl", [led69([prow("B"), prow("G", B_max=2.0, cod_src=0.025)], "l.log")], out.append)
-check("the L report prints repairs per source, in-order delay and B max with their TOL69 lines (G/B repairs inside max(25 %, 0.005), in-order +-20 % outside, B max <= 2)",
+check("the L report prints repairs per source, in-order delay and B max with their TOL69 lines (G/B repairs inside max(25 %, 0.005), in-order +-20 % outside, B max on G <= max(2, B's))",
       any("READ69 l c2-100 repairs_per_source arm=G" in x for x in out) and any("READ69 l c2-100 B_max arm=G n=1 med=2.000" in x for x in out)
-      and any(x.startswith("TOL69 l c2-100 B_max G/B diff=2.000 tol=<=2 inside") for x in out) and any(x.startswith("TOL69 l c2-100 inorder_delay_ms G/B") and x.endswith("outside") for x in out)
+      and any(x == "TOL69 l c2-100 B_max G vs B: G=2.0 B=1.0 limit=max(2,B) inside" for x in out) and any(x.startswith("TOL69 l c2-100 inorder_delay_ms G/B") and x.endswith("outside") for x in out)
       and any(x.startswith("TOL69 l c2-100 repairs_per_source G/B") for x in out), out[-8:])
+out = []
+s69_report.report("69bl", [led69([prow("B", B_max=3.0), prow("G", B_max=3.0)], "l3.log")], out.append)
+out2 = []
+s69_report.report("69bl", [led69([prow("B", B_max=1.0), prow("G", B_max=3.0)], "l4.log")], out2.append)
+check("TOL69 B max: G=3 against B=3 is inside max(2, B) (stored 68r rows read 3 on both arms); G=3 against B=1 is outside",
+      "TOL69 l c2-100 B_max G vs B: G=3.0 B=3.0 limit=max(2,B) inside" in out and "TOL69 l c2-100 B_max G vs B: G=3.0 B=1.0 limit=max(2,B) outside" in out2, (out[-3:], out2[-3:]))
 out = []
 s69_report.report("69bp", [led69([prow("B"), prow("G")], "p.log")], out.append)
 check("the P report prints spare_bind and coded share, spare_bind of G <= 0.05 inside",
@@ -214,6 +233,10 @@ check("replace(): a precondition void of a B row is replaceable once, a G fs_ove
 check("seams: the registered design shows none; a shrunk constant is named", plan69.seams(96) == [] and plan69.seams(16) == ["G_ROWS69=16(registered 96)"])
 check("BASE is pinned to main 3906ac6f (plan69.PIN_PREFIX); the envelope refuses another BASE pin unless the stub marker is set", plan69.PIN_PREFIX["BASE"] == "3906ac6f" and "is not the registered pin" in rd("loopdiag_p69.sh") and 'plan69.py pin-prefix "$_s"' in rd("loopdiag_p69.sh"))
 check("the engine-freeze check is documented as an operator step on the host in loopdiag_p69.sh", "git diff 3906ac6f main -- raptorpath/" in rd("loopdiag_p69.sh") and "Operator steps on the HOST" in rd("loopdiag_p69.sh"))
+pe = rd("loopdiag_p69.sh")
+check("rehearsal binding: a rehearsal refuses LD_BIN_PREBUILT_* (ABORT-SEAT); AMENDMENT69.txt is a run_all SENTINEL (a stale one cannot survive); a launch takes the seat shas from AMENDMENT69.txt's BINSHA lines, requires them equal to BINSHA.txt's and the commit= to carry the registered prefix (BASE-P included); LD_TEST_SEAMS=1 disabling the prefix checks is logged",
+      "the rehearsal BUILDS every seat" in pe and 'SENTINELS="AMENDMENT69.txt' in ra and 'grep -a "^BINSHA $_s " "$LD_RUN69R/AMENDMENT69.txt"' in pe and "AMENDMENT69.txt says" in pe and "does not carry the registered prefix" in pe
+      and "the registered commit-pin prefix checks are DISABLED" in pe and "LD_PIN_PREFIX_CHECK" in pe and plan69.PIN_PREFIX["BASEP"] == "5bb8c147")
 check("the new files are in the crlf guards of run_all and the battery", all(f in ra and f in bat for f in ("plan69.py", "s69_score.py", "s69_report.py", "test_plan69.py")))
 # ── the review's items ──
 def smoke_with_stop(which, arm_cell):
@@ -225,9 +248,10 @@ check("both smokes fail on a stop reading of a smoke row (smoke69g and the 69b s
 pr = [dict(prow(a), stop69=(["fs_over=2"] if a == "G" else [])) for a in ("B", "G", "R4")]
 check("smoke (69b) fails when a smoke row carries a stop reading, passes without", s.smoke("69bk", led69([dict(r, status="LIVE", problems=[]) for r in pr], "sk1.log"), lambda x: None) == 1
       and s.smoke("69bk", led69([dict(prow(a), stop69=[], problems=[]) for a in ("B", "G", "R4")], "sk2.log"), lambda x: None) == 0)
-check("the battery runs stopg / stopp on the smoke rows too and writes LD-BATTERY-STOPPED before exit 6; the order check accepts it",
-      'if [ -n "$W69" ] && ! python3 ./s69_score.py stopg' in bat and 'if ! python3 ./s69_score.py stopp' in bat and bat.count("LD-BATTERY-STOPPED") >= 2 and "LD-BATTERY-(DONE|STOPPED)" in rd("loopdiag_p69.sh")
-      and 'stopped=1' in rd("loopdiag_p69.sh") and '[ "$stopped" = 1 ] && { touch "$dir/FAILED-$name"; return 6; }' in rd("loopdiag_p69.sh"))
+check("a stop is a LABEL, not a halt: the battery has no stopg / stopp call and no LD-BATTERY-STOPPED, the envelope has no rc-6 stage abort or FAILED-<stage> for a stop, records STOPS69 (count + rows) in the ledger after the replacement run and marks STOP / STOPPED-ALL; a dying scorer is ABORT-SCORE (a harness fault)",
+      "s69_score.py stopg" not in bat and "s69_score.py stopp" not in bat and "LD-BATTERY-STOPPED" not in bat and "LD-BATTERY-STOPPED" not in rd("loopdiag_p69.sh") and "return 6" not in rd("loopdiag_p69.sh") and 'stopped=1' not in rd("loopdiag_p69.sh")
+      and 'python3 ./s69_score.py stops g "$dir/ld.log" "$dir/repl.log"' in rd("loopdiag_p69.sh") and 'echo "$stopsl" >> "$dir/ld.log"' in rd("loopdiag_p69.sh") and "STOPPED-ALL" in rd("loopdiag_p69.sh") and "ABORT-SCORE" in rd("loopdiag_p69.sh")
+      and "grep -aq 'LD-BATTERY-DONE'" in rd("loopdiag_p69.sh"))
 check("RWM_BBR_PROBERTT_ROUNDS is in the battery's env -u scrub list and its header line", "-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in bat and "RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS" in bat)
 check("launches need LD_RUN69R and compare every seat's sha with its seat= line there; the pin prefixes of CAND (0522c480) and BASE-P (5bb8c147) are registered",
       "ABORT-REHEARSAL69" in rd("loopdiag_p69.sh") and "is not the rehearsal's binary" in rd("loopdiag_p69.sh") and plan69.PIN_PREFIX == {"BASE": "3906ac6f", "CAND": "0522c480", "BASEP": "5bb8c147"})
@@ -257,16 +281,29 @@ def last(o):
 
 stop_row = srow("c2-100", "CAND", stop69=["fs_over=3"])
 void_row = srow("c2-100", "CAND", status="WITNESS-FAIL", void69=["VOID-INERT"], problems=["x"])
-check("score69g order: STOP > unreplaced void (UNSCOREABLE) > NO VERDICT > FAIL > TRUNCATED > PASS (GATE-69G agrees with 41d's own line)",
-      last(score_g([stop_row], "FAIL")).startswith("GATE-69G1 STOP") and last(score_g([void_row], "FAIL")).startswith("GATE-69G1 UNSCOREABLE") and last(score_g([void_row], "NO VERDICT")).startswith("GATE-69G1 UNSCOREABLE")
+many_void = [srow("c2-100", "CAND", status="WITNESS-FAIL", void69=["VOID-INERT"], seed=str(sd)) for sd in range(5)]
+check("score69g: computed class order UNSCOREABLE (abort) > NO VERDICT (more than 4 voided slots, or 41d's) > UNSCOREABLE (unreplaced void) > FAIL > TRUNCATED > PASS; GATE-69G agrees with VERDICT",
+      last(score_g([void_row], "FAIL")).startswith("GATE-69G1 UNSCOREABLE") and last(score_g([void_row], "NO VERDICT")).startswith("GATE-69G1 NO VERDICT") and last(score_g(many_void, "PASS")).startswith("GATE-69G1 NO VERDICT")
       and last(score_g([srow("c2-100", "CAND")], "NO VERDICT")).startswith("GATE-69G1 NO VERDICT") and last(score_g([srow("c2-100", "CAND")], "FAIL")).startswith("GATE-69G1 FAIL")
       and last(score_g([srow("c2-100", "CAND")], "PASS", extra_lines=["LD-BATTERY-TRUNCATED at LD_HARD 1"])).startswith("GATE-69G1 TRUNCATED") and last(score_g([srow("c2-100", "CAND")], "PASS")) == "GATE-69G1 PASS"
       and last(score_g([srow("c2-100", "CAND")], "PASS", "g2")) == "GATE-69G2 PASS")
+o_stop_pass = score_g([stop_row], "PASS")
+o_stop_fail = score_g([stop_row], "FAIL")
+check("a stop only withholds PASS: computed PASS reads `GATE-69G1 STOP (computed PASS ...)`; a FAIL, a NO VERDICT and an UNSCOREABLE keep their label (with the stop count); the rank-minp verdict and the STOPS69 line are printed either way",
+      last(o_stop_pass).startswith("GATE-69G1 STOP (computed PASS") and last(o_stop_fail).startswith("GATE-69G1 FAIL (GATE-41d FAIL; 1 stop row(s))") and last(score_g([stop_row], "NO VERDICT")).startswith("GATE-69G1 NO VERDICT")
+      and last(score_g([stop_row, srow("c2-100", "CAND", status="WITNESS-FAIL", void69=["VOID-INERT"], problems=["x"], seed="7")], "FAIL")).startswith("GATE-69G1 UNSCOREABLE") and any(x.startswith("STOPS69 count=1") for x in o_stop_pass) and any(x.startswith("  STOP69 c2-100 CAND") for x in o_stop_fail), (o_stop_pass[-3:], o_stop_fail[-3:]))
 rows_b = [srow("c2-100", "BASE", mbps=90.0, inorder_mean=400.0, cpu_cli=10.0, cpu_srv=12.0, bytes=600000000), srow("c2-100", "CAND", mbps=90.0, inorder_mean=40.0, cpu_cli=11.0, cpu_srv=13.8, bytes=600000000)]
 o = score_g(rows_b, "PASS")
 check("BAND69 (G1): per cell and clause the median G/B ratio against section 17.3's band: c2 goodput 1.000 outside 0.985..1.005? inside; in-order 0.100 inside 0.08..0.20; cpu_cli 1.100 inside 1.04..1.12; a summary line",
       "BAND69 g1 c2-100 goodput G/B ratio=1.000 band=0.985..1.005 inside" in o and "BAND69 g1 c2-100 inorder_delay_mean G/B ratio=0.100 band=0.08..0.2 inside" in o and "BAND69 g1 c2-100 cpu_cli/GB G/B ratio=1.100 band=1.04..1.12 inside" in o
-      and any(x.startswith("BAND69-SUMMARY g1") for x in o) and any(x.startswith("BAND69 g1 c8-100 goodput") and x.endswith("outside") for x in o), [x for x in o if "BAND69" in x][:5])
+      and any(x.startswith("BAND69-SUMMARY g1") for x in o) and any(x.startswith("BAND69 g1 c8-100 goodput") and x.endswith("unread") for x in o) and not any(x.startswith("BAND69 g1 c8-100") and x.endswith("outside") for x in o), [x for x in o if "BAND69" in x][:5])
+rows_c1s = [srow("c1s-400", "BASE", mbps=90.0, cpu_cli=10.0, cpu_srv=10.0, bytes=None), srow("c1s-400", "CAND", mbps=90.0, cpu_cli=10.5, cpu_srv=11.0, bytes=None)]
+for r_ in rows_c1s:
+    r_.pop("bytes", None)      # the c1s rows carry no bytes of their own (the battery sets it for c2 / c8 only): place41b_score.value takes the cell's table size
+o = score_g(rows_c1s, "PASS")
+check("BAND69 reads c1s cpu_cli/GB and cpu_srv/GB with the cell's table size (G/B 1.050 inside 1.0..1.1, 1.100 inside 1.0..1.12), and G2's c1s Z/B ratios print too; a missing median is `unread`, never `outside`",
+      "BAND69 g1 c1s-400 cpu_cli/GB G/B ratio=1.050 band=1.0..1.1 inside" in o and "BAND69 g1 c1s-400 cpu_srv/GB G/B ratio=1.100 band=1.0..1.12 inside" in o and "BAND69 g2 c1s-400 cpu_cli/GB Z/B ratio=1.050 band=none (section 17.3 registers bands for G / B only)" in score_g(rows_c1s, "PASS", "g2")
+      and "BAND69 g1 c1d-400 goodput G/B ratio=- band=0.98..1.06 unread" in o, [x for x in o if "c1" in x and "BAND69" in x])
 o = score_g(rows_b, "PASS", "g2")
 check("BAND69 (G2): the Z/B ratios print with no band (section 17.3 registers bands for G / B only)", "BAND69 g2 c2-100 goodput Z/B ratio=1.000 band=none (section 17.3 registers bands for G / B only)" in o and not any(x.startswith("BAND69-SUMMARY") for x in o))
 

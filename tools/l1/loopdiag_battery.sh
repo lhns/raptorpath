@@ -952,11 +952,7 @@ plan41c() { # smoke -> the whole plan (0), or the two smoke rows (1)
     read -r cell store arm seed rep <<< "$line"
     run_one "$cell" "$arm" "$seed" "$rep" "$store"
     n=$(( n + 1 ))
-    if [ -n "$W69" ] && ! python3 ./s69_score.py stopg "$OUT" >> "$OUT" 2>&1; then      # plan 69 (section 17.4): fs_over > 0 on a G row (the gate leaked) or a G row without gate=on stops the stage after that row, the smoke included (a stop, never a void). The ledger still gets its terminal marker and is scored
-      echo "FAILED-STAGE69 plan 41d ($W69) STOP after row $n: a G row leaked (fs_over > 0) or lacks gate=on $(date -u +%FT%TZ)" >> "$OUT"
-      echo "LD-BATTERY-STOPPED tag=$TAG rows=$n $(date -u +%FT%TZ)" >> "$OUT"
-      _lb_say "FAILED-STAGE69 plan 41d ($W69) -- STOP (fs_over / gate=on)"; exit 6
-    fi
+    # plan 69 (section 17.4): a stop (fs_over > 0, a G row still without gate=on after its replacement) is a LABEL, never a halt: the table runs to its end and the scorer prints the stops (s69_score.stop_rows)
     if [ -n "$W67" ] && [ "$b1g" -gt 0 ] && [ "$n" -eq "$b1g" ]; then
       if ! python3 ./s67_score.py block1g "$W67" "$OUT" >> "$OUT" 2>&1; then
         echo "FAILED-STAGE67 plan 41d ($W67) after block 1 ($n rows): a (cell, arm)'s first real row is not LIVE with its G witnesses; the stage stops $(date -u +%FT%TZ)" >> "$OUT"
@@ -1372,11 +1368,6 @@ plan69() { # smoke -> the whole table (0), or the smoke rows (1)
     read -r cell store arm seed rep <<< "$line"
     if [ "$1" = "1" ]; then run_one "$cell" "$arm" "$seed" "$rep" "$store"; else run_slot69 "$cell" "$arm" "$seed" "$rep" "$store"; fi
     n=$(( n + 1 ))
-    if ! python3 ./s69_score.py stopp "$OUT" >> "$OUT" 2>&1; then      # fs_over > 0 on a G row (the gate leaked) or a G row without gate=on: a stop, read on every row run (the smoke included), never a void; the ledger gets its terminal marker
-      echo "FAILED-STAGE69 plan $PLAN STOP after row $n: a G row leaked (fs_over > 0) or lacks gate=on $(date -u +%FT%TZ)" >> "$OUT"
-      echo "LD-BATTERY-STOPPED tag=$TAG rows=$n $(date -u +%FT%TZ)" >> "$OUT"
-      _lb_say "FAILED-STAGE69 plan $PLAN -- STOP (fs_over / gate=on)"; exit 6
-    fi
   done
   if [ "$1" != "1" ]; then
     echo "BLOCK-COMPLETE ${#tbl[@]} slots $(date -u +%FT%TZ)" >> "$OUT"

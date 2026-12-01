@@ -5,8 +5,8 @@ Tables and constants are plan69.py's; the 69b report is s69_report.py.
     s69_score.py row <plan> <cell> <arm> <seed> <rep> <rc> <wall> <drv> <cli> <srv> <cot> <sha>   one `P69ROW {json}` line (a 69b stage plan: 69bk 69ba 69brt 69bl 69bp; LD_SHA_<SEAT> = the seat's expected sha)
     s69_score.py score <plan> <ledger>          the 69b stage's REPORTED-ONLY report (s69_report.py), no label
     s69_score.py smoke <plan> <smoke.log>       PASS / FAIL criteria, then SMOKE-PASS | SMOKE-FAIL (rc 0 / 1)
-    s69_score.py stopp <ledger>                 rc 1 iff a G row of a 69b stage leaked (fs_over > 0) or lacks gate=on
-    s69_score.py scoreg <g1|g2> <ld.log> [<repl.log>] | smokeg <g1|g2> <smoke.log> | stopg <ld.log>     stage G1 / G2 (plan 41d's P38ROW ledgers)
+    s69_score.py stops <g|p> <ledger> [<repl ledger>]   one line `STOPS69 count=<n> rows=<...>` (always rc 0): the stop rows of a stage ledger (g: P38ROW ledgers of G1 / G2; p: P69ROW ledgers of a 69b stage)
+    s69_score.py scoreg <g1|g2> <ld.log> [<repl.log>] | smokeg <g1|g2> <smoke.log> | stops <g|p> <ledger...>     stage G1 / G2 (plan 41d's P38ROW ledgers)
     hooks for place38_parse (stage G1 / G2): g_row(row, arm, cli, srv, drv, sha, sha_cand, sha_base, which)
     rows_of(paths) -> (rows, tokens): the P69ROW lines in order and the ABORT tokens.
 
@@ -16,7 +16,8 @@ Row witnesses (section 17.1 / 17.2). A failing PRECONDITION is a row void, repla
   VOID-INERT    hand_bind <= 0 on a G row at c2 / c8 (stages G1 and A, the two §17.2 registers it for)
   VOID-NOREPAIR cod <= 0 on a B or Z row of stage A
   VOID-RHO      window_reliable: true missing on an end (RT, L: Realtime at rho = 1)
-STOP (never a void, never replaced; read on every row run, voided originals included): fs_over > 0 on a G row (the gate leaked); a G row without gate=on is a harness or build fault (HARNESS-FAULT69).
+STOP is a LABEL, never a halt (plan 68 ran 36 / 36 rows with stops = 20): the stage runs its full table, the registered test / the report is always computed, and a stop only withholds PASS (it never masks a FAIL).
+  fs_over > 0 on a G row (the gate leaked) is a stop on any row run, a voided original included. A G row without gate=on is first a VOID-WITNESS and is replaced (17.1); it is a stop (HARNESS-FAULT) only if the slot's FINAL row (the replacement) lacks it.
 """
 import json
 import os
@@ -136,30 +137,36 @@ def g_row(row, arm, cli, srv, drv, sha, sha_cand, sha_base, which):
     return p + ([] if row.get("dnf") else [f"{lab}: {txt}" for lab, txt in probs])
 
 
-def stop_g(path, out=print):
-    """rc 1 iff any G row run so far (any status, voided originals included) leaked (fs_over > 0) or lacks gate=on."""
-    rows, _ = pp.rows_of([path])
-    bad = [r for r in rows if r.get("stop69")]
-    for r in bad:
-        out(f"STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {'; '.join(r['stop69'])}")
-    return 1 if bad else 0
+def slot_of(r):
+    return (r["cell"], r["arm"], str(r["seed"]), str(r["rep"]))
 
 
-def stop_p(path, out=print):
-    """rc 1 iff any G row of a 69b stage ledger (any status) leaked or lacks gate=on."""
-    rows, _ = rows_of([path])
-    bad = [r for r in rows if r.get("stop69")]
-    for r in bad:
-        out(f"STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']}: {'; '.join(r['stop69'])}")
-    return 1 if bad else 0
+def stop_rows(rows_all):
+    """-> [(row, reading)] of the stage's stops, from every row run in ledger order (ld.log then repl.log): fs_over > 0 on any row; a gate-missing fault only on the FINAL row of its slot (a replacement that also lacks gate=on)."""
+    final = {}
+    for r in rows_all:
+        final[slot_of(r)] = r
+    out = []
+    for r in rows_all:
+        for s in r.get("stop69") or []:
+            if s.startswith("HARNESS-FAULT") and final[slot_of(r)] is not r:
+                continue
+            out.append((r, s))
+    return out
+
+
+def stops_line(kind, paths):
+    rows_all = (pp.rows_of(paths)[0] if kind == "g" else rows_of(paths)[0])
+    st = stop_rows(rows_all)
+    return f"STOPS69 count={len(st)} rows=" + (";".join(f"{r['cell']}/{r['arm']}/s{r['seed']}/r{r['rep']}:{s}" for r, s in st) or "none")
 
 
 # section 17.3's bands of G / B per cell and clause (the medians of the live rows, after replacements); G2 (Z / B) has none registered
 BANDS = {"c1s-400": {"goodput": (0.97, 1.03), "cpu_cli/GB": (1.00, 1.10), "cpu_srv/GB": (1.00, 1.12)}, "c1d-400": {"goodput": (0.98, 1.06)},
          "c2-100": {"goodput": (0.985, 1.005), "cpu_cli/GB": (1.04, 1.12), "cpu_srv/GB": (1.05, 1.15), "inorder_delay_mean": (0.08, 0.20)},
          "c8-100": {"goodput": (1.03, 1.15), "cpu_cli/GB": (1.03, 1.12), "cpu_srv/GB": (0.80, 0.95), "inorder_delay_mean": (0.01, 0.06)}}
-BAND_KEY = {"goodput": lambda r: r.get("mbps"), "cpu_cli/GB": lambda r: None if not r.get("cpu_cli") or not r.get("bytes") else r["cpu_cli"] / (r["bytes"] / 1e9),
-            "cpu_srv/GB": lambda r: None if not r.get("cpu_srv") or not r.get("bytes") else r["cpu_srv"] / (r["bytes"] / 1e9), "inorder_delay_mean": lambda r: r.get("inorder_mean")}
+BAND_KEY = {"goodput": lambda r, c: pb.value(r, c, "mbps"), "cpu_cli/GB": lambda r, c: pb.value(r, c, "cpu_cli"), "cpu_srv/GB": lambda r, c: pb.value(r, c, "cpu_srv"),
+            "inorder_delay_mean": lambda r, c: pb.value(r, c, "inorder_mean")}      # place41b_score.value: the per-GB normalisation of the scored clauses (a row without its own bytes takes the cell's table size)
 
 
 def _med(v):
@@ -177,14 +184,14 @@ def band69(rows, which, out):
     for cell, clauses in BANDS.items():
         for clause, (lo, hi) in clauses.items():
             def med(a):
-                return _med([BAND_KEY[clause](r) for r in rows if r["cell"] == cell and r["arm"] == a and r["status"] == "LIVE" and not r.get("dnf")])
+                return _med([BAND_KEY[clause](r, cell) for r in rows if r["cell"] == cell and r["arm"] == a and r["status"] == "LIVE" and not r.get("dnf")])
             c, b = med("CAND"), med("BASE")
             ratio = None if c is None or not b else c / b
             if which == "g1":
-                ok = ratio is not None and lo <= ratio <= hi
+                ok = None if ratio is None else lo <= ratio <= hi
                 if clause in ("goodput", "inorder_delay_mean"):
-                    inside_all = inside_all and ok
-                out(f"BAND69 g1 {cell} {clause} {arm}/B ratio={'-' if ratio is None else '%.3f' % ratio} band={lo}..{hi} {'inside' if ok else 'outside'}")
+                    inside_all = inside_all and ok is True
+                out(f"BAND69 g1 {cell} {clause} {arm}/B ratio={'-' if ratio is None else '%.3f' % ratio} band={lo}..{hi} {'unread' if ok is None else 'inside' if ok else 'outside'}")
             else:
                 out(f"BAND69 g2 {cell} {clause} {arm}/B ratio={'-' if ratio is None else '%.3f' % ratio} band=none (section 17.3 registers bands for G / B only)")
     if which == "g1":
@@ -218,24 +225,21 @@ def score69g(paths, out=print, which="g1"):
     unrep = [r for r in rows if r["status"] == "WITNESS-FAIL"]
     for r in unrep:
         out(f"  {'/'.join(r.get('void69') or ['WITNESS-FAIL'])} {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} not replaced: {'; '.join(r.get('problems') or [])}")
-    stops = [r for r in rows_all if r.get("stop69")]
-    for r in stops:
-        out(f"  STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): {'; '.join(r['stop69'])}")
+    stops = stop_rows(rows_all)
+    for r, s in stops:
+        out(f"  STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): {s}")
+    out(stops_line("g", paths))
     aborted = sorted({t for t in tokens if t in pp.ABORT_TOKENS})
     name = "GATE-69G" + which[1:]
-    un = []
-    if aborted:
-        un.append("abort " + ",".join(aborted))
-    if unrep:
-        un.append(f"{len(unrep)} unreplaced witness void(s)")
     band69(rows, which, out)
-    # check order: STOP > an abort or an unreplaced void (UNSCOREABLE) > NO VERDICT > FAIL > a cut battery (TRUNCATED) > PASS, so this line agrees with score41d's own VERDICT line above
-    if stops:
-        cls, txt = "STOP", f"{len(stops)} G row(s) leaked or lack gate=on; the gate or the harness is at fault"
-    elif un:
-        cls, txt = "UNSCOREABLE", "; ".join(un) + "; re-run"
-    elif res["gate"] == "NO VERDICT":
-        cls, txt = "NO VERDICT", "GATE-41d NO VERDICT, re-run"
+    _, rinfo = pp.apply_replacements(rows_all)
+    # the computed class: an abort is UNSCOREABLE; more than 4 voided slots (§5.1) or 41d's own NO VERDICT is NO VERDICT; then an unreplaced void (UNSCOREABLE), FAIL, a cut battery (TRUNCATED), PASS: so this line agrees with score41d's VERDICT above
+    if aborted:
+        cls, txt = "UNSCOREABLE", "abort " + ",".join(aborted) + "; re-run"
+    elif rinfo["too_many"] or res["gate"] == "NO VERDICT":
+        cls, txt = "NO VERDICT", ("more than 4 voided slots; " if rinfo["too_many"] else "") + "GATE-41d NO VERDICT, re-run"
+    elif unrep:
+        cls, txt = "UNSCOREABLE", f"{len(unrep)} unreplaced witness void(s); re-run"
     elif res["gate"] == "FAIL":
         cls, txt = "FAIL", "GATE-41d FAIL"
     elif res["gate"] != "PASS":
@@ -244,8 +248,13 @@ def score69g(paths, out=print, which="g1"):
         cls, txt = "TRUNCATED", "the battery was cut at LD_HARD: this is not the registered design"
     else:
         cls, txt = "PASS", ""
+    computed = cls
+    if stops and cls in ("PASS", "TRUNCATED"):      # a stop only withholds PASS: it never masks a FAIL, a NO VERDICT or an UNSCOREABLE
+        cls, txt = "STOP", f"computed {computed}; {len(stops)} stop row(s): the gate or the harness is at fault"
+    elif stops:
+        txt = (txt + "; " if txt else "") + f"{len(stops)} stop row(s)"
     out(f"{name} {cls}" + (f" ({txt})" if txt else ""))
-    return dict(res, truncated=tr, gate=cls), len(stops), len(unrep)
+    return dict(res, truncated=tr, gate=cls, computed=computed), len(stops), len(unrep)
 
 
 def smoke69g(path, which="g1", out=print):
@@ -410,10 +419,9 @@ def main(argv):
         return 0
     if cmd == "smokeg":
         return smoke69g(a[1], a[0])
-    if cmd == "stopg":
-        return stop_g(a[0])
-    if cmd == "stopp":
-        return stop_p(a[0])
+    if cmd == "stops":
+        print(stops_line(a[0], a[1:]))
+        return 0
     print(f"unknown command {cmd}")
     return 2
 

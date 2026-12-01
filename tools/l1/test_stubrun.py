@@ -3723,7 +3723,7 @@ def extra_binid(kind):
 #    binaries by sha) and its LD_RUN69A is a minimal copy of a 69a run dir (BINSHA.txt and the two complete guard ledgers). ──
 import plan69  # noqa: E402
 
-COMMIT69 = {"BASE": "ba5e" + "0" * 36, "CAND": "ca4d" + "0" * 36, "BASEP": "bb5e" + "0" * 36}
+COMMIT69 = {"BASE": "3906ac6f" + "0" * 32, "CAND": "0522c480" + "0" * 32, "BASEP": "5bb8c147" + "0" * 32}      # the registered pin prefixes (plan69.PIN_PREFIX), so the envelope's prefix checks run for real (LD_PIN_PREFIX_CHECK=1)
 
 
 def bin_text69(seat, defect=""):
@@ -3773,7 +3773,7 @@ def fake_run69a(root, complete=True, bad_sha=False):
     return d
 
 
-def fake_run69r(root, bad_sha=False, with_amendment=True, defect=""):
+def fake_run69r(root, bad_sha=False, with_amendment=True, defect="", amend_bad_sha=False, bad_commit=False):
     """The rehearsal's run dir a launch reads (LD_RUN69R): BINSHA.txt with a seat= line per seat, and AMENDMENT69.txt."""
     d = os.path.join(root, "run69r")
     os.makedirs(d, exist_ok=True)
@@ -3781,7 +3781,14 @@ def fake_run69r(root, bad_sha=False, with_amendment=True, defect=""):
         for seat in plan69.SEAT_ORDER:
             fh.write("%s  /dev/shm/ld/bin-%s/raptorpath  seat=%s commit=%s\n" % ("0" * 64 if (bad_sha and seat == "CAND") else sha69(seat, defect), seat, seat, COMMIT69[seat]))
     if with_amendment:
-        open(os.path.join(d, "AMENDMENT69.txt"), "w").write("AMENDMENT69 stub\n")
+        with open(os.path.join(d, "AMENDMENT69.txt"), "w", newline="\n") as fh:
+            fh.write("AMENDMENT69 plan 69a rehearsal stub\n")
+            for seat in plan69.SEAT_ORDER:
+                sha_ = sha69(seat, defect)
+                if amend_bad_sha and seat == "CAND":
+                    sha_ = "1" * 64
+                commit_ = ("deadbeef" + "0" * 32) if (bad_commit and seat == "CAND") else COMMIT69[seat]
+                fh.write("BINSHA %s %s commit=%s\n" % (seat, sha_, commit_))
     return d
 
 
@@ -3797,22 +3804,31 @@ def case69(plan, path):
     root = tempfile.mkdtemp(prefix="stubrun-")
     try:
         sb = make69(root, plan, path)
-        extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMIT69["BASE"], "LD_PIN_CAND": COMMIT69["CAND"], "LD_PIN_BASEP": COMMIT69["BASEP"], "LD_TEST_SEAMS": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log"}
-        rehearse = path.startswith("rehearse") or path in ("smoke-null", "g-smoke-null")
+        extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMIT69["BASE"], "LD_PIN_CAND": COMMIT69["CAND"], "LD_PIN_BASEP": COMMIT69["BASEP"], "LD_TEST_SEAMS": "1", "LD_PIN_PREFIX_CHECK": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log"}
+        rehearse = path.startswith("rehearse") or path in ("smoke-null", "g-smoke-null", "scrub", "scrub-mutant")
         if not rehearse:      # a LAUNCH installs the rehearsal's saved binaries (prebuilt + sha) and builds nothing (section 17.2, 67g's pattern)
             seats_ = ("BASE", "CAND") if plan == "69a" else ("BASE", "CAND", "BASEP")
             for s_ in seats_:
                 extra["LD_BIN_PREBUILT_" + s_] = px(os.path.join(sb["logs"], "prebuilt-" + s_))
                 extra["LD_BIN_SHA_" + s_] = sha69(s_, path)
-            extra["LD_RUN69R"] = px(fake_run69r(root, bad_sha=(path == "rehearsal-sha-mismatch"), with_amendment=(path != "rehearsal-missing"), defect=path))
+            extra["LD_RUN69R"] = px(fake_run69r(root, bad_sha=(path == "rehearsal-sha-mismatch"), with_amendment=(path != "rehearsal-missing"), defect=path, amend_bad_sha=(path == "rehearsal-amend-mismatch"), bad_commit=(path == "rehearsal-commit-prefix")))
             extra["LD_HARD"] = str(int(time.time()) + (6 * 3600 if path == "hard-far" else (10700 if plan == "69a" else 14300)))      # the registered offset (69a +3 h, 69b +4 h) less a little; hard-far is 6 h
             if plan == "69b":
                 extra["LD_RUN69A"] = px(fake_run69a(root, complete=(path != "order-incomplete"), bad_sha=(path == "order-sha-mismatch")))
-        bad = {"nogate": "nogate", "noecho": "noecho", "inert": "inert", "fsover": "fsover", "norepair": "norepair", "gateonz": "gateonz", "smoke-null": "nullcpu", "g-smoke-null": "nullcpu"}
+        bad = {"nogate-once": "nogateonce", "nogate": "nogate", "noecho": "noecho", "inert": "inert", "fsover": "fsover", "norepair": "norepair", "gateonz": "gateonz", "smoke-null": "nullcpu", "g-smoke-null": "nullcpu"}
         if path in bad:
             extra["STUB_BAD69"] = bad[path]
         if path == "budget":
             extra["LD_HARD_MIN_S"] = "99999999"
+        if path == "pin-prefix":
+            extra["LD_PIN_BASE"] = "ba5e" + "0" * 36      # not main 3906ac6f
+        if path == "rehearsal-prebuilt":
+            extra["LD_BIN_PREBUILT_BASE"] = px(os.path.join(sb["logs"], "prebuilt-BASE"))
+        if path == "score-crash":
+            sc_ = os.path.join(sb["repo"], "tools", "l1", "s69_score.py")
+            tx_ = open(sc_, newline="", encoding="utf-8").read()
+            assert tx_.count("def main(argv):\n") == 1
+            open(sc_, "w", newline="", encoding="utf-8").write(tx_.replace("def main(argv):\n", 'def main(argv):\n    if argv and argv[0] in ("scoreg", "score"):\n        raise RuntimeError("stub scorer crash")\n'))
         if path == "seam-without-marker":
             extra.pop("LD_TEST_SEAMS")
         if path == "pin-missing":
@@ -3854,6 +3870,14 @@ def case69(plan, path):
             return refused("ABORT-BUDGET plan %s" % plan, 3)
         if path == "hard-far":
             return refused("ABORT-BUDGET plan %s: LD_HARD is" % plan, 3)
+        if path == "pin-prefix":
+            return refused("is not the registered pin 3906ac6f", 5)
+        if path == "rehearsal-prebuilt":
+            return refused("ABORT-SEAT plan %s rehearsal: LD_BIN_PREBUILT_BASE is refused" % plan, 5)
+        if path == "rehearsal-amend-mismatch":
+            return refused("AMENDMENT69.txt says", 5)
+        if path == "rehearsal-commit-prefix":
+            return refused("does not carry the registered prefix 0522c480", 5)
         if path in ("rehearsal-unset", "rehearsal-missing"):
             return refused("ABORT-REHEARSAL69 plan %s needs LD_RUN69R" % plan, 5)
         if path == "rehearsal-sha-mismatch":
@@ -3893,25 +3917,37 @@ def case69(plan, path):
                       rc == 5 and b_hoff == {"hoff=1"} and any(r["arm"] == "CAND" and any("gate=on on Z" in x for x in r["problems"]) for r in led2) and "ABORT-SMOKE" in e, (rc, g1calls[:4], [(r["arm"], r["problems"]) for r in led][:3]))
             EXECUTED.add((plan, path))
             return
-        if plan == "69a" and path in ("nogate", "noecho", "inert", "fsover"):
-            # one defect on every invocation of stage G1. A G row that leaked / lacks gate=on is a STOP after that row (FAILED-g1, LD-BATTERY-STOPPED, still scored: GATE-69G1 STOP); any other void is replaced under 41d's rule and, still void, reads UNSCOREABLE:
-            # section 17 registers no block-1 stop, so G1 runs its whole table. G2 (no gate arm) is untouched either way.
+        if plan == "69a" and path == "score-crash":
+            check(f"{tag}: a scorer that dies (a traceback) is a HARNESS FAULT: ABORT-SCORE on record, the stage is not DONE, the session ends FAILED-ALL (rc 5), and the failure is not read as a stop or a verdict",
+                  "ABORT-SCORE stage g1" in e and not os.path.exists(os.path.join(run_dir, "g1", "DONE")) and rc == 5 and os.path.exists(os.path.join(run_dir, "FAILED-ALL")) and "STOPPED-ALL" not in " ".join(os.listdir(run_dir)), (rc, tail(e, 6)))
+            EXECUTED.add((plan, path))
+            return
+        if plan == "69a" and path in ("nogate", "noecho", "inert", "fsover", "nogate-once"):
+            # one defect on every invocation of stage G1 (nogate-once: only the first G row). A stop is a LABEL: G1 runs its WHOLE table and is scored (score41d's verdict printed), G2 runs, the session ends DONE.
             g1 = ledger("g1") + ledger("g1", "repl.log")
             ldtxt = open(os.path.join(run_dir, "g1", "ld.log"), errors="replace").read()
             sc1 = score("g1")
             n_g1 = int(subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "plan69.py"), "count", "41d", "g1"], capture_output=True, text=True).stdout.split()[0])      # the sandbox's (fast-mode) table
-            stopped = path in ("nogate", "fsover")
-            if stopped:
-                check(f"{tag}: stage G1 stops after the leaking G row (FAILED-g1, exit 6, STOP69 and LD-BATTERY-STOPPED on record), fewer rows than its table, it is still scored (GATE-69G1 STOP), G2 still ran, the session ends FAILED-ALL",
-                      os.path.exists(os.path.join(run_dir, "g1", "FAILED-g1")) and len(ledger("g1")) < n_g1 and "STOP69" in ldtxt and "LD-BATTERY-STOPPED" in ldtxt and re.search(r"^GATE-69G1 STOP", sc1, re.M)
-                      and os.path.exists(os.path.join(run_dir, "g2", "DONE")) and os.path.exists(os.path.join(run_dir, "FAILED-ALL")), (len(g1), sc1[-300:], tail(e, 6)))
+            stops = re.search(r"^STOPS69 count=(\d+)", ldtxt, re.M)
+            common = (os.path.exists(os.path.join(run_dir, "g1", "DONE")) and os.path.exists(os.path.join(run_dir, "g2", "DONE")) and len(ledger("g1")) == n_g1 and not os.path.exists(os.path.join(run_dir, "g1", "FAILED-g1"))
+                      and "LD-BATTERY-STOPPED" not in ldtxt and "VERDICT" in sc1 and stops is not None and rc == 0 and "LD-ALL-DONE" in out)
+            if path in ("nogate", "fsover"):
+                n_ = int(stops.group(1)) if stops else 0
+                check(f"{tag}: a leaking G1 is a LABEL, not a halt: G1 runs its whole table (DONE), is scored in full (score41d's VERDICT printed), the ledger records STOPS69 count={n_} > 0 with the rows, G1 gets the STOP / FAIL-with-stops label (never PASS), the stage and the session carry STOP / STOPPED-ALL markers that agree with score.txt, G2 still ran, the session ends DONE",
+                      common and n_ > 0 and re.search(r"^GATE-69G1 (STOP|FAIL|NO VERDICT|UNSCOREABLE)", sc1, re.M) and "stop row(s)" in sc1 + "STOP" and not re.search(r"^GATE-69G1 PASS", sc1, re.M) and os.path.exists(os.path.join(run_dir, "g1", "STOP"))
+                      and os.path.exists(os.path.join(run_dir, "STOPPED-ALL")) and "SESSION-STOPS69 stages=g1" in open(os.path.join(run_dir, "score.txt"), errors="replace").read(), (len(g1), stops and stops.group(0), sc1[-300:], rc))
+            elif path == "nogate-once":
+                voided = [r for r in ledger("g1") if r["arm"] == "CAND" and "VOID-WITNESS" in r["void69"]]
+                repl = ledger("g1", "repl.log")
+                check(f"{tag}: a G row without gate=on is first a VOID-WITNESS and is REPLACED (17.1); the replacement carries gate=on, so it is NOT a stop: STOPS69 count=0, no STOP marker, G1 reads on its computed verdict",
+                      common and len(voided) == 1 and any(r["arm"] == "CAND" and r["status"] == "LIVE" and r["w69"]["gates"] == ["on"] for r in repl) and stops.group(1) == "0" and not os.path.exists(os.path.join(run_dir, "g1", "STOP")) and not os.path.exists(os.path.join(run_dir, "STOPPED-ALL"))
+                      and not re.search(r"^GATE-69G1 STOP", sc1, re.M), (len(voided), len(repl), stops and stops.group(0), sc1[-300:]))
             else:
-                check(f"{tag}: no block-1 stop: G1 runs its whole table (DONE, its whole table), the voided G rows carry their label, and the verdict reads UNSCOREABLE (never PASS), the session still ends DONE",
-                      os.path.exists(os.path.join(run_dir, "g1", "DONE")) and len(ledger("g1")) == n_g1 and "BLOCK1" not in ldtxt and not os.path.exists(os.path.join(run_dir, "g1", "FAILED-g1"))
-                      and any(r["arm"] == "CAND" and ("VOID-WITNESS" in r["void69"] or "VOID-INERT" in r["void69"]) for r in g1) and re.search(r"^GATE-69G1 UNSCOREABLE", sc1, re.M) and rc == 0, (len(g1), sc1[-300:], rc))
+                check(f"{tag}: no halt and no block-1: G1 runs its whole table (DONE), the voided G rows carry their label and the verdict is never PASS",
+                      common and not re.search(r"^GATE-69G1 PASS", sc1, re.M) and any(r["arm"] == "CAND" and ("VOID-WITNESS" in r["void69"] or "VOID-INERT" in r["void69"]) for r in g1), (len(g1), sc1[-300:], rc))
             EXECUTED.add((plan, path))
             return
-        if not (plan == "69b" and path in ("nogate", "fsover")):      # the two STOP paths end FAILED-ALL by design
+        if True:
             check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
         bs_ = open(os.path.join(run_dir, "BINSHA.txt")).read()
         if rehearse:
@@ -3994,13 +4030,22 @@ def case69(plan, path):
             EXECUTED.add((plan, path))
             return
         # defects of 69b: one injected on every invocation. A G row that leaked / lacks gate=on is a STOP after that row (still scored, LD-BATTERY-STOPPED); any other void is replaced once (still void, at most 4 slots) and the stage runs its whole table (no block-1 stop).
-        stage, arm, label = {"nogate": ("k", "G", None), "noecho": ("k", "G", "VOID-WITNESS"), "inert": ("a", "G", "VOID-INERT"), "norepair": ("a", "B", "VOID-NOREPAIR"), "gateonz": ("a", "Z", "VOID-WITNESS"), "fsover": ("k", "G", None)}[path]
+        stage, arm, label = {"nogate-once": ("k", "G", "ONCE"), "nogate": ("k", "G", None), "noecho": ("k", "G", "VOID-WITNESS"), "inert": ("a", "G", "VOID-INERT"), "norepair": ("a", "B", "VOID-NOREPAIR"), "gateonz": ("a", "Z", "VOID-WITNESS"), "fsover": ("k", "G", None)}[path]
         rr = [r for r in rows_by.get(stage, []) if r["arm"] == arm]
         ldtxt = open(os.path.join(run_dir, stage, "ld.log"), errors="replace").read()
-        if label is None:
-            check(f"{tag}: a G row that leaked (fs_over > 0) or lacks gate=on is a STOP: the stage stops after that row (FAILED-{stage} marker, exit 6, STOP69 and LD-BATTERY-STOPPED on record), it is still scored (STOP69 in score.txt), the next stages still run, the session ends FAILED-ALL",
-                  os.path.exists(os.path.join(run_dir, stage, "FAILED-" + stage)) and rr and rr[0]["stop69"] and len(rows_by[stage]) < len(exp[stage]) and "STOP69" in ldtxt and "LD-BATTERY-STOPPED" in ldtxt and "STOP69" in score(stage)
-                  and os.path.exists(os.path.join(run_dir, "FAILED-ALL")) and all(os.path.exists(os.path.join(run_dir, s_, "ld.log")) for s_ in stages), (len(rows_by[stage]), rr[:1], tail(e, 6)))
+        if label == "ONCE":
+            first_g = [r for r in rows_by[stage] if r["arm"] == "G"][0]
+            stops = re.search(r"^STOPS69 count=(\d+)", ldtxt, re.M)
+            check(f"{tag}: the first G row lacks gate=on: VOID-WITNESS, replaced (REPLACE69), the replacement has gate=on, so STOPS69 count=0 and no STOP marker (a stop only if the replacement also lacks it)",
+                  "REPLACE69 " in ldtxt and any(r["arm"] == "G" and r["status"] == "VOID-WITNESS" for r in rows_by[stage]) and stops and stops.group(1) == "0" and not os.path.exists(os.path.join(run_dir, stage, "STOP")) and not os.path.exists(os.path.join(run_dir, "STOPPED-ALL"))
+                  and os.path.exists(os.path.join(run_dir, stage, "DONE")), (first_g["status"], stops and stops.group(0)))
+        elif label is None:
+            stops = re.search(r"^STOPS69 count=(\d+)", ldtxt, re.M)
+            n_ = int(stops.group(1)) if stops else 0
+            check(f"{tag}: a leaking G row is a LABEL, not a halt: the stage runs its whole table (DONE, every slot present), the report is computed (REPORT69 line) and prints STOP69 rows, the ledger records STOPS69 count={n_}, the stage has a STOP marker, every other stage ran, and the session ends DONE with STOPPED-ALL",
+                  os.path.exists(os.path.join(run_dir, stage, "DONE")) and not os.path.exists(os.path.join(run_dir, stage, "FAILED-" + stage)) and n_ > 0 and os.path.exists(os.path.join(run_dir, stage, "STOP")) and "STOP69" in score(stage) and "REPORT69 REPORTED-ONLY" in score(stage)
+                  and len({(r["cell"], r["arm"], str(r["seed"]), str(r["rep"])) for r in rows_by[stage]}) == len(exp[stage]) and "LD-BATTERY-STOPPED" not in ldtxt and os.path.exists(os.path.join(run_dir, "STOPPED-ALL")) and "LD-ALL-DONE" in out and rc == 0
+                  and all(os.path.exists(os.path.join(run_dir, s_, "ld.log")) for s_ in stages), (len(rows_by[stage]), stops and stops.group(0), tail(e, 6)))
         else:
             n_repl = ldtxt.count("REPLACE69 ")
             check(f"{tag}: no block-1 stop: the stage runs its whole table (DONE, no FAILED marker); the injected defect voids the arm's rows as {label}, each replaced once and still void (REPLACE69 <= 4 slots), the arm's rows are never LIVE, the session ends DONE",
