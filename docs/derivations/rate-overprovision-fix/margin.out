@@ -1,0 +1,6 @@
+c2-100@def-S2-*-c.log
+rows 12: margin per gap report p50 0.172 [0.162-0.190]  margin per source p50 0.0039  resends per report p50 1.060
+c8-100@def-S2-*-c.log
+rows 12: margin per gap report p50 0.071 [0.058-0.100]  margin per source p50 0.0030  resends per report p50 0.566
+LR (plan 68r, all arms)
+rows 9: margin per gap report p50 0.957 [0.906-0.964]  margin per source p50 0.0227  resends per report p50 1.000
