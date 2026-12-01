@@ -432,7 +432,6 @@ flowchart TB
 | What actually fills each gap | ✔ done · unrated | An audit of what actually fills each gap left by a missing packet showed that a headline counter averaged two different cases: on one path under 1 % of gaps fill by themselves, on two paths over 92 % do. |
 | Statistical merge check | ✔ done · successful ⚠ | Built the statistical check that every change must pass before merging, calibrated against identical runs. |
 | Finish-time check uses the wrong delay | ⚠ open | Open problem: the script that checks the finish-time prediction uses a different delay than the formula itself, and one of its checks fails. |
-| Two-path baseline runs sometimes collapse | ⚠ open | Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy. |
 | Measurements with droppable data | ○ next | A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself. |
 | Merge check only tests bulk | ○ next | The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone. |
 | Every test plan rehearsable offline | ○ next | Making sure every test plan can be rehearsed end to end without the real network, so a long test session does not die on a script bug. |
@@ -473,6 +472,7 @@ flowchart TB
 | Sender hand-off gate | ▶ in progress | Everything the sender hands to the network waits in one unmanaged first-in first-out queue in the network library, so with our own BBR controller the waiting data moved from the link into the sender instead of going away. A hand-off gate keeps only a few milliseconds staged per path, so data waits in the sender's own queue where the lifetime and delay price can act on it. |
 | Three application knobs (lifetime T, delay price, order hold H) | ▶ in progress | Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise. |
 | Three-knob Revision 5 slower at low-mid delay price | ⚠ open | Between a delay price of about 0.005 and 0.078 the three-knob design delivers later than a no-queue Realtime sender; no fix found yet that avoids a step or an unexplained constant. |
+| Stale backlog kept at a high delay price | ⚠ open | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. |
 | Burst estimate explodes after a long outage | ⚠ open | Open problem, found in the simulator, which uses the engine's shared burst estimator: after a long total outage at a high send rate the estimator's memory of good-after-bad transitions decays to nearly zero, so the first good packet makes the estimated burst length about a hundred million and the loss variance about 2 000. The repair rate then sits at its cap until the estimate settles (about 3 s at 1 000/s, 0.1 s at 10 000/s). Whether the engine reaches this state depends on how it feeds the estimator after an outage (one lump on the first ack). |
 | Repair rate sized for a wider window than each repair covers | ⚠ open | Open problem, found while planning the repair stage and confirmed by an independent read: the repair rate is sized as if each repair protects a whole window, but each repair only covers about half of it (3 units against a window floor of 16 at call rates), so the promised protection (99.7 %) is far above what the coding delivers (about 80 %). The window floor of 16 and the saturation knee also bind over the operating range; each needs a ledger verdict. |
 | The interactive simulator on the three-knob model | ▶ in progress | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
@@ -543,6 +543,7 @@ flowchart TB
 - `rate-defect-lowrate-cancel`: Low-rate repair cancelled by acks
 - `model-defect-tau-o-quantized`: Hand-off latency read in coarse steps
 - `model-defect-three-knobs-delta-band`: Three-knob Revision 5 slower at low-mid delay price
+- `model-defect-stale-backlog-high-delta`: Stale backlog kept at a high delay price
 - `model-defect-ge-after-outage`: Burst estimate explodes after a long outage
 - `model-defect-rate-vs-span`: Repair rate sized for a wider window than each repair covers
 
@@ -638,10 +639,11 @@ flowchart TB
 ## VM queue
 
 <!-- BEGIN GENERATED: queue -->
-1. `cc-vm-68u-app-limited`: Check of the idle-sender BBR fix. First: the fix is built and its rehearsal is running; later sessions read the controller it changes.
-2. `perf-vm-68v-gate-cpu`: Gate CPU and timer counter session. Second: it follows plan 68u and prices the gate cost that blocks the scored hand-off test.
-3. `model-vm-handoff-gate-guard`: Scored test of the hand-off gate. Third: the guard scores CPU, so it waits for plan 68v, and it needs the fixed controller from plan 68u.
-4. `place-vm-below-floor-gauge`: Per-path below-floor gauge session. Fourth: a diagnostic of an existing defect, after the sessions that gate engine changes.
+1. `model-defect-stale-backlog-high-delta`: Stale backlog kept at a high delay price
+2. `cc-vm-68u-app-limited`: Check of the idle-sender BBR fix. First: the fix is built and its rehearsal is running; later sessions read the controller it changes.
+3. `perf-vm-68v-gate-cpu`: Gate CPU and timer counter session. Second: it follows plan 68u and prices the gate cost that blocks the scored hand-off test.
+4. `model-vm-handoff-gate-guard`: Scored test of the hand-off gate. Third: the guard scores CPU, so it waits for plan 68v, and it needs the fixed controller from plan 68u.
+5. `place-vm-below-floor-gauge`: Per-path below-floor gauge session. Fourth: a diagnostic of an existing defect, after the sessions that gate engine changes.
 <!-- END GENERATED: queue -->
 
 ## Timeline
@@ -657,8 +659,9 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 7 done</summary>
+<details><summary><b>Dec 2026</b>: 8 done</summary>
 
+- `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
 - `meas-defect-rtp-floor`: Merge check misreads start and end (✔ fixed). Open problem: one reading in the merge check measured the start or the end of a run rather than the network path, so it scored good fixes as worse.
 - `model-bound-tests-unrun`: Three planned checks never ran (✔ fixed). Open problem: three checks planned for the last test session, including the visualizer build, were never run and move to the next session.
@@ -1259,8 +1262,8 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 24 nodes (10 done, 2 in progress, 2 next, 1 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 28 nodes (12 done, 5 in progress, 1 next, 4 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 34 nodes (23 done, 1 in progress, 3 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 69 nodes (53 done, 3 in progress, 8 next, 4 blocked, 1 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 58 nodes (29 done, 10 in progress, 10 next, 4 blocked, 4 parked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 69 nodes (54 done, 2 in progress, 8 next, 4 blocked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 59 nodes (29 done, 10 in progress, 11 next, 4 blocked, 4 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 30 nodes (22 done, 5 in progress, 2 next, 1 blocked)
 <!-- END GENERATED: tracks -->
