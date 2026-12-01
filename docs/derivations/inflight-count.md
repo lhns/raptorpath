@@ -10,9 +10,9 @@ Roadmap node `model-fix-inflight-count`. Diagnosis from source and stored ledger
   - `RWM_CHARGE_RECOVERY` ships off (`gates/scheduler_gates.rs:292-294`).
 - The receiver counts every per-path sequence into `cum_expected` (`net/mod.rs:3757-3800`). The sender's WindowAck arm releases `d_expected` per ack: `d_received` at `net/control_msg.rs:565` (via `Scheduler::ack`, `scheduler/mod.rs:364`) plus `d_expected − d_received` at `:649`. So each uncharged recovery datagram, once acked or counted lost, releases one slot that a source datagram paid for.
 - The count loses one slot per recovery datagram. It only recovers when it hits zero, because `release_in_flight` saturates there (`scheduler/path.rs:1133`), and that happens only when the path drains. At c2 the store stays full (2 048 of 2 048) and the path never drains. So the count sits on its floor, and the 30-40 it reads is what was sent since the last ack pushed it back to zero.
-- Measured at c2 on all 24 stored rows (BASE and CAND, two seeds, six repeats):
-  - while the store is full, the count falls at the recovery send rate (1.06-1.18 times the retransmit count, inside the bracket retransmits plus coded repairs);
-  - a floor-reflection model with no fitted constant reproduces every row to within 100 on 88-100 % of lines.
+- Measured on the 24 stored c2 rows (BASE and CAND, two seeds, six repeats):
+  - after each store-window step, the count falls at the recovery send rate. On 24 steps in 23 rows, the decay rate is 0.90-1.07 times the rate of retransmits plus coded repairs (§4.1);
+  - between steps the count sits on its floor on every row (§4.2).
 - **The fix:** charge every datagram that takes a sequence number, unconditionally. The honest count is `n_i − E_i` (§5). Two red tests are on this branch as ignored tests (§7).
 
 ## 1. Premise check: c2 is one path
@@ -30,7 +30,7 @@ The node's plain text says "about 2 000 symbols are outstanding at two paths (c2
 
 **Unit.** One unit per symbol charged. Every window-mode datagram carries exactly one symbol (`SymbolBatch::new(vec![sym], ...)` at every send site), and the receiver prices a gap as `gap × received` with received = 1 (`net/mod.rs:3786-3787`). So symbols, datagrams and per-path sequences are the same count here. They would diverge on a multi-symbol batch, and no window send site builds one.
 
-**Writers (charge, +1 per datagram), all at hand-off to the transport, before quinn's queue:**
+**Writers (charge, +1 per datagram), all at hand-off to the transport, before quinn's queue.** These are every non-test `send_symbol(`, `send_symbols(` and `SymbolBatch::new(` call in the crate (`transport/quic.rs:820` wraps a caller's `seqs`):
 
 | site | channel | charged |
 |---|---|---|
@@ -53,8 +53,12 @@ The node's plain text says "about 2 000 symbols are outstanding at two paths (c2
 - Reset to 0 on path recovery (`scheduler/mod.rs:404-405`).
 
 **Readers:**
-- `expected_delivery_load_at`, placement's E_i = (I_i/W_i)·s_i + (½ + ε_i)·wire_i (`scheduler/path.rs:441-445`; ledger K05).
-- `available()` = cwnd − I (`:456-458`), which drives the send gate `active_paths()` (`scheduler/mod.rs:226-232`; ledger K04).
+- `expected_delivery_load_at`, placement's E_i = (I_i/W_i)·s_i + (½ + ε_i)·wire_i (`scheduler/path.rs:441-445`; ledger K05), through `place_e` (`scheduler/place.rs:273-276`). That feeds `place_costs` (`:321`) and the `[ETA]` prediction stamp (`:421`).
+- `available()` = cwnd − I (`:456-458`). Its readers:
+  - the saturation filter `active_paths()` (`scheduler/mod.rs:226-232`; ledger K04), read by the `[DIAG]` `np_act=` gauge (`net/diag.rs:532`) and the `[SF]` gauge (`net/sender_phases.rs:173`);
+  - `best_source_path`, `best_repair_path`, `best_repair_path_avoiding` and `redundant_source_path` (`scheduler/mod.rs:493`, `:514`, `:529`, `:555`). These serve source placement when the window is not reliable (`net/emit_source.rs:367`) and repair placement (`:803`, `sender_phases.rs:981`, `:1131`);
+  - `Scheduler::schedule` (`scheduler/mod.rs:277`), which no production path calls.
+  - Reliable source placement does not read it: `place_symbol` prices every active leg (`scheduler/place.rs:387`), and `cwnd_full` exists only under the brake (`net/mod.rs:2429`, off by default).
 - `spare_capacity()` = (cwnd − I)/I (`:467-472`). It is read as the repair clamp `flat_rate = window_rate.min(spare)` (`net/emit_source.rs:574-580`; ledger K04, through `Scheduler::spare_capacity`, the minimum over legs) and by `place_repair_spare_path` (`scheduler/place.rs:119-124`).
 - Gauges: `[DIAG] infl=` (`net/diag.rs:542-545`), `PathStats::in_flight` (`control_msg.rs:364`, `:660`; `net/copa_feed.rs:137`), and the brake (`net/mod.rs:2408`, off by default).
 
@@ -69,9 +73,9 @@ The node's plain text says "about 2 000 symbols are outstanding at two paths (c2
 **Why about 35 at c2.**
 - At c2 the store is full on every line after the first ten seconds (median window 2 048/2 048). The path is paused on 64-73 % of each 250 ms tick, and recovery runs at about 250 datagrams/s (2.5 % of the 9 500-9 600 source symbols/s, at 1.3 % link loss). The outstanding never drains, so the count never recovers.
 - The deficit outruns the true outstanding (about 2 000) within a few seconds of each window step. From then on every ack burst drives the count to zero.
-- The 30-40 a tick reads is what the sender emitted since the last burst floored it: one or two emit bursts (mean `eb_depth` 21 symbols on BASE s42 r1). It measures the phase between ack bursts and send bursts, not any outstanding quantity.
+- The 30-40 a tick reads is what the sender emitted since the last ack floored the count. It measures the phase between ack bursts and send bursts, not any outstanding quantity. *Inference, not measured:* the size matches one or two emit bursts (mean `eb_depth` 21 symbols on BASE s42 r1); no gauge shows the sub-tick floor touches.
 
-**Why c1s, c1d and c8 read higher (not decomposed).** There the path drains often enough to reset the floor:
+**Why c1s, c1d and c8 read higher (not decomposed).** *Inference, not measured:* there the path probably drains often enough to reset the floor:
 - c1s and c1d run 1 Gbit with a 1 ms delay, so the RTT falls to 5-20 ms when quinn's queue empties;
 - c1s sends recovery at about 100/s against 86 000 source/s.
 
@@ -79,50 +83,45 @@ The store-outstanding gauge `sout=` is not the wire outstanding at those cells (
 
 ## 4. Evidence from the stored rows
 
-Scripts: `fit.py`, `recon.py`, `ser.py`, in the session scratchpad. They are not committed: plain `[DIAG]` regexes in the style of `handoff/p.py`.
+The scripts and their outputs are committed beside the §48b ones in `docs/l1-raw/bbr48b/handoff/`: `e15_trans.py`, `e15_fit.py`, `e15_recon.py` and `e15_ramp.py`, each with an `_out.txt`. Each takes a glob over the extracted `diag-ld-full.tgz` logs, run from the extraction directory, e.g. `python e15_trans.py "diag-ld/c2-100@def-*-c.log"`.
 
-**4.1 The decay matches the recovery send rate.**
-- Take every pair of consecutive `[DIAG]` lines (t ≥ 1 s) where the count is above 100 at both ends and the store outstanding moved by 20 or less. True outstanding is then flat, so the change in the count is minus the extra releases.
-- Retransmits are `retx=` (the SACK-gap channel, `dg.diag_retx`). The margin repairs land in `cum=.../cod/...` (`total_repair_symbols`, via `record_correction(Coded, ..)` at `sender_phases.rs:1161`). `cod` also holds the charged taper corrections, so `retx` and `retx + Δcod` bracket the uncharged count.
+**Counters.**
+- Retransmits are `retx=` (the SACK-gap channel, `dg.diag_retx`).
+- The margin repairs land in `cum=.../cod/...` (`total_repair_symbols`, via `record_correction(Coded, ..)` at `sender_phases.rs:1161`). `cod` also holds the charged taper corrections and requested repairs.
+- So `retx` and `retx + cod` bracket the uncharged count from below and above.
 
-| c2 row | −ΔI | Δretx | Δretx + Δcod | −ΔI / Δretx |
-|---|---|---|---|---|
-| BASE s42 r1 | 852 | 793 | 907 | 1.07 |
-| BASE s7 r1 | 905 | 795 | 896 | 1.14 |
-| BASE s42 r2 | 1 074 | 1 012 | 1 150 | 1.06 |
-| BASE s7 r2 | 678 | 608 | 699 | 1.12 |
-| CAND s42 r1 | 1 116 | 1 026 | 1 167 | 1.09 |
-| CAND s7 r1 | 805 | 762 | 861 | 1.06 |
-| CAND s42 r2 | 611 | 519 | 594 | 1.18 |
-| CAND s7 r2 | 1 136 | 1 015 | 1 156 | 1.12 |
+**4.1 The decay after each store-window step (`e15_trans_out.txt`).**
+- When the store window steps up (Δ`sout` > 500 between ticks), the sender refills and the count jumps to the new outstanding. That is the one moment the count is honest.
+- It then falls to the floor at a constant rate while the store stays full. That rate, against the recovery rate over the same lines:
 
-- 6 of 8 rows land inside the bracket. The other two are 9 and 17 above it, on 600-900 totals.
-- One example, BASE s42 r1, from t = 10.5 s to t = 16.0 s, right after the store window steps from 690 to 2 048:
-  - the count falls linearly from 1 379 to 69 (238/s);
+| c2 rows | steps | count at peak | time to the floor | decay rate | retx rate | retx + cod rate | decay / (retx + cod) |
+|---|---|---|---|---|---|---|---|
+| BASE (12 rows) | 11 | 865-1 379 | 2.8-5.5 s | 238-314 /s | 206-307 /s | 235-349 /s | 0.90-1.03 |
+| CAND (12 rows) | 13 | 750-1 412 | 2.5-5.5 s | 217-370 /s | 203-336 /s | 230-377 /s | 0.94-1.07 |
+
+- BASE s42 r3 has no step above 500. BASE s7 r6 steps over two consecutive ticks (765 → 1 529 → 2 048), which the script prints as two lines of one transient; CAND s42 r1 has two real steps (t = 0.8 s and 10.3 s).
+- One example, BASE s42 r1, after the window steps from 976 to 2 048 at t = 10.5 s:
+  - the count falls from 1 379 to below 100 in 5.5 s, at 238/s;
   - retransmits run at 206/s, and retransmits plus coded repairs at 235/s;
   - the store outstanding is flat at 2 048.
 
-**4.2 Reconstruction with no fitted constant.**
-- Let O(t) be the store outstanding (`sout=`) and U(t) the cumulative uncharged recovery, taken as `retx + cod`. The floored count is then the reflected walk `I(t) = X(t) − min(0, min over s ≤ t of X(s))` with `X = O − U`.
-- At the 250 ms ticks the reflection predicts the floor (0) on every c2 row. Observed medians are 30-40, and |observed − predicted| < 100 on 88-100 % of lines:
-
-| c2 rows (24) | median count | median prediction | share of lines with error < 100 |
-|---|---|---|---|
-| BASE s42 r1-r6 | 30-34 | 0 | 0.88-1.00 |
-| BASE s7 r1-r6 | 30-34 | 0 | 0.99-1.00 |
-| CAND s42 r1-r6 | 35-40 | 0 | 0.88-0.99 |
-| CAND s7 r1-r6 | 35-40 | 0 | 0.95-1.00 |
-
-- The residual is the sub-tick burst phase described in §3. At c1s the same reconstruction fails (median error 166-976): the drains that reset the floor happen between ticks and `sout` does not show them. c2 is the only cell claimed.
+**4.2 Between steps (`e15_fit_out.txt`, `e15_recon_out.txt`).**
+- *Flat-outstanding pairs, all 24 rows.* Over consecutive lines where the count is above 100 at both ends and `sout` moved by 20 or less, the fall in the count is 0.93-1.20 times the retransmit count. 15 of 24 rows land inside the [retx, retx + cod] bracket. These pairs are mostly the transients of §4.1 again.
+- *Reflected walk.* Let O(t) be `sout` and U(t) = `retx + cod`. The floored count is the reflected walk `I(t) = X(t) − min(0, min over s ≤ t of X(s))` with X = O − U.
+  - It predicts the floor (0) at almost every c2 tick.
+  - Observed medians are 30-40, with |observed − predicted| < 100 on 88-100 % of lines in all 24 rows.
+  - This only says the count is small where the walk says it should be on the floor. The transients of §4.1 are the real test.
+- At c1s the walk fails (median error 166-976, rows appended to `e15_recon_out.txt`). c2 is the only cell claimed.
 
 **4.3 What is ruled out.**
 - *Time expiry releasing a slot twice* (expired first, then acked). The horizon is `max(4 × srtt, 250 ms)`. srtt is Copa's echo-fed srtt (`copa_wire=false` in both arms' logs), about 200-213 ms at c2, so the horizon is 800-850 ms. Charge-to-ack time is the echo RTT, about 205 ms, four times below it. This term is negligible at c2.
-- *Leak guard.* It needs `in_flight > cwnd`, and cwnd is 10 000 at c2: it never fires.
+- *Leak guard.* It needs `in_flight > cwnd`. With the count on its floor, that never happens after the first second (cwnd 250-2 000 during the ramp, 10 000 after it).
 - *Path-recovery reset.* No `path timed out` line in any c2 log.
 - *Cross-path gap contamination.* c2 is one path (§1), and v9 keys the gap per path.
 - *Ack loss.* The counters are cumulative and diffed (`path.rs:370-384`), so a lost WindowAck only delays its release.
 - *Quinn's drop-oldest queue.* A dropped datagram was charged, and its gap is counted on the next arrival, so it is released once. Balanced.
 - *Unit mismatch.* All window batches are one symbol (§2).
+- *The release arm releasing more than `d_expected`.* `LossCredit::apply` (`control/estimator.rs:41-50`) returns `expected` unchanged and caps `received` at it, so the two WindowAck releases add up to exactly `d_expected`.
 
 ## 5. The formula the laws need
 
@@ -174,9 +173,14 @@ Moving it changes t_sym by the recovery share (about 2.5 % at c2). That is a sep
 - Worth weighing at the hand-off gate (plan 69 and after). There `sender-queue-law.md` §2.6-2.7 replaces I/W in K04 and K05 with B_i/β_i anyway, and the send gate is the count's main remaining reader.
 
 **What the fix changes, and what its guard owes.**
-- **Behaviour.** `available()` and `spare_capacity()` shrink wherever recovery fires. At c2 neither binds before or after (cwnd 10 000 against about 2 000). Where the window already binds on 20-24 % of lines (c1d), the send gate may bind more. That is not predicted here.
+- **Behaviour: the fix changes c2 during the ramp.** Copa's cwnd climbs from about 250 to 10 000 over the first 10-19 s of each c2 row, while the store outstanding is 450-2 000.
+  - `e15_ramp_out.txt`: on 17-35 % of c2 lines (t ≥ 1 s, all 24 rows), `sout` ≥ cwnd. The count reads ≥ cwnd on 0 % of them today.
+  - `sout` includes retained holes, so it is an upper bound on the honest count; the share is an upper bound too.
+  - On those lines an honest count gives `available()` = 0 and `spare` = 0. Proactive taper repair is then clamped to zero (`flat_rate = min(window_rate, 0)`, `emit_source.rs:580`, and the taper budget's `spare` argument, `:586-591`). `best_repair_path` and its siblings find no leg and fall back to the caller's path. `np_act=` reads 0.
+  - Source placement in the reliable window does not change (§2).
+  - **So today's under-read is what holds the repair clamp open during the c2 ramp.** At c1d the window already binds on 20-24 % of lines and would bind more. Not predicted here.
 - **Binary.** The release binary changes: a `binid: expected-change` line is needed (ADR-0082).
-- **Guard.** The change touches the repair path, and Bulk rows send almost no proactive repair. So the guard needs off-Bulk stages with execution witnesses (CLAUDE.md: no engine merge on a Bulk-only guard). All 96 stored rows are Bulk.
+- **Guard.** The change moves the repair clamp and repair placement, and Bulk rows send almost no proactive repair (24-32 coded/s at c2). So the guard needs off-Bulk stages with execution witnesses (CLAUDE.md: no engine merge on a Bulk-only guard), and a ramp-phase readout of the clamp's bind fraction. All 96 stored rows are Bulk.
 - **Wasm.** The wasm model is untouched, so no golden re-capture.
 
 ## 7. Red-first tests (on this branch, `#[ignore]`d, in `raptorpath/src/net/tests.rs`)
@@ -184,7 +188,7 @@ Moving it changes t_sym by the recovery share (about 2.5 % at c2). That is a sep
 **Test 1, `every_path_seq_is_charged_to_in_flight`, runs against the engine's own source.**
 - It is a source pin, in the style of `rate_law_feedback_leg_is_the_open_loop_budget` (`control/fec_rate/tests.rs:963`), because `serve_gaps` has no unit to call.
 - For each of the 8 `batch_counter.next(` sites in `emit_source.rs`, `sender_phases.rs` and `net/mod.rs`, the text up to the next `charge_in_flight(` must not contain `charge_recovery_active()` and must not take another sequence first.
-- It fails today on `sender_phases.rs` 1054 and 1139, and on those two sites only. It passes under fix A. Under the helper form, the site count in the first assert drops to the helper's one site and is edited with it.
+- Run in Docker on this branch: it fails today on `sender_phases.rs` 1054 and 1139, and on those two sites only. It passes under fix A. Under the helper form, the site count in the first assert drops to the helper's one site and is edited with it.
 
 ```rust
 #[test]
@@ -224,6 +228,7 @@ fn every_path_seq_is_charged_to_in_flight() {
 - The engine sends one symbol per batch, where the gap prices exactly and nothing offsets.
 - This test runs the same model at 1 symbol per batch. It is single-path and c2-shaped: 1.3 % loss, two recovery datagrams per drop, a 500-datagram window. The charge parameter is the resolved shipped gate, so the test turns green when the default charges.
 - It is a model, not the engine. Test 1 is the engine check. This one pins why the model said "closed".
+- If fix A deletes the gate, this call to `charge_recovery_active()` stops compiling: replace it with `true` (or drop the parameter) in the same commit.
 - Run in Docker on this branch: red today, with 1 586 releases landing on an empty count (exactly the recovery datagrams: wire 61 586, charges 60 000), the count on its floor at 70 % of acks, and a mean of 71 against a true window of 498. The same model reads the c2 shape. With `RWM_CHARGE_RECOVERY=1` it passes.
 
 ```rust
@@ -268,17 +273,23 @@ Two per-path `[DIAG]` fields, observation only, under `RWM_DIAG`:
 ## 9. What K04 and K05 read after the fix
 
 **c2, where the numbers exist** (one path, cwnd at 10 000, I about 2 000 instead of about 35):
-- **K04 spare** = (10 000 − 2 000)/2 000 ≈ 4.0, against about 285 today (q3 median 243 / 212). The clamp `min(window_rate, spare)` compares it with a repair fraction of about 0.003 (32 repair/s against 9 500 source/s), so it still never binds. The send gate `available()` = 8 000 > 0 never closes. K04 stays DEGENERATE at c2: its degeneracy comes from Copa's cwnd sitting at its 10 000 maximum (K01), not from E15.
+- **K04 after the ramp:** spare = (10 000 − 2 000)/2 000 ≈ 4.0, against about 285 today (q3 median 243 / 212). The clamp `min(window_rate, spare)` compares it with a repair fraction of about 0.003 (32 repair/s against 9 500 source/s), so it does not bind. `available()` = 8 000 > 0.
+- **K04 during the ramp:** the clamp and the saturation filter bind on up to 17-35 % of c2 lines (§6), where today they bind on none.
+  - So K04's DEGENERATE verdict ("never binds at the paced loads", `rate-spare-clamp-verdict`) was measured through this count. Part of it is E15's artifact. The verdict should be re-read after the fix, with the bind fraction split by ramp and steady state.
+  - After the ramp the clamp's slack comes from Copa's cwnd at its 10 000 maximum (K01), not from E15.
 - **K05 load term** (I/W)·s = 0.2 × about 205 ms ≈ 41 ms, against about 0.7 ms today. The wire term (½ + ε)·wire is about 58 ms, so the load term becomes a real share of the price. At c2 there is one leg, so placement has nothing to choose and the price changes no decision.
 
 **c8 (two legs, not reconstructed here).**
 - The direction: the loaded leg's I rises to its outstanding, which includes quinn's queue, so its price rises where its queue grows. That is the K05 defect's missing signal.
-- But W is still Copa's cwnd at about 10 000 per leg (K01). So (I/W)·s still under-reads the drain time by about W divided by the leg's real window. Under `bbr_rs`'s W of about 2.2 × BDP that is a factor of about 25-50.
+- But W is still Copa's cwnd at about 10 000 per leg (K01). So (I/W)·s still under-reads the drain time by about W divided by the leg's real window. *Inference:* against `bbr_rs`'s window (Σ about 404 at c8, about 227 at c2, `sender-queue-law.md` §1.3), that is a factor of about 25-45.
 - **So K05 stays DISHONEST-INPUT after E15, through K01.** E15's fix is necessary for K05 and K04, not sufficient. `place-fix-temperature` waits on both E15 and K11/K01.
 
 ## 10. Open
 
 - The size of the under-read at c1s, c1d and c8: the cause is the same code, but the stored gauges cannot separate it there (§3). The `ifd=` gauge would.
+- The fix's effect on the c2 ramp (§6): the repair clamp and repair placement change on up to a third of c2 lines. It needs a measured guard, not this prediction.
+- K04's DEGENERATE verdict is partly an E15 artifact (§9) and owes a re-read after the fix.
+- The `[ACKDIAG]` module doc claims `symbols_sent` counts every hand-off (§6). It is false in the default arm and should be corrected with the fix.
 - Whether `symbols_sent` moves with the charge, given its t_sym reader (§6): an owner call or its own commit.
 - A versus B: the recommendation is A now, with B weighed at the hand-off gate.
 - Paper: §5.7's I_i sentence needs the formula line of §5, with its provenance, before the code lands (FORMULA-FIRST).
