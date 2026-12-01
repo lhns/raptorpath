@@ -317,6 +317,8 @@ struct Run {
     tracked: Vec<usize>,
     /// (t, datagram payload bytes, wire bytes) the server has received, logged on change.
     rx_log: Vec<(Duration, u64, u64)>,
+    /// (arrival, client wire send -> server arrival) of every full-size client datagram.
+    owd: Vec<(Duration, Duration)>,
     /// Longest datagram payload / the most common wire datagram size (a full data packet) the server received.
     dg_max: usize,
     wire_max: usize,
@@ -418,6 +420,9 @@ fn run(sc: &Sc) -> Run {
             server_max_seen = server_max_seen.max(pkt.wire_sent);
             wire_rx += pkt.data.len() as u64;
             *size_hist.entry(pkt.data.len()).or_insert(0) += 1;
+            if pkt.data.len() > 1000 {
+                r.owd.push((arr, arr.saturating_sub(pkt.wire_sent)));
+            }
             server.rx(base + arr, &pkt.data, &mut out);
         }
         server.step(now);
@@ -1739,6 +1744,8 @@ fn gp_run(name: &str, cc: Cc, rev: Rev, loss: bool, seed: u64, secs: u64) -> GpR
         min_fill = min_fill.min(fill);
         let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t < b).collect();
         let n = ss.len().max(1) as f64;
+        let mut ow: Vec<f64> = r.owd.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_secs_f64() * 1e3).collect();
+        let owd = gp_med(&mut ow);
         let rb = ss.iter().filter(|s| s.rec_bound).count() as f64 / n;
         let bl = ss.iter().filter(|s| s.backlog).count() as f64 / n;
         let mut w: Vec<f64> = ss.iter().map(|s| s.w as f64).collect();
@@ -1754,7 +1761,7 @@ fn gp_run(name: &str, cc: Cc, rev: Rev, loss: bool, seed: u64, secs: u64) -> GpR
             (gp_med(&mut m), gp_med(&mut bw), gp_med(&mut sr))
         };
         out += &format!(
-            "\n    e[{:.2},{:.2}] m={m:.0}us b={bw:.2}MB/s W={:.0} cwnd={:.0} sr={sr:.0}us fill={fill:.4} util={ut:.4} recbound={rb:.3} backlog={bl:.3}",
+            "\n    e[{:.2},{:.2}] m={m:.0}us b={bw:.2}MB/s W={:.0} cwnd={:.0} sr={sr:.0}us fill={fill:.4} util={ut:.4} recbound={rb:.3} backlog={bl:.3} owd={owd:.2}ms",
             a.as_secs_f64(),
             b.as_secs_f64(),
             gp_med(&mut w),
