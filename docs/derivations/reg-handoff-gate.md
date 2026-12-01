@@ -997,6 +997,22 @@ Such a FAIL does not reopen F2, which §16 decided by its registered rule. F1 st
 
 ### 17.7 Before the 69a rehearsal
 
+**Status (2026-12-01, before any row).**
+- **CAND head:** `gate-step2` `0522c480`. On top of the merge `9517174c` (main `3906ac6f` + `handoff-gate` `43a70ae8`) it carries:
+  - `4a9e8334`: a host path in `docs/l1-raw/bbrrs-r2/red.txt` replaced by a placeholder.
+  - `96b41032`: the hand-off gate's code tripped the engine rho deny test (a placement helper took the rho bit, and an intake macro re-scoped main's store-bound reader). The fix keeps main's single `if pol.reliable` at the call site, with two helpers that take no rho bit, and deletes the macro so main's reader stays in `run_window_sender`. The test's tables are unchanged.
+  - `0522c480`: an unused import.
+- **Checks, in Docker** (rust 1.100.1 on the remote server; CI's runners were starved). All on `96b41032`, which differs from `0522c480` only by that import:
+  - `rho_deny_list` 2/2;
+  - `--lib gates` 14/14;
+  - `--lib hoff_gate` 46 passed, 1 ignored;
+  - `cargo check --workspace --all-targets` exit 0.
+- **Arm-off identity (item 3):** the seven `sim_cross_os` traces equal main `3906ac6f`'s byte for byte (7/7, same image).
+- **Gate-on identity:** with `RWM_HOFF_GATE=1`, `96b41032` gives the same seven traces as the pre-fix `9517174c` (7/7). All 14 logs print `gate=on`, and every armed trace differs from its arm-off trace, so the refactor left the measured gate's behaviour (plans 68 to 68v) unchanged.
+- **Still owed before the rehearsal:**
+  - CI green on `0522c480` (required before any merge);
+  - the plan-69 harness and its review.
+
 1. **Branch `perf-knobs`** (BASE-P): CI green; with every knob unset, its decision traces equal `main`'s on the host sims.
 2. **Branch `gate-step2`:** the merge, then in CI: `cargo check --all-targets`, the release lib, `gates`, `hoff_gate_tests`, `sim_determinism`; `git merge-tree` re-checked; the `perf.rs` identity with `perf-knobs`.
 3. **Arm-off identity on the merged tree.** With the gate off and the default controller, `gate-step2` must give `main`'s decision traces byte for byte on the host sims (the `sim_cross_os` traces, as in 80e9e945's check). A clean textual merge does not show this.
