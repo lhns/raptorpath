@@ -369,7 +369,6 @@ flowchart TB
 | Decided repair-budget split never wired | ⚠ open | An earlier architecture decision (ADR-0050) set the repair sent ahead of losses to the total budget minus the expected re-sends; that code is called only from tests, and a re-send is not cancelled when decoding has already recovered its packet. |
 | Owner calls on repair-rate mismatches | ⛔ blocked | Owner decision on five mismatches between the paper and the code in how much repair data to send. |
 | Repair rate: paper and code agree | ⛔ blocked | Making the paper and the code agree on how much repair data to send, with a test for every remaining difference. |
-| Readout: which repair-rate term controls | ⛔ blocked | Adding a readout that shows which part of the repair-rate formula is actually in control. |
 | Loss estimator approximations | ⛔ blocked | Checking and tightening three approximations inside the loss and delay estimators. |
 | Rules for droppable data made smooth | ⛔ blocked | Fixing the rules that only act when data may be dropped, so they follow the dials smoothly and read honest delays. |
 | In-flight limit: derived factor replaces doubling | ✔ done · very-successful ⚠ | Replaced a hand-picked doubling factor in the in-flight data limit with one derived from the latency dial, cutting queueing delay at equal throughput. |
@@ -1231,13 +1230,14 @@ History before November 2026 is reconstructed from commits, status sections and 
 
 </details>
 
-<details><summary><b>Undated</b>: 6 done, 1 abandoned</summary>
+<details><summary><b>Undated</b>: 7 done, 1 abandoned</summary>
 
 - `cc-s48d-session`: Our BBR round 2: network test (↷ superseded). Real-network test of the second round of fixes to our own BBR controller, now also measuring how long data waits before delivery.
 - `cc-user-adr68-direction`: Owner call: hybrid controller direction (✔ done · n/a). The owner accepted that the future hybrid controller grows out of our BBR controller instead of being a second one, on condition of its round-two result.
 - `meas-adversarial-cells-build`: Adversarial cells: build and validate (✔ done · unrated). Built harder network test conditions (variable delay, very small router buffers and a rate limiter) and checked offline that each behaves as intended.
 - `meas-blocke-pacing-gate`: Pacer late-send check replaced (✔ fixed). The planned test of loss repair on a low-latency link required its rate pacer to send almost nothing late, against a limit set without data. Lateness turned out to be ordinary timer delay on both programs, so the limit was replaced by a check for gross stalls, and lateness is now reported instead of voiding runs.
 - `model-user-weak-identity`: Owner call: weaker binary identity (✔ done · n/a). The owner declined to let a model-only change skip the merge check when its engine build differs only in embedded line numbers.
+- `rate-fix-term-gauge`: Readout: which repair-rate term controls (✔ done · unrated). Adding a readout that shows which part of the repair-rate formula is actually in control.
 - `rate-spare-clamp-verdict`: Full-path repair cap: verdict (✔ done · unrated). Deciding, from a run that does not overload the link, whether the cap that zeroes the repair rate on a full path is a defect.
 - `store-defect-b0p-brake`: Start-up sample skews the in-flight limit (✔ fixed). The in-flight data limit estimates its delay floor from the first few quarter-seconds of a connection, so one odd early sample can skew it for the whole run.
 
@@ -1251,7 +1251,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 66 nodes (31 done, 6 in progress, 4 next, 4 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 40 nodes (24 done, 3 in progress, 4 next, 5 blocked, 1 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 40 nodes (25 done, 3 in progress, 4 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 71 nodes (40 done, 3 in progress, 1 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 25 nodes (10 done, 2 in progress, 2 next, 2 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 28 nodes (12 done, 5 in progress, 1 next, 4 blocked, 2 parked, 4 abandoned)
