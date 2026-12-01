@@ -5156,3 +5156,52 @@ Only if neither holds on either score is another law round justified. It then ne
   - at T = 0.4: rule (b) holds, so the cause is the estimator;
   - at T = 2: neither rule holds at δ ≥ 20, where a law round could still gain, at δ ≤ 2 rule (a) holds.
   - Each rule is applied as written to the measured table, whatever this prediction says.
+
+#### 15.19.5 Result (post-data; `results-q34.md` O; registration 29b16805 unchanged)
+
+**Identity.** With the oracle fields at their defaults, `check_ident_r9.py` matched 26 of 26 traces against 15c073f9.
+
+**ΔU_N against the no-queue arm** (seed means; seeds 80–82; receivers RH0):
+
+| δ | T | R7′ | best law (MIN-a / SUM-a) | best CUT (a\* = 0) | LAG0 (MIN-a = SUM-a) | headroom over the best law | law spread | LAG0's share |
+|---|---|---|---|---|---|---|---|---|
+| 0.5 | 2 | −0.84 | −0.228 | −0.090 | **−0.036** | +0.19 | 0.016 | 1.00 |
+| 2 | 2 | −3.63 | −0.363 | −0.399 | **−0.136** | +0.23 | 0.028 | 1.00 |
+| 20 | 2 | −37.0 | −2.93 | −4.11 | **−1.36** | +1.56 | 0.32 | 1.00 |
+| 50 | 2 | −92.3 | −7.47 | −9.81 | **−3.42** | +4.05 | 1.32 | 1.00 |
+| 0.5 | 0.4 | −0.122 | = R7′ | −0.008 | **−0.005** | +0.12 | 0.007 | 1.00 |
+| 2 | 0.4 | −0.546 | (R7′) | −0.039 | **−0.020** | +0.53 | 0.018 | 1.00 |
+| 20 | 0.4 | −5.63 | (R7′) | −0.39 | **−0.18** | +5.45 | 0.17 | 1.00 |
+| 50 | 0.4 | −14.05 | (R7′) | −0.76 | **−0.36** | +13.7 | 0.49 | 1.00 |
+
+**§7.4's literal score** has the same shape:
+- LAG0 is the best row in every cell (−0.002 to −10 against the arm).
+- At δ = 50, the law row is −53 (T = 2) and R7′ is −174 (T = 0.4).
+
+**Registered readouts.**
+- **LAG0:** delivered 0.922–0.924 (below the arm's 0.925: it sheds about 1 300 units more than the outage's backlog), on time 0.918–0.924, recovery 0.1–0.2 s.
+- **CUT0:** delivered 0.925–0.929, on time 0.925, recovery 0.
+- On delivered, CUT0.8 at T = 2 is the best row (0.969).
+- At T = 0.4 no oracle row beats R7′ on delivered or recovery: the headroom there is −0.006 and 0, inside the spread.
+
+**Against the registration.**
+- **A premise failed: one cut at the outage's end does not bound every wait law.**
+  - The LAG0 rows beat every CUT row on ΔU_N and on §7.4 in all 8 cells.
+  - After the cut, the units handed over during the drain still queue behind the link buffer and the resends. A law that keeps shedding through the drain gains more than one early cut.
+  - So the measured bound is LAG0's, and the "LAG0 share" column reads 1.00 by construction. Whether a law could do better than LAG0 is not bounded here.
+- **Best-CUT bands:** missed at T = 2 for δ = 20 and 50 (−4.1 and −9.8, below the bands) and at T = 0.4 (−0.39 and −0.76, far above the bands). Held at δ = 0.5 and 2.
+- **Headroom:**
+  - T = 2, δ ≥ 20: 1.6 and 4.1, against 2–6 registered; δ = 20 below the band. Outside the spread, as predicted.
+  - T = 0.4: 5.4 and 13.7, against 2–8; δ = 50 above.
+- **LAG0's share:** held at T = 0.4 (≥ 0.5). Missed at T = 2 (predicted below 0.5, measured 1.00).
+- **§7.4:** the best CUT is not above the law rows at T = 2 (missed). At T = 0.4 the headroom is far outside ±5 % (missed): LAG0 removes nearly all of R7′'s −174.
+
+**The stopping rule, applied as registered.**
+- On ΔU_N and on §7.4 alike, in every cell, rule (b) holds: LAG0 recovers all of the measured headroom. Rule (a) does not hold on either score in any cell.
+- **So law rounds on this drain stop, and the cause lies in the estimator.**
+  - With the drain's rates evidenced from the outage's end instead of after D̂'s 10 flow-limited rounds (0.166 s at T = 2, 0.756 s at T = 0.4), the derived band-a laws come to −0.02 to −0.36 of the old design at T = 0.4, and to −1.4 / −3.4 at T = 2, δ = 20 / 50.
+  - The next round belongs to the estimator: how soon D̂, or another drain-rate reading, can evidence a drain after an outage, with its own provenance and a false-reading cost. It is not a wait-law round.
+- **Limits of this result.**
+  - LAG0 is an oracle handed the drain mean x̂ = 0.83 measured in §15.15.4. A real estimator gets it later and with noise.
+  - The bound above LAG0 is not measured.
+  - LAG0 also sheds about 1 300 more units than the outage backlog, which shows in delivered (0.922 against the arm's 0.925).
