@@ -4815,3 +4815,50 @@ So the engine guard scores the mean and never the p95. It is a mean of delay in 
   - R9 equal to R7′ in any of the 8;
   - any number outside its band (reported);
   - a biased-minus-unbiased difference for R9 larger than R7′'s.
+
+#### 15.17.7 Result of STEP4 (post-data; `results-q34.md` STEP4; registration 799be9ea unchanged)
+
+**Seeds 0–2, each row with its registered receiver.** Readouts are confirm3e's outage-cell set; ΔU_N is against the no-queue arm.
+
+| cell, T | row | delivered | on time (0.4 s) | recovery (s) | ΔU_N |
+|---|---|---|---|---|---|
+| CL-long, 2 | R7′ | 0.999 | 0.632–0.644 | 5.8–6.0 | −86 to −90 |
+| CL-long, 2 | **R9** | 0.931–0.934 | 0.920–0.922 | 0.30 | **−7.6 to −7.7** |
+| CL-long, 0.4 | R7′ | 0.941–0.942 | the same | 0 | −10.7 to −11.0 |
+| CL-long, 0.4 | **R9** | 0.938–0.939 | the same | **0.90** | −8.4 to −8.8 |
+| CL, 2 | R7′ | 0.998 | 0.26–0.29 | none in the run | −153 to −155 |
+| CL, 2 | **R9** | 0.861–0.868 | 0.840–0.843 | 0.30 | −18.7 to −18.8 |
+| CL, 0.4 | R7′ | 0.882–0.884 | the same | 0 | −25.0 to −25.3 |
+| CL, 0.4 | **R9** | 0.876–0.878 | the same | **0.90** | −20.3 to −20.9 |
+| CLw-long, 2 | R7′ | 0.948 | 0.713 | 2.80 | −40.3 to −40.4 |
+| CLw-long, 2 | **R9** | 0.889 | 0.817 | 0.80 | −13.3 to −13.6 |
+| CLw-long, 0.4 | R7′ = R9 | 0.867–0.868 | the same | 0 | −2.6 to −2.9 |
+| arms (no-queue = engine-queue) | rt / rteq | CL 0.850, CL-long 0.925, CLw-long 0.850 | the same | 0 | |
+
+**Against the registration.**
+- **Held:**
+  - CL-long at T = 2, on all four numbers.
+  - CL-long at T = 0.4, on delivered and on time.
+  - Every direction in CL and CLw-long.
+  - R9 departs from R7′ in all 8 configurations.
+  - CLw-long at T = 0.4 (run, though not registered for a run) is R9 = R7′, as the gauge-first pass predicted.
+- **Missed: recovery at T = 0.4 in both CL and CL-long.**
+  - Predicted 0. Measured 0.90 s.
+  - R9's onset at 4.32–4.34 s sheds 570–600 more heads than R7′, and that opens a dip in the post-outage on-time windows.
+  - R9 trades recovery (0 → 0.9 s) and 0.3 % of delivered for ΔU_N +2.3 (CL-long).
+- **ΔU_N out of band (above) at CL-long, T = 0.4:** −8.4 to −8.8 against [−14, −9].
+- **Biased rows.**
+  - R9's biased-minus-unbiased delivered is −0.0001 to −0.0002 at b = 0.02 and −0.0008 to −0.0009 at b = 0.108, within the predicted |Δ| ≤ 0.02. R7′'s is 0 at b = 0.02 and −0.057 at b = 0.108.
+  - So at b = 0.108 a false reading no longer changes R9's outcome.
+  - At b = 0.02 R9's difference is larger than R7′'s exact 0, by 2·10⁻⁴. **The registered falsifier fires there, by that margin.**
+- **Words against the old design on the registered readouts:**
+  - **T = 2:** delivered is better in all three cells; on time is within 0.07 (−0.004 CL-long, −0.009 CL, −0.033 CLw-long); recovery is worse (0.3–0.8 s against 0).
+  - **T = 0.4:** delivered and on time are better in CL and CL-long; recovery is worse (0.9 s against 0), a miss against the registered "equal".
+- **The run's warnings** are empty post-drain windows in CL's 10 s run. They feed only the steady-offset readout, which STEP4 does not use.
+
+**What step 4 says.**
+- In the 66 configurations where the gauge-first pass found no departure, R9 is R7′.
+- In the 8 high-price outage drains, R9 recovers most of the drain loss under U_N (−88 → −7.7 in CL-long, T = 2). It gives on time within 1 point of the old design and recovery within 0.3 s.
+- It still does not tie the old design under U_N, for the reasons in 15.17.4a: the Kelly remainder and the evidence lag.
+- At T = 0.4 it costs 0.9 s of recovery, which the old laws did not pay.
+- **Still owed:** the R7′ = R9 rows of the cells whose registered build was B, B′ or B″ (15.17.6).
