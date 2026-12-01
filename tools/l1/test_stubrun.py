@@ -3828,9 +3828,9 @@ def case69(plan, path):
         if path == "scrub-mutant":
             bt = os.path.join(sb["repo"], "tools", "l1", "loopdiag_battery.sh")
             txt = open(bt, newline="", encoding="utf-8").read()
-            assert txt.count("-u RWM_HOFF_GATE -u RWM_STORE_LAW") == 1
+            assert txt.count("-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS") == 1
             with open(bt, "w", newline="", encoding="utf-8") as fh:
-                fh.write(txt.replace("-u RWM_HOFF_GATE -u RWM_STORE_LAW", "-u RWM_STORE_LAW"))
+                fh.write(txt.replace("-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS", "-u RWM_BBR_PROBERTT_ROUNDS"))
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse or path in ("scrub", "scrub-mutant"), extra_env=extra)
         e = era(sb)
         run_dir = os.path.join(sb["root"], "run")
@@ -3994,7 +3994,7 @@ def case69(plan, path):
             EXECUTED.add((plan, path))
             return
         # defects of 69b: one injected on every invocation. A G row that leaked / lacks gate=on is a STOP after that row (still scored, LD-BATTERY-STOPPED); any other void is replaced once (still void, at most 4 slots) and the stage runs its whole table (no block-1 stop).
-        stage, arm, label = {"nogate": ("k", "G", None), "noecho": ("k", "G", "VOID-WITNESS"), "inert": ("k", "G", "VOID-INERT"), "norepair": ("a", "B", "VOID-NOREPAIR"), "gateonz": ("a", "Z", "VOID-WITNESS"), "fsover": ("k", "G", None)}[path]
+        stage, arm, label = {"nogate": ("k", "G", None), "noecho": ("k", "G", "VOID-WITNESS"), "inert": ("a", "G", "VOID-INERT"), "norepair": ("a", "B", "VOID-NOREPAIR"), "gateonz": ("a", "Z", "VOID-WITNESS"), "fsover": ("k", "G", None)}[path]
         rr = [r for r in rows_by.get(stage, []) if r["arm"] == arm]
         ldtxt = open(os.path.join(run_dir, stage, "ld.log"), errors="replace").read()
         if label is None:
