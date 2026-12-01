@@ -4619,3 +4619,117 @@ So the engine guard scores the mean and never the p95. It is a mean of delay in 
 2. A value outside its band. It is reported, and the word stands.
 3. A witness showing an onset. That voids the row.
 4. The builds differing.
+
+#### 15.17.2a Result of the sweep (post-data; `tools/toy/results-q34.md` SWEEP; registration b4d2ba5b unchanged)
+
+| δ | ΔU_N, T = 2 (seeds 60 / 61 / 62) | word | band | ΔU_N, T = 0.4 | word | band |
+|---|---|---|---|---|---|---|
+| 0.02 | +0.0418 / +0.0425 / +0.0422 | better | in | +0.0131 / +0.0121 / +0.0122 | better | in |
+| 0.05 | −0.0109 / −0.0097 / −0.0101 | worse | in | +0.0051 / +0.0040 / +0.0052 | better | in |
+| 0.1 | −0.099 / −0.097 / −0.099 | worse | in | −0.0084 / −0.0097 / −0.0084 | worse | in |
+| 0.2 | −0.278 / −0.285 / −0.283 | worse | in | −0.036 / −0.038 / −0.038 | worse | in |
+| 0.5 | −0.81 / −0.85 / −0.82 | worse | in | −0.119 / −0.123 / −0.120 | worse | in |
+| 2 | −3.55 / −3.59 / −3.56 | worse | in | −0.545 / −0.543 / −0.550 | worse | in |
+
+- **Every word and every value held.**
+- ΔU_N changes sign once per T:
+  - between δ = 0.02 and 0.05 at T = 2, as predicted (δ\* = 0.042);
+  - between 0.05 and 0.1 at T = 0.4, as predicted (δ\* = 0.062).
+- B″, R7′ and R8 are identical at every seed.
+- The witness is clean in every row: no onset, `y_max` 0, `w_min_over_c` 1.000, and an x̂ peak of 0.82–0.93.
+- **The p95 form** reads "better" at every δ and both T. At T = 0.4 it equals the throughput term.
+- **So the law's own mean-type trade says the backlog should go from δ ≈ 0.04 (T = 2) or 0.06 (T = 0.4) upward. The law never sheds it at any δ in this drain.**
+
+#### 15.17.3 R9: one wait law across x̂ = 1 (derivation; the formula before the code)
+
+**The sentence.** Shed the band in proportion to the edge of U's bet, with the bet's horizon being how long the backlog would otherwise persist. Above x̂ = 1 that horizon is the evidenced age of the measured rates (Gott's median). Below x̂ = 1 the horizon is also capped by the time the backlog takes to clear at the measured rates.
+
+```text
+   w  =  ( c⁺/x̄ ) / max( 1, y ) ,        y  =  δ · H · S( c⁺, x̄, ô ) ,        S = ln(1 + c⁺/(x̄ô)) / c⁺  (R7′'s secant odds, unchanged)
+
+   H  =  h_e · a·x̂ / ( a·x̂  +  h_e·(1 − x̂)⁺ ) ,        h_e = ( t_e − R )⁺                                                       (R9)
+```
+
+**H as a harmonic combination.** H is `1/(1/h_e + 1/t_c)`, with t_c = a·x̂/(1 − x̂) the backlog's clearing time (infinite at x̂ ≥ 1). It is written so that nothing divides by (1 − x̂).
+
+| symbol | provenance |
+|---|---|
+| c⁺, x̄, ô, R, S, δ | R7′ (§15.13), unchanged |
+| a | measured: the head's age at the dequeue |
+| x̂ = λ̂/μ̂ | measured (§3.2). It is 0 when D̂ = +∞, i.e. no evidence |
+| t_e | measured: the time since x̂ was last not positive (D̂ = +∞), a state timestamp like t_ov's. It is the age of the evidence that the measured rates hold |
+| t_c = a·x̂/(1 − x̂) | derived: at constant λ̂ and μ̂ a backlog of head age a clears in a·x̂/(1 − x̂) |
+| the harmonic combination | **a choice, of the Q24 kind.** The backlog ends at the first of two independent events, clearing or the rates changing, so the two hazards add. The hazard of the rates changing is Gott's 1/h_e, the same forecast R7′ uses above 1. Its provenance is that of §13.2's flow reading, no more |
+| (·)⁺, −R | R7′'s one-round evidence rule (§15.13.3) |
+
+**What it changes against R7′.**
+- **Above x̂ = 1,** H = h_e, R7′'s term with t_e in place of t_ov. Since t_e ≥ t_ov always (any instant with x̂ ≤ 0 also has x̂ ≤ 1), R9 sheds at least what R7′ does. The two are equal wherever D̂ became finite when the overload began.
+  - They differ where the rates were evidenced before x̂ crossed 1: an overload that follows a drain, knife-edge cells, and brief crossings such as stored seed 2's 14 ms episode.
+- **Below x̂ = 1,** R7′ reads t_ov = 0 and holds; R9 prices the backlog.
+- **The band stays R7′'s c⁺ on both sides.** Using the head's age a below 1, as §15.16.6 item 5 identified, would put a step at x̂ = 1 wherever a ≠ c⁺/x̄. Keeping c⁺ lowers the drain-side odds against band a, by 15 % at T = 2 (S(1.918) = 1.724 against S(1.5) = 2.047, ô = 0.073 s).
+
+**Checks** (tests in `tools/toy/test_r9.py`, 12 pass).
+- **Continuity at x̂ → 1, both sides.** H is continuous in x̂ (its numerator and denominator are), and so is w.
+  - |w(1 + ε) − w(1 − ε)| ≤ 10ε·w at ε = 10⁻³, 10⁻⁶ and 10⁻⁹.
+  - Across ±2 % the change is bounded by the x̂-elasticity 1 + h_e/(h_e + t_c)/(1 − x̂). That is about 4 at x̂ = 0.98 with the drain's inputs, a measured 6.7 % against a bound of 8.7 %. **The law is continuous but steep in x̂ just below 1. That is its μ̂ sensitivity:** a μ̂ read 10 % low at x̂ = 0.83 raises H by up to about 20 %.
+- **Continuous in δ through every preset.** w moves by at most 2.05 % for ±2 % in δ at δ = 0.005, 0.5 and 50 (y is linear in δ).
+- **Monotone in age.** H increases with a, and S does not read a, so w is non-increasing in a. The expiry test `a ≥ w(a)` is a single threshold, and the oldest head still goes first. In the code the cap is evaluated per head inside the expiry loop.
+- **No evidence, no term.** At x̂ = 0 (D̂ = ∞), with no backlog (a = 0), or with h_e = 0 (less than one round of evidence), H = 0 and w = c⁺/x̄ exactly. No 0/0: the denominator is floored at 2⁻⁵³ only where the numerator is 0 or below h_e·2⁻⁵³.
+- **T = ∞.** S = 0.0, y = 0.0, w = ∞. Trace for trace, R9 equals R7′ at T = ∞ in CL-long (60 000 units, outage and drain) and OV-long (30 000 units, overload). Every other build (B″, R7′, R8 at T = 0.4, 2 and ∞) and today's Realtime arms in CL-long produce traces identical to the previous `toy2.py` (`check_ident_r9.py`, 20 of 20, run against b4d2ba5b's toy2.py).
+- **T ≤ R:** c⁺ = 0 and w = 0.0, as in R7′.
+- **No path count is read,** so N = 1 / N = 2 tests do not apply.
+
+**Where R9 sheds in the drain (fluid model of §15.15.4: the head ages down at s = 0.203; ô = 0.073 s; R = 0.082 s; t_e taken as the time since the drain began, an upper bound).**
+- A head is shed when a ≥ w, that is when a·y ≥ c⁺/x̄. The least δ at which a·H·S reaches c⁺ somewhere in the drain:
+  - **T = 2:** about 0.70 at x̂ = 0.83, falling to 0.50 at x̂ = 0.95;
+  - **T = 0.4:** about 0.84 at x̂ = 0.83, falling to 0.61 at x̂ = 0.95.
+- **The gap.** That is 10–20 times the whole-run break-even of 15.17.2 (0.042 and 0.062). Between those δ, R9 holds the backlog as the old laws do.
+- The gap comes from three things together:
+  - the Kelly fraction (it sheds only past y = 1, and then as 1/y);
+  - the head's own age falling as y rises;
+  - the 15 % lower odds of band c⁺.
+- It is reported, and not closed with a fitted constant.
+
+**Scoring T = ∞ cells.** Before any T = ∞ cell is scored by U_N:
+- **A unit still queued or in flight at the end of a run** is right-censored: d_i = t_end − h_i, where t_end is the run's last simulated instant. Each table reports how many units this charge binds on.
+- **A unit the sender gave up on, or one lost with no further copy,** is never delivered, and at T = ∞ it is charged ln ∞, so U_N = −∞. That is requirement 1 as a property of the score.
+- No T = ∞ cell is scored by U_N in this section. Step 4's T = ∞ rows use their cells' own registered readouts.
+
+#### 15.17.4 Registration: R9 in the sweep (written before any R9 run)
+
+**Cells.**
+- 15.17.2's cells at δ ∈ {0.02, 0.05, 0.1, 0.2, 0.5, 2}, plus δ = 20 and δ = 50 (`CL-long-d20`, `CL-long-d50`).
+- T = 2 and T = 0.4, receivers RH0.
+- **Seeds 60–62, reused as a paired design.** At each δ, R9 and B″ run on the same seeds. At 15.17.2's δ, the B″ rows must reproduce SWEEP's printed values (identity gate).
+- In all: 8 δ × 5 rows × 3 seeds = 120 runs.
+
+**Predictions.**
+
+| δ | R9 at T = 2 | R9 at T = 0.4 |
+|---|---|---|
+| 0.02–0.2 | identical to B″: no dequeue expiry, ΔU_N equal to SWEEP's | identical to B″ |
+| 0.5 | identical to B″ expected (fluid shed bar 0.50–0.70); a small shed would read ΔU_N above B″'s | identical to B″ (bar 0.61–0.84) |
+| 2 | sheds: ΔU_N in [−1.5, 0], against B″'s −3.56 | sheds: ΔU_N in [−0.5, +0.05], against B″'s −0.545 |
+| 20 | ΔU_N in [−2, +1], against B″'s ≈ −36 | ΔU_N in [−0.5, +0.5], against B″'s ≈ −5.5 |
+| 50 | ΔU_N in [−3, +1], against B″'s ≈ −91 | ΔU_N in [−1, +1], against B″'s ≈ −14 |
+
+- **Where R9 sheds:** a drain onset (`y1_t`) inside the drain, and dequeue expiries > 0.
+- **The shape at high δ.** Past the onset, the head's age settles where a·y(a) = c⁺: roughly a ≈ √(c⁺/(δ·S·x̂/(1 − x̂))), about 67 ms at δ = 50 and T = 2, and 0.34 s at δ = 2. After that the queue drains naturally.
+
+**Falsifiers.**
+1. R9 not identical to B″ at δ ≤ 0.2.
+2. No shed at δ = 2, 20 or 50.
+3. R9's ΔU_N below B″'s at any δ where it sheds.
+4. A value outside its band (reported; the direction stands).
+5. B″ not reproducing SWEEP at 15.17.2's δ (that voids the part).
+
+#### 15.17.5 Step 4, the plan (registered; each cell family gets its own registration before its run)
+
+**Requirement 1 binds. Requirement 2 is the design's own (§15.16.11 (c)) and may be revised.**
+
+**Gauge-first (§5.3's method).**
+- Every registered build row of revision 4/5 and §15.13–§15.16 is re-run at seed 0 with R7′ as the build and `r9_gauge` on, which computes R9's cap beside it as a readout only.
+- The rows come from `confirm3e`, `confirm13`, `confirm13q`, `confirm_rev5`, `confirm_rev6`, `confirm_r8` and `confirm_neg`.
+- The gauge reports the first dequeue at which R9 would expire a head that R7′ keeps (`r9.first`), the count, and the largest excess a − w9. Before that instant the two traces are equal.
+- **A cell with no such dequeue is predicted identical to R7′** in all its registered readouts. **A cell with one gets a written fluid prediction of its cost** before its R9 rows run.
+- Each driver's IDENT and CTRL stops must pass before any R9 row of it is read.

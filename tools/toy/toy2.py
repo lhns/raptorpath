@@ -401,6 +401,26 @@ def wait_limit_w8(T, R, o, delta, x, t_ov, phi=SECANT_FLOOR):
     return (c / xb) / max(1.0, y) ** R8_KAPPA
 
 
+def r9_horizon(he, a, x, phi=SECANT_FLOOR):
+    """15.17.3: the horizon over which shedding the band gains, H = he * a x / (a x + he (1 - x)+): the harmonic combination of the evidenced age he
+    (Gott's median remaining life of the measured rates) and the backlog's clearing time t_c = a x / (1 - x) (infinite at x >= 1, so H = he there).
+    No division by (1 - x).  Zero when a x = 0 (no backlog, or no evidence: x = 0 at D_hat = inf) or he = 0; the denominator floor phi binds only where the
+    numerator is 0 or below he * phi.  Increasing in a, so the cap it feeds is non-increasing in the head's age."""
+    ax = a * x
+    return he * ax / max(ax + he * max(1.0 - x, 0.0), phi)
+
+
+def wait_limit_w9(T, R, o, delta, x, t_ov, a=0.0, t_e=0.0, phi=SECANT_FLOOR):
+    """15.17.3 (build R9): one wait law across x = 1.  w [s] = (c / xb) / max(1, y), y = delta H S(c, xb, o), H = r9_horizon((t_e - R)+, a, x):
+    R7' with its overload age replaced by the horizon of the backlog's gain.  t_e is the time the reading x has been evidenced (D_hat finite); a the head's age.
+    Above x = 1, H = (t_e - R)+, R7''s term with t_e for t_ov.  Below, H also saturates at the clearing time.  T = inf: S = 0.0, y = 0.0, w = inf.
+    T <= R: c = 0, w = 0.0.  t_ov is not read (the signature is the other laws')."""
+    c = max(T - R, 0.0)
+    xb = max(1.0, x)
+    y = delta * r9_horizon(max(t_e - R, 0.0), a, x, phi) * secant_odds(c, xb, o, phi)
+    return (c / xb) / max(1.0, y)
+
+
 def onset_y5(cp, xb, o, delta, t_ov, R):
     """Gauge input: the ramp variable of R1, R5 and R6, y = delta t_ov / (c + xb o) (onset at y = 1).  Second value: never floor-degenerate."""
     return delta * t_ov / (cp + xb * o), False
@@ -417,7 +437,7 @@ def onset_y8(cp, xb, o, delta, t_ov, R):
     return (1.0 + 1.0 / R8_KAPPA) * delta * max(t_ov - R, 0.0) * secant_odds(cp, xb, o), xb * o / (cp + xb * o) >= 1.0
 
 
-WAIT_LIMIT_LAWS = {"rev4b": wait_limit_w, "rev5": wait_limit_w5, "rev6": wait_limit_w6, "rev7p": wait_limit_w7, "rev8": wait_limit_w8}     # the cap w of builds B', B'', B''', R7', R8 (13.3, 14.3, 15.2, 15.13, 15.14); a build selector, not a dial
+WAIT_LIMIT_LAWS = {"rev4b": wait_limit_w, "rev5": wait_limit_w5, "rev6": wait_limit_w6, "rev7p": wait_limit_w7, "rev8": wait_limit_w8, "rev9": wait_limit_w9}     # the cap w of builds B', B'', B''', R7', R8 (13.3, 14.3, 15.2, 15.13, 15.14); a build selector, not a dial
 XRAW_BIN = 0.01                # 15.15.2: the gauge xraw_series bins the raw reading lambda_hat / D_hat per 10 ms of dequeues (a readout; no decision reads it)
 ONSET_Y = {"rev7p": onset_y7, "rev8": onset_y8}       # each build's own ramp variable for the gauges; the other forms read onset_y5 (unchanged)
 
@@ -587,6 +607,7 @@ class Cfg:
     clamp: bool = False            # revision 4 step 2 (3.3): repair accrues min(r, max(spare, 0)), spare = (cwnd_sim - in_flight) / in_flight
     wait_limit: bool = False       # revision 4 step 2 (3.1): the dequeue expiry reads tau = T - K / (T - R + o_hat) in place of T
     wait_limit_form: str = "k_t2"  # revision 4 section 13.7: with wait_limit, "k_t2" = build B (tau = T - K / (T - R + o_hat)); "rev4b" = build B' (13.3: expire at a + R >= T or a >= w).  A build selector of the offline simulation, not a dial
+    r9_gauge: bool = False         # 15.17.4: R9's cap computed beside the build's own at every dequeue, as a readout only (the first dequeue where R9 would expire a head this build keeps)
     floor_repeat: str = ""         # revision 4 section 10: "evidenced" = send a standalone floor only when the receiver may not know it (ordinals); "evidenced_overdue" (10.7) also waits until the newest covering data carrier is overdue (R); "" = today's rule
     elig: str = ""                 # revision 4 section 11.2: "rack" = the blocker sweep resends a seq only once its last send is overdue: deadline max(last_send(b) + max(P, R), last_fire + P), P_reach = max(P, R)
     inflight_to_rule: str = ""     # revision 4 step 2: "engine" = in_flight expires at max(4 x SRTT, 250 ms) (scheduler/path.rs expire_in_flight, copa.rs:307); "" = off
@@ -916,6 +937,7 @@ class Sim:
         self.send_times = []                       # send time of each, in send order (the time threshold's bisect)
         self.rd_t0, self.rd_n0, self.rd_new, self.rd_flow, self.rd_maxpause = 0.0, 0, 0, False, 0.0
         self.t_ov0 = 0.0
+        self.t_e0 = 0.0                                         # 15.17.3: a timestamp of state, set while the reading x is not positive (D_hat = inf): R9's evidence clock
         self.y_floor = False                                    # set by cap_now: the form's y read at the secant floor (gauges only)
         self.ro = dict(n=0, filled=0, dup=0, lost=0, qdrop=0, late=0, late_floor=0, other=0, open=0, series={}) if c.resend_gauge else None
         self.r4 = dict(ticks=0, ov=0, tau_lt_T=0, den_bind=0, floor_n=0, deq_early=0, dhat_inf=0, collapse_t=None, in_flight_max=0, spare_n=0, spare_bind=0,
@@ -1296,9 +1318,11 @@ class Sim:
             rev4b = c.wait_limit and c.wait_limit_form in WAIT_LIMIT_LAWS
             te_dq = self.tau_now(t)[0] if (c.wait_limit and not rev4b) else self.Te      # revision 4: the wait limit tau (= T exactly at x <= 1, +inf at T = inf)
             w_dq = self.cap_now(t)[0] if rev4b else math.inf                              # build B' (13.3): the second threshold, always computed beside a + R >= T
+            r9 = rev4b and c.wait_limit_form == "rev9"                                    # R9 (15.17.3): the cap reads the head's age, so it is evaluated per head
             while (self.u_next + 1 < self.units_total
                    and self.ht(self.u_next + 1) <= t
-                   and (dequeue_expired(te_dq, t - self.ht(self.u_next), self.R_now() + c.R_bias) or t - self.ht(self.u_next) >= w_dq)):
+                   and (dequeue_expired(te_dq, t - self.ht(self.u_next), self.R_now() + c.R_bias)
+                        or t - self.ht(self.u_next) >= (self.cap_now(t, t - self.ht(self.u_next))[0] if r9 else w_dq))):
                 if self.first_deq_exp is None:
                     self.first_deq_exp = t
                 self.intake_expired_deq += 1
@@ -1681,6 +1705,8 @@ class Sim:
         x = lam / mu
         if not x > 1.0:
             self.t_ov0 = t
+        if not x > 0.0:
+            self.t_e0 = t
         t_ov = t - self.t_ov0
         return x, t_ov, self.R_now(), self.o_hat(), raw, mu
 
@@ -1693,10 +1719,16 @@ class Sim:
         den = max(den0, o)
         return wait_limit_tau(self.Te, K, den), K, x, t_ov, R, o, den0, raw, mu
 
-    def cap_now(self, t):
-        """Build B' (13.3) at t: (w, c_plus, y, x, t_ov, R, o_hat)."""
+    def cap_now(self, t, a=None):
+        """Build B' (13.3) at t: (w, c_plus, y, x, t_ov, R, o_hat).  R9 (15.17.3) also reads the head's age a and the evidence clock."""
         x, t_ov, R, o, raw, mu = self.ov_inputs(t)
         cp = max(self.Te - R, 0.0)
+        if self.cfg.wait_limit_form == "rev9":
+            a = 0.0 if a is None else a
+            t_e = t - self.t_e0
+            self.y_floor = max(1.0, x) * o / (cp + max(1.0, x) * o) >= 1.0
+            y = self.cfg.delta * r9_horizon(max(t_e - R, 0.0), a, x) * secant_odds(cp, max(1.0, x), o)
+            return wait_limit_w9(self.Te, R, o, self.cfg.delta, x, t_ov, a, t_e), cp, y, x, t_ov, R, o
         y, self.y_floor = ONSET_Y.get(self.cfg.wait_limit_form, onset_y5)(cp, max(1.0, x), o, self.cfg.delta, t_ov, R)
         law = WAIT_LIMIT_LAWS.get(self.cfg.wait_limit_form, wait_limit_w)
         return law(self.Te, R, o, self.cfg.delta, x, t_ov), cp, y, x, t_ov, R, o
@@ -1735,7 +1767,7 @@ class Sim:
     def rev4b_tick(self, t):
         """Build B' gauges (13.7), per dequeue after the expiry loop; returns the raw D_hat.  They read the same inputs as the law and decide nothing."""
         r4 = self.r4
-        w, cp, y, x, t_ov, R, o = self.cap_now(t)
+        w, cp, y, x, t_ov, R, o = self.cap_now(t, t - self.ht(self.u_next))
         g = r4.setdefault("b", dict(ov_n=0, onset_n=0, onset_t=None, onset_tov=None, cap_lt_c=0, series={}, ov_t0=None, was_ov=False, resets=0, y_max=0.0, w_over_c_min=None,
                                     last_age=None, last_t=None, floor_n=0, yfloor_n=0, age_n=0, tov_max=0.0, xr={}))
         raw = self.dh.value()
@@ -1780,9 +1812,20 @@ class Sim:
         g["resets"] += g["was_ov"] and not ov              # x > 1 to x <= 1 after the first dequeue with x > 1
         g["was_ov"] = ov
         g["y_max"] = max(g["y_max"], y)
+        if self.cfg.r9_gauge:
+            w9 = wait_limit_w9(self.Te, R, o, self.cfg.delta, x, t_ov, age, t - self.t_e0)
+            yw = self.u_next + 1 < self.units_total and self.ht(self.u_next + 1) <= t
+            r9 = g.setdefault("r9", dict(first=None, n=0, excess=0.0))
+            if yw and age >= w9:
+                r9["n"] += 1
+                r9["excess"] = max(r9["excess"], age - w9)
+                if r9["first"] is None:
+                    r9["first"] = t
+        if g.get("y1_t") is None and y >= 1.0 and not fl:
+            g["y1_t"] = t                                   # 15.17.3: the first dequeue at or past an onset at any x (R9's drain onset has x <= 1; a gauge)
         if cp > 0.0 and not fl:
             ramp = {"rev5": 1.0 / max(1.0, y), "rev6": 1.0 / (1.0 + max(self.cfg.delta * t_ov - (cp + max(1.0, x) * o), 0.0) / (max(1.0, x) * o)),
-                    "rev7p": 1.0 / max(1.0, y), "rev8": 1.0 / max(1.0, y) ** R8_KAPPA}.get(self.cfg.wait_limit_form, min(1.0, 2.0 / (1.0 + y)))
+                    "rev7p": 1.0 / max(1.0, y), "rev8": 1.0 / max(1.0, y) ** R8_KAPPA, "rev9": 1.0 / max(1.0, y)}.get(self.cfg.wait_limit_form, min(1.0, 2.0 / (1.0 + y)))
             wc = (1.0 / max(1.0, x)) * ramp                     # w / c+, written without dividing by an infinite c+
             g["w_over_c_min"] = wc if g["w_over_c_min"] is None else min(g["w_over_c_min"], wc)
         if self.ht(self.units_total - 1) >= t:
@@ -1795,7 +1838,7 @@ class Sim:
         g = self.r4["b"]
         fin = lambda v: v if math.isfinite(v) else None                        # noqa: E731
         series = [(k * 0.5, b[0], fin(b[1] / b[0]), b[2] / b[0], b[3] / b[0], b[4] / b[0], fin(b[5] / b[0]), b[6]) for k, b in sorted(g["series"].items())]       # window start, n, mean w, mean head age, mean x, mean t_ov, mean c+, n with y <= 1
-        res = dict(wait_limit_form=self.cfg.wait_limit_form, onset_bind=(g["onset_n"] / g["ov_n"]) if g["ov_n"] else None, onset_t=g["onset_t"], ov_t0=g["ov_t0"], onset_tov=g["onset_tov"], n_cap_lt_c=int(g["cap_lt_c"]), cap_series=series,
+        res = dict(wait_limit_form=self.cfg.wait_limit_form, onset_bind=(g["onset_n"] / g["ov_n"]) if g["ov_n"] else None, onset_t=g["onset_t"], ov_t0=g["ov_t0"], onset_tov=g["onset_tov"], n_cap_lt_c=int(g["cap_lt_c"]), cap_series=series, **({"y1_t": g.get("y1_t")} if self.cfg.wait_limit_form == "rev9" else {}), **({"r9": g.get("r9", dict(first=None, n=0, excess=0.0))} if self.cfg.r9_gauge else {}),
                    tov_resets=int(g["resets"]), y_max=g["y_max"], w_min_over_c=g["w_over_c_min"], reserve_end=None, floor_bind=g["floor_n"] / n,
                    age_bind=(g["age_n"] / g["ov_n"]) if g["ov_n"] else None, yfloor_ov_n=int(g["yfloor_n"]), tov_max=g["tov_max"],
                    xraw_series=[(k * XRAW_BIN, v[0], v[1], v[2] / v[1], v[3] / v[1], v[4] / v[1], v[5]) for k, v in sorted(g["xr"].items())])     # (bin start, min x_raw, n, mean x_raw, mean o_hat, mean R, max head age)

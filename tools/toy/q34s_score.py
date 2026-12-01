@@ -20,6 +20,7 @@ import q34_score as Q  # noqa: E402
 import q34m_score as QM  # noqa: E402
 
 DELTAS = (0.02, 0.05, 0.1, 0.2, 0.5, 2.0)
+DELTAS_R9 = DELTAS + (20.0, 50.0)          # 15.17.4: R9 also at the two high-price drains of 15.16
 SEEDS = (60, 61, 62)
 OUT = os.environ.get("Q34_OUT", os.path.join(HERE, "out-q34s"))
 
@@ -31,7 +32,7 @@ def cell_of(d):
 def jobs(law="existing"):
     import confirm_r8 as R8
     out = []
-    for d in DELTAS:
+    for d in (DELTAS if law == "existing" else DELTAS_R9):
         cell = cell_of(d)
         R8._cell(cell, "CL-long", d)
         R8.DELTA[cell] = d
@@ -40,8 +41,9 @@ def jobs(law="existing"):
             if law == "existing":
                 for lw in Q.LAWS:
                     out.append((cell, lw, T, "RH0", R8.bjob(cell, key, lw, 3)))
-            else:
-                out.append((cell, "R9", T, "RH0", R8.bjob(cell, key, "R7'", 3, dict(wait_limit_form="rev9"), "R9")))
+            else:                                  # B'' beside R9 on the same seeds: at the sweep's deltas it must reproduce SWEEP's printed values (identity)
+                out.append((cell, "B''", T, "RH0", R8.bjob(cell, key, "B''", 3)))
+                out.append((cell, "R9", T, "RH0", R8.bjob(cell, key, "R7'", 3, dict(wait_limit_form="rev9", r9_gauge=False), "R9")))
     return out
 
 
@@ -57,11 +59,11 @@ def main(argv=None):
     tasks = [(k, s, part) for k in range(len(QM.JOBS)) for s in SEEDS]
     with mp.get_context("fork").Pool(a.workers) as pool:
         recs = pool.map(QM.run_one, tasks, chunksize=1)
-    laws = Q.LAWS if a.law == "existing" else ("R9",)
+    laws = Q.LAWS if a.law == "existing" else ("B''", "R9")
     L = ["\n### %s (15.17.2%s; receivers RH0 on both sides; seeds 60-62)\n" % (part, "" if a.law == "existing" else ", the R9 build"),
-         "| delta | T | build | dU_N per seed | word | p95 form (lost at T) per seed | witness: onset_t / y_max / w_min_over_c / x_peak (per seed) |", "|---|---|---|---|---|---|---|"]
+         "| delta | T | build | dU_N per seed | word | p95 form (lost at T) per seed | witness: onset_t / y_max / w_min_over_c / x_peak / dequeue expiries (per seed) |", "|---|---|---|---|---|---|---|"]
     by = {(r["cell"], r["label"], r["T"], r["seed"]): r for r in recs}
-    for d in DELTAS:
+    for d in (DELTAS if a.law == "existing" else DELTAS_R9):
         cell = cell_of(d)
         for T in Q.TS:
             for lw in laws:
@@ -70,7 +72,8 @@ def main(argv=None):
                     b, ar = by[(cell, lw, T, s)], by[(cell, "rt", None, s)]
                     du.append(QM.U(b, T) - QM.U(ar, T)); dp.append(QM.P95(b, T) - QM.P95(ar, T))
                     g = b["gauges"]
-                    wt.append("%s / %s / %s / %s" % (QM.QN.fmt(g["onset_t"]), QM.QN.fmt(g["y_max"]), QM.QN.fmt(g["w_min_over_c"], "%.4f"), QM.QN.fmt(g["x_peak"], "%.3f")))
+                    wt.append("%s / %s / %s / %s / shed %s" % (QM.QN.fmt(g["onset_t"] if g.get("y1_t") is None else g["y1_t"]), QM.QN.fmt(g["y_max"]), QM.QN.fmt(g["w_min_over_c"], "%.4f"), QM.QN.fmt(g["x_peak"], "%.3f"),
+                                                            QM.QN.fmt(g["deq_expired"], "%d")))
                 w = "worse" if all(x < 0 for x in du) else "better" if all(x > 0 for x in du) else "mixed"
                 L.append("| %g | %g | %s | %s | %s | %s | %s |" % (d, T, lw, ", ".join("%+.4f" % x for x in du), w, ", ".join("%+.3f" % x for x in dp), "; ".join(wt)))
     L.append("\n(%s: %d runs, %.0f s wall at %d workers)\n" % (part, len(tasks), time.time() - t0, a.workers))

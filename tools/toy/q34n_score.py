@@ -65,7 +65,7 @@ def gauges(r, sm):
     xs = [x for x in (g.get("xraw_series") or []) if isinstance(x[1], (int, float)) and math.isfinite(x[1])]
     return dict(ov_frac=g.get("ov_frac"), tov_max=g.get("tov_max"), y_max=g.get("y_max"), onset_t=g.get("onset_t"), ov_t0=g.get("ov_t0"),
                 n_cap_lt_c=g.get("n_cap_lt_c"), w_min_over_c=g.get("w_min_over_c"), x_peak=max((x[1] for x in xs), default=None),
-                deq_expired=getattr(sm, "intake_expired_deq", None))
+                deq_expired=getattr(sm, "intake_expired_deq", None), y1_t=g.get("y1_t"))
 
 
 def run_one(arg):
