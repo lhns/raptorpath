@@ -4862,3 +4862,141 @@ So the engine guard scores the mean and never the p95. It is a mean of delay in 
 - It still does not tie the old design under U_N, for the reasons in 15.17.4a: the Kelly remainder and the evidence lag.
 - At T = 0.4 it costs 0.9 s of recovery, which the old laws did not pay.
 - **Still owed:** the R7′ = R9 rows of the cells whose registered build was B, B′ or B″ (15.17.6).
+
+### 15.18 After an independent review of R9: corrections, two derived horizons, and their registration (2026-12-01; derivation and registration, written before any run of seeds 70–72)
+
+#### 15.18.1 Corrections to §15.17 (accepted from the review; the registered text above is unchanged)
+
+1. **R9 does not stand as the candidate law.** It stands only as a toy candidate for the T = 2, high-δ drain.
+   - Its H has the provenance "a choice", which is not one of CLAUDE.md's four kinds.
+   - The premise given for it ("the backlog ends at the first of clearing or the rates changing") is doubtful. A change of the rates does not end a backlog, and x̂ > 1 prolongs it.
+2. **The low-δ gap comes from three choices together:** the harmonic horizon, band c⁺, and the Kelly test a ≥ c⁺/y.
+   - The least shedding δ is 0.695 for R9 against 0.067 for the derived bet (band a, horizon t_c, y ≥ 1) at T = 2.
+   - At T = 0.4 it is 0.843 against 0.120.
+3. **At T = 0.4, R9 regresses on every registered readout.** Delivered goes 0.9412 → 0.9384 and recovery 0 → 0.9 s; only ΔU_N improves.
+   - At 4.34 s it sheds 567 units about 100 ms old, inside the 0.4 s bar, that would have drained by 4.8 s.
+   - §7.4's literal score is flat across builds at T = 0.4.
+4. **"Removes most of the loss" holds only at T = 2 and δ ≥ 20.** The share of the loss removed is 44 / 82 / 88 % at δ = 2 / 20 / 50 at T = 2, and 0 / 11 / 17 % at T = 0.4.
+   - The first shed comes at δ 0.6–0.8 at T = 2, and at δ 6–10 at T = 0.4.
+5. **The remainder is not the Kelly fraction.** It is about 0.11 s and comes from the young evidence clock through the harmonic. The Kelly fixed point goes as δ^−½, while U_N's threshold is about constant.
+   - The link queue (ô of 53–77 ms after the sender's queue empties) is a part that no wait law reaches.
+6. **The evidence lag is D̂'s 10-round rule:** 0.166 s at T = 2 and 0.756 s at T = 0.4.
+   - Its constant 10 and the flow-limited flag enter the law through t_e, so they belong in its symbol table (added below).
+   - With a holding estimator (a windowed max), t_e would be the connection's age.
+7. **The ±2 % x̂ test bounded the law by its own elasticity, so it could not fail.** It is replaced by an absolute bound (15.18.2).
+   - R9's slope at x̂ → 1⁻ is unbounded: its elasticity is h_e/a.
+   - Bind gauges for (t_e − R)⁺ and for max(1, y) are added.
+8. **Identity and reporting.**
+   - `check_ident_r9.py` never ran R9. The review ran 18 trace-hash matches.
+   - Only 7 of the 8 STEP4 configurations ran as R9 changes; CLw-long at T = 0.4 did not diverge.
+   - STEP4's CL-long bands were a replication.
+   - The headline −88 → −7.7 used unmatched receivers. Matched (RH0), it is −90.2 → −10.8.
+   - "False readings are harmless under R9" is shown in one cell only.
+
+#### 15.18.2 Two derived horizons (formula first)
+
+**The bet.** At a dequeue with a backlog, drop the head (age a) or keep it.
+- **Keeping it** costs one service slot of delay to every unit sent while the backlog lasts. At constant λ̂ and μ̂ that is t_c = a·x̂/(1 − x̂) (infinite at x̂ ≥ 1).
+- **Dropping it** costs the unit: one share of throughput, plus, under the per-unit reading of §15.16.9, its delay charge moved from ln(a + ô) to ln T.
+- Unit for unit, as in §2 and §15.16.5:
+
+```text
+   gain  =  δ · ∫₀^{H*} P(rates persist ≥ t) · dt / d(t) ,   d(t) = ô + a·(1 − t/t_c)          loss  =  1  +  δ·ln( T/(a + ô) )
+```
+
+| symbol | provenance |
+|---|---|
+| δ, T | declared |
+| a, x̂ = λ̂/μ̂, ô, R | measured, as in §3.2 and §17.1 |
+| t_c = a·x̂/(1 − x̂)⁺ | derived: deterministic clearing at the measured rates |
+| h_e = (t_e − R)⁺ | measured. t_e is the time since D̂ was last +∞. D̂ is finite only after **10** consecutive flow-limited rounds with no pause longer than R (§3.2; Cardwell et al. 2016 for the 10). The 10 and the flow-limited flag enter through t_e |
+| P(persist ≥ t) = h_e/(h_e + t) | cited: Gott's scale-free forecast (§2), applied to the measured rates with elapsed age h_e |
+| the head term δ·ln(T/(a + ô)) | derived: §15.16.9, under U_N's per-unit charge, where a unit not delivered by T is charged T |
+
+**Two readings of the gain, each with its provenance.**
+- **MIN (the rates taken as persisting for their evidenced median):** gain = δ·min(h_e, t_c)·S(b), with S(b) = ln(1 + b/(x̄ô))/b the secant odds over band b. Division-free:
+
+```text
+   H_min  =  h_e·a·x̂ / max( a·x̂ ,  h_e·(1 − x̂)⁺ )
+```
+
+  - Provenance: Gott's median as the span the rates are evidenced for, which is the same step as §2's t_h = t_ov (Q24), capped by deterministic clearing.
+  - This is a reading of the forecast, not a new choice.
+- **SUM (the gain summed over Gott's survival), in closed form for band a:**
+
+```text
+   gain_sum  =  δ · h_e · [ ln(1 + t_c/h_e)  +  ln(1 + a/ô) ]  /  ( ô + a + a·h_e/t_c )
+```
+
+  - Provenance: the expectation of the gain under the cited forecast, with no median step.
+  - As h_e → ∞ it reduces to §15.16.5's δ·t_c·ln(1 + a/ô)/a; as h_e → 0 it goes to 0.
+  - **It diverges as ln(1/(1 − x̂)) as x̂ → 1⁻** and is +∞ at x̂ ≥ 1. That is §13.2's "the expectation under Gott is ill-posed", here met at the edge. So its join at x̂ = 1 stays a Q24-type decision.
+  - It is run only to measure it. Above 1 it sheds every head at once wherever h_e > 0 and T is finite.
+
+**The shed rule and the band.**
+- **Band a** (the head's own bet, the derived form): shed iff z = gain − δ·ln(T/(a + ô)) ≥ 1. Built as MIN-a and SUM-a.
+- **Band c⁺** (R7′'s band and Kelly cap): w = (c⁺/x̄)/max(1, δ·H_min·S(c⁺, x̄, ô)). Built as MIN-c.
+- **SUM with band c⁺ is not built.** At T = ∞ and x̂ ≥ 1 it is ∞/∞. Making it inert would need a rule for the order of the two limits, which no provenance supplies.
+
+**Checks** (`tools/toy/test_r10.py`).
+- **H_min = min(h_e, t_c)** on a grid.
+- **Inert at T = ∞**, for 20 000 random inputs and every form. Trace for trace, each form, R9 included, equals R7′ at T = ∞ in CL-long (60 000 units). For SUM-a at T = ∞ and x̂ ≥ 1 the bet is ∞ − ∞. The code reads it as no shed, because NaN compares false; that is stated here as the join problem, not claimed as inertness by derivation.
+- **No term without evidence.**
+- **Absolute continuity bound at x̂ → 1 (MIN forms).** For x̂ within (h_e/(h_e + a), 1) the min horizon is h_e, so |y(1 − ε) − y(1)| ≤ 10⁻¹² and |y(1 + ε) − y(1)| ≤ ε·|y(1)|, at ε = 10⁻³, 10⁻⁶ and 10⁻⁹. The slope is bounded at the edge, unlike R9's.
+  - Below that range H_min follows t_c, with x̂-elasticity 1/(1 − x̂). That is the μ̂ sensitivity of every drain term.
+- **SUM's log divergence** at x̂ → 1⁻, checked against δ·h_e·ln(1000)/(ô + a).
+- **MIN-c's cap is non-increasing in age.**
+- **Band a's decision is not monotone in age where h_e binds.** h_e·S(a) falls with a while the head term rises, so a younger head can pass where an older one fails. The code tests only the head (FIFO), so the oldest still goes first, but the decision is not a single age threshold. This is reported as a property of the derived form.
+- **Linear in δ** for every form.
+- **No path count is read.**
+
+#### 15.18.3 Registration
+
+**Cells.**
+- **The drain sweep:** CL-long's drain at δ ∈ {0.02, 0.05, 0.1, 0.2, 0.5, 2, 20, 50}, T = 2 and T = 0.4.
+- **OVD (new):** CL-long's link and outage, but the hand-over rate rises from 10 000/s to 13 000/s at 4.5 s (above the link's 12 500/s), to 20 s, at δ = 0.05 and 50, T = 2 and T = 0.4.
+  - At T = 2 the overload starts in mid-drain, after about 0.8 s of rate evidence. At T = 0.4 it starts as the short drain ends.
+  - This is the cell where R9's change above 1 (t_e for t_ov) can act.
+- **Builds:** R7′, R9, MIN-c, MIN-a and SUM-a. The baseline is the no-queue arm, with receivers matched as RH0 (RH, H = 0, on both sides).
+- **T = ∞ inertness** is the trace test in 15.18.2, not sweep rows.
+- **Seeds 70, 71, 72** (unused). In all: 10 cells × 11 rows × 3 seeds = 330 runs, by `tools/toy/q34v_score.py` in `toyneg:py311`.
+
+**Readouts, every row.**
+- The registered outage readouts: whole-run delivered, on time within 0.4 s, recovery. In OVD the recovery readout assumes a constant hand-over rate, so it is reported but not read.
+- ΔU_N against the arm.
+- **§7.4's literal score:** ΔU = ln(g/g_CTL) − δ·ln(lat_p95/lat_p95,CTL), with g the delivered share and the p95 over delivered units.
+- The p95 form with losses charged at T.
+- Witness: dequeue expiries, the onset (drain or overload) with y_max, and the bind counts of (t_e − R)⁺ and of max(1, y).
+
+**Predictions.**
+- **Least δ at which each form sheds in the drain** (fluid model of §15.15.4 with the measured evidence lag 0.166 s at T = 2 and 0.756 s at T = 0.4; x̂ 0.83–0.95):
+
+| form | T = 2 | T = 0.4 |
+|---|---|---|
+| R9 | 0.6–0.8 (as measured) | 6–10 (as measured) |
+| MIN-c | 0.43 | 1.9 |
+| MIN-a | 0.034–0.093 | 0.18–0.38 |
+| SUM-a | 0.055–0.155 | 0.22–0.67 |
+
+- **Words per drain row:**
+  - "identical to R7′" (every readout equal) below each form's range;
+  - "sheds" (dequeue expiries above R7′'s) above it;
+  - unregistered inside it.
+- **Where a form sheds:**
+  - ΔU_N is above R7′'s;
+  - at T = 2, delivered is below R7′'s and on time above it;
+  - at T = 0.4, recovery is ≥ R7′'s (0).
+- **Band a against R9, where both shed:** MIN-a and SUM-a read ΔU_N at least as high as R9's at δ ≥ 20.
+  - Band [−12, 0] at δ = 50, T = 2. Per head, MIN-a stops shedding near a ≈ 55 ms at δ = 50, because the head term charges a dropped unit ln T.
+- **§7.4 literal score:**
+  - at T = 0.4: within ±10 % of R7′'s value for every form that does not shed, and within ±25 % for those that do (flat, per the review);
+  - at T = 2: higher than R7′'s wherever a form sheds. Sign against the arm not predicted.
+- **OVD:**
+  - **R9 and MIN-c** shed earlier in the overload than R7′ (their h_e counts from the drain's rate evidence, not from x̂ crossing 1). They have lower delivered and lower on-time lateness than R7′ at δ = 50; at δ = 0.05 the difference is within 0.01 of delivered.
+  - **MIN-a** sheds above 1 once h_e·S(a) exceeds the head term plus 1/δ: at δ = 50 at once, at δ = 0.05 after h_e of several seconds.
+  - **SUM-a** sheds every head but the newest from the first overload dequeue with h_e > 0, at both δ. Its delivered is the lowest of all builds, at δ = 0.05 by more than 0.05.
+- **Falsifiers:**
+  - a form identical to R7′ above its range, or shedding below it;
+  - a shedding form with ΔU_N below R7′'s;
+  - SUM-a not shedding at overload onset in OVD;
+  - the T = ∞ trace test failing.

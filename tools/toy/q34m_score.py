@@ -63,6 +63,7 @@ def run_one(arg):
                delivered=float((dl >= 0).sum()) / N, on_time=float((d <= 0.4 + 1e-9).sum()) / N, recovery=r.get("recovery_time"),
                un={str(t): QN.u_n(h, dl, N, t, 1.0) for t in TS},
                p95={str(t): float(np.percentile(np.minimum(full, t), 95)) for t in TS},
+               p95_del=float(np.percentile(d[np.isfinite(d)], 95)), n_del=int(np.isfinite(d).sum()),       # 15.18: section 7.4's literal form reads these
                lost={str(t): float((~(full <= t)).mean()) for t in TS},
                steady={w: {str(t): float(np.log(np.minimum(d[(h >= lo) & (h < hi)], t)).mean()) for t in TS} for w, (lo, hi) in QN.STEADY.items()},
                gauges=QN.gauges(r, sm))

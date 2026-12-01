@@ -16,6 +16,10 @@ for cell, n in (("CL-long", 60000), ("OV-long", 40000)):
             cfg = dataclasses.replace(R8.bjob(cell, ("lt", T, 0.0), law, 1).builder(0), n_total=n)
             a, b = tr(OLD, cfg), tr(NEW, cfg); bad += a != b
             print(cell, T, law, "same" if a == b else "DIFF", flush=True)
+        cfg = dataclasses.replace(R8.bjob(cell, ("lt", T, 0.0), "R7'", 1, dict(wait_limit_form="rev9"), "R9").builder(0), n_total=n)
+        if hasattr(OLD, "wait_limit_w9"):          # R9 itself, against an earlier toy2 that has it (15.18.1 item 8)
+            a, b = tr(OLD, cfg), tr(NEW, cfg); bad += a != b
+            print(cell, T, "R9", "same" if a == b else "DIFF", flush=True)
     for rt in (R8.rt_rows(cell) if cell in R8.DELTA else []):
         cfg = dataclasses.replace(rt.builder(0), n_total=n); a, b = tr(OLD, cfg), tr(NEW, cfg); bad += a != b
         print(cell, rt.design, "same" if a == b else "DIFF", flush=True)
