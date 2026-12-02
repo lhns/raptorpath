@@ -194,6 +194,7 @@ An arm **leaves the queue** when r(X) ≤ 0.3 or W₉₅(X) is not below W₉₅
 
 - **Why.** The F W 320 cell is VOID (above). It is one of the deciding cells in the registered scorer's list (W 256, 288, 320, 384, 2048), so a deciding cell has n = 0 < 6, and §2.6 reads **UNSCOREABLE: nothing is decided.**
 - **The printed line is not the verdict.** `reg.out` prints "DECISION: LAW CHANGE NEEDED" because the scorer did not apply the void.
+- **Superseded (after round 1):** `score.py` now applies the §2.4 void (a VOID cell leaves the arm's map and counts n = 0). Re-run on the same rows it prints "a deciding cell has n < 6 -> UNSCOREABLE" and P1 UNSCORED (`reg-voidfix.out`). `reg.out` is kept as the registered scorer's original output; its DECISION line is superseded by UNSCOREABLE.
 - **That line would not have decided anything either.** It fired through the "leaves" branch (no arm's W₉₅ lies below M's), and that comparison has no power here:
   - M's and F's bootstrap intervals on W₉₅ run to −∞ (M: −∞ to 341.7; F: −∞ to 371.9), and M reads gp/ctl 1.023 at W 448.
   - The goodput control is a per-arm median of 7 or 8 rows at W 2048. M's includes two slow rows (seeds 101 and 105: 80.8 and 82.9 Mbit/s), so it reads 103.6 against MW's 106.8.

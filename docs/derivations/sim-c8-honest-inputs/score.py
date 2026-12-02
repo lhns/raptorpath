@@ -33,15 +33,17 @@ def boot2(A, Bm, fn, seed=7):
     """90 % interval of fn(resampled A, resampled Bm) over NB independent resamples."""
     rnd = random.Random(seed)
     xs = sorted(fn(resample(A, rnd), resample(Bm, rnd)) for _ in range(NB))
+    if any(x != x for x in xs):
+        return float("nan"), float("nan")
     return xs[int(0.05 * NB)], xs[int(0.95 * NB) - 1]
 
 
 def q0(A, w=320):
-    return med(A[w], "s", 0) - 16.0
+    return med(A[w], "s", 0) - 16.0 if A.get(w) else float("nan")    # nan: the cell is VOID or empty
 
 
 def share(A, w=320):
-    return med(A[w], "share")
+    return med(A[w], "share") if A.get(w) else float("nan")
 
 
 def main():
@@ -54,6 +56,7 @@ def main():
         print("missing arms:", missing)
     # --- witnesses
     void = set()
+    void_cells = set()       # (arm, W) cells voided by the static-store witness (§2.4); added after round 1
     print("-- witnesses")
     for a in need:
         A = arms.get(a, {})
@@ -67,8 +70,9 @@ def main():
         print(f"     seam {'on' if a.endswith('W') else 'off'} witness: {'PASS' if ok else 'FAIL'}")
         if not ok:
             void.add(a)
-        capok = all(r["capw"] >= 0.95 for w, v in A.items() if w != "dyn" and w <= 448 for r in v)
-        print(f"     static store C = W on >= 95 % of LATE ticks (W <= 448): {'PASS' if capok else 'FAIL'}")
+        bad = sorted(w for w, v in A.items() if w != "dyn" and w <= 448 and any(r["capw"] < 0.95 for r in v))
+        print(f"     static store C = W on >= 95 % of LATE ticks (W <= 448): {'PASS' if not bad else 'FAIL at W ' + str(bad) + ' -> those cells VOID (§2.4)'}")
+        void_cells.update((a, w) for w in bad)
         live = {w: min(r["slow_s"] for r in v) for w, v in A.items() if w != "dyn" and w >= 320}
         print(f"     slow leg live (min share of LATE seconds with a leg-1 placement), W >= 320: {live}")
         print(f"     MAX_CWND bind share of scw, leg 0 / leg 1, median per W: " + "; ".join(
@@ -84,7 +88,13 @@ def main():
         print(f"  count-fix witness {a}: {'PASS' if ok else 'FAIL -> VOID'}")
         if not ok:
             void.add(a)
+    # §2.4 applied (round-1 omission, fixed after its results): a VOID cell leaves the arm's map and counts n = 0
+    for a, w in sorted(void_cells, key=str):
+        print(f"  VOID cell {a} W{w} (static-store witness): excluded; n = 0")
+        arms[a][w] = []
     unsc = [f"{a} W{w} n={len(v)}" for a in need for w, v in arms.get(a, {}).items() if len(v) < 6]
+    for a in need:
+        arms[a] = {w: v for w, v in arms.get(a, {}).items() if v}
     print("  cells with n < 6 (UNSCOREABLE cells):", unsc or "none")
     # --- per-arm band points
     print("-- W95 per arm (median-based; bootstrap 90 %)")
@@ -95,13 +105,15 @@ def main():
         A = arms[a]
         W[a] = w95(A)
         lo, hi_ = hi.boot({w: v for w, v in A.items() if w != "dyn"}, lambda rs: hi.band(rs, 0.95))
-        print(f"  {a}: W95 = {W[a]:.1f} ({lo:.1f}-{hi_:.1f});  S(320) = {share(A):.4f};  q0(320) = s0 - 16 ms = {q0(A):.1f} ms;  s1(320) = {med(A[320], 's', 1):.1f} ms")
+        print(f"  {a}: W95 = {W[a]:.1f} ({lo:.1f}-{hi_:.1f});  S(320) = {share(A):.4f};  q0(320) = s0 - 16 ms = {q0(A):.1f} ms;  s1(320) = {(med(A[320], 's', 1) if A.get(320) else float('nan')):.1f} ms")
     M = arms["M"]
     # --- predictions
     print("-- predictions")
     lo, hi_ = boot2(arms["F"], M, lambda a, m: share(a) / share(m))
     rat = share(arms["F"]) / share(M)
     p1 = "REFUTED (below)" if hi_ < 1.16 else "REFUTED (above)" if lo > 3.70 else ("HOLDS" if 1.16 <= rat <= 3.70 else "NOT REFUTED, median outside the band")
+    if rat != rat:
+        p1 = "UNSCORED (a P1 cell is VOID or empty)"
     print(f"  P1: S(F,320)/S(M,320) = {rat:.3f} (boot 90 % {lo:.3f}-{hi_:.3f}); band 1.16-3.70 -> {p1}; absolute S(F,320) = {share(arms['F']):.4f} vs 0.089-0.285 (reported)")
     for name, a, target in (("P2", "MW", 306.0), ("P3", "FW", 263.0)):
         ab = abs(W[a] - target) <= 0.10 * target
@@ -131,7 +143,7 @@ def main():
               f"(a) {a_ok} (b) {b_ok} (c) {c_ok} -> {v}{' [W95 off the grid]' if off else ''}")
     if void & {"F", "FW"}:
         print("  F or FW VOID -> NEEDS-MORE-fix-witness")
-    elif any(len(v) < 6 for a in need for w, v in arms[a].items() if w in (256, 288, 320, 384, 2048)):
+    elif any(len(arms[a].get(w, [])) < 6 for a in need for w in (256, 288, 320, 384, 2048)):
         print("  a deciding cell has n < 6 -> UNSCOREABLE")
     elif verdict["FW"][1] and verdict["FW"][0] != "REMOVES":
         print("  FW's W95 off the grid -> NEEDS-MORE-grid-or-power")
