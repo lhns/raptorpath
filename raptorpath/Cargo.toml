@@ -149,3 +149,7 @@ required-features = ["sim", "test-seams"]
 [[test]]
 name = "sim_gate_identity"
 required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_gate_tracedump"
+required-features = ["sim", "test-seams"]
