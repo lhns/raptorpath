@@ -102,7 +102,7 @@ for _s in "${P69NEED[@]}"; do
     fail_all "ABORT-SEAT plan $PLAN rehearsal: $_pre is refused (the rehearsal BUILDS every seat from its pinned tree and records the shas; a launch installs them); NOTHING WAS RUN"
   fi
   if { [ "$REHEARSE" != 1 ] || [ "$P69C" = 1 ]; } && [ "${P69PRE[$_s]}" != 1 ]; then
-    fail_all "ABORT-BUILD plan $PLAN never builds (the plan-69 rehearsal built and saved $_s): $_pre and LD_BIN_SHA_$_s are required; NOTHING WAS RUN"
+    fail_all "ABORT-BUILD plan $PLAN launches never build (the rehearsal built and saved $_s; a plan-69c rehearsal installs them too): $_pre and LD_BIN_SHA_$_s are required; NOTHING WAS RUN"
   fi
   _penv="$(python3 ./plan69.py pin "$_s")"
   _pv="${!_penv:-}"
