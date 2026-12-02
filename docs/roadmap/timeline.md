@@ -223,7 +223,7 @@ gantt
     bbr_rs host gate :cc_s48_host_gate, 2026-11-10, 2026-11-11
     Our own BBR against the default :cc_bbrrs_r1, 2026-11-10, 2026-11-12
     Owner call - continue bbr_rs :cc_user_continue_bbrrs, 2026-11-12, 2026-11-12
-    Our own BBR - second round fixes :active, cc_bbrrs_r2, 2026-11-12, 2026-12-02
+    Our own BBR - second round fixes :cc_bbrrs_r2, 2026-11-12, 2026-12-02
     Can our controller set the pace :active, cc_pacing_audit, 2026-11-12, 2026-12-02
     Owner call - vendored pacing seam :cc_user_pacing_s3, 2026-11-12, 2026-11-12
     Pacing hook in our library copy :active, cc_pacing_seam, 2026-11-12, 2026-12-02
@@ -259,7 +259,7 @@ gantt
     Lag tail timer hand-off :perf_s33_timer, 2026-11-01, 2026-11-01
     Receiver follow-ups :perf_receiver_followups, 2026-11-01, 2026-11-02
     bbr_rs per-packet cost bench :perf_bbrrs_ns_cost, 2026-11-10, 2026-11-12
-    Cheaper bookkeeping in our BBR :active, perf_bbrrs_ring_fix, 2026-11-13, 2026-12-02
+    Cheaper bookkeeping in our BBR :perf_bbrrs_ring_fix, 2026-11-13, 2026-12-02
     Path liveness split from capacity :perf_liveness_split, 2026-07-03, 2026-07-03
     Per-ACK RTT minimum rescan removed :perf_rtt_rescan, 2026-07-07, 2026-07-07
     Inner-TCP geometry hypothesis :perf_native_geometry, 2026-07-04, 2026-07-04
@@ -381,7 +381,7 @@ gantt
     The interactive simulator on the three-… :active, model_viz_three_knobs, 2026-11-24, 2026-12-02
     The ordering hold H_o(δ) for design U :model_ordering_hold, 2026-11-21, 2026-12-02
     How long the floor pass waits :model_floor_hold, 2026-11-21, 2026-12-02
-    Scored test of the hand-off gate :active, model_vm_handoff_gate_guard, 2026-12-01, 2026-12-02
+    Scored test of the hand-off gate :model_vm_handoff_gate_guard, 2026-12-01, 2026-12-02
     section obs - observability
     Runtime status endpoint :obs_status_endpoint, 2026-03-12, 2026-03-12
     Gate-setting liveness echo :obs_gates_echo, 2026-08-09, 2026-08-09

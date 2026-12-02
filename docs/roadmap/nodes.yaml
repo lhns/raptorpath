@@ -4367,11 +4367,12 @@ nodes:
   title: 'Our own BBR: second round fixes'
   track: cc
   kind: mechanism
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
   - branch bbrrs-r2
   - branch bbrrs-r3
+  - merge of gate-step2 into main 2026-12-02 (default-off behind RWM_QUIC_CC=bbr_rs)
   verdict_quote: ''
   headline: ''
   depends_on:
@@ -4380,12 +4381,12 @@ nodes:
   qualified_by: []
   lane: host-cargo
   start: '2026-11-12'
-  end: ''
+  end: 2026-12-02
   folded: []
   overview: true
   plain: Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs.
   waiting_on: the per-packet cost fix, then the bbr_rs round-2 session
-  notes: 'Start set to the owner call (2026-11-12); the branches carry 2026-11-10 commits from the bbr48 ancestry. bbrrs-r2 folded into its rebased successor bbrrs-r3 (2026-11-13): one-round δ-free ProbeRtt, cc_sim quinn-dump. Ratchet prediction failed (nm.txt c34d4431). Was titled ''bbr_rs round 2 fixes''. Branches bbrrs-r2, bbrrs-r3 archived 2026-11-27 as tags archive/<name> (work kept). 2026-12-01: the round-2 code now sits inside branch handoff-gate (74651de2 ring, d999d028 ns gate, 0dbb8267 ProbeRtt, c407bd99 window law, d3697f66 app-limited fix). Done when it is on main behind its arm: plan 69 stage G2 (both arms off against main) decides that default-off merge.'
+  notes: 'Start set to the owner call (2026-11-12); the branches carry 2026-11-10 commits from the bbr48 ancestry. bbrrs-r2 folded into its rebased successor bbrrs-r3 (2026-11-13): one-round δ-free ProbeRtt, cc_sim quinn-dump. Ratchet prediction failed (nm.txt c34d4431). Was titled ''bbr_rs round 2 fixes''. Branches bbrrs-r2, bbrrs-r3 archived 2026-11-27 as tags archive/<name> (work kept). 2026-12-01: the round-2 code now sits inside branch handoff-gate (74651de2 ring, d999d028 ns gate, 0dbb8267 ProbeRtt, c407bd99 window law, d3697f66 app-limited fix). Done when it is on main behind its arm: plan 69 stage G2 (both arms off against main) decides that default-off merge. 2026-12-02: Closed 2026-12-02: round-2 bbr_rs (ring, ns gate, ProbeRtt, window law, app-limited fix) is on main behind its arm, by plan 69''s G2 rule.'
 - id: cc-pacing-audit
   title: Can our controller set the pace
   track: cc
@@ -7246,11 +7247,13 @@ nodes:
   title: Cheaper bookkeeping in our BBR
   track: perf
   kind: mechanism
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
   - plan W3.6e
   - branch bbrrs-r4 (fa9947dd)
+  - docs/l1-raw/bench69 (VM release bench, ratio 1.59 against limit 2)
+  - merge of gate-step2 into main 2026-12-02
   verdict_quote: ''
   headline: ''
   depends_on:
@@ -7259,11 +7262,11 @@ nodes:
   qualified_by: []
   lane: host-cargo
   start: '2026-11-13'
-  end: ''
+  end: 2026-12-02
   folded: []
   overview: false
   plain: Cutting the per-packet bookkeeping cost of our own BBR controller to at most twice that of the standard one.
-  notes: 'Built on branch bbrrs-r4 (fa9947dd): the send-record map is a fixed-bound ring; the ns gate (db2cb4f4) went red at baseline (7.72x) and green after the fix (net ratio 7.7x -> 1.3-1.7x). Kept in-progress, not done, because it merges with the round-2 session. Done when: the send-record map is a fixed ring (or sampled) and a red-first ns gate holds bbr_rs at <= 2x quinn BBR per packet on the VM release bench. Was titled ''bbr_rs send-record ring fix''. 2026-12-01: the VM release per-packet bench is registered to run unconditionally after plan 69b''s last row (reg-handoff-gate 17.5). 2026-12-01 VM release bench (docs/l1-raw/bench69, tree gate-step2 0522c480, after plan 69b, VM lock held): bbr_rs 166.52 against quinn 104.73 ns per sent packet net of the driver, ratio 1.59, limit 2.00: PASS (round 1 read 4.9x). The done criterion''s bench is met; the node closes when the ring reaches main with the gate-step2 default-off merge.'
+  notes: 'Built on branch bbrrs-r4 (fa9947dd): the send-record map is a fixed-bound ring; the ns gate (db2cb4f4) went red at baseline (7.72x) and green after the fix (net ratio 7.7x -> 1.3-1.7x). Kept in-progress, not done, because it merges with the round-2 session. Done when: the send-record map is a fixed ring (or sampled) and a red-first ns gate holds bbr_rs at <= 2x quinn BBR per packet on the VM release bench. Was titled ''bbr_rs send-record ring fix''. 2026-12-01: the VM release per-packet bench is registered to run unconditionally after plan 69b''s last row (reg-handoff-gate 17.5). 2026-12-01 VM release bench (docs/l1-raw/bench69, tree gate-step2 0522c480, after plan 69b, VM lock held): bbr_rs 166.52 against quinn 104.73 ns per sent packet net of the driver, ratio 1.59, limit 2.00: PASS (round 1 read 4.9x). The done criterion''s bench is met; the node closes when the ring reaches main with the gate-step2 default-off merge. 2026-12-02: Closed 2026-12-02: the ring is on main and the VM bench holds bbr_rs at 1.59x quinn BBR per packet.'
   waiting_on: the bbr_rs round-2 session on the VM
 - id: meas-adversarial-cells-build
   title: 'Adversarial cells: build and validate'
@@ -7501,7 +7504,7 @@ nodes:
   title: Harder network conditions measured
   track: meas
   kind: research
-  state: blocked
+  state: next
   outcome: unrated
   evidence:
   - plan W5.3, W2.3
@@ -7786,7 +7789,7 @@ nodes:
   title: Scored test of our BBR without the gate
   track: cc
   kind: research
-  state: blocked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -8193,7 +8196,7 @@ nodes:
   title: Honest link-rate and delay measurements
   track: store
   kind: law
-  state: blocked
+  state: next
   outcome: unrated
   evidence:
   - law ledger rows E04, E03
@@ -10295,10 +10298,12 @@ nodes:
   title: Our BBR forgets the link rate when the sender idles
   track: cc
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
   - docs/derivations/reg-handoff-gate.md section 12 (branch sender-queue-law ff0cd203)
+  - reg-handoff-gate section 15 (plan 68u, prediction 1 held)
+  - merge of gate-step2 into main 2026-12-02 (d3697f66 behind RWM_QUIC_CC=bbr_rs)
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -10306,11 +10311,11 @@ nodes:
   qualified_by: []
   lane: host-cargo
   start: '2026-11-27'
-  end: ''
+  end: 2026-12-02
   folded: []
   overview: false
   plain: 'When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path.'
-  notes: 'Found in plan 68s (bursty Realtime, row GBU r1, 0.8 s stall) by reg-handoff-gate section 12: bbr_rs honours an app-limited flag (bbr_rs.rs:370-373) but quinn-proto 0.11.14 supplies one connection-level bit at ACK time (connection/mod.rs:940), not per packet at send time as BBR specifies; on_sent records no app-limited state (bbr_rs.rs:292-313), so unflagged ACKs mid-burst shrink b-hat, and the first unflagged sample after 10 rounds replaces the max (:125). The Startup exit has a second clause on the same bit (:953-955). R4 (bbr_rs without the gate) shows the same falls. Blocks making bbr_rs the default with or without the gate. Fix proposed: per-packet marking in RsBandwidthEstimation with two red-first tests. 2026-11-30 plan 68u: per-packet app-limited marking (d3697f66) fixes the bandwidth-estimate collapse off Bulk (prediction 1 held); ready to merge with the hand-off gate''s guard, its frame-phase delay gain shown on W2 only.'
+  notes: 'Found in plan 68s (bursty Realtime, row GBU r1, 0.8 s stall) by reg-handoff-gate section 12: bbr_rs honours an app-limited flag (bbr_rs.rs:370-373) but quinn-proto 0.11.14 supplies one connection-level bit at ACK time (connection/mod.rs:940), not per packet at send time as BBR specifies; on_sent records no app-limited state (bbr_rs.rs:292-313), so unflagged ACKs mid-burst shrink b-hat, and the first unflagged sample after 10 rounds replaces the max (:125). The Startup exit has a second clause on the same bit (:953-955). R4 (bbr_rs without the gate) shows the same falls. Blocks making bbr_rs the default with or without the gate. Fix proposed: per-packet marking in RsBandwidthEstimation with two red-first tests. 2026-11-30 plan 68u: per-packet app-limited marking (d3697f66) fixes the bandwidth-estimate collapse off Bulk (prediction 1 held); ready to merge with the hand-off gate''s guard, its frame-phase delay gain shown on W2 only. 2026-12-02: Closed 2026-12-02: per-packet app-limited marking fixes the bandwidth-estimate collapse off Bulk (68u) and is on main with bbr_rs.'
 - id: perf-handoff-gate-cpu
   title: Gate costs CPU through a timer
   track: perf
@@ -11197,9 +11202,11 @@ nodes:
   title: Scored test of the hand-off gate
   track: model
   kind: research
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/derivations/reg-handoff-gate.md section 17 (registration) and section 18 (result, branch result69)
+  - plan 69a/69b run copies; host re-score with harness69 1c225470
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -11209,11 +11216,11 @@ nodes:
   queue_order: 3
   order_reason: 'Third: the guard scores CPU, so it waits for plan 68v, and it needs the fixed controller from plan 68u.'
   start: '2026-12-01'
-  end: ''
+  end: 2026-12-02
   folded: []
   overview: false
   plain: 'The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured.'
-  notes: 'Done when: the guard v2 session gate against main is scored and PASS or FAIL is reported (model-sender-queue-law plan, registered in reg-handoff-gate.md). Runs after plans 68u and 68v. 2026-11-30 owed before the W cells score bursts: frame-phase readouts (delay quantiles and beta_max at t >= 10 s), since plan 68u showed the whole-run tail is the lead-in; the burst witness (refusals per frame >= 0.5) was not met on the fixed controller (0.043). From plan 68v: the Bulk CPU cost is cross-session (+15 % / +21 % against 68t, +8.4 % / +6.5 % within plan 68), so the scored test needs a no-gate arm in the same session to price it. 2026-12-01: registered as plan 69 (reg-handoff-gate section 17, sender-queue-law): 69a scored (plan 41d, main against bbr_rs plus the gate), 69b reported (in-session price against bbr_rs alone, Auto, Realtime, low-rate, paced; the paced seat is main plus the perf pacer, never merges). Predicted FAIL through c2 client CPU per GB (P(PASS) <= 0.05). Building: the candidate tree gate-step2, the harness harness69, the pacer seat perf-knobs. 2026-12-01: harness branch harness69 269674bd (two independent reviews; a stop is a label, reg 17.4; stub run 1647 ok on Linux). Seats on the VM: BASE 3906ac6f, CAND 0522c480, BASE-P 5bb8c147. Rehearsal launched 10:28Z (builds all three seats, smokes every stage); then 69a (+3 h), 69b (+4 h). 2026-12-01 ordering hazard found by two ledger groups independently (F, K): the gate drains quinn''s queue, so Copa''s delay estimate falls and its window clamp and the store pin release onto over-read inputs; the gate ships with the store at N x P or after the store fix. 2026-12-01 plan 69a RAN 17:44-19:36Z (96 + 96 rows, no stop, no void, host re-score with harness69 1c225470 agrees exactly with the VM). G1 (bbr_rs + gate against main): FAIL, p = 0.0009, as predicted; clauses at the permutation floor (p = 0.0001): c2 cpu_cli +8.1 % (the predicted route), c2 cpu_srv +7.2 %, c8 cpu_cli +8.7 %, c1s cpu_cli +3.4 %, and c2 goodput -0.52 %; in-order delay c2 -87 %, c8 -97 %; c8 goodput +8.1 %, c1s +7.5 % (above its band, so the registered CPU-for-delay route''s proviso is not met). G2 (both arms off against main): PASS, p = 0.073 (predicted P(PASS) about 0.9), closest clause c2 cpu_cli +2.6 % (p 0.0045). The default-off merge still waits on 69b''s Z rows in A and RT, green CI and a binid line. Plan 69b launched 20:17Z. 2026-12-02 plan 69b RAN 20:17-22:15Z (132 rows, no stop or void; host report agrees exactly). Independent review of 69a + 69b (scratchpad rev69, own parser and rank-minp): every number reproduces. Corrections: G1''s FAIL is NOT CPU-only (the non-CPU family alone p = 0.0007, carried by c2 goodput -0.52 %), so 17.5''s CPU-for-delay proviso fails at its premise; the gate also costs 2.8 % goodput at Realtime (RT G/B 0.972). G2 passes on the 22 clauses, but the CPU family alone reads p = 0.026 (all 8 CPU medians +0.4 to +2.8 %), and at Realtime the arms-off build costs +8 % client / +14 % server CPU under the diagnostics (post-hoc, outside the registered set): plausibly instrument cost; a Realtime trace-identity check (diagnostics on and off) runs before the merge. Stage L: the gate was inert (beta never below 1); one row read B max 5 against the limit of 4. 17.5 licenses the default-off merge of gate-step2 (Z''s A and RT rows inside every tolerance; CI green on 0522c480; paper 6.8 on main). Section 18 and the ledger are being written (branch result69).'
+  notes: 'Done when: the guard v2 session gate against main is scored and PASS or FAIL is reported (model-sender-queue-law plan, registered in reg-handoff-gate.md). Runs after plans 68u and 68v. 2026-11-30 owed before the W cells score bursts: frame-phase readouts (delay quantiles and beta_max at t >= 10 s), since plan 68u showed the whole-run tail is the lead-in; the burst witness (refusals per frame >= 0.5) was not met on the fixed controller (0.043). From plan 68v: the Bulk CPU cost is cross-session (+15 % / +21 % against 68t, +8.4 % / +6.5 % within plan 68), so the scored test needs a no-gate arm in the same session to price it. 2026-12-01: registered as plan 69 (reg-handoff-gate section 17, sender-queue-law): 69a scored (plan 41d, main against bbr_rs plus the gate), 69b reported (in-session price against bbr_rs alone, Auto, Realtime, low-rate, paced; the paced seat is main plus the perf pacer, never merges). Predicted FAIL through c2 client CPU per GB (P(PASS) <= 0.05). Building: the candidate tree gate-step2, the harness harness69, the pacer seat perf-knobs. 2026-12-01: harness branch harness69 269674bd (two independent reviews; a stop is a label, reg 17.4; stub run 1647 ok on Linux). Seats on the VM: BASE 3906ac6f, CAND 0522c480, BASE-P 5bb8c147. Rehearsal launched 10:28Z (builds all three seats, smokes every stage); then 69a (+3 h), 69b (+4 h). 2026-12-01 ordering hazard found by two ledger groups independently (F, K): the gate drains quinn''s queue, so Copa''s delay estimate falls and its window clamp and the store pin release onto over-read inputs; the gate ships with the store at N x P or after the store fix. 2026-12-01 plan 69a RAN 17:44-19:36Z (96 + 96 rows, no stop, no void, host re-score with harness69 1c225470 agrees exactly with the VM). G1 (bbr_rs + gate against main): FAIL, p = 0.0009, as predicted; clauses at the permutation floor (p = 0.0001): c2 cpu_cli +8.1 % (the predicted route), c2 cpu_srv +7.2 %, c8 cpu_cli +8.7 %, c1s cpu_cli +3.4 %, and c2 goodput -0.52 %; in-order delay c2 -87 %, c8 -97 %; c8 goodput +8.1 %, c1s +7.5 % (above its band, so the registered CPU-for-delay route''s proviso is not met). G2 (both arms off against main): PASS, p = 0.073 (predicted P(PASS) about 0.9), closest clause c2 cpu_cli +2.6 % (p 0.0045). The default-off merge still waits on 69b''s Z rows in A and RT, green CI and a binid line. Plan 69b launched 20:17Z. 2026-12-02 plan 69b RAN 20:17-22:15Z (132 rows, no stop or void; host report agrees exactly). Independent review of 69a + 69b (scratchpad rev69, own parser and rank-minp): every number reproduces. Corrections: G1''s FAIL is NOT CPU-only (the non-CPU family alone p = 0.0007, carried by c2 goodput -0.52 %), so 17.5''s CPU-for-delay proviso fails at its premise; the gate also costs 2.8 % goodput at Realtime (RT G/B 0.972). G2 passes on the 22 clauses, but the CPU family alone reads p = 0.026 (all 8 CPU medians +0.4 to +2.8 %), and at Realtime the arms-off build costs +8 % client / +14 % server CPU under the diagnostics (post-hoc, outside the registered set): plausibly instrument cost; a Realtime trace-identity check (diagnostics on and off) runs before the merge. Stage L: the gate was inert (beta never below 1); one row read B max 5 against the limit of 4. 17.5 licenses the default-off merge of gate-step2 (Z''s A and RT rows inside every tolerance; CI green on 0522c480; paper 6.8 on main). Section 18 and the ledger are being written (branch result69). 2026-12-02: Closed 2026-12-02: plan 69 ran (69a 17:44-19:36Z, 69b 20:17-22:15Z, 324 rows, no stop or void). G1 FAIL p 0.0009 (CPU and c2 goodput: goes to the owner as a plain FAIL); G2 PASS p 0.0728 licensed the default-off merge of gate-step2, done after a Realtime trace-identity check (28/28 identical with diagnostics on and off).'
 
 - id: place-vm-below-floor-gauge
   title: Per-path below-floor gauge session

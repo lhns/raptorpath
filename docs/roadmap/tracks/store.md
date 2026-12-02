@@ -75,7 +75,7 @@ flowchart TB
     store_count_rule["✔ Fixed delay-sample<br/>count: none stable"]
     store_defect_b0p_brake>"✔ Start-up sample<br/>skews the in-flight<br/>limit"]
     store_sampler_design[/"○ How the in-flight<br/>limit samples delay"/]
-    store_fix_maxbw_minrtt[/"⛔ Honest link-rate and<br/>delay measurements"/]
+    store_fix_maxbw_minrtt[/"○ Honest link-rate and<br/>delay measurements"/]
     store_engine_form_impl[/"⛔ In-flight limit<br/>rebuilt on measured<br/>inputs"/]
     store_engine_form_guard[/"⛔ Network check of<br/>rebuilt in-flight<br/>limit"/]
     store_delta_seat[/"⛔ In-flight limit<br/>follows the latency<br/>dial"/]
@@ -255,8 +255,8 @@ flowchart TB
     class store_defect_cap_constant finding
     class store_law_derivation inprog
     class store_slaw_gauge waiting
-    class store_sampler_design,store_fix_allowance_inputs,store_fix_holding_time next
-    class store_fix_maxbw_minrtt,store_engine_form_impl,store_engine_form_guard,store_delta_seat,store_s48c_session blocked
+    class store_sampler_design,store_fix_maxbw_minrtt,store_fix_allowance_inputs,store_fix_holding_time next
+    class store_engine_form_impl,store_engine_form_guard,store_delta_seat,store_s48c_session blocked
 ```
 <!-- END GENERATED: track-store -->
 
@@ -332,7 +332,7 @@ flowchart TB
 | `store-user-u1u3` | Owner calls on who sets latency | user-decision | user | done | n/a | 2026-11-16 | 2026-11-17 | store-w1-who-limits |  |  |  | plan user decisions 3 and 10; status Owner decisions (2026-11-16) items 1-2; status Owner decisions (2026-11-17) item 8 |
 | `store-engine-form-impl` | In-flight limit rebuilt on measured inputs | law | host-cargo | blocked | unrated |  |  | place-per-leg-impl, store-user-u1u3, store-fix-maxbw-minrtt, model-law-ledger |  |  |  | plan W3.3; CLAUDE.md FORMULA-FIRST |
 | `store-delta-seat` | In-flight limit follows the latency dial | law | host-cargo | blocked | unrated |  |  | store-user-u1u3, store-engine-form-impl |  |  |  | plan W1.2 RESULT, W1.3, W1 round 2 (iii) |
-| `store-fix-maxbw-minrtt` | Honest link-rate and delay measurements | law | no-cargo | blocked | unrated |  |  | model-law-ledger, cc-bbrrs-r2 |  |  |  | law ledger rows E04, E03; store-input-search (§23, §24, §27, §34); store-engine-form (§36, §40, §42, §43b) |
+| `store-fix-maxbw-minrtt` | Honest link-rate and delay measurements | law | no-cargo | next | unrated |  |  | model-law-ledger, cc-bbrrs-r2 |  |  |  | law ledger rows E04, E03; store-input-search (§23, §24, §27, §34); store-engine-form (§36, §40, §42, §43b) |
 | `store-latency-lever` | Three-term cap as latency control | research | vm | done | mixed | 2026-08-10 | 2026-08-10 | store-three-term |  |  |  | commit f6d95c99; commit ec6a5ec7 |
 | `store-sf-latency-feedback` | SF latency feedback | research | vm | done | dead-end | 2026-08-12 | 2026-08-12 | store-cap-unification |  |  |  | commit c0fb1d79; commit 4320fc48 |
 | `store-queue-fix-premise` | Queue fix premise refuted | research | vm | done | dead-end | 2026-08-12 | 2026-08-12 |  |  |  |  | commit 9ae50ee6 |
