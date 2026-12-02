@@ -1,0 +1,61 @@
+EVICT scheme=68 rows=27
+NOTE every row on disk is read, a replaced slot at its replacement (-a11); row status (LIVE / VOID) is the ledger's, not read here
+ROW A c2-100 B  (BA2) s42 r1 a1 leg0: full=0 hand=619410 B_end=0 plc=0.0249 truth=0.024863 fed/truth=1.0015 fed-lost=-106
+ROW A c2-100 B  (BA2) s42 r2 a1 leg0: full=0 hand=616220 B_end=434 plc=0.0244 truth=0.024374 fed/truth=1.0011 fed-lost=-101
+ROW A c2-100 B  (BA2) s42 r3 a1 leg0: full=0 hand=619136 B_end=0 plc=0.0249 truth=0.024846 fed/truth=1.0022 fed-lost=-141
+ROW A c2-100 G  (GA2) s42 r1 a1 leg0: full=0 hand=524691 B_end=78 plc=0.0242 truth=0.024247 fed/truth=0.9981 fed-lost=-53
+ROW A c2-100 G  (GA2) s42 r2 a1 leg0: full=0 hand=523666 B_end=61 plc=0.0241 truth=0.024061 fed/truth=1.0016 fed-lost=-9
+ROW A c2-100 G  (GA2) s42 r3 a1 leg0: full=0 hand=524027 B_end=75 plc=0.0241 truth=0.024099 fed/truth=1.0000 fed-lost=-36
+ROW A c2-100 R4 (RA2) s42 r1 a1 leg0: full=0 hand=617313 B_end=1159 plc=0.0244 truth=0.024470 fed/truth=0.9971 fed-lost=-50
+ROW A c2-100 R4 (RA2) s42 r2 a1 leg0: full=0 hand=616811 B_end=1271 plc=0.0243 truth=0.024300 fed/truth=1.0000 fed-lost=-7
+ROW A c2-100 R4 (RA2) s42 r3 a1 leg0: full=0 hand=618476 B_end=161 plc=0.0250 truth=0.024956 fed/truth=1.0018 fed-lost=24
+ROW K c2-100 B  (BK2) s42 r1 a1 leg0: full=0 hand=523092 B_end=0 plc=0.0243 truth=0.024276 fed/truth=1.0010 fed-lost=-86
+ROW K c2-100 B  (BK2) s42 r2 a1 leg0: full=0 hand=522777 B_end=0 plc=0.0240 truth=0.024034 fed/truth=0.9986 fed-lost=-109
+ROW K c2-100 B  (BK2) s42 r3 a1 leg0: full=0 hand=522781 B_end=0 plc=0.0240 truth=0.024022 fed/truth=0.9991 fed-lost=-102
+ROW K c2-100 G  (GK2) s42 r1 a1 leg0: full=0 hand=523522 B_end=73 plc=0.0246 truth=0.024569 fed/truth=1.0013 fed-lost=-12
+ROW K c2-100 G  (GK2) s42 r2 a1 leg0: full=0 hand=524762 B_end=0 plc=0.0248 truth=0.024828 fed/truth=0.9989 fed-lost=-19
+ROW K c2-100 G  (GK2) s42 r3 a1 leg0: full=0 hand=524403 B_end=106 plc=0.0247 truth=0.024721 fed/truth=0.9992 fed-lost=-24
+ROW K c2-100 R4 (RK2) s42 r1 a1 leg0: full=0 hand=523075 B_end=1770 plc=0.0245 truth=0.024630 fed/truth=0.9947 fed-lost=-98
+ROW K c2-100 R4 (RK2) s42 r2 a1 leg0: full=0 hand=522996 B_end=1 plc=0.0244 truth=0.024435 fed/truth=0.9986 fed-lost=-22
+ROW K c2-100 R4 (RK2) s42 r3 a1 leg0: full=0 hand=523009 B_end=1191 plc=0.0245 truth=0.024514 fed/truth=0.9994 fed-lost=-90
+ROW K c8-100 B  (BK8) s42 r1 a1 leg0: full=0 hand=436551 B_end=0 plc=0.0239 truth=0.023891 fed/truth=1.0004 fed-lost=-15
+ROW K c8-100 B  (BK8) s42 r1 a1 leg1: full=0 hand=88279 B_end=1 plc=0.0478 truth=0.047480 fed/truth=1.0067 fed-lost=-331
+ROW K c8-100 B  (BK8) s42 r2 a1 leg0: full=0 hand=439011 B_end=0 plc=0.0254 truth=0.025347 fed/truth=1.0021 fed-lost=-30
+ROW K c8-100 B  (BK8) s42 r2 a1 leg1: full=0 hand=86584 B_end=0 plc=0.0512 truth=0.050678 fed/truth=1.0103 fed-lost=-293
+ROW K c8-100 B  (BK8) s42 r3 a1 leg0: full=0 hand=436046 B_end=0 plc=0.0244 truth=0.024440 fed/truth=0.9984 fed-lost=-43
+ROW K c8-100 B  (BK8) s42 r3 a1 leg1: full=0 hand=88828 B_end=0 plc=0.0455 truth=0.045324 fed/truth=1.0039 fed-lost=-337
+ROW K c8-100 G  (GK8) s42 r1 a1 leg0: full=0 hand=434649 B_end=83 plc=0.0242 truth=0.024221 fed/truth=0.9991 fed-lost=-39
+ROW K c8-100 G  (GK8) s42 r1 a1 leg1: full=0 hand=88853 B_end=20 plc=0.0502 truth=0.050224 fed/truth=0.9995 fed-lost=-19
+ROW K c8-100 G  (GK8) s42 r2 a1 leg0: full=0 hand=434159 B_end=119 plc=0.0246 truth=0.024599 fed/truth=1.0000 fed-lost=-24
+ROW K c8-100 G  (GK8) s42 r2 a1 leg1: full=0 hand=89656 B_end=16 plc=0.0489 truth=0.048635 fed/truth=1.0054 fed-lost=11
+ROW K c8-100 G  (GK8) s42 r3 a1 leg0: full=0 hand=434914 B_end=83 plc=0.0248 truth=0.024856 fed/truth=0.9977 fed-lost=-60
+ROW K c8-100 G  (GK8) s42 r3 a1 leg1: full=0 hand=88584 B_end=20 plc=0.0493 truth=0.049129 fed/truth=1.0035 fed-lost=-4
+ROW K c8-100 R4 (RK8) s42 r1 a1 leg0: full=0 hand=435706 B_end=0 plc=0.0241 truth=0.024129 fed/truth=0.9988 fed-lost=-22
+ROW K c8-100 R4 (RK8) s42 r1 a1 leg1: full=0 hand=89566 B_end=0 plc=0.0472 truth=0.047360 fed/truth=0.9966 fed-lost=-30
+ROW K c8-100 R4 (RK8) s42 r2 a1 leg0: full=0 hand=435567 B_end=0 plc=0.0246 truth=0.024572 fed/truth=1.0011 fed-lost=2
+ROW K c8-100 R4 (RK8) s42 r2 a1 leg1: full=0 hand=89860 B_end=0 plc=0.0465 truth=0.046615 fed/truth=0.9975 fed-lost=-39
+ROW K c8-100 R4 (RK8) s42 r3 a1 leg0: full=0 hand=435921 B_end=0 plc=0.0240 truth=0.024049 fed/truth=0.9980 fed-lost=-35
+ROW K c8-100 R4 (RK8) s42 r3 a1 leg1: full=0 hand=88962 B_end=5 plc=0.0462 truth=0.046369 fed/truth=0.9964 fed-lost=-37
+
+CELL A c2-100 B  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -106
+CELL A c2-100 G  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -36
+CELL A c2-100 R4 leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -7
+CELL K c2-100 B  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -102
+CELL K c2-100 G  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -19
+CELL K c2-100 R4 leg0: rows 3  fed/truth min/med/max 0.99/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -90
+CELL K c8-100 B  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -30
+CELL K c8-100 B  leg1: rows 3  fed/truth min/med/max 1.00/1.01/1.01  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -331
+CELL K c8-100 G  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -39
+CELL K c8-100 G  leg1: rows 3  fed/truth min/med/max 1.00/1.00/1.01  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -4
+CELL K c8-100 R4 leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -22
+CELL K c8-100 R4 leg1: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -37
+
+PRED69B P1 every c8 B and R4 row: leg 0 full > 0 and fed/truth > 1.10: 0/6 read rows hold, 0 UNREAD -> FAIL
+  MISS K c8-100 B (BK8) s42 r1 leg0: full=0 fed/truth=1.0004
+  MISS K c8-100 B (BK8) s42 r2 leg0: full=0 fed/truth=1.0021
+  MISS K c8-100 B (BK8) s42 r3 leg0: full=0 fed/truth=0.9984
+  MISS K c8-100 R4 (RK8) s42 r1 leg0: full=0 fed/truth=0.9988
+  MISS K c8-100 R4 (RK8) s42 r2 leg0: full=0 fed/truth=1.0011
+  MISS K c8-100 R4 (RK8) s42 r3 leg0: full=0 fed/truth=0.9980
+PRED69B P2 every G row, every leg: full = 0 and fed/truth in [0.99, 1.01]: 12/12 read rows hold, 0 UNREAD -> PASS
+FIELDS all read

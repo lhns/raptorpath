@@ -1,0 +1,95 @@
+EPOCHFILL stage K scheme=68 rows=12 (R4 and B; TMIN=0.5 s; QCC_LAG=-1)
+NOTE every row on disk is read, a replaced slot at its replacement (-a11); row status (LIVE / VOID) is the ledger's, not read here: the goodput ratio equals s69_report.py's RATIO69 only when no row is void
+ROW c2-100 B  (BK2) s42 r1 a1 goodput=90.26 secs=53.1798 dnf=0 leg0_idle=0.05s
+    no [QCC] epochs (B: quinn's BBR prints no [QCC])
+ROW c2-100 B  (BK2) s42 r2 a1 goodput=90.331 secs=53.1381 dnf=0 leg0_idle=0.02s
+    no [QCC] epochs (B: quinn's BBR prints no [QCC])
+ROW c2-100 B  (BK2) s42 r3 a1 goodput=90.325 secs=53.1415 dnf=0 leg0_idle=0.03s
+    no [QCC] epochs (B: quinn's BBR prints no [QCC])
+ROW c2-100 R4 (RK2) s42 r1 a1 goodput=89.957 secs=53.3587 dnf=0 leg0_idle=0.26s
+    leg0 [0.50,2.80] SD qrn=0 m^=6.63ms W=471k B=0 fill=0.975 deficit=0.06s ticks=9 (0.80..2.80)
+    leg0 [2.80,10.30] BW qrn=0 m^=6.63ms W=230k B=293 fill=0.990 deficit=0.08s ticks=30 (3.00..10.30)
+    leg0 [10.50,20.60] BW qrn=1 m^=8.60ms W=283k B=1816 fill=0.995 deficit=0.05s ticks=40 (10.80..20.60)
+    leg0 [20.60,30.60] BW qrn=2 m^=9.19ms W=302k B=1799 fill=0.993 deficit=0.07s ticks=40 (20.80..30.60)
+    leg0 [30.60,40.60] BW qrn=3 m^=11.68ms W=366k B=1742 fill=0.996 deficit=0.04s ticks=40 (30.80..40.60)
+    leg0 [40.60,50.60] BW qrn=4 m^=11.55ms W=360k B=1761 fill=0.996 deficit=0.04s ticks=40 (40.90..50.60)
+    leg0 [50.60,53.20] BW qrn=5 m^=10.82ms W=345k B=1766 fill=0.988 deficit=0.03s ticks=10 (50.90..53.20)
+ROW c2-100 R4 (RK2) s42 r2 a1 goodput=88.417 secs=54.2885 dnf=0 leg0_idle=1.22s
+    leg0 [0.50,0.80] SD qrn=0 m^=4.98ms W=178k B=298 fill=0.938 deficit=0.02s ticks=1 (0.80..0.80)
+    leg0 [0.80,10.30] BW qrn=0 m^=4.98ms W=176k B=384 fill=0.897 deficit=0.98s ticks=38 (1.00..10.30)
+    leg0 [10.50,20.60] BW qrn=1 m^=8.41ms W=278k B=1808 fill=0.998 deficit=0.02s ticks=40 (10.80..20.60)
+    leg0 [20.60,30.60] BW qrn=2 m^=11.41ms W=420k B=1716 fill=0.995 deficit=0.05s ticks=40 (20.80..30.60)
+    leg0 [30.60,40.60] BW qrn=3 m^=9.58ms W=310k B=1796 fill=0.995 deficit=0.05s ticks=40 (30.80..40.60)
+    leg0 [40.60,50.60] BW qrn=4 m^=10.07ms W=398k B=1728 fill=0.996 deficit=0.04s ticks=40 (40.90..50.60)
+    leg0 [50.60,54.40] BW qrn=5 m^=8.95ms W=290k B=1813 fill=0.986 deficit=0.05s ticks=15 (50.90..54.40)
+ROW c2-100 R4 (RK2) s42 r3 a1 goodput=89.215 secs=53.8026 dnf=0 leg0_idle=0.72s
+    leg0 [0.50,6.80] SD qrn=0 m^=5.14ms W=472k B=19 fill=0.984 deficit=0.10s ticks=25 (0.80..6.80)
+    leg0 [6.80,10.30] BW qrn=0 m^=5.14ms W=183k B=168 fill=0.909 deficit=0.32s ticks=14 (7.00..10.30)
+    leg0 [10.50,20.60] BW qrn=1 m^=9.71ms W=315k B=1527 fill=0.986 deficit=0.14s ticks=40 (10.80..20.60)
+    leg0 [20.60,30.60] BW qrn=2 m^=8.70ms W=288k B=1803 fill=0.990 deficit=0.10s ticks=40 (20.80..30.60)
+    leg0 [30.60,40.60] BW qrn=3 m^=8.90ms W=291k B=1805 fill=0.986 deficit=0.14s ticks=40 (30.80..40.60)
+    leg0 [40.60,50.60] BW qrn=4 m^=10.93ms W=359k B=1760 fill=0.989 deficit=0.11s ticks=40 (40.90..50.60)
+    leg0 [50.90,53.70] BW qrn=5 m^=8.75ms W=315k B=1803 fill=0.991 deficit=0.03s ticks=11 (51.10..53.70)
+ROW c8-100 B  (BK8) s42 r1 a1 goodput=94.516 secs=50.785 dnf=0 leg0_idle=6.41s leg1_idle=6.94s
+    no [QCC] epochs (B: quinn's BBR prints no [QCC])
+ROW c8-100 B  (BK8) s42 r2 a1 goodput=99.775 secs=48.108 dnf=0 leg0_idle=3.56s leg1_idle=5.27s
+    no [QCC] epochs (B: quinn's BBR prints no [QCC])
+ROW c8-100 B  (BK8) s42 r3 a1 goodput=97.78 secs=49.0896 dnf=0 leg0_idle=4.80s leg1_idle=4.85s
+    no [QCC] epochs (B: quinn's BBR prints no [QCC])
+ROW c8-100 R4 (RK8) s42 r1 a1 goodput=97.218 secs=49.3738 dnf=0 leg0_idle=5.13s leg1_idle=4.96s
+    leg0 [0.50,0.80] SD qrn=0 m^=6.26ms W=246k B=499 fill=0.992 deficit=0.00s ticks=1 (0.80..0.80)
+    leg0 [0.80,10.30] BW qrn=0 m^=6.26ms W=220k B=910 fill=0.990 deficit=0.10s ticks=38 (1.00..10.30)
+    leg0 [10.30,20.30] BW qrn=1 m^=10.98ms W=348k B=815 fill=0.997 deficit=0.03s ticks=40 (10.50..20.30)
+    leg0 [20.50,30.30] BW qrn=2 m^=10.05ms W=329k B=847 fill=0.991 deficit=0.09s ticks=39 (20.80..30.30)
+    leg0 [30.60,40.60] BW qrn=3 m^=7.14ms W=252k B=1044 fill=0.993 deficit=0.07s ticks=40 (30.80..40.60)
+    leg0 [40.60,49.30] BW qrn=4 m^=6.58ms W=43k B=0 fill=0.458 deficit=4.70s ticks=34 (40.80..49.30)
+    leg1 [0.50,1.30] SD qrn=0 m^=37.56ms W=228k B=326 fill=0.905 deficit=0.07s ticks=3 (0.80..1.30)
+    leg1 [1.30,10.50] BW qrn=0 m^=37.56ms W=222k B=1039 fill=0.989 deficit=0.10s ticks=37 (1.50..10.50)
+    leg1 [10.50,20.50] BW qrn=1 m^=38.17ms W=226k B=631 fill=0.993 deficit=0.08s ticks=40 (10.80..20.50)
+    leg1 [20.80,30.80] BW qrn=2 m^=38.06ms W=225k B=286 fill=0.991 deficit=0.09s ticks=40 (21.00..30.80)
+    leg1 [30.80,40.80] BW qrn=3 m^=40.18ms W=234k B=220 fill=0.997 deficit=0.03s ticks=40 (31.10..40.80)
+    leg1 [41.10,49.30] BW qrn=4 m^=37.61ms W=216k B=4 fill=0.435 deficit=4.62s ticks=32 (41.30..49.30)
+ROW c8-100 R4 (RK8) s42 r2 a1 goodput=96.204 secs=49.8942 dnf=0 leg0_idle=5.69s leg1_idle=5.29s
+    leg0 [0.50,0.80] SD qrn=0 m^=5.36ms W=198k B=469 fill=0.968 deficit=0.01s ticks=1 (0.80..0.80)
+    leg0 [0.80,10.30] BW qrn=0 m^=5.36ms W=193k B=640 fill=0.948 deficit=0.49s ticks=38 (1.00..10.30)
+    leg0 [10.30,20.30] BW qrn=1 m^=8.41ms W=281k B=1025 fill=0.995 deficit=0.05s ticks=40 (10.50..20.30)
+    leg0 [20.30,30.30] BW qrn=2 m^=9.82ms W=371k B=723 fill=0.997 deficit=0.03s ticks=40 (20.50..30.30)
+    leg0 [30.30,40.30] BW qrn=3 m^=8.09ms W=269k B=978 fill=0.997 deficit=0.03s ticks=40 (30.60..40.30)
+    leg0 [40.60,49.70] BW qrn=4 m^=7.72ms W=114k B=11 fill=0.465 deficit=4.89s ticks=36 (40.80..49.70)
+    leg1 [0.50,1.00] SD qrn=0 m^=33.51ms W=155k B=251 fill=0.784 deficit=0.11s ticks=2 (0.80..1.00)
+    leg1 [1.00,10.30] BW qrn=0 m^=33.51ms W=200k B=457 fill=0.982 deficit=0.17s ticks=37 (1.30..10.30)
+    leg1 [10.50,20.50] BW qrn=1 m^=33.41ms W=200k B=1188 fill=0.990 deficit=0.10s ticks=40 (10.80..20.50)
+    leg1 [20.50,30.60] BW qrn=2 m^=35.90ms W=214k B=360 fill=0.986 deficit=0.14s ticks=40 (20.80..30.60)
+    leg1 [30.80,40.80] BW qrn=3 m^=38.17ms W=226k B=180 fill=0.994 deficit=0.06s ticks=40 (31.10..40.80)
+    leg1 [40.80,49.70] BW qrn=4 m^=40.23ms W=229k B=2 fill=0.452 deficit=4.88s ticks=35 (41.10..49.70)
+ROW c8-100 R4 (RK8) s42 r3 a1 goodput=97.553 secs=49.2042 dnf=0 leg0_idle=4.91s leg1_idle=5.03s
+    leg0 [0.50,0.80] SD qrn=0 m^=7.88ms W=274k B=344 fill=1.007 deficit=0.00s ticks=1 (0.80..0.80)
+    leg0 [0.80,10.50] BW qrn=0 m^=7.88ms W=264k B=481 fill=0.997 deficit=0.03s ticks=39 (1.00..10.50)
+    leg0 [10.50,20.50] BW qrn=1 m^=10.48ms W=336k B=862 fill=0.991 deficit=0.09s ticks=40 (10.80..20.50)
+    leg0 [20.50,30.60] BW qrn=2 m^=11.45ms W=373k B=908 fill=0.995 deficit=0.05s ticks=40 (20.80..30.60)
+    leg0 [30.60,40.60] BW qrn=3 m^=9.22ms W=341k B=944 fill=0.999 deficit=0.01s ticks=40 (30.80..40.60)
+    leg0 [40.60,49.00] BW qrn=4 m^=9.16ms W=254k B=0 fill=0.463 deficit=4.52s ticks=33 (40.80..49.00)
+    leg1 [0.50,1.50] SD qrn=0 m^=35.31ms W=167k B=177 fill=0.883 deficit=0.12s ticks=4 (0.80..1.50)
+    leg1 [1.50,10.30] BW qrn=0 m^=35.31ms W=208k B=626 fill=0.973 deficit=0.24s ticks=35 (1.80..10.30)
+    leg1 [10.50,20.50] BW qrn=1 m^=38.90ms W=228k B=992 fill=0.992 deficit=0.08s ticks=40 (10.80..20.50)
+    leg1 [20.80,30.80] BW qrn=2 m^=42.41ms W=246k B=279 fill=0.993 deficit=0.08s ticks=40 (21.10..30.80)
+    leg1 [30.80,49.00] BW qrn=3 m^=35.42ms W=212k B=250 fill=0.747 deficit=4.59s ticks=72 (31.10..49.00)
+
+READ69B K c2-100 goodput R4/B median = 0.988 (R4 med 89.215 n=3 range 88.417..89.957; B med 90.325 n=3 range 90.26..90.331) prediction 0.989 (range 0.979-0.996): inside
+READ69B K c8-100 goodput R4/B median = 0.994 (R4 med 97.218 n=3 range 96.204..97.553; B med 97.78 n=3 range 94.516..99.775) prediction within +-1 %: inside
+WITNESS69B K c2-100 R4 leg0 ProbeBw epochs read: 18; with fill < 0.95: 2; violating (m^ > 5.5 ms or B < 98): 0 -> HOLDS
+REPORTED c2-100 R4 Startup/Drain parts with fill < 0.95 (outside the witness' scope): 1
+  c2-100 R4 (RK2) s42 r2 a1 leg0 [0.50,0.80] SD fill=0.938 m^=4.98ms B=298
+REPORTED c8-100 R4 epochs with fill < 0.95 (outside the witness' scope): 10
+  c8-100 R4 (RK8) s42 r1 a1 leg0 [40.60,49.30] BW fill=0.458 m^=6.58ms B=0  (m^ > 5.5 ms or B < 98)
+  c8-100 R4 (RK8) s42 r1 a1 leg1 [0.50,1.30] SD fill=0.905 m^=37.56ms B=326  (m^ > 5.5 ms or B < 98)
+  c8-100 R4 (RK8) s42 r1 a1 leg1 [41.10,49.30] BW fill=0.435 m^=37.61ms B=4  (m^ > 5.5 ms or B < 98)
+  c8-100 R4 (RK8) s42 r2 a1 leg0 [0.80,10.30] BW fill=0.948 m^=5.36ms B=640
+  c8-100 R4 (RK8) s42 r2 a1 leg0 [40.60,49.70] BW fill=0.465 m^=7.72ms B=11  (m^ > 5.5 ms or B < 98)
+  c8-100 R4 (RK8) s42 r2 a1 leg1 [0.50,1.00] SD fill=0.784 m^=33.51ms B=251  (m^ > 5.5 ms or B < 98)
+  c8-100 R4 (RK8) s42 r2 a1 leg1 [40.80,49.70] BW fill=0.452 m^=40.23ms B=2  (m^ > 5.5 ms or B < 98)
+  c8-100 R4 (RK8) s42 r3 a1 leg0 [40.60,49.00] BW fill=0.463 m^=9.16ms B=0  (m^ > 5.5 ms or B < 98)
+  c8-100 R4 (RK8) s42 r3 a1 leg1 [0.50,1.50] SD fill=0.883 m^=35.31ms B=177  (m^ > 5.5 ms or B < 98)
+  c8-100 R4 (RK8) s42 r3 a1 leg1 [30.80,49.00] BW fill=0.747 m^=35.42ms B=250  (m^ > 5.5 ms or B < 98)
+READ69B K c8-100 in-order delay R4/B: not read here (s69_report.py RATIO69 k c8-100 inorder_delay_ms R4/B; prediction above 1)
+FIELDS all read

@@ -1,0 +1,62 @@
+rows parsed: 96; attempts>1: 0
+PROBLEMS: 0
+io full_avg10 max over rows: 0.36  rows with io>0: 25
+witness summary (test arm): hoff lines cli min/max 14 213 ; BASE hoff lines max 0 ; GATES RWM_HOFF_GATE echo on CAND cli: ['0'] BASE cli: ['None']
+
+MEDIANS (raw recompute): cell clause BASE CAND ratio  x(worse-signed)
+  c1s-400  goodput              BASE=  799.6195 CAND=  812.6295 ratio= 1.0163  x=  -1.63 %
+  c1s-400  cpu_cli/GB           BASE=   15.6125 CAND=   15.8625 ratio= 1.0160  x=  +1.60 %
+  c1s-400  cpu_srv/GB           BASE=   18.4500 CAND=   18.6375 ratio= 1.0102  x=  +1.02 %
+  c1s-400  lag_E_cli            BASE= 1058.5000 CAND= 1121.5000 ratio= 1.0595  x=  +5.95 %
+  c1s-400  lag_E_srv            BASE=  958.5000 CAND=  970.0000 ratio= 1.0120  x=  +1.20 %
+  c1d-400  goodput              BASE=  802.8935 CAND=  774.3940 ratio= 0.9645  x=  +3.55 %
+  c1d-400  cpu_cli/GB           BASE=   21.8125 CAND=   21.9625 ratio= 1.0069  x=  +0.69 %
+  c1d-400  cpu_srv/GB           BASE=   23.8125 CAND=   23.9000 ratio= 1.0037  x=  +0.37 %
+  c1d-400  lag_E_cli            BASE= 1328.5000 CAND= 1455.0000 ratio= 1.0952  x=  +9.52 %
+  c1d-400  lag_E_srv            BASE= 1150.0000 CAND= 1316.0000 ratio= 1.1443  x= +14.43 %
+  c2-100   goodput              BASE=   90.2555 CAND=   90.1770 ratio= 0.9991  x=  +0.09 %
+  c2-100   cpu_cli/GB           BASE=   32.0917 CAND=   32.9333 ratio= 1.0262  x=  +2.62 %
+  c2-100   cpu_srv/GB           BASE=   35.5000 CAND=   36.4833 ratio= 1.0277  x=  +2.77 %
+  c2-100   lag_E_cli            BASE= 1526.0000 CAND= 1426.5000 ratio= 0.9348  x=  -6.52 %
+  c2-100   lag_E_srv            BASE= 1106.5000 CAND=  968.0000 ratio= 0.8748  x= -12.52 %
+  c2-100   inorder_delay_mean   BASE=    0.3403 CAND=    0.3427 ratio= 1.0072  x=  +0.72 %
+  c8-100   goodput              BASE=   99.3815 CAND=  100.4230 ratio= 1.0105  x=  -1.05 %
+  c8-100   cpu_cli/GB           BASE=   36.1167 CAND=   36.5833 ratio= 1.0129  x=  +1.29 %
+  c8-100   cpu_srv/GB           BASE=   48.1667 CAND=   48.8500 ratio= 1.0142  x=  +1.42 %
+  c8-100   lag_E_cli            BASE= 1320.5000 CAND= 1329.5000 ratio= 1.0068  x=  +0.68 %
+  c8-100   lag_E_srv            BASE= 1180.0000 CAND= 1380.0000 ratio= 1.1695  x= +16.95 %
+  c8-100   inorder_delay_mean   BASE=    4.3091 CAND=    4.3407 ratio= 1.0073  x=  +0.73 %
+
+RANK-MINP seed 4141 N=10000: p=0.0728  min-p(true)=0.00450 at ('c2-100', 'cpu_cli/GB')
+   c1s-400  goodput              S=  70.0 p=0.8274
+   c1s-400  cpu_cli/GB           S=  98.5 p=0.0105
+   c1s-400  cpu_srv/GB           S=  82.0 p=0.3310
+   c1s-400  lag_E_cli            S=  80.0 p=0.4304
+   c1s-400  lag_E_srv            S=  76.0 p=0.6011
+   c1d-400  goodput              S=  86.0 p=0.2021
+   c1d-400  cpu_cli/GB           S=  89.5 p=0.0992
+   c1d-400  cpu_srv/GB           S=  88.5 p=0.1197
+   c1d-400  lag_E_cli            S=  87.0 p=0.1694
+   c1d-400  lag_E_srv            S=  85.0 p=0.2311
+   c2-100   goodput              S=  87.0 p=0.1718
+   c2-100   cpu_cli/GB           S= 101.0 p=0.0045
+   c2-100   cpu_srv/GB           S=  93.0 p=0.0482
+   c2-100   lag_E_cli            S=  74.0 p=0.6917
+   c2-100   lag_E_srv            S=  81.0 p=0.3893
+   c2-100   inorder_delay_mean   S=  90.0 p=0.1021
+   c8-100   goodput              S=  62.0 p=0.9693
+   c8-100   cpu_cli/GB           S=  88.0 p=0.1416
+   c8-100   cpu_srv/GB           S=  88.0 p=0.1416
+   c8-100   lag_E_cli            S=  79.0 p=0.4806
+   c8-100   lag_E_srv            S=  83.0 p=0.3093
+   c8-100   inorder_delay_mean   S=  74.0 p=0.6987
+   seed 1: p=0.0751 min-p(true)=0.00450
+   seed 2: p=0.0885 min-p(true)=0.00540
+   seed 3: p=0.0969 min-p(true)=0.00620
+   seed 7: p=0.0599 min-p(true)=0.00370
+   seed 42: p=0.0734 min-p(true)=0.00460
+   seed 1234: p=0.0822 min-p(true)=0.00520
+   seed 99991: p=0.0917 min-p(true)=0.00560
+   seed 2026: p=0.0880 min-p(true)=0.00540
+   other-seed p range 0.0599-0.0969
+   seed 555 N=100000: p=0.06641 min-p(true)=0.004340

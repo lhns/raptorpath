@@ -1,0 +1,30 @@
+S69 REPORT stage=rt plan=69brt rows=36/36 (69b: reported only, no label)
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+CELL69 c2-100 live rows B=12 G=12 Z=12
+READ69 rt c2-100 inorder_delay_ms arm=B n=12 med=116.517 range=109.720..123.680
+READ69 rt c2-100 inorder_delay_ms arm=G n=12 med=31.971 range=26.862..37.032
+READ69 rt c2-100 inorder_delay_ms arm=Z n=12 med=100.501 range=64.752..120.219
+RATIO69 rt c2-100 inorder_delay_ms G/B = 0.274
+RATIO69 rt c2-100 inorder_delay_ms Z/B = 0.863
+READ69 rt c2-100 coded_share arm=B n=12 med=0.200 range=0.188..0.212
+READ69 rt c2-100 coded_share arm=G n=12 med=0.205 range=0.199..0.215
+READ69 rt c2-100 coded_share arm=Z n=12 med=0.187 range=0.180..0.197
+RATIO69 rt c2-100 coded_share G/B = 1.022
+RATIO69 rt c2-100 coded_share Z/B = 0.936
+READ69 rt c2-100 repairs_per_source arm=B n=12 med=0.250 range=0.232..0.269
+READ69 rt c2-100 repairs_per_source arm=G n=12 med=0.257 range=0.248..0.274
+READ69 rt c2-100 repairs_per_source arm=Z n=12 med=0.231 range=0.220..0.246
+RATIO69 rt c2-100 repairs_per_source G/B = 1.027
+RATIO69 rt c2-100 repairs_per_source Z/B = 0.921
+READ69 rt c2-100 goodput_mbit arm=B n=12 med=69.172 range=67.360..70.026
+READ69 rt c2-100 goodput_mbit arm=G n=12 med=67.256 range=65.767..67.738
+READ69 rt c2-100 goodput_mbit arm=Z n=12 med=69.561 range=67.795..70.337
+RATIO69 rt c2-100 goodput_mbit G/B = 0.972
+RATIO69 rt c2-100 goodput_mbit Z/B = 1.006
+TOL69 rt c2-100 goodput_mbit Z/B diff=0.006 tol=0.015 inside
+TOL69 rt c2-100 inorder_delay_ms Z/B diff=-0.137 tol=0.250 inside
+TOL69 rt c2-100 coded_share Z/B diff=0.013 tol=0.050 inside
+TOL69 rt c2-100 repairs_per_source Z/B diff=0.020 tol=0.063 inside
+TOL69 rt c2-100 inorder_delay_ms G/B diff=0.274 tol=0.12..0.2 outside
+REPORT69 REPORTED-ONLY stage=rt rows=36

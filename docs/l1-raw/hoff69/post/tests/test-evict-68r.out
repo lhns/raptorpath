@@ -1,0 +1,39 @@
+EVICT scheme=68r rows=18
+NOTE every row on disk is read, a replaced slot at its replacement (-a11); row status (LIVE / VOID) is the ledger's, not read here
+ROW A c2-100 G  (GA2) s42 r1 a1 leg0: full=0 hand=524906 B_end=101 plc=0.0249 truth=0.024884 fed/truth=1.0006 fed-lost=-2
+ROW A c2-100 G  (GA2) s42 r2 a1 leg0: full=0 hand=523311 B_end=80 plc=0.0248 truth=0.024843 fed/truth=0.9983 fed-lost=-76
+ROW A c2-100 G  (GA2) s42 r3 a1 leg0: full=0 hand=524814 B_end=49 plc=0.0246 truth=0.024621 fed/truth=0.9991 fed-lost=-23
+ROW A c2-100 Q  (QA2) s42 r1 a1 leg0: full=0 hand=534357 B_end=0 plc=0.0246 truth=0.024552 fed/truth=1.0020 fed-lost=-107
+ROW A c2-100 Q  (QA2) s42 r2 a1 leg0: full=0 hand=539403 B_end=0 plc=0.0247 truth=0.024710 fed/truth=0.9996 fed-lost=-223
+ROW A c2-100 Q  (QA2) s42 r3 a1 leg0: full=0 hand=538042 B_end=0 plc=0.0245 truth=0.024494 fed/truth=1.0002 fed-lost=-149
+ROW K c2-100 G  (GK2) s42 r1 a1 leg0: full=0 hand=524182 B_end=85 plc=0.0242 truth=0.024218 fed/truth=0.9993 fed-lost=-17
+ROW K c2-100 G  (GK2) s42 r2 a1 leg0: full=0 hand=524110 B_end=81 plc=0.0245 truth=0.024521 fed/truth=0.9991 fed-lost=-32
+ROW K c2-100 G  (GK2) s42 r3 a1 leg0: full=0 hand=524415 B_end=66 plc=0.0245 truth=0.024443 fed/truth=1.0023 fed-lost=21
+ROW K c2-100 Q  (QK2) s42 r1 a1 leg0: full=0 hand=524290 B_end=0 plc=0.0247 truth=0.024621 fed/truth=1.0032 fed-lost=-104
+ROW K c2-100 Q  (QK2) s42 r2 a1 leg0: full=0 hand=523592 B_end=0 plc=0.0243 truth=0.024220 fed/truth=1.0033 fed-lost=-171
+ROW K c2-100 Q  (QK2) s42 r3 a1 leg0: full=0 hand=523538 B_end=0 plc=0.0246 truth=0.024484 fed/truth=1.0047 fed-lost=-173
+ROW K c8-100 G  (GK8) s42 r1 a1 leg0: full=0 hand=434471 B_end=54 plc=0.0242 truth=0.024239 fed/truth=0.9984 fed-lost=-47
+ROW K c8-100 G  (GK8) s42 r1 a1 leg1: full=0 hand=88917 B_end=16 plc=0.0494 truth=0.049422 fed/truth=0.9996 fed-lost=-18
+ROW K c8-100 G  (GK8) s42 r2 a1 leg0: full=0 hand=435216 B_end=82 plc=0.0248 truth=0.024810 fed/truth=0.9996 fed-lost=-24
+ROW K c8-100 G  (GK8) s42 r2 a1 leg1: full=0 hand=88711 B_end=18 plc=0.0474 truth=0.047339 fed/truth=1.0013 fed-lost=-7
+ROW K c8-100 G  (GK8) s42 r3 a1 leg0: full=0 hand=435479 B_end=75 plc=0.0244 truth=0.024377 fed/truth=1.0009 fed-lost=-4
+ROW K c8-100 G  (GK8) s42 r3 a1 leg1: full=0 hand=88692 B_end=16 plc=0.0489 truth=0.048798 fed/truth=1.0021 fed-lost=-1
+ROW K c8-100 Q  (QK8) s42 r1 a1 leg0: full=0 hand=433237 B_end=0 plc=0.0239 truth=0.023905 fed/truth=0.9998 fed-lost=-23
+ROW K c8-100 Q  (QK8) s42 r1 a1 leg1: full=0 hand=90798 B_end=0 plc=0.0455 truth=0.045960 fed/truth=0.9900 fed-lost=-234
+ROW K c8-100 Q  (QK8) s42 r2 a1 leg0: full=0 hand=434164 B_end=0 plc=0.0245 truth=0.024536 fed/truth=0.9985 fed-lost=-98
+ROW K c8-100 Q  (QK8) s42 r2 a1 leg1: full=0 hand=90642 B_end=0 plc=0.0495 truth=0.049192 fed/truth=1.0063 fed-lost=-133
+ROW K c8-100 Q  (QK8) s42 r3 a1 leg0: full=0 hand=433018 B_end=0 plc=0.0244 truth=0.024356 fed/truth=1.0018 fed-lost=7
+ROW K c8-100 Q  (QK8) s42 r3 a1 leg1: full=0 hand=91304 B_end=0 plc=0.0464 truth=0.046402 fed/truth=1.0000 fed-lost=-170
+
+CELL A c2-100 G  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -23
+CELL A c2-100 Q  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -149
+CELL K c2-100 G  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -17
+CELL K c2-100 Q  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -171
+CELL K c8-100 G  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -24
+CELL K c8-100 G  leg1: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -7
+CELL K c8-100 Q  leg0: rows 3  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -23
+CELL K c8-100 Q  leg1: rows 3  fed/truth min/med/max 0.99/1.00/1.01  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -170
+
+PRED69B P1 every c8 B and R4 row: leg 0 full > 0 and fed/truth > 1.10: UNREAD (no such row in this folder)
+PRED69B P2 every G row, every leg: full = 0 and fed/truth in [0.99, 1.01]: 12/12 read rows hold, 0 UNREAD -> PASS
+FIELDS all read

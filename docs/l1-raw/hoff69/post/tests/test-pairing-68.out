@@ -1,0 +1,6 @@
+RK2-s42-r1-a1- ProbeRtt-shaped ticks 1 {'k-1': 0, 'k': 0, 'k+1': 1} {'k-1': 'B', 'k': 'B', 'k+1': 'R'}
+RK2-s42-r2-a1- ProbeRtt-shaped ticks 0 {'k-1': 0, 'k': 0, 'k+1': 0} {'k-1': '', 'k': '', 'k+1': ''}
+RK2-s42-r3-a1- ProbeRtt-shaped ticks 2 {'k-1': 0, 'k': 0, 'k+1': 2} {'k-1': 'BB', 'k': 'BB', 'k+1': 'RR'}
+RK8-s42-r1-a1- ProbeRtt-shaped ticks 2 {'k-1': 0, 'k': 0, 'k+1': 2} {'k-1': 'BB', 'k': 'BB', 'k+1': 'RR'}
+RK8-s42-r2-a1- ProbeRtt-shaped ticks 1 {'k-1': 0, 'k': 0, 'k+1': 1} {'k-1': 'B', 'k': 'B', 'k+1': 'R'}
+RK8-s42-r3-a1- ProbeRtt-shaped ticks 0 {'k-1': 0, 'k': 0, 'k+1': 0} {'k-1': '', 'k': '', 'k+1': ''}

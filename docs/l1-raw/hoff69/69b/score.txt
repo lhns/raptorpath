@@ -1,0 +1,21 @@
+HAND-OFF GATE STEP 2 (status 69, plan 69b): suites/TESTS.txt, one score.txt per stage
+== k
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+REPORT69 REPORTED-ONLY stage=k rows=36
+== a
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+REPORT69 REPORTED-ONLY stage=a rows=36
+== rt
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+REPORT69 REPORTED-ONLY stage=rt rows=36
+== l
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+REPORT69 REPORTED-ONLY stage=l rows=12
+== p
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+REPORT69 REPORTED-ONLY stage=p rows=12
