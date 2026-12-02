@@ -1,7 +1,7 @@
 # sim-c8-honest-inputs: does the c8 fast-leg queue go with honest placement inputs, or does placement's law need changing? (registered simulator experiment, 2026-12-02)
 
 Node: `place-defect-spill-queue`. Background: `store-coupling.md` (the spill queue), ledger K05/K06 (`ledger-wave/K.md`), `inflight-count.md` (E15, branch `inflight-fix` 8082d61a).
-Status: §1 (fidelity pass clause; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build) written and committed BEFORE any fidelity row was read; the experiment's registration (§2 on) follows in a later commit, before its first row.
+Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results.
 
 ## 1. Fidelity first: the simulator must reproduce the stored c8 static map (pass clause, written before reading any row)
 
@@ -19,3 +19,148 @@ Status: §1 (fidelity pass clause; amended once before any row existed: the stor
 Reported beside the clause, not part of it (they decide whether the fix arms can act in the simulator at all): per-leg `infl/sout` (stored c8: 0.26–0.30) and the share of LATE ticks with the per-path window `scw=` at MAX_CWND = 10 000 (stored pinned rows: 0.75–0.90); the fast leg's echo loop s₀ against its 16 ms top.
 
 **If F1–F3 fail, the experiment stops here and the gap is reported.**
+
+### 1.1 Fidelity result (24 rows, ref `02cf9213`, binary sha256 `8ee682f6…a055b8d7`; `sim-c8-honest-inputs/fid.out`, rows in `fid-rows.tgz`)
+
+22 of 24 rows completed. **Two rows are NO_DATA**: W 160 s11 and W 256 s11 hit the 120 s virtual limit. In both the fast leg stops taking placements at t ≈ 32 s (`[C8CONV-S] p0:sp` frozen at 293 308 in W 256 s11) and the transfer crawls on leg 1 at ~2 k sym/s under the boot cap 128: the lost-path class of roadmap node d1fdb8d8 ("lost paths are never re-dialled"). Recorded, not retried (the simulator is deterministic per seed).
+
+| W | slow-leg share, sim (median; per seed) | stored | sim / stored | gp/ctl sim | stored | s₀ / s₁ ms sim | stored |
+|---|---|---|---|---|---|---|---|
+| 160 | 0.0034 (n = 2) | 0.004 | 0.85 | 0.749 | 0.745 | 16 / 45 | 16 / 45.5 |
+| 224 | 0.0154 (0.017 0.014 0.015) | 0.018 | **0.86** | 0.860 | 0.869 | 19 / 46 | 20 / 46 |
+| 256 | 0.0347 (n = 2) | 0.034 | **1.02** | 0.888 | 0.898 | 21 / 46.5 | 22 / 46 |
+| 320 | 0.0827 (0.082 0.083 0.086) | 0.077 | **1.07** | 0.947 | 0.943 | 24 / 48 | 26 / 48 |
+| 384 | 0.1135 (0.111 0.114 0.113) | 0.111 | **1.02** | 0.983 | 0.976 | 28 / 51 | 30 / 50.5 |
+| 512 | 0.1285 (0.128 0.129 0.129) | 0.128 | **1.00** | 1.003 | 0.994 | 36 / 61 | 39 / 61.8 |
+| 768 | 0.1353 (0.137 0.134 0.135) | 0.136 | **0.99** | 1.001 | 0.999 | 57 / 91 | 56.8 / 92.5 |
+
+- **F1 passes:** the share ratio is 0.86–1.07 at every scored W (band 0.7–1.4).
+- **F2 passes:** W₉₅ = 325.9 (bootstrap 90 % 307–355) against 333.6, −2.3 %; W₉₈ = 378.7 (352–557) against 414.1, −8.5 % (band ±15 %).
+- **F3 passes:** C = W on 100 % of LATE ticks at every W ≤ 768. At W 2048 the sim's law sits below the ceiling on 41 % of ticks (C median 2 048); the goodput there is flat with W 512 and 768.
+- The fast leg's queue reproduces too: s₀ rises from its 16 ms floor to 24 ms at W 320 and 28 ms at W 384 (VM 26 and 30), with the slow leg at its top.
+
+**The dishonest inputs, in the sim** (reported, not scored):
+- **The count is dishonest, as on the VM:** fast-leg `infl/sout` 0.34–0.42 at W 160–768 (stored 0.26–0.30), slow leg 0.25–0.51. So the count fix has something to act on.
+- **The window is dishonest, but not pinned:** `scw` never sits at MAX_CWND on leg 0 (bind share 0.00 at every W; leg 1 0.73 at W 160 only). Its median on leg 0 is 620–1 950 at W 320–768 (3 390 at W 160), against the oracle BDP 152.6: 4–13× the pipe, where the stored pinned rows read 10 000 (65×). The window arms therefore replace a window that is too large by a smaller factor than on the VM; on the VM they would move the term more, not less.
+
+**Verdict: FIDELITY PASS.** The simulator reproduces the stored T = 0.15 c8 static map (share by W, W₉₅, W₉₈, the fast-leg queue) and the in-flight under-read; its window is dishonest by 4–13× instead of 65×. The experiment proceeds to §2.
+
+## 2. Registration (committed and pushed before the first registered row)
+
+### 2.1 The question and its three answers
+
+At c8 (c2 + c3 legs), placement's load term `(I_i/W_i)·s_i` (`scheduler/path.rs` `expected_delivery_load_at`) reads two dishonest inputs on the stored rows (Fable review of `store-coupling.md`, recorded on roadmap node `place-defect-spill-queue`):
+- **I_i** (the in-flight count) reads 0.26–0.30 of the per-leg store gauge `sout=` (ledger E15, first c8 reading). Fix: branch `inflight-fix` (8082d61a, `inflight-count.md`), which charges every per-path sequence and deletes the leak guard.
+- **W_i** is Copa's window via the window-ack arm (`control_msg.rs` → `copa.rs:1263` → `clamp_cwnd_with_anchor`, `path.rs:1092`), at MAX_CWND = 10 000 on 75–90 % of late ticks on pinned rows, against a pipe of Σλᵢ·R̂ᵢ = 248. `inflight-count.md` §9: it stays dishonest after the count fix. No engine fix exists; this experiment substitutes an oracle (§2.2).
+
+With both inputs dishonest the term is small, so T alone splits the load, and the slow leg is fed only once the fast leg queues (`store-coupling.md` §0, (d2)). The store has to fund that queue: the c8 0.95 point sits at W₉₅ = 333.6 against the base law Σλᵢ·R̂ᵢ = 272.8.
+
+The three answers this experiment can give:
+- **INPUTS SUFFICE**: with honest inputs (the count fix, and the window too if needed), placement's own load term feeds the slow leg before the fast leg queues. The store then needs only about the base law. Fix the inputs; the law stays.
+  - **COUNT-FIX SUFFICES**: the count fix alone does it.
+  - **WINDOW ALSO NEEDED**: only with the honest window as well. An honest per-path window is then owed (K05/K01).
+- **LAW CHANGE NEEDED**: even with both inputs honest the fast leg still queues before the slow leg is fed, and W₉₅ stays near main's. Placement's law (T, K06; the ½ + ε base or the I/W form, K05) has to change.
+
+### 2.2 Arms: 2 × 2 from two binaries, same cell, same seeds
+
+| arm | binary (ref) | env | count I | window W |
+|---|---|---|---|---|
+| **M** | `sim-c8-honest-inputs` at `3810c3e8` (main `02cf9213` + the window seam) | none | dishonest (main) | Copa (main) |
+| **MW** | same | `RWM_TEST_PLACE_WIN=152.6,95.4` | dishonest | oracle |
+| **F** | `sim-c8-honest-inputs-fix` at `9ef57143` (`3810c3e8` + `inflight-fix` 8082d61a merged; roadmap files kept at main's) | none | honest (fix) | Copa |
+| **FW** | same | `RWM_TEST_PLACE_WIN=152.6,95.4` | honest | oracle |
+
+- **The window seam** (`test_seams::place_window`, test-seams builds only; the release binary is unchanged and the `path.rs` line count is kept): `RWM_TEST_PLACE_WIN=<w0>,<w1>` replaces Copa's cwnd in placement's load term only, per path id. `available()`, the repair clamp, the store law and Copa itself keep the real cwnd. Both peers of the process read it; the reply sender places a handful of symbols.
+- **The oracle values** are the per-path BDP at the link source rate and the queue-free loop top, the same values as `store-coupling/queueterm.py`'s counterfactual: W₀ = 9 538 × 16 ms = 152.6 and W₁ = 1 908 × 50 ms = 95.4 symbols (λ = link datagrams/s ÷ 1.032; R̂ = 2(D + J) of the sim legs: 2·(2 + 6) and 2·(15 + 10) ms). The sim's own source rates at W 2048 are reported beside them as a check.
+- **The fix arm** is `inflight-fix` as it stands (8082d61a), merged onto the same main as M: the charge on every sequence, the leak guard deleted. It needs no env.
+- **Cell:** `sim_full_store.rs` defaults (the fidelity cell of §1), 600 MB, Bulk, reliable.
+- **Store:** static W ∈ {192, 224, 256, 288, 320, 384, 448} (`RWM_STORE_PATH_POOL` = W/2, as §1), plus W 2048 as each arm's goodput control, plus the **shipped dynamic law** (no store knob) as a reported control.
+  - The grid is wider than 256 / 320 / 384 so that it brackets every predicted W₉₅ (263, 272.8, 306, main's 333.6) and a sim baseline up to 15 % off.
+  - The dynamic control is report-only: the sim's law swings (`full-store-holes.md` §2), and the count fix also feeds that law.
+- **Seeds:** 101–108, fresh (none used in §1 or by `full-store-holes`): 8 per cell, so that the lost-path class of §1.1 (2 of 24 fidelity rows) still leaves n ≥ 6. 9 cells × 4 arms × 8 seeds = 288 rows. Every arm runs the same seeds; the simulator is deterministic per seed. A cell is scored on all its completing rows and needs n ≥ 6.
+- **Identity witness for the seam:** one M row at a fidelity seed (W 320, s42) must equal §1's row at that seed byte for byte in its `-c.log` (the seam unset is inert).
+
+### 2.3 Readout
+
+`sim-c8-honest-inputs/hi.py` (committed with this registration), per row over LATE (t ≥ 15 s to the drain), the client sender only:
+- **slow-leg share** S = λ₁/(λ₀ + λ₁), from `[C8CONV-S] sp=` deltas;
+- **the fast leg's queue** q₀ = s₀ − 16 ms, with s₀ the fast leg's echo SRTT median (`rtt=`), against its queue-free top of 16 ms; the slow leg's s₁ beside it;
+- **goodput** = 600 MB / virtual completion time; gp/ctl against the arm's own W 2048 median; **W₉₅ and W₉₈** by linear interpolation of the per-W medians;
+- **inputs:** per leg `infl/sout`, I, sout, `scw` and its MAX_CWND bind share (the share of LATE ticks with `scw` ≥ 10 000), ε (`pl=`).
+
+**Statistics.** The cell statistic is the median over the 6 seeds, with every per-seed value printed. W₉₅ and the ratios carry a 90 % interval from a seeded bootstrap over seeds (2 000 resamples, rows resampled within each W). A clause "A < B" holds when the bootstrap 90 % interval of A − B (or of A/B against 1) lies wholly below 0; "within ×a–b" is read on the medians.
+
+### 2.4 Witnesses (each arm must show its mechanism acting, or its rows are VOID)
+
+| witness | condition | if it fails |
+|---|---|---|
+| seam on (MW, FW) | `[PWSEAM]` p0 and p1 overridden = calls > 0, win = 152.6,95.4, on every row | the row is VOID |
+| seam off (M, F) | `[PWSEAM]` overridden = 0 on every row | the row is VOID |
+| count fix (F, FW) | fast-leg `infl/sout` median ≥ 0.6 and ≥ 1.5× M's at the same W, at every static W ≤ 448 (M reads 0.34–0.42 in §1.1; `sout` holds retained holes, so an honest count sits below it) | the F and FW arms are VOID (the fix did not reach the count in the sim) |
+| static store | C = W on ≥ 95 % of LATE ticks at every static W ≤ 448 | the cell is VOID |
+| slow leg live | leg 1 gets placements in ≥ 95 % of LATE seconds at W ≥ 320 | reported (not a void: a starved slow leg is an outcome) |
+| identity | the M s42 W 320 row equals §1's | the seam is not inert: the experiment stops |
+| completion | every row `client_ok` | a row without it is NO_DATA; a cell with n < 6 is UNSCOREABLE |
+
+**Rule 18 gauge:** the MAX_CWND bind share of `scw` per arm and W. Above 0.5 the report says "placement's window operates as the constant 10 000" for that arm (on M and F that is the dishonest input itself, the premise; on MW and FW it does not matter, as the seam replaces it).
+
+### 2.5 Predictions (registered; their sources)
+
+The review's fluid model (Fable review of `store-coupling.md`, 2026-12-02; cited as that review's model, not derived here) and the count fix's open-loop reading:
+
+| # | quantity | prediction | source |
+|---|---|---|---|
+| P1 | slow-leg share at W 320, F against M | open-loop 0.077 → 0.089–0.285 with the count fix | review (open loop at the logged state) |
+| P2 | W₉₅, MW (honest window, count still dishonest) | ≈ 306 | review's fluid model |
+| P3 | W₉₅, FW (both inputs honest) | ≈ 263 | review's fluid model |
+| P4 | W₉₅ with no spill queue | the base law Σλᵢ·R̂ᵢ = 272.8 | `store-coupling.md` §0 (F0) |
+| P5 | M reproduces §1 at fresh seeds | W₉₅(M) within 15 % of 333.6; S(M, 320) within ×0.7–1.4 of 0.077 | §1.1 (sim: 325.9 and 0.083) |
+
+**How P1 is scored, decided now.** The sim's M is the control, so P1 is scored as a ratio: S(F, 320)/S(M, 320) in **[1.16, 3.70]** (= 0.089/0.077 and 0.285/0.077). The absolute S(F, 320) is reported against 0.089–0.285 but does not score. The ratio wins if the two disagree. It is an open-loop number tested closed-loop; the closed loop is expected toward the low end, because a slow leg that takes load lowers the fast leg's queue term again.
+
+**How P2 and P3 are scored, decided now.** Both absolute and relative to the sim's own M, because the sim's M may sit off 333.6 (§1 allows 15 %):
+- absolute: W₉₅(MW) within ±10 % of 306 (275–337); W₉₅(FW) within ±10 % of 263 (237–289);
+- relative: W₉₅(MW)/W₉₅(M) within 0.917 ± 0.08 (306/333.6); W₉₅(FW)/W₉₅(M) within 0.788 ± 0.08 (263/333.6).
+- A prediction holds if either form holds; both are reported.
+
+### 2.6 The decision (scored literally, in this order)
+
+Let **B = 313.7**, the base law plus 15 % (272.8 × 1.15): a W₉₅ at or below B means the store needs no more than the base law within the map's resolution, i.e. no spill queue to fund. Let **r(X) = (W₉₅(M) − W₉₅(X)) / (W₉₅(M) − 272.8)**, the fraction of main's spill excess that arm X removes (defined only if W₉₅(M) > 290; otherwise the sim has no excess to remove and the decision is UNSCOREABLE).
+
+An arm X **removes the spill queue** when all three hold:
+- (a) W₉₅(X) ≤ B, and W₉₅(X) < W₉₅(M) by the bootstrap rule;
+- (b) r(X) ≥ 0.7;
+- (c) the fast leg's queue at W 320 shrinks: q₀(X, 320) ≤ 0.5 × q₀(M, 320), and S(X, 320) > S(M, 320) by the bootstrap rule (the slow leg is fed instead).
+
+An arm **leaves the queue** when r(X) ≤ 0.3 or W₉₅(X) is not below W₉₅(M) by the bootstrap rule. Between the two it is **PARTIAL**.
+
+| outcome | condition | meaning |
+|---|---|---|
+| **COUNT-FIX SUFFICES** (an INPUTS SUFFICE outcome) | F removes the spill queue | the in-flight fix alone lets placement's own load term feed the slow leg; the window can wait |
+| **WINDOW ALSO NEEDED** (an INPUTS SUFFICE outcome) | F does not remove it, FW does | honest inputs suffice, but both are needed; an honest per-path window is owed. If MW also removes it, the window alone suffices too; the record says so |
+| **LAW CHANGE NEEDED** | FW leaves the queue | with both inputs honest the fast leg still queues first; placement's law must change (T, K06; the ½ + ε base or the I/W form, K05) |
+| **NEEDS-MORE-grid-or-power** | FW is PARTIAL, or W₉₅ of a deciding arm falls off the grid (below 192 or above 448) | the decision needs a finer W grid around the arms' knees or more seeds; nothing is decided |
+| **UNSCOREABLE** | W₉₅(M) ≤ 290, any deciding cell has n < 6, or the identity witness fails | nothing is decided |
+| **VOID** (per arm) | its witness of §2.4 fails | the arm is excluded; if F or FW is void the decision is NEEDS-MORE-fix-witness |
+
+**Refutation lines for the registered predictions** (each scored separately from the decision):
+- P1 refuted if S(F, 320)/S(M, 320) < 1.16 by the bootstrap rule (its interval wholly below 1.16), or > 3.70 likewise.
+- P2 refuted if both its forms fail; P3 likewise.
+- P4 (the base law is the no-queue store) is supported if some arm removes the queue with W₉₅ within 15 % of 272.8, and refuted if FW removes the queue (by (b) and (c)) with W₉₅ outside 232–314.
+- An arm whose W₉₅ moves while its share does not (S within ±15 % of M's at W 320) is OUTSIDE THE PRE-REGISTERED SET: the store moved by something other than placement's split.
+
+### 2.7 Abort classes (priority order)
+
+| class | token | action |
+|---|---|---|
+| build failure | `cargo test --no-run` non-zero | fix the build, re-run every arm on the new binaries |
+| binary mix-up | the two arms' copied binaries have the same sha256 | stop; nothing is scored |
+| lost path (§1.1) | `[FS] outcome=virtual_limit` with leg 0's `sp` frozen | NO_DATA, counted per arm and reported; not retried (deterministic) |
+| row panic or other timeout | `[FS] outcome` not `client_ok`, or `rc` ≠ 0 in `done` | NO_DATA; reported with its cause |
+| docker / host | container exits early | re-launch the missing rows at the same seeds |
+
+### 2.8 Files
+
+- `sim-c8-honest-inputs/hi.py` (readout), `score.py` (§2.4–2.6 applied literally; smoke-tested on the §1.1 rows renamed to the four arms, before any registered row), `rows.sh` (the in-container runner: build once, copy the binary to `/out/bin-<arm>`, run the rows 5 per arm at a time, log each row's binary sha256), `dcargo.sh` (the Docker launcher; `HI_DIR`, `HI_REPO`).
+- Launch: one container per binary, two arms each, run concurrently: `dcargo.sh m 3810c3e8 'bash /out/rows.sh M "<cells>" "101 … 108" "" 5 & bash /out/rows.sh MW "<cells>" "101 … 108" "RWM_TEST_PLACE_WIN=152.6,95.4" 5; wait'` and the same on `9ef57143` for F and FW; then the identity row `rows.sh idM "320" "42" "" 1` on `3810c3e8`. Cells: `192 224 256 288 320 384 448 2048 dyn`.
+- Outputs: `fid.out` (§1), `reg.out` (§2), and the rows as tars (`--owner=0 --group=0 --numeric-owner`). The full `-all.log` files of the registered rows are too large for the repository (≈ 1 MB each); the committed tars hold, per row, the lines `hi.py` reads (`[DIAG]`, `[C8CONV-S]`, `[PWSEAM]`, `[FSEAM]`, `[FS]`, `[SIM]`) and the `drv.out`.
