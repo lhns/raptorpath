@@ -11794,3 +11794,23 @@ nodes:
   overview: false
   plain: At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits.
   notes: 'Found by docs/derivations/bbrrs-c8-delay.md (stored rows, unregistered). Open: a registered c8 Bulk run varying the store cap (B and R4 at each value) to settle whether free room draws holes in or holes keep the store full; a gauge splitting SACK ranges between losses and cross-leg gaps; raise or sample the [LAT] bound. Candidate cause: holes past the 64th received run go unreported until the frontier reaches them.'
+
+- id: cc-defect-bbrrs-c8-goodput
+  title: Our BBR loses 2.7 % goodput at c8 against main
+  track: cc
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - cc-vm-bbrrs-alone-guard
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-02
+  end: ''
+  folded: []
+  overview: false
+  plain: In plan 69c1, our BBR alone moved 2.7 % less data at c8 than main (p 0.0001), worse than the 1.3 % predicted; it is the clause the scored test failed on first, and nothing explains it yet.
+  notes: 'Diagnosis running from 69c1''s stored rows (docs/derivations/bbrrs-69c1-c8.md, branch raw69c1): does the paused sender with a full store (rec-defect-full-store-holes) account for it, or the slow-leg window or resend share?'

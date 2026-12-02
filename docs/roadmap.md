@@ -430,6 +430,7 @@ flowchart TB
 | Our BBR's window covers the loaded loop time | ○ next | Our BBR's ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths. |
 | Our BBR without the gate moves the slow leg's queue into quinn | ⚠ open | At c8 our BBR without the gate reads 1.35-1.45 times the in-order delay of the standard BBR. The slow leg's queue does move into quinn's send queue, but that adds about nothing. The extra delay is time spent waiting for lost packets, while both BBRs keep the sender's store full: under the same full store ours holds more unrepaired holes, because its fast leg's round trip is shorter. The hand-off gate avoids the full store and cuts the delay about 40 times. |
 | Our BBR loses about 1 % goodput at c2 | ⚠ open | On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why. |
+| Our BBR loses 2.7 % goodput at c8 against main | ⚠ open | In plan 69c1, our BBR alone moved 2.7 % less data at c8 than main (p 0.0001), worse than the 1.3 % predicted; it is the clause the scored test failed on first, and nothing explains it yet. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -1336,7 +1337,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 3 in progress, 11 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 2 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (14 done, 5 in progress, 5 next, 5 blocked, 2 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 36 nodes (14 done, 6 in progress, 5 next, 5 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 4 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 78 nodes (57 done, 2 in progress, 13 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
