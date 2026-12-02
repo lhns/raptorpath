@@ -159,6 +159,10 @@ An arm **leaves the queue** when r(X) ≤ 0.3 or W₉₅(X) is not below W₉₅
 | row panic or other timeout | `[FS] outcome` not `client_ok`, or `rc` ≠ 0 in `done` | NO_DATA; reported with its cause |
 | docker / host | container exits early | re-launch the missing rows at the same seeds |
 
+**Runner aborts after registration (recorded; nothing measured or scored changed):**
+- 20:44Z: the first launch was stopped during its build: the two arms of one container shared `/out/build.txt` (fixed: `build-<arm>.txt`).
+- 20:49Z: the second launch ran 25 rows with the two arms of one container on the same `FS_PORT` sequence. 17 rows failed at connection set-up (`client_err:…timed_out` after 0.3 s, 9 datagrams), because the sim binds a real socket per row. All rows were deleted unread and re-run from 20:52Z with a port base per arm (`rows.sh` 6th argument). Only the `[PWSEAM]` lines were looked at, to see the seam act.
+
 ### 2.8 Files
 
 - `sim-c8-honest-inputs/hi.py` (readout), `score.py` (§2.4–2.6 applied literally; smoke-tested on the §1.1 rows renamed to the four arms, before any registered row), `rows.sh` (the in-container runner: build once, copy the binary to `/out/bin-<arm>`, run the rows 5 per arm at a time, log each row's binary sha256), `dcargo.sh` (the Docker launcher; `HI_DIR`, `HI_REPO`).
