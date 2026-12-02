@@ -262,6 +262,8 @@ def score69g(paths, out=print, which="g1", extra=True):
     """score41d's output (the TRUNCATED mapping of plan 67), then the G witness table, the BAND69 lines, the STOPS69 line and `GATE-69G1|2 <class> (...)`. The class is computed in this order: UNSCOREABLE (an abort token), NO VERDICT
     (more than 4 voided slots, or 41d's own), UNSCOREABLE (an unreplaced witness void), FAIL, TRUNCATED (a cut battery), PASS. A STOP is a LABEL: it only replaces PASS / TRUNCATED (`GATE-69G1 STOP (computed PASS; ...)`) and is
     appended to any other class; it never masks a FAIL."""
+    all_paths = list(paths)
+    paths = [p for p in all_paths if os.path.basename(p) != "replz.log"]      # plan 69c: the P38 family (verdict, abort tokens, cut flag) is scored on ld.log + repl.log only; replz.log (G3's Z replacement run) is read for the Z rows alone, its faults are the envelope's ABORT-REPLACE
     tr = s67.truncated(paths) or os.path.exists(os.path.join(os.path.dirname(paths[0]), "TRUNCATED"))      # the envelope records a cut as the user-owned TRUNCATED marker (the ledger itself is root-owned)
 
     def out41(ln):
@@ -287,11 +289,11 @@ def score69g(paths, out=print, which="g1", extra=True):
     for r in unrep:
         out(f"  {'/'.join(r.get('void69') or ['WITNESS-FAIL'])} {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} not replaced: {'; '.join(r.get('problems') or [])}")
     stops_p38 = stop_rows(rows_all, repeat=which == "g3")
-    stops_z = stop_rows(rows_of(paths)[0], repeat=True) if which == "g3" else []      # G3's reported Z rows: the same STOP label (a witness failed again after the replacement)
+    stops_z = stop_rows(rows_of(all_paths)[0], repeat=True) if which == "g3" else []      # G3's reported Z rows: the same STOP label (a witness failed again after the replacement)
     stops = stops_p38 + stops_z
     for r, rs in stops:
         out(f"  STOP69 {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): {'; '.join(rs)}")
-    out(stops_line("g3" if which == "g3" else "g", paths))
+    out(stops_line("g3" if which == "g3" else "g", all_paths))
     sidecar_record(paths, out)
     aborted = sorted({t for t in tokens if t in pp.ABORT_TOKENS})
     name = "GATE-69G" + which[1:]
@@ -319,7 +321,7 @@ def score69g(paths, out=print, which="g1", extra=True):
         txt = (txt + "; " if txt else "") + f"{len(stops)} stop row(s)"
     if which == "g3" and extra:      # reg-bbrrs-alone.md sections 3 and 4: the reported readings beside the label (they decide nothing)
         import s69c_report
-        s69c_report.g3_report(paths, rows_all, rows, computed, bool(stops) or cls == "STOP", tr, out)
+        s69c_report.g3_report(all_paths, rows_all, rows, computed, bool(stops) or cls == "STOP", tr, out)
     out(f"{name} {cls}" + (f" ({txt})" if txt else ""))
     return dict(res, truncated=tr, gate=cls, computed=computed), len(stops), len(unrep)
 

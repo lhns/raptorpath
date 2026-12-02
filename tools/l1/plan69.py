@@ -9,7 +9,7 @@ Sessions (LD_PLAN):  69a  stages G1 then G2, scored: plan 41d exactly (c1s, c1d,
                      69a / 69b with LD_REHEARSE=1: builds and tools tests, then the smoke of every stage, no battery (69a: one G row and one B row on each of c1s, c1d, c2, c8 with every witness read and all 22 clause fields non-null)
                      69c1 stages G3 then D, 69c2 stage C (docs/derivations/reg-bbrrs-alone.md, plan 69c): G3 = plan 41d with the CAND arm = R4 (RWM_QUIC_CC=bbr_rs alone, LD_WITNESS69 = g3) and the reported Z rows (plan 69cz) interleaved
                           in G3's own battery run (a P69ROW family beside the P38ROW pools); D = c2 Realtime 100 MB rho = 1, arms Boff Zoff Bon Zon (the diagnostics switch); C = c1s and c1d at 5 GB, B and R4. BASE and CAND are 69a's binaries by sha (LD_RUN69A).
-                     69c1 / 69c2 with LD_REHEARSE=1 (or the token 69c): the rehearsal INSTALLS the plan-69 rehearsal binaries by sha (builds nothing) and smokes G3 (with its Z rows), D and C
+                     69c1 / 69c2 with LD_REHEARSE=1 (either token; the rehearsal session is named 69c internally): the rehearsal INSTALLS the plan-69 rehearsal binaries by sha (builds nothing) and smokes G3 (with its Z rows), D and C
 Battery plans:       41d (stages G1 / G2 / G3, LD_WITNESS69=g1|g2|g3)   69bk (K)   69ba (A)   69brt (RT)   69bl (L)   69bp (P)   69cz (Z rows of G3)   69cd (D)   69cc (C)
 
     plan69.py plan <plan> [smoke]            the 69b stage's table, `cell store arm seed rep` per line; plan 41d <g1|g2> [smoke]: the guard's table (smoke: one BASE and one CAND row on each of c1s, c1d, c2, c8 in G1; c2 only in G2)

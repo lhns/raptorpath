@@ -377,6 +377,34 @@ check("clause counts: v2 scores 22 clauses; the CPU-only family keeps 8, non-CPU
       and sum(1 for c, v in defs_n.items() for n in v if (c, n) not in b48.REST_EXCLUDE) == 20)
 check("the echo constants and CRASH agree with the scorer's", plan69.CRASH == s.CRASH and rc.R2B_MEDIAN_MAX == 0.05 and rc.R2B_ROW_MAX == 0.25 and rc.QMIN_LATCH_US == 500 and rc.QRN_MIN == 2)
 
+# ── review 2: G3 scores its P38 family on ld.log + repl.log only; an abort token in the Z replacement run's ledger must not mask a FAIL ──
+seen = []
+_old_sg, _old_g3 = pp._score_guard, rc.g3_report
+
+
+def _fake_guard(paths, out, cs, rows_fn=None):
+    seen.append(list(paths))
+    return {"gate": "FAIL"}
+
+
+pp._score_guard, rc.g3_report = _fake_guard, lambda *a, **k: None
+try:
+    ld = os.path.join(tmp, "g3ld.log")
+    rz = os.path.join(tmp, "replz.log")
+    open(ld, "w").write("P38ROW " + json.dumps({"cell": C2, "arm": "CAND", "seed": "42", "rep": 1, "status": "LIVE", "store": "def", "problems": [], "dnf": False, "void69": [], "stop69": []}) + "\nLD-BATTERY-DONE tag=ld blocks=12\n")
+    open(rz, "w").write("ABORT-SHA start: x != y -- battery stopped\nABORT-LOCK held\n")
+    o3 = []
+    s.score69g([ld, os.path.join(tmp, "repl.log"), rz], o3.append, "g3")
+finally:
+    pp._score_guard, rc.g3_report = _old_sg, _old_g3
+check("G3: an ABORT-SHA / ABORT-LOCK line in replz.log (the Z replacement run) does not make GATE-69G3 UNSCOREABLE: the P38 family is scored on ld.log + repl.log only, a FAIL stays a FAIL",
+      seen and all(os.path.basename(x) != "replz.log" for x in seen[0]) and [x for x in o3 if x.startswith("GATE-69G3")][-1].startswith("GATE-69G3 FAIL"), (seen, o3[-2:]))
+# N1: a cut G3 reads the ladder's goodput and wrtt conditions UNREAD below the design
+short = [r for r in gset(cand_mbps=80.0) if r["seed"] == "42" and r["rep"] == 1]
+check("ladder: a cut G3 (rows below the design) reads step 3's goodput and wrtt conditions UNREAD: never REGRESSION from partial rows",
+      lad(short, False, 0.2, None)[0] == "LADDER INCOMPLETE (C cut or absent)" and lad(gset(cand_mbps=80.0), False, 0.2, None)[0] == "REGRESSION")
+check("the envelope's scorer gets LD_BASE_SHA (score.txt names the pinned BASE, not 4926822)", rd("loopdiag_p69.sh").count('LD_BASE_SHA="${P69PIN[BASE]:-}" python3 ./s69_score.py "${scr[@]}"') == 2)
+
 try:
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)

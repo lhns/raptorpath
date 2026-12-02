@@ -300,8 +300,8 @@ stage69() { # name
     *) era "ABORT-SCORE stage $name: the stop reader failed (no STOPS69 line): a harness fault, not a stop"; fault=1 ;;
   esac
   local scrc=0
-  if [ "$name" = "g3" ]; then python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" "$dir/replz.log" > "$dir/score.txt" 2>&1; scrc=$?
-  elif [ -n "$w" ]; then python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" > "$dir/score.txt" 2>&1; scrc=$?
+  if [ "$name" = "g3" ]; then LD_BASE_SHA="${P69PIN[BASE]:-}" python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" "$dir/replz.log" > "$dir/score.txt" 2>&1; scrc=$?
+  elif [ -n "$w" ]; then LD_BASE_SHA="${P69PIN[BASE]:-}" python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" > "$dir/score.txt" 2>&1; scrc=$?
   else python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" > "$dir/score.txt" 2>&1; scrc=$?; fi
   # a scorer that dies (a traceback, an import error) is a HARNESS FAULT, never a verdict or a stop
   [ "$scrc" = 0 ] || { era "ABORT-SCORE stage $name: s69_score.py exited $scrc ($dir/score.txt): a harness fault, not a verdict"; fault=1; }

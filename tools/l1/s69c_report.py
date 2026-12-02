@@ -193,11 +193,13 @@ def ladder_eval(g3_rows, gate_pass, p_rest_v2, c_rows, c_cut, out):
     good = {}
     for cell in LONG:
         c, b = b48._goodput_med(g3_rows, cell, "CAND"), b48._goodput_med(g3_rows, cell, "BASE")
-        good[cell] = (None if (c is None or not b) else c >= COST_GOODPUT * b, f"R4 {_f(c, 1)} / B {_f(b, 1)} = {_f(_ratio(c, b))} (need >= {COST_GOODPUT})")
+        short = min(len(pb.live(g3_rows, cell, "CAND")), len(pb.live(g3_rows, cell, "BASE"))) < design_g3()      # a cut G3 reads these conditions UNREAD, as R2b and the tail do
+        good[cell] = (None if (short or c is None or not b) else c >= COST_GOODPUT * b, f"R4 {_f(c, 1)} / B {_f(b, 1)} = {_f(_ratio(c, b))} (need >= {COST_GOODPUT})")
     wr = {}
     for cell, leg, nm in ((C2, 0, "c2"), (C8, SLOW_LEG[C8], "c8 slow leg")):
         c, b = b48._wrtt_p50(g3_rows, cell, "CAND", leg), b48._wrtt_p50(g3_rows, cell, "BASE", leg)
-        wr[cell] = (None if (c is None or b is None) else c <= COST_WRTT * b, f"{nm}: R4 {_f(c, 1)} / B {_f(b, 1)} ms = {_f(_ratio(c, b))} (need <= {COST_WRTT})")
+        short = min(len(pb.live(g3_rows, cell, "CAND")), len(pb.live(g3_rows, cell, "BASE"))) < design_g3()
+        wr[cell] = (None if (short or c is None or b is None) else c <= COST_WRTT * b, f"{nm}: R4 {_f(c, 1)} / B {_f(b, 1)} ms = {_f(_ratio(c, b))} (need <= {COST_WRTT})")
     prest = None if p_rest_v2 is None else p_rest_v2 > pb.P_PASS
     s3 = tri_and(prest, good[C2][0], good[C8][0], wr[C2][0], wr[C8][0], *[tails[c][0] for c in LONG + C1])
     out(f"  2. PROMOTE-ELIGIBLE: G3 {'PASS' if gate_pass else 'not PASS'}, tail clause at c2 / c8 / c1s / c1d -> {s2 if s2 is not None else 'UNREAD'}")
