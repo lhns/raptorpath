@@ -87,6 +87,7 @@ flowchart TB
     meas_gate_law_liveness["⛔ Every law runs and<br/>moves"]
     meas_gate_guard_absolute["⛔ Merge check gets<br/>absolute clauses"]
     meas_gate_sim_registration["○ Predictions fixed<br/>before simulator runs"]
+    meas_defect_quinn_rttmin_below_prop>"⚠ quinn's minimum RTT<br/>reads below<br/>propagation on two-<br/>path rows"]
     meas_l0_sim_bench ~~~ meas_transport_comparison
     meas_l0_sim_bench ~~~ meas_matrix_bench
     meas_l0_sim_bench ~~~ meas_adr51_scenarios
@@ -171,6 +172,9 @@ flowchart TB
     meas_gate_archive_manifest ~~~ meas_gate_law_liveness
     meas_gate_truth_ratios ~~~ meas_gate_guard_absolute
     meas_gate_estimator_memory ~~~ meas_gate_sim_registration
+    meas_gate_law_liveness ~~~ meas_defect_quinn_rttmin_below_prop
+    meas_gate_guard_absolute ~~~ meas_defect_quinn_rttmin_below_prop
+    meas_gate_sim_registration ~~~ meas_defect_quinn_rttmin_below_prop
     meas_l0_sim_bench --> meas_transport_comparison
     meas_l0_sim_bench --> meas_matrix_bench
     meas_adr51_scenarios --> meas_l1_harness
@@ -198,7 +202,7 @@ flowchart TB
     meas_gate_archive_manifest --> meas_gate_law_liveness
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
-    linkStyle 90,93,94,95 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 93,96,97,98 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -218,7 +222,7 @@ flowchart TB
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting mixed
-    class meas_defect_rules_by_hand,meas_defect_cr61_large_pool finding
+    class meas_defect_rules_by_hand,meas_defect_cr61_large_pool,meas_defect_quinn_rttmin_below_prop finding
     class meas_w1_bracket_fix inprog
     class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration next
     class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
@@ -308,6 +312,7 @@ flowchart TB
 | `meas-gate-guard-absolute` | Merge check gets absolute clauses | instrument | no-cargo | blocked | unrated |  |  | meas-gate-truth-ratios, meas-guard-bulk-blind |  |  |  |  |
 | `meas-gate-sim-registration` | Predictions fixed before simulator runs | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-defect-rules-by-hand` | Measurement rules followed by hand | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
+| `meas-defect-quinn-rttmin-below-prop` | quinn's minimum RTT reads below propagation on two-path rows | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -391,6 +396,7 @@ flowchart TB
 | `meas-gate-guard-absolute` | Merge check gets absolute clauses |  |  | The merge check compares a change with main, so a fault present in both passes; it gains checks against the truth on each side (fed loss against wire loss, in-flight count against outstanding) alongside the comparison. | Plan gate 8. Done when the guard scorer reads truth_check's ratios as witnesses on both arms and a stub-run fixture with the same out-of-band ratio on BASE and CAND does not PASS. Seed, not shown: the guard of model-fix-inflight-count reads the count ratio red on BASE and green on CAND at c2 Auto. Thresholds: the truth band of meas-gate-truth-ratios; the comparison keeps rank-minp, calibrated on identical runs. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) |  |  |  |  |
 | `meas-gate-sim-registration` | Predictions fixed before simulator runs |  |  | Results from the simulators that feed a decision follow the same rule as real-network runs: the cells, the scoring and the prediction are committed first, and the random seeds are derived from that commit so they cannot be picked afterwards. | Plan gate 9; measurement-discipline rule 11 extended to the engine sim, cc_sim and tools/toy. Artifact CI inspects: a results file's 'registration: <sha>' line. Done when tools/ci/registration_check.py runs in tier A: the sha is an ancestor of the results commit, the scorer's hash equals the registered one, and each seed equals the first 8 bytes of sha256(registration sha, cell id, index) for index 0 to n-1, with n and the smallest effect it can show stated in the registration (no floor for n yet: a candidate passed at 8 seeds and failed at 32); red and green on fixtures in tools/ci/test_ci_tools.py. Seed: the stale-backlog first draft, scored on runs already read (three-knobs-revision4.md 15.16 and its three registrations). Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) |  |  |  |  |
 | `meas-defect-rules-by-hand` | Measurement rules followed by hand |  |  | The rules that would have caught today's faults already existed (prove the mechanism ran, a gauge per limit, formula first, no bulk-only merge check), but nothing checks them, so they held only where someone remembered. | Found 2026-12-01 (validation-gap review, fifth root cause). Rules 1, 17 and 18 of docs/measurement-discipline.md and CLAUDE.md's formula-first and Bulk-only-guard rules have no artifact a check reads; render.py --check and ledger_cover.py run in no workflow. Each gate of the plan names the artifact CI inspects. Fixed by infra-gate-ledger-claims and meas-gate-review-repro. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate. |  |  |  |  |
+| `meas-defect-quinn-rttmin-below-prop` | quinn's minimum RTT reads below propagation on two-path rows |  |  | On stored c1d rows quinn's own minimum round-trip time reads below the link's propagation delay on 23 of 24 path-rows, down to 0.00 ms, so any law reading it gets an impossible value. | Found by docs/derivations/store-holding-time.md (stored plan 69c rows). Unknown whether it is quinn's per-path clock, ack-delay subtraction, or our reporting. Readers to find: any engine law reading rtt.min(). |  |  |  |  |
 
 ### Folded items per node
 

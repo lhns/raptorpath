@@ -8216,7 +8216,7 @@ nodes:
   folded: []
   overview: true
   plain: 'An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix.'
-  notes: 'Law ledger: E04, E03. Ranks 1-2, ships with F01 (store-engine-form-impl). OPEN RESEARCH PROBLEM. Seven failed attempts, all already in the tree: the send-interval sampler under-reads x0.1-0.5 (§23) and the quinn-rate and loop-time options fail (§24, both store-input-search); bbr_rs''s delivered rate is circular at c2 (§27, store-input-search); the derivation from committed ledgers NONE-CLOSES (§34, store-input-search); receiver dispersion is NOT-YET (§36, §40, store-engine-form); the netem-oracle L converges only at c2 (§43b, store-engine-form); the power-seeking law is not viable (§29, store-power-law). Untested candidates: for RTprop, quinn''s wire rtt.min() and bbr_rs''s m-hat; for the rate, bbr_rs''s b-hat or a law that needs no rate. The bbr_rs estimates come from the round-2 work, hence the edge to cc-bbrrs-r2. Fallback if no honest input is found: ship the law with the N·pool ceiling as a declared resource bound outside the law (FORMULA-FIRST provenance class), its bind fraction gauged and reported on every battery, and the inputs marked DISHONEST-INPUT in the ledger with the store law left open. Done when: a derivation in the paper names a link-rate source the store cap does not itself set (or a law that needs none) and an RTprop from a wire clock, each with a test that it reads the link at c8 within a stated bound; or, failing that, the fallback above is written into the paper and the ledger. Ships in one change and one battery with the store-law fix. Was titled ''Honest rate and delay inputs''. ledger: E03, E04, F01 2026-12-01 ledger wave inputs group (unreviewed): the store''s time law reads no rate estimator, so this node may close by its ''a law that needs none'' exit; the max-rate over-read is L x J_max / 1 ms (acks per 1 ms slice).'
+  notes: 'Law ledger: E04, E03. Ranks 1-2, ships with F01 (store-engine-form-impl). OPEN RESEARCH PROBLEM. Seven failed attempts, all already in the tree: the send-interval sampler under-reads x0.1-0.5 (§23) and the quinn-rate and loop-time options fail (§24, both store-input-search); bbr_rs''s delivered rate is circular at c2 (§27, store-input-search); the derivation from committed ledgers NONE-CLOSES (§34, store-input-search); receiver dispersion is NOT-YET (§36, §40, store-engine-form); the netem-oracle L converges only at c2 (§43b, store-engine-form); the power-seeking law is not viable (§29, store-power-law). Untested candidates: for RTprop, quinn''s wire rtt.min() and bbr_rs''s m-hat; for the rate, bbr_rs''s b-hat or a law that needs no rate. The bbr_rs estimates come from the round-2 work, hence the edge to cc-bbrrs-r2. Fallback if no honest input is found: ship the law with the N·pool ceiling as a declared resource bound outside the law (FORMULA-FIRST provenance class), its bind fraction gauged and reported on every battery, and the inputs marked DISHONEST-INPUT in the ledger with the store law left open. Done when: a derivation in the paper names a link-rate source the store cap does not itself set (or a law that needs none) and an RTprop from a wire clock, each with a test that it reads the link at c8 within a stated bound; or, failing that, the fallback above is written into the paper and the ledger. Ships in one change and one battery with the store-law fix. Was titled ''Honest rate and delay inputs''. ledger: E03, E04, F01 2026-12-01 ledger wave inputs group (unreviewed): the store''s time law reads no rate estimator, so this node may close by its ''a law that needs none'' exit; the max-rate over-read is L x J_max / 1 ms (acks per 1 ms slice). 2026-12-02: 2026-12-02 store-holding-time.md: quinn rtt.min() is a lifetime floor statistic (0.40-0.43 of the knee) and reads below propagation on 23 of 24 c1d path-rows (down to 0.00 ms); bbr_rs b-hat reads 1.01-1.06x the link on the VM but exists only under bbr_rs and was never read with the store binding near the knee.'
 - id: rec-wire-clock-derivation
   title: Recovery-clock derivation (wire clock)
   track: rec
@@ -10615,8 +10615,8 @@ nodes:
   end: ''
   folded: []
   overview: false
-  plain: 'The store limit''s shape (rate x time x (1+q)) reproduces the measured knees when fed the top of the queue-free loop; the shipped law feeds the queue-free floor, so it asks for about 0.55-0.62 of the knee. Fix the holding-time statistic.'
-  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01'
+  plain: The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms.
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01 2026-12-02: 2026-12-02 docs/derivations/store-holding-time.md: cap = clamp((1+q)*sum lambda_i*R_i, 10, N*pool). Against the stored static knees (plans 56, 60), even the oracle loop top lands c2 at its 0.95 point, c8 at 0.80 of the knee (goodput 0.91), c1s at 0.56; Little''s law says the time must be 1.12x (c2), 1.30-1.56x (c8) and 4.7x (c1s) the top. Missing terms: c8''s two-path coupling and c1s''s receiver term. The drained-round loop maximum is not available on main (quinn BBR''s ProbeRtt runs on the over-read window; app-limited quinn skips it). Next: derive the c8 coupling term.'
 - id: rate-fix-pfec-engine-gap
   title: Repair success law against the engine's own outcomes
   track: rate
@@ -11818,3 +11818,22 @@ nodes:
   overview: false
   plain: In plan 69c1, our BBR alone moved 2.7 % less data at c8 than main (p 0.0001). Most of the lost time is the drain after the last new data, which starts with more open holes; the link to the full-store defect is inferred and its size did not replicate on stage K.
   notes: 'Diagnosis running from 69c1''s stored rows (docs/derivations/bbrrs-69c1-c8.md, branch raw69c1): does the paused sender with a full store (rec-defect-full-store-holes) account for it, or the slow-leg window or resend share? 2026-12-02: 2026-12-02 diagnosed from 69c1''s rows (docs/derivations/bbrrs-69c1-c8.md): the drain after the last new symbol carries most of the lost time (measured, roughly 75-100 % given tick phase: t_src reads 44.400 on 10 of 12 B rows; R4 resends +555 more in it at the same rate); the source phase is unaffected (rate 0.997, same pause share). Inferred: it is the same hole excess as the c8 delay (rec-defect-full-store-holes), paid once at the end; the gate''s drain is 0.06 s. The +625 open holes is a source-phase time mean, not a count at drain start. Size does not replicate on K (dT_tail/dD_src 0.72 on G3 against 0.27 on K; K within-arm r -0.32 B, -0.60 R4, n = 6; B''s tail moved 0.86 s between K and G3 on the same binary). Inferred: the registered 0.987 rode on K''s low B draw. No fix round by reg-bbrrs-alone 9.3''s scope (no c8 oracle cell) and 9.6.'
+
+- id: meas-defect-quinn-rttmin-below-prop
+  title: quinn's minimum RTT reads below propagation on two-path rows
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: On stored c1d rows quinn's own minimum round-trip time reads below the link's propagation delay on 23 of 24 path-rows, down to 0.00 ms, so any law reading it gets an impossible value.
+  notes: 'Found by docs/derivations/store-holding-time.md (stored plan 69c rows). Unknown whether it is quinn''s per-path clock, ack-delay subtraction, or our reporting. Readers to find: any engine law reading rtt.min().'
