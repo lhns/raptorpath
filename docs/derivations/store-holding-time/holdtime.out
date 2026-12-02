@@ -1,0 +1,94 @@
+MAP (W total, goodput / own control, λ_src per path, source)
+  c1s-400 W=   64 gp/ctl=0.251 lam=[20939] T_hold=W/Σλ=3.06 ms (s60b)
+  c1s-400 W=  128 gp/ctl=0.434 lam=[36356] T_hold=W/Σλ=3.52 ms (s60b)
+  c1s-400 W=  192 gp/ctl=0.579 lam=[48304] T_hold=W/Σλ=3.97 ms (s60b)
+  c1s-400 W=  384 gp/ctl=0.825 lam=[72765] T_hold=W/Σλ=5.28 ms (s56)
+  c1s-400 W=  512 gp/ctl=0.900 lam=[80116] T_hold=W/Σλ=6.39 ms (s56)
+  c1s-400 W=  768 gp/ctl=0.982 lam=[86426] T_hold=W/Σλ=8.89 ms (s56)
+  c1s-400 W= 1024 gp/ctl=0.998 lam=[88237] T_hold=W/Σλ=11.61 ms (s56)
+  c1s-400 W= 2048 gp/ctl=1.000 lam=[82951] T_hold=W/Σλ=24.69 ms (s60b)
+  c1s-400 W= 2048 gp/ctl=1.000 lam=[88246] T_hold=W/Σλ=23.21 ms (s56)
+  c2-100 W=   16 gp/ctl=0.112 lam=[1065] T_hold=W/Σλ=15.02 ms (s60a)
+  c2-100 W=   32 gp/ctl=0.217 lam=[2079] T_hold=W/Σλ=15.39 ms (s60a)
+  c2-100 W=   48 gp/ctl=0.321 lam=[3078] T_hold=W/Σλ=15.59 ms (s60a)
+  c2-100 W=  128 gp/ctl=0.786 lam=[7495] T_hold=W/Σλ=17.08 ms (s56)
+  c2-100 W=  160 gp/ctl=0.930 lam=[8880] T_hold=W/Σλ=18.02 ms (s60a)
+  c2-100 W=  160 gp/ctl=0.935 lam=[8908] T_hold=W/Σλ=17.96 ms (s56)
+  c2-100 W=  176 gp/ctl=0.969 lam=[9264] T_hold=W/Σλ=19.00 ms (s60a)
+  c2-100 W=  192 gp/ctl=0.990 lam=[9459] T_hold=W/Σλ=20.30 ms (s60a)
+  c2-100 W=  192 gp/ctl=0.993 lam=[9482] T_hold=W/Σλ=20.25 ms (s56)
+  c2-100 W=  256 gp/ctl=1.000 lam=[9568] T_hold=W/Σλ=26.76 ms (s60a)
+  c2-100 W=  256 gp/ctl=1.002 lam=[9560] T_hold=W/Σλ=26.78 ms (s56)
+  c2-100 W=  384 gp/ctl=1.002 lam=[9553] T_hold=W/Σλ=40.20 ms (s56)
+  c2-100 W= 2048 gp/ctl=1.000 lam=[9546] T_hold=W/Σλ=214.54 ms (s60a)
+  c2-100 W= 2048 gp/ctl=1.000 lam=[9553] T_hold=W/Σλ=214.38 ms (s56)
+  c8-100 W=   32 gp/ctl=0.174 lam=[1962, 3] T_hold=W/Σλ=16.28 ms (s60a)
+  c8-100 W=   64 gp/ctl=0.338 lam=[3813, 6] T_hold=W/Σλ=16.76 ms (s60a)
+  c8-100 W=   96 gp/ctl=0.489 lam=[5495, 12] T_hold=W/Σλ=17.43 ms (s60a)
+  c8-100 W=  160 gp/ctl=0.747 lam=[8382, 35] T_hold=W/Σλ=19.01 ms (s56)
+  c8-100 W=  224 gp/ctl=0.871 lam=[9652, 172] T_hold=W/Σλ=22.80 ms (s56)
+  c8-100 W=  256 gp/ctl=0.898 lam=[9757, 341] T_hold=W/Σλ=25.35 ms (s60a)
+  c8-100 W=  320 gp/ctl=0.944 lam=[9782, 815] T_hold=W/Σλ=30.20 ms (s60a)
+  c8-100 W=  320 gp/ctl=0.946 lam=[9791, 821] T_hold=W/Σλ=30.15 ms (s56)
+  c8-100 W=  384 gp/ctl=0.977 lam=[9759, 1213] T_hold=W/Σλ=35.00 ms (s60a)
+  c8-100 W=  512 gp/ctl=0.993 lam=[9760, 1427] T_hold=W/Σλ=45.77 ms (s60a)
+  c8-100 W=  512 gp/ctl=0.995 lam=[9754, 1422] T_hold=W/Σλ=45.81 ms (s56)
+  c8-100 W=  768 gp/ctl=1.002 lam=[9733, 1527] T_hold=W/Σλ=68.21 ms (s56)
+  c8-100 W= 1280 gp/ctl=1.000 lam=[9731, 1586] T_hold=W/Σλ=113.10 ms (s56)
+  c8-100 W= 1280 gp/ctl=1.000 lam=[9735, 1547] T_hold=W/Σλ=113.46 ms (s60a)
+
+HOLDING TIME BY LITTLE at the knee and the flat edge (what (1+q)·T must equal for the fixed point to land there)
+  c2-100 knee W=168: T_hold=18.49 ms -> needed T = T_hold/(1+q) = 16.81 ms (rate-weighted)
+  c2-100 flat W=192: T_hold=20.30 ms -> needed T = T_hold/(1+q) = 18.45 ms (rate-weighted)
+  c8-100 knee W=340: T_hold=31.70 ms -> needed T = T_hold/(1+q) = 28.82 ms (rate-weighted)
+  c8-100 flat W=512: T_hold=45.77 ms -> needed T = T_hold/(1+q) = 41.61 ms (rate-weighted)
+  c1s-400: no knee (no plateau)
+
+F1 LINK FORM: ask = (1+q)·Σ L_src·T  (static; with an honest link rate the ask is this number at every tick)
+  TOP      c2-100   ask=  167.9 ask/knee= 1.00 gp/ctl at ask=0.952   ceiling-bind=0 floor-bind=0
+  TOP      c8-100   ask=  272.8 ask/knee= 0.80 gp/ctl at ask=0.910   ceiling-bind=0 floor-bind=0
+  TOP      c1s-400  ask=  209.8 ask/knee=    - gp/ctl at ask=0.602   ceiling-bind=0 floor-bind=0
+  TOP0.96  c2-100   ask=  161.2 ask/knee= 0.96 gp/ctl at ask=0.937   ceiling-bind=0 floor-bind=0
+  TOP0.96  c8-100   ask=  261.9 ask/knee= 0.77 gp/ctl at ask=0.903   ceiling-bind=0 floor-bind=0
+  TOP0.96  c1s-400  ask=  201.4 ask/knee=    - gp/ctl at ask=0.591   ceiling-bind=0 floor-bind=0
+  TOP1.04  c2-100   ask=  174.6 ask/knee= 1.04 gp/ctl at ask=0.966   ceiling-bind=0 floor-bind=0
+  TOP1.04  c8-100   ask=  283.7 ask/knee= 0.83 gp/ctl at ask=0.918   ceiling-bind=0 floor-bind=0
+  TOP1.04  c1s-400  ask=  218.2 ask/knee=    - gp/ctl at ask=0.613   ceiling-bind=0 floor-bind=0
+  P90F     c2-100   ask=  170.1 ask/knee= 1.01 gp/ctl at ask=0.956   ceiling-bind=0 floor-bind=0
+  P90F     c8-100   ask=  282.9 ask/knee= 0.83 gp/ctl at ask=0.917   ceiling-bind=0 floor-bind=0
+  P90F     c1s-400  ask=  344.1 ask/knee=    - gp/ctl at ask=0.774   ceiling-bind=0 floor-bind=0
+  QMIN     c2-100   ask=   65.8 ask/knee= 0.39 gp/ctl at ask=0.424   ceiling-bind=0 floor-bind=0
+  QMIN     c8-100   ask=  146.9 ask/knee= 0.43 gp/ctl at ask=0.695   ceiling-bind=0 floor-bind=0
+  QMIN     c1s-400  ask=  222.4 ask/knee=    - gp/ctl at ask=0.618   ceiling-bind=0 floor-bind=0
+
+F2 LITTLE FORM: ratio r(W) = (1+q)·Σλ_i(W)·T_i / W on the map; a stable fixed point is a downward crossing of 1
+  TOP      c1s-400  crossings: none: r<1 on the whole map (runs below it)
+      r(W): 64:0.72 128:0.62 192:0.55 384:0.42 512:0.34 768:0.25 1024:0.19 2048:0.09 2048:0.09
+  TOP      c2-100   crossings: 146(down, gp/ctl 0.868)
+      r(W): 16:1.17 32:1.14 48:1.13 128:1.03 160:0.98 160:0.98 176:0.93 192:0.87 192:0.87 256:0.66 256:0.66 384:0.44 2048:0.08 2048:0.08
+  TOP      c8-100   crossings: 107(down, gp/ctl 0.535)
+      r(W): 32:1.08 64:1.05 96:1.01 160:0.93 224:0.80 256:0.74 320:0.68 320:0.68 384:0.62 512:0.49 512:0.49 768:0.33 1280:0.20 1280:0.20
+  TOP0.96  c1s-400  crossings: none: r<1 on the whole map (runs below it)
+      r(W): 64:0.69 128:0.60 192:0.53 384:0.40 512:0.33 768:0.24 1024:0.18 2048:0.09 2048:0.09
+  TOP0.96  c2-100   crossings: 119(down, gp/ctl 0.733)
+      r(W): 16:1.12 32:1.10 48:1.08 128:0.99 160:0.94 160:0.94 176:0.89 192:0.83 192:0.83 256:0.63 256:0.63 384:0.42 2048:0.08 2048:0.08
+  TOP0.96  c8-100   crossings: 74(down, gp/ctl 0.384)
+      r(W): 32:1.04 64:1.01 96:0.97 160:0.90 224:0.77 256:0.71 320:0.65 320:0.65 384:0.60 512:0.47 512:0.47 768:0.32 1280:0.19 1280:0.19
+  TOP1.04  c1s-400  crossings: none: r<1 on the whole map (runs below it)
+      r(W): 64:0.75 128:0.65 192:0.58 384:0.43 512:0.36 768:0.26 1024:0.20 2048:0.09 2048:0.10
+  TOP1.04  c2-100   crossings: 165(down, gp/ctl 0.946)
+      r(W): 16:1.22 32:1.19 48:1.17 128:1.07 160:1.02 160:1.02 176:0.96 192:0.90 192:0.90 256:0.68 256:0.68 384:0.46 2048:0.09 2048:0.09
+  TOP1.04  c8-100   crossings: 138(down, gp/ctl 0.659)
+      r(W): 32:1.13 64:1.10 96:1.05 160:0.97 224:0.83 256:0.77 320:0.71 320:0.71 384:0.65 512:0.51 512:0.51 768:0.35 1280:0.21 1280:0.21
+  P90F     c1s-400  crossings: 142(down, gp/ctl 0.465)
+      r(W): 64:1.18 128:1.02 192:0.91 384:0.68 512:0.56 768:0.41 1024:0.31 2048:0.15 2048:0.16
+  P90F     c2-100   crossings: 154(down, gp/ctl 0.903)
+      r(W): 16:1.19 32:1.16 48:1.14 128:1.04 160:0.99 160:0.99 176:0.94 192:0.88 192:0.88 256:0.67 256:0.67 384:0.44 2048:0.08 2048:0.08
+  P90F     c8-100   crossings: 160(down, gp/ctl 0.748)
+      r(W): 32:1.16 64:1.13 96:1.09 160:1.00 224:0.85 256:0.79 320:0.71 320:0.72 384:0.65 512:0.51 512:0.51 768:0.35 1280:0.21 1280:0.21
+  QMIN     c1s-400  crossings: none: r<1 on the whole map (runs below it)
+      r(W): 64:0.76 128:0.66 192:0.59 384:0.44 512:0.36 768:0.26 1024:0.20 2048:0.09 2048:0.10
+  QMIN     c2-100   crossings: none: r<1 on the whole map (runs below it)
+      r(W): 16:0.46 32:0.45 48:0.44 128:0.40 160:0.38 160:0.38 176:0.36 192:0.34 192:0.34 256:0.26 256:0.26 384:0.17 2048:0.03 2048:0.03
+  QMIN     c8-100   crossings: none: r<1 on the whole map (runs below it)
+      r(W): 32:0.47 64:0.45 96:0.44 160:0.40 224:0.36 256:0.34 320:0.33 320:0.33 384:0.32 512:0.25 512:0.25 768:0.17 1280:0.11 1280:0.10

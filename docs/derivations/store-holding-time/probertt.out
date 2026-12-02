@@ -1,0 +1,3 @@
+c2-100 p0: rows 12 dip ticks 88 window/pipe p10/p50/p90 2.06/2.54/3.46 wire srtt/2(D+J) p10/p50/p90 1.87/3.44/8.57
+c8-100 p0: rows 12 dip ticks 80 window/pipe p10/p50/p90 0.06/2.52/5.80 wire srtt/2(D+J) p10/p50/p90 1.51/2.88/8.19
+c8-100 p1: rows 12 dip ticks 407 window/pipe p10/p50/p90 2.03/4.55/8.03 wire srtt/2(D+J) p10/p50/p90 1.59/3.88/7.14
