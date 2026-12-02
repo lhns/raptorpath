@@ -10616,7 +10616,7 @@ nodes:
   folded: []
   overview: false
   plain: The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms.
-  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01 2026-12-02: 2026-12-02 docs/derivations/store-holding-time.md: cap = clamp((1+q)*sum lambda_i*R_i, 10, N*pool). Against the stored static knees (plans 56, 60), even the oracle loop top lands c2 at its 0.95 point, c8 at 0.80 of the knee (goodput 0.91), c1s at 0.56; Little''s law says the time must be 1.12x (c2), 1.30-1.56x (c8) and 4.7x (c1s) the top. Missing terms: c8''s two-path coupling and c1s''s receiver term. The drained-round loop maximum is not available on main (quinn BBR''s ProbeRtt runs on the over-read window; app-limited quinn skips it). Next: derive the c8 coupling term. 2026-12-02: 2026-12-02 docs/derivations/store-coupling.md: c8''s extra store is placement''s spill queue on the fast leg (per-leg Little closes; placement''s softmax at T = 0.15 predicts the slow-leg share 0.73-1.14x). Root cause: placement''s water-filling term reads Copa''s cwnd (2 400-11 000 against a 248-symbol pipe), so it is ~0 and T alone splits the load (ledger K05, K06). A store form funding that queue lands c8 at 0.986 but only while K05 stays dishonest. Status: diagnosed from stored maps, one asymmetric cell, unreviewed. Funding the queue in the store is rejected (it would fit a law to a defect). An honest placement window is recommended, but input fix versus a placement-law change is not yet decidable (two mechanisms land within 2 % at c8). Review running; registered decider: c8 static maps across RWM_PLACE_T.'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01 2026-12-02: 2026-12-02 docs/derivations/store-holding-time.md: cap = clamp((1+q)*sum lambda_i*R_i, 10, N*pool). Against the stored static knees (plans 56, 60), even the oracle loop top lands c2 at its 0.95 point, c8 at 0.80 of the knee (goodput 0.91), c1s at 0.56; Little''s law says the time must be 1.12x (c2), 1.30-1.56x (c8) and 4.7x (c1s) the top. Missing terms: c8''s two-path coupling and c1s''s receiver term. The drained-round loop maximum is not available on main (quinn BBR''s ProbeRtt runs on the over-read window; app-limited quinn skips it). Next: derive the c8 coupling term. 2026-12-02: 2026-12-02 docs/derivations/store-coupling.md: c8''s extra store is placement''s spill queue on the fast leg (per-leg Little closes; placement''s softmax at T = 0.15 predicts the slow-leg share 0.73-1.14x). Root cause: placement''s water-filling term reads Copa''s cwnd (2 400-11 000 against a 248-symbol pipe), so it is ~0 and T alone splits the load (ledger K05, K06). A store form funding that queue lands c8 at 0.986 but only while K05 stays dishonest. Status: diagnosed from stored maps, one asymmetric cell, unreviewed. Funding the queue in the store is rejected (it would fit a law to a defect). An honest placement window is recommended, but input fix versus a placement-law change is not yet decidable (two mechanisms land within 2 % at c8). Review running; registered decider: c8 static maps across RWM_PLACE_T. 2026-12-02: 2026-12-02 Fable review: holding-time doc stands with corrections (section 27''s rate failure predates the app-limited fix and read pacing_rate; c2''s fit is partly the residual funded by q; c8''s 0.95 point to reconcile). Corrections running on store-holding-fix and store-coupling-fix. A post-fix re-run of the bbr_rs rate test is added to the c8 VM session.'
 - id: rate-fix-pfec-engine-gap
   title: Repair success law against the engine's own outcomes
   track: rate
@@ -11839,7 +11839,7 @@ nodes:
   notes: 'Found by docs/derivations/store-holding-time.md (stored plan 69c rows). Unknown whether it is quinn''s per-path clock, ack-delay subtraction, or our reporting. Readers to find: any engine law reading rtt.min().'
 
 - id: place-defect-spill-queue
-  title: Placement may queue the fast leg at c8 through its window input (diagnosed, unreviewed)
+  title: At c8 placement queues the fast leg because both inputs of its load term are dishonest
   track: place
   kind: defect-verdict
   state: next
@@ -11848,15 +11848,15 @@ nodes:
   verdict_quote: ''
   headline: ''
   depends_on:
-  - store-fix-holding-time
+  - model-defect-placement-blind
   replaced_by: []
-  lane: vm
+  lane: no-cargo
   start: ''
   end: ''
   folded: []
   overview: false
-  plain: At c8, placement's water-filling term reads Copa's window, about 10-40 times the pipe, so it does nothing and the temperature alone splits the load; the fast leg queues and the store must hold that queue.
-  notes: 'From docs/derivations/store-coupling.md (stored static maps). Ledger K05 (window input), K06 (T underived). First steps: the registered T sweep (c8 static maps, RWM_PLACE_T 0.075/0.15/0.30, sim screen first; predictions in the doc''s section 4), then an honest-window arm (needs a build; shares the honest-rate input E04).'
+  plain: 'At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement''s load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change.'
+  notes: 'From docs/derivations/store-coupling.md (stored static maps). Ledger K05 (window input), K06 (T underived). First steps: the registered T sweep (c8 static maps, RWM_PLACE_T 0.075/0.15/0.30, sim screen first; predictions in the doc''s section 4), then an honest-window arm (needs a build; shares the honest-rate input E04). 2026-12-02: 2026-12-02 Fable review of store-coupling.md: diagnosis stands for the gate-off machine with corrections; root cause is two dishonest inputs (in_flight 0.26-0.30 of sout= at c8, first c8 reading of ledger E15; cwnd at MAX_CWND 10 000 on 75-90 % of late ticks on pinned rows, a clamp without a bind gauge). With the logged window the share law gives 0.142-0.148 vs 0.148 measured, so the load term is small, not zero. Prior art: store-law.md R3.3, paper 5.7 Fixed point c8, K05 (recorded fix I/W -> B/beta under the hand-off gate), K06 (T 2-4x too hot; conflicts with the store-funding form). Under the hand-off gate the gate''s admission splits the load (share 0.164 vs softmax 0.007-0.009). Temperature sweep withdrawn (not self-consistent, no witness). Decider: simulator test sim-c8-honest-inputs (main vs inflight-fix at static stores, registered predictions). Related: place-fix-load-term, inflight-fix (rate-defect-inflight-count if present).'
 
 - id: rec-defect-leg-no-redial
   title: A path whose connection idles out is never re-dialled

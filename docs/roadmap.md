@@ -411,7 +411,7 @@ flowchart TB
 | Placement temperature re-derived | ⛔ blocked | The placement law's fixed temperature 0.15 reads two to four times too hot against the spread the network actually shows, on the law's own delay reference. Correct the paper sentence and re-derive the temperature from measured inputs once the in-flight count and the network-library queue are honest. |
 | Placement load term that reads the real queue | ⛔ blocked | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. |
 | Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
-| Placement may queue the fast leg at c8 through its window input (diagnosed, unreviewed) | ⚠ open | At c8, placement's water-filling term reads Copa's window, about 10-40 times the pipe, so it does nothing and the temperature alone splits the load; the fast leg queues and the store must hold that queue. |
+| At c8 placement queues the fast leg because both inputs of its load term are dishonest | ⚠ open | At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement's load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
 | Default BBR sending window collapses | ⚠ open | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
@@ -552,7 +552,6 @@ flowchart TB
 - `meas-progress-baseline`: Cumulative progress benchmark
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
-- `place-defect-spill-queue`: Placement may queue the fast leg at c8 through its window input (diagnosed, unreviewed)
 
 **host-cargo**
 
@@ -611,6 +610,7 @@ flowchart TB
 - `rate-defect-pslot-steady`: Proactive repair slots fire in steady state
 - `rate-defect-loss-feed-low-rate`: Loss feed over-reads at low rate
 - `meas-defect-quinn-rttmin-below-prop`: quinn's minimum RTT reads below propagation on two-path rows
+- `place-defect-spill-queue`: At c8 placement queues the fast leg because both inputs of its load term are dishonest
 - `rec-defect-leg-no-redial`: A path whose connection idles out is never re-dialled
 <!-- END GENERATED: ready-now -->
 
