@@ -1,0 +1,56 @@
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/DONE-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/FAILED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/TRUNCATED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/REHEARSAL-R2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/REHEARSAL-G2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/all-era.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/TESTS.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/TESTS-OK (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/TESTS-FAIL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/SMOKE-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/REHEARSAL-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/ABORT-SMOKE (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/BINSHA.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/smoke.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/smoke-check.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/ld.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/score.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/parser-test.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/AMENDMENT69.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69c1/run/STOPPED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-PROOF-COMPLETE 2026-12-02T09:10:03Z user=VMUSER dir=/dev/shm/ld69c1/run launch=2026-12-02T09:10:03Z
+LD-ALL start plan=69c1 load=0.00 0.27 0.78 1/388 2468236 2026-12-02T09:10:03Z
+LD-ALL precondition met procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.27 avg60=0.37 avg300=0.19 total=5852599249 2026-12-02T09:10:11Z
+LD-ALL plan 69c1 budget: 10791s to LD_HARD (at least 10000s required: the worst case of the registration) 2026-12-02T09:10:11Z
+LOCK-TAKEN /tmp/rwm-vm.lock (noclobber + flock fd 10)
+LOCK-TAKEN ~/rp.lock (noclobber + flock fd 11)
+LD-ALL locks held; cotenants cargo=0 rustc=0 load=0.00 0.26 0.77; io=full avg10=0.27 avg60=0.37 avg300=0.19 total=5852599249 2026-12-02T09:10:11Z
+LD-ALL parser test ok 2026-12-02T09:13:39Z
+LD-ALL plan 69c1: the seats are built / installed by loopdiag_p69.sh (no shipped tree, no BASE tree here) 2026-12-02T09:13:39Z
+LD-ALL plan 69c1 seats: BASE CAND stages: g3 d 2026-12-02T09:13:39Z
+LD-ALL seat commits: BASE=3906ac6f3cce166d6d9f4181b94fbad1e8252f9f CAND=0522c480ee950c554bf780d6b72cb9ead94e785e  2026-12-02T09:13:40Z
+LD-ALL seat BASE: binary prebuilt from ~/n69r2/ld/run/bins69/BASE-raptorpath (no build) 2026-12-02T09:13:40Z
+LD-ALL seat BASE binary dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a equals its pin 2026-12-02T09:13:40Z
+LD-ALL seat BASE is the rehearsal's binary (sha equals the seat=BASE line of ~/n69cr/ld/run/BINSHA.txt) 2026-12-02T09:13:40Z
+LD-ALL seat BASE is 69a's binary (sha equals the seat=BASE line of 69a's BINSHA.txt) 2026-12-02T09:13:40Z
+LD-ALL seat CAND: binary prebuilt from ~/n69r2/ld/run/bins69/CAND-raptorpath (no build) 2026-12-02T09:13:40Z
+LD-ALL seat CAND binary cae42aff33f376d247946e389d2a4fbd6d1ea25d9867b571bd0d8e29cb6e42ef equals its pin 2026-12-02T09:13:40Z
+LD-ALL seat CAND is the rehearsal's binary (sha equals the seat=CAND line of ~/n69cr/ld/run/BINSHA.txt) 2026-12-02T09:13:40Z
+LD-ALL seat CAND is 69a's binary (sha equals the seat=CAND line of 69a's BINSHA.txt) 2026-12-02T09:13:40Z
+LD-ALL seats installed wall=0s 2026-12-02T09:13:40Z
+LD-ALL seat identity strings hold for BASE CAND 2026-12-02T09:13:40Z
+LD-ALL test parsers rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-02T09:24:19Z
+LD-ALL test bashtests rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-02T09:24:25Z
+LD-ALL suites done tfail=0 2026-12-02T09:24:25Z
+LD-ALL tools tests ok 2026-12-02T09:24:25Z
+LD-ALL stage g3 battery rc=0 wall=4264s 2026-12-02T10:35:29Z
+LD-ALL stage g3 end ok=1 fault=0 STOPS69 count=0 rows=none;LADDER69C (section 48's ladder on clause set v2, applied in order; step 1's c1 parts and step 2's c1 tail read stage C's 5 GB R4 rows);LADDER69C REGRESSION;GATE-69G3 FAIL (GATE-41d FAIL); 2026-12-02T10:35:36Z
+LD-ALL stage g3 resolution NOT computed on the VM; on the host: python3 tools/l1/place38_parse.py resolution41d <pulled run dir>/g3/ld.log 2026-12-02T10:35:36Z
+LD-ALL stage d battery rc=0 wall=702s 2026-12-02T10:47:18Z
+CHECK69cd done=True slots=48/48 rows=48 extra=0
+LD-ALL stage d end ok=1 fault=0 STOPS69 count=0 rows=none;TRIGGER69D UNRESOLVED (sent to the owner with the numbers); 2026-12-02T10:47:19Z
+LD-ALL end plan 69c1 stages=g3 d not-ok=none cut-at-LD_HARD=none raptorpath=0 netns=0 2026-12-02T10:47:19Z
+PERSISTED /dev/shm/ld69c1/run -> ~/n69c1/ld/run 2026-12-02T10:47:20Z
+LD-ALL-DONE
+LOCK-RELEASED /tmp/rwm-vm.lock
+LOCK-RELEASED ~/rp.lock

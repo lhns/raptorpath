@@ -356,6 +356,7 @@ flowchart TB
 | NACK resend budget that scales with the rate | ⛔ blocked | The NACK budget floor is an absolute 10 resends per 5 ms, which falls short above about 2 000 lost symbols a second; its gauges already show 2.9-12.5 % of gap reports dropped. |
 | Span deadline from the path delay, not the queue | ⛔ blocked | The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick. |
 | Sender deadline and receiver hold disagree | ⚠ open | On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms. |
+| Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds | ⚠ open | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -427,7 +428,7 @@ flowchart TB
 | Copa queue detector that sees a long queue | ○ next | Copa's queue floor is a quantile of its own signal, so a queue held for more than 10 s is never detected, and its window sits at the 10 000 clamp on most c2 ticks. |
 | Gauge and provenance for our BBR's ack-height term | ○ next | Our BBR's ack-height term is 12-25 % of its window at the median (40-48 % at p95) with no gauge and no provenance beyond the port. |
 | Our BBR's window covers the loaded loop time | ○ next | Our BBR's ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths. |
-| Our BBR without the gate moves the slow leg's queue into quinn | ⚠ open | At c8 our BBR without the gate reads 1.45 times the in-order delay of the standard BBR, because the slow leg's queue moves from the network emulator into quinn's send queue, and the slow leg's tail and reorder waits grow. |
+| Our BBR without the gate moves the slow leg's queue into quinn | ⚠ open | At c8 our BBR without the gate reads 1.35-1.45 times the in-order delay of the standard BBR. The slow leg's queue does move into quinn's send queue, but that adds about nothing. The extra delay is time spent waiting for lost packets, while both BBRs keep the sender's store full: under the same full store ours holds more unrepaired holes, because its fast leg's round trip is shorter. The hand-off gate avoids the full store and cuts the delay about 40 times. |
 | Our BBR loses about 1 % goodput at c2 | ⚠ open | On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
@@ -534,7 +535,7 @@ flowchart TB
 | Surviving mutants listed, never read | ⚠ open | The weekly mutation run tolerates 380 known survivors and fails only on a new one, so 20 survivors in a function the project rules call tested went unread for eleven days. |
 | Coverage job red nine nights | ⚠ open | The nightly per-setting coverage job failed nine nights in a row and nobody acted on it; its table is only a report, so code that never runs does not fail anything. |
 | Recovery account misses in-flight count | ⚠ open | The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing. |
-| Harness for the off-Bulk guard | ○ next | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
+| Harness for the off-Bulk guard | ▶ in progress | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -548,6 +549,7 @@ flowchart TB
 - `meas-progress-baseline`: Cumulative progress benchmark
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
+- `rec-defect-full-store-holes`: Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds
 
 **host-cargo**
 
@@ -573,7 +575,6 @@ flowchart TB
 - `cc-fix-bbrrs-loaded-floor`: Our BBR's window covers the loaded loop time
 - `infra-gate-sim-truth-matrix`: Simulator truth checks, full set
 - `meas-gate-estimator-memory`: Estimator memory in round trips
-- `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 
 **no-cargo**
 
@@ -620,6 +621,7 @@ flowchart TB
 - `infra-test-static-audits`: Tests for unused code and config
 - `infra-test-sim-engine`: Deterministic simulation of the engine
 - `model-fix-inflight-count`: Honest in-flight count
+- `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 
 **no-cargo**
 
@@ -713,7 +715,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 24 done</summary>
+<details><summary><b>Dec 2026</b>: 25 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -736,6 +738,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `store-w1-who-limits`: What enforces the latency setting (✔ done · unrated). Working out whether the congestion controller or the in-flight data limit should carry the latency setting; the answer so far is the limit.
 - `cc-bbrrs-r2`: Our own BBR: second round fixes (✔ done · unrated). Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs.
 - `cc-defect-bbrrs-app-limited`: Our BBR forgets the link rate when the sender idles (✔ fixed). When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path.
+- `cc-defect-bbrrs-c8-goodput`: Our BBR loses 2.7 % goodput at c8 against main (✔ fixed). In plan 69c1, our BBR alone moved 2.7 % less data at c8 than main (p 0.0001), worse than the 1.3 % predicted; it is the clause the scored test failed on first, and nothing explains it yet.
 - `infra-gate-sim-truth-slice`: Simulator checks count against truth (✔ done · unrated). In the simulated network, where the truth is known exactly, a single-path run with loss checks on every tick that the engine's count of data in flight is at least what is on the link, and the same run without loss shows the check stays quiet when nothing is wrong.
 - `meas-guard-bulk-blind`: Merge check only tests bulk (✔ done · unrated). The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone.
 - `model-vm-handoff-gate-guard`: Scored test of the hand-off gate (✔ done · unrated). The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured.
@@ -1330,16 +1333,16 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 70 nodes (31 done, 6 in progress, 6 next, 6 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 71 nodes (31 done, 6 in progress, 7 next, 6 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 3 in progress, 11 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 2 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (14 done, 5 in progress, 5 next, 5 blocked, 2 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 36 nodes (15 done, 5 in progress, 5 next, 5 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 4 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 78 nodes (57 done, 2 in progress, 13 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 10 in progress, 7 next, 4 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 11 in progress, 6 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

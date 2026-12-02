@@ -302,7 +302,7 @@ A FAIL must not start an open-ended tuning loop.
   - Examples: `gate=on` on any row, a wrong controller echo, a wrong sha.
   - A STOP withholds PASS and MET and never masks a FAIL or NOT MET.
 - A seat sha different from 69a's: ABORT-SEAT before any row.
-- A non-empty `git diff 0522c480 <main at launch> -- raptorpath/ raptorpath-math/ gf256/ Cargo.toml Cargo.lock`: no launch.
+- A non-empty `git diff 0522c480 <main at launch> -- raptorpath/src raptorpath-math/ gf256/ Cargo.lock`, or a change to the `[package]`, `[dependencies]`, `[features]` or `[profile]` sections of either `Cargo.toml`: no launch. (Amended 2026-12-02 before any row: main has since gained test-only files, `raptorpath/tests/sim_truth.rs` and its `[[test]]` stanza, which do not enter the release binary.)
 - A stage runs its whole table whatever the stops, and its test or report is printed. The ledger records the stop count and rows.
 
 ## 11. What each outcome triggers
@@ -327,3 +327,34 @@ The roadmap moves with each result in the same push: `cc-vm-bbrrs-alone-guard`, 
 5. The freeze check (§2) on the host before each launch.
 
 69b's ledger is complete (`docs/l1-raw/hoff69/69b`). Stage K's prediction is fixed above. The bench has run.
+
+## 13. Rehearsal (2026-12-02, before any scored row)
+
+- **Run:** 08:35:50Z to 08:58:56Z on the VM, harness `harness69c` `b93c019e` (two reviews), run dir `~/n69cr/ld/run`. It built nothing: the plan-69 binaries installed by sha and matched 69a's `BINSHA.txt`: BASE `dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a` (commit `3906ac6f`), CAND `cae42aff33f376d247946e389d2a4fbd6d1ea25d9867b571bd0d8e29cb6e42ef` (commit `0522c480`).
+- **Result:** `LD-ALL-REHEARSAL-DONE`, SMOKE-PASS and REHEARSAL-PASS on g3, d and c. D's diagnostics-off rows showed the controller echo, `[GATES]` with `RWM_DIAG`, `RWM_RDIAG` and `RWM_RTOBS` all 0 on both ends, no `[DIAG]` and no `[HOFF]` line, and both CPU fields. C's smoke read R2b, the span, and on R4 `qrn` and the last `qmin_us` per leg, on c1s only (c1d's two-leg parse is not smoked).
+- **Freeze check:** `git diff 0522c480 main -- raptorpath/ …` is non-empty only through the test-only `sim_truth.rs` and its `[[test]]` stanza; amended in §10 to the paths that feed the release binary.
+- **Known limits from the second harness review, stated before any row:** a cut G3 mid-table reads NO VERDICT rather than TRUNCATED (both non-PASS); the Z replacement run lies outside §7's arithmetic (worst case leaves D short of its threshold); a cut or unstarted G3 or D blocks 69c2 by §3's order rule; 69c2's start margin is thin (launch it with the full +3.5 h and `LD_PRIOR_TOOLS`); the stop and truncation markers travel with the run directory; `TRIGGER69D` carries no cut or STOP qualifier; the ladder can read PROMOTE-ELIGIBLE while the C witness is UNREAD (it reads R2b and tails only, as §4 says).
+
+## 14. Session 69c1 result (interim: stage C runs in 69c2)
+
+- **Run:** tools tests 09:24Z, G3 to 10:35:29Z (4 264 s), D to 10:47:19Z; `DONE-ALL`, no stops, no replaced slots, 96/96 G3 rows LIVE, 48/48 D rows. Seats and harness as §13. Host re-score with harness `b93c019e` equals the VM's: G3 p = 0.0017 and the same clause table; D's ratios and trigger identical. Rows and re-scores: `docs/l1-raw/bbrrs69c/69c1/`.
+- **GATE-69G3: FAIL** (rank-minp p = 0.0017, min-p 0.0001 at c8 goodput). The failure is non-CPU: the non-CPU family reads p = 0.0010, CPU-only p = 0.039 — the opposite of the gate plus bbr_rs in plan 69 (CPU-led).
+- **Ladder: REGRESSION, pending stage C.** Steps 1 and 2 read the c1 parts as UNREAD until 69c2's 5 GB rows; NOT-CONTROLLED at c1 would outrank this label.
+
+| cell | clause | predicted (§8) | R4/B read | p | verdict |
+|---|---|---|---|---|---|
+| c2 | goodput | 0.998 | 0.997 | 0.0049 | **flags** (predicted inside resolution: a small loss, real at n = 12, inside the 1.4 % tolerance) |
+| c2 | `cpu_cli/GB` | 0.993 | 0.997 | 0.66 | held |
+| c2 | `cpu_srv/GB` | 0.996 | 0.991 | 0.74 | held |
+| c2 | `inorder_delay_mean` | 1.017 | 1.017 | 0.026 | held (borderline, flags) |
+| c8 | goodput | 0.987 | **0.973** | **0.0001** | **missed: worse than predicted, the min-p clause.** Diagnosis (`bbrrs-69c1-c8.md`, measured): 90 % of R4's extra 1.5 s per transfer is the drain after the last new symbol, which starts with +625 open holes and resends +555 at the same rate; the source phase runs at the same rate (0.997) with the same pause share. The 0.987 rode on stage K's low B draw (B's c8 median 96.9 at K against 98.3 here). |
+| c8 | `cpu_cli/GB` | 1.037 | 1.030 | 0.0066 | held (flags) |
+| c8 | `cpu_srv/GB` | 1.003 | 1.033 | 0.061 | missed upward, no flag |
+| c8 | `inorder_delay_mean` | 1.342 | 1.430 | 0.0001 | held (flags) |
+| c1s | goodput | 1.04–1.10 | 1.056 | — (one-sided) | held: bbr_rs alone carries the c1s gain |
+
+- **Z (both arms off, reported):** Z/B 1.00–1.02 in CPU at c2 and c8 (`cpu_cli` 1.006 / 1.004, `cpu_srv` 1.004 / 1.017), against 69a G2's 1.026 / 1.013 and 1.028 / 1.014 predicted: plan 69's switched-off CPU excess did not reproduce. Goodput and in-order delay Z/B within 1.001–1.034.
+- **D (reported):** Realtime c2, 12 rows per arm. Under DIAG, Z/B CPU 1.025 client / 0.985 server, against 69b RT's 1.08 / 1.14 predicted (missed, lower). Diagnostics off: Z/B 0.985 / 0.951. **TRIGGER69D UNRESOLVED**: r − 1 ≤ 0.03 on both, but B-off's resolution q is 0.047 (client) and 0.104 (server), above 0.03. By §6 this goes to the owner with the numbers: an arms-off cost up to about 5 % client / 10 % server is not excluded by this session. The DIAG counters' price (Z/B on against off) reads 1.040 client / 1.035 server, inside the same resolution.
+- **c8 delay prediction from `docs/derivations/bbrrs-c8-delay.md`** (R4/B 1.35–1.50): held at 1.430. It was committed at 11:17:52Z, after G3's rows existed (10:35Z) but before any were read (first read 11:25Z). Its witnesses are scored in `docs/derivations/bbrrs-69c1-c8.md`.
+- **69c2:** launched 11:29Z (`LD_PRIOR_TOOLS` reused), first stage C row 11:33:13Z. The host pull of 69c1's run copy (a tar on the VM) ran during 69c2's tools-reuse step, before its first row; from here no heavy command runs on the VM during a session.
+- **Engine merges stay held until 69c2 ends `DONE-ALL`** (a relaunch after an abort re-runs the §10 diff check).
