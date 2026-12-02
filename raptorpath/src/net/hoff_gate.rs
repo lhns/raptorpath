@@ -58,6 +58,11 @@ fn grant_of(open: bool, beta: Option<f64>) -> Grant {
     }
 }
 
+/// τ̂_o sits at its floor: no sample yet, or a p99 at or below `VIEW_REFRESH` (1 ms).
+pub(crate) fn tau_o_at_floor(tau_o: Option<f64>) -> bool {
+    tau_o.is_none_or(|t| t <= 0.001)
+}
+
 /// An owner timer wake is idle when the timer fired and the poll after it published no
 /// full snapshot: an ordinary poll had published inside the refresh interval, so the
 /// armed deadline (set from the earlier publish) came due with nothing left to do.
@@ -143,6 +148,19 @@ pub(crate) fn owner_republishes(armed: bool, handed: u64, dropped: u64, tx_at_pu
 /// producer's last look found the path closed (`wanted`, paper §6.8).
 pub(crate) fn owner_armed(timer_wanted: bool, wanted: bool) -> bool {
     !timer_wanted || wanted
+}
+
+/// Variant F2 (`RWM_HOFF_TIMER_FOLLOW`, paper §6.8): a full publish drops the armed
+/// republish timer, so the rule re-arms it at `last_full + VIEW_REFRESH` from that
+/// publish. Default: the deadline set at arming stands.
+pub(crate) fn publish_rearms(timer_follow: bool, full: bool) -> bool {
+    timer_follow && full
+}
+
+/// Where a republish timer's realized wait (τ̂_o's sample) is timed from: the
+/// arming (default) or, under F2, the last full publish, the staleness τ̂_o bounds.
+pub(crate) fn timer_wait_origin<T>(timer_follow: bool, armed_at: T, last_full: T) -> T {
+    if timer_follow { last_full } else { armed_at }
 }
 
 /// Datagrams quinn discarded without a tx, found when its queue reads empty.
@@ -285,6 +303,13 @@ struct PathGate {
     pend_max: u64,
     /// F1: the last look of the turn found this path closed (published to the view).
     wanted: bool,
+    /// Gauges: turns whose τ̂_o sat at its floor (no sample, or ≤ 1 ms), and F1's
+    /// turns that BEGAN refused although the last look had found the path open and
+    /// left the timer unarmed (β fell, or another producer staged, between looks). A
+    /// refusal mid-turn after the turn's own staging is not counted: the turn's look
+    /// arms the timer as today's owner would.
+    tau_o_floor_turns: u64,
+    unarmed_ref: u64,
 }
 
 impl PathGate {
@@ -371,6 +396,11 @@ pub(crate) struct GateRow {
     pub own_gap_max_us: u64,
     /// The window's largest staged − handed − dropped, read at turn starts.
     pub pend_max: u64,
+    /// Share of the window's turns whose τ̂_o sat at its 1 ms floor (the clamp's bind gauge).
+    pub tau_o_floor_bind: f64,
+    /// F1 only: turns that began by refusing a first send on this path although its
+    /// last look had left the owner's timer unarmed (β fell between looks).
+    pub unarmed_ref: Option<u64>,
 }
 
 #[derive(Default)]
@@ -501,9 +531,14 @@ impl HandoffGate {
         let gauges = self.gauges;
         for (id, i) in ins {
             let beta = self.beta(*id, i);
-            let l_s = if gauges { self.terms(*id).l_s() } else { 0.0 };
+            let terms = gauges.then(|| self.terms(*id));
+            let l_s = terms.map_or(0.0, |t| t.l_s());
             let open = admits(i.backlog(), beta);
+            let unarmed = self.timer_wanted && gauges;
             let p = self.paths.entry(*id).or_default();
+            if let Some(t) = terms {
+                p.tau_o_floor_turns += tau_o_at_floor(t.tau_o) as u64;
+            }
             p.grant = Some(grant_of(open, beta));
             p.turns += 1;
             p.closed_turns += (!open) as u64;
@@ -523,6 +558,7 @@ impl HandoffGate {
                 }
             }
             if !open && waiting && !store_paused {
+                p.unarmed_ref += (unarmed && !p.wanted) as u64;
                 p.refused = true;
             }
             any_open |= open;
@@ -742,7 +778,11 @@ impl HandoffGate {
             },
             own_gap_max_us: p.own_gap_max_us,
             pend_max: p.pend_max,
+            tau_o_floor_bind: p.tau_o_floor_turns as f64 / p.turns.max(1) as f64,
+            unarmed_ref: self.timer_wanted.then_some(p.unarmed_ref),
         };
+        p.tau_o_floor_turns = 0;
+        p.unarmed_ref = 0;
         p.fs_over = 0;
         p.fs_over_cs = [0; 2];
         p.beta_max = None;

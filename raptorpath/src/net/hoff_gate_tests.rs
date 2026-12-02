@@ -763,7 +763,7 @@ fn hoff_line_prints_the_witness_fields_only_when_armed() {
         " ex_n=0/0/0 fs_n=0 ",
         " beta_q=53.83/53.83/53.83 ",
         " own_gap_max=7000us ",
-        " pend_max=1010]",
+        " pend_max=1010 tau_o_floor_bind=0.000]",
     ] {
         assert!(l.contains(f), "missing {f}: {l}");
     }
@@ -1589,4 +1589,154 @@ fn gate_cpu_host_bench() {
          send check+granted() {per_send_vec:.0} ns, check+is_granted {per_send_set:.0} ns; \
          producer staged+bytes adds with a writer on the line {shared:.1} ns, 128 B away {apart:.1} ns"
     );
+}
+
+// ── gate-cpu round 2: F2, the deadline follows the last publish ─────────────
+
+/// The owner's timer alone, in virtual µs, while it holds unsent data for the whole
+/// horizon. Activity (an inbound batch) reaches the owner every `act` µs (0: none)
+/// and publishes when the snapshot is ≥ 1 ms old; it is served before a timer due in
+/// the same µs. The timer fires `lat` µs after its deadline (tokio's ms wheel). Returns
+/// (wakes, idle wakes, τ̂_o samples, the largest view age at a fire or a decision read).
+fn owner_timer_model(follow: bool, act: i64, lat: i64, horizon: i64) -> (u64, u64, Vec<i64>, i64) {
+    use super::hoff_gate::{publish_rearms, timer_wait_origin};
+    let (mut last_full, mut armed): (i64, Option<(i64, i64)>) = (0, None);
+    let (mut wakes, mut idle, mut waits, mut age_max) = (0u64, 0u64, Vec::new(), 0i64);
+    // one owner poll at `t`: `dirty` = it did I/O; the timer branch sets `fired`
+    let mut poll = |t: i64, fired: Option<(i64, i64)>, last_full: &mut i64, armed: &mut Option<(i64, i64)>| {
+        if let Some((t0, _)) = fired {
+            wakes += 1;
+            waits.push(t - timer_wait_origin(follow, t0, *last_full));
+        }
+        let full = t - *last_full >= 1000;
+        if fired.is_some() && !full {
+            idle += 1;
+        }
+        if full {
+            *last_full = t;
+        }
+        if publish_rearms(follow, full) {
+            *armed = None;
+        }
+        if armed.is_none() && owner_republishes(true, 1, 0, 0) {
+            *armed = Some((t, *last_full + 1000));
+        }
+    };
+    poll(0, None, &mut last_full, &mut armed);
+    for t in 1..=horizon {
+        if act > 0 && t % act == 0 {
+            poll(t, None, &mut last_full, &mut armed);
+        }
+        if let Some((t0, dl)) = armed {
+            if t >= dl + lat {
+                age_max = age_max.max(t - last_full);
+                armed = None;
+                poll(t, Some((t0, dl)), &mut last_full, &mut armed);
+            }
+        }
+        age_max = age_max.max((t - last_full).min(1000 + lat));
+    }
+    (wakes, idle, waits, age_max)
+}
+
+/// Today's deadline is set at arming, so an activity publish that lands between the
+/// deadline and the late fire leaves a wake that publishes nothing (68v: about a third
+/// of wakes). F2 re-arms from every full publish: no idle wake, never fewer publishes,
+/// and the view is never older at a fire than today's bound (1 ms + the timer's lateness).
+#[test]
+fn f2_removes_idle_wakes_and_keeps_the_staleness_bound() {
+    for (act, lat) in [(700i64, 1000i64), (300, 2000), (1100, 1500), (250, 970)] {
+        let today = owner_timer_model(false, act, lat, 200_000);
+        let f2 = owner_timer_model(true, act, lat, 200_000);
+        assert!(today.1 > 0, "act {act} lat {lat}: the model shows today's idle wakes: {:?}", (today.0, today.1));
+        assert_eq!(f2.1, 0, "act {act} lat {lat}: F2 left idle wakes ({} of {})", f2.1, f2.0);
+        assert!(f2.0 + today.1 <= today.0, "act {act} lat {lat}: F2 wakes {} against today's {} less {} idle", f2.0, today.0, today.1);
+        assert!(f2.3 <= 1000 + lat && today.3 <= 1000 + lat, "act {act} lat {lat}: view age {} / {}", today.3, f2.3);
+        assert!(f2.2.iter().all(|w| *w >= 1000 + lat), "F2 times τ̂_o from the last publish: {:?}", &f2.2[..f2.2.len().min(5)]);
+    }
+}
+
+/// With no inbound traffic (the reopen case of §6.8) F2 is today's timer exactly:
+/// the same wakes and the same τ̂_o samples.
+#[test]
+fn f2_is_todays_timer_without_inbound_traffic() {
+    let today = owner_timer_model(false, 0, 1970, 100_000);
+    let f2 = owner_timer_model(true, 0, 1970, 100_000);
+    assert_eq!(today, f2);
+    assert!(today.0 > 30 && today.1 == 0 && today.2.iter().all(|w| *w == 2970), "{:?}", (today.0, today.1));
+}
+
+/// The rule's two pure parts.
+#[test]
+fn f2_rearms_on_a_full_publish_and_times_from_it() {
+    use super::hoff_gate::{publish_rearms, timer_wait_origin};
+    assert!(publish_rearms(true, true));
+    assert!(!publish_rearms(true, false) && !publish_rearms(false, true) && !publish_rearms(false, false));
+    assert_eq!((timer_wait_origin(false, 7, 3), timer_wait_origin(true, 7, 3)), (7, 3));
+}
+
+/// Wiring: the arm and the owner's two uses.
+#[test]
+fn f2_is_wired_behind_its_arm() {
+    let gates = flat(include_str!("../gates.rs"));
+    assert!(gates.contains("hoff_timer_follow:env_flag(\"RWM_HOFF_TIMER_FOLLOW\",false),"));
+    let o = flat(include_str!("../transport/io_owner.rs"));
+    assert!(o.contains("lettimer_follow=crate::gates::get().hoff_timer_follow;"));
+    assert!(o.contains("letsince=crate::net::hoff_gate::timer_wait_origin(timer_follow,t0,last_full);view.hoff.timer_wait.record(since.clock_elapsed()"));
+    assert!(o.contains("ifcrate::net::hoff_gate::publish_rearms(timer_follow,full){republish=None;"));
+}
+
+// ── gate-cpu round 2: bind gauges for τ̂_o's floor and F1's unarmed refusals ──
+
+/// `tau_o_floor_bind`: the share of turns whose τ̂_o sat at its 1 ms floor (no sample
+/// counts as the floor).
+#[test]
+fn tau_o_floor_bind_is_the_share_of_turns_at_the_floor() {
+    use super::hoff_gate::tau_o_at_floor;
+    assert!(tau_o_at_floor(None) && tau_o_at_floor(Some(0.001)) && !tau_o_at_floor(Some(0.00105)));
+    let ins = [(0u32, pin(10, 280_000, 22_000))];
+    let mut cold = HandoffGate::new(true);
+    cold.fix_terms(COLD);
+    let mut warm = lg();
+    for k in 1..=4u64 {
+        cold.begin_turn(1000 * k, true, false, &ins);
+        warm.begin_turn(1000 * k, true, false, &ins);
+    }
+    assert_eq!(cold.take_row(0).unwrap().tau_o_floor_bind, 1.0);
+    assert_eq!(warm.take_row(0).unwrap().tau_o_floor_bind, 0.0);
+    let mut g = lg();
+    g.begin_turn(1000, true, false, &ins);
+    let mut gauge = HoffGauge::new(0);
+    gauge.turn(1000, true, false, &ins);
+    let l = gauge.line_gated(300_000, 0, false, Some(&mut g));
+    assert!(l.contains(" tau_o_floor_bind=0.000") && !l.contains("unarmed_ref"), "{l}");
+}
+
+/// `unarmed_ref` (F1 only): a turn that begins refused on a path whose last look had
+/// found it open, so the owner's timer was not armed for it (β fell between looks).
+/// A refusal mid-turn, after the turn's own staging, is not one.
+#[test]
+fn unarmed_refusals_count_a_refusal_after_an_open_look() {
+    let mut g = lg();
+    g.set_timer_wanted(true);
+    let open = [(0u32, pin(40, 280_000, 22_000))]; // β ≈ 53.8: open
+    let shrunk = [(0u32, pin(40, 180_000, 22_000))]; // β ≈ 34.6: the same B is closed
+    g.begin_turn(1000, true, false, &open);
+    g.last_look(&open);
+    assert!(g.begin_turn(2000, true, false, &shrunk), "β fell: the turn is refused");
+    assert!(!g.check(true, &shrunk));
+    g.last_look(&shrunk);
+    assert!(g.begin_turn(3000, true, false, &shrunk), "refused again, now with the timer armed");
+    let r = g.take_row(0).unwrap();
+    assert_eq!(r.unarmed_ref, Some(1), "{r:?}");
+    let mut mid = lg();
+    mid.set_timer_wanted(true);
+    mid.begin_turn(1000, true, false, &open);
+    mid.last_look(&open);
+    assert!(!mid.begin_turn(2000, true, false, &open));
+    assert!(!mid.check(true, &[(0u32, pin(60, 280_000, 22_000))]), "the turn's own staging closes it");
+    assert_eq!(mid.take_row(0).unwrap().unarmed_ref, Some(0));
+    let mut off = lg();
+    off.begin_turn(1000, true, false, &shrunk);
+    assert_eq!(off.take_row(0).unwrap().unarmed_ref, None, "F1 off: not printed");
 }

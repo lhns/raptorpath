@@ -531,8 +531,9 @@ fn witness_fields(r: &super::hoff_gate::GateRow) -> String {
     });
     let ab = r.ack_bind.map_or("-".to_string(), |v| format!("{v:.3}"));
     format!(
-        " fs_over={} fs_over_cs={oc}/{os} fs_bypass={d}/{t}/{s}/{c} ex_max={ex} ex_n={xc}/{xr}/{xp} fs_n={} beta_max={bm} b_max={} u_over={} ack_bind={ab} beta_q={bq} own_gap_max={}us pend_max={}",
-        r.fs_over, r.fs_n, r.b_max, r.u_over, r.own_gap_max_us, r.pend_max
+        " fs_over={} fs_over_cs={oc}/{os} fs_bypass={d}/{t}/{s}/{c} ex_max={ex} ex_n={xc}/{xr}/{xp} fs_n={} beta_max={bm} b_max={} u_over={} ack_bind={ab} beta_q={bq} own_gap_max={}us pend_max={} tau_o_floor_bind={:.3}{}",
+        r.fs_over, r.fs_n, r.b_max, r.u_over, r.own_gap_max_us, r.pend_max, r.tau_o_floor_bind,
+        r.unarmed_ref.map_or(String::new(), |n| format!(" unarmed_ref={n}"))
     )
 }
 

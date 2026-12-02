@@ -1284,6 +1284,8 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
     let hoff_gate = crate::gates::get().hoff_gate;
     // Variant F1 (`RWM_HOFF_TIMER_WANTED`): arm only while the producer's last look was closed.
     let timer_wanted = crate::gates::get().hoff_timer_wanted;
+    // Variant F2 (`RWM_HOFF_TIMER_FOLLOW`): a full publish re-arms the timer from itself.
+    let timer_follow = crate::gates::get().hoff_timer_follow;
     let mut republish: Option<(Instant, tokio::time::Instant)> = None;
     // The republish timer fired in this loop pass (for the idle-wake gauge).
     let mut timer_fired = false;
@@ -1524,7 +1526,8 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                         view.hoff.timer_wakes.fetch_add(1, Relaxed);
                     }
                     timer_fired = true;
-                    view.hoff.timer_wait.record(t0.clock_elapsed().as_nanos() as u64);
+                    let since = crate::net::hoff_gate::timer_wait_origin(timer_follow, t0, last_full);
+                    view.hoff.timer_wait.record(since.clock_elapsed().as_nanos() as u64);
                 }
                 sleep_for_republish = None;
                 if let Some(shim) = a.shim.as_ref() {
@@ -1571,6 +1574,9 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
         if full {
             last_full = now;
             dirty = false;
+        }
+        if crate::net::hoff_gate::publish_rearms(timer_follow, full) {
+            republish = None; // F2: re-armed below from this publish, if still wanted
         }
         if hoff_gate
             && republish.is_none()
