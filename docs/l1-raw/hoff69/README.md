@@ -21,7 +21,7 @@ Per stage (`69a/g1/`, …, `69b/p/`):
 
 **Host re-score against the VM score.** For every stage, the verdict, p and every number agree exactly. The one line that differs on `g1` and `g2` is the RESOLUTION hint near line 280, which prints the path of the ledger it was given.
 
-**Stale header string.** `score.txt` and `host-score.txt` on `g1` and `g2` open with `BASE = main 4926822`. That string is fixed text in the scorer and was not updated for plan 69. The BASE seat of these rows is main `3906ac6f`, binary `dd0655d1…`, which every row header confirms by its `sha=`. The scorer is not changed.
+**Stale header string.** `score.txt` and `host-score.txt` on `g1` and `g2` open with `BASE = main 4926822`. The scorer (`place38_parse.py`) prints the first 8 characters of `LD_BASE_SHA` and falls back to `4926822`, plan 41's main, when it is unset. Plan 69's launches did not set it. The BASE seat of these rows is main `3906ac6f`, binary `dd0655d1…`, which every row header confirms by its `sha=`. The scorer is not changed.
 
 **`AMENDMENT69.txt` is not here.** `launch.out` lists it only as a probed sentinel path. The harness writes it in the rehearsal's run directory, where 69a and 69b read the seat pins from it (`loopdiag_p69.sh`). No launch wrote one into its own run directory, so neither run copy has it. Its pins are the three shas above, recorded in §17.7.
 

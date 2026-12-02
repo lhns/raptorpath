@@ -165,6 +165,7 @@ flowchart TB
         meas_guard_41c["meas · ✔ Statistical<br/>merge check"]
         cc_bbrrs_r1["cc · ✔ Our own BBR<br/>against the default"]
         place_wire_price["place · ✔ Paths priced<br/>by measured network<br/>delay"]
+        cc_bbrrs_r2["cc · ✔ Our own BBR:<br/>second round fixes"]
         rec_snapver_law[/"rec · ✔ Outdated loss<br/>reports ignored, by<br/>rule"/]
         model_law_ledger["model · ✔ Audit of<br/>every formula"]
         rec_defect_realtime_framing>"rec · ✔ Realtime<br/>receiver misread<br/>packets (fixed)"]
@@ -177,16 +178,15 @@ flowchart TB
         rate_k4_input_checks>"rate · ✔ Two repair-<br/>test readings<br/>explained"]
     end
     subgraph bd_8["Now (in progress)"]
-        cc_bbrrs_r2["cc · ⏳ Our own BBR:<br/>second round fixes"]
         model_three_knobs[/"model · ▶ Three<br/>application knobs<br/>(lifetime T, delay<br/>price, order hold H)"/]
         store_law_derivation["store · ▶ Deriving the<br/>in-flight data limit"]
     end
     subgraph bd_9["Next"]
         store_sampler_design[/"store · ○ How the in-<br/>flight limit samples<br/>delay"/]
         rate_delta_jitter_fix["rate · ○ Jitter margin<br/>reads wrong direction"]
+        store_fix_maxbw_minrtt[/"store · ○ Honest link-<br/>rate and delay<br/>measurements"/]
     end
     subgraph bd_10["Later (blocked or parked)"]
-        store_fix_maxbw_minrtt[/"store · ⛔ Honest link-<br/>rate and delay<br/>measurements"/]
         store_engine_form_impl[/"store · ⛔ In-flight<br/>limit rebuilt on<br/>measured inputs"/]
     end
     store_defect_b0p_brake ~~~ cod_block_pipeline
@@ -237,26 +237,28 @@ flowchart TB
     perf_decoder_prune ~~~ meas_guard_41c
     cc_quinn_bbr_collapse ~~~ cc_bbrrs_r1
     meas_guard_41c ~~~ place_wire_price
-    meas_guard_41c ~~~ rec_snapver_law
-    cc_bbrrs_r1 ~~~ model_law_ledger
-    place_wire_price ~~~ rec_defect_realtime_framing
+    meas_guard_41c ~~~ cc_bbrrs_r2
+    cc_bbrrs_r1 ~~~ rec_snapver_law
+    place_wire_price ~~~ model_law_ledger
+    cc_bbrrs_r2 ~~~ rec_defect_realtime_framing
     rec_snapver_law ~~~ rec_f2_merge_guard
-    model_law_ledger ~~~ meas_s51_session
-    rec_defect_realtime_framing ~~~ rate_s06_plost_derivation
+    model_law_ledger ~~~ rec_f2_merge_guard
+    rec_defect_realtime_framing ~~~ rec_f2_merge_guard
+    rec_f2_merge_guard ~~~ meas_s51_session
+    rec_f2_merge_guard ~~~ rate_s06_plost_derivation
     rec_f2_merge_guard ~~~ store_s62_j0
     meas_s51_session ~~~ store_count_rule
     rate_s06_plost_derivation ~~~ rate_evict_session
     store_s62_j0 ~~~ rate_evict_session
     store_count_rule ~~~ rate_k4_input_checks
     rate_evict_session ~~~ rate_k4_input_checks
-    rate_k4_input_checks ~~~ cc_bbrrs_r2
     rate_k4_input_checks ~~~ model_three_knobs
     rate_k4_input_checks ~~~ store_law_derivation
-    cc_bbrrs_r2 ~~~ store_sampler_design
-    model_three_knobs ~~~ rate_delta_jitter_fix
+    model_three_knobs ~~~ store_sampler_design
     store_law_derivation ~~~ rate_delta_jitter_fix
-    store_sampler_design ~~~ store_fix_maxbw_minrtt
-    rate_delta_jitter_fix ~~~ store_fix_maxbw_minrtt
+    store_law_derivation ~~~ store_fix_maxbw_minrtt
+    store_sampler_design ~~~ store_engine_form_impl
+    rate_delta_jitter_fix ~~~ store_engine_form_impl
     store_fix_maxbw_minrtt ~~~ store_engine_form_impl
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
@@ -283,7 +285,7 @@ flowchart TB
     model_law_ledger --> store_fix_maxbw_minrtt
     cc_bbrrs_r2 --> store_fix_maxbw_minrtt
     store_fix_maxbw_minrtt --> store_engine_form_impl
-    linkStyle 76 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 78 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -300,16 +302,15 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class cod_block_pipeline,rec_goal101,rate_r_battery,store_power_law,perf_threading_p2a,meas_c8_aggregation_arc dead
     class cod_unified_span,cod_one_pipeline,rec_reliable_window,rate_fec_rate_v1,rate_dials_made_real,rate_k4_input_checks,store_adr72_one_law,store_defect_b0p_brake,rec_defect_realtime_framing,place_marginal_cost,place_wire_price,cc_bbr_default,meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_guard_41c,model_wasm_l0,model_vis_continuum,infra_early_platform,infra_cleanup_0927,infra_fix_program,rate_s06_plost_derivation,meas_s51_session succ
-    class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
+    class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,cc_bbrrs_r2,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
     class rec_cost_ratio_decision,rate_retention_is_rho,model_user_three_dials,model_user_no_mode_switch,meas_user_consolidate_arc decided
     class rate_est_cadence,store_delta_cap,rec_f2_merge_guard,perf_ack_merge,perf_emit_batch_law0,perf_io_owner,perf_decoder_prune vsucc
-    class rate_delta_jitter_fix,store_sampler_design next
+    class rate_delta_jitter_fix,store_sampler_design,store_fix_maxbw_minrtt next
     class store_law_derivation,model_three_knobs inprog
     class store_s62_j0 mixed
     class cc_quinn_bbr_collapse finding
     class cc_bbrrs_r1 bad
-    class cc_bbrrs_r2 waiting
-    class store_engine_form_impl,store_fix_maxbw_minrtt blocked
+    class store_engine_form_impl blocked
 ```
 <!-- END GENERATED: overview -->
 
@@ -394,7 +395,7 @@ flowchart TB
 | Network test: limit follows latency dial | ⛔ blocked | Real-network test of tying the in-flight limit to the latency dial, including one low-latency row. |
 | In-flight limit rebuilt on measured inputs | ⛔ blocked | Rebuilding the in-flight data limit on measured link rate and delay, written as a derived formula first. |
 | In-flight limit follows the latency dial | ⛔ blocked | Making the in-flight data limit follow the latency dial smoothly, so lower-latency settings queue less. |
-| Honest link-rate and delay measurements | ⛔ blocked | An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix. |
+| Honest link-rate and delay measurements | ○ next | An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix. |
 | Honest inputs for the store allowance | ○ next | The store allowance and its two echo-based inputs (the lifetime minimum and the boot brake) ship together with the store law and have no derivation yet. |
 | Store limit from the right holding time | ○ next | The store limit's shape (rate x time x (1+q)) reproduces the measured knees when fed the top of the queue-free loop; the shipped law feeds the queue-free floor, so it asks for about 0.55-0.62 of the knee. Fix the holding-time statistic. |
 | Packets go to the cheapest path | ✔ done · successful | One continuous rule decides which path carries each packet, the one where adding it costs least, instead of equal striping or switching between load regimes. |
@@ -410,17 +411,16 @@ flowchart TB
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
 | Default BBR sending window collapses | ⚠ open | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
 | Our own BBR against the default | ✔ done · bad ⚠ | Our own fixed BBR controller stopped the default controller's window collapse but cost a little throughput and CPU, so it was not adopted; a later check also found it delayed delivery. |
-| Our own BBR: second round fixes | ⏳ waiting | Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs. |
+| Our own BBR: second round fixes | ✔ done · unrated | Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs. |
 | Can our controller set the pace | ⏳ waiting | Checked what our controller would need in order to set the sending pace itself; the standard library ignores the pace a controller asks for. |
 | Pacing hook in our library copy | ⏳ waiting | Adding a small hook to our own copy of the network library so our controller can set the sending pace. |
 | Minimum delay includes our own queue | ⚠ open | Open problem: the minimum delay the system measures includes time spent in its own send queue, so it reads ten or more times too high. |
 | First measurement of controller-set pacing | ⛔ blocked | First measurement of letting our controller set the sending pace itself, watching how much data then waits in the send queue. |
-| Scored test of our BBR without the gate | ⛔ blocked | The scored real-network test of our own BBR controller alone (no hand-off gate) against main, with the window-collapse check on the same binary, so the owner can decide whether it becomes the default. |
+| Scored test of our BBR without the gate | ○ next | The scored real-network test of our own BBR controller alone (no hand-off gate) against main, with the window-collapse check on the same binary, so the owner can decide whether it becomes the default. |
 | Owner call: make our BBR default | ⛔ blocked | Owner decision on whether our BBR controller replaces the standard one by default. |
 | Copa readers use shared path records | ⛔ blocked | Moving the parts that read the Copa controller onto the shared per-path measurements and replacing its per-setting table with one smooth rule. |
 | Our own BBR made the default | ⛔ blocked | Making our BBR controller the default, recorded as a new architecture decision. |
 | BBR/Copa hybrid build | ⏸ parked | Designing a controller that blends BBR's speed with Copa's low queues, with pass or fail targets fixed before anything is built. |
-| Our BBR forgets the link rate when the sender idles | ⚠ open | When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path. |
 | Copa minimum delay that does not feed on its own queue | ⛔ blocked | Copa's minimum-delay filter sits inside the store's own loop and grows or collapses; it needs a queue-free sample class, not only a better input. |
 | Copa queue detector that sees a long queue | ○ next | Copa's queue floor is a quantile of its own signal, so a queue held for more than 10 s is never detected, and its window sits at the 10 000 clamp on most c2 ticks. |
 | Gauge and provenance for our BBR's ack-height term | ○ next | Our BBR's ack-height term is 12-25 % of its window at the median (40-48 % at p95) with no gauge and no provenance beyond the port. |
@@ -432,7 +432,6 @@ flowchart TB
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
 | One I/O task per path | ✔ done · very-successful | Gave each network path its own input and output task, which raised single-path throughput by about half. |
 | Receiver clears decoder work more often | ✔ done · very-successful | Made the receiver clean up finished decoding work more often, which raised fast two-path throughput by about a fifth. |
-| Cheaper bookkeeping in our BBR | ⏳ waiting | Cutting the per-packet bookkeeping cost of our own BBR controller to at most twice that of the standard one. |
 | Deriving the send-burst size | ○ next | Working out how many packets the sender should send in one burst instead of using a hand-picked sixty-four. |
 | Benchmark tool ignores the config file | ⚠ open | The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run. |
 | Gate costs CPU through a timer | ○ next | The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too. |
@@ -454,7 +453,7 @@ flowchart TB
 | Merge check sees smaller changes | ○ next | Making the merge check sensitive to smaller CPU and delay changes, which it currently cannot see. |
 | Test hygiene fixes | ○ next | Fixing tests that pass for the wrong reason or depend on which machine they run on. |
 | First measurements away from bulk setting | ✔ done · successful | First real-network measurement of the system away from the bulk setting, checking that behaviour changes smoothly as the latency dial moves. |
-| Harder network conditions measured | ⛔ blocked | Measuring the current system, our BBR controller and the Copa controller on the harder network conditions. |
+| Harder network conditions measured | ○ next | Measuring the current system, our BBR controller and the Copa controller on the harder network conditions. |
 | Outside protocols on the same tests | ⛔ blocked | Measuring standard Linux BBR and CUBIC on the same tests, to compare against outside protocols. |
 | Cumulative progress benchmark | ○ next | One measurement of the current system against the early-July version, showing how much each result has improved since. |
 | Readouts for the last hand-set numbers | ⛔ blocked | Adding readouts or derivations for the last hand-set numbers, so none hides inside a formula. |
@@ -507,7 +506,6 @@ flowchart TB
 | The interactive simulator on the three-knob model | ▶ in progress | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
 | The ordering hold H_o(δ) for design U | ⛔ blocked | How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured. |
 | How long the floor pass waits | ⏸ parked | How long a receiver waits after the sender's skip message before passing the holes below it. |
-| Scored test of the hand-off gate | ▶ in progress | The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured. |
 | Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
 | Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
 | One metrics system: design | ⏳ waiting | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
@@ -544,6 +542,8 @@ flowchart TB
 **vm**
 
 - `meas-s51b-rho`: Measurements with droppable data
+- `meas-adversarial-cells-run`: Harder network conditions measured
+- `cc-vm-bbrrs-alone-guard`: Scored test of our BBR without the gate
 - `meas-progress-baseline`: Cumulative progress benchmark
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
@@ -561,7 +561,6 @@ flowchart TB
 - `infra-test-model-real-decisions`: Model check over the real code
 - `perf-config-dropped`: Benchmark tool ignores the config file
 - `infra-dead-code-batch`: Remove 24 dead functions
-- `cc-defect-bbrrs-app-limited`: Our BBR forgets the link rate when the sender idles
 - `perf-handoff-gate-cpu`: Gate costs CPU through a timer
 - `cc-fix-copa-floor-ratchet`: Copa queue detector that sees a long queue
 - `rate-fix-loss-estimator`: Loss estimator that reads bursty loss
@@ -583,6 +582,7 @@ flowchart TB
 - `rate-adr50-split-unwired`: Decided repair-budget split never wired
 - `meas-guard-bulk-blind`: Merge check only tests bulk
 - `meas-harness-robustness`: Every test plan rehearsable offline
+- `store-fix-maxbw-minrtt`: Honest link-rate and delay measurements
 - `rec-retx-behind-source`: Do re-sends wait behind new data
 - `model-fix-paper-p2`: Paper fixes: path choice, our BBR
 - `perf-fix-burst-bound`: Deriving the send-burst size
@@ -611,10 +611,6 @@ flowchart TB
 ## Running
 
 <!-- BEGIN GENERATED: running -->
-**vm**
-
-- `model-vm-handoff-gate-guard`: Scored test of the hand-off gate
-
 **host-cargo**
 
 - `model-shared-core`: Visualizer and engine share one code
@@ -662,10 +658,6 @@ flowchart TB
 
 - `place-per-leg-relocate`: Path measurements moved into one record
 
-**the per-packet cost fix, then the bbr_rs round-2 session**
-
-- `cc-bbrrs-r2`: Our own BBR: second round fixes
-
 **merge to main; the hybrid's direction was accepted on condition of the controller's round-two result**
 
 - `cc-pacing-audit`: Can our controller set the pace
@@ -685,10 +677,6 @@ flowchart TB
 **the open branches merging before the code splits**
 
 - `infra-restructure`: Workspace restructure
-
-**the bbr_rs round-2 session on the VM**
-
-- `perf-bbrrs-ring-fix`: Cheaper bookkeeping in our BBR
 <!-- END GENERATED: built-waiting -->
 
 ## Waiting on the owner
@@ -722,7 +710,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 18 done</summary>
+<details><summary><b>Dec 2026</b>: 22 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -743,6 +731,10 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rec-defect-shedh-frozen`: Receiver hold clamp runs as a constant (✔ fixed). First report of the receiver in-order hold bind fraction (VM batch 1, stages A and R1, one-way bulk rows): the clamp input is frozen there, because the receiver takes the largest path SRTT seen by a sender that sends almost nothing, so the hold is 60 ms (the floor) at c2 and 200 ms (an unmeasured 50 ms default times 4) at c8 on every row. The dial branch never ran (shedding is off at rho = 1) and the hold has no effect at rho = 1. A law measured pinned over its range: needs a ledger verdict.
 - `store-defect-allowance-short`: In-flight safety margin too small (✔ fixed). Open problem: with correctly measured delay floors, the in-flight data limit's safety margin is too small on the 100 Mbit single-path test, so it would set the limit below the point where throughput tops out.
 - `store-w1-who-limits`: What enforces the latency setting (✔ done · unrated). Working out whether the congestion controller or the in-flight data limit should carry the latency setting; the answer so far is the limit.
+- `cc-bbrrs-r2`: Our own BBR: second round fixes (✔ done · unrated). Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs.
+- `cc-defect-bbrrs-app-limited`: Our BBR forgets the link rate when the sender idles (✔ fixed). When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path.
+- `model-vm-handoff-gate-guard`: Scored test of the hand-off gate (✔ done · unrated). The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured.
+- `perf-bbrrs-ring-fix`: Cheaper bookkeeping in our BBR (✔ done · unrated). Cutting the per-packet bookkeeping cost of our own BBR controller to at most twice that of the standard one.
 
 </details>
 
@@ -1335,12 +1327,12 @@ Each track has its own page with its tree, node table and per-node details.
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 70 nodes (31 done, 6 in progress, 6 next, 6 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 45 nodes (25 done, 3 in progress, 9 next, 4 blocked, 1 parked, 3 abandoned)
-- [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 3 next, 5 blocked, 22 abandoned)
+- [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 2 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (12 done, 6 in progress, 5 next, 6 blocked, 2 parked, 4 abandoned)
-- [perf - performance](roadmap/tracks/perf.md): 35 nodes (23 done, 1 in progress, 4 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 78 nodes (56 done, 2 in progress, 13 next, 6 blocked, 1 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 69 nodes (33 done, 15 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (14 done, 5 in progress, 5 next, 5 blocked, 2 parked, 4 abandoned)
+- [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 4 next, 7 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 78 nodes (56 done, 2 in progress, 14 next, 5 blocked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 43 nodes (22 done, 9 in progress, 7 next, 5 blocked)
 <!-- END GENERATED: tracks -->

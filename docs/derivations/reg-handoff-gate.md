@@ -1076,7 +1076,7 @@ If a field is not printed by these binaries, the line reads `UNREAD (no field)`;
 ## 18. Plan 69: result (2026-12-02, post-data)
 
 **Ran** on the VM, each launch in a fresh run directory:
-- **Rehearsals:** the first (10:28Z) ended ABORT-TESTS and ran no row. The second (16:09–17:00Z) passed every stage's smoke and recorded the three seat binaries of §17.7.
+- **Rehearsals:** the first (10:28Z) ended ABORT-TESTS on two plan-67 harness checks (§17.7). The second (16:09–17:00Z) passed every stage's smoke and recorded the three seat binaries of §17.7.
 - **69a:** 17:44–19:36Z. G1 ran 2 887 s and G2 2 914 s, against a budget of 10 791 s to `LD_HARD`.
 - **69b:** 20:17–22:15Z. K ran 1 964 s, A 2 138 s, RT 535 s, L 760 s and P 766 s, against 14 391 s.
 - **Seats:** every seat installed the rehearsal's binary, equal to its pin. That is BASE `dd0655d1…` (main `3906ac6f`), CAND `cae42aff…` (`gate-step2` `0522c480`) and, in 69b, BASE-P `3d4d1455…`. The tools tests ran on both sessions and passed.
@@ -1089,7 +1089,7 @@ If a field is not printed by these binaries, the line reads `UNREAD (no field)`;
 - `hand_bind` on G rows: G1 median 0.65 (lowest row 0.64) at c2 and 0.78 (lowest 0.77) at c8; A 0.63–0.64 and 0.82–0.84.
 - Stage A's B and Z rows all send repair.
 - **Labels of record (§17.4):** the host re-score with `harness69` `1c225470` agrees exactly with the VM's own score: same verdicts, same p, same numbers on every stage. The only line that differs is the path printed in G1's and G2's RESOLUTION hint.
-- **Independent review:** a review with its own parser and its own rank-minp (`post/guard.py`, `post/stage69b.py`) reproduces every number below. Its findings 1 and 2 are post-hoc and labelled where used.
+- **Independent review:** a review with its own parser and its own rank-minp (`post/guard.py`, `post/stage69b.py`) reproduces the scorer's numbers below. Its c8 coded-share reading differs slightly; the README explains it. The §17.8 first-table numbers come from this section's own script. The review's findings are post-hoc and labelled where used.
 
 ### 18.1 G1 (`bbr_rs` plus the gate against main): FAIL, p = 0.0009
 
@@ -1106,14 +1106,14 @@ Five clauses sit at the permutation floor (p = 0.0001). G/B medians, n = 12 + 12
 | c8 | cpu_cli/GB | 1.087 (+8.7 %) | 1.03–1.12, inside |
 
 - **c2 goodput flags on its own.** All 12 G rows sit below all 12 B rows in their seed (rank sum 114 of 114). BASE's resolution on that clause is q95 |x| = 0.0033, so 0.52 % is well clear of it.
-- **The FAIL is not CPU-only.** Review finding 1, post-hoc (`post/minp_family-g1.out`): rank-minp over the 14 non-CPU clauses alone reads p = 0.0007, carried by c2 goodput. Without that clause the other 13 read p = 0.975.
+- **The FAIL is not CPU-only.** Review finding, post-hoc (`post/minp_family-g1.out`): rank-minp over the 14 non-CPU clauses alone reads p = 0.0007, carried by c2 goodput. Without that clause the other 13 read p = 0.975.
 - So §17.5's proviso fails at its premise. That route to the owner was "a FAIL carried only by CPU clauses", read as a CPU-for-delay trade. The FAIL goes to the owner under §5 as written, with c2 goodput as a non-CPU failing clause.
 - **c1s's bands are a secondary miss, on the better side.** c1s goodput reads 1.075 against 0.97–1.03, and c1s cpu_srv/GB 0.986 against 1.00–1.12. The proviso's "every goodput clause inside its band" also fails on c1s goodput.
   - The gate almost never closes at c1s (`hand_bind` median 0.0001 over 12 rows, from t = 2 s).
   - No `bbr_rs`-alone row exists at c1s, so whether the gain comes from `bbr_rs` is untested (the BBR-alone guard, §17.5).
 - **`lag_E`:** no clause flags. The lowest p among them is 0.31.
 
-**The trade, as measured** (G/B medians):
+**The trade, as measured** (G/B medians; the CPU columns of A and RT come from the review's `post/stage69b-*.out`, since the scorer prints no CPU ratio there):
 
 | stage | cell | goodput | cpu_cli/GB | cpu_srv/GB | in-order delay mean |
 |---|---|---|---|---|---|
@@ -1129,17 +1129,17 @@ Five clauses sit at the permutation floor (p = 0.0001). G/B medians, n = 12 + 12
 
 - On Bulk the gate buys most of the in-order delay for 6–11 % client CPU per GB. Stage K's in-session price against `bbr_rs` alone is G/R4 cpu_cli/GB 1.066 at c2 and 1.072 at c8.
 - On Auto it also stops the repair that a standing queue made useless. Coded share is 0.032 and 0.037 of B's, so goodput rises and CPU per GB falls.
-- At Realtime it costs 2.8 % goodput: G/B 0.972, rank-sum p < 0.0001. This is outside the ±1.5 % tolerance, and no band was registered for it (review finding, post-hoc).
+- At Realtime it costs 2.8 % goodput: G/B 0.972, rank-sum p < 0.0001 (review finding, post-hoc). §17.5's ±1.5 % goodput tolerance is written for G or Z against B, but the scorer prints it for Z/B only, so no line flags this. G/B 0.972 lies outside it.
 
 ### 18.2 G2 (both arms off against main): PASS, p = 0.0728
 
 - As predicted (P(PASS) ≈ 0.9). With other permutation seeds p is 0.060–0.097, all above 0.05.
 - The lowest clauses are c2 cpu_cli/GB +2.6 % (p 0.0045), c1s cpu_cli/GB +1.6 % (0.0105) and c2 cpu_srv/GB +2.8 % (0.048). No goodput, delay or `lag_E` clause comes near (non-CPU family p = 0.74).
-- **The CPU family alone reads p = 0.026** (review finding 2, post-hoc, `post/minp_family-g2.out`). All 8 CPU medians of Z sit above B's, by +0.4 to +2.8 %. The registered test is the 22-clause one, so the label stands. But the arms-off build is not CPU-free under the guard's DIAG environment. §17.3 named this risk: `HoffCounters` run under `RWM_DIAG` (`io_owner.rs:447`).
-- **At Realtime the arms-off build costs more CPU** (review finding 2, post-hoc). RT Z/B is cpu_cli/GB 1.080 (+8 %) and cpu_srv/GB 1.140 (+14 %), under DIAG, rank-sum p < 0.0001 on both.
+- **The CPU family alone reads p = 0.026** (review finding, post-hoc, `post/minp_family-g2.out`). All 8 CPU medians of Z sit above B's, by +0.4 to +2.8 %. The registered test is the 22-clause one, so the label stands. But the arms-off build is not CPU-free under the guard's DIAG environment. §17.3 named this risk: `HoffCounters` run under `RWM_DIAG` (`io_owner.rs:447`).
+- **At Realtime the arms-off build costs more CPU** (review finding, post-hoc). RT Z/B is cpu_cli/GB 1.080 (+8 %) and cpu_srv/GB 1.140 (+14 %), under DIAG, rank-sum p < 0.0001 on both.
   - The loop counters move with it (`post/iown-rt.out`): Z/B server polls 1.31, server drains 1.32, client polls 1.12, client ack batches 1.18. Datagram counts are equal (0.99–1.00).
   - Z also differs from B in the decisions read on that stage: in-order delay 0.863 and coded share 0.936, both rank-sum p 0.0002. Both are inside the tolerances.
-  - With both arms off, CAND should take main's decisions (§17.7 item 3). Those identity traces were not Realtime traces.
+  - With both arms off, CAND should take main's decisions (§17.7 item 3). Five of those seven `sim_cross_os` traces are Realtime, but all five run at ρ < 1. None is Realtime at ρ = 1, the RT stage's setting.
 
 ### 18.3 The §17.5 decision
 
@@ -1151,8 +1151,10 @@ Five clauses sit at the permutation floor (p = 0.0001). G/B medians, n = 12 + 12
   | A | c8 | 0.989 | 0.881 | 1.024 |
   | RT | c2 | 1.006 | 0.863 | 0.936 |
 
-- **Before the merge, a Realtime trace-identity check runs.** With both arms off, `gate-step2` must give main's decision traces at Realtime ρ = 1, as §17.7 item 3 showed for the seven `sim_cross_os` traces. RT's Z/B decision differences and its +8 % / +14 % CPU are unexplained until it does.
-- **The other §17.5 conditions:** the gate's law is in the paper on main (`fec-arq-model.md` §6.8, marked proposed, not shipped). CI on `0522c480` is green, as the roadmap records. The merge commit still needs its own green CI and a `binid` line.
+- **Done:** `gate-step2` merged into main as `e0cc044e` (2026-12-02), both arms default off, with a `binid: expected-change` line. The paper's §6.8 now reads "built default-off".
+  - Before the merge, a Realtime trace-identity check ran: 28 of 28 runs matched main byte for byte, with diagnostics on and off (merge commit message).
+  - On that check, the RT CPU cost of Z under `RWM_DIAG` is attributed to the diagnostic instruments.
+  - This section's rows cannot separate the two Z/B decision differences on RT (in-order delay 0.863, coded share 0.936) from run-to-run spread. The identity check says the decisions are main's on the sim.
 - **G1's FAIL goes to the owner** under §5, as above. It does not reopen F2 (§16); F1 stays the owner's call.
 
 ### 18.4 The predictions of §17.3 and §17.8, held or missed
@@ -1210,7 +1212,7 @@ Five clauses sit at the permutation floor (p = 0.0001). G/B medians, n = 12 + 12
 
 - **The `pslot` rule fires.** `repair-debt-accounting.md` §7.1 registered that any row with `pslot` > 0 refutes §1's "the floor zeroes every cycle at m̄ < 1/r". Four rows read 1–2 proactive slots, against about 2 160 sources each. That includes main's accounting (B on BASE-P), so it is not the gate's.
 - So, by that rule, the accounting derivation is re-read before any engine change.
-- The `[SPAN]` debt is sampled every 0.5 s. On the two G rows that emitted, it never printed above 0.30, so the debt reached 1 between samples.
+- The `[SPAN]` debt is sampled every 0.5 s. On the two G rows that emitted, it never printed above 0.30, so the debt most likely reached 1 between samples.
 - A plausible reading, not checked: m̄ ≈ 0.41 is a mean, and the cycles in its tail with m·r ≥ 1 emit.
 
 ### 18.5 What it means for the BBR work

@@ -74,7 +74,7 @@ flowchart TB
     meas_harness_robustness["○ Every test plan<br/>rehearsable offline"]
     meas_guard_resolution["○ Merge check sees<br/>smaller changes"]
     meas_test_hygiene["○ Test hygiene fixes"]
-    meas_adversarial_cells_run["⛔ Harder network<br/>conditions measured"]
+    meas_adversarial_cells_run["○ Harder network<br/>conditions measured"]
     meas_competitor_battery["⛔ Outside protocols on<br/>the same tests"]
     meas_progress_baseline["○ Cumulative progress<br/>benchmark"]
     meas_fix_gauges_p3["⛔ Readouts for the<br/>last hand-set numbers"]
@@ -221,8 +221,8 @@ flowchart TB
     class meas_sf_accounting mixed
     class meas_defect_rules_by_hand,meas_defect_cr61_large_pool finding
     class meas_w1_bracket_fix inprog
-    class meas_s51b_rho,meas_guard_bulk_blind,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration next
-    class meas_adversarial_cells_run,meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
+    class meas_s51b_rho,meas_guard_bulk_blind,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration next
+    class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
 ```
 <!-- END GENERATED: track-meas -->
 
@@ -283,7 +283,7 @@ flowchart TB
 | `meas-guard-resolution` | Merge check sees smaller changes | instrument | host-cargo | next | unrated |  |  |  |  |  |  | plan W5.4 |
 | `meas-test-hygiene` | Test hygiene fixes | instrument | host-cargo | next | unrated |  |  |  |  |  |  | plan W5.5 |
 | `meas-s51-session` | First measurements away from bulk setting | research | vm | done | successful | 2026-11-19 | 2026-11-19 | meas-s51-design, meas-s51-harness, store-defect-delta-nan, rec-f2-merge-guard |  |  | 152 of 152 rows live; δ-continuous at every preset in both cells; named Realtime steps, as predicted | status §51; status §51 Amendment 2; status §63 Result; status §51 Amendment 6; status §51 block 51 rehearsal; status §51 block 51 Result; docs/l1-raw/s51b; plan W5.1 |
-| `meas-adversarial-cells-run` | Harder network conditions measured | research | vm | blocked | unrated |  |  | meas-adversarial-cells-build, model-vm-handoff-gate-guard |  |  |  | plan W5.3, W2.3 |
+| `meas-adversarial-cells-run` | Harder network conditions measured | research | vm | next | unrated |  |  | meas-adversarial-cells-build, model-vm-handoff-gate-guard |  |  |  | plan W5.3, W2.3 |
 | `meas-competitor-battery` | Outside protocols on the same tests | research | vm | blocked | unrated |  |  | cc-bbrrs-promote |  |  |  | plan W5.6 (at the W1 milestone) |
 | `meas-progress-baseline` | Cumulative progress benchmark | research | vm | next | unrated |  |  |  |  |  |  | user-requests 2026-08-19 (asked which attributes improved, and by how much); user-requests 2026-11-11 (asked whether the performance gains show yet) |
 | `meas-fix-gauges-p3` | Readouts for the last hand-set numbers | instrument | host-cargo | blocked | unrated |  |  | rate-fix-estimators, model-fix-paper-p2, meas-s51-session, store-engine-form-impl |  |  |  | law ledger rows S03, S07, R06, K06, K07, C11, F04 |

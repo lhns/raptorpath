@@ -200,7 +200,10 @@ fn quic_cc_factory(
                 "RWM_QUIC_CC=bbr_rs: burst-robust BBR (in-tree controller, \
                  interval-guarded per-flight rate sampler — ADR-0061 family)"
             );
-            Some(Arc::new(super::bbr_rs::BbrRsConfig::default()))
+            let cfg = super::bbr_rs::BbrRsConfig::default();
+            // Diagnostic arm echo (measurement-discipline rule 1).
+            info!("RWM_BBR_PROBERTT_ROUNDS={} (bbr_rs ProbeRtt clean rounds)", cfg.probe_rtt_rounds());
+            Some(Arc::new(cfg))
         }
         QuicCcMode::NewReno => {
             info!("RWM_QUIC_CC=newreno: quinn congestion controller overridden to NewReno");
@@ -219,6 +222,11 @@ fn quic_cc_factory(
 /// quinn 0.11's default (30 s), made explicit so the dead-peer fail-fast
 /// bound can cite it; no behaviour change.
 pub const QUIC_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// quinn's datagram send buffer, bytes. The I/O owner compares
+/// `datagram_send_buffer_space()` with it to see quinn's queue empty (the
+/// hand-off gate's discard accounting), so one constant feeds both.
+pub(crate) const DATAGRAM_SEND_BUFFER: usize = 4 * 1024 * 1024;
 
 /// A QUIC-based multipath transport.
 ///
@@ -293,7 +301,7 @@ impl QuicTransport {
         symbol_size: u16,
     ) -> anyhow::Result<Self> {
         let g = crate::gates::get();
-        Self::new_probed(bind_addrs, is_server, pin_cert_path, g.rtobs, symbol_size).await
+        Self::new_probed(bind_addrs, is_server, pin_cert_path, g.rtobs || g.diag || g.hoff_gate, symbol_size).await
     }
 
     /// [`Self::new`] with an explicit routing-probe switch (a test arms it
@@ -526,6 +534,17 @@ impl QuicTransport {
     /// evidence of the max-filter over-read.
     pub fn quinn_path_stats(&self, path_id: PathId) -> Option<(u64, u64, u64, u64)> {
         self.view(path_id)?.path_stats()
+    }
+
+    /// The `[QCC]` gauge for `path_id` (a diagnosis instrument, read only at
+    /// the DIAG tick): `(gauge, last read ns, reads, mean ns)`. Only under
+    /// `RWM_QUIC_CC=bbr_rs` (the only controller with a model to read); `None`
+    /// before the owner's first read, which the call itself requests.
+    pub(crate) fn qcc_gauge(&self, path_id: PathId) -> Option<(super::bbr_rs::Qcc, u64, u64, u64)> {
+        if quic_cc_mode() != QuicCcMode::BbrRs {
+            return None;
+        }
+        self.view(path_id)?.qcc_request()
     }
 
     /// L0 shim transit counters, None when the shim is off —
@@ -931,7 +950,7 @@ impl QuicTransport {
         }
     }
 
-    fn generate_self_signed_config(
+    pub(super) fn generate_self_signed_config(
         cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
     ) -> anyhow::Result<(ServerConfig, Vec<CertificateDer<'static>>)> {
         let cert = crate::clock::self_signed(vec!["raptorpath".into()])?;
@@ -949,7 +968,7 @@ impl QuicTransport {
         transport.max_concurrent_uni_streams(100u32.into());
         transport.max_idle_timeout(Some(QUIC_IDLE_TIMEOUT.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
-        transport.datagram_send_buffer_size(4 * 1024 * 1024);
+        transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
         Self::apply_mtu_floor(transport);
         if let Some(cc) = cc {
             transport.congestion_controller_factory(cc);
@@ -960,7 +979,7 @@ impl QuicTransport {
 
     /// Build a client config with either pinned cert verification or
     /// insecure mode (skip verification) for dev/testing.
-    fn make_client_config(
+    pub(super) fn make_client_config(
         pinned_hash: Option<[u8; 32]>,
         cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
     ) -> ClientConfig {
@@ -994,7 +1013,7 @@ impl QuicTransport {
         let mut transport = quinn::TransportConfig::default();
         transport.max_idle_timeout(Some(QUIC_IDLE_TIMEOUT.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
-        transport.datagram_send_buffer_size(4 * 1024 * 1024);
+        transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
         Self::apply_mtu_floor(&mut transport);
         if let Some(cc) = cc {
             transport.congestion_controller_factory(cc);

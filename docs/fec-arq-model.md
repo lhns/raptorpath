@@ -3146,9 +3146,9 @@ fast path parks the un-SACKed frontier span. Whether pooling loses at c8
 because demands are correlated, or demands are correlated because of pooling,
 needs a per-path-account arm at the same geometry.
 
-### 6.8 The hand-off reserve (proposed, not shipped)
+### 6.8 The hand-off reserve (built default-off)
 
-*Status: derivation only (`docs/derivations/sender-queue-law.md`). No engine code implements it. It is stated here first, by the formula-first rule.*
+*Status: built behind the default-off arm `RWM_HOFF_GATE=1` (merged 2026-12-02 from `gate-step2` after plan 69's G2 guard passed, `docs/derivations/reg-handoff-gate.md` §17–18); not the default. Derivation: `docs/derivations/sender-queue-law.md`. Making it the default is the owner's call (plan 69 G1 failed on CPU and c2 goodput; §18).*
 
 **The sentence.** Hand quinn no more than its pacer can send before the sender looks again. Everything else waits in the sender, where it can be shed by age, overtaken by a resend, and seen by placement and the repair clamp.
 
@@ -3192,7 +3192,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 | cwnd_i | quinn's congestion window, as the inner controller's `window()` (for `bbr_rs`, min(cwnd, w_rec)) | measured: an atomic the `RouteProbe` wrapper publishes, never `congestion_state()` |
 | srtt_i | quinn's smoothed RTT | measured: the owner's view |
 | τ̂_p | the producer's realized wait on its 1 ms backpressure poll | measured: the p99 over the last second of the paused-arm wait per wake (`[DIAG]` `wait[paused]` share × await time / Δ`wake[paused]`). On §48b it reads 1.75–2.4 ms p50 and 2.0–3.7 ms p99 (`handoff/q8_out.txt`), not 1 ms. The cited period `poll_1ms` is its floor and cold-start value; the floor gets a bind gauge |
-| τ̂_o | the owner's realized wait on its VIEW_REFRESH republish timer | measured once built, as for τ̂_p; floor and cold start `VIEW_REFRESH` = 1 ms. The timer does not exist yet, so ≈ 2 ms (the same runtime timer as τ̂_p) is an assumption until measured; `reopen_i` gauges it |
+| τ̂_o | the owner's realized wait on its VIEW_REFRESH republish timer | measured, as for τ̂_p; floor and cold start `VIEW_REFRESH` = 1 ms. Plans 68v–69 read about 2.97 ms, the histogram bucket edge, so the reading carries the bucket quantisation (ledger K12); `reopen_i` gauges it |
 | ℓ̂_o, ℓ̂_p | the owner's work per poll and the producer's work per loop iteration | measured: p99 over the last second. §48b has only means for the owner (`[IOWN]` quinn-call time per poll, ≈ 10–20 µs at c2 and c8, ≈ 0.12 ms at c1s), so its p99 is a new gauge. The producer's p99 of `[DIAG]` busy_us/n is 96 µs at c2, 557 µs at c8 and 504 µs at c1s |
 | s_i | the path's datagram size | measured |
 | r_law | the rate law r(β(δ)) | Section 4, unchanged |
@@ -4034,9 +4034,9 @@ they are re-verified on any quinn bump.
 *The law.*
 
 ```text
-   min-RTT filter (v1 bbr_update_min_rtt):
+   min-RTT filter (v1 bbr_update_min_rtt; the comparison is ≤ as in Linux v4.9 tcp_bbr.c and draft-cardwell-iccrg-bbr-congestion-control-00 BBRUpdateRTprop; Linux master uses < with an is_ack_delayed exception; bbr_rs on main since the gate-step2 merge uses ≤, quinn's BBR <):
       expired  =  a_e − t_m > W_m
-      if r_e < m̂  or  expired :   m̂ ← r_e ,  t_m ← a_e          (m̂ = none until the first event)
+      if r_e ≤ m̂  or  expired :   m̂ ← r_e ,  t_m ← a_e          (m̂ = none until the first event)
    ProbeRtt entry  ⇔  expired  ∧  mode ≠ ProbeRtt  ∧  ¬exiting_quiescence ;   on ProbeRtt exit  t_m ← a_e
    bandwidth (per-flight sampler, ADR-0061):  b̂ = 10-round max of Δdelivered / max(send_elapsed, ack_elapsed),
       sample admitted iff max(send_elapsed, ack_elapsed) ≥ max(m̂, 1 ms);  app-limited samples raise-only

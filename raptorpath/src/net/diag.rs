@@ -52,6 +52,8 @@ const SIDLE_GAP_MIN_US: u64 = 3_000;
 /// Behaviour-inert by construction: nothing here is read by an emission,
 /// admission, pacing or recovery decision.
 pub(crate) struct DiagState {
+    /// The `[HOFF]` gauge (reported only; see `net::hoff`).
+    pub hoff: super::hoff::HoffGauge,
     // ── GDIAG ─────────────────────────────────────────────────────────────
     // Time-weighted attribution of the generation-mode sender loop to the
     // gate that is binding its wire emission each instant. In coded-wire
@@ -343,6 +345,7 @@ impl DiagState {
             sidle2_n: 0,
             sidle2_max_us: 0,
             wnd2_relgap_max_us: 0,
+            hoff: super::hoff::HoffGauge::new(diag_start_us),
             eb: Default::default(),
         }
     }
@@ -388,6 +391,18 @@ pub(crate) struct DiagCtx<'a> {
     pub transport: &'a Arc<QuicTransport>,
     pub stats: &'a Arc<SharedStats>,
     pub window_ack_seq: &'a Arc<AtomicU64>,
+    /// The hand-off gate (`[HOFF]` reads its real state when armed).
+    pub hg: &'a mut super::hoff_gate::HandoffGate,
+}
+
+/// The registered paths' views, sorted by id (the `[HOFF]` gauge's inputs).
+fn hoff_views(
+    scheduler: &crate::scheduler::Scheduler,
+    transport: &Arc<QuicTransport>,
+) -> Vec<(u32, Arc<crate::transport::io_owner::PathView>)> {
+    let mut ids = scheduler.all_path_ids();
+    ids.sort_unstable();
+    ids.into_iter().filter_map(|id| transport.view(id).map(|v| (id, v))).collect()
 }
 
 /// Emit the periodic `[DIAG]` / `[C8CONV-S]` report.
@@ -412,6 +427,7 @@ pub(crate) fn report(
         transport,
         stats,
         window_ack_seq,
+        hg,
     } = ctx;
     let DiagInputs {
         tx_paused,
@@ -435,6 +451,11 @@ pub(crate) fn report(
         dg.diag_paused_iters += 1;
     }
     let dnow = now_us();
+    // `[HOFF]` (reported only): one sample per loop iteration, every path.
+    if dg.hoff.no_views() {
+        dg.hoff.set_views(hoff_views(scheduler, transport));
+    }
+    dg.hoff.turn_views(dnow, store_len > 0, store_len >= effective_store_cap);
     // Emission-gap gauge (see `SIDLE_GAP_MIN_US`): observe the
     // cumulative wire handoff count (src + coded + source copies) once per
     // iteration; a change closes the current gap — accumulate it when
@@ -952,6 +973,34 @@ pub(crate) fn report(
             dgev,
             dg.eb.diag_token(),
         );
+        // ── `[QCC]` substrate-controller readout (`RWM_QUIC_CC=bbr_rs`) ──
+        // The controller's own model per path: qm (S/D/B/R), qrt_us (m̂, the
+        // windowed min of the ack-event loop time), qsr_us (its smoothed
+        // mean), qbw (b̂, B/s), qmin_us (quinn's lifetime rtt.min(), beside
+        // m̂) and qcns (host cost of the read, ns: last/reads/mean). Its own
+        // line: the per-path `[DIAG]` format is pinned. Absent under any
+        // other controller. Each path's read is requested here and taken by
+        // its owner at the next snapshot (so a value is one tick old).
+        {
+            let ids: Vec<u32> = {
+                let mut v = scheduler.all_path_ids();
+                v.sort_unstable();
+                v
+            };
+            let mut s = String::new();
+            for id in ids {
+                if let Some((q, ns, n, mean)) = transport.qcc_gauge(id) {
+                    s.push_str(&q.token(id, ns, n, mean));
+                }
+            }
+            if !s.is_empty() {
+                crate::readout!(
+                    "[QCC] t={:.1}s{}",
+                    dnow.saturating_sub(dg.diag_start_us) as f64 / 1e6,
+                    s
+                );
+            }
+        }
         // ── `[ETA]` sender readout ────────────────────────────────
         // The prediction the placement law made, and what came back. Same
         // 250 ms cadence, same `RWM_DIAG` gate, same cumulative
@@ -1002,6 +1051,11 @@ pub(crate) fn report(
                 }
                 crate::readout!("[C8CONV-S]{}", s);
             }
+        }
+        // `[HOFF]`: the hand-off reserve's gauges, `gate=off` (nothing gates).
+        {
+            dg.hoff.set_views(hoff_views(scheduler, transport));
+            crate::readout!("{}", dg.hoff.line_from_views(dnow, fl, store_len >= effective_store_cap, Some(&mut *hg)));
         }
         dg.diag_last_us = dnow; #[cfg(any(debug_assertions, feature = "test-seams"))] { let (ws, _) = st.encoder.window_span(); crate::readout!("{}", st.acct.line(&st.retransmit_buffer, ws, false)); }
         dg.diag_last_ack = ack_now;
