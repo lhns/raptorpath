@@ -138,7 +138,7 @@ rows:
   rank: 79
   priority: P3
   reach: default, every cell
-  loc: "control/estimator.rs:310 record_batch, :498 loss_rate() (alpha 0.1); credit LossCredit estimator.rs:35-57; tracker net/mod.rs:3725 PathBatchTracker, record_batch :3764"
+  loc: "control/estimator.rs:310 record_batch, :498 loss_rate() (alpha 0.1); credit LossCredit estimator.rs:35-57; tracker net/mod.rs:3816 PathBatchTracker, record_batch :3764"
   formula: "eps <- 0.1*(lost/sent)_batch + 0.9*eps ; fed = max(0, raw - c), c carried (late-arrival credit)"
   paper: "§2.6, §11.3 per-path loss feed rows (tracker and credit laws written out)"
   derivation: "declared EWMA gain; credit law derived in §11.3 and bounded by s10_tracker_true_loss_plus_reorder_reads_exactly_the_true_loss, loss_credit_law_anchor_points"
@@ -196,7 +196,7 @@ rows:
   fix_class: test (bound) then paper
   depends_on: [E06]
   ships_with: []
-  evidence: "per-batch lumping is unbounded: the specified ge_batch_feed_orders_losses_before_receives test (paper-recon §7) was not landed by bound-tests. 2026-12-01 (model-defect-ge-after-outage), engine read plus a port (docs/derivations/law-ledger/ge_lump.py, not the engine run): after an outage the first ack's counter delta carries every symbol charged to the path meanwhile (PathBatchTracker::record_batch charges gap x received with no cap, net/mod.rs:3780-3788; fed at net/control_msg.rs:339, :637), and record_batch feeds it as `lost` Bad symbols then `received` (>= 1) Good symbols in one call (control/estimator.rs:323-330). The port, a 3 % stream then a lump of L losses: in the middle of the lump the mean burst reads 1.1e8 at L = 15 000 (the model's figure, which suggests the model reads mid-feed; its feed was not read), but after the call it reads 1 000 = 1/(1 - 0.999) at L = 15 000 and 400 at L = 3 000. sigma2 reads 1 982-1 999 at L = 15 000 with >= 2 receives in the call (1 with one receive: p_gb = 0 is the no-data sentinel, raptorpath-math lib.rs:82-91), 60-180 at L = 3 000, 33-59 at L = 1 000. So the engine reaches the sigma2 blow-up for a long enough lump, and its mean burst stays bounded near 1e3: a model-engine divergence that owes a bounding test (CLAUDE.md). Not measured: how many symbols the engine charges to a dead path during an outage. Fix direction: a raptorpath-math bounding test of the post-lump state, then a law question (an outage is not a burst of the GE channel), with a GOLDEN re-capture if the shared estimator changes. Ledger wave 2026-12-01 (inputs review): on c8 S2 leg 0 the evictions counted as loss by E06 fall in runs and enter the same transition counts as channel loss, so sigma2 there mixes the channel with the sender's drops; c8 sigma2 readings on no-copy rows are not readings of the channel"
+  evidence: "per-batch lumping is unbounded: owed (not in the tree): ge_batch_feed_orders_losses_before_receives, roadmap model-ledger-corrections (specified in paper-recon §7, not landed by bound-tests). 2026-12-01 (model-defect-ge-after-outage), engine read plus a port (docs/derivations/law-ledger/ge_lump.py, not the engine run): after an outage the first ack's counter delta carries every symbol charged to the path meanwhile (PathBatchTracker::record_batch charges gap x received with no cap, net/mod.rs:3780-3788; fed at net/control_msg.rs:339, :637), and record_batch feeds it as `lost` Bad symbols then `received` (>= 1) Good symbols in one call (control/estimator.rs:323-330). The port, a 3 % stream then a lump of L losses: in the middle of the lump the mean burst reads 1.1e8 at L = 15 000 (the model's figure, which suggests the model reads mid-feed; its feed was not read), but after the call it reads 1 000 = 1/(1 - 0.999) at L = 15 000 and 400 at L = 3 000. sigma2 reads 1 982-1 999 at L = 15 000 with >= 2 receives in the call (1 with one receive: p_gb = 0 is the no-data sentinel, raptorpath-math lib.rs:82-91), 60-180 at L = 3 000, 33-59 at L = 1 000. So the engine reaches the sigma2 blow-up for a long enough lump, and its mean burst stays bounded near 1e3: a model-engine divergence that owes a bounding test (CLAUDE.md). Not measured: how many symbols the engine charges to a dead path during an outage. Fix direction: a raptorpath-math bounding test of the post-lump state, then a law question (an outage is not a burst of the GE channel), with a GOLDEN re-capture if the shared estimator changes. Ledger wave 2026-12-01 (inputs review): on c8 S2 leg 0 the evictions counted as loss by E06 fall in runs and enter the same transition counts as channel loss, so sigma2 there mixes the channel with the sender's drops; c8 sigma2 readings on no-copy rows are not readings of the channel"
 
 - id: E09
   name: RTTVAR stand-ins (0.1*SRTT for P_lost, 0.125*SRTT for chi)
@@ -218,7 +218,7 @@ rows:
   fix_class: input (one measured RTTVAR per leg)
   depends_on: [E01]
   ships_with: []
-  evidence: "bounded by p_lost_rttvar_is_a_tenth_of_srtt and chi_and_p_lost_rttvar_stand_ins_differ_by_the_declared_ratio; no provenance for either constant. Ledger wave 2026-12-01 (inputs review): **half the row is gone.** The P_lost stand-in and both named tests were removed with S06 (a2262a4e; neither test name is found on main), so the 0.125 left on the chi arm has no bounding test; reach, loc and formula updated"
+  evidence: "no test bounds it (the two stand-in tests were deleted with a2262a4e); no provenance for either constant. Ledger wave 2026-12-01 (inputs review): **half the row is gone.** The P_lost stand-in and both named tests were removed with S06 (a2262a4e; neither test name is found on main), so the 0.125 left on the chi arm has no bounding test; reach, loc and formula updated"
 
 - id: E10
   name: receiver's srtt for the refresh clock (published TX view)
@@ -226,7 +226,7 @@ rows:
   rank: 12
   priority: P1
   reach: default, every unidirectional reliable transfer (all L1 cells)
-  loc: "net/receiver.rs:729-736 (max over live_tx_views(..).srtt), :2237 live_tx_views; published by scheduler/mod.rs:467-479 publish_tx_view = PathState::srtt() of the receiving endpoint's OWN sender"
+  loc: "net/receiver.rs:729-736 (max over live_tx_views(..).srtt), :2260 live_tx_views; published by scheduler/mod.rs:474 publish_tx_view = PathState::srtt() of the receiving endpoint's OWN sender"
   formula: "srtt_recv = max_i TxPublished_i.srtt = local sender's p.srtt(), else est.rtt(), else the 50 ms seed"
   paper: "§7.1 refresh row reads 'SRTT' with no source"
   derivation: "none: the receiver borrows its own sender's clock, which measures nothing when that sender sends no data"
@@ -248,7 +248,7 @@ rows:
   rank: 11
   priority: P1
   reach: default, multipath cells mostly
-  loc: "net/recovery_laws.rs:267 pooled_recovery_srtt_iter (fallback 10 ms), :251; used net/mod.rs:2719, net/sender_phases.rs:708-716"
+  loc: "net/recovery_laws.rs:311 pooled_recovery_srtt_iter (fallback 10 ms), :251; used net/mod.rs:2719, net/sender_phases.rs:708-716"
   formula: "srtt_pool = max_{i in live} est_i.rtt()  (10 ms if no path)"
   paper: "A.6 / §7.1 write 'SRTT'; §11.2 legacy age row notes 'a max over live paths' and the dwell"
   derivation: "none for the max: a per-sequence clock is set by the slowest leg's dwell-inclusive RTT"
@@ -359,7 +359,7 @@ rows:
   rank: 82
   priority: P3
   reach: default
-  loc: "net/store_cap.rs:311 delta_price; scheduler/copa.rs:47 hint_delta_price; control/fec_rate.rs:70 tail_loss_scale"
+  loc: "net/store_cap.rs:316 delta_price; scheduler/copa.rs:47 hint_delta_price; control/fec_rate.rs:70 tail_loss_scale"
   formula: "delta = RWM_DELTA if set else 0.5/zeta(hint), zeta in {0.01, 1, 100} -> {50, 0.5, 0.005}"
   paper: "A.3 line 1, §4.1"
   derivation: "declared dial: named points"
@@ -381,7 +381,7 @@ rows:
   rank: 83
   priority: P3
   reach: default
-  loc: "raptorpath-math/src/lib.rs:183 span_horizon_b; net/store_cap.rs:294 delta_budget_b"
+  loc: "raptorpath-math/src/lib.rs:183 span_horizon_b; net/store_cap.rs:299 delta_budget_b"
   formula: "b = clamp(2^(-0.5*log10(delta/0.5)), 0.5, 2)"
   paper: "A.4 line 1, §5.4; same shape"
   derivation: "declared dial map (§5.4)"
@@ -447,7 +447,7 @@ rows:
   rank: 86
   priority: P3
   reach: default (placement)
-  loc: "scheduler/mod.rs:90-93 SchedulingWeights::from_delta"
+  loc: "scheduler/mod.rs:59 SchedulingWeights::from_delta"
   formula: "w_bw = clamp(0.5 - 0.25*log10(delta/0.5), 0, 1)"
   paper: "A.4; same shape"
   derivation: "declared dial map"
@@ -647,7 +647,7 @@ rows:
   rank: 17
   priority: P1
   reach: default, every cell
-  loc: "control/fec_rate.rs RateSnapshot::rate (~:130); evaluated via net/emit_source.rs:871 cadenced_repair_rate"
+  loc: "control/fec_rate.rs RateSnapshot::rate (~:130); evaluated via net/emit_source.rs:944 cadenced_repair_rate"
   formula: "r = (1 - beta)*r_anchor + beta*r_late-is-fine ; both terms always computed"
   paper: "A.3, §4.5; same shape; continuity bound |r(beta) - r_bulk| <= (1-beta)*r_max"
   derivation: "§4.5 (declared mix, beta from D04)"
@@ -669,7 +669,7 @@ rows:
   rank: 18
   priority: P1
   reach: default (Auto anchor term)
-  loc: "raptorpath-math/src/lib.rs:735 controller_rate; inputs control/fec_rate.rs:451-530 rate_snapshot"
+  loc: "raptorpath-math/src/lib.rs:735 controller_rate; inputs control/fec_rate.rs:486 rate_snapshot"
   formula: "r = clamp( soft_sat( max(r_core + codec_eff, r_burst, r_mass), r_sat ), 0, 0.5 ) ; r_core = max(0, p/(1-p) + Phi^-1(1 - t/p)*sqrt(p*sigma2/(W(1-p)))) ; r_burst = (B/T_rtt)*(1 - t/p)+"
   paper: "A.3 lines 4-7, §4.2-4.4; same shape. Code drops codec_eff when r_core = 0; paper does not say"
   derivation: "r_core derived (§4.2); r_burst and the max of three terms declared (§4.4); max_overhead 0.5 declared"
@@ -801,7 +801,7 @@ rows:
   rank: 81
   priority: P3
   reach: default
-  loc: "control/fec_rate.rs:181 RATE_CADENCE_MAX_US, :234 period_us"
+  loc: "control/fec_rate.rs:216 RATE_CADENCE_MAX_US, :268 period_us"
   formula: "re-evaluate r when now - t_last >= min(5 ms, srtt/4)"
   paper: "§11.2 row"
   derivation: "5 ms a resource bound (CPU), SRTT/4 declared"
@@ -1000,7 +1000,7 @@ rows:
   rank: 34
   priority: P2
   reach: Realtime only
-  loc: "net/emit_source.rs:509 if pol.protocol_hint == Realtime; scheduler/mod.rs:552 redundant_source_path"
+  loc: "net/emit_source.rs:509 if pol.protocol_hint == Realtime; scheduler/mod.rs:612 redundant_source_path"
   formula: "at Realtime: send each source symbol a second time on the cheapest other active path, when one has available() > 0 (redundant_source_path, scheduler/mod.rs:555)"
   paper: "§11.1 q13; §3.3"
   derivation: "none (a redundancy decision priced by nothing)"
@@ -1036,7 +1036,7 @@ rows:
   fix_class: law (a continuous packing/batching quantum) or owner call
   depends_on: []
   ships_with: []
-  evidence: "§3.3 rows 2 and 5; the batching echo prints 'out of scope' at rho < 1 and Realtime. ADR-0084 Amendment 1 item C5: after the flag leaves, the reliable conjunct reads the mid-stack scaffolding bit rho1_debt (rho >= 1) until its option-B rewrite, counted by tests/rho_deny_list.rs and bounded by rho1_debt_bounds::c05_emit_batch_scope_steps_only_at_rho_1 (owed)"
+  evidence: "§3.3 rows 2 and 5; the batching echo prints 'out of scope' at rho < 1 and Realtime. ADR-0084 Amendment 1 item C5: after the flag leaves, the reliable conjunct reads the mid-stack scaffolding bit rho1_debt (rho >= 1) until its option-B rewrite, counted by tests/rho_deny_list.rs and owed (not in the tree): rho1_debt_bounds::c05_emit_batch_scope_steps_only_at_rho_1, roadmap model-ledger-corrections"
 
 - id: S10
   name: proactive repair emission (taper density and TaperBudget accrual)
@@ -1044,7 +1044,7 @@ rows:
   rank: 41
   priority: P3
   reach: "default (RWM_TAPER_R on): how r reaches the wire"
-  loc: "control/fec_rate.rs:739-768 TaperBudget::accrue (TaperFunction :633); single production call net/emit_source.rs:580-592 (rate = flat_rate = window_rate.min(spare), and the same spare)"
+  loc: "control/fec_rate.rs:713 TaperBudget::accrue (TaperFunction :633); single production call net/emit_source.rs:580-592 (rate = flat_rate = window_rate.min(spare), and the same spare)"
   formula: "owed <- min(owed + r, max(r*W, 1)) ; grant = min(owed, max(r*shape(t mod W), r), spare, 1) , shape(t) = W*q*(1-q)^t/(1-(1-q)^W) ; owed -= grant"
   paper: "A.2 prints the raw density tau(t) = r*q*(1-q)^t (TaperFunction), the superseded per-ack-cycle emitter; §3.3 'Taper budget' says only 'banks owed += r per source symbol'. The grant expression is in the code doc comment, not the paper"
   derivation: "doc comment argues conservation (sum of grants <= sum of rates up to the one-window expiry); q default 0.5 and the [0.01,1] clamp unprovenanced"
@@ -1058,7 +1058,7 @@ rows:
   fix_class: paper (write the grant law on its own line; retire A.2's raw-density line)
   depends_on: [R01]
   ships_with: []
-  evidence: "A.2's formula is the emitter §3.3 says was fixed; the shipped grant law appears only in code **Evidence** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): `TaperBudget::accrue` passes the rate straight through, with `owed=0.00` on all 16 843 `[SPAN]` lines, so the emitted rate is min(r, spare). **Reason corrected** (liveness audit, 2026-11-19): it is PINNED at `owed = 0` at every r, not DEGENERATE(r = 0); the emitted rate is min(r, spare).. **2026-12-01 (rate-defect-taper-inert): DEGENERATE(as wired) replaces PINNED(owed = 0 at every r)**: owed = 0 is not a clamp bind. The identity: the call site passes rate = min(window_rate, spare) and the same spare, so after owed += rate the grant is min(owed = rate, max(r*shape, rate) >= rate, spare >= rate, 1) = rate (r <= max_overhead 0.5), and owed returns to 0 for any q and any phase: the taper shape cannot act. K0 on branch pfec-oracle 08bdfa96 (pfec_oracle.rs k0_r_zero_and_grant_is_rate; read, not re-run; its commit records K0-K3 passing) asserts grant == rate bit for bit at r 0.0791-0.5 with spare > r; the field reads owed = 0.00 on 16 843 / 16 843 [SPAN] lines and owed mode 0 on 1.000 of ticks at every seat with r > 0. Fix direction: the paper writes the grant law (or deletes the re-timing); it can only act where spare < rate. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): 'r ~ 0 on every measured cell' is stale (regime); the accounting is derived in repair-debt-accounting.md (pick S against U pending)"
+  evidence: "A.2's formula is the emitter §3.3 says was fixed; the shipped grant law appears only in code **Evidence** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): `TaperBudget::accrue` passes the rate straight through, with `owed=0.00` on all 16 843 `[SPAN]` lines, so the emitted rate is min(r, spare). **Reason corrected** (liveness audit, 2026-11-19): it is PINNED at `owed = 0` at every r, not DEGENERATE(r = 0); the emitted rate is min(r, spare).. **2026-12-01 (rate-defect-taper-inert): DEGENERATE(as wired) replaces PINNED(owed = 0 at every r)**: owed = 0 is not a clamp bind. The identity: the call site passes rate = min(window_rate, spare) and the same spare, so after owed += rate the grant is min(owed = rate, max(r*shape, rate) >= rate, spare >= rate, 1) = rate (r <= max_overhead 0.5), and owed returns to 0 for any q and any phase: the taper shape cannot act. K0 on branch pfec-oracle 08bdfa96 (pfec_oracle.rs on that branch; owed (not in the tree): k0_r_zero_and_grant_is_rate, roadmap rate-pfec-oracle; read, not re-run; its commit records K0-K3 passing) asserts grant == rate bit for bit at r 0.0791-0.5 with spare > r; the field reads owed = 0.00 on 16 843 / 16 843 [SPAN] lines and owed mode 0 on 1.000 of ticks at every seat with r > 0. Fix direction: the paper writes the grant law (or deletes the re-timing); it can only act where spare < rate. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): 'r ~ 0 on every measured cell' is stale (regime); the accounting is derived in repair-debt-accounting.md (pick S against U pending)"
 
 # ---------------------------------------------------------------- recovery decision
 - id: C01
@@ -1420,7 +1420,7 @@ rows:
   rank: 50
   priority: P3
   reach: "default repair cap; not the placement set: Scheduler::spare_capacity filters on p.active only (scheduler/mod.rs:568-573) and place_symbol prices every live leg; the available() > 0 filter runs only in the best-path picks (the rho < 1 seat, G01), S08's redundant_source_path and two readers of active_paths() (diag.rs:532, sender_phases.rs:173)"
-  loc: "scheduler/path.rs:467 spare_capacity; scheduler/mod.rs:568 Scheduler::spare_capacity (min over active legs), :226 active_paths; read net/emit_source.rs:574-580 (flat_rate = window_rate.min(spare))"
+  loc: "scheduler/path.rs:467 spare_capacity; scheduler/mod.rs:108 Scheduler::spare_capacity (min over active legs), :226 active_paths; read net/emit_source.rs:574-580 (flat_rate = window_rate.min(spare))"
   formula: "spare_i = (cwnd_i - inflight_i)/inflight_i ; active iff cwnd_i > inflight_i"
   paper: "§5.7, §11.3 path-set rows"
   derivation: "declared"
@@ -1442,7 +1442,7 @@ rows:
   rank: 36
   priority: P2
   reach: default
-  loc: "scheduler/place.rs:288 place_costs; E_i scheduler/path.rs:441; cold r = 10.0 place.rs:347; ref floor place.rs:38"
+  loc: "scheduler/place.rs:321 place_costs; E_i scheduler/path.rs:441; cold r = 10.0 place.rs:347; ref floor place.rs:38"
   formula: "c_i = E_i/ref + w_bw*r_i + div_i , E_i = (I_i/W_i)*s_i + (0.5 + eps_i)*wire_i , r_i = eps/(1-eps) (10.0 when infinite)"
   paper: "§5.7 matches the code (its '(E_i - min(S, 9/8*srtt_i))+' with S = 0 is E_i). A.4's E_i line is stale: 'srtt_i/2 + eps_i*srtt_i' (the pre-ADR-0073 echo price) where the code prices (0.5+eps_i)*wire_i. DIVERGENT paper text (appendix only)"
   derivation: "base term derived (ADR-0073 wire price); 10.0 and the 50 ms cold seed unprovenanced (§11.2)"
@@ -1508,7 +1508,7 @@ rows:
   rank: 62
   priority: P3
   reach: "opt-in (RWM_XPATH_REPAIR) on the generation seat: both callers are generation-coding loops (sender_phases.rs:424, :522)"
-  loc: "scheduler/place.rs:119 place_repair_spare_path"
+  loc: "scheduler/place.rs:147 place_repair_spare_path"
   formula: "pick uniformly among s >= min(0.8*max, max - 0.25)"
   paper: "§11.2 row"
   derivation: "none ('a missing scale')"
@@ -1596,7 +1596,7 @@ rows:
   rank: 40
   priority: P2
   reach: "candidate (RWM_HOFF_GATE=1): one of the four terms of L in beta_i"
-  loc: "github/handoff-gate 43a70ae8: net/hoff_gate.rs:193-215 HistRoll::update (tau_o = hist_p99_s over a 1 s roll), :418; net/hoff.rs:106 hist_p99_s (returns the bucket's upper edge); transport/io_owner.rs:268 WorkHist::upper_ns(k) = 2^((k+1)/2) ns, two buckets per octave; samples io_owner.rs:1460 timer_wait.record"
+  loc: "github/handoff-gate 43a70ae8: net/hoff_gate.rs:193-215 HistRoll::update (tau_o = hist_p99_s over a 1 s roll), :418; net/hoff.rs:106 hist_p99_s (returns the bucket's upper edge); transport/io_owner.rs:249 WorkHist::upper_ns(k) = 2^((k+1)/2) ns, two buckets per octave; samples io_owner.rs:1460 timer_wait.record"
   formula: "tau_o = upper edge of the bucket holding the p99 of the owner's republish-timer wait over the last 1 s = 2^((k+1)/2) ns ; L = tau_o + l_o + tau_p + l_p (timer terms floored at 1 ms) ; beta_i = 1.25*cwnd_i/srtt_i * L / s_i"
   paper: "§6.8 (proposed, not shipped): tau_o is 'the owner's realized wait on its VIEW_REFRESH republish timer', measured. The code reads it rounded up to a sqrt(2) bucket edge"
   derivation: "the sqrt(2) quantizer has no provenance (reg-handoff-gate.md §11.2(b)), and its reported edge does not match its bucketing (io_owner.rs bucket against upper_ns)"
@@ -1723,7 +1723,7 @@ rows:
   fix_class: "law: place_symbol at every rho after a Realtime N = 2 battery"
   depends_on: [K05]
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G02
   name: "SACK release scope (store_sack_release_on, sender_sack_tx)"
@@ -1745,7 +1745,7 @@ rows:
   fix_class: "derive store_gate_released under give-up advances (ADR-0084 question 8), then release at every rho"
   depends_on: []
   ships_with: []
-  evidence: "the step reaches decision 3's pause through its input |released| (identically 0 at rho < 1), |Delta O| = |released| <= |S ∩ [0, F)| + received_above (the gate is read before the cumulative prune; the earlier [0, received_above] was too tight, G review); bounded by T7c sack_release_step_is_bounded and rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "the step reaches decision 3's pause through its input |released| (identically 0 at rho < 1), |Delta O| = |released| <= |S ∩ [0, F)| + received_above (the gate is read before the cumulative prune; the earlier [0, received_above] was too tight, G review); owed (not in the tree): sack_release_step_is_bounded, rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G03
   name: "multipath hole law scope (recov_mp)"
@@ -1767,7 +1767,7 @@ rows:
   fix_class: "battery: run at every rho (the law reads no rho)"
   depends_on: [G12]
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c03_recov_mp_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c03_recov_mp_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G04
   name: "single-path hole law scope (recov_sp, gate default off)"
@@ -1789,7 +1789,7 @@ rows:
   fix_class: "battery: run at every rho"
   depends_on: [G12]
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c04_recov_sp_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c04_recov_sp_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G06
   name: "receiver request arms scope (request_law_armed, request_arm; gates default off)"
@@ -1811,7 +1811,7 @@ rows:
   fix_class: "law: a request law that skips holes the rho < 1 receiver already passed"
   depends_on: []
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c06_request_arms_step_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c06_request_arms_step_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G07
   name: "Copa plain delivery feed scope (plain_inorder)"
@@ -1833,7 +1833,7 @@ rows:
   fix_class: "law: attribution net of give-up advances (G_rx passes); the derivation needs the per-seq set of passed seqs, not a count (G review)"
   depends_on: []
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c07_copa_plain_feed_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c07_copa_plain_feed_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G08
   name: "object-corner domain refusal below rho = 1"
@@ -1855,7 +1855,7 @@ rows:
   fix_class: "derivation: define each corner at rho < 1, then drop the refusal"
   depends_on: [G09, G10]
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c08_corner_refusal_is_config_only (owed); allowlisted once in tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the row described the unbuilt branch state; on main the runtime conjuncts are live and the refusal is inline; derivation now cites docs/derivations/rho-step-sites.md (on main since 2026-11-20)"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c08_corner_refusal_is_config_only, roadmap model-ordering-hold; allowlisted once in tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the row described the unbuilt branch state; on main the runtime conjuncts are live and the refusal is inline; derivation now cites docs/derivations/rho-step-sites.md (on main since 2026-11-20)"
 
 - id: G09
   name: "receiver reorder buffer seat (never-pass buffer vs hold/expiry/force-drain)"
@@ -1877,7 +1877,7 @@ rows:
   fix_class: "superseded: Amendment 1's receiver budget (1 - rho)*frontier is refuted by rho-step-sites.md §1.1 (a local give-up needs a pending entry above the hole; no existing receiver bound survives), which recommends R1 floor-only; the receiver law is an open owner question (three knobs L6)"
   depends_on: []
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1, roadmap model-ordering-hold; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
 
 - id: G10
   name: "delivery on a full consumer channel (hold vs drop)"
@@ -1899,7 +1899,7 @@ rows:
   fix_class: "superseded: Amendment 1's budgeted drop rests on the receiver budget that rho-step-sites.md §1.1 refutes; hold with late delivery or a told drop is an open owner question"
   depends_on: []
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c10_delivery_drop_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c10_delivery_drop_steps_only_at_rho_1, roadmap model-ordering-hold; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
 
 - id: G11
   name: "receiver shed hold arm (recv_shed_on)"
@@ -1921,7 +1921,7 @@ rows:
   fix_class: "superseded: b(delta)*SRTT is Amendment 1's first reading; paper §11.3's receiver shed hold row says the floor pass's hold H_hold reads no delta (fec-arq-model.md:4835), and the three-knobs proposal makes the hold a declared number H; follows G09"
   depends_on: [G09, S05]
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1, roadmap model-ordering-hold; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
 
 - id: G12
   name: "receiver hole timer (refresh vs give-up)"
@@ -1943,4 +1943,4 @@ rows:
   fix_class: "refresh at every rho; the expiry half is superseded with G09 (the receiver budget is refuted by rho-step-sites.md §1.1)"
   depends_on: [G09]
   ships_with: []
-  evidence: "bounded by rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1 (owed with the ADR-0084 engine change); reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "owed (not in the tree): rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1, roadmap model-ordering-hold; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"

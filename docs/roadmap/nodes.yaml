@@ -10935,7 +10935,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Derive or plan every law in the formula ledger that does not read OK, each with how its correctness is verified: a test failing on today''s code, anchor values, continuity through presets, a bind gauge per clamp, an execution witness.'
-  notes: '2026-12-01: 74 of 87 rows are not OK. Wave 1 out (scratchpad ledger-plan: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py. 2026-12-01 wave complete: all nine groups derived, independently reviewed (each reviewer reproduced numbers) and revised; files in scratchpad ledger-plan (clocks, inputs, F, R, S, C, K, M, G). Most rows are PLAN with a concrete next step and verification; first drafts carried material errors in every group (LESSONS.md). Ledger corrections go through model-ledger-corrections.'
+  notes: '2026-12-01: 74 of 87 rows are not OK. Wave 1 out (scratchpad ledger-plan: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py. 2026-12-01 wave complete: all nine groups derived, independently reviewed (each reviewer reproduced numbers) and revised; files in scratchpad ledger-plan (clocks, inputs, F, R, S, C, K, M, G). Most rows are PLAN with a concrete next step and verification; first drafts carried material errors in every group (LESSONS.md). Ledger corrections go through model-ledger-corrections. 2026-12-02: the ledger-claims burn-down is empty (30 stale citations fixed: tests renamed, or declared owed as "owed (not in the tree): <name>, roadmap <node>", which ledger_check.py accepts while the node is open).'
 - id: cc-fix-bbrrs-loaded-floor
   title: Our BBR's window covers the loaded loop time
   track: cc
@@ -11735,3 +11735,22 @@ nodes:
   overview: false
   plain: On plan 69's low-rate stage the proactive repair slot counter steps above zero on 4 of 12 rows at 9-56 s, in steady state, where the repair-debt derivation predicted zero; that derivation is to be re-read before any engine change to the debt rule.
   notes: 'Found 2026-12-02 in plan 69b stage L (docs/l1-raw/hoff69/post/reads178.py, read after a first look, reported only): pslot > 0 on 4 of 12 rows (2 on main''s accounting, 2 on G); debt max exactly 0.50 on 2 B rows against the predicted < 0.5. Fires repair-debt-accounting.md 7.1''s re-read rule. Qualifies rate-defect-lowrate-cancel. ledger: C11'
+
+- id: rate-defect-loss-feed-low-rate
+  title: Loss feed over-reads at low rate
+  track: rate
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: On the low-rate Realtime cell (about 36 datagrams a second) the loss the rate laws are fed reads 1.10-1.48 times the wire loss on every stored row, on main and on the gate build alike; the cause is not yet diagnosed.
+  notes: 'Found 2026-12-02 by the review of docs/derivations/guard-offbulk.md (scratchpad tloss.py on docs/l1-raw/hoff69 stage L: 12 of 12 rows, about 100 losses per row; B there is BASE-P). Distinct from rate-defect-loss-feed-local-drops (send-buffer evictions at c8 Auto). Diagnose from the stored L logs before the off-Bulk guard''s L stage can score its truth clause. ledger: E06'

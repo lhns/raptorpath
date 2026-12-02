@@ -205,6 +205,15 @@ class LedgerClaims(unittest.TestCase):
         self.assertEqual(self.findings(ev="bounded by sack_release_step_is_bounded"),
                          [("fail", "X1:ledger-test:sack_release_step_is_bounded")])
 
+    def test_owed_test_needs_an_open_node(self):
+        owed = lambda node: self.findings(ev=f"owed (not in the tree): sack_release_step_is_bounded, roadmap {node}; see also sack_release_step_is_bounded")
+        self.assertEqual(owed("open-node"), [])
+        self.assertEqual(owed("done-node"), [("fail", "X1:ledger-owed:sack_release_step_is_bounded")])
+        self.assertEqual(owed("no-such-node"), [("fail", "X1:ledger-owed:sack_release_step_is_bounded")])
+        # only the names listed before ", roadmap" are owed; another missing test still fails
+        r = self.findings(ev="owed (not in the tree): sack_release_step_is_bounded, roadmap open-node; and other_missing_test_name_x")
+        self.assertEqual(r, [("fail", "X1:ledger-test:other_missing_test_name_x")])
+
     def test_missing_test_in_a_branch_row_is_a_warning(self):  # the K10 shape
         r = self.findings(loc="github/bbrrs-r3 d1fadd7c a.rs:1 alpha", ev="bounded by only_on_a_branch_test_x")
         self.assertEqual(r, [("warn", "X1:ledger-test:only_on_a_branch_test_x")])
@@ -254,11 +263,8 @@ class LedgerClaims(unittest.TestCase):
             self.assertTrue(lc.run(t, bd, today)[1])
             self.assertFalse(lc.run(t, "", today)[1])
 
-    def test_shipped_tree_red_without_burndown_and_green_with_it(self):  # live: G02 among the findings
+    def test_shipped_tree_is_green_with_its_burndown(self):  # live
         t = lc.Tree(lc.ROOT)
-        out, ok = lc.run(t, "", datetime.date(2026, 12, 2))
-        self.assertFalse(ok)
-        self.assertTrue(any("sack_release_step_is_bounded" in line for line in out if line.startswith("FAIL")))
         out, ok = lc.run(t, lc.BURNDOWN.read_text(encoding="utf-8"), datetime.date(2026, 12, 2))
         self.assertTrue(ok, "\n".join(line for line in out if line.startswith("FAIL")))
 
