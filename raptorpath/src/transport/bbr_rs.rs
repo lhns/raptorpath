@@ -1115,14 +1115,15 @@ impl BbrRs {
     }
 
     /// ub_*: Drain's drained round (P_d, E], the same bookkeeping as ProbeRtt's;
-    /// the event that sets P_d is not sampled (it runs after this).
+    /// sampled are events acking a packet past P_d (amendment 1).
     #[cfg(test)]
     fn ub_round(&mut self, r_e: Option<Duration>, in_flight: u64) {
         if !self.rs.ub_active {
             return;
         }
         let Some(p_d) = self.rs.ub_pd else { return };
-        if let Some(r) = r_e {
+        // only events that ack a packet past P_d: earlier ones carry the pre-drain queue
+        if let Some(r) = r_e.filter(|_| self.max_acked_packet_number > p_d) {
             self.ub_add(r, in_flight);
         }
         match self.rs.ub_end {
@@ -1530,8 +1531,11 @@ impl BbrRs {
         };
         if let Some(r) = r_e {
             self.probe_rtt_min = Some(self.probe_rtt_min.map_or(r, |m| m.min(r)));
+            // ub_*: only events that ack a packet past P_d (sent at the drained window)
             #[cfg(test)]
-            self.ub_add(r, bytes_in_flight);
+            if self.max_acked_packet_number > p_d {
+                self.ub_add(r, bytes_in_flight);
+            }
         }
         match self.probe_rtt_end_pn {
             None => {

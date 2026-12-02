@@ -199,3 +199,19 @@ parity), mean/min goodput against default and oracle.
   its epoch-1 W is larger in non-hole runs (queue-fed R̂ once, replaced at 10 s).
 - **Bind share** on the planted-floor run ≥ 0.9 for ub_rep.
 - **Default reproduces** full.log's default lines exactly.
+
+## Amendment 1 (2026-12-02, before the scored run): which samples a drained round holds
+
+A smoke run of the red tests (`out-ub5q`, code 936986ea) read R̂ = 40.2 ms on the c2
+planted-floor run (R_ref 16 ms), and W = 564 kB, 2.9 × W_or. The per-sample dump
+(`BBRGP_UBDBG`, out-ub5d) shows why: §2 took "the r_e samples of events after P_d", as m̃
+does, but the events between the drain moment and the first ACK of a packet past P_d ack
+packets sent **before** the drain moment, which carry the pre-drain queue. In Drain's round
+they read 36.5–40.2 ms (57 of 87 events); the events acking packets past P_d read
+12.5–15.9 ms. ProbeRtt's round shows the same split (43.3–45.6 ms, then 7.8–14.8 ms). For a
+minimum the queued samples are harmless; for a maximum they are the whole reading.
+
+**Correction:** a drained round's samples are the events that ack a packet past P_d
+(`max_acked_packet_number > P_d`), i.e. exactly the packets of (P_d, E] that the
+definition says were sent at the drained window. Nothing else in §2–§7 changes; m̃ is
+untouched. The registration's acceptance, cells and predictions stand as written.
