@@ -15,12 +15,13 @@
 //! `tools/l1/lib.sh` `scenario_params`, `tools/l1/test_topo.sh`):
 //! leg 0 100 Mbit/s, one-way 2 + U[0, 6) ms, loss 2.53 % in runs of mean 6.3
 //! datagrams; leg 1 20 Mbit/s, one-way 15 + U[0, 10) ms, loss 4.76 % in runs of
-//! mean 3.5 (the VM's netem drops GSO skbs: stored c8 `[TRUTH]` reads 6.3 and
-//! 3.5 datagrams lost per dropped skb (medians of 12 BASE rows)); drop-tail queues of 1.25 MB (netem's
-//! 1000-packet limit); the reverse direction shaped and delayed alike, no
-//! loss. `FS_LEG0` / `FS_LEG1` override (`SIM_LEG<i>` format). Differences
-//! from the VM by construction: a two-state loss chain, not netem's GE over
-//! skbs; no reordering within a leg; 1 ms time steps; one process.
+//! mean 3.5, per-datagram Gilbert-Elliott (stored c8 `[TRUTH]` reads 6.3 and 3.5
+//! datagrams lost per dropped GSO skb, medians of 12 BASE rows; netem's bursts are
+//! ~2 skbs, so the VM's runs are about twice these); drop-tail queues of 1.25 MB
+//! (netem's limit is 1000 skbs, several times that in bytes); the reverse direction
+//! shaped and delayed alike, no loss. `FS_LEG0` / `FS_LEG1`, or `SIM_LEG<i>` in
+//! `FS_ENV`, override. Differences from the VM by construction: GE per datagram, not
+//! per skb; no reordering within a leg; 1 ms time steps; one process.
 //!
 //! Output, in `FS_OUT`: `c8-100@def-<ARM>-s<seed>-r1-a1-{c.log,s.log,drv.out}`
 //! (client sender's `[DIAG]`/`[SACKI]`, the data receiver's `[SUCC]`/`[LAT]`,
@@ -118,6 +119,9 @@ fn row() {
     w("s.log", s.join("\n") + "\n");
     w("drv.out", format!("[FS] outcome={} virt_s={:.3}\n{drv}", r.outcome, r.virt_s));
     w("all.log", r.log.clone());
+    if std::env::var_os("FS_TRACE").is_some() {
+        w("trace.txt", r.trace.clone());
+    }
     println!("{drv}");
     assert!(r.outcome == "client_ok", "row did not complete: {}", r.outcome);
 }

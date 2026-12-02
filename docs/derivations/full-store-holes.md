@@ -5,7 +5,41 @@ Node `rec-defect-full-store-holes`. Evidence so far, from stored VM rows only:
 simulator reproduction (§2), a registered simulator variation (§3, registered before its
 runs), and a draft VM store-cap run (§4). Host and Docker only; no VM time, no engine change.
 
-Line numbers are on branch `fullstore`, based on github/main `b495c225`.
+Line numbers are on branch `fullstore2`, based on github/main `bbfa815d` (engine sources as at
+`b495c225`, where the study started on branch `fullstore`).
+
+## 0. What the VM already measured (read before the sim)
+
+Stored rows, c8-100 Bulk 600 MB, read with `bbrrs-c8-delay/waits.py` (`row_readout`, source
+phase) and the driver's `mean_mbps`; medians of n = 6 (54b) and n = 4 (56). Reader:
+`full-store-holes/vm_read.py`, output `full-store-holes/vm_read.out`.
+
+| plan, arm | what it is | cap C | room C − F | D | goodput |
+|---|---|---|---|---|---|
+| 54b B2048 | main seat, shipped pool 2048 | 3 559 | 1 174 | **4.44 s** | **98.5** |
+| 54b B1024 | pool 1024 | 1 998 | 124 | **0.93 s** | **107.0** |
+| 54b B640 | pool 640 | 1 269 | 10 | 0.38 s | 106.7 |
+| 56 P640 | pool 640, main | 1 269 | 18 | **0.38 s** | 106.5 |
+| 56 P256 | pool 256, main | 512 | −4 | **0.09 s** | 106.0 |
+| 54b L2048 | lever B (gap cap 64) at the shipped store | 3 605 | −7 | **0.91 s** | **107.9** |
+
+(`docs/l1-raw/s54/rep54b-diag-ld.tgz`, `docs/l1-raw/s56/rep56-diag-ld.tgz`.)
+
+- **Both levers this study varies were already measured on the VM.** A smaller pool cuts D
+  from 4.4 s to 0.9 s (1024) and 0.1 s (256) and raises goodput by 8.6 %; lever B (the
+  20-gap literal raised to 64) at the shipped store cuts D to 0.9 s with the same goodput.
+- **The 20-gap literal is ledger C02** (`law-ledger.yaml`: "20 none (a report-size choice)"),
+  and its fix, lever B, is built and VM-guarded (status §52–§54, roadmap `rec-leverb-guard`).
+- **`store-law.md` §3.4 treats the two as one inequality**: old holes accumulate above a transit
+  P_h ∝ G_h/ε_run, so store size and gap horizon are coupled terms of the store law, not
+  separate fixes.
+- **The owner ruled on both** (14, 16 and 19–20 Nov, `docs/roadmap/nodes.yaml`
+  `rec-leverb-guard` notes): lever B and a smaller pool constant are workarounds; the fix is the
+  store law (`store-law-derivation`).
+
+So this study's sim results replicate stored VM facts at a smaller scale; what is new here is
+the mechanism reading (§1), the sim's fidelity limits (§2, §3g) and the registration-ready VM
+draft (§4), which is a diagnosis, not a fix candidate.
 
 ## 1. Mechanism, from the code
 
@@ -64,10 +98,26 @@ mostly re-reads the same few open holes near the frontier.
   `max(|SACK marks|, received_above − not retained)` clamped to retained
   (`store_released_for_gate`, `sack.rs:387`). A lost seq above the frontier stays outstanding
   until it is delivered.
-- **The cap** at c8 is the pooled law `clamp((1 + q(δ)) · Σ cwnd_i, floor, N · pool)`
-  (`pooled_store_cap`, `store_cap.rs:76`; called from `sender_phases.rs:109`). quinn's BBR
-  window makes the value exceed the ceiling, so the cap is the ceiling N · pool = 2 × 2048 =
-  4 096 (`RWM_STORE_PATH_POOL`, default 2048, `gates.rs:335`).
+- **The cap** at c8 is the pooled law on the anchor sum:
+
+  ```text
+  C = clamp( (1 + q(δ)) · Σ_i max_bw_i · min_rtt_i , floor , N · pool )      1 + q(Bulk) = 1.1
+  ```
+
+  `store_cap_pool_inputs` (`channel_set.rs:113`) sums each live path's Copa `bdp_anchor()`
+  (`copa.rs:1458`: windowed max rate × windowed min RTT), and `pooled_store_cap`
+  (`store_cap.rs:76`) applies the value multiplier (`RWM_DELTA_CAP` on: 1 + q(δ), q = 0.10 at
+  Bulk; `RWM_SUM_CAP` on: Σ counted once) and the clamp. In the sim at t = 7.5 s:
+  (561 + 714) × 1.1 = 1 403 = `win=`. This is the shipped seat
+  (`sender_phases.rs` ~185–203, the `else` branch). The Σ cwnd form is a different branch,
+  taken only `if copa_feed.is_some()` (`sender_phases.rs:85`); the VM rows echo
+  `RWM_COPA_FEED=0`, so it does not run there. N · pool = 2 × 2048 = 4 096
+  (`RWM_STORE_PATH_POOL`, default 2048, `gates.rs:335`).
+- **Why the VM's cap is the ceiling** (status §3.8 items 8–9, `p0-dwell-diag.md`): `min_rtt` is a
+  10 s minimum of the app-echo RTT, which includes the sender's own queue. When the start-up
+  sample leaves the window (t ≈ 10.3 s) it re-seeds from the queue-inflated RTT (95–129 ms on a
+  10 ms path) and latches there, since the queue it measures is kept standing by the cap it
+  feeds. The law then asks 12–43 k and the clamp binds on 0.74–0.98 of each run.
 - **The pause**: `tx_paused = reliable && (outstanding ≥ cap || cwnd_full)` (`mod.rs:2477`);
   paused, the sender stops reading its source and keeps serving acks, gaps and sweeps.
 
@@ -99,8 +149,8 @@ RWM_RDIAG=1`, all gates at their shipped values:
 |---|---|---|
 | leg 0 | 100 Mbit/s, 5 ± 3 ms, GE 1.3 %/50 % (2.53 %) | 100 Mbit/s, 2 + U[0, 6) ms, 2.53 % |
 | leg 1 | 20 Mbit/s, 20 ± 5 ms, GE 2 %/40 % (4.76 %) | 20 Mbit/s, 15 + U[0, 10) ms, 4.76 % |
-| loss runs | netem drops GSO skbs: 6.3 (leg 0) and 3.5 (leg 1) datagrams lost per dropped skb, medians of the 12 G3 BASE rows | a two-state chain with those mean runs (`LinkCfg::loss_stick`, new; 0 is the old Bernoulli, same draws) |
-| queue | netem limit 1 000 packets | 1.25 MB drop-tail |
+| loss runs | netem steps GE per GSO skb: about 2 skbs per burst (1/q), 6.3 (leg 0) and 3.5 (leg 1) datagrams per skb (medians of the 12 G3 BASE rows), so about 12 and 9 datagrams per run (`tools/l1/lib.sh` 150–172) | per-datagram Gilbert-Elliott (`Burst::GilbertElliott`, main's sim phase 2) at mean runs 6.3 and 3.5 datagrams: **about half the VM's** (the registered rows used an equivalent two-state chain, §3d) |
+| queue | netem limit 1 000 *skbs*: about 6× (leg 0) and 3.5× (leg 1) the sim's bytes | 1.25 MB drop-tail |
 | reverse | shaped and delayed alike, no loss | same |
 
 The rows are written in the VM battery's file layout, so `bbrrs-c8-delay/waits.py` reads them
@@ -120,7 +170,7 @@ counter) and goodput. Each row takes 80–110 s of wall time for 50–56 s of vi
 | sender paused | 87 % | 78 % |
 | SACK report at 64 ranges, share of intervals | 0.96 (0.91–0.98) | 0.96–0.98 |
 | reports cut at the 20-gap cap | 0.997 | not gauged |
-| store cap C | **1 396** (the law: (1 + q)·Σ cwnd) | **3 645** (the ceiling N·pool = 4 096) |
+| store cap C | **1 396** (time mean of the re-seed swing, below) | **3 645** (the ceiling N·pool = 4 096 after the latch) |
 | round-trip occupancy F = Σ r_x·E_x | 988 | 2 358 |
 | hole room C − F | 425 | 1 340 |
 | `[SUCC]` open holes | 756 | 2 025 |
@@ -132,16 +182,22 @@ counter) and goodput. Each row takes 80–110 s of wall time for 50–56 s of vi
 - **The regime reproduces.** The store pins on every source tick, the SACK report is full in
   96 % of intervals, the gap list is cut at 20 on 99.7 % of reports, holes live seconds (sp_p50
   2 s against cross-path gaps of 0.1 s), and the store-room accounting closes with the VM's κ.
-- **The size does not, and the accounting says why.** The sim's C is the law's value, not the
-  4 096 ceiling: quinn's BBR window in the sim is about 1 000 datagrams (the VM's is 8–13× the
-  BDP on a bloated netem queue), so the cap sits at about 1 400. With a third of the VM's room the
-  sim reads about a quarter of its delay, as D ∝ room predicts.
+- **The size does not.** The sim's cap is the same anchor-sum law (§1c), and it goes through the
+  same `min_rtt` re-seed, but it does not latch. On B s42 the cap holds 1 403 until t = 10.5 s;
+  then the start-up sample leaves the window, `min_rtt` re-seeds from the queue-inflated RTT
+  (11 → 40 ms on leg 0, 42 → 121 ms on leg 1) and the cap jumps to the 4 096 ceiling, as on
+  the VM. About 2 s later a low sample re-enters (leg 0: 6–9 ms), the cap collapses to about
+  1 100, and outstanding sits above it with the source fully paused for about 3 s
+  (`paused=100%`, t = 13–16 s). The cycle repeats every ~16 s (10.5, 26.5, 42.5 s). The VM's
+  bigger netem queue (6× in bytes) keeps its RTT inflated, so its re-seed latches. So the
+  sim's mean cap (~1 400) is a time average of that swing, not a static cap, and the sim's D
+  is not comparable with the VM's through the room (`full-store-holes/cap_trace.py`).
 - **Loss.** The sim's p includes 1.7 points of drop-tail queue loss on leg 0 (its BBR fills the
   1.25 MB queue); the VM's `[TRUTH]` counts tail drops too, at 2.5 % in total on leg 0.
-- **Note added after §3's runs (2026-12-02).** The second bullet's "D ∝ room" reads the sim B's
-  *mean* cap. §3f shows that this is wrong for the sim's B: its cap is the swinging law
-  (624–4 096), not a ceiling as on the VM, and the store's high-water episodes set its D. The
-  regime bullets above stand; the size comparison with the VM does not.
+- **Correction (2026-12-02, after review).** The first version of this section read the sim's
+  cap as "(1 + q)·Σ cwnd below the ceiling" and compared D with the VM's through the mean room.
+  Both were wrong: the Σ cwnd branch does not run (§1c), and the sim's cap is the re-seed swing
+  above.
 
 ## 3. Registered variation (written and committed before any arm below ran)
 
@@ -226,7 +282,7 @@ Arm medians (4 seeds; D and sp in s, G in Mbit/s):
 | B s23 | D 0.8–1.8 s | 1.99 s | MISS |
 | I | identical to B row by row | identical on every column and every `[FSEAM]` count | PASS |
 | S128 | gaps/rep 20; D/B and sp/B in 0.85–1.15 | 20; 1.01, 1.03 | PASS |
-| S128 | (not predicted) | seed 11 did not finish: at t ≈ 47 s one leg left the active set (`np_act=1`), the cap fell to 1 × pool = 2 048 and the row crawled to the 120 s limit | UNEXPLAINED |
+| S128 | (not predicted) | seed 11 did not finish: leg 0's QUIC connection idled out after 22 consecutive losses at quinn's minimum window, and the row crawled on one leg to the 120 s limit | explained after the fact (§5): a link-model artifact, not the seam |
 | S256 | D/B and sp/B in 0.85–1.15 | 1.19, 1.33 (seed 42: F > C, G 70) | MISS |
 | G64 | gaps/rep > 40 | 63 | PASS (executes) |
 | G64 | sp/B ≤ 0.6, D/B ≤ 0.6 | 0.85, 0.89 | **FAIL** |
@@ -281,79 +337,147 @@ Arm medians (4 seeds; D and sp in s, G in Mbit/s):
 - **What the registration missed, and why** (inferred).
   - Every B-relative C prediction assumed that B's dynamic cap behaves like a static cap at its
     mean. It does not.
-  - B's cap swings 624–4 096: the law follows quinn's cwnd, whose probes reach the 4 096
-    ceiling. Outstanding sits above the cap on 13–21 % of ticks, and the source emits nothing on
+  - B's cap swings 624–4 096: the `min_rtt` re-seed lifts it to the ceiling and the next low
+    sample drops it (§2). Outstanding sits above the cap on 13–21 % of ticks, and the source emits nothing on
     11–20 % of ticks (seeds 42, 7).
   - A static cap at B's mean (C1400) halves D and raises goodput by 20 %. Even C2800 beats B on
     goodput (+15 %).
   - So in the sim, B's delay is set by the store's high-water episodes, not by its mean cap, and
     part of the c8 goodput loss is the dynamic law's own swing.
-- **VM transfer** (inferred).
-  - The VM's cap is the 4 096 ceiling on most ticks (C mean 3 645), not a swinging law. The VM
-    therefore sits where the sim's static arms sit, at a larger room (1 340).
-  - The sim's slope predicts that the VM's D falls about linearly with C − F. §4 registers that.
 
-## 4. Draft: the registered VM store-cap run (for a later batch; not run)
+### 3g. What transfers to the VM, and what does not
 
-**Purpose.** Settle on the VM what the sim showed:
-- D is set by the store's room, D ≈ κ·(C − F)/(r·p), with κ fixed;
-- a smaller cap costs no goodput down to about F.
+Read against the stored VM rows of §0.
 
-This is a diagnosis stage, not an engine-merge guard. It is Bulk only, so no fix may cite it as
-its guard (`meas-guard-bulk-blind`).
+- **The gap lever does not transfer in size.** Sim G64 cuts D by 11 % at the dynamic cap; on
+  the VM, lever B (gap cap 64, 54b L2048 against B2048) cuts it by 79 % (4.44 → 0.91 s). The
+  sim's G arms are confounded by the swinging cap (§3f), so the sim says nothing about the
+  lever's VM size.
+- **The goodput gain splits in two.** The sim's +15–20 % (static cap against B) is mostly the
+  swing: B's source is fully paused (`paused=100%`) on 0.11–0.20 of source ticks (median 0.13;
+  `full-store-holes/paused_share.py`), every static arm on none. That ~13–15 points is the
+  re-seed collapse of §2 and does not transfer: the VM latches at the ceiling instead. The
+  remaining ~4 points are the drain tail that a smaller room shortens, and that part does
+  transfer: the stored VM pool-1024 rows read 1.086 × the shipped rows' goodput.
+- **The 2.1 ms/datagram slope is Little's law from two points**, C1400 (room 84) and C2800
+  (room 1 376), and C1400 sits in the excluded small-room regime (κ ≫ 1, below). It agrees with
+  1/(r·p) but is not a fit. The VM's own pair reads 3.35 ms: (4.44 − 0.93) s / (1 174 − 124)
+  (54b B2048 against B1024), against 1/(r·p) = 1/(11 403 × 0.029) = 3.0 ms (r·p ≈ 331/s).
+- **Sim fidelity, two known gaps.** The netem limit counts skbs, so the VM's queues are about
+  6× (leg 0) and 3.5× (leg 1) the sim's 1.25 MB; and the VM's loss runs are about twice the
+  sim's in datagrams (netem steps GE per GSO skb, ~2 skbs per burst; `tools/l1/lib.sh`
+  150–172). The first is why the VM's `min_rtt` latches and the sim's does not; the second
+  clusters the VM's holes into longer runs at the same loss rate.
 
-**Cell.** c8-100 Bulk, 600 MB, seeds 42 and 7, `RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1`.
-Binary: current main. No engine change is needed, since both knobs exist.
+## 4. Draft: VM store-room diagnosis (registration-ready; not run)
 
-**Arms.** One session, interleaved; n = 6 per arm (3 reps × 2 seeds). B and R4 run at every
-cap, so the node's R4 − B excess is read at each value.
+**What it is.** A diagnosis stage for the store law, not a fix candidate. The owner ruled that a
+smaller pool constant is a workaround and the fix is the store law (§0); a pool value chosen
+per cell would also be a constant standing in for the law, and selecting one by cell or hint
+would break the no-mode-switch rule. The run asks one question the store-law derivation
+needs: **does in-order delay follow the store's hole room, D ≈ κ·(C − F)/(r·p) with one κ, at a
+room the stored rows do not cover (300–1 100), and is the R4 − B step the room step?** It is
+Bulk only, so no engine change may cite it as a guard (`meas-guard-bulk-blind`).
 
-| arm | env | C (expected `win=` cap) |
-|---|---|---|
-| B | shipped | the 4 096 ceiling (mean ≈ 3 650) |
-| B-S2048 | `RWM_STORE=2048` | 2 048, static |
-| B-S1024 | `RWM_STORE=1024` | 1 024, static |
-| B-P1024 | `RWM_STORE_PATH_POOL=1024` | the law under a 2 048 ceiling (**needs a harness change**: the battery scrubs `RWM_STORE_PATH_POOL` with `env -u`; drop the arm if that change is not made) |
-| R4, R4-S2048, R4-S1024 | the same with `RWM_QUIC_CC=bbr_rs` | as above |
+### 4a. Score the B clauses on the stored rows first
 
-The battery already names these arms: `S<n>` sets `RWM_STORE=<n>` and `BRS<n>` sets
-`RWM_QUIC_CC=bbr_rs RWM_STORE=<n>` (`ld.log` header of plan 69c1). So B-S2048 is `S2048`,
-R4-S2048 is `BRS2048`, and so on.
+Three of the clauses below are already decided by plans 54b and 56 (§0, `vm_read.out`). Scored
+now, before any session; the session's B arms at pools 2048 and 1024 are therefore labelled
+**controls (replications)**, not tests.
 
-There is no ×2 arm:
-- the shipped ceiling is N · pool = 4 096 at c8, and a larger static store is untested on the VM
-  (memory, and the 150 s row timeout at a predicted D near 10 s);
-- the sim's C2800 already shows D growing with the room.
+| clause | stored rows | value | verdict |
+|---|---|---|---|
+| B at pool 2048: D 3.7–4.9 s | 54b B2048 (n = 6) | 4.44 s | PASS |
+| B at pool 1024: D 0.75–1.0 s | 54b B1024 (n = 6) | 0.93 s | PASS |
+| B at pool 1024: goodput / pool 2048 in 1.05–1.11 | 54b B1024 / B2048 | 107.0 / 98.5 = 1.086 | PASS |
+| κ in 1.05–1.30 on arms with room > 300 | 54b B2048 (room 1 174) | 1.19 | PASS |
+| (no clause) rooms between 124 and 1 174 | none stored | — | the gap this run fills |
 
-**Predictions** (from §3f's slope and the stored B: F ≈ 2 360, r·p ≈ 400/s, κ 1.15). The sim's
-goodput gain from a static cap (+15–20 %) is measured against a swinging-law B and is not carried
-over: the VM's B sits at its ceiling, so the goodput clauses below only bound a loss.
+### 4b. Arms (existing battery entries, not `RWM_STORE`)
 
-| arm | store pinned | D (in-order delay mean) | goodput / B | other |
-|---|---|---|---|---|
-| B | ≥ 0.7 | 3.7–4.9 s (as G3) | 1 | SACK at cap ≥ 0.95 |
-| B-S2048 | ≥ 0.9 | **0.2–1.5 s**: C < F, so F must shrink (the queues drain), and the room is what is left | ≥ 0.98 | E0 and E1 fall; SACK at cap below B's |
-| B-S1024 | ≥ 0.9 | **≤ 0.6 s** | ≥ 0.95 | leg queues at most half of B's |
-| B-P1024 | ≥ 0.7 | between B-S2048 and B: 0.5–2.5 s | ≥ 0.98 | the cap swings below 2 048; outstanding over the cap on some ticks |
-| R4 at each C | as B | R4/B falls toward 1 with C: ≤ 1.2 at 2 048 and at 1 024 | R4/B ≥ 0.99 at 1 024 | the room step R4 − B shrinks with C |
+`RWM_STORE=<n>` is a static override that switches the dynamic law off, so it would measure a
+different machine. The pool arms use plan 56's `P<pool>` entry (`loopdiag_battery.sh:523`:
+`RWM_STORE_PATH_POOL=<pool>`, nothing set at 2048, pool checked against the `[GATES]` echo by
+the parser). R4 at a pool has no entry yet: **one harness change**, an `RP<pool>` token =
+`P<pool>` + `RWM_QUIC_CC=bbr_rs` (the plan-69c1 R4 setting), with the parser's pool and CC
+echo checks extended to it. One seat: current main's binary, no build.
 
-**Witnesses, on every row.**
-- `win=` cap at the arm's value (static arms exactly; otherwise the row is VOID);
-- store-pinned share; `[SACKI]` at-cap share;
-- κ = D / (room/(r·p)) on rows with room > 300;
-- per-leg E_x and B_x;
-- `[TRUTH]` loss: a cap arm that moves p by more than 0.5 points is read with its own p, not
-  against B's.
+| arm | env | role | expected C (source phase) |
+|---|---|---|---|
+| P2048 | (shipped) | control, replicates 54b B2048 | ≈ 3 550 (ceiling 4 096) |
+| P1536 | `RWM_STORE_PATH_POOL=1536` | **test: the middle room** | 2 650–3 000 (ceiling 3 072) |
+| P1024 | `RWM_STORE_PATH_POOL=1024` | control, replicates 54b B1024 | ≈ 2 000 (ceiling 2 048) |
+| RP2048 | `RWM_QUIC_CC=bbr_rs` | control, replicates 69c1 R4 | ≈ 3 700 |
+| RP1536 | `RWM_QUIC_CC=bbr_rs RWM_STORE_PATH_POOL=1536` | **test** | 2 650–3 000 |
+| RP1024 | `RWM_QUIC_CC=bbr_rs RWM_STORE_PATH_POOL=1024` | **test** | ≈ 2 000 |
 
-**Falsifiers.** Any of these:
-- a static-cap row whose D is not below B's lowest row;
-- κ differing from B's by more than 0.2 on rows with room > 300;
-- goodput below 0.95 × B at 2 048 (the cap would then be throttling the source, not freeing the
-  regime);
-- R4/B above 1.3 at 1 024 (the excess would then not be room).
+Cell c8-100 Bulk, 600 MB, `RWM_GEN=0 RWM_DIAG=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=300` (plan
+56's env). Seeds 42 and 7, 3 reps each: n = 6 per arm, 36 rows.
 
-**Cost.** 7 arms × 6 rows × about 60 s ≈ 45 min of VM time plus bring-up. It can ride any batch
-whose stages include c8-100.
+**Rotation.** Six groups (seed × rep); each group runs all six arms, in the table's order
+rotated by one position per group (a 6 × 6 Latin square), so no arm always runs first or
+after the same neighbour.
+
+### 4c. Predictions, from the accounting
+
+Inputs, all stored: B's round-trip occupancy F_B = 2 383 (54b B2048); R4's is about 500 lower,
+F_R4 = 1 861 (69b R4, `bbrrs-c8-delay.md` §2: R4 cuts leg 0's wire queue); r·p = 331/s
+(54b: r 11 403/s, p 0.029); κ = 1.10–1.25 (54b B2048 1.19; 69b B 1.11–1.21, R4 1.12–1.17).
+C at pool 1536: the clamp binds after the t ≈ 10 s latch, and the stored mean C / ceiling is
+0.87 (2048) to 0.98 (1024), so C ≈ 2 650–3 000.
+
+Assumption, stated so it can fail: at a cap above its natural occupancy an arm keeps it
+(F = F_nat); at a cap below, occupancy is squeezed to about the cap, and R4 cannot hold more
+than B at the same cap: F_R4(C) = min(1 861, F_B(C)).
+
+```text
+room = C − F                    D = κ · room / (r·p)                 R4 − B step = κ · (F_B − F_R4) / (r·p)
+```
+
+| arm | room | D | other |
+|---|---|---|---|
+| P2048 | ≈ 1 170 (control) | 3.7–4.9 s | goodput 1 (the reference) |
+| **P1536** | 270–620 | **0.9–2.3 s** | goodput / P2048 1.02–1.09 |
+| P1024 | ≈ 120 (control) | 0.75–1.0 s | goodput / P2048 1.05–1.11 |
+| RP2048 | ≈ 1 850 (control) | 6.0–6.9 s | RP2048 / P2048 1.35–1.50 |
+| **RP1536** | 790–1 140 | **2.6–4.3 s** | **RP1536 − P1536 = 1.3–2.3 s** (ΔF ≈ 500 at κ 1.10–1.25) |
+| **RP1024** | ≈ 140 (F_R4 squeezed to F_B) | **0.7–1.3 s** | **RP1024 / P1024 0.8–1.4**: the step closes when neither arm has room |
+
+### 4d. Locked scoring
+
+- **Statistic.** Per row, `waits.row_readout` over the source phase (D, `room_rt`, `kappa`,
+  `Csrc`, `pin_src`) and the driver's `mean_mbps`. Per arm, the median over its scored rows.
+  Ratios are of arm medians in this session (goodput against this session's P2048, R4 against
+  P at the same pool). The κ clause is read only on rows with `room_rt` > 300.
+- **Clauses.** Each bold cell in §4c is one clause, PASS if the arm median lies in the band.
+  Plus: κ of every arm with room > 300 in 1.05–1.30. The controls are reported against §4a's
+  stored values, not scored.
+- **VOID and replacement.** A row is VOID if: its `[GATES]` echo (both ends) does not show the
+  arm's pool and CC with `RWM_STORE` unset and `RWM_COPA_FEED=0`; it does not finish (rc ≠ 0 or
+  `dnf`); `np_act=1` on more than 20 ticks after t = 5 s (a leg drop, §5); or the battery's
+  co-tenant / IO-pressure check flags it. Each VOID row is re-run once, at the end of the
+  session in the same seed and rep slot. An arm with fewer than 4 scored rows is UNSCORED, and
+  its clauses report as such.
+- **Falsifiers.** P1536's D outside 0.9–2.3 s with its room inside 270–620; κ outside
+  1.05–1.30 on any arm with room > 300; RP1536 − P1536 outside 1.3–2.3 s or of the wrong sign;
+  RP1024 / P1024 above 1.4. Any of these says D is not set by the room alone, which the store
+  law's room term assumes.
+
+### 4e. Witnesses, on every row
+
+- `[GATES]` knob echo, both ends: `RWM_STORE_PATH_POOL`, `RWM_QUIC_CC`, `RWM_STORE` unset,
+  `RWM_COPA_FEED=0`.
+- Cap-clamp bind fraction: `[SUMCAP] pin=` (the share of refreshes where the law's value is
+  above N·pool), reported per arm; P1536's C prediction assumes it is ≥ 0.7.
+- Per-leg `min_rtt` (`[DIAG]` `rtp` per path) and the time of its re-seed: the latch is what
+  puts C at the ceiling (§1c).
+- Drain-tail split: goodput over the source phase and over the drain, so a goodput change is
+  attributed to the steady state or the tail (§3g).
+- `np_act`: leg-drop ticks after t = 5 s (the VOID rule).
+- CPU: the driver's `CPU:` line, sender and receiver, so a cap arm that moves CPU is visible.
+
+**Cost.** 36 rows × about 60 s ≈ 40 min plus bring-up, and the one `RP<pool>` arm token. It can
+ride any batch with c8-100 stages.
 
 ## 5. Notes and limits
 
@@ -372,13 +496,35 @@ whose stages include c8-100.
   - One process, 1 ms steps, no reordering within a leg.
 - **The side channel** (S128, S256, G256S256, C2800G) costs no reverse-path bytes. A real wire
   with more than 64 ranges would need two datagrams or a different encoding.
+- **The leg drops are a link-model artifact meeting quinn's idle timeout; not the seam, not a
+  deadlock** (re-run with a trace, 2026-12-02). Two registered rows lost a leg for long:
+  S128 s11 (316 ticks of `np_act=1`, did not finish in 120 s) and S256 s42 (49 ticks). The
+  rows are deterministic: S128 s11 re-run on the same harness (`FS_TRACE=1`) reproduces it
+  exactly, and its trace reads (`full-store-holes/leg_trace.py`, output
+  `leg_trace_S128_s11.out`):
+  - quinn's leg-0 window falls to its 5 701-byte minimum at t = 33.2 s (the known quinn BBR
+    collapse, status §47) and the leg trickles a few datagrams per round trip;
+  - from t = 33.631 s every client-to-server datagram on leg 0 is lost: **22 in a row**, all
+    `drop_loss`, the last 14 of them quinn's PTO probes at 33.8, 34.1, 34.6, 35.6, 37.5, 41.5,
+    49.3 and 65.1 s (pairs, doubling back-off). The server's probes reach the client (that
+    direction has no loss);
+  - the server hears nothing from 33.63 s, so its 30 s idle timeout (`QUIC_IDLE_TIMEOUT`,
+    `quic.rs:224`) ends the leg-0 connection at about 63.6 s; the client's probe at 65.1 s is
+    the last, and the engine runs the rest of the row on leg 1 (cap 1 × pool) at 20 Mbit/s.
+  - **Why it is the link model.** The chain is per datagram: in the loss state each datagram is
+    lost with probability 1 − 1/run = 0.84 (run 6.3), and the state only moves when a datagram
+    is sent. A sender down to PTO probes therefore stays in a loss run for seconds, and 22 in
+    a row has probability about 0.84²¹ ≈ 0.03 once a run starts at a trickle. netem steps its
+    chain per skb with q = 0.5, so the same 22 lost probes would be about 0.5²¹ ≈ 5·10⁻⁷ on the
+    VM. Main's `Burst::GilbertElliott` is per datagram too, so the GE rows (§3d) carry the same
+    exposure.
+  - **Not the seam.** The seam changes no link draw and no quinn state; it moves the
+    trajectory so that a loss run starts while the window is at its minimum. B s11 on the same
+    harness never drops a leg.
+  - **Engine note (not a deadlock, recorded for the owner).** The engine does not re-dial a leg
+    whose QUIC connection idles out; the row continues on one leg to the end. On a real path a
+    30 s one-way blackout would do the same. Whether a leg should be re-established is a
+    liveness design question outside this node; nothing here says it happens on the VM.
+  - S256 s42's 49 ticks were not re-traced; they recovered inside the idle timeout.
 - **Open.**
-  - Prolonged leg drops in the side-channel arms. Every row shows `np_act=1` on 6–17 ticks
-    during start-up (t ≈ 1–3 s). Two rows show far more: S128 seed 11 (316 ticks; one leg left
-    the active set at t ≈ 47 s, the cap fell to 1 × pool = 2 048 and the transfer did not finish
-    in 120 s) and S256 seed 42 (49 ticks; G 70 Mbit/s, F > C). Both are side-channel range arms
-    at the dynamic cap: 2 of 8 such rows, against 0 of the 24 rows without the side channel and
-    0 of the 8 G256S256 / C2800G rows. A seam or long-report effect cannot be excluded; the
-    S256 MISS rests on the seed-42 row. Not investigated.
-  - The queue-drop share behind the G arms' higher p was not read from the traces.
   - `[LAT]`'s pending bound (the node's third clamp) was not touched.
