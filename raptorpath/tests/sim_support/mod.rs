@@ -172,6 +172,25 @@ pub fn run(sc: &Scenario) -> ChildRun {
     run
 }
 
+/// The `LinkCfg::loss_stick` whose mean loss run is `run` at mean loss `f`
+/// (bisection on `1/((1 − q)(1 − s(q)))`, increasing in q; `run <= 1` gives 0,
+/// whose run is `1/(1 − f)`).
+pub fn loss_stick_for_run(f: f64, run: f64) -> f64 {
+    let run_of = |q: f64| {
+        let s = f * (1.0 - q) / (1.0 - f * q);
+        1.0 / ((1.0 - q) * (1.0 - s))
+    };
+    if run <= run_of(0.0) {
+        return 0.0;
+    }
+    let (mut lo, mut hi) = (0.0f64, 1.0 - 1e-9);
+    for _ in 0..100 {
+        let m = 0.5 * (lo + hi);
+        if run_of(m) < run { lo = m } else { hi = m }
+    }
+    0.5 * (lo + hi)
+}
+
 fn env<T: std::str::FromStr>(k: &str) -> T {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("child env {k}"))
 }
@@ -201,9 +220,11 @@ pub fn child() {
     let wall0 = std::time::Instant::now();
     // Runaway guard: a scenario that stops advancing virtual time would
     // otherwise hang CI.
+    // `SIM_WALL_S` raises it for long measurement cells (tests/sim_full_store.rs).
+    let wall_s: u64 = std::env::var("SIM_WALL_S").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(60));
-        eprintln!("[SIMWD] wall limit (60 s) hit: aborting");
+        std::thread::sleep(Duration::from_secs(wall_s));
+        eprintln!("[SIMWD] wall limit ({wall_s} s) hit: aborting");
         std::process::abort();
     });
 
@@ -220,6 +241,26 @@ pub fn child() {
             let delay_ms: u64 = std::env::var("SIM_SLOW_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
             let slow = |loss: f64| LinkCfg { rate_bps: mbit * 1e6, delay: Duration::from_millis(delay_ms), ..link(loss) };
             net.set_server_link(srv_addrs[1], slow(loss), slow(0.0));
+        }
+        // `SIM_LEG<i>=<rate_mbit>,<delay_ms>,<jitter_ms>,<loss>,<queue_bytes>[,<mean loss run>]`: path i's
+        // server gets this link, client-to-server with the loss, server-to-client without (a netem cell:
+        // both directions shaped and delayed, loss on the data direction only). The optional sixth field
+        // sets `LinkCfg::loss_stick` so lost datagrams come in runs of that mean length (1 = Bernoulli).
+        // Overrides SIM_SLOW_*.
+        for (i, a) in srv_addrs.iter().enumerate() {
+            let Ok(spec) = std::env::var(format!("SIM_LEG{i}")) else { continue };
+            let f: Vec<f64> = spec.split(',').map(|v| v.parse().expect("SIM_LEG field")).collect();
+            assert!(f.len() == 5 || f.len() == 6, "SIM_LEG{i}=rate_mbit,delay_ms,jitter_ms,loss,queue_bytes[,run]");
+            let stick = loss_stick_for_run(f[3], f.get(5).copied().unwrap_or(1.0));
+            let leg = |loss: f64| LinkCfg {
+                rate_bps: f[0] * 1e6,
+                delay: Duration::from_millis(f[1] as u64),
+                jitter: if f[2] == 0.0 { Jitter::None } else { Jitter::Uniform { max: Duration::from_millis(f[2] as u64) } },
+                loss,
+                queue_bytes: f[4] as usize,
+                loss_stick: stick,
+            };
+            net.set_server_link(*a, leg(f[3]), leg(0.0));
         }
         let peer = |server: bool| RaptorpathConfig {
             server: server.then_some(true),
@@ -257,6 +298,7 @@ pub fn child() {
     drop(rt);
     std::fs::write(&out, net.trace()).unwrap();
     println!("{}", raptorpath::test_seams::bound_summary());
+    println!("{}", raptorpath::test_seams::fullstore_summary());
     println!(
         "[SIM] seed={seed} outcome={outcome} virt_s={virt_s:.6} wall_s={:.3} events={}",
         wall0.elapsed().as_secs_f64(),

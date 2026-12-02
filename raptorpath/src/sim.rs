@@ -68,9 +68,15 @@ pub struct LinkCfg {
     pub rate_bps: f64,
     pub delay: Duration,
     pub jitter: Jitter,
-    /// Bernoulli loss probability per datagram.
+    /// Mean loss probability per datagram.
     pub loss: f64,
     pub queue_bytes: usize,
+    /// Loss stickiness `q` in [0, 1): a two-state chain, one uniform draw per
+    /// datagram. After a delivered datagram the loss probability is
+    /// `s = loss·(1 − q)/(1 − loss·q)`; after a lost one it is `q + (1 − q)·s`.
+    /// The stationary loss rate is `loss` at every `q`, the mean loss run is
+    /// `1/((1 − q)(1 − s))`, and `q = 0` is Bernoulli with the same draws.
+    pub loss_stick: f64,
 }
 
 impl LinkCfg {
@@ -82,6 +88,7 @@ impl LinkCfg {
             jitter: Jitter::Uniform { max: Duration::from_millis(4) },
             loss,
             queue_bytes: 500_000,
+            loss_stick: 0.0,
         }
     }
 }
@@ -114,6 +121,8 @@ struct Dir {
     ord: u64,
     big: u64,
     black_until: Option<Instant>,
+    /// The previous datagram was lost (the `loss_stick` chain's state).
+    in_loss: bool,
 }
 
 struct NetState {
@@ -244,6 +253,7 @@ impl SimNet {
             ord: 0,
             big: 0,
             black_until: None,
+            in_loss: false,
         });
         d.ord += 1;
         let ord = d.ord;
@@ -262,7 +272,10 @@ impl SimNet {
         }
         // Draw both streams for every datagram, so each stream's sequence
         // depends only on the datagram count, not on the other's outcomes.
-        let lost = uniform(&mut d.loss_rng) < d.cfg.loss;
+        let (f, q) = (d.cfg.loss, d.cfg.loss_stick);
+        let s = f * (1.0 - q) / (1.0 - f * q);
+        let lost = uniform(&mut d.loss_rng) < if d.in_loss { q + (1.0 - q) * s } else { s };
+        d.in_loss = lost;
         let jit = jitter_us(d.cfg.jitter, &mut d.jitter_rng);
         let fate = if d.black_until.is_some_and(|u| now < u) {
             "drop_black"
