@@ -57,7 +57,7 @@ struct Tick {
     wire: u64,
 }
 
-fn cell(loss: f64, port: u16) -> Vec<Tick> {
+fn cell(loss: f64, port: u16) -> (Vec<Tick>, usize) {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let r = run(&Scenario {
         seed: SEED,
@@ -71,7 +71,9 @@ fn cell(loss: f64, port: u16) -> Vec<Tick> {
         port,
         env: vec![("SIM_PACE_MBIT", "20".into())],
     });
-    ticks(&r)
+    let lost = r.trace.lines().filter(|l| l.contains(" c>s ") && l.ends_with(" drop_loss")).count();
+    println!("[TRUTH] loss={loss}: {lost} client-to-server datagrams dropped by the link");
+    (ticks(&r), lost)
 }
 
 fn field<'a>(l: &'a str, key: &str) -> Option<&'a str> {
@@ -150,12 +152,13 @@ fn summary(v: &[&Tick], label: &str) -> usize {
     let mut ratio: Vec<f64> = v.iter().map(|t| t.infl as f64 / t.wire.max(1) as f64).collect();
     ratio.sort_by(|a, b| a.partial_cmp(b).unwrap());
     println!(
-        "[TRUTH] {label}: ticks={} below_bound={} count/link median={:.2} p05={:.2} final_retx={}",
+        "[TRUTH] {label}: ticks={} below_bound={} count/link median={:.2} p05={:.2} final_retx={} max_retx={}",
         v.len(),
         below.len(),
         ratio[ratio.len() / 2],
         ratio[ratio.len() / 20],
-        v.last().map_or(0, |t| t.retx)
+        v.last().map_or(0, |t| t.retx),
+        v.iter().map(|t| t.retx).max().unwrap_or(0)
     );
     below.len()
 }
@@ -165,7 +168,8 @@ fn summary(v: &[&Tick], label: &str) -> usize {
 /// post-boot tick (probe: count/link 2.05, p05 1.77).
 #[test]
 fn clean_paced_count_covers_the_link() {
-    let t = cell(0.0, 47_520);
+    let (t, lost) = cell(0.0, 47_520);
+    assert_eq!(lost, 0, "clean arm: the link dropped datagrams");
     let v = late(&t, "clean");
     assert_eq!(v.last().unwrap().retx, 0, "clean arm retransmitted: not a control");
     let below = summary(&v, "clean");
@@ -178,9 +182,9 @@ fn clean_paced_count_covers_the_link() {
 #[test]
 #[ignore = "model-fix-inflight-count: with link loss the in-flight count omits recovery sends and reads below the datagrams on the simulated link (count/link about 0.21, every post-boot tick)"]
 fn lossy_paced_count_covers_the_link() {
-    let t = cell(0.013, 47_530);
+    let (t, lost) = cell(0.013, 47_530);
     let v = late(&t, "lossy");
-    assert!(v.last().unwrap().retx > 0, "lossy arm never retransmitted: the recovery path was not exercised");
+    assert!(lost > 100, "lossy arm: the link dropped only {lost} datagrams, loss was not exercised");
     let below = summary(&v, "lossy");
     assert_eq!(below, 0, "lossy arm: in-flight count below the datagrams on the simulated link on {below} of {} post-boot ticks", v.len());
 }
