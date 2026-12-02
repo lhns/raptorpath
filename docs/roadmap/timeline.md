@@ -233,7 +233,7 @@ gantt
     Our BBR forgets the link rate when the… :cc_defect_bbrrs_app_limited, 2026-11-27, 2026-12-02
     Our BBR loses about 1 % goodput at c2 :active, cc_defect_bbrrs_c2_goodput, 2026-12-01, 2026-12-02
     Check of the idle-sender BBR fix :cc_vm_68u_app_limited, 2026-11-30, 2026-11-30
-    Our BBR loses 2.7 % goodput at c8 again… :active, cc_defect_bbrrs_c8_goodput, 2026-12-02, 2026-12-02
+    Our BBR loses 2.7 % goodput at c8 again… :cc_defect_bbrrs_c8_goodput, 2026-12-02, 2026-12-02
     section perf - performance
     Engine or receiver parallelisation :crit, perf_parallelisation, 2026-07-08, 2026-07-21
     Emission batching, first attempt :crit, perf_emit_batch_v1, 2026-07-27, 2026-07-27

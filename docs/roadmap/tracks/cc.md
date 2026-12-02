@@ -35,7 +35,7 @@ flowchart TB
     cc_pacing_seam_reading["⛔ First measurement of<br/>controller-set pacing"]
     cc_user_adr68_direction{{"✔ Owner call: hybrid<br/>controller direction"}}
     cc_vm_bbrrs_alone_guard["○ Scored test of our<br/>BBR without the gate"]
-    cc_defect_bbrrs_c8_goodput>"⚠ Our BBR loses 2.7 %<br/>goodput at c8 against<br/>main"]
+    cc_defect_bbrrs_c8_goodput>"✔ Our BBR loses 2.7 %<br/>goodput at c8 against<br/>main"]
     cc_bbrrs_promote["⛔ Our own BBR made the<br/>default"]
     cc_hybrid["⏸ BBR/Copa hybrid<br/>build"]
     cc_copa_consumers["⛔ Copa readers use<br/>shared path records"]
@@ -127,10 +127,10 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class cc_cubic_substrate,cc_aimd_v1,cc_copa_sole_substrate,cc_s48d_session dead
     class cc_early_delay_cc,cc_bbrrs_v1,cc_s48_host_gate,cc_bbrrs_r2,cc_vm_68u_app_limited unrated
-    class cc_copa_lite,cc_copa_wire_signal,cc_bbr_default,cc_defect_bbrrs_app_limited succ
+    class cc_copa_lite,cc_copa_wire_signal,cc_bbr_default,cc_defect_bbrrs_app_limited,cc_defect_bbrrs_c8_goodput succ
     class cc_btlbw_recovery mixed
     class cc_adr68_fusion,cc_hybrid parked
-    class cc_quinn_bbr_collapse,cc_defect_copa_minrtt,cc_defect_bbrrs_c2_goodput,cc_defect_bbrrs_c8_goodput,cc_defect_bbrrs_c8_delay finding
+    class cc_quinn_bbr_collapse,cc_defect_copa_minrtt,cc_defect_bbrrs_c2_goodput,cc_defect_bbrrs_c8_delay finding
     class cc_bbrrs_r1 bad
     class cc_user_continue_bbrrs,cc_user_pacing_s3,cc_user_adr68_direction decided
     class cc_pacing_audit,cc_pacing_seam waiting
@@ -179,7 +179,7 @@ flowchart TB
 | `cc-defect-bbrrs-c8-delay` | Our BBR without the gate moves the slow leg's queue into quinn | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `cc-defect-bbrrs-c2-goodput` | Our BBR loses about 1 % goodput at c2 | defect-verdict | no-cargo | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
 | `cc-vm-68u-app-limited` | Check of the idle-sender BBR fix | research | vm | done | unrated | 2026-11-30 | 2026-11-30 | cc-defect-bbrrs-app-limited |  |  | bandwidth estimate held at 0.95-1.09 x link (old 0.04-0.20 x) | docs/derivations/reg-handoff-gate.md section 15 (branch sender-queue-law); docs/l1-raw/hoff68u/ (branch sender-queue-law) |
-| `cc-defect-bbrrs-c8-goodput` | Our BBR loses 2.7 % goodput at c8 against main | defect-verdict | no-cargo | in-progress | unrated | 2026-12-02 |  | cc-vm-bbrrs-alone-guard |  |  |  |  |
+| `cc-defect-bbrrs-c8-goodput` | Our BBR loses 2.7 % goodput at c8 against main | defect-verdict | no-cargo | done | unrated | 2026-12-02 | 2026-12-02 | cc-vm-bbrrs-alone-guard |  |  |  | docs/derivations/bbrrs-69c1-c8.md |
 
 ### Details per node
 
