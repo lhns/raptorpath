@@ -457,7 +457,10 @@ Read from plan 69b's stored rows with the reviewer's `fam.py` (re-run unchanged 
 | R c2 | 4 | 0.0002 | RT cpu_cli/GB 0.0001, cpu_srv/GB 0.0001 |
 | A c2 + R c2 | 8 | 0.0003 | the same two |
 | A c2 + A c8 + R c2 | 12 | 0.0003 | the same two; A c8 goodput 0.0192 |
-| A c2 + A c8 | 8 | 0.0706 | A c8 goodput 0.0183 |
+| A c8 alone | 4 | 0.0706 | A c8 goodput 0.0183 (exact stratified p 0.0200 = 8 of 400 labellings) |
+| A c2 + A c8 | 8 | 0.150 | A c8 goodput 0.023 |
+
+The 0.0706 row was labelled `A c2 + A c8` in revisions 1 to 3. It is the A c8 pool alone: `tools/l1/offbulk_stats.rank_minp` (the harness, `harness-offbulk`) reads 0.0727 for those four clauses (Monte Carlo, N = 10 000), and 0.150 for the two pools together, as it must (a second pool adds clauses to the min). The 6 + 6 rows of A are scored here as stored; the other three rows reproduce in the harness (0.0002, 0.0003, 0.0003).
 
 - **The verdict would have been `NOT-IDENTICAL`,** carried by RT client and server CPU (+8 %, +14 % under DIAG; §18.2). The two-sided decision readouts flag too: RT in-order delay 0.863 and coded share 0.936, both p 0.0002.
 - **What the form would have done:** no merge on the guard. The arms-off build would go back for the counters that run under `RWM_DIAG` (`io_owner.rs:447`, `diag || hoff_gate`) to land on main first (§3.5). Then the identity guard re-runs. The trace identity (28 of 28) and the owner's word could attribute the cost, but not clear it.
