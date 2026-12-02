@@ -1,6 +1,8 @@
 # The loss feed counts local send-buffer drops as wire loss (ledger E06), and the low-rate over-read
 
-Roadmap nodes `rate-defect-loss-feed-local-drops` and `rate-defect-loss-feed-low-rate`. This is a design from source, stored rows and one sim red cell. The only code on this branch is a test seam and the red cell (§7); there is no engine change.
+Roadmap nodes `rate-defect-loss-feed-local-drops` and `rate-defect-loss-feed-low-rate`. This is a design from source, stored rows and one sim red cell.
+
+**Revision 3 (2026-12-02): S is built** on branch `lossfeed-build`, stacked on `inflight-fix` (8082d61a), after a second review (A1-A6, folded into §4, §6 and §9 below). Results, bench and log tokens are in §11. Not merged: engine merges wait for plan 69c2 and the off-Bulk guard.
 
 **Revision 2 (2026-12-02), after an independent review of 51b9e814.** The review reproduced the mechanism, every stored number and the low-rate verdict. It found that fix S as written was not ready to build. This revision changes the following:
 - The law now applies the credit first and feeds the estimator only (§6). The old form contradicted the shipped pair.
@@ -158,12 +160,14 @@ The rate laws need the erasure rate of the channel they buy repair against: the 
 
 **Properties.**
 - **Immediate and lane-aware.** A drop is logged with its sequence at the send call that causes it, before any later datagram is transmitted. Control datagrams (`None`) never enter the log, so a two-way evicting leg cannot grow it with WindowAcks.
-- **Exact in count, up to one race.** The race: the driver can transmit the front entry between the `stats()` read and `send_datagram`.
-  - quinn then evicts one fewer than the replay, so the replay logs a datagram that was actually transmitted.
-  - That datagram's later `tx` increment retires the next entry, which is still queued. The count stays right, but one tag is wrong.
-  - It is detected when retiring would underflow the mirror (`tx − popped_tx` > mirror length at a publish): that underflow is the number of false drops.
-  - That raises the gauge `ldr`. A false-dropped sequence that then arrives is not missing; the match clamp (§6) bounds its effect to one datagram of under-read per race.
-  - The race needs a transmit between two adjacent calls on the owner task. Its rate is a measurement (`ldr`), not a bound shown here.
+- **Exact count up to `ldr`; tags may shift by a few sequences** (revision 3, after the second review's A1).
+  - The race: the driver is a separate task on a multi-thread runtime and holds quinn's lock across up to 20 transmits, so it can transmit the front entry between the owner's read and its hand-off. The replay then logs a transmitted datagram as dropped (a false drop), and the mirror is one entry short.
+  - The next real eviction quinn makes, the short mirror does not see (it is not over capacity yet). The false drop and the missed eviction cancel in the count; the logged sequences shift by one. Revision 2's claim that an underflow at the next retire finds every false drop was unsound: none fires unless the queue drains (the reviewer's model: 5 % races, 1 063 false and 1 063 missed, `ldr` 0).
+  - `ldr` is therefore defined at drains: when quinn's queue reads empty (`space == cap`, read at a full publish, then the transmitted count), the evictions logged so far must equal the datagrams quinn accepted minus those it transmitted. The difference is the net over-count `ldr`, and the mirror is reset there (`DropMirror::drained`).
+  - Effect of a shifted tag: the neighbouring sequence is released instead, within the same few acks; the count telescopes either way.
+  - Pinned by `a_false_drop_is_cancelled_by_the_next_eviction_or_found_at_the_drain` (model, both cases) and `the_replay_counts_quinns_evictions_under_a_live_driver` (a two-thread stress on a real connection, §11).
+- **Read before, replay after** (A5): quinn returns its errors (`Disabled`, `UnsupportedByPeer`, `TooLarge`) before its eviction loop, so the replay runs only after `Ok`; the resync read happens before the hand-off.
+- **One space read** (A6): under `RWM_DIAG` the audit's `datagram_send_buffer_space()` read serves the replay too.
 - **No over-pop.**
   - With `sp > 0` the byte target is exact.
   - With `sp = 0` the count comes from `frame_tx`, which is monotone; `(tx − popped_tx)⁺` saturates.
@@ -258,10 +262,11 @@ Per path the scheduler keeps the drop log's unreleased sequences `U` (sorted, wi
 - Revision 1 matched any missing slot against any published drop. The review's fluid model on 69b B s7 r1 (`rev/scripts/fluid.py`, 15 episodes) shows what that did: at a 100 ms charge lag, 51 % of in-episode time fed zero loss, followed by a spike of about 15× after each episode. The per-ack EWMA, BOCD and GE consumers are not cumulative, so that form is withdrawn.
 
 **Telescoping.**
-- Σ(e − r) = Σ(E − R) − H, where H is the reorder credit held.
+- Σ(e − r) = Σ(E − R) + H, where H is the reorder credit held (`control/estimator.rs` `LossCredit`: "Σfed = Σraw + held"; revision 2 had the sign wrong, the second review's A3).
 - Σm = Σreleased − c_m.
 - Σreleased = D^c − D_late, where D_late is the drops with `cum_E ≤ s ≤ h`, at most k.
-- So **Σ fed loss = L + D_late + c_m − H.** D_late is at most the start-up offset k, a few datagrams. H is bounded by the reorder depth.
+- So **Σ fed loss = L + D_late + c_m + H.** D_late is at most the start-up offset k, a few datagrams. H is bounded by the reorder depth. Pinned by `local_drop_telescoping_adds_the_held_credit`.
+- **Exception (A4).** A sequence below the first one the tracker sees (`f`) is never charged (`net/mod.rs` `record_batch`: the first arrival adds `received`), yet a drop of it is released once `cum_E > s` and matched against a later real loss (one datagram of under-read each). Bounded by the drops below `f`, start-up only. Pinned by `a_drop_below_the_first_seen_sequence_is_matched_against_a_later_loss`.
 - c_m grows only when a released drop finds no missing slot. That happens through the reorder credit, or through a false drop from the race of §4 that then arrived.
 - The uncharged drops U (sequences at or above the frontier) absorb nothing. They are held, never matched, and at a row's end they are never charged at all.
 
@@ -397,13 +402,12 @@ S changes the release binary (`binid: expected-change`). It does not change the 
 - Under the owner's batching rule (CLAUDE.md, VM guards batched), S can share a session with fixes that share E06's input (E07, E08, R02 readers). Each shows its own gauge.
 
 **Interaction with `model-fix-inflight-count`.**
-- The two fixes commute in revision 2's form (§6). Each changes c8 behaviour.
-- If inflight-fix's option B (`I = n − E − T`) is built, its tail term must also exclude the uncharged drops U (logged, above the frontier). They are not in flight, though they took a sequence.
+- **Checked against inflight-fix's code (8082d61a), the batch-1 base.** inflight-fix does not touch `net/control_msg.rs`; its changes are the charge (`BatchCounter::next_charged`, every sequence charged once), the deleted leak guard and the gauges (`ifd=`, `rwz=`, `swp=`, `PathState::ack_cum_expected()` as a read accessor). The local-drop law reads `ack_cum_expected` and writes only the estimator's pair; the release keeps `(d_expected, d_received)`. Nothing either fix writes is read by the other, so they commute in this (credit-first, estimator-only) form. The build stacks S on inflight-fix (`lossfeed-build`), so S−1 = main + inflight-fix.
+- **What `ifd=` counts during an eviction episode** (the second review's A4, recorded for the ledger): `I = n − E − T` counts an evicted sequence the receiver has not yet passed as in flight (it took a sequence and a charge, and no gap has charged it). That is about 180-450 datagrams in a c8 episode (the drops of one RTT). If a later change excludes the unreleased drops U from I, the ack release must become `e − released` for those, or the drop is released twice (once at exclusion, once when its gap is charged).
 
 ## 10. Owed and open
 
-- **Before code:** the paper edits (§6), and the owner's yes on §4's hot-path cost (the 8-byte tag per staged datagram, `stats()` per send while evicting).
-- **Then:** the drop log (§4), `wire_loss_pair` (§6), tests 1-3 (§7) and the gauges.
+- **Done in revision 3:** the paper edits, the drop log, the law and the gauges (§11). Test 3 (the RX residual bound) and the two-way cell are not built (§11).
 - **Gauges** (`[DIAG]`, observation only):
   - `ld<i>=<data drops>/<ctrl drops>/<rejected>/<stage drops>`;
   - `ldu<i>=<|U|>` and `ldm<i>=<binds>/<acks> c_m=<n>`;
@@ -418,3 +422,52 @@ S changes the release binary (`binid: expected-change`). It does not change the 
   - The RX residual (§5.6).
   - The L shortfall of 1.7-3.0 datagrams (§8).
   - The receiver-side local drops (kernel `RcvbufErrors`, quinn's receive buffer), the mirror image of this defect. Not in scope.
+
+## 11. Build and results (revision 3, `lossfeed-build`)
+
+**Code.** `transport/drop_log.rs` (the mirror, the log, `hand_off`), wired into `transport/io_owner.rs` (every hand-off: the shim release, `send_one`, the batch flush, and the staged/orphaned/too-large paths log their tags); `PathState::local_drop_match` (`scheduler/path.rs`), called only from the `WindowAck` arm of `net/control_msg.rs`, which feeds `(e − m, r)` to the estimator and keeps `(e, r)` for the release; the per-batch `Ack` arm drains and discards the log. The capacity is `quic::datagram_send_cap()`: the shipped constant, or the test seam's value under `test-seams` only. No dial, hint or env branch in engine code.
+
+**Commute with inflight-fix,** checked on its code: see §9. S−1 = main + inflight-fix; every test below ran on the stack.
+
+**Tests** (Docker, `rust:1-slim-bookworm`; sim with `--cfg tokio_unstable`, `--features sim,test-seams`; seed 42):
+
+| test | result |
+|---|---|
+| red cell `loss_feed_excludes_local_drops` (unchanged asserts; 60 MB so the stack's run clears the 300-loss floor) | fed/truth **1.001** (plc 0.1278, truth 0.1276; wire 60 738 / 7 751; `full` = `dgev0` = 1 657). Was 1.682 on main. |
+| control `loss_feed_reads_wire_loss_without_local_drops`, S−1 against S | identical: plc 0.1935, truth 0.1935, wire 66 823 / 12 928, hand 66 814, 178 896 sim events on both |
+| `loss_feed_law_is_absolute_and_windowed` (2.5 % link loss, unpaced, 64 KiB) | logged 873 = quinn's accepted − transmitted 873, `ldr` 0; fed loss count 2 517 against 2 572 wire losses; every tick within the window |
+| `loss_feed_law_holds_at_low_loss` (0.5 %, paced 38 Mbit/s, 4 KiB) | 324 drops against 181 wire losses; fed count 169 (a drop-counting feed would read about 505) |
+| `loss_feed_bound_sent_truth` | passes (fed loss 506 against 1 168 wire losses with 1 080 drops: the arm under-reads, within the bound) |
+| `loss_feed_bound_per_batch_ack` | **ignored**: on the stack with `RWM_ACK_MERGE=0` the cell evicts nothing and the estimator is fed once (`lfe0=1`), so the arm is not exercised in the sim |
+| unit: `local_drops_feed_no_loss_on_any_ack`, `local_drops_leave_each_acks_wire_loss`, `a_drop_ahead_of_the_frontier_is_held`, `local_drops_are_per_path` (N = 2), `an_empty_drop_log_feeds_the_shipped_pair` (D = 0), `local_drop_telescoping_adds_the_held_credit` (A3), `a_drop_below_the_first_seen_sequence_is_matched_against_a_later_loss` (A4) | pass |
+| `revision_1_fails_the_held_release_pin` (A2's falsifier) | revision 1's release (`frontier = u64::MAX`) fails the per-ack pin, as required |
+| drop log: model tests incl. `a_false_drop_is_cancelled_by_the_next_eviction_or_found_at_the_drain` (A1) | pass |
+| `the_replay_counts_quinns_evictions_under_a_live_driver` (ignored; two-thread runtime, real quinn connection) | accepted 200 000, transmitted 3 870, quinn evicted 196 130, logged 196 130, `ldr` 0 |
+| lib (release), gates, `rho_deny_list`, CI sim list, `cargo check --workspace --all-targets` | pass, except the two `rcvbuf` socket tests, which fail in this Docker environment on every branch |
+
+**What the sim cannot show.** Revision 1's release (every drop at once) and S read the same at `[DIAG]` resolution in these cells: the drops are charged within one RTT (about 30 ms), under the 250 ms tick, and most evictions come in the start-up burst. So the windowed property is pinned by the unit falsifier above, and the sim cells assert the count and a one-sided time window (`CHARGE_LAG_S` = 150 ms, calibrated: a 50 Mbit/s-paced variant fell 29 losses short at 100 ms). The absolute eviction clause compares with quinn's accepted − transmitted on the last tick, less what that tick still counts as queued; exact equality is the stress test's.
+
+**Two-way cell: not built.** The sim's perf client has no reverse data path, so the client's `WindowAck` lane cannot be made to evict. Control lanes are covered on the drop log's quinn model by `the_replay_logs_exactly_what_quinn_evicts` (60-byte control datagrams mixed with data: control evictions counted in `ld<i>` field 2, never logged).
+
+**Host micro-bench** (ns per hand-off, release, median of 5 rounds × 100 000 sends of 1 200 B; 64 KiB buffer for "evicting", 1 GiB for "quiet"; "contended" is a 2-worker runtime with the connection driver on the other worker):
+
+| | bare `send_datagram` | with the replay | added |
+|---|---|---|---|
+| solo, quiet | 227 | 445 | +218 |
+| solo, evicting | 172 | 499 | +327 |
+| contended, quiet | 2 575 | 4 504 | +1 929 |
+| contended, evicting | 4 091 | 5 800 | +1 709 |
+
+The replay's own bookkeeping, without quinn: 37 ns quiet, 68 ns evicting. While evicting, the replay reads quinn's free space (quinn's connection lock; `stats()` when it reads 0), which contends with the driver. The quiet rows' extra is not that read (the mirror stays under capacity, so quinn is not read); the bench never publishes, so its mirror is never retired and grows to 100 000 entries, where the engine's full publish retires it. That cause is not isolated. The contended spreads are wide (bare 1 518-17 912). The rows run on a host, not the VM; the off-Bulk guard measures the cost that matters.
+
+**Log tokens** (client `[DIAG] t=` line, after `dgev<i>=`, cumulative per path `i`, `RWM_DIAG` only):
+- `ld<i>=<evicted data>/<evicted control>/<rejected>/<staged, never handed>`;
+- `ldr<i>=<signed net over-count found at the latest drain>`;
+- `ldu<i>=<logged drops the acked frontier has not passed>`;
+- `ldm<i>=<clamp binds>/<acks with a drop>/<carry c_m>/<matched Σm>` (bind fraction = binds / acks);
+- `lfe<i>=` and `lfl<i>=`: the estimator's cumulative fed expected and fed loss counts. A windowed fed-vs-truth reader differences them between ticks: fed rate = Δ`lfl` / Δ`lfe`.
+
+**Open.**
+- The per-batch `Ack` arm is unexercised in the sim on the stack (above).
+- The hot-path cost under contention (about 1.7-1.9 µs per send on the host) is the owner's call; the guard should carry the owner task's CPU.
+- The RX residual (§5.6) and test 3 are not built.
