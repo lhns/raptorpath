@@ -1,7 +1,7 @@
 # sim-c8-honest-inputs: does the c8 fast-leg queue go with honest placement inputs, or does placement's law need changing? (registered simulator experiment, 2026-12-02)
 
 Node: `place-defect-spill-queue`. Background: `store-coupling.md` (the spill queue), ledger K05/K06 (`ledger-wave/K.md`), `inflight-count.md` (E15, branch `inflight-fix` 8082d61a).
-Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds.
+Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row, pending review.
 
 ## 1. Fidelity first: the simulator must reproduce the stored c8 static map (pass clause, written before reading any row)
 
@@ -263,3 +263,138 @@ A round 2, registered fresh with fresh seeds, would need:
 - **the share curve S(W) as the primary score**, with W₉₅ secondary. The share has power: per-seed spreads are about ±0.005 at W 320;
 - **an arm that tests the law reading above:** honest inputs, with the load term charged only for the excess over the pipe, ((I − W)⁺/W)·s, as a test seam.
   - If that arm feeds the slow leg before the fast leg queues while FW does not, the law, not the inputs, is what holds the queue.
+
+## 4. Round 2: registration (committed and pushed before any round-2 row; to be reviewed before it runs)
+
+### 4.1 What changes from round 1, and why
+
+| round 1 defect (§3) | round 2 |
+|---|---|
+| W₉₅ against a per-arm 7–8-row W 2048 median had no power (a 3 % control offset is 35–40 seqs) | **the share curve S(W) is the primary score**; W₉₅ is secondary, against a **pooled control** |
+| stall rows dragged medians and voided a deciding cell | **a stall void class, defined now from the round-1 readout and applied blind** (§4.3) |
+| q₀ treated as independent of the share | dropped as a decider (Little ties it to S at a static W); reported only |
+| no arm tested the law's form | **arm FWX: the load term charged only for the excess over the pipe** (§4.2) |
+| the scorer did not apply the cell void | fixed (`score.py`, `62e6117f`); round 2 has its own scorer `score2.py` |
+
+### 4.2 Arms (5), cells, seeds
+
+| arm | binary (ref) | env | count | window | load term |
+|---|---|---|---|---|---|
+| M | `sim-c8-honest-inputs` at `3a94ad8e` | none | main | Copa | (I/W)·s |
+| MW | same | `RWM_TEST_PLACE_WIN=152.6,95.4` | main | oracle | (I/W)·s |
+| F | `sim-c8-honest-inputs-fix` at `0caab882` | none | fixed | Copa | (I/W)·s |
+| FW | same | `RWM_TEST_PLACE_WIN=152.6,95.4` | fixed | oracle | (I/W)·s |
+| **FWX** | same | `RWM_TEST_PLACE_WIN=152.6,95.4 RWM_TEST_PLACE_EXCESS=1` | fixed | oracle | **((I − W)⁺/W)·s** |
+
+- **The excess seam** (`test_seams::place_excess`, `3a94ad8e`): `RWM_TEST_PLACE_EXCESS=1` replaces placement's E_i by ((I_i − W_i)⁺/W_i)·s_i + (½ + ε_i)·ŵ_i, with W_i the window the term reads (here the oracle).
+  - It tests one reading of the law (§3.4): the shipped term charges a leg whose in-flight equals its BDP a full extra loop s_i, pricing pipe occupancy as queue. It is not a candidate fix.
+  - It is inserted on the existing seam line of `path.rs` (no line moves). Under `test-seams` only, so the release binary is unchanged: **witness R** below.
+  - It prints `[PXSEAM] on=<0|1> p<i>=<excess > 0>/<calls>`.
+- **The fix stack** `0caab882` is `9ef57143` (round 1's F/FW binary) plus the excess seam merged in. M/MW's `3a94ad8e` is `3810c3e8` plus that seam. With the excess seam unset, both are round 1's binaries in behaviour (witness I).
+- **Cells:** static W ∈ {192, 224, 256, 288, 320, 384, 448} (`RWM_STORE_PATH_POOL` = W/2), W 2048, and the dynamic law (report-only).
+- **Seeds:** 201–210, fresh: 10 per cell, so that a cell keeps n ≥ 8 after voids. 5 × 9 × 10 = 450 rows.
+- **Run:** as round 1 (`rows.sh`, a port base per concurrent arm), with M+MW in one container and F+FW+FWX in another. The identity rows of witness I (M W 320 s42, FW W 320 s101) run in the same containers after the grid.
+
+### 4.3 Void classes, applied blind and in this order, before any scored field is read
+
+1. **NO_DATA:** `[FS] outcome` ≠ `client_ok` (round 1: all four were the lost-path class).
+2. **STALL (new, defined from round 1's `stall.out`):** a completed row whose client sender reports `src=0` on consecutive `[DIAG]` ticks spanning ≥ 2.0 s, at t ≥ 1 s, within the first 90 % of its client ticks.
+   - The row is VOID for every scored and secondary field except the stall count (§4.6, S1).
+   - `stall2.py` computes it from the stall fields alone. It writes the void list before `score2.py` reads anything else.
+3. **Static-store witness, on the surviving rows:** C = W on ≥ 95 % of LATE ticks at W ≤ 448. A row that fails is VOID. Round 1's only failure was a stall row, which class 2 now catches. If more than 1 row of a cell fails, the cell is VOID.
+4. **A cell with n < 8 surviving rows is UNSCOREABLE.**
+5. **Arm witnesses.** If one fails, the arm is VOID:
+
+| witness | condition |
+|---|---|
+| seam W on (MW, FW, FWX) / off (M, F) | as round 1 (`[PWSEAM]`) |
+| seam X on (FWX) | `[PXSEAM] on=1`, calls > 0 on both paths on every row, and the excess term non-zero on leg 0 in ≥ 5 % of calls at W ≥ 288 |
+| seam X off (M, MW, F, FW) | `[PXSEAM] on=0`, calls = 0 |
+| count fix (F, FW, FWX) | as round 1 (fast-leg `infl/sout` ≥ 0.6 and ≥ 1.5× M's) |
+| **R: release identity** | `cargo build --release -p raptorpath` at `3a94ad8e` gives the same `raptorpath` sha256 as at `02cf9213` (main). Checked once, before the run, and recorded in §4.9 |
+| **I: identity** | M at W 320 s42 on `3a94ad8e` equals round 1's §1.1 row byte for byte (`-c.log`); FW at W 320 s101 on `0caab882` equals round 1's FW row |
+
+### 4.4 Scores
+
+- **Primary: the share curve.** S_X(W) is the median over surviving rows of λ₁/(λ₀ + λ₁) (round 1's readout), at W ∈ {192, 224, 256, 288, 320, 384, 448}.
+  - Arm comparisons are per W: "X > Y at W" holds when the 90 % bootstrap interval of S_X − S_Y (rows resampled per arm, 2 000 resamples, seeded) lies wholly above 0.
+  - Round 1's per-seed spread at W 320 was about ±0.005, so these comparisons have power.
+- **The H criterion: queue-free feeding.** It asks whether the slow leg is fed before the fast leg queues:
+
+  ```text
+  H(X):  S_X(288) ≥ 0.12   and   s₀,X(288) ≤ 18.5 ms
+  ```
+
+  - At W 288 the base law Σλᵢ·R̂ᵢ + R fits, with the slow leg at 70 % of its capacity share 0.167 and the fast leg at its floor (16.5 ms) plus 2 ms.
+  - Round 1 had no arm near it: MW was best at 0.107 and 20 ms.
+- **Secondary:**
+  - W₉₅ and W₉₈, against **one pooled control** for every arm: the median goodput of all surviving W 2048 rows of all five arms (n ≈ 45), with gp/ctl per arm and W.
+  - Raw goodput per W.
+  - s₀ and s₁.
+  - The stall count (§4.6).
+
+### 4.5 Predictions, with their source
+
+**Source.** `fluid2.py` (`fluid2.out`), a two-equation closed-loop model: placement's softmax plus Little's law at a static W, with inputs fixed from round-1 medians and nothing fitted. Checked against round 1 before use:
+- It reproduces every round-1 arm's share at W 224–320 within ×0.8–1.45, over-reading M and F by ×1.3–1.45 (the per-tick law over-reads by ×1.2–1.7 too: `pred2.out`).
+- It reproduces round 1's ordering FW < MW. In the model that ordering comes from the fixed count reading 1.6× the slow leg's own outstanding, which an honest small window turns into a slow-leg penalty.
+- Its FWX column is the prediction.
+
+| arm | W 192 | 224 | 256 | 288 | 320 | 384 | 448 | source |
+|---|---|---|---|---|---|---|---|---|
+| M | 0.007 | 0.014 | 0.032 | 0.059 | 0.084 | 0.116 | 0.125 | round 1 (replication) |
+| MW | 0.043 | 0.064 | 0.086 | 0.107 | 0.127 | 0.147 | 0.151 | round 1 |
+| F | 0.008 | 0.021 | 0.045 | 0.069 | 0.096 | 0.123 | 0.127 | round 1 |
+| FW | 0.042 | 0.052 | 0.062 | 0.078 | 0.093 | 0.122 | 0.140 | round 1 |
+| **FWX** | **0.003** | **0.020** | **0.057** | **0.102** | **0.126** | **0.153** | **≈ 0.16** | `fluid2.py` |
+| FWX fast queue q₀ (ms) | 0.9 | 3.4 | 4.9 | 5.7 | 7.7 | 12.7 | — | `fluid2.py` |
+
+**Registered predictions and their refutation lines** (shares are medians; "within" uses the per-cell tolerance max(0.01, 30 %)):
+
+| # | prediction | refuted if |
+|---|---|---|
+| R1 (replication) | M, MW, F and FW each within tolerance of their round-1 value at ≥ 5 of 7 W | ≥ 3 of the scoreable W outside, for any of the four arms |
+| R2 (the window feeds the slow leg) | MW > M at every W ≤ 320 | MW ≤ M (interval wholly ≤ 0) at any W ≤ 320 |
+| R3 (the count fix alone moves the split a little) | F > M at W 224–320, with S_F/S_M in 1.05–1.6 | F ≤ M at ≥ 2 of those 4 W, or the median ratio > 2 |
+| R4 (both inputs together move it less than the window alone) | FW < MW at W 224–384 | FW ≥ MW (interval wholly ≥ 0) at any of them |
+| **X1 (the excess form helps only once the fast leg queues)** | FWX < FW at W 192 and 224; FWX > FW at W 288, 320 and 384 | FWX > FW (interval wholly above 0) at W 192, or FWX ≤ FW (interval wholly ≤ 0) at W 320 |
+| **X2 (the excess form still queues the fast leg)** | s₀,FWX(320) in 21–26 ms (model q₀ 7.7 ms over the 16.5 floor, ±2.5); H(FWX) fails | s₀,FWX(320) ≤ 19 ms, or H(FWX) holds |
+| X3 (FWX's split, by W) | S_FWX within ×0.6–1.6 of the FWX row above at W 256–384 | outside at ≥ 2 of those 4 W |
+| H0 (no arm feeds before queueing) | H fails for every arm | H holds for any arm |
+
+### 4.6 Secondary registered readout: does the honest window remove source stalls?
+
+- **Round 1** (static and dynamic cells, completed rows): stall rows in M 17/71, F 3/70, FW 3/71, MW 0/72. M's are concentrated in seed 101 (6 of 7 static cells) and in the dynamic cell (8/8).
+- **Readout:** `stall2.py`. The stall share per arm, over static cells and over the dynamic cell separately.
+
+| # | prediction | refuted if |
+|---|---|---|
+| S1 | stall rows in MW (all cells) ≤ 3 % and in M ≥ 8 %; M > MW by one-sided Fisher exact p < 0.05 | MW > 3 %, or M ≤ MW |
+| S2 | F, FW and FWX each ≤ 8 % | any > 8 % |
+
+- **Reading:** S1 holding says the honest window removes a source-stall class that main shows. Its mechanism is not claimed; the next step would be one stall timeline per class.
+- If M's rate at fresh seeds is below 8 % (round 1's was seed-concentrated), S1 is **NEEDS-MORE-stall-power**, not a refutation.
+
+### 4.7 The decision (scored literally, in this order)
+
+| outcome | condition | what it decides |
+|---|---|---|
+| UNSCOREABLE | any arm witness fails for M or FW; witness R or I fails; a cell at W 256–384 is UNSCOREABLE for any arm | nothing |
+| **INPUTS SUFFICE** | H holds for MW, F or FW | the queue goes with honest inputs; the law stays. Ship the input fixes (the count; the window if it is the arm that holds) |
+| **LOAD-TERM FORM** | H fails for MW, F and FW, and holds for FWX | the queue is held by the load term pricing pipe occupancy. Change K05's term to the excess form (with honest inputs); T and the propagation base can stay |
+| **LAW BEYOND THE LOAD TERM** | H fails for every arm, including FWX | with honest inputs and the excess form, placement still queues the fast leg before feeding the slow one. What holds it is the propagation price (½ + ε)·ŵ/ref at T = 0.15 (K05's base, K06's T): the next test is T or the base, not the inputs |
+
+- **The model's prediction is LAW BEYOND THE LOAD TERM** (H0 plus X2).
+- If X1 holds as well, the excess form moves the split in the predicted direction without removing the queue.
+
+### 4.8 Abort classes
+
+As round 1 (§2.7), plus:
+- **STALL** (§4.3), counted and not retried.
+- **A port collision:** every concurrent arm in a container gets its own port base (20 000 / 40 000 / 60 000).
+
+### 4.9 Pre-run checks (done before this commit; no row ran)
+
+- **R (release identity): PASS.** `cargo build --release -p raptorpath` (Docker, rust:1-slim-bookworm, fresh target volumes) gives `raptorpath` sha256 `803667165f5c064c7b9f1d706dc38629fa419bb3fc3ef891d5afa2a2407eac77` at both `02cf9213` (main) and `3a94ad8e` (both seams). Log: `r2-identity.log`.
+- The test build at `0caab882` (the fix stack with both seams) compiles.
+- `score2.py` and `stall2.py` were smoke-tested on the round-1 rows, with FW's rows copied as a stand-in FWX. That output is not a result.
