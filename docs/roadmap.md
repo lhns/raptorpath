@@ -528,7 +528,7 @@ flowchart TB
 | Red tests proven red | ○ next | A test may be called failing-on-today's-code only when CI has run it and seen it fail with the message it names; a failure for any other reason, or a test the scanner cannot classify, fails the build. |
 | Every surviving mutant classed | ○ next | Each mutation of the maths code that no test notices is labelled as harmless, dead code to delete, or a missing test with an open work item, and the list may only shrink. |
 | No claimed-tested function survives mutation | ⛔ blocked | If the rules or the formula list say a function is covered by a test, a mutation of that function that no test notices fails the weekly check. |
-| Simulator truth checks, full set | ⛔ blocked | The simulator's truth checks widened to two unequal paths, all three delay settings and every estimator the formulas read: fed loss against dropped packets, round-trip clocks against the configured delay, and delivered rate against the link for each congestion controller. |
+| Simulator truth checks, full set | ○ next | The simulator's truth checks widened to two unequal paths, all three delay settings and every estimator the formulas read: fed loss against dropped packets, round-trip clocks against the configured delay, and delivered rate against the link for each congestion controller. |
 | Mutation runs on engine laws | ⛔ blocked | The weekly mutation run is extended from the maths library to the engine's own formula files, and only those, so a formula or an accounting step that no test pins shows up. |
 | Pinned-formula check reads old logs | ⚠ open | The check that flags formulas stuck at a limit reads only the log sets it was built on; the runs committed since are never read, and 104 cells it tolerates have no owner or date. |
 | Surviving mutants listed, never read | ⚠ open | The weekly mutation run tolerates 380 known survivors and fails only on a new one, so 20 survivors in a function the project rules call tested went unread for eleven days. |
@@ -570,6 +570,7 @@ flowchart TB
 - `perf-fix-send-buffer-bound`: Send buffer bound in step with the pooled store
 - `model-delete-dead-laws`: Delete laws that no longer run
 - `cc-fix-bbrrs-loaded-floor`: Our BBR's window covers the loaded loop time
+- `infra-gate-sim-truth-matrix`: Simulator truth checks, full set
 - `meas-gate-estimator-memory`: Estimator memory in round trips
 
 **no-cargo**
@@ -1335,7 +1336,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 78 nodes (56 done, 2 in progress, 14 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 43 nodes (23 done, 10 in progress, 5 next, 5 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 43 nodes (23 done, 10 in progress, 6 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

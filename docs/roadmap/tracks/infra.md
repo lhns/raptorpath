@@ -50,7 +50,7 @@ flowchart TB
     infra_gate_merge_rule["⛔ Push-range merge<br/>rule for law fixes"]
     infra_gate_mutants_classed["○ Every surviving<br/>mutant classed"]
     infra_gate_mutants_claims["⛔ No claimed-tested<br/>function survives<br/>mutation"]
-    infra_gate_sim_truth_matrix["⛔ Simulator truth<br/>checks, full set"]
+    infra_gate_sim_truth_matrix["○ Simulator truth<br/>checks, full set"]
     infra_gate_mutants_engine_laws["⛔ Mutation runs on<br/>engine laws"]
     infra_early_platform ~~~ infra_net_seams
     infra_mtu_floor ~~~ infra_cleanup_0927
@@ -141,8 +141,8 @@ flowchart TB
     class infra_restructure waiting
     class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_seat_coverage,infra_scrub_vm_user,infra_gate_sim_truth_slice unrated
     class infra_test_ci_gate,infra_test_static_audits,infra_test_sim_engine,infra_gate_ledger_claims inprog
-    class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed next
-    class infra_test_pub_narrowing,infra_gate_merge_rule,infra_gate_mutants_claims,infra_gate_sim_truth_matrix,infra_gate_mutants_engine_laws blocked
+    class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed,infra_gate_sim_truth_matrix next
+    class infra_test_pub_narrowing,infra_gate_merge_rule,infra_gate_mutants_claims,infra_gate_mutants_engine_laws blocked
 ```
 <!-- END GENERATED: track-infra -->
 
@@ -188,7 +188,7 @@ flowchart TB
 | `infra-gate-mutants-classed` | Every surviving mutant classed | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `infra-gate-mutants-claims` | No claimed-tested function survives mutation | instrument | no-cargo | blocked | unrated |  |  | infra-gate-mutants-classed, infra-gate-ledger-claims |  |  |  |  |
 | `infra-gate-sim-truth-slice` | Simulator checks count against truth | instrument | host-cargo | done | unrated | 2026-12-02 | 2026-12-02 | infra-test-sim-spike |  |  |  | raptorpath/tests/sim_truth.rs (sim job; defect test lossy_paced_count_covers_the_link, ignored with node id) |
-| `infra-gate-sim-truth-matrix` | Simulator truth checks, full set | instrument | host-cargo | blocked | unrated |  |  | infra-gate-sim-truth-slice |  |  |  |  |
+| `infra-gate-sim-truth-matrix` | Simulator truth checks, full set | instrument | host-cargo | next | unrated |  |  | infra-gate-sim-truth-slice |  |  |  |  |
 | `infra-gate-mutants-engine-laws` | Mutation runs on engine laws | instrument | none | blocked | unrated |  |  | infra-gate-mutants-classed, infra-gate-sim-truth-slice |  |  |  |  |
 | `infra-defect-pinned-check-frozen` | Pinned-formula check reads old logs | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
 | `infra-defect-mutants-baseline-unread` | Surviving mutants listed, never read | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
