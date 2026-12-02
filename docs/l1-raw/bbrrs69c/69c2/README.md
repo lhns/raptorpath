@@ -2,7 +2,7 @@
 
 Layout and conventions as in `../69c1/` (see `../README.md`).
 
-- **69c2/c** (11:29Z to 12:24:51Z): the 5 GB c1 cells, c1s-400 and c1d-400, B = main against R4 = `bbr_rs` alone, 12 + 12 rows per cell (48 rows). Verdict: `WITNESS69C MET` (B collapses on 3 of 12 rows at c1s with 2 more DNF, 3 of 12 at c1d; R4 does not). `host-ladder.txt` is the full ladder of 69c1's `g3` with stage C: `LADDER69C REGRESSION`.
+- **69c2/c** (11:29Z to 12:24:51Z): the 5 GB c1 cells, c1s-400 and c1d-400, B = main against R4 = `bbr_rs` alone, 12 + 12 rows per cell (48 rows). Verdict: `WITNESS69C MET` (B collapses on 3 of 12 rows at c1s, two of them the cell's two DNFs, and 3 of 12 at c1d: 6 of 24; R4 does not). `host-ladder.txt` is the full ladder of 69c1's `g3` with stage C: `LADDER69C REGRESSION`.
 
 Seats (`BINSHA.txt`, same builds as 69c1):
 - BASE `dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a`, main `3906ac6f`;
