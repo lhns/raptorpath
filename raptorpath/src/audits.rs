@@ -142,7 +142,13 @@ const UNWIRED: &[(&str, &str)] = &[
 
 /// S2a: uncalled pub fns awaiting triage. No reason on purpose: a new finding
 /// lands here, then moves to [`ALLOWLIST`] or [`UNWIRED`] with its class.
-const PENDING_TRIAGE: &[&str] = &[];
+const PENDING_TRIAGE: &[&str] = &[
+    "net/hoff_gate.rs::HandoffGate::admit",
+    "net/hoff_gate.rs::HandoffGate::open_live",
+    "sim.rs::SimNet::set_send_cost",
+    "sim.rs::install_rustls_provider",
+    "sim.rs::witness",
+];
 
 /// S2b: ignored `_param`s with a decided T / D / I / R reason. Key:
 /// `path::[Type::]fn::param`.
@@ -166,7 +172,9 @@ const PARAM_UNWIRED: &[(&str, &str)] = &[
 ];
 
 /// S2b: ignored `_param`s awaiting triage (see [`PENDING_TRIAGE`]).
-const PARAM_PENDING_TRIAGE: &[&str] = &[];
+const PARAM_PENDING_TRIAGE: &[&str] = &[
+    "transport/bbr_rs.rs::BbrRs::ack::_now",
+];
 
 // ---------------------------------------------------------------- text helpers
 
