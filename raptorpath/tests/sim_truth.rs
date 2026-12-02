@@ -264,7 +264,7 @@ fn feed_cell(sndbuf: Option<usize>, port: u16) -> Feed {
     let num = |k: &str| -> u64 {
         field(line, k).and_then(|v| v.trim_end_matches(']').parse().ok()).unwrap_or_else(|| panic!("no {k} in {line}"))
     };
-    let p0 = line.split(" p0:").nth(1).unwrap_or_else(|| panic!("no p0 block in {line}"));
+    let p0 = line.split(" p0:infl=").nth(1).unwrap_or_else(|| panic!("no p0 block in {line}"));
     let plc: f64 = field(p0, "plc=").and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no plc= in {line}"));
     let f = Feed { plc, hand: num("dgq0[hand="), full: num("full="), dgev: num("dgev0="), wire_sent: sent, wire_lost: lost };
     println!(
