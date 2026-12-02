@@ -55,6 +55,9 @@ struct Tick {
     retx: u64,
     /// Fewest datagrams on the link within the tick's window.
     wire: u64,
+    /// The in-flight ledger gauges of path 0 (`ifd=`, `rwz=`, `swp=`), as
+    /// printed; a readout, not asserted.
+    ledger: String,
 }
 
 fn cell(loss: f64, port: u16) -> (Vec<Tick>, usize) {
@@ -131,7 +134,12 @@ fn ticks(r: &ChildRun) -> Vec<Tick> {
         let (i0, v0) = at(lo);
         let i1 = ev.partition_point(|e| e.0 <= hi);
         let wire = level[i0..i1].iter().copied().chain(std::iter::once(v0)).min().unwrap().max(0) as u64;
-        out.push(Tick { t, infl, retx, wire });
+        let ledger = ["ifd=", "rwz=", "swp="]
+            .iter()
+            .map(|k| field(l, k).map_or(format!("{k}-"), |v| format!("{k}{v}")))
+            .collect::<Vec<_>>()
+            .join(" ");
+        out.push(Tick { t, infl, retx, wire, ledger });
     }
     out
 }
@@ -160,6 +168,9 @@ fn summary(v: &[&Tick], label: &str) -> usize {
         v.last().map_or(0, |t| t.retx),
         v.iter().map(|t| t.retx).max().unwrap_or(0)
     );
+    if let Some(t) = v.last() {
+        println!("[TRUTH] {label}: last tick t={}s infl={} link={} {}", t.t, t.infl, t.wire, t.ledger);
+    }
     below.len()
 }
 
