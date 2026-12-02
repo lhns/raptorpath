@@ -5,8 +5,8 @@ Node `rec-defect-full-store-holes`. Evidence so far, from stored VM rows only:
 simulator reproduction (§2), a registered simulator variation (§3, registered before its
 runs), and a draft VM store-cap run (§4). Host and Docker only; no VM time, no engine change.
 
-Line numbers are on branch `fullstore2`, based on github/main `bbfa815d` (engine sources as at
-`b495c225`, where the study started on branch `fullstore`).
+Line numbers are on branch `fullstore2` (github/main `bbfa815d` plus this study; it started on
+branch `fullstore` at `b495c225`).
 
 ## 0. What the VM already measured (read before the sim)
 
@@ -109,7 +109,7 @@ mostly re-reads the same few open holes near the frontier.
   (`store_cap.rs:76`) applies the value multiplier (`RWM_DELTA_CAP` on: 1 + q(δ), q = 0.10 at
   Bulk; `RWM_SUM_CAP` on: Σ counted once) and the clamp. In the sim at t = 7.5 s:
   (561 + 714) × 1.1 = 1 403 = `win=`. This is the shipped seat
-  (`sender_phases.rs` ~185–203, the `else` branch). The Σ cwnd form is a different branch,
+  (`sender_phases.rs:175` the inputs, `:191`–209 the pooled cap, in the `else` branch). The Σ cwnd form is a different branch,
   taken only `if copa_feed.is_some()` (`sender_phases.rs:85`); the VM rows echo
   `RWM_COPA_FEED=0`, so it does not run there. N · pool = 2 × 2048 = 4 096
   (`RWM_STORE_PATH_POOL`, default 2048, `gates.rs:335`).
@@ -158,7 +158,8 @@ unchanged; `full-store-holes/fs_read.py` adds the gap-cap bind (`[FSEAM]`, a new
 counter) and goodput. Each row takes 80–110 s of wall time for 50–56 s of virtual time.
 
 **Baseline, 3 seeds (42, 7, 11), medians; VM = plan 69c1 G3 BASE (12 rows) and
-`bbrrs-c8-delay.md` §1.**
+`bbrrs-c8-delay.md` §1.** These are the registered rows on the branch's first loss chain; on
+main's GE chain B reads D 1.45 s, C 1 594, room 568, κ 1.11, goodput 89 (§3d).
 
 | gauge | sim B | VM B |
 |---|---|---|
@@ -273,6 +274,45 @@ Arm medians (4 seeds; D and sp in s, G in Mbit/s):
 | C1400 | 1 400 | 84 | 0.56 | 0.36 | 1.00 | 20 | 0.995 | 0.037 | 108 | 0.43 | 0.17 | 1.20 |
 | C2800 | 2 800 | 1 376 | 3.28 | 3.02 | 1.00 | 20 | 0.998 | 0.042 | 104 | 2.52 | 1.39 | 1.15 |
 | C2800G | 2 800 | 977 | 1.19 | 0.79 | 1.00 | 206 | 0.233 | 0.118 | 107 | 0.91 | 0.36 | 1.19 |
+
+**Replication on main's Gilbert-Elliott chain (after the rebase onto `bbfa815d`).** The
+registered rows above used the branch's own two-state chain (`LinkCfg::loss_stick`, commit
+`85037e62` on branch `fullstore`). Main's sim phase 2 brought `Burst::GilbertElliott`, so the
+harness now maps `SIM_LEG`'s run field to it (q = 1/run, p = loss·q/(1 − loss)) and the chain
+is dropped. That changes every row's loss draws, so all 40 rows were re-run at the same arms
+and seeds, plus BRUN2: B at the VM's run lengths in datagrams (12.6 and 8.75, §2's table),
+seeds 42, 7, 11, 23. Not a registered test: a replication of the table above. Rows:
+`full-store-holes/sim-rows-ge.tgz`; readouts `fs_read_ge.out` (every row) and
+`fs_read_ge_clean.out` (leg-drop rows removed).
+
+- **Leg drops are common on this chain**: 6 of 44 rows lose a leg for more than 20 ticks after
+  t = 5 s (C700 s11 and s7, BRUN2 s23 did not finish; C1400 s42 took 116 s; BRUN2 s11;
+  G256S256 s11). Three of them are in arms with no seam at all (C700, C1400, BRUN2), which
+  settles §5's question: the drops are the link model, not the seam. The medians below leave
+  those rows out (the §4d VOID rule).
+
+| arm (GE) | n | C | room | D | sp | gaps/rep | p | G | D/B | G/B |
+|---|---|---|---|---|---|---|---|---|---|---|
+| B | 4 | 1 594 | 568 | 1.45 | 2.23 | 20 | 0.044 | 89 | 1 | 1 |
+| I | 4 | 1 594 | 568 | 1.45 | 2.23 | 20 | 0.044 | 89 | 1.00 | 1.00 |
+| S128 | 4 | 1 487 | 460 | 1.19 | 2.23 | 20 | 0.045 | 91 | 0.82 | 1.02 |
+| S256 | 4 | 1 609 | 543 | 1.62 | 2.36 | 20 | 0.046 | 91 | 1.11 | 1.01 |
+| G64 | 4 | 1 824 | 587 | 1.21 | 2.03 | 63 | 0.056 | 90 | 0.83 | 1.01 |
+| G256S256 | 3 | 1 792 | 545 | 1.18 | 1.31 | 172 | 0.062 | 92 | 0.81 | 1.03 |
+| C700 | 2 | 700 | ≈ 0 | 0.15 | 0.10 | 18 | 0.028 | 107 | 0.11 | 1.20 |
+| C1400 | 3 | 1 400 | 68 | 0.57 | 0.39 | 20 | 0.038 | 108 | 0.39 | 1.21 |
+| C2800 | 4 | 2 800 | 1 376 | 3.39 | 3.02 | 20 | 0.042 | 103 | 2.33 | 1.15 |
+| C2800G | 4 | 2 800 | 961 | 1.22 | 0.79 | 206 | 0.117 | 104 | 0.84 | 1.17 |
+| BRUN2 | 2 | 1 743 | 663 | 1.33 | 2.29 | 20 | 0.047 | 94 | 0.91 | 1.05 |
+
+- **Every reading of §3f replicates.** The range cap stays inside the seed spread (S128 0.82,
+  S256 1.11); the gap arms at the dynamic cap cut D by 17–19 %; the fixed-cap pair cuts D by
+  64 % (C2800 3.39 s → C2800G 1.22 s); the static caps give D 0.15 / 0.57 / 3.39 s at room ≈ 0 /
+  68 / 1 376, and the two-point slope is (3.39 − 0.57) s / 1 308 = 2.2 ms per datagram; every
+  static arm gains 15–21 % goodput. I is again identical to B on every row.
+- **The VM's run length does not move the regime** (BRUN2, 2 clean rows): D/B 0.91, goodput
+  1.05, store pinned. But it doubles the leg-drop exposure (2 of 4 rows), as §5's mechanism
+  predicts for longer runs.
 
 ### 3e. Scorecard against §3b
 
@@ -489,9 +529,15 @@ ride any batch with c8-100 stages.
     (binary `803667165f5c…`).
   - The first version of the seam captured a local in a closure and changed `.text`. That
     version ran the rows (its test-build behaviour is the same); it was pushed in `85037e62` and replaced in the next commit.
+  - After the rebase onto `bbfa815d` (branch `fullstore2`), the binid workflow (run
+    46948124513, dispatched on the head) builds every commit of the range: the second commit and
+    the head are byte-identical to main (binary sha256 `3ea6c727…`); the first commit, the
+    registration with the closure seam, differs as above, so the run reads "changed". A merge
+    that keeps that commit needs a squash or a binid note for it.
 - **The sim is not the VM.**
-  - Its cap is the swinging law, not the ceiling.
-  - Its loss is a two-state chain at the VM's mean run length, not netem's GE over GSO skbs.
+  - Its cap is the re-seed swing, not the latched ceiling (§2).
+  - Its loss is GE per datagram at half the VM's run length in datagrams, not netem's GE over
+    GSO skbs; and its queues are a fraction of netem's skb-counted limit (§3g).
   - It adds 1.7 points of drop-tail loss on leg 0.
   - One process, 1 ms steps, no reordering within a leg.
 - **The side channel** (S128, S256, G256S256, C2800G) costs no reverse-path bytes. A real wire
@@ -516,11 +562,12 @@ ride any batch with c8-100 stages.
     is sent. A sender down to PTO probes therefore stays in a loss run for seconds, and 22 in
     a row has probability about 0.84²¹ ≈ 0.03 once a run starts at a trickle. netem steps its
     chain per skb with q = 0.5, so the same 22 lost probes would be about 0.5²¹ ≈ 5·10⁻⁷ on the
-    VM. Main's `Burst::GilbertElliott` is per datagram too, so the GE rows (§3d) carry the same
-    exposure.
+    VM. Main's `Burst::GilbertElliott` is per datagram too, and its re-run shows the exposure:
+    6 of 44 rows drop a leg (§3d).
   - **Not the seam.** The seam changes no link draw and no quinn state; it moves the
     trajectory so that a loss run starts while the window is at its minimum. B s11 on the same
-    harness never drops a leg.
+    harness never drops a leg, and on the GE chain three of the six leg-drop rows are in arms
+    with no seam at all (C700, C1400, BRUN2).
   - **Engine note (not a deadlock, recorded for the owner).** The engine does not re-dial a leg
     whose QUIC connection idles out; the row continues on one leg to the end. On a real path a
     30 s one-way blackout would do the same. Whether a leg should be re-established is a
