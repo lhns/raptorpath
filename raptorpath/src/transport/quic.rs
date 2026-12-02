@@ -968,7 +968,7 @@ impl QuicTransport {
         transport.max_concurrent_uni_streams(100u32.into());
         transport.max_idle_timeout(Some(QUIC_IDLE_TIMEOUT.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
-        transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
+        transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER); #[cfg(feature = "test-seams")] crate::test_seams::dgram_send_buffer(transport);
         Self::apply_mtu_floor(transport);
         if let Some(cc) = cc {
             transport.congestion_controller_factory(cc);
@@ -1013,7 +1013,7 @@ impl QuicTransport {
         let mut transport = quinn::TransportConfig::default();
         transport.max_idle_timeout(Some(QUIC_IDLE_TIMEOUT.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
-        transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
+        transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER); #[cfg(feature = "test-seams")] crate::test_seams::dgram_send_buffer(&mut transport);
         Self::apply_mtu_floor(&mut transport);
         if let Some(cc) = cc {
             transport.congestion_controller_factory(cc);
