@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""The off-Bulk guard's family scorer (docs/derivations/guard-offbulk.md offbulk-v2, sections 3-5): rank-minp over the fixed clause family, keyed by (stage, cell) pools; one-sided (CAND worse) in the law
+variant and two-sided, with coded share, in the identity variant; veto pools at held cells; the TRADE rule; the confirmation run; d80 and the median ratio per clause; the gauge and absolute witnesses;
+and the section 4.4 precedence table. The row parser and the batteries are plan_offbulk.py; the lines of guard.txt are offbulk_guard.py.
+
+    score_guard(reg, stages, owed=None, confirm=None, n_perm=10000, flags=None) -> Result
+
+reg (the registration, plan_offbulk.parse_registration): variant law | identity, base_arm, cand_arm (the arm names of the ledger rows), law {token, ran, direction, base_reading} (None for an identity
+change without a gauge), trade [(stage, cell, clause, band_hi, source)], readouts {(stage, cell): {"coded_share": up|down|none, "inorder_delay": up|down|none}}, fixes_input (a T-count or a class
+"<stage>/<cell>" the change fixes), pins {(stage, cell): "PIN"} from the bind gauges.
+stages: {stage letter: the stage's rows, every cell, every arm}. owed: truth_check.load_owed. flags: facts other scorers supply (c_fail, r2_hold, cut, aborted, replaced_over_cap).
+confirm: None (the confirmation run is pending) | {"p": p} | {"rows": {stage: rows}} (the argmin pool re-scored on a fresh run) | {"abs": {"<stage>/<cell>": bool}} (a single out-of-band T-loss row seen again).
+A stage the registration does not list is not scored; E and C are not family pools (R2-HOLD and T1 are `flags`)."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import offbulk_gauge as og  # noqa: E402
+import offbulk_rows as rw  # noqa: E402
+import offbulk_stats as st  # noqa: E402
+import truth_check as tc  # noqa: E402
+
+FORM = "offbulk-v2"
+FAMILY_STAGES = ("A", "R", "M", "P", "L")      # pools in the family; the order fixes the joint RNG stream
+PACED_STAGES = ("P", "L")
+MIN_LIVE = 10
+MAX_REPLACED = 4
+P_FAMILY = 0.05
+T_COUNT_BAND = (0.90, 1.10)
+PRECEDENCE = ("ABS-FAIL", "FAIL", "HOLD", "NO VERDICT", "NEEDS-MORE", "GUARD-BLIND", "TRADE", "PASS")
+
+
+class Result:
+    def __init__(self):
+        self.verdict = None
+        self.fired = []            # [(order, label)] every row of 4.4 that fires
+        self.stage_cells = {}      # (stage, cell) -> dict
+        self.abs_lines = []        # T-loss / T-count / T-complete readings
+        self.clauses = []          # GUARD-CLAUSE facts
+        self.readouts = []         # GUARD-READOUT facts
+        self.binds = []            # GUARD-BIND facts
+        self.family = {}
+        self.notes = []
+
+
+def _stage_cells(reg, stages):
+    out = []
+    for s in FAMILY_STAGES:
+        rows = stages.get(s)
+        if not rows:
+            continue
+        for cell in sorted({r["cell"] for r in rows}):
+            out.append((s, cell))
+    return out
+
+
+def _slot(r):
+    return (r["cell"], r["arm"], str(r["seed"]), str(r["rep"]))
+
+
+def _final_rows(rows):
+    """The last row of every slot (a replacement supersedes its void), in first-seen order."""
+    final = {}
+    for r in rows:
+        final[_slot(r)] = r
+    return list(final.values()), sum(1 for k in {_slot(r) for r in rows} if sum(1 for r in rows if _slot(r) == k) > 1)
+
+
+def _status(r, law):
+    """The row's effective status: a LIVE row whose law gauge did not run is a VOID-INERT row (4.1, symmetric on both arms)."""
+    if r.get("status") == "LIVE" and law and not og.ran(rw.gauge_value(r, law["token"]), law.get("ran", "present")):
+        return "VOID-INERT"
+    return r.get("status")
+
+
+def _clauses_for(stage, veto, identity):
+    base = rw.PACED_CLAUSES if stage in PACED_STAGES else rw.SCORED_CLAUSES
+    sided = "two" if identity else "one"
+    out = [(c, rw.WORSE[c], sided) for c in base]
+    if identity and not veto:
+        out.append(("coded_share", rw.WORSE["coded_share"], "two"))
+    if veto:
+        out.append(("T-loss-not-worse", 1, "one"))
+    return out
+
+
+def _ratio(base, cand, clause):
+    b = st.median([rw.clause_value(r, clause) for r in base])
+    c = st.median([rw.clause_value(r, clause) for r in cand])
+    return None if not b or c is None else c / b
+
+
+def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=None):
+    flags = flags or {}
+    owed = owed or {}
+    identity = reg["variant"] == "identity"
+    law = reg.get("law")
+    ba, ca = reg["base_arm"], reg["cand_arm"]
+    res = Result()
+    pools, cells = [], {}
+    fixes = reg.get("fixes_input")
+    over_cap = bool(flags.get("replaced_over_cap"))
+    # ---- per stage-cell: statuses, truth class, role ------------------------------------------------------------------------------------------
+    for s, cell in _stage_cells(reg, stages):
+        allrows = [r for r in stages[s] if r["cell"] == cell and r["arm"] in (ba, ca)]
+        final, n_repl = _final_rows(allrows)
+        over_cap = over_cap or n_repl > MAX_REPLACED
+        eff = {id(r): _status(r, law) for r in final}
+        inert = [r for r in final if eff[id(r)] == "VOID-INERT"]
+        twice = any(sum(1 for q in allrows if _slot(q) == _slot(r) and _status(q, law) == "VOID-INERT") > 1 for r in inert)
+        blind = bool(inert) and (len(inert) > MAX_REPLACED or twice)
+        # a BLIND stage keeps its VOID-INERT rows live for the outcome clauses (4.3); otherwise they are voids, not scored
+        lv = lambda arm: [r for r in final if r["arm"] == arm and (eff[id(r)] == "LIVE" or (blind and eff[id(r)] == "VOID-INERT"))]       # noqa: E731
+        base, cand = lv(ba), lv(ca)
+        crash_b, crash_c = rw.crashed(final, ba), rw.crashed(final, ca)
+        cls = f"{s}/{cell}"
+        truth = tc.classify(base, cand, cls, owed, fixes=(cls == fixes or (isinstance(fixes, (list, tuple)) and cls in fixes)))
+        held = truth["verdict"].startswith("HELD") or truth["verdict"] == "UNREAD-LOWCOUNT"
+        node = truth.get("node") or (truth["verdict"][5:] if truth["verdict"].startswith("HELD-") else None)
+        if truth["verdict"] == "UNREAD-LOWCOUNT":
+            node = "UNREAD-LOWCOUNT"
+        role = "veto" if held else "scored"
+        n_cand = len(cand)
+        unread_veto = held and n_cand < MIN_LIVE
+        cells[(s, cell)] = {"stage": s, "cell": cell, "base": base, "cand": cand, "live_b": len(base), "live_c": n_cand, "truth": truth, "role": role, "held_node": node if held else None,
+                            "blind": blind, "n_void_inert": len(inert), "crash": (len(crash_b), len(crash_c)), "law_reads": None, "law_p": None, "unread_veto": unread_veto,
+                            "short": (len(base) < MIN_LIVE or n_cand < MIN_LIVE) and not held}
+    res.stage_cells = cells
+    k = sum(1 for c in cells.values() if c["role"] == "scored")
+    pins = dict(reg.get("pins") or {})
+    for key, c in cells.items():          # 4.2: the class of every bound of the closure at the stage-cell, from the CAND rows' bind fractions (row["bind"][<gauge>]); no gauge -> BIND-UNREAD
+        for bound, gauge in reg.get("bounds") or []:
+            cls_ = og.bind_class([(r.get("bind") or {}).get(gauge.rstrip("=")) for r in c["cand"]]) if gauge else "BIND-UNREAD"
+            res.binds.append({"bound": bound, "stage": key[0], "cell": key[1], "class": cls_})
+            if cls_ == "PIN":
+                pins[key] = "PIN"
+    # ---- gauge witness per stage-cell -------------------------------------------------------------------------------------------------------------
+    for key, c in cells.items():
+        pinned = pins.get(key) == "PIN"
+        if law:
+            g = og.law_reads(c["base"], c["cand"], law, k, held=c["held_node"], blind=c["blind"], pinned=pinned, identity=identity)
+            c["law_reads"], c["law_p"] = g["reads"], g["p"]
+        else:
+            c["law_reads"], c["law_p"] = ("HELD-" + c["held_node"]) if c["held_node"] else "INERT", None
+    # ---- the family pools -------------------------------------------------------------------------------------------------------------------------
+    value = rw.clause_value
+    for key, c in cells.items():
+        if c["unread_veto"]:
+            continue
+        cl = _clauses_for(key[0], c["role"] == "veto", identity)
+        base = c["base"] + rw.crashed(stages[key[0]], ba, key[1])
+        cand = c["cand"] + rw.crashed(stages[key[0]], ca, key[1])
+        c["pool_clauses"] = cl
+        pools.append(st.Pool(key, base, cand, cl, value, rw.is_bad))
+    trade = list(reg.get("trade") or [])
+    fam = st.rank_minp(pools, n_perm) if pools else {"p": 1.0, "T_true": 1.0, "p_true": {}, "argmin": None, "n_perm": n_perm, "n_clauses": 0}
+    for (key, name), p in sorted(fam["p_true"].items()):
+        c = cells[key]
+        sided = next(sd for n, _, sd in c["pool_clauses"] if n == name)
+        sign = next(sg for n, sg, _ in c["pool_clauses"] if n == name)
+        res.clauses.append({"stage": key[0], "cell": key[1], "clause": name, "p": p, "sided": sided, "d80": st.d80(c["base"], name, value, sign) if name != "T-loss-not-worse" else None,
+                            "ratio": _ratio(c["base"], c["cand"], name)})
+    # ---- trade (3.4): the family minus the trade clauses reads p > 0.05 and every trade clause's CAND/BASE median is inside its band ---------------
+    tradeset = {(t[0], t[1], t[2]) for t in trade}
+    trade_ok = False
+    if trade and fam["p"] <= P_FAMILY:
+        minus = [st.Pool(p.key, p.rows[:p.nb], p.rows[p.nb:], [x for x in p.clauses if (p.key[0], p.key[1], x[0]) not in tradeset], value, rw.is_bad) for p in pools]
+        rest = st.rank_minp([p for p in minus if p.clauses], n_perm)
+        inside = all((lambda r: r is not None and r <= t[3])(_ratio(cells[(t[0], t[1])]["base"], cells[(t[0], t[1])]["cand"], t[2])) for t in trade if (t[0], t[1]) in cells)
+        trade_ok = rest["p"] > P_FAMILY and inside
+        fam["p_minus_trade"] = rest["p"]
+    arg = fam["argmin"]
+    fam["argmin_label"] = None if arg is None else f"{arg[0][0]}/{arg[0][1]}/{arg[1]}"
+    # ---- the confirmation run (3.3) ----------------------------------------------------------------------------------------------------------------
+    confirm_state = "none"
+    if fam["p"] <= P_FAMILY and not trade_ok:
+        confirm_state = "pending"
+        if confirm and "p" in confirm:
+            confirm_state = confirm["p"]
+        elif confirm and "rows" in confirm and arg:
+            confirm_state = _confirm_rows(reg, confirm["rows"], arg[0], cells, identity, law, n_perm)
+    fam["confirm"] = confirm_state
+    fam["trade"] = "none" if not trade_ok else ",".join("%s/%s/%s" % (t[0], t[1], t[2]) for t in trade)
+    fam["trade_ok"] = trade_ok
+    res.family = fam
+    # ---- absolute clauses (5) -------------------------------------------------------------------------------------------------------------------
+    abs_fail, abs_hold = [], []
+    for key, c in cells.items():
+        t = c["truth"]
+        v = t["verdict"]
+        res.abs_lines.append({"clause": "T-loss", "stage": key[0], "cell": key[1], "base": t["base"], "cand": t["cand"], "band": tc.BAND, "verdict": v, "n_out_cand": t["n_out_cand"]})
+        if v == "ABS-FAIL":
+            seen = ((confirm or {}).get("abs") or {}).get(f"{key[0]}/{key[1]}")
+            if t["n_out_cand"] >= 2 or seen is True:
+                abs_fail.append(f"T-loss {key[0]}/{key[1]}")
+            elif seen is False:
+                res.notes.append(f"T-loss {key[0]}/{key[1]}: one CAND row out of band, not seen again in the confirmation run: reported, clears")
+            else:
+                abs_hold.append(f"T-loss {key[0]}/{key[1]}")
+        if key[0] in ("R", "M", "E"):          # T-complete: every CAND row completes wherever every BASE row does
+            bd = [r for r in stages[key[0]] if r["cell"] == key[1] and r["arm"] == ba]
+            cd = [r for r in stages[key[0]] if r["cell"] == key[1] and r["arm"] == ca and r.get("status") in ("LIVE", "VOID-RC", "NO_DATA")]
+            if bd and not any(rw.is_bad(r) for r in bd) and any(rw.is_bad(r) for r in cd):
+                res.abs_lines.append({"clause": "T-complete", "stage": key[0], "cell": key[1], "base": None, "cand": None, "band": None, "verdict": "ABS-FAIL"})
+                abs_fail.append(f"T-complete {key[0]}/{key[1]}")
+        if fixes == "T-count" and key[0] in ("A", "M", "R", "P") and key[1].startswith("c2"):
+            tcv = [r.get("tcount_ratio") for r in c["cand"]]
+            tcb = [r.get("tcount_ratio") for r in c["base"]]
+            have = [x for x in tcv if x is not None]
+            bad = any(not T_COUNT_BAND[0] <= x <= T_COUNT_BAND[1] for x in have) or not have
+            res.abs_lines.append({"clause": "T-count", "stage": key[0], "cell": key[1], "base": (min([x for x in tcb if x is not None] or [None]), max([x for x in tcb if x is not None] or [None])),
+                                  "cand": (min(have), max(have)) if have else None, "band": T_COUNT_BAND, "verdict": "ABS-FAIL" if bad else "IN-BAND"})
+            if bad:
+                abs_fail.append(f"T-count {key[0]}/{key[1]}")
+    if fam["p"] <= P_FAMILY and not trade_ok and arg and arg[1] == "T-loss-not-worse" and _confirmed(confirm_state):
+        abs_fail.append(f"family argmin T-loss-not-worse {fam['argmin_label']}")
+    # ---- decision readouts (3.2): coded share and in-order delay, two-sided exact at 0.05 / k over the scored pools ----------------------------------
+    unpredicted = []
+    for key, c in cells.items():
+        if c["role"] != "scored" or c["short"] and not (c["base"] and c["cand"]):
+            continue
+        pred = (reg.get("readouts") or {}).get(key) or (reg.get("readouts") or {}).get(f"{key[0]}/{key[1]}") or {}
+        for name, clause in (("coded_share", "coded_share"), ("inorder_delay", "inorder_delay_mean")):
+            bv = [value(r, clause) for r in c["base"]]
+            cv = [value(r, clause) for r in c["cand"]]
+            bv, cv = [x for x in bv if x is not None], [x for x in cv if x is not None]
+            if not bv or not cv:
+                continue
+            p2 = st.exact_rank_sum_p(bv, cv, two_sided=True)
+            mb, mc = st.median(bv), st.median(cv)
+            moved = p2 <= P_FAMILY / max(k, 1)
+            direction = "none" if not moved else ("up" if mc > mb else "down")
+            want = pred.get(name, "none")
+            verdict = "ok" if identity or not moved or direction == want else "HOLD-UNPREDICTED"
+            if verdict != "ok":
+                unpredicted.append(f"{name} {key[0]}/{key[1]}")
+            res.readouts.append({"name": name, "stage": key[0], "cell": key[1], "p2": p2, "predicted": want, "moved": direction, "verdict": verdict})
+    # ---- identity: a moved gauge is NOT-IDENTICAL; law variant: ACTS count and the held-cell move ---------------------------------------------------
+    gauge_moved = [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if identity and law and c["law_p"] is not None and c["law_p"] <= og.P_ACTS / max(k, 1)]
+    acts = [k_ for k_, c in cells.items() if c["law_reads"] == "ACTS" and c["role"] == "scored"]
+    held_moved = False
+    if law and not identity:
+        for key, c in cells.items():
+            if c["held_node"] and c["base"] and c["cand"]:
+                g = og.law_reads(c["base"], c["cand"], law, k)
+                held_moved = held_moved or (g["p"] is not None and g["p"] <= og.P_ACTS / max(k, 1))
+                c["held_p"] = g["p"]
+    short = [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if c["short"]]
+    # ---- the precedence table (4.4) -------------------------------------------------------------------------------------------------------------
+    fired = []
+    if abs_fail:
+        fired.append((1, "ABS-FAIL", "; ".join(abs_fail)))
+    fam_fail = fam["p"] <= P_FAMILY and not trade_ok and _confirmed(confirm_state)
+    fail_name = "NOT-IDENTICAL" if identity else "FAIL"
+    if fam_fail or flags.get("c_fail") or gauge_moved:
+        fired.append((2, fail_name, "family p=%.4f argmin %s confirm=%s" % (fam["p"], fam["argmin_label"], confirm_state) if fam_fail else ("C fails at a preset" if flags.get("c_fail") else "gauge moved " + ",".join(gauge_moved))))
+    holds = []
+    if fam["p"] <= P_FAMILY and not trade_ok and confirm_state == "pending":
+        holds.append("HOLD-CONFIRM")
+    if abs_hold:
+        holds.append("HOLD-CONFIRM")
+    if unpredicted and not identity:
+        holds.append("HOLD-UNPREDICTED")
+    if flags.get("r2_hold"):
+        holds.append("HOLD-R2")
+    holds += list(flags.get("holds") or [])
+    if holds:
+        fired.append((3, sorted(set(holds))[0] if len(set(holds)) == 1 else "+".join(sorted(set(holds))), "; ".join(sorted(set(holds)))))
+    if flags.get("aborted"):
+        fired.append((4, "UNSCOREABLE", "abort token " + str(flags["aborted"])))
+    elif over_cap:
+        fired.append((4, "NO VERDICT", "replacement cap exceeded"))
+    elif flags.get("cut"):
+        fired.append((4, "TRUNCATED", "a stage was cut"))
+    elif short:
+        fired.append((4, "UNSCOREABLE", "fewer than %d live rows per arm in scored pool(s) %s" % (MIN_LIVE, ",".join(short))))
+    if law and not identity and not acts:
+        if held_moved:
+            nodes = sorted({c["held_node"] for c in cells.values() if c["held_node"]})
+            fired.append((5, "NEEDS-MORE-" + (nodes[0] if nodes else "?"), "the law gauge moved only at a held cell"))
+        else:
+            fired.append((6, "GUARD-BLIND", "no ACTS stage-cell"))
+    if trade_ok:
+        fired.append((7, "TRADE", "family minus trade p=%.4f; trade " % fam.get("p_minus_trade", 1.0) + fam["trade"]))
+    if not fired:
+        cleared = fam["p"] <= P_FAMILY and _confirmed(confirm_state) is False
+        fired.append((8, "IDENTICAL" if identity else ("PASS-AFTER-CONFIRMATION" if cleared else "PASS"), ""))
+    fired.sort(key=lambda x: x[0])
+    res.fired = [(o, lab) for o, lab, _ in fired]
+    res.fired_detail = fired
+    res.verdict = fired[0][1]
+    res.acts = acts
+    res.k = k
+    res.over_cap = over_cap
+    return res
+
+
+def _confirmed(state):
+    """True when the confirmation run reproduces the family p <= 0.05; False when it clears; None while pending (or none)."""
+    if state in ("none", "pending"):
+        return None
+    return state <= P_FAMILY
+
+
+def _confirm_rows(reg, conf_rows, key, cells, identity, law, n_perm):
+    """The argmin pool alone, re-scored on a fresh run (12 + 12, seeds 43 and 8) with the same statistic; -> its p."""
+    rows = [r for r in conf_rows.get(key[0], []) if r["cell"] == key[1]]
+    ba, ca = reg["base_arm"], reg["cand_arm"]
+    base, cand = rw.live(rows, ba), rw.live(rows, ca)
+    p = st.Pool(key, base + rw.crashed(rows, ba), cand + rw.crashed(rows, ca), cells[key]["pool_clauses"], rw.clause_value, rw.is_bad)
+    return st.rank_minp([p], n_perm)["p"]

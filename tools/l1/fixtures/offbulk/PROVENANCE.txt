@@ -1,0 +1,7 @@
+sa.rows 48 rows arms=S1,S2 from docs/l1-raw/vmb1/sa/ld.log blob=1791efcf7f9aa1b8e7581d5d2a96b29c76a73464
+hoff_a.rows 24 rows arms=B,Z from docs/l1-raw/hoff69/69b/a/ld.log blob=876257556cc6319d747fe4498884eb15e9f10a5a
+hoff_rt.rows 24 rows arms=B,Z from docs/l1-raw/hoff69/69b/rt/ld.log blob=061cdf808dae6c0e7555f61cf61c580387ddb965
+hoff_l.rows 12 rows arms=B,G from docs/l1-raw/hoff69/69b/l/ld.log blob=60d88e9870a2470e4fc84ad7ac021c078dd56f89
+hoff_p.rows 12 rows arms=B,G from docs/l1-raw/hoff69/69b/p/ld.log blob=043fdc0d0965baba4d11de78fef5540172b03678
+ledger_e15.yaml from docs/derivations/law-ledger.yaml (id, name, loc, clamp, depends_on of E15,K04,K05,K06,K07,K08,G01,E01,E02,K01,K11,C01) blob=2b895964f3f4cb9005582c768fcfb95d51e044f5
+source rev: a912f1f0f858e2aafccf08aaabc479b94d913ea2

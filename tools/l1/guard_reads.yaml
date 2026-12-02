@@ -1,0 +1,7 @@
+# The `reads:` sets of the law ledger rows the off-Bulk guard's stage rule reads (guard-offbulk.md section 2.2): what each row's decision depends on, including through a min / max at its call
+# site. A subset of: delta, rho, eviction, low-rate-accounting, multipath, tunnel. A side file, not a ledger field: the form calls the ledger field "proposed" and gate 12 has not added it.
+# Entries below are the ones the form's own dry run derives (section 9.2, E15); gate 1's reviewer re-derives every set of a closure, and a row missing here drops its stages silently.
+# Format: one `<ledger id>: [reads, ...]` per line.
+K04: [delta]          # the repair cap flat_rate = window_rate.min(spare) (net/emit_source.rs:633) takes the delta-reading rate law
+K05: [multipath]      # placement is a multi-path law
+G01: [rho]            # the placement split is a live rho switch (window_reliable)
