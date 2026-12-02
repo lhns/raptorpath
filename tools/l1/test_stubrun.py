@@ -3786,7 +3786,7 @@ def fake_run69r(root, bad_sha=False, with_amendment=True, defect="", amend_bad_s
             fh.write("%s  /dev/shm/ld/bin-%s/raptorpath  seat=%s commit=%s\n" % ("0" * 64 if (bad_sha and seat == "CAND") else sha69(seat, defect), seat, seat, COMMIT69[seat]))
     for st_ in ("g1", "g2", "k", "a", "rt", "l", "p"):
         os.makedirs(os.path.join(d, st_), exist_ok=True)
-        if not (nopass and st_ == "g1"):
+        if not (nopass and st_ == nopass):      # nopass = the stage whose REHEARSAL-PASS is missing (a stage of the launched session)
             open(os.path.join(d, st_, "REHEARSAL-PASS"), "w").close()
     if rehearsal_failed:
         open(os.path.join(d, "FAILED-ALL"), "w").close()
@@ -3825,7 +3825,7 @@ def case69(plan, path):
             for s_ in seats_:
                 extra["LD_BIN_PREBUILT_" + s_] = px(os.path.join(sb["logs"], "prebuilt-" + s_))
                 extra["LD_BIN_SHA_" + s_] = sha69(s_, path)
-            extra["LD_RUN69R"] = px(fake_run69r(root, bad_sha=(path == "rehearsal-sha-mismatch"), with_amendment=(path != "rehearsal-missing"), defect=path, amend_bad_sha=(path == "rehearsal-amend-mismatch"), bad_commit=(path == "rehearsal-commit-prefix"), nopass=(path == "rehearsal-nopass"), rehearsal_failed=(path == "rehearsal-failed")))
+            extra["LD_RUN69R"] = px(fake_run69r(root, bad_sha=(path == "rehearsal-sha-mismatch"), with_amendment=(path != "rehearsal-missing"), defect=path, amend_bad_sha=(path == "rehearsal-amend-mismatch"), bad_commit=(path == "rehearsal-commit-prefix"), nopass=(("g1" if plan == "69a" else "k") if path == "rehearsal-nopass" else None), rehearsal_failed=(path == "rehearsal-failed")))
             extra["LD_HARD"] = str(int(time.time()) + (6 * 3600 if path == "hard-far" else (10700 if plan == "69a" else 14300)))      # the registered offset (69a +3 h, 69b +4 h) less a little; hard-far is 6 h
             if plan == "69b":
                 extra["LD_RUN69A"] = px(fake_run69a(root, complete=(path != "order-incomplete"), bad_sha=(path == "order-sha-mismatch")))
