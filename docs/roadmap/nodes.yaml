@@ -11343,7 +11343,7 @@ nodes:
   title: Ledger and rule claims checked
   track: infra
   kind: instrument
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -11352,12 +11352,12 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: no-cargo
-  start: ''
+  start: 2026-12-02
   end: ''
   folded: []
   overview: false
   plain: 'A check on every push that what the formula list and the project rules claim is true of the code: each named function and test exists, each named check really runs, and each item marked as owed points at open work.'
-  notes: 'Plan gate 3a and 3b. Done when the tools job runs docs/derivations/law-ledger/render.py --check, tools/roadmap/ledger_cover.py, tools/ci/ledger_check.py (every loc is file::fn and resolves; every test a row names exists in a .rs file on main, or the row says branch: and is listed as unmerged; every gauge: yes names a token found in the source; a verdict names the battery and binary it was read on) and tools/ci/claims_check.py (each CLAUDE.md enforcement bullet names path::test and the workflow that runs it; each owed item carries a node id and fails when that node is done). Red fixtures in tools/ci/test_ci_tools.py from live cases: ledger G02 cites sack_release_step_is_bounded and no .rs file has it; K10 cites a test that exists only on BBR branches; C13''s loc at main 0c33af95 (line 1213, the function at 1289); CLAUDE.md''s bounding test for find_t_cut; CLAUDE.md''s ''owed'' rho deny test, which has landed. Needs the owner: the CLAUDE.md bullet format. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
+  notes: 'Plan gate 3a and 3b. Done when the tools job runs docs/derivations/law-ledger/render.py --check, tools/roadmap/ledger_cover.py, tools/ci/ledger_check.py (every loc is file::fn and resolves; every test a row names exists in a .rs file on main, or the row says branch: and is listed as unmerged; every gauge: yes names a token found in the source; a verdict names the battery and binary it was read on) and tools/ci/claims_check.py (each CLAUDE.md enforcement bullet names path::test and the workflow that runs it; each owed item carries a node id and fails when that node is done). Red fixtures in tools/ci/test_ci_tools.py from live cases: ledger G02 cites sack_release_step_is_bounded and no .rs file has it; K10 cites a test that exists only on BBR branches; C13''s loc at main 0c33af95 (line 1213, the function at 1289); CLAUDE.md''s bounding test for find_t_cut; CLAUDE.md''s ''owed'' rho deny test, which has landed. Needs the owner: the CLAUDE.md bullet format. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) 2026-12-02: 2026-12-02 first part on main (tools/ci/ledger_check.py in the CI tools job, with render.py --check and ledger_cover.py): cited tests must exist, loc files and functions must exist (stale lines warn), CLAUDE.md enforcement and owed claims checked; red first with 30 failures, now on tools/ci/ledger_claims_burndown.txt due 2026-12-16 (CI fails after that unless the corrections land). Still owed: gauge-token checks, the verdict-names-battery-and-binary check, and the workflow-runs-the-test check for CLAUDE.md bullets.'
 - id: infra-gate-residue-reader
   title: Leftover lists get owners
   track: infra

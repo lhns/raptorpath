@@ -522,7 +522,7 @@ flowchart TB
 | Make the compiler report dead code | ⛔ blocked | Make most of the engine's items crate-private so the compiler reports dead code. |
 | Remove 24 dead functions | ○ next | Delete code the audit found dead (22 functions, 2 parameters) and the tests that only test those dead copies. |
 | Deterministic simulation of the engine | ▶ in progress | Run both ends of a transfer in one process on a virtual clock, so a stall or timeout test replays exactly and runs in a fraction of a second. |
-| Ledger and rule claims checked | ○ next | A check on every push that what the formula list and the project rules claim is true of the code: each named function and test exists, each named check really runs, and each item marked as owed points at open work. |
+| Ledger and rule claims checked | ▶ in progress | A check on every push that what the formula list and the project rules claim is true of the code: each named function and test exists, each named check really runs, and each item marked as owed points at open work. |
 | Leftover lists get owners | ○ next | Every list of known failures that a check tolerates (surviving mutants, pinned formulas, quarantined and ignored tests) needs a class, an open work item and a date on each line, and a nightly job left red for two nights fails the build. |
 | Push-range merge rule for law fixes | ⛔ blocked | A CI check over each pushed range: a commit that changes an engine law must name the defect it fixes, have shown that defect red first, and name a stored guard result with an off-Bulk stage; a change touching a law's code without that must say why no law changes. |
 | Red tests proven red | ○ next | A test may be called failing-on-today's-code only when CI has run it and seen it fail with the message it names; a failure for any other reason, or a test the scanner cannot classify, fails the build. |
@@ -602,7 +602,6 @@ flowchart TB
 - `meas-gate-review-repro`: Reviews that recompute a number
 - `meas-gate-archive-manifest`: Every stored log set is read
 - `meas-gate-truth-ratios`: Estimates checked against wire truth
-- `infra-gate-ledger-claims`: Ledger and rule claims checked
 - `infra-gate-residue-reader`: Leftover lists get owners
 - `infra-gate-defect-test-scanner`: Red tests proven red
 - `infra-gate-mutants-classed`: Every surviving mutant classed
@@ -631,6 +630,7 @@ flowchart TB
 - `model-fix-clocks`: Honest clocks for every law
 - `model-ledger-derivation-wave`: Derive every open ledger law
 - `model-viz-three-knobs`: The interactive simulator on the three-knob model
+- `infra-gate-ledger-claims`: Ledger and rule claims checked
 
 **none**
 
@@ -1336,7 +1336,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 78 nodes (56 done, 2 in progress, 14 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 43 nodes (22 done, 9 in progress, 7 next, 5 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 43 nodes (22 done, 10 in progress, 6 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed
