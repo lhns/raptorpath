@@ -4968,10 +4968,17 @@ passed. Each symbol's provenance:
   own rule (`while bytes > capacity: pop the front`); each popped data entry
   is logged as dropped, with its sequence. A rejected hand-off, and a
   datagram the producer staged that never reached the owner, are logged the
-  same way. The replay can log one transmitted datagram as dropped when the
-  connection driver transmits between the read and the hand-off; that is
-  detected as a mirror underflow when the transmitted count is next retired
-  (gauge `ldr`).
+  same way. quinn's state is read before the hand-off and the eviction
+  replayed only after quinn accepted it (quinn returns its errors before
+  its eviction loop). The connection driver is a separate task and can
+  transmit between the read and the hand-off; the replay then logs a
+  transmitted datagram as dropped, and the next real eviction (which the
+  now-short mirror does not see) cancels it in the count, shifting the
+  logged sequences by one. So the count is exact up to `ldr` and the tags
+  may shift by a few sequences per race. `ldr` is the net over-count found
+  at a drain: when quinn's queue reads empty, the evictions logged so far
+  must equal the datagrams quinn accepted minus those it transmitted, and
+  the mirror is reset there.
 - `L`: by the identity, given that every sequence at or below the highest
   seen was received, lost on the wire or dropped before it.
 
@@ -4989,11 +4996,15 @@ late-arrival credit:
 the highest seen `h` once, so `cum_E ≤ h + 1`), and a dropped sequence never
 arrives, so a released drop is a charged gap of this or an earlier delta:
 each acknowledgement's fed loss is the wire loss of its delta, not only on
-the cumulative. Summed, Σ fed loss = L + D_late + c_m − H, where H is the
-reorder credit held, D_late ≤ the tracker's start-up offset (the first
-datagram is counted as `received`, not `path_seq + 1`), and `c_m` grows
-only when a released drop meets no missing slot (reorder at a drop, or a
-false drop from the replay's race). The clamp `m ≤ e − r` keeps the fed loss
+the cumulative. Summed, Σ fed loss = L + D_late + c_m + H, where H is the
+reorder credit held (the credited pair sums to Σ(E − R) + H, Section 2.6's
+credit law), D_late ≤ the tracker's start-up offset (the first datagram is
+counted as `received`, not `path_seq + 1`), and `c_m` grows only when a
+released drop meets no missing slot (reorder at a drop, a false drop from
+the replay's race, or the exception below). **Exception:** a sequence below
+the first one the tracker sees is never charged, yet a drop of it is
+released once `cum_E` exceeds it and is matched against a later real loss;
+bounded by the drops below the first sequence seen (start-up only). The clamp `m ≤ e − r` keeps the fed loss
 non-negative; its bind fraction is the gauge `ldm`. No δ, ρ or hint enters;
 an empty log feeds the shipped pair bit for bit. Not applied: the per-batch
 `Ack` arm (a lost `Ack` loses its charge, so there is no frontier to
