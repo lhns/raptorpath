@@ -533,6 +533,8 @@ pub(crate) struct Rev {
     /// Drain is not held for its drained round: R-hat's first round is the
     /// first ProbeBw round after Drain's exit (diagnostic).
     pub ub_open: bool,
+    /// Round 4 (bbrrs-upper-loop-r4-registration.md): ub_rep without A, W = b-hat R-hat.
+    pub ub_noa: bool,
 }
 
 #[cfg(test)]
@@ -567,6 +569,10 @@ impl Rev {
             "ub_mirror" => {
                 r.ub_rep = true;
                 r.ub_mirror = true;
+            }
+            "ub_noa" => {
+                r.ub_rep = true;
+                r.ub_noa = true;
             }
             "ub_rep_open" => {
                 r.ub_rep = true;
@@ -1237,7 +1243,7 @@ impl BbrRs {
                 self.rs.ev_bind_n += 1;
             }
             if bw > 0 {
-                target = term + a;
+                target = if rev.ub_noa { term } else { term + a };
             }
         }
         if rev.fill_evidence || rev.fill_evidence_pk {

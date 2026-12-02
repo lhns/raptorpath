@@ -2593,8 +2593,18 @@ fn co_run(c: CoJob, secs: u64) -> String {
     }
     let last = r.samples.last().map(|s| s.ev).unwrap_or_default();
     let bind = if last.bind_d == 0 { f64::NAN } else { last.bind_n as f64 / last.bind_d as f64 };
+    // Round 4 gauges over ProbeBw samples at t >= 2 s: A / b-hat (ms), A / (b-hat R-hat), b-hat / payload link rate.
+    let pb: Vec<(f64, f64, f64)> = r
+        .samples
+        .iter()
+        .filter(|s| s.t >= from)
+        .filter_map(|s| s.qcc.filter(|q| q.mode == 'B' && q.bw > 0).map(|q| (s.ev.a_bytes as f64, q.bw as f64, s.ev.ub_r_us as f64 * 1e-6)))
+        .collect();
+    let aob = gp_med(&mut pb.iter().map(|x| x.0 / x.1 * 1e3).collect());
+    let ar = gp_med(&mut pb.iter().filter(|x| x.2 > 0.0).map(|x| x.0 / (x.1 * x.2)).collect());
+    let bl = gp_med(&mut pb.iter().map(|x| x.1 / (rate * f)).collect());
     format!(
-        "CO d={} j={} rate={} loss={} v={} k={} seed={} f={:.5} W0={} gp={:.3} owd={:.3} w={:.0} mh={:.3} pr={} bind={:.4} ub={} epw={} ep={}",
+        "CO d={} j={} rate={} loss={} v={} k={} seed={} f={:.5} W0={} gp={:.3} owd={:.3} w={:.0} mh={:.3} pr={} bind={:.4} aob={:.3} ar={:.4} bl={:.4} ub={} epw={} ep={}",
         c.d_us as f64 / 1e3,
         c.j_us as f64 / 1e3,
         c.rate_mbit,
@@ -2615,6 +2625,9 @@ fn co_run(c: CoJob, secs: u64) -> String {
         gp_med(&mut mh),
         nr,
         bind,
+        aob,
+        ar,
+        bl,
         if ub.is_empty() { "-".to_string() } else { ub },
         if epw.is_empty() { "-".to_string() } else { epw },
         eps
@@ -2664,6 +2677,62 @@ fn c2_control_oracle() {
     }
     // Seed-major order (const_w seeds past 16 last), so a stopped run holds whole seeds.
     jobs.sort_by_key(|j| (matches!(j.var, CoVar::ConstW(_)) && j.seed > 16, j.seed));
+    println!("CO jobs={} threads={} payload_factor={:.5}", jobs.len(), env_u64("BBRGP_THREADS", 8), co_payload_factor());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(c) = jobs.get(i) else { break };
+                println!("{}", co_run(*c, secs));
+            });
+        }
+    });
+    println!("CO wall={:.0}s", t0.elapsed().as_secs_f64());
+}
+
+// -- round 4 (registration: docs/derivations/bbrrs-upper-loop-r4-registration.md) --
+//
+// `BBRGP_THREADS=18 cargo test --release -p raptorpath --lib transport::cc_sim::c2_round4 -- --ignored --nocapture`.
+// Seeds BBRGP_SEED0 (33) .. +BBRGP_SEEDS (32). Cells: d 5 ms j {0, 0.5, 1, 2, 3, 4}; d 20 ms j {0, 2, 4, 8, 12};
+// 20 and 100 Mbit/s; plus c1-type d 1 ms j 0 at 1 Gbit/s; GE loss off and on. Variants: default, ub_rep,
+// ub_mirror, ub_noa, const_w k {1.0, 1.1, 1.25, 1.5, 2.0}. BBRGP_ONLY_C1=1 runs the c1 cells only, =0 skips them.
+#[test]
+#[ignore = "experiment: round 4, prints CO lines"]
+fn c2_round4() {
+    let t0 = Instant::now();
+    let secs = env_u64("BBRGP_DUR", 32);
+    let seeds = env_u64("BBRGP_SEEDS", 32);
+    let seed0 = env_u64("BBRGP_SEED0", 33);
+    let only_c1 = env_u64("BBRGP_ONLY_C1", 2);
+    let mut cells: Vec<(u64, u64, u64)> = Vec::new();
+    for (d_us, js) in [(5000u64, &[0u64, 500, 1000, 2000, 3000, 4000][..]), (20000, &[0, 2000, 4000, 8000, 12000][..])] {
+        for &j_us in js {
+            for rate in [20, 100] {
+                cells.push((d_us, j_us, rate));
+            }
+        }
+    }
+    let c1 = (1000u64, 0u64, 1000u64);
+    match only_c1 {
+        1 => cells = vec![c1],
+        0 => {}
+        _ => cells.insert(0, c1),
+    }
+    let mut vars: Vec<CoVar> = vec![CoVar::Default, CoVar::Rev("ub_rep"), CoVar::Rev("ub_mirror"), CoVar::Rev("ub_noa")];
+    vars.extend([1.0, 1.1, 1.25, 1.5, 2.0].map(CoVar::ConstW));
+    let mut jobs = Vec::new();
+    for &(d_us, j_us, rate_mbit) in &cells {
+        for loss in [false, true] {
+            for &var in &vars {
+                for seed in seed0..seed0 + seeds {
+                    jobs.push(CoJob { d_us, j_us, rate_mbit, loss, var, seed });
+                }
+            }
+        }
+    }
+    // the 1 Gbit/s jobs (about 10x longer) first, then seed-major
+    jobs.sort_by_key(|j| (j.rate_mbit != 1000, j.seed));
     println!("CO jobs={} threads={} payload_factor={:.5}", jobs.len(), env_u64("BBRGP_THREADS", 8), co_payload_factor());
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
