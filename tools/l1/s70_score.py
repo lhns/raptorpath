@@ -34,17 +34,17 @@ STORED = {"P2048 D": (3.7, 4.9), "P1024 D": (0.75, 1.0), "P1024/P2048 goodput": 
 CONTROL_F_RT, CONTROL_F_REL = 2383.0, 0.15
 # ── stage C clause constants ──
 C_REF_N, C_BIND_NS, C_REPORT_ONLY = 512, (64, 96, 128), (160,)
-C_REF_Q, C_REF_PIN_MAX = (0.95, 1.10), 0.5
-C_BIND_PIN_MIN = 0.9
+C_REF_Q = (0.95, 1.10)
+C_BIND_GP_MAX = 0.90      # a test arm binds iff its LATE goodput is <= 0.90 x the reference arm's (the store throttles delivery); the pin share does not separate at c2 (§27 rows: 0.50-0.79 at every n)
 C_HONEST_Q, C_CIRC_Q64_MAX, C_CIRC_RATIO = (0.90, 1.10), 0.90, (0.90, 1.10)
 C_MIN_BINDING = 2
 C_PREDICTED = {64: (0.35, 0.53), 96: (0.53, 0.79), 128: (0.70, 1.06)}
 
 A_FIELDS = ("D", "Csrc", "F_rt", "room_rt", "kappa", "pin_src", "sack_atcap", "sp_p50", "r_src", "p_loss", "gp", "cpu_cli", "cpu_srv", "sumcap_pin",
             "rtp_min0", "rtp_min1", "rtp_med0", "rtp_med1", "reseed_t0", "reseed_t1", "t_src", "completion", "gp_src", "drain_s", "legdrop", "scw_max0", "scw_max1")
-C_FIELDS = ("gp", "pin_src", "cpu_cli", "cpu_srv", "scw_max0")
+C_FIELDS = ("gp", "gp_late", "pin_src", "cpu_cli", "cpu_srv", "scw_max0")
 QCC_FIELDS = ("Q", "qal_stamps", "qal_bubbles", "qal_rej")
-ALL_FIELDS = A_FIELDS + QCC_FIELDS + ("pin_src_by",)
+ALL_FIELDS = A_FIELDS + QCC_FIELDS + ("gp_late", "pin_src_by")
 
 
 def _waits():
@@ -70,6 +70,7 @@ _SUMCAP_PIN = re.compile(r"^\[SUMCAP\].*? pin=([\d.]+)")
 _QCC_T = re.compile(r"^\[QCC\] t=([\d.]+)s")
 _QBW = re.compile(r"\bp(\d):qm=\w+ qrt_us=\d+ qsr_us=\d+ qbw=(\d+)")
 _QAL = re.compile(r"\bqal=(\d+)/(\d+)/(\d+)")
+_GOOD = re.compile(r"\[DIAG\] t=([\d.]+)s .*? good=([\d.]+)Mbit")
 _MBPS = re.compile(r'"mean_mbps":\s*([\d.]+)')
 
 
@@ -127,6 +128,8 @@ def row_metrics(cli, srv, drv, nbytes=None, cell="c8-100", arm=None, mbps=None, 
     for i in (0, 1):
         v = [d["legs"][i]["scw"] for d in late if i in d["legs"] and d["legs"][i]["scw"] is not None]
         out[f"scw_max{i}"] = (sum(1 for x in v if x == MAX_CWND) / len(v)) if v else None
+    gl = [float(m.group(2)) for ln in cli for m in [_GOOD.match(ln)] if m and float(m.group(1)) >= 5.0]
+    out["gp_late"] = med(gl)      # LATE goodput: the [DIAG] good= median over t >= 5 s, the same window as Q
     qs = qcc_series(cli)
     q0 = [b[0] for t, b, _ in qs if t >= 5.0 and 0 in b]
     out["Q"] = med(q0) / LINK_BPS if q0 else None
@@ -317,7 +320,9 @@ def score_c(rows):
     out = []
     lines, qt = arm_table(rows, arms, "Q", "Q = median client [QCC] p0 qbw (t >= 5 s) / 12.5e6 B/s", 3)
     out += lines
-    lines, gt = arm_table(rows, arms, "gp", "goodput (Mbit/s)", 1)
+    lines, _ = arm_table(rows, arms, "gp", "goodput, whole row (Mbit/s, reported)", 1)
+    out += lines
+    lines, gt = arm_table(rows, arms, "gp_late", "LATE goodput g: [DIAG] good= median, t >= 5 s (Mbit/s)", 1)
     out += lines
     lines, pt = arm_table(rows, arms, "pin_src", "BIND pin_src (share of client [DIAG] ticks t >= 2 s with win numerator >= denominator)", 3)
     out += lines
@@ -338,24 +343,25 @@ def score_c(rows):
     k = q[ref] / (g[ref] / 100) if q[ref] is not None and g[ref] else None
 
     def qk(r):
-        gg = r["t70"].get("gp")
+        gg = r["t70"].get("gp_late")
         return r["t70"]["Q"] / (k * gg / 100) if k and gg and r["t70"].get("Q") is not None else None
-    lines, rt = arm_table(rows, arms, qk, "Q / (k * goodput / 100), k = Q(512) / (goodput(512) / 100)", 3)
+    lines, rt = arm_table(rows, arms, qk, "Q / (k * g / 100), k = Q(512) / (g(512) / 100), g = LATE goodput", 3)
     out += lines
     r_ = {a: ok_med(rt, a) for a in arms}
     out.append("CLAUSES70C (arm medians over scored rows; an arm under %d scored rows is UNSCORED)" % MIN_ROWS)
-    ref_ok = q[ref] is not None and inband(q[ref], C_REF_Q) and pn[ref] is not None and pn[ref] < C_REF_PIN_MAX
-    out.append(f"  REF {ref}: median Q={f(q[ref])} in {C_REF_Q}, median pin_src={f(pn[ref])} < {C_REF_PIN_MAX}: {'PASS' if ref_ok else ('UNSCORED' if q[ref] is None or pn[ref] is None else 'FAIL')}; k={f(k)}")
+    ref_ok = q[ref] is not None and inband(q[ref], C_REF_Q) and g[ref] is not None
+    out.append(f"  REF {ref}: median Q={f(q[ref])} in {C_REF_Q}, g={f(g[ref], 1)} (pin_src {f(pn[ref])}, reported): {'PASS' if ref_ok else ('UNSCORED' if q[ref] is None or g[ref] is None else 'FAIL')}; k={f(k)}")
     binding = []
     for n in C_BIND_NS:
         a = "BRS%d" % n
-        if pn[a] is None:
+        rel = g[a] / g[ref] if g[a] is not None and g[ref] else None
+        if g[a] is None or q[a] is None:
             out.append(f"  {a}: UNSCORED")
-        elif pn[a] >= C_BIND_PIN_MIN:
+        elif rel is not None and rel <= C_BIND_GP_MAX:
             binding.append(a)
-            out.append(f"  {a}: binding (pin_src {f(pn[a])}) Q={f(q[a])} Q/(k*g)={f(r_[a])} predicted Q {C_PREDICTED[n]}")
+            out.append(f"  {a}: binding (g/g(512) {f(rel)}; pin_src {f(pn[a])}) Q={f(q[a])} Q/(k*g)={f(r_[a])} predicted Q {C_PREDICTED[n]}")
         else:
-            out.append(f"  {a}: NOT-BINDING (pin_src {f(pn[a])} < {C_BIND_PIN_MIN}), excluded")
+            out.append(f"  {a}: NOT-BINDING (g/g(512) {f(rel)} > {C_BIND_GP_MAX}), excluded")
     for n in C_REPORT_ONLY:
         a = "BRS%d" % n
         out.append(f"  {a}: reported only: Q={f(q[a])} pin_src={f(pn[a])} goodput={f(g[a], 1)}")
@@ -367,7 +373,7 @@ def score_c(rows):
     out.append(f"  CIRCULAR (Q(64) < {C_CIRC_Q64_MAX} and Q/(k*g) in {C_CIRC_RATIO} at every binding arm): {'YES' if circ else 'NO'}")
     out.append(f"  FIX-WITNESS qal bubbles = 0 on every binding row: {'YES' if no_bub else 'NO'} ({len(bub)} rows)")
     out.append("  PREDICTED CIRCULAR, Q(64) 0.35-0.53, Q(96) 0.53-0.79, Q(128) 0.70-1.06")
-    if q[ref] is None or pn[ref] is None:
+    if q[ref] is None or g[ref] is None:
         label = "UNSCOREABLE"
     elif not ref_ok:
         label = "CONTROL-MOVED"

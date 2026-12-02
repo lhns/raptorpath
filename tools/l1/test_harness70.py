@@ -189,7 +189,7 @@ def stageC(qs, pins=None, bub=3, gps=None, **ov):
     gps = gps or {}
     rows = []
     for n, q in qs.items():
-        rows += mk("BRS%d" % n, Q=q, pin_src=pins.get(n, 0.97 if n != 512 else 0.1), gp=gps.get(n, 100.0 * q / 1.05), qal_stamps=10, qal_bubbles=bub, qal_rej=1, **ov)
+        rows += mk("BRS%d" % n, Q=q, pin_src=pins.get(n, 0.97 if n != 512 else 0.1), gp=gps.get(n, 100.0 * q / 1.05), gp_late=gps.get(n, 100.0 * q / 1.05), qal_stamps=10, qal_bubbles=bub, qal_rej=1, **ov)
     return rows
 
 
@@ -198,10 +198,10 @@ labC = lambda rows: sc.score_c(rows)[1]  # noqa: E731
 check("LABEL70C CIRCULAR on the registered prediction (Q tracks k * goodput at every binding arm, Q(64) < 0.9)", labC(stageC(CIRC)) == "CIRCULAR", labC(stageC(CIRC)))
 check("LABEL70C HONEST when median Q is 0.90-1.10 at every binding arm", labC(stageC({64: 1.0, 96: 1.02, 128: 1.03, 160: 1.0, 512: 1.05}, gps={64: 40.0, 96: 60.0, 128: 80.0, 160: 90.0, 512: 100.0})) == "HONEST")
 check("LABEL70C NEITHER (Q(64) 0.8: not honest, not circular since Q(64) >= ... check), numbers printed",
-      labC(stageC({64: 0.80, 96: 0.80, 128: 0.80, 160: 0.9, 512: 1.05}, gps={64: 100.0, 96: 100.0, 128: 100.0, 160: 100.0, 512: 100.0})) == "NEITHER")
-check("LABEL70C CONTROL-MOVED when BRS512's Q is outside 0.95-1.10 or its pin share >= 0.5", labC(stageC({**CIRC, 512: 1.3})) == "CONTROL-MOVED" and labC(stageC(CIRC, pins={512: 0.7})) == "CONTROL-MOVED")
-check("LABEL70C UNSCOREABLE when fewer than 2 test arms bind (the others print NOT-BINDING) or the reference has no rows",
-      labC(stageC(CIRC, pins={96: 0.3, 128: 0.3})) == "UNSCOREABLE" and any("NOT-BINDING" in x for x in sc.score_c(stageC(CIRC, pins={96: 0.3}))[0]) and labC([r for r in stageC(CIRC) if r["arm"] != "BRS512"]) == "UNSCOREABLE")
+      labC(stageC({64: 0.80, 96: 0.80, 128: 0.80, 160: 0.9, 512: 1.05}, gps={64: 50.0, 96: 60.0, 128: 70.0, 160: 90.0, 512: 100.0})) == "NEITHER")
+check("LABEL70C CONTROL-MOVED when BRS512's Q is outside 0.95-1.10 (its pin share is reported, not a clause)", labC(stageC({**CIRC, 512: 1.3})) == "CONTROL-MOVED" and labC(stageC(CIRC, pins={512: 0.7})) == "CIRCULAR")
+check("LABEL70C UNSCOREABLE when fewer than 2 test arms bind (LATE goodput > 0.90 x BRS512's: NOT-BINDING) or the reference has no rows",
+      labC(stageC(CIRC, gps={96: 95.0, 128: 95.0})) == "UNSCOREABLE" and any("NOT-BINDING" in x for x in sc.score_c(stageC(CIRC, gps={96: 95.0}))[0]) and labC([r for r in stageC(CIRC) if r["arm"] != "BRS512"]) == "UNSCOREABLE")
 check("LABEL70C NEEDS-MORE-APPLIMITED-WITNESS when qal's bubble count is 0 on every binding row", labC(stageC(CIRC, bub=0)) == "NEEDS-MORE-APPLIMITED-WITNESS")
 out_c = sc.score_c(stageC(CIRC))[0]
 check("stage C prints per-arm Q, Q/(k*g), pin_src, goodput, qal with per-seed medians and every per-rep value, the prediction beside, BRS160 reported only",
@@ -214,7 +214,7 @@ cli = ["[DIAG] t=%.1fs win=%d/64 paused=0%% good=1Mbit cwnd=1 infl=1 np=1 np_act
 cli += ["[QCC] t=%.2fs p0:qm=B qrt_us=1 qsr_us=2 qbw=%d qmin_us=1 qal=%d/%d/%d" % (t / 4, 6_000_000, 40, 12, 1) for t in range(4, 80)]
 m = sc.row_metrics(cli, [], ['{"mean_mbps": 41.5}'], 300_000_000, "c2-100", "BRS64", None, 1.2, 0.9, 61.0)
 check("c2 readouts: Q = median [QCC] p0 qbw (t >= 5 s) / 12.5e6, qal triple, pin share (win >= denominator), scw MAX_CWND share, goodput, CPU all non-null",
-      abs(m["Q"] - 0.48) < 1e-9 and (m["qal_stamps"], m["qal_bubbles"], m["qal_rej"]) == (40, 12, 1) and m["pin_src"] == 1.0 and abs(m["scw_max0"] - 0.5) < 0.05 and m["gp"] == 41.5 and not sc.null_fields(m, "BRS64", "c2-100"), m)
+      abs(m["Q"] - 0.48) < 1e-9 and (m["qal_stamps"], m["qal_bubbles"], m["qal_rej"]) == (40, 12, 1) and m["pin_src"] == 1.0 and abs(m["scw_max0"] - 0.5) < 0.05 and m["gp"] == 41.5 and m["gp_late"] == 1.0 and not sc.null_fields(m, "BRS64", "c2-100"), m)
 
 # ═══ 5. the shell side ═══
 check("battery: plan 70a is accepted, rides P38 + PCAND, instrument env RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150, KEEP_PAT keeps [FWDENV], bytes/timeout/hint/env from plan70.py armspec",

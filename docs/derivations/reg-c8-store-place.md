@@ -49,8 +49,9 @@ Where this file and its sources differ, it names the change and its reason (§0)
   and so must any change to the `[package]`, `[dependencies]`, `[features]` or `[profile]` sections of
   either `Cargo.toml` (reg-bbrrs-alone §10's amended form). A non-empty diff stops the launch.
 - **Harness: plan 70** (`tools/l1/plan70.py`, one table read by the battery and the scorer
-  `tools/l1/s70_score.py`; `LD_PLAN=70a`). Hooks in `loopdiag_battery.sh` and `loopdiag_run_all.sh` as
-  plan 60's, with plan 70's own preflight and witnesses (plan 60's check `RWM_SLAW`, which main's binary
+  `tools/l1/s70_score.py`; `LD_PLAN=70a`). Hooks in `loopdiag_battery.sh` and `loopdiag_run_all.sh`; the
+  session rides the single-seat gates plans 57 and 59 use (budget guard, `/dev/shm` pre-flight, one stage
+  directory), with plan 70's own preflight and witnesses (plan 60's check `RWM_SLAW`, which main's binary
   no longer has).
   - New arm token `RP<pool>` = `P<pool>` + `RWM_QUIC_CC=bbr_rs` (the one change §4b names). Stage C uses
     the existing `BRS<n>` = `RWM_QUIC_CC=bbr_rs RWM_STORE=<n>`, owned by plan 70's table.
@@ -171,7 +172,7 @@ bound, which this cell cannot produce below the knee.
 - **Static store, law off.** `RWM_STORE` is §27's arm (DEF/BRS at static n), so the cap is n exactly and
   the reading is not confounded by the law. The c2 knee on static stores is n* ≈ 192 (§27's DEF band
   128–288), on pool maps W₉₅ 168 and W₉₈ 183 (`store-coupling/coupling.out`): 64–128 lie below both.
-- **300 MB per row:** about 60 s at n = 64 (a goodput near 40 Mbit/s), about 25 s at 512; t ≥ 5 s leaves
+- **300 MB per row:** about 65 s at n = 64 (§27's stored c2 BRS64 rows ran 37 Mbit/s), about 27 s at 512 (88 Mbit/s); t ≥ 5 s leaves
   20–55 s of `[QCC]` lines (one per 0.25 s tick).
 - **Order:** group g runs [64, 96, 128, 160, 512] rotated left by g mod 5, reversed on odd g. 30 rows,
   after stage A's 36 and its replacements.
@@ -179,17 +180,19 @@ bound, which this cell cannot produce below the knee.
 ### 3.3 Statistic, clauses and label
 
 - **Per row:** Q = the median of the client's `[QCC]` p0 `qbw=` over lines at t ≥ 5 s, divided by the
-  c2 link, 12.5·10⁶ B/s (b̂'s unit is wire bytes, as `store-holding-time/bind.py` reads it); the goodput g
-  (`mean_mbps` / 100); the store pin share (client `[DIAG]` ticks at t ≥ 2 s with `win=` numerator ≥
-  denominator); the last `[QCC]` line's `qal=` (stamps / bubbles / rejected).
+  c2 link, 12.5·10⁶ B/s (b̂'s unit is wire bytes, as `store-holding-time/bind.py` reads it); the LATE
+  goodput g = the median of the client's `[DIAG]` `good=` over t ≥ 5 s, in Mbit/s / 100 (the same window
+  as Q; the whole-row `mean_mbps` mixes in start-up, which weighs differently at 27 s and 65 s rows, and
+  is reported); the store pin share (client `[DIAG]` ticks at t ≥ 2 s with `win=` numerator ≥ denominator,
+  reported); the last `[QCC]` line's `qal=` (stamps / bubbles / rejected).
 - **Per arm:** medians over scored rows, with per-seed medians and every per-rep value (rule 4).
 - **The overhead factor** k = Q(512) / g(512): wire bytes per goodput byte, read on the unbound arm, so a
   circular b̂ reads Q(n) ≈ k · g(n).
 
 | clause | condition |
 |---|---|
-| C-REF | BRS512: median Q in 0.95–1.10 (stored unbound b̂ at c2: p05–p95 1.022–1.105) and median pin share < 0.5. Otherwise `CONTROL-MOVED` |
-| C-BIND | a test arm binds iff its median pin share ≥ 0.9; one that does not prints `NOT-BINDING` and is left out |
+| C-REF | BRS512: median Q in 0.95–1.10 (stored unbound b̂ at c2: p05–p95 1.022–1.105). Otherwise `CONTROL-MOVED` |
+| C-BIND | a test arm binds iff its median g ≤ 0.90 × BRS512's (the store throttles delivery); one that does not prints `NOT-BINDING` and is left out |
 | C-HONEST | median Q in 0.90–1.10 at every binding test arm |
 | C-CIRC | Q(64) < 0.90, and Q / (k · g) in 0.90–1.10 at every binding test arm |
 
@@ -197,6 +200,12 @@ bound, which this cell cannot produce below the knee.
 2 test arms bind or have 4 scored rows; `NEEDS-MORE-APPLIMITED-WITNESS` if `qal`'s bubble count is 0 on
 every binding row (the fix's code did not run where the store binds); `HONEST` if C-HONEST holds;
 `CIRCULAR` if C-CIRC holds; `NEITHER` otherwise, with the numbers.
+
+**Why binding is read from goodput, not the pin share** (host check on stored rows before any session):
+the pin share does not separate a binding store at c2. On §27's c2 rows (static stores, both
+controllers, 100 MB) it reads 0.50–0.79 at every n from 64 to 1 024, while goodput reads 37, 53 and 68
+Mbit/s at n = 64, 96 and 128 against 87–90 at n ≥ 192. A store that holds delivery 10 % below the
+unbound arm's is binding by the quantity this stage is about.
 
 **Predictions:** `CIRCULAR`. Q(64) 0.35–0.53, Q(96) 0.53–0.79, Q(128) 0.70–1.06 (k ≈ 1.05 times
 n / 152.6, ± 20 %); Q / (k · g) in 0.90–1.10 at each; BRS512 Q ≈ 1.05; `qal` bubbles > 0 on every binding
@@ -220,11 +229,11 @@ A failed row witness (marked VOID) makes the row VOID (§4.1). Every witness and
 | W-FWD (VOID) | both | `[FWDENV]`: the arm's `RWM_STORE_PATH_POOL` / `RWM_STORE` / `RWM_QUIC_CC` exactly, nothing else of the three | the arm env reached both endpoints' command lines |
 | W-SHA (VOID) | both | the row's binary sha256 equals the registered binary's | one seat |
 | W-LEG (VOID) | A | `np_act=1` ticks after t = 5 s, VOID above 20 | no leg dropped (stored 54b / 56 c8 rows: 0–4 ticks) |
-| G-PIN (gauge) | both | the store pin share (`pin_src`: source ticks with outstanding at the cap) and, in A, `[SUMCAP] pin=` (refreshes where the law's ask is above N·pool) | which clamp sets C. Rule 18: stage A's arms pin the law by design (the pool is the arm), so no store-law verdict is drawn from them; A reads D against the measured C (`Csrc`). §4e's premise for P1536 is `pin=` ≥ 0.7 (§2.3) |
+| G-PIN (gauge) | both | the store pin share (`pin_src`: source ticks with outstanding at the cap) and, in A, `[SUMCAP] pin=` (refreshes where the law's ask is above N·pool) | which clamp sets C (stage C reads binding from goodput, §3.3). Rule 18: stage A's arms pin the law by design (the pool is the arm), so no store-law verdict is drawn from them; A reads D against the measured C (`Csrc`). §4e's premise for P1536 is `pin=` ≥ 0.7 (§2.3) |
 | G-CWND (gauge) | both | per path, the share of client `[DIAG]` ticks (t ≥ 2 s) with `scw=` at `MAX_CWND` = 10 000 | whether Copa's window clamp binds (it feeds placement, `store-coupling.md` §2.2) |
 | W-FIX (stage witness) | C | `qal=` bubbles > 0 on binding rows | the app-limited stamping of `d3697f66` ran (§3.3) |
 | G-RTT (gauge) | A | per leg, the minimum and median of `[DIAG]` `rtp` and the time of its largest upward step | the min-RTT latch that puts C at the ceiling (`full-store-holes.md` §1c) |
-| G-TAIL (gauge) | A | goodput over the source phase and the drain seconds after it | a goodput change is attributed to the steady state or the tail (§3g there) |
+| G-TAIL (gauge) | A | goodput over the source phase and the drain seconds after it | a goodput change is attributed to the steady state or the tail (§3g there). Known limit: the source end is read off the 0.25 s `[DIAG]` source counter, which on stored c8 rows lands at 44.4 s on most rows (`reg-bbrrs-alone.md` §15), so the split is coarse |
 | G-CPU (gauge) | both | the driver's `CPU:` line, client and server | an arm that moves CPU is visible |
 
 ### 4.1 VOID and replacement
@@ -237,8 +246,9 @@ the session. An arm with fewer than 4 scored rows is UNSCORED. Only scored rows 
 ## 5. Budget and stops
 
 Row walls from stored ledgers: c8 600 MB 47–53 s (54b, pools 640–2 048), 48–55 s (56, W 224–1 280);
-RP rows taken at +2 s (69c1's R4 transfers ran 1.5 s longer). Stage C from the goodputs above plus
-about 8 s bring-up: ≈ 70, 52, 44, 40 and 33 s for n = 64…512.
+RP rows taken at +2 s (69c1's R4 transfers ran 1.5 s longer). Stage C from §27's stored c2 goodputs
+(37, 53 and 68 Mbit/s at n = 64, 96 and 128; 87–90 above) at 300 MB plus about 8 s bring-up: ≈ 73, 53, 43,
+37 and 35 s for n = 64…512.
 
 | launch | contents | expected | registered worst case (every row at its bound, 165 s = the 150 s timeout + bring-up) | `LD_HARD` |
 |---|---|---|---|---|
@@ -248,7 +258,7 @@ about 8 s bring-up: ≈ 70, 52, 44, 40 and 33 s for n = 64…512.
 
 - One session holds both stages under the cap even with every row at its bound, so no split is needed.
 - **Stops:** a group is not started with less than its rows × 165 s left before `LD_HARD` (A: 6 rows, C: 5).
-  A stopped stage writes `TRUNCATED-70a-<stage>` with its completed group count and is scored at the n
+  A stopped stage writes `TRUNCATED-70a stage=<A|C> groups=<n>/6` and is scored at the n
   it reached; a null at reduced n reads NEEDS-MORE or GUARD-UNDERPOWERED, never a refutation.
 - **Budget guard:** the launch is refused with less than the registered worst case left (70r 3 600 s,
   70a 12 800 s).
@@ -264,6 +274,13 @@ about 8 s bring-up: ≈ 70, 52, 44, 40 and 33 s for n = 64…512.
 - **Stage C:** no stored row reads `qbw` with a binding store (the gap `store-holding-time.md` §2.3 names);
   §27's pacing-rate reading (`CIRCULAR` at c2, pre-fix) is the prior, not a score. C-REF's band is the
   stored unbound reading.
+- **The scorer's readouts on real rows** (`s70_score.row_metrics` on 69c1 G3's stored logs, n = 12 per
+  arm; a parser check, not a result): c2 R4 Q = 1.053 (the stored 1.054); c8 B D 4.34 s and R4 6.21 s
+  (69c1's 4.34 / 6.2); `[SUMCAP] pin=` 0.74–0.75; leg-0 rtp minimum 8 ms, median 68–106 ms, largest
+  step at 10.3–14.8 s (the latch); `np_act` 0. **The `MAX_CWND` gauge binds:** Copa's leg-0 window sits
+  at 10 000 on 0.52–0.65 of c8 ticks and 0.64 at c2, on every arm, and never on c8's leg 1. The clamp the
+  placement window reads (`store-coupling.md` §2.2, K05) is pinned more than half the time; reported per
+  rule 18, it decides nothing here.
 - **Part B (withdrawn, kept as a finding for the next sweep's registration):** `store-coupling.md` §4's
   share clause, scored at T = 0.15 on stored main rows with the Σ cwnd lower bound (those eras log no
   `scw=`), passes at W 256–512 (0.79–1.21) but **fails at W 768 (1.58, s56 P384) and at the W 2 048
@@ -310,13 +327,13 @@ launches nothing.
 | CRLF in the synced tree | `crlf_guard` |
 | plan or launch env invalid | `ABORT-PLAN`, `ABORT-REHEARSE` |
 | too little time left | `ABORT-BUDGET` (§5) |
-| binary missing a knob or echo string | `ABORT-SHA` (preflight: `RWM_STORE_PATH_POOL`, `RWM_STORE`, `RWM_QUIC_CC`, both controller echoes, `[SUMCAP]`, `[QCC]`) |
+| binary missing a knob or echo string | `ABORT-SHA` (preflight: `RWM_STORE_PATH_POOL`, `RWM_QUIC_CC`, both controller echoes, `[SUMCAP]`, `[QCC] t=`, `qal=`) |
 | binary sha not the registered one | `ABORT-BIN-SHA` |
 | engine tree not the manifest's | `ABORT-SUITES` |
 | tools tests fail | `ABORT-TOOLS` |
 | smoke witness fails | `ABORT-SMOKE` |
 | sentinel unwritable, stage non-zero exit, bring-up exhausted | the battery's existing tokens |
-| a group not started for time | `TRUNCATED-70a-A` / `TRUNCATED-70a-C` (a label, not an abort; §5) |
+| a group not started for time | `TRUNCATED-70a stage=A` / `stage=C`, with the completed group count (a label, not an abort; §5) |
 
 ## 10. What each outcome triggers (registered now; nothing here edits the roadmap)
 
