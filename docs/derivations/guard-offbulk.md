@@ -33,7 +33,7 @@ Precedents it is built from, each cited where used:
 |---|---|---|---|
 | **A** | c2-100 and c8-100, Auto, ρ = 1, 600 MB, `RWM_PERF_TIMEOUT_S=200` | the repair path on a saturated link: proactive slots, the rate law's anchor term, NACK and decode closes, multi-path placement at c8 | VM batch 1 stage A, plan 69b A |
 | **R** | c2-100, Realtime, ρ = 1 (`--window-reliable` on both ends), 100 MB, `RWM_PERF_TIMEOUT_S=150` | the late-is-fine term (β > 0) and the delay-bound repair | VM batch 1 R1, plan 64 stage R, plan 69b RT |
-| **P** | c2-100, Auto, paced to 70 % of the link (`RWM_PERF_RATE_MBIT`, plan 68's PC cell), ρ = 1 | the repair path with headroom. Saturated Auto mixes the law with a standing queue: plan 69's gate cut B's coded share to 0.03 of itself at A, because that repair was useless (§18.1) | plan 69b P, 68r PC |
+| **P** | c2-100, Auto, paced to 70 % of the link (`RWM_PERF_RATE_MBIT`, plan 68's PC cell), ρ = 1 (`perf_rwm_c.sh`'s default `RWM_C_RELIABLE=1`; the battery scrubs the variable, and PC sets nothing) | the repair path with headroom. Saturated Auto mixes the law with a standing queue: plan 69's gate cut B's coded share to 0.03 of itself at A, because that repair was useless (§18.1) | plan 69b P, 68r PC |
 
 - **Why P is core.** A and R both saturate the link, so a law whose effect depends on spare capacity (the spare clamp, the rate law off saturation) is unread without P. P costs 30 min.
 - **The pacer is on main.** It came in with the `gate-step2` merge (`e0cc044e`; `perf.rs` prints `offered-load pacing ACTIVE`), so P, L and E run on BASE = main. No BASE-P seat is needed any more (plan 69 needed one).
@@ -41,16 +41,17 @@ Precedents it is built from, each cited where used:
 
 ### 2.2 Extensions (run when the changed law reaches them)
 
-The rule is mechanical, so that no registration can skip a stage by argument. A stage is required when the changed function, or a law that reads its output (ledger `depends_on`), reads that stage's input:
+The rule is mechanical, so that no registration can skip a stage by argument. A stage is required when the changed function reads that stage's input, or when a law does that reads its output (ledger `depends_on`) or combines with it in one decision (a `min`/`max` at the call site):
 
 | stage | cell | required when the changed law reads | precedent |
 |---|---|---|---|
 | **L** | c2, Realtime ρ = 1, about 36 datagrams/s (68r's LR) | the per-ack or per-cycle repair accounting at low rate (the debt floor, m̄ < 1/r) | plan 69b L, `repair-debt-accounting.md` |
 | **E** | c2, Realtime, evicting (no `--window-reliable`), paced 35 Mbit/s | ρ, the give-up or the eviction path, or ADR-0084's verdicts | VM batch 1 R2 (with R2-HOLD and its test-seams twins) |
-| **C** | c2 Auto at δ = δ_Auto × {0.98, 1, 1.02}, CAND only, 12 rows per point | δ or ρ, or the law is one of `raptorpath-core`'s (CLAUDE.md: every function taking δ or ρ carries the ±2 % continuity test) | §51 block 51's T1 (`s51_score.py`, two-sided rank-sum per preset) |
+| **C** | §51's T1 exactly, on CAND only: at each preset P ∈ {Bulk, Auto, Realtime}, P/1.02 against P·1.02 on the Auto carrier (`RWM_DELTA`), 6 v 6, c2 (c8 too when the law acts there) | δ, or the law is one of `raptorpath-core`'s (CLAUDE.md: every function taking δ carries the ±2 % continuity test) | §51 block 51's T1 (`s51-design.md` §4, `s51_score.py`) |
 
-- **E** scores delivered fraction (one-sided) and keeps R2-HOLD's unresolved-blocker test. In-order delay is undefined at ρ < 1 (§41d item 3), so E has no delay clause.
-- **C** is a step test, not a comparison with BASE. It FAILs on a step above the in-session d80 at the preset, under §51's wording rule: "no step above d80 = x %", never "continuous".
+- **E** is VM batch 1's R2 exactly (`vm-batch-1-registration.md` §4.4): 6 + 6 paced evicting rows plus 6 + 6 test-seams twins. Its test is R2-HOLD: exact one-sided rank-sums on the unresolved blockers U and `oldest_unchanged_max`, where p ≤ 0.05 holds the merge until it is read. Delivered fraction and CPU are reported only, since no stored spread exists to score them from. In-order delay is undefined at ρ < 1 (§41d item 3). E is not in the min-p family.
+- **C** is a step test, not a comparison with BASE. It is T1's two-sided rank-minp per preset family (4 clauses), and it FAILs at P iff the family p ≤ 0.05/3, under §51's wording rule: "no step above d80 = x %", never "continuous". DNFs do not enter it.
+- **ρ has no L1 nudge.** ρ = 1 is a named point (`--window-reliable`), and no harness sets ρ as a number. A ρ-reading law's continuity therefore rests on its core unit tests (CLAUDE.md), and the registration says so. It also gets E.
 - **A stage the rule does not require** may still run as reported only. It never enters the family.
 
 ## 3. The scored statistic
@@ -70,7 +71,7 @@ Reasons, from the stored rows:
 
 Per scored (stage, cell): goodput, `cpu_cli/GB`, `cpu_srv/GB` and `inorder_delay_mean`. The core gives 4 (stage, cell) pools × 4 = **16 clauses**: A c2, A c8, R c2 and P c2.
 - **Today 12 are scoreable.** A c8 reads `NEEDS-MORE-rate-defect-loss-feed-local-drops` (§5.2) until E06 is fixed. Its four clauses are computed and printed, and kept out of the family.
-- **Extensions add their clauses:** L the same four, E delivered fraction plus CPU, C its own step test (§2.2).
+- **Extensions:** L adds the same four. E and C carry their own tests, R2-HOLD and T1 (§2.2), outside the family.
 - **`lag_E` is not in the off-Bulk family.** 41d carries it on the Bulk cells, and no off-Bulk row has a stored reading to judge it from.
 - **CPU stays in.** Precedent: S06's CPU cost rode outside AS. So did the G2 arms-off build's CPU: its Bulk CPU family alone read p = 0.026, and its RT rows read cpu_srv/GB +14 % against B, with only median tolerances there (§18.2). A guard blind to CPU merges those costs silently.
 - **DNF:** 41d's worst-rank rule. A CAND crash (`NO_DATA`, `VOID-RC`) is a finding, never replaced (VM batch 1's rule).
@@ -105,7 +106,7 @@ Precondition witnesses make a row a void (`VOID-*`), replaced once, with at most
 |---|---|---|---|
 | seat | binary sha equals the seat's pin; the must and must-not strings | `VOID-SEAT` / ABORT-SEAT | `plan69.SEATS`, `s69_score.sha_problems` |
 | hint | both ends' pipe echo names the stage's hint | `VOID-WITNESS` | `place38_parse.make_row` |
-| ρ | `window_reliable: true` on both ends (A, R, P, L); absent on E | `VOID-RHO` | `s67_score.window_reliable` |
+| ρ | `window_reliable: true` on both ends (A, R, P, L); absent on E | `VOID-RHO` | `s67_score.window_reliable`; plan 69 checked it on RT and L only, so A and P are new |
 | pacer | `offered-load pacing ACTIVE` with the stage's token (P, L, E) | `VOID-WITNESS` | `s69_score.row_of` |
 | repair sent | sender's last `[DIAG]` `cod` > 0, and `[SPAN]` median rr > 0 | `VOID-NOREPAIR` | `s69_score.reading` (`cod`), `s67_score.readings` (rr) |
 | repair used (rule 6) | receiver `[RFA] fill_coded` > 0 | `VOID-NOREPAIR-RX` | `s67_score.readings` (`rcv`) |
@@ -114,6 +115,7 @@ Precondition witnesses make a row a void (`VOID-*`), replaced once, with at most
 | clause fields | every family field non-null | `VOID-WITNESS` | `s69_score.null_clause_fields` |
 
 - **Repair witnesses do not apply to a hint that sends none.** At P with headroom and at L, `cod` may legitimately be small. The witness is `cod` > 0 summed over the row, not per tick. Plan 69b L read cod per source 0.022–0.028 on every row.
+- **`fill_coded` > 0 holds on the stored rows** of plan 69b (every arm): A 835–39 993 (c2 and c8 together), L 2–10 per row (thin), RT 4 291–5 018, P 9 359–10 286. On L the witness is near its floor, so a registration that needs L states the expected count.
 - **`VOID-INERT` applies on every off-Bulk stage.** Plan 69 registered it for g1 and A only, so stage L ran with `hand_bind` 0.000 on 6 of 6 G rows and nothing voided them (§18.4). Under this form, those rows would have been voided, and L would read `INERT` (§4.3).
 
 ### 4.2 Pinned law (rule 18)
@@ -157,7 +159,7 @@ A differential guard passes a defect present on both arms. Today's formula defec
 - **Both arms out of band in a class on the owed list** (`tools/l1/truth_owed.txt`, gate 2: an open node and a date) reads `NEEDS-MORE-<node>` for that cell. Its clauses are printed and kept out of the family, and no PASS is drawn from that cell.
   - Gate 2's one exception: the guard of the change that fixes that input is scored on the ratio itself. CAND must read in band on every row and leg.
 - **Both arms out of band in a class not on the list** is a new defect finding on main. The cell reads `NEEDS-MORE-<new node>` until the node exists.
-- **BASE out of band, CAND in band:** reported as the fix it is.
+- **BASE out of band, CAND in band** (plan 69's G at c8 Auto: G 0.99–1.01, B 1.20–3.22): the cell still reads `NEEDS-MORE-<node>`. Its outcome clauses compare CAND with a BASE whose loss feed is dishonest, so part of any gain is BASE's defect. The one exception is gate 2's: when the change is that input's fix, the ratio is scored on CAND, and the cell's clauses enter the family.
 
 **Today's consequence: c8 Auto is out of every PASS.**
 - Main reads fed/truth 1.20–3.22 on c8 Auto leg 0 (plan 69b B, 6 of 6 rows, `post/evict-a.out`; ledger E06, node `rate-defect-loss-feed-local-drops`).
@@ -189,12 +191,12 @@ The figures are measured row times, plus registered allowances.
 | replacements, one run per stage (≤ 4 slots, 10 min) | | | 2 400 | plan 69's allowance |
 | **core, registered worst case** | | | **12 600 (3.5 h)**; `LD_HARD` = launch + 4 h | under the 5 h cap |
 | L | 24 | 75 | 1 800 | plan 69b L read 63 |
-| E, plus its test-seams twins | 24 + 24 | 65 | 3 120 | VM batch 1 R2 (block E rows about 62 s) |
-| C | 36 (CAND only) | 80 | 2 880 | as A |
+| E, plus its test-seams twins | 12 + 12 | 65 | 1 560 | VM batch 1 R2 (block E rows about 62 s) |
+| C, per cell | 36 (CAND only: 3 presets × 2 nudges × 6) | 80 | 2 880 | as A; §51 ran 76 rows per cell |
 | default-off: a third arm on every off-Bulk cell, plus a second 41d stage | +48 off-Bulk, +96 G | | +6 110 | 24 × 80 + 12 × 30 + 12 × 75 + 2 930 |
 | rehearsal (own session) | one row per (stage, arm) | | about 4 500 | plan 69's registered rehearsal figure |
 
-**Session rule.** One session runs G plus the core. When the core's worst case plus the required extensions exceeds 4 h, the extensions run in a second session with its own `LD_HARD`, on the same installed binaries. The guard's label waits for both. Plan 67's truncation rules apply: a stage with under 1 800 s left is not started, and a cut stage is scored at the n it reached and reads no PASS.
+**Session rule.** One session runs G plus the core. When the core's worst case plus the required extensions exceeds 4 h, the extensions run in a second session with its own `LD_HARD`, on the same installed binaries. The guard's label waits for both. A default-off change always takes two sessions: the core's worst case plus 6 110 s exceeds the 5 h cap. Plan 67's truncation rules apply: a stage with under 1 800 s left is not started, and a cut stage is scored at the n it reached and reads no PASS.
 
 ## 8. The stored guard file (what gate 4's check reads)
 
@@ -240,20 +242,20 @@ A registration of a law change copies this block, fills every field, and commits
 **S06 (VM batch 1 guard 2).**
 - **Law gauge:** `pslot=` on CAND with `taper=0`. The BASE reading is `taper=` > 0 (the copies). Direction: copies down, coded up. A reads `ACTS` (taper 59 k → 0 at c2; cod 41 k → 96 k).
 - **Extensions:** E is required, since the slot site sheds under eviction. R2 was E.
-- **Outcome:** the family flags c2 and c8 client CPU per GB (+15.6 %, +20.9 %, p 0.0001). The c8 delay gain (5.7 → 1.3 s) is not a family clause (one-sided). So the reading is `FAIL`, or `TRADE` if CPU had been registered as one.
-- **T-loss:** reads `ABS-FAIL` at c8. The no-copy CAND read fed/truth 1.26–2.12 on leg 0 on 12 of 12 rows, where the copy arms read 1.00 (gate 2's seed, `plc_rows.out`). So the form would have caught E06 at the merge, which batch 1's guard did not.
+- **Outcome:** the family flags c2 and c8 client CPU per GB (+15.6 %, +20.9 %, p 0.0001). The c8 delay gain (5.7 → 1.3 s) is not a family clause (one-sided). Without T-loss, that reads `FAIL`, or `TRADE` if CPU had been registered as one.
+- **T-loss:** reads `ABS-FAIL` at c8. The no-copy CAND read fed/truth 1.26–2.12 on leg 0 on 12 of 12 rows, where the copy arms read 1.00 (gate 2's seed, `plc_rows.out`). `ABS-FAIL` overrides both, so the verdict is `FAIL`. The form would have caught E06 at the merge, which batch 1's guard did not.
 - **Per-change additions:** none needed. The gauge, the BASE proxy and E come from the template's fields.
 
 **E15, the honest in-flight count (`model-fix-inflight-count`).**
 - **Law gauge:** `ifd=`, `lgc=`, `swp=` (CAND only). The BASE reading is the same count against `sout=`.
 - **T-count is the fixed input:** gate 2's exception applies, so it is scored. BASE red (about 35 against about 2 000 at c2), CAND inside the band the registration takes from gate 6's sim floor: count ≥ the datagrams on the link.
-- **Extensions:** C is required by its node ("off-Bulk and preset-continuity stages").
+- **Extensions:** C is required by §2.2's rule. The count feeds the repair clamp's spare (K04), and the call site takes `flat_rate = window_rate.min(spare)` (`net/emit_source.rs:574-580`), where `window_rate` is the δ-reading rate law. The node asks for the same ("off-Bulk and preset-continuity stages").
 - **The readers (K04, K05) act at c8.** That is placement, so §5.2's c8 hold applies. The guard's `ACTS` stage is A c2 on T-count, and K04 and K05 move to their own guards after E06.
 - **Per-change additions:** none, beyond naming T-count as the fixed input, which the template asks for.
 
 ## 10. What exists and what is missing
 
-Harness pieces on `harness69` `1c225470`. That branch is plan 69's harness and is **not on main** (39 commits ahead). Its `tools/l1` adds `plan69.py`, `s69_score.py`, `s69_report.py` and `loopdiag_p69.sh`, and edits the plan-67 files.
+Harness pieces on `harness69` `1c225470`. That branch is plan 69's harness and is **not on main** (39 commits ahead). Against main, its `tools/l1` adds `plan68.py`, `plan69.py`, `s68_report.py`, `s69_score.py`, `s69_report.py` and `loopdiag_p69.sh`, with their tests (`test_harness68.py`, `test_s68.py`, `test_plan69.py`). It modifies 27 shared files (and lacks main's `test_export_readset.py`), among them `loopdiag_battery.sh`, `loopdiag_run_all.sh`, `place38_parse.py` and `s67_score.py`. The P and L cell codes and pacer tokens come from `plan68.py`, which is not on main either.
 
 | need | implemented by | state |
 |---|---|---|
@@ -274,7 +276,7 @@ Harness pieces on `harness69` `1c225470`. That branch is plan 69's harness and i
 | **guard file** (§8) | none | **missing**; gate 4's reader is `infra-gate-merge-rule` |
 | **registration-driven plan module** | `plan69.py` per plan | **missing:** `plan_offbulk.py` reading the §9 block (seats, CAND env, extensions, gauge) |
 | **off-Bulk A/A calibration** | the stored 12-row arms (§3.3) | **missing**, one script and one run on stored rows |
-| stage C | `s51_score.py` T1 | exists for §51's seats; needs the CAND-only table |
+| stage C | `s51_score.py` T1, `plan51.py` | exists for §51's seats; needs a CAND-only table |
 | stage E with twins | `s67_score` R2, `loopdiag_p67.sh` | exists for plan 67's seats |
 
 ### 10.1 Harness template
@@ -331,4 +333,4 @@ def witness_problems(stage, cell, arm, w, reg):
 1. **The c8 hold (§5.2).** Under gate 2's rule as reviewed, no placement-law change can merge before `rate-defect-loss-feed-local-drops` is fixed. The alternative is to let c8 Auto clauses that do not read fed loss score. The guard's outcome clauses (goodput, CPU, delay) read no engine input, but gate 2 says "no guard PASS is drawn from such a row". That is the owner's call. This form follows gate 2 as written.
 2. **Level.** The level is 0.05 per guard (about 9.8 % combined with 41d for a no-effect change). Splitting it to 0.025 each would cost power on the Bulk guard, whose calibration is at 0.05. Kept as the precedent, and stated.
 3. **Off-Bulk calibration** (§3.3) before the first guard on this form.
-4. **Stage C's cost** (36 rows) falls on every δ- or ρ-reading law. If that proves too dear, a host-sim continuity test may stand in, but only once the sim is trusted on that law (gate 6).
+4. **Stage C's cost** (36 rows per cell) falls on every δ-reading law and on what composes with one. If that proves too dear, a host-sim continuity test may stand in, but only once the sim is trusted on that law (gate 6).
