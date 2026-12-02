@@ -4769,44 +4769,72 @@ fn charge_recovery_closes_the_un_metered_wire_and_composes_with_the_release() {
     }
 }
 
-/// E15 (`docs/derivations/inflight-count.md` §6, test 1). Every datagram that
-/// takes a per-path sequence must be charged to that path's in-flight count,
-/// unconditionally. The receiver counts every `path_seq` into `cum_expected`
-/// and the WindowAck arm releases `d_expected`, so a datagram that takes a
-/// sequence without a charge releases a slot some other datagram paid for.
-/// Red today: the SACK-gap retransmit and the NACK repair margin in
-/// `serve_gaps` charge only under `RWM_CHARGE_RECOVERY` (default off).
-/// A text pin: it reads the source and proves nothing about execution; the
-/// execution witness (I == n - E on a lossy loopback) is owed with the fix.
+/// E15 (`docs/derivations/inflight-count.md` §6, test 1; paper §5.7, the I_i
+/// row). Every datagram that takes a per-path sequence must be charged to
+/// that path's in-flight count, unconditionally. The receiver counts every
+/// `path_seq` into `cum_expected` and the WindowAck arm releases
+/// `d_expected`, so a datagram that takes a sequence without a charge
+/// releases a slot some other datagram paid for.
+///
+/// The form: one helper, `BatchCounter::next_charged`, takes the sequence and
+/// charges the path; the raw sequencer `take_seq_uncharged` has exactly one
+/// non-test caller, inside it, so a new send site cannot inherit an
+/// exception. And nothing writes the count past the charge log: the report
+/// task's leak guard (`in_flight -= in_flight / 4` above cwnd) is gone.
+///
+/// A text pin over the crate's non-test sources: it proves nothing about
+/// execution (`tests/sim_truth.rs`'s lossy arm is the execution check).
 #[test]
-#[ignore = "red until model-fix-inflight-count lands (docs/derivations/inflight-count.md)"]
+#[ignore = "model-fix-inflight-count: the SACK-gap retransmit and the NACK repair margin take a path_seq without an unconditional charge, and the leak guard writes in_flight past the charge log"]
 fn every_path_seq_is_charged_to_in_flight() {
-    let files = [
-        ("emit_source.rs", include_str!("emit_source.rs")),
-        ("sender_phases.rs", include_str!("sender_phases.rs")),
-        ("mod.rs", include_str!("mod.rs")),
-    ];
-    let mut sites = 0;
-    let mut bad = Vec::new();
-    for (name, src) in files {
-        for (at, pat) in src.match_indices("batch_counter.next(") {
-            sites += 1;
-            let rest = &src[at + pat.len()..];
-            let line = src[..at].lines().count();
-            match rest.find("charge_in_flight(") {
-                None => bad.push(format!("{name}:{line}: no charge after the sequence")),
-                Some(end) if rest[..end].contains("charge_recovery_active()") => {
-                    bad.push(format!("{name}:{line}: charge gated on RWM_CHARGE_RECOVERY"))
+    fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+        for e in std::fs::read_dir(dir).expect("read src dir").flatten() {
+            let p = e.path();
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            if p.is_dir() {
+                if name != "tests" {
+                    walk(&p, out);
                 }
-                Some(end) if rest[..end].contains("batch_counter.next(") => {
-                    bad.push(format!("{name}:{line}: next sequence taken before the charge"))
-                }
-                Some(_) => {}
+            } else if name.ends_with(".rs") && name != "tests.rs" {
+                out.push((p.display().to_string(), std::fs::read_to_string(&p).expect("read source")));
             }
         }
     }
-    assert_eq!(sites, 8, "the sequence sites moved; re-read E15 before editing this count");
-    assert!(bad.is_empty(), "path_seq taken without an unconditional charge: {bad:#?}");
+    let mut files = Vec::new();
+    walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    assert!(files.len() > 50, "the source walk found only {} files", files.len());
+    let count = |pat: &str| -> Vec<String> {
+        files
+            .iter()
+            .flat_map(|(f, s)| {
+                s.match_indices(pat).map(move |(at, _)| format!("{f}:{}", s[..at].lines().count()))
+            })
+            .collect()
+    };
+    // No send site takes a sequence through the bare counter any more.
+    let bare = count("batch_counter.next(");
+    assert!(bare.is_empty(), "path_seq taken outside the charging helper: {bare:#?}");
+    // The raw sequencer: its definition and the helper's one call, nothing else.
+    let raw = count("take_seq_uncharged(");
+    assert_eq!(raw.len(), 2, "the raw sequencer has a caller besides next_charged: {raw:#?}");
+    let (_, net) = files
+        .iter()
+        .find(|(f, _)| f.replace('\\', "/").ends_with("src/net/mod.rs"))
+        .expect("net/mod.rs");
+    let at = net.find("fn next_charged(").expect("BatchCounter::next_charged exists");
+    let body = &net[at..at + net[at..].find("\n    }\n").expect("helper body end")];
+    let call = body.find("self.take_seq_uncharged(").expect("the helper takes the sequence");
+    let charge = body.find("charge_in_flight(1)").expect("the helper charges the path");
+    assert!(call < charge, "the helper must charge the sequence it took");
+    for bad in ["active()", "return", "pol.", "reliable", "hint"] {
+        assert!(!body.contains(bad), "the helper's charge must be unconditional; found `{bad}`:\n{body}");
+    }
+    // The send sites: every one goes through the helper.
+    let sites = count(".next_charged(");
+    assert_eq!(sites.len(), 8, "the sequence sites moved; re-read E15 before editing this count: {sites:#?}");
+    // Nothing writes the count past the charge log.
+    let guard = count(".in_flight -=");
+    assert!(guard.is_empty(), "in_flight written past the charge log: {guard:#?}");
 }
 
 /// E15 (`docs/derivations/inflight-count.md` §6, test 2): the ledger model at
@@ -4820,7 +4848,7 @@ fn every_path_seq_is_charged_to_in_flight() {
 /// so it turns green when the default charges the recovery channels (and must
 /// pass `true` once the gate is deleted). The model has no leak guard.
 #[test]
-#[ignore = "red until model-fix-inflight-count lands (docs/derivations/inflight-count.md)"]
+#[ignore = "model-fix-inflight-count: at one symbol per batch the uncharged recovery datagrams release slots source datagrams paid for, and the count sits on its floor"]
 fn ledger_closes_at_one_symbol_per_batch_with_recovery() {
     let batches = 60_000u32;
     let r = xpath_ledger_model(
