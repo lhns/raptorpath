@@ -11760,7 +11760,7 @@ nodes:
   title: Harness for the off-Bulk guard
   track: infra
   kind: instrument
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -11769,9 +11769,9 @@ nodes:
   - meas-guard-bulk-blind
   replaced_by: []
   lane: host-cargo
-  start: ''
+  start: 2026-12-02
   end: ''
   folded: []
   overview: false
   plain: 'Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law''s gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session.'
-  notes: 'From docs/derivations/guard-offbulk.md section 10 (merged 2026-12-02). Reuses harness69''s seats, stage tables, row witnesses, budget and host re-score; missing: family scorer, law-gauge witness, receiver-side repair void, truth_check.py and truth_owed.txt, in-flight count ratio, guard.txt writer, guard_stages.py with the ledger reads: field, plan_offbulk.py, the two-seat A/A calibration.'
+  notes: 'From docs/derivations/guard-offbulk.md section 10 (merged 2026-12-02). Reuses harness69''s seats, stage tables, row witnesses, budget and host re-score; missing: family scorer, law-gauge witness, receiver-side repair void, truth_check.py and truth_owed.txt, in-flight count ratio, guard.txt writer, guard_stages.py with the ledger reads: field, plan_offbulk.py, the two-seat A/A calibration. 2026-12-02: 2026-12-02 host-side tools built on branch harness-offbulk ae7a8287 (additive, tools/l1): truth_check.py + truth_owed.txt, the family scorer (offbulk_stats/rows/family.py; rank_minp equals place41b_score on vmb1 rows), offbulk_gauge.py, guard_stages.py + guard_reads.yaml, offbulk_guard.py (guard.txt writer and CI re-score), plan_offbulk.py (stages A R P M L E; C and T not yet), fixtures from stored rows. Dry runs held: S06 ABS-FAIL; plan 69 Z/B NOT-IDENTICAL; E15 closure -> stages A R P M E C. Doc number off: guard-offbulk.md 9.3''s ''A c2 + A c8 0.0706'' is the A c8 pool alone (two pools read 0.150). Still owed: VM battery wiring, stages C and T, the T-count reader, an independent review.'

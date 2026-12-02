@@ -534,7 +534,7 @@ flowchart TB
 | Surviving mutants listed, never read | ⚠ open | The weekly mutation run tolerates 380 known survivors and fails only on a new one, so 20 survivors in a function the project rules call tested went unread for eleven days. |
 | Coverage job red nine nights | ⚠ open | The nightly per-setting coverage job failed nine nights in a row and nobody acted on it; its table is only a report, so code that never runs does not fail anything. |
 | Recovery account misses in-flight count | ⚠ open | The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing. |
-| Harness for the off-Bulk guard | ○ next | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
+| Harness for the off-Bulk guard | ▶ in progress | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -573,7 +573,6 @@ flowchart TB
 - `cc-fix-bbrrs-loaded-floor`: Our BBR's window covers the loaded loop time
 - `infra-gate-sim-truth-matrix`: Simulator truth checks, full set
 - `meas-gate-estimator-memory`: Estimator memory in round trips
-- `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 
 **no-cargo**
 
@@ -620,6 +619,7 @@ flowchart TB
 - `infra-test-static-audits`: Tests for unused code and config
 - `infra-test-sim-engine`: Deterministic simulation of the engine
 - `model-fix-inflight-count`: Honest in-flight count
+- `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 
 **no-cargo**
 
@@ -1339,7 +1339,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 78 nodes (57 done, 2 in progress, 13 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 10 in progress, 7 next, 4 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 11 in progress, 6 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed
