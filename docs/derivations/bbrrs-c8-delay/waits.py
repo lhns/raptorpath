@@ -274,7 +274,7 @@ GROUPS = [
       ("D_pl", "D_t>=15"), ("D_bl", "backlog/r"), ("D_pin", "D_pin_t>=15")]),
 ]
 DEFAULT = ["docs/l1-raw/hoff69/69b/k/diag-ld.tgz", "docs/l1-raw/hoff68/rep68/diag-ld"]
-PAIRS = (("R4", "B"), ("RK8", "BK8"), ("G", "R4"), ("GK8", "RK8"))  # the model line reads only where both arms pin
+PAIRS = (("R4", "B"), ("RK8", "BK8"), ("G", "R4"), ("GK8", "RK8"), ("CAND", "BASE"), ("Z", "BASE"))  # the model line reads only where both arms pin
 
 
 def fmt(v):
