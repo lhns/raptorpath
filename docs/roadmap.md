@@ -356,6 +356,7 @@ flowchart TB
 | NACK resend budget that scales with the rate | ⛔ blocked | The NACK budget floor is an absolute 10 resends per 5 ms, which falls short above about 2 000 lost symbols a second; its gauges already show 2.9-12.5 % of gap reports dropped. |
 | Span deadline from the path delay, not the queue | ⛔ blocked | The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick. |
 | Sender deadline and receiver hold disagree | ⚠ open | On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms. |
+| Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds | ⚠ open | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -548,6 +549,7 @@ flowchart TB
 - `meas-progress-baseline`: Cumulative progress benchmark
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
+- `rec-defect-full-store-holes`: Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds
 
 **host-cargo**
 
@@ -1330,7 +1332,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 70 nodes (31 done, 6 in progress, 6 next, 6 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 71 nodes (31 done, 6 in progress, 7 next, 6 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 3 in progress, 11 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 2 next, 3 blocked, 9 abandoned)
