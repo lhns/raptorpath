@@ -520,6 +520,19 @@ pub(crate) struct Rev {
     /// strict min-RTT filter, Linux ProbeRtt (4-packet window, max(200 ms, one
     /// round) hold, m̂ by the filter rule meanwhile, stamp restart on exit).
     pub textbook: bool,
+    /// Loop upper-bound candidates (bbrrs-upper-loop-registration.md): ProbeBw's
+    /// target reads R-hat, the latest drained round's loop bound.
+    /// ub_rep: b-hat R-hat + A.
+    pub ub_rep: bool,
+    /// ub_max: b-hat max(2 m-hat, R-hat) + A.
+    pub ub_max: bool,
+    /// ub_sum: b-hat (m-hat + max(m-hat, R-hat)) + A.
+    pub ub_sum: bool,
+    /// R-hat = 2 mean - min of the round's r_e (else its max).
+    pub ub_mirror: bool,
+    /// Drain is not held for its drained round: R-hat's first round is the
+    /// first ProbeBw round after Drain's exit (diagnostic).
+    pub ub_open: bool,
 }
 
 #[cfg(test)]
@@ -548,6 +561,17 @@ impl Rev {
             "fill_evidence" => r.fill_evidence = true,
             "fill_evidence_pk" => r.fill_evidence_pk = true,
             "alt_sum" => r.alt_sum = true,
+            "ub_rep" => r.ub_rep = true,
+            "ub_max" => r.ub_max = true,
+            "ub_sum" => r.ub_sum = true,
+            "ub_mirror" => {
+                r.ub_rep = true;
+                r.ub_mirror = true;
+            }
+            "ub_rep_open" => {
+                r.ub_rep = true;
+                r.ub_open = true;
+            }
             "textbook" => {
                 r.a_linux = true;
                 r.textbook = true;
@@ -653,6 +677,21 @@ struct RevState {
     ev_bind_d: u64,
     /// m-hat's stamp at the start of the event.
     stamp_before: Option<Instant>,
+    /// ub_*: R-hat (None until a drained round with a sample ended).
+    ub_r: Option<Duration>,
+    /// The open drained round's r_e accumulators: max, sum (us), count, min.
+    ub_max_r: Duration,
+    ub_sum_us: u64,
+    ub_n: u32,
+    ub_min_r: Option<Duration>,
+    /// Drain's drained round: measuring, P_d, E, ended.
+    ub_active: bool,
+    ub_pd: Option<u64>,
+    ub_end: Option<u64>,
+    ub_done: bool,
+    /// Last finished round's sample count and the number of rounds finished.
+    ub_last_n: u32,
+    ub_rounds: u32,
 }
 
 /// Test-only readout of the variants' state (observation only).
@@ -666,6 +705,10 @@ pub(crate) struct EvDiag {
     pub rounds: [u64; 4],
     pub restarts: u64,
     pub now_ne: u64,
+    /// ub_*: R-hat (us, 0 = none yet), last round's event count, rounds finished.
+    pub ub_r_us: u64,
+    pub ub_n: u32,
+    pub ub_k: u32,
 }
 
 // ---------------------------------------------------------------------------
@@ -1017,6 +1060,69 @@ impl BbrRs {
         }
     }
 
+    /// ub_*: clear the open drained round's accumulators.
+    #[cfg(test)]
+    fn ub_reset(&mut self) {
+        let s = &mut self.rs;
+        s.ub_max_r = Duration::ZERO;
+        s.ub_sum_us = 0;
+        s.ub_n = 0;
+        s.ub_min_r = None;
+    }
+
+    /// ub_*: one r_e of the open drained round.
+    #[cfg(test)]
+    fn ub_add(&mut self, r: Duration) {
+        let s = &mut self.rs;
+        s.ub_max_r = s.ub_max_r.max(r);
+        s.ub_sum_us += r.as_micros() as u64;
+        s.ub_n += 1;
+        s.ub_min_r = Some(s.ub_min_r.map_or(r, |m| m.min(r)));
+    }
+
+    /// ub_*: the drained round ended; R-hat := its bound (kept when it had no sample).
+    #[cfg(test)]
+    fn ub_finish(&mut self) {
+        let mirror = self.config.rev.ub_mirror;
+        let s = &mut self.rs;
+        if s.ub_n > 0 {
+            s.ub_r = Some(if mirror {
+                let mean = Duration::from_micros(s.ub_sum_us / s.ub_n as u64);
+                (2 * mean).saturating_sub(s.ub_min_r.unwrap_or(mean))
+            } else {
+                s.ub_max_r
+            });
+        }
+        s.ub_last_n = s.ub_n;
+        s.ub_rounds += 1;
+    }
+
+    /// ub_*: Drain's drained round (P_d, E], the same bookkeeping as ProbeRtt's;
+    /// the event that sets P_d is not sampled (it runs after this).
+    #[cfg(test)]
+    fn ub_round(&mut self, r_e: Option<Duration>) {
+        if !self.rs.ub_active {
+            return;
+        }
+        let Some(p_d) = self.rs.ub_pd else { return };
+        if let Some(r) = r_e {
+            self.ub_add(r);
+        }
+        match self.rs.ub_end {
+            None => {
+                if self.max_acked_packet_number > p_d {
+                    self.rs.ub_end = Some(self.max_sent_packet_number);
+                }
+            }
+            Some(e) if self.max_acked_packet_number >= e => {
+                self.ub_finish();
+                self.rs.ub_active = false;
+                self.rs.ub_done = true;
+            }
+            Some(_) => {}
+        }
+    }
+
     /// Test accessors for the variants' state.
     #[cfg(test)]
     pub(crate) fn ev_diag(&self) -> EvDiag {
@@ -1028,6 +1134,9 @@ impl BbrRs {
             rounds: self.rs.ev_rounds,
             restarts: self.rs.ev_restarts,
             now_ne: self.rs.now_ne,
+            ub_r_us: self.rs.ub_r.map_or(0, |d| d.as_micros() as u64),
+            ub_n: self.rs.ub_last_n,
+            ub_k: self.rs.ub_rounds,
         }
     }
 
@@ -1092,6 +1201,27 @@ impl BbrRs {
         };
         self.rs.last_a = a;
         let mut target = t + a;
+        if rev.ub_rep || rev.ub_max || rev.ub_sum {
+            let bw = self.max_bandwidth.get_estimate() as u128;
+            let m = self.min_rtt;
+            let r = self.rs.ub_r.unwrap_or(2 * m);
+            let bytes = |d: Duration| (bw * d.as_micros() / 1_000_000) as u64;
+            let v1 = bytes(2 * m);
+            let (term, binds) = if rev.ub_max {
+                (bytes(r.max(2 * m)), r > 2 * m)
+            } else if rev.ub_sum {
+                (bytes(m + r.max(m)), r > m)
+            } else {
+                (bytes(r), bytes(r) > v1)
+            };
+            self.rs.ev_bind_d += 1;
+            if binds {
+                self.rs.ev_bind_n += 1;
+            }
+            if bw > 0 {
+                target = term + a;
+            }
+        }
         if rev.fill_evidence || rev.fill_evidence_pk {
             let bru = (self.max_bandwidth.get_estimate() as u128 * self.rs.ru.as_micros() / 1_000_000) as u64;
             self.rs.ev_bind_d += 1;
@@ -1295,12 +1425,41 @@ impl BbrRs {
             self.cwnd_gain = K_DRAIN_CWND_GAIN;
             #[cfg(test)]
             {
+                self.rs.ub_active = false;
+                self.rs.ub_done = false;
+            }
+            #[cfg(test)]
+            {
                 if self.config.rev.drain {
                     self.cwnd_gain = self.high_cwnd_gain;
                 }
             }
         }
-        if self.mode == Mode::Drain && in_flight <= self.get_target_cwnd(1.0) {
+        #[cfg(test)]
+        let drained = self.mode == Mode::Drain && in_flight <= self.get_target_cwnd(1.0);
+        #[cfg(test)]
+        {
+            let rev = self.config.rev;
+            let ub = rev.ub_rep || rev.ub_max || rev.ub_sum;
+            if drained && ub && !self.rs.ub_active && !self.rs.ub_done {
+                // the drain moment: Drain's drained round starts (P_d)
+                self.ub_reset();
+                self.rs.ub_active = true;
+                self.rs.ub_pd = Some(self.max_sent_packet_number);
+                self.rs.ub_end = None;
+                if !rev.ub_open {
+                    return;
+                }
+            }
+            if ub && !rev.ub_open && self.mode == Mode::Drain && !self.rs.ub_done {
+                return;
+            }
+        }
+        #[cfg(test)]
+        let exit = drained || (self.mode == Mode::Drain && self.rs.ub_done && !self.config.rev.ub_open);
+        #[cfg(not(test))]
+        let exit = self.mode == Mode::Drain && in_flight <= self.get_target_cwnd(1.0);
+        if exit {
             self.enter_probe_bandwidth_mode(now);
             #[cfg(test)]
             {
@@ -1334,6 +1493,8 @@ impl BbrRs {
             self.probe_rtt_drain_pn = None;
             self.probe_rtt_end_pn = None;
             self.probe_rtt_rounds_done = 0;
+            #[cfg(test)]
+            self.ub_reset();
             self.probe_rtt_entered_at = Some(a_e);
             self.probe_rtt_entries += 1;
         }
@@ -1352,6 +1513,8 @@ impl BbrRs {
         };
         if let Some(r) = r_e {
             self.probe_rtt_min = Some(self.probe_rtt_min.map_or(r, |m| m.min(r)));
+            #[cfg(test)]
+            self.ub_add(r);
         }
         match self.probe_rtt_end_pn {
             None => {
@@ -1381,6 +1544,8 @@ impl BbrRs {
                         self.rs.m_ld = m;
                     }
                 }
+                #[cfg(test)]
+                self.ub_finish();
                 self.min_rtt_stamp = Some(a_e);
                 if let Some(entered) = self.probe_rtt_entered_at.take() {
                     self.probe_rtt_us_done += a_e.saturating_duration_since(entered).as_micros() as u64;
@@ -1694,6 +1859,8 @@ impl Controller for BbrRs {
 
         #[cfg(test)]
         self.ld_update(event.map(|e| a_e.saturating_duration_since(e.max_sent)));
+        #[cfg(test)]
+        self.ub_round(event.map(|e| a_e.saturating_duration_since(e.max_sent)));
         self.maybe_exit_startup_or_drain(a_e, in_flight);
 
         #[cfg(test)]

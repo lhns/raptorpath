@@ -2094,11 +2094,17 @@ fn floor_run(rev: Rev) -> (f64, f64, f64, f64) {
     let (p0, _) = rx_at(&r, a);
     let (p1, _) = rx_at(&r, b);
     let fill = (p1 - p0) as f64 / (c2_rate() * span);
+    let (e0, e1) = (ss[0].ev, ss[ss.len() - 1].ev);
+    let bd = e1.bind_d.saturating_sub(e0.bind_d);
+    let bind = if bd == 0 { f64::NAN } else { e1.bind_n.saturating_sub(e0.bind_n) as f64 / bd as f64 };
+    let mut w: Vec<f64> = ss.iter().map(|s| s.w as f64).collect();
     println!(
-        "[c2 floor] planted at {tp:?} median m-hat={med_m:.0}us backlog={backlog:.3} payload/wire f={factor:.4} ({}/{}) fill(payload)={fill:.4} fill/f={:.4}",
+        "[c2 floor] planted at {tp:?} median m-hat={med_m:.0}us backlog={backlog:.3} payload/wire f={factor:.4} ({}/{}) fill(payload)={fill:.4} fill/f={:.4} bind={bind:.3} R-hat={}us medW={:.0}",
         r.dg_max,
         r.wire_max,
-        fill / factor
+        fill / factor,
+        e1.ub_r_us,
+        gp_med(&mut w)
     );
     (med_m, backlog, fill, factor)
 }
@@ -2495,6 +2501,8 @@ enum CoVar {
     Default,
     Textbook,
     ConstW(f64),
+    /// A `Rev::only` variant by name (BBRGP_RUN=3: default + BBRGP_VARIANTS).
+    Rev(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -2522,6 +2530,7 @@ fn co_run(c: CoJob, secs: u64) -> String {
     let (cc, rev, k) = match c.var {
         CoVar::Default => (Cc::BbrRs, Rev::default(), 0.0),
         CoVar::Textbook => (Cc::BbrRs, Rev::only("textbook"), 0.0),
+        CoVar::Rev(n) => (Cc::BbrRs, Rev::only(n), 0.0),
         CoVar::ConstW(k) => {
             let r_ref = 2.0 * (c.d_us + c.j_us) as f64 * 1e-6;
             (Cc::ConstW((k * rate * f0 * r_ref).round() as u64), Rev::default(), k)
@@ -2559,19 +2568,33 @@ fn co_run(c: CoJob, secs: u64) -> String {
     };
     let (mut ws, mut owds, mut mh) = (Vec::new(), Vec::new(), Vec::new());
     let mut eps = String::new();
-    for (a, b) in epochs {
+    let mut epw = String::new();
+    for &(a, b) in &epochs {
         let (pa, _) = rx_at(&r, a);
         let (pb, _) = rx_at(&r, b);
         let fill = (pb - pa) as f64 / (rate * (b - a).as_secs_f64()) / f;
         let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t < b).collect();
         ws.extend(ss.iter().map(|s| s.w as f64));
+        let mut we: Vec<f64> = ss.iter().map(|s| s.w as f64).collect();
+        epw.push_str(&format!("{}{:.0}", if epw.is_empty() { "" } else { "/" }, gp_med(&mut we)));
         mh.extend(ss.iter().filter_map(|s| s.qcc.map(|q| q.rt_us as f64 / 1e3)));
         owds.extend(r.owd.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_secs_f64() * 1e3));
         eps.push_str(&format!(" {:.2}-{:.2}:{:.4}", a.as_secs_f64(), b.as_secs_f64(), fill));
     }
     let nr = if matches!(c.var, CoVar::ConstW(_)) { 0 } else { episodes(&r).len() };
+    // ub_*: one entry per finished drained round (R-hat us : events), from the 1 ms samples.
+    let mut ub = String::new();
+    let mut k_prev = 0;
+    for s in &r.samples {
+        if s.ev.ub_k != k_prev {
+            k_prev = s.ev.ub_k;
+            ub.push_str(&format!("{}{}:{}", if ub.is_empty() { "" } else { "/" }, s.ev.ub_r_us, s.ev.ub_n));
+        }
+    }
+    let last = r.samples.last().map(|s| s.ev).unwrap_or_default();
+    let bind = if last.bind_d == 0 { f64::NAN } else { last.bind_n as f64 / last.bind_d as f64 };
     format!(
-        "CO d={} j={} rate={} loss={} v={} k={} seed={} f={:.5} W0={} gp={:.3} owd={:.3} w={:.0} mh={:.3} pr={} ep={}",
+        "CO d={} j={} rate={} loss={} v={} k={} seed={} f={:.5} W0={} gp={:.3} owd={:.3} w={:.0} mh={:.3} pr={} bind={:.4} ub={} epw={} ep={}",
         c.d_us as f64 / 1e3,
         c.j_us as f64 / 1e3,
         c.rate_mbit,
@@ -2580,6 +2603,7 @@ fn co_run(c: CoJob, secs: u64) -> String {
             CoVar::Default => "default",
             CoVar::Textbook => "textbook",
             CoVar::ConstW(_) => "const_w",
+            CoVar::Rev(n) => n,
         },
         k,
         c.seed,
@@ -2590,6 +2614,9 @@ fn co_run(c: CoJob, secs: u64) -> String {
         gp_med(&mut ws),
         gp_med(&mut mh),
         nr,
+        bind,
+        if ub.is_empty() { "-".to_string() } else { ub },
+        if epw.is_empty() { "-".to_string() } else { epw },
         eps
     )
 }
@@ -2614,11 +2641,17 @@ fn c2_control_oracle() {
             for rate_mbit in [20, 100] {
                 for loss in [false, true] {
                     let mut vars: Vec<(CoVar, u64)> = vec![(CoVar::Default, seeds)];
-                    if which != 2 {
-                        vars.push((CoVar::Textbook, seeds));
-                    }
-                    if which != 1 {
-                        vars.extend(ks.map(|k| (CoVar::ConstW(k), cseeds)));
+                    if which == 3 {
+                        for n in gp_selected() {
+                            vars.push((CoVar::Rev(Box::leak(n.into_boxed_str())), seeds));
+                        }
+                    } else {
+                        if which != 2 {
+                            vars.push((CoVar::Textbook, seeds));
+                        }
+                        if which != 1 {
+                            vars.extend(ks.map(|k| (CoVar::ConstW(k), cseeds)));
+                        }
                     }
                     for (var, n) in vars {
                         for seed in 1..=n {
