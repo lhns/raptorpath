@@ -30,9 +30,11 @@ phase) and the driver's `mean_mbps`; medians of n = 6 (54b) and n = 4 (56). Read
   20-gap literal raised to 64) at the shipped store cuts D to 0.9 s with the same goodput.
 - **The 20-gap literal is ledger C02** (`law-ledger.yaml`: "20 none (a report-size choice)"),
   and its fix, lever B, is built and VM-guarded (status §52–§54, roadmap `rec-leverb-guard`).
-- **`store-law.md` §3.4 treats the two as one inequality**: old holes accumulate above a transit
-  P_h ∝ G_h/ε_run, so store size and gap horizon are coupled terms of the store law, not
-  separate fixes.
+- **`store-law.md` §3.4 treats the two as one inequality**, transit* < P_h(G_h): old holes
+  accumulate once the store's transit exceeds P_h, which scales with the gap horizon G_h over the
+  loss-run rate. Measured on these 54b rows: P_h(20) ∈ (1.9 k, 2.5 k) at c8 (B1024 shows no old
+  holes, B2048 1 289); predicted P_h(64) ≈ 6–8 k (L2048: none at 4.1 k). So store size and gap
+  horizon are one condition of the store law, not separate fixes.
 - **The owner ruled on both** (14, 16 and 19–20 Nov, `docs/roadmap/nodes.yaml`
   `rec-leverb-guard` notes): lever B and a smaller pool constant are workarounds; the fix is the
   store law (`store-law-derivation`).
@@ -305,9 +307,10 @@ seeds 42, 7, 11, 23. Not a registered test: a replication of the table above. Ro
 | C2800G | 4 | 2 800 | 961 | 1.22 | 0.79 | 206 | 0.117 | 104 | 0.84 | 1.17 |
 | BRUN2 | 2 | 1 743 | 663 | 1.33 | 2.29 | 20 | 0.047 | 94 | 0.91 | 1.05 |
 
-- **Every reading of §3f replicates.** The range cap stays inside the seed spread (S128 0.82,
-  S256 1.11); the gap arms at the dynamic cap cut D by 17–19 %; the fixed-cap pair cuts D by
-  64 % (C2800 3.39 s → C2800G 1.22 s); the static caps give D 0.15 / 0.57 / 3.39 s at room ≈ 0 /
+- **Every reading of §3f replicates.** At the dynamic cap the range and gap arms all land in
+  0.81–1.11 × B (S128 0.82, S256 1.11, G64 0.83, G256S256 0.81): this chain's seed spread is
+  wide enough that the dynamic-cap rows resolve no gap effect, as §3f said of the confounded
+  G arms. Only the fixed-cap pair resolves it: D falls 64 % (C2800 3.39 s → C2800G 1.22 s); the static caps give D 0.15 / 0.57 / 3.39 s at room ≈ 0 /
   68 / 1 376, and the two-point slope is (3.39 − 0.57) s / 1 308 = 2.2 ms per datagram; every
   static arm gains 15–21 % goodput. I is again identical to B on every row.
 - **The VM's run length does not move the regime** (BRUN2, 2 clean rows): D/B 0.91, goodput
@@ -397,8 +400,10 @@ Read against the stored VM rows of §0.
   swing: B's source is fully paused (`paused=100%`) on 0.11–0.20 of source ticks (median 0.13;
   `full-store-holes/paused_share.py`), every static arm on none. That ~13–15 points is the
   re-seed collapse of §2 and does not transfer: the VM latches at the ceiling instead. The
-  remaining ~4 points are the drain tail that a smaller room shortens, and that part does
-  transfer: the stored VM pool-1024 rows read 1.086 × the shipped rows' goodput.
+  remainder (a few points; the reviewer's estimate is ~4) would be the end-of-run drain that a
+  smaller room shortens. That split is not measured here (the `[DIAG]` source counter does not
+  mark the source's end on B rows); what is measured is that the VM, which has no swing, gains
+  1.086 × at pool 1024 (§0).
 - **The 2.1 ms/datagram slope is Little's law from two points**, C1400 (room 84) and C2800
   (room 1 376), and C1400 sits in the excluded small-room regime (κ ≫ 1, below). It agrees with
   1/(r·p) but is not a fit. The VM's own pair reads 3.35 ms: (4.44 − 0.93) s / (1 174 − 124)
@@ -438,9 +443,11 @@ now, before any session; the session's B arms at pools 2048 and 1024 are therefo
 `RWM_STORE=<n>` is a static override that switches the dynamic law off, so it would measure a
 different machine. The pool arms use plan 56's `P<pool>` entry (`loopdiag_battery.sh:523`:
 `RWM_STORE_PATH_POOL=<pool>`, nothing set at 2048, pool checked against the `[GATES]` echo by
-the parser). R4 at a pool has no entry yet: **one harness change**, an `RP<pool>` token =
-`P<pool>` + `RWM_QUIC_CC=bbr_rs` (the plan-69c1 R4 setting), with the parser's pool and CC
-echo checks extended to it. One seat: current main's binary, no build.
+the parser). R4 at a pool has no entry yet (checked: `BRS<n>` pairs `bbr_rs` with
+`RWM_STORE`, plan 67's armspec sets only the pool, and 69c1's R4 was a candidate binary seat,
+not an env arm): **one harness change**, an `RP<pool>` token = `P<pool>` +
+`RWM_QUIC_CC=bbr_rs` (main's switch for the in-tree BBR, gate off, as 69c1's R4), with the
+parser's pool and CC echo checks extended to it. One seat: current main's binary, no build.
 
 | arm | env | role | expected C (source phase) |
 |---|---|---|---|
@@ -494,7 +501,8 @@ room = C − F                    D = κ · room / (r·p)                 R4 −
   stored values, not scored.
 - **VOID and replacement.** A row is VOID if: its `[GATES]` echo (both ends) does not show the
   arm's pool and CC with `RWM_STORE` unset and `RWM_COPA_FEED=0`; it does not finish (rc ≠ 0 or
-  `dnf`); `np_act=1` on more than 20 ticks after t = 5 s (a leg drop, §5); or the battery's
+  `dnf`); `np_act=1` on more than 20 ticks after t = 5 s (a leg drop, §5; the stored 54b and 56
+  c8 rows show 0–4 such ticks, so the rule voids no control); or the battery's
   co-tenant / IO-pressure check flags it. Each VOID row is re-run once, at the end of the
   session in the same seed and rep slot. An arm with fewer than 4 scored rows is UNSCORED, and
   its clauses report as such.
@@ -542,36 +550,44 @@ ride any batch with c8-100 stages.
   - One process, 1 ms steps, no reordering within a leg.
 - **The side channel** (S128, S256, G256S256, C2800G) costs no reverse-path bytes. A real wire
   with more than 64 ranges would need two datagrams or a different encoding.
-- **The leg drops are a link-model artifact meeting quinn's idle timeout; not the seam, not a
-  deadlock** (re-run with a trace, 2026-12-02). Two registered rows lost a leg for long:
-  S128 s11 (316 ticks of `np_act=1`, did not finish in 120 s) and S256 s42 (49 ticks). The
-  rows are deterministic: S128 s11 re-run on the same harness (`FS_TRACE=1`) reproduces it
-  exactly, and its trace reads (`full-store-holes/leg_trace.py`, output
-  `leg_trace_S128_s11.out`):
-  - quinn's leg-0 window falls to its 5 701-byte minimum at t = 33.2 s (the known quinn BBR
-    collapse, status §47) and the leg trickles a few datagrams per round trip;
-  - from t = 33.631 s every client-to-server datagram on leg 0 is lost: **22 in a row**, all
-    `drop_loss`, the last 14 of them quinn's PTO probes at 33.8, 34.1, 34.6, 35.6, 37.5, 41.5,
-    49.3 and 65.1 s (pairs, doubling back-off). The server's probes reach the client (that
-    direction has no loss);
-  - the server hears nothing from 33.63 s, so its 30 s idle timeout (`QUIC_IDLE_TIMEOUT`,
-    `quic.rs:224`) ends the leg-0 connection at about 63.6 s; the client's probe at 65.1 s is
-    the last, and the engine runs the rest of the row on leg 1 (cap 1 × pool) at 20 Mbit/s.
+- **The leg drops are a link-model artifact meeting quinn's back-off and idle timeout; not the
+  seam, not a deadlock** (re-run with traces, 2026-12-02). Registered rows: S128 s11 (316 ticks
+  of `np_act=1`, did not finish in 120 s) and S256 s42 (49 ticks). The rows are deterministic:
+  S128 s11 re-run on its own harness (`FS_TRACE=1`) reproduces exactly. At the head, on main's
+  GE chain, C700 s7 (an arm with no seam) was traced the same way. Readout
+  `full-store-holes/leg_trace.py`; outputs `leg_trace_S128_s11.out` (old chain) and
+  `leg_trace_C700_s7_ge.out` (GE, head). Both traces read the same:
+  - quinn's leg-0 window falls to its minimum (5 701 B in S128 s11 at t = 33.2 s; 6 651 B in C700
+    s7 at 30.2 s). Measured from `qcwnd=`; the cause is not read here (inferred: the §47 quinn
+    BBR collapse or the start of the loss run itself);
+  - from then on every client-to-server datagram on leg 0 is lost: **22 in a row** (S128 s11,
+    t = 33.63–65.07 s: 6 data datagrams and 16 PTO probes, in pairs at 33.8, 34.1, 34.6, 35.6,
+    37.5, 41.5, 49.3 and 65.1 s, doubling back-off) and **25 in a row** (C700 s7, 30.35–84.94 s),
+    all `drop_loss`. The server-to-client direction (no loss) delivers the server's probes;
+  - the engine marks the leg inactive (`np_act=1`, sustained) at t ≈ 44 s in both rows, 10–14 s
+    after the leg went silent;
+  - the server last hears leg 0 at 33.64 s / 30.34 s and sends its last probe at 52.2 s / 56.0 s;
+    the client's last probes are at 65.1 s / 84.9 s. Both are consistent with quinn's 30 s idle
+    timeout (`QUIC_IDLE_TIMEOUT`, `quic.rs:224`) closing each end 30 s after it last heard the
+    other (inferred from the constant and the timing; no log line shows the close). The rest of
+    the row runs on leg 1 (cap 1 × pool) at 20 Mbit/s.
   - **Why it is the link model.** The chain is per datagram: in the loss state each datagram is
     lost with probability 1 − 1/run = 0.84 (run 6.3), and the state only moves when a datagram
-    is sent. A sender down to PTO probes therefore stays in a loss run for seconds, and 22 in
-    a row has probability about 0.84²¹ ≈ 0.03 once a run starts at a trickle. netem steps its
-    chain per skb with q = 0.5, so the same 22 lost probes would be about 0.5²¹ ≈ 5·10⁻⁷ on the
-    VM. Main's `Burst::GilbertElliott` is per datagram too, and its re-run shows the exposure:
-    6 of 44 rows drop a leg (§3d).
+    is sent. A sender down to PTO probes stays in a loss run for seconds, and 22–25 in a row is
+    about 0.84²¹ to 0.84²⁴ ≈ 0.015–0.03 per run that starts at a trickle. netem steps its chain
+    per skb with q = 0.5, so the same run of lost probes would be about 0.5²¹ ≈ 5·10⁻⁷ on the
+    VM; the stored 54b and 56 c8 rows show at most 4 `np_act=1` ticks after t = 5 s. Main's
+    `Burst::GilbertElliott` is per datagram too, and its re-run shows the exposure: 6 of 44
+    rows drop a leg (§3d).
   - **Not the seam.** The seam changes no link draw and no quinn state; it moves the
-    trajectory so that a loss run starts while the window is at its minimum. B s11 on the same
-    harness never drops a leg, and on the GE chain three of the six leg-drop rows are in arms
-    with no seam at all (C700, C1400, BRUN2).
-  - **Engine note (not a deadlock, recorded for the owner).** The engine does not re-dial a leg
-    whose QUIC connection idles out; the row continues on one leg to the end. On a real path a
-    30 s one-way blackout would do the same. Whether a leg should be re-established is a
-    liveness design question outside this node; nothing here says it happens on the VM.
+    trajectory. B s11 on the old harness never drops a leg, and on the GE chain three of the six
+    leg-drop rows are in arms with no seam at all (C700, C1400, BRUN2), one of them traced
+    above.
+  - **Not a deadlock: the link really delivers nothing on leg 0.** Recorded for the owner, an
+    engine liveness note: the engine does not re-dial a leg whose QUIC connection idles out, so
+    the row continues on one leg to the end. A real 30 s one-way blackout would do the same.
+    Whether a leg should be re-established is a liveness design question outside this node;
+    nothing here says it happens on the VM.
   - S256 s42's 49 ticks were not re-traced; they recovered inside the idle timeout.
 - **Open.**
   - `[LAT]`'s pending bound (the node's third clamp) was not touched.
