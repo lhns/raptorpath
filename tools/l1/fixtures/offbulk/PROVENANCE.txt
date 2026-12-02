@@ -4,4 +4,4 @@ hoff_rt.rows 24 rows arms=B,Z from docs/l1-raw/hoff69/69b/rt/ld.log blob=061cdf8
 hoff_l.rows 12 rows arms=B,G from docs/l1-raw/hoff69/69b/l/ld.log blob=60d88e9870a2470e4fc84ad7ac021c078dd56f89
 hoff_p.rows 12 rows arms=B,G from docs/l1-raw/hoff69/69b/p/ld.log blob=043fdc0d0965baba4d11de78fef5540172b03678
 ledger_e15.yaml from docs/derivations/law-ledger.yaml (id, name, loc, clamp, depends_on of E15,K04,K05,K06,K07,K08,G01,E01,E02,K01,K11,C01) blob=2b895964f3f4cb9005582c768fcfb95d51e044f5
-source rev: a912f1f0f858e2aafccf08aaabc479b94d913ea2
+source rev: 1fcc2cec9d5e621b8a83dda67bd11966c87805e0

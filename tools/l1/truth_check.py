@@ -4,6 +4,10 @@ per-datagram wire loss (`[TRUTH] leg=<i> loss=`), against the band [0.90, 1.10],
 
     truth_check.py <ledger-or-fixture> [<ledger> ...] [--owed truth_owed.txt]   per arm, cell and leg: the readings, the mode and the class
 
+The truth is the engine's own DATAGRAM loss, not the harness's packet loss: [TRUTH] divides by every UDP packet on the leg, and at low rate 42-43 % of them are QUIC ACK-only packets (no engine datagram), which
+dilutes the truth and over-reads fed/truth (stage L, 12 of 12 rows 1.10-1.48). Per single-path row, data loss = (client datagrams sent: [IOWN] phase=run tx_dg + ctrl_dg) minus (server datagrams received: rx_dg),
+over the sent (reference reader: docs/l1-raw/hoff69/post/ltruth.py, branch lossfeed-design; `iown_fields`). A row that carries it (tdata_sent_p<i>, tdata_lost_p<i>) is read on it; the old total-packet ratio stays
+beside it as `ratio_all` (printed, never decides). A row without it (a multi-path leg, a log without [IOWN]) falls back to the total-packet ratio, marked mode `all`.
 Reading rule (5.1): a leg whose row lost >= FLOOR (1 000) datagrams is read per row; the legs of an arm's rows that lost fewer are pooled (sum of fed loss x egress over sum of lost: truth loss is
 lost / egress, so the ratio of the rates is the ratio of the counts) and read once if the pool lost >= FLOOR, else `UNREAD-LOWCOUNT`.
 Classes (5.2): CAND out of band where every BASE row is in band -> ABS-FAIL; both out of band -> held under the owed list's node (or a proposed one); BASE out, CAND in -> held; a cell with an
@@ -41,12 +45,32 @@ def load_owed(path):
     return out
 
 
+IOWN_C = re.compile(r"\[IOWN\] phase=run side=client path=(\d+) .*?tx_dg=(\d+) ctrl_batches=\d+ ctrl_dg=(\d+)")
+IOWN_S = re.compile(r"\[IOWN\] phase=run side=server path=(\d+) .*?rx_batches=\d+ rx_dg=(\d+)")
+
+
+def iown_fields(cli, srv):
+    """{tdata_sent_p0, tdata_lost_p0} from the last `[IOWN] phase=run` lines of a SINGLE-path row (client tx_dg + ctrl_dg, server rx_dg); {} when a line is missing or the row has a second path."""
+    cl = [m for m in (IOWN_C.search(x) for x in cli) if m]
+    sl = [m for m in (IOWN_S.search(x) for x in srv) if m]
+    if not cl or not sl or any(m.group(1) != "0" for m in cl + sl):
+        return {}
+    sent = int(cl[-1].group(2)) + int(cl[-1].group(3))
+    return {"tdata_sent_p0": sent, "tdata_lost_p0": sent - int(sl[-1].group(2))}
+
+
 def leg_reading(row, i):
-    """One leg of one row: dict(leg, fed, truth, lost, egress, ratio) or None when the leg has no fed or truth reading."""
+    """One leg of one row: dict(leg, fed, truth, lost, egress, ratio, ratio_all, mode) or None when the leg has no fed or truth reading. `egress` is the datagram count the loss rate is over (the engine's sent datagrams
+    in mode `data`, the harness's packets in mode `all`)."""
     fed, tr, lost, eg = row.get(f"plc_p{i}"), row.get(f"truth_loss_p{i}"), row.get(f"truth_lost_p{i}"), row.get(f"truth_egress_p{i}")
     if fed is None or tr is None or lost is None or eg is None:
         return None
-    return {"leg": i, "fed": fed, "truth": tr, "lost": lost, "egress": eg, "ratio": (fed / tr) if tr > 0 else None}
+    ratio_all = (fed / tr) if tr > 0 else None
+    sent, dlost = row.get(f"tdata_sent_p{i}"), row.get(f"tdata_lost_p{i}")
+    if sent and dlost is not None and sent > 0:
+        td = dlost / sent
+        return {"leg": i, "fed": fed, "truth": td, "lost": dlost, "egress": sent, "ratio": (fed / td) if td > 0 else None, "ratio_all": ratio_all, "mode": "data"}
+    return {"leg": i, "fed": fed, "truth": tr, "lost": lost, "egress": eg, "ratio": ratio_all, "ratio_all": ratio_all, "mode": "all"}
 
 
 def read_arm(rows, floor=FLOOR, band=BAND):
@@ -77,7 +101,8 @@ def read_arm(rows, floor=FLOOR, band=BAND):
                 unread = True
         out_n = sum(1 for v in readings if not band[0] - 1e-9 <= v <= band[1] + 1e-9)       # inclusive, with float slack (0.011 / 0.01 reads 1.1000000000000001)
         n_out += out_n
-        out[i] = {"mode": "+".join(modes), "readings": readings, "lost": sum(x["lost"] for x in lst), "status": status, "n_out": out_n}
+        out[i] = {"mode": "+".join(modes), "readings": readings, "lost": sum(x["lost"] for x in lst), "status": status, "n_out": out_n,
+                  "basis": sorted({x["mode"] for x in lst}), "all_packets": [x["ratio_all"] for x in lst if x["ratio_all"] is not None]}
     return {"legs": out, "n_out": n_out, "unread": unread}
 
 
@@ -121,7 +146,9 @@ def report(rows, base_arm, cand_arm, owed, out=print):
         out(f"TRUTH {cell} base={fmt_span(c['base'])} cand={fmt_span(c['cand'])} out(base/cand rows)={c['n_out_base']}/{c['n_out_cand']} {c['verdict']}")
         for name, rd in (("base", c["base_read"]), ("cand", c["cand_read"])):
             for i, leg in rd["legs"].items():
-                out(f"  {name} leg{i} {leg['mode']} lost={leg['lost']} readings={['%.3f' % x for x in leg['readings']]} {leg['status']}")
+                out(f"  {name} leg{i} {leg['mode']} basis={'+'.join(leg['basis'])} lost={leg['lost']} readings={['%.3f' % x for x in leg['readings']]} {leg['status']}")
+                if "data" in leg["basis"]:
+                    out(f"  {name} leg{i} REPORTED total-packet ratio (not scored): {['%.3f' % x for x in leg['all_packets']]}")
 
 
 def main(argv):

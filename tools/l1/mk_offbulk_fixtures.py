@@ -13,11 +13,14 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 OUT = os.path.join(HERE, "fixtures", "offbulk")
 TOP = ("bin_sha", "arm", "cell", "seed", "rep", "status", "dnf", "bytes", "mbps", "cpu_cli", "cpu_srv", "inorder_mean", "coded_share", "src", "cod", "plan", "stage", "void69", "problems")
 TOP_RE = re.compile(r"^(truth_(egress|lost|loss)_p\d+|plc_p\d+|feed_ratio_p\d+)$")
 W = {"P69ROW": ("cod", "coded_share", "cod_src", "cpu_cli_gb", "cpu_srv_gb", "inorder_mean_ms", "hand_bind", "spare_bind", "rr"),
      "P67ROW": ("cod", "coded_share", "taper", "pslot", "fill_coded", "rr_med", "beta_med")}
+# the engine's datagram counts ([IOWN] phase=run) come from each row's own logs in the stage's diag-ld.tgz (single-path rows only)
+TGZ = {"hoff_l": "hoff69/69b/l/diag-ld.tgz", "hoff_p": "hoff69/69b/p/diag-ld.tgz", "hoff_rt": "hoff69/69b/rt/diag-ld.tgz"}
 SOURCES = [("sa", "P67ROW", "vmb1/sa/ld.log", ("S1", "S2")), ("hoff_a", "P69ROW", "hoff69/69b/a/ld.log", ("B", "Z")), ("hoff_rt", "P69ROW", "hoff69/69b/rt/ld.log", ("B", "Z")),
            ("hoff_l", "P69ROW", "hoff69/69b/l/ld.log", ("B", "G")), ("hoff_p", "P69ROW", "hoff69/69b/p/ld.log", ("B", "G"))]
 LEDGER_IDS = ("E15", "K04", "K05", "K06", "K07", "K08", "G01", "E01", "E02", "K01", "K11", "C01")
@@ -60,6 +63,13 @@ def main(root, rev=None, repo=None, ledger=None):
     for name, tag, rel, arms in SOURCES:
         path = os.path.join(root, "docs", "l1-raw", rel)
         out = []
+        logs = {}
+        if name in TGZ:
+            import tarfile
+            with tarfile.open(os.path.join(root, "docs", "l1-raw", TGZ[name])) as tf:
+                for m in tf.getmembers():
+                    if m.isfile() and m.name.endswith(("-c.log", "-s.log")):
+                        logs[m.name.split("/")[-1]] = tf.extractfile(m).read().decode("utf-8", "replace").splitlines()
         for ln in open(path, encoding="utf-8", errors="replace", newline=""):
             ln = ln.rstrip(chr(13) + LF)
             if not ln.startswith(tag + " "):
@@ -69,6 +79,10 @@ def main(root, rev=None, repo=None, ledger=None):
                 continue
             c = {k: r[k] for k in TOP if k in r}
             c.update({k: v for k, v in r.items() if TOP_RE.match(k)})
+            if logs:
+                import truth_check
+                stem = "%s@def-%s-s%s-r%s-a1" % (r["cell"], r["arm"], r["seed"], r["rep"])
+                c.update(truth_check.iown_fields(logs.get(stem + "-c.log", []), logs.get(stem + "-s.log", [])))
             wk = "w69" if tag == "P69ROW" else "w67"
             c[wk] = {k: r[wk][k] for k in W[tag] if k in (r.get(wk) or {})}
             out.append(f"{tag} " + json.dumps(c, sort_keys=True, separators=(",", ":")))

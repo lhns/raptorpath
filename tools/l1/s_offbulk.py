@@ -2,7 +2,7 @@
 """The off-Bulk guard's row parser, witnesses and per-stage report (docs/derivations/guard-offbulk.md offbulk-v2, section 4.1); the battery (loopdiag_battery.sh, plans obA obR obP obM obL obE obC) and the
 envelope (loopdiag_offbulk.sh) call it where plan 69 calls s69_score.py. The tables and specs are plan_offbulk.py's (the registration is the file LD_OB_REG names); the scorer is offbulk_family.py.
 
-    s_offbulk.py row <obX> <cell> <arm> <seed> <rep> <rc> <wall> <drv> <cli> <srv> <cot> <sha>   one `P69ROW {json}` line (LD_SHA_<SEAT> = the seat's expected sha)
+    s_offbulk.py row [<obX>] <cell> <arm> <seed> <rep> <rc> <wall> <drv> <cli> <srv> <cot> <sha>   one `P69ROW {json}` line (LD_SHA_<SEAT> = the seat's expected sha)
     s_offbulk.py score <obX> <ledger...>      the stage's report: rows, voids, per-stage-cell readings (the family scorer on this stage alone), STOPS-OB
     s_offbulk.py smoke <obX> <smoke.log>      PASS / FAIL criteria, then SMOKE-PASS | SMOKE-FAIL (rc 0 / 1)
     s_offbulk.py gjson <score.txt> <ld.log>   the Bulk 41d stage's guard.txt facts as json
@@ -26,11 +26,20 @@ import s67_score as s67  # noqa: E402
 import s69_score as s69  # noqa: E402
 import stage3_parse as sp  # noqa: E402
 import tcount  # noqa: E402
+import truth_check as tc  # noqa: E402
 from threadp1_parse import inorder_delay_stats, last_tick_s  # noqa: E402
 
 LABELS = ("VOID-WITNESS", "VOID-INERT", "VOID-NOREPAIR", "VOID-NOREPAIR-RX", "VOID-RHO")
 INFRA, CRASH = s69.INFRA, s69.CRASH
 C2_ONLY = "c2-100"
+
+
+def _register():
+    for a in ("B", "C", "Z", "G") + po.C_ARMS:
+        pp.AFAM.setdefault(a, "CAND")      # place38_parse reads the gate family of an arm name (plan 69's s69_score._register does the same for its arms): the off-Bulk arms carry no gate arm
+
+
+_register()
 
 
 def _hint(stage, arm):
@@ -69,6 +78,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         row["law"] = {law["token"].rstrip("="): v}
         w["law"] = v
     row["bind"] = {g.rstrip("="): og.bind_fraction(cli, g) for _, g in (reg.get("bounds") or []) if g}
+    row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (truth_check: the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     if cell == C2_ONLY:
         row["tcount_ratio"] = tcount.read_tcount(cli)["ratio"]
     if stage in po.PACED:
@@ -118,7 +128,6 @@ def error_row(plan_id, cell, arm, seed, rep, rc, e):
 def stage_report(plan_id, paths, out=print):
     """The stage's report: row counts per (cell, arm), the void labels, and the family scorer's readings on this stage alone (the session verdict is offbulk_guard's)."""
     import offbulk_family as fam
-    import truth_check as tc
     reg = po.reg_from_env()
     stage = po.STAGE_OF_PLAN[plan_id]
     rows = [r for p in paths for r in s69.rows_of([p])[0]]
@@ -190,10 +199,10 @@ def main(argv):
         return 2
     cmd, a = argv[0], argv[1:]
     if cmd == "row":
-        plan_id = a[0]
-        cell, arm, seed, rep, rc, wall, drv, cli, srv = a[1:10]
-        cot = a[10] if len(a) > 10 else 0
-        sha = a[11] if len(a) > 11 else None
+        plan_id, a = (a[0], a[1:]) if a and a[0] in po.STAGE_OF_PLAN else (os.environ.get("LD_PLAN", ""), a)      # the battery passes no plan: LD_PLAN is the stage's token
+        cell, arm, seed, rep, rc, wall, drv, cli, srv = a[:9]
+        cot = a[9] if len(a) > 9 else 0
+        sha = a[10] if len(a) > 10 else None
         try:
             r = row_of(plan_id, cell, arm, seed, rep, rc, wall, lc.read(drv), lc.read(cli), lc.read(srv), cot, sha)
         except Exception as e:      # never raise: a parser that dies deletes the rows the abort accounting is made of

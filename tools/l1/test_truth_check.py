@@ -48,25 +48,33 @@ check("the guard of the change that fixes the input scores the ratio on CAND: in
 cl = tc.classify(rw.live(sa, "S1", "c8-100"), rw.live(sa, "S2", "c8-100"), "A/c8-100", owed, fixes=True)
 check("... and out of band on CAND -> ABS-FAIL", cl["verdict"] == "ABS-FAIL")
 
-# ---- the floor ---------------------------------------------------------------------------------------------------------------------------------
+# ---- the floor and the low-rate truth -----------------------------------------------------------------------------------------------------------
 lrows = [r for r in hl if r["arm"] == "B"]
-check("L rows lost 101-104 datagrams each", all(100 <= r["truth_lost_p0"] <= 105 for r in hl), sorted({r["truth_lost_p0"] for r in hl}))
+grows = [r for r in hl if r["arm"] == "G"]
+check("L rows lost 101-104 packets each on the harness's [TRUTH] (every UDP packet incl. QUIC ACK-only ones), and 59-90 engine datagrams", all(100 <= r["truth_lost_p0"] <= 105 for r in hl) and all(50 <= r["tdata_lost_p0"] <= 95 for r in hl), (sorted({r["truth_lost_p0"] for r in hl}), sorted({r["tdata_lost_p0"] for r in hl})))
+per = [tc.leg_reading(r, 0) for r in hl]
+check("on the engine's datagram loss fed/truth reads 0.973-0.994 on 12 of 12 L rows (both arms): the over-read was the instrument", len(per) == 12 and all(x["mode"] == "data" for x in per) and 0.972 <= min(x["ratio"] for x in per) and max(x["ratio"] for x in per) <= 0.995, (min(x["ratio"] for x in per), max(x["ratio"] for x in per)))
+check("the old total-packet ratio stays beside it (reported, never scored): 1.10-1.48 on the same 12 rows", len(hl) == 12 and 1.09 <= min(x["ratio_all"] for x in per) and max(x["ratio_all"] for x in per) <= 1.49, (min(x["ratio_all"] for x in per), max(x["ratio_all"] for x in per)))
+check("the old basis is the fallback for a row with no [IOWN] counts: mode `all`, its ratio the packet ratio", tc.leg_reading({k: v for k, v in hl[0].items() if not k.startswith("tdata")}, 0)["mode"] == "all" and abs(tc.leg_reading({k: v for k, v in hl[0].items() if not k.startswith("tdata")}, 0)["ratio"] - per[0]["ratio_all"]) < 1e-12)
 rd = tc.read_arm(lrows)
-check("6 stored L rows pool to about 610 lost: UNREAD-LOWCOUNT (the form's 12 rows give about 1 220)", rd["legs"][0]["status"] == "UNREAD-LOWCOUNT" and rd["unread"] and not rd["legs"][0]["readings"], rd)
-cl = tc.classify(lrows, [r for r in hl if r["arm"] == "G"], "L/c2-100", owed)
+check("6 stored L rows pool to about 460 lost datagrams: UNREAD-LOWCOUNT (a count, not a defect)", rd["legs"][0]["status"] == "UNREAD-LOWCOUNT" and rd["unread"] and not rd["legs"][0]["readings"] and 440 <= rd["legs"][0]["lost"] <= 480, rd["legs"][0])
+cl = tc.classify(lrows, grows, "L/c2-100", owed)
 check("a cell with an UNREAD-LOWCOUNT arm reads UNREAD-LOWCOUNT (treated as held, 5.3)", cl["verdict"] == "UNREAD-LOWCOUNT", cl["verdict"])
 dbl = lambda rows: rows + [dict(r, rep=r["rep"] + 10) for r in rows]      # noqa: E731      # 12 rows per arm, as the form runs L
 rd12 = tc.read_arm(dbl(lrows))
-v = rd12["legs"][0]["readings"]
-check("12 rows pool above the floor: one pooled reading, about 1.25, out of band", rd12["legs"][0]["mode"] == "pooled" and len(v) == 1 and 1.15 < v[0] < 1.4 and rd12["n_out"] == 1, (rd12["legs"][0]["mode"], v))
-cl = tc.classify(dbl(lrows), dbl([r for r in hl if r["arm"] == "G"]), "L/c2-100", owed)
-check("L at 12 + 12: both out of band, class owed: HELD under rate-defect-loss-feed-low-rate", cl["verdict"] == "HELD-rate-defect-loss-feed-low-rate", cl["verdict"])
+check("at 12 rows an arm pools about 920 lost datagrams, still under the 1 000 floor: UNREAD-LOWCOUNT; 14 rows clear it and read in band (the floor needs 13+ rows an arm at about 76 a row)",
+      rd12["legs"][0]["status"] == "UNREAD-LOWCOUNT" and 900 <= rd12["legs"][0]["lost"] < 1000
+      and tc.read_arm(dbl(lrows) + lrows[:2])["legs"][0]["mode"] == "pooled" and tc.read_arm(dbl(lrows) + lrows[:2])["n_out"] == 0 and 0.97 <= tc.read_arm(dbl(lrows) + lrows[:2])["legs"][0]["readings"][0] <= 1.0, rd12["legs"][0])
+cl = tc.classify(dbl(lrows) + lrows[:2], dbl(grows) + grows[:2], "L/c2-100", owed)
+check("L is no longer held for loss-feed reasons: with the count met both arms read in band", cl["verdict"] == "IN-BAND" and "L/c2-100" not in owed, cl["verdict"])
 # a mixed leg: rows over the floor read per row, the small ones pool
 mix = copy.deepcopy(rw.live(sa, "S1", "c2-100")[:3]) + dbl(lrows)
 for r in mix[:3]:
     r["truth_lost_p0"] = 5000
 for r in mix[3:]:
     r["plc_p0"], r["truth_loss_p0"], r["truth_lost_p0"], r["truth_egress_p0"] = 0.05, 0.05, 150, 3000
+    r.pop("tdata_sent_p0", None)
+    r.pop("tdata_lost_p0", None)      # the packet basis (no [IOWN] counts) for this synthetic leg
 rd = tc.read_arm(mix)
 check("a leg with big and small rows reads the big ones per row and the small ones pooled (mode row+pooled)", rd["legs"][0]["mode"] == "row+pooled" and len(rd["legs"][0]["readings"]) == 4, rd["legs"][0])
 # band edges
@@ -76,8 +84,8 @@ check("T-loss not worse: max over legs of |ln(fed/truth)|, infinity for a leg th
       and rw.t_loss_not_worse({"plc_p0": 0.0, "truth_loss_p0": 0.01}) == float("inf") and rw.t_loss_not_worse({"x": 1}) is None)
 
 # ---- truth_owed.txt: the format and the shrink-only pin ------------------------------------------------------------------------------------------
-MAXIMUM = {"A/c8-100": "rate-defect-loss-feed-local-drops", "L/c2-100": "rate-defect-loss-feed-low-rate"}      # the list of 2026-12-02; it can lose lines, never gain one
-check("truth_owed.txt parses and every entry carries a node and a date", all(v["node"] and v["date"] for v in owed.values()) and len(owed) >= 1)
+MAXIMUM = {"A/c8-100": "rate-defect-loss-feed-local-drops", "L/c2-100": "rate-defect-loss-feed-low-rate"}      # the list of 2026-12-02 (L left it the same day: instrument, not feed); it can lose lines, never gain one
+check("truth_owed.txt parses, every entry carries a node and a date, and A/c8-100 is still held while L is not", all(v["node"] and v["date"] for v in owed.values()) and set(owed) == {"A/c8-100"})
 check("shrink-only: every owed class and node is in the 2026-12-02 maximum", all(k in MAXIMUM and v["node"] == MAXIMUM[k] for k, v in owed.items()), owed)
 for bad, why in (("OWED A/c8-100 | node=x\n", "no date"), ("OWED A/c8-100 | node=x date=2026-12-02 | r\nOWED A/c8-100 | node=y date=2026-12-02 | r\n", "duplicate"), ("junk\n", "not an OWED line")):
     with tempfile.TemporaryDirectory() as d:

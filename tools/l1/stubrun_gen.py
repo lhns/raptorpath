@@ -1114,6 +1114,48 @@ def gen67(cli, srv, drv, fam, nbytes, hint):
     return cli + c, srv + s_, drv + d
 
 
+# ── the off-Bulk guard (plan_offbulk.py, s_offbulk.py; the plans obA obR obP obM obL obE obC): plan 69b's generator plus the readings the off-Bulk witnesses and the family read: the registered law gauge `ifd=<I>/<D>` on
+# every [DIAG] (BASE I = 35, CAND I = 1990, D = 2000: it moves), [SPAN] lines (rr > 0) and a receiver [RFA] line (BASE's repair is sent AND used), the engine's `window_reliable` echo per RWM_C_RELIABLE, RWM_DELTA
+# echoed in [GATES], and the wire truth: 100 000 datagrams a leg, 2 500 lost (loss 0.025), the sender's fed loss plc= 0.025. STUB_BAD_OB (comma list): noeffect (CAND prints I = 35: the gauge does not move),
+# lossout (CAND's fed loss is 1.5 x the truth: T-loss out of band, BASE in band), cpu (CAND's client and server CPU x 1.3 on every stage), tradecpu (CAND's client CPU x 1.2 at stage A c2 only). ──
+def badob():
+    return set(x for x in os.environ.get("STUB_BAD_OB", "").split(",") if x)
+
+
+def gen_ob(cli, srv, drv, nbytes, fam, hint):
+    seat = seat69()
+    bad = badob()
+    plan = os.environ.get("LD_PLAN", "")
+    cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, hint, False, hoff=False, cum=True)
+    ifd = 35 if (seat == "BASE" or "noeffect" in bad) else 1990
+    out, k = [], 0
+    for ln in cli:
+        if ln.startswith("[DIAG]"):
+            k += 1
+            ln = ln + f" ifd={ifd}/2000"
+            out.append(ln)
+            continue
+        out.append(ln)
+    cli = out + [span59(j, False) for j in range(1, 41)]
+    srv = srv + ["[RFA] src_n=180000 dup_src=10 fill_src=900 fill_coded=50"]
+    reliable = os.environ.get("RWM_C_RELIABLE", "1") != "0"
+    fix = lambda lines: [re.sub(r"window_reliable: (true|false)", "window_reliable: " + ("true" if reliable else "false"), ln) if "perf configuration" in ln else ln for ln in lines]      # noqa: E731
+    cli, srv = fix(cli), fix(srv)
+    delta = os.environ.get("RWM_DELTA")
+    if delta:
+        setd = lambda lines: [(re.sub(r"RWM_DELTA=\S+", "RWM_DELTA=" + delta, ln) if "RWM_DELTA=" in ln else ln + " RWM_DELTA=" + delta) if "[GATES]" in ln else ln for ln in lines]      # noqa: E731
+        cli, srv = setd(cli), setd(srv)
+    mult = 1.5 if (seat == "CAND" and "lossout" in bad) else 1.0
+    cli = [re.sub(r"plc=[\d.]+", lambda m: "plc=%.4f" % (0.025 * mult), ln) if ln.startswith("[DIAG]") else ln for ln in cli]
+    drv = [re.sub(r"egress_dgrams=\d+", "egress_dgrams=100000", re.sub(r"netem_sent_dgrams=\d+", "netem_sent_dgrams=100000", re.sub(r"lost=\d+ loss=[\d.]+", "lost=2500 loss=0.025000", ln))) if "[TRUTH]" in ln else ln for ln in drv]
+    cm = 1.0
+    if seat == "CAND" and "cpu" in bad:
+        cm = 1.3
+    cc = 1.2 if (seat == "CAND" and "tradecpu" in bad and plan == "obA" and fam == "c2") else cm
+    drv = [re.sub(r"CPUSRV=([\d.]+)s CPUCLI=([\d.]+)s", lambda m: "CPUSRV=%.2fs CPUCLI=%.2fs" % (float(m.group(1)) * cm, float(m.group(2)) * cc), ln) if "CPUSRV=" in ln else ln for ln in drv]
+    return cli, srv, drv
+
+
 def main(argv):
     ca, cb, _hint, nbytes, _n, mode = argv[:6]
     fam = {"c1": "c1d" if mode == "dual" else "c1s", "c2": "c8" if cb == "c3" else "c2", "c3": "c3", "c3j0": "c3"}[ca]
@@ -1331,6 +1373,8 @@ def main(argv):
         cli, srv, drv = gen63(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc"):
         cli, srv, drv = gen69b(cli, srv, drv, nbytes, fam, _hint)
+    elif plan in ("obA", "obR", "obP", "obM", "obL", "obE", "obC"):      # the off-Bulk guard
+        cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("68", "68r", "68s", "68t", "68u", "68v"):
         cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, _hint, base)
     elif plan == "51":

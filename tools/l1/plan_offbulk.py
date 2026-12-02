@@ -141,7 +141,7 @@ def witness_problems(stage, cell, arm, w, reg):
     if stage in STAGE_PACE and not w.get("pace_ok"):
         out.append(("VOID-WITNESS", "pacer echo"))
     if stage in STAGE_DELTA and w.get("delta_echo") != STAGE_DELTA[stage]:
-        out.append(("VOID-WITNESS", "RWM_DELTA echo"))
+        out.append(("VOID-WITNESS", "RWM_DELTA echo %s (want %s)" % (w.get("delta_echo"), STAGE_DELTA[stage])))
     return out
 
 
@@ -288,7 +288,7 @@ C_FAIL_P = 0.05 / 3                 # s51's T1: FAIL at a preset iff the family 
 
 
 def c_cells():
-    cells = tuple(x for x in os.environ.get("LD_OB_C_CELLS", C2).split(",") if x)
+    cells = tuple(x for x in (os.environ.get("LD_OB_C_CELLS") or C2).split(",") if x)
     bad = [c for c in cells if c not in (C2, C8)]
     if bad:
         raise ValueError(f"LD_OB_C_CELLS has {bad} (want c2-100 and/or c8-100)")
