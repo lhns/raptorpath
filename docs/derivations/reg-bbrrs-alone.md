@@ -58,6 +58,8 @@ The change is listed here; it is not built yet:
   - a 69c rehearsal installs the saved binaries instead of building them.
 - `place38_parse.py` and `s69_score.py`:
   - C rows carry `row["b48"]` from `bbr48_score.row_readouts`, with B read as BASE and R4 as CAND;
+  - `bbr48_score._QCC_BLOCK` parses `qrn` (round 2's ProbeRtt round counter) and the row's last `qmin_us` per leg, for C's exposure witnesses (§5);
+  - stage D's on/off witnesses read the `[GATES]` echo of `RWM_DIAG`, `RWM_RDIAG` and `RWM_RTOBS` on both ends, and count `[DIAG]` and `[HOFF]` lines (§6);
   - `GATE-69G3`;
   - the C report (§5), the D report (§6), and the Z and family lines (§3, §4).
 - Tests: `test_plan69.py` and the stub-run cases for every new stage.
@@ -75,14 +77,14 @@ The change is listed here; it is not built yet:
 | **Z** | CAND, the same binary | none (both arms off) | reported: main's code today |
 
 - **Why B stays pinned while main has moved.** `gate-step2` merged into main as `e0cc044e`.
-  - Main's engine today equals CAND's: `git diff 0522c480 <main at launch> -- raptorpath/` is empty, which holds at `f140839b`.
+  - Main's engine today equals CAND's: `git diff 0522c480 <main at launch> -- raptorpath/ raptorpath-math/ gf256/ Cargo.toml Cargo.lock` is empty, which holds at `f140839b`. The pathspec covers the engine crate, the math crate, the vendored `gf256` and the workspace manifest and lockfile, so a dependency change cannot slip past it.
   - That replaces §17.2's freeze check. The operator runs it on the host before each launch, and a non-empty diff stops the launch.
   - B keeps the 69a pin so that G3 is comparable with G1, G2 and K.
   - The default-flip question is R4 against today's main, which is Z. So R4/B = (R4/Z) · (Z/B), and both factors are printed (§3).
-- **Base env, every row except stage D's diagnostics-off arms:** `RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1` (plan 41d's), Bulk, `--window-reliable`.
+- **Base env, every row except stage D's diagnostics-off arms:** `RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1` (plan 41d's) and `--window-reliable`. G3, Z and C rows run Bulk; stage D runs Realtime (§6).
   - Timeouts: 150 s on 400 MB c1 rows, 200 s on 600 MB and 5 GB rows.
 - **Scrub.** Every row runs under the battery's `env -u` list: `RWM_QUIC_CC`, `RWM_HOFF_GATE`, `RWM_BBR_PROBERTT_ROUNDS`, the store, place and reliability knobs, and plan 69's `RWM_PERF_RATE_MBIT` and `RWM_PERF_BURST`.
-  - For 69c the session also scrubs `RWM_CC_PACE`, `RWM_DELTA`, `RWM_MIN_R`, `RWM_COPA_DELTA`, `RWM_COPA_WIRE` and `RWM_COMPLETION_EXPOSURE`. Today only plans 51, 51e, 63 and 67 carry these (`SCRUB_EXTRA`).
+  - For 69c the session also scrubs `RWM_CC_PACE`, `RWM_DELTA`, `RWM_MIN_R`, `RWM_COPA_DELTA`, `RWM_COPA_WIRE`, `RWM_COMPLETION_EXPOSURE`, `RWM_CC_PACE_HR`, `RWM_COPA_FEED`, `RWM_COPA_COMPETE`, `RWM_INFL_CAP`, `RWM_INFL_BDP` and `RWM_REACT_CAP`. Today only plans 51, 51e, 63 and 67 carry these (`SCRUB_EXTRA`).
   - With the session scrub, no launch env can set the gate, a pacer or a controller knob on any arm.
 - **Controller witnesses (`VOID-WITNESS` otherwise, one replacement):**
   - R4 rows echo "burst-robust BBR" and carry a `[QCC]` block per active leg;
@@ -103,13 +105,13 @@ The change is listed here; it is not built yet:
 - **Seeds and order.** Plan 41c's twelve groups, rep-major: (42,1), (7,1), … (7,6).
   - Inside a group each cell runs the pair B, R4 on even groups and R4, B on odd groups.
   - G3's cells run c1s, c1d, c2, c8; C's run c1s, c1d.
-  - The Z row of a group runs right after the group's c2 pair and after its c8 pair. Its position rotates (before or after the pair) by group, so Z holds no fixed slot.
+  - Each group holds one Z row at c2 and one at c8, placed next to that cell's B, R4 pair: after the pair when the rep parity (g // 2) is even, before it when odd. So Z holds no fixed slot.
   - Z rows go to their own ledger and never enter G3's pools.
 - **Order of stages and sessions.**
   - 69c1 runs G3 with its Z rows, then D.
   - 69c2 runs only after 69c1's ledgers are complete, whatever its label.
   - The owner gets the label when both sessions exist.
-- **Replacement:** plan 41d's rule per stage. At most 4 witness-voided slots, each re-run once. More than that makes G3 NO VERDICT, C UNREAD and D UNREAD.
+- **Replacement:** plan 41d's rule per stage. At most 4 witness-voided slots, each re-run once. More than that makes G3 NO VERDICT, C UNREAD and D UNREAD. Exception: C's NOT MET outranks the cap. An R4 row above 0.25, or an R4 DNF or crash, reads NOT MET however many slots were voided.
 - **Run directories:** fresh `LD_ROOT` and `LD_SHM` for every launch, checked absent before launch.
 
 ## 4. The scored test (G3), and the readings beside it
@@ -138,13 +140,25 @@ The change is listed here; it is not built yet:
 
 Both p_rest values are printed: v2's 20 clauses, and §48's 24-clause v1 set, which the rows carry through `rtp_floor_p*`.
 
+**If C is cut or absent:** steps 1 and 2 read their c1 parts as UNREAD. The ladder prints a label only where its c2 and c8 parts decide it alone: `NOT-CONTROLLED` from G3's rows, or `REGRESSION` when step 3 fails on G3's rows. Otherwise it prints `LADDER INCOMPLETE (C cut or absent)`, never `PROMOTE-ELIGIBLE` or `CONTROLLED-WITH-COST`.
+
+**No in-session R4/Z at c1.** Z rows run only at c2 and c8. At c1s and c1d, R4/Z is (R4/B) / (Z/B from 69a G2): a cross-session ratio, labelled so.
+
 ## 5. The collapse witness (stage C)
 
 - **R2b** (status §48 Step 1, `bbr48_score.py`): per row and active leg, the share of `[DIAG]` lines at t ≥ 1 s with `qcwnd` < 0.5 · BDP_leg (250 000 B on a c1 leg) **and** B = `hand − tx` ≥ 98 datagrams. A row reads the maximum over its active legs. Both binaries print the inputs (69a logs).
 - **Row witnesses:** ≥ 20 s of post-warm-up span, plus §2's controller witnesses.
-- **Exposure witnesses (R4, per cell).** These show that R4 met the trigger §47's collapse needs:
-  - at least one R4 row with quinn's `qmin_us` below the path's base RTT (2 000 µs on c1): the latched early sample;
-  - ProbeRtt occupancy (`qm = R` share) > 0 on every R4 row.
+- **A crash row** at C is a row with rc ≠ 0 or no data (`s69_score.CRASH`: VOID-RC, NO_DATA).
+  - An R4 crash is never replaced (`plan69.NODATA_KEPT`) and counts as an R4 DNF: NOT MET.
+  - A B crash is replaced once under the cap.
+- **Exposure witnesses (R4, per cell).** These show that R4 met the conditions under which quinn's BBR collapses:
+  - **Latched minimum.** At least 3 of the 12 R4 rows read a last `qmin_us` on an active leg ≤ 500 µs. `qmin_us` is quinn's `rtt.min()`, logged beside m̂.
+    - Derivation of the 500 µs: quinn's ProbeBw window is about 2 · b̂ · min_rtt. With b̂ at the link rate L and the extra-acked term left out, it falls under R2b's 0.5 · BDP = 0.5 · L · R_base exactly when min_rtt < R_base / 4. On c1 (R_base = 2 ms) that is 500 µs.
+    - The bound errs toward exposure: a b̂ below L or any extra-acked allowance moves the threshold lower, not higher.
+    - §48b read this on 7 of 12 c1s and 10 of 12 c1d CAND rows.
+    - `qmin_us` = 0 is a real latched sample, not a missing value.
+  - **ProbeRtt executed.** On every R4 row, `qrn` ≥ 2 on the row's last `[QCC]` line, per active leg.
+    - The share of `qm = R` lines cannot serve. Round 2's ProbeRtt lasts one round, and `[QCC]` prints every 0.25 s. In stage K, 4 of 18 R4 leg-rows had no R line while `qrn` read 3–5.
 - **B shows the collapse** at a cell iff at least 3 of its 12 B rows read R2b > 0.25, or a B row is a DNF.
   - **Discriminating power,** if B collapses at §48b's rate: P(≥ 3 of 12) = 0.82 at c1s (p = 4/12) and 0.93 at c1d (p = 5/12), so about 0.76 that both cells read.
   - **Assumption, stated:** B (`3906ac6f`) collapses as §48b's BASE (`0a1ddb88`) did. 69a's 400 MB c1d rows read one B collapse per stage, so the collapse is still present on this BASE.
@@ -167,16 +181,26 @@ Both p_rest values are printed: v2's 20 clauses, and §48's 24-clause v1 set, wh
 - **Cell and arms:** c2 Realtime, 100 MB, ρ = 1 (`window_reliable` on both ends; plan 64's stage R), timeout 150 s. Four arms, 12 rows each, interleaved per group with the arm order rotated (plan69's `_rot`):
   - **B-off, Z-off:** diagnostics off, meaning `RWM_DIAG`, `RWM_RDIAG` and `RWM_RTOBS` all unset;
   - **B-on, Z-on:** plan 69's DIAG env.
-- **Witnesses that hold without DIAG:**
+- `RWM_GEN=0` stays on the off rows. It is the driver-mode sentinel, not a diagnostic.
+- **On/off witnesses (`VOID-WITNESS` otherwise, one replacement):**
+  - off rows: `[GATES]` reads `RWM_DIAG`, `RWM_RDIAG` and `RWM_RTOBS` all off, on both ends, and the row has zero `[DIAG]` and zero `[HOFF]` lines;
+  - on rows: `[GATES]` reads all three on, on both ends, and the row has at least one `[DIAG]` line.
+- **Witnesses on every D row:**
   - the controller echo (quinn's BBR on both seats);
   - the row's binary sha equals its seat's;
   - the echoed arm env is empty of `RWM_QUIC_CC` and `RWM_HOFF_GATE`;
   - `cpu_cli` and `cpu_srv` are non-null.
-  - The rehearsal must show the echo and the CPU fields on a diagnostics-off row, or stage D aborts (ABORT-SMOKE).
+- The rehearsal must show the echo, the `[GATES]` fields and the CPU fields on a diagnostics-off row, or stage D aborts (ABORT-SMOKE).
 - **Trigger, registered now:**
-  - if the diagnostics-off Z/B median of `cpu_cli/GB` or `cpu_srv/GB` exceeds 1.03, the work the arms-off build does is moved behind the arm (made to run only when an arm is on) before any default change;
-  - the trigger fires only if B's own resolution allows it. The +3 % rests on c2 Bulk BASE's resolution at n = 12 (69a G1 host score: q95 |x| 0.021 `cpu_cli`, 0.034 `cpu_srv`) and on 68v's twin spread (client CPU 0.9–4.5 % at n = 3);
-  - the stage prints D's own B-off resolution (q95 |x| over half-per-seed splits). If it exceeds 0.03 on a clause, that clause's trigger reads UNRESOLVED and goes to the owner with the numbers.
+  - Per CPU clause (`cpu_cli/GB`, `cpu_srv/GB`), with r = the diagnostics-off Z/B median and q = B-off's q95 |x| over half-per-seed splits, printed:
+    - **FIRED** iff r − 1 > max(0.03, q);
+    - **NOT FIRED** iff r − 1 ≤ 0.03 and q ≤ 0.03;
+    - **UNRESOLVED** otherwise, sent to the owner with the numbers.
+  - **FIRED** means the work the arms-off build does is moved behind the arm (made to run only when an arm is on) before any default change.
+  - Every clause also prints its rank-sum p, Z-off against B-off.
+  - **Basis, this cell's own resolution:** on 69b RT's B rows (DIAG on, n = 12), q95 |x| is 0.0385 for `cpu_cli` and 0.0744 for `cpu_srv`. 69b's Z/B (+8.0 % / +14.0 %) clears both.
+    - The spread with diagnostics off is unmeasured; q is read from this stage's B-off rows.
+    - If q stays near the DIAG-on values, a cost between 3 % and q reads UNRESOLVED, not NOT FIRED.
 - The DIAG-on pair reports the counter price on this cell, Z/B on against Z/B off.
 
 ## 7. Budget and wall time
@@ -188,15 +212,15 @@ Both p_rest values are printed: v2's 20 clauses, and §48's 24-clause v1 set, wh
 | 69c1 | D (48 rows) | 69b RT: 535 s for 36 rows | 720 s | 1 440 s (30 s a row) + 600 s |
 | 69c1 | **total** | | **≈ 5 900 s (1.6 h)** | **10 000 s; `LD_HARD` = launch + 3 h** |
 | 69c2 | tests, installs | as above | 900 s | 900 s |
-| 69c2 | C (48 rows) | §48b's 5 GB c1 rows: 2 562 s of row walls (B c1s max 153 s on a collapsed row) | 2 600 s | **every row at the 200 s timeout: 9 600 s** + 800 s replacements |
-| 69c2 | **total** | | **≈ 3 500 s (1 h)** | **11 500 s; `LD_HARD` = launch + 3.5 h** |
+| 69c2 | C (48 rows) | §48b's 5 GB c1 rows: 2 562 s of row walls (B c1s max 153 s on a collapsed row) | 2 600 s | **every row at the battery's row bound (`LD_BLOCK_ROW_S` = 215 s: the 200 s timeout plus bring-up): 10 320 s** + 860 s replacements |
+| 69c2 | **total** | | **≈ 3 500 s (1 h)** | **12 100 s; `LD_HARD` = launch + 3.5 h (12 600 s)** |
 
 - **Start thresholds:**
   - G3 is not started with under 7 000 s left before `LD_HARD`;
   - D under 2 100 s;
-  - C under 10 400 s.
+  - C under 11 200 s.
   - A cut G3 is scored at the n it reached and reads no PASS (TRUNCATED). A cut C or D reads at the rows it reached (§5).
-- **One session or two.** One session would expect about 2.6 h, but its worst case is about 16 600 s (4.6 h), too close to the owner's 5 h cap for a safe `LD_HARD`. So the registered design is two sessions, each well under the cap. The budget guard refuses a launch with less than the session's registered worst case left.
+- **One session or two.** One session would expect about 2.6 h, but its worst case is about 20 600 s (5.7 h), above the owner's 5 h cap. The split is forced: two sessions, each under the cap. The budget guard refuses a launch with less than the session's registered worst case left.
 - **Rehearsal:** its own short session before 69c1.
   - Tools tests.
   - Installs by sha.
@@ -204,7 +228,7 @@ Both p_rest values are printed: v2's 20 clauses, and §48's 24-clause v1 set, wh
     - G3: a B and an R4 row on each of c1s, c1d, c2 and c8, with all 22 clause fields non-null on R4;
     - Z: a row each on c2 and c8;
     - D: one row of each of its four arms;
-    - C: a B and an R4 row at c1s 5 GB, with R2b, span and exposure read.
+    - C: a B and an R4 row at c1s 5 GB, with R2b, span and both exposure fields read (`qrn` and the last `qmin_us` parsed per leg).
   - Every witness is read and no `gate=on` appears.
   - Worst case 3 600 s; `LD_HARD` = launch + 1.25 h.
 
@@ -252,7 +276,9 @@ A FAIL must not start an open-ended tuning loop.
 - `wrtt` p50 per leg: 25.5 ms at c2; 24 and 89.5 ms on c8's legs (stage K).
 - Quinn's send queue B per leg: 1 768 at c2; 857 and 322 on c8's legs. These are replaced by G3's R4 medians once read.
 
-**3. The oracle** is the fixed-window run, registered in `docs/derivations/bbrrs-control-oracle-registration.md` (`ca55c3de`, before any run; branch `bbrrs-std4`, result at `d100abf0`).
+**3. The oracle** is the fixed-window run, registered in `docs/derivations/bbrrs-control-oracle-registration.md` (`ca55c3de`, before any run; branch `bbrrs-std4`, code at `d100abf0`).
+- Its result is recorded in roadmap node `cc-fix-bbrrs-loaded-floor`. `bbrrs-std4` holds no result document: its docs are unchanged since `ca55c3de`.
+- **Scope:** c2-type cells in `cc_sim` (d, j, rate). It reads goodput, link fill and one-way delay; it has no in-order delay readout and no c8 (two-leg) cell.
 - Result: FEASIBLE in all 20 cells, at k = 1.0–1.1 (W ≈ k · L · 2(d + j)), with about half of default's one-way delay.
 
 **4. Headroom and stop, per clause type:**
@@ -260,7 +286,8 @@ A FAIL must not start an open-ended tuning loop.
 | clause type | headroom | stop when |
 |---|---|---|
 | goodput | R4 against the oracle's best goodput at the allowed delay | the headroom is inside the twin spread, 0.1–0.3 % goodput (68v's T twin, reg-handoff-gate §17.5) |
-| in-order delay | R4 against the oracle's best in-order delay at equal goodput | the headroom is inside B's resolution: q95 |x| 0.085 at c8, 0.018 at c2 |
+| in-order delay | R4 against the oracle's best in-order delay at equal goodput | the headroom is inside B's resolution: q95 |x| 0.085 at c8, 0.018 at c2. **Today the oracle has neither in-order delay nor c8, so no headroom can be shown, and by point 6 no fix round follows on this clause.** An oracle that reads it would need its own registration first |
+| `lag_E` | no oracle | no fix round. A `lag_E` flag goes to the owner as a finding, with the rows' `[LAG]` p99 and max (reg-handoff-gate §17.5) |
 | CPU | no oracle | `bbr_rs` is inside the per-packet bench limit (≤ 2.0 × quinn). That is already met (1.59, `docs/l1-raw/bench69`), so a CPU flag never starts a `bbr_rs` fix round. It goes to stage D's reading and the owner |
 
 **5. A cause outside the controller stops the loop.** If the confirmed cause lies outside the controller, no `bbr_rs` fix round follows on that clause.
@@ -275,14 +302,14 @@ A FAIL must not start an open-ended tuning loop.
   - Examples: `gate=on` on any row, a wrong controller echo, a wrong sha.
   - A STOP withholds PASS and MET and never masks a FAIL or NOT MET.
 - A seat sha different from 69a's: ABORT-SEAT before any row.
-- A non-empty `git diff 0522c480 <main at launch> -- raptorpath/`: no launch.
+- A non-empty `git diff 0522c480 <main at launch> -- raptorpath/ raptorpath-math/ gf256/ Cargo.toml Cargo.lock`: no launch.
 - A stage runs its whole table whatever the stops, and its test or report is printed. The ledger records the stop count and rows.
 
 ## 11. What each outcome triggers
 
 | G3 | C | goes to |
 |---|---|---|
-| PASS | MET | **Owner call `cc-user-bbrrs-promotion`:** `bbr_rs` the default without the gate (a new ADR superseding ADR-0054's default). Beside it: R4/Z and Z/B, stage D, the family split, the §48 ladder, round 1's price (`cc-bbrrs-r1`) and the bench (1.59) |
+| PASS | MET | **Owner call `cc-user-bbrrs-promotion`:** `bbr_rs` the default without the gate (a new ADR superseding ADR-0054's default). Before any default change, an off-Bulk R4 stage (Auto and Realtime) runs, because Bulk rows send no repair (`meas-guard-bulk-blind`). Beside it: R4/Z and Z/B, stage D, the family split, the §48 ladder, round 1's price (`cc-bbrrs-r1`) and the bench (1.59) |
 | PASS | NOT MET | No promotion. Owner with R4's R2b rows and bind gauges: round 2 does not hold the pipe in vivo |
 | PASS | UNREAD | No promotion yet. Owner told the witness is unread (B or exposure absent), with the discriminating-power line; the owner chooses a longer C or more rows |
 | PASS withheld by a STOP | any | No promotion. The stop rows, with the computed label, go to the owner as a harness or seat fault; the slot is re-run in a new session after the fault is fixed |
