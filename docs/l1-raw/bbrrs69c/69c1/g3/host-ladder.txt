@@ -1,0 +1,14 @@
+P_REST v2 (20 clauses, read) p=0.0016   v1 (24 clauses, section 48's) p=0.1167
+LADDER69C (section 48's ladder on clause set v2, applied in order; step 1's c1 parts and step 2's c1 tail read stage C's 5 GB R4 rows)
+  1. R2b c2-100: ok: median 0.0000 (limit 0.05), rows above 0.25: none, n=12
+  1. R2b c8-100: ok: median 0.0000 (limit 0.05), rows above 0.25: none, n=12
+  1. R2b c1s-400: unread: stage C absent
+  1. R2b c1d-400: unread: stage C absent
+  tail c2-100: holds: lowest 89.0 = 0.989 x median 89.9 -> holds
+  tail c8-100: holds: lowest 94.0 = 0.984 x median 95.6 -> holds
+  tail c1s-400: UNREAD: stage C absent
+  tail c1d-400: UNREAD: stage C absent
+  2. PROMOTE-ELIGIBLE: G3 not PASS, tail clause at c2 / c8 / c1s / c1d -> False
+  3. CONTROLLED-WITH-COST: p_rest (v2) 0.0016 > 0.05: False; goodput c2-100: R4 89.9 / B 90.2 = 0.997 (need >= 0.9) -> True; c8-100: R4 95.6 / B 98.3 = 0.973 (need >= 0.9) -> True; wrtt c2: R4 24.0 / B 107.5 ms = 0.223 (need <= 0.7) -> True; c8 slow leg: R4 87.5 / B 245.5 ms = 0.356 (need <= 0.7) -> True -> False
+  (step 1's c1 parts are UNREAD: NOT-CONTROLLED at c1 would outrank this label)
+LADDER69C REGRESSION

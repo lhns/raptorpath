@@ -1,0 +1,29 @@
+S69C REPORT stage=d plan=69cd rows=48/48 (reported, with the registered trigger)
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+CELL69D c2-100 Realtime 100 MB rho = 1 live rows Boff=12 Zoff=12 Bon=12 Zon=12
+READ69D Boff cpu_cli/GB n=12 med=127.700 range=120.200..136.800
+READ69D Boff cpu_srv/GB n=12 med=104.600 range=93.100..112.700
+READ69D Boff goodput n=12 med=68.999 range=67.849..70.158
+READ69D Zoff cpu_cli/GB n=12 med=125.800 range=110.300..135.700
+READ69D Zoff cpu_srv/GB n=12 med=99.500 range=84.900..111.500
+READ69D Zoff goodput n=12 med=69.099 range=62.993..69.847
+READ69D Bon cpu_cli/GB n=12 med=133.000 range=122.300..140.800
+READ69D Bon cpu_srv/GB n=12 med=112.550 range=92.600..115.700
+READ69D Bon goodput n=12 med=69.066 range=66.696..70.542
+READ69D Zon cpu_cli/GB n=12 med=136.300 range=124.500..142.500
+READ69D Zon cpu_srv/GB n=12 med=110.850 range=92.600..116.100
+READ69D Zon goodput n=12 med=69.129 range=67.660..70.310
+RATIO69D Z/B off cpu_cli/GB = 0.9851
+RATIO69D Z/B off cpu_srv/GB = 0.9512
+RATIO69D Z/B off goodput = 1.0014
+RATIO69D Z/B on cpu_cli/GB = 1.0248
+RATIO69D Z/B on cpu_srv/GB = 0.9849
+RATIO69D Z/B on goodput = 1.0009
+COUNTER69D cpu_cli/GB: the DIAG-on pair's counter price, Z/B on 1.0248 against Z/B off 0.9851 -> 1.0403
+COUNTER69D cpu_srv/GB: the DIAG-on pair's counter price, Z/B on 0.9849 against Z/B off 0.9512 -> 1.0354
+COUNTER69D goodput: the DIAG-on pair's counter price, Z/B on 1.0009 against Z/B off 1.0014 -> 0.9995
+CAP69D 0 voided slots (cap 4)
+TRIGGER69D-CLAUSE cpu_cli/GB: r = Z-off/B-off median 0.9851, q = B-off q95|x| over half-per-seed splits 0.0469, rank-sum p (two-sided, Z-off against B-off) 0.6225 -> UNRESOLVED
+TRIGGER69D-CLAUSE cpu_srv/GB: r = Z-off/B-off median 0.9512, q = B-off q95|x| over half-per-seed splits 0.1038, rank-sum p (two-sided, Z-off against B-off) 0.4367 -> UNRESOLVED
+TRIGGER69D UNRESOLVED (sent to the owner with the numbers)
