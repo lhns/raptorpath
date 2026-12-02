@@ -184,7 +184,7 @@ case "$PLAN" in
   60a) P_SMOKE=smoke60; P_SCORE=score60; P_CHECK=check60 ;;        # unused: the stage below calls s60_score.py / plan60.py directly
   60b) P_SMOKE=smoke60; P_SCORE=score60; P_CHECK=check60 ;;        # unused: as 60a
   65) P_SMOKE=smoke65r; P_SCORE=score65r; P_CHECK=check65r ;;      # unused: the stage below picks them
-  69a|69b|69c1|69c2|offbulk-1|offbulk-2|offbulk-3|offbulk-c) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # unused: loopdiag_p69.sh runs its own stages (s69_score.py / plan69.py)
+  69a|69b|69c1|69c2) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # unused: loopdiag_p69.sh runs its own stages (s69_score.py / plan69.py)
   67|67g|67x|67pre) P_SMOKE=smoke67; P_SCORE=score67; P_CHECK=check67 ;;      # unused: loopdiag_p67.sh runs its own stages (s67_score.py / plan67.py)
   61a) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: the stage below calls s61_score.py / plan61.py directly
   61b) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: as 61a
@@ -198,17 +198,20 @@ case "$PLAN" in
   68v) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;
   68r) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;        # unused: the stage below calls s68_report.py / plan68.py directly
   51e) P_SMOKE=smoke51e; P_SCORE=score51e; P_CHECK=check51e ;;     # unused: the stage below calls s51e_score.py / plan51e.py directly
-  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|69a|69b|69c1|69c2|offbulk-1|offbulk-2|offbulk-3|offbulk-c|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|63|64|65)"; exit 3 ;;
+  offbulk-1|offbulk-2|offbulk-3|offbulk-c) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # the off-Bulk guard (guard-offbulk.md): unused, loopdiag_offbulk.sh runs its own stages (s_offbulk.py / plan_offbulk.py)
+  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|69a|69b|69c1|69c2|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|63|64|65)"; exit 3 ;;
 esac
 # Test seams (test_stubrun.py runs this script end to end against stubs); on the VM none is set and the defaults are the real paths.
 DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOCK_VM:-/tmp/rwm-vm.lock}"; LOCK_RP="${LD_LOCK_RP:-$HOME/rp.lock}"
 # LD_REHEARSE=1 (plans 41c, 41d, 46, 47, 48, 52, 53, 54, 54b, 56, 57a, 57b, 59; status 48b amendment 1): the launch path up to and including each smoke and its check (gates, locks, builds,
 # binary pins, smoke rows), then stop: REHEARSAL-PASS / LD-ALL-REHEARSAL-DONE. No suites (unless LD_PRIOR_TESTS names a run to verify) and no battery.
 REHEARSE="${LD_REHEARSE:-0}"
+OB_REH=0; if [ "$OB" = 1 ] && [ "$REHEARSE" = 1 ]; then OB_REH=1; REHEARSE=0; fi      # the off-Bulk guard is rehearsable through its own envelope (loopdiag_offbulk.sh): the plan-list guard below does not apply to it, and REHEARSE is restored after it
 [ "$PLAN" = "62r0" ] && REHEARSE=1      # status 62: the rehearsal IS plan 62r0 (its rows are its smoke; no battery follows it); plan 62a has no rehearsal mode
 if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
-  case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|69a|69b|69c1|69c2|offbulk-1|offbulk-2|offbulk-3|offbulk-c) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|69a|69b|69c1|69c2|offbulk-1|offbulk-2|offbulk-3|offbulk-c only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
+  case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|69a|69b|69c1|69c2) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|69a|69b|69c1|69c2 only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
 fi
+[ "$OB_REH" != 1 ] || REHEARSE=1      # (see OB_REH above)
 # The guard's clause-set version (status 41d). Plan 41d IS the v2 guard (stage `guard 41d`: c2 / c8 rows at 600 MB, timeout 200, score41d). The session plans 47 and 52 run
 # their guard stage as plan 41c (clause set v1) unless LD_GUARD_SET=v2, which swaps it for plan 41d's stage. Every other plan keeps v1 and refuses the variable.
 GUARD_PLAN=41c
