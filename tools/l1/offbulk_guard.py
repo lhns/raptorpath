@@ -2,7 +2,8 @@
 """The off-Bulk guard file (docs/derivations/guard-offbulk.md section 8): `docs/l1-raw/<plan>/guard.txt`, the lines gate 4 greps, written by the scorer from the committed run directory and re-scored in CI
 byte for byte. This module formats them (guard_lines, deterministic: UTF-8, LF, fixed float formats, a fixed line order), computes the engine_tree digest, and drives the family scorer from a registration.
 
-    offbulk_guard.py score <registration.md> <stage>=<ledger> [<stage>=<ledger> ...] [--ledger law-ledger.yaml] [--g <g-stage.json>] [--confirm-p P] [--out guard.txt | --check guard.txt]
+    offbulk_guard.py score <registration.md> <stage>=<ledger> [<stage>=<ledger> ...] [--ledger law-ledger.yaml] [--g <g-stage.json>] [--confirm-p P] [--confirm-c-p P] [--flag <k>=<v>] [--out guard.txt | --check guard.txt]
+  a stage may name several ledgers: A=ld.log,repl.log. Stage C (CAND-only nudges, offbulk_c) feeds the c_fail flag: a preset FAIL (p <= 0.05/3) is HOLD-CONFIRM until --confirm-c-p, then FAIL if that p is <= 0.05.
     offbulk_guard.py engine-tree [<rev>] [--repo <dir>]       the engine_tree digest of a git rev (default HEAD)
 
 engine_tree recipe (one place): the text `<path> <sha>\\n` for the six paths in this order -- raptorpath/, raptorpath-math/, raptorpath-core/, gf256/, Cargo.lock, Cargo.toml -- where <sha> is the
@@ -129,7 +130,7 @@ def main(argv):
         return 0
     regpath, rest = argv[1], argv[2:]
     reg = po.parse_registration(open(regpath, encoding="utf-8").read())
-    stages, ledger, out, g_stage, conf_p, check = {}, None, None, None, None, None
+    stages, ledger, out, g_stage, conf_p, check, conf_c, flags = {}, None, None, None, None, None, None, {}
     it = iter(rest)
     for a in it:
         if a == "--ledger":
@@ -143,11 +144,25 @@ def main(argv):
             g_stage = json.load(open(next(it)))
         elif a == "--confirm-p":
             conf_p = float(next(it))
+        elif a == "--confirm-c-p":
+            conf_c = float(next(it))
+        elif a == "--flag":
+            k, _, v = next(it).partition("=")
+            flags[k] = [x for x in v.split(",") if x] if k == "holds" else (v or True)
         else:
             s, _, p = a.partition("=")
-            stages[s] = rw.load_rows(p)
+            stages[s] = [r for q in p.split(",") if q for r in rw.load_rows(q)]
     owed = tc.load_owed(os.path.join(HERE, "truth_owed.txt"))
-    res = fam.score_guard(reg, stages, owed=owed, confirm=None if conf_p is None else {"p": conf_p})
+    c_rows = stages.pop("C", None)
+    if c_rows is not None:      # stage C is not a family pool: its T1 verdict enters as a flag (a FAIL waits for its confirmation run, 3.3)
+        import offbulk_c
+        cres = offbulk_c.score_c(c_rows)
+        if cres["fails"]:
+            if conf_c is None:
+                flags["holds"] = list(flags.get("holds") or []) + ["HOLD-CONFIRM"]
+            elif conf_c <= 0.05:
+                flags["c_fail"] = True
+    res = fam.score_guard(reg, stages, owed=owed, confirm=None if conf_p is None else {"p": conf_p}, flags=flags)
     sline = None
     if ledger:
         sline = gs.stages_line(gs.stage_rule(ledger, os.path.join(HERE, "guard_reads.yaml"), start=reg["ledger_rows"]))

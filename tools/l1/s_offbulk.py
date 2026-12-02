@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""The off-Bulk guard's row parser, witnesses and per-stage report (docs/derivations/guard-offbulk.md offbulk-v2, section 4.1); the battery (loopdiag_battery.sh, plans obA obR obP obM obL obE obC) and the
+envelope (loopdiag_offbulk.sh) call it where plan 69 calls s69_score.py. The tables and specs are plan_offbulk.py's (the registration is the file LD_OB_REG names); the scorer is offbulk_family.py.
+
+    s_offbulk.py row <obX> <cell> <arm> <seed> <rep> <rc> <wall> <drv> <cli> <srv> <cot> <sha>   one `P69ROW {json}` line (LD_SHA_<SEAT> = the seat's expected sha)
+    s_offbulk.py score <obX> <ledger...>      the stage's report: rows, voids, per-stage-cell readings (the family scorer on this stage alone), STOPS-OB
+    s_offbulk.py smoke <obX> <smoke.log>      PASS / FAIL criteria, then SMOKE-PASS | SMOKE-FAIL (rc 0 / 1)
+    s_offbulk.py gjson <score.txt> <ld.log>   the Bulk 41d stage's guard.txt facts as json
+    s_offbulk.py tcount <obX> ...             (reserved)
+Rows carry the `P69ROW` prefix and the s69_score.rows_of loader reads them. Row fields beyond plan 69's: law {<token>: last [DIAG] value}, bind {<gauge>: post-boot bind fraction}, tcount_ratio (tcount.py, c2),
+w69.fill_coded / rr_med (BASE's repair witnesses, 4.1). Witnesses (plan_offbulk.witness_problems): BASE sent AND used repair (BASE only), the law gauge ran (both arms), rho, pacer, RWM_DELTA echo.
+STOP: the form has none (no gate to leak); a stop reader prints `STOPS-OB count=0` so the envelope's sidecar is uniform."""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import l1common as lc  # noqa: E402
+import offbulk_gauge as og  # noqa: E402
+import offbulk_rows as rw  # noqa: E402
+import plan_offbulk as po  # noqa: E402
+import place38_parse as pp  # noqa: E402
+import place41b_score as pb  # noqa: E402
+import s67_score as s67  # noqa: E402
+import s69_score as s69  # noqa: E402
+import stage3_parse as sp  # noqa: E402
+import tcount  # noqa: E402
+from threadp1_parse import inorder_delay_stats, last_tick_s  # noqa: E402
+
+LABELS = ("VOID-WITNESS", "VOID-INERT", "VOID-NOREPAIR", "VOID-NOREPAIR-RX", "VOID-RHO")
+INFRA, CRASH = s69.INFRA, s69.CRASH
+C2_ONLY = "c2-100"
+
+
+def _hint(stage, arm):
+    if stage == "C":
+        import plan51
+        return plan51.arm_hint(arm)
+    return po.STAGE_HINT[stage]
+
+
+def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=None):
+    reg = po.reg_from_env()
+    stage = po.STAGE_OF_PLAN[plan_id]
+    seat = "CAND" if stage == "C" else po.seat_of(arm)
+    hint = _hint(stage, arm)
+    sp.ARM_SPEC[arm] = ("window", "Rlc", hint, "ACTIVE")
+    row = pp.make_row(cell, arm, seed, rep, rc, wall, drv, cli, srv, int(cot or 0), sha, "def")
+    row["plan69"], row["plan"], row["stage"], row["seat"] = True, plan_id, stage, seat
+    spec = po.armspec_of(reg, plan_id, cell, arm)
+    row["bytes"] = int(os.environ["LD_ROW_BYTES"]) if os.environ.get("LD_ROW_BYTES") else (spec[0] if spec else None)
+    if (row.get("pipe_cli") == ["window", "Rlc", "realtime"] and row.get("pipe_srv") == ["window", "Rlc", "realtime"] and any(s67.REALTIME_ECHO in ln for ln in cli)
+            and any(s67.REALTIME_ECHO in ln for ln in srv) and "window-line-missing-on-window" in row["problems"]):
+        row["problems"].remove("window-line-missing-on-window")      # a Realtime row never prints the reliable-window line (plan 59's rule)
+        if row["status"] == "WITNESS-FAIL" and not row["problems"]:
+            row["status"] = "LIVE"
+    stt = inorder_delay_stats(cli)
+    row["inorder_mean"] = stt["mean"] * 1e3 if stt else None
+    row["inorder_p95"] = stt["p95"] * 1e3 if stt else None
+    row["tick_span_s"] = last_tick_s(cli)
+    w = s69.reading(cli, srv, drv, row, row["bytes"], cell, arm)
+    r7 = s67.readings(cli, srv, samples=False)
+    w["wr_cli"], w["wr_srv"], w["pace_echo"], w["pace_gate_cli"] = r7.get("wr_cli"), r7.get("wr_srv"), r7.get("pace_echo"), r7.get("pace_gate_cli")
+    w["fill_coded"], w["rr_med"] = r7.get("fill_coded"), r7.get("rr_med")
+    law = reg.get("law")
+    if law:
+        v = og.read_token(cli, law["token"])
+        row["law"] = {law["token"].rstrip("="): v}
+        w["law"] = v
+    row["bind"] = {g.rstrip("="): og.bind_fraction(cli, g) for _, g in (reg.get("bounds") or []) if g}
+    if cell == C2_ONLY:
+        row["tcount_ratio"] = tcount.read_tcount(cli)["ratio"]
+    if stage in po.PACED:
+        tok = [x.split("=", 1)[1] for x in (spec[3] if spec else []) if x.startswith("RWM_PERF_RATE_MBIT=")]
+        w["pace_ok"] = bool(w["pace_echo"]) and bool(tok) and w["pace_gate_cli"] == tok[0]
+    else:
+        w["pace_ok"] = True
+    if stage in po.STAGE_DELTA:
+        w["delta_echo"] = lc.gate_tok(cli, "RWM_DELTA")
+    if stage == "C":
+        import plan51
+        w["delta_echo"] = lc.gate_tok(cli, "RWM_DELTA")
+        want = plan51.delta_token(arm)
+        probs = [] if w["delta_echo"] == want else [("VOID-WITNESS", f"RWM_DELTA echo {w['delta_echo']} (want {want})")]
+    else:
+        probs = po.witness_problems(stage, cell, arm, w, reg)
+    cc = w.get("cc")
+    if cc != "bbr":
+        probs.append(("VOID-WITNESS", f"cc-echo={cc} (want quinn's BBR: the off-Bulk stages carry no controller arm)"))
+    row["w69"], row["stop69"] = w, []
+    row["void69"] = sorted({lab for lab, _ in probs})
+    sha_p = s69.sha_problems(seat, sha)
+    dnf = bool(row.get("dnf"))
+    cur = row["status"]
+    if sha_p:
+        row["problems"].extend(sha_p)
+        row["status"] = cur if cur in INFRA + CRASH else "VOID-SEAT"
+    elif cur in INFRA + CRASH:
+        pass
+    elif cur == "WITNESS-FAIL" and not dnf:
+        row["status"] = "VOID-WITNESS"
+        row["problems"].extend(f"{lab}: {txt}" for lab, txt in probs)
+    elif probs and not dnf:
+        row["problems"].extend(f"{lab}: {txt}" for lab, txt in probs)
+        row["status"] = sorted((lab for lab, _ in probs), key=LABELS.index)[0]
+    elif cur == "LIVE" and not dnf and stage in ("A", "M", "C") and row["tick_span_s"] < pb.MIN_TICK_S:      # the 600 MB rows: a row whose last tick is before 30 s is a void (plan 69 stage A / K)
+        row["status"] = "VOID-SHORT"
+        row["problems"].append(f"short-row last-tick={row['tick_span_s']}s (< {pb.MIN_TICK_S:g} s)")
+    return row
+
+
+def error_row(plan_id, cell, arm, seed, rep, rc, e):
+    return {"plan69": True, "plan": plan_id, "cell": cell, "arm": arm, "store": "def", "seed": str(seed), "rep": int(rep), "rc": int(rc) if str(rc).lstrip("-").isdigit() else 1,
+            "status": "NO_DATA", "problems": [f"parser-error {type(e).__name__}: {e}"], "dnf": None, "w69": {}, "stop69": [], "mbps": None, "cpu_cli": None, "cpu_srv": None}
+
+
+def stage_report(plan_id, paths, out=print):
+    """The stage's report: row counts per (cell, arm), the void labels, and the family scorer's readings on this stage alone (the session verdict is offbulk_guard's)."""
+    import offbulk_family as fam
+    import truth_check as tc
+    reg = po.reg_from_env()
+    stage = po.STAGE_OF_PLAN[plan_id]
+    rows = [r for p in paths for r in s69.rows_of([p])[0]]
+    out(f"OBREPORT stage={stage} plan={plan_id} rows={len(rows)}")
+    labs = {}
+    for r in rows:
+        for lab in r.get("void69") or []:
+            labs[lab] = labs.get(lab, 0) + 1
+    out(f"OBVOIDS {labs or 'none'}")
+    for cell in sorted({r["cell"] for r in rows}):
+        for arm in sorted({r["arm"] for r in rows if r["cell"] == cell}):
+            rs = [r for r in rows if r["cell"] == cell and r["arm"] == arm]
+            out(f"OBCELL {stage}/{cell} arm={arm} rows={len(rs)} live={sum(1 for r in rs if r['status'] == 'LIVE')} statuses={sorted({r['status'] for r in rs})}")
+    if stage == "C":
+        import offbulk_c
+        res = offbulk_c.score_c(rows)
+        for pre, d in res["presets"].items():
+            out(f"OBC {pre} p={d['p']:.4f} n={d['n']} {'FAIL' if d['fail'] else 'PASS'} (no step above d80 = {d['d80']}; FAIL iff p <= {po.C_FAIL_P:.4f})")
+        out(f"OBC-VERDICT {res['verdict']}")
+        return 0
+    if stage in fam.FAMILY_STAGES:
+        owed = tc.load_owed(os.path.join(HERE, "truth_owed.txt"))
+        r1 = dict(reg, base_arm="B", cand_arm=reg["cand_arm"])
+        res = fam.score_guard(r1, {stage: rows}, owed=owed, n_perm=int(os.environ.get("LD_OB_NPERM", "2000")))
+        for (s, c), v in sorted(res.stage_cells.items()):
+            out(f"OBREAD {s}/{c} role={v['role']} truth={v['truth']['verdict']} law_reads={v['law_reads']} live={v['live_c']}+{v['live_b']}")
+        out(f"OBFAMILY p={res.family['p']:.4f} clauses={res.family['n_clauses']} (this stage alone; the session's family is the guard's)")
+    out("STOPS-OB count=0 rows=none")
+    return 0
+
+
+def smoke(plan_id, path, out=print):
+    reg = po.reg_from_env()
+    rows = s69.rows_of([path])[0]
+    got = {(r["cell"], r["arm"]): r for r in rows}
+    want = [(c, a) for c, _, a, _, _ in po.stage_table(plan_id, reg, smoke=True)]
+    bad = []
+
+    def crit(name, fails):
+        out(("PASS " if not fails else "FAIL ") + name + ("" if not fails else ": " + "; ".join(fails)))
+        bad.extend(fails)
+    out(f"SMOKEOB {plan_id} rows={len(rows)}/{len(want)}")
+    crit("every smoke row ran", [f"{c} {a}: no row" for c, a in want if (c, a) not in got])
+    rs = [got[k] for k in want if k in got]
+    crit("every smoke row is LIVE with every witness read (the law gauge printed, rho, the pacer echo, the delta echo, BASE's repair sent and used)", [f"{r['cell']} {r['arm']}: {r['status']} {r['problems']}" for r in rs if r["status"] != "LIVE"])
+    crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
+    crit("every family clause field is non-null on every smoke row", [f"{r['cell']} {r['arm']}: null {c}" for r in rs for c in (rw.PACED_CLAUSES if r.get("stage") in po.PACED else rw.SCORED_CLAUSES) if not r.get("dnf") and rw.clause_value(r, c) is None])
+    if bad:
+        out("SMOKE-FAIL " + "; ".join(bad))
+        return 1
+    out("SMOKE-PASS")
+    return 0
+
+
+def gjson(score_path, ledger):
+    """The Bulk 41d stage's facts for GUARD-STAGE G: live rows over rows, the class and the 41d p."""
+    import re
+    t = open(score_path, errors="replace").read()
+    m = re.search(r"^GATE-69G\d (\S+(?: \S+)?)", t, re.M)
+    cls = (m.group(1).split(" (")[0].split()[0]) if m else "UNREAD"
+    p = re.search(r"GATE-41d[^\n]*?p\s*=\s*([\d.]+)", t)
+    rows = pp.rows_of([ledger])[0]
+    return {"live": "%d/%d" % (sum(1 for r in rows if r.get("status") == "LIVE"), len(rows)), "verdict": cls, "p": p.group(1) if p else "-"}
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+    cmd, a = argv[0], argv[1:]
+    if cmd == "row":
+        plan_id = a[0]
+        cell, arm, seed, rep, rc, wall, drv, cli, srv = a[1:10]
+        cot = a[10] if len(a) > 10 else 0
+        sha = a[11] if len(a) > 11 else None
+        try:
+            r = row_of(plan_id, cell, arm, seed, rep, rc, wall, lc.read(drv), lc.read(cli), lc.read(srv), cot, sha)
+        except Exception as e:      # never raise: a parser that dies deletes the rows the abort accounting is made of
+            r = error_row(plan_id, cell, arm, seed, rep, rc, e)
+        print("P69ROW " + json.dumps(r, sort_keys=True, default=str))
+        return 0
+    if cmd == "score":
+        return stage_report(a[0], a[1:])
+    if cmd == "smoke":
+        return smoke(a[0], a[1])
+    if cmd == "gjson":
+        print(json.dumps(gjson(a[0], a[1])))
+        return 0
+    if cmd == "stops":
+        print("STOPS-OB count=0 rows=none")
+        return 0
+    print(f"unknown command {cmd}")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

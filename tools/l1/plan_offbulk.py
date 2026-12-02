@@ -30,7 +30,9 @@ STAGE_DELTA = {"M": "0.05"}                      # beta = 0.5 on the Auto carrie
 STAGE_RHO1 = {"A": True, "R": True, "P": True, "M": True, "L": True, "E": False, "C": True}
 STAGE_PACE = {"P": "PC", "L": "LR", "E": "PM"}   # plan 68's cell codes (P, L); E is plan 51e's PM (35 Mbit/s, evicting)
 PACED = tuple(STAGE_PACE)
-N_GROUPS = 12
+REGISTERED_GROUPS = 12
+# LD_OB_GROUPS: the stub run's fast mode, a test seam (the envelope aborts ABORT-SEAM on it without LD_TEST_SEAMS=1)
+N_GROUPS = int(os.environ["LD_OB_GROUPS"]) if os.environ.get("LD_TEST_SEAMS") == "1" and os.environ.get("LD_OB_GROUPS") else REGISTERED_GROUPS
 SEEDS = plan69.SEEDS                             # 42, 7
 SEEDS_CONFIRM = ("43", "8")
 E_RATE_MBIT, E_BYTES, E_TIMEOUT = "35", 262_500_000, 75       # block E's PM shape (plan51e.py), VM batch 1 R2
@@ -40,7 +42,7 @@ ROW_S = {"A": 80, "R": 30, "P": 75, "M": 80, "L": 75, "E": 65, "C": 80}
 INSTALL_S, G_S, REPL_S = 260, 2930, 3000
 CORE_WORST_S, HARD_OFFSET_S = 15000, int(4.5 * 3600)
 CAP_S = 5 * 3600
-T_S, D_S, REHEARSAL_S = 1200, 720, 4500
+T_S, D_S, REHEARSAL_S = 1200, 720, 4500      # REHEARSAL_S: the registered rehearsal figure of plan 69 (section 7)
 DEFAULT_OFF_EXTRA_S = 7070
 
 
@@ -276,11 +278,341 @@ def parse_registration(text):
     return reg
 
 
+# ---- stage C (the preset-continuity nudges, CAND only) and stage T (the tunnel) -----------------------------------------------------------------------
+# C is s51's T1 on CAND alone: at each preset P in {Bulk, Auto, Realtime}, P / 1.02 against P x 1.02 on the Auto carrier (plan51's arms BM BP AM AP RM RP), 6 v 6 per cell, c2, and c8 when
+# `multipath` is read. 36 rows per cell, every one the CAND seat. The cells are the stage rule's (guard_stages: `C` at c8 too when K05-style multipath is read), passed by LD_OB_C_CELLS.
+C_ARMS = ("BM", "BP", "AM", "AP", "RM", "RP")
+C_PRESETS = {"Bulk": ("BM", "BP"), "Auto": ("AM", "AP"), "Realtime": ("RM", "RP")}
+C_ROWS_PER_ARM = 6
+C_FAIL_P = 0.05 / 3                 # s51's T1: FAIL at a preset iff the family p <= 0.05 / 3 (three presets)
+
+
+def c_cells():
+    cells = tuple(x for x in os.environ.get("LD_OB_C_CELLS", C2).split(",") if x)
+    bad = [c for c in cells if c not in (C2, C8)]
+    if bad:
+        raise ValueError(f"LD_OB_C_CELLS has {bad} (want c2-100 and/or c8-100)")
+    return cells
+
+
+def c_table(confirm=False):
+    """[(cell, "def", arm, seed, rep)]: rep-major, each group runs the six arms once per cell in a rotated order (plan69's rule with six arms); C_ROWS_PER_ARM groups (the stub's fast mode shrinks them)."""
+    seeds = SEEDS_CONFIRM if confirm else SEEDS
+    n = min(C_ROWS_PER_ARM, N_GROUPS)
+    out = []
+    for g in range(n):
+        seed, rep = seeds[g % 2], g // 2 + 1
+        for ci, cell in enumerate(c_cells()):
+            for arm in _rot(C_ARMS, g + ci):
+                out.append((cell, "def", arm, seed, rep))
+    return out
+
+
+def c_spec(arm):
+    """-> (bytes, timeout, hint, env): plan51's arm (the Auto carrier at RWM_DELTA = the nudged preset)."""
+    import plan51
+    return plan51.BYTES, plan51.TIMEOUT_S, plan51.arm_hint(arm), plan51.arm_env(C2, arm)
+
+
+# T: the tunnel stage (vm-batch-1-registration.md 3.3): ONE bring-up per (seat, hint), 5 transfers of 100 MB at seed 42, hints auto and realtime, both seats: 4 invocations, 20 transfers; plus the refusal
+# commands (`check` and `run` per object-mode key per seat: 16). The table and the scorer are here; the shell side is tun67_battery.sh's, which is keyed to plan 67's seats (B0 / S1) and its S06
+# refusal text: a generic T battery (BASE / CAND, the registration naming the refusal keys) is a later step.
+T_HINTS = ("auto", "realtime")
+T_SEATS = ("BASE", "CAND")
+T_REPS = 5
+T_KEYS = ("window_out_of_order", "window_coded_only", "window_generation_coding", "window_systematic_repair")
+
+
+def t_table():
+    """-> ([(seat, hint, [rep...])] the four invocations in run order, [(seat, cmd, key)] the sixteen refusal commands)."""
+    inv = [(s, h, list(range(1, T_REPS + 1))) for h in T_HINTS for s in T_SEATS]
+    ref = [(s, c, k) for s in T_SEATS for c in ("check", "run") for k in T_KEYS]
+    return inv, ref
+
+
+def score_t(transfers, refusals=None):
+    """T's scoring: `transfers` = {(seat, hint): [{"rc": 0, "mbps": x} ...]} (one dict per transfer, rc 0 = completed). T-complete (absolute): every CAND transfer completes wherever every BASE transfer
+    does, at each hint. The goodput of the 5 + 5 transfers is REPORTED (median ratio), never scored: 5 v 5 has no resolution to score a regression with (guard-offbulk.md 3.3 sets 12 + 12 for that).
+    `refusals` = {(seat, cmd, key): {"rc": int, "ok": bool}} (the registration's expected refusal text read by the shell side) must all be ok on the seats the registration says; any not-ok is a T fail.
+    -> dict(verdict ABS-FAIL | PASS | UNSCOREABLE, lines [...])"""
+    lines, bad = [], []
+    for h in T_HINTS:
+        b, c = transfers.get(("BASE", h)), transfers.get(("CAND", h))
+        if not b or not c or len(b) < T_REPS or len(c) < T_REPS:
+            return {"verdict": "UNSCOREABLE", "lines": [f"T {h}: {len(b or [])} BASE / {len(c or [])} CAND transfers (want {T_REPS} each)"]}
+        bd, cd = all(x.get("rc") == 0 for x in b), [x for x in c if x.get("rc") != 0]
+        if bd and cd:
+            bad.append(f"{h}: {len(cd)} CAND transfer(s) did not complete where every BASE transfer did")
+        mb = sorted(x["mbps"] for x in b if x.get("mbps") is not None)
+        mc = sorted(x["mbps"] for x in c if x.get("mbps") is not None)
+        lines.append(f"T {h}: BASE median {mb[len(mb) // 2] if mb else '-'} Mbit/s, CAND median {mc[len(mc) // 2] if mc else '-'} Mbit/s (reported)")
+    for k, v in sorted((refusals or {}).items()):
+        if not v.get("ok"):
+            bad.append("refusal %s %s %s: rc %s not as registered" % (k[0], k[1], k[2], v.get("rc")))
+    return {"verdict": "ABS-FAIL" if bad else "PASS", "lines": lines + bad}
+
+
+# ---- sessions, seats, budgets (section 7), the plan69.py verbs ------------------------------------------------------------------------------------------------------
+STAGE_OF_PLAN = {"ob" + s: s for s in "ARPMLEC"}
+G_STAGES = ("G", "GZ")           # plan 41d's stage (hint=bulk): G = the CAND arm as registered (arm on for a default-off change), GZ = the arm off (default-off only)
+MIN_STAGE_S = 1800               # plan 67's truncation rule: a stage with less than this before LD_HARD is not started
+MIN_REPL_S = 900
+SEAT_PIN = {"BASE": "LD_PIN_BASE", "CAND": "LD_PIN_CAND"}
+
+
+def reg_from_env():
+    p = os.environ.get("LD_OB_REG")
+    if not p or not os.path.exists(p):
+        raise ValueError("LD_OB_REG (the registration file) is unset or missing")
+    return parse_registration(open(p, encoding="utf-8").read())
+
+
+def session_stages(reg):
+    """{token: [stage letters / G stages in run order]}. Plain change: -1 = G + the core, -2 = the extensions. Default-off: -1 = both G stages, -2 = the core with three arms, -3 = the extensions.
+    A session with no stage is absent."""
+    core = [s for s in CORE]
+    ext = [s for s in EXT if s in set(reg.get("extensions") or ())]
+    ext = [s for s in ext if s != "T"]            # T has no battery yet (a table and a scorer only)
+    if reg.get("default_off"):
+        out = {"offbulk-1": list(G_STAGES), "offbulk-2": core, "offbulk-3": ext}
+    else:
+        out = {"offbulk-1": ["G"] + core, "offbulk-2": ext}
+    return {k: v for k, v in out.items() if v}
+
+
+def session_budget(reg, token):
+    """(worst-case seconds the session needs before LD_HARD, the LD_HARD offset) of section 7."""
+    if token == "offbulk-c":
+        return 1920 + INSTALL_S, HARD_OFFSET_S
+    stages = session_stages(reg).get(token)
+    if stages is None:
+        raise KeyError(token)
+    if token == "offbulk-1" and reg.get("default_off"):
+        return 2 * G_S + INSTALL_S + 1200, 3 * 3600
+    if token == "offbulk-1":
+        return CORE_WORST_S, HARD_OFFSET_S
+    if token == "offbulk-2" and reg.get("default_off"):
+        return budget(reg, list(CORE))["sessions"][1][1], HARD_OFFSET_S
+    ext = [s for s in stages if s in EXT]
+    n_arms = len(arms(reg))
+    cost = INSTALL_S
+    for s in ext:
+        cost += (36 * ROW_S["C"] * len(c_cells())) if s == "C" else N_GROUPS * len(STAGE_CELLS[s]) * n_arms * ROW_S[s]
+    return cost, HARD_OFFSET_S
+
+
+def all_stage_names(reg):
+    """The rehearsal's stages: every stage of every session (G stages first)."""
+    return [s for ss in session_stages(reg).values() for s in ss]
+
+
+def stage_dir(stage):
+    return stage.lower()
+
+
+def plan_of_stage(stage):
+    return "ob" + stage
+
+
+def seats_of_stage(stage):
+    return ("CAND",) if stage == "C" else ("BASE", "CAND")
+
+
+def strings(reg, seat):
+    """-> [("need"|"forbid", string)]: the strings the seat's binary must hold. Both seats print the registered gauge token (the gauge lands on main first, 6), so a stale BASE aborts ABORT-SEAT."""
+    need = ["RWM_STORE"]
+    if reg.get("law"):
+        need.append(reg["law"]["token"])
+    return [("need", x) for x in need]
+
+
+def seams():
+    """The test seams active: the plan69 env ones and a changed group count."""
+    out = [k for k in plan69.SEAM_ENV if os.environ.get(k)]
+    if N_GROUPS != REGISTERED_GROUPS:
+        out.append(f"N_GROUPS={N_GROUPS}(registered {REGISTERED_GROUPS})")
+    return out
+
+
+def stage_table(stage_or_plan, reg, smoke=False, confirm=False):
+    s = STAGE_OF_PLAN.get(stage_or_plan, stage_or_plan)
+    if smoke:
+        if s == "C":
+            return [(c_cells()[0], "def", a, "42", 1) for a in ("AM", "AP")]
+        return [(STAGE_CELLS[s][0], "def", a, "42", 1) for a in arms(reg)]
+    if s == "C":
+        return c_table(confirm)
+    return table(s, reg, confirm)
+
+
+def slot_arms(reg, stage):
+    return C_ARMS if stage == "C" else arms(reg)
+
+
+def valid_slot(reg, plan, cell, arm):
+    s = STAGE_OF_PLAN.get(plan)
+    if s is None:
+        return False
+    cells = c_cells() if s == "C" else STAGE_CELLS[s]
+    return cell in cells and arm in slot_arms(reg, s)
+
+
+def armspec_of(reg, plan, cell, arm):
+    """`BYTES TIMEOUT HINT ENV...` of a battery slot (plan obA..obC); None for an unknown slot."""
+    if not valid_slot(reg, plan, cell, arm):
+        return None
+    s = STAGE_OF_PLAN[plan]
+    if s == "C":
+        b, t, h, env = c_spec(arm)
+        return b, t, h, list(env)
+    return armspec(reg, s, cell, arm)
+
+
+REPLACEABLE = ("VOID-WITNESS", "VOID-INERT", "VOID-NOREPAIR", "VOID-NOREPAIR-RX", "VOID-RHO", "CONTAMINATED", "VOID-COTENANT", "VOID-ONDISK", "VOID-SHORT", "NO_DATA")
+
+
+def replaceable(status, arm):
+    """A precondition-witness void is re-run once; a CAND crash (NO_DATA, VOID-RC) is a finding and never replaced (VM batch 1's rule), a BASE crash is."""
+    if status in ("VOID-RC",):
+        return arm == "B"
+    return status in REPLACEABLE and not (status == "NO_DATA" and arm != "B")
+
+
+def _rows(ledger):
+    import s69_score
+    return s69_score.rows_of([ledger])[0]
+
+
+def slots(rows):
+    d = {}
+    for r in rows:
+        d.setdefault((r["cell"], r["arm"], str(r["seed"]), str(r["rep"])), []).append(r)
+    return d
+
+
+def replace_decision(plan, ledger, cell, arm, seed, rep):
+    """The battery helper: the slot's rows so far are exactly one, it is a replaceable void, fewer than MAX_REPLACED slots hold two rows -> its status (rc 0), else None."""
+    sl = slots(_rows(ledger))
+    mine = sl.get((cell, arm, str(seed), str(rep)), [])
+    done = sum(1 for v in sl.values() if len(v) > 1)
+    if len(mine) == 1 and replaceable(mine[0]["status"], arm) and done < MAX_REPLACED:
+        return mine[0]["status"]
+    return None
+
+
+def check_ledger(reg, plan, ledger):
+    """rc 0 iff the battery finished and the ledger holds a row for every slot of the plan (and no other)."""
+    import s69_score
+    rows = s69_score.rows_of([ledger])[0]
+    text = open(ledger, errors="replace").read()
+    got = {(r["cell"], r["arm"], str(r["seed"]), str(r["rep"])) for r in rows}
+    want = {(c, a, sd, str(rp)) for c, _, a, sd, rp in stage_table(plan, reg)}
+    ok = "LD-BATTERY-DONE" in text and got == want
+    print(f"CHECK{plan} done={'LD-BATTERY-DONE' in text} slots={len(got & want)}/{len(want)} rows={len(rows)} extra={len(got - want)}")
+    return 0 if ok else 1
+
+
+def cli_verbs(cmd, a):
+    """The plan69.py-compatible verbs; the registration is LD_OB_REG. Returns an exit code, or None when `cmd` is not one of them."""
+    verbs = ("plan", "count", "armspec", "seat", "strings", "pin", "pin-prefix", "stage-seats", "stages", "min-stage", "hard-offset", "seams", "replace", "check", "min-repl", "budget-token",
+             "stage-hint", "stage-plan", "stage-dir", "session-seats")
+    if cmd not in verbs:
+        return None
+    if cmd == "seams":
+        print(" ".join(seams()))
+        return 0
+    if cmd == "min-stage":
+        print(MIN_STAGE_S)
+        return 0
+    if cmd == "min-repl":
+        print(MIN_REPL_S)
+        return 0
+    reg = reg_from_env()
+    if cmd in ("plan", "count"):
+        rows = stage_table(a[0], reg, len(a) > 1 and a[1] == "smoke")
+        if cmd == "count":
+            print(len(rows))
+        else:
+            for c, s, ar, sd, rp in rows:
+                print(f"{c} {s} {ar} {sd} {rp}")
+        return 0
+    if cmd == "armspec":
+        spec = armspec_of(reg, a[0], a[1], a[2])
+        if spec is None:
+            print(f"UNKNOWN-ARM {a[2]} at {a[1]} (plan {a[0]})")
+            return 1
+        print(spec[0], spec[1], spec[2], *spec[3])
+        return 0
+    if cmd == "seat":
+        s = STAGE_OF_PLAN.get(a[0])
+        if s is None or a[1] not in slot_arms(reg, s):
+            return 1
+        print(seat_of(a[1]) if s != "C" else "CAND")
+        return 0
+    if cmd == "strings":
+        for k, v in strings(reg, a[0]):
+            print(k, v)
+        return 0
+    if cmd == "pin":
+        print(SEAT_PIN[a[0]])
+        return 0
+    if cmd == "pin-prefix":
+        print((reg["base_commit"] if a[0] == "BASE" else reg["cand_commit"])[:8])
+        return 0
+    if cmd == "stage-seats":
+        print(*seats_of_stage(a[0]))
+        return 0
+    if cmd == "session-seats":
+        print("BASE CAND")
+        return 0
+    if cmd == "stages":
+        tok = a[0]
+        if tok == "all":
+            print(*[stage_dir(s) for s in all_stage_names(reg)])
+            return 0
+        if tok == "offbulk-c":
+            print(stage_dir(os.environ["LD_OB_CONFIRM_STAGE"]))
+            return 0
+        print(*[stage_dir(s) for s in session_stages(reg).get(tok, [])])
+        return 0
+    if cmd == "stage-plan":
+        print("41d" if a[0].upper() in G_STAGES else plan_of_stage(a[0].upper()))
+        return 0
+    if cmd == "stage-hint":
+        print("bulk" if a[0].upper() in G_STAGES else STAGE_HINT[a[0].upper()])
+        return 0
+    if cmd == "stage-dir":
+        print(stage_dir(a[0]))
+        return 0
+    if cmd == "hard-offset":
+        print(session_budget(reg, a[0])[1])
+        return 0
+    if cmd == "budget-token":
+        tok = a[0]
+        if tok.endswith("-rehearsal"):
+            print(REHEARSAL_S)
+            return 0
+        print(session_budget(reg, tok)[0])
+        return 0
+    if cmd == "replace":
+        why = replace_decision(a[0], a[1], a[2], a[3], a[4], a[5])
+        if why is None:
+            return 1
+        print(why.lower())
+        return 0
+    if cmd == "check":
+        return check_ledger(reg, a[0], a[1])
+    return None
+
+
 def main(argv):
-    if len(argv) < 2:
+    if not argv:
         print(__doc__)
         return 2
     cmd = argv[0]
+    rc = cli_verbs(cmd, argv[1:])
+    if rc is not None:
+        return rc
     reg = parse_registration(open(argv[1], encoding="utf-8").read())
     a = argv[2:]
     if cmd == "parse":
