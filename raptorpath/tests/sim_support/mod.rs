@@ -206,9 +206,11 @@ pub fn child() {
     let wall0 = std::time::Instant::now();
     // Runaway guard: a scenario that stops advancing virtual time would
     // otherwise hang CI.
+    // `SIM_WALL_S` raises it for long measurement cells (tests/sim_full_store.rs).
+    let wall_s: u64 = std::env::var("SIM_WALL_S").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(60));
-        eprintln!("[SIMWD] wall limit (60 s) hit: aborting");
+        std::thread::sleep(Duration::from_secs(wall_s));
+        eprintln!("[SIMWD] wall limit ({wall_s} s) hit: aborting");
         std::process::abort();
     });
 
@@ -251,6 +253,29 @@ pub fn child() {
             let slow = |loss: f64| LinkCfg { rate_bps: mbit * 1e6, delay: Duration::from_millis(delay_ms), ..link(loss) };
             net.set_server_link(srv_addrs[1], slow(loss), slow(0.0));
         }
+        // `SIM_LEG<i>=<rate_mbit>,<delay_ms>,<jitter_ms>,<loss>,<queue_bytes>[,<mean loss run>]`: path i's
+        // server gets this link, client-to-server with the loss, server-to-client without (a netem cell:
+        // both directions shaped and delayed, loss on the data direction only). With the sixth field the
+        // loss is a Gilbert-Elliott chain (`Burst::GilbertElliott`) of that stationary loss and mean run:
+        // q = 1/run, p = loss·q/(1 − loss). Overrides SIM_SLOW_*.
+        for (i, a) in srv_addrs.iter().enumerate() {
+            let Ok(spec) = std::env::var(format!("SIM_LEG{i}")) else { continue };
+            let f: Vec<f64> = spec.split(',').map(|v| v.parse().expect("SIM_LEG field")).collect();
+            assert!(f.len() == 5 || f.len() == 6, "SIM_LEG{i}=rate_mbit,delay_ms,jitter_ms,loss,queue_bytes[,run]");
+            let burst = f.get(5).map(|&run| {
+                let q = 1.0 / run;
+                Burst::GilbertElliott { p: f[3] * q / (1.0 - f[3]), q }
+            });
+            let leg = |loss: f64, burst: Option<Burst>| LinkCfg {
+                rate_bps: f[0] * 1e6,
+                delay: Duration::from_millis(f[1] as u64),
+                jitter: if f[2] == 0.0 { Jitter::None } else { Jitter::Uniform { max: Duration::from_millis(f[2] as u64) } },
+                loss,
+                queue_bytes: f[4] as usize,
+                burst,
+            };
+            net.set_server_link(*a, leg(f[3], burst), leg(0.0, None));
+        }
         let peer = |server: bool| RaptorpathConfig {
             server: server.then_some(true),
             bind: Some(if server {
@@ -287,6 +312,7 @@ pub fn child() {
     drop(rt);
     std::fs::write(&out, net.trace()).unwrap();
     println!("{}", raptorpath::test_seams::bound_summary());
+    println!("{}", raptorpath::test_seams::fullstore_summary());
     let w = raptorpath::sim::witness();
     println!("[SIMW] rand_fills={} token_aead={}{wallchk}", w.rand_fills, w.token_aead);
     println!(
