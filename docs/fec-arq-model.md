@@ -391,6 +391,11 @@ Three measured facts qualify what these estimators are fed:
    2.06 %). On the
    current feed the fed loss `plc` tracks that per-datagram truth at
    0.95–1.03× at c2, c3 and c8 (Section 11.3); the ε̂ gauges are not re-read.
+   The population is datagrams that left the sender: a datagram the sender
+   drops before the wire (quinn's send-buffer eviction) is not a loss of the
+   channel and is matched out of the pair (Section 11.3, the local-drop
+   law). Before that law, plan 69b's c8 Auto rows read `plc` at 1.20–3.22×
+   the truth, the excess equal to the evictions.
 3. **The anchors are whole-transfer extrema** for transfers shorter than the
    10 s filter window, which includes most measured transfers.
 
@@ -4890,7 +4895,7 @@ decide it.
 | the rate law's feedback leg | one DoF ledger over live symbols, `Ω = Σ_c (k_c − a_c)⁺ + B`, with B the taper bank and copies accruing r(β) (Section 4.13) | not implemented on the plain window: proactive repairs come from the open-loop `TaperBudget`, the reactive plane serves each ripe hole by its own cooldown plus `ceil(retx·ε̂)` leading-window repairs, and neither counts the other's live symbols or the decoder's held rows; the receiver's rank deficit (`RepairRequest`) is sent only by the off request-law arm. Bounded by the r > 0 battery's `[RFA]` counters: the removable part is `preempt_src`, ≤ 0.5 % of source at the corner (Section 4.13); status §39 records the verdict (gain not shown, not refuted) and the owed tests, with no battery |
 | pacing | source and repair paced at the CC rate | the pacer debits source only and does not run on the plain reliable path (bounded by a test, Section 6.5) |
 | GE estimator input | per-symbol loss sequence | per-batch counts, losses fed before receives |
-| per-path loss feed | wire loss of the path's own direction | the sender's own ack deltas only (`WindowAck` counters, or the per-batch `Ack` with `RWM_ACK_MERGE=0`), reorder credited back by the tracker and carried by the sender, never negative; the peer's `PathReport` loss is monitoring only, and the receiver's incoming loss feeds the RX slot. Window batches carry one symbol, so the tracker's `gap × received` charge is exact (`test_path_batch_tracker_with_gap`); datagrams dropped in quinn's buffers count as loss and are named by `[DIAG] dgev` / `[CTLD] dgrx` |
+| per-path loss feed | wire loss of the path's own direction | the sender's own ack deltas only (`WindowAck` counters, or the per-batch `Ack` with `RWM_ACK_MERGE=0`), reorder credited back by the tracker and carried by the sender, never negative; the peer's `PathReport` loss is monitoring only, and the receiver's incoming loss feeds the RX slot. Window batches carry one symbol, so the tracker's `gap × received` charge is exact (`test_path_batch_tracker_with_gap`); datagrams the sender drops before the wire (quinn's drop-oldest eviction, a rejected send, a datagram the producer staged but the owner never received) are matched out of the estimator's pair in the `WindowAck` arm at the acked frontier (the local-drop law below; `[DIAG] ld<i>`); the per-batch `Ack` and `RWM_LOSS_SENT_TRUTH` arms (both default off) still count them as loss, bounded by tests; the receiver's own buffer drops (`[CTLD] dgrx`) are not wire loss either and are not corrected |
 | BOCD quantile | mixture quantile | run-length-weighted average of quantiles |
 | δ_exit (Section 4.9) | a price that locates the corner | not implemented |
 | give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model still runs `min(1 − ρ, R)` against its shed count until its own `GOLDEN_CAPTURE=1` commit | on main a seat switch: the evicting seat (not `--window-reliable`; the CLI reaches it only at Realtime) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
@@ -4936,6 +4941,76 @@ legs, on the binaries before and after this law (n = 3 each). At the c1 dual
 it reads 0.89–1.41×, a few tens of datagrams per run that track the
 receiver's kernel receive-buffer drops (`RcvbufErrors`), which reach no
 engine counter.
+
+**The local-drop law** (`docs/derivations/loss-feed-local-drops.md` §3, §4, §6).
+A datagram takes its per-path sequence before the sender hands it to quinn,
+and quinn's datagram queue evicts its oldest entry when a hand-off finds it
+over capacity. The receiver's tracker then charges the evicted sequence as a
+gap, so per path, cumulatively, over the sequences at or below the highest
+seen,
+
+```text
+  E = R + L + D^c          ε = L / (E − D^c)
+```
+
+with `E`, `R` the tracker's counters, `L` the datagrams lost on the wire and
+`D^c` the datagrams dropped before the wire whose sequence the receiver has
+passed. Each symbol's provenance:
+
+- `E`, `R`: measured, the receiver's `cum_expected`, `cum_received`.
+- `D^c`: measured, the sender's drop log. The path's I/O owner (the only
+  caller of `send_datagram` on its connection) keeps a mirror of the
+  datagrams it believes quinn still queues, each tagged with its `path_seq`
+  (control datagrams carry none). Before a hand-off that would take the
+  mirror over quinn's capacity it reads quinn's free space (its occupancy,
+  exact while not saturated) or, when that reads 0, quinn's transmitted
+  DATAGRAM count, retires the transmitted front entries, and replays quinn's
+  own rule (`while bytes > capacity: pop the front`); each popped data entry
+  is logged as dropped, with its sequence. A rejected hand-off, and a
+  datagram the producer staged that never reached the owner, are logged the
+  same way. The replay can log one transmitted datagram as dropped when the
+  connection driver transmits between the read and the hand-off; that is
+  detected as a mirror underflow when the transmitted count is next retired
+  (gauge `ldr`).
+- `L`: by the identity, given that every sequence at or below the highest
+  seen was received, lost on the wire or dropped before it.
+
+The `WindowAck` arm applies it per acknowledgement, after the shipped
+late-arrival credit:
+
+```text
+  (e, r)    = credited delta of (cum_E, cum_R)               shipped, r ≤ e; release, ack and gauges read it
+  released  = #{ s in the drop log : s < cum_E } ;  removed from the log
+  m         = min(c_m + released, e − r) ;  c_m ← c_m + released − m
+  estimator fed (e − m, r)
+```
+
+`s < cum_E` implies `s ≤ h` (the tracker counts each sequence at or below
+the highest seen `h` once, so `cum_E ≤ h + 1`), and a dropped sequence never
+arrives, so a released drop is a charged gap of this or an earlier delta:
+each acknowledgement's fed loss is the wire loss of its delta, not only on
+the cumulative. Summed, Σ fed loss = L + D_late + c_m − H, where H is the
+reorder credit held, D_late ≤ the tracker's start-up offset (the first
+datagram is counted as `received`, not `path_seq + 1`), and `c_m` grows
+only when a released drop meets no missing slot (reorder at a drop, or a
+false drop from the replay's race). The clamp `m ≤ e − r` keeps the fed loss
+non-negative; its bind fraction is the gauge `ldm`. No δ, ρ or hint enters;
+an empty log feeds the shipped pair bit for bit. Not applied: the per-batch
+`Ack` arm (a lost `Ack` loses its charge, so there is no frontier to
+release against) and `RWM_LOSS_SENT_TRUTH` (its `symbols_sent` is counted
+before quinn and misses the uncharged recovery sends); both feed the drops
+as loss and carry bounding tests.
+
+Why the laws need ε and not `(L + D)/E`: at a full drop-oldest queue every
+hand-off evicts one older datagram, so repair bought against `D` displaces
+datagrams one for one instead of covering `D`, and feeding `D` closes a loop
+(more repair, more eviction, higher ε̂). After the law no estimator reads
+`D`; the overload stays visible in the echo RTT's dwell term and in the
+reactive repair the holes draw, and its proper reader is the hand-off
+reserve (Section 6.8). Gauges, under `RWM_DIAG`, per path:
+`ld<i>=<data drops>/<control drops>/<rejected>/<staged, never handed>`,
+`ldu<i>=<unreleased>`, `ldm<i>=<binds>/<acks with a release> c_m=<carry>`,
+`ldr<i>=<false drops found>`.
 
 ### 11.4 Related work
 
