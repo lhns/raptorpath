@@ -1478,3 +1478,114 @@ fn f1_is_wired_behind_its_arm() {
     assert!(o.contains("IoCmd::Nudge=>{}"));
     assert!(o.contains("ifstd::mem::take(&muts.nudge)&&s.data.is_empty()&&s.ctrl.is_empty(){let_=s.io.tx.send(IoCmd::Nudge).await;}"));
 }
+
+// ── gate-cpu: host micro-bench (run with `--ignored --nocapture`; asserts nothing) ──
+
+/// Host ns for the gate's per-turn and per-send work with the gauges on and off,
+/// and for a producer counter add with a writer on the same cache line or not.
+/// A second thread stands in for quinn's driver and the owner, writing the
+/// view's counters the way they do in vivo. The figures price the gate-cpu items;
+/// they are not a VM measurement.
+#[test]
+#[ignore]
+fn gate_cpu_host_bench() {
+    use crate::transport::io_owner::PathView;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    let views: Vec<(u32, Arc<PathView>)> = (0..2u32).map(|id| (id, PathView::new(id, "client", "main".to_string()))).collect();
+    for (_, v) in &views {
+        v.hoff.qwin.store(280_000, Relaxed);
+        v.hoff.staged.store(1000, Relaxed);
+        v.hoff.staged_bytes.store(1000 * S, Relaxed);
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let (views, stop) = (views.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let mut k = 0u64;
+            while !stop.load(Relaxed) {
+                for (_, v) in &views {
+                    let h = &v.hoff;
+                    h.qsent.fetch_add(1233, Relaxed);
+                    h.qacked.fetch_add(1233, Relaxed);
+                    h.handed.fetch_add(1, Relaxed);
+                    if k % 16 == 0 {
+                        h.qwin.store(280_000 + k % 1000, Relaxed);
+                        h.end_acks.fetch_add(1, Relaxed);
+                    }
+                }
+                k += 1;
+            }
+        })
+    };
+    let n = 400_000u64;
+    let time = |f: &mut dyn FnMut(u64)| {
+        let t = std::time::Instant::now();
+        for k in 0..n {
+            f(k);
+        }
+        t.elapsed().as_nanos() as f64 / n as f64
+    };
+    let mut turn = |gauges: bool| {
+        let mut g = lg();
+        g.set_gauges(gauges);
+        time(&mut |k| {
+            let ins: Vec<(u32, PathIn)> = views
+                .iter()
+                .map(|(id, v)| (*id, if gauges { HoffGauge::read(v) } else { HoffGauge::read_decision(v) }))
+                .collect();
+            std::hint::black_box(g.begin_turn(1000 * (k + 1), true, false, &ins));
+            if gauges {
+                let ins: Vec<(u32, PathIn)> = views.iter().map(|(id, v)| (*id, HoffGauge::read(v))).collect();
+                for (_, v) in &views {
+                    std::hint::black_box(v.hoff.own_gap_max_us.swap(0, Relaxed));
+                }
+                g.end_turn(&ins);
+            }
+        })
+    };
+    let (turn_on, turn_off) = (turn(true), turn(false));
+    let mut g = lg();
+    let ins: Vec<(u32, PathIn)> = views.iter().map(|(id, v)| (*id, HoffGauge::read_decision(v))).collect();
+    g.begin_turn(1000, true, false, &ins);
+    let per_send_vec = time(&mut |_| {
+        let ins: Vec<(u32, PathIn)> = views.iter().map(|(id, v)| (*id, HoffGauge::read_decision(v))).collect();
+        std::hint::black_box(g.check(true, &ins));
+        let open = g.granted();
+        std::hint::black_box([0u32, 1].iter().filter(|id| open.contains(id)).count());
+    });
+    let per_send_set = time(&mut |_| {
+        let ins: Vec<(u32, PathIn)> = views.iter().map(|(id, v)| (*id, HoffGauge::read_decision(v))).collect();
+        std::hint::black_box(g.check(true, &ins));
+        std::hint::black_box([0u32, 1].iter().filter(|id| g.is_granted(**id)).count());
+    });
+    stop.store(true, Relaxed);
+    writer.join().unwrap();
+    // False sharing: a producer add with a writer on the same 64-byte line, or 128 bytes away.
+    #[repr(C, align(128))]
+    struct Lines([AtomicU64; 32]);
+    let lines = Arc::new(Lines(std::array::from_fn(|_| AtomicU64::new(0))));
+    let mut add_with_writer_at = |j: usize| {
+        let stop = Arc::new(AtomicBool::new(false));
+        let w = {
+            let (lines, stop) = (lines.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Relaxed) {
+                    lines.0[j].fetch_add(1, Relaxed);
+                }
+            })
+        };
+        let ns = time(&mut |_| {
+            lines.0[0].fetch_add(1, Relaxed);
+            lines.0[1].fetch_add(1233, Relaxed);
+        });
+        stop.store(true, Relaxed);
+        w.join().unwrap();
+        ns
+    };
+    let (shared, apart) = (add_with_writer_at(3), add_with_writer_at(16));
+    println!(
+        "GATECPU-BENCH turn(2 paths) gauges on {turn_on:.0} ns, off {turn_off:.0} ns; \
+         send check+granted() {per_send_vec:.0} ns, check+is_granted {per_send_set:.0} ns; \
+         producer staged+bytes adds with a writer on the line {shared:.1} ns, 128 B away {apart:.1} ns"
+    );
+}
