@@ -132,12 +132,25 @@ def arm_env(reg, arm):
     return []
 
 
+def wants_wire(reg):
+    """The registration's windowed fed-vs-truth clause (a member `fixes T-window`) needs the driver's wire sampler."""
+    fx = reg.get("fixes_input")
+    return "T-window" in ([fx] if isinstance(fx, str) else (fx or []))
+
+
+def wire_env(reg, stage, cell, arm):
+    """RWM_WIRE_SAMPLE=1 (perf_rwm_c.sh starts wire_sample.sh: read-only tc counters of the rp netns) on the rows the windowed clause scores: the S arm at the c2 cells of A, R, P, M. No other row runs a sampler."""
+    if wants_wire(reg) and arm == "C" and stage in ("A", "R", "P", "M") and cell.startswith("c2"):
+        return ["RWM_WIRE_SAMPLE=1"]
+    return []
+
+
 def armspec(reg, stage, cell, arm):
     """`BYTES TIMEOUT HINT ENV...`, None for an unknown slot (a cell the stage does not run, an arm the registration does not have)."""
     if stage not in STAGE_CELLS or cell not in STAGE_CELLS[stage] or arm not in arms(reg):
         return None
     b, t, h, env = cell_spec(stage)
-    return b, t, h, list(env) + arm_env(reg, arm)
+    return b, t, h, list(env) + arm_env(reg, arm) + wire_env(reg, stage, cell, arm)
 
 
 def witness_problems(stage, cell, arm, w, reg):
@@ -453,6 +466,8 @@ def session_stages(reg):
         out = {"offbulk-1": list(G_STAGES), "offbulk-2": core, "offbulk-3": ext}
     else:
         out = {"offbulk-1": ["G"] + core, "offbulk-2": ext}
+    if os.environ.get("LD_OB_AA") == "1":      # the A/A calibration (both arms one binary): the Bulk stage G compares BASE with main and refuses equal binaries, and the question is not asked of an unchanged build
+        out = {k: [s for s in v if s != "G"] for k, v in out.items()}
     return {k: v for k, v in out.items() if v}
 
 

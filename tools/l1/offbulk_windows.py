@@ -9,9 +9,9 @@ FED (the client's `[DIAG] t=<s>` lines, `t=` = engine-start seconds at 0.1 s; br
 TRUTH (the harness, per leg, owed to the driver: NOT in any stored row): a sidecar of one line per sample, `WIRE epoch=<unix s, 3 decimals> leg=<i> egress=<cum datagrams> lost=<cum netem drops>`, sampled by the
 driver (netem `tc -s qdisc` drops and the egress counter the [TRUTH] block already reads) at 0.5 s or finer. Windowed truth rate = delta lost / delta egress. Caveat: egress counts every UDP packet on the leg; where
 ACK-only QUIC packets dilute it (stage L, 42-43 %), the driver samples the engine's datagram counts as `egress` instead (the truth_check.py basis); the reader takes the sidecar's `egress` as the denominator whatever it counts.
-ALIGNMENT of the two clocks: the engine's `t=` is seconds since engine start; the sidecar is wall-clock epoch. Every client log line carries the tracing subscriber's ISO-8601 UTC stamp (`2026-11-29T15:47:31.760908Z`),
-so each `[DIAG]` line gives one estimate of the engine's start epoch, `wall(line) - t`; the offset is the MEDIAN of those estimates (robust to a stalled flush), and a sidecar sample at epoch `e` is engine time
-`e - offset`. A log whose [DIAG] lines carry no stamp, or a row with no sidecar or no `lfe`/`lfl`, reads UNREAD (never a pass); a window QUALIFIES when its truth loss is >= MIN_LOSSES (200). share = qualifying windows with
+ALIGNMENT of the two clocks: the engine's `t=` is seconds since engine start; the sidecar is wall-clock epoch. The engine's [DIAG] lines are bare (the stored logs carry no wall stamp on them), so the sampler (wire_sample.sh, same host) writes `TICK epoch=<wall> t=<the latest [DIAG] t= in the client log>` beside every
+sample; wall - t is the engine's start epoch plus the age of that tick, so the offset is the MINIMUM over the TICK lines (the sample read right after a tick). A [DIAG] line that does carry an ISO stamp
+(a log through a stamping pipe) gives the same estimate and takes precedence (median). A sidecar sample at epoch `e` is engine time `e - offset`. A row with neither stamp nor TICK lines, no sidecar or no `lfe`/`lfl`, reads UNREAD (never a pass); a window QUALIFIES when its truth loss is >= MIN_LOSSES (200). share = qualifying windows with
 fed/truth in [LO, HI] over qualifying windows; the clause wants share >= 0.90 (offbulk_family.WINDOW_SHARE)."""
 import bisect
 import datetime
@@ -26,6 +26,7 @@ LO, HI = 0.8, 1.25
 STAMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z")
 HAND = re.compile(r"dgq(\d+)\[hand=(\d+)")
 WIRE = re.compile(r"WIRE epoch=([\d.]+) leg=(\d+) egress=(\d+) lost=(\d+)")
+TICK = re.compile(r"TICK epoch=([\d.]+) t=([\d.]+)")
 
 
 def _epoch(ln):
@@ -60,6 +61,14 @@ def fed_series(lines, leg=0):
     return [(t, v[1], v[2]) for t, v in sorted(best.items())], off
 
 
+def tick_offset(lines):
+    """The engine's start epoch from the sampler's own `TICK epoch=<wall> t=<latest [DIAG] t= in the client log>` lines: the engine's [DIAG] lines are bare (no wall stamp in the stored logs), so wire_sample.sh reads the
+    log it shares a host with at each sample. wall - t is the start epoch PLUS how long ago that tick was printed (>= 0); the MINIMUM over the samples is the one read right after a tick, so within the poll's
+    jitter plus the tick's 0.1 s rounding of the true start. None without TICK lines."""
+    v = [float(m.group(1)) - float(m.group(2)) for ln in lines for m in [TICK.search(ln)] if m]
+    return min(v) if v else None
+
+
 def wire_series(lines, leg=0):
     out = []
     for ln in lines:
@@ -85,8 +94,8 @@ def windows(cli_lines, wire_lines, leg=0, window_s=WINDOW_S, min_losses=MIN_LOSS
     """-> dict(n_windows, n_qualifying, in_band, share (None when unread or nothing qualifies), ratios [..], unread (why) or None, offset)."""
     fed, offs = fed_series(cli_lines, leg)
     wire = wire_series(wire_lines, leg)
-    off = _median(offs)
-    why = "no lfe/lfl on the data-sender [DIAG] lines" if not fed else ("no [DIAG] line with a wall-clock stamp: the clocks cannot be aligned" if off is None else ("no WIRE sidecar samples" if not wire else None))
+    off = _median(offs) if offs else tick_offset(wire_lines)      # stamped [DIAG] lines (median), else the sampler's TICK lines (minimum)
+    why = "no lfe/lfl on the data-sender [DIAG] lines" if not fed else ("no wall-clock stamp on a [DIAG] line and no TICK line in the sidecar: the clocks cannot be aligned" if off is None else ("no WIRE sidecar samples" if not wire else None))
     if why:
         return {"n_windows": 0, "n_qualifying": 0, "in_band": 0, "share": None, "ratios": [], "unread": why, "offset": off}
     tw = [(e - off, eg, lo) for e, eg, lo in wire]      # the sidecar on the engine's clock

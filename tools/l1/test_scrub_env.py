@@ -20,7 +20,7 @@ lines = [x.strip() for x in open(os.path.join(HERE, "scrub_env.txt"), encoding="
 names = {x.split()[1] for x in lines if x.startswith("name ")}
 prefixes = {x.split()[1] for x in lines if x.startswith("prefix ")}
 check("every line is `name <VAR>` or `prefix <PREFIX>` over RWM_ variables", all(re.fullmatch(r"(name|prefix) RWM_[A-Z0-9_]+", x) for x in lines), lines)
-check("RWM_HOFF_TIMER_WANTED (gate-cpu F1; a later F2 arm under the same prefix is covered) and RWM_TEST_DGRAM_SNDBUF are listed", {"RWM_HOFF_TIMER_WANTED", "RWM_TEST_DGRAM_SNDBUF"} <= names and {"RWM_HOFF_TIMER_", "RWM_TEST_DGRAM_"} <= prefixes)
+check("RWM_HOFF_TIMER_WANTED (gate-cpu F1; a later F2 arm under the same prefix is covered) , RWM_TEST_DGRAM_SNDBUF and RWM_TEST_LDROP_REV1 are listed", {"RWM_HOFF_TIMER_WANTED", "RWM_TEST_DGRAM_SNDBUF", "RWM_TEST_LDROP_REV1"} <= names and {"RWM_HOFF_TIMER_", "RWM_TEST_DGRAM_", "RWM_TEST_LDROP_"} <= prefixes)
 bt = open(os.path.join(HERE, "loopdiag_battery.sh"), encoding="utf-8", newline="").read()
 check("the battery reads scrub_env.txt, aborts if it is missing, and passes the list before the arm env on every row", "scrub_env.txt" in bt and "ABORT-SCRUB" in bt and '"${SCRUB_DEFAULT_OFF[@]}" "${SCRUB_EXTRA[@]}" "${arm_env[@]}"' in bt)
 print("FAILED %d" % fails if fails else "ALL OK")

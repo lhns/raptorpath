@@ -1123,6 +1123,31 @@ def badob():
     return set(x for x in os.environ.get("STUB_BAD_OB", "").split(",") if x)
 
 
+WIRE_E0 = 1764669600.0      # the stub engine's start epoch (2025-12-02T10:00:00Z); WIRE samples are on the same clock
+WIRE_RATE, WIRE_LOSS = 5000, 0.05      # datagrams per second on the leg, the wire's loss rate
+
+
+def wire_stamp(t):
+    import datetime
+    return datetime.datetime.fromtimestamp(WIRE_E0 + t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
+
+
+def write_wire(ts):
+    """The driver's sidecar for the sampled S-arm row: one WIRE line per leg per 0.5 s over the row's [DIAG] span (STUB_BAD_OB `nowire`: the sampler wrote nothing)."""
+    if "nowire" in badob():
+        return
+    t0, t1 = min(ts), max(ts)
+    n = int((t1 - t0) / 0.5) + 3
+    with open(os.path.join(TMP, "rwm-wire.txt"), "w", newline="\n") as fh:
+        for i in range(n):
+            tt = t0 - 0.5 + 0.5 * i
+            eg = int(WIRE_RATE * max(tt, 0.0))
+            fh.write("WIRE epoch=%.3f leg=0 egress=%d lost=%d\n" % (WIRE_E0 + tt, eg, int(WIRE_LOSS * eg)))
+            lt = [x for x in ts if x <= tt]
+            if lt:      # what wire_sample.sh writes beside each sample: the wall clock and the latest [DIAG] t= the client log held
+                fh.write("TICK epoch=%.3f t=%.1f\n" % (WIRE_E0 + tt, max(lt)))
+
+
 def gen_ob(cli, srv, drv, nbytes, fam, hint):
     seat = seat69()
     bad = badob()
@@ -1131,13 +1156,26 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     ifd = 35 if (seat == "BASE" or "noeffect" in bad) else 1990
     ldm = 0 if "blindmember" in bad else 50      # a batch's last member's gauge ldm: printed on S rows only (`on C`: absent on BASE and S-1), unless `blindmember` (it reads 0 on S rows: the law did not execute)
     out, k = [], 0
+    wire = os.environ.get("RWM_WIRE_SAMPLE") == "1" and seat == "CAND"      # the windowed clause's S-arm row: the loss-feed counters on every [DIAG] line, ISO stamps on them, and the driver's WIRE sidecar
+    ts = [float(m.group(1)) for ln in cli if ln.startswith("[DIAG]") for m in [re.match(r"\[DIAG\] t=([\d.]+)", ln)] if m]
+    t0_, t1_ = (min(ts), max(ts)) if ts else (0.0, 1.0)
     for ln in cli:
         if ln.startswith("[DIAG]"):
             k += 1
             ln = ln + f" ifd={ifd}/2000" + (f" ldm={ldm}" if seat == "CAND" else "")
+            if wire:
+                tt = float(re.match(r"\[DIAG\] t=([\d.]+)", ln).group(1))
+                bad_ep = "wirebad" in bad and t0_ + (t1_ - t0_) / 3 <= tt < t0_ + 2 * (t1_ - t0_) / 3      # wirebad: the feed reads 2x the truth through the middle third of the row (a loss episode the average hides)
+                lfe = int(WIRE_RATE * tt)
+                lfl = int(WIRE_LOSS * lfe * (2.0 if bad_ep else 1.0))
+                ln = ln + f" lfe0={lfe} lfl0={lfl}"
+                out.append(ln)      # bare, as the engine prints it: the sidecar's TICK lines carry the clock alignment
+                continue
             out.append(ln)
             continue
         out.append(ln)
+    if wire and ts:
+        write_wire(ts)
     cli = out + [span59(j, False) for j in range(1, 41)]
     srv = srv + ["[RFA] src_n=180000 dup_src=10 fill_src=900 fill_coded=50"]
     cli, srv = [ln for ln in cli if "[IOWN]" not in ln], [ln for ln in srv if "[IOWN]" not in ln]      # the fixture's own I/O owner counters do not match the rewritten truth

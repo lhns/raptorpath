@@ -189,5 +189,21 @@ check("no sidecar: UNREAD; no lfe/lfl: UNREAD; no wall stamp on the [DIAG] lines
       and "wall-clock" in ow.windows([x.split(" INFO ", 1)[1] for x in cli], wire)["unread"] and ow.windows(cli, [])["share"] is None)
 cli, wire = mk_logs([1.0] * 4, skew=0.7)      # a sidecar clock 0.7 s off: the median of the [DIAG] stamps is the engine's, the skew is the sidecar's own error and shows up as a mis-aligned window (reported, not corrected)
 check("a skewed sidecar clock shifts every window by the skew (the reader does not guess): at a steady ratio of 1 the share still reads 1.0 over whole windows", ow.windows(cli, wire)["share"] == 1.0)
+# the real logs: [DIAG] lines are bare (no wall stamp); wire_sample.sh writes TICK lines (wall clock, the latest [DIAG] t= of the client log) beside its samples
+def with_ticks(cli, wire, start_epoch, lag=0.0, phase=0.2):
+    bare = [x.split(" INFO raptorpath::net: ", 1)[1] for x in cli]
+    out = list(wire)
+    for k in range(0, 40):      # a sample every 0.25 s (offset in phase), each noting the newest tick at that wall time, `lag` seconds old at the first sample and 0 later (the min is the offset)
+        wall = start_epoch + phase + 0.25 * k
+        tk = int((wall - start_epoch) * 2) / 2.0
+        out.append(f"TICK epoch={wall + (lag if k == 0 else 0.0):.3f} t={tk:.1f}")
+    return bare, out
+
+
+cli, wire = mk_logs([1.0, 1.0, 2.0, 2.0, 1.0])
+bare, wt = with_ticks(cli, wire, 1_000_000.0, lag=0.4, phase=0.0)
+w = ow.windows(bare, wt)
+check("bare [DIAG] lines + TICK sidecar: the offset is the minimum of (wall - t) over the TICK lines (a late first read does not move it), and the windows read: share 0.6", w["unread"] is None and abs(w["offset"] - 1_000_000.0) < 0.01 and w["n_qualifying"] == 5 and abs(w["share"] - 0.6) < 1e-9, w)
+check("... no TICK line and no stamp: UNREAD (the clocks cannot be aligned), never a pass", "TICK" in ow.windows(bare, wire)["unread"] and ow.windows(bare, wire)["share"] is None)
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

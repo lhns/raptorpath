@@ -93,6 +93,8 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         import offbulk_windows
         tw = offbulk_windows.windows(cli, wire or [])      # the sidecar `<row>-wire.txt` beside the drv log (the driver's per-tick wire counts, owed): absent -> UNREAD, share None, never a pass
         row["twin_share"], row["twin_unread"] = tw["share"], tw["unread"]
+        ws = offbulk_windows.wire_series(wire or [], 0)      # the sampler's own null check (the rehearsal reads it): samples, and the egress they saw
+        row["wire_n"], row["wire_egress"] = len(ws), (ws[-1][1] - ws[0][1]) if ws else 0
     row["bind"] = {g.rstrip("="): og.bind_fraction(cli, g) for _, g in (reg.get("bounds") or []) if g}
     row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (truth_check: the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     if cell == C2_ONLY:
@@ -190,6 +192,9 @@ def smoke(plan_id, path, out=print):
     crit("every smoke row ran", [f"{c} {a}: no row" for c, a in want if (c, a) not in got])
     rs = [got[k] for k in want if k in got]
     crit("every smoke row is LIVE with every witness read (the law gauge printed, rho, the pacer echo, the delta echo, BASE's repair sent and used)", [f"{r['cell']} {r['arm']}: {r['status']} {r['problems']}" for r in rs if r["status"] != "LIVE"])
+    if po.wants_wire(reg):      # the windowed clause scores a sampled sidecar: a smoke row that should have one and has none (or a flat one) would make every real row UNREAD
+        crit("the wire sampler ran on every S-arm smoke row at a c2 cell of A R P M: a sidecar of >= 10 samples whose egress grew (a null sampler reads UNREAD on every row, never a pass)",
+             [f"{r['cell']} {r['arm']} stage {r.get('stage')}: wire_n={r.get('wire_n')} wire_egress={r.get('wire_egress')}" for r in rs if po.wire_env(reg, r.get("stage"), r["cell"], r["arm"]) and not ((r.get("wire_n") or 0) >= 10 and (r.get("wire_egress") or 0) > 0)])
     crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
     crit("every family clause field is non-null on every smoke row", [f"{r['cell']} {r['arm']}: null {c}" for r in rs for c in (rw.PACED_CLAUSES if r.get("stage") in po.PACED else rw.SCORED_CLAUSES) if not r.get("dnf") and rw.clause_value(r, c) is None])
     if bad:
@@ -222,6 +227,8 @@ def main(argv):
         sha = a[10] if len(a) > 10 else None
         try:
             wp = re.sub(r"-drv\.out$", "", drv) + "-wire.txt"
+            if not os.path.exists(wp):      # the battery parses a row from its temp files: the sampler's sidecar is the driver output's neighbour rwm-wire.txt there (copied to <row>-wire.txt beside the ledger)
+                wp = os.path.join(os.path.dirname(drv), "rwm-wire.txt")
             r = row_of(plan_id, cell, arm, seed, rep, rc, wall, lc.read(drv), lc.read(cli), lc.read(srv), cot, sha, wire=lc.read(wp) if os.path.exists(wp) else None)
         except Exception as e:      # never raise: a parser that dies deletes the rows the abort accounting is made of
             r = error_row(plan_id, cell, arm, seed, rep, rc, e)

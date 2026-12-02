@@ -135,7 +135,7 @@ for _s in "${OBNEED[@]}"; do
 done
 era "LD-ALL seats installed wall=$(( $(date +%s) - T0 ))s"
 for _a in "${OBNEED[@]}"; do for _b in "${OBNEED[@]}"; do
-  [[ "$_a" < "$_b" ]] && [ "${OBSHA[$_a]}" = "${OBSHA[$_b]}" ] && fail_all "ABORT-BUILD plan $PLAN: seats $_a and $_b are the same binary (${OBSHA[$_a]})"
+  [[ "$_a" < "$_b" ]] && [ "${OBSHA[$_a]}" = "${OBSHA[$_b]}" ] && { [ "${LD_OB_AA:-}" = "1" ] && [ "${OBPIN[$_a]:-x}" = "${OBPIN[$_b]:-y}" ] || fail_all "ABORT-BUILD plan $PLAN: seats $_a and $_b are the same binary (${OBSHA[$_a]})"; }      # LD_OB_AA=1 (the A/A calibration: both arms the same commit and binary) is the one explicit exception
 done; done
 # ── 3. the seat identity strings (plan_offbulk.py strings: RWM_STORE and the registered law gauge token) ──
 for _s in "${OBNEED[@]}"; do
