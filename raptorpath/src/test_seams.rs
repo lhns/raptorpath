@@ -293,3 +293,15 @@ pub fn bound_summary() -> String {
     let sent: Vec<String> = CODED_SENT.iter().map(|a| a.load(Relaxed).to_string()).collect();
     format!("[BOUND] below_floor_coded={} sent={}", CODED_BELOW_FLOOR.load(Relaxed), sent.join(","))
 }
+
+/// `RWM_TEST_DGRAM_SNDBUF=<bytes>`: quinn's datagram send buffer on every
+/// endpoint of the process (both sim peers). The loss-feed red cell
+/// (`tests/sim_truth.rs`, `loss_feed_excludes_local_drops`) shrinks it so that
+/// quinn's drop-oldest eviction runs on one path (ledger E06). Unset: the
+/// shipped `DATAGRAM_SEND_BUFFER` stands. The capacity the hand-off gate's
+/// discard accounting compares with is not moved (the gate is off there).
+pub fn dgram_send_buffer(t: &mut quinn::TransportConfig) {
+    if let Some(n) = std::env::var("RWM_TEST_DGRAM_SNDBUF").ok().and_then(|v| v.parse::<usize>().ok()) {
+        t.datagram_send_buffer_size(n);
+    }
+}

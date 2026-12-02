@@ -200,3 +200,119 @@ fn lossy_paced_count_covers_the_link() {
     let below = summary(&v, "lossy");
     assert_eq!(below, 0, "lossy arm: in-flight count below the datagrams on the simulated link on {below} of {} post-boot ticks", v.len());
 }
+
+// ── Loss feed against local drops (ledger E06, node rate-defect-loss-feed-local-drops) ──
+//
+// `docs/derivations/loss-feed-local-drops.md` §7. One path, Auto, ρ = 1,
+// unpaced (the producer outruns quinn), link loss 1.3 % plus the link's own
+// queue drops. The red arm shrinks quinn's datagram send buffer
+// (`RWM_TEST_DGRAM_SNDBUF`, test seam) so quinn's drop-oldest eviction runs;
+// the green control keeps the shipped 4 MiB buffer.
+//
+// Truth: the sim trace's client-to-server datagrams of 1000 bytes or more
+// (data datagrams). Every such `TX` line left the client's quinn; an evicted
+// datagram never appears. Lost = every fate but `ok` (link loss, link queue,
+// blackout, no socket): all of it is wire loss. Fed: the data sender's
+// `p0 ... plc=` on its last `[DIAG]` line, the line with the largest
+// `dgq0[hand=` (cumulative per connection, so a fresh sender's or the reply
+// sender's line cannot be taken). Witness that eviction ran: that line's
+// `dgq0[full=]` > 0 and `dgev0=` > 0.
+
+struct Feed {
+    plc: f64,
+    hand: u64,
+    full: u64,
+    dgev: u64,
+    wire_sent: u64,
+    wire_lost: u64,
+}
+
+impl Feed {
+    fn truth(&self) -> f64 {
+        self.wire_lost as f64 / self.wire_sent.max(1) as f64
+    }
+}
+
+fn feed_cell(sndbuf: Option<usize>, port: u16) -> Feed {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut env = vec![];
+    if let Some(n) = sndbuf {
+        env.push(("RWM_TEST_DGRAM_SNDBUF", n.to_string()));
+    }
+    let r = run(&Scenario {
+        seed: SEED,
+        paths: 1,
+        bytes: 20_000_000,
+        hint: "auto",
+        reliable: Some(true),
+        loss: 0.013,
+        jitter_ms: 4,
+        limit_s: 40,
+        port,
+        env,
+    });
+    assert_eq!(r.outcome, "client_ok", "the cell did not complete (outcome {}, virt {} s, wall {} s)", r.outcome, r.virt_s, r.wall_s);
+    let (mut sent, mut lost) = (0u64, 0u64);
+    for l in r.trace.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        if w.len() < 7 || w[1] != "TX" || w[2] != "c>s" {
+            continue;
+        }
+        let len: usize = w[5].strip_prefix("len=").and_then(|v| v.parse().ok()).unwrap_or(0);
+        if len < 1000 {
+            continue;
+        }
+        sent += 1;
+        if w[6] != "ok" {
+            lost += 1;
+        }
+    }
+    let line = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[DIAG] t="))
+        .max_by_key(|l| field(l, "dgq0[hand=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0))
+        .unwrap_or_else(|| panic!("no [DIAG] line:\n{}", r.log));
+    let num = |k: &str| -> u64 {
+        field(line, k).and_then(|v| v.trim_end_matches(']').parse().ok()).unwrap_or_else(|| panic!("no {k} in {line}"))
+    };
+    let p0 = line.split(" p0:").nth(1).unwrap_or_else(|| panic!("no p0 block in {line}"));
+    let plc: f64 = field(p0, "plc=").and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no plc= in {line}"));
+    let f = Feed { plc, hand: num("dgq0[hand="), full: num("full="), dgev: num("dgev0="), wire_sent: sent, wire_lost: lost };
+    println!(
+        "[FEED] sndbuf={sndbuf:?} plc={:.4} truth={:.4} fed/truth={:.3} wire_sent={} wire_lost={} hand={} full={} dgev={} virt_s={:.1} wall_s={:.1}",
+        f.plc, f.truth(), f.plc / f.truth().max(1e-9), f.wire_sent, f.wire_lost, f.hand, f.full, f.dgev, r.virt_s, r.wall_s
+    );
+    f
+}
+
+fn assert_feed_in_band(f: &Feed, label: &str) {
+    assert!(f.wire_lost >= 300, "{label}: only {} wire losses, loss not exercised", f.wire_lost);
+    let ratio = f.plc / f.truth();
+    assert!(
+        (0.90..=1.10).contains(&ratio),
+        "{label}: fed loss {:.4} over wire loss {:.4} = {ratio:.3}, outside [0.90, 1.10] (full={} dgev={})",
+        f.plc, f.truth(), f.full, f.dgev
+    );
+}
+
+/// Green control: the shipped buffer does not evict here, and the fed loss
+/// reads the wire loss.
+#[test]
+fn loss_feed_reads_wire_loss_without_local_drops() {
+    let f = feed_cell(None, 47_540);
+    assert_eq!(f.full, 0, "control: the shipped buffer evicted (full={}), not a control", f.full);
+    assert_feed_in_band(&f, "control");
+}
+
+/// Red arm, KNOWN DEFECT `rate-defect-loss-feed-local-drops` (ledger E06):
+/// datagrams quinn evicts from its full send buffer took a per-path sequence,
+/// so the receiver's tracker charges them as loss and the fed loss exceeds
+/// the wire loss by about the evictions.
+#[test]
+#[ignore = "rate-defect-loss-feed-local-drops: evicted datagrams are fed as wire loss (docs/derivations/loss-feed-local-drops.md)"]
+fn loss_feed_excludes_local_drops() {
+    let f = feed_cell(Some(65_536), 47_550);
+    assert!(f.full > 0 && f.dgev > 0, "witness: no eviction ran (full={} dgev={})", f.full, f.dgev);
+    assert_feed_in_band(&f, "red");
+}
