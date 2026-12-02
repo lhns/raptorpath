@@ -265,7 +265,7 @@ gantt
     Per-ACK RTT minimum rescan removed :perf_rtt_rescan, 2026-07-07, 2026-07-07
     Inner-TCP geometry hypothesis :perf_native_geometry, 2026-07-04, 2026-07-04
     Realtime path deaths in window mode :perf_realtime_path_death, 2026-07-04, 2026-07-04
-    Gate costs CPU through a timer :perf_handoff_gate_cpu, 2026-11-27, 2026-12-02
+    Gate costs CPU through a timer :active, perf_handoff_gate_cpu, 2026-11-27, 2026-12-02
     Gate CPU and timer counter session :perf_vm_68v_gate_cpu, 2026-11-30, 2026-11-30
     section meas - measurement
     Repair-share bound counts every slot :active, meas_w1_bracket_fix, 2026-11-19, 2026-12-02
