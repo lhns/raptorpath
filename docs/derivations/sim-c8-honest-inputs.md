@@ -1,7 +1,7 @@
 # sim-c8-honest-inputs: does the c8 fast-leg queue go with honest placement inputs, or does placement's law need changing? (registered simulator experiment, 2026-12-02)
 
 Node: `place-defect-spill-queue`. Background: `store-coupling.md` (the spill queue), ledger K05/K06 (`ledger-wave/K.md`), `inflight-count.md` (E15, branch `inflight-fix` 8082d61a).
-Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row; its decision (§4.4's H criterion and §4.7) **withdrawn on review before any row ran**. §5: round 2 redesigned (W₉₅ against the pooled control in round 1's pre-data bands, verdicts per arm, temperature arms as the positive control, fluid model re-taken from measured inputs), committed before any round-2 row, pending a second review.
+Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row; its decision (§4.4's H criterion and §4.7) **withdrawn on review before any row ran**. §5: round 2 redesigned (W₉₅ against the pooled control in round 1's pre-data bands, verdicts per arm, temperature arms as the positive control, fluid model re-taken from measured inputs), committed before any round-2 row; second review: run after the changes of §5.11, applied in one commit before any row.
 
 ## 1. Fidelity first: the simulator must reproduce the stored c8 static map (pass clause, written before reading any row)
 
@@ -428,7 +428,7 @@ As round 1 (§2.7), plus:
 ### 5.2 The primary statistic, locked before any row: W₉₅ against the pooled control, read in round 1's pre-data bands
 
 **The statistic.** W₉₅(X) is the store W at which arm X's median goodput first reaches 0.95 of the pooled control. It is linear interpolation over the static cells, with the control at W 2048 as the last point (`hi.interp_point`).
-- **The pooled control** is the median goodput of every goodput-valid W 2048 row of the five base arms (§5.3). It needs n ≥ 30.
+- **The pooled control** is the median goodput of every goodput-valid W 2048 row of **M, MW, F and FW** (locked in §5.11; n ≈ 40). It needs n ≥ 30. The FWX-included control is printed as a sensitivity.
 - **The fraction removed** is r(X) = (W₉₅(M) − W₉₅(X)) / (W₉₅(M) − 272.8). Both W₉₅ and r carry a 90 % interval from a joint bootstrap (2 000 resamples, seeded): rows are resampled within each cell and within the pool.
 
 **Why W₉₅ and not a share crossing.**
@@ -459,7 +459,7 @@ As round 1 (§2.7), plus:
 
   - Beyond n = 10 the width barely shrinks. It comes from interpolating between coarse cells, where M's median sits at 0.950 on the W 320 cell.
   - So n stays at 10 (8 minimum), and the cells **W 272, 304 and 336** are added to bracket every predicted crossing.
-  - With these ranges, round-1-like data would read MW PARTIAL, F LEAVES and FW LEAVES under §5.5. Every one of them is a scoreable verdict, not a NEEDS-MORE.
+  - **Corrected (§5.11):** at round 1's own n (8) FW's interval [−0.07, 0.76] reads NEEDS-MORE-power under §5.5, not LEAVES; only the n = 10 proxy range [−0.02, 0.52] reads LEAVES. So M and FW get a fixed n = 16 at W 272–336 (§5.11), registered now and not triggered by voids.
 
 ### 5.3 Cells, seeds, top-ups and voids
 
@@ -470,9 +470,9 @@ As round 1 (§2.7), plus:
 
 **Seeds.** 201–210 for every arm and cell.
 
-**Top-up seeds, registered now: 211, 212, 213, 214.**
+**Top-up seeds, registered now: 221, 222, 223, 224** (moved from 211–214 in §5.11, since 211–216 are now M's and FW's fixed extension).
 - **The trigger.** After the grid, `score3.py topup` reads only the void fields: NO_DATA, the stall kind and the static-store witness. It lists every cell (W) at which any arm has fewer than 8 rows valid for goodput or for share.
-- **The run.** Seeds 211–214 then run at those cells **for every arm**, so the arms stay paired on seeds. This covers seed-correlated stalls; round 1's M stalls sat in seed 101 at every W.
+- **The run.** Seeds 221–224 then run at those cells **for every arm**, so the arms stay paired on seeds. This covers seed-correlated stalls; round 1's M stalls sat in seed 101 at every W.
 - **One round only.** After it, a cell with n < 8 is unscoreable for that arm.
 
 **Void order, applied before any scored field is read.**
@@ -630,7 +630,7 @@ A line that reads an arm whose verdict is UNSCOREABLE or NEEDS-MORE prints **NOT
 | R2 | MW > M at every W ≤ 320 | shown at every one of them | MW ≤ M (interval wholly ≤ 0) at any |
 | R3 | F > M at W 224–320, ratio 1.05–1.6 | shown at all four, ratio in band | not shown at ≥ 2, or ratio > 2 |
 | R4 | FW < MW at W 224–384 | shown at all eight | FW ≥ MW (interval wholly ≥ 0) at any |
-| W-rep | W₉₅ within round 1's post hoc 90 % intervals: M 300–347.5, MW 278.0–303.1, F 307.6–379.0, FW 283.8–330.3 | point inside | the interval wholly outside |
+| W-rep | W₉₅ within round 1's post hoc 90 % intervals: M 309.0–347.5, MW 278.0–303.1, F 307.6–379.0, FW 283.8–330.3 | point inside | the interval wholly outside |
 | W-FWX | W₉₅(FWX) in 273.7–304.4 (model 277.4–288.3, central 283.9) | point inside | the interval wholly outside |
 | W-T30 | W₉₅(MWT30) in 244.1–270.9 (model 247.8–254.8); W₉₅(FWXT30) in 249.0–281.7 (model 252.7–265.6) | point inside | the interval wholly outside |
 | V | MW PARTIAL; F LEAVES; FW LEAVES; FWX PARTIAL or REMOVES (model r 0.71–0.89; with the residual, 0.32–0.98 against M at 319.4); MWT30 and FWXT30 REMOVES | the verdict as predicted | a different scoreable verdict (UNSCOREABLE or NEEDS-MORE: unscored) |
@@ -677,11 +677,11 @@ A line that reads an arm whose verdict is UNSCOREABLE or NEEDS-MORE prints **NOT
 
 **Launch.**
 - Both containers run `dcargo.sh` with `DRUSTFLAGS="--cfg tokio_unstable"` (the sim tests need it) and a fresh target volume each, removed after.
-- **Container m** (`b87dedbc`): arms M, MW, MWT30, MWT60, with port bases 20 000 / 30 000 / 40 000 / 50 000.
-- **Container f** (`b2193de6`): arms F, FW, FWX, FWXT30, FWXT60, with port bases 20 000–60 000. Containers have separate network namespaces.
+- **Container m** (`b87dedbc`): arms M, MW, MWT30, MWT60, with port bases 20 000 / 22 000 / 24 000 / 26 000 (all below 32 768, §5.11).
+- **Container f** (`b2193de6`): arms F, FW, FWX, FWXT30, FWXT60, with port bases 20 000 / 22 000 / 24 000 / 26 000 / 28 000. Containers have separate network namespaces.
 - Each arm runs `rows.sh <arm> "<cells>" "201 … 210" "<env>" 2 <port base>`, with cells `192 224 256 272 288 304 320 336 384 448 2048` plus `dyn` for the base arms.
 - After the grid: the identity rows `rows.sh idM "320" "42" "" 1` (m) and `rows.sh idFW "320" "101" "RWM_TEST_PLACE_WIN=152.6,95.4" 1` (f).
-- Then `score3.py topup`. Then, at the listed cells, seeds `211 212 213 214` for every arm.
+- Then `score3.py topup`. Then, at the listed cells, seeds `221 222 223 224` for every arm.
 - Rows are slimmed (`slim.py`, which now keeps `[PXSEAM]`, `[PTSEAM]` and `[GATES]`) and tarred with `--owner=0 --group=0 --numeric-owner`.
 - **Scoring:** `score3.py score <rows> --idm <new -c.log> <fid -c.log> --idfw <new -all.log> <round-1 slim -all.log>`, output to `reg3.out`.
 
@@ -719,3 +719,48 @@ A line that reads an arm whose verdict is UNSCOREABLE or NEEDS-MORE prints **NOT
   - `stall2.py` now returns the stall kind (the class itself is unchanged);
   - `hi.py` now reads k, a₁, `[PTSEAM]` and `[GATES]`;
   - `slim.py` keeps the new lines.
+
+### 5.11 Changes after the second review (one commit, before any round-2 row)
+
+The second review (Fable, 2026-12-03) cleared the run after these changes. It confirmed MW on W₉₅ at r = 0.65 as PARTIAL and kept W₉₅. It read the 97 % leg-1 excess in the smoke rows as the deep-queue regime, which does not undermine FWX.
+
+**Decision lines.**
+- **D4, FW LEAVES branch.** LOAD-TERM FORM needs W₉₅(FWX) − W₉₅(FW) wholly below 0; otherwise it reads **FORM NOT SHOWN**. FWX's straddle note is carried onto the line.
+- **D6, LAW BEYOND THE LOAD TERM** (and the MW machine's line) needs W₉₅(hot) − W₉₅(base) wholly below 0 for the removing hot arm. Otherwise it reads **HOTTER T NOT SEPARATED**. The base arm's straddle note is carried onto the line.
+- **D6 gating.**
+  - The positive branch fires on **any scoreable hot arm that REMOVES**, even if the other hot arm is unscoreable.
+  - "NOT T EITHER" (and "T DOES NOT REMOVE IT") needs both hot arms scoreable.
+  - Otherwise the line prints NOT DECIDED.
+
+**The verdict (§5.5).**
+- **A crossing between W 448 and the control W 2048 is off the grid:** NEEDS-MORE-grid, in the point estimate and in every resample. Before, the scorer interpolated it (for example to 1510, bracket [448]) and could read it as LEAVES. W₉₅(M) must lie in (290, 448].
+- **r ≥ 0.7 with r's lower bound ≤ 0.3 is NEEDS-MORE-power**, not PARTIAL. The rule now sits in one function, `score3.classify`, tested by a table in `smoke3.py` (scenario 17).
+
+**Seeds and the control.**
+- **Fixed n = 16 for M and FW at W 272, 288, 304, 320 and 336:** seeds 211–216 run there in addition to 201–210. This is registered now and not triggered by any void. The other arms stay at n = 10.
+- **Top-up seeds move to 221–224.**
+- **The control pool is locked to M, MW, F and FW** (n ≈ 40). The FWX-included control and the W₉₅ at it are printed as a sensitivity.
+
+**Smaller changes.**
+- W-rep's M band is round 1's post hoc interval, 309.0–347.5 (`power2.out`).
+- Port bases are moved below 32 768.
+
+**A registered readout for leg 1.** Per excess arm (FWX, FWXT30, FWXT60) and W, the share of LATE ticks with I₁ > W₁ = 95.4 (`hi.py` field `x1`). `[PXSEAM]` counts calls over the whole row, so it cannot show this. Reported, not scored.
+
+**Storage.**
+- The full slim tars (about 100 MB) are kept in the scratchpad, not committed.
+- The repository gets a **re-scoring extract** (`extract.py`): per row, the client `[DIAG]` ticks reduced to the fields `hi.py`, `stall2.py` and `score3.py` read; the `[C8CONV-S]` counters; the seam and gate echoes; and `-drv.out`. It is tarred `--owner=0 --group=0 --numeric-owner` and compressed with xz, and its sha256 is stated with the results.
+- Checked on round 1's 288 slim rows: `hi.py` prints the same output on the extract as on the slim tree, apart from the order of its NO_DATA lines, and `stall2.py` prints identical output. Round 1's rows give 1.8 MB, so round 2 is expected at about 7–8 MB.
+
+**Run plan (supersedes §5.9's launch lines where they differ).**
+- **Container m** (`b87dedbc`):
+  - M, MW, MWT30 and MWT60 on the grid, with seeds 201–210, P = 2 and port bases 20 000 / 22 000 / 24 000 / 26 000;
+  - alongside, M at W 272–336 with seeds 211–216 (port base 28 000, `rows.sh` tag `Mx`);
+  - alongside, the identity row M W 320 s42 (port base 30 000).
+- **Container f** (`b2193de6`):
+  - F, FW, FWX, FWXT30 and FWXT60 on the grid, with port bases 20 000 / 22 000 / 24 000 / 26 000 / 28 000;
+  - alongside, FW at W 272–336 with seeds 211–216 (port base 30 000, tag `FWx`);
+  - alongside, the identity row FW W 320 s101 (port base 31 000).
+- `rows.sh` gained a 7th argument, the tag, which names its build log, binary copy and job list. With it, one arm can run two invocations at once; the row file names are unchanged.
+- Then `score3.py topup`, and the top-up seeds 221–224 if any cell needs them.
+- **Rows:** 1 042 plus 60 fixed extension rows.

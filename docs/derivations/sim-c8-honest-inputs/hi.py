@@ -108,6 +108,7 @@ def row(path):
     return dict(
         k=[I_med[i] / max(1e-9, lam[i] * s_med[i] / 1e3) for i in (0, 1)],    # count witness I/(lam·s) per leg
         a1=I_med[1] - lam[1] * s_med[1] / 1e3,                               # the slow leg's additive count offset
+        x1=sum(L[1]["I"] > 95.4 for _, _, _, L in tk) / len(tk),               # share of LATE ticks with I_1 above the oracle W_1 (§5.11)
         pt=pt, hoff=hoff,
         lam=lam, share=lam[1] / max(1e-9, sum(lam)), gp=gp,
         s=[med(lambda x: x["s"], i) for i in (0, 1)], w=[med(lambda x: x["w"], i) for i in (0, 1)],
