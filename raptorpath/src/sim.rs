@@ -9,7 +9,11 @@
 //! one FIFO link: serialization at `rate_bps`, a fixed one-way `delay`, a
 //! seeded jitter, a drop-tail queue and seeded Bernoulli loss (both streams
 //! keyed by the seed and the direction, not by the server's real port), plus an
-//! optional client-to-server blackout. Every send (with its fate) and every
+//! optional client-to-server blackout. A link may instead lose in bursts
+//! ([`Burst`]: Gilbert-Elliott, or discrete-Weibull bursts: the L0 shim's
+//! models, `transport/l0_netem.rs`), and a send may cost CPU
+//! ([`SimNet::set_send_cost`]): a sender that outruns its budget gets
+//! `WouldBlock`, like a real socket under backpressure. Every send (with its fate) and every
 //! receive goes into the trace as `virt_us TX|RX dir src>dst ord len fate`.
 //!
 //! **Determinism.** The runtime is current-thread with paused time, so time
@@ -68,10 +72,78 @@ pub struct LinkCfg {
     pub rate_bps: f64,
     pub delay: Duration,
     pub jitter: Jitter,
-    /// Bernoulli loss probability per datagram.
+    /// Bernoulli loss probability per datagram (used when `burst` is `None`).
     pub loss: f64,
     pub queue_bytes: usize,
+    /// Burst loss instead of Bernoulli.
+    pub burst: Option<Burst>,
 }
+
+/// A bursty loss process, one datagram per step. Ported from the L0 shim
+/// (`transport/l0_netem.rs`), same draws and same laws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Burst {
+    /// Two states, loss in Bad (the state before the step transition, as
+    /// in the shim): P(Good to Bad) = `p`, P(Bad to Good) = `q` per
+    /// datagram. Stationary loss p / (p + q), mean burst 1 / q.
+    GilbertElliott { p: f64, q: f64 },
+    /// Geometric Good sojourns (burst onset probability `onset` per
+    /// datagram), discrete-Weibull Bad sojourns by inverse transform:
+    /// B = ceil((ln U / ln theta)^(1/k)), P(B > n) = theta^(n^k), capped at
+    /// 10 000. Heavy-tailed for k < 1.
+    Weibull { onset: f64, theta: f64, k: f64 },
+}
+
+/// One direction loss process: its state and its law.
+#[derive(Clone, Debug)]
+pub struct LossProc {
+    loss: f64,
+    burst: Option<Burst>,
+    bad: bool,
+    left: u64,
+}
+
+impl LossProc {
+    pub fn new(loss: f64, burst: Option<Burst>) -> Self {
+        LossProc { loss, burst, bad: false, left: 0 }
+    }
+
+    /// Whether the next datagram is lost; `rng` is the stream state.
+    pub fn next_lost(&mut self, rng: &mut u64) -> bool {
+        match self.burst {
+            None => uniform(rng) < self.loss,
+            Some(Burst::GilbertElliott { p, q }) => {
+                let lost = self.bad;
+                let u = uniform(rng);
+                if self.bad {
+                    if u < q {
+                        self.bad = false;
+                    }
+                } else if u < p {
+                    self.bad = true;
+                }
+                lost
+            }
+            Some(Burst::Weibull { onset, theta, k }) => {
+                if self.left > 0 {
+                    self.left -= 1;
+                    return true;
+                }
+                if uniform(rng) < onset {
+                    let uu = uniform(rng).max(1e-300);
+                    let b = (uu.ln() / theta.ln()).powf(1.0 / k).ceil().clamp(1.0, 10_000.0) as u64;
+                    self.left = b - 1; // this datagram is the burst first
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+}
+
+/// CPU-cost slot: the timer wheel resolution, 1 ms.
+const SLOT: Duration = Duration::from_millis(1);
 
 impl LinkCfg {
     /// 40 Mbit/s, 10 ms one-way, uniform 0-4 ms jitter, 500 kB queue.
@@ -82,6 +154,7 @@ impl LinkCfg {
             jitter: Jitter::Uniform { max: Duration::from_millis(4) },
             loss,
             queue_bytes: 500_000,
+            burst: None,
         }
     }
 }
@@ -110,6 +183,7 @@ struct Dir {
     next_free: Instant,
     last_at: Instant,
     loss_rng: u64,
+    loss: LossProc,
     jitter_rng: u64,
     ord: u64,
     big: u64,
@@ -126,10 +200,14 @@ struct NetState {
     per_server: BTreeMap<SocketAddr, (LinkCfg, LinkCfg)>,
     dirs: BTreeMap<(SocketAddr, SocketAddr), Dir>,
     blackout: Option<Blackout>,
+    /// Sender CPU per datagram (zero: free).
+    send_cost: Duration,
 }
 
 #[derive(Default)]
 struct SockQ {
+    /// The virtual time this socket CPU is busy until.
+    cpu_free: Mutex<Option<Instant>>,
     q: Mutex<VecDeque<(Instant, SocketAddr, Vec<u8>, u64)>>,
     waker: Mutex<Option<Waker>>,
     sleep: Mutex<Option<Pin<Box<Sleep>>>>,
@@ -183,6 +261,7 @@ impl SimNet {
                 per_server: BTreeMap::new(),
                 dirs: BTreeMap::new(),
                 blackout,
+                send_cost: Duration::ZERO,
             }),
             trace: Mutex::new(Vec::new()),
             last_virt_us: AtomicU64::new(0),
@@ -196,6 +275,14 @@ impl SimNet {
     /// Call before the first datagram of that path is sent.
     pub fn set_server_link(&self, server: SocketAddr, c2s: LinkCfg, s2c: LinkCfg) {
         self.st.lock().unwrap().per_server.insert(server, (c2s, s2c));
+    }
+
+    /// CPU cost per datagram sent, per socket: each send makes the socket
+    /// CPU busy for `cost`; a socket busy for a full timer slot ahead returns
+    /// `WouldBlock` and its poller wakes when it is free. The sender rate
+    /// is then bounded by 1 / `cost` instead of the engine speed.
+    pub fn set_send_cost(&self, cost: Duration) {
+        self.st.lock().unwrap().send_cost = cost;
     }
 
     /// The trace so far, one event per line.
@@ -236,6 +323,7 @@ impl SimNet {
         let blackout = st.blackout.clone();
         let dq = st.socks.get(&dst).cloned();
         let d = st.dirs.entry((src, dst)).or_insert_with(|| Dir {
+            loss: LossProc::new(cfg.loss, cfg.burst),
             cfg,
             next_free: now,
             last_at: now,
@@ -262,7 +350,7 @@ impl SimNet {
         }
         // Draw both streams for every datagram, so each stream's sequence
         // depends only on the datagram count, not on the other's outcomes.
-        let lost = uniform(&mut d.loss_rng) < d.cfg.loss;
+        let lost = d.loss.next_lost(&mut d.loss_rng);
         let jit = jitter_us(d.cfg.jitter, &mut d.jitter_rng);
         let fate = if d.black_until.is_some_and(|u| now < u) {
             "drop_black"
@@ -474,20 +562,58 @@ impl fmt::Debug for SimSocket {
     }
 }
 
-#[derive(Debug)]
-struct Ready;
-impl quinn::UdpPoller for Ready {
-    fn poll_writable(self: Pin<&mut Self>, _cx: &mut Context) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
+/// Writable once the socket CPU is less than a timer slot ahead (always,
+/// with no send cost).
+struct CpuPoller {
+    sock: Arc<SimSocket>,
+    sleep: Option<Pin<Box<Sleep>>>,
+}
+
+impl fmt::Debug for CpuPoller {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "CpuPoller({})", self.sock.addr)
+    }
+}
+
+impl quinn::UdpPoller for CpuPoller {
+    fn poll_writable(mut self: Pin<&mut Self>, cx: &mut Context) -> Poll<io::Result<()>> {
+        loop {
+            let free = *self.sock.q.cpu_free.lock().unwrap();
+            let now = Instant::now();
+            let Some(f) = free.filter(|f| *f >= now + SLOT) else { return Poll::Ready(Ok(())) };
+            // Writable once now + SLOT > f.
+            let at = f - SLOT + Duration::from_micros(1);
+            match self.sleep.as_mut() {
+                Some(s) => s.as_mut().reset(at),
+                None => self.sleep = Some(Box::pin(tokio::time::sleep_until(at))),
+            }
+            if self.sleep.as_mut().unwrap().as_mut().poll(cx).is_pending() {
+                return Poll::Pending;
+            }
+        }
     }
 }
 
 impl quinn::AsyncUdpSocket for SimSocket {
     fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn quinn::UdpPoller>> {
-        Box::pin(Ready)
+        Box::pin(CpuPoller { sock: self, sleep: None })
     }
 
     fn try_send(&self, t: &Transmit) -> io::Result<()> {
+        let cost = self.net.st.lock().unwrap().send_cost;
+        if !cost.is_zero() {
+            let now = Instant::now();
+            let mut free = self.q.cpu_free.lock().unwrap();
+            let f = free.unwrap_or(now).max(now);
+            if f >= now + SLOT {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            let n = match t.segment_size {
+                Some(s) if s > 0 && s < t.contents.len() => t.contents.len().div_ceil(s) as u32,
+                _ => 1,
+            };
+            *free = Some(f + cost * n);
+        }
         match t.segment_size {
             Some(s) if s > 0 && s < t.contents.len() => {
                 for c in t.contents.chunks(s) {
@@ -549,4 +675,147 @@ impl quinn::AsyncUdpSocket for SimSocket {
     fn local_addr(&self) -> io::Result<SocketAddr> {
         Ok(self.addr)
     }
+}
+
+// ── Seeded rustls randomness and the NEW_TOKEN key ───────────────────────
+
+static RAND_FILLS: AtomicU64 = AtomicU64::new(0);
+static TOKEN_AEAD: AtomicU64 = AtomicU64::new(0);
+
+/// How often the seeded seams ran (an executes-witness for the tests).
+#[derive(Clone, Copy, Debug)]
+pub struct Witness {
+    pub rand_fills: u64,
+    pub token_aead: u64,
+}
+
+pub fn witness() -> Witness {
+    Witness { rand_fills: RAND_FILLS.load(Relaxed), token_aead: TOKEN_AEAD.load(Relaxed) }
+}
+
+/// rustls `SecureRandom` from a seed stream: client and server random, session
+/// ids, ticket keys. NOT secure. The key-exchange shares come from ring own
+/// RNG and stay unseeded (ring `SecureRandom` is sealed): content, never a length.
+pub struct SimRandom(AtomicU64);
+
+impl SimRandom {
+    pub fn new(seed: u64) -> Self {
+        SimRandom(AtomicU64::new(splitmix_mix(seed ^ 0x7255_7354_5f52_4e44)))
+    }
+}
+
+impl fmt::Debug for SimRandom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "SimRandom")
+    }
+}
+
+impl rustls::crypto::SecureRandom for SimRandom {
+    fn fill(&self, buf: &mut [u8]) -> Result<(), rustls::crypto::GetRandomFailed> {
+        RAND_FILLS.fetch_add(1, Relaxed);
+        for c in buf.chunks_mut(8) {
+            let w = splitmix_mix(self.0.fetch_add(0x9E37_79B9_7F4A_7C15, Relaxed)).to_le_bytes();
+            c.copy_from_slice(&w[..c.len()]);
+        }
+        Ok(())
+    }
+}
+
+static PROVIDER: std::sync::OnceLock<Arc<rustls::crypto::CryptoProvider>> = std::sync::OnceLock::new();
+
+/// Install the ring provider with [`SimRandom`] as the process default
+/// rustls provider (the engine client config builds on the default), and
+/// remember it for [`server_config`]. Call before the network is installed.
+pub fn install_rustls_provider(seed: u64) {
+    let random: &'static SimRandom = Box::leak(Box::new(SimRandom::new(seed)));
+    let provider = Arc::new(rustls::crypto::CryptoProvider { secure_random: random, ..rustls::crypto::ring::default_provider() });
+    let _ = PROVIDER.set(provider.clone());
+    let _ = rustls::crypto::CryptoProvider::install_default((*provider).clone());
+}
+
+/// A deterministic stand-in for quinn token key (a ring HKDF salt over a
+/// random master key): the AEAD keys derive from the seed and the token random
+/// bytes, and seal appends a 16-byte tag, so token lengths are the real ones.
+/// NOT secure (the token is plain text with a keyed tag).
+pub struct SimTokenKey(u64);
+
+impl SimTokenKey {
+    pub fn new(seed: u64) -> Self {
+        SimTokenKey(splitmix_mix(seed ^ 0x544f_4b45_4e5f_4b59))
+    }
+}
+
+struct SimAead(SimHmac);
+
+impl SimAead {
+    fn tag(&self, data: &[u8], ad: &[u8]) -> [u8; 16] {
+        let mut m = Vec::with_capacity(8 + ad.len() + data.len());
+        m.extend_from_slice(&(ad.len() as u64).to_le_bytes());
+        m.extend_from_slice(ad);
+        m.extend_from_slice(data);
+        let mut t = [0u8; 16];
+        t.copy_from_slice(&self.0.mac(&m)[..16]);
+        t
+    }
+}
+
+impl quinn::crypto::AeadKey for SimAead {
+    fn seal(&self, data: &mut Vec<u8>, additional_data: &[u8]) -> Result<(), quinn::crypto::CryptoError> {
+        let t = self.tag(data, additional_data);
+        data.extend_from_slice(&t);
+        Ok(())
+    }
+
+    fn open<'a>(&self, data: &'a mut [u8], additional_data: &[u8]) -> Result<&'a mut [u8], quinn::crypto::CryptoError> {
+        let n = data.len().checked_sub(16).ok_or(quinn::crypto::CryptoError)?;
+        if self.tag(&data[..n], additional_data)[..] != data[n..] {
+            return Err(quinn::crypto::CryptoError);
+        }
+        Ok(&mut data[..n])
+    }
+}
+
+impl quinn::crypto::HandshakeTokenKey for SimTokenKey {
+    fn aead_from_hkdf(&self, random_bytes: &[u8]) -> Box<dyn quinn::crypto::AeadKey> {
+        TOKEN_AEAD.fetch_add(1, Relaxed);
+        let mut h = self.0;
+        for c in random_bytes.chunks(8) {
+            let mut w = [0u8; 8];
+            w[..c.len()].copy_from_slice(c);
+            h = splitmix_mix(h ^ u64::from_le_bytes(w));
+        }
+        Box::new(SimAead(SimHmac(h)))
+    }
+}
+
+/// quinn token time source on the virtual wall clock (it defaults to
+/// `SystemTime::now()`).
+struct SimTime;
+
+impl quinn::TimeSource for SimTime {
+    fn now(&self) -> std::time::SystemTime {
+        crate::clock::system_time()
+    }
+}
+
+/// `crate::clock::server_config` under an active simulation: the provider
+/// with the seeded random, the seeded token key and the virtual time source.
+pub(crate) fn server_config(
+    cert_chain: Vec<rustls::pki_types::CertificateDer<'static>>,
+    key: rustls::pki_types::PrivateKeyDer<'static>,
+) -> Result<quinn::ServerConfig, rustls::Error> {
+    let (Some(provider), Some(net)) = (PROVIDER.get(), net()) else {
+        return quinn::ServerConfig::with_single_cert(cert_chain, key);
+    };
+    // As quinn QuicServerConfig::new: TLS 1.3 only, early data size u32::MAX.
+    let mut inner = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_no_client_auth()
+        .with_single_cert(cert_chain, key)?;
+    inner.max_early_data_size = u32::MAX;
+    let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(inner)
+        .map_err(|e| rustls::Error::General(e.to_string()))?;
+    let mut cfg = quinn::ServerConfig::new(Arc::new(crypto), Arc::new(SimTokenKey::new(net.seed)));
+    cfg.time_source(Arc::new(SimTime));
+    Ok(cfg)
 }

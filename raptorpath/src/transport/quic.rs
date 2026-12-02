@@ -957,7 +957,7 @@ impl QuicTransport {
         let cert_der = CertificateDer::from(cert.cert);
         let key_der = PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der());
 
-        let mut server_config = ServerConfig::with_single_cert(
+        let mut server_config = crate::clock::server_config(
             vec![cert_der.clone()],
             key_der.into(),
         )?;

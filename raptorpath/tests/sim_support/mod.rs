@@ -14,7 +14,7 @@ compile_error!("sim tests need RUSTFLAGS=\"--cfg tokio_unstable\" (seeded select
 
 use raptorpath::config::{self, RaptorpathConfig};
 use raptorpath::perf;
-use raptorpath::sim::{Jitter, LinkCfg, SimNet};
+use raptorpath::sim::{Burst, Jitter, LinkCfg, SimNet};
 use std::process::Command;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
@@ -62,6 +62,9 @@ pub struct ChildRun {
     /// stdout + stderr, minus lines that carry wall time or a real port.
     pub log: String,
     pub outcome: String,
+    /// The child's `[SIMW]` line: seam witnesses (`rand_fills=`, `token_aead=`) and, with
+    /// `SIM_WALLCHK=1`, the wall-stamp readings.
+    pub simw: String,
     pub virt_s: f64,
     pub wall_s: f64,
 }
@@ -157,13 +160,14 @@ pub fn run(sc: &Scenario) -> ChildRun {
     let field = |k: &str| sim.split(' ').find_map(|f| f.strip_prefix(k)).unwrap_or("").to_string();
     let log = raw
         .lines()
-        .filter(|l| !(l.contains("RCVBUF") || l.contains("finished in") || l.starts_with("[SIM] ") || l.starts_with("[SIMWD]")))
+        .filter(|l| !(l.contains("RCVBUF") || l.contains("finished in") || l.starts_with("[SIM] ") || l.starts_with("[SIMW] ") || l.starts_with("[SIMWD]")))
         .collect::<Vec<_>>()
         .join("\n");
     let run = ChildRun {
         trace: std::fs::read_to_string(&out).unwrap_or_default(),
         log,
         outcome: field("outcome="),
+        simw: raw.lines().find_map(|l| l.strip_prefix("[SIMW] ")).unwrap_or("").to_string(),
         virt_s: field("virt_s=").parse().unwrap_or(0.0),
         wall_s: field("wall_s=").parse().unwrap_or(0.0),
     };
@@ -197,7 +201,8 @@ pub fn child() {
     let srv_hint: Option<String> = std::env::var("SIM_SRV_HINT").ok();
     let srv_reliable: Option<bool> = std::env::var("SIM_SRV_RELIABLE").ok().and_then(|v| v.parse().ok());
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // Under the sim the rustls provider draws its randomness from the seed.
+    raptorpath::sim::install_rustls_provider(seed);
     let wall0 = std::time::Instant::now();
     // Runaway guard: a scenario that stops advancing virtual time would
     // otherwise hang CI.
@@ -210,10 +215,35 @@ pub fn child() {
     let rt = raptorpath::sim::runtime(seed);
     let srv_addrs: Vec<std::net::SocketAddr> =
         (0..npaths).map(|i| std::net::SocketAddr::from(([127, 0, 0, 1], port + i))).collect();
-    let (outcome, virt_s, net) = rt.block_on(async move {
+    let (outcome, virt_s, net, wallchk) = rt.block_on(async move {
         let jitter = if jitter_ms == 0 { Jitter::None } else { Jitter::Uniform { max: Duration::from_millis(jitter_ms) } };
+        // `SIM_GE=p;q` or `SIM_WEIBULL=onset;theta;k`: burst loss on the client-to-server
+        // direction instead of the Bernoulli `loss`.
+        let nums = |k: &str| -> Option<Vec<f64>> {
+            std::env::var(k).ok().map(|v| v.split(';').map(|x| x.parse().unwrap()).collect())
+        };
+        let burst = match (nums("SIM_GE"), nums("SIM_WEIBULL")) {
+            (Some(v), _) => Some(Burst::GilbertElliott { p: v[0], q: v[1] }),
+            (_, Some(v)) => Some(Burst::Weibull { onset: v[0], theta: v[1], k: v[2] }),
+            _ => None,
+        };
         let link = |loss: f64| LinkCfg { jitter, ..LinkCfg::default_40m(loss) };
-        let net = SimNet::install(seed, srv_addrs.clone(), link(loss), link(0.0), None);
+        let net = SimNet::install(seed, srv_addrs.clone(), LinkCfg { burst, ..link(loss) }, link(0.0), None);
+        // `SIM_CPU_US=<n>`: n microseconds of sender CPU per datagram.
+        if let Some(us) = std::env::var("SIM_CPU_US").ok().and_then(|v| v.parse::<u64>().ok()) {
+            net.set_send_cost(Duration::from_micros(us));
+        }
+        // `SIM_WALLCHK=1`: read the engine's wall stamps across a 5 s virtual sleep.
+        let wallchk = if std::env::var_os("SIM_WALLCHK").is_some() {
+            let stats = raptorpath::monitor::stats::SharedStats::new();
+            let u0 = raptorpath::task_obs::unix_us();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let d_us = raptorpath::task_obs::unix_us() - u0;
+            let uptime_ms = (stats.snapshot().uptime_secs * 1000.0).round() as u64;
+            format!(" u0={u0} d_us={d_us} uptime_ms={uptime_ms}")
+        } else {
+            String::new()
+        };
         // `SIM_SLOW_MBIT=<f>` (+ `SIM_SLOW_DELAY_MS`): path 1's server gets a slow
         // link in both directions (the dual-path slow-leg case).
         if let (Some(mbit), true) = (std::env::var("SIM_SLOW_MBIT").ok().and_then(|v| v.parse::<f64>().ok()), npaths > 1) {
@@ -252,11 +282,13 @@ pub fn child() {
             Ok(Ok(())) => "client_ok".to_string(),
             Ok(Err(e)) => format!("client_err:{}", format!("{e:#}").replace(' ', "_")),
         };
-        (outcome, virt, net)
+        (outcome, virt, net, wallchk)
     });
     drop(rt);
     std::fs::write(&out, net.trace()).unwrap();
     println!("{}", raptorpath::test_seams::bound_summary());
+    let w = raptorpath::sim::witness();
+    println!("[SIMW] rand_fills={} token_aead={}{wallchk}", w.rand_fills, w.token_aead);
     println!(
         "[SIM] seed={seed} outcome={outcome} virt_s={virt_s:.6} wall_s={:.3} events={}",
         wall0.elapsed().as_secs_f64(),
