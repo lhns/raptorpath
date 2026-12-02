@@ -131,8 +131,6 @@ pub struct RuntimeGates {
     pub loss_sent_truth: bool,
     /// `RWM_RELEASE_1TO1` (off, arm): lost charges expire at 9/8·SRTT, not by `expected − received`.
     pub release_1to1: bool,
-    /// `RWM_CHARGE_RECOVERY` (off, arm): meter SACK-gap retx and NACK repair at wire handoff.
-    pub charge_recovery: bool,
     /// `RWM_SIDLE_DERIVED` (off, instrument): `sidle2=`/`idle2=` at `net::stall_threshold_us`.
     pub sidle_derived: bool,
 
@@ -342,7 +340,6 @@ impl RuntimeGates {
             ack_merge: crate::gates::scheduler_gates::resolve_ack_merge(),
             loss_sent_truth: crate::gates::scheduler_gates::resolve_loss_sent_truth(),
             release_1to1: crate::gates::scheduler_gates::resolve_release_1to1(),
-            charge_recovery: crate::gates::scheduler_gates::resolve_charge_recovery(),
             sidle_derived: crate::gates::scheduler_gates::resolve_sidle_derived(),
             cold_place,
             place_wdiv_derived,
@@ -444,7 +441,7 @@ impl RuntimeGates {
              RWM_THREE_TERM={} \
              RWM_SUM_CAP={} RWM_LATE_BRAKE={} RWM_DELTA_CAP={} \
              RWM_ACK_MERGE={} RWM_LOSS_SENT_TRUTH={} \
-             RWM_RELEASE_1TO1={} RWM_CHARGE_RECOVERY={} \
+             RWM_RELEASE_1TO1={} \
              RWM_SIDLE_DERIVED={} \
              RWM_COLD_PLACE={} \
              RWM_PLACE_WDIV_DERIVED={} \
@@ -473,7 +470,7 @@ impl RuntimeGates {
             b(self.three_term),
             b(self.sum_cap), b(self.late_brake), b(self.delta_cap),
             b(self.ack_merge), b(self.loss_sent_truth),
-            b(self.release_1to1), b(self.charge_recovery),
+            b(self.release_1to1),
             b(self.sidle_derived),
             b(self.cold_place),
             b(self.place_wdiv_derived),
