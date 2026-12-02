@@ -4769,6 +4769,84 @@ fn charge_recovery_closes_the_un_metered_wire_and_composes_with_the_release() {
     }
 }
 
+/// E15 (`docs/derivations/inflight-count.md` §6, test 1). Every datagram that
+/// takes a per-path sequence must be charged to that path's in-flight count,
+/// unconditionally. The receiver counts every `path_seq` into `cum_expected`
+/// and the WindowAck arm releases `d_expected`, so a datagram that takes a
+/// sequence without a charge releases a slot some other datagram paid for.
+/// Red today: the SACK-gap retransmit and the NACK repair margin in
+/// `serve_gaps` charge only under `RWM_CHARGE_RECOVERY` (default off).
+/// A text pin: it reads the source and proves nothing about execution; the
+/// execution witness (I == n - E on a lossy loopback) is owed with the fix.
+#[test]
+#[ignore = "red until model-fix-inflight-count lands (docs/derivations/inflight-count.md)"]
+fn every_path_seq_is_charged_to_in_flight() {
+    let files = [
+        ("emit_source.rs", include_str!("emit_source.rs")),
+        ("sender_phases.rs", include_str!("sender_phases.rs")),
+        ("mod.rs", include_str!("mod.rs")),
+    ];
+    let mut sites = 0;
+    let mut bad = Vec::new();
+    for (name, src) in files {
+        for (at, pat) in src.match_indices("batch_counter.next(") {
+            sites += 1;
+            let rest = &src[at + pat.len()..];
+            let line = src[..at].lines().count();
+            match rest.find("charge_in_flight(") {
+                None => bad.push(format!("{name}:{line}: no charge after the sequence")),
+                Some(end) if rest[..end].contains("charge_recovery_active()") => {
+                    bad.push(format!("{name}:{line}: charge gated on RWM_CHARGE_RECOVERY"))
+                }
+                Some(end) if rest[..end].contains("batch_counter.next(") => {
+                    bad.push(format!("{name}:{line}: next sequence taken before the charge"))
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    assert_eq!(sites, 8, "the sequence sites moved; re-read E15 before editing this count");
+    assert!(bad.is_empty(), "path_seq taken without an unconditional charge: {bad:#?}");
+}
+
+/// E15 (`docs/derivations/inflight-count.md` §6, test 2): the ledger model at
+/// the engine's batch size. Window batches carry one symbol, so the
+/// receiver's `gap x received` prices a lost batch exactly and the uncharged
+/// recovery datagrams over-release one slot each. The sibling tests run the
+/// model at 8 symbols per source batch, where the gap under-prices the lost
+/// batch by 7 and hides that over-release; this test bounds that divergence.
+/// Single path, c2-shaped (1.3 % loss, two recovery datagrams per drop: the
+/// retransmit and one margin repair). It reads the process-global charge gate,
+/// so it turns green when the default charges the recovery channels (and must
+/// pass `true` once the gate is deleted). The model has no leak guard.
+#[test]
+#[ignore = "red until model-fix-inflight-count lands (docs/derivations/inflight-count.md)"]
+fn ledger_closes_at_one_symbol_per_batch_with_recovery() {
+    let batches = 60_000u32;
+    let r = xpath_ledger_model(
+        batches,
+        1,
+        1,
+        [0.013, 0.0],
+        500,
+        200_000,
+        Release::Legacy,
+        crate::scheduler::charge_recovery_active(),
+        2,
+    );
+    let x = r[0];
+    assert!(x.wire > batches as u64 + 500, "the recovery channel must fire ({x:?})");
+    assert!(x.outstanding_mean > 400.0, "the model must hold a real window ({x:?})");
+    assert_eq!(x.releases_wasted, 0, "no release may land on an empty count ({x:?})");
+    assert!(
+        x.infl_mean >= 0.9 * x.outstanding_mean,
+        "the count must read the outstanding window: {:.1} against {:.1}",
+        x.infl_mean,
+        x.outstanding_mean
+    );
+    assert!(x.false_empty_frac < 0.01, "the count sits on the floor ({x:?})");
+}
+
 /// The `[PIPE]` echo names the one route the engine takes, at every named
 /// point, with the backend `pipeline_backend` pins for the resolved default
 /// config. The battery greps exactly these tokens, so the format is pinned.
