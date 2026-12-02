@@ -549,7 +549,6 @@ flowchart TB
 - `meas-progress-baseline`: Cumulative progress benchmark
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
-- `rec-defect-full-store-holes`: Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds
 
 **host-cargo**
 
@@ -1333,7 +1332,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 71 nodes (31 done, 6 in progress, 7 next, 6 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 71 nodes (31 done, 7 in progress, 6 next, 6 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 3 in progress, 11 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 2 next, 3 blocked, 9 abandoned)

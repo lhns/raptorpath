@@ -64,6 +64,7 @@ flowchart TB
     rec_mixed_rho_stall>"⏸ Mixed retention<br/>settings stall a<br/>transfer"]
     rec_shed_d_defects>"⏸ Give-up deadline D<br/>defects on main"]
     rec_defect_shedh_frozen>"✔ Receiver hold clamp<br/>runs as a constant"]
+    rec_defect_full_store_holes>"⚠ Full sender store,<br/>capped SACK report and<br/>bounded latency log<br/>hold main's c8 in-<br/>order delay at seconds"]
     rec_realtime_srv_lag_lean["⏸ Possible extra<br/>server delay after fix"]
     rec_framing_followups["○ Framing fix<br/>leftovers"]
     rec_w0_leg_question["⛔ Which path carries<br/>retransmissions"]
@@ -79,7 +80,6 @@ flowchart TB
     rec_fix_nack_budget[/"⛔ NACK resend budget<br/>that scales with the<br/>rate"/]
     rec_fix_span_deadline_clock[/"⛔ Span deadline from<br/>the path delay, not<br/>the queue"/]
     rec_defect_deadline_hold_mismatch>"⚠ Sender deadline and<br/>receiver hold disagree"]
-    rec_defect_full_store_holes>"⚠ Full sender store,<br/>capped SACK report and<br/>bounded latency log<br/>hold main's c8 in-<br/>order delay at seconds"]
     rec_early_arq ~~~ rec_bulk_arq
     rec_nack_congestion ~~~ rec_p10a_repair_floor
     rec_plost_sack ~~~ rec_reliable_window
@@ -138,13 +138,16 @@ flowchart TB
     rec_s64_delay_lean ~~~ rec_mixed_rho_stall
     rec_s64_delay_lean ~~~ rec_shed_d_defects
     rec_realtime_delay_recheck ~~~ rec_defect_shedh_frozen
-    rec_mixed_rho_stall ~~~ rec_realtime_srv_lag_lean
-    rec_shed_d_defects ~~~ rec_framing_followups
-    rec_defect_shedh_frozen ~~~ rec_w0_leg_question
+    rec_mixed_rho_stall ~~~ rec_defect_full_store_holes
+    rec_shed_d_defects ~~~ rec_realtime_srv_lag_lean
+    rec_defect_shedh_frozen ~~~ rec_framing_followups
+    rec_defect_full_store_holes ~~~ rec_w0_leg_question
     rec_realtime_srv_lag_lean ~~~ rec_leverb_guard
     rec_framing_followups ~~~ rec_fix_perleg_clock_n1
-    rec_w0_leg_question ~~~ rec_recovery_timeouts
-    rec_leverb_guard ~~~ rec_fix_refresh_clock
+    rec_w0_leg_question ~~~ rec_fix_perleg_clock_n1
+    rec_leverb_guard ~~~ rec_fix_perleg_clock_n1
+    rec_fix_perleg_clock_n1 ~~~ rec_recovery_timeouts
+    rec_fix_perleg_clock_n1 ~~~ rec_fix_refresh_clock
     rec_fix_perleg_clock_n1 ~~~ rec_fix_nack_throttle
     rec_recovery_timeouts ~~~ rec_retx_behind_source
     rec_fix_refresh_clock ~~~ rec_evict_blocker_unresolved
@@ -153,8 +156,8 @@ flowchart TB
     rec_evict_blocker_unresolved ~~~ rec_fix_nack_budget
     rec_adr84_guard ~~~ rec_fix_span_deadline_clock
     rec_fix_recovery_timer ~~~ rec_defect_deadline_hold_mismatch
-    rec_fix_nack_budget ~~~ rec_defect_full_store_holes
-    rec_fix_span_deadline_clock ~~~ rec_defect_full_store_holes
+    rec_fix_nack_budget ~~~ rec_defect_deadline_hold_mismatch
+    rec_fix_span_deadline_clock ~~~ rec_defect_deadline_hold_mismatch
     rec_nack_congestion -.-> rec_fix_nack_throttle
     rec_per_path_clocks -.-> rec_defect_qclk_clamp
     rec_per_path_clocks -.-> rec_defect_hole_law
@@ -186,7 +189,7 @@ flowchart TB
     rec_s54_session --> rec_fix_perleg_clock_n1
     rec_wire_clock_derivation --> rec_fix_perleg_clock_n1
     rec_fix_perleg_clock_n1 --> rec_recovery_timeouts
-    linkStyle 75,76,77,87 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 78,79,80,90 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -208,7 +211,7 @@ flowchart TB
     class rec_recov_sp,rec_dispersion_est,rec_mixed_rho_stall,rec_shed_d_defects,rec_realtime_srv_lag_lean,rec_leverb_guard,rec_evict_blocker_unresolved parked
     class rec_cost_ratio_decision,rec_user_framing_fix decided
     class rec_gap_horizon waiting
-    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_defect_deadline_hold_mismatch,rec_defect_full_store_holes finding
+    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_defect_full_store_holes,rec_defect_deadline_hold_mismatch finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
     class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer next
     class rec_w0_leg_question,rec_recovery_timeouts,rec_fix_refresh_clock,rec_adr84_guard,rec_fix_nack_budget,rec_fix_span_deadline_clock blocked
@@ -290,7 +293,7 @@ flowchart TB
 | `rec-fix-nack-budget` | NACK resend budget that scales with the rate | law | host-cargo | blocked | unrated |  |  | model-fix-inflight-count |  |  |  |  |
 | `rec-fix-span-deadline-clock` | Span deadline from the path delay, not the queue | law | host-cargo | blocked | unrated |  |  | cc-fix-copa-minrtt-loop |  |  |  |  |
 | `rec-defect-deadline-hold-mismatch` | Sender deadline and receiver hold disagree | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
-| `rec-defect-full-store-holes` | Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
+| `rec-defect-full-store-holes` | Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds | defect-verdict | vm | in-progress | unrated | 2026-12-02 |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -366,7 +369,7 @@ flowchart TB
 | `rec-fix-nack-budget` | NACK resend budget that scales with the rate |  |  | The NACK budget floor is an absolute 10 resends per 5 ms, which falls short above about 2 000 lost symbols a second; its gauges already show 2.9-12.5 % of gap reports dropped. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/C.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Delete only after the in-flight fix and once a gate reads the count. ledger: C09 |  |  |  |  |
 | `rec-fix-span-deadline-clock` | Span deadline from the path delay, not the queue |  |  | The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Waits on an honest path delay (cc-fix-copa-minrtt-loop). First step: move the inline span block into one pure function (no behaviour change). ledger: S01, S02, S03, E12 |  |  |  |  |
 | `rec-defect-deadline-hold-mismatch` | Sender deadline and receiver hold disagree |  |  | On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. The receiver hold needs a pick among three candidates on record (b(delta) SRTT, floor-hold H, three-knobs L6); ADR-0084 frozen. ledger: S05 |  |  |  |  |
-| `rec-defect-full-store-holes` | Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds |  |  | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. | Found by docs/derivations/bbrrs-c8-delay.md (stored rows, unregistered). Open: a registered c8 Bulk run varying the store cap (B and R4 at each value) to settle whether free room draws holes in or holes keep the store full; a gauge splitting SACK ranges between losses and cross-leg gaps; raise or sample the [LAT] bound. Candidate cause: holes past the 64th received run go unreported until the frontier reaches them. |  |  |  |  |
+| `rec-defect-full-store-holes` | Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds |  |  | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. | Found by docs/derivations/bbrrs-c8-delay.md (stored rows, unregistered). Open: a registered c8 Bulk run varying the store cap (B and R4 at each value) to settle whether free room draws holes in or holes keep the store full; a gauge splitting SACK ranges between losses and cross-leg gaps; raise or sample the [LAT] bound. Candidate cause: holes past the 64th received run go unreported until the frontier reaches them. 2026-12-02: 2026-12-02 sim study (branch fullstore 988cd7c8, docs/derivations/full-store-holes.md; variation registered 85037e62 before any arm): the 64-range SACK cap is not the lever (a datagram-size bound; repair reads only the lowest 20 gaps per report, MAX_NACK_GAPS = 20 with no provenance). The sim reproduces main's c8 regime (store pinned, SACK at 64, kappa 1.18) at a smaller size. A smaller fixed store cap cut in-order delay several-fold and raised goodput (cap 700/1400/2800: D 0.16/0.56/3.28 s vs 1.2 s shipped, goodput +15-20 %); D rises 2.1 ms per datagram of room, matching 1/(rate*loss). Neither registered cause-and-effect branch held as written; the post-hoc reading is that the cap sizes the hole backlog. Wider gap visibility cuts delay but triples resends. Draft VM store-cap run in the doc's section 4 (about 45 min, main binary, env arms); Fable review running before registration. Ledger: MAX_NACK_GAPS has no provenance (FORMULA-FIRST). |  |  |  |  |
 
 ### Folded items per node
 

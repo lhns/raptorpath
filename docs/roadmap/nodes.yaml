@@ -11780,7 +11780,7 @@ nodes:
   title: Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds
   track: rec
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -11788,12 +11788,12 @@ nodes:
   depends_on: []
   replaced_by: []
   lane: vm
-  start: ''
+  start: 2026-12-02
   end: ''
   folded: []
   overview: false
   plain: At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits.
-  notes: 'Found by docs/derivations/bbrrs-c8-delay.md (stored rows, unregistered). Open: a registered c8 Bulk run varying the store cap (B and R4 at each value) to settle whether free room draws holes in or holes keep the store full; a gauge splitting SACK ranges between losses and cross-leg gaps; raise or sample the [LAT] bound. Candidate cause: holes past the 64th received run go unreported until the frontier reaches them.'
+  notes: 'Found by docs/derivations/bbrrs-c8-delay.md (stored rows, unregistered). Open: a registered c8 Bulk run varying the store cap (B and R4 at each value) to settle whether free room draws holes in or holes keep the store full; a gauge splitting SACK ranges between losses and cross-leg gaps; raise or sample the [LAT] bound. Candidate cause: holes past the 64th received run go unreported until the frontier reaches them. 2026-12-02: 2026-12-02 sim study (branch fullstore 988cd7c8, docs/derivations/full-store-holes.md; variation registered 85037e62 before any arm): the 64-range SACK cap is not the lever (a datagram-size bound; repair reads only the lowest 20 gaps per report, MAX_NACK_GAPS = 20 with no provenance). The sim reproduces main''s c8 regime (store pinned, SACK at 64, kappa 1.18) at a smaller size. A smaller fixed store cap cut in-order delay several-fold and raised goodput (cap 700/1400/2800: D 0.16/0.56/3.28 s vs 1.2 s shipped, goodput +15-20 %); D rises 2.1 ms per datagram of room, matching 1/(rate*loss). Neither registered cause-and-effect branch held as written; the post-hoc reading is that the cap sizes the hole backlog. Wider gap visibility cuts delay but triples resends. Draft VM store-cap run in the doc''s section 4 (about 45 min, main binary, env arms); Fable review running before registration. Ledger: MAX_NACK_GAPS has no provenance (FORMULA-FIRST).'
 
 - id: cc-defect-bbrrs-c8-goodput
   title: Our BBR loses 2.7 % goodput at c8 against main
