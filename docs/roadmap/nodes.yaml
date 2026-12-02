@@ -10464,7 +10464,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Decide which measured round trip each law needs (queue-free, smoothed, per path) and feed it from an estimator that measures it honestly; thirteen laws read the app-echo round trip today.'
-  notes: 'Derivation out 2026-12-01 (scratchpad ledger-plan clocks.md, independent review before the ledger). Done when the three clock rows read OK on main and every dependent row reads its declared clock. ledger: E01, E03, E11'
+  notes: 'Derivation out 2026-12-01 (docs/derivations/ledger-wave clocks.md, independent review before the ledger). Done when the three clock rows read OK on main and every dependent row reads its declared clock. ledger: E01, E03, E11'
 - id: store-fix-allowance-inputs
   title: Honest inputs for the store allowance
   track: store
@@ -10530,7 +10530,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later.'
-  notes: 'Owner, 2026-12-01: ''i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier''. Inputs: the nine group reports and their reviews (scratchpad ledger-plan), today''s in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap. 2026-12-01 started: Fable planning the review (scratchpad validation-review/plan.md), then an independent review of the plan. Done 2026-12-01: the plan (root causes, 12 gates, what not to do) is on main, reviewed by two independent Fable reviewers plus a delta review; its 22 gate and defect nodes are on the roadmap (meas-gate-*, infra-gate-*, infra-defect-*, meas-defect-rules-by-hand). Owed to the owner: two CLAUDE.md corrections (the rho deny test landed; find_t_cut has no bounding test).'
+  notes: 'Owner, 2026-12-01: ''i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier''. Inputs: the nine group reports and their reviews (docs/derivations/ledger-wave), today''s in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap. 2026-12-01 started: Fable planning the review (scratchpad validation-review/plan.md), then an independent review of the plan. Done 2026-12-01: the plan (root causes, 12 gates, what not to do) is on main, reviewed by two independent Fable reviewers plus a delta review; its 22 gate and defect nodes are on the roadmap (meas-gate-*, infra-gate-*, infra-defect-*, meas-defect-rules-by-hand). Owed to the owner: two CLAUDE.md corrections (the rho deny test landed; find_t_cut has no bounding test).'
 - id: model-fix-srtt-sample-gain
   title: Smoothed round trip that actually smooths
   track: model
@@ -10552,7 +10552,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The smoothed round-trip time applies its 1/8 gain per sample at thousands of samples a second, so it remembers well under one round trip; make it smooth over round trips as RFC 6298 assumes.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/clocks.md, review-clocks); post-hoc numbers from stored logs; reviewed once, under revision. Red test against the RFC one-sample-per-round-trip sequence (not against the proposed form), plus step-down and outlier-after-idle cases. ledger: E01'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/clocks.md, review-clocks); post-hoc numbers from stored logs; reviewed once, under revision. Red test against the RFC one-sample-per-round-trip sequence (not against the proposed form), plus step-down and outlier-after-idle cases. ledger: E01'
 - id: cc-fix-copa-minrtt-loop
   title: Copa minimum delay that does not feed on its own queue
   track: cc
@@ -10574,7 +10574,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Copa''s minimum-delay filter sits inside the store''s own loop and grows or collapses; it needs a queue-free sample class, not only a better input.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/clocks.md, review-clocks); post-hoc numbers from stored logs; reviewed once, under revision. Whether an honest rate input fixes it is unproven; discriminating check: fit of the window minimum against the loop on static-cap rows. Missing test: route increase while the store is full. ledger: E03'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/clocks.md, review-clocks); post-hoc numbers from stored logs; reviewed once, under revision. Whether an honest rate input fixes it is unproven; discriminating check: fit of the window minimum against the loop on static-cap rows. Missing test: route increase while the store is full. ledger: E03'
 - id: cc-fix-copa-floor-ratchet
   title: Copa queue detector that sees a long queue
   track: cc
@@ -10595,7 +10595,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Copa''s queue floor is a quantile of its own signal, so a queue held for more than 10 s is never detected, and its window sits at the 10 000 clamp on most c2 ticks.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Red test queue_floor_has_no_dc_gain; bind gauges on MAX_CWND, MIN_CWND and the floor. Pick open: W3''s window estimate or the gate''s queue reading for Copa''s readers. ledger: K01'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Red test queue_floor_has_no_dc_gain; bind gauges on MAX_CWND, MIN_CWND and the floor. Pick open: W3''s window estimate or the gate''s queue reading for Copa''s readers. ledger: K01'
 - id: store-fix-holding-time
   title: Store limit from the right holding time
   track: store
@@ -10616,7 +10616,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The store limit''s shape (rate x time x (1+q)) reproduces the measured knees when fed the top of the queue-free loop; the shipped law feeds the queue-free floor, so it asks for about 0.55-0.62 of the knee. Fix the holding-time statistic.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01'
 - id: rate-fix-pfec-engine-gap
   title: Repair success law against the engine's own outcomes
   track: rate
@@ -10637,7 +10637,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The repair success formula predicts certainty (1.000) where the engine closes fewer holes by repair (reviewed brackets: c2 about 0.43-0.77, c8 0.43-0.78 once reordering holes are excluded); the comparison is not yet the same event, so build a same-event readout first, then fix the law.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/R.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Next: rebase the P_fec oracle on main, run it against the five stored paced rows. ledger: R03'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/R.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Next: rebase the P_fec oracle on main, run it against the five stored paced rows. ledger: R03'
 - id: rate-fix-window-clamp
   title: Repair window law that responds to loss
   track: rate
@@ -10658,7 +10658,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The repair window law never responds to the loss estimate or its variance, and at c2 and c8 its output has no effect at all: a separate head-side cap of 200 sets the window (review: wsize 201 was the wrong witness).'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/R.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Reduction to one term: decide with Fable unless an accepted ADR reserves it. ledger: R07'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/R.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Reduction to one term: decide with Fable unless an accepted ADR reserves it. ledger: R07'
 - id: rate-fix-loss-estimator
   title: Loss estimator that reads bursty loss
   track: rate
@@ -10679,7 +10679,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The loss-rate estimator reads below the true loss on about 60 % of ticks because it treats each loss burst as a new regime; the registered per-datagram feed fix is wrong.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate: dispersion-tempered, needs a declared memory length. Must not ship before the saturation-term fix (R04). ledger: E07'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate: dispersion-tempered, needs a declared memory length. Must not ship before the saturation-term fix (R04). ledger: E07'
 - id: rate-fix-burst-variance
   title: Loss-burst variance as its sentence defines it
   track: rate
@@ -10700,7 +10700,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The burst-variance estimator computes 2g/(p+r) - 1 where the sentence needs g* + g(2/(p+r) - 2), an over-read of 1.05-1.28x.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Three host tests; readout rides rate-fix-rate-readout. ledger: E08'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Three host tests; readout rides rate-fix-rate-readout. ledger: E08'
 - id: rec-fix-recovery-timer
   title: Recovery timer that is a timeout, not a poll
   track: rec
@@ -10721,7 +10721,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The tail-sweep timer is capped at 100 ms below a 180-2 268 ms loop, so it expires 361-572 times a run as a poll.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/C.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate max(9/8 c, c + 4 v, g) per leg is the SRTT + k sigma family the paper records as failed; the review tests its narrow claim. ledger: C06'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/C.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate max(9/8 c, c + 4 v, g) per leg is the SRTT + k sigma family the paper records as failed; the review tests its narrow claim. ledger: C06'
 - id: rec-fix-nack-budget
   title: NACK resend budget that scales with the rate
   track: rec
@@ -10743,7 +10743,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The NACK budget floor is an absolute 10 resends per 5 ms, which falls short above about 2 000 lost symbols a second; its gauges already show 2.9-12.5 % of gap reports dropped.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/C.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Delete only after the in-flight fix and once a gate reads the count. ledger: C09'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/C.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Delete only after the in-flight fix and once a gate reads the count. ledger: C09'
 - id: rec-fix-span-deadline-clock
   title: Span deadline from the path delay, not the queue
   track: rec
@@ -10765,7 +10765,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Waits on an honest path delay (cc-fix-copa-minrtt-loop). First step: move the inline span block into one pure function (no behaviour change). ledger: S01, S02, S03, E12'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Waits on an honest path delay (cc-fix-copa-minrtt-loop). First step: move the inline span block into one pure function (no behaviour change). ledger: S01, S02, S03, E12'
 - id: rec-defect-deadline-hold-mismatch
   title: Sender deadline and receiver hold disagree
   track: rec
@@ -10786,7 +10786,7 @@ nodes:
   folded: []
   overview: false
   plain: 'On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. The receiver hold needs a pick among three candidates on record (b(delta) SRTT, floor-hold H, three-knobs L6); ADR-0084 frozen. ledger: S05'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. The receiver hold needs a pick among three candidates on record (b(delta) SRTT, floor-hold H, three-knobs L6); ADR-0084 frozen. ledger: S05'
 - id: place-fix-load-term
   title: Placement load term that reads the real queue
   track: place
@@ -10808,7 +10808,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The placement cost''s load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn''s send queue divided by the rate, bounded and made visible by the hand-off gate.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Needs the in-flight fix, Copa''s readers and the gate. Red tests burden_is_monotone_in_loss, load_term_reads_the_staged_wait. ledger: K05, K04'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Needs the in-flight fix, Copa''s readers and the gate. Red tests burden_is_monotone_in_loss, load_term_reads_the_staged_wait. ledger: K05, K04'
 - id: cc-fix-bbrrs-ack-height
   title: Gauge and provenance for our BBR's ack-height term
   track: cc
@@ -10829,7 +10829,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Our BBR''s ack-height term is 12-25 % of its window at the median (40-48 % at p95) with no gauge and no provenance beyond the port.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Also: the min-filter comparison is <= in Linux v4.9 and the draft, < in Linux master. Candidate cause in cc-defect-bbrrs-c2-goodput. ledger: K10'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Also: the min-filter comparison is <= in Linux v4.9 and the draft, < in Linux master. Candidate cause in cc-defect-bbrrs-c2-goodput. ledger: K10'
 - id: perf-fix-send-buffer-bound
   title: Send buffer bound in step with the pooled store
   track: perf
@@ -10850,7 +10850,7 @@ nodes:
   folded: []
   overview: false
   plain: 'quinn''s datagram send buffer is 4 MiB per path while the store is pooled; at c8 our BBR reached 92 % of it.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Red test send_buffer_bound_scales_with_the_store (fails at N = 2). ledger: K11'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Red test send_buffer_bound_scales_with_the_store (fails at N = 2). ledger: K11'
 - id: model-delete-dead-laws
   title: Delete laws that no longer run
   track: model
@@ -10871,7 +10871,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model''s cut-time function, four static store switches, the cross-path repair opt-in.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/S, C, F, K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved).'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved).'
 
 - id: model-ledger-corrections
   title: Correct the formula ledger against the code
@@ -10893,7 +10893,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The derivation workers found about 35 places where the formula ledger disagrees with the code or the stored data (missing pinned tags, stale gauges, wrong dependencies, stale line numbers).'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/all groups.md); post-hoc numbers from stored logs; Applied only after each group''s review; the ledger has one writer.'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/ (all groups)); post-hoc numbers from stored logs; Applied only after each group''s review; the ledger has one writer.'
 - id: rate-defect-loss-feed-local-drops
   title: Loss feed counts local send-buffer drops as wire loss
   track: rate
@@ -10936,7 +10936,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Derive or plan every law in the formula ledger that does not read OK, each with how its correctness is verified: a test failing on today''s code, anchor values, continuity through presets, a bind gauge per clamp, an execution witness.'
-  notes: '2026-12-01: 74 of 87 rows are not OK. Wave 1 out (scratchpad ledger-plan: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py. 2026-12-01 wave complete: all nine groups derived, independently reviewed (each reviewer reproduced numbers) and revised; files in scratchpad ledger-plan (clocks, inputs, F, R, S, C, K, M, G). Most rows are PLAN with a concrete next step and verification; first drafts carried material errors in every group (LESSONS.md). Ledger corrections go through model-ledger-corrections. 2026-12-02: the ledger-claims burn-down is empty (30 stale citations fixed: tests renamed, or declared owed as "owed (not in the tree): <name>, roadmap <node>", which ledger_check.py accepts while the node is open).'
+  notes: '2026-12-01: 74 of 87 rows are not OK. Wave 1 out (docs/derivations/ledger-wave: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py. 2026-12-01 wave complete: all nine groups derived, independently reviewed (each reviewer reproduced numbers) and revised; files in docs/derivations/ledger-wave (clocks, inputs, F, R, S, C, K, M, G). Most rows are PLAN with a concrete next step and verification; first drafts carried material errors in every group (LESSONS.md). Ledger corrections go through model-ledger-corrections. 2026-12-02: the ledger-claims burn-down is empty (30 stale citations fixed: tests renamed, or declared owed as "owed (not in the tree): <name>, roadmap <node>", which ledger_check.py accepts while the node is open).'
 - id: cc-fix-bbrrs-loaded-floor
   title: Our BBR's window covers the loaded loop time
   track: cc
@@ -11520,7 +11520,7 @@ nodes:
   folded: []
   overview: false
   plain: Each smoothed estimate states how many round trips it remembers, and a test drives a sudden change at the engine's real sample rate and checks how many round trips the estimate takes to follow.
-  notes: 'Plan gate 11 (root-cause row 3). Artifact CI inspects: a memory: field per estimator row of the ledger naming its test (checked by ledger_check.py). Done when a step-response test per estimator (smoothed round trip, loss EWMA, the min and max filters) runs at a stored row''s sample cadence and asserts the time to within 1 % of the new level in round trips against the declared memory; deterministic, so no noise band. Seed: the smoothed round trip remembers 7.5 samples at 1-80 kHz (ledger-plan clocks.md, ewma_anchor outputs); the test lands red as a defect test of model-fix-srtt-sample-gain, with the reference computed from RFC 6298''s two lines at one sample per round trip, not from the proposed form. Seed rows of the formula ledger (not cover for them): E01. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
+  notes: 'Plan gate 11 (root-cause row 3). Artifact CI inspects: a memory: field per estimator row of the ledger naming its test (checked by ledger_check.py). Done when a step-response test per estimator (smoothed round trip, loss EWMA, the min and max filters) runs at a stored row''s sample cadence and asserts the time to within 1 % of the new level in round trips against the declared memory; deterministic, so no noise band. Seed: the smoothed round trip remembers 7.5 samples at 1-80 kHz (docs/derivations/ledger-wave/clocks.md, ewma_anchor outputs); the test lands red as a defect test of model-fix-srtt-sample-gain, with the reference computed from RFC 6298''s two lines at one sample per round trip, not from the proposed form. Seed rows of the formula ledger (not cover for them): E01. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-law-liveness
   title: Every law runs and moves
   track: meas
@@ -11540,7 +11540,7 @@ nodes:
   folded: []
   overview: false
   plain: For every new set of test runs, a check that each formula actually ran, that its output moved, and that it was not stuck at a limit after start-up, naming which limit set the value.
-  notes: 'Plan gate 7. Done when the pinned-law check reads every archive on the manifest, takes bind shares on post-boot ticks only, names the binding bound per clamp, gives a row that never ran at any seat a NEVER-RUNS verdict, and the seat-coverage table fails on a default-path ledger row that is MISS in every seat. Classes use the spread over a cell''s rows: PIN when every row is at or above the ledger''s 0.5, moving when every row is below, MIXED otherwise (reported, not failed). Red fixtures: R07''s wsize 201, set by the head-side cap and not by the law''s own clip (ledger-plan R.md line 32); F01''s whole-run [SUMCAP] pin 0.74-0.98 at c8 against 0.97-1.00 on late ticks (F.md line 583). New gauges need engine bytes behind RWM_DIAG, after the freeze. Seed rows of the formula ledger (not cover for them): F01, R07. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
+  notes: 'Plan gate 7. Done when the pinned-law check reads every archive on the manifest, takes bind shares on post-boot ticks only, names the binding bound per clamp, gives a row that never ran at any seat a NEVER-RUNS verdict, and the seat-coverage table fails on a default-path ledger row that is MISS in every seat. Classes use the spread over a cell''s rows: PIN when every row is at or above the ledger''s 0.5, moving when every row is below, MIXED otherwise (reported, not failed). Red fixtures: R07''s wsize 201, set by the head-side cap and not by the law''s own clip (docs/derivations/ledger-wave/R.md line 32); F01''s whole-run [SUMCAP] pin 0.74-0.98 at c8 against 0.97-1.00 on late ticks (F.md line 583). New gauges need engine bytes behind RWM_DIAG, after the freeze. Seed rows of the formula ledger (not cover for them): F01, R07. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-guard-absolute
   title: Merge check gets absolute clauses
   track: meas
