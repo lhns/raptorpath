@@ -153,3 +153,7 @@ required-features = ["sim", "test-seams"]
 [[test]]
 name = "sim_truth"
 required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_full_store"
+required-features = ["sim", "test-seams"]

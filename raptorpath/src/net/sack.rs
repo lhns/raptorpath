@@ -75,18 +75,18 @@ pub fn compute_gap_ranges(
 /// reported — they may simply still be in flight.) A lost seq 0 needs no
 /// special case in v9: `next_expected = 0` names it like any other hole.
 pub fn sack_to_gaps(next_expected: u64, sack_ranges: &[(u64, u64)]) -> Vec<(u64, u64)> {
-    let mut gaps = Vec::new();
+    let mut gaps = Vec::new(); #[cfg(feature = "test-seams")] let gap_cap = crate::test_seams::nack_gap_cap(MAX_NACK_GAPS); #[cfg(not(feature = "test-seams"))] let gap_cap = MAX_NACK_GAPS;
     let mut expected = next_expected;
     for &(start, end) in sack_ranges {
         if start > expected {
             gaps.push((expected, start - 1));
-            if gaps.len() >= MAX_NACK_GAPS {
-                return gaps;
+            if gaps.len() >= gap_cap {
+                #[cfg(feature = "test-seams")] crate::test_seams::on_sack_to_gaps(sack_ranges.len(), gaps.len(), true); return gaps;
             }
         }
         expected = expected.max(end.saturating_add(1));
     }
-    gaps
+    #[cfg(feature = "test-seams")] crate::test_seams::on_sack_to_gaps(sack_ranges.len(), gaps.len(), false); gaps
 }
 
 /// Charge one retained seq to its placement path's outstanding account —
@@ -544,16 +544,16 @@ pub fn received_sack_ranges<R: ReceivedSeqs + ?Sized>(
     next_expected: u64,
     seen: u64,
 ) -> Vec<(u64, u64)> {
-    let mut sack_ranges: Vec<(u64, u64)> = Vec::new();
+    let mut sack_ranges: Vec<(u64, u64)> = Vec::new(); #[cfg(feature = "test-seams")] let range_cap = crate::test_seams::sack_range_cap(MAX_SACK_RANGES); #[cfg(not(feature = "test-seams"))] let range_cap = MAX_SACK_RANGES;
     if seen < next_expected {
         return sack_ranges;
     }
     received.each_run(next_expected, seen, &mut |start, end| {
-        if sack_ranges.len() >= MAX_SACK_RANGES {
+        if sack_ranges.len() >= range_cap {
             return false;
         }
         sack_ranges.push((start, end));
         true
-    });
+    }); #[cfg(feature = "test-seams")] crate::test_seams::sack_ext_cut(next_expected, &mut sack_ranges, MAX_SACK_RANGES);
     sack_ranges
 }

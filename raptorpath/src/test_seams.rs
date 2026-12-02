@@ -293,3 +293,107 @@ pub fn bound_summary() -> String {
     let sent: Vec<String> = CODED_SENT.iter().map(|a| a.load(Relaxed).to_string()).collect();
     format!("[BOUND] below_floor_coded={} sent={}", CODED_BELOW_FLOOR.load(Relaxed), sent.join(","))
 }
+
+// ── SACK-report and gap-cap seams (docs/derivations/full-store-holes.md) ──
+//
+// Test builds only; the release binary keeps the constants. Read once per
+// process, like the rest of this module.
+//
+// * `RWM_TEST_NACK_GAPS=<n>`: the gaps one SACK report yields to the sender's
+//   repair loop (`sack_to_gaps`; shipped `MAX_NACK_GAPS` = 20).
+// * `RWM_TEST_SACK_RANGES=<n>`: the ranges the receiver encodes
+//   (`received_sack_ranges`; shipped `MAX_SACK_RANGES` = 64). Above 64 the
+//   report no longer fits one control datagram, so the wire still carries the
+//   64-range prefix and the rest rides an in-process side channel keyed by
+//   the wire report's own content (`sack_ext_put` / `sack_ext_get`): it
+//   arrives with that datagram, is lost with it, and costs no wire bytes.
+
+fn env_cap(key: &str) -> Option<usize> {
+    std::env::var(key).ok().and_then(|v| v.parse().ok())
+}
+
+pub fn nack_gap_cap(shipped: usize) -> usize {
+    static C: OnceLock<Option<usize>> = OnceLock::new();
+    C.get_or_init(|| env_cap("RWM_TEST_NACK_GAPS")).unwrap_or(shipped)
+}
+
+pub fn sack_range_cap(shipped: usize) -> usize {
+    static C: OnceLock<Option<usize>> = OnceLock::new();
+    C.get_or_init(|| env_cap("RWM_TEST_SACK_RANGES")).unwrap_or(shipped)
+}
+
+type ExtKey = (u64, u64, u64);
+const SACK_EXT_KEEP: usize = 8192;
+static SACK_EXT: std::sync::Mutex<std::collections::VecDeque<(ExtKey, Vec<(u64, u64)>)>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+static SACK_EXT_PUT: AtomicU64 = AtomicU64::new(0);
+static SACK_EXT_HIT: AtomicU64 = AtomicU64::new(0);
+static GAP_REPORTS: AtomicU64 = AtomicU64::new(0);
+static GAP_CAPPED: AtomicU64 = AtomicU64::new(0);
+static GAPS_OUT: AtomicU64 = AtomicU64::new(0);
+static RANGES_IN: AtomicU64 = AtomicU64::new(0);
+
+/// Receiver side: a report longer than the wire's cap keeps its wire prefix
+/// and parks the rest under that prefix's key.
+pub fn sack_ext_cut(next_expected: u64, ranges: &mut Vec<(u64, u64)>, wire_cap: usize) {
+    if ranges.len() > wire_cap {
+        let rest = ranges.split_off(wire_cap);
+        sack_ext_put(next_expected, ranges[wire_cap - 1], rest);
+    }
+}
+
+/// Sender side: a full wire prefix picks up the rest of its report.
+pub fn sack_ext_extend(next_expected: u64, mut ranges: Vec<(u64, u64)>, wire_cap: usize) -> Vec<(u64, u64)> {
+    if ranges.len() == wire_cap {
+        if let Some(rest) = sack_ext_get(next_expected, ranges[wire_cap - 1]) {
+            ranges.extend(rest);
+        }
+    }
+    ranges
+}
+
+/// The receiver cut a report at the wire's 64: keep the rest under the wire
+/// prefix's key (`next_expected`, its last range).
+fn sack_ext_put(next_expected: u64, last: (u64, u64), rest: Vec<(u64, u64)>) {
+    SACK_EXT_PUT.fetch_add(1, Relaxed);
+    let mut q = SACK_EXT.lock().unwrap();
+    if q.len() >= SACK_EXT_KEEP {
+        q.pop_front();
+    }
+    q.push_back(((next_expected, last.0, last.1), rest));
+}
+
+/// The sender received a full 64-range prefix: the rest of that report, if
+/// the receiver cut one with this key.
+fn sack_ext_get(next_expected: u64, last: (u64, u64)) -> Option<Vec<(u64, u64)>> {
+    let q = SACK_EXT.lock().unwrap();
+    let k = (next_expected, last.0, last.1);
+    let hit = q.iter().rev().find(|(kk, _)| *kk == k).map(|(_, v)| v.clone());
+    if hit.is_some() {
+        SACK_EXT_HIT.fetch_add(1, Relaxed);
+    }
+    hit
+}
+
+/// One `sack_to_gaps` call: ranges in, gaps out, cut at the gap cap.
+pub fn on_sack_to_gaps(ranges: usize, gaps: usize, capped: bool) {
+    GAP_REPORTS.fetch_add(1, Relaxed);
+    RANGES_IN.fetch_add(ranges as u64, Relaxed);
+    GAPS_OUT.fetch_add(gaps as u64, Relaxed);
+    GAP_CAPPED.fetch_add(capped as u64, Relaxed);
+}
+
+/// `[FSEAM] ...`: the caps in force and their bind counts (both peers).
+pub fn fullstore_summary() -> String {
+    format!(
+        "[FSEAM] sack_cap={} gap_cap={} reports={} ranges={} gaps={} gap_capped={} ext_put={} ext_hit={}",
+        sack_range_cap(crate::net::MAX_SACK_RANGES),
+        nack_gap_cap(crate::net::MAX_NACK_GAPS),
+        GAP_REPORTS.load(Relaxed),
+        RANGES_IN.load(Relaxed),
+        GAPS_OUT.load(Relaxed),
+        GAP_CAPPED.load(Relaxed),
+        SACK_EXT_PUT.load(Relaxed),
+        SACK_EXT_HIT.load(Relaxed)
+    )
+}
