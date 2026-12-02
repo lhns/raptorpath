@@ -63,6 +63,11 @@ jobs:
         run: python tools/ci/run_py_tests.py
       - name: CI checkers (flake rule, shed-site rule, expected-failure scanner), red and green on fixtures
         run: python tools/ci/test_ci_tools.py
+      - name: ledger renders in sync, every open ledger row has a node, ledger and CLAUDE.md claims name real tests and code
+        run: |
+          python docs/derivations/law-ledger/render.py --check
+          python tools/roadmap/ledger_cover.py
+          python tools/ci/ledger_check.py
       # Blocks the VM login name and address from tracked files (patterns built from parts).
       - name: no VM login name or address in tracked files
         run: |
