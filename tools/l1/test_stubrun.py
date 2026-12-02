@@ -296,7 +296,7 @@ FAST_PATCHES = [
     ("loopdiag_battery.sh", "    want=76\n", "    want=28\n", 1),
     ("plan51.py", "REPS_CAP51 = None  ", "REPS_CAP51 = 2  ", 1),
     ("plan70.py", "REPS_CAP70 = None  ", "REPS_CAP70 = 2  ", 1),
-    ("loopdiag_battery.sh", 'want=36; [ "$stage" = "C" ] && want=30', 'want=12; [ "$stage" = "C" ] && want=10', 1),
+    ("loopdiag_battery.sh", '[ "${#tbl[@]}" -eq 36 ] || { echo "ABORT-PLAN70 table', '[ "${#tbl[@]}" -eq 12 ] || { echo "ABORT-PLAN70 table', 1),
     ("loopdiag_p67.sh", "G_ROWS67=96     #", "G_ROWS67=16     #", 1),
     ("plan67.py", "N_BLOCKS = 6  ", "N_BLOCKS = 2  ", 1),
     ("plan67.py", "N_TWIN_REPS = 3  ", "N_TWIN_REPS = 2  ", 1),
@@ -1156,9 +1156,9 @@ def stub_bin70(sb):
 
 
 def case70(plan, path):
-    """Plan 70a on the stubs: the strict suite rule (a reference-manifest MISS aborts), the registered bin_sha check (a wrong binary aborts, never replaced), the per-row run spec at the driver, the 6-row rehearsal
-    (REHEARSAL-PASS with every readout non-null on P2048, RP2048, P1536, RP1024, BRS64, BRS512), a whole session through the real battery path, parser, scorer and slot check, the end-of-stage replacement of a VOID row
-    (a pool echo that disagrees, a missing [FWDENV] line, a leg drop, a DNF)."""
+    """Plan 70a on the stubs: the strict suite rule (a reference-manifest MISS aborts), the registered bin_sha check (a wrong binary aborts, never replaced), the per-row run spec at the driver, the 4-row rehearsal
+    (REHEARSAL-PASS with every readout non-null on P2048, RP2048, P1536, RP1024), a whole session through the real battery path, parser, scorer and slot check, the end-of-session replacement of a VOID row
+    (a pool echo that disagrees, a missing [FWDENV] line, a leg drop, a DNF, RWM_HOFF_GATE=1, RWM_BBR_PROBERTT_ROUNDS=3)."""
     import json
     import plan70
     import s70_score
@@ -1169,7 +1169,9 @@ def case70(plan, path):
         binf, sha = stub_bin70(sb)
         extra = {"LD_REF_MANIFEST": ref56_file(sb, miss=(path == "reuse-miss")), "LD_BIN_SHA_EXPECT": ("0" * 64 if path == "bin-sha-mismatch" else sha), "STUB_BIN_FILE": px(binf)}
         if path.startswith("void-"):
-            extra["STUB_BAD70"] = {"void-pool": "poolecho", "void-fwdenv": "fwdenv", "void-legdrop": "legdrop", "void-dnf": "dnf"}[path]
+            extra["STUB_BAD70"] = {"void-pool": "poolecho", "void-fwdenv": "fwdenv", "void-legdrop": "legdrop", "void-dnf": "dnf", "void-hoff": "hoff", "void-probertt": "probertt"}[path]
+            if path == "void-probertt":
+                extra["STUB_BAD70_AT"] = "4"      # the third slot of the table (RP1024): the echo is asked of RP rows only
         rehearse = path == "rehearse"
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
         e = era(sb)
@@ -1196,7 +1198,7 @@ def case70(plan, path):
         plans_seen = {r.split("plan=")[1].split()[0] for r in rows}
         check(f"{tag}: every row-parser call ran under LD_PLAN=70a, with LD_BASE_SHA empty", plans_seen == {plan} and {re.search(r"base_sha=(\S*)", r).group(1) for r in rows} == {""}, (plans_seen, rows[:1]))
         env_of = lambda arm: " ".join(plan70.arm_env(arm))  # noqa: E731
-        scen = {"c8-100": ("c2", "c3", "dual"), "c2-100": ("c2", "c2", "single")}
+        scen = {"c8-100": ("c2", "c3", "dual")}
 
         def expect(rowlist):
             res = []
@@ -1207,32 +1209,33 @@ def case70(plan, path):
         smoke_txt = open(os.path.join(stage, "smoke.log"), errors="replace").read() if os.path.exists(os.path.join(stage, "smoke.log")) else ""
         if rehearse:
             want_rows = plan70.plan("70r")
-            check(f"{tag}: the rehearsal ran the 6 registered rows, no battery (no ld.log), no suites, REHEARSAL-PASS printed and persisted, every readout non-null on P2048, RP2048, P1536, RP1024, BRS64, BRS512",
-                  len(rows) == 6 and tests == [] and not os.path.exists(os.path.join(stage, "ld.log")) and os.path.exists(os.path.join(stage, "REHEARSAL-PASS")) and "REHEARSAL-PASS" in chk and "REHEARSAL-FAIL" not in chk, (len(rows), chk[-1200:]))
+            check(f"{tag}: the rehearsal ran the 4 registered rows, no battery (no ld.log), no suites, REHEARSAL-PASS printed and persisted, every readout non-null on P2048, RP2048, P1536, RP1024",
+                  len(rows) == 4 and tests == [] and not os.path.exists(os.path.join(stage, "ld.log")) and os.path.exists(os.path.join(stage, "REHEARSAL-PASS")) and "REHEARSAL-PASS" in chk and "REHEARSAL-FAIL" not in chk, (len(rows), chk[-1200:]))
             check(f"{tag}: the driver saw each rehearsal row's bytes / timeout / hint / scenario in table order", got == expect(want_rows), (got[:2], expect(want_rows)[:2]))
             heads = re.findall(r"^=== rep=(\d+) seed=(\d+) cell=(\S+) arm=(\S+) attempt=\d+ pipeline=window hint=(\S+) .*? bytes=(\d+) arm_env='([^']*)'", smoke_txt, re.M)
             check(f"{tag}: the ledger heads carry the arm env (exact strings from plan70.arm_env) and the per-arm bytes",
                   [(h[2], h[3], h[5], h[6]) for h in heads] == [(c, a, str(plan70.arm_bytes(a)), env_of(a)) for c, _, a, _, _ in want_rows], heads[:3])
-            for a in ("P2048", "RP2048", "P1536", "RP1024", "BRS64", "BRS512"):
+            for a in ("P2048", "RP2048", "P1536", "RP1024"):
                 line = next((ln for ln in chk.splitlines() if ln.startswith("ROW70") and f" {a} " in ln), "")
                 check(f"{tag}: the per-row readout line of {a} has no '-' field the arm needs", line != "" and not s70_score.null_fields(
-                    {k: (None if m_.group(1) == "-" else 1) for k, m_ in ((k, re.search(r"\b%s=(\S+)" % k, line)) for k in s70_score.ALL_FIELDS) if m_}, a, plan70.cell_of(a)), line[:400])
+                    {k: (None if m_.group(1) == "-" else 1) for k, m_ in ((k, re.search(r"\b%s=(\S+)" % k, line)) for k in s70_score.ALL_FIELDS) if m_}, a, plan70.C8), line[:400])
             EXECUTED.add((plan, path))
             return
         led = led56(stage)
-        table = [x for x in plan70.plan("70a") if (x[3], x[4]) in (("42", 1), ("7", 1))]      # the fast mode's cap is two groups per stage (REPS_CAP70 = 2: (42, 1), (7, 1))
+        table = [x for x in plan70.plan("70a") if (x[3], x[4]) in (("42", 1), ("7", 1))]      # the fast mode's cap is two groups (REPS_CAP70 = 2: (42, 1), (7, 1))
         table = plan70.plan("70a") if FULL else table
         want_slots = [(c, a, sd, str(rp)) for c, _, a, sd, rp in table]
         got_slots = [(r["cell"], r["arm"], str(r["seed"]), str(r["rep"])) for r in led]
         void = path.startswith("void-")
         if void:
-            first = [r for r in led if (r["cell"], r["arm"], str(r["seed"]), str(r["rep"])) == want_slots[0]]
+            vi = int(extra.get("STUB_BAD70_AT") or 2) - 2      # the slot the stub spoils
+            first = [r for r in led if (r["cell"], r["arm"], str(r["seed"]), str(r["rep"])) == want_slots[vi]]
             ldtxt = open(os.path.join(stage, "ld.log"), errors="replace").read()
-            st_ = {"void-pool": "WITNESS-FAIL", "void-fwdenv": "WITNESS-FAIL", "void-legdrop": "VOID-LEGDROP", "void-dnf": "VOID-DNF"}[path]
-            check(f"{tag}: the first scored slot is {st_} with its reason, a 'REPLACE70 ... reason=' line is in the ledger AFTER stage A's last row, the replacement row is LIVE and clean, every other slot has one row",
-                  len(first) == 2 and first[0]["status"] == st_ and first[1]["status"] == "LIVE" and first[1]["problems"] == [] and re.search(r"^REPLACE70 %s %s s%s rep=%s reason=" % (want_slots[0][0], want_slots[0][1], want_slots[0][2], want_slots[0][3]), ldtxt, re.M) is not None
-                  and ldtxt.index("STAGE70-COMPLETE stage=A") < ldtxt.index("REPLACE70 ") and len(led) == len(want_slots) + 1, [(r["status"], r["problems"]) for r in first])
-            check(f"{tag}: the replacement ran the same arm in the same slot (the driver was called {len(want_slots) + 3 + 1} times)", len(calls) == len(want_slots) + 3 + 1, len(calls))
+            st_ = {"void-pool": "WITNESS-FAIL", "void-fwdenv": "WITNESS-FAIL", "void-legdrop": "VOID-LEGDROP", "void-dnf": "VOID-DNF", "void-hoff": "WITNESS-FAIL", "void-probertt": "WITNESS-FAIL"}[path]
+            check(f"{tag}: the first scored slot is {st_} with its reason, a 'REPLACE70 ... reason=' line is in the ledger AFTER the table's last row, the replacement row is LIVE and clean, every other slot has one row",
+                  len(first) == 2 and first[0]["status"] == st_ and first[1]["status"] == "LIVE" and first[1]["problems"] == [] and re.search(r"^REPLACE70 %s %s s%s rep=%s reason=" % (want_slots[vi][0], want_slots[vi][1], want_slots[vi][2], want_slots[vi][3]), ldtxt, re.M) is not None
+                  and ldtxt.index("STAGE70-COMPLETE ") < ldtxt.index("REPLACE70 ") and len(led) == len(want_slots) + 1, [(r["status"], r["problems"]) for r in first])
+            check(f"{tag}: the replacement ran the same arm in the same slot (the driver was called {len(want_slots) + 2 + 1} times)", len(calls) == len(want_slots) + 2 + 1, len(calls))
             EXECUTED.add((plan, path))
             return
         check(f"{tag}: the ledger holds exactly the table's slots in the table's order ({len(want_slots)}), one row each, every row LIVE with its t70 readouts, no t70 error, no problem on any row",
@@ -1241,15 +1244,15 @@ def case70(plan, path):
         check(f"{tag}: every scored row's readouts are non-null for its arm (the real battery path: [FWDENV], [QCC] qbw / qal, scw=, [SUMCAP], waits readouts)",
               all(not s70_score.null_fields(r["t70"], r["arm"], r["cell"]) for r in led), [(r["arm"], s70_score.null_fields(r["t70"], r["arm"], r["cell"])) for r in led if s70_score.null_fields(r["t70"], r["arm"], r["cell"])][:3])
         smoke_rows = list(plan70.SMOKE)
-        check(f"{tag}: the driver saw every row's run spec in order: the 3 smoke rows, then stage A, then stage C (bytes, timeout 150, hint, scenario)", got == expect(smoke_rows + table), (len(got), got[:2]))
+        check(f"{tag}: the driver saw every row's run spec in order: the 2 smoke rows, then the table (bytes, timeout 150, hint, scenario)", got == expect(smoke_rows + table), (len(got), got[:2]))
         shas = {r["bin_sha"] for r in led}
         check(f"{tag}: one binary ran every row, its sha is the registered one, and the seat comparison executed on every row", shas == {sha} and all(r["sha_checked"] is True for r in led), shas)
         ldtxt = open(os.path.join(stage, "ld.log"), errors="replace").read()
         envl = ldtxt.split("=== env ")[-1].split("\n")[0]
-        check(f"{tag}: the env scrub withholds RWM_PLACE_T (and RWM_SLAW, RWM_THREE_TERM), the instrument env is RWM_RTOBS=1 RWM_RDIAG=1 + the arm's timeout", all(t in envl for t in (" RWM_PLACE_T", " RWM_SLAW ", "RWM_RDIAG=1", "RWM_RTOBS=1")), envl[:600])
+        check(f"{tag}: the env scrub withholds RWM_PLACE_T, RWM_HOFF_GATE, RWM_BBR_PROBERTT_ROUNDS (and RWM_SLAW, RWM_THREE_TERM), the instrument env is RWM_RTOBS=1 RWM_RDIAG=1 + the arm's timeout", all(t in envl for t in (" RWM_PLACE_T", " RWM_HOFF_GATE", " RWM_BBR_PROBERTT_ROUNDS", " RWM_SLAW ", "RWM_RDIAG=1", "RWM_RTOBS=1")), envl[:600])
         fw = re.findall(r"^\[FWDENV\] .*$", ldtxt, re.M)
         sc = open(os.path.join(stage, "score.txt"), errors="replace").read() if os.path.exists(os.path.join(stage, "score.txt")) else ""
-        check(f"{tag}: the score ran: per-row ROW70 lines for every ledger row, both stage labels, VERDICT70", sc.count("\nROW70 ") + (1 if sc.startswith("ROW70") else 0) >= len(led) - 0 and "LABEL70A " in sc and "LABEL70C " in sc and "VERDICT70 " in sc, sc[:500])
+        check(f"{tag}: the score ran: per-row ROW70 lines for every ledger row, the label, VERDICT70", sc.count("\nROW70 ") + (1 if sc.startswith("ROW70") else 0) >= len(led) - 0 and "LABEL70A " in sc and "REDERIVED70 " in sc and "CONTROL-INPUT-R4" in sc and "VERDICT70 " in sc, sc[:500])
         check(f"{tag}: the slot check (plan70.py check) passed: the stage is DONE, every slot present, none extra", os.path.exists(os.path.join(stage, "DONE")) and os.path.exists(os.path.join(run_dir, "DONE-ALL")))
         EXECUTED.add((plan, path))
     finally:

@@ -96,12 +96,12 @@
 # a MISS is ABORT-SUITES (nothing run), a rehearsal included; (3) ONE stage rep60a / rep60b: smoke = 2 rows (60a: c2 W192 C then G; 60b: c1s W64 G 1 GB then W2048 C; no evicting row since status 60 Amendment 2), then 96 (60a) / 40 (60b) slots; LD_REHEARSE=1 on 60a runs the 10 rehearsal
 # rows and the go/no-go (LD_NOGO=<c2,c8,c1s> carries the decisions into 60b's table and the scorer); a slot with a VOID RWM_SLAW / pool / liveness echo, or a floor-pool DNF, is re-run once (plan60.py replace; a wrong binary never is). The budget guard refuses with under
 # 18 360 s (60a: 3.2 h + 36 floor re-runs) / 13 860 s (60b: 2.9 h + 18) to LD_HARD, so the launch sets LD_HARD = launch + 5.2 h (60a) / + 3.9 h (60b) (LD_HARD_MIN_S is a test seam).
-# LD_PLAN=70a (status 70, docs/derivations/reg-c8-store-place.md: tables in plan70.py, readouts and labels in s70_score.py, REPORTED + SCORED by the registration's labels LABEL70A / LABEL70C): ONE session on main's own release
+# LD_PLAN=70a (status 70, docs/derivations/reg-c8-store-place.md: tables in plan70.py, readouts and labels in s70_score.py, REPORTED + SCORED by the registration's label LABEL70A): ONE session on main's own release
 # binary (one seat, env-only arms), plan 59's single-seat gates (budget guard, /dev/shm pre-flight, the tools tests, one stage) WITHOUT plan 60's RWM_SLAW parts. (1) The binary is built once (the rehearsal) and reused with
 # LD_BIN_PREBUILT; LD_BIN_SHA_EXPECT is RECORDED by the rehearsal and REQUIRED on a launch, checked before any row (ABORT-BIN-SHA: a wrong binary is never replaced). (2) The engine suites are reused ONLY by a reference-manifest HIT
-# (LD_REF_MANIFEST, default tools/l1/ref70-manifest.sha256; a MISS is ABORT-SUITES, nothing run, a rehearsal included). (3) ONE stage rep70a: smoke = 3 rows (RP1536, P1536 at c8-100, BRS64 at c2-100); stage A (c8-100, 36 rows) then
-# stage C (c2-100, 30 rows), a group starting only with rows x 165 s left to LD_HARD (else TRUNCATED-70a: a named sentinel, scored on the rows it has), a VOID row re-run once at the end of its stage. LD_REHEARSE=1 runs the 6 rehearsal rows
-# (plan 70r) as the smoke and stops. Budget guard: 70r 3 600 s, 70a 12 800 s to LD_HARD (LD_HARD_MIN_S is a test seam); launch LD_HARD = rehearsal + 1.25 h, session + 4 h.
+# (LD_REF_MANIFEST, default tools/l1/ref70-manifest.sha256; a MISS is ABORT-SUITES, nothing run, a rehearsal included). (3) ONE stage rep70a: smoke = 2 rows (RP1536, P1536 at c8-100); the table is c8-100, 36 rows,
+# a group starting only with rows x 165 s left to LD_HARD (else TRUNCATED-70a: a named sentinel, scored on the rows it has), a VOID row re-run once at the end. LD_REHEARSE=1 runs the 4 rehearsal rows
+# (plan 70r) as the smoke and stops. Budget guard: 70r 3 600 s, 70a 7 500 s to LD_HARD (LD_HARD_MIN_S is a test seam); launch LD_HARD = rehearsal + 1.25 h, session + min(4 h, 5 h - the summed 70r walls).
 # LD_PLAN=53 (status 53, stale gap reports under lever B): plan 52's envelope without the guard. The suites on CAND's tree first (a REAL failure is ABORT-TESTS and nothing runs; LD_PRIOR_TESTS and
 # LD_REHEARSE are supported), then ONE REPORTED-ONLY stage in $RUN/rep53 (LD_PLAN=53: c8-100 at 600 MB with BASE / CAND / CANDS / BASES / CW0 n = 6, then c1d-400 at 5 GB with BASE 12 / CAND 12 / CANDS 6;
 # 60 rows + an 8-row smoke; snap53_score.py, never a verdict). BASE is pinned by LD_BASE_SHA (required), CAND by LD_CAND_SHA; CANDS / BASES carry RWM_RECOV_SNAPVER=1, CW0 RWM_PLACE_WDIV=0. The smoke
@@ -396,7 +396,7 @@ if [ "$P57" = 1 ]; then
   [ "$P61" = 1 ] && { P57_NEED=14220; [ "$PLAN" = "61b" ] && P57_NEED=6000; P57_TAG="$PLAN"; }      # status 61 section 8 (plan61.BUDGET_S): 3.95 h / 1.67 h worst case, floor DNF re-runs included
   [ "$P62" = 1 ] && { P57_NEED=7800; [ "$PLAN" = "62r0" ] && P57_NEED=2400; P57_TAG="$PLAN"; }      # status 62 section 8 (plan62.BUDGET_S): the worst case, strictly under the registered LD_HARD offset (launch + 2.5 h / + 1.0 h)
   [ "$P60" = 1 ] && [ "$P61" != 1 ] && [ "$P62" != 1 ] && { P57_NEED=18360; [ "$PLAN" = "60b" ] && P57_NEED=13860; P57_TAG="$PLAN"; }      # status 60 section 7: 3.2 h (60a) / 2.9 h (60b) PLUS the worst-case floor DNF re-runs (36 / 18 rows x 190 s): 5.1 h / 3.85 h (plan60.BUDGET_S)
-  [ "$P70" = 1 ] && { P57_NEED="$(python3 ./plan70.py budget "$([ "$REHEARSE" = 1 ] && echo 70r || echo 70a)")"; P57_TAG="$PLAN"; }      # plan70.BUDGET_S: 70a = A 40 x 165 + C 32 x 165 + 900 = 12 800 s (LD_HARD = launch + 4 h); the rehearsal 3 600 s (LD_HARD = launch + 1.25 h)
+  [ "$P70" = 1 ] && { P57_NEED="$(python3 ./plan70.py budget "$([ "$REHEARSE" = 1 ] && echo 70r || echo 70a)")"; P57_TAG="$PLAN"; }      # plan70.BUDGET_S: 70a = 40 x 165 + 900 = 7 500 s (LD_HARD = launch + min(4 h, 5 h - the 70r walls)); the rehearsal 3 600 s (LD_HARD = launch + 1.25 h)
   [ "$P51E" = 1 ] && { P57_NEED=2730; [ "$REHEARSE" = 1 ] && P57_NEED=1500; P57_TAG="51e"; }      # plan51e.BUDGET_S: the battery's worst case (every slot twice + build + smoke + tests); the rehearsal's 25 min
   [ "$P63" = 1 ] && { P57_NEED=5400; [ "$REHEARSE" = 1 ] && P57_NEED=1800; P57_TAG="63"; }      # plan63.BUDGET_S (section 63): two builds + the tools tests + 10 rows of at most 150 s = 1.5 h; the rehearsal ~30 min; LD_HARD = launch + 1.5 h
   [ "$P51" = 1 ] && { P57_NEED=17400; [ "$REHEARSE" = 1 ] && P57_NEED=1200; P57_TAG="51"; }          # plan51.BUDGET_S: 76 rows x 215 s + 16 min = 4 h 50 (s51-design section 7); the rehearsal ~20 min
@@ -1060,7 +1060,7 @@ if [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "4
     era "LD-ALL stage $name (plan $splan) smoke; $(prec_samples | cut -d" " -f2-) io=$(grep '^full' "$PROCFS"/pressure/io)"
     sudo -n env "${SENV[@]}" LD_TAG=smoke LD_SMOKE=1 bash ./loopdiag_battery.sh
     local sbrc=$? P60SMOKE="$splan"
-    local P70SMOKE=70a; [ "$P70" = 1 ] && [ "$REHEARSE" = 1 ] && P70SMOKE=70r      # the rehearsal: the 6 registered rows
+    local P70SMOKE=70a; [ "$P70" = 1 ] && [ "$REHEARSE" = 1 ] && P70SMOKE=70r      # the rehearsal: the 4 registered rows
     [ "$P60" = 1 ] && [ "$REHEARSE" = 1 ] && [ "$splan" = "60a" ] && P60SMOKE=60r      # the rehearsal: the 10 rows and the go/no-go
     [ "$P60" = 1 ] && [ "$REHEARSE" = 1 ] && [ "$splan" = "60b" ] && P60SMOKE=60br      # 60b's rehearsal: its smoke (no evicting row since status 60 Amendment 2)
     local P61SMOKE="$splan"; [ "$P61" = 1 ] && [ "$REHEARSE" = 1 ] && P61SMOKE=61r      # the rehearsal: the 6 rows R1-R6, the go/no-go and PILOT61

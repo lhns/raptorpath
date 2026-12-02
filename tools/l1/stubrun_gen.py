@@ -480,15 +480,15 @@ def gen60(cli, srv, drv, nbytes, fam, hint):
     return cli, srv, drv
 
 
-# ── plan 70a (plan70.py): stage A (c8-100: P<pool> / RP<pool>) and stage C (c2-100: BRS<n>) on main's own binary. The rows carry what the plan-70 readouts and witnesses read: the [GATES] echo (pool,
-# RWM_STORE, RWM_COPA_FEED=0, RWM_DIAG=1), the controller echo on both ends, a [QCC] block (qbw / qal) on RWM_QUIC_CC=bbr_rs rows, scw= and a stepping rtp on every leg, [SUMCAP], [SACKI], a full [SUCC] line,
-# and the driver's `[FWDENV] <TENV>` line (built from the env the stub driver received, as perf_rwm_c.sh builds TENV). STUB_BAD70 names a defect for the FIRST scored slot (invocation 3 after the 3 smoke rows):
-# fwdenv (the [FWDENV] line is missing), poolecho (the pool echo is 2048), legdrop (np_act=1 on 30 ticks), dnf (a DNF). The smoke / rehearsal rows and the replacement are right. ──
-def gates70(lines, pool, store, copa="0"):
+# ── plan 70a (plan70.py): c8-100, P<pool> / RP<pool>, on main's own binary. The rows carry what the plan-70 readouts and witnesses read: the [GATES] echo (pool, RWM_STORE unset, RWM_COPA_FEED=0, RWM_DIAG=1,
+# RWM_HOFF_GATE=0), the controller echo on both ends (+ RWM_BBR_PROBERTT_ROUNDS=1 on RP rows), a [QCC] block (qal) on RWM_QUIC_CC=bbr_rs rows, scw= and a stepping rtp on every leg, [SUMCAP], [SACKI], a full [SUCC]
+# line, and the driver's `[FWDENV] <TENV>` line (built from the env the stub driver received, as perf_rwm_c.sh builds TENV). STUB_BAD70 names a defect for the FIRST scored slot (invocation 2 after the 2 smoke rows, counting from 0; STUB_BAD70_AT moves it):
+# fwdenv (the [FWDENV] line is missing), poolecho (the pool echo is 2048), legdrop (np_act=1 on 30 ticks), dnf (a DNF), hoff (RWM_HOFF_GATE=1), probertt (RWM_BBR_PROBERTT_ROUNDS=3). The smoke / rehearsal rows and the replacement are right. ──
+def gates70(lines, pool, store, copa="0", hoff="0"):
     out = []
     for ln in lines:
         if "[GATES]" in ln:
-            ln = re.sub(r"\sRWM_(STORE_PATH_POOL|STORE|COPA_FEED|DIAG)=\S+", "", ln) + f" RWM_STORE_PATH_POOL={pool} RWM_STORE={store} RWM_COPA_FEED={copa} RWM_DIAG=1"
+            ln = re.sub(r"\sRWM_(STORE_PATH_POOL|STORE|COPA_FEED|DIAG|HOFF_GATE)=\S+", "", ln) + f" RWM_STORE_PATH_POOL={pool} RWM_STORE={store} RWM_COPA_FEED={copa} RWM_DIAG=1 RWM_HOFF_GATE={hoff}"
         out.append(ln)
     return out
 
@@ -500,29 +500,26 @@ def qcc70(k, nleg, qbw, qal):
 
 def gen70(cli, srv, drv, nbytes, fam, hint):
     rs = os.environ.get("RWM_QUIC_CC") == "bbr_rs"
-    c2 = fam == "c2"
-    nleg = 1 if c2 else 2
+    nleg = 2
     pool = int(os.environ.get("RWM_STORE_PATH_POOL") or 2048)
-    store = os.environ.get("RWM_STORE") or "unset"
-    n_store = int(store) if store != "unset" else None
+    store = "unset"
     bad = set(x for x in os.environ.get("STUB_BAD70", "").split(",") if x)
     marker = os.path.join(TMP, "bad70-count")
     seen = len(open(marker).read()) if os.path.exists(marker) else 0
     open(marker, "a").write("x")
-    hit = seen == int(os.environ.get("STUB_BAD70_AT") or 3)
+    hit = seen == int(os.environ.get("STUB_BAD70_AT") or 2)
     echo_pool = (1536 if pool != 1536 else 1024) if (hit and "poolecho" in bad) else pool
-    cap = n_store if n_store else nleg * pool
-    num = cap if (n_store and n_store < 512) else int(0.85 * cap)
+    cap = nleg * pool
+    num = int(0.85 * cap)
     rl = run_lines(fam, rs, n=220)
     k = 0
-    q = min(1.05, 1.05 * n_store / 152.6) if n_store else 1.0
     for i, ln in enumerate(rl):
         if ln.startswith("[DIAG]"):
             k += 1
             t = 0.25 * k
             ln = ln.replace("win=838/838", f"win={num}/{cap}")
             ln = re.sub(r"rtp2ms rtp_us", lambda m: f"rtp{20 if t < 5 else 35}ms wpl_us=5 scw={10000 if k % 3 == 0 else 700} rtp_us", ln)
-            if hit and "legdrop" in bad and k > 40 and not c2:
+            if hit and "legdrop" in bad and k > 40:
                 ln = ln.replace("np_act=2", "np_act=1")
             rl[i] = ln + extras53(k, n_src=200)
         elif ln.startswith("[QCC]"):
@@ -536,19 +533,21 @@ def gen70(cli, srv, drv, nbytes, fam, hint):
             if ln.startswith("[DIAG]"):
                 k += 1
                 if k % 4 == 0:
-                    out.append(qcc70(k, nleg, q * 12.5e6, (10 * k, 3 * k, k)))
+                    out.append(qcc70(k, nleg, 12.5e6, (10 * k, 3 * k, k)))
         rl = out
     sack = [f"[SACKI] reports={100 * j} ranges={300 * j + j}" for j in range(1, 6)]
-    summ = 54.0 if not c2 else 60.0 * 1.05 / max(q, 0.05) * 0.5
+    summ = 54.0
     mbps = int(nbytes) * 8 / summ / 1e6
-    info = [] if c2 else [POOL_INFO.format(n=echo_pool)]
+    info = [POOL_INFO.format(n=echo_pool)]
     ccl = BRS if rs else STOCK
-    tail = ["[SUMCAP] on=1 eng=775/775 chg=775/775 chg_frac=1.0000 pin=0.9000 floor=0.0000 cap=2699.5 ask=2699.2"] if not c2 else []
-    cli = gates70([ln for ln in cli if "[SUMCAP]" not in ln], echo_pool, store) + [ccl] + info + rl + sack + tail + hold54(True)[:nleg]
-    srv = (gates70([ln for ln in srv if not ln.startswith(("[SUCC]", "[C8CONV-R]", "[RANK]")) and STOCK_ECHO not in ln and BRS_ECHO not in ln], echo_pool, store) + [ccl] + info + [RX52]
+    pr = f"[2m2026-11-12T10:00:00Z[0m INFO RWM_BBR_PROBERTT_ROUNDS={3 if (hit and 'probertt' in bad) else 1} (bbr_rs ProbeRtt clean rounds)"
+    hoff = "1" if (hit and "hoff" in bad) else "0"
+    tail = ["[SUMCAP] on=1 eng=775/775 chg=775/775 chg_frac=1.0000 pin=0.9000 floor=0.0000 cap=2699.5 ask=2699.2"]
+    cli = gates70([ln for ln in cli if "[SUMCAP]" not in ln], echo_pool, store, hoff=hoff) + [ccl] + ([pr] if rs else []) + info + rl + sack + tail + hold54(True)[:nleg]
+    srv = (gates70([ln for ln in srv if not ln.startswith(("[SUCC]", "[C8CONV-R]", "[RANK]")) and STOCK_ECHO not in ln and BRS_ECHO not in ln], echo_pool, store, hoff=hoff) + [ccl] + ([pr] if rs else []) + info + [RX52]
            + ["[SUCC] gen=0 det=190 res=190 orig_n=100 orig_mean_us=2000 rep_n=5 rep_mean_us=3000 sp_p50_us=4000 xp_p50_us=5000 xp_p90_us=9000 rtx_n=5 final=1"] + rank54(0))
     env = ([f"RWM_QUIC_CC={os.environ['RWM_QUIC_CC']}"] if os.environ.get("RWM_QUIC_CC") else []) + ([f"RWM_STORE_PATH_POOL={os.environ['RWM_STORE_PATH_POOL']}"] if os.environ.get("RWM_STORE_PATH_POOL") else []) \
-        + ([f"RWM_STORE={os.environ['RWM_STORE']}"] if os.environ.get("RWM_STORE") else []) + ["RWM_DIAG=1"]
+        + ["RWM_DIAG=1"]
     drv = [ln for ln in drv if '"summary"' not in ln] + ([] if (hit and "fwdenv" in bad) else ["[FWDENV] " + " ".join(env)]) + [summary54(summ, int(nbytes))]
     cli = [ln for ln in cli if '"summary"' not in ln and '"run":' not in ln] + ['{"bytes":%s,"hint":"bulk","mbps":%.3f,"proto":"rp-native","run":1,"seconds":%s}' % (nbytes, mbps, summ), summary54(summ, int(nbytes))]
     if hit and "dnf" in bad:

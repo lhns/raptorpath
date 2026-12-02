@@ -148,10 +148,10 @@ P59=0; [ "$PLAN" = "59" ] && { P59=1; P38=1; PCAND=1; }
 # G<W> (RWM_SLAW=1) / C<W> (RWM_SLAW=0) (no evicting row since status 60 Amendment 2). Every row's bytes, RWM_PERF_TIMEOUT_S, hint and arm env come from plan60.py armspec (the ONE table, shared with the scorer s60_score.py);
 # RWM_DIAG=1 is on every row (the base env), RWM_SLAW is scrubbed first and echoed in [GATES] on both ends (plan60.row_problems), the pool knob is RWM_STORE_PATH_POOL = W / live paths.
 P60=0; case "$PLAN" in 60a|60b) P60=1; P38=1; PCAND=1 ;; esac
-# Plan 70a (status 70, docs/derivations/reg-c8-store-place.md): ONE seat, main's own release binary, env-only arms. Stage A: c8-100 at 600 MB, P<pool> / RP<pool> (RP = + RWM_QUIC_CC=bbr_rs) = RWM_STORE_PATH_POOL
-# (nothing at 2048), 36 rows in 6 Williams-balanced groups. Stage C: c2-100 at 300 MB, BRS<n> = RWM_QUIC_CC=bbr_rs RWM_STORE=<n> (the table's store column carries n: the row parser's static-store witness), 30 rows. Every row's bytes, RWM_PERF_TIMEOUT_S=150, hint and
-# env come from plan70.py armspec (the ONE table, shared with the scorer s70_score.py). A group starts only with rows x 165 s left to LD_HARD (else TRUNCATED-70a, not a failure); a VOID row is re-run ONCE at the END of its stage, in its own slot.
-# LD_REHEARSE=1: the 6 rehearsal rows (plan70.py plan 70r) as the smoke. RWM_PLACE_T is scrubbed on every arm: [FWDENV] (perf_rwm_c.sh) is the recorded proof of what reached the endpoints.
+# Plan 70a (status 70, docs/derivations/reg-c8-store-place.md): ONE seat, main's own release binary, env-only arms: c8-100 at 600 MB, P<pool> / RP<pool> (RP = + RWM_QUIC_CC=bbr_rs) = RWM_STORE_PATH_POOL=<pool>
+# (nothing at 2048), 36 rows in 6 Williams-balanced groups. Every row's bytes, RWM_PERF_TIMEOUT_S=150, hint and env come from plan70.py armspec (the ONE table, shared with the scorer s70_score.py).
+# A group starts only with rows x 165 s left to LD_HARD (else TRUNCATED-70a, not a failure); a VOID row is re-run ONCE at the END of the session, in its own slot.
+# LD_REHEARSE=1: the 4 rehearsal rows (plan70.py plan 70r) as the smoke. RWM_PLACE_T, RWM_HOFF_GATE and RWM_BBR_PROBERTT_ROUNDS are scrubbed on every arm: [FWDENV] (perf_rwm_c.sh) is the recorded proof of what reached the endpoints.
 P70=0; [ "$PLAN" = "70a" ] && { P70=1; P38=1; PCAND=1; }
 # Plan 64 (status 64, F2's merge guard): its stage G IS plan 41d (LD_WITNESS64=1, below); LD_PLAN=64 reaches the battery for stage R only: c2-100 at 100 MB, Realtime at rho = 1 (RWM_C_RELIABLE is scrubbed, so perf_rwm_c.sh passes
 # --window-reliable to both ends), arms RB (BASE's binary) and RC (CAND's), RWM_PERF_TIMEOUT_S=150 (the 41c instrument env: RWM_RTOBS=1 gives the [LAG] lines the lag_E readouts read), one attempt per row,
@@ -592,7 +592,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     cd "$PERFDIR" || { _lb_say "ABORT-BIN $name: no tools dir $PERFDIR"; exit 5; }      # plan 67: a pacer seat's own tools tree; every other row: $HERE (a no-op)
     env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
         -u RWM_RTOBS -u RWM_ACKDIAG -u RWM_LOOPDIAG -u RWM_IO_RT -u RWM_STORE_PATHS \
-        -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM -u RWM_PLACE_T \
+        -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM -u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS \
         -u RWM_ORACLE_L_DGPS -u RWM_ORACLE_HOLD -u RWM_ORACLE_DIAG -u RWM_ORACLE_GAIN -u RWM_ORACLE_BRAKE_OFFSET_US \
         -u RWM_EVENT -u RWM_EVENT_QDISC -u RWM_EVENT_ONSET_S -u RWM_EVENT_HOLD_S -u RWM_RTT_DUMP -u RWM_RTT_DUMP_MAX -u RWM_NETEM_WITNESS \
         "${SCRUB_EXTRA[@]}" "${arm_env[@]}" "${evt_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" \
@@ -670,7 +670,7 @@ echo "=== binary $BIN sha256 $WANT" >> "$OUT"
 { [ "$P41" = 1 ] || [ "$P46" = 1 ] || [ "$P63" = 1 ]; } && echo "=== binary-base $BIN_BASE sha256 $WANT_BASE" >> "$OUT"
 # Plan 67 (stages A / R1 / R2 / pool / dump, and stage G: plan 41d with LD_WITNESS67): the drop state rides IN the ledger (s67_score.py reads it, the environment is only its fallback), so a pulled ledger scores on the host exactly as on the VM
 if [ "$P67" = 1 ] || [ -n "$W67" ]; then echo "LD-PLAN67 plan=$PLAN${W67:+ stage=$W67} drop_s2=${LD_DROP_S2:-0}" >> "$OUT"; fi
-echo "=== env RWM_GEN=0 RWM_DIAG=1 ${INSTR_ENV[*]} bulk window runs=1; every arm env -u RWM_EST_CADENCE RWM_POOL_ANCHOR RWM_EMIT_BATCH RWM_EMIT_BURST RWM_RTOBS RWM_ACKDIAG RWM_LOOPDIAG RWM_IO_RT RWM_STORE_PATHS RWM_PLAIN_RS RWM_STORE RWM_QUIC_CC RWM_STORE_LAW RWM_RDIAG RWM_PCAP_DIR RWM_UNIFIED RWM_UNIFIED_SHED RWM_C_RELIABLE RWM_SLAW RWM_THREE_TERM RWM_SUCC_DUMP RWM_SUCC_DUMP_MAX RWM_STORE_PATH_POOL RWM_PLACE_T; plan=$PLAN witness54=$W54 (plan 36: no ACKDIAG/LOOPDIAG; CAP<n> sets RWM_PCAP_DIR=<pcap dir>) (plan 34 adds RWM_RDIAG=1); S<n>/DEF<n> set RWM_STORE=<n>, BRS<n> sets RWM_QUIC_CC=bbr_rs RWM_STORE=<n>, PWR sets RWM_STORE_LAW=power, KNEE sets RWM_STORE=<cell knee>" >> "$OUT"
+echo "=== env RWM_GEN=0 RWM_DIAG=1 ${INSTR_ENV[*]} bulk window runs=1; every arm env -u RWM_EST_CADENCE RWM_POOL_ANCHOR RWM_EMIT_BATCH RWM_EMIT_BURST RWM_RTOBS RWM_ACKDIAG RWM_LOOPDIAG RWM_IO_RT RWM_STORE_PATHS RWM_PLAIN_RS RWM_STORE RWM_QUIC_CC RWM_STORE_LAW RWM_RDIAG RWM_PCAP_DIR RWM_UNIFIED RWM_UNIFIED_SHED RWM_C_RELIABLE RWM_SLAW RWM_THREE_TERM RWM_SUCC_DUMP RWM_SUCC_DUMP_MAX RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS; plan=$PLAN witness54=$W54 (plan 36: no ACKDIAG/LOOPDIAG; CAP<n> sets RWM_PCAP_DIR=<pcap dir>) (plan 34 adds RWM_RDIAG=1); S<n>/DEF<n> set RWM_STORE=<n>, BRS<n> sets RWM_QUIC_CC=bbr_rs RWM_STORE=<n>, PWR sets RWM_STORE_LAW=power, KNEE sets RWM_STORE=<cell knee>" >> "$OUT"
 [ "${#SCRUB_EXTRA[@]}" -gt 0 ] && echo "=== scrub (plans 51 / 51e) ${SCRUB_EXTRA[*]}" >> "$OUT"
 lscpu | grep -E 'Model name|Flags|^CPU\(s\)' | head -3 >> "$OUT" || true
 
@@ -1383,23 +1383,22 @@ if [ "$P60" = 1 ]; then
   exit 0
 fi
 
-# ── plan 70a (status 70): stage A (c8-100, 36 rows) then stage C (c2-100, 30 rows); the tables are plan70.py's; smoke = 3 rows, LD_REHEARSE=1: the 6 rehearsal rows ──
-# A group starts only with rows x 165 s left to LD_HARD (plan70.py groupok); otherwise TRUNCATED-70a is written (a named sentinel, not a failure) and the stage stops cleanly. A VOID row (witness, rc, DNF, leg drop, cotenant) is re-run ONCE at the END of its stage,
-# in its own (arm, seed, rep) slot (plan70.py voided), as a second row of the slot (ATTEMPT_OFF=10 keeps the VOID row's logs); a wrong binary is never replaced (it aborts in run_one).
-stage70() { # stage A|C -> 0 whole, 3 truncated
-  local stage="$1" per want i=0 g=0 ng left line cell store arm seed rep why
+# ── plan 70a (status 70): c8-100, 36 rows; the table is plan70.py's; smoke = 2 rows, LD_REHEARSE=1: the 4 rehearsal rows ──
+# A group starts only with rows x 165 s left to LD_HARD (plan70.py groupok); otherwise TRUNCATED-70a is written (a named sentinel, not a failure) and the session stops cleanly. A VOID row (witness, rc, DNF,
+# leg drop, cotenant) is re-run ONCE at the END, in its own (arm, seed, rep) slot (plan70.py voided), as a second row of the slot (ATTEMPT_OFF=10 keeps the VOID row's logs); a wrong binary is never replaced (it aborts in run_one).
+stage70() { # -> 0 whole, 3 truncated
+  local per i=0 g=0 ng left line cell store arm seed rep why
   local -a tbl vd
-  per="$(python3 ./plan70.py grouprows "$stage")"
-  mapfile -t tbl < <(python3 ./plan70.py plan 70a "$stage")
-  want=36; [ "$stage" = "C" ] && want=30
-  [ "${#tbl[@]}" -eq "$want" ] || { echo "ABORT-PLAN70 stage $stage table has ${#tbl[@]} rows ($want)" >> "$OUT"; exit 3; }
+  per="$(python3 ./plan70.py grouprows)"
+  mapfile -t tbl < <(python3 ./plan70.py plan 70a)
+  [ "${#tbl[@]}" -eq 36 ] || { echo "ABORT-PLAN70 table has ${#tbl[@]} rows (36)" >> "$OUT"; exit 3; }
   ng=$(( ${#tbl[@]} / per ))
   for line in "${tbl[@]}"; do
     if [ $(( i % per )) -eq 0 ]; then
       if [ -n "${LD_HARD:-}" ]; then
         left=$(( LD_HARD - $(date +%s) ))
-        if ! python3 ./plan70.py groupok "$stage" "$per" "$left"; then
-          echo "TRUNCATED-70a stage=$stage groups=$g/$ng left=${left}s need=$(( per * 165 ))s (the next group is not started; not a failure) $(date -u +%FT%TZ)" >> "$OUT"
+        if ! python3 ./plan70.py groupok "$per" "$left"; then
+          echo "TRUNCATED-70a groups=$g/$ng left=${left}s need=$(( per * 165 ))s (the next group is not started; not a failure) $(date -u +%FT%TZ)" >> "$OUT"
           touch "$OUTDIR/TRUNCATED-70a"
           break
         fi
@@ -1410,13 +1409,13 @@ stage70() { # stage A|C -> 0 whole, 3 truncated
     run_one "$cell" "$arm" "$seed" "$rep" "$store"
     i=$(( i + 1 ))
   done
-  [ -n "$(grep -a "^TRUNCATED-70a stage=$stage " "$OUT" 2>/dev/null)" ] || echo "STAGE70-COMPLETE stage=$stage rows=$i $(date -u +%FT%TZ)" >> "$OUT"
-  mapfile -t vd < <(python3 ./plan70.py voided "$stage" "$OUT")
+  [ -n "$(grep -a "^TRUNCATED-70a " "$OUT" 2>/dev/null)" ] || echo "STAGE70-COMPLETE rows=$i $(date -u +%FT%TZ)" >> "$OUT"
+  mapfile -t vd < <(python3 ./plan70.py voided "$OUT")
   for line in "${vd[@]}"; do
     [ -n "$line" ] || continue
     read -r cell store arm seed rep why <<< "$line"
     left=$(( ${LD_HARD:-9999999999} - $(date +%s) ))
-    if ! python3 ./plan70.py groupok "$stage" 1 "$left"; then echo "REPLACE70-SKIPPED $cell $arm s$seed rep=$rep reason=$why: ${left}s left, a row needs 165 s" >> "$OUT"; continue; fi
+    if ! python3 ./plan70.py groupok 1 "$left"; then echo "REPLACE70-SKIPPED $cell $arm s$seed rep=$rep reason=$why: ${left}s left, a row needs 165 s" >> "$OUT"; continue; fi
     echo "REPLACE70 $cell $arm s$seed rep=$rep reason=$why $(date -u +%T)" >> "$OUT"
     ATTEMPT_OFF=10      # the replacement's per-row logs are a11 / a12: the VOID row's a1 / a2 stay as evidence
     run_one "$cell" "$arm" "$seed" "$rep" "$store"
@@ -1427,14 +1426,14 @@ stage70() { # stage A|C -> 0 whole, 3 truncated
 }
 plan70() { # smoke -> the whole plan (0), or the smoke / rehearsal rows (1)
   local -a tbl
-  local line cell store arm seed rep arc=0
+  local line cell store arm seed rep
   if [ "$1" = "1" ]; then
     if [ "${LD_REHEARSE:-0}" = "1" ]; then
       mapfile -t tbl < <(python3 ./plan70.py plan 70r)
-      [ "${#tbl[@]}" -eq 6 ] || { echo "ABORT-PLAN70 rehearsal table has ${#tbl[@]} rows (6)" >> "$OUT"; exit 3; }
+      [ "${#tbl[@]}" -eq 4 ] || { echo "ABORT-PLAN70 rehearsal table has ${#tbl[@]} rows (4)" >> "$OUT"; exit 3; }
     else
       mapfile -t tbl < <(python3 ./plan70.py plan 70a smoke)
-      [ "${#tbl[@]}" -eq 3 ] || { echo "ABORT-PLAN70 smoke table has ${#tbl[@]} rows (3)" >> "$OUT"; exit 3; }
+      [ "${#tbl[@]}" -eq 2 ] || { echo "ABORT-PLAN70 smoke table has ${#tbl[@]} rows (2)" >> "$OUT"; exit 3; }
     fi
     for line in "${tbl[@]}"; do
       read -r cell store arm seed rep <<< "$line"
@@ -1442,10 +1441,8 @@ plan70() { # smoke -> the whole plan (0), or the smoke / rehearsal rows (1)
     done
     return 0
   fi
-  stage70 A || arc=$?
-  if [ "$arc" = "0" ]; then stage70 C || true
-  else echo "TRUNCATED-70a stage=C groups=0/6 (stage A was cut: stage C is not started; not a failure) $(date -u +%FT%TZ)" >> "$OUT"; fi
-  BLOCK=2
+  stage70 || true
+  BLOCK=1
 }
 
 if [ "$P70" = 1 ]; then
