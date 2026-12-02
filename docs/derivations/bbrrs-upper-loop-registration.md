@@ -215,3 +215,182 @@ minimum the queued samples are harmless; for a maximum they are the whole readin
 (`max_acked_packet_number > P_d`), i.e. exactly the packets of (P_d, E] that the
 definition says were sent at the drained window. Nothing else in §2–§7 changes; m̃ is
 untouched. The registration's acceptance, cells and predictions stand as written.
+
+## 8. Result (2026-12-02; code 72b1adbc, scored after amendment 1)
+
+Runs: `c2_control_oracle` with `BBRGP_RUN=3`, 6 variants × 20 rows × 32 seeds = 3 840 runs
+(4 220 s, 14 threads, Docker `rust:1-slim-bookworm`). Oracle rows reused from `full.log`
+(d100abf0). Scorer `score5.py`; raw lines and score kept in the session scratchpad
+(`dk5/out-ub5r/co.log`, `dk5/score5.out`), not committed.
+
+**Default is inert under the switches:** 640 of 640 default runs are identical to
+`full.log` (goodput, owd, W, every epoch fill).
+
+### Summary over the 20 rows
+
+| variant | min fill/f, all epochs / epochs ≥ 5 s | rows with min fill/f ≥ 0.98 (≥ 5 s epochs) | min goodput 100M / 20M | owd / default | max(W, last-epoch W) / W_or | rows > 1.5 |
+|---|---|---|---|---|---|---|
+| default | 0.303 / 0.303 | 10 | 72.71 / 18.47 | 1 | 1.38–1.75 | 14 |
+| **ub_rep** | 0.910 / **0.985** | **20** | **96.61 / 19.34** | **0.59–0.99** | 1.06–**1.501** | **1 (1.501)** |
+| ub_max | 0.965 / 0.985 | 20 | 96.59 / 19.35 | 0.90–1.07 | 1.42–1.76 | 14 |
+| ub_sum | 0.831 / 0.995 | 20 | 96.54 / 19.30 | 1.22–1.46 | 1.68–2.06 | 20 |
+| ub_mirror | 0.959 / 0.988 | 20 | 96.64 / 19.35 | 0.69–1.03 | 1.17–1.53 | 1 |
+| ub_rep_open | 0.959 / 0.985 | 20 | 96.56 / 19.37 | 0.59–0.98 | 1.06–1.51 | 1 |
+
+The oracle's own min goodput is 96.44–97.68 (100M) and 19.23–19.55 (20M). ub_rep's mean
+goodput equals or exceeds default's in every row (+0.01 to +2.6 Mbit/s; the gain is the
+hole rows).
+
+**ub_rep per row** (owd ms against default; W / W_or):
+
+| d j rate | owd off / on (default) | W/W_or off / on |
+|---|---|---|
+| 5 2 20 | 13.9 / 13.6 (18.5 / 18.2) | 1.32 / 1.32 |
+| 5 2 100 | 11.1 / 10.8 (17.2 / 16.9) | 1.27 / 1.16 |
+| 5 3 20 | 16.4 / 16.0 (19.9 / 18.7) | 1.33 / 1.34 |
+| 5 3 100 | 13.0 / 12.7 (17.4 / 16.7) | 1.28 / 1.18 |
+| 5 4 20 | 19.4 / 18.5 (19.5 / 20.2) | **1.501** / 1.35 |
+| 5 4 100 | 14.8 / 14.2 (17.6 / 16.7) | 1.28 / 1.17 |
+| 20 8 20 | 46.2 / 44.5 (68.6 / 68.1) | 1.29 / 1.18 |
+| 20 8 100 | 37.3 / 36.0 (63.0 / 59.7) | 1.16 / 1.06 |
+| 20 12 20 | 52.9 / 51.5 (70.4 / 68.2) | 1.29 / 1.18 |
+| 20 12 100 | 43.0 / 41.5 (60.8 / 58.2) | 1.16 / 1.06 |
+
+Gauges (ub_rep): R̂/R_ref median 0.96–1.04 in every row; per-round event count median
+25–116 at 100M, 7–26 at 20M, minimum 2–5 in the 20M d = 5 rows. Ratchet: last over
+second epoch median W 0.98–1.05, last over second R̂ 0.98–1.07 (no drift). Bind share
+(b̂·R̂ > T(2)): 0 where j/d ≤ 0.4 at 100M and in the d = 20 rows (W below v1), 0.31–0.63
+in the d = 5, j ≥ 3 rows.
+
+### Red tests and collapse (smoke run `out-ub5r`, same code)
+
+| test | default | ub_rep, ub_max, ub_sum, ub_mirror, ub_rep_open |
+|---|---|---|
+| planted floor fill/f | 0.803 RED | 0.9997 all (bind 1.000, R̂ 15.85 ms, 15.26 mirror; medW 246–317 kB) |
+| seed 2 loss on, min epoch fill/f | 0.774 RED | 0.9967–0.9978 all GREEN |
+| seed 23 loss on | 0.9983 | 0.9966–0.9976 all GREEN |
+| c1 collapse (hold / R2b) | PASS / 0, medW 534 kB | PASS / 0 all; ub_rep medW 271 kB, minW 263 kB (BDP 250 kB) |
+| c2 stale + burst share, b̂/link | 0 / 1.05 | 0 / 1.03–1.07 all, planted and not |
+
+Default suites: `cargo test --release -p raptorpath --lib transport::` 61 passed, 2 failed;
+the 2 are `rcvbuf` socket tests that need an 8 MB `SO_RCVBUF` the container's
+`rmem_max` does not grant (environment, not cc). All `cc_sim` and `bbr_rs` tests pass.
+
+### Acceptance (§6), per candidate
+
+| item | ub_rep | ub_max | ub_sum | ub_mirror | ub_rep_open |
+|---|---|---|---|---|---|
+| 1 red tests | PASS | PASS | PASS | PASS | PASS |
+| 2 owd ≤ default, 20 rows | PASS | FAIL (8 rows) | FAIL (20) | FAIL (5/4/20 off) | PASS |
+| 3 collapse | PASS | PASS | PASS | PASS | PASS |
+| 4 W ≤ 1.5 W_or, 20 rows | **FAIL by 0.1 % in 1 row** (5/4/20 off: 1.5014 median, 1.5005 last epoch) | FAIL (14) | FAIL (20) | FAIL (1.53) | FAIL (1.51) |
+| 5 no new constant | PASS | PASS | PASS | PASS | PASS |
+
+**Verdict as registered: no candidate meets acceptance.** ub_rep misses item 4 in one of
+20 rows by 0.1 % of the bound (W_or there is k = 1.0; default reads 1.52 in the same row,
+and ub_rep's W is the lowest of every variant there). Read on the formula: at 20 Mbit/s,
+d 5, j 4 the window is b̂·(R̂ + A/b̂) with R̂ ≈ 0.97·R_ref = 17.5 ms and A/b̂ ≈ 5.5 ms
+(§13: A grows at low rate), so W/W_or ≈ 1.3–1.5 comes from A, which the candidate does
+not touch, not from R̂. The miss is not a ratchet by the ratchet gauges. Whether item 4
+reads "≤ 1.5" strictly at the third decimal is an owner ruling; this document does not
+re-score it.
+
+### Predictions (§7)
+
+| prediction | read |
+|---|---|
+| ub_rep meets acceptance | **refuted** (item 4, one row, 1.5014) |
+| ub_rep owd 0.55–0.75 × default | held at 100M and d = 20 (0.59–0.85); **refuted** at 20M d = 5 (0.82–0.99) |
+| ub_rep W 1.05–1.25 × W_or | held at 100M and d = 20 (1.06–1.29); **refuted** at 20M d = 5 (1.32–1.50) |
+| oracle parity in ≥ 16 rows | 13 on all epochs (misses: < 2 s tail epochs after the last ProbeRtt, mostly d = 20, plus one 5/4/20 seed); 20 of 20 on epochs ≥ 5 s |
+| misses where n ≤ 10 per round | partly: the one ≥ 5 s miss (5/4/20 on, seed 16, 0.985) has R̂ 8.6–11.1 ms from 2–4 events, as predicted |
+| ub_max fails 2, fails 4 at d5 100M | held |
+| ub_sum fails 2 and 4 everywhere | held |
+| ub_mirror R̂/R_ref 1.0–1.3 at 100M, meets 1–3 | R̂ held (1.03–1.15); **refuted** on 2 (owd 1.03 × default at 5/4/20 off) |
+| ub_rep_open fills epoch 1 | held; its larger epoch-1 W in non-hole runs does not show in the medians (not read separately) |
+| planted-floor bind ≥ 0.9 | held (1.000) |
+| default reproduces full.log | held (640/640) |
+
+### Readings
+
+- **The estimator works.** A maximum of r_e over the packets of a drained round reads
+  0.96–1.04 R_ref in every row and closes every registered hole, including all three red
+  tests, at 59–99 % of default's one-way delay, with no drift over the run.
+- **The window form decides the delay.** Only the replace form (3a) keeps owd below
+  default everywhere; the max form keeps default's queue, the sum form adds one BDP.
+- **The Drain hold is not needed for the numbers:** ub_rep_open reads the same as ub_rep
+  within noise (it fails item 4 by 0.7 %). The hold is still what makes the epoch-1 round
+  drained by construction rather than by the hole's own arithmetic (§7's argument), so it
+  is kept in the proposal below; its cost is one loop at T(1).
+- **What remains above the oracle is A.** At 100M ub_rep sits at 1.06–1.29 × W_or; at 20M
+  d = 5 at 1.32–1.50, where A/b̂ (5.5 ms) is a third of R_ref. A is cited v1 slack and was
+  not a candidate here.
+- **Few-sample risk is real but small:** 20M d = 5 drained rounds hold 2–10 events; one
+  epoch in 640 runs at 20M loss-on read 0.985.
+
+## 9. Draft for the owner (contingent on the item-4 ruling; not a passing proposal)
+
+The brief asks for the paper text and port plan only if a candidate meets acceptance.
+None does as registered. The draft below is ub_rep's, so the owner can rule on item 4
+with the text in hand; it is not to be merged into the paper unless item 4 is ruled met
+or the bound is re-registered.
+
+### 9.1 Proposed paper text (docs/fec-arq-model.md §8.4, after "Loop stability")
+
+*The loop the window must hold (the jitter hole).* The loop-stability map above gives
+b̂ → L iff g·m̂ + A/L ≥ R̄₀. With g = 2 the window reads v1's assumed loop bound 2·m̂.
+On an order-kept jittered path the loaded loop is about 2(d + j) while m̂ reads the floor
+2(d − j) + ε, so the bound fails once j/d ≳ 0.5 (sweep 14d8f42d: every row idles at
+j/d ≥ 0.6, none at ≤ 0.4), and textbook v1 with an honest b̂ idles the same way
+(ca55c3de). A constant window k·L·2(d + j), k = 1.0–1.1, fills every cell at about half of
+default's delay. So the window needs an upper bound on the empty-queue loop, not a
+multiple of its minimum.
+
+```text
+   drained round  (P_d, E]:  P_d = largest sent at the first event with F ≤ drained window,
+                             E = largest sent once a packet past P_d is acked;
+                             drained window = T(g_r) in ProbeRtt, T(1) in Drain (held one round)
+   R̂  =  max r_e over the events of the latest drained round that ack a packet past P_d
+         (kept if the round had none; 2·m̂ before the first round)
+   ProbeBw :  W ← min( b̂·R̂ + A ,  W + a )
+```
+
+| symbol | value | provenance |
+|---|---|---|
+| R̂ | max r_e over one drained round | derived: in-flight ≤ T(1) = b̂·m̂ ≤ L·R_ld, so no standing queue feeds a sample; the max of the loop samples is an upper bound on the empty-queue loop. Measured 0.96–1.04 × 2(d + j) (bbrrs-std5 §8) |
+| drained window, round | ProbeRtt's (P_d, E]; Drain held one round at T(1) | the port's ProbeRtt round, reused; Drain's hold derived (epoch 1 has no ProbeRtt for W_m = 10 s) |
+| b̂, A, a, r_e | as above | unchanged |
+
+- **Shape:** linear in b̂ and R̂, bytes, monotone; reads no δ, ρ or hint; no new constant.
+  m̂ keeps its roles (Startup, Drain, ProbeRtt window, recovery floor, sampler guard).
+- **Stability:** b̂ → L iff R̂ + A/L ≥ R̄₀, which holds because R̂ ≥ R̄₀ (a max is at least
+  the mean). The per-round discovery factor is R̂/R̄₀ ≥ 1, so the window still probes.
+- **No ratchet:** R̂ is replaced, not accumulated, once per filter period.
+- **Known limits:** (i) a round with few ACK events (T(1) of a few packets) can under-read
+  R̂ (20M d = 5: 2–10 events, one epoch at 0.985 fill); (ii) R̂ is refreshed only per
+  ProbeRtt, so a path RTT rise is followed at W_m, as m̂ is; (iii) A still adds
+  1.3–1.5 × at 20 Mbit/s.
+- **Gauges:** `qru_us=` R̂, `qrn=` the last round's event count, and the bind share of
+  b̂·R̂ over T(2).
+
+### 9.2 Engine port plan (bbr_rs.rs, arm `RWM_QUIC_CC=bbr_rs` only; no default change)
+
+1. Paper first: §9.1 into `docs/fec-arq-model.md` §8.4 (FORMULA-FIRST), with the ledger
+   verdict on m̃-as-loop-time (§2.2 of the diagnosis) recorded as retired by R̂.
+2. Code (one commit, behaviour change on the `bbr_rs` arm only; the release binary
+   changes only in `bbr_rs`, so `binid: expected-change bbr_rs ProbeBw window reads
+   R̂`):
+   - three accumulators (max, count; sum only if the mirror is ever wanted) plus R̂ in
+     `BbrRs`, filled in `maybe_enter_or_exit_probe_rtt` after P_d where
+     `max_acked_packet_number > P_d`, finished where m̃ is applied;
+   - Drain held one round: `maybe_exit_startup_or_drain` sets P_d at F ≤ T(1), exits on
+     the round's end (same E rule);
+   - `calculate_cwnd`'s ProbeBw arm: `target = bw·R̂ + A` (R̂ = 2·m̂ until set);
+   - `[QCC]` gauge fields `qru_us`, `qrn`, and the bind share.
+3. Tests: promote `bbr_rs_c2_window_fills_the_link_with_a_jitter_floor_m_hat` and the two
+   loss-on epoch tests (seeds 2, 23) to always-on; a unit test that a drained round's
+   R̂ ignores events acking packets ≤ P_d (the amendment-1 defect); an absolute pin
+   R̂/R_ref ∈ [0.9, 1.1] at c2; the existing collapse and ratchet tests unchanged.
+4. Guard: an engine change on the `bbr_rs` arm, so off-Bulk stages with execution
+   witnesses (`qru_us` printed, bind share > 0 on c2), batched with the other `bbr_rs`
+   fixes per the VM batching rule; no default flip.
