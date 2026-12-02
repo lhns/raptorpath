@@ -1138,12 +1138,16 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
         out.append(ln)
     cli = out + [span59(j, False) for j in range(1, 41)]
     srv = srv + ["[RFA] src_n=180000 dup_src=10 fill_src=900 fill_coded=50"]
+    cli, srv = [ln for ln in cli if "[IOWN]" not in ln], [ln for ln in srv if "[IOWN]" not in ln]      # the fixture's own I/O owner counters do not match the rewritten truth
+    if len(BDP[fam]) == 1:      # a single-path row: the engine's datagram loss (client sent 100 000, the server received 97 500: 0.025, the truth the T-loss clause scores on)
+        cli = cli + ["[IOWN] phase=run side=client path=0 rt=main polls=1 drains=1 tx_batches=1 tx_dg=100000 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=0 ack_batches=1 ack_dg=0"]
+        srv = srv + ["[IOWN] phase=run side=server path=0 rt=main polls=1 drains=1 tx_batches=0 tx_dg=0 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=97500 ack_batches=0 ack_dg=0"]
     reliable = os.environ.get("RWM_C_RELIABLE", "1") != "0"
     fix = lambda lines: [re.sub(r"window_reliable: (true|false)", "window_reliable: " + ("true" if reliable else "false"), ln) if "perf configuration" in ln else ln for ln in lines]      # noqa: E731
     cli, srv = fix(cli), fix(srv)
     delta = os.environ.get("RWM_DELTA")
     if delta:
-        setd = lambda lines: [(re.sub(r"RWM_DELTA=\S+", "RWM_DELTA=" + delta, ln) if "RWM_DELTA=" in ln else ln + " RWM_DELTA=" + delta) if "[GATES]" in ln else ln for ln in lines]      # noqa: E731
+        setd = lambda lines: [(re.sub(r"RWM_DELTA=\S+", "RWM_DELTA=" + delta, ln) if "RWM_DELTA=" in ln else ln + " RWM_DELTA=" + delta) if "[GATES]" in ln else ln for ln in lines]      # noqa: E731
         cli, srv = setd(cli), setd(srv)
     mult = 1.5 if (seat == "CAND" and "lossout" in bad) else 1.0
     cli = [re.sub(r"plc=[\d.]+", lambda m: "plc=%.4f" % (0.025 * mult), ln) if ln.startswith("[DIAG]") else ln for ln in cli]
