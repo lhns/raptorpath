@@ -108,6 +108,9 @@ def tolerances(st, med):
 
 def report(plan_id, paths, out=print):
     import s69_score
+    if plan_id in ("69cc", "69cd"):      # plan 69c's stages C and D: the collapse witness and the diagnostics trigger (s69c_report.py)
+        import s69c_report
+        return s69c_report.report(plan_id, paths, out)
     st = plan69.PLAN_STAGE[plan_id]
     rows_all, tokens = s69_score.rows_of(paths)
     last = {}      # a replaced slot: the last row of the slot is the one read; the voided original is listed below

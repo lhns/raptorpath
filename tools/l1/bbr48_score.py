@@ -48,7 +48,8 @@ SLOW_LEG = {"c8-100": 1}         # c8's slow leg is the c3 leg
 GUARD_CELL_NAMES = [c for c, _ in g41.CELLS_GUARD]
 REST_EXCLUDE = (("c2-100", "goodput"), ("c8-100", "goodput"))
 
-_QCC_BLOCK = re.compile(r"\bp(\d+):qm=(\S*) qrt_us=(\d+) qsr_us=(\d+) qbw=(\d+) qmin_us=(\d+)(?: qcns=(\d+)/(\d+)/(\d+))?")
+# named group qrn: round 2's ProbeRtt round counter when the block carries one before the next block starts (older binaries print none: None)
+_QCC_BLOCK = re.compile(r"\bp(\d+):qm=(\S*) qrt_us=(\d+) qsr_us=(\d+) qbw=(\d+) qmin_us=(\d+)(?: qcns=(\d+)/(\d+)/(\d+))?(?:(?:(?!\bp\d+:qm=).)*?\bqrn=(?P<qrn>\d+))?")
 _DGQ = re.compile(r"\bdgq(\d+)\[hand=(\d+) tx=(\d+) full=(\d+)")
 _DGEV = re.compile(r"\bdgev(\d+)=(\d+)")
 _QLP = re.compile(r"\bqlp=(\d+)/(\d+)")
@@ -89,7 +90,8 @@ def qcc_series(cli):
             continue
         m = re.match(r"\[QCC\] t=([\d.]+)s", ln)
         blocks = {int(b.group(1)): {"qm": b.group(2), "qrt_us": int(b.group(3)), "qsr_us": int(b.group(4)), "qbw": int(b.group(5)), "qmin_us": int(b.group(6)),
-                                    "qcns_mean": int(b.group(9)) if b.group(9) else None} for b in _QCC_BLOCK.finditer(ln)}
+                                    "qcns_mean": int(b.group(9)) if b.group(9) else None,
+                                    "qrn": int(b.group("qrn")) if b.group("qrn") is not None else None} for b in _QCC_BLOCK.finditer(ln)}
         # a block that does not parse as a full `qm=<x> qrt_us=..` block still counts as a block with an unreadable qm
         bad = len(re.findall(r"\bp\d+:", ln)) - len(blocks)
         out.append((float(m.group(1)) if m else -1.0, blocks, bad))
@@ -173,6 +175,10 @@ def row_readouts(cli, srv, cell, arm):
         qlegs.append({"n": len(bl), "occ": occ, "qrt_us_med": _med([b["qrt_us"] for b in bl]), "qsr_us_med": _med([b["qsr_us"] for b in bl]),
                       "margin_med": _med([2.0 * b["qrt_us"] / b["qsr_us"] for b in bl if b["qsr_us"] > 0]), "qmin_us_med": _med([b["qmin_us"] for b in bl]),
                       "qcns_mean": _med([b["qcns_mean"] for b in bl])})
+        # the exposure fields of reg-bbrrs-alone.md section 5: the row's LAST [QCC] block of the leg (warm-up lines included), its qrn and its qmin_us (0 is a real latched sample)
+        lastb = [b[i] for t, b, _ in qcc if i in b]
+        qlegs[-1]["qrn_last"] = lastb[-1]["qrn"] if lastb else None
+        qlegs[-1]["qmin_us_last"] = lastb[-1]["qmin_us"] if lastb else None
     return {"span_s": round(span, 2), "n_diag": len(post), "legs": legs, "r2b": max(r2bs) if r2bs else None, "qcc": qlegs,
             "echo": {"stock": stock, "burst_robust": brs, "qm_field": has_qm, "qcc_line": has_qcc_line}}, probs
 

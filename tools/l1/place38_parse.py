@@ -978,7 +978,7 @@ def make_row(cell, arm, seed, rep, rc, wall_s, drv, cli, srv, cotenant=0, sha=No
         # Status 67, stage G1 / G2: plan 41d plus the seat's row witnesses (g1: the c8 gauge prints on S1 and on no B0 row; g2: pslot on S2, taper = 0, rr = 0 on every row); S06-FAIL (taper > 0 on an S2 row) is never replaced (s67_score.g_status).
         import s67_score
         p.extend(s67_score.g_row(row, arm, cli, srv, drv, sha, os.environ.get("LD_SHA"), os.environ.get("LD_SHA_BASE"), os.environ["LD_WITNESS67"]))
-    if os.environ.get("LD_PLAN") == "41d" and os.environ.get("LD_WITNESS69") in ("g1", "g2"):
+    if os.environ.get("LD_PLAN") == "41d" and os.environ.get("LD_WITNESS69") in ("g1", "g2", "g3"):
         # Status 69, stages G1 / G2: plan 41d plus the controller / gate / inert / null-clause witnesses (the 41d status stays WITNESS-FAIL; the registered label rides in row["void69"]); fs_over > 0 is row["stop69"], never a void.
         import s69_score
         p.extend(s69_score.g_row(row, arm, cli, srv, drv, sha, os.environ.get("LD_SHA"), os.environ.get("LD_SHA_BASE"), os.environ["LD_WITNESS69"]))
