@@ -356,7 +356,7 @@ flowchart TB
 | NACK resend budget that scales with the rate | ⛔ blocked | The NACK budget floor is an absolute 10 resends per 5 ms, which falls short above about 2 000 lost symbols a second; its gauges already show 2.9-12.5 % of gap reports dropped. |
 | Span deadline from the path delay, not the queue | ⛔ blocked | The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick. |
 | Sender deadline and receiver hold disagree | ⚠ open | On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms. |
-| Full sender store, capped SACK report and bounded latency log hold main's c8 in-order delay at seconds | ⚠ open | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. |
+| Main's c8 in-order delay sits at seconds under a pinned sender store | ⚠ open | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -410,7 +410,7 @@ flowchart TB
 | Placement temperature re-derived | ⛔ blocked | The placement law's fixed temperature 0.15 reads two to four times too hot against the spread the network actually shows, on the law's own delay reference. Correct the paper sentence and re-derive the temperature from measured inputs once the in-flight count and the network-library queue are honest. |
 | Placement load term that reads the real queue | ⛔ blocked | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. |
 | Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
-| Placement queues the fast leg because its window input is dishonest | ⚠ open | At c8, placement's water-filling term reads Copa's window, about 10-40 times the pipe, so it does nothing and the temperature alone splits the load; the fast leg queues and the store must hold that queue. |
+| Placement may queue the fast leg at c8 through its window input (diagnosed, unreviewed) | ⚠ open | At c8, placement's water-filling term reads Copa's window, about 10-40 times the pipe, so it does nothing and the temperature alone splits the load; the fast leg queues and the store must hold that queue. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
 | Default BBR sending window collapses | ⚠ open | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
@@ -551,7 +551,7 @@ flowchart TB
 - `meas-progress-baseline`: Cumulative progress benchmark
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
-- `place-defect-spill-queue`: Placement queues the fast leg because its window input is dishonest
+- `place-defect-spill-queue`: Placement may queue the fast leg at c8 through its window input (diagnosed, unreviewed)
 
 **host-cargo**
 

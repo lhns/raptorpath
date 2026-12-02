@@ -91,7 +91,7 @@ gantt
     Merge guard for the ADR-0084 sender side :rec_adr84_guard, 2026-11-21, 2026-12-02
     Receiver hold clamp runs as a constant :rec_defect_shedh_frozen, 2026-11-30, 2026-12-01
     Give-up deadline D defects on main :rec_shed_d_defects, 2026-11-22, 2026-12-02
-    Full sender store, capped SACK report a… :active, rec_defect_full_store_holes, 2026-12-02, 2026-12-02
+    Main's c8 in-order delay sits at second… :active, rec_defect_full_store_holes, 2026-12-02, 2026-12-02
     section rate - rate law
     Gilbert-Elliott loss model :rate_ge_hmm, 2026-03-14, 2026-07-07
     First automatic repair-rate control :rate_fec_rate_v1, 2026-03-18, 2026-03-21

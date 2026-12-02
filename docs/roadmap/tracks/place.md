@@ -35,7 +35,7 @@ flowchart TB
     place_fix_temperature[/"⛔ Placement<br/>temperature re-derived"/]
     place_fix_load_term[/"⛔ Placement load term<br/>that reads the real<br/>queue"/]
     place_vm_below_floor_gauge["○ Per-path below-floor<br/>gauge session"]
-    place_defect_spill_queue>"⚠ Placement queues the<br/>fast leg because its<br/>window input is<br/>dishonest"]
+    place_defect_spill_queue>"⚠ Placement may queue<br/>the fast leg at c8<br/>through its window<br/>input (diagnosed,<br/>unreviewed)"]
     place_early_window_sched ~~~ place_marginal_cost
     place_early_window_sched ~~~ place_frozen_echo
     place_early_window_sched ~~~ place_spare_repair
@@ -136,7 +136,7 @@ flowchart TB
 | `place-fix-temperature` | Placement temperature re-derived | law | no-cargo | blocked | unrated |  |  | model-fix-inflight-count |  |  |  | docs/derivations/law-ledger.yaml row K06 |
 | `place-fix-load-term` | Placement load term that reads the real queue | law | host-cargo | blocked | unrated |  |  | model-fix-inflight-count |  |  |  |  |
 | `place-vm-below-floor-gauge` | Per-path below-floor gauge session | research | vm | next | unrated |  |  |  |  |  |  |  |
-| `place-defect-spill-queue` | Placement queues the fast leg because its window input is dishonest | defect-verdict | vm | next | unrated |  |  | store-fix-holding-time |  |  |  |  |
+| `place-defect-spill-queue` | Placement may queue the fast leg at c8 through its window input (diagnosed, unreviewed) | defect-verdict | vm | next | unrated |  |  | store-fix-holding-time |  |  |  |  |
 
 ### Details per node
 
@@ -168,7 +168,7 @@ flowchart TB
 | `place-fix-temperature` | Placement temperature re-derived |  |  | The placement law's fixed temperature 0.15 reads two to four times too hot against the spread the network actually shows, on the law's own delay reference. Correct the paper sentence and re-derive the temperature from measured inputs once the in-flight count and the network-library queue are honest. | From ledger K06 (2026-12-01). Formula first, in the paper: the Luce/Gumbel identity T = (sqrt 6/pi) sigma_e/ref with ref = min srtt (echo-clocked). Wait for E15 (model-fix-inflight-count) and K11 (the hand-off gate) so the ref is not queue dwell; fix the instrument's witness (receiver dispersion above the sender's) first. ledger: E15, K06, K11 2026-12-01 ledger wave K group (unreviewed): red test T = 0.0374 / 0.0554 at the measured sigma_e/ref 0.048 / 0.071 (shipped 0.15). |  |  |  |  |
 | `place-fix-load-term` | Placement load term that reads the real queue |  |  | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Needs the in-flight fix, Copa's readers and the gate. Red tests burden_is_monotone_in_loss, load_term_reads_the_staged_wait. ledger: K05, K04 |  |  |  |  |
 | `place-vm-below-floor-gauge` | Per-path below-floor gauge session |  |  | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. | Spec in docs/l1-raw/vmb1/slowleg-measure.md. Done when: the per-path below-floor print is read on the c8 cell and the leg attribution of the slow-leg defect is confirmed or refuted. Related defect: place-defect-slow-leg-horizon. |  |  | 5 | Fourth: a diagnostic of an existing defect, after the sessions that gate engine changes. |
-| `place-defect-spill-queue` | Placement queues the fast leg because its window input is dishonest |  |  | At c8, placement's water-filling term reads Copa's window, about 10-40 times the pipe, so it does nothing and the temperature alone splits the load; the fast leg queues and the store must hold that queue. | From docs/derivations/store-coupling.md (stored static maps). Ledger K05 (window input), K06 (T underived). First steps: the registered T sweep (c8 static maps, RWM_PLACE_T 0.075/0.15/0.30, sim screen first; predictions in the doc's section 4), then an honest-window arm (needs a build; shares the honest-rate input E04). |  |  |  |  |
+| `place-defect-spill-queue` | Placement may queue the fast leg at c8 through its window input (diagnosed, unreviewed) |  |  | At c8, placement's water-filling term reads Copa's window, about 10-40 times the pipe, so it does nothing and the temperature alone splits the load; the fast leg queues and the store must hold that queue. | From docs/derivations/store-coupling.md (stored static maps). Ledger K05 (window input), K06 (T underived). First steps: the registered T sweep (c8 static maps, RWM_PLACE_T 0.075/0.15/0.30, sim screen first; predictions in the doc's section 4), then an honest-window arm (needs a build; shares the honest-rate input E04). |  |  |  |  |
 
 ### Folded items per node
 
