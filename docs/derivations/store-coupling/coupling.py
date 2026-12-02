@@ -202,3 +202,17 @@ for T in (0.075, 0.15, 0.30):
     s0 = 0.5 * 0.0204 / (T * math.log(9759 / 1213))
     B = 9759 * s0 + 1213 * 0.0505 + 30
     print(f"  T = {T:5.3f}: A = {A:6.1f}   B = {B:6.1f} (s0 = {1e3 * s0:.1f} ms)")
+print()
+print("(d2) IS NOT MONOTONE IN T (c8, ε = r = 0): X falls to the base law where h_1 = R̂_1/R̂_0, then rises")
+for T in (0.0375, 0.075, 0.15, 0.30, 0.45, 0.60, 0.66, 0.75, 1.0):
+    print(f"  T = {T:6.4f}: cap = {(1 + q) * Fd2(c8, T=T):6.1f}   (base {(1 + q) * F0(c8):.1f})")
+print(f"  minimum at h_1 = 50/16, T = {(50 / 16 - 1) / (2 * math.log(L100 / L20)):.3f}")
+print()
+print("N = 3 SHAPE CHECK: one thin slow leg sets every leg's queue (ε = r = 0, T 0.15, q 0.10)")
+for thin_mbit in (20.0, 5.0, 2.0, 0.5, 0.05):
+    lt = thin_mbit / 20 * L20
+    c3 = dict(lam=[L100, L100, lt], R=[0.016, 0.016, 0.050])
+    h = h_of(c3["lam"])
+    tau = max(R / x for R, x in zip(c3["R"], h))
+    print(f"  legs 100 / 100 / {thin_mbit:5.2f} Mbit/s (λ_3 share {lt / sum(c3['lam']):.4f}): base cap {(1 + q) * F0(c3):6.1f}"
+          f"  (d2) cap {(1 + q) * Fd2(c3):6.1f}  τ = {1e3 * tau:5.1f} ms on both fat legs")
