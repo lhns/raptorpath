@@ -11760,7 +11760,7 @@ nodes:
   title: Harness for the off-Bulk guard
   track: infra
   kind: instrument
-  state: blocked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ''

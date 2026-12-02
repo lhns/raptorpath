@@ -52,7 +52,7 @@ flowchart TB
     infra_gate_mutants_claims["⛔ No claimed-tested<br/>function survives<br/>mutation"]
     infra_gate_sim_truth_matrix["○ Simulator truth<br/>checks, full set"]
     infra_gate_mutants_engine_laws["⛔ Mutation runs on<br/>engine laws"]
-    infra_gate_offbulk_harness["⛔ Harness for the off-<br/>Bulk guard"]
+    infra_gate_offbulk_harness["○ Harness for the off-<br/>Bulk guard"]
     infra_early_platform ~~~ infra_net_seams
     infra_mtu_floor ~~~ infra_cleanup_0927
     infra_consolidation ~~~ infra_fix_program
@@ -145,8 +145,8 @@ flowchart TB
     class infra_restructure waiting
     class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_seat_coverage,infra_scrub_vm_user,infra_gate_sim_truth_slice unrated
     class infra_test_ci_gate,infra_test_static_audits,infra_test_sim_engine,infra_gate_ledger_claims inprog
-    class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed,infra_gate_sim_truth_matrix next
-    class infra_test_pub_narrowing,infra_gate_merge_rule,infra_gate_mutants_claims,infra_gate_mutants_engine_laws,infra_gate_offbulk_harness blocked
+    class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed,infra_gate_sim_truth_matrix,infra_gate_offbulk_harness next
+    class infra_test_pub_narrowing,infra_gate_merge_rule,infra_gate_mutants_claims,infra_gate_mutants_engine_laws blocked
 ```
 <!-- END GENERATED: track-infra -->
 
@@ -198,7 +198,7 @@ flowchart TB
 | `infra-defect-mutants-baseline-unread` | Surviving mutants listed, never read | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
 | `infra-defect-seat-coverage-unread` | Coverage job red nine nights | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
 | `infra-defect-recovery-account-scope` | Recovery account misses in-flight count | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
-| `infra-gate-offbulk-harness` | Harness for the off-Bulk guard | instrument | host-cargo | blocked | unrated |  |  | meas-guard-bulk-blind |  |  |  |  |
+| `infra-gate-offbulk-harness` | Harness for the off-Bulk guard | instrument | host-cargo | next | unrated |  |  | meas-guard-bulk-blind |  |  |  |  |
 
 ### Details per node
 
