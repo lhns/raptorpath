@@ -13,6 +13,10 @@ Checks, each a finding with a stable key:
   claims-test   a test in an enforcement bullet does not exist; a "bounding test" names none
   claims-owed   an "owed" paragraph names no open roadmap node
 
+A test that is owed and not in the tree is cited as "owed (not in the tree): <names>, roadmap <node-id>"
+(names comma-separated, ending at ", roadmap"); it is accepted while the node is open (not done or abandoned),
+and fails as ledger-owed once the node closes or does not exist.
+
 A cited test is a snake_case token of 4+ segments, 3 segments before "::" (a module path), or test_*.
 Fewer segments are too often a variable or field name to tell from a test.
 Failures must be fixed or listed in tools/ci/ledger_claims_burndown.txt, one line each:
@@ -38,6 +42,7 @@ LINE_SLACK = 3
 TEST_TOKEN = re.compile(r"\b(?:test_[a-z0-9_]+|[a-z][a-z0-9]*(?:_[a-z0-9]+){3,}|[a-z][a-z0-9]*(?:_[a-z0-9]+){2}(?=::))\b")
 FILE_REF = re.compile(r"([\w./-]+\.(?:rs|py|mjs|js|html|sh|toml))\b")
 LINE_FN = re.compile(r":(\d+)(?:-\d+)?\s+([A-Za-z_]\w*)")
+OWED_TEST = re.compile(r"owed \(not in the tree\):\s*(.+?),\s*roadmap\s+([a-z][a-z0-9]*(?:-[a-z0-9]+)*)")
 BRANCH_REF = re.compile(r"\bgithub/[\w./-]+")
 
 
@@ -108,13 +113,24 @@ def check_loc(row, tree):
             yield ("warn", f"{rid}:ledger-line:{cur}::{fn}", f"{rid}: loc says {cur}:{line} {fn}, defined at {at}")
 
 
+def owed_tests(text):
+    """{test: node} for the tests a text declares owed and not in the tree."""
+    return {t: m.group(2) for m in OWED_TEST.finditer(str(text)) for t in cited_tests(m.group(1))}
+
+
 def check_ledger(tree):
     rows = yaml.safe_load(tree.read(LEDGER))["rows"]
+    nodes = node_states(tree)
     for row in rows:
         branch = BRANCH_REF.search(str(row["loc"]))
         for field in ("evidence", "gauge", "derivation"):
+            owed = owed_tests(row.get(field, ""))
+            for t, node in owed.items():
+                if nodes.get(node, "done") in ("done", "abandoned"):
+                    yield ("fail", f"{row['id']}:ledger-owed:{t}",
+                           f"{row['id']}: {field} says {t} is owed under {node}, which is not an open roadmap node")
             for t in cited_tests(row.get(field, "")):
-                if not tree.has_test(t):
+                if t not in owed and not tree.has_test(t):
                     yield ("warn" if branch else "fail", f"{row['id']}:ledger-test:{t}",
                            f"{row['id']}: {field} cites {t}, no such test" + (" (row's loc is a branch)" if branch else ""))
         yield from check_loc(row, tree)
