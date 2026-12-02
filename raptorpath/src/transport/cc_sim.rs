@@ -2524,6 +2524,26 @@ fn co_payload_factor() -> f64 {
     })
 }
 
+/// The job fields of a `CO` line, formatted as `co_run` prints them (`d=.. j=.. rate=.. loss=.. v=.. k=.. seed=..`).
+fn co_key(c: &CoJob) -> String {
+    let (v, k) = match c.var {
+        CoVar::Default => ("default", 0.0),
+        CoVar::Textbook => ("textbook", 0.0),
+        CoVar::ConstW(k) => ("const_w", k),
+        CoVar::Rev(n) => (n, 0.0),
+    };
+    format!(
+        "d={} j={} rate={} loss={} v={} k={} seed={}",
+        c.d_us as f64 / 1e3,
+        c.j_us as f64 / 1e3,
+        c.rate_mbit,
+        c.loss as u8,
+        v,
+        k,
+        c.seed
+    )
+}
+
 fn co_run(c: CoJob, secs: u64) -> String {
     let rate = c.rate_mbit as f64 * 125_000.0;
     let f0 = co_payload_factor();
@@ -2733,6 +2753,20 @@ fn c2_round4() {
     }
     // the 1 Gbit/s jobs (about 10x longer) first, then seed-major
     jobs.sort_by_key(|j| (j.rate_mbit != 1000, j.seed));
+    // BBRGP_SKIP=<log>: resume after lost output; drops the jobs whose CO line the log already holds.
+    // Job selection only: no cell, seed, variant, duration or statistic changes.
+    if let Ok(path) = std::env::var("BBRGP_SKIP") {
+        let done: std::collections::HashSet<String> = std::fs::read_to_string(&path)
+            .expect("BBRGP_SKIP")
+            .lines()
+            .filter(|l| l.starts_with("CO d=") && l.contains(" ep="))
+            .map(|l| l.split_whitespace().skip(1).take(7).collect::<Vec<_>>().join(" "))
+            .collect();
+        let n0 = jobs.len();
+        jobs.retain(|c| !done.contains(&co_key(c)));
+        assert_eq!(n0 - jobs.len(), done.len(), "every skipped line must name a registered job");
+        println!("CO skip={} from {path}", done.len());
+    }
     println!("CO jobs={} threads={} payload_factor={:.5}", jobs.len(), env_u64("BBRGP_THREADS", 8), co_payload_factor());
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
