@@ -104,7 +104,7 @@ room = C − F                    D = κ · room / (r·p)                 R4 −
 **Statistic.** Per row, `waits.row_readout` over the source phase (D, `room_rt`, `kappa`, `Csrc`,
 `pin_src`) and the driver's `mean_mbps`. Per arm, the median over its scored rows. A difference or ratio is
 of arm medians in this session. Every clause also prints its per-seed medians and every per-rep value
-(rule 4), and the arm's q95 |x| over half-per-seed splits; a clause whose two per-seed medians fall on
+(rule 4); a clause whose two per-seed medians fall on
 opposite sides of a band edge is printed `EDGE` (reported; the verdict is the pooled median's).
 
 | clause | condition (PASS) |
@@ -180,7 +180,8 @@ bound, which this cell cannot produce below the knee.
 
 - **Per row:** Q = the median of the client's `[QCC]` p0 `qbw=` over lines at t ≥ 5 s, divided by the
   c2 link, 12.5·10⁶ B/s (b̂'s unit is wire bytes, as `store-holding-time/bind.py` reads it); the goodput g
-  (`mean_mbps` / 100); the store pin share; the last `[QCC]` line's `qal=` (stamps / bubbles / rejected).
+  (`mean_mbps` / 100); the store pin share (client `[DIAG]` ticks at t ≥ 2 s with `win=` numerator ≥
+  denominator); the last `[QCC]` line's `qal=` (stamps / bubbles / rejected).
 - **Per arm:** medians over scored rows, with per-seed medians and every per-rep value (rule 4).
 - **The overhead factor** k = Q(512) / g(512): wire bytes per goodput byte, read on the unbound arm, so a
   circular b̂ reads Q(n) ≈ k · g(n).
@@ -214,7 +215,7 @@ A failed row witness (marked VOID) makes the row VOID (§4.1). Every witness and
 |---|---|---|---|
 | W-POOL (VOID) | A | `[GATES]` `RWM_STORE_PATH_POOL` and the pool-per-path line, both ends (`pool_echo56`), equal to the arm's pool (2 048 when unset) | the pool reached the store law on both ends |
 | W-LAW (VOID) | A | `RWM_STORE` unset and `RWM_COPA_FEED=0` on the echo, both ends | the dynamic law with the anchor-sum inputs is the seat (`full-store-holes.md` §1c), not a static override or the Σ cwnd branch |
-| W-STATIC (VOID) | C | `[SUMCAP] eng` absent or 0, and every client `[DIAG]` `win=` denominator after t = 2 s equal to n (§27's witness) | the static store n is the cap |
+| W-STATIC (VOID) | C | `[GATES]` `RWM_STORE=<n>` on both ends; `[SUMCAP] eng` absent or 0; every client `[DIAG]` `win=` denominator after t = 2 s equal to n (§27's witness) | the static store n is the cap |
 | W-CC (VOID) | both | client: "quinn congestion controller: BBR" and no `[QCC]` block on P rows; "burst-robust BBR" and a `[QCC]` block on RP and BRS rows | the controller each arm names ran |
 | W-FWD (VOID) | both | `[FWDENV]`: the arm's `RWM_STORE_PATH_POOL` / `RWM_STORE` / `RWM_QUIC_CC` exactly, nothing else of the three | the arm env reached both endpoints' command lines |
 | W-SHA (VOID) | both | the row's binary sha256 equals the registered binary's | one seat |

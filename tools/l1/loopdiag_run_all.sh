@@ -96,6 +96,12 @@
 # a MISS is ABORT-SUITES (nothing run), a rehearsal included; (3) ONE stage rep60a / rep60b: smoke = 2 rows (60a: c2 W192 C then G; 60b: c1s W64 G 1 GB then W2048 C; no evicting row since status 60 Amendment 2), then 96 (60a) / 40 (60b) slots; LD_REHEARSE=1 on 60a runs the 10 rehearsal
 # rows and the go/no-go (LD_NOGO=<c2,c8,c1s> carries the decisions into 60b's table and the scorer); a slot with a VOID RWM_SLAW / pool / liveness echo, or a floor-pool DNF, is re-run once (plan60.py replace; a wrong binary never is). The budget guard refuses with under
 # 18 360 s (60a: 3.2 h + 36 floor re-runs) / 13 860 s (60b: 2.9 h + 18) to LD_HARD, so the launch sets LD_HARD = launch + 5.2 h (60a) / + 3.9 h (60b) (LD_HARD_MIN_S is a test seam).
+# LD_PLAN=70a (status 70, docs/derivations/reg-c8-store-place.md: tables in plan70.py, readouts and labels in s70_score.py, REPORTED + SCORED by the registration's labels LABEL70A / LABEL70C): ONE session on main's own release
+# binary (one seat, env-only arms), plan 59's single-seat gates (budget guard, /dev/shm pre-flight, the tools tests, one stage) WITHOUT plan 60's RWM_SLAW parts. (1) The binary is built once (the rehearsal) and reused with
+# LD_BIN_PREBUILT; LD_BIN_SHA_EXPECT is RECORDED by the rehearsal and REQUIRED on a launch, checked before any row (ABORT-BIN-SHA: a wrong binary is never replaced). (2) The engine suites are reused ONLY by a reference-manifest HIT
+# (LD_REF_MANIFEST, default tools/l1/ref70-manifest.sha256; a MISS is ABORT-SUITES, nothing run, a rehearsal included). (3) ONE stage rep70a: smoke = 3 rows (RP1536, P1536 at c8-100, BRS64 at c2-100); stage A (c8-100, 36 rows) then
+# stage C (c2-100, 30 rows), a group starting only with rows x 165 s left to LD_HARD (else TRUNCATED-70a: a named sentinel, scored on the rows it has), a VOID row re-run once at the end of its stage. LD_REHEARSE=1 runs the 6 rehearsal rows
+# (plan 70r) as the smoke and stops. Budget guard: 70r 3 600 s, 70a 12 800 s to LD_HARD (LD_HARD_MIN_S is a test seam); launch LD_HARD = rehearsal + 1.25 h, session + 4 h.
 # LD_PLAN=53 (status 53, stale gap reports under lever B): plan 52's envelope without the guard. The suites on CAND's tree first (a REAL failure is ABORT-TESTS and nothing runs; LD_PRIOR_TESTS and
 # LD_REHEARSE are supported), then ONE REPORTED-ONLY stage in $RUN/rep53 (LD_PLAN=53: c8-100 at 600 MB with BASE / CAND / CANDS / BASES / CW0 n = 6, then c1d-400 at 5 GB with BASE 12 / CAND 12 / CANDS 6;
 # 60 rows + an 8-row smoke; snap53_score.py, never a verdict). BASE is pinned by LD_BASE_SHA (required), CAND by LD_CAND_SHA; CANDS / BASES carry RWM_RECOV_SNAPVER=1, CW0 RWM_PLACE_WDIV=0. The smoke
@@ -127,7 +133,7 @@ source ./lib_battery.sh
 declare -F crlf_guard >/dev/null || { echo "ABORT-LIB lib_battery.sh did not load"; exit 3; }
 crlf_guard lib.sh lib_battery.sh loopdiag_run_all.sh loopdiag_battery.sh loopdiag_wait34.sh loopdiag_parse.py anchordiag_parse.py disp36.py test_disp36.py disp40.py test_disp40.py place38_parse.py test_place38_parse.py place41b_score.py bbr48_score.py test_bbr48_parse.py tail52_score.py test_tail52.py snap53_score.py test_snap53.py pool54_score.py test_pool54.py pool56_score.py test_pool56.py pool57_score.py test_pool57.py mbar59_score.py test_mbar59.py plan60.py s60_score.py test_s60.py test_harness60.py plan61.py s61_score.py test_s61.py test_harness61.py plan62.py s62_score.py test_s62.py test_harness62.py ref_manifest.sh ref56-manifest.sha256 place43_parse.py test_place43_parse.py place46_parse.py event_inject.py test_harness46.py test_harness47.py test_guard_v2.py test_topo_netem.sh \ plan51e.py s51e_score.py plan51.py s51_score.py test_s51e.py test_s51.py test_harness51.py plan63.py test_harness63.py \
     test_loopdiag_parse.py test_anchordiag_parse.py stage3_parse.py storelaw_parse.py perf_rwm_c.sh topo.sh topo_dual.sh l1common.py plan64.py rt64_score.py framing64.py s65_score.py test_s65_score.py
-crlf_guard plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py tun67_battery.sh tun_bulk.sh loopdiag_p67.sh loopdiag_p67pre.sh repeat67_run.sh binid67_run.sh lockcheck67.sh
+crlf_guard plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py tun67_battery.sh tun_bulk.sh loopdiag_p67.sh loopdiag_p67pre.sh repeat67_run.sh binid67_run.sh lockcheck67.sh plan70.py s70_score.py test_harness70.py ref70-manifest.sha256
 ROOT="${LD_ROOT:?LD_ROOT}"
 PLAN="${LD_PLAN:-24}"
 # Plan 54 (status 54, the snapshot-order law's guard) IS plan 41d, unchanged, plus three row-level liveness witnesses (pool54_score.guard_witness): from here on PLAN is 41d and
@@ -171,6 +177,7 @@ case "$PLAN" in
   59) P_SMOKE=smoke59; P_SCORE=score59; P_CHECK=check59 ;;         # unused: the stage below picks its own parsers
   60a) P_SMOKE=smoke60; P_SCORE=score60; P_CHECK=check60 ;;        # unused: the stage below calls s60_score.py / plan60.py directly
   60b) P_SMOKE=smoke60; P_SCORE=score60; P_CHECK=check60 ;;        # unused: as 60a
+  70a) P_SMOKE=smoke70; P_SCORE=score70; P_CHECK=check70 ;;        # unused: the stage below calls s70_score.py / plan70.py directly
   65) P_SMOKE=smoke65r; P_SCORE=score65r; P_CHECK=check65r ;;      # unused: the stage below picks them
   67|67g|67x|67pre) P_SMOKE=smoke67; P_SCORE=score67; P_CHECK=check67 ;;      # unused: loopdiag_p67.sh runs its own stages (s67_score.py / plan67.py)
   61a) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: the stage below calls s61_score.py / plan61.py directly
@@ -179,7 +186,7 @@ case "$PLAN" in
   51) P_SMOKE=smoke51; P_SCORE=score51; P_CHECK=check51 ;;         # unused: the stage below calls s51_score.py / plan51.py directly
   63) P_SMOKE=smoke63; P_SCORE=score63; P_CHECK=check63 ;;        # unused: the stage below calls plan63.py directly
   51e) P_SMOKE=smoke51e; P_SCORE=score51e; P_CHECK=check51e ;;     # unused: the stage below calls s51e_score.py / plan51e.py directly
-  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|63|64|65)"; exit 3 ;;
+  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|70a|63|64|65)"; exit 3 ;;
 esac
 # Test seams (test_stubrun.py runs this script end to end against stubs); on the VM none is set and the defaults are the real paths.
 DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOCK_VM:-/tmp/rwm-vm.lock}"; LOCK_RP="${LD_LOCK_RP:-$HOME/rp.lock}"
@@ -188,7 +195,7 @@ DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOC
 REHEARSE="${LD_REHEARSE:-0}"
 [ "$PLAN" = "62r0" ] && REHEARSE=1      # status 62: the rehearsal IS plan 62r0 (its rows are its smoke; no battery follows it); plan 62a has no rehearsal mode
 if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ]; then      # plans 51 / 51e / 63 are rehearsable too (their own rules below)
-  case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67 only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
+  case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|70a) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|70a only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
 fi
 # The guard's clause-set version (status 41d). Plan 41d IS the v2 guard (stage `guard 41d`: c2 / c8 rows at 600 MB, timeout 200, score41d). The session plans 47 and 52 run
 # their guard stage as plan 41c (clause set v1) unless LD_GUARD_SET=v2, which swaps it for plan 41d's stage. Every other plan keeps v1 and refuses the variable.
@@ -230,6 +237,14 @@ P57=0; { [ "$P57A" = 1 ] || [ "$P57B" = 1 ]; } && P57=1
 P59=0; [ "$PLAN" = "59" ] && { P59=1; P46=1; P57=1; }
 # Plans 60a / 60b (status 60) ride plan 59's single-seat gates (budget guard, /dev/shm pre-flight, suites by the reference manifest, tools tests, one stage) with the differences listed in the header.
 P60=0; { [ "$PLAN" = "60a" ] || [ "$PLAN" = "60b" ]; } && { P60=1; P46=1; P57=1; }
+# Plan 70a (status 70) rides plan 59's single-seat gates (P46 + P57) but NOT P60 (main's binary has no RWM_SLAW); its own strict suite rule, sha rule and budget are the P70 lines.
+P70=0; [ "$PLAN" = "70a" ] && { P70=1; P46=1; P57=1; }
+if [ "$P70" = 1 ]; then
+  LD_REF_MANIFEST="${LD_REF_MANIFEST:-$HERE/ref70-manifest.sha256}"
+  [ -s "$LD_REF_MANIFEST" ] || { echo "ABORT-SUITES no reference manifest at $LD_REF_MANIFEST (plan 70a); NOTHING WAS RUN"; exit 3; }
+  [ -z "${LD_PRIOR_TESTS:-}" ] || { echo "ABORT-TESTS plan 70a reuses the engine suites by the reference manifest (LD_REF_MANIFEST), not by LD_PRIOR_TESTS; NOTHING WAS RUN"; exit 3; }
+  [ "${LD_REHEARSE:-0}" = 1 ] || [ -n "${LD_BIN_SHA_EXPECT:-}" ] || { echo "ABORT-BIN-SHA plan 70a needs LD_BIN_SHA_EXPECT (the bin_sha the rehearsal recorded); NOTHING WAS RUN"; exit 3; }
+fi
 # Plans 61a / 61b (status 61, the c3 sweep) ride plan 60's gates (P60: the registered bin_sha, the strict reference-manifest rule, LD_BIN_PREBUILT; P57: budget guard, /dev/shm pre-flight, one stage) with their own tables, scorer and
 # abort classes (ABORT-PILOT, NOGO-CONTROL); the R-sign gate is plan 60b's alone.
 P61=0; { [ "$PLAN" = "61a" ] || [ "$PLAN" = "61b" ]; } && { P61=1; P60=1; P46=1; P57=1; }
@@ -381,6 +396,7 @@ if [ "$P57" = 1 ]; then
   [ "$P61" = 1 ] && { P57_NEED=14220; [ "$PLAN" = "61b" ] && P57_NEED=6000; P57_TAG="$PLAN"; }      # status 61 section 8 (plan61.BUDGET_S): 3.95 h / 1.67 h worst case, floor DNF re-runs included
   [ "$P62" = 1 ] && { P57_NEED=7800; [ "$PLAN" = "62r0" ] && P57_NEED=2400; P57_TAG="$PLAN"; }      # status 62 section 8 (plan62.BUDGET_S): the worst case, strictly under the registered LD_HARD offset (launch + 2.5 h / + 1.0 h)
   [ "$P60" = 1 ] && [ "$P61" != 1 ] && [ "$P62" != 1 ] && { P57_NEED=18360; [ "$PLAN" = "60b" ] && P57_NEED=13860; P57_TAG="$PLAN"; }      # status 60 section 7: 3.2 h (60a) / 2.9 h (60b) PLUS the worst-case floor DNF re-runs (36 / 18 rows x 190 s): 5.1 h / 3.85 h (plan60.BUDGET_S)
+  [ "$P70" = 1 ] && { P57_NEED="$(python3 ./plan70.py budget "$([ "$REHEARSE" = 1 ] && echo 70r || echo 70a)")"; P57_TAG="$PLAN"; }      # plan70.BUDGET_S: 70a = A 40 x 165 + C 32 x 165 + 900 = 12 800 s (LD_HARD = launch + 4 h); the rehearsal 3 600 s (LD_HARD = launch + 1.25 h)
   [ "$P51E" = 1 ] && { P57_NEED=2730; [ "$REHEARSE" = 1 ] && P57_NEED=1500; P57_TAG="51e"; }      # plan51e.BUDGET_S: the battery's worst case (every slot twice + build + smoke + tests); the rehearsal's 25 min
   [ "$P63" = 1 ] && { P57_NEED=5400; [ "$REHEARSE" = 1 ] && P57_NEED=1800; P57_TAG="63"; }      # plan63.BUDGET_S (section 63): two builds + the tools tests + 10 rows of at most 150 s = 1.5 h; the rehearsal ~30 min; LD_HARD = launch + 1.5 h
   [ "$P51" = 1 ] && { P57_NEED=17400; [ "$REHEARSE" = 1 ] && P57_NEED=1200; P57_TAG="51"; }          # plan51.BUDGET_S: 76 rows x 215 s + 16 min = 4 h 50 (s51-design section 7); the rehearsal ~20 min
@@ -511,6 +527,11 @@ if [ "$P60" = 1 ]; then      # status 60: the gauge session's scorer, tables and
     python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
 fi
+if [ "$P70" = 1 ]; then      # status 70: its scorer, tables and wiring (the row parser's and the waits readouts' tests ride the general list)
+  for t in test_place38_parse.py test_pool56.py test_harness70.py; do
+    python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
+  done
+fi
 if [ "$P61" = 1 ]; then      # status 61: the c3 sweep's scorer, tables and wiring
   for t in test_s61.py test_harness61.py; do
     python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
@@ -585,6 +606,11 @@ if [ "$P60" = 1 ] && [ -n "${LD_BIN_PREBUILT:-}" ]; then
   [ -x "$LD_BIN_PREBUILT" ] || fail_all "ABORT-BUILD LD_BIN_PREBUILT=$LD_BIN_PREBUILT is not an executable file"
   mkdir -p "$TARGET/release" && cp "$LD_BIN_PREBUILT" "$TARGET/release/raptorpath" || fail_all "ABORT-BUILD prebuilt copy"
   era "LD-ALL binary prebuilt from $LD_BIN_PREBUILT (no build)"
+elif [ "$P70" = 1 ] && [ -n "${LD_BIN_PREBUILT:-}" ]; then
+  # Plan 70a: the launch installs the rehearsal's build (LD_BIN_PREBUILT; its sha is checked against LD_BIN_SHA_EXPECT below, before any row): no build.
+  [ -x "$LD_BIN_PREBUILT" ] || fail_all "ABORT-BUILD LD_BIN_PREBUILT=$LD_BIN_PREBUILT is not an executable file"
+  mkdir -p "$TARGET/release" && cp "$LD_BIN_PREBUILT" "$TARGET/release/raptorpath" || fail_all "ABORT-BUILD prebuilt copy"
+  era "LD-ALL binary prebuilt from $LD_BIN_PREBUILT (no build)"
 elif [ "$W64" = 1 ] && [ -n "${LD_BIN_PREBUILT_CAND:-}" ]; then
   # Plan 64: the launch installs the rehearsal's CAND build (its sha is checked against LD_BIN_SHA_CAND below, before any row): no build, the TARGET dir stays absent.
   [ -x "$LD_BIN_PREBUILT_CAND" ] || fail_all "ABORT-BUILD LD_BIN_PREBUILT_CAND=$LD_BIN_PREBUILT_CAND is not an executable file"
@@ -611,6 +637,14 @@ if [ "$P60" = 1 ] && [ "$SHA" != "$LD_BIN_SHA_EXPECT" ]; then
   fail_all "ABORT-BIN-SHA plan $PLAN: built $SHA != registered $LD_BIN_SHA_EXPECT; NOTHING WAS RUN"
 fi
 [ "$P60" != 1 ] || era "LD-ALL bin_sha equals the registered value $LD_BIN_SHA_EXPECT"
+# Plan 70a: a wrong binary aborts (never replaced); the rehearsal RECORDS the sha (BINSHA.txt) for the launch's LD_BIN_SHA_EXPECT.
+if [ "$P70" = 1 ]; then
+  if [ -n "${LD_BIN_SHA_EXPECT:-}" ] && [ "$SHA" != "$LD_BIN_SHA_EXPECT" ]; then
+    fail_all "ABORT-BIN-SHA plan 70a: built $SHA != registered $LD_BIN_SHA_EXPECT; NOTHING WAS RUN"
+  fi
+  if [ -n "${LD_BIN_SHA_EXPECT:-}" ]; then era "LD-ALL bin_sha equals the registered value $LD_BIN_SHA_EXPECT"
+  else era "LD-ALL plan 70a bin_sha RECORDED (rehearsal): $SHA -- register it as LD_BIN_SHA_EXPECT for the launch"; fi
+fi
 # Plan 64: a prebuilt binary REQUIRES its pin; a pin, when given, must equal the installed binary (built or prebuilt), before any row. The rehearsal sets no pin: it records both shas (BINSHA.txt) for the amendment.
 if [ "$W64" = 1 ]; then
   { [ -z "${LD_BIN_PREBUILT_CAND:-}" ] || [ -n "${LD_BIN_SHA_CAND:-}" ]; } || fail_all "ABORT-BUILD plan 64: LD_BIN_PREBUILT_CAND needs LD_BIN_SHA_CAND (the amendment's pin); NOTHING WAS RUN"
@@ -940,6 +974,7 @@ suites_stage56() {
   else
     era "LD-ALL suite-reuse MISS: raptorpath/src + raptorpath/tests differ from the reference manifest ($(diff "$SD/REF-MANIFEST.sha256" "$SD/ENGINE-MANIFEST.now" | grep -c '^[<>]') manifest lines): $([ "$REHEARSE" = 1 ] && echo "a rehearsal runs no engine suites, the real run would" || echo "running") the full suites as plan 54 did"
     # Plans 60a / 60b (section 7 and 9 item 1): the suites ran in 60-pre on the pinned tree; a MISS means this is not that tree, so the launch STOPS before any row (a rehearsal included).
+    [ "$P70" != 1 ] || fail_all "ABORT-SUITES plan 70a suite-reuse MISS: this tree is not the tree of the reference manifest $REF_MANIFEST; NOTHING WAS RUN"
     [ "$P60" != 1 ] || fail_all "ABORT-SUITES plan $PLAN suite-reuse MISS: this tree is not the pinned tree of the reference manifest $REF_MANIFEST; NOTHING WAS RUN"
     [ "$P51E" != 1 ] || fail_all "ABORT-SUITES plan $PLAN suite-reuse MISS: this tree is not E-pre's tree (reference manifest $REF_MANIFEST); NOTHING WAS RUN"
     ENGINE_SUITES=1
@@ -1012,6 +1047,7 @@ if [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "4
       57b) smk=smoke57b; scr=score57b; chk=check57b ;;
       59) smk=smoke59; scr=score59; chk=check59 ;;
       60a|60b) smk=smoke60; scr=score60; chk=check60 ;;
+      70a) smk=smoke70; scr=score70; chk=check70 ;;
       61a|61b) smk=smoke61; scr=score61; chk=check61 ;;
       62r0|62a) smk=smoke62; scr=score62; chk=check62 ;;
       63) smk=smoke63; scr=score63; chk=check63 ;;
@@ -1024,6 +1060,7 @@ if [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "4
     era "LD-ALL stage $name (plan $splan) smoke; $(prec_samples | cut -d" " -f2-) io=$(grep '^full' "$PROCFS"/pressure/io)"
     sudo -n env "${SENV[@]}" LD_TAG=smoke LD_SMOKE=1 bash ./loopdiag_battery.sh
     local sbrc=$? P60SMOKE="$splan"
+    local P70SMOKE=70a; [ "$P70" = 1 ] && [ "$REHEARSE" = 1 ] && P70SMOKE=70r      # the rehearsal: the 6 registered rows
     [ "$P60" = 1 ] && [ "$REHEARSE" = 1 ] && [ "$splan" = "60a" ] && P60SMOKE=60r      # the rehearsal: the 10 rows and the go/no-go
     [ "$P60" = 1 ] && [ "$REHEARSE" = 1 ] && [ "$splan" = "60b" ] && P60SMOKE=60br      # 60b's rehearsal: its smoke (no evicting row since status 60 Amendment 2)
     local P61SMOKE="$splan"; [ "$P61" = 1 ] && [ "$REHEARSE" = 1 ] && P61SMOKE=61r      # the rehearsal: the 6 rows R1-R6, the go/no-go and PILOT61
@@ -1032,7 +1069,7 @@ if [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "4
     if [ "$P63" = 1 ]; then python3 ./plan63.py smoke "$P51SMOKE" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1
     elif [ "$P51E" = 1 ]; then python3 ./s51e_score.py smoke51e "$P51SMOKE" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1
     elif [ "$P51" = 1 ]; then python3 ./s51_score.py smoke51 "$P51SMOKE" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1
-    elif [ "$P61" = 1 ]; then python3 ./s61_score.py smoke61 "$P61SMOKE" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; elif [ "$P62" = 1 ]; then python3 ./s62_score.py smoke62 "$splan" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; elif [ "$P60" = 1 ]; then python3 ./s60_score.py smoke60 "$P60SMOKE" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; else python3 ./loopdiag_parse.py "$smk" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; fi
+    elif [ "$P61" = 1 ]; then python3 ./s61_score.py smoke61 "$P61SMOKE" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; elif [ "$P62" = 1 ]; then python3 ./s62_score.py smoke62 "$splan" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; elif [ "$P70" = 1 ]; then python3 ./s70_score.py smoke70 "$P70SMOKE" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; elif [ "$P60" = 1 ]; then python3 ./s60_score.py smoke60 "$P60SMOKE" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; else python3 ./loopdiag_parse.py "$smk" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; fi
     local smrc=$?
     if [ "$sbrc" != "0" ] || [ "$smrc" != "0" ]; then
       cat "$dir/smoke-check.txt" 2>/dev/null
@@ -1076,6 +1113,7 @@ if [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "4
     elif [ "$P51" = 1 ]; then python3 ./s51_score.py score51 "$dir/ld.log" > "$dir/score.txt" 2>&1
     elif [ "$P61" = 1 ]; then python3 ./s61_score.py score61 "$splan" "$dir/ld.log" > "$dir/score.txt" 2>&1
     elif [ "$P62" = 1 ]; then python3 ./s62_score.py score62 "$splan" "$dir/ld.log" > "$dir/score.txt" 2>&1
+    elif [ "$P70" = 1 ]; then python3 ./s70_score.py score70 "$splan" "$dir/ld.log" > "$dir/score.txt" 2>&1
     elif [ "$P60" = 1 ]; then python3 ./s60_score.py score60 "$splan" "$dir/ld.log" > "$dir/score.txt" 2>&1
     else python3 ./loopdiag_parse.py "$scr" "$dir/ld.log" > "$dir/score.txt" 2>&1; fi
     if [ "$P63" = 1 ]; then [ "$brc" = "0" ] && python3 ./plan63.py check "$splan" "$dir/ld.log" && ok=1
@@ -1083,6 +1121,7 @@ if [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "4
     elif [ "$P51" = 1 ]; then [ "$brc" = "0" ] && python3 ./plan51.py check "$splan" "$dir/ld.log" && ok=1
     elif [ "$P61" = 1 ]; then [ "$brc" = "0" ] && python3 ./plan61.py check "$splan" "$dir/ld.log" && ok=1
     elif [ "$P62" = 1 ]; then [ "$brc" = "0" ] && python3 ./plan62.py check "$splan" "$dir/ld.log" && ok=1
+    elif [ "$P70" = 1 ]; then [ "$brc" = "0" ] && python3 ./plan70.py check "$splan" "$dir/ld.log" && ok=1
     elif [ "$P60" = 1 ]; then [ "$brc" = "0" ] && python3 ./plan60.py check "$splan" "$dir/ld.log" && ok=1
     else [ "$brc" = "0" ] && python3 ./loopdiag_parse.py "$chk" "$dir/ld.log" && ok=1; fi
     if [ "$splan" = "41c" ] || [ "$splan" = "48" ] || [ "$splan" = "41d" ]; then
@@ -1171,7 +1210,7 @@ if [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "4
   if [ "$P57" = 1 ]; then
     # Status 57a / 57b: no guard, one seat; ONE reported-only stage in its own ledger dir (smoke with the rehearsal criteria -> the slots -> score -> slot check).
     ROK=0
-    case "$PLAN" in 57a) stage rep57a 57a; rrc=$? ;; 59) stage rep59 59; rrc=$? ;; 60a) stage rep60a 60a; rrc=$? ;; 60b) stage rep60b 60b; rrc=$? ;; 61a) stage rep61a 61a; rrc=$? ;; 61b) stage rep61b 61b; rrc=$? ;; 62r0) stage rep62r0 62r0; rrc=$? ;; 62a) stage rep62a 62a; rrc=$? ;; 51) stage rep51 51; rrc=$? ;; 63) stage rep63 63; rrc=$? ;; 51e) stage rep51e 51e; rrc=$? ;; *) stage rep57b 57b; rrc=$? ;; esac
+    case "$PLAN" in 57a) stage rep57a 57a; rrc=$? ;; 59) stage rep59 59; rrc=$? ;; 60a) stage rep60a 60a; rrc=$? ;; 60b) stage rep60b 60b; rrc=$? ;; 70a) stage rep70a 70a; rrc=$? ;; 61a) stage rep61a 61a; rrc=$? ;; 61b) stage rep61b 61b; rrc=$? ;; 62r0) stage rep62r0 62r0; rrc=$? ;; 62a) stage rep62a 62a; rrc=$? ;; 51) stage rep51 51; rrc=$? ;; 63) stage rep63 63; rrc=$? ;; 51e) stage rep51e 51e; rrc=$? ;; *) stage rep57b 57b; rrc=$? ;; esac
     if [ "$rrc" = "2" ]; then persist; echo "LD-ALL-REHEARSAL-DONE"; exit 0; fi
     [ "$rrc" = "0" ] && ROK=1
     { echo "STATUS $PLAN (REPORTED ONLY): suites/TESTS.txt, rep$PLAN/score.txt"; grep -a '^VERDICT' "$RUN/rep$PLAN/score.txt"; } > "$RUN/score.txt"

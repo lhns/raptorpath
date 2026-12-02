@@ -480,6 +480,85 @@ def gen60(cli, srv, drv, nbytes, fam, hint):
     return cli, srv, drv
 
 
+# ── plan 70a (plan70.py): stage A (c8-100: P<pool> / RP<pool>) and stage C (c2-100: BRS<n>) on main's own binary. The rows carry what the plan-70 readouts and witnesses read: the [GATES] echo (pool,
+# RWM_STORE, RWM_COPA_FEED=0, RWM_DIAG=1), the controller echo on both ends, a [QCC] block (qbw / qal) on RWM_QUIC_CC=bbr_rs rows, scw= and a stepping rtp on every leg, [SUMCAP], [SACKI], a full [SUCC] line,
+# and the driver's `[FWDENV] <TENV>` line (built from the env the stub driver received, as perf_rwm_c.sh builds TENV). STUB_BAD70 names a defect for the FIRST scored slot (invocation 3 after the 3 smoke rows):
+# fwdenv (the [FWDENV] line is missing), poolecho (the pool echo is 2048), legdrop (np_act=1 on 30 ticks), dnf (a DNF). The smoke / rehearsal rows and the replacement are right. ──
+def gates70(lines, pool, store, copa="0"):
+    out = []
+    for ln in lines:
+        if "[GATES]" in ln:
+            ln = re.sub(r"\sRWM_(STORE_PATH_POOL|STORE|COPA_FEED|DIAG)=\S+", "", ln) + f" RWM_STORE_PATH_POOL={pool} RWM_STORE={store} RWM_COPA_FEED={copa} RWM_DIAG=1"
+        out.append(ln)
+    return out
+
+
+def qcc70(k, nleg, qbw, qal):
+    t = 0.25 * k
+    return f"[QCC] t={t:.2f}s" + "".join(f" p{i}:qm=B qrt_us=16000 qsr_us=17000 qbw={int(qbw)} qmin_us=15900 qal={qal[0]}/{qal[1]}/{qal[2]}" for i in range(nleg))
+
+
+def gen70(cli, srv, drv, nbytes, fam, hint):
+    rs = os.environ.get("RWM_QUIC_CC") == "bbr_rs"
+    c2 = fam == "c2"
+    nleg = 1 if c2 else 2
+    pool = int(os.environ.get("RWM_STORE_PATH_POOL") or 2048)
+    store = os.environ.get("RWM_STORE") or "unset"
+    n_store = int(store) if store != "unset" else None
+    bad = set(x for x in os.environ.get("STUB_BAD70", "").split(",") if x)
+    marker = os.path.join(TMP, "bad70-count")
+    seen = len(open(marker).read()) if os.path.exists(marker) else 0
+    open(marker, "a").write("x")
+    hit = seen == int(os.environ.get("STUB_BAD70_AT") or 3)
+    echo_pool = (1536 if pool != 1536 else 1024) if (hit and "poolecho" in bad) else pool
+    cap = n_store if n_store else nleg * pool
+    num = cap if (n_store and n_store < 512) else int(0.85 * cap)
+    rl = run_lines(fam, rs, n=220)
+    k = 0
+    q = min(1.05, 1.05 * n_store / 152.6) if n_store else 1.0
+    for i, ln in enumerate(rl):
+        if ln.startswith("[DIAG]"):
+            k += 1
+            t = 0.25 * k
+            ln = ln.replace("win=838/838", f"win={num}/{cap}")
+            ln = re.sub(r"rtp2ms rtp_us", lambda m: f"rtp{20 if t < 5 else 35}ms wpl_us=5 scw={10000 if k % 3 == 0 else 700} rtp_us", ln)
+            if hit and "legdrop" in bad and k > 40 and not c2:
+                ln = ln.replace("np_act=2", "np_act=1")
+            rl[i] = ln + extras53(k, n_src=200)
+        elif ln.startswith("[QCC]"):
+            rl[i] = None
+    rl = [ln for ln in rl if ln is not None]
+    if rs:
+        out = []
+        k = 0
+        for ln in rl:
+            out.append(ln)
+            if ln.startswith("[DIAG]"):
+                k += 1
+                if k % 4 == 0:
+                    out.append(qcc70(k, nleg, q * 12.5e6, (10 * k, 3 * k, k)))
+        rl = out
+    sack = [f"[SACKI] reports={100 * j} ranges={300 * j + j}" for j in range(1, 6)]
+    summ = 54.0 if not c2 else 60.0 * 1.05 / max(q, 0.05) * 0.5
+    mbps = int(nbytes) * 8 / summ / 1e6
+    info = [] if c2 else [POOL_INFO.format(n=echo_pool)]
+    ccl = BRS if rs else STOCK
+    tail = ["[SUMCAP] on=1 eng=775/775 chg=775/775 chg_frac=1.0000 pin=0.9000 floor=0.0000 cap=2699.5 ask=2699.2"] if not c2 else []
+    cli = gates70([ln for ln in cli if "[SUMCAP]" not in ln], echo_pool, store) + [ccl] + info + rl + sack + tail + hold54(True)[:nleg]
+    srv = (gates70([ln for ln in srv if not ln.startswith(("[SUCC]", "[C8CONV-R]", "[RANK]")) and STOCK_ECHO not in ln and BRS_ECHO not in ln], echo_pool, store) + [ccl] + info + [RX52]
+           + ["[SUCC] gen=0 det=190 res=190 orig_n=100 orig_mean_us=2000 rep_n=5 rep_mean_us=3000 sp_p50_us=4000 xp_p50_us=5000 xp_p90_us=9000 rtx_n=5 final=1"] + rank54(0))
+    env = ([f"RWM_QUIC_CC={os.environ['RWM_QUIC_CC']}"] if os.environ.get("RWM_QUIC_CC") else []) + ([f"RWM_STORE_PATH_POOL={os.environ['RWM_STORE_PATH_POOL']}"] if os.environ.get("RWM_STORE_PATH_POOL") else []) \
+        + ([f"RWM_STORE={os.environ['RWM_STORE']}"] if os.environ.get("RWM_STORE") else []) + ["RWM_DIAG=1"]
+    drv = [ln for ln in drv if '"summary"' not in ln] + ([] if (hit and "fwdenv" in bad) else ["[FWDENV] " + " ".join(env)]) + [summary54(summ, int(nbytes))]
+    cli = [ln for ln in cli if '"summary"' not in ln and '"run":' not in ln] + ['{"bytes":%s,"hint":"bulk","mbps":%.3f,"proto":"rp-native","run":1,"seconds":%s}' % (nbytes, mbps, summ), summary54(summ, int(nbytes))]
+    if hit and "dnf" in bad:
+        dnf = '{"bytes":%s,"dnf":true,"hint":"bulk","proto":"rp-native","run":1}' % nbytes
+        tl = '{"bytes":%s,"dnf":1,"hint":"bulk","proto":"rp-native","runs":1,"summary":true}' % nbytes
+        cli = [ln for ln in cli if '"summary"' not in ln and '"run":' not in ln] + [dnf, tl]
+        drv = [ln for ln in drv if '"summary"' not in ln] + [tl]
+    return cli, srv, drv
+
+
 # ── plan 64 (plan64.py): F2's merge guard. Stage G rows (LD_PLAN=41d with LD_WITNESS64=1) are plan 41d's rows plus what an F2 CAND build prints (`[SYMSZ] local=1200 decoder=1200` on both ends, `undeliv=0` on every [CTLD]
 # line); BASE (main) prints neither. Stage R rows (LD_PLAN=64, Realtime c2-100 at rho = 1) carry the Realtime echo, `window_reliable: true` on both ends and 12 s of [DIAG] ticks. STUB_BAD64 names the defect the stub injects
 # into the FIRST matching scored row (LD_TAG=ld; a marker file counts invocations; the smoke and the replacement runs are right unless the kind says otherwise):
@@ -1170,6 +1249,8 @@ def main(argv):
             drv = [ln for ln in drv if '"summary"' not in ln] + [tail]
     elif plan in ("60a", "60b", "61a", "61b", "62r0", "62a"):
         cli, srv, drv = gen60(cli, srv, drv, nbytes, fam, _hint)
+    elif plan == "70a":
+        cli, srv, drv = gen70(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("64", "65"):
         cli, srv, drv = gen64r(cli, srv, drv, fam, nbytes, base, cand)
     elif plan == "51e":
