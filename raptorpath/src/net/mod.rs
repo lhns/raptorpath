@@ -2044,6 +2044,8 @@ async fn run_window_sender(
     // only (threading Q2).
     // The hand-off gate (paper §6.8): inert unless `RWM_HOFF_GATE`.
     let mut hg = hoff_gate::HandoffGate::new(pol.hoff_gate_on);
+    // The gate's `[HOFF]` window gauges ride `RWM_DIAG`, like the line that prints them.
+    hg.set_gauges(pol.diag_on);
     macro_rules! sctx {
         () => {
             SenderCtx {

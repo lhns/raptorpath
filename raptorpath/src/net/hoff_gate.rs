@@ -367,6 +367,9 @@ pub(crate) struct GateRow {
 #[derive(Default)]
 pub(crate) struct HandoffGate {
     on: bool,
+    /// The `[HOFF]` window gauges run (`RWM_DIAG`). Off, the turn sites read the
+    /// decision's inputs only and keep no window state; no decision changes.
+    gauges: bool,
     paths: HashMap<u32, PathGate>,
     /// Active paths of the last turn (the scheduler-wide spare's domain).
     active: Vec<u32>,
@@ -388,7 +391,12 @@ pub(crate) struct HandoffGate {
 
 impl HandoffGate {
     pub(crate) fn new(on: bool) -> Self {
-        Self { on, ..Self::default() }
+        Self { on, gauges: true, ..Self::default() }
+    }
+
+    /// Switch the `[HOFF]` window gauges (default on; the sender passes `RWM_DIAG`).
+    pub(crate) fn set_gauges(&mut self, on: bool) {
+        self.gauges = on;
     }
 
     pub(crate) fn on(&self) -> bool {
@@ -467,26 +475,29 @@ impl HandoffGate {
         self.active.clear();
         self.active.extend(ins.iter().map(|(id, _)| *id));
         let mut any_open = ins.is_empty();
+        let gauges = self.gauges;
         for (id, i) in ins {
             let beta = self.beta(*id, i);
-            let l_s = self.terms(*id).l_s();
+            let l_s = if gauges { self.terms(*id).l_s() } else { 0.0 };
             let open = admits(i.backlog(), beta);
             let p = self.paths.entry(*id).or_default();
             p.grant = Some(grant_of(open, beta));
-            p.note_window(now_us, i, beta, l_s);
             p.turns += 1;
             p.closed_turns += (!open) as u64;
-            p.last_beta = beta;
-            if let Some(be) = beta {
-                if p.beta_s.len() < MAX_SAMPLES {
-                    p.beta_s.push(be);
+            if gauges {
+                p.note_window(now_us, i, beta, l_s);
+                p.last_beta = beta;
+                if let Some(be) = beta {
+                    if p.beta_s.len() < MAX_SAMPLES {
+                        p.beta_s.push(be);
+                    }
                 }
-            }
-            p.pend_max = p.pend_max.max(i.pending());
-            p.note_kinds(i.kinds);
-            p.kinds_turn = i.kinds;
-            if open {
-                p.kinds_open = Some(i.kinds);
+                p.pend_max = p.pend_max.max(i.pending());
+                p.note_kinds(i.kinds);
+                p.kinds_turn = i.kinds;
+                if open {
+                    p.kinds_open = Some(i.kinds);
+                }
             }
             if !open && waiting && !store_paused {
                 p.refused = true;
@@ -617,7 +628,7 @@ impl HandoffGate {
 
     /// A first send was placed on `path`.
     pub(crate) fn note_first_send(&mut self, path: u32) {
-        let cut = self.spare_all() <= 0.0;
+        let cut = self.gauges && self.spare_all() <= 0.0;
         let p = self.paths.entry(path).or_default();
         p.sends += 1;
         p.cut_sends += cut as u64;
@@ -753,7 +764,7 @@ impl HandoffGate {
     ) -> bool {
         self.sync_views(sched, transport);
         self.feed_owner(now_us);
-        let ins = self.read_all();
+        let ins = if self.gauges { self.read_all() } else { self.read_decisions() };
         let paused = self.begin_turn(now_us, waiting, store_paused, &ins);
         self.buf = ins;
         paused
@@ -762,6 +773,9 @@ impl HandoffGate {
     /// Loop end, live: see [`Self::end_turn`]. Takes each owner's gap.
     pub(crate) fn end_turn_live(&mut self) {
         use std::sync::atomic::Ordering::Relaxed;
+        if !self.gauges {
+            return; // every end-of-turn field is a gauge
+        }
         let mut ins = self.read_all();
         for ((_, i), (_, v)) in ins.iter_mut().zip(&self.views) {
             i.own_gap_us = v.hoff.own_gap_max_us.swap(0, Relaxed);

@@ -274,6 +274,9 @@ pub struct QuicTransport {
     /// The driver-routing probe (`RWM_RTOBS`, or a test): wrap each path's
     /// congestion controller to record which thread quinn's driver polls on.
     route_probe: bool,
+    /// The probe also counts the driver-thread witness (false when it is
+    /// installed for the hand-off gate's window read alone).
+    route_obs: bool,
     /// The lock-wait gauge's clock reads (`RWM_RTOBS`).
     gauge: bool,
     /// The local source-symbol size, announced in every path's handshake (v10).
@@ -301,7 +304,10 @@ impl QuicTransport {
         symbol_size: u16,
     ) -> anyhow::Result<Self> {
         let g = crate::gates::get();
-        Self::new_probed(bind_addrs, is_server, pin_cert_path, g.rtobs || g.diag || g.hoff_gate, symbol_size).await
+        // The gate alone installs the probe for its window read (`qwin`); the
+        // driver-thread witness counts only under the instruments.
+        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, g.rtobs || g.diag || g.hoff_gate, g.rtobs || g.diag, symbol_size)
+            .await
     }
 
     /// [`Self::new`] with an explicit routing-probe switch (a test arms it
@@ -311,6 +317,19 @@ impl QuicTransport {
         is_server: bool,
         pin_cert_path: Option<&Path>,
         route_probe: bool,
+        symbol_size: u16,
+    ) -> anyhow::Result<Self> {
+        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, route_probe, route_probe, symbol_size).await
+    }
+
+    /// [`Self::new_probed`] with the driver-thread witness switched apart from
+    /// the probe itself (`route_obs` implies nothing unless `route_probe`).
+    async fn new_with_probe(
+        bind_addrs: &[SocketAddr],
+        is_server: bool,
+        pin_cert_path: Option<&Path>,
+        route_probe: bool,
+        route_obs: bool,
         symbol_size: u16,
     ) -> anyhow::Result<Self> {
         let pinned_cert_hash = pin_cert_path
@@ -347,6 +366,7 @@ impl QuicTransport {
             rcvbuf_grants: DashMap::new(),
             rt: tokio::runtime::Handle::current(),
             route_probe,
+            route_obs,
             gauge: crate::gates::get().rtobs,
             symbol_size,
             peer_symbol_size: std::sync::atomic::AtomicU16::new(0),
@@ -371,7 +391,7 @@ impl QuicTransport {
         );
         if self.route_probe {
             cc = cc.map(|inner| {
-                Arc::new(io_owner::RouteProbeFactory { inner, view: view.clone() })
+                Arc::new(io_owner::RouteProbeFactory { inner, view: view.clone(), route_obs: self.route_obs })
                     as Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>
             });
         }

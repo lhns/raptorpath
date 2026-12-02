@@ -173,20 +173,41 @@ pub struct DatagramQueueAudit {
     pub space: AtomicU64,
 }
 
-/// The `[HOFF]` gauge's raw inputs on one path view (reported only).
+/// The `[HOFF]` gauge's raw inputs and the hand-off gate's law inputs on one
+/// path view.
 ///
-/// `staged`/`staged_bytes`: datagrams (and bytes) the producers handed to this
-/// path's owner, counted in [`TxBatch::stage`] only when `on`
-/// (`RWM_DIAG` or `RWM_HOFF_GATE` at construction), so B_i = `staged` − quinn's
-/// `tx` − `dropped` includes this turn's unflushed batch and the owner's channel. `qinfl`, `end_acks`, `app_limited_acks`: quinn's
-/// bytes in flight and the `app_limited` flag at each `on_end_acks`, published
-/// by the [`RouteProbe`] wrapper (never `congestion_state()`, which clones the
-/// controller).
+/// Two switches, fixed at construction. `on` (`RWM_DIAG` or `RWM_HOFF_GATE`)
+/// counts what the gate's law reads: `staged`/`staged_bytes` (counted in
+/// [`TxBatch::stage`], so B_i = `staged` − quinn's `tx` − `dropped` includes this
+/// turn's unflushed batch and the owner's channel), `qwin`, `handed`, `dropped`,
+/// `quinn_discards`, and the owner's `work` and `timer_wait` histograms (ℓ̂_o, τ̂_o).
+/// `gauge` (`RWM_DIAG` only) counts what only the `[HOFF]` line reads: the
+/// kinds, quinn's flight counters (`qsent`/`qacked`/`qlost`/`qinfl`, published by
+/// the [`RouteProbe`] wrapper, never `congestion_state()`, which clones the
+/// controller), the ack counts, the owner's timer-wake counts and drain gap.
+///
+/// **Layout.** The fields are grouped by the thread that writes them (the
+/// producer, quinn's driver through the probe, the owner), with a [`LinePad`]
+/// between groups, so a producer's per-datagram `staged` add never shares a
+/// cache line with the driver's per-packet `qsent` or the owner's `handed`.
+/// The layout moves no value and no decision.
 #[derive(Default)]
+#[repr(C)]
 pub struct HoffCounters {
+    _p0: LinePad,
+    /// Read-only after construction.
     pub on: bool,
+    pub gauge: bool,
+    _p1: LinePad,
+    // ── written by the producers (`TxBatch::stage`) ──
     pub staged: AtomicU64,
     pub staged_bytes: AtomicU64,
+    /// Datagrams staged by kind, counted in [`TxBatch::stage`] when `gauge`
+    /// (index = [`SendKind`] as usize): the `[HOFF]` witness for what the gate
+    /// admits (first sends) and what it exempts (resends, repair, control).
+    pub staged_kind: [AtomicU64; 4],
+    _p2: LinePad,
+    // ── written by quinn's driver (the `RouteProbe`) ──
     pub qinfl: AtomicU64,
     /// Cumulative bytes sent / acked / lost as the probe sees them (`on_sent`, `on_ack`,
     /// `on_congestion_event`): the live flight F = sent - acked - lost and the ack clock.
@@ -197,12 +218,10 @@ pub struct HoffCounters {
     pub end_acks: AtomicU64,
     pub app_limited_acks: AtomicU64,
     /// The inner controller's `window()` at the last `on_end_acks` (for
-    /// `bbr_rs`, min(cwnd, w_rec)).
+    /// `bbr_rs`, min(cwnd, w_rec)). A law input (R_i).
     pub qwin: AtomicU64,
-    /// The owner's work per data-drain poll, ns (log-spaced histogram).
-    pub work: WorkHist,
-    /// The owner's realized wait on its republish timer, ns (hand-off gate).
-    pub timer_wait: WorkHist,
+    _p3: LinePad,
+    // ── written by the owner ──
     /// Republish-timer wakes (the `owner_timer_wakes` gauge).
     pub timer_wakes: AtomicU64,
     /// Timer wakes that published nothing (`owner_timer_idle`, reported only).
@@ -216,14 +235,22 @@ pub struct HoffCounters {
     /// when its send buffer is full, oversize after an MTU shrink): netted out
     /// of B_i, found by the owner when quinn's queue reads empty.
     pub quinn_discards: AtomicU64,
-    /// Datagrams staged by kind, counted in [`TxBatch::stage`] when `on`
-    /// (index = [`SendKind`] as usize): the `[HOFF]` witness for what the gate
-    /// admits (first sends) and what it exempts (resends, repair, control).
-    pub staged_kind: [AtomicU64; 4],
+    /// The owner's work per data-drain poll, ns (log-spaced histogram).
+    pub work: WorkHist,
+    /// The owner's realized wait on its republish timer, ns (hand-off gate).
+    pub timer_wait: WorkHist,
+    _p4: LinePad,
     /// The owner's longest interval between data drains, µs since the producer
-    /// last took it (`swap(0)`); read through `crate::clock`.
+    /// last took it (`swap(0)`); read through `crate::clock`. Written by both
+    /// (gauge only), so on a line of its own.
     pub own_gap_max_us: AtomicU64,
+    _p5: LinePad,
 }
+
+/// 128 bytes of padding: one cache line pair (adjacent-line prefetch on x86).
+#[derive(Default)]
+#[repr(C)]
+struct LinePad([u64; 16]);
 
 /// What a staged datagram is, for the `[HOFF]` witness counters (reported
 /// only; nothing decides on it).
@@ -277,8 +304,21 @@ impl WorkHist {
 }
 
 impl HoffCounters {
-    pub fn new(on: bool) -> Self {
-        Self { on, ..Self::default() }
+    /// `on`: the law inputs count (the gate or `RWM_DIAG`); `gauge`: the
+    /// `[HOFF]`-only counters count too (`RWM_DIAG`). `gauge` implies `on`.
+    pub fn new(on: bool, gauge: bool) -> Self {
+        Self { on: on || gauge, gauge, ..Self::default() }
+    }
+
+    /// One staged datagram of `bytes` and kind `kind` (see [`TxBatch::stage`]).
+    pub(crate) fn count_stage(&self, kind: SendKind, bytes: usize) {
+        if self.on {
+            self.staged.fetch_add(1, Relaxed);
+            self.staged_bytes.fetch_add(bytes as u64, Relaxed);
+            if self.gauge {
+                self.staged_kind[kind as usize].fetch_add(1, Relaxed);
+            }
+        }
     }
 }
 
@@ -444,7 +484,7 @@ impl PathView {
             qcc_reads: AtomicU64::new(0),
             qcc_ns_sum: AtomicU64::new(0),
             audit: DatagramQueueAudit::default(),
-            hoff: HoffCounters::new(crate::gates::get().diag || crate::gates::get().hoff_gate),
+            hoff: HoffCounters::new(crate::gates::get().hoff_gate, crate::gates::get().diag),
             app_read: AtomicU64::new(0),
             readers_started: AtomicBool::new(false),
             ctr: OwnerCounters::default(),
@@ -582,6 +622,10 @@ pub fn live_views() -> Vec<Arc<PathView>> {
 pub(crate) struct RouteProbeFactory {
     pub inner: Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>,
     pub view: Arc<PathView>,
+    /// Count the driver-thread witness (`drv_on`/`drv_off`): `RWM_RTOBS`,
+    /// `RWM_DIAG` or a test. False when the probe is installed for the gate's
+    /// window read alone.
+    pub route_obs: bool,
 }
 
 impl quinn::congestion::ControllerFactory for RouteProbeFactory {
@@ -593,6 +637,7 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
         Box::new(RouteProbe {
             inner: self.inner.clone().build(now, current_mtu),
             view: self.view.clone(),
+            route_obs: self.route_obs,
         })
     }
 }
@@ -600,18 +645,21 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
 struct RouteProbe {
     inner: Box<dyn quinn::congestion::Controller>,
     view: Arc<PathView>,
+    route_obs: bool,
 }
 
 impl quinn::congestion::Controller for RouteProbe {
     fn on_sent(&mut self, now: Instant, bytes: u64, last_packet_number: u64) {
         let h = &self.view.hoff;
-        if h.on {
+        if h.gauge {
             h.qsent.fetch_add(bytes, Relaxed);
         }
-        if self.view.owner_thread.load(Relaxed) == thread_token() {
-            self.view.drv_on.fetch_add(1, Relaxed);
-        } else {
-            self.view.drv_off.fetch_add(1, Relaxed);
+        if self.route_obs {
+            if self.view.owner_thread.load(Relaxed) == thread_token() {
+                self.view.drv_on.fetch_add(1, Relaxed);
+            } else {
+                self.view.drv_off.fetch_add(1, Relaxed);
+            }
         }
         self.inner.on_sent(now, bytes, last_packet_number)
     }
@@ -625,7 +673,7 @@ impl quinn::congestion::Controller for RouteProbe {
         rtt: &quinn_proto::RttEstimator,
     ) {
         let h = &self.view.hoff;
-        if h.on {
+        if h.gauge {
             h.qacked.fetch_add(bytes, Relaxed);
         }
         self.inner.on_ack(now, sent, bytes, app_limited, rtt)
@@ -640,8 +688,10 @@ impl quinn::congestion::Controller for RouteProbe {
     ) {
         let h = &self.view.hoff;
         if h.on {
-            h.qinfl.store(in_flight, Relaxed);
             h.qwin.store(self.inner.window(), Relaxed);
+        }
+        if h.gauge {
+            h.qinfl.store(in_flight, Relaxed);
             h.end_acks.fetch_add(1, Relaxed);
             if app_limited {
                 h.app_limited_acks.fetch_add(1, Relaxed);
@@ -659,7 +709,7 @@ impl quinn::congestion::Controller for RouteProbe {
         lost_bytes: u64,
     ) {
         let h = &self.view.hoff;
-        if h.on {
+        if h.gauge {
             h.qlost.fetch_add(lost_bytes, Relaxed);
         }
         self.inner
@@ -679,7 +729,7 @@ impl quinn::congestion::Controller for RouteProbe {
     }
 
     fn clone_box(&self) -> Box<dyn quinn::congestion::Controller> {
-        Box::new(RouteProbe { inner: self.inner.clone_box(), view: self.view.clone() })
+        Box::new(RouteProbe { inner: self.inner.clone_box(), view: self.view.clone(), route_obs: self.route_obs })
     }
 
     fn initial_window(&self) -> u64 {
@@ -1272,7 +1322,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                 }
                 ctr.drains.fetch_add(1, Relaxed);
                 t_work = view.hoff.on.then(crate::clock::now);
-                if let Some(t) = t_work {
+                if let (Some(t), true) = (t_work, view.hoff.gauge) {
                     // `[HOFF]` own_gap_max: the longest interval between drains.
                     view.hoff.own_gap_max_us.fetch_max(own_gap_us(last_drain, t), Relaxed);
                     last_drain = Some(t);
@@ -1455,7 +1505,9 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                 if republish.is_some_and(|(_, dl)| tokio::time::Instant::now() >= dl) {
                     // The hand-off gate's republish timer (paper §6.8) fired: publish below.
                     let (t0, _) = republish.take().expect("checked");
-                    view.hoff.timer_wakes.fetch_add(1, Relaxed);
+                    if view.hoff.gauge {
+                        view.hoff.timer_wakes.fetch_add(1, Relaxed);
+                    }
                     timer_fired = true;
                     view.hoff.timer_wait.record(t0.clock_elapsed().as_nanos() as u64);
                 }
@@ -1487,7 +1539,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
         // what a fresh one would, up to quinn-internal packets.
         let now = crate::clock::now();
         let full = dirty && now.duration_since(last_full) >= VIEW_REFRESH;
-        if crate::net::hoff_gate::timer_wake_idle(timer_fired, full) {
+        if view.hoff.gauge && crate::net::hoff_gate::timer_wake_idle(timer_fired, full) {
             view.hoff.timer_idle.fetch_add(1, Relaxed);
         }
         timer_fired = false;
@@ -1741,16 +1793,11 @@ impl TxBatch {
         }
         // `[HOFF]` / the hand-off gate: B_i counts a datagram from its staging, so
         // it includes this turn's unflushed batch.
-        let h = &s.io.view.hoff;
-        if h.on {
-            let kind = match lane {
-                Lane::Ctrl => SendKind::Ctrl,
-                Lane::Data => std::mem::take(&mut self.next_kind),
-            };
-            h.staged.fetch_add(1, Relaxed);
-            h.staged_bytes.fetch_add(b.len() as u64, Relaxed);
-            h.staged_kind[kind as usize].fetch_add(1, Relaxed);
-        }
+        let kind = match lane {
+            Lane::Ctrl => SendKind::Ctrl,
+            Lane::Data => std::mem::take(&mut self.next_kind),
+        };
+        s.io.view.hoff.count_stage(kind, b.len());
         match lane {
             Lane::Data => s.data.push(b),
             Lane::Ctrl => s.ctrl.push(b),

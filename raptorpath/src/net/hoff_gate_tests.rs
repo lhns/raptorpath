@@ -1094,8 +1094,8 @@ fn per_decision_sites_use_the_lean_read_and_the_turn_sites_the_full_one() {
     let g = flat(include_str!("hoff_gate.rs"));
     assert!(g.contains("fncheck_live(&mutself,waiting:bool)->bool{letins=self.read_decisions();"));
     assert!(g.contains("fnopen_live(&mutself)->Vec<u32>{letins=self.read_decisions();"));
-    assert!(g.contains("letins=self.read_all();letparked=self.begin_turn(") || g.contains("letins=self.read_all();letpaused=self.begin_turn("));
-    assert!(g.contains("letmutins=self.read_all();for((_,i),(_,v))inins.iter_mut()"), "end_turn_live keeps the full read");
+    assert!(g.contains("letins=ifself.gauges{self.read_all()}else{self.read_decisions()};letpaused=self.begin_turn("), "the turn top reads in full only for the gauges");
+    assert!(g.contains("letmutins=self.read_all();for((_,i),(_,v))inins.iter_mut()"), "end_turn_live keeps the full read under the gauges");
 }
 
 /// Host ns per read, for the record (run with `--ignored --nocapture`); asserts nothing.
@@ -1154,4 +1154,114 @@ fn the_owner_counts_idle_timer_wakes_through_the_rule() {
     let o = flat(include_str!("../transport/io_owner.rs"));
     assert!(o.contains("timer_wake_idle(timer_fired,full)"));
     assert!(o.contains("timer_idle.fetch_add(1,Relaxed)"));
+}
+
+// ── gate-cpu (a): the gauges ride RWM_DIAG, the law inputs ride the gate ────
+
+/// With the gate on and `RWM_DIAG` off the view counts what the law reads
+/// (staged, staged bytes) and not the `[HOFF]`-only kinds; `RWM_DIAG` counts both;
+/// neither switch counts nothing.
+#[test]
+fn hoff_counters_count_the_law_with_the_gate_and_the_gauges_with_diag_only() {
+    use crate::transport::io_owner::HoffCounters;
+    use std::sync::atomic::Ordering::Relaxed;
+    let gate_only = HoffCounters::new(true, false);
+    gate_only.count_stage(SendKind::First, 1233);
+    assert_eq!((gate_only.staged.load(Relaxed), gate_only.staged_bytes.load(Relaxed)), (1, 1233));
+    assert_eq!(gate_only.staged_kind[0].load(Relaxed), 0, "a gauge-only counter counted with RWM_DIAG off");
+    let diag = HoffCounters::new(false, true);
+    assert!(diag.on && diag.gauge, "RWM_DIAG implies the law counters");
+    diag.count_stage(SendKind::Resend, 500);
+    assert_eq!((diag.staged.load(Relaxed), diag.staged_kind[1].load(Relaxed)), (1, 1));
+    let off = HoffCounters::new(false, false);
+    off.count_stage(SendKind::First, 1233);
+    assert_eq!((off.staged.load(Relaxed), off.staged_kind[0].load(Relaxed)), (0, 0));
+}
+
+/// The writer groups never share a 128-byte block: the producer's staged count, the
+/// driver's flight counters and the owner's hand count sit on separate lines.
+#[test]
+fn hoff_counters_writer_groups_sit_on_separate_lines() {
+    use crate::transport::io_owner::HoffCounters;
+    let h = HoffCounters::new(true, true);
+    let base = &h as *const _ as usize;
+    let off = |p: *const std::sync::atomic::AtomicU64| p as usize - base;
+    let producer = [off(&h.staged), off(&h.staged_bytes), off(&h.staged_kind[3])];
+    let driver = [off(&h.qinfl), off(&h.qsent), off(&h.qacked), off(&h.qwin)];
+    let owner = [off(&h.timer_wakes), off(&h.handed), off(&h.quinn_discards)];
+    let far = |a: &[usize], b: &[usize]| a.iter().all(|x| b.iter().all(|y| x.abs_diff(*y) >= 128));
+    assert!(far(&producer, &driver) && far(&producer, &owner) && far(&driver, &owner), "{producer:?} {driver:?} {owner:?}");
+    let flags = &h.on as *const bool as usize - base;
+    assert!(producer.iter().chain(&driver).chain(&owner).all(|x| x.abs_diff(flags) >= 128), "the read-only flags share a line with a writer");
+}
+
+/// What `HoffGauge::read_decision` loads of a full reading (the decision's inputs).
+fn lean_of(i: &PathIn) -> PathIn {
+    PathIn {
+        staged: i.staged,
+        staged_bytes: i.staged_bytes,
+        tx: i.tx,
+        cwnd: i.cwnd,
+        qwin: i.qwin,
+        srtt_us: i.srtt_us,
+        dropped: i.dropped,
+        quinn_discards: i.quinn_discards,
+        ..PathIn::default()
+    }
+}
+
+/// Gauges off, the gate takes the same decisions as with them on (open/closed, the
+/// grants placement spends, the latched spare), over a two-leg run that closes,
+/// refuses, ends on a full store and reopens; and it keeps no window state.
+#[test]
+fn gate_decisions_are_identical_with_the_gauges_off() {
+    let mut on = lg();
+    let mut off = lg();
+    off.set_gauges(false);
+    for k in 1..=200u64 {
+        let b0 = (k * 7) % 70; // leg 0 β ≈ 53.8: open below, closed above
+        let b1 = (k * 3) % 20; // leg 1 β ≈ 12.3
+        let ins = [(0u32, pin(b0, 280_000, 22_000)), (1u32, pin(b1, 60_000, 22_000))];
+        let lean = ins.map(|(id, i)| (id, lean_of(&i)));
+        let (waiting, store) = (k % 5 != 0, k % 11 == 0);
+        assert_eq!(on.begin_turn(1000 * k, waiting, store, &ins), off.begin_turn(1000 * k, waiting, store, &lean), "turn {k}");
+        assert_eq!(on.check(waiting, &ins), off.check(waiting, &lean), "turn {k}");
+        assert_eq!(on.granted(), off.granted(), "turn {k}");
+        if let Some(&p) = on.granted().first() {
+            on.stage_first_send(p);
+            off.stage_first_send(p);
+        }
+        for id in [0u32, 1] {
+            assert_eq!(on.spare_of(id), off.spare_of(id), "turn {k} path {id}");
+        }
+        assert_eq!(on.spare_all(), off.spare_all(), "turn {k}");
+        on.end_turn(&ins);
+    }
+    let r = off.take_row(0).unwrap();
+    assert!(r.beta_max.is_none() && r.b_max == 0 && r.beta_q.is_none() && r.pend_max == 0, "{r:?}");
+    assert!(on.take_row(0).unwrap().beta_max.is_some());
+}
+
+/// The turn sites read the decision's inputs only, and skip the end-of-turn gauge read,
+/// when the gauges are off; the sender switches them with `RWM_DIAG`; the owner's and
+/// the probe's gauge-only writes ride `gauge`, the law's ride `on`.
+#[test]
+fn gauge_only_work_is_wired_behind_diag() {
+    let g = flat(include_str!("hoff_gate.rs"));
+    assert!(g.contains("letins=ifself.gauges{self.read_all()}else{self.read_decisions()};letpaused=self.begin_turn("));
+    assert!(g.contains("if!self.gauges{return;//everyend-of-turnfieldisagauge}letmutins=self.read_all();"));
+    assert!(g.contains("letcut=self.gauges&&self.spare_all()<=0.0;"));
+    let m = flat(include_str!("mod.rs"));
+    assert!(m.contains("hg.set_gauges(pol.diag_on);"));
+    let o = flat(include_str!("../transport/io_owner.rs"));
+    for w in ["ifh.gauge{h.qsent.fetch_add(", "ifh.gauge{h.qacked.fetch_add(", "ifh.gauge{h.qlost.fetch_add(", "ifh.on{h.qwin.store(self.inner.window(),Relaxed);}ifh.gauge{h.qinfl.store("] {
+        assert!(o.contains(w), "{w}");
+    }
+    assert!(o.contains("ifview.hoff.gauge{view.hoff.timer_wakes.fetch_add(1,Relaxed);}"));
+    assert!(o.contains("ifview.hoff.gauge&&crate::net::hoff_gate::timer_wake_idle(timer_fired,full)"));
+    assert!(o.contains("iflet(Some(t),true)=(t_work,view.hoff.gauge){"));
+    assert!(o.contains("ifself.route_obs{ifself.view.owner_thread.load(Relaxed)==thread_token()"));
+    assert!(o.contains("hoff:HoffCounters::new(crate::gates::get().hoff_gate,crate::gates::get().diag)"));
+    let q = flat(include_str!("../transport/quic.rs"));
+    assert!(q.contains("g.rtobs||g.diag||g.hoff_gate,g.rtobs||g.diag,symbol_size"), "the gate alone does not count the driver witness");
 }
