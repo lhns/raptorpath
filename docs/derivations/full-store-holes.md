@@ -189,3 +189,172 @@ pin = store-pinned share, G = goodput. Ratios are of arm medians against B's (4 
   and read against the seeds that do pin, and the miss is reported.
 - Each arm's executes witness: `[FSEAM] sack_cap=` / `gap_cap=` echo the seam values, gaps/rep
   shows the gap cap acting (G arms > 20), and `win=.../C` shows the static cap (C arms).
+
+### 3d. Results (run after the registration commit `85037e62`)
+
+37 rows plus the 3 baseline rows, all at the registered seeds. Rows:
+`full-store-holes/sim-rows.tgz` (per row the c/s/drv files in the VM layout and the `[FSEAM]`
+line); readout: `full-store-holes/fs_read.out` (`fs_read.py`: every row and the arm medians).
+The seam was later reworked so that the release binary is byte-identical to main's (§5). The
+reworked seam is the same function in test builds, so the rows stand.
+
+Arm medians (4 seeds; D and sp in s, G in Mbit/s):
+
+| arm | C | room C − F | D | sp | pin | gaps/rep | gap_capped | p | G | D/B | sp/B | G/B |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B | 1 443 (dynamic) | 454 | 1.30 | 2.16 | 1.00 | 20 | 0.997 | 0.043 | 90 | 1 | 1 | 1 |
+| I | 1 443 | 454 | 1.30 | 2.16 | 1.00 | 20 | 0.997 | 0.043 | 90 | 1.00 | 1.00 | 1.00 |
+| S128 | 1 532 | 471 | 1.32 | 2.23 | 1.00 | 20 | 0.993 | 0.044 | 91 | 1.01 | 1.03 | 1.01 |
+| S256 | 1 553 | 513 | 1.55 | 2.88 | 1.00 | 20 | 0.993 | 0.045 | 90 | 1.19 | 1.33 | 1.00 |
+| G64 | 1 844 | 666 | 1.17 | 1.84 | 1.00 | 63 | 0.956 | 0.058 | 92 | 0.89 | 0.85 | 1.02 |
+| G256S256 | 1 825 | 573 | 1.11 | 1.38 | 1.00 | 168 | 0.209 | 0.068 | 91 | 0.85 | 0.64 | 1.01 |
+| C700 | 700 | ≈ 0 | 0.16 | 0.10 | 1.00 | 18 | 0.715 | 0.029 | 108 | 0.12 | 0.05 | 1.19 |
+| C1400 | 1 400 | 84 | 0.56 | 0.36 | 1.00 | 20 | 0.995 | 0.037 | 108 | 0.43 | 0.17 | 1.20 |
+| C2800 | 2 800 | 1 376 | 3.28 | 3.02 | 1.00 | 20 | 0.998 | 0.042 | 104 | 2.52 | 1.39 | 1.15 |
+| C2800G | 2 800 | 977 | 1.19 | 0.79 | 1.00 | 206 | 0.233 | 0.118 | 107 | 0.91 | 0.36 | 1.19 |
+
+### 3e. Scorecard against §3b
+
+| arm | clause | measured | |
+|---|---|---|---|
+| B s23 | pin ≥ 0.9, sack_atcap ≥ 0.9, gap_capped ≥ 0.95 | 1.00, 0.98, 0.99 | PASS |
+| B s23 | D 0.8–1.8 s | 1.99 s | MISS |
+| I | identical to B row by row | identical on every column and every `[FSEAM]` count | PASS |
+| S128 | gaps/rep 20; D/B and sp/B in 0.85–1.15 | 20; 1.01, 1.03 | PASS |
+| S128 | (not predicted) | seed 11 did not finish: at t ≈ 47 s one leg left the active set (`np_act=1`), the cap fell to 1 × pool = 2 048 and the row crawled to the 120 s limit | UNEXPLAINED |
+| S256 | D/B and sp/B in 0.85–1.15 | 1.19, 1.33 (seed 42: F > C, G 70) | MISS |
+| G64 | gaps/rep > 40 | 63 | PASS (executes) |
+| G64 | sp/B ≤ 0.6, D/B ≤ 0.6 | 0.85, 0.89 | **FAIL** |
+| G256S256 | D < 0.4 s, sp < 0.5 s, pin < 0.5 | 1.11 s, 1.38 s, 1.00 | **FAIL** |
+| C700 | G/B ≤ 0.85 | 1.19 | **FAIL** (goodput rose) |
+| C700 | D < 0.6 s | 0.16 s | PASS |
+| C1400 | D/B 0.75–1.3, pin ≥ 0.9 | 0.43, 1.00 | **FAIL** on D |
+| C2800 | pin ≥ 0.8; κ within ±0.15 of B's | 1.00; 1.164 against 1.149 | PASS |
+| C2800 | D 3.5–6.5 s (D/B 3–5), sp/B ≥ 2 | 3.05–3.31 s (2.52), 1.39 | MISS (low) |
+| C2800 | G/B 0.9–1.05 | 1.15 | MISS (high) |
+| C2800G | pin < 0.5, D < 0.5 s | 1.00, 1.19 s | **FAIL** |
+
+### 3f. Reading
+
+- **The SACK range cap is not the lever** (measured). At 128 and 256 ranges the repair loop
+  still gets 20 gaps per report (`[FSEAM]`), and D stays within the seed spread (S128 1.01;
+  S256 1.19, carried by one row). This is §1a's reading: the 20-gap cap binds first.
+- **The gap cap is a secondary lever** (measured).
+  - Three times the gaps (G64) cuts D by 11 % and sp by 15 %.
+  - The whole report (G256S256) cuts sp by 36 % but D by only 15 %.
+  - The store stays pinned in both.
+  - Wider visibility raises the wire loss: p goes from 0.043 to 0.058 (G64), 0.068 (G256S256)
+    and 0.118 (C2800G). Inferred: the extra gaps are mostly cross-path seqs still in flight on
+    the slow leg, their resends add load, and the drop-tail queues drop more. The resend split
+    was not read.
+- **The store cap sets D** (measured).
+  - All static arms pin, and D rises with the room: C 700 / 1 400 / 2 800 gives room ≈ 0 / 84 /
+    1 376 and D 0.16 / 0.56 / 3.28 s.
+  - The slope between the two arms with room, (3.28 − 0.56) s / (1 376 − 84) = 2.1 ms per
+    datagram of room, matches 1/(r·p) = 1/(11 578 · 0.042) = 2.0 ms (C2800's source rate and loss). Holes fill the room the
+    cap leaves, and κ is unchanged (C2800 1.16, B 1.15).
+  - At room ≈ 0 the law stops applying (κ 3–4): D is then the round trip plus the hole's own
+    repair.
+- **Direction** (by §3c).
+  - The registered "visibility causes" branch fails: neither gap arm leaves the regime, and
+    C2800G stays pinned.
+  - The "free room draws holes in" branch fits. An exogenous change of C moves D in proportion
+    to the room it leaves, while the gap arms are within or near ±15 % of B on D (sp at G256S256
+    is outside, at −36 %).
+  - So causation runs from the store cap to the hole backlog: the source fills whatever the cap
+    admits, and every lost seq in that span waits for the frontier.
+  - The gap window only changes how fast the frontier clears the holes it can see. It matters
+    most at large room: C2800G cuts D by 64 % against C2800.
+- **What the registration missed, and why** (inferred).
+  - Every B-relative C prediction assumed that B's dynamic cap behaves like a static cap at its
+    mean. It does not.
+  - B's cap swings 624–4 096: the law follows quinn's cwnd, whose probes reach the 4 096
+    ceiling. Outstanding sits above the cap on 13–21 % of ticks, and the source emits nothing on
+    11–20 % of ticks (seeds 42, 7).
+  - A static cap at B's mean (C1400) halves D and raises goodput by 20 %. Even C2800 beats B on
+    goodput (+15 %).
+  - So in the sim, B's delay is set by the store's high-water episodes, not by its mean cap, and
+    part of the c8 goodput loss is the dynamic law's own swing.
+- **VM transfer** (inferred).
+  - The VM's cap is the 4 096 ceiling on most ticks (C mean 3 645), not a swinging law. The VM
+    therefore sits where the sim's static arms sit, at a larger room (1 340).
+  - The sim's slope predicts that the VM's D falls about linearly with C − F. §4 registers that.
+
+## 4. Draft: the registered VM store-cap run (for a later batch; not run)
+
+**Purpose.** Settle on the VM what the sim showed:
+- D is set by the store's room, D ≈ κ·(C − F)/(r·p), with κ fixed;
+- a smaller cap costs no goodput down to about F.
+
+This is a diagnosis stage, not an engine-merge guard. It is Bulk only, so no fix may cite it as
+its guard (`meas-guard-bulk-blind`).
+
+**Cell.** c8-100 Bulk, 600 MB, seeds 42 and 7, `RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1`.
+Binary: current main. No engine change is needed, since both knobs exist.
+
+**Arms.** One session, interleaved; n = 6 per arm (3 reps × 2 seeds). B and R4 run at every
+cap, so the node's R4 − B excess is read at each value.
+
+| arm | env | C (expected `win=` cap) |
+|---|---|---|
+| B | shipped | the 4 096 ceiling (mean ≈ 3 650) |
+| B-S2048 | `RWM_STORE=2048` | 2 048, static |
+| B-S1024 | `RWM_STORE=1024` | 1 024, static |
+| B-P1024 | `RWM_STORE_PATH_POOL=1024` | the law under a 2 048 ceiling |
+| R4, R4-S2048, R4-S1024 | the same with `RWM_QUIC_CC=bbr_rs` | as above |
+
+There is no ×2 arm:
+- the shipped ceiling is N · pool = 4 096 at c8, and a larger static store is untested on the VM
+  (memory, and the 150 s row timeout at a predicted D near 10 s);
+- the sim's C2800 already shows D growing with the room.
+
+**Predictions** (from §3f's slope and the stored B: F ≈ 2 360, r·p ≈ 400/s, κ 1.15):
+
+| arm | store pinned | D (in-order delay mean) | goodput / B | other |
+|---|---|---|---|---|
+| B | ≥ 0.7 | 3.7–4.9 s (as G3) | 1 | SACK at cap ≥ 0.95 |
+| B-S2048 | ≥ 0.9 | **0.2–1.5 s**: C < F, so F must shrink (the queues drain), and the room is what is left | ≥ 0.98 | E0 and E1 fall; SACK at cap below B's |
+| B-S1024 | ≥ 0.9 | **≤ 0.6 s** | ≥ 0.95 | leg queues at most half of B's |
+| B-P1024 | ≥ 0.7 | between B-S2048 and B: 0.5–2.5 s | ≥ 0.98 | the cap swings below 2 048; outstanding over the cap on some ticks |
+| R4 at each C | as B | R4/B falls toward 1 with C: ≤ 1.2 at 2 048 and at 1 024 | R4/B ≥ 0.99 at 1 024 | the room step R4 − B shrinks with C |
+
+**Witnesses, on every row.**
+- `win=` cap at the arm's value (static arms exactly; otherwise the row is VOID);
+- store-pinned share; `[SACKI]` at-cap share;
+- κ = D / (room/(r·p)) on rows with room > 300;
+- per-leg E_x and B_x;
+- `[TRUTH]` loss: a cap arm that moves p by more than 0.5 points is read with its own p, not
+  against B's.
+
+**Falsifiers.** Any of these:
+- a static-cap row whose D is not below B's lowest row;
+- κ differing from B's by more than 0.2 on rows with room > 300;
+- goodput below 0.95 × B at 2 048 (the cap would then be throttling the source, not freeing the
+  regime);
+- R4/B above 1.3 at 1 024 (the excess would then not be room).
+
+**Cost.** 7 arms × 6 rows × about 60 s ≈ 45 min of VM time plus bring-up. It can ride any batch
+whose stages include c8-100.
+
+## 5. Notes and limits
+
+- **Release binary.** The seams sit under `#[cfg(feature = "test-seams")]` and are folded onto
+  existing lines (a macro on `sack.rs`'s `use` line, one prefix on `control_msg.rs`'s first
+  statement), so no line moves.
+  - A release build of this branch and one of github/main `b495c225`, both at `/src` in
+    `rust:1-slim-bookworm`, give the same sha256 for the binary, `.text` and `.rodata`
+    (binary `803667165f5c…`).
+  - The first version of the seam captured a local in a closure and changed `.text`. That
+    version ran the rows (its test-build behaviour is the same); it was pushed in `85037e62` and replaced in the next commit.
+- **The sim is not the VM.**
+  - Its cap is the swinging law, not the ceiling.
+  - Its loss is a two-state chain at the VM's mean run length, not netem's GE over GSO skbs.
+  - It adds 1.7 points of drop-tail loss on leg 0.
+  - One process, 1 ms steps, no reordering within a leg.
+- **The side channel** (S128, S256, G256S256, C2800G) costs no reverse-path bytes. A real wire
+  with more than 64 ranges would need two datagrams or a different encoding.
+- **Open.**
+  - The S128 seed-11 row is not explained: one leg left the active set at t ≈ 47 s and the
+    transfer did not finish in 120 s. It is one row and no other seam arm reproduced it.
+  - The resend split behind the G arms' higher loss was not read.
+  - `[LAT]`'s pending bound (the node's third clamp) was not touched.
