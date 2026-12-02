@@ -138,8 +138,8 @@ print("(d2) AT c8: SENSITIVITY to the choices fixed in §1.4 (each column one ch
 var = [
     ("main: T 0.15, eps=r=0, link λ, top R̂, coupling inside (1+q)", (1 + q) * Fd2(c8)),
     ("coupling outside (1+q): (1+q)·S + (X − S)", (1 + q) * base + (Fd2(c8) - base)),
-    ("ε, r = loss_rate() EWMA, LATE mean at G320 (0.0016 / 0.0081)", (1 + q) * Fd2(c8, eps=[0.0016, 0.0081], r=[0.0016 / 0.9984, 0.0081 / 0.9919])),
-    ("ε, r = plc at the knee (0.0247 / 0.0462), w_bw(Bulk) = 1", (1 + q) * Fd2(c8, eps=[0.0247, 0.0462], r=[0.0247 / 0.9753, 0.0462 / 0.9538])),
+    ("ε, r = loss_rate() EWMA, LATE mean at G320 (0.0015 / 0.0080, queueterm.out)", (1 + q) * Fd2(c8, eps=[0.0015, 0.0080], r=[0.0015 / 0.9985, 0.0080 / 0.9920])),
+    ("ε, r = plc, LATE mean at G320 (0.0249 / 0.0491), w_bw(Bulk) = 1", (1 + q) * Fd2(c8, eps=[0.0249, 0.0491], r=[0.0249 / 0.9751, 0.0491 / 0.9509])),
     ("λ = the map's delivered capacity (9 760, 1 600 /s)", (1 + q) * Fd2(c8, lam=[9760.0, 1600.0])),
     ("R̂_1 = leg 1's loaded wire loop at the flat (58.5 ms)", (1 + q) * Fd2(c8, R=[0.016, 0.0585])),
     ("R̂ = the floor-arm wire RTT (12.7 / 42.5 ms)", (1 + q) * Fd2(c8, R=[0.0127, 0.0425])),
@@ -176,8 +176,8 @@ for x in (-0.02, -0.001, 0.0, 0.001, 0.02):
     print(f"  x = {x:+.3f}: X = {Fd2(c):9.4f}")
 print()
 
-print("δ: cap at c8 through the presets with ±2 % nudges (ε, r = plc at the knee; q(δ) and w_bw(δ) both read δ)")
-eps = [0.0247, 0.0462]
+print("δ: cap at c8 through the presets with ±2 % nudges (ε, r = plc LATE mean at G320; q(δ) and w_bw(δ) both read δ)")
+eps = [0.0249, 0.0491]
 rr = [e / (1 - e) for e in eps]
 prev = None
 for name, d in (("Realtime", DELTA_RT), ("Auto", DELTA_AUTO), ("Bulk", DELTA_BULK)):
@@ -187,7 +187,7 @@ for name, d in (("Realtime", DELTA_RT), ("Auto", DELTA_AUTO), ("Bulk", DELTA_BUL
         vals.append((1 + q_of(dd)) * Fd2(c8, eps=eps, r=rr, wbw=wbw_of(dd)))
     print(f"  {name:8s} δ×0.98 / ×1 / ×1.02: {vals[0]:8.3f} {vals[1]:8.3f} {vals[2]:8.3f}  "
           f"max step {100 * max(abs(vals[0] - vals[1]), abs(vals[2] - vals[1])) / vals[1]:.3f} %  q={q_of(d):.4f} w_bw={wbw_of(d):.2f}")
-print("  sign check, the fast leg lossier (ε 0.0462 / 0.0247): cap at Realtime / Auto / Bulk =",
+print("  sign check, the fast leg lossier (ε 0.0491 / 0.0249): cap at Realtime / Auto / Bulk =",
       " / ".join(f"{(1 + q_of(d)) * Fd2(c8, eps=eps[::-1], r=rr[::-1], wbw=wbw_of(d)):.2f}" for d in (DELTA_RT, DELTA_AUTO, DELTA_BULK)))
 print("  ε = r = 0 (as placement's EWMA reads at the knee, legs.out): cap at Realtime / Auto / Bulk =",
       " / ".join(f"{(1 + q_of(d)) * Fd2(c8):.2f}" for d in (DELTA_RT, DELTA_AUTO, DELTA_BULK)))

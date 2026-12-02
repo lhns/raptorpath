@@ -8,11 +8,17 @@ Base: github/main `b748a3a1`. Docs and host Python only: no cargo, no VM, no eng
 **The c8 excess is placement's spill queue, not a store mechanism.**
 - The placement softmax (`place.rs` `place_costs`, T = 0.15) divides each leg's delay cost by the fast leg's own SRTT. The slow leg is therefore fed only once the fast leg carries a standing queue.
 - The store has to fund that queue. Read from the rows at c8's 0.95 point, the fast leg's loop is 26 ms against its 16 ms top.
-- From the logged inputs, the placement law predicts the measured slow-leg share at every stored arm below the knee: 0.001 → 0.13 over W 32 → 512, within ×0.7–1.35 (§2.2).
+- From the logged inputs, the placement law predicts the measured slow-leg share at every stored arm up to the flat edge: 0.001 → 0.13 over W 32 → 512.
+  - pred / meas is 0.73–1.14 with the queue term dropped, and 0.76–1.21 with it at its lower bound (`queueterm.out`, §2.2).
+- **The queue exists because placement's window input is dishonest** (K05 DISHONEST-INPUT).
+  - Placement's water-filling term (Iᵢ/Wᵢ)·sᵢ reads Copa's cwnd, logged as Σ 2 400–11 000 symbols against a pipe of 248.
+  - That term is therefore ≈ 0, and T alone sets the split.
+  - Counterfactual, with an honest window (the oracle BDP) at the same logged state: the queue term alone would give the slow leg a share of 0.03–0.40 at W 160–320, with no fast-leg queue (§2.2).
+  - So (d2) holds only while that defect stands.
 - The other candidates fail:
   - **(a) in-order hold:** the gate releases per seq, and the rows refute it.
-  - **(b) repair holes** and **(c) split jitter** are each ≤ 6 % of the gap.
-  - **(d1) forward-arrival equalisation** (`store-law.md` R3.3): the slow leg is fed while the forward gap is still 6 ms (§2.2).
+  - **(b) repair holes** and **(c) split jitter** add 17–37 and 18 seqs against a gap of 61–141 to the band.
+  - **(d1) forward-arrival equalisation** (`store-law.md` R3.3): placement has no forward-delay input. Its inferred forward gap is still 6 ms where the slow leg is fed (§2.2).
 
 **The term, from placement's own law** (§1.4). It is symmetric over paths and has no path-count branch:
 
@@ -34,15 +40,19 @@ Base: github/main `b748a3a1`. Docs and host Python only: no cargo, no VM, no eng
 | **(d2) placement softmax** | **unchanged** | **unchanged** | **458.7 (0.986, 1.11 × W₉₈)** | **unchanged** |
 
 - **(d2) is the only form whose mechanism the rows confirm.** It leaves every one-path cell and the symmetric two-path cell unchanged.
-  - It lands c8 *above* the band, at the 0.986 point. That is +45 seqs (≈ +4.7 ms on the fast leg) over W₉₈, still below the flat edge at W 512.
-  - Landing inside the band would need a slow-leg share target of 45–70 % of its link, a constant with no provenance.
+  - It lands c8 at the band's top edge: 0.986 against 0.98, +45 seqs (≈ +4.7 ms on the fast leg) over W₉₈.
+  - That is within the map's resolution. W₉₈ is interpolated between 0.976 at W 384 and 0.993 at W 512, and c8's d80 is 2 % (`store-law.md` R3.2).
+  - Strictly it is outside the band. A point inside it would need a slow-leg share target of 45–70 % of its link, a constant with no provenance.
 - **(d1) lands within 2 % of (d2) at c8 by coincidence.** T = 0.15 meets a 5 : 1 rate ratio there.
   - A registered T sweep (`RWM_PLACE_T`, no build) separates them: under (d2) the knee moves with T, under (d1) it does not (§4).
 - **c1s and c1d stay receiver-bound** (not this round). No form above moves them toward their 0.95 points.
 
 **Verdict:** derived but not shippable as it stands, for two reasons.
-- It imports placement's underived T (K06) and the ½ + ε base (K05) into the store law.
-- An owner ruling is open: fund placement's spill queue in the store, or fix placement so that the slow leg is fed without one (§6).
+- It imports placement's underived T (K06) and the ½ + ε base (K05) into the store law, and it holds only while K05's window input stays dishonest.
+- An owner ruling is open (§6). The options:
+  - fund placement's spill queue in the store;
+  - give placement an honest window, so that its own queue term feeds the slow leg;
+  - change placement's law.
 
 ## 1. The candidates, formula first
 
@@ -94,7 +104,7 @@ Base: github/main `b748a3a1`. Docs and host Python only: no cargo, no VM, no eng
   - c3 4.86 %;
   - c1 0.10 %.
 - T_rep is a lower and upper bracket: one detection loop plus one resend loop, on the own leg or on the slowest.
-- The 20-gap window (`MAX_NACK_GAPS`, `store-law.md` §3.4, `full-store-holes.md` §1) lengthens a hole's life only once the cross-path gaps above the frontier exceed 20. It binds near the knee on about half of all reports (`[SLAWC] gaptrunc_frac` 0.51 at G320).
+- The 20-gap window (`MAX_NACK_GAPS`, `store-law.md` §3.4, `full-store-holes.md` §1) lengthens a hole's life only once the cross-path gaps above the frontier exceed 20. The share of gap reports cut at 20 rises through the band: LATE `[SLAWC] gaptrunc_frac` reads 0.06 at G320, 0.16 at G384, 0.35 at G512 and 0.94 at G1280 (`queueterm.out`).
 
 **Shape:**
 - At N = 1 it is λ(R̂ + p·T_rep), which is **not** the one-path law.
@@ -146,7 +156,10 @@ Base: github/main `b748a3a1`. Docs and host Python only: no cargo, no VM, no eng
 
 **Deriving the term:**
 - Assume the store must fund placement until every leg's share is its link share, P(i) ∝ λᵢ.
-- Drop the queue term (Iᵢ/Wᵢ)·sᵢ, which is small while the store binds because quinn's window is ≫ in-flight.
+- Drop the queue term (Iᵢ/Wᵢ)·sᵢ.
+  - Wᵢ is `PathState.cwnd`, Copa's window (`path.rs` `update_cwnd`), not quinn's.
+  - This era logs only its sum over legs (`[DIAG] cwnd=`), which reads 2 400–11 000 symbols at c8 against a pipe of Σλᵢ·R̂ᵢ = 248 (`queueterm.out`).
+  - So Iᵢ/Wᵢ ≤ 0.04 at the knee, and the term is ≈ 0 *because the input is dishonest* (K05). §2.2 shows what an honest window would do.
 - Write R*ᵢ for the loop leg i must run at, and set ŵᵢ = sᵢ = R*ᵢ.
 - The share condition is then costᵢ + T·ln λᵢ = C, the same for all i.
 - Let gᵢ = T·ln λᵢ + w_bw·rᵢ. The condition becomes (½ + εᵢ)·R*ᵢ / ref = C − gᵢ, where ref = min_k R*_k.
@@ -166,6 +179,7 @@ Base: github/main `b748a3a1`. Docs and host Python only: no cargo, no VM, no eng
 |---|---|
 | T = 0.15 | **cited from placement** (`place.rs:18`, `PLACE_TEMPERATURE`). It is **UNDERIVED** (K06). The term must read placement's own seat (`place_temperature()`), never a copy |
 | ½ + εᵢ, rᵢ = εᵢ/(1 − εᵢ) | cited from placement (`path.rs` `expected_delivery_load_at`, `correction_rate`). εᵢ is `loss_rate()`, the EWMA. K05 is **DIVERGENT, UNDERIVED, DISHONEST-INPUT** |
+| (dropped) Wᵢ | Copa's cwnd, dishonest by ×10–45 at c8. The form is valid only while the queue term stays ≈ 0 |
 | w_bw(δ) | placement's dial (`SchedulingWeights::from_delta`): 1 at Bulk, ½ at Auto, 0 at Realtime |
 | λᵢ, R̂ᵢ, q(δ) | as above |
 
@@ -183,12 +197,12 @@ Base: github/main `b748a3a1`. Docs and host Python only: no cargo, no VM, no eng
   - non-decreasing in every R̂;
   - non-decreasing in T·ln(λ_max/λᵢ) through τ·Σλh;
   - δ enters twice, through q(δ) and through w_bw(δ).
-- **δ continuity** (`coupling.out`, c8 with ε at the knee's plc):
-  - ≤ 0.023 % per ±2 % nudge through all three presets;
+- **δ continuity** (`coupling.out`, c8 with ε at the plc LATE mean at G320):
+  - ≤ 0.024 % per ±2 % nudge through all three presets;
   - non-strict at Bulk and Realtime, where both b(δ) and w_bw(δ) clamp;
-  - non-increasing in δ at c8 under both loss orderings: 433.8 / 435.8 / 444.5 (Realtime / Auto / Bulk) with the fast leg lossier, 457.2 / 470.0 / 490.6 with the slow leg lossier.
+  - non-increasing in δ at c8 under both loss orderings: 432.7 / 434.1 / 442.1 (Realtime / Auto / Bulk) with the fast leg lossier, 459.0 / 472.6 / 494.1 with the slow leg lossier.
   - **It is not monotone in general.** With the fast leg much lossier, w_bw's term can outweigh q's. This is a second δ seat in the store law, where R6.3 has one.
-- **Reduced form:** with ε = r = 0, w_bw drops out and δ enters only through q. Placement's EWMA reads a LATE mean of ε = 0.0016 / 0.0081 at G320 (median 0, `legs.out`). Using it moves the c8 cap from 458.7 to 466.9 (+1.8 %).
+- **Reduced form:** with ε = r = 0, w_bw drops out and δ enters only through q. Placement's EWMA reads a LATE mean of ε = 0.0015 / 0.0080 at G320 (`queueterm.out`; the median is 0 in `legs.out`). Using it moves the c8 cap from 458.7 to 466.9 (+1.8 %).
 
 ## 2. Test on stored rows
 
@@ -239,21 +253,42 @@ Base: github/main `b748a3a1`. Docs and host Python only: no cargo, no VM, no eng
 **The placement-law column** is `place_costs` evaluated tick by tick from the logged inputs:
 - s, ŵ and ε per leg;
 - Bulk, w_bw = 1, T = 0.15;
-- the queue term left out, because the per-path window is not logged in this era. The `scw=` field came later.
+- the queue term dropped, because the per-path window is not logged in this era. The `scw=` field came later.
 - The share is averaged over LATE ticks.
 
+`queueterm.py` evaluates the same law three ways (`queueterm.out`; ratio = pred / meas):
+
+| arm | W | meas | queue term dropped | W = Σ cwnd (lower bound on the term as read) | honest window W = λᵢR̂ᵢ (counterfactual) |
+|---|---|---|---|---|---|
+| G32 | 32 | 0.0013 | 0.0010 (0.75) | 0.0010 (0.76) | 0.0027 (2.1) |
+| P80 | 160 | 0.0042 | 0.0036 (0.86) | 0.0037 (0.89) | 0.032 (7.6) |
+| G256 | 256 | 0.034 | 0.025 (0.74) | 0.027 (0.79) | 0.22 (6.6) |
+| G320 | 320 | 0.077 | 0.056 (0.73) | 0.064 (0.83) | 0.38 (5.0) |
+| G384 | 384 | 0.111 | 0.090 (0.82) | 0.098 (0.89) | 0.41 (3.7) |
+| G512 | 512 | 0.128 | 0.141 (1.10) | 0.147 (1.16) | 0.38 (3.0) |
+
 **(d2), the softmax:**
-- From W 32 to W 512 the column tracks the measured share across two decades (0.001 → 0.13), within ×0.70–1.35.
-- Below the flat edge it reads low, consistent with the omitted queue term, which favours the idle slow leg.
+- From W 32 to W 512 the column tracks the measured share across two decades (0.001 → 0.13).
+  - The ratio is 0.73–1.14 with the term dropped, and 0.76–1.21 with it at its lower bound.
+- Below the flat edge it reads low. Adding the queue term as read moves it toward the measurement.
+
+**The window counterfactual:**
+- With an honest window the queue term dominates. At W 160–320 it would give the slow leg 0.03–0.40, ×5–8 the measured share, with the fast leg at its top.
+- It is not a self-consistent prediction: the state would change. But it places the cause.
+- **The fast leg queues because K05's window input is ×10–45 too large,** which leaves T as the only thing splitting the load.
 - Above W 512 the slow leg is capped by its own link at a share of about 0.14:
   - 1 600 /s delivered against 1 908 /s of link source rate, the rest going to its 4 % loss and repairs;
   - placement would give it more, and its loop inflates instead (s₁ 92 → 150 ms).
 - **This is the mechanism.**
 
 **(d1), forward equalisation:**
-- It predicts zero slow-leg share until g_fwd ≤ 0. Here g_fwd is the forward-delay gap with the return halves at their floor-arm values.
-- **g_fwd never closes.** It is 6.3 ms at W₉₅ with a share of 0.077, and 5.4–6.6 ms across the band, where the slow leg carries 0.8–1.4 k/s.
-- (d1)'s knee location at c8 is a coincidence: ½ × 34 ms ≈ the 2T·ln 5 · τ that (d2) asks for. R3.3's attribution is withdrawn.
+- **The code refutes it.** Placement has no forward-delay input; it prices the loop ŵᵢ and the echo sᵢ.
+- **The rows agree, under an assumption.**
+  - g_fwd is inferred with the return halves at their floor-arm values, so it is not measured directly.
+  - (d1) predicts a zero slow-leg share until g_fwd ≤ 0. Yet g_fwd is 6.3 ms at W₉₅ with a share of 0.077, and 5.4–6.6 ms across the band, where the slow leg carries 0.8–1.4 k/s.
+  - The direct gauge is the receiver's reorder-hole lifetime, `[SUCC] orig_p50` in the `-s.log` files. It is not read here.
+- (d1)'s knee location at c8 is a coincidence: ½ × 34 ms ≈ the 2T·ln 5 · τ that (d2) asks for.
+- **Proposed erratum to `store-law.md` R3.3** (not applied): the c8 knee is placement's softmax, not forward-arrival equalisation.
 
 ### 2.3 Predicted cap against the knee
 
@@ -264,13 +299,13 @@ The full table is in §0 (`coupling.out`). Sensitivity of (d2) at c8 to the choi
 | **main:** T 0.15, ε = r = 0, link λ, top R̂, coupling inside (1 + q) | **458.7** | **0.986** | 1.11 |
 | coupling outside (1 + q) | 441.8 | 0.984 | 1.07 |
 | ε, r = the EWMA's LATE mean (what placement reads) | 466.9 | 0.987 | 1.13 |
-| ε, r = cumulative loss `plc` (not what placement reads) | 490.6 | 0.990 | 1.18 |
+| ε, r = cumulative loss `plc`, LATE mean (not what placement reads) | 494.1 | 0.991 | 1.19 |
 | λ = the map's delivered capacity (9 760 / 1 600) | 436.0 | 0.983 | 1.05 |
 | R̂₁ = the slow leg's loaded wire loop at the flat (58.5 ms) | 536.7 | 0.994 | 1.30 |
 | R̂ = floor-arm wire medians (12.7 / 42.5 ms) | 389.9 | 0.977 | 0.94 |
 
 **Reading the variants:**
-- Every variant with the top statistic lands at 0.983–0.994: **above the band, at or just past the 0.98 point.**
+- Every variant with the top statistic lands at 0.983–0.994: **at the band's top edge or just past it, within the map's resolution.**
 - The floor-median row is the only one inside the band, but it changes the time statistic. At c2 the same statistic asks 127 (0.78). It is rejected because it moves c2; it is not chosen.
 - The implied fast-leg loop is τ = 33.7 ms (h₁ = 1.483). The rows read 26.5 ms at W₉₅ and ≈ 32 ms at W₉₈.
 
@@ -281,11 +316,11 @@ The full table is in §0 (`coupling.out`). Sensitivity of (d2) at c8 to the choi
 | (a) in-order hold | **absent**: the gate releases per seq (`sack.rs:387`); Little closes on the leg's own loop | 0.996, 1.52 × W₉₈ | unchanged | unchanged | **REFUTED** (code and rows). It is (d2)'s T → 0 limit |
 | (b) repair holes | real, but per leg and N-independent (residual c8 ≈ c2 + c3) | 0.92–0.94 | **moves** c2 +5 %, c3 +10 % | +1 | **FAILS** (size), and it is not a coupling |
 | (c) split jitter | binomial, ≤ 2σ | 0.923 | unchanged | +30 | **FAILS** (size) |
-| (d1) forward equalisation | **refuted**: the slow leg is fed at g_fwd ≈ 6 ms, with no step | 0.985 | unchanged | unchanged | **REFUTED** as a mechanism; matches (d2) at c8 by coincidence |
-| **(d2) placement softmax** | **confirmed**: the softmax predicts the slow-leg share ×0.7–1.35 over 0.001–0.13 | **0.986, 1.11 × W₉₈** | **unchanged** | **unchanged** | **DERIVED, above the band.** Imports K05 and K06; owner ruling (§6) |
+| (d1) forward equalisation | **refuted**: placement has no forward-delay input, and the slow leg is fed at an inferred g_fwd ≈ 6 ms, with no step | 0.985 | unchanged | unchanged | **REFUTED** as a mechanism; matches (d2) at c8 by coincidence |
+| **(d2) placement softmax** | **confirmed**: the softmax predicts the slow-leg share at 0.73–1.21 × the measurement over 0.001–0.13. Its cause is K05's dishonest window, which zeroes the queue term | **0.986, 1.11 × W₉₈** | **unchanged** | **unchanged** | **DERIVED, at the band's top edge.** Imports K05 and K06, and holds only while K05's window is dishonest; owner ruling (§6) |
 
-**The step-3 criterion, every multipath cell inside its 0.95–0.98 band with the one-path cells unchanged, is met by no form.**
-- **c8:** the derived form lands at 0.986.
+**The step-3 criterion, every multipath cell inside its 0.95–0.98 band with the one-path cells unchanged, is met by no form, strictly.**
+- **c8:** the derived form lands at 0.986, the band's top edge within the map's resolution.
   - What the sentence funds is the slow leg's link share, and on c8 that is the flat edge's share.
   - Inside the band the slow leg runs at 45–70 % of its link. Aiming there needs a partial-share target, a constant with no provenance.
   - The cost of landing at 0.986 instead of 0.98: +45 seqs of store and ≈ +4.7 ms on the fast leg.
@@ -302,7 +337,7 @@ The full table is in §0 (`coupling.out`). Sensitivity of (d2) at c8 to the choi
 
 **Cell and arms:**
 - **Cell:** c8, Bulk, 600 MB, the §60 harness.
-- **Static stores:** total W ∈ {256, 320, 384, 448, 512, 640}, plus the W 2 048 control.
+- **Static stores:** total W ∈ {192, 256, 320, 384, 448, 512, 640, 768}, plus the W 2 048 control. The grid brackets every predicted W₉₈ (250–728).
 - **Temperatures:** T ∈ {0.075, 0.15, 0.30}.
 - **Rows:** n = 6 per arm (s42 and s7, r1–r3).
 - **Screen first** in the simulator: `sim_full_store.rs` on `fullstore` with `RWM_STORE_PATH_POOL` and `RWM_PLACE_T`, 2 seeds per arm.
@@ -320,7 +355,7 @@ The full table is in §0 (`coupling.out`). Sensitivity of (d2) at c8 to the choi
 - **B:** the measured gap ŵ₁ − ŵ₀ ≈ 20.4 ms held fixed, with the share condition ½·gap/s₀ = T·ln(λ₀/λ₁), and Little at G384's λ, s₁ and residual.
 - At T = 0.15, B returns 409.5 against the measured W₉₈ of 414. That self-check passes.
 
-**Per-arm clause:** the share law (`legs.py`'s column, run at the arm's T) tracks the measured slow-leg share within ×0.6–1.5 for shares ≥ 0.01.
+**Per-arm clause:** the share law (`queueterm.py <root> <T>`, the column with the term at its lower bound, with `scw=` in place of Σ cwnd where logged) tracks the measured slow-leg share within ×0.6–1.5 for shares ≥ 0.01.
 
 **Refutation clauses:**
 
@@ -329,6 +364,10 @@ The full table is in §0 (`coupling.out`). Sensitivity of (d2) at c8 to the choi
 | (d2) | W₉₈(0.30) ≥ 393 **or** W₉₈(0.075) ≤ 435, or the per-arm share clause fails on ≥ 2 arms |
 | (d1) | W₉₈ moves more than 15 % at either T |
 
+**Readings between the clauses:**
+- **NEEDS-MORE:** W₉₈(0.30) in 337–392, or W₉₈(0.075) in 436–475. These lie outside (d2)'s predicted band but are not refuted.
+- **(d2) CONFIRMED:** both inside their bands and the share clause passes.
+
 **Gauges:**
 - `[C8CONV-S] sp=` per leg is the execution witness: the slow leg must have placements > 0 in every LATE second at W ≥ 320.
 - `[DIAG]` per-leg `rtt=`, `wpl_us`, `pl=` and `scw=` (the per-path window, present on today's main) let the queue term be included.
@@ -336,6 +375,11 @@ The full table is in §0 (`coupling.out`). Sensitivity of (d2) at c8 to the choi
 **A second separator, needing a harness option:** R4.5's c8a / c8b (asymmetric forward and return halves).
 - (d2) reads loop RTTs only, so it predicts c8a = c8b = c8.
 - (d1) predicts 470–530 and 200–250.
+
+**The decider for the owner question is a separate arm, and it needs a build:** an honest per-path window for placement's queue term (K05).
+- Its prediction from §2.2: the slow leg is fed below W 320 with no fast-leg queue.
+- The base law Σλᵢ·R̂ᵢ (272.8) would then land at or above c8's 0.95 point.
+- This is not registered here. The counterfactual is not self-consistent, so the sim screen comes first.
 
 ## 5. Red-first tests and the gauge that proves it executes
 
@@ -370,34 +414,40 @@ The full table is in §0 (`coupling.out`). Sensitivity of (d2) at c8 to the choi
     - Red on the uncoupled top law: at 272.8, leg 1 reads ≈ 0.25 of its link on the map (0.18 at W 256, 0.43 at W 320).
 11. **`coupled_store_moves_with_place_t`:** with `RWM_PLACE_T` = 0.30 against 0.075, the LATE cap's ask ordering is 0.30 < 0.15 < 0.075 at the same cell.
 
-**Execution witness for the engine form:**
-- `[SUMCAP] cap= ask=` is on main.
-- It needs two new fields: `tau_us=` and `cpl=`, the coupled share (X − Σλᵢ·R̂ᵢ)/X.
-- `cpl` must read 0 at N = 1 and ≈ 0.40 at c8 ((417.0 − 248.0)/417.0).
-- `[C8CONV-S] sp=` must show placements on leg 1 in every LATE second.
-- A `cpl=0` reading at c8 means the term did not execute.
+**Execution witness, from gauges already on main:**
+- `[SUMCAP] ask=` must move with `RWM_PLACE_T` at c8 (ask(0.30) < ask(0.15) < ask(0.075)) and must not move at N = 1.
+- `[C8CONV-S] sp=` must show placements on leg 1 in every LATE second at the law's landing.
+
+**Optional extras:** new `[SUMCAP]` fields `tau_us=` and `cpl=`, the coupled share (X − Σλᵢ·R̂ᵢ)/X.
+- `cpl` reads 0 at N = 1 and ≈ 0.40 at c8 ((417.0 − 248.0)/417.0).
+- `cpl=0` at c8 means the term did not execute.
 
 ## 6. Owner questions and roadmap text (proposed, not applied)
 
 **Owner questions:**
-1. **Store or placement?** The c8 excess is placement's spill queue, and it scales with T and K05's ½ + ε.
-   - **Option A:** fund it in the store, as (d2), with the store reading placement's seat.
-   - **Option B:** fix placement (K05 and K06) so the slow leg is fed without a standing queue on the fast leg. The store would then need only Σλᵢ·R̂ᵢ, which lands c8 at 0.91 today.
-   - Option B removes ≈ 10–18 ms of fast-leg queue at c8, the measured 10–16 ms in the band and the formula's 17.7 ms, and the like from every asymmetric two-path transfer.
-2. **c8's target.** Is landing at the 0.986 point acceptable for a multipath cell (+45 seqs over W₉₈, below the flat edge at 512)? The only in-band alternative is a partial slow-leg share, a new constant.
+1. **Store or placement?** The c8 excess is placement's spill queue. It scales with T and K05's ½ + ε, and it exists because K05's window input (Copa's cwnd) zeroes the water-filling queue term.
+   - **Option A:** fund it in the store, as (d2), with the store reading placement's seat. It is valid only while K05's window stays dishonest.
+   - **Option B:** give placement an honest per-path window. Its own queue term then feeds the slow leg (counterfactual, §2.2), and the store needs only Σλᵢ·R̂ᵢ.
+     - It shares the honest-rate input E04 with the store law.
+   - **Option C:** change placement's law (K05 and K06) by some other means.
+   - B and C remove ≈ 10–18 ms of fast-leg queue at c8, the measured 10–16 ms in the band and the formula's 17.7 ms, and the like from every asymmetric two-path transfer.
+2. **c8's target.** (d2) lands at 0.986, the band's top edge within the map's resolution (+45 seqs over W₉₈, below the flat edge at 512). Should the c8 band read "≥ 0.98, below the flat edge", which is what `store-holding-time.md` §6's goodput clause needs?
 3. **The second δ seat.** If (d2) ships in full form, w_bw(δ) enters the store law. Is that acceptable, or should the store use the reduced form (ε = r = 0, +1.8 % at c8) and bound the divergence by a test?
 
 **Proposed roadmap edits** (for the coordinator):
 - **`store-fix-holding-time`** stays `next`. Append to notes:
   - "2026-12-02 store-coupling (branch `store-coupling`): the c8 excess is placement's spill queue.
-  - The softmax (T 0.15, cost / fast SRTT) feeds the slow leg only once the fast leg queues. The placement law predicts the measured slow-leg share from logged inputs (×0.7–1.35 over 0.001–0.13, W 32–512).
-  - Derived term: τ = maxⱼ R̂ⱼ/hⱼ, hᵢ = 1 + 2T·ln(λ_max/λᵢ), cap = (1 + q)·τ·Σλᵢhᵢ. It lands c8 at 0.986 (458.7 against W₉₈ 414), above the band, and leaves c2, c3 and c1d unchanged.
-  - In-order hold refuted (the gate releases per seq); holes and split jitter too small; R3.3's forward equalisation refuted (the slow leg is fed at a forward gap of 6 ms).
-  - No build: the term imports K05/K06; owner ruling on store against placement."
+  - The softmax (T 0.15, cost / fast SRTT) feeds the slow leg only once the fast leg queues. The placement law predicts the measured slow-leg share from logged inputs (0.73–1.21 × the measurement over 0.001–0.13, W 32–512).
+  - Cause: Copa's cwnd as placement's window (Σ 2 400–11 000 against a pipe of 248) zeroes the water-filling queue term.
+  - Derived term: τ = maxⱼ R̂ⱼ/hⱼ, hᵢ = 1 + 2T·ln(λ_max/λᵢ), cap = (1 + q)·τ·Σλᵢhᵢ. It lands c8 at 0.986 (458.7 against W₉₈ 414), the band's top edge, and leaves c2, c3 and c1d unchanged.
+  - In-order hold refuted (the gate releases per seq); holes and split jitter too small; R3.3's forward equalisation refuted (placement has no forward-delay input).
+  - No build: the term imports K05/K06 and needs K05's window to stay dishonest; owner ruling on store against placement."
   - New plain sentence: "The store limit fed the top of the queue-free loop fits the one-path cells. At the two-path cell, placement only uses the slow path once the fast path queues, so the store must also fund that queue or placement must change."
 - **New node `place-defect-spill-queue`** (depends_on K05, K06; blocks `store-fix-holding-time` at c8).
-  - Plain sentence: "Placement divides delay costs by the fast path's own round trip, so it sends to a slower path only after the fast path builds a queue."
-  - First step: §4's registered T sweep (sim screen, then VM). It is also the decider between (d1) and (d2).
+  - Plain sentence: "Placement's queue term reads Copa's window, which is many times the pipe, so only the temperature splits the load and the fast path must build a queue before the slow path is used."
+  - First steps:
+    - §4's registered T sweep (sim screen, then VM). It is also the decider between (d1) and (d2).
+    - An honest-window arm, sim first.
 - **Ledger:** K05 and K06 gain the c8 store cost as a consequence, ≈ +170 seqs, 40 % of the c8 store at the knee. F01 gains `depends_on: K05, K06`.
 
 ## 7. Files and reproduction
@@ -405,7 +455,8 @@ The full table is in §0 (`coupling.out`). Sensitivity of (d2) at c8 to the choi
 | script | output | what it gives |
 |---|---|---|
 | `legs.py` | `legs.out` | per arm and leg: λ, echo and wire loop, ε, Little per leg and its residual, the measured slow-leg share against `place_costs` on logged inputs, g_fwd; goodput / own control. Cells c2, c3, c8, c1d |
-| `coupling.py` | `coupling.out` | band points; every candidate at every cell; (d2) sensitivity; T predictions; absolute pins; continuity in λ and δ |
+| `coupling.py` | `coupling.out` | band points; every candidate at every cell; (d2) sensitivity; T predictions and W₉₈ bands; absolute pins; continuity in λ and δ |
+| `queueterm.py` | `queueterm.out` | c8 only: the share law with the queue term dropped, at its lower bound (Σ cwnd) and with an honest window (counterfactual); LATE means of ε (EWMA), plc, in-flight, Σ cwnd, `gaptrunc_frac`. Takes T as an optional second argument |
 
 **To reproduce:**
 1. Unpack under one root:
@@ -416,3 +467,4 @@ The full table is in §0 (`coupling.out`). Sensitivity of (d2) at c8 to the choi
    - `s61a/`, `s61b/` and `s61c/` ← `docs/l1-raw/s61/rep61{a,b,c}-diag-ld.tgz`.
 2. Run `python -I legs.py <root> > legs.out`.
 3. Run `python -I coupling.py legs.out > coupling.out`.
+4. Run `python -I queueterm.py <root> > queueterm.out`.

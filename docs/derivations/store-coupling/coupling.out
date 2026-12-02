@@ -18,8 +18,8 @@ CANDIDATES at Bulk (q = 0.100), oracle tops, link rates: cap = (1+q)·X ; [gp/ct
 (d2) AT c8: SENSITIVITY to the choices fixed in §1.4 (each column one change from the main row)
   main: T 0.15, eps=r=0, link λ, top R̂, coupling inside (1+q)   cap =  458.7  gp/ctl = 0.986  cap/W98 = 1.11
   coupling outside (1+q): (1+q)·S + (X − S)                      cap =  441.8  gp/ctl = 0.984  cap/W98 = 1.07
-  ε, r = loss_rate() EWMA, LATE mean at G320 (0.0016 / 0.0081)   cap =  466.9  gp/ctl = 0.987  cap/W98 = 1.13
-  ε, r = plc at the knee (0.0247 / 0.0462), w_bw(Bulk) = 1       cap =  490.6  gp/ctl = 0.990  cap/W98 = 1.18
+  ε, r = loss_rate() EWMA, LATE mean at G320 (0.0015 / 0.0080, queueterm.out) cap =  466.9  gp/ctl = 0.987  cap/W98 = 1.13
+  ε, r = plc, LATE mean at G320 (0.0249 / 0.0491), w_bw(Bulk) = 1 cap =  494.1  gp/ctl = 0.991  cap/W98 = 1.19
   λ = the map's delivered capacity (9 760, 1 600 /s)             cap =  436.0  gp/ctl = 0.983  cap/W98 = 1.05
   R̂_1 = leg 1's loaded wire loop at the flat (58.5 ms)          cap =  536.7  gp/ctl = 0.994  cap/W98 = 1.30
   R̂ = the floor-arm wire RTT (12.7 / 42.5 ms)                   cap =  389.9  gp/ctl = 0.977  cap/W98 = 0.94
@@ -46,11 +46,11 @@ CONTINUITY where the legs' rates cross (λ_1 = λ_0 · (1 ± x), R̂ 16 / 50 ms)
   x = +0.001: X =  954.3990
   x = +0.020: X =  966.1500
 
-δ: cap at c8 through the presets with ±2 % nudges (ε, r = plc at the knee; q(δ) and w_bw(δ) both read δ)
-  Realtime δ×0.98 / ×1 / ×1.02:  457.224  457.178  457.178  max step 0.010 %  q=0.0500 w_bw=0.00
-  Auto     δ×0.98 / ×1 / ×1.02:  470.059  469.990  469.922  max step 0.015 %  q=0.0667 w_bw=0.50
-  Bulk     δ×0.98 / ×1 / ×1.02:  490.583  490.583  490.469  max step 0.023 %  q=0.1000 w_bw=1.00
-  sign check, the fast leg lossier (ε 0.0462 / 0.0247): cap at Realtime / Auto / Bulk = 433.76 / 435.75 / 444.45
+δ: cap at c8 through the presets with ±2 % nudges (ε, r = plc LATE mean at G320; q(δ) and w_bw(δ) both read δ)
+  Realtime δ×0.98 / ×1 / ×1.02:  459.029  458.980  458.980  max step 0.011 %  q=0.0500 w_bw=0.00
+  Auto     δ×0.98 / ×1 / ×1.02:  472.654  472.581  472.509  max step 0.015 %  q=0.0667 w_bw=0.50
+  Bulk     δ×0.98 / ×1 / ×1.02:  494.091  494.091  493.972  max step 0.024 %  q=0.1000 w_bw=1.00
+  sign check, the fast leg lossier (ε 0.0491 / 0.0249): cap at Realtime / Auto / Bulk = 432.67 / 434.05 / 442.14
   ε = r = 0 (as placement's EWMA reads at the knee, legs.out): cap at Realtime / Auto / Bulk = 437.87 / 444.82 / 458.72
 
 REGISTERED W98 BANDS under (d2) by T, from two closures (store-coupling.md §4):
