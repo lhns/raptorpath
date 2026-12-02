@@ -2,6 +2,8 @@
 """Per-arm readout of the full-store-holes sim rows (docs/derivations/full-store-holes.md).
 
 usage (repo root): python3 -I docs/derivations/full-store-holes/fs_read.py <rows dir> [arm ...]
+The committed rows: `mkdir <dir> && tar -xzf docs/derivations/full-store-holes/sim-rows.tgz -C <dir>`, then
+pass <dir> (each row's whole child log is not committed; its [FSEAM] line is, as -fseam.txt).
 Reads the rows `tests/sim_full_store.rs` writes (named as the VM battery's, cell c8-100) with
 `bbrrs-c8-delay/waits.py`'s own row readout, and adds per row, from the child's whole log:
   gap_capped  share of SACK reports whose gap list was cut at the gap cap ([FSEAM])
@@ -31,7 +33,8 @@ def readout(d, arm, seed):
     base = os.path.join(d, f"c8-100@def-{arm}-s{seed}-r1-a1")
     rows = waits.load(d, "c8-100")
     o = waits.row_readout(rows[(arm, seed, 1)])
-    allog = open(base + "-all.log", encoding="utf-8", errors="replace").read()
+    seam = base + "-fseam.txt" if os.path.exists(base + "-fseam.txt") else base + "-all.log"
+    allog = open(seam, encoding="utf-8", errors="replace").read()
     m = FSEAM.search(allog)
     if m:
         rep = int(m[3])
