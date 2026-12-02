@@ -76,9 +76,9 @@ flowchart TB
     rec_evict_blocker_unresolved>"⏸ Lost packet neither<br/>resent nor dropped"]
     rec_adr84_guard["⛔ Merge guard for the<br/>ADR-0084 sender side"]
     rec_fix_recovery_timer[/"○ Recovery timer that<br/>is a timeout, not a<br/>poll"/]
+    rec_fix_nack_budget[/"⛔ NACK resend budget<br/>that scales with the<br/>rate"/]
     rec_fix_span_deadline_clock[/"⛔ Span deadline from<br/>the path delay, not<br/>the queue"/]
     rec_defect_deadline_hold_mismatch>"⚠ Sender deadline and<br/>receiver hold disagree"]
-    rec_fix_nack_budget[/"⛔ NACK resend budget<br/>that scales with the<br/>rate"/]
     rec_early_arq ~~~ rec_bulk_arq
     rec_nack_congestion ~~~ rec_p10a_repair_floor
     rec_plost_sack ~~~ rec_reliable_window
@@ -149,11 +149,11 @@ flowchart TB
     rec_fix_refresh_clock ~~~ rec_evict_blocker_unresolved
     rec_fix_nack_throttle ~~~ rec_adr84_guard
     rec_retx_behind_source ~~~ rec_fix_recovery_timer
-    rec_evict_blocker_unresolved ~~~ rec_fix_span_deadline_clock
-    rec_adr84_guard ~~~ rec_defect_deadline_hold_mismatch
-    rec_fix_recovery_timer ~~~ rec_fix_nack_budget
-    rec_fix_span_deadline_clock ~~~ rec_fix_nack_budget
-    rec_defect_deadline_hold_mismatch ~~~ rec_fix_nack_budget
+    rec_evict_blocker_unresolved ~~~ rec_fix_nack_budget
+    rec_adr84_guard ~~~ rec_fix_span_deadline_clock
+    rec_fix_recovery_timer ~~~ rec_defect_deadline_hold_mismatch
+    rec_fix_nack_budget ~~~ rec_defect_deadline_hold_mismatch
+    rec_fix_span_deadline_clock ~~~ rec_defect_deadline_hold_mismatch
     rec_nack_congestion -.-> rec_fix_nack_throttle
     rec_per_path_clocks -.-> rec_defect_qclk_clamp
     rec_per_path_clocks -.-> rec_defect_hole_law
@@ -210,7 +210,7 @@ flowchart TB
     class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_defect_deadline_hold_mismatch finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
     class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer next
-    class rec_w0_leg_question,rec_recovery_timeouts,rec_fix_refresh_clock,rec_adr84_guard,rec_fix_span_deadline_clock,rec_fix_nack_budget blocked
+    class rec_w0_leg_question,rec_recovery_timeouts,rec_fix_refresh_clock,rec_adr84_guard,rec_fix_nack_budget,rec_fix_span_deadline_clock blocked
 ```
 <!-- END GENERATED: track-rec -->
 

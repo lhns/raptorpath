@@ -32,9 +32,9 @@ flowchart TB
     place_user_perleg_questions{{"✔ Owner calls on per-<br/>path record design"}}
     place_defect_slow_leg_horizon>"⚠ Slow-leg repair<br/>arrives too late"]
     place_per_leg_impl["⛔ One record per path:<br/>build"]
-    place_vm_below_floor_gauge["○ Per-path below-floor<br/>gauge session"]
     place_fix_temperature[/"⛔ Placement<br/>temperature re-derived"/]
     place_fix_load_term[/"⛔ Placement load term<br/>that reads the real<br/>queue"/]
+    place_vm_below_floor_gauge["○ Per-path below-floor<br/>gauge session"]
     place_early_window_sched ~~~ place_marginal_cost
     place_early_window_sched ~~~ place_frozen_echo
     place_early_window_sched ~~~ place_spare_repair
@@ -60,11 +60,11 @@ flowchart TB
     place_per_leg_state ~~~ place_user_perleg_questions
     place_per_leg_state ~~~ place_defect_slow_leg_horizon
     place_per_leg_relocate ~~~ place_per_leg_impl
-    place_user_perleg_questions ~~~ place_vm_below_floor_gauge
-    place_defect_slow_leg_horizon ~~~ place_fix_temperature
-    place_per_leg_impl ~~~ place_fix_load_term
-    place_vm_below_floor_gauge ~~~ place_fix_load_term
-    place_fix_temperature ~~~ place_fix_load_term
+    place_user_perleg_questions ~~~ place_fix_temperature
+    place_defect_slow_leg_horizon ~~~ place_fix_load_term
+    place_per_leg_impl ~~~ place_vm_below_floor_gauge
+    place_fix_temperature ~~~ place_vm_below_floor_gauge
+    place_fix_load_term ~~~ place_vm_below_floor_gauge
     place_early_window_sched -.-> place_marginal_cost
     place_frozen_echo -.-> place_wire_price
     place_stage2_battery --> place_hol

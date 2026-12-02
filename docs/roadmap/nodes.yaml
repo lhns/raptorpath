@@ -11464,9 +11464,10 @@ nodes:
   title: Simulator checks count against truth
   track: infra
   kind: instrument
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - raptorpath/tests/sim_truth.rs (sim job; defect test lossy_paced_count_covers_the_link, ignored with node id)
   verdict_quote: ''
   headline: ''
   depends_on:
@@ -11474,12 +11475,12 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-02
+  end: 2026-12-02
   folded: []
   overview: false
   plain: In the simulated network, where the truth is known exactly, a single-path run with loss checks on every tick that the engine's count of data in flight is at least what is on the link, and the same run without loss shows the check stays quiet when nothing is wrong.
-  notes: 'Plan gate 6a; test-seams and sim only, so the release binary is unchanged (binid) and the engine freeze does not block it. Cell pair: one path, the harness default link (40 Mbit/s, 10 ms each way, 4 ms jitter), Bulk, reliable, source paced at 20 Mbit/s; red arm link loss 1.3 %, green arm loss 0 with the witness retx = 0. The parser reads the client''s data sender only (cum above 1): the one-process sim also prints the server''s reply sender, 9 of 88 [DIAG] lines per log (cum=1/0/1, cwnd=10, infl=0). Asserted on post-boot [DIAG] ticks: the in-flight count is at least the datagrams on the sim link at that instant (socket trace: data-direction sends not dropped, minus receives), a lower bound that needs no band. Done when tests/sim_truth.rs is in the sim CI job, red on the lossy arm as a defect test of model-fix-inflight-count with its expected message, green on the clean arm, and the cell states what it cannot show (FIFO link, 1 ms steps, 60 s wall). Shown post hoc by two unregistered probes on main 1adeeb14 (scratchpad validation-review/work/probe2_read.out): paced clean count/wire 2.05 (p05 1.77) with retx 0; paced with loss 0.21 (60 of 60 late ticks below 0.5); unpaced default 0.03 against 1.04 and 0.79 with RWM_CHARGE_RECOVERY=1 (seed 7 still below the bound). Open from the probes: the unpaced cell drops 14 % of its sends at the sim queue and is no stand-in for c2; a loss-free unpaced run is not a control. Qualifies the recovery account of ADR-0081, which holds one identity and not this count. Seed rows of the formula ledger (not cover for them): E15. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
+  notes: 'Plan gate 6a; test-seams and sim only, so the release binary is unchanged (binid) and the engine freeze does not block it. Cell pair: one path, the harness default link (40 Mbit/s, 10 ms each way, 4 ms jitter), Bulk, reliable, source paced at 20 Mbit/s; red arm link loss 1.3 %, green arm loss 0 with the witness retx = 0. The parser reads the client''s data sender only (cum above 1): the one-process sim also prints the server''s reply sender, 9 of 88 [DIAG] lines per log (cum=1/0/1, cwnd=10, infl=0). Asserted on post-boot [DIAG] ticks: the in-flight count is at least the datagrams on the sim link at that instant (socket trace: data-direction sends not dropped, minus receives), a lower bound that needs no band. Done when tests/sim_truth.rs is in the sim CI job, red on the lossy arm as a defect test of model-fix-inflight-count with its expected message, green on the clean arm, and the cell states what it cannot show (FIFO link, 1 ms steps, 60 s wall). Shown post hoc by two unregistered probes on main 1adeeb14 (scratchpad validation-review/work/probe2_read.out): paced clean count/wire 2.05 (p05 1.77) with retx 0; paced with loss 0.21 (60 of 60 late ticks below 0.5); unpaced default 0.03 against 1.04 and 0.79 with RWM_CHARGE_RECOVERY=1 (seed 7 still below the bound). Open from the probes: the unpaced cell drops 14 % of its sends at the sim queue and is no stand-in for c2; a loss-free unpaced run is not a control. Qualifies the recovery account of ADR-0081, which holds one identity and not this count. Seed rows of the formula ledger (not cover for them): E15. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) 2026-12-02: Closed 2026-12-02: clean arm passes (count/link median 2.59, 0 ticks below the bound); lossy arm fails by assertion (62 of 63 ticks below, median 0.27) and is listed by expected_failure.py under model-fix-inflight-count; with RWM_CHARGE_RECOVERY=1 it passes at seed 42 (check only). Seed defect caught.'
 - id: infra-gate-sim-truth-matrix
   title: Simulator truth checks, full set
   track: infra

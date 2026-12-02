@@ -43,13 +43,13 @@ flowchart TB
     infra_defect_seat_coverage_unread>"⚠ Coverage job red<br/>nine nights"]
     infra_defect_recovery_account_scope>"⚠ Recovery account<br/>misses in-flight count"]
     infra_gate_ledger_claims["▶ Ledger and rule<br/>claims checked"]
+    infra_gate_sim_truth_slice["✔ Simulator checks<br/>count against truth"]
     infra_dead_code_batch["○ Remove 24 dead<br/>functions"]
     infra_gate_residue_reader["○ Leftover lists get<br/>owners"]
     infra_gate_defect_test_scanner["○ Red tests proven red"]
     infra_gate_merge_rule["⛔ Push-range merge<br/>rule for law fixes"]
     infra_gate_mutants_classed["○ Every surviving<br/>mutant classed"]
     infra_gate_mutants_claims["⛔ No claimed-tested<br/>function survives<br/>mutation"]
-    infra_gate_sim_truth_slice["○ Simulator checks<br/>count against truth"]
     infra_gate_sim_truth_matrix["⛔ Simulator truth<br/>checks, full set"]
     infra_gate_mutants_engine_laws["⛔ Mutation runs on<br/>engine laws"]
     infra_early_platform ~~~ infra_net_seams
@@ -85,16 +85,17 @@ flowchart TB
     infra_scrub_vm_user ~~~ infra_defect_seat_coverage_unread
     infra_defect_pinned_check_frozen ~~~ infra_defect_recovery_account_scope
     infra_defect_mutants_baseline_unread ~~~ infra_gate_ledger_claims
-    infra_defect_seat_coverage_unread ~~~ infra_dead_code_batch
-    infra_defect_recovery_account_scope ~~~ infra_gate_residue_reader
-    infra_gate_ledger_claims ~~~ infra_gate_defect_test_scanner
-    infra_dead_code_batch ~~~ infra_gate_merge_rule
-    infra_gate_residue_reader ~~~ infra_gate_mutants_classed
+    infra_defect_seat_coverage_unread ~~~ infra_gate_sim_truth_slice
+    infra_defect_recovery_account_scope ~~~ infra_dead_code_batch
+    infra_gate_ledger_claims ~~~ infra_gate_residue_reader
+    infra_gate_sim_truth_slice ~~~ infra_gate_defect_test_scanner
+    infra_dead_code_batch ~~~ infra_gate_defect_test_scanner
+    infra_gate_residue_reader ~~~ infra_gate_defect_test_scanner
+    infra_gate_defect_test_scanner ~~~ infra_gate_merge_rule
     infra_gate_defect_test_scanner ~~~ infra_gate_mutants_classed
     infra_gate_merge_rule ~~~ infra_gate_mutants_claims
-    infra_gate_mutants_classed ~~~ infra_gate_sim_truth_slice
-    infra_gate_mutants_claims ~~~ infra_gate_sim_truth_matrix
-    infra_gate_sim_truth_slice ~~~ infra_gate_mutants_engine_laws
+    infra_gate_mutants_classed ~~~ infra_gate_sim_truth_matrix
+    infra_gate_mutants_classed ~~~ infra_gate_mutants_engine_laws
     infra_fix_program -.-> infra_defect_recorded_not_fixed
     infra_simplify_review --> infra_adr73
     infra_adr73 --> infra_simplify_batch1
@@ -111,15 +112,15 @@ flowchart TB
     infra_test_recovery_model --> infra_test_model_real_decisions
     infra_test_static_audits --> infra_test_pub_narrowing
     infra_test_sim_spike --> infra_test_sim_engine
+    infra_test_sim_spike --> infra_gate_sim_truth_slice
     infra_gate_defect_test_scanner --> infra_gate_merge_rule
     infra_gate_ledger_claims --> infra_gate_merge_rule
     infra_gate_mutants_classed --> infra_gate_mutants_claims
     infra_gate_ledger_claims --> infra_gate_mutants_claims
-    infra_test_sim_spike --> infra_gate_sim_truth_slice
     infra_gate_sim_truth_slice --> infra_gate_sim_truth_matrix
     infra_gate_mutants_classed --> infra_gate_mutants_engine_laws
     infra_gate_sim_truth_slice --> infra_gate_mutants_engine_laws
-    linkStyle 43,49,50,52,55 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 44,50,51,53,56 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -138,9 +139,9 @@ flowchart TB
     class infra_defect_recorded_not_fixed,infra_defect_pinned_check_frozen,infra_defect_mutants_baseline_unread,infra_defect_seat_coverage_unread,infra_defect_recovery_account_scope finding
     class infra_adr73 decided
     class infra_restructure waiting
-    class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_seat_coverage,infra_scrub_vm_user unrated
+    class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_seat_coverage,infra_scrub_vm_user,infra_gate_sim_truth_slice unrated
     class infra_test_ci_gate,infra_test_static_audits,infra_test_sim_engine,infra_gate_ledger_claims inprog
-    class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed,infra_gate_sim_truth_slice next
+    class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed next
     class infra_test_pub_narrowing,infra_gate_merge_rule,infra_gate_mutants_claims,infra_gate_sim_truth_matrix,infra_gate_mutants_engine_laws blocked
 ```
 <!-- END GENERATED: track-infra -->
@@ -186,7 +187,7 @@ flowchart TB
 | `infra-gate-defect-test-scanner` | Red tests proven red | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `infra-gate-mutants-classed` | Every surviving mutant classed | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `infra-gate-mutants-claims` | No claimed-tested function survives mutation | instrument | no-cargo | blocked | unrated |  |  | infra-gate-mutants-classed, infra-gate-ledger-claims |  |  |  |  |
-| `infra-gate-sim-truth-slice` | Simulator checks count against truth | instrument | host-cargo | next | unrated |  |  | infra-test-sim-spike |  |  |  |  |
+| `infra-gate-sim-truth-slice` | Simulator checks count against truth | instrument | host-cargo | done | unrated | 2026-12-02 | 2026-12-02 | infra-test-sim-spike |  |  |  | raptorpath/tests/sim_truth.rs (sim job; defect test lossy_paced_count_covers_the_link, ignored with node id) |
 | `infra-gate-sim-truth-matrix` | Simulator truth checks, full set | instrument | host-cargo | blocked | unrated |  |  | infra-gate-sim-truth-slice |  |  |  |  |
 | `infra-gate-mutants-engine-laws` | Mutation runs on engine laws | instrument | none | blocked | unrated |  |  | infra-gate-mutants-classed, infra-gate-sim-truth-slice |  |  |  |  |
 | `infra-defect-pinned-check-frozen` | Pinned-formula check reads old logs | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
@@ -234,7 +235,7 @@ flowchart TB
 | `infra-gate-defect-test-scanner` | Red tests proven red |  |  | A test may be called failing-on-today's-code only when CI has run it and seen it fail with the message it names; a failure for any other reason, or a test the scanner cannot classify, fails the build. | Plan gate 4, on tools/ci/expected_failure.py. Today it accepts any FAILED (a panic on a missing input counts as red) and silently skips an ignore reason that does not start with a node id (branch inflight-diag: 'red until model-fix-inflight-count lands ...'). Done when: every defect test's reason reads '<node-id>: <text> \| expect: <substring>' and the job requires that substring in the panic message; every #[ignore] carries a reason from a fixed set of prefixes (a node id, slow, bench, manual, needs-vm) or fails the scan; a push range whose commits carry 'fixes: <node-id>' must show that node's defect tests in the list at the range's base and none ignored at its head (computed from github.event.before; no per-commit order check, CI sees only the push head). The same range check carries the merge rule for law fixes, so it does not rest on roadmap edges: a range that touches non-test files under raptorpath/src and carries 'fixes: <node-id>' fails unless raptorpath/tests/sim_truth.rs exists at the head and is named in the sim job of .github/workflows/ci.yml, and the commit carries 'guard: <stored guard output>' whose scored file shows at least one off-Bulk stage with its execution witness (the form meas-guard-bulk-blind defines); a range that touches a function named in a ledger loc with neither 'fixes: <node-id>' nor 'no-law-change: <reason>' fails. Fixtures in tools/ci/test_ci_tools.py, red and green: a defect test that passes (the G01 shape: 986 > 0, scratchpad dk/out-greview), one that fails with another message, a reason with the node id not at the start, a bare ignore, a law fix pushed with no sim_truth test, one with a Bulk-only guard output, one with no fixes line. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) 2026-12-01 (delta review): the push-range merge rule moved to infra-gate-merge-rule, which needs the file::fn loc form and the off-Bulk guard form; this node keeps the red-shown-red scanner, which is doable now. |  |  |  |  |
 | `infra-gate-mutants-classed` | Every surviving mutant classed |  |  | Each mutation of the maths code that no test notices is labelled as harmless, dead code to delete, or a missing test with an open work item, and the list may only shrink. | Plan gate 5b and 5c. Done when every line of tools/ci/mutants-baseline.txt (380 today; 32 classed by docs/derivations/mutation-triage-rate.md) carries a class (equivalent, dead with a delete node, owed with a node) and tools/ci/mutants_compare.py fails on an unclassed line and on any growth; fixtures in tools/ci/test_ci_tools.py. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) |  |  |  |  |
 | `infra-gate-mutants-claims` | No claimed-tested function survives mutation |  |  | If the rules or the formula list say a function is covered by a test, a mutation of that function that no test notices fails the weekly check. | Plan gate 5a. Done when tools/ci/mutants_compare.py fails on a baseline line whose function a CLAUDE.md bullet, a ledger derivation field or an ADR names as bounded or tested (fixture: find_t_cut, 20 baseline lines, among them 'replace find_t_cut -> f64 with 0.0'), and main is green because find_t_cut is deleted (it has no reader left; ledger C13, node model-delete-dead-laws) together with its baseline lines and the CLAUDE.md sentence. Seed rows of the formula ledger (not cover for them): C13. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) |  |  |  |  |
-| `infra-gate-sim-truth-slice` | Simulator checks count against truth |  |  | In the simulated network, where the truth is known exactly, a single-path run with loss checks on every tick that the engine's count of data in flight is at least what is on the link, and the same run without loss shows the check stays quiet when nothing is wrong. | Plan gate 6a; test-seams and sim only, so the release binary is unchanged (binid) and the engine freeze does not block it. Cell pair: one path, the harness default link (40 Mbit/s, 10 ms each way, 4 ms jitter), Bulk, reliable, source paced at 20 Mbit/s; red arm link loss 1.3 %, green arm loss 0 with the witness retx = 0. The parser reads the client's data sender only (cum above 1): the one-process sim also prints the server's reply sender, 9 of 88 [DIAG] lines per log (cum=1/0/1, cwnd=10, infl=0). Asserted on post-boot [DIAG] ticks: the in-flight count is at least the datagrams on the sim link at that instant (socket trace: data-direction sends not dropped, minus receives), a lower bound that needs no band. Done when tests/sim_truth.rs is in the sim CI job, red on the lossy arm as a defect test of model-fix-inflight-count with its expected message, green on the clean arm, and the cell states what it cannot show (FIFO link, 1 ms steps, 60 s wall). Shown post hoc by two unregistered probes on main 1adeeb14 (scratchpad validation-review/work/probe2_read.out): paced clean count/wire 2.05 (p05 1.77) with retx 0; paced with loss 0.21 (60 of 60 late ticks below 0.5); unpaced default 0.03 against 1.04 and 0.79 with RWM_CHARGE_RECOVERY=1 (seed 7 still below the bound). Open from the probes: the unpaced cell drops 14 % of its sends at the sim queue and is no stand-in for c2; a loss-free unpaced run is not a control. Qualifies the recovery account of ADR-0081, which holds one identity and not this count. Seed rows of the formula ledger (not cover for them): E15. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) |  |  |  |  |
+| `infra-gate-sim-truth-slice` | Simulator checks count against truth |  |  | In the simulated network, where the truth is known exactly, a single-path run with loss checks on every tick that the engine's count of data in flight is at least what is on the link, and the same run without loss shows the check stays quiet when nothing is wrong. | Plan gate 6a; test-seams and sim only, so the release binary is unchanged (binid) and the engine freeze does not block it. Cell pair: one path, the harness default link (40 Mbit/s, 10 ms each way, 4 ms jitter), Bulk, reliable, source paced at 20 Mbit/s; red arm link loss 1.3 %, green arm loss 0 with the witness retx = 0. The parser reads the client's data sender only (cum above 1): the one-process sim also prints the server's reply sender, 9 of 88 [DIAG] lines per log (cum=1/0/1, cwnd=10, infl=0). Asserted on post-boot [DIAG] ticks: the in-flight count is at least the datagrams on the sim link at that instant (socket trace: data-direction sends not dropped, minus receives), a lower bound that needs no band. Done when tests/sim_truth.rs is in the sim CI job, red on the lossy arm as a defect test of model-fix-inflight-count with its expected message, green on the clean arm, and the cell states what it cannot show (FIFO link, 1 ms steps, 60 s wall). Shown post hoc by two unregistered probes on main 1adeeb14 (scratchpad validation-review/work/probe2_read.out): paced clean count/wire 2.05 (p05 1.77) with retx 0; paced with loss 0.21 (60 of 60 late ticks below 0.5); unpaced default 0.03 against 1.04 and 0.79 with RWM_CHARGE_RECOVERY=1 (seed 7 still below the bound). Open from the probes: the unpaced cell drops 14 % of its sends at the sim queue and is no stand-in for c2; a loss-free unpaced run is not a control. Qualifies the recovery account of ADR-0081, which holds one identity and not this count. Seed rows of the formula ledger (not cover for them): E15. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) 2026-12-02: Closed 2026-12-02: clean arm passes (count/link median 2.59, 0 ticks below the bound); lossy arm fails by assertion (62 of 63 ticks below, median 0.27) and is listed by expected_failure.py under model-fix-inflight-count; with RWM_CHARGE_RECOVERY=1 it passes at seed 42 (check only). Seed defect caught. |  |  |  |  |
 | `infra-gate-sim-truth-matrix` | Simulator truth checks, full set |  |  | The simulator's truth checks widened to two unequal paths, all three delay settings and every estimator the formulas read: fed loss against dropped packets, round-trip clocks against the configured delay, and delivered rate against the link for each congestion controller. | Plan gate 6, the rest. Bands come from registered seeds on a control cell, measured before a band is fixed; the seed count is stated in the registration and has no floor yet (a candidate passed at 8 seeds and failed at 32). Seeds owed: our BBR's c2 fill (0.785 in cc_sim, not yet in the engine sim); fed loss with a full quinn send buffer (not checked that the sim can fill it). Done when each estimator row of the ledger names its sim cell or says why the sim cannot show it. Seed rows of the formula ledger (not cover for them): E01, E03, E06, E15, K10. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) |  |  |  |  |
 | `infra-gate-mutants-engine-laws` | Mutation runs on engine laws |  |  | The weekly mutation run is extended from the maths library to the engine's own formula files, and only those, so a formula or an accounting step that no test pins shows up. | Plan gate 10. cargo mutants --file on net/recovery_laws.rs, net/store_cap.rs, control/estimator.rs, scheduler/path.rs, scheduler/place.rs against the lib tests and the sim truth cell, weekly; not the whole engine. Done when the baseline for these files is classed and the mutant that deletes one charge_in_flight call is caught (not shown today). Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) |  |  |  |  |
 | `infra-defect-pinned-check-frozen` | Pinned-formula check reads old logs |  |  | The check that flags formulas stuck at a limit reads only the log sets it was built on; the runs committed since are never read, and 104 cells it tolerates have no owner or date. | Found 2026-12-01 (validation-gap review). tools/l1/pinned_gauges.py ARCHIVES names s51b and s51e only; vmb1, hoff68 to 68v and bbr48b are unread; tools/l1/pinned_owed.txt holds 104 lines; shares are whole-run. C06 and C08 read pinned at c2 and were untagged until today's ledger corrections. Fixed by meas-gate-archive-manifest and meas-gate-law-liveness. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate. |  |  |  |  |

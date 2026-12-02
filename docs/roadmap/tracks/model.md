@@ -55,6 +55,7 @@ flowchart TB
     model_fix_clocks[/"▶ Honest clocks for<br/>every law"/]
     model_ledger_derivation_wave["▶ Derive every open<br/>ledger law"]
     model_defect_stale_backlog_high_delta>"⚠ Stale backlog kept<br/>at a high delay price"]
+    model_fix_inflight_count[/"▶ Honest in-flight<br/>count"/]
     model_fix_hint_keyed_paths["○ Preset-keyed engine<br/>code made smooth"]
     model_vm_handoff_gate_guard["✔ Scored test of the<br/>hand-off gate"]
     model_user_weak_identity{{"✔ Owner call: weaker<br/>binary identity"}}
@@ -76,7 +77,6 @@ flowchart TB
     model_delete_dead_laws["○ Delete laws that no<br/>longer run"]
     model_ledger_corrections["○ Correct the formula<br/>ledger against the<br/>code"]
     model_three_knobs_proof_rest["⛔ Rest of the three-<br/>knob proof plan"]
-    model_fix_inflight_count[/"▶ Honest in-flight<br/>count"/]
     model_gate_ledger_units["⛔ Units checked along<br/>ledger edges"]
     model_paper_v1 ~~~ model_open_points
     model_user_three_dials ~~~ model_visualizer_v1
@@ -126,15 +126,16 @@ flowchart TB
     model_defect_tau_o_quantized ~~~ model_fix_clocks
     model_handoff_rev5 ~~~ model_ledger_derivation_wave
     model_defect_three_knobs_delta_band ~~~ model_defect_stale_backlog_high_delta
-    model_fix_clocks ~~~ model_fix_hint_keyed_paths
-    model_ledger_derivation_wave ~~~ model_vm_handoff_gate_guard
-    model_defect_stale_backlog_high_delta ~~~ model_user_weak_identity
+    model_fix_clocks ~~~ model_fix_inflight_count
+    model_ledger_derivation_wave ~~~ model_fix_hint_keyed_paths
+    model_defect_stale_backlog_high_delta ~~~ model_vm_handoff_gate_guard
+    model_fix_inflight_count ~~~ model_user_weak_identity
     model_fix_hint_keyed_paths ~~~ model_wasm_fixes
     model_vm_handoff_gate_guard ~~~ model_fix_paper_p2
     model_user_weak_identity ~~~ model_fix_paper_p3
     model_wasm_fixes ~~~ model_rho_step_sites
-    model_fix_paper_p2 ~~~ model_skip_rule_efficiency
-    model_fix_paper_p3 ~~~ model_skip_rule_efficiency
+    model_fix_paper_p2 ~~~ model_rho_step_sites
+    model_fix_paper_p3 ~~~ model_rho_step_sites
     model_rho_step_sites ~~~ model_skip_rule_efficiency
     model_skip_rule_efficiency ~~~ model_toy_stage1
     model_toy_stage1 ~~~ model_toy_stage2_plan
@@ -151,7 +152,7 @@ flowchart TB
     model_fix_drain_backlog ~~~ model_delete_dead_laws
     model_fix_seat_rho_branches ~~~ model_ledger_corrections
     model_fix_srtt_sample_gain ~~~ model_three_knobs_proof_rest
-    model_delete_dead_laws ~~~ model_fix_inflight_count
+    model_delete_dead_laws ~~~ model_gate_ledger_units
     model_ledger_corrections ~~~ model_gate_ledger_units
     model_three_knobs_proof_rest ~~~ model_gate_ledger_units
     model_paper_v1 --> model_open_points
@@ -189,7 +190,7 @@ flowchart TB
     model_fix_drain_evidence_lag --> model_fix_drain_backlog
     model_fix_clocks --> model_fix_srtt_sample_gain
     model_three_knobs --> model_three_knobs_proof_rest
-    linkStyle 78,80,81,83,92 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 79,81,82,84,93 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -210,7 +211,7 @@ flowchart TB
     class model_s16_fountain,model_toy_stage1 dead
     class model_mode_switch_debts,model_open_constants,model_defect_rho_inert,model_defect_rate_vs_span,model_defect_tau_o_quantized,model_defect_three_knobs_delta_band,model_defect_stale_backlog_high_delta finding
     class model_paper_recon waiting
-    class model_shared_core,model_three_knobs,model_viz_three_knobs,model_sender_queue_law,model_fix_clocks,model_ledger_derivation_wave,model_wasm_fixes,model_toy_stage2_plan,model_fix_inflight_count inprog
+    class model_shared_core,model_three_knobs,model_viz_three_knobs,model_sender_queue_law,model_fix_clocks,model_ledger_derivation_wave,model_fix_inflight_count,model_wasm_fixes,model_toy_stage2_plan inprog
     class model_floor_hold,model_handoff_rev5,model_rho_step_sites,model_tail_and_hold,model_fix_seat_rho_branches parked
     class model_fix_hint_keyed_paths,model_fix_paper_p2,model_fix_drain_evidence_lag,model_delete_dead_laws,model_ledger_corrections next
     class model_fix_paper_p3,model_skip_rule_efficiency,model_ordering_hold,model_fix_drain_backlog,model_fix_srtt_sample_gain,model_three_knobs_proof_rest,model_gate_ledger_units blocked
