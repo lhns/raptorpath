@@ -1380,8 +1380,11 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                             let _ = reply.send(Err(anyhow::anyhow!("path {path} is already connected")));
                         }
                         IoCmd::Close => close = true,
-                        // F1: the rule below reads the new `wanted`.
-                        IoCmd::Nudge => {}
+                        // F1: the rule below reads the new `wanted`. A nudge is
+                        // activity: a view ≥ VIEW_REFRESH old is published now, so the
+                        // timer arms from a fresh publish, not from a stale one that
+                        // would fire at once and record a near-zero τ̂_o sample.
+                        IoCmd::Nudge => dirty = true,
                     }
                 }
                 section_end(ctr, sec);

@@ -310,6 +310,8 @@ struct PathGate {
     /// arms the timer as today's owner would.
     tau_o_floor_turns: u64,
     unarmed_ref: u64,
+    /// F1: the staged count at this turn's first decision (`None` before one).
+    staged_begin: Option<u64>,
 }
 
 impl PathGate {
@@ -540,6 +542,7 @@ impl HandoffGate {
                 p.tau_o_floor_turns += tau_o_at_floor(t.tau_o) as u64;
             }
             p.grant = Some(grant_of(open, beta));
+            p.staged_begin = Some(i.staged);
             p.turns += 1;
             p.closed_turns += (!open) as u64;
             if gauges {
@@ -590,18 +593,28 @@ impl HandoffGate {
     }
 
     /// F1: the turn's last look, after its staging and before its flush. Path i's
-    /// timer is wanted iff B_i ≥ β_i now; a path that turns wanted is queued for a
-    /// nudge ([`Self::nudges`]). Decides nothing the producer reads.
+    /// timer is wanted iff B_i + n_i ≥ β_i now, n_i = the datagrams this turn staged
+    /// on i: the next turn, staging as much against a view that the owner will not
+    /// refresh, would find the path closed (paper §6.8 F1). A path that turns wanted
+    /// is queued for a nudge ([`Self::nudges`]). Decides nothing the producer reads.
     pub(crate) fn last_look(&mut self, ins: &[(u32, PathIn)]) {
         self.nudges.clear();
         for (id, i) in ins {
-            let closed = !admits(i.backlog(), self.beta(*id, i));
+            let beta = self.beta(*id, i);
             let p = self.paths.entry(*id).or_default();
+            let n = p.staged_begin.map_or(0, |s0| i.staged.saturating_sub(s0));
+            let closed = !admits(i.backlog().saturating_add(n), beta);
             if closed && !p.wanted {
                 self.nudges.push(*id);
             }
             p.wanted = closed;
         }
+    }
+
+    /// Test seam: set path `id`'s look result directly (models of other look rules).
+    #[cfg(test)]
+    pub(crate) fn set_wanted(&mut self, id: u32, w: bool) {
+        self.paths.entry(id).or_default().wanted = w;
     }
 
     /// F1: whether path `id`'s last look found it closed.
