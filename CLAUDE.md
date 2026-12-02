@@ -121,7 +121,8 @@ the model; none asked whether the model was right.
   `GOLDEN_CAPTURE=1` re-capture. Code that moves from now on is class A
   only: no hint type, no δ/ρ- or path-count-selected branch, no env read.
   Known debt already in `raptorpath-math`: `p_fec_normal`'s cut (W22)
-  keeps a bounding test until it is fixed. `find_t_cut` (W14) has no
+  keeps a bounding test until it is fixed
+  (`test_p_fec_normal_vs_paper_phi_divergence_is_bounded`, in `raptorpath-wasm`). `find_t_cut` (W14) has no
   bounding test and no reader since its call site went (`c42331e9`); it is
   deleted, not bounded (roadmap `model-delete-dead-laws`, ledger C13).
   A decision is shared only when the model holds all its inputs, with an
