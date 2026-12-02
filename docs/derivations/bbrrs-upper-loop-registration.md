@@ -220,8 +220,8 @@ untouched. The registration's acceptance, cells and predictions stand as written
 
 Runs: `c2_control_oracle` with `BBRGP_RUN=3`, 6 variants × 20 rows × 32 seeds = 3 840 runs
 (4 220 s, 14 threads, Docker `rust:1-slim-bookworm`). Oracle rows reused from `full.log`
-(d100abf0). Scorer `score5.py`; raw lines and score kept in the session scratchpad
-(`dk5/out-ub5r/co.log`, `dk5/score5.out`), not committed.
+(d100abf0). Scorer `tools/bbrgp/score5.py`, its output `bbrrs-upper-loop-score.txt` (beside this
+doc); raw CO lines in the session scratchpad (`dk5/out-ub5r/co.log`), not committed.
 
 **Default is inert under the switches:** 640 of 640 default runs are identical to
 `full.log` (goodput, owd, W, every epoch fill).
@@ -238,7 +238,7 @@ Runs: `c2_control_oracle` with `BBRGP_RUN=3`, 6 variants × 20 rows × 32 seeds 
 | ub_rep_open | 0.959 / 0.985 | 20 | 96.56 / 19.37 | 0.59–0.98 | 1.06–1.51 | 1 |
 
 The oracle's own min goodput is 96.44–97.68 (100M) and 19.23–19.55 (20M). ub_rep's mean
-goodput equals or exceeds default's in every row (+0.01 to +2.6 Mbit/s; the gain is the
+goodput equals or exceeds default's in every row (+0.00 to +2.6 Mbit/s; the gain is the
 hole rows).
 
 **ub_rep per row** (owd ms against default; W / W_or):
@@ -259,8 +259,8 @@ hole rows).
 Gauges (ub_rep): R̂/R_ref median 0.96–1.04 in every row; per-round event count median
 25–116 at 100M, 7–26 at 20M, minimum 2–5 in the 20M d = 5 rows. Ratchet: last over
 second epoch median W 0.98–1.05, last over second R̂ 0.98–1.07 (no drift). Bind share
-(b̂·R̂ > T(2)): 0 where j/d ≤ 0.4 at 100M and in the d = 20 rows (W below v1), 0.31–0.63
-in the d = 5, j ≥ 3 rows.
+(b̂·R̂ > T(2)), row median: 0.31–0.63 in 5/3/20 and both 5/4 rate rows; 0 elsewhere
+(5/2, 5/3/100 and every d = 20 row), where W sits below v1's.
 
 ### Red tests and collapse (smoke run `out-ub5r`, same code)
 
@@ -272,7 +272,7 @@ in the d = 5, j ≥ 3 rows.
 | c1 collapse (hold / R2b) | PASS / 0, medW 534 kB | PASS / 0 all; ub_rep medW 271 kB, minW 263 kB (BDP 250 kB) |
 | c2 stale + burst share, b̂/link | 0 / 1.05 | 0 / 1.03–1.07 all, planted and not |
 
-Default suites: `cargo test --release -p raptorpath --lib transport::` 61 passed, 2 failed;
+Default suites (936986ea, and again at the result commit with the same outcome): `cargo test --release -p raptorpath --lib transport::` 61 passed, 2 failed;
 the 2 are `rcvbuf` socket tests that need an 8 MB `SO_RCVBUF` the container's
 `rmem_max` does not grant (environment, not cc). All `cc_sim` and `bbr_rs` tests pass.
 
@@ -300,8 +300,8 @@ re-score it.
 | prediction | read |
 |---|---|
 | ub_rep meets acceptance | **refuted** (item 4, one row, 1.5014) |
-| ub_rep owd 0.55–0.75 × default | held at 100M and d = 20 (0.59–0.85); **refuted** at 20M d = 5 (0.82–0.99) |
-| ub_rep W 1.05–1.25 × W_or | held at 100M and d = 20 (1.06–1.29); **refuted** at 20M d = 5 (1.32–1.50) |
+| ub_rep owd 0.55–0.75 × default | partly: inside in 9 of 20 rows (5/2/100, 5/2/20 on, 20/8, 20/12/100); 0.75–0.86 in 8 rows; 0.92–0.99 at 5/4/20 |
+| ub_rep W 1.05–1.25 × W_or | partly: inside in 10 of 20 rows; 1.27–1.29 in 4 rows; 1.32–1.50 in 6 (20M d = 5, 20/12/20 off) |
 | oracle parity in ≥ 16 rows | 13 on all epochs (misses: < 2 s tail epochs after the last ProbeRtt, mostly d = 20, plus one 5/4/20 seed); 20 of 20 on epochs ≥ 5 s |
 | misses where n ≤ 10 per round | partly: the one ≥ 5 s miss (5/4/20 on, seed 16, 0.985) has R̂ 8.6–11.1 ms from 2–4 events, as predicted |
 | ub_max fails 2, fails 4 at d5 100M | held |
@@ -325,6 +325,8 @@ re-score it.
 - **What remains above the oracle is A.** At 100M ub_rep sits at 1.06–1.29 × W_or; at 20M
   d = 5 at 1.32–1.50, where A/b̂ (5.5 ms) is a third of R_ref. A is cited v1 slack and was
   not a candidate here.
+- **Not scored:** j = 0, low-j and c1-type cells. At c1 ub_rep's window is ≈ 1.08 BDP
+  (default 2.1), so it departs from v1 on jitter-free paths; that needs its own cells.
 - **Few-sample risk is real but small:** 20M d = 5 drained rounds hold 2–10 events; one
   epoch in 640 runs at 20M loss-on read 0.985.
 
@@ -363,10 +365,16 @@ multiple of its minimum.
 
 - **Shape:** linear in b̂ and R̂, bytes, monotone; reads no δ, ρ or hint; no new constant.
   m̂ keeps its roles (Startup, Drain, ProbeRtt window, recovery floor, sampler guard).
-- **Stability:** b̂ → L iff R̂ + A/L ≥ R̄₀, which holds because R̂ ≥ R̄₀ (a max is at least
-  the mean). The per-round discovery factor is R̂/R̄₀ ≥ 1, so the window still probes.
+- **Stability:** b̂ → L iff R̂ + A/L ≥ R̄₀. R̂ is a drained-round maximum and R̄₀ the
+  loaded loop's mean at zero queue; on the simulator's paths R̂ ≥ R̄₀ held (R̂ ≈ 2(d + j)),
+  but the simulator has no host or ACK delay, so this is unverified where those dominate
+  R̄₀ (c1).
 - **No ratchet:** R̂ is replaced, not accumulated, once per filter period.
-- **Known limits:** (i) a round with few ACK events (T(1) of a few packets) can under-read
+- **Known limits:** (o) not scored at j = 0, low j or c1-type paths: at c1 (stale-stamp
+  scenario) ub_rep runs W ≈ 1.08 BDP (271 kB against 250 kB; default 534 kB), i.e. it
+  is not v1 on a jitter-free path, and the loop-stability paragraph says a window near
+  one BDP decays under any unmodelled delay; the next registration needs j = 0, low-j
+  and c1 cells; (i) a round with few ACK events (T(1) of a few packets) can under-read
   R̂ (20M d = 5: 2–10 events, one epoch at 0.985 fill); (ii) R̂ is refreshed only per
   ProbeRtt, so a path RTT rise is followed at W_m, as m̂ is; (iii) A still adds
   1.3–1.5 × at 20 Mbit/s.
@@ -392,5 +400,6 @@ multiple of its minimum.
    R̂ ignores events acking packets ≤ P_d (the amendment-1 defect); an absolute pin
    R̂/R_ref ∈ [0.9, 1.1] at c2; the existing collapse and ratchet tests unchanged.
 4. Guard: an engine change on the `bbr_rs` arm, so off-Bulk stages with execution
-   witnesses (`qru_us` printed, bind share > 0 on c2), batched with the other `bbr_rs`
+   witnesses (`qru_us` printed and set, and W = b̂·R̂ + A read back from `[QCC]`; the bind
+   share is 0 on a median c2 run, so it is not a witness), batched with the other `bbr_rs`
    fixes per the VM batching rule; no default flip.
