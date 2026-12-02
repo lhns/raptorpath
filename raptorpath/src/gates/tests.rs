@@ -57,7 +57,7 @@ const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "RWM_STORE_GAIN=2 RWM_STORE_BOOT=128 ",
     "RWM_THREE_TERM=0 RWM_SUM_CAP=1 RWM_LATE_BRAKE=0 ",
     "RWM_DELTA_CAP=1 RWM_ACK_MERGE=1 ",
-    "RWM_LOSS_SENT_TRUTH=0 RWM_RELEASE_1TO1=0 RWM_CHARGE_RECOVERY=0 ",
+    "RWM_LOSS_SENT_TRUTH=0 RWM_RELEASE_1TO1=0 ",
     "RWM_SIDLE_DERIVED=0 RWM_COLD_PLACE=0 ",
     "RWM_PLACE_WDIV_DERIVED=0 RWM_GEN=384 RWM_PIPELINE=2 ",
     "RWM_GEN_PIPE=1 RWM_GEN_R=unset RWM_GEN_RATE=9000 ",
@@ -88,7 +88,7 @@ fn removed_gates_in_the_environment_are_ignored() {
     // Suffixes, not quoted full-name literals: `forwarding_audit` scrapes
     // every quoted RWM_ literal in `src/` as an engine read, and these
     // are not.
-    const REMOVED: [&str; 17] = [
+    const REMOVED: [&str; 18] = [
         "POOL_DELIV",
         "FLOOR_BOUND",
         "PATIENCE_DERIVED",
@@ -106,6 +106,8 @@ fn removed_gates_in_the_environment_are_ignored() {
         // Plan 2b: the channel's path set is membership, unconditionally.
         "STORE_CAP_UNIFIED",
         "RECOV_MP_LIVE",
+        // E15: the recovery charge is unconditional (model-fix-inflight-count).
+        "CHARGE_RECOVERY",
         // Not a removed gate: a name no version of the engine ever read.
         "NEVER_A_GATE",
     ];
@@ -254,9 +256,10 @@ fn default_env_resolves_the_shipped_stack() {
         "RWM_ACK_MERGE ships default ON (paper §9.5); \
          RWM_ACK_MERGE=0 is the opt-out arm"
     );
-    // The three honest-accounting gates ship off: honest loss re-heats the
-    // loss-scaled recovery cadences, and the two ledger gates change the
-    // admission gauge's operand.
+    // The two honest-accounting gates ship off: honest loss re-heats the
+    // loss-scaled recovery cadences, and the release gate changes the
+    // admission gauge's operand. (The third, the recovery charge, is no
+    // longer a gate: every sequence is charged, ledger E15.)
     assert!(
         !g.loss_sent_truth,
         "RWM_LOSS_SENT_TRUTH ships default OFF pending the cadence re-derivation"
@@ -264,10 +267,6 @@ fn default_env_resolves_the_shipped_stack() {
     assert!(
         !g.release_1to1,
         "RWM_RELEASE_1TO1 ships default OFF (A/B arm)"
-    );
-    assert!(
-        !g.charge_recovery,
-        "RWM_CHARGE_RECOVERY ships default OFF (A/B arm)"
     );
     // The derived stall gauge is an instrument and ships off.
     assert!(
@@ -457,7 +456,6 @@ fn every_gate_accessor_reads_the_one_resolution() {
     assert_eq!(crate::scheduler::ack_merge_active(), g.ack_merge);
     assert_eq!(crate::scheduler::loss_sent_truth_active(), g.loss_sent_truth);
     assert_eq!(crate::scheduler::release_1to1_active(), g.release_1to1);
-    assert_eq!(crate::scheduler::charge_recovery_active(), g.charge_recovery);
     assert_eq!(crate::scheduler::sidle_derived_active(), g.sidle_derived);
     assert_eq!(crate::control::estimator::est_cadence_active(), g.est_cadence);
     assert_eq!(crate::transport::wire_compact_active(), g.wire_compact);

@@ -259,7 +259,8 @@ pub(crate) fn resolve_loss_sent_truth() -> bool {
 /// `loss + delta(outstanding)`
 /// (`sender_truth_release_pins_the_gauge_on_the_floor`).
 ///
-/// Composes with [`charge_recovery_active`]: this makes releases 1:1 with
+/// Composes with the unconditional charge of every sequence
+/// (`BatchCounter::next_charged`, ledger E15): this makes releases 1:1 with
 /// charges, that makes charges equal the wire. Not a dial.
 pub fn release_1to1_active() -> bool {
     crate::gates::get().release_1to1
@@ -269,28 +270,6 @@ pub fn release_1to1_active() -> bool {
 /// [`crate::gates::RuntimeGates::resolve`]).
 pub(crate) fn resolve_release_1to1() -> bool {
     crate::config::env_flag("RWM_RELEASE_1TO1", false)
-}
-
-/// `RWM_CHARGE_RECOVERY` (default off, experiment arm): meter the SACK-gap
-/// retransmit and the NACK repair margin.
-///
-/// Both build a `SymbolBatch` and call `transport.send_symbols` with no
-/// `charge_in_flight` and no `PathStats::symbols_sent`
-/// increment, while every other wire channel (source, taper correction, the
-/// generation arms, block-ARQ repair) meters both at the handoff. Recovery
-/// is exempt from the ack-clocked admission target, not from the ledger, and
-/// charging cannot deadlock these sites because neither reads `available()` or
-/// `cwnd_full`; they are budgeted by `cached_nack_budget` and the NACK
-/// congestion multiplier. The meters move together, as at the peer
-/// sites, so a battery cannot attribute among them. Not a dial.
-pub fn charge_recovery_active() -> bool {
-    crate::gates::get().charge_recovery
-}
-
-/// The resolve-time read behind [`charge_recovery_active`] (called once, from
-/// [`crate::gates::RuntimeGates::resolve`]).
-pub(crate) fn resolve_charge_recovery() -> bool {
-    crate::config::env_flag("RWM_CHARGE_RECOVERY", false)
 }
 
 /// `RWM_SIDLE_DERIVED` (default off, instrument): behaviour-inert. The
