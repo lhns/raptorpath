@@ -319,15 +319,14 @@ fn test_corrupt_framed(framed: bytes::Bytes) -> bytes::Bytes {
 
 /// The hand-off gate's candidate step for one first send: with the gate on, the
 /// paths the site's own decision admitted (`check` before the read), so one
-/// decision pays for one send and there is no second read. Takes no retention bit;
-/// the caller's one `reliable` branch picks the placement law.
-fn first_send_open(hg: &super::hoff_gate::HandoffGate) -> Vec<u32> {
-    let open = if hg.on() { hg.granted() } else { Vec::new() };
+/// decision pays for one send and there is no second read. Placement asks
+/// `is_granted` per candidate (the same set as `granted()`, without building it).
+/// Takes no retention bit; the caller's one `reliable` branch picks the placement law.
+fn first_send_open(hg: &super::hoff_gate::HandoffGate) {
     debug_assert!(
-        !hg.on() || hg.bypass().is_some() || !hg.has_views() || !open.is_empty(),
+        !hg.on() || hg.bypass().is_some() || !hg.has_views() || !hg.granted().is_empty(),
         "an untagged first send reached placement with no admitted path"
     );
-    open
 }
 
 /// Placement of one first send by the per-symbol law (the reliable arm), and its
@@ -336,9 +335,9 @@ pub(crate) fn place_first_send_symbol(
     hg: &mut super::hoff_gate::HandoffGate,
     sched: &crate::scheduler::Scheduler,
 ) -> u32 {
-    let open = first_send_open(hg);
+    first_send_open(hg);
     let source_path = if hg.on() {
-        sched.place_symbol_among(false, &[], &|id| open.contains(&id)).unwrap_or(0)
+        sched.place_symbol_among(false, &[], &|id| hg.is_granted(id)).unwrap_or(0)
     } else {
         sched.place_symbol(false, &[]).unwrap_or(0)
     };
@@ -354,9 +353,9 @@ pub(crate) fn place_first_send_best(
     hg: &mut super::hoff_gate::HandoffGate,
     sched: &crate::scheduler::Scheduler,
 ) -> u32 {
-    let open = first_send_open(hg);
+    first_send_open(hg);
     let source_path = if hg.on() {
-        sched.best_source_path_among(&|id| open.contains(&id)).unwrap_or(0)
+        sched.best_source_path_among(&|id| hg.is_granted(id)).unwrap_or(0)
     } else {
         select_source_path(sched)
     };

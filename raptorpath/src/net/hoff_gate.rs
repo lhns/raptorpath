@@ -561,6 +561,12 @@ impl HandoffGate {
         ids
     }
 
+    /// Whether the newest decision admitted path `id` (membership of [`Self::granted`],
+    /// read per placement candidate with no allocation).
+    pub(crate) fn is_granted(&self, id: u32) -> bool {
+        self.paths.get(&id).is_some_and(|p| matches!(p.grant, Some(Grant::Admit | Grant::Cold)))
+    }
+
     /// Whether the gate reads any path view yet (a decision over no view admits nothing and refuses nothing).
     pub(crate) fn has_views(&self) -> bool {
         !self.views.is_empty()
@@ -573,7 +579,9 @@ impl HandoffGate {
 
     /// Paths with room now (placement's candidate set for a first send). Empty
     /// only when every path is closed. The newest decision: it grants (or
-    /// revokes) the token of every path it covers.
+    /// revokes) the token of every path it covers. The engine decides through
+    /// [`Self::check`] and spends with [`Self::is_granted`]; this form drives the tests' model.
+    #[cfg(test)]
     pub(crate) fn open_ids(&mut self, ins: &[(u32, PathIn)]) -> Vec<u32> {
         let mut open = Vec::new();
         for (id, i) in ins {
@@ -793,14 +801,6 @@ impl HandoffGate {
     pub(crate) fn check_live(&mut self, waiting: bool) -> bool {
         let ins = self.read_decisions();
         let open = self.check(waiting, &ins);
-        self.buf = ins;
-        open
-    }
-
-    /// Placement's candidate set for a first send, live.
-    pub(crate) fn open_live(&mut self) -> Vec<u32> {
-        let ins = self.read_decisions();
-        let open = self.open_ids(&ins);
         self.buf = ins;
         open
     }

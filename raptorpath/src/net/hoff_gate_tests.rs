@@ -937,7 +937,8 @@ fn the_site_decides_and_emit_source_spends_that_decision() {
     let e = flat(include_str!("emit_source.rs"));
     let m = flat(include_str!("mod.rs"));
     assert!(!e.contains("open_live()"), "emit_source re-reads the views");
-    assert!(e.contains("hg.granted()"));
+    assert_eq!(e.matches("hg.is_granted(id)").count(), 2, "both placements spend the site's decision");
+    assert!(!e.contains("open.contains(&id)"), "placement builds the granted set per send");
     assert!(m.contains("ifhg.on()&&!hg.check_live(tun.has_queued())"), "the burst loop decides before it reads");
     assert!(!m.contains("tun.has_queued()&&!hg.check_live"), "the burst-loop check is skipped on an empty-looking intake");
     assert!(m.contains("let _ = hg.check_live(false); hg.set_bypass(Some(hoff_gate::Bypass::Timer))".replace(' ', "").as_str()));
@@ -1093,7 +1094,7 @@ fn the_decision_read_loads_its_inputs_only_and_agrees_with_the_full_read() {
 fn per_decision_sites_use_the_lean_read_and_the_turn_sites_the_full_one() {
     let g = flat(include_str!("hoff_gate.rs"));
     assert!(g.contains("fncheck_live(&mutself,waiting:bool)->bool{letins=self.read_decisions();"));
-    assert!(g.contains("fnopen_live(&mutself)->Vec<u32>{letins=self.read_decisions();"));
+    assert!(!g.contains("fnopen_live("), "the second per-send read is gone (placement spends the decision)");
     assert!(g.contains("letins=ifself.gauges{self.read_all()}else{self.read_decisions()};letpaused=self.begin_turn("), "the turn top reads in full only for the gauges");
     assert!(g.contains("letmutins=self.read_all();for((_,i),(_,v))inins.iter_mut()"), "end_turn_live keeps the full read under the gauges");
 }
