@@ -15,6 +15,8 @@ Per row, LATE = t >= 15 s, the client sender only ([DIAG] ticks whose cum= excee
   gp      goodput, 600 MB / the client's virtual completion time, Mbit/s
   pw      [PWSEAM] p0/p1 = overridden/calls (the window seam's execution witness)
   slow_s  share of LATE seconds in which leg 1 got at least one placement
+  k_i     I_i/(lam_i·s_i), the count each leg's load term reads over its own outstanding (round 2); a1 = I_1 - lam_1·s_1
+  pt      [PTSEAM] t=, the placement temperature behaviour read; hoff = [GATES] RWM_HOFF_GATE (round 2)
 Per arm and W: medians over seeds; gp/ctl with ctl = the arm's W 2048 median; W95/W98 by linear
 interpolation of the per-W medians (as store-coupling/coupling.py); a seeded bootstrap over seeds
 (rows resampled within each W) gives 90 % intervals for W95 and for the scored ratios.
@@ -35,6 +37,8 @@ CONV = re.compile(r"p(\d):sp=(\d+)")
 VIRT = re.compile(r"\[FS\] outcome=(\S+) virt_s=([\d.]+)")
 PW = re.compile(r"\[PWSEAM\] win=(\S+) p0=(\d+)/(\d+) p1=(\d+)/(\d+)")
 PX = re.compile(r"\[PXSEAM\] on=(\d) p0=(\d+)/(\d+) p1=(\d+)/(\d+)")   # round 2 (excess seam); absent in round 1
+PT = re.compile(r"^\[PTSEAM\] t=([\d.eE+-]+)")                     # round 2 redesign (resolved placement T)
+HOFF = re.compile(r"^\[GATES\] .*?RWM_HOFF_GATE=(\S+)")            # round 2 redesign (gate-off scope)
 NAME = re.compile(r"c8-100@def-(.+)W(\d+|dyn)-s(\d+)-r1-a1-all\.log$")
 
 
@@ -43,6 +47,8 @@ def row(path):
     ticks, conv = [], []
     pw = None
     px = None
+    pt = None
+    hoff = None
     for line in open(path, errors="replace"):
         m = DIAG.match(line)
         if m:
@@ -65,6 +71,14 @@ def row(path):
         m = PW.search(line)
         if m:
             pw = tuple(int(x) for x in m.groups()[1:])
+            continue
+        m = PT.match(line)
+        if m:
+            pt = float(m.group(1))
+            continue
+        m = HOFF.match(line)
+        if m:
+            hoff = m.group(1)
             continue
         m = PX.search(line)
         if m and int(m.group(3)) + int(m.group(5)) > 0 or (m and px is None):
@@ -89,7 +103,12 @@ def row(path):
     tk = [x for x in ticks if x[0] <= t1]
     med = lambda f, i: st.median([f(L[i]) for _, _, _, L in tk])
     io = [st.median([L[i]["I"] / L[i]["sout"] for _, _, _, L in tk if L[i]["sout"] > 0] or [float("nan")]) for i in (0, 1)]
+    s_med = [med(lambda x: x["s"], i) for i in (0, 1)]
+    I_med = [med(lambda x: x["I"], i) for i in (0, 1)]
     return dict(
+        k=[I_med[i] / max(1e-9, lam[i] * s_med[i] / 1e3) for i in (0, 1)],    # count witness I/(lam·s) per leg
+        a1=I_med[1] - lam[1] * s_med[1] / 1e3,                               # the slow leg's additive count offset
+        pt=pt, hoff=hoff,
         lam=lam, share=lam[1] / max(1e-9, sum(lam)), gp=gp,
         s=[med(lambda x: x["s"], i) for i in (0, 1)], w=[med(lambda x: x["w"], i) for i in (0, 1)],
         I=[med(lambda x: x["I"], i) for i in (0, 1)], sout=[med(lambda x: x["sout"], i) for i in (0, 1)],

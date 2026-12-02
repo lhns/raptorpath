@@ -1,7 +1,7 @@
 # sim-c8-honest-inputs: does the c8 fast-leg queue go with honest placement inputs, or does placement's law need changing? (registered simulator experiment, 2026-12-02)
 
 Node: `place-defect-spill-queue`. Background: `store-coupling.md` (the spill queue), ledger K05/K06 (`ledger-wave/K.md`), `inflight-count.md` (E15, branch `inflight-fix` 8082d61a).
-Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row, pending review.
+Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row; its decision (§4.4's H criterion and §4.7) **withdrawn on review before any row ran**. §5: round 2 redesigned (W₉₅ against the pooled control in round 1's pre-data bands, verdicts per arm, temperature arms as the positive control, fluid model re-taken from measured inputs), committed before any round-2 row, pending a second review.
 
 ## 1. Fidelity first: the simulator must reproduce the stored c8 static map (pass clause, written before reading any row)
 
@@ -266,6 +266,8 @@ A round 2, registered fresh with fresh seeds, would need:
 
 ## 4. Round 2: registration (committed and pushed before any round-2 row; to be reviewed before it runs)
 
+> **Withdrawn in part before any round-2 row ran (review, 2026-12-02).** §4.4's H criterion and the §4.7 decision are withdrawn and replaced by §5. The rest of §4 (arms, seams, void order, stall class, pooled control) stands as amended in §5. §4.5's predictions are superseded by §5.7.
+
 ### 4.1 What changes from round 1, and why
 
 | round 1 defect (§3) | round 2 |
@@ -398,3 +400,303 @@ As round 1 (§2.7), plus:
 - **R (release identity): PASS.** `cargo build --release -p raptorpath` (Docker, rust:1-slim-bookworm, fresh target volumes) gives `raptorpath` sha256 `803667165f5c064c7b9f1d706dc38629fa419bb3fc3ef891d5afa2a2407eac77` at both `02cf9213` (main) and `3a94ad8e` (both seams). Log: `r2-identity.log`.
 - The test build at `0caab882` (the fix stack with both seams) compiles.
 - `score2.py` and `stall2.py` were smoke-tested on the round-1 rows, with FW's rows copied as a stand-in FWX. That output is not a result.
+
+## 5. Round 2, redesigned after review (supersedes §4.4's H and §4.7; committed and pushed before any round-2 row; to be reviewed again before it runs)
+
+### 5.1 Why §4's decision was withdrawn (review, 2026-12-02)
+
+- **H could not hold, by the law's own formula.**
+  - The rows report `rtt=` in whole milliseconds, so s₀ ≤ 18.5 means s₀ ≤ 18 ms. That asks for a share S(288) of about 0.133–0.144, which is 90–100 % of the plateau.
+  - Under the excess form, s₀ = 18.5 ms gives S ≈ 0.006–0.024 (the review's `fv.py`).
+  - So "LAW BEYOND THE LOAD TERM" was the fall-through, not an outcome the data could select.
+- **The decision did not name its arms.** "INPUTS SUFFICE" could fire on MW, which still reads main's undercount.
+  - A void arm fell through to the next row.
+  - "LOAD-TERM FORM" told K05 to change, but the excess seam is a reading of the law, not a fix candidate.
+  - R1 was two-way.
+  - The scorer did not read witnesses R and I itself.
+- **The fluid model's inputs were not the measured ones.**
+  - The slow leg's fixed count is additive (I₁ − λ₁s₁ = 7–35 symbols), not 1.6×.
+  - The fast leg's count factor is 1.06–1.11 (fixed) and 0.50 (main).
+  - R is 35–42, not 25; λ₀ is 9 610–9 830, not 9 538.
+- **Kept, with the fixes below:**
+  - the five arms and their seams;
+  - the void order;
+  - the stall class, now split by kind;
+  - the pooled control;
+  - fresh seeds 201–210.
+
+### 5.2 The primary statistic, locked before any row: W₉₅ against the pooled control, read in round 1's pre-data bands
+
+**The statistic.** W₉₅(X) is the store W at which arm X's median goodput first reaches 0.95 of the pooled control. It is linear interpolation over the static cells, with the control at W 2048 as the last point (`hi.interp_point`).
+- **The pooled control** is the median goodput of every goodput-valid W 2048 row of the five base arms (§5.3). It needs n ≥ 30.
+- **The fraction removed** is r(X) = (W₉₅(M) − W₉₅(X)) / (W₉₅(M) − 272.8). Both W₉₅ and r carry a 90 % interval from a joint bootstrap (2 000 resamples, seeded): rows are resampled within each cell and within the pool.
+
+**Why W₉₅ and not a share crossing.**
+1. **Its bands were written before any data.** B = 313.7 and the r bands (≥ 0.7 removes, ≤ 0.3 leaves) were registered in §2.6, on W₉₅, before round 1 ran. A share threshold S★ has no such ground: 0.107 is a round-1 reading, and 0.12 was §4's own operationalisation.
+2. **It measures the question.** The question is how much store c8 needs. The share is the mechanism, and it enters the verdict as a witness (§5.5).
+3. **On round 1 the two statistics disagree on MW's verdict**, so the choice could not be made by seeing which one "works". The post hoc reading below shows it.
+
+**Post hoc, on round 1's rows under round 2's remedies.** This is labelled post hoc and is not a result (`power2.py`, `power2.out`). It uses the stall void by kind and the pooled control (n = 29, 105.8 Mbit/s).
+
+| arm | W₉₅ [90 %] | r [90 %] | share-crossing analogue r (S★ 0.107 / 0.12) |
+|---|---|---|---|
+| M | 319.4 [309.0, 347.5] | — | — |
+| MW | 289.0 [278.0, 303.1] | 0.65 [0.45, 0.89] | 0.83 / 0.74 |
+| F | 316.9 [307.6, 379.0] | 0.05 [−1.08, 0.39] | 0.23 / 0.26 |
+| FW | 312.6 [283.8, 330.3] | 0.15 [−0.07, 0.76] | 0.16 / 0.23 |
+
+- **MW is the outcome to watch.** On round 1's rows it sits under B (289 ≤ 313.7), below M, at r = 0.65, just under the 0.7 line.
+  - The review read this as MW clearing round 1's bar. On this script it is PARTIAL under §5.5.
+  - Either share crossing would have put it above 0.7.
+  - This is why the pre-data W₉₅ bands are the fair choice. It is also why the registration does not let MW's outcome stand for "inputs suffice": MW reads main's count.
+- **Power.** The n proxy in `power2.out` draws n rows per cell from round 1's rows. It gives these 90 % ranges of r:
+
+  | n | MW | FW | F |
+  |---|---|---|---|
+  | 10 | [0.46, 0.87] | [−0.02, 0.52] | [−0.75, 0.28] |
+  | 16 | [0.48, 0.84] | [0.01, 0.40] | [−0.50, 0.21] |
+
+  - Beyond n = 10 the width barely shrinks. It comes from interpolating between coarse cells, where M's median sits at 0.950 on the W 320 cell.
+  - So n stays at 10 (8 minimum), and the cells **W 272, 304 and 336** are added to bracket every predicted crossing.
+  - With these ranges, round-1-like data would read MW PARTIAL, F LEAVES and FW LEAVES under §5.5. Every one of them is a scoreable verdict, not a NEEDS-MORE.
+
+### 5.3 Cells, seeds, top-ups and voids
+
+**Cells.**
+- Static W ∈ {192, 224, 256, 272, 288, 304, 320, 336, 384, 448}, with `RWM_STORE_PATH_POOL` = W/2.
+- W 2048 (the control).
+- The dynamic law, for the base arms only and report-only.
+
+**Seeds.** 201–210 for every arm and cell.
+
+**Top-up seeds, registered now: 211, 212, 213, 214.**
+- **The trigger.** After the grid, `score3.py topup` reads only the void fields: NO_DATA, the stall kind and the static-store witness. It lists every cell (W) at which any arm has fewer than 8 rows valid for goodput or for share.
+- **The run.** Seeds 211–214 then run at those cells **for every arm**, so the arms stay paired on seeds. This covers seed-correlated stalls; round 1's M stalls sat in seed 101 at every W.
+- **One round only.** After it, a cell with n < 8 is unscoreable for that arm.
+
+**Void order, applied before any scored field is read.**
+1. **NO_DATA:** `[FS] outcome` ≠ `client_ok`.
+2. **STALL, by kind** (`stall2.py`; the class of §4.3 is unchanged, only the kind is new). A qualifying run is `src=0` on consecutive client ticks spanning ≥ 2.0 s, at t ≥ 1 s, within the first 90 % of the ticks.
+   - **late:** some qualifying run reaches t ≥ 15 s (LATE). A run that straddles 15 s counts as late. **The row is void.**
+   - **pre:** every qualifying run ends before t = 15 s. **Only the row's goodput fields are void** (W₉₅, the control). Its LATE share fields stay valid.
+   - Round 1 under this split (`stall2.py` on the round-1 rows): 8 pre-LATE (M 6, all seed 101 at W 192–320 and 2048; FW 2, in the dynamic cell) and 15 late (M 11, 8 of them in the dynamic cell; F 3; FW 1). MW had none.
+3. **The static-store witness** (C = W on ≥ 95 % of LATE ticks, W ≤ 448). A failing row is void; with more than one failing row, the cell is void.
+4. **n per cell and per field** (goodput, share). A field with n < 8 is unscoreable in that cell.
+
+### 5.4 Arms (9), witnesses and scope
+
+| arm | binary (ref) | env | count | window | load term | T |
+|---|---|---|---|---|---|---|
+| M | `sim-c8-honest-inputs` at `b87dedbc` | none | main | Copa | (I/W)·s | 0.15 |
+| MW | same | `RWM_TEST_PLACE_WIN=152.6,95.4` | main | oracle | (I/W)·s | 0.15 |
+| MWT30 | same | MW's + `RWM_PLACE_T=0.30` | main | oracle | (I/W)·s | 0.30 |
+| MWT60 | same | MW's + `RWM_PLACE_T=0.60` | main | oracle | (I/W)·s | 0.60 |
+| F | `sim-c8-honest-inputs-fix` at `b2193de6` | none | fixed | Copa | (I/W)·s | 0.15 |
+| FW | same | `RWM_TEST_PLACE_WIN=152.6,95.4` | fixed | oracle | (I/W)·s | 0.15 |
+| FWX | same | FW's + `RWM_TEST_PLACE_EXCESS=1` | fixed | oracle | ((I − W)⁺/W)·s | 0.15 |
+| FWXT30 | same | FWX's + `RWM_PLACE_T=0.30` | fixed | oracle | ((I − W)⁺/W)·s | 0.30 |
+| FWXT60 | same | FWX's + `RWM_PLACE_T=0.60` | fixed | oracle | ((I − W)⁺/W)·s | 0.60 |
+
+**The refs.**
+- `b87dedbc` is `3a94ad8e` plus a test-seams echo, and `b2193de6` is `0caab882` plus the same commit, merged (no rebase).
+- The echo: at the end of each row, `[PTSEAM] t=<T>` prints `place_temperature()`, the resolved gate placement read, not a re-parse of the env. `[GATES]` prints the gate line.
+- It is test-seams and test code only. Witness R is re-checked at `b87dedbc` (§5.10).
+
+**The temperature arms.**
+- `RWM_PLACE_T` is read by the release binary (`gates.rs` `place_t`), so these arms need no new seam.
+- **The direction is hotter only, and it is the positive control for "law beyond the load term".** If the propagation price (½ + ε)·ŵ/ref at T = 0.15 is what keeps the slow leg unfed until the fast leg queues, a hotter T must feed it sooner.
+- K06 points the other way: its law-route derivation gives T* = 0.037–0.072, colder than 0.15. Colder is **not run**. The model predicts it raises W₉₅ (FWX 297, MW 288; `fluid3.out`, model only).
+- A REMOVES on a hotter arm is therefore evidence about what holds the queue, not a fix direction. It conflicts with K06 and needs an owner ruling.
+
+**Scope.** These results hold for the gate-off machine only (`[GATES] RWM_HOFF_GATE=0`, a witness on every row), the static store, Bulk and reliable delivery, at c8 in the simulator.
+
+**Arm witnesses.** If any fails, the arm is UNSCOREABLE (§5.5), and so is every decision line that reads it.
+
+| witness | condition |
+|---|---|
+| seam W on / off | as round 1 (`[PWSEAM]`); on for MW, FW, FWX and the four T arms |
+| seam X on / off | `[PXSEAM] on=1`, calls > 0 on both paths, and the excess non-zero on leg 0 in ≥ 5 % of calls at W ≥ 288 (FWX, FWXT30, FWXT60); `on=0` and calls = 0 elsewhere |
+| T echo | `[PTSEAM] t=` equals the arm's T on every row |
+| gate-off | `[GATES] … RWM_HOFF_GATE=0` on every row |
+| count fix (F, FW, FWX, FWXT30, FWXT60) | at every static W: as round 1 (fast-leg `infl/sout` ≥ 0.6 and ≥ 1.5× M's), **and** the fast leg's count witness k₀ = I₀/(λ₀s₀) in 0.9–1.3 (round 1 read 1.04–1.11) |
+| **R: release identity** (read by the scorer from `r2-identity.log`, `r2b-identity.log`) | `raptorpath` sha256 at `02cf9213`, `3a94ad8e` and `b87dedbc` all equal `80366716…2a2407eac77` |
+| **I: identity rows** (compared by the scorer) | M W 320 s42 on `b87dedbc`: `-c.log` byte-identical to §1.1's row on `02cf9213` (`fid-rows.tgz`). FW W 320 s101 on `b2193de6`: its client `[DIAG]` lines (cum > 100) byte-identical to round 1's FW row (`reg-rows-FW.tgz`). Round 1's full logs were not kept; the slim tree holds every client tick |
+
+**The excess seam's witness passes without a queue.**
+- The fixed count reads I₀ ≈ 1.07·λ₀·16.5 ms ≈ 171 queue-free, against the oracle's W₀ = 152.6. So FWX charges about 2.0 ms on leg 0 with no queue at all (`fluid3.out`).
+- The oracle is **not** recalibrated to the count. Doing so would change FW too, and break witness I and the R1/R4 replication.
+- Instead the charge is in the model's predictions (k₀ = 1.07), and the scorer reports **I₀/W₀ and the excess-positive share at W 192** for each excess arm.
+
+**Readouts (not voids).**
+- The count witness per leg: k_i = I_i/(λ_i·s_i), and the slow leg's additive offset a₁ = I₁ − λ₁s₁, per arm and W.
+- The FWX stall rate, a named readout (§5.8).
+
+### 5.5 Per-arm verdict (scored literally by `score3.py`, in this order)
+
+**Global preconditions.** If any of these fails, every arm is UNSCOREABLE:
+- witness R;
+- witness I;
+- M's arm witness;
+- the pooled control has n ≥ 30;
+- 290 < W₉₅(M) < ∞;
+- M's deciding cells have n ≥ 8.
+
+**Deciding cells** of an arm X:
+- the two static cells that bracket X's 0.95 crossing on the point estimate, needing n ≥ 8 for goodput;
+- W 288 and W 320, needing n ≥ 8 for share (the mechanism comparison).
+
+**Verdict V(X)** for X ≠ M, taking the first rule that applies:
+
+| # | verdict | condition |
+|---|---|---|
+| 1 | UNSCOREABLE | a global precondition fails, X's arm witness fails, or a deciding cell of X has n < 8 |
+| 2 | NEEDS-MORE-grid | W₉₅(X) lies off the grid (below 192 or above 448) |
+| 3 | **LEAVES** | r ≤ 0.3, and r's interval lies wholly below 0.7 |
+| 4 | OUTSIDE-SET | r > 0.3, but S_X > S_M is not shown at both W 288 and W 320 (90 % bootstrap interval of the median difference wholly above 0): the store moved without the split |
+| 5 | **REMOVES** | r ≥ 0.7, r's lower bound > 0.3, and W₉₅(X) ≤ B = 313.7 |
+| 6 | **PARTIAL** | r > 0.3, r's interval within (0, 1), and not REMOVES |
+| 7 | NEEDS-MORE-power | otherwise |
+
+### 5.6 Decision lines (each reads only the arms it names; every line is printed)
+
+A line that reads an arm whose verdict is UNSCOREABLE or NEEDS-MORE prints **NOT DECIDED (arm, verdict)**. It never falls through to another line.
+
+| line | reads | statement |
+|---|---|---|
+| D1 | F | the count fix alone removes / partly removes / leaves the spill queue |
+| D2 | MW | the honest window removes / partly removes / leaves the spill queue **while placement reads main's count**. Not an inputs-suffice outcome |
+| D3 | FW | REMOVES: **INPUTS SUFFICE** (both inputs honest). Otherwise: with both inputs honest, placement partly removes / leaves the queue |
+| D4 | FW, FWX | see the outcomes below |
+| D5 | MW, FWX | W₉₅(FWX) − W₉₅(MW) with its interval: FWX needs less store (wholly < 0), more (wholly > 0), or not separated |
+| D6 (FWX machine) | FWX, FWXT30, FWXT60 | see the outcomes below |
+| D6 (MW machine) | MW, MWT30, MWT60 | as the FWX machine |
+
+**D4 outcomes (the load term's form):**
+- **FW REMOVES:** moot, the inputs suffice.
+- **FW LEAVES and FWX REMOVES or PARTIAL:** **LOAD-TERM FORM.** Charging pipe occupancy as queue holds all (or part) of the queue under honest inputs. This is a reading of the law, not a fix candidate: a candidate needs its own formula-first derivation and registration.
+- **FW LEAVES and FWX LEAVES:** **NOT THE FORM.**
+- **FW PARTIAL, FWX REMOVES, and W₉₅(FWX) < W₉₅(FW) by the bootstrap rule:** **LOAD-TERM FORM (the rest).**
+- **Anything else:** OUTSIDE THE REGISTERED SET.
+
+**D6 outcomes (temperature, the positive control):**
+- **FWX REMOVES:** moot at T 0.15; the T arms are reported.
+- **FWX OUTSIDE-SET:** OUTSIDE THE REGISTERED SET.
+- **FWX LEAVES or PARTIAL, and a hotter arm REMOVES:** **LAW BEYOND THE LOAD TERM, positive control met.** T, against the propagation price, holds the rest. This is against K06's direction: an owner ruling, not a fix.
+- **FWX LEAVES or PARTIAL, and both hotter arms LEAVE or are PARTIAL:** **NOT T EITHER (to 0.60).** The cause is outside this experiment.
+- **Anything else:** OUTSIDE THE REGISTERED SET.
+
+`smoke3.py` (`smoke3.out`) drives the scorer with synthetic rows through 12 scenarios and reaches every verdict and every line above, including:
+- a void arm giving NOT DECIDED on exactly the lines that read it;
+- M's witness failing, which makes everything UNSCOREABLE;
+- a deciding cell with n = 7;
+- OUTSIDE-SET;
+- NEEDS-MORE-power and NEEDS-MORE-grid.
+
+### 5.7 Predictions (each scored three-way: HOLDS / REFUTED / NOT SHOWN or UNSCORED)
+
+**Source.** `fluid3.py` (`fluid3.out`) supersedes `fluid2.py`. Both regimes are solved as 1-D roots, so a point either closes or is flagged; flagged ('*') points (the slow leg above its link) are not predictions. Its inputs are the measured ones (§5.1):
+
+| input | value | provenance |
+|---|---|---|
+| R | 38 | measured 35–42 |
+| L₀ | 9 700 | measured 9 610–9 830 |
+| fast-leg count factor k₀ | 1.07 fixed; 0.50 (M) / 0.54 (MW) main | measured |
+| slow-leg count | λ₁s₁ + 15 fixed; × 0.22 / 0.16 main | measured |
+| goodput | (λ₀ + λ₁)/11 360 | round-1 W 2048 source rate |
+
+- **Bands** are the min–max over R 35/42, L₀ 9 610/9 830 and a 8/35.
+- **Checked against round 1 before use:**
+
+  | arm | model W₉₅ | round-1 post hoc |
+  |---|---|---|
+  | M | 322.0 | 319.4 |
+  | MW | 272.9 | 289.0 |
+  | F | 302.8 | 316.9 |
+  | FW | 316.3 | 312.6 |
+
+  So the measured W₉₅ lies at the model value plus −3.7 to +16.1.
+- **The registered W₉₅ band for an arm the model alone predicts** is its model band widened by that residual: [model_lo − 3.7, model_hi + 16.1].
+- **The shares** at W ≤ 320 sit at 0.9–1.25 × round 1's (MW and F over-read at W 288–320).
+
+| # | prediction | HOLDS if | REFUTED if |
+|---|---|---|---|
+| R1 (replication, M, MW, F, FW) | the share at round 1's 7 cells within max(0.008, 15 %) of round 1's (§3.4) | ≥ 5 cells inside | ≥ 3 scoreable cells outside |
+| R2 | MW > M at every W ≤ 320 | shown at every one of them | MW ≤ M (interval wholly ≤ 0) at any |
+| R3 | F > M at W 224–320, ratio 1.05–1.6 | shown at all four, ratio in band | not shown at ≥ 2, or ratio > 2 |
+| R4 | FW < MW at W 224–384 | shown at all eight | FW ≥ MW (interval wholly ≥ 0) at any |
+| W-rep | W₉₅ within round 1's post hoc 90 % intervals: M 300–347.5, MW 278.0–303.1, F 307.6–379.0, FW 283.8–330.3 | point inside | the interval wholly outside |
+| W-FWX | W₉₅(FWX) in 273.7–304.4 (model 277.4–288.3, central 283.9) | point inside | the interval wholly outside |
+| W-T30 | W₉₅(MWT30) in 244.1–270.9 (model 247.8–254.8); W₉₅(FWXT30) in 249.0–281.7 (model 252.7–265.6) | point inside | the interval wholly outside |
+| V | MW PARTIAL; F LEAVES; FW LEAVES; FWX PARTIAL or REMOVES (model r 0.71–0.89; with the residual, 0.32–0.98 against M at 319.4); MWT30 and FWXT30 REMOVES | the verdict as predicted | a different scoreable verdict (UNSCOREABLE or NEEDS-MORE: unscored) |
+| **X1** (the sharp one: the excess form costs below the crossover and pays above it) | FWX < FW at W 192 and 224, and FWX > FW at W 288, 304, 320 and 336. The model crosses between 224 and 272 (FWX 0.003 / 0.021 against FW 0.018 / 0.032; 0.084 against 0.068 at W 272) | all six shown | FWX > FW at W 192, or FWX < FW at W 304 or 320 (intervals wholly beyond 0) |
+| X2 | s₀,FWX(320) in 20–23.5 ms (model q₀ 4.0–5.5 ms over 16.5, plus round 1's integer-ms offset 0.1–1.3) | inside | ≤ 19 or ≥ 24.5 ms |
+| X3 | S_FWX/model in 0.8–1.25 at W 256, 272, 288, 304 and 320 (model 0.061, 0.084, 0.107, 0.130, 0.151) | ≥ 4 inside | ≥ 3 outside |
+| T1 | at T 0.60 the slow leg is fed at once: S(192) ≥ 0.15 for MWT60 and FWXT60 (model 0.182 / 0.171, the slow leg at its capacity share). Their W₉₅ is **not predicted**: the model's points near the crossing are flagged | both ≥ 0.15 | either ≤ 0.12 |
+
+**Predicted outcome.**
+- D1 and D3 LEAVE.
+- D2 is PARTIAL.
+- D4 is **LOAD-TERM FORM**: FWX PARTIAL or REMOVES, while FW LEAVES.
+- D5 is not separated or FWX ≤ MW.
+- D6 depends on FWX:
+  - if FWX is PARTIAL, **the positive control is met** through FWXT30, and through MWT30 on the MW machine;
+  - if FWX REMOVES, D6 on the FWX machine is moot.
+- **This reverses §4.5's predicted LAW BEYOND THE LOAD TERM.** That prediction rested on the H criterion and on the model's old inputs. Both are withdrawn.
+
+### 5.8 Stall readout (registered; not a void beyond §5.3)
+
+- **S1 and S2** are as §4.6: MW ≤ 3 % and M ≥ 8 %, with M > MW by one-sided Fisher p < 0.05; F, FW and FWX each ≤ 8 %.
+- **The FWX stall rate is a named readout.** The prediction is ≤ 8 % (S2). If it is above F's and FW's both, the excess form brings stalls of its own: reported, not a verdict.
+- **The T arms' stall rates** are reported with their kind, pre-LATE or late.
+- **Round 1, by kind:** M 11 late and 6 pre; F 3 late; FW 1 late and 2 pre; MW none.
+
+### 5.9 Budget and run plan
+
+**Rows.**
+
+| part | arithmetic | rows |
+|---|---|---|
+| base arms | 5 × 12 cells (10 static, 2048, dynamic) × 10 seeds | 600 |
+| T arms | 4 × 11 cells × 10 | 440 |
+| identity rows | | 2 |
+| **total** | | **1 042** |
+| top-ups, at most | 9 arms × 11 cells × 4 seeds | 396 |
+
+- Round 1's lost-path and stall classes (about 3 % and 6 % of rows) leave n ≥ 8 in almost every cell. The expected top-up is 0–3 cells, about 36–108 rows.
+
+**Time.** Round 1 ran 288 rows in 37.5 min with 20 concurrent rows on 16 cores, about 7.7 rows/min.
+- At 18 concurrent rows (2 per arm), the grid needs about 2.3 h of wall time.
+- A worst-case top-up adds about 50 min.
+- The VM is not used.
+
+**Launch.**
+- Both containers run `dcargo.sh` with `DRUSTFLAGS="--cfg tokio_unstable"` (the sim tests need it) and a fresh target volume each, removed after.
+- **Container m** (`b87dedbc`): arms M, MW, MWT30, MWT60, with port bases 20 000 / 30 000 / 40 000 / 50 000.
+- **Container f** (`b2193de6`): arms F, FW, FWX, FWXT30, FWXT60, with port bases 20 000–60 000. Containers have separate network namespaces.
+- Each arm runs `rows.sh <arm> "<cells>" "201 … 210" "<env>" 2 <port base>`, with cells `192 224 256 272 288 304 320 336 384 448 2048` plus `dyn` for the base arms.
+- After the grid: the identity rows `rows.sh idM "320" "42" "" 1` (m) and `rows.sh idFW "320" "101" "RWM_TEST_PLACE_WIN=152.6,95.4" 1` (f).
+- Then `score3.py topup`. Then, at the listed cells, seeds `211 212 213 214` for every arm.
+- Rows are slimmed (`slim.py`, which now keeps `[PXSEAM]`, `[PTSEAM]` and `[GATES]`) and tarred with `--owner=0 --group=0 --numeric-owner`.
+- **Scoring:** `score3.py score <rows> --idm <new -c.log> <fid -c.log> --idfw <new -all.log> <round-1 slim -all.log>`, output to `reg3.out`.
+
+### 5.10 Pre-run checks (done before this commit; no round-2 row ran)
+
+- **Witness R at `b87dedbc`: PASS.** `cargo build --release -p raptorpath` (Docker, fresh target volume) gives `raptorpath` sha256 `803667165f5c064c7b9f1d706dc38629fa419bb3fc3ef891d5afa2a2407eac77`, the same as at `02cf9213` and `3a94ad8e` (`r2b-identity.log`; the scorer reads it).
+- **Both test binaries build** with `--cfg tokio_unstable`: `b87dedbc` (M arms) and `b2193de6` (F arms).
+- **The echo, on smoke rows** (`r2b-smoke.log`): 20 MB, seed 999 (outside the registered set), only the echo lines read, the rows then deleted; not data.
+  - On both binaries: `[PTSEAM] t=0.15` with no env, `t=0.6` with `RWM_PLACE_T=0.60`.
+  - On `b2193de6` with `RWM_PLACE_T=0.30` plus both seams: `t=0.3`, `[PWSEAM]` set on every call, `[PXSEAM] on=1`.
+  - `[GATES] … RWM_HOFF_GATE=0` and one `[GATES]` line per row everywhere.
+  - So the override reaches the gate in the child process, and the witnesses read what behaviour used.
+- **Witness I's comparators were exercised:** `score3.witness_i` returns PASS on identical files and FAIL on a different seed's, and witness R's parser reads all three refs.
+- **`smoke3.py`:** every verdict and decision line is reachable (§5.6).
+- **`power2.py`:** post hoc, labelled (§5.2).
+- **`fluid3.py`:** the model check against round 1 (§5.7).
+- **Superseded:**
+  - `score2.py` by `score3.py`;
+  - `fluid2.py` / `fluid2.out` by `fluid3.py` / `fluid3.out`;
+  - `pred2.py` stays as round 1's per-tick law check.
+- **Changed before any row:**
+  - `stall2.py` now returns the stall kind (the class itself is unchanged);
+  - `hi.py` now reads k, a₁, `[PTSEAM]` and `[GATES]`;
+  - `slim.py` keeps the new lines.

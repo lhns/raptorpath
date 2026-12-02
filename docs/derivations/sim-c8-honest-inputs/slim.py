@@ -2,7 +2,7 @@
 
 Usage: python -I slim.py <rows dir> <dest dir>
 Per row: the -all.log reduced to the lines hi.py / score.py read: the client sender's [DIAG] ticks (cum= above 100)
-and the [C8CONV-S] line that follows each, plus [PWSEAM], [FSEAM], [FS], [SIM]; and the -drv.out unchanged. hi.py reads the slim tree exactly as the full one.
+and the [C8CONV-S] line that follows each, plus [PWSEAM], [PXSEAM], [PTSEAM], [GATES] (round 2), [FSEAM], [FS], [SIM]; and the -drv.out unchanged. hi.py reads the slim tree exactly as the full one.
 """
 import glob
 import os
@@ -10,7 +10,7 @@ import re
 import shutil
 import sys
 
-KEEP = ("[PWSEAM]", "[FSEAM]", "[FS]", "[SIM]")
+KEEP = ("[PWSEAM]", "[PXSEAM]", "[PTSEAM]", "[GATES]", "[FSEAM]", "[FS]", "[SIM]")
 CUM = re.compile(r"^\[DIAG\] t=.*? cum=(\d+)/")
 
 
