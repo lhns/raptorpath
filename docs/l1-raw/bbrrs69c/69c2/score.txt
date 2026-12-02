@@ -1,0 +1,5 @@
+HAND-OFF GATE STEP 2 (status 69, plan 69c2): suites/TESTS.txt, one score.txt per stage
+== c
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+WITNESS69C MET
