@@ -397,3 +397,52 @@ pub fn fullstore_summary() -> String {
         SACK_EXT_HIT.load(Relaxed)
     )
 }
+
+// ── Placement's window seam (docs/derivations/sim-c8-honest-inputs.md) ──
+//
+// * `RWM_TEST_PLACE_WIN=<w0>,<w1>,...`: the window W_i that placement's load
+//   term (I_i/W_i)·s_i reads (`PathState::expected_delivery_load_at`), per
+//   path id, in place of Copa's cwnd. Nothing else reads it: `available()`,
+//   the repair clamp and Copa keep the real cwnd. Unset (or a path id past
+//   the list): the real cwnd, unchanged.
+
+static PW_CALLS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static PW_SET: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+
+fn place_win_cfg() -> &'static Vec<f64> {
+    static C: OnceLock<Vec<f64>> = OnceLock::new();
+    C.get_or_init(|| {
+        std::env::var("RWM_TEST_PLACE_WIN")
+            .map(|v| v.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).filter(|x| *x > 0.0).collect())
+            .unwrap_or_default()
+    })
+}
+
+/// The window placement's load term divides by: the seam's value for this
+/// path if set, else the real cwnd.
+pub fn place_window(path: crate::scheduler::PathId, cwnd: f64) -> f64 {
+    let i = path as usize;
+    if i < PW_CALLS.len() {
+        PW_CALLS[i].fetch_add(1, Relaxed);
+    }
+    match place_win_cfg().get(i) {
+        Some(w) => {
+            if i < PW_SET.len() {
+                PW_SET[i].fetch_add(1, Relaxed);
+            }
+            *w
+        }
+        None => cwnd,
+    }
+}
+
+/// `[PWSEAM] win=<list> p<i>=<overridden>/<calls> ...`: the seam's values and
+/// how many load-term reads it served per path (both peers of the process).
+pub fn place_window_summary() -> String {
+    let w: Vec<String> = place_win_cfg().iter().map(|x| format!("{x}")).collect();
+    let mut s = format!("[PWSEAM] win={}", if w.is_empty() { "-".to_string() } else { w.join(",") });
+    for i in 0..PW_CALLS.len() {
+        s.push_str(&format!(" p{i}={}/{}", PW_SET[i].load(Relaxed), PW_CALLS[i].load(Relaxed)));
+    }
+    s
+}
