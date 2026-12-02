@@ -1,0 +1,62 @@
+BANDS read off the maps: the W at the 0.95 and 0.98 goodput points (interpolated)
+  c2-100   W95 =  168.0   W98 =  183.4
+  c3-25    W95 =  108.4   W98 =  116.5
+  c8-100   W95 =  333.6   W98 =  414.1
+  c1d-400  W95 =  591.1   W98 =  704.0
+  (c1d: s57b medians of all rows, collapse rows included; reported-only session, receiver-bound cell)
+
+CANDIDATES at Bulk (q = 0.100), oracle tops, link rates: cap = (1+q)·X ; [gp/ctl at cap ; cap / W98]
+  form                                              c2-100                         c3-25                        c8-100                       c1d-400
+  F0 base                             167.9 [0.950 ; 0.92]          104.9 [0.937 ; 0.90]          272.8 [0.910 ; 0.66]          419.6 [0.863 ; 0.60]
+  (a) in-order hold                   167.9 [0.950 ; 0.92]          104.9 [0.937 ; 0.90]          629.5 [0.996 ; 1.52]          419.6 [0.863 ; 0.60]
+  (b) holes lo                        176.6 [0.971 ; 0.96]          115.1 [0.976 ; 0.99]          290.4 [0.922 ; 0.70]          420.5 [0.864 ; 0.60]
+  (b) holes hi                        176.6 [0.971 ; 0.96]          115.1 [0.976 ; 0.99]          309.7 [0.936 ; 0.75]          420.5 [0.864 ; 0.60]
+  (c) split jitter                    167.9 [0.950 ; 0.92]          104.9 [0.937 ; 0.90]          291.1 [0.923 ; 0.70]          450.0 [0.885 ; 0.64]
+  (d1) fwd equalisation               167.9 [0.950 ; 0.92]          104.9 [0.937 ; 0.90]          451.2 [0.985 ; 1.09]          419.6 [0.863 ; 0.60]
+  (d2) placement softmax              167.9 [0.950 ; 0.92]          104.9 [0.937 ; 0.90]          458.7 [0.986 ; 1.11]          419.6 [0.863 ; 0.60]
+
+(d2) AT c8: SENSITIVITY to the choices fixed in §1.4 (each column one change from the main row)
+  main: T 0.15, eps=r=0, link λ, top R̂, coupling inside (1+q)   cap =  458.7  gp/ctl = 0.986  cap/W98 = 1.11
+  coupling outside (1+q): (1+q)·S + (X − S)                      cap =  441.8  gp/ctl = 0.984  cap/W98 = 1.07
+  ε, r = loss_rate() EWMA, LATE mean at G320 (0.0015 / 0.0080, queueterm.out) cap =  466.9  gp/ctl = 0.987  cap/W98 = 1.13
+  ε, r = plc, LATE mean at G320 (0.0249 / 0.0491), w_bw(Bulk) = 1 cap =  494.1  gp/ctl = 0.991  cap/W98 = 1.19
+  λ = the map's delivered capacity (9 760, 1 600 /s)             cap =  436.0  gp/ctl = 0.983  cap/W98 = 1.05
+  R̂_1 = leg 1's loaded wire loop at the flat (58.5 ms)          cap =  536.7  gp/ctl = 0.994  cap/W98 = 1.30
+  R̂ = the floor-arm wire RTT (12.7 / 42.5 ms)                   cap =  389.9  gp/ctl = 0.977  cap/W98 = 0.94
+
+(d2) THE IMPLIED LEG-0 LOOP τ (ms) and the map's leg-0 echo loop in the band (legs.out: 26.5 at W95, ≈ 32 at W98)
+  main τ = 33.7 ms ; h = [1.0, 1.483]
+
+REGISTRABLE: c8 cap by placement temperature T (RWM_PLACE_T, read in the release binary, gates.rs place_t)
+  T = 0.000: (d2) cap =  629.5  τ = 50.0 ms   (d1) cap =  451.2 (T-free)   (a) cap =  629.5 (T-free)
+  T = 0.075: (d2) cap =  527.5  τ = 40.3 ms   (d1) cap =  451.2 (T-free)   (a) cap =  629.5 (T-free)
+  T = 0.150: (d2) cap =  458.7  τ = 33.7 ms   (d1) cap =  451.2 (T-free)   (a) cap =  629.5 (T-free)
+  T = 0.300: (d2) cap =  371.8  τ = 25.4 ms   (d1) cap =  451.2 (T-free)   (a) cap =  629.5 (T-free)
+
+ABSOLUTE PINS (pure function, ε = r = 0, q = 0.10, T = 0.15)
+  N = 1, λ = 9537.7907, R̂ = 16 ms:               X = 152.6047  cap = 167.8651  (= F0 167.8651)
+  N = 2, two equal legs:                         X = 305.2093  = 2 × N = 1: True
+  N = 2, c8 (λ 9537.7907 / 1907.9457, R̂ 16 / 50 ms): X = 417.0179  cap = 458.7197
+  N = 2, the fat leg is the long one (λ 9538 / 1908, R̂ 50 / 16 ms): X = 618.3418  h = [1.0, 1.4828]  (the thin short leg queues to 74.1 ms)
+
+CONTINUITY where the legs' rates cross (λ_1 = λ_0 · (1 ± x), R̂ 16 / 50 ms): X is continuous, no argmax step
+  x = -0.020: X =  941.3684
+  x = -0.001: X =  953.1591
+  x = +0.000: X =  953.7791
+  x = +0.001: X =  954.3990
+  x = +0.020: X =  966.1500
+
+δ: cap at c8 through the presets with ±2 % nudges (ε, r = plc LATE mean at G320; q(δ) and w_bw(δ) both read δ)
+  Realtime δ×0.98 / ×1 / ×1.02:  459.029  458.980  458.980  max step 0.011 %  q=0.0500 w_bw=0.00
+  Auto     δ×0.98 / ×1 / ×1.02:  472.654  472.581  472.509  max step 0.015 %  q=0.0667 w_bw=0.50
+  Bulk     δ×0.98 / ×1 / ×1.02:  494.091  494.091  493.972  max step 0.024 %  q=0.1000 w_bw=1.00
+  sign check, the fast leg lossier (ε 0.0491 / 0.0249): cap at Realtime / Auto / Bulk = 432.67 / 434.05 / 442.14
+  ε = r = 0 (as placement's EWMA reads at the knee, legs.out): cap at Realtime / Auto / Bulk = 437.87 / 444.82 / 458.72
+
+REGISTERED W98 BANDS under (d2) by T, from two closures (store-coupling.md §4):
+  A: W98(T) = W98(0.15) · X_d2(T) / X_d2(0.15)       (the slow leg held at its top)
+  B: W98(T) = λ0·s0(T) + λ1·s1 + resid at G384 (gp 0.976): s0(T) = ½·(ŵ1 − ŵ0) / (T·ln(λ0/λ1)),
+     ŵ1 − ŵ0 = 20.4 ms, λ0 9 759, λ1 1 213, s1 50.5 ms, resid 30 (legs.out; the measured gap held fixed)
+  T = 0.075: A =  476.2   B =  727.8 (s0 = 65.2 ms)
+  T = 0.150: A =  414.1   B =  409.5 (s0 = 32.6 ms)
+  T = 0.300: A =  335.7   B =  250.4 (s0 = 16.3 ms)
