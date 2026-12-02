@@ -481,20 +481,34 @@ mod tests {
         (ep, c, srv)
     }
 
-    /// Host ns per `send_datagram` on a real quinn connection over loopback,
-    /// bare against through [`hand_off`], with a queue that never evicts
-    /// (1 GiB) and one that evicts (64 KiB), each in two runtimes:
-    /// - `solo`: current-thread, the loop never yields, so quinn's driver
-    ///   transmits nothing (every timed send in the 64 KiB case evicts and the
-    ///   replay reads `space` = 0 and `stats()` each time);
-    /// - `contended`: multi-thread (2 workers), the loop yields every 64
-    ///   sends, so the driver transmits on the other worker and contends for
-    ///   quinn's lock while the owner reads it.
-    /// `--ignored --nocapture`; prints medians over 5 alternating rounds.
+    /// Host ns per send on a real quinn connection over loopback, by arm
+    /// (an ablation of what the replay adds to `send_datagram`):
+    /// - `bare`: `send_datagram` only;
+    /// - `space`: plus `datagram_send_buffer_space()` per send;
+    /// - `stats`: plus `stats().frame_tx.datagram` per send;
+    /// - `book`: plus the replay's bookkeeping without any quinn read (the
+    ///   `accepted` count, the mirror push, and its eviction at `cap`);
+    /// - `replay`: [`hand_off`], the function the owner's `send_one` calls.
+    ///
+    /// Every 64 sends the loop does what the owner's full publish does: it
+    /// reads `stats()` (untimed, every arm: the publish reads it anyway),
+    /// `book` and `replay` retire their mirror from it (`sync_tx`, timed),
+    /// and it yields so quinn's driver transmits. Two runtimes: `solo`
+    /// (current-thread: the driver runs only at the yields) and `contended`
+    /// (2 workers: the driver runs concurrently and contends for quinn's
+    /// lock). Two queues: `quiet` (the shipped 4 MiB) and `evicting`
+    /// (64 KiB). Each run is a fresh connection; the arms rotate order
+    /// across rounds. Reports the median and the 10th/90th percentiles of
+    /// the per-round ns/send, and quinn's evictions (accepted − transmitted
+    /// after the queue drains). `--ignored --nocapture`; asserts nothing.
     #[test]
     #[ignore]
     fn ns_per_hand_off_with_quinn() {
         let _ = rustls::crypto::ring::default_provider().install_default();
+        const ARMS: [&str; 5] = ["bare", "space", "stats", "book", "replay"];
+        const ROUNDS: usize = 15;
+        const WARM: u64 = 20;
+        const N: u64 = 64 * 800;
         for contended in [false, true] {
             let rt = if contended {
                 tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()
@@ -502,51 +516,99 @@ mod tests {
                 tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
             };
             rt.block_on(async {
-                let n = 100_000u64;
-                let mut rows: Vec<(&str, Vec<f64>, u64)> =
-                    vec![("bare quiet", vec![], 0), ("replay quiet", vec![], 0), ("bare evicting", vec![], 0), ("replay evicting", vec![], 0)];
-                for _round in 0..5 {
-                    for (k, (cap, replay)) in [(1usize << 30, false), (1 << 30, true), (64 << 10, false), (64 << 10, true)].into_iter().enumerate() {
-                        let (_ep, c, srv) = loopback(cap).await;
-                        let payload = bytes::Bytes::from(vec![0u8; 1200]);
-                        let c2 = c.clone();
-                        let timed = async move {
-                            let mut m = DropMirror::default();
-                            let log = DropLog::default();
-                            let mut seq = 0u64;
-                            for _ in 0..200 {
-                                let _ = hand_off(&mut m, &log, cap, 1200, seq, || c2.datagram_send_buffer_space(), || c2.stats().frame_tx.datagram, || c2.send_datagram(payload.clone()));
-                                seq += 1;
-                            }
-                            let ev0 = log.counts().0;
-                            let t = std::time::Instant::now();
-                            for i in 0..n {
-                                if replay {
-                                    let _ = hand_off(&mut m, &log, cap, 1200, seq, || c2.datagram_send_buffer_space(), || c2.stats().frame_tx.datagram, || c2.send_datagram(payload.clone()));
-                                } else {
-                                    let _ = c2.send_datagram(payload.clone());
-                                }
-                                seq += 1;
-                                if contended && i % 64 == 0 {
+                for (qname, cap) in [("quiet", 4usize << 20), ("evicting", 64 << 10)] {
+                    let mut ns: Vec<Vec<f64>> = vec![Vec::new(); ARMS.len()];
+                    let mut evicted = vec![0u64; ARMS.len()];
+                    for round in 0..ROUNDS {
+                        for j in 0..ARMS.len() {
+                            let k = (j + round) % ARMS.len();
+                            let (_ep, c, srv) = loopback(cap).await;
+                            let c2 = c.clone();
+                            let timed = async move {
+                                let payload = bytes::Bytes::from(vec![0u8; 1200]);
+                                let mut m = DropMirror::default();
+                                let log = DropLog::default();
+                                let mut acc = std::time::Duration::ZERO;
+                                let mut sink = 0u64;
+                                for b in 0..(N / 64 + WARM) {
+                                    let t0 = std::time::Instant::now();
+                                    for i in 0..64u64 {
+                                        let seq = b * 64 + i;
+                                        match k {
+                                            0 => {
+                                                let _ = c2.send_datagram(payload.clone());
+                                            }
+                                            1 => {
+                                                sink += c2.datagram_send_buffer_space() as u64;
+                                                let _ = c2.send_datagram(payload.clone());
+                                            }
+                                            2 => {
+                                                sink += c2.stats().frame_tx.datagram;
+                                                let _ = c2.send_datagram(payload.clone());
+                                            }
+                                            3 => {
+                                                if c2.send_datagram(payload.clone()).is_ok() {
+                                                    log.accepted.fetch_add(1, Relaxed);
+                                                    m.evict(cap, |t| log.drop(t, DropKind::Evicted));
+                                                    m.push(1200, seq);
+                                                }
+                                            }
+                                            _ => {
+                                                let _ = hand_off(
+                                                    &mut m,
+                                                    &log,
+                                                    cap,
+                                                    1200,
+                                                    seq,
+                                                    || c2.datagram_send_buffer_space(),
+                                                    || c2.stats().frame_tx.datagram,
+                                                    || c2.send_datagram(payload.clone()),
+                                                );
+                                            }
+                                        }
+                                    }
+                                    let mut dt = t0.elapsed();
+                                    let tx = c2.stats().frame_tx.datagram;
+                                    if k >= 3 {
+                                        let t1 = std::time::Instant::now();
+                                        m.sync_tx(tx);
+                                        dt += t1.elapsed();
+                                    }
+                                    if b >= WARM {
+                                        acc += dt;
+                                    }
                                     tokio::task::yield_now().await;
                                 }
+                                std::hint::black_box(sink);
+                                acc.as_nanos() as f64 / N as f64
+                            };
+                            let v = if contended { tokio::spawn(timed).await.unwrap() } else { timed.await };
+                            ns[k].push(v);
+                            for _ in 0..400 {
+                                if c.datagram_send_buffer_space() == cap {
+                                    break;
+                                }
+                                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
                             }
-                            (t.elapsed().as_nanos() as f64 / n as f64, log.counts().0 - ev0)
-                        };
-                        let (ns, ev) = if contended { tokio::spawn(timed).await.unwrap() } else { timed.await };
-                        rows[k].1.push(ns);
-                        rows[k].2 += ev;
-                        c.close(0u32.into(), b"");
-                        srv.abort();
+                            evicted[k] += (N + WARM * 64).saturating_sub(c.stats().frame_tx.datagram);
+                            c.close(0u32.into(), b"");
+                            srv.abort();
+                        }
                     }
-                }
-                for (name, mut v, ev) in rows {
-                    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                    println!(
-                        "[DROPBENCH] {} {name}: ns/send median {:.0} (min {:.0}, max {:.0}); replay-logged evictions {}",
-                        if contended { "contended" } else { "solo" },
-                        v[2], v[0], v[4], ev
-                    );
+                    for (k, name) in ARMS.iter().enumerate() {
+                        let v = &mut ns[k];
+                        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                        let q = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
+                        println!(
+                            "[DROPBENCH] {} {qname} {name}: ns/send median {:.0} (p10 {:.0}, p90 {:.0}; {} rounds); quinn evictions per run {}",
+                            if contended { "contended" } else { "solo" },
+                            q(0.5),
+                            q(0.1),
+                            q(0.9),
+                            v.len(),
+                            evicted[k] / ROUNDS as u64
+                        );
+                    }
                 }
             });
         }
