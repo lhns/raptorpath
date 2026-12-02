@@ -436,7 +436,7 @@ flowchart TB
 | Receiver clears decoder work more often | ✔ done · very-successful | Made the receiver clean up finished decoding work more often, which raised fast two-path throughput by about a fifth. |
 | Deriving the send-burst size | ○ next | Working out how many packets the sender should send in one burst instead of using a hand-picked sixty-four. |
 | Benchmark tool ignores the config file | ⚠ open | The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run. |
-| Gate costs CPU through a timer | ○ next | The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too. |
+| Gate costs CPU through a timer | ▶ in progress | The hand-off gate costs about 7 % more client and 6 % more server CPU per gigabyte on Bulk. On the server nearly all of it is a 1 ms owner timer that fires although the gate there never closes; on the client up to two thirds is that timer and a third is the sender's own gate work, no longer a doubled read. |
 | Send buffer bound in step with the pooled store | ○ next | quinn's datagram send buffer is 4 MiB per path while the store is pooled; at c8 our BBR reached 92 % of it. |
 | Repair-share bound counts every slot | ▶ in progress | The check on the measured repair share forgot that some repair slots are spent re-sending old data instead of new repair symbols. The fix adds them, and the model's definition is checked to mean the same thing. |
 | Collapse detector misfires on large limits | ⚠ open | The rule that tells a collapsed run from a healthy one wrongly flags healthy comparison runs with a large in-flight limit on the slower test link; the wide delay tail there is not yet explained. |
@@ -562,7 +562,6 @@ flowchart TB
 - `infra-test-model-real-decisions`: Model check over the real code
 - `perf-config-dropped`: Benchmark tool ignores the config file
 - `infra-dead-code-batch`: Remove 24 dead functions
-- `perf-handoff-gate-cpu`: Gate costs CPU through a timer
 - `cc-fix-copa-floor-ratchet`: Copa queue detector that sees a long queue
 - `rate-fix-loss-estimator`: Loss estimator that reads bursty loss
 - `rate-fix-burst-variance`: Loss-burst variance as its sentence defines it
@@ -619,6 +618,7 @@ flowchart TB
 - `infra-test-static-audits`: Tests for unused code and config
 - `infra-test-sim-engine`: Deterministic simulation of the engine
 - `model-fix-inflight-count`: Honest in-flight count
+- `perf-handoff-gate-cpu`: Gate costs CPU through a timer
 - `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 
 **no-cargo**
@@ -1335,7 +1335,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 2 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (14 done, 5 in progress, 5 next, 5 blocked, 2 parked, 4 abandoned)
-- [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 4 next, 7 abandoned)
+- [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 78 nodes (57 done, 2 in progress, 13 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)

@@ -1225,3 +1225,45 @@ Five clauses sit at the permutation floor (p = 0.0001). G/B medians, n = 12 + 12
   - It is predicted to FAIL through c8 in-order delay, where every R4 row sits above every B row.
   - c8 client CPU is likely to flag too (R4/B 1.037, rank-sum p 0.04). G2's counters-only price at c8 is +1.3 % (Z/B), so about +2.4 % of that is `bbr_rs` itself.
   - The c2-goodput route is withdrawn.
+
+## 19. gate-cpu: where the gate's CPU goes, and the fixes built (2026-12-02, post-data, reported only)
+
+Roadmap `perf-handoff-gate-cpu`. Read from stored rows only (plan 69 stage K, `docs/l1-raw/hoff69/post/gatecpu.py`, output `gatecpu-k.out`), plus a host micro-bench and the sim. Branch `gate-cpu`; nothing here ran on the VM.
+
+### 19.1 Attribution (stage K, G against R4, the same binary under `RWM_DIAG=1`)
+
+At c2 (clean: equal run time) the gate costs +2.29 s/GB client (+6.6 %) and +2.30 s/GB server (+5.8 %). c8 is not clean (G's run is 5.6 s shorter, and the server's reorder work changes with delay) and is used only for counts.
+
+| item | class | client c2 | server c2 |
+|---|---|---|---|
+| owner republish-timer wakes and their publishes (3 connection locks each) | LAW (the reopen; τ̂_o's samples) | ≤ +1.48 s/GB (the whole off-producer residual, 65 %): 49 k wakes/GB, ≈ 30 µs each. Extra owner polls 33.4 k for 29.5 k wakes | ≈ +2.30 s/GB (all of it: producer time 8 ms/row): 60 k wakes/GB, ≈ 38 µs each |
+| … of which idle wakes (fired, published nothing) | LAW, wasted (stale deadline, §12.3 F2) | 35 % of wakes, ≈ 0.5 s/GB at 30 µs | 65 % of wakes, ≈ 1.5 s/GB |
+| producer gate work (Σ`busy_us`) | mixed, below | +0.81 s/GB (35 %) | ≈ 0 |
+| · per turn: begin read (decision fields LAW, 14 more fields INSTRUMENT), window gauges, the end-of-turn read and gauges (INSTRUMENT) | | host bench 1.0 µs/turn with gauges, 0.3–0.37 µs without, × 130 k turns/GB ≈ 0.13 s/GB, of which ≈ 0.09 removable | |
+| · per first send: decision read and `check` (LAW), `granted()` alloc and sort (LAW overhead), token spend (LAW), fs_over and spare_bind counts (INSTRUMENT) | | host bench 0.30–0.50 µs/send × 843 k/GB ≈ 0.25–0.42 s/GB; the alloc is 30–60 ns of it | |
+| · unattributed (4.3 % more iterations: bursts end at a closed gate on 27 k of 78 k turns; in-vivo cache misses) | LAW consequence | ≈ 0.3 s/GB by difference | |
+| `HoffCounters` adds per datagram and per packet, probe flight counters, owner drain gap | INSTRUMENT except staged, staged bytes, qwin, handed, dropped, discards and the two owner histograms (LAW) | 0 in G − R4 (both arms count under DIAG) | 0 |
+| `RouteProbe` driver-thread witness (`drv_on`/`drv_off`) | INSTRUMENT (`RWM_RTOBS`) | 0 (every guard row runs `RWM_RTOBS=1`) | 0 |
+
+- **The DIAG instruments** are in neither side of G − R4. Against main they were G2's Z/B +2.6 % client at c2 (plan 69). Plan 69c1 did not reproduce that on Bulk (G3 Z/B 1.006 / 1.004 at c2, 1.004 / 1.017 at c8). At Realtime c2 (stage D) the counters' price reads 1.040 client / 1.035 server (Z/B 1.025 / 0.985 with DIAG on, 0.985 / 0.951 off), all inside B-off's resolution (q95 0.047 / 0.104): consistent with "arms-off costs nothing, the DIAG counters about 4 %", not proof. Main has carried the counters under DIAG since `e0cc044e`, so a guard against today's main pays them on both sides.
+- **The 68v sentence checked.** §16's arithmetic holds (idle wakes 0.64–0.93 s/GB at K2, 0.93–1.35 at K8), but E (4–7 s/GB) was cross-session against 68t's BASE and carries ≈ 1.5–2.2 s/GB of drift. Against the in-session price (2.29 s/GB at c2) the idle wakes are ≈ 22 % and all wakes ≤ 65 % (by subtraction, an upper bound). "Mostly the timer" stands for the client as an upper bound and for the server outright. The node's "a third is reading each path state twice per packet" is stale: placement's re-read went in `a47da148`, F3 (`52130278`) trimmed the remaining read, 68v saw no fall, and the host bench puts the lean read at 12 ns per view (35 ns full). The producer's third is per-turn and per-send work plus extra iterations, not the doubled read.
+
+### 19.2 Built on `gate-cpu` (each red-first; release binary changes, `binid: expected-change`)
+
+1. **(a) Gauges ride `RWM_DIAG`, the law rides the gate.** `HoffCounters::new(on, gauge)`: the kinds, quinn's flight counters, ack counts, timer-wake counts and drain gap count only under `RWM_DIAG`. The gate's turn top reads the decision's fields only and keeps no window state when the gauges are off, the end-of-turn read is skipped, and the probe counts the driver witness only under `RWM_RTOBS` or `RWM_DIAG`. Grouped by writer with 128-byte pads, so the producer's per-datagram `staged` add no longer shares a line with the driver's `qsent` (host bench: the two adds cost 58–78 ns with a writer on the line, 19–21 ns apart).
+2. **(c)** Placement asks `is_granted(id)` per candidate instead of building `granted()` per send; the dead `open_live` is removed. The doubled read itself was already gone (above).
+3. **(b) F1** behind `RWM_HOFF_TIMER_WANTED` (paper §6.8 "Variant F1", written first): the owner arms only while the producer's last look of its turn found B ≥ β, with one `IoCmd::Nudge` on the edge. Arming on a refusal (§12.3's draft) is refuted by the red-first model: at β < 1 it refuses every next source and cuts its repair (`f1_keeps_repair_at_beta_below_one_with_no_inbound_traffic`). `[HOFF]` adds `timer_wanted=1 owner_nudges=` when armed.
+
+**Identity (sim, scratch harness, seed 42, 6 scenarios: Bulk 1 and 2 paths with a slow leg, Auto, Auto paced, Realtime ρ = 1 and ρ < 1):** with F1 off, main `a3cd3044` and `gate-cpu` give byte-identical net traces on 24 of 24 runs (gate off and on, `RWM_DIAG` on and off), and DIAG on equals DIAG off on the branch. The gate closes in these runs (`hand_bind` up to 0.81). F1 changes the traces, as a law change must. Its witness: client owner timer wakes 1 451 → 565 (Bulk 1 path), 2 712 → 1 646 (slow leg), 1 100 → 562 (Auto), 1 675 → 1 326 (Realtime ρ = 1), 593 → 581 (Realtime ρ < 1), and 3 420 → 0 on paced Auto, where the gate never closes; τ̂_o reads its 1 ms floor where no closed-gate sample exists. Completion time over seeds 1–8: Bulk, Auto and the slow leg within ±5 % per seed; Realtime ρ = 1 at 2 paths is heavy-tailed on both arms (median 1.60 s gate, 1.49 s F1; worst 4.69 and 4.15 s).
+
+### 19.3 Predicted saving per item (c2 Bulk; per GB of 35 s client, 40 s server)
+
+| item | under the guard (`RWM_DIAG=1`) | production (DIAG off) |
+|---|---|---|
+| (a) gauges behind DIAG | 0 | ≈ 0.1–0.2 s/GB client (0.3–0.6 %) |
+| (a) writer-grouped layout | ≈ 0.07–0.1 s/GB client (0.2–0.3 %), on G's side only against main, which keeps the shared line | the same |
+| (c) `is_granted` | 0.025–0.05 s/GB (≈ 0.1 %) | the same |
+| (b) F1 | server: all server wakes, ≈ 2.3 s/GB, so c2 cpu_srv G/R4 1.058 → ≈ 1.00; client: only turns whose last look is open (≈ 3 % at c2 Bulk), ≤ 0.05 s/GB; at c1s, where the gate almost never closes, client and server wakes both go (G1 c1s cpu_cli 1.034 → ≈ 1.00–1.01) | the same |
+
+- **The client's Bulk cost is not fixed by these.** Predicted c2 cpu_cli G/R4 1.066 → ≈ 1.06. What remains is the timer's productive wakes on a closed gate (the reopen itself) and the idle third. The next candidates are F2 (deadline from the last publish, ≈ 0.5 s/GB, moves τ̂_o's timing) and a timer publish that takes one connection lock instead of three (space and MTU at the activity cadence). Both touch law inputs and need the paper first.
+- **To measure:** (b) with `owner_timer_wakes`, `owner_nudges`, `tau_o` and `tau_floor_bind`, plus off-Bulk refusals, `spare_bind` and coded share. (a) is visible only in a DIAG-off CPU pair, so a guard under `RWM_DIAG=1` cannot see it. Owed in the harness: `RWM_HOFF_TIMER_WANTED` on the battery's `env -u` scrub list.

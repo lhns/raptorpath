@@ -1,0 +1,13 @@
+c2 B  n=6 cli/GB=34.74 srv/GB=40.03 wall=53.4s busy/GB=9.83 iters=75282 drained=3 cli_wakes=0 cli_idle=0 cli_polls=68708 srv_wakes=0 srv_idle=0 srv_polls=142941 srv_busy=0.005s
+c2 R4 n=6 cli/GB=34.51 srv/GB=39.87 wall=53.5s busy/GB=10.01 iters=74854 drained=3 cli_wakes=0 cli_idle=0 cli_polls=68194 srv_wakes=0 srv_idle=0 srv_polls=143056 srv_busy=0.007s
+c2 G  n=6 cli/GB=36.80 srv/GB=42.17 wall=53.5s busy/GB=10.82 iters=78044 drained=27064 cli_wakes=29462 cli_idle=10190 cli_polls=101565 srv_wakes=36223 srv_idle=23438 srv_polls=179656 srv_busy=0.008s
+c2 G-R4 client +2.29 s/GB (+6.6%): producer +0.81 (35%), off-producer +1.48 (65%); server +2.30 s/GB (+5.8%)
+c2   off-producer per client wake 30.2 us; client idle share 0.35; server delta per server wake 38.1 us; server idle share 0.65; extra client polls 33372 for 29462 wakes
+c2   producer per G iteration 83.2 us against R4 80.3 us; iterations G/R4 1.043; bursts ended at a closed gate 27064 of 78044 turns
+c8 B  n=6 cli/GB=38.27 srv/GB=53.58 wall=49.5s busy/GB=11.44 iters=68286 drained=3 cli_wakes=0 cli_idle=0 cli_polls=80988 srv_wakes=0 srv_idle=0 srv_polls=149584 srv_busy=0.008s
+c8 R4 n=6 cli/GB=39.68 srv/GB=53.73 wall=50.2s busy/GB=12.40 iters=70092 drained=3 cli_wakes=0 cli_idle=0 cli_polls=87188 srv_wakes=0 srv_idle=0 srv_polls=152976 srv_busy=0.009s
+c8 G  n=6 cli/GB=42.53 srv/GB=45.70 wall=44.6s busy/GB=13.10 iters=82124 drained=28748 cli_wakes=48253 cli_idle=14500 cli_polls=141018 srv_wakes=45797 srv_idle=23876 srv_polls=201390 srv_busy=0.009s
+c8 G-R4 client +2.86 s/GB (+7.2%): producer +0.70 (24%), off-producer +2.16 (76%); server -8.03 s/GB (-15.0%)
+c8   off-producer per client wake 26.8 us; client idle share 0.30; server delta per server wake -105.2 us; server idle share 0.52; extra client polls 53830 for 48253 wakes
+c8   producer per G iteration 95.7 us against R4 106.2 us; iterations G/R4 1.172; bursts ended at a closed gate 28748 of 82124 turns
+c8   NOT CLEAN: G's run is 5.6 s shorter (time-proportional costs fall); server delay work changes
