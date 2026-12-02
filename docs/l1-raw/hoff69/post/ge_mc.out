@@ -1,0 +1,5 @@
+q=0.0 data 25339/1000000=0.0253  ack-only 0/0=0.0000  all 0.0253  pi_B=0.0253  nondata share 0.000  data/all 1.000
+q=0.1 data 26437/1000000=0.0264  ack-only 1286/97446=0.0132  all 0.0253  pi_B=0.0253  nondata share 0.089  data/all 1.047
+q=0.3 data 28901/1000000=0.0289  ack-only 3852/291507=0.0132  all 0.0254  pi_B=0.0253  nondata share 0.226  data/all 1.140
+q=0.77 data 34800/1000000=0.0348  ack-only 9741/743245=0.0131  all 0.0256  pi_B=0.0253  nondata share 0.426  data/all 1.362
+q=1.0 data 37199/1000000=0.0372  ack-only 12665/962801=0.0132  all 0.0254  pi_B=0.0253  nondata share 0.491  data/all 1.464
