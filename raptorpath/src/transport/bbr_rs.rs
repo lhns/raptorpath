@@ -692,6 +692,8 @@ struct RevState {
     /// Last finished round's sample count and the number of rounds finished.
     ub_last_n: u32,
     ub_rounds: u32,
+    /// BBRGP_UBDBG=1: the open round's (r_e us, in-flight, mode) for a stderr dump.
+    ub_dbg: Vec<(u64, u64, char)>,
 }
 
 /// Test-only readout of the variants' state (observation only).
@@ -1072,7 +1074,16 @@ impl BbrRs {
 
     /// ub_*: one r_e of the open drained round.
     #[cfg(test)]
-    fn ub_add(&mut self, r: Duration) {
+    fn ub_add(&mut self, r: Duration, in_flight: u64) {
+        if std::env::var_os("BBRGP_UBDBG").is_some() {
+            let m = match self.mode {
+                Mode::Startup => 'S',
+                Mode::Drain => 'D',
+                Mode::ProbeBw => 'B',
+                Mode::ProbeRtt => 'R',
+            };
+            self.rs.ub_dbg.push((r.as_micros() as u64, in_flight, m));
+        }
         let s = &mut self.rs;
         s.ub_max_r = s.ub_max_r.max(r);
         s.ub_sum_us += r.as_micros() as u64;
@@ -1084,6 +1095,12 @@ impl BbrRs {
     #[cfg(test)]
     fn ub_finish(&mut self) {
         let mirror = self.config.rev.ub_mirror;
+        if std::env::var_os("BBRGP_UBDBG").is_some() {
+            let t1 = self.get_target_cwnd(1.0);
+            let v: Vec<String> = self.rs.ub_dbg.iter().map(|(r, f, m)| format!("{r}/{f}{m}")).collect();
+            eprintln!("UBDBG round={} m_hat={}us T1={t1} n={} r_e/inflight: {}", self.rs.ub_rounds, self.min_rtt.as_micros(), v.len(), v.join(" "));
+            self.rs.ub_dbg.clear();
+        }
         let s = &mut self.rs;
         if s.ub_n > 0 {
             s.ub_r = Some(if mirror {
@@ -1100,13 +1117,13 @@ impl BbrRs {
     /// ub_*: Drain's drained round (P_d, E], the same bookkeeping as ProbeRtt's;
     /// the event that sets P_d is not sampled (it runs after this).
     #[cfg(test)]
-    fn ub_round(&mut self, r_e: Option<Duration>) {
+    fn ub_round(&mut self, r_e: Option<Duration>, in_flight: u64) {
         if !self.rs.ub_active {
             return;
         }
         let Some(p_d) = self.rs.ub_pd else { return };
         if let Some(r) = r_e {
-            self.ub_add(r);
+            self.ub_add(r, in_flight);
         }
         match self.rs.ub_end {
             None => {
@@ -1514,7 +1531,7 @@ impl BbrRs {
         if let Some(r) = r_e {
             self.probe_rtt_min = Some(self.probe_rtt_min.map_or(r, |m| m.min(r)));
             #[cfg(test)]
-            self.ub_add(r);
+            self.ub_add(r, bytes_in_flight);
         }
         match self.probe_rtt_end_pn {
             None => {
@@ -1860,7 +1877,7 @@ impl Controller for BbrRs {
         #[cfg(test)]
         self.ld_update(event.map(|e| a_e.saturating_duration_since(e.max_sent)));
         #[cfg(test)]
-        self.ub_round(event.map(|e| a_e.saturating_duration_since(e.max_sent)));
+        self.ub_round(event.map(|e| a_e.saturating_duration_since(e.max_sent)), in_flight);
         self.maybe_exit_startup_or_drain(a_e, in_flight);
 
         #[cfg(test)]
