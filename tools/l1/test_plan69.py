@@ -242,7 +242,7 @@ check("harness faults: the envelope's own records (stops, TRUNCATED) go to USER-
       and "the replacement battery exited $rrc: a harness fault" in pe and "for the replacement run (need 900): the voided slots stay unreplaced, the stage reads TRUNCATED" in pe and "ABORT-BATTERY stage" in pe and pe.index('[ "$fault" = 1 ] && return 1') < pe.index('[ -e "$dir/TRUNCATED" ] && return 7') and "stopk" not in pe
       and "head -3" not in pe and "REPORT69|STOPS69 |" in pe)
 check("a cut stage (battery rc 124, or the replacement run's) is recorded by the TRUNCATED marker, and the envelope's rc-7 return, the session's TRUNCATED-ALL and score69g read that marker: no reader of the 69 plans keys on an LD-BATTERY-TRUNCATED line in the ledger (only s67's, used by plan 67 and as score69g's second source)",
-      'touch "$dir/TRUNCATED"' in pe and pe.count('touch "$dir/TRUNCATED"') == 5 and '[ -e "$dir/TRUNCATED" ] && return 7' in pe and "LD-BATTERY-TRUNCATED" not in rd("s69_report.py") and "LD-BATTERY-TRUNCATED" not in rd("plan69.py"))
+      'touch "$dir/TRUNCATED"' in pe and pe.count('touch "$dir/TRUNCATED"') == 3 and pe.count('touch "$dir/TRUNCATED-Z"') == 2 and '[ -e "$dir/TRUNCATED" ] && return 7' in pe and "LD-BATTERY-TRUNCATED" not in rd("s69_report.py") and "LD-BATTERY-TRUNCATED" not in rd("plan69.py"))
 check("launches refuse a rehearsal run dir with FAILED-ALL or without every stage's REHEARSAL-PASS; an empty pin prefix fails closed (both prefix checks)",
       '[ ! -e "$LD_RUN69R/FAILED-ALL" ]' in pe and 'REHEARSAL-PASS" ] || fail_all' in pe and pe.count("no registered pin prefix (fail closed)") == 2 and 'if [ -n "$_pp" ] && [ "$P69PREFIX_ON" = 1 ]' not in pe)
 bm = []

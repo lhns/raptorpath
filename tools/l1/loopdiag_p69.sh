@@ -282,9 +282,9 @@ stage69() { # name
         timeout "$bto" sudo -n env "${SENV[@]}" LD_REPL_FILE="$dir/repl-slots-z.txt" LD_TAG=replz bash ./loopdiag_battery.sh
         zrc=$?
         era "LD-ALL stage $name: Z replacement run rc=$zrc"
-        if [ "$zrc" = "124" ]; then sidecar_write "$dir/truncated69.txt" "LD-BATTERY-TRUNCATED (Z replacement run) at LD_HARD $(date +%s)"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the Z replacement run hit LD_HARD"
+        if [ "$zrc" = "124" ]; then sidecar_write "$dir/truncated69.txt" "LD-BATTERY-TRUNCATED (Z replacement run) at LD_HARD $(date +%s)"; touch "$dir/TRUNCATED-Z"; era "TRUNCATED-Z stage $name: the reported Z replacement run hit LD_HARD (G3's scored table is complete; G3 is not TRUNCATED)"
         elif [ "$zrc" != "0" ]; then era "ABORT-REPLACE stage $name: the Z replacement battery exited $zrc: a harness fault, the stage is not DONE"; fault=1; fi
-      else era "TRUNCATED stage $name: ${bto}s left before LD_HARD for the Z replacement run (need 900): the voided Z slots stay unreplaced, the stage reads TRUNCATED"; touch "$dir/TRUNCATED"; fi
+      else era "TRUNCATED stage $name: ${bto}s left before LD_HARD for the Z replacement run (need 900): the voided Z slots stay unreplaced (reported only; G3 is not TRUNCATED)"; touch "$dir/TRUNCATED-Z"; fi
     fi
   fi
   # the stops (section 17.4) are a LABEL, recorded in the user-owned sidecar stops69.txt (count + rows) after the replacement run and BEFORE scoring (the scorer echoes it): the stage is still DONE. A stop reader that dies is ABORT-SCORE only, never a stop
