@@ -53,6 +53,7 @@ flowchart TB
     rate_fix_loss_estimator[/"○ Loss estimator that<br/>reads bursty loss"/]
     rate_fix_burst_variance[/"○ Loss-burst variance<br/>as its sentence<br/>defines it"/]
     rate_defect_loss_feed_local_drops>"⚠ Loss feed counts<br/>local send-buffer<br/>drops as wire loss"]
+    rate_defect_pslot_steady>"⚠ Proactive repair<br/>slots fire in steady<br/>state"]
     rate_ge_hmm ~~~ rate_pfec_exact
     rate_fec_rate_v1 ~~~ rate_retention_is_rho
     rate_saturation_rstar ~~~ rate_deadline_rstar
@@ -99,8 +100,8 @@ flowchart TB
     rate_fix_rho_realtime ~~~ rate_fix_loss_estimator
     rate_fix_pfec_engine_gap ~~~ rate_fix_burst_variance
     rate_fix_window_clamp ~~~ rate_defect_loss_feed_local_drops
-    rate_fix_loss_estimator ~~~ rate_defect_loss_feed_local_drops
-    rate_fix_burst_variance ~~~ rate_defect_loss_feed_local_drops
+    rate_fix_loss_estimator ~~~ rate_defect_pslot_steady
+    rate_fix_burst_variance ~~~ rate_defect_pslot_steady
     rate_ge_hmm -.-> rate_ge_real_trace
     rate_saturation_rstar -.-> rate_defect_pfec
     rate_ge_hmm --> rate_rstar_window_mass
@@ -143,7 +144,7 @@ flowchart TB
     class rate_leading_taper,rate_sender_truth_loss,rate_r_battery dead
     class rate_est_cadence vsucc
     class rate_dof_ledger parked
-    class rate_defect_pfec,rate_overprovision_verdict,rate_shed_budget_rho,rate_adr50_split_unwired,rate_defect_loss_feed_local_drops finding
+    class rate_defect_pfec,rate_overprovision_verdict,rate_shed_budget_rho,rate_adr50_split_unwired,rate_defect_loss_feed_local_drops,rate_defect_pslot_steady finding
     class rate_pfec_oracle waiting
     class rate_delta_jitter_fix,rate_fix_rate_readout,rate_fix_pfec_engine_gap,rate_fix_window_clamp,rate_fix_loss_estimator,rate_fix_burst_variance next
     class rate_law_reconcile,rate_fix_estimators,rate_fix_rho_realtime blocked
@@ -200,6 +201,7 @@ flowchart TB
 | `rate-fix-loss-estimator` | Loss estimator that reads bursty loss | law | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rate-fix-burst-variance` | Loss-burst variance as its sentence defines it | law | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rate-defect-loss-feed-local-drops` | Loss feed counts local send-buffer drops as wire loss | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `rate-defect-pslot-steady` | Proactive repair slots fire in steady state | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -250,6 +252,7 @@ flowchart TB
 | `rate-fix-loss-estimator` | Loss estimator that reads bursty loss |  |  | The loss-rate estimator reads below the true loss on about 60 % of ticks because it treats each loss burst as a new regime; the registered per-datagram feed fix is wrong. | From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate: dispersion-tempered, needs a declared memory length. Must not ship before the saturation-term fix (R04). ledger: E07 |  |  |  |  |
 | `rate-fix-burst-variance` | Loss-burst variance as its sentence defines it |  |  | The burst-variance estimator computes 2g/(p+r) - 1 where the sentence needs g* + g(2/(p+r) - 2), an over-read of 1.05-1.28x. | From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Three host tests; readout rides rate-fix-rate-readout. ledger: E08 |  |  |  |  |
 | `rate-defect-loss-feed-local-drops` | Loss feed counts local send-buffer drops as wire loss |  |  | At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn's full send buffer look like wire loss to the receiver; the formula ledger marks this input OK. | Found 2026-12-01 by the independent review of the ledger wave's inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main's default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer. |  |  |  |  |
+| `rate-defect-pslot-steady` | Proactive repair slots fire in steady state |  |  | On plan 69's low-rate stage the proactive repair slot counter steps above zero on 4 of 12 rows at 9-56 s, in steady state, where the repair-debt derivation predicted zero; that derivation is to be re-read before any engine change to the debt rule. | Found 2026-12-02 in plan 69b stage L (docs/l1-raw/hoff69/post/reads178.py, read after a first look, reported only): pslot > 0 on 4 of 12 rows (2 on main's accounting, 2 on G); debt max exactly 0.50 on 2 B rows against the predicted < 0.5. Fires repair-debt-accounting.md 7.1's re-read rule. Qualifies rate-defect-lowrate-cancel. ledger: C11 |  |  |  |  |
 
 ### Folded items per node
 
