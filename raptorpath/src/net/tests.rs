@@ -2049,7 +2049,6 @@ fn the_full_arm_gate_set_resolves_to_the_intended_machine() {
     full.late_brake = true; // the late-stage brake
     full.loss_sent_truth = true; // ── the ledger/loss trio ──
     full.release_1to1 = true;
-    full.charge_recovery = true;
     let arm = resolve(&full);
     assert!(
         !arm.delta_cap,
@@ -2064,20 +2063,19 @@ fn the_full_arm_gate_set_resolves_to_the_intended_machine() {
     //    `[GATES]` echo.
     assert!(arm.sum_cap, "FULL: RWM_SUM_CAP was ANDed away by resolution");
     assert!(arm.late_brake, "FULL: the brake was ANDed away");
-    // The ledger/loss trio is not resolved through `SenderPolicy`: those
-    // three bits are read by the scheduler (`scheduler::loss_sent_truth_active`
-    // and siblings), because they govern the per-path estimator and the
+    // The ledger/loss pair is not resolved through `SenderPolicy`: those
+    // two bits are read by the scheduler (`scheduler::loss_sent_truth_active`
+    // and its sibling), because they govern the per-path estimator and the
     // in-flight ledger rather than the sender's policy. Having no shared
     // resolution step with the cap gates, they cannot be ANDed away by
-    // them. Asserted at the gate surface, the layer they live on.
+    // them. Asserted at the gate surface, the layer they live on. (The
+    // recovery charge, once the third, is unconditional: ledger E15.)
     assert!(full.loss_sent_truth, "FULL: the loss truth bit is not set");
     assert!(full.release_1to1, "FULL: the 1:1 release bit is not set");
-    assert!(full.charge_recovery, "FULL: the recovery charge bit is not set");
     assert!(
         full.echo_line().contains("RWM_LOSS_SENT_TRUTH=1")
-            && full.echo_line().contains("RWM_RELEASE_1TO1=1")
-            && full.echo_line().contains("RWM_CHARGE_RECOVERY=1"),
-        "FULL: the trio must be visible in the echo a battery parses: {}",
+            && full.echo_line().contains("RWM_RELEASE_1TO1=1"),
+        "FULL: the pair must be visible in the echo a battery parses: {}",
         full.echo_line()
     );
 
@@ -3886,7 +3884,7 @@ fn xpath_loss_model(
         sent_hist[p].push(sent_cum[p]);
         let disp_idx = dispatched[p] as usize;
         dispatched[p] += 1;
-        let seqs = counter.next(p as u32);
+        let seqs = counter.take_seq_uncharged(p as u32);
         if next() < eps[p] {
             dropped[p] += 1;
             continue;
@@ -4192,10 +4190,11 @@ fn sender_truth_release_delta_is_idempotent_and_never_underflows() {
 // sequencer (`BatchCounter`, v9 per-path `path_seq`), the real
 // `PathBatchTracker` on the receiver, and the real
 // `PathState` in-flight ledger driven through the real `charge_in_flight`
-// / `release_in_flight` / cursor laws on the sender. The two un-metered
-// recovery channels are modelled as what they are — a wire handoff with
-// no charge — so the charge defect (`RWM_CHARGE_RECOVERY`) and the release
-// defect (`RWM_RELEASE_1TO1`) can be moved one at a time.
+// / `release_in_flight` / cursor laws on the sender. The recovery channel's
+// charge is a parameter: the engine charges every sequence (ledger E15,
+// `BatchCounter::next_charged`), and the uncharged form is kept as the
+// counterfactual of the pre-E15 defect, so the charge and the release
+// (`RWM_RELEASE_1TO1`) can be moved one at a time.
 
 /// What one path's ledger read, in one run of the two-path model.
 #[derive(Debug, Clone, Copy)]
@@ -4248,7 +4247,9 @@ enum Release {
 /// lag` is the dispatch interval — the model's clock, which
 /// `expire_in_flight` reads.
 ///
-/// `charge_recovery` = `RWM_CHARGE_RECOVERY`; `recov_per_drop` = symbols
+/// `charge_recovery`: whether the recovery datagrams are charged (`true` is
+/// the engine since E15; `false` the pre-E15 defect, a counterfactual);
+/// `recov_per_drop` = symbols
 /// the recovery plane puts on the wire per drop (the SACK-gap retransmit
 /// plus the NACK repair margin), which arrive and are counted by the
 /// receiver either way.
@@ -4300,13 +4301,14 @@ fn xpath_ledger_model(
 
     // ── Dispatch phase: build each path's wire history ────────────────
     // Per dispatch: ((batch_seq, path_seq), symbols, arrived, symbols
-    // charged). The recovery channel's entries carry `charged = 0` unless
-    // the gate is on — that is the whole of defect 1, expressed as data.
+    // charged). The recovery channel's entries carry `charged = 0` in the
+    // uncharged counterfactual — that is the E15 defect, expressed as data.
     let mut disp: [Vec<((u64, u64), u32, bool, u32)>; 2] = [Vec::new(), Vec::new()];
-    // Parallel per-path cumulative `PathStats::symbols_sent`. Under the
-    // charge gate the recovery channel increments it too; with the gate
-    // off it does not — the counter is one of the three meters the two
-    // channels bypass.
+    // Parallel per-path cumulative `PathStats::symbols_sent`, read only by
+    // the `SentTruth` arm. It moves with the charge parameter here (as the
+    // retired `RWM_CHARGE_RECOVERY` arm moved both); the engine's E15 fix
+    // charges the recovery channels but does not count them in
+    // `symbols_sent`, and no caller runs `SentTruth` with recovery.
     let mut sent_hist: [Vec<u64>; 2] = [Vec::new(), Vec::new()];
     let mut sent_cum = [0u64; 2];
     let counter = BatchCounter::new();
@@ -4321,7 +4323,7 @@ fn xpath_ledger_model(
             0
         };
         // The source batch: charged and counted at the handoff, always.
-        let seq = counter.next(p as u32);
+        let seq = counter.take_seq_uncharged(p as u32);
         sent_cum[p] += syms as u64;
         let arrived = next() >= eps[p];
         disp[p].push((seq, syms, arrived, syms));
@@ -4334,7 +4336,7 @@ fn xpath_ledger_model(
         // its own sequences (`batch_counter.next`) and it reaches the link
         // — it is only the sender's books it is missing from.
         for _ in 0..recov_per_drop {
-            let rseq = counter.next(p as u32);
+            let rseq = counter.take_seq_uncharged(p as u32);
             if charge_recovery {
                 sent_cum[p] += 1;
             }
@@ -4537,8 +4539,10 @@ fn ledger_readout() {
         ("1to1/off", Release::OneToOne, false),
         ("1to1/chg", Release::OneToOne, true),
     ] {
+        // One symbol per batch, the engine's size: at 8 the gap under-prices
+        // a lost source batch by 7 and hides the uncharged over-release.
         let r =
-            xpath_ledger_model(60_000, 8, 2, [0.0055, 0.0055], 16, 40_000, rel, chg, 5);
+            xpath_ledger_model(60_000, 1, 2, [0.0055, 0.0055], 128, 40_000, rel, chg, 5);
         println!(
             "c7-recov p0 {name:<12} wire {:>7} charges {:>7} releases {:>7} wasted {:>6} infl {:>6.1}",
             r[0].wire, r[0].charges, r[0].releases_req, r[0].releases_wasted, r[0].infl_mean
@@ -4665,33 +4669,41 @@ fn release_1to1_makes_the_gauge_read_the_in_flight_window() {
     }
 }
 
-/// The charge defect, both directions — the two recovery channels reach
-/// the wire un-metered, and `RWM_CHARGE_RECOVERY` is exactly the
+/// The charge, both directions, at the engine's one symbol per batch — the
+/// pre-E15 recovery channels reached the wire uncharged, and charging every
+/// sequence (`BatchCounter::next_charged`, ledger E15) is exactly the
 /// difference.
 ///
-/// Asserted as separate facts so a flip of either gate alone is bounded
-/// rather than guessed:
+/// Asserted as separate facts so a flip of either the charge or the release
+/// alone is bounded rather than guessed:
 ///
-///   * charge off: `charges < wire`, and the deficit is the recovery
-///     channel — an equality by construction of the model;
-///   * charge on: `charges == wire`, so the gauge counts what flew;
-///   * release 1:1 + charge off: the ledger is still 1:1 against what was
-///     charged, and under-counts the wire by exactly the un-metered
-///     recovery — bounded, and in the conservative direction, where the
-///     shipped release's error is an over-release unbounded in the path
-///     count;
-///   * both on: `charges == wire == releases`, and `in_flight` returns to
-///     zero at quiesce. That is the SF bench's `Acct::Traffic`
+///   * uncharged (the counterfactual): `charges < wire`, the deficit is the
+///     recovery channel, and with the shipped release every uncharged
+///     recovery datagram releases a slot a source datagram paid for: the
+///     wasted releases (landing on an empty count) equal the uncharged
+///     datagrams exactly. Through E15's diagnosis this model ran at 8
+///     symbols per source batch, where a lost batch is priced `gap × 1` = 2
+///     instead of 9, and that under-release of 7 hid this over-release; the
+///     test then asserted "never releases into an empty gauge", false for
+///     the engine (`inflight-count.md` §7);
+///   * charged (the engine): `charges == wire == releases`, nothing wasted,
+///     and the count returns to zero at quiesce;
+///   * release 1:1 + uncharged: the ledger is still 1:1 against what was
+///     charged, and under-counts the wire by at most the uncharged
+///     recovery;
+///   * release 1:1 + charged: `charges == wire == releases`, and `in_flight`
+///     returns to zero at quiesce. That is the SF bench's `Acct::Traffic`
 ///     configuration.
 #[test]
-fn charge_recovery_closes_the_un_metered_wire_and_composes_with_the_release() {
+fn recovery_charge_closes_the_wire_and_composes_with_the_release() {
     // 5 recovery symbols per drop: the SACK-gap retransmit plus a NACK
     // repair margin of 4, which is the margin the contaminated loss
-    // estimate buys (`ceil(retransmitted × ε̂)` at ε̂ ≈ 0.5).
+    // estimate buys (`ceil(retransmitted × ε̂)` at ε̂ ≈ 0.5). One symbol per
+    // batch; `lag` 128 holds the same outstanding the 8-symbol form held.
     let recov = 5u32;
     let run = |release: Release, charge: bool| {
         xpath_ledger_model(
-            60_000, 8, 2, [0.0055, 0.0055], 16, 40_000, release, charge, recov,
+            60_000, 1, 2, [0.0055, 0.0055], 128, 40_000, release, charge, recov,
         )
     };
     let off = run(Release::Legacy, false);
@@ -4710,63 +4722,158 @@ fn charge_recovery_closes_the_un_metered_wire_and_composes_with_the_release() {
             recov_syms > 500,
             "p{p}: too little recovery traffic to bound ({recov_syms})"
         );
-        // Direction 2: with the gate on, every wire symbol is charged.
+        assert!(off[p].outstanding_mean > 100.0, "p{p}: the model must hold a real window ({:?})", off[p]);
+        // The counterfactual: each uncharged recovery datagram's release
+        // lands on a slot nobody else will release, so it is wasted on the
+        // floor, one for one.
+        assert_eq!(
+            off[p].releases_wasted, recov_syms,
+            "p{p}: uncharged, every recovery datagram over-releases one slot ({:?})",
+            off[p]
+        );
+        assert_eq!(off[p].releases_req - off[p].charges, recov_syms);
+        // The engine: every wire symbol is charged and released once.
         assert_eq!(
             charged[p].charges, charged[p].wire,
-            "p{p}: under RWM_CHARGE_RECOVERY the charge must equal the wire \
-             (charges {} wire {})",
-            charged[p].charges, charged[p].wire
+            "p{p}: charged, the charge must equal the wire ({:?})",
+            charged[p]
         );
-        // Release alone: the ack arm's contaminated term is gone, but the
-        // delivery arm still releases the arrival of every recovery symbol
-        // the sender never charged for — so the residual imbalance is
-        // bounded by the un-metered recovery and by nothing else. That
-        // residual is the charge defect's, not the release law's, and it is why the
-        // two gates are stated as a composition rather than a choice.
+        assert_eq!(charged[p].releases_req, charged[p].wire);
+        assert_eq!(charged[p].releases_wasted, 0, "p{p}: {:?}", charged[p]);
+        assert_eq!(charged[p].infl_final, 0, "p{p}: the ledger closes at quiesce");
+        // Release alone: the ack arm's lost term is gone, but the delivery
+        // arm still releases the arrival of every recovery symbol the sender
+        // did not charge — so the residual imbalance is bounded by the
+        // uncharged recovery and by nothing else.
         assert!(
             rel_only[p].releases_req >= rel_only[p].charges
                 && rel_only[p].releases_req - rel_only[p].charges <= recov_syms,
-            "p{p}: with the charge gate off the residual must be bounded by \
-             the un-metered recovery ({recov_syms}) — charges {} releases {}",
+            "p{p}: uncharged, the residual must be bounded by the recovery ({recov_syms}) — charges {} releases {}",
             rel_only[p].charges,
             rel_only[p].releases_req
         );
         assert!(
             rel_only[p].wire - rel_only[p].releases_req <= recov_syms,
-            "p{p}: release-only must under-count the wire by at most the \
-             un-metered recovery"
+            "p{p}: release-only must under-count the wire by at most the uncharged recovery"
         );
         // Both: charges == wire == releases, and the ledger closes.
         assert_eq!(both[p].charges, both[p].wire);
         assert_eq!(
             both[p].releases_req, both[p].wire,
-            "p{p}: with both gates the ledger must balance against the WIRE"
+            "p{p}: charged with the 1:1 release, the ledger must balance against the WIRE"
         );
         assert_eq!(both[p].releases_wasted, 0);
         assert_eq!(
             both[p].infl_final, 0,
             "p{p}: in_flight must return to ZERO at quiesce"
         );
-        // And the shipped arm, for contrast. Through wire v8 it leaked past
-        // the source-only ≈1 slot per delivered symbol. Under v9 the
-        // per-path gap no longer reads the other path, so it never
-        // over-releases: the recovery batch that follows a lost source batch
-        // prices the gap at ITS size (1, not 8) — an under-release — the
-        // un-charged recovery deliveries release theirs, and the RFC 9002
-        // sweep releases whatever the log still holds. Nothing is released
-        // into an empty gauge, so the requested release equals the charge
-        // exactly. (The un-metered recovery's own error is the gauge
-        // under-read bounded by the release-only rows above.)
-        assert_eq!(
-            off[p].releases_wasted, 0,
-            "p{p}: under v9 the legacy arm never releases into an empty gauge"
-        );
-        assert_eq!(
-            off[p].releases_req, off[p].charges,
-            "p{p}: under v9 the legacy arm's requested release equals its \
-             charge (v8: a leak > 1 slot per delivered symbol)"
-        );
     }
+}
+
+/// E15 (`docs/derivations/inflight-count.md` §6, test 1; paper §5.7, the I_i
+/// row). Every datagram that takes a per-path sequence must be charged to
+/// that path's in-flight count, unconditionally. The receiver counts every
+/// `path_seq` into `cum_expected` and the WindowAck arm releases
+/// `d_expected`, so a datagram that takes a sequence without a charge
+/// releases a slot some other datagram paid for.
+///
+/// The form: one helper, `BatchCounter::next_charged`, takes the sequence and
+/// charges the path; the raw sequencer `take_seq_uncharged` has exactly one
+/// non-test caller, inside it, so a new send site cannot inherit an
+/// exception. And nothing writes the count past the charge log: the report
+/// task's leak guard (`in_flight -= in_flight / 4` above cwnd) is gone.
+///
+/// A text pin over the crate's non-test sources: it proves nothing about
+/// execution (`tests/sim_truth.rs`'s lossy arm is the execution check).
+#[test]
+fn every_path_seq_is_charged_to_in_flight() {
+    fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+        for e in std::fs::read_dir(dir).expect("read src dir").flatten() {
+            let p = e.path();
+            let name = p.file_name().unwrap().to_string_lossy().to_string();
+            if p.is_dir() {
+                if name != "tests" {
+                    walk(&p, out);
+                }
+            } else if name.ends_with(".rs") && name != "tests.rs" {
+                out.push((p.display().to_string(), std::fs::read_to_string(&p).expect("read source")));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    assert!(files.len() > 50, "the source walk found only {} files", files.len());
+    let count = |pat: &str| -> Vec<String> {
+        files
+            .iter()
+            .flat_map(|(f, s)| {
+                s.match_indices(pat).map(move |(at, _)| format!("{f}:{}", s[..at].lines().count()))
+            })
+            .collect()
+    };
+    // No send site takes a sequence through the bare counter any more.
+    let bare = count("batch_counter.next(");
+    assert!(bare.is_empty(), "path_seq taken outside the charging helper: {bare:#?}");
+    // The raw sequencer: its definition and the helper's one call, nothing else.
+    let raw = count("take_seq_uncharged(");
+    assert_eq!(raw.len(), 2, "the raw sequencer has a caller besides next_charged: {raw:#?}");
+    let (_, net) = files
+        .iter()
+        .find(|(f, _)| f.replace('\\', "/").ends_with("src/net/mod.rs"))
+        .expect("net/mod.rs");
+    let at = net.find("fn next_charged(").expect("BatchCounter::next_charged exists");
+    let body = &net[at..at + net[at..].find("\n    }\n").expect("helper body end")];
+    let call = body.find("self.take_seq_uncharged(").expect("the helper takes the sequence");
+    let charge = body.find("charge_in_flight(1)").expect("the helper charges the path");
+    assert!(call < charge, "the helper must charge the sequence it took");
+    for bad in ["active()", "return", "pol.", "reliable", "hint"] {
+        assert!(!body.contains(bad), "the helper's charge must be unconditional; found `{bad}`:\n{body}");
+    }
+    // The send sites: every one goes through the helper.
+    let sites = count(".next_charged(");
+    assert_eq!(sites.len(), 8, "the sequence sites moved; re-read E15 before editing this count: {sites:#?}");
+    // Nothing writes the count past the charge log.
+    let guard = count(".in_flight -=");
+    assert!(guard.is_empty(), "in_flight written past the charge log: {guard:#?}");
+}
+
+/// E15 (`docs/derivations/inflight-count.md` §6, test 2): the ledger model at
+/// the engine's batch size. Window batches carry one symbol, so the
+/// receiver's `gap x received` prices a lost batch exactly and the uncharged
+/// recovery datagrams over-release one slot each. The sibling tests run the
+/// model at 8 symbols per source batch, where the gap under-prices the lost
+/// batch by 7 and hides that over-release; this test bounds that divergence.
+/// Single path, c2-shaped (1.3 % loss, two recovery datagrams per drop: the
+/// retransmit and one margin repair). The recovery datagrams are charged, as
+/// the engine charges them since E15 (`BatchCounter::next_charged`, pinned by
+/// `every_path_seq_is_charged_to_in_flight`); the uncharged counterfactual is
+/// bounded in the sibling below. The model has no leak guard, and the engine
+/// no longer has one.
+#[test]
+fn ledger_closes_at_one_symbol_per_batch_with_recovery() {
+    let batches = 60_000u32;
+    let r = xpath_ledger_model(
+        batches,
+        1,
+        1,
+        [0.013, 0.0],
+        500,
+        200_000,
+        Release::Legacy,
+        true,
+        2,
+    );
+    let x = r[0];
+    assert!(x.wire > batches as u64 + 500, "the recovery channel must fire ({x:?})");
+    assert!(x.outstanding_mean > 400.0, "the model must hold a real window ({x:?})");
+    assert_eq!(x.releases_wasted, 0, "no release may land on an empty count ({x:?})");
+    assert!(
+        x.infl_mean >= 0.9 * x.outstanding_mean,
+        "the count must read the outstanding window: {:.1} against {:.1}",
+        x.infl_mean,
+        x.outstanding_mean
+    );
+    assert!(x.false_empty_frac < 0.01, "the count sits on the floor ({x:?})");
 }
 
 /// The `[PIPE]` echo names the one route the engine takes, at every named
@@ -5549,7 +5656,7 @@ fn p1_d17_batch_counter_numbering_is_per_path_and_global() {
     let mut want: std::collections::HashMap<u32, u64> = Default::default();
     for (g, &id) in ids.iter().enumerate() {
         let w = want.entry(id).or_insert(0);
-        assert_eq!(c.next(id), (g as u64, *w), "call {g} on path {id}");
+        assert_eq!(c.take_seq_uncharged(id), (g as u64, *w), "call {g} on path {id}");
         *w += 1;
     }
 }
@@ -5592,7 +5699,7 @@ fn t2_feed(order: &[u32], v8: bool) -> std::collections::HashMap<u32, (u64, u64,
     let mut paths: std::collections::HashMap<u32, PathState> = Default::default();
     let mut out: std::collections::HashMap<u32, (u64, u64, Vec<(u32, u32)>)> = Default::default();
     for &p in order {
-        let (global, path_seq) = counter.next(p);
+        let (global, path_seq) = counter.take_seq_uncharged(p);
         let seq = if v8 { global } else { path_seq };
         let (e, r) = trackers.entry(p).or_insert_with(PathBatchTracker::new).record_batch(seq, 1);
         let (e, r) = paths

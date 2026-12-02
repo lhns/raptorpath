@@ -9,11 +9,12 @@
 //! Ordering constraints:
 //!   * the scheduler (the sender's own TX half, threading Q2: plain `&mut`,
 //!     no lock) is read and written in this order: the source placement pick, the ETA stamp, the
-//!     `charge_in_flight` + Copa `on_sent`/`charge_src`/`on_src_sent` block,
+//!     in-flight charge (taken with the sequence, `BatchCounter::next_charged`),
+//!     the Copa `on_sent`/`charge_src`/`on_src_sent` block,
 //!     the redundant-source pick and its charge, the worst-loss ε read, the
 //!     taper `spare_capacity`/estimator read, the
 //!     per-correction worst-loss read, the correction placement pick, and the
-//!     correction `charge_in_flight`;
+//!     correction's charge;
 //!   * in the taper block the FEC controller is read before the scheduler;
 //!   * the `RWM_EMIT_BATCH` taper cache short-circuits the derived
 //!     recomputation but still feeds the A* send-rate anchor per symbol;
@@ -484,7 +485,7 @@ pub(crate) fn emit_source(
         } else {
             &wire_sym
         };
-        let seqs = ctx.batch_counter.next(source_path);
+        let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, source_path);
         st.tx.mark(crate::transport::io_owner::SendKind::First);
         // The batch's `send_timestamp_us` is the key the ack's echo will
         // carry, so it must be the same instant the ETA stamp registered —
@@ -503,7 +504,6 @@ pub(crate) fn emit_source(
         {
             let sched = &mut *ctx.scheduler;
             if let Some(p) = sched.path_mut(source_path) {
-                p.charge_in_flight(1);
                 // Record the seq→path commitment + the BBR rate-sample send
                 // snapshot so this seq's eventual WindowAck attribution
                 // yields a clean send-interval delivery-rate sample on this
@@ -563,17 +563,11 @@ pub(crate) fn emit_source(
             sched.redundant_source_path(source_path)
         };
         if let Some(alt) = alt_path {
-            let seqs = ctx.batch_counter.next(alt);
+            let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, alt);
             if let Err(e) =
                 ctx.transport.send_symbol(&mut st.tx, alt, &wire_sym, now_us(), seqs, 0, &mut st.wire_arena)
             {
                 warn!(alt, ?e, "failed to send redundant source symbol");
-            }
-            {
-                let sched = &mut *ctx.scheduler;
-                if let Some(p) = sched.path_mut(alt) {
-                    p.charge_in_flight(1);
-                }
             }
             if let Some(ps) = ctx.stats.path_ref(alt) {
                 ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
@@ -877,7 +871,7 @@ pub(crate) fn emit_source(
                     select_repair_path(&sched, source_path)
                 }
             };
-            let seqs = ctx.batch_counter.next(correction_path);
+            let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, correction_path);
             let sent = match ctx.transport.send_symbol(
                 &mut st.tx,
                 correction_path,
@@ -893,12 +887,6 @@ pub(crate) fn emit_source(
                     false
                 }
             };
-            {
-                let sched = &mut *ctx.scheduler;
-                if let Some(p) = sched.path_mut(correction_path) {
-                    p.charge_in_flight(1);
-                }
-            }
             if let Some(ps) = ctx.stats.path_ref(correction_path) {
                 ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
             }

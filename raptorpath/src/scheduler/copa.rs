@@ -303,7 +303,9 @@ pub(crate) const ANCHOR_FLOOR_GAIN: f64 = 0.85;
 /// Floor on the in_flight expiry horizon (see `PathState::expire_in_flight`).
 /// max(4×SRTT, this): stranded budget (lost best-effort ACK datagrams)
 /// releases within ~a quarter second instead of jamming the TUN gate until
-/// the leak-guard decay.
+/// the (since deleted) leak-guard decay. The 4 and this floor have no
+/// provenance (ledger E15, paper §5.7): recorded debt, bind-gauged as
+/// `[DIAG]` `swp=`.
 pub(crate) const IN_FLIGHT_EXPIRY_MIN: Duration = Duration::from_millis(250);
 
 /// Hint-coupled queue-target multiplier (paper §8.2): the standing queue is
