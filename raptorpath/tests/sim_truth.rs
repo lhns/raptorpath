@@ -136,7 +136,7 @@ fn ticks(r: &ChildRun) -> Vec<Tick> {
 
 /// Post-boot ticks, after checking the cell reached the regime (so a pass or
 /// a failure is about the count, not about missing input).
-fn late(ticks: &[Tick], label: &str) -> Vec<&Tick> {
+fn late<'a>(ticks: &'a [Tick], label: &str) -> Vec<&'a Tick> {
     let v: Vec<&Tick> = ticks.iter().filter(|t| t.t >= BOOT_S).collect();
     assert!(v.len() >= 30, "{label}: only {} post-boot client [DIAG] ticks (parser or cell broken)", v.len());
     let mut w: Vec<u64> = v.iter().map(|t| t.wire).collect();
