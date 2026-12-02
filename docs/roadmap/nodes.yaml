@@ -10616,7 +10616,7 @@ nodes:
   folded: []
   overview: false
   plain: The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms.
-  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01 2026-12-02: 2026-12-02 docs/derivations/store-holding-time.md: cap = clamp((1+q)*sum lambda_i*R_i, 10, N*pool). Against the stored static knees (plans 56, 60), even the oracle loop top lands c2 at its 0.95 point, c8 at 0.80 of the knee (goodput 0.91), c1s at 0.56; Little''s law says the time must be 1.12x (c2), 1.30-1.56x (c8) and 4.7x (c1s) the top. Missing terms: c8''s two-path coupling and c1s''s receiver term. The drained-round loop maximum is not available on main (quinn BBR''s ProbeRtt runs on the over-read window; app-limited quinn skips it). Next: derive the c8 coupling term.'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01 2026-12-02: 2026-12-02 docs/derivations/store-holding-time.md: cap = clamp((1+q)*sum lambda_i*R_i, 10, N*pool). Against the stored static knees (plans 56, 60), even the oracle loop top lands c2 at its 0.95 point, c8 at 0.80 of the knee (goodput 0.91), c1s at 0.56; Little''s law says the time must be 1.12x (c2), 1.30-1.56x (c8) and 4.7x (c1s) the top. Missing terms: c8''s two-path coupling and c1s''s receiver term. The drained-round loop maximum is not available on main (quinn BBR''s ProbeRtt runs on the over-read window; app-limited quinn skips it). Next: derive the c8 coupling term. 2026-12-02: 2026-12-02 docs/derivations/store-coupling.md: c8''s extra store is placement''s spill queue on the fast leg (per-leg Little closes; placement''s softmax at T = 0.15 predicts the slow-leg share 0.73-1.14x). Root cause: placement''s water-filling term reads Copa''s cwnd (2 400-11 000 against a 248-symbol pipe), so it is ~0 and T alone splits the load (ledger K05, K06). A store form funding that queue lands c8 at 0.986 but only while K05 stays dishonest. Decided (coordinator, with the review to come): fix placement''s window input rather than fund its queue in the store; registered decider first: c8 static maps across RWM_PLACE_T (release binary reads it).'
 - id: rate-fix-pfec-engine-gap
   title: Repair success law against the engine's own outcomes
   track: rate
@@ -11837,3 +11837,23 @@ nodes:
   overview: false
   plain: On stored c1d rows quinn's own minimum round-trip time reads below the link's propagation delay on 23 of 24 path-rows, down to 0.00 ms, so any law reading it gets an impossible value.
   notes: 'Found by docs/derivations/store-holding-time.md (stored plan 69c rows). Unknown whether it is quinn''s per-path clock, ack-delay subtraction, or our reporting. Readers to find: any engine law reading rtt.min().'
+
+- id: place-defect-spill-queue
+  title: Placement queues the fast leg because its window input is dishonest
+  track: place
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - store-fix-holding-time
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: At c8, placement's water-filling term reads Copa's window, about 10-40 times the pipe, so it does nothing and the temperature alone splits the load; the fast leg queues and the store must hold that queue.
+  notes: 'From docs/derivations/store-coupling.md (stored static maps). Ledger K05 (window input), K06 (T underived). First steps: the registered T sweep (c8 static maps, RWM_PLACE_T 0.075/0.15/0.30, sim screen first; predictions in the doc''s section 4), then an honest-window arm (needs a build; shares the honest-rate input E04).'
