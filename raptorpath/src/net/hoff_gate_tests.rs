@@ -1471,6 +1471,7 @@ fn f1_is_wired_behind_its_arm() {
     assert!(m.contains("hg.end_turn_live();//F1:waketheownerswhoserepublishtimerthisturn'slastlookwants.for&pinhg.nudges(){transport.nudge(&mutst.tx,p);}}transport.flush(&mutst.tx).await;"));
     let g = flat(include_str!("hoff_gate.rs"));
     assert!(g.contains("ifself.timer_wanted{self.last_look(&ins);"));
+    assert!(g.contains("ifv.hoff.wanted.load(Relaxed)!=w{v.hoff.wanted.store(w,Relaxed);ifw{self.nudges.push(*id);"), "the nudge follows the view's flag (a reconnected path's fresh view)");
     assert!(g.contains("letmutins=ifself.gauges{self.read_all()}else{self.read_decisions()};"), "F1 alone reads the decision's inputs at the end");
     let o = flat(include_str!("../transport/io_owner.rs"));
     assert!(o.contains("lettimer_wanted=crate::gates::get().hoff_timer_wanted;"));

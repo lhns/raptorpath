@@ -842,13 +842,19 @@ impl HandoffGate {
         }
         if self.timer_wanted {
             self.last_look(&ins);
+            // The nudge follows the view's own flag, not the gate's edge: a reconnected
+            // path's fresh view starts unwanted while the gate's entry may still read wanted.
+            self.nudges.clear();
             for (id, v) in &self.views {
                 let w = self.paths.get(id).is_some_and(|p| p.wanted);
                 if v.hoff.wanted.load(Relaxed) != w {
                     v.hoff.wanted.store(w, Relaxed);
-                }
-                if w && v.hoff.gauge && self.nudges.contains(id) {
-                    v.hoff.nudges.fetch_add(1, Relaxed);
+                    if w {
+                        self.nudges.push(*id);
+                        if v.hoff.gauge {
+                            v.hoff.nudges.fetch_add(1, Relaxed);
+                        }
+                    }
                 }
             }
         }
