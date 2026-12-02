@@ -24,11 +24,11 @@ KINDS = {"rehearse", "full", "prior-tests", "prior-tests-mismatch", "historical-
 T = hp.HARNESS_PATHS
 KINDS |= {v for p_, vs in T.items() if p_ in ("67pre", "67", "67g", "67x") for v in vs}      # status 67: its own path names (test_stubrun.case67 runs each)
 KINDS |= {v for p_, vs in T.items() if p_ in ("68", "68r", "68s", "68t", "68u", "68v") for v in vs}      # status 68: its own path names (test_stubrun.case68 runs each)
-S69 = ("69a", "69b")      # status 69: three seats, two sessions (69a builds BASE and CAND, 69b takes them by sha and builds BASE-P); no prior-tests / historical-base / reuse paths
+S69 = ("69a", "69b", "69c1", "69c2")      # status 69: three seats, two sessions (69a builds BASE and CAND, 69b takes them by sha and builds BASE-P); no prior-tests / historical-base / reuse paths
 KINDS |= {v for p_, vs in T.items() if p_ in S69 for v in vs}
 S67 = ("67pre", "67", "67g", "67x")      # seven seats, four session tokens: session 0, the rehearsal and the two launches; no prior-tests / historical-base paths
 
-check("the table covers the candidate plans 41c, 41d, 46, 47, 48, 52, 53, 54, 54b, 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65, 67pre, 67, 67g, 67x, 68, 68r, 68s, 68t, 68u, 68v and no other", set(T) == {"69a", "69b", "67pre", "67", "67g", "67x", "68r", "68s", "68t", "68u", "68v", "68", "41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65"}, sorted(T))
+check("the table covers the candidate plans 41c, 41d, 46, 47, 48, 52, 53, 54, 54b, 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65, 67pre, 67, 67g, 67x, 68, 68r, 68s, 68t, 68u, 68v and no other", set(T) == {"69a", "69b", "69c1", "69c2", "67pre", "67", "67g", "67x", "68r", "68s", "68t", "68u", "68v", "68", "41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65"}, sorted(T))
 check("every path name is a known kind and none repeats", all(set(v) <= KINDS and len(set(v)) == len(v) for v in T.values()), T)
 SINGLE_SEAT = ("56", "57a", "57b", "59")       # one seat, suite reuse by the reference manifest
 S60 = ("60a", "60b", "61a", "61b", "51e")          # status 60 / 61 / 51e: one seat, the manifest rule is strict (a MISS aborts), so no "full" path
@@ -47,7 +47,7 @@ check("every plan has the rehearse, full, prior-tests and prior-tests-mismatch p
       and {"full", "tools-reuse-miss", "rehearsal-missing", "rehearsal-nogo", "knee-mismatch", "pilot-missing", "abort-netem-last", "slaw-echo-void", "budget"} == set(T["62a"]))      # plans 62r0 / 62a: their own path sets
 check("historical-base (LD_BASE_SHA unset) is listed for every plan that allows it, and not for plans 41d, 48, 52, 53, 54 and 54b, which require LD_BASE_SHA, nor 56, 57a, 57b, 59, 60a, 60b (single seat: no BASE)",
       all(("historical-base" in v) == (p not in ("41d", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "68", "68r", "68s", "68t", "68u", "68v") + S67 + S69) for p, v in T.items()) and ': "${LD_BASE_SHA:?' in runall)
-m = re.search(r'case "\$PLAN" in 62r0\|61a\) ;; 41c\|41d\|46\|47\|48\|52\|53\|54b\|56\|57a\|57b\|59\|60a\|60b\|65\|67\|69a\|69b\) ;; \*\) echo "ABORT-REHEARSE', runall)
+m = re.search(r'case "\$PLAN" in 62r0\|61a\) ;; 41c\|41d\|46\|47\|48\|52\|53\|54b\|56\|57a\|57b\|59\|60a\|60b\|65\|67\|69a\|69b\|69c1\|69c2\) ;; \*\) echo "ABORT-REHEARSE', runall)
 check("loopdiag_run_all.sh defines LD_REHEARSE for exactly the plans of the table (other plans: ABORT-REHEARSE)", m is not None)
 # plan 54 is plan 41d with LD_WITNESS54=1: run_all rewrites PLAN before the plan case, so it has no case line of its own, only the alias line
 check("every plan of the table is selectable in run_all's plan case (plan 54 through its alias to plan 41d)", all(re.search(r"^  (?:\w+\|)*%s(?:\|\w+)*\) P_SMOKE=" % re.escape(p), runall, re.M) for p in T if p not in ("54", "64"))
