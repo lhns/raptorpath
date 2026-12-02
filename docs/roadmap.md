@@ -450,7 +450,6 @@ flowchart TB
 | What actually fills each gap | ✔ done · unrated | An audit of what actually fills each gap left by a missing packet showed that a headline counter averaged two different cases: on one path under 1 % of gaps fill by themselves, on two paths over 92 % do. |
 | Statistical merge check | ✔ done · successful ⚠ | Built the statistical check that every change must pass before merging, calibrated against identical runs. |
 | Measurements with droppable data | ○ next | A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself. |
-| Merge check only tests bulk | ○ next | The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone. |
 | Every test plan rehearsable offline | ○ next | Making sure every test plan can be rehearsed end to end without the real network, so a long test session does not die on a script bug. |
 | Merge check sees smaller changes | ○ next | Making the merge check sensitive to smaller CPU and delay changes, which it currently cannot see. |
 | Test hygiene fixes | ○ next | Fixing tests that pass for the wrong reason or depend on which machine they run on. |
@@ -535,6 +534,7 @@ flowchart TB
 | Surviving mutants listed, never read | ⚠ open | The weekly mutation run tolerates 380 known survivors and fails only on a new one, so 20 survivors in a function the project rules call tested went unread for eleven days. |
 | Coverage job red nine nights | ⚠ open | The nightly per-setting coverage job failed nine nights in a row and nobody acted on it; its table is only a report, so code that never runs does not fail anything. |
 | Recovery account misses in-flight count | ⚠ open | The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing. |
+| Harness for the off-Bulk guard | ⛔ blocked | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -581,7 +581,6 @@ flowchart TB
 - `rec-framing-followups`: Framing fix leftovers
 - `rate-shed-budget-rho`: Late-data drop budget ignores ρ
 - `rate-adr50-split-unwired`: Decided repair-budget split never wired
-- `meas-guard-bulk-blind`: Merge check only tests bulk
 - `meas-harness-robustness`: Every test plan rehearsable offline
 - `store-fix-maxbw-minrtt`: Honest link-rate and delay measurements
 - `rec-retx-behind-source`: Do re-sends wait behind new data
@@ -713,7 +712,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 23 done</summary>
+<details><summary><b>Dec 2026</b>: 24 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -737,6 +736,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `cc-bbrrs-r2`: Our own BBR: second round fixes (✔ done · unrated). Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs.
 - `cc-defect-bbrrs-app-limited`: Our BBR forgets the link rate when the sender idles (✔ fixed). When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path.
 - `infra-gate-sim-truth-slice`: Simulator checks count against truth (✔ done · unrated). In the simulated network, where the truth is known exactly, a single-path run with loss checks on every tick that the engine's count of data in flight is at least what is on the link, and the same run without loss shows the check stays quiet when nothing is wrong.
+- `meas-guard-bulk-blind`: Merge check only tests bulk (✔ done · unrated). The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone.
 - `model-vm-handoff-gate-guard`: Scored test of the hand-off gate (✔ done · unrated). The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured.
 - `perf-bbrrs-ring-fix`: Cheaper bookkeeping in our BBR (✔ done · unrated). Cutting the per-packet bookkeeping cost of our own BBR controller to at most twice that of the standard one.
 
@@ -1335,10 +1335,10 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 26 nodes (10 done, 2 in progress, 2 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 35 nodes (14 done, 5 in progress, 5 next, 5 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 4 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 78 nodes (56 done, 2 in progress, 14 next, 5 blocked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 78 nodes (57 done, 2 in progress, 13 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 43 nodes (23 done, 10 in progress, 6 next, 4 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 10 in progress, 6 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

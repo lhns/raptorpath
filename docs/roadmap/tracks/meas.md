@@ -63,13 +63,13 @@ flowchart TB
     meas_s51_c8_gauges["✔ Per-path readouts<br/>for two-path runs"]
     meas_validation_gap_review["✔ Why the tests missed<br/>the formula defects"]
     meas_defect_rules_by_hand>"⚠ Measurement rules<br/>followed by hand"]
+    meas_guard_bulk_blind["✔ Merge check only<br/>tests bulk"]
+    meas_vm_batch_1["✔ VM batch 1: S06<br/>merge guard"]
     meas_blocke_pacing_gate>"✔ Pacer late-send<br/>check replaced"]
     meas_blocke_steady_rule>"✔ Steady-window check<br/>passed untested<br/>windows"]
     meas_w1_bracket_fix["▶ Repair-share bound<br/>counts every slot"]
     meas_defect_cr61_large_pool>"⚠ Collapse detector<br/>misfires on large<br/>limits"]
     meas_s51b_rho["○ Measurements with<br/>droppable data"]
-    meas_guard_bulk_blind["○ Merge check only<br/>tests bulk"]
-    meas_vm_batch_1["✔ VM batch 1: S06<br/>merge guard"]
     meas_adversarial_cells_build["✔ Adversarial cells:<br/>build and validate"]
     meas_harness_robustness["○ Every test plan<br/>rehearsable offline"]
     meas_guard_resolution["○ Merge check sees<br/>smaller changes"]
@@ -145,19 +145,18 @@ flowchart TB
     meas_s51_session ~~~ meas_s51_c8_gauges
     meas_s51_session ~~~ meas_validation_gap_review
     meas_s51_session ~~~ meas_defect_rules_by_hand
-    meas_s51_c8_gauges ~~~ meas_blocke_pacing_gate
-    meas_validation_gap_review ~~~ meas_blocke_pacing_gate
-    meas_defect_rules_by_hand ~~~ meas_blocke_pacing_gate
-    meas_blocke_pacing_gate ~~~ meas_blocke_steady_rule
+    meas_s51_c8_gauges ~~~ meas_guard_bulk_blind
+    meas_validation_gap_review ~~~ meas_guard_bulk_blind
+    meas_defect_rules_by_hand ~~~ meas_guard_bulk_blind
+    meas_guard_bulk_blind ~~~ meas_vm_batch_1
+    meas_guard_bulk_blind ~~~ meas_blocke_pacing_gate
+    meas_vm_batch_1 ~~~ meas_blocke_steady_rule
     meas_blocke_pacing_gate ~~~ meas_w1_bracket_fix
     meas_blocke_pacing_gate ~~~ meas_defect_cr61_large_pool
     meas_blocke_steady_rule ~~~ meas_s51b_rho
-    meas_w1_bracket_fix ~~~ meas_guard_bulk_blind
-    meas_defect_cr61_large_pool ~~~ meas_guard_bulk_blind
-    meas_s51b_rho ~~~ meas_vm_batch_1
-    meas_guard_bulk_blind ~~~ meas_adversarial_cells_build
-    meas_guard_bulk_blind ~~~ meas_harness_robustness
-    meas_vm_batch_1 ~~~ meas_guard_resolution
+    meas_w1_bracket_fix ~~~ meas_adversarial_cells_build
+    meas_defect_cr61_large_pool ~~~ meas_harness_robustness
+    meas_s51b_rho ~~~ meas_guard_resolution
     meas_adversarial_cells_build ~~~ meas_test_hygiene
     meas_harness_robustness ~~~ meas_adversarial_cells_run
     meas_guard_resolution ~~~ meas_competitor_battery
@@ -191,15 +190,15 @@ flowchart TB
     meas_s51_design --> meas_s51_session
     meas_s51_harness --> meas_s51_session
     meas_s51_session --> meas_s51_c8_gauges
+    meas_guard_bulk_blind --> meas_vm_batch_1
     meas_blocke_pacing_gate --> meas_blocke_steady_rule
     meas_s51_session --> meas_s51b_rho
-    meas_guard_bulk_blind --> meas_vm_batch_1
     meas_adversarial_cells_build --> meas_adversarial_cells_run
     meas_s51_session --> meas_fix_gauges_p3
     meas_gate_archive_manifest --> meas_gate_law_liveness
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
-    linkStyle 91,94,95,96 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 90,93,94,95 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -214,14 +213,14 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_adversarial_cells_build unrated
-    class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_blocke_pacing_gate,meas_blocke_steady_rule,meas_vm_batch_1 succ
+    class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_guard_bulk_blind,meas_adversarial_cells_build unrated
+    class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_vm_batch_1,meas_blocke_pacing_gate,meas_blocke_steady_rule succ
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting mixed
     class meas_defect_rules_by_hand,meas_defect_cr61_large_pool finding
     class meas_w1_bracket_fix inprog
-    class meas_s51b_rho,meas_guard_bulk_blind,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration next
+    class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration next
     class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
 ```
 <!-- END GENERATED: track-meas -->
@@ -276,7 +275,7 @@ flowchart TB
 | `meas-s51-design` | Off-Bulk benchmark design | research | no-cargo | done | unrated | 2026-11-13 | 2026-11-13 | meas-guard-v2 |  |  |  | branch s51-design (5a9dc401); docs/derivations/s51-design.md; status §3.3 additions (github/main 695c7f4f) |
 | `meas-s51-harness` | Off-Bulk sweep harness and scorer | instrument | no-cargo | done | unrated | 2026-11-16 | 2026-11-17 | rec-s54-session |  |  |  | docs/derivations/s51-design.md §8 P1; status §51 "Host checks so far"; status §51 Amendment 1; branch harness51 a59efa60 |
 | `meas-s51b-rho` | Measurements with droppable data | research | vm | next | unrated |  |  | meas-s51-session |  |  |  | docs/derivations/s51-design.md §2.3, §8 P4 |
-| `meas-guard-bulk-blind` | Merge check only tests bulk | instrument | no-cargo | next | unrated |  |  |  |  |  |  | docs/derivations/s06-delete-plan.md (merge gate) |
+| `meas-guard-bulk-blind` | Merge check only tests bulk | instrument | no-cargo | done | unrated | 2026-12-02 | 2026-12-02 |  |  |  |  | docs/derivations/s06-delete-plan.md (merge gate); docs/derivations/guard-offbulk.md (offbulk-v1, three reviews) |
 | `meas-s51-c8-gauges` | Per-path readouts for two-path runs | instrument | vm | done | successful | 2026-11-20 | 2026-11-29 | meas-s51-session |  |  | the c8 recovery gauges and pfec= print under RWM_DIAG at no measured cost | status §51 block 51 Result, gauge defects; status §51 block 51 rehearsal (crlf_guard) |
 | `meas-adversarial-cells-build` | Adversarial cells: build and validate | instrument | no-cargo | done | unrated |  |  |  |  |  |  | plan W5.3; branch adv-cells |
 | `meas-harness-robustness` | Every test plan rehearsable offline | instrument | no-cargo | next | unrated |  |  |  |  |  |  | plan W5.2 |
@@ -359,7 +358,7 @@ flowchart TB
 | `meas-s51-design` | Off-Bulk benchmark design | Five behaviours stay keyed on the hint *string*, so a sweep on one carrier hint cannot see a step at a preset. |  | Planned the first real-network test of the low-latency and default settings, to check the system behaves smoothly across the latency dial. | No raw record. Design only: 76 rows per cell (c2-100, c8-100 at 600 MB), named hints against the same δ as a number (T2), ±2 % nudges at each preset, four interior points; ρ < 1 excluded with reasons (a follow-on block). Its prerequisites became meas-s51-harness, rate-fix-rate-readout, meas-s51b-rho; the hint-keyed paths it found are model-fix-hint-keyed-paths. Unrated by the non-merge rule (recorded in status §3.3, but only forward nodes build on it). Docs from s51-design merged to main 2026-11-27. |  |  |  |  |
 | `meas-s51-harness` | Off-Bulk sweep harness and scorer |  |  | Built the scripts that run and score the off-Bulk test; they pass their offline tests, and the session's rehearsal is their first live run. | Built on harness51 a59efa60 (plans 51 and 51e, parser, scorers, the d80 table, stub paths): unfiltered test_stubrun 722 ok, plan and scorer tests pass (status §51 'Host checks'); the Linux shell tests passed in E-pre (§51 Amendment 1). Merged into b51-tree and e-tree, not into main: main takes the harness only after the §51 Result. The rehearsal is part of the session (meas-s51-session, schema rule 1). Done when (met): plan 51, its parser, score51, the d80 table and a stub-run path exist and pass (design §6 items 1-7). Docs from s51-design merged to main 2026-11-27. |  |  |  |  |
 | `meas-s51b-rho` | Measurements with droppable data |  |  | A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself. | This is where the P_fec step (R03) becomes visible in δ (the shed budget). Lane: host-cargo for the CLI and perf changes, then the VM session. Done when: a numeric (or at least carrier-independent) ρ is settable on the CLI, the perf driver completes with declared loss (delivered fraction), chunks carry a send stamp, and a reported session measures ρ < 1 rows with resolution delay and the abandoned fraction. Was titled 'Partial-reliability measurement block'. Docs from s51-design merged to main 2026-11-27. 2026-12-01: state corrected from blocked: every dependency is done. Queued behind plan 69 in the VM lane; its CLI and perf changes collide with perf.rs (perf-knobs, gate-step2) and wait for the engine freeze to end. May become moot if the three-knob model replaces rho as an input. ledger: R03 |  |  |  |  |
-| `meas-guard-bulk-blind` | Merge check only tests bulk |  |  | The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone. | Found by the S06 deletion plan: the 41d guard rows run hint=bulk (no proactive slots), so Stage G only checks Bulk did not regress. The plan adds Stage A (Auto at c2 / c8 with per-row execution witnesses) and Stage R (paced evicting seat). Process rule (2026-11-19, Fable review): no engine merge on a Bulk-only guard; an inert / never-fires reading needs a witness that its precondition held; an accepted ADR needs a non-test call site or a not-implemented status. The repair half of the engine first ran in scored rows this week. Done when: the guard has off-Bulk stages with witnesses as a reusable plan, not per-change additions. Was titled 'Merge guard blind off Bulk'. 2026-11-30 a second instance, in a registration rather than a guard: VM batch 1 set the c8 below-floor hold limit as 0.25 x S1 and H-B, and H-B is the Bulk hint with rr = 0, which sends no proactive repair; the comparable Auto arms read 90 to 93 k (docs/derivations/vm-batch-1-registration.md, recorded there as a registration error, no new limit set). Rule for future registrations: each limit names the arm it comes from, and an arm that cannot exercise the mechanism under test (Bulk for repair) is not a source. ledger: S06 |  |  |  |  |
+| `meas-guard-bulk-blind` | Merge check only tests bulk |  |  | The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone. | Found by the S06 deletion plan: the 41d guard rows run hint=bulk (no proactive slots), so Stage G only checks Bulk did not regress. The plan adds Stage A (Auto at c2 / c8 with per-row execution witnesses) and Stage R (paced evicting seat). Process rule (2026-11-19, Fable review): no engine merge on a Bulk-only guard; an inert / never-fires reading needs a witness that its precondition held; an accepted ADR needs a non-test call site or a not-implemented status. The repair half of the engine first ran in scored rows this week. Done when: the guard has off-Bulk stages with witnesses as a reusable plan, not per-change additions. Was titled 'Merge guard blind off Bulk'. 2026-11-30 a second instance, in a registration rather than a guard: VM batch 1 set the c8 below-floor hold limit as 0.25 x S1 and H-B, and H-B is the Bulk hint with rr = 0, which sends no proactive repair; the comparable Auto arms read 90 to 93 k (docs/derivations/vm-batch-1-registration.md, recorded there as a registration error, no new limit set). Rule for future registrations: each limit names the arm it comes from, and an arm that cannot exercise the mechanism under test (Bulk for repair) is not a source. ledger: S06 2026-12-02: Closed 2026-12-02: the off-Bulk merge-guard form is defined: core stages A, R, P, M plus L, E, C by a ledger rule; 12 + 12; rank-minp over a fixed family with c8 Auto as a veto while E06 holds it; repair and law-gauge witnesses; truth clauses; a gauge-only exemption with sim trace identity; an identity variant; guard.txt read by gate 4. Harness: infra-gate-offbulk-harness. |  |  |  |  |
 | `meas-s51-c8-gauges` | Per-path readouts for two-path runs | G1 PASS (p 0.58); A1 PASS (p 0.39); A1-R PASS | the c8 recovery gauges and pfec= print under RWM_DIAG at no measured cost | Diagnostic gauges for the hardest test cell now print on main; VM batch 1 found no cost to speed or CPU from them. | s51_score compares the sum over paths of [DIAG] cwnd= against the per-path MAX_CWND (MAX_CWND bind reads 0.000 on every c8 row) and tau_x is aggregate tau_sat; the design definition (s51-evict-design.md :81) has the same single-path assumption. Needs a per-leg cwnd / in-flight print under RWM_DIAG (engine, diagnostic only), the live r_sat printed, a per-leg scorer, the "minus the H-B coded share" label fixed (it subtracts consumed r), and the crlf_guard continuation in loopdiag_run_all.sh restored. Done when: the gauges read per leg, red-first on the committed s51b c8 rows. Tools half on main (scorer per-leg gauges fae17588, crlf continuation 2c6d8690, cherry-picked). Engine half (scw=, plx=, shed_slot/shed_nack, rsat=, rlaw=) on c8-gauges 311f8284, stub run ALL OK; joins the measurement build by cherry-pick, behind a guard. 2026-11-20: branch c8-gauges updated to main (697eeb73, CI green; shed counters kept beside main's test-seams hooks). Engine change: waits on the VM guard. Was titled 'Per-leg clamp and saturation gauges'. |  |  |  | VM batch 1, guard 1. No product gain of its own (print sites only); it makes the repair rate readable (which term wins, live r_sat), which splits the audit's top cost (c2 Auto -15 % goodput, +39 % client CPU/GB) between the copies and r itself. |
 | `meas-adversarial-cells-build` | Adversarial cells: build and validate | l1 adv cells: review fixes - queue-depth check independent of burst speed, aw_ping + truth counter in up, EXIT-trap teardown in check, machinery-only loopback asserts |  | Built harder network test conditions (variable delay, very small router buffers and a rate limiter) and checked offline that each behaves as intended. | Done when: the netem cells (jitter 0/5/15/25 ms, an 8-packet shallow buffer, a 100 Mbit policer) exist in the harness, each mechanism-validated by a stub run and a check that the shaper does what it claims. Built on branch adv-cells (106 checks off the VM, 2026-11-13); still waiting on the VM check of the 7 cells (a waiting_on field would warn on a done node, so it is kept here). |  |  |  |  |
 | `meas-harness-robustness` | Every test plan rehearsable offline |  |  | Making sure every test plan can be rehearsed end to end without the real network, so a long test session does not die on a script bug. | Done when: LD_REHEARSE covers every plan, each plan path has an end-to-end stub-run test, the sudo env-propagation contract is pinned by a test, and one HARNESS_PATHS table ties plans to tested paths. Was titled 'Harness robustness for every plan'. |  |  |  |  |
