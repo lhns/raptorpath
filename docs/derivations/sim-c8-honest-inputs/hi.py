@@ -34,6 +34,7 @@ LEG = re.compile(r" p(\d):infl=(\d+)/.*? sout=(\d+) .*?pl=([\d.]+) .*?rtt=(\d+)/
 CONV = re.compile(r"p(\d):sp=(\d+)")
 VIRT = re.compile(r"\[FS\] outcome=(\S+) virt_s=([\d.]+)")
 PW = re.compile(r"\[PWSEAM\] win=(\S+) p0=(\d+)/(\d+) p1=(\d+)/(\d+)")
+PX = re.compile(r"\[PXSEAM\] on=(\d) p0=(\d+)/(\d+) p1=(\d+)/(\d+)")   # round 2 (excess seam); absent in round 1
 NAME = re.compile(r"c8-100@def-(.+)W(\d+|dyn)-s(\d+)-r1-a1-all\.log$")
 
 
@@ -41,6 +42,7 @@ def row(path):
     t, client = None, False
     ticks, conv = [], []
     pw = None
+    px = None
     for line in open(path, errors="replace"):
         m = DIAG.match(line)
         if m:
@@ -63,6 +65,10 @@ def row(path):
         m = PW.search(line)
         if m:
             pw = tuple(int(x) for x in m.groups()[1:])
+            continue
+        m = PX.search(line)
+        if m and int(m.group(3)) + int(m.group(5)) > 0 or (m and px is None):
+            px = tuple(int(x) for x in m.groups())
     drv = path[: -len("-all.log")] + "-drv.out"
     mv = VIRT.search(open(drv, errors="replace").read()) if os.path.exists(drv) else None
     if not mv or mv.group(1) != "client_ok" or len(conv) < 8 or len(ticks) < 8:
@@ -91,7 +97,7 @@ def row(path):
         bind=[sum(L[i]["scw"] >= 10000 for _, _, _, L in tk) / len(tk) for i in (0, 1)],
         eps=[st.mean([L[i]["eps"] for _, _, _, L in tk]) for i in (0, 1)],
         C=st.median([c for _, _, c, _ in tk]), capw=None, caps=[c for _, _, c, _ in tk],
-        slow_s=(sum(grew) / len(grew)) if grew else float("nan"), pw=pw)
+        slow_s=(sum(grew) / len(grew)) if grew else float("nan"), pw=pw, px=px)
 
 
 def interp_point(pts, lvl):

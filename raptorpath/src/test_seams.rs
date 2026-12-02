@@ -486,3 +486,12 @@ pub fn place_excess_summary() -> String {
     }
     s
 }
+
+// ── Placement temperature echo (sim-c8-honest-inputs.md, round 2 redesign) ──
+//
+// `[PTSEAM] t=<T>`: the temperature placement read, from the resolved gate
+// (`place_temperature()`), not a re-parse of `RWM_PLACE_T`: it shows the value
+// behaviour used, including an override that arrived too late to be read.
+pub fn place_t_summary() -> String {
+    format!("[PTSEAM] t={}", crate::scheduler::place::place_temperature())
+}
