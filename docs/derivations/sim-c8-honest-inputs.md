@@ -1,7 +1,7 @@
 # sim-c8-honest-inputs: does the c8 fast-leg queue go with honest placement inputs, or does placement's law need changing? (registered simulator experiment, 2026-12-02)
 
 Node: `place-defect-spill-queue`. Background: `store-coupling.md` (the spill queue), ledger K05/K06 (`ledger-wave/K.md`), `inflight-count.md` (E15, branch `inflight-fix` 8082d61a).
-Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results.
+Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds.
 
 ## 1. Fidelity first: the simulator must reproduce the stored c8 static map (pass clause, written before reading any row)
 
@@ -168,3 +168,97 @@ An arm **leaves the queue** when r(X) ≤ 0.3 or W₉₅(X) is not below W₉₅
 - `sim-c8-honest-inputs/hi.py` (readout), `score.py` (§2.4–2.6 applied literally; smoke-tested on the §1.1 rows renamed to the four arms, before any registered row), `rows.sh` (the in-container runner: build once, copy the binary to `/out/bin-<arm>`, run the rows 5 per arm at a time, log each row's binary sha256), `dcargo.sh` (the Docker launcher; `HI_DIR`, `HI_REPO`).
 - Launch: one container per binary, two arms each, run concurrently: `dcargo.sh m 3810c3e8 'bash /out/rows.sh M "<cells>" "101 … 108" "" 5 & bash /out/rows.sh MW "<cells>" "101 … 108" "RWM_TEST_PLACE_WIN=152.6,95.4" 5; wait'` and the same on `9ef57143` for F and FW; then the identity row `rows.sh idM "320" "42" "" 1` on `3810c3e8`. Cells: `192 224 256 288 320 384 448 2048 dyn`.
 - Outputs: `fid.out` (§1), `reg.out` (§2), and the rows as tars (`--owner=0 --group=0 --numeric-owner`). The full `-all.log` files of the registered rows are too large for the repository (≈ 1 MB each); the committed tars hold, per row, the lines `hi.py` reads (`[DIAG]`, `[C8CONV-S]`, `[PWSEAM]`, `[FSEAM]`, `[FS]`, `[SIM]`) and the `drv.out`.
+
+## 3. Results (scored against §2 as registered)
+
+**Times.** The registration was committed and pushed at 20:42:04Z (`058dfe75`). An aborted launch (port collision, §2.7) ran rows from 20:49:12Z; all of them were deleted unread. The valid rows ran from 20:52:33Z to 21:30:06Z. The 20:55Z commit (`41661487`) changed only the runner and the abort record, no clause.
+
+**Rows.** 288 registered rows plus the identity row.
+- Binaries: M/MW sha256 `09cf49fe…8d580412` (ref `3810c3e8`), F/FW `2f4415b3…d2f6d4ff` (ref `9ef57143`). The two differ.
+- 4 rows are NO_DATA, all of the lost-path class (`virtual_limit`, leg 0's `sp` frozen): FW 2048 s102, F 384 s108, FW 288 s108, MW 2048 s105. Every cell keeps n ≥ 7.
+- Outputs: `reg.out` (the registered `score.py`, unmodified), `reg-{m,f}.{done,log}`, rows in `reg-rows-{M,MW,F,FW}.tgz` (slim, §2.8).
+
+### 3.1 Witnesses (§2.4)
+
+| witness | result |
+|---|---|
+| seam on (MW, FW) | **PASS**: `[PWSEAM]` overridden = calls on both paths on every row (≈ 0.95–1.01 M reads on leg 0, 0.55–0.62 M on leg 1, per row) |
+| seam off (M, F) | **PASS**: overridden = 0 on every row |
+| count fix (F, FW) | **PASS**: fast-leg `infl/sout` is 0.87–0.92, against M's 0.36–0.42, at every static W ≤ 448 |
+| identity | **PASS**: M at W 320 s42 on `3810c3e8` reproduces §1.1's row on `02cf9213` byte for byte (`-c.log`) |
+| static store | **FAIL in one cell: F W 320.** Row s107 holds C = W on only 82 % of LATE ticks: a 9.7 s source stall from t = 62.8 s, during which C falls to 160. Every other cell at W ≤ 448 passes. **By §2.4 the F W 320 cell is VOID.** `score.py` printed the FAIL but did not void the cell (a scorer omission), so the rule is applied here by hand |
+| slow leg live | reported: ≥ 0.81 of LATE seconds in every cell at W ≥ 320, except F W 320 (0.55, the same s107 row) |
+| rule 18 (MAX_CWND bind of `scw`) | leg 0 reads 0.00 in every cell of every arm; leg 1 reads 0.82 (FW) and 0.18 (MW) at W 192 only. In this simulator the window does not operate as the constant 10 000 (§1.1) |
+
+### 3.2 The decision: **UNSCOREABLE**
+
+- **Why.** The F W 320 cell is VOID (above). It is one of the deciding cells in the registered scorer's list (W 256, 288, 320, 384, 2048), so a deciding cell has n = 0 < 6, and §2.6 reads **UNSCOREABLE: nothing is decided.**
+- **The printed line is not the verdict.** `reg.out` prints "DECISION: LAW CHANGE NEEDED" because the scorer did not apply the void.
+- **That line would not have decided anything either.** It fired through the "leaves" branch (no arm's W₉₅ lies below M's), and that comparison has no power here:
+  - M's and F's bootstrap intervals on W₉₅ run to −∞ (M: −∞ to 341.7; F: −∞ to 371.9), and M reads gp/ctl 1.023 at W 448.
+  - The goodput control is a per-arm median of 7 or 8 rows at W 2048. M's includes two slow rows (seeds 101 and 105: 80.8 and 82.9 Mbit/s), so it reads 103.6 against MW's 106.8.
+  - A 3 % offset in the control moves W₉₅ by 35–40 seqs, which is the size of every predicted effect. So W₉₅ at n = 8 with this normaliser cannot separate 263, 273, 306 and 330.
+- **q₀ is not an independent decider.** This corrects §2.6 (c) for a re-registration; it is not applied here.
+  - At a pinned static W, Little's law ties the fast leg's loop to the share: W ≈ λ₀s₀ + λ₁s₁ + residual.
+  - So halving q₀ at W 320 needs the slow leg near its full link rate.
+  - "The queue persists in every arm" is therefore the same fact as "the share at W 320 stays below 0.15", not separate evidence.
+
+### 3.3 Predictions (§2.5)
+
+| # | registered | measured | result |
+|---|---|---|---|
+| P1 | S(F, 320)/S(M, 320) in 1.16–3.70 | 1.150 (bootstrap 1.10–1.22); S(F, 320) = 0.096 | **unscored** (the F W 320 cell is VOID); reported only |
+| P2 | W₉₅(MW) ≈ 306 (±10 %), or MW/M = 0.917 ± 0.08 | 299.8 (283.9–311.5); MW/M = 1.013 | **HOLDS through its absolute form only**, and that form cannot tell MW from M: M itself reads 296.1, also inside 275–337. The relative form fails |
+| P3 | W₉₅(FW) ≈ 263 (±10 %), or FW/M = 0.788 ± 0.08 | 329.1 (307.6–349.3; a clean control: 8 rows, no stall); FW/M = 1.11 | **REFUTED** (both forms) |
+| P4 | the base law 272.8 is the no-queue store | no arm removes the queue | not decided |
+| P5 | M reproduces §1 at fresh seeds | W₉₅(M) = 296.1 (−11 % of 333.6); S(M, 320) = 0.0835 (×1.08 of 0.077) | **HOLDS** |
+
+**P3 stands on its own.** With both inputs honest (the count fixed, the window at the oracle BDP):
+- the c8 0.95 point sits at 329 (308–349), not at 263;
+- the fast leg still runs at 24 ms at W 320 against its 16 ms top, as on main.
+
+The review's fluid model of the two-input fix is refuted in the simulator.
+
+### 3.4 Post hoc, no verdict (labelled; not registered)
+
+From the same rows (`posthoc.out`, `stall.out`):
+
+| W | 192 | 224 | 256 | 288 | 320 | 384 | 448 | 2048 | dyn |
+|---|---|---|---|---|---|---|---|---|---|
+| slow-leg share M | 0.007 | 0.014 | 0.032 | 0.059 | 0.083 | 0.116 | 0.125 | 0.136 | 0.141 |
+| MW | 0.043 | 0.064 | 0.086 | 0.107 | 0.127 | 0.147 | 0.151 | 0.152 | 0.151 |
+| F | 0.008 | 0.021 | 0.045 | 0.069 | 0.096 | 0.123 | 0.127 | 0.144 | 0.144 |
+| FW | 0.042 | 0.052 | 0.062 | 0.078 | 0.093 | 0.122 | 0.140 | 0.150 | 0.146 |
+| raw goodput / M's: MW | 0.99 | 0.97 | 1.01 | 1.03 | 1.03 | 1.04 | 1.02 | 1.03 | 1.11 |
+| F | 0.99 | 1.00 | 1.00 | 1.00 | 1.00 | 0.99 | 0.99 | 1.01 | 1.12 |
+| FW | 1.00 | 0.99 | 1.01 | 1.01 | 1.01 | 1.01 | 1.01 | 1.03 | 1.08 |
+| s₀ / s₁ ms, M | 17/46 | 19/46 | 21/47 | 22/48 | 24/48 | 28/52 | 32/58 | | |
+| MW | 16/46 | 18/48 | 19/49 | 20/49 | 22/51 | 26/58 | 29/68 | | |
+| FW | 17/46 | 18/48 | 20/48 | 22/49 | 24/49 | 28/52 | 32/57 | | |
+
+- **The honest window alone moves the split most.**
+  - MW feeds the slow leg at every W: ×6 the share at W 192, ×1.5 at W 320.
+  - The fast leg's loop drops by 2 ms.
+  - Raw goodput is about 3 % above M's at W 288–448.
+- **The count fix alone moves it a little:** ×1.15 at W 320, with no change in goodput.
+- **Both together move it less than the window alone:** FW reads 0.093 at W 320 against MW's 0.127, with s₀ back at main's values.
+  - A candidate reason, not checked: the fixed count charges recovery sends too. On the slow leg the count reads 1.4–4× its store gauge (I₁/sout₁ is 66/42 at W 320 in FW, against 12/60 in MW).
+  - With an honest small window (95.4), that makes the slow leg's own load term large, which pushes load back onto the fast leg.
+  - What fills I₁ beyond sout₁ (retransmits or coded repairs placed on leg 1) is not located here.
+- **A reading of the law, from these numbers (not a derivation):**
+  - With both inputs honest, a leg whose in-flight equals its BDP pays (I/W)·s = s, a full extra loop on top of (½ + ε)·ŵ. That prices pipe occupancy as if it were queue.
+  - At c8 the slow leg's loop is 3× the fast leg's, so the softmax keeps preferring the fast leg until it queues.
+  - Evaluated at FW's W 320 medians, `place_costs` gives the slow leg 0.11 against the measured 0.093.
+  - This would point to "law change needed" rather than "inputs suffice", but it reads one cell's medians, and the registered decision is UNSCOREABLE.
+- **A stall class this registration did not name.** Completed rows with a source stall of ≥ 2 s (source rate 0 for at least 2 s before the drain): M 17/71, F 3/70, FW 3/71, MW 0/72.
+  - In M seed 101 it is a 6–9 s stall in the first 15 s, at every W. It drags M's control median down, and with it M's W₉₅.
+  - Whether the honest window removes this class is a separate question.
+
+### 3.5 What would decide it (for the caller; not run here)
+
+A round 2, registered fresh with fresh seeds, would need:
+- **a named stall-row class** (a source stall ≥ 2 s before the drain): the row is VOID, and the cell is kept if n ≥ 6;
+- **a goodput control that is not a per-arm median at one W**, e.g. the cell's link capacity or a pooled all-arm W 2048 median, so that W₉₅ differences reflect the arms;
+- **the share curve S(W) as the primary score**, with W₉₅ secondary. The share has power: per-seed spreads are about ±0.005 at W 320;
+- **an arm that tests the law reading above:** honest inputs, with the load term charged only for the excess over the pipe, ((I − W)⁺/W)·s, as a test seam.
+  - If that arm feeds the slow leg before the fast leg queues while FW does not, the law, not the inputs, is what holds the queue.
