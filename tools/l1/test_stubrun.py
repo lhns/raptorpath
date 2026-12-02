@@ -239,6 +239,7 @@ export STUB_TMP="$(cygpath -m "${LD_TMPD:?}" 2>/dev/null || echo "$LD_TMPD")"
 [ -n "${STUB_DRVLOG2:-}" ] && echo "$3 reliable=${RWM_C_RELIABLE-unset} unified=${RWM_UNIFIED-unset} gen=${RWM_GEN-unset}" >> "$STUB_DRVLOG2"      # plan 59: hint + the evicting-seat env (a separate log: drv.log's lines are compared whole)
 [ -n "${STUB_DRVLOG5:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG5"      # plan 64: hint, bytes, mode, timeout, reliability, the seat's binary dir
 [ -n "${STUB_DRVLOG7:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} pool=${RWM_STORE_PATH_POOL-unset} dump=${RWM_SUCC_DUMP-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bin=$(basename "$(dirname "${RWM_BIN:-?/?}")") cwd=$PWD" >> "$STUB_DRVLOG7"      # plan 67
+[ -n "${STUB_DRVLOGOB:-}" ] && echo "$3 leaked=$(env | grep -cE '^RWM_(HOFF_TIMER_|TEST_DGRAM_)')" >> "$STUB_DRVLOGOB"      # the off-Bulk guard: default-off arms / test knobs that reached the row (scrub_env.txt)
 python3 ./stubrun_gen.py "$@" || { echo "stub driver failed"; exit 1; }
 # The REAL perf script's F2 lines (the `--- F2 undeliv=.. unframable=..` witness), extracted from perf_rwm_c.real.sh and run on the stub's logs under the shell options the real script runs with: lib.sh turns on `set -e`
 # (perf_rwm_c.sh sources it), so a bare `grep` that finds nothing (exit 1) would kill the real script and make EVERY BASE row rc 1 (VOID-RC: the section 63 defect). The stub's exit status is that of these lines.
@@ -4489,7 +4490,12 @@ def case_ob(plan, path):
                  "LD_OB_REG": px(sb["reg"])}
         if not FULL:
             extra["LD_OB_GROUPS"] = "10"
-        rehearse = path.startswith("rehearse")
+        rehearse = path.startswith("rehearse") or path.startswith("scrub-default-off")
+        if path.startswith("scrub-default-off"):
+            extra["STUB_INJECT_ENV"] = "RWM_HOFF_TIMER_WANTED=1,RWM_HOFF_TIMER_F2_FUTURE=1,RWM_TEST_DGRAM_SNDBUF=1"
+            extra["STUB_DRVLOGOB"] = px(sb["logs"]) + "/drvob.log"
+            if path.endswith("mutant"):
+                open(os.path.join(sb["repo"], "tools", "l1", "scrub_env.txt"), "w").write("# emptied"+chr(10))
         bad = {"tloss": "lossout", "blind": "noeffect", "trade": "tradecpu", "identical": "noeffect"}
         if path in bad:
             extra["STUB_BAD_OB"] = bad[path]
@@ -4538,6 +4544,14 @@ def case_ob(plan, path):
             EXECUTED.add((plan, path))
             return
         marker = "LD-ALL-REHEARSAL-DONE" if rehearse else "LD-ALL-DONE"
+        if path.startswith("scrub-default-off"):
+            lk = [int(x.rsplit("leaked=", 1)[1]) for x in rd69(os.path.join(sb["logs"], "drvob.log")).splitlines() if "leaked=" in x]
+            if path.endswith("mutant"):
+                check(f"{tag}: red: with scrub_env.txt emptied the injected default-off arms (RWM_HOFF_TIMER_WANTED, a later RWM_HOFF_TIMER_* arm, RWM_TEST_DGRAM_SNDBUF) reach every row", lk and all(x == 3 for x in lk), (lk[:5], rc))
+            else:
+                check(f"{tag}: with RWM_HOFF_TIMER_WANTED, a not-yet-named RWM_HOFF_TIMER_* arm and RWM_TEST_DGRAM_SNDBUF injected into the launch env, no row's driver env sees any of them ({len(lk)} rows read), the smoke passes", rc == 0 and lk and all(x == 0 for x in lk), (lk[:5], rc, tail(e, 4)))
+            EXECUTED.add((plan, path))
+            return
         check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
         bs_ = open(os.path.join(run_dir, "BINSHA.txt")).read()
         if rehearse:

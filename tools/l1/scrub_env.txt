@@ -1,0 +1,7 @@
+# Default-off engine arms and test knobs no battery row may inherit (loopdiag_battery.sh reads this file once: every variable in the environment that matches a line is `env -u`'d before the arm env,
+# on every plan). One entry per line: `name <VAR>` (exactly), `prefix <PREFIX>` (every variable that starts with it, so an arm added later under the same prefix is covered). Add a line when an arm lands;
+# test_stubrun.py (offbulk cases and test_scrub_env.py) inject each entry into the launch env and require the row's driver env not to see it.
+name RWM_HOFF_TIMER_WANTED
+prefix RWM_HOFF_TIMER_
+name RWM_TEST_DGRAM_SNDBUF
+prefix RWM_TEST_DGRAM_
