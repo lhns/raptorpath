@@ -32,7 +32,7 @@ Source lines are at `github/main` 88aab17d (the ledger's `loc` lines for E06 are
 - **Is S ready to build? Not yet.**
   - Owed first: the paper edits (§6), and one owner decision on the hot-path cost (§4: an 8-byte sequence tag per staged datagram, and a `stats()` read per send while the queue is full).
   - The design questions the review raised are settled here.
-- **The red cell runs red on main** (§7). With a 64 KiB quinn buffer, fed/truth reads **RED_RATIO**, outside [0.90, 1.10]. Its green control (the shipped buffer) reads **GREEN_RATIO** with `full = 0`.
+- **The red cell runs red on main** (§7). With a 64 KiB quinn buffer, fed/truth reads **1.682**, outside [0.90, 1.10]. Its green control (the shipped buffer) reads **1.000** with `full = 0`.
 - **Prevention is a separate question.** Preventing eviction (quinn's non-dropping `send_datagram_wait`, the buffer bound of K11, the hand-off gate) is a queue-policy behaviour change, not a feed fix (§5).
 
 **Low rate (stage L).**
@@ -152,7 +152,7 @@ The rate laws need the erasure rate of the channel they buy repair against: the 
   on Ok:   mirror.push_back((len(b), tag))
   on Err:  DROPPED(tag)                                   (rejected: the sequence was taken, nothing was queued)
   at a full publish (already reads stats): retire (frame_tx.datagram − popped_tx)⁺ front entries   (bounds the mirror)
-  at the stage site: too_large_staged and orphaned datagrams (io_owner.rs:1823-1826) → DROPPED(tag)
+  at the stage site: too_large_staged (io_owner.rs:1735) and orphaned (:1823-1826) datagrams → DROPPED(tag)
   DROPPED(Some(s)): push s onto the path's drop log (an SPSC queue to the scheduler);  DROPPED(None): ctrl_dropped += 1
 ```
 
@@ -298,9 +298,20 @@ Per path the scheduler keeps the drop log's unreleased sequences `U` (sorted, wi
 - **Witness.** `dgq0[full=]` > 0 and `dgev0=` > 0 on that line.
 - **Assert.** At least 300 wire losses, and fed/truth in [0.90, 1.10].
 
-**Results** (Docker, `rust:1-slim-bookworm`, `RUSTFLAGS="--cfg tokio_unstable"`, `--features sim,test-seams`, branch commit RESULT_SHA):
+**Results** (Docker, `rust:1-slim-bookworm`, `RUSTFLAGS="--cfg tokio_unstable"`, `--features sim,test-seams`, branch commit 36d97f37):
 
-RESULTS_TABLE
+| arm | `RWM_TEST_DGRAM_SNDBUF` | fed `plc` | wire truth | fed/truth | wire sent / lost | `hand` | `full` | `dgev0` | virtual s | result |
+|---|---|---|---|---|---|---|---|---|---|---|
+| red (`loss_feed_excludes_local_drops`, ignored) | 65 536 | 0.3306 | 0.1966 | **1.682** | 26 594 / 5 228 | 31 693 | 5 286 | 5 286 | 5.7 | **FAILS** (red) |
+| green (`loss_feed_reads_wire_loss_without_local_drops`) | unset (4 MiB) | 0.2350 | 0.2350 | **1.000** | 25 961 / 6 102 | 25 345 | 0 | 29 (still queued) | 5.3 | passes |
+
+- The red arm's excess, as a count: the fed expected is about wire sent plus `full`, 31 880, so the fed loss is about 0.3306 × 31 880 = 10 540. Against 5 228 + 5 286 = 10 514, the excess over the wire loss equals `full` within about 0.5 %. This is the stored rows' mechanism, reproduced in the sim.
+- **Margins.**
+  - The wire loss is high (20-24 %) because the unpaced cell overruns the 40 Mbit/s link's queue. Those drops are wire loss and count in the truth.
+  - 5 000-6 000 losses clear the 300 floor by 17-20×.
+  - Both runs complete in under 6 s of the 40 s virtual limit (about 5 s wall).
+  - A lower-loss variant (paced above the link rate) would bring the cell closer to c8's 2.5 %. It is not needed for the red/green split.
+- **The release binary.** The seam's two call sites sit on existing lines under `#[cfg(feature = "test-seams")]`. `test_seams.rs` is in `binid.yml`'s path filter, so the push of this branch runs the release-binary identity check (§10 records its result).
 
 **Still owed in test 1 with the fix.**
 - A `fed expected` gauge (the estimator's `total_sent`), so the excess can be read as a count and not only as a ratio.
