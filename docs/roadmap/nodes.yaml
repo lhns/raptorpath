@@ -11876,3 +11876,22 @@ nodes:
   overview: false
   plain: When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back.
   notes: 'Seen in the simulator (full-store study, docs/derivations/full-store-holes.md): 6 of 44 rows lost a leg after a long loss run; on the VM such runs are rare (stored rows show at most 4 affected ticks). Verdict needed: is re-dial in scope (owner liveness requirement) and what the paper says about path recovery.'
+
+- id: cc-defect-copa-cwnd-maxclamp
+  title: Copa's window sits at its ceiling on most c8 ticks
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: On main's c8 runs Copa's per-path window sits at its fixed 10 000 ceiling on about half to nine tenths of the ticks, so every law that reads the window (placement's load term among them) reads a clamp, not a measurement.
+  notes: 'Measured 2026-12-02: fast-leg window at MAX_CWND on 75-90 % of late ticks on pinned c8 rows (store-coupling review; 69b k B, 69c g3 BASE and Z) and 52-65 % of leg-0 ticks on 69c1 rows (plan 70 prescore). The anchor BDP reads 16.7-19.8 k because btlbw is 13-16x the link (ledger E04). A clamp with no bind gauge; CLAUDE.md asks for a ledger verdict. Readers: placement''s load term (place-defect-spill-queue), the store law''s Copa branch.'

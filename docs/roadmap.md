@@ -432,6 +432,7 @@ flowchart TB
 | Our BBR's window covers the loaded loop time | ○ next | Our BBR's ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths. |
 | Our BBR without the gate moves the slow leg's queue into quinn | ⚠ open | At c8 our BBR without the gate reads 1.35-1.45 times the in-order delay of the standard BBR. The slow leg's queue does move into quinn's send queue, but that adds about nothing. The extra delay is time spent waiting for lost packets, while both BBRs keep the sender's store full: under the same full store ours holds more unrepaired holes, because its fast leg's round trip is shorter. The hand-off gate avoids the full store and cuts the delay about 40 times. |
 | Our BBR loses about 1 % goodput at c2 | ⚠ open | On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why. |
+| Copa's window sits at its ceiling on most c8 ticks | ⚠ open | On main's c8 runs Copa's per-path window sits at its fixed 10 000 ceiling on about half to nine tenths of the ticks, so every law that reads the window (placement's load term among them) reads a clamp, not a measurement. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -612,6 +613,7 @@ flowchart TB
 - `meas-defect-quinn-rttmin-below-prop`: quinn's minimum RTT reads below propagation on two-path rows
 - `place-defect-spill-queue`: At c8 placement queues the fast leg because both inputs of its load term are dishonest
 - `rec-defect-leg-no-redial`: A path whose connection idles out is never re-dialled
+- `cc-defect-copa-cwnd-maxclamp`: Copa's window sits at its ceiling on most c8 ticks
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -1341,7 +1343,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 27 nodes (10 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 36 nodes (15 done, 5 in progress, 5 next, 5 blocked, 2 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 37 nodes (15 done, 5 in progress, 6 next, 5 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 79 nodes (57 done, 2 in progress, 14 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
