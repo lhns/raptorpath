@@ -1,6 +1,6 @@
 # ADR-0082: A deterministic simulation of both peers, with the virtual link under quinn
 
-## Status: Accepted (owner decision 2026-11-20, on Fable's review; conditioned on main's CI green with all four sim merges in, at 680d5aa7 and 8276ee39). Phase 1 implemented; phase 2 (Gilbert-Elliott and Weibull links, a CPU-cost model) not implemented. Plan: `docs/derivations/test-detection-plan.md` S8.
+## Status: Accepted (owner decision 2026-11-20, on Fable's review; conditioned on main's CI green with all four sim merges in, at 680d5aa7 and 8276ee39). Phase 1 implemented; phase 2 implemented (Gilbert-Elliott and Weibull links, a per-datagram CPU cost, the wall-clock reads behind the clock seam, seeded rustls random and NEW_TOKEN key; see `docs/derivations/sim-engine.md`, "Phase 2"). Plan: `docs/derivations/test-detection-plan.md` S8.
 
 ## Context
 

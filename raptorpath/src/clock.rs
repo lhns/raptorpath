@@ -172,3 +172,30 @@ pub fn client_config(config: quinn::ClientConfig) -> quinn::ClientConfig {
     }
     config
 }
+
+/// The wall clock as `SystemTime`: `SystemTime::now()`, or under an active
+/// simulation the pinned wall base plus virtual time (what `net::now_us`
+/// reads), so wall stamps repeat for a seed.
+#[inline(always)]
+pub fn system_time() -> std::time::SystemTime {
+    #[cfg(feature = "sim")]
+    if sim_active() {
+        return std::time::UNIX_EPOCH + Duration::from_micros(crate::net::now_us());
+    }
+    std::time::SystemTime::now()
+}
+
+/// The server config for one certificate: quinn `with_single_cert`, or under
+/// an active simulation the seeded one (`sim::server_config`: seeded rustls
+/// random, seeded NEW_TOKEN key, virtual token time).
+#[inline(always)]
+pub fn server_config(
+    cert_chain: Vec<rustls::pki_types::CertificateDer<'static>>,
+    key: rustls::pki_types::PrivateKeyDer<'static>,
+) -> Result<quinn::ServerConfig, rustls::Error> {
+    #[cfg(feature = "sim")]
+    if sim_active() {
+        return crate::sim::server_config(cert_chain, key);
+    }
+    quinn::ServerConfig::with_single_cert(cert_chain, key)
+}
