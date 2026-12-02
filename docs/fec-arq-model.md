@@ -1328,9 +1328,11 @@ only the double coverage below.
 - *Reactive symbols.* Gap copies and the margin repairs are charged to the
   scheduler's in-flight count like every other datagram: every datagram
   that takes a per-path sequence is charged, unconditionally (Section 5.7,
-  the I_i row). They read neither `available()` nor `cwnd_full`, so the
-  charge meters them without admitting them; they stay budgeted by the NACK
-  budget. Until `model-fix-inflight-count` they took a sequence uncharged
+  the I_i row). No admission gate reads the count for them: they stay
+  budgeted by the NACK budget. Off the reliable seat their path choice does
+  read it (`select_repair_path` filters on `available()`), so the honest
+  count can move them there (recorded ρ-branch debt, Section 11.3). Until
+  `model-fix-inflight-count` they took a sequence uncharged
   (behind the retired `RWM_CHARGE_RECOVERY` arm), and each one released a
   slot a source datagram had paid for
   (`docs/derivations/inflight-count.md`).
