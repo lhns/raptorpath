@@ -171,7 +171,7 @@ fn clean_paced_count_covers_the_link() {
     let (t, lost) = cell(0.0, 47_520);
     assert_eq!(lost, 0, "clean arm: the link dropped datagrams");
     let v = late(&t, "clean");
-    assert_eq!(v.last().unwrap().retx, 0, "clean arm retransmitted: not a control");
+    assert_eq!(v.iter().map(|t| t.retx).max(), Some(0), "clean arm retransmitted: not a control");
     let below = summary(&v, "clean");
     assert_eq!(below, 0, "clean arm: in-flight count below the datagrams on the link");
 }
