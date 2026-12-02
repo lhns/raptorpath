@@ -1,0 +1,186 @@
+//! Gate 6a (`docs/derivations/validation-gaps-plan.md`, node
+//! `infra-gate-sim-truth-slice`): the engine's in-flight count against the
+//! simulated link's own truth. Run with
+//! `RUSTFLAGS="--cfg tokio_unstable" cargo test -p raptorpath --features sim,test-seams --test sim_truth -- --nocapture`.
+//!
+//! Cell pair: one path, the harness default link (40 Mbit/s, 10 ms each way,
+//! 4 ms jitter), Bulk, reliable, source paced at 20 Mbit/s, seed 42, 50 MB
+//! (20 s of virtual time). Red arm: link loss 1.3 %. Green arm: loss 0, with
+//! the witness `retx = 0` (an unpaced "loss-free" run retransmits, so loss 0
+//! alone is not a control).
+//!
+//! Asserted on post-boot (t >= 5 s) `[DIAG]` ticks of the client's data
+//! sender: the in-flight count `infl=` is at least the datagrams on the link
+//! at that instant, read from the sim's socket trace (client-to-server
+//! datagrams of 1000 bytes or more that were queued, minus those received).
+//! That is a lower bound on "sent and not yet acked or declared lost", so it
+//! needs no band. `sout=` is not used.
+//!
+//! The sim runs both endpoints in one process, so the log also holds the
+//! perf server's reply sender (`cum=1/0/1`, `cwnd=10`, `infl=0`, every 2 s).
+//! The parser keeps lines with `cum=` source count above 1 only.
+//!
+//! Tick alignment: `[DIAG] t=` is seconds since the client engine's start
+//! (about 20 ms after the sim's t0: the harness sleeps 20 ms before starting
+//! the client) and is printed to 0.1 s. The link count is therefore taken as
+//! the MINIMUM over the tick time +- 60 ms, which can only loosen the bound.
+//!
+//! What this cell cannot show: the link is a FIFO (no reordering), the clock
+//! steps in 1 ms, the child has a 60 s wall limit, one seed and one path, and
+//! the count is bounded below only (an over-count passes). The unpaced cell is
+//! not used: it drops about 14 % of its sends at the link queue.
+//!
+//! Red arm: `model-fix-inflight-count` (`docs/derivations/inflight-count.md`
+//! on `inflight-diag`): two recovery senders do not charge `in_flight`, so
+//! with loss the count reads about 0.2 of the link.
+
+mod sim_support;
+use sim_support::{run, ChildRun, Scenario};
+
+const BOOT_S: f64 = 5.0;
+const ENGINE_START_S: f64 = 0.020;
+const WINDOW_S: f64 = 0.060;
+const SEED: u64 = 42;
+
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn child() {
+    sim_support::child();
+}
+
+struct Tick {
+    t: f64,
+    infl: u64,
+    retx: u64,
+    /// Fewest datagrams on the link within the tick's window.
+    wire: u64,
+}
+
+fn cell(loss: f64, port: u16) -> Vec<Tick> {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let r = run(&Scenario {
+        seed: SEED,
+        paths: 1,
+        bytes: 50_000_000,
+        hint: "bulk",
+        reliable: Some(true),
+        loss,
+        jitter_ms: 4,
+        limit_s: 40,
+        port,
+        env: vec![("SIM_PACE_MBIT", "20".into())],
+    });
+    ticks(&r)
+}
+
+fn field<'a>(l: &'a str, key: &str) -> Option<&'a str> {
+    l.split(' ').find_map(|w| w.strip_prefix(key))
+}
+
+/// Link events from the trace: (time us, +1 queued / -1 received) for
+/// client-to-server datagrams of 1000 bytes or more.
+fn wire_events(r: &ChildRun) -> Vec<(u64, i64)> {
+    let mut ev = Vec::new();
+    for l in r.trace.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        if w.len() < 6 || w[1].len() != 2 || w[2] != "c>s" {
+            continue;
+        }
+        let len: usize = w[5].strip_prefix("len=").and_then(|v| v.parse().ok()).unwrap_or(0);
+        if len < 1000 {
+            continue;
+        }
+        let Ok(t) = w[0].parse::<u64>() else { continue };
+        match (w[1], w.get(6).copied()) {
+            ("TX", Some("ok")) => ev.push((t, 1)),
+            ("RX", _) => ev.push((t, -1)),
+            _ => {}
+        }
+    }
+    ev.sort_by_key(|e| e.0);
+    ev
+}
+
+fn ticks(r: &ChildRun) -> Vec<Tick> {
+    let ev = wire_events(r);
+    // Prefix sums: level[i] = datagrams on the link after event i.
+    let mut level = Vec::with_capacity(ev.len());
+    let mut acc = 0i64;
+    for e in &ev {
+        acc += e.1;
+        level.push(acc);
+    }
+    let at = |t_us: u64| -> (usize, i64) {
+        let i = ev.partition_point(|e| e.0 <= t_us);
+        (i, if i == 0 { 0 } else { level[i - 1] })
+    };
+    let mut out = Vec::new();
+    for l in r.log.lines().filter(|l| l.starts_with("[DIAG] t=")) {
+        let src: u64 = field(l, "cum=").and_then(|c| c.split('/').next()?.parse().ok()).unwrap_or(0);
+        if src <= 1 {
+            continue; // the server's reply sender
+        }
+        let t: f64 = field(l, "t=").and_then(|v| v.trim_end_matches('s').parse().ok()).expect("t=");
+        let infl: u64 = field(l, "infl=").and_then(|v| v.parse().ok()).expect("infl=");
+        let retx: u64 = field(l, "retx=").and_then(|v| v.parse().ok()).expect("retx=");
+        let mid = ((t + ENGINE_START_S) * 1e6) as u64;
+        let (lo, hi) = (mid.saturating_sub((WINDOW_S * 1e6) as u64), mid + (WINDOW_S * 1e6) as u64);
+        let (i0, v0) = at(lo);
+        let i1 = ev.partition_point(|e| e.0 <= hi);
+        let wire = level[i0..i1].iter().copied().chain(std::iter::once(v0)).min().unwrap().max(0) as u64;
+        out.push(Tick { t, infl, retx, wire });
+    }
+    out
+}
+
+/// Post-boot ticks, after checking the cell reached the regime (so a pass or
+/// a failure is about the count, not about missing input).
+fn late(ticks: &[Tick], label: &str) -> Vec<&Tick> {
+    let v: Vec<&Tick> = ticks.iter().filter(|t| t.t >= BOOT_S).collect();
+    assert!(v.len() >= 30, "{label}: only {} post-boot client [DIAG] ticks (parser or cell broken)", v.len());
+    let mut w: Vec<u64> = v.iter().map(|t| t.wire).collect();
+    w.sort();
+    assert!(w[w.len() / 2] >= 10, "{label}: median datagrams on the link {} < 10: the cell does not reach the regime", w[w.len() / 2]);
+    v
+}
+
+fn summary(v: &[&Tick], label: &str) -> usize {
+    let below: Vec<&&Tick> = v.iter().filter(|t| t.infl < t.wire).collect();
+    let mut ratio: Vec<f64> = v.iter().map(|t| t.infl as f64 / t.wire.max(1) as f64).collect();
+    ratio.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    println!(
+        "[TRUTH] {label}: ticks={} below_bound={} count/link median={:.2} p05={:.2} final_retx={}",
+        v.len(),
+        below.len(),
+        ratio[ratio.len() / 2],
+        ratio[ratio.len() / 20],
+        v.last().map_or(0, |t| t.retx)
+    );
+    below.len()
+}
+
+/// Green arm: no loss, and no retransmission (the witness that nothing
+/// recovered). The count must hold at least the link's datagrams on every
+/// post-boot tick (probe: count/link 2.05, p05 1.77).
+#[test]
+fn clean_paced_count_covers_the_link() {
+    let t = cell(0.0, 47_520);
+    let v = late(&t, "clean");
+    assert_eq!(v.last().unwrap().retx, 0, "clean arm retransmitted: not a control");
+    let below = summary(&v, "clean");
+    assert_eq!(below, 0, "clean arm: in-flight count below the datagrams on the link");
+}
+
+/// Red arm, KNOWN DEFECT `model-fix-inflight-count`: with link loss 1.3 % the
+/// recovery senders send without charging `in_flight`, so the count falls
+/// below what is on the link (probe: count/link 0.21, 60 of 60 ticks below).
+#[test]
+#[ignore = "model-fix-inflight-count: with link loss the in-flight count omits recovery sends and reads below the datagrams on the simulated link (count/link about 0.21, every post-boot tick)"]
+fn lossy_paced_count_covers_the_link() {
+    let t = cell(0.013, 47_530);
+    let v = late(&t, "lossy");
+    assert!(v.last().unwrap().retx > 0, "lossy arm never retransmitted: the recovery path was not exercised");
+    let below = summary(&v, "lossy");
+    assert_eq!(below, 0, "lossy arm: in-flight count below the datagrams on the simulated link on {below} of {} post-boot ticks", v.len());
+}
