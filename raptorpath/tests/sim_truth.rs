@@ -5,7 +5,7 @@
 //!
 //! Cell pair: one path, the harness default link (40 Mbit/s, 10 ms each way,
 //! 4 ms jitter), Bulk, reliable, source paced at 20 Mbit/s, seed 42, 50 MB
-//! (20 s of virtual time). Red arm: link loss 1.3 %. Green arm: loss 0, with
+//! (20 s of virtual time). Lossy arm: link loss 1.3 %. Green arm: loss 0, with
 //! the witness `retx = 0` (an unpaced "loss-free" run retransmits, so loss 0
 //! alone is not a control).
 //!
@@ -30,9 +30,9 @@
 //! the count is bounded below only (an over-count passes). The unpaced cell is
 //! not used: it drops about 14 % of its sends at the link queue.
 //!
-//! Red arm: `model-fix-inflight-count` (`docs/derivations/inflight-count.md`
-//! on `inflight-diag`): two recovery senders do not charge `in_flight`, so
-//! with loss the count reads about 0.2 of the link.
+//! Lossy arm: `model-fix-inflight-count` (`docs/derivations/inflight-count.md`):
+//! two recovery senders did not charge `in_flight`, so with loss the count
+//! read about 0.2 of the link. Green since every sequence is charged.
 
 mod sim_support;
 use sim_support::{run, ChildRun, Scenario};
@@ -176,11 +176,11 @@ fn clean_paced_count_covers_the_link() {
     assert_eq!(below, 0, "clean arm: in-flight count below the datagrams on the link");
 }
 
-/// Red arm, KNOWN DEFECT `model-fix-inflight-count`: with link loss 1.3 % the
-/// recovery senders send without charging `in_flight`, so the count falls
-/// below what is on the link (probe: count/link 0.21, 60 of 60 ticks below).
+/// Lossy arm, the defect test of `model-fix-inflight-count`: with link loss
+/// 1.3 % the recovery senders used to send without charging `in_flight`, so
+/// the count fell below what is on the link (before the fix: 62 of 63
+/// ticks below, count/link median 0.27). Every sequence is now charged.
 #[test]
-#[ignore = "model-fix-inflight-count: with link loss the in-flight count omits recovery sends and reads below the datagrams on the simulated link (count/link about 0.21, every post-boot tick)"]
 fn lossy_paced_count_covers_the_link() {
     let (t, lost) = cell(0.013, 47_530);
     let v = late(&t, "lossy");
