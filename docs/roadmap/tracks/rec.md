@@ -80,6 +80,7 @@ flowchart TB
     rec_fix_nack_budget[/"⛔ NACK resend budget<br/>that scales with the<br/>rate"/]
     rec_fix_span_deadline_clock[/"⛔ Span deadline from<br/>the path delay, not<br/>the queue"/]
     rec_defect_deadline_hold_mismatch>"⚠ Sender deadline and<br/>receiver hold disagree"]
+    rec_defect_leg_no_redial>"⚠ A path whose<br/>connection idles out<br/>is never re-dialled"]
     rec_early_arq ~~~ rec_bulk_arq
     rec_nack_congestion ~~~ rec_p10a_repair_floor
     rec_plost_sack ~~~ rec_reliable_window
@@ -154,7 +155,7 @@ flowchart TB
     rec_adr84_guard ~~~ rec_fix_nack_budget
     rec_defect_full_store_holes ~~~ rec_fix_span_deadline_clock
     rec_fix_recovery_timer ~~~ rec_defect_deadline_hold_mismatch
-    rec_fix_nack_budget ~~~ rec_defect_deadline_hold_mismatch
+    rec_fix_nack_budget ~~~ rec_defect_leg_no_redial
     rec_nack_congestion -.-> rec_fix_nack_throttle
     rec_per_path_clocks -.-> rec_defect_qclk_clamp
     rec_per_path_clocks -.-> rec_defect_hole_law
@@ -208,7 +209,7 @@ flowchart TB
     class rec_recov_sp,rec_dispersion_est,rec_mixed_rho_stall,rec_shed_d_defects,rec_realtime_srv_lag_lean,rec_leverb_guard,rec_evict_blocker_unresolved parked
     class rec_cost_ratio_decision,rec_user_framing_fix decided
     class rec_gap_horizon waiting
-    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_defect_full_store_holes,rec_defect_deadline_hold_mismatch finding
+    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_defect_full_store_holes,rec_defect_deadline_hold_mismatch,rec_defect_leg_no_redial finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
     class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer next
     class rec_w0_leg_question,rec_recovery_timeouts,rec_fix_refresh_clock,rec_adr84_guard,rec_fix_nack_budget,rec_fix_span_deadline_clock blocked
@@ -291,6 +292,7 @@ flowchart TB
 | `rec-fix-span-deadline-clock` | Span deadline from the path delay, not the queue | law | host-cargo | blocked | unrated |  |  | cc-fix-copa-minrtt-loop |  |  |  |  |
 | `rec-defect-deadline-hold-mismatch` | Sender deadline and receiver hold disagree | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rec-defect-full-store-holes` | Main's c8 in-order delay sits at seconds under a pinned sender store | defect-verdict | vm | in-progress | unrated | 2026-12-02 |  | store-defect-cap-constant, store-fix-maxbw-minrtt, store-fix-holding-time |  |  |  |  |
+| `rec-defect-leg-no-redial` | A path whose connection idles out is never re-dialled | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -367,6 +369,7 @@ flowchart TB
 | `rec-fix-span-deadline-clock` | Span deadline from the path delay, not the queue |  |  | The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Waits on an honest path delay (cc-fix-copa-minrtt-loop). First step: move the inline span block into one pure function (no behaviour change). ledger: S01, S02, S03, E12 |  |  |  |  |
 | `rec-defect-deadline-hold-mismatch` | Sender deadline and receiver hold disagree |  |  | On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. The receiver hold needs a pick among three candidates on record (b(delta) SRTT, floor-hold H, three-knobs L6); ADR-0084 frozen. ledger: S05 |  |  |  |  |
 | `rec-defect-full-store-holes` | Main's c8 in-order delay sits at seconds under a pinned sender store |  |  | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. | Found by docs/derivations/bbrrs-c8-delay.md (stored rows, unregistered). Open: a registered c8 Bulk run varying the store cap (B and R4 at each value) to settle whether free room draws holes in or holes keep the store full; a gauge splitting SACK ranges between losses and cross-leg gaps; raise or sample the [LAT] bound. Candidate cause: holes past the 64th received run go unreported until the frontier reaches them. 2026-12-02: 2026-12-02 sim study (branch fullstore 988cd7c8, docs/derivations/full-store-holes.md; variation registered 85037e62 before any arm): the 64-range SACK cap is not the lever (a datagram-size bound; repair reads only the lowest 20 gaps per report, MAX_NACK_GAPS = 20 with no provenance). The sim reproduces main's c8 regime (store pinned, SACK at 64, kappa 1.18) at a smaller size. A smaller fixed store cap cut in-order delay several-fold and raised goodput (cap 700/1400/2800: D 0.16/0.56/3.28 s vs 1.2 s shipped, goodput +15-20 %); D rises 2.1 ms per datagram of room, matching 1/(rate*loss). Neither registered cause-and-effect branch held as written; the post-hoc reading is that the cap sizes the hole backlog. Wider gap visibility cuts delay but triples resends. Draft VM store-cap run in the doc's section 4 (about 45 min, main binary, env arms); Fable review running before registration. Ledger: MAX_NACK_GAPS has no provenance (FORMULA-FIRST). 2026-12-02: 2026-12-02 Fable review of the sim study: stored VM rows already answer most of it (plans 54b/56, c8-100 Bulk 600 MB: shipped cap 3 559 D 4.44 s goodput 98.5; pool 1024 D 0.93 s goodput 107.0; gap cap 64 at the shipped store D 0.91 s goodput 107.9). The cap is pinned because the store law's inputs are over-read (min_rtt latches on the queue-inflated echo RTT at t ~10 s; status items 8-9); smaller pools and lever B are workarounds by the owner's ruling, so the fix is the store law: linked to store-defect-cap-constant, store-fix-maxbw-minrtt, store-fix-holding-time. New lead being derived: the drained-round loop maximum from our BBR's window work as the store's holding time (branch store-holding). The sim study's doc is being corrected (fullstore). 2026-12-02: 2026-12-02 full-store study merged (squash of fullstore2, archived as tag archive/fullstore2): simulator reproduces the regime with main's Gilbert-Elliott loss; fixed caps 700/1400/2800 give D 0.15/0.57/3.39 s; stored VM rows (plans 54b, 56) cited; shipped cap formula corrected to clamp((1+q)*sum max_bw*min_rtt, floor, N*pool); the leg drops in 6 of 44 sim rows are the sim's per-datagram loss chain holding a probing sender in one loss run (not on the VM); liveness note: the engine never re-dials a leg whose QUIC connection idles out. Registration-ready diagnosis draft in section 4 feeds the c8 store and placement VM session. |  |  |  |  |
+| `rec-defect-leg-no-redial` | A path whose connection idles out is never re-dialled |  |  | When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back. | Seen in the simulator (full-store study, docs/derivations/full-store-holes.md): 6 of 44 rows lost a leg after a long loss run; on the VM such runs are rare (stored rows show at most 4 affected ticks). Verdict needed: is re-dial in scope (owner liveness requirement) and what the paper says about path recovery. |  |  |  |  |
 
 ### Folded items per node
 

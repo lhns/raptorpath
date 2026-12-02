@@ -11857,3 +11857,22 @@ nodes:
   overview: false
   plain: At c8, placement's water-filling term reads Copa's window, about 10-40 times the pipe, so it does nothing and the temperature alone splits the load; the fast leg queues and the store must hold that queue.
   notes: 'From docs/derivations/store-coupling.md (stored static maps). Ledger K05 (window input), K06 (T underived). First steps: the registered T sweep (c8 static maps, RWM_PLACE_T 0.075/0.15/0.30, sim screen first; predictions in the doc''s section 4), then an honest-window arm (needs a build; shares the honest-rate input E04).'
+
+- id: rec-defect-leg-no-redial
+  title: A path whose connection idles out is never re-dialled
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back.
+  notes: 'Seen in the simulator (full-store study, docs/derivations/full-store-holes.md): 6 of 44 rows lost a leg after a long loss run; on the VM such runs are rare (stored rows show at most 4 affected ticks). Verdict needed: is re-dial in scope (owner liveness requirement) and what the paper says about path recovery.'
