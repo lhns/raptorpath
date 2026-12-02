@@ -4,7 +4,7 @@ Roadmap nodes `rate-defect-loss-feed-local-drops` and `rate-defect-loss-feed-low
 
 Source lines are at `github/main` 88aab17d (the ledger's `loc` lines for E06 are stale). quinn is 0.11.9, quinn-proto 0.11.14 (`Cargo.lock`). Stored rows:
 - plan 69b stage A, `docs/l1-raw/hoff69/69b/a/diag-ld.tgz`, read by `hoff69/post/evict.py` (`evict-a.out`);
-- VM batch 1 stage A, `docs/l1-raw/vmb1/sa-diag-ld.tgz` (the ledger's E06 evidence; not re-read here);
+- VM batch 1 stage A, `docs/l1-raw/vmb1/sa-diag-ld.tgz` (the ledger's E06 evidence), re-read here with the same `evict.py` (`hoff69/post/evict-vmb1-sa.out`);
 - plan 69b stages L, P and A, read by the new `hoff69/post/ltruth.py` (`ltruth-l.out`, `ltruth-p.out`, `ltruth-a.out`), with the Monte Carlo `hoff69/post/ge_mc.py` (`ge_mc.out`).
 
 ## 0. Short answer
@@ -14,10 +14,10 @@ Source lines are at `github/main` 88aab17d (the ledger's `loc` lines for E06 are
 - So the fed pair is `(E, R)` with `E = R + L + D`: received, lost on the wire, dropped locally. The rate laws need `L / (E − D)`. They get `(L + D) / E`.
 - On plan 69b's B rows at c8, `fed − wire lost` equals `full=` within 0.1-1 % (24 905 against 24 890, 34 060 against 34 011, 2 618 against 2 642).
 - **Recommended fix (S): the sender subtracts its own local drops from the pair it feeds.**
-  - The I/O owner keeps an exact per-path count `D_i` of datagrams that took a sequence and never left: evicted, discarded by quinn, or rejected.
+  - The I/O owner keeps a per-path count `D_i` of datagrams that took a sequence and never left: evicted, discarded by quinn, or rejected. It is exact for quinn's front pops and approximate only after an MTU discard (§4).
   - The ack arms feed `(ΔE − m, ΔR)` instead of `(ΔE, ΔR)`. Here `m` is the matched part of `ΔD`, carried like the reorder credit.
   - There is no wire change and no receiver change. The in-flight release keeps the raw `ΔE`.
-  - Where nothing is dropped (`D = 0`) the fed pair is bit-identical to today's. That covers every stored row except c8 Auto.
+  - Where nothing is dropped (`D = 0`) the fed pair is bit-identical to today's. That covers every stored row outside c8 Auto.
 - Preventing eviction (quinn's non-dropping `send_datagram_wait`, the buffer bound of K11, the hand-off gate) is a separate behaviour change. It does not make the feed honest by construction: gate-exempt traffic can still evict, and quinn also discards datagrams for other reasons.
 
 **Low rate (stage L).**
@@ -61,13 +61,15 @@ The paper states the defect as design: `docs/fec-arq-model.md:4845` says "datagr
 | c8 Z (arms off) | 6 | 1.39-3.76 | 5 199-40 587 | 0.99-1.00 |
 | c8 G (gate) | 6 | 0.996-1.002 | 0 | — |
 | c8 leg 1, B | 6 | 0.99-1.08 (s42 r1 read `full=342`, 1.075) | 0-342 | — |
-| c2 B, G, Z | 18 | 0.999-1.004 | 0 | — |
+| c2 B, G, Z | 18 | 0.998-1.004 | 0 | — |
 
-**VM batch 1 stage A** (ledger E06): c8-100 S2 leg 0 reads 1.26 / 1.46 / 2.12 on 12 of 12 rows. The excess is `full=` within 2 % (excess/full 0.98-1.00).
+**VM batch 1 stage A** (`evict-vmb1-sa.out`, scheme 67, 60 rows): c8-100 S2 leg 0 reads 1.26 / 1.46 / 2.12 on 12 of 12 rows, `full=` 3 676 / 6 086 / 16 347. Excess over `full` is 0.985-1.004 per row. S2 leg 1 reads 0.97-1.28 (`full` > 0 on 4 rows, up to 1 352). The copy arms B0 and S1 read 0.99-1.01 at c8 on both legs: one row each has `full` 205 and 135, too small to show. All 30 c2 rows read 1.00 with `full = 0`.
 
 **What is measured.** On every row with `full > 0` the excess equals `full`. On every row with `full = 0` the fed loss is within 1 % of the truth.
 
-**What is not measured.** Which sequences quinn evicted: quinn logs only a `trace!`. Why only c8 evicts is not derived here either. K11 records BBR reaching 92 % of the buffer at c8, and `perf-fix-send-buffer-bound`'s red test fails at N = 2.
+**What is not measured.** Which sequences quinn evicted: quinn logs only a `trace!`.
+
+**Why c8 and not c2** (a shape, not a derivation). The ledger wave's K review (`docs/derivations/ledger-wave/K.md`, K11 item 5) compares the store's datagram reach N·P·s with the 4 MiB buffer: 2.53 MB at N = 1 against 5.05 MB at N = 2. So at N = 2 one leg can be handed more than quinn will queue. That review recorded it as a shape finding with "a stored N = 2 row with `full` > 0 would promote it from a margin to a measured bind" as its falsifier. The rows above are that falsifier.
 
 ## 3. The honest quantity
 
@@ -103,11 +105,17 @@ The rate laws need the erasure rate of the channel they buy repair against: the 
 
 ## 4. The live count D_i
 
-quinn has no eviction counter. Its queue is a FIFO that pops only at the front, by transmission or by discard. So the I/O owner can count exactly with a mirror of its own hand-offs:
+quinn has no eviction counter. Its queue (quinn-proto 0.11.14 `connection/datagrams.rs`) leaves in three ways:
+- `write` (`:166-183`): pops the front, and pushes it back if it does not fit the packet. Each datagram written increments `stats.frame_tx.datagram` once (`connection/mod.rs:3337-3341`), and DATAGRAM frames are never retransmitted.
+- The send-time eviction (`:38-48`): pops the front.
+- `drop_oversized` (`:147-159`), after an MTU reduction: a `retain` over the whole queue, so not only the front.
+
+So the I/O owner can count with a mirror of its own hand-offs:
 
 ```text
   per path, in the owner (the only caller of send_datagram on that connection):
-    on Ok(send):    mirror.push_back(len);  handed += 1
+    on Ok(send):    mirror.push_back(len);  handed += 1     (both send_datagram sites: send_one io_owner.rs:1602 and the
+                                                         L0 shim's release io_owner.rs:1467, whose datagrams quinn can evict too)
     on Err(send):   rejected += 1                       (the sequence was taken; nothing was queued)
     at a full publish (io_owner.rs:1626), space read BEFORE stats, as today:
       Q_bytes = DATAGRAM_SEND_BUFFER − datagram_send_buffer_space()
@@ -116,10 +124,14 @@ quinn has no eviction counter. Its queue is a FIFO that pops only at the front, 
       D_i     = max(D_i, popped − tx + rejected)        (published as an atomic in PathView)
 ```
 
-- **Exact by construction.**
-  - The queued set is a suffix of the hand order.
+- **Exact for front pops** (transmission and eviction, the only paths the stored rows exercise).
+  - The queued set is then a suffix of the hand order.
   - Its byte total is `outgoing_total`, which `send_buffer_space()` returns as `cap − outgoing_total`.
   - So the popped prefix is exactly what quinn transmitted or discarded.
+- **Approximate after an MTU discard.** `drop_oversized` removes from the middle, so the byte match pops front entries in place of the removed ones.
+  - The count stays right to within the size difference: the oversize datagrams are the largest, and window datagrams are near one size.
+  - The count is exact again whenever the queue drains (`handed − tx` then counts every datagram that never left).
+  - No stored row is known to have had an MTU reduction.
 - **The one race.**
   - The driver can transmit between the space read and the stats read. Then `tx` is ahead and `D_i` reads low by those few datagrams for one publish.
   - Reading in this order can only under-read, and the next publish corrects it.
@@ -133,7 +145,8 @@ quinn has no eviction counter. Its queue is a FIFO that pops only at the front, 
 - **Default-path cost.**
   - Per datagram: one `VecDeque<u16>` push. No lock and no atomic.
   - Per full publish: one extra `datagram_send_buffer_space()` call (one quinn lock). The publish already takes `stats()`, and under the gate it already reads the space.
-  - Full publishes happen at poll rate (c8 leg 0: about 60 000 polls per 60 s row, `[IOWN] polls=`), about 1 000 per second. That is well under the per-send audit's cost, which takes a lock per datagram (about 10 000 per second on that leg).
+  - A full publish runs only when the poll did I/O and the last one is at least `VIEW_REFRESH` = 1 ms old (`io_owner.rs:1489`, `:91`), so at most 1 000 per second per path. That is about a tenth of the per-send audit's cost, which takes a lock per datagram (about 9 000 per second on c8 leg 0: 548 000 hand-offs per row of about 60 s).
+  - D_i is therefore at most 1 ms stale while the path has I/O. An idle owner does not publish, but acks and reads are I/O, so a tail still publishes.
   - The mirror holds at most the queued datagrams: about 3 500 at 4 MiB and 1.2 kB.
 - **One counter, two readers.** The gate's `quinn_discards_found` (`net/hoff_gate.rs:146-152`) finds the same discards, but only when the queue reads empty. Under sustained eviction that may be never during the episode. Its `B_i` could read `D_i` instead, but that changes the gate arm (default off), so it is a follow-up.
 
@@ -141,10 +154,10 @@ quinn has no eviction counter. Its queue is a FIFO that pops only at the front, 
 
 | | S: sender subtracts D | R: sender tells the receiver | W: feed from quinn's own tx | N: never evict (`send_datagram_wait`) | B: bound the buffer (K11) | G: the hand-off gate |
 |---|---|---|---|---|---|---|
-| **what changes** | the fed pair `(ΔE − m, ΔR)` in the three feed arms; the owner's counter | a new cumulative `D` counter on the wire (a data header field or a control message); the tracker subtracts it from E | ε = 1 − ΔR/ΔW with W = `frame_tx.datagram` per path | the owner holds a send that would evict; back-pressure through the bounded owner channel | quinn's buffer sized from the store (`perf-fix-send-buffer-bound`) | B_i < β_i admission of first sends (`RWM_HOFF_GATE`, default off) |
+| **what changes** | the fed pair `(ΔE − m, ΔR)` in the three feed arms; the owner's counter | a new cumulative `D` counter on the wire (a data header field or a control message); the tracker subtracts it from E | ε = 1 − ΔR/ΔW with W = `frame_tx.datagram` per path | the owner holds a send that would evict; back-pressure through the bounded owner channel | quinn's buffer at least the store's reach N·P·s per path (`perf-fix-send-buffer-bound`; inferred from the node and K.md's shape finding, no derivation exists) | B_i < β_i admission of first sends (`RWM_HOFF_GATE`, default off) |
 | **wire** | none | **yes** (format version) | none | none | none | none |
 | **estimator** | one carried term | none on the sender; E shrinks on the receiver | the whole feed moves to a two-clock delta (the `RWM_LOSS_SENT_TRUTH` residual: about a BDP of lag) | none | none | none |
-| **feed honest by construction?** | yes, for every local drop the owner sees | yes, if the counter is exact | no: W includes control datagrams. On the reply sender they are most of W (at L the server's owner sent 2 235 control datagrams and 2 data datagrams, `[IOWN] phase=run`) | for eviction only; rejects and MTU discards remain | no: control, resends, repair and bypass sites still evict | no: the same exempt classes (paper §6.8); `full = 0` measured on 18 of 18 rows, not proved |
+| **feed honest by construction?** | yes, for every local drop the owner sees | yes, if the counter is exact | no: W includes control datagrams. On the reply sender they are most of W (at L the server's owner sent 2 235 control datagrams and 2 data datagrams, `[IOWN] phase=run`) | for eviction only; rejects and MTU discards remain | no: it covers the store's source reach; repair, resends and control on top of it can still evict | no: the same exempt classes (paper §6.8); `full = 0` measured on 18 of 18 rows, not proved |
 | **D = 0 identical to today?** | **yes, bit-identical pairs** | yes | no (changes every cell) | yes, where nothing would evict | yes, where nothing would evict | no (G1 FAIL: CPU and c2 goodput, owner) |
 | **no dial branch (CLAUDE.md)** | yes: no δ, ρ or hint input; one formula, `D = 0` its zero point | yes | yes | yes, but it changes Realtime staleness (an evicted old datagram becomes a late one) | yes | yes (deny-list test exists) |
 | **gauge** | `ld<i>=` D, match-clamp binds, carry (§7) | the wire counter | — | owner hold time and count | the buffer's bind fraction | existing `[HOFF]` |
@@ -153,7 +166,7 @@ quinn has no eviction counter. Its queue is a FIFO that pops only at the front, 
 
 **5.1 S is the only option that is honest without a wire change or a behaviour change.** It adds one term to one law and changes nothing where nothing is dropped. N, B and G decide whether eviction should happen, which is a separate question with its own costs:
 - N moves Realtime from "old data evicted" to "new data waits";
-- B moves queueing delay (K11: a 4 MiB queue is 0.34 s at 100 Mbit);
+- B moves queueing delay the other way: a bigger buffer holds more (4 MiB is 0.34 s at 100 Mbit, 5.05 MB is 0.40 s);
 - G is the owner's call after plan 69's G1 FAIL.
 Each would make D smaller, and S keeps the feed honest whatever they leave.
 
@@ -197,7 +210,10 @@ Per path, the sender keeps the cursor `D⁰_i` (the last D read) and the carry `
 - **Bias while it drains.**
   - An eviction is counted when it happens. The receiver charges its gap when the next transmitted datagram arrives, and the WindowAck brings that back about one RTT later.
   - During that lag, `m` can match a real wire loss against a not-yet-charged drop. It is paid back when the charge arrives.
-  - The bound is |Σfed − L| ≤ c_D ≤ the drops of about one RTT plus one ack interval, plus the uncharged tail at the end of a row.
+  - The bound is two-sided.
+    - D leads (the usual case: published within 1 ms, charged an RTT later): Σfed ≤ L, short by at most c_D, which is the drops of about one RTT plus one ack interval, plus the uncharged tail at the end of a row.
+    - D trails (a drop charged before its publish, possible only when the gap charge beats the 1 ms publish or the owner was idle): that drop is fed as loss first. A later delta's real loss is then matched against it. Σfed ≥ L by at most the drops of one publish interval.
+    - Both terms telescope away: the cumulative fed loss returns to L whenever c_D is 0 and D is current.
   - At c8 leg 0 that is, as an estimate, about 25 000 drops over 60 s at an echo RTT of order 0.1-1 s: tens to hundreds of datagrams against about 13 000 wire losses.
 - **One helper.** It should be `PathState::wire_loss_pair(d_e, d_r, d_cum)` with the three arms as its only callers, so a fourth feed arm cannot skip it.
 - **Paper edits owed before code** (FORMULA-FIRST):
@@ -226,6 +242,11 @@ Per path, the sender keeps the cursor `D⁰_i` (the last D read) and the carry `
   - Absolute: (plc × fed expected − wire lost) ≤ 0.1 × wire lost.
 - **Predicted today:** the excess about equals `full=`, so out of band.
 - **Green control:** the same cell at the default buffer must read `full = 0` and the same band. It guards against a cell that drops for another reason.
+- **Under the other candidates** the witness changes, because N, B and G remove the eviction, so `full > 0` cannot hold:
+  - N: `full = 0` and the owner's held-send count > 0 on the same small-buffer cell, then the same band;
+  - B: the bound's own size replaces the seam's 64 KiB, so this cell no longer evicts. Its test is K11's: `full = 0` with the store at N·P·s;
+  - G: `full = 0` with `hand_bind` > 0 (`reg-handoff-gate.md` §17.1).
+  - None of the three tests the feed on a dropping path. That is the reason S needs its own red cell.
 
 **Test 2 (the law): unit tests on `PathState::wire_loss_pair`, the ledger's owed host test.**
 - Hand 300 sequences on one path. 100 are dropped locally (D = 100, published one ack before their gaps are charged). The other 200 are delivered without loss.
@@ -257,7 +278,10 @@ Per path, the sender keeps the cursor `D⁰_i` (the last D read) and the carry `
 
 - quinn's own count confirms the population. On L B s42 r1, `qlp=100/3986`: quinn sent 3 986 packets, close to the 4 016 egress, and lost 100 against netem's 101. 2 302 of them carried an engine datagram.
 - The rest are ACK-only packets answering the server's 2 235 WindowAcks.
-- Stage RT is not in the table. Its `[TRUTH]` egress counts fewer datagrams than the client sent (137 035 against 255 586 on B s42 r1), so the two windows differ and the reader prints `UNREAD`.
+- At RT (c2 Realtime, 100 MB, 36 rows, `ltruth-rt.out`) fed/T_data reads 0.982 / 0.999 / 1.009 and fed/T_all 0.974-1.016.
+  - Its non-data share cannot be read: quinn packs several DATAGRAM frames into one UDP packet there. On B s42 r1 there are 255 586 engine datagrams in 135 600 quinn packets (`qlp=`) against 137 035 egress, so `egress − datagrams` is negative.
+  - The share column assumes at most one datagram per packet. At L that holds: 2 302 datagrams, 3 986 packets.
+  - T_data does not depend on packing: a lost packet loses every datagram in it.
 
 **The mechanism** (inference, supported by the Monte Carlo; no per-packet trace exists).
 - netem's `gemodel p 1.3% r 50% 1-h 100% 1-k 0%` is a two-state chain stepped per packet. At L, `gso=1.00`, so per datagram. Its stationary loss is π_B = p/(p + r) = 2.53 %, which every packet sees on average: T_all reads 2.49-2.58 %.
@@ -274,7 +298,7 @@ Per path, the sender keeps the cursor `D⁰_i` (the last D read) and the carry `
 - `[TRUTH]`'s population is right for a datagram-agnostic link check. It is wrong as a check of this feed wherever the non-data packets' fate is coupled to the data's.
 
 **Fix (instrument, not engine).**
-- `truth_line` (`lib.sh`) and `tools/l1/truth_check.py` should score T-loss against T_data per leg: client `dgq<i>[tx=]` minus the server's `[IOWN] path=<i> rx_dg`, over the former. Or, independent of the engine, against an nft count of UDP datagrams on cli<i> above the smallest data datagram's size, at both ends.
+- `truth_line` (`lib.sh`) and `tools/l1/truth_check.py` should score T-loss against T_data per leg: client `dgq<i>[tx=]` minus the server's `[IOWN] path=<i> rx_dg`, over the former. Or, independent of the engine, against an nft count of UDP packets on cli<i> above the smallest data datagram's size, at both ends. That counts packets, not engine datagrams, so it is exact only where packets are not packed (L), and a packet-loss rate elsewhere.
 - Then L leaves `truth_owed.txt` and the L hold lifts with no engine change.
 - `ltruth.py` reads one-path rows only. The multi-path pairing (per-leg IOWN path against `[TRUTH] leg=`) is owed in `truth_check.py`.
 
