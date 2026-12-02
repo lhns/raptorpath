@@ -311,7 +311,7 @@ Per path the scheduler keeps the drop log's unreleased sequences `U` (sorted, wi
   - 5 000-6 000 losses clear the 300 floor by 17-20×.
   - Both runs complete in under 6 s of the 40 s virtual limit (about 5 s wall).
   - A lower-loss variant (paced above the link rate) would bring the cell closer to c8's 2.5 %. It is not needed for the red/green split.
-- **The release binary.** The seam's two call sites sit on existing lines under `#[cfg(feature = "test-seams")]`. `test_seams.rs` is in `binid.yml`'s path filter, so the push of this branch runs the release-binary identity check (§10 records its result).
+- **The release binary.** The seam's two call sites sit on existing lines under `#[cfg(feature = "test-seams")]`. `test_seams.rs` is in `binid.yml`'s path filter, so the push of this branch ran the release-binary identity check: binid run 46885207766 on ff8acbce against base 88aab17d passed (binary, `.text` and `.rodata` identical).
 
 **Still owed in test 1 with the fix.**
 - A `fed expected` gauge (the estimator's `total_sent`), so the excess can be read as a count and not only as a ratio.
