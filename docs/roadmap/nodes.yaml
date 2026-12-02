@@ -10321,11 +10321,10 @@ nodes:
   title: Gate costs CPU through a timer
   track: perf
   kind: mechanism
-  state: in-progress
+  state: next
   outcome: unrated
   evidence:
   - docs/derivations/reg-handoff-gate.md section 12 (branch sender-queue-law ff0cd203)
-  - docs/derivations/reg-handoff-gate.md section 19 (branch gate-cpu)
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -10336,8 +10335,8 @@ nodes:
   end: ''
   folded: []
   overview: false
-  plain: 'The hand-off gate costs about 7 % more client and 6 % more server CPU per gigabyte on Bulk. On the server nearly all of it is a 1 ms owner timer that fires although the gate there rarely closes; on the client up to two thirds is that timer and a third is the sender''s own gate work, no longer a doubled read.'
-  notes: 'Priced in reg-handoff-gate section 12 (within-session GATE against R4; plan 68 K cells +6.8/+7.0 % against BASE; the +11-14 % in section 11 was partly session drift). Producer view reads 32-38 % of the delta (about 1 us per first send, read twice at 9b3b30b3; the fs_over fix a47da148 removed one read). The rest: the owner republish timer arms on every publish that reads quinn tx short, including control datagrams, and its deadline never moves (io_owner.rs:1231-1240, :1490). Fixes: F1 arm the timer only while the gate is closed (changes tau_o samples, a law input: decision owed), F2 recompute the deadline from the last publish (needs an owner_timer_idle counter), F3 decision reads load 5 inputs instead of 22. Rejected: minimum batch. Blocks step 2 registration (the guard scores CPU). Plan 68v (2026-11-30): F3 saves about nothing (producer time unchanged); F2 fails its registered cost rule (empty wakes worth at most 0.9-1.4 s/GB against a 4-7 s/GB need) and is not built; F1 stays with the owner (it moves tau_o samples). The cost now goes into the scored test as measured. 2026-12-02 (branch gate-cpu, reg section 19, not run on the VM): in-session attribution from plan 69 stage K at c2: client +2.29 s/GB, producer 0.81, off-producer 1.48 (about 30 us per client timer wake, 35 % of wakes idle); server +2.30 s/GB with no producer term (about 38 us per wake, 65 % idle). The 68v figure (idle wakes 0.6-1.35 of 4-7 s/GB) was against a cross-session excess; in session the idle wakes are about 22 % and all wakes at most 65 %. The doubled per-packet read is already gone (a47da148, F3). Built, red-first, release binary changes: (a) [HOFF]-only counters and window gauges behind RWM_DIAG, HoffCounters grouped by writer; (c) placement asks is_granted per candidate, dead open_live removed; (b) F1 behind RWM_HOFF_TIMER_WANTED (paper 6.8 first: owner timer only while the producer''s last look of its turn was closed, one nudge on the edge; arming on a refusal refuted at beta < 1). Sim: F1 off, 24 of 24 net traces equal main''s (gate off and on, DIAG on and off). Predicted: F1 removes nearly all of the server''s cost (c2 cpu_srv G/R4 1.058 to about 1.00) and c1s''s, but under 0.05 s/GB of the c2 client''s; (a) is invisible under the guard''s RWM_DIAG=1; the client Bulk cost stays about +6 %. Next candidates (law inputs, paper first): F2, a one-lock timer publish. Owed: RWM_HOFF_TIMER_WANTED on the battery scrub list; an off-Bulk guard before any merge.'
+  plain: 'The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too.'
+  notes: 'Priced in reg-handoff-gate section 12 (within-session GATE against R4; plan 68 K cells +6.8/+7.0 % against BASE; the +11-14 % in section 11 was partly session drift). Producer view reads 32-38 % of the delta (about 1 us per first send, read twice at 9b3b30b3; the fs_over fix a47da148 removed one read). The rest: the owner republish timer arms on every publish that reads quinn tx short, including control datagrams, and its deadline never moves (io_owner.rs:1231-1240, :1490). Fixes: F1 arm the timer only while the gate is closed (changes tau_o samples, a law input: decision owed), F2 recompute the deadline from the last publish (needs an owner_timer_idle counter), F3 decision reads load 5 inputs instead of 22. Rejected: minimum batch. Blocks step 2 registration (the guard scores CPU). Plan 68v (2026-11-30): F3 saves about nothing (producer time unchanged); F2 fails its registered cost rule (empty wakes worth at most 0.9-1.4 s/GB against a 4-7 s/GB need) and is not built; F1 stays with the owner (it moves tau_o samples). The cost now goes into the scored test as measured.'
 - id: model-sender-queue-law
   title: Sender hand-off gate
   track: model
