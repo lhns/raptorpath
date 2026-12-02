@@ -4,6 +4,7 @@ Registration: `docs/derivations/reg-bbrrs-alone.md`. Readings from these rows: `
 
 - **69c1/g3** (the scored guard, 2026-12-02 09:24–10:35Z): B = main against R4 = `bbr_rs` alone, plan 41d, cells c1s-400, c1d-400, c2-100 and c8-100, 12 + 12 rows per cell (96 rows). The 24 Z rows (the candidate with both arms off) are interleaved at c2-100 and c8-100. Verdict: `GATE-41d[rank-minp] FAIL (p=0.0017)`, `LADDER69C REGRESSION`.
 - **69c1/d** (the diagnostics stage, 10:35–10:47Z): c2-100 Realtime, Boff, Zoff, Bon and Zon, 12 rows each (48 rows). Verdict: `TRIGGER69D UNRESOLVED`.
+- **69c2** (stage c, 2026-12-02 11:29Z to 12:24:51Z): the 5 GB c1 rows (c1s-400 and c1d-400, 48 rows), same seats and harness as 69c1. Verdict `WITNESS69C MET`. See `69c2/README.md`.
 
 Session start 09:10:03Z, suites done 09:24:25Z, end 10:47:19Z (`all.out`).
 

@@ -1,0 +1,30 @@
+S69C REPORT stage=c plan=69cc rows=48/48 (reported witness, no PASS / FAIL label of its own)
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+CELL69C c1s-400 live rows B=12 R4=12
+R2B69C c1s-400 B: s42r1=0.017 s7r1=0.000 s42r2=0.291 s7r2=0.000 s42r3=0.009 s7r3=0.015 s42r4=0.899(DNF) s7r4=0.005 s42r5=0.197 s7r5=0.957(DNF) s42r6=0.000 s7r6=0.015
+R2A69C c1s-400 B leg0: R2a median 0.076 (n=12; reported, not scored)
+R2B69C c1s-400 R4: s42r1=0.000 s7r1=0.000 s42r2=0.000 s7r2=0.000 s42r3=0.000 s7r3=0.000 s42r4=0.000 s7r4=0.000 s42r5=0.000 s7r5=0.000 s42r6=0.000 s7r6=0.000
+R2A69C c1s-400 R4 leg0: R2a median 0.000 (n=12; reported, not scored)
+COLLAPSE69C c1s-400: B rows with R2b > 0.25: 3 (+ 2 DNF) -> B shows the collapse (>= 3 rows or a DNF)
+EXPOSURE69C c1s-400: latched minimum (last qmin_us <= 500 us on an active leg) on 7 of 12 completed R4 rows (need >= 3); ProbeRtt executed (qrn >= 2 on every active leg of every R4 row): holds
+GOODPUT69C c1s-400 5 GB median R4 781.8 / B 683.2 = 1.144 Mbit/s
+TAIL69C c1s-400: lowest 707.8 = 0.905 x median 781.8 -> holds
+R4GAUGE69C c1s-400 leg0: qm occupancy S=0.000 D=0.000 B=1.000 R=0.000 | qrt_us median 2246 | loop margin median 1.11
+WITNESS69C-CELL c1s-400 MET
+CELL69C c1d-400 live rows B=12 R4=12
+R2B69C c1d-400 B: s42r1=0.000 s7r1=0.009 s42r2=0.949 s7r2=0.005 s42r3=0.009 s7r3=0.009 s42r4=0.285 s7r4=0.312 s42r5=0.078 s7r5=0.126 s42r6=0.029 s7r6=0.000
+R2A69C c1d-400 B leg0: R2a median 0.033 (n=12; reported, not scored)
+R2A69C c1d-400 B leg1: R2a median 0.028 (n=12; reported, not scored)
+R2B69C c1d-400 R4: s42r1=0.000 s7r1=0.000 s42r2=0.000 s7r2=0.000 s42r3=0.000 s7r3=0.000 s42r4=0.005 s7r4=0.000 s42r5=0.000 s7r5=0.000 s42r6=0.000 s7r6=0.000
+R2A69C c1d-400 R4 leg0: R2a median 0.000 (n=12; reported, not scored)
+R2A69C c1d-400 R4 leg1: R2a median 0.002 (n=12; reported, not scored)
+COLLAPSE69C c1d-400: B rows with R2b > 0.25: 3 (+ 0 DNF) -> B shows the collapse (>= 3 rows or a DNF)
+EXPOSURE69C c1d-400: latched minimum (last qmin_us <= 500 us on an active leg) on 12 of 12 completed R4 rows (need >= 3); ProbeRtt executed (qrn >= 2 on every active leg of every R4 row): holds
+GOODPUT69C c1d-400 5 GB median R4 744.3 / B 745.8 = 0.998 Mbit/s
+TAIL69C c1d-400: lowest 697.1 = 0.937 x median 744.3 -> holds
+R4GAUGE69C c1d-400 leg0: qm occupancy S=0.000 D=0.000 B=1.000 R=0.000 | qrt_us median 2174 | loop margin median 1.46
+R4GAUGE69C c1d-400 leg1: qm occupancy S=0.000 D=0.000 B=1.000 R=0.000 | qrt_us median 2182 | loop margin median 1.47
+WITNESS69C-CELL c1d-400 MET
+POWER69C if B collapses at section 48b's rate, P(>= 3 of 12 B rows above 0.25) = 0.82 at c1s (p = 4/12) and 0.93 at c1d (p = 5/12): both cells read with probability 0.76
+WITNESS69C MET
