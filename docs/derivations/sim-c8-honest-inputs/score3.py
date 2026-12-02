@@ -35,6 +35,7 @@ WS = (192, 224, 256, 272, 288, 304, 320, 336, 384, 448)
 CTL = 2048
 NMIN = 8
 POOL_MIN = 30
+DROP_MAX = 0.10   # more off-grid bootstrap resamples than this: r's interval is not trusted (NEEDS-MORE-grid)
 BASE = 272.8
 B = 313.7
 NB = 2000
@@ -273,7 +274,8 @@ def score(args):
     for a in ARMS:
         if a == "M":
             continue
-        rb = [(b["M"] - b[a]) / (b["M"] - BASE) for b in boots if b["M"] - BASE > 1 and abs(b[a]) < float("inf")]
+        rb = [(b["M"] - b[a]) / (b["M"] - BASE) for b in boots if b["M"] - BASE > 1 and abs(b[a]) < float("inf") and abs(b["M"]) < float("inf")]
+        drop = 1 - len(rb) / NB   # resamples with an off-grid or empty W95 (M's or X's), excluded from r's interval
         r = (W95["M"] - W95[a]) / (W95["M"] - BASE) if W95["M"] - BASE > 1 else float("nan")
         rlo, rhi = ci(rb)
         R[a] = (r, rlo, rhi)
@@ -284,8 +286,12 @@ def score(args):
             v, why = "UNSCOREABLE", "global: " + "; ".join(glob_fail)
         elif not wit[a][0]:
             v, why = "UNSCOREABLE", "arm witness"
+        elif W95[a] != W95[a]:
+            v, why = "UNSCOREABLE", "a static cell is empty or void (W95 undefined)"
         elif not (abs(W95[a]) < float("inf")) or not xc:
             v, why = "NEEDS-MORE-grid", f"W95 {W95[a]}"
+        elif drop > DROP_MAX:
+            v, why = "NEEDS-MORE-grid", f"{drop:.0%} of bootstrap resamples off the grid (> {DROP_MAX:.0%})"
         elif any(n(cells, a, w, "gp") < NMIN for w in xc) or any(not ok(a, w) for w in (288, 320)):
             v, why = "UNSCOREABLE", f"deciding cells {dec}"
         else:
@@ -301,7 +307,9 @@ def score(args):
             else:
                 v = "NEEDS-MORE-power"
         V[a] = v
-        print(f"  {a}: W95 {W95[a]:.1f}  r = {r:.2f} [{rlo:.2f}, {rhi:.2f}]  -> {v}{(' (' + why + ')') if why else ''}")
+        strad = [x for x in (0.3, 0.7) if rlo < x < rhi]
+        note = f"; r's interval straddles {' and '.join(str(x) for x in strad)}" if strad and v in SCOREABLE_V else ""
+        print(f"  {a}: W95 {W95[a]:.1f}  r = {r:.2f} [{rlo:.2f}, {rhi:.2f}] (dropped resamples {drop:.1%})  -> {v}{(' (' + why + ')') if why else ''}{note}")
 
     # decision lines
     print("== decision lines (§5.5); each reads only the arms it names")
@@ -323,8 +331,13 @@ def score(args):
         d4 = f"LOAD-TERM FORM: charging pipe occupancy as queue holds {'all' if V['FWX'] == 'REMOVES' else 'part'} of the queue under honest inputs (a reading of the law, not a fix candidate)"
     elif V["FW"] == "LEAVES" and V["FWX"] == "LEAVES":
         d4 = "NOT THE FORM: the excess form leaves the queue too; the load term's form is not what holds it"
-    elif V["FW"] == "PARTIAL" and V["FWX"] == "REMOVES" and ci([b["FWX"] - b["FW"] for b in boots])[1] < 0:
-        d4 = "LOAD-TERM FORM (rest): honest inputs remove part, the excess form the rest (a reading, not a fix candidate)"
+    elif V["FW"] == "PARTIAL" and V["FWX"] in ("REMOVES", "PARTIAL"):
+        lo, hi_ = ci([b["FWX"] - b["FW"] for b in boots])
+        if hi_ < 0:
+            d4 = (f"LOAD-TERM FORM (beyond the inputs): honest inputs remove part, the excess form {'the rest' if V['FWX'] == 'REMOVES' else 'more'}; "
+                  f"W95(FWX) - W95(FW) = {W95['FWX'] - W95['FW']:.1f} [{lo:.1f}, {hi_:.1f}] (a reading, not a fix candidate)")
+        else:
+            d4 = f"FORM NOT SHOWN beyond the inputs: W95(FWX) - W95(FW) = {W95['FWX'] - W95['FW']:.1f} [{lo:.1f}, {hi_:.1f}] is not below 0"
     else:
         d4 = f"OUTSIDE THE REGISTERED SET (FW {V['FW']}, FWX {V['FWX']})"
     print("  D4 load-term form (FWX against FW): " + d4)
@@ -337,21 +350,29 @@ def score(args):
             "FWX needs less store than MW" if hi_ < 0 else "FWX needs more store than MW" if lo > 0 else "not separated")
     print("  D5 FWX against MW: " + d5)
     for base, hot in (("FWX", ("FWXT30", "FWXT60")), ("MW", ("MWT30", "MWT60"))):
-        g = gate(base, *hot)
+        g = gate(base, *hot) or (gate("FW") if base == "FWX" else None)
         if g:
             d6 = g
+        elif base == "FWX" and V["FW"] == "REMOVES":
+            d6 = "moot: the inputs suffice (D3); T arms reported"
         elif V[base] == "REMOVES":
             d6 = f"moot at T 0.15: {base} already removes it; T arms reported"
         elif V[base] == "OUTSIDE-SET":
             d6 = f"OUTSIDE THE REGISTERED SET ({base} OUTSIDE-SET)"
         elif any(V[h] == "REMOVES" for h in hot):
-            d6 = (f"LAW BEYOND THE LOAD TERM, positive control met: a hotter T ({', '.join(h for h in hot if V[h] == 'REMOVES')}) removes what {base} ({V[base]}) does not; "
-                  "T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix")
+            hh = ", ".join(h for h in hot if V[h] == "REMOVES")
+            if base == "FWX":
+                d6 = (f"LAW BEYOND THE LOAD TERM, positive control met: with honest inputs and the excess form, a hotter T ({hh}) removes what FWX ({V[base]}) does not; "
+                      "T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix")
+            else:
+                d6 = (f"T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T ({hh}) removes what MW ({V[base]}) does not. "
+                      "It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix")
         elif all(V[h] in ("LEAVES", "PARTIAL") for h in hot):
-            d6 = f"NOT T EITHER (to 0.60): neither the form nor a hotter T removes it on the {base} machine; the cause is outside this experiment"
+            d6 = (f"NOT T EITHER (to 0.60): neither the excess form nor a hotter T removes it; the cause is outside this experiment" if base == "FWX"
+                  else "T DOES NOT REMOVE IT on the window-only machine (to 0.60)")
         else:
             d6 = f"OUTSIDE THE REGISTERED SET ({base} {V[base]}, " + ", ".join(f"{h} {V[h]}" for h in hot) + ")"
-        print(f"  D6 temperature on the {base} machine (positive control): " + d6)
+        print(f"  D6 temperature on the {base} machine{' (positive control)' if base == 'FWX' else ''}: " + d6)
 
     # predictions
     print("== predictions (§5.6)")
@@ -391,9 +412,11 @@ def score(args):
         print(f"  X1 crossover: FWX < FW at 192, 224 ({lo_ok}); FWX > FW at 288-336 ({hi_ok}) -> {'REFUTED' if ref else 'HOLDS' if lo_ok and hi_ok else 'NOT SHOWN'}")
     else:
         print("  X1: UNSCORED")
-    if ok("FWX", 320):
+    if ok("FWX", 320) and ok("FW", 320):
         v = s0["FWX"][320]
-        print(f"  X2 s0,FWX(320) = {v:.1f} ms in 20-23.5: {'HOLDS' if 20 <= v <= 23.5 else 'REFUTED' if (v <= 19 or v >= 24.5) else 'NOT SHOWN'}")
+        lo, hi_ = diff_ci(cells[("FWX", 320)]["sh"], cells[("FW", 320)]["sh"], k="s", i=0)
+        res = "REFUTED" if (lo >= 0 or v <= 19) else "HOLDS" if (hi_ < 0 and 20 <= v <= 23.5) else "NOT SHOWN"
+        print(f"  X2 s0,FWX(320) = {v:.1f} ms (20-23.5), below FW's {s0['FW'][320]:.1f}: difference [{lo:.1f}, {hi_:.1f}] -> {res}")
     else:
         print("  X2: UNSCORED")
     xs = [w for w in FWX_MODEL if ok("FWX", w)]

@@ -37,7 +37,7 @@ def build(spec, broken=(), short=()):
     for a in score3.ARMS:
         w95, dsh, noise = spec[a]
         for w in score3.WS + (2048, "dyn"):
-            n = 7 if (a, w) in short else 10
+            n = short.get((a, w), 10) if isinstance(short, dict) else (7 if (a, w) in short else 10)
             v = [] if w == "dyn" else rows(a, w, w95, dsh, noise, rnd, n, score3.TEMP[a], a in score3.FIXED, a in score3.WIN_ON, a in score3.X_ON)
             if a in broken:
                 for r in v:
@@ -66,6 +66,12 @@ def scen(name, change=None, broken=(), short=()):
     keep = [l for l in buf.getvalue().splitlines() if (" -> " in l and " r = " in l) or l.startswith("  D")]
     print(f"### {name}")
     print("\n".join(keep))
+    txt = "\n".join(keep)
+    # consistency: LAW BEYOND only on the FWX machine, and never beside INPUTS SUFFICE or a form that holds all of it
+    bad = [l for l in keep if "MW machine" in l and "LAW BEYOND" in l]
+    if "LAW BEYOND" in txt and ("INPUTS SUFFICE" in txt or "holds all of the queue" in txt):
+        bad.append("LAW BEYOND printed beside INPUTS SUFFICE or a form holding all of the queue")
+    print("CONSISTENCY " + ("FAIL: " + "; ".join(bad) if bad else "ok"))
 
 
 scen("1 base: MW PARTIAL, F/FW LEAVES, FWX REMOVES, MW T arms REMOVE")
@@ -76,7 +82,10 @@ scen("5 FWX's T echo wrong: FWX UNSCOREABLE, D4/D5/D6 NOT DECIDED", broken=("FWX
 scen("6 M's T echo wrong: everything UNSCOREABLE", broken=("M",))
 scen("7 FWX moves the store but not the split: OUTSIDE-SET", {"FWX": (280, 0.0, 0.3)})
 scen("8 a deciding FWX cell has n = 7: FWX UNSCOREABLE", short=(("FWX", 272), ("FWX", 288)))
-scen("9 FW PARTIAL, FWX REMOVES: LOAD-TERM FORM (rest)", {"FW": (300, 0.02, 0.3)})
+scen("9 FW PARTIAL, FWX REMOVES: LOAD-TERM FORM (beyond the inputs)", {"FW": (300, 0.02, 0.3)})
 scen("10 FW PARTIAL, FWX LEAVES: OUTSIDE THE REGISTERED SET", {"FW": (300, 0.02, 0.3), "FWX": (318, 0.005, 0.3)})
 scen("11 FWX too noisy: NEEDS-MORE-power", {"FWX": (300, 0.02, 25.0)})
 scen("12 FWX off the grid: NEEDS-MORE-grid", {"FWX": (150, 0.05, 0.3)})
+scen("13 FW PARTIAL, FWX PARTIAL and lower: LOAD-TERM FORM (beyond the inputs)", {"FW": (305, 0.02, 0.3), "FWX": (293, 0.025, 0.3)})
+scen("14 FW PARTIAL, FWX PARTIAL, not separated: FORM NOT SHOWN", {"FW": (298, 0.02, 0.3), "FWX": (298, 0.02, 0.3)})
+scen("15 an FWX static cell empty: FWX UNSCOREABLE (W95 undefined)", short={("FWX", 336): 0})

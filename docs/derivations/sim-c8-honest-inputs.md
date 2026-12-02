@@ -446,7 +446,8 @@ As round 1 (§2.7), plus:
 | FW | 312.6 [283.8, 330.3] | 0.15 [−0.07, 0.76] | 0.16 / 0.23 |
 
 - **MW is the outcome to watch.** On round 1's rows it sits under B (289 ≤ 313.7), below M, at r = 0.65, just under the 0.7 line.
-  - The review read this as MW clearing round 1's bar. On this script it is PARTIAL under §5.5.
+  - The review read this as MW clearing round 1's bar. On this script, and on the review's own `chk.py` numbers (W₉₅ 289.0 against M's 319.4), r is 0.65: PARTIAL under §5.5, not REMOVES. Which criterion the review meant is an open question for it.
+  - MW's call between PARTIAL and REMOVES sits inside its own interval: the n = 10 proxy gives [0.46, 0.87] around 0.65, so the point estimate alone picks the side of 0.7. The scorer prints the straddle with the verdict.
   - Either share crossing would have put it above 0.7.
   - This is why the pre-data W₉₅ bands are the fair choice. It is also why the registration does not let MW's outcome stand for "inputs suffice": MW reads main's count.
 - **Power.** The n proxy in `power2.out` draws n rows per cell from round 1's rows. It gives these 90 % ranges of r:
@@ -508,7 +509,7 @@ As round 1 (§2.7), plus:
 - K06 points the other way: its law-route derivation gives T* = 0.037–0.072, colder than 0.15. Colder is **not run**. The model predicts it raises W₉₅ (FWX 297, MW 288; `fluid3.out`, model only).
 - A REMOVES on a hotter arm is therefore evidence about what holds the queue, not a fix direction. It conflicts with K06 and needs an owner ruling.
 
-**Scope.** These results hold for the gate-off machine only (`[GATES] RWM_HOFF_GATE=0`, a witness on every row), the static store, Bulk and reliable delivery, at c8 in the simulator.
+**Scope.** These results hold for the gate-off machine only: the shipped placement with no hand-off gate, as `store-coupling.md` R1.4 scopes its own results (`[GATES] RWM_HOFF_GATE=0`, a witness on every row). They also hold only for the static store, Bulk and reliable delivery, at c8 in the simulator.
 
 **Arm witnesses.** If any fails, the arm is UNSCOREABLE (§5.5), and so is every decision line that reads it.
 
@@ -545,12 +546,12 @@ As round 1 (§2.7), plus:
 - the two static cells that bracket X's 0.95 crossing on the point estimate, needing n ≥ 8 for goodput;
 - W 288 and W 320, needing n ≥ 8 for share (the mechanism comparison).
 
-**Verdict V(X)** for X ≠ M, taking the first rule that applies:
+**Verdict V(X)** for X ≠ M, taking the first rule that applies. **The interval conditions are new.** Round 1 (§2.6) used the bands on the point estimate plus "below M by the bootstrap rule". The conditions on r's interval below were set in this redesign, with round 1's post hoc intervals (§5.2) in view. They are disclosed as such. When r's interval straddles 0.3 or 0.7, the scorer prints that beside the verdict.
 
 | # | verdict | condition |
 |---|---|---|
-| 1 | UNSCOREABLE | a global precondition fails, X's arm witness fails, or a deciding cell of X has n < 8 |
-| 2 | NEEDS-MORE-grid | W₉₅(X) lies off the grid (below 192 or above 448) |
+| 1 | UNSCOREABLE | a global precondition fails, X's arm witness fails, a static cell of X is empty or void (W₉₅ undefined), or a deciding cell of X has n < 8 |
+| 2 | NEEDS-MORE-grid | W₉₅(X) lies off the grid (below 192 or above 448), or more than 10 % of the bootstrap resamples put W₉₅(X) or W₉₅(M) off the grid. Off-grid resamples are left out of r's interval, which would narrow it, so the dropped share is printed with every verdict |
 | 3 | **LEAVES** | r ≤ 0.3, and r's interval lies wholly below 0.7 |
 | 4 | OUTSIDE-SET | r > 0.3, but S_X > S_M is not shown at both W 288 and W 320 (90 % bootstrap interval of the median difference wholly above 0): the store moved without the split |
 | 5 | **REMOVES** | r ≥ 0.7, r's lower bound > 0.3, and W₉₅(X) ≤ B = 313.7 |
@@ -568,29 +569,34 @@ A line that reads an arm whose verdict is UNSCOREABLE or NEEDS-MORE prints **NOT
 | D3 | FW | REMOVES: **INPUTS SUFFICE** (both inputs honest). Otherwise: with both inputs honest, placement partly removes / leaves the queue |
 | D4 | FW, FWX | see the outcomes below |
 | D5 | MW, FWX | W₉₅(FWX) − W₉₅(MW) with its interval: FWX needs less store (wholly < 0), more (wholly > 0), or not separated |
-| D6 (FWX machine) | FWX, FWXT30, FWXT60 | see the outcomes below |
-| D6 (MW machine) | MW, MWT30, MWT60 | as the FWX machine |
+| D6 (FWX machine) | FW, FWX, FWXT30, FWXT60 | see the outcomes below |
+| D6 (MW machine) | MW, MWT30, MWT60 | its own arm-level sentence: **T ON THE WINDOW-ONLY MACHINE** (a hotter arm REMOVES what MW does not) or **T DOES NOT REMOVE IT** there. MW does not test the load term's form, so this line never reads "law beyond the load term" |
 
 **D4 outcomes (the load term's form):**
 - **FW REMOVES:** moot, the inputs suffice.
 - **FW LEAVES and FWX REMOVES or PARTIAL:** **LOAD-TERM FORM.** Charging pipe occupancy as queue holds all (or part) of the queue under honest inputs. This is a reading of the law, not a fix candidate: a candidate needs its own formula-first derivation and registration.
 - **FW LEAVES and FWX LEAVES:** **NOT THE FORM.**
-- **FW PARTIAL, FWX REMOVES, and W₉₅(FWX) < W₉₅(FW) by the bootstrap rule:** **LOAD-TERM FORM (the rest).**
+- **FW PARTIAL and FWX REMOVES or PARTIAL**, decided by the interval of W₉₅(FWX) − W₉₅(FW):
+  - wholly below 0: **LOAD-TERM FORM (beyond the inputs)**, the excess form removing the rest (REMOVES) or more (PARTIAL);
+  - otherwise: **FORM NOT SHOWN beyond the inputs**.
 - **Anything else:** OUTSIDE THE REGISTERED SET.
 
-**D6 outcomes (temperature, the positive control):**
+**D6 outcomes on the FWX machine (temperature, the positive control).** The line also reads FW:
+- **FW REMOVES:** moot, the inputs suffice.
 - **FWX REMOVES:** moot at T 0.15; the T arms are reported.
 - **FWX OUTSIDE-SET:** OUTSIDE THE REGISTERED SET.
 - **FWX LEAVES or PARTIAL, and a hotter arm REMOVES:** **LAW BEYOND THE LOAD TERM, positive control met.** T, against the propagation price, holds the rest. This is against K06's direction: an owner ruling, not a fix.
 - **FWX LEAVES or PARTIAL, and both hotter arms LEAVE or are PARTIAL:** **NOT T EITHER (to 0.60).** The cause is outside this experiment.
 - **Anything else:** OUTSIDE THE REGISTERED SET.
 
-`smoke3.py` (`smoke3.out`) drives the scorer with synthetic rows through 12 scenarios and reaches every verdict and every line above, including:
+`smoke3.py` (`smoke3.out`) drives the scorer with synthetic rows through 15 scenarios and reaches every verdict and every line above. After each scenario it checks that "law beyond the load term" never prints on the MW machine, nor beside INPUTS SUFFICE or a form that holds all of the queue (15 of 15 consistent). The scenarios include:
 - a void arm giving NOT DECIDED on exactly the lines that read it;
 - M's witness failing, which makes everything UNSCOREABLE;
 - a deciding cell with n = 7;
 - OUTSIDE-SET;
-- NEEDS-MORE-power and NEEDS-MORE-grid.
+- NEEDS-MORE-power and NEEDS-MORE-grid;
+- an empty FWX cell, which gives UNSCOREABLE;
+- FW PARTIAL with FWX PARTIAL, both separated and not.
 
 ### 5.7 Predictions (each scored three-way: HOLDS / REFUTED / NOT SHOWN or UNSCORED)
 
@@ -629,7 +635,7 @@ A line that reads an arm whose verdict is UNSCOREABLE or NEEDS-MORE prints **NOT
 | W-T30 | W₉₅(MWT30) in 244.1–270.9 (model 247.8–254.8); W₉₅(FWXT30) in 249.0–281.7 (model 252.7–265.6) | point inside | the interval wholly outside |
 | V | MW PARTIAL; F LEAVES; FW LEAVES; FWX PARTIAL or REMOVES (model r 0.71–0.89; with the residual, 0.32–0.98 against M at 319.4); MWT30 and FWXT30 REMOVES | the verdict as predicted | a different scoreable verdict (UNSCOREABLE or NEEDS-MORE: unscored) |
 | **X1** (the sharp one: the excess form costs below the crossover and pays above it) | FWX < FW at W 192 and 224, and FWX > FW at W 288, 304, 320 and 336. The model crosses between 224 and 272 (FWX 0.003 / 0.021 against FW 0.018 / 0.032; 0.084 against 0.068 at W 272) | all six shown | FWX > FW at W 192, or FWX < FW at W 304 or 320 (intervals wholly beyond 0) |
-| X2 | s₀,FWX(320) in 20–23.5 ms (model q₀ 4.0–5.5 ms over 16.5, plus round 1's integer-ms offset 0.1–1.3) | inside | ≤ 19 or ≥ 24.5 ms |
+| X2 | the excess form shortens the fast leg's queue against FW: s₀,FWX(320) < s₀,FW(320) by the bootstrap rule (model q₀ 4.2 against FW's 7.1 ms), at 20–23.5 ms (model 4.0–5.5 ms over 16.5, plus round 1's integer-ms offset 0.1–1.3) | both | the interval of s₀,FWX − s₀,FW (W 320) lies wholly at or above 0 (FWX queues like FW), or s₀,FWX(320) ≤ 19 ms |
 | X3 | S_FWX/model in 0.8–1.25 at W 256, 272, 288, 304 and 320 (model 0.061, 0.084, 0.107, 0.130, 0.151) | ≥ 4 inside | ≥ 3 outside |
 | T1 | at T 0.60 the slow leg is fed at once: S(192) ≥ 0.15 for MWT60 and FWXT60 (model 0.182 / 0.171, the slow leg at its capacity share). Their W₉₅ is **not predicted**: the model's points near the crossing are flagged | both ≥ 0.15 | either ≤ 0.12 |
 
@@ -639,7 +645,7 @@ A line that reads an arm whose verdict is UNSCOREABLE or NEEDS-MORE prints **NOT
 - D4 is **LOAD-TERM FORM**: FWX PARTIAL or REMOVES, while FW LEAVES.
 - D5 is not separated or FWX ≤ MW.
 - D6 depends on FWX:
-  - if FWX is PARTIAL, **the positive control is met** through FWXT30, and through MWT30 on the MW machine;
+  - if FWX is PARTIAL, **the positive control is met** through FWXT30; on the MW machine, MWT30 removes it (T ON THE WINDOW-ONLY MACHINE);
   - if FWX REMOVES, D6 on the FWX machine is moot.
 - **This reverses §4.5's predicted LAW BEYOND THE LOAD TERM.** That prediction rested on the H criterion and on the model's old inputs. Both are withdrawn.
 
@@ -681,6 +687,15 @@ A line that reads an arm whose verdict is UNSCOREABLE or NEEDS-MORE prints **NOT
 
 ### 5.10 Pre-run checks (done before this commit; no round-2 row ran)
 
+**Amended before any row, after a review of `4b9c2702`.** The changes:
+- D6 on the MW machine has its own sentence;
+- D4 decides FW PARTIAL with FWX PARTIAL;
+- an empty cell is UNSCOREABLE;
+- the dropped-resample share is bounded;
+- the straddle is printed;
+- X2 is scored against FW;
+- the fixture run was added.
+
 - **Witness R at `b87dedbc`: PASS.** `cargo build --release -p raptorpath` (Docker, fresh target volume) gives `raptorpath` sha256 `803667165f5c064c7b9f1d706dc38629fa419bb3fc3ef891d5afa2a2407eac77`, the same as at `02cf9213` and `3a94ad8e` (`r2b-identity.log`; the scorer reads it).
 - **Both test binaries build** with `--cfg tokio_unstable`: `b87dedbc` (M arms) and `b2193de6` (F arms).
 - **The echo, on smoke rows** (`r2b-smoke.log`): 20 MB, seed 999 (outside the registered set), only the echo lines read, the rows then deleted; not data.
@@ -690,6 +705,10 @@ A line that reads an arm whose verdict is UNSCOREABLE or NEEDS-MORE prints **NOT
   - So the override reaches the gate in the child process, and the witnesses read what behaviour used.
 - **Witness I's comparators were exercised:** `score3.witness_i` returns PASS on identical files and FAIL on a different seed's, and witness R's parser reads all three refs.
 - **`smoke3.py`:** every verdict and decision line is reachable (§5.6).
+- **`fixture3.py` → `fixture3.out`:** `score3.py topup` and `score` run end to end on real-format files. This is **not a result.**
+  - The fixture is round 1's slim rows put in round 2's layout: the nine arms filled from round 1's four, cells 272/304/336 cloned from 256/288/320, and the echo lines appended.
+  - It exercises `hi.py`, `stall2.py`, witnesses R and I, the arm witnesses and the bootstrap.
+  - With 8 seeds, M's W 384 cell has n = 6, so every verdict reads UNSCOREABLE through the global precondition, as registered.
 - **`power2.py`:** post hoc, labelled (§5.2).
 - **`fluid3.py`:** the model check against round 1 (§5.7).
 - **Superseded:**

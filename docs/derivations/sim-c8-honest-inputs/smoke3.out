@@ -1,192 +1,255 @@
 ### 1 base: MW PARTIAL, F/FW LEAVES, FWX REMOVES, MW T arms REMOVE
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> PARTIAL
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 315.7  r = 0.11 [0.04, 0.13]  -> LEAVES
-  FWX: W95 280.4  r = 0.84 [0.82, 0.86]  -> REMOVES
-  MWT30: W95 249.2  r = 1.49 [1.47, 1.53]  -> REMOVES
-  MWT60: W95 300.4  r = 0.43 [0.37, 0.46]  -> PARTIAL
-  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39]  -> REMOVES
-  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29]  -> REMOVES
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 315.7  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 280.4  r = 0.84 [0.82, 0.86] (dropped resamples 0.0%)  -> REMOVES
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
   D4 load-term form (FWX against FW): LOAD-TERM FORM: charging pipe occupancy as queue holds all of the queue under honest inputs (a reading of the law, not a fix candidate)
   D5 FWX against MW: W95(FWX) - W95(MW) = -9.2 [-10.8, -7.4]: FWX needs less store than MW
   D6 temperature on the FWX machine (positive control): moot at T 0.15: FWX already removes it; T arms reported
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
 ### 2 FW removes: INPUTS SUFFICE, D4 moot
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> PARTIAL
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 280.4  r = 0.84 [0.82, 0.86]  -> REMOVES
-  FWX: W95 280.4  r = 0.84 [0.82, 0.86]  -> REMOVES
-  MWT30: W95 249.2  r = 1.49 [1.47, 1.53]  -> REMOVES
-  MWT60: W95 300.4  r = 0.43 [0.37, 0.46]  -> PARTIAL
-  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39]  -> REMOVES
-  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29]  -> REMOVES
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 280.4  r = 0.84 [0.82, 0.86] (dropped resamples 0.0%)  -> REMOVES
+  FWX: W95 280.4  r = 0.84 [0.82, 0.86] (dropped resamples 0.0%)  -> REMOVES
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): INPUTS SUFFICE: with both inputs honest, placement removes the spill queue
   D4 load-term form (FWX against FW): moot: the inputs suffice (D3)
   D5 FWX against MW: W95(FWX) - W95(MW) = -9.2 [-10.8, -7.4]: FWX needs less store than MW
-  D6 temperature on the FWX machine (positive control): moot at T 0.15: FWX already removes it; T arms reported
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the FWX machine (positive control): moot: the inputs suffice (D3); T arms reported
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
 ### 3 FWX and every T arm leave: NOT THE FORM, NOT T EITHER
-  MW: W95 317.9  r = 0.06 [-0.00, 0.09]  -> LEAVES
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 315.7  r = 0.11 [0.04, 0.13]  -> LEAVES
-  FWX: W95 317.7  r = 0.07 [0.00, 0.10]  -> LEAVES
-  MWT30: W95 318.3  r = 0.06 [-0.01, 0.08]  -> LEAVES
-  MWT60: W95 317.6  r = 0.07 [-0.01, 0.09]  -> LEAVES
-  FWXT30: W95 317.4  r = 0.07 [0.01, 0.10]  -> LEAVES
-  FWXT60: W95 318.7  r = 0.05 [-0.04, 0.09]  -> LEAVES
+  MW: W95 317.9  r = 0.06 [-0.00, 0.09] (dropped resamples 0.0%)  -> LEAVES
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 315.7  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 317.7  r = 0.07 [0.00, 0.10] (dropped resamples 0.0%)  -> LEAVES
+  MWT30: W95 318.3  r = 0.06 [-0.01, 0.08] (dropped resamples 0.0%)  -> LEAVES
+  MWT60: W95 317.6  r = 0.07 [-0.01, 0.09] (dropped resamples 0.0%)  -> LEAVES
+  FWXT30: W95 317.4  r = 0.07 [0.01, 0.10] (dropped resamples 0.0%)  -> LEAVES
+  FWXT60: W95 318.7  r = 0.05 [-0.04, 0.09] (dropped resamples 0.0%)  -> LEAVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window leaves the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
   D4 load-term form (FWX against FW): NOT THE FORM: the excess form leaves the queue too; the load term's form is not what holds it
   D5 FWX against MW: W95(FWX) - W95(MW) = -0.3 [-1.8, 1.3]: not separated
-  D6 temperature on the FWX machine (positive control): NOT T EITHER (to 0.60): neither the form nor a hotter T removes it on the FWX machine; the cause is outside this experiment
-  D6 temperature on the MW machine (positive control): NOT T EITHER (to 0.60): neither the form nor a hotter T removes it on the MW machine; the cause is outside this experiment
+  D6 temperature on the FWX machine (positive control): NOT T EITHER (to 0.60): neither the excess form nor a hotter T removes it; the cause is outside this experiment
+  D6 temperature on the MW machine: T DOES NOT REMOVE IT on the window-only machine (to 0.60)
+CONSISTENCY ok
 ### 4 FWX leaves, a hotter T removes: LAW BEYOND, positive control met
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> PARTIAL
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 315.7  r = 0.11 [0.04, 0.13]  -> LEAVES
-  FWX: W95 317.7  r = 0.07 [0.00, 0.10]  -> LEAVES
-  MWT30: W95 249.2  r = 1.49 [1.47, 1.53]  -> REMOVES
-  MWT60: W95 300.4  r = 0.43 [0.37, 0.46]  -> PARTIAL
-  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39]  -> REMOVES
-  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29]  -> REMOVES
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 315.7  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 317.7  r = 0.07 [0.00, 0.10] (dropped resamples 0.0%)  -> LEAVES
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
   D4 load-term form (FWX against FW): NOT THE FORM: the excess form leaves the queue too; the load term's form is not what holds it
   D5 FWX against MW: W95(FWX) - W95(MW) = 28.1 [26.5, 30.2]: FWX needs more store than MW
-  D6 temperature on the FWX machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (FWXT30, FWXT60) removes what FWX (LEAVES) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the FWX machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: with honest inputs and the excess form, a hotter T (FWXT30, FWXT60) removes what FWX (LEAVES) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
 ### 5 FWX's T echo wrong: FWX UNSCOREABLE, D4/D5/D6 NOT DECIDED
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> PARTIAL
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 315.7  r = 0.11 [0.04, 0.13]  -> LEAVES
-  FWX: W95 280.4  r = 0.84 [0.82, 0.86]  -> UNSCOREABLE (arm witness)
-  MWT30: W95 249.2  r = 1.49 [1.47, 1.53]  -> REMOVES
-  MWT60: W95 300.4  r = 0.43 [0.37, 0.46]  -> PARTIAL
-  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39]  -> REMOVES
-  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29]  -> REMOVES
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 315.7  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 280.4  r = 0.84 [0.82, 0.86] (dropped resamples 0.0%)  -> UNSCOREABLE (arm witness)
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
   D4 load-term form (FWX against FW): NOT DECIDED (FWX UNSCOREABLE)
   D5 FWX against MW: NOT DECIDED (FWX UNSCOREABLE)
   D6 temperature on the FWX machine (positive control): NOT DECIDED (FWX UNSCOREABLE)
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
 ### 6 M's T echo wrong: everything UNSCOREABLE
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> UNSCOREABLE (global: M's arm witness)
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> UNSCOREABLE (global: M's arm witness)
-  FW: W95 315.7  r = 0.11 [0.04, 0.13]  -> UNSCOREABLE (global: M's arm witness)
-  FWX: W95 280.4  r = 0.84 [0.82, 0.86]  -> UNSCOREABLE (global: M's arm witness)
-  MWT30: W95 249.2  r = 1.49 [1.47, 1.53]  -> UNSCOREABLE (global: M's arm witness)
-  MWT60: W95 300.4  r = 0.43 [0.37, 0.46]  -> UNSCOREABLE (global: M's arm witness)
-  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39]  -> UNSCOREABLE (global: M's arm witness)
-  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29]  -> UNSCOREABLE (global: M's arm witness)
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> UNSCOREABLE (global: M's arm witness)
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> UNSCOREABLE (global: M's arm witness)
+  FW: W95 315.7  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> UNSCOREABLE (global: M's arm witness)
+  FWX: W95 280.4  r = 0.84 [0.82, 0.86] (dropped resamples 0.0%)  -> UNSCOREABLE (global: M's arm witness)
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> UNSCOREABLE (global: M's arm witness)
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> UNSCOREABLE (global: M's arm witness)
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> UNSCOREABLE (global: M's arm witness)
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> UNSCOREABLE (global: M's arm witness)
   D1 count fix alone (F): NOT DECIDED (F UNSCOREABLE)
   D2 window alone, count still main's undercount (MW): NOT DECIDED (MW UNSCOREABLE)
   D3 both inputs honest (FW): NOT DECIDED (FW UNSCOREABLE)
   D4 load-term form (FWX against FW): NOT DECIDED (FW UNSCOREABLE, FWX UNSCOREABLE)
   D5 FWX against MW: NOT DECIDED (MW UNSCOREABLE, FWX UNSCOREABLE)
   D6 temperature on the FWX machine (positive control): NOT DECIDED (FWX UNSCOREABLE, FWXT30 UNSCOREABLE, FWXT60 UNSCOREABLE)
-  D6 temperature on the MW machine (positive control): NOT DECIDED (MW UNSCOREABLE, MWT30 UNSCOREABLE, MWT60 UNSCOREABLE)
+  D6 temperature on the MW machine: NOT DECIDED (MW UNSCOREABLE, MWT30 UNSCOREABLE, MWT60 UNSCOREABLE)
+CONSISTENCY ok
 ### 7 FWX moves the store but not the split: OUTSIDE-SET
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> PARTIAL
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 315.7  r = 0.11 [0.04, 0.13]  -> LEAVES
-  FWX: W95 280.4  r = 0.84 [0.82, 0.86]  -> OUTSIDE-SET (the store moved without the split (S_X > S_M not shown at 288 and 320))
-  MWT30: W95 249.2  r = 1.49 [1.47, 1.53]  -> REMOVES
-  MWT60: W95 300.4  r = 0.43 [0.37, 0.46]  -> PARTIAL
-  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39]  -> REMOVES
-  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29]  -> REMOVES
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 315.7  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 280.4  r = 0.84 [0.82, 0.86] (dropped resamples 0.0%)  -> OUTSIDE-SET (the store moved without the split (S_X > S_M not shown at 288 and 320))
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
   D4 load-term form (FWX against FW): OUTSIDE THE REGISTERED SET (FW LEAVES, FWX OUTSIDE-SET)
   D5 FWX against MW: W95(FWX) - W95(MW) = -9.2 [-10.8, -7.4]: FWX needs less store than MW
   D6 temperature on the FWX machine (positive control): OUTSIDE THE REGISTERED SET (FWX OUTSIDE-SET)
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
 ### 8 a deciding FWX cell has n = 7: FWX UNSCOREABLE
-  MW: W95 289.6  r = 0.65 [0.61, 0.69]  -> PARTIAL
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 315.7  r = 0.11 [0.04, 0.13]  -> LEAVES
-  FWX: W95 280.7  r = 0.84 [0.79, 0.86]  -> UNSCOREABLE (deciding cells [272, 288, 288, 320])
-  MWT30: W95 250.4  r = 1.47 [1.44, 1.51]  -> REMOVES
-  MWT60: W95 299.7  r = 0.44 [0.39, 0.46]  -> PARTIAL
-  FWXT30: W95 254.9  r = 1.37 [1.36, 1.40]  -> REMOVES
-  FWXT60: W95 260.3  r = 1.26 [1.24, 1.29]  -> REMOVES
+  MW: W95 289.6  r = 0.65 [0.61, 0.69] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 315.7  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 280.7  r = 0.84 [0.79, 0.86] (dropped resamples 0.0%)  -> UNSCOREABLE (deciding cells [272, 288, 288, 320])
+  MWT30: W95 250.4  r = 1.47 [1.44, 1.51] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 299.7  r = 0.44 [0.39, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 254.9  r = 1.37 [1.36, 1.40] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.3  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
   D4 load-term form (FWX against FW): NOT DECIDED (FWX UNSCOREABLE)
   D5 FWX against MW: NOT DECIDED (FWX UNSCOREABLE)
   D6 temperature on the FWX machine (positive control): NOT DECIDED (FWX UNSCOREABLE)
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
-### 9 FW PARTIAL, FWX REMOVES: LOAD-TERM FORM (rest)
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> PARTIAL
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 299.5  r = 0.45 [0.40, 0.47]  -> PARTIAL
-  FWX: W95 280.4  r = 0.84 [0.82, 0.86]  -> REMOVES
-  MWT30: W95 249.2  r = 1.49 [1.47, 1.53]  -> REMOVES
-  MWT60: W95 300.4  r = 0.43 [0.37, 0.46]  -> PARTIAL
-  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39]  -> REMOVES
-  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29]  -> REMOVES
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
+### 9 FW PARTIAL, FWX REMOVES: LOAD-TERM FORM (beyond the inputs)
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 299.5  r = 0.45 [0.40, 0.47] (dropped resamples 0.0%)  -> PARTIAL
+  FWX: W95 280.4  r = 0.84 [0.82, 0.86] (dropped resamples 0.0%)  -> REMOVES
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement partly removes the spill queue
-  D4 load-term form (FWX against FW): LOAD-TERM FORM (rest): honest inputs remove part, the excess form the rest (a reading, not a fix candidate)
+  D4 load-term form (FWX against FW): LOAD-TERM FORM (beyond the inputs): honest inputs remove part, the excess form the rest; W95(FWX) - W95(FW) = -19.1 [-20.0, -18.1] (a reading, not a fix candidate)
   D5 FWX against MW: W95(FWX) - W95(MW) = -9.2 [-10.8, -7.4]: FWX needs less store than MW
   D6 temperature on the FWX machine (positive control): moot at T 0.15: FWX already removes it; T arms reported
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
 ### 10 FW PARTIAL, FWX LEAVES: OUTSIDE THE REGISTERED SET
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> PARTIAL
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 299.5  r = 0.45 [0.40, 0.47]  -> PARTIAL
-  FWX: W95 317.7  r = 0.07 [0.00, 0.10]  -> LEAVES
-  MWT30: W95 249.2  r = 1.49 [1.47, 1.53]  -> REMOVES
-  MWT60: W95 300.4  r = 0.43 [0.37, 0.46]  -> PARTIAL
-  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39]  -> REMOVES
-  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29]  -> REMOVES
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 299.5  r = 0.45 [0.40, 0.47] (dropped resamples 0.0%)  -> PARTIAL
+  FWX: W95 317.7  r = 0.07 [0.00, 0.10] (dropped resamples 0.0%)  -> LEAVES
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement partly removes the spill queue
   D4 load-term form (FWX against FW): OUTSIDE THE REGISTERED SET (FW PARTIAL, FWX LEAVES)
   D5 FWX against MW: W95(FWX) - W95(MW) = 28.1 [26.5, 30.2]: FWX needs more store than MW
-  D6 temperature on the FWX machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (FWXT30, FWXT60) removes what FWX (LEAVES) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the FWX machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: with honest inputs and the excess form, a hotter T (FWXT30, FWXT60) removes what FWX (LEAVES) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
 ### 11 FWX too noisy: NEEDS-MORE-power
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> PARTIAL
-  F: W95 318.6  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 315.8  r = 0.11 [0.04, 0.13]  -> LEAVES
-  FWX: W95 291.2  r = 0.62 [0.37, 1.50]  -> NEEDS-MORE-power
-  MWT30: W95 249.3  r = 1.49 [1.46, 1.53]  -> REMOVES
-  MWT60: W95 300.5  r = 0.43 [0.37, 0.46]  -> PARTIAL
-  FWXT30: W95 255.6  r = 1.36 [1.32, 1.39]  -> REMOVES
-  FWXT60: W95 260.3  r = 1.26 [1.24, 1.29]  -> REMOVES
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.6  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 315.8  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 291.2  r = 0.62 [0.37, 1.50] (dropped resamples 0.0%)  -> NEEDS-MORE-power
+  MWT30: W95 249.3  r = 1.49 [1.46, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.5  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.6  r = 1.36 [1.32, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.3  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
   D4 load-term form (FWX against FW): NOT DECIDED (FWX NEEDS-MORE-power)
   D5 FWX against MW: NOT DECIDED (FWX NEEDS-MORE-power)
   D6 temperature on the FWX machine (positive control): NOT DECIDED (FWX NEEDS-MORE-power)
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
 ### 12 FWX off the grid: NEEDS-MORE-grid
-  MW: W95 289.6  r = 0.65 [0.61, 0.68]  -> PARTIAL
-  F: W95 318.5  r = 0.05 [-0.01, 0.07]  -> LEAVES
-  FW: W95 315.7  r = 0.11 [0.04, 0.13]  -> LEAVES
-  FWX: W95 -inf  r = inf [nan, nan]  -> NEEDS-MORE-grid (W95 -inf)
-  MWT30: W95 249.2  r = 1.49 [1.47, 1.53]  -> REMOVES
-  MWT60: W95 300.4  r = 0.43 [0.37, 0.46]  -> PARTIAL
-  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39]  -> REMOVES
-  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29]  -> REMOVES
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 315.7  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 -inf  r = inf [nan, nan] (dropped resamples 100.0%)  -> NEEDS-MORE-grid (W95 -inf)
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
   D1 count fix alone (F): the count fix alone leaves the spill queue
   D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
   D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
   D4 load-term form (FWX against FW): NOT DECIDED (FWX NEEDS-MORE-grid)
   D5 FWX against MW: NOT DECIDED (FWX NEEDS-MORE-grid)
   D6 temperature on the FWX machine (positive control): NOT DECIDED (FWX NEEDS-MORE-grid)
-  D6 temperature on the MW machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: a hotter T (MWT30) removes what MW (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
+### 13 FW PARTIAL, FWX PARTIAL and lower: LOAD-TERM FORM (beyond the inputs)
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 304.0  r = 0.35 [0.30, 0.37] (dropped resamples 0.0%)  -> PARTIAL
+  FWX: W95 293.0  r = 0.58 [0.55, 0.60] (dropped resamples 0.0%)  -> PARTIAL
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
+  D1 count fix alone (F): the count fix alone leaves the spill queue
+  D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
+  D3 both inputs honest (FW): with both inputs honest, placement partly removes the spill queue
+  D4 load-term form (FWX against FW): LOAD-TERM FORM (beyond the inputs): honest inputs remove part, the excess form more; W95(FWX) - W95(FW) = -11.0 [-12.2, -9.8] (a reading, not a fix candidate)
+  D5 FWX against MW: W95(FWX) - W95(MW) = 3.4 [1.5, 5.3]: FWX needs more store than MW
+  D6 temperature on the FWX machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: with honest inputs and the excess form, a hotter T (FWXT30, FWXT60) removes what FWX (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
+### 14 FW PARTIAL, FWX PARTIAL, not separated: FORM NOT SHOWN
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 297.6  r = 0.48 [0.45, 0.50] (dropped resamples 0.0%)  -> PARTIAL
+  FWX: W95 297.9  r = 0.48 [0.44, 0.49] (dropped resamples 0.0%)  -> PARTIAL
+  MWT30: W95 249.2  r = 1.49 [1.47, 1.53] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 300.4  r = 0.43 [0.37, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.5  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 260.2  r = 1.26 [1.24, 1.29] (dropped resamples 0.0%)  -> REMOVES
+  D1 count fix alone (F): the count fix alone leaves the spill queue
+  D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
+  D3 both inputs honest (FW): with both inputs honest, placement partly removes the spill queue
+  D4 load-term form (FWX against FW): FORM NOT SHOWN beyond the inputs: W95(FWX) - W95(FW) = 0.2 [-0.7, 1.0] is not below 0
+  D5 FWX against MW: W95(FWX) - W95(MW) = 8.3 [6.6, 10.1]: FWX needs more store than MW
+  D6 temperature on the FWX machine (positive control): LAW BEYOND THE LOAD TERM, positive control met: with honest inputs and the excess form, a hotter T (FWXT30, FWXT60) removes what FWX (PARTIAL) does not; T (against the propagation price) holds the rest. Hotter is against K06's colder derivation: an owner ruling, not a fix
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
+### 15 an FWX static cell empty: FWX UNSCOREABLE (W95 undefined)
+  MW: W95 289.6  r = 0.65 [0.61, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  F: W95 318.5  r = 0.05 [-0.01, 0.07] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 315.7  r = 0.11 [0.04, 0.13] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 nan  r = nan [nan, nan] (dropped resamples 100.0%)  -> UNSCOREABLE (a static cell is empty or void (W95 undefined))
+  MWT30: W95 250.3  r = 1.47 [1.44, 1.50] (dropped resamples 0.0%)  -> REMOVES
+  MWT60: W95 299.8  r = 0.44 [0.40, 0.46] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT30: W95 255.4  r = 1.36 [1.33, 1.39] (dropped resamples 0.0%)  -> REMOVES
+  FWXT60: W95 259.4  r = 1.28 [1.25, 1.30] (dropped resamples 0.0%)  -> REMOVES
+  D1 count fix alone (F): the count fix alone leaves the spill queue
+  D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
+  D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
+  D4 load-term form (FWX against FW): NOT DECIDED (FWX UNSCOREABLE)
+  D5 FWX against MW: NOT DECIDED (FWX UNSCOREABLE)
+  D6 temperature on the FWX machine (positive control): NOT DECIDED (FWX UNSCOREABLE)
+  D6 temperature on the MW machine: T ON THE WINDOW-ONLY MACHINE: with the honest window and main's count, a hotter T (MWT30) removes what MW (PARTIAL) does not. It says nothing about the load term's form (MW does not test it); against K06's direction: an owner ruling, not a fix
+CONSISTENCY ok
