@@ -314,6 +314,7 @@ pub fn child() {
     println!("{}", raptorpath::test_seams::bound_summary());
     println!("{}", raptorpath::test_seams::fullstore_summary());
     println!("{}", raptorpath::test_seams::place_window_summary());
+    println!("{}", raptorpath::test_seams::place_excess_summary());
     let w = raptorpath::sim::witness();
     println!("[SIMW] rand_fills={} token_aead={}{wallchk}", w.rand_fills, w.token_aead);
     println!(

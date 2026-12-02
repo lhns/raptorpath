@@ -1,0 +1,4 @@
+F: 3/70 completed rows hold a source stall >= 2 s: W288/s107:7.0s@17.2 W320/s107:9.7s@62.8 Wdyn/s101:2.5s@39.0
+FW: 3/71 completed rows hold a source stall >= 2 s: Wdyn/s102:2.0s@12.2 Wdyn/s104:3.0s@15.0 Wdyn/s108:2.5s@11.5
+M: 17/71 completed rows hold a source stall >= 2 s: W192/s101:8.8s@5.2 W2048/s101:7.5s@6.5 W224/s101:8.8s@5.2 W256/s101:5.4s@5.8 W256/s107:8.4s@14.8 W288/s101:9.0s@2.8 W320/s101:6.2s@6.8 W384/s102:8.3s@43.5 W384/s103:8.3s@23.5 Wdyn/s101:7.5s@6.5 Wdyn/s102:3.8s@31.0 Wdyn/s103:3.0s@28.0 Wdyn/s104:2.0s@14.8 Wdyn/s105:2.6s@42.2 Wdyn/s106:2.2s@46.8 Wdyn/s107:3.0s@25.0 Wdyn/s108:16.4s@45.8
+MW: 0/72 completed rows hold a source stall >= 2 s: 
