@@ -1,0 +1,15 @@
+c2-100@def-B-s42-r1-a1             plc=0.0300 T_all=0.0251 (101/4016) T_data=0.0308 (71/2302) nondata share 0.427 lost 30/1714=0.0175  fed/T_all=1.193 fed/T_data=0.973  qlp=100/3986 full=0
+c2-100@def-B-s42-r2-a1             plc=0.0287 T_all=0.0251 (102/4060) T_data=0.0291 (67/2302) nondata share 0.433 lost 35/1758=0.0199  fed/T_all=1.142 fed/T_data=0.986  qlp=100/4031 full=0
+c2-100@def-B-s42-r3-a1             plc=0.0317 T_all=0.0249 (101/4055) T_data=0.0325 (75/2308) nondata share 0.431 lost 26/1747=0.0149  fed/T_all=1.273 fed/T_data=0.976  qlp=100/4027 full=0
+c2-100@def-B-s7-r1-a1              plc=0.0362 T_all=0.0256 (103/4031) T_data=0.0364 (84/2307) nondata share 0.428 lost 19/1724=0.0110  fed/T_all=1.417 fed/T_data=0.994  qlp=101/3994 full=0
+c2-100@def-B-s7-r2-a1              plc=0.0382 T_all=0.0258 (103/3994) T_data=0.0388 (90/2318) nondata share 0.420 lost 13/1676=0.0078  fed/T_all=1.481 fed/T_data=0.984  qlp=100/3963 full=0
+c2-100@def-B-s7-r3-a1              plc=0.0305 T_all=0.0254 (103/4054) T_data=0.0313 (72/2299) nondata share 0.433 lost 31/1755=0.0177  fed/T_all=1.200 fed/T_data=0.974  qlp=101/4030 full=0
+c2-100@def-G-s42-r1-a1             plc=0.0359 T_all=0.0256 (103/4031) T_data=0.0362 (84/2320) nondata share 0.424 lost 19/1711=0.0111  fed/T_all=1.405 fed/T_data=0.992  qlp=102/4004 full=0
+c2-100@def-G-s42-r2-a1             plc=0.0275 T_all=0.0250 (101/4043) T_data=0.0279 (64/2295) nondata share 0.432 lost 37/1748=0.0212  fed/T_all=1.101 fed/T_data=0.986  qlp=100/4012 full=0
+c2-100@def-G-s42-r3-a1             plc=0.0284 T_all=0.0251 (101/4029) T_data=0.0288 (66/2293) nondata share 0.431 lost 35/1736=0.0202  fed/T_all=1.133 fed/T_data=0.987  qlp=99/3993 full=0
+c2-100@def-G-s7-r1-a1              plc=0.0316 T_all=0.0258 (104/4024) T_data=0.0323 (74/2290) nondata share 0.431 lost 30/1734=0.0173  fed/T_all=1.223 fed/T_data=0.978  qlp=102/3987 full=0
+c2-100@def-G-s7-r2-a1              plc=0.0339 T_all=0.0256 (103/4022) T_data=0.0343 (79/2306) nondata share 0.427 lost 24/1716=0.0140  fed/T_all=1.324 fed/T_data=0.990  qlp=101/3993 full=0
+c2-100@def-G-s7-r3-a1              plc=0.0373 T_all=0.0257 (104/4048) T_data=0.0376 (87/2316) nondata share 0.428 lost 17/1732=0.0098  fed/T_all=1.452 fed/T_data=0.993  qlp=102/4017 full=0
+POOL fed/T_all: min/med/max 1.101/1.248/1.481
+POOL fed/T_data: min/med/max 0.973/0.986/0.994
+POOL data loss 913/27656=0.0330; non-data loss 316/20751=0.0152
