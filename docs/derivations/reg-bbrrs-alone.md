@@ -302,7 +302,7 @@ A FAIL must not start an open-ended tuning loop.
   - Examples: `gate=on` on any row, a wrong controller echo, a wrong sha.
   - A STOP withholds PASS and MET and never masks a FAIL or NOT MET.
 - A seat sha different from 69a's: ABORT-SEAT before any row.
-- A non-empty `git diff 0522c480 <main at launch> -- raptorpath/ raptorpath-math/ gf256/ Cargo.toml Cargo.lock`: no launch.
+- A non-empty `git diff 0522c480 <main at launch> -- raptorpath/src raptorpath-math/ gf256/ Cargo.lock`, or a change to the `[package]`, `[dependencies]`, `[features]` or `[profile]` sections of either `Cargo.toml`: no launch. (Amended 2026-12-02 before any row: main has since gained test-only files, `raptorpath/tests/sim_truth.rs` and its `[[test]]` stanza, which do not enter the release binary.)
 - A stage runs its whole table whatever the stops, and its test or report is printed. The ledger records the stop count and rows.
 
 ## 11. What each outcome triggers
@@ -327,3 +327,10 @@ The roadmap moves with each result in the same push: `cc-vm-bbrrs-alone-guard`, 
 5. The freeze check (§2) on the host before each launch.
 
 69b's ledger is complete (`docs/l1-raw/hoff69/69b`). Stage K's prediction is fixed above. The bench has run.
+
+## 13. Rehearsal (2026-12-02, before any scored row)
+
+- **Run:** 08:35:50Z to 08:58:56Z on the VM, harness `harness69c` `b93c019e` (two reviews), run dir `~/n69cr/ld/run`. It built nothing: the plan-69 binaries installed by sha and matched 69a's `BINSHA.txt`: BASE `dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a` (commit `3906ac6f`), CAND `cae42aff33f376d247946e389d2a4fbd6d1ea25d9867b571bd0d8e29cb6e42ef` (commit `0522c480`).
+- **Result:** `LD-ALL-REHEARSAL-DONE`, SMOKE-PASS and REHEARSAL-PASS on g3, d and c. D's diagnostics-off rows showed the controller echo, `[GATES]` with `RWM_DIAG`, `RWM_RDIAG` and `RWM_RTOBS` all 0 on both ends, no `[DIAG]` and no `[HOFF]` line, and both CPU fields. C's smoke read R2b, the span, and on R4 `qrn` and the last `qmin_us` per leg, on c1s only (c1d's two-leg parse is not smoked).
+- **Freeze check:** `git diff 0522c480 main -- raptorpath/ …` is non-empty only through the test-only `sim_truth.rs` and its `[[test]]` stanza; amended in §10 to the paths that feed the release binary.
+- **Known limits from the second harness review, stated before any row:** a cut G3 mid-table reads NO VERDICT rather than TRUNCATED (both non-PASS); the Z replacement run lies outside §7's arithmetic (worst case leaves D short of its threshold); a cut or unstarted G3 or D blocks 69c2 by §3's order rule; 69c2's start margin is thin (launch it with the full +3.5 h and `LD_PRIOR_TOOLS`); the stop and truncation markers travel with the run directory; `TRIGGER69D` carries no cut or STOP qualifier; the ladder can read PROMOTE-ELIGIBLE while the C witness is UNREAD (it reads R2b and tails only, as §4 says).
