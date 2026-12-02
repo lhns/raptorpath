@@ -1,0 +1,57 @@
+-- epochfill ../r69r/a
+epochfill: refusing ../r69r/a: arms ['B', 'G', 'Z']: plan 69b's stage K holds B, G, R4 (stage A holds Z, not R4)
+rc=1
+-- evict ../r69r/a
+rc=0
+-- epochfill ../r69r/rt
+epochfill: refusing ../r69r/rt: arms ['B', 'G', 'Z']: plan 69b's stage K holds B, G, R4 (stage A holds Z, not R4)
+rc=1
+-- evict ../r69r/rt
+evict: refusing ../r69r/rt: c2-100@B s42 r1: driver header RWM-C perf pipeline=window mode=single hint=realtime A=c2 B=c2 ooo=0 extra='' T=; stage A is auto 600 MB
+rc=1
+-- epochfill ../r69r/l
+epochfill: refusing ../r69r/l: arms ['B', 'G']: plan 69b's stage K holds B, G, R4 (stage A holds Z, not R4)
+rc=1
+-- evict ../r69r/l
+evict: refusing ../r69r/l: arms ['B', 'G'] / cells ['c2-100']: not plan 69b's stage K (B G R4) or A (B G Z)
+rc=1
+-- epochfill ../r69r/p
+epochfill: refusing ../r69r/p: arms ['B', 'G']: plan 69b's stage K holds B, G, R4 (stage A holds Z, not R4)
+rc=1
+-- evict ../r69r/p
+evict: refusing ../r69r/p: arms ['B', 'G'] / cells ['c2-100']: not plan 69b's stage K (B G R4) or A (B G Z)
+rc=1
+-- epochfill ../post69b-data/vmb1/r1
+epochfill: refusing ../post69b-data/vmb1/r1: arms ['B0', 'S1', 'S2'] fit no known stage scheme (69, 68, 68r)
+rc=1
+-- evict ../post69b-data/vmb1/r1
+evict: refusing ../post69b-data/vmb1/r1: c2-100@B0 s42 r1: driver header RWM-C perf pipeline=window mode=single hint=realtime A=c2 B=c2 ooo=0 extra='' T=; stage A is auto 600 MB
+rc=1
+-- epochfill ../post69b-data/vmb1/sa
+epochfill: refusing ../post69b-data/vmb1/sa: arms ['B0', 'S1', 'S2'] fit no known stage scheme (69, 68, 68r)
+rc=1
+-- evict ../post69b-data/vmb1/sa
+rc=0
+-- epochfill <repo>/docs/l1-raw/hoff68r/rep68r
+epochfill: refusing <repo>/docs/l1-raw/hoff68r/rep68r: no stage-K R4 row (scheme 68r: arms ['BLR', 'BPC', 'GA2', 'GK2', 'GK8', 'GLR', 'GPC', 'QA2', 'QK2', 'QK8', 'RLR', 'RPC'])
+rc=1
+-- evict <repo>/docs/l1-raw/hoff68r/rep68r
+rc=0
+-- epochfill <repo>/docs/l1-raw/hoff68v/post
+epochfill: refusing <repo>/docs/l1-raw/hoff68v/post: no diag-ld/ (or diag-smoke/) folder: not a stage directory
+rc=1
+-- evict <repo>/docs/l1-raw/hoff68v/post
+evict: refusing <repo>/docs/l1-raw/hoff68v/post: no diag-ld/ (or diag-smoke/) folder: not a stage directory
+rc=1
+-- epochfill <repo>/docs/l1-raw/hoff68
+epochfill: refusing <repo>/docs/l1-raw/hoff68: no diag-ld/ (or diag-smoke/) folder: not a stage directory
+rc=1
+-- evict <repo>/docs/l1-raw/hoff68
+evict: refusing <repo>/docs/l1-raw/hoff68: no diag-ld/ (or diag-smoke/) folder: not a stage directory
+rc=1
+-- epochfill ../r69a/run-copy/g1
+epochfill: refusing ../r69a/run-copy/g1: arms ['BASE', 'CAND'] fit no known stage scheme (69, 68, 68r)
+rc=1
+-- evict ../r69a/run-copy/g1
+evict: refusing ../r69a/run-copy/g1: arms ['BASE', 'CAND'] fit no known stage scheme (69, 68, 68r, 67)
+rc=1

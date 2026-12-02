@@ -1,0 +1,58 @@
+S69 REPORT stage=k plan=69bk rows=36/36 (69b: reported only, no label)
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+CELL69 c2-100 live rows B=6 G=6 R4=6
+READ69 k c2-100 cpu_cli/GB arm=B n=6 med=34.742 range=34.050..36.850
+READ69 k c2-100 cpu_cli/GB arm=G n=6 med=36.800 range=36.317..37.767
+READ69 k c2-100 cpu_cli/GB arm=R4 n=6 med=34.508 range=33.600..35.517
+RATIO69 k c2-100 cpu_cli/GB G/R4 = 1.066
+RATIO69 k c2-100 cpu_cli/GB R4/B = 0.993
+RATIO69 k c2-100 cpu_cli/GB G/B = 1.059
+READ69 k c2-100 cpu_srv/GB arm=B n=6 med=40.025 range=38.333..42.983
+READ69 k c2-100 cpu_srv/GB arm=G n=6 med=42.167 range=40.417..43.017
+READ69 k c2-100 cpu_srv/GB arm=R4 n=6 med=39.867 range=38.633..40.883
+RATIO69 k c2-100 cpu_srv/GB G/R4 = 1.058
+RATIO69 k c2-100 cpu_srv/GB R4/B = 0.996
+RATIO69 k c2-100 cpu_srv/GB G/B = 1.054
+READ69 k c2-100 goodput_mbit arm=B n=6 med=89.961 range=89.797..90.230
+READ69 k c2-100 goodput_mbit arm=G n=6 med=89.725 range=89.686..89.837
+READ69 k c2-100 goodput_mbit arm=R4 n=6 med=89.790 range=89.334..90.003
+RATIO69 k c2-100 goodput_mbit G/R4 = 0.999
+RATIO69 k c2-100 goodput_mbit R4/B = 0.998
+RATIO69 k c2-100 goodput_mbit G/B = 0.997
+READ69 k c2-100 inorder_delay_ms arm=B n=6 med=339.913 range=327.435..345.547
+READ69 k c2-100 inorder_delay_ms arm=G n=6 med=46.609 range=41.350..49.087
+READ69 k c2-100 inorder_delay_ms arm=R4 n=6 med=345.524 range=340.344..353.936
+RATIO69 k c2-100 inorder_delay_ms G/R4 = 0.135
+RATIO69 k c2-100 inorder_delay_ms R4/B = 1.017
+RATIO69 k c2-100 inorder_delay_ms G/B = 0.137
+TOL69 k c2-100 cpu_cli/GB G/R4 diff=1.066 tol=1.04..1.1 inside
+TOL69 k c2-100 cpu_cli/GB R4/B diff=-0.007 tol=0.030 inside
+CELL69 c8-100 live rows B=6 G=6 R4=6
+READ69 k c8-100 cpu_cli/GB arm=B n=6 med=38.275 range=37.067..41.183
+READ69 k c8-100 cpu_cli/GB arm=G n=6 med=42.533 range=41.650..42.817
+READ69 k c8-100 cpu_cli/GB arm=R4 n=6 med=39.675 range=39.600..44.000
+RATIO69 k c8-100 cpu_cli/GB G/R4 = 1.072
+RATIO69 k c8-100 cpu_cli/GB R4/B = 1.037
+RATIO69 k c8-100 cpu_cli/GB G/B = 1.111
+READ69 k c8-100 cpu_srv/GB arm=B n=6 med=53.583 range=50.217..55.600
+READ69 k c8-100 cpu_srv/GB arm=G n=6 med=45.700 range=44.133..47.383
+READ69 k c8-100 cpu_srv/GB arm=R4 n=6 med=53.733 range=52.867..59.400
+RATIO69 k c8-100 cpu_srv/GB G/R4 = 0.850
+RATIO69 k c8-100 cpu_srv/GB R4/B = 1.003
+RATIO69 k c8-100 cpu_srv/GB G/B = 0.853
+READ69 k c8-100 goodput_mbit arm=B n=6 med=96.929 range=95.412..98.618
+READ69 k c8-100 goodput_mbit arm=G n=6 med=107.695 range=107.460..107.928
+READ69 k c8-100 goodput_mbit arm=R4 n=6 med=95.710 range=94.355..97.695
+RATIO69 k c8-100 goodput_mbit G/R4 = 1.125
+RATIO69 k c8-100 goodput_mbit R4/B = 0.987
+RATIO69 k c8-100 goodput_mbit G/B = 1.111
+READ69 k c8-100 inorder_delay_ms arm=B n=6 med=4790.022 range=4175.327..5188.848
+READ69 k c8-100 inorder_delay_ms arm=G n=6 med=131.587 range=115.781..144.793
+READ69 k c8-100 inorder_delay_ms arm=R4 n=6 med=6426.195 range=6104.357..6718.588
+RATIO69 k c8-100 inorder_delay_ms G/R4 = 0.020
+RATIO69 k c8-100 inorder_delay_ms R4/B = 1.342
+RATIO69 k c8-100 inorder_delay_ms G/B = 0.027
+TOL69 k c8-100 cpu_cli/GB G/R4 diff=1.072 tol=1.04..1.1 inside
+TOL69 k c8-100 cpu_cli/GB R4/B diff=0.037 tol=0.030 outside
+REPORT69 REPORTED-ONLY stage=k rows=36

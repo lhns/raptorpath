@@ -1,0 +1,66 @@
+rows parsed: 96; attempts>1: 0
+PROBLEMS: 0
+io full_avg10 max over rows: 0.36  rows with io>0: 27
+witness summary (test arm): hoff lines cli min/max 14 217 ; BASE hoff lines max 0 ; GATES RWM_HOFF_GATE echo on CAND cli: ['1'] BASE cli: ['None']
+  G c1s-400: hand_bind row-mean min 0.0000 med 0.0001; fs_over sum 0; hoff lines/row 14-16
+  G c1d-400: hand_bind row-mean min 0.0000 med 0.0000; fs_over sum 0; hoff lines/row 15-18
+  G c2-100: hand_bind row-mean min 0.6367 med 0.6467; fs_over sum 0; hoff lines/row 213-217
+  G c8-100: hand_bind row-mean min 0.7700 med 0.7778; fs_over sum 0; hoff lines/row 177-178
+
+MEDIANS (raw recompute): cell clause BASE CAND ratio  x(worse-signed)
+  c1s-400  goodput              BASE=  782.7605 CAND=  841.7405 ratio= 1.0753  x=  -7.53 %
+  c1s-400  cpu_cli/GB           BASE=   15.8625 CAND=   16.4000 ratio= 1.0339  x=  +3.39 %
+  c1s-400  cpu_srv/GB           BASE=   18.9000 CAND=   18.6375 ratio= 0.9861  x=  -1.39 %
+  c1s-400  lag_E_cli            BASE= 1436.5000 CAND= 1447.0000 ratio= 1.0073  x=  +0.73 %
+  c1s-400  lag_E_srv            BASE= 1070.5000 CAND=  915.0000 ratio= 0.8547  x= -14.53 %
+  c1d-400  goodput              BASE=  774.6565 CAND=  783.2800 ratio= 1.0111  x=  -1.11 %
+  c1d-400  cpu_cli/GB           BASE=   22.4125 CAND=   23.2000 ratio= 1.0351  x=  +3.51 %
+  c1d-400  cpu_srv/GB           BASE=   24.5000 CAND=   24.6375 ratio= 1.0056  x=  +0.56 %
+  c1d-400  lag_E_cli            BASE= 1571.0000 CAND= 1793.5000 ratio= 1.1416  x= +14.16 %
+  c1d-400  lag_E_srv            BASE= 1294.5000 CAND= 1258.0000 ratio= 0.9718  x=  -2.82 %
+  c2-100   goodput              BASE=   90.1390 CAND=   89.6725 ratio= 0.9948  x=  +0.52 %
+  c2-100   cpu_cli/GB           BASE=   33.2917 CAND=   35.9917 ratio= 1.0811  x=  +8.11 %
+  c2-100   cpu_srv/GB           BASE=   37.4250 CAND=   40.1333 ratio= 1.0724  x=  +7.24 %
+  c2-100   lag_E_cli            BASE= 1554.0000 CAND= 1654.0000 ratio= 1.0644  x=  +6.44 %
+  c2-100   lag_E_srv            BASE= 1208.5000 CAND= 1398.0000 ratio= 1.1568  x= +15.68 %
+  c2-100   inorder_delay_mean   BASE=    0.3389 CAND=    0.0432 ratio= 0.1274  x= -87.26 %
+  c8-100   goodput              BASE=   99.7460 CAND=  107.8115 ratio= 1.0809  x=  -8.09 %
+  c8-100   cpu_cli/GB           BASE=   37.4167 CAND=   40.6833 ratio= 1.0873  x=  +8.73 %
+  c8-100   cpu_srv/GB           BASE=   51.1000 CAND=   42.9750 ratio= 0.8410  x= -15.90 %
+  c8-100   lag_E_cli            BASE= 1707.5000 CAND= 1522.5000 ratio= 0.8917  x= -10.83 %
+  c8-100   lag_E_srv            BASE= 1286.5000 CAND= 1209.0000 ratio= 0.9398  x=  -6.02 %
+  c8-100   inorder_delay_mean   BASE=    4.4099 CAND=    0.1183 ratio= 0.0268  x= -97.32 %
+
+RANK-MINP seed 4141 N=10000: p=0.0009  min-p(true)=0.00010 at ('c1s-400', 'cpu_cli/GB')
+   c1s-400  goodput              S=  54.0 p=0.9982
+   c1s-400  cpu_cli/GB           S= 114.0 p=0.0001
+   c1s-400  cpu_srv/GB           S=  69.5 p=0.8262
+   c1s-400  lag_E_cli            S=  76.0 p=0.6137
+   c1s-400  lag_E_srv            S=  66.0 p=0.9223
+   c1d-400  goodput              S=  68.0 p=0.8830
+   c1d-400  cpu_cli/GB           S=  92.0 p=0.0601
+   c1d-400  cpu_srv/GB           S=  83.0 p=0.2994
+   c1d-400  lag_E_cli            S=  77.0 p=0.5674
+   c1d-400  lag_E_srv            S=  83.0 p=0.3124
+   c2-100   goodput              S= 114.0 p=0.0001
+   c2-100   cpu_cli/GB           S= 112.0 p=0.0001
+   c2-100   cpu_srv/GB           S= 112.0 p=0.0001
+   c2-100   lag_E_cli            S=  81.0 p=0.3883
+   c2-100   lag_E_srv            S=  80.0 p=0.4375
+   c2-100   inorder_delay_mean   S=  42.0 p=1.0000
+   c8-100   goodput              S=  42.0 p=1.0000
+   c8-100   cpu_cli/GB           S= 114.0 p=0.0001
+   c8-100   cpu_srv/GB           S=  48.0 p=1.0000
+   c8-100   lag_E_cli            S=  59.0 p=0.9858
+   c8-100   lag_E_srv            S=  80.0 p=0.4218
+   c8-100   inorder_delay_mean   S=  42.0 p=1.0000
+   seed 1: p=0.0013 min-p(true)=0.00010
+   seed 2: p=0.0016 min-p(true)=0.00010
+   seed 3: p=0.0013 min-p(true)=0.00010
+   seed 7: p=0.0015 min-p(true)=0.00010
+   seed 42: p=0.0013 min-p(true)=0.00010
+   seed 1234: p=0.0015 min-p(true)=0.00010
+   seed 99991: p=0.0013 min-p(true)=0.00010
+   seed 2026: p=0.0015 min-p(true)=0.00010
+   other-seed p range 0.0013-0.0016
+   seed 555 N=100000: p=0.00012 min-p(true)=0.000010

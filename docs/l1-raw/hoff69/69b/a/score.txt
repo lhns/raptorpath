@@ -1,0 +1,54 @@
+S69 REPORT stage=a plan=69ba rows=36/36 (69b: reported only, no label)
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+CELL69 c2-100 live rows B=6 G=6 Z=6
+READ69 a c2-100 coded_share arm=B n=6 med=0.163 range=0.159..0.166
+READ69 a c2-100 coded_share arm=G n=6 med=0.005 range=0.005..0.006
+READ69 a c2-100 coded_share arm=Z n=6 med=0.162 range=0.158..0.166
+RATIO69 a c2-100 coded_share G/B = 0.032
+RATIO69 a c2-100 coded_share Z/B = 0.993
+READ69 a c2-100 hand_bind arm=B n=0 med=- range=-..-
+READ69 a c2-100 hand_bind arm=G n=6 med=0.643 range=0.627..0.644
+READ69 a c2-100 hand_bind arm=Z n=6 med=0.871 range=0.663..0.993
+RATIO69 a c2-100 hand_bind G/B = -
+RATIO69 a c2-100 hand_bind Z/B = -
+READ69 a c2-100 goodput_mbit arm=B n=6 med=76.060 range=75.927..76.427
+READ69 a c2-100 goodput_mbit arm=G n=6 med=89.386 range=88.637..89.768
+READ69 a c2-100 goodput_mbit arm=Z n=6 med=76.185 range=75.774..76.401
+RATIO69 a c2-100 goodput_mbit G/B = 1.175
+RATIO69 a c2-100 goodput_mbit Z/B = 1.002
+READ69 a c2-100 inorder_delay_ms arm=B n=6 med=282.605 range=269.532..291.394
+READ69 a c2-100 inorder_delay_ms arm=G n=6 med=48.753 range=45.623..55.630
+READ69 a c2-100 inorder_delay_ms arm=Z n=6 med=284.910 range=267.373..299.589
+RATIO69 a c2-100 inorder_delay_ms G/B = 0.173
+RATIO69 a c2-100 inorder_delay_ms Z/B = 1.008
+TOL69 a c2-100 goodput_mbit Z/B diff=0.002 tol=0.015 inside
+TOL69 a c2-100 inorder_delay_ms Z/B diff=0.008 tol=0.250 inside
+TOL69 a c2-100 coded_share Z/B diff=0.001 tol=0.041 inside
+TOL69 a c2-100 coded_share G/B diff=0.032 tol=0.0..0.3 inside
+CELL69 c8-100 live rows B=6 G=6 Z=6
+READ69 a c8-100 coded_share arm=B n=6 med=0.224 range=0.213..0.243
+READ69 a c8-100 coded_share arm=G n=6 med=0.008 range=0.007..0.014
+READ69 a c8-100 coded_share arm=Z n=6 med=0.230 range=0.214..0.241
+RATIO69 a c8-100 coded_share G/B = 0.037
+RATIO69 a c8-100 coded_share Z/B = 1.024
+READ69 a c8-100 hand_bind arm=B n=0 med=- range=-..-
+READ69 a c8-100 hand_bind arm=G n=6 med=0.833 range=0.824..0.840
+READ69 a c8-100 hand_bind arm=Z n=6 med=0.975 range=0.953..1.000
+RATIO69 a c8-100 hand_bind G/B = -
+RATIO69 a c8-100 hand_bind Z/B = -
+READ69 a c8-100 goodput_mbit arm=B n=6 med=88.612 range=87.264..89.299
+READ69 a c8-100 goodput_mbit arm=G n=6 med=107.030 range=106.233..107.659
+READ69 a c8-100 goodput_mbit arm=Z n=6 med=87.624 range=86.939..88.236
+RATIO69 a c8-100 goodput_mbit G/B = 1.208
+RATIO69 a c8-100 goodput_mbit Z/B = 0.989
+READ69 a c8-100 inorder_delay_ms arm=B n=6 med=1559.969 range=1034.975..2638.993
+READ69 a c8-100 inorder_delay_ms arm=G n=6 med=123.794 range=114.192..141.239
+READ69 a c8-100 inorder_delay_ms arm=Z n=6 med=1374.187 range=1075.754..1651.749
+RATIO69 a c8-100 inorder_delay_ms G/B = 0.079
+RATIO69 a c8-100 inorder_delay_ms Z/B = 0.881
+TOL69 a c8-100 goodput_mbit Z/B diff=-0.011 tol=0.015 inside
+TOL69 a c8-100 inorder_delay_ms Z/B diff=-0.119 tol=0.250 inside
+TOL69 a c8-100 coded_share Z/B diff=0.005 tol=0.056 inside
+TOL69 a c8-100 coded_share G/B diff=0.037 tol=0.0..0.3 inside
+REPORT69 REPORTED-ONLY stage=a rows=36

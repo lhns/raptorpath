@@ -1,0 +1,69 @@
+SENTINEL-WRITABLE /dev/shm/ld69b/run/all.out (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/DONE-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/FAILED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/TRUNCATED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/REHEARSAL-R2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/REHEARSAL-G2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/all-era.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/TESTS.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/TESTS-OK (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/TESTS-FAIL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/SMOKE-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/REHEARSAL-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/ABORT-SMOKE (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/BINSHA.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/smoke.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/smoke-check.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/ld.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/score.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/parser-test.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/AMENDMENT69.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld69b/run/STOPPED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-PROOF-COMPLETE 2026-12-01T20:17:38Z user=VMUSER dir=/dev/shm/ld69b/run launch=2026-12-01T20:17:38Z
+LD-ALL start plan=69b load=0.01 0.34 0.36 1/387 2366516 2026-12-01T20:17:38Z
+LD-ALL precondition met procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.16 avg60=0.09 avg300=0.20 total=5835812988 2026-12-01T20:17:47Z
+LD-ALL plan 69b budget: 14391s to LD_HARD (at least 12600s required: the worst case of the registration) 2026-12-01T20:17:47Z
+LOCK-TAKEN /tmp/rwm-vm.lock (noclobber + flock fd 10)
+LOCK-TAKEN ~/rp.lock (noclobber + flock fd 11)
+LD-ALL locks held; cotenants cargo=0 rustc=0 load=0.01 0.33 0.35; io=full avg10=0.16 avg60=0.09 avg300=0.20 total=5835812988 2026-12-01T20:17:47Z
+LD-ALL parser test ok 2026-12-01T20:21:30Z
+LD-ALL plan 69b: the seats are built / installed by loopdiag_p69.sh (no shipped tree, no BASE tree here) 2026-12-01T20:21:30Z
+LD-ALL plan 69b seats: BASE CAND BASEP stages: k a rt l p 2026-12-01T20:21:30Z
+LD-ALL seat commits: BASE=prebuilt CAND=prebuilt BASEP=prebuilt  2026-12-01T20:21:30Z
+LD-ALL seat BASE: binary prebuilt from ~/n69r2/ld/run/bins69/BASE-raptorpath (no build) 2026-12-01T20:21:31Z
+LD-ALL seat BASE binary dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a equals its pin 2026-12-01T20:21:31Z
+LD-ALL seat BASE is the rehearsal's binary (sha equals the seat=BASE line of ~/n69r2/ld/run/BINSHA.txt) 2026-12-01T20:21:31Z
+LD-ALL seat BASE is 69a's binary (sha equals the seat=BASE line of 69a's BINSHA.txt) 2026-12-01T20:21:31Z
+LD-ALL seat CAND: binary prebuilt from ~/n69r2/ld/run/bins69/CAND-raptorpath (no build) 2026-12-01T20:21:31Z
+LD-ALL seat CAND binary cae42aff33f376d247946e389d2a4fbd6d1ea25d9867b571bd0d8e29cb6e42ef equals its pin 2026-12-01T20:21:31Z
+LD-ALL seat CAND is the rehearsal's binary (sha equals the seat=CAND line of ~/n69r2/ld/run/BINSHA.txt) 2026-12-01T20:21:31Z
+LD-ALL seat CAND is 69a's binary (sha equals the seat=CAND line of 69a's BINSHA.txt) 2026-12-01T20:21:31Z
+LD-ALL seat BASEP: binary prebuilt from ~/n69r2/ld/run/bins69/BASEP-raptorpath (no build) 2026-12-01T20:21:31Z
+LD-ALL seat BASEP binary 3d4d1455ae0e2e251c08580a124d8d6dac50c55ff8f160f217fa6d20d8a98ad9 equals its pin 2026-12-01T20:21:31Z
+LD-ALL seat BASEP is the rehearsal's binary (sha equals the seat=BASEP line of ~/n69r2/ld/run/BINSHA.txt) 2026-12-01T20:21:31Z
+LD-ALL seats installed wall=0s 2026-12-01T20:21:31Z
+LD-ALL seat identity strings hold for BASE CAND BASEP 2026-12-01T20:21:31Z
+LD-ALL test parsers rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-01T20:32:16Z
+LD-ALL test bashtests rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-01T20:32:22Z
+LD-ALL suites done tfail=0 2026-12-01T20:32:22Z
+LD-ALL tools tests ok 2026-12-01T20:32:22Z
+LD-ALL stage k battery rc=0 wall=1964s 2026-12-01T21:05:07Z
+CHECK69bk done=True slots=36/36 rows=36 extra=0
+LD-ALL stage k end ok=1 fault=0 STOPS69 count=0 rows=none;REPORT69 REPORTED-ONLY stage=k rows=36; 2026-12-01T21:05:07Z
+LD-ALL stage a battery rc=0 wall=2138s 2026-12-01T21:40:45Z
+CHECK69ba done=True slots=36/36 rows=36 extra=0
+LD-ALL stage a end ok=1 fault=0 STOPS69 count=0 rows=none;REPORT69 REPORTED-ONLY stage=a rows=36; 2026-12-01T21:40:46Z
+LD-ALL stage rt battery rc=0 wall=535s 2026-12-01T21:49:41Z
+CHECK69brt done=True slots=36/36 rows=36 extra=0
+LD-ALL stage rt end ok=1 fault=0 STOPS69 count=0 rows=none;REPORT69 REPORTED-ONLY stage=rt rows=36; 2026-12-01T21:49:41Z
+LD-ALL stage l battery rc=0 wall=760s 2026-12-01T22:02:21Z
+CHECK69bl done=True slots=12/12 rows=12 extra=0
+LD-ALL stage l end ok=1 fault=0 STOPS69 count=0 rows=none;REPORT69 REPORTED-ONLY stage=l rows=12; 2026-12-01T22:02:21Z
+LD-ALL stage p battery rc=0 wall=766s 2026-12-01T22:15:07Z
+CHECK69bp done=True slots=12/12 rows=12 extra=0
+LD-ALL stage p end ok=1 fault=0 STOPS69 count=0 rows=none;REPORT69 REPORTED-ONLY stage=p rows=12; 2026-12-01T22:15:08Z
+LD-ALL end plan 69b stages=k a rt l p not-ok=none cut-at-LD_HARD=none raptorpath=0 netns=0 2026-12-01T22:15:08Z
+PERSISTED /dev/shm/ld69b/run -> ~/n69b/ld/run 2026-12-01T22:15:09Z
+LD-ALL-DONE
+LOCK-RELEASED /tmp/rwm-vm.lock
+LOCK-RELEASED ~/rp.lock

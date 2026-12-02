@@ -1,0 +1,70 @@
+stage a: rows 36; attempts>1 0; order of arms (first 12): B G Z G Z B G Z B Z B G
+arm envs: {'B': [''], 'G': ['RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1'], 'Z': ['']}
+PROBLEMS: 22
+   ('MISMATCH-cod_src', 'c8-100', 'B', '42', 1, 0.27031677451379754, 0.27029228909708913)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '42', 1, 0.2127947768124678, 0.21277960310159022)
+   ('MISMATCH-cod_src', 'c8-100', 'Z', '7', 1, 0.2982072778175865, 0.2981984040535354)
+   ('MISMATCH-coded_share', 'c8-100', 'Z', '7', 1, 0.22970698355574015, 0.2297017182600374)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '7', 1, 0.28728355861039545, 0.28727685504432177)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '7', 1, 0.22317037818809246, 0.2231663328044771)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '42', 2, 0.2732695914929787, 0.27326069107310136)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '42', 2, 0.21462037051599975, 0.21461488051028876)
+   ('MISMATCH-cod_src', 'c8-100', 'Z', '42', 2, 0.2953558859122248, 0.2953070355608353)
+   ('MISMATCH-coded_share', 'c8-100', 'Z', '42', 2, 0.22801138214169395, 0.2279822678744077)
+   ('MISMATCH-cod_src', 'c8-100', 'Z', '7', 2, 0.31678998443935114, 0.31668137022374526)
+   ('MISMATCH-coded_share', 'c8-100', 'Z', '7', 2, 0.24057745592151555, 0.24051481048139325)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '7', 2, 0.29076303619837346, 0.2907608214178139)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '7', 2, 0.22526445834298509, 0.22526312899583728)
+   ('MISMATCH-cod_src', 'c8-100', 'Z', '42', 3, 0.2721543643134924, 0.2721476861158044)
+   ('MISMATCH-coded_share', 'c8-100', 'Z', '42', 3, 0.21393187175076686, 0.21392774525003586)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '42', 3, 0.29189379286091083, 0.2918314699525678)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '42', 3, 0.2259425615897645, 0.22590521808799333)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '7', 3, 0.32098009867509286, 0.3209690115860081)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '7', 3, 0.24298632431860798, 0.24297997059040766)
+   ('MISMATCH-cod_src', 'c8-100', 'Z', '7', 3, 0.2976894250171852, 0.2976827726899794)
+   ('MISMATCH-coded_share', 'c8-100', 'Z', '7', 3, 0.2293995922893823, 0.22939564195100615)
+io full_avg10 max: 0.12 rows io_high flagged: 0
+echo sets: RWM_HOFF_GATE cli {'B': ['None'], 'G': ['1'], 'Z': ['0']}  RATE cli {'B': ['None'], 'G': ['unset'], 'Z': ['unset']}  wr cli/srv {'B': [('true', 'true')], 'G': [('true', 'true')], 'Z': [('true', 'true')]}
+fs_over total per arm: {'B': 0, 'G': 0, 'Z': 0}  HOFF lines/row per arm: {'B': (0, 0), 'G': (178, 215), 'Z': (217, 252)}
+
+CELL c2-100
+  mbps         B: n=6 med=76.0605 [75.9270..76.4270]  G: n=6 med=89.3865 [88.6370..89.7680]  Z: n=6 med=76.1855 [75.7740..76.4010]
+      Z/B = 1.0016  (abs diff +0.1250)  rank-sum p(two-sided) = 0.9392
+      G/B = 1.1752  (abs diff +13.3260)  rank-sum p(two-sided) = 0.0016
+  inorder      B: n=6 med=282.6046 [269.5321..291.3939]  G: n=6 med=48.7527 [45.6233..55.6303]  Z: n=6 med=284.9100 [267.3732..299.5894]
+      Z/B = 1.0082  (abs diff +2.3054)  rank-sum p(two-sided) = 0.4839
+      G/B = 0.1725  (abs diff -233.8519)  rank-sum p(two-sided) = 0.0016
+  coded_share  B: n=6 med=0.1635 [0.1594..0.1657]  G: n=6 med=0.0053 [0.0047..0.0061]  Z: n=6 med=0.1623 [0.1582..0.1663]
+      Z/B = 0.9930  (abs diff -0.0011)  rank-sum p(two-sided) = 0.8182
+      G/B = 0.0324  (abs diff -0.1582)  rank-sum p(two-sided) = 0.0016
+  cod_src      B: n=6 med=0.1954 [0.1896..0.1986]  G: n=6 med=0.0053 [0.0048..0.0062]  Z: n=6 med=0.1938 [0.1879..0.1995]
+      Z/B = 0.9916  (abs diff -0.0016)  rank-sum p(two-sided) = 0.8182
+      G/B = 0.0272  (abs diff -0.1901)  rank-sum p(two-sided) = 0.0016
+  hand_bind    B: n=0  G: n=6 med=0.6434 [0.6272..0.6442]  Z: n=6 med=0.8712 [0.6626..0.9933]
+  cpu_cli_gb   B: n=6 med=55.5833 [53.4500..56.5333]  G: n=6 med=38.3000 [37.7500..40.0167]  Z: n=6 med=55.1333 [54.3500..56.1833]
+      Z/B = 0.9919  (abs diff -0.4500)  rank-sum p(two-sided) = 0.6978
+      G/B = 0.6891  (abs diff -17.2833)  rank-sum p(two-sided) = 0.0016
+  cpu_srv_gb   B: n=6 med=55.8083 [53.5667..56.6167]  G: n=6 med=43.6083 [42.5167..44.8000]  Z: n=6 med=55.6167 [54.0833..55.7667]
+      Z/B = 0.9966  (abs diff -0.1917)  rank-sum p(two-sided) = 0.4865
+      G/B = 0.7814  (abs diff -12.2000)  rank-sum p(two-sided) = 0.0016
+
+CELL c8-100
+  mbps         B: n=6 med=88.6120 [87.2640..89.2990]  G: n=6 med=107.0300 [106.2330..107.6590]  Z: n=6 med=87.6240 [86.9390..88.2360]
+      Z/B = 0.9889  (abs diff -0.9880)  rank-sum p(two-sided) = 0.0406
+      G/B = 1.2078  (abs diff +18.4180)  rank-sum p(two-sided) = 0.0016
+  inorder      B: n=6 med=1559.9687 [1034.9748..2638.9928]  G: n=6 med=123.7941 [114.1919..141.2388]  Z: n=6 med=1374.1870 [1075.7537..1651.7488]
+      Z/B = 0.8809  (abs diff -185.7817)  rank-sum p(two-sided) = 0.5961
+      G/B = 0.0794  (abs diff -1436.1746)  rank-sum p(two-sided) = 0.0016
+  coded_share  B: n=6 med=0.2242 [0.2128..0.2430]  G: n=6 med=0.0083 [0.0067..0.0138]  Z: n=6 med=0.2296 [0.2139..0.2406]
+      Z/B = 1.0238  (abs diff +0.0053)  rank-sum p(two-sided) = 0.2432
+      G/B = 0.0371  (abs diff -0.2159)  rank-sum p(two-sided) = 0.0016
+  cod_src      B: n=6 med=0.2890 [0.2703..0.3210]  G: n=6 med=0.0084 [0.0068..0.0140]  Z: n=6 med=0.2979 [0.2722..0.3168]
+      Z/B = 1.0309  (abs diff +0.0089)  rank-sum p(two-sided) = 0.2432
+      G/B = 0.0290  (abs diff -0.2806)  rank-sum p(two-sided) = 0.0016
+  hand_bind    B: n=0  G: n=6 med=0.8326 [0.8236..0.8397]  Z: n=6 med=0.9750 [0.9532..1.0000]
+  cpu_cli_gb   B: n=6 med=60.2833 [59.6500..63.3167]  G: n=6 med=43.2667 [42.4167..44.3333]  Z: n=6 med=60.5000 [59.9333..62.4667]
+      Z/B = 1.0036  (abs diff +0.2167)  rank-sum p(two-sided) = 0.4848
+      G/B = 0.7177  (abs diff -17.0167)  rank-sum p(two-sided) = 0.0016
+  cpu_srv_gb   B: n=6 med=66.5083 [61.3000..74.1667]  G: n=6 med=47.5000 [46.3667..49.0500]  Z: n=6 med=70.2083 [61.8000..76.6833]
+      Z/B = 1.0556  (abs diff +3.7000)  rank-sum p(two-sided) = 0.8202
+      G/B = 0.7142  (abs diff -19.0083)  rank-sum p(two-sided) = 0.0016

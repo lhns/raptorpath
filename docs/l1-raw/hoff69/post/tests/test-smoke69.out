@@ -1,0 +1,46 @@
+EPOCHFILL stage K scheme=69 rows=2 (R4 and B; TMIN=0.5 s; QCC_LAG=1)  rows from diag-smoke/ (rehearsal smoke rows, not data)
+NOTE every row on disk is read, a replaced slot at its replacement (-a11); row status (LIVE / VOID) is the ledger's, not read here: the goodput ratio equals s69_report.py's RATIO69 only when no row is void
+ROW c2-100 B  (B) s42 r1 a1 goodput=90.339 secs=53.1332 dnf=0 leg0_idle=0.02s
+    no [QCC] epochs (B: quinn's BBR prints no [QCC])
+ROW c2-100 R4 (R4) s42 r1 a1 goodput=90.1 secs=53.2739 dnf=0 leg0_idle=0.18s
+    leg0 [0.30,1.00] SD qrn=0 m^=9.72ms W=475k B=16 fill=1.009 deficit=0.00s ticks=3 (0.50..1.00)
+    leg0 [1.00,11.00] BW qrn=0 m^=8.95ms W=293k B=448 fill=0.998 deficit=0.02s ticks=40 (1.30..11.00)
+    leg0 [11.00,21.10] BW qrn=1 m^=12.30ms W=380k B=1740 fill=0.996 deficit=0.04s ticks=40 (11.30..21.10)
+    leg0 [21.10,31.10] BW qrn=2 m^=9.74ms W=319k B=1792 fill=0.996 deficit=0.04s ticks=40 (21.30..31.10)
+    leg0 [31.10,41.10] BW qrn=3 m^=8.45ms W=281k B=1818 fill=0.996 deficit=0.04s ticks=40 (31.30..41.10)
+    leg0 [41.10,51.10] BW qrn=4 m^=10.65ms W=338k B=1767 fill=0.999 deficit=0.01s ticks=40 (41.40..51.10)
+    leg0 [51.40,52.90] BW qrn=5 m^=9.59ms W=392k B=1732 fill=1.000 deficit=0.00s ticks=6 (51.70..52.90)
+
+READ69B K c2-100 goodput R4/B median = 0.997 (R4 med 90.1 n=1 range 90.1..90.1; B med 90.339 n=1 range 90.339..90.339) prediction 0.989 (range 0.979-0.996): outside
+READ69B K c8-100 goodput R4/B median = - (R4 med - n=0 range -..-; B med - n=0 range -..-) prediction within +-1 %: -
+WITNESS69B K c2-100 R4 leg0 ProbeBw epochs read: 6; with fill < 0.95: 0; violating (m^ > 5.5 ms or B < 98): 0 -> HOLDS
+REPORTED c2-100 R4 Startup/Drain parts with fill < 0.95 (outside the witness' scope): 0
+REPORTED c8-100 R4 epochs with fill < 0.95 (outside the witness' scope): 0
+READ69B K c8-100 in-order delay R4/B: not read here (s69_report.py RATIO69 k c8-100 inorder_delay_ms R4/B; prediction above 1)
+FIELDS all read
+EVICT scheme=69 rows=3  rows from diag-smoke/ (rehearsal smoke rows, not data)
+NOTE every row on disk is read, a replaced slot at its replacement (-a11); row status (LIVE / VOID) is the ledger's, not read here
+ROW K c2-100 B  (B) s42 r1 a1 leg0: full=0 hand=522713 B_end=252 plc=0.0245 truth=0.024529 fed/truth=0.9988 fed-lost=-121
+ROW K c2-100 G  (G) s42 r1 a1 leg0: full=0 hand=524571 B_end=0 plc=0.0244 truth=0.024454 fed/truth=0.9978 fed-lost=-32
+ROW K c2-100 R4 (R4) s42 r1 a1 leg0: full=0 hand=523010 B_end=781 plc=0.0244 truth=0.024447 fed/truth=0.9981 fed-lost=-31
+
+CELL K c2-100 B  leg0: rows 1  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -121
+CELL K c2-100 G  leg0: rows 1  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -32
+CELL K c2-100 R4 leg0: rows 1  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -31
+
+PRED69B P1 every c8 B and R4 row: leg 0 full > 0 and fed/truth > 1.10: UNREAD (no such row in this folder)
+PRED69B P2 every G row, every leg: full = 0 and fed/truth in [0.99, 1.01]: 1/1 read rows hold, 0 UNREAD -> PASS
+FIELDS all read
+EVICT scheme=69 rows=3  rows from diag-smoke/ (rehearsal smoke rows, not data)
+NOTE every row on disk is read, a replaced slot at its replacement (-a11); row status (LIVE / VOID) is the ledger's, not read here
+ROW A c2-100 B  (B) s42 r1 a1 leg0: full=0 hand=616135 B_end=0 plc=0.0250 truth=0.025007 fed/truth=0.9997 fed-lost=-272
+ROW A c2-100 G  (G) s42 r1 a1 leg0: full=0 hand=525077 B_end=0 plc=0.0246 truth=0.024591 fed/truth=1.0004 fed-lost=3
+ROW A c2-100 Z  (Z) s42 r1 a1 leg0: full=0 hand=614857 B_end=0 plc=0.0248 truth=0.024835 fed/truth=0.9986 fed-lost=-142
+
+CELL A c2-100 B  leg0: rows 1  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -272
+CELL A c2-100 G  leg0: rows 1  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med 3
+CELL A c2-100 Z  leg0: rows 1  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -142
+
+PRED69B P1 every c8 B and R4 row: leg 0 full > 0 and fed/truth > 1.10: UNREAD (no such row in this folder)
+PRED69B P2 every G row, every leg: full = 0 and fed/truth in [0.99, 1.01]: 1/1 read rows hold, 0 UNREAD -> PASS
+FIELDS all read

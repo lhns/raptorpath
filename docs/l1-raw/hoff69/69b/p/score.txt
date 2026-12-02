@@ -1,0 +1,13 @@
+S69 REPORT stage=p plan=69bp rows=12/12 (69b: reported only, no label)
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+CELL69 c2-100 live rows B=6 G=6
+READ69 p c2-100 spare_bind arm=B n=0 med=- range=-..-
+READ69 p c2-100 spare_bind arm=G n=6 med=0.017 range=0.001..0.019
+RATIO69 p c2-100 spare_bind G/B = -
+READ69 p c2-100 coded_share arm=B n=6 med=0.159 range=0.156..0.163
+READ69 p c2-100 coded_share arm=G n=6 med=0.157 range=0.152..0.157
+RATIO69 p c2-100 coded_share G/B = 0.989
+TOL69 p c2-100 coded_share G/B diff=0.002 tol=0.040 inside
+TOL69 p c2-100 spare_bind G/B diff=0.017 tol=<=0.05 inside
+REPORT69 REPORTED-ONLY stage=p rows=12

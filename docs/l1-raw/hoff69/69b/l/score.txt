@@ -1,0 +1,17 @@
+S69 REPORT stage=l plan=69bl rows=12/12 (69b: reported only, no label)
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+CELL69 c2-100 live rows B=6 G=6
+READ69 l c2-100 repairs_per_source arm=B n=6 med=0.026 range=0.023..0.029
+READ69 l c2-100 repairs_per_source arm=G n=6 med=0.024 range=0.022..0.031
+RATIO69 l c2-100 repairs_per_source G/B = 0.925
+READ69 l c2-100 inorder_delay_ms arm=B n=6 med=10.447 range=9.641..10.891
+READ69 l c2-100 inorder_delay_ms arm=G n=6 med=10.104 range=9.395..11.570
+RATIO69 l c2-100 inorder_delay_ms G/B = 0.967
+READ69 l c2-100 B_max arm=B n=0 med=- range=-..-
+READ69 l c2-100 B_max arm=G n=6 med=3.000 range=3.000..5.000
+RATIO69 l c2-100 B_max G/B = -
+TOL69 l c2-100 repairs_per_source G/B diff=0.002 tol=0.007 inside
+TOL69 l c2-100 inorder_delay_ms G/B diff=-0.033 tol=0.200 inside
+TOL69 l c2-100 B_max G vs B: G=3.0 B=- (unread; limit 4 from 68r no-gate arms) limit=max(2,4) inside
+REPORT69 REPORTED-ONLY stage=l rows=12

@@ -1,0 +1,26 @@
+stage rt: rows 36; attempts>1 0; order of arms (first 12): B G Z G Z B Z B G B G Z
+arm envs: {'B': [''], 'G': ['RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1'], 'Z': ['']}
+PROBLEMS: 0
+io full_avg10 max: 0.1 rows io_high flagged: 0
+echo sets: RWM_HOFF_GATE cli {'B': ['None'], 'G': ['1'], 'Z': ['0']}  RATE cli {'B': ['None'], 'G': ['unset'], 'Z': ['unset']}  wr cli/srv {'B': [('true', 'true')], 'G': [('true', 'true')], 'Z': [('true', 'true')]}
+fs_over total per arm: {'B': 0, 'G': 0, 'Z': 0}  HOFF lines/row per arm: {'B': (0, 0), 'G': (47, 48), 'Z': (45, 47)}
+
+CELL c2-100
+  mbps         B: n=12 med=69.1715 [67.3600..70.0260]  G: n=12 med=67.2565 [65.7670..67.7380]  Z: n=12 med=69.5610 [67.7950..70.3370]
+      Z/B = 1.0056  (abs diff +0.3895)  rank-sum p(two-sided) = 0.1571
+      G/B = 0.9723  (abs diff -1.9150)  rank-sum p(two-sided) = 0.0000
+  inorder      B: n=12 med=116.5166 [109.7196..123.6796]  G: n=12 med=31.9705 [26.8616..37.0316]  Z: n=12 med=100.5011 [64.7520..120.2191]
+      Z/B = 0.8625  (abs diff -16.0156)  rank-sum p(two-sided) = 0.0002
+      G/B = 0.2744  (abs diff -84.5461)  rank-sum p(two-sided) = 0.0000
+  coded_share  B: n=12 med=0.2002 [0.1885..0.2119]  G: n=12 med=0.2046 [0.1987..0.2152]  Z: n=12 med=0.1874 [0.1801..0.1974]
+      Z/B = 0.9360  (abs diff -0.0128)  rank-sum p(two-sided) = 0.0002
+      G/B = 1.0219  (abs diff +0.0044)  rank-sum p(two-sided) = 0.0754
+  cod_src      B: n=12 med=0.2503 [0.2322..0.2689]  G: n=12 med=0.2572 [0.2480..0.2742]  Z: n=12 med=0.2306 [0.2197..0.2459]
+      Z/B = 0.9213  (abs diff -0.0197)  rank-sum p(two-sided) = 0.0002
+      G/B = 1.0275  (abs diff +0.0069)  rank-sum p(two-sided) = 0.0754
+  cpu_cli_gb   B: n=12 med=128.2000 [121.7000..136.4000]  G: n=12 med=124.8500 [121.0000..128.0000]  Z: n=12 med=138.4000 [135.2000..145.8000]
+      Z/B = 1.0796  (abs diff +10.2000)  rank-sum p(two-sided) = 0.0000
+      G/B = 0.9739  (abs diff -3.3500)  rank-sum p(two-sided) = 0.1540
+  cpu_srv_gb   B: n=12 med=98.8000 [90.7000..112.0000]  G: n=12 med=94.0000 [92.3000..96.2000]  Z: n=12 med=112.6500 [106.5000..117.6000]
+      Z/B = 1.1402  (abs diff +13.8500)  rank-sum p(two-sided) = 0.0000
+      G/B = 0.9514  (abs diff -4.8000)  rank-sum p(two-sided) = 0.0116

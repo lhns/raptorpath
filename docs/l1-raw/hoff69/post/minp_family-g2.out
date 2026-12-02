@@ -1,0 +1,6 @@
+all 22                                           p=0.0728 min-p=0.0045 at ('c2-100', 'cpu_cli/GB') (n clauses 22)
+non-CPU only (14: goodput, lag_E, in-order)      p=0.7361 min-p=0.1021 at ('c2-100', 'inorder_delay_mean') (n clauses 14)
+CPU only (8)                                     p=0.0260 min-p=0.0045 at ('c2-100', 'cpu_cli/GB') (n clauses 8)
+all but c2 goodput (21)                          p=0.0694 min-p=0.0045 at ('c2-100', 'cpu_cli/GB') (n clauses 21)
+goodput + in-order only (6)                      p=0.4250 min-p=0.1021 at ('c2-100', 'inorder_delay_mean') (n clauses 6)
+non-CPU without c2 goodput (13)                  p=0.7200 min-p=0.1021 at ('c2-100', 'inorder_delay_mean') (n clauses 13)

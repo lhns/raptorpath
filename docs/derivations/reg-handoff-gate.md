@@ -1072,3 +1072,155 @@ If a field is not printed by these binaries, the line reads `UNREAD (no field)`;
 **Known candidate defects in the CAND tree, stated before data (fixed after plan 69, not in it):**
 - **τ̂_o can read up to 6 % low.** The latency histogram's even buckets report below their real top (ledger K12: bucket 42 holds [2.10, 3.15) ms and reports 2.97). That lowers L and β slightly, so the gate errs closed. Any `hand_bind` reading carries this.
 - **A burst ended by the gate is filed as `drained`** in the burst-end classes (`burst-bound.md`). Burst-end shares on G rows therefore over-count `drained` and need a `gate:` class; they are not read as a burst-law result.
+
+## 18. Plan 69: result (2026-12-02, post-data)
+
+**Ran** on the VM, each launch in a fresh run directory:
+- **Rehearsals:** the first (10:28Z) ended ABORT-TESTS on two plan-67 harness checks (§17.7). The second (16:09–17:00Z) passed every stage's smoke and recorded the three seat binaries of §17.7.
+- **69a:** 17:44–19:36Z. G1 ran 2 887 s and G2 2 914 s, against a budget of 10 791 s to `LD_HARD`.
+- **69b:** 20:17–22:15Z. K ran 1 964 s, A 2 138 s, RT 535 s, L 760 s and P 766 s, against 14 391 s.
+- **Seats:** every seat installed the rehearsal's binary, equal to its pin. That is BASE `dd0655d1…` (main `3906ac6f`), CAND `cae42aff…` (`gate-step2` `0522c480`) and, in 69b, BASE-P `3d4d1455…`. The tools tests ran on both sessions and passed.
+- **Ledgers:** `docs/l1-raw/hoff69/` holds the launch logs, ledgers, scores, host re-scores, the per-row logs (`diag-ld.tgz` per stage) and its `README.md`. The post-data scripts and their outputs are in `post/`.
+
+**Rows and witnesses.**
+- There are 324 rows: G1 96, G2 96, K 36, A 36, RT 36, L 12, P 12. Every row is LIVE: no stop (`STOPS69 count=0` on every stage), no void, no DNF and no replaced slot.
+- The controller witnesses of §17.1 hold on every row: the controller echo, `gate=on` only on G rows, the gate echo and the binary sha.
+- `fs_over` is 0 on every G row.
+- `hand_bind` on G rows: G1 median 0.65 (lowest row 0.64) at c2 and 0.78 (lowest 0.77) at c8; A 0.63–0.64 and 0.82–0.84.
+- Stage A's B and Z rows all send repair.
+- **Labels of record (§17.4):** the host re-score with `harness69` `1c225470` agrees exactly with the VM's own score: same verdicts, same p, same numbers on every stage. The only line that differs is the path printed in G1's and G2's RESOLUTION hint.
+- **Independent review:** a review with its own parser and its own rank-minp (`post/guard.py`, `post/stage69b.py`) reproduces the scorer's numbers below. Its c8 coded-share reading differs slightly; the README explains it. The §17.8 first-table numbers come from this section's own script. The review's findings are post-hoc and labelled where used.
+
+### 18.1 G1 (`bbr_rs` plus the gate against main): FAIL, p = 0.0009
+
+As predicted (§17.3: P(PASS) ≤ 0.05). With other permutation seeds p is 0.0013–0.0016.
+
+Five clauses sit at the permutation floor (p = 0.0001). G/B medians, n = 12 + 12:
+
+| cell | clause | G / B | registered band |
+|---|---|---|---|
+| c1s | cpu_cli/GB | 1.034 (+3.4 %) | 1.00–1.10, inside |
+| c2 | goodput | 0.9948 (−0.52 %) | 0.985–1.005, inside |
+| c2 | cpu_cli/GB | 1.081 (+8.1 %, the predicted route) | 1.04–1.12, inside |
+| c2 | cpu_srv/GB | 1.072 (+7.2 %) | 1.05–1.15, inside |
+| c8 | cpu_cli/GB | 1.087 (+8.7 %) | 1.03–1.12, inside |
+
+- **c2 goodput flags on its own.** All 12 G rows sit below all 12 B rows in their seed (rank sum 114 of 114). BASE's resolution on that clause is q95 |x| = 0.0033, so 0.52 % is well clear of it.
+- **The FAIL is not CPU-only.** Review finding, post-hoc (`post/minp_family-g1.out`): rank-minp over the 14 non-CPU clauses alone reads p = 0.0007, carried by c2 goodput. Without that clause the other 13 read p = 0.975.
+- So §17.5's proviso fails at its premise. That route to the owner was "a FAIL carried only by CPU clauses", read as a CPU-for-delay trade. The FAIL goes to the owner under §5 as written, with c2 goodput as a non-CPU failing clause.
+- **c1s's bands are a secondary miss, on the better side.** c1s goodput reads 1.075 against 0.97–1.03, and c1s cpu_srv/GB 0.986 against 1.00–1.12. The proviso's "every goodput clause inside its band" also fails on c1s goodput.
+  - The gate almost never closes at c1s (`hand_bind` median 0.0001 over 12 rows, from t = 2 s).
+  - No `bbr_rs`-alone row exists at c1s, so whether the gain comes from `bbr_rs` is untested (the BBR-alone guard, §17.5).
+- **`lag_E`:** no clause flags. The lowest p among them is 0.31.
+
+**The trade, as measured** (G/B medians; the CPU columns of A and RT come from the review's `post/stage69b-*.out`, since the scorer prints no CPU ratio there):
+
+| stage | cell | goodput | cpu_cli/GB | cpu_srv/GB | in-order delay mean |
+|---|---|---|---|---|---|
+| G1 (Bulk) | c1s | 1.075 | 1.034 | 0.986 | – |
+| G1 | c1d | 1.011 | 1.035 | 1.006 | – |
+| G1 | c2 | 0.995 | 1.081 | 1.072 | 0.127 (339 → 43 ms) |
+| G1 | c8 | 1.081 | 1.087 | 0.841 | 0.027 (4.41 → 0.12 s) |
+| K (Bulk) | c2 | 0.997 | 1.059 | 1.054 | 0.137 |
+| K | c8 | 1.111 | 1.111 | 0.853 | 0.027 |
+| A (Auto) | c2 | 1.175 | 0.689 | 0.781 | 0.173 |
+| A | c8 | 1.208 | 0.718 | 0.714 | 0.079 |
+| RT (Realtime ρ = 1) | c2 | **0.972** | 0.974 | 0.951 | 0.274 (117 → 32 ms) |
+
+- On Bulk the gate buys most of the in-order delay for 6–11 % client CPU per GB. Stage K's in-session price against `bbr_rs` alone is G/R4 cpu_cli/GB 1.066 at c2 and 1.072 at c8.
+- On Auto it also stops the repair that a standing queue made useless. Coded share is 0.032 and 0.037 of B's, so goodput rises and CPU per GB falls.
+- At Realtime it costs 2.8 % goodput: G/B 0.972, rank-sum p < 0.0001 (review finding, post-hoc). §17.5's ±1.5 % goodput tolerance is written for G or Z against B, but the scorer prints it for Z/B only, so no line flags this. G/B 0.972 lies outside it.
+
+### 18.2 G2 (both arms off against main): PASS, p = 0.0728
+
+- As predicted (P(PASS) ≈ 0.9). With other permutation seeds p is 0.060–0.097, all above 0.05.
+- The lowest clauses are c2 cpu_cli/GB +2.6 % (p 0.0045), c1s cpu_cli/GB +1.6 % (0.0105) and c2 cpu_srv/GB +2.8 % (0.048). No goodput, delay or `lag_E` clause comes near (non-CPU family p = 0.74).
+- **The CPU family alone reads p = 0.026** (review finding, post-hoc, `post/minp_family-g2.out`). All 8 CPU medians of Z sit above B's, by +0.4 to +2.8 %. The registered test is the 22-clause one, so the label stands. But the arms-off build is not CPU-free under the guard's DIAG environment. §17.3 named this risk: `HoffCounters` run under `RWM_DIAG` (`io_owner.rs:447`).
+- **At Realtime the arms-off build costs more CPU** (review finding, post-hoc). RT Z/B is cpu_cli/GB 1.080 (+8 %) and cpu_srv/GB 1.140 (+14 %), under DIAG, rank-sum p < 0.0001 on both.
+  - The loop counters move with it (`post/iown-rt.out`): Z/B server polls 1.31, server drains 1.32, client polls 1.12, client ack batches 1.18. Datagram counts are equal (0.99–1.00).
+  - Z also differs from B in the decisions read on that stage: in-order delay 0.863 and coded share 0.936, both rank-sum p 0.0002. Both are inside the tolerances.
+  - With both arms off, CAND should take main's decisions (§17.7 item 3). Five of those seven `sim_cross_os` traces are Realtime, but all five run at ρ < 1. None is Realtime at ρ = 1, the RT stage's setting.
+
+### 18.3 The §17.5 decision
+
+- **The default-off merge is licensed.** G2 PASSes, and Z's A and RT rows are inside every registered tolerance against B's medians:
+
+  | stage | cell | goodput Z/B | in-order delay Z/B | coded share Z/B |
+  |---|---|---|---|---|
+  | A | c2 | 1.002 | 1.008 | 0.993 |
+  | A | c8 | 0.989 | 0.881 | 1.024 |
+  | RT | c2 | 1.006 | 0.863 | 0.936 |
+
+- **Done:** `gate-step2` merged into main as `e0cc044e` (2026-12-02), both arms default off, with a `binid: expected-change` line. The paper's §6.8 now reads "built default-off".
+  - Before the merge, a Realtime trace-identity check ran: 28 of 28 runs matched main byte for byte, with diagnostics on and off (merge commit message).
+  - On that check, the RT CPU cost of Z under `RWM_DIAG` is attributed to the diagnostic instruments.
+  - This section's rows cannot separate the two Z/B decision differences on RT (in-order delay 0.863, coded share 0.936) from run-to-run spread. The identity check says the decisions are main's on the sim.
+- **G1's FAIL goes to the owner** under §5, as above. It does not reopen F2 (§16); F1 stays the owner's call.
+
+### 18.4 The predictions of §17.3 and §17.8, held or missed
+
+**§17.3:**
+
+| prediction | read | verdict |
+|---|---|---|
+| G2 PASS, P ≈ 0.9 | p = 0.0728 | held |
+| G1 FAIL through c2 cpu_cli/GB (+4 to +12 %) | +8.1 %, p 0.0001 | held. c2 goodput also flags, unpredicted |
+| G1 bands (§17.3 table) | 10 of 12 inside; c1s goodput 1.075 and c1s cpu_srv/GB 0.986 outside, both on the better side | 2 missed, better side |
+| K: G/R4 cpu_cli/GB 1.04–1.10 at c2 and c8 | 1.066, 1.072 | held |
+| K: R4/B within ±3 % | cpu_cli/GB 0.993 (c2), **1.037 (c8)**; cpu_srv/GB 0.996, 1.003 | c8 client CPU missed |
+| A: G coded share ≤ 0.3 × B's | 0.032 (c2), 0.037 (c8) | held |
+| RT: G/B in-order delay 0.12–0.20 | 0.274 | missed (less cut than on Bulk) |
+| L: delay within ±20 % of B's | 0.967 | held |
+| L witness: repairs per source within tolerance; B max on G ≤ 4 | 0.925 (diff 0.002 against 0.007); B max median 3, but one G row reads 5 and one reads 4 | repairs held. B max: the scorer prints `inside` on the median, while 1 of 6 rows exceeds the limit |
+| P witness: `spare_bind` ≤ 0.05; coded share within tolerance | 0.017 (max 0.019); 0.989 | held |
+
+- **L's gate is inert.** `hand_bind` is 0.000 on 6 of 6 G rows: at 36 datagrams per second the gate never closes. So L's G/B reads `bbr_rs` and the counters, not the gate's β < 1 handling.
+
+**§17.8, "Our BBR alone, stage K"** (`post/epochfill-k.out`; R4/B medians, n = 6 + 6):
+
+| prediction | read | verdict |
+|---|---|---|
+| c2 goodput 0.989 (0.979–0.996) | 0.998 (rank-sum p 0.09) | missed, better side |
+| c8 goodput within ±1 % | 0.987 | missed, worse side |
+| c8 in-order delay above 1 (stored 1.45) | 1.342; 6 of 6 R4 rows (6.1–6.7 s) above 6 of 6 B rows (4.2–5.2 s) | held |
+| every ProbeBw epoch with fill < 0.95 has m̂ ≤ 5.5 ms and B ≥ 98 (c2, leg 0) | 0 of 36 epochs below 0.95 fill | unexercised. The script prints `HOLDS`; with no epoch in scope it tests nothing |
+
+- The low-m̂ first epoch that the diagnosis blamed shows on 1 of 6 rows (s42 r1: m̂ 5.42 ms, fill 0.953, 0.46 s of deficit). That is also the lowest-goodput R4 row.
+- At c8, 14 epochs fall below 0.95 fill, outside the witness's scope and printed beside it. Twelve are a row's last epoch, as the flow ends, and one is a Startup part. One is a first ProbeBw epoch with a low m̂: s42 r3 leg 0, m̂ 5.36 ms, fill 0.944.
+
+**§17.8, send-buffer evictions** (`post/evict-k.out`, `post/evict-a.out`):
+- **P1** (c8 B and R4 rows: leg 0 `full` > 0 and fed/truth > 1.10): **FAIL**, 0 of 12, as the note added before the read expected. On c8 Bulk no row fills quinn's send buffer: `full` = 0 and fed/truth 0.996–1.002.
+- **P2** (G rows: `full` = 0, fed/truth 0.99–1.01): held on every stage-K G row and leg.
+- **Stage A, reported only, no registered criterion.** `evict-a.out` prints `P1 … PASS` because it runs the stage-K test on stage A's rows, where P1 is not registered.
+  - On main itself (B), c8 Auto leg 0 reads `full` 2 642–34 011 and fed/truth 1.20–3.22 (median 2.42) on 6 of 6 rows.
+  - Z reads 1.39–3.76.
+  - G reads `full` = 0 and 0.99–1.01 on every row and leg.
+  - c2 reads 1.00 on every arm.
+  - So the loss feed counts local send-buffer drops as loss on main's default at c8 Auto. The gate removes that.
+
+**§17.8, first table** (`post/reads178.py`, written after a first look at the rows: the table named a committed script, and none existed when the rows were read):
+
+| readout | stage, arms | prediction | read | verdict |
+|---|---|---|---|---|
+| `pslot=` (proactive slots, end of row) | L, B and G | 0 on every row | B: 0, 0, 0, 0, 1, 2; G: 0, 0, 0, 0, 1, 2. The steps come at 9–56 s, in steady state | **missed on 4 of 12 rows, both arms** |
+| `[SPAN]` debt max | L | < 0.5 | B 0.24–0.50 (two rows print 0.50); G 0.25–0.36 | missed on 2 B rows, at the limit |
+| margin per firing gap report | L | ≥ 0.85 | B 0.93–0.95, G 0.92–0.98 | held |
+| resends per report; cod per source; rr p50 | L | 0.9–1.1; 0.019–0.028; 0.40–0.50 | 0.98–1.06; 0.022–0.028 (one G row 0.0282); 0.445–0.50 | held (cod per source: 11 of 12 rows) |
+| window-mass share of the anchor winner (`rlaw=`, t ≥ 2 s) | A, B and Z | 0.65–0.85 (c2), 0.75–0.90 (c8) | c2 B 0.696, Z 0.727; c8 B 0.828, Z 0.806 (pooled; over all ticks 0.68, 0.71, 0.80, 0.78) | held |
+| loss-burst σ² | A | 15–19 (c2), 18–23 (c8) | no field in these logs | `UNREAD (no field)` |
+| resends per hole; decode share of closed holes | A, B and Z, c2 | about 0.97; about 85 % | B 0.959, 0.858; Z 0.959, 0.843 | held |
+
+- **The `pslot` rule fires.** `repair-debt-accounting.md` §7.1 registered that any row with `pslot` > 0 refutes §1's "the floor zeroes every cycle at m̄ < 1/r". Four rows read 1–2 proactive slots, against about 2 160 sources each. That includes main's accounting (B on BASE-P), so it is not the gate's.
+- So, by that rule, the accounting derivation is re-read before any engine change.
+- The `[SPAN]` debt is sampled every 0.5 s. On the two G rows that emitted, it never printed above 0.30, so the debt most likely reached 1 between samples.
+- A plausible reading, not checked: m̄ ≈ 0.41 is a mean, and the cycles in its tail with m·r ≥ 1 emit.
+
+### 18.5 What it means for the BBR work
+
+- **The c2 goodput loss of `bbr_rs` alone (1.2 % in plan 68's stored rows) is not reproduced on these binaries.** R4/B reads 0.998 at n = 6 + 6. The gap of 0.19 % is inside the twin spread (§17.5: 0.1–0.3 %).
+  - The mechanism (`cc-defect-bbrrs-c2-goodput`, the jitter-floor m̂ in the first epoch) shows on 1 of 6 rows, at reduced size.
+  - The stored rows predate the idle-sender fix, or n = 3 overstated the rate. These rows cannot tell which.
+- **The BBR-alone guard's stated prediction is stage K's medians (§17.5):** c2 goodput 0.998, c8 goodput 0.987, c8 in-order delay 1.342, c8 cpu_cli/GB 1.037.
+  - It is predicted to FAIL through c8 in-order delay, where every R4 row sits above every B row.
+  - c8 client CPU is likely to flag too (R4/B 1.037, rank-sum p 0.04). G2's counters-only price at c8 is +1.3 % (Z/B), so about +2.4 % of that is `bbr_rs` itself.
+  - The c2-goodput route is withdrawn.

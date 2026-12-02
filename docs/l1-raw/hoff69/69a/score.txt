@@ -1,0 +1,13 @@
+HAND-OFF GATE STEP 2 (status 69, plan 69a): suites/TESTS.txt, one score.txt per stage
+== g1
+GATE-41d[rank-minp] FAIL (p=0.0009; the candidate build may not reach main)
+VERDICT GATE-41d FAIL
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+GATE-69G1 FAIL (GATE-41d FAIL)
+== g2
+GATE-41d[rank-minp] PASS (p=0.0728; the candidate build may reach main)
+VERDICT GATE-41d PASS
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+GATE-69G2 PASS

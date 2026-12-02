@@ -1,0 +1,72 @@
+stage k: rows 36; attempts>1 0; order of arms (first 12): B G R4 G R4 B G R4 B R4 B G
+arm envs: {'B': [''], 'G': ['RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1'], 'R4': ['RWM_QUIC_CC=bbr_rs']}
+PROBLEMS: 24
+   ('MISMATCH-cod_src', 'c8-100', 'R4', '42', 1, 0.006474046826778463, 0.005904187682550466)
+   ('MISMATCH-coded_share', 'c8-100', 'R4', '42', 1, 0.006432403147592233, 0.005869532858942372)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '42', 1, 0.0052919126834407235, 0.004850919959820663)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '42', 1, 0.005264055759998051, 0.004827502133365842)
+   ('MISMATCH-cod_src', 'c8-100', 'R4', '7', 1, 0.00686281277347151, 0.00623264534488863)
+   ('MISMATCH-coded_share', 'c8-100', 'R4', '7', 1, 0.006816035597309855, 0.006194040089757151)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '7', 1, 0.005632643984878808, 0.005121191905714921)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '7', 1, 0.005601095010757729, 0.00509509892633456)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '42', 2, 0.0058281819939851025, 0.005325829160026051)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '42', 2, 0.005794411111479431, 0.0052976149677522065)
+   ('MISMATCH-cod_src', 'c8-100', 'R4', '42', 2, 0.006577097328542415, 0.006050393911665588)
+   ('MISMATCH-coded_share', 'c8-100', 'R4', '42', 2, 0.006534121773680371, 0.006014006801528902)
+   ('MISMATCH-cod_src', 'c8-100', 'R4', '7', 2, 0.006745844078201822, 0.006163613488118926)
+   ('MISMATCH-coded_share', 'c8-100', 'R4', '7', 2, 0.006700642588078883, 0.006125856078964347)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '7', 2, 0.005826454106926017, 0.005289484531488475)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '7', 2, 0.005792703187648141, 0.005261653098812249)
+   ('MISMATCH-cod_src', 'c8-100', 'R4', '42', 3, 0.006426592551812322, 0.005882718570743576)
+   ('MISMATCH-coded_share', 'c8-100', 'R4', '42', 3, 0.0063855551903865965, 0.005848314581944819)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '42', 3, 0.004880160485204434, 0.004527592878134337)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '42', 3, 0.004856460180135368, 0.004507186174112002)
+   ('MISMATCH-cod_src', 'c8-100', 'B', '7', 3, 0.005913504167898184, 0.005422378868722874)
+   ('MISMATCH-coded_share', 'c8-100', 'B', '7', 3, 0.005878740213145756, 0.005393135246128104)
+   ('MISMATCH-cod_src', 'c8-100', 'R4', '7', 3, 0.006778227780497574, 0.0061751746851217235)
+   ('MISMATCH-coded_share', 'c8-100', 'R4', '7', 3, 0.006732592733397285, 0.00613727593413763)
+io full_avg10 max: 0.14 rows io_high flagged: 0
+echo sets: RWM_HOFF_GATE cli {'B': ['None'], 'G': ['1'], 'R4': ['0']}  RATE cli {'B': ['None'], 'G': ['unset'], 'R4': ['unset']}  wr cli/srv {'B': [('true', 'true')], 'G': [('true', 'true')], 'R4': [('true', 'true')]}
+fs_over total per arm: {'B': 0, 'G': 0, 'R4': 0}  HOFF lines/row per arm: {'B': (0, 0), 'G': (177, 213), 'R4': (195, 214)}
+
+CELL c2-100
+  mbps         B: n=6 med=89.9610 [89.7970..90.2300]  G: n=6 med=89.7245 [89.6860..89.8370]  R4: n=6 med=89.7900 [89.3340..90.0030]
+      R4/B = 0.9981  (abs diff -0.1710)  rank-sum p(two-sided) = 0.0915
+      G/R4 = 0.9993  (abs diff -0.0655)  rank-sum p(two-sided) = 0.6979
+      G/B = 0.9974  (abs diff -0.2365)  rank-sum p(two-sided) = 0.0082
+  cpu_cli_gb   B: n=6 med=34.7417 [34.0500..36.8500]  G: n=6 med=36.8000 [36.3167..37.7667]  R4: n=6 med=34.5083 [33.6000..35.5167]
+      R4/B = 0.9933  (abs diff -0.2333)  rank-sum p(two-sided) = 0.5913
+      G/R4 = 1.0664  (abs diff +2.2917)  rank-sum p(two-sided) = 0.0016
+      G/B = 1.0592  (abs diff +2.0583)  rank-sum p(two-sided) = 0.0151
+  cpu_srv_gb   B: n=6 med=40.0250 [38.3333..42.9833]  G: n=6 med=42.1667 [40.4167..43.0167]  R4: n=6 med=39.8667 [38.6333..40.8833]
+      R4/B = 0.9960  (abs diff -0.1583)  rank-sum p(two-sided) = 0.9095
+      G/R4 = 1.0577  (abs diff +2.3000)  rank-sum p(two-sided) = 0.0120
+      G/B = 1.0535  (abs diff +2.1417)  rank-sum p(two-sided) = 0.1014
+  inorder      B: n=6 med=339.9127 [327.4352..345.5467]  G: n=6 med=46.6088 [41.3504..49.0867]  R4: n=6 med=345.5239 [340.3445..353.9359]
+      R4/B = 1.0165  (abs diff +5.6111)  rank-sum p(two-sided) = 0.0405
+      G/R4 = 0.1349  (abs diff -298.9151)  rank-sum p(two-sided) = 0.0016
+      G/B = 0.1371  (abs diff -293.3039)  rank-sum p(two-sided) = 0.0016
+   B goodput rows: s42r1:89.995 s7r1:89.855 s42r2:90.163 s7r2:90.230 s42r3:89.797 s7r3:89.927
+   G goodput rows: s42r1:89.726 s7r1:89.686 s42r2:89.837 s7r2:89.723 s42r3:89.815 s7r3:89.688
+   R4 goodput rows: s42r1:89.334 s7r1:89.889 s42r2:89.748 s7r2:89.465 s42r3:90.003 s7r3:89.832
+
+CELL c8-100
+  mbps         B: n=6 med=96.9290 [95.4120..98.6180]  G: n=6 med=107.6945 [107.4600..107.9280]  R4: n=6 med=95.7105 [94.3550..97.6950]
+      R4/B = 0.9874  (abs diff -1.2185)  rank-sum p(two-sided) = 0.0938
+      G/R4 = 1.1252  (abs diff +11.9840)  rank-sum p(two-sided) = 0.0016
+      G/B = 1.1111  (abs diff +10.7655)  rank-sum p(two-sided) = 0.0016
+  cpu_cli_gb   B: n=6 med=38.2750 [37.0667..41.1833]  G: n=6 med=42.5333 [41.6500..42.8167]  R4: n=6 med=39.6750 [39.6000..44.0000]
+      R4/B = 1.0366  (abs diff +1.4000)  rank-sum p(two-sided) = 0.0402
+      G/R4 = 1.0720  (abs diff +2.8583)  rank-sum p(two-sided) = 0.0652
+      G/B = 1.1113  (abs diff +4.2583)  rank-sum p(two-sided) = 0.0016
+  cpu_srv_gb   B: n=6 med=53.5833 [50.2167..55.6000]  G: n=6 med=45.7000 [44.1333..47.3833]  R4: n=6 med=53.7333 [52.8667..59.4000]
+      R4/B = 1.0028  (abs diff +0.1500)  rank-sum p(two-sided) = 0.2897
+      G/R4 = 0.8505  (abs diff -8.0333)  rank-sum p(two-sided) = 0.0016
+      G/B = 0.8529  (abs diff -7.8833)  rank-sum p(two-sided) = 0.0016
+  inorder      B: n=6 med=4790.0222 [4175.3265..5188.8484]  G: n=6 med=131.5871 [115.7811..144.7931]  R4: n=6 med=6426.1951 [6104.3573..6718.5880]
+      R4/B = 1.3416  (abs diff +1636.1729)  rank-sum p(two-sided) = 0.0016
+      G/R4 = 0.0205  (abs diff -6294.6080)  rank-sum p(two-sided) = 0.0016
+      G/B = 0.0275  (abs diff -4658.4351)  rank-sum p(two-sided) = 0.0016
+   B goodput rows: s42r1:95.412 s7r1:96.834 s42r2:97.128 s7r2:96.301 s42r3:98.618 s7r3:97.024
+   G goodput rows: s42r1:107.644 s7r1:107.740 s42r2:107.922 s7r2:107.928 s42r3:107.460 s7r3:107.649
+   R4 goodput rows: s42r1:96.193 s7r1:94.355 s42r2:97.695 s7r2:95.005 s42r3:96.062 s7r3:95.359
