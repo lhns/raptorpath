@@ -209,7 +209,7 @@ def row_readout(r):
             # wire + report), so by Little's law the non-hole part of the store is F = sum_x r_x * E_x, with r_x the
             # leg's datagram rate (quinn's tx counter, per tick). Hole room = C - F; D_rt = (C - F) / (r * p).
             idx = {id(x): k for k, x in enumerate(tk)}
-            Fs = []
+            Fs, FWs = [], []
             for x, _ in src:
                 k = idx[id(x)]
                 if k == 0:
@@ -217,12 +217,15 @@ def row_readout(r):
                 y, dt = tk[k - 1], x["t"] - tk[k - 1]["t"]
                 if dt <= 0:
                     continue
-                fl = {0: 0.0, 1: 0.0}
+                fl, fw = {0: 0.0, 1: 0.0}, {0: 0.0, 1: 0.0}
                 for i, v in x["leg"].items():
                     u = y["leg"].get(i, {})
                     if "tx" in v and "tx" in u and "E" in v:
-                        fl[i] = fl.get(i, 0.0) + (v["tx"] - u["tx"]) / dt * v["E"] / 1e3
+                        rx = (v["tx"] - u["tx"]) / dt
+                        fl[i] = fl.get(i, 0.0) + rx * v["E"] / 1e3
+                        fw[i] = fw.get(i, 0.0) + rx * v["W"] / 1e3
                 Fs.append((x["cap"], fl))
+                FWs.append(fw)
             if Fs:
                 out["F0"] = stx.fmean(f[0] for _, f in Fs)
                 out["F1"] = stx.fmean(f[1] for _, f in Fs)
@@ -230,6 +233,10 @@ def row_readout(r):
                 out["room_rt"] = stx.fmean(c - sum(f.values()) for c, f in Fs)
                 out["D_rt"] = out["room_rt"] / (rate * p_loss) * 1e3
                 out["kappa"] = out["D_src"] / out["D_rt"] if out["D_rt"] > 0 else None
+                # Wire occupancy r_x*W_x per leg: set beside B_x it says whether quinn's queue absorbed a wire cut.
+                out["FW0"] = stx.fmean(f[0] for f in FWs)
+                out["FW1"] = stx.fmean(f[1] for f in FWs)
+                out["src_s"] = src[-1][0]["t"] - src[0][0]["t"]
     sk = [tuple(map(int, SACKI.match(ln).groups())) for ln in r["c"] if SACKI.match(ln)]
     per = [(r2 - r1) and (g2 - g1) / (r2 - r1) for (r1, g1), (r2, g2) in zip(sk, sk[1:]) if r2 > r1]
     out["sack_rpr"] = sk[-1][1] / sk[-1][0] if sk and sk[-1][0] else None
@@ -239,6 +246,13 @@ def row_readout(r):
     f = lambda k: float(su[k]) / 1e3 if k in su and su[k] != "-" else None
     out.update(orig_mean=f("orig_mean_us"), rep_mean=f("rep_mean_us"), sp_p50=f("sp_p50_us"), xp_p50=f("xp_p50_us"),
                xp_p90=f("xp_p90_us"), rtx_n=int(su["rtx_n"]) if "rtx_n" in su else None)
+    # An independent count of the open holes, at the receiver: [SUCC] hole-seconds over the transfer time
+    # (Little's law on detection-to-close; every class, cross-path gaps included, creation-to-detection excluded).
+    try:
+        hs = int(su["orig_n"]) * float(su["orig_mean_us"]) + int(su["rep_n"]) * float(su["rep_mean_us"])
+        out["succ_open"] = hs / 1e6 / out["src_s"] if out.get("src_s") else None
+    except (KeyError, ValueError):
+        out["succ_open"] = None
     out.update(lat_legs(srv))
     out["series"] = (tk, D)
     return out
@@ -255,7 +269,8 @@ GROUPS = [
     ("3. the in-order delay as a standing backlog, and the pinned-store model",
      [("onset", "onset_s"), ("D@10", "D@10"), ("D@20", "D@20"), ("D@40", "D@40"), ("p_loss", "p"), ("r_src", "r"),
       ("Csrc", "C"), ("infl", "infl"), ("Bsum", "sumB"), ("room", "room"), ("D_src", "D_src"), ("D_pin_src", "D_pin_src"), ("F0", "F0"), ("F1", "F1"), ("F_rt", "F_rt"),
-      ("room_rt", "room_rt"), ("D_rt", "D_rt"), ("kappa", "D/D_rt"),
+      ("room_rt", "room_rt"), ("succ_open", "succ_open"), ("D_rt", "D_rt"), ("kappa", "D/D_rt"),
+      ("FW0", "rW0"), ("FW1", "rW1"),
       ("D_pl", "D_t>=15"), ("D_bl", "backlog/r"), ("D_pin", "D_pin_t>=15")]),
 ]
 DEFAULT = ["docs/l1-raw/hoff69/69b/k/diag-ld.tgz", "docs/l1-raw/hoff68/rep68/diag-ld"]
@@ -267,13 +282,13 @@ def fmt(v):
 
 
 def table(head, cols, res, arms):
-    w = 9
-    print(f"\n{head}\n" + f"{'row':<10}" + "".join(f"{h:>{w}}" for _, h in cols))
+    w = [max(9, len(h) + 1) for _, h in cols]
+    print(f"\n{head}\n" + f"{'row':<10}" + "".join(f"{h:>{n}}" for (_, h), n in zip(cols, w)))
     for k, o in res.items():
-        print(f"{k[0] + '/s' + k[1] + 'r' + str(k[2]):<10}" + "".join(f"{fmt(o.get(c)):>{w}}" for c, _ in cols))
+        print(f"{k[0] + '/s' + k[1] + 'r' + str(k[2]):<10}" + "".join(f"{fmt(o.get(c)):>{n}}" for (c, _), n in zip(cols, w)))
     for a, os_ in arms.items():
         vals = [stx.median([o[c] for o in os_ if o.get(c) is not None]) if any(o.get(c) is not None for o in os_) else None for c, _ in cols]
-        print(f"{'med ' + a:<10}" + "".join(f"{fmt(v):>{w}}" for v in vals))
+        print(f"{'med_' + a:<10}" + "".join(f"{fmt(v):>{n}}" for v, n in zip(vals, w)))
 
 
 def report(src, cell):
@@ -294,11 +309,14 @@ def report(src, cell):
         m = {a: {c: stx.fmean(o[c] for o in arms[a]) for c in ("D", "Q", "W", "H")} for a in (x, y)}
         d = {c: m[x][c] - m[y][c] for c in m[x]}
         tot = d["D"] or 1.0
-        cm = {a: {c: stx.fmean(o[c] for o in arms[a]) for c in ("Csrc", "F0", "F1", "room_rt", "D_rt", "D_src")} for a in (x, y)}
+        cm = {a: {c: stx.fmean(o[c] for o in arms[a]) for c in ("Csrc", "F0", "F1", "room_rt", "D_rt", "D_src", "pin_src", "FW0", "FW1", "B0", "B1")} for a in (x, y)}
         dc = {c: cm[x][c] - cm[y][c] for c in cm[x]}
-        print(f"{x} - {y}: pinned-store model: room C - F0 - F1 {cm[y]['room_rt']:.0f} -> {cm[x]['room_rt']:.0f} "
-              f"({cm[x]['room_rt'] / cm[y]['room_rt']:.3f}x) = dC {dc['Csrc']:+.0f} - dF0 {dc['F0']:+.0f} - dF1 {dc['F1']:+.0f};"
-              f" D_rt ratio {cm[x]['D_rt'] / cm[y]['D_rt']:.3f} against measured D_src ratio {cm[x]['D_src'] / cm[y]['D_src']:.3f}")
+        print(f"{x} - {y}: per leg, wire occupancy r_x*W_x against quinn queue B_x (arm means): leg 0 {dc['FW0']:+.0f} wire / {dc['B0']:+.0f} queue,"
+              f" leg 1 {dc['FW1']:+.0f} wire / {dc['B1']:+.0f} queue")
+        if min(cm[x]["pin_src"], cm[y]["pin_src"]) >= 0.5:
+            print(f"{x} - {y}: pinned-store accounting (both arms pinned): room C - F0 - F1 {cm[y]['room_rt']:.0f} -> {cm[x]['room_rt']:.0f} "
+                  f"({cm[x]['room_rt'] / cm[y]['room_rt']:.3f}x) = dC {dc['Csrc']:+.0f} - dF0 {dc['F0']:+.0f} - dF1 {dc['F1']:+.0f};"
+                  f" D_rt ratio {cm[x]['D_rt'] / cm[y]['D_rt']:.3f} against measured D_src ratio {cm[x]['D_src'] / cm[y]['D_src']:.3f}")
         print(f"{x} - {y}: dD = {d['D']:+.0f} ms ({m[x]['D'] / m[y]['D']:.3f}x of means) = dQ* {d['Q']:+.0f} ({d['Q'] / tot:+.1%})"
               f" + dW* {d['W']:+.0f} ({d['W'] / tot:+.1%}) + dH {d['H']:+.0f} ({d['H'] / tot:+.1%})"
               f"  [ticks without legs {d['D'] - d['Q'] - d['W'] - d['H']:+.0f}]")
