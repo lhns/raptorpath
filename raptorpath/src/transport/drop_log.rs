@@ -47,6 +47,13 @@ pub struct DropMirror {
     bytes: usize,
     /// Entries retired as transmitted, against quinn's `frame_tx.datagram`.
     retired_tx: u64,
+    /// The last hand-off read quinn, so the mirror held quinn's queue when
+    /// it ended (races aside): a later full read then needs no `stats()`
+    /// unless [`Self::full_is_ambiguous`].
+    synced: bool,
+    /// Hand-offs quinn accepted (the drain check's `accepted`). Owner-local:
+    /// only the owner reads it.
+    pub accepted: u64,
 }
 
 impl DropMirror {
@@ -91,7 +98,27 @@ impl DropMirror {
             self.bytes -= len as usize;
         }
         self.retired_tx = self.retired_tx.max(tx);
+        self.synced = false;
         n - k as u64
+    }
+
+    /// quinn's queue reads full (space 0) and the mirror held quinn's queue
+    /// after the last hand-off. Since then the driver transmitted some
+    /// `k ≥ 0` front entries. If `k ≥ 1`, quinn now holds at most `cap`
+    /// (after any hand-off it holds at most `cap` plus the last datagram),
+    /// so reading full means it holds exactly `cap`: some front prefix sums
+    /// to `bytes − cap`. When none does, `k = 0` and the mirror is quinn's
+    /// queue; only otherwise is the transmitted count needed.
+    pub fn full_is_ambiguous(&self, cap: usize) -> bool {
+        let excess = self.bytes.saturating_sub(cap);
+        let mut sum = 0usize;
+        for &(len, _) in &self.q {
+            sum += len as usize;
+            if sum >= excess {
+                return sum == excess;
+            }
+        }
+        false
     }
 
     /// quinn's own eviction loop, replayed: `while bytes > cap: pop_front`.
@@ -107,11 +134,12 @@ impl DropMirror {
     /// quinn's queue read empty (`space == cap`) at transmitted count `tx`:
     /// nothing is queued, so reset the mirror. Returns the net over-count of
     /// the evictions logged so far: `logged − (accepted − tx)`.
-    pub fn drained(&mut self, tx: u64, accepted: u64, logged: u64) -> i64 {
+    pub fn drained(&mut self, tx: u64, logged: u64) -> i64 {
         self.q.clear();
         self.bytes = 0;
         self.retired_tx = tx;
-        logged as i64 - accepted.saturating_sub(tx) as i64
+        self.synced = false;
+        logged as i64 - self.accepted.saturating_sub(tx) as i64
     }
 
     pub fn len(&self) -> usize {
@@ -138,8 +166,6 @@ pub struct DropLog {
     /// Datagrams staged by a producer that never reached quinn (too large
     /// at staging, or orphaned with a removed path).
     pub staged: AtomicU64,
-    /// Hand-offs quinn accepted (the drain check's `accepted`).
-    pub accepted: AtomicU64,
     /// `ldr`: the net over-count of logged evictions found at the latest
     /// drain (logged − (accepted − transmitted)); 0 when exact.
     pub race: std::sync::atomic::AtomicI64,
@@ -193,7 +219,7 @@ impl DropLog {
     /// empty, with its transmitted DATAGRAM count.
     pub fn on_drained(&self, m: &mut DropMirror, tx: u64) {
         let logged = self.data.load(Relaxed) + self.ctrl.load(Relaxed);
-        let over = m.drained(tx, self.accepted.load(Relaxed), logged);
+        let over = m.drained(tx, logged);
         self.race.store(over, Relaxed);
     }
 }
@@ -202,7 +228,8 @@ impl DropLog {
 /// evict, quinn's state is read BEFORE the hand-off (the eviction is decided
 /// against the state on entry) and the mirror resynced; the eviction is
 /// replayed only AFTER quinn accepted the datagram (quinn returns its errors
-/// before its eviction loop). `space` and `tx` read quinn
+/// before its eviction loop). A full read after a hand-off that read quinn
+/// costs no `stats()` unless [`DropMirror::full_is_ambiguous`]. `space` and `tx` read quinn
 /// (`datagram_send_buffer_space()`, `stats().frame_tx.datagram`; `space` may
 /// return a value the caller already read); `send` hands the datagram.
 /// Returns `send`'s result.
@@ -216,18 +243,20 @@ pub fn hand_off<E>(
     tx: impl FnOnce() -> u64,
     send: impl FnOnce() -> Result<(), E>,
 ) -> Result<(), E> {
-    if m.may_evict(cap) {
+    let read = m.may_evict(cap);
+    if read {
         let sp = space();
         if sp > 0 {
             m.sync_space(cap, sp);
-        } else {
+        } else if !m.synced || m.full_is_ambiguous(cap) {
             m.sync_tx(tx());
         }
     }
     let r = send();
+    m.synced = read;
     match &r {
         Ok(()) => {
-            log.accepted.fetch_add(1, Relaxed);
+            m.accepted += 1;
             m.evict(cap, |t| log.drop(t, DropKind::Evicted));
             m.push(len, tag);
         }
@@ -312,6 +341,44 @@ mod tests {
         assert_eq!(d as usize, want.len());
         assert_eq!(c as usize, q.evicted.len() - want.len(), "control evictions are counted, not logged");
         assert_eq!((r, s, race), (0, 0, 0));
+    }
+
+    /// The same at a capacity no prefix of the queue can sum to: every full
+    /// read after a synced hand-off skips the transmitted count (the
+    /// unambiguous branch), and the log is still exactly quinn's evictions.
+    #[test]
+    fn the_replay_is_exact_without_the_transmitted_count_when_unambiguous() {
+        for cap in [12_345usize, 4 << 20] {
+            let mut seq = Vec::new();
+            for s in 0..(cap as u64 / 1200 * 4) {
+                seq.push((1200, s, usize::from(s % 3 == 0)));
+                seq.push((60, NO_SEQ, 0));
+            }
+            let (got, log, q) = run(&seq, cap);
+            let want: Vec<u64> = q.evicted.iter().copied().filter(|&t| t != NO_SEQ).collect();
+            assert!(!want.is_empty(), "cap {cap}: the cell must evict");
+            assert_eq!(got, want, "cap {cap}");
+            assert_eq!(log.counts().4, 0);
+        }
+    }
+
+    /// While quinn stays full with nothing transmitted, only the first full
+    /// read (the mirror not yet synced) reads quinn's transmitted count.
+    #[test]
+    fn a_synced_full_queue_reads_no_transmitted_count() {
+        let cap = 3000;
+        let mut m = DropMirror::default();
+        let log = DropLog::default();
+        let mut q = Quinn::new(cap);
+        let mut tx_reads = 0;
+        for s in 0..20u64 {
+            let sp = q.space();
+            hand_off(&mut m, &log, cap, 1200, s, || sp, || { tx_reads += 1; 0 }, || q.send(1200, s)).unwrap();
+        }
+        assert_eq!(tx_reads, 1);
+        let mut got = Vec::new();
+        log.drain_into(&mut got);
+        assert_eq!(got, q.evicted);
     }
 
     /// No eviction, no read of quinn: below capacity the hand-off only pushes.
@@ -444,7 +511,7 @@ mod tests {
             let tx = c.stats().frame_tx.datagram;
             log.on_drained(&mut m, tx);
             let (d, ctl, _, _, ldr) = log.counts();
-            let accepted = log.accepted.load(Relaxed);
+            let accepted = m.accepted;
             let truth = accepted - tx;
             println!("[DROPSTRESS] accepted={accepted} tx={tx} quinn_evicted={truth} logged={} ldr={ldr}", d + ctl);
             assert!(truth > 1000, "the stress must evict ({truth})");
@@ -496,8 +563,10 @@ mod tests {
     /// and it yields so quinn's driver transmits. Two runtimes: `solo`
     /// (current-thread: the driver runs only at the yields) and `contended`
     /// (2 workers: the driver runs concurrently and contends for quinn's
-    /// lock). Two queues: `quiet` (the shipped 4 MiB) and `evicting`
-    /// (64 KiB). Each run is a fresh connection; the arms rotate order
+    /// lock). Two queues: `never-full` (1 GiB: quinn never evicts, and the
+    /// mirror is bounded by the publish's retirement only) and `evicting`
+    /// (64 KiB). (A 4 MiB queue evicts in the contended runtime, whose loop
+    /// outruns loopback.) Each run is a fresh connection; the arms rotate order
     /// across rounds. Reports the median and the 10th/90th percentiles of
     /// the per-round ns/send, and quinn's evictions (accepted − transmitted
     /// after the queue drains). `--ignored --nocapture`; asserts nothing.
@@ -506,7 +575,7 @@ mod tests {
     fn ns_per_hand_off_with_quinn() {
         let _ = rustls::crypto::ring::default_provider().install_default();
         const ARMS: [&str; 5] = ["bare", "space", "stats", "book", "replay"];
-        const ROUNDS: usize = 15;
+        const ROUNDS: usize = 25;
         const WARM: u64 = 20;
         const N: u64 = 64 * 800;
         for contended in [false, true] {
@@ -516,7 +585,7 @@ mod tests {
                 tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
             };
             rt.block_on(async {
-                for (qname, cap) in [("quiet", 4usize << 20), ("evicting", 64 << 10)] {
+                for (qname, cap) in [("never-full", 1usize << 30), ("evicting", 64 << 10)] {
                     let mut ns: Vec<Vec<f64>> = vec![Vec::new(); ARMS.len()];
                     let mut evicted = vec![0u64; ARMS.len()];
                     for round in 0..ROUNDS {
@@ -548,7 +617,7 @@ mod tests {
                                             }
                                             3 => {
                                                 if c2.send_datagram(payload.clone()).is_ok() {
-                                                    log.accepted.fetch_add(1, Relaxed);
+                                                    m.accepted += 1;
                                                     m.evict(cap, |t| log.drop(t, DropKind::Evicted));
                                                     m.push(1200, seq);
                                                 }

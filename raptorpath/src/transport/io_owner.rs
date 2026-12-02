@@ -410,11 +410,11 @@ pub struct PathView {
     pub owner_thread: AtomicU64,
     pub drv_on: AtomicU64,
     pub drv_off: AtomicU64,
-    /// Emptied batch `Vec`s, returned by the owner for the producers' reuse.
-    pool: parking_lot::Mutex<Vec<Vec<Bytes>>>,
-    /// Emptied data-lane tag `Vec`s (the `path_seq` of each staged data
-    /// datagram), returned by the owner like `pool`.
-    tag_pool: parking_lot::Mutex<Vec<Vec<u64>>>,
+    /// Emptied batch `Vec`s, returned by the owner for the producers' reuse:
+    /// datagram `Vec`s, and the data lane's tag `Vec`s (the `path_seq` of
+    /// each staged data datagram), under one lock so a data batch costs no
+    /// more lock round trips than before the tags.
+    pool: parking_lot::Mutex<BatchPool>,
     /// The local-drop log: data datagrams that took a `path_seq` and never
     /// reached the wire (paper §11.3, the local-drop law).
     pub drops: super::drop_log::DropLog,
@@ -457,8 +457,7 @@ impl PathView {
             owner_thread: AtomicU64::new(0),
             drv_on: AtomicU64::new(0),
             drv_off: AtomicU64::new(0),
-            pool: parking_lot::Mutex::new(Vec::new()),
-            tag_pool: parking_lot::Mutex::new(Vec::new()),
+            pool: parking_lot::Mutex::new(BatchPool::default()),
             drops: super::drop_log::DropLog::default(),
             inbound_pool: parking_lot::Mutex::new(Vec::new()),
             conn_lost: std::sync::OnceLock::new(),
@@ -527,7 +526,13 @@ impl PathView {
 
     /// A batch `Vec` for a producer: a recycled one when available.
     pub fn take_vec(&self) -> Vec<Bytes> {
-        self.pool.lock().pop().unwrap_or_default()
+        self.pool.lock().vecs.pop().unwrap_or_default()
+    }
+
+    /// A data-lane batch `Vec` and its tag `Vec`, in one lock.
+    fn take_data(&self) -> (Vec<Bytes>, Vec<u64>) {
+        let mut p = self.pool.lock();
+        (p.vecs.pop().unwrap_or_default(), p.tags.pop().unwrap_or_default())
     }
 
     /// An inbound batch `Vec` for the owner's next poll: a recycled one when
@@ -559,22 +564,19 @@ impl PathView {
         }
     }
 
-    fn recycle(&self, mut v: Vec<Bytes>) {
+    /// Return a drained batch `Vec` and (data lane) its tag `Vec`, in one
+    /// lock.
+    fn recycle(&self, mut v: Vec<Bytes>, mut tags: Vec<u64>) {
         v.clear();
-        if v.capacity() > 0 {
-            self.pool.lock().push(v);
-        }
-    }
-
-    /// A data-lane tag `Vec` for a producer: a recycled one when available.
-    fn take_tags(&self) -> Vec<u64> {
-        self.tag_pool.lock().pop().unwrap_or_default()
-    }
-
-    fn recycle_tags(&self, mut v: Vec<u64>) {
-        v.clear();
-        if v.capacity() > 0 {
-            self.tag_pool.lock().push(v);
+        tags.clear();
+        if v.capacity() > 0 || tags.capacity() > 0 {
+            let mut p = self.pool.lock();
+            if v.capacity() > 0 {
+                p.vecs.push(v);
+            }
+            if tags.capacity() > 0 {
+                p.tags.push(tags);
+            }
         }
     }
 
@@ -584,6 +586,13 @@ impl PathView {
             self.drops.drop(t, super::drop_log::DropKind::Staged);
         }
     }
+}
+
+/// [`PathView`]'s pool of emptied batch `Vec`s.
+#[derive(Default)]
+struct BatchPool {
+    vecs: Vec<Vec<Bytes>>,
+    tags: Vec<Vec<u64>>,
 }
 
 fn registry() -> &'static parking_lot::Mutex<Vec<Weak<PathView>>> {
@@ -1337,8 +1346,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                                 let tag = tags.get(i).copied().unwrap_or(super::drop_log::NO_SEQ);
                                 send_one(conn, &a, &mut shim_q, &mut mirror, cap, b, tag);
                             }
-                            view.recycle(dgrams);
-                            view.recycle_tags(tags);
+                            view.recycle(dgrams, tags);
                             dirty = true;
                         }
                         IoCmd::Stream { data, reply } => streams.push_back((data, reply)),
@@ -1809,8 +1817,7 @@ impl TxBatch {
             None => {
                 let io = lookup(path)
                     .ok_or_else(|| anyhow::anyhow!("no connection on path {path}"))?;
-                let data = io.view.take_vec();
-                let tags = io.view.take_tags();
+                let (data, tags) = io.view.take_data();
                 let ctrl = io.view.take_vec();
                 self.slots.push(Slot { path, io, data, tags, ctrl });
                 self.slots.len() - 1
@@ -1887,12 +1894,15 @@ impl TxBatch {
                 if v.is_empty() {
                     continue;
                 }
-                let fresh = s.io.view.take_vec();
+                let (fresh, fresh_tags) = match lane {
+                    Lane::Data => s.io.view.take_data(),
+                    Lane::Ctrl => (s.io.view.take_vec(), Vec::new()),
+                };
                 let dgrams = std::mem::replace(v, fresh);
                 let n = dgrams.len() as u64;
                 let tags = match lane {
-                    Lane::Data => std::mem::replace(&mut s.tags, s.io.view.take_tags()),
-                    Lane::Ctrl => Vec::new(),
+                    Lane::Data => std::mem::replace(&mut s.tags, fresh_tags),
+                    Lane::Ctrl => fresh_tags,
                 };
                 let cmd = IoCmd::Send { lane, dgrams, tags };
                 let res = if crate::task_obs::deep() {
