@@ -791,6 +791,12 @@ impl QuicTransport {
         out.stage(&|p| self.io(p), epoch, path_id, lane, b)
     }
 
+    /// Variant F1: wake `path_id`'s owner at the producer's next flush.
+    pub(crate) fn nudge(&self, out: &mut TxBatch, path_id: PathId) {
+        let epoch = self.epoch.load(std::sync::atomic::Ordering::Acquire);
+        let _ = out.nudge(&|p| self.io(p), epoch, path_id);
+    }
+
     /// Hand the producer's staged batches to their owners (one `IoCmd` per
     /// path and lane). Call once per producer loop iteration, before the
     /// producer waits.

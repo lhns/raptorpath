@@ -2046,6 +2046,7 @@ async fn run_window_sender(
     let mut hg = hoff_gate::HandoffGate::new(pol.hoff_gate_on);
     // The gate's `[HOFF]` window gauges ride `RWM_DIAG`, like the line that prints them.
     hg.set_gauges(pol.diag_on);
+    hg.set_timer_wanted(pol.hoff_timer_wanted);
     macro_rules! sctx {
         () => {
             SenderCtx {
@@ -2845,6 +2846,10 @@ async fn run_window_sender(
         txp.sec(TxSec::Flush);
         if hg.on() {
             hg.end_turn_live();
+            // F1: wake the owners whose republish timer this turn's last look wants.
+            for &p in hg.nudges() {
+                transport.nudge(&mut st.tx, p);
+            }
         }
         transport.flush(&mut st.tx).await;
         txp.sec(TxSec::Select);

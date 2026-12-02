@@ -245,6 +245,13 @@ pub struct HoffCounters {
     /// (gauge only), so on a line of its own.
     pub own_gap_max_us: AtomicU64,
     _p5: LinePad,
+    // ── variant F1 (`RWM_HOFF_TIMER_WANTED`): written by the producer on edges ──
+    /// The producer's last look found this path closed (B ≥ β): the owner's
+    /// republish timer is wanted. Read by the owner once per poll under F1.
+    pub wanted: AtomicBool,
+    /// Nudges the producer sent on a false → true edge of `wanted` (gauge).
+    pub nudges: AtomicU64,
+    _p6: LinePad,
 }
 
 /// 128 bytes of padding: one cache line pair (adjacent-line prefetch on x86).
@@ -775,6 +782,9 @@ pub(crate) enum IoCmd {
     Accept { reply: oneshot::Sender<anyhow::Result<u16>> },
     /// Close the connection and end the owner.
     Close,
+    /// Variant F1: the producer's look just turned `hoff.wanted` true. Carries
+    /// nothing; the owner's poll that drains it evaluates the republish rule.
+    Nudge,
 }
 
 /// A path's handle as the rest of the engine holds it: the owner's channel
@@ -1138,6 +1148,7 @@ async fn owner_body(mut a: OwnerArgs) {
             IoCmd::Connect { peer, reply } => (connect(&ep, &a, peer).await, reply),
             IoCmd::Accept { reply } => (accept(&ep, &a).await, reply),
             IoCmd::Close => return,
+            IoCmd::Nudge => continue,
             IoCmd::Stream { reply, .. } => {
                 let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", a.path)));
                 continue;
@@ -1271,6 +1282,8 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
     // change tokio's seeded start draw, and with it every sim trace, arm off
     // (`docs/derivations/sim-engine.md`).
     let hoff_gate = crate::gates::get().hoff_gate;
+    // Variant F1 (`RWM_HOFF_TIMER_WANTED`): arm only while the producer's last look was closed.
+    let timer_wanted = crate::gates::get().hoff_timer_wanted;
     let mut republish: Option<(Instant, tokio::time::Instant)> = None;
     // The republish timer fired in this loop pass (for the idle-wake gauge).
     let mut timer_fired = false;
@@ -1365,6 +1378,8 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                             let _ = reply.send(Err(anyhow::anyhow!("path {path} is already connected")));
                         }
                         IoCmd::Close => close = true,
+                        // F1: the rule below reads the new `wanted`.
+                        IoCmd::Nudge => {}
                     }
                 }
                 section_end(ctr, sec);
@@ -1560,7 +1575,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
         if hoff_gate
             && republish.is_none()
             && crate::net::hoff_gate::owner_republishes(
-                true,
+                crate::net::hoff_gate::owner_armed(timer_wanted, view.hoff.wanted.load(Relaxed)),
                 ctr.tx_dgrams.load(Relaxed) + ctr.ctrl_dgrams.load(Relaxed),
                 view.hoff.dropped.load(Relaxed) + view.hoff.quinn_discards.load(Relaxed),
                 view.frame_tx_dgram.load(Relaxed),
@@ -1744,6 +1759,8 @@ struct Slot {
     io: PathIo,
     data: Vec<Bytes>,
     ctrl: Vec<Bytes>,
+    /// F1: send the owner an [`IoCmd::Nudge`] at the flush if nothing else goes.
+    nudge: bool,
 }
 
 impl TxBatch {
@@ -1767,20 +1784,7 @@ impl TxBatch {
         lane: Lane,
         b: Bytes,
     ) -> anyhow::Result<()> {
-        if epoch != self.epoch {
-            self.revalidate(lookup, epoch);
-        }
-        let i = match self.slots.iter().position(|s| s.path == path) {
-            Some(i) => i,
-            None => {
-                let io = lookup(path)
-                    .ok_or_else(|| anyhow::anyhow!("no connection on path {path}"))?;
-                let data = io.view.take_vec();
-                let ctrl = io.view.take_vec();
-                self.slots.push(Slot { path, io, data, ctrl });
-                self.slots.len() - 1
-            }
-        };
+        let i = self.slot(lookup, epoch, path)?;
         let s = &mut self.slots[i];
         if let Some(max) = s.io.view.max_datagram_size() {
             if b.len() > max {
@@ -1802,6 +1806,33 @@ impl TxBatch {
             Lane::Data => s.data.push(b),
             Lane::Ctrl => s.ctrl.push(b),
         }
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// The slot of `path`, created on first use.
+    fn slot(&mut self, lookup: &dyn Fn(PathId) -> Option<PathIo>, epoch: u64, path: PathId) -> anyhow::Result<usize> {
+        if epoch != self.epoch {
+            self.revalidate(lookup, epoch);
+        }
+        Ok(match self.slots.iter().position(|s| s.path == path) {
+            Some(i) => i,
+            None => {
+                let io = lookup(path).ok_or_else(|| anyhow::anyhow!("no connection on path {path}"))?;
+                let data = io.view.take_vec();
+                let ctrl = io.view.take_vec();
+                self.slots.push(Slot { path, io, data, ctrl, nudge: false });
+                self.slots.len() - 1
+            }
+        })
+    }
+
+    /// Variant F1: wake `path`'s owner at this flush. A batch for the path is
+    /// nudge enough (the owner evaluates its rule after every drain); with none
+    /// staged, the flush sends one [`IoCmd::Nudge`].
+    pub(crate) fn nudge(&mut self, lookup: &dyn Fn(PathId) -> Option<PathIo>, epoch: u64, path: PathId) -> anyhow::Result<()> {
+        let i = self.slot(lookup, epoch, path)?;
+        self.slots[i].nudge = true;
         self.dirty = true;
         Ok(())
     }
@@ -1834,6 +1865,9 @@ impl TxBatch {
         }
         self.dirty = false;
         for s in &mut self.slots {
+            if std::mem::take(&mut s.nudge) && s.data.is_empty() && s.ctrl.is_empty() {
+                let _ = s.io.tx.send(IoCmd::Nudge).await;
+            }
             for lane in [Lane::Data, Lane::Ctrl] {
                 let v = match lane {
                     Lane::Data => &mut s.data,
