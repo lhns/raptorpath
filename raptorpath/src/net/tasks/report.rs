@@ -141,7 +141,7 @@ pub(crate) async fn run_report(
 /// (threading Q2; through Q1 it ran here under one scheduler guard, in this
 /// order): the local send-rate feed, the dead-path check (after applying
 /// the receiver's latest arrival stamps), the MTU store, the in-flight
-/// expiry / leak guard, and the PathReport build — the TX values from the
+/// expiry, and the PathReport build — the TX values from the
 /// sender's estimator, the incoming loss and jitter from its mirror of the
 /// receiver's publication. Returns the reports to send, one per LIVE path.
 pub(crate) fn report_tick_tx(
@@ -172,17 +172,15 @@ pub(crate) fn report_tick_tx(
         }
     }
 
-    // in_flight leak guard (backstop): time-based expiry
-    // (PathState::expire_in_flight, RTT-timescale) is the primary
-    // release for stranded budget; the 25% decay remains as a
-    // last-resort backstop for anything the expiry can't see
-    // (e.g. direct in_flight writes that bypassed the charge log).
+    // The in-flight expiry sweep on every path (stranded budget: a charge
+    // whose ack or loss evidence never came). No other write: every
+    // sequence is charged (`BatchCounter::next_charged`), so nothing reaches
+    // the count past the charge log, and the former 25 % leak guard above
+    // cwnd would cut an honest count with nothing to give it back (ledger
+    // E15, inflight-count.md §6).
     for pid in sched.all_path_ids() {
         if let Some(path) = sched.path_mut(pid) {
             path.expire_in_flight();
-            if path.in_flight > path.cwnd {
-                path.in_flight -= path.in_flight / 4;
-            }
         }
     }
 

@@ -2541,6 +2541,7 @@ async fn run_window_sender(
                     mpd_pf_floor: &mpd_pf_floor,
                     mpd_pf_clock: &mpd_pf_clock,
                     mpd_pf_sum: &mpd_pf_sum,
+                    batch_counter,
                 },
                 symbol_size,
                 reliable,
@@ -3542,7 +3543,7 @@ async fn run_window_sender(
                             .unwrap_or(st.last_source_path)
                     };
                     let now_r = now_us();
-                    let seqs = batch_counter.next(path);
+                    let seqs = batch_counter.next_charged(&mut *scheduler, path);
                     let batch = SymbolBatch::new(vec![sym], now_r, seqs, path);
                     if copy_seq.is_some() {
                         st.tx.mark(crate::transport::io_owner::SendKind::Resend);
@@ -3554,16 +3555,9 @@ async fn run_window_sender(
                             false
                         }
                     };
-                    // The meters, at the handoff, exactly as every other
-                    // correction channel meters them (the gap loop's two
-                    // bypass channels are the exception, not the rule, and a
-                    // new channel does not inherit an exception).
-                    {
-                        let sched = &mut *scheduler;
-                        if let Some(p) = sched.path_mut(path) {
-                            p.charge_in_flight(1);
-                        }
-                    }
+                    // The in-flight charge is taken with the sequence above;
+                    // the send meter, at the handoff, as every other
+                    // correction channel meters it.
                     if let Some(ps) = stats.path_ref(path) {
                         ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
                     }
@@ -3778,9 +3772,34 @@ impl BatchCounter {
         }
     }
 
-    /// `(batch_seq, path_seq)` for one batch about to leave on `path_id` --
-    /// exactly the `seqs` argument of [`SymbolBatch::new`].
-    pub(crate) fn next(&self, path_id: u32) -> (u64, u64) {
+    /// `(batch_seq, path_seq)` for one batch about to leave on `path_id`,
+    /// charged to that path's in-flight count -- exactly the `seqs` argument
+    /// of [`SymbolBatch::new`]. The one way a send site takes a sequence
+    /// (ledger E15, paper §5.7): the receiver counts every `path_seq` into
+    /// `cum_expected` and the WindowAck releases it, so a sequence taken
+    /// without a charge releases a slot another datagram paid for. The charge
+    /// is unconditional, whatever the channel (source, correction, recovery).
+    /// `PathStats::symbols_sent` stays with the callers.
+    pub(crate) fn next_charged(&self, sched: &mut crate::scheduler::Scheduler, path_id: u32) -> (u64, u64) {
+        let seqs = self.take_seq_uncharged(path_id);
+        if let Some(p) = sched.path_mut(path_id) {
+            p.charge_in_flight(1);
+        }
+        seqs
+    }
+
+    /// n_i of the in-flight formula (paper §5.7): sequences taken on
+    /// `path_id` so far. Read by the `[DIAG]` `ifd=` gauge.
+    pub(crate) fn taken(&self, path_id: u32) -> u64 {
+        match self.dense.get(path_id as usize) {
+            Some(slot) => slot.load(Ordering::Relaxed),
+            None => self.overflow.lock().get(&path_id).copied().unwrap_or(0),
+        }
+    }
+
+    /// The raw sequencer. Its only non-test caller is the charging helper
+    /// above (pinned by `every_path_seq_is_charged_to_in_flight`).
+    pub(crate) fn take_seq_uncharged(&self, path_id: u32) -> (u64, u64) {
         let global = self.global.fetch_add(1, Ordering::Relaxed);
         let path_seq = match self.dense.get(path_id as usize) {
             Some(slot) => slot.fetch_add(1, Ordering::Relaxed),
