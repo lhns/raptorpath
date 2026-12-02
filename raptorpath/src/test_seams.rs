@@ -301,7 +301,14 @@ pub fn bound_summary() -> String {
 /// shipped `DATAGRAM_SEND_BUFFER` stands. The capacity the hand-off gate's
 /// discard accounting compares with is not moved (the gate is off there).
 pub fn dgram_send_buffer(t: &mut quinn::TransportConfig) {
-    if let Some(n) = std::env::var("RWM_TEST_DGRAM_SNDBUF").ok().and_then(|v| v.parse::<usize>().ok()) {
+    if let Some(n) = dgram_send_buffer_override() {
         t.datagram_send_buffer_size(n);
     }
+}
+
+/// `RWM_TEST_DGRAM_SNDBUF`, read once (the owner's drop-log replay needs the
+/// same capacity quinn was configured with).
+pub fn dgram_send_buffer_override() -> Option<usize> {
+    static V: OnceLock<Option<usize>> = OnceLock::new();
+    *V.get_or_init(|| std::env::var("RWM_TEST_DGRAM_SNDBUF").ok().and_then(|v| v.parse::<usize>().ok()))
 }

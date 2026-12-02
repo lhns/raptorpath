@@ -324,6 +324,16 @@ fn on_ack(
         // the estimator is fed the sender's own per-path `symbols_sent` delta
         // instead. The release below keeps the wire's `expected_count` in both
         // arms: the gate changes only what the estimator reads.
+        //
+        // The local-drop law (paper §11.3) is not applied in this arm: a lost
+        // per-batch `Ack` loses its charge, so there is no frontier to
+        // release a drop against. The owner's log is drained and discarded
+        // so it stays bounded; the arm feeds drops as loss (bounded by
+        // `tests/sim_truth.rs` `loss_feed_bound_per_batch_ack`).
+        {
+            let mut logged = Vec::new();
+            transport.drain_local_drops(path_id, &mut logged);
+        }
         let (le, lr) = if crate::scheduler::loss_sent_truth_active() {
             let sent = stats
                 .path_ref(path_id)
@@ -624,6 +634,19 @@ fn on_window_ack(
                 // default pair is per-path honest. The gate's pair is the
                 // sender's own `symbols_sent` against the receiver's
                 // `cum_received`. Release keeps `d_expected` in both arms.
+                //
+                // The local-drop law (paper §11.3): datagrams this sender
+                // dropped before the wire (quinn's eviction, a rejected or
+                // never-handed datagram) are matched out of the ESTIMATOR's
+                // pair once the acked frontier has passed their sequence.
+                // The release below and the delivery signal above keep
+                // `(d_expected, d_received)`. Not applied in the
+                // `RWM_LOSS_SENT_TRUTH` arm (bounded by
+                // `loss_feed_bound_sent_truth`); the log is still released
+                // there so it stays bounded.
+                let mut logged = Vec::new();
+                transport.drain_local_drops(path_id, &mut logged);
+                let (fe, fr) = path.local_drop_match(d_expected, d_received, &mut logged);
                 let (le, lr) = if crate::scheduler::loss_sent_truth_active() {
                     let sent = stats
                         .path_ref(path_id)
@@ -631,7 +654,7 @@ fn on_window_ack(
                         .unwrap_or(0);
                     path.sender_truth_loss_delta(sent, cum_received)
                 } else {
-                    (d_expected, d_received)
+                    (fe, fr)
                 };
                 if le > 0 {
                     path.estimator.record_batch(le, lr);

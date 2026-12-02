@@ -412,6 +412,12 @@ pub struct PathView {
     pub drv_off: AtomicU64,
     /// Emptied batch `Vec`s, returned by the owner for the producers' reuse.
     pool: parking_lot::Mutex<Vec<Vec<Bytes>>>,
+    /// Emptied data-lane tag `Vec`s (the `path_seq` of each staged data
+    /// datagram), returned by the owner like `pool`.
+    tag_pool: parking_lot::Mutex<Vec<Vec<u64>>>,
+    /// The local-drop log: data datagrams that took a `path_seq` and never
+    /// reached the wire (paper §11.3, the local-drop law).
+    pub drops: super::drop_log::DropLog,
     /// Emptied inbound batch `Vec`s, returned by the receiver (threading R1)
     /// so the owner's next poll fills a warm `Vec` instead of growing a new
     /// one from zero capacity. Bounded: see [`INBOUND_POOL_MAX`].
@@ -452,6 +458,8 @@ impl PathView {
             drv_on: AtomicU64::new(0),
             drv_off: AtomicU64::new(0),
             pool: parking_lot::Mutex::new(Vec::new()),
+            tag_pool: parking_lot::Mutex::new(Vec::new()),
+            drops: super::drop_log::DropLog::default(),
             inbound_pool: parking_lot::Mutex::new(Vec::new()),
             conn_lost: std::sync::OnceLock::new(),
         });
@@ -555,6 +563,25 @@ impl PathView {
         v.clear();
         if v.capacity() > 0 {
             self.pool.lock().push(v);
+        }
+    }
+
+    /// A data-lane tag `Vec` for a producer: a recycled one when available.
+    fn take_tags(&self) -> Vec<u64> {
+        self.tag_pool.lock().pop().unwrap_or_default()
+    }
+
+    fn recycle_tags(&self, mut v: Vec<u64>) {
+        v.clear();
+        if v.capacity() > 0 {
+            self.tag_pool.lock().push(v);
+        }
+    }
+
+    /// Log every data tag of a batch that will never reach the wire.
+    fn drop_tags(&self, tags: &[u64]) {
+        for &t in tags {
+            self.drops.drop(t, super::drop_log::DropKind::Staged);
         }
     }
 }
@@ -707,7 +734,9 @@ pub enum Lane {
 /// One message to a path's owner.
 pub(crate) enum IoCmd {
     /// Datagrams to send, in order.
-    Send { lane: Lane, dgrams: Vec<Bytes> },
+    /// `tags`: each data datagram's `path_seq`, parallel to `dgrams` (empty
+    /// for the control lane, whose datagrams carry none).
+    Send { lane: Lane, dgrams: Vec<Bytes>, tags: Vec<u64> },
     /// One reliable control message (a framed `WireMessage`) on a fresh uni
     /// stream; the reply carries the outcome.
     Stream { data: Bytes, reply: oneshot::Sender<anyhow::Result<()>> },
@@ -1092,9 +1121,10 @@ async fn owner_body(mut a: OwnerArgs) {
                 let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", a.path)));
                 continue;
             }
-            IoCmd::Send { dgrams, .. } => {
+            IoCmd::Send { dgrams, tags, .. } => {
                 a.view.ctr.orphaned.fetch_add(dgrams.len() as u64, Relaxed);
                 a.view.hoff.dropped.fetch_add(dgrams.len() as u64, Relaxed);
+                a.view.drop_tags(&tags);
                 continue;
             }
             IoCmd::StartReaders { msg_tx, ctrl_tx, sender_tx } => {
@@ -1203,7 +1233,11 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
     let mut stream_reply: Option<oneshot::Sender<anyhow::Result<()>>> = None;
     // The L0 shim's per-path FIFO release queue (release µs on the shim's
     // clock, datagram) — it lives here so its delayed sends are the owner's.
-    let mut shim_q: VecDeque<(u64, Bytes)> = VecDeque::new();
+    let mut shim_q: VecDeque<(u64, Bytes, u64)> = VecDeque::new();
+    // The replay of quinn's datagram send queue (the local-drop log, paper
+    // §11.3): every hand-off below goes through it.
+    let mut mirror = super::drop_log::DropMirror::default();
+    let cap = crate::transport::quic::datagram_send_cap();
     let far = tokio::time::Instant::now() + Duration::from_secs(86_400);
     let shim_sleep = tokio::time::sleep_until(far);
     tokio::pin!(shim_sleep);
@@ -1242,7 +1276,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                 stream_reply = Some(reply);
             }
         }
-        if let (Some(shim), Some(&(rel, _))) = (a.shim.as_ref(), shim_q.front()) {
+        if let (Some(shim), Some(&(rel, _, _))) = (a.shim.as_ref(), shim_q.front()) {
             if shim_armed != Some(rel) {
                 shim_sleep
                     .as_mut()
@@ -1252,7 +1286,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
         }
         if let Some((_, dl)) = republish {
             let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
-                (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
+                (Some(shim), Some(&(rel, _, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
                 _ => None,
             };
             let d = shim_dl.map_or(dl, |s| s.min(dl));
@@ -1284,7 +1318,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                 let dsec = deep_begin(a.deep);
                 for cmd in cmds.drain(..) {
                     match cmd {
-                        IoCmd::Send { lane, mut dgrams } => {
+                        IoCmd::Send { lane, mut dgrams, tags } => {
                             let n = dgrams.len() as u64;
                             match lane {
                                 Lane::Data => {
@@ -1296,13 +1330,15 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                                     ctr.ctrl_dgrams.fetch_add(n, Relaxed);
                                 }
                             }
-                            for b in dgrams.drain(..) {
+                            for (i, b) in dgrams.drain(..).enumerate() {
                                 if lane == Lane::Ctrl && !a.is_server && test_drop_window_start(&b) {
                                     continue;
                                 }
-                                send_one(conn, &a, &mut shim_q, b);
+                                let tag = tags.get(i).copied().unwrap_or(super::drop_log::NO_SEQ);
+                                send_one(conn, &a, &mut shim_q, &mut mirror, cap, b, tag);
                             }
                             view.recycle(dgrams);
+                            view.recycle_tags(tags);
                             dirty = true;
                         }
                         IoCmd::Stream { data, reply } => streams.push_back((data, reply)),
@@ -1462,9 +1498,20 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                 sleep_for_republish = None;
                 if let Some(shim) = a.shim.as_ref() {
                     let now = shim.now_us();
-                    while shim_q.front().is_some_and(|(rel, _)| *rel <= now) {
-                        let (_, b) = shim_q.pop_front().expect("front");
-                        let ok = conn.send_datagram(b).is_ok();
+                    while shim_q.front().is_some_and(|(rel, _, _)| *rel <= now) {
+                        let (_, b, tag) = shim_q.pop_front().expect("front");
+                        let len = b.len();
+                        let ok = super::drop_log::hand_off(
+                            &mut mirror,
+                            &view.drops,
+                            cap,
+                            len,
+                            tag,
+                            || conn.datagram_send_buffer_space(),
+                            || conn.stats().frame_tx.datagram,
+                            || conn.send_datagram(b),
+                        )
+                        .is_ok();
                         if ok && view.hoff.on {
                             view.hoff.handed.fetch_add(1, Relaxed);
                         }
@@ -1495,6 +1542,19 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
             let sec = section_begin(a.gauge && full);
             let dsec = deep_begin(a.deep && full);
             publish(conn, &view, full, copa_wire);
+            if full && !mirror.is_empty() {
+                // The drop log (paper §11.3): bound the mirror by what quinn
+                // transmitted (the snapshot just read `frame_tx`), and run
+                // the drain check when quinn's queue reads empty (`ldr`).
+                if conn.datagram_send_buffer_space() >= cap {
+                    // Empty, and only this owner adds to it: the transmitted
+                    // count read now is final for everything accepted.
+                    let tx = conn.stats().frame_tx.datagram;
+                    view.drops.on_drained(&mut mirror, tx);
+                } else {
+                    mirror.sync_tx(view.frame_tx_dgram.load(Relaxed));
+                }
+            }
             section_end(ctr, sec);
             deep_end(&ctr.k_pub, dsec);
         }
@@ -1580,26 +1640,49 @@ fn test_drop_window_start(b: &Bytes) -> bool {
 
 /// One datagram: through the L0 shim's queue when it is active, else the
 /// audit (under `RWM_DIAG`) and `send_datagram`.
-fn send_one(conn: &OwnedConn, a: &OwnerArgs, shim_q: &mut VecDeque<(u64, Bytes)>, b: Bytes) {
+#[allow(clippy::too_many_arguments)]
+fn send_one(
+    conn: &OwnedConn,
+    a: &OwnerArgs,
+    shim_q: &mut VecDeque<(u64, Bytes, u64)>,
+    mirror: &mut super::drop_log::DropMirror,
+    cap: usize,
+    b: Bytes,
+    tag: u64,
+) {
     if let Some(shim) = a.shim.as_ref() {
         if let Some(rel) = shim.shape(a.path, a.is_server, b.len()) {
-            shim_q.push_back((rel, b));
+            shim_q.push_back((rel, b, tag));
         } else {
             a.view.hoff.dropped.fetch_add(1, Relaxed); // shaped away before quinn
         }
         return;
     }
     let audit = &a.view.audit;
+    // One read of quinn's free space serves the audit and the drop log's
+    // replay (both read it before the hand-off).
+    let mut space_read: Option<usize> = None;
     if a.dg_audit {
         // Read before the send: quinn's eviction decision is taken against
         // the state on entry.
-        let space = conn.datagram_send_buffer_space() as u64;
-        audit.space.store(space, Relaxed);
+        let space = conn.datagram_send_buffer_space();
+        space_read = Some(space);
+        audit.space.store(space as u64, Relaxed);
         if space == 0 {
             audit.full.fetch_add(1, Relaxed);
         }
     }
-    match conn.send_datagram(b) {
+    let len = b.len();
+    match super::drop_log::hand_off(
+        mirror,
+        &a.view.drops,
+        cap,
+        len,
+        tag,
+        || space_read.unwrap_or_else(|| conn.datagram_send_buffer_space()),
+        || conn.stats().frame_tx.datagram,
+        || conn.send_datagram(b),
+    ) {
         Ok(()) => {
             if a.dg_audit {
                 audit.handoff.fetch_add(1, Relaxed);
@@ -1691,6 +1774,8 @@ struct Slot {
     path: PathId,
     io: PathIo,
     data: Vec<Bytes>,
+    /// Each staged data datagram's `path_seq`, parallel to `data`.
+    tags: Vec<u64>,
     ctrl: Vec<Bytes>,
 }
 
@@ -1714,6 +1799,7 @@ impl TxBatch {
         path: PathId,
         lane: Lane,
         b: Bytes,
+        tag: u64,
     ) -> anyhow::Result<()> {
         if epoch != self.epoch {
             self.revalidate(lookup, epoch);
@@ -1724,8 +1810,9 @@ impl TxBatch {
                 let io = lookup(path)
                     .ok_or_else(|| anyhow::anyhow!("no connection on path {path}"))?;
                 let data = io.view.take_vec();
+                let tags = io.view.take_tags();
                 let ctrl = io.view.take_vec();
-                self.slots.push(Slot { path, io, data, ctrl });
+                self.slots.push(Slot { path, io, data, tags, ctrl });
                 self.slots.len() - 1
             }
         };
@@ -1733,6 +1820,7 @@ impl TxBatch {
         if let Some(max) = s.io.view.max_datagram_size() {
             if b.len() > max {
                 s.io.view.ctr.too_large_staged.fetch_add(1, Relaxed);
+                s.io.view.drops.drop(tag, super::drop_log::DropKind::Staged);
                 anyhow::bail!(
                     "datagram too large for path {path}: {} > max_datagram_size {max} (TooLarge)",
                     b.len()
@@ -1752,7 +1840,10 @@ impl TxBatch {
             h.staged_kind[kind as usize].fetch_add(1, Relaxed);
         }
         match lane {
-            Lane::Data => s.data.push(b),
+            Lane::Data => {
+                s.data.push(b);
+                s.tags.push(tag);
+            }
             Lane::Ctrl => s.ctrl.push(b),
         }
         self.dirty = true;
@@ -1771,6 +1862,7 @@ impl TxBatch {
                 let n = (s.data.len() + s.ctrl.len()) as u64;
                 s.io.view.ctr.orphaned.fetch_add(n, Relaxed);
                 s.io.view.hoff.dropped.fetch_add(n, Relaxed);
+                s.io.view.drop_tags(&s.tags);
                 false
             }
         });
@@ -1798,7 +1890,11 @@ impl TxBatch {
                 let fresh = s.io.view.take_vec();
                 let dgrams = std::mem::replace(v, fresh);
                 let n = dgrams.len() as u64;
-                let cmd = IoCmd::Send { lane, dgrams };
+                let tags = match lane {
+                    Lane::Data => std::mem::replace(&mut s.tags, s.io.view.take_tags()),
+                    Lane::Ctrl => Vec::new(),
+                };
+                let cmd = IoCmd::Send { lane, dgrams, tags };
                 let res = if crate::task_obs::deep() {
                     // The outbound back-pressure witness (`RWM_RTOBS=2`): the
                     // same send, through `try_send` first so a full channel
@@ -1811,18 +1907,21 @@ impl TxBatch {
                         Err(mpsc::error::TrySendError::Full(cmd)) => {
                             c.fl_full.fetch_add(1, Relaxed);
                             let t0 = crate::clock::now();
-                            let r = s.io.tx.send(cmd).await.map_err(|_| ());
+                            let r = s.io.tx.send(cmd).await.map_err(|e| Some(e.0));
                             c.fl_full_ns.fetch_add(t0.clock_elapsed().as_nanos() as u64, Relaxed);
                             r
                         }
-                        Err(mpsc::error::TrySendError::Closed(_)) => Err(()),
+                        Err(mpsc::error::TrySendError::Closed(cmd)) => Err(Some(cmd)),
                     }
                 } else {
-                    s.io.tx.send(cmd).await.map_err(|_| ())
+                    s.io.tx.send(cmd).await.map_err(|e| Some(e.0))
                 };
-                if res.is_err() {
+                if let Err(cmd) = res {
                     s.io.view.ctr.orphaned.fetch_add(n, Relaxed);
                     s.io.view.hoff.dropped.fetch_add(n, Relaxed);
+                    if let Some(IoCmd::Send { tags, .. }) = cmd {
+                        s.io.view.drop_tags(&tags);
+                    }
                 }
             }
         }

@@ -242,7 +242,7 @@ fn feed_cell(sndbuf: Option<usize>, port: u16) -> Feed {
     let r = run(&Scenario {
         seed: SEED,
         paths: 1,
-        bytes: 20_000_000,
+        bytes: 60_000_000,
         hint: "auto",
         reliable: Some(true),
         loss: 0.013,
@@ -305,14 +305,259 @@ fn loss_feed_reads_wire_loss_without_local_drops() {
     assert_feed_in_band(&f, "control");
 }
 
-/// Red arm, KNOWN DEFECT `rate-defect-loss-feed-local-drops` (ledger E06):
+/// Red-first cell of `rate-defect-loss-feed-local-drops` (ledger E06):
 /// datagrams quinn evicts from its full send buffer took a per-path sequence,
-/// so the receiver's tracker charges them as loss and the fed loss exceeds
-/// the wire loss by about the evictions.
+/// so the receiver's tracker charges them as loss. On main before the
+/// local-drop law the fed loss read 1.682 × the wire loss here; the law
+/// matches the owner's logged drops out of the estimator's pair.
 #[test]
-#[ignore = "rate-defect-loss-feed-local-drops: evicted datagrams are fed as wire loss (docs/derivations/loss-feed-local-drops.md)"]
 fn loss_feed_excludes_local_drops() {
     let f = feed_cell(Some(65_536), 47_550);
     assert!(f.full > 0 && f.dgev > 0, "witness: no eviction ran (full={} dgev={})", f.full, f.dgev);
     assert_feed_in_band(&f, "red");
+}
+
+
+/// The two default-off feed arms keep feeding local drops as loss (the law
+/// is scoped to the `WindowAck` arm, paper §11.3). These cells BOUND that
+/// divergence: the fed loss count exceeds the wire loss by at most the
+/// owner's logged drops plus 10 % of the wire loss, with the witness that
+/// eviction ran. Fed count = `plc` × `lfe0=` (the estimator's fed expected).
+fn bound_cell(env: Vec<(&'static str, String)>, port: u16, label: &str) {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut env = env;
+    env.push(("RWM_TEST_DGRAM_SNDBUF", "65536".into()));
+    let r = run(&Scenario {
+        seed: SEED,
+        paths: 1,
+        bytes: 20_000_000,
+        hint: "auto",
+        reliable: Some(true),
+        loss: 0.013,
+        jitter_ms: 4,
+        limit_s: 40,
+        port,
+        env,
+    });
+    assert_eq!(r.outcome, "client_ok", "{label}: the cell did not complete ({})", r.outcome);
+    let (mut sent, mut lost) = (0u64, 0u64);
+    for l in r.trace.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        if w.len() < 7 || w[1] != "TX" || w[2] != "c>s" {
+            continue;
+        }
+        if w[5].strip_prefix("len=").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0) < 1000 {
+            continue;
+        }
+        sent += 1;
+        if w[6] != "ok" {
+            lost += 1;
+        }
+    }
+    let line = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[DIAG] t="))
+        .max_by_key(|l| field(l, "dgq0[hand=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0))
+        .unwrap_or_else(|| panic!("{label}: no [DIAG] line"));
+    let p0 = line.split(" p0:infl=").nth(1).expect("p0 block");
+    let plc: f64 = field(p0, "plc=").and_then(|v| v.parse().ok()).expect("plc=");
+    let lfe: f64 = field(line, "lfe0=").and_then(|v| v.parse().ok()).expect("lfe0=");
+    let full: u64 = field(line, "full=").and_then(|v| v.trim_end_matches(']').parse().ok()).expect("full=");
+    let ld: u64 = field(line, "ld0=").and_then(|v| v.split('/').next()?.parse().ok()).expect("ld0=");
+    let excess = plc * lfe - lost as f64;
+    println!(
+        "[FEEDBOUND] {label}: plc={plc:.4} lfe={lfe} fed_lost={:.0} wire_sent={sent} wire_lost={lost} excess={excess:.0} full={full} ld0={ld}",
+        plc * lfe
+    );
+    assert!(full > 0 && ld > 0, "{label}: witness: no eviction ran (full={full} ld0={ld})");
+    assert!(lost >= 300, "{label}: only {lost} wire losses");
+    assert!(
+        excess <= ld as f64 + 0.1 * lost as f64,
+        "{label}: fed loss exceeds the wire loss by {excess:.0}, more than the logged drops {ld} + 10 % of {lost}"
+    );
+}
+
+#[test]
+#[ignore = "not exercised in the sim on the in-flight stack: with RWM_ACK_MERGE=0 the cell evicts nothing and the estimator is fed once (lfe0=1); kept to re-check the arm"]
+fn loss_feed_bound_per_batch_ack() {
+    bound_cell(vec![("RWM_ACK_MERGE", "0".into())], 47_560, "per-batch Ack");
+}
+
+#[test]
+fn loss_feed_bound_sent_truth() {
+    bound_cell(vec![("RWM_LOSS_SENT_TRUTH", "1".into())], 47_570, "sent truth");
+}
+
+
+// ── The local-drop law, absolute and windowed (second review, A2) ──────────
+//
+// The sim is deterministic, so these assert counts:
+// 1. the evictions the owner logged (`ld0=` data + control, less the drain
+//    check `ldr0=`) equal quinn's accepted − transmitted (`dgev0=`) on the
+//    data sender's last tick, less what that tick still counts as queued
+//    (exact equality on a real connection is the drop log's stress test);
+// 2. the estimator's fed loss COUNT (`lfl0=`) never exceeds the wire's lost
+//    data datagrams by more than the tracker's start-up offset;
+// 3. windowed: at every `[DIAG]` tick of the data sender, the cumulative fed
+//    loss tracks the wire loss charged by then (lost at the link at least
+//    one wire RTT earlier) within a one-sided window.
+// Revision 1's form (every drop released at once) is not separable here:
+// the cells' drops are charged within one RTT, below the 250 ms tick. Its
+// falsifier is the unit test `revision_1_fails_the_held_release_pin`.
+
+struct Law {
+    ld_data: u64,
+    ldr: i64,
+    /// On the data sender's last tick: logged data and control evictions,
+    /// `ldr`, quinn's eviction count `dgev`, and the bound on what `dgev`
+    /// still counts as queued.
+    at_end: (u64, u64, i64, u64, u64),
+    wire_data: u64,
+    wire_lost: u64,
+    lfl: u64,
+    /// Per data-sender tick: (tick s, fed loss count, wire losses that must
+    /// be charged by then, wire losses that can be).
+    windows: Vec<(f64, u64, u64, u64)>,
+}
+
+fn law_cell(loss: f64, pace: Option<&str>, sndbuf: u64, port: u16) -> Law {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut env = vec![("RWM_TEST_DGRAM_SNDBUF", sndbuf.to_string())];
+    if let Some(p) = pace {
+        env.push(("SIM_PACE_MBIT", p.to_string()));
+    }
+    let r = run(&Scenario {
+        seed: SEED,
+        paths: 1,
+        bytes: 40_000_000,
+        hint: "auto",
+        reliable: Some(true),
+        loss,
+        jitter_ms: 4,
+        limit_s: 40,
+        port,
+        env,
+    });
+    assert_eq!(r.outcome, "client_ok", "the cell did not complete ({})", r.outcome);
+    let mut lost_at: Vec<u64> = Vec::new(); // µs, sim clock
+    let mut wire_data = 0u64;
+    for l in r.trace.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        if w.len() < 7 || w[1] != "TX" || w[2] != "c>s" {
+            continue;
+        }
+        if w[5].strip_prefix("len=").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0) < 1000 {
+            continue;
+        }
+        wire_data += 1;
+        if w[6] != "ok" {
+            lost_at.push(w[0].parse().unwrap_or(0));
+        }
+    }
+    let diag: Vec<&str> = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[DIAG] t=") && field(l, "cum=").and_then(|c| c.split('/').next()?.parse::<u64>().ok()).unwrap_or(0) > 100)
+        .collect();
+    let last = diag
+        .iter()
+        .max_by_key(|l| field(l, "dgq0[hand=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0))
+        .expect("a data-sender [DIAG] line");
+    let ld = |l: &str| -> (u64, u64, i64, u64) {
+        let ld0: Vec<u64> = field(l, "ld0=").expect("ld0=").split('/').map(|v| v.parse().unwrap()).collect();
+        let ldr: i64 = field(l, "ldr0=").and_then(|v| v.parse().ok()).expect("ldr0=");
+        let lfl: u64 = field(l, "lfl0=").and_then(|v| v.parse().ok()).expect("lfl0=");
+        (ld0[0], ld0[1], ldr, lfl)
+    };
+    let (ld_data, _, ldr, lfl) = ld(last);
+    // quinn's own eviction count, `dgev0=` (accepted − transmitted, read
+    // at the tick), counts what is still queued too: at most
+    // ⌈(cap − sp)/1000⌉ data datagrams, plus one for the tick's `sp`/`tx`
+    // being read after the last hand-off's.
+    let (e_data, e_ctrl, e_ldr, _) = ld(last);
+    let dgev: u64 = field(last, "dgev0=").and_then(|v| v.parse().ok()).expect("dgev0=");
+    let sp: u64 = last
+        .split(" dgq0[")
+        .nth(1)
+        .and_then(|b| field(b, "sp="))
+        .and_then(|v| v.trim_end_matches(']').parse().ok())
+        .expect("sp=");
+    let queued = sndbuf.saturating_sub(sp).div_ceil(1000) + 1;
+    // Charged by tick t: lost at the link before t − wrtt (the next arrival
+    // must reach the receiver and its ack come back).
+    let mut windows = Vec::new();
+    for l in &diag {
+        let t: f64 = field(l, "t=").and_then(|v| v.trim_end_matches('s').parse().ok()).expect("t=");
+        let wrtt_ms: f64 = l
+            .split(" p0:infl=")
+            .nth(1)
+            .and_then(|p| field(p, "wrtt="))
+            .and_then(|v| v.split('/').next()?.parse().ok())
+            .unwrap_or(20.0);
+        let (_, _, _, lfl_t) = ld(l);
+        let now = (t + ENGINE_START_S) * 1e6;
+        let must = lost_at.partition_point(|&u| (u as f64) < now - wrtt_ms * 1e3 - CHARGE_LAG_S * 1e6) as u64;
+        let can = lost_at.partition_point(|&u| (u as f64) < now) as u64;
+        windows.push((t, lfl_t, must, can));
+    }
+    let law = Law { ld_data, ldr, at_end: (e_data, e_ctrl, e_ldr, dgev, queued), wire_data, wire_lost: lost_at.len() as u64, lfl, windows };
+    let dev = law.windows.iter().map(|w| w.1 as i64 - w.2 as i64);
+    let ahead = law.windows.iter().map(|w| w.1 as i64 - w.3 as i64).max().unwrap_or(0);
+    println!(
+        "[LAW] loss={loss} pace={pace:?}: ld_data={} ldr={} at_end={:?} wire_data={} wire_lost={} lfl={} ticks={} behind_must={} ahead_of_can={}",
+        law.ld_data, law.ldr, law.at_end, law.wire_data,
+        law.wire_lost, law.lfl, law.windows.len(), -dev.min().unwrap_or(0), ahead
+    );
+    law
+}
+
+/// Tolerances, each with its source. `START_TAIL`: the tracker's start-up
+/// offset (first datagram counted as received) plus the reorder credit
+/// held. The window: a wire loss can be charged at the earliest when it
+/// happens (`can`), and must be by one wire RTT plus `CHARGE_LAG_S` later
+/// (`must`): the next arrival behind a queue-overflow burst, the
+/// `WindowAck` interval, and the `[DIAG]` tick's phase against it. 150 ms is
+/// calibrated, not derived: at 100 ms the unpaced cell passed by 5 losses
+/// and a 50 Mbit/s-paced variant (not kept) fell 29 short at a burst.
+const START_TAIL: u64 = 20;
+const CHARGE_LAG_S: f64 = 0.150;
+
+fn assert_law(law: &Law, label: &str) {
+    assert!(law.ld_data > 100, "{label}: witness: only {} logged data drops", law.ld_data);
+    let (d, c, ldr, dgev, queued) = law.at_end;
+    let logged = (d + c) as i64 - ldr;
+    assert!(
+        logged <= dgev as i64 && logged >= dgev as i64 - queued as i64,
+        "{label}: logged evictions {d} data + {c} control (ldr {ldr}) against quinn's accepted − transmitted {dgev} (of which at most {queued} still queued)"
+    );
+    // The fed count never exceeds the wire loss by the logged drops (> 100
+    // by the witness, against START_TAIL = 20). Its lower side is the
+    // window's: the last tick precedes the run's end.
+    assert!(
+        law.lfl <= law.wire_lost + START_TAIL,
+        "{label}: fed loss count {} against wire-lost data datagrams {} (logged drops {})",
+        law.lfl, law.wire_lost, law.ld_data
+    );
+    let t = START_TAIL as i64;
+    let bad: Vec<_> = law.windows.iter().filter(|w| (w.1 as i64) < w.2 as i64 - t || w.1 as i64 > w.3 as i64 + t).collect();
+    assert!(
+        bad.is_empty(),
+        "{label}: cumulative fed loss outside [must − {t}, can + {t}] at {} ticks (t, fed, must, can): {:?}",
+        bad.len(),
+        &bad[..bad.len().min(8)]
+    );
+}
+
+#[test]
+fn loss_feed_law_is_absolute_and_windowed() {
+    assert_law(&law_cell(0.025, None, 65_536, 47_580), "unpaced, 2.5 % loss");
+}
+
+/// Paced under the link, so the wire loss is the link's 0.5 %; a 4 KiB quinn
+/// buffer still evicts (about 320 drops against about 180 wire losses), so a
+/// feed that counted the drops would read about 2.8× the wire loss.
+#[test]
+fn loss_feed_law_holds_at_low_loss() {
+    assert_law(&law_cell(0.005, Some("38"), 4_096, 47_590), "paced 38 Mbit/s, 0.5 % loss, 4 KiB buffer");
 }

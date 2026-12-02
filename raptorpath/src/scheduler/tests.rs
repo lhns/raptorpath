@@ -3257,3 +3257,205 @@ fn placement_sensitivity_to_t_and_ref_is_bounded_at_c1d() {
         },
     );
 }
+
+// ── The local-drop law (paper §11.3; docs/derivations/loss-feed-local-drops.md §6) ──
+
+/// One path's sequences 0..n: `dropped` never left the host (logged by the
+/// owner when the sequence is handed, before any later one is sent),
+/// `lost` were lost on the wire, the rest arrive in order. The receiver acks
+/// every `every` arrivals with its cumulative tracker counters. Returns per
+/// ack `(fed expected, fed loss, wire losses charged in the delta)`.
+fn local_drop_run(
+    path: &mut PathState,
+    n: u64,
+    dropped: &dyn Fn(u64) -> bool,
+    lost: &dyn Fn(u64) -> bool,
+    every: u64,
+) -> Vec<(u64, u64, u64)> {
+    let (mut cum_e, mut cum_r, mut arrivals) = (0u64, 0u64, 0u64);
+    let mut log = Vec::new();
+    let mut wire_lost_since = 0u64;
+    let mut out = Vec::new();
+    let mut last_charged = 0u64; // sequences below this are charged in cum_e
+    for s in 0..n {
+        if dropped(s) {
+            log.push(s);
+            continue;
+        }
+        if lost(s) {
+            continue;
+        }
+        // Arrival of s: the tracker charges every sequence up to s.
+        for q in last_charged..s {
+            if lost(q) && !dropped(q) {
+                wire_lost_since += 1;
+            }
+        }
+        last_charged = s + 1;
+        cum_e = s + 1;
+        cum_r += 1;
+        arrivals += 1;
+        if arrivals % every == 0 {
+            let (e, r) = path.ack_merge_counter_delta(cum_e, cum_r);
+            let (fe, fr) = path.local_drop_match(e, r, &mut log);
+            out.push((fe as u64, (fe - fr) as u64, wire_lost_since));
+            wire_lost_since = 0;
+        }
+    }
+    out
+}
+
+/// N = 1, drops only: every third sequence is evicted, nothing is lost on
+/// the wire. Every ack feeds zero loss, and the fed expected is exactly the
+/// datagrams that left the host.
+#[test]
+fn local_drops_feed_no_loss_on_any_ack() {
+    let clock = Arc::new(MockClock::new());
+    let mut path = PathState::new(0, clock);
+    let acks = local_drop_run(&mut path, 300, &|s| s % 3 == 1, &|_| false, 10);
+    assert!(acks.len() >= 19);
+    for (i, &(_, loss, _)) in acks.iter().enumerate() {
+        assert_eq!(loss, 0, "ack {i}: a local drop was fed as loss");
+    }
+    let fed_expected: u64 = acks.iter().map(|a| a.0).sum();
+    let (unreleased, with_drop, binds, carry, matched) = path.local_drop_gauge();
+    assert_eq!(binds, 0, "the match clamp never binds without reorder");
+    assert_eq!(carry, 0);
+    assert!(with_drop > 0);
+    // The last delivered sequence is 299; every drop below it was charged and matched.
+    assert_eq!(matched, 100);
+    assert_eq!(unreleased, 0);
+    assert_eq!(fed_expected, 200, "fed expected = datagrams that left the host");
+}
+
+/// N = 1, drops and wire loss: each ack's fed loss is the wire loss of its
+/// own delta (windowed, not only cumulative).
+#[test]
+fn local_drops_leave_each_acks_wire_loss() {
+    let clock = Arc::new(MockClock::new());
+    let mut path = PathState::new(0, clock);
+    let lost = |s: u64| s % 37 == 5;
+    let acks = local_drop_run(&mut path, 400, &|s| s % 4 == 2, &lost, 10);
+    let mut total = 0;
+    for (i, &(_, loss, wire)) in acks.iter().enumerate() {
+        assert_eq!(loss, wire, "ack {i}: fed loss {loss} against the delta's wire loss {wire}");
+        total += wire;
+    }
+    assert!(total >= 8, "the cell must lose on the wire ({total})");
+}
+
+/// A drop logged before the receiver has passed its sequence is held, not
+/// matched against an unrelated wire loss, and released once passed.
+#[test]
+fn a_drop_ahead_of_the_frontier_is_held() {
+    let clock = Arc::new(MockClock::new());
+    let mut path = PathState::new(0, clock);
+    // Sequences 0..9 arrive, except 4 (wire loss); the owner has already
+    // logged 12 (evicted, not yet passed).
+    let (e, r) = path.ack_merge_counter_delta(10, 9);
+    let (fe, fr) = path.local_drop_match(e, r, &mut vec![12]);
+    assert_eq!((fe, fr), (10, 9), "the wire loss of seq 4 is fed; drop 12 is held");
+    assert_eq!(path.local_drop_gauge().0, 1);
+    // 10..19 arrive except 12 (the drop): the frontier passes 12.
+    let (e, r) = path.ack_merge_counter_delta(20, 18);
+    let (fe, fr) = path.local_drop_match(e, r, &mut Vec::new());
+    assert_eq!((fe, fr), (9, 9), "the drop is matched out of its own delta");
+    assert_eq!(path.local_drop_gauge().0, 0);
+}
+
+/// The falsifier of the per-ack pin above: revision 1's form (every logged
+/// drop released at once, `frontier = u64::MAX`) matches drop 12 against
+/// seq 4's wire loss, feeding no loss on the first ack and an excess on the
+/// second. The sim cells cannot separate the two forms (their drops are
+/// charged within one RTT, under the `[DIAG]` tick), so this is where the
+/// held release is pinned.
+#[test]
+fn revision_1_fails_the_held_release_pin() {
+    let clock = Arc::new(MockClock::new());
+    let mut path = PathState::new(0, clock);
+    let (e, r) = path.ack_merge_counter_delta(10, 9);
+    let first = path.local_drop_match_at(u64::MAX, e, r, &mut vec![12]);
+    assert_eq!(first, (9, 9), "revision 1 eats seq 4's wire loss");
+    let (e, r) = path.ack_merge_counter_delta(20, 18);
+    let second = path.local_drop_match_at(u64::MAX, e, r, &mut Vec::new());
+    assert_eq!(second, (10, 9), "and feeds the drop as loss one ack later");
+    assert_ne!((first, second), ((10, 9), (9, 9)), "revision 1 passed the per-ack pin");
+}
+
+/// N = 2: path 1's drops never reach path 0's pair.
+#[test]
+fn local_drops_are_per_path() {
+    let clock = Arc::new(MockClock::new());
+    let mut p0 = PathState::new(0, clock.clone());
+    let mut p1 = PathState::new(1, clock);
+    let lost0 = |s: u64| s % 11 == 3;
+    let a0 = local_drop_run(&mut p0, 200, &|_| false, &lost0, 10);
+    let a1 = local_drop_run(&mut p1, 200, &|s| s % 5 == 0, &|_| false, 10);
+    for &(_, loss, wire) in &a0 {
+        assert_eq!(loss, wire);
+    }
+    assert!(a1.iter().all(|a| a.1 == 0));
+    assert_eq!(p0.local_drop_gauge().4, 0, "path 0 matched nothing");
+    assert_eq!(p1.local_drop_gauge().4, 40);
+}
+
+/// D = 0: with an empty log the estimator's pair is the shipped pair, bit
+/// for bit, on a fixed vector that includes reorder credit.
+#[test]
+fn an_empty_drop_log_feeds_the_shipped_pair() {
+    let clock = Arc::new(MockClock::new());
+    let mut a = PathState::new(0, clock.clone());
+    let mut b = PathState::new(0, clock);
+    for (ce, cr) in [(10u64, 8u64), (10, 10), (20, 20), (30, 28), (31, 30), (45, 41), (45, 44), (60, 59)] {
+        let shipped = a.ack_merge_counter_delta(ce, cr);
+        let (e, r) = b.ack_merge_counter_delta(ce, cr);
+        assert_eq!(b.local_drop_match(e, r, &mut Vec::new()), shipped);
+    }
+    assert_eq!(b.local_drop_gauge(), (0, 0, 0, 0, 0));
+}
+
+/// The telescoping line's sign (paper §11.3): Σ fed loss = L + D_late + c_m
+/// + H, with H the reorder credit held. A drop (seq 5) and a reordered
+/// datagram (seq 3) are both missing at the first ack; the drop is matched,
+/// the late seq 3 is fed as loss, then arrives and is held as credit.
+#[test]
+fn local_drop_telescoping_adds_the_held_credit() {
+    let clock = Arc::new(MockClock::new());
+    let mut path = PathState::new(0, clock);
+    let mut fed = 0u64;
+    // Seqs 0..9 charged; 3 (late) and 5 (dropped, logged) missing.
+    let (e, r) = path.ack_merge_counter_delta(10, 8);
+    let (fe, fr) = path.local_drop_match(e, r, &mut vec![5]);
+    fed += (fe - fr) as u64;
+    // 10..19 arrive, and the late 3: received leads expected by one.
+    let (e, r) = path.ack_merge_counter_delta(20, 19);
+    let (fe, fr) = path.local_drop_match(e, r, &mut Vec::new());
+    fed += (fe - fr) as u64;
+    let (l, d_late) = (0u64, 0u64);
+    let (_, _, _, carry, _) = path.local_drop_gauge();
+    let h = path.ack_credit_held();
+    assert_eq!(h, 1, "the late arrival is held as credit");
+    assert_eq!(fed, l + d_late + carry + h, "Σfed = L + D_late + c_m + H");
+}
+
+/// The exception (paper §11.3, A4 of the second review): sequences below the
+/// first one the tracker sees are never charged (the first arrival counts as
+/// `received`, `net/mod.rs` `record_batch`), yet a drop among them is
+/// released once `cum_E` exceeds it and is matched against a later, real
+/// loss. Bounded by the drops below the first sequence seen (start-up only).
+#[test]
+fn a_drop_below_the_first_seen_sequence_is_matched_against_a_later_loss() {
+    let clock = Arc::new(MockClock::new());
+    let mut path = PathState::new(0, clock);
+    // Seq 0 evicted; the first arrival is seq 1: the tracker reads E = 1, R = 1.
+    let (e, r) = path.ack_merge_counter_delta(1, 1);
+    let (fe, fr) = path.local_drop_match(e, r, &mut vec![0]);
+    assert_eq!((fe, fr), (1, 1));
+    let (_, acks, binds, carry, _) = path.local_drop_gauge();
+    assert_eq!((acks, binds, carry), (1, 1, 1), "released, nothing to match: carried");
+    // 2..11 sent, seq 6 lost on the wire: E = 11, R = 10.
+    let (e, r) = path.ack_merge_counter_delta(11, 10);
+    let (fe, fr) = path.local_drop_match(e, r, &mut Vec::new());
+    assert_eq!(fe - fr, 0, "the carried drop absorbs the real loss of seq 6 (the bounded exception)");
+    assert_eq!(path.local_drop_gauge().3, 0);
+}

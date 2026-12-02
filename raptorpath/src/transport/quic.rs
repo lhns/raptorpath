@@ -228,6 +228,17 @@ pub const QUIC_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// hand-off gate's discard accounting), so one constant feeds both.
 pub(crate) const DATAGRAM_SEND_BUFFER: usize = 4 * 1024 * 1024;
 
+/// The datagram send buffer the endpoints are configured with: the I/O
+/// owner's drop-log replay (`transport::drop_log`) needs quinn's capacity.
+/// `DATAGRAM_SEND_BUFFER`, or the `test-seams` override.
+pub(crate) fn datagram_send_cap() -> usize {
+    #[cfg(feature = "test-seams")]
+    if let Some(n) = crate::test_seams::dgram_send_buffer_override() {
+        return n;
+    }
+    DATAGRAM_SEND_BUFFER
+}
+
 /// A QUIC-based multipath transport.
 ///
 /// Threading Q1: every path is served by its I/O owner
@@ -425,6 +436,22 @@ impl QuicTransport {
     /// The path's published view.
     pub(crate) fn view(&self, path_id: PathId) -> Option<Arc<PathView>> {
         self.paths.get(&path_id).map(|p| p.value().view.clone())
+    }
+
+    /// The local-drop log of `path_id` (paper §11.3, the local-drop law):
+    /// move the `path_seq`s of data datagrams that never reached the wire
+    /// into `out`. A DashMap read and an uncontended lock per call.
+    pub fn drain_local_drops(&self, path_id: PathId, out: &mut Vec<u64>) {
+        if let Some(p) = self.paths.get(&path_id) {
+            p.value().view.drops.drain_into(out);
+        }
+    }
+
+    /// `[DIAG] ld<i>=<data>/<ctrl>/<rejected>/<staged> ldr<i>=<race>`: the
+    /// local-drop counters of `path_id` (always counted; printed under
+    /// `RWM_DIAG`).
+    pub fn local_drop_counts(&self, path_id: PathId) -> Option<(u64, u64, u64, u64, i64)> {
+        self.paths.get(&path_id).map(|p| p.value().view.drops.counts())
     }
 
     /// The `SO_RCVBUF` request and the kernel's grant for `path_id`'s
@@ -766,9 +793,11 @@ impl QuicTransport {
     }
 
     /// Stage one serialized datagram for `path_id` in the producer's batch.
-    fn stage(&self, out: &mut TxBatch, path_id: PathId, lane: Lane, b: bytes::Bytes) -> anyhow::Result<()> {
+    /// `tag`: a data datagram's `path_seq` (the local-drop log's key),
+    /// `drop_log::NO_SEQ` for control.
+    fn stage(&self, out: &mut TxBatch, path_id: PathId, lane: Lane, b: bytes::Bytes, tag: u64) -> anyhow::Result<()> {
         let epoch = self.epoch.load(std::sync::atomic::Ordering::Acquire);
-        out.stage(&|p| self.io(p), epoch, path_id, lane, b)
+        out.stage(&|p| self.io(p), epoch, path_id, lane, b, tag)
     }
 
     /// Hand the producer's staged batches to their owners (one `IoCmd` per
@@ -803,13 +832,14 @@ impl QuicTransport {
                 crate::transport::protocol::serialize_data_compact(&batch)
             });
             if let Some(buf) = compact {
-                return timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf.into()));
+                return timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf.into(), batch.path_seq));
             }
         }
+        let tag = batch.path_seq;
         let msg = WireMessage::Data(batch);
         let data = timed(Seam::Ser, || msg.serialize())?;
 
-        timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, data.into()))
+        timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, data.into(), tag))
     }
 
     /// [`Self::send_symbols`] for ONE symbol without building a
@@ -851,7 +881,7 @@ impl QuicTransport {
                 eta_rel_us,
             )
         });
-        timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf))
+        timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf, seqs.1))
     }
 
     /// Send a control message as a datagram (best-effort, low latency),
@@ -859,7 +889,7 @@ impl QuicTransport {
     pub fn send_control_datagram(&self, out: &mut TxBatch, path_id: PathId, msg: ControlMessage) -> anyhow::Result<()> {
         let wire = WireMessage::Control(msg);
         let data = wire.serialize()?;
-        self.stage(out, path_id, Lane::Ctrl, data.into())
+        self.stage(out, path_id, Lane::Ctrl, data.into(), super::drop_log::NO_SEQ)
     }
 
     /// Send a control message over a path's reliable stream (the owner opens

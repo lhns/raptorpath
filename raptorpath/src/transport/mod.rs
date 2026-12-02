@@ -10,6 +10,7 @@
 mod bbr_rs;
 #[cfg(test)]
 mod cc_sim;
+pub mod drop_log;
 pub mod io_owner;
 mod l0_netem;
 mod protocol;

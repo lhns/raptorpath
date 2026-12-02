@@ -92,6 +92,18 @@ pub struct PathState {
     /// (the sender's own count and the receiver's echo) jitter against each
     /// other. Separate: the two arms advance independently.
     truth_loss_credit: crate::control::estimator::LossCredit,
+    /// The local-drop law (paper §11.3): the `path_seq`s of this path's data
+    /// datagrams that never reached the wire (the I/O owner's drop log), not
+    /// yet passed by the acked frontier `ack_cum_expected`. Min-heap.
+    local_drops: std::collections::BinaryHeap<std::cmp::Reverse<u64>>,
+    /// Released drops that met no missing slot yet (`c_m`).
+    local_drop_carry: u64,
+    /// `ldm` gauge: acks with a drop to match, and those where the clamp
+    /// `m ≤ e − r` bound.
+    local_drop_acks: u64,
+    local_drop_binds: u64,
+    /// Drops matched out of the estimator's pair (Σm).
+    local_drop_matched: u64,
     /// The refuted release candidate's cursor pair (see
     /// [`Self::sender_truth_release_delta`]); no production call site.
     release_sent_cursor: u64,
@@ -158,6 +170,11 @@ impl PathState {
             loss_recv_cursor: 0,
             ack_loss_credit: Default::default(),
             truth_loss_credit: Default::default(),
+            local_drops: Default::default(),
+            local_drop_carry: 0,
+            local_drop_acks: 0,
+            local_drop_binds: 0,
+            local_drop_matched: 0,
             release_sent_cursor: 0,
             release_recv_cursor: 0,
             release_1to1: release_1to1_active(),
@@ -385,6 +402,74 @@ impl PathState {
         let (e, r) = self.ack_loss_credit.apply(d_expected, d_received);
         let cap = u32::MAX as u64;
         (e.min(cap) as u32, r.min(cap) as u32)
+    }
+
+    /// The local-drop law (paper §11.3; `docs/derivations/loss-feed-local-drops.md`
+    /// §6): the estimator's pair for one `WindowAck`, from the credited pair
+    /// `(e, r)` that [`Self::ack_merge_counter_delta`] returned.
+    ///
+    /// ```text
+    ///   released = #{ s in the drop log : s < cum_E }      (cum_E = ack_cum_expected, the acked frontier)
+    ///   m        = min(c_m + released, e − r) ;   c_m ← c_m + released − m
+    ///   fed      = (e − m, r)
+    /// ```
+    ///
+    /// `logged` is the I/O owner's newly logged drops (drained into the
+    /// heap). `s < cum_E` implies `s ≤ h`, and a dropped sequence never
+    /// arrives, so a released drop is a gap the receiver charged: each ack's
+    /// fed loss is its delta's wire loss. Only the estimator reads the
+    /// result; the release and the delivery signal keep `(e, r)`. An empty
+    /// log returns `(e, r)` unchanged. Reads no dial.
+    pub fn local_drop_match(&mut self, e: u32, r: u32, logged: &mut Vec<u64>) -> (u32, u32) {
+        self.local_drop_match_at(self.ack_cum_expected, e, r, logged)
+    }
+
+    /// [`Self::local_drop_match`] at a given release frontier. Split out so a
+    /// test can run revision 1's form (`frontier = u64::MAX`: every logged
+    /// drop released at once) as the falsifier of the windowed pins.
+    pub(crate) fn local_drop_match_at(&mut self, frontier: u64, e: u32, r: u32, logged: &mut Vec<u64>) -> (u32, u32) {
+        for s in logged.drain(..) {
+            self.local_drops.push(std::cmp::Reverse(s));
+        }
+        let mut released = 0u64;
+        while let Some(&std::cmp::Reverse(s)) = self.local_drops.peek() {
+            if s >= frontier {
+                break;
+            }
+            self.local_drops.pop();
+            released += 1;
+        }
+        let d = self.local_drop_carry + released;
+        if d == 0 {
+            return (e, r);
+        }
+        let missing = e.saturating_sub(r) as u64;
+        let m = d.min(missing);
+        self.local_drop_acks += 1;
+        if m < d {
+            self.local_drop_binds += 1;
+        }
+        self.local_drop_carry = d - m;
+        self.local_drop_matched += m;
+        (e - m as u32, r)
+    }
+
+    /// The reorder credit the `WindowAck` pair holds (`H` of the local-drop
+    /// law's telescoping line, paper §11.3).
+    pub fn ack_credit_held(&self) -> u64 {
+        self.ack_loss_credit.held()
+    }
+
+    /// The local-drop gauges: `(unreleased, acks with a drop, clamp binds,
+    /// carry c_m, matched Σm)` (`[DIAG] ldu= ldm=`).
+    pub fn local_drop_gauge(&self) -> (usize, u64, u64, u64, u64) {
+        (
+            self.local_drops.len(),
+            self.local_drop_acks,
+            self.local_drop_binds,
+            self.local_drop_carry,
+            self.local_drop_matched,
+        )
     }
 
     /// Update the hint-coupled queue target when the protocol hint changes.
