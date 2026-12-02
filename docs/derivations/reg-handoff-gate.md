@@ -1261,9 +1261,65 @@ At c2 (clean: equal run time) the gate costs +2.29 s/GB client (+6.6 %) and +2.3
 | item | under the guard (`RWM_DIAG=1`) | production (DIAG off) |
 |---|---|---|
 | (a) gauges behind DIAG | 0 | ≈ 0.1–0.2 s/GB client (0.3–0.6 %) |
-| (a) writer-grouped layout | ≈ 0.07–0.1 s/GB client (0.2–0.3 %), on G's side only against main, which keeps the shared line | the same |
+| (a) writer-grouped layout | ≈ 0.01–0.06 s/GB client (re-benched in §19.4) | the same |
 | (c) `is_granted` | 0.025–0.05 s/GB (≈ 0.1 %) | the same |
 | (b) F1 | server: nearly all server wakes (its gate closes on about 5 % of its few turns), ≈ 2.2–2.3 s/GB, so c2 cpu_srv G/R4 1.058 → ≈ 1.00–1.01, and server `owner_timer_wakes` from 60 k/GB to under 3 k/GB; client: c2 Bulk `owner_timer_wakes` stays within 35–55 k/GB (today 49 k; the sim's single-path Bulk fell 61 %, so a fall below 35 k/GB refutes "the last look is nearly always closed"), saving ≤ 0.05 s/GB if it holds and up to ≈ 30 µs per removed wake if it does not; at c1s, where the gate almost never closes, client and server wakes both go (G1 c1s cpu_cli 1.034 → ≈ 1.00–1.01) | the same |
 
 - **The client's Bulk cost is not fixed by these.** Predicted c2 cpu_cli G/R4 1.066 → ≈ 1.06. What remains is the timer's productive wakes on a closed gate (the reopen itself) and the idle third. The next candidates are F2 (deadline from the last publish, ≈ 0.5 s/GB, moves τ̂_o's timing) and a timer publish that takes one connection lock instead of three (space and MTU at the activity cadence). Both touch law inputs and need the paper first.
-- **To measure:** (b) with `owner_timer_wakes`, `owner_nudges` and the per-path `tau_o=…(floor|meas)` tag (`tau_floor_bind` counts τ̂_p's floor only; a τ̂_o floor share is owed), plus off-Bulk refusals, `spare_bind` and coded share, with a Realtime ρ = 1 stage: in the sim that cell is heavy-tailed on both arms and moved most (seed 42: 1.34 → 2.05 s). (a) is visible only in a DIAG-off CPU pair, so a guard under `RWM_DIAG=1` cannot see it. The bench figures are upper bounds (its writer thread spins). Owed: `RWM_HOFF_TIMER_WANTED` on the battery's `env -u` scrub list; a count of refusals while the timer was unarmed (β falling between looks, paper §6.8 F1).
+- **To measure:** (b) with `owner_timer_wakes`, `owner_nudges` and the per-path `tau_o=…(floor|meas)` tag (`tau_floor_bind` counts τ̂_p's floor only; a τ̂_o floor share is owed), plus off-Bulk refusals, `spare_bind` and coded share, with a Realtime ρ = 1 stage: in the sim that cell is heavy-tailed on both arms and moved most (seed 42: 1.34 → 2.05 s). (a) is visible only in a DIAG-off CPU pair, so a guard under `RWM_DIAG=1` cannot see it. The bench figures are upper bounds (its writer thread spins). Owed: `RWM_HOFF_TIMER_WANTED` (and §19.4's `RWM_HOFF_TIMER_FOLLOW`) on the battery's `env -u` scrub list. The τ̂_o floor share and the unarmed-refusal count are built in §19.4.
+
+### 19.4 Round 2 (2026-12-02): the single-lock publish, F2, two bind gauges
+
+**The single-lock publish: not built.**
+- **It cannot be a zero-behaviour refactor on this quinn.** quinn 0.11.9's `Connection::datagram_send_buffer_space`, `stats` and `max_datagram_size` each take the connection's state lock (`connection.rs:480–536`), and no public call returns more than one of them. One lock for all three needs a patched quinn, which is a dependency decision for the owner and an ADR. The forms that stay inside the API read `space` or the MTU less often. That moves when a law input is read (`space` decides quinn's discards in B), so it is paper-first.
+- **Its ceiling is small.** In plan 69 stage K (`[IOWN]`, client path 0, medians), G adds 60.6 k quinn calls per row over R4. CPU inside quinn calls (`q_wall_us` − `q_asleep_us`) is 0.917 s against 0.800 s, so +0.118 s per row = 0.20 s/GB. That is 8.6 % of the gate's client cost, and it covers every added call, not only the two locks a merge would save. A single lock saves at most about two thirds of that: ≤ 0.13 s/GB, 0.4 % of client CPU. The added sleep inside quinn calls (+0.30 s per row) is wall time waiting on the driver's lock, not CPU. On the server G reads fewer quinn-call µs than R4.
+- **The identity harness is committed anyway,** as the sim test `sim_gate_identity`, in CI's sim list. For the gate alone, F1 and F2 on 4 scenarios, it asserts that the net trace is byte-identical with `RWM_DIAG` on and off. The cross-tree check (main against the branch, which no in-tree test can hold) stays a scratch harness. It reads 24 of 24 traces identical with the arms off (gate off and on, DIAG on and off; main `a3cd3044` against this branch's round-2 head). `sim_cross_os`: 7 of 7 traces identical to main.
+
+**F2 (paper §6.8 "Variant F2", written first).** Behind `RWM_HOFF_TIMER_FOLLOW`, default off and in the `[GATES]` echo and `RWM_FORWARD`. A full publish drops the armed timer, the rule re-arms it from that publish, and τ̂_o's sample is timed from the last full publish.
+- Red-first virtual-time tests: `f2_removes_idle_wakes_and_keeps_the_staleness_bound` and `f2_rearms_on_a_full_publish_and_times_from_it` failed against a stub. `f2_is_todays_timer_without_inbound_traffic` (identity in silence) holds on both.
+- **Sim** (seed 42, `owner_timer_idle` wakes, gate → F2): 4 → 0, 4 → 0, 15 → 0, 2 → 0, 11 → 0 and 5 → 0. The sim's timer is never late (τ̂_o 1.05 ms), so idle wakes are rare there. In vivo the timer fires about 2 ms late (τ̂_o 2.97 ms), and §19.1 reads 35 % of client wakes idle. Total wakes are unchanged in the sim except Realtime ρ = 1 at 2 paths, which ran longer.
+- **Seeds 1–12, completion time (DIAG off):**
+  - Bulk 1 path, Bulk with the slow leg and Auto: F2 equals the gate alone per seed (ratio 1.00 on 35 of 36, 0.97 and 0.99 on the others).
+  - Realtime ρ = 1 at 2 paths: per-seed F2/gate ratios run 0.74–2.17. Median 1.64 s against 1.71 s, max 6.07 s against 4.69 s.
+  - That cell is chaotic on every arm (F1: median 1.48 s, max 4.15 s), so F2's effect there is not separable at n = 12. The off-Bulk guard needs it as a stage.
+
+**Gauges** (on the `[HOFF]` gate row, `RWM_DIAG`):
+- `tau_o_floor_bind` (every gate row) is the share of turns whose τ̂_o sits at its 1 ms floor, or has no sample. It is τ̂_o's clamp bind gauge; `tau_floor_bind` stays τ̂_p's.
+- `unarmed_ref` (F1 only) counts turns that **begin** refused although the last look had left the owner's timer unarmed: β fell, or another producer staged, between looks.
+  - Refusals mid-turn, after the turn's own staging, are excluded: the turn's look arms the timer as today's owner would.
+  - A first version counted them and read 638 on the 1-path Bulk sim, almost all of them that benign case.
+  - Sim (seed 42, F1): `unarmed_ref` / `owner_nudges` = 319 / 320 (Bulk 1 path), 425 / 637 (slow leg), 316 / 317 (Auto), 430 / 436 (Realtime ρ = 1), 287 / 287 (Realtime ρ < 1), 0 / 0 (paced Auto).
+  - **Finding:** under F1 almost every closure begins a turn with the timer unarmed. The end-of-turn look is not the producer's last staging (loop-top inputs, the resend phase and the wake handlers stage after it), so F1 arms one turn body late. That delay is inside L (ℓ̂_p), and completion time is unchanged in the sim (seeds 1–12, Bulk and Auto, within ±5 % per seed). But the earlier sentence "no turn that ended open can begin closed unless another producer staged" was wrong, and the paper is corrected. A nudge sent at the refusing decision itself (a `try_send` at the turn top) would remove the delay; it is not built.
+  - Sim `tau_o_floor_bind`: 0.01–0.07 on the gate alone; 0.12–0.47 under F1, and 1.00 on paced Auto, where the gate never closes and τ̂_o holds its floor, as the paper says.
+
+**Host bench** (`gate_cpu_host_bench`, Docker on this host; two runs; the writer thread spins, so these are upper bounds):
+
+| item | run 1 | run 2 |
+|---|---|---|
+| turn, 2 paths, gauges on | 886 ns | 1 349 ns |
+| turn, 2 paths, gauges off | 318 ns | 354 ns |
+| send, `check` + `granted()` | 359 ns | 347 ns |
+| send, `check` + `is_granted` | 306 ns | 311 ns |
+| producer adds, writer on the same line | 31 ns | 90 ns |
+| producer adds, writer 128 B away | 19.5 ns | 19.5 ns |
+
+**Predicted c2 Bulk client cpu/GB, G/R4 (stage K 1.066 = +2.29 s/GB on 34.51), stack (a)+(c)+F1+F2:**
+
+| item | s/GB saved under `RWM_DIAG=1` | basis |
+|---|---|---|
+| (a) gauges behind DIAG | 0 | DIAG on in every guard row |
+| (a) writer-grouped layout | 0.01–0.06 | 12–70 ns per datagram's two adds (bench, same line against apart) × 873 k datagrams/GB |
+| (c) `is_granted` | 0.03–0.05 | 36–53 ns × 843 k/GB |
+| F1 | 0–0.05 | the last look is nearly always closed at c2 Bulk (27 k of 78 k bursts end drained, `hand_bind` 0.63) |
+| F2 | 0.17–0.5 | 17 k idle wakes/GB × 10–30 µs (an idle wake skips the publish, so it costs less than the 30 µs average) |
+| single lock (not built) | ≤ 0.13 | ceiling above |
+
+- **Predicted stack (DIAG on): G/R4 ≈ 1.047–1.060,** central 1.054 (savings 0.21–0.66 s/GB).
+- **DIAG off (production):** add (a)'s 0.1–0.2 s/GB, giving ≈ 1.041–1.057.
+- **Server:** c2 cpu_srv G/R4 1.058 → ≈ 1.00–1.01, from F1.
+- **What remains, about +5 %:** the productive timer wakes of a closed gate (the reopen itself, ≈ 32 k/GB at ≈ 30 µs ≈ 1 s/GB) and the producer's decision work. Removing the productive wakes would need the producer to reopen without the owner. Example: the producer reads quinn's `tx` itself, which is not reachable outside the owner (rule 2), so the owner rule would have to change. That is a design question, not a CPU fix.
+
+**Falsifiers (registered before any row):**
+- **F2:** client `owner_timer_idle` = 0 on every F2 row (the mechanism; any non-zero means it does not execute). c2 Bulk client `owner_timer_wakes` falls to 28–36 k/GB (from 49 k). If wakes fall into that band but client cpu/GB falls by less than 0.15 s/GB, an idle wake was cheaper than 10 µs and F2's saving is below its range.
+- **F1:** as §19.3. Client wakes stay in 35–55 k/GB without F2, and in 20–36 k/GB with F2. `unarmed_ref` is reported beside refusals.
+
