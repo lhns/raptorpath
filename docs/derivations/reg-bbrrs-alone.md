@@ -347,7 +347,7 @@ The roadmap moves with each result in the same push: `cc-vm-bbrrs-alone-guard`, 
 | c2 | `cpu_cli/GB` | 0.993 | 0.997 | 0.66 | held |
 | c2 | `cpu_srv/GB` | 0.996 | 0.991 | 0.74 | held |
 | c2 | `inorder_delay_mean` | 1.017 | 1.017 | 0.026 | held (borderline, flags) |
-| c8 | goodput | 0.987 | **0.973** | **0.0001** | **missed: worse than predicted, the min-p clause; no diagnosis yet** |
+| c8 | goodput | 0.987 | **0.973** | **0.0001** | **missed: worse than predicted, the min-p clause.** Diagnosis (`bbrrs-69c1-c8.md`, measured): 90 % of R4's extra 1.5 s per transfer is the drain after the last new symbol, which starts with +625 open holes and resends +555 at the same rate; the source phase runs at the same rate (0.997) with the same pause share. The 0.987 rode on stage K's low B draw (B's c8 median 96.9 at K against 98.3 here). |
 | c8 | `cpu_cli/GB` | 1.037 | 1.030 | 0.0066 | held (flags) |
 | c8 | `cpu_srv/GB` | 1.003 | 1.033 | 0.061 | missed upward, no flag |
 | c8 | `inorder_delay_mean` | 1.342 | 1.430 | 0.0001 | held (flags) |
