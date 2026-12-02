@@ -22,6 +22,13 @@ and "inferred" is a reading of measured accounting.
   D = (sent − in-order ack) / r; B sits at 4.8 s, R4 at 6.4 s and G at 0.13 s. 97–100 % of D, and
   of every difference between arms, is the hole wait H: what the frontier waits beyond the
   slowest leg's own round trip.
+  - H is a residual, not a gauge: `waits.py` (line 152) computes H = D − E on the slower leg.
+    What is measured is that the queue move nets about zero; that the rest is hole wait follows
+    from the subtraction.
+  - Independent support, from the receiver: on 69c1 G3's c8 rows, `[SUCC]` same-path hole
+    lifetimes have p50 4.5 s (B), 6.8 s (R4) and 4.7 s (Z), against D 4.3, 6.2 and 4.5 s. R4's
+    extra open holes are the same losses living longer: holes detected fall from 199k to 108k
+    per row while the resends stay at about 13.5k.
 - **Measured: two clamps bind on every B and R4 row and on no G row.**
   - The store's outstanding cap is pinned on 71–84 % of source ticks (G: under 1 %), and the
     sender is paused 75–80 % of the time.
@@ -76,6 +83,8 @@ and 132 ms. Per leg x:
   D = Q* + W* + H
   ```
 
+  H is the residual D − E* (E* = Q* + W*); it is not read on its own.
+
 ### 1a. Per-path waits and the decomposition (ms; B in datagrams)
 
 | arm | D | Q* | W* | H | B0 | B1 (p90) | E0 / W0 | E1 / W1 |
@@ -111,6 +120,10 @@ Reading the reorder wait the node asks for:
   holes in B and R4. They are short (p50 about 0.1 s), and their tail doubles in R4 (p90 221 to
   475 ms), as the leg skew E1 − E0 widens from 104 to 183 ms. That is about +254 ms of tail,
   roughly 15 % of ΔD in duration, and it is not additive to H.
+  - The cross-path class is not pure reorder: same-path holes are only 36–48 % of loss holes
+    (69c1 G3 c8, same-path holes over resends: R4 0.36, B 0.48), so many losses are closed by a
+    resend on the other leg and counted cross-path. Part of the p90 rise is therefore
+    composition (more long-lived loss holes in the class), not a longer reorder wait.
 - **Same-path and repair holes.** These are the losses. They live 5–7 s, about D itself, and
   they are what holds the frontier.
 - **Resend placement.** B and R4 place 60–66 % of resends on the slow leg, though only 28 % of
@@ -159,8 +172,10 @@ Read over the source phase:
 | 68 RK8 | 3 557 | 1 876 (1 174 / 701) | 1 698 | 2 417 | 5 301 | 6 103 | 1.13–1.15 |
 | 69b G | 2 519 | 573 (359 / 214) | (not pinned) | 122 | — | 132 | — |
 
-- **The receiver's own count.** `[SUCC]` open holes = hole-seconds over transfer time, every
-  class, from detection. It runs a near-constant 615–720 above the room in every pinned arm;
+- **The receiver's own count.** `[SUCC]` open holes = hole-seconds over time, every
+  class, from detection. `waits.py` divides the whole transfer's hole-seconds by the source-phase
+  time, so the drain's hole-seconds inflate it. With a linear drain taken out, G3's R4 − B step
+  moves from +625 to about +560, against the room step +566. It runs a near-constant 615–720 above the room in every pinned arm;
   that offset is plausibly the cross-path gaps, which are seqs still on their round trip. Its
   R4 − B step equals the room's: +552 against +547 (69b), +508 against +404 (68). So the open-hole
   increase is counted at the receiver, not only fitted through κ.

@@ -21,7 +21,8 @@ Scripts, run from the repo root (each output sits beside its script):
 
 - **When the band was written.** `bbrrs-c8-delay.md` §6 was first committed in `789922d9` at 10:51:49Z, with the ratio band, the row ranges and the rank clause. `03f65602` (11:13:11Z) added two witnesses (`[SUCC]` open holes − room; leg-0 wire against queue) and one falsifier (the open-hole step). The band was merged to main in `10e9d10d` at 11:17:52Z.
 - **When G3 ran.** G3's rows were complete at 10:35:29Z, so every version of the prediction postdates the data.
-- **Why it still counts.** By the owner's record, nobody had read G3's rows before 11:17:52Z. The prediction is therefore registered before reading, not before the run.
+- **Why it still counts.** By the coordinator's record, nobody had read G3's rows before 11:17:52Z; the repo cannot check that. The prediction is therefore registered before reading, not before the run.
+- **What it is not.** It is a replication of K, not a §9.1 confirmation (reg-bbrrs-alone): the same binaries and seeds, §8 had already registered 1.342, and the witness bands were set from K's values.
 - **Which version is scored.** The scorecard reads the merged version, `03f65602`.
 
 ## 2. Scorecard: `bbrrs-c8-delay.md` §6, c8 `inorder_delay_mean`
@@ -49,7 +50,7 @@ Falsifiers:
 |---|---|---|
 | a B or R4 row unpinned (< 0.5) with D < 1 s | none | not triggered |
 | κ differing between arms by more than 0.1 | R4 − B −0.025 (medians 1.151 / 1.177) | not triggered |
-| `[SUCC]` open-hole step far from the room step | +625 against +566 (1.10) | not triggered |
+| `[SUCC]` open-hole step far from the room step | +625 against +566 (1.10); about +560 with the drain's hole-seconds taken out (`bbrrs-c8-delay.md` §2) | not triggered |
 | R4/B outside 1.2–1.7 | 1.430 | not triggered |
 
 - **Accounting closure.** D_rt ratio 1.466, room ratio 1.468, measured source-phase D ratio 1.447.
@@ -113,10 +114,11 @@ Arm means, 12 rows each; `g3_69c1.out` Part 2.
 - **R4 − B: ΔT = +1.499 s** (T ratio 1.031; median goodput 0.9732).
   - The source phase carries +0.150 s (10 %). That is the tick resolution of the split (0.25 s) and a 0.34 % lower source rate.
   - The drain carries +1.349 s (90 %).
+  - Given the tick phase, the drain's share is roughly 75–100 %, not a sharp 90 %: T_src reads 44.400 s on 10 of 12 B rows, so the source-phase part sits at the split's resolution.
 - **Z − B: ΔT = −0.046 s.**
-- **The drain is where the time goes.** R4 enters the drain with +625 more open holes and places +555 more resends in it, at the same resend rate as B (431 against 434 per second).
-- **Closure.** +555 resends / 434 per s = 1.28 s; +625 holes / 434 per s = 1.44 s. The measured drain gap is 1.35 s.
-- **Correlations.** Over the 24 B and R4 rows, T_tail follows the source-phase in-order delay with r = +0.80. Within an arm it does not: within B r = +0.56, within R4 r = −0.003. The pooled figure is the arm split, not a dose-response.
+- **The drain is where the time goes.** R4 places +555 more resends in the drain, at the same resend rate as B (431 against 434 per second). Its `[SUCC]` open holes read +625 above B's, but that is a source-phase time mean (whole-transfer hole-seconds over source-phase time), not a count at the start of the drain.
+- **Closure.** +555 resends / 434 per s = 1.28 s. The measured drain gap is 1.35 s. The holes sum, +625 / 434 per s = 1.44 s, treats a time mean as a drain-start count, so it is only a rough cross-check.
+- **Correlations.** Over the 24 B and R4 rows, T_tail follows the source-phase in-order delay with r = +0.80. Within an arm it does not: within B r = +0.56, within R4 r = −0.003. The pooled figure is the arm split, not a dose-response. On K's rows the size differs: the arm-mean slope dT_tail/dD_src is 0.27 against G3's 0.72, and within an arm r is −0.32 (B) and −0.60 (R4), n = 6.
 
 ### 4b. The alternatives
 
@@ -133,10 +135,10 @@ Measured where stated.
 
 ### 4c. Inferred
 
-- **The goodput loss is the c8 in-order delay excess, paid once at the end.** R4 holds more open holes under the same pinned store (§2, and `bbrrs-c8-delay.md` §2). The last emission waits for them, and at main's resend rate the extra holes take about the extra 1.3–1.4 s to clear.
+- **The goodput loss is the c8 in-order delay excess, paid once at the end** (inferred: the drain is measured, its link to the hole excess is not). R4 holds more open holes under the same pinned store (§2, and `bbrrs-c8-delay.md` §2). The last emission waits for them, and at main's resend rate the extra holes take about the extra 1.3–1.4 s to clear.
 - **It is not the paused-sender accounting.** The pause costs neither arm source rate.
 - **Same cause, same remedy.** This is the same mechanism and the same remedy as the delay: the gate leaves the regime and has no drain (K: T_tail 0.06 s).
-- **The closure does not replicate on K.** At K, R4 − B ΔT is +0.57 s, of which the drain is +0.49 s. The same sums give 1.03 s (resends) and 1.32 s (holes), because K's B drains slower (392 per second against R4's 431). The resend rate in the drain is not an arm constant, so the hole count does not set the drain length on its own; what does is unread (§4b). The direction (R4 slower, the loss in the drain) replicates. The size does not.
+- **The closure does not replicate on K.** At K, R4 − B ΔT is +0.57 s, of which the drain is +0.49 s. The same sums give 1.03 s (resends) and 1.32 s (holes, with the same caveat), because K's B drains slower (392 per second against R4's 431). The resend rate in the drain is not an arm constant, so the hole count does not set the drain length on its own; what does is unread (§4b). The direction (R4 slower, the loss in the drain) replicates. The size does not: B's own tail moved 0.86 s between K and G3 on the same binary (5.21 to 4.35 s).
 
 ### 4d. Why the miss against the registered 0.987
 
@@ -148,11 +150,11 @@ Measured; inferred where stated.
 | G3 | 50.20 s | 5.70 s | 48.70 s | 4.35 s |
 
 - **R4 did not move from K to G3; B did.** The c8 BASE goodput medians on the same binary are 99.75 (69a G1), 99.38 (69a G2), 96.93 (69b K, n = 6) and 98.26 Mbit/s (G3). The R4 medians are 95.71 (K) and 95.62 (G3).
-- **Inferred: the registered 0.987 rode on K's low B draw.** That draw is the slowest of the four B readings. Against the other B sessions, R4 reads 0.96–0.97. The cross-session spread of B (96.9–99.8 Mbit/s) is larger than the cell's within-session resolution (q95 |x| 0.014), so a ratio across sessions is weaker than G3's within-session 0.973.
+- **Inferred, not shown: the registered 0.987 rode on K's low B draw.** That draw is the slowest of the four B readings. Against the other B sessions, R4 reads 0.96–0.97. The cross-session spread of B (96.9–99.8 Mbit/s) is larger than the cell's within-session resolution (q95 |x| 0.014), so a ratio across sessions is weaker than G3's within-session 0.973.
 
 ## 5. Limits
 
 - **One session.** n = 12 per arm in one session. §4's closure holds on G3 and fails on K in size; only its direction replicates.
 - **What T_src and T_tail are.** T_src is the client tick at which the last new symbol is emitted (250 ms resolution). T_tail is T minus that tick, so it absorbs the driver's end-of-run bookkeeping equally in every arm.
-- **Coverage of the hole and resend counts.** `[SUCC]` open holes is a source-phase time mean. Tail resends are the `fp/on` resend counters' increase after T_src.
+- **Coverage of the hole and resend counts.** `[SUCC]` open holes is the whole transfer's hole-seconds over source-phase time: a time mean, slightly inflated by the drain (`bbrrs-c8-delay.md` §2). Tail resends are the `fp/on` resend counters' increase after T_src.
 - **The drain's pacing is unread.** No gauge that would tie the drain's length to a round trip or a report cadence was read.
