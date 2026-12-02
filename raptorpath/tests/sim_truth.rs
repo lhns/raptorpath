@@ -168,9 +168,10 @@ fn summary(v: &[&Tick], label: &str) -> usize {
         v.last().map_or(0, |t| t.retx),
         v.iter().map(|t| t.retx).max().unwrap_or(0)
     );
-    if let Some(t) = v.last() {
-        println!("[TRUTH] {label}: last tick t={}s infl={} link={} {}", t.t, t.infl, t.wire, t.ledger);
-    }
+    // Mid-run, not the last tick: the last post-boot lines can come from a
+    // fresh sender once the transfer is done (its counters restart).
+    let t = v[v.len() / 2];
+    println!("[TRUTH] {label}: mid tick t={}s infl={} link={} retx={} {}", t.t, t.infl, t.wire, t.retx, t.ledger);
     below.len()
 }
 
