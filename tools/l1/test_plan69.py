@@ -53,18 +53,18 @@ check("cells: K Bulk 600 MB / 200 s, A Auto 600 MB, RT Realtime 100 MB / 150 s (
 import plan64  # noqa: E402
 check("RT's size and timeout are plan 64's stage R", bytes_["69brt"][:2] == (plan64.BYTES_R, plan64.TIMEOUT_R))
 check("the battery's two CAND-arm env lines for stage G1 equal plan69.G_CAND_ENV (G1: bbr_rs + the gate; G2: none)",
-      "[ \"$W69\" = \"g1\" ] && arm_env=(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1)" in rd("loopdiag_battery.sh") and plan69.G_CAND_ENV == {"g1": ["RWM_QUIC_CC=bbr_rs", "RWM_HOFF_GATE=1"], "g2": []})
+      "[ \"$W69\" = \"g1\" ] && arm_env=(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1)" in rd("loopdiag_battery.sh") and plan69.G_CAND_ENV == {"g1": ["RWM_QUIC_CC=bbr_rs", "RWM_HOFF_GATE=1"], "g2": [], "g3": ["RWM_QUIC_CC=bbr_rs"]})
 check("the stage order: 69a = G1 then G2, 69b = K, A, RT, L, P; the seats of 69b stages L and P are BASE-P and CAND", plan69.stages("69a") == ["g1", "g2"] and plan69.stages("69b") == ["k", "a", "rt", "l", "p"] and plan69.stage_seats("l") == ("BASEP", "CAND"))
 check("the echo constants equal bbr48_score's", (s.STOCK_ECHO, s.BRS_ECHO) == (b48.STOCK_ECHO, b48.BRS_ECHO))
 
 # ── budgets (section 17.2) ──
 check("budgets: 69a 10 000 s under LD_HARD = launch + 3 h, 69b 12 600 s under + 4 h, and each covers its own arithmetic (computed 7 700 s / 7 820 s, no build)",
-      plan69.BUDGET_S["69a"] == 10000 and plan69.BUDGET_S["69b"] == 12600 and plan69.COMPUTED_S == {"69a": 7700, "69b": 7820}
-      and all(plan69.COMPUTED_S[k] <= plan69.BUDGET_S[k] <= plan69.HARD_OFFSET_S[k] for k in ("69a", "69b")) and plan69.HARD_OFFSET_S == {"69a": 10800, "69b": 14400} and plan69.MIN_STAGE_S == 1800)
+      plan69.BUDGET_S["69a"] == 10000 and plan69.BUDGET_S["69b"] == 12600 and {k: plan69.COMPUTED_S[k] for k in ("69a", "69b")} == {"69a": 7700, "69b": 7820}
+      and all(plan69.COMPUTED_S[k] <= plan69.BUDGET_S[k] <= plan69.HARD_OFFSET_S[k] for k in ("69a", "69b")) and {k: plan69.HARD_OFFSET_S[k] for k in ("69a", "69b")} == {"69a": 10800, "69b": 14400} and plan69.MIN_STAGE_S == 1800)
 ra = rd("loopdiag_run_all.sh")
 check("run_all refuses a launch with less than plan69.py budget left (ABORT-BUDGET, nothing run), the rehearsal with its own figure",
       'python3 ./plan69.py budget "$PLAN$([ "$REHEARSE" = 1 ] && echo -rehearsal)"' in ra and "ABORT-BUDGET plan $PLAN: ${P69_LEFT}s before LD_HARD" in ra)
-check("a stage with under 1800 s left is not started and a cut stage reads TRUNCATED (plan 67's truncation rules, in the envelope)", '"$bto" -lt 1800' in rd("loopdiag_p69.sh") and "TRUNCATED stage $name" in rd("loopdiag_p69.sh"))
+check("a stage with under its start threshold left (1800 s; plan 69c: G3 7000, D 2100, C 11200) is not started and a cut stage reads TRUNCATED (plan 67's truncation rules, in the envelope)", '"$bto" -lt "$minst"' in rd("loopdiag_p69.sh") and 'plan69.py min-stage "$name"' in rd("loopdiag_p69.sh") and "TRUNCATED stage $name" in rd("loopdiag_p69.sh") and plan69.MIN_STAGE_S == 1800)
 
 # ── the scrub ──
 bat = rd("loopdiag_battery.sh")
@@ -240,9 +240,9 @@ check("harness faults: the envelope's own records (stops, TRUNCATED) go to USER-
       'sidecar_write() {' in pe and 'sudo -n tee' not in pe and "ledger_append" not in pe and 'sidecar_write "$dir/stops69.txt" "$stopsl"' in pe and 'sidecar_write "$dir/truncated69.txt"' in pe and ">> \"$dir/ld.log\"" not in pe
       and pe.index('stops g "$dir/ld.log"') < pe.index('python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log"') and '*) era "ABORT-SCORE stage $name: the stop reader failed (no STOPS69 line): a harness fault, not a stop"; fault=1 ;;' in pe and "ABORT-REPLACE stage $name: replacements41c exited" in pe
       and "the replacement battery exited $rrc: a harness fault" in pe and "for the replacement run (need 900): the voided slots stay unreplaced, the stage reads TRUNCATED" in pe and "ABORT-BATTERY stage" in pe and pe.index('[ "$fault" = 1 ] && return 1') < pe.index('[ -e "$dir/TRUNCATED" ] && return 7') and "stopk" not in pe
-      and "head -3" not in pe and "REPORT69|STOPS69 )" in pe)
+      and "head -3" not in pe and "REPORT69|STOPS69 |" in pe)
 check("a cut stage (battery rc 124, or the replacement run's) is recorded by the TRUNCATED marker, and the envelope's rc-7 return, the session's TRUNCATED-ALL and score69g read that marker: no reader of the 69 plans keys on an LD-BATTERY-TRUNCATED line in the ledger (only s67's, used by plan 67 and as score69g's second source)",
-      'touch "$dir/TRUNCATED"' in pe and pe.count('touch "$dir/TRUNCATED"') == 3 and '[ -e "$dir/TRUNCATED" ] && return 7' in pe and "LD-BATTERY-TRUNCATED" not in rd("s69_report.py") and "LD-BATTERY-TRUNCATED" not in rd("plan69.py"))
+      'touch "$dir/TRUNCATED"' in pe and pe.count('touch "$dir/TRUNCATED"') == 5 and '[ -e "$dir/TRUNCATED" ] && return 7' in pe and "LD-BATTERY-TRUNCATED" not in rd("s69_report.py") and "LD-BATTERY-TRUNCATED" not in rd("plan69.py"))
 check("launches refuse a rehearsal run dir with FAILED-ALL or without every stage's REHEARSAL-PASS; an empty pin prefix fails closed (both prefix checks)",
       '[ ! -e "$LD_RUN69R/FAILED-ALL" ]' in pe and 'REHEARSAL-PASS" ] || fail_all' in pe and pe.count("no registered pin prefix (fail closed)") == 2 and 'if [ -n "$_pp" ] && [ "$P69PREFIX_ON" = 1 ]' not in pe)
 bm = []
@@ -293,7 +293,7 @@ check("a stop is a LABEL, not a halt: the battery has no stopg / stopp call and 
 check("RWM_BBR_PROBERTT_ROUNDS is in the battery's env -u scrub list and its header line", "-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in bat and "RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS" in bat)
 check("launches need LD_RUN69R and compare every seat's sha with its seat= line there; the pin prefixes of CAND (0522c480) and BASE-P (5bb8c147) are registered",
       "ABORT-REHEARSAL69" in rd("loopdiag_p69.sh") and "is not the rehearsal's binary" in rd("loopdiag_p69.sh") and plan69.PIN_PREFIX == {"BASE": "3906ac6f", "CAND": "0522c480", "BASEP": "5bb8c147"})
-check("a launch is refused when LD_HARD is more than the registered offset (+ 300 s) away: 69a 3 h, 69b 4 h", plan69.HARD_OFFSET_S == {"69a": 10800, "69b": 14400} and 'plan69.py hard-offset "$PLAN"' in ra and "-le $(( P69_HARD_MAX + 300 ))" in ra)
+check("a launch is refused when LD_HARD is more than the registered offset (+ 300 s) away: 69a 3 h, 69b 4 h", {k: plan69.HARD_OFFSET_S[k] for k in ("69a", "69b")} == {"69a": 10800, "69b": 14400} and 'plan69.py hard-offset "$PLAN"' in ra and "-le $(( P69_HARD_MAX + 300 ))" in ra)
 
 # score69g's check order and the BAND69 lines
 import place38_parse as pp69  # noqa: E402

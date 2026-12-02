@@ -41,7 +41,11 @@ def diag48(t, legs, dgq):
 
 
 def qcc(t, blocks):
-    return f"[QCC] t={t:.1f}s" + "".join(f" p{i}:qm={m} qrt_us={rt} qsr_us={sr} qbw=104000000 qmin_us={rt - 100} qcns=900/{10 + t:.0f}/880" for i, (m, rt, sr) in enumerate(blocks))
+    # round 2's line (real shape, docs/l1-raw/hoff69/69b/k): after qcns a padded `qrn=<ProbeRtt rounds> qrus= qrb= qab= qage_us=` run; STUB_QMIN overrides qmin_us (plan 69c's latched-minimum witness), STUB_QRN qrn
+    qmin = os.environ.get("STUB_QMIN")
+    qrn = os.environ.get("STUB_QRN", "3")
+    return f"[QCC] t={t:.1f}s" + "".join(f" p{i}:qm={m} qrt_us={rt} qsr_us={sr} qbw=104000000 qmin_us={qmin if qmin else rt - 100} qcns=900/{10 + t:.0f}/880              qrn={qrn} qrus=1000 qrb=1 qab=1 qage_us=1"
+                                         for i, (m, rt, sr) in enumerate(blocks))
 
 
 def run_lines(fam, cand, n=100):
@@ -893,6 +897,11 @@ def add69(rl, seat, fam, paced=False):
             gate = False
     if os.environ.get("RWM_QUIC_CC") is None and not os.environ.get("RWM_HOFF_GATE") and "gateonz" in bad:
         gate = True
+    if os.environ.get("RWM_QUIC_CC") is None and not os.environ.get("RWM_HOFF_GATE") and "gateonzonce" in bad:      # plan 69c: only the FIRST Z invocation of the session prints gate=on (its replacement is right: a void, not a stop)
+        marker = os.path.join(TMP, "gateonzonce-%s" % os.environ.get("LD_WITNESS69", ""))
+        if not os.path.exists(marker):
+            open(marker, "w").close()
+            gate = True
     nleg = len(BDP[fam])
     out, k = [], 0
     for ln in rl:
@@ -908,6 +917,29 @@ def add69(rl, seat, fam, paced=False):
     return out
 
 
+def collapse69(cli):
+    """Plan 69c (stage C): the row's [DIAG] lines read as a collapsed window (qcwnd far under 0.5 x BDP while hand - tx = 300 datagrams), so R2b = 1.0 on the leg."""
+    cli = [re.sub(r"qcwnd=\d+", "qcwnd=20000", ln) if ln.startswith("[DIAG]") else ln for ln in cli]
+    return [re.sub(r"(dgq\d\[hand=)(\d+) tx=(\d+)", lambda m: "%s%s tx=%d" % (m.group(1), m.group(2), max(0, int(m.group(2)) - 300)), ln) if ln.startswith("[DIAG]") else ln for ln in cli]
+
+
+def diags69(cli, srv):
+    """Plan 69c stage D: the [GATES] echo of RWM_DIAG / RWM_RDIAG / RWM_RTOBS follows the env the driver received; a row without RWM_DIAG prints no [DIAG] and no [HOFF] line (the engine's own rule)."""
+    def gates(lines):
+        out = []
+        for ln in lines:
+            if "[GATES]" in ln:
+                for k in ("RWM_DIAG", "RWM_RDIAG", "RWM_RTOBS"):
+                    ln = re.sub(r"\b%s=\S+" % k, "%s=%s" % (k, "1" if os.environ.get(k) == "1" else "0"), ln)
+            out.append(ln)
+        return out
+    cli, srv = gates(cli), gates(srv)
+    if os.environ.get("RWM_DIAG") != "1":
+        cli = [ln for ln in cli if not ln.startswith(("[DIAG]", "[HOFF]"))]
+        srv = [ln for ln in srv if not ln.startswith(("[DIAG]", "[HOFF]"))]
+    return cli, srv
+
+
 def gen69b(cli, srv, drv, nbytes, fam, hint):
     seat = seat69()
     bad = bad69()
@@ -915,6 +947,10 @@ def gen69b(cli, srv, drv, nbytes, fam, hint):
     if seat == "CAND" and os.environ.get("RWM_QUIC_CC") == "bbr_rs" and os.environ.get("RWM_HOFF_GATE") == "1" and "noecho" in bad:
         cli = [ln.replace(BRS_ECHO, STOCK_ECHO) for ln in cli]
     cli = add69(cli, seat, fam, paced=bool(os.environ.get("RWM_PERF_RATE_MBIT")))
+    if ("bcollapse" in bad and seat == "BASE") or ("r4collapse" in bad and seat == "CAND" and os.environ.get("RWM_QUIC_CC") == "bbr_rs"):
+        cli = collapse69(cli)
+    if os.environ.get("LD_PLAN") == "69cd" and "diagon" not in bad:      # the stage-D switch (diagon: the defect, the switch does nothing)
+        cli, srv = diags69(cli, srv)
     return cli, srv, drv
 
 
@@ -1293,7 +1329,7 @@ def main(argv):
         cli, srv, drv = gen51e(cli, srv, drv, nbytes, fam, _hint)
     elif plan == "63":
         cli, srv, drv = gen63(cli, srv, drv, nbytes, fam, _hint)
-    elif plan in ("69bk", "69ba", "69brt", "69bl", "69bp"):
+    elif plan in ("69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc"):
         cli, srv, drv = gen69b(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("68", "68r", "68s", "68t", "68u", "68v"):
         cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, _hint, base)
@@ -1301,15 +1337,23 @@ def main(argv):
         cli, srv, drv = gen51(cli, srv, drv, nbytes, fam, _hint)
     else:
         cli = cli + run_lines(fam, cand and os.environ.get("RWM_QUIC_CC") == "bbr_rs")
-    if plan == "41d" and os.environ.get("LD_WITNESS69") in ("g1", "g2"):
-        cli = add69(cli, seat69(), fam)      # plan 69 = plan 41d + the gate's [HOFF] lines on the CAND seat's rows
+    if plan == "41d" and os.environ.get("LD_WITNESS69") in ("g1", "g2", "g3"):
+        cli = add69(cli, seat69(), fam)      # plan 69 = plan 41d + the gate's [HOFF] lines on the CAND seat's rows (G3: the R4 rows print gate=off, and Z rows are run as plan 69cz by the battery: the same lines)
         if seat69() == "CAND" and os.environ.get("RWM_QUIC_CC") == "bbr_rs" and "noecho" in bad69():
             cli = [ln.replace(BRS_ECHO, STOCK_ECHO) for ln in cli]
     if plan == "41d" and os.environ.get("LD_WITNESS64") == "1":
         cli, srv, drv = gen64g(cli, srv, drv, nbytes, cand)         # plan 64's stage G = plan 41d + the F2 row witnesses
     if plan == "41d" and os.environ.get("LD_WITNESS54") == "1":
         cli = cli + witness54(cand)         # plan 54 = plan 41d + the three witnesses: the stub carries what a post-law (CAND) / pre-law (BASE) build prints
-    if "nullcpu" in bad69() and plan in ("41d", "69bk", "69ba", "69brt", "69bl", "69bp"):      # plan 69: a row whose CPU readout is missing (a null clause field)
+    if "nullcpu" in bad69() and plan in ("41d", "69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc"):      # plan 69: a row whose CPU readout is missing (a null clause field)
+        drv = [ln for ln in drv if "CPU:" not in ln]
+    if plan == "69cc" and bad69() & {"bcrash", "r4crash"}:      # plan 69c stage C: the FIRST B row (bcrash) or R4 row (r4crash) of the stage dies (the driver exits 1: VOID-RC); the marker keeps a replacement alive
+        arm_ = "B" if seat69() == "BASE" else "R4"
+        marker = os.path.join(TMP, "crash69c-%s" % arm_)
+        if ("bcrash" in bad69() and arm_ == "B" or "r4crash" in bad69() and arm_ == "R4") and not os.path.exists(marker):
+            open(marker, "w").close()
+            open(os.path.join(TMP, "stub-rc1"), "w").close()
+    if "nullcpuoff" in bad69() and plan == "69cd" and os.environ.get("RWM_DIAG") != "1":      # plan 69c stage D: a diagnostics-off row whose CPU readout is missing
         drv = [ln for ln in drv if "CPU:" not in ln]
     sys.stdout.write("\n".join(drv) + "\n")            # the driver's stdout: the battery redirects it to /tmp/ld-drv.out
     for name, lines in (("rwm-c.log", cli), ("rwm-s.log", srv)):
