@@ -281,7 +281,7 @@ the 2 are `rcvbuf` socket tests that need an 8 MB `SO_RCVBUF` the container's
 | item | ub_rep | ub_max | ub_sum | ub_mirror | ub_rep_open |
 |---|---|---|---|---|---|
 | 1 red tests | PASS | PASS | PASS | PASS | PASS |
-| 2 owd ≤ default, 20 rows | PASS | FAIL (8 rows) | FAIL (20) | FAIL (5/4/20 off) | PASS |
+| 2 owd ≤ default, 20 rows | PASS | FAIL (13 rows) | FAIL (20) | FAIL (5/4/20 off) | PASS |
 | 3 collapse | PASS | PASS | PASS | PASS | PASS |
 | 4 W ≤ 1.5 W_or, 20 rows | **FAIL by 0.1 % in 1 row** (5/4/20 off: 1.5014 median, 1.5005 last epoch) | FAIL (14) | FAIL (20) | FAIL (1.53) | FAIL (1.51) |
 | 5 no new constant | PASS | PASS | PASS | PASS | PASS |
