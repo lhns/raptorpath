@@ -12,4 +12,4 @@ c2-100@def-G-s7-r2-a1              plc=0.0264 T_all=0.0264 (14960/567613) T_data
 c2-100@def-G-s7-r3-a1              plc=0.0259 T_all=0.0259 (14624/565474) T_data=0.0258 (13911/538540) nondata share 0.048 lost 713/26934=0.0265  fed/T_all=1.002 fed/T_data=1.003  qlp=14641/564289 full=0
 POOL fed/T_all: min/med/max 0.995/0.999/1.003
 POOL fed/T_data: min/med/max 0.996/0.999/1.003
-POOL data loss 165346/6477570=0.0255; non-data loss 8576/337158=0.0254
+POOL data loss 165346/6477570=0.0255; non-data loss 8576/337158=0.0254 (12 unpacked rows)

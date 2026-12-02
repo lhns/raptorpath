@@ -1,0 +1,106 @@
+EVICT scheme=67 rows=60
+NOTE every row on disk is read, a replaced slot at its replacement (-a11); row status (LIVE / VOID) is the ledger's, not read here
+ROW A c2-100 B0 (B0) s7 r1 a1 leg0: full=0 hand=621942 B_end=0 plc=0.0258 truth=0.025862 fed/truth=0.9976 fed-lost=-156
+ROW A c2-100 B0 (B0) s7 r2 a1 leg0: full=0 hand=625548 B_end=0 plc=0.0264 truth=0.026341 fed/truth=1.0022 fed-lost=7
+ROW A c2-100 B0 (B0) s7 r3 a1 leg0: full=0 hand=620693 B_end=270 plc=0.0256 truth=0.025632 fed/truth=0.9988 fed-lost=-142
+ROW A c2-100 B0 (B0) s42 r1 a1 leg0: full=0 hand=619337 B_end=0 plc=0.0246 truth=0.024635 fed/truth=0.9986 fed-lost=-150
+ROW A c2-100 B0 (B0) s42 r2 a1 leg0: full=0 hand=618266 B_end=0 plc=0.0247 truth=0.024669 fed/truth=1.0013 fed-lost=-758
+ROW A c2-100 B0 (B0) s42 r3 a1 leg0: full=0 hand=617097 B_end=185 plc=0.0241 truth=0.024073 fed/truth=1.0011 fed-lost=-102
+ROW A c2-100 S1 (S1) s7 r1 a1 leg0: full=0 hand=624205 B_end=0 plc=0.0264 truth=0.026450 fed/truth=0.9981 fed-lost=-126
+ROW A c2-100 S1 (S1) s7 r2 a1 leg0: full=0 hand=624957 B_end=0 plc=0.0263 truth=0.026286 fed/truth=1.0005 fed-lost=-121
+ROW A c2-100 S1 (S1) s7 r3 a1 leg0: full=0 hand=622402 B_end=0 plc=0.0258 truth=0.025790 fed/truth=1.0004 fed-lost=-103
+ROW A c2-100 S1 (S1) s7 r4 a1 leg0: full=0 hand=623250 B_end=0 plc=0.0264 truth=0.026345 fed/truth=1.0021 fed-lost=-236
+ROW A c2-100 S1 (S1) s7 r5 a1 leg0: full=0 hand=622269 B_end=990 plc=0.0262 truth=0.026176 fed/truth=1.0009 fed-lost=-113
+ROW A c2-100 S1 (S1) s7 r6 a1 leg0: full=0 hand=622826 B_end=0 plc=0.0261 truth=0.026118 fed/truth=0.9993 fed-lost=-132
+ROW A c2-100 S1 (S1) s42 r1 a1 leg0: full=0 hand=619066 B_end=0 plc=0.0247 truth=0.024691 fed/truth=1.0004 fed-lost=-115
+ROW A c2-100 S1 (S1) s42 r2 a1 leg0: full=0 hand=618539 B_end=0 plc=0.0248 truth=0.024844 fed/truth=0.9982 fed-lost=-142
+ROW A c2-100 S1 (S1) s42 r3 a1 leg0: full=0 hand=619600 B_end=0 plc=0.0248 truth=0.024802 fed/truth=0.9999 fed-lost=-98
+ROW A c2-100 S1 (S1) s42 r4 a1 leg0: full=0 hand=618757 B_end=53 plc=0.0249 truth=0.024909 fed/truth=0.9996 fed-lost=-95
+ROW A c2-100 S1 (S1) s42 r5 a1 leg0: full=0 hand=616918 B_end=340 plc=0.0243 truth=0.024364 fed/truth=0.9974 fed-lost=-148
+ROW A c2-100 S1 (S1) s42 r6 a1 leg0: full=0 hand=619093 B_end=0 plc=0.0245 truth=0.024535 fed/truth=0.9986 fed-lost=-151
+ROW A c2-100 S2 (S2) s7 r1 a1 leg0: full=0 hand=620084 B_end=0 plc=0.0260 truth=0.026035 fed/truth=0.9987 fed-lost=-111
+ROW A c2-100 S2 (S2) s7 r2 a1 leg0: full=0 hand=619362 B_end=0 plc=0.0262 truth=0.026199 fed/truth=1.0000 fed-lost=-120
+ROW A c2-100 S2 (S2) s7 r3 a1 leg0: full=0 hand=618037 B_end=0 plc=0.0260 truth=0.025986 fed/truth=1.0005 fed-lost=-71
+ROW A c2-100 S2 (S2) s7 r4 a1 leg0: full=0 hand=618036 B_end=0 plc=0.0259 truth=0.025898 fed/truth=1.0001 fed-lost=-118
+ROW A c2-100 S2 (S2) s7 r5 a1 leg0: full=0 hand=620225 B_end=613 plc=0.0265 truth=0.026479 fed/truth=1.0008 fed-lost=-124
+ROW A c2-100 S2 (S2) s7 r6 a1 leg0: full=0 hand=617981 B_end=0 plc=0.0261 truth=0.026066 fed/truth=1.0013 fed-lost=-114
+ROW A c2-100 S2 (S2) s42 r1 a1 leg0: full=0 hand=612631 B_end=0 plc=0.0243 truth=0.024240 fed/truth=1.0025 fed-lost=-85
+ROW A c2-100 S2 (S2) s42 r2 a1 leg0: full=0 hand=612841 B_end=1083 plc=0.0242 truth=0.024268 fed/truth=0.9972 fed-lost=-153
+ROW A c2-100 S2 (S2) s42 r3 a1 leg0: full=0 hand=612843 B_end=0 plc=0.0245 truth=0.024538 fed/truth=0.9985 fed-lost=-169
+ROW A c2-100 S2 (S2) s42 r4 a1 leg0: full=0 hand=613442 B_end=0 plc=0.0248 truth=0.024828 fed/truth=0.9989 fed-lost=-136
+ROW A c2-100 S2 (S2) s42 r5 a1 leg0: full=0 hand=612699 B_end=0 plc=0.0245 truth=0.024469 fed/truth=1.0013 fed-lost=-11
+ROW A c2-100 S2 (S2) s42 r6 a1 leg0: full=0 hand=612259 B_end=726 plc=0.0238 truth=0.023898 fed/truth=0.9959 fed-lost=-147
+ROW A c8-100 B0 (B0) s7 r1 a1 leg0: full=0 hand=536899 B_end=0 plc=0.0252 truth=0.025163 fed/truth=1.0015 fed-lost=3
+ROW A c8-100 B0 (B0) s7 r1 a1 leg1: full=0 hand=110542 B_end=0 plc=0.0503 truth=0.050288 fed/truth=1.0002 fed-lost=-511
+ROW A c8-100 B0 (B0) s7 r2 a1 leg0: full=205 hand=537318 B_end=205 plc=0.0263 truth=0.025932 fed/truth=1.0142 fed-lost=179
+ROW A c8-100 B0 (B0) s7 r2 a1 leg1: full=0 hand=110633 B_end=0 plc=0.0537 truth=0.053324 fed/truth=1.0071 fed-lost=-539
+ROW A c8-100 B0 (B0) s7 r3 a1 leg0: full=0 hand=538255 B_end=11 plc=0.0254 truth=0.025398 fed/truth=1.0001 fed-lost=-63
+ROW A c8-100 B0 (B0) s7 r3 a1 leg1: full=0 hand=109808 B_end=0 plc=0.0518 truth=0.051563 fed/truth=1.0046 fed-lost=-508
+ROW A c8-100 B0 (B0) s42 r1 a1 leg0: full=0 hand=530315 B_end=0 plc=0.0243 truth=0.024154 fed/truth=1.0060 fed-lost=22
+ROW A c8-100 B0 (B0) s42 r1 a1 leg1: full=0 hand=109062 B_end=3 plc=0.0442 truth=0.044007 fed/truth=1.0044 fed-lost=-386
+ROW A c8-100 B0 (B0) s42 r2 a1 leg0: full=0 hand=529998 B_end=0 plc=0.0245 truth=0.024476 fed/truth=1.0010 fed-lost=-62
+ROW A c8-100 B0 (B0) s42 r2 a1 leg1: full=0 hand=108692 B_end=0 plc=0.0457 truth=0.045380 fed/truth=1.0071 fed-lost=-461
+ROW A c8-100 B0 (B0) s42 r3 a1 leg0: full=0 hand=531138 B_end=0 plc=0.0247 truth=0.024683 fed/truth=1.0007 fed-lost=-17
+ROW A c8-100 B0 (B0) s42 r3 a1 leg1: full=0 hand=108589 B_end=0 plc=0.0447 truth=0.044237 fed/truth=1.0105 fed-lost=-360
+ROW A c8-100 S1 (S1) s7 r1 a1 leg0: full=0 hand=536000 B_end=0 plc=0.0259 truth=0.025916 fed/truth=0.9994 fed-lost=-49
+ROW A c8-100 S1 (S1) s7 r1 a1 leg1: full=0 hand=110258 B_end=0 plc=0.0531 truth=0.052888 fed/truth=1.0040 fed-lost=-491
+ROW A c8-100 S1 (S1) s7 r2 a1 leg0: full=0 hand=537195 B_end=9 plc=0.0253 truth=0.025372 fed/truth=0.9972 fed-lost=-682
+ROW A c8-100 S1 (S1) s7 r2 a1 leg1: full=0 hand=110518 B_end=0 plc=0.0506 truth=0.050859 fed/truth=0.9949 fed-lost=-434
+ROW A c8-100 S1 (S1) s7 r3 a1 leg0: full=0 hand=535900 B_end=0 plc=0.0260 truth=0.026004 fed/truth=0.9998 fed-lost=-11
+ROW A c8-100 S1 (S1) s7 r3 a1 leg1: full=0 hand=110777 B_end=0 plc=0.0520 truth=0.052110 fed/truth=0.9979 fed-lost=-518
+ROW A c8-100 S1 (S1) s7 r4 a1 leg0: full=0 hand=538885 B_end=0 plc=0.0255 truth=0.025492 fed/truth=1.0003 fed-lost=-15
+ROW A c8-100 S1 (S1) s7 r4 a1 leg1: full=0 hand=110999 B_end=0 plc=0.0519 truth=0.051865 fed/truth=1.0007 fed-lost=-425
+ROW A c8-100 S1 (S1) s7 r5 a1 leg0: full=0 hand=538334 B_end=0 plc=0.0257 truth=0.025683 fed/truth=1.0007 fed-lost=-62
+ROW A c8-100 S1 (S1) s7 r5 a1 leg1: full=0 hand=109979 B_end=0 plc=0.0501 truth=0.050343 fed/truth=0.9952 fed-lost=-566
+ROW A c8-100 S1 (S1) s7 r6 a1 leg0: full=0 hand=537366 B_end=0 plc=0.0252 truth=0.025157 fed/truth=1.0017 fed-lost=10
+ROW A c8-100 S1 (S1) s7 r6 a1 leg1: full=0 hand=111103 B_end=0 plc=0.0516 truth=0.051204 fed/truth=1.0077 fed-lost=-444
+ROW A c8-100 S1 (S1) s42 r1 a1 leg0: full=135 hand=536026 B_end=135 plc=0.0247 truth=0.024499 fed/truth=1.0082 fed-lost=91
+ROW A c8-100 S1 (S1) s42 r1 a1 leg1: full=0 hand=108981 B_end=0 plc=0.0446 truth=0.044496 fed/truth=1.0023 fed-lost=-381
+ROW A c8-100 S1 (S1) s42 r2 a1 leg0: full=0 hand=529669 B_end=0 plc=0.0244 truth=0.024443 fed/truth=0.9982 fed-lost=-102
+ROW A c8-100 S1 (S1) s42 r2 a1 leg1: full=0 hand=107955 B_end=0 plc=0.0453 truth=0.045022 fed/truth=1.0062 fed-lost=-409
+ROW A c8-100 S1 (S1) s42 r3 a1 leg0: full=0 hand=535675 B_end=0 plc=0.0248 truth=0.024790 fed/truth=1.0004 fed-lost=-2
+ROW A c8-100 S1 (S1) s42 r3 a1 leg1: full=0 hand=110109 B_end=0 plc=0.0450 truth=0.045047 fed/truth=0.9990 fed-lost=-408
+ROW A c8-100 S1 (S1) s42 r4 a1 leg0: full=0 hand=536465 B_end=0 plc=0.0247 truth=0.024742 fed/truth=0.9983 fed-lost=-39
+ROW A c8-100 S1 (S1) s42 r4 a1 leg1: full=0 hand=109666 B_end=0 plc=0.0460 truth=0.045565 fed/truth=1.0095 fed-lost=-448
+ROW A c8-100 S1 (S1) s42 r5 a1 leg0: full=0 hand=531409 B_end=0 plc=0.0246 truth=0.024660 fed/truth=0.9976 fed-lost=-41
+ROW A c8-100 S1 (S1) s42 r5 a1 leg1: full=0 hand=108199 B_end=0 plc=0.0429 truth=0.043203 fed/truth=0.9930 fed-lost=-421
+ROW A c8-100 S1 (S1) s42 r6 a1 leg0: full=0 hand=532807 B_end=0 plc=0.0242 truth=0.024225 fed/truth=0.9990 fed-lost=-48
+ROW A c8-100 S1 (S1) s42 r6 a1 leg1: full=0 hand=110030 B_end=0 plc=0.0456 truth=0.045354 fed/truth=1.0054 fed-lost=-404
+ROW A c8-100 S2 (S2) s7 r1 a1 leg0: full=3676 hand=536505 B_end=3681 plc=0.0327 truth=0.025990 fed/truth=1.2582 fed-lost=3620
+ROW A c8-100 S2 (S2) s7 r1 a1 leg1: full=0 hand=109583 B_end=0 plc=0.0506 truth=0.050731 fed/truth=0.9974 fed-lost=-177
+ROW A c8-100 S2 (S2) s7 r2 a1 leg0: full=3978 hand=534309 B_end=3983 plc=0.0326 truth=0.025307 fed/truth=1.2882 fed-lost=3993
+ROW A c8-100 S2 (S2) s7 r2 a1 leg1: full=157 hand=109657 B_end=157 plc=0.0519 truth=0.050570 fed/truth=1.0263 fed-lost=107
+ROW A c8-100 S2 (S2) s7 r3 a1 leg0: full=12428 hand=546264 B_end=12477 plc=0.0478 truth=0.025590 fed/truth=1.8679 fed-lost=12404
+ROW A c8-100 S2 (S2) s7 r3 a1 leg1: full=139 hand=109718 B_end=140 plc=0.0538 truth=0.052199 fed/truth=1.0307 fed-lost=-110
+ROW A c8-100 S2 (S2) s7 r4 a1 leg0: full=13149 hand=546663 B_end=14291 plc=0.0496 truth=0.026105 fed/truth=1.9000 fed-lost=13157
+ROW A c8-100 S2 (S2) s7 r4 a1 leg1: full=0 hand=108678 B_end=0 plc=0.0508 truth=0.050800 fed/truth=1.0000 fed-lost=-537
+ROW A c8-100 S2 (S2) s7 r5 a1 leg0: full=16347 hand=544781 B_end=16376 plc=0.0554 truth=0.026094 fed/truth=2.1231 fed-lost=16384
+ROW A c8-100 S2 (S2) s7 r5 a1 leg1: full=0 hand=108481 B_end=0 plc=0.0509 truth=0.052216 fed/truth=0.9748 fed-lost=-632
+ROW A c8-100 S2 (S2) s7 r6 a1 leg0: full=7952 hand=539720 B_end=7959 plc=0.0403 truth=0.025972 fed/truth=1.5517 fed-lost=7917
+ROW A c8-100 S2 (S2) s7 r6 a1 leg1: full=514 hand=109537 B_end=514 plc=0.0552 truth=0.052012 fed/truth=1.0613 fed-lost=142
+ROW A c8-100 S2 (S2) s42 r1 a1 leg0: full=3801 hand=533792 B_end=3801 plc=0.0315 truth=0.024581 fed/truth=1.2815 fed-lost=3759
+ROW A c8-100 S2 (S2) s42 r1 a1 leg1: full=1352 hand=108806 B_end=1353 plc=0.0565 truth=0.044264 fed/truth=1.2764 fed-lost=1188
+ROW A c8-100 S2 (S2) s42 r2 a1 leg0: full=7037 hand=535007 B_end=7427 plc=0.0372 truth=0.024305 fed/truth=1.5305 fed-lost=7044
+ROW A c8-100 S2 (S2) s42 r2 a1 leg1: full=0 hand=107107 B_end=0 plc=0.0447 truth=0.044784 fed/truth=0.9981 fed-lost=-352
+ROW A c8-100 S2 (S2) s42 r3 a1 leg0: full=9687 hand=541009 B_end=9702 plc=0.0430 truth=0.025487 fed/truth=1.6871 fed-lost=9700
+ROW A c8-100 S2 (S2) s42 r3 a1 leg1: full=0 hand=108212 B_end=0 plc=0.0465 truth=0.046172 fed/truth=1.0071 fed-lost=-175
+ROW A c8-100 S2 (S2) s42 r4 a1 leg0: full=3676 hand=531058 B_end=3677 plc=0.0311 truth=0.024368 fed/truth=1.2763 fed-lost=3657
+ROW A c8-100 S2 (S2) s42 r4 a1 leg1: full=0 hand=107564 B_end=0 plc=0.0442 truth=0.044045 fed/truth=1.0035 fed-lost=-314
+ROW A c8-100 S2 (S2) s42 r5 a1 leg0: full=5136 hand=526368 B_end=5144 plc=0.0336 truth=0.024082 fed/truth=1.3952 fed-lost=5073
+ROW A c8-100 S2 (S2) s42 r5 a1 leg1: full=0 hand=106978 B_end=0 plc=0.0426 truth=0.043345 fed/truth=0.9828 fed-lost=-417
+ROW A c8-100 S2 (S2) s42 r6 a1 leg0: full=4653 hand=530796 B_end=4657 plc=0.0331 truth=0.024589 fed/truth=1.3461 fed-lost=4608
+ROW A c8-100 S2 (S2) s42 r6 a1 leg1: full=0 hand=107535 B_end=0 plc=0.0453 truth=0.045641 fed/truth=0.9925 fed-lost=-515
+
+CELL A c2-100 B0 leg0: rows 6  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -146
+CELL A c2-100 S1 leg0: rows 12  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -123
+CELL A c2-100 S2 leg0: rows 12  fed/truth min/med/max 1.00/1.00/1.00  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -119
+CELL A c8-100 B0 leg0: rows 6  fed/truth min/med/max 1.00/1.00/1.01  rows above 1.10: 0  full= min/med/max 0/0/205  rows full>0: 1  fed-lost med -7
+CELL A c8-100 B0 leg1: rows 6  fed/truth min/med/max 1.00/1.01/1.01  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -484
+CELL A c8-100 S1 leg0: rows 12  fed/truth min/med/max 1.00/1.00/1.01  rows above 1.10: 0  full= min/med/max 0/0/135  rows full>0: 1  fed-lost med -40
+CELL A c8-100 S1 leg1: rows 12  fed/truth min/med/max 0.99/1.00/1.01  rows above 1.10: 0  full= min/med/max 0/0/0  rows full>0: 0  fed-lost med -429
+CELL A c8-100 S2 leg0: rows 12  fed/truth min/med/max 1.26/1.46/2.12  rows above 1.10: 12  full= min/med/max 3676/6086/16347  rows full>0: 12  fed-lost med 6059
+CELL A c8-100 S2 leg1: rows 12  fed/truth min/med/max 0.97/1.00/1.28  rows above 1.10: 1  full= min/med/max 0/0/1352  rows full>0: 4  fed-lost med -245
+
+PRED69B P1 every c8 B and R4 row: leg 0 full > 0 and fed/truth > 1.10: UNREAD (no such row in this folder)
+PRED69B P2 every G row, every leg: full = 0 and fed/truth in [0.99, 1.01]: UNREAD (no such row in this folder)
+FIELDS all read
