@@ -12,7 +12,7 @@ cap = (1 + q(δ))·Σᵢ λᵢ·R̂ᵢ, with R̂ the top of the queue-free loop,
 | cell | ask | goodput / control | R̂ needed, as a multiple of the top |
 |---|---|---|---|
 | c2 | 168, on the 0.95 point | 0.95 | 1.12 for the 0.98 point |
-| c8 | 273 total (0.80 of §56's knee, W 340) | 0.91 | 1.30 for 0.95; 1.56 for 0.98 |
+| c8 | 273 total (0.80 of the knee, W 340) | 0.91 | 1.33 for 0.95; 1.56 for 0.98 |
 | c1s | 210 (receiver-bound) | 0.56 | 4.7 for 0.95 (W ≈ 900) |
 
 - **No statistic of the queue-free loop is the store's holding time.**
@@ -60,12 +60,13 @@ of its delay range, plus the standing queue the dial permits: q(δ) of that loop
 **What the stored maps say the sentence must equal** (Little, `holdtime.out`).
 - At a static store W the holding time is T_hold = W / Σλ_src.
 - For F2 to land at W, (1 + q)·R̂ = T_hold(W).
-- The table reads the 0.95 and 0.98 goodput points off the map at Bulk:
+- The table reads the 0.95 and 0.98 goodput points off the map at Bulk.
+- **c8's 0.95 point is W 340 total** everywhere in this document: the scored value of record, `docs/l1-raw/s56/rep56-score.txt` line 269 ("measured W 340"), §56's arm medians alone. Pooling §56 with §60a's arms gives 329 (`holdtime.out`), and the coupling doc's 333.6 is a third interpolation; both are within the grid step (W 320 → 384) and neither is the scored reading.
 
 | cell | 0.95 point: W, T_hold, needed R̂ | 0.98 point: W, T_hold, needed R̂ | 2(D+J), rate-weighted |
 |---|---|---|---|
 | c2 | 167, 18.44 ms, **16.76 ms** | 184, 19.69 ms, **17.90 ms** | 16.0 ms |
-| c8 (total) | 329, 30.87 ms, **28.07 ms** | 410, 37.26 ms, **33.87 ms** | 21.7 ms (16 / 50 by leg) |
+| c8 (total) | 340, 31.70 ms, **28.82 ms** | 410, 37.26 ms, **33.87 ms** | 21.7 ms (16 / 50 by leg) |
 | c1s (no plateau) | 903, 10.27 ms, **9.33 ms** | ≈ 1 490 (coarse), 16.65 ms, 15.14 ms | 2.0 ms (app p90 on the floor arm: 3.28 ms) |
 
 ## 2. Symbols and their candidate sources
@@ -151,7 +152,7 @@ of its delay range, plus the standing queue the dial permits: q(δ) of that loop
 **The seven failures on record** (node `store-fix-maxbw-minrtt`):
 - the send-interval sampler under-reads ×0.1–0.5 (§23);
 - the quinn-rate and loop-time options fail (§24);
-- bbr_rs's delivered rate is circular at c2 (§27);
+- bbr_rs's delivered rate is circular at c2 (§27). **Qualified:** §27 was scored 2026-10-27 on `de3e11a` + `f5c200d`, a month before the app-limited fix `d3697f66` (2026-11-27). It read quinn's `pacing_rate`, not `qbw`, and predates bbr_rs's window law and one-round ProbeRtt. It is evidence about that build, not about today's b̂. A post-fix re-run is being registered on the VM;
 - the derivation from committed ledgers does not close (§34);
 - receiver dispersion is NOT-YET (§36, §40);
 - the netem-oracle L converges only at c2 (§43b);
@@ -171,8 +172,9 @@ of its delay range, plus the standing queue the dial permits: q(δ) of that loop
   | c1d | 0.67–0.68 / 0.99 / 1.06–1.08 |
 
   - It is honest and per path. But it exists only under `bbr_rs`, not under main's quinn BBR, and its unit is wire bytes.
+  - **Still not available on main (review, 2026-12-02, stands).** On the post-fix rows above (69c g3 and 69b k, after `d3697f66`), b̂ reads 1.03–1.06 × the link (p50 by cell and leg), with quinn app-limited on ≤ 17 % of ticks. So the reading is not an app-limited artefact. But b̂ is `bbr_rs`'s, and main runs quinn's BBR. R̂ is test-only on `bbrrs-std5` and has never been read on the VM.
   - On every bbr_rs row (g3 CAND, k R4 and G), the store bound below its ceiling on only 9–11 % of ticks at c2 and c8, all at t < 10 s. b̂ read 1.04–1.06 × the link there.
-  - The caps on those ticks were 483–1 206 at c2 and 1 391–3 142 at c8, 3–9 × the knee. **b̂ was never read with the store binding near the knee, so §27's circularity is untested for it.**
+  - The caps on those ticks were 483–1 206 at c2 and 1 391–3 142 at c8, 3–9 × the knee. **b̂ was never read with the store binding near the knee, so §27's circularity is untested for it** (and §27 itself predates the fixes; see the list above).
 - **Little (F2):** needs no estimator and is honest by definition. It is a closed loop on its own output, and §3 shows where it lands.
 
 ## 3. Test on stored rows
@@ -225,6 +227,9 @@ of its delay range, plus the standing queue the dial permits: q(δ) of that loop
 - **c2.** Every top-type input lands on the 0.95 point, not in the flat region.
   - F.md R1's "1.00" is this row: it means "at the 0.95 point", not "at no cost".
   - Reaching 0.98 needs R̂ = 17.9 ms, 1.12 × the top.
+  - **The fit is partly coincidence.** At the 0.95 points the non-loop residual W₉₅ − L_src·2(D+J) is 0.09–0.14 of the pipe, with the loop already at its top. Fable's review reads c2 17–19 of 152.6 slots and c3 9–10 of 95.4; this doc's map reads c2 13–17 over §60's six W₉₅ (165.7–169.7) and c3 13.3 (108.7 − 95.4).
+  - So at Bulk, q = 0.10 is funding that residual (holes, batching, engine timers), not the sentence's standing queue. The match of (1 + q(Bulk))·2(D+J) to the knee is not evidence for q's role in (1). Off Bulk, where q falls to 0.05, the same law would leave part of the residual unfunded.
+  - The app-echo `rtt=` and `wrtt=` fields are printed in whole milliseconds. On a 16–19 ms loop the c2 comparisons above sit at that resolution.
 - **c8, F1.** The law reaches 0.80–0.83 of the knee.
   - The gap is the coupling: the fast leg queues while the slow leg is funded.
   - At W 512, leg 0's wire loop is 2.3 × its top. So the store's time is not any one leg's loop top.
@@ -251,7 +256,7 @@ of its delay range, plus the standing queue the dial permits: q(δ) of that loop
 | (c) bbr_rs b̂ as F1's rate | honest (1.05 × the link) | honest | honest | — | the input is **OK but not on main**, and untested with the store binding near the knee. It does not rescue (a) |
 | (c) Little form F2 (no rate) | 146 (0.87) | **107 (0.54), a starvation point** | floor | — | **FAILS** |
 
-**The lead's claim holds at c2 and c3 only.** The claim is that rate × time × (1 + q) reproduces the knees when fed the top.
+**The lead's claim holds at c2 and c3 only, and there partly by coincidence (§3 readings: q(Bulk) funds the non-loop residual).** The claim is that rate × time × (1 + q) reproduces the knees when fed the top.
 - At c3: 1.1 × 1 908 × 50 ms = 104.9, against W₉₅ 108.7 (F.md R1).
 - It fails at c8 and c1s. There the store holds more than one queue-free loop per path: the slow leg's share at c8, and the receiver's batching at c1s.
 
@@ -336,7 +341,7 @@ Pure functions (FORMULA-FIRST; ledger rule 17):
   - New plain sentence: "The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms."
 - **`store-fix-maxbw-minrtt`:** append to notes:
   - "Untested candidates now tested (store-holding §2). quinn rtt.min() is a floor statistic (F1 0.40–0.43 of the knee) and reads below propagation on 23 of 24 c1d path-rows. bbr_rs b̂ reads 1.01–1.06 × the link on the VM (69c g3, 69b k), but only under bbr_rs, and never with the store binding near the knee."
-  - Eight failures, plus one honest rate that main does not run.
+  - Eight failures, plus one honest rate that main does not run. §27 is qualified: it predates the app-limited fix `d3697f66`, read `pacing_rate` rather than `qbw`, and predates the window law and one-round ProbeRtt; a post-fix re-run is being registered.
 
 ## 8. Files and reproduction
 
