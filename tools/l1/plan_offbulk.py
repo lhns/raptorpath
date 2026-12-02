@@ -150,7 +150,7 @@ def witness_problems(stage, cell, arm, w, reg):
         if not (w.get("fill_coded") or 0) > 0:
             out.append(("VOID-NOREPAIR-RX", "BASE's repair was not used at the receiver (rule 6)"))
     law = reg.get("law")
-    if law and not (law.get("arms") and arm not in law["arms"]):      # (a batch's last member prints its tokens on its own arm only: absence elsewhere is expected, 6.1)
+    if law and not reg.get("members") and not (law.get("arms") and arm not in law["arms"]):      # (a batch reads every member's gauge per member in the scorer: one silent member must not void the rows the others read; a batch's last member prints its tokens on its own arm only: absence elsewhere is expected, 6.1)
         import offbulk_gauge as og
         if not og.ran(w.get("law"), law.get("ran", "present")):
             out.append(("VOID-INERT", "the law gauge did not run"))

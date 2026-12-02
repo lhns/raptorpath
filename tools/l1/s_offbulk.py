@@ -111,15 +111,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         probs = [] if w["delta_echo"] == want else [("VOID-WITNESS", f"RWM_DELTA echo {w['delta_echo']} (want {want})")]
     else:
         probs = po.witness_problems(stage, cell, arm, w, reg)
-        for m in members:      # every member's gauge (and its `also` conditions at their stages) must run on the arms it prints on; absence on the other arms is expected (witness_problems reads the last member's law only)
-            on = m.get("arms")
-            if on and arm not in on:
-                continue
-            if m is not members[-1] and not og.ran(row["law"].get(m["law"]["key"]), m["law"].get("ran", "present")):
-                probs.append(("VOID-INERT", f"member {m['name']}: the gauge {m['law']['token']} did not run"))
-            for c in m.get("conds") or []:
-                if stage in c["stages"] and not og.ran(row["law"].get(c["key"]), c.get("ran", "present")):
-                    probs.append(("VOID-INERT", f"member {m['name']}: {c['token']} field {c['field']} {c['ran']} did not hold at stage {stage}"))
+        # a batch's member gauges are read per member by the scorer (offbulk_family): a silent member leaves the rows live for the others and reads GUARD-BLIND, never VOID-INERT here
     cc = w.get("cc")
     if cc != "bbr":
         probs.append(("VOID-WITNESS", f"cc-echo={cc} (want quinn's BBR: the off-Bulk stages carry no controller arm)"))
