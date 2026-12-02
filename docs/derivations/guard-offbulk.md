@@ -22,6 +22,16 @@ Precedents it is built from, each cited where used:
 - A confirmation run is added, and the false-fail rate is stated (§3.3).
 - Also: coded share and a two-sided delay check, per-clause d80, tree equality and a CI re-score for gate 4, ACTS multiplicity control, symmetric `VOID-INERT`, a repair witness that cannot void a law that correctly zeroes useless repair, T-count banded in E15's guard, and pinned-bound detection beyond the self-declared gauge.
 
+**Revision 3 (2026-12-02), after a delta review of `81c42564`.** Six contradictions in the verdict logic were removed:
+- B1: GUARD-BLIND applies to the law variant only.
+- B2: the gauge-first route is a bounded exemption (§3.6), not the identity variant.
+- B3: T-loss not worse has one path.
+- B4: a BLIND pool stays in the family with its rows live.
+- B5: a banded T-count is an absolute clause.
+- B6: how a HOLD exits.
+
+Also corrected: the node id for L, the `flat_rate` line, the E15 closure, the S06 c8 statement and the order of HOLD-CONFIRM after the trade rule. The known limits are now stated (§4.5).
+
 ## 0. Short answer
 
 - **Stages.**
@@ -41,7 +51,8 @@ Precedents it is built from, each cited where used:
   - **Two cells are held today:** c8 Auto (main 1.20–3.22, E06) and L (1.10–1.48 on 12 of 12 rows, both arms, undiagnosed).
   - A held cell gives no PASS and no ACTS. Its outcome clauses stay in the family as a one-sided veto, together with a clause that CAND's fed/truth is not worse than BASE's.
   - The cost: the seven open placement nodes cannot merge until `rate-defect-loss-feed-local-drops` lands.
-- **Verdicts are mechanical**, by one precedence table (§4.4): `ABS-FAIL` > `FAIL` > `HOLD` > `NO VERDICT` > `NEEDS-MORE` > `GUARD-BLIND` > `TRADE` > `PASS`.
+- **Verdicts are mechanical**, by one precedence table (§4.4): `ABS-FAIL` > `FAIL` > `HOLD` > `NO VERDICT` > `NEEDS-MORE` > `GUARD-BLIND` > `TRADE` > `PASS`. `NEEDS-MORE` and `GUARD-BLIND` apply to the law variant only. A HOLD exits only by a new registration, or by an owner line for `HOLD-UNPREDICTED`.
+- **Gauge-only commits** have their own bounded exemption (§3.6): sim trace identity at every hint and ρ < 1, the Bulk 41d guard, and a diagnostics-off CPU check.
 - **False-fail rate.** A no-effect change faces 41d, this family and, where required, C. That is about 14 % before confirmation, and up to 19 % with C at c8 too. E's R2-HOLD adds holds, not fails. With the confirmation run, the off-Bulk family's share drops to about 0.05 × 0.05.
 - **Budget.** The 41d G stage plus the core: about 11 470 s typical, registered worst case 15 000 s, `LD_HARD` = launch + 4.5 h. Extensions and the confirmation run go in their own sessions.
 - **Harness.** The tables, seats, row witnesses, rank-minp and budget guard exist on `harness69` (`1c225470`, not on main). The family scorer, the generic gauge witness, `truth_check.py`, the stage script and the guard file are missing (§10).
@@ -76,7 +87,7 @@ The rule must not be an argument a registration makes. So the extension stages a
 
 - **Start set:** the ledger rows the registration names, plus every row whose `loc` names a changed `file::fn`. This needs gate 3's `file::fn` loc form (`infra-gate-ledger-claims`).
 - **Closure:** the rows that list a start row in `depends_on` (its readers), and their readers. **Depth 2.**
-  - Depth 2 is what the E15 case needs: E15 → K04 (the spare) → the repair cap `flat_rate = window_rate.min(spare)` (`net/emit_source.rs:574-580`), which reads the δ-reading rate law.
+  - Depth 2 is what the E15 case needs: E15 → K04 (the spare) → the repair cap `flat_rate = window_rate.min(spare)` (`net/emit_source.rs:633`), which reads the δ-reading rate law.
   - The stated depth can only grow by an amendment to this form.
 - **Mapping:** each row gets a new ledger field `reads:` (proposed; gate 12's `units:` is the precedent), a subset of {`delta`, `rho`, `eviction`, `low-rate-accounting`, `multipath`, `tunnel`}. It names what the row's decision depends on, including through a `min`/`max` at its call site.
 - **Required stages** are the union over the closure:
@@ -145,10 +156,10 @@ Reasons, from the stored rows:
   - With C on c8 too (four tests): 1 − 0.95⁴ ≈ 19 %.
   - E's R2-HOLD (two tests at 0.05) adds holds, up to about 10 %. They are read, not failed.
   - Without C or E it is 1 − 0.95² ≈ 10 %.
-- **The confirmation run (pre-registered by this form).** A family p ≤ 0.05 reads `HOLD-CONFIRM` first. Then:
+- **The confirmation run (pre-registered by this form).** The trade rule (§3.4) is evaluated first. A family p ≤ 0.05 that is not a `TRADE` reads `HOLD-CONFIRM`. Then:
   - One fresh run of the **argmin pool** alone, 12 + 12, seeds 43 and 8, in its own session on the same installed binaries, scored on that pool's clauses with the same statistic.
   - **FAIL iff its p ≤ 0.05.** Otherwise the label is `PASS-AFTER-CONFIRMATION`, which prints both p values. The same rule applies to a C step at its preset.
-  - Under the null, the off-Bulk family's false fail drops to about 0.05 × 0.05.
+  - Under the null, the off-Bulk family's false fail drops to about 0.05 × 0.05. That includes an argmin on T-loss not worse at a held cell: a confirmed FAIL whose argmin is that clause is labelled `ABS-FAIL` (§4.4). It is one family clause, so it adds nothing to the false-fail figures above.
   - The cost is power against a regression confined to a pool other than the argmin. That is accepted, because the argmin pool is where the evidence is.
   - 41d keeps its own rule, with no confirmation, as registered.
 - **Off-Bulk calibration: owed, not shown.**
@@ -175,7 +186,20 @@ For a change that claims no behaviour change: an ADR-0077 step, a refactor, or a
 - **Gauge:** each named law gauge runs on both arms (`VOID-INERT` symmetric), and its two-sided rank-sum per stage-cell reads p > 0.05/k. A moved gauge reads `NOT-IDENTICAL`.
 - **Witness:** the host decision-trace identity, as plan 69's 28 of 28 Realtime traces. It is required beside the L1 rows and is not replaced by them.
 - **Verdicts:** `IDENTICAL` (in place of PASS) or `NOT-IDENTICAL` (in place of FAIL). The absolute clauses and the precedence table apply unchanged.
-- **DIAG costs.** A CPU difference that only DIAG-gated code can cause is still `NOT-IDENTICAL`: the guard rows run under DIAG, and the guard cannot see what a user would run. The way out is upstream: **a gauge or counter that CAND adds lands on main first, in its own commit**, so BASE prints and pays the same token. A trace identity plus the owner's word can attribute such a difference, but it never turns the clause green.
+- **DIAG costs.** A CPU difference that only DIAG-gated code can cause is still `NOT-IDENTICAL`: the guard rows run under DIAG, and the guard cannot see what a user would run. The way out is upstream: **a gauge or counter that CAND adds lands on main first, in its own commit, through §3.6's exemption**, so BASE prints and pays the same token. A trace identity plus the owner's word can attribute such a difference, but it never turns the clause green.
+
+### 3.6 The gauge-only exemption (coordinator's decision, 2026-12-02)
+
+**Scope.** A commit that only adds a gauge or a counter: no decision path changes, and everything it adds runs behind `RWM_DIAG` or behind a default-off arm. The exemption is bounded to that.
+
+**It merges on three things.**
+1. **Host decision-trace identity in the sim.** At Bulk, Auto, Realtime and ρ < 1, each with diagnostics on and with diagnostics off, the traces equal main's byte for byte. That is plan 69's 28-of-28 check widened to ρ < 1, the case plan 69's `sim_cross_os` set had and its Realtime ρ = 1 check lacked.
+2. **The Bulk 41d guard.**
+3. **A diagnostics-off CPU check.** It takes the form of plan 69c's stage D (`reg-bbrrs-alone.md` §6), on c2 Realtime: B-off against CAND-off, 12 + 12, with the cost reported. If its trigger reads FIRED (r − 1 > max(0.03, q) on a CPU clause), the commit is not exempt and takes the full guard.
+
+**This is the only route through which an engine commit merges on the Bulk guard.** It does not break the no-Bulk-only rule: the rule exists because Bulk rows cannot see a repair-path change. Here the off-Bulk decisions are covered by the sim trace identity at every hint and at ρ < 1, which is stronger than an L1 comparison for a change that claims no decision differs. Diagnostics-off CPU is covered by item 3.
+
+What the exemption cannot cover goes to the full guard: a CPU cost under diagnostics on (the guard env) shows up in later guards on both arms, which is the point of landing the gauge first. A trace difference at any hint ends the exemption.
 
 ## 4. Witnesses and verdicts
 
@@ -220,12 +244,14 @@ Per stage-cell that is not held, the law gauge is compared CAND against BASE: an
 | stage-cell reads | condition, in this order | counts as the off-Bulk witness |
 |---|---|---|
 | `HELD-<node>` | a held cell (§5.3) | no |
-| `BLIND` | `VOID-INERT` voids exceed the stage's replacement cap, or a replacement voids `VOID-INERT` again. The stage reads BLIND, not `NO VERDICT`, when that is the cause | no |
-| `PIN` | a bound in the closure binds (§4.2) | no |
+| `BLIND` | `VOID-INERT` voids exceed the stage's replacement cap, or a replacement voids `VOID-INERT` again. The stage reads BLIND, not `NO VERDICT`, when that is the cause. Its rows stay live for the outcome clauses, so the pool stays in the family and is not skipped by row 4 of §4.4 | no |
+| `PIN` | a bound in the closure binds (§4.2). PIN is checked before ACTS: rule 18 draws no mechanism verdict from a pinned stage, even when the post-bound gauge moves on the unpinned ticks | no |
 | `ACTS` | executes on every live row, moved at p ≤ 0.05/k | yes |
 | `INERT` | executes, not moved (`INERT-AS-DERIVED`) | no |
 
-**The guard needs at least one `ACTS` stage-cell among the core and the required extensions.** Without one, it reads `GUARD-BLIND` (or `NEEDS-MORE`, §4.4). That is the node's rule: an inert or never-fires reading needs a witness that its precondition held.
+**In the law variant, the guard needs at least one `ACTS` stage-cell among the core and the required extensions.** Without one, it reads `GUARD-BLIND` (or `NEEDS-MORE`, §4.4). That is the node's rule: an inert or never-fires reading needs a witness that its precondition held. A law that legitimately does not execute at one stage (`BLIND` there) can still pass with `ACTS` elsewhere, and the BLIND pool's outcome clauses still score. The identity variant needs no `ACTS` and reaches `IDENTICAL` by §3.5's rules.
+
+**`VOID-INERT` rows of a BLIND stage** are kept live for the outcome clauses (they are not counted against the replacement cap once the stage reads BLIND). They still void for the gauge comparison.
 
 ### 4.4 Verdict precedence
 
@@ -233,16 +259,30 @@ The scorer evaluates every row of this table and prints the first that fires as 
 
 | order | verdict | fires when |
 |---|---|---|
-| 1 | `ABS-FAIL` | a CAND T-loss reading out of band in a cell where BASE is in band, or T-loss not worse fails at a held cell, or T-complete fails (§5.2) |
-| 2 | `FAIL` / `NOT-IDENTICAL` | family p ≤ 0.05 confirmed (§3.3) and not a `TRADE`; or C fails at a preset, confirmed; or the identity gauge moved |
-| 3 | `HOLD-<reason>` | `HOLD-CONFIRM` (the confirmation run is pending), `HOLD-UNPREDICTED` (§3.2), R2-HOLD fired, or a below-floor style hold a registration names |
+| 1 | `ABS-FAIL` | a CAND T-loss reading out of band, confirmed, in a cell where BASE is in band (§5.2); a banded T-count out of band on CAND (E15's guard, §5.1); T-complete fails; or a confirmed family FAIL whose argmin is T-loss not worse (§3.3) |
+| 2 | `FAIL` / `NOT-IDENTICAL` | family p ≤ 0.05, not a `TRADE`, confirmed (§3.3); or C fails at a preset, confirmed; or the identity gauge moved |
+| 3 | `HOLD-<reason>` | `HOLD-CONFIRM` (a FAIL or a T-loss ABS-FAIL whose confirmation run is pending), `HOLD-UNPREDICTED` (§3.2), R2-HOLD fired, or a below-floor style hold a registration names |
 | 4 | `NO VERDICT` / `UNSCOREABLE` / `TRUNCATED` | replacement cap exceeded for a reason other than `VOID-INERT`; fewer than 10 live rows per arm in a scored pool; a cut stage |
-| 5 | `NEEDS-MORE-<node>` | no `ACTS` stage-cell, and the law gauge moved at a held cell (p ≤ 0.05/k there) |
-| 6 | `GUARD-BLIND` | no `ACTS` stage-cell otherwise |
+| 5 | `NEEDS-MORE-<node>` | law variant only: no `ACTS` stage-cell, and the law gauge moved at a held cell (p ≤ 0.05/k there) |
+| 6 | `GUARD-BLIND` | law variant only: no `ACTS` stage-cell otherwise |
 | 7 | `TRADE` | §3.4's two conditions |
 | 8 | `PASS` / `IDENTICAL` / `PASS-AFTER-CONFIRMATION` | family p > 0.05 (or the confirmation cleared it), at least one `ACTS` (the identity variant needs none), no line above fired |
 
 `CALIBRATION-OWED` prints beside any verdict until §3.3's two-seat session exists.
+
+**How a HOLD exits.** A HOLD is not a verdict to wait out, and it never turns into PASS by itself.
+- `HOLD-CONFIRM` exits by the confirmation run (§3.3), which this form pre-registers.
+- Every other HOLD exits by **a new registration**, which reads the held rows (or runs new ones) under its own committed outcome set.
+- `HOLD-UNPREDICTED` may instead exit by **an owner line in the merge commit**, as for `TRADE`. The direction was not predicted, but the owner may accept the decision change.
+- Gate 4 accepts a `HOLD-UNPREDICTED` guard file only with that owner line. It accepts any other HOLD only through the new registration's own guard file.
+
+### 4.5 Known limits
+
+- **`HOLD-UNPREDICTED` fires often under the null.** Two readouts (coded share and delay), each Bonferroni at 0.05/k over k pools, give about 2 × 0.05 ≈ 10 % for a change that does nothing, when the registration predicts "none". A registration that predicts a direction where it has one lowers that. The owner-line exit (§4.4) exists because of this rate.
+- **One two-seat session is one draw.** Its family p ≤ 0.05 shows a structural confound in the tables (position, drift), to be fixed before any guard. Its p > 0.05 shows no gross confound, not that the rate is 5 %. The rate itself needs repeated sessions, which are not budgeted.
+- **T-loss confirmation** makes a single out-of-band row a hold, not a fail. A defect that shows on one row in twelve can pass if the fresh rows miss it. The per-row band is the reason the single row is read at all (gate 2: "per row, not per median").
+- **PIN before ACTS** (§4.3) can make a law that acts on its unpinned ticks read PIN. That is rule 18's choice, and the bind gauge is printed beside it.
+- **The stage script is only as good as `reads:`.** A missing entry drops a required stage silently. Gate 1's reviewer re-derives the `reads:` sets of the closure rows.
 
 ## 5. Absolute clauses (gate 8, on both arms)
 
@@ -263,7 +303,7 @@ A differential guard passes a defect present on both arms. Today's formula defec
 
 ### 5.2 How they decide
 
-- **CAND out of band where BASE is in band:** `ABS-FAIL`, whatever p reads.
+- **CAND out of band where BASE is in band:** `ABS-FAIL`, whatever p reads. The quantifier is **any CAND row** (or the pooled reading under the floor), with every BASE row of the cell in band. A single row reads `HOLD-CONFIRM` first. The confirmation run of that pool (§3.3) must show at least one CAND row out of band again, else the reading is reported and clears.
 - **Both out of band in a class on the owed list** (`tools/l1/truth_owed.txt`, gate 2: an open node and a date): the cell is **held** (§5.3).
 - **Both out of band in a class not on the list:** a new defect finding on main. The cell is held under a proposed node until the node exists.
 - **BASE out of band, CAND in band:** the cell is held as well. Its comparison is against a BASE whose loss feed is dishonest, so part of any gain is BASE's defect. Plan 69's G at c8 Auto is the case: G read 0.99–1.01, B 1.20–3.22.
@@ -275,13 +315,15 @@ A held cell runs and scores, with three rules:
 - **No PASS and no ACTS from it.** It is never the witness stage, and a PASS needs an `ACTS` elsewhere.
 - **Its outcome clauses stay in the family as a one-sided veto,** together with **T-loss not worse**. A CAND that regresses there, or makes the eviction excess worse, FAILs (`ABS-FAIL` for the truth clause). It does not read `NEEDS-MORE`.
 - **The gauge is printed.** A law that moves only at a held cell reads `NEEDS-MORE-<node>` (§4.4).
+- **A veto needs CAND rows.** A held cell whose CAND arm has fewer than 10 live rows (L run as reported, or cut) prints its veto clauses as `UNREAD` and leaves them out of the family. It is never read as a pass.
+- **`UNREAD-LOWCOUNT` is treated as held.** A cell whose pooled T-loss count is under the floor on either arm has an unproven loss feed, so it takes the held rules: no ACTS, veto clauses only, and the label names `UNREAD-LOWCOUNT`.
 
 **Held today:**
 
 | cell | stored reading | node |
 |---|---|---|
 | A c8 | main reads fed/truth 1.20–3.22 on leg 0, 6 of 6 rows (plan 69b B, `post/evict-a.out`; ledger E06) | `rate-defect-loss-feed-local-drops` |
-| L | fed/truth 1.10–1.48 on 12 of 12 rows, both arms (B 1.142–1.481, G 1.101–1.452; pooled median about 1.25, beyond the pooled count's noise); undiagnosed | proposed: `rate-defect-lowrate-loss-feed` (not in the roadmap yet) |
+| L | fed/truth 1.10–1.48 on 12 of 12 rows, both arms (B 1.142–1.481, G 1.101–1.452; pooled median about 1.25, beyond the pooled count's noise); undiagnosed | `rate-defect-loss-feed-low-rate` (state next) |
 
 **The cost of the c8 hold:**
 - Placement is a multi-path law, c2 is single-path, and c8 is held. So no placement change can supply ACTS until `rate-defect-loss-feed-local-drops` lands, and every placement change reads `NEEDS-MORE` or `GUARD-BLIND`.
@@ -318,6 +360,8 @@ The figures are measured row times, plus registered allowances.
 | L | 24 | 75 | 1 800 | plan 69b L read 63 |
 | E, plus its test-seams twins | 12 + 12 | 65 | 1 560 | VM batch 1 R2 (block E rows about 62 s) |
 | C, per cell | 36 (CAND only: 3 presets × 2 nudges × 6) | 80 | 2 880 | as A; §51 ran 76 rows per cell |
+| T | 4 invocations (2 seats × 2 hints × 5 transfers) + 16 refusal commands | | about 1 200 | VM batch 1 §6.4 (≈ 20 min) |
+| gauge-only exemption, stage D | 24 (B-off, CAND-off) | 30 | 720 | plan 69c stage D's cell (RT rows read 15 s) |
 | default-off: a third arm on every off-Bulk cell, plus a second 41d stage | +60 off-Bulk, +96 G | | +7 070 | 24 × 80 + 12 × 30 + 12 × 75 + 12 × 80 + 2 930 |
 | two-seat A/A (once, §3.3) | as the core without G | | about 8 500 | 260 + 3 840 + 720 + 1 800 + 1 920 |
 | rehearsal (own session) | one row per (stage, arm) | | about 4 500 | plan 69's registered rehearsal figure |
@@ -325,7 +369,9 @@ The figures are measured row times, plus registered allowances.
 **Session rule.**
 - One session runs G plus the core.
 - Extensions run in a second session with their own `LD_HARD`, on the same installed binaries. The confirmation run, when needed, takes a further session. The guard's label waits for all of them.
-- A default-off change always takes two sessions (the core worst case plus 7 070 s exceeds the 5 h cap).
+- A default-off change always takes two sessions (the core worst case plus 7 070 s exceeds the 5 h cap):
+  - session 1: both 41d stages (G vs B and Z vs B), 2 × 2 930 + 260 installs + 1 200 replacements, about 7 300 s worst case, `LD_HARD` = launch + 3 h;
+  - session 2: the core with three arms, A 72 × 80 + R 36 × 30 + P 36 × 75 + M 36 × 80 = 12 420 s, plus 260 installs and 2 400 replacements, about 15 100 s worst case, `LD_HARD` = launch + 4.5 h.
 - Plan 67's truncation rules apply: a stage with under 1 800 s left is not started, and a cut stage is scored at the n it reached and reads no PASS.
 
 ## 8. The stored guard file (what gate 4's check reads)
@@ -335,7 +381,7 @@ The scorer writes `docs/l1-raw/<plan>/guard.txt` from the run directory that is 
 ```
 GUARD-FORM offbulk-v2 variant=<law|identity> registration=<docs path>@<commit>
 GUARD-SEAT BASE commit=<40 hex> bin_sha=<64 hex>
-GUARD-SEAT CAND commit=<40 hex> bin_sha=<64 hex> engine_tree=<git tree sha of raptorpath/ and the vendored crates>
+GUARD-SEAT CAND commit=<40 hex> bin_sha=<64 hex> engine_tree=<sha256 over the git tree shas of raptorpath/, raptorpath-math/, raptorpath-core/, gf256/, Cargo.lock and the root Cargo.toml (profiles)>
 GUARD-STAGES required=<A,R,P,M[,L][,E][,C][,T]> closure=<ledger ids> depth=2 script=<guard_stages.py blob sha>
 GUARD-STAGE G hint=bulk live=<n>/<N> verdict=<...> p=<p>
 GUARD-STAGE <stage> cell=<cell> hint=<hint> delta=<v|preset> live=<cand>/<N>+<base>/<N> base_repair=<ok|fail> law=<token> law_reads=<ACTS|INERT|PIN|BLIND|HELD-<node>> law_p=<p> k=<k> truth=<IN-BAND|ABS-FAIL|HELD-<node>|UNREAD-LOWCOUNT> role=<scored|veto|reported>
@@ -349,9 +395,10 @@ GUARD-VERDICT <verdict of section 4.4> default_off=<yes|no> cand=<40 hex> base=<
 
 - **Gate 4 reads it this way.** A law fix's range needs a `guard: <path>` commit line naming such a file, and the file must carry:
   - `GUARD-FORM offbulk-v2`;
-  - `GUARD-VERDICT` `PASS`, `PASS-AFTER-CONFIRMATION` or `IDENTICAL`, or `TRADE` with an owner line in the merge commit;
+  - `GUARD-VERDICT` `PASS`, `PASS-AFTER-CONFIRMATION` or `IDENTICAL`; or `TRADE` or `HOLD-UNPREDICTED` with an owner line in the merge commit;
   - at least one `GUARD-STAGE` line off Bulk with `law_reads=ACTS` and `role=scored` (the identity variant needs none).
-- **The candidate is tied by tree equality, not by ancestry.** The file's `engine_tree` must equal the git tree of `raptorpath/` and the vendored crates at the pushed head. Then a rebase or a docs-only commit after the guard keeps it valid, and any engine byte after it does not.
+  - A gauge-only commit (§3.6) instead names its trace-identity record, its 41d guard file and its stage-D CPU file, with `exempt: gauge-only` on the commit line.
+- **The candidate is tied by tree equality, not by ancestry.** The file's `engine_tree` must equal the same digest at the pushed head. The digest covers every input of the release binary: `raptorpath/`, `raptorpath-math/`, `raptorpath-core/`, the vendored `gf256/`, `Cargo.lock` and the root `Cargo.toml`, whose release profile (`lto`, `codegen-units`) shapes the bytes. Then a rebase or a docs-only commit after the guard keeps it valid, and any engine byte after it does not.
 - **CI re-scores the file.** The run directory (ledgers and the per-row logs archive) is committed with it. CI runs the scorer on it and requires byte equality with the committed `guard.txt`, the pattern of `pinned_summary.json`.
 - **The host re-score is the label of record,** as in plan 69 (§17.4). The VM's own file sits beside it, and the two must agree exactly.
 
@@ -373,7 +420,7 @@ A registration copies this block, fills every field and commits it before VM con
 - Headroom (rule 16): per cell, shaped capacity and BASE's stored utilisation <rows>
 - Trade clauses: <none | stage/cell/clause, band, source arm and rows (never a Bulk arm for repair)>
 - Decision readouts: predicted direction of coded share and in-order delay per scored pool <up|down|none>
-- Absolute clauses: held cells at this date <A c8 (E06), L (proposed node)>; fixes an owed input? <no | node: the ratio is scored on CAND>
+- Absolute clauses: held cells at this date <A c8 (E06), L (rate-defect-loss-feed-low-rate)>; fixes an owed input? <no | node: the ratio is scored on CAND>
 - Predictions: per family clause, CAND/BASE median with its source arm; the gauge's expected value per stage-cell
 - Budget: rows per stage from section 7; worst case <s>; LD_HARD <offset>; sessions <n>
 - Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; N_PERM 10 000; seed 4141
@@ -382,17 +429,22 @@ A registration copies this block, fills every field and commits it before VM con
 ### 9.2 Dry runs, law variant
 
 **S06 (VM batch 1 guard 2).**
-- **Gauge:** `pslot=` with `taper=0` on CAND. BASE's reading is `taper=` > 0 (the copies). A c2 moves: taper 59 k → 0, cod 41 k → 96 k (`vmb1/sa/score.txt`). So A c2 reads `ACTS`. A c8 also moves, but it is held (§5.3).
+- **Gauge:** `pslot=` with `taper=0` on CAND. BASE's reading is `taper=` > 0 (the copies). A c2 moves: taper 59 k → 0, cod 41 k → 96 k (`vmb1/sa/score.txt`). So A c2 reads `ACTS`. In batch 1's era A c8 was not held: BASE (S1, with copies) read fed/truth 1.00 there, so the c8 cell was scored. Today's main reads 1.20–3.22 at c8 because S06 merged, which is what makes c8 held now.
 - **Extensions:** E (the slot site sheds under eviction), as R2 was. M and P had no rows in batch 1.
-- **Family:** c2 client CPU per GB +15.6 % (p 0.0001) flags. The c8 CPU +20.9 % flags as a veto.
-- **T-loss:** the no-copy CAND read fed/truth 1.26–2.12 on c8 leg 0 on 12 of 12 rows, where the copy arms read 1.00 (gate 2's seed). The c8 BASE was in band, so this is `ABS-FAIL`.
+- **Family:** c2 client CPU per GB +15.6 % (p 0.0001) flags, and c8 client CPU +20.9 % (p 0.0001) flags as a scored clause.
+- **T-loss:** the no-copy CAND read fed/truth 1.26–2.12 on c8 leg 0 on 12 of 12 rows, where the copy arms read 1.00 (gate 2's seed). The c8 BASE was in band, so this is `ABS-FAIL` (12 of 12 rows, so the confirmation run is a formality).
 - **Verdict:** `ABS-FAIL` (precedence 1). The form would have caught E06 at the merge, which batch 1's guard did not. Without the truth clause it would read `FAIL`, or `TRADE` had CPU been registered as one.
 - **Per-change additions:** none.
 
 **E15, the honest in-flight count (`model-fix-inflight-count`).**
 - **Gauge:** `ifd=` (the count as charged, post-bound). It lands on main first per §6, with `lgc=` and `swp=`. The direction is up.
 - **Absolute:** T-count is the fixed input, so it is banded and scored on CAND (§5.1). BASE is expected red, near 0.02, and CAND in [0.90, 1.10].
-- **Extensions:** the closure reaches K04 at depth 1, and through `flat_rate = window_rate.min(spare)` the δ-reading rate law, which gives `reads: delta` and stage C. K05 (placement) reads `multipath`, which is core A c8, held today. This matches the node's "off-Bulk and preset-continuity stages".
+- **Closure (from `law-ledger.yaml` `depends_on`):** E15's readers are K04 and K05 at depth 1. At depth 2 come K08 (from K04), and K06, K07 and G01 (from K05).
+- **Extensions:**
+  - **C:** δ enters through K04's own `reads:`. Its call site takes `flat_rate = window_rate.min(spare)` (`net/emit_source.rs:633`), where `window_rate` is the δ-reading rate law.
+  - **C at c8 too:** K05 (placement) reads `multipath`.
+  - **E:** G01 is a live ρ switch (its `modeswitch`: on main, the `window_reliable` flag selects the placement split), so it reads `rho`.
+  - This matches the node's "off-Bulk and preset-continuity stages" and adds E, which the node did not name.
 - **ACTS:** A c2 and M c2 (the count's direction). The placement effect at c8 waits on E06 (§5.3).
 - **Per-change additions:** none, beyond naming T-count as the fixed input, which the template asks for.
 
@@ -456,7 +508,7 @@ STAGE_RHO1 = {"a": True, "r": True, "p": True, "m": True, "l": True, "e": False,
 STAGE_PACE = {"p": "PC", "l": "LR", "e": "PM"}                                       # plan 68 / plan 67 cell codes for RWM_PERF_RATE_MBIT
 OUTCOME = {"default": ("goodput", "cpu_cli/GB", "cpu_srv/GB", "inorder_delay_mean"),
            "paced": ("wire_overhead", "cpu_cli/GB", "cpu_srv/GB", "inorder_delay_mean")}  # p and l: the pacer sets goodput
-HELD = {(C8, "a"): "rate-defect-loss-feed-local-drops", (C2, "l"): "rate-defect-lowrate-loss-feed"}  # from truth_owed.txt at registration
+HELD = {(C8, "a"): "rate-defect-loss-feed-local-drops", (C2, "l"): "rate-defect-loss-feed-low-rate"}  # from truth_owed.txt at registration
 N_GROUPS = 12                                                                        # 12 + 12 per cell, seeds 42 / 7; confirmation 43 / 8
 
 REG = {      # filled from the registration's section 9.1 block, committed before VM contact
@@ -495,6 +547,6 @@ def witness_problems(stage, cell, arm, w, reg):
 ## 11. Open
 
 1. **Off-Bulk calibration** (§3.3): the two-seat A/A session before the first guard on this form.
-2. **New ledger work the form rests on:** the `reads:` field on every row (§2.2), gate 3's `file::fn` loc form, and the proposed node for L's fed/truth (`rate-defect-lowrate-loss-feed`, undiagnosed: 12 of 12 rows at 1.10–1.48 on both arms).
+2. **New ledger work the form rests on:** the `reads:` field on every row (§2.2), gate 3's `file::fn` loc form, and L's fed/truth defect (`rate-defect-loss-feed-low-rate`, state next, undiagnosed: 12 of 12 rows at 1.10–1.48 on both arms).
 3. **Stage C's cost** (36 rows per cell) falls on every change whose closure reads δ. A host-sim continuity test may stand in only once the sim is trusted on that law (gate 6).
 4. **The seven placement nodes** stay held until `rate-defect-loss-feed-local-drops` lands (§5.3). That is decided, and it is stated here so the queue can be ordered by it.
