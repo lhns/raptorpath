@@ -27,14 +27,14 @@ if [ "$OBSESSION" = "offbulk-c" ]; then
 fi
 if [ "$REHEARSE" = 1 ]; then OBSTAGES=($(python3 ./plan_offbulk.py stages all)); else OBSTAGES=($(python3 ./plan_offbulk.py stages "$OBSESSION")); fi
 [ "${#OBSTAGES[@]}" -gt 0 ] || fail_all "ABORT-REG plan $PLAN: the registration has no stage in this session (a plain change has no offbulk-3; a change with no extension has no offbulk-2); NOTHING WAS RUN"
-OBNEED=(BASE CAND)
+OBNEED=($(python3 ./plan_offbulk.py session-seats))      # BASE and CAND; a batched guard (6.1) adds MID, the stack minus its last member
 era "LD-ALL plan $PLAN seats: ${OBNEED[*]} stages: ${OBSTAGES[*]} reg=$LD_OB_REG"
 
 # ── 0. session order: the sessions after offbulk-1 run the binaries of offbulk-1 (by sha) ──
 declare -A OBRECSHA
 if [ "$OBSESSION" != "offbulk-1" ]; then
   if [ -n "${LD_RUN_OB1:-}" ]; then
-    for _s in BASE CAND; do
+    for _s in "${OBNEED[@]}"; do
       OBRECSHA[$_s]="$(sed -n "s/^\([0-9a-f]\{64\}\)  .*  seat=$_s .*/\1/p" "$LD_RUN_OB1/BINSHA.txt" 2>/dev/null | head -n 1)"
       [ -n "${OBRECSHA[$_s]}" ] || fail_all "ABORT-ORDER plan $PLAN: no seat=$_s line in $LD_RUN_OB1/BINSHA.txt; NOTHING WAS RUN"
     done
@@ -134,7 +134,9 @@ for _s in "${OBNEED[@]}"; do
   fi
 done
 era "LD-ALL seats installed wall=$(( $(date +%s) - T0 ))s"
-[ "${OBSHA[BASE]}" != "${OBSHA[CAND]}" ] || fail_all "ABORT-BUILD plan $PLAN: BASE and CAND are the same binary (${OBSHA[BASE]})"
+for _a in "${OBNEED[@]}"; do for _b in "${OBNEED[@]}"; do
+  [[ "$_a" < "$_b" ]] && [ "${OBSHA[$_a]}" = "${OBSHA[$_b]}" ] && fail_all "ABORT-BUILD plan $PLAN: seats $_a and $_b are the same binary (${OBSHA[$_a]})"
+done; done
 # ── 3. the seat identity strings (plan_offbulk.py strings: RWM_STORE and the registered law gauge token) ──
 for _s in "${OBNEED[@]}"; do
   while read -r _kind _str; do
@@ -164,12 +166,13 @@ stageob() { # dir name (g gz a r p m l e c)
   up="$(echo "$name" | tr a-z A-Z)"
   bplan="$(python3 ./plan_offbulk.py stage-plan "$name")"
   dir="$RUN/$name"; mkdir -p "$dir"
-  seats="$(python3 ./plan_offbulk.py stage-seats "$up")"
+  seats="$(python3 ./plan_offbulk.py stage-seats "$up")"      # a batch's stage G runs BASE and CAND, GZ BASE and MID
   local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_SEATS69="$seats" LD_OB_REG="$LD_OB_REG" LD_OB_GROUPS="${LD_OB_GROUPS:-}" LD_OB_C_CELLS="${LD_OB_C_CELLS:-}")
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}" LD_TEST_SEAMS=1)
   if [ "$bplan" = "41d" ]; then
     w=g2
-    SENV+=(LD_BIN="${OBBIN[CAND]}" LD_SHA="${OBSHA[CAND]}" LD_BIN_BASE="${OBBIN[BASE]}" LD_SHA_BASE="${OBSHA[BASE]}" LD_BASE_SHA="${OBPIN[BASE]:-}" LD_PLAN=41d LD_WITNESS69=g2)
+    local armbin=CAND; [ "$name" != "gz" ] || [ -z "${OBBIN[MID]:-}" ] || armbin=MID      # a batch's stage GZ is B against S-1 (the MID seat); G is B against S
+    SENV+=(LD_BIN="${OBBIN[$armbin]}" LD_SHA="${OBSHA[$armbin]}" LD_BIN_BASE="${OBBIN[BASE]}" LD_SHA_BASE="${OBSHA[BASE]}" LD_BASE_SHA="${OBPIN[BASE]:-}" LD_PLAN=41d LD_WITNESS69=g2)
     [ "$name" != "g" ] || SENV+=(LD_OB_ARM_ENV="$(python3 -c "import plan_offbulk as po; r=po.reg_from_env(); print(r['default_off'] or '')")")
     for s in $seats; do SENV+=("LD_BIN_$s=${OBBIN[$s]}" "LD_SHA_$s=${OBSHA[$s]}"); done
     smk=(smokeg g2); scr=(scoreg g2)

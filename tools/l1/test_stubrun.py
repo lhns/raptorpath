@@ -4410,12 +4410,12 @@ def case69c(plan, path):
 # ── the off-Bulk guard (guard-offbulk.md offbulk-v2; loopdiag_offbulk.sh, plan_offbulk.py, s_offbulk.py, offbulk_guard.py): sessions offbulk-1 and offbulk-2 end to end on the stubs. BASE and CAND are the seats' stub binaries
 # (their comment lines carry RWM_STORE and the registered gauge token `ifd=`); the registration is a section 9.1 block written into the sandbox (LD_OB_REG). Fast mode runs 10 groups per cell (LD_OB_GROUPS, a seam: 10 + 10 rows,
 # the least a scored pool may hold) and 16 G rows; STUBRUN_FULL=1 runs the registered 12 + 12 and 96. STUB_BAD_OB (stubrun_gen.gen_ob): noeffect, lossout, cpu, tradecpu. ──
-COMMITOB = {"BASE": "ba5e0b0b" + "0" * 32, "CAND": "ca5d0b0b" + "0" * 32}
+COMMITOB = {"BASE": "ba5e0b0b" + "0" * 32, "MID": "31d0b0b0" + "0" * 32, "CAND": "ca5d0b0b" + "0" * 32}
 OB_PLANS = ("offbulk-1", "offbulk-2")
 
 
 def bin_text_ob(seat, defect=""):
-    need = ["RWM_STORE"] + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])
+    need = ["RWM_STORE"] + (["ldm="] if seat == "CAND" else []) + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])
     return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in need) + "exit 0\n"
 
 
@@ -4423,21 +4423,25 @@ def sha_ob(seat, defect=""):
     return hashlib.sha256(bin_text_ob(seat, defect).encode()).hexdigest()
 
 
-def reg_text_ob(variant="law", default_off="no", ext="L, E, C", trade="none"):
+BATCH_MEMBERS = "inflight-fix: token ifd= ran > 0 direction up | lossfeed-build: token ldm= ran > 0 direction up on C"
+
+
+def reg_text_ob(variant="law", default_off="no", ext="L, E, C", trade="none", batch=False):
     return ("# stub registration\n\n## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)\n"
             "- Variant: %s; change: stub-branch; fixes: stub-node; ledger rows: E15; default-off arm: %s\n" % (variant, default_off)
-            + "- BASE: main %s (merge base); CAND: %s; engine tree: %s\n" % (COMMITOB["BASE"], COMMITOB["CAND"], "c" * 64)
+            + "- BASE: main %s (merge base); %sCAND: %s; engine tree: %s\n" % (COMMITOB["BASE"], ("STACK-1: %s; " % COMMITOB["MID"]) if batch else "", COMMITOB["CAND"], "c" * 64)
+            + (("- Batch members: %s\n" % BATCH_MEMBERS) if batch else "")
             + "- Changed law: stub.rs::f; formula in the paper at section 1\n"
             + "- Law gauge: token ifd= (post-bound value); \"ran\" condition > 0 on each arm; direction CAND vs BASE up; BASE reading if the law is new -\n"
             + "- Stages: core A, R, P, M; extensions %s\n- Trade clauses: %s\n" % (ext, trade)
             + "- Absolute clauses: held cells at this date A c8 (E06), L (rate-defect-loss-feed-low-rate); fixes an owed input? no\n")
 
 
-def make_ob(root, plan, path, reg_text):
+def make_ob(root, plan, path, reg_text, seats=("BASE", "CAND")):
     sb = make_sandbox(root, plan, None)
     sd = os.path.join(sb["logs"], "seatbins")
     os.makedirs(sd, exist_ok=True)
-    for seat in ("BASE", "CAND"):
+    for seat in seats:
         for dst in (os.path.join(sd, seat + ".bin"), os.path.join(sb["logs"], "prebuilt-" + seat)):
             with open(dst, "w", newline="\n") as fh:
                 fh.write(bin_text_ob(seat, path))
@@ -4453,12 +4457,12 @@ def make_ob(root, plan, path, reg_text):
     return sb
 
 
-def fake_run_ob(root, name, stages, defect="", bad_sha=False, amendment=True):
+def fake_run_ob(root, name, stages, defect="", bad_sha=False, amendment=True, seats=("BASE", "CAND")):
     """A run dir another session leaves: BINSHA.txt (a seat= line per seat), AMENDMENT-OB.txt and a REHEARSAL-PASS per stage."""
     d = os.path.join(root, name)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "BINSHA.txt"), "w", newline="\n") as fh:
-        for seat in ("BASE", "CAND"):
+        for seat in seats:
             fh.write("%s  /dev/shm/ld/bin-%s/raptorpath  seat=%s commit=%s\n" % ("0" * 64 if (bad_sha and seat == "CAND") else sha_ob(seat, defect), seat, seat, COMMITOB[seat]))
     for st_ in stages:
         os.makedirs(os.path.join(d, st_), exist_ok=True)
@@ -4466,7 +4470,7 @@ def fake_run_ob(root, name, stages, defect="", bad_sha=False, amendment=True):
     if amendment:
         with open(os.path.join(d, "AMENDMENT-OB.txt"), "w", newline="\n") as fh:
             fh.write("AMENDMENT-OB stub\n")
-            for seat in ("BASE", "CAND"):
+            for seat in seats:
                 fh.write("BINSHA %s %s commit=%s\n" % (seat, sha_ob(seat, defect), COMMITOB[seat]))
     return d
 
@@ -4475,19 +4479,29 @@ def case_ob(plan, path):
     tag = "%s/%s" % (plan, path)
     root = tempfile.mkdtemp(prefix="stubrun-")
     try:
+        batch = path.startswith("batch") or path == "rehearse-batch"
+        seats_ob = ("BASE", "MID", "CAND") if batch else ("BASE", "CAND")
         reg_kw = {"variant": "identity"} if path in ("identity", "identical") else {}
+        if batch:
+            reg_kw["batch"] = True
         if path == "default-off":
             reg_kw["default_off"] = "RWM_OBSTUB=1"
         if path == "trade":
             reg_kw["trade"] = "A/c2-100/cpu_cli/GB <= 1.25 stub arm"
-        if plan == "offbulk-2":
+        if plan == "offbulk-2" and not batch:
             reg_kw["ext"] = "L, E, C"
-        sb = make_ob(root, plan, path, reg_text_ob(**reg_kw))
+        if batch:
+            reg_kw["ext"] = "E, C"
+        sb = make_ob(root, plan, path, reg_text_ob(**reg_kw), seats_ob)
         stages_all = {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["l", "e", "c"]}[plan]
+        if batch:
+            stages_all = ["a", "r", "p", "m"]      # a batch's second session is the core with three arms
         if path == "default-off":
             stages_all = ["g", "gz"]
         extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMITOB["BASE"], "LD_PIN_CAND": COMMITOB["CAND"], "LD_TEST_SEAMS": "1", "LD_PIN_PREFIX_CHECK": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log",
                  "LD_OB_REG": px(sb["reg"])}
+        if batch:
+            extra["LD_PIN_MID"] = COMMITOB["MID"]
         if not FULL:
             extra["LD_OB_GROUPS"] = "10"
         rehearse = path.startswith("rehearse") or path.startswith("scrub-default-off")
@@ -4496,19 +4510,21 @@ def case_ob(plan, path):
             extra["STUB_DRVLOGOB"] = px(sb["logs"]) + "/drvob.log"
             if path.endswith("mutant"):
                 open(os.path.join(sb["repo"], "tools", "l1", "scrub_env.txt"), "w").write("# emptied"+chr(10))
-        bad = {"tloss": "lossout", "blind": "noeffect", "trade": "tradecpu", "identical": "noeffect"}
+        bad = {"tloss": "lossout", "blind": "noeffect", "trade": "tradecpu", "identical": "noeffect", "batch-s1fail": "s1fail", "batch-blind-member": "blindmember"}
         if path in bad:
             extra["STUB_BAD_OB"] = bad[path]
         if not rehearse:
-            for s_ in ("BASE", "CAND"):
+            for s_ in seats_ob:
                 extra["LD_BIN_PREBUILT_" + s_] = px(os.path.join(sb["logs"], "prebuilt-" + s_))
                 extra["LD_BIN_SHA_" + s_] = sha_ob(s_, path)
             all_st = ["g", "a", "r", "p", "m", "l", "e", "c"] + (["gz"] if path == "default-off" else [])
-            extra["LD_RUN_OBR"] = px(fake_run_ob(root, "run-obr", all_st, defect=path, bad_sha=(path == "rehearsal-sha-mismatch"), amendment=(path != "rehearsal-missing")))
+            if batch:
+                all_st = ["g", "gz", "a", "r", "p", "m", "e", "c"]
+            extra["LD_RUN_OBR"] = px(fake_run_ob(root, "run-obr", all_st, defect=path, bad_sha=(path == "rehearsal-sha-mismatch"), amendment=(path != "rehearsal-missing"), seats=seats_ob))
             hard = {"hard-far": 6 * 3600, "default-off": 10700}.get(path, 16000)
             extra["LD_HARD"] = str(int(time.time()) + hard)
             if plan == "offbulk-2":
-                extra["LD_RUN_OB1"] = px(fake_run_ob(root, "run-ob1", [], defect=path, bad_sha=(path == "order-sha-mismatch")))
+                extra["LD_RUN_OB1"] = px(fake_run_ob(root, "run-ob1", [], defect=path, bad_sha=(path == "order-sha-mismatch"), seats=seats_ob))
         if path == "budget":
             extra["LD_HARD_MIN_S"] = "99999999"
         if path == "pin-missing":
@@ -4555,15 +4571,15 @@ def case_ob(plan, path):
         check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
         bs_ = open(os.path.join(run_dir, "BINSHA.txt")).read()
         if rehearse:
-            check(f"{tag}: the rehearsal BUILDS BASE and CAND (2 builds, no engine suite), records their shas, saves the binaries (binsob) and writes AMENDMENT-OB.txt",
-                  len(builds) == 2 and tests == [] and all(sha_ob(s_) in bs_ and os.path.exists(os.path.join(run_dir, "binsob", s_ + "-raptorpath")) for s_ in ("BASE", "CAND")) and os.path.exists(os.path.join(run_dir, "AMENDMENT-OB.txt")), (builds, tail(e, 8)))
+            check(f"{tag}: the rehearsal BUILDS every seat ({' '.join(seats_ob)}: {len(seats_ob)} builds, no engine suite), records their shas, saves the binaries (binsob) and writes AMENDMENT-OB.txt",
+                  len(builds) == len(seats_ob) and tests == [] and all(sha_ob(s_) in bs_ and os.path.exists(os.path.join(run_dir, "binsob", s_ + "-raptorpath")) for s_ in seats_ob) and os.path.exists(os.path.join(run_dir, "AMENDMENT-OB.txt")), (builds, tail(e, 8)))
             want_st = {"offbulk-1": ["g", "a", "r", "p", "m", "e", "c"], "offbulk-2": ["g", "a", "r", "p", "m", "e", "c"]}[plan]      # `all`: every stage of every session of the registration (L is not in this registration's rehearsal when listed below)
-            want_st = [s for s in ("g", "a", "r", "p", "m", "l", "e", "c") if s in [x for x in subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "plan_offbulk.py"), "stages", "all"], capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=sb["reg"])).stdout.split()]]
+            want_st = [s for s in ("g", "gz", "a", "r", "p", "m", "l", "e", "c") if s in [x for x in subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "plan_offbulk.py"), "stages", "all"], capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=sb["reg"])).stdout.split()]]
             smk_ok = all("SMOKE-PASS" in rd69(os.path.join(run_dir, st, "smoke-check.txt")) and os.path.exists(os.path.join(run_dir, st, "REHEARSAL-PASS")) for st in want_st)
             check(f"{tag}: the rehearsal smoked every stage of the registration ({' '.join(want_st)}), each SMOKE-PASS with a REHEARSAL-PASS marker, and ran no battery", smk_ok and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in want_st) and len(want_st) >= 7, (want_st, [(st, rd69(os.path.join(run_dir, st, "smoke-check.txt"))[-700:]) for st in want_st if "SMOKE-PASS" not in rd69(os.path.join(run_dir, st, "smoke-check.txt"))][:2]))
             EXECUTED.add((plan, path))
             return
-        check(f"{tag}: a launch installs the rehearsal's binaries by sha and builds NOTHING", builds == [] and tests == [] and all(sha_ob(s_) in bs_ for s_ in ("BASE", "CAND")), (builds, tail(e, 8)))
+        check(f"{tag}: a launch installs the rehearsal's binaries by sha and builds NOTHING", builds == [] and tests == [] and all(sha_ob(s_) in bs_ for s_ in seats_ob), (builds, tail(e, 8)))
         check(f"{tag}: every stage of the session ran to DONE ({' '.join(stages_all)}) and DONE-ALL is written", all(os.path.exists(os.path.join(run_dir, st, "DONE")) for st in stages_all) and os.path.exists(os.path.join(run_dir, "DONE-ALL")), [(st, os.listdir(os.path.join(run_dir, st))) for st in stages_all if os.path.isdir(os.path.join(run_dir, st))][:3])
         gtxt = rd69(os.path.join(run_dir, "guard-session.txt"))
         verdict = (re.search(r"^GUARD-VERDICT (\S+)", gtxt, re.M) or [None, None])[1]
@@ -4574,6 +4590,21 @@ def case_ob(plan, path):
                 check(f"{tag}: the T-loss line names the cell, CAND out of band and BASE in band", re.search(r"^GUARD-ABS T-loss stage=A cell=c2-100 base=1\.000\.\.1\.000 cand=1\.500\.\.1\.500 band=0\.90\.\.1\.10 verdict=ABS-FAIL", gtxt, re.M) is not None, [x for x in gtxt.splitlines() if x.startswith("GUARD-ABS")][:4])
             if path == "full":
                 check(f"{tag}: the gauge acts at A c2 (law_reads=ACTS with its p), BASE's repair witnesses hold, every stage-cell is in band", re.search(r"^GUARD-STAGE A cell=c2-100 .* base_repair=ok .* law_reads=ACTS .* truth=IN-BAND role=scored", gtxt, re.M) is not None, gtxt[:900])
+        if batch:
+            mem = [x for x in gtxt.splitlines() if x.startswith("GUARD-MEMBER")]
+            rep = {x.split()[1]: x for x in gtxt.splitlines() if x.startswith("GUARD-REPORT")}
+            want_b = {"batch": "PASS", "batch-s1fail": None, "batch-blind-member": "GUARD-BLIND"}[path]
+            check(f"{tag}: three arms ran on every cell (B, P = S-1 on the MID seat, C = S): the scored verdict reads S against B", set(re.findall(r'"arm": "(\w)"', rd69(os.path.join(run_dir, "a", "ld.log")))) == {"B", "P", "C"}
+                  and "GUARD-SEAT MID commit=" in gtxt and "batch=2" in gtxt, gtxt[:600])
+            check(f"{tag}: the reported comparisons S-1 vs B and S vs S-1 print beside the verdict (same statistic, never decisive)", "S-1_vs_B" in rep and "S_vs_S-1" in rep, rep)
+            if path == "batch":
+                check(f"{tag}: both members' gauges ACT at their stage-cells: the batch PASSes", verdict == "PASS" and len(mem) == 2 and all("acts=none" not in x for x in mem), (verdict, mem))
+            if path == "batch-blind-member":
+                check(f"{tag}: the last member's gauge is silent on S rows: GUARD-BLIND names the member (lossfeed-build, acts=none), the first member still ACTs", verdict == "GUARD-BLIND" and any(x.split()[1] == "lossfeed-build" and "acts=none" in x for x in mem)
+                      and any(x.split()[1] == "inflight-fix" and "acts=none" not in x for x in mem), (verdict, mem))
+            if path == "batch-s1fail":
+                check(f"{tag}: S-1 already regresses (CPU on the MID seat): S-1 vs B reads FAIL / HOLD-CONFIRM in the report and GUARD-ATTRIBUTION says S-1-FAILS", re.search(r"^GUARD-ATTRIBUTION S-1-FAILS", gtxt, re.M) is not None and "S-1_vs_B" in rep
+                      and verdict in ("FAIL", "HOLD-CONFIRM"), (verdict, rep.get("S-1_vs_B"), [x for x in gtxt.splitlines() if x.startswith("GUARD-ATTR")]))
         if plan == "offbulk-1" and path in ("full", "tloss", "blind", "trade", "identity", "identical"):
             cells = rd69(os.path.join(run_dir, "a", "ld.log"))
             check(f"{tag}: the battery ran obA's table (B and C rows on c2 and c8, the registered row env) and parsed it with s_offbulk.py (P69ROW lines)", len(re.findall(r"^P69ROW ", cells, re.M)) >= 4 * (10 if not FULL else 12) and "LD-PLAN69 plan=obA" in cells, cells[:400])

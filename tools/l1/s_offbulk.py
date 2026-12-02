@@ -12,6 +12,7 @@ w69.fill_coded / rr_med (BASE's repair witnesses, 4.1). Witnesses (plan_offbulk.
 STOP: the form has none (no gate to leak); a stop reader prints `STOPS-OB count=0` so the envelope's sidecar is uniform."""
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,7 +36,7 @@ C2_ONLY = "c2-100"
 
 
 def _register():
-    for a in ("B", "C", "Z", "G") + po.C_ARMS:
+    for a in ("B", "C", "Z", "G", "P") + po.C_ARMS:
         pp.AFAM.setdefault(a, "CAND")      # place38_parse reads the gate family of an arm name (plan 69's s69_score._register does the same for its arms): the off-Bulk arms carry no gate arm
 
 
@@ -49,7 +50,7 @@ def _hint(stage, arm):
     return po.STAGE_HINT[stage]
 
 
-def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=None):
+def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=None, wire=None):
     reg = po.reg_from_env()
     stage = po.STAGE_OF_PLAN[plan_id]
     seat = "CAND" if stage == "C" else po.seat_of(arm)
@@ -73,10 +74,25 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     w["wr_cli"], w["wr_srv"], w["pace_echo"], w["pace_gate_cli"] = r7.get("wr_cli"), r7.get("wr_srv"), r7.get("pace_echo"), r7.get("pace_gate_cli")
     w["fill_coded"], w["rr_med"] = r7.get("fill_coded"), r7.get("rr_med")
     law = reg.get("law")
-    if law:
+    members = reg.get("members") or []
+    if members:      # a batch: every member's gauge on every row it prints on (6.1); w["law"] is the last member's, the one S adds over S-1
+        def _val(spec):
+            return og.read_field(cli, spec["token"], spec.get("field")) if "<i>" in spec["token"] or spec.get("field") else og.read_token(cli, spec["token"])
+        row["law"] = {}
+        for m in members:
+            row["law"][m["law"]["key"]] = _val(m["law"])
+            for c in m.get("conds") or []:
+                row["law"][c["key"]] = _val(c)
+        w["law"] = row["law"][members[-1]["law"]["key"]]
+    elif law:
         v = og.read_token(cli, law["token"])
         row["law"] = {law["token"].rstrip("="): v}
         w["law"] = v
+    fx = reg.get("fixes_input")
+    if "T-window" in ([fx] if isinstance(fx, str) else (fx or [])):
+        import offbulk_windows
+        tw = offbulk_windows.windows(cli, wire or [])      # the sidecar `<row>-wire.txt` beside the drv log (the driver's per-tick wire counts, owed): absent -> UNREAD, share None, never a pass
+        row["twin_share"], row["twin_unread"] = tw["share"], tw["unread"]
     row["bind"] = {g.rstrip("="): og.bind_fraction(cli, g) for _, g in (reg.get("bounds") or []) if g}
     row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (truth_check: the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     if cell == C2_ONLY:
@@ -95,6 +111,15 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         probs = [] if w["delta_echo"] == want else [("VOID-WITNESS", f"RWM_DELTA echo {w['delta_echo']} (want {want})")]
     else:
         probs = po.witness_problems(stage, cell, arm, w, reg)
+        for m in members:      # every member's gauge (and its `also` conditions at their stages) must run on the arms it prints on; absence on the other arms is expected (witness_problems reads the last member's law only)
+            on = m.get("arms")
+            if on and arm not in on:
+                continue
+            if m is not members[-1] and not og.ran(row["law"].get(m["law"]["key"]), m["law"].get("ran", "present")):
+                probs.append(("VOID-INERT", f"member {m['name']}: the gauge {m['law']['token']} did not run"))
+            for c in m.get("conds") or []:
+                if stage in c["stages"] and not og.ran(row["law"].get(c["key"]), c.get("ran", "present")):
+                    probs.append(("VOID-INERT", f"member {m['name']}: {c['token']} field {c['field']} {c['ran']} did not hold at stage {stage}"))
     cc = w.get("cc")
     if cc != "bbr":
         probs.append(("VOID-WITNESS", f"cc-echo={cc} (want quinn's BBR: the off-Bulk stages carry no controller arm)"))
@@ -204,7 +229,8 @@ def main(argv):
         cot = a[9] if len(a) > 9 else 0
         sha = a[10] if len(a) > 10 else None
         try:
-            r = row_of(plan_id, cell, arm, seed, rep, rc, wall, lc.read(drv), lc.read(cli), lc.read(srv), cot, sha)
+            wp = re.sub(r"-drv\.out$", "", drv) + "-wire.txt"
+            r = row_of(plan_id, cell, arm, seed, rep, rc, wall, lc.read(drv), lc.read(cli), lc.read(srv), cot, sha, wire=lc.read(wp) if os.path.exists(wp) else None)
         except Exception as e:      # never raise: a parser that dies deletes the rows the abort accounting is made of
             r = error_row(plan_id, cell, arm, seed, rep, rc, e)
         print("P69ROW " + json.dumps(r, sort_keys=True, default=str))

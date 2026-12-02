@@ -40,6 +40,35 @@ def ran(value, cond):
     return OPS[m.group(1)](value, float(m.group(2)))
 
 
+PATH_TOK = re.compile(r"(?:^|\s)%s(\d+)=([-\d./]+)")
+HAND_PATH = re.compile(r"dgq(\d+)\[hand=(\d+)")
+
+
+def read_field(lines, token, field=None):
+    """A per-path, multi-field token (`ldm<i>=<f1>/<f2>/<f3>/<f4>`, written `ldm<i>=` in a registration; `ld<i>=`, `lfl<i>=`) from the client's [DIAG] lines: ONLY the data-sender line is read (of the lines that
+    carry the token at the last `t=`, the one with the largest `dgq<i>[hand=`), cumulative counters so the last tick is the row's reading. `field` is 1-based into the `/` list (None: the whole value's first number).
+    The data-sender path of a multi-path row is the one with the largest `hand=`. -> the number, or None when the token never printed (expected on BASE and S-1 rows of a batch: absence is not a failure here)."""
+    name = token.replace("<i>", "").rstrip("=")
+    pat = re.compile(r"(?:^|\s)%s(\d+)=([-\d./]+)" % re.escape(name))
+    best = None
+    for ln in lines:
+        if "[DIAG] t=" not in ln or not pat.search(ln):
+            continue
+        t = lc.numeric_prefix(lc.field(ln, "t")) or 0.0
+        hands = {m.group(1): int(m.group(2)) for m in HAND_PATH.finditer(ln)}
+        key = (t, max(hands.values()) if hands else 0)
+        if best is None or key >= best[0]:
+            best = (key, ln, hands)
+    if best is None:
+        return None
+    _, ln, hands = best
+    vals = {m.group(1): m.group(2) for m in pat.finditer(ln)}
+    path = max(vals, key=lambda p_: hands.get(p_, 0)) if hands else sorted(vals)[0]
+    parts = vals[path].split("/")
+    i = (field or 1) - 1
+    return lc.numeric_prefix(parts[i]) if i < len(parts) else None
+
+
 def read_token(lines, token):
     """The last value of `token` (`ifd=`) on the sender's [DIAG] lines, or None (the token never printed)."""
     last = None
@@ -84,9 +113,9 @@ def bind_class(fractions):
 def law_reads(base_rows, cand_rows, law, k, held=None, blind=False, pinned=False, identity=False):
     """-> dict(reads, p, n_base, n_cand). `law` = the registration's {"token", "ran", "direction", "base_reading"}; `k` the number of eligible stage-cells; held = a node id or None.
     identity: the two-sided rank-sum (a moved gauge is NOT-IDENTICAL, scored by the caller)."""
-    tok, cond = law["token"], law.get("ran", "present")
-    bv = [rw.gauge_value(r, tok) for r in base_rows]
-    cv = [rw.gauge_value(r, tok) for r in cand_rows]
+    cond = law.get("ran", "present")
+    bv = [rw.gauge_value(r, law) for r in base_rows]
+    cv = [rw.gauge_value(r, law) for r in cand_rows]
     out = {"reads": None, "p": None, "n_base": len(bv), "n_cand": len(cv)}
     if held:
         out["reads"] = f"HELD-{held}"

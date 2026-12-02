@@ -46,19 +46,39 @@ T_S, D_S, REHEARSAL_S = 1200, 720, 4500      # REHEARSAL_S: the registered rehea
 DEFAULT_OFF_EXTRA_S = 7070
 
 
+def is_batch(reg):
+    """A batched guard (guard-offbulk.md 6.1): a stack of two or more members runs as three arms on every cell of the union of the members' stages: B (main), P = S-1 (the stack minus its last member, reported),
+    C = S (the full stack, scored). The same N-arm machinery as the default-off case (B, Z, G): `multi` is either."""
+    return len(reg.get("members") or ()) >= 2
+
+
+def multi(reg):
+    """True when a session of the form needs the two-session split of section 7: three arms on every cell."""
+    return bool(reg.get("default_off")) or is_batch(reg)
+
+
 def cand_arm(reg):
-    """The arm the verdict reads: CAND = C (no default-off arm), else Z for the identity variant and G for the law variant."""
-    if not reg.get("default_off"):
+    """The arm the verdict reads: CAND = C (no default-off arm, S of a batch), else Z for the identity variant and G for the law variant."""
+    if is_batch(reg) or not reg.get("default_off"):
         return "C"
     return "Z" if reg["variant"] == "identity" else "G"
 
 
 def arms(reg):
+    """(arm, ...) in table order: B first, the scored arm last. A batch's middle arm P is the stack minus its last member."""
+    if is_batch(reg):
+        return ("B", "P", "C")
     return ("B", "Z", "G") if reg.get("default_off") else ("B", "C")
 
 
 def seat_of(arm):
-    return "BASE" if arm == "B" else "CAND"
+    """The seat whose binary an arm runs: B = BASE (main), P = MID (S-1 of a batch), every other arm = CAND (the change, or the full stack S)."""
+    return {"B": "BASE", "P": "MID"}.get(arm, "CAND")
+
+
+def seats(reg):
+    """The binaries a session installs, in order."""
+    return ("BASE", "MID", "CAND") if is_batch(reg) else ("BASE", "CAND")
 
 
 def stage_arms(reg, stage):
@@ -107,7 +127,7 @@ def cell_spec(stage):
 
 def arm_env(reg, arm):
     """The arm's own env: B and C none (the binary differs); Z the CAND binary with the arm off (none); G the default-off arm's token."""
-    if arm == "G":
+    if arm == "G" and reg.get("default_off"):
         return [reg["default_off"]]
     return []
 
@@ -130,7 +150,7 @@ def witness_problems(stage, cell, arm, w, reg):
         if not (w.get("fill_coded") or 0) > 0:
             out.append(("VOID-NOREPAIR-RX", "BASE's repair was not used at the receiver (rule 6)"))
     law = reg.get("law")
-    if law:
+    if law and not (law.get("arms") and arm not in law["arms"]):      # (a batch's last member prints its tokens on its own arm only: absence elsewhere is expected, 6.1)
         import offbulk_gauge as og
         if not og.ran(w.get("law"), law.get("ran", "present")):
             out.append(("VOID-INERT", "the law gauge did not run"))
@@ -161,7 +181,7 @@ def budget(reg, stages=None):
     def stage_s(s):
         return N_GROUPS * len(STAGE_CELLS[s]) * n_arms * ROW_S[s]
     out = {"hard_offset": HARD_OFFSET_S, "sessions": []}
-    if reg.get("default_off"):
+    if multi(reg):
         s1 = 2 * G_S + INSTALL_S + 1200
         s2 = INSTALL_S + sum(stage_s(s) for s in core) + 2400
         out["sessions"] += [("default-off session 1: G vs B and Z vs B", s1, 3 * 3600), ("default-off session 2: the core, three arms", s2, HARD_OFFSET_S)]
@@ -240,6 +260,8 @@ def parse_registration(text):
     if not m or not n:
         raise ValueError("BASE and CAND need 40-hex commits")
     reg["base_commit"], reg["cand_commit"], reg["engine_tree"] = m.group(1), n.group(1), (e.group(1) if e else None)
+    s1 = re.search(r"STACK-1:\s*([0-9a-f]{40})", bm)
+    reg["mid_commit"] = s1.group(1) if s1 else None
     reg["changed_law"] = (re.search(r"Changed law:\s*([^;]+)", b.get("changed law", "")) or [None, None])[1]
     g = b.get("law gauge", "")
     tok = re.search(r"token\s+([A-Za-z_][\w]*=?)", g)
@@ -274,8 +296,62 @@ def parse_registration(text):
     ab = b.get("absolute clauses", "")
     fx = re.search(r"fixes an owed input\?\s*(no|[^;:]+)", ab)
     reg["fixes_input"] = None if not fx or fx.group(1).strip().lower().startswith("no") else fx.group(1).strip().split()[0]
+    reg["members"] = parse_members(b.get("batch members", ""))
+    if is_batch(reg):
+        if not reg["mid_commit"]:
+            raise ValueError("a batch needs `STACK-1: <40 hex>` (the stack minus its last member) in the BASE line")
+        if reg["default_off"]:
+            raise ValueError("a batch and a default-off arm in one registration: the arms of a batch are B, S-1 and S; register the default-off arm as its own guard")
+        reg["law"] = reg["members"][-1]["law"]      # the last member's gauge is the one S adds over S-1
+        fx = [m["fixes"] for m in reg["members"] if m.get("fixes")]
+        reg["fixes_input"] = fx or None
+        ro = {}
+        for m in reg["members"]:
+            ro.update(m.get("readouts") or {})
+        reg["readouts"] = dict(ro, **reg["readouts"])
     reg["base_arm"], reg["cand_arm"] = "B", cand_arm(reg)
     return reg
+
+
+def parse_members(text):
+    """`Batch members: <name>: token <tok> [field N] ran <cond> direction <up|down|none> [on <arms>] [fixes <T-count|T-window|A/c8-100>] [also <tok> field N ran <cond> stages <letters>]... [readouts ..] | <name>: ...`
+    -> [{name, law, arms, conds, fixes, readouts}] in stack order; [] when the bullet is absent (a single change).
+      token   the gauge as the engine prints it: `ifd=`, or a per-path multi-field token written with `<i>` (`ldm<i>=`, read by offbulk_gauge.read_field on the data-sender [DIAG] line); `field N` is the 1-based
+              `/` field the law reads (the row key is `ldm<i>[2]`). `direction` is the registered direction of S against B.
+      on      the arms that print it (a member's tokens are absent on BASE and S-1 rows when the member is the stack's last: `on C`); a row of another arm is not checked and the comparison reads BASE's value as 0
+              (the registration names BASE's reading of the same quantity, 4.1). Default: every arm (the gauge landed on main first).
+      also    a further condition the gauge must hold on the arms it is `on`, at the named stages only (the loss-feed member's `ld<i>= field 1 ran > 0 stages E`: evictions happened on the evicting rows)."""
+    body = text.partition(":")[2].strip()
+    if not body:
+        return []
+    out = []
+    for item in body.split("|"):
+        name, _, rest = item.strip().partition(":")
+        head, *also = re.split(r"\s+also\s+", rest)
+        tok = re.search(r"token\s+([A-Za-z_][\w<>]*=?)(?:\s+field\s+(\d+))?", head)
+        if not name.strip() or not tok:
+            raise ValueError(f"batch member not `<name>: token <tok> [field N] ran <cond> direction <up|down>`: {item!r}")
+        ran = re.search(r"ran\s+(.+?)\s+direction", head)
+        dr = re.search(r"direction\s+(up|down|none)", head)
+        on = re.search(r"(?:^|\s)on\s+([BPC](?:\s*,\s*[BPC])*)", head)
+        fx = re.search(r"fixes\s+(\S+)", head)
+        arms_on = [x.strip() for x in on.group(1).split(",")] if on else None
+        field = int(tok.group(2)) if tok.group(2) else None
+        token = tok.group(1)
+        key = token.replace("<i>", "").rstrip("=") + (f"[{field}]" if field else "")
+        ro = {}
+        for r in re.finditer(r"readouts\s+([A-Z])/(c\d+-\d+)((?:\s+(?:coded_share|inorder_delay)=(?:up|down|none))+)", head):
+            ro[(r.group(1), r.group(2))] = {k: v for k, v in re.findall(r"(coded_share|inorder_delay)=(up|down|none)", r.group(3))}
+        conds = []
+        for a in also:
+            m2 = re.match(r"\s*([A-Za-z_][\w<>]*=?)\s+field\s+(\d+)\s+ran\s+(.+?)\s+stages\s+([A-Z]+)", a)
+            if not m2:
+                raise ValueError(f"batch member `also` not `<tok> field N ran <cond> stages <letters>`: {a!r}")
+            conds.append({"token": m2.group(1), "field": int(m2.group(2)), "key": m2.group(1).replace("<i>", "").rstrip("=") + f"[{m2.group(2)}]", "ran": m2.group(3).strip(), "stages": list(m2.group(4))})
+        out.append({"name": name.strip(), "arms": arms_on, "conds": conds, "fixes": fx.group(1) if fx else None, "readouts": ro,
+                    "law": {"token": token, "key": key, "field": field, "ran": ran.group(1).strip() if ran else "present", "direction": dr.group(1) if dr else "none",
+                            "base_reading": "0" if arms_on and "B" not in arms_on else None, "arms": arms_on}})
+    return out
 
 
 # ---- stage C (the preset-continuity nudges, CAND only) and stage T (the tunnel) -----------------------------------------------------------------------
@@ -357,7 +433,7 @@ STAGE_OF_PLAN = {"ob" + s: s for s in "ARPMLEC"}
 G_STAGES = ("G", "GZ")           # plan 41d's stage (hint=bulk): G = the CAND arm as registered (arm on for a default-off change), GZ = the arm off (default-off only)
 MIN_STAGE_S = 1800               # plan 67's truncation rule: a stage with less than this before LD_HARD is not started
 MIN_REPL_S = 900
-SEAT_PIN = {"BASE": "LD_PIN_BASE", "CAND": "LD_PIN_CAND"}
+SEAT_PIN = {"BASE": "LD_PIN_BASE", "MID": "LD_PIN_MID", "CAND": "LD_PIN_CAND"}
 
 
 def reg_from_env():
@@ -373,7 +449,7 @@ def session_stages(reg):
     core = [s for s in CORE]
     ext = [s for s in EXT if s in set(reg.get("extensions") or ())]
     ext = [s for s in ext if s != "T"]            # T has no battery yet (a table and a scorer only)
-    if reg.get("default_off"):
+    if multi(reg):
         out = {"offbulk-1": list(G_STAGES), "offbulk-2": core, "offbulk-3": ext}
     else:
         out = {"offbulk-1": ["G"] + core, "offbulk-2": ext}
@@ -387,11 +463,11 @@ def session_budget(reg, token):
     stages = session_stages(reg).get(token)
     if stages is None:
         raise KeyError(token)
-    if token == "offbulk-1" and reg.get("default_off"):
+    if token == "offbulk-1" and multi(reg):
         return 2 * G_S + INSTALL_S + 1200, 3 * 3600
     if token == "offbulk-1":
         return CORE_WORST_S, HARD_OFFSET_S
-    if token == "offbulk-2" and reg.get("default_off"):
+    if token == "offbulk-2" and multi(reg):
         return budget(reg, list(CORE))["sessions"][1][1], HARD_OFFSET_S
     ext = [s for s in stages if s in EXT]
     n_arms = len(arms(reg))
@@ -414,15 +490,22 @@ def plan_of_stage(stage):
     return "ob" + stage
 
 
-def seats_of_stage(stage):
-    return ("CAND",) if stage == "C" else ("BASE", "CAND")
+def seats_of_stage(stage, reg=None):
+    """The seats a stage runs. C is CAND only; a batch's core stages run all three; its stage G is 41d's (G: B against S) and GZ is B against S-1 (BASE and MID)."""
+    if stage == "C":
+        return ("CAND",)
+    if reg is not None and is_batch(reg):
+        return ("BASE", "MID") if stage.upper() == "GZ" else (("BASE", "CAND") if stage.upper() == "G" else ("BASE", "MID", "CAND"))
+    return ("BASE", "CAND")
 
 
 def strings(reg, seat):
     """-> [("need"|"forbid", string)]: the strings the seat's binary must hold. Both seats print the registered gauge token (the gauge lands on main first, 6), so a stale BASE aborts ABORT-SEAT."""
     need = ["RWM_STORE"]
-    if reg.get("law"):
-        need.append(reg["law"]["token"])
+    arm_of = {"BASE": "B", "MID": "P", "CAND": "C"}
+    for m in (reg.get("members") or [{"law": reg.get("law")}]):      # every member's gauge lands on main first (6): every seat prints every token, except a member that prints on some arms only (`on C`: the loss-feed member's tokens are absent on BASE and S-1)
+        if m.get("law") and (not m.get("arms") or arm_of[seat] in m["arms"]):
+            need.append(m["law"]["token"])
     return [("need", x) for x in need]
 
 
@@ -557,13 +640,13 @@ def cli_verbs(cmd, a):
         print(SEAT_PIN[a[0]])
         return 0
     if cmd == "pin-prefix":
-        print((reg["base_commit"] if a[0] == "BASE" else reg["cand_commit"])[:8])
+        print(({"BASE": reg["base_commit"], "MID": reg.get("mid_commit"), "CAND": reg["cand_commit"]}[a[0]] or "")[:8])
         return 0
     if cmd == "stage-seats":
-        print(*seats_of_stage(a[0]))
+        print(*seats_of_stage(a[0], reg))
         return 0
     if cmd == "session-seats":
-        print("BASE CAND")
+        print(*seats(reg))
         return 0
     if cmd == "stages":
         tok = a[0]

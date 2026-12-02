@@ -27,6 +27,7 @@ PACED_STAGES = ("P", "L")
 MIN_LIVE = 10
 MAX_REPLACED = 4
 P_FAMILY = 0.05
+WINDOW_SHARE = 0.90          # the windowed fed-vs-truth clause: the share of windows (2 s, >= 200 losses) with fed / truth in [0.8, 1.25] a CAND row must reach
 T_COUNT_BAND = (0.90, 1.10)
 PRECEDENCE = ("ABS-FAIL", "FAIL", "HOLD", "NO VERDICT", "NEEDS-MORE", "GUARD-BLIND", "TRADE", "PASS")
 
@@ -42,6 +43,10 @@ class Result:
         self.binds = []            # GUARD-BIND facts
         self.family = {}
         self.notes = []
+        self.members = []          # per-member gauge readings of a batch (6.1)
+        self.reported = {}         # a batch's S-1 vs B and S vs S-1 comparisons (reported, never decisive)
+        self.attribution = False   # S-1 vs B already fails: the stack minus its last member is the first suspect
+        self.blind_members = []
 
 
 def _stage_cells(reg, stages):
@@ -68,9 +73,15 @@ def _final_rows(rows):
 
 
 def _status(r, law):
-    """The row's effective status: a LIVE row whose law gauge did not run is a VOID-INERT row (4.1, symmetric on both arms)."""
-    if r.get("status") == "LIVE" and law and not og.ran(rw.gauge_value(r, law["token"]), law.get("ran", "present")):
-        return "VOID-INERT"
+    """The row's effective status: a LIVE row whose law gauge did not run is a VOID-INERT row (4.1, symmetric on both arms). `law` is one gauge or, for a batch, the list of every member's gauge."""
+    laws = law if isinstance(law, list) else ([law] if law else [])
+    for lw in laws:
+        if lw.get("arms") and r.get("arm") not in lw["arms"]:      # a gauge the registration says only some arms print (a batch's last member: `on C`): absence on the others is expected
+            continue
+        if lw.get("stages") and r.get("stage") not in lw["stages"]:      # a condition that holds at named stages only (`ld<i>= field 1 > 0` on the evicting stage E)
+            continue
+        if r.get("status") == "LIVE" and not og.ran(rw.gauge_value(r, lw), lw.get("ran", "present")):
+            return "VOID-INERT"
     return r.get("status")
 
 
@@ -96,26 +107,30 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     owed = owed or {}
     identity = reg["variant"] == "identity"
     law = reg.get("law")
+    members = list(reg.get("members") or [])
+    batch = len(members) >= 2
+    inert_laws = [] if batch else law      # a batch never voids a row on one member's gauge (a silent member would erase the others' rows): each member reads the rows its own gauge ran on
     ba, ca = reg["base_arm"], reg["cand_arm"]
     res = Result()
     pools, cells = [], {}
-    fixes = reg.get("fixes_input")
+    fx_in = reg.get("fixes_input")
+    fixes_list = [] if not fx_in else (list(fx_in) if isinstance(fx_in, (list, tuple)) else [fx_in])
     over_cap = bool(flags.get("replaced_over_cap"))
     # ---- per stage-cell: statuses, truth class, role ------------------------------------------------------------------------------------------
     for s, cell in _stage_cells(reg, stages):
         allrows = [r for r in stages[s] if r["cell"] == cell and r["arm"] in (ba, ca)]
         final, n_repl = _final_rows(allrows)
         over_cap = over_cap or n_repl > MAX_REPLACED
-        eff = {id(r): _status(r, law) for r in final}
+        eff = {id(r): _status(r, inert_laws) for r in final}
         inert = [r for r in final if eff[id(r)] == "VOID-INERT"]
-        twice = any(sum(1 for q in allrows if _slot(q) == _slot(r) and _status(q, law) == "VOID-INERT") > 1 for r in inert)
+        twice = any(sum(1 for q in allrows if _slot(q) == _slot(r) and _status(q, inert_laws) == "VOID-INERT") > 1 for r in inert)
         blind = bool(inert) and (len(inert) > MAX_REPLACED or twice)
         # a BLIND stage keeps its VOID-INERT rows live for the outcome clauses (4.3); otherwise they are voids, not scored
         lv = lambda arm: [r for r in final if r["arm"] == arm and (eff[id(r)] == "LIVE" or (blind and eff[id(r)] == "VOID-INERT"))]       # noqa: E731
         base, cand = lv(ba), lv(ca)
         crash_b, crash_c = rw.crashed(final, ba), rw.crashed(final, ca)
         cls = f"{s}/{cell}"
-        truth = tc.classify(base, cand, cls, owed, fixes=(cls == fixes or (isinstance(fixes, (list, tuple)) and cls in fixes)))
+        truth = tc.classify(base, cand, cls, owed, fixes=cls in fixes_list)
         held = truth["verdict"].startswith("HELD") or truth["verdict"] == "UNREAD-LOWCOUNT"
         node = truth.get("node") or (truth["verdict"][5:] if truth["verdict"].startswith("HELD-") else None)
         if truth["verdict"] == "UNREAD-LOWCOUNT":
@@ -125,7 +140,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         unread_veto = held and n_cand < MIN_LIVE
         cells[(s, cell)] = {"stage": s, "cell": cell, "base": base, "cand": cand, "live_b": len(base), "live_c": n_cand, "truth": truth, "role": role, "held_node": node if held else None,
                             "blind": blind, "n_void_inert": len(inert), "crash": (len(crash_b), len(crash_c)), "law_reads": None, "law_p": None, "unread_veto": unread_veto,
-                            "short": (len(base) < MIN_LIVE or n_cand < MIN_LIVE) and not held}
+                            "short": (len(base) < MIN_LIVE or n_cand < MIN_LIVE) and not held, "final": final}
     res.stage_cells = cells
     k = sum(1 for c in cells.values() if c["role"] == "scored")
     pins = dict(reg.get("pins") or {})
@@ -143,6 +158,14 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             c["law_reads"], c["law_p"] = g["reads"], g["p"]
         else:
             c["law_reads"], c["law_p"] = ("HELD-" + c["held_node"]) if c["held_node"] else "INERT", None
+        if batch:      # 6.1: every member has its own witness, S rows against B rows, in the member's registered direction
+            def _blind_m(m):      # blindness is the member's own: more VOID-INERT rows than the replacement cap on ITS gauge (and conditions), not another member's
+                mlaws = [m["law"]] + [dict(cc, arms=m.get("arms")) for cc in m.get("conds") or []]
+                return sum(1 for r in c["final"] if _status(r, mlaws) == "VOID-INERT") > MAX_REPLACED
+            def _ran(m, rows):
+                mlaws = [m["law"]] + [dict(cc, arms=m.get("arms")) for cc in m.get("conds") or []]
+                return [r for r in rows if _status(r, mlaws) != "VOID-INERT"]
+            c["member_reads"] = {m["name"]: og.law_reads(_ran(m, c["base"]), _ran(m, c["cand"]), m["law"], k, held=c["held_node"], blind=_blind_m(m), pinned=pinned, identity=identity) for m in members}
     # ---- the family pools -------------------------------------------------------------------------------------------------------------------------
     value = rw.clause_value
     for key, c in cells.items():
@@ -204,7 +227,14 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             if bd and not any(rw.is_bad(r) for r in bd) and any(rw.is_bad(r) for r in cd):
                 res.abs_lines.append({"clause": "T-complete", "stage": key[0], "cell": key[1], "base": None, "cand": None, "band": None, "verdict": "ABS-FAIL"})
                 abs_fail.append(f"T-complete {key[0]}/{key[1]}")
-        if fixes == "T-count" and key[0] in ("A", "M", "R", "P") and key[1].startswith("c2"):
+        if "T-window" in fixes_list and key[0] in ("A", "M", "R", "P") and key[1].startswith("c2"):      # the windowed fed-vs-truth clause (offbulk_windows): >= 90 % of a CAND row's windows with >= 200 losses read in [0.8, 1.25]
+            sh = [r.get("twin_share") for r in c["cand"]]
+            have = [x for x in sh if x is not None]
+            bad = any(x < WINDOW_SHARE for x in have) or not have
+            res.abs_lines.append({"clause": "T-window", "stage": key[0], "cell": key[1], "base": None, "cand": (min(have), max(have)) if have else None, "band": (WINDOW_SHARE, 1.0), "verdict": "ABS-FAIL" if bad else "IN-BAND"})
+            if bad:
+                abs_fail.append(f"T-window {key[0]}/{key[1]}")
+        if "T-count" in fixes_list and key[0] in ("A", "M", "R", "P") and key[1].startswith("c2"):
             tcv = [r.get("tcount_ratio") for r in c["cand"]]
             tcb = [r.get("tcount_ratio") for r in c["base"]]
             have = [x for x in tcv if x is not None]
@@ -275,7 +305,15 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         fired.append((4, "TRUNCATED", "a stage was cut"))
     elif short:
         fired.append((4, "UNSCOREABLE", "fewer than %d live rows per arm in scored pool(s) %s" % (MIN_LIVE, ",".join(short))))
-    if law and not identity and not acts:
+    blind_members = []
+    if batch and not identity:
+        blind_members = [m["name"] for m in members if not any(c["member_reads"][m["name"]]["reads"] == "ACTS" and c["role"] == "scored" for c in cells.values())]
+        res.members = [{"name": m["name"], "direction": m["law"]["direction"], "token": m["law"]["token"],
+                        "reads": {f"{k_[0]}/{k_[1]}": (c["member_reads"][m["name"]]["reads"], c["member_reads"][m["name"]]["p"]) for k_, c in cells.items()},
+                        "acts": [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if c["member_reads"][m["name"]]["reads"] == "ACTS" and c["role"] == "scored"]} for m in members]
+    if batch and not identity and blind_members:
+        fired.append((6, "GUARD-BLIND", "member(s) with no ACTS stage-cell: " + ",".join(blind_members)))
+    elif law and not batch and not identity and not acts:
         if held_moved:
             nodes = sorted({c["held_node"] for c in cells.values() if c["held_node"]})
             fired.append((5, "NEEDS-MORE-" + (nodes[0] if nodes else "?"), "the law gauge moved only at a held cell"))
@@ -291,7 +329,21 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     res.fired_detail = fired
     res.verdict = fired[0][1]
     res.acts = acts
+    res.blind_members = blind_members
     res.k = k
+    # ---- the reported comparisons of a batch (6.1): S-1 against B and S against S-1, the same statistic, never decisive ------------------------------------
+    res.reported = {}
+    if batch and not flags.get("_reported"):
+        for label, b_arm, c_arm in (("S-1 vs B", "B", "P"), ("S vs S-1", "P", "C")):
+            present = members[:-1] if c_arm == "P" else members      # S-1 holds every member but the last: the absolute clauses a member fixes are read only where that member is in the stack
+            fx = [f for m in present for f in ([m["fixes"]] if m.get("fixes") else [])]
+            sub_reg = dict(reg, base_arm=b_arm, cand_arm=c_arm, members=[], law=None, trade=[], fixes_input=fx or None)
+            r2 = score_guard(sub_reg, stages, owed=owed, confirm=confirm, n_perm=n_perm, flags=dict(flags, _reported=True))
+            res.reported[label] = {"verdict": r2.verdict, "p": r2.family["p"], "argmin": r2.family.get("argmin_label"), "clauses": r2.family["n_clauses"]}
+        s1 = res.reported["S-1 vs B"]
+        res.attribution = s1["p"] <= P_FAMILY or s1["verdict"] in ("ABS-FAIL", "FAIL", "HOLD-CONFIRM")
+        if res.attribution:
+            res.notes.append(f"S-1 against B already reads {s1['verdict']} (family p {s1['p']:.4f}, argmin {s1['argmin']}): the stack minus its last member is the first suspect, attribute before the last member")
     res.over_cap = over_cap
     return res
 

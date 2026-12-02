@@ -95,9 +95,14 @@ def clause_value(row, clause):
     raise KeyError(clause)
 
 
+def law_key(law):
+    """The row["law"] key of a member's gauge: its explicit `key` (`ldm[2]` for field 2 of `ldm<i>=`), else the token without `=`."""
+    return law.get("key") or law["token"].rstrip("=")
+
+
 def gauge_value(row, token):
-    """A law gauge's value on a row: row["law"][token] (the parser's reading of the [DIAG] token), else the scorer's own field of that name (w69 / w67), else None."""
-    tok = token.rstrip("=")
+    """A law gauge's value on a row: row["law"][key] (the parser's reading of the [DIAG] token; `token` may be a law dict, then its key), else the scorer's own field of that name (w69 / w67), else None."""
+    tok = law_key(token) if isinstance(token, dict) else token.rstrip("=")
     law = row.get("law") or {}
     if tok in law:
         return law[tok]

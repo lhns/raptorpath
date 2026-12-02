@@ -72,6 +72,8 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
     allrows = [r for rows in stages.values() for r in rows]
     L = [f"GUARD-FORM {po.FORM} variant={reg['variant']} registration={registration_ref}"]
     L.append(f"GUARD-SEAT BASE commit={reg['base_commit']} bin_sha={_bin_sha(allrows, ba) or '-'}")
+    if po.is_batch(reg):      # 6.1: the stack minus its last member is a seat of its own (arm P)
+        L.append(f"GUARD-SEAT MID commit={reg['mid_commit']} bin_sha={_bin_sha(allrows, 'P') or '-'}")
     L.append(f"GUARD-SEAT CAND commit={reg['cand_commit']} bin_sha={_bin_sha(allrows, ca) or '-'} engine_tree={reg.get('engine_tree') or '-'}")
     L.append(stages_line or "GUARD-STAGES required=%s closure=- depth=%d script=%s" % (",".join(list(po.CORE) + [s for s in po.EXT if s in (reg.get("extensions") or ())]), gs.DEPTH, gs.blob_sha()))
     if g_stage:
@@ -99,12 +101,20 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
         pc = next((x for x in res.clauses if (x["stage"], x["cell"], x["clause"]) == (s, cell, "T-loss-not-worse")), None)
         L.append("GUARD-ABS T-loss-not-worse stage=%s cell=%s base=%s cand=%s band=UNBANDED verdict=%s" % (s, cell, fspan((min(b), max(b)) if b else None), fspan((min(d), max(d)) if d else None),
                                                                                                             "ABS-FAIL" if pc and res.fired[0][1] == "ABS-FAIL" and fam.P_FAMILY >= pc["p"] and res.family.get("argmin_label") == f"{s}/{cell}/T-loss-not-worse" else "ok"))
+    for m in res.members:      # per member (6.1): the gauge's reading at every stage-cell, S against B in the member's registered direction, and the stage-cells where it ACTS
+        L.append("GUARD-MEMBER %s token=%s predicted=%s acts=%s reads=%s" % (m["name"], m["token"].rstrip("="), m["direction"], ",".join(m["acts"]) or "none",
+                                                                          ";".join("%s:%s:%s" % (k, v[0], fp(v[1])) for k, v in sorted(m["reads"].items()))))
+    for label, d in sorted(res.reported.items()):      # S-1 against B and S against S-1: the same statistic, reported, never decisive
+        L.append("GUARD-REPORT %s family_p=%s clauses=%d argmin=%s verdict=%s" % (label.replace(" ", "_"), fp(d["p"]), d["clauses"], d["argmin"] or "-", d["verdict"]))
+    if po.is_batch(reg):
+        L.append("GUARD-ATTRIBUTION %s" % ("S-1-FAILS" if res.attribution else "none"))
     for ro in res.readouts:
         L.append("GUARD-READOUT %s %s/%s p2=%s predicted=%s verdict=%s" % (ro["name"], ro["stage"], ro["cell"], fp(ro["p2"]), ro["predicted"], ro["verdict"]))
     f = res.family
     conf = "none" if f["confirm"] == "none" else "pending" if f["confirm"] == "pending" else "p=" + fp(f["confirm"])
     L.append("GUARD-FAMILY clauses=%d p=%s argmin=%s trade=%s confirm=%s calibration=%s" % (f["n_clauses"], fp(f["p"]), f["argmin_label"] or "-", f["trade"], conf, f"SHOWN {calibration}" if calibration else "OWED"))
-    L.append("GUARD-VERDICT %s default_off=%s cand=%s base=%s" % (res.verdict, "yes" if reg.get("default_off") else "no", reg["cand_commit"], reg["base_commit"]))
+    L.append("GUARD-VERDICT %s default_off=%s cand=%s base=%s%s" % (res.verdict, "yes" if reg.get("default_off") else "no", reg["cand_commit"], reg["base_commit"],
+                                                                                               " batch=%d" % len(reg["members"]) if po.is_batch(reg) else ""))
     return L
 
 
