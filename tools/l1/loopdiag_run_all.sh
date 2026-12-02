@@ -129,7 +129,7 @@ crlf_guard lib.sh lib_battery.sh loopdiag_run_all.sh loopdiag_battery.sh loopdia
     test_loopdiag_parse.py test_anchordiag_parse.py stage3_parse.py storelaw_parse.py perf_rwm_c.sh topo.sh topo_dual.sh l1common.py plan64.py rt64_score.py framing64.py s65_score.py test_s65_score.py
 crlf_guard plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py tun67_battery.sh tun_bulk.sh loopdiag_p67.sh loopdiag_p67pre.sh repeat67_run.sh binid67_run.sh lockcheck67.sh
 crlf_guard plan68.py s68_report.py test_harness68.py test_s68.py
-crlf_guard plan69.py s69_score.py s69_report.py test_plan69.py loopdiag_p69.sh
+crlf_guard plan69.py s69_score.py s69_report.py s69c_report.py test_plan69.py loopdiag_p69.sh
 ROOT="${LD_ROOT:?LD_ROOT}"
 PLAN="${LD_PLAN:-24}"
 # Plan 54 (status 54, the snapshot-order law's guard) IS plan 41d, unchanged, plus three row-level liveness witnesses (pool54_score.guard_witness): from here on PLAN is 41d and
@@ -143,7 +143,7 @@ P65=0; [ "$PLAN" = "65" ] && P65=1      # status 65: a stage-R-only launch (no a
 P67=0; case "$PLAN" in 67|67g|67x|67pre) P67=1 ;; esac
 # Plan 69 (status 69, the hand-off gate on bbr_rs against main, step 2: reg-handoff-gate.md section 17; loopdiag_p69.sh is the session envelope, sourced below): 69a = the scored guards G1 (B against G) and G2 (B against Z), 69b = the reported stages K, A, RT, L, P.
 # P46 here only for the shared machinery (the root-owned tmpfs tree, LD_HARD, the launch precondition); the seats have their own trees / prebuilt binaries and pins (no LD_CAND_SHA / COMMIT).
-P69=0; case "$PLAN" in 69a|69b) P69=1 ;; esac
+P69=0; case "$PLAN" in 69a|69b|69c1|69c2) P69=1 ;; esac      # 69c1 / 69c2: reg-bbrrs-alone.md (plan 69c): G3 and D, then C; loopdiag_p69.sh is their envelope too
 if [ "$P69" = 1 ] && [ "${LD_TEST_SEAMS:-}" != 1 ]; then
   P69_SEAMS="$(python3 ./plan69.py seams "$(sed -n 's/^G_ROWS69=\([0-9][0-9]*\).*/\1/p' "$HERE/loopdiag_p69.sh" | head -n 1)")"
   [ -z "$P69_SEAMS" ] || { echo "ABORT-SEAM plan $PLAN: test seam(s) active without LD_TEST_SEAMS=1: $P69_SEAMS; NOTHING WAS RUN"; exit 3; }
@@ -181,7 +181,7 @@ case "$PLAN" in
   60a) P_SMOKE=smoke60; P_SCORE=score60; P_CHECK=check60 ;;        # unused: the stage below calls s60_score.py / plan60.py directly
   60b) P_SMOKE=smoke60; P_SCORE=score60; P_CHECK=check60 ;;        # unused: as 60a
   65) P_SMOKE=smoke65r; P_SCORE=score65r; P_CHECK=check65r ;;      # unused: the stage below picks them
-  69a|69b) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # unused: loopdiag_p69.sh runs its own stages (s69_score.py / plan69.py)
+  69a|69b|69c1|69c2) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # unused: loopdiag_p69.sh runs its own stages (s69_score.py / plan69.py)
   67|67g|67x|67pre) P_SMOKE=smoke67; P_SCORE=score67; P_CHECK=check67 ;;      # unused: loopdiag_p67.sh runs its own stages (s67_score.py / plan67.py)
   61a) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: the stage below calls s61_score.py / plan61.py directly
   61b) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: as 61a
@@ -195,7 +195,7 @@ case "$PLAN" in
   68v) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;
   68r) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;        # unused: the stage below calls s68_report.py / plan68.py directly
   51e) P_SMOKE=smoke51e; P_SCORE=score51e; P_CHECK=check51e ;;     # unused: the stage below calls s51e_score.py / plan51e.py directly
-  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|69a|69b|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|63|64|65)"; exit 3 ;;
+  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|69a|69b|69c1|69c2|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|63|64|65)"; exit 3 ;;
 esac
 # Test seams (test_stubrun.py runs this script end to end against stubs); on the VM none is set and the defaults are the real paths.
 DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOCK_VM:-/tmp/rwm-vm.lock}"; LOCK_RP="${LD_LOCK_RP:-$HOME/rp.lock}"
@@ -204,7 +204,7 @@ DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOC
 REHEARSE="${LD_REHEARSE:-0}"
 [ "$PLAN" = "62r0" ] && REHEARSE=1      # status 62: the rehearsal IS plan 62r0 (its rows are its smoke; no battery follows it); plan 62a has no rehearsal mode
 if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
-  case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|69a|69b) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|69a|69b only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
+  case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|69a|69b|69c1|69c2) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|69a|69b|69c1|69c2 only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
 fi
 # The guard's clause-set version (status 41d). Plan 41d IS the v2 guard (stage `guard 41d`: c2 / c8 rows at 600 MB, timeout 200, score41d). The session plans 47 and 52 run
 # their guard stage as plan 41c (clause set v1) unless LD_GUARD_SET=v2, which swaps it for plan 41d's stage. Every other plan keeps v1 and refuses the variable.
@@ -517,7 +517,7 @@ if [ "$P67" = 1 ]; then      # status 67: the scorer, its fixtures, the tables a
   done
 fi
 if [ "$P69" = 1 ]; then      # status 69: the scorer, its tables, the report and the wiring, and the primitives of plans 41d / 67 / 68 its stages ride
-  for t in test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py; do
+  for t in test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py; do
     python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
 fi

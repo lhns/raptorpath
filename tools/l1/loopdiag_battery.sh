@@ -98,8 +98,9 @@ TMPD="${LD_TMPD:-/tmp}"
 P61=0; case "$PLAN" in 61a|61b) P61=1 ;; esac      # status 61 (the c3 sweep): single-seat like plan 60, its own tables (plan61.py)
 P62=0; case "$PLAN" in 62r0|62a) P62=1 ;; esac      # status 62 (c3 at jitter 0): plan 61's shape, its own tables (plan62.py)
 P67=0; case "$PLAN" in 67a|67r|67p|67o|67d) P67=1 ;; esac      # status 67 (VM batch 1): stages A / R1 / R2 / the pool block / the dump twins (stage G is plan 41d with LD_WITNESS67, stage T is tun67_battery.sh)
-P69=0; case "$PLAN" in 69bk|69ba|69brt|69bl|69bp) P69=1 ;; esac      # status 69 (the hand-off gate, step 2): stages K / A / RT / L / P of session 69b (stages G1 / G2 are plan 41d with LD_WITNESS69)
-{ [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (69bk|69ba|69brt|69bl|69bp|68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
+P69=0; case "$PLAN" in 69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc) P69=1 ;; esac      # status 69 (the hand-off gate, step 2): stages K / A / RT / L / P of session 69b (stages G1 / G2 are plan 41d with LD_WITNESS69); plan 69c (reg-bbrrs-alone.md): 69cz = G3's Z rows (run inside G3's own battery run, see run_one), 69cd = stage D, 69cc = stage C
+P69C=0; case "$PLAN" in 69cz|69cd|69cc) P69C=1 ;; esac      # plan 69c's own battery plans (G3 is plan 41d with LD_WITNESS69=g3: P69C is set below)
+{ [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
 # Plans 43 and 43b share the oracle code path (P43=1).
 P43=0; { [ "$PLAN" = "43" ] || [ "$PLAN" = "43b" ]; } && P43=1
 # Plan 43b: the plan variables must be set (an amendment sets them); unset = nothing is run.
@@ -165,7 +166,8 @@ P64=0; P65=0; [ "$PLAN" = "65" ] && P65=1
 # (69bk 69ba 69brt 69bl 69bp) run the binary of each arm's SEAT (plan69.py seat: LD_BIN_<SEAT> / LD_SHA_<SEAT>), one row per attempt (TRIES=1), a precondition-witness void re-run once (plan69.py replace); bytes, timeout, hint and env from plan69.py armspec.
 [ "$P69" = 1 ] && { TRIES=1; P38=1; PCAND=1; }
 HINT=bulk; [ "$P59" = 1 ] && HINT=realtime; [ "$P64" = 1 ] && HINT=realtime
-W69="${LD_WITNESS69:-}"; { [ -z "$W69" ] || { [ "$PLAN" = "41d" ] && { [ "$W69" = "g1" ] || [ "$W69" = "g2" ]; }; }; } || { echo "ABORT-PLAN LD_WITNESS69=$W69 is defined for the plan-41d stage only (g1|g2), not $PLAN"; exit 3; }
+W69="${LD_WITNESS69:-}"; { [ -z "$W69" ] || { [ "$PLAN" = "41d" ] && { [ "$W69" = "g1" ] || [ "$W69" = "g2" ] || [ "$W69" = "g3" ]; }; }; } || { echo "ABORT-PLAN LD_WITNESS69=$W69 is defined for the plan-41d stage only (g1|g2|g3), not $PLAN"; exit 3; }
+[ "$W69" = "g3" ] && P69C=1      # plan 69c's stage G3 (plan 41d, the CAND arm = R4) is a 69c row source too: the session's extra scrub below
 W67="${LD_WITNESS67:-}"; { [ -z "$W67" ] || { [ "$PLAN" = "41d" ] && { [ "$W67" = "g1" ] || [ "$W67" = "g2" ]; }; }; } || { echo "ABORT-PLAN LD_WITNESS67=$W67 is defined for the plan-41d stage only (g1|g2), not $PLAN"; exit 3; }
 # Plan 64's stage G = plan 41d + the F2 row witnesses (LD_WITNESS64=1; run_all carries it for LD_PLAN=64): the parser reads it.
 W64="${LD_WITNESS64:-0}"; [ "$W64" = 1 ] && [ "$PLAN" != "41d" ] && { echo "ABORT-PLAN LD_WITNESS64=1 is defined for the plan-41d stage only, not $PLAN"; exit 3; }
@@ -187,6 +189,8 @@ P68=0; P68R=0; P68S=0; P68T=0; P68U=0; P68V=0; { [ "$PLAN" = "68" ] || [ "$PLAN"
 SCRUB_EXTRA=()
 { [ "$P51" = 1 ] || [ "$P51E" = 1 ] || [ "$P63" = 1 ] || [ "$P67" = 1 ]; } && SCRUB_EXTRA=(-u RWM_DELTA -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_MIN_R -u RWM_CC_PACE -u RWM_PERF_RATE_MBIT)
 { [ "$P69" = 1 ] || [ -n "$W69" ]; } && SCRUB_EXTRA+=(-u RWM_PERF_RATE_MBIT -u RWM_PERF_BURST)      # plan 69: no row inherits a pacing source (K, A, RT and the guard stages are unpaced; L and P set the rate through their arm env)
+# plan 69c (reg-bbrrs-alone.md section 2): no launch env can set the gate, a pacer or a controller knob on any arm: the session scrubs the plan-51 / 63 / 67 knobs too, which only those plans carried
+[ "$P69C" = 1 ] && SCRUB_EXTRA+=(-u RWM_CC_PACE -u RWM_DELTA -u RWM_MIN_R -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_CC_PACE_HR -u RWM_COPA_FEED -u RWM_COPA_COMPETE -u RWM_INFL_CAP -u RWM_INFL_BDP -u RWM_REACT_CAP)
 [ "$P68" = 1 ] && SCRUB_EXTRA+=(-u RWM_HOFF_GATE -u RWM_PERF_BURST)      # plan 68: R4 leaves the gate unset whatever the shell holds; no row inherits a burst source (the BU arms set it) (RWM_QUIC_CC is scrubbed for every plan below)
 # Plan 54 (the guard) is plan 41d unchanged; LD_WITNESS54=1 (run_all carries it for LD_PLAN=54) adds the row witnesses in the parser and the [SNAPV] preflight below.
 W54="${LD_WITNESS54:-0}"; [ "$W54" = 1 ] && [ "$PLAN" != "41d" ] && { echo "ABORT-PLAN LD_WITNESS54=1 is defined for the plan-41d stage only, not $PLAN"; exit 3; }
@@ -416,6 +420,8 @@ ATTEMPT_OFF=0      # added to the attempt number in a row's per-row log names (p
 run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|BRS<n>|PWR|KNEE|WIRE; knee = the cell's knee n, KNEE only; plan 38: the 5th is the store, def|<n>)
   local cell="$1" arm="$2" seed="$3" rep="$4" knee="${5:-}" ca cb mode bytes t0 rc wall attempt sha
   local cot_b=0 cot_a=0 cot=0 RBIN="$BIN" RWANT="$WANT" procs_b=-1 procs_a=-1
+  # plan 69c: G3's reported Z rows run INSIDE G3's battery run (interleaved, section 3) as rows of plan 69cz: the whole row (spec, seat, parser, P69ROW) is read as a 69b-style row, in the same ledger file beside the P38ROW pools
+  if [ "$W69" = "g3" ] && [ "$arm" = "Z" ]; then local PLAN=69cz P69=1; fi
   read -r ca cb mode bytes <<< "$(cell_spec "$cell")"
   [ -n "$ca" ] || { echo "UNKNOWN-CELL $cell" >> "$OUT"; return 0; }
   # Plan 43 sizes the cells itself (c2-100 is 600 MB and c1s-400 5 GB here); the cell names keep their scenario.
@@ -513,8 +519,13 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     evt_env=(RWM_EVENT="$(python3 ./place46_parse.py event "$variant")")
     [ "$rep" = "0" ] && evt_env+=(RWM_EVENT_QDISC=1)
   fi
+  local diag_off=0
   if [ "$P69" = 1 ]; then
     read -r -a arm_env <<< "$p69_arm_env"      # plan69.py armspec: the stage cell's env (rho = 1, the pacing rate), then the arm's (B none, G bbr_rs + the gate, R4 bbr_rs, Z none)
+    # plan 69c stage D: the -off arms carry the battery's own token LD_DIAGS=off (plan69.DIAGS_OFF); it is consumed here and never reaches the driver
+    local _ae=() _tk
+    for _tk in "${arm_env[@]}"; do if [ "$_tk" = "LD_DIAGS=off" ]; then diag_off=1; else _ae+=("$_tk"); fi; done
+    arm_env=("${_ae[@]}")
   elif [ "$P67" = 1 ]; then
     read -r -a arm_env <<< "$p67_arm_env"      # plan67.py armspec: RWM_STORE_PATH_POOL=<pool> (the pool block), RWM_SUCC_DUMP=1 (the dump twins), plan 51e's PM env (R2: RWM_SLAW first, RWM_C_RELIABLE=0, RWM_PERF_RATE_MBIT=35)
   elif [ "$P51" = 1 ] || [ "$P51E" = 1 ] || [ "$P63" = 1 ]; then
@@ -598,6 +609,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     CAND) [ "$PCAND" = 1 ] || { echo "UNKNOWN-ARM $arm (plan 41c/46/48 only)" >> "$OUT"; return 0; }
           [ "$P48" = 1 ] && arm_env=(RWM_QUIC_CC=bbr_rs)
           [ "$W69" = "g1" ] && arm_env=(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1)      # plan 69 G1: the CAND arm is G (plan69.G_CAND_ENV is the table's copy; test_plan69 asserts it); G2 sets nothing: the CAND arm is Z (quinn's BBR, no gate)
+          [ "$W69" = "g3" ] && arm_env=(RWM_QUIC_CC=bbr_rs)      # plan 69c G3: the CAND arm is R4, the controller alone (the gate unset); plan69.G_CAND_ENV["g3"] is the table's copy
           ;;
     PWR) arm_env=(RWM_STORE_LAW=power) ;;
     KNEE) [[ "$knee" =~ ^[0-9]+$ ]] || { echo "UNKNOWN-KNEE $cell '$knee'" >> "$OUT"; return 0; }
@@ -628,6 +640,12 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     # Plan 36 c1d rows also read the server's [RDIAG] (mu_R split by active legs; status 36 amendment 3).
     [ "$PLAN" = "36" ] && [ "$cell" = "c1d-400" ] && cap_env+=(RWM_RDIAG=1)
     if { [ "$PLAN" = "36" ] || [ "$PLAN" = "40" ]; } && [[ "$arm" == CAP* ]]; then rm -rf "$pdir"; mkdir -p "$pdir"; cap_env=(RWM_PCAP_DIR="$pdir"); fi
+    # the diagnostics switch (plan 69c stage D): a diagnostics-off row runs without RWM_DIAG, RWM_RDIAG and RWM_RTOBS (RWM_GEN=0 stays: it is the driver-mode sentinel); every other row's env line is unchanged
+    diag_env=(RWM_DIAG=1); diag_scrub=(); instr_env=("${INSTR_ENV[@]}")
+    if [ "$diag_off" = 1 ]; then
+      diag_env=(); diag_scrub=(-u RWM_DIAG); instr_env=()
+      for _tk in "${INSTR_ENV[@]}"; do case "$_tk" in RWM_RTOBS=*|RWM_RDIAG=*) ;; *) instr_env+=("$_tk") ;; esac; done
+    fi
     cot_b=$(( $(pgrep -xc cargo) + $(pgrep -xc rustc) ))
     io_b=$(io_full10)
     procs_b=$(procs_running)
@@ -638,8 +656,8 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
         -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM \
         -u RWM_ORACLE_L_DGPS -u RWM_ORACLE_HOLD -u RWM_ORACLE_DIAG -u RWM_ORACLE_GAIN -u RWM_ORACLE_BRAKE_OFFSET_US \
         -u RWM_EVENT -u RWM_EVENT_QDISC -u RWM_EVENT_ONSET_S -u RWM_EVENT_HOLD_S -u RWM_RTT_DUMP -u RWM_RTT_DUMP_MAX -u RWM_NETEM_WITNESS \
-        "${SCRUB_EXTRA[@]}" "${arm_env[@]}" "${evt_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" \
-        SEED="$seed" RWM_GEN=0 RWM_DIAG=1 "${INSTR_ENV[@]}" "${tmo_env[@]}" \
+        "${diag_scrub[@]}" "${SCRUB_EXTRA[@]}" "${arm_env[@]}" "${evt_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" \
+        SEED="$seed" RWM_GEN=0 "${diag_env[@]}" "${instr_env[@]}" "${tmo_env[@]}" \
         RWM_C_PIPELINE=window RWM_BIN="$RBIN" \
       bash perf_rwm_c.sh "$ca" "$cb" "$HINT" "$bytes" 1 "$mode" > "$TMPD/ld-drv.out" 2>&1
     rc=$?
@@ -942,8 +960,13 @@ plan41c() { # smoke -> the whole plan (0), or the two smoke rows (1)
     else mapfile -t tbl < <(if [ "$PLAN" = "41d" ]; then python3 ./place38_parse.py plan41d smoke; else python3 ./place38_parse.py plan41c smoke; fi); fi        # plan 41d adds a 600 MB c8 row
     [ "${#tbl[@]}" -eq "$([ -n "$W69" ] && python3 ./plan69.py count 41d "$W69" smoke || { [ "$PLAN" = "41d" ] && echo 3 || echo 2; })" ] || { echo "ABORT-PLAN41C smoke table has ${#tbl[@]} rows" >> "$OUT"; exit 3; }
   else
+    if [ "$W69" = "g3" ]; then      # plan 69c G3: plan 41d's 96 slots with the 24 reported Z slots interleaved (plan69.py g_table: section 3), 120 lines
+      mapfile -t tbl < <(python3 ./plan69.py plan 41d g3)
+      [ "${#tbl[@]}" -eq "$(python3 ./plan69.py count 41d g3)" ] || { echo "ABORT-PLAN41C table has ${#tbl[@]} rows (plan69.py count disagrees)" >> "$OUT"; exit 3; }
+    else
     mapfile -t tbl < <(if [ "$PLAN" = "41d" ]; then python3 ./place38_parse.py plan41d; else python3 ./place38_parse.py plan41c; fi)
     [ "${#tbl[@]}" -eq 96 ] || { echo "ABORT-PLAN41C table has ${#tbl[@]} rows (96)" >> "$OUT"; exit 3; }
+    fi
   fi
   # Plan 67 stage G (LD_WITNESS67 = g1 | g2, registration 5.2): after block 1 (s67_score.G_BLOCK1_N = 8 rows: plan 41c's first group, the smallest prefix that holds every (cell, arm) once) each (cell, arm)'s first row must be LIVE
   # with its G witnesses, else the stage stops (exit 6: FAILED-<stage>, the envelope goes on to the next stage). Not on the smoke, not on the replacement run.

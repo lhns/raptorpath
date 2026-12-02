@@ -9,6 +9,9 @@
 #                 ledgers complete: ABORT-ORDER).
 #   LD_REHEARSE=1 (either token) BUILDS BASE, CAND and BASE-P, records the shas ($RUN/BINSHA.txt, AMENDMENT69.txt), saves the binaries ($RUN/bins69), runs the tools tests and the smoke of every stage of both sessions (69a: a B row and a G row on each of c1s, c1d, c2, c8,
 #                 then a B row and a Z row on c2; every witness read, the 22 clause fields non-null), no battery.
+#   LD_PLAN=69c1 LAUNCH (reg-bbrrs-alone.md, plan 69c): stages G3 (plan 41d, the CAND arm = R4, with the reported Z rows interleaved) then D (the diagnostics cost). LD_PLAN=69c2 LAUNCH: stage C (the 5 GB collapse witness). Seats BASE and CAND only,
+#                 INSTALLED by sha (LD_BIN_PREBUILT_<SEAT> + LD_BIN_SHA_<SEAT>), equal to 69a's (LD_RUN69A: ABORT-SEAT on a different sha); the pins LD_PIN_BASE / LD_PIN_CAND are required (LD_BASE_SHA rides to G3).
+#                 69c2 runs only after 69c1's ledgers are complete (LD_RUN69C1: ABORT-ORDER). The 69c REHEARSAL (LD_REHEARSE=1 with either token) builds NOTHING new: it installs the same binaries by sha and smokes G3 (with its Z rows), D and C.
 # Pins: a BUILT seat needs LD_PIN_<SEAT> (its commit, equal to $ROOT/seats/<tree>/COMMIT, ABORT-SEAT). Abort classes: ABORT-SEAT, ABORT-BUILD, ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET, ABORT-ORDER, ABORT-SEAM.
 # Test seams (LD_HARD_MIN_S, LD_ROW_BYTES, LD_BLOCK_ROW_S and the fast-mode constants of plan69.py / G_ROWS69): loopdiag_run_all.sh aborts ABORT-SEAM before the locks unless LD_TEST_SEAMS=1 (the stub marker).
 # Operator steps on the HOST, before the rehearsal (section 17.1, 17.7): the engine freeze check `git diff 3906ac6f main -- raptorpath/` must be empty (else the merge, CI and the arm-off identity are redone); this script cannot check it (no repo on the VM).
@@ -19,7 +22,11 @@ G_ROWS69=96     # stage G1 / G2's registered design (test_stubrun's fast mode sh
 # Section 17.2 (67g's pattern): the REHEARSAL (LD_REHEARSE=1, either token) builds BASE, CAND and BASE-P, records their shas and saves the binaries ($RUN/bins69) and smokes every stage of both sessions; 69a and 69b only INSTALL the saved
 # binaries against their pins (LD_BIN_PREBUILT_<SEAT> + LD_BIN_SHA_<SEAT>) and build nothing; the tools tests are reused (LD_PRIOR_TOOLS) when tools/l1 is byte-identical.
 P69SESSION="$PLAN"
-if [ "$REHEARSE" = 1 ]; then
+P69C=0; case "$PLAN" in 69c1|69c2) P69C=1 ;; esac      # plan 69c: the seats are 69a's binaries, installed by sha, in the rehearsal too
+if [ "$REHEARSE" = 1 ] && [ "$P69C" = 1 ]; then
+  P69STAGES=($(python3 ./plan69.py stages 69c))      # the rehearsal of plan 69c smokes G3, D and C whichever session token it carries
+  P69NEED=(BASE CAND)
+elif [ "$REHEARSE" = 1 ]; then
   P69STAGES=($(python3 ./plan69.py stages 69a) $(python3 ./plan69.py stages 69b))
   P69NEED=(BASE CAND BASEP)
 else
@@ -43,6 +50,20 @@ if [ "$PLAN" = "69b" ]; then
     fail_all "ABORT-ORDER plan 69b needs LD_RUN69A (69a's run dir: its ledgers and BINSHA.txt); NOTHING WAS RUN"
   fi
 fi
+# plan 69c: the seats are 69a's binaries (reg-bbrrs-alone.md sections 2 and 10): LD_RUN69A names 69a's BINSHA.txt, a different sha is ABORT-SEAT before any row (its ledgers need not be read)
+if [ "$P69C" = 1 ]; then
+  [ -n "${LD_RUN69A:-}" ] || fail_all "ABORT-SEAT plan $PLAN needs LD_RUN69A (69a's run dir: its BINSHA.txt names the seats' shas); NOTHING WAS RUN"
+  for _s in BASE CAND; do
+    P69RECSHA[$_s]="$(sed -n "s/^\([0-9a-f]\{64\}\)  .*  seat=$_s .*/\1/p" "$LD_RUN69A/BINSHA.txt" 2>/dev/null | head -n 1)"
+    [ -n "${P69RECSHA[$_s]}" ] || fail_all "ABORT-SEAT plan $PLAN: no seat=$_s line in $LD_RUN69A/BINSHA.txt; NOTHING WAS RUN"
+  done
+  if [ "$PLAN" = "69c2" ] && [ "$REHEARSE" != 1 ]; then      # section 3: 69c2 runs only after 69c1's ledgers are complete, whatever its label
+    [ -n "${LD_RUN69C1:-}" ] || fail_all "ABORT-ORDER plan 69c2 needs LD_RUN69C1 (69c1's run dir: its ledgers); NOTHING WAS RUN"
+    for _st in g3 d; do
+      grep -aq 'LD-BATTERY-DONE' "$LD_RUN69C1/$_st/ld.log" 2>/dev/null || fail_all "ABORT-ORDER plan 69c2: 69c1's ledger $LD_RUN69C1/$_st/ld.log is not complete (no LD-BATTERY-DONE): 69c2 runs after 69c1's ledgers are complete; NOTHING WAS RUN"
+    done
+  fi
+fi
 
 # The registered commit-pin prefixes (plan69.PIN_PREFIX: BASE 3906ac6f, CAND 0522c480, BASE-P 5bb8c147) are checked wherever a pin is read; the stub marker LD_TEST_SEAMS=1 disables them (logged) unless LD_PIN_PREFIX_CHECK=1 forces them on
 P69PREFIX_ON=1
@@ -53,8 +74,8 @@ if [ "$REHEARSE" != 1 ]; then
   { [ -n "${LD_RUN69R:-}" ] && [ -f "$LD_RUN69R/BINSHA.txt" ] && [ -f "$LD_RUN69R/AMENDMENT69.txt" ]; } || fail_all "ABORT-REHEARSAL69 plan $PLAN needs LD_RUN69R (the rehearsal's run dir: BINSHA.txt and AMENDMENT69.txt); NOTHING WAS RUN"
   # the rehearsal's run dir must be a PASSED rehearsal: no FAILED-ALL, and every stage of both sessions has its REHEARSAL-PASS
   [ ! -e "$LD_RUN69R/FAILED-ALL" ] || fail_all "ABORT-REHEARSAL69 plan $PLAN: $LD_RUN69R has FAILED-ALL (the rehearsal failed); NOTHING WAS RUN"
-  for _rs in g1 g2 k a rt l p; do
-    [ -e "$LD_RUN69R/$_rs/REHEARSAL-PASS" ] || fail_all "ABORT-REHEARSAL69 plan $PLAN: $LD_RUN69R/$_rs/REHEARSAL-PASS is missing (the rehearsal did not pass every stage); NOTHING WAS RUN"
+  for _rs in "${P69STAGES[@]}"; do      # the launched session's own stages (a plan-69 rehearsal covers both 69a and 69b, a plan-69c rehearsal G3, D and C)
+    [ -e "$LD_RUN69R/$_rs/REHEARSAL-PASS" ] || fail_all "ABORT-REHEARSAL69 plan $PLAN: $LD_RUN69R/$_rs/REHEARSAL-PASS is missing (the rehearsal did not pass stage $_rs); NOTHING WAS RUN"
   done
   for _s in "${P69NEED[@]}"; do
     # the seat's sha comes from AMENDMENT69.txt's BINSHA line (the rehearsal's own record) and must equal BINSHA.txt's seat= line; its commit= must carry the registered pin prefix
@@ -77,15 +98,15 @@ for _s in "${P69NEED[@]}"; do
   P69TREE[$_s]="$(python3 -c "import plan69; print(plan69.SEATS['$_s']['tree'])")"
   _pre="LD_BIN_PREBUILT_$_s"
   if [ -n "${!_pre:-}" ]; then P69PRE[$_s]=1; else P69PRE[$_s]=0; fi
-  if [ "$REHEARSE" = 1 ] && [ "${P69PRE[$_s]}" = 1 ]; then
+  if [ "$REHEARSE" = 1 ] && [ "$P69C" != 1 ] && [ "${P69PRE[$_s]}" = 1 ]; then
     fail_all "ABORT-SEAT plan $PLAN rehearsal: $_pre is refused (the rehearsal BUILDS every seat from its pinned tree and records the shas; a launch installs them); NOTHING WAS RUN"
   fi
-  if [ "$REHEARSE" != 1 ] && [ "${P69PRE[$_s]}" != 1 ]; then
-    fail_all "ABORT-BUILD plan $PLAN launches never build (the rehearsal built and saved $_s): $_pre and LD_BIN_SHA_$_s are required; NOTHING WAS RUN"
+  if { [ "$REHEARSE" != 1 ] || [ "$P69C" = 1 ]; } && [ "${P69PRE[$_s]}" != 1 ]; then
+    fail_all "ABORT-BUILD plan $PLAN never builds (the plan-69 rehearsal built and saved $_s): $_pre and LD_BIN_SHA_$_s are required; NOTHING WAS RUN"
   fi
   _penv="$(python3 ./plan69.py pin "$_s")"
   _pv="${!_penv:-}"
-  if [ "${P69PRE[$_s]}" != 1 ] || [ "$PLAN" = "69a" ]; then      # a built seat needs its commit pin; 69a's BASE pin also rides to the battery (LD_BASE_SHA of plan 41d)
+  if [ "${P69PRE[$_s]}" != 1 ] || [ "$PLAN" = "69a" ] || [ "$P69C" = 1 ]; then      # a built seat needs its commit pin; 69a's and 69c's BASE pin also rides to the battery (LD_BASE_SHA of plan 41d)
     [ -n "$_pv" ] || fail_all "ABORT-SEAT plan 69 seat $_s: $_penv is unset (the commit pin of a built seat is required, none has a default); NOTHING WAS RUN"
     P69PIN[$_s]="$_pv"
     _pp="$(python3 ./plan69.py pin-prefix "$_s")"
@@ -130,7 +151,7 @@ for _s in "${P69NEED[@]}"; do
   if [ -n "${!_pin:-}" ]; then
     [ "${P69SHA[$_s]}" = "${!_pin}" ] || fail_all "ABORT-BUILD plan 69 seat $_s: built / installed ${P69SHA[$_s]} != pinned $_pin ${!_pin}"
     era "LD-ALL seat $_s binary ${P69SHA[$_s]} equals its pin"
-  elif [ "$REHEARSE" = 1 ]; then
+  elif [ "$REHEARSE" = 1 ] && [ "$P69C" != 1 ]; then
     era "LD-ALL seat $_s binary ${P69SHA[$_s]} RECORDED (no $_pin: the rehearsal records it for the launch)"
   else
     fail_all "ABORT-BUILD plan 69 seat $_s: a launch needs $_pin (the sha the rehearsal recorded); NOTHING WAS RUN"
@@ -140,7 +161,11 @@ for _s in "${P69NEED[@]}"; do
     era "LD-ALL seat $_s is the rehearsal's binary (sha equals the seat=$_s line of $LD_RUN69R/BINSHA.txt)"
   fi
   if [ -n "${P69RECSHA[$_s]:-}" ]; then
-    [ "${P69SHA[$_s]}" = "${P69RECSHA[$_s]}" ] || fail_all "ABORT-ORDER plan 69b seat $_s: ${P69SHA[$_s]} is not 69a's binary ${P69RECSHA[$_s]} (BINSHA.txt of $LD_RUN69A)"
+    if [ "$P69C" = 1 ]; then
+      [ "${P69SHA[$_s]}" = "${P69RECSHA[$_s]}" ] || fail_all "ABORT-SEAT plan $PLAN seat $_s: ${P69SHA[$_s]} is not 69a's binary ${P69RECSHA[$_s]} (BINSHA.txt of $LD_RUN69A)"
+    else
+      [ "${P69SHA[$_s]}" = "${P69RECSHA[$_s]}" ] || fail_all "ABORT-ORDER plan 69b seat $_s: ${P69SHA[$_s]} is not 69a's binary ${P69RECSHA[$_s]} (BINSHA.txt of $LD_RUN69A)"
+    fi
     era "LD-ALL seat $_s is 69a's binary (sha equals the seat=$_s line of 69a's BINSHA.txt)"
   fi
 done
@@ -183,7 +208,7 @@ stage69() { # name
   local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_SEATS69="$seats")
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}")
   case "$name" in
-    g1|g2)
+    g1|g2|g3)
       w="$name"
       SENV+=(LD_BIN="${P69BIN[CAND]}" LD_SHA="${P69SHA[CAND]}" LD_BIN_BASE="${P69BIN[BASE]}" LD_SHA_BASE="${P69SHA[BASE]}" LD_BASE_SHA="${P69PIN[BASE]}" LD_PLAN=41d LD_WITNESS69="$w")
       for s in $seats; do SENV+=("LD_BIN_$s=${P69BIN[$s]}" "LD_SHA_$s=${P69SHA[$s]}"); done
@@ -210,7 +235,8 @@ stage69() { # name
     return 2
   fi
   bto=$(( LD_HARD - $(date +%s) ))
-  if [ "$bto" -lt 1800 ]; then era "ABORT-BUDGET stage $name: ${bto}s left before LD_HARD (need 1800): not started"; touch "$dir/NOT-STARTED"; return 8; fi
+  local minst; minst="$(python3 ./plan69.py min-stage "$name")"      # 1800 s; plan 69c: G3 7000, D 2100, C 11200 (reg-bbrrs-alone.md section 7)
+  if [ "$bto" -lt "$minst" ]; then era "ABORT-BUDGET stage $name: ${bto}s left before LD_HARD (need $minst): not started"; touch "$dir/NOT-STARTED"; return 8; fi
   T1=$(date +%s)
   timeout "$bto" sudo -n env "${SENV[@]}" LD_TAG=ld bash ./loopdiag_battery.sh
   brc=$?
@@ -244,16 +270,38 @@ stage69() { # name
       else era "TRUNCATED stage $name: ${bto}s left before LD_HARD for the replacement run (need 900): the voided slots stay unreplaced, the stage reads TRUNCATED"; touch "$dir/TRUNCATED"; fi
     fi
   fi
+  if [ "$brc" = "0" ] && [ "$name" = "g3" ] && [ "$fault" = 0 ]; then
+    # plan 69c: G3's reported Z rows (P69ROW, plan 69cz, in the same ledger) are re-run once on a witness void, at most 4 slots of their own (not counted in 41d's cap); their own run and ledger file (replz.log)
+    python3 ./plan69.py replacements 69cz "$dir/ld.log" > "$dir/repl-slots-z.txt" 2> "$dir/repl-slots-z.err"
+    local zrc=$?
+    if [ "$zrc" != "0" ]; then era "ABORT-REPLACE stage $name: plan69.py replacements exited $zrc ($dir/repl-slots-z.err): a harness fault, the stage is not DONE"; fault=1
+    elif [ -s "$dir/repl-slots-z.txt" ]; then
+      bto=$(( LD_HARD - $(date +%s) ))
+      if [ "$bto" -ge 900 ]; then
+        era "LD-ALL stage $name: re-running $(wc -l < "$dir/repl-slots-z.txt") voided Z slot(s) once: $(tr '\n' ';' < "$dir/repl-slots-z.txt")"
+        timeout "$bto" sudo -n env "${SENV[@]}" LD_REPL_FILE="$dir/repl-slots-z.txt" LD_TAG=replz bash ./loopdiag_battery.sh
+        zrc=$?
+        era "LD-ALL stage $name: Z replacement run rc=$zrc"
+        if [ "$zrc" = "124" ]; then sidecar_write "$dir/truncated69.txt" "LD-BATTERY-TRUNCATED (Z replacement run) at LD_HARD $(date +%s)"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the Z replacement run hit LD_HARD"
+        elif [ "$zrc" != "0" ]; then era "ABORT-REPLACE stage $name: the Z replacement battery exited $zrc: a harness fault, the stage is not DONE"; fault=1; fi
+      else era "TRUNCATED stage $name: ${bto}s left before LD_HARD for the Z replacement run (need 900): the voided Z slots stay unreplaced, the stage reads TRUNCATED"; touch "$dir/TRUNCATED"; fi
+    fi
+  fi
   # the stops (section 17.4) are a LABEL, recorded in the user-owned sidecar stops69.txt (count + rows) after the replacement run and BEFORE scoring (the scorer echoes it): the stage is still DONE. A stop reader that dies is ABORT-SCORE only, never a stop
   local stopsl=""
-  if [ -n "$w" ]; then stopsl="$(python3 ./s69_score.py stops g "$dir/ld.log" "$dir/repl.log" 2>/dev/null)"; else stopsl="$(python3 ./s69_score.py stops p "$dir/ld.log" 2>/dev/null)"; fi
+  case "$name" in
+    g3) stopsl="$(python3 ./s69_score.py stops g3 "$dir/ld.log" "$dir/repl.log" "$dir/replz.log" 2>/dev/null)" ;;      # P38 slots and the Z rows; a witness failed again after the replacement is a STOP (section 10)
+    d|c) stopsl="$(python3 ./s69_score.py stops c "$dir/ld.log" 2>/dev/null)" ;;
+    *) if [ -n "$w" ]; then stopsl="$(python3 ./s69_score.py stops g "$dir/ld.log" "$dir/repl.log" 2>/dev/null)"; else stopsl="$(python3 ./s69_score.py stops p "$dir/ld.log" 2>/dev/null)"; fi ;;
+  esac
   case "$stopsl" in
     "STOPS69 count=0 "*) sidecar_write "$dir/stops69.txt" "$stopsl" ;;
     "STOPS69 count="*) sidecar_write "$dir/stops69.txt" "$stopsl"; touch "$dir/STOP"; P69STOPPED+=("$name"); era "STOP stage $name: $stopsl (a label: the stage ran its full table and is scored; PASS is withheld)" ;;
     *) era "ABORT-SCORE stage $name: the stop reader failed (no STOPS69 line): a harness fault, not a stop"; fault=1 ;;
   esac
   local scrc=0
-  if [ -n "$w" ]; then python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" > "$dir/score.txt" 2>&1; scrc=$?
+  if [ "$name" = "g3" ]; then python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" "$dir/replz.log" > "$dir/score.txt" 2>&1; scrc=$?
+  elif [ -n "$w" ]; then python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" > "$dir/score.txt" 2>&1; scrc=$?
   else python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" > "$dir/score.txt" 2>&1; scrc=$?; fi
   # a scorer that dies (a traceback, an import error) is a HARNESS FAULT, never a verdict or a stop
   [ "$scrc" = 0 ] || { era "ABORT-SCORE stage $name: s69_score.py exited $scrc ($dir/score.txt): a harness fault, not a verdict"; fault=1; }
@@ -261,10 +309,11 @@ stage69() { # name
     nrows=$(grep -ac '^P38ROW ' "$dir/ld.log")
     [ "$brc" = "0" ] && [ "$fault" = 0 ] && [ "$nrows" = "$G_ROWS69" ] && ok=1
     [ "$nrows" = "$G_ROWS69" ] || era "ABORT-ROWS stage $name: $nrows P38ROW lines, the guard's design is $G_ROWS69"
+    if [ "$name" = "g3" ] && ! python3 ./plan69.py check 69cz "$dir/ld.log" > "$dir/z-check.txt" 2>&1; then ok=0; era "ABORT-ROWS stage $name: the Z rows are not the registered 24 slots ($(cat "$dir/z-check.txt"))"; fi
   else
     [ "$brc" = "0" ] && [ "$fault" = 0 ] && python3 ./plan69.py check "$bplan" "$dir/ld.log" && ok=1
   fi
-  era "LD-ALL stage $name end ok=$ok fault=$fault $(grep -aE '^(GATE-69G|REPORT69|STOPS69 )' "$dir/score.txt" | tr '\n' ';' | cut -c1-300)"
+  era "LD-ALL stage $name end ok=$ok fault=$fault $(grep -aE '^(GATE-69G|REPORT69|STOPS69 |WITNESS69C |TRIGGER69D |LADDER69C )' "$dir/score.txt" | tr '\n' ';' | cut -c1-300)"
   [ -z "$w" ] || era "LD-ALL stage $name resolution NOT computed on the VM; on the host: python3 tools/l1/place38_parse.py resolution41d <pulled run dir>/$name/ld.log"
   [ "$fault" = 1 ] && return 1      # a harness fault (ABORT-SCORE, ABORT-BATTERY, ABORT-REPLACE) takes precedence over a TRUNCATED return
   [ -e "$dir/TRUNCATED" ] && return 7
@@ -295,7 +344,7 @@ done
 {
   echo "HAND-OFF GATE STEP 2 (status 69, plan $PLAN): suites/TESTS.txt, one score.txt per stage"
   for _st in "${P69STAGES[@]}"; do
-    echo "== $_st"; grep -aE '^(VERDICT|GATE-69G|GATE-41d|REPORT69|STOP69|STOPS69|NO VERDICT|UNSCOREABLE)' "$RUN/$_st/score.txt" 2>/dev/null; ls "$RUN/$_st" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
+    echo "== $_st"; grep -aE '^(VERDICT|GATE-69G|GATE-41d|REPORT69|STOP69|STOPS69|NO VERDICT|UNSCOREABLE|WITNESS69C |TRIGGER69D |LADDER69C |FAMILY69|P_REST69)' "$RUN/$_st/score.txt" 2>/dev/null; ls "$RUN/$_st" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
   done
   [ "${#P69STOPPED[@]}" = 0 ] || echo "SESSION-STOPS69 stages=${P69STOPPED[*]} (a label: every stage ran its full table; PASS is withheld on them)"
 } > "$RUN/score.txt"
