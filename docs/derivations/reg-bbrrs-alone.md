@@ -358,3 +358,18 @@ The roadmap moves with each result in the same push: `cc-vm-bbrrs-alone-guard`, 
 - **c8 delay prediction from `docs/derivations/bbrrs-c8-delay.md`** (R4/B 1.35–1.50): held at 1.430. It was committed at 11:17:52Z, after G3's rows existed (10:35Z) but before any were read (first read 11:25Z). Its witnesses are scored in `docs/derivations/bbrrs-69c1-c8.md`.
 - **69c2:** launched 11:29Z (`LD_PRIOR_TOOLS` reused), first stage C row 11:33:13Z. The host pull of 69c1's run copy (a tar on the VM) ran during 69c2's tools-reuse step, before its first row; from here no heavy command runs on the VM during a session.
 - **Engine merges stay held until 69c2 ends `DONE-ALL`** (a relaunch after an abort re-runs the §10 diff check).
+
+## 15. Session 69c2 result and the plan's outcome
+
+- **Run:** 11:29Z to 12:24:51Z, `DONE-ALL`, stage C 48/48 rows (12 B + 12 R4 per cell, 5 GB, c1s and c1d), no stops. Host re-score with `b93c019e` equals the VM's line for line. Rows: `docs/l1-raw/bbrrs69c/69c2/`.
+- **WITNESS69C MET** (predicted MET, §8).
+  - **Main collapses:** c1s 3 B rows with R2b > 0.25 plus 2 that did not finish; c1d 3 rows (0.29–0.95). Discriminating power 0.76, as §5 computed.
+  - **Our BBR does not:** R2b 0.000 on 23 of 24 R4 rows (max 0.005). The minimum latched (last `qmin_us` ≤ 500 µs) on 7 of 12 c1s and 12 of 12 c1d R4 rows, and ProbeRtt executed on every leg of every row: the exposure was there and round 2 held the pipe through it.
+  - **Goodput at 5 GB:** c1s R4/B 1.144, c1d 0.998; R4's lowest row 0.905 and 0.937 × its median.
+- **Ladder (§4, G3 with C): REGRESSION.** Steps 1 and the tail hold in all four cells; step 2 fails on G3's FAIL; step 3 fails on p_rest (v2) 0.0016, carried by c8's in-order delay. Under v1's family (no in-order delay) p_rest reads 0.117.
+- **Outcome (§11, FAIL, C MET): to the owner** with: the failing clauses (§14's table); the family split (non-CPU p 0.0010, CPU-only 0.039); the ladder label; C MET; D UNRESOLVED; and §9's verdict per clause:
+  - **c8 in-order delay** (x +43 %, p 0.0001): the confirmed cause is not the send-buffer move §9.5 named. It is hole wait under a full sender store, which main shows too (`bbrrs-c8-delay.md`, `bbrrs-69c1-c8.md`). That is a cause outside the controller, so by §9.5 no `bbr_rs` fix round follows; it routes to the engine defect `rec-defect-full-store-holes` and to the gate default call. The confirmation is from stored rows, not a registered run (§9.1), so the cause stays "diagnosed, unregistered".
+  - **c8 goodput** (x +2.7 %, p 0.0001): the same hole excess, paid in the drain. Outside the controller as above.
+  - **c2 goodput** (x +0.3 %, p 0.005): headroom against the oracle is the open question; the window rounds (`cc-fix-bbrrs-loaded-floor`) are scored on the simulator's c2 cells. By §9.4 a fix round needs the headroom to exceed the twin spread (0.1–0.3 %): the VM's 0.3 % sits at its edge.
+  - **c8 `cpu_cli`** (x +3.0 %, p 0.007): §9.4, no fix round (bench 1.59 within 2.0).
+- **What our BBR alone is, on this evidence:** it removes the single-path collapse (main collapsed on 8 of 24 c1 rows at 5 GB, R4 on none) and gains 5.6 % (400 MB) to 14 % (5 GB) at c1s. It costs 2.7 % goodput and 43 % in-order delay at c8 through an engine defect it amplifies, and 0.3 % goodput at c2.
