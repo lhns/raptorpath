@@ -1,3 +1,15 @@
-c2-100 p0: rows 12 dip ticks 88 window/pipe p10/p50/p90 2.06/2.54/3.46 wire srtt/2(D+J) p10/p50/p90 1.87/3.44/8.57
-c8-100 p0: rows 12 dip ticks 80 window/pipe p10/p50/p90 0.06/2.52/5.80 wire srtt/2(D+J) p10/p50/p90 1.51/2.88/8.19
-c8-100 p1: rows 12 dip ticks 407 window/pipe p10/p50/p90 2.03/4.55/8.03 wire srtt/2(D+J) p10/p50/p90 1.59/3.88/7.14
+(A) pinned regime, 69c g3 BASE: dip window / pipe and wire srtt / 2(D+J), p10/p50/p90
+  c2-100 p0: rows 12 dip ticks 64 window/pipe 2.12/2.51/3.47 wire srtt/2(D+J) 1.91/6.16/9.38
+  c8-100 p0: rows 12 dip ticks 58 window/pipe 2.12/2.56/5.80 wire srtt/2(D+J) 2.06/4.09/8.58
+
+(B) store-bound regime, static arms: wire srtt / 2(D+J) over LATE ticks
+  c2-100@def-G160 p0: rows 6 ticks 940 wire srtt/2(D+J) p10/p50/p90 0.94/0.94/1.00
+  c2-100@def-G192 p0: rows 6 ticks 856 wire srtt/2(D+J) p10/p50/p90 1.00/1.12/1.19
+  c2-100@def-G256 p0: rows 6 ticks 844 wire srtt/2(D+J) p10/p50/p90 1.38/1.50/1.56
+  c2-100@def-P384 p0: rows 3 ticks 421 wire srtt/2(D+J) p10/p50/p90 2.12/2.31/2.44
+  c8-100@def-G320 p0: rows 6 ticks 718 wire srtt/2(D+J) p10/p50/p90 1.31/1.53/1.69
+  c8-100@def-G320 p1: rows 6 ticks 718 wire srtt/2(D+J) p10/p50/p90 0.88/0.92/0.98
+  c8-100@def-G512 p0: rows 6 ticks 658 wire srtt/2(D+J) p10/p50/p90 1.94/2.31/2.62
+  c8-100@def-G512 p1: rows 6 ticks 658 wire srtt/2(D+J) p10/p50/p90 1.00/1.16/1.56
+  c8-100@def-P384 p0: rows 4 ticks 432 wire srtt/2(D+J) p10/p50/p90 2.75/3.31/4.06
+  c8-100@def-P384 p1: rows 4 ticks 432 wire srtt/2(D+J) p10/p50/p90 1.08/1.62/2.35

@@ -9,7 +9,8 @@ Time inputs T_i (ms), each labelled by source:
   TOP     netem 2(D+J)                                        ORACLE (no stored row logs a drained-round max)
   TOPx    TOP × 0.96 / 1.04                                   the sim band of bbr_rs R̂ (bbrrs-std5 §8)
   P90F    app-echo p90 on the s60 floor arm (floorstats.out)  stored proxy, lower bound on a drained-round max
-  QMIN    quinn lifetime rtt.min() from [QCC] qmin_us         measured (69c g3 CAND rows)
+  QMIN    quinn lifetime rtt.min() from [QCC] qmin_us         measured (median over 69c g3 CAND and 69b k rows, qmin.out)
+The s54b arms (c8 W 1 280-4 096) sit above the knee and are left out of the map.
 Goodput is normalised by each session's largest static arm (c2 W 2048, c8 W 1280, c1s W 2048).
 q = 0.10 (Bulk). Knees: c2 W95 168 (§60), flat from 192; c8 W95 340 total (§56), flat from 512; c1s no plateau.
 """
@@ -23,7 +24,7 @@ T = {
     "TOP0.96": {"c2-100": [15.36], "c8-100": [15.36, 48.0], "c1s-400": [1.92]},
     "TOP1.04": {"c2-100": [16.64], "c8-100": [16.64, 52.0], "c1s-400": [2.08]},
     "P90F":    {"c2-100": [16.21], "c8-100": [17.16, 49.02], "c1s-400": [3.28]},
-    "QMIN":    {"c2-100": [6.27], "c8-100": [6.86, 35.72], "c1s-400": [2.12]},
+    "QMIN":    {"c2-100": [6.83], "c8-100": [6.08, 33.65], "c1s-400": [2.13]},   # medians, qmin.out
 }
 KNEE = {"c2-100": (168, 192), "c8-100": (340, 512), "c1s-400": (None, None)}
 POOL, FLOOR = 2048, 10
@@ -84,6 +85,18 @@ for cell, (k, e) in KNEE.items():
                 s = sum(l0) + (sum(l1) - sum(l0)) * (W - w0) / (w1 - w0)
                 print(f"  {cell} {name} W={W}: T_hold={1e3 * W / s:.2f} ms -> needed T = T_hold/(1+q) = {1e3 * W / s / (1 + Q):.2f} ms (rate-weighted)")
                 break
+print()
+print("0.95 / 0.98 GOODPUT POINTS read off the map (interpolated), with the holding time there")
+for cell, p in pts.items():
+    for lvl in (0.95, 0.98):
+        for (w0, g0, l0, _), (w1, g1, l1, _) in zip(p, p[1:]):
+            if g0 < lvl <= g1:
+                W = w0 + (lvl - g0) * (w1 - w0) / (g1 - g0)
+                s_ = sum(l0) + (sum(l1) - sum(l0)) * (W - w0) / (w1 - w0)
+                print(f"  {cell} {lvl:.2f} point W={W:.0f}: T_hold={1e3 * W / s_:.2f} ms -> needed T = {1e3 * W / s_ / (1 + Q):.2f} ms")
+                break
+        else:
+            print(f"  {cell} {lvl:.2f} point: not reached below the control")
 print()
 print("F1 LINK FORM: ask = (1+q)·Σ L_src·T  (static; with an honest link rate the ask is this number at every tick)")
 for name, tt in T.items():

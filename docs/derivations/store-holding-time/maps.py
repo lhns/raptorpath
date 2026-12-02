@@ -10,6 +10,8 @@ Per row, sender (client) log, LATE window (t >= 15 s; c1s t >= 5 s):
   rtp_i  = median Copa min_rtt (the shipped law's time input, ms);
   goodput = driver mean_mbps.
 Arm value = median over rows. Output is one line per arm, parsed by holdtime.py.
+c1 rows with quinn's window below the BDP (1 Gbit/s x 2 ms = 250 kB) on > 10 % of [DIAG] ticks at t >= 1 s
+are QUINN-COLLAPSE (status 41b erratum; rep56-score's rule) and are left out of every arm, as the s56 score does.
 """
 import sys, os, re, glob, statistics as st
 
@@ -27,10 +29,15 @@ def row(path):
     t = None
     conv = []          # (t, {p: sp})
     per = {}           # p -> lists
+    qt = qlow = 0      # c1 quinn-collapse flag
     for line in open(path, errors="replace"):
         m = DIAG.search(line)
         if m:
             t = float(m.group(1))
+            if cell.startswith("c1") and t >= 1.0:
+                for q in re.findall(r"qcwnd=(\d+)", line):
+                    qt += 1
+                    qlow += int(q) < 250_000
             if t >= late:
                 for p, r, w, rp in PATH.findall(line):
                     d = per.setdefault(p, {"artt": [], "wrtt": [], "rtp": []})
@@ -38,7 +45,7 @@ def row(path):
             continue
         if "[C8CONV-S]" in line and t is not None and t >= late:
             conv.append((t, {p: int(v) for p, v in CONV.findall(line)}))
-    if len(conv) < 8:
+    if len(conv) < 8 or (qt and qlow / qt > 0.10):
         return None
     # rate over the LATE span, stopping at the last tick whose total still grows (source end)
     tot = [sum(c.values()) for _, c in conv]

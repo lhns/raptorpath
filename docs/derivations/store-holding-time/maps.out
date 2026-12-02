@@ -4,10 +4,10 @@ s54b c8-100 B640 n=6 gp=106.9 p0:lam=9733,wrtt=91.0,artt=96.0,rtp=42.5 p1:lam=16
 s54b c8-100 L1024 n=6 gp=107.6 p0:lam=9712,wrtt=126.0,artt=162.0,rtp=106.5 p1:lam=1705,wrtt=197.0,artt=216.5,rtp=42.5
 s54b c8-100 L2048 n=6 gp=108.0 p0:lam=9764,wrtt=111.5,artt=353.2,rtp=281.0 p1:lam=1685,wrtt=283.2,artt=292.8,rtp=96.5
 s54b c8-100 L640 n=6 gp=107.3 p0:lam=9732,wrtt=92.5,artt=98.5,rtp=53.5 p1:lam=1655,wrtt=130.0,artt=146.5,rtp=38.0
-s56 c1s-400 P1024 n=3 gp=832.2 p0:lam=88237,wrtt=3.0,artt=10.0,rtp=3.0
-s56 c1s-400 P2048 n=9 gp=833.8 p0:lam=88246,wrtt=4.0,artt=20.0,rtp=4.0
-s56 c1s-400 P384 n=3 gp=688.0 p0:lam=72765,wrtt=3.0,artt=4.0,rtp=3.0
-s56 c1s-400 P512 n=9 gp=750.2 p0:lam=80116,wrtt=3.0,artt=5.0,rtp=3.0
+s56 c1s-400 P1024 n=2 gp=843.0 p0:lam=89338,wrtt=3.5,artt=9.5,rtp=3.0
+s56 c1s-400 P2048 n=6 gp=875.2 p0:lam=92874,wrtt=5.0,artt=19.0,rtp=4.0
+s56 c1s-400 P384 n=2 gp=689.3 p0:lam=73096,wrtt=3.0,artt=4.0,rtp=3.0
+s56 c1s-400 P512 n=5 gp=781.6 p0:lam=82622,wrtt=3.0,artt=5.0,rtp=3.0
 s56 c1s-400 P768 n=3 gp=818.5 p0:lam=86426,wrtt=3.0,artt=7.0,rtp=3.0
 s56 c2-100 P128 n=3 gp=70.9 p0:lam=7495,wrtt=15.0,artt=16.0,rtp=9.0
 s56 c2-100 P160 n=3 gp=84.3 p0:lam=8908,wrtt=15.0,artt=16.0,rtp=10.0
@@ -38,8 +38,8 @@ s60a c8-100 G384 n=6 gp=103.9 p0:lam=9759,wrtt=28.5,artt=30.0,rtp=14.0 p1:lam=12
 s60a c8-100 G512 n=6 gp=105.7 p0:lam=9760,wrtt=37.0,artt=39.0,rtp=20.0 p1:lam=1427,wrtt=58.5,artt=61.8,rtp=36.5
 s60a c8-100 G64 n=6 gp=36.0 p0:lam=3813,wrtt=13.0,artt=14.0,rtp=7.0 p1:lam=6,wrtt=43.0,artt=45.0,rtp=33.0
 s60a c8-100 G96 n=6 gp=52.0 p0:lam=5495,wrtt=14.0,artt=15.0,rtp=8.0 p1:lam=12,wrtt=43.0,artt=45.0,rtp=32.5
-s60b c1s-400 C2048 n=10 gp=852.2 p0:lam=90949,wrtt=4.5,artt=18.0,rtp=3.0
-s60b c1s-400 G128 n=6 gp=342.4 p0:lam=36356,wrtt=2.0,artt=3.0,rtp=2.0
-s60b c1s-400 G192 n=6 gp=456.9 p0:lam=48304,wrtt=2.0,artt=3.0,rtp=2.0
-s60b c1s-400 G2048 n=12 gp=788.7 p0:lam=82951,wrtt=3.0,artt=19.5,rtp=4.0
-s60b c1s-400 G64 n=6 gp=198.1 p0:lam=20939,wrtt=2.0,artt=3.0,rtp=2.0
+s60b c1s-400 C2048 n=8 gp=857.0 p0:lam=91316,wrtt=5.0,artt=17.5,rtp=3.0
+s60b c1s-400 G128 n=3 gp=349.3 p0:lam=37082,wrtt=2.0,artt=3.0,rtp=2.0
+s60b c1s-400 G192 n=5 gp=459.4 p0:lam=48427,wrtt=2.0,artt=3.0,rtp=2.0
+s60b c1s-400 G2048 n=7 gp=849.1 p0:lam=89809,wrtt=4.0,artt=18.0,rtp=3.0
+s60b c1s-400 G64 n=3 gp=201.8 p0:lam=21372,wrtt=2.0,artt=3.0,rtp=2.0

@@ -5,10 +5,10 @@ Usage: python -I bind.py <extracted-root> > bind.out
     whose [DIAG] win= denominator equals N*2048 (ceiling) or 10 (floor).
 (2) bbr_rs b̂ as the rate input: on g3 CAND rows ([QCC] qbw, B/s), b̂ / link payload rate per tick,
     and the F1 ask (1+q)·Σ b̂_i/S·T_i with T = netem 2(D+J); S = 1 270 B per wire datagram (store-law-state §3.2)
-    times 1.032 wire per source (Bulk). Bind shares against N*2048 and 10. The store on these rows is
-    pinned at its ceiling, so b̂ was never read under a binding store (the circularity §27 found for a
-    delivered rate is untested here).
+    times 1.032 wire per source (Bulk). Bind shares against N*2048 and 10.
 (3) F2 (delivered rate) with T = TOP: per-tick ask on every s56/s60 map row, from 1 s sliding source counts.
+(4) Whether b̂ was ever read with the store binding below its ceiling, and at which caps (§27's circularity
+    needs a binding store near the knee).
 """
 import sys, os, re, glob, statistics as st
 sys.stdout.reconfigure(encoding="utf-8")
@@ -107,3 +107,38 @@ for cell in ("c2-100", "c8-100", "c1s-400"):
             ceil += a >= 2048 * npaths(cell)
             flo += a <= 10
     print(f"  {cell}: rows {len(files)} ticks {tot} ceiling {ceil / tot:.3f} floor {flo / tot:.3f}")
+
+print("\n(4) Was b̂ ever read under a binding store below the ceiling? bbr_rs rows (69c g3 CAND, 69b k R4 and G), t >= 1 s:")
+print("    ticks with cap < N*2048 and O >= cap; b̂/link on the [QCC] lines that follow them; cap and t on those ticks")
+for cell in TOP:
+    files = glob.glob(os.path.join(ROOT, "g3/diag-ld", f"{cell}@def-CAND-*-c.log")) + \
+            glob.glob(os.path.join(ROOT, "k/diag-ld", f"{cell}@def-R4-*-c.log")) + \
+            glob.glob(os.path.join(ROOT, "k/diag-ld", f"{cell}@def-G-*-c.log"))
+    n = npaths(cell)
+    tot = 0
+    caps, ts, rat = [], [], []
+    for f in files:
+        cap = num = None
+        for line in open(f, errors="replace"):
+            m = DIAG.search(line)
+            if m:
+                t, num, cap = float(m.group(1)), int(m.group(2)), int(m.group(3))
+                if t < 1.0:
+                    cap = None
+                    continue
+                tot += 1
+                if cap < 2048 * n and num >= cap:
+                    caps.append(cap); ts.append(t)
+                continue
+            if "[QCC]" in line and cap is not None and cap < 2048 * n and num >= cap:
+                for p, b in QBW.findall(line):
+                    rat.append(int(b) / LINK_BPS[cell][int(p)])
+    if not tot:
+        continue
+    if caps:
+        print(f"  {cell}: rows {len(files)} ticks {tot} binding share {len(caps) / tot:.3f} cap p10/p50/p90 "
+              f"{st.quantiles(caps, n=10)[0]:.0f}/{st.median(caps):.0f}/{st.quantiles(caps, n=10)[-1]:.0f} "
+              f"t p50/p90 {st.median(ts):.1f}/{st.quantiles(ts, n=10)[-1]:.1f} s "
+              f"b̂/link p50 {st.median(rat) if rat else float('nan'):.3f} (n {len(rat)})")
+    else:
+        print(f"  {cell}: rows {len(files)} ticks {tot} binding share 0")

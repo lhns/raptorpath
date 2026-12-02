@@ -14,3 +14,10 @@
   c2-100: rows 66 ticks 12450 ceiling 0.000 floor 0.000
   c8-100: rows 73 ticks 12570 ceiling 0.000 floor 0.000
   c1s-400: rows 67 ticks 13877 ceiling 0.000 floor 0.000
+
+(4) Was b̂ ever read under a binding store below the ceiling? bbr_rs rows (69c g3 CAND, 69b k R4 and G), t >= 1 s:
+    ticks with cap < N*2048 and O >= cap; b̂/link on the [QCC] lines that follow them; cap and t on those ticks
+  c2-100: rows 24 ticks 5039 binding share 0.088 cap p10/p50/p90 483/687/1206 t p50/p90 5.8/9.5 s b̂/link p50 1.056 (n 445)
+  c8-100: rows 24 ticks 4574 binding share 0.113 cap p10/p50/p90 1391/2132/3142 t p50/p90 5.8/9.5 s b̂/link p50 1.044 (n 1034)
+  c1s-400: rows 12 ticks 139 binding share 0
+  c1d-400: rows 12 ticks 150 binding share 0.060 cap p10/p50/p90 1376/1831/3069 t p50/p90 2.0/3.0 s b̂/link p50 0.990 (n 18)
