@@ -10898,7 +10898,7 @@ nodes:
   title: Loss feed counts local send-buffer drops as wire loss
   track: rate
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -10909,12 +10909,12 @@ nodes:
   lane: no-cargo
   queue_order: null
   order_reason: ''
-  start: ''
+  start: 2026-12-02
   end: ''
   folded: []
   overview: false
   plain: 'At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn''s full send buffer look like wire loss to the receiver; the formula ledger marks this input OK.'
-  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer.'
+  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer. 2026-12-02: 2026-12-02 S built on branch lossfeed-build (head 2f473d83, CI green), stacked on inflight-fix 8082d61a; not merged (batch-1 guard first; merge by squash: early commits carry session lines; test_seams.rs append-conflict with main to resolve by keeping both). Red cell green unchanged (fed/truth 1.682 -> 1.001); 4 MiB control identical to S-1; logged evictions = quinn accepted - transmitted (873 = 873); fed losses 2 517 vs 2 572 wire at 2.5 %, 169 vs 181 with 324 drops at 0.5 %; live-driver stress exact, ldr 0. Revision 1 is pinned by a unit falsifier (the sim cannot separate it at tick resolution). Cost after cuts: +36 to +127 ns per send, predicted +0.03 to +0.11 s/GB client CPU (below the guard''s 5 % resolution). Open: per-batch Ack arm not exercised in the sim; two-way cell not built. Gauges ld/ldr/ldu/ldm/lfe/lfl (docs/derivations/loss-feed-local-drops.md section 11, on the branch).'
 
 - id: model-ledger-derivation-wave
   title: Derive every open ledger law
@@ -11754,7 +11754,7 @@ nodes:
   folded: []
   overview: false
   plain: On the low-rate Realtime cell (about 36 datagrams a second) the loss the rate laws are fed reads 1.10-1.48 times the wire loss on every stored row, on main and on the gate build alike; the cause is not yet diagnosed.
-  notes: 'Found 2026-12-02 by the review of docs/derivations/guard-offbulk.md (scratchpad tloss.py on docs/l1-raw/hoff69 stage L: 12 of 12 rows, about 100 losses per row; B there is BASE-P). Distinct from rate-defect-loss-feed-local-drops (send-buffer evictions at c8 Auto). Diagnose from the stored L logs before the off-Bulk guard''s L stage can score its truth clause. ledger: E06'
+  notes: 'Found 2026-12-02 by the review of docs/derivations/guard-offbulk.md (scratchpad tloss.py on docs/l1-raw/hoff69 stage L: 12 of 12 rows, about 100 losses per row; B there is BASE-P). Distinct from rate-defect-loss-feed-local-drops (send-buffer evictions at c8 Auto). Diagnose from the stored L logs before the off-Bulk guard''s L stage can score its truth clause. ledger: E06 2026-12-02: ledger: E06. 2026-12-02 diagnosed (loss-feed-local-drops.md section 8, on lossfeed-build): not a feed defect. [TRUTH] counts every UDP datagram and 42-43 % at L are QUIC ACK-only packets; against the engine''s own datagrams the fed loss reads 0.973-0.994 on 12 of 12 rows (netem''s per-packet loss chain is sampled conditionally: an ACK-only packet exists only after a delivered datagram). Fix in the truth clause (data-datagram loss per leg), no engine change; the guard harness reads it that way.'
 
 - id: infra-gate-offbulk-harness
   title: Harness for the off-Bulk guard
