@@ -150,6 +150,7 @@ The rate laws need the erasure rate of the channel they buy repair against: the 
       sp = datagram_send_buffer_space()
       if sp > 0:  retire front entries as transmitted until mb = cap − sp          (exact: no saturation)
       else:       tx = stats().frame_tx.datagram ;  retire (tx − popped_tx)⁺ front entries as transmitted
+                  (3b: skipped when the previous hand-off read quinn and no front prefix sums to mb − cap)
       while mb > cap:  pop front → DROPPED(tag)                                   (quinn's own loop, replayed)
   on Ok:   mirror.push_back((len(b), tag))
   on Err:  DROPPED(tag)                                   (rejected: the sequence was taken, nothing was queued)
@@ -175,7 +176,7 @@ The rate laws need the erasure rate of the channel they buy repair against: the 
 - **Default-path cost.**
   - Per datagram: a deque push, one comparison, and an 8-byte tag carried with the staged `Bytes` (a change to `TxBatch::stage` and `IoCmd::Send`).
   - While the queue is within one datagram of full: one `send_buffer_space()` per send.
-  - While it reads 0: one `stats()` per send, about 9 000 per second on c8 leg 0 while evicting (548 000 hand-offs per row of about 60 s). That is a lock plus a struct copy per send, only while evicting. The audit already takes a lock per send under `RWM_DIAG`.
+  - While it reads 0: one `stats()` per send in revision 3; revision 3b reads it only when the mirror was not synced by the previous hand-off or a front prefix sums to `bytes − cap` (§11), so a queue that stays full costs one space read per send.
   - Per full publish (at most one per `VIEW_REFRESH` = 1 ms, `io_owner.rs:1489`, `:91`): nothing new, since `stats()` is already read.
   - The binary changes, and so does the owner's lock pattern: today the publish reads space only under `hoff.on` (`io_owner.rs:1630`).
 - **One log, two readers.** The gate's `quinn_discards_found` (`net/hoff_gate.rs:146-152`) finds the same discards only when the queue reads empty. Its `B_i` could read this log instead. That would change the gate arm (default off), so it is a follow-up.
@@ -393,7 +394,7 @@ S changes the release binary (`binid: expected-change`). It does not change the 
 | c8 A: NACK budget (`worst_eps_estimator`, `net/channel_set.rs:51`, on the EWMA `loss_rate()`) | on `plc` as its proxy, the worst path moves from leg 0 to leg 1 on 5 of 6 stored rows | `evict-a.out` |
 | c8 A: `retx`, requested repair | up on leg 0 (§5.2) | |
 | c8 A: leg-0 share, `full=` | two-sided, reported | §5.2 |
-| c8 A: goodput, in-order delay, CPU per GB | **trade clauses**, registered before data, no direction claimed. CPU also carries §4's `stats()` per send while evicting | 69b B in-order delay 1 035-2 639 ms over 6 rows |
+| c8 A: goodput, in-order delay, CPU per GB | **trade clauses**, registered before data, no direction claimed. CPU also carries §4's space read per send while evicting (§11: predicted +0.03 to +0.11 s/GB) | 69b B in-order delay 1 035-2 639 ms over 6 rows |
 
 **The c8 hold.**
 - In S's own guard, T-loss is the fixed input: CAND is scored, and BASE is expected out of band.
@@ -449,16 +450,41 @@ S changes the release binary (`binid: expected-change`). It does not change the 
 
 **Two-way cell: not built.** The sim's perf client has no reverse data path, so the client's `WindowAck` lane cannot be made to evict. Control lanes are covered on the drop log's quinn model by `the_replay_logs_exactly_what_quinn_evicts` (60-byte control datagrams mixed with data: control evictions counted in `ld<i>` field 2, never logged).
 
-**Host micro-bench** (ns per hand-off, release, median of 5 rounds × 100 000 sends of 1 200 B; 64 KiB buffer for "evicting", 1 GiB for "quiet"; "contended" is a 2-worker runtime with the connection driver on the other worker):
+**Host micro-bench, revision 3b** (`drop_log::tests::ns_per_hand_off_with_quinn`, release, Docker on the host; 1 200-byte sends on a real quinn connection over loopback; per run 51 200 timed sends after 1 280 warm-up; 25 rounds, the arms rotating order, a fresh connection per run; median with p10-p90 of the per-round ns/send). Every 64 sends the loop does what the owner's full publish does: it reads `stats()` (untimed, every arm), the mirror is retired from it (timed), and the loop yields so quinn's driver transmits. `solo` is a current-thread runtime (the driver runs only at the yields), `contended` a 2-worker one (the driver runs concurrently). `never-full` is a 1 GiB queue (quinn never evicts; a 4 MiB queue evicts in the contended loop, which outruns loopback), `evicting` 64 KiB.
 
-| | bare `send_datagram` | with the replay | added |
-|---|---|---|---|
-| solo, quiet | 227 | 445 | +218 |
-| solo, evicting | 172 | 499 | +327 |
-| contended, quiet | 2 575 | 4 504 | +1 929 |
-| contended, evicting | 4 091 | 5 800 | +1 709 |
+The revision-3 table this replaces (+218 / +327 ns solo, +1.7-1.9 µs contended) was a bench artifact: its mirror was never retired (it grew to 100 000 entries), 5 rounds in a fixed order, and a contended spread of 1.5-18 µs on the bare arm alone. Nothing in it was the engine's cost.
 
-The replay's own bookkeeping, without quinn: 37 ns quiet, 68 ns evicting. While evicting, the replay reads quinn's free space (quinn's connection lock; `stats()` when it reads 0), which contends with the driver. The quiet rows' extra is not that read (the mirror stays under capacity, so quinn is not read); the bench never publishes, so its mirror is never retired and grows to 100 000 entries, where the engine's full publish retires it. That cause is not isolated. The contended spreads are wide (bare 1 518-17 912). The rows run on a host, not the VM; the off-Bulk guard measures the cost that matters.
+Ablation arms, before the cuts (1013f91f; the same bench) and after (3f8dc44c), ns/send median (p10-p90):
+
+| | `bare` | `space` (+ space read) | `stats` (+ `stats()`) | `book` (bookkeeping, no read) | `replay` (`hand_off`) | replay − bare |
+|---|---|---|---|---|---|---|
+| solo never-full, before | 113 (101-167) | 141 | 164 | 164 (141-212) | 168 (145-221) | +55 |
+| solo never-full, after | 139 (112-178) | 159 | 188 | 186 (148-263) | 178 (154-215) | +39 |
+| solo evicting, before | 96 (82-145) | 115 | 142 | 137 (119-169) | 154 (130-171) | +58 |
+| solo evicting, after | 116 (98-155) | 142 | 173 | 161 (137-338) | 179 (143-219) | +63 |
+| contended never-full, before | 242 (152-671) | 340 | 349 | 248 (139-989) | 333 (139-717) | +91 |
+| contended never-full, after | 261 (108-695) | 265 | 347 | 381 (200-853) | 297 (149-674) | +36 |
+| contended evicting, before | 132 (67-344) | 213 | 256 | 245 (153-527) | 410 (243-530) | +278 |
+| contended evicting, after | 239 (134-467) | 202 | 206 | 209 (135-293) | 366 (225-628) | +127 |
+
+The host ran slower during the after run (solo `bare` 113 → 139 with identical code), so compare within a run. The contended rows resolve about ±100 ns: `book` and `replay` run the same code on a never-full queue and differ by 84 ns.
+
+**Attribution.**
+- **Never-full: no quinn read.** The replay reads quinn only when the mirror holds more than `cap`, which a never-full queue with a retired mirror never does (`below_capacity_quinn_is_not_read` asserts it with panicking reads). Its cost is the bookkeeping: `book` ≈ `replay`, +40-55 ns solo. Of that, the bookkeeping alone measures 16-19 ns without quinn (`ns_per_hand_off_bookkeeping`); the rest is cache pressure next to quinn's own work, which this bench cannot split further.
+- **Evicting: the reads.** Before the cuts, every hand-off on a full queue read the space and then `stats()` (a lock and a struct copy). That was the contended +278 ns.
+- **Allocation: none per send.** `alloc_per_symbol` (the real engine over in-process loopback, one run each) reads 20.54 allocations and 12 739 B per source symbol on S against 20.34 and 12 682 on S−1 (8082d61a). That is +1 %, not one per send; one run each does not separate it from run-to-run spread.
+
+**Cuts** (3f8dc44c; each behaviour-neutral):
+- **No `stats()` on a synced full read.** After a hand-off that read quinn, the mirror holds quinn's queue. If the driver transmitted since, quinn holds at most `cap` (after any hand-off it holds at most `cap` plus the last datagram), so it reads full only when it holds exactly `cap`, which needs a front prefix of the mirror summing to `bytes − cap`. When none does, nothing was transmitted and no read is needed (`DropMirror::full_is_ambiguous`). The contended evicting cost fell from +278 to +127 ns.
+- **`accepted` is owner-local**, not an atomic per send.
+- **The tag `Vec` shares the batch pool's lock**, so a data batch takes as many lock round trips as before the tags. The bench does not see this; it is per batch, not per send.
+- **Not cut:** the space read on a full queue (the law needs it: it is how the replay knows what the driver transmitted), and the mirror push. `VecDeque` is already a ring that stops allocating once warm.
+- **Neutral, checked:** every `sim_truth` line (`[FEED]`, `[LAW]`, `[FEEDBOUND]`) reads the same before and after, and the stress test still logs exactly quinn's evictions (192 142 = 192 142, `ldr` 0). New unit pins: `a_synced_full_queue_reads_no_transmitted_count` and `the_replay_is_exact_without_the_transmitted_count_when_unambiguous`.
+
+**Predicted guard CPU delta** (client side; about 0.9 M hand-offs per GB at 1 198 B of payload, with repair):
+- **c2** (never full, `full = 0` on all 30 stored rows): +36 to +55 ns per hand-off, so **+0.03 to +0.05 s/GB**. Against `cpu_cli/GB` of about 15 s (c1s BASE, §54 launch 1; c2 and c8 are of the same order) that is +0.2-0.3 %, inside c2's resolution (5 %, q95 0.48 s/GB).
+- **c8** (leg 0 evicts on part of the row): the never-full figure on the quiet part and +63 to +127 ns on the evicting part, so **+0.03 to +0.11 s/GB** (the upper bound puts every hand-off in the evicting regime). That is +0.2-0.8 % of about 15 s, inside c8's resolution (5 %, q95 1.16 s/GB).
+- So the guard should read no CPU clause change. A CPU regression it does find is not this hot path.
 
 **Log tokens** (client `[DIAG] t=` line, after `dgev<i>=`, cumulative per path `i`, `RWM_DIAG` only):
 - `ld<i>=<evicted data>/<evicted control>/<rejected>/<staged, never handed>`;
@@ -469,5 +495,5 @@ The replay's own bookkeeping, without quinn: 37 ns quiet, 68 ns evicting. While 
 
 **Open.**
 - The per-batch `Ack` arm is unexercised in the sim on the stack (above).
-- The hot-path cost under contention (about 1.7-1.9 µs per send on the host) is the owner's call; the guard should carry the owner task's CPU.
+- The hot-path cost: +36 to +127 ns per hand-off after the cuts (revision 3b, above), predicted +0.03 to +0.11 s/GB; the guard's CPU clauses carry it.
 - The RX residual (§5.6) and test 3 are not built.
