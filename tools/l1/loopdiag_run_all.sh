@@ -527,7 +527,7 @@ if [ "$P69" = 1 ]; then      # status 69: the scorer, its tables, the report and
   P69_TESTS="test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py"
   [ "$OB" != 1 ] || P69_TESTS="$P69_TESTS test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py test_scrub_env.py test_wire_sample.sh"
   for t in $P69_TESTS; do
-    case "$t" in *.sh) bash ./$t >> "$RUN/parser-test.log" 2>&1 ;; *) python3 ./$t >> "$RUN/parser-test.log" 2>&1 ;; esac || fail_all "ABORT-TESTS (parser-test.log: $t)"
+    case "$t" in *.sh) bash ./$t >> "$RUN/parser-test.log" 2>&1 ;; *) env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_GROUPS python3 ./$t >> "$RUN/parser-test.log" 2>&1 ;; esac || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
 fi
 if [ "$P65" = 1 ]; then      # status 65: plan 64's primitives and tables (plan 65 rides them) and the registered scorer's cases
