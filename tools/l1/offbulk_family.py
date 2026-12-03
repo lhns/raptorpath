@@ -10,7 +10,10 @@ change without a gauge), trade [(stage, cell, clause, band_hi, source)], readout
 "<stage>/<cell>" the change fixes), pins {(stage, cell): "PIN"} from the bind gauges.
 stages: {stage letter: the stage's rows, every cell, every arm}. owed: truth_check.load_owed. flags: facts other scorers supply (c_fail, r2_hold, cut, aborted, replaced_over_cap, held_cells: "<stage>/<cell>" classes forced to the veto role).
 confirm: None (the confirmation run is pending) | {"p": p} | {"rows": {stage: rows}} (the argmin pool re-scored on a fresh run) | {"abs": {"<stage>/<cell>": bool}} (a single out-of-band T-loss row seen again).
-A stage the registration does not list is not scored; E and C are not family pools (R2-HOLD and T1 are `flags`)."""
+A stage the registration does not list is not scored; E and C are not family pools (R2-HOLD and T1 are `flags`).
+Registration options (plan_offbulk.parse_registration; every default is today's behaviour): reg["null"] "mc" | "exact" (the family's permutation null: n_perm draws, or every within-seed labelling);
+reg["gauges_in_family"] (the law / identity gauge reading is a clause of each pool where it is read, two-sided in the identity variant, one-sided against the registered direction in the law variant, so it
+falls under the confirmation rule; the immediate gauge_moved NOT-IDENTICAL path is then off)."""
 import os
 import sys
 
@@ -31,6 +34,7 @@ P_FAMILY = 0.05
 WINDOW_SHARE = 0.90
 WINDOW_SEVERE = 0.75          # the windowed fed-vs-truth clause: the share of windows (2 s, >= 200 losses) with fed / truth in [0.8, 1.25] a CAND row must reach
 T_COUNT_BAND = (0.90, 1.10)
+GAUGE_CLAUSE = "law-gauge"
 PRECEDENCE = ("ABS-FAIL", "FAIL", "HOLD", "NO VERDICT", "NEEDS-MORE", "GUARD-BLIND", "TRADE", "PASS")
 
 
@@ -89,7 +93,7 @@ def _status(r, law):
     return r.get("status")
 
 
-def _clauses_for(stage, veto, identity):
+def _clauses_for(stage, veto, identity, gauge=None):
     base = rw.PACED_CLAUSES if stage in PACED_STAGES else rw.SCORED_CLAUSES
     sided = "two" if identity else "one"
     out = [(c, rw.WORSE[c], sided) for c in base]
@@ -97,12 +101,40 @@ def _clauses_for(stage, veto, identity):
         out.append(("coded_share", rw.WORSE["coded_share"], "two"))
     if veto:
         out.append(("T-loss-not-worse", 1, "one"))
+    if gauge:
+        out.append(gauge)
     return out
 
 
-def _ratio(base, cand, clause):
-    b = st.median([rw.clause_value(r, clause) for r in base])
-    c = st.median([rw.clause_value(r, clause) for r in cand])
+def _gauge_clause(reg, identity):
+    """The gauge as a family clause (registration option gauges_in_family): two-sided in the identity variant (and when no direction is registered); in the law variant one-sided with the move AGAINST the
+    registered direction worse (direction up: lower is worse, sign -1). None when the registration has no gauge or does not ask for it."""
+    law = reg.get("law")
+    if not reg.get("gauges_in_family") or not law:
+        return None
+    d = law.get("direction")
+    if identity or d not in ("up", "down"):
+        return (GAUGE_CLAUSE, 1, "two")
+    return (GAUGE_CLAUSE, -1 if d == "up" else 1, "one")
+
+
+def _value_fn(reg):
+    """The clause value reader of a registration's pools: rw.clause_value, plus the gauge clause (the row's gauge reading; a BASE row that prints none reads 0 when the registration names the old law's
+    reading, as offbulk_gauge.law_reads does)."""
+    law = reg.get("law")
+    base_arm = reg.get("base_arm")
+
+    def value(r, clause):
+        if clause != GAUGE_CLAUSE:
+            return rw.clause_value(r, clause)
+        v = rw.gauge_value(r, law)
+        return 0.0 if v is None and law.get("base_reading") and r.get("arm") == base_arm else v
+    return value
+
+
+def _ratio(base, cand, clause, value=rw.clause_value):
+    b = st.median([value(r, clause) for r in base])
+    c = st.median([value(r, clause) for r in cand])
     return None if not b or c is None else c / b
 
 
@@ -127,6 +159,7 @@ def window_cell(shares):
 def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=None):
     flags = flags or {}
     owed = owed or {}
+    method = reg.get("null") or "mc"
     identity = reg["variant"] == "identity"
     law = reg.get("law")
     members = list(reg.get("members") or [])
@@ -191,29 +224,31 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             c["member_silent"] = {m["name"]: [sum(1 for r in c[a] if r not in _ran(m, c[a])) for a in ("base", "cand")] + [len(c["base"]), len(c["cand"])] for m in members}      # rows the member's gauge did not run on (labelled, not dropped): [base, cand, n base, n cand]
             c["member_reads"] = {m["name"]: og.law_reads(_ran(m, c["base"]), _ran(m, c["cand"]), m["law"], k, held=c["held_node"], blind=_blind_m(m), pinned=pinned, identity=identity) for m in members}
     # ---- the family pools -------------------------------------------------------------------------------------------------------------------------
-    value = rw.clause_value
+    value = _value_fn(reg)
+    gclause = _gauge_clause(reg, identity)
     for key, c in cells.items():
         if c["unread_veto"]:
             continue
-        cl = _clauses_for(key[0], c["role"] == "veto", identity)
+        gauge = gclause if gclause and c["law_reads"] in ("ACTS", "INERT") else None      # only where the gauge is read (executes on every CAND row and has a BASE comparison)
+        cl = _clauses_for(key[0], c["role"] == "veto", identity, gauge)
         base = c["base"] + rw.crashed(stages[key[0]], ba, key[1])
         cand = c["cand"] + rw.crashed(stages[key[0]], ca, key[1])
         c["pool_clauses"] = cl
         pools.append(st.Pool(key, base, cand, cl, value, rw.is_bad))
     trade = list(reg.get("trade") or [])
-    fam = st.rank_minp(pools, n_perm) if pools else {"p": 1.0, "T_true": 1.0, "p_true": {}, "argmin": None, "n_perm": n_perm, "n_clauses": 0}
+    fam = st.rank_minp(pools, n_perm, method=method) if pools else {"p": 1.0, "T_true": 1.0, "p_true": {}, "argmin": None, "n_perm": n_perm, "n_clauses": 0, "method": method}
     for (key, name), p in sorted(fam["p_true"].items()):
         c = cells[key]
         sided = next(sd for n, _, sd in c["pool_clauses"] if n == name)
         sign = next(sg for n, sg, _ in c["pool_clauses"] if n == name)
-        res.clauses.append({"stage": key[0], "cell": key[1], "clause": name, "p": p, "sided": sided, "d80": st.d80(c["base"], name, value, sign) if name != "T-loss-not-worse" else None,
-                            "ratio": _ratio(c["base"], c["cand"], name)})
+        res.clauses.append({"stage": key[0], "cell": key[1], "clause": name, "p": p, "sided": sided, "d80": st.d80(c["base"], name, value, sign) if name not in ("T-loss-not-worse", GAUGE_CLAUSE) else None,
+                            "ratio": _ratio(c["base"], c["cand"], name, value)})
     # ---- trade (3.4): the family minus the trade clauses reads p > 0.05 and every trade clause's CAND/BASE median is inside its band ---------------
     tradeset = {(t[0], t[1], t[2]) for t in trade}
     trade_ok = False
     if trade and fam["p"] <= P_FAMILY:
         minus = [st.Pool(p.key, p.rows[:p.nb], p.rows[p.nb:], [x for x in p.clauses if (p.key[0], p.key[1], x[0]) not in tradeset], value, rw.is_bad) for p in pools]
-        rest = st.rank_minp([p for p in minus if p.clauses], n_perm)
+        rest = st.rank_minp([p for p in minus if p.clauses], n_perm, method=method)
         inside = all((lambda r: r is not None and r <= t[3])(_ratio(cells[(t[0], t[1])]["base"], cells[(t[0], t[1])]["cand"], t[2])) for t in trade if (t[0], t[1]) in cells)
         trade_ok = rest["p"] > P_FAMILY and inside
         fam["p_minus_trade"] = rest["p"]
@@ -226,7 +261,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         if confirm and "p" in confirm:
             confirm_state = confirm["p"]
         elif confirm and "rows" in confirm and arg:
-            confirm_state = _confirm_rows(reg, confirm["rows"], arg[0], cells, identity, law, n_perm)
+            confirm_state = _confirm_rows(reg, confirm["rows"], arg[0], cells, identity, law, n_perm, method)
     fam["confirm"] = confirm_state
     fam["trade"] = "none" if not trade_ok else ",".join("%s/%s/%s" % (t[0], t[1], t[2]) for t in trade)
     fam["trade_ok"] = trade_ok
@@ -308,7 +343,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
                 unpredicted.append(f"{name} {key[0]}/{key[1]}")
             res.readouts.append({"name": name, "stage": key[0], "cell": key[1], "p2": p2, "predicted": want, "moved": direction, "verdict": verdict})
     # ---- identity: a moved gauge is NOT-IDENTICAL; law variant: ACTS count and the held-cell move ---------------------------------------------------
-    gauge_moved = [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if identity and law and c["law_p"] is not None and c["law_p"] <= og.P_ACTS / max(k, 1)]
+    gauge_moved = [] if reg.get("gauges_in_family") else [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if identity and law and c["law_p"] is not None and c["law_p"] <= og.P_ACTS / max(k, 1)]      # gauges_in_family: the gauge is a family clause, under the confirmation rule
     acts = [k_ for k_, c in cells.items() if c["law_reads"] == "ACTS" and c["role"] == "scored"]
     held_moved = False
     if law and not identity:
@@ -401,10 +436,10 @@ def _confirmed(state):
     return state <= P_FAMILY
 
 
-def _confirm_rows(reg, conf_rows, key, cells, identity, law, n_perm):
+def _confirm_rows(reg, conf_rows, key, cells, identity, law, n_perm, method="mc"):
     """The argmin pool alone, re-scored on a fresh run (12 + 12, seeds 43 and 8) with the same statistic; -> its p."""
     rows = [r for r in conf_rows.get(key[0], []) if r["cell"] == key[1]]
     ba, ca = reg["base_arm"], reg["cand_arm"]
     base, cand = rw.live(rows, ba), rw.live(rows, ca)
-    p = st.Pool(key, base + rw.crashed(rows, ba), cand + rw.crashed(rows, ca), cells[key]["pool_clauses"], rw.clause_value, rw.is_bad)
-    return st.rank_minp([p], n_perm)["p"]
+    p = st.Pool(key, base + rw.crashed(rows, ba), cand + rw.crashed(rows, ca), cells[key]["pool_clauses"], _value_fn(reg), rw.is_bad)
+    return st.rank_minp([p], n_perm, method=method)["p"]

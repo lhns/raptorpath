@@ -45,11 +45,18 @@ class Pool:
         return sel
 
 
-def rank_minp(pools, n_perm=N_PERM, seed=RNG_SEED):
+def rank_minp(pools, n_perm=N_PERM, seed=RNG_SEED, method="mc"):
     """The stratified rank-sum min-p over every clause of every pool (place41b_score.statistic_rank's algorithm, one joint RNG stream in pool order). A one-sided clause's p is the share of the N + 1
     labellings with a rank sum >= the labelling's own (ties extreme); a two-sided clause's is min(1, 2 min(share >=, share <=)). The labelling's score is the min over its clauses; the family p is the share
-    of labellings whose min-p <= the true one. -> dict(p, T_true, p_true {(pool key, clause): p}, argmin, n_perm, n_clauses)"""
+    of labellings whose min-p <= the true one. method="exact" enumerates every within-seed labelling instead of drawing (place41b_score.exact_minp: the same scores, the exact null, family p =
+    1 - prod(1 - F_pool(T_true)); n_perm and seed are ignored, the result's n_perm is the labelling count and a pool over place41b_score.EXACT_MAX labellings raises ValueError).
+    -> dict(p, T_true, p_true {(pool key, clause): p}, argmin, n_perm, n_clauses, method)"""
     import bisect
+    if method == "exact":
+        r = pb.exact_minp([{"key": p.key, "groups": p.groups, "k": p.k, "true": p.true, "clauses": [(n, sd) for n, _, sd in p.clauses], "scores": p.scores} for p in pools])
+        return {"p": r["p"], "T_true": r["T_true"], "p_true": r["p_true"], "argmin": r["argmin"], "n_perm": r["n_perm"], "n_clauses": r["n_clauses"], "method": "exact"}
+    if method != "mc":
+        raise ValueError(f"unknown null method {method!r} (mc | exact)")
     keys = [(p.key, n) for p in pools for n, _, _ in p.clauses]
     sided = {(p.key, n): sd for p in pools for n, _, sd in p.clauses}
     S = {k: [] for k in keys}
@@ -77,7 +84,7 @@ def rank_minp(pools, n_perm=N_PERM, seed=RNG_SEED):
         if keys and min(pk[k][S[k][i]] for k in keys) <= T_true + EPS:
             hits += 1
     arg = min(keys, key=lambda k: p_true[k]) if keys else None
-    return {"p": hits / N1, "T_true": T_true, "p_true": p_true, "argmin": arg, "n_perm": n_perm, "n_clauses": len(keys)}
+    return {"p": hits / N1, "T_true": T_true, "p_true": p_true, "argmin": arg, "n_perm": n_perm, "n_clauses": len(keys), "method": "mc"}
 
 
 def exact_rank_sum_p(ref, test, worse=1, two_sided=False):

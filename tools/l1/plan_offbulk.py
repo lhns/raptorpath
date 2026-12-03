@@ -330,6 +330,19 @@ def parse_registration(text):
             ro.update(m.get("readouts") or {})
         reg["readouts"] = dict(ro, **reg["readouts"])
     reg["base_arm"], reg["cand_arm"] = "B", cand_arm(reg)
+    reg["null"] = (b["null"].partition(":")[2].strip().lower() if "null" in b else "mc") or "mc"      # the family's permutation null: exact enumeration or Monte Carlo (the default of every older registration)
+    if reg["null"] not in ("exact", "mc"):
+        raise ValueError(f"null must be exact or mc, got {reg['null']!r}")
+    reg["order_seed"] = None      # `order: randomised <seed>`: the arm order and binary slot of each (stage, group, cell) block drawn from the seed (order_table); absent = the cyclic table
+    if "order" in b:
+        om = re.match(r"^\s*randomised\s+(\d+)\s*$", b["order"].partition(":")[2])
+        if not om:
+            raise ValueError(f"order must be `randomised <seed>`, got {b['order']!r}")
+        reg["order_seed"] = int(om.group(1))
+    gi = (b["gauges_in_family"].partition(":")[2].strip().lower() if "gauges_in_family" in b else "no")
+    if gi not in ("yes", "no"):
+        raise ValueError(f"gauges_in_family must be yes or no, got {gi!r}")
+    reg["gauges_in_family"] = gi == "yes"
     return reg
 
 

@@ -99,7 +99,7 @@ CPU8 = {(c, x): 1.08 for c in ("c1s-400", "c1d-400", "c2-100", "c8-100") for x i
 
 def run(rows):
     buf = []
-    res = g.score_v3(rows, "B", "S", g.GUARD_DESIGN, out=buf.append, n_perm=NP)
+    res = g.score_v3(rows, "B", "S", g.GUARD_DESIGN, out=buf.append, n_perm=NP, method="mc")      # the synthetic logic tests stay Monte Carlo (fast); section D reads the exact null
     return res, "\n".join(buf)
 
 
@@ -188,14 +188,20 @@ check("the draft's wire overhead dry run on G1's c2 rows reproduces: B median 1.
       len(b) == 12 and len(s) == 12 and 1.0375 <= g.med(b) <= 1.0395 and 1.034 <= b[0] and b[-1] <= 1.075 and 1.0345 <= g.med(s) <= 1.0365, (g.med(b), b[0], b[-1], g.med(s)))
 buf = []
 v3 = g.score_v3(g1, "BASE", "CAND", g.GUARD_DESIGN, out=buf.append)
-print("     (69a G1 under v3, post hoc: %s p = %.4f, minus the CPU clauses p = %s, CPU ratios %s)" % (v3["label"], v3["p"], v3.get("p_minus_trade"),
+buf1 = list(buf)
+print("     (69a G1 under v3, post hoc: %s p = %.3e, minus the CPU clauses p = %s, CPU ratios %s)" % (v3["label"], v3["p"], v3.get("p_minus_trade"),
       {"%s %s" % k: round(x, 3) for k, x in v3["trade_ratios"].items()}))
 check("69a G1 under v3 (post hoc, the draft's prediction for stage G): TRADE -- the CPU clauses carry the family, every CPU ratio inside 1.12",
       v3["label"] == "TRADE" and all(x <= 1.12 for x in v3["trade_ratios"].values()), (v3["label"], v3["p"], v3.get("p_minus_trade"), v3.get("argmin_minus_trade")))
+rel = lambda a, b: a is not None and abs(a - b) <= 1e-4 * b  # noqa: E731
+check("v3 reads the EXACT null (4 x 853 776 labellings): G1 family p = 1.9911e-5 (Monte Carlo at 10 000 read 6.0e-4), minus the CPU clauses 0.95885 (argmin c1d lag_E_srv), every clause p >= 1/853 776",
+      v3["method"] == "exact" and rel(v3["p"], 1.99114e-5) and rel(v3["p_minus_trade"], 0.958850) and v3["argmin"] == ("c1s-400", "cpu_cli/GB") and v3["argmin_minus_trade"] == ("c1d-400", "lag_E_srv")
+      and "EXACT null over all 3415104" in "\n".join(buf1) and min(v3["p_true"].values()) >= 1 / 853776 - 1e-12, (v3["p"], v3["p_minus_trade"]))
 buf = []
 v3c = g.score_v3(g3, "BASE", "CAND", g.GUARD_DESIGN, out=buf.append)
-print("     (69c1 G3 under v3, post hoc: %s p = %.4f, argmin %s)" % (v3c["label"], v3c["p"], v3c["argmin"]))
-check("69c1 G3 (bbr_rs alone) under v3 still FAILS, c8 in-order delay and c8 goodput both at the floor p = 0.0001 (bbr-scoring-audit.md 0.5: it fails at every margin)",
-      v3c["label"] == "FAIL" and v3c["p_true"][("c8-100", "inorder_delay_mean")] <= 2e-4 and v3c["p_true"][("c8-100", "goodput")] <= 2e-4, (v3c["label"], v3c["argmin"]))
+print("     (69c1 G3 under v3, post hoc: %s p = %.3e, argmin %s)" % (v3c["label"], v3c["p"], v3c["argmin"]))
+check("69c1 G3 (bbr_rs alone) under v3 still FAILS, c8 in-order delay and c8 goodput both at the exact floor p = 1/853 776 (bbr-scoring-audit.md 0.5: it fails at every margin); family p = 1.7569e-5, minus the CPU clauses 1.1713e-5",
+      v3c["label"] == "FAIL" and abs(v3c["p_true"][("c8-100", "inorder_delay_mean")] - 1 / 853776) < 1e-12 and abs(v3c["p_true"][("c8-100", "goodput")] - 1 / 853776) < 1e-12
+      and rel(v3c["p"], 1.75689e-5) and rel(v3c["p_minus_trade"], 1.17126e-5), (v3c["label"], v3c["argmin"], v3c["p"], v3c["p_minus_trade"]))
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
