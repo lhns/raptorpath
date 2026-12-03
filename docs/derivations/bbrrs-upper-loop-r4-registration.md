@@ -158,7 +158,9 @@ mode, rc 0). Items 1, 3 and 5 are read from the run's own test output and the di
 3. **Collapse.** COLLAPSE (c1 stale stamps): ub_rep and ub_mirror hold PASS with R2b 0;
    ub_noa collapses (share(W<BDP) 1.0, hold fail, R2b 0.2571). STALEC2, planted and not:
    share 0 for all three, b̂/link 1.066 (ub_rep), 1.067 (ub_mirror), 1.074 (ub_noa), all
-   ≤ 1.1. The `transport::` suites: 61 passed, 2 failed, the two `rcvbuf` socket tests
+   ≤ 1.1. For ub_rep and ub_mirror the stale-stamp counter (`witness=`) reads 0, and the
+   registered witnesses hold: 28 burst drops, 40 stale events, bind[3,5] 0 → 1 when
+   planted. The `transport::` suites: 61 passed, 2 failed, the two `rcvbuf` socket tests
    (environment, as registered).
 4. From the score file. All three fail in all 10 rows where W_or's k = 1.0, and beyond:
    ub_rep 20 rows (worst 5 4 20 off, last-epoch W/W_or 1.500 vs bound 1.379), ub_mirror 33,
@@ -172,15 +174,22 @@ mode, rc 0). Items 1, 3 and 5 are read from the run's own test output and the di
    loss off).
 
 **Predictions (§6).**
+- *§1, A is redundant in `cc_sim` (derived law W = b̂·R̂, run as ub_noa):* **refuted.**
+  ub_noa reaches oracle parity in 9/46 rows, collapses at c1 and fails all 10 j = 0 rows.
 - *No candidate passes all six items:* **held.**
 - *Item 6:* **partly.** It fails for all three at loss on in the 100 Mbit/s j = 0 rows, as
   predicted. The deficit is 1.9–2.5 % (ub_rep, ub_mirror), not 0.2–1 %. Loss off, ub_rep
-  and ub_mirror are within 0.05 % of default but fail the 1 Gbit/s row (called pass:
-  failed). ub_noa fails ≥ 1 loss-off row: held (it fails all five).
+  and ub_mirror read −0.0002 % to +0.23 % against default's goodput. The prediction is
+  scored on its call, "≥ default … called pass": the 1 Gbit/s row is below default, so
+  the call failed. (Read as "|difference| ≤ 0.05 %", it would also fail, at +0.093 %,
+  +0.164 % and +0.231 %.) ub_noa fails ≥ 1 loss-off row: held (it fails all five).
 - *Item 4:* **partly.** ub_rep and ub_mirror fail in rows with k = 1.0 (all 10), and ub_noa
-  fails in the same rows: held. b̂ reads 1.9–15 % above L (`bl` 1.019–1.150), not 2–7 %.
-  ã is 0.008–0.025 at j = 0 and 100 Mbit/s (predicted 0.02–0.03) and 0.107–0.379 in the
-  round-3 rows (predicted 0.15–0.35).
+  fails in the same rows: held. `bl` reads 1.019–1.150, against the predicted 1.02–1.07.
+  `bl` divides the wire-byte b̂ by the payload rate (f = 0.977), so an honest b̂ reads
+  1.0235. On the wire, b̂ is −0.4 % to +12.4 % above L, and at j = 0 b̂/L_wire is
+  0.998–1.003 (ub_rep) and 0.996–1.003 (ub_mirror). ã is 0.008–0.025 at j = 0 and
+  100 Mbit/s for both (predicted 0.02–0.03). In the round-3 rows it is 0.107–0.379
+  (ub_rep) and 0.097–0.373 (ub_mirror), against the predicted 0.15–0.35.
 - *Items 1, 2, 3, 5:* **partly.** ub_rep and ub_mirror pass 1, 3 and 5: held. ub_mirror fails 2:
   held (ub_rep fails it too, which was not predicted). ub_noa passes 5 and passes 1 with
   loss off: held. ub_noa passes 3: **failed** (it collapses at c1). The loss-on red tests
@@ -217,11 +226,51 @@ slowed by host contention from other containers. The vCPU does not expose `pclmu
 ring ran software AES-GCM (vpaes, `gcm_mul64_nohw`), which was about 75 % of the sampled
 stacks.
 
+Committed with this section:
+- `bbrrs-upper-loop-r4-readouts.txt`: the FLOOR, EPOCH, COLLAPSE and STALEC2 lines and the
+  suite result, verbatim from the run's log (items 1 and 3).
+- `bbrrs-upper-loop-r4-co.log.gz`: the scored log.
+- The log's sha256:
+  `5483199b8d24cd4cb0fd35f4977cabefd715a9106c06cf266d46705025a086f7`.
+
 ## 8. What this says (post hoc, not registered)
 
-Dropping A (ub_noa) removes the slack the loop needs: it collapses at c1 and on every
-clean path. With A kept, ub_rep and ub_mirror fill everywhere and keep owd near the
-oracle's. However, their windows sit above the derived bound (2a) wherever the round-3
-rows have jitter or k = 1.0. `bl` reaching 1.15 makes b̂ over-read the likeliest
-contributor, as §2 anticipated ("read in the gauges if (2) fails"). The loss-on j = 0
-deficit against default (about 2 %) is larger than §6 derived from lost in-flight bytes.
+**Laws.**
+- ub_rep and ub_mirror reach oracle parity in 42/46 and 41/46 rows. Their misses are the
+  loss-on j = 0 rows (and, for ub_mirror, 5 4 20 off), so they do not fill everywhere.
+- With jitter, their owd is 1.05–1.79 × the oracle's (ub_rep, median 1.30).
+- ub_rep fails the bound in all 10 rows where k = 1.0 and in 10 of the 32 where k = 1.1.
+- ub_noa's b̂ itself collapses: `bl` is 0.02–0.93 in 9 of the 10 j = 0 rows (5 0 20 off
+  reads 1.010). The likely reason is that W = b̂·R̂ has no restoring force: a low W
+  delivers less, which lowers b̂, which lowers W.
+- ub_rep's clean-path margin, ã = 0.8–2.8 % (about 10 % at d 5 ms, 20 Mbit/s), has no
+  derivation.
+
+**Loss and item 6.**
+- The loss-on deficit is consistent with GE loss applied before the bottleneck
+  (`cc_sim.rs` 509–522 drops at the sender's output, stationary bad share
+  0.013/0.513 = 2.53 %). That is not the in-flight accounting §6 assumed.
+- The oracle itself fails item 6 at W_or in 4 of the 5 loss-on j = 0 rows. In 5 0 20 on,
+  only k = 2.0 reaches default's goodput, so items 4 and 6 cannot both be met by a
+  constant window there.
+- Item 2's one failure (5 4 20 on) is against a default that idles in that row (min fill
+  0.72).
+
+**Positive result.** On fresh seeds, default drops below 0.98 fill in 10 rows (0.25–0.83).
+ub_rep holds ≥ 0.9918 in all 20 round-3 rows.
+
+**The window bound is a degenerate measurement** (MEASUREMENT DISCIPLINE 18; a ledger
+verdict is owed).
+- W/(W_or(1 + ã)) equals (b̂/L_payload)(R̂/R_ref)/k to within −2.6 % to +0.9 % on the
+  score file's rounded row medians, so the bound is blind to A.
+- W_or's k = 1.0 is 2.3 % below the wire BDP (f = 0.977). The k = 1.0 rows under-fill: the
+  oracle delivers 0.7–1.9 % less there than at k = 1.1.
+- Every ub_rep miss lies inside one 10 % grid step (excess 1.008–1.088).
+- With b̂ = L_wire, ub_rep still exceeds the bound in 9 rows, by ≤ 3.1 %.
+- ub_mirror's failure is real: R̂ reaches 1.13 R_ref, and it exceeds the bound in 13 rows
+  with an honest b̂.
+
+**Decision: parked, no round 5.** The family reopens only if all of these hold:
+- in-vivo c2 loss material, or a promotion, needs it;
+- the paper derives the loss headroom and the closed-loop margin;
+- the acceptance is shown to be satisfiable by the oracle and carries a stopping rule.
