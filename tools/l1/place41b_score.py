@@ -494,10 +494,12 @@ def unread_rows(rows, clause_set, cells=None):
     return out
 
 
-def score_v3(rows, ref_arm, test_arm, out=print, n_perm=N_PERM, seed=RNG_SEED, design=None, clause_set="v3"):
+def score_v3(rows, ref_arm, test_arm, design, out=print, n_perm=N_PERM, seed=RNG_SEED, clause_set="v3"):
     """Stage G under clause set v3 (status 41e): rank-minp over the scored clauses (one-sided, test worse), the trade rule on the CPU clauses, the reported
     clauses beside, and v2's rank-minp of the same rows for continuity (decides nothing). -> dict(label PASS | TRADE | FAIL | NO VERDICT, p, argmin, n_clauses,
     p_minus_trade, argmin_minus_trade, trade_ratios {(cell, clause): test/ref median}, outside_band [..], reported {(cell, clause): {ratio, p}}, p_v2, unread)."""
+    if not design or set(design) != {c for c, _ in CELLS_GUARD}:
+        raise ValueError(f"score_v3's design is mandatory and must name every guard cell {[c for c, _ in CELLS_GUARD]}, got {design!r}")
     cs = clause_set_of(clause_set)
     cells = CELLS_GUARD
     res = statistic_rank(rows, ref_arm, test_arm, n_perm=n_perm, seed=seed, cells=cells, design=design, clause_set=clause_set)

@@ -99,7 +99,7 @@ CPU8 = {(c, x): 1.08 for c in ("c1s-400", "c1d-400", "c2-100", "c8-100") for x i
 
 def run(rows):
     buf = []
-    res = g.score_v3(rows, "B", "S", out=buf.append, n_perm=NP)
+    res = g.score_v3(rows, "B", "S", g.GUARD_DESIGN, out=buf.append, n_perm=NP)
     return res, "\n".join(buf)
 
 
@@ -145,6 +145,16 @@ res, txt = run(dnf)
 check("a DNF candidate row is the worst rank on every clause of its cell (listed); one DNF in 12 does not decide the family by itself: A1 (no DNF, absolute) is the stack scorer's clause",
       res["bad_rows"] == [("c8-100", "S", "7", 2, "DNF")] and "c8-100 S s7 r2 DNF" in txt and res["p_true"][("c8-100", "goodput")] < run(synth(f=CPU8))[0]["p_true"][("c8-100", "goodput")],
       (res["bad_rows"], res["p_true"][("c8-100", "goodput")]))
+miss = [r for r in synth() if not (r["cell"] == "c1d-400" and r["arm"] == "S" and r["seed"] == "42" and r["rep"] == 3)]
+res, txt = run(miss)
+check("a slot with no live row (voided and not replaced: the row is gone from the pool) is an incomplete design: NO VERDICT, never PASS",
+      res["label"] == "NO VERDICT" and "INCOMPLETE DESIGN" in txt and "c1d-400 S 11/12" in txt, (res["label"], txt[-500:]))
+try:
+    g.score_v3(synth(), "B", "S", None, out=lambda s: None, n_perm=50)
+    nodesign = False
+except ValueError:
+    nodesign = True
+check("score_v3 refuses a missing design (the 41d guard's rule: never a silent PASS on a short pool)", nodesign)
 try:
     g.report_guard(synth(), print, g.GUARD_DESIGN, clause_set="v3")
     refused = False
@@ -170,16 +180,20 @@ check("v2 reproduces 69a G1's registered label: p = 0.0009, 22 clauses (reg-hand
 check("v2 reproduces 69c1 G3's registered label: p = 0.0017, argmin c8 (reg-bbrrs-alone.md 14)", near(r3["p"], 0.0017, 5e-5) and r3["argmin"][0] == "c8-100", (r3["p"], r3["argmin"]))
 wo = lambda rows, arm: sorted(x for x in (g.value(r, "c2-100", "wire_overhead") for r in g.live(rows, "c2-100", arm)) if x is not None)  # noqa: E731
 b, s = wo(g1, "BASE"), wo(g1, "CAND")
+import offbulk_rows  # noqa: E402
+pairs = [(g.value(r, r["cell"], "wire_overhead"), offbulk_rows.wire_overhead(r)) for r in g1 if r["cell"] in ("c2-100", "c8-100") and r["status"] == "LIVE"]
+check("one wire overhead: place41b's reading equals offbulk_rows.wire_overhead (the off-Bulk P clause) on every live c2 and c8 row of G1, both legs at c8",
+      len(pairs) == 48 and all(a is not None and a == b for a, b in pairs), [p for p in pairs if p[0] != p[1]][:3])
 check("the draft's wire overhead dry run on G1's c2 rows reproduces: B median 1.038-1.039 with rows 1.035-1.074, the stack (G) 1.035-1.036; 12 rows each",
       len(b) == 12 and len(s) == 12 and 1.0375 <= g.med(b) <= 1.0395 and 1.034 <= b[0] and b[-1] <= 1.075 and 1.0345 <= g.med(s) <= 1.0365, (g.med(b), b[0], b[-1], g.med(s)))
 buf = []
-v3 = g.score_v3(g1, "BASE", "CAND", out=buf.append)
+v3 = g.score_v3(g1, "BASE", "CAND", g.GUARD_DESIGN, out=buf.append)
 print("     (69a G1 under v3, post hoc: %s p = %.4f, minus the CPU clauses p = %s, CPU ratios %s)" % (v3["label"], v3["p"], v3.get("p_minus_trade"),
       {"%s %s" % k: round(x, 3) for k, x in v3["trade_ratios"].items()}))
 check("69a G1 under v3 (post hoc, the draft's prediction for stage G): TRADE -- the CPU clauses carry the family, every CPU ratio inside 1.12",
       v3["label"] == "TRADE" and all(x <= 1.12 for x in v3["trade_ratios"].values()), (v3["label"], v3["p"], v3.get("p_minus_trade"), v3.get("argmin_minus_trade")))
 buf = []
-v3c = g.score_v3(g3, "BASE", "CAND", out=buf.append)
+v3c = g.score_v3(g3, "BASE", "CAND", g.GUARD_DESIGN, out=buf.append)
 print("     (69c1 G3 under v3, post hoc: %s p = %.4f, argmin %s)" % (v3c["label"], v3c["p"], v3c["argmin"]))
 check("69c1 G3 (bbr_rs alone) under v3 still FAILS, c8 in-order delay and c8 goodput both at the floor p = 0.0001 (bbr-scoring-audit.md 0.5: it fails at every margin)",
       v3c["label"] == "FAIL" and v3c["p_true"][("c8-100", "inorder_delay_mean")] <= 2e-4 and v3c["p_true"][("c8-100", "goodput")] <= 2e-4, (v3c["label"], v3c["argmin"]))

@@ -898,7 +898,8 @@ The rehearsal's values are not read. The plan-53 harness gets a stub-run test be
 
 **Change (rank-minp, 10 000 relabellings, RNG seed 4141, one-sided and PASS iff p > 0.05 are unchanged; v2's row sizes and VOID-SHORT rule are kept):**
 1. **c2: wire overhead replaces goodput.** Wire overhead = the harness's `[TRUTH]` egress datagrams summed over the cell's legs, divided by the sender's source datagrams (`src`). One-sided, higher is worse. It is a free axis at the link ceiling: the form's choice at P (`guard-offbulk.md` §3.2), not a coordinator decision. c2 goodput is reported.
-   - Dry run on G1's c2 rows: B median 1.038–1.039 (rows 1.035–1.074), the stack 1.035–1.036. A LIVE row without the reading is NO VERDICT, never a neutral rank fill.
+   - Dry run on G1's c2 rows: B median 1.038–1.039 (rows 1.035–1.074), the stack 1.035–1.036. It is the same reading as the off-Bulk P clause (`offbulk_rows.wire_overhead`, pinned equal on G1's rows).
+   - A LIVE completed row without a value on any scored clause (wire overhead included) is NO VERDICT, never a neutral rank fill. So is a slot with no live row: `score_v3` takes the 41d design (12 + 12 per cell) as a mandatory argument.
 2. **The CPU clauses are trade clauses at stage G** (form §3.4 extended to G). Every scored `cpu_cli/GB` and `cpu_srv/GB` has the band **CAND/BASE median ≤ 1.12** per cell. The band comes from S06's registered server CPU flag (+12 %, `vm-batch-1-registration.md`, VM batch 1).
    - **TRADE** iff the family reads p ≤ 0.05, the family minus the CPU clauses reads p > 0.05, and every CPU ratio is inside the band. A TRADE goes to the owner and never merges without the owner's word.
    - A CPU ratio outside the band is FAIL. So is a failing non-CPU clause.
