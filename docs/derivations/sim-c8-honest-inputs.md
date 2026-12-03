@@ -887,27 +887,58 @@ This is a scenario-timed engine event, not noise. The rows are deterministic per
 - Round 1's F W 320 s107, the row that voided round 1's deciding cell, is the same event: onset 24.2 s, C to W/2.
 - So the event voided a deciding cell in both rounds.
 
-**Diagnosis (added after the coordinator's review; host-side, from the kept full rows and a traced re-run).** The halving is the **lost-path class**: one leg is declared dead, and the pooled store cap loses that leg's pool.
+**Diagnosis (added after the coordinator's review, corrected after the third review; host-side, from the kept full rows and a traced re-run).** The halving is the **lost-path class**: one leg is declared dead, and the pooled store cap loses that leg's pool.
 
-- **The cap.** The static store is the pooled cap with `RWM_STORE_PATH_POOL` = W/2 per live path (`rows.sh`). It reads n_live from `live_paths()`, i.e. the paths with `active` set (`net/sender_phases.rs`). With two live paths C = W; with one, C = W/2. `np_act` in `[DIAG]` is a saturation-filtered count, not this one.
-- **Reproduction.** FW W 256 s209 and s221 were re-run on `b2193de6` plus a diagnosis-only tracing subscriber in the sim child (local branch `diag-halving`, not pushed), with the original ports and env. Both rows' client `[DIAG]` lines are byte-identical to the scored rows. With the engine's warnings visible, both rows show "path timed out — marking inactive path_id=0" twice: at 48.1 s (the server's report tick, phase .113) and at 52.1 s (the client's, phase .134).
-- **The chain, FW W 256 s209** (wire trace, leg 0 = the 100 Mbit/s fast leg; s221 is the same within 0.1 s):
-  1. **40.2 s.** Leg 0's transport congestion window (`qcwnd`, quinn's controller) falls to its minimum (5 701 B). This happens at every 10 s mark (10.2, 20.2, 30.2, 40.2 s): the controller's ProbeRtt, entered when its 10 s min-RTT filter expires (`transport/bbr_rs.rs`). It normally lasts about 0.3 s.
-  2. **40.27 s.** With only a few datagrams in flight on leg 0, one Gilbert-Elliott loss run takes all of them (last delivery 40.444 s). With no ACKs, the transport sends PTO probes at doubling intervals: 16, 47, 94, 188, 376, 752, 1 503, 3 006, 6 012 ms. The loss chain advances per datagram, so a run of a few datagrams lasts more than 12 s of virtual time, and every probe is lost. This is the full-store study's lost-path mechanism: a sim loss chain holding a probing sender in one loss run.
-  3. **48.1 s.** The server has received nothing on path 0 for more than `DEAD_PATH_TIMEOUT` (6 s, checked on the 2 s report tick) and marks it inactive. It then stops sending PathReports on it (reports go "one per LIVE path", `net/tasks/report.rs`).
-  4. **52.1 s.** The client's last report on path 0 is now more than 6 s old, so the client marks path 0 inactive: n_live = 1 and C = 128.
-  5. **Afterwards.** A probe at 64.5 s is lost too. The path-0 connection ends at 70.45 s (quinn idle timeout, `TimedOut`), 30 s after the last delivery.
+**The cap.**
+- The static store is the pooled cap with `RWM_STORE_PATH_POOL` = W/2 per live path (`rows.sh`). It reads n_live from `live_paths()`, i.e. paths with `active` set (`net/sender_phases.rs`).
+- With two live paths C = W; with one, C = W/2.
+- `np_act` in `[DIAG]` is a saturation-filtered count, not this one.
 
-  So the onset sits 12.0 s after a 10 s ProbeRtt mark: 10k + 0.2 s + 6 s + about 6 s, landing on the 2 s report grid. That is the 10k + 2.2 s clustering.
-- **Across the 40 halving rows** (`lostpath3.py` on the kept full logs, `lostpath3.out`):
-  - **11 rows** follow this chain exactly: leg 0's window at its minimum at 10k + 0.2 s, onset 11.8–12.0 s later, leg-0 in-flight frozen from the onset. Among them are both FW W 256 rows and FW W 304 s207.
-  - **2 rows** are close variants: M W 320 s206 (13.4 s) and M W 224 s202 (on leg 1, 11.5 s).
-  - **4 rows** show a shorter leg-1 variant (1.0–7.7 s).
-  - **23 rows** have no window collapse before the onset, so this readout does not explain them. They include all 11 MWT30/MWT60 rows, 3 FW rows (W 192 s209, W 224 s203, W 272 s212), and 11 of the 14 rows in which C returns to W.
-- **Not known.**
-  - Why ProbeRtt on the fast leg is fatal more often in some arms (FW and FWX against MW): a leg holding fewer datagrams when ProbeRtt starts is the obvious candidate, but it is not shown.
-  - What the 23 unmatched rows are.
-- **Status.** This is an engine and sim-scenario mechanism (ProbeRtt × per-datagram GE loss × PTO backoff × the 6 s dead-path timer), not an artefact of the scorer. Under §5.3 the void stands as registered.
+**Engine facts, verified in code at `b2193de6`.**
+- `DEAD_PATH_TIMEOUT` = 6 s (`net/mod.rs:500`), checked on the 2 s report tick (`net/tasks/report.rs`, `report_tick_tx`).
+- PathReports and pings go only on live paths ("one per LIVE path").
+- A path is reactivated only by an arrival on it (`touch_path_at`, `scheduler/mod.rs`). So a path dead at both ends stays dead: neither end sends on it the traffic that would revive it at the other.
+
+**The transport controller.**
+- The rows ran quinn's **stock BBR**, main's default: no `RWM_QUIC_CC` and no `[QCC]` line.
+- `qcwnd` in `[DIAG]` is that controller's window. Its ProbeRtt is entered when the 10 s min-RTT timer expires: `quinn-proto-0.11.14/src/congestion/bbr/mod.rs:212–216`, `is_min_rtt_expired`.
+- (`transport/bbr_rs.rs` is a different controller with no such timer. An earlier version of this section attributed the timer to it, wrongly.)
+- In ProbeRtt the window reads exactly 4 × MTU, and the MTU varies by row (5 400–7 602 B: 5 701, 6 651, 7 602 …). That 4 × MTU is **observed, not explained** from quinn's source here.
+
+**Reproduction (traced on 2 rows).**
+- FW W 256 s209 and s221 were re-run on `b2193de6` plus a diagnosis-only tracing subscriber in the sim child (`diag-tracing.patch`, committed here; the local branch is deleted), with the original ports and env.
+- Both rows' client `[DIAG]` lines are byte-identical to the scored rows.
+- With the engine's warnings visible, both rows log "path timed out — marking inactive path_id=0" twice: at 48.1 s (the server's report tick, phase .113) and at 52.1 s (the client's, phase .134).
+- `trace-excerpt.txt` holds both rows' warning and error lines and their leg-0 wire trace from 40.15 s.
+
+**The chain, FW W 256 s209** (leg 0 = the 100 Mbit/s fast leg; s221 is the same within 0.1 s):
+1. **40.2 s.** Leg 0's BBR enters ProbeRtt, as it does at every 10 s mark (10.2, 20.2, 30.2, 40.2 s), and its window drops to the 4 × MTU floor (5 701 B). It normally leaves within about 0.3 s.
+2. **40.27–40.44 s.** With only a few datagrams in flight on leg 0, one Gilbert-Elliott loss run takes all of them; the last delivery is at 40.444 s. With no ACKs, the transport sends PTO probes at doubling intervals (16, 47, 94, 188, 376, 752, 1 503, 3 006, 6 012 ms). The loss chain advances per datagram, so a run of a few datagrams lasts more than 12 s of virtual time and every probe is lost. This is the full-store study's lost-path mechanism: a sim loss chain holding a probing sender in one loss run.
+3. **48.1 s.** The server has received nothing on path 0 for more than 6 s and marks it inactive. It then stops sending PathReports on it.
+4. **52.1 s.** The client's last report on path 0 is now more than 6 s old, so it marks path 0 inactive: n_live = 1 and C = 128.
+5. **Afterwards.** A probe at 64.5 s is lost too. The path-0 connection ends at 70.45 s (quinn idle timeout, `TimedOut`), 30 s after the last delivery.
+
+So the onset sits 12.0 s after a 10 s ProbeRtt mark: 10k + 0.2 s + about 6 s + about 6 s, landing on the 2 s report grid. That is the 10k + 2.2 s clustering.
+
+**Across all halving rows** (`lostpath3.py` on the kept full logs, `lostpath3.out` and `lostpath3-r1.out`). The floor state is qcwnd < 9 000 B; each row's own floor is printed. An earlier version used a fixed ≤ 6 000 B threshold, which missed rows whose floor is higher. Of round 2's 40 rows:
+
+| what the row shows before its onset | rows |
+|---|---|
+| **Exact chain:** leg 0 enters the floor at a 10k + 0.2 s ProbeRtt mark, onset 11.8–12.0 s later, leg-0 in-flight frozen from the onset (both FW W 256 rows among them) | **27** |
+| Leg 0 at a 10k + 0.2 s mark, onset 14.0 s later (one report tick later) | 5 |
+| Leg 0 entering the floor off the 10 s grid (2.7–13.4 s before the onset) | 3 |
+| Leg 1 entering its floor (5 400 B) 1.0–11.5 s before the onset; not on a 10 s mark, mechanism not shown | 5 |
+
+- Every halving row has a floor-state entry before its onset.
+- **Round 1:** FW W 288 s108 is the exact chain (7 602 B at 10.2 s, onset 22.2 s). The other two rows, F W 320 s107 (round 1's voided deciding cell) and F W 384 s108, are leg-1 entries 8.2 and 2.0 s before.
+- Not shown: why FW and FWX lose a leg more often than MW. A leg holding fewer datagrams when ProbeRtt starts is the obvious candidate.
+
+**The VM.**
+- `vmsweep.py` (the review's) reads the 39 stored c8-100 MAIN client logs on main. A leg's qcwnd is below 9 000 B on 10 of 558 ticks at t ≥ 5 s, in 5 rows, and there are no "marking inactive" lines.
+- Those logs may not carry the warning at all: the sim child has no subscriber, and the VM's log level is not checked here. So the VM shows the floor state, but neither shows nor excludes the lost path.
+- **VM sessions that use the pooled cap should carry the static-store witness.**
+
+**Status.** This is an engine and sim-scenario mechanism (quinn BBR ProbeRtt × per-datagram GE loss × PTO backoff × the 6 s dead-path timer on both ends), not an artefact of the scorer. Under §5.3 the void stands as registered.
 
 ### 6.7 Post hoc sensitivity: FW with the cell-void rule lifted (not a result)
 
@@ -968,7 +999,8 @@ This is a scenario-timed engine event, not noise. The rows are deterministic per
 
 **A deviation, with its witness.**
 - The binary's sha is `3e6e59ca…`, not §6's `567ae4cf…`. It is the same source ref (`b2193de6`), but it was built in the diagnosis container's target volume, so the build was not byte-reproducible there. I registered "the same sha", and that did not hold.
-- Behavioural identity is witnessed the way witness I does it: the identity row FW W 320 s101, re-run with this binary on §6's port and env (`id7.sh`), gives a `-c.log` byte-equal to §6's (`r7-identity.txt`).
+- **`reg7.out`'s witness I covers §6's identity rows**, run under the old binary `567ae4cf…`.
+- **The replacement binary is covered by a separate artefact.** The identity row FW W 320 s101, re-run with `3e6e59ca…` on §6's port and env (`id7.sh`), gives a `-c.log` (`r7-idFWW320-s101-c.log`, committed) byte-equal to §6's: both sha256 `b192155f…8c92` (`r7-identity.txt`).
 
 **The replacement cell.**
 - FW W 256, seeds 231–240: n = 10 for goodput and share, no witness-failing row, no stall, no NO_DATA.
@@ -1004,3 +1036,9 @@ This is a scenario-timed engine event, not noise. The rows are deterministic per
 So placement's law needs changing, and the form of its load term is one identified part of that. It is not the whole answer. The temperature arms were not a working positive control (§6.5), so "outside this experiment" is a bound, not a location.
 
 §6.7's post hoc reading matched this registered result, but it was not used to reach it.
+
+**Qualifiers.**
+- **Simulator only, c8 only.** No VM row was run; the scenario is c8's two-leg model (§5.4).
+- **No arm reached r ≥ 0.7, and the positive control failed** (§6.5: hotter T made W₉₅ worse). So "the rest" above is only the distance between W₉₅ and the 272.8 reference. No placement change is shown able to close it.
+
+**Reviewer's note (post hoc, labelled; Fable's third review; not a result).** MW is PARTIAL while FW LEAVES and FWX ≈ MW. That suggests the count fix cancels the honest window's gain unless the load-term form changes with it.

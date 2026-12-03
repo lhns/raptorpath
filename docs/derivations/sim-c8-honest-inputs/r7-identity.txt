@@ -1,2 +1,5 @@
-3e6e59ca3e1b167e2ecc2e4341eed2424194d8d7d5f62ea01e2cb09cb891480b
-idFW W320 s101 -c.log under this binary: byte-equal to §6's (out-f2)
+binary sha256 (replacement, §7): 3e6e59ca3e1b167e2ecc2e4341eed2424194d8d7d5f62ea01e2cb09cb891480b
+binary sha256 (§6, container f2): 567ae4cfe9c0cf05ae5baae49e85b32f05dd9a957fd056113f24c97a63c7bc4e
+idFW W320 s101 -c.log, §6 row (old binary):        b192155fbaf05bea758b2b98e912fc44859c74d7baf2a90057d09cb467318c92
+idFW W320 s101 -c.log, re-run (replacement binary): b192155fbaf05bea758b2b98e912fc44859c74d7baf2a90057d09cb467318c92  (committed: r7-idFWW320-s101-c.log)
+byte-equal: yes

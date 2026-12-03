@@ -1,5 +1,8 @@
 """Diagnosis readout (§6.6): for each static row whose store window leaves W, the leg whose quinn congestion window
-(`qcwnd`, client [DIAG]) last falls to its minimum before the onset, when, and when that leg's in-flight stops changing.
+(`qcwnd`, client [DIAG]) last falls to its floor before the onset, when, and when that leg's in-flight stops changing.
+The floor state is qcwnd < 9 000 B: quinn's stock BBR at its ProbeRtt window, which reads 5 400-7 602 B by row and by
+episode (normal values are >= 1e5 B). The entry printed is the last one into that state before the onset; the row's
+floor (its minimum on that leg, t >= 5 s) is printed for reference.
 Usage: python -I lostpath3.py <halving3.out> <full rows dir> [...] (full -all.log, not the slim extract: qcwnd is not kept)."""
 import glob
 import os
@@ -28,14 +31,20 @@ for l in open(sys.argv[1], encoding="utf-8"):
         if d and int(d.group(4)) > 100:
             tk.append((float(d.group(1)), {int(i): (int(fl), int(q)) for i, fl, q in LEG.findall(x)}))
     best = None
+    floor = {}
     for leg in (0, 1):
+        qs = [L[leg][1] for t, L in tk if t >= 5 and leg in L]
+        floor[leg] = min(qs) if qs and min(qs) < 9000 else None
+    for leg in (0, 1):
+        if floor[leg] is None:
+            continue
         # last tick before the onset at which this leg's qcwnd drops to <= 6000 from above
         prev, hit = None, None
         for t, L in tk:
             if t > on or leg not in L:
                 continue
             q = L[leg][1]
-            if q <= 6000 and (prev is None or prev > 6000):
+            if q < 9000 and (prev is None or prev >= 9000):
                 hit = t
             prev = q
         frozen = None
@@ -47,6 +56,6 @@ for l in open(sys.argv[1], encoding="utf-8"):
         if hit is not None and (best is None or hit > best[1]):
             best = (leg, hit, frozen)
     if best:
-        print(f"{a} W{w} s{s}: onset {on:.1f}s; leg {best[0]} qcwnd to min at {best[1]:.1f}s (onset - {on - best[1]:.1f}s); in-flight frozen from {best[2]}")
+        print(f"{a} W{w} s{s}: onset {on:.1f}s; leg {best[0]} qcwnd to its floor {floor[best[0]]} B at {best[1]:.1f}s (onset - {on - best[1]:.1f}s); in-flight frozen from {best[2]}")
     else:
-        print(f"{a} W{w} s{s}: onset {on:.1f}s; no leg's qcwnd at its minimum before the onset")
+        print(f"{a} W{w} s{s}: onset {on:.1f}s; no leg's qcwnd at a floor below 9000 B before the onset")
