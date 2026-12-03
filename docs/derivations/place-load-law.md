@@ -15,6 +15,7 @@ Base: github/main `2f6a2067`. Docs and host Python, plus six round-2 rows re-run
   - "The rest" at T 0.15 is G against the queue price: the fast leg must pay ≈ G − T·ref·ln((1−S)/S) ≈ 8 ms of queue charge before the slow leg reaches S ≈ 0.11.
   - The srtt input does read the fast leg's own queue (in I, in s and in ref = s₀). All three reads are negative feedback or soften the softmax; none holds the queue.
 - **The scored target, as a sentence** (§1.1): at a static store the score is the rate carried at fixed W − R. Its optimum equalises each used leg's **marginal loop cost** s_i + λ_i·ds_i/dλ_i (full loop, the no-reordering hold included). The shipped law equalises an average one-way cost instead, which is why it queues.
+  - **This is the optimum of the simulator's score, not of paper §5.7's stated objective** (completion time). Feeding the slow leg trades latency for store, which is δ's trade. And ds/dλ is not observable to the engine, so the sentence is a **target** a law is scored against, not a law (§9.2).
 - **A candidate law, not the sentence** (§1.2): the marginal-delay toll, a surrogate for that marginal cost on the shipped ½ŵ base.
 
   ```text
@@ -23,9 +24,9 @@ Base: github/main `2f6a2067`. Docs and host Python, plus six round-2 rows re-run
 
   - **λ̂q² is not derived for this plant.** It is M/M/1's stationary-mean externality; conditional on the found wait it would be linear in q with gain ρ/(1−ρ), and the plant is not M/M/1. The own queue is also counted 1.5× (q, plus ½q inside ½ŵ).
   - **The model identifies gain, not this form.** A linear 10·q reaches the same W₉₅ (277.2 against 277.3), as do q + 3q³ (277.3) and the toll on a full-loop base (277.6) (§4.1, `chk2`).
-  - **Its input is a loop late, and that, more than its gain, makes it oscillate** (§1.3, §8.3). Its slope is 1 + 2λ̂q, ≈ 20 at its setpoint. In the time-domain screen every law that prices ŵ oscillates, even at slope 1, while the count-driven excess term stays steady at 8× its gain.
+  - **Its gain times its input's lag makes it oscillate** (§1.3, §8.3). Its slope is 1 + 2λ̂q, ≈ 20 at its setpoint, on an input a loop late. In the screen a law read now on the true backlog is steady at any gain tried, and the same law read a loop late loses more the higher its gain; the count read 17 ms late loses too.
   - **It carries the mode-switch pattern.** P(slow) goes 0.019 → 0.99998 over 1.5 ms of queue, at a threshold set by an unsourced floor (§1.3).
-- **No law is certified at r ≥ 0.7** (W₉₅ ≤ 288.4), and the split axis looks exhausted (§3.3).
+- **No law is certified at r ≥ 0.7** (W₉₅ ≤ 288.4), and **state-blind share-raising is exhausted** (§3.3): raising the slow share regardless of the fast leg's state stops paying at ≈ 0.11. The deficit against each arm's own W 2048 sits 77 % or more on the slow leg at T 0.15 (`deficit.out`), so a split that feeds the slow leg only out of the fast leg's queue is untested, not ruled out.
   - `fluid3.py` fails its round-2 check.
   - `fluid4.py`'s share fit is in-sample (its plant is built from the same cells), and its W₉₅ is optimistic by +7.9 to +38.6 on all 13 arm-rounds.
   - With round 2's residuals only, the split bound is 277.0 + 15.0 = 292.0 (r ≈ 0.63). The remaining 11 symbols ≈ 1 ms of s₀ is at s₀'s log resolution and below the spread of R (32–46) and off₀ (12–24).
@@ -35,15 +36,17 @@ Base: github/main `2f6a2067`. Docs and host Python, plus six round-2 rows re-run
 - **Round 3 as specified is NOT READY** (§5).
 - **Where the rest sits** (§8.2, six round-2 rows re-run with the wire trace, identical to the scored rows):
   - The fast leg carries a 4.7–7.3 ms standing link queue (45–72 datagrams) that grows with its utilisation (93–100 % of the link).
-  - At a static store that queue is the store the pipes leave over. Hand-offs are store-clocked bursts (97 % fall in a 1 ms step with an ACK arrival), but smoothing them moves the queue rather than removing it.
+  - At a static store that queue is the store the pipes leave over. Hand-offs are store-clocked bursts (97 % fall in a 1 ms step with an ACK arrival). Whether the bursts hold the queue is **not shown either way**: the one run that smoothed them (pace 1.0 in the screen) also took the queue out of ŵ₀, so the law fed the slow leg less (§8.2).
   - One row (FWX W 304 s203) holds a 6 s leg-0 outage, the lost-path chain recovering inside the dead-path timer. It is set apart.
   - quinn's window does not bind (median 0.3–0.8 MB against a ≈ 0.2 MB BDP), so BBR's gain cycle is not a periodic cause.
   - Split oscillation cannot be resolved from the wire. R is not decomposed (≈ 16 of it is loss repair, by estimate).
 - **The time-domain screen** (§8.3: lag, 1 ms steps, calibrated to the trace, passing the T 0.15 check and failing the T 0.60 one in the direction that favours the toll) **reverses the static ranking.**
   - The toll oscillates bang-bang (10 ms share 0–0.66) and reads gp/ctl 0.870 / 0.906 / 0.914 at W 288 / 304 / 320, against FWX's 0.921 / 0.940 / 0.956. At the traced floors (14.5 / 44) it reads 0.907 / 0.920 / 0.942.
   - Linear 10·q is worse (≈ 0.77).
-  - What decides stability is the input's lag, not the gain. Every ŵ-driven law oscillates, even at slope 1. The count-driven excess term stays steady at 8× its gain, and in the model it gains (inside the model's known bias).
+  - What decides stability is **gain × lag**. On the true backlog the same law reads 0.98–1.00 read now and 0.67–0.80 read a loop late at k ≥ 2.5 (§8.3). The count-driven excess term is steady at ×4–×8 only because the model's count is read now; 17 ms late, ×4 falls to 0.773. Its gains sit inside the model's known biases (§8.3's caveats).
   - The toll is not a candidate for a simulator round in its present form.
+- **Post hoc, a source-collapse class** (`outage3.out`): 43 of 928 goodput-valid static rows carry a late ≥ 2 s collapse with the window at W. With it as a void, **every round-2 decision line D1–D6 reads as registered at ≥ 2 s**; at ≥ 1 s it makes MWT60 UNSCOREABLE and D6 on the MW machine NOT DECIDED (§9.1). The registered verdicts stand.
+- **Next** (§9.3): decide the target machine (gate-on or gate-off) before deriving; then derive the window's provenance, a gain bounded by burst-scale smoothness, and the paper sentence first.
 
 ## 1. The sentence, the formula, its symbols and its shape
 
@@ -60,7 +63,7 @@ Base: github/main `2f6a2067`. Docs and host Python, plus six round-2 rows re-run
 - **The system optimum** minimises the total delay of all symbols, by equalising marginal rather than average costs (Beckmann, McGuire & Winsten 1956).
   - For a queue, the marginal cost of one more symbol is its own wait plus the wait it adds to the symbols behind it.
   - A self-optimising arrival joins a queue that the social optimum would keep shorter, and a toll of exactly that externality closes the gap (Naor 1969).
-  - `sender-queue-law.md` §2.2 reaches the same conclusion for the sender's own queue from U = log x − δ·log d: a queue above what keeps the link busy buys no throughput **at any δ**. So the marginal sentence is δ-free, and no blend in δ is needed.
+  - `sender-queue-law.md` §2.2 reaches the same conclusion for the sender's own queue from U = log x − δ·log d: a queue above what keeps the link busy buys no throughput **at any δ**. That makes the sender's own queue δ-free; it does not make the split δ-free, because feeding the slow leg trades latency for store (below, §9.2).
 - **The scored target.** At a static store W the score is goodput, and by Little the carried rate is Σλ_i with Σλ_i·s_i(λ_i) = W − R. Maximising Σλ_i under that constraint gives, at every used leg,
 
   ```text
@@ -69,6 +72,7 @@ Base: github/main `2f6a2067`. Docs and host Python, plus six round-2 rows re-run
 
   - This is the marginal loop cost. It is what the split-only bound of §3.3 solves on the measured envelopes.
   - The shipped law equalises an average **one-way** cost, so it is neither this nor its arrival-time analogue.
+  - **Whose optimum this is.** It is the optimum of the simulator's score (rate at fixed store), not of paper §5.7's stated objective, completion time. Feeding the slow leg buys store at the price of per-symbol latency, and that is δ's trade, not a δ-free one. And ds/dλ is not observable to the engine. So this sentence is a **target** a law is scored against, not a law (§9.2).
   - Read off the envelopes (`chk1`), the marginal term λ·ds/dλ is lumpy, not a smooth function of the queue wait. On leg 0 it is 1.4–5 ms below 8 500/s, 23–99 ms at 9 160–9 720/s, and 420–2 470 ms past 9 800/s. On leg 1 most of it is the hold: 2–48 ms up to 1 780/s, where q = (ŵ − 50)⁺ is 0.
 - **The toll below is a surrogate** for that marginal cost, kept on the shipped ½ŵ base: it prices only the network queue above a floor, by a queueing formula. The base is not changed. The toll on a full-loop base scores the same in the model (277.6, §4.1).
 
@@ -136,7 +140,7 @@ Base: github/main `2f6a2067`. Docs and host Python, plus six round-2 rows re-run
     - Any asymmetry would go unanswered: a transiently slower leg, a receiver stall, unequal dwell. That is the behaviour `place_shifts_monotonically_with_load` and the 6/6 half of the water-filling test require (§6).
     - What would avoid it: pricing the sender-side wait as well, e.g. q_i = B_i/x̂_i + (ŵ_i − ŵ⁰_i)⁺, which needs B on the default path (K11). Not derived. Reading q from the echo s would price the dwell, but s freezes on an idle leg (§5.7's idle constraint).
   - **N = 3:** adding a leg adds one cost and changes no other leg's cost (except through ref, as shipped). Absolute anchor: c8's two legs plus a copy of the slow leg, fast queue 0.5 ms (state B of §6), gives P = (0.96244, 0.01878, 0.01878). The two copies split about what one slow leg took at N = 2 (0.01914): the toll has no path-count term.
-- **Monotone** in each leg's own queue and rate, but not strictly monotone in I_i at q_i = 0. The shipped test `place_shifts_monotonically_with_load` sweeps in_flight at zero queue and asserts a strict shift: it pins pipe-occupancy pricing, the thing this law retires (§6).
+- **Monotone** in each leg's own queue and rate, but not strictly monotone in I_i at q_i = 0. The shipped test `place_shifts_monotonically_with_load` sweeps in_flight at zero queue and asserts a strict shift, a lag-free response to load. That is a requirement the toll fails, not a pin of the retired law (§4.3, §6 item 8).
 - **Continuity.**
   - In δ: E takes no δ, so c_i − w_bw(δ)·r_i is bit-identical at every preset and at ±2 %.
   - In ρ: not read.
@@ -151,8 +155,8 @@ Base: github/main `2f6a2067`. Docs and host Python, plus six round-2 rows re-run
 - **Gain, and the stability limit.** The toll's slope is dE/dq = 1 + 2λ̂q. It grows with the leg's rate as well as its queue, so the fastest leg gets the highest gain.
   - At c8's fast leg (λ̂ ≈ 10⁴/s) it is ≈ 20 at the model's setpoint (q ≈ 1 ms) and ≈ 41 at q = 2 ms. The excess form's slope is ≈ 2.5.
   - **The linearised limit.** Take the fast-leg queue as an integrator, dq/dt = (λ₀ − C₀)/C₀, with λ₀ = (1 − S)·Λ and S the softmax of the cost gap. A step in q reaches S after about one loop (srtt's EWMA plus the echo). The loop gain is then K ≈ (Λ/C₀)·S(1−S)·k/(T·ref) per ms, with k the slope; at c8, K ≈ 0.037·k per ms. Stability of an integrator behind a lag τ needs K·τ < π/2. With τ ≈ 17–25 ms that gives **k ≲ 1.8–2.5 per ms**, up to about 3 with a shorter effective lag.
-  - **So the estimate applies to a price on a loop-late input (ŵ, s), and §8.3 bears it out there:** every ŵ-driven law oscillates in the screen, even linear k = 1, which swings more than FWX (10 ms share 0.00–0.41 against 0.04–0.28).
-  - **It does not apply to FWX,** whose excess term reads the outstanding count, which moves at hand-off. Scaled ×4 and ×8, that term stays steady in the screen (share sd 0.07–0.09). The earlier reading here, "FWX ≈ 2.5 is already at the limit", was wrong: the input's lag decides, not the slope alone.
+  - **The limit is on gain × lag, and §8.3 bears that out:** the same law on the true backlog, read now, half a loop late and a loop late, holds at k = 1 and loses more with lag the higher k is (§8.3's control table). Every ŵ-driven law is a loop late, so every one oscillates in the screen.
+  - **FWX's count is read now in the model,** so its τ is near 0 there and ×4–×8 stay steady. The same count read 17 ms late loses (×4: 0.982 → 0.773). The earlier reading here, "the input's lag decides, not the gain", was wrong too: both decide, through their product.
   - Paper §5.7 already records sub-250 ms share oscillation on the shipped law.
   - The static model cannot see any of this. The time-domain screen in §8 is the check.
 
@@ -234,7 +238,7 @@ T sets the softmax's width: T·ref = 3 ms at 0.15, 6 ms at 0.30, 11 ms at 0.60. 
   2. **In ref = min s = s₀.** T·ref grows with the fast queue (MW: 2.85 → 3.30 ms from W 256 to 336). That **softens** the softmax and feeds the slow leg sooner: its sign helps, and it does not hold the queue.
   3. **In the base, through ŵ₀:** half the queue is charged as arrival.
   - None is a positive loop. The queue is priced, but at a gain of 1–2 per ms against a ≈ 15 ms gap. A law reading its own queue is what a congestion price must do; the defect is the size of the price, not the read.
-- **What no split removes** (§3.2): at W 304 every arm runs 14–24 symbols of fast-leg queue above that leg's measured delay-rate envelope, and R = 35–46 symbols of Little residual (holes and ACK runway, `sender-queue-law.md` (I1)).
+- **What no state-blind split removes** (§3.2, §3.3): at W 304 every arm runs 14–24 symbols of fast-leg queue above that leg's measured delay-rate envelope, and R = 35–46 symbols of Little residual (holes and ACK runway, `sender-queue-law.md` (I1)). A split that feeds the slow leg only out of the fast leg's queue is untested against either (§3.3).
 
 ## 3. The model: fluid3's check, fluid4, and what it can certify
 
@@ -320,7 +324,16 @@ T sets the softmax's width: T·ref = 3 ms at 0.15, 6 ms at 0.30, 11 ms at 0.60. 
 - **The model-free reading.**
   - Across all nine round-2 laws, gp/ctl at W 288 peaks at 0.937 (MW, S ≈ 0.11) and falls away on both sides: M 0.921 at S 0.059; MWT60 0.891 at S 0.173. r ≥ 0.7 needs 0.95.
   - At W 304 every arm with S in 0.11–0.16 reads 0.948–0.957.
-  - **The split axis looks exhausted.** The laws seen span the split range, and the best of them is 1.4 % short. What is left sits in off₀ and R (§3.2), and §8 decomposes them.
+  - **State-blind share-raising is exhausted; the split axis is not.** The laws seen span the share range, and the best is 1.4 % short. But they raise the share whatever the fast leg's state. `deficit.py` (→ `deficit.out`, on `cells4.out`) reads each arm's per-leg rate at W 288 against its own W 2048:
+
+    | Arm group, W 288 | fast leg / own W 2048 | slow leg / own W 2048 | deficit /s (fast, slow) | slow leg's part |
+    |---|---|---|---|---|
+    | T 0.15 (M, F, FW, MW, FWX) | 0.98–1.00 | 0.40–0.67 | −29…205, 560…910 | 77–103 % (M over 100 %: its fast leg beats its own control) |
+    | T 0.30 (MWT30, FWXT30) | 0.95 | 0.77–0.79 | 502–534, 366–414 | 42–44 % |
+    | T 0.60 (MWT60, FWXT60) | 0.90–0.91 | 0.92–0.95 | 861–971, 90–145 | 8–14 % |
+
+    - At T 0.15 the loss is almost all on the slow leg. Hot T raises the slow share only by taking rate off the fast leg: the summed deficit stays 725–1 060/s (W 288; W 304 is the same shape).
+    - What is untested is a split that feeds the slow leg **only out of the fast leg's queue**, so the fast leg keeps its rate. No round-2 arm does that, so the round cannot bound it.
 - **The envelope is the minimum of the same data,** so the split bound is not a floor for a law that changes the time structure. Whether any placement law does is an open question for §8, not a claim of this section.
 
 ## 4. The candidate: the marginal-delay load term (the toll)
@@ -408,9 +421,10 @@ This is a comparison by formula and scope; the extracts carry no B.
 4. **The target machine is not stated.** Either add a gate-on arm, or state that the round tests the gate-off machine only, where K05's route does not apply.
 5. **P-flat and P-q read s₀, which `[DIAG]` prints in whole ms.** They need the per-leg `wpl_us` readouts.
 6. **P-W's lower edge** must come from round 2's residuals only (292.3), not round 1's.
-7. **The oscillation falsifier needs a sub-RTT share readout.** The 0.5 s `[DIAG]` tick cannot see a 20–100 ms cycle. It must also stand alone, not as a conjunction with P-W failing.
+7. **The oscillation falsifier needs a sub-RTT share readout.** The 0.25 s `[DIAG]` tick cannot see a 20–100 ms cycle. It must also stand alone, not as a conjunction with P-W failing.
 8. **D3's claim is withdrawn** (below).
 9. **§8.3's screen ran: the toll oscillates and loses to FWX in the time-domain model.** No toll arm should run as specified. A round needs a law that passes that screen first.
+10. **A source-collapse void is missing** (§5.3 item 3, found post hoc on round 2: §9.1).
 
 
 ### 5.1 The seam and the binaries
@@ -441,7 +455,7 @@ This is a comparison by formula and scope; the extracts carry no B.
 - **Cells.**
   - Static W ∈ {192, 224, 256, 272, 288, 304, 320, 336, 384, 448} (`RWM_STORE_PATH_POOL` = W/2) for the five base arms, plus W 2048 for M and FWX (the control).
   - W 320 for the EQ arms.
-  - The grid brackets the predicted band (285.2–296.7), the r ≥ 0.7 region (≤ 288.4) and the low-W cost (W 192).
+  - The grid brackets the predicted band (292.3–296.7, §4.2; the draft's 285.2 used round 1's residuals and is superseded), the r ≥ 0.7 region (≤ 288.4) and the low-W cost (W 192).
 - **Seeds.** 301–310 for every arm and cell. Fresh: 42, 7, 11, 101–108, 201–216, 221–224, 231–244 and 999 are used.
   - **Fixed n = 16** for M, FWX and FWT at W 272–336, and for M and FWX at W 2048 (seeds 311–316), registered now and not triggered by voids.
   - Top-up seeds 321–324, one round, at any cell where an arm has n < 8, for every arm in that cell.
@@ -455,9 +469,12 @@ This is a comparison by formula and scope; the extracts carry no B.
    - a completed row whose LATE `[DIAG] win=O/C` reads C = W/2 on consecutive ticks spanning ≥ 2.0 s. That is one 2 s report tick, the cadence of the dead-path check (`net/tasks/report.rs`): the pooled cap counting one live path (round 2 §6.6).
    - Decided from those fields alone. The row is void in every field, counted per arm and reported. It is not retried (deterministic per seed) and is never a cell void.
    - **Dry run on the round-2 tree** (`voids5.py` → `voids5.out`): the class takes 37 static rows. Afterwards **no** static-store witness failure is left, so the cell-void rule can no longer be reached by the halving.
-3. **STALL by kind** (`stall2.py`, unchanged from round 2 §5.3): late voids the row; pre voids its goodput fields.
-4. **The static-store witness** on the survivors (C = W on ≥ 95 % of LATE ticks, W ≤ 448). A failing row is void; more than one in a cell voids the cell.
-5. **n per cell and per field ≥ 8**, else that field is unscoreable in that cell.
+3. **SOURCE-COLLAPSE (named, row level, new; found post hoc on round 2, §9.1).** A completed static row whose LATE `[DIAG] src=` stays below half the row's LATE median for ≥ 2.0 s of consecutive 0.25 s ticks **with the window still at W** (so LOST-PATH, which reads C = W/2, does not take it), not starting on the first LATE tick and not touching the last four (`outage3.py`'s rule; `posthoc9.py` applies it).
+   - On round 2 it takes 43 of 928 goodput-valid static rows (33 with leg 0 alone going quiet, FWX W 304 s203's signature); FW carries 10, at ≥ 6 s all four at W 272–288.
+   - Void in every field, counted per arm and reported, never a cell void. The threshold is registered here, not tuned: at 1 s the class takes 90 rows and starts emptying cells (§9.1).
+4. **STALL by kind** (`stall2.py`, unchanged from round 2 §5.3): late voids the row; pre voids its goodput fields.
+5. **The static-store witness** on the survivors (C = W on ≥ 95 % of LATE ticks, W ≤ 448). A failing row is void; more than one in a cell voids the cell.
+6. **n per cell and per field ≥ 8**, else that field is unscoreable in that cell.
 
 ### 5.4 Witnesses (an arm whose witness fails is UNSCOREABLE)
 
@@ -513,6 +530,8 @@ This is a comparison by formula and scope; the extracts carry no B.
 
 All are absolute, at T = 0.15 and ε = 0 unless stated, in the shapes `scheduler/tests.rs` already uses (`set_rtt`, `prob_of`). Floors are 16.0 / 50.0 ms.
 
+**The record of a withdrawn candidate, not a build plan.** The toll failed the screen (§8.3), and these anchors use the loop-top floors 16.0 / 50.0, which §1.2 shows are wrong (the traced queue-free loop is ≈ 14.5 ms, §8.2). Item 8 stays live: it lists requirements any law here must meet.
+
 **Like K05's after review, these are build specs.** None compiles on main: each needs the floor input ŵ⁰, which main's scheduler does not hold. Each is marked by what it would read on main's term, (I/W)·s.
 
 1. **`place_toll_prices_wait_plus_externality`** (red: main reads (I/W)·s). ŵ = ŵ⁰ + 2 ms, I = 200, s = 20 ms → load term 2 + 10 000 × 0.002² s = **42.0 ms ± 0.1 %**.
@@ -546,6 +565,9 @@ All are absolute, at T = 0.15 and ε = 0 unless stated, in the shapes `scheduler
 - `chk1.py` → `chk1.out`, `chk2.py` → `chk2.out`: the review's checks, committed as run. `chk1` covers the floor sensitivity and the envelope's marginal cost; `chk2` covers the gain variants of §4.1.
 - `trace8.sh`: the traced re-run of six round-2 rows (§8.1). `trace8.py` → `trace8.out`: where the fast leg's store sits, from the wire trace (§8.2). The traces themselves (64 MB a row) are not committed; they are reproducible from `b2193de6`, and the identity check of §8.1 ties them to the scored rows.
 - `loop5.py` → `loop5.out`: the time-domain screen (§8.3).
+- The review's second-pass checks, committed as run (each takes `.` or `cells4.out` / the tree as argument): `l5x.py`, `l5y.py`, `l5z.py` → `.out` (loop5 variants: out-of-sample FW, placed share, lagged count, present wait, estimate cadence, batches, window error, the gain × lag table); `deficit.py cells4.out` → `deficit.out` (§3.3); `outage3.py <tree> ../sim-c8-honest-inputs` → `outage3.out` (§5.3, §9.1).
+- `posthoc9.py <tree> ../sim-c8-honest-inputs <s>` → `posthoc9-1s.out`, `posthoc9-2s.out`, `posthoc9-6s.out`: round 2 re-scored with the source-collapse void (§9.1). With the void off (`1e9`) it reproduces `reg7.out` line for line, witnesses R and I aside (carried).
+- `trace8-identity.sha256`: the six traced rows' extracts (§8.1).
 - **Run:**
   - `python -I mktree.py <dir>`;
   - then `python -I cells4.py <dir> > cells4.out`, and `decomp4.py`, `floor4.py` and `voids5.py` likewise;
@@ -567,7 +589,7 @@ All are absolute, at T = 0.15 and ε = 0 unless stated, in the shapes `scheduler
 - **Six round-2 rows were re-run with the harness's per-datagram wire trace on** (`FS_TRACE=1`): FWX W 256 s201, W 288 s202, W 304 s201–s203, and FW W 304 s201.
   - Binary: `b2193de6` (round 2's f source), rebuilt in a fresh volume (`trace8.sh`), at round 2's ports and env.
   - No engine code: `FS_TRACE` only writes the trace the harness already records.
-- **Identity.** Each row's `[DIAG]` extract (`slim.py` then `extract.py`) is byte-equal to the round-2 row's. So the trace is the trace of the scored row.
+- **Identity.** Each row's `[DIAG]` extract (`slim.py` then `extract.py`) is byte-equal to the round-2 row's. So the trace is the trace of the scored row. The sha256 of the six extracts is in `trace8-identity.sha256`; `sha256sum -c` against the round-2 tree (`mktree.py`) passes for all six.
 - The `[DIAG]` fields that matter here are in the full logs, not the extracts:
   - `wpl_us`, the wire SRTT in µs;
   - `qcwnd`, quinn's window.
@@ -602,7 +624,7 @@ That is 45–72 datagrams. A static store fixes where the remainder sits: the me
 
 | Candidate | What the trace shows | Verdict |
 |---|---|---|
-| **Store-clocked bursts** (hand-off batches released by ACK arrivals; quinn's pacer burst) | Half of all 1 ms steps carry no leg-0 hand-off. The datagram-weighted burst is 37–41, at most 204–275. **97 % of leg-0 hand-offs fall in a step with an ACK arrival** (either leg), against 63–70 % of steps. ACKs arrive bunched too: 45 % of steps carry none, up to 19 in one, from the no-reordering hold on the return path. | **Bursts shown; not shown to hold the queue.** At a static store, smoothing the hand-offs moves the queue rather than removing it: the screen's pacing at 1.0 × the link puts the same ≈ 75 datagrams in the sender, and goodput falls. What bursts cost is the fast link's idle time at that queue |
+| **Store-clocked bursts** (hand-off batches released by ACK arrivals; quinn's pacer burst) | Half of all 1 ms steps carry no leg-0 hand-off. The datagram-weighted burst is 37–41, at most 204–275. **97 % of leg-0 hand-offs fall in a step with an ACK arrival** (either leg), against 63–70 % of steps. ACKs arrive bunched too: 45 % of steps carry none, up to 19 in one, from the no-reordering hold on the return path. | **Bursts shown; whether they hold the queue is not shown.** The one smoothing run, the screen's pacing at 1.0 × the link, is confounded: it moves the ≈ 75 datagrams from the link into the sender, so the wire SRTT the law reads (ŵ₀) drops from 20.5 to 14.1 ms, and the law **lowers** the slow share (P 0.130 → 0.110) and goodput falls (0.940 → 0.922). That is the law reacting to a queue it can no longer see, not the bursts' cost. A run that smooths with the law's input held fixed is owed |
 | **quinn BBR's gain cycle** | Leg 0's median `qcwnd` is 0.29–0.82 MB in five rows and 78.6 MB in FWX W 288 s202, and over 1 MB on 34–50 % of ticks, against a BDP of ≈ 0.2 MB: the window does not bind, so pacing does not hold the rate. 16 ms windows exceeding the link by 10 % make up 29–32 % (a pure 8-phase cycle gives 12.5 %), and the queue after them is only 0.5–0.7 ms higher. The queue's autocorrelation has no peak above r = 0.08 at 30–400 ms. | **Not shown as a periodic cause** |
 | **ProbeRtt** | The queue is 0.3–1.5 ms lower in the second after each 10 s entry, flat otherwise. | **Small** |
 | **Split oscillation** | Outside s203, the wire-level leg-1 share in 10 ms bins has sd 0.10–0.17, with an autocorrelation peak at 40–50 ms (r 0.29–0.71). That is leg 1's own ~47 ms loop clocking its sends: the wire shows sends, not decisions. Its correlation with the leg-0 queue 20 ms earlier is −0.02 to −0.23: the store coupling (a leg-1 burst takes store from leg 0), not a response by the law. | **Not resolvable from the wire.** `diag-tracing.patch` with `RUST_LOG` would not help: the scheduler emits no per-placement event (only control-message `debug!` lines), so a decision trace needs engine code. A fixed-S arm in a screen model can bound the split's share of the queue (not run) |
@@ -621,19 +643,30 @@ That is 45–72 datagrams. A static store fixes where the remainder sits: the me
 - **R.** The trace does not tie datagrams to symbols, so R (35–46) is not decomposed.
   - An estimate, assuming each loss holds its symbol for one loop of detection plus one fast-leg repair loop: leg 0 loses ≈ 240/s (TRUTH loss 2.5–3.0 %) for ≈ 44 ms, ≈ 11 symbols; leg 1 ≈ 70/s (4.6–4.8 %) for ≈ 72 ms, ≈ 5.
   - So ≈ 16 of R is loss repair, and the rest is unattributed.
-- **Reading for the law.** At a static store the fast-leg queue is where the store goes when the slow leg is not fed. A law cuts it only by feeding the slow leg more, which is the split trade-off §3.3 bounds. A law reading a loop-late input cannot act on sub-RTT bursts; §8.3 shows what a hand-off-time input can do.
+- **Reading for the law.** At a static store the fast-leg queue is where the store goes when the slow leg is not fed. A law cuts it only by feeding the slow leg more. §3.3 bounds that for state-blind shares only; feeding the slow leg out of the fast leg's queue alone is untested. A law reading a loop-late input cannot act on sub-RTT bursts at high gain (§8.3).
 
-### 8.3 Time-domain screen (`loop5.py` → `loop5.out`)
+### 8.3 Time-domain screen (`loop5.py` → `loop5.out`; the review's variants `l5x.py`, `l5y.py`, `l5z.py` → `.out`)
 
 **The model**, closed-loop at a static store, 1 ms steps:
-- W − R outstanding datagrams (R = 38). Freed slots are placed by the law, one at a time or in hand-off batches of 26.
+- W − R outstanding datagrams (R = 38). Freed slots are placed by the law, one at a time or in hand-off batches.
 - Per leg:
-  - a pacer at 1.25 × the link, 2 ms deep, which reproduces the traced fast-leg queue (63.7 datagrams against 62);
+  - a pacer at 1.25 × the link, 2 ms deep;
   - a FIFO link;
   - D + U[0, J) one way, no reordering, both directions.
-- The law reads EWMA (1/8) echo and wire SRTTs and the outstanding counts, as the engine does, so it acts a loop late.
+- The law reads EWMA (1/8) echo and wire SRTTs and the outstanding counts.
 - An idle leg gets one probe per 20 ms outside the store; without it the high-gain laws lock a leg out on a frozen estimate.
-- Floors are 16 / 50. gp/ctl is divided by the model's own W 2048 control (1.041).
+- Floors are 16 / 50.
+
+**Which lags are the engine's and which are assumed.**
+- **The engine's:** the count is charged per symbol at hand-off (`scheduler/path.rs` `charge_in_flight`) and released per ACK batch (`net/control_msg.rs`, `release_in_flight(received_ids.len())`), so it rises with no lag and falls a loop late in batches. The SRTTs are EWMAs a loop late, sampled per ACK batch. The model samples per ACK; one sample per 26 ACKs moves FWX and excess ×4 by ≤ 0.001 and lin k = 1 by −0.018, and makes the toll worse (0.873) (`l5x.out` (5)).
+- **Assumed:** the pacer (rate and depth), batch 1 for the main screen, the probe, the floors, and that the law reads its count with no further delay.
+
+**What the model is fitted to, and what it is not.**
+- **The calibration is one knob fitted on one moment:** the pacer rate (1.25 × the link), chosen so that FWX W 304's fast link queue is 63.7 datagrams against the traced 62. Nothing else is fitted.
+- **gp/ctl is divided by the model's own W 2048 control (1.041).** That is a second constant. Undivided, the model over-reads round 2's FWX by +2.5 / +4.7 / +9.3 % at T 0.15 / 0.30 / 0.60 (the review's reading of `loop5.out`).
+- **The S column is the time-mean placement probability, not the placed share.** At FWX W 304 it reads 0.130; the share actually placed is 0.106 (`l5x.out` (2)). Every S below is P unless it says "placed".
+- **The T 0.60 failure has a mechanism:** the model's fast link runs at utilisation 1.000 at every law and W, and the model is too smooth. Its released share has 10 ms sd 0.04–0.06 at the steady laws against the traced 0.10–0.17 (§8.2), and its bursts reach ≤ 25 datagrams against the traced p99 of 75–83 (the review's reading of `trace8.out` and the model). So feeding the slow leg costs the model's fast leg nothing in idle time, which the plant pays.
+- **Out-of-sample check (FW, the shipped form, not used in the calibration).** Model − measured gp/ctl at W 256 / 288 / 304 / 320 is +0.011 / −0.007 / −0.008 / −0.008, and the model's fast link queue at W 304 is 68 against the traced FW W 304 s201's 72 (`l5x.out` (1)). It passes at T 0.15, as FWX does.
 
 **The check against round 2 (FWX, gp/ctl, model − measured at W 192–320):**
 
@@ -645,9 +678,9 @@ That is 45–72 datagrams. A static store fixes where the remainder sits: the me
 
 That bias **favours** laws that feed the slow leg more. So a law it rates below FWX is rated generously.
 
-**The screen (batch 1, gp/ctl at W 288 / 304 / 320; share over 10 ms bins):**
+**The screen (batch 1, gp/ctl at W 288 / 304 / 320; P over 10 ms bins):**
 
-| Law | gp/ctl | S p5–p95 | Fast link queue | Slow-leg queue |
+| Law | gp/ctl | P p5–p95 | Fast link queue | Slow-leg queue |
 |---|---|---|---|---|
 | FWX (excess) | 0.921 / 0.940 / 0.956 | 0.04–0.28 | 59–69 | 0.4–3.9 |
 | honest wait, k = 1 | 0.909 / 0.917 / 0.918 | 0.00–0.41 | 62–78 | 3–13 |
@@ -655,35 +688,97 @@ That bias **favours** laws that feed the slow leg more. So a law it rates below 
 | linear k = 10 (the static model's best) | 0.761 / 0.765 / 0.779 | 0.00–0.98 | 47–60 | 40–53 |
 | **toll** | **0.870 / 0.906 / 0.914** | **0.00–0.66** | **23–26** | **33–45** |
 
-- **The static ranking does not survive the lag.**
-  - Every law that prices ŵ oscillates between legs: the 10 ms share swings from 0 to 0.4–1.0, with cycles of 77–220 ms. Even linear k = 1, whose slope is below FWX's, swings more than FWX.
-  - Each loses 0.01–0.18 of gp/ctl against FWX.
-  - The toll does what its sentence says to the fast leg: it cuts that leg's queue to 23–26. But it moves more than that onto the slow leg, where a datagram of queue costs 5× the store.
-- **The input's lag, not the gain, decides.** The excess term reads the outstanding count, which moves at hand-off. Scaled ×2, ×4 and ×8 it stays steady (10 ms share sd 0.06–0.10) and **gains** against FWX (gp/ctl at W 288 / 304 / 320):
+- **The static ranking does not survive the lag.** Every law that prices ŵ oscillates between legs: the 10 ms P swings from 0 to 0.4–1.0, with cycles of 77–220 ms. Each loses 0.01–0.18 of gp/ctl against FWX.
+- The toll does what its sentence says to the fast leg: it cuts that leg's queue to 23–26. But it moves more than that onto the slow leg, where a datagram of queue costs 5× the store.
 
-  | Law | gp/ctl |
-  |---|---|
-  | FWX | 0.921 / 0.940 / 0.956 |
-  | excess ×2 | 0.940 / 0.962 / 0.981 |
-  | excess ×4 | 0.959 / 0.982 / 0.999 |
-  | excess ×8 | 0.974 / 0.995 / 1.000 |
+**Gain × lag decides, not lag alone** (`l5z.out`; one model, so a reading of the model, not independent evidence). The same laws read the **true** backlog (pacer plus link, no floor), now, half a loop late and one loop late (W 304, gp/ctl):
 
-  - That is not a result. The gains (+0.02 to +0.06) are the same size as the model's bias for slow-leg feeding: the T 0.60 check fails by +0.03 to +0.08, and the ×4–×8 arms feed the slow leg at S 0.24–0.36.
-  - It is a direction: a high-gain price on a hand-off-time input (the count, or the sender's own backlog) is not ruled out by the lag argument that rules out ŵ-driven ones. Its form and provenance would need their own derivation.
-- **The traced floors do not rescue the toll.**
+| Law | now | half a loop late | one loop late |
+|---|---|---|---|
+| linear k = 1 | 0.942 | 0.934 | 0.922 |
+| linear k = 2.5 | 0.980 | 0.948 | 0.804 |
+| linear k = 10 | 1.000 | 0.832 | 0.667 |
+| toll | 0.999 | 0.862 | 0.718 |
 
-  | Floors | Toll gp/ctl (W 288 / 304 / 320) | Share sd |
-  |---|---|---|
-  | 14.5 / 44 (traced) | 0.907 / 0.920 / 0.942 | 0.19–0.21 |
-  | 16 / 44 | 0.914 / 0.931 / 0.943 | |
-  | 14.5 / 50 | 0.833 / 0.862 / 0.838 | |
+- Read now, every law is steady and the high gains reach 0.98–1.00. A loop late, the loss grows with the gain. That is §1.3's K·τ limit, not a property of ŵ.
+- **The count is not exempt.** Excess ×4 on the count reads 0.982 read now and **0.773** read 17 ms late (`l5x.out` (3)). Its steadiness in the screen comes from the model reading the count with no lag.
+- **The toll's rejection stands.** Its engine input (ŵ, s) is a loop late, and at that lag it reads 0.718–0.906 against FWX's 0.940.
 
-  - Still below FWX at every floor, and still oscillating.
-  - The linear laws read 0.83–0.91 at every floor tried.
-- **Robust to the assumptions tried.**
-  - Hand-off batches of 26 lower every law by 0.02–0.05 and keep the order.
-  - The toll's result holds with probes every 5 ms or none (0.910–0.911 at W 304) and at T 0.30 (0.907). At T 0.60 it reads 0.871, against FWX's 0.940.
-- **What it does not show.**
-  - Whether a ŵ-driven law with a slow enough correction can be stable and still reach the static split.
-  - Whether the engine's real lags are shorter than one loop. They are not, for an echo SRTT.
-- **Verdict of the screen: the toll is not a candidate for a simulator round in its present form, and neither is any ŵ-driven linear law.** The next derivation should look at prices on hand-off-time inputs. §5 stays NOT READY.
+**The excess ×k direction** (W 288 / 304 / 320):
+
+| Law | gp/ctl | placed share (W 288 / 304) |
+|---|---|---|
+| FWX | 0.921 / 0.940 / 0.956 | 0.088 / 0.106 |
+| excess ×2 | 0.940 / 0.962 / 0.981 | 0.107 / 0.127 |
+| excess ×4 | 0.959 / 0.982 / 0.999 | 0.125 / 0.145 |
+| excess ×8 | 0.974 / 0.995 / 1.000 | 0.138 / 0.156 |
+
+- **That is not a result.** The gains (+0.02 to +0.06) are the size of the model's biases:
+  - ×4–×8 **place** 0.125–0.156 of the symbols (their P reads 0.24–0.36; the earlier text compared that P with the T 0.60 failure and was wrong). The placed share is the range the T 0.30 arms measured (0.13–0.14), where the model over-reads by +0.004 to +0.031 after the control division and +4.7 % raw.
+  - The model is too smooth (above), so it does not charge the bursts a fed slow leg brings.
+- **It follows the window 1:1** (`l5y.out` (b)). A fast-leg window 10 % / 20 % high takes excess ×4 at W 288 from 0.959 to 0.940 / 0.920; 10 % low lifts it to 0.979. The setpoint sits where the count meets the window, so the law is as good as the window. The window is the owed honest window, K01; the screen used the oracle.
+- **Hand-off batches break it** (`l5y.out` (a)). At batch 26, ×4–×8 read 0.923–0.960 with P sd 0.16–0.21 (×1: 0.886–0.904). At batch 64 they read 0.833–0.886, no better than ×1 (0.838–0.861): the gain is gone.
+- **At the traced bursts it is step-like.** The fast leg's datagram-weighted burst is 37–41 (§8.2). At T 0.15 one nat of cost is 22.9/k symbols of excess (the review's arithmetic: T·ref over the excess term's slope per symbol), so one burst is 6.6 nats at ×4 and 13 at ×8: a burst flips the split. The same pattern §1.3 records for the toll.
+- **k has no provenance.** ×4 and ×8 are screen points, not a derived gain.
+- **It fails a requirement.** (I − W)⁺ is flat below W, so at zero excess it does not respond to in_flight, and fails the strict clause of `place_shifts_monotonically_with_load` (§6 item 8).
+- **"The count, or the sender backlog B" splits by machine.** On the gate-off machine B ≈ 1 (K05: the queue sits on the link), so B prices nothing there and the count is the only hand-off-time input. On the gate-on machine the gate rows already sit at share 0.164 (`store-coupling.md` R1.4). Which machine is the target decides the input (§9.3).
+
+**The traced floors do not rescue the toll.**
+
+| Floors | Toll gp/ctl (W 288 / 304 / 320) | P sd |
+|---|---|---|
+| 14.5 / 44 (traced) | 0.907 / 0.920 / 0.942 | 0.19–0.21 |
+| 16 / 44 | 0.914 / 0.931 / 0.943 | |
+| 14.5 / 50 | 0.833 / 0.862 / 0.838 | |
+
+- Still below FWX at every floor, and still oscillating. The linear laws read 0.83–0.91 at every floor tried.
+
+**Robust to the assumptions tried.**
+- Hand-off batches of 26 lower every law by 0.02–0.05 and keep the order.
+- The toll's result holds with probes every 5 ms or none (0.910–0.911 at W 304) and at T 0.30 (0.907). At T 0.60 it reads 0.871, against FWX's 0.940.
+
+**What it does not show.**
+- Whether a ŵ-driven law with a slow enough correction can be stable and still reach the static split.
+- Whether a law on a hand-off-time input keeps its gain under the plant's bursts, an honest window and the engine's batches.
+
+**Verdict of the screen:** the toll is not a candidate for a simulator round in its present form, and neither is any ŵ-driven linear law. A high-gain price on the count is a direction, bounded by the caveats above, not a candidate. §5 stays NOT READY.
+
+## 9. Post hoc re-read, the target, and the next step
+
+### 9.1 Round 2 re-read with a source-collapse void (POST HOC; the registered verdicts stand)
+
+- **The class** (`outage3.py` → `outage3.out`): a late run of `[DIAG] src=` below half the row's late median, with the window still at W, so LOST-PATH (C = W/2) does not take it. Among the 928 goodput-valid static rows: 90 at ≥ 1 s, 43 at ≥ 2 s, 14 at ≥ 6 s. At ≥ 2 s, 33 have leg 0 alone going quiet (FWX W 304 s203's signature, §8.1); FW carries 10, FWX 5, FWXT30 6, M 6, MW 1. At ≥ 6 s FW carries 4, all at W 272–288.
+- **The re-read** (`posthoc9.py` → `posthoc9-<s>s.out`): `score3.score` unchanged, with the class as a row void in every field after round 2's own voids (93 / 44 / 15 rows at 1 / 2 / 6 s, share-only rows included). With the void off it reproduces `reg7.out`. **This is post hoc and not a result:** the threshold was chosen after seeing the data, and the registered verdicts are not replaced.
+
+| Line | registered (`reg7.out`) | void ≥ 2 s (and ≥ 6 s) | void ≥ 1 s |
+|---|---|---|---|
+| D1 (F) | leaves | same | same |
+| D2 (MW) | partly removes | same | same |
+| D3 (FW) | leaves | same | same |
+| D4 (FWX − FW) | LOAD-TERM FORM, −19.5 [−27.2, −12.5] | same, −19.6 [−25.6, −13.9] | same, −18.6 [−24.1, −14.5] |
+| D5 (FWX − MW) | not separated, 0.4 [−3.6, 13.7] | same, 0.3 [−5.2, 12.8] | same, 0.5 [−2.9, 11.8] |
+| D6, FWX machine | NOT T EITHER | same | same |
+| D6, MW machine | T DOES NOT REMOVE IT | same | **NOT DECIDED** (MWT60 UNSCOREABLE) |
+| Per-arm verdicts | MW, FWX, MWT30, FWXT30, FWXT60 PARTIAL; F, FW, MWT60 LEAVES | same; W₉₅ moves ≤ 2.7 (MWT30 305.4 → 302.7) | same, but MWT60 UNSCOREABLE |
+| Predictions | R3 NOT SHOWN; rest as `reg7.out` | **R3 HOLDS** (F > M now shown at W 224); rest same | R1 M, R3, X1 UNSCORED; R2 NOT SHOWN; rest same |
+
+- **No decision line reads differently at ≥ 2 s or ≥ 6 s.** The class is not what kept FW at LEAVES or any arm from REMOVES. Its only effect there is R3, a mechanism prediction, from NOT SHOWN to HOLDS.
+- **At ≥ 1 s it costs scoreability, not direction:** cells fall below n = 8 (M at W 192, 224, 384; FWXT30 at 192, 384, 448; MWT60's deciding cells), and D6 on the MW machine can no longer be decided.
+- So §5.3 registers 2 s for round 3, before its data.
+
+### 9.2 The target, and what paper §5.7 should say
+
+- §1.1's equal-marginal condition is the optimum of the **simulator's score** (rate carried at a fixed store). Paper §5.7 states completion time as the objective. They differ exactly where this work lives: feeding the slow leg buys store and costs per-symbol latency.
+- **That trade is δ's.** A placement law that feeds the slow leg out of the fast leg's queue moves along the (δ, ρ, r) triangle's latency edge, so its strength must be a continuous function of δ, not a δ-free constant (§1.1's δ-free claim covered only the sender's own queue, `sender-queue-law.md` §2.2).
+- **It is a target, not a law:** ds/dλ is not observable to the engine (§1.1: lumpy, and dominated by the hold on leg 1). A law is scored against it in the simulator; it is not computed.
+- The paper sentence this needs is owed with the derivation (§9.3); it is not written here.
+
+### 9.3 Next step (in this order)
+
+1. **This post hoc re-read** (§9.1): done; no decision line moves at the 2 s threshold.
+2. **Decide the target machine before deriving.** Gate-off (quinn BBR, the queue on the link, B ≈ 1) and gate-on (the gate's admission does the split, share 0.164 on its rows) want different inputs: the outstanding count on the first, the sender backlog B on the second (§8.3, §4.4). Any count-price arm runs beside a gate-on arm, or the round states it tests gate-off only.
+3. **Then derive, paper sentence first:**
+   - the window's provenance: the law's setpoint follows the window 1:1 (§8.3), so the honest window (K01) comes before the gain;
+   - a gain bounded by burst-scale smoothness: one traced burst (37–41) must move the cost by well under a nat, and K·τ < π/2 at the input's real lag (§1.3), with the input's lag taken from the engine (charge per symbol, release per ACK batch);
+   - every symbol with its provenance, per FORMULA-FIRST.
+4. **Screen before any round,** in a model with per-symbol draws (not the time-mean P), the traced burst sizes, and a window-error band of at least ±20 %; and only then specify round 3.
