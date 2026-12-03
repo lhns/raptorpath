@@ -11,7 +11,7 @@
 //!   witness cell (Realtime and Auto, gate on and off), the turn-size sweep at
 //!   Auto (`RWM_EMIT_BATCH=0`, `RWM_EMIT_BURST` 2..64), ρ < 1, the 70 % paced
 //!   headroom control and the frames-above-β cell (reg-handoff-gate §11.6).
-//!   `GRTG_ONLY=a,b` selects cells by name prefix; `GRTG_SEEDS=42,7` the seeds.
+//!   `GRTG_ONLY=a,b` selects cells by exact name; `GRTG_SEEDS=42,7` the seeds.
 //! * `spare_bind_follows_turn_size_not_hint` (CI): the bounding test.
 //!
 //! The sim's clock is paused and the producer's backpressure poll is 1 ms, so
@@ -208,7 +208,7 @@ fn turn_size_sweep() {
     let only = std::env::var("GRTG_ONLY").ok();
     let seeds: Vec<u64> = std::env::var("GRTG_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
     for (i, (name, hint, rel, gate, bytes, extra, from)) in cells().into_iter().enumerate() {
-        if only.as_deref().is_some_and(|o| !o.split(',').any(|p| name.starts_with(p))) {
+        if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
             continue;
         }
         for &seed in &seeds {
