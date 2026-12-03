@@ -101,10 +101,18 @@ def table(stage, reg, confirm=False):
         raise NotImplementedError(f"stage {stage}: no table yet (C is CAND-only presets x nudges, T is the tunnel stage: VM wiring, a later step)")
     seeds = SEEDS_CONFIRM if confirm else SEEDS
     a = stage_arms(reg, stage)
+    cells = STAGE_CELLS[stage]
+    if confirm:      # the argmin pool alone: one cell and the two arms it compares (LD_OB_CONFIRM_CELL, LD_OB_CONFIRM_ARMS=B,C); unset keeps every cell and arm of the stage
+        if os.environ.get("LD_OB_CONFIRM_CELL"):
+            cells = tuple(c for c in cells if c == os.environ["LD_OB_CONFIRM_CELL"])
+        if os.environ.get("LD_OB_CONFIRM_ARMS"):
+            a = [x for x in a if x in os.environ["LD_OB_CONFIRM_ARMS"].split(",")]
+        if not cells or not a:
+            raise ValueError("LD_OB_CONFIRM_CELL / LD_OB_CONFIRM_ARMS select no cell or no arm of stage " + stage)
     out = []
     for g in range(N_GROUPS):
         seed, rep = seeds[g % 2], g // 2 + 1
-        for ci, cell in enumerate(STAGE_CELLS[stage]):
+        for ci, cell in enumerate(cells):
             for arm in _rot(a, g + ci):
                 out.append((cell, "def", arm, seed, rep))
     return out
@@ -559,6 +567,7 @@ def seams():
 
 def stage_table(stage_or_plan, reg, smoke=False, confirm=False):
     s = STAGE_OF_PLAN.get(stage_or_plan, stage_or_plan)
+    confirm = confirm or (not smoke and os.environ.get("LD_OB_CONFIRM") == "1")      # an offbulk-c session (the envelope exports it): every table verb the battery and the check read is the confirmation's
     if smoke:
         if s == "C":
             return [(c_cells()[0], "def", a, "42", 1) for a in ("AM", "AP")]
