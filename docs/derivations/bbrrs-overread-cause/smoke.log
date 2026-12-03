@@ -1,0 +1,42 @@
+OR jobs=18 threads=12 var=default smoke=true
+OR arm=c2_both var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/0 tail_drops=0 su=0.000 sets=3222
+ORW arm=c2_both var=default seed=999 n=2962 miss=0
+OR arm=c2_snd10 var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=10846/0 tail_drops=0 su=0.000 sets=239345
+ORW arm=c2_snd10 var=default seed=999 n=224590 miss=0
+OR arm=c2_none var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/0 tail_drops=0 su=0.000 sets=303638
+ORW arm=c2_none var=default seed=999 n=285046 miss=0
+OR arm=c2_ret var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/0 tail_drops=0 su=0.000 sets=2841
+ORW arm=c2_ret var=default seed=999 n=2615 miss=0
+OR arm=c2_fwd var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/0 tail_drops=0 su=0.000 sets=303364
+ORW arm=c2_fwd var=default seed=999 n=284866 miss=0
+OR arm=c2_snd05 var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=11841/0 tail_drops=0 su=0.000 sets=284858
+ORW arm=c2_snd05 var=default seed=999 n=267417 miss=0
+OR arm=al_ba_both var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/0 tail_drops=0 su=0.000 sets=904
+ORW arm=al_ba_both var=default seed=999 n=606 miss=0
+ORA arm=al_ba_both var=default seed=999 d_over_c=0.9147 su_al=0.000 qal_delta=24565/4/213054
+OR arm=c2_rcv05 var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/11841 tail_drops=0 su=0.000 sets=292337
+ORW arm=c2_rcv05 var=default seed=999 n=274425 miss=0
+OR arm=c2_rcv10 var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/10846 tail_drops=0 su=0.000 sets=253332
+ORW arm=c2_rcv10 var=default seed=999 n=237778 miss=0
+OR arm=al_ba_none var=default seed=999 unit=1.00000 f=0.97783 wire_max=1308 stalls=0/0 tail_drops=0 su=0.000 sets=69792
+ORW arm=al_ba_none var=default seed=999 n=51200 miss=0
+ORA arm=al_ba_none var=default seed=999 d_over_c=0.9146 su_al=0.000 qal_delta=24662/1/214169
+OR arm=al_ba_fwd var=default seed=999 unit=1.00000 f=0.97783 wire_max=1308 stalls=0/0 tail_drops=0 su=0.000 sets=72018
+ORW arm=al_ba_fwd var=default seed=999 n=53520 miss=0
+ORA arm=al_ba_fwd var=default seed=999 d_over_c=0.9144 su_al=0.000 qal_delta=24457/4/211425
+OR arm=al_ab_both var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/0 tail_drops=0 su=0.472 sets=2004
+ORW arm=al_ab_both var=default seed=999 n=1748 miss=0
+ORA arm=al_ab_both var=default seed=999 d_over_c=0.9090 su_al=0.998 qal_delta=15980/3/138563
+OR arm=c1_snd025 var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=3878/0 tail_drops=0 su=0.000 sets=873595
+ORW arm=c1_snd025 var=default seed=999 n=699548 miss=0
+OR arm=c1_none var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/0 tail_drops=0 su=0.000 sets=953683
+ORW arm=c1_none var=default seed=999 n=763846 miss=0
+OR arm=c1_rcv025 var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/3878 tail_drops=0 su=0.000 sets=873076
+ORW arm=c1_rcv025 var=default seed=999 n=698916 miss=0
+OR arm=c1_snd010 var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=4004/0 tail_drops=0 su=0.000 sets=926611
+ORW arm=c1_snd010 var=default seed=999 n=741790 miss=0
+OR arm=c1_rcv010 var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/4004 tail_drops=0 su=0.000 sets=925266
+ORW arm=c1_rcv010 var=default seed=999 n=741109 miss=0
+OR arm=c1_none_g10 var=default seed=999 unit=1.00000 f=0.97708 wire_max=1309 stalls=0/0 tail_drops=0 su=0.000 sets=953587
+ORW arm=c1_none_g10 var=default seed=999 n=763704 miss=0
+OR wall=134s

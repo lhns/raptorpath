@@ -23,7 +23,7 @@ def load(path, var):
         for tag in ("OR ", "ORW ", "ORA "):
             if line.startswith(tag):
                 d = kv(line)
-                if d.get("var") != var:
+                if d.get("var") != var or "arm" not in d:
                     continue
                 key = (d["arm"], int(d["seed"]))
                 pre = tag.strip().lower() + "."
