@@ -1805,8 +1805,7 @@ mod session_binding_tests {
             tx.finish().unwrap();
         }
         sees_refused(&old).await;
-        assert_eq!(srv.refused_handshakes(), 3);
-        // The silent one holds the accept only until the handshake-read deadline.
+        // The accept is serial: the silent peer held it until the handshake-read deadline, then the rest followed.
         sees_refused(&silent).await;
         assert_eq!(srv.refused_handshakes(), 4);
         assert!(!acc.is_finished(), "the accept is still waiting");

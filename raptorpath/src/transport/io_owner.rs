@@ -2268,22 +2268,25 @@ mod tests {
     /// connections, two directions and two names all differ. A constant or a mis-keyed exporter fails this.
     #[tokio::test]
     async fn real_exporters_agree_across_ends_and_differ_per_connection_direction_and_name() {
-        let (c1, s1, _e1) = real_conns().await;
-        let (c2, s2, _e2) = real_conns().await;
-        let (up, down) = (Dir::ClientToServer, Dir::ServerToClient);
-        for name in [0u32, 3] {
-            for d in [up, down] {
-                let a = c1.export_keying_material(d, name).unwrap();
-                assert_eq!(a, s1.export_keying_material(d, name).unwrap(), "ends agree ({d:?}, {name})");
-                assert_ne!(a, [0; 32]);
-                assert_eq!(a, c1.export_keying_material(d, name).unwrap(), "deterministic");
+        OWNER.scope(0, async {
+            let (c1, s1, _e1) = real_conns().await;
+            let (c2, s2, _e2) = real_conns().await;
+            let (up, down) = (Dir::ClientToServer, Dir::ServerToClient);
+            for name in [0u32, 3] {
+                for d in [up, down] {
+                    let a = c1.export_keying_material(d, name).unwrap();
+                    assert_eq!(a, s1.export_keying_material(d, name).unwrap(), "ends agree ({d:?}, {name})");
+                    assert_ne!(a, [0; 32]);
+                    assert_eq!(a, c1.export_keying_material(d, name).unwrap(), "deterministic");
+                }
             }
-        }
-        let base = c1.export_keying_material(up, 3).unwrap();
-        assert_ne!(base, c1.export_keying_material(down, 3).unwrap(), "direction");
-        assert_ne!(base, c1.export_keying_material(up, 4).unwrap(), "name");
-        assert_ne!(base, c2.export_keying_material(up, 3).unwrap(), "connection");
-        assert_eq!(c2.export_keying_material(up, 3).unwrap(), s2.export_keying_material(up, 3).unwrap());
+            let base = c1.export_keying_material(up, 3).unwrap();
+            assert_ne!(base, c1.export_keying_material(down, 3).unwrap(), "direction");
+            assert_ne!(base, c1.export_keying_material(up, 4).unwrap(), "name");
+            assert_ne!(base, c2.export_keying_material(up, 3).unwrap(), "connection");
+            assert_eq!(c2.export_keying_material(up, 3).unwrap(), s2.export_keying_material(up, 3).unwrap());
+        })
+        .await;
     }
 
     /// The decision on real connections: a proof made on connection A verifies at A's server end and is
@@ -2291,42 +2294,45 @@ mod tests {
     /// refuses a missing, wrong, replayed or token-carrying reply and one that answers for another leg.
     #[tokio::test]
     async fn a_proof_captured_on_one_connection_is_refused_on_another() {
-        let (ca, sa, _ea) = real_conns().await;
-        let (cb, sb, _eb) = real_conns().await;
-        let token: session::Token = [0x42; 16];
-        let s = Session::default();
-        s.establish(token).unwrap();
-        let name = 3;
-        let hs = |c: &OwnedConn| Handshake {
-            rejoin_proof: session::proof(&token, &c.export_keying_material(Dir::ClientToServer, name).unwrap()),
-            ..local_handshake(name, 1200)
-        };
-        let decide = |peer: &Handshake, srv: &OwnedConn| {
-            server_reply(&s, 0, peer, local_handshake(0, 1200), |d| srv.export_keying_material(d, peer.path_id))
-        };
-        let a = hs(&ca);
-        let (reply, est) = decide(&a, &sa).ok().expect("A's proof verifies at A's server end");
-        assert!(est.is_none());
-        assert_eq!(reply.path_id, name, "the reply names the leg as the client did");
-        assert!(matches!(decide(&a, &sb), Err(HandshakeFail::Refused(Refusal::BadProof))), "replayed on B");
-        assert!(matches!(decide(&hs(&cb), &sb), Ok(_)), "B's own proof verifies at B");
-        // The client's side of the reply.
-        let exa = |d| ca.export_keying_material(d, name);
-        let exb = |d| cb.export_keying_material(d, name);
-        assert_eq!(client_check(Some(token), name, &reply, &exa).unwrap(), None, "the right reply on its connection");
-        let e = client_check(Some(token), name, &reply, &exb).unwrap_err().to_string();
-        assert!(e.contains("does not verify"), "A's reply replayed to B's client: {e}");
-        let missing = Handshake { rejoin_proof: [0; 32], ..reply.clone() };
-        assert!(client_check(Some(token), name, &missing, &exa).unwrap_err().to_string().contains("does not verify"));
-        let wrong_token = Handshake { session_token: [1; 16], ..reply.clone() };
-        assert!(client_check(Some(token), name, &wrong_token, &exa).unwrap_err().to_string().contains("token on a rejoin"));
-        let other_leg = Handshake { path_id: name + 1, ..reply.clone() };
-        assert!(client_check(Some(token), name, &other_leg, &exa).unwrap_err().to_string().contains("answered for leg"));
-        // A first reply: the token is adopted; a zero token is refused.
-        let first = Handshake { session_token: token, rejoin_proof: [0; 32], ..reply.clone() };
-        assert_eq!(client_check(None, name, &first, &exa).unwrap(), Some(token));
-        let zero = Handshake { session_token: [0; 16], ..first };
-        assert!(client_check(None, name, &zero, &exa).unwrap_err().to_string().contains("no session token"));
+        OWNER.scope(0, async {
+            let (ca, sa, _ea) = real_conns().await;
+            let (cb, sb, _eb) = real_conns().await;
+            let token: session::Token = [0x42; 16];
+            let s = Session::default();
+            s.establish(token).unwrap();
+            let name = 3;
+            let hs = |c: &OwnedConn| Handshake {
+                rejoin_proof: session::proof(&token, &c.export_keying_material(Dir::ClientToServer, name).unwrap()),
+                ..local_handshake(name, 1200)
+            };
+            let decide = |peer: &Handshake, srv: &OwnedConn| {
+                server_reply(&s, 0, peer, local_handshake(0, 1200), |d| srv.export_keying_material(d, peer.path_id))
+            };
+            let a = hs(&ca);
+            let (reply, est) = decide(&a, &sa).ok().expect("A's proof verifies at A's server end");
+            assert!(est.is_none());
+            assert_eq!(reply.path_id, name, "the reply names the leg as the client did");
+            assert!(matches!(decide(&a, &sb), Err(HandshakeFail::Refused(Refusal::BadProof))), "replayed on B");
+            assert!(matches!(decide(&hs(&cb), &sb), Ok(_)), "B's own proof verifies at B");
+            // The client's side of the reply.
+            let exa = |d| ca.export_keying_material(d, name);
+            let exb = |d| cb.export_keying_material(d, name);
+            assert_eq!(client_check(Some(token), name, &reply, &exa).unwrap(), None, "the right reply on its connection");
+            let e = client_check(Some(token), name, &reply, &exb).unwrap_err().to_string();
+            assert!(e.contains("does not verify"), "A's reply replayed to B's client: {e}");
+            let missing = Handshake { rejoin_proof: [0; 32], ..reply.clone() };
+            assert!(client_check(Some(token), name, &missing, &exa).unwrap_err().to_string().contains("does not verify"));
+            let wrong_token = Handshake { session_token: [1; 16], ..reply.clone() };
+            assert!(client_check(Some(token), name, &wrong_token, &exa).unwrap_err().to_string().contains("token on a rejoin"));
+            let other_leg = Handshake { path_id: name + 1, ..reply.clone() };
+            assert!(client_check(Some(token), name, &other_leg, &exa).unwrap_err().to_string().contains("answered for leg"));
+            // A first reply: the token is adopted; a zero token is refused.
+            let first = Handshake { session_token: token, rejoin_proof: [0; 32], ..reply.clone() };
+            assert_eq!(client_check(None, name, &first, &exa).unwrap(), Some(token));
+            let zero = Handshake { session_token: [0; 16], ..first };
+            assert!(client_check(None, name, &zero, &exa).unwrap_err().to_string().contains("no session token"));
+        })
+        .await;
     }
 
     fn wire(m: ControlMessage) -> Bytes {
