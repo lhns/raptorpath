@@ -785,7 +785,9 @@ pub(crate) enum IoCmd {
     /// Close the connection and end the owner.
     Close,
     /// The engine is ending the session: close every pending attempt, then the generation, with SESSION_END.
-    EndSession,
+    /// `ack` fires after the endpoint's flush (`wait_idle`, capped at [`END_FLUSH_CAP`]), so the sender knows the
+    /// CLOSE frames have left (a dropped `ack` also means the owner is gone).
+    EndSession { ack: oneshot::Sender<()> },
     /// The engine's level for this leg (ADR-0085, owner-loop §3.8): `dead` while the scheduler holds it
     /// dead. Repeated every report tick while dead; a lost `false` costs at most one extra attempt.
     Liveness { dead: bool },
@@ -1184,6 +1186,9 @@ impl OwnedConn {
 /// rejoin attempt period, ADR-0085): a silent or garbled peer is refused and the accept goes on.
 pub(crate) const HANDSHAKE_READ_DEADLINE: Duration = REJOIN_T_A;
 
+/// The longest an owner waits for its endpoint's CLOSE frames to leave at the session's end (`wait_idle`).
+pub(crate) const END_FLUSH_CAP: Duration = Duration::from_secs(3);
+
 /// How long the first-generation accept waits for one candidate's QUIC handshake to complete (a stalled Initial
 /// would otherwise hold the serial accept for quinn's idle timeout). A resource bound, not a law: several
 /// Initial retransmissions fit, and a real client that misses it dials again.
@@ -1334,7 +1339,7 @@ async fn owner_body(mut a: OwnerArgs) {
                 (connect(&ep, &a, peer).await, reply)
             }
             IoCmd::Accept { reply } => (accept(&ep, &a).await, reply),
-            IoCmd::Close | IoCmd::EndSession => return,
+            IoCmd::Close | IoCmd::EndSession { .. } => return,
             IoCmd::Liveness { .. } => continue,
             IoCmd::Stream { reply, .. } => {
                 let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", a.path)));
@@ -1360,10 +1365,13 @@ async fn owner_body(mut a: OwnerArgs) {
             }
         }
     };
-    serve(a, conn, ep.clone(), dial_peer, early_readers).await;
-    // Let the CLOSE frames leave (SESSION_END must reach the peer), but never hold the exit: ~3 s at most.
-    let _ = tokio::time::timeout(Duration::from_secs(3), ep.wait_idle()).await;
+    let ack = serve(a, conn, ep.clone(), dial_peer, early_readers).await;
+    // Let the CLOSE frames leave (SESSION_END must reach the peer), but never hold the exit past the cap.
+    let _ = tokio::time::timeout(END_FLUSH_CAP, ep.wait_idle()).await;
     drop(ep);
+    if let Some(ack) = ack {
+        let _ = ack.send(());
+    }
 }
 
 /// A peer whose handshake announces a size outside the range this build
@@ -1894,10 +1902,11 @@ async fn serve(
     ep: Endpoint,
     dial_peer: Option<SocketAddr>,
     early_readers: Option<Readers>,
-) {
+) -> Option<oneshot::Sender<()>> {
     let path = a.path;
     let view = a.view.clone();
     let ctr = &view.ctr;
+    let mut end_ack: Option<oneshot::Sender<()>> = None;
     let copa_wire = crate::scheduler::copa_wire_active();
     let mut cmds: Vec<IoCmd> = Vec::with_capacity(IO_CHANNEL_DEPTH);
     let mut readers: Option<Readers> = None;
@@ -2098,8 +2107,9 @@ async fn serve(
                             let _ = reply.send(Err(anyhow::anyhow!("path {path} is already connected")));
                         }
                         IoCmd::Close => close = true,
-                        IoCmd::EndSession => {
+                        IoCmd::EndSession { ack } => {
                             end_code = CloseCode::SessionEnd;
+                            end_ack = Some(ack);
                             close = true;
                         }
                         IoCmd::Liveness { dead: d } => dead = d,
@@ -2415,6 +2425,7 @@ async fn serve(
     drop(rejoin);
     publish(&conn, &view, &bases, true, copa_wire);
     conn.close(end_code);
+    end_ack
 }
 
 /// `reserve_owned` on an optional sender: `None` when absent or closed.

@@ -296,6 +296,9 @@ pub struct QuicTransport {
     session: Arc<Session>,
 }
 
+/// The longest `end_all` waits for every owner's flush: the owners' own cap plus a margin.
+const END_ALL_WAIT: Duration = Duration::from_millis(io_owner::END_FLUSH_CAP.as_millis() as u64 + 500);
+
 impl QuicTransport {
     /// Create a new transport with endpoints bound to the given addresses.
     ///
@@ -795,24 +798,26 @@ impl QuicTransport {
     }
 
     /// The engine's exit (owner-loop §3.8): every leg's owner closes its pending attempt first, then its
-    /// connection, with SESSION_END, and the endpoint gets the flush (`wait_idle`, capped in the owner). Waits for
-    /// the owners to end, at most ~3 s, so the CLOSE frames leave before the process does.
+    /// connection, with SESSION_END, and flushes its endpoint (`wait_idle`, capped at `END_FLUSH_CAP`). Waits for
+    /// each owner's ack that the flush is done, at most `END_ALL_WAIT` in all, so the CLOSE frames leave before
+    /// the process does.
     pub async fn end_all(&self) {
-        let txs: Vec<_> = self.paths.iter().map(|p| p.value().tx.clone()).collect();
-        for tx in &txs {
-            let tx = tx.clone();
-            if tx.try_send(IoCmd::EndSession).is_err() {
-                tokio::spawn(async move {
-                    let _ = tx.send(IoCmd::EndSession).await;
-                });
+        let mut acks = Vec::new();
+        for p in self.paths.iter() {
+            let (ack, done) = tokio::sync::oneshot::channel();
+            let tx = p.value().tx.clone();
+            if tx.try_send(IoCmd::EndSession { ack }).is_ok() {
+                acks.push(done);
             }
+            // A full command channel: the owner is saturated and is not waited on; its connection closes when
+            // the transport drops (the peer then reads a death after H, never a wrong end).
         }
         let all = async {
-            for t in &txs {
-                t.closed().await;
+            for d in acks {
+                let _ = d.await; // a dropped ack: the owner is gone
             }
         };
-        let _ = tokio::time::timeout(std::time::Duration::from_millis(3_500), all).await;
+        let _ = tokio::time::timeout(END_ALL_WAIT, all).await;
     }
 
     /// Remove a path at runtime: its owner closes the connection and ends.
@@ -1724,6 +1729,20 @@ mod close_code_loopback_tests {
     async fn the_end_of_a_session_reaches_the_peer_as_session_end() {
         let (server, client, _keep) = pair().await;
         drop(client);
+        let k = peer_loss(&server).await;
+        assert_eq!(k, LostKind::Closed(CloseCode::SessionEnd));
+        assert_eq!(k.class(), LossClass::Ended);
+    }
+
+    /// `end_all` returns only after each owner's flush: the peer's close is SESSION_END and arrives within a
+    /// bounded time of the call returning (the owner's `wait_idle` ran before the ack), with the transport still
+    /// alive (the commands, not the drop, ended the session).
+    #[tokio::test]
+    async fn end_all_acks_after_the_flush_and_the_peer_reads_session_end() {
+        let (server, client, _keep) = pair().await;
+        let t0 = std::time::Instant::now();
+        client.end_all().await;
+        assert!(t0.elapsed() < END_ALL_WAIT, "end_all held past its bound: {:?}", t0.elapsed());
         let k = peer_loss(&server).await;
         assert_eq!(k, LostKind::Closed(CloseCode::SessionEnd));
         assert_eq!(k.class(), LossClass::Ended);

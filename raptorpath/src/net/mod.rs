@@ -927,8 +927,14 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
                 let _ = rv.try_send(SenderCmd::Revive(p));
             }),
             // A leg ended by PATH_REMOVED or SESSION_END is dropped from the scheduler: no death, no attempt.
+            // Reliable: a full channel falls back to a task that waits for room, as `remove_path` does.
             Arc::new(move |p| {
-                let _ = ended_tx.try_send(SenderCmd::RemovePath(p));
+                if let Err(mpsc::error::TrySendError::Full(cmd)) = ended_tx.try_send(SenderCmd::RemovePath(p)) {
+                    let tx = ended_tx.clone();
+                    tokio::spawn(async move {
+                        let _ = tx.send(cmd).await;
+                    });
+                }
             }),
         );
     }
@@ -1382,16 +1388,19 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // by signal, and its exit flush runs then).
     let lost_transport = transport_arc.clone();
     let mut peer_lost = None;
+    // A failed task ends the tunnel too, but through the same close below: SESSION_END on every leg, then the
+    // route and DNS cleanup, before the error is returned.
+    let mut exit: anyhow::Result<()> = Ok(());
     tokio::select! {
         reason = lost_transport.session_end(), if !config.is_server => {
             error!(%reason, "the session is over — the peer is gone or ended it; shutting down tunnel");
             peer_lost = Some(anyhow::anyhow!("peer lost: {reason}"));
         }
-        r = sender_handle => { log_task_exit("sender", &r); r?; }
-        r = receiver_handle => { log_task_exit("receiver", &r); r?; }
-        r = report_handle => { log_task_exit("path-report", &r); r?; }
-        r = cmd_handle => { log_task_exit("path-cmd", &r); r?; }
-        r = ctrl_handle => { log_task_exit("control-fastpath", &r); r?; }
+        r = sender_handle => { log_task_exit("sender", &r); exit = r.map_err(Into::into); }
+        r = receiver_handle => { log_task_exit("receiver", &r); exit = r.map_err(Into::into); }
+        r = report_handle => { log_task_exit("path-report", &r); exit = r.map_err(Into::into); }
+        r = cmd_handle => { log_task_exit("path-cmd", &r); exit = r.map_err(Into::into); }
+        r = ctrl_handle => { log_task_exit("control-fastpath", &r); exit = r.map_err(Into::into); }
     }
 
     // The session ends: SESSION_END on every leg, flushed, so a peer reads an end and not a death.
@@ -1405,7 +1414,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         routing::revert_dns(dns).await;
     }
 
-    peer_lost.map_or(Ok(()), Err)
+    peer_lost.map_or(exit, Err)
 }
 
 /// Log why a top-level tunnel task exited. main()'s select! treats any task
