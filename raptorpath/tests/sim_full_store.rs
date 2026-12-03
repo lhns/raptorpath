@@ -66,8 +66,9 @@ fn row() {
         seed,
         paths: 2,
         bytes,
-        hint: "bulk",
-        reliable: Some(true),
+        // `FS_HINT=realtime` runs the Realtime named point (rho = 0.99); the default is Bulk (rho = 1).
+        hint: if std::env::var("FS_HINT").as_deref() == Ok("realtime") { "realtime" } else { "bulk" },
+        reliable: (std::env::var("FS_HINT").as_deref() != Ok("realtime")).then_some(true),
         loss: 0.0, // per leg, from SIM_LEG<i>
         jitter_ms: 0,
         limit_s,
