@@ -952,7 +952,7 @@ a branch.
 - *6. clamp bind:* 1024 bound in every post-warm-up c1s window while it was the shipped single-path ceiling (§11.2)
 - *7. inputs honest?:* as F01
 - *8. NO-MODE-SWITCH:* experiment gates, not dials
-- *9. verdict:* **UNDERIVED**: kept as A/B arms; the quadratic SUM_CAP=0 arm is pinned as a documented defect (path_scaled_store_cap_value_is_quadratic_in_n_the_documented_defect). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): the formula lacked the Copa-feed Sigma cwnd seat in the same function. RWM_STORE_GAIN is read only inside refresh_store_cap, all of it under plain_dyn_cap (sender_phases.rs:62), and in one log line (net/mod.rs:1788), so the gain goes with the arms
+- *9. verdict:* **UNDERIVED**: kept as A/B arms; the quadratic SUM_CAP=0 arm is pinned as a documented defect (path_scaled_store_cap_value_is_quadratic_in_n_the_documented_defect). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): the formula lacked the Copa-feed Sigma cwnd seat in the same function. RWM_STORE_GAIN is read only inside refresh_store_cap, all of it under plain_dyn_cap (sender_phases.rs:62), and in one log line (net/mod.rs:1788), so the gain goes with the arms. model-delete-dead-laws (2026-12-03) checked and left the row: the four gates are live opt-in env reads that select code when set (gates.rs:334, :380, :381, :384; sender_phases.rs:143, :179-194; net/mod.rs:2104-2119), pinned by gates/tests.rs and decision_trace_pin.rs; deleting them is an engine change in net/mod.rs and waits on F01's battery
 - *10. fix class, priority:* delete in two steps: the four arms and RWM_STORE_GAIN after F01's battery (keep RWM_STORE=<n> as the one control); 1024 only after ADR-0084 A6, since store_max is the effective cap wherever plain_dyn_cap is false (net/mod.rs:2463-2471), which includes every rho < 1 run; **P3**, rank 64; depends on F01
 - *flags:* measured partial, gauge partial
 
@@ -1366,7 +1366,7 @@ a branch.
 - *6. clamp bind:* [0,1]
 - *7. inputs honest?:* none on main (the removed law read srtt = E01 of the worst-eps path and rttvar = 0.1*srtt)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **OK**: status §51 block 51, the copy diagnosis (2026-11-19). The earlier DEGENERATE(L1: never fires) is withdrawn: at ρ = 1 the decision fires on every row above Bulk in both cells of the off-Bulk sweep. Formula against its sentence: the paper's P_lost is the posterior that a symbol sent once is still missing, and assumes a spread of ages in the buffer (§3.2). The code evaluates it on one seq only, `retransmit_buffer.first()`, the cumulative-ack blocker, on its ORIGINAL send age, on every debt slot. A copy re-stamps nothing, writes no `nack_retx_at` and is not conditioned on copies in flight, so between two cumulative advances every slot copies the same seq. Measured: copies are 4–7× true wire losses, at least about 70 % land below the receiver's decode floor, and the NACK path already resends each loss about once. At c8 the blocker's age (5–7 s) pins P_lost at about 1, so no proactive coded symbol is sent on two paths at any δ. An honest E01 makes it worse (an earlier knee); E09 cannot matter at that age. So E01 / E09 are inputs, not the cause. Ledger wave 2026-12-01 (S review): **dead on main.** ADR-0079 deleted the copy branch (a2262a4e); every proactive slot is coded (emit_source.rs:755-760) and paper §3.2 records the removed law. The PINNED, UNDERIVED and DISHONEST-INPUT tags described that law and are withdrawn; OK now means the shipped constant (no copies). Witness: taper=0, plost=0 and pslot>0 at row end on 24/24 S2 rows of VM batch 1 Stage A (docs/l1-raw/vmb1/sa-diag-ld.tgz, folder sa/diag-ld; all Auto; post hoc). Rank and priority are left for the owner
+- *9. verdict:* **OK**: status §51 block 51, the copy diagnosis (2026-11-19). The earlier DEGENERATE(L1: never fires) is withdrawn: at ρ = 1 the decision fires on every row above Bulk in both cells of the off-Bulk sweep. Formula against its sentence: the paper's P_lost is the posterior that a symbol sent once is still missing, and assumes a spread of ages in the buffer (§3.2). The code evaluates it on one seq only, `retransmit_buffer.first()`, the cumulative-ack blocker, on its ORIGINAL send age, on every debt slot. A copy re-stamps nothing, writes no `nack_retx_at` and is not conditioned on copies in flight, so between two cumulative advances every slot copies the same seq. Measured: copies are 4–7× true wire losses, at least about 70 % land below the receiver's decode floor, and the NACK path already resends each loss about once. At c8 the blocker's age (5–7 s) pins P_lost at about 1, so no proactive coded symbol is sent on two paths at any δ. An honest E01 makes it worse (an earlier knee); E09 cannot matter at that age. So E01 / E09 are inputs, not the cause. Ledger wave 2026-12-01 (S review): **dead on main.** ADR-0079 deleted the copy branch (a2262a4e); every proactive slot is coded (emit_source.rs:755-760) and paper §3.2 records the removed law. The PINNED, UNDERIVED and DISHONEST-INPUT tags described that law and are withdrawn; OK now means the shipped constant (no copies). Witness: taper=0, plost=0 and pslot>0 at row end on 24/24 S2 rows of VM batch 1 Stage A (docs/l1-raw/vmb1/sa-diag-ld.tgz, folder sa/diag-ld; all Auto; post hoc). Rank and priority are left for the owner. Closed by deletion (model-delete-dead-laws, cfcb1ddd): the stale emit_source.rs header paragraph about the shed decision inside the P_lost retransmit branch is removed; no code reads p_lost on the engine side
 - *10. fix class, priority:* done: deleted on main (ADR-0079, a2262a4e); bounded by tests/s06_no_copy.rs and tests/sim_s06_nack.rs; **P2**, rank 33
 - *flags:* measured yes, gauge yes
 
@@ -1720,9 +1720,9 @@ a branch.
 
 #### C13
 
-**T_cut give-up horizon (wasm model)** (model only, no reader: the sim call site was removed on 2026-11-14 (c42331e9); find_t_cut feeds only ThreeVarResult.t_cut, which no page reads)
+**T_cut give-up horizon (wasm model)** (none on main: find_t_cut and its fields were deleted (cfcb1ddd, model-delete-dead-laws); row kept as the record. The sim call site had gone on 2026-11-14 (c42331e9))
 
-- *1. location:* raptorpath-math/src/lib.rs:1289 find_t_cut, called by the triangle solvers :1346, :1353, :1367; wasm export raptorpath-wasm/src/lib.rs:162; the former sim site (cut = max(t_cut, 2*RTT)) is gone
+- *1. location:* removed: raptorpath-math find_t_cut, p_recovered_within, compute_buffer_max and the t_cut and buffer_max fields of ThreeVarResult; the wasm export and both pages' JS glue; the former sim site (cut = max(t_cut, 2*RTT)) went with c42331e9
 - *2. formula (code):* 
 
   ```text
@@ -1735,8 +1735,8 @@ a branch.
 - *6. clamp bind:* 10W search cap (no provenance); the 2*RTT floor is gone
 - *7. inputs honest?:* uses the TRUE q (agg_q), not an estimate
 - *8. NO-MODE-SWITCH:* no reader on main (the steps at non-preset rho* 0.983332 and 0.988175, wasm audit F4, were in the removed site)
-- *9. verdict:* **UNDERIVED**: two-valued over its range (§3.10 item 1); no engine caller. Ledger wave 2026-12-01 (C review): **the row's site is gone.** c42331e9 removed the sim's find_t_cut call and its 2*RTT floor; give-up law (ii) took its place (M04). find_t_cut now reaches no decision and no display: the page wrappers return tCut (interactive-visualizer.html:2562-2570) and nothing reads it. PINNED described the removed site and is withdrawn; UNDERIVED stays for the 10W cap. The only test, test_find_t_cut_monotone_in_rho, is ordinal, not the bounding test CLAUDE.md names. depends_on R03 and ships_with M04 no longer hold
-- *10. fix class, priority:* delete: find_t_cut and its fields, the wasm export and JS glue, its mutants-baseline entries; the paper's T_cut text goes with three-knobs L5 (owner pick); **P3**, rank 42
+- *9. verdict:* **UNDERIVED**: two-valued over its range (§3.10 item 1); no engine caller. Ledger wave 2026-12-01 (C review): **the row's site is gone.** c42331e9 removed the sim's find_t_cut call and its 2*RTT floor; give-up law (ii) took its place (M04). find_t_cut now reaches no decision and no display: the page wrappers return tCut (interactive-visualizer.html:2562-2570) and nothing reads it. PINNED described the removed site and is withdrawn; UNDERIVED stays for the 10W cap. The only test (an ordinal monotone-in-rho check, deleted with the function) was ordinal, not the bounding test CLAUDE.md named. depends_on R03 and ships_with M04 no longer hold. Deleted in cfcb1ddd (model-delete-dead-laws): goldens unchanged, both .mjs gates and test_continuum_one_law_across_the_dial green, the release binary identical (.text and size identical, .rodata 4 bytes: a panic-location line number shifted)
+- *10. fix class, priority:* done: deleted on main (cfcb1ddd): find_t_cut, p_recovered_within, compute_buffer_max, the t_cut and buffer_max fields, the wasm export and JS glue, the ordinal test, 63 mutants-baseline lines and the CLAUDE.md sentence. Open: the paper's T_cut text (§3.5, §4.10, §6, A.3) goes with three-knobs L5 (owner pick); **P3**, rank 42
 - *flags:* measured no, gauge n/a
 
 
@@ -1909,7 +1909,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* spare (K04)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED**: §11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needs both RWM_XPATH_REPAIR and the generation seat
+- *9. verdict:* **UNDERIVED**: §11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needs both RWM_XPATH_REPAIR and the generation seat. model-delete-dead-laws (2026-12-03) checked and left the row: place_repair_spare_path is called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by scheduler/tests.rs:913-950; it is a live opt-in seat, not dead, and goes with the generation seat's disposition
 - *10. fix class, priority:* derive or delete; **P3**, rank 62; depends on K04
 - *flags:* measured no, gauge no
 
@@ -2070,7 +2070,7 @@ a branch.
 
 **wasm store pool 512 per path** (model only)
 
-- *1. location:* raptorpath-wasm/src/lib.rs:422 STORE_PER_PATH, :2463 stall
+- *1. location:* raptorpath-wasm/src/lib.rs:417 STORE_PER_PATH, :2463 stall
 - *2. formula (code):* 
 
   ```text
@@ -2112,7 +2112,7 @@ a branch.
 
 **wasm rate beta-guard and the dead classic-hint machine** (model only; the classic-hint machine and the beta = 0 fast path were deleted on main (d9a2a3d4, 2026-11-14))
 
-- *1. location:* raptorpath-wasm/src/lib.rs:1561 rate_now (no beta guard), :2070 named-hint alias table, :2897 get_completion_exposure; residue :1430 continuum_tail `if self.bulkness <= 0.0` (display only)
+- *1. location:* raptorpath-wasm/src/lib.rs:1556 rate_now (no beta guard), :2070 named-hint alias table, :2892 get_completion_exposure; residue :1424 continuum_tail `if self.bulkness <= 0.0` (display only)
 - *2. formula (code):* 
 
   ```text
@@ -2133,7 +2133,7 @@ a branch.
 
 **wasm give-up law (cartoon + sim; was V5/V6 and W14)** (model only (UI))
 
-- *1. location:* raptorpath-wasm/src/lib.rs:296 giveup_budget (JS export), sim give-up loop :2566; the cartoon law in interactive-visualizer.html (merge 56388aee; line in evidence)
+- *1. location:* raptorpath-wasm/src/lib.rs:291 giveup_budget (JS export), sim give-up loop :2566; the cartoon law in interactive-visualizer.html (merge 56388aee; line in evidence)
 - *2. formula (code):* 
 
   ```text
