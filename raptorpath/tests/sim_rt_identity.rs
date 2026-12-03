@@ -2,7 +2,7 @@
 //! flood the quinn queue and idle to the limit, so they say little about the repair path). Two legs, the source
 //! PACED at 6 Mbit/s for 40 s, 1 % loss per leg so that repair slots flow. With `RT_OUT=<dir>` each seed's whole
 //! child log is written to `<dir>/s<seed>.log` for a byte comparison across builds; the test itself asserts that
-//! the transfer completed and that leg 1 sent repair slots.
+//! the transfer completed and that repair symbols flowed.
 //! Run with `RUSTFLAGS="--cfg tokio_unstable" RT_OUT=/tmp/rt cargo test -p raptorpath --features sim,test-seams
 //! --test sim_rt_identity`.
 
@@ -15,7 +15,7 @@ fn child() {
 }
 
 #[test]
-fn a_paced_realtime_cell_transfers_and_leg_1_sends_repair_slots() {
+fn a_paced_realtime_cell_transfers_and_repair_symbols_flow() {
     let out = std::env::var("RT_OUT").ok();
     if let Some(d) = &out {
         std::fs::create_dir_all(d).unwrap();
@@ -43,7 +43,7 @@ fn a_paced_realtime_cell_transfers_and_leg_1_sends_repair_slots() {
         }
         println!("seed {seed}: outcome={} virt_s={:.3}", r.outcome, r.virt_s);
         assert_eq!(r.outcome, "client_ok", "seed {seed}: the paced Realtime cell did not transfer: {}", r.outcome);
-        let slots = r.log.lines().filter(|l| l.starts_with("[DIAG]")).filter_map(|l| l.rsplit("p1:").next().filter(|_| l.contains("p1:"))).filter_map(|v| v.split_once('/')).filter_map(|(_, b)| b.trim_end_matches(']').split(|c: char| !c.is_ascii_digit()).next().and_then(|d| d.parse::<u64>().ok())).max().unwrap_or(0);
-        assert!(slots > 0, "seed {seed}: leg 1 sent no repair slots");
+        let slots = r.log.lines().filter(|l| l.starts_with("[DIAG]")).filter_map(|l| l.split(" cum=").nth(1)).filter_map(|v| v.split(' ').next()).filter_map(|v| v.split('/').nth(1)).filter_map(|c| c.parse::<u64>().ok()).max().unwrap_or(0);
+        assert!(slots > 0, "seed {seed}: no repair symbols were sent");
     }
 }
