@@ -124,7 +124,10 @@ fn read(r: &ChildRun, from_s: f64) -> Read {
         } else if let Some(t) = tick(ln, "[DIAG]") {
             if let Some(i) = ln.find(" cum=") {
                 let v: Vec<f64> = ln[i + 5..].split([' ', '/']).take(2).filter_map(|x| x.parse().ok()).collect();
-                if v.len() == 2 {
+                // Both peers print `[DIAG]`; the receiver's sender sends only acks and its perf ack
+                // (a few source symbols). The data sender's totals are monotone and dominate, so a
+                // line below the running maximum is the other peer's.
+                if v.len() == 2 && v[0] >= cum.last().unwrap().1 {
                     cum.push((t, v[0], v[1]));
                 }
             }
@@ -214,7 +217,13 @@ fn turn_size_sweep() {
         for &seed in &seeds {
             let sc = cell(seed, hint, rel, gate, bytes, 48_000 + 10 * i as u16, &extra);
             match std::panic::catch_unwind(|| run(&sc)) {
-                Ok(r) => println!("{}", line(name, seed, &read(&r, from))),
+                Ok(r) => {
+                    // `GRTG_DUMP=<dir>`: keep the child's log for reading outside the test.
+                    if let Some(d) = std::env::var_os("GRTG_DUMP") {
+                        let _ = std::fs::write(std::path::Path::new(&d).join(format!("{name}-{seed}.log")), &r.log);
+                    }
+                    println!("{}", line(name, seed, &read(&r, from)))
+                }
                 Err(_) => println!("TURN {name} seed={seed} CHILD FAILED"),
             }
         }
