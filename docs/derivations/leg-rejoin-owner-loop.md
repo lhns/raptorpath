@@ -425,6 +425,42 @@ Verdict: the registered criterion FAILS at (a) on Bulk (the base fails it too), 
 Bulk. The diagnosis above is the wire's +49 B on one packet per leg; no behaviour other than that packet's
 arrival slot is involved (5 of the 6 Bulk limit rows are the base's too; the sixth is the slot-shifted row above). The loop commits (5 and 6) are checked for byte identity against this commit, not against `a2119b65`.
 
+#### Amendment to the commit-4 criterion (2026-12-03, after Fable's review of `a07fafc5`)
+
+The registered text said "any failure of (a) aborts the loop commits". (a) failed on Bulk, and the build went on to
+commits 5 and 6 on the strength of the diagnosis alone: the abort was overridden by the builder, which the registered
+text did not allow, and that is recorded here as a process fault, not as a pass. The criterion itself was
+mis-specified in three places:
+- **(a)** was written as "every row completes", but the base does not: 5 of the 6 Bulk limit rows are the base's
+  own (and every Realtime row stalls on both arms, §5.2 above). (a) can only be read as paired (the candidate
+  completes every row the base completes), and was never meant to catch a harness limit.
+- **(c)** is a minimum over 200 pairs with no noise floor: with 13 up, 13 down and 174 ties in the commit-4 pairs
+  the extremes are the stalled rows' timing, not a systematic loss. The paired goodput read of Fable's check, and
+  ours on the same rows (`goodsign.py`): commit 4 against the base, median +0.000 %, mean -0.26 % (Fable; -0.61 %
+  by this script's window), 3 pairs below and 3 above +-5 %, sign test p = 0.23 (ours: 13 up, 13 down, p = 1.0).
+- **(b)**'s `qcwnd` mask was chosen after the fact (once the diagnosis named `qcwnd` as the first moved field), so
+  the 87 % / 92 % are descriptive, not a pass.
+
+Goodput of the loop commits, the same read: commit 6 against the base median +0.000 %, mean +8.0 %, 23 up, 14
+down, 163 ties, p = 0.19; commit 6 against commit 5 (the rows that differ are the 14 stalled ones, the rejoin
+acting): 13 up, 1 down, mean +9.5 %, p = 0.002.
+
+**Registered, before the run: the padded-v10 control arm.** The diagnosis (the Handshake packet is 48 B larger and
+moves arrival slots) predicts that a v10 binary whose only change is that size is indistinguishable from commit 4 on
+the identity rows. The control tests exactly that.
+- **Arm:** `a2119b65` with `Handshake` gaining 48 zero bytes (`pad_a: [u8; 16]`, `pad_b: [u8; 32]`: v11's token and
+  proof, no logic) and TLS early data off in the sim server config (`max_early_data_size = 0`); nothing else: no
+  token, no proof, no exporter, no `ring`, version still 10. Branch `ctl-pad` (f3998268).
+- **Compared with:** commit 4 with its follow-up (`CB` / `CR`, the rows already run), the same 200 Bulk and 200
+  Realtime rho = 0.99 seeds and cells.
+- **Prediction:** the client `[DIAG]` logs are byte-identical on at least 190 of 200 rows in each set, ties
+  included (the void setup failures, if any, are re-run), and `virt_s` and the outcome are equal on every
+  identical row. Anything lower means the +48 B Handshake is not the whole difference between v10 and v11 (the
+  candidates: the exporter's TLS key schedule use, the `ring` dependency's effect on the handshake flight, the
+  token's RNG stream, the version number itself), and the diagnosis is wrong or incomplete.
+- A byte-identical result closes the §5.2 question: commit 4's difference from the base is its Handshake size and
+  nothing else, so commit 4 is the base for the loop commits; a miss reopens it before anything is built further.
+
 #### Result for commits 5 and 6 (checked against commit 4, 2026-12-03, Docker sim, 50 seeds x W 256/272/288/304)
 
 | arm | commit 5 vs commit 4 | commit 6 vs commit 5 |
