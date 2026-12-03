@@ -1794,6 +1794,7 @@ mod close_code_loopback_tests {
         let t0 = std::time::Instant::now();
         client.end_all().await;
         let held = t0.elapsed();
+        eprintln!("[END_ALL] held {held:?}");
         assert!(held < END_ALL_WAIT, "end_all held past its bound: {held:?}");
         // The ack follows the owner's `wait_idle`, which holds for the peer's close handshake: an `end_all`
         // that returned at once (the old fire-and-forget) would be well under a tick of the loopback RTT.
