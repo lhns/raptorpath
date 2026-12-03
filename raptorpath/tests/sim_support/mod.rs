@@ -370,7 +370,7 @@ pub fn child() {
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_secs_f64(at)).await;
                     // Its own connection-id streams: the real client's would route its Initial to the live connection.
-                    raptorpath::sim::set_stream_salt(i as u64 + 1);
+                    let _ = i; // main has no stream salt (the stranger row is not part of this arm)
                     let (tun, mem) = raptorpath::tun::TunInterface::memory(1500);
                     let r = raptorpath::net::run_with_tun(cfg, tun).await;
                     drop(mem);
