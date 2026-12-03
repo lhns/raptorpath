@@ -25,7 +25,7 @@
   R: n goodput/share 192:10/10 224:9/9 256:14/14 288:10/10 304:9/9 320:9/9 336:9/9 352:0/0 384:10/10 448:9/9 512:0/0 640:0/0 768:0/0 2048:12/12
   G: n goodput/share 192:10/10 224:8/8 256:14/14 288:8/8 304:9/9 320:9/9 336:10/10 352:0/0 384:8/8 448:8/8 512:0/0 640:0/0 768:0/0 2048:14/14
   G7: n goodput/share 192:0/0 224:0/0 256:0/0 288:0/0 304:0/0 320:0/0 336:0/0 352:0/0 384:0/0 448:0/0 512:0/0 640:0/0 768:0/0 2048:0/0
-== witness R (release identity): PASS (RESULT PASS: only raptorpath/tests/ and docs/ differ from 67a5ba59)
+== witness R (release identity): PASS (RESULT PASS: the release binary, .text and .rodata are identical to the base)
 == witness I (identity row): PASS (M W320 s42 -c.log byte-equal to round 1's fidelity row: True)
   arm witness M: FAIL (0/113 rows pass (gate=0, quic_cc=-, [QCC] =0, gate=on =0, pool = W/2, RWM_STORE unset); failing: ['W192s201', 'W192s202', 'W192s203', 'W192s204', 'W192s205', 'W192s206', 'W192s207', 'W192s208'])
   arm witness R: FAIL (0/101 rows pass (gate=0, quic_cc=bbr_rs, [QCC] >0, gate=on =0, pool = W/2, RWM_STORE unset); failing: ['W192s201', 'W192s202', 'W192s203', 'W192s204', 'W192s205', 'W192s206', 'W192s207', 'W192s208'])
@@ -36,6 +36,11 @@
    R W 2048: median 106.38 [103.23, 106.97] n = 12
    G W 2048: median 107.09 [106.02, 107.48] n = 14
    G7 W 2048: median nan [nan, nan] n = 0
+== plateau gauge (reported): max over static W of the cell median goodput / the arm's own control; above 1.0 the own control is not the arm's plateau
+   M: 1.004 at W 448
+   R: 1.022 at W 448
+   G: 1.015 at W 448
+   G7: -
 == W95 at the arm's own control (scored: the last upward crossing); main's-control, LATE-rate and post-exit readings reported
   M: gp/own ctl 192:0.809 224:0.853 256:0.892 288:0.926 304:0.937 320:0.949 336:0.962 352:- 384:0.993 448:1.004 512:- 640:- 768:-
      W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan -> UNSCOREABLE (global: M's arm witness)
@@ -91,6 +96,7 @@
    x=0 & B>0 ticks 1: - - - - - - - - - - - - - -
    store at cap (O = C): - - - - - - - - - - - - - -
    tau_floor_bind: - - - - - - - - - - - - - -
+   qcwnd 0 dgr: - - - - - - - - - - - - - -
    qcwnd 1 dgr: - - - - - - - - - - - - - -
    leg-1 start-up exit s: 0.0 0.0 0.0 0.0 0.0 0.0 0.0 - - 0.0 - - - 0.0
    leg-1 qm=S share (LATE): - - - - - - - - - - - - - -
@@ -120,6 +126,7 @@
    x=0 & B>0 ticks 1: - - - - - - - - - - - - - -
    store at cap (O = C): - - - - - - - - - - - - - -
    tau_floor_bind: - - - - - - - - - - - - - -
+   qcwnd 0 dgr: - - - - - - - - - - - - - -
    qcwnd 1 dgr: - - - - - - - - - - - - - -
    leg-1 start-up exit s: 0.0 0.0 0.0 0.0 0.0 0.0 0.0 - 0.0 0.0 - - - 0.0
    leg-1 qm=S share (LATE): - - - - - - - - - - - - - -
@@ -149,6 +156,7 @@
    x=0 & B>0 ticks 1: - - - - - - - - - - - - - -
    store at cap (O = C): - - - - - - - - - - - - - -
    tau_floor_bind: - - - - - - - - - - - - - -
+   qcwnd 0 dgr: - - - - - - - - - - - - - -
    qcwnd 1 dgr: - - - - - - - - - - - - - -
    leg-1 start-up exit s: 0.0 0.0 0.0 0.0 0.0 0.0 0.0 - 0.0 0.0 - - - 0.0
    leg-1 qm=S share (LATE): - - - - - - - - - - - - - -
@@ -178,6 +186,7 @@
    x=0 & B>0 ticks 1: - - - - - - - - - - - - - -
    store at cap (O = C): - - - - - - - - - - - - - -
    tau_floor_bind: - - - - - - - - - - - - - -
+   qcwnd 0 dgr: - - - - - - - - - - - - - -
    qcwnd 1 dgr: - - - - - - - - - - - - - -
    leg-1 start-up exit s: - - - - - - - - - - - - - -
    leg-1 qm=S share (LATE): - - - - - - - - - - - - - -

@@ -273,10 +273,21 @@ def ctl_of(cells, a, key, f, own):
     return st.median(r[key] for r in v) if v else float("nan")
 
 
-def boots_of(cells, seed=7, key="gp", f="gp", own=True):
+def floor_cells(cells, a, key, f, nmin):
+    """{W: rows with the field} for arm a; a cell with fewer than nmin such rows is emptied (the reading is then not
+    computable rather than computed on a selected subsample, §6.1)."""
+    out = {}
+    for w in WS + (CTL,):
+        v = rows_with(cells[(a, w)][f], key)
+        out[w] = v if len(v) >= (nmin if w != CTL else max(nmin, 1)) else []
+    return out
+
+
+def boots_of(cells, seed=7, key="gp", f="gp", own=True, nmin=0):
     """Joint bootstrap: per resample, the controls (each arm's own W 2048 rows, or M's) and every arm's static cells."""
-    cr = {a: rows_with(cells[(a if own else "M", CTL)][f], key) for a in ARMS}
-    gpc = {a: {w: rows_with(cells[(a, w)][f], key) for w in WS} for a in ARMS}
+    fc = {a: floor_cells(cells, a, key, f, nmin) for a in ARMS}
+    cr = {a: fc[a if own else "M"][CTL] for a in ARMS}
+    gpc = {a: {w: fc[a][w] for w in WS} for a in ARMS}
     rnd = random.Random(seed)
     out = []
     for _ in range(NB):
@@ -299,9 +310,15 @@ def decide(cells, wit, glob_fail, boots=None):
     # Readings printed beside D1-D3 (§6.1); they never change a statement, only flag a disagreement:
     # main's control (goodput), the LATE source rate and the post-exit source rate (each against the arm's own control).
     alt = {}
-    for nm, key, f, own, sd in (("main's-control", "gp", "gp", False, 8), ("LATE-rate", "rate", "sh", True, 9), ("post-exit-rate", "post", "sh", True, 10)):
-        WA = {a: w95({w: cells[(a, w)][f] for w in WS}, ctl_of(cells, a, key, f, own), key)[0] for a in ARMS}
-        alt[nm] = (WA, boots_of(cells, seed=sd, key=key, f=f, own=own))
+    for nm, key, f, own, sd, nmin in (("main's-control", "gp", "gp", False, 8, 0), ("LATE-rate", "rate", "sh", True, 9, 0),
+                                      ("post-exit-rate", "post", "sh", True, 10, NMIN)):
+        fc = {a: floor_cells(cells, a, key, f, nmin) for a in ARMS}
+        WA = {}
+        for a in ARMS:
+            cv = fc[a if own else "M"][CTL]
+            c = st.median(r[key] for r in cv) if cv else float("nan")
+            WA[a] = w95({w: fc[a][w] for w in WS}, c, key)[0]
+        alt[nm] = (WA, boots_of(cells, seed=sd, key=key, f=f, own=own, nmin=nmin))
     status = {}
     for a in ARMS:
         last = W[a][0]
@@ -341,6 +358,18 @@ def decide(cells, wit, glob_fail, boots=None):
                 rtxt += " (not computable)"
             elif rside != side:
                 rtxt += f" -- {nm.upper()} DISAGREES"
+        # The absolute check (§6.1): between the two crossings, the per-cell goodput difference x - y must not contradict
+        # the statement (LESS: x carries no less there; MORE: x carries no more). Shown the other way at some cell and
+        # the statement's way at none -> the statement is a plateau difference, flagged.
+        if side != 0:
+            lo_w, hi_w = sorted((W[x][0], W[y][0]))
+            ws_ = [w for w in WS if lo_w <= w <= hi_w and n(cells, x, w, "gp") >= NMIN and n(cells, y, w, "gp") >= NMIN]
+            d_ = {w: diff_ci(cells[(x, w)]["gp"], cells[(y, w)]["gp"], lambda r: r["gp"], seed=w) for w in ws_}
+            pos = [w for w in ws_ if d_[w][0] > 0]
+            neg = [w for w in ws_ if d_[w][1] < 0]
+            against, for_ = (neg, pos) if side < 0 else (pos, neg)
+            if against and not for_:
+                rtxt += f" -- PER-CELL GOODPUT CONTRADICTS at {against}: a plateau difference, not a store difference"
         out = f"{less} ({txt}{rtxt})" if side < 0 else f"{more} ({txt}{rtxt})" if side > 0 else f"NOT SEPARATED ({txt}{rtxt})"
         return f"{tag}: " + out
 
@@ -489,6 +518,11 @@ def score(args):
         own[a] = st.median(v) if v else float("nan")
         lo, hi_ = med_ci(cells[(a, CTL)]["gp"], lambda r: r["gp"], seed=3) if v else (float("nan"),) * 2
         print(f"   {a} W {CTL}: median {own[a]:.2f} [{lo:.2f}, {hi_:.2f}] n = {len(v)}")
+    print("== plateau gauge (reported): max over static W of the cell median goodput / the arm's own control; above 1.0 the"
+          " own control is not the arm's plateau")
+    for a in ARMS:
+        v = [(st.median(r["gp"] for r in cells[(a, w)]["gp"]) / own[a], w) for w in WS if cells[(a, w)]["gp"] and own[a] == own[a]]
+        print(f"   {a}: " + (f"{max(v)[0]:.3f} at W {max(v)[1]}" if v else "-"))
     print("== W95 at the arm's own control (scored: the last upward crossing); main's-control, LATE-rate and post-exit readings reported")
     gpc = {a: {w: cells[(a, w)]["gp"] for w in WS} for a in ARMS}
     for a in ARMS:
@@ -535,7 +569,7 @@ def score(args):
             ("B/x 0 ms", lambda r: r["x"].get("Bx0"), 2), ("B/x 1 ms", lambda r: r["x"].get("Bx1"), 2),
             ("x=0 & B>0 ticks 0", lambda r: r["x"].get("pole0"), 0), ("x=0 & B>0 ticks 1", lambda r: r["x"].get("pole1"), 0),
             ("store at cap (O = C)", lambda r: r["x"].get("at_cap"), 2), ("tau_floor_bind", lambda r: r["x"].get("tfb"), 2),
-            ("qcwnd 1 dgr", lambda r: r["x"].get("qcwnd1"), 0), ("leg-1 start-up exit s", lambda r: r["exit"], 1), ("leg-1 qm=S share (LATE)", lambda r: r["qS"], 2),
+            ("qcwnd 0 dgr", lambda r: r["x"].get("qcwnd0"), 0), ("qcwnd 1 dgr", lambda r: r["x"].get("qcwnd1"), 0), ("leg-1 start-up exit s", lambda r: r["exit"], 1), ("leg-1 qm=S share (LATE)", lambda r: r["qS"], 2),
             ("rows still in start-up after 15 s", lambda r: float(r["exit"] >= 15.0), 2), ("post-exit src/s", lambda r: r["post"], 0)]
     for a in ARMS:
         print(f"-- {a}  (W: " + " ".join(str(w) for w in WS + (CTL,)) + ")")
@@ -655,7 +689,7 @@ def predictions(cells, W, boots, status, lines):
 
 def rows_table(dirs):
     cells, cell_void, ledger = load(dirs)
-    print("arm W seed | gp | share | hand-off share | w0 w1 ms | s0 s1 ms | hand_bind 0 1 | starve 0 1 | L0 | beta 0 1 | B 0 1 | B/x 0 1 ms | poles 0 1 | at_cap | capw | stall | exit s | leg-1 qm=S share | post-exit src/s")
+    print("arm W seed | gp | share | hand-off share | w0 w1 ms | s0 s1 ms | hand_bind 0 1 | starve 0 1 | L0 | beta 0 1 | B 0 1 | B/x 0 1 ms | poles 0 1 | at_cap | capw | stall | qcwnd 0 1 dgr | exit s | leg-1 qm=S share | post-exit src/s")
     for a in ARMS:
         for w in WS + (CTL,):
             for r in sorted(cells[(a, w)]["sh"], key=lambda r: r["seed"]):
@@ -663,7 +697,7 @@ def rows_table(dirs):
                 print(f"{a} {w} {r['seed']} | {r['gp']:.1f} | {r['share']:.4f} | {fm(x.get('s_hand'))} | {r['w'][0]:.1f} {r['w'][1]:.1f} | "
                       f"{r['s'][0]:.0f} {r['s'][1]:.0f} | {fm(x.get('h_hb0'), 2)} {fm(x.get('h_hb1'), 2)} | {fm(x.get('h_starve0'))} {fm(x.get('h_starve1'))} | "
                       f"{fm(x.get('h_L0'), 2)} | {fm(x.get('h_beta0'), 1)} {fm(x.get('h_beta1'), 1)} | {fm(x.get('B0'), 0)} {fm(x.get('B1'), 0)} | {fm(x.get('Bx0'), 2)} {fm(x.get('Bx1'), 2)} | "
-                      f"{fm(x.get('pole0'), 0)} {fm(x.get('pole1'), 0)} | {fm(x.get('at_cap'), 2)} | {r['capw']:.2f} | {r['stall'] or '-'} | "
+                      f"{fm(x.get('pole0'), 0)} {fm(x.get('pole1'), 0)} | {fm(x.get('at_cap'), 2)} | {r['capw']:.2f} | {r['stall'] or '-'} | {fm(x.get('qcwnd0'), 0)} {fm(x.get('qcwnd1'), 0)} | "
                       f"{r['exit']:.1f} | {fm(r['qS'], 2)} | {fm(r['post'], 0)}")
     for x in ledger:
         print("VOID " + " ".join(str(y) for y in x))

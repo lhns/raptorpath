@@ -12,8 +12,8 @@ Status: **stage 0, stage 0b and G7's stage 0 (fidelity) run and reported, not sc
 - **Seeds:** 401–412 (n = 12) on the static cells, 401–420 (n = 20) at W 2048, top-up 421–424 (one round). All fresh.
 - **Primary statistic:** W₉₅ of each machine against **its own** W 2048 goodput (§6.1), bootstrap differences between arms. Reported beside it: the reading at main's control, a LATE-rate and a post-exit-rate reading, and per-cell goodput differences (the absolute reading). **Spill:** the slow leg's source share against 0.9 × its capacity share (0.150, a declared line) at W 256–320, with sensitivity at 0.8 and 0.95 of capacity and the deficit c − S with its interval as the main number.
 - **Decision lines:** D1 G7 against the simulator's main; D2 G7 against R (attribution); D3 R against the simulator's main; D4 the spill on G7 (with the same reading on G, R and M). D1 and D3 are scoped to the simulator's main, which carries quinn's b̂ artefact (§2.3).
-- **Predicted (re-registered after stage 0b, §7):** at the VM's reserve the gate does not bind at small stores and splits like main (S_G7 ≈ S_M, hand_bind ≈ 0 at W 320); D1 does not read LESS STORE; D3 NOT SEPARATED; D4 reads G7 KEEPS MAIN'S SPILL. The 2 ms gate G feeds the slow leg more (S_G > S_M at 288–320) because its small β lets it bind.
-- **Declared gaps (§2.3, §2.6):** the sim's own reserve is 2.05 ms (fixed by G7); quinn's stock BBR (M) loses 2.2–3.2 % of its late source rate in 10 s ProbeRtt dips the VM does not have; at static stores `bbr_rs` keeps leg 1 at its start-up window for the whole row on R, G and G7 alike (the seam does not remove it).
+- **Predicted (re-registered after stage 0b, §7; conditional on the held windows):** at the VM's reserve the gate does not bind at small stores and splits like main (S_G7 ≈ S_M, hand_bind ≈ 0 at W 320); D1 does not read LESS STORE; D3 NOT SEPARATED; D4 reads G7 KEEPS MAIN'S SPILL. The 2 ms gate G feeds the slow leg more (S_G > S_M at 288–320) because its small β lets it bind.
+- **Declared gaps (§2.3, §2.6):** the sim's own reserve is 2.05 ms (fixed by G7); quinn's stock BBR (M) loses 2.2–3.2 % of its late source rate in 10 s ProbeRtt dips the VM does not have; at static stores `bbr_rs` keeps its start-up windows for the whole row on R, G and G7 alike (the seam does not remove them), and they inflate the gate's β (1.9× on leg 0, 3.6–3.9× on leg 1 at W 320), so every gate-arm result at static stores is scoped to the held windows.
 - **Budget:** 704 scored rows, the identity row and 4 smoke rows, ≈ 90 min at stage 0's rate; worst case with a full top-up ≈ 2.5 h. Docker only, no VM.
 
 ## 1. The question and its answers
@@ -116,7 +116,7 @@ The review (Fable, on `bd676aa7`) asked for the reserve to be fixed rather than 
 
 | | G7 sim, median [min, max] | VM G rows | criterion | |
 |---|---|---|---|---|
-| L ms | 7.20 [7.20, 7.20] | 6.9–10.0 | = 7.20 | pass |
+| L ms | 7.20 on all 3 577 gate=on `[HOFF]` lines of the 18 G7 rows (both endpoints) | 6.9–10.0 | = 7.20 | pass |
 | B leg 0 / 1 | 89 [87, 90] / 20 [19, 20] | 78–90 / 16–18 | 58–113 / 12–23 | pass |
 | β leg 0 / 1 | 97.4 [97.1, 97.9] / 19.5 [19.5, 19.8] | 83.5–101 / 16.8–19.0 | 63–126 / 12.6–23.8 | pass |
 | sender wait ms, leg 0 / 1 | 9.0 [8.7, 9.3] / 10.1 [9.8, 10.4] | 7.8–9.5 | 5.9–11.9 | pass |
@@ -144,8 +144,9 @@ The review (Fable, on `bd676aa7`) asked for the reserve to be fixed rather than 
 | LATE source rate /s | 10 957 | 11 168 | 10 949 | 11 538 | 11 825 | 11 761 |
 
 **Reading.**
-- **At static stores leg 1 never leaves `bbr_rs`'s start-up window**, on R, G and G7 alike (17 of 18 rows at W 512 and all 18 at W 320 hold it to the end of the row; `[QCC]` leg 1 in start-up on 0.82–1.00 of LATE reads on those rows). The seam does not remove it: it is the controller's, not the reserve's. The legs are store-limited, and BBR does not end start-up on app-limited samples. Whether the VM's `bbr_rs` does the same at these stores has not been measured (no VM row with `bbr_rs` and the pool knob). **Declared gap on R, G and G7**, reported per row (exit time, qm=S share); the post-exit reading (§6.1) is not computable on such rows and prints so. The window is not the binding limit there (≈ 380 dgr against occupancy 320–512 on two legs), so its first-order effect is on wire queues, not on the split.
-- **The 2 ms gate's share gain at W 320 is the small reserve's.** G reads 0.115 against R's 0.083: with β ≈ 53 the gate closes leg 0 on 9 % of turns. At the VM's reserve (β ≈ 183) it never closes (hand_bind 0.00) and G7 splits as R does (0.085). The earlier n = 1 G rows (0.124 at W 320) were the same 2 ms effect.
+- **At static stores leg 1 never leaves `bbr_rs`'s start-up window**, on R, G and G7 alike (17 of 18 rows at W 512 and all 18 at W 320 hold it to the end of the row; `[QCC]` leg 1 in start-up on 0.82–1.00 of LATE reads on those rows). The seam does not remove it: it is the controller's, not the reserve's. The legs are store-limited, and BBR does not end start-up on app-limited samples. Whether the VM's `bbr_rs` does the same at these stores has not been measured (no VM row with `bbr_rs` and the pool knob). **Declared gap on R, G and G7**, reported per row (exit time, qm=S share, quinn cwnd on both legs); the post-exit reading (§6.1) is not computable on such rows and prints so.
+- **The held windows enter the gate through β.** β = R·L/s with R = 1.25·cwnd/srtt, so it reads the held windows: at W 320 β is 53 / 20 on G and 183 / 76 on G7, against 27.7 / 5.6 and 97.4 / 19.5 at the default store (1.9× on leg 0, 3.6–3.9× on leg 1). Leg 0's window is held too (441–482 dgr against 264–280 at the default store). So G7's not closing at W 320 (hand_bind 0.00) comes from both the reserve and the held windows, and **every gate-arm result at static stores (D1, D2, D4 on G7 and on G; P3c, P6′, P7) is scoped to `bbr_rs` with its start-up windows held**. Whether the VM holds them there is unmeasured (§10).
+- **The 2 ms gate's share gain at W 320 is the small reserve's.** G and G7 differ only in L. G reads 0.115 against R's 0.083: with β ≈ 53 the gate closes leg 0 on 9 % of turns. At the VM's reserve (β ≈ 183, inflated further by the held windows) it never closes (hand_bind 0.00), and G7 splits as R does (0.085). The earlier n = 1 G rows (0.124 at W 320) were the same 2 ms effect.
 - At W 512, G and G7 read 0.151–0.154 against R's 0.124.
 
 ## 2.7 The leg-1 start-up exit (registered reading)
@@ -178,7 +179,7 @@ The review (Fable, on `bd676aa7`) asked for the reserve to be fixed rather than 
 - **Seeds.** 401–412 on every static cell (n = 12), 401–420 at W 2048 (n = 20), for every arm. Top-up 421–424 (§5). Fresh: used before are 7, 11, 42, 101–108, 201–216, 221–224, 231–244, 501–503 (stages 0 and 0b) and 999; 301–324 are named in round 3's unregistered draft and are avoided.
 - **Power** (`power0.py` → `power0.out`, round 2's M rows, not a result of this screen):
   - W₉₅(M) against M's own W 2048 control reads 320.6 on round 2's rows (324.8 against round 2's pooled control). Its 90 % bootstrap range is 312.8–331.7 with a 10-row control and 12-row static cells, 314.7–331.5 with a 20-row control: the control's n beyond 16 buys little, the static cells set the width (≈ 17).
-  - So a W₉₅ difference of ≈ 20 or more between arms is resolvable; smaller differences read NOT SEPARATED.
+  - That width is one arm's. A difference of two own-control W₉₅s, each with its own control resampled, is ≈ √2 wider (90 % half-width ≈ 12), so a difference of ≈ 25 or more is resolvable; smaller ones read NOT SEPARATED.
   - The share has power: main's per-seed sd is 0.0034–0.0037 at W 256–320, so the 90 % interval of a 12-row median is ≈ ±0.003, against the 0.150 line and against arm differences of ≥ 0.01.
 
 ## 5. Voids, n and top-up (applied blind, in this order, before any scored field is read)
@@ -214,6 +215,9 @@ The review (Fable, on `bd676aa7`) asked for the reserve to be fixed rather than 
   - the **LATE-rate** reading (the LATE source rate Σλᵢ against the arm's own W 2048 LATE rate; whole-row goodput includes start-up and the arms do not share a controller: in stage 0 goodput per LATE rate differs by ≈ 4 % between R and G);
   - the **post-exit-rate** reading (§2.7; not computable where rows never leave start-up, which stage 0b predicts for most static cells).
 - **The absolute reading (reported):** per cell, the difference of median goodputs with its 90 % interval, for G7 − R, G7 − M, G7 − G and R − M. It needs no control and shows where along W two machines differ.
+- **The per-cell check on D1–D3 (a flag, registered).** Own controls can turn a plateau difference into a store difference: a machine with a higher plateau needs more store to reach 95 % of it while carrying at least as much as the other machine at every W. So on a line that reads LESS (MORE), the per-cell goodput difference x − y is read at every static cell between the two crossings. If it is shown against the statement at some cell (x − y < 0 for LESS, > 0 for MORE) and for it at none, the line carries **PER-CELL GOODPUT CONTRADICTS at [W…]: a plateau difference, not a store difference**. The statement is printed as computed, and the result is reported as a plateau difference.
+- **The plateau gauge (reported):** per arm, the maximum over static W of the cell median goodput divided by its own control. Above 1.0 the own control is not the arm's plateau (stage 0b: R's goodput at W 512 is 108.9 against 102.3 at the default store; the reviewer's R W 2048 row ran at cap on 1.00 of ticks).
+- **n floor on the post-exit reading:** a cell with fewer than 8 rows that left start-up, or a control with fewer than 8, is emptied, and the reading prints "not computable" rather than computing on the rows that happened to exit.
 - **No r with base 272.8 for R, G and G7.** The base law Σλᵢ·R̂ᵢ is main's; arms are compared by bootstrap differences.
 
 **Arm status** (before any line reads an arm): UNSCOREABLE if a global precondition fails (witness R; witness I; M's arm witness), if the arm's own control has n < 16, if the arm's witness fails, if a static cell is empty or void (W₉₅ undefined), or if a cell bracketing its crossing has n < 8; NEEDS-MORE-grid as above; otherwise OK.
@@ -276,17 +280,18 @@ Stage 0b (§2.6) is a source here: its seeds are not the grid's, and it is not s
 | P7 | D1 does not read LESS STORE; D3 reads NOT SEPARATED; D4 reads G7 KEEPS MAIN'S SPILL (scored per line by `sgs.py`) | P3c, P5, P2 | the line as predicted | a different scoreable statement (NOT DECIDED: unscored) |
 | P8 | W₉₅(G7) − W₉₅(G) in 0–55 | registered in §2.5 before G7's rows were read (the closing-threshold shift of §2.3) | point inside | interval wholly outside |
 
-P8 stands as registered. Stage 0b puts it at risk: at W 320 G7 reads 0.925 of its default-store goodput against G's 0.944, and the crossing difference could exceed 55.
+P3c, P6′ and P7 are conditional on the held start-up windows (§2.6): they predict the scoped machine, not the VM's. P8 stands as registered. Stage 0b puts it at risk: at W 320 G7 reads 0.925 of its default-store goodput against G's 0.944, and the crossing difference could exceed 55.
 
 ## 8. Readouts (every row, reported; `sgs.py rows` prints one line per row)
 
-Per row and per cell (medians, with per-seed goodput): source share and its interval; hand-off share; q₀ = w₀ − 16 ms and q₁ = w₁ − 50 ms (the queue-free loop tops of rounds 1–2); echo s₀; per leg hand_bind, starve, β, B (hand − tx), B/x̂ (x̂ = the per-tick transmit rate) with the count of ticks with x̂ = 0 and B > 0, and quinn's window in datagrams; the leg-1 start-up exit, the qm=S share and the post-exit source rate (§2.7); the reserve L; the spill edge (the smallest W with S ≥ 0.150 shown); the deficit c − S with its interval; the per-cell goodput differences (§6.1).
+Per row and per cell (medians, with per-seed goodput): source share and its interval; hand-off share; q₀ = w₀ − 16 ms and q₁ = w₁ − 50 ms (the queue-free loop tops of rounds 1–2); echo s₀; per leg hand_bind, starve, β, B (hand − tx), B/x̂ (x̂ = the per-tick transmit rate) with the count of ticks with x̂ = 0 and B > 0, and quinn's window in datagrams on both legs; the leg-1 start-up exit, the qm=S share and the post-exit source rate (§2.7); the reserve L; the spill edge (the smallest W with S ≥ 0.150 shown); the deficit c − S with its interval; the per-cell goodput differences (§6.1).
 
 **Rule 18 gauges, per arm and W:**
 - the occupancy-at-cap share (O = C): on G the cap is set but stops binding as W grows (stage 0: 0.00 at the default store). Above 0.95 on a cell, the store is the binding constraint there; below 0.05, the cell measures a machine whose store does not bind, and its W₉₅ reading says so;
 - hand_bind per leg (the gate's admission bind fraction);
 - `tau_floor_bind`: in the sim the reserve's timer terms sit at their floor (stage 0: 1.00), so G's L operates as the constant 2.05 ms and G7's is pinned at 7.2 ms (§2.3, §2.5). Every gate result is scoped to its constant.
 - The share of rows still in start-up past 15 s, per arm and W (§2.7).
+- The plateau gauge per arm (§6.1).
 - The stall rate per arm and kind.
 
 ## 9. Budget, run plan, abort classes, stopping rule
@@ -313,9 +318,12 @@ Per row and per cell (medians, with per-seed goodput): source share and its inte
 
 ## 10. Open questions for the final review (before the scored stage runs)
 
-1. **The leg-1 start-up state at static stores** (§2.6) is declared on R, G and G7, not fixed: the seam does not remove it, and nothing in the sim's clock explains it (BBR does not exit start-up on app-limited samples). A VM row with `bbr_rs` and the pool knob would show whether the VM does the same; none exists.
-2. **P8 against stage 0b.** P8 (W₉₅(G7) − W₉₅(G) in 0–55) was registered before G7's rows were read and stands; stage 0b suggests the difference may be larger, because G's small reserve, not a threshold shift, is what moves the 2 ms gate at W 320.
-3. **Release identity** passes at `999fb48b` (`relid.out`, `identity-r.txt`: binary, `.text` and `.rodata` identical to `67a5ba59`, whose two builds agree). Later commits touch only docs; `identity-r.txt` is regenerated at the launch commit.
+1. **The held start-up windows at static stores** (§2.6) are declared on R, G and G7, not fixed. The seam does not remove them, and nothing in the sim's clock explains them (BBR does not exit start-up on app-limited samples). They inflate β, so every gate-arm result at static stores is scoped to them. A VM row with `bbr_rs` and the pool knob would show whether the VM holds them too; none exists.
+2. **Own controls and plateau differences** (the review's call): with own controls, D2 can read "G7 ADDS STORE" while G7 carries at least R's goodput at every W (P5 predicts that direction, and R's own control may sit below its plateau). The per-cell flag and the plateau gauge (§6.1) are registered to catch it. Should the reviewer prefer to score D2 on the absolute per-cell reading instead, that change must come before the grid.
+3. **P8 against stage 0b.** P8 (W₉₅(G7) − W₉₅(G) in 0–55) was registered before G7's rows were read and stands; stage 0b suggests the difference may be larger, because G's small reserve, not a threshold shift, is what moves the 2 ms gate at W 320.
+4. **Release identity** passes at `999fb48b` (`relid.out`, `identity-r.txt`: binary, `.text` and `.rodata` identical to `67a5ba59`, whose two builds agree). Later commits touch only docs; `identity-r.txt` is regenerated at the launch commit.
+5. **binid on GitHub** ran red on the push of `2dc69591` (the four-line seam; run 47054846563), as `relid.out` shows locally. The fix (`999fb48b`) touches only `hoff_gate.rs` and docs, which binid's path filter does not watch, so binid will not re-run on its own. A `workflow_dispatch` run on the branch would confirm it on GitHub. The path filter not watching the engine's own files is a hole worth closing (not done here).
+6. **All G7 evidence is from the `2dc69591` binary** (the four-line form). The one-line form at `999fb48b` builds with `test-seams` and passes `sim_determinism`; the grid's smoke re-checks G7's L on the launch binary.
 
 ## 11. Files (`docs/derivations/reg-gate-static-screen/`)
 

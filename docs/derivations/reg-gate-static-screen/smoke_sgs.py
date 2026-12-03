@@ -38,8 +38,11 @@ def cellset(spec, seed=1):
             if w == sgs.CTL:
                 nn = s.get("ctl_n", 20)
             sh = s["share"](w) if callable(s["share"]) else s["share"]
-            rows = [dict(rate=(rt := 11000 * (1.0 if w == sgs.CTL else gr[w]) * (1 + rnd.gauss(0, 0.004))), post=rt, gp=CTL_GP * (1.0 if w == sgs.CTL else g[w]) * (1 + rnd.gauss(0, 0.004)),
-                         share=sh + rnd.gauss(0, 0.003), seed=400 + i, W=w, x={}) for i in range(nn)]
+            sc = s.get("ctl_scale", 1.0) if w == sgs.CTL else s.get("gp_scale", 1.0)
+            hb = s["hb"](w) if "hb" in s else None
+            rows = [dict(rate=(rt := 11000 * (1.0 if w == sgs.CTL else gr[w]) * (1 + rnd.gauss(0, 0.004))), post=rt,
+                         gp=CTL_GP * sc * (1.0 if w == sgs.CTL else g[w]) * (1 + rnd.gauss(0, 0.004)),
+                         share=sh + rnd.gauss(0, 0.003), seed=400 + i, W=w, x={} if hb is None else {"h_hb0": hb}) for i in range(nn)]
             cells[(a, w)] = {"gp": rows, "sh": rows}
     return cells
 
@@ -117,6 +120,42 @@ run("16 own control n = 15", dict(base, G7=dict(w95=285, share=G_SH, ctl_n=15)),
 run("17 the spill statement depends on the line", dict(base, G7=dict(w95=285, share=0.142)), ["G7 KEEPS A SPILL, REDUCED", "SENSITIVE TO THE LINE"])
 sgs.DEC = "G"
 run("18 G decides (G7 failed its stage 0)", base, ["THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN", "D1 [reported] G7 against", "D4 the spill on the gate machine G "])
+sgs.DEC = "G7"
+run("19 a plateau difference printed as a store difference (flagged)",
+    dict(base, G7=dict(w95=322, share=ms, gp_scale=1.01, ctl_scale=1.03)), ["THE GATE (G7) ADDS STORE OVER bbr_rs ALONE", "PER-CELL GOODPUT CONTRADICTS"])
+sgs.DEC = "G7"
+
+
+def runp(name, spec, expect):
+    """predictions() on synthetic cells: every registered prediction reached HOLDS and REFUTED."""
+    import contextlib
+    import io
+    cells = cellset(spec)
+    W, status, lines, boots, _ = sgs.decide(cells, OKW, [])
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        sgs.predictions(cells, W, boots, status, lines)
+    out = buf.getvalue()
+    print(f"== {name}")
+    for l in lines[:1] + lines[4:6]:
+        print("   " + l[:160])
+    print(out.rstrip())
+    for p_, res in expect:
+        hit = [l for l in out.splitlines() if l.strip().startswith(p_ + " ") and l.rstrip().endswith(res)]
+        if not hit:
+            fails.append(f"{name}: {p_} not {res}")
+            print(f"   !! expected {p_} -> {res}")
+
+
+hb = lambda h320, h768: (lambda w: h320 if w <= 320 else h768 if w >= 768 else 0.3)
+runp("20 predictions HOLD", {"M": dict(w95=325, share=ms), "R": dict(w95=322, share=ms),
+                             "G": dict(w95=320, share=G_SH, hb=hb(0.1, 0.7)), "G7": dict(w95=345, share=lambda w: ms(w) + 0.002, hb=hb(0.0, 0.6))},
+     [("P3c", "HOLDS"), ("P4", "HOLDS"), ("P5", "HOLDS"), ("P6", "HOLDS"), ("P6'", "HOLDS"), ("P7 D1", "HOLDS"), ("P7 D3", "HOLDS"),
+      ("P7 D4", "HOLDS"), ("P8", "HOLDS")])
+runp("21 predictions REFUTED", {"M": dict(w95=325, share=ms), "R": dict(w95=280, share=ms),
+                                "G": dict(w95=420, share=G_SH, hb=hb(0.5, 0.2)), "G7": dict(w95=250, share=lambda w: ms(w) + 0.05, hb=hb(0.3, 0.6))},
+     [("P3c", "REFUTED"), ("P4", "REFUTED"), ("P5", "REFUTED"), ("P6", "REFUTED"), ("P6'", "REFUTED"), ("P7 D1", "REFUTED"), ("P7 D3", "REFUTED"),
+      ("P7 D4", "REFUTED"), ("P8", "REFUTED")])
 print(f"== {len(fails)} failed expectations")
 for f in fails:
     print("  " + f)
