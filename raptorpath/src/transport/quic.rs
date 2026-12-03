@@ -804,7 +804,7 @@ impl QuicTransport {
         use std::sync::atomic::Ordering::Relaxed;
         let mut ids: Vec<PathId> = self.paths.iter().map(|p| *p.key()).collect();
         ids.sort_unstable();
-        let refused = self.session.refused_handshakes();
+        let refused = self.refused_handshakes();
         let mut any = refused > 0;
         let mut s = String::new();
         for id in ids {
