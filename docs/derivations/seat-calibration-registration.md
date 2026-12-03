@@ -1,85 +1,115 @@
-# Seat calibration: draft registration (2026-12-03, DRAFT, not registered)
+# Seat calibration: draft registration, revision 2 (2026-12-03, DRAFT, not registered)
 
-Question: do identical binaries, installed as separate seats and run in a rotating slot, read differently at c8 Auto, and does the randomised design (order and binary slot drawn per group) remove it? Motive: the aa5 / aa7 result (`aa-calibration-result.md` §8): the guard's statistic is exact, but two identical seats differed at c8 (family p 0.0489 exact on aa5, 0.0190 on aa7), cause unidentified (slot-bound or install-bound).
+Revision 2 takes the seven decisions of the review of 1184e5fd (Fable's sims: `docs/l1-raw/seatcal/review/`, copied unchanged under a header line; the sims of revision 1 are replaced by `docs/l1-raw/seatcal/seatcal_power.py`, which simulates THIS design).
 
-Form: `guard-offbulk.md` (offbulk-v2) §3.3 (same-binary check of record) and §4.5. Harness: `plan_seatcal.py`, `seatcal_score.py`, `loopdiag_seatcal.sh` (this branch, new files; hooks listed in §9). Analysis scripts and power simulation: `docs/l1-raw/seatcal/` (`power.py`, `power2.py`).
+Question: do identical files, installed as separate seats, read differently at c8 Auto, and does a seat mechanism with fresh installs remove it? Motive: aa5 / aa7 (`aa-calibration-result.md` §8): the guard's statistic is exact, but two identical seats differed at c8 (exact family p 0.0489 on aa5, pool p 0.0190 on aa7), and the seats differed only by file instance, path string and install order. Position in the group was balanced and flat at c8.
+
+Form: `guard-offbulk.md` (offbulk-v2) §3.3 and §4.5. Harness (new files, pinned before rows, §9): `plan_seatcal.py`, `seatcal_score.py`, `loopdiag_seatcal.sh`.
 
 ## 1. Binary and seats
 
-- **One binary: e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73** (the S build, commit 2f473d83). It is the binary aa5 and aa7 ran, so the calibration tests the observed anomaly itself and not a neighbour of it. The alternative, the stack BASE 9357557f, was rejected for two reasons: it prints no `ldm` gauge (the `ldm[2]` readout would be absent, and `ldm` > 0 at c8 is one of the anomaly's clues), and a different binary would leave open whether an effect found there is the one aa5 and aa7 saw. If an effect is found, repeating on 9357557f is one extra stage of the same plan (a hook, not part of this registration).
-- **Six copies, K1 to K6**, installed from one source file with `install -m 0755 -o root -g root` to `<shm>/bin-K<i>/raptorpath`. Paths have equal length (aa5 §7: the seat paths were 34, 34 and 33 characters). Every copy's sha256 equals the pin above; any other value is `ABORT-SEAT`. All six are installed together, before the first row, and are not re-installed between the two parts.
-- The copies are the only difference between arms. `[GATES]`, the driver line and the row env are identical for every arm (execution witness, §4).
+- **One binary: e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73** (the S build, commit 2f473d83). Why this and not the stack BASE 9357557f: it is the binary aa5 and aa7 ran, so the calibration tests the observed anomaly and not a neighbour of it, and it is the only build that prints `ldm`, so `ldm[2]` (spans 61 to 7 501 on one binary) exists. If an effect is found, repeating on 9357557f is a follow-up, not part of this registration.
+- **Source file:** the artefact kept in the off-Bulk A/A confirmation session's run directory (`binsob/BASE-raptorpath`, 8 491 344 bytes), uploaded as the rehearsal's `LD_BIN_PREBUILT_K`, sha-checked against the pin above (`LD_BIN_SHA_K`). Nothing is built in the session.
+- **Six copies, K1 to K6**, each `install -m 0755 -o root -g root` from that one file to `<shm>/bin-K<i>/raptorpath` (equal-length paths; aa5 had 34, 34, 33 characters). Any copy whose sha256 is not the pin is `ABORT-SEAT`.
+- **Re-install:** all six copies are removed and installed again from the same file to the same paths between group 6 and group 7 of K1 (no extra rows). The install epoch and `stat` inode of each copy are recorded before every group.
+- The copies are the only difference between arms: `[GATES]`, the driver line and the row env are identical for every arm (witness, §4).
 
-## 2. Cell, rows and order
+## 2. Cell, rows, order
 
-- **Cell:** A c8 Auto (`c8-100`, 600 MB, Auto hint, the off-Bulk A stage's cell spec; wire sampler on every row, as aa5).
-- **Part 1, stage K1:** 12 groups × 6 copies = **72 rows**, 12 per copy. Group g = (seed 42 for even g, 7 for odd g; rep g // 2 + 1).
-- **Order and slot (`order: randomised 20261204`).** Within a group the six copies run once each; the position in the group is the slot (1 to 6). The 12 group orders are two balanced 6 × 6 squares (Williams: every copy at every slot twice over 12 groups, every ordered neighbour pair twice), their symbols and the square order relabelled by a random permutation drawn from the registered seed 20261204. So copy and slot are crossed exactly, the order is randomised, and the first-order carry-over is balanced inside a group. (Review point: the stack worker's `order: randomised <seed>` may draw independent permutations per group, which gives the randomisation but not the exact balance. I register the relabelled Williams squares for the exact balance; the two agree in distribution over relabellings. To settle at review.)
-- **Part 2, stage K2:** 12 groups × 2 arms = **24 rows** (two seats B and C), same cell, seeds 43 and 8 (even g seed 43, odd g seed 8; rep g // 2 + 1). Per group, the registered seed 20261204 draws (a) the arm order (B,C or C,B, six of each over the 12 groups, balanced) and (b) which two of K1 to K6 serve B and C (without replacement; the draw is of record in the ledger). A seat is a label: its file changes from group to group.
-- Rows replaced once on a precondition-witness void (form §7, at most 4 slots per stage); a crash row is a finding and is never replaced.
+- **Cell:** A c8 Auto (`c8-100`, 600 MB, Auto hint, the off-Bulk A stage's cell spec, wire sampler on every row as in aa5).
+- **Seeds, deliberately reused:** K1 uses the A-stage seeds 42 and 7, K2 the confirmation's 43 and 8, so each part reads the cell it calibrates and the netem realisations are those of aa5 / aa7 / naa7.
+- **Part 1, stage K1:** 12 groups x 6 copies = **72 rows**, 12 per copy. Group g (0 to 11): seed 42 for even g, 7 for odd g, rep g // 2 + 1. Install 1 for g 0 to 5, install 2 for g 6 to 11.
+- **Order (`order: randomised 20261204`):** within each group the six copies run once each, in an **independent uniform permutation per group**, drawn from `random.Random(20261204)` (Python 3 Mersenne Twister): for g = 0 to 11 in turn, `shuffle` the list [K1, K2, K3, K4, K5, K6] in place. The realised table and its sha256 are printed into the ledger at session start (`SEATCAL-DRAW K1 sha256=...`) and the hash is frozen in `test_plan_seatcal.py`, so a change of Python or of the code that moves the draw fails a test, not a row. Realised K1 hash: `<K1-HASH>`.
+- **Part 2, stage K2:** 12 groups x 2 arms = **24 rows** (arms B and C), seeds 43 (even g) and 8 (odd g), rep g // 2 + 1.
+  - **Seats:** B is the file at `<shm>/bin-K1/raptorpath`, C the file at `<shm>/bin-K2/raptorpath` (their paths fixed per arm, as the guard's seats are; K3 to K6 are unused in K2).
+  - **Fresh installs:** before EACH group both files are removed and installed again from the source file, and each row carries an install witness (path, sha256, inode, install epoch; the epoch must be later than the previous group's).
+  - **Order draw:** the arm order within each group is B,C or C,B, six of each over the 12 groups, drawn from `random.Random(20261204)` after the K1 draw (shuffle of the list of six "BC" and six "CB"). Realised K2 hash: `<K2-HASH>`.
+- **Replacement:** a row void that the form lets a slot be replaced for (form §7) re-runs **the whole group** in its registered order (the voided group's rows are discarded, the re-run's are scored); at most 2 re-run groups per stage; a third reads UNSCOREABLE. A crash row is a finding and is never replaced.
 
-## 3. What is read (Part 1)
+## 3. What is read, and the tests (Part 1)
 
-Clauses, at A c8, on every row: `goodput`, `cpu_cli/GB`, `cpu_srv/GB`, `inorder_delay_mean`, `coded_share`, and the law gauge `ldm[2]`. Values: log for the first four, raw for coded share, log1p for `ldm[2]` (it spans 61 to 7 501 on one binary, aa5 §8). Each row's value is centred on its group's mean, which removes drift, seed and group effects before any test.
+Clauses (six, at A c8, on every row): `goodput`, `cpu_cli/GB`, `cpu_srv/GB`, `inorder_delay_mean`, `coded_share`, and the law gauge `ldm[2]`. Values: log for the first four, raw for coded share, log1p for `ldm[2]`. `ldm[2]` is a clause of the family like the others (no separate veto).
 
-- **Between-copy test.** Statistic SS_copy = Σ over copies of (mean of the copy's 12 centred values)². The reference distribution is the design's randomisation: within each group, copy labels are reassigned uniformly (6!^12 labellings; 100 000 draws, seed 4141). One p per clause; the **family p** is the min-p over the six clauses calibrated on the same shared draws (the form's rank-minp construction), so that one number answers "any copy effect on any clause" at 0.05.
-- **Between-slot test.** The same with slot (position in the group) labels reassigned within groups. Family p over the same six clauses.
-- **Variance components** (reported, not tested): balanced method-of-moments estimates of σ_copy, σ_slot and σ_row from the centred values, per clause, in units of σ_row.
-- **Power of the family p, by simulation** (`power.py`, `power2.py`; six clauses, row noise sd 1 plus a group effect that the centring removes; 300 and 150 simulations, so ± 0.05):
+All three tests use the same statistic family: the 12 x 6 table of values, **centred on its group means and on its position means** (position = place in the group), then SS = sum over the levels of a label of the squared mean of the centred values with that label. The reference set is **exactly the design's draw**: within each group, labels reassigned by every permutation of the six (6!^12), sampled with 100 000 draws, `random.Random(4141)`, the same draws for the six clauses. One p per clause; the **family p** is the min-p over the six clauses calibrated on the same draws (the form's rank-minp construction).
 
-| copy sd as a multiple of σ_row | one clause, α = 0.05 | one clause, α = 0.05 / 6 | family p, effect on 1 clause | family p, effect on 3 clauses |
-|---|---|---|---|---|
-| 0 | 0.06 | 0.01 | 0.05 (by construction) | 0.05 |
-| 0.5 | 0.72 | 0.49 | 0.55 | 0.89 |
-| 0.9 | 0.95 | 0.88 | 0.87 | 0.99 |
+| Test | Label | Reads | Name |
+|---|---|---|---|
+| copy | the 6 copies (paths), pooled over both installs | an effect that persists through the re-install | **copy-bound** (file instance, path string and install order are aliased in this design) |
+| install | the 12 (copy, install) cells | an effect that changes at the re-install | **install-bound** |
+| position | the 6 positions, centred on group and copy means instead | the place in the group | **position** |
 
-  A real install effect that moves goodput, CPU and delay together is the three-clause column. The single-clause 0.5 × σ_row case (0.55) is the weak spot and is stated as such.
-- **Reported beside:** the per-copy means of every clause; the copy × slot table of goodput; the wire sampler's window share per copy (the T-window reading) and the replacement count.
+Variance components (method of moments, in row-sd units) are reported per clause, not tested; so are the per-copy and per-(copy, install) means, the copy x position table of goodput, and the wire window share per copy.
+
+**What the tests can and cannot separate.** A copy-bound effect shows in the pooled test; an install-bound one shows mostly in the 12-cell test (it averages down in the pooled one). The persisted-versus-changed discrimination between the two is **unmeasured** (no mixed-effect case is simulated); the table below gives each test's power against each pure case.
+
+**Power and size of this design** (`seatcal_power.py`, 400 simulations, 299 draws, seed 20261204, row sd 1, a unit group effect; rejection rate of the family p at 0.05; the two bound columns are effects of the stated sd in row-sd units on 1 or 3 of the 6 clauses, ± 0.025):
+
+| True situation (effect sd in row-sd units; clauses carrying it) | copy | install | position |
+|---|---|---|---|
+| nothing | 0.07 | 0.06 | 0.04 |
+| copy-bound 0.5, 1 clause | 0.42 | 0.32 | 0.03 |
+| copy-bound 0.5, 3 clauses | 0.77 | 0.59 | 0.03 |
+| copy-bound 0.9, 1 clause | 0.87 | 0.81 | 0.04 |
+| copy-bound 0.9, 3 clauses | 1.00 | 0.99 | 0.01 |
+| install-bound 0.5, 3 clauses | 0.38 | 0.63 | 0.04 |
+| install-bound 0.9, 3 clauses | 0.80 | 1.00 | 0.06 |
+| position effect sd 0.5, nothing else | 0.03 | 0.04 | 0.99 |
+| copy-bound 0.5, 3 clauses + position sd 0.5 | 0.81 | 0.61 | 0.99 |
+
+The null row of the copy test reads 0.07 (se 0.013, about 1.5 se above 0.05); the position effect does not move the copy or install tests. The family min-p over six clauses costs power against an effect on one clause (0.42 at 0.5, against 0.66 to 0.69 for a single prespecified clause in Fable's sim); an effect on three clauses (goodput, CPU and delay moving together) is 0.77.
+
+Sources of the 0.5 and 0.9 anchors: aa5 C minus B goodput +1.18 and cpu_cli -1.32 row sd; aa7 cpu_srv -1.59 and ldm -1.20; method-of-moments copy sd 0.4 to 0.7 on the aa5 / aa7 clauses and 1.08 on aa7 cpu_srv. They are the extremes of what was observed and were selected for being extreme, so the true size is probably lower than 0.5 on most clauses, and the power against it lower than the table. Fable's independent sims (`review/s1.out`, 1 000 simulations, single clause): size 0.047 to 0.061 and power 0.66 to 0.69 at 0.5, 0.94 at 0.9, whatever the position effect; the family p of this registration trades part of that for covering six clauses.
+
+**Chance of some finding under the null:** each test has size 0.05, so some finding among copy, install and position is about 14 % (1 - 0.95^3) when nothing is wrong. A hit is a lead to confirm, not a conclusion.
 
 ## 4. Execution witnesses (row voids)
 
-Per row: bin_sha equals the pin and the copy's own path (`BINSHA.txt` names six lines); `[GATES]` byte-identical across rows; the sampler null check (≥ 10 samples, egress grew, TICK lines); `ldm[2]` > 0 on c8 rows (the gauge ran). The rehearsal smokes both stages (one row per copy at K1, one per arm at K2) and the null check; a sampler that writes nothing fails it.
+Per row: bin sha equals the pin and the row's own path; the install witness of §2 (K2 and K1 group 7 on a changed epoch); `[GATES]` byte-identical across rows; the sampler null check (at least 10 samples, egress grew, TICK lines); `ldm[2]` > 0 (the gauge ran). The rehearsal smokes both stages (one row per copy for K1, one per arm for K2) and the null check.
 
 ## 5. Part 2: the A/A of record
 
-24 rows, B against C, exact family p over the off-Bulk clause set at c8 (`goodput`, `cpu_cli/GB`, `cpu_srv/GB`, `inorder_delay_mean`, two-sided, with the coded share; ranked within seed), enumerating every labelling, not sampling (the stack worker's exact `rank_minp`; until it lands the scorer falls back to the 10 000-draw Monte Carlo and prints `p-method=MC`, which does not count as the record). **p ≤ 0.05 is a fail; p > 0.05 is a pass.** T-window is read and reported with the wrtt lag; it does not decide here.
+24 rows, B against C, **exact** two-sided family p over the six clauses of §3 (ranked within seed, 853 776 labellings, min-p over clauses per labelling). **p <= 0.05 is a fail; p > 0.05 is a pass.**
+
+- **Scorer of record:** the host re-score with `ExactPool` of `docs/l1-raw/aa5/review/common.py` at f8fa0901 (copied unchanged to `docs/l1-raw/seatcal/review/common_f8fa0901.py`) on the run copy, run by `seatcal_rescore.py`. It must first reproduce aa5's family p 0.0489 and aa7's pool p 0.0190 (a test of the re-score script); the stack worker's `rank_minp` must reproduce both when it lands. The session's Monte Carlo number (`p-method=MC`) is a screen, never the record.
+- **What a pass shows, plainly:** that this seat mechanism (each arm's file installed fresh before each group, the arm order drawn) reads two copies of one file as identical at one draw, so a seat effect that is install-bound is removed to the extent that fresh installs remove it; it does not remove a path-bound effect (the arm keeps its path) and it is one draw, not a proof (a correct design fails 1 time in 20).
+- **Fail route:** a fail is not a verdict on the guard. It sends the question to the form's confirmation (form lines 159 to 161): one fresh run of the failing pool alone, 12 + 12, with **seeds fixed in advance (43 and 8 again, then 44 and 9 if a second is called for)**, in its own session on the same installed files.
+- **CALIBRATION-OWED does not clear.** K2 is the A c8 pool on the S build with two paths of one file; the form's check of record is BASE as two seats (form line 167) and stays owed until that is run.
 
 ## 6. Decision rules (before any row)
 
-Part 1 reads two family p values (copy, slot). No re-draw and no added rows after any row is read.
+No re-draw, no added rows and no change of statistic after any row is read. Part 1 reads three family p values (copy, install, position).
 
-| Part 1 reading | Meaning | Action |
+| Part 1 reading | Reading | Action |
 |---|---|---|
-| copy p > 0.05 and slot p > 0.05 | no copy or slot effect detectable (family power 0.55 to 0.99 for effects of 0.5 to 0.9 σ_row on 1 to 3 clauses) | aa5 / aa7 are read as draws of the statistic (aa5's exact p 0.0489 sits at the edge); Part 2 still decides the design |
-| copy p ≤ 0.05 | **install-bound**: identical files read differently | the guard's seats must take their file from a per-group random draw (Part 2's design); the per-copy means name the clauses; Part 2 tests that the draw removes it |
-| slot p ≤ 0.05 | **slot-bound**: the position in the group matters | slot is drawn per group (the K1 square); the guard's own tables must balance position; Part 2 tests it |
-| both ≤ 0.05 | both | both actions |
+| copy <= 0.05 | copy-bound: files read differently and the difference persisted through the re-install | seats must not be a fixed file or path per arm; K2 cannot test a draw of the path (a random B/C cannot fail), so the remedy goes to a design with the arms crossed over paths and a new registration |
+| install <= 0.05, copy > 0.05 | install-bound: the difference changed at the re-install | seat files are installed fresh before each group (Part 2's mechanism); Part 2 is its check |
+| position <= 0.05 | a position effect in the group (not expected: balanced and flat at c8) | the guard's tables keep position balanced by an independent draw; read the pattern |
+| none | not detected at the stated power (power in the table; the anomaly of aa5 / aa7 is not shown to be a seat effect) | Part 2 still decides |
 
-Part 2: **pass** = the randomised design (order and file drawn per group) reads identical seats as identical at one draw; it is a draw, not a proof (a correct design fails 1 time in 20), and it is recorded as such, as the form §3.3 already says. **Fail** = the confound is not removed; the stack guard (and every guard on this form) does not ship with seats as it is until the cause is found; Part 1's table names the clause and Part 1's copy and slot p say which structure.
-
-A Part 1 or Part 2 row set that is UNSCOREABLE (more than 4 voided slots, a TRUNCATED stage, an ABORT) reads UNSCOREABLE, never a pass.
+Each hit names its clauses by the per-clause p and the means. Part 2: pass or fail as §5. A row set that is UNSCOREABLE (more than 2 re-run groups in a stage, a TRUNCATED stage, an ABORT) reads UNSCOREABLE, never a pass.
 
 ## 7. Predictions
 
-- Under no effect: copy and slot family p uniform on (0, 1]; Part 2 p > 0.05 with probability 0.95.
-- Install-bound (aa7's goodput sign flip after a re-install): copy p small on goodput; the effect shows as differing per-copy means with no slot pattern.
-- Slot-bound (aa5's `cpu_cli/GB` at 0.977): slot p small on `cpu_cli/GB` and `cpu_srv/GB`, with a monotone or alternating pattern over the six positions.
-- `ldm[2]` separates seats by chance as often as the other clauses (aa5 P/B 0.0145, aa7 C/B 0.0125 are not found anomalous on their own: the gauge is noisy), so it is read, and it carries no veto.
+- Under no effect: each Part 1 family p is uniform on (0, 1]; Part 2 p > 0.05 with probability 0.95.
+- Install-bound: install family p small, copy p larger; the per-(copy, install) means differ between installs for the same copy.
+- Copy-bound: copy p small on goodput or the CPU clauses, the per-copy means the same in both installs.
+- `ldm[2]` is a noisy gauge: one hit on it alone, with the others quiet, is read as a lead, not a verdict.
 
-## 8. Budget (aa5 and aa7 measured row times; the form's row-time convention)
+## 8. Budget
 
-- Rows: c8 rows took 54 to 58 s in aa5. K1 72 × 58 = 4 176 s, K2 24 × 58 = 1 392 s. Replacement allowance 600 s per stage.
-- Session: install 260 s + tools tests (about 700 s, measured 11 to 12 min) + K1 4 776 s + K2 1 992 s ≈ 7 800 s (2.2 h) worst case; `LD_HARD` = launch + 3 h. The rehearsal 4 500 s in its own session (the three-seat builds are replaced by an install of the prebuilt binary; the rehearsal does not build). Total about 4 h under the 5 h cap.
+- Row time: measured 58 s at A c8 (aa5, naa7); the form's convention is 80 s. At 58 s: 96 rows 5 568 s + install 260 s + tools tests about 700 s + two replacement-group allowances per stage (K1 12 rows, K2 4 rows at most) = about 7 800 s. **At the form's 80 s: 7 680 + 260 + 700 + 1 200 = 9 840 s, under LD_HARD = launch + 3 h (10 800 s).** The rehearsal is its own session (4 500 s). Total under the 5 h cap.
 - Never shorten rows or cut n.
 
-## 9. Harness and tests (status)
+## 9. Harness, pin, and status
 
-New files: `plan_seatcal.py` (seats K1 to K6, the K1 and K2 tables with the randomised design and its balance counts, row specs, budget), `s_seatcal.py` (row parser: s_offbulk's reader with the copy and slot fields), `seatcal_score.py` (the tests of §3 and §5), `loopdiag_seatcal.sh` (the envelope; the stack's, with six seats of one sha), `test_plan_seatcal.py`, `test_seatcal_score.py`, `stub_rows_seatcal.py`. Hooks (the only edits to shared files): `loopdiag_run_all.sh` (the token `seatcal-1` and the CRLF guard line) and `loopdiag_battery.sh` (the plan names scK1, scK2 route to the new plan and parser). To do: build and stub-test in Docker; rehearse on the VM only after this registration passes review.
+New files (additive): `plan_seatcal.py` (seats K1 to K6, the K1 / K2 tables and draws with the balance counts and hashes, row specs, budget), `s_seatcal.py` (row parser: s_offbulk's reader plus the install witness and the seat path), `seatcal_score.py` (the tests of §3, host side, numpy), `seatcal_rescore.py` (the record of §5), `loopdiag_seatcal.sh` (the envelope; the stack's with six copies of one sha and the re-install and fresh-install steps), `test_plan_seatcal.py`, `test_seatcal_score.py`, `stub_rows_seatcal.py`, and the stub case. Hooks (the only edits to shared files): `loopdiag_run_all.sh` (token `seatcal-1`, CRLF guard line, the sourcing line, the test list) and `loopdiag_battery.sh` (the stage names route to the new plan and parser).
+
+**Pin before rows:** `plan_seatcal.py`, `seatcal_score.py` and `loopdiag_seatcal.sh` are committed before the rehearsal; the commit is `<PIN-COMMIT>`, and the session's tools manifest is checked against the rehearsal's (the existing mechanism). The ledger prints the realised K1 table, the K2 draw and their hashes.
+
+Status: harness built and stub-tested in Docker on branch `seat-calibration` (see the head commit); not rehearsed; no rows.
 
 ## 10. Open for review
 
-1. The binary (e0207b50, §1) and whether a 9357557f stage is wanted in the same session.
-2. Relabelled Williams squares or independent per-group permutations (§2).
-3. "Slot" read as the position within the group; the file-per-seat draw in Part 2 is my reading of "binary slot".
-4. The family min-p as the Part 1 decision statistic against per-clause α = 0.05 / 6 (§3).
-5. Exact enumeration in Part 2 depends on the stack worker's commit (not on the branch yet).
+1. The Part 2 seats at paths K1 and K2 (path-bound effect stays visible; install-bound removed): the alternative, a drawn path, cannot fail.
+2. Whether the install test (12 cells) belongs in the decision rule or only in the report.
+3. The record scorer's dependence on numpy on the host only (the session scores with the MC screen if numpy is absent on the VM).
