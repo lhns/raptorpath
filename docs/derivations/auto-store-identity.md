@@ -4,8 +4,11 @@ Node: `meas-defect-auto-store-identity`. Host only: stored rows and engine sourc
 VM. Post hoc on rows that are already scored. Nothing is registered.
 
 Base: github/main `24efbd9e`. Script and output: `auto-store-identity/autoid.py`, `autoid.out` (§7).
-Engine citations are at `3906ac6f`, the commit that built BASE `dd0655d1` (`reg-handoff-gate.md`). Line
-numbers on main differ.
+The review's scripts and outputs are in `auto-store-identity/review/` (`v1`, `v2`).
+
+Engine citations are at `3906ac6f`, the commit that built BASE `dd0655d1` (`reg-handoff-gate.md`), so
+they cover arm B. Arm Z is CAND `cae42aff`, built from `0522c480`; the witnesses of §2 hold on its rows
+too. Line numbers on main differ.
 
 ## 0. Result
 
@@ -13,7 +16,9 @@ numbers on main differ.
 
 1. **F counts coded (FEC) datagrams, which hold no store slot.** This is most of the gap.
    - `reread.py` weights quinn's per-leg datagram counter (`dgq_x tx`, every kind) by the leg's echo RTT.
-   - On Auto, 2 690–3 210 of ≈ 12 000 datagrams/s are proactive coded repair (Bulk: 46–80/s).
+   - On Auto, 2 690–3 210 of ≈ 12 000 datagrams/s are coded repair (Bulk: 46–80/s). Most of the Auto
+     traffic is proactive. The `cod` counter also counts the repair margin sent after retransmits
+     (`sender_phases.rs:1108–1161`), probably Bulk's 46–80/s. The split was not read.
    - 49–64 % of them go to the slow leg 1, at E₁ = 0.84–1.63 s.
    - Their occupancy is F_c = 1 730–3 180 seqs. That covers F − O (1 240–3 230) on 11 of 12 rows.
 2. **The hole rate misses local drops.**
@@ -24,7 +29,7 @@ numbers on main differ.
      rate is r_h = 291–1 017/s against 217–234/s from wire loss alone. Local drops are 23–79 % of holes.
    - The same drops make `reread.py`'s B₀ = hand − tx a cumulative drop count on Auto (13–16 k), not
      a queue.
-   - Bulk: `full` stays at 0 on every row.
+   - Bulk: `full` is 0 on every row except 54b L2048, which reads 7–21.5/s on 3 of 6 rows.
 
 **(b) and (c) are ruled out** by witnesses that hold on every tick of all 48 rows (§2):
 - (b): O, the `win=` numerator, is source seqs only. Coded symbols never enter `sent_store`, and every
@@ -43,11 +48,21 @@ numbers on main differ.
 
 The 36 Bulk controls pass on every line (min O − F_src 1 420).
 
-**After both corrections, identity (A) closes on Auto.**
+**After both corrections, identity (A) is no longer contradicted on Auto.** It is not shown to hold.
 - The mean hole life it implies, L̄ = room/r_h + Ē_o + m·E_r, is 1.05–1.51 s.
-- L̄ − D = −0.25 … +0.16 s on all 12 rows, Bulk's level of agreement (Bulk median ≈ +0.1 s).
-- m = retx/r_h = 0.55–0.65. About 60 % of holes are closed by a retransmit, and coded fills close most
-  of the rest (§5).
+- L̄ − D = −0.25 … +0.16 s on all 12 rows, near Bulk's level of agreement (Bulk median ≈ +0.1 s).
+- **The drop correction does the work.**
+  - Without it, L̄ − D is −0.02 … +3.06 s.
+  - It rests on an assumed source share of the drops: the leg's handoff mix, 0.82–0.89.
+  - At half that share, L̄ − D is −0.15 … +0.63 s (`review/v1.out`).
+- **Independent support:** retransmits rise from 183 to 619/s with the drop rate, while wire-loss
+  holes stay at 217–234/s.
+- **What is missing:**
+  - No independent reading of hole life exists.
+  - "L̄ ≈ D" presumes that the mean hole life is close to the frontier's maximum.
+  - 8/12 rows sit at V = 0.
+- m = retx/r_h = 0.55–0.65 on the corrected r_h. If the drops are right, about 60 % of holes are closed
+  by a retransmit and coded fills close most of the rest (§5).
 
 **The delay law (B)–(C) still does not hold on Auto.** Arm medians over-predict:
 - room route: by 2.0 s, and the room sits at the V = 0 floor on 8/12 rows;
@@ -59,11 +74,14 @@ measured mean life L̄. On Auto, coded fills close holes sooner. §5 says what a
 
 **Verdict.**
 - The F > O defect is a reader defect, found and corrected: coded datagrams in F, local drops out of r_h.
-- The store accounting (A) holds on Auto once both are corrected.
+- With both corrected, the store accounting (A) is no longer contradicted on Auto. The drop term
+  carries it, under an assumed source share.
 - The c8 delay law stays a Bulk law. Its off-Bulk failure is now located in the hole-life model (B),
   not in the identity.
-- New engine-side observation: on Auto, quinn's leg-0 datagram buffer overflows. That loss is invisible
-  to every wire-truth gauge (§6).
+- **The coded correction also applies to Bulk, and moves the merged law's numbers** (§6): every
+  big-room room-route residual moves by −0.07 … −0.15 s.
+- The send-buffer drops are already recorded (`rate-defect-loss-feed-local-drops`). New here: they are
+  23–79 % of the store's holes on Auto (§6).
 
 ## 1. What each field counts (engine source at `3906ac6f`)
 
@@ -87,6 +105,9 @@ with `place_symbol(true, covered)`, where covered = the window's source paths (`
   occupancy: F_c,1 = 1 190–2 760 seqs.
 
 ## 2. Witnesses: proving the fields mean what §1 says (`autoid.py`; the tick witnesses run on all 48 rows)
+
+The first three rows are parser checks: both sides are printed from the same site's state. The
+independent witnesses are the handoff closure and Δ(hand − tx) against Δfull.
 
 | witness | holds on |
 |---|---|
@@ -136,16 +157,20 @@ Auto rows (69b stage a, hint = auto): arm B = BASE `dd0655d1`, arm Z = CAND `cae
   - The originals rate per leg is Δsp_x/T.
   - Per leg, holes = wire-lost originals + dropped originals. A drop is taken to be a source in the
     leg's source share of handoffs: the buffer drops by age, not by kind.
-- **Resolution.** O − F_s2 is 14–79 on three rows: B 42 1, B 42 2 and Z 42 3, the rows with the
-  fewest drops. That is ≤ 2 % of F, inside F's 1–4 % resolution (E is a whole-ms EWMA;
-  `c8-delay-law.md` §3.2). The bound that must hold with margin is F_src ≤ O: a placed seq keeps its
-  slot for at least its own round trip. Its minimum margin is 201 (5 % of O).
+- **Order of the F variants, and what they show.**
+  - The criterion stated first was F_src ≤ O: a placed seq keeps its slot for at least its own round
+    trip. It holds on 12/12 rows with a margin of at least 201 (5 % of O).
+  - The handoff-weighted F_s came next (11/12), then the tx-weighted F_s2 (12/12).
+  - 12 against 11 is not a distinction. The margins are ≤ 2 % of F (O − F_s2 = 14–79 on B 42 1,
+    B 42 2 and Z 42 3), inside F's 1–4 % resolution (E is a whole-ms EWMA; `c8-delay-law.md` §3.2).
+  - With handoff weighting plus drops, L̄ − D is −0.49 … +0.21 s (`review/v1.out`). The conclusion is
+    the same.
 - **Plateau.** 7 of the 12 Auto rows are on plateau (|dfrac| ≤ 0.15). On the off-plateau rows D is
   falling (dfrac −0.17 … −0.53), and their L̄ − D is no different.
 - **Bulk controls** (69b stage k arms B and R4; 69a G2 BASE and CAND):
   - F ≤ O on 36/36. Drops are 0.
   - F_c = 11–17 seqs. The correction moves r_h by −1 %.
-  - The law moves by +0.08–0.14 s.
+  - The law moves by +0.08–0.14 s. That is not negligible against the law's claimed accuracy (§6).
 
 ## 4. The delay law on the corrected inputs (`law.predict` unchanged)
 
@@ -202,21 +227,34 @@ here, so "the frontier waits on the slow leg's loop" is not yet shown.
 - **"Stages A, B, Z"** is plan 69b **stage a**, **arms B and Z** (c8-100, 6 rows each). G is skipped,
   as in the review.
   - Arm Z is the CAND binary `cae42aff` with no arm env. Only arm B is BASE `dd0655d1`.
-- **Local drops on Auto (engine-side observation, not fixed here).**
+- **Local drops on Auto are already recorded** (node `rate-defect-loss-feed-local-drops`; the audit
+  comment at `io_owner.rs:133–157`).
   - At hint = auto the sender hands leg 0 more datagrams than quinn sends: source, plus 1 000–1 600
-    coded/s.
-  - quinn's datagram send buffer stays full and drops 77–986 datagrams/s. No wire gauge counts this
-    loss: not `[TRUTH]`, not the loss estimators.
-  - It is 23–79 % of the store's holes on these rows.
-  - Whether the proactive rate or placement should see the buffer is a design question for its own
-    node.
-- **Bulk is not zero-coded.** It sends 46–80 coded/s, F_c = 11–17 seqs. This is within F's
-  resolution, so the Bulk results stand.
-- **`reread.py`, `law.py` and `waits.py` carry both defects for any off-Bulk row.**
+    coded/s. quinn's datagram send buffer stays full and drops 77–986 datagrams/s.
+  - `[TRUTH]` does not count this loss. The engine's loss feed does, because the drops look like wire
+    loss: fed loss reads 1.20–3.22 × truth.
+  - New for that node: the drops are 23–79 % of the store's holes on these rows, and on Auto B₀ =
+    hand − tx is the cumulative drop count, not a queue.
+- **Bulk is not zero-coded, and that moves the merged c8 law** (`review/v2.out`, all 133 merged rows).
+  - Bulk sends 29–82 coded/s (F_c = 1–18 seqs).
+  - With them out of F and r_h, every big-room room-route residual moves by −0.07 … −0.15 s:
+    - B69 −0.306 → −0.406;
+    - P1536 −0.183 → −0.263;
+    - P2048 −0.174 → −0.274;
+    - RP1024 −0.121 → −0.193;
+    - RP2048 +0.181 → +0.027;
+    - R69 +0.100 → −0.038.
+  - The headline −0.31 … +0.18 s (−6.8 … +2.2 %) becomes −0.41 … +0.03 s (−10.8 … +0.3 %). The sign
+    split between the controllers disappears.
+  - The fire route and the bracket move by ≤ 0.002 s. The room step and the 3 ms/seq cost are
+    unchanged.
+  - The VM draft's S3 band would fail on stored B69.
+  - `c8-delay-law.md` §0, §3.1 and S3 are updated.
+- **`reread.py`, `law.py` and `waits.py` carry both defects.**
   - The fixes: F from first placements and retransmits (`[C8CONV-S] sp`, `fp/on`), tx-weighted;
     holes including drops (`dgq full`); B_x = hand − tx only where `full` is flat.
-  - These scripts are left unchanged here, since the Bulk results they back are unaffected. A reader
-    that takes an Auto row must apply both corrections.
+  - The scripts are left unchanged here. The corrected numbers are in `review/v2.out`, and fixing the
+    reader is its own node.
 - **A third datagram kind exists at hint = Realtime**: the redundant source copy
   (`emit_source.rs:507–520`, a hint branch, recorded debt).
   - F would count it, while sp, on and cod do not. The handoff closure (§2) shows it is zero here.
@@ -232,3 +270,9 @@ here, so "the frontier waits on the slow leg's loop" is not yet shown.
 From the repo root: `python3 -I docs/derivations/auto-store-identity/autoid.py >
 docs/derivations/auto-store-identity/autoid.out`. It reads the committed `docs/l1-raw/hoff69`
 archives through `reread.py`, `law.py` and `waits.py` (unchanged).
+
+The review's scripts, run the same way, are `review/v1.py` and `review/v2.py`, with outputs `v1.out` and
+`v2.out`:
+- `v1`: the Auto rows under each F variant and drop-share assumption;
+- `v2`: correction (1) on all 133 rows of the four merged c8-delay-law archives, and the `full`
+  counter.

@@ -60,7 +60,13 @@ D  ≈  (O − F)/r_h  +  Ē_o + E_r + τ_r·g(λ₁τ_r) − 1/Λ_run          
 
 **Residuals (plateau window, arm medians, §3).**
 - **Room route** (D from (A)–(C) with V solved from the measured room):
-  - −0.31 … +0.18 s (−6.8 % … +2.2 %) on every arm with room/r_h > 1 s, both controllers;
+  - −0.31 … +0.18 s (−6.8 % … +2.2 %) on every arm with room/r_h > 1 s, both controllers, as first
+    read;
+  - **corrected (`auto-store-identity.md` §6): −0.41 … +0.03 s (−10.8 % … +0.3 %).** F counted the
+    46–82 coded datagrams/s (F_c = 12–18 seqs) and r_h counted their losses. With coded out of F and
+    r_h, every big-room residual moves by −0.07 … −0.15 s and the sign split between the controllers
+    disappears. The fire route and the bracket move by ≤ 0.002 s. The room step (§4.2) and the
+    3 ms/seq cost (§4.1) are unchanged;
   - our BBR's arms no longer miss (the reviewer's 3F/r form missed them by 0.16–0.56 s);
   - it **fails the small-room arms** (pools 80–1 024 on main, lever B at every pool): it over-predicts
     by 0.04–0.30 s (17–151 %). There V = room/r_h is ill-conditioned: 1–4 % of F moves it by the
@@ -74,13 +80,17 @@ D  ≈  (O − F)/r_h  +  Ē_o + E_r + τ_r·g(λ₁τ_r) − 1/Λ_run          
   main's big rooms and +15 … +32 % on ours. The fitted 1.05·room/(r·p) + 0.53 fits the big rooms as
   well as the law does. **A is bracketed, not predicted.** E_r is the contested term.
 
-**Out of sample** (review read with the reviewer's scripts, not committed here).
+**Out of sample** (read with the reviewer's scripts, `c8-delay-law/review/`).
 - **Bulk rows replicate:** 69b stage K (B, R4), 69a BASE and G2 CAND, 68 BK8 and RK8.
-- **The 12 pinned Auto rows of 69b stages A, B and Z fail:**
-  - F reads 5 300–7 300 against O ≈ 4 086, so identity (A) has no solution;
+- **The 12 pinned Auto rows of plan 69b stage a, arms B and Z, fail:**
+  - as read, F is 5 300–7 300 against O ≈ 4 086, so identity (A) has no solution;
   - D is 0.9–1.7 s, against 2.4–4.7 s on the room route, and outside the j = 0 bracket.
 - The same binary replicates at hint = bulk, so the hint is the difference.
-- **Open finding: the cause is not established.** Until it is, the law is a Bulk law.
+- **Cause found (`auto-store-identity.md`): the reader.**
+  - F counted coded datagrams, which hold no store slot.
+  - r_h missed quinn's send-buffer drops on leg 0.
+  - Corrected, (A) is no longer contradicted. The hole-life model (B) still over-predicts Auto by
+    ≈ 2 s, so the law stays a Bulk law.
 
 **Two input defects found on the way (§1.2).**
 - `waits.py`'s per-tick F reads +4.0–4.3 % high on every row ([DIAG] `t=` is printed to 0.1 s on
@@ -97,7 +107,8 @@ D  ≈  (O − F)/r_h  +  Ē_o + E_r + τ_r·g(λ₁τ_r) − 1/Λ_run          
 **Verdict.**
 - **On Bulk, D = room/r_h + A holds at slope 1 (κ ≡ 1 on r_h) at big rooms on both controllers.**
   Post hoc, and close to an identity on the room axis. Every stored row has the same r·p, so the
-  slope on r_h is untested. Off Bulk (Auto) the law fails, cause open.
+  slope on r_h is untested. Off Bulk (Auto) the law fails in (B), the hole-life model
+  (`auto-store-identity.md`).
 - **The additive term is derived in structure. It is bracketed, not closed, in size.**
 - **F is derived for our BBR (controller-set) and not closed for main** (one free store-set
   variable, W₁).
@@ -302,7 +313,8 @@ D  ≈  (O − F)/r_h  +  Ē_o  +  E_r  +  τ_r·g(λ₁τ_r)  −  1/Λ_run  + 
 
 ### 2.4 Shape check (sentence against expression)
 
-Scope: Bulk. Off Bulk, identity (A) has no solution on the stored Auto rows (§0, "Out of sample").
+Scope: Bulk. Off Bulk, (A) holds only after the reader corrections of `auto-store-identity.md`,
+and (B) fails on the stored Auto rows (§0, "Out of sample").
 
 - **Units:** seqs ÷ seqs/s = s. Every additive term is a round trip or a clock.
 - **Order in N:**
@@ -443,6 +455,32 @@ The reference forms are as they were stated, on the scorer's biased `room_rt`, `
 | RP2048 | 6 | 8.285 | 8.213 | +0.181 | +2 % | 8.444 | −0.163 | +0.112 | −0.308 | +0.087 | **+0.556** |
 | R69 | 12 | 8.045 | 8.013 | +0.100 | +1 % | 8.164 | −0.143 | +0.103 | −0.373 | +0.001 | **+0.455** |
 
+**Correction to the room-route column (`auto-store-identity.md` §6,
+`auto-store-identity/review/v2.out`).**
+- F and r_h above count the coded datagrams Bulk also sends: 29–82/s, F_c = 1–18 seqs. These hold
+  no store slot.
+- With them out, every room-route residual moves further negative. The fire route and the j = 0
+  bracket move by ≤ 0.002 s.
+
+| arm | res room, as read | res room, coded out | shift |
+|---|---|---|---|
+| P1024 | −0.132 | −0.174 | −0.040 |
+| B1024 | −0.298 | −0.340 | −0.042 |
+| RP1024 | −0.121 | −0.193 | −0.070 |
+| P1536 | −0.183 | −0.263 | −0.076 |
+| RP1536 | +0.083 | −0.026 | −0.111 |
+| P2048 | −0.174 | −0.274 | −0.093 |
+| B2048 | −0.187 | −0.289 | −0.111 |
+| B69 | −0.306 | −0.406 | −0.101 |
+| Z69 | −0.216 | −0.320 | −0.103 |
+| RP2048 | +0.181 | +0.027 | −0.146 |
+| R69 | +0.100 | −0.038 | −0.139 |
+| L2048 | −0.284 | −0.324 | −0.044 |
+
+Pools ≤ 640 move by −0.005 … −0.024 s.
+- 54b L2048 is the one Bulk arm with quinn send-buffer drops: 7–21.5/s on 3 of 6 rows.
+- The other Bulk arms read 0.
+
 **Bold** marks a residual over both 0.1 s and 10 % of D (for the reference forms, only where it
 matters to the comparison).
 
@@ -507,7 +545,8 @@ matters to the comparison).
 
 ### 4.1 For the store law's sizing (`store-law-derivation`, `store-fix-holding-time`)
 
-Scope: Bulk. Nothing here carries to Auto or Realtime until the Auto failure (§0) is explained.
+Scope: Bulk. Nothing here carries to Auto or Realtime: the Auto failure sits in the hole-life
+model (B) (§0, `auto-store-identity.md`).
 
 1. **A seq of store above the round-trip occupancy is 1/r_h of in-order delay, one for one.**
    - That is 3.0 ms at c8 (r_h ≈ 325–331/s). No κ.
@@ -608,8 +647,9 @@ Post hoc throughout. 70a's ROOM-REFUTED stands.
 - **Arms:** P2048 and RP2048 (rooms 1 600–2 500) in both cells. P1024 and RP1024 in c8-100 only.
   P640 and RP640 in c8-100 only: the step-closure test (S5), the first RP row below pool 1 024.
 - **Off-Bulk stage (reported, decides nothing):** P2048 and RP2048 at hint Auto, c8-100, n = 6.
-  - The stored Auto rows break identity (A) (§0). This stage records whether that holds on the
-    candidate seat, with the same witnesses.
+  - On the stored Auto rows, identity (A) as first read had no solution, and (B) fails after the
+    reader corrections (§0, `auto-store-identity.md`). This stage records whether that holds on the
+    candidate seat, with the same witnesses, and reads F and r_h with those corrections.
   - The law claims Bulk only, so no clause is scored on it. CLAUDE.md's "no Bulk-only guard" rule is
     for engine merges; this is a law test, but the stage keeps the scope visible.
 - **Rows long enough to plateau at pool 2 048: not derivable from stored rows.** Main's 600 MB rows
@@ -650,6 +690,11 @@ Post hoc throughout. 70a's ROOM-REFUTED stands.
   - S2 (bracket): every arm's median D lies within [fire-route D, fire-route j = 0 D] ± 0.05 s.
   - S3 (room route at big rooms): |residual| ≤ max(0.3 s, 6 % of D) on every arm with
     room/r_h > 1 s.
+    - **As written, S3 fails on stored rows.** With F and r_h read correctly (coded datagrams out,
+      `auto-store-identity.md` §6), stored B69 reads −0.406 s against a band of 0.34 s. The
+      corrected big-room residuals span −0.41 … +0.03 s (−10.8 % … +0.3 %).
+    - Before registration, S3 must be computed on the corrected inputs and its band re-set from
+      those numbers, not from the first read. That is an owner choice and is not made here.
   - (S4 dropped. "F scaled by the cell's measured E and r" is F's own definition, an identity. F is
     reported on both controllers.)
   - **S5 (step closure, the discriminating clause):** RP640 / P640 median D in 0.8–1.25.
@@ -669,7 +714,8 @@ Post hoc throughout. 70a's ROOM-REFUTED stands.
   `store-delay`, host only, post hoc on 54b/56/69c1/70a Bulk rows): D = (O − F)/r_h + A at slope 1
   (κ ≡ 1 on the hole birth rate) on every big-room arm, both controllers, within −7 … +2 %. That
   slope is near an identity on the room axis and untested on r_h. Bulk out-of-sample rows replicate;
-  69b's pinned Auto rows fail (identity (A) has no solution), cause open. A is the
+  69b stage a's pinned Auto rows (arms B and Z) fail: as first read, identity (A) had no
+  solution; the cause is the reader (auto-store-identity.md), and (B) still fails. A is the
   repair loop's clocks (the lost original's and the repair's round trips, the retry spacing), not
   G_h, the SACK cap or the report tick; it is bracketed, not closed (retry term realised at 0.01–0.71 of
   model, rising with the pool). Found: waits.py F_rt reads +4 % (0.1 s tick stamps); r·p over-reads holes 1–3 %. The room
