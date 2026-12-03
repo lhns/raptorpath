@@ -57,6 +57,17 @@ pub struct Session {
     refused: AtomicU64,
     /// Server: each leg's name, the `path_id` its client announced at the leg's first join (owner-loop §3.5.1).
     names: Mutex<std::collections::BTreeMap<u32, u32>>,
+    /// The symbol size the session's first path established (0 until then): a rejoin must announce it.
+    size: std::sync::atomic::AtomicU16,
+    /// Wakes the sender for a revived leg (`SenderCmd::Revive`), set once by the engine.
+    revive: Mutex<Option<std::sync::Arc<dyn Fn(u32) + Send + Sync>>>,
+    /// Records a verified Handshake read as an arrival (`path`, wall µs): the engine's `rx_seen_us` stamp.
+    stamp: Mutex<Option<std::sync::Arc<dyn Fn(u32, u64) + Send + Sync>>>,
+    /// The latest verified-read stamp per path, kept so a sink installed late (after the initial
+    /// handshakes) still sees them.
+    stamps: Mutex<std::collections::BTreeMap<u32, u64>>,
+    /// A leg's current generation ended by PATH_REMOVED or SESSION_END (`PathEnded`): the engine drops the leg.
+    ended: Mutex<Option<std::sync::Arc<dyn Fn(u32) + Send + Sync>>>,
 }
 
 impl Session {
@@ -100,6 +111,49 @@ impl Session {
         let mut t = self.token.lock();
         if t.as_ref() == Some(token) {
             *t = None;
+        }
+    }
+
+    pub fn set_size(&self, size: u16) {
+        let _ = self.size.compare_exchange(0, size, Relaxed, Relaxed);
+    }
+
+    pub fn size(&self) -> u16 {
+        self.size.load(Relaxed)
+    }
+
+    /// Install the engine's hooks and replay the stamps already taken.
+    pub fn set_hooks(
+        &self,
+        stamp: std::sync::Arc<dyn Fn(u32, u64) + Send + Sync>,
+        revive: std::sync::Arc<dyn Fn(u32) + Send + Sync>,
+        ended: std::sync::Arc<dyn Fn(u32) + Send + Sync>,
+    ) {
+        *self.ended.lock() = Some(ended);
+        for (p, us) in self.stamps.lock().iter() {
+            stamp(*p, *us);
+        }
+        *self.stamp.lock() = Some(stamp);
+        *self.revive.lock() = Some(revive);
+    }
+
+    pub fn path_ended(&self, path: u32) {
+        if let Some(f) = self.ended.lock().as_ref() {
+            f(path);
+        }
+    }
+
+    /// A verified Handshake was read on `path` at wall `us`.
+    pub fn stamp(&self, path: u32, us: u64) {
+        self.stamps.lock().insert(path, us);
+        if let Some(f) = self.stamp.lock().as_ref() {
+            f(path, us);
+        }
+    }
+
+    pub fn revive(&self, path: u32) {
+        if let Some(f) = self.revive.lock().as_ref() {
+            f(path);
         }
     }
 

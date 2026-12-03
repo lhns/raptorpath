@@ -440,6 +440,18 @@ impl QuicTransport {
         Ok(())
     }
 
+    /// The engine's side of a verified rejoin (ADR-0085 item 6): `stamp(path, wall_us)` records the verified
+    /// Handshake read as an arrival; `revive(path)` wakes the sender after a death. Stamps taken before the
+    /// call (the initial paths') are replayed.
+    pub(crate) fn set_engine_hooks(
+        &self,
+        stamp: Arc<dyn Fn(u32, u64) + Send + Sync>,
+        revive: Arc<dyn Fn(u32) + Send + Sync>,
+        ended: Arc<dyn Fn(u32) + Send + Sync>,
+    ) {
+        self.session.set_hooks(stamp, revive, ended);
+    }
+
     /// Hold the session `other` holds. For tests that stand several servers in for one: a runtime path's proof
     /// verifies only at a server that has the session (ADR-0085), and one server announces one symbol size.
     #[cfg(any(test, feature = "test-seams"))]
@@ -1616,7 +1628,7 @@ mod close_code_loopback_tests {
 
     /// A connected client/server pair on loopback with both readers started (the owner reads the
     /// close only while its readers run). Returns both transports and the readers' channel ends.
-    async fn pair() -> (QuicTransport, QuicTransport, Vec<mpsc::Receiver<super::super::io_owner::InboundBatch>>) {
+    pub(super) async fn pair() -> (QuicTransport, QuicTransport, Vec<mpsc::Receiver<super::super::io_owner::InboundBatch>>) {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let server = QuicTransport::new(&[any], true, None, 1200).await.unwrap();
@@ -1638,7 +1650,7 @@ mod close_code_loopback_tests {
         (server, client, keep)
     }
 
-    async fn peer_loss(t: &QuicTransport) -> LostKind {
+    pub(super) async fn peer_loss(t: &QuicTransport) -> LostKind {
         let v = t.view(0).unwrap();
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
@@ -1831,5 +1843,91 @@ mod session_binding_tests {
         // And the real server config builds through it.
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(ck.key_pair.serialize_der());
         crate::clock::server_config(vec![ck.cert.der().clone()], key.into()).unwrap();
+    }
+}
+
+/// The server's side of rejoin (ADR-0085; owner-loop §3.2, §3.5, §4): a verified second connection becomes the
+/// leg's current generation, a stranger is refused, and a newer pending connection displaces an older one.
+/// The "rejoining client" is a second transport that holds the client's session, since the client's own
+/// attempts are the next commit.
+#[cfg(test)]
+mod rejoin_server_tests {
+    use super::close_code_loopback_tests::{pair, peer_loss};
+    use super::*;
+    use crate::transport::io_owner::{CloseCode, LossClass, LostKind};
+
+    async fn until(what: &str, mut f: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !f() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+    }
+
+    fn server_addr(server: &QuicTransport) -> SocketAddr {
+        SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port())
+    }
+
+    async fn dialler(client: &QuicTransport) -> QuicTransport {
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let t = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        t.use_session_of(client);
+        t
+    }
+
+    /// A proof-bearing second connection on leg 0 replaces the first: the server's generation is 1, its loss
+    /// record is clear, counters did not go backwards, and the old connection's peer reads REPLACED (a death).
+    #[tokio::test]
+    async fn a_verified_second_connection_becomes_the_current_generation() {
+        let (server, client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        let before = v.frame_stats();
+        assert_eq!(v.generation(), 0);
+        let d = dialler(&client).await;
+        d.connect(0, server_addr(&server)).await.expect("the rejoin handshake verifies");
+        until("the swap", || v.generation() == 1).await;
+        assert!(v.conn_lost().is_none(), "the new generation is not lost");
+        let k = peer_loss(&client).await;
+        assert_eq!(k, LostKind::Closed(CloseCode::Replaced));
+        assert_eq!(k.class(), LossClass::Death, "a close of the current generation other than PATH_REMOVED / SESSION_END");
+        use std::sync::atomic::Ordering::Relaxed;
+        assert_eq!(v.ctr.swaps.load(Relaxed), 1);
+        assert_eq!(v.ctr.swap_live.load(Relaxed), 1, "no liveness level was dead: a swap onto a live leg");
+        assert_eq!(server.refused_handshakes(), 0);
+        if let (Some((rx0, tx0)), Some((rx1, tx1))) = (before, v.frame_stats()) {
+            assert!(rx1 >= rx0 && tx1 >= tx0, "published counters stay monotone across the swap");
+        }
+    }
+
+    /// A zero-proof stranger (a second client) is refused and counted; the leg's generation, loss record and
+    /// connection are untouched (T10's half at loopback).
+    #[tokio::test]
+    async fn a_stranger_leaves_the_current_generation_untouched() {
+        let (server, _client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let stranger = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        assert!(stranger.connect(0, server_addr(&server)).await.is_err());
+        until("the refusal", || server.refused_handshakes() == 1).await;
+        assert_eq!((v.generation(), v.conn_lost().is_none()), (0, true));
+        assert_eq!(v.ctr.swaps.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    /// One pending rejoin per leg: a connection that has not sent its Handshake is displaced by the next one,
+    /// which then swaps in.
+    #[tokio::test]
+    async fn a_newer_pending_connection_displaces_an_older_one() {
+        let (server, client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        // A QUIC connection that never sends its Handshake holds the slot.
+        let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        let stuck = ep.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the QUIC handshake completes");
+        let d = dialler(&client).await;
+        d.connect(0, server_addr(&server)).await.expect("the newer rejoin verifies");
+        until("the swap", || v.generation() == 1).await;
+        tokio::time::timeout(Duration::from_secs(5), stuck.closed()).await.expect("the displaced connection is closed");
     }
 }

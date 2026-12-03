@@ -461,6 +461,16 @@ pub fn virt_us() -> Option<u64> {
     net().map(|n| n.us(Instant::now()))
 }
 
+/// A second client in the same process (the harness's stranger) would draw the real client's seeded
+/// connection ids and initial destination id: its Initial would then be routed to the real client's live
+/// connection and never reach `Endpoint::accept`. `set_stream_salt(n)` moves the streams of every endpoint
+/// and client config built afterwards; 0 (the default) is the unsalted run, so no existing trace moves.
+static STREAM_SALT: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_stream_salt(salt: u64) {
+    STREAM_SALT.store(salt, Relaxed);
+}
+
 /// `crate::clock::endpoint_config` under `sim`: with a network installed,
 /// put the endpoint on it and seed quinn's RNG from the scenario seed.
 pub(crate) fn endpoint_config(
@@ -470,7 +480,7 @@ pub(crate) fn endpoint_config(
 ) -> quinn::EndpointConfig {
     let Some(net) = net() else { return quinn::EndpointConfig::default() };
     *runtime = Arc::new(SimRuntime(runtime.clone()));
-    let mut s = net.seed ^ ((path_id as u64) << 8) ^ if role == "server" { 0x5a } else { 0xa5 };
+    let mut s = net.seed ^ ((path_id as u64) << 8) ^ if role == "server" { 0x5a } else { 0xa5 } ^ splitmix_mix(STREAM_SALT.load(Relaxed));
     // quinn's default reset key and connection-id generator draw from the OS
     // RNG; under the sim both come from the endpoint's seed stream.
     let mut cfg = quinn::EndpointConfig::new(Arc::new(SimHmac(next_u64(&mut s))));
@@ -489,7 +499,7 @@ pub(crate) fn endpoint_config(
 /// the scenario seed instead of the OS RNG.
 pub(crate) fn client_config(mut config: quinn::ClientConfig) -> quinn::ClientConfig {
     if let Some(net) = net() {
-        let state = Arc::new(AtomicU64::new(splitmix_mix(net.seed ^ 0x1D_C1D0)));
+        let state = Arc::new(AtomicU64::new(splitmix_mix(net.seed ^ 0x1D_C1D0 ^ splitmix_mix(STREAM_SALT.load(Relaxed)))));
         config.initial_dst_cid_provider(Arc::new(move || {
             let mut b = [0u8; 24];
             for c in b.chunks_mut(8) {

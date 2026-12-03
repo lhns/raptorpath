@@ -912,6 +912,26 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
 
     // Sender task: TUN → frame → encode → schedule → send
     let transport_arc = Arc::new(transport);
+    // The owner's verified Handshake reads are arrivals, and a revived leg wakes the sender (ADR-0085 item 6).
+    {
+        let st = stats.clone();
+        let rv = sender_cmd_tx.clone();
+        let ended_tx = sender_cmd_tx.clone();
+        transport_arc.set_engine_hooks(
+            Arc::new(move |p, us| {
+                if let Some(ps) = st.path_ref(p) {
+                    ps.xdir.rx_seen_us.fetch_max(us, Ordering::Relaxed);
+                }
+            }),
+            Arc::new(move |p| {
+                let _ = rv.try_send(SenderCmd::Revive(p));
+            }),
+            // A leg ended by PATH_REMOVED or SESSION_END is dropped from the scheduler: no death, no attempt.
+            Arc::new(move |p| {
+                let _ = ended_tx.try_send(SenderCmd::RemovePath(p));
+            }),
+        );
+    }
     // Threading Q2: the scheduler's TX half publishes its first view (SRTT,
     // RTprop, liveness) before any task runs, so the receiver never reads an
     // unpublished path.

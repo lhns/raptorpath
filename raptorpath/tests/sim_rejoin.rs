@@ -99,6 +99,21 @@ fn ticks(r: &ChildRun, side: &str, leg: u32) -> Vec<Live> {
     r.live().into_iter().filter(|l| l.side() == side && l.u("leg") == leg as u64).collect()
 }
 
+/// The ticks of `side` where the rejoin counters or the close changed, as (leg, v_ms, incomings, refused, deaths, close):
+/// what a failing assertion needs to show when the readout moved.
+fn changes(r: &ChildRun, side: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut prev: std::collections::BTreeMap<u64, (u64, u64, u64, String)> = Default::default();
+    for l in r.live().into_iter().filter(|l| l.side() == side) {
+        let k = (l.u("incomings"), l.u("refused"), l.u("deaths"), l.0.get("close").cloned().unwrap_or_default());
+        if prev.get(&l.u("leg")) != Some(&k) {
+            out.push(format!("leg{} t={}ms inc={} ref={} deaths={} close={}", l.u("leg"), l.u("v_ms"), k.0, k.1, k.2, k.3));
+            prev.insert(l.u("leg"), k);
+        }
+    }
+    out
+}
+
 /// First tick at or after `t_ms` where the leg is active again after a death.
 fn back_at(t: &[Live], t_ms: u64) -> Option<u64> {
     t.iter().find(|l| l.u("v_ms") >= t_ms && l.u("active") == 1 && l.u("deaths") >= 1).map(|l| l.u("v_ms"))
@@ -344,18 +359,18 @@ fn t9_rtt_above_the_attempt_period_keeps_the_leg_dead() {
     assert!(last.u("rj_tx") <= 1_800 * secs, "rejoin bytes {} over {secs} s", last.u("rj_tx"));
 }
 
-/// T10 (zero-proof stranger; wrong and replayed proofs come with the wire commit): a second client dials
+/// T10 (the zero-proof stranger; the wrong and replayed proofs are the unit and loopback tests of the server decision): a second client dials
 /// leg 0's endpoint mid-transfer. It is refused (REFUSED close, counted at the server), and leg 0's
 /// connection and liveness are unchanged.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T10 a stranger is refused and counted; on main the server never answers it after startup and counts nothing"]
 fn t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched() {
     let r = Cell::new(2, 47_630).env("SIM_STRANGER", 40).env("SIM_LINGER_S", 40).run();
     assert_complete(&r);
     let s = r.strangers();
     assert!(s.len() == 1 && s[0].0 && s[0].1.starts_with("err:"), "the stranger must end with an error: {s:?}");
     let srv = ticks(&r, "s", 0).pop().unwrap();
-    assert!(srv.u("refused") >= 1, "no refusal counted at the server: {srv:?}");
+    assert!(srv.u("refused") >= 1, "no refusal counted at the server: {srv:?} stranger={s:?}
+{:#?}", changes(&r, "s"));
     assert_eq!(srv.u("deaths"), 0, "the stranger disturbed leg 0: {srv:?}");
 }
 
@@ -378,7 +393,6 @@ fn t11_a_normal_end_is_not_a_death_at_the_server() {
 /// the killed client's last arrival + T_end + 2 s. Both are refused and exit: the server keeps one session
 /// per process, and nothing re-dials on a fresh client's behalf.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T13 a fresh client is refused (REFUSED) and exits; on main it is never answered"]
 fn t13_the_server_keeps_one_session_per_process() {
     let r = Cell::new(1, 47_650)
         .env("SIM_KILL_CLIENT_S", 40)
@@ -388,7 +402,8 @@ fn t13_the_server_keeps_one_session_per_process() {
     let s = r.strangers();
     assert!(s.len() == 2 && s.iter().all(|(done, o)| *done && o.starts_with("err:")), "both strangers must be refused and exit: {s:?}");
     let srv = ticks(&r, "s", 0).pop().unwrap();
-    assert!(srv.u("refused") >= 2, "{srv:?}");
+    assert!(srv.u("refused") >= 2, "{srv:?}
+{:#?}", changes(&r, "s"));
     assert_eq!(srv.u("att"), 0, "the server dialled: {srv:?}");
 }
 

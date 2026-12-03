@@ -534,6 +534,11 @@ pub enum Rj {
     BytesRx,
     /// A swap onto a leg the engine still held live (T14).
     SwapLive,
+    /// `Incoming`s the owner's side arm saw after the first generation (0 on every row without a second
+    /// dialler: the identity witness of commit 5).
+    Incomings,
+    /// The leg's current generation ended by PATH_REMOVED or SESSION_END (no death, no attempt).
+    Ended,
 }
 
 static RJ: Mutex<BTreeMap<(&'static str, u32, Rj), u64>> = Mutex::new(BTreeMap::new());
@@ -598,23 +603,29 @@ pub(crate) fn live_tick(
         end.evicted_at_death += evicted_total.saturating_sub(end.evicted_prev);
     }
     end.evicted_prev = evicted_total;
-    for id in ids {
-        let Some(p) = sched.path(id) else { continue };
+    // A leg that ended (PATH_REMOVED / SESSION_END) left the scheduler; it keeps its line, frozen, so a
+    // readout can show the process outlived it.
+    let ended: Vec<u32> = end.legs.keys().copied().filter(|id| !ids.contains(id) && rj_get(side, *id, Rj::Ended) > 0).collect();
+    for id in ids.iter().copied().chain(ended) {
+        let p = sched.path(id);
+        let (active, age_ms) = p.map_or((false, 0), |p| (p.active, now.saturating_duration_since(p.last_report).as_millis()));
         let leg = end.legs.entry(id).or_default();
-        match leg.prev_active {
-            Some(true) if !p.active => leg.deaths += 1,
-            Some(false) if p.active => leg.revivals += 1,
-            _ => {}
+        if p.is_some() {
+            match leg.prev_active {
+                Some(true) if !active => leg.deaths += 1,
+                Some(false) if active => leg.revivals += 1,
+                _ => {}
+            }
+            leg.prev_active = Some(active);
         }
-        leg.prev_active = Some(p.active);
         let close = transport
             .view(id)
             .and_then(|v| v.conn_lost().map(|r| r.kind.name()))
             .unwrap_or_else(|| "none".into());
         crate::readout!(
-            "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen=0 close={close} n_live={n_live} nlive0={} evicted_at_death={}",
-            p.active as u8,
-            now.saturating_duration_since(p.last_report).as_millis(),
+            "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen={} close={close} n_live={n_live} nlive0={} evicted_at_death={} incomings={} ended={}",
+            active as u8,
+            age_ms,
             leg.deaths,
             leg.revivals,
             rj_get(side, id, Rj::Started),
@@ -624,8 +635,11 @@ pub(crate) fn live_tick(
             rj_get(side, id, Rj::BytesTx),
             rj_get(side, id, Rj::BytesRx),
             rj_get(side, id, Rj::SwapLive),
+            transport.view(id).map_or(0, |v| v.generation()),
             end.nlive0,
             end.evicted_at_death,
+            rj_get(side, id, Rj::Incomings),
+            rj_get(side, id, Rj::Ended),
         );
     }
 }

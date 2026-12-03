@@ -364,10 +364,13 @@ pub fn child() {
         let strangers: Vec<_> = nums("SIM_STRANGER")
             .unwrap_or_default()
             .into_iter()
-            .map(|at| {
+            .enumerate()
+            .map(|(i, at)| {
                 let cfg = config::resolve(&peer(false)).unwrap().0;
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_secs_f64(at)).await;
+                    // Its own connection-id streams: the real client's would route its Initial to the live connection.
+                    raptorpath::sim::set_stream_salt(i as u64 + 1);
                     let (tun, mem) = raptorpath::tun::TunInterface::memory(1500);
                     let r = raptorpath::net::run_with_tun(cfg, tun).await;
                     drop(mem);
