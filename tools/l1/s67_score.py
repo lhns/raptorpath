@@ -118,6 +118,8 @@ def nonpass_lines(lines):
     for ln in lines:
         if re.match(r"^S06-FAIL rows: [1-9]", ln) or re.match(r"^S06-FAIL-ROWS [1-9]", ln):
             out.append(ln)
+        elif re.match(r"^BELOW-FLOOR-HOLD (YES|UNREAD)", ln):      # a hold or an unread cell is a case for a written read, never a pass
+            out.append(ln)
         elif _VERDICT_HEAD.match(ln) and not passing(ln) and "TRUNCATED" not in ln.split(" (")[0]:
             out.append(ln)
     return out
@@ -132,21 +134,43 @@ def s2_family_taper(row):
     return [f"{k}={w[k]}" for k in ("taper", "plost") if (w.get(k) or 0) > 0]
 
 
-def s2_taper_report(stage, rows_all, out):
-    """`S2-TAPER-NONZERO <stage> <row>` for every S2-family row read; any hit makes guard 2's merge eligibility (registration 4.5) NOT ELIGIBLE: one summary line. -> the number of hits."""
+def s2_family_missing(row):
+    """The taper / plost fields an S2-family row (right binary) has no reading for: a missing field is not 0 (reading rule 3). [] for another seat or a wrong binary."""
+    if plan67.seat_of(row.get("arm") or "") not in plan67.S2_SEATS or any(x.startswith("bin-sha") for x in row.get("problems") or []):
+        return []
+    w = row.get("w67") or {}
+    return [k for k in ("taper", "plost") if w.get(k) is None]
+
+
+def s2_taper_report(stage, rows_all, out, rows_final=None):
+    """`S2-TAPER-NONZERO <stage> <row>` for every S2-family row read, and `S2-TAPER-MISSING` for every standing row (rows_final: after replacement, default all) with no taper= / plost= reading; either makes guard 2's
+    merge eligibility (registration 4.5) NOT ELIGIBLE: one summary line each. -> (the number of nonzero hits, the number of missing rows)."""
+    miss = [(r, s2_family_missing(r)) for r in (rows_all if rows_final is None else rows_final)]
+    miss = [(r, why) for r, why in miss if why]
+    for r, why in miss:
+        out(f"  S2-TAPER-MISSING {stage} {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): no {'/'.join(why)}= reading (a missing field is not 0)")
+    if miss:
+        out(f"GUARD2-ELIGIBILITY NOT ELIGIBLE (S2-TAPER-MISSING on {len(miss)} standing S2-family row(s) of stage {stage}: taper = 0 is read, never assumed from absence)")
     hits = [(r, s2_family_taper(r)) for r in rows_all]
     hits = [(r, why) for r, why in hits if why]
     for r, why in hits:
         out(f"  S2-TAPER-NONZERO {stage} {r['cell']} {r['arm']} s{r['seed']} rep{r['rep']} ({r['status']}): {'; '.join(why)}")
     if hits:
         out(f"GUARD2-ELIGIBILITY NOT ELIGIBLE (S2-TAPER-NONZERO on {len(hits)} S2-family row(s) of stage {stage}: taper > 0 on an S2 row is never cleared by a replacement)")
-    return len(hits)
+    return len(hits), len(miss)
+
+
+def taper_suffix(nz, miss):
+    return (f"; S2-TAPER-NONZERO rows {nz}" if nz else "") + (f"; S2-TAPER-MISSING rows {miss}" if miss else "") + ("; guard 2 NOT ELIGIBLE" if nz or miss else "")
 
 
 def nodata_line(rows_all, out):
     """Measurement-discipline rule 8: aborted invocations are recorded and retried per protocol, never discarded: the original NO_DATA rows stay in the ledger and are counted here."""
     nd = [r for r in rows_all if r["status"] == "NO_DATA"]
-    out(f"NO_DATA ROWS: {len(nd)}" + (" (aborted invocations, each retried once; the original stays in the ledger): " + "; ".join(f"{r['cell']} {r['arm']} s{r['seed']} r{r['rep']}" for r in nd) if nd else ""))
+    rp = [r for r in nd if plan67.replaceable("NO_DATA", r["arm"])]
+    kept = [r for r in nd if r not in rp]      # S1, S2 and their families: a crash, never replaced
+    what = "; ".join(x for x in (f"{len(rp)} on a reference arm retried once" if rp else "", f"{len(kept)} never replaced (S1 / the S2 family: a crash that stays)" if kept else "") if x)
+    out(f"NO_DATA ROWS: {len(nd)}" + (f" (aborted invocations, {what}; the original stays in the ledger): " + "; ".join(f"{r['cell']} {r['arm']} s{r['seed']} r{r['rep']}" for r in nd) if nd else ""))
 
 
 # ── the per-row readings ──
@@ -618,7 +642,9 @@ def below_floor(rows, cell):
         b, f = r["w67"].get("below_floor"), r["w67"].get("fill_coded")
         flag = b is not None and ((lim_a is not None and b > lim_a) or (f is not None and b > f + 2 * hb))
         per.append((r, b, f, (b / f) if (b is not None and f) else None, flag))
-    return {"cell": cell, "s1_med": s1, "s2_med": s2, "fill_coded_med": fc, "hb": hb, "lim_a": lim_a, "lim_b": lim_b, "flag": bool(cell_flag), "per": per}
+    return {"cell": cell, "s1_med": s1, "s2_med": s2, "fill_coded_med": fc, "hb": hb, "lim_a": lim_a, "lim_b": lim_b, "flag": bool(cell_flag), "per": per,
+            "unread": s2 is None or s1 is None,      # `clear` with no readings is not clear (reading rule 4)
+            "row_hold": any(x[4] for x in per)}
 
 
 def rate_table(rows, cell, arm, out):
@@ -714,7 +740,7 @@ def score_a(paths, out, plan_id="67a", repl=None):
     for c in (C2, C8):
         b = bf[c]
         out(f"  {c}: S2 cell median {fm(b['s2_med'], 0)}; S1 cell median {fm(b['s1_med'], 0)} (limit 0.25 x = {fm(b['lim_a'], 0)}); S2 fill_coded median {fm(b['fill_coded_med'], 0)} + 2 x H-B {b['hb']} = {fm(b['lim_b'], 0)}"
-            + ("" if c == C2 else " (c8's H-B level 122 is H-B's median belowfl of docs/l1-raw/s51b/recopy/acct-c8.txt)") + f"  -> BELOW-FLOOR-HOLD {c} {'HOLD' if b['flag'] else 'clear'}")
+            + ("" if c == C2 else " (c8's H-B level 122 is H-B's median belowfl of docs/l1-raw/s51b/recopy/acct-c8.txt)") + f"  -> BELOW-FLOOR-HOLD {c} {'HOLD' if b['flag'] else ('UNREAD' if b['unread'] else 'clear')}")
         for r, bb, ff, ratio, flag in b["per"]:
             out(f"    S2 s{r['seed']} r{r['rep']} below_floor={bb} fill_coded={ff} ratio={fm(ratio, 2)}{' HOLD' if flag else ''}")
     out("")
@@ -803,10 +829,17 @@ def score_a(paths, out, plan_id="67a", repl=None):
     out(vas)
     out(va1)
     out(f"S06-FAIL-ROWS {n06}")
-    ntp = s2_taper_report("A", rows_all, out)
-    out("BELOW-FLOOR-HOLD " + ("YES (" + ", ".join(c for c in (C2, C8) if bf[c]["flag"]) + ")" if any(bf[c]["flag"] for c in bf) else "no"))
-    out("VERDICT-67A " + vas.split(" (")[0] + "; " + va1.split(" (")[0] + f"; S06-FAIL rows {n06}" + (f"; S2-TAPER-NONZERO rows {ntp}; guard 2 NOT ELIGIBLE" if ntp else ""))
-    return {"AS": vas, "A1": va1, "s06": n06, "hold": any(bf[c]["flag"] for c in bf)}
+    ntp, nmiss = s2_taper_report("A", rows_all, out, rows0)
+    hold_names = [c for c in (C2, C8) if bf[c]["flag"]] + [f"{c} per-row" for c in (C2, C8) if bf[c]["row_hold"] and not bf[c]["flag"]]      # a per-row HOLD under a clear cell median goes to a written read too
+    unread = [c for c in (C2, C8) if bf[c]["unread"]]
+    if hold_names:
+        out("BELOW-FLOOR-HOLD YES (" + ", ".join(hold_names) + ")" + (f"; UNREAD {', '.join(unread)}" if unread else ""))
+    elif unread:
+        out(f"BELOW-FLOOR-HOLD UNREAD ({', '.join(unread)}: no S2 / S1 below_floor readings; clear is not read from absence)")
+    else:
+        out("BELOW-FLOOR-HOLD no")
+    out("VERDICT-67A " + vas.split(" (")[0] + "; " + va1.split(" (")[0] + f"; S06-FAIL rows {n06}" + taper_suffix(ntp, nmiss))
+    return {"AS": vas, "A1": va1, "s06": n06, "hold": bool(hold_names or unread)}
 
 
 # ── stage R1 ──
@@ -879,15 +912,23 @@ def score_r1(paths, out, plan_id="67r"):
     # A1-R's reference: a void B0 row is no reading, so too few B0 rows with a reading cannot clear S1 (an all-void B0 would otherwise skip the completion comparison and read PASS)
     b0_short = f"UNSCOREABLE (unreplaced void rows leave {len(b0_rows)} of the registered {n_b0} B0 rows with a reading: re-run)" if len(b0_rows) < n_b0 else None
     a1_short = s1_short or b0_short
+    # reading rule 2: R1 reads its S2 rows. 12 of 12 S2 slots LIVE, complete, with pslot > 0; a crash, a void, a DNF or a row that took no slot leaves the clause nothing to read, and it never reads PASS (a FAIL above outranks it)
+    n_s2 = sum(1 for k in expect if k[1] == "S2")
+    s2_ran = [r for r in s2 if r["status"] == "LIVE" and not r.get("dnf") and ((r["w67"] or {}).get("pslot") or 0) > 0]
+    s2_short = (f"UNSCOREABLE (only {len(s2_ran)} of the registered {n_s2} S2 rows are LIVE, complete and took slots (pslot > 0): R1 has no S2 evidence; not PASS; "
+                + "; ".join(f"{r['status']}{' DNF' if r.get('dnf') else ''} s{r['seed']} r{r['rep']} pslot={(r['w67'] or {}).get('pslot')}" for r in s2 if r not in s2_ran)[:400] + ")") if len(s2_ran) < n_s2 else None
+    # A1-R: no S1 row that completed is no S1 evidence either (a crashed S1 beside a crashed B0 is not a comparison)
+    s1_none = "UNSCOREABLE (no S1 row completed: A1-R has no S1 evidence)" if s1_rows and not any(done(r) for r in s1_rows) else None
+    a1_short = a1_short or s1_none
     a1 = pre1 and "A1-R " + pre1 or ("A1-R FAIL" if not a1r_ok else ("A1-R " + a1_short if a1_short else "A1-R PASS"))
-    r1 = pre and "R1 " + pre or ("R1 FAIL" if not r1_ok else ("R1 " + s1_short if s1_short else ("R1-BLIND" if blind else "R1 PASS")))
+    r1 = pre and "R1 " + pre or ("R1 FAIL" if not r1_ok else ("R1 " + (s1_short or s2_short) if (s1_short or s2_short) else ("R1-BLIND" if blind else "R1 PASS")))
     a1, r1 = trunc_v(a1, "A1-R", tr), trunc_v(r1, "R1", tr)
     if tr and r1.startswith("R1-BLIND"):      # a blind reading of a cut stage is not the registered design either
         r1 = "R1 TRUNCATED (R1-BLIND on a battery cut at LD_HARD: the ledger holds the LD-BATTERY-TRUNCATED line; this is not the registered design)"
-    ntp = s2_taper_report("R1", rows_all, out)
+    ntp, nmiss = s2_taper_report("R1", rows_all, out, rows0)
     out(a1)
     out(r1)
-    out(f"VERDICT-67R {a1}; {r1}" + (f"; S2-TAPER-NONZERO rows {ntp}; guard 2 NOT ELIGIBLE" if ntp else ""))
+    out(f"VERDICT-67R {a1}; {r1}" + taper_suffix(ntp, nmiss))
     return {"A1R": a1, "R1": r1}
 
 
@@ -908,7 +949,7 @@ def score_r2(paths, out, plan_id="67p"):
     for seat, ok_ in (("P1", lambda w: (w.get("taper") or 0) > 0), ("P2", lambda w: (w.get("pslot") or 0) > 0 and (w.get("rr_med") or 0) > 0)):
         rs_ = [r for r in rows0 if r["arm"] == seat]
         bad_ = [r for r in rs_ if not ok_(r["w67"])]
-        if rs_ and 2 * len(bad_) > len(rs_):
+        if not rs_ or 2 * len(bad_) > len(rs_):      # no scored row of the seat: the mechanism did not run on any
             blind.append(seat)
             out(f"R2-BLIND {seat}: the mechanism did not run on {len(bad_)} of {len(rs_)} scored rows ({'taper > 0' if seat == 'P1' else 'pslot > 0 with the [SPAN] median rr > 0'} fails)")
     out("TWIN ROWS (the [ACCT] reading: final=1 else ACCT-LAST, never mixed without the label): arm s rep label U O_strand O_max oldest_unchanged_max inert_sweeps holes_given_up identity")
@@ -986,10 +1027,10 @@ def score_r2(paths, out, plan_id="67p"):
                 per.setdefault(str(r["seed"]), []).append(r["w67"]["shed_total"] - lc.med([x["w67"]["shed_total"] for x in o]))
         allv = [x for v in per.values() for x in v]
         out(f"  shed_total({b}) - shed_total({a}): med {fm(lc.med(allv), 1)}; per-seed range " + (", ".join(f"s{s}: [{min(v):.0f}, {max(v):.0f}]" for s, v in sorted(per.items())) or "n/a"))
-    ntp = s2_taper_report("R2", rows_all, out)
+    ntp, nmiss = s2_taper_report("R2", rows_all, out, rows0)
     verdict = trunc_v(verdict, "R2-HOLD", tr)
     out(verdict)
-    out(f"VERDICT-67P {verdict}" + (f"; S2-TAPER-NONZERO rows {ntp}; guard 2 NOT ELIGIBLE" if ntp else ""))
+    out(f"VERDICT-67P {verdict}" + taper_suffix(ntp, nmiss))
     return {"verdict": verdict, "hold": hold}
 
 
@@ -1013,7 +1054,7 @@ def score_pool(paths, out, plan_id="67o"):
             out(f"  {seat} pool {pool}: n={len(rs)} in-order {fm(lc.med(m(rs, 'inorder_mean')), 1)}  rep p50/p90 {fm(lc.med(m(rs, 'rep_p50_ms')), 2)}/{fm(lc.med(m(rs, 'rep_p90_ms')), 2)}  orig p50/p90 {fm(lc.med(m(rs, 'orig_p50_ms')), 2)}/{fm(lc.med(m(rs, 'orig_p90_ms')), 2)}  "
                 f"completion {[round(x, 1) for x in comp]} max {fm(max(comp) if comp else None, 1)} p90 {fm(lc.q(comp, 0.9), 1)} dnf {sum(1 for r in rs if r.get('dnf'))}  "
                 f"dup {fm(lc.med(m(rs, 'c8conv_dup')), 0)} / dup_src {fm(lc.med(m(rs, 'dup_src')), 0)}")
-    s2_taper_report("pool", rows_all, out)
+    s2_taper_report("pool", rows_all, out, rows0)
     out("VERDICT-67O TRUNCATED (reported only; the battery was cut at LD_HARD)" if truncated(paths) else "VERDICT-67O REPORTED-ONLY (decides nothing here; lever B's revisit trigger)")
 
 
@@ -1024,7 +1065,7 @@ def score_dump(paths, out, plan_id="67d"):
     nodata_line(rows_all, out)
     for r in rows0:
         out(f"  {r['cell']} {r['arm']} s{r['seed']} r{r['rep']} {r['status']} records={r['w67'].get('succdump_records')} rep p50/p90 {fm(r['w67'].get('rep_p50_ms'), 2)}/{fm(r['w67'].get('rep_p90_ms'), 2)} orig p50/p90 {fm(r['w67'].get('orig_p50_ms'), 2)}/{fm(r['w67'].get('orig_p90_ms'), 2)}")
-    s2_taper_report("dump", rows_all, out)
+    s2_taper_report("dump", rows_all, out, rows0)
     out("VERDICT-67D TRUNCATED (reported only; the battery was cut at LD_HARD)" if truncated(paths) else "VERDICT-67D REPORTED-ONLY")
 
 
@@ -1354,6 +1395,14 @@ def g_s2_taper(row):
     return [f"{k}={w[k]}" for k in ("taper", "plost") if (w.get(k) or 0) > 0]
 
 
+def g_s2_missing(row):
+    """The G2 S2 (CAND) row's taper / plost fields with no reading (a missing field is not 0): [] for a wrong binary."""
+    if row.get("arm") != "CAND" or any(x.startswith("bin-sha") for x in row.get("problems") or []):
+        return []
+    w = row.get("w67g") or {}
+    return [k for k in ("taper", "plost") if w.get(k) is None]
+
+
 def g_status(row):
     """The S06-FAIL precedence on a finished stage G row (the F2-FAIL analogue; the 4e673410 rule, restored): an S2 row (g2 CAND, the right binary, `pslot=` printed: the seat witness) with taper > 0 or plost > 0
     keeps its 41d label in status_41d and reads S06-FAIL, never replaced, whatever that label (infra, crash, WITNESS-FAIL). G2 is Bulk (rr = 0 by design), so stage A's mechanism precondition (pslot > 0, rr > 0) is not
@@ -1437,6 +1486,15 @@ def score67g(paths, out=print, which="g1"):
     for r in nz:
         out(f"  G2-TAPER-NONZERO {r['cell']} CAND s{r['seed']} rep{r['rep']} ({r['status']}): {'; '.join(g_s2_taper(r))} pslot={(r.get('w67g') or {}).get('pslot')} rr_med={(r.get('w67g') or {}).get('rr_med')} "
             f"(registration 4.1: taper = 0 on every S2 row){'' if r['status'] == 'S06-FAIL' else ' - not S06-FAIL (no pslot= seat witness): it fails the gate whatever its replacement shows'}")
+    nmiss = []
+    if which == "g2":
+        for r in rows_all:      # the positive reading: every G2 S2 row run prints the taper / plost it read, so a 0 is a value and never an absence
+            w = r.get("w67g") or {}
+            if r.get("arm") == "CAND" and not g_s2_missing(r):
+                out(f"  G2-TAPER-READ {r['cell']} CAND s{r['seed']} rep{r['rep']} taper={w.get('taper')} plost={w.get('plost')} pslot={w.get('pslot')} ({r['status']})")
+        nmiss = [r for r in rows if g_s2_missing(r)]      # standing rows only: a replaced original is not a reading the gate rests on
+        for r in nmiss:
+            out(f"  G2-TAPER-MISSING {r['cell']} CAND s{r['seed']} rep{r['rep']} ({r['status']}): no {'/'.join(g_s2_missing(r))}= reading (a missing field is not 0)")
     for r in rows_all:
         w = r.get("w67g") or {}
         if (w.get("rr_max") or 0) > 0:
@@ -1462,6 +1520,8 @@ def score67g(paths, out=print, which="g1"):
     nzw = [r for r in nz if r["status"] != "S06-FAIL"]
     if nzw:
         why.append(f"{len(nzw)} G2-TAPER-NONZERO row(s) that are not S06-FAIL (taper > 0 on an S2 row is never cleared by a replacement)")
+    if nmiss:
+        un.append(f"{len(nmiss)} G2 S2 row(s) with no taper= / plost= reading (G2-TAPER-MISSING)")
     un += unsc
     name = "GATE-67G" + which[1:]
     if why:
@@ -1515,6 +1575,37 @@ def smoke67g(path, which="g1", out=print):
     return 0
 
 
+_ELIG_BAD = re.compile(r"GUARD2-ELIGIBILITY NOT ELIGIBLE|TAPER-NONZERO|TAPER-MISSING|CANDIDATE-CRASH(?!ES)|TRUNCATED|^(?:FAILED|NOT-STARTED)|^S06-FAIL-ROWS [1-9]|S06-FAIL rows: [1-9]|^  S06-FAIL \S+ (?:CAND|S2)|BELOW-FLOOR-HOLD (?:YES|UNREAD)")
+
+
+def guard2_eligibility(stages):
+    """Reading rule 1: the positive eligibility line. `stages`: {g2, sa, r1, r2, pool: the stage's score.txt lines, or None when the file is missing}. `GUARD2-ELIGIBILITY ELIGIBLE` only when every stage file is present and
+    reads its pass line (GATE-67G2 PASS with its per-row taper readings, AS PASS with S06-FAIL-ROWS 0 and BELOW-FLOOR-HOLD no, R1 PASS, R2-HOLD CLEAR, the pool verdict line) and no stage carries a taper finding, a missing
+    taper, a crash finding, a S06-FAIL, a TRUNCATED or NOT ELIGIBLE line; else NOT ELIGIBLE with every reason. It reads the scorer's output only: suites, binid and the written reads are outside it."""
+    need = {"g2": (r"^GATE-67G2 PASS\b", "GATE-67G2 PASS"), "sa": (r"^AS PASS\b", "AS PASS"), "r1": (r"^R1 PASS\b", "R1 PASS (R1-BLIND needs the written read of A's and R2's witnesses)"),
+            "r2": (r"^R2-HOLD CLEAR\b", "R2-HOLD CLEAR"), "pool": (r"^VERDICT-67O \S", "VERDICT-67O")}
+    why = []
+    for st, (rx, name) in need.items():
+        ls = stages.get(st)
+        if ls is None:
+            why.append(f"{st}: no score file (the stage did not run or was cut; nothing merges on session 2 alone)")
+            continue
+        if not any(re.search(rx, ln) for ln in ls):
+            why.append(f"{st}: no `{name}` line")
+        if st == "sa" and not any(re.match(r"^BELOW-FLOOR-HOLD no$", ln) for ln in ls):
+            why.append("sa: no `BELOW-FLOOR-HOLD no` line")
+        if st == "sa" and not any(re.match(r"^S06-FAIL-ROWS 0$", ln) for ln in ls):
+            why.append("sa: no `S06-FAIL-ROWS 0` line")
+        if st == "g2" and not any(re.match(r"^  G2-TAPER-READ \S+ CAND ", ln) for ln in ls):
+            why.append("g2: no G2-TAPER-READ line (taper = 0 is never read from absence)")
+        for ln in ls:
+            if _ELIG_BAD.search(ln) and ln.strip():
+                why.append(f"{st}: {ln.strip()[:160]}")
+    if why:
+        return [f"GUARD2-ELIGIBILITY NOT ELIGIBLE ({len(why)} reason(s))"] + [f"  - {w}" for w in why]
+    return ["GUARD2-ELIGIBILITY ELIGIBLE (every scorer rule holds; the suites, the binid runs and a written read of any R1-BLIND are outside this line)"]
+
+
 def main(argv):
     if not argv:
         print(__doc__)
@@ -1551,6 +1642,14 @@ def main(argv):
         return smoke_t(a[0])
     if cmd == "nonpass":
         for ln in nonpass_lines(lc.read(a[0]) if os.path.exists(a[0]) else []):
+            print(ln)
+        return 0
+    if cmd == "eligibility":      # the five stage score files under a run dir
+        stages = {}
+        for st, d in (("g2", plan67.STAGE_DIR["g2"]), ("sa", plan67.STAGE_DIR["a"]), ("r1", plan67.STAGE_DIR["r1"]), ("r2", plan67.STAGE_DIR["r2"]), ("pool", plan67.STAGE_DIR["pool"])):
+            f = os.path.join(a[0], d, "score.txt")
+            stages[st] = lc.read(f) if os.path.exists(f) else None
+        for ln in guard2_eligibility(stages):
             print(ln)
         return 0
     if cmd == "scoreg":

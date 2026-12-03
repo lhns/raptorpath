@@ -1,0 +1,22 @@
+stage l: rows 12; attempts>1 0; order of arms (first 12): B G G B B G G B B G G B
+arm envs: {'B': ['RWM_C_RELIABLE=1 RWM_PERF_RATE_MBIT=0.142272'], 'G': ['RWM_C_RELIABLE=1 RWM_PERF_RATE_MBIT=0.142272 RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1']}
+PROBLEMS: 0
+io full_avg10 max: 0.39 rows io_high flagged: 0
+echo sets: RWM_HOFF_GATE cli {'B': ['None'], 'G': ['1']}  RATE cli {'B': ['0.142272'], 'G': ['0.142272']}  wr cli/srv {'B': [('true', 'true')], 'G': [('true', 'true')]}
+fs_over total per arm: {'B': 0, 'G': 0}  HOFF lines/row per arm: {'B': (0, 0), 'G': (234, 235)}
+
+CELL c2-100
+  cod_src      B: n=6 med=0.0263 [0.0228..0.0289]  G: n=6 med=0.0243 [0.0218..0.0309]
+      G/B = 0.9247  (abs diff -0.0020)  rank-sum p(two-sided) = 0.8154
+  inorder      B: n=6 med=10.4468 [9.6407..10.8913]  G: n=6 med=10.1036 [9.3948..11.5697]
+      G/B = 0.9671  (abs diff -0.3432)  rank-sum p(two-sided) = 0.7016
+  B_max        B: n=0  G: n=6 med=3.0000 [3.0000..5.0000]
+  mbps         B: n=6 med=0.1420 [0.1420..0.1420]  G: n=6 med=0.1420 [0.1420..0.1420]
+      G/B = 1.0000  (abs diff +0.0000)  rank-sum p(two-sided) = 1.0000
+  hand_bind    B: n=0  G: n=6 med=0.0000 [0.0000..0.0000]
+   G s42 r1 B_max=4 (lines with B max >= 4: 1 of 228; >=5: 0) hand_bind=0.0 fs_over=0 cod_src=0.0309
+   G s7 r1 B_max=3 (lines with B max >= 4: 0 of 228; >=5: 0) hand_bind=0.0 fs_over=0 cod_src=0.0218
+   G s42 r2 B_max=3 (lines with B max >= 4: 0 of 228; >=5: 0) hand_bind=0.0 fs_over=0 cod_src=0.0243
+   G s7 r2 B_max=3 (lines with B max >= 4: 0 of 228; >=5: 0) hand_bind=0.0 fs_over=0 cod_src=0.0238
+   G s42 r3 B_max=3 (lines with B max >= 4: 0 of 227; >=5: 0) hand_bind=0.0 fs_over=0 cod_src=0.0244
+   G s7 r3 B_max=5 (lines with B max >= 4: 3 of 228; >=5: 1) hand_bind=0.0 fs_over=0 cod_src=0.0273

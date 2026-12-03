@@ -1,0 +1,4 @@
+# Receiver srtt input on the batch 1 tunnel rows (two-way traffic): every [QCLK] site=receiver line in the session 3 tun diag-ld logs, kept on the VM in the batch 1 archive. These rows print no [SHEDH] line.
+diag-ld/B0-auto-tb-s.log:[QCLK] site=receiver evals=61768 kept=3861 w_us_mean=98002.8 w_us_p05=87368 w_us_p50=100000 w_us_p95=100000 w_us_min=30679 w_us_max=100000 srtt_us_mean=128343.2 sigma_us_mean=1965.4/n61768 fa_class=0.0625
+diag-ld/S1-auto-tb-c.log:[QCLK] site=receiver evals=2 kept=2 w_us_mean=100000.0 w_us_p05=100000 w_us_p50=100000 w_us_p95=100000 w_us_min=100000 w_us_max=100000 srtt_us_mean=54728.0 sigma_us_mean=394.0/n2 fa_class=0.0625
+diag-ld/S1-auto-tb-s.log:[QCLK] site=receiver evals=52784 kept=3299 w_us_mean=95679.2 w_us_p05=72829 w_us_p50=100000 w_us_p95=100000 w_us_min=25000 w_us_max=100000 srtt_us_mean=130711.4 sigma_us_mean=1650.6/n52784 fa_class=0.0625

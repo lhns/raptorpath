@@ -1,0 +1,9 @@
+RATIO69D Z/B off cpu_cli/GB = 0.9851
+RATIO69D Z/B off cpu_srv/GB = 0.9512
+RATIO69D Z/B off goodput = 1.0014
+RATIO69D Z/B on cpu_cli/GB = 1.0248
+RATIO69D Z/B on cpu_srv/GB = 0.9849
+RATIO69D Z/B on goodput = 1.0009
+TRIGGER69D-CLAUSE cpu_cli/GB: r = Z-off/B-off median 0.9851, q = B-off q95|x| over half-per-seed splits 0.0469, rank-sum p (two-sided, Z-off against B-off) 0.6225 -> UNRESOLVED
+TRIGGER69D-CLAUSE cpu_srv/GB: r = Z-off/B-off median 0.9512, q = B-off q95|x| over half-per-seed splits 0.1038, rank-sum p (two-sided, Z-off against B-off) 0.4367 -> UNRESOLVED
+TRIGGER69D UNRESOLVED (sent to the owner with the numbers)

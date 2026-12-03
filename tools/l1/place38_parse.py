@@ -566,6 +566,11 @@ import plan60  # noqa: E402  (plan60 imports this module lazily, inside function
 for _a60 in plan60.all_arms():
     sp.ARM_SPEC.setdefault(_a60, ("window", "Rlc", "realtime" if _a60 == plan60.EVICT_ARM else "bulk", "ACTIVE"))
     AFAM.setdefault(_a60, "CAND")
+# ── status 70 (plan 70a): P<pool> / RP<pool> at c8-100 on main's one binary (stage C withdrawn) (tables and witnesses in plan70.py, readouts in s70_score.py) ──
+import plan70  # noqa: E402
+for _a70 in plan70.all_arms():
+    sp.ARM_SPEC.setdefault(_a70, ("window", "Rlc", "bulk", "ACTIVE"))
+    AFAM.setdefault(_a70, "CAND")
 # ── status 64 (F2's merge guard): stage R's arms RB (BASE's binary) and RC (CAND's), Realtime; the witnesses and labels are plan64.py's ──
 import plan64  # noqa: E402
 for _a64 in plan64.ARMS_R:
@@ -1045,6 +1050,15 @@ def make_row(cell, arm, seed, rep, rc, wall_s, drv, cli, srv, cotenant=0, sha=No
             row["t60"] = s60_score.row_metrics(cli, srv, drv, row.get("bytes"), cell, arm, row.get("mbps"))
         except Exception as e:      # a reported readout never voids a row
             row["t60"], row["t60_error"] = None, f"{type(e).__name__}: {e}"
+    if os.environ.get("LD_PLAN") == "70a":
+        # Status 70: the [GATES] / controller / [FWDENV] witnesses and the seat's binary void a row (re-run once at the end of its stage, by the battery); the readouts (s70_score.row_metrics) never void a row.
+        import s70_score
+        p.extend(plan70.row_problems(cell, arm, cli, srv, drv, sha, os.environ.get("LD_SHA")))
+        row["sha_checked"] = bool(sha) and bool(os.environ.get("LD_SHA"))
+        try:
+            row["t70"] = s70_score.row_metrics(cli, srv, drv, row.get("bytes"), cell, arm, row.get("mbps"), row.get("cpu_cli"), row.get("cpu_srv"), row.get("seconds"))
+        except Exception as e:      # a reported readout never voids a row
+            row["t70"], row["t70_error"] = None, f"{type(e).__name__}: {e}"
     if os.environ.get("LD_PLAN") in ("61a", "61b"):
         # Status 61: the echo witnesses of plan 60 at the c3 / c2 cells (plan61.row_problems) void a row (replaced once, by the battery); the readouts (t60 = s60_score.row_metrics, t61 = s61_score.row_extras)
         # are scored later and never void a row.
@@ -1148,6 +1162,8 @@ def make_row(cell, arm, seed, rep, rc, wall_s, drv, cli, srv, cotenant=0, sha=No
     if w54 and row["status"] == "LIVE" and not row.get("dnf"):
         row["status"] = "WITNESS-FAIL"
         row["problems"].extend(w54)
+    if os.environ.get("LD_PLAN") == "70a":
+        plan70.final_status(row, cli)      # VOID-DNF / VOID-LEGDROP on a row the common rules left LIVE
     if os.environ.get("LD_ONDISK", "0") == "1":
         row["status"] = "VOID-ONDISK"
     if "_rt" in row:

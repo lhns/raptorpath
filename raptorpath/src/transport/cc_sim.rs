@@ -30,7 +30,7 @@ use quinn_proto::{
     ServerConfig,
 };
 
-use super::bbr_rs::{qcc_of, BbrRs, BbrRsConfig, Qcc};
+use super::bbr_rs::{qcc_of, BbrRs, BbrRsConfig, EvDiag, Qcc, Rev};
 use super::quic::QuicTransport;
 
 const TICK: Duration = Duration::from_micros(50);
@@ -50,6 +50,8 @@ enum Cc {
     /// Quinn's BBR behind a wrapper that captures a real `RttEstimator`
     /// (bench seam: the type has no public constructor).
     Probe,
+    /// Test-only oracle: a constant window (bytes), no loss response.
+    ConstW(u64),
 }
 
 // ── the link ────────────────────────────────────────────────────────────
@@ -62,6 +64,16 @@ struct Pkt {
     /// received when it built this datagram (an upper bound on the send time
     /// of the packet it acks).
     acks_up_to: Duration,
+}
+
+/// splitmix64 as a uniform in [0, 1).
+fn splitmix01(rng: &mut u64) -> f64 {
+    *rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *rng;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 11) as f64 / (1u64 << 53) as f64
 }
 
 struct Netem {
@@ -98,13 +110,7 @@ impl Netem {
     }
 
     fn rand01(&mut self) -> f64 {
-        // splitmix64
-        self.rng = self.rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.rng;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^= z >> 31;
-        (z >> 11) as f64 / (1u64 << 53) as f64
+        splitmix01(&mut self.rng)
     }
 
     /// Netem's release rule (status §46): a packet sent at t leaves at
@@ -145,6 +151,10 @@ struct Peer {
     remote: SocketAddr,
     buf: Vec<u8>,
     connected: bool,
+    /// Datagram payload bytes the application received.
+    dg_bytes: u64,
+    /// Longest datagram payload received.
+    dg_max: usize,
 }
 
 impl Peer {
@@ -155,7 +165,7 @@ impl Peer {
             false,
             Some([seed; 32]),
         );
-        Self { ep, ch: None, conn: None, remote, buf: Vec::new(), connected: false }
+        Self { ep, ch: None, conn: None, remote, buf: Vec::new(), connected: false, dg_bytes: 0, dg_max: 0 }
     }
 
     /// Hand one datagram to the endpoint with the stamp `now`.
@@ -199,7 +209,12 @@ impl Peer {
             match e {
                 Event::Connected => self.connected = true,
                 Event::ConnectionLost { reason } => panic!("connection lost: {reason}"),
-                Event::DatagramReceived => while conn.datagrams().recv().is_some() {},
+                Event::DatagramReceived => {
+                    while let Some(b) = conn.datagrams().recv() {
+                        self.dg_bytes += b.len() as u64;
+                        self.dg_max = self.dg_max.max(b.len());
+                    }
+                }
                 _ => {}
             }
         }
@@ -239,6 +254,17 @@ struct Sc {
     /// Poll grid of both endpoints (`TICK` = RECV_TIME_BOUND, 50 us).
     tick: Duration,
     cc: Cc,
+    /// Seed offset of the netem jitter RNGs and the GE RNG (0 = the historic 11/22).
+    seed: u64,
+    /// Gilbert-Elliott loss on the client->server link: (p Good->Bad, r Bad->Good);
+    /// every datagram is dropped while Bad (netem `loss gemodel p r 100% 0%`).
+    ge: Option<(f64, f64)>,
+    /// BbrRs reversion switches (default = today's code).
+    rev: Rev,
+    /// L_j (us) of the stale events, cycled.
+    stale_l: &'static [u64],
+    /// Plant this m-hat at the first 1 ms sample in ProbeBw at t >= 1 s.
+    plant_at_probebw: Option<Duration>,
 }
 
 /// L_j of the stale events (all below the 2 ms RTT of the c1 link).
@@ -256,6 +282,14 @@ struct Sample {
     t: Duration,
     w: u64,
     qcc: Option<Qcc>,
+    /// The controller's unbounded cwnd (BbrRs: its field; quinn: Debug).
+    cwnd: u64,
+    /// `window()` was bound by the recovery window (in recovery, not Startup/ProbeRtt, rwin < cwnd).
+    rec_bound: bool,
+    /// The client datagram send queue was non-empty (the bulk source keeps it full).
+    backlog: bool,
+    /// The variants' state (BbrRs only).
+    ev: EvDiag,
 }
 
 #[derive(Debug, Default)]
@@ -287,6 +321,19 @@ struct Run {
     qcc_ns: Vec<u64>,
     /// The sampler's outstanding-record count (what the clone copies), every 10 ms.
     tracked: Vec<usize>,
+    /// (t, datagram payload bytes, wire bytes) the server has received, logged on change.
+    rx_log: Vec<(Duration, u64, u64)>,
+    /// (arrival, client wire send -> server arrival) of every full-size client datagram.
+    owd: Vec<(Duration, Duration)>,
+    /// Longest datagram payload / the most common wire datagram size (a full data packet) the server received.
+    dg_max: usize,
+    wire_max: usize,
+    /// GE-dropped client datagrams.
+    ge_drops: u64,
+    /// When `plant_at_probebw` fired.
+    planted_at: Option<Duration>,
+    /// Wire sizes of every client datagram handed to the link (quinn-bhat: b-hat x tick is one of them).
+    c_sizes: std::collections::BTreeSet<usize>,
 }
 
 fn parse_dur(s: &str) -> Duration {
@@ -321,17 +368,21 @@ fn run(sc: &Sc) -> Run {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let base = Instant::now();
     let clock = Arc::new(AtomicU64::new(0));
+    let plant_slot: Option<Arc<std::sync::Mutex<Option<Duration>>>> =
+        sc.plant_at_probebw.map(|_| Arc::new(std::sync::Mutex::new(None)));
     let cc: CcFactory = match sc.cc {
         Cc::BbrRs | Cc::BbrRsF125 => {
             let c = clock.clone();
             let gain = if sc.cc == Cc::BbrRsF125 { 1.25 } else { 0.75 };
-            Arc::new(
-                BbrRsConfig::with_clock(move || base + Duration::from_nanos(c.load(Ordering::Relaxed)))
-                    .with_probe_rtt(1, gain),
-            )
+            let mut cfg = BbrRsConfig::with_clock(move || base + Duration::from_nanos(c.load(Ordering::Relaxed)))
+                .with_probe_rtt(1, gain)
+                .with_rev(sc.rev);
+            cfg.plant = plant_slot.clone();
+            Arc::new(cfg)
         }
         Cc::QuinnBbr => Arc::new(BbrConfig::default()),
         Cc::Probe => Arc::new(RttProbe),
+        Cc::ConstW(w) => Arc::new(ConstWCfg(w)),
     };
     let (server_cfg, _) = QuicTransport::generate_self_signed_config(None).unwrap();
     let client_cfg: ClientConfig = QuicTransport::make_client_config(None, Some(cc));
@@ -343,14 +394,19 @@ fn run(sc: &Sc) -> Run {
     client.ch = Some(ch);
     client.conn = Some(conn);
 
-    let mut c2s = Netem::new(sc.rate, sc.limit, sc.delay.clone(), sc.jitter, 11);
-    let mut s2c = Netem::new(sc.rate, sc.limit, sc.delay.clone(), sc.jitter, 22);
+    let mut c2s = Netem::new(sc.rate, sc.limit, sc.delay.clone(), sc.jitter, 11 + 1000 * sc.seed);
+    let mut s2c = Netem::new(sc.rate, sc.limit, sc.delay.clone(), sc.jitter, 22 + 1000 * sc.seed);
     let mut r = Run::default();
     let mut server_max_seen = Duration::ZERO;
     let mut stale: Option<(Duration, Duration)> = None;
     let mut stale_done = 0usize;
     let mut burst_left = sc.loss_burst.map_or(0, |b| b.1);
     let mut credit = 0.0f64;
+    let mut ge_rng = 33 + 1000 * sc.seed;
+    let mut ge_bad = false;
+    let mut wire_rx = 0u64;
+    let mut size_hist: std::collections::HashMap<usize, u64> = Default::default();
+    let mut planted = false;
     let mut out: Vec<Vec<u8>> = Vec::new();
     let payload = Bytes::from(vec![0xA5u8; DGRAM]);
 
@@ -371,9 +427,17 @@ fn run(sc: &Sc) -> Run {
         // ── server: exact arrival stamps ──
         for (arr, pkt) in c2s.take_arrived(tau) {
             server_max_seen = server_max_seen.max(pkt.wire_sent);
+            wire_rx += pkt.data.len() as u64;
+            *size_hist.entry(pkt.data.len()).or_insert(0) += 1;
+            if pkt.data.len() > 1000 {
+                r.owd.push((arr, arr.saturating_sub(pkt.wire_sent)));
+            }
             server.rx(base + arr, &pkt.data, &mut out);
         }
         server.step(now);
+        if r.rx_log.last().map_or(true, |l| l.1 != server.dg_bytes || l.2 != wire_rx) {
+            r.rx_log.push((tau, server.dg_bytes, wire_rx));
+        }
         server.transmit(now, &mut out);
         for d in out.drain(..) {
             s2c.enqueue(tau, Pkt { data: d, wire_sent: tau, acks_up_to: server_max_seen });
@@ -388,7 +452,7 @@ fn run(sc: &Sc) -> Run {
             if let Some((t0, every, n)) = sc.stale {
                 let due = t0 + every * stale_done as u32;
                 if stale_done < n && tau >= due {
-                    let l = Duration::from_micros(STALE_L_US[stale_done % STALE_L_US.len()]);
+                    let l = Duration::from_micros(sc.stale_l[stale_done % sc.stale_l.len()]);
                     stale = Some((tau, tau + l));
                     stale_done += 1;
                     r.stale_events += 1;
@@ -445,6 +509,21 @@ fn run(sc: &Sc) -> Run {
             client.transmit(now, &mut cout);
         }
         for d in cout.drain(..) {
+            r.c_sizes.insert(d.len());
+            if let Some((p, rr)) = sc.ge {
+                let u = splitmix01(&mut ge_rng);
+                if ge_bad {
+                    if u < rr {
+                        ge_bad = false;
+                    }
+                } else if u < p {
+                    ge_bad = true;
+                }
+                if ge_bad {
+                    r.ge_drops += 1;
+                    continue;
+                }
+            }
             if let Some((t0, _)) = sc.loss_burst {
                 if tau >= t0 && burst_left > 0 {
                     burst_left -= 1;
@@ -457,6 +536,7 @@ fn run(sc: &Sc) -> Run {
 
         // ── sampling ──
         if client.connected && tau.as_nanos() % MS.as_nanos() == 0 {
+            let backlog = (client.conn.as_mut().unwrap().datagrams().send_buffer_space() as u64) < SEND_BUF;
             let conn = client.conn.as_ref().unwrap();
             let w = conn.stats().path.cwnd;
             let qcc = match sc.cc {
@@ -471,7 +551,7 @@ fn run(sc: &Sc) -> Run {
                     }
                     q
                 }
-                Cc::Probe => None,
+                Cc::Probe | Cc::ConstW(_) => None,
                 Cc::QuinnBbr => {
                     // another controller: the engine prints no [QCC] for it
                     assert!(qcc_of(conn.congestion_state().clone_box()).is_none());
@@ -489,7 +569,32 @@ fn run(sc: &Sc) -> Run {
                     r.r_exit = Some(tau);
                 }
             }
-            r.samples.push(Sample { t: tau, w, qcc });
+            if let (Some(d), Some(slot), Some(q)) = (sc.plant_at_probebw, &plant_slot, &qcc) {
+                if !planted && q.mode == 'B' && tau >= Duration::from_secs(1) {
+                    *slot.lock().unwrap() = Some(d);
+                    planted = true;
+                    r.planted_at = Some(tau);
+                }
+            }
+            let (cwnd, rec_bound, ev) = match sc.cc {
+                Cc::BbrRs | Cc::BbrRsF125 => {
+                    let b = conn.congestion_state().clone_box().into_any().downcast::<BbrRs>().unwrap();
+                    let (cw, rw, inr) = b.win_diag();
+                    let m = qcc.as_ref().unwrap().mode;
+                    (cw, inr && m != 'S' && m != 'R' && rw < cw, b.ev_diag())
+                }
+                Cc::QuinnBbr => {
+                    let b = conn.congestion_state().clone_box().into_any().downcast::<Bbr>().unwrap();
+                    let dbg = format!("{:?}", *b);
+                    let cw: u64 = dbg_field(&dbg, " cwnd: ").parse().unwrap_or(0);
+                    let rw: u64 = dbg_field(&dbg, " recovery_window: ").parse().unwrap_or(0);
+                    let inr = dbg_field(&dbg, "recovery_state: ") != "NotInRecovery";
+                    let m = dbg_field(&dbg, "mode: ");
+                    (cw, inr && m != "Startup" && m != "ProbeRtt" && rw < cw, EvDiag::default())
+                }
+                Cc::Probe | Cc::ConstW(_) => (0, false, EvDiag::default()),
+            };
+            r.samples.push(Sample { t: tau, w, qcc, cwnd, rec_bound, backlog, ev });
             if sc.cc == Cc::QuinnBbr && tau.as_nanos() % (10 * MS).as_nanos() == 0 {
                 let b = conn.congestion_state().clone_box().into_any().downcast::<Bbr>().unwrap();
                 let dbg = format!("{:?}", *b);
@@ -500,6 +605,8 @@ fn run(sc: &Sc) -> Run {
         }
     }
     r.tail_drops = c2s.tail_drops + s2c.tail_drops;
+    r.dg_max = server.dg_max;
+    r.wire_max = size_hist.iter().max_by_key(|(_, n)| **n).map_or(0, |(l, _)| *l);
     if sc.cc == Cc::QuinnBbr {
         let b = client.conn.as_ref().unwrap().congestion_state().clone_box().into_any().downcast::<Bbr>().unwrap();
         r.quinn_final_dbg = format!("{:?}", *b);
@@ -531,6 +638,11 @@ fn c1_ph(cc: Cc, stale: bool, t0_us: u64) -> Sc {
         stop_after_probe_rtt: None,
         tick: TICK,
         cc,
+        seed: 0,
+        ge: None,
+        rev: Rev::default(),
+        stale_l: &STALE_L_US,
+        plant_at_probebw: None,
     }
 }
 
@@ -540,7 +652,7 @@ fn c1_run(cc: Cc, stale: bool) -> &'static Run {
         (Cc::BbrRs, true) => 0,
         (Cc::QuinnBbr, true) => 1,
         (Cc::QuinnBbr, false) => 2,
-        (Cc::BbrRsF125, _) | (Cc::BbrRs, false) | (Cc::Probe, _) => unreachable!("not a registered scenario"),
+        (Cc::BbrRsF125, _) | (Cc::BbrRs, false) | (Cc::Probe, _) | (Cc::ConstW(_), _) => unreachable!("not a registered scenario"),
     };
     RUNS[slot].get_or_init(|| run(&c1(cc, stale)))
 }
@@ -620,6 +732,11 @@ fn bbr_rs_min_rtt_follows_a_path_rtt_rise() {
         stop_after_probe_rtt: None,
         tick: TICK,
         cc: Cc::BbrRs,
+        seed: 0,
+        ge: None,
+        rev: Rev::default(),
+        stale_l: &STALE_L_US,
+        plant_at_probebw: None,
     };
     let r = run(&sc);
     let at = |t: Duration| r.samples.iter().find(|s| s.t >= t).unwrap();
@@ -708,6 +825,11 @@ fn bbr_rs_c2_jitter_keeps_bhat_at_the_link_rate_across_probe_rtt() {
         stop_after_probe_rtt: Some(Duration::from_secs(3)),
         tick: TICK,
         cc: Cc::BbrRs,
+        seed: 0,
+        ge: None,
+        rev: Rev::default(),
+        stale_l: &STALE_L_US,
+        plant_at_probebw: None,
     };
     let r = run(&sc);
     let (enter, exit) = match (r.r_enter, r.r_exit) {
@@ -1049,6 +1171,11 @@ fn quinn_young_filter_burst_at_the_delivered_rate() {
             stop_after_probe_rtt: None,
             tick: Duration::from_micros(10),
             cc: Cc::QuinnBbr,
+            seed: 0,
+            ge: None,
+            rev: Rev::default(),
+            stale_l: &STALE_L_US,
+            plant_at_probebw: None,
         };
         let r = run(&sc);
         let mut prev = 0u64;
@@ -1088,13 +1215,26 @@ fn quinn_young_filter_burst_at_the_delivered_rate() {
 // ── W1 round 2: a one-round, delta-free ProbeRtt (derivation
 //    w1-round2-probertt.md, T4-T6, plus the advisor additions) ───────────
 
-const C2_RATE: f64 = 12_500_000.0; // 100 Mbit/s
+/// Link-rate multiplier of the c2 scenarios (`BBRGP_RATE_MULT`, default 1 = 100 Mbit/s).
+fn c2_mult() -> f64 {
+    std::env::var("BBRGP_RATE_MULT").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.0)
+}
+
+/// The c2 link rate in bytes/s.
+fn c2_rate() -> f64 {
+    12_500_000.0 * c2_mult()
+}
+
+/// The c2 qdisc limit in packets (`BBRGP_LIMIT`, default 1000).
+fn c2_limit() -> usize {
+    env_u64("BBRGP_LIMIT", 1000) as usize
+}
 
 /// c2's jitter link (5 ms +- 3 ms per direction, 100 Mbit/s), bulk, no stop.
 fn c2_jitter(dur: Duration, cc: Cc) -> Sc {
     Sc {
-        rate: C2_RATE,
-        limit: 1000,
+        rate: c2_rate(),
+        limit: c2_limit(),
         delay: Arc::new(|_| 5 * MS),
         jitter: 3 * MS,
         dur,
@@ -1105,6 +1245,11 @@ fn c2_jitter(dur: Duration, cc: Cc) -> Sc {
         stop_after_probe_rtt: None,
         tick: TICK,
         cc,
+        seed: 0,
+        ge: None,
+        rev: Rev::default(),
+        stale_l: &STALE_L_US,
+        plant_at_probebw: None,
     }
 }
 
@@ -1196,6 +1341,103 @@ fn probe_rtt_time_and_reduced_window_per_10s_at_c2() {
     assert!(q.qage_us < 10_000_000, "filter age {} us at the end exceeds the 10 s window", q.qage_us);
 }
 
+/// quinn-bhat (`docs/derivations/quinn-bhat.md`): quinn's bandwidth estimate on a clock grid of
+/// step D. `ack_rate` is ONE packet's bytes over the gap to the previous `on_ack` call
+/// (quinn-proto 0.11.14 `bw_estimation.rs:36-62`; one call per acked packet, all with the ACK
+/// frame's `now`: `connection/mod.rs:1477-1497`, `:1587-1598`). Every later packet of an ACK event
+/// sees a zero gap and samples 0, so on a grid of D the law is
+///     b-hat = s / D,   s = the size of one client packet,   whenever s / D < the link rate,
+/// and b-hat <= s_max / D always. The simulator (`sim.rs`, 1 ms grid) is D = 1 ms. Absolute pins:
+/// at D = 1 and 2 ms b-hat x D is exactly one client packet size (a halving from 1 to 2 ms), and
+/// every ProbeRtt window equals floor(0.75 x b-hat x min_rtt) (`bbr/mod.rs:263-279`). Finer grids
+/// are bounded by s_max / D and printed (they over-read, as on the VM).
+#[test]
+fn quinn_bhat_is_one_packet_per_clock_step() {
+    let link = c2_rate() as u64; // 12.5 MB/s, c8 leg 0
+    for (tick_us, secs) in [(1000u64, 12u64), (2000, 12), (250, 3), (50, 3)] {
+        let mut sc = c2_jitter(Duration::from_secs(secs), Cc::QuinnBbr);
+        sc.tick = Duration::from_micros(tick_us);
+        let r = run(&sc);
+        let (_, last) = r.quinn_dbgs.last().expect("quinn Debug samples");
+        let bhat = dbg_nested(last, "max_filter: MinMax", "value: ");
+        let s_max = *r.c_sizes.iter().next_back().unwrap() as u64;
+        let cap = s_max * 1_000_000 / tick_us;
+        let mut n_r = 0;
+        for (t, dbg) in &r.quinn_dbgs {
+            if dbg_field(dbg, "mode: ") != "ProbeRtt" {
+                continue;
+            }
+            let b = dbg_nested(dbg, "max_filter: MinMax", "value: ");
+            let m = quinn_bbr_min_rtt(dbg).as_micros() as u64;
+            let want = ((0.75f32 as f64 * (m * b) as f64) / 1e6) as u64;
+            let floor = 4 * dbg_num(dbg, "current_mtu: ");
+            let w = r.samples.iter().find(|x| x.t == *t).unwrap().w;
+            assert_eq!(w, want.max(floor), "t={t:?}: W={w} vs max(0.75 b-hat m = {want}, 4 MTU = {floor}) (b-hat {b}, m {m} us)");
+            n_r += 1;
+        }
+        println!(
+            "[cc_sim quinn-bhat] tick={tick_us}us b-hat={bhat} B/s ({:.2} Mbit/s) = {:.3} x link; s_max={s_max} B, s_max/tick={cap} B/s; s=b-hat x tick={:.1} B; ProbeRtt samples={n_r}",
+            bhat as f64 * 8e-6,
+            bhat as f64 / link as f64,
+            bhat as f64 * tick_us as f64 / 1e6
+        );
+        assert!(bhat <= cap, "tick {tick_us} us: b-hat {bhat} > s_max / tick {cap}");
+        if tick_us >= 1000 {
+            assert_eq!(bhat * tick_us % 1_000_000, 0, "tick {tick_us} us: b-hat {bhat} is not s / tick");
+            let s = (bhat * tick_us / 1_000_000) as usize;
+            assert!(r.c_sizes.contains(&s), "tick {tick_us} us: b-hat x tick = {s} B is no client packet size {:?}", r.c_sizes);
+            assert!(bhat < link / 4, "tick {tick_us} us: b-hat {bhat} not clock-capped (link {link})");
+            assert!(n_r > 0, "tick {tick_us} us: no ProbeRtt sample in {secs} s (the window law did not execute)");
+        }
+    }
+}
+
+/// quinn-bhat: the same 1 ms grid, quinn's BBR with ONLY its bandwidth sampler replaced by the
+/// per-flight one (`bbr_rs` with every other difference reverted: D2-D9 and D12 of
+/// `bbrrs-c2-goodput.md`). The sampler's interval is at least max(m-hat, 1 ms), so the clock grid
+/// cannot cap it: b-hat reads the link (12.5 MB/s), and the ProbeRtt window is 0.75 x b-hat x m-hat
+/// (tens of datagrams) instead of 4-6.
+#[test]
+fn quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid() {
+    let link = c2_rate();
+    let mut sc = c2_jitter(Duration::from_secs(12), Cc::BbrRs);
+    sc.tick = MS;
+    sc.rev = Rev { minrtt: true, probertt: true, startup: true, drain: true, recfloor: true, al: true, aclock: true, ..Rev::default() };
+    let r = run(&sc);
+    let bw: Vec<u64> = r.samples.iter().filter(|s| s.t >= sec_(2)).map(|s| s.qcc.unwrap().bw).collect();
+    let (lo, hi) = (*bw.iter().min().unwrap(), *bw.iter().max().unwrap());
+    let mut sorted = bw.clone();
+    sorted.sort_unstable();
+    let med = sorted[sorted.len() / 2];
+    // The ProbeRtt at the first ack (quinn enters one when no ProbeRtt has started yet, mod.rs:212-218)
+    // runs before any rate sample; the 10 s one is the window in question.
+    let wr: Vec<u64> = r.samples.iter().filter(|s| s.t >= sec_(1) && s.qcc.unwrap().mode == 'R').map(|s| s.w).collect();
+    println!(
+        "[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: {lo}..{hi} B/s = {:.3}..{:.3} x link (median {:.3}); ProbeRtt samples at t >= 1 s {} W {:?}..{:?} B",
+        lo as f64 / link,
+        hi as f64 / link,
+        med as f64 / link,
+        wr.len(),
+        wr.iter().min(),
+        wr.iter().max()
+    );
+    let mut prev = 'S';
+    for x in r.samples.iter() {
+        let q = x.qcc.unwrap();
+        if q.mode == 'R' && prev != 'R' {
+            println!("[cc_sim quinn-bhat sampler-only] ProbeRtt entry t={:?} W={} b-hat={} m-hat={}us", x.t, x.w, q.bw, q.rt_us);
+        }
+        prev = q.mode;
+    }
+    // The grid cap of stock quinn here is s / 1 ms = 0.105 x link. The gain-cycle RNG is
+    // clock::std_rng() (bbr_rs.rs:846), OS-seeded outside the sim; four runs gave the same minimum,
+    // 0.539 x link, so the lower bound is 0.5 (about 5 x the cap); median within 25 % of the link.
+    assert!(lo as f64 >= 0.5 * link && hi as f64 <= 2.0 * link, "b-hat {lo}..{hi} not within [0.5, 2] x link {link}");
+    assert!((med as f64 / link - 1.0).abs() <= 0.25, "median b-hat {med} not within 25 % of link {link}");
+    assert!(!wr.is_empty(), "no ProbeRtt in 12 s: the window law did not execute");
+    assert!(*wr.iter().min().unwrap() >= 20 * 1254, "ProbeRtt window {:?} below 20 datagrams", wr.iter().min());
+}
+
 fn sec_(s: u64) -> Duration {
     Duration::from_secs(s)
 }
@@ -1210,7 +1452,7 @@ fn bbr_rs_c2_jitter_keeps_bhat_at_the_link_rate_inside_probe_rtt() {
     let mut worst = f64::MAX;
     for (a, b) in &eps {
         let lo = r.samples.iter().filter(|s| s.t >= *a && s.t < *b).map(|s| s.qcc.unwrap().bw).min().unwrap();
-        worst = worst.min(lo as f64 / C2_RATE);
+        worst = worst.min(lo as f64 / c2_rate());
     }
     println!("[cc_sim w1r2 t5] min b-hat/L inside ProbeRtt over {} episodes = {worst:.3}", eps.len());
     assert!(worst >= 0.9, "b-hat fell to {worst:.3} L inside ProbeRtt");
@@ -1332,6 +1574,36 @@ impl Controller for ProbeCc {
     }
     fn initial_window(&self) -> u64 {
         self.0.initial_window()
+    }
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+        self
+    }
+}
+
+/// Oracle controller: a constant window `.0` bytes, no loss response (quinn's pacer as usual).
+#[derive(Debug)]
+struct ConstWCfg(u64);
+
+impl ControllerFactory for ConstWCfg {
+    fn build(self: Arc<Self>, _now: Instant, _mtu: u16) -> Box<dyn Controller> {
+        Box::new(ConstWCc(self.0))
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ConstWCc(u64);
+
+impl Controller for ConstWCc {
+    fn on_congestion_event(&mut self, _: Instant, _: Instant, _: bool, _: u64) {}
+    fn on_mtu_update(&mut self, _: u16) {}
+    fn window(&self) -> u64 {
+        self.0
+    }
+    fn clone_box(&self) -> Box<dyn Controller> {
+        Box::new(self.clone())
+    }
+    fn initial_window(&self) -> u64 {
+        self.0
     }
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
         self
@@ -1537,4 +1809,1329 @@ fn nsbench48_gate_bbr_rs_within_2x_quinn() {
     let ratio = (r - z) / (q - z).max(0.01);
     println!("NSBENCH48 GATE net ratio bbr_rs/quinn = {ratio:.2} (limit 2.00)");
     assert!(ratio <= 2.0, "bbr_rs net {:.1} ns/packet vs quinn net {:.1}: ratio {ratio:.2} > 2.0", r - z, q - z);
+}
+
+// ── experiment `bbrrs-std`: c2 goodput vs quinn's BBR, one difference at a time ──
+//
+// Run (release): `cargo test --release -p raptorpath --lib transport::cc_sim::c2_goodput_baseline
+// -- --ignored --nocapture`. Knobs: BBRGP_SEEDS (default 8), BBRGP_DUR (s, default 32),
+// BBRGP_VARIANTS (comma list, default all) for `c2_goodput_variants`.
+
+fn gp_med(v: &mut Vec<f64>) -> f64 {
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v[v.len() / 2]
+}
+
+fn rx_at(r: &Run, t: Duration) -> (u64, u64) {
+    let i = r.rx_log.partition_point(|x| x.0 <= t);
+    if i == 0 {
+        (0, 0)
+    } else {
+        (r.rx_log[i - 1].1, r.rx_log[i - 1].2)
+    }
+}
+
+/// Epochs (>= 2 s): the spans between ProbeRtt episodes (`qcc.mode == 'R'`
+/// boundaries); quinn's BBR (no gauge) gets 10 s spans.
+fn gp_epochs(r: &Run, cc: Cc, end: Duration) -> Vec<(Duration, Duration)> {
+    let mut v = Vec::new();
+    if cc == Cc::QuinnBbr {
+        let mut a = Duration::ZERO;
+        while a < end {
+            v.push((a, (a + Duration::from_secs(10)).min(end)));
+            a += Duration::from_secs(10);
+        }
+    } else {
+        let mut prev = Duration::ZERO;
+        for (a, b) in episodes(r) {
+            v.push((prev, a));
+            prev = b;
+        }
+        v.push((prev, end));
+    }
+    v.into_iter()
+        .map(|(a, b)| (a.max(Duration::from_secs(2)), b))
+        .filter(|(a, b)| *b > *a + Duration::from_millis(500))
+        .collect()
+}
+
+/// One epoch's readings (see `gp_run`).
+#[derive(Clone, Copy)]
+struct EpStat {
+    a: f64,
+    b: f64,
+    fill: f64,
+    w: f64,
+    owd: f64,
+    sr: f64,
+    /// median A / b-hat, ms
+    aob: f64,
+    /// share of ProbeBw window computations where b-hat R_u bound (NaN: none)
+    bind: f64,
+    /// median R_u, ms
+    ru: f64,
+}
+
+struct GpRun {
+    name: String,
+    loss: bool,
+    seed: u64,
+    goodput: f64,
+    util: f64,
+    eps: Vec<EpStat>,
+    tail_drops: u64,
+    ev: EvDiag,
+}
+
+fn gp_run(name: &str, cc: Cc, rev: Rev, loss: bool, seed: u64, secs: u64) -> GpRun {
+    let mut sc = c2_jitter(Duration::from_secs(secs), cc);
+    sc.bulk_until = sc.dur;
+    sc.seed = seed;
+    sc.rev = rev;
+    if loss {
+        sc.ge = Some((0.013, 0.5));
+    }
+    let r = run(&sc);
+    let end = sc.dur;
+    let from = Duration::from_secs(2);
+    let (p0, w0) = rx_at(&r, from);
+    let (p1, w1) = rx_at(&r, end);
+    let span = (end - from).as_secs_f64();
+    let goodput = (p1 - p0) as f64 * 8.0 / span / 1e6;
+    let util = (w1 - w0) as f64 / (c2_rate() * span);
+    let mut out = format!(
+        "GP {name} cc={:?} rate={:.0}Mbit loss={} seed={seed} goodput={goodput:.2}Mbit/s util={util:.4} ge_drops={} tail_drops={}",
+        sc.cc,
+        c2_rate() * 8.0 / 1e6,
+        if loss { "on" } else { "off" },
+        r.ge_drops,
+        r.tail_drops
+    );
+    let mut eps = Vec::new();
+    for (a, b) in gp_epochs(&r, cc, end) {
+        let sp = (b - a).as_secs_f64();
+        let (pa, wa) = rx_at(&r, a);
+        let (pb, wb) = rx_at(&r, b);
+        let fill = (pb - pa) as f64 / (c2_rate() * sp);
+        let ut = (wb - wa) as f64 / (c2_rate() * sp);
+        let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t < b).collect();
+        let n = ss.len().max(1) as f64;
+        let mut ow: Vec<f64> = r.owd.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_secs_f64() * 1e3).collect();
+        let owd = gp_med(&mut ow);
+        let rb = ss.iter().filter(|s| s.rec_bound).count() as f64 / n;
+        let bl = ss.iter().filter(|s| s.backlog).count() as f64 / n;
+        let mut w: Vec<f64> = ss.iter().map(|s| s.w as f64).collect();
+        let mut cw: Vec<f64> = ss.iter().map(|s| s.cwnd as f64).collect();
+        let (m, bw, sr) = if cc == Cc::QuinnBbr {
+            let mut m: Vec<f64> =
+                r.quinn_min_rtt.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_micros() as f64).collect();
+            (gp_med(&mut m), f64::NAN, f64::NAN)
+        } else {
+            let mut m: Vec<f64> = ss.iter().map(|s| s.qcc.unwrap().rt_us as f64).collect();
+            let mut bw: Vec<f64> = ss.iter().map(|s| s.qcc.unwrap().bw as f64 / 1e6).collect();
+            let mut sr: Vec<f64> = ss.iter().map(|s| s.qcc.unwrap().sr_us as f64).collect();
+            (gp_med(&mut m), gp_med(&mut bw), gp_med(&mut sr))
+        };
+        let (aob, bind, ru) = if cc == Cc::QuinnBbr || ss.is_empty() {
+            (f64::NAN, f64::NAN, f64::NAN)
+        } else {
+            let mut ao: Vec<f64> = ss
+                .iter()
+                .filter(|s| s.qcc.unwrap().mode == 'B' && s.qcc.unwrap().bw > 0)
+                .map(|s| s.ev.a_bytes as f64 / s.qcc.unwrap().bw as f64 * 1e3)
+                .collect();
+            let (f, l) = (ss[0].ev, ss[ss.len() - 1].ev);
+            let d = l.bind_d.saturating_sub(f.bind_d);
+            let bind = if d == 0 { f64::NAN } else { l.bind_n.saturating_sub(f.bind_n) as f64 / d as f64 };
+            let mut ru: Vec<f64> = ss.iter().map(|s| s.ev.ru_us as f64 / 1e3).collect();
+            (gp_med(&mut ao), bind, gp_med(&mut ru))
+        };
+        let (wm, owdm, srm) = (gp_med(&mut w), owd, sr);
+        eps.push(EpStat { a: a.as_secs_f64(), b: b.as_secs_f64(), fill, w: wm, owd: owdm, sr: srm, aob, bind, ru });
+        out += &format!(
+            "\n    e[{:.2},{:.2}] m={m:.0}us b={bw:.2}MB/s W={wm:.0} cwnd={:.0} sr={sr:.0}us fill={fill:.4} util={ut:.4} recbound={rb:.3} backlog={bl:.3} owd={owd:.2}ms aob={aob:.2}ms bind={bind:.3} ru={ru:.2}ms",
+            a.as_secs_f64(),
+            b.as_secs_f64(),
+            gp_med(&mut cw)
+        );
+    }
+    let ev = r.samples.last().map(|s| s.ev).unwrap_or_default();
+    out += &format!(
+        "\n    ev rounds(total,i,ii,iii)={:?} restarts={} now_ne={}",
+        ev.rounds, ev.restarts, ev.now_ne
+    );
+    println!("{out}");
+    GpRun { name: name.to_string(), loss, seed, goodput, util, eps, tail_drops: r.tail_drops, ev }
+}
+
+fn env_u64(k: &str, d: u64) -> u64 {
+    std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+}
+
+fn nan_med(v: impl Iterator<Item = f64>) -> f64 {
+    let mut v: Vec<f64> = v.filter(|x| !x.is_nan()).collect();
+    gp_med(&mut v)
+}
+
+/// Run `jobs` on a thread pool; print each run's lines as it finishes, then the
+/// per-(variant, loss) summary.
+fn gp_batch(jobs: Vec<(String, Cc, Rev, bool, u64)>, secs: u64) {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(Vec::<GpRun>::new());
+    let threads = env_u64("BBRGP_THREADS", 8) as usize;
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some((name, cc, rev, loss, seed)) = jobs.get(i) else { break };
+                let g = gp_run(name, *cc, *rev, *loss, *seed, secs);
+                done.lock().unwrap().push(g);
+            });
+        }
+    });
+    let done = done.into_inner().unwrap();
+    let mut names: Vec<&str> = Vec::new();
+    for g in &done {
+        if !names.contains(&g.name.as_str()) {
+            names.push(&g.name);
+        }
+    }
+    for n in names {
+        for loss in [false, true] {
+            let v: Vec<&GpRun> = done.iter().filter(|g| g.name == n && g.loss == loss).collect();
+            if v.is_empty() {
+                continue;
+            }
+            let mean = v.iter().map(|g| g.goodput).sum::<f64>() / v.len() as f64;
+            let worst = v.iter().min_by(|a, b| a.goodput.partial_cmp(&b.goodput).unwrap()).unwrap();
+            let util = v.iter().map(|g| g.util).sum::<f64>() / v.len() as f64;
+            // the epoch with the least fill, over seeds
+            let mut worst_ep: Option<(u64, EpStat)> = None;
+            for g in &v {
+                for e in &g.eps {
+                    if worst_ep.map_or(true, |(_, w)| e.fill < w.fill) {
+                        worst_ep = Some((g.seed, *e));
+                    }
+                }
+            }
+            let all = || v.iter().flat_map(|g| g.eps.iter());
+            let (ws, we) = worst_ep.unwrap();
+            let sum = |f: &dyn Fn(&GpRun) -> u64| v.iter().map(|g| f(g)).sum::<u64>();
+            let rounds: Vec<u64> = (0..4).map(|i| sum(&|g| g.ev.rounds[i])).collect();
+            let seeds: Vec<String> = {
+                let mut s: Vec<_> = v.iter().map(|g| (g.seed, g.goodput)).collect();
+                s.sort_by_key(|x| x.0);
+                s.iter().map(|x| format!("{}:{:.2}", x.0, x.1)).collect()
+            };
+            println!(
+                "GPSUM {n} rate={:.0}Mbit loss={} n={} mean={mean:.3} min={:.3} worst_seed={} meanutil={util:.4} min_epoch_fill={:.4} (seed {ws} e[{:.2},{:.2}]) medW={:.0} medowd={:.2}ms medsr={:.0}us aob={:.2}ms bind_med={:.3} bind_worst_epoch={:.3} ru_med={:.2}ms tail_drops_sum={} rounds={rounds:?} restarts={} now_ne={} | per-seed {}",
+                c2_rate() * 8.0 / 1e6,
+                if loss { "on" } else { "off" },
+                v.len(),
+                worst.goodput,
+                worst.seed,
+                we.fill,
+                we.a,
+                we.b,
+                nan_med(all().map(|e| e.w)),
+                nan_med(all().map(|e| e.owd)),
+                nan_med(all().map(|e| e.sr)),
+                nan_med(all().map(|e| e.aob)),
+                nan_med(all().map(|e| e.bind)),
+                we.bind,
+                nan_med(all().map(|e| e.ru)),
+                sum(&|g| g.tail_drops),
+                sum(&|g| g.ev.restarts),
+                sum(&|g| g.ev.now_ne),
+                seeds.join(" ")
+            );
+        }
+    }
+}
+
+fn gp_jobs(variants: &[(&str, Cc, Rev)]) -> Vec<(String, Cc, Rev, bool, u64)> {
+    let seeds = env_u64("BBRGP_SEEDS", 8);
+    let mut jobs = Vec::new();
+    for (n, cc, rev) in variants {
+        for loss in [false, true] {
+            for seed in 1..=seeds {
+                jobs.push((n.to_string(), *cc, *rev, loss, seed));
+            }
+        }
+    }
+    jobs
+}
+
+/// Phase 1: c2 jitter link, bulk, 32 s, bbr_rs vs quinn's BBR, seeds x {loss on, off}.
+#[test]
+#[ignore = "experiment: prints GP/GPSUM lines"]
+fn c2_goodput_baseline() {
+    let jobs = gp_jobs(&[("bbr_rs", Cc::BbrRs, Rev::default()), ("quinn", Cc::QuinnBbr, Rev::default())]);
+    gp_batch(jobs, env_u64("BBRGP_DUR", 32));
+}
+
+const GP_VARIANTS: [&str; 16] = [
+    "default",
+    "rev_sampler",
+    "rev_minrtt",
+    "rev_probertt",
+    "rev_startup",
+    "rev_drain",
+    "rev_recfloor",
+    "rev_al",
+    "minimal",
+    "fix_loaded_floor",
+    "a_off",
+    "rev_aclock",
+    "a_linux",
+    "fill_evidence",
+    "fill_evidence_pk",
+    "alt_sum",
+];
+
+fn gp_selected() -> Vec<String> {
+    match std::env::var("BBRGP_VARIANTS") {
+        Ok(v) => v.split(',').map(|s| s.trim().to_string()).collect(),
+        Err(_) => GP_VARIANTS.iter().map(|s| s.to_string()).collect(),
+    }
+}
+
+/// Phase 2: the same table per variant.
+#[test]
+#[ignore = "experiment: prints GP/GPSUM lines"]
+fn c2_goodput_variants() {
+    let sel = gp_selected();
+    let vs: Vec<(&str, Cc, Rev)> = sel.iter().map(|n| (n.as_str(), Cc::BbrRs, Rev::only(n))).collect();
+    gp_batch(gp_jobs(&vs), env_u64("BBRGP_DUR", 32));
+}
+
+/// Phase 2 collapse readouts: the c1 stale-stamp scenario per variant. `collapse`
+/// is `quinn_bbr_window_collapses_under_stale_stamps`' assertion (share(W<BDP)
+/// over [1.3, 3] s > 0.5), `hold` is `bbr_rs_holds_the_pipe_after_a_loss_burst_
+/// under_stale_stamps`' (share <= 0.05 and min W >= BDP/2); R2b is the share of
+/// 1 ms samples at t >= 1 s with W < 0.5 BDP_true while backlogged.
+#[test]
+#[ignore = "experiment: prints COLLAPSE lines"]
+fn c2_collapse_readouts() {
+    let mut rows: Vec<(String, Cc, Rev)> = vec![("quinn".into(), Cc::QuinnBbr, Rev::default())];
+    for n in gp_selected() {
+        let rev = Rev::only(&n);
+        rows.push((n, Cc::BbrRs, rev));
+    }
+    let out = std::sync::Mutex::new(Vec::new());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|sc| {
+        for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).min(8) {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some((n, cc, rev)) = rows.get(i) else { break };
+                let mut s = c1(*cc, true);
+                s.rev = *rev;
+                let r = run(&s);
+                let (a, b) = (Duration::from_millis(1300), Duration::from_secs(3));
+                let share = share_below(&r, a, b, BDP_TRUE);
+                let minw = min_w(&r, a, b);
+                let late: Vec<&Sample> = r.samples.iter().filter(|x| x.t >= Duration::from_secs(1)).collect();
+                let r2b = late.iter().filter(|x| x.w < BDP_TRUE / 2 && x.backlog).count() as f64 / late.len() as f64;
+                let line = format!(
+                    "COLLAPSE {n:18} cc={cc:?} medW={} lastmode={:?} share(W<BDP)={share:.4} minW={minw} collapse(share>0.5)={} hold(share<=0.05&&minW>=BDP/2)={} R2b={r2b:.4} witness={} burst_drops={} stale_events={}",
+                    { let mut v: Vec<f64> = r.samples.iter().filter(|x| x.t >= a && x.t <= b).map(|x| x.w as f64).collect(); gp_med(&mut v) as u64 },
+                    r.samples.last().and_then(|x| x.qcc).map(|q| q.mode),
+                    if share > 0.5 { "PASS" } else { "fail" },
+                    if share <= 0.05 && minw >= BDP_TRUE / 2 { "PASS" } else { "fail" },
+                    r.witness,
+                    r.burst_drops,
+                    r.stale_events
+                );
+                println!("{line}");
+                out.lock().unwrap().push(line);
+            });
+        }
+    });
+}
+
+/// Red by design (today's code fills ~0.88-0.92): with a low m-hat floor
+/// (4.9 ms planted at the first ProbeBw sample after 1 s), the window
+/// W = 2 b-hat m-hat + A sits below link x loaded loop (~15 ms) and the sender
+/// is window-limited on the 100 Mbit/s, 5 ms +- 3 ms c2 jitter link.
+///
+/// Law: delivered datagram payload over [plant + 1 s, plant + 9 s] is at least
+/// 0.98 x 12.5e6 B/s x span x f, f = payload/wire = the longest datagram
+/// payload the server received over the longest wire datagram it received
+/// (the link serialises wire bytes; the counter counts payload bytes).
+/// Witnesses: the planted floor executed (median m-hat <= 5.0 ms) and the
+/// client send queue was non-empty on >= 95 % of samples.
+#[test]
+#[ignore = "red by design: fails on today's code until the loaded-loop floor fix lands"]
+fn bbr_rs_c2_window_fills_the_link_with_a_jitter_floor_m_hat() {
+    floor_check(Rev::default());
+}
+
+/// The same scenario with the candidate fix (`fix_loaded_floor`).
+#[test]
+#[ignore = "experiment: the candidate fix against the floor scenario"]
+fn bbr_rs_c2_window_fills_the_link_with_a_jitter_floor_m_hat_fix_loaded_floor() {
+    floor_check(Rev::only("fix_loaded_floor"));
+}
+
+/// The planted-floor run: (median m-hat us, backlog share, payload fill, payload/wire f).
+fn floor_run(rev: Rev) -> (f64, f64, f64, f64) {
+    let mut sc = c2_jitter(Duration::from_secs(12), Cc::BbrRs);
+    sc.rev = rev;
+    sc.plant_at_probebw = Some(Duration::from_micros(4900));
+    let r = run(&sc);
+    let tp = r.planted_at.expect("never reached ProbeBw after 1 s: nothing planted");
+    let (a, b) = (tp + Duration::from_secs(1), tp + Duration::from_secs(9));
+    let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t <= b).collect();
+    let mut m: Vec<f64> = ss.iter().map(|s| s.qcc.unwrap().rt_us as f64).collect();
+    let med_m = gp_med(&mut m);
+    let backlog = ss.iter().filter(|s| s.backlog).count() as f64 / ss.len() as f64;
+    let factor = r.dg_max as f64 / r.wire_max as f64;
+    let span = (b - a).as_secs_f64();
+    let (p0, _) = rx_at(&r, a);
+    let (p1, _) = rx_at(&r, b);
+    let fill = (p1 - p0) as f64 / (c2_rate() * span);
+    let (e0, e1) = (ss[0].ev, ss[ss.len() - 1].ev);
+    let bd = e1.bind_d.saturating_sub(e0.bind_d);
+    let bind = if bd == 0 { f64::NAN } else { e1.bind_n.saturating_sub(e0.bind_n) as f64 / bd as f64 };
+    let mut w: Vec<f64> = ss.iter().map(|s| s.w as f64).collect();
+    println!(
+        "[c2 floor] planted at {tp:?} median m-hat={med_m:.0}us backlog={backlog:.3} payload/wire f={factor:.4} ({}/{}) fill(payload)={fill:.4} fill/f={:.4} bind={bind:.3} R-hat={}us medW={:.0}",
+        r.dg_max,
+        r.wire_max,
+        fill / factor,
+        e1.ub_r_us,
+        gp_med(&mut w)
+    );
+    (med_m, backlog, fill, factor)
+}
+
+fn floor_check(rev: Rev) {
+    let (med_m, backlog, fill, factor) = floor_run(rev);
+    assert!(med_m <= 5000.0, "witness: median m-hat {med_m} us > 5.0 ms (the planted floor did not execute)");
+    assert!(backlog >= 0.95, "witness: send queue non-empty on only {backlog:.3} of samples");
+    assert!(fill >= 0.98 * factor, "fill {fill:.4} < 0.98 x f ({:.4}): the window limits the sender", 0.98 * factor);
+}
+
+/// The planted-floor fill per variant (BBRGP_VARIANTS).
+#[test]
+#[ignore = "experiment: prints FLOOR lines"]
+fn c2_floor_planted_readouts() {
+    for n in gp_selected() {
+        let (m, bl, fill, f) = floor_run(Rev::only(&n));
+        println!("FLOOR {n:18} med_m={m:.0}us backlog={bl:.3} fill={fill:.4} f={f:.4} fill/f={:.4}", fill / f);
+    }
+}
+
+// -- the c2 jitter link with stale stamps and a loss burst ------------------
+
+/// L_j (us) of the stale events on the c2 link (below its >= 10 ms RTT).
+const C2_STALE_L_US: [u64; 7] = [2000, 3000, 4000, 5000, 6000, 7000, 8000];
+
+/// c2 at 100 Mbit/s, bulk, 8 s: 40 stale events from 2.0005 s every 100 ms,
+/// a 28-datagram client loss burst at 4 s. No ProbeRtt falls inside (10 s).
+/// `plant`: m-hat := 4.9 ms at the first ProbeBw sample after 1 s (the c2
+/// floor; without it no variant's window dips: BbrRs reads a_e, not the stale stamp).
+fn c2_stale_sc(rev: Rev, plant: bool) -> Sc {
+    let mut sc = c2_jitter(Duration::from_secs(8), Cc::BbrRs);
+    sc.bulk_until = sc.dur;
+    sc.rev = rev;
+    sc.stale = Some((Duration::from_micros(2_000_500), Duration::from_millis(100), 40));
+    sc.stale_l = &C2_STALE_L_US;
+    sc.loss_burst = Some((Duration::from_secs(4), 28));
+    if plant {
+        sc.plant_at_probebw = Some(Duration::from_micros(4900));
+    }
+    sc
+}
+
+struct StaleRes {
+    /// share of ProbeBw window computations where b-hat R_u bound, [3, 5] s
+    bind: f64,
+    /// share of 1 ms samples in [4, 7] s with W < 0.5 BDP while backlogged
+    share: f64,
+    med_b: f64,
+    med_w: f64,
+    aob_ms: f64,
+    ru_ms: f64,
+    witness: u64,
+    burst_drops: u64,
+    stale_events: usize,
+    now_ne: u64,
+    link: f64,
+}
+
+/// BDP of the c2 link at its propagation RTT (2 x 5 ms).
+fn c2_bdp() -> f64 {
+    c2_rate() * 0.010
+}
+
+fn c2_stale_run(rev: Rev, plant: bool) -> StaleRes {
+    let r = run(&c2_stale_sc(rev, plant));
+    let at = |a: f64, b: f64| -> Vec<&Sample> {
+        r.samples.iter().filter(|s| s.t >= Duration::from_secs_f64(a) && s.t <= Duration::from_secs_f64(b)).collect()
+    };
+    let ar = at(3.0, 5.0);
+    let (f, l) = (ar[0].ev, ar[ar.len() - 1].ev);
+    let d = l.bind_d.saturating_sub(f.bind_d);
+    let bind = if d == 0 { 0.0 } else { l.bind_n.saturating_sub(f.bind_n) as f64 / d as f64 };
+    let af = at(4.0, 7.0);
+    let share = af.iter().filter(|s| (s.w as f64) < 0.5 * c2_bdp() && s.backlog).count() as f64 / af.len() as f64;
+    let mut b: Vec<f64> = af.iter().map(|s| s.qcc.unwrap().bw as f64).collect();
+    let mut w: Vec<f64> = af.iter().map(|s| s.w as f64).collect();
+    let mut ao: Vec<f64> = af
+        .iter()
+        .filter(|s| s.qcc.unwrap().mode == 'B' && s.qcc.unwrap().bw > 0)
+        .map(|s| s.ev.a_bytes as f64 / s.qcc.unwrap().bw as f64 * 1e3)
+        .collect();
+    let mut ru: Vec<f64> = af.iter().map(|s| s.ev.ru_us as f64 / 1e3).collect();
+    StaleRes {
+        bind,
+        share,
+        med_b: gp_med(&mut b),
+        med_w: gp_med(&mut w),
+        aob_ms: gp_med(&mut ao),
+        ru_ms: gp_med(&mut ru),
+        witness: r.witness,
+        burst_drops: r.burst_drops,
+        stale_events: r.stale_events,
+        now_ne: r.samples.last().unwrap().ev.now_ne,
+        link: c2_rate(),
+    }
+}
+
+fn print_stale(n: &str, plant: bool, x: &StaleRes) {
+    println!(
+        "STALEC2 {n:18} planted={plant} bind[3,5]={:.3} share(W<0.5BDP&backlog)[4,7]={:.4} med_b/link={:.3} medW={:.0} A/b={:.2}ms R_u={:.2}ms witness={} burst_drops={} stale_events={} now_ne={}",
+        x.bind,
+        x.share,
+        x.med_b / x.link,
+        x.med_w,
+        x.aob_ms,
+        x.ru_ms,
+        x.witness,
+        x.burst_drops,
+        x.stale_events,
+        x.now_ne
+    );
+}
+
+/// Readouts of the c2 stale + burst scenario per variant (BBRGP_VARIANTS).
+#[test]
+#[ignore = "experiment: prints STALEC2 lines"]
+fn c2_stale_collapse_readouts() {
+    for n in gp_selected() {
+        for plant in [false, true] {
+            print_stale(&n, plant, &c2_stale_run(Rev::only(&n), plant));
+        }
+    }
+}
+
+/// Does the new term act where the window can collapse? The c2 link with
+/// stale stamps and a loss burst, m-hat planted at the c2 floor.
+/// Witnesses: the harness fired (28 drops, 40 stale events, stale polls
+/// reached the controller: `now != a_e` on some events) and b-hat R_u bound
+/// on >= 0.3 of ProbeBw window computations in the 2 s around the burst.
+/// Law: after the burst <= 5 % of samples have W < 0.5 BDP while backlogged,
+/// and b-hat does not run away (median <= 1.1 x link).
+fn stale_burst_check(name: &str) {
+    let x = c2_stale_run(Rev::only(name), true);
+    print_stale(name, true, &x);
+    assert_eq!(x.burst_drops, 28);
+    assert_eq!(x.stale_events, 40);
+    assert!(x.now_ne > 0, "VOID-SIM: no event saw a stale poll stamp");
+    assert!(x.bind >= 0.3, "witness: the term bound on only {:.3} of window computations", x.bind);
+    assert!(x.share <= 0.05, "share of W < 0.5 BDP while backlogged {:.4} > 0.05", x.share);
+    assert!(x.med_b <= 1.1 * x.link, "b-hat runaway: median {:.0} > 1.1 x link", x.med_b);
+}
+
+#[test]
+#[ignore = "candidate law (fill_evidence): needs its test-only switch"]
+fn bbr_rs_c2_stale_burst_keeps_the_pipe_with_fill_evidence() {
+    stale_burst_check("fill_evidence");
+}
+
+#[test]
+#[ignore = "candidate law (fill_evidence_pk): needs its test-only switch"]
+fn bbr_rs_c2_stale_burst_keeps_the_pipe_with_fill_evidence_pk() {
+    stale_burst_check("fill_evidence_pk");
+}
+
+// -- every epoch fills, seed 23 with loss ------------------------------------
+
+/// Per-epoch payload fill of a 32 s c2 run (100 Mbit/s unless BBRGP_RATE_MULT),
+/// every epoch: fill >= 0.98 x f while the send queue is backlogged on >= 95 %
+/// of the epoch's samples (witness). f = payload/wire of a full datagram.
+fn every_epoch_fills(rev: Rev, seed: u64, loss: bool) {
+    let mut sc = c2_jitter(Duration::from_secs(32), Cc::BbrRs);
+    sc.bulk_until = sc.dur;
+    sc.seed = seed;
+    sc.rev = rev;
+    if loss {
+        sc.ge = Some((0.013, 0.5));
+    }
+    let r = run(&sc);
+    let f = r.dg_max as f64 / r.wire_max as f64;
+    let mut bad = Vec::new();
+    for (a, b) in gp_epochs(&r, Cc::BbrRs, sc.dur) {
+        let (pa, _) = rx_at(&r, a);
+        let (pb, _) = rx_at(&r, b);
+        let fill = (pb - pa) as f64 / (c2_rate() * (b - a).as_secs_f64());
+        let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t < b).collect();
+        let bl = ss.iter().filter(|s| s.backlog).count() as f64 / ss.len() as f64;
+        println!(
+            "EPOCH seed={seed} loss={loss} e[{:.2},{:.2}] fill={fill:.4} fill/f={:.4} backlog={bl:.3} ge_drops={}",
+            a.as_secs_f64(),
+            b.as_secs_f64(),
+            fill / f,
+            r.ge_drops
+        );
+        assert!(bl >= 0.95, "witness: backlog {bl:.3} in e[{a:?},{b:?}]");
+        if fill < 0.98 * f {
+            bad.push(format!("e[{:.2},{:.2}] fill {fill:.4} < {:.4}", a.as_secs_f64(), b.as_secs_f64(), 0.98 * f));
+        }
+    }
+    assert!(bad.is_empty(), "epochs below 0.98 x the payload ceiling: {bad:?}");
+}
+
+macro_rules! epoch_fill_tests {
+    ($($name:ident => ($rev:expr, $seed:expr)),* $(,)?) => {$(
+        #[test]
+        #[ignore = "experiment: GE loss on, every epoch fills (red where the window limits the sender)"]
+        fn $name() {
+            every_epoch_fills(Rev::only($rev), $seed, true);
+        }
+    )*};
+}
+
+// Seed 2 is default's worst epoch at 100 Mbit/s (e[2, 10] fill 0.756); seed 23
+// is fix_loaded_floor's and alt_sum's (e[20.08, 30.08] fill 0.868).
+epoch_fill_tests! {
+    bbr_rs_c2_every_epoch_fills_seed2_loss_default => ("default", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_fix_loaded_floor => ("fix_loaded_floor", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_alt_sum => ("alt_sum", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_fill_evidence => ("fill_evidence", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_fill_evidence_pk => ("fill_evidence_pk", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_a_linux => ("a_linux", 2),
+    bbr_rs_c2_every_epoch_fills_seed2_loss_rev_aclock => ("rev_aclock", 2),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_default => ("default", 23),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_fix_loaded_floor => ("fix_loaded_floor", 23),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_alt_sum => ("alt_sum", 23),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_fill_evidence_pk => ("fill_evidence_pk", 23),
+    bbr_rs_c2_every_epoch_fills_seed23_loss_a_linux => ("a_linux", 23),
+}
+
+/// Any seed/variant/loss from the environment: BBRGP_VARIANTS (first), BBRGP_SEED, BBRGP_LOSS=0|1.
+#[test]
+#[ignore = "experiment: prints EPOCH lines; asserts the same law"]
+fn c2_every_epoch_fills_env() {
+    let n = gp_selected().remove(0);
+    every_epoch_fills(Rev::only(&n), env_u64("BBRGP_SEED", 23), env_u64("BBRGP_LOSS", 1) == 1);
+}
+
+// -- jitter sweep (registration: docs/derivations/bbrrs-jitter-sweep-registration.md) --
+//
+// `cargo test --release -p raptorpath --lib transport::cc_sim::c2_jitter_sweep -- --ignored --nocapture`.
+// Knobs: BBRGP_THREADS (default 8), BBRGP_SEEDS (default 32), BBRGP_QSEEDS (quinn, default = SEEDS),
+// BBRGP_QLOSS=0 drops quinn's loss-on half, BBRGP_DUR (s, default 32), BBRGP_ONLY=<d_ms> restricts to one delay.
+
+#[derive(Clone, Copy)]
+struct SweepCell {
+    d_us: u64,
+    j_us: u64,
+    rate_mbit: u64,
+    loss: bool,
+    cc: Cc,
+    seed: u64,
+}
+
+struct SweepRes {
+    cell: SweepCell,
+    goodput: f64,
+    min_fill_f: f64,
+    min_ep: (f64, f64),
+    aob: f64,
+    m_worst: f64,
+    w: f64,
+    owd: f64,
+}
+
+fn sweep_run(c: SweepCell, secs: u64) -> SweepRes {
+    let rate = c.rate_mbit as f64 * 125_000.0;
+    let mut sc = c2_jitter(Duration::from_secs(secs), c.cc);
+    let d = Duration::from_micros(c.d_us);
+    sc.rate = rate;
+    sc.delay = Arc::new(move |_| d);
+    sc.jitter = Duration::from_micros(c.j_us);
+    sc.bulk_until = sc.dur;
+    sc.seed = c.seed;
+    if c.loss {
+        sc.ge = Some((0.013, 0.5));
+    }
+    let r = run(&sc);
+    let end = sc.dur;
+    let from = Duration::from_secs(2);
+    let f = r.dg_max as f64 / r.wire_max as f64;
+    let (p0, _) = rx_at(&r, from);
+    let (p1, _) = rx_at(&r, end);
+    let goodput = (p1 - p0) as f64 * 8.0 / (end - from).as_secs_f64() / 1e6;
+    let (mut min_fill, mut min_ep, mut m_worst) = (f64::INFINITY, (0.0, 0.0), f64::NAN);
+    let mut ws = Vec::new();
+    let mut owds = Vec::new();
+    for (a, b) in gp_epochs(&r, c.cc, end) {
+        let (pa, _) = rx_at(&r, a);
+        let (pb, _) = rx_at(&r, b);
+        let fill = (pb - pa) as f64 / (rate * (b - a).as_secs_f64()) / f;
+        let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t < b).collect();
+        ws.extend(ss.iter().map(|s| s.w as f64));
+        owds.extend(r.owd.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_secs_f64() * 1e3));
+        if fill < min_fill {
+            min_fill = fill;
+            min_ep = (a.as_secs_f64(), b.as_secs_f64());
+            let mut m: Vec<f64> = if c.cc == Cc::QuinnBbr {
+                r.quinn_min_rtt.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_micros() as f64).collect()
+            } else {
+                ss.iter().map(|s| s.qcc.unwrap().rt_us as f64).collect()
+            };
+            m_worst = gp_med(&mut m) / 1e3;
+        }
+    }
+    let aob = if c.cc == Cc::QuinnBbr {
+        f64::NAN
+    } else {
+        let mut ao: Vec<f64> = r
+            .samples
+            .iter()
+            .filter(|s| s.t >= from)
+            .filter_map(|s| s.qcc.filter(|q| q.mode == 'B' && q.bw > 0).map(|q| s.ev.a_bytes as f64 / q.bw as f64 * 1e3))
+            .collect();
+        gp_med(&mut ao)
+    };
+    SweepRes { cell: c, goodput, min_fill_f: min_fill, min_ep, aob, m_worst, w: gp_med(&mut ws), owd: gp_med(&mut owds) }
+}
+
+#[test]
+#[ignore = "experiment: jitter sweep, prints SWEEPJ lines"]
+fn c2_jitter_sweep() {
+    let t0 = Instant::now();
+    let secs = env_u64("BBRGP_DUR", 32);
+    let seeds = env_u64("BBRGP_SEEDS", 32);
+    let qseeds = env_u64("BBRGP_QSEEDS", seeds);
+    let qloss = env_u64("BBRGP_QLOSS", 1) == 1;
+    let only = env_u64("BBRGP_ONLY", 0);
+    let grid: [(u64, [u64; 6]); 2] = [(5000, [0, 500, 1000, 2000, 3000, 4000]), (20000, [0, 2000, 4000, 8000, 12000, 16000])];
+    let mut jobs = Vec::new();
+    for (d_us, js) in grid {
+        if only != 0 && only * 1000 != d_us {
+            continue;
+        }
+        for j_us in js {
+            for rate_mbit in [20, 100] {
+                for loss in [false, true] {
+                    for cc in [Cc::BbrRs, Cc::QuinnBbr] {
+                        if cc == Cc::QuinnBbr && loss && !qloss {
+                            continue;
+                        }
+                        let n = if cc == Cc::QuinnBbr { qseeds } else { seeds };
+                        for seed in 1..=n {
+                            jobs.push(SweepCell { d_us, j_us, rate_mbit, loss, cc, seed });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("SWEEPJ jobs={} threads={}", jobs.len(), env_u64("BBRGP_THREADS", 8));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(Vec::<SweepRes>::new());
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(c) = jobs.get(i) else { break };
+                let r = sweep_run(*c, secs);
+                done.lock().unwrap().push(r);
+            });
+        }
+    });
+    let done = done.into_inner().unwrap();
+    println!("SWEEPJ wall={:.0}s", t0.elapsed().as_secs_f64());
+    let key = |c: &SweepCell| (c.d_us, c.j_us, c.rate_mbit, c.loss, c.cc == Cc::QuinnBbr);
+    let mut keys: Vec<_> = done.iter().map(|r| key(&r.cell)).collect();
+    keys.sort();
+    keys.dedup();
+    for k in keys {
+        let v: Vec<&SweepRes> = done.iter().filter(|r| key(&r.cell) == k).collect();
+        let worst = v.iter().min_by(|a, b| a.min_fill_f.partial_cmp(&b.min_fill_f).unwrap()).unwrap();
+        let mean = v.iter().map(|r| r.goodput).sum::<f64>() / v.len() as f64;
+        let med = |f: &dyn Fn(&SweepRes) -> f64| nan_med(v.iter().map(|r| f(r)));
+        println!(
+            "SWEEPJ d={}ms j={}ms rate={}M loss={} cc={} n={} min_fill/f={:.4} (seed {} e[{:.2},{:.2}]) goodput={mean:.2}Mbit/s aob={:.2}ms m_worst={:.2}ms W={:.0} owd={:.2}ms {}",
+            k.0 as f64 / 1e3,
+            k.1 as f64 / 1e3,
+            k.2,
+            if k.3 { "on" } else { "off" },
+            if k.4 { "quinn" } else { "bbr_rs" },
+            v.len(),
+            worst.min_fill_f,
+            worst.cell.seed,
+            worst.min_ep.0,
+            worst.min_ep.1,
+            med(&|r| r.aob),
+            med(&|r| r.m_worst),
+            med(&|r| r.w),
+            med(&|r| r.owd),
+            if worst.min_fill_f < 0.95 { "IDLES" } else { "ok" }
+        );
+    }
+}
+
+// -- control and oracle (registration: docs/derivations/bbrrs-control-oracle-registration.md) --
+//
+// `cargo test --release -p raptorpath --lib transport::cc_sim::c2_control_oracle -- --ignored --nocapture`.
+// Prints one `CO` line per run (aggregated by the caller). Knobs: BBRGP_THREADS (8), BBRGP_SEEDS (32;
+// default and textbook), BBRGP_CSEEDS (const_w, default = SEEDS), BBRGP_DUR (s, 32), BBRGP_RUN=1|2|0
+// (run 1 = default+textbook, run 2 = default+const_w, 0 = all), BBRGP_ONLY=<d_ms>.
+
+#[derive(Clone, Copy)]
+enum CoVar {
+    Default,
+    Textbook,
+    ConstW(f64),
+    /// A `Rev::only` variant by name (BBRGP_RUN=3: default + BBRGP_VARIANTS).
+    Rev(&'static str),
+}
+
+#[derive(Clone, Copy)]
+struct CoJob {
+    d_us: u64,
+    j_us: u64,
+    rate_mbit: u64,
+    loss: bool,
+    var: CoVar,
+    seed: u64,
+}
+
+/// Payload share of a wire datagram (dg_max / wire_max), from a short run; the link's payload rate is rate x this.
+fn co_payload_factor() -> f64 {
+    static F: OnceLock<f64> = OnceLock::new();
+    *F.get_or_init(|| {
+        let r = run(&c2_jitter(Duration::from_secs(3), Cc::BbrRs));
+        r.dg_max as f64 / r.wire_max as f64
+    })
+}
+
+/// The job fields of a `CO` line, formatted as `co_run` prints them (`d=.. j=.. rate=.. loss=.. v=.. k=.. seed=..`).
+fn co_key(c: &CoJob) -> String {
+    let (v, k) = match c.var {
+        CoVar::Default => ("default", 0.0),
+        CoVar::Textbook => ("textbook", 0.0),
+        CoVar::ConstW(k) => ("const_w", k),
+        CoVar::Rev(n) => (n, 0.0),
+    };
+    format!(
+        "d={} j={} rate={} loss={} v={} k={} seed={}",
+        c.d_us as f64 / 1e3,
+        c.j_us as f64 / 1e3,
+        c.rate_mbit,
+        c.loss as u8,
+        v,
+        k,
+        c.seed
+    )
+}
+
+fn co_run(c: CoJob, secs: u64) -> String {
+    let rate = c.rate_mbit as f64 * 125_000.0;
+    let f0 = co_payload_factor();
+    let (cc, rev, k) = match c.var {
+        CoVar::Default => (Cc::BbrRs, Rev::default(), 0.0),
+        CoVar::Textbook => (Cc::BbrRs, Rev::only("textbook"), 0.0),
+        CoVar::Rev(n) => (Cc::BbrRs, Rev::only(n), 0.0),
+        CoVar::ConstW(k) => {
+            let r_ref = 2.0 * (c.d_us + c.j_us) as f64 * 1e-6;
+            (Cc::ConstW((k * rate * f0 * r_ref).round() as u64), Rev::default(), k)
+        }
+    };
+    let mut sc = c2_jitter(Duration::from_secs(secs), cc);
+    let d = Duration::from_micros(c.d_us);
+    sc.rate = rate;
+    sc.delay = Arc::new(move |_| d);
+    sc.jitter = Duration::from_micros(c.j_us);
+    sc.bulk_until = sc.dur;
+    sc.seed = c.seed;
+    sc.rev = rev;
+    if c.loss {
+        sc.ge = Some((0.013, 0.5));
+    }
+    let r = run(&sc);
+    let end = sc.dur;
+    let from = Duration::from_secs(2);
+    let f = r.dg_max as f64 / r.wire_max as f64;
+    let (p0, _) = rx_at(&r, from);
+    let (p1, _) = rx_at(&r, end);
+    let goodput = (p1 - p0) as f64 * 8.0 / (end - from).as_secs_f64() / 1e6;
+    let epochs: Vec<(Duration, Duration)> = match c.var {
+        CoVar::ConstW(_) => {
+            let mut v = Vec::new();
+            let mut a = from;
+            while a < end {
+                v.push((a, (a + Duration::from_secs(10)).min(end)));
+                a += Duration::from_secs(10);
+            }
+            v
+        }
+        _ => gp_epochs(&r, Cc::BbrRs, end),
+    };
+    let (mut ws, mut owds, mut mh) = (Vec::new(), Vec::new(), Vec::new());
+    let mut eps = String::new();
+    let mut epw = String::new();
+    for &(a, b) in &epochs {
+        let (pa, _) = rx_at(&r, a);
+        let (pb, _) = rx_at(&r, b);
+        let fill = (pb - pa) as f64 / (rate * (b - a).as_secs_f64()) / f;
+        let ss: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= a && s.t < b).collect();
+        ws.extend(ss.iter().map(|s| s.w as f64));
+        let mut we: Vec<f64> = ss.iter().map(|s| s.w as f64).collect();
+        epw.push_str(&format!("{}{:.0}", if epw.is_empty() { "" } else { "/" }, gp_med(&mut we)));
+        mh.extend(ss.iter().filter_map(|s| s.qcc.map(|q| q.rt_us as f64 / 1e3)));
+        owds.extend(r.owd.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_secs_f64() * 1e3));
+        eps.push_str(&format!(" {:.2}-{:.2}:{:.4}", a.as_secs_f64(), b.as_secs_f64(), fill));
+    }
+    let nr = if matches!(c.var, CoVar::ConstW(_)) { 0 } else { episodes(&r).len() };
+    // ub_*: one entry per finished drained round (R-hat us : events), from the 1 ms samples.
+    let mut ub = String::new();
+    let mut k_prev = 0;
+    for s in &r.samples {
+        if s.ev.ub_k != k_prev {
+            k_prev = s.ev.ub_k;
+            ub.push_str(&format!("{}{}:{}", if ub.is_empty() { "" } else { "/" }, s.ev.ub_r_us, s.ev.ub_n));
+        }
+    }
+    let last = r.samples.last().map(|s| s.ev).unwrap_or_default();
+    let bind = if last.bind_d == 0 { f64::NAN } else { last.bind_n as f64 / last.bind_d as f64 };
+    // Round 4 gauges over ProbeBw samples at t >= 2 s: A / b-hat (ms), A / (b-hat R-hat), b-hat / payload link rate.
+    let pb: Vec<(f64, f64, f64)> = r
+        .samples
+        .iter()
+        .filter(|s| s.t >= from)
+        .filter_map(|s| s.qcc.filter(|q| q.mode == 'B' && q.bw > 0).map(|q| (s.ev.a_bytes as f64, q.bw as f64, s.ev.ub_r_us as f64 * 1e-6)))
+        .collect();
+    let aob = gp_med(&mut pb.iter().map(|x| x.0 / x.1 * 1e3).collect());
+    let ar = gp_med(&mut pb.iter().filter(|x| x.2 > 0.0).map(|x| x.0 / (x.1 * x.2)).collect());
+    let bl = gp_med(&mut pb.iter().map(|x| x.1 / (rate * f)).collect());
+    format!(
+        "CO d={} j={} rate={} loss={} v={} k={} seed={} f={:.5} W0={} gp={:.3} owd={:.3} w={:.0} mh={:.3} pr={} bind={:.4} aob={:.3} ar={:.4} bl={:.4} ub={} epw={} ep={}",
+        c.d_us as f64 / 1e3,
+        c.j_us as f64 / 1e3,
+        c.rate_mbit,
+        c.loss as u8,
+        match c.var {
+            CoVar::Default => "default",
+            CoVar::Textbook => "textbook",
+            CoVar::ConstW(_) => "const_w",
+            CoVar::Rev(n) => n,
+        },
+        k,
+        c.seed,
+        f,
+        if let Cc::ConstW(w) = cc { w } else { 0 },
+        goodput,
+        gp_med(&mut owds),
+        gp_med(&mut ws),
+        gp_med(&mut mh),
+        nr,
+        bind,
+        aob,
+        ar,
+        bl,
+        if ub.is_empty() { "-".to_string() } else { ub },
+        if epw.is_empty() { "-".to_string() } else { epw },
+        eps
+    )
+}
+
+#[test]
+#[ignore = "experiment: control and oracle runs, prints CO lines"]
+fn c2_control_oracle() {
+    let t0 = Instant::now();
+    let secs = env_u64("BBRGP_DUR", 32);
+    let seeds = env_u64("BBRGP_SEEDS", 32);
+    let cseeds = env_u64("BBRGP_CSEEDS", seeds);
+    let which = env_u64("BBRGP_RUN", 0);
+    let only = env_u64("BBRGP_ONLY", 0);
+    let cells: [(u64, &[u64]); 2] = [(5000, &[2000, 3000, 4000]), (20000, &[8000, 12000])];
+    let ks = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
+    let mut jobs = Vec::new();
+    for (d_us, js) in cells {
+        if only != 0 && only * 1000 != d_us {
+            continue;
+        }
+        for &j_us in js {
+            for rate_mbit in [20, 100] {
+                for loss in [false, true] {
+                    let mut vars: Vec<(CoVar, u64)> = vec![(CoVar::Default, seeds)];
+                    if which == 3 {
+                        for n in gp_selected() {
+                            vars.push((CoVar::Rev(Box::leak(n.into_boxed_str())), seeds));
+                        }
+                    } else {
+                        if which != 2 {
+                            vars.push((CoVar::Textbook, seeds));
+                        }
+                        if which != 1 {
+                            vars.extend(ks.map(|k| (CoVar::ConstW(k), cseeds)));
+                        }
+                    }
+                    for (var, n) in vars {
+                        for seed in 1..=n {
+                            jobs.push(CoJob { d_us, j_us, rate_mbit, loss, var, seed });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Seed-major order (const_w seeds past 16 last), so a stopped run holds whole seeds.
+    jobs.sort_by_key(|j| (matches!(j.var, CoVar::ConstW(_)) && j.seed > 16, j.seed));
+    println!("CO jobs={} threads={} payload_factor={:.5}", jobs.len(), env_u64("BBRGP_THREADS", 8), co_payload_factor());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(c) = jobs.get(i) else { break };
+                println!("{}", co_run(*c, secs));
+            });
+        }
+    });
+    println!("CO wall={:.0}s", t0.elapsed().as_secs_f64());
+}
+
+// -- round 4 (registration: docs/derivations/bbrrs-upper-loop-r4-registration.md) --
+//
+// `BBRGP_THREADS=18 cargo test --release -p raptorpath --lib transport::cc_sim::c2_round4 -- --ignored --nocapture`.
+// Seeds BBRGP_SEED0 (33) .. +BBRGP_SEEDS (32). Cells: d 5 ms j {0, 0.5, 1, 2, 3, 4}; d 20 ms j {0, 2, 4, 8, 12};
+// 20 and 100 Mbit/s; plus c1-type d 1 ms j 0 at 1 Gbit/s; GE loss off and on. Variants: default, ub_rep,
+// ub_mirror, ub_noa, const_w k {1.0, 1.1, 1.25, 1.5, 2.0}. BBRGP_ONLY_C1=1 runs the c1 cells only, =0 skips them.
+#[test]
+#[ignore = "experiment: round 4, prints CO lines"]
+fn c2_round4() {
+    let t0 = Instant::now();
+    let secs = env_u64("BBRGP_DUR", 32);
+    let seeds = env_u64("BBRGP_SEEDS", 32);
+    let seed0 = env_u64("BBRGP_SEED0", 33);
+    let only_c1 = env_u64("BBRGP_ONLY_C1", 2);
+    let mut cells: Vec<(u64, u64, u64)> = Vec::new();
+    for (d_us, js) in [(5000u64, &[0u64, 500, 1000, 2000, 3000, 4000][..]), (20000, &[0, 2000, 4000, 8000, 12000][..])] {
+        for &j_us in js {
+            for rate in [20, 100] {
+                cells.push((d_us, j_us, rate));
+            }
+        }
+    }
+    let c1 = (1000u64, 0u64, 1000u64);
+    match only_c1 {
+        1 => cells = vec![c1],
+        0 => {}
+        _ => cells.insert(0, c1),
+    }
+    let mut vars: Vec<CoVar> = vec![CoVar::Default, CoVar::Rev("ub_rep"), CoVar::Rev("ub_mirror"), CoVar::Rev("ub_noa")];
+    vars.extend([1.0, 1.1, 1.25, 1.5, 2.0].map(CoVar::ConstW));
+    let mut jobs = Vec::new();
+    for &(d_us, j_us, rate_mbit) in &cells {
+        for loss in [false, true] {
+            for &var in &vars {
+                for seed in seed0..seed0 + seeds {
+                    jobs.push(CoJob { d_us, j_us, rate_mbit, loss, var, seed });
+                }
+            }
+        }
+    }
+    // the 1 Gbit/s jobs (about 10x longer) first, then seed-major
+    jobs.sort_by_key(|j| (j.rate_mbit != 1000, j.seed));
+    // BBRGP_SKIP=<log>: resume after lost output; drops the jobs whose CO line the log already holds.
+    // Job selection only: no cell, seed, variant, duration or statistic changes.
+    if let Ok(path) = std::env::var("BBRGP_SKIP") {
+        let done: std::collections::HashSet<String> = std::fs::read_to_string(&path)
+            .expect("BBRGP_SKIP")
+            .lines()
+            .filter(|l| l.starts_with("CO d=") && l.contains(" ep="))
+            .map(|l| l.split_whitespace().skip(1).take(7).collect::<Vec<_>>().join(" "))
+            .collect();
+        let n0 = jobs.len();
+        jobs.retain(|c| !done.contains(&co_key(c)));
+        assert_eq!(n0 - jobs.len(), done.len(), "every skipped line must name a registered job");
+        println!("CO skip={} from {path}", done.len());
+    }
+    println!("CO jobs={} threads={} payload_factor={:.5}", jobs.len(), env_u64("BBRGP_THREADS", 8), co_payload_factor());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(c) = jobs.get(i) else { break };
+                println!("{}", co_run(*c, secs));
+            });
+        }
+    });
+    println!("CO wall={:.0}s", t0.elapsed().as_secs_f64());
+}
+
+// -- bbrrs-vs-reference (registration: docs/derivations/bbrrs-vs-reference.md section 2) --
+//
+// `BBRGP_THREADS=12 cargo test --release -p raptorpath --lib transport::cc_sim::bbrref_arms -- --ignored --nocapture`.
+// Prints one `BR` line per run. Knobs: BRF_SEED0 (201), BRF_SEEDS (32: the C2 and C2L cells), BRF_SEEDS_B
+// (16: the other cells), BRF_CELLS / BRF_ARMS (comma lists; default all), BBRGP_DUR (s, 32).
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RfArm {
+    /// bbr_rs as shipped.
+    Full,
+    /// quinn's BBR with only the per-flight sampler swapped in (every other switch reverted).
+    Reference,
+    /// quinn-proto's stock BBR.
+    Quinn,
+    /// Linux-v1 forms of the min filter, ProbeRtt and extra_acked (`Rev::only("textbook")`).
+    Textbook,
+    /// Wiring witness: every switch reverted, the sampler included (should behave as `Quinn`).
+    AllRev,
+}
+
+impl RfArm {
+    fn name(self) -> &'static str {
+        match self {
+            RfArm::Full => "full",
+            RfArm::Reference => "ref",
+            RfArm::Quinn => "quinn",
+            RfArm::Textbook => "textbook",
+            RfArm::AllRev => "allrev",
+        }
+    }
+
+    fn cc_rev(self) -> (Cc, Rev) {
+        let quinn_but_sampler =
+            Rev { minrtt: true, probertt: true, startup: true, drain: true, recfloor: true, al: true, aclock: true, ..Rev::default() };
+        match self {
+            RfArm::Full => (Cc::BbrRs, Rev::default()),
+            RfArm::Reference => (Cc::BbrRs, quinn_but_sampler),
+            RfArm::Quinn => (Cc::QuinnBbr, Rev::default()),
+            RfArm::Textbook => (Cc::BbrRs, Rev::only("textbook")),
+            RfArm::AllRev => (Cc::BbrRs, Rev { sampler: true, ..quinn_but_sampler }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct RfCell {
+    name: &'static str,
+    rate_mbit: u64,
+    d_us: u64,
+    j_us: u64,
+    loss: bool,
+    tick_us: u64,
+    /// 0: bulk source. Else the source supplies this fraction of the link's payload rate, from t = 0.
+    supply: f64,
+}
+
+const RF_CELLS: [RfCell; 9] = [
+    RfCell { name: "C2", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: false, tick_us: 50, supply: 0.0 },
+    RfCell { name: "C2L", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: true, tick_us: 50, supply: 0.0 },
+    RfCell { name: "C2W", rate_mbit: 100, d_us: 5000, j_us: 4000, loss: false, tick_us: 50, supply: 0.0 },
+    RfCell { name: "C2J0", rate_mbit: 100, d_us: 5000, j_us: 0, loss: false, tick_us: 50, supply: 0.0 },
+    RfCell { name: "C2G1", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: false, tick_us: 1000, supply: 0.0 },
+    RfCell { name: "L1", rate_mbit: 20, d_us: 20000, j_us: 5000, loss: false, tick_us: 50, supply: 0.0 },
+    RfCell { name: "L1L", rate_mbit: 20, d_us: 20000, j_us: 5000, loss: true, tick_us: 50, supply: 0.0 },
+    RfCell { name: "AL90", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: false, tick_us: 50, supply: 0.9 },
+    RfCell { name: "AL50", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: false, tick_us: 50, supply: 0.5 },
+];
+
+fn pctl(v: &mut Vec<f64>, p: f64) -> f64 {
+    v.retain(|x| !x.is_nan());
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v[((v.len() - 1) as f64 * p).round() as usize]
+}
+
+/// One controller reading at a 1 ms sample: (t, mode, b-hat B/s, m-hat us, A bytes, unbounded cwnd, applied W).
+/// bbr_rs arms read `[QCC]` and the switches' state; stock quinn its Debug (every 10 ms).
+fn rf_reads(r: &Run, cc: Cc) -> Vec<(Duration, char, f64, f64, f64, f64, f64)> {
+    if cc == Cc::QuinnBbr {
+        r.quinn_dbgs
+            .iter()
+            .map(|(t, dbg)| {
+                let mode = match dbg_field(dbg, "mode: ") {
+                    "Startup" => 'S',
+                    "Drain" => 'D',
+                    "ProbeBw" => 'B',
+                    _ => 'R',
+                };
+                let bw = dbg_nested(dbg, "max_filter: MinMax", "value: ") as f64;
+                let a = dbg_nested(dbg, "max_ack_height: MinMax", "value: ") as f64;
+                let cw: f64 = dbg_field(dbg, " cwnd: ").parse().unwrap_or(f64::NAN);
+                let i = r.samples.partition_point(|s| s.t < *t);
+                let w = r.samples.get(i).filter(|s| s.t == *t).map_or(f64::NAN, |s| s.w as f64);
+                (*t, mode, bw, quinn_bbr_min_rtt(dbg).as_micros() as f64, a, cw, w)
+            })
+            .collect()
+    } else {
+        r.samples
+            .iter()
+            .map(|s| {
+                let q = s.qcc.unwrap();
+                (s.t, q.mode, q.bw as f64, q.rt_us as f64, s.ev.a_bytes as f64, s.cwnd as f64, s.w as f64)
+            })
+            .collect()
+    }
+}
+
+fn rf_run(cell: RfCell, arm: RfArm, seed: u64, secs: u64) -> String {
+    let (cc, rev) = arm.cc_rev();
+    let rate = cell.rate_mbit as f64 * 125_000.0;
+    let mut sc = c2_jitter(Duration::from_secs(secs), cc);
+    let d = Duration::from_micros(cell.d_us);
+    sc.rate = rate;
+    sc.delay = Arc::new(move |_| d);
+    sc.jitter = Duration::from_micros(cell.j_us);
+    sc.tick = Duration::from_micros(cell.tick_us);
+    sc.seed = seed;
+    sc.rev = rev;
+    if cell.loss {
+        sc.ge = Some((0.013, 0.5));
+    }
+    if cell.supply > 0.0 {
+        sc.bulk_until = Duration::ZERO;
+        sc.supply = cell.supply * rate * co_payload_factor();
+    } else {
+        sc.bulk_until = sc.dur;
+    }
+    let r = run(&sc);
+    let end = sc.dur;
+    let from = Duration::from_secs(2);
+    let span = (end - from).as_secs_f64();
+    let f = r.dg_max as f64 / r.wire_max as f64;
+    let (p0, w0) = rx_at(&r, from);
+    let (p1, w1) = rx_at(&r, end);
+    let goodput = (p1 - p0) as f64 * 8.0 / span / 1e6;
+    let gpl = (p1 - p0) as f64 / (rate * f * span);
+    let idle = 1.0 - (w1 - w0) as f64 / (rate * span);
+    // per-epoch fill / f (epochs between ProbeRtt episodes; stock quinn: 10 s spans)
+    let mut fills = Vec::new();
+    for (a, b) in gp_epochs(&r, cc, end) {
+        let (pa, _) = rx_at(&r, a);
+        let (pb, _) = rx_at(&r, b);
+        fills.push((a.as_secs_f64(), b.as_secs_f64(), (pb - pa) as f64 / (rate * (b - a).as_secs_f64()) / f));
+    }
+    let minfill = fills.iter().map(|x| x.2).fold(f64::INFINITY, f64::min);
+    let nidle = fills.iter().filter(|x| x.2 < 0.95).count();
+    let reads = rf_reads(&r, cc);
+    let late: Vec<_> = reads.iter().filter(|x| x.0 >= from).collect();
+    let not_s: Vec<_> = late.iter().filter(|x| x.1 != 'S').collect();
+    let pb: Vec<_> = late.iter().filter(|x| x.1 == 'B' && x.2 > 0.0).collect();
+    // b-hat over the non-Startup reads (all late reads when the run never leaves Startup), against the WIRE rate:
+    // b-hat counts QUIC packet bytes, which is what the link serialises.
+    let bl_src: Vec<f64> = if not_s.is_empty() { late.iter().map(|x| x.2 / rate).collect() } else { not_s.iter().map(|x| x.2 / rate).collect() };
+    let (bl, bl90, blmax) = (pctl(&mut bl_src.clone(), 0.5), pctl(&mut bl_src.clone(), 0.9), pctl(&mut bl_src.clone(), 1.0));
+    let mh = pctl(&mut late.iter().map(|x| x.3 / 1e3).collect(), 0.5);
+    let mh10 = pctl(&mut late.iter().map(|x| x.3 / 1e3).collect(), 0.1);
+    let su = late.iter().filter(|x| x.1 == 'S').count() as f64 / late.len().max(1) as f64;
+    let sux = reads.iter().find(|x| x.1 == 'D' || x.1 == 'B').map_or(-1.0, |x| x.0.as_secs_f64());
+    let ash = pctl(&mut pb.iter().map(|x| x.4 / x.5).collect(), 0.5);
+    let ash95 = pctl(&mut pb.iter().map(|x| x.4 / x.5).collect(), 0.95);
+    let asw = pctl(&mut pb.iter().map(|x| x.4 / x.6).collect(), 0.5);
+    let aob = pctl(&mut pb.iter().map(|x| x.4 / x.2 * 1e3).collect(), 0.5);
+    let pbs = pb.len() as f64 / late.len().max(1) as f64;
+    let ws: Vec<f64> = r.samples.iter().filter(|s| s.t >= from).map(|s| s.w as f64).collect();
+    let w = pctl(&mut ws.clone(), 0.5);
+    let bdp = rate * 2.0 * cell.d_us as f64 * 1e-6;
+    let mut ow: Vec<f64> = r.owd.iter().filter(|x| x.0 >= from).map(|x| x.1.as_secs_f64() * 1e3).collect();
+    let (owd, owd90) = (pctl(&mut ow.clone(), 0.5), pctl(&mut ow, 0.9));
+    let nr = if cc == Cc::QuinnBbr {
+        let mut n = 0;
+        let mut prev = 'S';
+        for x in &reads {
+            if x.1 == 'R' && prev != 'R' {
+                n += 1;
+            }
+            prev = x.1;
+        }
+        n
+    } else {
+        episodes(&r).len()
+    };
+    let qal = r.samples.last().and_then(|s| s.qcc).map_or((0, 0, 0), |q| q.qal);
+    let eps: Vec<String> = fills.iter().map(|x| format!("{:.2}-{:.2}:{:.4}", x.0, x.1, x.2)).collect();
+    format!(
+        "BR cell={} arm={} seed={seed} rate={} d={} j={} loss={} tick={} supply={} f={f:.5} gp={goodput:.3} gpl={gpl:.4} idle={idle:.4} minfill={minfill:.4} nidle={nidle} bl={bl:.4} bl90={bl90:.4} blmax={blmax:.4} mh={mh:.3} mh10={mh10:.3} floor={:.1} su={su:.3} sux={sux:.3} ash={ash:.4} ash95={ash95:.4} asw={asw:.4} aob={aob:.3} pbs={pbs:.3} w={w:.0} wbdp={:.3} owd={owd:.2} owd90={owd90:.2} pr={nr} qal={}/{}/{} tail={} ge={} ep={}",
+        cell.name,
+        arm.name(),
+        cell.rate_mbit,
+        cell.d_us as f64 / 1e3,
+        cell.j_us as f64 / 1e3,
+        cell.loss as u8,
+        cell.tick_us,
+        cell.supply,
+        2.0 * (cell.d_us - cell.j_us) as f64 / 1e3,
+        w / bdp,
+        qal.0,
+        qal.1,
+        qal.2,
+        r.tail_drops,
+        r.ge_drops,
+        eps.join(",")
+    )
+}
+
+fn rf_list(key: &str) -> Option<Vec<String>> {
+    std::env::var(key).ok().map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+}
+
+#[test]
+#[ignore = "experiment: bbrrs-vs-reference arms, prints BR lines"]
+fn bbrref_arms() {
+    let t0 = Instant::now();
+    let secs = env_u64("BBRGP_DUR", 32);
+    let seed0 = env_u64("BRF_SEED0", 201);
+    let (na, nb) = (env_u64("BRF_SEEDS", 32), env_u64("BRF_SEEDS_B", 16));
+    let cells = rf_list("BRF_CELLS");
+    let arms = rf_list("BRF_ARMS");
+    let all = [RfArm::Full, RfArm::Reference, RfArm::Quinn, RfArm::Textbook, RfArm::AllRev];
+    let mut jobs = Vec::new();
+    for c in RF_CELLS {
+        if cells.as_ref().is_some_and(|v| !v.iter().any(|n| n == c.name)) {
+            continue;
+        }
+        for a in all {
+            // the wiring witness runs on C2 only, 4 seeds
+            if a == RfArm::AllRev && c.name != "C2" {
+                continue;
+            }
+            if arms.as_ref().is_some_and(|v| !v.iter().any(|n| n == a.name())) {
+                continue;
+            }
+            let n = if a == RfArm::AllRev { na.min(4) } else if c.name == "C2" || c.name == "C2L" { na } else { nb };
+            for seed in seed0..seed0 + n {
+                jobs.push((c, a, seed));
+            }
+        }
+    }
+    // the 1 ms grid and the stock-quinn rows (Debug every ms) are slower: first
+    jobs.sort_by_key(|(c, a, s)| (c.tick_us == 50 && *a != RfArm::Quinn, *s));
+    println!("BR jobs={} threads={} payload_factor={:.5}", jobs.len(), env_u64("BBRGP_THREADS", 8), co_payload_factor());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some((c, a, seed)) = jobs.get(i) else { break };
+                println!("{}", rf_run(*c, *a, *seed, secs));
+            });
+        }
+    });
+    println!("BR wall={:.0}s", t0.elapsed().as_secs_f64());
 }

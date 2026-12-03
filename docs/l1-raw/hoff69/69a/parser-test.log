@@ -1,0 +1,1457 @@
+ok   warm-up (t < 1.0 s) and other paths excluded
+ok   `-` fields parse to None, numbers to float
+ok   windows with n=0 do not count and do not enter the medians
+ok   per-row medians over all ten fields
+ok   q_pace_bps all `-`: median None, numeric count 0
+ok   MAIN pass
+ok   MAIN row carries the medians (rtt_min_us over 5 post-warm windows)
+ok   MAIN fail: SUMCAP eng absent
+ok   fail: no [ACKDIAG]
+ok   fail: 3 post-warm-up p0 windows < 4
+ok   fail: an n=0 window is not a witness window
+ok   fail: warm-up windows are not witnesses
+ok   fail: q_pace_bps never numeric
+ok   fail: p1 windows do not witness p0
+ok   MAIN fail: RWM_STORE set
+ok   S<n> pass (eng absent, every denominator == n)
+ok   S<n> fail: SUMCAP eng>0
+ok   S<n> fail: denominator != n
+ok   S<n> fail: gate RWM_STORE != n
+ok   void rows keep their status
+ok   real anchor-diag MAIN log: no LOOPDIAG -> loopdiag-p0-windows=0 and no-q-pace-bps
+ok   real log: everything else still extracts (goodput, SUMCAP, ACKDIAG, A_x, rtt, rtp_us, CPU/GB)
+ok   real log: LDROW round-trips through JSON
+ok   n* = 512 (smallest n with G >= 0.95 Gmax = 688.75)
+ok   band printed: [341.3, 768.0]
+ok   table has every column header
+ok   the two verdict lines are present
+ok   knee: G == 0.95 Gmax qualifies
+ok   O1 FLAT (constant Tmin, R1 = 1)
+ok   O1 FLAT at the 1.25 boundary (inclusive)
+ok   O1 INFLATES (R1 = 1.5 exactly)
+ok   O1 AMBIGUOUS (R1 = 1.3)
+ok   O1 AMBIGUOUS when only a mid-grid bump breaks FLAT (R1 = 1)
+ok   C1 fixed point: T=2 ms -> n_fp1 = 256 (C1 = 214.9 >= 192, < 256), outside the band -> MISSES
+ok   C1(n)/n printed per n
+ok   C1 fixed point: T=4 ms -> n_fp1 = 512 (C1 = 429.9) in [341.3, 768] -> REPRODUCES
+ok   C1 never < n on the grid -> n_fp1 `-`, MISSES
+ok   O3 FLAT-AT-LINK (Q = 1)
+ok   O3 FLAT-AT-LINK at both boundaries (0.8 and 1.25 inclusive)
+ok   O3 OVER-READ (median Q = 2)
+ok   O3 CIRCULAR (Q rises with n, Q(192) = 0.296 < 0.8, Spearman 1)
+ok   O3 NEITHER (Q = 0.5 flat below the link: no rise)
+ok   O3 NEITHER (Q falls with n)
+ok   O3 NEITHER (not flat, median in band, no rank rise to a low start)
+ok   C3med = 1.1 (Q linkB / W) RTprop = 430.0
+ok   C3 in the band -> OPTION3 REPRODUCES
+ok   C3b uses Tmin, not RTprop (Tmin = 1 ms -> 107.5)
+ok   C3 outside the band -> MISSES (Q = 0.25 -> C3 = 107.5 < 341.3)
+ok   CJ reported, with its own value: 1.1 L (RTprop + jit) = 1.1*97700*0.0041 = 440.6
+ok   sparse ledger: n*, O1, O3 still computed on what exists
+ok   empty ledger: dashes, MISSES, no exception
+ok   no quinn readings: O3 `-`, C3 `-`
+ok   non-live rows are ignored in the per-n means
+ok   c2: n* = 192; C1 = 1.1*9770*0.02 = 214.9 -> n_fp1 = 256
+ok   score: ROWS and VOID tables precede the cell blocks
+ok   score: void row listed with its problem
+ok   score: MAIN reference per cell (goodput 700.0, SUMCAP cap, LOOPDIAG medians)
+ok   score: verdict lines for both cells
+ok   score: empty ledger does not raise
+CHECK done=True rows=46/46
+ok   check: 46 rows + done line passes
+CHECK done=True rows=45/46
+ok   check: 45 rows fails
+CHECK done=False rows=46/46
+ok   check: no completion line fails
+SMOKE ('c1s-400', 'MAIN'): mbps=620.537 eng=100 ld_n=5 ld_med={'dlv_rate': 97000.0, 'jit_us': 150.0, 'q_cwnd': 900000.0, 'q_pace_bps': 1000000000.0, 'q_srtt_us': 4200.0, 'rtprop_us': 4000.0, 'rtt_min_us': 4000.0, 'rtt_p10_us': 4100.0, 'rtt_p50_us': 4300.0, 'srtt_us': 4400.0} win_den=1024..1024 status=LIVE
+SMOKE ('c2-100', 'S192'): mbps=620.537 eng=None ld_n=5 ld_med={'dlv_rate': 97000.0, 'jit_us': 150.0, 'q_cwnd': 900000.0, 'q_pace_bps': 1000000000.0, 'q_srtt_us': 4200.0, 'rtprop_us': 4000.0, 'rtt_min_us': 4000.0, 'rtt_p10_us': 4100.0, 'rtt_p50_us': 4300.0, 'srtt_us': 4400.0} win_den=192..192 status=LIVE
+SMOKE-PASS
+ok   smoke: two live rows pass
+SMOKE ('c1s-400', 'MAIN'): mbps=620.537 eng=100 ld_n=5 ld_med={'dlv_rate': 97000.0, 'jit_us': 150.0, 'q_cwnd': 900000.0, 'q_pace_bps': 1000000000.0, 'q_srtt_us': 4200.0, 'rtprop_us': 4000.0, 'rtt_min_us': 4000.0, 'rtt_p10_us': 4100.0, 'rtt_p50_us': 4300.0, 'srtt_us': 4400.0} win_den=1024..1024 status=LIVE
+SMOKE ('c2-100', 'S192'): mbps=620.537 eng=None ld_n=1 ld_med={'dlv_rate': 97000.0, 'jit_us': 150.0, 'q_cwnd': 900000.0, 'q_pace_bps': 1000000000.0, 'q_srtt_us': 4200.0, 'rtprop_us': 4000.0, 'rtt_min_us': 4000.0, 'rtt_p10_us': 4100.0, 'rtt_p50_us': 4300.0, 'srtt_us': 4400.0} win_den=192..192 status=WITNESS-FAIL
+SMOKE-FAIL ('c2-100', 'S192'): WITNESS-FAIL ['loopdiag-p0-windows=1']
+ok   smoke: a witness-failed row fails
+ok   plan arithmetic
+ok   DEF<n> pass (echo BBR, eng absent, den == n, gate == n)
+ok   DEF row has per-path dict ld_p0 with the seven medians
+ok   DEF fail: no BBR echo
+ok   DEF fail: burst-robust echo present
+ok   BRS<n> pass (burst-robust echo)
+ok   BRS fail: no burst-robust echo
+ok   DEF/BRS fail: SUMCAP eng > 0
+ok   DEF/BRS fail: denominator != n
+ok   DEF/BRS fail: gate RWM_STORE != n
+ok   dual cell pass: both paths witnessed
+ok   dual cell: per-path medians kept apart (p0 4000, p1 9000), p0 compat field intact
+ok   dual cell fail: p1 has no windows and no numeric q_pace_bps
+ok   dual cell fail: p1 q_pace_bps never numeric
+ok   dual cell fail: 3 post-warm-up windows per path < 4 (both named)
+ok   single cell: a stray p1 is stored but not required
+ok   Q1 FLAT-AT-LINK, both boundaries inclusive
+ok   Q1 CIRCULAR (Spearman 1, Q(n_min) 0.2 < 0.8)
+ok   Q1 CIRCULAR if ANY path circulates (dual: p0 flat, p1 rises)
+ok   Q1 CIRCULAR wins over OVER-READ (rises 0.64 -> 2.8)
+ok   Q1 OVER-READ (Q = 2 flat)
+ok   Q1 OVER-READ (rises but starts above 0.8: no CIRCULAR)
+ok   Q1 APP-LIMITED (Q = 0.5 flat)
+ok   Q1 NEITHER (median 1.0 in band, one dip, no rise)
+ok   Q1 no data -> `-`
+ok   Q1 FLAT-AT-LINK fails when one path leaves the band (dual p1 = 1.3)
+ok   Q2 path FLAT at max/min = 1.5 exactly
+ok   Q2 path INFLATES at S(nmax)/S(nmin) = 2.0 exactly
+ok   Q2 path AMBIGUOUS (end ratio 1.99, span 1.99)
+ok   Q2 path AMBIGUOUS (bump in the middle: span 3, end 1)
+ok   Q2 path: S(n_min) = 0, S(n_max) > 0 -> INFLATES
+ok   Q2 cell: all FLAT -> FLAT; any INFLATES -> INFLATES; else AMBIGUOUS; missing -> `-`
+ok   fixed point ask = 100 + 0.5 n: interior n_fp = 200 (pair 192..256), slope 0.5 -> STABLE
+ok   fixed point ask = 10 + 0.95 n: n_fp = 200, slope 0.95 -> FRAGILE
+ok   slope 0.85 < 0.9 -> STABLE (n_fp = 133.3)
+ok   ask(n_min) = 30 < 64 -> FLOOR, no n_fp
+ok   ask(n_max) >= n_max -> CEILING
+ok   ask(n_max) == n_max -> CEILING (>=)
+ok   a grid point without data is skipped: constant 215 -> n_fp between 192 and 256 = 215
+ok   fixed point with no data at all -> `-`
+ok   all four cells: PREMISES-HOLD
+ok   c2-100: Q1 FLAT-AT-LINK, Q2 FLAT STABLE, Q3 REPRODUCES, n* = target
+ok   c1s-400: Q1 FLAT-AT-LINK, Q2 FLAT STABLE, Q3 REPRODUCES, n* = target
+ok   c8-100: Q1 FLAT-AT-LINK, Q2 FLAT STABLE, Q3 REPRODUCES, n* = target
+ok   c1d-400: Q1 FLAT-AT-LINK, Q2 FLAT STABLE, Q3 REPRODUCES, n* = target
+ok   verdict lines present per cell, in the pre-registered format
+ok   cells print in battery order c2, c1s, c8, c1d
+ok   table columns present (goodput, A_x p50, Tmin, Tp50, S, RTprop, Q; ask/n)
+ok   c8-100 prints both paths (p0, p1) per n
+ok   c2: constant ask 1.01 x 192 = 193.92 -> n_fp interpolated between 192 and 256 = 193.92
+ok   Q3 uses Q x link: Q = 0.8 -> n_fp = 0.8 x 193.92 ~ 155.1 for c2; Q1 still FLAT-AT-LINK (0.8 inclusive)
+ok   PREMISES-FAIL: Q1 OVER-READ on a dual cell's second path names the cells
+ok   PREMISES-FAIL: DEF S inflates with n -> Q2 INFLATES (the BRS arm is only a reference)
+ok   Q2 INFLATES printed as the verdict line
+ok   PREMISES-FAIL: BRS ask collapses -> FLOOR counts as MISSES (Q3), Q1/Q2 hold
+ok   PREMISES-FAIL: BRS ask above the grid -> CEILING counts as MISSES
+ok   PREMISES-FAIL: DEF fixed point FRAGILE (slope 0.95) -> Q2 FLAT FRAGILE on the c2 cell
+ok   DEF slope 0.5: Q2 FLAT STABLE n_fp=200.0 slope=0.500
+ok   DEF ask floor: `Q2 FLAT FLOOR n_fp=- slope=-`
+ok   DEF ask ceiling: `Q2 FLAT CEILING n_fp=- slope=-`
+ok   Q3 MISSES when n_fp (193.9) is outside the BRS band [341.3, 768.0]; DEF band reported (yes)
+ok   non-live rows ignored in the means
+ok   empty ledger: PREMISES-FAIL, no exception
+ok   reference classifications printed (Q1 DEF, Q2 BRS)
+CHECK27 done=True rows=128/128
+ok   check27: 128 rows + done line passes
+CHECK27 done=True rows=127/128
+ok   check27: 127 rows fails
+CHECK27 done=False rows=128/128
+ok   check27: no completion line fails
+SMOKE27 ('c2-100', 'BRS192'): mbps=620.537 eng=None ld_pn={'0': [5, 5]} cc_def=False cc_brs=True p0={'dlv_rate': 97000.0, 'jit_us': 150.0, 'q_cwnd': 900000.0, 'q_pace_bps': 1000000000.0, 'q_srtt_us': 4200.0, 'rtprop_us': 4000.0, 'rtt_min_us': 4000.0, 'rtt_p10_us': 4100.0, 'rtt_p50_us': 4300.0, 'srtt_us': 4400.0} p1=None status=LIVE
+SMOKE27 ('c8-100', 'DEF512'): mbps=620.537 eng=None ld_pn={'0': [5, 5], '1': [5, 5]} cc_def=True cc_brs=False p0={'dlv_rate': 97000.0, 'jit_us': 150.0, 'q_cwnd': 900000.0, 'q_pace_bps': 1000000000.0, 'q_srtt_us': 4200.0, 'rtprop_us': 4000.0, 'rtt_min_us': 4000.0, 'rtt_p10_us': 4100.0, 'rtt_p50_us': 4300.0, 'srtt_us': 4400.0} p1={'dlv_rate': 97000.0, 'jit_us': 150.0, 'q_cwnd': 900000.0, 'q_pace_bps': 1000000000.0, 'q_srtt_us': 4200.0, 'rtprop_us': 9000.0, 'rtt_min_us': 9000.0, 'rtt_p10_us': 4100.0, 'rtt_p50_us': 9500.0, 'srtt_us': 4400.0} status=LIVE
+SMOKE-PASS
+ok   smoke27: BRS192 c2 + DEF512 c8 live -> pass
+SMOKE27 ('c2-100', 'BRS192'): mbps=620.537 eng=None ld_pn={'0': [5, 5]} cc_def=False cc_brs=True p0={'dlv_rate': 97000.0, 'jit_us': 150.0, 'q_cwnd': 900000.0, 'q_pace_bps': 1000000000.0, 'q_srtt_us': 4200.0, 'rtprop_us': 4000.0, 'rtt_min_us': 4000.0, 'rtt_p10_us': 4100.0, 'rtt_p50_us': 4300.0, 'srtt_us': 4400.0} p1=None status=LIVE
+SMOKE27 ('c8-100', 'DEF512'): mbps=620.537 eng=None ld_pn={'0': [5, 5], '1': [0, 0]} cc_def=True cc_brs=False p0={'dlv_rate': 97000.0, 'jit_us': 150.0, 'q_cwnd': 900000.0, 'q_pace_bps': 1000000000.0, 'q_srtt_us': 4200.0, 'rtprop_us': 4000.0, 'rtt_min_us': 4000.0, 'rtt_p10_us': 4100.0, 'rtt_p50_us': 4300.0, 'srtt_us': 4400.0} p1={'dlv_rate': None, 'jit_us': None, 'q_cwnd': None, 'q_pace_bps': None, 'q_srtt_us': None, 'rtprop_us': None, 'rtt_min_us': None, 'rtt_p10_us': None, 'rtt_p50_us': None, 'srtt_us': None} status=WITNESS-FAIL
+SMOKE-FAIL ('c8-100', 'DEF512'): WITNESS-FAIL ['loopdiag-p1-windows=0', 'no-q-pace-bps-p1']
+ok   smoke27: a dual cell with only p0 windows fails
+ok   plan 27 arithmetic: 2 blocks x 4 cells x 2 arms x 8 = 128
+ok   plan 24 constants untouched (46 rows)
+ok   PC() reproduces the frozen example byte for byte
+ok   frozen line parses: every field
+ok   `-` fields parse to None, line still counted
+ok   liveness echo is not a [PCAP] period
+ok   floor parsed from the echo, default 10
+ok   pcap summary: periods, conv, conv_t
+ok   pcap summary: nbar mean after convergence (periods >= conv: 190,194,190,192 -> 191.5) and over all
+ok   pcap summary: final nbar is the last `next`
+ok   pcap summary: final cumulative fractions, sign, ext, hole mean
+ok   never converged: conv None, post mean None, `-` sign None, hole mean skips `-`
+ok   post-convergence periods at the floor are counted (nbar <= floor 10)
+ok   no [PCAP] lines: periods 0, everything else None
+ok   loop series: post-warm-up windows with n>0, all paths pooled, [t, p50]
+ok   loop p50 post: median of window medians with t >= cutoff (pooled paths, window-unweighted)
+ok   plan 29: 36 rows
+ok   plan 29: block seeds/reps (42,1) (7,1) (42,2), 4 cells x 3 arms each
+ok   plan 29: arm order rotates by block (MAIN,PWR,KNEE / PWR,KNEE,MAIN / KNEE,MAIN,PWR)
+ok   plan 29: every (block, cell) has MAIN, PWR, KNEE once; 12 rows per arm
+ok   plan 29: knee per cell 192/1024/768/384
+ok   plan 29 smoke: c2-100 PWR s42 and c1s-400 PWR s42
+ok   `plan29` subcommand prints 36 `cell arm seed rep knee` lines (the battery's single source)
+ok   `plan29 smoke` prints the two smoke rows
+ok   MAIN (plan 29) pass, no power echo, row carries zero [PCAP] periods
+ok   MAIN fail: a power echo present
+ok   PWR pass: echo + 6 periods, no RWM_STORE
+ok   PWR fail: no power echo
+ok   PWR fail: 2 [PCAP] periods < 3
+ok   PWR pass at exactly 3 periods
+ok   PWR fail: RWM_STORE set
+ok   KNEE pass (eng absent, every denominator == 192, gate RWM_STORE == 192)
+ok   KNEE fail: SUMCAP eng > 0
+ok   KNEE fail: denominator != knee
+ok   KNEE fail: gate != the cell's knee
+ok   KNEE fail: power echo present
+ok   knee per cell: c1s 1024, c1d 768, c8 384 (witness uses the cell's n)
+ok   generic witnesses still bite on plan 29 arms: no ackdiag, 3 windows
+ok   c8 p1-idle (dlv=0 in every p1 window): LIVE with the note `p1-idle`
+ok   c8 p1-idle on MAIN too
+ok   c8 p1 that delivered something is NOT idle: windows witness still voids
+ok   c8 p1 with one non-zero window is not idle
+ok   c8 p1 with no windows at all is not `idle` (nothing shows dlv=0)
+ok   p0 is never excused: c8 with p0 idle still fails
+ok   p1-idle is only for c8: a single-path cell gets no note
+ok   plan 27 arms keep the strict rule (p1 idle still voids DEF)
+ok   row: loop p50 post-convergence (t >= conv_t 1.5: 5000..11000 -> 8000) and whole-run p50 (7000), both labelled
+ok   MAIN row: loop_p50_post None (no conv_t), series kept for the scorer
+ok   baseline cell: GOODPUT WITHIN, LATENCY WITHIN/WITHIN, FIXED-POINT IN-BAND, STABILITY STABLE
+ok   printed token lines
+ok   GOODPUT BETTER (+20 > 4)
+ok   GOODPUT WORSE (-20)
+ok   GOODPUT WITHIN at the boundary (diff == 2 sigma_pooled == 4)
+ok   GOODPUT BETTER just past the boundary
+ok   sigma_pooled = sqrt((s1^2+s2^2)/2): sd 2 vs 6 -> 2 sigma = 8.94: diff 7 WITHIN, 9 BETTER
+ok   LATENCY BETTER vs both (A_x lower by 300 > 40)
+ok   LATENCY WORSE vs MAIN, WITHIN vs KNEE
+ok   LATENCY WITHIN vs MAIN, BETTER vs KNEE (printed in that order)
+ok   loop p50 post-convergence reported beside A_x, labelled, own tokens (BETTER vs MAIN)
+ok   loop cutoff = median PWR conv_t (1.0 s) printed
+ok   windows before the cutoff are excluded (the t=0.5 / 1 us window): each row's loop p50 is its own constant
+ok   FIXED-POINT BELOW (100 < 192/1.5 = 128)
+ok   FIXED-POINT ABOVE (300 > 288)
+ok   FIXED-POINT IN-BAND at both edges (128 and 288 inclusive)
+ok   FIXED-POINT NO-CONVERGENCE (no conv_period reached)
+ok   FIXED-POINT NO-CONVERGENCE (too few periods)
+ok   FIXED-POINT NO-CONVERGENCE (fewer than 2 post-convergence periods)
+ok   only 1 of 3 PWR rows converged (not a majority) -> NO-CONVERGENCE
+ok   2 of 3 converged: IN-BAND on their mean
+ok   fixed point per cell uses the KNEE n*: c1s 1024 band [682.7, 1536], c1d 768, c8 384
+ok   paper's predicted power points reported separately (c1s 384 IN; token still BELOW the knee band)
+ok   c1d prediction is an upper bound (< 512)
+ok   STABILITY FLOOR-COLLAPSE (floor_pin 0.25)
+ok   STABILITY not collapsed at floor_pin 0.249
+ok   STABILITY FLOOR-COLLAPSE (any post-convergence period at the floor)
+ok   STABILITY RUNAWAY (knee_pin 0.25)
+ok   STABILITY NOISE-DOMINATED (converged suffix 9 of 30 periods)
+ok   STABILITY STABLE at a converged suffix of 10 of 30
+ok   sign agreement alone never decides (a converged limit cycle alternates)
+ok   precedence: FLOOR-COLLAPSE beats NOISE-DOMINATED
+ok   precedence: RUNAWAY beats NOISE-DOMINATED
+ok   precedence: FLOOR-COLLAPSE beats RUNAWAY
+ok   one collapsing PWR row makes the cell FLOOR-COLLAPSE (worst row by precedence)
+ok   table: n, mean and sd per arm; pairs KNEE-vs-MAIN, PWR-vs-MAIN, PWR-vs-KNEE with diff and 2sigma
+ok   PWR cap position table: time-avg nbar after convergence vs KNEE band and the stability inputs printed
+ok   an arm with < 2 live rows: comparison token `-` (cannot form sigma), others unaffected
+ok   no live PWR rows: GOODPUT `-`, FIXED-POINT NO-CONVERGENCE, STABILITY `-`; void table lists them
+ok   empty ledger: no exception, tokens `-`
+ok   four cells print in battery order c2, c1s, c8, c1d
+ok   notes (p1-idle) are listed
+CHECK29 done=True rows=36/36
+ok   check29: 36 rows + done line passes
+CHECK29 done=True rows=35/36
+ok   check29: 35 rows fails
+CHECK29 done=False rows=36/36
+ok   check29: no completion line fails
+SMOKE29 ('c2-100', 'PWR'): mbps=620.537 periods=6 conv=2 conv_t=1.5 nbar_post=191.5 nbar_final=192.0 floor_pin=0.0 knee_pin=0.0 sign=0.5 ld_pn={'0': [5, 5]} status=LIVE
+SMOKE29 ('c1s-400', 'PWR'): mbps=620.537 periods=6 conv=2 conv_t=1.5 nbar_post=191.5 nbar_final=192.0 floor_pin=0.0 knee_pin=0.0 sign=0.5 ld_pn={'0': [5, 5]} status=LIVE
+SMOKE-PASS
+ok   smoke29: both PWR rows live with periods -> pass
+SMOKE29 ('c2-100', 'PWR'): mbps=620.537 periods=6 conv=2 conv_t=1.5 nbar_post=191.5 nbar_final=192.0 floor_pin=0.0 knee_pin=0.0 sign=0.5 ld_pn={'0': [5, 5]} status=LIVE
+SMOKE29 ('c1s-400', 'PWR'): mbps=620.537 periods=1 conv=2 conv_t=1.5 nbar_post=None nbar_final=150.0 floor_pin=0.0 knee_pin=0.0 sign=0.5 ld_pn={'0': [5, 5]} status=WITNESS-FAIL
+SMOKE-FAIL ('c1s-400', 'PWR'): WITNESS-FAIL ['pwr-pcap-periods=1']; ('c1s-400', 'PWR'): 1 [PCAP] periods
+ok   smoke29: a PWR row with < 3 periods fails
+ok   plan 29 arithmetic: 3 blocks x 4 cells x 3 arms = 36
+ok   plans 24 and 27 constants untouched
+ok   plan 34: 39 rows = 3 blocks x (7 c1s + 6 c1d)
+ok   plan 34: block 0 c1s ascending first, block 1 c1d descending first
+ok   plan 34 smoke rows
+ok   `plan34` subcommand prints 39 `cell arm seed rep` lines
+ok   plan34_fields: 12 ln Pi windows, ln Pi = 2 ln D - ln T
+ok   plan34_fields: mu_R = median msgs/busy over busy >= 20 % lines (the 10 % line dropped)
+ok   plan34_fields: quinn backlog B = median hand - tx; dgq on every [DIAG] window
+ok   plan34_fields: K < c share (600000/1279 = 469 > 384 -> 0)
+ok   _dvar: the successive-difference statistic
+ok   score34 R1: c1d knee = smallest n with G >= 0.95 Gmax (665 -> 384 cap gives 684)
+ok   score34 R3: c1d mu_R flat -> FLAT
+ok   score34 R3: interior fixed point 512 + 256*37/154 = 573, inside c1d's band [256, 576] -> REPRODUCES
+ok   score34 R4: B 20 everywhere -> STORE-HOLDS
+ok   score34 R3: mu_R doubling over the grid -> LOAD-DEPENDENT
+ok   score34 R4: B 200 at 1536 (<= 1.5 n* = 384) -> STORE-HOLDS (1536 outside)
+ok   score34 R2: tiny window noise (s2 below the target) -> REOPENS
+ok   plan 34 witness: < 8 [LOOPDIAG] windows voids the row only under LD_PLAN=34
+ok   plan34_fields (amendment 2): a dual-cell leg with no samples is left out of ln Pi, not a zero series
+ok   plan 34 constants
+ok   plan 36: arm_n reads CAP<n> and NOCAP<n>
+ok   `plan36` subcommand prints the 58 `cell arm seed rep` lines of disp36.plan36
+ok   `plan36 smoke` is c1s CAP256 and c8 CAP128
+ok   plan 36 CAP row: no [ACKDIAG]/[LOOPDIAG] needed, capture witnesses pass -> LIVE with the d36 summary
+ok   plan 36 row: LDROW round-trips through JSON
+ok   plan 36 witness: kernel drops void the row
+ok   plan 36 witness: bytes 2 % off netem Sent void the row
+ok   plan 36 CAP row without its pcaps is WITNESS-FAIL
+ok   plan 36 NOCAP row: LIVE without capture, store gate and denominators still witnessed
+ok   plan 36 NOCAP row: a wrong store gate still voids
+ok   without LD_PLAN=36 the same log fails the ACKDIAG/LOOPDIAG witnesses
+ok   `score36` runs on a ledger and ends in a RESULT line with a NOT-YET verdict (one row is not a result)
+ok   `check36` wants all 58 rows
+ok   smoke36 passes on two live rows whose live legs have an L-hat_4
+ok   smoke36 fails when a live leg has no L-hat_4 (the estimator did not run)
+ok   plan 36: every (cell, arm) of the 58-row table and the smoke is registered in ARM_SPEC
+ALL OK
+ok   test_topo_netem.sh: netem_args is byte-for-byte the pre-refactor `shape` line; `reshape` is one `tc qdisc change` of the full line
+ok   plan 46: 2 check rows + 22 = 24 invocations (16 scored, 4 at +500 ms, 2 c1d)
+ok   check rows: one per binary, BASE at SLOW-HIT and CAND at FAST-HIT, rep 0 (they double as the smoke)
+ok   16 scored rows: n = 4 per arm per variant (seeds 42 and 7 x 2 reps)
+ok   plan 46: the order is pinned (the whole table, rep-major, CAND first on odd blocks)
+ok   ... the scored blocks alternate which arm goes first (BASE, CAND, CAND, BASE, ...): each arm leads 4 of the 8 blocks
+ok   cells: SLOW / FAST / +500 at c8-500 (c2/c3 dual, 500 MB), C1D at c1d-3500 (c1/c1 dual, 3.5 GB)
+ok   injector variants: SLOW = leg 1 +1500, FAST = leg 0 +1500, SLOW500 = leg 1 +500, C1D = leg 1 +1500
+ok   `plan` prints the 22 `cell store arm seed rep variant` lines; `plan smoke` the 2 check rows
+ok   `event SLOW` = 1:1500 (RWM_EVENT=<leg>:<delta_ms>)
+ok   battery: plan 46 accepted, per-row binary (BASE -> BIN_BASE), CAND arm, the injector env set per row and withheld otherwise, check rows get the qdisc captures, the evt files are copied, a dead injection is ABORT-INJECT, c8-500 and c1d-3500 cells, 22-row table
+ok   battery: the CAND binary must lack RWM_PLACE_WIRE (the promotion), refused otherwise
+ok   run_all: plan 46 REFUSES to launch while LD_CAND_SHA is unset / the placeholder or differs from the shipped COMMIT; nothing is run
+ok   run_all: plan 46 scores smoke.log + ld.log, a failed check row is ABORT-INJECT before any scored row, suites only with LD_P46_SUITES=1
+ok   perf_rwm_c.sh: the injector starts only when RWM_EVENT is set, with the leg's own scenario and leg_seed, and is stopped by PID after the client
+ok   injector: exits 0; start stamped at the warm-up line, then exactly two reshape calls: delay 20 + 1500 = 1520 ms, then 20 ms
+ok   injector: onset at start + 0.6 s (+-0.15 s), restore 0.5 s after the onset call, both rc 0, 'done' written
+ok   injector: [DIAG] lines are stamped only AFTER the warm-up line, and the DIAG-axis estimate rides on the on/off lines
+ok   event_axis maps the event onto the [DIAG] axis: the on/off times are 0.5 s apart on that axis too (+-0.15 s)
+ok   the qdisc capture file has before / during (every ~100 ms; the stub `bash` call eats part of the 0.5 s hold) / after blocks
+ok   a failing tc call: the injector exits non-zero and logs rc != 0 (the row is then ABORT-INJECT)
+ok   no warm-up line within the wait: ABORT, exit 3, no tc call
+ok   analyze: sigma_pre = the pooled hit share over [2.0 s, t_on) (0.18)
+ok   analyze: R = the last of the first 4 consecutive lines that START after t_off with pooled share >= sigma/2; with the leg back at +3.0 s, two of the four lines suffice to pool to sigma/2, so R = 3.25 (the rule as written)
+ok   analyze: R0 = the first line after t_off with d_hit > 2 (back at +3.0 s -> 3.25); T_w finite
+ok   analyze: the event witness bites (peak wrtt 1570 >= 70 + 750) and the exit witness holds (share collapses inside [t_on, t_off + 1 s])
+ok   analyze: a +500 ms event bites at Delta/2 = 250 ms (wrtt +300; session 3's SLOW500 rows peaked +290..+342 and were voided by a fixed 750)
+ok   analyze: a +500 ms event that moved wrtt by only 200 ms does not bite
+ok   analyze: the scored Delta = 1500 still needs 750 ms (wrtt +700 does not bite)
+ok   analyze: gbar_pre 100, gbar_post 95, G = 1 - 95/100 = 5 %, gbar_hold between 40 and 50 (its last line is the post value)
+ok   analyze: a leg that never comes back is censored: R = H = 25 (flag set), R0 and T_w too
+ok   analyze: a return at +25.0 s is censored (R would be 25.25 > H), a return at +24.0 s is finite (R = 24.25)
+ok   analyze: the event witness fails when wrtt rises by only 200 ms (< 750)
+ok   analyze: no event on the leg's wrtt -> the witness fails
+ok   ... idle lines, a constant rtt (range 0) and a wrtt that fell from its first idle value
+ok   ... refresh rate: wrtt changes per 2 s on idle lines is > 0 and about 1 per 2 s in the synthetic series
+ok   ... CAND mechanism: wpl_us numeric, and it fell in >= 2 steps before R0
+ok   FAST-HIT shape (sigma 0.82, hit = leg 0): sigma_pre 0.82; one recovered line already pools to sigma/2, so R lands at the return (2.0 s)
+ok   qdisc check passes: during differs from before only in delay (+1500 ms, printed as 1.52s), after equals before, backlog peak 600 < 900
+ok   qdisc check fails when another option changed during the hold (the loss model)
+ok   qdisc check fails when after != before
+ok   qdisc check fails when the delay did not move by +1500 ms
+ok   qdisc check fails at a backlog peak of 900 packets (needs < 900)
+ok   qdisc check fails with no during captures
+ok   qdisc check passes at the c8 FAST leg: 5 ms + 1500 ms, which tc prints with 3 significant digits as 1.5s (session 47b's false SMOKE-FAIL)
+ok   qdisc check still fails beyond display precision: 5 ms + 1500 ms read as 1.52s (15 ms off, tolerance 5 ms)
+ok   qdisc check ignores the clsact block and counters (they differ between blocks)
+ok   make_row: a CAND row with a biting event, no inactive/recovered lines and rc 0 is LIVE; t_on / t_off land on the DIAG axis within 0.05 s
+ok   make_row: a BASE row (no RWM_PLACE_WIRE token on [GATES]) is LIVE; its frozen-rtt mechanism witness is recorded
+ok   make_row: an event that did not bite voids the row (WITNESS-FAIL, event-did-not-bite)
+ok   make_row: a `path timed out — marking inactive` line voids the row
+ok   make_row: a `path recovered — marking active` line voids the row
+ok   make_row: a failed tc call is inject-failed (WITNESS-FAIL) and the row command prints ABORT-INJECT
+ok   make_row: a rep-0 row is a check row and carries the qdisc diff
+ok   make_row: cand wpl_us numeric; the CAND arm has no wpl_us / w_* void (reported only), BASE keeps the strict no-wire-fields witnesses
+ok   the row survives a JSON round trip
+ok   rule: all 4 CAND below all 4 BASE with medians 4.5 / 27.5 -> BETTER, p = 1/70 printed
+ok   rule: the mirror image is WORSE
+ok   rule: one overlap breaks disjointness -> WITHIN
+ok   rule: a tie at the boundary breaks disjointness
+ok   rule: disjoint but medians within the floor -> WITHIN (R floor 1 s)
+ok   rule: two censored values tie and break disjointness (CAND all censored vs BASE all censored -> WITHIN)
+ok   rule: a censored value ranks above every finite one: finite CAND vs censored BASE -> BETTER; the reverse -> WORSE
+ok   rule: 3 against 4 gives p = 1/35 and 3 against 3 p = 1/20
+ok   rule (goodput, higher is better): CAND above BASE by more than the floor and disjoint -> BETTER; below -> WORSE
+ok   outcome CAND-RECOVERS-FASTER: SLOW-HIT provoked, CAND returns at 4-7 s against BASE censored, goodput not worse, FAST-HIT overlapping
+ok   ... the report prints R and gbar_post readings per variant, the exit-witness counts and the p of the disjoint split
+ok   outcome NO-DIFFERENCE: provoked, but CAND no better (both censored, same goodput)
+ok   outcome NO-DIFFERENCE also when R reads WITHIN at both variants
+ok   a goodput-only gain (R tied, censored) is NO-DIFFERENCE: the verdict keys on R BETTER
+ok   outcome CAND-WORSE: R reads WORSE (CAND censored, BASE back at 4-7 s)
+ok   outcome CAND-WORSE: gbar_post reads WORSE at FAST-HIT (CAND 85 against BASE 95: > 4 % floor and disjoint)
+ok   precedence: CAND-WORSE (FAST R worse) outranks CAND-RECOVERS-FASTER (SLOW R better)
+ok   outcome NOT-PROVOKED: SLOW-HIT BASE exit witness holds in < 3 rows and no provoked variant reads R BETTER
+ok   ... but a provoked FAST-HIT with R BETTER escapes NOT-PROVOKED -> CAND-RECOVERS-FASTER (outcome 3 needs no provoked variant R BETTER)
+ok   outcome UNSCOREABLE: an abort token in the ledger
+ok   outcome UNSCOREABLE: fewer than 3 live rows in an arm at a variant
+ok   ... void rows (event witness / inactive / recovered) do not count as live
+ok   outcome UNSCOREABLE: a failed check row
+ok   3 live against 4 still scores and prints p = 1/35
+ok   the +500 ms and c1d rows are reported only: a CAND-worse +500 ms result leaves the verdict alone, and both sections are printed
+ok   the score ends in a RESULT json line carrying the verdict
+SMOKE46 BASE SLOW: status=LIVE event_witness=True exit_witness=True peak_rtt=1570 peak_wpl_us=1570000 peak_wrtt=1570 inactive=0 recovered=0 refresh_per_2s=2.02 idle_lines=100 qdisc_ok=True backlog_peak=300 inject_ok=True qcwnd_below_bdp=- 
+SMOKE46 CAND FAST: status=LIVE event_witness=True exit_witness=True peak_rtt=1570 peak_wpl_us=1570000 peak_wrtt=1570 inactive=0 recovered=0 refresh_per_2s=1.33 idle_lines=7 qdisc_ok=True backlog_peak=300 inject_ok=True qcwnd_below_bdp=- 
+SMOKE-PASS
+ok   smoke46 passes on two LIVE check rows (qdisc ok, BASE's exit witness holds at SLOW-HIT)
+SMOKE46 BASE SLOW: status=LIVE event_witness=True exit_witness=False peak_rtt=1570 peak_wpl_us=1570000 peak_wrtt=1570 inactive=0 recovered=0 refresh_per_2s=2.02 idle_lines=100 qdisc_ok=True backlog_peak=300 inject_ok=True qcwnd_below_bdp=- 
+SMOKE46 CAND FAST: status=LIVE event_witness=True exit_witness=True peak_rtt=1570 peak_wpl_us=1570000 peak_wrtt=1570 inactive=0 recovered=0 refresh_per_2s=1.33 idle_lines=7 qdisc_ok=True backlog_peak=300 inject_ok=True qcwnd_below_bdp=- 
+SMOKE-FAIL BASE/SLOW: ['exit-witness-failed-on-BASE-SLOW']
+ABORT-INJECT
+ok   smoke46 fails (ABORT-INJECT) when BASE's exit witness fails at SLOW-HIT
+SMOKE46 BASE SLOW: status=LIVE event_witness=True exit_witness=True peak_rtt=1570 peak_wpl_us=1570000 peak_wrtt=1570 inactive=0 recovered=0 refresh_per_2s=2.02 idle_lines=100 qdisc_ok=True backlog_peak=300 inject_ok=True qcwnd_below_bdp=- 
+SMOKE46 CAND FAST: status=LIVE event_witness=True exit_witness=True peak_rtt=1570 peak_wpl_us=1570000 peak_wrtt=1570 inactive=0 recovered=0 refresh_per_2s=1.33 idle_lines=7 qdisc_ok=False backlog_peak=300 inject_ok=True qcwnd_below_bdp=- 
+SMOKE-FAIL CAND/FAST: ['qdisc:none']
+ABORT-INJECT
+SMOKE46 BASE SLOW: status=LIVE event_witness=True exit_witness=True peak_rtt=1570 peak_wpl_us=1570000 peak_wrtt=1570 inactive=0 recovered=0 refresh_per_2s=2.02 idle_lines=100 qdisc_ok=True backlog_peak=300 inject_ok=True qcwnd_below_bdp=- 
+SMOKE-FAIL CAND/FAST: no row
+ABORT-INJECT
+ok   smoke46 fails on a failed qdisc diff, and on a missing check row
+SMOKE46 BASE SLOW: status=LIVE event_witness=True exit_witness=True peak_rtt=1570 peak_wpl_us=1570000 peak_wrtt=1570 inactive=0 recovered=0 refresh_per_2s=2.02 idle_lines=100 qdisc_ok=True backlog_peak=300 inject_ok=True qcwnd_below_bdp=- 
+SMOKE46 CAND FAST: status=WITNESS-FAIL event_witness=True exit_witness=True peak_rtt=1570 peak_wpl_us=1570000 peak_wrtt=1570 inactive=0 recovered=0 refresh_per_2s=1.33 idle_lines=7 qdisc_ok=True backlog_peak=300 inject_ok=True qcwnd_below_bdp=- 
+SMOKE-FAIL CAND/FAST: ['WITNESS-FAIL']
+ABORT-INJECT
+ok   smoke46 fails on a void check row (e.g. inactive / recovered lines or an event that did not bite)
+ALL OK
+ok   run_all: BASE's COMMIT pin is LD_BASE_SHA when set (new main as BASE), else the historical 4926822
+ok   run_all: the LD_P46_SUITES call of run_suites comes after its definition (§49 session 1 ABORT-TESTS: called before defined)
+ok   run_all: a suites run under LD_P46_SUITES runs every tools/l1 python test (status 49)
+ok   run_all: LD_BASE_SHA rides through `sudo -n env` in both battery env arrays (sudo resets the environment; §49 session 5 ABORT-SMOKE)
+ok   [ETA]: the promoted line (ends `ref_fl= w_cold= w_n= w_calls=`, no w_mv) parses: w_mv None, the rest as before
+ok   [ETA]: the old line (with w_mv) still parses, so the committed 38 / 41 / 41b ledgers re-score
+ok   [ETA]: the unmeasured form (`ref_fl=- w_cold=- w_n=0 w_calls=0`) parses
+ok   promoted tree: a MAIN row whose [GATES] has no RWM_PLACE_WIRE and whose [ETA] has no w_mv is LIVE
+ok   promoted tree: a CAND row whose [GATES] has no RWM_PLACE_WIRE and whose [ETA] has no w_mv is LIVE
+ok   promoted tree: a two-leg CAND row (wpl_us numeric, new [ETA]) is LIVE
+ok   a MAIN row with the gate token present must still read 0 (=1 is void)
+ok   BASE and CAND stay strict: a RWM_PLACE_WIRE token on them is void (the binary is not main's / not promoted)
+ok   a WIRE row needs the token: absent is void; =1 with the new [ETA] (no w_mv to check) is LIVE at a two-leg cell
+ok   place38_parse alone (the plan 41c row parser, no place46 import) knows the CAND and BASE arms
+ok   BDP per leg = link x 2 x one-way delay: c1s 250 000, c1d 250 000 x2, c2 125 000, c8 125 000 (c2 leg) and 100 000 (c3 leg); the 46 cells match
+ok   qcwnd witness (c2, BDP 125 000): the strict share of lines below it (100 000 only; 125 000 is not below): 2 of the 10 lines at t >= 1 s (the 2 lines before are skipped)
+ok   qcwnd witness (c8, per leg 125 000 / 100 000): leg 0 never below, leg 1 below on half of the lines (90 000 < 100 000, 110 000 not); any leg = leg 1
+ok   qcwnd witness (c1s, 250 000): 249 999 is below on every line
+ok   qcwnd witness: lines before t = 1 s are not read (start-up), and it is never a void
+ok   qcwnd witness: no data -> None, an unknown cell -> None
+ok   the witness never voids a row: a row with every line below the BDP is still LIVE
+ok   plan 41c: 96 rows = 4 cells x (BASE 12 + CAND 12); smoke = one row per binary at c1s
+ok   plan 41c: c1s, c1d, c2 and c8 default only, in that order within each group
+ok   plan 41c c1s-400: BASE = seeds 42 and 7 x reps 1-6 (12) and CAND = the same 12 (6 + 6 per seed): the registered design, one interleaved session
+ok   plan 41c c1d-400: BASE = seeds 42 and 7 x reps 1-6 (12) and CAND = the same 12 (6 + 6 per seed): the registered design, one interleaved session
+ok   plan 41c c2-100: BASE = seeds 42 and 7 x reps 1-6 (12) and CAND = the same 12 (6 + 6 per seed): the registered design, one interleaved session
+ok   plan 41c c8-100: BASE = seeds 42 and 7 x reps 1-6 (12) and CAND = the same 12 (6 + 6 per seed): the registered design, one interleaved session
+ok   plan 41c: the order is pinned: per group and cell the pair BASE,CAND (even groups) or CAND,BASE (odd groups); each arm leads half the groups at every cell
+ok   plan 41c: 12 groups, rep-major, seed 42 before 7
+ok   guard A/A: CAND drawn from BASE's distribution passes (p > 0.05) at four cells
+ok   guard: all four cells and 26 clauses are in the statistic (c1s 6, c1d 7, c2 6, c8 7)
+ok   guard: BASE n = 12 + CAND n = 12 are pooled per cell and the relabelling keeps 6 + 6
+ok   guard: the resolution table covers the four cells with their own §21 tolerances (c2 goodput 1.4 %, c8 goodput 4.0 %) and is printed before CAND
+ok   guard: no WIRE arm anywhere in the report
+ok   guard: the tail line is printed per arm and cell (BASE and CAND at all four cells)
+ok   guard (rank-minp, 12/12): a +30 % client CPU on CAND at c2 alone is caught (p <= 0.01, the smallest clause p at a CPU clause)
+ok   the registered 41b statistic (relabel-max) stays blind to a +60 % client CPU at c2 on this design (p well above 0.05): why it was replaced
+ok   guard (rank-minp): 10 % lower goodput at c8 is caught
+ok   guard: one-sided - a CAND that is better on goodput and lag passes (rank-minp)
+ok   the §41b report on the committed ledger is unchanged in form (MAIN against BASE, WIRE reported, two cells, GATE-41b PASS p=0.7195)
+ok   score41c: ROWS 96/96, the guard, the QCWND-BELOW-BDP witness per cell and arm with the BDP values used, the c1s contention list and a VERDICT line
+SMOKE38 c1s-400@def BASE: status=LIVE mbps=820.6109560504874 share=[1.0] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE38 c1s-400@def CAND: status=LIVE mbps=820.6109560504874 share=[1.0] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE-PASS
+SMOKE38 c1s-400@def BASE: status=LIVE mbps=820.6109560504874 share=[1.0] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE-FAIL CAND: no row
+CHECK41c done=True rows=96/96
+ok   smoke41c passes on LIVE BASE + CAND rows and fails without the CAND row; check41c wants 96 rows + LD-BATTERY-DONE
+ok   plan 46 score: the qcwnd-below-BDP witness is printed per variant and arm with the c8 BDP values
+ok   plan 46 smoke prints the qcwnd-below-BDP witness of each check row
+ok   battery: every plan is accepted (24/27/29/34/36/38/40/41/41b/41c/43/43b/46/48/52/53/54b/56/57a/57b)
+ok   run_all: every plan is selectable (the plan case lists 24..46, 47 and 48)
+ok   battery: plan 41c = 96-row table, smoke 2, the candidate must lack RWM_PLACE_WIRE (PCAND), CAND arm allowed for 41c and 46, parsed by place38_parse
+ok   run_all plan 47: suites on CAND's tree first, then the guard (41c), then plan 46; each in its own subdir (suites/, guard/, p46/)
+ok   run_all plan 47: a suite failure is ABORT-TESTS before anything else runs unless the test is quarantined (ADR-0080: a pass on the solo re-run only classifies it FLAKE, it no longer excuses it); all tools/l1 python tests run
+ok   run_all plan 47: a failed guard VERDICT does not stop plan 46 (only a stage that cannot run does); budget checked before each battery
+ok   run_all plan 47 / 41c / 46 are pinned by LD_CAND_SHA (refuse to launch while unset) and the parser gates include test_harness47.py
+ok   run_all: the suite logs go to $SD (so plan 47 keeps them under suites/) and other plans keep $RUN
+ok   run_all plan 47: the guard step is scored by score41c (never 41b's report) and asserts the 96 rows of the design
+ok   the guard's plan table seeds are 42 and 7 (rep-major, 6 + 6 per seed): the SEED passed to each row is the seed column
+ALL OK
+ok    strip removes ANSI, CR and the newline
+ok    strip leaves a clean line alone
+ok    a glued tracing record splits into two readouts (got 2)
+ok    the readout piece ends at the marker
+ok    final=1 survives the split
+ok    without the split the glued flush is NOT recognised
+ok    the tracing piece is colour-stripped
+ok    plain (no ANSI) interleave also splits
+ok    an unglued line is one piece
+ok    a line that IS a tracing record is not split at 0
+ok    an empty line stays one empty piece
+ok    read strips CR
+ok    read splits the glued line (4 readouts from 3 physical lines, got 4)
+ok    read strips ANSI
+ok    a missing file reads as []
+ok    no path reads as []
+ok    final=1 at the end
+ok    final=1 in the head
+ok    final=10 is not the flag
+ok    xfinal=1 is not the flag
+ok    None / empty are not final
+ok    a final=1 line wins wherever it sits
+ok    without a flush the last line wins
+ok    an absent gauge is None
+ok    fnum is strict
+ok    inum
+ok    numeric_prefix 41.0ms
+ok    numeric_prefix 3/5
+ok    numeric_prefix signed exponent
+ok    numeric_prefix on a non-number is None
+ok    field: the head wins over the p<id>: slots
+ok    field: the key may omit '='
+ok    field: first occurrence
+ok    field: n= does not match inside gen=
+ok    field: wrtt= is not rtt=
+ok    field: '-' is None
+ok    field: absent key is None
+ok    field: no line is None
+ok    field: raw token returned
+ok    gate_tok reads the LAST [GATES] line
+ok    gate: RWM_X is not confused with RWM_XY
+ok    gate: 1
+ok    gate: a non-boolean value is None, not its first digit
+ok    gate: absent is None
+ok    odd median is the middle value
+ok    even n=4 median is the mean of the middles
+ok    even n=6 median is the mean of the middles (no half-even flip)
+ok    n=2 median
+ok    n=1: every quantile is the value
+ok    empty is None
+ok    None values are ignored
+ok    q(1..100, .5) = 50.5
+ok    q(1..100, .99) = 99.01 (linear)
+ok    p=0 is min, p=1 is max
+ok    ndigits rounds
+ok    truth: one entry per leg, keyed by int leg
+ok    truth: loss and lost read as numbers
+ok    truth: egress datagrams and skbs
+ok    truth: gso and the skb drop count
+ok    truth: dev and rcvbuf_drops
+ok    truth: '-' (unreadable counter) is None, never 0
+ok    truth: the readable fields of a partial line survive
+ok    truth: lost = egress - netem_sent - backlog on the sample line
+ok    truth: loss = lost / egress
+ok    truth: the netem skb counter understates the datagram truth on the sample
+ok    truth: no [TRUTH] line is {} (a QDISC line is not truth)
+ok    truth: a line with no leg is skipped
+ok    truth: a repeated leg keeps its LAST line
+ok    truth: leg index 2 (quad legs)
+ok    truth_columns: per-leg columns keyed p<i>
+ok    truth_columns: an unread leg is None; rcvbuf is one per-netns column
+ok    truth_columns: n_legs fixes the row shape with None when nothing was captured
+ok    thr: default window is the longest wall (obj=1, not warm-up obj=0)
+ok    thr: side and wall_s read
+ok    thr: one rt line per worker
+ok    thr: one os line per thread
+ok    thr: the sum line
+ok    thr: the window's lag line
+ok    thr: explicit window; `-` lag reads None; no os lines -> threads None
+ok    thr: phase=run is the cumulative (keyless) window
+ok    thr: an absent window / no lines is None
+ok    thr: os unavailable -> threads None, sum cores None (never 0)
+ok    thr_columns: ranked busy fractions, None past n_workers
+ok    thr_columns: park/unpark per s
+ok    thr_columns: OS threads ranked by cores
+ok    thr_columns: main thread, rp-w-* sum, process sum
+ok    thr_columns: lag columns
+ok    thr_columns: the row shape does not depend on the capture (all None when absent)
+ok    thr: a [LAG] io line never overrides the main runtime's [LAG]
+ok    f2_void: undeliv=0 with no token gives None
+ok    f2_void: no lines gives None
+ok    f2_void: undeliv=3 gives a reason naming the count
+ok    f2_void: a bare [UNFRAMABLE] line without any [CTLD] gives a reason (ANSI colour stripped)
+ok    f2_counts: the LARGEST undeliv over the [CTLD] lines and the number of [UNFRAMABLE] lines
+ok    the driver's `--- F2` line is read too (perf_rwm_c.sh prints it after the client exits)
+ok    an all-zero `--- F2` line is not a void (its own word 'unframable' is not the bracketed token)
+ok    a [CTLD] line without undeliv= counts 0
+ok    symsz: every [SYMSZ] echo in order, ANSI stripped
+test_l1common: 98 checks, 0 failed
+ok   ticks: every [DIAG] line parses, the cap is the win= DENOMINATOR (4096) and the numerator is kept apart (2000)
+ok   ticks: per-path rtt is anchored on ` pN:infl=` (rtt0 200 / rtt1 100), not on the mpr[.. p0:..] token or the `rtt=7/wrtt=7` decoy
+ok   the LATE window = t >= 15 s with src > 0: ticks at t = 15.0 .. 28.0 (27), the 28.5+ ticks (src 0) and everything before 15 s are out
+ok   budget: r0 = 8000 /s, r1 = 2000 /s from the first to the last LATE tick; residual = the tick's OWN cap 4096 - (8000 x 200 + 2000 x 100) / 1000 = 2296 (budget2.py's win numerator would give 200)
+ok   q0 = dgq0 hand - tx over the LATE ticks: median of 500 (t < 20) / 700 (t >= 20) = 700 (17 of 27 ticks at 700)
+ok   row_metrics: bind fraction = the share of LATE ticks with b = 2 x pool (4096 = 2 x 2048 -> 1.0; at pool 1024 -> 0.0)
+ok   row_metrics: evictions are the LAST [DIAG] line's `full` (p0 3, p1 0) and hand - tx beside them (p0 700, p1 5)
+ok   in-order delay: the ack curve lags the source curve by 2 s, so inorder_mean_run = inorder_mean_late = 2.0 s (p50 = p95 = 2.0); the late series is the sending ticks at t >= 15 s only
+ok   in-order delay: the late window is NOT the whole run -- delaying the acks of the ticks before 14 s by 3 s of source moves inorder_mean_run (> 2.0) but not inorder_mean_late (2.0)
+ok   the quantile rule is inorder.py's index rule sorted[min(n-1, int(p*(n-1)+0.5))], not a linear interpolation: p50 of [1, 2] is 2 (lc.q gives 1.5), p95 of 1..10 is 10
+ok   old holes: median of (holes - tail_overcount) over the readouts[15:-6] -- here 1000 on each of the 19 readouts -- and the readout count
+ok   old holes: fewer than 22 readouts leave no window -> None (a short run is never a 0)
+ok   cap W, residual / W: the row's residual relative to its median cap
+ok   missing fields read None, never raise: no [DIAG] at all -> every block field None
+SKIP no docs/l1-raw/s53/rep53-diag-ld.tgz: the section-53 fixture tests need it
+ok   guard witnesses green: a CAND c8 row with the hn collapse (120 < 2000), [SNAPV] present with pt_st + tt_st = 0 and its own sha raises nothing
+ok   red: a CAND c8 row WITHOUT the hn collapse (5 000 >= 2 000) is VOID
+ok   the hn bound is strict at 2 000 (1 999 passes, 2 000 voids)
+ok   red: a CAND c8 row with no [HOLD] line cannot witness the collapse -> VOID
+ok   the hn witness is c8 only: a CAND c1d row with hn 90 000 is fine
+ok   red: [SNAPV] pt_st + tt_st = 2 on a CAND row (any cell) -> VOID
+ok   red: no [SNAPV] on a CAND row (the gauge is not in the build) -> VOID
+ok   a BASE row: hn 9 786 is reported, never a witness; no [SNAPV] expected
+ok   red: a [SNAPV] line on a BASE row (the trees are mixed up) -> VOID
+ok   red: bin_sha matches the arm's seat -- a BASE row run on the CAND binary and a CAND row on the BASE binary are both VOID
+ok   red: a witness that cannot run is a problem, never a silent pass -- an unset seat sha (LD_SHA / LD_SHA_BASE not in the parser's env) or a row without a sha is bin-sha-uncheckable; arms of no seat are not checked
+ok   the comparison executed and is recorded on the row (w54.sha_checked)
+ok   make_row, plan 41d + LD_WITNESS54=1: a CAND row with every witness holding stays LIVE and records its w54 readings
+ok   red: make_row marks a completed CAND row without [SNAPV] WITNESS-FAIL (replaceable, re-run once by the replacement rule) when the gauge is absent
+ok   a DNF CAND row keeps its worst rank: the witnesses are not applied (status stays LIVE with dnf true), exactly as the v2 VOID-SHORT rule
+ok   without LD_WITNESS54 the row is plan 41d's, untouched: no w54 key, no witness problem
+ok   red: a CAND row whose bin_sha is the BASE build is WITNESS-FAIL (bin-sha)
+ok   pool witness green: B640 with 640 in [GATES] on both ends and pool_per_path=640 on both -> no problem
+ok   pool witness: the controls expect 2048 (the default echoed, not absent): B2048 / L2048 with 2048 pass
+ok   red: B640 whose engine fell back to 2048 (a garbled value) fails on the [GATES] echo of both ends AND on pool_per_path
+ok   red: a missing sender INFO line (pool_per_path) fails; a server without the line is fine
+ok   red: an ambient 1024 leaking into an L640 row (echo 1024) fails
+ok   red: no [GATES] echo at all fails on both ends
+ok   row_problems54b adds the binary seat: B* is the BASE seat, L* the CAND seat (a B row on the CAND sha, an L row on the BASE sha fail)
+ok   the tail witness at W = 4096 is printed per row, never voided: B tail >= 2 s holds, L tail <= 0.8 s holds (1.4 s does not), reduced W -> None
+ok   plan 54b: 36 rows, c8-100, six groups of six arms, each (arm, group) once; arms 6 x 6 rows
+ok   plan 54b: rotated per group -- every arm leads exactly one group and sits at every position once (a Latin square), no replacement
+ok   plan 54b smoke: one row per arm (6)
+ok   pool54_score's arm table equals place38_parse's (arm -> seat, requested pool) and the set-env map: the controls set nothing, the reduced arms set 1024 / 640
+ok   battery: the env scrub withholds RWM_STORE_PATH_POOL (an ambient value never leaks into a 'default' row) -- missing on main
+ok   lib.sh forwards RWM_STORE_PATH_POOL to both ends (the knob reaches the server too)
+ok   battery: the arm table has the six arms; B* runs the BASE binary (RBIN=$BIN_BASE), 1024 / 640 set RWM_STORE_PATH_POOL, the controls set nothing
+ok   battery p54b_bytes (the shell) == place38_parse's 600 MB at c8-100, nothing else
+ok   battery: INSTR_ENV for plan 54b = plan 52's with RWM_PERF_TIMEOUT_S=300 (plan 54 / 41d keep 200) and RWM_DIAG=1 is on every row (the guard's rows too: the answer to the RWM_DIAG-in-guard question)
+ok   battery: plan 54's [SNAPV] preflight (CAND has the gauge, BASE does not) and plan 54b's (both builds, and the pool knob); W54 outside the plan-41d stage aborts
+ok   run_all: LD_PLAN=54 IS plan 41d (PLAN rewritten before every branch) with W54=1 carried in SENV; plan 54b has its own stage rep54b
+ok   run_all: plans 54 / 54b are accepted by the plan case, the rehearsal case and the harness table
+ok   smoke green: six arms, pools echoed, [SNAPV] present, nothing None, 600 MB rows inside 300 s -> SMOKE-PASS, every criterion a PASS line, none FAIL
+ok   smoke prints the registered criteria by name
+ok   red: a missing arm row -> FAIL one row per block arm ran, rc 1
+ok   red: B640 echoing 2048 -> FAIL the pool criterion, rc 1
+ok   red: no [SNAPV] on one row -> FAIL [SNAPV] parsed
+ok   red: inorder_mean_late None on a row -> FAIL the no-None criterion naming it
+ok   red: old_holes None on a row -> FAIL the no-None criterion naming it
+ok   red: resid_late None on a row -> FAIL the no-None criterion naming it
+ok   red: evict_full_p0 None on a row -> FAIL the no-None criterion naming it
+ok   red: inorder_mean_run None on a row -> FAIL the no-None criterion naming it
+ok   red: a DNF L2048 row -> FAIL the 300 s criterion
+ok   red: a B640 crash (rc 1) fails the 300 s criterion
+ok   B640 gets no exemption at 300 s: a clean B640 DNF in the smoke FAILS the criterion (no NOTE)
+ok   B640 finishing at 218 s (20 Mbit/s floor, under the H-hold reading) passes inside 300 s
+ok   falsifiers, mechanism-confirmed shape: B640 half of B2048 with 900 old holes, L640 = L2048 -> F1 / F2 / F3 / F4 all NOT-FIRED, decision rule 'confirmed'
+ok   F1 fires: B640 goodput 97 >= 0.95 x 98 with old holes 900 >= 700 -> refuted
+ok   F2 fires: B640 goodput >= 0.95 x B2048 with old holes 250 <= 300 -> H-elastic, F1 not fired
+ok   between the bands (old holes 500, goodput held): neither F1 nor F2 fires
+ok   F3 fires: L640 goodput 104 < 0.97 x 108 = 104.76
+ok   F4 fires: |residual| 500 > 0.1 x 4096 = 409.6 on the L rows (and the B rows are not read by it)
+ok   F4 reads the ABSOLUTE residual (-500 fires too)
+ok   DNF rows are counted: B640 with 4 DNF of 6 reads goodput median 0 (not the survivors' 97), so F1 / F2 cannot fire on survivors only
+ok   falsifiers on an empty ledger are UNDEFINED, not silently NOT-FIRED
+ok   score: ROWS 36/36, every arm's readouts (goodput, tail, H0, duplicates, retx/GB, CPU/GB, q0, rtt0, evictions, hand-tx, inorder run and late, old holes, residual, bind fraction, [SNAPV]) printed
+ok   score: the four falsifiers and the decision-rule reading are printed; the verdict line is REPORTED-ONLY
+ok   score: a WITNESS-FAIL row is listed (NONLIVE ... gate-pool) and leaves the readouts: live = 35
+ok   loopdiag_parse dispatches check54b (36 rows), score54b (the report) and smoke54b (rc 1: 36 rows are not the smoke's 6, so the ran-criteria pass but the table size is read from the arms)
+ok   place38_parse plan54b prints the 36-row table the battery reads
+ALL OK
+ok   v1 is the default: clause_defs(cell) and clause_defs(cell, 'v1') give status 47's clause set at every cell, 26 clauses over the four
+ok   v2: rtp_floor_p0/p1 scored nowhere (c1s, c1d too), inorder_delay_mean scored at c2 and c8 only, every other clause unchanged (22 clauses)
+ok   the new clause is one-sided, higher is worse (sign +1), read from the row key inorder_mean (ms); the other clauses keep their keys and signs
+ok   a clause set is data: a dict {floor: cells, inorder: cells} is accepted (the dry run's splice keeps the floor at c1 only)
+ok   an unknown version name raises KeyError
+ok   ticks before the first ack (ack = 0 at t = 1, 2) are excluded; delay(t) = t - t_src(ack(t)): t=3 -> 3-1 = 2.0 s, t=4 -> 4-3 = 1.0 s
+ok   t_src is the inverse of the cumulative SOURCE curve, linearly interpolated: ack 350 at t = 5 -> t_src = 3.5 (curve passes 300 at t=3, 400 at t=4) -> delay 1.5 s
+ok   an ack beyond the last source tick's cumulative is excluded, never clamped
+ok   the mean is over ticks with ack > 0 (4 ticks here): (2.0 + 1.0 + 1.5 + 2.0) / 4
+ok   a log with no ack > 0 tick has no in-order delay (None: an undefined row, never 0)
+ok   last_tick_s is the time of the last [DIAG] tick (0 with none)
+ok   41d: a 600 MB c8 row with 50 s of ticks is LIVE and carries inorder_mean (ms), inorder_p95, inorder_n, tick_span_s and its own byte count
+ok   ... and inorder_mean is inorder_delay_stats(cli)['mean'] x 1000 (ms)
+ok   v1 rows are untouched: without LD_PLAN=41d the row has no inorder / tick_span fields
+ok   ... and under another plan (52) neither
+ok   41d: a c1 row carries neither (the clause is not scored at c1)
+ok   VOID rule: a c2-100 row with 10 s of ticks (< 30 s) is VOID-SHORT with the reason in its problems, never LIVE
+ok   VOID rule: a c8-100 row with 10 s of ticks (< 30 s) is VOID-SHORT with the reason in its problems, never LIVE
+ok   ... the bound is 30 s on the last tick: a last tick at 29.8 s is VOID-SHORT
+ok   ... and 30.0 s is LIVE (the bound is inclusive)
+ok   VOID rule: a long row with no tick of ack > 0 (no in-order delay at all) is VOID-SHORT, not a neutral fill
+ok   a DNF row is NOT voided by the short-row rule: it stays LIVE + dnf (the worst rank on every clause), so a candidate that dies early gets no free re-run
+ok   VOID-SHORT is replaceable: the slot's second row takes it (counted against the cap of 4), and an unreplaced one stays voided
+ok   synthetic A/A ledger: v1 and v2 both PASS (p > 0.05), v2 has 22 clauses over the four cells and v1 26
+ok   c8 in-order delay +40 % on CAND: v2 FAILS at inorder_delay_mean (the clause the guard lacked), v1 does not see it
+ok   the start-up floor x3 on CAND at c1s / c2 / c8: v1 FAILS on it, v2 does not score it (p > 0.05) -- reported only everywhere, c1 included
+ok   a v1 scorer call without a clause_set is the v1 call (default), bit for bit
+ok   long_row_problems: a LIVE long-cell row without inorder_mean is listed under v2 (it would be a neutral rank fill), nothing under v1
+ok   ... and so is a LIVE long-cell row with under 30 s of ticks; DNF rows are not (they are the worst rank, not a fill)
+ok   score41d on a complete synthetic A/A ledger: the v2 title, 22 scored clauses incl. both inorder_delay_mean, the reported-only block, 'VERDICT GATE-41d PASS'
+ok   score41d with one LIVE c8 row lacking the in-order mean: VERDICT NO VERDICT (never PASS), the row named
+ok   score41d with a VOID-SHORT slot that was not re-run: the slot is missing from the design, so NO VERDICT (and the status table counts it)
+ok   score41c (v1) on the same shape of ledger is unchanged in form: v1 title, 26 clauses, GATE-41c, no REPORTED ONLY block, no VOID-SHORT row in the status table
+ok   v1 reproduces S52's guard exactly: p = 0.2471 (min-p 0.01320 at c1s cpu_cli/GB), every clause p equal to the dry run's 'old' set
+ok   v1 reproduces S48b exactly: p = 0.0020 (min-p 0.0001 at c2 goodput), every clause p equal to the dry run's 'old' set
+ok   the dry run's splice on S52 (floor dropped at c2 / c8 only, no long rows) reproduces its 'new' set: p = 0.2206, every clause p equal
+ok   the dry run's splice on S48b (floor kept at c1, inorder_delay_mean at c2 / c8) reproduces its 'new' set: p = 0.0018, every clause p equal (c2 0.0169, c8 0.0001 for the new clause)
+ok   the ACCEPTED v2 set on S48b (the floor off at c1 too): FAIL, p < 0.05, the min-p clause still c2 goodput; no rtp_floor clause in the family
+     (S48b under the accepted v2 set: p = 0.0015, min-p 0.00010 at ('c2-100', 'goodput'))
+ok   S52's guard has no long rows: under v2 none of its c2 / c8 rows has an in-order mean, so it can never be v2-scored (the scorer would read NO VERDICT, not PASS)
+ok   the battery's p41d_bytes / p41d_timeout equal place38_parse.BYTES41D / TIMEOUT41D (c2 and c8 at 600 MB, timeout 200) and plan 48's sizes
+ok   plan 41d is plan 41c's design and order (96 rows, same slots, same rotation); its smoke adds a 600 MB c8 CAND row
+ok   the v1 plans keep v1: plan 41c's scorer is score41c (no clause_set argument), 48's score48 uses the default clause set
+ALL OK
+ok   [DIAG] with q* gauges: sent / qcwnd / wrtt / hand-tx counters parsed per leg
+ok   [DIAG] without q* gauges (the older shape): the leg is still read (rtt, wrtt) with sent / qcwnd None
+ok   a row without q* gauges is void (R2 cannot be read), its span is still measured
+ok   [DIAG] on a two-leg cell: both legs and both dgq counters per line
+ok   CAND c1s-400: echo + qm in SDBR on every block + a [QCC] block per leg + >= 20 s of [DIAG] -> no problem
+ok   CAND c1d-400: echo + qm in SDBR on every block + a [QCC] block per leg + >= 20 s of [DIAG] -> no problem
+ok   CAND c2-100: echo + qm in SDBR on every block + a [QCC] block per leg + >= 20 s of [DIAG] -> no problem
+ok   CAND c8-100: echo + qm in SDBR on every block + a [QCC] block per leg + >= 20 s of [DIAG] -> no problem
+ok   CAND two-leg c8 block: leg 0 qm B, margin 2 x 2000/4000 = 1.0, leg 1 margin 2 x 40000/60000 = 1.33, occupancy B = 1
+ok   CAND qm=S is a valid mode
+ok   CAND qm=D is a valid mode
+ok   CAND qm=B is a valid mode
+ok   CAND qm=R is a valid mode
+ok   CAND with qm=X on one path block is void
+ok   CAND with no [QCC] block for leg 1 at c8 is void
+ok   a CAND row with the stock echo and no [QCC] is void on all three witnesses
+ok   BASE: stock echo, no qm=, no [QCC] -> no problem
+ok   a BASE row that carries the burst-robust echo and qm= / [QCC] is void
+ok   a stray qm= on BASE's client log is void
+ok   a stray qm= on BASE's server log is void
+ok   17.5 s of post-warm-up [DIAG] (70 lines) is void; 100 lines (24.75 s) is not
+ok   the span is measured over t >= 1 s only (warm-up second excluded): 30 lines = 6.5 s
+ok   an active leg whose dgq is absent is void (B unreadable), not a silent zero
+ok   R2b on a collapsed row (qcwnd 0.023 x BDP, B = 2000): R2b = R2a = 1.0
+ok   R2b on a trickle leg (same tiny qcwnd, B = 0): R2b = 0 while R2a (reported) = 1.0
+ok   a window of 0.4 x BDP with a backlog counts (< 0.5); 0.6 x BDP does not (R2a still counts it)
+ok   B = 97 datagrams is below the 98 limit (R2b 0), B = 98 counts
+ok   c8: the c3 leg's BDP is 100 000 (40 000 < 50 000 collapses), the c2 leg's is 125 000 (250 000 does not); the row's R2b is the max over legs
+ok   an inactive leg (qlp sent does not advance) is not scored: leg 1 has no active line, R2b None
+ok   R2a / R2b are computed for BASE rows too (the BASE-collapse line)
+ok   A/A pool: VERDICT48 PROMOTE-ELIGIBLE, and it is the last line
+ok   every registered readout is printed: 'ROWS 96/96'
+ok   every registered readout is printed: 'GATE-41c[rank-minp] PASS'
+ok   every registered readout is printed: 'R1 (the guard)'
+ok   every registered readout is printed: 'RESOLUTION (computed from BASE rows alone'
+ok   every registered readout is printed: 'P_REST'
+ok   every registered readout is printed: 'p_rest ='
+ok   every registered readout is printed: 'TAIL CLAUSE'
+ok   every registered readout is printed: 'BASE-COLLAPSE'
+ok   every registered readout is printed: 'R2 (the'
+ok   every registered readout is printed: 'R2a'
+ok   every registered readout is printed: 'R2b'
+ok   every registered readout is printed: 'NOT-CONTROLLED test c2-100'
+ok   every registered readout is printed: 'R2B-LEG-READING'
+ok   every registered readout is printed: 'R3 (authority'
+ok   every registered readout is printed: 'R4 (CAND bind gauges'
+ok   every registered readout is printed: 'DATAGRAM EVICTIONS'
+ok   every registered readout is printed: 'LADDER'
+ok   every registered readout is printed: 'REGISTERED PREDICTION'
+ok   every registered readout is printed: 'resolution41c'
+ok   R1 is 26 clauses (c1s 6, c1d 7, c2 6, c8 7); p_rest is 24 (no c2 / c8 goodput) and still has the c1 goodput clauses
+ok   p_rest uses the guard's relabellings: with no goodput difference it equals or exceeds the guard's p's order, same RNG stream (an exclusion changes only the clause set)
+ok   NOT-CONTROLLED: CAND median R2b 0.06 > 0.05 at one cell (ProbeRtt's 0.03 sits below)
+ok   NOT-CONTROLLED: a single CAND row with R2b > 0.25 (the median is 0)
+ok   R2b at ProbeRtt's duty (0.03) and exactly 0.05 is not NOT-CONTROLLED
+ok   BASE's R2b never decides (BASE collapse is reported only): NOT-CONTROLLED here comes from CAND
+ok   a collapsed BASE with a clean CAND is not NOT-CONTROLLED
+ok   CONTROLLED-WITH-COST: goodput 0.95 x BASE at c2 and c8, wrtt 0.27 x at c2 and 0.33 x on c8's slow leg, tail holds; R1 fails, p_rest > 0.05
+ok   c8's slow-leg wrtt ratio 0.83 > 0.7 fails the cost conditions -> REGRESSION
+ok   c8's FAST leg is not tested (wrtt ratio 0.67 there, 0.33 on the slow leg): still CONTROLLED-WITH-COST
+ok   goodput 0.875 x BASE at c2 (< 0.90): REGRESSION
+ok   wrtt ratio 0.8 at c2 (> 0.7): REGRESSION
+ok   REGRESSION: a +40 % CPU at every cell fails R1 and p_rest
+ok   tail clause: a CAND row at 0.5 x its cell median blocks PROMOTE-ELIGIBLE (R1 passing) -> REGRESSION by the literal ladder
+ok   a CAND DNF fails the tail clause (counts as goodput 0) and is not void; R2 still reads its lines
+ok   a BASE DNF is reported as collapse evidence (BASE-COLLAPSE line) and does not stop the verdict
+ok   an unreplaced witness-void slot: NO VERDICT, never a label
+ok   more than 4 voided slots: NO VERDICT (beyond the replacement cap)
+ok   a missing slot (94 rows): NO VERDICT
+ok   a witness-voided slot re-run once (the replacement row) scores: REPLACED SLOTS 1 and a label
+ok   a CAND row without an R2b: NO VERDICT (R2b unreadable)
+ok   an ABORT token in the ledger: NO VERDICT
+ok   R2B-LEG-READING states when the per-leg median would call NOT-CONTROLLED where the row maximum does not
+ok   plan 48: 96 rows, smoke = CAND then BASE at c8, cells c2, c1s, c8, c1d per group
+ok   plan 48 c2-100: BASE and CAND each seeds 42 / 7 x reps 1-6 (12, 6 + 6 per seed)
+ok   plan 48 c1s-400: BASE and CAND each seeds 42 / 7 x reps 1-6 (12, 6 + 6 per seed)
+ok   plan 48 c8-100: BASE and CAND each seeds 42 / 7 x reps 1-6 (12, 6 + 6 per seed)
+ok   plan 48 c1d-400: BASE and CAND each seeds 42 / 7 x reps 1-6 (12, 6 + 6 per seed)
+ok   plan 48: interleave pinned as 41c: BASE,CAND on even groups, CAND,BASE on odd; each arm leads half the groups at every cell
+ok   plan 48: 12 groups rep-major, seed 42 before 7
+ok   plan 48: the same slots as plan 41c (so the replacement rule and the guard design apply unchanged)
+ok   plan 48: the sizes are section 48's (c1s / c1d 5 GB, c2 / c8 600 MB)
+ok   place38_parse.py plan48 prints the table the battery reads (96 lines; smoke 2)
+ok   smoke48: PASS on LIVE CAND (a [QCC] block per leg) + BASE rows at c8; ABORT-SMOKE (rc 1) without the CAND row, with a leg missing its [QCC] block, or with a void CAND row
+ok   make_row (LD_PLAN=48): a CAND row with every witness is LIVE, carries b48 and its own byte count
+ok   make_row (LD_PLAN=48): a CAND row that echoes the stock BBR and prints no [QCC] is WITNESS-FAIL
+ok   make_row (LD_PLAN=48): a BASE row with the stock echo and no qm= is LIVE
+ok   make_row (LD_PLAN=48): a BASE row that shows qm= is WITNESS-FAIL
+ok   make_row (LD_PLAN=48): under 20 s of [DIAG] is WITNESS-FAIL
+ok   other plans' rows (LD_PLAN unset) carry no b48 and no bytes field: the committed plans parse as before
+ok   CPU/GB uses the row's own bytes (5 GB) when present and the cell table's (400 MB) otherwise
+ok   battery plan 48: accepted, 96-row table, 2-row smoke, p48 sizes 5 GB / 600 MB, timeout 200, CAND runs RWM_QUIC_CC=bbr_rs, BASE no env, replacement file allowed
+ok   battery plan 48: the CAND binary must carry [QCC] and RWM_QUIC_CC, BASE must not carry [QCC] (grep -F)
+ok   battery: every row's env unsets RWM_QUIC_CC before the arm env (BASE never inherits it)
+ok   run_all plan 48: selectable, needs LD_CAND_SHA (ABORT-CAND) and LD_BASE_SHA, builds BASE, suites first on CAND's tree, then ONE stage (smoke -> battery -> replacements -> score48)
+ok   run_all plan 48: ABORT-SMOKE when smoke-check fails, ABORT-ROWS unless 96 rows, the 41c replacement rule applies, a REAL suite failure is ABORT-TESTS
+ok   run_all / battery crlf_guard list the new files
+ok   loopdiag_parse dispatches smoke48 / check48 / score48
+ok   both shell scripts parse (bash -n)
+ok   dry run on status 47's real guard ledger (session 2): GATE-41c p = 0.2256 and min-p 0.01160 at c1d-400 rtp_floor_p0, bit for bit
+ok   dry run: p_rest is computed beside it (24 clauses)
+ok   run_all plan 48: LD_REHEARSE=1 skips the suites, stops after the smoke check with REHEARSAL-PASS (return 2) and exits 0 with LD-ALL-REHEARSAL-DONE (status 48b amendment 1)
+ALL OK
+ok   plan 38: 96 invocations = 6 blocks x 8 cells x 2 arms
+ok   plan 38: every (cell, store) has 6 rows per arm: 3 reps x seeds 42 and 7
+ok   plan 38: the cells are c1s/c2 default (controls), c1d/c8 default, c1d 1536, c8 192/256/512
+ok   plan 38: arm order rotates per block (MAIN first on even blocks, WIRE first on odd)
+ok   plan 38: smoke = c8-100 RWM_STORE=256 in each arm
+ok   `plan` prints the 96 `cell store arm seed rep` lines
+ok   battery: plan 38 accepted, arms MAIN/WIRE, RWM_PLACE_WIRE and RWM_TEST_PLACE_HOLD withheld, 96-row table, RTOBS+RDIAG env
+ok   run_all: plan 38 is gated on test_place38_parse.py, takes the root-owned tmpfs tree and LD_HARD, scores with score38
+ok   diag_lines splits the leg blocks (infl, rtt, wrtt, wpl_us, `-` -> None)
+ok   eta_last: the LAST [ETA] sender line; ref_fl, w_cold, w_mv, w_n, w_calls and the per-leg e_p50 / e_p90
+ok   eta_last on a MAIN line: w_n = w_calls = 0 and ref_fl / w_cold / w_mv render `-`
+ok   eta_last without a sender line is None
+ok   LOCKED: egress share 5 % < 10 % and median rtt 150 >= 3 x wrtt 44
+ok   share exactly 10 % is not locked (< 10 %)
+ok   rtt 131 < 3 x 44 = 132 is not locked; 132 is
+ok   a low share with fresh prices (rtt ~ wrtt) is not locked
+ok   wrtt 0 reads as 1 ms (3 x 1)
+ok   warm-up lines (t < 1 s) are not read: a frozen price at 0.5 s only does not lock
+ok   first-burst readout: the second leg's in-flight share and rtt/wrtt on the first two-leg line
+ok   idle-leg w-hat decay: the largest wpl_us on infl = 0 (45000 at t=1.25) and its value 1 s later (42000 at 2.25 is 1.0 s on)
+ok   a good WIRE row at c8 RWM_STORE=256 is LIVE; share, first burst and the gauges are recorded
+ok   a good MAIN row is LIVE (gate echo 0, wpl_us `-`, gauges `-`/0)
+ok   witness: WIRE row whose [GATES] echoes RWM_PLACE_WIRE=0 is void
+ok   witness: MAIN row whose [GATES] echoes RWM_PLACE_WIRE=1 is void
+ok   witness: RWM_STORE on [GATES] must match the cell (256 vs 512)
+ok   witness: static cell, every post-warm-up win= denominator must equal n
+ok   witness: static cell, [SUMCAP] eng > 0 is void
+ok   default cell: no store witnesses on the denominators or [SUMCAP]; the store gate must read `unset`
+ok   witness: WIRE with w_calls = 0 is void
+ok   witness: WIRE with no [ETA] sender line is void
+ok   witness: WIRE two-leg row with w_mv = 0 is void (the argmin never moved)
+ok   witness: WIRE two-leg row with a non-numeric wpl_us on an idle leg is void
+ok   witness: wpl_us further than 1 ms from wrtt in > 5 % of the lines is void; 1 of 12 lines off (8 %) is void, 0 is not
+ok   N = 1 cell: a WIRE row with w_mv = 0 is LIVE (one candidate), w_calls > 0 required
+ok   N = 1 cell: a non-zero w_mv is NOT a void (it is a REGRESSES finding at scoring)
+ok   witness: MAIN row with a numeric wpl_us is void
+ok   witness: MAIN row whose [ETA] carries wire gauges is void
+ok   a MAIN row with no [ETA] sender line is not void
+ok   a MAIN row with a frozen second leg is LOCKED and one-leg
+ok   one-leg also when a leg share < 5 % without the lock-out signature
+ok   a fresh c8 row (share 0.2, rtt ~ wrtt) is neither
+ok   the row survives a JSON round trip
+ok   a row off tmpfs is VOID-ONDISK
+ok   CURED: MAIN locks at every static cell, WIRE none, every clause WITHIN, shares preserved, c1d default WITHIN
+ok   the score ends in a RESULT json line carrying the verdict
+ok   reported: LOCKED counts, shares, first-burst split, c1d cost, c8 gain, gauges, [ETA] e_p50/e_p90
+ok   CURED-AT-COST(x %): the c1d default goodput clause reads TREND-WORSE (median -7.5 %, ranges overlap) -> x = the median difference
+ok   Amendment 4: goodput WORSE (disjoint, -10 %) at c1d default is exempt from outcome 3 and decides 5 vs 6 -> CURED-AT-COST(-10.0 %)
+ok   ... but every other §21 clause at c1d default stays in outcome 3 (client CPU +50 % -> REGRESSES-AT(c1d-400@def))
+ok   ... a 3 % dip is inside c1d's 5.6 % MDE: CURED
+ok   NOT-REPRODUCED: MAIN has < 2 LOCKED rows at every static cell
+ok   one static cell short of 2 is NOT-REPRODUCED-AT(c8-100@512), dropped from the rest, verdict continues
+ok   ... and a LOCKED WIRE row there does not count (the cell is dropped from outcome 4)
+ok   NOT-CURED: one WIRE row LOCKED at a reproduced static cell
+ok   REGRESSES-AT: a §21 clause WORSE at a control (c1s goodput -20 %)
+ok   REGRESSES-AT: client CPU per byte WORSE at c8 default
+ok   REGRESSES-AT: w_mv != 0 at a control
+ok   REGRESSES-AT: c8 default slow-leg share medians differ by 0.05 (> 0.03) between arms (against MAIN's non-LOCKED rows)
+ok   ... a 0.02 difference is preserved
+ok   REGRESSES-AT: c8-192 WIRE share 0.45 is outside [1/2, 2] x MAIN's non-LOCKED median 0.2
+ok   ... 0.35 is inside 2 x 0.2 = 0.4: preserved
+ok   the c8-192 share clause is reported, not gated, with < 2 non-LOCKED MAIN rows (5 of 6 locked)
+ok   REGRESSES-AT: goodput WORSE at a reproduced c8 static cell
+ok   ... but not at a static cell that did not reproduce
+ok   precedence: REGRESSES outranks NOT-CURED (both can hold)
+ok   UNSCOREABLE: a cell with no WIRE rows
+ok   UNSCOREABLE: fewer than 3 live rows per arm anywhere
+ok   UNSCOREABLE: an abort cause in the ledger (ABORT-BIN)
+ok   UNSCOREABLE: three void WIRE rows leave 3 live ... (6 rows, 3 void) is still scoreable at the floor of 3
+ok   a moved feed ratio (plc/truth x2) is a WORSE clause: REGRESSES-AT(c1d-400@def)
+ok   c1d-1536 stratified: WIRE vs MAIN one-leg rows and vs two-leg rows are both printed
+SMOKE38 c8-100@256 MAIN: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE38 c8-100@256 WIRE: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=0.3000 w_calls=9 w_cold=0.01 
+SMOKE-PASS
+ok   smoke passes on a LIVE MAIN and a LIVE WIRE row with w_calls > 0
+SMOKE38 c8-100@256 MAIN: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE38 c8-100@256 WIRE: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=0.3000 w_calls=0 w_cold=0.01 w_calls=0
+SMOKE-FAIL WIRE: ['w_calls=0']
+ok   smoke fails when the WIRE arm never ran (w_calls = 0)
+SMOKE38 c8-100@256 MAIN: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE-FAIL WIRE: no row
+ok   smoke fails with a missing arm
+ok   plan 41: 108 invocations = plan 38's 96 + BASE x 2 cells x 6 (n = 6 per cell; the pre-registration's '24 / 120' is open)
+ok   plan 41 minus BASE is plan 38 exactly (cells, ladder arms, seeds, reps and order unchanged)
+ok   BASE runs only at c1s-400 and c1d-400 default, 6 rows each: 3 reps x seeds 42 and 7
+ok   BASE is interleaved into every block at c1s-400, in each position (front, middle, back) twice (the position rule is a DECISION)
+ok   BASE is interleaved into every block at c1d-400, in each position (front, middle, back) twice (the position rule is a DECISION)
+ok   plan 41 smoke = plan 38's two rows plus one BASE row (c1s-400 default)
+ok   `plan41` prints the 108 `cell store arm seed rep` lines
+ok   `plan` (plan 38) is unchanged: 96 lines
+ok   battery: plan 41 accepted; BASE arm runs its own binary (RBIN / LD_BIN_BASE / LD_SHA_BASE), the BASE binary must lack RWM_PLACE_WIRE; 108-row table; PROCS and the four contention values passed to the parser
+ok   run_all: plan 41 scores with score41, builds BASE from its own tree into its own target dir and installs it as bin-base/raptorpath, runs the suites (all tools/l1 python tests) before the smoke, and hands both binaries to the battery
+ok   a main-binary log (no wpl_us, no w_* gauges) is a LIVE BASE row at c1d-400: every §21 clause input is read, the legs are read despite the missing wpl_us
+ok   ... the same log read as a MAIN row is LIVE too: an absent RWM_PLACE_WIRE token means 'promoted' (the gate is deleted, ADR-0073)
+ok   BASE witness: a [GATES] line that echoes RWM_PLACE_WIRE is void (the binary is not main's) at c1d-400
+ok   BASE witness: a numeric wpl_us on a BASE row is void
+ok   BASE witness: w_* gauges on an [ETA] sender line are void
+ok   status 49: a promoted main as BASE (LD_BASE_SHA past 4926822) prints wpl_us and the wire gauges like CAND: not a witness failure
+ok   status 49: an empty LD_BASE_SHA (run_all passes it through sudo when unset) is the historical BASE
+ok   status 49: with LD_BASE_SHA unset BASE is the historical 4926822 and the gauges still void it
+ok   a main-binary log (no wpl_us, no w_* gauges) is a LIVE BASE row at c1s-400: every §21 clause input is read, the legs are read despite the missing wpl_us
+ok   ... the same log read as a MAIN row is LIVE too: an absent RWM_PLACE_WIRE token means 'promoted' (the gate is deleted, ADR-0073)
+ok   BASE witness: a [GATES] line that echoes RWM_PLACE_WIRE is void (the binary is not main's) at c1s-400
+ok   BASE witness: a numeric wpl_us on a BASE row is void
+ok   BASE witness: w_* gauges on an [ETA] sender line are void
+ok   status 49: a promoted main as BASE (LD_BASE_SHA past 4926822) prints wpl_us and the wire gauges like CAND: not a witness failure
+ok   status 49: an empty LD_BASE_SHA (run_all passes it through sudo when unset) is the historical BASE
+ok   status 49: with LD_BASE_SHA unset BASE is the historical 4926822 and the gauges still void it
+ok   per-row contention: procs_running and io full avg10 before and after are recorded on the row
+ok   ... and are None when the battery did not sample them
+ok   BASE rows never reach the ladder: the verdict with BASE rows present equals the verdict without
+ok   BASE gate PASS when MAIN equals BASE on every §21 clause at both cells; ROWS counted against 108
+ok   ... the gate output labels the pair MAIN against BASE (not MAIN=... MAIN=...)
+ok   the RESULT json carries the gate
+ok   BASE gate FAIL when BASE differs from MAIN on a clause (goodput -10 % (WORSE)) at c1s, named in the output; the ladder verdict is untouched
+ok   BASE gate FAIL when BASE differs from MAIN on a clause (goodput +10 % (BETTER is not WITHIN)) at c1s, named in the output; the ladder verdict is untouched
+ok   BASE gate FAIL when BASE differs from MAIN on a clause (client CPU/GB +50 %) at c1s, named in the output; the ladder verdict is untouched
+ok   BASE gate FAIL when BASE differs from MAIN on a clause (rtp floor x2 on p0) at c1s, named in the output; the ladder verdict is untouched
+ok   BASE gate FAIL at c1d only is a FAIL overall, with c1s PASS
+ok   TREND-* is not WITHIN: a +3 % BASE goodput (inside the 4.9 % MDE) is still WITHIN, so the gate passes
+ok   BASE gate UNREADABLE (never a silent pass) when a BASE cell has no live rows; the ladder is untouched
+ok   an abort token still makes the ladder UNSCOREABLE in plan 41
+ok   matched speed: client / server CPU/GB for WIRE and MAIN within +-3 % of the pooled median at every cell, with n per arm; BASE beside them at its cells
+ok   matched speed excludes the slow WIRE rows and reads the excess from the rest: +2.0 % (10.2 vs 10.0 per 0.4 GB, i.e. 25.5 vs 25.0 per GB), n = 4/6
+ok   contention: every c1s row (all three arms, 18 rows) prints procs_running and io full avg10 before/after
+ok   plan 38's scorer reproduces the committed §38 score.txt byte for byte (nothing in the ladder moved)
+ok   plan 41's scorer on the committed §38 ledger reproduces the whole ladder part of score.txt (every CLAUSE, VERDICT, REGRESSES, SHARE line) byte for byte
+ok   ... with BASE absent the gate reads UNREADABLE, not PASS
+ok   ... and the verdict line is the registered one
+SMOKE38 c8-100@256 MAIN: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE38 c8-100@256 WIRE: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=0.3000 w_calls=9 w_cold=0.01 
+SMOKE38 c1s-400@def BASE: status=LIVE mbps=100.0 share=[1.0] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE-PASS
+ok   smoke 41 passes on LIVE MAIN, WIRE (w_calls > 0) and BASE rows
+SMOKE38 c8-100@256 MAIN: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE38 c8-100@256 WIRE: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=0.3000 w_calls=9 w_cold=0.01 
+SMOKE-FAIL BASE: no row
+ok   smoke 41 fails without the BASE row
+SMOKE38 c8-100@256 MAIN: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE38 c8-100@256 WIRE: status=LIVE mbps=100.0 share=[0.8, 0.2] locked=False w_mv=0.3000 w_calls=9 w_cold=0.01 
+SMOKE38 c1s-400@def BASE: status=WITNESS-FAIL mbps=100.0 share=[1.0] locked=False w_mv=None w_calls=None w_cold=None WITNESS-FAIL
+SMOKE-FAIL BASE: ['WITNESS-FAIL']
+ok   smoke 41 fails on a void BASE row
+CHECK41 done=True rows=108/108
+CHECK38 done=True rows=108/96
+ok   check41 accepts 108 rows + LD-BATTERY-DONE; check (plan 38) still demands 96
+ok   plan 41b: 48 invocations = 2 cells x (BASE 12 + MAIN 6 + WIRE 6); smoke = one row per binary at c1s (BASE, MAIN)
+ok   plan 41b: only c1s-400 and c1d-400 default
+ok   plan 41b c1s-400: BASE = seeds 42 and 7 x reps 1-6 (12 rows); MAIN and WIRE = seeds 42 and 7 x reps 1-3 (6 rows each)
+ok   plan 41b c1d-400: BASE = seeds 42 and 7 x reps 1-6 (12 rows); MAIN and WIRE = seeds 42 and 7 x reps 1-3 (6 rows each)
+ok   plan 41b: the order is pinned: per group and cell the pattern BASE,MAIN,BASE,WIRE rotated by group (g mod 4), the cells c1s then c1d
+ok   plan 41b: arm BASE meets every block position (0-3) at both cells
+ok   plan 41b: arm MAIN meets every block position (0-3) at both cells
+ok   plan 41b: arm WIRE meets every block position (0-3) at both cells
+ok   plan 41b: the groups run in plan 38's block order and BASE's second row of a group is (seed, rep + 3)
+ok   `plan41b` prints the 48 `cell store arm seed rep` lines
+ok   battery: plan 41b accepted, 48-row table (smoke 2), the BASE binary preflighted; run_all: no suites for 41b, score41b, place41b_score gated by crlf_guard
+ok   A/A: MAIN drawn from BASE's distribution passes (p > 0.05) and reports the gate
+ok   the statistic is deterministic (RNG seed 4141): the same ledger gives the same T and p
+ok   the constants are the registered ones: 10 000 relabellings, RNG seed 4141, pass iff p > 0.05
+ok   a +6 % client CPU/GB on MAIN (c1s and c1d) is caught: FAIL with p < 0.05 and the max at a client-CPU clause
+ok   one-sided: MAIN better on goodput (+15 %) and lag (-40 %) is not a failure
+ok   worse-signed goodput: MAIN 10 % LOWER goodput FAILs
+ok   a lag clause 60 % worse is caught only on the scaled scale (z-score), FAIL, with the lag clause as the max
+ok   WIRE is reported only: a +10 % WIRE client CPU does not change the MAIN gate, and WIRE's own p is printed
+ok   the resolution table is computed from BASE rows alone: changing MAIN and WIRE leaves it identical
+ok   ... 400 splits per clause for 12 BASE rows (3 + 3 vs 6, 6 per seed): C(6,3)^2
+ok   ... and it is printed before MAIN is read
+ok   ... 13 clauses: c1s (goodput, 2 CPU, 2 lag, 1 rtp floor) and c1d (the same, 2 rtp floors)
+ok   a relabelling picks 3 rows per seed, as the true MAIN (3 + 3), from the seed's own pool of 9
+ok   ... and the pool is 12 BASE + 6 MAIN
+ok   a void MAIN row is left out and the relabelling matches the remaining seed balance (2 + 3)
+ok   why scaling is there: the RAW max over clauses is a lag clause in most relabellings
+ok   ... and after scaling no single clause carries more than 25 % of the maxima, and goodput / CPU clauses carry some
+ok   reported beside the gate: §21 readings of MAIN against all BASE rows, z_c(true) per clause, the run-order values
+ok   dry run on §41's committed ledger runs (BASE 6, MAIN 6 per cell), relabels 3 + 3 and prints the gate
+ok   score41b: status table, ROWS 48/48, the guard and a VERDICT line
+SMOKE38 c1s-400@def BASE: status=LIVE mbps=100.0 share=[1.0] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE38 c1s-400@def MAIN: status=LIVE mbps=100.0 share=[1.0] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE-PASS
+SMOKE38 c1s-400@def MAIN: status=LIVE mbps=100.0 share=[1.0] locked=False w_mv=None w_calls=None w_cold=None 
+SMOKE-FAIL BASE: no row
+ok   smoke 41b passes on LIVE BASE and MAIN rows at c1s and fails without the BASE row
+CHECK41b done=True rows=48/48
+ok   check41b accepts 48 rows + LD-BATTERY-DONE
+ok   the twelve deletable gates are the registered list
+ok   a fixture whose [GATES] line still carries the gates is LIVE
+ok   a [GATES] line WITHOUT the twelve deleted gates is LIVE for a MAIN row at c1s-400 (absent = off)
+ok   a [GATES] line WITHOUT the twelve deleted gates is LIVE for a WIRE row at c1d-400 (absent = off)
+ok   a [GATES] line WITHOUT the twelve deleted gates is LIVE for a BASE row at c1d-400 (absent = off)
+ok   ... the row records which of the twelve were absent
+ok   ... and the pool-anchor gauge reads None (absent), not 0
+ok   a deleted gate that is still PRESENT must still read off: RWM_POOL_ANCHOR=1 is void
+ok   ... and RWM_POOL_ANCHOR=0 present stays LIVE
+ok   RWM_PLACE_WIRE absent from [GATES] on a MAIN row means 'promoted': LIVE (the gate no longer exists); a present token must still read 0
+ok   RWM_PLACE_WIRE absent is still void on a WIRE row
+ok   RWM_STORE absent is still void at a default cell (strict `unset`) and at a static cell
+ok   a [GATES] line that is entirely absent is still void (no-gates-cli / no-gates-srv)
+ok   tail line: the lowest MAIN row at c1s (60 Mbit/s) against the pooled cell median, with the row id and the count below 0.5 x median
+ok   ... every arm and cell is listed (6 lines), and arms without a slow row count 0
+ok   ... the report prints it (reported only: the gate is unchanged by a slow row)
+ALL OK
+ok   s06_taper_red: an S2 row with taper > 0 whose preconditions hold reads S06-FAIL
+ok   s06_taper_red: an S06-FAIL row is never replaced
+ok   s06_taper_green: a clean S2 row (taper = plost = 0, pslot > 0, rr > 0) is LIVE
+ok   s2_pslot_red: an S2 row without pslot= is VOID-WITNESS
+ok   s2_pslot_red: and the battery re-runs it once
+ok   s2_pslot_green: a clean S2 row carries pslot > 0 and the [SPAN] median rr > 0
+ok   s1_gauge_red: an S1 row without scw / plx / rlaw is VOID-WITNESS
+ok   s1_gauge_green: S1 carries the four gauge prints with taper > 0, plost = taper, rr > 0 and no pslot; B0 carries none
+ok   b0_gauge_red: a B0 row carrying gauge prints is VOID-WITNESS (seat identity)
+ok   seat_sha_red: a row whose bin_sha is not its seat's reads VOID-SEAT (never replaced)
+ok   seat_sha_red: a missing row sha is uncheckable, a problem, never a silent pass
+ok   seat_sha_green: the seat's own sha is LIVE
+ok   short_red: a completed 600 MB row with under 30 s of ticks is VOID-SHORT
+ok   short_green: a full-length row is LIVE
+ok   dnf_green: a DNF is LIVE with dnf true (its witnesses never void it)
+ok   row_cli_red: a row whose logs are missing prints a row (status NO_DATA / void), never a crash
+ok   row_cli_green: the row CLI prints one P67ROW with plan67, cell, arm, store, seed, rep, rc, status, problems, dnf and the readings
+ok   as_red: S2 goodput 15 % low at c2 and c8 -> AS FAIL
+ok   as_green: clean rows -> AS PASS (rank-minp, Monte Carlo at the guard's seed 4141)
+ok   as_green: the realised d80 line is printed from the S1 half-splits
+ok   a1_red: S1 goodput 15 % low against B0 at c2 and c8 -> A1 FAIL
+ok   a1_green: clean rows -> A1 PASS with the EXACT null named
+ok   a1_exact_green: the exact joint null agrees with the guard's seeded Monte Carlo (both far below 0.05 on a 15 % shift; exact p >= 1 / 7056)
+ok   a_under_min_red: fewer than MIN_LIVE_A live S2 rows in a cell -> AS UNSCOREABLE (never a PASS); A1 (S1 against B0) is still scored
+ok   a_under_min_red: fewer than MIN_LIVE_B0 live B0 rows -> A1 UNSCOREABLE, AS still scored
+ok   a_under_min_green: the full design is scored
+ok   replace_cap_green: MAX_REPLACED_A replaced slots are scored
+ok   replace_cap_red: more replaced slots than the cap -> NO VERDICT
+ok   s06_stage_red: one S06-FAIL row is counted, kept in the ledger and named
+ok   s06_stage_green: clean rows read S06-FAIL-ROWS 0
+ok   s06_dnf_red: an S2 DNF in a cell where every S1 row completes is S06-FAIL
+ok   s06_dnf_green: an S2 DNF where an S1 row is also a DNF is not S06-FAIL (it keeps its worst rank)
+ok   belowfloor_red: S2 below-floor far above 0.25 x S1 and above fill_coded + 2 x H-B -> HOLD flag at c2 and c8, rows stay LIVE, no FAIL
+ok   belowfloor_red: the ratio to fill_coded is printed per row
+ok   belowfloor_green: clean S2 rows read clear
+ok   succ_red: a [SUCC] line without rep_/orig_ p50 -> DUMP-TWINS-NEEDED
+ok   succ_green: both close times on every row -> no DUMP-TWINS-NEEDED
+ok   rate_table_green: the repair-rate split table prints per arm and cell the winner / bound shares, rsat, rr, consumed r, pfec, t_tail DERIVED and the r_sat bind fraction
+ok   rate_table_red: a binary lacking pfec= reads NOT-AVAILABLE for P_fec (the row stays LIVE)
+ok   owner_flag_green: the cpu owner flag line is printed per cell with its d80 rule
+ok   block1_green: every arm's first row LIVE with its preconditions -> rc 0
+ok   block1_red: S2's first row VOID-WITNESS -> rc 1 (the stage stops FAILED-a)
+ok   a1r_red: S1 rows without the gauge prints -> A1-R FAIL
+ok   a1r_green: S1 carries the prints, B0 none, every S1 row completes -> A1-R PASS
+ok   a1r_red: an S1 DNF where every B0 row completes -> A1-R FAIL
+ok   r1_green: S2 completes, no S06-FAIL -> R1 PASS
+ok   r1_red: an S2 DNF where every S1 row completes -> R1 FAIL
+ok   r1_red: an S06-FAIL S2 row -> R1 FAIL
+ok   r1_blind_red: S1 reads taper = 0 on more than 6 of 12 rows -> R1-BLIND (reported, not a FAIL)
+ok   r1_blind_green: S1 taper > 0 -> not blind
+ok   rho_red: window_reliable false on one end -> VOID-RHO
+ok   rho_red: VOID-RHO is replaced once
+ok   rho_green: window_reliable true on both ends -> LIVE (Realtime echo cleared the window-line rule)
+ok   r2_hold_red: P2T's U and oldest_unchanged_max well above P1T's -> R2-HOLD FIRED (both tests, exact, 924 relabellings)
+ok   r2_hold_green: equal-rank twins -> R2-HOLD CLEAR (not fired at this resolution)
+ok   r2_final_red: a twin log without final=1 reads the last periodic line, labelled ACCT-LAST
+ok   r2_final_green: with final=1 the reading is the final line
+ok   r2_under_min_red: a twin row with neither [ACCT] nor [ACCT-RX] is VOID-WITNESS
+ok   r2_under_min_red: fewer than MIN_TWIN live twin rows -> R2-HOLD UNSCOREABLE and guard 2 NOT ELIGIBLE
+ok   r2_under_min_green: six live twin rows per seat -> scored
+ok   r2_crash_red: the crashed twin rows are VOID-RC (not replaceable)
+ok   r2_crash_red: P2T live + crashes reach the minimum -> R2-HOLD UNSCOREABLE (CANDIDATE-CRASH P2T n=2 in twins: a finding to investigate, not cleared by a plain re-run); crash counts printed
+ok   r2_crash_green: P1T (reference) crashes -> a plain UNSCOREABLE with the counts, no CANDIDATE-CRASH
+ok   r2_pace_red: a pacer row without the pacer echo is VOID-WITNESS
+ok   r2_pace_green: P2 (pslot > 0, rr > 0, echo, gate 35, per-object pace line) is LIVE
+ok   mw_exact_red: a complete separation at 6 v 6 has p = 1/924 over all 924 relabellings
+ok   mw_exact_green: identical samples read p > 0.5 (midranks for ties)
+ok   mw_exact_green: all-tied samples read p = 1
+ok   pool_red: a [GATES] pool echo that differs from the arm's pool is VOID-WITNESS
+ok   pool_green: the echo reads the arm's pool on both ends -> LIVE
+ok   pool_green: the pool block reports per (seat, pool) n = 3 in-order, hole-close, the completion tail, duplicates
+ok   dump_green: the dump twins report their [SUCCDUMP] record count per row
+ok   smoke_67a_green: the rehearsal rows pass
+ok   smoke_67r_green: the rehearsal rows pass
+ok   smoke_67p_green: the rehearsal rows pass
+ok   smoke_67a_red: an S2 smoke row without pslot fails the smoke
+ok   smoke_67a_red: the [SUCC] check prints DUMP-TWINS-NEEDED (not a FAIL: the dump twins run)
+ok   smoke_67r_red: window_reliable false on an end fails the R1 smoke
+ok   smoke_67p_red: a twin row with no [ACCT] in the kept log fails the R2 smoke
+ok   t_green: a clean stage T reads T PASS (16 commands, 12 scored)
+ok   t_refusal_red: an S1 refusal command that does not refuse (the line is present and wrong) -> T FAIL
+ok   t_refusal_missing: an S1 refusal line ABSENT (no reading, not a failure) -> T UNSCOREABLE
+ok   t_complete_red: an S1 transfer without data where B0's completes -> T FAIL
+ok   t_cfg_red: an S1 TUNCFG field reading true -> T FAIL
+ok   t_void: a B0 run reading cfg=false (the file never reached the tunnel) -> T VOID
+ok   t_seat: B0's run stderr carrying the guard text -> T ABORT-SEAT
+ok   t_green: B0's four check commands are printed, not scored, and per-hint goodput is reported
+ok   smoke_t_green: one invocation per seat, resolved configuration present, 16 T67REF, T67DONE
+ok   smoke_t_red: TUNCFG fields `-` (a log-level fault) fail the smoke
+ok   smoke_t_red: a missing T67REF line fails the smoke
+ok   g1_gauge_red: an S1 (CAND) row without scw / plx / rlaw is WITNESS-FAIL (replaced once by place38_parse.REPLACEABLE)
+ok   g1_gauge_red: a B0 (BASE) row carrying the gauge prints fails its witness
+ok   g1_gauge_green: S1 carries them, B0 none, both rows LIVE
+ok   g2_pslot_red: an S2 (CAND) row without pslot= is WITNESS-FAIL
+ok   g2_taper_red: an S2 row with taper > 0 (pslot= printed; Bulk, rr = 0) is S06-FAIL, keeps its 41d label, is not replaceable
+ok   g2_taper_red: view41d scores it under its 41d label (LIVE here; a replaceable one reads as a crash, never replaced)
+ok   g_route_red: rr > 0 on a Bulk row is a witness failure (W-ROUTE), reported with the row
+ok   g2_green / g_route_green: S2 has pslot, taper 0, rr 0; S1 (BASE) has no pslot; both LIVE
+ok   gate_g2_red: one S06-FAIL row -> GATE-67G2 FAIL (counted in the gate, kept in the ledger, scored under its 41d label)
+ok   gate_g1_red: an unreplaced witness failure -> GATE-67G1 UNSCOREABLE (re-run), not FAIL
+ok   gate_g1_green: clean rows -> GATE-67G1 PASS after score41d's own output
+ok   gate_g2_green: clean rows -> GATE-67G2 PASS
+ok   gate_g_green: the first lines are score41d's output byte for byte
+ok   smoke_g_green: plan 41d's smoke rows with the seat witnesses -> SMOKE-PASS
+ok   smoke_g_red: an S1 smoke row without the gauge prints -> SMOKE-FAIL
+ok   fixtures_green: extra_lines is deterministic in (plan, cell, arm, seed, rep)
+ok   fixtures_green: every defect name is accepted
+ok   s06_precedence_red: 67a S2 row with taper > 0 that is also a cotenant void reads S06-FAIL (never VOID, never replaced)
+ok   s06_precedence_red: 67a that row is not replaced (cotenant)
+ok   s06_precedence_red: 67a scored under its other label: a replaceable / crash label reads as the worst rank (VOID-RC)
+ok   s06_precedence_red: 67a S2 row with taper > 0 that is also a crash rc=1 void reads S06-FAIL (never VOID, never replaced)
+ok   s06_precedence_red: 67a that row is not replaced (crash rc=1)
+ok   s06_precedence_red: 67a scored under its other label: a replaceable / crash label reads as the worst rank (VOID-RC)
+ok   s06_precedence_red: 67r S2 row with taper > 0 that is also a cotenant void reads S06-FAIL (never VOID, never replaced)
+ok   s06_precedence_red: 67r that row is not replaced (cotenant)
+ok   s06_precedence_red: 67r scored under its other label: a replaceable / crash label reads as the worst rank (VOID-RC)
+ok   s06_precedence_red: 67r S2 row with taper > 0 that is also a crash rc=1 void reads S06-FAIL (never VOID, never replaced)
+ok   s06_precedence_red: 67r that row is not replaced (crash rc=1)
+ok   s06_precedence_red: 67r scored under its other label: a replaceable / crash label reads as the worst rank (VOID-RC)
+ok   s06_precedence_green: a wrong binary is not an S2 row: VOID-SEAT stays above S06-FAIL
+ok   s06_precedence_green: ... also under a cotenant label
+ok   s06_precedence_green: without pslot the slot preconditions do not hold: a cotenant void stays a cotenant void
+ok   s06_precedence_red: stage A counts the cotenant-void S06 row (S06-FAIL-ROWS 1, no replacement)
+ok   s06_precedence_red: G2 an S2 row with taper > 0 that is also a cotenant void reads S06-FAIL
+ok   s06_precedence_red: G2 the same with a crash (rc 1)
+ok   slotfill_red: the crash rows are VOID-RC
+ok   slotfill_red: 9 live S1 rows (3 crashes) in a cell are under the minimum: AS and A1 UNSCOREABLE (the old count of 12 would have scored)
+ok   slotfill_green: LIVE DNF rows count: no UNSCOREABLE
+ok   slotfill_green: an S06-FAIL row whose underlying label is LIVE counts toward the minimum
+ok   slotfill_red: B0's minimum (MIN_LIVE_B0 = 4) is counted the same way: 3 crashes of 6 -> A1 UNSCOREABLE, AS scored
+ok   replaceable_red: VOID-RC is not in plan67.REPLACEABLE
+ok   replaceable_red: a VOID-RC row is not re-run
+ok   replaceable_green: a reference arm's (B0) NO_DATA row keeps its one retry
+ok   nodata_report: 67a prints the NO_DATA rows (count and slots) of the ledger
+ok   nodata_report: 67r prints the NO_DATA rows (count and slots) of the ledger
+ok   nodata_report: 67p prints the NO_DATA rows (count and slots) of the ledger
+ok   nodata_report: none -> `NO_DATA ROWS: 0`
+ok   r1_b0_gauge_red: R1's B0 row carrying the gauge prints stays LIVE (A1-R reads it), not VOID-WITNESS
+ok   r1_b0_gauge_red: it is not replaced
+ok   r1_b0_gauge_red: A1-R FAIL naming the row
+ok   r1_b0_gauge_green: stage A still voids a B0 row with prints (its precondition)
+ok   r1_readouts_red: S1 prints goodput, cpu_cli/GB, cpu_srv/GB, lag_E_cli, lag_E_srv, in-order mean and p95 under the 30 s tick floor
+ok   r1_readouts_red: S2 prints goodput, cpu_cli/GB, cpu_srv/GB, lag_E_cli, lag_E_srv, in-order mean and p95 under the 30 s tick floor
+ok   r1_readouts_red: B0 prints goodput, cpu_cli/GB, cpu_srv/GB, lag_E_cli, lag_E_srv, in-order mean and p95 under the 30 s tick floor
+ok   r1_incomplete_red: a registered slot without a row -> A1-R and R1 UNSCOREABLE (INCOMPLETE), never PASS
+ok   r1_incomplete_green: every slot has a row -> scored
+ok   r1_incomplete_green: under LD_DROP_S2 the registered slots are the S1 / B0 ones only (18)
+ok   truncated_red: stage A: AS TRUNCATED and A1 TRUNCATED, never PASS
+ok   truncated_red: stage R1: A1-R TRUNCATED and R1 TRUNCATED
+ok   truncated_red: stage R2: R2-HOLD TRUNCATED, never CLEAR
+ok   truncated_red: 67o (reported only) prints TRUNCATED
+ok   truncated_red: 67d (reported only) prints TRUNCATED
+ok   truncated_red: stage T: T TRUNCATED in place of T PASS
+ok   truncated_green: stage T cut before T67DONE reads T TRUNCATED (no reading), never T FAIL
+ok   truncated_red: stage G g1: GATE-67G1 TRUNCATED, never PASS (score41d's own GATE-41d verdict lines read TRUNCATED too)
+ok   truncated_red: stage G g2: GATE-67G2 TRUNCATED, never PASS (score41d's own GATE-41d verdict lines read TRUNCATED too)
+ok   truncated_green: a FAIL on a truncated ledger stays FAIL (a finding is not hidden)
+ok   r2_blind_red: P1 with taper = 0 and P2 with pslot = 0 on every row -> R2-BLIND P1 and R2-BLIND P2, R2-HOLD UNSCOREABLE (R2 VOID)
+ok   r2_blind_red: one blind seat is enough
+ok   r2_blind_green: clean rows: no R2-BLIND, R2-HOLD CLEAR
+ok   r2_blind_green: exactly half of a seat's rows failing is not blind (more than half is)
+ok   r2_missing_red: a counted twin row without oldest_unchanged_max -> R2-HOLD UNSCOREABLE, no CLEAR / FIRED
+ok   r2_missing_red: a counted twin row without O_serv -> R2-HOLD UNSCOREABLE, no CLEAR / FIRED
+ok   r2_missing_red: the row parser leaves U unread (None) when O_serv is absent, never 0
+ok   r2_missing_green: complete rows still score
+ok   rho_line_red: R1 row with no `perf configuration` line on the cli end -> VOID-RHO (None is not true)
+ok   rho_line_red: R1 row with no `perf configuration` line on the srv end -> VOID-RHO (None is not true)
+ok   t_bringup_red: a bring-up failure (B0 realtime) is ABORT-BRINGUP-T seat=B0 hint=realtime, no T PASS / FAIL / VOID line
+ok   t_bringup_red: the same for S1 (S1 realtime)
+ok   t_precedence_red: an S1 refusal failure together with a B0 key-false reads T FAIL, not T VOID (finding before void)
+ok   t_precedence_red: an S1 refusal failure (independent of bring-up) outranks ABORT-BRINGUP-T: T FAIL
+ok   t_precedence_green: ABORT-SEAT stays first
+ok   t_precedence_green: a lone clause-2 failure is T VOID
+ok   t_precedence_red: a missing T67DONE (T UNSCOREABLE, INCOMPLETE) outranks clause 2 (T VOID)
+ok   t_precedence_green: every failing clause line is printed regardless
+ok   t_parser_agree: s67_score.tun_parse and verify4_parse tun_arms agree (clean)
+ok   t_parser_agree: s67_score.tun_parse and verify4_parse tun_arms agree (s1-tun-nodata)
+ok   t_parser_agree: s67_score.tun_parse and verify4_parse tun_arms agree (t-bringup-fail)
+ok   g_block1_pairs: a block where only the c8 BASE first row is not LIVE (a crash) fails block 1 (every one of the 8 (cell, arm) pairs is read, not only the first CAND and the first BASE)
+ok   g_block1_pairs: a failing first row at another cell (c8 CAND) stops the stage too
+ok   g_block1_pairs: a pair with no row at all fails block 1
+ok   g_block1_size: 8 rows, the smallest prefix of plan 41c's order that holds every (cell, arm) once
+ok   g_block1_green: g1 clean first block -> rc 0
+ok   g_block1_red: g1 a WITNESS-FAIL first row -> rc 1 (BLOCK1-FAIL)
+ok   g_block1_red: g1 a crash first row -> rc 1
+ok   g_block1_green: g2 clean first block -> rc 0
+ok   g_block1_red: g2 a WITNESS-FAIL first row -> rc 1 (BLOCK1-FAIL)
+ok   g_block1_red: g2 a crash first row -> rc 1
+ok   g_block1_red: g2 an S06-FAIL first row -> rc 1
+ok   g_block1_red: g1 no rows -> rc 1 (no row)
+ok   candidate_crash_red: 3 S2 crashes in c2-100 (9 live + 3 crashes >= the minimum) -> AS UNSCOREABLE (CANDIDATE-CRASH S2 n=3 in c2-100: a finding to investigate, not cleared by a plain re-run)
+ok   candidate_crash_red: the per-arm live / crash counts are printed (MINIMUM-COUNTS)
+ok   candidate_crash_green: S2 crashes do not touch A1 (its test reads S1 and B0 only): A1 is scored, no CANDIDATE-CRASH S1
+ok   candidate_crash_red: 3 S1 crashes -> A1 UNSCOREABLE (CANDIDATE-CRASH S1 n=3 in c2-100: ...) (S1 is A1's candidate)
+ok   candidate_crash_green: AS reads S1 as its reference: a plain UNSCOREABLE with the crash count beside the live count
+ok   candidate_crash_green: a shortfall of MISSING rows (no crash rows) is a plain UNSCOREABLE, not CANDIDATE-CRASH
+ok   candidate_crash_green: B0 (the baseline) crashes -> a plain UNSCOREABLE with the counts
+ok   candidate_crash: the rule's sentence is in the module docstring and in the code comment
+ok   candidate_crash_r1: R1 / A1-R have no live minimum: an S2 crash row is a row (never INCOMPLETE) and reads R1 FAIL, never PASS
+ok   candidate_crash: live() keeps DNF rows (a LIVE DNF counts toward the minimum); slotfill is called by score_a alone
+ok   trunc_A: the passing fixture reads a PASS / CLEAR verdict untruncated (the control)
+ok   trunc_A: LD-BATTERY-TRUNCATED -> no line carries a PASS / CLEAR / ELIGIBLE verdict and a TRUNCATED line exists
+ok   trunc_R1: the passing fixture reads a PASS / CLEAR verdict untruncated (the control)
+ok   trunc_R1: LD-BATTERY-TRUNCATED -> no line carries a PASS / CLEAR / ELIGIBLE verdict and a TRUNCATED line exists
+ok   trunc_R2: the passing fixture reads a PASS / CLEAR verdict untruncated (the control)
+ok   trunc_R2: LD-BATTERY-TRUNCATED -> no line carries a PASS / CLEAR / ELIGIBLE verdict and a TRUNCATED line exists
+ok   trunc_pool: the passing fixture reads a PASS / CLEAR verdict untruncated (the control)
+ok   trunc_pool: LD-BATTERY-TRUNCATED -> no line carries a PASS / CLEAR / ELIGIBLE verdict and a TRUNCATED line exists
+ok   trunc_dump: the passing fixture reads a PASS / CLEAR verdict untruncated (the control)
+ok   trunc_dump: LD-BATTERY-TRUNCATED -> no line carries a PASS / CLEAR / ELIGIBLE verdict and a TRUNCATED line exists
+ok   trunc_R1-BLIND: a blind R1 (the control reads R1-BLIND) cut at LD_HARD reads R1 TRUNCATED, never R1-BLIND
+ok   trunc_T: no PASS verdict line, a TRUNCATED line
+ok   trunc_G g1: no PASS verdict line (GATE-41d lines included), a TRUNCATED line
+ok   trunc_G g1: the returned result carries the cut (truncated True, gate not PASS)
+ok   trunc_G g2: no PASS verdict line (GATE-41d lines included), a TRUNCATED line
+ok   trunc_G g2: the returned result carries the cut (truncated True, gate not PASS)
+ok   trunc_token: `R2-HOLD CLEAR (not fired)` is a passing verdict
+ok   trunc_token: `R2-HOLD CLEAR; guard 2 ELIGIBLE` is a passing verdict
+ok   trunc_token: `guard 2 ELIGIBLE` is a passing verdict
+ok   trunc_token: `R2-HOLD UNSCOREABLE; guard 2 NOT ELIGIBLE (x)` is not a passing verdict
+ok   trunc_token: `AS FAIL (p=0.01; PASS iff p > 0.05)` is not a passing verdict
+ok   trunc_token: `T PASS` is a passing verdict
+ok   trunc_token: `GATE-67G1 PASS` is a passing verdict
+ok   trunc_token: `R1-BLIND` is not a passing verdict
+ok   ledger_drop_red: the dropped-S2 R1 ledger holds no S2 row
+ok   ledger_drop_red: scored with LD_DROP_S2 unset but the ledger's drop_s2=1 line: A1-R PASS, not INCOMPLETE (the same answer as with the env set)
+ok   ledger_drop_green: a ledger without the line and without the env keeps the registered 30 slots: INCOMPLETE (the fallback is the environment)
+ok   ledger_drop_green: drop_s2=0 on a full ledger scores all 30
+ok   ledger_drop_green: the ledger's line wins over the environment (drop_s2=0 against env 1: the 30 slots are expected)
+ok   ledger_drop_green: stage A reads the ledger's drop state (its minimum counts leave S2 out); A1 scores S1 against B0 either way (S2 is not in A1's test)
+ok   g2_s06_red: taper > 0 on a Bulk S2 row (pslot printed, rr = 0) -> S06-FAIL (reachable in G2)
+ok   g2_s06_green: taper > 0 without the pslot= seat witness -> WITNESS-FAIL (replaceable), not S06-FAIL
+ok   g2_taper_replaced_red: a first row with taper > 0 whose replacement is clean still fails GATE-67G2 (G2-TAPER-NONZERO read over every row run)
+ok   g2_taper_nonzero_green: clean G2 rows print no G2-TAPER-NONZERO line
+ok   r1_readout_keys: a row carries numeric mbps, cpu_cli, cpu_srv, cli_lag_E, srv_lag_E, inorder_mean
+ok   r1_readout_values: S1 READOUT carries numbers for goodput, cpu_cli/GB, cpu_srv/GB, lag_E_cli, lag_E_srv, in-order mean (none `-`)
+ok   r1_readout_values: S1 the printed goodput / lag medians are the rows' own
+ok   r1_readout_values: S2 READOUT carries numbers for goodput, cpu_cli/GB, cpu_srv/GB, lag_E_cli, lag_E_srv, in-order mean (none `-`)
+ok   r1_readout_values: S2 the printed goodput / lag medians are the rows' own
+ok   r1_readout_values: B0 READOUT carries numbers for goodput, cpu_cli/GB, cpu_srv/GB, lag_E_cli, lag_E_srv, in-order mean (none `-`)
+ok   r1_readout_values: B0 the printed goodput / lag medians are the rows' own
+ok   t_bringup_label: a TUN-BRINGUP-FAIL names its invocation by its label (B0-realtime), wherever it sits in the ledger
+ok   t_bringup_cur: a label-less TUN-BRINGUP-FAIL goes to the invocation the battery last started (T67SEAT)
+ok   t_bringup_unattributed: a bring-up failure outside any invocation (no label, no T67SEAT yet) is ABORT-BRINGUP-T naming `unattributed`, never dropped
+ok   t_clause2_void: B0's key reads false while every transfer completes and TUNPIPE / TUNCFG are clean: clauses 3 and 4 hold, the verdict is T VOID (not FAIL)
+ok   partial_crash_red: AS, S2 cell with 2 crashes and live + crashes 6 < 10 -> CANDIDATE-CRASH S2 n=2 in c2-100 with the live + crashes parenthesis
+ok   partial_crash_red: A1, S1 cell likewise
+ok   partial_crash_green: AS reads S1 as the reference: a plain UNSCOREABLE (no CANDIDATE-CRASH) for the same ledger
+ok   partial_crash_green: a shortfall with no crash row stays the plain wording
+ok   partial_crash_green: the full cause (live + crashes reach the minimum) keeps its wording, no parenthesis
+ok   partial_crash_red: R2, P2T with 1 crash and live + crashes 4 < 5 -> CANDIDATE-CRASH P2T n=1 in twins
+ok   crash_noshort_red: 2 S2 crashes, 10 live -> the reported line for S2 c2-100 n=2, AS scored (not UNSCOREABLE)
+ok   crash_noshort_red: 1 S1 crash -> S1 c8-100 n=1, A1 scored
+ok   crash_noshort_green: no crash -> no such line
+ok   crash_noshort_red: R2, 1 P2T crash, 5 live -> `P2T twins n=1` reported, the verdict is not UNSCOREABLE
+ok   crash_noshort_green: R2 without crash -> no such line
+ok   nonpass_red: FAIL / S06-FAIL / UNSCOREABLE / NO VERDICT / FIRED / VOID / BLIND lines are listed; PASS, CLEAR, TRUNCATED, zero-count and indented lines are not
+ok   g_dnf_rule_red: a cell with no live S1 (BASE) rows -> `S06-DNF-RULE NOT EVALUATED c1s-400 (no live S1 rows)`, in the gate's list (UNSCOREABLE: the rule could not be read, nothing was found)
+ok   g_dnf_rule_red: a BASE row DNF -> `S06-DNF-RULE not applicable c2-100 (an S1 row DNF)` (registered rule, no failure of its own)
+ok   g_dnf_rule_green: clean rows print neither line and GATE-67G2 PASS
+ok   g_dnf_rule_green: g1 has no such rule (the DNF rule is g2-only): no S06-DNF-RULE line
+ok   g2_no_s2_red: no S2 rows in a cell -> `G2 UNSCOREABLE (no S2 rows in c2-100)` and GATE-67G2 UNSCOREABLE (not PASS)
+ok   g2_no_s2_red: no S2 rows at all -> a line per cell and GATE-67G2 UNSCOREABLE
+ok   g2_dropped_red: a g2 ledger whose LD-PLAN67 line says drop_s2=1 -> `GATE-67G2 UNSCOREABLE (G2 ran with S2 dropped)`
+ok   g2_dropped_green: a finding together with the drop reads FAIL and still names the drop (a named outcome is never lost)
+ok   g2_dropped_green: drop_s2=0 -> PASS, and the state line is printed
+ok   g1_state_green: a ledger without the line prints drop_s2=unknown
+ok   t_state_red: score_t prints `LD-PLAN67 STATE drop_s2=1`
+ok   t_state_red: score_t prints `LD-PLAN67 STATE drop_s2=0`
+ok   t_state_red: score_t prints `LD-PLAN67 STATE drop_s2=unknown`
+ok   g_class_red: an unreplaced witness failure is UNSCOREABLE (re-run), never FAIL
+ok   g_class_red: an abort token is UNSCOREABLE (abort ABORT-SHA), never FAIL
+ok   g_class_red: score41d's NO VERDICT (a missing slot) reads GATE-67G1 NO VERDICT, never FAIL
+ok   g_class_green: GATE-41d FAIL (S2 goodput low on every CAND row, p <= 0.05) is FAIL
+ok   g_class_green: an S06-FAIL row is still FAIL
+ok   g_class_green: G2-TAPER-NONZERO (not S06-FAIL) is still FAIL
+ok   g_class_green: a finding plus an abort reads FAIL and still names the abort (finding before void)
+ok   g_class_green: the non-FAIL classes are listed as non-pass lines
+ok   t_abort_red: ABORT-SHA (with a wrong refusal line in the ledger too) reads T UNSCOREABLE (abort ABORT-SHA), not T FAIL
+ok   t_abort_red: ABORT-SEAT (with a wrong refusal line in the ledger too) reads T UNSCOREABLE (abort ABORT-SEAT), not T FAIL
+ok   t_abort_red: BUSY (with a wrong refusal line in the ledger too) reads T UNSCOREABLE (abort BUSY), not T FAIL
+ok   t_abort_red: ABORT-SENTINEL-UNWRITABLE (with a wrong refusal line in the ledger too) reads T UNSCOREABLE (abort ABORT-SENTINEL), not T FAIL
+ok   t_abort_red: ABORT-LIB (with a wrong refusal line in the ledger too) reads T UNSCOREABLE (abort ABORT-LIB), not T FAIL
+ok   t_incomplete_red: no T67DONE reads T UNSCOREABLE (INCOMPLETE), even with a wrong refusal line
+ok   t_incomplete_red: no T67DONE with the LD_HARD sentinel reads T TRUNCATED
+ok   t_fail_green: a refusal line present and wrong is T FAIL
+ok   t_fail_green: a clean ledger is T PASS
+ok   t_fail_green: a refusal line absent is no reading: T UNSCOREABLE naming the missing line, never T FAIL
+ok   t_fail_green: T UNSCOREABLE and T TRUNCATED are listed / not listed as non-pass lines as before
+ok   r1_void_setup: the S1 void row is an unreplaced VOID-RHO
+ok   r1_void_red: one unreplaced S1 VOID-RHO row does not switch off the S2 completion check: an S2 DNF still reads R1 FAIL, naming the row
+ok   r1_void_red: with only the S1 void (11 of the registered 12 rows read) R1 and A1-R read UNSCOREABLE (re-run), never PASS
+ok   r1_void_red: an unreplaced S2 VOID-RHO row is not a non-completion: R1 does not FAIL on it
+ok   r1_void_green: an S1 crash row (VOID-RC) is a row that did not complete and stays in the sets (12 rows read, no UNSCOREABLE)
+ok   r1_void_green: an S2 crash still reads R1 FAIL
+ok   r1_void_green: no void: R1 PASS and A1-R PASS as before
+ok   a1r_b0_void_red: two unreplaced B0 voids leave 4 of the registered 6 reference rows: A1-R reads UNSCOREABLE (re-run), never PASS on a thinner reference; R1 (S2 against S1) is unaffected
+ok   r1_blind_setup: the fixture has exactly half the S1 rows blind
+ok   r1_blind_live_only: half blind of 12 is not R1-BLIND
+ok   r1_blind_live_only: two clean S1 rows voided (the replacement cap): 6 blind of 10 LIVE rows; the denominator is the LIVE count and the verdict is UNSCOREABLE (10 of 12 rows read)
+ok   s2_taper_red: 67a S2: taper > 0 on the row prints `S2-TAPER-NONZERO A c2-100 S2 s42 rep1` and guard 2 NOT ELIGIBLE
+ok   s2_taper_green: 67a: clean S2-family rows print no S2-TAPER-NONZERO and no eligibility line
+ok   s2_taper_red: 67r S2: taper > 0 on the row prints `S2-TAPER-NONZERO R1 c2-100 S2 s42 rep1` and guard 2 NOT ELIGIBLE
+ok   s2_taper_green: 67r: clean S2-family rows print no S2-TAPER-NONZERO and no eligibility line
+ok   s2_taper_red: 67p P2: taper > 0 on the row prints `S2-TAPER-NONZERO R2 c2-100 P2 s42 rep1` and guard 2 NOT ELIGIBLE
+ok   s2_taper_green: 67p: clean S2-family rows print no S2-TAPER-NONZERO and no eligibility line
+ok   s2_taper_red: 67p P2T: taper > 0 on the row prints `S2-TAPER-NONZERO R2 c2-100 P2T s42 rep1` and guard 2 NOT ELIGIBLE
+ok   s2_taper_green: 67p: clean S2-family rows print no S2-TAPER-NONZERO and no eligibility line
+ok   s2_taper_red: 67o S2P170: taper > 0 on the row prints `S2-TAPER-NONZERO pool c8-100 S2P170 s42 rep1` and guard 2 NOT ELIGIBLE
+ok   s2_taper_green: 67o: clean S2-family rows print no S2-TAPER-NONZERO and no eligibility line
+ok   s2_taper_red: 67d S2D: taper > 0 on the row prints `S2-TAPER-NONZERO dump c2-100 S2D s42 rep1` and guard 2 NOT ELIGIBLE
+ok   s2_taper_green: 67d: clean S2-family rows print no S2-TAPER-NONZERO and no eligibility line
+ok   s2_taper_red: a voided original with taper > 0 counts although its replacement is clean
+ok   s2_taper_green: taper > 0 on an S1 row (the copy branch) is not an S2-family hit
+ok   s2_taper_green: a wrong-binary row is not an S2 row (as g_s2_taper)
+ok   s2_taper_nonpass: the eligibility line is listed as a non-pass line
+ok   nodata_cand_red: replaceable() is false for NO_DATA on S2, P2, P2T, S1 (A1 / A1-R / guard 1's candidate) and their pool / dump arms
+ok   nodata_cand_green: NO_DATA stays replaceable on the pure references B0, P1, P1T; other voids stay replaceable on S2 and S1
+ok   nodata_cand_red: a S2 NO_DATA row is not re-run (plan67.py replace rc 1)
+ok   nodata_cand_red: a S1 NO_DATA row is not re-run (plan67.py replace rc 1)
+ok   nodata_cand_red: a S1 NO_DATA row is not re-run (plan67.py replace rc 1)
+ok   nodata_cand_red: a P2 NO_DATA row is not re-run (plan67.py replace rc 1)
+ok   nodata_cand_red: a P2T NO_DATA row is not re-run (plan67.py replace rc 1)
+ok   nodata_cand_red: apply_repl keeps the candidate's NO_DATA row as the slot's row (a crash), the later row is ignored, nothing replaced
+ok   nodata_cand_green: S2 NO_DATA rows are crashes in the counts (c2-100 S2 live 9 crashes 3)
+ok   r2_mixed_red: one P2T ACCT-LAST row among final=1 rows: U is read on the final=1 rows only, the mix is stated, the verdict is scored
+ok   r2_mixed_red: two ACCT-LAST P2T rows leave 4 final=1 rows (< the minimum): R2-HOLD UNSCOREABLE naming the mixed labels, guard 2 NOT ELIGIBLE
+ok   r2_mixed_red: every P2T row ACCT-LAST against final=1 P1T rows: UNSCOREABLE, never CLEAR (the labels differ across the arms)
+ok   r2_mixed_green: oldest_unchanged_max is read on every counted row regardless of the label: P2T worse on it -> R2-HOLD FIRED although U could not be read
+ok   r2_mixed_green: all final=1 rows: no mixed note, scored as before
+ok   r2_mixed_green: all ACCT-LAST rows (the same label on both arms): no mixed note, read on all rows as before
+331 checks, 0 failed, 117.0 s
+ok   a registered-format line parses: top-level fields
+ok   a path block parses: B triple, tagged tau_o, beta, hand_bind, spare_i, reopen and fifo lists
+ok   an UNKNOWN extra field at the top level and inside a path block is tolerated: every known field reads as before, the extras are kept and ignored
+ok   other unknown tokens (a triple, a word, a trailing top-level field) do not disturb the known ones
+ok   `-` reads None, `inf` reads infinity, the (assumed) tag is kept
+ok   two path blocks, gate=off, a `-` ratio
+ok   a line without the tag, a truncated line and garbage are not lines (None), never an exception
+ok   a line carrying the tracing prefix and colour codes parses
+ok   the summary skips the warm-up windows (t < 2 s), reads the last gate token and the end-of-run counters
+ok   first-send refusals = sum of hand_bind x n over the windows and paths: 8 x round(0.62 x 400) = 1984
+ok   the B bound: max over windows of (B p95 - beta) = 52 - 53.8 < 0; a window with B p95 above beta shows its excess
+ok   a gate=off window's hand_bind is the shadow model's reading and refused nothing: it counts for no refusal
+ok   the last [QCC] line's ProbeRtt counters and its qcns read count are read per path; BASE (no [QCC]) reads {}
+ok   row_metrics: the gate echo on both ends, the cpu per GB from the row, never raising
+ok   row_metrics on empty logs does not raise and reports no [HOFF] lines
+ok   a healthy trio (GATE binds, gate=on, probe acks, B within beta + one batch, refusals > 0): no STOP68, the witness line reads refusals > 0
+ok   rule 'gate executes': a GATE row printing gate=off fires STOP68 gate-not-on (and, with no refusal at all, first-send-refusals-zero and hand_bind-c2-bulk)
+ok   rule 'gate executes': a GATE row whose [GATES] echo says RWM_HOFF_GATE=0 fires STOP68 gate-echo
+ok   rule 'gate executes': probe_acks = 0 fires STOP68 routeprobe-reads-zero
+ok   rule 'gate executes': hand_bind <= 0.5 at c2 Bulk fires STOP68 hand_bind-c2-bulk (0.62 does not, above)
+ok   B p95 above beta by more than one batch (70 - 53.8 = 16.2 > 8) is REPORTED ONLY now: READ68 b-over-beta, no STOP68; within one batch (b95 = 60) nothing is printed
+ok   an R4 row printing gate=on fires STOP68 r4-gate-on (the arm must be off)
+ok   rule 'clamp at Auto': a coded share on GATE >= R4's while hand_bind > 0.5 fires STOP68 clamp-inert (0.25 >= 0.20)
+ok   rule 'clamp at Auto': a coded share on GATE under R4's (the clamp works) does not fire
+ok   the execution witness: no refusal on any GATE row is STOP68 first-send-refusals-zero, and the WITNESS68 line prints total=0
+ok   rule 'clamp with headroom' (when PC is built): spare_bind > 0.05 fires STOP68 clamp-with-headroom; the coded-share comparison prints A/A-UNRESOLVED and is not evaluated
+ok   rule 'low rate' (when LR is built): repairs per source outside r +- 5 % fires STOP68 low-rate (0.30 vs 0.25); inside it does not; B max > 2 fires it too (B max 56 here)
+ok   the report runs on a ledger, prints ROW68 / MED68 / RATIO68 lines and the UNBUILT68 cell (BU), and never claims it cleared
+ok   DIAG68 (not STOP68) is the token of the 'diagnose / attribute' rules: c2 goodput GATE/BASE 0.983 < 0.995 prints DIAG68 c2-goodput
+ok   no verdict label: no PASS / FAIL / VERDICT token in the report, and its last line is REPORT68 REPORTED-ONLY
+ok   the smoke check passes on one row per arm (each with its t68, seat binary and [HOFF] lines) and prints SMOKE-PASS
+ok   the smoke check fails (SMOKE-FAIL) when a row is missing
+ok   the witness fields parse: fs_over, the four-way bypass list, ex_max and ex_n triples, beta_q, own_gap_max (the `us` unit is dropped) and pend_max
+ok   path_summary sums the counters over the windows, keeps the worst ex_max, the beta_q spread and the maxima
+ok   an old ledger (no witness fields) summarizes with None and does not raise
+ok   STOP68 fs-over fires on a GATE row with fs_over > 0 (2 per window x 8 windows = 16)
+ok   STOP68 fs-over fires on a Q (gate alone) row too
+ok   fs_over = 0 fires nothing; a ledger without the field fires nothing
+ok   a Q row printing gate=off fires STOP68 gate-not-on (the arm is the gate alone: it must bind); a healthy Q row fires nothing
+ok   the Q arm exists on the K cells only, runs the CAND seat with the gate and quinn's own BBR
+ok   row_metrics carries the in-order delay tail beside the mean: delays 0 0 0 1 2 s -> mean 600, p95 / p99 / max 2000 ms
+ok   the report prints Q/BASE beside GATE/R4, the witness fields per row, the per-cell WIT68 summary and the in-order tail
+ok   without a reference ledger the K-cell ratios against BASE / R4 read `-`; with one they are computed (and no stop rule reads the reference rows)
+ok   the engine's verbatim [HOFF] line parses with every witness field (the format is not hand-matched)
+ok   the witness counters sum over ALL windows, warm-up included (a leak or a cold-start bypass at t = 0.5 s counts), while the other readouts skip the warm-up
+ok   a leak in the warm-up window alone fires STOP68 fs-over
+ok   the per-row witness fields print for EVERY path (the slow leg of K8 is the one to read)
+ok   reference rows feed the ratios only: an R4 reference row printing gate=on does not fire r4-gate-on, and the ratios use it
+ok   LD_REF68 names the reference ledger when the report is called without one (run_all's call)
+ok   fs_over_cs (closed/spent) parses and sums over windows; an old ledger without it reads None
+ok   STOP68 fs-over fires on a T (GATE twin) row too
+ok   T exists on PH (68s) and the K cells (68v) only, runs the CAND seat with the gate and quinn's bbr_rs override like GATE
+ok   the 68s report lists its own cells (PH with the T arm, no UNBUILT68 line, no LR or PC cell), prints the A/A ratio GATE-AA/GATE and the PH witness line
+ok   a T row printing gate=off fires gate-not-on (a twin without the gate would print a false A/A); a healthy twin does not
+ok   BU: repairs per source < 0.9 r fires the registered 'limit binds' stop, 0.95 r does not; the report reads hand_bind and repairs per source and says the frame completion time has no readout
+ok   the window gauges parse (beta_max as five numbers, b_max, u_over, ack_bind) and sum / max / mean over windows; an old ledger reads None
+ok   qm_b_share counts leg 0's ProbeBw lines at t >= 10 s (3 of 4); none without [QCC]
+ok   the 68t report prints the BW witnesses as READ68 lines (ProbeBw share after 10 s, refusals per frame on GATE) and the GATE window gauges; none of them is a stop
+ok   qal= parses per path from the last [QCC] line (sends_marked/bubbles_opened/rejected); a line without it reads {} (absent); qbw_after is the median after 10 s
+ok   the 68u report: one UROW68 per row (delivered-delay p50/p99/max, goodput, qal per leg, qbw after the lead-in against the link, ProbeBw share, the gate fields), one UMED68 per seat-arm with median[range]; CAND shows sends_marked, BASE reads `absent` (not a failure)
+ok   WITNESS-QAL counts the CAND W rows with sends_marked > 0 (all 6 here: R and G on W1..W4 present as W2 only = 6) and reports the BASE rows without qal; the last line is REPORT68 REPORTED-ONLY with no PASS / FAIL / VERDICT token
+ok   a CAND row whose sends_marked is 0 lowers the witness count (reported, never a stop): 0/6
+ok   the 68v report: client / server CPU per GB, goodput, owner_timer_wakes / idle and their ratio per row (absent on the BASE seat), qal, the median[range] per seat-arm, the twin spread against the CAND-BASE difference, WITNESS-IDLE over the CAND rows
+ok   the existing rules and gate readouts cover the BASE-seat arms: WITNESS68 / READ68 gate gauges for Y (BASE-GATE) and the CAND GATE, the refusal witness sums Y rows too, no STOP68 on a healthy table
+ok   a BASE-seat GATE row printing gate=off fires STOP68 gate-not-on (the new arm Y is a gate arm); an X (BASE R4) row printing gate=on fires r4-gate-on
+ok   an X row with the gate on is r4-gate-on
+ok   WITNESS-IDLE drops by the CAND rows that print no owner_timer_idle (3 of 6 print it); reported, not a stop
+ok   hoff_summary splits refusals at t = 10 s (the window qbw_after and qm_b_share read): frame-phase refusals 160 over a 10.0 s span, the whole-run count unchanged (8096)
+ok   READ68 prints refusals per frame over the frame phase (160 / (10.0 s / 33 ms) = 0.528) beside the whole-run count over BW_FRAMES (8096 / 909 = 8.906), labelled as such
+ok   report with a raw diag dir: READ68 reads the re-parsed rows (frame-phase refusals/frame 0.528 on W2 GATE), and ROW68 shows the re-parsed refusals (8096)
+ok   the 68t / 68 report path is unchanged by the new plans: arms_of under LD_PLAN=68t is the 68t set (W cells B, R, G)
+ALL OK
+ok   stage row counts: G1 / G2 96, K 36, A 36 (B, G, Z), RT 36 (B, G, Z), L 12, P 12; the smoke is 8 rows (G1) and 2 (G2)
+ok   every 69b table holds each (cell, arm) the same number of times (6 per arm per cell; RT 12; L and P 6) and every slot once
+ok   the seats: B runs BASE (BASE-P in L and P), G / R4 / Z run CAND; plan 41d's arms BASE / CAND are the BASE and CAND seats
+ok   the arm env: B none, G bbr_rs + the gate, R4 bbr_rs, Z none (stage cell env first)
+ok   cells: K Bulk 600 MB / 200 s, A Auto 600 MB, RT Realtime 100 MB / 150 s (plan 64's stage R), L and P are plan 68's LR and PC (bytes, timeout, hint, rate and rho = 1 env read from plan68)
+ok   RT's size and timeout are plan 64's stage R
+ok   the battery's two CAND-arm env lines for stage G1 equal plan69.G_CAND_ENV (G1: bbr_rs + the gate; G2: none)
+ok   the stage order: 69a = G1 then G2, 69b = K, A, RT, L, P; the seats of 69b stages L and P are BASE-P and CAND
+ok   the echo constants equal bbr48_score's
+ok   budgets: 69a 10 000 s under LD_HARD = launch + 3 h, 69b 12 600 s under + 4 h, and each covers its own arithmetic (computed 7 700 s / 7 820 s, no build)
+ok   run_all refuses a launch with less than plan69.py budget left (ABORT-BUDGET, nothing run), the rehearsal with its own figure
+ok   a stage with under 1800 s left is not started and a cut stage reads TRUNCATED (plan 67's truncation rules, in the envelope)
+ok   RWM_HOFF_GATE is in the battery's unconditional `env -u` list and in the ledger's env header line
+ok   the scrub precedes the arm env on the command line (a G row's own RWM_HOFF_GATE=1 is set after it)
+ok   controller echo: G and R4 need bbr_rs, B and Z quinn's BBR (positive and negative cases)
+ok   gate token: every G row gate=on; no B, R4 or Z row gate=on; no [QCC] block on a Z row
+ok   fs_over unreadable on a G row is a void, readable (even 0) is not; B rows never read it
+ok   VOID-INERT: hand_bind <= 0 (or unread) on a G row at c2 / c8 in G1 and A only (section 17.2); not at c1s / c1d, not in K, RT, L, P
+ok   VOID-NOREPAIR: cod <= 0 on a B or Z row of stage A; a G row, another stage and cod > 0 are clean
+ok   null clause fields (G1 / G2 rows that are not DNF): each of the cell's fields null voids the row; a DNF row is exempt; a full row and the stages K..P are clean
+ok   the clause fields: 5 + 5 + 6 + 6 = 22 over c1s, c1d, c2, c8 (place41b_score.clause_defs v2)
+ok   stop reading: fs_over > 0 on a G row, or a G row without gate=on; clean G and every other arm read none
+ok   reading(): the controller echo, gate=on, hand_bind (the max over paths of the post-warm-up mean), fs_over 0 and the [QCC] block are read from the [HOFF] / echo lines
+ok   reading(): a quinn-BBR row without [HOFF] reads cc=bbr, no gate token, no fs_over
+ok   smoke69g: a G and a B row on each of c1s, c1d, c2, c8 with every witness read and every clause field non-null is SMOKE-PASS
+ok   smoke69g: a null cpu_cli on the G row at c1s-400 fails the rehearsal
+ok   smoke69g: a null srv_lag_E on the G row at c1d-400 fails the rehearsal
+ok   smoke69g: a null inorder_mean on the G row at c2-100 fails the rehearsal
+ok   smoke69g: a null mbps on the G row at c8-100 fails the rehearsal
+ok   smoke69g: a witness void on a smoke row fails the rehearsal
+ok   smoke69g (G2): a B row and a Z row on c2 pass
+ok   stop_rows: fs_over > 0 is a stop on ANY row run (a voided original, a DNF included); a gate-off G row is a stop ONLY if its slot WAS replaced and the replacement (the final row, not a DNF) lacks it too: an UNREPLACED gate-off row is an unreplaced void, not a stop; one entry per ROW
+ok   stops_line (g): one STOPS69 line with the count BY ROW and the rows (two reasons listed, counted once); a clean ledger reads count=0
+ok   no block-1 stop is left in plan 69 (section 17 registers two stops only: fs_over > 0 on a G row, a G row without gate=on)
+ok   the K report prints, per cell, the median and row range of cpu_cli/GB, cpu_srv/GB, goodput and in-order delay for B, G and R4, the ratios G/R4 and R4/B, and no PASS / FAIL / VERDICT token
+ok   the A report prints coded share and hand_bind, Z against B (inside / outside B's row range) and lists a voided row with its label and the STOP reading
+ok   the L report prints repairs per source, in-order delay and B max with their TOL69 lines (G/B repairs inside max(25 %, 0.005), in-order +-20 % outside, B max on G <= max(2, B's))
+ok   TOL69 B max: G=3 against B=3 is inside max(2, B) (stored 68r rows read 3 on both arms); G=3 against B=1 is outside
+ok   the P report prints spare_bind and coded share, spare_bind of G <= 0.05 inside
+ok   TOL69 reads outside when Z's coded share is outside max(25 %, 0.005) of B's
+ok   the RT report prints the in-order delay, repairs per source and goodput of B, G and Z, with the G/B 0.12..0.20 band
+ok   replace(): a precondition void of a B row is replaceable once, a G fs_over STOP or a crashed CAND row is not
+ok   seams: the registered design shows none; a shrunk constant is named
+ok   BASE is pinned to main 3906ac6f (plan69.PIN_PREFIX); the envelope refuses another BASE pin unless the stub marker is set
+ok   harness faults: the envelope's own records (stops, TRUNCATED) go to USER-OWNED sidecars beside the root-owned ledger (stops69.txt, truncated69.txt, the markers), never into it and never through sudo, with the write's exit status checked; an empty stop line is ABORT-SCORE and never a stop (the `*)` branch); an aborting replacement battery / a replacements41c crash is ABORT-REPLACE (not DONE); the 900 s skip ends TRUNCATED; a fault takes precedence over the TRUNCATED return
+ok   a cut stage (battery rc 124, or the replacement run's) is recorded by the TRUNCATED marker, and the envelope's rc-7 return, the session's TRUNCATED-ALL and score69g read that marker: no reader of the 69 plans keys on an LD-BATTERY-TRUNCATED line in the ledger (only s67's, used by plan 67 and as score69g's second source)
+ok   launches refuse a rehearsal run dir with FAILED-ALL or without every stage's REHEARSAL-PASS; an empty pin prefix fails closed (both prefix checks)
+ok   L's B max with B unread (BASE-P prints no [HOFF]): limit = max(2, 4) from 68r's no-gate arms (B max 3-4 on LR), printed `B=- (unread; limit 4 from 68r no-gate arms)`; G=3 and G=4 inside, G=5 outside
+ok   the TRUNCATED marker beside the ledger makes a PASS read TRUNCATED (the ledger is root-owned: no LD-BATTERY-TRUNCATED line is written into it) and the scorer echoes the stop sidecar as STOPS69-RECORD
+ok   the engine-freeze check is documented as an operator step on the host in loopdiag_p69.sh
+ok   rehearsal binding: a rehearsal refuses LD_BIN_PREBUILT_* (ABORT-SEAT); AMENDMENT69.txt is a run_all SENTINEL (a stale one cannot survive); a launch takes the seat shas from AMENDMENT69.txt's BINSHA lines, requires them equal to BINSHA.txt's and the commit= to carry the registered prefix (BASE-P included); LD_TEST_SEAMS=1 disabling the prefix checks is logged
+ok   the new files are in the crlf guards of run_all and the battery
+ok   both smokes fail on a stop reading of a smoke row (smoke69g and the 69b smoke)
+ok   smoke (69b) fails when a smoke row carries a stop reading, passes without
+ok   a stop is a LABEL, not a halt: the battery has no stopg / stopp call and no LD-BATTERY-STOPPED, the envelope has no rc-6 stage abort or FAILED-<stage> for a stop, records STOPS69 (count + rows) in the ledger after the replacement run and marks STOP / STOPPED-ALL; a dying scorer is ABORT-SCORE (a harness fault)
+ok   RWM_BBR_PROBERTT_ROUNDS is in the battery's env -u scrub list and its header line
+ok   launches need LD_RUN69R and compare every seat's sha with its seat= line there; the pin prefixes of CAND (0522c480) and BASE-P (5bb8c147) are registered
+ok   a launch is refused when LD_HARD is more than the registered offset (+ 300 s) away: 69a 3 h, 69b 4 h
+ok   score69g: computed class order UNSCOREABLE (abort) > NO VERDICT (more than 4 voided slots, or 41d's) > UNSCOREABLE (unreplaced void) > FAIL > TRUNCATED > PASS; GATE-69G agrees with VERDICT
+ok   a stop only withholds PASS: computed PASS reads `GATE-69G1 STOP (computed PASS ...)`; a FAIL, a NO VERDICT and an UNSCOREABLE keep their label (with the stop count); the rank-minp verdict and the STOPS69 line are printed either way
+ok   BAND69 (G1): per cell and clause the median G/B ratio against section 17.3's band: c2 goodput 1.000 outside 0.985..1.005? inside; in-order 0.100 inside 0.08..0.20; cpu_cli 1.100 inside 1.04..1.12; a summary line
+ok   BAND69 reads c1s cpu_cli/GB and cpu_srv/GB with the cell's table size (G/B 1.050 inside 1.0..1.1, 1.100 inside 1.0..1.12), and G2's c1s Z/B ratios print too; a missing median is `unread`, never `outside`
+ok   BAND69 (G2): the Z/B ratios print with no band (section 17.3 registers bands for G / B only)
+ok   a leftover WITNESS-FAIL of the 41d machinery on a 69b row becomes VOID-WITNESS (replaceable); the replacement rule then re-runs it
+ALL OK

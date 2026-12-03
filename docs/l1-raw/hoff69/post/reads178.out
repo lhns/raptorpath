@@ -1,0 +1,80 @@
+STAGE L 69b/l
+ROW L c2-100 B s42 r1 a1: src=2159 cod=52 pslot=1 debt_max=0.50 rr_p50=0.500 cod/src=0.0241 rep=55 retx=55 margin/report=0.927 resends/report=1.000
+ROW L c2-100 B s42 r2 a1: src=2160 cod=52 pslot=0 debt_max=0.24 rr_p50=0.466 cod/src=0.0241 rep=56 retx=55 margin/report=0.929 resends/report=0.982
+ROW L c2-100 B s42 r3 a1: src=2161 cod=54 pslot=0 debt_max=0.27 rr_p50=0.475 cod/src=0.0250 rep=57 retx=59 margin/report=0.947 resends/report=1.035
+ROW L c2-100 B s7 r1 a1: src=2154 cod=54 pslot=0 debt_max=0.31 rr_p50=0.500 cod/src=0.0251 rep=57 retx=58 margin/report=0.947 resends/report=1.018
+ROW L c2-100 B s7 r2 a1: src=2157 cod=60 pslot=2 debt_max=0.50 rr_p50=0.500 cod/src=0.0278 rep=61 retx=63 margin/report=0.951 resends/report=1.033
+ROW L c2-100 B s7 r3 a1: src=2160 cod=49 pslot=0 debt_max=0.32 rr_p50=0.500 cod/src=0.0227 rep=52 retx=55 margin/report=0.942 resends/report=1.058
+ROW L c2-100 G s42 r1 a1: src=2161 cod=61 pslot=1 debt_max=0.25 rr_p50=0.465 cod/src=0.0282 rep=63 retx=64 margin/report=0.952 resends/report=1.016
+ROW L c2-100 G s42 r2 a1: src=2159 cod=49 pslot=0 debt_max=0.34 rr_p50=0.450 cod/src=0.0227 rep=52 retx=51 margin/report=0.942 resends/report=0.981
+ROW L c2-100 G s42 r3 a1: src=2153 cod=48 pslot=0 debt_max=0.34 rr_p50=0.445 cod/src=0.0223 rep=50 retx=50 margin/report=0.960 resends/report=1.000
+ROW L c2-100 G s7 r1 a1: src=2155 cod=47 pslot=0 debt_max=0.36 rr_p50=0.495 cod/src=0.0218 rep=48 retx=48 margin/report=0.979 resends/report=1.000
+ROW L c2-100 G s7 r2 a1: src=2158 cod=54 pslot=0 debt_max=0.33 rr_p50=0.500 cod/src=0.0250 rep=56 retx=57 margin/report=0.964 resends/report=1.018
+ROW L c2-100 G s7 r3 a1: src=2160 cod=58 pslot=2 debt_max=0.30 rr_p50=0.500 cod/src=0.0269 rep=61 retx=63 margin/report=0.918 resends/report=1.033
+READ178 L B pslot: med=0 range=0..2 rows holding '= 0': 4/6
+READ178 L B debt_max: med=0.315 range=0.24..0.5 rows holding '< 0.5': 4/6
+READ178 L B cod_src: med=0.02454 range=0.02269..0.02782 rows holding 'in 0.019-0.028': 6/6
+READ178 L B margin: med=0.9448 range=0.9273..0.9508 rows holding '>= 0.85': 6/6
+READ178 L B resend: med=1.025 range=0.9821..1.058 rows holding 'in 0.9-1.1': 6/6
+READ178 L B rr50: med=0.5 range=0.466..0.5 rows holding 'in 0.40-0.50': 6/6
+READ178 L G pslot: med=0 range=0..2 rows holding '= 0': 4/6
+READ178 L G debt_max: med=0.335 range=0.25..0.36 rows holding '< 0.5': 6/6
+READ178 L G cod_src: med=0.02386 range=0.02181..0.02823 rows holding 'in 0.019-0.028': 5/6
+READ178 L G margin: med=0.9562 range=0.918..0.9792 rows holding '>= 0.85': 6/6
+READ178 L G resend: med=1.008 range=0.9808..1.033 rows holding 'in 0.9-1.1': 6/6
+READ178 L G rr50: med=0.48 range=0.445..0.5 rows holding 'in 0.40-0.50': 6/6
+STAGE A 69b/a
+ROW A c2-100 B s42 r1 a1: rlaw ticks(t>=2s)=121 mass share=0.727 burst=0.008 core=0.264 mass=0.727 | retx=12255 holes=12726 closed by decode=10945 resends/hole=0.963 decode share=0.860
+ROW A c2-100 B s42 r2 a1: rlaw ticks(t>=2s)=122 mass share=0.713 burst=0.041 core=0.246 mass=0.713 | retx=12484 holes=12979 closed by decode=11329 resends/hole=0.962 decode share=0.873
+ROW A c2-100 B s42 r3 a1: rlaw ticks(t>=2s)=121 mass share=0.645 burst=0.017 core=0.339 mass=0.645 | retx=12033 holes=12595 closed by decode=10582 resends/hole=0.955 decode share=0.840
+ROW A c2-100 B s7 r1 a1: rlaw ticks(t>=2s)=122 mass share=0.705 burst=0.016 core=0.279 mass=0.705 | retx=12940 holes=13476 closed by decode=11231 resends/hole=0.960 decode share=0.833
+ROW A c2-100 B s7 r2 a1: rlaw ticks(t>=2s)=122 mass share=0.672 burst=0.016 core=0.311 mass=0.672 | retx=12800 holes=13381 closed by decode=11456 resends/hole=0.957 decode share=0.856
+ROW A c2-100 B s7 r3 a1: rlaw ticks(t>=2s)=122 mass share=0.713 burst=0.025 core=0.262 mass=0.713 | retx=13014 holes=13576 closed by decode=11681 resends/hole=0.959 decode share=0.860
+ROW A c2-100 G s42 r1 a1: rlaw ticks(t>=2s)=103 mass share=0.680 burst=0.049 core=0.272 mass=0.680 | retx=14484 holes=12494 closed by decode=833 resends/hole=1.159 decode share=0.067
+ROW A c2-100 G s42 r2 a1: rlaw ticks(t>=2s)=104 mass share=0.673 burst=0.106 core=0.221 mass=0.673 | retx=14348 holes=12438 closed by decode=1135 resends/hole=1.154 decode share=0.091
+ROW A c2-100 G s42 r3 a1: rlaw ticks(t>=2s)=103 mass share=0.680 burst=0.146 core=0.175 mass=0.680 | retx=14527 holes=12468 closed by decode=944 resends/hole=1.165 decode share=0.076
+ROW A c2-100 G s7 r1 a1: rlaw ticks(t>=2s)=103 mass share=0.718 burst=0.097 core=0.184 mass=0.718 | retx=15496 holes=13291 closed by decode=933 resends/hole=1.166 decode share=0.070
+ROW A c2-100 G s7 r2 a1: rlaw ticks(t>=2s)=103 mass share=0.505 burst=0.165 core=0.330 mass=0.505 | retx=14980 holes=13126 closed by decode=872 resends/hole=1.141 decode share=0.066
+ROW A c2-100 G s7 r3 a1: rlaw ticks(t>=2s)=104 mass share=0.596 burst=0.202 core=0.202 mass=0.596 | retx=15094 holes=13062 closed by decode=917 resends/hole=1.156 decode share=0.070
+ROW A c2-100 Z s42 r1 a1: rlaw ticks(t>=2s)=121 mass share=0.711 burst=0.017 core=0.273 mass=0.711 | retx=11903 holes=12356 closed by decode=10398 resends/hole=0.963 decode share=0.842
+ROW A c2-100 Z s42 r2 a1: rlaw ticks(t>=2s)=122 mass share=0.738 core=0.262 mass=0.738 | retx=12322 holes=12885 closed by decode=10932 resends/hole=0.956 decode share=0.848
+ROW A c2-100 Z s42 r3 a1: rlaw ticks(t>=2s)=121 mass share=0.719 burst=0.008 core=0.273 mass=0.719 | retx=12200 holes=12843 closed by decode=10831 resends/hole=0.950 decode share=0.843
+ROW A c2-100 Z s7 r1 a1: rlaw ticks(t>=2s)=122 mass share=0.762 core=0.238 mass=0.762 | retx=12923 holes=13327 closed by decode=11229 resends/hole=0.970 decode share=0.843
+ROW A c2-100 Z s7 r2 a1: rlaw ticks(t>=2s)=122 mass share=0.730 burst=0.016 core=0.254 mass=0.730 | retx=12740 holes=13234 closed by decode=11293 resends/hole=0.963 decode share=0.853
+ROW A c2-100 Z s7 r3 a1: rlaw ticks(t>=2s)=122 mass share=0.705 burst=0.008 core=0.287 mass=0.705 | retx=12691 holes=13308 closed by decode=11052 resends/hole=0.954 decode share=0.830
+ROW A c8-100 B s42 r1 a1: rlaw ticks(t>=2s)=103 mass share=0.883 core=0.117 mass=0.883 | retx=9732 holes=34518 closed by decode=14263 resends/hole=0.282 decode share=0.413
+ROW A c8-100 B s42 r2 a1: rlaw ticks(t>=2s)=102 mass share=0.765 core=0.235 mass=0.765 | retx=14647 holes=44442 closed by decode=21143 resends/hole=0.330 decode share=0.476
+ROW A c8-100 B s42 r3 a1: rlaw ticks(t>=2s)=103 mass share=0.825 core=0.175 mass=0.825 | retx=17740 holes=48691 closed by decode=24859 resends/hole=0.364 decode share=0.511
+ROW A c8-100 B s7 r1 a1: rlaw ticks(t>=2s)=102 mass share=0.853 core=0.147 mass=0.853 | retx=18826 holes=66996 closed by decode=27881 resends/hole=0.281 decode share=0.416
+ROW A c8-100 B s7 r2 a1: rlaw ticks(t>=2s)=104 mass share=0.837 core=0.163 mass=0.837 | retx=18515 holes=46878 closed by decode=24490 resends/hole=0.395 decode share=0.522
+ROW A c8-100 B s7 r3 a1: rlaw ticks(t>=2s)=104 mass share=0.808 core=0.192 mass=0.808 | retx=24382 holes=65385 closed by decode=34964 resends/hole=0.373 decode share=0.535
+ROW A c8-100 G s42 r1 a1: rlaw ticks(t>=2s)=86 mass share=0.698 burst=0.035 core=0.267 mass=0.698 | retx=14737 holes=95659 closed by decode=3197 resends/hole=0.154 decode share=0.033
+ROW A c8-100 G s42 r2 a1: rlaw ticks(t>=2s)=86 mass share=0.593 burst=0.081 core=0.326 mass=0.593 | retx=15046 holes=96359 closed by decode=4145 resends/hole=0.156 decode share=0.043
+ROW A c8-100 G s42 r3 a1: rlaw ticks(t>=2s)=85 mass share=0.706 burst=0.047 core=0.247 mass=0.706 | retx=14778 holes=95252 closed by decode=3004 resends/hole=0.155 decode share=0.032
+ROW A c8-100 G s7 r1 a1: rlaw ticks(t>=2s)=86 mass share=0.744 burst=0.058 core=0.198 mass=0.744 | retx=15423 holes=96536 closed by decode=3249 resends/hole=0.160 decode share=0.034
+ROW A c8-100 G s7 r2 a1: rlaw ticks(t>=2s)=86 mass share=0.698 burst=0.105 core=0.198 mass=0.698 | retx=15330 holes=96713 closed by decode=3913 resends/hole=0.159 decode share=0.040
+ROW A c8-100 G s7 r3 a1: rlaw ticks(t>=2s)=86 mass share=0.698 burst=0.047 core=0.256 mass=0.698 | retx=15298 holes=97336 closed by decode=3739 resends/hole=0.157 decode share=0.038
+ROW A c8-100 Z s42 r1 a1: rlaw ticks(t>=2s)=104 mass share=0.846 core=0.154 mass=0.846 | retx=16492 holes=43615 closed by decode=23262 resends/hole=0.378 decode share=0.533
+ROW A c8-100 Z s42 r2 a1: rlaw ticks(t>=2s)=105 mass share=0.886 core=0.114 mass=0.886 | retx=17291 holes=60851 closed by decode=26911 resends/hole=0.284 decode share=0.442
+ROW A c8-100 Z s42 r3 a1: rlaw ticks(t>=2s)=103 mass share=0.767 core=0.233 mass=0.767 | retx=10572 holes=35260 closed by decode=14573 resends/hole=0.300 decode share=0.413
+ROW A c8-100 Z s7 r1 a1: rlaw ticks(t>=2s)=104 mass share=0.817 core=0.183 mass=0.817 | retx=20953 holes=61883 closed by decode=28842 resends/hole=0.339 decode share=0.466
+ROW A c8-100 Z s7 r2 a1: rlaw ticks(t>=2s)=105 mass share=0.762 core=0.238 mass=0.762 | retx=29034 holes=79426 closed by decode=39470 resends/hole=0.366 decode share=0.497
+ROW A c8-100 Z s7 r3 a1: rlaw ticks(t>=2s)=104 mass share=0.760 core=0.240 mass=0.760 | retx=19741 holes=73617 closed by decode=29910 resends/hole=0.268 decode share=0.406
+READ178 A c2-100 B mass share (t >= 2 s): pooled=0.696 row med=0.709 range=0.645..0.727 band 0.65-0.85: pooled inside; all ticks pooled=0.679
+READ178 A c2-100 B sigma^2: UNREAD (no field)
+READ178 A c2-100 B resends/hole med=0.959 range=0.955..0.963; decode share med=0.858 range=0.833..0.873 (prediction at c2: about 0.97 and about 0.85)
+READ178 A c2-100 G mass share (t >= 2 s): pooled=0.642 row med=0.676 range=0.505..0.718 band 0.65-0.85: pooled outside (not in the prediction); all ticks pooled=0.620
+READ178 A c2-100 G sigma^2: UNREAD (no field)
+READ178 A c2-100 G resends/hole med=1.157 range=1.141..1.166; decode share med=0.070 range=0.066..0.091 (prediction at c2: about 0.97 and about 0.85)
+READ178 A c2-100 Z mass share (t >= 2 s): pooled=0.727 row med=0.724 range=0.705..0.762 band 0.65-0.85: pooled inside; all ticks pooled=0.707
+READ178 A c2-100 Z sigma^2: UNREAD (no field)
+READ178 A c2-100 Z resends/hole med=0.959 range=0.950..0.970; decode share med=0.843 range=0.830..0.853 (prediction at c2: about 0.97 and about 0.85)
+READ178 A c8-100 B mass share (t >= 2 s): pooled=0.828 row med=0.831 range=0.765..0.883 band 0.75-0.9: pooled inside; all ticks pooled=0.798
+READ178 A c8-100 B sigma^2: UNREAD (no field)
+READ178 A c8-100 B resends/hole med=0.347 range=0.281..0.395; decode share med=0.493 range=0.413..0.535
+READ178 A c8-100 G mass share (t >= 2 s): pooled=0.689 row med=0.698 range=0.593..0.744 band 0.75-0.9: pooled outside (not in the prediction); all ticks pooled=0.659
+READ178 A c8-100 G sigma^2: UNREAD (no field)
+READ178 A c8-100 G resends/hole med=0.157 range=0.154..0.160; decode share med=0.036 range=0.032..0.043
+READ178 A c8-100 Z mass share (t >= 2 s): pooled=0.806 row med=0.792 range=0.760..0.886 band 0.75-0.9: pooled inside; all ticks pooled=0.778
+READ178 A c8-100 Z sigma^2: UNREAD (no field)
+READ178 A c8-100 Z resends/hole med=0.319 range=0.268..0.378; decode share med=0.454 range=0.406..0.533

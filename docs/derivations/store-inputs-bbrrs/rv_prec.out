@@ -1,0 +1,6 @@
+stratum | path-rows | row p05/med (median over rows) | row p95/med | share of LATE ticks more than 10 % from the row median: median over rows, max | spread of row medians (min-max ms)
+('c2', 0, 'src=0.142272') 6 0.950 1.291 0.21 0.40 4.81-5.16
+('c2', 0, 'src=70') 6 0.821 1.123 0.32 0.81 7.26-9.54
+('c2', 0, 'src=unset') 42 0.838 1.104 0.48 0.92 7.13-11.30
+('c8', 0, 'src=unset') 60 0.759 1.107 0.38 0.76 8.18-11.60
+('c8', 1, 'src=unset') 60 0.940 1.047 0.00 0.43 34.28-41.67

@@ -159,11 +159,6 @@ pub fn compute_delta(epsilon: f64, r: f64, rho: f64, window_size: f64, sigma2_bu
 }
 
 #[wasm_bindgen]
-pub fn find_t_cut(epsilon: f64, q: f64, r: f64, window_size: f64, sigma2_burst: f64, target_rho: f64) -> f64 {
-    math::find_t_cut(epsilon, q, r, window_size, sigma2_burst, target_rho)
-}
-
-#[wasm_bindgen]
 pub fn b_max(q: f64) -> u64 {
     math::b_max(q)
 }
@@ -333,19 +328,19 @@ pub fn sim_tail_target_of_delta(delta_price: f64) -> f64 {
 #[wasm_bindgen]
 pub fn solve_r_from_delta_rho(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, delta: f64, rho: f64) -> Vec<f64> {
     let res = math::solve_r_from_delta_rho(epsilon, q, window_size, sigma2_burst, delta, rho);
-    vec![res.r, res.delta, res.rho, res.t_cut, res.buffer_max]
+    vec![res.r, res.delta, res.rho]
 }
 
 #[wasm_bindgen]
 pub fn solve_delta_from_r_rho(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, r: f64, rho: f64) -> Vec<f64> {
     let res = math::solve_delta_from_r_rho(epsilon, q, window_size, sigma2_burst, r, rho);
-    vec![res.r, res.delta, res.rho, res.t_cut, res.buffer_max]
+    vec![res.r, res.delta, res.rho]
 }
 
 #[wasm_bindgen]
 pub fn solve_rho_from_r_delta(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, r: f64, delta: f64) -> Vec<f64> {
     let res = math::solve_rho_from_r_delta(epsilon, q, window_size, sigma2_burst, r, delta);
-    vec![res.r, res.delta, res.rho, res.t_cut, res.buffer_max]
+    vec![res.r, res.delta, res.rho]
 }
 
 // =========================================================================
@@ -3329,6 +3324,74 @@ mod tests {
                      the pre-multipath engine"
                 ); }
             }
+        }
+    }
+
+    /// ADR-0079 / S06, bounding test for the documented model-vs-engine
+    /// divergence (paper §11.3, "reactive retransmit trigger in the wasm
+    /// model"). The model's P_lost retransmit is its whole REACTIVE plane
+    /// (NACK and refresh merged): its candidates are oracle-lost symbols
+    /// (`lost && !recovered`) cooled per symbol by the `rtt_ticks` of the
+    /// path they were last sent on. It is not a copy branch: the engine
+    /// deleted its copy of a still-in-flight seq; the model never had one.
+    /// Bound, stated absolutely: at most one retransmit of a symbol per
+    /// `rtt_ticks` of the path the PREVIOUS send went out on (a resend sets
+    /// `sym.path = dest`, so the next eligibility is read against that
+    /// path), and none of a recovered symbol. Green on main by construction:
+    /// a bounding test, not a red-first one.
+    #[test]
+    fn model_retransmit_is_reactive_and_bounded() {
+        use std::collections::HashMap;
+        // (label, eps, q, rtt_ms, capacity) per path.
+        let scenarios: [(&str, &str, Vec<f64>, Vec<f64>, Vec<u32>, Vec<u32>); 3] = [
+            ("N=1 bulk", "bulk", vec![0.10], vec![0.3], vec![80], vec![4]),
+            ("N=2 bulk", "bulk", vec![0.05, 0.10], vec![0.5, 0.3], vec![30, 80], vec![4, 4]),
+            ("N=2 bulk, skewed", "bulk", vec![0.10, 0.10], vec![0.3, 0.3], vec![40, 120], vec![4, 4]),
+        ];
+        for (label, hint, eps, q, rtt, cap) in scenarios {
+            let mut s = Simulation::multipath(
+                eps, q, rtt, cap, 64, hint.into(), None, None, None,
+            );
+            let mut observed = 0u64;
+            while !s.is_finished() && s.get_tick() < 20_000 {
+                // seq -> (last_retx_tick, path, recovered) before the tick.
+                let before: HashMap<u64, (i64, usize, bool)> = s
+                    .symbols
+                    .iter()
+                    .map(|x| (x.seq, (x.last_retx_tick, x.path, x.recovered)))
+                    .collect();
+                s.step();
+                for x in &s.symbols {
+                    let Some(&(prev_tick, prev_path, was_recovered)) = before.get(&x.seq)
+                    else {
+                        continue;
+                    };
+                    if x.last_retx_tick == prev_tick {
+                        continue;
+                    }
+                    observed += 1;
+                    assert!(
+                        !was_recovered,
+                        "{label}: seq {} retransmitted after it was recovered",
+                        x.seq
+                    );
+                    let gap = x.last_retx_tick - prev_tick;
+                    let rtt = s.paths[prev_path].rtt_ticks as i64;
+                    assert!(
+                        gap >= rtt,
+                        "{label}: seq {} retransmitted {gap} ticks after its previous send                          on path {prev_path} (rtt_ticks {rtt})",
+                        x.seq
+                    );
+                }
+            }
+            println!(
+                "model_retransmit_is_reactive_and_bounded {label}: total_arq={} observed={observed}",
+                s.get_total_arq()
+            );
+            // Witness: the mechanism under test executed.
+            assert!(s.get_total_arq() > 0, "{label}: no retransmit happened");
+            assert!(observed > 0, "{label}: no retransmit was observed");
+            assert!(observed <= s.get_total_arq() as u64, "{label}: observed more than sent");
         }
     }
 

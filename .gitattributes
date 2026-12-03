@@ -68,4 +68,5 @@ docs/l1-raw/bbr48b/tail-c8/*.* -export-ignore
 # REBASE-CHECK UNAVAILABLE in an archive and run on the host.
 docs/l1-raw/s52/guard-ld.log -export-ignore
 docs/l1-raw/bbr48b/run/bbr48/ld.log -export-ignore
+# test_mbar59.py block E reads the s51e session ledger (2 MB); it fails in an extracted archive without it (rehearsal ABORT-TESTS). tools/l1/test_export_readset.py guards this list.
 docs/l1-raw/s51e/s51e-session.tgz -export-ignore

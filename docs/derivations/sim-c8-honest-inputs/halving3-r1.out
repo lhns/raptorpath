@@ -1,0 +1,3 @@
+FW W288 s108: onset t=22.2s C [144] returns=False off=0.93 src before [2040, 1872, 2008, 1968, 1924] after [1300, 1868, 1948]
+F W320 s107: onset t=24.2s C [160, 320] returns=True off=0.18 src before [0, 0, 0, 0, 0] after [0, 0, 0]
+F W384 s108: onset t=44.2s C [192] returns=False off=0.72 src before [0, 0, 0, 0, 0] after [0, 0, 792]

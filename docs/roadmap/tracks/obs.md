@@ -13,13 +13,16 @@ flowchart TB
     obs_gates_echo["✔ Gate-setting<br/>liveness echo"]
     obs_readout_macro["✔ Readouts as one<br/>write"]
     obs_otel_design["⏳ One metrics system:<br/>design"]
+    obs_user_otel_answers{{"✔ Owner answers on<br/>OTel design"}}
     obs_impl["⛔ Observability<br/>implementation"]
     obs_status_endpoint ~~~ obs_otel_design
     obs_gates_echo ~~~ obs_otel_design
     obs_readout_macro ~~~ obs_otel_design
-    obs_otel_design ~~~ obs_impl
+    obs_otel_design ~~~ obs_user_otel_answers
+    obs_user_otel_answers ~~~ obs_impl
     obs_status_endpoint --> obs_otel_design
-    obs_otel_design --> obs_impl
+    obs_otel_design --> obs_user_otel_answers
+    obs_user_otel_answers --> obs_impl
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -37,6 +40,7 @@ flowchart TB
     class obs_status_endpoint succ
     class obs_gates_echo,obs_readout_macro unrated
     class obs_otel_design waiting
+    class obs_user_otel_answers decided
     class obs_impl blocked
 ```
 <!-- END GENERATED: track-obs -->
@@ -60,7 +64,7 @@ flowchart TB
 | `obs-status-endpoint` | Runtime status endpoint | Implemented: SharedStats with atomics for per-path/FEC/block metrics. HTTP status endpoint (axum) on configurable port. `raptorpath status` CLI subcommand with pretty-print and --json mode. |  | Added a runtime status endpoint with shared counters for per-path, repair and block metrics, an HTTP server on a configurable port, and a status command that prints readable or JSON output. | Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date. |  |  |  |  |
 | `obs-gates-echo` | Gate-setting liveness echo | Fixed (50b17af). RWM_COPA_DELTA has an engine echo in [GATES], from the one resolution the CC reads. |  | Fixed a readout so the delay setting the controller actually uses now shows up in the engine's printed settings, making it possible to confirm the setting took effect. |  |  |  |  |  |
 | `obs-readout-macro` | Readouts as one write | Fixed (5bad678). Every readout is one write (crate::readout!); tracing no longer glues onto readout lines. |  | Fixed the readouts so that each one is written in a single piece, which stops logging output from getting glued onto readout lines. | §3.1 item 6 is undated; fixed in the cleanup (5bad678). |  |  |  |  |
-| `obs-otel-design` | One metrics system: design |  |  | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. | ADR-0074 draft (supersedes ADR-0013 Layer 4); owner widened the scope to the flight recorder and the analysis stack 2026-11-12. Was titled 'Metrics registry and OTel design'. |  | merge to main, then the per-path state work it builds on |  |  |
+| `obs-otel-design` | One metrics system: design |  |  | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. | ADR-0074 draft (supersedes ADR-0013 Layer 4); owner widened the scope to the flight recorder and the analysis stack 2026-11-12. Was titled 'Metrics registry and OTel design'. 2026-11-30: the metrics and observability design (branch otel-design, unmerged) has waited for the owner since 2026-11-27. |  | the owner's review since 2026-11-27, then merge to main, then the per-path state work it builds on |  |  |
 | `obs-user-otel-answers` | Owner answers on OTel design |  |  |  | No raw record. Owner 2026-11-12: remove Q1; HTTP/protobuf for now (Q2); configurable sampling like probabilistic tracing (Q3); Prometheus through a collector (Q6). Was titled 'Owner answers on OTel Q1–Q6'. |  |  |  |  |
 | `obs-impl` | Observability implementation |  |  | Building one metrics system that feeds the status page, the logs and standard monitoring tools. | Done when: the metrics registry renders /status and the log tags from one source with the OTLP exporter feature-gated, verified by an ns bench, a guard (metrics on vs off) and a single-source rendering test. |  |  |  |  |
 

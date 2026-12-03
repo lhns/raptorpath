@@ -37,6 +37,22 @@ seat_fail() { # seat message...   (the S2 family: guard 2 stops, guard 1 can sti
   if s2fam "$s"; then fail_all "$* (seat $s is in the S2 family: guard 2 stops; relaunch with LD_DROP_S2=1 to run guard 1 alone)$P67END"; fi
   fail_all "$*$P67END"
 }
+# ── 0. the tool pre-check (seconds, before any step): a missing external tool must not surface hours in (batch 1's second launch died with `wasm-pack: command not found` at step 5, 2.5 h in) ──
+# The list is what the scripts this plan runs call. Every plan: python3 sha256sum awk sed tar timeout flock xargs find sort (lib_battery.sh, binid67_run.sh, repeat67_run.sh, src_manifest67).
+# The plans that run rows (67, 67g, 67x): ip tc ping tcpdump (tun_bulk.sh, tun67_battery.sh, lib.sh). 67pre's step 5 (S2, so not under LD_DROP_S2=1): build_visualizer.sh = wasm-pack node base64, rustup, and the target wasm32-unknown-unknown.
+# cargo is resolved by run_all (CARGO), not probed here. Under LD_TEST_SEAMS=1 (the stub) presence is not probed: STUB_MISSING_TOOLS="<tool> ..." names the missing ones (wasm32-target = the rustup target).
+p67_have() { # tool
+  if [ "${LD_TEST_SEAMS:-}" = 1 ]; then case " ${STUB_MISSING_TOOLS:-} " in *" $1 "*) return 1 ;; esac; return 0; fi
+  if [ "$1" = wasm32-target ]; then rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; else command -v "$1" > /dev/null 2>&1; fi
+}
+p67_tools() {
+  local need=(python3 sha256sum awk sed tar timeout flock xargs find sort) t miss=()
+  [ "$PLAN" = 67pre ] || need+=(ip tc ping tcpdump)
+  [ "$PLAN" != 67pre ] || [ "$LD_DROP_S2" = 1 ] || need+=(wasm-pack node base64 rustup wasm32-target)
+  for t in "${need[@]}"; do p67_have "$t" || miss+=("$t"); done
+  [ "${#miss[@]}" = 0 ] || fail_all "ABORT-PREFLIGHT plan $PLAN step tools: missing ${miss[*]}$P67END"
+}
+p67_tools
 era "LD-ALL plan $PLAN seats: ${P67NEED[*]} (LD_DROP_S2=$LD_DROP_S2 LD_G2_FAIL67=$LD_G2_FAIL67 LD_DUMP67=$LD_DUMP67 LD_CUT67=${LD_CUT67:-none})"
 P67STAGES=($(python3 ./plan67.py stages "$PLAN"))
 era "LD-ALL plan $PLAN stages: ${P67STAGES[*]}"
@@ -313,8 +329,9 @@ done
   echo "VM BATCH 1 (status 67, plan $PLAN): suites/TESTS.txt, one score.txt per stage"
   for _st in "${P67STAGES[@]}"; do
     _d="$RUN/$(python3 -c "import plan67; print(plan67.STAGE_DIR['$_st'])")"
-    echo "== $_st"; grep -aE '^(VERDICT|GATE-67|GUARD2-ELIGIBILITY|A1|AS |R1|R2-HOLD|T |FAILED|S06-FAIL|NO VERDICT|UNSCOREABLE)' "$_d/score.txt" 2>/dev/null; ls "$_d" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
+    echo "== $_st"; grep -aE '^(VERDICT|GATE-67|GUARD2-ELIGIBILITY|BELOW-FLOOR-HOLD|A1|AS |R1|R2-HOLD|T |FAILED|S06-FAIL|NO VERDICT|UNSCOREABLE)' "$_d/score.txt" 2>/dev/null; ls "$_d" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
   done
+  echo "== GUARD 2 ELIGIBILITY (the five stage files, read together)"; python3 ./s67_score.py eligibility "$RUN" || echo "GUARD2-ELIGIBILITY NOT ELIGIBLE (the eligibility reader failed)"
   [ "${#P67CUT[@]}" = 0 ] || { echo "== CUT AT LD_HARD (${P67CUT[*]}): non-pass verdict lines of the cut stages (their passes read TRUNCATED; these were found)"; nonpass67 | sed 's/^/NONPASS-IN-CUT-STAGE /'; }
 } > "$RUN/score.txt"
 era "LD-ALL end plan $PLAN stages=${P67STAGES[*]} not-ok=${P67BAD[*]:-none} cut-at-LD_HARD=${P67CUT[*]:-none} raptorpath=$(pgrep -xc raptorpath) netns=$(sudo -n ip netns list 2>/dev/null | grep -c '^rp-')"

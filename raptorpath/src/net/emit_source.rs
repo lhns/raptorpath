@@ -17,9 +17,8 @@
 //!   * in the taper block the FEC controller is read before the scheduler;
 //!   * the `RWM_EMIT_BATCH` taper cache short-circuits the derived
 //!     recomputation but still feeds the A* send-rate anchor per symbol;
-//!   * the δ-honest shed decision runs inside the `P_lost` retransmit branch,
-//!     after the coin flip, and the ρ-budget-refused arm increments
-//!     `shed_denied` and serializes.
+//!   * no `P_lost` retransmit branch remains (ADR-0079): every proactive slot
+//!     is coded, so no copy decision, and no shed decision, sits in this step.
 //!
 //! The paced generation coded-emission block, the deficit recovery loop, the
 //! NACK/gap repair dispatch, the tail ARQ sweep, the ack/SACK drains and the
@@ -38,7 +37,7 @@ use super::seq_ring::SeqRing;
 use super::{
     BatchCounter,
     CopaFeed, create_window_encoder, now_pair, now_us, percap_charge, select_repair_path,
-    select_source_path, shed_allowed, shed_deadline_us, window_source_paths_into,
+    select_source_path, shed_deadline_us, window_source_paths_into,
 };
 use crate::control::{FecRateController, RepairRateCache, SendRateAnchor, TaperBudget};
 use crate::fec::{FecBackend, WindowEncoder, WireSymbol};
@@ -85,10 +84,10 @@ pub(crate) struct SenderState {
     /// recovered by a targeted retransmit of exactly this symbol. Bounded by
     /// RELIABLE_STORE_MAX via TUN-read backpressure, never by eviction.
     pub sent_store: SeqRing<WireSymbol>,
-    /// Retransmit buffer: maps seq → (send_time_us, epsilon_at_send, path_id).
-    /// Used for P_lost-based retransmit decisions. Symbols are removed on ACK.
+    /// Retransmit buffer: maps seq → (send_time_us, path_id). Feeds the NACK
+    /// path, the shed law and the tail sweep. Symbols are removed on ACK.
     /// Metadata only — under EVICT the source bytes die with window eviction.
-    pub retransmit_buffer: SeqRing<(u64, f64, u32)>,
+    pub retransmit_buffer: SeqRing<(u64, u32)>,
     /// Maps source seq → path it was sent on (for cross-path retransmission).
     /// Ordered (not HashMap) so the per-path ack attribution can range-query
     /// the seqs in a SACK / cumulative-ack span.
@@ -167,6 +166,9 @@ pub(crate) struct SenderState {
     /// Past-deadline candidates the ρ budget refused (the serialize arm of
     /// the law — visible in DIAG so the budget's bite is measurable).
     pub shed_denied: u64,
+    /// `shed_total` split by decision site: the P_lost slot path / the NACK path.
+    pub shed_slot: u64,
+    pub shed_nack: u64,
     /// The live derived 1−ρ budget fraction and δ deadline (µs), refreshed
     /// per source symbol alongside the span parameters.
     pub shed_budget_frac: f64,
@@ -180,7 +182,8 @@ pub(crate) struct SenderState {
     pub c8c_src_placed: std::collections::HashMap<u32, u64>,
     /// Last ~500 ms span-law trace stamp.
     pub span_diag_last_us: u64,
-    /// Recovery-suppression trace: the P_lost-branch retransmit channel.
+    /// The taper-copy count under `RWM_DIAG` (`plost=`): always 0 since
+    /// ADR-0079. Kept so `[DIAG] plost=` parses.
     pub mpd_plost_retx: u64,
 
     /// Reused scratch for `window_source_paths_into` (the repair placement's
@@ -257,6 +260,8 @@ impl SenderState {
             shed_seqs: BTreeSet::new(),
             shed_total: 0, #[cfg(any(debug_assertions, feature = "test-seams"))] acct: Default::default(),
             shed_denied: 0,
+            shed_slot: 0,
+            shed_nack: 0,
             shed_budget_frac: 0.0,
             shed_deadline_us_live: 0,
             gl: std::collections::HashMap::new(),
@@ -311,33 +316,30 @@ fn test_corrupt_framed(framed: bytes::Bytes) -> bytes::Bytes {
     bytes::Bytes::from(bad)
 }
 
-/// Feed one framed packet to the encoder, place it on the wire, account for
-/// it, and emit the proactive repair its taper budget owes.
-#[allow(clippy::too_many_arguments)]
-/// The placement of one first send and its witness staging (the hand-off gate's
-/// candidate step, one function so a host test can call it).
-pub(crate) fn place_first_send(
-    hg: &mut super::hoff_gate::HandoffGate,
-    sched: &crate::scheduler::Scheduler,
-    reliable: bool,
-) -> u32 {
-    // With the gate on, the candidates are the paths the site's own decision admitted
-    // (`check` before the read): one decision pays for one send, no second read.
+/// The hand-off gate's candidate step for one first send: with the gate on, the
+/// paths the site's own decision admitted (`check` before the read), so one
+/// decision pays for one send and there is no second read. Takes no retention bit;
+/// the caller's one `reliable` branch picks the placement law.
+fn first_send_open(hg: &super::hoff_gate::HandoffGate) -> Vec<u32> {
     let open = if hg.on() { hg.granted() } else { Vec::new() };
     debug_assert!(
         !hg.on() || hg.bypass().is_some() || !hg.has_views() || !open.is_empty(),
         "an untagged first send reached placement with no admitted path"
     );
-    let source_path = if reliable {
-        if hg.on() {
-            sched.place_symbol_among(false, &[], &|id| open.contains(&id)).unwrap_or(0)
-        } else {
-            sched.place_symbol(false, &[]).unwrap_or(0)
-        }
-    } else if hg.on() {
-        sched.best_source_path_among(&|id| open.contains(&id)).unwrap_or(0)
+    open
+}
+
+/// Placement of one first send by the per-symbol law (the reliable arm), and its
+/// witness staging.
+pub(crate) fn place_first_send_symbol(
+    hg: &mut super::hoff_gate::HandoffGate,
+    sched: &crate::scheduler::Scheduler,
+) -> u32 {
+    let open = first_send_open(hg);
+    let source_path = if hg.on() {
+        sched.place_symbol_among(false, &[], &|id| open.contains(&id)).unwrap_or(0)
     } else {
-        super::select_source_path(sched)
+        sched.place_symbol(false, &[]).unwrap_or(0)
     };
     if hg.on() {
         hg.note_first_send_live(source_path);
@@ -345,6 +347,27 @@ pub(crate) fn place_first_send(
     source_path
 }
 
+/// Placement of one first send on the single best path (the non-reliable arm),
+/// and its witness staging.
+pub(crate) fn place_first_send_best(
+    hg: &mut super::hoff_gate::HandoffGate,
+    sched: &crate::scheduler::Scheduler,
+) -> u32 {
+    let open = first_send_open(hg);
+    let source_path = if hg.on() {
+        sched.best_source_path_among(&|id| open.contains(&id)).unwrap_or(0)
+    } else {
+        select_source_path(sched)
+    };
+    if hg.on() {
+        hg.note_first_send_live(source_path);
+    }
+    source_path
+}
+
+/// Feed one framed packet to the encoder, place it on the wire, account for
+/// it, and emit the proactive repair its taper budget owes.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_source(
     framed: bytes::Bytes,
     st: &mut SenderState,
@@ -388,7 +411,11 @@ pub(crate) fn emit_source(
     //
     // Hand-off gate (paper §6.8): a first send goes to a path with room
     // (B_i < β_i), through the same placement law restricted to those paths.
-    let source_path = place_first_send(&mut *ctx.hg, &*ctx.scheduler, pol.reliable);
+    let source_path = if pol.reliable {
+        place_first_send_symbol(&mut *ctx.hg, &*ctx.scheduler)
+    } else {
+        place_first_send_best(&mut *ctx.hg, &*ctx.scheduler)
+    };
     st.last_source_path = source_path;
     // ── `[ETA]`: stamp the sender's own prediction ───────────────────────
     // `E_picked` is `E_i` (`Scheduler::place_e`) of the path the placement
@@ -519,19 +546,13 @@ pub(crate) fn emit_source(
         percap_charge(&mut st.percap_acct, &mut st.percap_out, wire_sym.block_id, source_path);
     }
 
-    // Add to retransmit buffer for P_lost-based retransmit decisions.
+    // Add to the retransmit buffer (NACK, shed, tail sweep).
     // Generation coding disables per-seq ARQ entirely — no retransmit
-    // buffer (so the P_lost retransmit branch never fires and the tail
-    // ARQ sweep never arms) and no per-seq deficit accounting. Recovery
-    // is generation-level (more coded symbols for a short generation).
+    // buffer (so the tail ARQ sweep never arms) and no per-seq deficit
+    // accounting. Recovery is generation-level (more coded symbols for a
+    // short generation).
     if !pol.generation {
-        let epsilon = {
-            let sched = &*ctx.scheduler;
-            super::worst_eps_estimator(&sched)
-                .map(|e| e.loss_rate())
-                .unwrap_or(0.0)
-        };
-        st.retransmit_buffer.insert(wire_sym.block_id, (src_send_ts_us, epsilon, source_path)); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_sent(&st.retransmit_buffer); }
+        st.retransmit_buffer.insert(wire_sym.block_id, (src_send_ts_us, source_path)); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_sent(&st.retransmit_buffer); }
     }
 
     // Redundant send for Realtime: duplicate source on second-best path
@@ -669,7 +690,12 @@ pub(crate) fn emit_source(
                                     flat_rate,
                                     a_star as f64,
                                     crate::control::fec_rate::burst_variance_factor(est),
-                                ); #[cfg(feature = "test-seams")] { st.shed_budget_frac = crate::test_seams::budget_frac(st.shed_budget_frac); }
+                                );
+                            #[cfg(feature = "test-seams")]
+                            {
+                                st.shed_budget_frac =
+                                    crate::test_seams::budget_frac(st.shed_budget_frac);
+                            }
                         }
                         Some((a_star, delta))
                     } else {
@@ -733,8 +759,9 @@ pub(crate) fn emit_source(
                 } else {
                     String::new()
                 };
+                let (rsat, rlaw, pfec) = diag_r_sat(ctx.fec_controller, ctx.scheduler, st.encoder.window_size());
                 crate::readout!(
-                    "[SPAN] t={:.1}s ack={} win=[{},{}] wsize={} a_star={:?} delta={:?} owed={:.2} rr={:.3} debt={:.2} retx_buf={}{}{}{}{}",
+                    "[SPAN] t={:.1}s ack={} win=[{},{}] wsize={} a_star={:?} delta={:?} owed={:.2} rr={:.3} debt={:.2} retx_buf={}{}{}{}{} rsat={:.4} rlaw={} pfec={:.4}",
                     dnow.saturating_sub(pol.span_diag_start_us) as f64 / 1e6,
                     ack,
                     ws,
@@ -750,6 +777,9 @@ pub(crate) fn emit_source(
                     ah,
                     transit,
                     dg,
+                    rsat,
+                    rlaw,
+                    pfec,
                 );
             }
         }
@@ -782,116 +812,39 @@ pub(crate) fn emit_source(
             && !(ctx.hg.on() && ctx.hg.spare_all() <= 0.0)
         {
             st.repair_debt -= 1.0;
+            ctx.stats.fec.proactive_slots.fetch_add(1, Ordering::Relaxed);
 
-            // P_lost-based correction symbol decision:
-            // Check oldest un-ACKed symbol in retransmit buffer.
-            // If P_lost is high enough, retransmit it (immediate decode).
-            // Otherwise, generate a new repair symbol (FEC).
-            let (correction_sym, correction_kind) = {
-                let now = now_us();
-                let (srtt_secs, rttvar_secs, epsilon) =
-                    super::p_lost_inputs(&*ctx.scheduler);
-
-                // Find oldest retransmit candidate and compute P_lost
-                let mut use_retransmit = false;
-                let mut retransmit_seq = 0u64;
-                let oldest = st.retransmit_buffer
-                    .first()
-                    .map(|(s, &v)| (s, v));
-                if let Some((seq, (send_time_us, eps_at_send, _path))) = oldest {
-                    let age_secs = (now.saturating_sub(send_time_us)) as f64 / 1_000_000.0;
-                    let p = crate::control::fec_rate::p_lost(age_secs, eps_at_send, srtt_secs, rttvar_secs);
-                    // P(retransmit) = P_lost(t_k) (paper §3.2):
-                    // probabilistic — a smooth transition from FEC to ARQ.
-                    if crate::clock::random_f64() < p {
-                        // δ-honest shed: a candidate older than D(δ) arrives
-                        // after the receiver's δ-horizon give-up —
-                        // retransmitting it only serializes the stream
-                        // behind a missed deadline. Shed it (within the ρ
-                        // budget) and let this correction slot do fresh
-                        // span-repair work instead.
-                        let age_us_c = now.saturating_sub(send_time_us); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.shed_visit_slot += 1; }
-                        if pol.shed_on
-                            && shed_allowed(
-                                age_us_c,
-                                st.shed_deadline_us_live,
-                                st.shed_total,
-                                ctx.stats.fec.total_source_symbols.load(Ordering::Relaxed),
-                                st.shed_budget_frac,
-                            )
-                        {
-                            st.retransmit_buffer.remove(&seq);
-                            st.nack_retx_at.remove(&seq); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_shed(true); }
-                            st.shed_seqs.insert(seq);
-                            st.shed_total += 1; #[cfg(feature = "test-seams")] crate::test_seams::on_shed_slot(seq, age_us_c, st.shed_deadline_us_live);
-                        } else {
-                            if pol.shed_on
-                                && st.shed_deadline_us_live > 0
-                                && age_us_c > st.shed_deadline_us_live
-                            {
-                                // Past deadline but ρ-budget-refused: the
-                                // serialize arm (visible in DIAG).
-                                st.shed_denied += 1; #[cfg(feature = "test-seams")] crate::test_seams::on_denied_slot(seq);
-                            }
-                            use_retransmit = true;
-                            retransmit_seq = seq;
-                        }
-                    }
-                }
-
-                if use_retransmit {
-                    // The taper copy, counted on every arm: this correction
-                    // slot carries a copy of an already-sent seq rather than
-                    // a fresh coded symbol.
-                    ctx.stats.fec.taper_copy.fetch_add(1, Ordering::Relaxed);
-                }
-                if use_retransmit && pol.diag_on {
-                    // Recovery-suppression trace: the P_lost-branch
-                    // retransmit channel (fed by eps_at_send).
-                    st.mpd_plost_retx += 1;
-                }
-                // A taper copy (`use_retransmit`) is a source COPY, not coded.
-                let kind = if use_retransmit {
-                    crate::monitor::stats::CorrectionKind::SourceCopy
-                } else {
-                    crate::monitor::stats::CorrectionKind::Coded
-                };
-                let sym = if use_retransmit {
-                    // Retransmit: exact source symbol — from the sent-data
-                    // store (reliable: survives window eviction) or the
-                    // encoder window (EVICT).
-                    st.sent_store
-                        .get(&retransmit_seq)
-                        .cloned()
-                        .or_else(|| st.encoder.get_source(retransmit_seq))
+            // Every proactive slot carries a coded symbol (ADR-0079): the
+            // trailing span when the window allows it, otherwise the leading
+            // window. A named hole is recovered reactively (NACK, the
+            // receiver's refresh, the tail sweep) or by decoding; no slot
+            // copies a source symbol.
+            let correction_kind = crate::monitor::stats::CorrectionKind::Coded;
+            let correction_sym = if let Some((a_star, delta)) = span_params {
+                // Trailing solvable-span placement (paper §5.3): code
+                // over [max(ws, end−A*), end) with end = newest+1−Δ —
+                // every member has already landed when the repair does
+                // (FIFO + jitter guard), so the receiver's incremental GE
+                // solves a covered hole at arrival instead of entangling
+                // it with in-flight symbols. Falls back to the
+                // leading-window repair when the window is too young to
+                // trail.
+                let (ws, we) = st.encoder.window_span();
+                let end = (we + 1).saturating_sub(delta);
+                let start = end.saturating_sub(a_star).max(ws);
+                if end > start {
+                    st.encoder
+                        .generate_repair_range(
+                            start,
+                            (end - start).min(u16::MAX as u64) as u16,
+                        )
                         .unwrap_or_else(|| st.encoder.generate_repair())
-                } else if let Some((a_star, delta)) = span_params {
-                    // Trailing solvable-span placement (paper §5.3): code
-                    // over [max(ws, end−A*), end) with end = newest+1−Δ —
-                    // every member has already landed when the repair does
-                    // (FIFO + jitter guard), so the receiver's incremental GE
-                    // solves a covered hole at arrival instead of entangling
-                    // it with in-flight symbols. Falls back to the
-                    // leading-window repair when the window is too young to
-                    // trail.
-                    let (ws, we) = st.encoder.window_span();
-                    let end = (we + 1).saturating_sub(delta);
-                    let start = end.saturating_sub(a_star).max(ws);
-                    if end > start {
-                        st.encoder
-                            .generate_repair_range(
-                                start,
-                                (end - start).min(u16::MAX as u64) as u16,
-                            )
-                            .unwrap_or_else(|| st.encoder.generate_repair())
-                    } else {
-                        st.encoder.generate_repair()
-                    }
                 } else {
-                    // Repair: a new FEC symbol over the leading window.
                     st.encoder.generate_repair()
-                };
-                (sym, kind)
+                }
+            } else {
+                // Repair: a new FEC symbol over the leading window.
+                st.encoder.generate_repair()
             };
 
             // Reliable multipath places the correction by the law with the
@@ -952,6 +905,23 @@ pub(crate) fn emit_source(
         }
     }
 
+}
+
+/// The live r_sat (`[SPAN] rsat=`), rate-law term gauge (`rlaw=`) and the
+/// law's P_fec at its own rate (`pfec=`) of the worst-ε path, read from the
+/// snapshot the rate mix evaluates. 1.0 / "-" / 0.0 when there is no path.
+fn diag_r_sat(
+    fec_controller: &FecRateController,
+    scheduler: &crate::scheduler::Scheduler,
+    window: usize,
+) -> (f64, String, f64) {
+    match worst_eps_path(scheduler) {
+        Some((_, est)) => {
+            let snap = fec_controller.rate_snapshot(est, window);
+            (snap.r_sat(), snap.rlaw(), snap.p_fec())
+        }
+        None => (1.0, "-".to_string(), 0.0),
+    }
 }
 
 /// The worst-ε channel path and its estimator — the path every window-path

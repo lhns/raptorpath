@@ -1,0 +1,32 @@
+c2-100 B0 rows=6 ticks=0
+  joint winner/bound shares: 
+  (no rlaw ticks: B0 binary)
+  rr p10/50/90 nan/nan/nan  rsat p50 nan
+  med per src: cod 0.0809 retx 0.0259 holes 0.0252 fill_coded 0.0110 preempt 0.0037
+  med shares: holes closed by repair 0.433 retx per hole 1.031 redundant repairs 0.858 fill per coded sent 0.136
+c2-100 S1 rows=12 ticks=1462
+  joint winner/bound shares: burst/free=0.016 core/cap=0.002 core/free=0.282 core/sat=0.002 mass/cap=0.053 mass/free=0.263 mass/sat=0.383
+  rr p10/50/90 0.056/0.230/0.405  rsat p50 0.315
+  med per src: cod 0.0808 retx 0.0262 holes 0.0254 fill_coded 0.0115 preempt 0.0036
+  med shares: holes closed by repair 0.444 retx per hole 1.023 redundant repairs 0.851 fill per coded sent 0.143
+c2-100 S2 rows=12 ticks=1458
+  joint winner/bound shares: burst/free=0.010 core/cap=0.003 core/free=0.243 core/sat=0.001 mass/cap=0.069 mass/free=0.270 mass/sat=0.404
+  rr p10/50/90 0.059/0.234/0.412  rsat p50 0.300
+  med per src: cod 0.1882 retx 0.0245 holes 0.0253 fill_coded 0.0216 preempt 0.0025
+  med shares: holes closed by repair 0.854 retx per hole 0.967 redundant repairs 0.877 fill per coded sent 0.115
+c8-100 B0 rows=6 ticks=0
+  joint winner/bound shares: 
+  (no rlaw ticks: B0 binary)
+  rr p10/50/90 nan/nan/nan  rsat p50 nan
+  med per src: cod 0.0040 retx 0.0263 holes 0.0653 fill_coded 0.0017 preempt 0.0013
+  med shares: holes closed by repair 0.026 retx per hole 0.413 redundant repairs 0.558 fill per coded sent 0.412
+c8-100 S1 rows=12 ticks=1247
+  joint winner/bound shares: core/cap=0.008 core/free=0.158 core/sat=0.006 mass/cap=0.156 mass/free=0.177 mass/sat=0.494
+  rr p10/50/90 0.089/0.270/0.500  rsat p50 0.320
+  med per src: cod 0.0039 retx 0.0266 holes 0.0676 fill_coded 0.0016 preempt 0.0013
+  med shares: holes closed by repair 0.024 retx per hole 0.383 redundant repairs 0.549 fill per coded sent 0.424
+c8-100 S2 rows=12 ticks=1236
+  joint winner/bound shares: burst/free=0.002 core/cap=0.024 core/free=0.129 core/sat=0.011 mass/cap=0.173 mass/free=0.155 mass/sat=0.506
+  rr p10/50/90 0.071/0.280/0.500  rsat p50 0.330
+  med per src: cod 0.2486 retx 0.0237 holes 0.0732 fill_coded 0.0309 preempt 0.0051
+  med shares: holes closed by repair 0.420 retx per hole 0.327 redundant repairs 0.821 fill per coded sent 0.130

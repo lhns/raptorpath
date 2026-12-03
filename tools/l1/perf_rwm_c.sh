@@ -109,6 +109,8 @@ esac
 if [[ -n "$GEN_FLAG" && -z "${RWM_PFRAC:-}" ]]; then
     TENV="$TENV RWM_PFRAC=1"
 fi
+# The recorded proof of what reached both endpoints' command lines (RWM_PLACE_T has no engine echo): the final TENV, one line.
+echo "[FWDENV] $TENV"
 
 # The device lists this invocation's topology owns. Set with the mode, read by
 # the qdisc captures at the bottom — one definition, so a capture cannot keep

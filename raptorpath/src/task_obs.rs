@@ -196,7 +196,7 @@ fn long_poll_log() -> &'static parking_lot::Mutex<LongPollLog> {
 
 /// Wall clock now, µs since the UNIX epoch (0 if the clock is before it).
 pub fn unix_us() -> u64 {
-    std::time::SystemTime::now()
+    crate::clock::system_time()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_micros() as u64)
 }

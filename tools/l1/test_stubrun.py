@@ -171,8 +171,8 @@ case "$1" in
         gf="$(gates_fail)"      # plan 67pre: a gates failure on this seat's tree fails the solo re-run too (REAL), STUB_FLAKE passes it (FLAKE)
         case " $* " in
           *" --exact "*) ;;
-          *) if [ -n "${STUB_TARGETS:-}" ]; then      # plan 67pre: the registered touched-integration-test targets show in the suite log
-               for tg in holeclass_reachability recovery_bench sim_nack_test place_arms_reachability s06_no_copy s06_reactive sim_shed_reach sim_lost_tail; do echo "     Running tests/$tg.rs (target/release/deps/$tg-0)"; done
+          *) if [ -n "${STUB_TARGETS:-}" ]; then      # plan 67pre: the registered touched-integration-test targets show in the suite log (as on the real tree: s06_reactive / sim_shed_reach / sim_lost_tail need --features test-seams / sim and run only in the repeat's sim step, registration row #156: not in the suite logs)
+               for tg in holeclass_reachability recovery_bench sim_nack_test place_arms_reachability s06_no_copy; do echo "     Running tests/$tg.rs (target/release/deps/$tg-0)"; done
                echo "test config::stub_ok ... ok"
              fi
              bad=0
@@ -253,7 +253,7 @@ exit $rc
 CAND_SHA = "c" * 40
 BASE_SHA = "b3000701f440d11b1b5ad946c8b36c3623c770cd"
 HIST_BASE = "4926822" + "0" * 33
-SINGLE = ("56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "63")        # the single-seat plans: one build, no LD_BASE_SHA, suite reuse by the reference manifest
+SINGLE = ("56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "63", "70a")        # the single-seat plans: one build, no LD_BASE_SHA, suite reuse by the reference manifest
 S60 = ("60a", "60b")
 S61 = ("61a", "61b")      # status 61 (the c3 sweep): plan 60's single-seat shape with its own tables
 KNEE61 = "88"            # the pilot knee the 61a sessions run on (the rehearsal's PILOT61 W-hat on the stub: 86.5)
@@ -308,6 +308,8 @@ FAST_PATCHES = [
     ("loopdiag_battery.sh", '[ "$P68V" = 1 ] && want=27 ', '[ "$P68V" = 1 ] && want=9 ', 1),
     ("loopdiag_battery.sh", "BU) want=$(( want - 9 )) ;; PH) want=$(( want - 12 )) ;;", "BU) want=$(( want - 3 )) ;; PH) want=$(( want - 4 )) ;;", 1),
     ("plan68.py", "N_REP = 3  ", "N_REP = 1  ", 1),
+    ("plan70.py", "REPS_CAP70 = None  ", "REPS_CAP70 = 2  ", 1),
+    ("loopdiag_battery.sh", '[ "${#tbl[@]}" -eq 36 ] || { echo "ABORT-PLAN70 table', '[ "${#tbl[@]}" -eq 12 ] || { echo "ABORT-PLAN70 table', 1),
     ("loopdiag_p67.sh", "G_ROWS67=96     #", "G_ROWS67=16     #", 1),
     ("plan67.py", "N_BLOCKS = 6  ", "N_BLOCKS = 2  ", 1),
     ("plan67.py", "N_TWIN_REPS = 3  ", "N_TWIN_REPS = 2  ", 1),
@@ -359,6 +361,9 @@ def make_sandbox(root, plan, base_sha, src_text="fn main() {}\n", edits=None):
     shutil.copyfile(os.path.join(HERE, "perf_rwm_c.sh"), os.path.join(tools, "perf_rwm_c.real.sh"))      # the REAL script: the stub driver runs its F2 lines under the real script's shell options (PERF_STUB)
     with open(os.path.join(tools, "perf_rwm_c.sh"), "w", newline="\n") as fh:
         fh.write(PERF_STUB)
+    wt_dst = os.path.join(sb["repo"], "docs", "derivations", "bbrrs-c8-delay")      # plan 70a: s70_score.py loads waits.py by path from here
+    os.makedirs(wt_dst, exist_ok=True)
+    shutil.copyfile(os.path.join(HERE, "..", "..", "docs", "derivations", "bbrrs-c8-delay", "waits.py"), os.path.join(wt_dst, "waits.py"))
     sl_src, sl_dst = os.path.join(HERE, "..", "..", "docs", "derivations", "store-law"), os.path.join(sb["repo"], "docs", "derivations", "store-law")
     os.makedirs(sl_dst, exist_ok=True)      # plans 60a / 60b: s60_score.py imports s60replay / caplog_replay from here
     for f in os.listdir(sl_src):
@@ -1158,6 +1163,122 @@ def expect_calls60(rows):
         out.append([sc[0], sc[1], hint, str(b), sc[2], "timeout=%d" % tmo, "slaw=" + e["RWM_SLAW"], "pool=" + e.get("RWM_STORE_PATH_POOL", "unset"), "reliable=" + e.get("RWM_C_RELIABLE", "unset"),
                     "rdiag=1", "rtobs=" + e.get("RWM_RTOBS", "unset"), "diag=1", "bin=raptorpath"])
     return out
+
+
+def stub_bin70(sb):
+    """The stub engine binary of plan 70a: every token the battery's preflight asks for (the plan-70 ones included), so the test KNOWS the sha it registers as LD_BIN_SHA_EXPECT."""
+    path = os.path.join(sb["logs"], "stub-engine-bin")
+    body = ("#!/bin/sh\n# stub engine binary for plan 70a\n# RWM_STORE\n# RWM_STORE_PATH_POOL\n# RWM_UNIFIED_SHED unified overload shedding ACTIVE\n# RWM_QUIC_CC\n# burst-robust BBR\n"
+            "# quinn congestion controller: BBR\n# [SUMCAP] on=\n# [QCC] t=\n# qal=\n# RWM_RTT_DUMP\n# RWM_SUCC_DUMP RWM_EMIT_BURST\n# RWM_DELTA\n# emission batching ACTIVE\n# emission batching out of scope\n"
+            "# RWM_PERF_RATE_MBIT\n# spc=\n# offered-load pacing ACTIVE\nexit 0\n")
+    with open(path, "w", newline="\n") as fh:
+        fh.write(body)
+    os.chmod(path, 0o755)
+    return path, hashlib.sha256(body.encode()).hexdigest()
+
+
+def case70(plan, path):
+    """Plan 70a on the stubs: the strict suite rule (a reference-manifest MISS aborts), the registered bin_sha check (a wrong binary aborts, never replaced), the per-row run spec at the driver, the 4-row rehearsal
+    (REHEARSAL-PASS with every readout non-null on P2048, RP2048, P1536, RP1024), a whole session through the real battery path, parser, scorer and slot check, the end-of-session replacement of a VOID row
+    (a pool echo that disagrees, a missing [FWDENV] line, a leg drop, a DNF, RWM_HOFF_GATE=1, RWM_BBR_PROBERTT_ROUNDS=3)."""
+    import json
+    import plan70
+    import s70_score
+    tag = "%s/%s" % (plan, path)
+    root = tempfile.mkdtemp(prefix="stubrun-")
+    try:
+        sb = make_sandbox(root, plan, None)
+        binf, sha = stub_bin70(sb)
+        extra = {"LD_REF_MANIFEST": ref56_file(sb, miss=(path == "reuse-miss")), "LD_BIN_SHA_EXPECT": ("0" * 64 if path == "bin-sha-mismatch" else sha), "STUB_BIN_FILE": px(binf)}
+        if path.startswith("void-"):
+            extra["STUB_BAD70"] = {"void-pool": "poolecho", "void-fwdenv": "fwdenv", "void-legdrop": "legdrop", "void-dnf": "dnf", "void-hoff": "hoff", "void-probertt": "probertt"}[path]
+            if path == "void-probertt":
+                extra["STUB_BAD70_AT"] = "4"      # the third slot of the table (RP1024): the echo is asked of RP rows only
+        rehearse = path == "rehearse"
+        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
+        e = era(sb)
+        run_dir = os.path.join(sb["root"], "run")
+        failed = os.path.exists(os.path.join(run_dir, "FAILED-ALL"))
+        builds = [c for c in cargo if "|build " in c]
+        tests = [c for c in cargo if "|test " in c]
+        if path in ("reuse-miss", "bin-sha-mismatch"):
+            token = "ABORT-SUITES plan 70a suite-reuse MISS" if path == "reuse-miss" else "ABORT-BIN-SHA plan 70a"
+            check(f"{tag}: {token} -> FAILED-ALL, rc 5, NOTHING measured (no row-parser call, no driver call, no ld.log) and no terminal marker",
+                  rc == 5 and token in e and failed and rows == [] and driver_lines60(sb) == [] and "LD-ALL-DONE" not in out and "LD-ALL-REHEARSAL-DONE" not in out
+                  and not any(f in ("ld.log", "smoke.log") for _, _, fs in os.walk(run_dir) for f in fs), (rc, tail(e, 6), rows[:2]))
+            EXECUTED.add((plan, path))
+            return
+        marker = "LD-ALL-REHEARSAL-DONE" if rehearse else "LD-ALL-DONE"
+        check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
+        stage = os.path.join(run_dir, "rep" + plan)
+        chk = open(os.path.join(stage, "smoke-check.txt"), errors="replace").read() if os.path.exists(os.path.join(stage, "smoke-check.txt")) else ""
+        check(f"{tag}: ONE stage rep70a (no guard, no BASE tree, one build), the bin_sha equals the built binary and is on record, the smoke check printed SMOKE-PASS and WITNESSES70 ... yes",
+              not os.path.exists(os.path.join(run_dir, "guard")) and len(builds) == 1 and ("equals the registered value " + sha) in e and sha in open(os.path.join(run_dir, "BINSHA.txt")).read()
+              and os.path.exists(os.path.join(stage, "SMOKE-PASS")) and "every witness holds and every readout is non-null: yes" in chk and "SMOKE70-FAIL" not in chk, (builds, tail(e, 6), chk[-900:]))
+        check(f"{tag}: the suite-reuse HIT is on record, no engine suite ran (no cargo test), the tools tests ran", re.search(r"suite-reuse HIT", e) is not None and tests == [], (tests, tail(e, 8)))
+        calls = driver_lines60(sb)
+        plans_seen = {r.split("plan=")[1].split()[0] for r in rows}
+        check(f"{tag}: every row-parser call ran under LD_PLAN=70a, with LD_BASE_SHA empty", plans_seen == {plan} and {re.search(r"base_sha=(\S*)", r).group(1) for r in rows} == {""}, (plans_seen, rows[:1]))
+        env_of = lambda arm: " ".join(plan70.arm_env(arm))  # noqa: E731
+        scen = {"c8-100": ("c2", "c3", "dual")}
+
+        def expect(rowlist):
+            res = []
+            for cell, _, arm, _, _ in rowlist:
+                res.append([scen[cell][0], scen[cell][1], "bulk", str(plan70.arm_bytes(arm)), scen[cell][2], "timeout=150"])
+            return res
+        got = [c[:6] for c in calls]
+        smoke_txt = open(os.path.join(stage, "smoke.log"), errors="replace").read() if os.path.exists(os.path.join(stage, "smoke.log")) else ""
+        if rehearse:
+            want_rows = plan70.plan("70r")
+            check(f"{tag}: the rehearsal ran the 4 registered rows, no battery (no ld.log), no suites, REHEARSAL-PASS printed and persisted, every readout non-null on P2048, RP2048, P1536, RP1024",
+                  len(rows) == 4 and tests == [] and not os.path.exists(os.path.join(stage, "ld.log")) and os.path.exists(os.path.join(stage, "REHEARSAL-PASS")) and "REHEARSAL-PASS" in chk and "REHEARSAL-FAIL" not in chk, (len(rows), chk[-1200:]))
+            check(f"{tag}: the driver saw each rehearsal row's bytes / timeout / hint / scenario in table order", got == expect(want_rows), (got[:2], expect(want_rows)[:2]))
+            heads = re.findall(r"^=== rep=(\d+) seed=(\d+) cell=(\S+) arm=(\S+) attempt=\d+ pipeline=window hint=(\S+) .*? bytes=(\d+) arm_env='([^']*)'", smoke_txt, re.M)
+            check(f"{tag}: the ledger heads carry the arm env (exact strings from plan70.arm_env) and the per-arm bytes",
+                  [(h[2], h[3], h[5], h[6]) for h in heads] == [(c, a, str(plan70.arm_bytes(a)), env_of(a)) for c, _, a, _, _ in want_rows], heads[:3])
+            for a in ("P2048", "RP2048", "P1536", "RP1024"):
+                line = next((ln for ln in chk.splitlines() if ln.startswith("ROW70") and f" {a} " in ln), "")
+                check(f"{tag}: the per-row readout line of {a} has no '-' field the arm needs", line != "" and not s70_score.null_fields(
+                    {k: (None if m_.group(1) == "-" else 1) for k, m_ in ((k, re.search(r"\b%s=(\S+)" % k, line)) for k in s70_score.ALL_FIELDS) if m_}, a, plan70.C8), line[:400])
+            EXECUTED.add((plan, path))
+            return
+        led = led56(stage)
+        table = [x for x in plan70.plan("70a") if (x[3], x[4]) in (("42", 1), ("7", 1))]      # the fast mode's cap is two groups (REPS_CAP70 = 2: (42, 1), (7, 1))
+        table = plan70.plan("70a") if FULL else table
+        want_slots = [(c, a, sd, str(rp)) for c, _, a, sd, rp in table]
+        got_slots = [(r["cell"], r["arm"], str(r["seed"]), str(r["rep"])) for r in led]
+        void = path.startswith("void-")
+        if void:
+            vi = int(extra.get("STUB_BAD70_AT") or 2) - 2      # the slot the stub spoils
+            first = [r for r in led if (r["cell"], r["arm"], str(r["seed"]), str(r["rep"])) == want_slots[vi]]
+            ldtxt = open(os.path.join(stage, "ld.log"), errors="replace").read()
+            st_ = {"void-pool": "WITNESS-FAIL", "void-fwdenv": "WITNESS-FAIL", "void-legdrop": "VOID-LEGDROP", "void-dnf": "VOID-DNF", "void-hoff": "WITNESS-FAIL", "void-probertt": "WITNESS-FAIL"}[path]
+            check(f"{tag}: the first scored slot is {st_} with its reason, a 'REPLACE70 ... reason=' line is in the ledger AFTER the table's last row, the replacement row is LIVE and clean, every other slot has one row",
+                  len(first) == 2 and first[0]["status"] == st_ and first[1]["status"] == "LIVE" and first[1]["problems"] == [] and re.search(r"^REPLACE70 %s %s s%s rep=%s reason=" % (want_slots[vi][0], want_slots[vi][1], want_slots[vi][2], want_slots[vi][3]), ldtxt, re.M) is not None
+                  and ldtxt.index("STAGE70-COMPLETE ") < ldtxt.index("REPLACE70 ") and len(led) == len(want_slots) + 1, [(r["status"], r["problems"]) for r in first])
+            check(f"{tag}: the replacement ran the same arm in the same slot (the driver was called {len(want_slots) + 2 + 1} times)", len(calls) == len(want_slots) + 2 + 1, len(calls))
+            EXECUTED.add((plan, path))
+            return
+        check(f"{tag}: the ledger holds exactly the table's slots in the table's order ({len(want_slots)}), one row each, every row LIVE with its t70 readouts, no t70 error, no problem on any row",
+              got_slots == want_slots and all(r["status"] == "LIVE" and r.get("t70") and not r.get("t70_error") and r["problems"] == [] for r in led),
+              (len(led), [(r["cell"], r["arm"], r["status"], r["problems"], r.get("t70_error")) for r in led if r["status"] != "LIVE" or r["problems"] or r.get("t70_error")][:3], got_slots[:3], want_slots[:3]))
+        check(f"{tag}: every scored row's readouts are non-null for its arm (the real battery path: [FWDENV], [QCC] qbw / qal, scw=, [SUMCAP], waits readouts)",
+              all(not s70_score.null_fields(r["t70"], r["arm"], r["cell"]) for r in led), [(r["arm"], s70_score.null_fields(r["t70"], r["arm"], r["cell"])) for r in led if s70_score.null_fields(r["t70"], r["arm"], r["cell"])][:3])
+        smoke_rows = list(plan70.SMOKE)
+        check(f"{tag}: the driver saw every row's run spec in order: the 2 smoke rows, then the table (bytes, timeout 150, hint, scenario)", got == expect(smoke_rows + table), (len(got), got[:2]))
+        shas = {r["bin_sha"] for r in led}
+        check(f"{tag}: one binary ran every row, its sha is the registered one, and the seat comparison executed on every row", shas == {sha} and all(r["sha_checked"] is True for r in led), shas)
+        ldtxt = open(os.path.join(stage, "ld.log"), errors="replace").read()
+        envl = ldtxt.split("=== env ")[-1].split("\n")[0]
+        check(f"{tag}: the env scrub withholds RWM_PLACE_T, RWM_HOFF_GATE, RWM_BBR_PROBERTT_ROUNDS (and RWM_SLAW, RWM_THREE_TERM), the instrument env is RWM_RTOBS=1 RWM_RDIAG=1 + the arm's timeout", all(t in envl for t in (" RWM_PLACE_T", " RWM_HOFF_GATE", " RWM_BBR_PROBERTT_ROUNDS", " RWM_SLAW ", "RWM_RDIAG=1", "RWM_RTOBS=1")), envl[:600])
+        fw = re.findall(r"^\[FWDENV\] .*$", ldtxt, re.M)
+        sc = open(os.path.join(stage, "score.txt"), errors="replace").read() if os.path.exists(os.path.join(stage, "score.txt")) else ""
+        check(f"{tag}: the score ran: per-row ROW70 lines for every ledger row, the label, VERDICT70", sc.count("\nROW70 ") + (1 if sc.startswith("ROW70") else 0) >= len(led) - 0 and "LABEL70A " in sc and "REDERIVED70 " in sc and "CONTROL-INPUT-R4" in sc and "VERDICT70 " in sc, sc[:500])
+        check(f"{tag}: the slot check (plan70.py check) passed: the stage is DONE, every slot present, none extra", os.path.exists(os.path.join(stage, "DONE")) and os.path.exists(os.path.join(run_dir, "DONE-ALL")))
+        EXECUTED.add((plan, path))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def case60(plan, path):
@@ -3136,7 +3257,7 @@ def case67pre(plan, path):
                 "gates-and-flake": {"STUB_GATES_FAIL": "S1:g_one", "STUB_FLAKE": FLAKE_TEST}, "gates-no-result": {"STUB_GATES_NORESULT": "1"}, "flake-not-quarantined": {"STUB_FLAKE": FLAKE_TEST},
                 "repeat-one-failure": {"STUB_REPEAT_FAIL": "2"}, "s2-dropped": {"LD_DROP_S2": "1"}, "visualizer-fail": {"STUB_VIS_FAIL": "1"}, "golden-fail": {"STUB_GOLDEN_FAIL": "1"},
                 "budget": {"LD_HARD_MIN_S": "99999999"}, "budget-step": {"LD_HARD_MIN_S": "1", "LD_HARD": str(int(time.time()) + 300)},
-                "lock-inherit-fail": {"STUB_LOCK_PARENT": "1"}, "binid-test-mismatch": {"STUB_BINTEST_FAIL": COMMIT67["S1"] + ":t_one"},
+                "lock-inherit-fail": {"STUB_LOCK_PARENT": "1"}, "tools-missing": {"STUB_MISSING_TOOLS": "wasm-pack wasm32-target"}, "binid-test-mismatch": {"STUB_BINTEST_FAIL": COMMIT67["S1"] + ":t_one"},
                 "binid-test-equal-b0": {"STUB_BINTEST_FAIL": COMMIT67["B0"] + "," + COMMIT67["S1"] + ":t_one"}}
         extra.update(envs.get(path, {}))
         if path == "seam-r67-n":      # a session-0 seam without the stub marker: R67_N alone (R67_T1_S is a seam too, so it goes with the marker)
@@ -3184,6 +3305,10 @@ def case67pre(plan, path):
         elif path == "seam-r67-n":
             check(f"{tag}: R67_N set without LD_TEST_SEAMS=1: rc 3, `ABORT-SEAM plan 67pre: test seam(s) active without LD_TEST_SEAMS=1: R67_N` before the locks, nothing ran (no cargo call, no child, no ledger)",
                   rc == 3 and "ABORT-SEAM plan 67pre: test seam(s) active without LD_TEST_SEAMS=1: R67_N" in out + e and cl == [] and not done and not os.path.exists(os.path.join(run_dir, "pre")) and out.count("LOCK-TAKEN") == 0, (rc, tail(out, 6), cl[:3]))
+        elif path == "tools-missing":
+            check(f"{tag}: step 0 (before the locks step and every other): wasm-pack and the wasm32 rustup target missing: rc 5, `ABORT-PREFLIGHT plan 67pre step tools: missing wasm-pack wasm32-target` on record, FAILED-ALL, nothing ran (no cargo call, no lockcheck, no pre dir, no record)",
+                  rc == 5 and failed and "ABORT-PREFLIGHT plan 67pre step tools: missing wasm-pack wasm32-target" in e and cl == [] and not done and no_record and no_ledger
+                  and not os.path.exists(os.path.join(run_dir, "pre")) and "LOCK-INHERITED" not in out, (rc, tail(e, 4), cl[:3]))
         elif path == "lock-inherit-fail":
             check(f"{tag}: step 0: a child that sees another parent pid cannot inherit the locks: rc 5, `ABORT-PREFLIGHT plan 67pre step locks: a child cannot inherit the session's locks` on record, FAILED-ALL, nothing after it (no cargo call, no repeat / binid output, no record), no LOCK-INHERITED in the child's log",
                   rc == 5 and failed and "ABORT-PREFLIGHT plan 67pre step locks: a child cannot inherit the session's locks" in e and cl == [] and not done and no_record and no_ledger and not os.path.exists(os.path.join(run_dir, "pre", "repeat.out"))
@@ -3249,9 +3374,10 @@ def case67pre(plan, path):
             tx = {s: pre("suites-" + s, "TESTS.txt") for s in seats[1:]}
             check(f"{tag}: each seat's suites wrote their own output dir ($RUN/pre/suites-<S>), the engine suites ran, the tools tests were skipped (session 1 runs them)",
                   all("TEST main rc=" in tx[s] and "TEST debug-witness rc=" in tx[s] and "TOOLS-TESTS-SKIPPED" in tx[s] and "TEST parsers" not in tx[s] and "TEST bashtests" not in tx[s] for s in seats[1:]), {s: tx[s][-300:] for s in tx})
-            s2list = "holeclass_reachability recovery_bench sim_nack_test place_arms_reachability s06_no_copy s06_reactive sim_shed_reach sim_lost_tail"
-            check(f"{tag}: the registered touched-integration-test targets are reported per seat as seen in the suite logs (S2: the eight sim / recovery / s06 / holeclass targets; S1: config::), no gate",
-                  "SESSION0 TARGETS seat=S1 seen=[config::] not-seen=[]" in e and (dropped or ("SESSION0 TARGETS seat=S2 seen=[%s] not-seen=[]" % s2list) in e), tail(e, 14))
+            s2list = "holeclass_reachability recovery_bench sim_nack_test place_arms_reachability s06_no_copy"
+            s2miss = "s06_reactive sim_shed_reach sim_lost_tail"      # the real tree: these run only in the repeat's sim step (registration row #156), never in the suite logs
+            check(f"{tag}: the registered touched-integration-test targets are reported per seat as seen in the suite logs (S2: the five default-feature targets seen, s06_reactive / sim_shed_reach / sim_lost_tail not seen as on the real tree; S1: config::), no gate",
+                  "SESSION0 TARGETS seat=S1 seen=[config::] not-seen=[]" in e and (dropped or ("SESSION0 TARGETS seat=S2 seen=[%s] not-seen=[%s]" % (s2list, s2miss)) in e), tail(e, 14))
             rp = pre("repeat", "REPEAT67.txt")
             check(f"{tag}: the repeat runs ran on {'S1' if dropped else 'S1 and S2'} (REPEAT67 lines, zero failing runs; the sim tests twice on S2) and the children inherited run_all's locks (LOCK-INHERITED twice each, never released by them)",
                   "REPEAT67 seat=S1 reached=3 of 3 failing_runs=0" in rp and (dropped or "REPEAT67 seat=S2 reached=3 of 3 failing_runs=0" in rp) and "REPEAT67-DONE bad=0" in rp and (dropped or sum(1 for a in by_seat["S2"] if "--test sim_shed_reach" in a and "--no-run" not in a) == 2)
@@ -4668,6 +4794,8 @@ def case(plan, path):
         return case63(plan, path)
     if plan in ("68", "68r", "68s", "68t", "68u", "68v"):
         return case68(plan, path)
+    if plan == "70a":
+        return case70(plan, path)
     if plan in S60:
         return case60(plan, path)
     if plan == "65":
@@ -4887,7 +5015,7 @@ def want(name):
     return sel is None or name in sel
 
 
-all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "67pre", "67", "67g", "67x", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]]
+all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "70a", "67pre", "67", "67g", "67x", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]]
 phase1 = [(p, v) for p, v in all_cases if not v.startswith("prior-tests") and not (p == "64" and v in P64_AFTER) and not (p == "65" and v in P65_AFTER) and p not in ("67g", "67x")]
 phase2 = [(p, v) for p, v in all_cases if v.startswith("prior-tests") or (p == "64" and v in P64_AFTER) or (p == "65" and v in P65_AFTER) or p in ("67g", "67x")]      # plan 67's launches (67g, 67x) consume the rehearsal's binaries and tools result (REH67); plan 64's launch cases consume the rehearsal's binaries and tools result (REH64)
 t_all = time.time()
@@ -5018,6 +5146,6 @@ if not only:
     check("a changed byte in Cargo.lock, a Cargo.toml, vendor/ or the math / wasm sources each invalidates the suite reuse (ABORT-TESTS)", EXTRA_DONE == set(EXTRA_MISMATCH), set(EXTRA_MISMATCH) ^ EXTRA_DONE)
     check("ADR-0080's flake rule runs in run_suites: a flake outside quarantine.txt aborts (flake-not-quarantined), one on it is recorded and passes (flake-quarantined)", FLAKE_DONE == set(EXTRA_FLAKE), set(EXTRA_FLAKE) ^ FLAKE_DONE)
     check("HARNESS_PATHS covers exactly the candidate plans of run_all (41c, 41d, 46, 47, 48, 52, 53, 54, 54b, 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65) -- the plans LD_REHEARSE is defined for (LD_PRIOR_TESTS: all but 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65, whose reuse is the reference manifest or none)",
-          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "67pre", "67", "67g", "67x", "68", "68r", "68s", "68t", "68u", "68v", "69a", "69b", "69c1", "69c2"})
+          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "67pre", "67", "67g", "67x", "68", "68r", "68s", "68t", "68u", "68v", "69a", "69b", "69c1", "69c2", "70a"})
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

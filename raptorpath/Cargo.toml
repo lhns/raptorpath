@@ -103,6 +103,10 @@ name = "f2_realtime_packed"
 required-features = ["test-seams"]
 
 [[test]]
+name = "s06_reactive"
+required-features = ["test-seams"]
+
+[[test]]
 name = "sim_determinism"
 required-features = ["sim", "test-seams"]
 
@@ -123,9 +127,33 @@ name = "sim_mixed_rho"
 required-features = ["sim", "test-seams"]
 
 [[test]]
+name = "sim_s06_nack"
+required-features = ["sim", "test-seams"]
+
+[[test]]
 name = "sim_cross_os"
 required-features = ["sim", "test-seams"]
 
 [[test]]
 name = "sim_d_frozen"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_models"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_account_clean_link"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_slow_leg_bound"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_truth"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_full_store"
 required-features = ["sim", "test-seams"]

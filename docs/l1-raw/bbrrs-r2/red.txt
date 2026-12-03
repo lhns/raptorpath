@@ -1,5 +1,5 @@
 # red run on scaffold-only tree (law unchanged vs e5d7ffbd)
-pwd=/c/Users/pierr/Documents/claude/raptorpath/.claude/worktrees/bbrrs-r2/raptorpath HEAD=e5d7ffbd3a6701cdab924ed9937c5a86877ad65c
+pwd=<repo>/.claude/worktrees/bbrrs-r2/raptorpath HEAD=e5d7ffbd3a6701cdab924ed9937c5a86877ad65c
 warning: field `nack_expected` is never read
 test transport::bbr_rs::tests::controller_window_tracks_honest_bdp_under_clusters ... ok
 test transport::bbr_rs::tests::app_limited_samples_are_raise_only ... ok
@@ -40,7 +40,7 @@ thread 'transport::bbr_rs::tests::probe_rtt_window_is_f_times_the_pre_expiry_mod
 ProbeRtt window 225000, expected 0.75 x b-hat x 10 ms = 90000 (b-hat 12000000)
 test result: FAILED. 11 passed; 8 failed; 0 ignored; 0 measured; 615 filtered out; finished in 0.06s
 ---- cc_sim
-pwd=/c/Users/pierr/Documents/claude/raptorpath/.claude/worktrees/bbrrs-r2/raptorpath HEAD=e5d7ffbd3a6701cdab924ed9937c5a86877ad65c
+pwd=<repo>/.claude/worktrees/bbrrs-r2/raptorpath HEAD=e5d7ffbd3a6701cdab924ed9937c5a86877ad65c
 thread 'transport::bbr_rs::tests::probe_rtt_exits_after_burst_loss_across_the_markers' (24140) panicked at raptorpath\src\transport\bbr_rs.rs:1870:9:
 thread 'transport::bbr_rs::tests::probe_rtt_exit_installs_the_fresh_round_min' (22500) panicked at raptorpath\src\transport\bbr_rs.rs:1744:9:
 test transport::bbr_rs::tests::probe_rtt_exit_installs_the_fresh_round_min ... FAILED

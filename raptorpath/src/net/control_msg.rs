@@ -477,7 +477,7 @@ fn on_window_ack(
     cum_expected: u64,
     cum_received: u64,
 ) {
-    let (transport, stats) = (ctx.transport, ctx.stats);
+    #[cfg(feature = "test-seams")] let sack_ranges = crate::test_seams::sack_ext_extend(next_expected, sack_ranges, super::MAX_SACK_RANGES); let (transport, stats) = (ctx.transport, ctx.stats);
     let (copa_feed, peer_window_ack) = (ctx.copa_feed, ctx.peer_window_ack);
     let (nack_tx, sack_tx) = (ctx.nack_tx, ctx.sack_tx);
 

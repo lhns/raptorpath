@@ -1,0 +1,42 @@
+== (1) per-row OLS, D on room/r_h (PLAT), big-room arms
+main               n= 42 free: slope=0.996+-0.031 icpt=+0.407 | (D-A_law) on room/rh: slope=0.996+-0.042 icpt=-0.215 | ratio-through-origin med=0.948
+RP                 n= 30 free: slope=1.027+-0.018 icpt=+0.465 | (D-A_law) on room/rh: slope=1.025+-0.017 icpt=-0.077 | ratio-through-origin med=1.001
+main on-plateau    n= 19 free: slope=1.086+-0.079 icpt=-0.036 | (D-A_law) on room/rh: slope=1.069+-0.108 icpt=-0.611 | ratio-through-origin med=0.942
+RP on-plateau      n= 29 free: slope=1.030+-0.019 icpt=+0.441 | (D-A_law) on room/rh: slope=1.027+-0.017 icpt=-0.096 | ratio-through-origin med=0.998
+70a main only      n= 12 free: slope=1.023+-0.049 icpt=+0.313 | (D-A_law) on room/rh: slope=0.975+-0.070 icpt=-0.096 | ratio-through-origin med=0.942
+70a RP only        n= 18 free: slope=1.037+-0.020 icpt=+0.429 | (D-A_law) on room/rh: slope=1.032+-0.018 icpt=-0.107 | ratio-through-origin med=0.996
+70a main+P1024     n= 18 free: slope=0.980+-0.027 icpt=+0.488 | (D-A_law) on room/rh: slope=0.971+-0.026 icpt=-0.083 | ratio-through-origin med=0.918
+
+== per-arm: kappa_eff=(D-A_law)/(room/rh); A_law; A_meas=D-room/rh; res; res/A_law; retry realised=res0/(res0-res_fire); dF seqs; credit=rh*(Eo+m*Er); m; ramp=rh*dD/dt/rh
+B1024   n= 6 D=0.880 room/rh=0.602 keff=0.514 A_law=0.546 A_meas=0.268 res=-0.298 res/A=-0.52 real=+0.46 dF=+57 credit=117 m=1.019 1/(1-pr)=1.043 ramp=+0.001s/s rp/rh=1.020 D-fire_m=0.262 Er=0.197
+B2048   n= 6 D=5.806 room/rh=5.203 keff=0.961 A_law=0.611 A_meas=0.440 res=-0.187 res/A=-0.30 real=+0.71 dF=+33 credit=134 m=0.901 1/(1-pr)=1.043 ramp=+0.116s/s rp/rh=1.012 D-fire_m=0.576 Er=0.223
+B640    n= 6 D=0.357 room/rh=0.141 keff=-0.053 A_law=0.352 A_meas=0.217 res=-0.141 res/A=-0.38 real=+0.34 dF=+14 credit=81 m=1.036 1/(1-pr)=1.044 ramp=-0.000s/s rp/rh=1.019 D-fire_m=0.151 Er=0.134
+L1024   n= 6 D=0.473 room/rh=0.113 keff=-1.092 A_law=0.560 A_meas=0.336 res=-0.201 res/A=-0.37 real=+0.34 dF=+18 credit=126 m=1.028 1/(1-pr)=1.044 ramp=-0.001s/s rp/rh=1.020 D-fire_m=0.240 Er=0.195
+L2048   n= 6 D=0.867 room/rh=0.139 keff=-1.061 A_law=0.982 A_meas=0.712 res=-0.284 res/A=-0.29 real=+0.49 dF=+23 credit=210 m=1.047 1/(1-pr)=1.045 ramp=-0.008s/s rp/rh=1.024 D-fire_m=0.460 Er=0.303
+L640    n= 6 D=0.286 room/rh=0.065 keff=-0.485 A_law=0.353 A_meas=0.234 res=-0.124 res/A=-0.35 real=+0.27 dF=+8 credit=80 m=1.038 1/(1-pr)=1.044 ramp=-0.001s/s rp/rh=1.017 D-fire_m=0.140 Er=0.131
+P112    n= 4 D=0.038 room/rh=0.040 keff=-0.444 A_law=0.055 A_meas=-0.002 res=-0.057 res/A=-1.05 real=+0.15 dF=+8 credit=16 m=1.019 1/(1-pr)=1.044 ramp=+0.000s/s rp/rh=1.022 D-fire_m=0.010 Er=0.040
+P160    n= 4 D=0.053 room/rh=0.019 keff=-1.267 A_law=0.079 A_meas=0.035 res=-0.042 res/A=-0.55 real=+0.09 dF=+3 credit=22 m=1.032 1/(1-pr)=1.047 ramp=-0.000s/s rp/rh=1.029 D-fire_m=0.017 Er=0.044
+P256    n= 4 D=0.089 room/rh=0.036 keff=-1.006 A_law=0.125 A_meas=0.055 res=-0.064 res/A=-0.54 real=+0.01 dF=+7 credit=34 m=1.057 1/(1-pr)=1.045 ramp=-0.000s/s rp/rh=1.021 D-fire_m=0.029 Er=0.059
+P384    n= 4 D=0.166 room/rh=0.064 keff=-0.536 A_law=0.200 A_meas=0.102 res=-0.099 res/A=-0.49 real=+0.21 dF=+11 credit=50 m=1.061 1/(1-pr)=1.045 ramp=-0.000s/s rp/rh=1.022 D-fire_m=0.066 Er=0.084
+P640    n= 4 D=0.359 room/rh=0.167 keff=0.051 A_law=0.356 A_meas=0.200 res=-0.148 res/A=-0.43 real=+0.41 dF=+24 credit=81 m=1.069 1/(1-pr)=1.045 ramp=+0.003s/s rp/rh=1.020 D-fire_m=0.154 Er=0.131
+P640D   n= 1 D=0.333 room/rh=0.116 keff=-0.019 A_law=0.335 A_meas=0.217 res=-0.118 res/A=-0.35 real=+0.32 dF=+8 credit=77 m=1.004 1/(1-pr)=1.043 ramp=-0.009s/s rp/rh=1.015 D-fire_m=0.139 Er=0.130
+P80     n= 4 D=0.031 room/rh=0.037 keff=-0.216 A_law=0.037 A_meas=-0.007 res=-0.043 res/A=-1.19 real=+0.32 dF=+6 credit=11 m=1.008 1/(1-pr)=1.040 ramp=+0.000s/s rp/rh=1.015 D-fire_m=0.007 Er=0.034
+B69     n=12 D=5.708 room/rh=5.225 keff=0.943 A_law=0.636 A_meas=0.364 res=-0.306 res/A=-0.45 real=+0.48 dF=+51 credit=141 m=0.930 1/(1-pr)=1.043 ramp=+0.072s/s rp/rh=1.014 D-fire_m=0.547 Er=0.224
+R69     n=12 D=8.045 room/rh=7.437 keff=1.014 A_law=0.548 A_meas=0.662 res=+0.100 res/A=+0.18 real=+0.42 dF=-84 credit=118 m=1.045 1/(1-pr)=1.045 ramp=-0.006s/s rp/rh=1.010 D-fire_m=0.609 Er=0.197
+Z69     n=12 D=5.634 room/rh=5.218 keff=0.959 A_law=0.598 A_meas=0.380 res=-0.216 res/A=-0.36 real=+0.46 dF=+13 credit=130 m=0.924 1/(1-pr)=1.042 ramp=+0.094s/s rp/rh=1.013 D-fire_m=0.511 Er=0.212
+P1024   n= 6 D=0.766 room/rh=0.398 keff=0.556 A_law=0.537 A_meas=0.364 res=-0.132 res/A=-0.26 real=+0.45 dF=+5 credit=117 m=1.017 1/(1-pr)=1.044 ramp=+0.008s/s rp/rh=1.015 D-fire_m=0.244 Er=0.179
+P1536   n= 6 D=3.310 room/rh=2.883 keff=0.939 A_law=0.543 A_meas=0.355 res=-0.183 res/A=-0.33 real=+0.18 dF=+4 credit=122 m=0.946 1/(1-pr)=1.043 ramp=+0.125s/s rp/rh=1.014 D-fire_m=0.333 Er=0.194
+P2048   n= 6 D=5.416 room/rh=4.985 keff=0.965 A_law=0.651 A_meas=0.477 res=-0.174 res/A=-0.26 real=+0.40 dF=+24 credit=141 m=0.960 1/(1-pr)=1.044 ramp=+0.064s/s rp/rh=1.016 D-fire_m=0.524 Er=0.226
+RP1024  n= 6 D=1.845 room/rh=1.475 keff=0.912 A_law=0.534 A_meas=0.412 res=-0.121 res/A=-0.23 real=+0.40 dF=-11 credit=114 m=1.044 1/(1-pr)=1.044 ramp=-0.012s/s rp/rh=1.010 D-fire_m=0.302 Er=0.192
+RP1536  n= 6 D=4.963 room/rh=4.420 keff=1.020 A_law=0.558 A_meas=0.634 res=+0.083 res/A=+0.15 real=+0.60 dF=-77 credit=116 m=0.997 1/(1-pr)=1.045 ramp=+0.009s/s rp/rh=1.010 D-fire_m=0.490 Er=0.203
+RP2048  n= 6 D=8.285 room/rh=7.641 keff=1.024 A_law=0.564 A_meas=0.745 res=+0.181 res/A=+0.32 real=+0.39 dF=-94 credit=116 m=1.018 1/(1-pr)=1.045 ramp=+0.022s/s rp/rh=1.010 D-fire_m=0.647 Er=0.205
+
+== (4) 70a A6 under F counted once (SRC window, room=C-F, r*p as scored) vs biased
+P2048 biased: med room_b=1221 n(room>300)=6 kappa=1.204 | once: med room=1318 n=6 kappa=1.109 | Fb=2466 F=2375 Fb/F=1.0407 per-row once: 1.10 1.09 1.04 1.13 1.16 1.12
+P1536 biased: med room_b=737 n(room>300)=6 kappa=1.315 | once: med room=822 n=6 kappa=1.178 | Fb=2119 F=2034 Fb/F=1.0419 per-row once: 1.17 1.13 1.20 1.19 1.18 1.14
+P1024 biased: med room_b=96 n(room>300)=0 kappa=- | once: med room=172 n=0 kappa=- | Fb=1918 F=1835 Fb/F=1.0419 per-row once: 13.44 1.49 1.92 1.47 1.41 1.54
+RP2048 biased: med room_b=1816 n(room>300)=6 kappa=1.168 | once: med room=1891 n=6 kappa=1.123 | Fb=1873 F=1799 Fb/F=1.0414 per-row once: 1.10 1.12 1.09 1.14 1.15 1.13
+RP1536 biased: med room_b=1146 n(room>300)=6 kappa=1.230 | once: med room=1216 n=6 kappa=1.160 | Fb=1746 F=1677 Fb/F=1.0413 per-row once: 1.14 1.14 1.13 1.17 1.19 1.19
+RP1024 biased: med room_b=333 n(room>300)=5 kappa=1.647 | once: med room=400 n=6 kappa=1.376 | Fb=1662 F=1595 Fb/F=1.0415 per-row once: 1.36 1.38 1.37 1.47 1.34 1.43
+
+Fb/F all rows PLAT: min 1.0338 max 1.0472 ; SRC: min 1.0360 max 1.0470

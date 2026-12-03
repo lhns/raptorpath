@@ -38,6 +38,18 @@ SCOPES = {
     "below r = eps/(1-eps)": ["c2 B", "c8 B"],
     "c8: the law sees only old holes": ["c8 B", "c8 A", "c8 R"],
     "rho inert at Auto and Realtime under the shipped R": [],  # M04, model only
+    "c2 at every δ": ["c2 B", "c2 A", "c2 R"],  # F01, the §51 block 51 sweep
+    "as wired": SEATS,  # S10, grant = rate by construction; owed = 0 on every [SPAN] line with r > 0
+    "floor 1": SEATS,  # S03, delta=Some(1) on every [SPAN] line
+    "c8: P_lost ≈ 1 on the blocker": ["c8 B", "c8 A", "c8 R"],  # S06, no gauge spec
+    "c2": ["c2 B", "c2 A", "c2 R"],  # S05, floor 60 ms
+    "c8: the 50 ms seed": ["c8 B", "c8 A", "c8 R"],  # S05, input = DEFAULT_SRTT
+    "Realtime low rate: one ack advance per source": [],  # C11, plan 68r LR, outside the seats
+    "68v cells: tau_o constant at 2.970 ms": [],  # K12, branch-only
+    "paced c2": ["E"],  # K04, block E paced rows (PL is not a seat); no gauge spec
+    "sim: b-hat constant at s / 1 ms on every leg": [],  # K13, simulator only, outside the VM seats
+    "sim c8 static W 192-448: hand_bind 0.00 on G7": [],  # K15, simulator only, gate arm not a seat
+    "cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x": [],  # K17, cc_sim and bbr_rs gate rows, not a seat
 }
 
 # tick predicates: parsed line (plib.parse) -> bool

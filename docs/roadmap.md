@@ -98,7 +98,7 @@ flowchart TB
     class lg_k8 decided
 ```
 
-Owner calls are the purple shape. A decided owner call is drawn in the overview only, never in the track trees; an open one is listed under *Waiting on the owner*. The prefix on an overview box is its track. A prerequisite implied by a longer chain is not drawn; the node tables keep every edge.
+Owner calls are the purple shape. A decided owner call is drawn; an open one is not, and is listed under *Waiting on the owner*. The prefix on an overview box is its track. A prerequisite implied by a longer chain is not drawn; the node tables keep every edge.
 <!-- END GENERATED: legend -->
 
 ## Overview
@@ -106,7 +106,10 @@ Owner calls are the purple shape. A decided owner call is drawn in the overview 
 <!-- BEGIN GENERATED: overview -->
 ```mermaid
 flowchart TB
-    subgraph bd_0["Mar 2026"]
+    subgraph bd_0["Earlier (no start date)"]
+        store_defect_b0p_brake>"store · ✔ Start-up<br/>sample skews the in-<br/>flight limit"]
+    end
+    subgraph bd_1["Mar 2026"]
         cod_block_pipeline["cod · ↷ First design:<br/>fixed FEC blocks"]
         infra_early_platform["infra · ✔ Base<br/>connection layer"]
         rate_fec_rate_v1[/"rate · ✔ First<br/>automatic repair-rate<br/>control"/]
@@ -114,10 +117,10 @@ flowchart TB
         model_paper_v1["model · ✔ Unified<br/>FEC/ARQ model paper"]
         model_user_three_dials{{"model · ✔ Owner call:<br/>three dials"}}
     end
-    subgraph bd_1["Apr 2026"]
+    subgraph bd_2["Apr 2026"]
         model_wasm_l0["model · ✔ Shared math<br/>library and browser<br/>simulator"]
     end
-    subgraph bd_2["Jul 2026"]
+    subgraph bd_3["Jul 2026"]
         meas_adr51_scenarios["meas · ✔ Standard test<br/>scenarios and pass<br/>criteria"]
         model_user_no_mode_switch{{"model · ✔ Owner rule:<br/>no mode switches"}}
         meas_l1_harness["meas · ✔ Emulated-<br/>network test rig and<br/>baselines"]
@@ -133,7 +136,7 @@ flowchart TB
         meas_adr52_discipline["meas · ✔ Measurement<br/>discipline"]
         model_vis_continuum["model · ✔ Visualizer<br/>rebuilt on one smooth<br/>law"]
     end
-    subgraph bd_3["Aug 2026"]
+    subgraph bd_4["Aug 2026"]
         rate_est_cadence["rate · ✔ Loss<br/>estimator updates in<br/>batches"]
         perf_ack_merge["perf · ✔ One control<br/>datagram per message"]
         cod_one_pipeline["cod · ✔ One sliding<br/>window for all traffic"]
@@ -142,14 +145,14 @@ flowchart TB
         store_delta_cap[/"store · ✔ In-flight<br/>limit: derived factor<br/>replaces doubling"/]
         rec_goal101[/"rec · ✖ Derived<br/>retransmit timer:<br/>candidates refuted"/]
     end
-    subgraph bd_4["Sep 2026"]
+    subgraph bd_5["Sep 2026"]
         meas_attribution_audit["meas · ✔ What actually<br/>fills each gap"]
         rate_dials_made_real["rate · ✔ Latency dial<br/>becomes a formula"]
         rate_r_battery["rate · ✖ Sending<br/>repair ahead of losses"]
         infra_cleanup_0927["infra · ✔ Whole-<br/>project cleanup pass"]
         infra_fix_program["infra · ✔ Defect fix<br/>program"]
     end
-    subgraph bd_5["Oct 2026"]
+    subgraph bd_6["Oct 2026"]
         perf_emit_batch_law0["perf · ✔ Packets sent<br/>in small bursts"]
         perf_threading_p2a["perf · ✖ All control<br/>logic on one task"]
         perf_io_owner["perf · ✔ One I/O task<br/>per path"]
@@ -157,36 +160,38 @@ flowchart TB
         store_power_law[/"store · ✖ Self-tuning<br/>in-flight limit"/]
         perf_decoder_prune["perf · ✔ Receiver<br/>clears decoder work<br/>more often"]
     end
-    subgraph bd_6["Nov 2026"]
+    subgraph bd_7["Nov 2026"]
         cc_quinn_bbr_collapse>"cc · ⚠ Default BBR<br/>sending window<br/>collapses"]
         meas_guard_41c["meas · ✔ Statistical<br/>merge check"]
         cc_bbrrs_r1["cc · ✔ Our own BBR<br/>against the default"]
         place_wire_price["place · ✔ Paths priced<br/>by measured network<br/>delay"]
+        cc_bbrrs_r2["cc · ✔ Our own BBR:<br/>second round fixes"]
         rec_snapver_law[/"rec · ✔ Outdated loss<br/>reports ignored, by<br/>rule"/]
         model_law_ledger["model · ✔ Audit of<br/>every formula"]
         rec_defect_realtime_framing>"rec · ✔ Realtime<br/>receiver misread<br/>packets (fixed)"]
-        store_s62_j0["store · ✔ Slow link<br/>measured without<br/>jitter"]
-        store_count_rule["store · ✔ Fixed delay-<br/>sample count: none<br/>stable"]
         rec_f2_merge_guard["rec · ✔ Framing fix<br/>regression test"]
         meas_s51_session["meas · ✔ First<br/>measurements away from<br/>bulk setting"]
+        rate_s06_plost_derivation["rate · ✔ Repair slots<br/>send only coded repair"]
+        store_s62_j0["store · ✔ Slow link<br/>measured without<br/>jitter"]
+        store_count_rule["store · ✔ Fixed delay-<br/>sample count: none<br/>stable"]
         rate_evict_session["rate · ✔ Repair test<br/>with droppable late<br/>data"]
-        rate_k4_input_checks>"rate · ⚠ Two repair-<br/>test readings<br/>explained"]
+        rate_k4_input_checks>"rate · ✔ Two repair-<br/>test readings<br/>explained"]
     end
-    subgraph bd_7["Now (in progress)"]
-        cc_bbrrs_r2["cc · ⏳ Our own BBR:<br/>second round fixes"]
-        store_law_derivation["store · ▶ Deriving the<br/>in-flight data limit"]
+    subgraph bd_8["Now (in progress)"]
         model_three_knobs[/"model · ▶ Three<br/>application knobs<br/>(lifetime T, delay<br/>price, order hold H)"/]
+        store_law_derivation["store · ▶ Deriving the<br/>in-flight data limit"]
+        store_fix_maxbw_minrtt[/"store · ▶ Honest link-<br/>rate and delay<br/>measurements"/]
     end
-    subgraph bd_8["Next"]
-        store_defect_b0p_brake>"store · ⚠ Start-up<br/>sample skews the in-<br/>flight limit"]
+    subgraph bd_9["Next"]
         store_sampler_design[/"store · ○ How the in-<br/>flight limit samples<br/>delay"/]
         rate_delta_jitter_fix["rate · ○ Jitter margin<br/>reads wrong direction"]
-        rate_s06_plost_derivation["rate · ○ Repair slots<br/>send only coded repair"]
     end
-    subgraph bd_9["Later (blocked or parked)"]
-        store_fix_maxbw_minrtt[/"store · ⛔ Honest link-<br/>rate and delay<br/>measurements"/]
+    subgraph bd_10["Later (blocked or parked)"]
         store_engine_form_impl[/"store · ⛔ In-flight<br/>limit rebuilt on<br/>measured inputs"/]
     end
+    store_defect_b0p_brake ~~~ cod_block_pipeline
+    store_defect_b0p_brake ~~~ infra_early_platform
+    store_defect_b0p_brake ~~~ rate_fec_rate_v1
     cod_block_pipeline ~~~ rec_plost_sack
     infra_early_platform ~~~ model_paper_v1
     rate_fec_rate_v1 ~~~ model_user_three_dials
@@ -232,30 +237,29 @@ flowchart TB
     perf_decoder_prune ~~~ meas_guard_41c
     cc_quinn_bbr_collapse ~~~ cc_bbrrs_r1
     meas_guard_41c ~~~ place_wire_price
-    meas_guard_41c ~~~ rec_snapver_law
-    cc_bbrrs_r1 ~~~ model_law_ledger
-    place_wire_price ~~~ rec_defect_realtime_framing
-    rec_snapver_law ~~~ store_s62_j0
-    model_law_ledger ~~~ store_count_rule
+    meas_guard_41c ~~~ cc_bbrrs_r2
+    cc_bbrrs_r1 ~~~ rec_snapver_law
+    place_wire_price ~~~ model_law_ledger
+    cc_bbrrs_r2 ~~~ rec_defect_realtime_framing
+    rec_snapver_law ~~~ rec_f2_merge_guard
+    model_law_ledger ~~~ rec_f2_merge_guard
     rec_defect_realtime_framing ~~~ rec_f2_merge_guard
-    store_s62_j0 ~~~ rec_f2_merge_guard
-    store_count_rule ~~~ meas_s51_session
-    rec_f2_merge_guard ~~~ rate_evict_session
-    meas_s51_session ~~~ rate_k4_input_checks
+    rec_f2_merge_guard ~~~ meas_s51_session
+    rec_f2_merge_guard ~~~ rate_s06_plost_derivation
+    rec_f2_merge_guard ~~~ store_s62_j0
+    meas_s51_session ~~~ store_count_rule
+    rate_s06_plost_derivation ~~~ rate_evict_session
+    store_s62_j0 ~~~ rate_evict_session
+    store_count_rule ~~~ rate_k4_input_checks
     rate_evict_session ~~~ rate_k4_input_checks
-    rate_k4_input_checks ~~~ cc_bbrrs_r2
-    rate_k4_input_checks ~~~ store_law_derivation
     rate_k4_input_checks ~~~ model_three_knobs
-    cc_bbrrs_r2 ~~~ store_defect_b0p_brake
-    store_law_derivation ~~~ store_defect_b0p_brake
-    model_three_knobs ~~~ store_defect_b0p_brake
-    store_defect_b0p_brake ~~~ store_sampler_design
-    store_defect_b0p_brake ~~~ rate_delta_jitter_fix
-    store_defect_b0p_brake ~~~ rate_s06_plost_derivation
-    store_sampler_design ~~~ store_fix_maxbw_minrtt
-    rate_delta_jitter_fix ~~~ store_fix_maxbw_minrtt
-    rate_s06_plost_derivation ~~~ store_fix_maxbw_minrtt
-    store_fix_maxbw_minrtt ~~~ store_engine_form_impl
+    rate_k4_input_checks ~~~ store_law_derivation
+    rate_k4_input_checks ~~~ store_fix_maxbw_minrtt
+    model_three_knobs ~~~ store_sampler_design
+    store_law_derivation ~~~ rate_delta_jitter_fix
+    store_fix_maxbw_minrtt ~~~ rate_delta_jitter_fix
+    store_sampler_design ~~~ store_engine_form_impl
+    rate_delta_jitter_fix ~~~ store_engine_form_impl
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
     rec_reliable_window --> place_marginal_cost
@@ -272,17 +276,16 @@ flowchart TB
     cod_unified_span --> cod_one_pipeline
     rate_dials_made_real --> rate_r_battery
     meas_guard_41c --> cc_bbrrs_r1
-    store_s62_j0 --> store_count_rule
     rec_f2_merge_guard --> meas_s51_session
+    store_s62_j0 --> store_count_rule
     rate_evict_session --> rate_k4_input_checks
     model_law_ledger --> store_law_derivation
-    store_count_rule --> store_defect_b0p_brake
-    store_defect_b0p_brake --> store_sampler_design
-    rate_k4_input_checks --> rate_delta_jitter_fix
     model_law_ledger --> store_fix_maxbw_minrtt
     cc_bbrrs_r2 --> store_fix_maxbw_minrtt
+    store_defect_b0p_brake --> store_sampler_design
+    rate_k4_input_checks --> rate_delta_jitter_fix
     store_fix_maxbw_minrtt --> store_engine_form_impl
-    linkStyle 76 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 78 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -298,17 +301,16 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class cod_block_pipeline,rec_goal101,rate_r_battery,store_power_law,perf_threading_p2a,meas_c8_aggregation_arc dead
-    class cod_unified_span,cod_one_pipeline,rec_reliable_window,rate_fec_rate_v1,rate_dials_made_real,store_adr72_one_law,rec_defect_realtime_framing,place_marginal_cost,place_wire_price,cc_bbr_default,meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_guard_41c,model_wasm_l0,model_vis_continuum,infra_early_platform,infra_cleanup_0927,infra_fix_program,meas_s51_session succ
-    class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
+    class cod_unified_span,cod_one_pipeline,rec_reliable_window,rate_fec_rate_v1,rate_dials_made_real,rate_k4_input_checks,store_adr72_one_law,store_defect_b0p_brake,rec_defect_realtime_framing,place_marginal_cost,place_wire_price,cc_bbr_default,meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_guard_41c,model_wasm_l0,model_vis_continuum,infra_early_platform,infra_cleanup_0927,infra_fix_program,rate_s06_plost_derivation,meas_s51_session succ
+    class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,cc_bbrrs_r2,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
     class rec_cost_ratio_decision,rate_retention_is_rho,model_user_three_dials,model_user_no_mode_switch,meas_user_consolidate_arc decided
     class rate_est_cadence,store_delta_cap,rec_f2_merge_guard,perf_ack_merge,perf_emit_batch_law0,perf_io_owner,perf_decoder_prune vsucc
-    class rate_k4_input_checks,store_defect_b0p_brake,cc_quinn_bbr_collapse finding
-    class rate_delta_jitter_fix,store_sampler_design,rate_s06_plost_derivation next
-    class store_law_derivation,model_three_knobs inprog
+    class rate_delta_jitter_fix,store_sampler_design next
+    class store_law_derivation,store_fix_maxbw_minrtt,model_three_knobs inprog
     class store_s62_j0 mixed
+    class cc_quinn_bbr_collapse finding
     class cc_bbrrs_r1 bad
-    class cc_bbrrs_r2 waiting
-    class store_engine_form_impl,store_fix_maxbw_minrtt blocked
+    class store_engine_form_impl blocked
 ```
 <!-- END GENERATED: overview -->
 
@@ -346,10 +348,18 @@ flowchart TB
 | Re-report timer gets a real delay | ⛔ blocked | Giving the receiver a real delay for its re-report timer; it waits for the in-flight limit fix, because until then the timer's limits decide its value anyway. |
 | Hidden re-send limit: measure, then justify | ○ next | First measuring how often a hidden rule that limits re-sends per loss report actually bites, then justifying it in the paper or removing it. |
 | Do re-sends wait behind new data | ○ next | Checking whether re-sent packets have to wait behind new data in each path's send queue, which would slow the recovery of lost packets. |
-| Lost packet neither resent nor dropped | ⚠ open | When late data may be dropped (ρ below 1), a lost packet can be neither re-sent nor dropped, and the transfer then waits for the receiver to skip it; a lost final packet with nothing after it is never resolved. |
-| Mixed retention settings stall a transfer | ⚠ open | A sender that may drop late data talking to a receiver that never skips a missing packet stalls almost at once (ack 49 of 12 147 in the simulation); matched settings finish. |
+| Lost packet neither resent nor dropped | ⏸ parked | When late data may be dropped (ρ below 1), a lost packet can be neither re-sent nor dropped, and the transfer then waits for the receiver to skip it; a lost final packet with nothing after it is never resolved. |
+| Mixed retention settings stall a transfer | ⏸ parked | A sender that may drop late data talking to a receiver that never skips a missing packet stalls almost at once (ack 49 of 12 147 in the simulation); matched settings finish. |
 | Merge guard for the ADR-0084 sender side | ⛔ blocked | The test the sender-side give-up change must pass before it merges: the usual settings behave exactly as before, and at the low-latency setting each new part is shown to have actually run. |
-| Give-up deadline D defects on main | ⚠ open | Three faults in how the engine sets the age before a lost packet may be given up: on two paths it follows whichever path currently looks lossiest, so it jumps between the fast and slow path; before the first round-trip sample it uses a 50 ms placeholder; and it is only refreshed when new data is sent, so it freezes during the end of a transfer. |
+| Give-up deadline D defects on main | ⏸ parked | Three faults in how the engine sets the age before a lost packet may be given up: on two paths it follows whichever path currently looks lossiest, so it jumps between the fast and slow path; before the first round-trip sample it uses a 50 ms placeholder; and it is only refreshed when new data is sent, so it freezes during the end of a transfer. |
+| Recovery timer that is a timeout, not a poll | ○ next | The tail-sweep timer is capped at 100 ms below a 180-2 268 ms loop, so it expires 361-572 times a run as a poll. |
+| NACK resend budget that scales with the rate | ⛔ blocked | The NACK budget floor is an absolute 10 resends per 5 ms, which falls short above about 2 000 lost symbols a second; its gauges already show 2.9-12.5 % of gap reports dropped. |
+| Span deadline from the path delay, not the queue | ⛔ blocked | The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick. |
+| Sender deadline and receiver hold disagree | ⚠ open | On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms. |
+| Main's c8 in-order delay sits at seconds under a pinned sender store | ⚠ open | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. |
+| A path whose connection idles out is never re-dialled | ⚠ open | When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back. |
+| Auto hole-life classes | ⛔ blocked | Derive the hole-life model for Auto with coded-fill, drop-born and reorder hole classes (coded fills 35-46 % of fills, original-order share 0.47-0.59), formula in the paper first; then register a test of D = max(slow-leg delay, hole frontier) on rows not used so far. Waits on the send-buffer fix, since 23-79 % of today's Auto holes come from that defect. |
+| Re-dial dead legs | ○ next | Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after its own declared idle timeout, with the tests of leg-liveness section 8.6 (T1-T14) and the six build commits of leg-rejoin-owner-loop.md. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -358,70 +368,85 @@ flowchart TB
 | Latency dial becomes a formula | ✔ done · successful | The engine's latency dial became a formula instead of a three-way switch on the preset, and the repair rate a blend of two always-computed terms; the three presets behave as before, and every setting between them is now defined. |
 | Repair-success estimate jumps, not curves | ⚠ open | Open problem: the code that estimates how often extra repair data helps jumps from zero to one half at one point, where the paper describes a smooth curve. |
 | Reference test of repair success | ⏳ waiting | A test that runs the engine's real encoder and decoder to measure how often repair data recovers a loss, to settle the repair-rate formula. |
-| Repair-timing shape has no effect | ⚠ open | Open problem: the law that shapes when repairs are sent has no effect as the code calls it, so repairs go out at the flat rate. |
 | Repair test with droppable late data | ✔ done · unrated | Measuring the repair loop on a low-latency path that may drop late data, with the sender paced below the link rate: a rehearsal, then the measured runs, to feed the reference test of repair success. |
-| Full-path repair cap: verdict | ○ next | Deciding, from a run that does not overload the link, whether the cap that zeroes the repair rate on a full path is a defect. |
-| Two repair-test readings explained | ⚠ open | Two readings from the paced repair test needed explaining before the comparison with the model. The jitter allowance reads the jitter of the wrong direction, so it always sits at its minimum (an engine defect to fix). The repair share only looked too high because the bound it was checked against forgot one kind of repair slot. |
+| Two repair-test readings explained | ✔ fixed | Two readings from the paced repair test needed explaining before the comparison with the model. The jitter allowance reads the jitter of the wrong direction, so it always sits at its minimum (an engine defect to fix). The repair share only looked too high because the bound it was checked against forgot one kind of repair slot. |
 | Jitter margin reads wrong direction | ○ next | The sender sizes a jitter safety margin from the jitter of traffic coming back to it, not of the traffic it sends, so the margin is always at its minimum. The fix reads the jitter the receiver reports, with a derivation and a guard. |
 | Repair-rate readout | ○ next | Adding a readout of how much repair data the formula asks for and which limit is in control, without changing behaviour. |
 | Too much repair sent: verdict | ⚠ open | The repair rate spends about a fifth of the link on repair where real loss is about 3 %; decide whether that is a defect and derive the fix, in parallel with the re-send fix, since this is where the lost throughput is. |
-| Repair slots send only coded repair | ○ next | Some repair slots re-send a copy of an old packet instead of coded repair data. This removes that re-send path so every repair slot carries coded repair, after an ADR and the paper change, with tests that no copies go out and that dropping past-deadline packets still works. |
+| Repair slots send only coded repair | ✔ done · successful | S06 removed the copy path for repair, so repair goes as coded slots: on the hardest cell in-order delay fell from 5.7 s to 1.3 s and speed rose 6.6 %, at 16 to 21 % more sender CPU. It is merged to main. |
 | Late-data drop budget ignores ρ | ⚠ open | The budget for dropping late data when retention is partial (ρ below 1) is computed from a flawed loss estimate and does not use ρ at all; decide whether that is a defect and derive the budget from ρ. |
 | Decided repair-budget split never wired | ⚠ open | An earlier architecture decision (ADR-0050) set the repair sent ahead of losses to the total budget minus the expected re-sends; that code is called only from tests, and a re-send is not cancelled when decoding has already recovered its packet. |
 | Owner calls on repair-rate mismatches | ⛔ blocked | Owner decision on five mismatches between the paper and the code in how much repair data to send. |
 | Repair rate: paper and code agree | ⛔ blocked | Making the paper and the code agree on how much repair data to send, with a test for every remaining difference. |
-| Readout: which repair-rate term controls | ⛔ blocked | Adding a readout that shows which part of the repair-rate formula is actually in control. |
 | Loss estimator approximations | ⛔ blocked | Checking and tightening three approximations inside the loss and delay estimators. |
 | Rules for droppable data made smooth | ⛔ blocked | Fixing the rules that only act when data may be dropped, so they follow the dials smoothly and read honest delays. |
-| Low-rate repair cancelled by acks | ⚠ open | At a low sending rate each packet is acknowledged before the next one goes out, and every acknowledgement cancels the repair it owed, so Realtime at 36 packets a second sends about 2.5 % repair where its own law asks for about 45 %, on every design. |
+| Repair success law against the engine's own outcomes | ○ next | The repair success formula predicts certainty (1.000) where the engine closes fewer holes by repair (reviewed brackets: c2 about 0.43-0.77, c8 0.43-0.78 once reordering holes are excluded); the comparison is not yet the same event, so build a same-event readout first, then fix the law. |
+| Repair window law that responds to loss | ○ next | The repair window law never responds to the loss estimate or its variance, and at c2 and c8 its output has no effect at all: a separate head-side cap of 200 sets the window (review: wsize 201 was the wrong witness). |
+| Loss estimator that reads bursty loss | ○ next | The loss-rate estimator reads below the true loss on about 60 % of ticks because it treats each loss burst as a new regime; the registered per-datagram feed fix is wrong. |
+| Loss-burst variance as its sentence defines it | ○ next | The burst-variance estimator computes 2g/(p+r) - 1 where the sentence needs g* + g(2/(p+r) - 2), an over-read of 1.05-1.28x. |
+| Loss feed counts local send-buffer drops as wire loss | ⚠ open | At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn's full send buffer look like wire loss to the receiver; the formula ledger marks this input OK. |
+| Proactive repair slots fire in steady state | ⚠ open | On plan 69's low-rate stage the proactive repair slot counter steps above zero on 4 of 12 rows at 9-56 s, in steady state, where the repair-debt derivation predicted zero; that derivation is to be re-read before any engine change to the debt rule. |
+| Loss feed over-reads at low rate | ⚠ open | On the low-rate Realtime cell (about 36 datagrams a second) the loss the rate laws are fed reads 1.10-1.48 times the wire loss on every stored row, on main and on the gate build alike; the cause is not yet diagnosed. |
 | In-flight limit: derived factor replaces doubling | ✔ done · very-successful ⚠ | Replaced a hand-picked doubling factor in the in-flight data limit with one derived from the latency dial, cutting queueing delay at equal throughput. |
 | One in-flight limit, any path count | ✔ done · successful ⚠ | Made one in-flight data limit rule apply to any number of paths, removing a special case for single-path links. |
 | Self-tuning in-flight limit | ✖ dead end | Tried a self-tuning in-flight limit that hunts for the best throughput-to-delay balance; its measurements were too noisy to work. |
-| What enforces the latency setting | ▶ in progress | Working out whether the congestion controller or the in-flight data limit should carry the latency setting; the answer so far is the limit. |
 | Deriving the in-flight data limit | ▶ in progress | Working out the formula for how much unconfirmed data the sender may hold, from the link and the delay dial, instead of a fixed number that is far too big. |
 | Readout for the in-flight limit | ⏳ waiting | Engine logging that shows, per window, the inputs and outputs of the in-flight data limit, so the session can read its floors. |
 | Slow link measured without jitter | ✔ done · mixed | Measured the slow link with its delay jitter switched off: the delay floor still depended on how many samples were counted, so the point where throughput tops out (the knee) could not be read. |
 | Fixed delay-sample count: none stable | ✔ done · unrated | Checked on the existing runs whether a fixed number of delay samples gives a stable floor: none does, and the in-flight limit's start-up estimate of one of its terms turned out to be faulty. |
-| Start-up sample skews the in-flight limit | ⚠ open | The in-flight data limit estimates its delay floor from the first few quarter-seconds of a connection, so one odd early sample can skew it for the whole run. |
+| Start-up sample skews the in-flight limit | ✔ fixed | The in-flight data limit estimates its delay floor from the first few quarter-seconds of a connection, so one odd early sample can skew it for the whole run. |
 | How the in-flight limit samples delay | ○ next | Work out how the in-flight data limit should sample delay, since the no-queue delay shows up mostly after retransmissions and a quarter-second window usually misses it. |
-| In-flight safety margin too small | ⚠ open | Open problem: with correctly measured delay floors, the in-flight data limit's safety margin is too small on the 100 Mbit single-path test, so it would set the limit below the point where throughput tops out. |
 | In-flight limit stuck at its ceiling | ⚠ open | Open problem: on the hardest two-path test the in-flight data limit is stuck at its ceiling, because both of its inputs read far too high. |
 | Network check of rebuilt in-flight limit | ⛔ blocked | Real-network check of the rebuilt in-flight data limit, confirming it no longer sits stuck at its ceiling. |
 | Network test: limit follows latency dial | ⛔ blocked | Real-network test of tying the in-flight limit to the latency dial, including one low-latency row. |
 | In-flight limit rebuilt on measured inputs | ⛔ blocked | Rebuilding the in-flight data limit on measured link rate and delay, written as a derived formula first. |
 | In-flight limit follows the latency dial | ⛔ blocked | Making the in-flight data limit follow the latency dial smoothly, so lower-latency settings queue less. |
-| Honest link-rate and delay measurements | ⛔ blocked | An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix. |
+| Honest link-rate and delay measurements | ▶ in progress | An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix. |
+| Honest inputs for the store allowance | ○ next | The store allowance and its two echo-based inputs (the lifetime minimum and the boot brake) ship together with the store law and have no derivation yet. |
+| Store limit from the right holding time | ○ next | The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms. |
+| Stalled live leg holds the store | ⚠ open | During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped. |
 | Packets go to the cheapest path | ✔ done · successful | One continuous rule decides which path carries each packet, the one where adding it costs least, instead of equal striping or switching between load regimes. |
 | Spreading retransmissions across paths | ⏳ waiting | A wiring change that lets retransmissions be spread across paths differently has been built but never fully measured. |
+| Slow-leg repair arrives too late | ⚠ open | On the dual-path c8 cell the reliable placement law sends about 68 % of corrections to the slow leg, whose delay then grows past the receiver horizon (2 x W_cap), so about 40 k repair symbols with S06, or 90 k source copies on the old path, arrive too late to use. |
 | Paths priced by measured network delay | ✔ done · successful | Fixed a bug where an idle path could stay priced too high and never be used again, by pricing each path on its measured network delay. |
-| One record per path: design | ⏳ waiting | A design for keeping all of each path's measurements in one place instead of in several slightly different copies. |
 | Path measurements moved into one record | ⏳ waiting | Moving each path's measurements into one per-path record with no change in behaviour; it is built and waits for its merge check. |
-| Owner calls on per-path record design | ○ next | Owner decision on five open design questions for keeping each path's measurements in one place. |
 | One record per path: build | ⛔ blocked | Keeping all of each path's measurements in one place instead of in several slightly different copies. |
+| Placement temperature re-derived | ⛔ blocked | The placement law's fixed temperature 0.15 reads two to four times too hot against the spread the network actually shows, on the law's own delay reference. Correct the paper sentence and re-derive the temperature from measured inputs once the in-flight count and the network-library queue are honest. |
+| Placement load term that reads the real queue | ⛔ blocked | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. |
+| Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
+| At c8 placement queues the fast leg because both inputs of its load term are dishonest | ⚠ open | At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement's load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
 | Default BBR sending window collapses | ⚠ open | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
 | Our own BBR against the default | ✔ done · bad ⚠ | Our own fixed BBR controller stopped the default controller's window collapse but cost a little throughput and CPU, so it was not adopted; a later check also found it delayed delivery. |
-| Our own BBR: second round fixes | ⏳ waiting | Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs. |
+| Our own BBR: second round fixes | ✔ done · unrated | Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs. |
 | Can our controller set the pace | ⏳ waiting | Checked what our controller would need in order to set the sending pace itself; the standard library ignores the pace a controller asks for. |
 | Pacing hook in our library copy | ⏳ waiting | Adding a small hook to our own copy of the network library so our controller can set the sending pace. |
 | Minimum delay includes our own queue | ⚠ open | Open problem: the minimum delay the system measures includes time spent in its own send queue, so it reads ten or more times too high. |
-| Our BBR round 2: network test | ⛔ blocked | Real-network test of the second round of fixes to our own BBR controller, now also measuring how long data waits before delivery. |
 | First measurement of controller-set pacing | ⛔ blocked | First measurement of letting our controller set the sending pace itself, watching how much data then waits in the send queue. |
+| Scored test of our BBR without the gate | ○ next | The scored real-network test of our own BBR controller alone (no hand-off gate) against main, with the window-collapse check on the same binary, so the owner can decide whether it becomes the default. |
 | Owner call: make our BBR default | ⛔ blocked | Owner decision on whether our BBR controller replaces the standard one by default. |
 | Copa readers use shared path records | ⛔ blocked | Moving the parts that read the Copa controller onto the shared per-path measurements and replacing its per-setting table with one smooth rule. |
 | Our own BBR made the default | ⛔ blocked | Making our BBR controller the default, recorded as a new architecture decision. |
 | BBR/Copa hybrid build | ⏸ parked | Designing a controller that blends BBR's speed with Copa's low queues, with pass or fail targets fixed before anything is built. |
-| Our BBR forgets the link rate when the sender idles | ⚠ open | When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path. |
+| Copa minimum delay that does not feed on its own queue | ⛔ blocked | Copa's minimum-delay filter sits inside the store's own loop and grows or collapses; it needs a queue-free sample class, not only a better input. |
+| Copa queue detector that sees a long queue | ○ next | Copa's queue floor is a quantile of its own signal, so a queue held for more than 10 s is never detected, and its window sits at the 10 000 clamp on most c2 ticks. |
+| Gauge and provenance for our BBR's ack-height term | ○ next | Our BBR's ack-height term is 12-25 % of its window at the median (40-48 % at p95) with no gauge and no provenance beyond the port. |
+| Our BBR's window covers the loaded loop time | ⏸ parked | Our BBR's ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths. |
+| Our BBR without the gate moves the slow leg's queue into quinn | ⚠ open | At c8 our BBR without the gate reads 1.35-1.45 times the in-order delay of the standard BBR. The slow leg's queue does move into quinn's send queue, but that adds about nothing. The extra delay is time spent waiting for lost packets, while both BBRs keep the sender's store full: under the same full store ours holds more unrepaired holes, because its fast leg's round trip is shorter. The hand-off gate avoids the full store and cuts the delay about 40 times. |
+| Our BBR loses about 1 % goodput at c2 | ⚠ open | On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why. |
+| Our BBR's rate estimate over-reads under jitter | ⚠ open | Under delay jitter our BBR's max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter. |
+| Start-up window held at twice init | ⚠ open | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. |
+| Scored VM session: BBR plus gate | ○ next | The next scored real-network test of our BBR together with the hand-off gate against main, under a revised clause set that drops the measures that cannot judge (c2 throughput at the link ceiling, CPU across stages) and adds absolute checks (every run finishes, no window collapse, honest loss feed), with the gate's CPU fix reported. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
 | One I/O task per path | ✔ done · very-successful | Gave each network path its own input and output task, which raised single-path throughput by about half. |
 | Receiver clears decoder work more often | ✔ done · very-successful | Made the receiver clean up finished decoding work more often, which raised fast two-path throughput by about a fifth. |
-| Cheaper bookkeeping in our BBR | ⏳ waiting | Cutting the per-packet bookkeeping cost of our own BBR controller to at most twice that of the standard one. |
 | Deriving the send-burst size | ○ next | Working out how many packets the sender should send in one burst instead of using a hand-picked sixty-four. |
 | Benchmark tool ignores the config file | ⚠ open | The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run. |
-| Gate costs CPU through a timer | ○ next | The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too. |
+| Gate costs CPU through a timer | ▶ in progress | The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too. |
+| Send buffer bound in step with the pooled store | ○ next | quinn's datagram send buffer is 4 MiB per path while the store is pooled; at c8 our BBR reached 92 % of it. |
 | Repair-share bound counts every slot | ▶ in progress | The check on the measured repair share forgot that some repair slots are spent re-sending old data instead of new repair symbols. The fix adds them, and the model's definition is checked to mean the same thing. |
 | Collapse detector misfires on large limits | ⚠ open | The rule that tells a collapsed run from a healthy one wrongly flags healthy comparison runs with a large in-flight limit on the slower test link; the wide delay tail there is not yet explained. |
 | Standard test scenarios and pass criteria | ✔ done · successful | Fixed a set of standard test scenarios with falsifiable win conditions, and got the simulated gate suite to pass them. |
@@ -429,28 +454,36 @@ flowchart TB
 | Combining a fast and slow path | ↷ superseded | Early attempts to add up the speed of a fast and a slow path were judged a failure, but the tests were later shown to be blocked by three hidden problems. |
 | Tests ran with cross-path coding off | ✔ fixed | A period when the test rig never switched on cross-path group coding, so results that were meant to measure it cannot be trusted; fixed by a new baseline with a check that the feature is live. |
 | What works where, on real hardware | ✔ done · unrated | After the picture of what works where had been overturned three times, the settled real-hardware evidence was consolidated into one verdict; its recommendation became the default settings. |
-| Measurement discipline | ✔ done · successful | Wrote down the measurement rules every real-network result must follow, such as fixing predictions before a run. |
-| Formula-first review | ✔ done · successful | After a limit rule turned out to be wrong in shape despite passing every test, every rule must now be written as a formula and derived before it is coded. |
+| Measurement discipline | ✔ done · successful ⚠ | Wrote down the measurement rules every real-network result must follow, such as fixing predictions before a run. |
+| Formula-first review | ✔ done · successful ⚠ | After a limit rule turned out to be wrong in shape despite passing every test, every rule must now be written as a formula and derived before it is coded. |
 | What actually fills each gap | ✔ done · unrated | An audit of what actually fills each gap left by a missing packet showed that a headline counter averaged two different cases: on one path under 1 % of gaps fill by themselves, on two paths over 92 % do. |
 | Statistical merge check | ✔ done · successful ⚠ | Built the statistical check that every change must pass before merging, calibrated against identical runs. |
-| Merge check misreads start and end | ⚠ open | Open problem: one reading in the merge check measured the start or the end of a run rather than the network path, so it scored good fixes as worse. |
-| Finish-time check uses the wrong delay | ⚠ open | Open problem: the script that checks the finish-time prediction uses a different delay than the formula itself, and one of its checks fails. |
-| Two-path baseline runs sometimes collapse | ⚠ open | Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy. |
-| Delay readout prints whole milliseconds | ⚠ open | Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links. |
-| Measurements with droppable data | ⛔ blocked | A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself. |
-| Merge check only tests bulk | ○ next | The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone. |
-| Per-path readouts for two-path runs | ○ next | Fix the measurements that only work on one path, so the next two-path run can read the congestion-window clamp and saturation per path. |
+| Measurements with droppable data | ○ next | A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself. |
 | Every test plan rehearsable offline | ○ next | Making sure every test plan can be rehearsed end to end without the real network, so a long test session does not die on a script bug. |
 | Merge check sees smaller changes | ○ next | Making the merge check sensitive to smaller CPU and delay changes, which it currently cannot see. |
 | Test hygiene fixes | ○ next | Fixing tests that pass for the wrong reason or depend on which machine they run on. |
 | First measurements away from bulk setting | ✔ done · successful | First real-network measurement of the system away from the bulk setting, checking that behaviour changes smoothly as the latency dial moves. |
-| Harder network conditions measured | ⛔ blocked | Measuring the current system, our BBR controller and the Copa controller on the harder network conditions. |
+| Harder network conditions measured | ○ next | Measuring the current system, our BBR controller and the Copa controller on the harder network conditions. |
 | Outside protocols on the same tests | ⛔ blocked | Measuring standard Linux BBR and CUBIC on the same tests, to compare against outside protocols. |
 | Cumulative progress benchmark | ○ next | One measurement of the current system against the early-July version, showing how much each result has improved since. |
 | Readouts for the last hand-set numbers | ⛔ blocked | Adding readouts or derivations for the last hand-set numbers, so none hides inside a formula. |
 | Owner call: stop, consolidate two-path results | ✔ done · n/a | The owner stopped the chase for aggregating two unequal paths and asked for the results to be consolidated into one verdict. |
-| VM batch 1: S06 merge guard | ▶ in progress | The VM test sessions that must pass before the S06 change and its test branches merge into main; every later engine build starts from that merge. |
 | Measure the price of disorder ω on a TCP-in-tunnel test | ⛔ blocked | Force late, out-of-order deliveries in the tunnel and measure what each one costs an inner TCP flow, so the receiver's ordering hold has a measured price instead of a guess. Runs after VM batch 1. 2026-11-22: the measurement harness is being built on branch omega-harness (new files only, stub-run tested, no VM contact), so it is ready when the VM is free during the sender build. |
+| Comparison with QUIC, MPTCP and TCP | ○ next | Measure our tunnel against QUIC, MPTCP and plain TCP on the same tests, as the owner asked. |
+| Reviews that recompute a number | ○ next | Before a derivation, a registration or a formula verdict counts, a second agent recomputes its numbers with its own committed script, must find a wrong number planted in the copy it reads, and writes the verdict line itself. |
+| Every stored log set is read | ○ next | A check that every archive of stored test-run logs is either read by the standing checks or listed as left out with a reason, so a new set of runs cannot be skipped without anyone noticing. |
+| Estimates checked against wire truth | ○ next | On every stored test run, the loss rate the engine feeds its formulas is compared with the loss counted on the wire, per path; a run where they differ by more than a tenth fails, and nothing can be concluded about a formula from a run whose input was wrong. |
+| Estimator memory in round trips | ○ next | Each smoothed estimate states how many round trips it remembers, and a test drives a sudden change at the engine's real sample rate and checks how many round trips the estimate takes to follow. |
+| Every law runs and moves | ⛔ blocked | For every new set of test runs, a check that each formula actually ran, that its output moved, and that it was not stuck at a limit after start-up, naming which limit set the value. |
+| Merge check gets absolute clauses | ⛔ blocked | The merge check compares a change with main, so a fault present in both passes; it gains checks against the truth on each side (fed loss against wire loss, in-flight count against outstanding) alongside the comparison. |
+| Predictions fixed before simulator runs | ○ next | Results from the simulators that feed a decision follow the same rule as real-network runs: the cells, the scoring and the prediction are committed first, and the random seeds are derived from that commit so they cannot be picked afterwards. |
+| Measurement rules followed by hand | ⚠ open | The rules that would have caught today's faults already existed (prove the mechanism ran, a gauge per limit, formula first, no bulk-only merge check), but nothing checks them, so they held only where someone remembered. |
+| The simulator's store cap halves on a 10 s grid in some rows | ⚠ open | In 40 simulator rows the fixed store cap dropped to half, mostly at 10k + 2.2 s; it voided cells in both placement rounds. Being diagnosed: likely one path going inactive. |
+| Delay scripts read in-flight 4 % high | ⚠ open | waits.py stamps ticks to 0.1 s on 250 ms ticks, so its per-tick in-flight count reads 3.9-4.3 % high on every c8 row; scored room and kappa values carry it. Fix in a new reader, not in waits.py, whose outputs are pinned. |
+| Void class for late source collapses | ⚠ open | Simulator rounds void a row only when the source stops for 2 s; 43 of round 2's 928 valid rows had the source rate collapse below half for 2 s or more with the store still full (most with the fast leg silent: the lost-path chain recovering inside the 6 s timer). Register a source-collapse void (2 s) with the next simulator round. |
+| Delay scripts correct off Bulk | ⚠ open | Fix the c8 delay scripts (reread.py, law.py, waits.py): in-flight from first placements plus retransmits with coded datagrams out, holes including send-buffer drops, sender backlog only where drops are flat, and the 4 % tick-stamp bias. Re-score the merged c8 delay numbers on the corrected reader and re-set the VM draft's S3 band before registration. |
+| Bracket sim main with bbr_rs | ▶ in progress | The simulator cannot model main's controller honestly: on its 1 ms clock quinn's bandwidth estimate is pinned at 10 Mbit/s. Each simulator round keeps main's arm as the fidelity anchor, runs our BBR beside it, names artifact voids as such, uses a large-store control per arm, and claims only what holds in both (or goes to the VM). |
+| VM stage: our BBR at fixed stores | ○ next | A small VM stage running our BBR with and without the hand-off gate at fixed per-path pools, to see whether the VM also holds BBR's start-up windows when the store limits the legs at full rate, and whether the gate's admission bound ever closes there. Goes into the next batched VM session. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -458,7 +491,6 @@ flowchart TB
 | Engine still switches on presets | ⚠ open | Open problem: seven places in the engine still switch behaviour on the chosen preset instead of following one smooth rule. |
 | Hand-picked numbers without derivation | ⚠ open | Open problem: about twenty numbers in the code were picked by hand and have no derivation behind them. |
 | Paper versus engine reconciliation | ⏳ waiting | Compared every claim in the paper with what the code actually does and listed the mismatches; a few questions wait on the owner. |
-| Three planned checks never ran | ⚠ open | Open problem: three checks planned for the last test session, including the visualizer build, were never run and move to the next session. |
 | Audit of every formula | ✔ done · unrated ⚠ | Audited every formula in the system for where it comes from and whether it has been checked in real conditions, and ranked the fixes. |
 | Preset-keyed engine code made smooth | ○ next | Removing the five places where the engine still changes behaviour by the name of the preset instead of following the latency dial smoothly. |
 | Visualizer: retention dial has no effect | ⚠ open | Open problem: in the visualizer's give-up rule the retention dial has no effect at the Auto and Realtime settings, because the other limit is always smaller. |
@@ -467,24 +499,31 @@ flowchart TB
 | Four unstated rules added to paper | ⛔ blocked | Writing four small rules into the paper that the code uses but the paper never states. |
 | Owner call: three dials | ✔ done · n/a | The owner made reliability a third dial beside bandwidth and tail latency: the use case fixes two of them and the channel decides the third. |
 | Owner rule: no mode switches | ✔ done · n/a | The owner ruled out hard cutoffs and any switch between codes or pipeline modes in mid-stream: behaviour has to change smoothly out of one set of formulas. This became the standing no-mode-switch rule. |
-| Make all twelve ρ splits continuous | ▶ in progress | Twelve places in the engine behave one way when no data may be dropped (ρ = 1) and another way below it. Each is checked for a reason; each split is replaced by one formula continuous in ρ that keeps today's ρ = 1 behaviour, and the reliable flag is deleted. |
+| Make all twelve ρ splits continuous | ⏸ parked | Twelve places in the engine behave one way when no data may be dropped (ρ = 1) and another way below it. Each is checked for a reason; each split is replaced by one formula continuous in ρ that keeps today's ρ = 1 behaviour, and the reliable flag is deleted. |
 | The most efficient give-up rule below ρ = 1 | ⛔ blocked | Which lost packets a ρ < 1 stream should give up on, when, and on which side. Every give-up should still send one last copy; whether the receiver may stop waiting on its own depends on whether a packet that arrives after its successors counts as delivered; the owner decided it does (2026-11-21). |
 | Offline simulation stage 2: plan | ▶ in progress | Rewrite the plan for the second run of the offline simulation, which compares receiver rules (how long to hold out-of-order packets), fixing the weak spots stage 1 exposed before anything runs. |
-| Fix the lost tail; re-derive the hold | ▶ in progress | The owner rejected two parts of the sender-first plan: a lost packet at the end of a transfer may wait without limit once the receiver's old early skips have used up the allowance, and the receiver waits a fixed-window delay before honouring the sender's skip message. This derivation prices the ways to fix the first before the sender build ships, and re-derives the second without the borrowed 10 s window. |
-| Store law sits at its clamp | ⚠ open | The store law's cap is pinned at its resource bound most of the time, because its inputs over-read 7 to 15 times, so its delay-price term has no effect. |
-| Engine in-flight count reads low | ⚠ open | The engine's per-path in-flight count, read by the send gate, the repair clamp and placement, is about 60 times below what is actually outstanding, so those three never see the real load. |
-| Network library queue unmanaged | ⚠ open | Everything the sender hands over waits in one first-in first-out queue in the network library, with no priority and no deadline, so resends and control messages wait behind hundreds of new datagrams. |
-| Placement blind to the send queue | ⚠ open | Placement chooses a path by its network round trip and an in-flight count that reads near zero, so it cannot see data already waiting in the send queue and overloads the slow path. |
+| Fix the lost tail; re-derive the hold | ⏸ parked | The owner rejected two parts of the sender-first plan: a lost packet at the end of a transfer may wait without limit once the receiver's old early skips have used up the allowance, and the receiver waits a fixed-window delay before honouring the sender's skip message. This derivation prices the ways to fix the first before the sender build ships, and re-derives the second without the borrowed 10 s window. |
 | Hand-off latency read in coarse steps | ⚠ open | The sender measures how long the network thread takes to pick up waiting data, but it only ever reads one of three values, so the gate limit is up to about a fifth too high and jumps in steps. |
+| Honest in-flight count | ▶ in progress | The engine's count of data in flight reads about 35 where about 2 000 datagrams are outstanding on the single c2 path, because two recovery senders do not charge it; two placement laws read it. Fix it. |
 | Gate limit capped by the acknowledgement rate | ⏸ parked | A proposed change to the hand-off gate: cap its limit by the rate at which the network actually acknowledges data, so the limit cannot jump to two or three times its normal value after the controller restores its window. |
 | Sender hand-off gate | ▶ in progress | Everything the sender hands to the network waits in one unmanaged first-in first-out queue in the network library, so with our own BBR controller the waiting data moved from the link into the sender instead of going away. A hand-off gate keeps only a few milliseconds staged per path, so data waits in the sender's own queue where the lifetime and delay price can act on it. |
 | Three application knobs (lifetime T, delay price, order hold H) | ▶ in progress | Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise. |
 | Three-knob Revision 5 slower at low-mid delay price | ⚠ open | Between a delay price of about 0.005 and 0.078 the three-knob design delivers later than a no-queue Realtime sender; no fix found yet that avoids a step or an unexplained constant. |
-| Burst estimate explodes after a long outage | ⚠ open | Open problem, found in the simulator, which uses the engine's shared burst estimator: after a long total outage at a high send rate the estimator's memory of good-after-bad transitions decays to nearly zero, so the first good packet makes the estimated burst length about a hundred million and the loss variance about 2 000. The repair rate then sits at its cap until the estimate settles (about 3 s at 1 000/s, 0.1 s at 10 000/s). Whether the engine reaches this state depends on how it feeds the estimator after an outage (one lump on the first ack). |
+| Rate evidence soon after an outage | ○ next | After an outage the three-knob model's rate estimate needs ten flow-limited rounds before any wait law may act on the drain, and that delay, not the wait law, is where the remaining drain loss sits; derive how soon a drain's rate can be evidenced and what a false early reading costs. |
+| One wait law across the overload edge | ⛔ blocked | Extend the three-knob wait law so its delay trade also prices a backlog that is draining with spare capacity, as one formula continuous across the overload edge and inert when the lifetime is infinite. |
+| Honest clocks for every law | ▶ in progress | Decide which measured round trip each law needs (queue-free, smoothed, per path) and feed it from an estimator that measures it honestly; thirteen laws read the app-echo round trip today. |
+| Retire the retention-selected seat branches | ⏸ parked | Eleven places in the engine pick a different behaviour from the retention dial (the seat split); each must become one formula continuous in the dial, or be retired. |
+| Smoothed round trip that actually smooths | ⛔ blocked | The smoothed round-trip time applies its 1/8 gain per sample at thousands of samples a second, so it remembers well under one round trip; make it smooth over round trips as RFC 6298 assumes. |
+| Delete laws that no longer run | ▶ in progress | Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model's cut-time function, four static store switches, the cross-path repair opt-in. |
+| Correct the formula ledger against the code | ○ next | The derivation workers found about 35 places where the formula ledger disagrees with the code or the stored data (missing pinned tags, stale gauges, wrong dependencies, stale line numbers). |
+| Derive every open ledger law | ▶ in progress | Derive or plan every law in the formula ledger that does not read OK, each with how its correctness is verified: a test failing on today's code, anchor values, continuity through presets, a bind gauge per clamp, an execution witness. |
+| Stale backlog kept at a high delay price | ⚠ open | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. |
 | Repair rate sized for a wider window than each repair covers | ⚠ open | Open problem, found while planning the repair stage and confirmed by an independent read: the repair rate is sized as if each repair protects a whole window, but each repair only covers about half of it (3 units against a window floor of 16 at call rates), so the promised protection (99.7 %) is far above what the coding delivers (about 80 %). The window floor of 16 and the saturation knee also bind over the operating range; each needs a ledger verdict. |
 | The interactive simulator on the three-knob model | ▶ in progress | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
 | The ordering hold H_o(δ) for design U | ⛔ blocked | How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured. |
-| How long the floor pass waits | ▶ in progress | How long a receiver waits after the sender's skip message before passing the holes below it. |
+| How long the floor pass waits | ⏸ parked | How long a receiver waits after the sender's skip message before passing the holes below it. |
+| Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
+| Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
 | One metrics system: design | ⏳ waiting | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
@@ -492,13 +531,25 @@ flowchart TB
 | Defect fix program | ✔ done · successful ⚠ | A two-day program fixed self-caused defects, including a clean single path that could not finish a transfer, truncated loss reports and wrong loss-estimator feeds; two findings were recorded but not fixed. |
 | Workspace restructure | ⏳ waiting | Reorganising the repository layout in stages; the documentation and tools moves are done and the code splits are still open. |
 | Three known defects left unfixed | ⚠ open | Open problems recorded but not fixed: a loss estimate that never drops below a small floor, extra sender CPU when spreading over two paths, and an old acknowledgement option that releases too much. |
-| Tunnel must deliver in order | ⚠ open | Stop a config file from switching the TCP tunnel to out-of-order or bulk-object delivery; today the command line leaves the setting unset and the file value wins. |
 | CI on every push | ▶ in progress | Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests. |
 | Tests for unused code and config | ▶ in progress | Tests that fail when a function has no production caller, a passed parameter is ignored, or a config key does not reach the entry point that should read it. |
-| Model check over the real code | ⛔ blocked | Point the recovery model at the engine's own decision functions, once those are extracted. |
+| Model check over the real code | ○ next | Point the recovery model at the engine's own decision functions, once those are extracted. |
 | Make the compiler report dead code | ⛔ blocked | Make most of the engine's items crate-private so the compiler reports dead code. |
 | Remove 24 dead functions | ○ next | Delete code the audit found dead (22 functions, 2 parameters) and the tests that only test those dead copies. |
 | Deterministic simulation of the engine | ▶ in progress | Run both ends of a transfer in one process on a virtual clock, so a stall or timeout test replays exactly and runs in a fraction of a second. |
+| Ledger and rule claims checked | ▶ in progress | A check on every push that what the formula list and the project rules claim is true of the code: each named function and test exists, each named check really runs, and each item marked as owed points at open work. |
+| Leftover lists get owners | ○ next | Every list of known failures that a check tolerates (surviving mutants, pinned formulas, quarantined and ignored tests) needs a class, an open work item and a date on each line, and a nightly job left red for two nights fails the build. |
+| Push-range merge rule for law fixes | ⛔ blocked | A CI check over each pushed range: a commit that changes an engine law must name the defect it fixes, have shown that defect red first, and name a stored guard result with an off-Bulk stage; a change touching a law's code without that must say why no law changes. |
+| Red tests proven red | ○ next | A test may be called failing-on-today's-code only when CI has run it and seen it fail with the message it names; a failure for any other reason, or a test the scanner cannot classify, fails the build. |
+| Every surviving mutant classed | ○ next | Each mutation of the maths code that no test notices is labelled as harmless, dead code to delete, or a missing test with an open work item, and the list may only shrink. |
+| No claimed-tested function survives mutation | ⛔ blocked | If the rules or the formula list say a function is covered by a test, a mutation of that function that no test notices fails the weekly check. |
+| Simulator truth checks, full set | ○ next | The simulator's truth checks widened to two unequal paths, all three delay settings and every estimator the formulas read: fed loss against dropped packets, round-trip clocks against the configured delay, and delivered rate against the link for each congestion controller. |
+| Mutation runs on engine laws | ⛔ blocked | The weekly mutation run is extended from the maths library to the engine's own formula files, and only those, so a formula or an accounting step that no test pins shows up. |
+| Pinned-formula check reads old logs | ⚠ open | The check that flags formulas stuck at a limit reads only the log sets it was built on; the runs committed since are never read, and 104 cells it tolerates have no owner or date. |
+| Surviving mutants listed, never read | ⚠ open | The weekly mutation run tolerates 380 known survivors and fails only on a new one, so 20 survivors in a function the project rules call tested went unread for eleven days. |
+| Coverage job red nine nights | ⚠ open | The nightly per-setting coverage job failed nine nights in a row and nobody acted on it; its table is only a report, so code that never runs does not fail anything. |
+| Recovery account misses in-flight count | ⚠ open | The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing. |
+| Harness for the off-Bulk guard | ▶ in progress | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -506,80 +557,106 @@ flowchart TB
 <!-- BEGIN GENERATED: ready-now -->
 **vm**
 
-- `rate-s06-plost-derivation`: Repair slots send only coded repair
-- `meas-s51-c8-gauges`: Per-path readouts for two-path runs
+- `meas-s51b-rho`: Measurements with droppable data
+- `meas-adversarial-cells-run`: Harder network conditions measured
+- `cc-vm-bbrrs-alone-guard`: Scored test of our BBR without the gate
 - `meas-progress-baseline`: Cumulative progress benchmark
+- `place-vm-below-floor-gauge`: Per-path below-floor gauge session
+- `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
+- `meas-vm-bbrrs-static-store-stage`: VM stage: our BBR at fixed stores
+- `cc-vm-bbr-stack-session`: Scored VM session: BBR plus gate
 
 **host-cargo**
 
 - `rate-delta-jitter-fix`: Jitter margin reads wrong direction
+- `place-defect-slow-leg-horizon`: Slow-leg repair arrives too late
 - `rate-fix-rate-readout`: Repair-rate readout
 - `model-fix-hint-keyed-paths`: Preset-keyed engine code made smooth
 - `meas-guard-resolution`: Merge check sees smaller changes
 - `meas-test-hygiene`: Test hygiene fixes
 - `rec-fix-perleg-clock-n1`: Per-path loss timer, one rule
 - `rec-fix-nack-throttle`: Hidden re-send limit: measure, then justify
+- `infra-test-model-real-decisions`: Model check over the real code
 - `perf-config-dropped`: Benchmark tool ignores the config file
 - `infra-dead-code-batch`: Remove 24 dead functions
-- `rec-shed-d-defects`: Give-up deadline D defects on main
-- `cc-defect-bbrrs-app-limited`: Our BBR forgets the link rate when the sender idles
-- `perf-handoff-gate-cpu`: Gate costs CPU through a timer
+- `cc-fix-copa-floor-ratchet`: Copa queue detector that sees a long queue
+- `rate-fix-loss-estimator`: Loss estimator that reads bursty loss
+- `rate-fix-burst-variance`: Loss-burst variance as its sentence defines it
+- `rec-fix-recovery-timer`: Recovery timer that is a timeout, not a poll
+- `cc-fix-bbrrs-ack-height`: Gauge and provenance for our BBR's ack-height term
+- `perf-fix-send-buffer-bound`: Send buffer bound in step with the pooled store
+- `infra-gate-sim-truth-matrix`: Simulator truth checks, full set
+- `meas-gate-estimator-memory`: Estimator memory in round trips
+- `rec-fix-leg-rejoin`: Re-dial dead legs
 
 **no-cargo**
 
-- `rate-spare-clamp-verdict`: Full-path repair cap: verdict
-- `store-defect-b0p-brake`: Start-up sample skews the in-flight limit
 - `store-sampler-design`: How the in-flight limit samples delay
 - `meas-defect-cr61-large-pool`: Collapse detector misfires on large limits
 - `rec-framing-followups`: Framing fix leftovers
 - `rate-shed-budget-rho`: Late-data drop budget ignores ρ
 - `rate-adr50-split-unwired`: Decided repair-budget split never wired
-- `meas-guard-bulk-blind`: Merge check only tests bulk
 - `meas-harness-robustness`: Every test plan rehearsable offline
 - `rec-retx-behind-source`: Do re-sends wait behind new data
 - `model-fix-paper-p2`: Paper fixes: path choice, our BBR
 - `perf-fix-burst-bound`: Deriving the send-burst size
-- `model-defect-store-law-constant`: Store law sits at its clamp
-- `model-defect-inflight-count`: Engine in-flight count reads low
-- `model-defect-quinn-queue`: Network library queue unmanaged
-- `model-defect-placement-blind`: Placement blind to the send queue
-- `rate-defect-lowrate-cancel`: Low-rate repair cancelled by acks
 - `model-defect-tau-o-quantized`: Hand-off latency read in coarse steps
 - `model-defect-three-knobs-delta-band`: Three-knob Revision 5 slower at low-mid delay price
-- `model-defect-ge-after-outage`: Burst estimate explodes after a long outage
+- `model-fix-drain-evidence-lag`: Rate evidence soon after an outage
+- `store-fix-allowance-inputs`: Honest inputs for the store allowance
+- `store-fix-holding-time`: Store limit from the right holding time
+- `rate-fix-pfec-engine-gap`: Repair success law against the engine's own outcomes
+- `rate-fix-window-clamp`: Repair window law that responds to loss
+- `rec-defect-deadline-hold-mismatch`: Sender deadline and receiver hold disagree
+- `model-ledger-corrections`: Correct the formula ledger against the code
+- `cc-defect-bbrrs-c8-delay`: Our BBR without the gate moves the slow leg's queue into quinn
 - `model-defect-rate-vs-span`: Repair rate sized for a wider window than each repair covers
-
-**none**
-
-- `store-defect-allowance-short`: In-flight safety margin too small
+- `meas-gate-review-repro`: Reviews that recompute a number
+- `meas-gate-archive-manifest`: Every stored log set is read
+- `meas-gate-truth-ratios`: Estimates checked against wire truth
+- `infra-gate-residue-reader`: Leftover lists get owners
+- `infra-gate-defect-test-scanner`: Red tests proven red
+- `infra-gate-mutants-classed`: Every surviving mutant classed
+- `meas-gate-sim-registration`: Predictions fixed before simulator runs
+- `rate-defect-pslot-steady`: Proactive repair slots fire in steady state
+- `rate-defect-loss-feed-low-rate`: Loss feed over-reads at low rate
+- `place-defect-spill-queue`: At c8 placement queues the fast leg because both inputs of its load term are dishonest
+- `rec-defect-leg-no-redial`: A path whose connection idles out is never re-dialled
+- `meas-defect-waits-f-bias`: Delay scripts read in-flight 4 % high
+- `cc-defect-bbrrs-bhat-overread`: Our BBR's rate estimate over-reads under jitter
+- `meas-void-source-collapse`: Void class for late source collapses
+- `meas-reader-off-bulk`: Delay scripts correct off Bulk
+- `store-defect-stalled-leg-holds-store`: Stalled live leg holds the store
+- `cc-defect-bbrrs-startup-window`: Start-up window held at twice init
 <!-- END GENERATED: ready-now -->
 
 ## Running
 
 <!-- BEGIN GENERATED: running -->
-**vm**
-
-- `meas-vm-batch-1`: VM batch 1: S06 merge guard
-
 **host-cargo**
 
 - `model-shared-core`: Visualizer and engine share one code
 - `model-wasm-fixes`: Visualizer model fixes
 - `infra-test-static-audits`: Tests for unused code and config
 - `infra-test-sim-engine`: Deterministic simulation of the engine
+- `model-fix-inflight-count`: Honest in-flight count
+- `perf-handoff-gate-cpu`: Gate costs CPU through a timer
+- `model-delete-dead-laws`: Delete laws that no longer run
+- `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
+- `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
 
 **no-cargo**
 
 - `meas-w1-bracket-fix`: Repair-share bound counts every slot
-- `store-w1-who-limits`: What enforces the latency setting
 - `store-law-derivation`: Deriving the in-flight data limit
-- `model-rho-step-sites`: Make all twelve ρ splits continuous
+- `store-fix-maxbw-minrtt`: Honest link-rate and delay measurements
 - `model-toy-stage2-plan`: Offline simulation stage 2: plan
-- `model-tail-and-hold`: Fix the lost tail; re-derive the hold
 - `model-sender-queue-law`: Sender hand-off gate
 - `model-three-knobs`: Three application knobs (lifetime T, delay price, order hold H)
+- `model-fix-clocks`: Honest clocks for every law
+- `model-ledger-derivation-wave`: Derive every open ledger law
 - `model-viz-three-knobs`: The interactive simulator on the three-knob model
-- `model-floor-hold`: How long the floor pass waits
+- `infra-gate-ledger-claims`: Ledger and rule claims checked
 
 **none**
 
@@ -605,17 +682,9 @@ flowchart TB
 
 - `place-wdiv`: Spreading retransmissions across paths
 
-**the owner's answers to the remaining per-path questions, then merge to main**
-
-- `place-per-leg-state`: One record per path: design
-
 **one merge guard shared by the steps that change no behaviour**
 
 - `place-per-leg-relocate`: Path measurements moved into one record
-
-**the per-packet cost fix, then the bbr_rs round-2 session**
-
-- `cc-bbrrs-r2`: Our own BBR: second round fixes
 
 **merge to main; the hybrid's direction was accepted on condition of the controller's round-two result**
 
@@ -625,21 +694,17 @@ flowchart TB
 
 - `cc-pacing-seam`: Pacing hook in our library copy
 
-**the owner's calls on the rate law, then merge to main**
+**the owner's calls on the rate law, waiting since 2026-11-27, then merge to main**
 
 - `model-paper-recon`: Paper versus engine reconciliation
 
-**merge to main, then the per-path state work it builds on**
+**the owner's review since 2026-11-27, then merge to main, then the per-path state work it builds on**
 
 - `obs-otel-design`: One metrics system: design
 
 **the open branches merging before the code splits**
 
 - `infra-restructure`: Workspace restructure
-
-**the bbr_rs round-2 session on the VM**
-
-- `perf-bbrrs-ring-fix`: Cheaper bookkeeping in our BBR
 <!-- END GENERATED: built-waiting -->
 
 ## Waiting on the owner
@@ -648,15 +713,16 @@ flowchart TB
 - `rate-user-rate-law`: Owner calls on repair-rate mismatches
 - `cc-user-bbrrs-promotion`: Owner call: make our BBR default
 - `cod-user-generation-seat`: Owner call: keep cross-path coding
-- `place-user-perleg-questions`: Owner calls on per-path record design
 <!-- END GENERATED: waiting-on-owner -->
 
 ## VM queue
 
 <!-- BEGIN GENERATED: queue -->
-1. `meas-s51-c8-gauges`: Per-path readouts for two-path runs. VM batch 1, guard 1. No product gain of its own (print sites only); it makes the repair rate readable (which term wins, live r_sat), which splits the audit's top cost (c2 Auto -15 % goodput, +39 % client CPU/GB) between the copies and r itself.
-2. `infra-tunnel-inorder-guard`: Tunnel must deliver in order. VM batch 1, guard 1 (with the gauges). Correctness fix on the product path: a config file can no longer switch the tunnel to out-of-order or object delivery; nothing changes for the default file.
-3. `rate-s06-plost-derivation`: Repair slots send only coded repair. VM batch 1, guard 2; merges on its own PASS (owner 2026-11-20). Turns the 64 % (c2) and 98 % (c8) of proactive slots that are copies into coded repair; goodput expected unchanged; first copy-free reading of r, the prerequisite for the rate fix (up to 15 % goodput, 39 % CPU).
+1. `cc-vm-68u-app-limited`: Check of the idle-sender BBR fix. First: the fix is built and its rehearsal is running; later sessions read the controller it changes.
+2. `perf-vm-68v-gate-cpu`: Gate CPU and timer counter session. Second: it follows plan 68u and prices the gate cost that blocks the scored hand-off test.
+3. `model-vm-handoff-gate-guard`: Scored test of the hand-off gate. Third: the guard scores CPU, so it waits for plan 68v, and it needs the fixed controller from plan 68u.
+4. `cc-vm-bbrrs-alone-guard`: Scored test of our BBR without the gate. Right after plan 69: it runs on the plan-69 binaries, and the owner asked where our BBR stands (2026-12-01).
+5. `place-vm-below-floor-gauge`: Per-path below-floor gauge session. Fourth: a diagnostic of an existing defect, after the sessions that gate engine changes.
 <!-- END GENERATED: queue -->
 
 ## Timeline
@@ -664,7 +730,7 @@ flowchart TB
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-11-29.
+Generated on 2026-12-03.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -672,7 +738,46 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Nov 2026</b>: 92 done, 2 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 33 done</summary>
+
+- `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
+- `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
+- `meas-defect-eta-witness`: Finish-time check uses the wrong delay (✔ fixed). Open problem: the script that checks the finish-time prediction uses a different delay than the formula itself, and one of its checks fails.
+  - Sender ETA exit flush (2026-09-30)
+- `meas-defect-rtp-floor`: Merge check misreads start and end (✔ fixed). Open problem: one reading in the merge check measured the start or the end of a run rather than the network path, so it scored good fixes as worse.
+- `meas-validation-gap-review`: Why the tests missed the formula defects (✔ done · unrated). Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later.
+- `model-bound-tests-unrun`: Three planned checks never ran (✔ fixed). Open problem: three checks planned for the last test session, including the visualizer build, were never run and move to the next session.
+- `model-defect-ge-after-outage`: Burst estimate explodes after a long outage (✔ fixed). Open problem, found in the simulator, which uses the engine's shared burst estimator: after a long total outage at a high send rate the estimator's memory of good-after-bad transitions decays to nearly zero, so the first good packet makes the estimated burst length about a hundred million and the loss variance about 2 000. The repair rate then sits at its cap until the estimate settles (about 3 s at 1 000/s, 0.1 s at 10 000/s). Whether the engine reaches this state depends on how it feeds the estimator after an outage (one lump on the first ack).
+- `model-defect-inflight-count`: Engine in-flight count reads low (✔ fixed). The engine's per-path in-flight count, read by the send gate, the repair clamp and placement, is about 60 times below what is actually outstanding, so those three never see the real load.
+- `model-defect-placement-blind`: Placement blind to the send queue (✔ fixed). Placement chooses a path by its network round trip and an in-flight count that reads near zero, so it cannot see data already waiting in the send queue and overloads the slow path.
+- `model-defect-quinn-queue`: Network library queue unmanaged (✔ fixed). Everything the sender hands over waits in one first-in first-out queue in the network library, with no priority and no deadline, so resends and control messages wait behind hundreds of new datagrams.
+- `place-per-leg-state`: One record per path: design (✔ done · unrated). A design for keeping all of each path's measurements in one place instead of in several slightly different copies.
+- `place-user-perleg-questions`: Owner calls on per-path record design (✔ done · n/a). Owner decision on five open design questions for keeping each path's measurements in one place.
+- `rate-defect-lowrate-cancel`: Low-rate repair cancelled by acks (✔ fixed). At a low sending rate each packet is acknowledged before the next one goes out, and every acknowledgement cancels the repair it owed, so Realtime at 36 packets a second sends about 2.5 % repair where its own law asks for about 45 %, on every design.
+- `rate-defect-taper-inert`: Repair-timing shape has no effect (✔ fixed). Open problem: the law that shapes when repairs are sent has no effect as the code calls it, so repairs go out at the flat rate.
+- `rate-k4-input-checks`: Two repair-test readings explained (✔ fixed). Two readings from the paced repair test needed explaining before the comparison with the model. The jitter allowance reads the jitter of the wrong direction, so it always sits at its minimum (an engine defect to fix). The repair share only looked too high because the bound it was checked against forgot one kind of repair slot.
+- `rec-defect-shedh-frozen`: Receiver hold clamp runs as a constant (✔ fixed). First report of the receiver in-order hold bind fraction (VM batch 1, stages A and R1, one-way bulk rows): the clamp input is frozen there, because the receiver takes the largest path SRTT seen by a sender that sends almost nothing, so the hold is 60 ms (the floor) at c2 and 200 ms (an unmeasured 50 ms default times 4) at c8 on every row. The dial branch never ran (shedding is off at rho = 1) and the hold has no effect at rho = 1. A law measured pinned over its range: needs a ledger verdict.
+- `store-defect-allowance-short`: In-flight safety margin too small (✔ fixed). Open problem: with correctly measured delay floors, the in-flight data limit's safety margin is too small on the 100 Mbit single-path test, so it would set the limit below the point where throughput tops out.
+- `store-w1-who-limits`: What enforces the latency setting (✔ done · unrated). Working out whether the congestion controller or the in-flight data limit should carry the latency setting; the answer so far is the limit.
+- `cc-bbrrs-r2`: Our own BBR: second round fixes (✔ done · unrated). Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs.
+- `cc-defect-bbrrs-app-limited`: Our BBR forgets the link rate when the sender idles (✔ fixed). When the application sends little, our BBR controller still trusts the low delivery rate it measures and shrinks its estimate of the link, so its window can shrink to about one video frame and a short loss run then stalls the path.
+- `cc-defect-bbrrs-c8-goodput`: Our BBR loses 2.7 % goodput at c8 against main (✔ fixed). In plan 69c1, our BBR alone moved 2.7 % less data at c8 than main (p 0.0001). Most of the lost time is the drain after the last new data, which starts with more open holes; the link to the full-store defect is inferred and its size did not replicate on stage K.
+- `infra-gate-sim-truth-slice`: Simulator checks count against truth (✔ done · unrated). In the simulated network, where the truth is known exactly, a single-path run with loss checks on every tick that the engine's count of data in flight is at least what is on the link, and the same run without loss shows the check stays quiet when nothing is wrong.
+- `meas-guard-bulk-blind`: Merge check only tests bulk (✔ done · unrated). The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone.
+- `model-vm-handoff-gate-guard`: Scored test of the hand-off gate (✔ done · unrated). The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured.
+- `perf-bbrrs-ring-fix`: Cheaper bookkeeping in our BBR (✔ done · unrated). Cutting the per-packet bookkeeping cost of our own BBR controller to at most twice that of the standard one.
+- `cc-defect-copa-cwnd-maxclamp`: Copa's window sits at its ceiling on most c8 ticks (✔ fixed). On main's c8 runs Copa's per-path window sits at its fixed 10 000 ceiling on about half to nine tenths of the ticks, so every law that reads the window (placement's load term among them) reads a clamp, not a measurement.
+- `cc-defect-quinn-bhat-low`: Quinn BBR bandwidth estimate follows clock (✔ fixed). quinn estimates link speed from one packet over the time since the previous driver poll, so the estimate follows the clock: about 10 Mbit/s on the simulator's 1 ms clock, several times too high on real machines. The tiny window that let the simulator lose its fast leg every 10 s exists only in the simulator; 474 VM rows show no leg death.
+- `cc-defect-quinn-bhat-vm-overread`: Quinn BBR over-reads bandwidth on VM (✔ fixed). On real machines quinn's bandwidth estimate is several times the link, set by a host-timing extreme, so main's fast-leg queue sits at a different level in every run (69-203 ms round trip on a 10 ms path); any result scored on main's round trip or in-order delay inherits that spread.
+- `meas-defect-auto-store-identity`: Auto c8 in-flight exceeds the store (✔ fixed). On the 12 pinned Auto rows of plan 69b, the round-trip occupancy reads 5 300-7 300 against about 4 086 outstanding, so the store identity has no solution and the delay law fails; the same binary at Bulk replicates. Find why.
+- `meas-defect-quinn-rttmin-below-prop`: Quinn minimum RTT stamped too early (✔ fixed). quinn times an acknowledgement from a clock reading taken before the acknowledgement arrived, and keeps the smallest such sample forever, so its minimum round-trip time can read below the link's own delay, down to zero; main's default controller reads that value.
+- `meas-quinn-rttmin-main-effect`: Effect of the early stamp on main (✔ done · successful). Screen stored long runs of main on single- and two-path cells for quinn's probe window at each 10 s mark, to see whether main's controller actually runs on the latched-low minimum round trip, before spending VM time.
+- `meas-quinn-stamp-age`: Measure how stale quinn's stamp is (✔ done · mixed). Read how long quinn's endpoint driver spends inside one poll (the time that ages its receive stamp) from the existing task-observation line, before building any new gauge.
+- `place-sim-gate-static-store`: Simulator screen: gate at fixed stores (✔ done · mixed). Run the c8 simulator with main, our BBR alone, and our BBR plus the hand-off gate at fixed per-path pools (W up to 768 and a 2048 control), after a fidelity stage that matches the stored gated VM runs, to see whether the gate machine keeps a fast-leg spill queue at small stores.
+
+</details>
+
+<details><summary><b>Nov 2026</b>: 99 done, 2 abandoned</summary>
 
 - `perf-s33-timer`: Lag tail timer hand-off (✔ done · unrated)
 - `perf-receiver-followups`: Receiver follow-ups (✔ done · successful)
@@ -769,6 +874,13 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `model-adr84-amend2`: Owner call: last copy, ack pairs (✔ done · n/a). The owner accepted two changes to the verdict rule: every give-up sends one last copy of the packet with the floor (a give-up forced by eviction has no copy and sends the floor alone), and the sender pairs the receiver's frontier and loss count from the ack that reached furthest, because acks arrive reordered on two paths.
 - `model-adr84-sender-first`: Owner call: sender side first (✔ done · n/a). The owner chose to build the sender half of the lost-packet fix right after VM batch 1, and the receiver half once, together with the out-of-order release rule, after the disorder price is measured. Until then a Realtime receiver keeps its old local give-up, so its 1 % promise is still not kept.
 - `model-toy-stage1`: Toy stage 1: sender give-up rules (✔ done · dead-end). A small offline simulation tested two extra sender rules for giving up on lost packets. Giving up on a whole run of missing packets at once saved budget in outages but never cut delay; a time-based give-up deadline cut one worst case but doubled repair traffic and made bursty loss worse. Both are dropped, so the accepted rule stays.
+- `model-defect-store-law-constant`: Store law sits at its clamp (✔ fixed). The store law's cap is pinned at its resource bound most of the time, because its inputs over-read 7 to 15 times, so its delay-price term has no effect.
+- `infra-tunnel-inorder-guard`: Tunnel must deliver in order (✔ fixed). The tunnel used to apply four perf-only settings from a config file without saying so; it now refuses them with a clear message. Guard 1 of VM batch 1 passed and it is merged to main.
+- `meas-s51-c8-gauges`: Per-path readouts for two-path runs (✔ done · successful). Diagnostic gauges for the hardest test cell now print on main; VM batch 1 found no cost to speed or CPU from them.
+- `meas-vm-batch-1`: VM batch 1: S06 merge guard (✔ done · successful). The four-session VM batch ran to the end after four stopped launches; both guards passed and both merged to main, with the c8 below-floor hold diagnosed as a placement defect main already has.
+- `rate-s06-plost-derivation`: Repair slots send only coded repair (✔ done · successful). S06 removed the copy path for repair, so repair goes as coded slots: on the hardest cell in-order delay fell from 5.7 s to 1.3 s and speed rose 6.6 %, at 16 to 21 % more sender CPU. It is merged to main.
+- `cc-vm-68u-app-limited`: Check of the idle-sender BBR fix (✔ done · unrated). A real-network session that checks the fix that keeps our BBR controller from shrinking its link estimate when the sender idles; off Bulk. It held the estimate; done.
+- `perf-vm-68v-gate-cpu`: Gate CPU and timer counter session (✔ done · unrated). A real-network session that measured the CPU the hand-off gate costs after trimming its per-send reads, and counted how often its owner timer wakes for nothing. The trim saved no measurable CPU; about a third of timer wakes are empty, but fixing them would recover far less than the gate costs, so that fix is not built.
 
 </details>
 
@@ -1232,12 +1344,16 @@ History before November 2026 is reconstructed from commits, status sections and 
 
 </details>
 
-<details><summary><b>Undated</b>: 4 done</summary>
+<details><summary><b>Undated</b>: 7 done, 1 abandoned</summary>
 
+- `cc-s48d-session`: Our BBR round 2: network test (↷ superseded). Real-network test of the second round of fixes to our own BBR controller, now also measuring how long data waits before delivery.
 - `cc-user-adr68-direction`: Owner call: hybrid controller direction (✔ done · n/a). The owner accepted that the future hybrid controller grows out of our BBR controller instead of being a second one, on condition of its round-two result.
 - `meas-adversarial-cells-build`: Adversarial cells: build and validate (✔ done · unrated). Built harder network test conditions (variable delay, very small router buffers and a rate limiter) and checked offline that each behaves as intended.
 - `meas-blocke-pacing-gate`: Pacer late-send check replaced (✔ fixed). The planned test of loss repair on a low-latency link required its rate pacer to send almost nothing late, against a limit set without data. Lateness turned out to be ordinary timer delay on both programs, so the limit was replaced by a check for gross stalls, and lateness is now reported instead of voiding runs.
 - `model-user-weak-identity`: Owner call: weaker binary identity (✔ done · n/a). The owner declined to let a model-only change skip the merge check when its engine build differs only in embedded line numbers.
+- `rate-fix-term-gauge`: Readout: which repair-rate term controls (✔ done · unrated). Adding a readout that shows which part of the repair-rate formula is actually in control.
+- `rate-spare-clamp-verdict`: Full-path repair cap: verdict (✔ done · unrated). Deciding, from a run that does not overload the link, whether the cap that zeroes the repair rate on a full path is a defect.
+- `store-defect-b0p-brake`: Start-up sample skews the in-flight limit (✔ fixed). The in-flight data limit estimates its delay floor from the first few quarter-seconds of a connection, so one odd early sample can skew it for the whole run.
 
 </details>
 <!-- END GENERATED: done-by-month -->
@@ -1248,22 +1364,22 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 65 nodes (30 done, 8 in progress, 5 next, 4 blocked, 4 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 40 nodes (19 done, 5 in progress, 7 next, 5 blocked, 1 parked, 3 abandoned)
-- [store - store law](roadmap/tracks/store.md): 71 nodes (37 done, 4 in progress, 3 next, 5 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 22 nodes (8 done, 3 in progress, 1 next, 1 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 27 nodes (11 done, 5 in progress, 1 next, 5 blocked, 2 parked, 3 abandoned)
-- [perf - performance](roadmap/tracks/perf.md): 33 nodes (22 done, 1 in progress, 3 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 68 nodes (49 done, 6 in progress, 7 next, 5 blocked, 1 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 56 nodes (27 done, 14 in progress, 10 next, 3 blocked, 1 parked, 1 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 74 nodes (31 done, 7 in progress, 8 next, 7 blocked, 7 parked, 14 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
+- [store - store law](roadmap/tracks/store.md): 74 nodes (40 done, 4 in progress, 4 next, 4 blocked, 22 abandoned)
+- [place - placement](roadmap/tracks/place.md): 28 nodes (11 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 42 nodes (18 done, 5 in progress, 7 next, 5 blocked, 3 parked, 4 abandoned)
+- [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 88 nodes (61 done, 4 in progress, 17 next, 5 blocked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 15 in progress, 7 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 30 nodes (21 done, 6 in progress, 1 next, 2 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 11 in progress, 6 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed
 
 <!-- BEGIN GENERATED: ratings -->
-0 of 190 rated nodes are confirmed by the owner.
+0 of 197 rated nodes are confirmed by the owner.
 
-Not yet confirmed: `cod-block-pipeline`, `cod-mettle`, `cod-backend-switch`, `cod-streaming-code`, `cod-gf256-simd`, `cod-rlc-all-profiles`, `cod-coded-only-wire`, `cod-systematic-wire`, `cod-fungible-window`, `cod-fmtcp`, `cod-legacy-rlc`, `cod-unified-span`, `cod-one-pipeline`, `cod-wire-compact`, `cod-debug-stall`, `rec-early-arq`, `rec-bulk-arq`, `rec-reliable-window`, `rec-proactive-repair`, `rec-present-at-stall`, `rec-inline-repair`, `rec-per-path-clocks`, `rec-mp-serial`, `rec-clock-candidates`, `rec-patience-derived`, `rec-rack-clocks`, `rec-cantelli-clock`, `rec-qnative-clock`, `rec-holddown-clock`, `rec-refresh-floor`, `rec-goal100`, `rec-goal101`, `rec-receiver-law`, `rec-wire-v9`, `rec-gap-horizon`, `rec-snapver-filter`, `rate-ge-hmm`, `rate-fec-rate-v1`, `rate-saturation-rstar`, `rate-rstar-window-mass`, `rate-taper-r`, `rate-leading-taper`, `rate-unified-shed`, `rate-est-cadence`, `rate-sender-truth-loss`, `rate-r-battery`, `rate-dials-made-real`, `store-xn-pool`, `store-percap-family`, `store-borrow`, `store-capw`, `store-honest-cap-family`, `store-plain-rs`, `store-pool-deliv`, `store-pool-anchor-flip`, `store-sack-prune`, `store-sack-release`, `store-sender-decoupling`, `store-sack-flowctl`, `store-reasm-bdp`, `store-src-bp`, `store-anchor-hygiene`, `store-three-term`, `store-coverage-term`, `store-slack-clock`, `store-composed-cap`, `store-cap-unification`, `store-honest-inputs`, `store-sum-cap`, `store-delta-cap`, `store-s18-one-law`, `store-adr72-one-law`, `store-s24-inputs`, `store-s27-premises`, `store-probe-gain`, `store-power-law`, `store-dw-window`, `store-s34-input`, `store-s60-pre`, `store-s60a`, `store-s60b`, `store-s61a`, `store-s61b`, `store-s61a-rerun`, `store-law-g-rederive`, `rec-s63-f2-first-contact`, `store-s62-j0`, `rec-f2-merge-guard`, `meas-harness-reuse`, `model-shared-core-0`, `model-endspeed`, `model-warm-start`, `place-marginal-cost`, `place-daps`, `place-rate-sample`, `place-slack`, `place-stage2-battery`, `place-hol`, `place-t-derived`, `place-frozen-echo`, `place-s38-wire`, `place-s41-iteration`, `place-wire-price`, `cc-copa-lite`, `cc-copa-sole-substrate`, `cc-cubic-substrate`, `cc-copa-wire-signal`, `cc-bbr-default`, `cc-bbrrs-r1`, `perf-parallelisation`, `perf-emit-batch-v1`, `perf-ack-merge`, `perf-recv-msg-wall`, `perf-rcvbuf`, `perf-emit-batch-law0`, `perf-quic-feeder`, `perf-threading-p0`, `perf-threading-p1`, `perf-threading-p2a`, `perf-io-owner`, `perf-d9-attribution`, `perf-sched-split`, `perf-q3-investigation`, `perf-receiver-r1`, `perf-s20-r1-collapse`, `perf-receiver-r2`, `perf-threading-r3`, `perf-s26-long-polls`, `perf-incremental-sack`, `perf-decoder-prune`, `perf-receiver-followups`, `meas-adr51-scenarios`, `meas-c8-aggregation-arc`, `meas-adr52-discipline`, `meas-formula-first`, `meas-coupling-model`, `meas-sf-accounting`, `meas-wire-v8`, `meas-v4-verification`, `meas-guard-41c`, `meas-harness-consolidation`, `meas-guard-clause-dry`, `meas-s58-session`, `model-wasm-l0`, `model-vis-continuum`, `model-review-37`, `model-wasm-audit`, `obs-status-endpoint`, `infra-early-platform`, `infra-mtu-floor`, `infra-consolidation`, `infra-net-seams`, `infra-cleanup-0927`, `infra-fix-program`, `infra-simplify-review`, `infra-simplify-batch1`, `infra-simplify-batch2`, `rec-p10a-repair-floor`, `place-submax-anchor`, `rate-c8-frontier-recopy`, `meas-s51-session`, `model-giveup-law`, `model-viz-fix`, `infra-tech-tree-skill`, `cc-aimd-v1`, `place-early-window-sched`, `store-latency-lever`, `store-sf-latency-feedback`, `infra-test-pinned-law-check`, `infra-test-recovery-model`, `infra-test-sim-spike`, `infra-test-recovery-counters`, `infra-test-mutation`, `perf-liveness-split`, `rate-deadline-rstar`, `perf-rtt-rescan`, `cod-gen-decoder-fix`, `cod-rlc-index`, `perf-native-geometry`, `model-s16-fountain`, `place-spare-repair`, `cc-btlbw-recovery`, `meas-anchor-era-suspect`, `store-queue-fix-premise`, `model-tier0-corrections`, `rec-p10b-reactive-repair`, `rec-rwm-phase-c`, `cod-systematic-deficit`, `rec-arq-overrequest-bound`, `model-toy-stage1`.
+Not yet confirmed: `cod-block-pipeline`, `cod-mettle`, `cod-backend-switch`, `cod-streaming-code`, `cod-gf256-simd`, `cod-rlc-all-profiles`, `cod-coded-only-wire`, `cod-systematic-wire`, `cod-fungible-window`, `cod-fmtcp`, `cod-legacy-rlc`, `cod-unified-span`, `cod-one-pipeline`, `cod-wire-compact`, `cod-debug-stall`, `rec-early-arq`, `rec-bulk-arq`, `rec-reliable-window`, `rec-proactive-repair`, `rec-present-at-stall`, `rec-inline-repair`, `rec-per-path-clocks`, `rec-mp-serial`, `rec-clock-candidates`, `rec-patience-derived`, `rec-rack-clocks`, `rec-cantelli-clock`, `rec-qnative-clock`, `rec-holddown-clock`, `rec-refresh-floor`, `rec-goal100`, `rec-goal101`, `rec-receiver-law`, `rec-wire-v9`, `rec-gap-horizon`, `rec-snapver-filter`, `rate-ge-hmm`, `rate-fec-rate-v1`, `rate-saturation-rstar`, `rate-rstar-window-mass`, `rate-taper-r`, `rate-leading-taper`, `rate-unified-shed`, `rate-est-cadence`, `rate-sender-truth-loss`, `rate-r-battery`, `rate-dials-made-real`, `store-xn-pool`, `store-percap-family`, `store-borrow`, `store-capw`, `store-honest-cap-family`, `store-plain-rs`, `store-pool-deliv`, `store-pool-anchor-flip`, `store-sack-prune`, `store-sack-release`, `store-sender-decoupling`, `store-sack-flowctl`, `store-reasm-bdp`, `store-src-bp`, `store-anchor-hygiene`, `store-three-term`, `store-coverage-term`, `store-slack-clock`, `store-composed-cap`, `store-cap-unification`, `store-honest-inputs`, `store-sum-cap`, `store-delta-cap`, `store-s18-one-law`, `store-adr72-one-law`, `store-s24-inputs`, `store-s27-premises`, `store-probe-gain`, `store-power-law`, `store-dw-window`, `store-s34-input`, `store-s60-pre`, `store-s60a`, `store-s60b`, `store-s61a`, `store-s61b`, `store-s61a-rerun`, `store-law-g-rederive`, `rec-s63-f2-first-contact`, `store-s62-j0`, `rec-f2-merge-guard`, `meas-harness-reuse`, `model-shared-core-0`, `model-endspeed`, `model-warm-start`, `place-marginal-cost`, `place-daps`, `place-rate-sample`, `place-slack`, `place-stage2-battery`, `place-hol`, `place-t-derived`, `place-frozen-echo`, `place-s38-wire`, `place-s41-iteration`, `place-wire-price`, `cc-copa-lite`, `cc-copa-sole-substrate`, `cc-cubic-substrate`, `cc-copa-wire-signal`, `cc-bbr-default`, `cc-bbrrs-r1`, `perf-parallelisation`, `perf-emit-batch-v1`, `perf-ack-merge`, `perf-recv-msg-wall`, `perf-rcvbuf`, `perf-emit-batch-law0`, `perf-quic-feeder`, `perf-threading-p0`, `perf-threading-p1`, `perf-threading-p2a`, `perf-io-owner`, `perf-d9-attribution`, `perf-sched-split`, `perf-q3-investigation`, `perf-receiver-r1`, `perf-s20-r1-collapse`, `perf-receiver-r2`, `perf-threading-r3`, `perf-s26-long-polls`, `perf-incremental-sack`, `perf-decoder-prune`, `perf-receiver-followups`, `meas-adr51-scenarios`, `meas-c8-aggregation-arc`, `meas-adr52-discipline`, `meas-formula-first`, `meas-coupling-model`, `meas-sf-accounting`, `meas-wire-v8`, `meas-v4-verification`, `meas-guard-41c`, `meas-harness-consolidation`, `meas-guard-clause-dry`, `meas-s58-session`, `model-wasm-l0`, `model-vis-continuum`, `model-review-37`, `model-wasm-audit`, `obs-status-endpoint`, `infra-early-platform`, `infra-mtu-floor`, `infra-consolidation`, `infra-net-seams`, `infra-cleanup-0927`, `infra-fix-program`, `infra-simplify-review`, `infra-simplify-batch1`, `infra-simplify-batch2`, `rec-p10a-repair-floor`, `place-submax-anchor`, `rate-c8-frontier-recopy`, `rate-s06-plost-derivation`, `meas-s51-c8-gauges`, `meas-s51-session`, `cc-s48d-session`, `model-giveup-law`, `model-viz-fix`, `infra-tech-tree-skill`, `cc-aimd-v1`, `place-early-window-sched`, `store-latency-lever`, `store-sf-latency-feedback`, `infra-test-pinned-law-check`, `infra-test-recovery-model`, `infra-test-sim-spike`, `infra-test-recovery-counters`, `infra-test-mutation`, `perf-liveness-split`, `rate-deadline-rstar`, `perf-rtt-rescan`, `cod-gen-decoder-fix`, `cod-rlc-index`, `perf-native-geometry`, `model-s16-fountain`, `place-spare-repair`, `cc-btlbw-recovery`, `meas-anchor-era-suspect`, `store-queue-fix-premise`, `model-tier0-corrections`, `rec-p10b-reactive-repair`, `rec-rwm-phase-c`, `cod-systematic-deficit`, `rec-arq-overrequest-bound`, `model-toy-stage1`, `meas-vm-batch-1`, `place-sim-gate-static-store`, `meas-quinn-stamp-age`, `meas-quinn-rttmin-main-effect`.
 <!-- END GENERATED: ratings -->

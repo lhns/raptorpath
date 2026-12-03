@@ -277,10 +277,13 @@ fn shed_recv_hold_delta_dial_and_legacy_fallback() {
 /// bind-fraction gauge", asserted as arithmetic. A gauge whose classes do
 /// not sum to its own denominator is not a bind fraction.
 ///
-/// The counters are process-global and every test in this module that
-/// calls `shed_recv_hold` feeds them, so this reads the DELTAS it causes
-/// itself rather than absolute values — the only form that survives a
-/// parallel runner.
+/// The counters are process-global, and any test in this binary may call
+/// `shed_recv_hold` concurrently (this module's other shed tests, and the
+/// receiver through `receiver.rs`). A foreign call landing between the two
+/// snapshots moves the deltas, so one window proves nothing (nightly
+/// 46347015894: 1 of 30 failed). The test therefore retries until one
+/// window holds exactly its own four calls. A counting defect breaks every
+/// window, so it still fails; interference only spoils the window it hits.
 #[test]
 fn shedh_partitions_every_evaluation() {
     use std::sync::atomic::Ordering::Relaxed;
@@ -294,26 +297,38 @@ fn shedh_partitions_every_evaluation() {
             SHEDH.interior.load(Relaxed),
         )
     };
-    let a = snap();
     // One of each class, by construction: dial; floor-bound (4·10 = 40 ms
     // < 60); cap-bound (4·200 = 800 ms > 300); interior (4·20 = 80 ms).
-    shed_recv_hold(Duration::from_millis(80), true, true);
-    shed_recv_hold(Duration::from_millis(10), false, false);
-    shed_recv_hold(Duration::from_millis(200), false, false);
-    shed_recv_hold(Duration::from_millis(20), false, false);
-    let b = snap();
-    let d = |i: usize| match i {
-        0 => b.0 - a.0,
-        1 => b.1 - a.1,
-        2 => b.2 - a.2,
-        3 => b.3 - a.3,
-        4 => b.4 - a.4,
-        _ => b.5 - a.5,
-    };
-    assert_eq!(d(0), 4, "every call must be one evaluation");
-    assert_eq!(d(1) + d(2), d(0), "dial + legacy must be evals");
-    assert_eq!(d(3) + d(4) + d(5), d(2), "the three clamp classes must be legacy");
-    assert_eq!((d(1), d(3), d(4), d(5)), (1, 1, 1, 1), "one of each class");
+    // Deltas, in snapshot order: evals, dial, legacy, floor, cap, interior.
+    const EXPECT: [u64; 6] = [4, 1, 3, 1, 1, 1];
+    // Bounded by time, not count: back-to-back windows take microseconds,
+    // so a concurrent caller on a hot loop could spoil any fixed number.
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let mut last = [0u64; 6];
+    let mut windows = 0u32;
+    let mut quiet = false;
+    while !quiet && (windows == 0 || std::time::Instant::now() < deadline) {
+        if windows > 0 {
+            std::thread::yield_now();
+        }
+        windows += 1;
+        let a = snap();
+        shed_recv_hold(Duration::from_millis(80), true, true);
+        shed_recv_hold(Duration::from_millis(10), false, false);
+        shed_recv_hold(Duration::from_millis(200), false, false);
+        shed_recv_hold(Duration::from_millis(20), false, false);
+        let b = snap();
+        last = [b.0 - a.0, b.1 - a.1, b.2 - a.2, b.3 - a.3, b.4 - a.4, b.5 - a.5];
+        quiet = last == EXPECT;
+    }
+    // EXPECT is the partition: dial + legacy = evals (1 + 3 = 4) and
+    // floor + cap + interior = legacy (1 + 1 + 1 = 3), one of each class.
+    assert!(
+        quiet,
+        "no window in 2 s ({windows} tried) counted exactly the four calls; \
+         last deltas [evals, dial, legacy, floor, cap, interior] = {last:?}, \
+         want {EXPECT:?}"
+    );
     // The line renders, carries the constants it is auditing, and ends on
     // a field a concurrent stderr writer can corrupt without losing a
     // datum (the `fa_class` convention — here the two clamp rails).
@@ -3484,12 +3499,12 @@ fn test_sack_release_keeps_arq_state_and_flight_clocks() {
     let mut released: BTreeSet<u64> = BTreeSet::new();
     let mut nack_retx_at: std::collections::HashMap<u64, (u64, u32)> =
         std::collections::HashMap::new();
-    let mut retransmit_buffer: BTreeMap<u64, (u64, f64, u32)> = BTreeMap::new();
+    let mut retransmit_buffer: BTreeMap<u64, (u64, u32)> = BTreeMap::new();
     let mut source_path_map: BTreeMap<u64, u32> = BTreeMap::new();
     for i in 0..20u64 {
         sent_store.insert(i, 0);
         nack_retx_at.insert(i, (1_000 + i, (i % 2) as u32));
-        retransmit_buffer.insert(i, (2_000 + i, 0.01, (i % 2) as u32));
+        retransmit_buffer.insert(i, (2_000 + i, (i % 2) as u32));
         source_path_map.insert(i, (i % 2) as u32);
     }
     let newly = sack_release_mark(&sent_store, &mut released, 5, 19);
@@ -4874,16 +4889,6 @@ fn saturated_channel_keeps_the_worst_eps_pick() {
 }
 
 #[test]
-fn saturated_channel_keeps_the_p_lost_inputs() {
-    let (un, sat) = read_both(p_lost_inputs);
-    assert_ne!(un, (0.05, 0.005, 0.0), "unsaturated: measured, not the fallback");
-    assert_eq!(
-        sat, un,
-        "saturated: P_lost inputs must be the measured worst path, not (0.05, 0.005, 0.0)"
-    );
-}
-
-#[test]
 fn saturated_channel_keeps_the_nack_budget_inputs() {
     let (un, sat) = read_both(nack_congestion_inputs);
     assert!(un.0 > 0.0 && un.1.is_some(), "unsaturated: measured ({un:?})");
@@ -6073,46 +6078,22 @@ mod paper_bounds {
         );
     }
 
-    /// Paper §3.2 vs engine, §11.3 row 11: the P_lost reader's RTTVAR is the
-    /// constant 0.1·SRTT (no measured RTTVAR), on a measured path and in the
-    /// cold fallback.
+    /// Reconciliation N2: χ (completion exposure) reads RTTVAR as the
+    /// 0.125·SRTT stand-in (an eighth: σ_ARQ = 0.5·SRTT, Q(1.0)). The 0.1
+    /// stand-in of the deleted P_lost reader (ADR-0079) is gone; this pins
+    /// the one that is left.
     #[test]
-    fn p_lost_rttvar_is_a_tenth_of_srtt() {
-        let sched = channel_fixture();
-        let (srtt, rttvar, eps) = p_lost_inputs(&sched);
-        let (_, worst) = worst_eps_channel_path(&sched).unwrap();
-        assert_eq!(srtt, worst.estimator.rtt().as_secs_f64(), "SRTT is the worst-ε path's EWMA");
-        assert!(srtt > 0.0 && eps > 0.0, "measured path, not the fallback");
-        assert_eq!(rttvar, srtt * 0.1, "P_lost RTTVAR = 0.1·SRTT exactly (paper §3.2 has a measured RTTVAR)");
-        // Cold fallback (no path): (SRTT, RTTVAR, ε) = (0.05, 0.005, 0.0), same 0.1 ratio.
-        let empty = Scheduler::new(Arc::new(crate::scheduler::MockClock::new()));
-        let (s0, v0, e0) = p_lost_inputs(&empty);
-        assert_eq!((s0, v0, e0), (0.05, 0.005, 0.0));
-        assert!((v0 - s0 * 0.1).abs() < 1e-15, "fallback keeps the 0.1 ratio");
-    }
-
-    /// Reconciliation N2: one RTTVAR, two stand-ins. The P_lost reader uses
-    /// 0.1·SRTT; χ (completion exposure) uses 0.125·SRTT. They give different
-    /// σ_ARQ, hence different χ at the same T_rem; unifying them changes χ.
-    #[test]
-    fn chi_and_p_lost_rttvar_stand_ins_differ_by_the_declared_ratio() {
+    fn chi_rttvar_stand_in_is_an_eighth_of_srtt() {
         let srtt = 0.05;
         let t_rem = 1.5 * srtt + 0.5 * srtt; // 2·SRTT
-        // σ_ARQ = max(4·RTTVAR, SRTT/4): 0.5·SRTT at 0.125, 0.4·SRTT at 0.1.
+        // σ_ARQ = max(4·RTTVAR, SRTT/4): 0.5·SRTT at 0.125.
         let chi_engine = raptorpath_math::completion_exposure(t_rem, srtt, 0.125 * srtt);
-        let chi_p_lost_style = raptorpath_math::completion_exposure(t_rem, srtt, 0.1 * srtt);
-        // Q(1.0) = 0.158655, Q(1.25) = 0.105650 (standard normal upper tail).
+        // Q(1.0) = 0.158655 (standard normal upper tail).
         assert!((chi_engine - 0.158_655_3).abs() < 1e-6, "χ at 0.125·SRTT = Q(1.0): {chi_engine}");
-        assert!((chi_p_lost_style - 0.105_649_8).abs() < 1e-6, "χ at 0.1·SRTT = Q(1.25): {chi_p_lost_style}");
-        // The two constants in the engine: χ's literal and the P_lost reader's.
         assert!(
             flat(include_str!("sender_phases.rs"))
                 .contains("completion_exposure(t_rem,srtt,0.125*srtt)"),
             "χ's RTTVAR stand-in is no longer 0.125·SRTT"
-        );
-        assert!(
-            flat(include_str!("channel_set.rs")).contains("(srtt,srtt*0.1,p.estimator.loss_rate())"),
-            "P_lost's RTTVAR stand-in is no longer 0.1·SRTT"
         );
     }
 
@@ -6628,7 +6609,7 @@ mod account_arith {
     fn buf_with(n: u64, acct: &mut Account) -> Buf {
         let mut b = Buf::new();
         for s in 0..n {
-            b.insert(s, (0, 0.0, 0));
+            b.insert(s, (0, 0));
             acct.on_sent(&b);
         }
         b

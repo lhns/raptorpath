@@ -733,9 +733,27 @@ pub struct RateInputs {
 ///   rate      = clamp( soft_saturate(max(random, burst), r_sat), 0, max_overhead )
 ///               (soft_saturate = kink-free approach to r_sat)
 pub fn controller_rate(inp: &RateInputs) -> f64 {
+    controller_rate_trace(inp).rate
+}
+
+/// `controller_rate` plus which term won (diagnostic read, `[SPAN] rlaw=`).
+#[derive(Debug, Clone, Copy)]
+pub struct RateTrace {
+    pub rate: f64,
+    /// The largest of the three terms max(r_core, r_burst, r_mass): "core",
+    /// "burst" or "mass" (ties go in that order; "core" when p is ~0).
+    pub winner: &'static str,
+    /// What bound the result: "cap" = the max_overhead clamp, "sat" = the
+    /// request reached r_sat (soft_saturate holds it), "free" = neither.
+    pub bound: &'static str,
+}
+
+/// The body of `controller_rate`, unchanged arithmetic; the trace only names
+/// the winning term and the binding bound.
+pub fn controller_rate_trace(inp: &RateInputs) -> RateTrace {
     let p = inp.p_upper;
     if p < 1e-10 {
-        return 0.0;
+        return RateTrace { rate: 0.0, winner: "core", bound: "free" };
     }
 
     let delta_eff = if inp.bulk_late_is_fine {
@@ -798,6 +816,13 @@ pub fn controller_rate(inp: &RateInputs) -> f64 {
     };
 
     let mut rate = random_rate.max(burst_rate).max(tail_rate);
+    let winner = if random_rate >= burst_rate && random_rate >= tail_rate {
+        "core"
+    } else if burst_rate >= tail_rate {
+        "burst"
+    } else {
+        "mass"
+    };
 
     // Inner-feedback repair floor (paper §4.4): for payloads whose
     // delivery latency feeds back into their own throughput (TCP inside the
@@ -821,11 +846,21 @@ pub fn controller_rate(inp: &RateInputs) -> f64 {
     // hitting a wall, modeling the p99 curve's smooth interior minimum.
     // `soft_saturate` <= min(rate, r_sat) always, so the cap never adds
     // FEC, and -> the hard min as SAT_SOFTNESS -> 0.
+    let mut sat_binds = false;
     if inp.saturation_cap && inp.t_sym > 0.0 && inp.srtt > 0.0 {
-        rate = soft_saturate(rate, r_saturation(p, inp.sigma2, inp.window, inp.srtt, inp.t_sym));
+        let r_sat = r_saturation(p, inp.sigma2, inp.window, inp.srtt, inp.t_sym);
+        sat_binds = rate >= r_sat;
+        rate = soft_saturate(rate, r_sat);
     }
 
-    rate.clamp(0.0, inp.max_overhead)
+    let bound = if rate > inp.max_overhead {
+        "cap"
+    } else if sat_binds {
+        "sat"
+    } else {
+        "free"
+    };
+    RateTrace { rate: rate.clamp(0.0, inp.max_overhead), winner, bound }
 }
 
 /// Continuous z for the r* margin: normal_quantile(1 - delta/epsilon).
@@ -1235,39 +1270,6 @@ pub fn compute_delta(epsilon: f64, r: f64, rho: f64, window_size: f64, sigma2_bu
     fec_miss * p_arq / rho
 }
 
-/// P(symbol recovered within time T) using FEC + ARQ.
-pub fn p_recovered_within(t: f64, epsilon: f64, q: f64, r: f64, window_size: f64, sigma2_burst: f64) -> f64 {
-    if epsilon <= 0.0 { return 1.0; }
-    let p_fec = p_fec_normal(r, epsilon, window_size, sigma2_burst);
-    let decay = (1.0 - q).max(0.0);
-    let corrections_by_t = r * (1.0 - decay.powf(t + 1.0));
-    let r_needed = epsilon / (1.0 - epsilon);
-    let p_arq = if r_needed > 0.0 { (corrections_by_t / r_needed).min(1.0) } else { 1.0 };
-    1.0 - epsilon * (1.0 - p_fec) * (1.0 - p_arq)
-}
-
-/// Find T_cut from target reliability rho via binary search.
-/// Returns Infinity at rho=1.0. See paper §4.10.
-///
-/// Search range is capped at 10×W: if the true T_cut exceeds that (rho
-/// very close to 1 with marginal r), the capped value is returned.
-pub fn find_t_cut(epsilon: f64, q: f64, r: f64, window_size: f64, sigma2_burst: f64, target_rho: f64) -> f64 {
-    if target_rho >= 1.0 { return f64::INFINITY; }
-    if target_rho <= 0.0 || epsilon <= 0.0 { return 0.0; }
-    let mut lo: f64 = 0.0;
-    let mut hi: f64 = window_size * 10.0;
-    for _ in 0..100 {
-        if hi - lo < 0.01 { break; }
-        let mid = (lo + hi) / 2.0;
-        if p_recovered_within(mid, epsilon, q, r, window_size, sigma2_burst) < target_rho {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    hi
-}
-
 /// Maximum burst length B_max at 99.99th percentile.
 /// B_max = ceil(ln(0.0001) / ln(1-q)).
 pub fn b_max(q: f64) -> u64 {
@@ -1277,29 +1279,16 @@ pub fn b_max(q: f64) -> u64 {
     ((0.0001_f64).ln() / ln_persist).ceil() as u64
 }
 
-/// Buffer max from T_cut.
-pub fn compute_buffer_max(epsilon: f64, q: f64, r: f64, t_cut: f64) -> f64 {
-    if t_cut.is_infinite() {
-        let bmax = b_max(q) as f64;
-        let drain_rate = r * (1.0 - epsilon);
-        if drain_rate > 0.0 { bmax / drain_rate } else { bmax }
-    } else {
-        t_cut
-    }
-}
-
 /// Three-variable result.
 #[derive(Debug, Clone)]
 pub struct ThreeVarResult {
     pub r: f64,
     pub delta: f64,
     pub rho: f64,
-    pub t_cut: f64,
-    pub buffer_max: f64,
 }
 
 /// Mode 1: Given (delta, rho) -> compute r. See paper §4.10.
-pub fn solve_r_from_delta_rho(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, delta: f64, rho: f64) -> ThreeVarResult {
+pub fn solve_r_from_delta_rho(epsilon: f64, _q: f64, window_size: f64, sigma2_burst: f64, delta: f64, rho: f64) -> ThreeVarResult {
     let mut lo = epsilon / (1.0 - epsilon);
     let mut hi = 2.0;
     for _ in 0..100 {
@@ -1308,19 +1297,17 @@ pub fn solve_r_from_delta_rho(epsilon: f64, q: f64, window_size: f64, sigma2_bur
         if compute_delta(epsilon, mid, rho, window_size, sigma2_burst) > delta { lo = mid; } else { hi = mid; }
     }
     let r = hi;
-    let t_cut = find_t_cut(epsilon, q, r, window_size, sigma2_burst, rho);
-    ThreeVarResult { r, delta, rho, t_cut, buffer_max: compute_buffer_max(epsilon, q, r, t_cut) }
+    ThreeVarResult { r, delta, rho }
 }
 
 /// Mode 2: Given (r, rho) -> compute delta. See paper §4.10.
-pub fn solve_delta_from_r_rho(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, r: f64, rho: f64) -> ThreeVarResult {
+pub fn solve_delta_from_r_rho(epsilon: f64, _q: f64, window_size: f64, sigma2_burst: f64, r: f64, rho: f64) -> ThreeVarResult {
     let delta = compute_delta(epsilon, r, rho, window_size, sigma2_burst);
-    let t_cut = find_t_cut(epsilon, q, r, window_size, sigma2_burst, rho);
-    ThreeVarResult { r, delta, rho, t_cut, buffer_max: compute_buffer_max(epsilon, q, r, t_cut) }
+    ThreeVarResult { r, delta, rho }
 }
 
 /// Mode 3: Given (r, delta) -> compute rho. See paper §4.10.
-pub fn solve_rho_from_r_delta(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, r: f64, delta: f64) -> ThreeVarResult {
+pub fn solve_rho_from_r_delta(epsilon: f64, _q: f64, window_size: f64, sigma2_burst: f64, r: f64, delta: f64) -> ThreeVarResult {
     let mut lo = 0.5;
     let mut hi = 1.0 - 1e-12;
     for _ in 0..100 {
@@ -1329,8 +1316,7 @@ pub fn solve_rho_from_r_delta(epsilon: f64, q: f64, window_size: f64, sigma2_bur
         if compute_delta(epsilon, r, mid, window_size, sigma2_burst) > delta { hi = mid; } else { lo = mid; }
     }
     let rho = lo;
-    let t_cut = find_t_cut(epsilon, q, r, window_size, sigma2_burst, rho);
-    ThreeVarResult { r, delta, rho, t_cut, buffer_max: compute_buffer_max(epsilon, q, r, t_cut) }
+    ThreeVarResult { r, delta, rho }
 }
 
 // =========================================================================
@@ -1625,6 +1611,51 @@ mod tests {
         // yet the emitted rate stays just under r_sat.
         let tight = controller_rate(&mk(1e-9));
         assert!(tight > 0.9 * r_sat && tight < r_sat);
+    }
+
+    #[test]
+    fn test_rate_trace_names_the_winning_term_and_bound() {
+        let base = RateInputs { bulk_late_is_fine: false, saturation_cap: false, ..tunnel_inputs(0.026, 56.0) };
+        let t = controller_rate_trace(&base);
+        assert_eq!(t.rate, controller_rate(&base), "the trace is controller_rate");
+        assert_eq!((t.winner, t.bound), ("core", "free"));
+        // A short RTT in symbols makes B/T the largest term.
+        let b = RateInputs { t_symbols: 2.0, max_overhead: 5.0, ..base };
+        assert_eq!(controller_rate_trace(&b).winner, "burst");
+        // The overhead clamp binds on a request above it.
+        let c = RateInputs { max_overhead: 0.01, ..base };
+        assert_eq!(controller_rate_trace(&c).bound, "cap");
+        // r_sat holds a request that reaches it.
+        let r_sat = r_saturation(0.026, 2.9, 56.0, 0.013, 1200.0 * 8.0 / 100e6);
+        let hot = RateInputs { saturation_cap: true, t_symbols: 2.0, max_overhead: 5.0, ..base };
+        let h = controller_rate_trace(&hot);
+        assert_eq!(h.bound, "sat");
+        assert!(h.rate < r_sat);
+    }
+
+    #[test]
+    fn test_controller_rate_is_the_trace_rate_bit_for_bit() {
+        let mut n = 0;
+        let mut bounds = std::collections::BTreeSet::new();
+        for &late in &[false, true] {
+            for &cap in &[false, true] {
+                for &p in &[1e-12, 0.001, 0.026, 0.09, 0.3] {
+                    for &ts in &[0.0, 2.0, 40.0] {
+                        for &mo in &[0.01, 0.5, 5.0] {
+                            for &chi in &[0.0, 0.5, 1.0] {
+                                let inp = RateInputs { bulk_late_is_fine: late, saturation_cap: cap, t_symbols: ts, max_overhead: mo, completion_exposure: chi, ..tunnel_inputs(p, 56.0) };
+                                let t = controller_rate_trace(&inp);
+                                assert_eq!(controller_rate(&inp).to_bits(), t.rate.to_bits(), "{inp:?}");
+                                bounds.insert(t.bound);
+                                n += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(n, 2 * 2 * 5 * 3 * 3 * 3);
+        assert_eq!(bounds.len(), 3, "the grid covers cap, sat and free: {bounds:?}");
     }
 
     fn bulk_inputs(p: f64, chi: f64) -> RateInputs {

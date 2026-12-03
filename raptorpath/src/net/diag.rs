@@ -167,8 +167,8 @@ pub(crate) struct DiagState {
     // Gap-report volume, per-cause suppression, fired-retransmit age
     // attribution (young = the law's spurious class), per-flight-path and
     // per-retx-path emission. Cumulative; printed as `mpr[..]`. The
-    // P_lost-branch retransmit count (`mpd_plost_retx`) lives in
-    // `SenderState` — the emission step writes it.
+    // taper-copy count (`mpd_plost_retx`, always 0 since ADR-0079) lives in
+    // `SenderState`.
     pub mpd_gap_reports: u64,
     pub mpd_gap_seqs: u64,
     pub mpd_supp_cool: u64,
@@ -719,9 +719,9 @@ pub(crate) fn report(
                         .map(|d| d.as_micros().to_string())
                         .unwrap_or_else(|| "-".to_string());
                     pp.push_str(&format!(
-                        " p{}:infl={}/sinfl={}/bdp{:.0}(cap{}) sout={} khr={:.2} btlbw={:.0} est={} pl={:.4} cmp={} rtt={:.0}/wrtt={:.0}/rtp{:.0}ms rtp_us={} sig_us={}/n{} rvar_us={}/n{} qsp_us={}/n{} msd_us={}/n{} tlag_us={}/n{} gapd={}/{} qcwnd={} qce={} qlp={}/{} | ANCHOR sent={} al={} attr={} nr={} rej[iv={} zr={} al={}] gen={} fill={} plu={:.4} plc={:.4} wpl_us={}",
+                        " p{}:infl={}/sinfl={}/bdp{:.0}(cap{}) sout={} khr={:.2} btlbw={:.0} est={} pl={:.4} cmp={} rtt={:.0}/wrtt={:.0}/rtp{:.0}ms rtp_us={} sig_us={}/n{} rvar_us={}/n{} qsp_us={}/n{} msd_us={}/n{} tlag_us={}/n{} gapd={}/{} qcwnd={} qce={} qlp={}/{} | ANCHOR sent={} al={} attr={} nr={} rej[iv={} zr={} al={}] gen={} fill={} plu={:.4} plc={:.4} wpl_us={} scw={} plx={:e}",
                         id, infl_i, sinfl_i, bdp_i, cap_i, sout_i, khr_i, btlbw_i, est_i, pl_i, cmp_s, rtt_i, wrtt_i, rtprop_i, rtprop_us_i, sig_s, sig_n, rvar_s, rvar_n, qsp_s, qsp_n, msd_s, msd_n, tlag_s, tlag_n, gap_g, gap_d,
-                        qcwnd_i, qce_i, qlost_i, qsent_i,                                rs_sent, rs_al, rs_attr, rs_nr, rs_iv, rs_zr, rs_al_rej, rs_gen, rs_fill, plu_i, plc_i, wpl_s
+                        qcwnd_i, qce_i, qlost_i, qsent_i,                                rs_sent, rs_al, rs_attr, rs_nr, rs_iv, rs_zr, rs_al_rej, rs_gen, rs_fill, plu_i, plc_i, wpl_s, p.cwnd, pl_i
                     ));
                 }
             }
@@ -849,11 +849,13 @@ pub(crate) fn report(
         // refused, live 1−ρ fraction and deadline. Empty when off.
         let sheddiag = if pol.shed_on {
             format!(
-                " shed={}/{} bud={:.4} D={}ms",
+                " shed={}/{} bud={:.4} D={}ms shed_slot={} shed_nack={}",
                 st.shed_total,
                 st.shed_denied,
                 st.shed_budget_frac,
                 st.shed_deadline_us_live / 1000,
+                st.shed_slot,
+                st.shed_nack,
             )
         } else {
             String::new()
@@ -897,7 +899,7 @@ pub(crate) fn report(
             }
         );
         let mpr = format!(
-            " mpr[rep={} seqs={} fired={} y={} r={} fast={} coal={} supp={}/{}/{} stale={} plost={} taper={} age={:.0}ms{} fp/on{}]",
+            " mpr[rep={} seqs={} fired={} y={} r={} fast={} coal={} supp={}/{}/{} stale={} plost={} taper={} pslot={} age={:.0}ms{} fp/on{}]",
             dg.mpd_gap_reports,
             dg.mpd_gap_seqs,
             mpd_fired,
@@ -913,6 +915,7 @@ pub(crate) fn report(
             // The ungated taper-copy count, so the waste split is
             // readable on an arm that never set RWM_DIAG's own counters.
             stats.fec.taper_copy.load(Ordering::Relaxed),
+            stats.fec.proactive_slots.load(Ordering::Relaxed),
             if mpd_fired > 0 {
                 dg.mpd_age_ms_sum / mpd_fired as f64
             } else {

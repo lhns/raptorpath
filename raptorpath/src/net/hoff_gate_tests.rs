@@ -9,7 +9,7 @@
 //! `emit_source.rs`, the owner) is pinned by source, the repo's form for a
 //! call-site invariant.
 
-use super::emit_source::place_first_send;
+use super::emit_source::place_first_send_best;
 use super::hoff::{HoffGauge, PathIn};
 use super::hoff_gate::{
     admits, classify_first_send, owner_republishes, poll_armed, quinn_discards_found, r_eff, Bypass, FsClass, Grant,
@@ -906,7 +906,7 @@ fn placement_obeys_the_sites_decision_not_a_second_read() {
     let ins = [(0u32, pin(50, 280_000, 22_000)), (1u32, pin(90, 280_000, 22_000))];
     g.begin_turn(1000, true, false, &ins);
     assert!(g.check(true, &ins), "path 0 admitted at B = 50 < 53.83");
-    assert_eq!(place_first_send(&mut g, &s, false), 0);
+    assert_eq!(place_first_send_best(&mut g, &s), 0);
     for id in [0u32, 1] {
         let r = g.take_row(id).unwrap();
         assert_eq!((r.fs_over, r.fs_bypass), (0, [0; 4]), "path {id}: {r:?}");

@@ -366,6 +366,65 @@ fn test_continuous_rate_no_fec_when_target_met() {
 }
 
 #[test]
+fn test_snapshot_r_sat_is_the_value_fed_to_soft_saturate() {
+    // `[SPAN] rsat=`: the snapshot's r_sat is r_saturation of the inputs the
+    // rate law reads, and 1.0 (no cap) when the cap is off or t_sym is unknown.
+    let mut est = LossEstimator::new();
+    for _ in 0..100 {
+        est.record_batch(100, 95);
+        est.record_rtt(std::time::Duration::from_millis(210));
+    }
+    let ctrl = FecRateController::new(1e-5, 0.5, ProtocolHint::Realtime, FecBackend::Rlc, 1200);
+    assert_eq!(ctrl.rate_snapshot(&est, 64).r_sat(), 1.0, "no throughput: no cap");
+    for _ in 0..100 {
+        est.record_throughput(2_500_000.0);
+    }
+    let snap = ctrl.rate_snapshot(&est, 64);
+    let r_sat = snap.r_sat();
+    assert!(r_sat > 0.0 && r_sat < 1.0, "binding cap reads a real r_sat: {r_sat}");
+    let ge = est.ge_estimator();
+    let sigma2 = if ge.is_valid() { raptorpath_math::burst_variance_factor(ge.p_gb(), ge.p_bg()) } else { 1.0 };
+    let want = raptorpath_math::r_saturation(
+        est.predictive_loss_upper(0.95),
+        sigma2,
+        64.0,
+        est.rtt().as_secs_f64(),
+        1200.0 / est.throughput(),
+    );
+    assert_eq!(r_sat, want);
+    let mut off = FecRateController::new(1e-5, 0.5, ProtocolHint::Realtime, FecBackend::Rlc, 1200);
+    off.set_saturation_cap(false);
+    assert_eq!(off.rate_snapshot(&est, 64).r_sat(), 1.0);
+}
+
+#[test]
+fn test_snapshot_rlaw_executes_and_follows_the_inputs() {
+    let mut est = LossEstimator::new();
+    for _ in 0..100 {
+        est.record_batch(100, 95);
+        est.record_rtt(std::time::Duration::from_millis(210));
+        est.record_throughput(2_500_000.0);
+    }
+    let ctrl = FecRateController::new(1e-5, 0.5, ProtocolHint::Realtime, FecBackend::Rlc, 1200);
+    let on = ctrl.rate_snapshot(&est, 64).rlaw();
+    // Both terms are always reported: a:<w>/<b>,l:<w>/<b>,b=<beta>.
+    let shape = |s: &str| s.starts_with("a:") && s.contains(",l:") && s.contains(",b=");
+    assert!(shape(&on), "{on}");
+    assert!(on.split(",l:").next().unwrap().ends_with("/sat") || on.split(",l:").next().unwrap().ends_with("/cap"), "anchor term under a binding cap: {on}");
+    let mut off = FecRateController::new(1e-5, 0.5, ProtocolHint::Realtime, FecBackend::Rlc, 1200);
+    off.set_saturation_cap(false);
+    let free = off.rate_snapshot(&est, 64).rlaw();
+    assert!(shape(&free) && !free.contains("/sat"), "cap off cannot read sat: {free}");
+    // beta is only printed: every hint's gauge has the same shape, and the beta
+    // field moves with the contract.
+    let bulk = FecRateController::new(1e-5, 0.5, ProtocolHint::Bulk, FecBackend::Rlc, 1200).rate_snapshot(&est, 64).rlaw();
+    let rt = FecRateController::new(1e-5, 0.5, ProtocolHint::Realtime, FecBackend::Rlc, 1200).rate_snapshot(&est, 64).rlaw();
+    assert!(shape(&bulk) && shape(&rt));
+    assert_ne!(bulk.rsplit(",b=").next(), rt.rsplit(",b=").next(), "beta differs between presets: {bulk} vs {rt}");
+    assert_ne!(on, free, "the gauge changes with the inputs");
+}
+
+#[test]
 fn test_saturation_cap_binds_with_throughput() {
     // C4-like estimator state: 5% loss, long RTT, known throughput.
     // Realtime's aggressive request must be capped at r_sat; without
@@ -1424,3 +1483,25 @@ fn rate_cadence_is_keyed_on_age_only() {
     assert_eq!(RepairRateCache::period_us(std::time::Duration::ZERO), 0);
 }
 
+
+#[test]
+fn test_snapshot_p_fec_is_the_normal_p_fec_at_the_laws_rate() {
+    // `[SPAN] pfec=`: P_fec of paper §4.2 at r = the snapshot's own rate, with the law's
+    // epsilon-hat, window and sigma2. Absolute pin, and it must move with the rate.
+    let mut est = LossEstimator::new();
+    for _ in 0..100 {
+        est.record_batch(100, 95);
+        est.record_rtt(std::time::Duration::from_millis(210));
+        est.record_throughput(2_500_000.0);
+    }
+    let rt = FecRateController::new(1e-5, 0.5, ProtocolHint::Realtime, FecBackend::Rlc, 1200);
+    let snap = rt.rate_snapshot(&est, 64);
+    let ge = est.ge_estimator();
+    let sigma2 = if ge.is_valid() { raptorpath_math::burst_variance_factor(ge.p_gb(), ge.p_bg()) } else { 1.0 };
+    let want = raptorpath_math::p_fec_normal(snap.rate(), est.predictive_loss_upper(0.95), 64.0, sigma2);
+    assert!(want > 0.0 && want < 1.0, "the pin is not degenerate: {want}");
+    assert_eq!(snap.p_fec(), want);
+    // It follows the law's output: a different hint's rate gives that rate's P_fec.
+    let bulk = FecRateController::new(1e-5, 0.5, ProtocolHint::Bulk, FecBackend::Rlc, 1200).rate_snapshot(&est, 64);
+    assert_eq!(bulk.p_fec(), raptorpath_math::p_fec_normal(bulk.rate(), est.predictive_loss_upper(0.95), 64.0, sigma2));
+}

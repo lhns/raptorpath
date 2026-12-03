@@ -1,0 +1,40 @@
+# Lessons for the validation-gap review (meas-validation-gap-review)
+Collected from the derivation reviews, 2026-12-01.
+- Red tests anchored on the proposed form's own outputs (clocks E01: pin-the-code-to-the-model).
+- Tests that go green on a law without the dial they claim to test (F01 test 2: realized cap moves with repair share, not delta).
+- Tests that confound two dials (F01 test 3: Bulk vs Auto varies r and delta together).
+- Tests green by construction after any fix (F01 test 5).
+- "Red today" claimed by reading, not shown; sim cells that cannot reach the regime (F01 test 1: 200 MB vs a 60 s wall limit).
+- Whole-run gauges that include the boot ramp hide a pinned late phase ([SUMCAP] pin=).
+- Oracle-marked inputs make a filter test pass while the classifier is the unsolved part (E03).
+- Guards mislabelled as red tests (E03 twin).
+- Numbers that hold only as a median of medians (contradiction 8; wire-clock 7/33 ms).
+- Earlier: in-flight count tests run at 8 symbols per batch hid the over-release (engine sends 1).
+- Earlier: stale-backlog first draft scored on runs already read; utility chosen after the data.
+- Comparing a formula's event with a different engine event (R03: window event vs per-hole closure; reorder holes counted as losses at c8).
+- Wrong witness for a clamp: a second cap sets the same number (R07: wsize 201 from the head-side cap, not the law).
+- Inputs from different hints mixed in one product (R07: Auto srtt x Realtime rate).
+- "Never executed" claimed universally from a subset of archives (R05, R01).
+- Anchors back-solved from the output they are meant to test (R04 sigma^2 from rsat).
+- Status labels applied unevenly under one rule (S: owner-pick rows DERIVED vs PLAN).
+- Knife-edge fixtures: exact-integer products that flip under f64 (S10).
+- Sim arms that cannot fail by construction (S03: sim link FIFO).
+- Tests that assume the open answer (S01 d_reads_rtprop).
+- A whole-run or median statistic quoted as per-tick (S02 "10-54x" medians, min 1.8).
+- A ledger OK verdict that was wrong: E06 loss feed counts local send-buffer evictions as wire loss at c8 (no gauge compared fed loss with wire truth per leg).
+- A claimed mechanism contradicted by the code's own construction (E07 run-length mass).
+- A ratio quoted as a range from two chosen points of a distribution-dependent identity (E08).
+- Extrapolations quoted as measured stability (E13).
+- Analysis folders holding a different stage beside the real one; scripts run on either silently.
+- Prediction and falsifier that contradict each other (C06).
+- Comparing two estimators under different reductions (median vs mean of a max) and concluding one is stable (C06).
+- A falsifier that cannot fire because the law's own term is capped below it (C09).
+- A mutation-testing baseline already listed surviving mutants of a function CLAUDE.md said had a bounding test (C13): the signal existed and nobody read it.
+- One-seed results on a seed hashed from the cell parameters: the page always shows the same draw, sometimes a tail draw (M04).
+- A two-path law validated only on identical paths, which cannot tell a path sum from an aggregate (M01).
+- Run-length-dependent fractions quoted as properties (M01).
+- A "red today" test that is green on main when actually run (G01): red claimed by reading code, refuted by a 6-cell sim run.
+- An asserted bound that a correct implementation would violate (G02 received vs received-or-passed; per-tick invariant broken by read-before-prune ordering).
+- Red tests written for one candidate law while the pick is open (G09, G11, G10).
+- "Tests-only" files that need src changes or invert existing pins (G rho_step_bounds.rs).
+- CLAUDE.md stale against main (the deny test it calls owed has landed).

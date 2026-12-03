@@ -1,0 +1,6 @@
+all 22                                           p=0.0009 min-p=0.0001 at ('c1s-400', 'cpu_cli/GB') (n clauses 22)
+non-CPU only (14: goodput, lag_E, in-order)      p=0.0007 min-p=0.0001 at ('c2-100', 'goodput') (n clauses 14)
+CPU only (8)                                     p=0.0004 min-p=0.0001 at ('c1s-400', 'cpu_cli/GB') (n clauses 8)
+all but c2 goodput (21)                          p=0.0009 min-p=0.0001 at ('c1s-400', 'cpu_cli/GB') (n clauses 21)
+goodput + in-order only (6)                      p=0.0003 min-p=0.0001 at ('c2-100', 'goodput') (n clauses 6)
+non-CPU without c2 goodput (13)                  p=0.9750 min-p=0.3124 at ('c1d-400', 'lag_E_srv') (n clauses 13)

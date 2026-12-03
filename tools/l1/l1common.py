@@ -124,7 +124,10 @@ def field(line, key):
     m = re.search(r"(?:^|\s)" + re.escape(key) + r"(\S*)", line)
     if not m or m.group(1) in ("", "-"):
         return None
-    return m.group(1)
+    v = m.group(1)
+    if "[" not in v:      # the last field of a bracket group (`dec[... below_floor=1]`) carries the closing bracket, not part of the value
+        v = v.rstrip("]")
+    return v or None
 
 
 def gate_tok(lines, name):

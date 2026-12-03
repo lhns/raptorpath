@@ -823,7 +823,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     .get(&seq)
                     .copied()
                     .or_else(|| {
-                        st.retransmit_buffer.get(&seq).map(|&(t, _, p)| (t, p))
+                        st.retransmit_buffer.get(&seq).map(|&(t, p)| (t, p))
                     });
                 hold_echo.on_reported(
                     seq,
@@ -848,7 +848,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     if st.shed_seqs.contains(&seq) {
                         continue;
                     }
-                    if let Some(&(send_time_us, _, _)) = st.retransmit_buffer.get(&seq) {
+                    if let Some(&(send_time_us, _)) = st.retransmit_buffer.get(&seq) {
                         let age = now_repair_us.saturating_sub(send_time_us); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.shed_visit_nack += 1; }
                         if shed_allowed(
                             age,
@@ -860,11 +860,16 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                             st.retransmit_buffer.remove(&seq);
                             st.nack_retx_at.remove(&seq); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_shed(false); }
                             st.shed_seqs.insert(seq);
-                            st.shed_total += 1; #[cfg(feature = "test-seams")] crate::test_seams::on_shed(seq, age, st.shed_deadline_us_live);
+                            st.shed_total += 1;
+                            st.shed_nack += 1;
+                            #[cfg(feature = "test-seams")]
+                            crate::test_seams::on_shed(seq, age, st.shed_deadline_us_live);
                             continue;
                         }
                         if st.shed_deadline_us_live > 0 && age > st.shed_deadline_us_live {
-                            st.shed_denied += 1; #[cfg(feature = "test-seams")] crate::test_seams::on_denied(seq);
+                            st.shed_denied += 1;
+                            #[cfg(feature = "test-seams")]
+                            crate::test_seams::on_denied(seq);
                         }
                     }
                 }
@@ -885,7 +890,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     .get(&seq)
                     .copied()
                     .or_else(|| {
-                        st.retransmit_buffer.get(&seq).map(|&(t, _, p)| (t, p))
+                        st.retransmit_buffer.get(&seq).map(|&(t, p)| (t, p))
                     });
                 // Which channel let this seq through (`[SNAPV]` split).
                 let mut fired_by_pt = false;
@@ -953,7 +958,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     // is merely late, not lost — only repair symbols old
                     // enough that an in-flight copy would already have been
                     // sacked.
-                    if let Some(&(send_time_us, _, _)) = st.retransmit_buffer.get(&seq) {
+                    if let Some(&(send_time_us, _)) = st.retransmit_buffer.get(&seq) {
                         if !legacy_age_ripe(now_repair_us, send_time_us, srtt_us) {
                             if pol.diag_on {
                                 dg.mpd_supp_age += 1;

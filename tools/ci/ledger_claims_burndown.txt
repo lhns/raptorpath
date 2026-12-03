@@ -1,0 +1,2 @@
+# Stale claims found when gate 3b/3d landed. One line per finding: <key> | <roadmap node> | <due>.
+# The list may only shrink: a line past its due date, naming no node, or covering no finding fails CI.
