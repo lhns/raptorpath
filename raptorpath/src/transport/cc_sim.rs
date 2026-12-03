@@ -288,6 +288,9 @@ struct Ovr {
     witness: bool,
     /// Over-read shadow variant (0 = watch, 1 = k2, 2 = k2min; `overread::var_code`).
     var: u8,
+    /// Stamp-to-wire gap (bbrrs-stamp-gap.md): quinn stamps a poll's datagrams at tau, they reach the
+    /// link at max(tau + U(0, L], the previous poll's wire time), so the wire order stays the stamp order.
+    stamp_gap: Option<Duration>,
 }
 
 /// L_j of the stale events (all below the 2 ms RTT of the c1 link).
@@ -441,6 +444,9 @@ fn run(sc: &Sc) -> Run {
     let mut s2c =
         Netem::new(sc.rate, sc.limit, sc.delay.clone(), sc.ovr.jitter_ret.unwrap_or(sc.jitter), 22 + 1000 * sc.seed);
     let mut stall_rng = 44 + 1000 * sc.seed;
+    // the stamp-gap draws use their own stream, so crossing with a stall arm leaves its stalls unchanged
+    let mut gap_rng = 55 + 1000 * sc.seed;
+    let mut last_wire = Duration::ZERO;
     let mut c_stall_until = Duration::ZERO;
     let mut s_stall_until = Duration::ZERO;
     let mut srv_arr_max = Duration::ZERO;
@@ -588,6 +594,14 @@ fn run(sc: &Sc) -> Run {
             }
             client.transmit(now, &mut cout);
         }
+        // stamp-to-wire gap: one draw per poll that sends; `wire_sent` keeps the stamp (the identity's s_x)
+        let t_wire = match sc.ovr.stamp_gap {
+            Some(l) if !cout.is_empty() => {
+                last_wire = (tau + l.mul_f64(1.0 - splitmix01(&mut gap_rng))).max(last_wire);
+                last_wire
+            }
+            _ => tau,
+        };
         for d in cout.drain(..) {
             r.c_sizes.insert(d.len());
             r.c_wire_bytes += d.len() as u64;
@@ -612,7 +626,7 @@ fn run(sc: &Sc) -> Run {
                     continue;
                 }
             }
-            c2s.enqueue(tau, Pkt { data: d, wire_sent: tau, acks_up_to: Duration::ZERO, srv_arr_max: Duration::ZERO });
+            c2s.enqueue(t_wire, Pkt { data: d, wire_sent: tau, acks_up_to: Duration::ZERO, srv_arr_max: Duration::ZERO });
         }
 
         // ── sampling ──
@@ -3114,6 +3128,27 @@ fn or_jobs(rev: Rev, seeds: std::ops::Range<u64>, filter: &str) -> Vec<OrJob> {
             sc.tick = us(t);
             sc.ge = loss.then_some((0.013, 0.5));
             push(arm, sc, 2 * d2, None);
+        }
+        // bbrrs-stamp-gap.md: quinn's stamp ahead of the wire by U(0, L] per poll, at c1 (J = 0); alone, with
+        // the 0.25 ms sender stall, and under the c1 app-limited source
+        for (l, arm, arm_s, arm_al) in [
+            (250, "gap_c1_L0250", "gap_c1s_L0250", ""),
+            (620, "gap_c1_L0620", "gap_c1s_L0620", "gap_c1al_L0620"),
+            (1000, "gap_c1_L1000", "gap_c1s_L1000", ""),
+            (2000, "gap_c1_L2000", "gap_c1s_L2000", "gap_c1al_L2000"),
+        ] {
+            let mut sc = c1();
+            sc.ovr.stamp_gap = Some(us(l));
+            push(arm, sc.clone(), 2 * d1, None);
+            sc.ovr.snd_stall = Some((0.02, us(250)));
+            push(arm_s, sc, 2 * d1, None);
+            if !arm_al.is_empty() {
+                let mut sc = c1();
+                sc.ovr.stamp_gap = Some(us(l));
+                sc.bulk_until = Duration::from_secs(2);
+                sc.supply = 0.9 * c1r * OR_F;
+                push(arm_al, sc, 2 * d1, None);
+            }
         }
     }
     v.retain(|j| filter.is_empty() || filter.split(',').any(|f| j.arm.starts_with(f)));
