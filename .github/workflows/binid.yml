@@ -1,6 +1,6 @@
 # Release-binary identity (test-detection plan S8, ADR-0082), and the gate on code that must stay
 # out of the release binary. It runs on every push and PR whose diff touches clock.rs, sim.rs,
-# test_seams.rs, net/account.rs, raptorpath/Cargo.toml (or this file), builds `raptorpath` in
+# test_seams.rs, net/account.rs, transport/bbr_rs.rs, raptorpath/Cargo.toml (or this file), builds `raptorpath` in
 # release on the base and on HEAD, and FAILS if the binary, .text or .rodata differ. Base: the
 # merge base with origin/main; the pre-push head (github.event.before) on a push to main, so a push of several commits is compared as a whole. The base is built twice as a control: if
 # base and base2 differ the job is broken, not the candidate.
@@ -18,6 +18,7 @@ on:
       - "raptorpath/src/sim.rs"
       - "raptorpath/src/test_seams.rs"
       - "raptorpath/src/net/account.rs"
+      - "raptorpath/src/transport/bbr_rs.rs"
       - "raptorpath/Cargo.toml"
       - ".github/workflows/binid.yml"
   pull_request:
@@ -26,6 +27,7 @@ on:
       - "raptorpath/src/sim.rs"
       - "raptorpath/src/test_seams.rs"
       - "raptorpath/src/net/account.rs"
+      - "raptorpath/src/transport/bbr_rs.rs"
       - "raptorpath/Cargo.toml"
       - ".github/workflows/binid.yml"
   workflow_dispatch:
