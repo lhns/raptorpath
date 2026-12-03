@@ -228,6 +228,9 @@ fn cells() -> Vec<(&'static str, &'static str, bool, bool, usize, Vec<(&'static 
     // Post hoc, added after the seed-42 rows (doc §9.1). The ρ < 1 stall: the same cells gate off.
     v.push(("b_auto_rho_ng", "auto", false, false, 60 * MB, vec![], 2.0));
     v.push(("b_rt_rho_ng", "realtime", false, false, 40 * MB, vec![], 2.0));
+    // The ρ < 1 completion control: the same cells, gate on, on a loss-free link.
+    v.push(("b_auto_rho_nl", "auto", false, true, 60 * MB, vec![("SIM_LEG0", "100,5,3,0,1500000")], 2.0));
+    v.push(("b_rt_rho_nl", "realtime", false, true, 40 * MB, vec![("SIM_LEG0", "100,5,3,0,1500000")], 2.0));
     // Frames above β, revised setup: k = 10..40 sat below the frame-phase β (≈ 108), so k = 200 and 400
     // (24 and 48 Mbit/s of payload every 33 ms, headroom kept).
     for (name, burst, bytes) in [
