@@ -97,7 +97,8 @@ def parse_drv(txt):
         legs[int(dev[3:])] = dict(rate=m.group(2), sent_bytes=int(m.group(3)), sent_pkts=int(m.group(4)))
     truth = {int(m.group(1)): dict(egress=int(m.group(3)), netem_sent=int(m.group(4))) for m in TRUTH.finditer(txt)}
     s = SUMMARY.search(txt)
-    return dict(legs=legs, truth=truth, mbps=float(s.group(1)) if s else None, secs=float(s.group(2)) if s else None)
+    o = re.search(r" rate=(\S+) start=", txt)
+    return dict(offered=o.group(1) if o else "?", legs=legs, truth=truth, mbps=float(s.group(1)) if s else None, secs=float(s.group(2)) if s else None)
 
 
 def load_rows(root, sessions=None, need_qcc=True):
