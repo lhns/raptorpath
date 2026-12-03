@@ -107,18 +107,35 @@ def seat_of(plan_id, arm):
 
 
 # ── tables ──
-def _rot(arms, k):
-    return plan69._rot(arms, k)
+def williams(n):
+    """The sequences of a Williams design for n arms (indices into the stage's arm tuple): base 0, 1, n-1, 2, n-2, ...; sequence i is (base + i) mod n. Even n: those n sequences (every position and every ordered
+    pair of neighbours equally often over the square). Odd n: those n and the same n reversed (2n sequences)."""
+    base, lo, hi = [0], 1, n - 1
+    while len(base) < n:
+        base.append(lo)
+        lo += 1
+        if len(base) < n:
+            base.append(hi)
+            hi -= 1
+    seqs = [[(b + i) % n for b in base] for i in range(n)]
+    return seqs if n % 2 == 0 else seqs + [list(reversed(s)) for s in seqs]
 
 
 def table(stage):
-    """[(cell, "def", arm, seed, rep)] in run order. Group g = (seed SEEDS[g % 2], rep g // 2 + 1); a group runs every arm of the stage once per cell, the arm order rotated by (g + cell index) (plan69.table's rule);
-    the pair stages (C, L) run B, S on even groups and S, B on odd (plan69.pair_table's rule). With 3 or 4 arms 12 groups balance every position; with G's 5 each arm takes each position 2 or 3 times per cell (stated, not corrected)."""
+    """[(cell, "def", arm, seed, rep)] in run order. Group g = (seed SEEDS[g % 2], rep g // 2 + 1); a group runs every arm of the stage once per cell. Within a (group, cell) block the arm order is a Williams sequence
+    (block (g, ci) takes sequence (g + ci) mod the number of sequences): plan69.table's cyclic rotation puts every arm at every position but always behind the same arm, which confounds the previous row's carry-over with the arm.
+    Even n and n = 3 over the registered 12 groups: exact position and first-order carry-over balance within blocks (test_plan_stack prints the counts). G's n = 5 (10 sequences) is near-balanced (counts differ by at most 1).
+    The pair stages (C, L) run B, S on even groups and S, B on odd (plan69.pair_table's rule, already the n = 2 Williams design). Blocks follow each other: the carry-over across a block boundary is NOT balanced by this design."""
     out = []
     for g in range(N_GROUPS):
         seed, rep = SEEDS[g % 2], g // 2 + 1
         for ci, cell in enumerate(STAGE_CELLS[stage]):
-            arms = (("B", "S") if g % 2 == 0 else ("S", "B")) if stage in PAIR_STAGES else _rot(STAGE_ARMS[stage], g + ci)
+            arms_ = STAGE_ARMS[stage]
+            if stage in PAIR_STAGES:
+                arms = ("B", "S") if g % 2 == 0 else ("S", "B")
+            else:
+                seqs = williams(len(arms_))
+                arms = [arms_[i] for i in seqs[(g + ci) % len(seqs)]]
             for arm in arms:
                 out.append((cell, "def", arm, seed, rep))
     return out

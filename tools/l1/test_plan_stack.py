@@ -33,8 +33,73 @@ counts = {s: ps.count_rows("st" + s) for s in ps.STAGES}
 check("row counts G 240, C 48, A 72, R 36, P 48, M 36, L 24, DB 36, DR 36", counts == {"G": 240, "C": 48, "A": 72, "R": 36, "P": 48, "M": 36, "L": 24, "DB": 36, "DR": 36}, counts)
 check("every table slot is unique and each (cell, arm) has 12 rows (6 per seed)", all(len(ps.expect_slots("st" + s)) == counts[s] and all(sum(1 for r in ps.plan("st" + s) if r[0] == c and r[2] == a) == 12 for c in ps.STAGE_CELLS[s] for a in ps.STAGE_ARMS[s]) for s in ps.STAGES))
 check("seeds 42 and 7, six reps each", {(r[3], r[4]) for r in ps.plan("stA")} == {(sd, rp) for sd in ("42", "7") for rp in range(1, 7)})
-rot = [[r[2] for r in ps.plan("stA") if r[0] == "c2-100" and r[4] == 1 and r[3] == sd] for sd in ("42", "7")]
-check("a 3-arm stage rotates the arm order by group (every position equally often over the 12 groups)", all(sum(1 for g in range(12) if ps.table("A")[g * 6][2] == a) == 4 for a in ("B", "Z", "S")), rot)
+# Williams order within each (group, cell) block (the coordinator's design change): position and first-order carry-over balance
+def blocks(stage):
+    """-> {cell: [arm order of each block]} from the stage's table; a block is the run of one group's rows in one cell."""
+    out, rows = {}, ps.table(stage)
+    n = len(ps.STAGE_ARMS[stage])
+    for i in range(0, len(rows), n):
+        blk = rows[i:i + n]
+        assert len({(r[0], r[3], r[4]) for r in blk}) == 1
+        out.setdefault(blk[0][0], []).append([r[2] for r in blk])
+    return out
+
+
+def counts_of(stage, cell, bl):
+    arms = ps.STAGE_ARMS[stage]
+    pos = {a: [0] * len(arms) for a in arms}
+    pair = {(x, y): 0 for x in arms for y in arms if x != y}
+    for b in bl:
+        for k, a in enumerate(b):
+            pos[a][k] += 1
+            if k:
+                pair[(b[k - 1], a)] += 1
+    return pos, pair
+
+
+def matrix(stage, cell, bl):
+    pos, pair = counts_of(stage, cell, bl)
+    arms = ps.STAGE_ARMS[stage]
+    return "%s %s position(rows=arm, cols=position): %s | carry-over(prev,next): %s" % (stage, cell, [pos[a] for a in arms], {"%s>%s" % k: v for k, v in pair.items()})
+
+
+check("williams(n): even n gives n sequences, odd n 2n; each a permutation",
+      [len(ps.williams(n)) for n in (2, 3, 4, 5)] == [2, 6, 4, 10] and all(sorted(s) == list(range(n)) for n in (2, 3, 4, 5) for s in ps.williams(n)))
+for st in ps.STAGES:
+    for cell, bl in blocks(st).items():
+        n = len(ps.STAGE_ARMS[st])
+        pos, pair = counts_of(st, cell, bl)
+        flat_pos = [c for v in pos.values() for c in v]
+        tol = 1 if st == "G" else 0
+        check("stage %s %s: every block holds every arm exactly once" % (st, cell), all(sorted(b) == sorted(ps.STAGE_ARMS[st]) for b in bl))
+        check("stage %s %s: position balance (%s)" % (st, cell, "max-min <= 1" if tol else "exact"), max(flat_pos) - min(flat_pos) <= tol, matrix(st, cell, bl))
+        check("stage %s %s: first-order carry-over balance within blocks (%s)" % (st, cell, "max-min <= 1" if tol else "exact"), max(pair.values()) - min(pair.values()) <= tol, matrix(st, cell, bl))
+check("stage P (4 arms) and A, R, M, DB, DR (3 arms) are exact: 3 / 4 per position and per ordered pair", all(len(set(counts_of(s, c, b)[1].values())) == 1 for s in ("A", "R", "P", "M", "DB", "DR") for c, b in blocks(s).items()))
+for st in ("G", "A"):
+    for cell, bl in blocks(st).items():
+        print("INFO", matrix(st, cell, bl))
+
+
+def boundary(stage):
+    """Carry-over ACROSS block boundaries (previous block's last row, often another cell, then this block's first row). NOT balanced by the Williams design; printed, not asserted."""
+    rows, arms = ps.table(stage), ps.STAGE_ARMS[stage]
+    m = {(x, y): 0 for x in arms for y in arms}
+    n = len(arms)
+    for i in range(n, len(rows), n):
+        m[(rows[i - 1][2], rows[i][2])] += 1
+    return m
+
+
+for st in ("G", "A"):
+    print("INFO boundary carry-over (prev last, next first)", st, {"%s>%s" % k: v for k, v in boundary(st).items()})
+
+# plan69 and plan_offbulk tables are untouched: stored sessions must re-score byte-identically (frozen hashes)
+import hashlib  # noqa: E402
+import plan69  # noqa: E402
+import plan_offbulk as po  # noqa: E402
+_h = lambda x: hashlib.sha256(repr(x).encode()).hexdigest()[:16]      # noqa: E731
+check("plan69.plan tables are unchanged (frozen hashes)", {p: _h(plan69.plan(p)) for p in plan69.PLANS_B + plan69.PLANS_C} == {"69bk": "4f183ba233702e85", "69ba": "ea683c824c922067", "69brt": "324c534e2bd2d830", "69bl": "81284504c34f0126", "69bp": "81284504c34f0126", "69cz": "a85b42e53b7fec2d", "69cd": "6a5c7cdfb3798068", "69cc": "553ba346f8e75c68"})
+check("plan_offbulk.table is unchanged (frozen hashes)", {s: _h(po.table(s, {"default_off": "G"})) for s in "ARPML"} == {"A": "25e1aaa602884ab7", "R": "e6c62f522b7cc617", "P": "e6c62f522b7cc617", "M": "e6c62f522b7cc617", "L": "e6c62f522b7cc617"})
 check("stage C and L run B, S on even groups and S, B on odd (pair order)", [r[2] for r in ps.plan("stC")[:4]] == ["B", "S", "B", "S"] and [r[2] for r in ps.plan("stC")[4:8]] == ["S", "B", "S", "B"] and [r[2] for r in ps.plan("stL")[:4]] == ["B", "S", "S", "B"])
 check("smoke: one row per arm per stage cell (G 4 cells x 5 arms)", ps.count_rows("stG", True) == 20 and ps.count_rows("stC", True) == 4 and ps.count_rows("stDB", True) == 3 and ps.count_rows("stP", True) == 4)
 check("sessions: stack-1 = G C, stack-2 = A R P M (P before M), stack-3 = L DB DR", ps.stages("stack-1") == ["G", "C"] and ps.stages("stack-2") == ["A", "R", "P", "M"] and ps.stages("stack-3") == ["L", "DB", "DR"])
