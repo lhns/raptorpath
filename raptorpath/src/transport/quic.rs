@@ -764,6 +764,12 @@ impl QuicTransport {
             let mut all = !self.paths.is_empty();
             for p in self.paths.iter() {
                 match p.value().view.conn_lost() {
+                    // SESSION_END is sent by each of the peer's owners but says the peer's session is over: one
+                    // leg reading it ends ours, whatever state the other legs are in (a dead leg would otherwise
+                    // keep dialling until T_end). PATH_REMOVED is per leg: all legs must have read an end.
+                    Some(r) if r.kind == io_owner::LostKind::Closed(io_owner::CloseCode::SessionEnd) => {
+                        return format!("path {}: {}", p.key(), r.reason);
+                    }
                     Some(r) if r.kind.class() == io_owner::LossClass::Ended => reasons.push(format!("path {}: {}", p.key(), r.reason)),
                     _ => {
                         all = false;
@@ -1759,6 +1765,15 @@ mod close_code_loopback_tests {
         let k = peer_loss(&server).await;
         assert_eq!(k, LostKind::Closed(CloseCode::SessionEnd));
         assert_eq!(k.class(), LossClass::Ended);
+    }
+
+    /// The peer's engine exit reaches our `session_end()` as a reason naming SESSION_END, without waiting for T_end.
+    #[tokio::test]
+    async fn a_session_end_close_ends_the_other_sides_session_at_once() {
+        let (server, client, _keep) = pair().await;
+        server.end_all().await;
+        let reason = tokio::time::timeout(Duration::from_secs(5), client.session_end()).await.expect("session_end resolves");
+        assert!(reason.contains("SESSION_END"), "{reason}");
     }
 
     /// `end_all` returns only after each owner's flush: the peer's close is SESSION_END and arrives within a
