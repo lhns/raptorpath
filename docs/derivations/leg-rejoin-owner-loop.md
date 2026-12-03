@@ -454,7 +454,7 @@ moves arrival slots) predicts that a v10 binary whose only change is that size i
 the identity rows. The control tests exactly that.
 - **Arm:** `a2119b65` with `Handshake` gaining 48 zero bytes (`pad_a: [u8; 16]`, `pad_b: [u8; 32]`: v11's token and
   proof, no logic) and TLS early data off in the sim server config (`max_early_data_size = 0`); nothing else: no
-  token, no proof, no exporter, no `ring`, version still 10. Branch `ctl-pad` (f3998268).
+  token, no proof, no exporter, no `ring`, version still 10. Branch `ctl-pad` (26dcb401: the padding commit f3998268 plus the `FS_HINT` harness lines of the rejoin build, test code only).
 - **Compared with:** commit 4 with its follow-up (`CB` / `CR`, the rows already run), the same 200 Bulk and 200
   Realtime rho = 0.99 seeds and cells.
 - **Prediction:** the client `[DIAG]` logs are byte-identical on at least 190 of 200 rows in each set, ties
