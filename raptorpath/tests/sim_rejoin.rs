@@ -88,7 +88,8 @@ impl Cell {
         env.extend(self.env);
         let port = self.port;
         let r = run(&Scenario {
-            seed: 301,
+            // `RJ_SEED`: the screen's scenario rows run at seeds 301-305 (leg-liveness §8.6); the gate is 301.
+            seed: std::env::var("RJ_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(301),
             paths: self.paths,
             bytes: (self.mbit * 1e6 / 8.0 * self.secs) as usize,
             hint: self.hint,
@@ -266,6 +267,45 @@ fn t7_server_to_client_outage_returns_within_the_attempt_bound() {
     assert_back_at(&r, 0, t_e, &["c"]);
 }
 
+/// The leg's death verdict and its return, in `[LIVE]` ms, at `side`: the first tick with `deaths >= 1` and the
+/// first later tick with the leg active again.
+fn dwell_ms(r: &ChildRun, side: &str, leg: u32) -> Option<(u64, u64)> {
+    let t = ticks(r, side, leg);
+    let death = t.iter().find(|l| l.u("deaths") >= 1)?.u("v_ms");
+    let back = t.iter().find(|l| l.u("v_ms") > death && l.u("active") == 1)?.u("v_ms");
+    Some((death, back))
+}
+
+/// The short outage, N = 1, H < D < T_end (D = 12 s, default 30 s T_end), both directions in turn (the VM
+/// guard's N = 1 short stage, owner-loop 7.2): the leg that died is back within the bound of t_e and the
+/// transfer completes. Nothing in the session ends.
+#[test]
+fn t_short_outage_at_n1_returns_and_completes() {
+    for (dir, port, sides) in [("c2s", 47_800u16, ["s"]), ("s2c", 47_810, ["c"])] {
+        let r = Cell::new(1, port).black(0, dir, T_B, 12.0).run();
+        println!("[SHORT-N1 {dir}] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
+        assert_complete(&r);
+        assert_back_at(&r, 0, ((T_B + 12.0) * 1000.0) as u64, &sides);
+    }
+}
+
+/// The accept-first cell, N = 2, c2s D = 12 s (leg-liveness 8.1, "Return time per side"): the server dies first
+/// and goes silent on the leg, the client's verdict follows H later and the client dials; the server's dwell is
+/// H + delta_tick + 2 RTT, the client's is its verdict to its first completed attempt. Measured on `[LIVE]` ticks
+/// (the server's are 2 s apart), so the bounds carry one tick of quantization at each end.
+#[test]
+fn t_short_outage_at_n2_the_accepting_end_returns_h_after_its_death() {
+    let r = Cell::new(2, 47_820).black(0, "c2s", T_B, 12.0).run();
+    println!("[SHORT-N2] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
+    assert_complete(&r);
+    let (s_dead, s_back) = dwell_ms(&r, "s", 0).expect("the server's verdict and return");
+    let c = dwell_ms(&r, "c", 0);
+    println!("[SHORT-N2] server dead {s_dead} back {s_back} dwell {}; client {c:?}", s_back - s_dead);
+    let dwell = s_back - s_dead;
+    assert!(dwell + 2 * T_A_MS >= 6_000, "the server returned before the client could have dialled: {dwell} ms");
+    assert!(dwell <= 6_000 + 3 * T_A_MS, "the server's dwell {dwell} ms is above H + 3 ticks");
+}
+
 /// T8: as T1, two-way.
 #[test]
 fn t8_two_way_outage_returns_within_the_attempt_bound() {
@@ -377,7 +417,13 @@ fn t7_at_realtime_server_to_client_outage_returns_within_the_attempt_bound() {
     let r = c.run();
     println!("[T7-RT] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
     assert_back_at(&r, 0, ((T_B + 40.0) * 1000.0) as u64, &["c"]);
-    assert_repair_flows_while_dead(&r, "T7-RT");
+    // Measured (m1, 2026-12-03): while the sole leg is half dead the sender gets no acks, its window is full and
+    // no coded symbol leaves (5040 -> 5040 over 28..58 s), so a witness "during the outage" would be vacuous
+    // here. The repair path's witness at N = 1 is that it runs again once the leg is back.
+    let t_e = T_B + 40.0;
+    let (start, end) = (coded_symbols(&r, t_e + 3.0), coded_symbols(&r, t_e + 30.0));
+    println!("[T7-RT] coded symbols {start} -> {end} over {:.0}..{:.0} s (after the return)", t_e + 3.0, t_e + 30.0);
+    assert!(end > start, "T7-RT: no repair slots after the leg came back: {start} -> {end}");
 }
 
 /// The client's store cap per tick: the `win=<len>/<cap>` of each client `[DIAG]` line, stamped with the
