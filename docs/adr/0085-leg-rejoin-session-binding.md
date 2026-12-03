@@ -53,17 +53,23 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
      on it. The client closes an abandoned attempt with code ABANDONED, best effort; an ABANDONED close that reaches
      the server on the leg's current generation (an attempt the server had already accepted) is a death.
 6. **A verified Handshake read is an arrival** on leg i at each end (`touch_path_at`), with no rejoin-versus-
-   initial branch: proof first, stamp second. At the first Handshake the stamp is a no-op (the path's clock is
-   seeded after it). This is the revival source (derivation §8.2).
+   initial branch: proof first, stamp second. This is the revival source (derivation §8.2). At the first
+   Handshake the stamp is a no-op only for paths added at runtime: initial paths are added to the scheduler
+   before their handshake (`net/mod.rs:749–763`), so the stamp starts their clock later by the handshake's wait.
+   That is harmless wherever an arrival precedes the first dead-path check (`leg-rejoin-owner-loop.md` §5.3).
 7. **Deliberate close.** Closes get distinct application codes. On the leg's current generation, PATH_REMOVED
    (path removal, today `io_owner.rs:1530`) ends that leg, and SESSION_END (end of transfer, today `Shutdown`)
-   ends the session at both ends: no death, no rejoin. Only a timeout, a reset, a transport error or an ABANDONED
-   close on the current generation is a death that starts rejoin attempts. A close of a superseded generation
-   (REPLACED) is ignored; a REFUSED close ends only that attempt. A lost close frame reads as silence, and the
-   client then ends at T_end (item 8).
+   ends every leg at both ends: no death, no rejoin. The client then ends; the server ends every leg as
+   PATH_REMOVED does, stays up with its one session, and keeps draining and refusing new connections. **One
+   rule:** every other loss or close of the current generation (timeout, reset, transport error, or any other
+   code, REPLACED, REFUSED, ABANDONED and quinn's implicit 0 included) is a death that starts rejoin attempts. A
+   close of a superseded generation is never read; any close of a pending attempt ends only that attempt. A lost
+   close frame reads as silence, and the client then ends at T_end (item 8).
 8. **Session end at the client.** The client ends the session when no leg has had an arrival for T_end, the
-   negotiated QUIC idle timeout: the minimum of both ends' `max_idle_timeout` (RFC 9000 §10.1), each set from
-   `QUIC_IDLE_TIMEOUT`, made a config option with today's 30 s default. This replaces `all_connections_lost`. The
+   client's own declared `quic_idle_timeout` (`QUIC_IDLE_TIMEOUT` made a config option, today's 30 s default);
+   only the client reads it, and the Handshake carries no idle field. Quinn closes a connection at the negotiated
+   minimum of both ends' values (RFC 9000 §10.1), equal to T_end when both keep the default. The check runs on the
+   report tick, so it fires within T_end + T_rep of the last arrival. This replaces `all_connections_lost`. The
    server keeps today's behaviour: one session per process, never freed for a new client, so a restarted client
    stays refused (pinned as today).
 
@@ -93,7 +99,8 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
 
 **Decided by the coordinator:** ADR-0084's build is frozen (since 2026-11-22, pending the owner's review), so it
 must not gate rejoin. Rejoin takes its own bump, to the next free version, and does not ride ADR-0084's.
-**Proposed here, for confirmation:** what "next free" means (the rule below), and so v11 rather than v12.
+**Confirmed by the coordinator (2026-12-03):** what "next free" means (the rule below), and so v11 rather than
+v12; the status pointers in accepted ADRs are added at merge time, and the owner gets a notice.
 
 - **What is claimed.** `PROTOCOL_VERSION` is 10 on main (`transport/protocol.rs:105`, ADR-0078's v10). ADR-0084
   decision 4 claims v11 (`WindowFloor`, `WindowAck.passed_undelivered`; a proposed Amendment 4 in

@@ -14,6 +14,26 @@ ready to build** until ADR-0085 (Proposed) is accepted (the paper paragraph, §8
 FORMULA-FIRST, §8.9), and the path owner's reconnect loop has had its own short review. T_a = 2 s and T_end (the negotiated
 QUIC idle timeout, 30 s by default) are declared by the coordinator under the owner's delegation, with Fable review (2026-12-03).
 
+**Fifth pass (2026-12-03, coordinator decisions after Fable's review of `0d566a09`; these override the text
+below where they differ):**
+- **T_end** is the client's own declared `quic_idle_timeout` (30 s default), not the negotiated value: quinn keeps
+  the negotiated one private, and only the client reads T_end. No Handshake field.
+- **One close rule:** every loss or close of the current generation other than PATH_REMOVED and SESSION_END is a
+  death (REPLACED, REFUSED, ABANDONED and quinn's implicit 0 included).
+- **SESSION_END at the server** ends every leg as PATH_REMOVED does (no death, no rejoin accepted); the server
+  process stays up with its one session and keeps draining and refusing new connections. The client ends.
+- **Liveness and attempts are split** (paper §5.12): `live_i` is the scheduler's flag (placement, the cap);
+  `attempt_i ⇐ ¬live_i ∨ lost_i(g_i)`. No transport → scheduler signal exists, so a lost generation keeps
+  receiving placement until H. The first death is the first instant `attempt_i` holds.
+- **Cadences:** `end_client` is checked on the report tick, so it fires within T_end + T_rep (T1b's tolerance is
+  one report tick). T_back holds on a loss-free leg after t_e, plus the lag until the sender applies the stamp.
+- **P8** gains a lower bound: ≥ 1 200 B client→server per attempt started.
+- **The death-rate material (§2–§4) is a simulator result.** quinn's b̂ is one packet per gap between ACK
+  events, so on the sim's 1 ms clock it reads about 10 Mbit/s, and the 4–6 datagram ProbeRtt window (w) is a
+  sim artifact (`docs/derivations/quinn-bhat.md`, branch `quinn-bhat`, under review). VM windows are 256–729
+  datagrams and the death chain is essentially absent there. The rejoin design does not rest on it: F1–F3 are
+  engine facts, and any one-way outage longer than the 30 s idle close still loses a leg on any network.
+
 - **Verdict: DEFECT, engine.** Today a leg is declared dead by a 6 s constant with no provenance. Once both ends
   have declared it dead, the only traffic that can bring it back is quinn's own probe timeout (PTO), which doubles
   each time.
@@ -48,11 +68,11 @@ QUIC idle timeout, 30 s by default) are declared by the coordinator under the ow
   - An attempt is abandoned T_a after the last packet it heard; the bound holds while the leg's RTT < T_a.
   - A verified rejoin Handshake read is an arrival at each end, which revives the leg.
   - A rejoin is accepted only with an exporter-bound proof of the session's token (ADR-0085).
-  - A deliberate close ends a leg; only a timeout, reset, transport error or an ABANDONED close on the current
+  - A deliberate close (PATH_REMOVED, SESSION_END) ends a leg; every other loss or close of the current
     generation means death and re-dial.
-  - The client ends the session after T_end with no arrival on any leg. T_end is the negotiated QUIC idle timeout
-    (the minimum of both ends' `max_idle_timeout`), each set from QUIC_IDLE_TIMEOUT, made a config option with
-    today's 30 s default. The server keeps one session per process, as today.
+  - The client ends the session after T_end with no arrival on any leg. T_end is the client's own declared
+    `quic_idle_timeout` (QUIC_IDLE_TIMEOUT made a config option, today's 30 s default). The server keeps one
+    session per process, as today, and stays up after SESSION_END.
   - The store cap rule stays (C counts live legs). A death evicts nothing from the store (§8.6, T4).
 - **Cost:** ≤ 1 800 B/s per dead leg, client to server (three 1 200 B Initials per 2 s attempt, because quinn's
   first PTO falls at about 1 s and sends two probes), about 14.4 kbit/s or 0.014 % of the 100 Mbit/s leg 0. The
@@ -402,7 +422,7 @@ RTT estimate.
 
 ```
 live_i(t)      ⇔  t − a_i(t) ≤ H                                        (unchanged; H = 6 s, ledger R10)
-dead_i         ⇐  ¬live_i  ∨  lost_i(g_i)                                (lost: timeout, reset, transport error or ABANDONED close on the current generation)
+dead_i         ⇐  ¬live_i  ∨  lost_i(g_i)                                (lost: any loss or close of the current generation but PATH_REMOVED, SESSION_END; paper §5.12 calls dead_i attempt_i)
 ended_i        ⇐  closed_i(g_i, PATH_REMOVED | SESSION_END)              (a deliberate close ends the leg: no death, no attempt; §8.4)
 start_i(t)     ⇔  dead_i ∧ ¬ended_i ∧ dialler_i ∧ no attempt pending on i ∧ t − s_last,i ≥ T_a
 abandon_j(t)   ⇔  t − max(s_j, r_j) ≥ T_a                                (s_j: start; r_j: last packet heard on attempt j, or none)
@@ -416,7 +436,7 @@ with
 
 ```
 T_a     =  2 s                                     declared; also the attempt silence limit
-T_end   =  min(idle_timeout_client, idle_timeout_server)    the negotiated QUIC idle timeout (RFC 9000 §10.1)
+T_end   =  the client's declared quic_idle_timeout           (fifth pass; quinn closes at min of both ends' values, RFC 9000 §10.1)
 T_back  ≤  T_a + 2 · RTT_i                         valid while RTT_i < T_a
 B_dead  =  1 200 B · (1 + 2·⌊log₂(T_a/PTO₀ + 1)⌋) / T_a  =  1 800 B/s      long-run client bytes per dead-leg second
 ```
@@ -516,17 +536,16 @@ ADR-0085 (Proposed), `docs/adr/0085-leg-rejoin-session-binding.md`:
 
 - **A lost connection is a death and starts attempts, not the session's end.** `conn_lost` becomes per generation
   and records the error variant, not a string (`set_conn_lost`, `io_owner.rs:469`).
-- **The client ends the session when no leg has had an arrival for T_end**, the negotiated idle timeout. This
-  replaces `all_connections_lost`.
+- **The client ends the session when no leg has had an arrival for T_end**, its own declared idle timeout,
+  checked on the report tick. This replaces `all_connections_lost`.
 - **The server keeps today's behaviour:** one session per process. It never frees a session for a new
   unauthenticated client, so a restarted client stays refused, as today (T13).
-- **A deliberate close ends a leg; only a timeout, reset, transport error or ABANDONED close on the current
-  generation means death.**
+- **A deliberate close ends a leg; every other loss or close of the current generation means death.**
   - The deliberate closes are a path removal (`conn.close(b"path removed")`, `io_owner.rs:1530`) and the end of a
     transfer (`ControlMessage::Shutdown`, sent at `net/mod.rs:3090`, only logged at `control_msg.rs:119`).
   - Today every close uses application code 0 (`io_owner.rs:852`), and `Shutdown` is an unreliable datagram. So
     the rule keys on the QUIC close the peer receives, with distinct application codes: PATH_REMOVED ends leg i;
-    SESSION_END ends every leg, and with it the session.
+    SESSION_END ends every leg at both ends; the client ends, the server stays up and refuses new sessions.
   - The rule applies to the leg's **current generation** g_i only. A close of a superseded generation (the server
     closing g after accepting g + 1, code REPLACED) is ignored. A close of an attempt (code REFUSED: a wrong
     proof, or a restarted server with no session) abandons that attempt and nothing else; attempts go on until
@@ -572,7 +591,7 @@ Leg 0 throughout is the c8 leg 0 shape with no GE loss (t₁ = 47 ms); assertion
 | id | N | event | assertion | red on main / guards against |
 |---|---|---|---|---|
 | T1 | 1 | client→server D = 40 s, T_end = 120 s | the transfer completes and its bytes are exact; leg 0 live at both ends ≤ T_a + 2·RTT + one tick (2.3 s) after t_e | back only at quinn's next PTO after t_e (48.1 s after the stall: 8.1 s late) |
-| T1b | 1 | the same with the default T_end = 30 s | the client ends with "no arrival for T_end" at its last arrival + 30 s (± one tick); no attempt after that; the server keeps its session | pins the clean end |
+| T1b | 1 | the same with the default T_end = 30 s | the client ends with "no arrival for T_end" within one report tick after its last arrival + 30 s; no attempt after that; the server keeps its session | pins the clean end |
 | T2 | 1 | client→server, D from t₁ so that quinn's next PTO lands ≥ 5 s after t_e; default T_end | the T1 bound | late PTO |
 | T3 | 2 | client→server D = 40 s on leg 0, default T_end | leg 0 back within the bound; C back at W one tick later; leg 1 carries the transfer meanwhile | idle close; C stays at W/2 |
 | T4 | 2 | client→server D = 20 s on leg 0, ρ = 1 | **a death evicts nothing** (below): `evicted_at_death` = 0, and the transfer's bytes are exact; attempts ≤ ⌈(t_e − t_death)/T_a⌉ + 1 on leg 0, 0 on leg 1; client rejoin bytes ≤ 3 600 B · ⌈(t_e − t_death)/T_a + 1⌉ + 6 000 B (three Initials per attempt that hears nothing, plus one completed handshake) | the store half passes on main and pins it; the attempt half is red (no attempts) |
@@ -582,7 +601,7 @@ Leg 0 throughout is the c8 leg 0 shape with no GE loss (t₁ = 47 ms); assertion
 | T8 | 1 | two-way D = 40 s, T_end = 120 s | as T1 | as T1 |
 | T9 | 2 | leg 0's RTT set to 2.5 s (> T_a) at the outage's end, client→server D = 40 s | leg 0 stays dead: every attempt abandoned with nothing heard, one pending at a time, ≤ 1 800 B/s; the session lives on leg 1 | pins the bound's edge (valid while RTT < T_a) |
 | T10 | 2 | a second client with the right symbol size and a wrong, zero or replayed proof dials leg 0's endpoint mid-transfer | refused (REFUSED close); leg 0's connection, liveness and goodput unchanged; refusal counted; a replayed proof from another connection fails (exporter binding) | guards against "replace on any new connection" |
-| T11 | 2, 1 | N = 2: the client removes leg 0 through the path API mid-transfer. N = 1: the transfer ends normally | N = 2: the server ends leg 0 at once (PATH_REMOVED), with no death and no attempt; leg 1 carries on. N = 1: both ends end the session at the SESSION_END close, not T_end later; no attempt | guards against re-dialling a removed leg or a finished session |
+| T11 | 2, 1 | N = 2: the client removes leg 0 through the path API mid-transfer. N = 1: the transfer ends normally | N = 2: the server ends leg 0 at once (PATH_REMOVED), with no death and no attempt; leg 1 carries on. N = 1: the client ends at the SESSION_END close, not T_end later; the server ends every leg (no death), stays up and refuses a later zero-proof client; no attempt | guards against re-dialling a removed leg or a finished session |
 | T13 | 1 | the client process is killed mid-transfer; a new client (zero token) is started 5 s later, and another at the killed client's last arrival + T_end + 2 s | both are refused (REFUSED) and exit: the server keeps one session per process, as today. Nothing re-dials on a fresh client's behalf | pins today's behaviour: the server never hands its session to an unauthenticated client |
 
 **What a death does to the store (T4's one outcome).**
@@ -635,7 +654,7 @@ comparisons in the engine have no test (CLAUDE.md); this design adds none.
 | P4 | median dead dwell (death to revival) | ≥ 12 s or censored | ≤ 4 s (2 attempts, §8.1) | REFUTED above 6 s; ≥ 5 deaths, else NOT SHOWN |
 | P5, P6 | scenario rows T1–T3, T7, T8 (c8): revival after t_e | late (next PTO) or never | ≤ 2.3 s | REFUTED on any row above; ≥ 3 rows, else NOT SHOWN |
 | P7 | harm: LATE goodput, paired by (W, seed), on death rows | — | ≥ main's in at least half the pairs, median paired change ≥ −5 % | REFUTED otherwise; ≥ 5 pairs, else NOT SHOWN |
-| P8 | rejoin bytes per dead-leg episode (dwell d, from death to revival or row end), c8 rows (L = T_a) | — | client→server ≤ 3 600 B · ⌈d/T_a⌉ + 6 000 B per completed rejoin (long run 1 800 B/s); server→client before the address is validated ≤ 3× the client bytes received (anti-amplification), and reported in full | REFUTED if the client bound is exceeded on any row; the server's total is reported |
+| P8 | rejoin bytes per dead-leg episode (dwell d, from death to revival or row end), c8 rows (L = T_a) | — | client→server ≤ 3 600 B · ⌈d/T_a⌉ + 6 000 B per completed rejoin (long run 1 800 B/s) and ≥ 1 200 B per attempt started (read from the sim trace for attempts that never reach 1-RTT); server→client before the address is validated ≤ 3× the client bytes received (anti-amplification), and reported in full | REFUTED if the client bound is exceeded on any row; the server's total is reported |
 
 **Scoring:** HOLDS when every scored prediction holds; REFUTED when any is refuted; otherwise NOT SHOWN, naming
 the predictions short of their minimum count. Main-arm outcomes (P2, P3) score the closed form, independently of

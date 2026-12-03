@@ -1222,10 +1222,10 @@ a branch.
   live_i <=> t - a_i <= 6 s at report ticks (a_i = latest arrival on leg i) ; no re-dial ; store ceiling counts live legs (max(n_live, 1) * knee)
   ```
 
-- *3. paper:* §5 'Live paths' (fec-arq-model.md:1593) cites it as '6 s without a PathReport' (inexact: data arrivals touch too); no derivation, no path-recovery text
+- *3. paper:* §5.12 Leg liveness (rule block with provenance; H marked not derived) and §11.2 rows 'death horizon H' and 'live-leg clamp max(n_live, 1)'; §5.1's bullet now reads 'no arrival, data or control, for H'. Rejoin is §11.3 row 'leg rejoin' (designed, not built; ADR-0085 Proposed)
 - *4. derivation:* none. leg-liveness.md §4.1: an eps-bounded H = PTO*(2^m - 1), m = ceil((ln eps/ln(1 - q) + 1 - w)/2), exists below quinn's 30 s idle close only for short loss runs (0.7-24 s at a per-skb run of 2); at the sim's per-datagram run of 6.3 none does
-- *5. measured in regime?:* sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3); VM: floor state on 10 ticks in 5 rows, no 'marking inactive' line in logs that may not carry it
-- *6. clamp bind:* max(n_live, 1) in the store ceiling: binds when every leg is dead; no gauge
+- *5. measured in regime?:* sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3). That death chain is a simulator artifact: the sim's 1 ms clock caps quinn's per-packet b-hat at ~10 Mbit/s, so the ProbeRtt window is 4-6 datagrams (quinn-bhat.md, branch quinn-bhat, under review); VM windows are 256-729 datagrams and the chain is essentially absent. The constant still decides every real outage: a one-way outage > 30 s loses the leg on any network (F1-F3)
+- *6. clamp bind:* max(n_live, 1) in the store ceiling: binds when every leg is dead; no gauge (paper §11.2 'live-leg clamp'; owed: report ticks with n_live = 0, in [LIVE] with the rejoin seams, leg-rejoin-owner-loop.md §7 commit 3)
 - *7. inputs honest?:* a_i: honest arrival stamps; the death propagates to the peer because a dead-marking end withdraws its reports (F1)
 - *8. NO-MODE-SWITCH:* none (no delta, rho or hint input)
 - *9. verdict:* **UNDERIVED**: leg-liveness.md (branch leg-redial): the 6 s constant has no provenance; a blocked sender's evidence grows as log tau, so survival falls as tau^(2 ln(1-q)/ln 2); re-dial, not a horizon, bounds a false death's cost. Roadmap rec-defect-leg-no-redial
