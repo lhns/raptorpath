@@ -4561,7 +4561,7 @@ BATCH_MEMBERS_W = "inflight-fix: token ifd= ran > 0 direction up | lossfeed-buil
 BATCH_MEMBERS = "inflight-fix: token ifd= ran > 0 direction up | lossfeed-build: token ldm<i>= field 2 ran > 0 direction up on C"
 
 
-def reg_text_ob(variant="law", default_off="no", ext="L, E, C", trade="none", batch=False, windows=False, commits=None):
+def reg_text_ob(variant="law", default_off="no", ext="L, E, C", trade="none", batch=False, windows=False, commits=None, order=None):
     COMMITOB = commits or globals()["COMMITOB"]
     return ("# stub registration\n\n## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)\n"
             "- Variant: %s; change: stub-branch; fixes: stub-node; ledger rows: E15; default-off arm: %s\n" % (variant, default_off)
@@ -4570,7 +4570,8 @@ def reg_text_ob(variant="law", default_off="no", ext="L, E, C", trade="none", ba
             + "- Changed law: stub.rs::f; formula in the paper at section 1\n"
             + "- Law gauge: token ifd= (post-bound value); \"ran\" condition > 0 on each arm; direction CAND vs BASE up; BASE reading if the law is new -\n"
             + "- Stages: core A, R, P, M; extensions %s\n- Trade clauses: %s\n" % (ext, trade)
-            + "- Absolute clauses: held cells at this date A c8 (E06), L (rate-defect-loss-feed-low-rate); fixes an owed input? no\n")
+            + "- Absolute clauses: held cells at this date A c8 (E06), L (rate-defect-loss-feed-low-rate); fixes an owed input? no\n"
+            + (("- order: randomised %s\n" % order) if order else ""))
 
 
 def make_ob(root, plan, path, reg_text, seats=("BASE", "CAND")):
@@ -4623,6 +4624,8 @@ def case_ob(plan, path):
             reg_kw["windows"] = True
         if batch:
             reg_kw["batch"] = True
+        if path == "order-random":
+            reg_kw["order"] = 4242      # `order: randomised <seed>`: per-group arm order and binary slots (plan_offbulk.py)
         if path == "default-off":
             reg_kw["default_off"] = "RWM_OBSTUB=1"
         if path == "trade":
@@ -4735,7 +4738,7 @@ def case_ob(plan, path):
         check(f"{tag}: every stage of the session ran to DONE ({' '.join(stages_all)}) and DONE-ALL is written", all(os.path.exists(os.path.join(run_dir, st, "DONE")) for st in stages_all) and os.path.exists(os.path.join(run_dir, "DONE-ALL")), [(st, os.listdir(os.path.join(run_dir, st))) for st in stages_all if os.path.isdir(os.path.join(run_dir, st))][:3])
         gtxt = rd69(os.path.join(run_dir, "guard-session.txt"))
         verdict = (re.search(r"^GUARD-VERDICT(?:-PARTIAL)? (\S+)", gtxt, re.M) or [None, None])[1]
-        want = {"full": "PASS", "tloss": "ABS-FAIL", "blind": "GUARD-BLIND", "trade": "TRADE", "identity": "NOT-IDENTICAL", "identical": "IDENTICAL", "aa": "IDENTICAL", "aa-batch": "IDENTICAL"}
+        want = {"full": "PASS", "order-random": "PASS", "tloss": "ABS-FAIL", "blind": "GUARD-BLIND", "trade": "TRADE", "identity": "NOT-IDENTICAL", "identical": "IDENTICAL", "aa": "IDENTICAL", "aa-batch": "IDENTICAL"}
         if (plan == "offbulk-1" or path == "aa-batch") and path in want:
             check(f"{tag}: guard-session.txt carries GUARD-VERDICT {want[path]} (the family scorer on the rows this session ran)", verdict == want[path], (verdict, chr(10).join(x[:120] for x in gtxt.splitlines() if x.startswith("GUARD-STAGE")), [(st, [x[:300] for x in rd69(os.path.join(run_dir, st, "score.txt")).splitlines() if x.startswith("OBVOIDS")], [(r.get("status"), r.get("problems")) for r in __import__("offbulk_rows").load_rows(os.path.join(run_dir, st, "ld.log"))][:3]) for st in stages_all if st != "g" and "live=0" in "".join(rd69(os.path.join(run_dir, st, "score.txt")).splitlines())]))
             if path == "tloss":
@@ -4769,7 +4772,25 @@ def case_ob(plan, path):
             if path == "batch-s1fail":
                 check(f"{tag}: S-1 already regresses (CPU on the MID seat): S-1 vs B reads FAIL / HOLD-CONFIRM in the report and GUARD-ATTRIBUTION says S-1-FAILS", re.search(r"^GUARD-ATTRIBUTION S-1-FAILS", gtxt, re.M) is not None and "S-1_vs_B" in rep
                       and verdict in ("FAIL", "HOLD-CONFIRM"), (verdict, rep.get("S-1_vs_B"), [x for x in gtxt.splitlines() if x.startswith("GUARD-ATTR")]))
-        if plan == "offbulk-1" and path in ("full", "tloss", "blind", "trade", "identity", "identical", "aa"):
+        if path == "order-random":
+            import json as _json
+            lgo = {st: [_json.loads(ln[len("P69ROW "):]) for ln in rd69(os.path.join(run_dir, st, "ld.log")).splitlines() if ln.startswith("P69ROW ")] for st in stages_all if os.path.exists(os.path.join(run_dir, st, "ld.log"))}
+            rr = [r for st in ("a", "r", "p", "m") for r in lgo.get(st, [])]
+            pth = {}
+            for r in rr:
+                pth.setdefault((r["stage"], r["arm"]), set()).add(r.get("bin_path"))
+            okp = bool(rr) and all(r.get("slot") is not None and str(r.get("bin_path", "")).endswith("/slot-%s/raptorpath" % r["slot"]) for r in rr)
+            okh, nh = True, 0
+            for r in rr:
+                lastrep = max(x["rep"] for x in rr if x["stage"] == r["stage"])
+                if r["rep"] != lastrep or str(r["seed"]) != "7":
+                    continue      # the slot files hold the last group's copies (g = 2 * (rep - 1) + seed index)
+                f = os.path.join(sb["devshm"], "ld", "slots-%s" % r["stage"].lower(), "slot-%s" % r["slot"], "raptorpath")
+                nh += 1
+                okh = okh and os.path.exists(f) and hashlib.sha256(open(f, "rb").read()).hexdigest() == sha_ob(r["seat"], path)
+            check(f"{tag}: with `order: randomised` every core row carries its binary slot and path, the path of an arm changes across groups, and the last group's slot files each hold their seat's sha",
+                  okp and okh and nh and any(len(v) > 1 for v in pth.values()), (okp, okh, nh, {k: len(v) for k, v in pth.items()}))
+        if plan == "offbulk-1" and path in ("full", "tloss", "blind", "trade", "identity", "identical", "aa", "order-random"):
             cells = rd69(os.path.join(run_dir, "a", "ld.log"))
             check(f"{tag}: the battery ran obA's table (B and C rows on c2 and c8, the registered row env) and parsed it with s_offbulk.py (P69ROW lines)", len(re.findall(r"^P69ROW ", cells, re.M)) >= 4 * (10 if not FULL else 12) and "LD-PLAN69 plan=obA" in cells, cells[:400])
         if path == "default-off":
@@ -4965,13 +4986,16 @@ def case_stack(plan, path):
             slots_ok, seen_slot = True, []
             for st in stages_all:
                 sroot = os.path.join(sb["devshm"], "ld", "slots-%s" % st)
+                last = max(2 * (int(r["rep"]) - 1) + [str(s_) for s_ in pstack.SEEDS].index(str(r["seed"])) for r in lg[st])
                 for r in lg[st]:
+                    if 2 * (int(r["rep"]) - 1) + [str(s_) for s_ in pstack.SEEDS].index(str(r["seed"])) != last:
+                        continue      # the slots hold the LAST group's copies (each group installs fresh ones over the previous group's)
                     f = os.path.join(sroot, "slot-%s" % r["slot"], "raptorpath")
                     if os.path.exists(f):
                         seen_slot.append(1)
                         if hashlib.sha256(open(f, "rb").read()).hexdigest() != sha_stack(r["seat"], path):
                             slots_ok = False
-            check(f"{tag}: the slot files exist under the session's tmpfs tree and every slot holds a copy of a seat's binary with that seat's sha (the battery aborts on a mismatch)", slots_ok and seen_slot, (slots_ok, len(seen_slot)))
+            check(f"{tag}: the last group's slot files exist under the session's tmpfs tree and each holds a copy of its arm's seat binary with that seat's sha (the battery aborts on a mismatch)", slots_ok and seen_slot, (slots_ok, len(seen_slot)))
         if path == "bad-echo":
             check(f"{tag}: red: an S / F1 row that echoes quinn's BBR is VOID-WITNESS and replaced once (REPLACE69 on record)", any(r["arm"] in ("S", "F1") and r["status"] == "VOID-WITNESS" for r in lg["g"]) and "REPLACE69" in rd69(os.path.join(run_dir, "g", "ld.log")), [(r["arm"], r["status"]) for r in lg["g"]][:8])
         if path == "bad-inert":
