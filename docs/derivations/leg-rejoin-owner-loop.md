@@ -425,6 +425,18 @@ Verdict: the registered criterion FAILS at (a) on Bulk (the base fails it too), 
 Bulk. The diagnosis above is the wire's +49 B on one packet per leg; no behaviour other than that packet's
 arrival slot is involved (5 of the 6 Bulk limit rows are the base's too; the sixth is the slot-shifted row above). The loop commits (5 and 6) are checked for byte identity against this commit, not against `a2119b65`.
 
+#### Result for commits 5 and 6 (checked against commit 4, 2026-12-03, Docker sim, 50 seeds x W 256/272/288/304)
+
+| arm | commit 5 vs commit 4 | commit 6 vs commit 5 |
+|---|---|---|
+| Bulk | 200/200 byte-identical `-c.log` | 186/200 identical; the 14 others are stalled rows (good = 0, paused 100 %) whose first difference comes 4.5-8 s after the stall begins, i.e. at the first death, where the rejoin acts |
+| Realtime rho = 0.99 | 198/200 (the 2 others are setup port clashes with an empty log, void; the re-run of one is identical) | 200/200 after the re-run of the void row |
+
+No `incomings=` above 0 in any row (nothing reaches the accept before a death). The rows that differ are the ones
+the criterion expects to differ: identity holds to the first death, not past it. `sim_rejoin` (17 tests, T1b, T3,
+T4, T9, T11, T14 un-ignored), the sim job's tests and `sim_cross_os` pass on Linux; the lib tests fail only on the
+two rcvbuf tests that also fail on the base (container sockets).
+
 ### 5.3 The stamp at session start (corrects `leg-liveness.md` §8.2)
 
 §8.2 says the first Handshake's stamp is a no-op because the path's clock is seeded after the Handshake. That

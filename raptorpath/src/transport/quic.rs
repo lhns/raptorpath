@@ -287,9 +287,11 @@ pub struct QuicTransport {
     /// The size the peer's initial paths announced (0 until
     /// [`Self::set_peer_symbol_size`]); a path added at runtime must match it.
     peer_symbol_size: std::sync::atomic::AtomicU16,
-    /// Notified by any owner whose connection is lost (see
-    /// [`QuicTransport::all_connections_lost`]).
+    /// Notified by any owner whose connection is lost and by `end_session` (see
+    /// [`QuicTransport::session_end`]).
     lost: Arc<tokio::sync::Notify>,
+    /// Why the session ended, when the report tick says so (T_end).
+    end_reason: Arc<parking_lot::Mutex<Option<String>>>,
     /// The session token and the refusal count (ADR-0085), shared by every path's owner.
     session: Arc<Session>,
 }
@@ -372,6 +374,7 @@ impl QuicTransport {
             idle_timeout,
             peer_symbol_size: std::sync::atomic::AtomicU16::new(0),
             lost: Arc::new(tokio::sync::Notify::new()),
+            end_reason: Arc::new(parking_lot::Mutex::new(None)),
             session: Arc::new(Session::default()),
         };
         for (i, addr) in bind_addrs.iter().enumerate() {
@@ -740,24 +743,26 @@ impl QuicTransport {
         Ok(())
     }
 
-    /// Resolves once every current path's QUIC connection is lost (quinn
-    /// closed it: idle timeout, reset, peer close), with each path's reason.
-    /// One lost path while another lives is NOT lost: multipath must outlive
-    /// a single path's death. Paths removed by `remove_path` do not count;
-    /// a transport with no path is never "lost".
-    pub async fn all_connections_lost(&self) -> String {
+    /// Resolves when the session is over (the dialling end; ADR-0085 item 8, owner-loop §3.8): the report tick
+    /// found no arrival on any leg for T_end (`end_session`), or every current leg's current generation ended
+    /// by PATH_REMOVED or SESSION_END. It replaces `all_connections_lost`: every leg's QUIC connection dying
+    /// is a death, no longer an end, since the dialler is still trying until T_end. Paths removed by
+    /// `remove_path` do not count; a transport with no path never ends.
+    pub async fn session_end(&self) -> String {
         loop {
-            // Enable before checking, so a loss between the check and the
-            // await still wakes us.
+            // Enable before checking, so an event between the check and the await still wakes us.
             let notified = self.lost.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
+            if let Some(r) = self.end_reason.lock().clone() {
+                return r;
+            }
             let mut reasons = Vec::new();
             let mut all = !self.paths.is_empty();
             for p in self.paths.iter() {
                 match p.value().view.conn_lost() {
-                    Some(r) => reasons.push(format!("path {}: {}", p.key(), r.reason)),
-                    None => {
+                    Some(r) if r.kind.class() == io_owner::LossClass::Ended => reasons.push(format!("path {}: {}", p.key(), r.reason)),
+                    _ => {
                         all = false;
                         break;
                     }
@@ -769,6 +774,45 @@ impl QuicTransport {
             }
             notified.await;
         }
+    }
+
+    /// End the session with `reason` (the first call wins): T_end, from the report tick.
+    pub fn end_session(&self, reason: String) {
+        let mut r = self.end_reason.lock();
+        if r.is_none() {
+            *r = Some(reason);
+            drop(r);
+            self.lost.notify_waiters();
+        }
+    }
+
+    /// The engine's level for a leg, to its owner (`IoCmd::Liveness`): sent every report tick while the leg is
+    /// dead, once when it is live again. Never blocks; a dropped message costs at most one extra attempt.
+    pub fn leg_liveness(&self, path_id: PathId, dead: bool) {
+        if let Some(p) = self.paths.get(&path_id) {
+            let _ = p.tx.try_send(IoCmd::Liveness { dead });
+        }
+    }
+
+    /// The engine's exit (owner-loop §3.8): every leg's owner closes its pending attempt first, then its
+    /// connection, with SESSION_END, and the endpoint gets the flush (`wait_idle`, capped in the owner). Waits for
+    /// the owners to end, at most ~3 s, so the CLOSE frames leave before the process does.
+    pub async fn end_all(&self) {
+        let txs: Vec<_> = self.paths.iter().map(|p| p.value().tx.clone()).collect();
+        for tx in &txs {
+            let tx = tx.clone();
+            if tx.try_send(IoCmd::EndSession).is_err() {
+                tokio::spawn(async move {
+                    let _ = tx.send(IoCmd::EndSession).await;
+                });
+            }
+        }
+        let all = async {
+            for t in &txs {
+                t.closed().await;
+            }
+        };
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(3_500), all).await;
     }
 
     /// Remove a path at runtime: its owner closes the connection and ends.

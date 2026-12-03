@@ -30,8 +30,13 @@ pub(crate) async fn run_report(
     report_sender: mpsc::Sender<SenderCmd>,
     report_stats: Arc<SharedStats>,
     report_symbol_size: u16,
+    // T_end on the dialling end (its `quic_idle_timeout`): the session ends when no arrival came on any leg for
+    // this long. `None` on the server, which outlives its client.
+    t_end: Option<Duration>,
     mut report_shutdown_rx: tokio::sync::broadcast::Receiver<()>,
 ) {
+    // Legs whose dead level this task last told their owners (so the live edge is told once).
+    let mut told_dead: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
     let mut interval = tokio::time::interval(REPORT_INTERVAL);
     // Local send-rate measurement state (per path): previous symbols_sent
     // counter and the last sample instant.
@@ -102,6 +107,23 @@ pub(crate) async fn run_report(
             Err(_) => break,
         };
 
+        // The engine's level per leg, for the owners' dialler (ADR-0085 item 6): nothing is sent before a leg dies.
+        for &pid in &ids {
+            let dead = report_stats.path(pid).is_some_and(|ps| !ps.active.load(Ordering::Relaxed));
+            if dead {
+                told_dead.insert(pid);
+                report_transport.leg_liveness(pid, true);
+            } else if told_dead.remove(&pid) {
+                report_transport.leg_liveness(pid, false);
+            }
+        }
+        if let Some(t_end) = t_end {
+            let silence = Duration::from_micros(report_stats.silence_us.load(Ordering::Relaxed));
+            if silence >= t_end {
+                report_transport.end_session(format!("no arrival for T_end ({} s)", t_end.as_secs()));
+            }
+        }
+
         for (pid, report) in reports {
             // Liveness must not share fate with the data flood: under
             // load the datagram queue is saturated by symbol batches and
@@ -158,6 +180,10 @@ pub(crate) fn report_tick_tx(
 
     // Check for dead paths, on the freshest arrival evidence.
     sched.sync_rx(stats);
+    // The dialler's T_end clock reads this (`run_report`).
+    if let Some(s) = sched.silence() {
+        stats.silence_us.store(s.as_micros() as u64, Ordering::Relaxed);
+    }
     let deactivated = sched.check_dead_paths(DEAD_PATH_TIMEOUT);
     for pid in &deactivated {
         if let Some(ps) = stats.path(*pid) {

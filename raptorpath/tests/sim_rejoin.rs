@@ -2,10 +2,8 @@
 //! `docs/derivations/leg-rejoin-owner-loop.md` §6, on the c8 leg shapes with the time-keyed per-leg
 //! blackout seam (`SimNet::add_leg_blackout`) and the `[LIVE]` readout (`test_seams::live_tick`).
 //!
-//! Red first, where the sim shows the defect. The tests that need rejoin carry an ignore attribute whose reason starts with the node id `rec-defect-leg-no-redial`: CI's
-//! `defects` job (`tools/ci/expected_failure.py`) runs them with `--ignored` and requires every one
-//! to FAIL, so a build that fixes the defect turns the job red until the test is un-ignored. The
-//! green tests pin what holds today (T4's store half, T5, the harness witnesses, and N = 1's T1, T2, T7, T8: see T1) and must keep holding.
+//! These were red first (ignored under the node id `rec-defect-leg-no-redial`, run by CI's `defects` job); the
+//! rejoin build (commits 5 and 6) turned them green and un-ignored them, so all of them now gate the build.
 //!
 //! Every row asserts first that the outage executed (the blackout killed the leg at the end the
 //! scenario names), so a red is the missing rejoin and not a dead harness.
@@ -264,7 +262,6 @@ fn t8_two_way_outage_returns_within_the_attempt_bound() {
 /// for T_end", within one report tick after its last arrival + T_end. Red on main: it ends with
 /// "peer lost" when quinn closes the connection.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T1b the client must end with 'no arrival for T_end' within one report tick of its last arrival + 30 s; on main it ends with 'peer lost'"]
 fn t1b_default_t_end_ends_the_client_cleanly() {
     let r = Cell::new(1, 47_580).black(0, "c2s", T_B, 40.0).run();
     assert!(r.outcome.contains("no_arrival_for_T_end"), "outcome: {}", r.outcome);
@@ -289,7 +286,6 @@ fn t2_late_pto_returns_within_the_attempt_bound() {
 /// T3: N = 2, client-to-server D = 40 s on leg 0, default T_end: leg 0 is back within the bound, the
 /// store cap returns to its pre-outage value one tick later, and leg 1 carries the transfer.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T3 leg 0 must return within the bound and the cap with it; on main leg 0 stays dead until quinn's PTO or for good"]
 fn t3_two_legs_leg_0_returns_and_the_cap_recovers() {
     let r = Cell::new(2, 47_600).black(0, "c2s", T_B, 40.0).run();
     assert_complete(&r);
@@ -325,7 +321,6 @@ fn cap_series(r: &ChildRun) -> Vec<(u64, u64)> {
 /// T4's attempt half: attempts on leg 0 are at most ceil((t_e - t_death)/T_a) + 1, none on leg 1, and the
 /// client's rejoin bytes stay within 3 600 B per attempt period plus one completed handshake.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T4 attempts and bytes: the dead leg's attempts are bounded and leg 1 has none; on main there are none"]
 fn t4_attempt_half_attempts_and_bytes_are_bounded() {
     let r = Cell::new(2, 47_610).black(0, "c2s", T_B, 20.0).run();
     assert_complete(&r);
@@ -345,7 +340,6 @@ fn t4_attempt_half_attempts_and_bytes_are_bounded() {
 /// T9: leg 0's RTT is 2.5 s (above T_a) from the outage's end: every attempt is abandoned with nothing
 /// heard, one pending at a time, at most 1 800 B/s, and the session lives on leg 1.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T9 above RTT = T_a an attempt hears nothing: every attempt is abandoned and the leg stays dead; on main there are no attempts"]
 fn t9_rtt_above_the_attempt_period_keeps_the_leg_dead() {
     let r = Cell::new(2, 47_620).black(0, "c2s", T_B, 40.0).env("SIM_DELAY0", format!("{};1250", T_B + 40.0)).run();
     assert_complete(&r);
@@ -368,17 +362,19 @@ fn t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched() {
     assert_complete(&r);
     let s = r.strangers();
     assert!(s.len() == 1 && s[0].0 && s[0].1.starts_with("err:"), "the stranger must end with an error: {s:?}");
-    let srv = ticks(&r, "s", 0).pop().unwrap();
-    assert!(srv.u("refused") >= 1, "no refusal counted at the server: {srv:?} stranger={s:?}
-{:#?}", changes(&r, "s"));
-    assert_eq!(srv.u("deaths"), 0, "the stranger disturbed leg 0: {srv:?}");
+    // Read while the transfer runs: after the client's normal end the server still marks its legs dead until
+    // SESSION_END is read (T11).
+    let end_ms = (r.virt_s * 1000.0) as u64;
+    let at_end = |leg| ticks(&r, "s", leg).into_iter().filter(|l| l.u("v_ms") <= end_ms).last().unwrap();
+    let (l0, l1) = (at_end(0), at_end(1));
+    assert!(l0.u("refused") + l1.u("refused") >= 1, "no refusal counted at the server: {l0:?} {l1:?} stranger={s:?}\n{:#?}", changes(&r, "s"));
+    assert_eq!(l0.u("deaths") + l1.u("deaths"), 0, "the stranger disturbed a leg: {l0:?} {l1:?}");
 }
 
 /// T11, N = 1: the transfer ends normally. The client ends at the SESSION_END close, the server ends every
 /// leg with no death and no attempt, and stays up. Red on main: the server's leg dies (H) after the client
 /// closes with code 0.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T11 after a normal end the server ends its legs (SESSION_END): no death, no attempt; on main it marks the leg dead"]
 fn t11_a_normal_end_is_not_a_death_at_the_server() {
     let mut c = Cell::new(1, 47_640);
     c.secs = 20.0;
@@ -402,8 +398,7 @@ fn t13_the_server_keeps_one_session_per_process() {
     let s = r.strangers();
     assert!(s.len() == 2 && s.iter().all(|(done, o)| *done && o.starts_with("err:")), "both strangers must be refused and exit: {s:?}");
     let srv = ticks(&r, "s", 0).pop().unwrap();
-    assert!(srv.u("refused") >= 2, "{srv:?}
-{:#?}", changes(&r, "s"));
+    assert!(srv.u("refused") >= 2, "{srv:?}\n{:#?}", changes(&r, "s"));
     assert_eq!(srv.u("att"), 0, "the server dialled: {srv:?}");
 }
 
@@ -412,7 +407,6 @@ fn t13_the_server_keeps_one_session_per_process() {
 /// death ends on a new generation. (The in-flight, gate-balance and drain readouts of the design's T14
 /// belong to the swap commit.)
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T14 the server swaps onto a leg it still holds live (swap_live = 1) and the client's death ends on a new generation; on main neither exists"]
 fn t14_an_outage_that_ends_between_the_two_deaths_swaps_onto_a_live_leg() {
     let mut c = Cell::new(1, 47_660).black(0, "s2c", T_B, 9.0);
     c.idle_s = Some(120);

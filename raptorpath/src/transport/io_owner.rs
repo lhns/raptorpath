@@ -496,7 +496,7 @@ impl PathView {
     }
 
     /// Owner only: record the terminal error of generation `gen` and wake
-    /// `QuicTransport::all_connections_lost`. The first error of a generation
+    /// `QuicTransport::session_end`. The first error of a generation
     /// stands; a later generation's replaces the record.
     fn set_conn_lost(&self, gen: u64, e: &quinn::ConnectionError, lost: &tokio::sync::Notify) {
         {
@@ -777,6 +777,8 @@ pub(crate) enum IoCmd {
     Accept { reply: oneshot::Sender<anyhow::Result<u16>> },
     /// Close the connection and end the owner.
     Close,
+    /// The engine is ending the session: close every pending attempt, then the generation, with SESSION_END.
+    EndSession,
     /// The engine's level for this leg (ADR-0085, owner-loop §3.8): `dead` while the scheduler holds it
     /// dead. Repeated every report tick while dead; a lost `false` costs at most one extra attempt.
     Liveness { dead: bool },
@@ -1320,7 +1322,7 @@ async fn owner_body(mut a: OwnerArgs) {
                 (connect(&ep, &a, peer).await, reply)
             }
             IoCmd::Accept { reply } => (accept(&ep, &a).await, reply),
-            IoCmd::Close => return,
+            IoCmd::Close | IoCmd::EndSession => return,
             IoCmd::Liveness { .. } => continue,
             IoCmd::Stream { reply, .. } => {
                 let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", a.path)));
@@ -1347,6 +1349,8 @@ async fn owner_body(mut a: OwnerArgs) {
         }
     };
     serve(a, conn, ep.clone(), dial_peer, early_readers).await;
+    // Let the CLOSE frames leave (SESSION_END must reach the peer), but never hold the exit: ~3 s at most.
+    let _ = tokio::time::timeout(Duration::from_secs(3), ep.wait_idle()).await;
     drop(ep);
 }
 
@@ -1636,6 +1640,86 @@ fn touch(h: &Heard) {
     *h.lock() = crate::clock::now();
 }
 
+/// A rejoin connection that is not (yet) a generation: if its future is dropped (abandoned at the deadline,
+/// displaced, or the session ends) it is closed with `code`, and its datagram bytes are counted (`rj_tx`).
+struct ConnGuard {
+    conn: Option<OwnedConn>,
+    code: CloseCode,
+    is_server: bool,
+    path: PathId,
+}
+
+impl ConnGuard {
+    fn new(conn: OwnedConn, code: CloseCode, ctx: &RejoinCtx) -> Self {
+        Self { conn: Some(conn), code, is_server: ctx.is_server, path: ctx.path }
+    }
+
+    fn conn(&self) -> &OwnedConn {
+        self.conn.as_ref().expect("held until released")
+    }
+
+    /// The connection becomes a generation: nothing to close, and its handshake bytes are counted.
+    fn release(mut self) -> OwnedConn {
+        let c = self.conn.take().expect("held until released");
+        rj_count(self.is_server, self.path, RjKind::BytesTx, c.stats().udp_tx.bytes);
+        c
+    }
+}
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        if let Some(c) = self.conn.take() {
+            rj_count(self.is_server, self.path, RjKind::BytesTx, c.stats().udp_tx.bytes);
+            c.close(self.code);
+        }
+    }
+}
+
+/// The dialler's clock (owner-loop §3.4, pure so it is a unit test): attempts start every `T_a` while the leg is
+/// dead, one at a time, the first at the death; an attempt is released `T_a` after the last packet heard.
+#[derive(Clone, Copy, Debug)]
+struct Dialler {
+    dead: bool,
+    next: Instant,
+}
+
+impl Dialler {
+    fn new(now: Instant) -> Self {
+        Self { dead: false, next: now }
+    }
+
+    /// The engine's level or the owner's own read of a death-class loss. The edge to dead starts the schedule.
+    fn set_dead(&mut self, dead: bool, now: Instant) {
+        if dead && !self.dead {
+            self.next = now;
+        }
+        self.dead = dead;
+    }
+
+    /// Whether an attempt starts now: dead, none pending, the session not ended, and the period elapsed.
+    fn start_due(&self, now: Instant, pending: bool, ended: bool) -> bool {
+        self.dead && !pending && !ended && now >= self.next
+    }
+
+    fn started(&mut self, now: Instant) {
+        self.next = now + REJOIN_T_A;
+    }
+
+    /// When the pending attempt or rejoin (started at `start`, last packet heard at `heard`) is released.
+    fn release_at(start: Instant, heard: Instant) -> Instant {
+        start.max(heard) + REJOIN_T_A
+    }
+
+    /// The owner's next wake for the rejoin clock: the pending release, or the next start while dead.
+    fn wake(&self, pending: Option<(Instant, Instant)>, ended: bool) -> Option<Instant> {
+        match pending {
+            Some((start, heard)) => Some(Self::release_at(start, heard)),
+            None if self.dead && !ended => Some(self.next),
+            None => None,
+        }
+    }
+}
+
 /// What the rejoin futures need of the owner.
 #[derive(Clone)]
 struct RejoinCtx {
@@ -1705,7 +1789,8 @@ async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) 
     let serial = ctx.view.ctrl_built.load(Relaxed);
     let raw = connecting.await.map_err(|e| RejoinFail::Lost(e.to_string()))?;
     touch(&heard);
-    let conn = OwnedConn::new(raw, ctx.path, ctx.view.clone());
+    let guard = ConnGuard::new(OwnedConn::new(raw, ctx.path, ctx.view.clone()), CloseCode::Replaced, &ctx);
+    let conn = guard.conn();
     let res = conn
         .accept_handshake(|peer| {
             if peer.symbol_size != ctx.session.size() {
@@ -1724,7 +1809,7 @@ async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) 
     match res {
         Ok(_) => {
             touch(&heard);
-            Ok(Joined { conn, serial })
+            Ok(Joined { conn: guard.release(), serial })
         }
         // Any failure of the candidate (a refusal, a garbled or missing Handshake, the read deadline) is a
         // refusal of that connection: counted, closed REFUSED; the leg is untouched.
@@ -1736,21 +1821,38 @@ async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) 
                 HandshakeFail::Failed(e) => warn_refusal(&ctx.session, ctx.path, format_args!("{e:#}")),
             }
             conn.close(CloseCode::Refused);
+            guard.release();
             Err(RejoinFail::Refused)
         }
     }
 }
 
-/// The pending rejoin's release time, `max(start, heard) + T_a` (owner-loop §3.3), dropping it when due. `None`
-/// when nothing is pending.
-fn rejoin_deadline(rejoin: &mut Option<RejoinFut>, start: Instant, heard: &Heard) -> Option<Instant> {
-    rejoin.as_ref()?;
-    let dl = start.max(*heard.lock()) + REJOIN_T_A;
-    if crate::clock::now() >= dl {
-        *rejoin = None;
-        return None;
+/// The client's attempt: dial the leg's server address on the leg's own endpoint, prove the session
+/// (exporter-bound, the commit-4 rule), check the server's proof and the symbol size. The connection is a
+/// candidate only: until the swap the leg's current generation is untouched.
+async fn client_rejoin(
+    ep: Endpoint,
+    peer: SocketAddr,
+    ctx: RejoinCtx,
+    heard: Heard,
+) -> Result<Joined, RejoinFail> {
+    let lost = |e: &dyn std::fmt::Display| RejoinFail::Lost(e.to_string());
+    let token = ctx.session.token().ok_or_else(|| lost(&"no session token"))?;
+    let connecting = ep.connect(peer, "raptorpath").map_err(|e| lost(&e))?;
+    let serial = ctx.view.ctrl_built.load(Relaxed);
+    let raw = connecting.await.map_err(|e| lost(&e))?;
+    touch(&heard);
+    let guard = ConnGuard::new(OwnedConn::new(raw, ctx.path, ctx.view.clone()), CloseCode::Abandoned, &ctx);
+    let conn = guard.conn();
+    let mut local = local_handshake(ctx.path, ctx.symbol_size);
+    local.rejoin_proof = session::proof(&token, &conn.export_keying_material(Dir::ClientToServer, ctx.path).map_err(|e| lost(&e))?);
+    let reply = conn.perform_handshake(&local).await.map_err(|e| lost(&e))?;
+    client_check(Some(token), ctx.path, &reply, |d| conn.export_keying_material(d, ctx.path)).map_err(|e| lost(&e))?;
+    if reply.symbol_size != ctx.session.size() {
+        return Err(lost(&"the server announces another symbol size"));
     }
-    Some(dl)
+    touch(&heard);
+    Ok(Joined { conn: guard.release(), serial })
 }
 
 /// The owner's reading of its own generation's loss: a death-class loss makes the leg dead (its dialler
@@ -1796,7 +1898,7 @@ async fn serve(
     let mut rejoin: Option<RejoinFut> = None;
     let mut rejoin_start = crate::clock::now();
     let mut heard: Heard = Arc::new(parking_lot::Mutex::new(rejoin_start));
-    let mut s_last: Option<Instant> = None;
+    let mut dialler = Dialler::new(rejoin_start);
     let mut sleep_for_rejoin: Option<tokio::time::Instant> = None;
     // The server's `accept` (polled in the side arm; `Pending` with no side effect until a second dialler).
     let mut accept_fut: Option<AcceptFut<'_>> = a.is_server.then(|| Box::pin(ep.accept()) as AcceptFut<'_>);
@@ -1882,7 +1984,28 @@ async fn serve(
         }
         // The rejoin clock shares the timer arm (owner-loop §3.3): armed only while a rejoin is pending or the
         // dialler waits to start one, so before a death the timer is main's.
-        let rejoin_dl: Option<Instant> = rejoin_deadline(&mut rejoin, rejoin_start, &heard);
+        if a.is_server {
+            dialler.set_dead(false, crate::clock::now());
+        } else {
+            dialler.set_dead(dead, crate::clock::now());
+        }
+        let now_c = crate::clock::now();
+        if rejoin.is_some() && now_c >= Dialler::release_at(rejoin_start, *heard.lock()) {
+            // Released: T_a after the last packet heard (the attempt's connection, if it reached 1-RTT, closes ABANDONED).
+            rejoin = None;
+            rj_count(a.is_server, path, RjKind::Abandoned, 1);
+        }
+        if !a.is_server && dial_peer.is_some() && dialler.start_due(now_c, rejoin.is_some(), ended) {
+            rejoin_start = now_c;
+            heard = Arc::new(parking_lot::Mutex::new(now_c));
+            dialler.started(now_c);
+            rj_count(a.is_server, path, RjKind::Started, 1);
+            // Whatever bytes the attempt's Initial costs: at least one padded datagram.
+            rj_count(a.is_server, path, RjKind::BytesTx, 1200);
+            rejoin = Some(Box::pin(client_rejoin(ep.clone(), dial_peer.expect("checked"), rctx.clone(), heard.clone())));
+        }
+        let wake = dialler.wake(rejoin.is_some().then(|| (rejoin_start, *heard.lock())), ended || dial_peer.is_none());
+        let rejoin_dl: Option<Instant> = if a.is_server { rejoin.is_some().then(|| Dialler::release_at(rejoin_start, *heard.lock())) } else { wake };
         if let Some(dl) = rejoin_dl {
             let dl = tokio::time::Instant::from_std(dl);
             let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
@@ -1953,6 +2076,10 @@ async fn serve(
                             let _ = reply.send(Err(anyhow::anyhow!("path {path} is already connected")));
                         }
                         IoCmd::Close => close = true,
+                        IoCmd::EndSession => {
+                            end_code = CloseCode::SessionEnd;
+                            close = true;
+                        }
                         IoCmd::Liveness { dead: d } => dead = d,
                     }
                 }
@@ -2107,7 +2234,12 @@ async fn serve(
                         rejoin = None;
                         match r {
                             Err(RejoinFail::Refused) => {}
-                            Err(RejoinFail::Lost(why)) => debug!(path_id = path, %why, "pending rejoin ended"),
+                            Err(RejoinFail::Lost(why)) => {
+                                if !a.is_server {
+                                    rj_count(a.is_server, path, RjKind::Abandoned, 1);
+                                }
+                                debug!(path_id = path, %why, "pending rejoin ended")
+                            }
                             Ok(j) => {
                                 // The swap (owner-loop §4). Streams and the uni read belong to the old generation.
                                 uni = None;
@@ -2158,7 +2290,6 @@ async fn serve(
                                     rj_count(a.is_server, path, RjKind::SwapLive, 1);
                                 }
                                 dead = false;
-                                s_last = None;
                                 ctr.swaps.fetch_add(1, Relaxed);
                                 rj_count(a.is_server, path, RjKind::Completed, 1);
                                 info!(path_id = path, gen, "rejoin: the leg is on a new connection");
@@ -2264,6 +2395,8 @@ async fn serve(
     }
     drop(stream_fut);
     drop(uni);
+    // Pending attempts close first (ABANDONED / REPLACED by their guards), then the current generation.
+    drop(rejoin);
     publish(&conn, &view, &bases, true, copa_wire);
     conn.close(end_code);
 }
@@ -2746,6 +2879,37 @@ mod tests {
             assert!(client_check(None, name, &zero, &exa).unwrap_err().to_string().contains("no session token"));
         })
         .await;
+    }
+
+    /// T6, the owner's half (a fake clock: plain `Instant` arithmetic): attempts start at the death and then every
+    /// T_a, one at a time, none on a live or ended leg, and an attempt is released T_a after the last packet heard.
+    #[test]
+    fn the_dialler_starts_at_the_death_then_every_t_a_one_at_a_time() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut d = Dialler::new(t0);
+        assert!(!d.start_due(at(0), false, false), "a live leg dials nothing");
+        assert_eq!(d.wake(None, false), None, "and holds no timer");
+        d.set_dead(true, at(1_000));
+        assert!(d.start_due(at(1_000), false, false), "the first attempt starts at the death");
+        assert!(!d.start_due(at(1_000), true, false), "one at a time");
+        assert!(!d.start_due(at(1_000), false, true), "an ended leg never dials");
+        d.started(at(1_000));
+        assert!(!d.start_due(at(2_999), false, false));
+        assert!(d.start_due(at(3_000), false, false), "the next one T_a after the last start");
+        assert_eq!(d.wake(None, false), Some(at(3_000)));
+        d.set_dead(true, at(2_000));
+        assert_eq!(d.wake(None, false), Some(at(3_000)), "a repeated dead level is not a new death");
+        // Released T_a after the last packet heard, never before the start's own T_a.
+        assert_eq!(Dialler::release_at(at(1_000), at(1_000)), at(3_000));
+        assert_eq!(Dialler::release_at(at(1_000), at(2_500)), at(4_500), "a packet heard at 2.5 s extends it");
+        assert_eq!(d.wake(Some((at(1_000), at(2_500))), false), Some(at(4_500)), "pending: the release, not the next start");
+        // The leg is live again (revived by the engine or by the swap): no timer; a later death starts afresh.
+        d.set_dead(false, at(5_000));
+        assert_eq!(d.wake(None, false), None);
+        assert!(!d.start_due(at(9_000), false, false));
+        d.set_dead(true, at(10_000));
+        assert!(d.start_due(at(10_000), false, false));
     }
 
     fn wire(m: ControlMessage) -> Bytes {

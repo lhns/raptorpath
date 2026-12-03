@@ -414,6 +414,12 @@ impl Scheduler {
         }
     }
 
+    /// Time since the latest arrival on any path, live or dead (`None`: no path).
+    pub fn silence(&self) -> Option<Duration> {
+        let now = self.clock.now();
+        self.paths.values().map(|p| now.saturating_duration_since(p.last_report)).min()
+    }
+
     /// Check all paths for staleness and deactivate dead ones.
     /// Returns list of path IDs that were deactivated.
     pub fn check_dead_paths(&mut self, timeout: Duration) -> Vec<PathId> {

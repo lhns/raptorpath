@@ -1347,6 +1347,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
 
     // RTCP-style periodic report + keepalive task
     let report_transport = transport_arc.clone();
+    let t_end = (!config.is_server).then(|| report_transport.idle_timeout());
     let report_sender = sender_cmd_tx.clone();
     let report_stats = stats.clone();
     let report_symbol_size = symbol_size;
@@ -1356,6 +1357,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         report_sender,
         report_stats,
         report_symbol_size,
+        t_end,
         report_shutdown_rx,
     )));
 
@@ -1381,9 +1383,9 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let lost_transport = transport_arc.clone();
     let mut peer_lost = None;
     tokio::select! {
-        reason = lost_transport.all_connections_lost(), if !config.is_server => {
-            error!(%reason, "every path's QUIC connection is lost — the peer is gone; shutting down tunnel");
-            peer_lost = Some(anyhow::anyhow!("peer lost: every path's QUIC connection closed ({reason})"));
+        reason = lost_transport.session_end(), if !config.is_server => {
+            error!(%reason, "the session is over — the peer is gone or ended it; shutting down tunnel");
+            peer_lost = Some(anyhow::anyhow!("peer lost: {reason}"));
         }
         r = sender_handle => { log_task_exit("sender", &r); r?; }
         r = receiver_handle => { log_task_exit("receiver", &r); r?; }
@@ -1391,6 +1393,9 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         r = cmd_handle => { log_task_exit("path-cmd", &r); r?; }
         r = ctrl_handle => { log_task_exit("control-fastpath", &r); r?; }
     }
+
+    // The session ends: SESSION_END on every leg, flushed, so a peer reads an end and not a death.
+    transport_arc.end_all().await;
 
     // Clean up routes and DNS on shutdown
     for route in &managed_routes {
