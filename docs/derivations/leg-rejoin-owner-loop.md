@@ -358,6 +358,27 @@ Any failure of (a) aborts. A failure of (b) or (c) is diagnosed before the loop 
 6) are then checked for byte identity against a base that already carries those bytes. That is why the wire
 lands first (§8 Q4).
 
+**Registered for commit 4 (2026-12-03), before any row is run.** The criterion above is fixed as follows. No
+row has been run; the VM is not used.
+- **Base and candidate:** main at `a2119b65` (v10) against commit 4 (v11), two binaries, rows paired by seed.
+  A row whose binary sha is not its arm's is void.
+- **Identity row set:**
+  - Bulk: the c8 sim cell as round 2 (`rows.sh`), static store, arm FW (`RWM_TEST_PLACE_WIN=152.6,95.4`) at
+    W in {256, 272, 288, 304}, seeds 301-350 (200 pairs).
+  - Realtime (rho = 0.99, a named point): the same cells and seeds. Each row carries the execution witness that
+    leg 1 sends repair slots (`[LIVE]` and `[DIAG]`), since Bulk rows send none and cannot see a repair-path
+    change (CLAUDE.md: no engine merge on a Bulk-only guard). A row without the witness is void.
+- **Pass iff, over each of the two sets separately** (a failure in either fails the commit):
+  - (a) every row completes with exact bytes (a failure aborts);
+  - (b) at least 90 % of pairs print client `[DIAG]` byte-identical to the base (predicted at most 5 %
+    divergent: four handshake packets per row, each moving at most 40 us on the slowest c8 leg against a 1 ms slot,
+    plus the changed TLS ticket bytes with early data off);
+  - (c) paired LATE goodput: the median change within +-1 %, and no pair below -5 %.
+- **What a failure means:** (a) aborts the loop commits. (b) or (c) is diagnosed (which handshake packet moved
+  which slot) before commit 5 builds on it. Commit 5 and 6 are then checked for byte identity against commit 4.
+- **Not part of the criterion:** the sim cross-OS traces are re-written by this commit (the Handshake bytes
+  moved), and the Linux and Windows traces must still agree with each other.
+
 ### 5.3 The stamp at session start (corrects `leg-liveness.md` §8.2)
 
 §8.2 says the first Handshake's stamp is a no-op because the path's clock is seeded after the Handshake. That

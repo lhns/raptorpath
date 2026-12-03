@@ -791,6 +791,20 @@ impl rustls::crypto::SecureRandom for SimRandom {
     }
 }
 
+static TOKEN_DRAWS: AtomicU64 = AtomicU64::new(0);
+
+/// The session token (ADR-0085) from its own stream, keyed by the scenario seed and the draw count, so the
+/// draw moves no other stream (`clock::session_token`). NOT secure.
+pub fn session_token() -> [u8; 16] {
+    let seed = net().map_or(0, |n| n.seed);
+    let n = TOKEN_DRAWS.fetch_add(1, Relaxed);
+    let base = splitmix_mix(seed ^ 0x5e55_1017_70c3_0000) ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut t = [0u8; 16];
+    t[..8].copy_from_slice(&splitmix_mix(base).to_le_bytes());
+    t[8..].copy_from_slice(&splitmix_mix(base ^ 0xA5A5_A5A5_A5A5_A5A5).to_le_bytes());
+    t
+}
+
 static PROVIDER: std::sync::OnceLock<Arc<rustls::crypto::CryptoProvider>> = std::sync::OnceLock::new();
 
 /// Install the ring provider with [`SimRandom`] as the process default
@@ -877,12 +891,8 @@ pub(crate) fn server_config(
     let (Some(provider), Some(net)) = (PROVIDER.get(), net()) else {
         return quinn::ServerConfig::with_single_cert(cert_chain, key);
     };
-    // As quinn QuicServerConfig::new: TLS 1.3 only, early data size u32::MAX.
-    let mut inner = rustls::ServerConfig::builder_with_provider(provider.clone())
-        .with_protocol_versions(&[&rustls::version::TLS13])?
-        .with_no_client_auth()
-        .with_single_cert(cert_chain, key)?;
-    inner.max_early_data_size = u32::MAX;
+    // As quinn QuicServerConfig::new: TLS 1.3 only; early data off (ADR-0085, `clock::server_tls`).
+    let inner = crate::clock::server_tls(provider.clone(), cert_chain, key)?;
     let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(inner)
         .map_err(|e| rustls::Error::General(e.to_string()))?;
     let mut cfg = quinn::ServerConfig::new(Arc::new(crypto), Arc::new(SimTokenKey::new(net.seed)));

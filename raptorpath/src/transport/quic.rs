@@ -13,6 +13,7 @@ use super::io_owner::{
 };
 use super::l0_netem::L0Netem;
 use super::rcvbuf::{self, RcvbufGrant};
+use super::session::Session;
 use super::protocol::{ControlMessage, SymbolBatch, WireMessage};
 use crate::scheduler::PathId;
 use dashmap::DashMap;
@@ -289,6 +290,8 @@ pub struct QuicTransport {
     /// Notified by any owner whose connection is lost (see
     /// [`QuicTransport::all_connections_lost`]).
     lost: Arc<tokio::sync::Notify>,
+    /// The session token and the refusal count (ADR-0085), shared by every path's owner.
+    session: Arc<Session>,
 }
 
 impl QuicTransport {
@@ -369,6 +372,7 @@ impl QuicTransport {
             idle_timeout,
             peer_symbol_size: std::sync::atomic::AtomicU16::new(0),
             lost: Arc::new(tokio::sync::Notify::new()),
+            session: Arc::new(Session::default()),
         };
         for (i, addr) in bind_addrs.iter().enumerate() {
             t.spawn_path(i as PathId, *addr).await?;
@@ -421,6 +425,7 @@ impl QuicTransport {
             deep: crate::task_obs::deep(),
             lost: self.lost.clone(),
             symbol_size: self.symbol_size,
+            session: self.session.clone(),
         };
         let side = if self.is_server { "server" } else { "client" };
         self.rt
@@ -437,6 +442,20 @@ impl QuicTransport {
 
     /// This end's declared QUIC idle timeout. On the client it is T_end, the
     /// silence after which the session ends (ADR-0085 item 8).
+    /// Hold the session `other` holds. For tests that stand several servers in for one: a runtime path's proof
+    /// verifies only at a server that has the session (ADR-0085), and one server announces one symbol size.
+    #[doc(hidden)]
+    pub fn use_session_of(&self, other: &QuicTransport) {
+        if let Some(t) = other.session.token() {
+            let _ = self.session.establish(t);
+        }
+    }
+
+    /// Handshakes this end refused (a stranger's, ADR-0085): zero proof while a session exists, or a bad proof.
+    pub fn refused_handshakes(&self) -> u64 {
+        self.session.refused()
+    }
+
     pub fn idle_timeout(&self) -> Duration {
         self.idle_timeout
     }
@@ -1650,5 +1669,88 @@ mod close_code_loopback_tests {
         let k = peer_loss(&server).await;
         assert_eq!(k, LostKind::Closed(CloseCode::SessionEnd));
         assert_eq!(k.class(), LossClass::Ended);
+    }
+}
+
+/// ADR-0085: the session token, the proof on later paths, refusals and early data.
+#[cfg(test)]
+mod session_binding_tests {
+    use super::*;
+
+    async fn two_path_pair() -> (QuicTransport, QuicTransport, Vec<SocketAddr>) {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let server = QuicTransport::new(&[any, any], true, None, 1200).await.unwrap();
+        let client = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        let addrs = (0..2)
+            .map(|i| SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(i).unwrap().port()))
+            .collect();
+        (server, client, addrs)
+    }
+
+    /// The first path returns the token once; the second initial path carries a proof (not the token)
+    /// and is accepted under the same session. The two ends hold the same token.
+    #[tokio::test]
+    async fn the_second_initial_path_joins_the_session_by_proof() {
+        let (server, client, addrs) = two_path_pair().await;
+        assert!(client.session.token().is_none() && server.session.token().is_none());
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let token = client.session.token().expect("the client adopted the token");
+        assert_eq!(server.session.token(), Some(token));
+        let (c, s) = tokio::join!(client.connect(1, addrs[1]), server.accept(1));
+        c.unwrap();
+        s.unwrap();
+        assert_eq!(server.refused_handshakes(), 0);
+    }
+
+    /// A second client that dials the second leg with a zero proof (a new session) or a wrong token is
+    /// refused (REFUSED, counted) while the server keeps waiting; the real client's connect then lands.
+    #[tokio::test]
+    async fn a_stranger_on_the_second_leg_is_refused_and_the_real_client_still_joins() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        // Zero proof (a new session, to a server that has one).
+        let zero = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        let wrong = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        // A client that holds a token, just not this session's.
+        wrong.session.adopt([0x5a; 16]);
+        let stranger_runs = async {
+            let e0 = zero.connect(1, addrs[1]).await.expect_err("a zero proof must be refused");
+            let e1 = wrong.connect(1, addrs[1]).await.expect_err("a wrong proof must be refused");
+            (e0.to_string(), e1.to_string())
+        };
+        let (errs, acc, real) = tokio::join!(stranger_runs, server.accept(1), async {
+            // The real client dials after the strangers have been refused.
+            while server.refused_handshakes() < 2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            client.connect(1, addrs[1]).await
+        });
+        acc.unwrap();
+        real.unwrap();
+        assert_eq!(server.refused_handshakes(), 2, "{errs:?}");
+    }
+
+    /// Early data is off at the TLS layer (ADR-0085 decision 4): the shared server TLS builder, which the
+    /// real and the sim server configs both use, sets `max_early_data_size = 0` (quinn's default is `u32::MAX`).
+    #[test]
+    fn early_data_is_off() {
+        let ck = rcgen::generate_simple_self_signed(vec!["raptorpath".into()]).unwrap();
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(ck.key_pair.serialize_der());
+        let tls = crate::clock::server_tls(
+            Arc::new(rustls::crypto::ring::default_provider()),
+            vec![ck.cert.der().clone()],
+            key.into(),
+        )
+        .unwrap();
+        assert_eq!(tls.max_early_data_size, 0);
+        // And the real server config builds through it.
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(ck.key_pair.serialize_der());
+        crate::clock::server_config(vec![ck.cert.der().clone()], key.into()).unwrap();
     }
 }

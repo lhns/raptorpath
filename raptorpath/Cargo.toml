@@ -29,6 +29,9 @@ quinn-proto = "0.11"
 # client stays dual-stack exactly as `quinn::Endpoint::client` made it.
 socket2 = "0.6"
 rustls = { version = "0.23", features = ["ring"] }
+# HMAC-SHA256 and its constant-time verify for the rejoin proof (ADR-0085). Already in the tree through
+# rustls (0.17.14); the direct use is new.
+ring = "0.17"
 
 # TUN interface
 tun = { version = "0.7", features = ["async"] }

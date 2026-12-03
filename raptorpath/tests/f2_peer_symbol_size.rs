@@ -15,11 +15,16 @@ fn any() -> SocketAddr {
     "127.0.0.1:0".parse().unwrap()
 }
 
-/// A server transport announcing `size`, accepting its path 0 in the background.
-async fn server(size: u16) -> (QuicTransport, SocketAddr) {
-    let t = QuicTransport::new(&[any()], true, None, size).await.expect("server binds");
-    let addr = t.local_addr(0).expect("path 0 bound");
+/// A server transport announcing `size` with `paths` endpoints; returns the last one's address. A rejoin
+/// proof is bound to the leg id (ADR-0085), so a client's runtime path `i` is accepted at the server's path `i`.
+async fn server_with(size: u16, paths: usize) -> (QuicTransport, SocketAddr) {
+    let t = QuicTransport::new(&vec![any(); paths], true, None, size).await.expect("server binds");
+    let addr = t.local_addr(paths as u32 - 1).expect("last path bound");
     (t, addr)
+}
+
+async fn server(size: u16) -> (QuicTransport, SocketAddr) {
+    server_with(size, 1).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -42,18 +47,20 @@ async fn handshake_returns_the_peers_size_and_runtime_paths_are_checked() {
     c.set_peer_symbol_size(512);
 
     // A runtime path announcing another size is refused and removed.
-    let (s1, a1) = server(1200).await;
+    let (s1, a1) = server_with(1200, 2).await;
     let s1 = std::sync::Arc::new(s1);
-    let acc1 = { let s = s1.clone(); tokio::spawn(async move { s.accept(0).await }) };
+    s1.use_session_of(&c); // one server in the real world: the proof must verify there
+    let acc1 = { let s = s1.clone(); tokio::spawn(async move { s.accept(1).await }) };
     let e = c.add_path(1, any(), Some(a1)).await.unwrap_err().to_string();
     assert!(e.contains("symbol size 1200") && e.contains("512"), "{e}");
     assert!(c.local_addr(1).is_none(), "the mismatching path is removed");
     let _ = acc1.await;
 
     // A runtime path announcing the established size is admitted.
-    let (s2, a2) = server(512).await;
+    let (s2, a2) = server_with(512, 3).await;
     let s2 = std::sync::Arc::new(s2);
-    let acc2 = { let s = s2.clone(); tokio::spawn(async move { s.accept(0).await }) };
+    s2.use_session_of(&c);
+    let acc2 = { let s = s2.clone(); tokio::spawn(async move { s.accept(2).await }) };
     c.add_path(2, any(), Some(a2)).await.expect("matching size is admitted");
     assert!(c.local_addr(2).is_some());
     acc2.await.unwrap().expect("server accepts the matching path");
