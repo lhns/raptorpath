@@ -4422,7 +4422,7 @@ OB_PLANS = ("offbulk-1", "offbulk-2")
 
 def bin_text_ob(seat, defect=""):
     seat = "BASE" if defect in ("aa", "aa-unflagged") else ("CAND" if defect == "aa-batch" else seat)      # A/A: every seat is one binary (a batch's carries the last member's string, ldm=, too)      # the A/A case: the CAND seat is BASE's binary, byte for byte
-    need = ["RWM_STORE"] + (["ldm="] if seat == "CAND" else []) + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])
+    need = ["RWM_STORE"] + (["ldu", "=", "ldm", "="] if seat == "CAND" else [])      # the real binary holds a per-path token as pieces (" ldu{id}={u} ldm{id}=..): the stem `ldm` and a bare `=`, never `ldm<i>=` + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])
     return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in need) + "exit 0\n"
 
 
@@ -4430,8 +4430,8 @@ def sha_ob(seat, defect=""):
     return hashlib.sha256(bin_text_ob(seat, defect).encode()).hexdigest()
 
 
-BATCH_MEMBERS_W = "inflight-fix: token ifd= ran > 0 direction up | lossfeed-build: token ldm= ran > 0 direction up on C fixes T-window"
-BATCH_MEMBERS = "inflight-fix: token ifd= ran > 0 direction up | lossfeed-build: token ldm= ran > 0 direction up on C"
+BATCH_MEMBERS_W = "inflight-fix: token ifd= ran > 0 direction up | lossfeed-build: token ldm<i>= field 2 ran > 0 direction up on C fixes T-window"
+BATCH_MEMBERS = "inflight-fix: token ifd= ran > 0 direction up | lossfeed-build: token ldm<i>= field 2 ran > 0 direction up on C"
 
 
 def reg_text_ob(variant="law", default_off="no", ext="L, E, C", trade="none", batch=False, windows=False, commits=None):

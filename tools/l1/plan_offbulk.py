@@ -531,6 +531,12 @@ def seats_of_stage(stage, reg=None):
     return ("BASE", "CAND")
 
 
+def binary_string(token):
+    """The string a binary holds for a gauge token. A scalar token (`ifd=`) is one literal piece. A per-path token written with `<i>` (`ldm<i>=`) is a format `" ldm{id}={..}"`: the binary holds the stem ` ldm` and the
+    `=` as separate pieces (diag.rs: `" ldu{id}={u} ldm{id}={binds}/.."`), so the seat check greps the contiguous stem (`ldm`), never the token as written."""
+    return token.split("<i>")[0] if "<i>" in token else token
+
+
 def strings(reg, seat):
     """-> [("need"|"forbid", string)]: the strings the seat's binary must hold. Both seats print the registered gauge token (the gauge lands on main first, 6), so a stale BASE aborts ABORT-SEAT."""
     need = ["RWM_STORE"]
@@ -539,7 +545,7 @@ def strings(reg, seat):
         arm_of = dict.fromkeys(arm_of, "C")
     for m in (reg.get("members") or [{"law": reg.get("law")}]):      # every member's gauge lands on main first (6): every seat prints every token, except a member that prints on some arms only (`on C`: the loss-feed member's tokens are absent on BASE and S-1)
         if m.get("law") and (not m.get("arms") or arm_of[seat] in m["arms"]):
-            need.append(m["law"]["token"])
+            need.append(binary_string(m["law"]["token"]))
     return [("need", x) for x in need]
 
 

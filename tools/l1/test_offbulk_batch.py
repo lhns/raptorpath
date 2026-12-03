@@ -57,7 +57,7 @@ check("budget as default-off (two sessions): 7 320 s at +3 h, then the three-arm
 os.environ["LD_OB_REG"] = os.path.join(HERE, "fixtures", "offbulk", "batch_reg.md")
 check("a table of three arms: 72 rows on A (12 per arm per cell), each arm in each position equally", len(po.table("A", reg)) == 72 and all(sum(1 for r in po.table("A", reg) if r[0] == "c2-100" and r[2] == a) == 12 for a in "BPC"))
 check("strings: a seat must print the tokens of the members that print on its arm: BASE and S-1 only the first member's, S both (the loss-feed member's tokens are absent below S)", [x for _, x in po.strings(reg, "BASE")] == ["RWM_STORE", "ifd="]
-      and [x for _, x in po.strings(reg, "MID")] == ["RWM_STORE", "ifd="] and [x for _, x in po.strings(reg, "CAND")] == ["RWM_STORE", "ifd=", "ldm<i>="])
+      and [x for _, x in po.strings(reg, "MID")] == ["RWM_STORE", "ifd="] and [x for _, x in po.strings(reg, "CAND")] == ["RWM_STORE", "ifd=", "ldm"])
 
 # ---- the per-path multi-field token reader ----------------------------------------------------------------------------------------------------
 L2 = ["[DIAG] t=10.0s dgq0[hand=500 tx=500 full=0] dgq1[hand=90 tx=90 full=0] dgev0=1/2/3 ldm0=4/5/6/7 ldm1=9/9/9/9 ld0=3/0/1/2",
@@ -344,5 +344,11 @@ r2 = dict(r8, cell="c2-100")
 check("a cell-scoped `also` (ld > 0 at A/c8-100): a C row at A c8 with ld = 0 voids as VOID-INERT, the same row at A c2 is not read by it", fam._status(r8, mlc) == "VOID-INERT" and fam._status(r2, mlc) == "LIVE")
 res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK)}, no8=True)
 check("an absent clause cell is ABS-FAIL: the change fixes T-window and the stage has no A/c8 rows", res.verdict == "ABS-FAIL" and any(a["clause"] == "T-window" and "no rows" in a.get("detail", "") for a in res.abs_lines), (res.verdict, res.abs_lines[-2:]))
+res = run(stages={"R": synth("c2-100", "BPC", law=LAW, extra=TC_OK, stage="R")}, no8=True)
+check("an absent clause cell is not ABS-FAIL where stage A never ran (a --partial with R only): no T-window / T-count abs-fail line", not any(a_["verdict"] == "ABS-FAIL" for a_ in res.abs_lines if a_["clause"] in ("T-window", "T-count")), res.abs_lines)
+res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK)}, no8=True, flags={"cut": True})
+check("... and a cut / aborted stage reads TRUNCATED / UNSCOREABLE, never the absent-cell ABS-FAIL (which would outrank it)", res.verdict == "TRUNCATED", res.verdict)
+res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK)}, no8=True, flags={"aborted": "a:ABORT-SMOKE"})
+check("... aborted likewise", res.verdict == "UNSCOREABLE", res.verdict)
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

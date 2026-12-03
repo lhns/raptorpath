@@ -1163,7 +1163,7 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     for ln in cli:
         if ln.startswith("[DIAG]"):
             k += 1
-            ln = ln + f" ifd={ifd}/2000" + (f" ldm={ldm}" if (seat == "CAND" or "aa" in bad) else "")      # `aa`: every seat is one binary, so every seat prints every token
+            ln = ln + f" ifd={ifd}/2000" + (f" ldm0={ldm}/{ldm}/{ldm}/{ldm} ldm1={ldm}/{ldm}/{ldm}/{ldm}" if (seat == "CAND" or "aa" in bad) else "")      # `aa`: every seat is one binary, so every seat prints every token
             if wire:
                 tt = float(re.match(r"\[DIAG\] t=([\d.]+)", ln).group(1))
                 bad_ep = "wirebad" in bad and t0_ + (t1_ - t0_) / 3 <= tt < t0_ + 2 * (t1_ - t0_) / 3      # wirebad: the feed reads 2x the truth through the middle third of the row (a loss episode the average hides)
