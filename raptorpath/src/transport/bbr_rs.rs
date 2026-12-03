@@ -305,7 +305,31 @@ pub(crate) struct RsBandwidthEstimation {
     rev_al: bool,
     /// `mark_app_limited` calls that found no bubble open.
     bubbles_opened: u64,
+    /// Over-read witness (bbrrs-overread-cause.md): admitted samples within 2 % of the filter, logged.
+    #[cfg(test)]
+    log: Option<SampleSink>,
+    /// Bytes handed to `on_sent` (the controller's unit, against the link's bytes).
+    #[cfg(test)]
+    sent_bytes: u64,
 }
+
+/// One admitted sample near the filter's maximum (bbrrs-overread-cause.md): the span's ends
+/// on both clocks, the bytes, the rate, the filter before it, and the app-limited bit.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SampleLog {
+    pub t0: Instant,
+    pub t1: Instant,
+    pub s0: Instant,
+    pub s1: Instant,
+    pub bytes: u64,
+    pub rate: u64,
+    pub filt: u64,
+    pub al: bool,
+}
+
+#[cfg(test)]
+pub(crate) type SampleSink = Arc<std::sync::Mutex<Vec<SampleLog>>>;
 
 impl RsBandwidthEstimation {
     pub(crate) fn on_sent(&mut self, now: Instant, _bytes: u64) {
@@ -321,6 +345,10 @@ impl RsBandwidthEstimation {
         if self.sent.is_empty() {
             self.first_sent_time = Some(now);
             self.delivered_time = Some(now);
+        }
+        #[cfg(test)]
+        {
+            self.sent_bytes += _bytes;
         }
         let first_sent_time = self.first_sent_time.unwrap_or(now);
         let delivered_time = self.delivered_time.unwrap_or(now);
@@ -407,6 +435,22 @@ impl RsBandwidthEstimation {
             self.samples_rejected_app_limited += 1;
             return;
         }
+        #[cfg(test)]
+        if let Some(l) = &self.log {
+            let filt = self.max_filter.get();
+            if rate as u128 * 100 >= filt as u128 * 98 {
+                l.lock().unwrap().push(SampleLog {
+                    t0: rec.delivered_time,
+                    t1: now,
+                    s0: rec.first_sent_time,
+                    s1: sent,
+                    bytes: delivered_delta,
+                    rate,
+                    filt,
+                    al: app_limited,
+                });
+            }
+        }
         self.samples_generated += 1;
         self.max_filter.update_max(round, rate);
     }
@@ -461,6 +505,12 @@ impl RsBandwidthEstimation {
             return Some(u64::MAX);
         }
         Some(bytes_per_second as u64)
+    }
+
+    /// Bytes handed to `on_sent` so far (test witness of the controller's unit).
+    #[cfg(test)]
+    pub(crate) fn sent_bytes(&self) -> u64 {
+        self.sent_bytes
     }
 
     /// DIAG snapshot: (samples_generated, rejected_interval,
@@ -853,6 +903,7 @@ impl BbrRs {
                 this.max_bandwidth.quinn = Some(QuinnBw::default());
             }
             this.max_bandwidth.rev_al = this.config.rev.al;
+            this.max_bandwidth.log = this.config.sample_log.clone();
         }
         this
     }
@@ -1328,6 +1379,12 @@ impl BbrRs {
     #[cfg(test)]
     pub(crate) fn tracked_records(&self) -> usize {
         self.max_bandwidth.sent.len()
+    }
+
+    /// Bytes the controller was told were sent (the unit witness).
+    #[cfg(test)]
+    pub(crate) fn ctl_sent_bytes(&self) -> u64 {
+        self.max_bandwidth.sent_bytes()
     }
 
     /// DIAG snapshot of the sampler (nsbench48).
@@ -2058,6 +2115,9 @@ pub struct BbrRsConfig {
     /// Test seam: a slot the sim fills; the next ACK event plants it as m̂.
     #[cfg(test)]
     pub(crate) plant: Option<Arc<std::sync::Mutex<Option<Duration>>>>,
+    /// Test seam: the over-read witness's sample sink (bbrrs-overread-cause.md).
+    #[cfg(test)]
+    pub(crate) sample_log: Option<SampleSink>,
 }
 
 /// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
@@ -2080,6 +2140,8 @@ impl Default for BbrRsConfig {
             rev: Rev::default(),
             #[cfg(test)]
             plant: None,
+            #[cfg(test)]
+            sample_log: None,
         }
     }
 }

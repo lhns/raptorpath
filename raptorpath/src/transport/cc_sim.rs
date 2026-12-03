@@ -64,6 +64,9 @@ struct Pkt {
     /// received when it built this datagram (an upper bound on the send time
     /// of the packet it acks).
     acks_up_to: Duration,
+    /// Server -> client only: the latest client-datagram arrival time the server had seen
+    /// when it built this datagram (bbrrs-overread-cause witness).
+    srv_arr_max: Duration,
 }
 
 /// splitmix64 as a uniform in [0, 1).
@@ -265,6 +268,24 @@ struct Sc {
     stale_l: &'static [u64],
     /// Plant this m-hat at the first 1 ms sample in ProbeBw at t >= 1 s.
     plant_at_probebw: Option<Duration>,
+    /// The over-read arms' extensions (bbrrs-overread-cause.md); default = unchanged.
+    ovr: Ovr,
+}
+
+/// bbrrs-overread-cause.md arms. Default: the scenario as before.
+#[derive(Clone, Copy, Default)]
+struct Ovr {
+    /// Return-link (server -> client) jitter; `None`: the same as `jitter` (the forward link's).
+    jitter_ret: Option<Duration>,
+    /// Client (sender) driver stalls: per 50 us poll, with probability p, the client does
+    /// nothing for L ~ U(0, Lmax], then handles everything that arrived, on the true clock.
+    snd_stall: Option<(f64, Duration)>,
+    /// The same process on the server (receiver): no ACK leaves during a stall.
+    rcv_stall: Option<(f64, Duration)>,
+    /// The bulk source starts here (before it, `supply`); 0 = bulk from the start.
+    bulk_from: Duration,
+    /// Log near-max sampler samples and the link truth they are read against.
+    witness: bool,
 }
 
 /// L_j of the stale events (all below the 2 ms RTT of the c1 link).
@@ -334,6 +355,21 @@ struct Run {
     planted_at: Option<Duration>,
     /// Wire sizes of every client datagram handed to the link (quinn-bhat: b-hat x tick is one of them).
     c_sizes: std::collections::BTreeSet<usize>,
+    /// Over-read witness (bbrrs-overread-cause.md), filled when `ovr.witness`:
+    /// client send tick (ns) -> server arrival of the last datagram sent at that tick;
+    arr_by_sent: std::collections::HashMap<u64, Duration>,
+    /// client ACK-processing tick (ns) -> (server's latest arrival when it built the last
+    /// datagram handled at that tick, its server send time, its client arrival);
+    post_by_tick: std::collections::HashMap<u64, (Duration, Duration, Duration)>,
+    /// the sampler's near-max samples.
+    sample_log: Vec<super::bbr_rs::SampleLog>,
+    /// Client datagram bytes handed to the link, and the bytes the controller was told were sent.
+    c_wire_bytes: u64,
+    ctl_sent_bytes: u64,
+    /// Stall events (client, server).
+    stalls: (u64, u64),
+    /// The run's time origin (sample-log Instants are read against it).
+    base: Option<Instant>,
 }
 
 fn parse_dur(s: &str) -> Duration {
@@ -370,6 +406,8 @@ fn run(sc: &Sc) -> Run {
     let clock = Arc::new(AtomicU64::new(0));
     let plant_slot: Option<Arc<std::sync::Mutex<Option<Duration>>>> =
         sc.plant_at_probebw.map(|_| Arc::new(std::sync::Mutex::new(None)));
+    let sink: Option<super::bbr_rs::SampleSink> =
+        sc.ovr.witness.then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
     let cc: CcFactory = match sc.cc {
         Cc::BbrRs | Cc::BbrRsF125 => {
             let c = clock.clone();
@@ -378,6 +416,7 @@ fn run(sc: &Sc) -> Run {
                 .with_probe_rtt(1, gain)
                 .with_rev(sc.rev);
             cfg.plant = plant_slot.clone();
+            cfg.sample_log = sink.clone();
             Arc::new(cfg)
         }
         Cc::QuinnBbr => Arc::new(BbrConfig::default()),
@@ -395,8 +434,13 @@ fn run(sc: &Sc) -> Run {
     client.conn = Some(conn);
 
     let mut c2s = Netem::new(sc.rate, sc.limit, sc.delay.clone(), sc.jitter, 11 + 1000 * sc.seed);
-    let mut s2c = Netem::new(sc.rate, sc.limit, sc.delay.clone(), sc.jitter, 22 + 1000 * sc.seed);
-    let mut r = Run::default();
+    let mut s2c =
+        Netem::new(sc.rate, sc.limit, sc.delay.clone(), sc.ovr.jitter_ret.unwrap_or(sc.jitter), 22 + 1000 * sc.seed);
+    let mut stall_rng = 44 + 1000 * sc.seed;
+    let mut c_stall_until = Duration::ZERO;
+    let mut s_stall_until = Duration::ZERO;
+    let mut srv_arr_max = Duration::ZERO;
+    let mut r = Run { base: Some(base), ..Run::default() };
     let mut server_max_seen = Duration::ZERO;
     let mut stale: Option<(Duration, Duration)> = None;
     let mut stale_done = 0usize;
@@ -425,8 +469,22 @@ fn run(sc: &Sc) -> Run {
         let now = base + tau;
 
         // ── server: exact arrival stamps ──
-        for (arr, pkt) in c2s.take_arrived(tau) {
+        let s_stalled = tau < s_stall_until;
+        if !s_stalled {
+            if let Some((p, lmax)) = sc.ovr.rcv_stall {
+                if splitmix01(&mut stall_rng) < p {
+                    s_stall_until = tau + lmax.mul_f64(1.0 - splitmix01(&mut stall_rng));
+                    r.stalls.1 += 1;
+                }
+            }
+        }
+        let srv_arrived = if tau < s_stall_until { Vec::new() } else { c2s.take_arrived(tau) };
+        for (arr, pkt) in srv_arrived {
             server_max_seen = server_max_seen.max(pkt.wire_sent);
+            srv_arr_max = srv_arr_max.max(arr);
+            if sc.ovr.witness {
+                r.arr_by_sent.insert(pkt.wire_sent.as_nanos() as u64, arr);
+            }
             wire_rx += pkt.data.len() as u64;
             *size_hist.entry(pkt.data.len()).or_insert(0) += 1;
             if pkt.data.len() > 1000 {
@@ -434,13 +492,17 @@ fn run(sc: &Sc) -> Run {
             }
             server.rx(base + arr, &pkt.data, &mut out);
         }
-        server.step(now);
+        if tau >= s_stall_until {
+            server.step(now);
+        }
         if r.rx_log.last().map_or(true, |l| l.1 != server.dg_bytes || l.2 != wire_rx) {
             r.rx_log.push((tau, server.dg_bytes, wire_rx));
         }
-        server.transmit(now, &mut out);
+        if tau >= s_stall_until {
+            server.transmit(now, &mut out);
+        }
         for d in out.drain(..) {
-            s2c.enqueue(tau, Pkt { data: d, wire_sent: tau, acks_up_to: server_max_seen });
+            s2c.enqueue(tau, Pkt { data: d, wire_sent: tau, acks_up_to: server_max_seen, srv_arr_max });
         }
 
         // ── client ──
@@ -462,6 +524,17 @@ fn run(sc: &Sc) -> Run {
         if matches!(stale, Some((_, end)) if tau < end) {
             continue;
         }
+        if tau >= c_stall_until {
+            if let Some((p, lmax)) = sc.ovr.snd_stall {
+                if splitmix01(&mut stall_rng) < p {
+                    c_stall_until = tau + lmax.mul_f64(1.0 - splitmix01(&mut stall_rng));
+                    r.stalls.0 += 1;
+                }
+            }
+        }
+        if tau < c_stall_until {
+            continue;
+        }
         let mut cout: Vec<Vec<u8>> = Vec::new();
         if let Some((tau_s, _)) = stale.take() {
             clock.store(tau.as_nanos() as u64, Ordering::Relaxed);
@@ -481,7 +554,10 @@ fn run(sc: &Sc) -> Run {
             client.step(now);
         } else {
             clock.store(tau.as_nanos() as u64, Ordering::Relaxed);
-            for (_, pkt) in s2c.take_arrived(tau) {
+            for (arr, pkt) in s2c.take_arrived(tau) {
+                if sc.ovr.witness {
+                    r.post_by_tick.insert(tau.as_nanos() as u64, (pkt.srv_arr_max, pkt.wire_sent, arr));
+                }
                 client.rx(now, &pkt.data, &mut cout);
             }
             client.step(now);
@@ -492,7 +568,7 @@ fn run(sc: &Sc) -> Run {
                 let conn = client.conn.as_mut().unwrap();
                 let max = conn.datagrams().max_size().unwrap_or(DGRAM).min(DGRAM);
                 let pl = payload.slice(..max);
-                if tau < sc.bulk_until {
+                if tau >= sc.ovr.bulk_from && tau < sc.bulk_until {
                     while conn.datagrams().send_buffer_space() as u64 > SEND_BUF - 1_500_000 {
                         if conn.datagrams().send(pl.clone(), true).is_err() {
                             break;
@@ -510,6 +586,7 @@ fn run(sc: &Sc) -> Run {
         }
         for d in cout.drain(..) {
             r.c_sizes.insert(d.len());
+            r.c_wire_bytes += d.len() as u64;
             if let Some((p, rr)) = sc.ge {
                 let u = splitmix01(&mut ge_rng);
                 if ge_bad {
@@ -531,7 +608,7 @@ fn run(sc: &Sc) -> Run {
                     continue;
                 }
             }
-            c2s.enqueue(tau, Pkt { data: d, wire_sent: tau, acks_up_to: Duration::ZERO });
+            c2s.enqueue(tau, Pkt { data: d, wire_sent: tau, acks_up_to: Duration::ZERO, srv_arr_max: Duration::ZERO });
         }
 
         // ── sampling ──
@@ -605,6 +682,15 @@ fn run(sc: &Sc) -> Run {
         }
     }
     r.tail_drops = c2s.tail_drops + s2c.tail_drops;
+    if let Some(l) = &sink {
+        r.sample_log = std::mem::take(&mut *l.lock().unwrap());
+    }
+    if matches!(sc.cc, Cc::BbrRs | Cc::BbrRsF125) {
+        if let Some(c) = client.conn.as_ref() {
+            let b = c.congestion_state().clone_box().into_any().downcast::<BbrRs>().unwrap();
+            r.ctl_sent_bytes = b.ctl_sent_bytes();
+        }
+    }
     r.dg_max = server.dg_max;
     r.wire_max = size_hist.iter().max_by_key(|(_, n)| **n).map_or(0, |(l, _)| *l);
     if sc.cc == Cc::QuinnBbr {
@@ -643,6 +729,7 @@ fn c1_ph(cc: Cc, stale: bool, t0_us: u64) -> Sc {
         rev: Rev::default(),
         stale_l: &STALE_L_US,
         plant_at_probebw: None,
+        ovr: Ovr::default(),
     }
 }
 
@@ -737,6 +824,7 @@ fn bbr_rs_min_rtt_follows_a_path_rtt_rise() {
         rev: Rev::default(),
         stale_l: &STALE_L_US,
         plant_at_probebw: None,
+        ovr: Ovr::default(),
     };
     let r = run(&sc);
     let at = |t: Duration| r.samples.iter().find(|s| s.t >= t).unwrap();
@@ -830,6 +918,7 @@ fn bbr_rs_c2_jitter_keeps_bhat_at_the_link_rate_across_probe_rtt() {
         rev: Rev::default(),
         stale_l: &STALE_L_US,
         plant_at_probebw: None,
+        ovr: Ovr::default(),
     };
     let r = run(&sc);
     let (enter, exit) = match (r.r_enter, r.r_exit) {
@@ -1176,6 +1265,7 @@ fn quinn_young_filter_burst_at_the_delivered_rate() {
             rev: Rev::default(),
             stale_l: &STALE_L_US,
             plant_at_probebw: None,
+            ovr: Ovr::default(),
         };
         let r = run(&sc);
         let mut prev = 0u64;
@@ -1250,6 +1340,7 @@ fn c2_jitter(dur: Duration, cc: Cc) -> Sc {
         rev: Rev::default(),
         stale_l: &STALE_L_US,
         plant_at_probebw: None,
+        ovr: Ovr::default(),
     }
 }
 
@@ -2879,4 +2970,315 @@ fn c2_round4() {
         }
     });
     println!("CO wall={:.0}s", t0.elapsed().as_secs_f64());
+}
+
+// ── bbrrs-overread-cause: the over-read arms (docs/derivations/bbrrs-overread-cause.md) ──
+
+/// Full-datagram payload / wire factor of the c2 runs (bbrref read 0.977), for the supply only.
+const OR_F: f64 = 0.977;
+
+#[derive(Clone)]
+struct OrJob {
+    arm: &'static str,
+    seed: u64,
+    sc: Sc,
+    /// Two-way propagation 2D (for W/BDP).
+    two_d: Duration,
+    /// (AL phase start, AL phase end, saturated phase end) for the ratchet arms.
+    al: Option<(Duration, Duration)>,
+}
+
+fn or_base(rate: f64, d: Duration, dur: Duration, rev: Rev) -> Sc {
+    Sc {
+        rate,
+        limit: 1000,
+        delay: Arc::new(move |_| d),
+        jitter: Duration::ZERO,
+        dur,
+        bulk_until: dur,
+        supply: 0.0,
+        loss_burst: None,
+        stale: None,
+        stop_after_probe_rtt: None,
+        tick: TICK,
+        cc: Cc::BbrRs,
+        seed: 0,
+        ge: None,
+        rev,
+        stale_l: &STALE_L_US,
+        plant_at_probebw: None,
+        ovr: Ovr { witness: true, ..Ovr::default() },
+    }
+}
+
+/// The registered arm list (bbrrs-overread-cause.md §2.2). `rev` is the variant under test.
+fn or_jobs(rev: Rev, seeds: std::ops::Range<u64>, filter: &str) -> Vec<OrJob> {
+    let c2r = 12_500_000.0;
+    let c1r = C1_RATE;
+    let (d2, d1) = (5 * MS, MS);
+    let us = Duration::from_micros;
+    let mut v = Vec::new();
+    for seed in seeds {
+        let c2 = |jf: u64, jr: u64| {
+            let mut sc = or_base(c2r, d2, Duration::from_secs(32), rev);
+            sc.jitter = MS * jf as u32;
+            sc.ovr.jitter_ret = Some(MS * jr as u32);
+            sc.seed = seed;
+            sc
+        };
+        let c1 = || {
+            let mut sc = or_base(c1r, d1, Duration::from_secs(10), rev);
+            sc.ovr.jitter_ret = Some(Duration::ZERO);
+            sc.seed = seed;
+            sc
+        };
+        let mut push = |arm: &'static str, sc: Sc, two_d: Duration, al: Option<(Duration, Duration)>| {
+            v.push(OrJob { arm, seed, sc, two_d, al });
+        };
+        push("c2_none", c2(0, 0), 2 * d2, None);
+        push("c2_fwd", c2(3, 0), 2 * d2, None);
+        push("c2_ret", c2(0, 3), 2 * d2, None);
+        push("c2_both", c2(3, 3), 2 * d2, None);
+        for (arm, l) in [("c2_snd05", 500), ("c2_snd10", 1000)] {
+            let mut sc = c2(0, 0);
+            sc.ovr.snd_stall = Some((0.02, us(l)));
+            push(arm, sc, 2 * d2, None);
+        }
+        for (arm, l) in [("c2_rcv05", 500), ("c2_rcv10", 1000)] {
+            let mut sc = c2(0, 0);
+            sc.ovr.rcv_stall = Some((0.02, us(l)));
+            push(arm, sc, 2 * d2, None);
+        }
+        push("c1_none", c1(), 2 * d1, None);
+        let mut g = c1();
+        g.tick = us(10);
+        push("c1_none_g10", g, 2 * d1, None);
+        for (arm, l) in [("c1_snd010", 100), ("c1_snd025", 250)] {
+            let mut sc = c1();
+            sc.ovr.snd_stall = Some((0.02, us(l)));
+            push(arm, sc, 2 * d1, None);
+        }
+        for (arm, l) in [("c1_rcv010", 100), ("c1_rcv025", 250)] {
+            let mut sc = c1();
+            sc.ovr.rcv_stall = Some((0.02, us(l)));
+            push(arm, sc, 2 * d1, None);
+        }
+        // ratchet: saturated to 6 s, then a 0.91 C source (ba); the brief's order, 0.91 C to 16 s then bulk (ab)
+        for (arm, jf, jr) in [("al_ba_both", 3, 3), ("al_ba_fwd", 3, 0), ("al_ba_none", 0, 0)] {
+            let mut sc = c2(jf, jr);
+            sc.bulk_until = Duration::from_secs(6);
+            sc.supply = 0.91 * c2r * OR_F;
+            push(arm, sc, 2 * d2, Some((Duration::from_secs(6), Duration::from_secs(32))));
+        }
+        let mut sc = c2(3, 3);
+        sc.ovr.bulk_from = Duration::from_secs(16);
+        sc.supply = 0.91 * c2r * OR_F;
+        push("al_ab_both", sc, 2 * d2, Some((Duration::ZERO, Duration::from_secs(16))));
+    }
+    v.retain(|j| filter.is_empty() || filter.split(',').any(|f| j.arm.starts_with(f)));
+    v
+}
+
+fn q_at(v: &mut [f64], q: f64) -> f64 {
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v[((v.len() - 1) as f64 * q).round() as usize]
+}
+
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1e3
+}
+
+/// One run: the `OR` line (readouts), the `ORW` line (per-sample witness), and for the
+/// ratchet arms the `ORA` line. `smoke`: witnesses only (no scored field).
+fn or_run(j: &OrJob, var: &str, smoke: bool) -> String {
+    let sc = &j.sc;
+    let r = run(sc);
+    let c = sc.rate;
+    let base = r.base.unwrap();
+    let from = Duration::from_secs(2);
+    let end = sc.dur;
+    let su = r.samples.iter().filter(|s| s.t >= from && s.qcc.unwrap().mode == 'S').count() as f64
+        / r.samples.iter().filter(|s| s.t >= from).count().max(1) as f64;
+    let reads: Vec<&Sample> = r.samples.iter().filter(|s| s.t >= from && s.qcc.unwrap().mode != 'S').collect();
+    let reads: Vec<&Sample> = if reads.is_empty() { r.samples.iter().filter(|s| s.t >= from).collect() } else { reads };
+    let mut bl: Vec<f64> = reads.iter().map(|s| s.qcc.unwrap().bw as f64 / c).collect();
+    let mut mh: Vec<f64> = reads.iter().map(|s| s.qcc.unwrap().rt_us as f64 / 1e3).collect();
+    let bdp = c * j.two_d.as_secs_f64();
+    let mut wb: Vec<f64> = reads.iter().map(|s| s.w as f64 / bdp).collect();
+    let (_, w0) = rx_at(&r, from);
+    let (_, w1) = rx_at(&r, end);
+    let util = (w1 - w0) as f64 / (c * (end - from).as_secs_f64());
+    let mut idle = 0;
+    let eps = gp_epochs(&r, Cc::BbrRs, end);
+    for &(a, b) in &eps {
+        let (_, wa) = rx_at(&r, a);
+        let (_, wb_) = rx_at(&r, b);
+        if ((wb_ - wa) as f64 / (c * (b - a).as_secs_f64())) < 0.95 {
+            idle += 1;
+        }
+    }
+    let unit = r.ctl_sent_bytes as f64 / r.c_wire_bytes.max(1) as f64;
+    let f = r.dg_max as f64 / r.wire_max.max(1) as f64;
+    let mut out = format!(
+        "OR arm={} var={var} seed={} unit={unit:.5} f={f:.5} wire_max={} stalls={}/{} tail_drops={} su={su:.3} sets={}",
+        j.arm,
+        j.seed,
+        r.wire_max,
+        r.stalls.0,
+        r.stalls.1,
+        r.tail_drops,
+        r.sample_log.len()
+    );
+    if !smoke {
+        out += &format!(
+            " o={:.4} p95={:.4} mhat={:.2}ms wbdp={:.2} util={util:.4} idle_eps={idle}/{}",
+            q_at(&mut bl, 0.5) - 1.0,
+            q_at(&mut bl, 0.95),
+            q_at(&mut mh, 0.5),
+            q_at(&mut wb, 0.5),
+            eps.len()
+        );
+    }
+    // per-sample witness over the near-max, not app-limited samples at t >= 2 s
+    let ns = |d: Duration| d.as_nanos() as u64;
+    let (mut rho, mut sf, mut tf, mut tt) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut dl, mut dh, mut dr, mut dp, mut ex, mut tx) = (vec![], vec![], vec![], vec![], vec![], vec![]);
+    let (mut n, mut nmiss, mut nboth, mut nsf, mut nover) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    for s in r.sample_log.iter().filter(|s| !s.al && s.t1 >= base + from) {
+        let d = |i: Instant| i.saturating_duration_since(base);
+        let (t0, t1, s0, s1) = (d(s.t0), d(s.t1), d(s.s0), d(s.s1));
+        let (Some(&a0), Some(&a1), Some(p0), Some(p1)) = (
+            r.arr_by_sent.get(&ns(s0)),
+            r.arr_by_sent.get(&ns(s1)),
+            r.post_by_tick.get(&ns(t0)),
+            r.post_by_tick.get(&ns(t1)),
+        ) else {
+            nmiss += 1;
+            continue;
+        };
+        n += 1;
+        let rspan = a1.as_secs_f64() - a0.as_secs_f64();
+        let dfwd = (a1.as_secs_f64() - s1.as_secs_f64()) - (a0.as_secs_f64() - s0.as_secs_f64());
+        let dpost = (t1.as_secs_f64() - a1.as_secs_f64()) - (t0.as_secs_f64() - a0.as_secs_f64());
+        let rc = s.rate as f64 / c;
+        let sfv = (s.bytes as f64 / c) / rspan;
+        let tfv = rspan / (rspan + (-dfwd).max(dpost));
+        rho.push(rc);
+        sf.push(sfv);
+        tf.push(tfv);
+        tt.push(rspan * 1e3);
+        if rc <= 1.005 {
+            continue;
+        }
+        // an over-reading sample: does the timing factor carry it, or the service factor?
+        nover += 1;
+        if dfwd > 0.0 && dpost < 0.0 {
+            nboth += 1;
+        }
+        if sfv > 1.005 {
+            nsf += 1;
+        }
+        if tfv > 1.005 {
+            // the fall of each post-bottleneck component from the start ack to the end ack (ms)
+            let comp = |p: (Duration, Duration, Duration), a: Duration, t: Duration| {
+                (ms(p.0) - ms(a), ms(p.1) - ms(p.0), ms(p.2) - ms(p.1), ms(t) - ms(p.2))
+            };
+            let c0 = comp(*p0, a0, t0);
+            let c1 = comp(*p1, a1, t1);
+            dl.push(c0.0 - c1.0);
+            dh.push(c0.1 - c1.1);
+            dr.push(c0.2 - c1.2);
+            dp.push(c0.3 - c1.3);
+            ex.push(rc - 1.0);
+            tx.push(tfv - 1.0);
+        }
+    }
+    let nb = ex.len();
+    out += &format!(
+        "\nORW arm={} var={var} seed={} n={n} miss={nmiss}",
+        j.arm, j.seed
+    );
+    if !smoke {
+        out += &format!(
+            " over={nover} over_tf={nb} over_both_signs={nboth} over_sf={nsf} rho={:.4} sf={:.4} tf={:.4} T={:.2}ms | over: exc={:.4} tfx={:.4} fall_ms lag={:.3} hold={:.3} ret={:.3} proc={:.3}",
+            q_at(&mut rho, 0.5),
+            q_at(&mut sf, 0.5),
+            q_at(&mut tf, 0.5),
+            q_at(&mut tt, 0.5),
+            q_at(&mut ex, 0.5),
+            q_at(&mut tx, 0.5),
+            q_at(&mut dl, 0.5),
+            q_at(&mut dh, 0.5),
+            q_at(&mut dr, 0.5),
+            q_at(&mut dp, 0.5)
+        );
+    }
+    if let Some((a, b)) = j.al {
+        let win = |x: Duration, y: Duration| -> Vec<&Sample> { r.samples.iter().filter(|s| s.t >= x && s.t < y).collect() };
+        let med = |v: &[&Sample]| {
+            let mut b: Vec<f64> = v.iter().map(|s| s.qcc.unwrap().bw as f64 / c).collect();
+            q_at(&mut b, 0.5)
+        };
+        let alw = win(a, b);
+        let (_, wa) = rx_at(&r, a);
+        let (_, wb_) = rx_at(&r, b);
+        let dc = (wb_ - wa) as f64 / (c * (b - a).as_secs_f64());
+        let falls = alw.windows(2).filter(|w| w[1].qcc.unwrap().bw < w[0].qcc.unwrap().bw).count();
+        let qal = |v: &[&Sample]| v.last().map(|s| s.qcc.unwrap().qal).unwrap_or_default();
+        let q0 = qal(&win(Duration::ZERO, a.max(MS)));
+        let q1 = qal(&alw);
+        let su_al = alw.iter().filter(|s| s.qcc.unwrap().mode == 'S').count() as f64 / alw.len().max(1) as f64;
+        out += &format!(
+            "\nORA arm={} var={var} seed={} d_over_c={dc:.4} su_al={su_al:.3} qal_delta={}/{}/{}",
+            j.arm,
+            j.seed,
+            q1.0 - q0.0,
+            q1.1 - q0.1,
+            q1.2 - q0.2
+        );
+        if !smoke {
+            let sat = if a.is_zero() { win(end - Duration::from_secs(1), end) } else { win(a - Duration::from_secs(1), a) };
+            let mut mx: Vec<f64> = alw.iter().map(|s| s.qcc.unwrap().bw as f64 / c).collect();
+            out += &format!(
+                " b_sat={:.4} b_al_first1s={:.4} b_al_last1s={:.4} b_al_max={:.4} falls={falls}",
+                med(&sat),
+                med(&win(a, a + Duration::from_secs(1))),
+                med(&win(b - Duration::from_secs(1), b)),
+                q_at(&mut mx, 1.0)
+            );
+        }
+    }
+    out
+}
+
+/// bbrrs-overread-cause.md §2: the registered arms. Env: BBRGP_THREADS, OR_SEED0 (601),
+/// OR_SEEDS (8), OR_ARMS (comma-separated arm prefixes; empty = all), OR_VAR (a `Rev::only`
+/// name; default = today's code), OR_SMOKE=1 (witness fields only).
+#[test]
+#[ignore]
+fn overread_arms() {
+    let t0 = std::time::Instant::now();
+    let seed0 = env_u64("OR_SEED0", 601);
+    let seeds = env_u64("OR_SEEDS", 8);
+    let var = std::env::var("OR_VAR").unwrap_or_else(|_| "default".into());
+    let smoke = env_u64("OR_SMOKE", 0) == 1;
+    let filter = std::env::var("OR_ARMS").unwrap_or_default();
+    let mut jobs = or_jobs(Rev::only(&var), seed0..seed0 + seeds, &filter);
+    // the 1 Gbit/s jobs (about 10x longer per simulated second) first
+    jobs.sort_by_key(|j| (!j.arm.starts_with("c1"), j.seed));
+    println!("OR jobs={} threads={} var={var} smoke={smoke}", jobs.len(), env_u64("BBRGP_THREADS", 8));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(j) = jobs.get(i) else { break };
+                println!("{}", or_run(j, &var, smoke));
+            });
+        }
+    });
+    println!("OR wall={:.0}s", t0.elapsed().as_secs_f64());
 }
