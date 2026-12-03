@@ -123,11 +123,11 @@ Deleted (the first proposal's re-dial on the report tick; git keeps it at `f139a
 
 | check | today | §8 |
 |---|---|---|
-| **N = 1** | the only leg can be marked dead. Then `schedule()` returns nothing and n_live clamps to 1 (C keeps one pool's ceiling with cwnd_sum = 0). Revival only by a PTO before the 30 s idle close. A ≥ 30 s outage ends the session (`all_connections_lost`). | the same death rule, plus rejoin attempts. The transfer resumes ≤ max(T_a, L_i) + 2·RTT after the outage ends, if that is before T_end. Not abandoning the only leg holds by arithmetic, since no other leg absorbs its traffic, so no `if N == 1` is needed. |
+| **N = 1** | the only leg can be marked dead. Then `schedule()` returns nothing and n_live clamps to 1 (C keeps one pool's ceiling with cwnd_sum = 0). Revival only by a PTO before the 30 s idle close. A ≥ 30 s outage ends the session (`all_connections_lost`). | the same death rule, plus rejoin attempts. The transfer resumes ≤ L_i + 2·RTT after the outage ends, if that is before T_end. Not abandoning the only leg holds by arithmetic, since no other leg absorbs its traffic, so no `if N == 1` is needed. |
 | **N = 2** | a dead leg halves the pooled ceiling (C = W → W/2) until an arrival that may never come: 26 of 40 round-2 halvings never returned. | same halving, bounded by T_back; the session cannot reach T_end while the other leg delivers |
 | **N = 3** | each dead leg removes one pool. The death of one leg cannot affect another's liveness (per-leg clocks). | same; attempts, pending slots and generations are per leg |
 | **Continuity** | liveness is a per-leg state, not a dial. The rule reads no δ, ρ or hint (`check_dead_paths` takes a `Duration` only). No step across a preset. | the same: attempts, abandonment, acceptance and session end read only liveness, connection state, the leg's frozen srtt and declared constants. The close-kind split (§8.4) is on the transport's error variant, not on a dial. |
-| **Monotonicity** | n_live non-increasing between arrivals | the same, and every dead leg is attempted again within max(T_a, L_i) |
+| **Monotonicity** | n_live non-increasing between arrivals | the same, and every dead leg is attempted again within L_i |
 | **Clamp** | `max(n_live, 1)` binds when every leg is dead. No gauge. | owes a bind-fraction gauge (CLAUDE.md FORMULA-FIRST): count of report ticks with n_live = 0 |
 
 ## 2. Why 6 s on the report tick with arrival-only revival produces the halving
@@ -402,7 +402,7 @@ ended_i        ⇐  closed_i(g_i, PATH_REMOVED | SESSION_END)              (a de
 start_i(t)     ⇔  dead_i ∧ ¬ended_i ∧ dialler_i ∧ no attempt pending on i ∧ t − s_last,i ≥ T_a
 abandon_j(t)   ⇔  t − max(s_j, r_j) ≥ L_i                                (s_j: start; r_j: last packet heard on attempt j, or none)
 a_i            ←  max(a_i, t_read)   when an end reads a Handshake on leg i that passes ADR-0085's check
-accept_i(c)    ⇔  proof(c) verifies against token_session ∧ path_id(c) = i ∧ no other rejoin pending on i
+accept_i(c)    ⇔  proof(c) verifies against token_session ∧ path_id(c) = i   (a newer connection for leg i displaces a pending one)
 end_session    ⇔  t − max_i a_i(t) > T_end                               (each end; replaces all_connections_lost)
 C              =  clamp(value, floor, max(|{i : live_i}|, 1) · knee)     (unchanged)
 ```
@@ -413,15 +413,15 @@ with
 T_a     =  2 s                                     declared (owner)
 L_i     =  max(T_a, 4 · srtt_i^pre)               attempt silence limit; srtt frozen at the death
 T_end   =  QUIC_IDLE_TIMEOUT                       declared config option, default 30 s (today's value)
-T_back  ≤  max(T_a, L_i) + 2 · RTT_i^post          valid while RTT_i^post ≤ L_i
-B_dead  ≤  1 200 B · (1 + 2·⌊log₂(L_i/PTO₀ + 1)⌋) / max(T_a, L_i)      client bytes per dead-leg second
+T_back  ≤  L_i + 2 · RTT_i^post                    valid while RTT_i^post ≤ L_i (L_i ≥ T_a, so attempts start every L_i)
+B_dead  ≤  1 200 B · (1 + 2·⌊log₂(L_i/PTO₀ + 1)⌋) / L_i                 long-run client bytes per dead-leg second
 ```
 
 | symbol | provenance |
 |---|---|
 | T_a = 2 s | **declared** (owner, 2026-12-03). Its cost is a consequence, scored by P8 (§8.6). |
 | T_end | **declared config option**, defined as `QUIC_IDLE_TIMEOUT` (`transport/quic.rs:224`, today a constant). Default 30 s keeps today's give-up time for a vanished peer. The same value sets quinn's idle timeout, so the old connection and the session expire together. Tests set 120 s through the option, not through a seam. |
-| 4·srtt_i^pre | an attempt must live long enough to hear one reply, which takes RTT^post. The leg's srtt is frozen at the death (a live read would read the outage, as b̂ does, §4.1), so the limit reads the pre-outage RTT. The factor 4 is a **declared** margin: it covers RTT growth across the outage up to 4×. Past it no attempt hears a reply, and the leg stays dead until T_end (pinned by T12b). |
+| 4·srtt_i^pre | an attempt must live long enough to hear one reply, which takes RTT^post. The leg's srtt is frozen at the death (a live read would read the outage, as b̂ does, §4.1), so the limit reads the pre-outage RTT. The factor 4 is a margin **chosen here, not handed down** (owner call, §8.7; the review proposed 2): it covers RTT growth across the outage up to 4×. Past it no attempt hears a reply, and the leg stays dead until T_end (pinned by T12b). The `max(T_a, ·)` is a clamp: it binds on every c8 row (4·srtt about 40 ms), so there the srtt term is inert and only T9, T12 and T12b exercise it. `[LIVE]` reports its bind fraction (attempts with L_i = T_a). |
 | PTO₀ ≈ 1.0 s | quinn: initial RTT 333 ms (`config/transport.rs:373`), rttvar 333/2 (`paths.rs:301`), so PTO = 333 + 4·166.5 ≈ 999 ms, then doubling; 2 probes per PTO (`connection/mod.rs:1657`) |
 | 1 200 B | RFC 9000 §14.1, a client Initial is padded to ≥ 1 200 B |
 | 2·RTT^post | QUIC handshake (1 RTT) plus the raptorpath Handshake exchange (1 RTT) |
@@ -433,7 +433,7 @@ budget β. That law does not work: B_att(L)/L is a sawtooth in L (quinn's PTO st
 solutions (four at β = 1 200 B/s), T_a = 3 s gives 2 000 B/s, not 1 200, and L_i = max(T_a, …) made T_a depend on
 itself. The period is declared, and the byte rate is reported against the bound it implies.
 
-**What the bound gives** (B_dead over max(T_a, L), with PTO probes at about 1, 3, 7 s after the attempt starts):
+**What the bound gives** (B_dead over L, with PTO probes at about 1, 3, 7 s after the attempt starts):
 
 | L_i | Initials per attempt | client bytes/s |
 |---|---|---|
@@ -444,21 +444,34 @@ itself. The period is declared, and the byte rate is reported against the bound 
 
 So B_dead ≤ 2 000 B/s on any leg and 1 800 B/s at c8: 14.4 kbit/s, 0.014 % of the 100 Mbit/s leg 0. The
 server's replies to an unvalidated address are bounded by quinn's anti-amplification at 3× the bytes received:
-≤ 5 400 B/s server to client at c8.
+≤ 5 400 B/s server to client at c8 while attempts go unanswered. The attempt that completes also costs one full
+handshake each way (about 4–6 kB, an estimate from the first pass, not measured; the screen allows 6 000 B per
+completed rejoin and reports the real size), and once the client's address is validated the 3× limit no longer
+applies to it. These are long-run rates: the first attempt starts at the death, so over a short dwell d the
+client sends 3 600 B · ⌈d/T_a⌉, which is above 1 800·d (2 400 B/s at d = 1.5 s).
 
 **A cheaper later option (not this round).** Abandoning an attempt before quinn's first PTO sends one Initial per
 attempt (600 B/s at T_a = 2 s). It needs L < PTO₀, so quinn's `initial_rtt` must be set explicitly for the
 attempt (say from srtt^pre) rather than left at the 333 ms default; otherwise L is tied to a quinn constant.
 
 **One attempt at a time.** There is no overlap: a new attempt starts only when none is pending and T_a has passed
-since the last start, so attempts start every max(T_a, L_i) while nothing is heard. An attempt that hears a packet
+since the last start, so attempts start every L_i while nothing is heard (L_i ≥ T_a; T_a alone gates a restart
+after an attempt that was refused early). An attempt that hears a packet
 keeps running while the peer keeps answering; one that then stalls mid-handshake is abandoned L_i after the last
 packet it heard (`max(s_j, r_j)` above), so a stalled handshake cannot hold the slot.
 
+**The server's pending slot follows the client's clock.** The server keeps one pending rejoin handshake per leg
+(ADR-0085), and a newer connection for the same leg displaces it. Without that, a server→client outage (T7) would
+break the bound: the server hears the attempt's Initials at about s + 1 s, the client hears nothing and abandons at
+s + 2 s, and the next attempt would find the slot still held until about s + 3 s. The client also closes an
+abandoned attempt (code ABANDONED); that close is best effort, since it is usually lost in the outage itself. On a
+leg that reorders, a delayed Initial of an abandoned attempt can displace the newer attempt once, which costs one
+more L_i; on a FIFO leg it arrives first and is displaced in turn.
+
 **T_back.** Let t_e be the moment leg i can carry data both ways. An attempt pending at t_e is abandoned by
-t_e + L_i (or hears its retried Initial sooner), and the next starts by t_e + max(T_a, L_i). Its Initial is
+t_e + L_i (or hears its retried Initial sooner), and the next starts by t_e + L_i. Its Initial is
 answered after RTT^post ≤ L_i, the QUIC handshake completes, and each end reads the other's Handshake within
-2·RTT^post. That read is an arrival (§8.2), so both ends are live by t_e + max(T_a, L_i) + 2·RTT^post. At c8 that
+2·RTT^post. That read is an arrival (§8.2), so both ends are live by t_e + L_i + 2·RTT^post. At c8 that
 is 2.02 s.
 
 **In the sim chain** an attempt at L = T_a = 2 s is s = 3 chain steps (the three Initials). The first step into a
@@ -490,7 +503,8 @@ ADR-0085 (Proposed), `docs/adr/0085-leg-rejoin-session-binding.md`:
   (RFC 5705 / RFC 8446 §7.5; quinn's `Connection::export_keying_material`), with the direction and `path_id` in
   the context. The server answers with its own proof, so the client's read is verified too.
 - Compares are constant-time. A Handshake is never read from 0-RTT data. One pending rejoin per leg at the
-  server, released at L_i or on a failed proof.
+  server: a newer connection for the leg displaces it, and it is released on a failed proof or L_i after the last
+  packet heard on it.
 - Wire change, batched with ADR-0084's v11 bump. The ADR states the unpinned-mode exposure.
 
 ### 8.4 (c) Session end, deliberate close and the outage kinds
@@ -519,11 +533,11 @@ ADR-0085 (Proposed), `docs/adr/0085-leg-rejoin-session-binding.md`:
 
 | kind | who dies, when | attempts | back at |
 |---|---|---|---|
-| client→server only | server at H + (0–2) s; client 4–8 s later (F1) | client Initials lost until t_e | ≤ t_e + max(T_a, L) + 2·RTT |
+| client→server only | server at H + (0–2) s; client 4–8 s later (F1) | client Initials lost until t_e | ≤ t_e + L + 2·RTT |
 | server→client only | client at H (no reports); server about H after the client stops placing | Initials reach the server; its replies (≤ 3× the bytes received) are lost, so each attempt is abandoned at L with nothing heard | the same |
 | two-way | both, at H and about H + T_rep | all lost until t_e | the same |
 
-At N = 1 the session survives iff D + max(T_a, L) + 2·RTT < T_end (measured from the last arrival). At the default
+At N = 1 the session survives iff D + L + 2·RTT < T_end (measured from the last arrival). At the default
 T_end = 30 s an outage longer than about 28 s still ends an N = 1 session, now cleanly and at a known time; at
 N ≥ 2 the other leg's arrivals keep the session alive, so any outage of one leg is bounded by T_back.
 
@@ -539,7 +553,7 @@ declared T_a with its cost as a scored consequence; L_i from the frozen srtt wit
 - a per-leg RTT override, settable mid-row (for the RTT-growth rows);
 - the `[LIVE]` line per tick per leg: active, age, deaths, revivals, attempts started, abandoned and completed,
   refusals, rejoin bytes per direction, connection generation, the last close kind, and an `evicted_at_death`
-  counter.
+  counter, and the L_i clamp's bind count.
 
 T_end is set through its config option (§8.1), not a seam. The option lands on main first, by itself, with no
 behaviour change at its 30 s default. "Red on main" below means main with that option.
@@ -553,11 +567,11 @@ Leg 0 throughout is the c8 leg 0 shape with no GE loss (t₁ = 47 ms); assertion
 
 | id | N | event | assertion | red on main / guards against |
 |---|---|---|---|---|
-| T1 | 1 | client→server D = 40 s, T_end = 120 s | the transfer completes and its bytes are exact; leg 0 live at both ends ≤ max(T_a, L) + 2·RTT + one tick (2.3 s) after t_e | back only at quinn's next PTO after t_e (48.1 s after the stall: 8.1 s late) |
+| T1 | 1 | client→server D = 40 s, T_end = 120 s | the transfer completes and its bytes are exact; leg 0 live at both ends ≤ L + 2·RTT + one tick (2.3 s) after t_e | back only at quinn's next PTO after t_e (48.1 s after the stall: 8.1 s late) |
 | T1b | 1 | the same with the default T_end = 30 s | each end ends with "no arrival for T_end" at its last arrival + 30 s (± one tick); no attempt after that | pins the clean end |
 | T2 | 1 | client→server, D from t₁ so that quinn's next PTO lands ≥ 5 s after t_e; default T_end | the T1 bound | late PTO |
 | T3 | 2 | client→server D = 40 s on leg 0, default T_end | leg 0 back within the bound; C back at W one tick later; leg 1 carries the transfer meanwhile | idle close; C stays at W/2 |
-| T4 | 2 | client→server D = 20 s on leg 0, ρ = 1 | **a death evicts nothing** (below): `evicted_at_death` = 0, and the transfer's bytes are exact; attempts ≤ ⌈(t_e − t_death)/T_a⌉ + 1 on leg 0, 0 on leg 1; client rejoin bytes ≤ 1 800 B/s × (t_e − t_death + T_a) | the store half passes on main and pins it; the attempt half is red (no attempts) |
+| T4 | 2 | client→server D = 20 s on leg 0, ρ = 1 | **a death evicts nothing** (below): `evicted_at_death` = 0, and the transfer's bytes are exact; attempts ≤ ⌈(t_e − t_death)/T_a⌉ + 1 on leg 0, 0 on leg 1; client rejoin bytes ≤ 3 600 B · ⌈(t_e − t_death)/T_a + 1⌉ + 6 000 B (three Initials per attempt that hears nothing, plus one completed handshake) | the store half passes on main and pins it; the attempt half is red (no attempts) |
 | T5 | 1, 2 | D = 3 s (below H) | no death, no attempt; `[DIAG]` byte-identical to main | identity guard |
 | T6 | 2 | unit, no sim | after a silence > H on one path: exactly that path starts attempts; a verified Handshake read touches it and stops them; a refused proof leaves the old connection and liveness untouched. At N = 1 the same, with the `max(·,1)` bind counted | no trigger, no touch |
 | T7 | 1 | server→client D = 40 s, T_end = 120 s | as T1 | as T1 |
@@ -567,7 +581,7 @@ Leg 0 throughout is the c8 leg 0 shape with no GE loss (t₁ = 47 ms); assertion
 | T11 | 2, 1 | N = 2: the client removes leg 0 through the path API mid-transfer. N = 1: the transfer ends normally | N = 2: the server ends leg 0 at once (PATH_REMOVED), with no death and no attempt; leg 1 carries on. N = 1: both ends free the session at the SESSION_END close, not T_end later; no attempt | guards against re-dialling a removed leg or a finished session |
 | T12 | 2 | leg 0 srtt 1 s before the outage (L = 4 s), RTT 3 s after it (3×), client→server D = 40 s | leg 0 back ≤ 4 + 6 s + one tick after t_e | guards the frozen-srtt limit against RTT growth |
 | T12b | 2 | the same with RTT 5 s after (5× > 4×) | leg 0 stays dead, attempts abandoned with nothing heard, ≤ 1 800 B/s; the session lives on leg 1 | pins the bound's edge: the limit is declared, not adaptive |
-| T13 | 1 | the client process is killed mid-transfer and restarted 5 s later (zero token), default T_end | the restart is refused until the server's last arrival + T_end, then accepted as a new session | guards against a server that refuses a restarted client forever |
+| T13 | 1 | the client process is killed mid-transfer; a new client (zero token) is started 5 s later, and another at the server's last arrival + T_end + 2 s; default T_end | the first is refused (REFUSED) and exits, as a client that cannot join does today; the second is accepted as a new session. Nothing re-dials on a fresh client's behalf: retrying a refused start is the operator's (or supervisor's) job | guards against a server that refuses a restarted client forever |
 
 **What a death does to the store (T4's one outcome).**
 - A death clears `active` and the stats flag, nothing else (`scheduler/mod.rs:419–430`,
@@ -582,8 +596,10 @@ Leg 0 throughout is the c8 leg 0 shape with no GE loss (t₁ = 47 ms); assertion
   128/128 at 52.2 s). The symbols placed on leg 0 stay retained until acked.
 - T4 asserts that outcome at ρ = 1. The repair route for leg 0's lost symbols is not asserted, only that they are
   delivered (exact bytes).
-- **The cap's statement is ρ = 1 only.** The pooled cap is read on the reliable branch, which is existing ρ = 1
-  debt (ledger, paper §11.3), not new design. At ρ < 1 a dead leg's store cost is whatever the evicting store does;
+- **The cap's statement is ρ = 1 only.** The pooled cap is read only through `tx_paused = reliable && (store_len ≥ C ∨ …)`
+  (`net/mod.rs:2477`, in `run_window_sender`). That is an existing ρ-selected branch, counted in
+  `rho_deny_list.rs`'s pinned ceiling for `run_window_sender` (14 sites; which of its labels covers this one is
+  not checked here). It is existing debt, not new design. At ρ < 1 a dead leg's store cost is whatever the evicting store does;
   it is not derived.
 
 **Off-Bulk stage:** T3 and T7 also run at Realtime (ρ = 0.99, a named point). The execution witness is repair
@@ -613,11 +629,11 @@ comparisons in the engine have no test (CLAUDE.md); this design adds none.
 |---|---|---|---|---|
 | P1 | candidate rows byte-identical to main up to the first death; rows with no death identical throughout | — | 200 / 200 | witness: any failure aborts |
 | P2 | rows with a death; also seeds with ≥ 1 death row (seeds are the independent unit) | **6–19 rows**: the low side is the calibrated closed form (0.028–0.069 per row → 6–14), the high side round 2's rate on this cell (FW, W 256–304: 5 of 52 rows → 19 per 200). Seeds 3–15 of 50 | the same rows (identical up to the death) | main outside 6–19: the calibration is REFUTED at this cell. Round 1 says it may over-predict, so a low count is the registered risk. |
-| P3 | share of seeds with a death in which some death never returns, counting deaths with ≥ 30 s of row left (the rest censored) | 0.50–0.71 (round 2: 0.65) | ≤ 0.10 | one-sided 95 % Clopper–Pearson bounds, n = seeds. Candidate HOLDS if its upper bound < 0.50 (it separates from main's band; 0 of 6 gives 0.39); REFUTED if its lower bound > 0.10; else NOT SHOWN. Main REFUTES the closed form if its upper bound < 0.50 or its lower bound > 0.71. At these counts "≤ 0.10" itself cannot be shown (0 of 10 still allows 0.26). n < 5 seeds: NOT SHOWN. |
+| P3 | share of deaths that never return, counting deaths with ≥ 30 s of row left (the rest censored); seeds reported | 0.50–0.71 per death (round 2: 0.65) | ≤ 0.10 | one-sided 95 % Clopper–Pearson bounds, n = deaths. Candidate HOLDS if its upper bound < 0.50 (it separates from main's band; 0 of 6 gives 0.39); REFUTED if its lower bound > 0.10; else NOT SHOWN. Main REFUTES the closed form if its upper bound < 0.50 or its lower bound > 0.71. Deaths of one seed share a loss stream, so these bounds are too narrow; the seed counts are reported beside them, and a main refutation carried by one seed is read as NOT SHOWN. At these counts "≤ 0.10" itself cannot be shown (0 of 10 still allows 0.26). n < 5 deaths: NOT SHOWN. |
 | P4 | median dead dwell (death to revival) | ≥ 12 s or censored | ≤ 4 s (2 attempts, §8.1) | REFUTED above 6 s; ≥ 5 deaths, else NOT SHOWN |
 | P5, P6 | scenario rows T1–T3, T7, T8 (c8): revival after t_e | late (next PTO) or never | ≤ 2.3 s | REFUTED on any row above; ≥ 3 rows, else NOT SHOWN |
 | P7 | harm: LATE goodput, paired by (W, seed), on death rows | — | ≥ main's in at least half the pairs, median paired change ≥ −5 % | REFUTED otherwise; ≥ 5 pairs, else NOT SHOWN |
-| P8 | cost per dead-leg second | — | client→server ≤ 1 800 B/s; server→client ≤ 3× the client bytes the server received (anti-amplification), so ≤ 5 400 B/s | REFUTED if exceeded on any row |
+| P8 | rejoin bytes per dead-leg episode (dwell d, from death to revival or row end), c8 rows (L = T_a) | — | client→server ≤ 3 600 B · ⌈d/T_a⌉ + 6 000 B per completed rejoin (long run 1 800 B/s); server→client before the address is validated ≤ 3× the client bytes received (anti-amplification), and reported in full | REFUTED if the client bound is exceeded on any row; the server's total is reported |
 
 **Scoring:** HOLDS when every scored prediction holds; REFUTED when any is refuted; otherwise NOT SHOWN, naming
 the predictions short of their minimum count. Main-arm outcomes (P2, P3) score the closed form, independently of
@@ -632,7 +648,8 @@ guard rules.
 
 ### 8.7 What blocks building, and what stays debt
 
-- **Owner:** acceptance of ADR-0085 (wire change, with ADR-0084's v11).
+- **Owner:** acceptance of ADR-0085 (wire change, with ADR-0084's v11), and the margin in L_i = max(T_a, 4·srtt^pre):
+  4 is chosen here to cover the 3× growth test; the review's T_back used 2.
 - **Paper first:** §8.8 lands in the paper before any code (FORMULA-FIRST).
 - **Engine code, not existing machinery:**
   - The path owner must return to its connect/accept loop for a new generation without dropping the path's view,
@@ -662,12 +679,12 @@ P_false(H) = a_i · S_i(H)   (§2.3, b̂ frozen at silence onset),   c_hold,i = 
 
 > **Leg liveness.** Leg i is live while its last arrival is younger than H. A leg with no arrival for H, or whose
 > transport connection times out, is reset or fails, is dead; a leg its peer closes deliberately is ended, not
-> dead. The store's ceiling counts live legs; that ceiling is read on the reliable branch, which is existing
-> ρ = 1 debt (§11.3), and what a dead leg costs the store at ρ < 1 is not derived. The dialling end of a dead leg
+> dead. The store's ceiling counts live legs; that ceiling is read on the reliable branch, an existing
+> ρ-selected site (recorded debt, §11.3; not new text of this paragraph), and what a dead leg costs the store at ρ < 1 is not derived. The dialling end of a dead leg
 > keeps one rejoin attempt pending at a time and starts one every T_a (declared, 2 s); an attempt is dropped
 > L_i = max(T_a, 4·srtt_i) after the last packet it heard, with srtt_i frozen at the death. Any Handshake read
 > whose proof of the session's token verifies is an arrival, and a Handshake crosses the leg in both directions,
-> so a leg that can carry data again is live at both ends within max(T_a, L_i) + 2·RTT_i, as long as its round
+> so a leg that can carry data again is live at both ends within L_i + 2·RTT_i, as long as its round
 > trip has not grown past L_i. Each end gives up when no leg has had an arrival for T_end, the transport's idle
 > timeout (declared, 30 s by default).
 >

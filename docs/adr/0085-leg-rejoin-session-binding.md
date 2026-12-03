@@ -32,7 +32,8 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
    over the *new* connection's TLS exporter (RFC 8446 §7.5; quinn 0.11 `Connection::export_keying_material`).
    The client sends its proof in its `Handshake`; the server answers with its own (the other direction), so both
    reads are verified. A proof is bound to one connection's keys, so it cannot be replayed or relayed into another
-   connection. `Handshake` gains `rejoin_proof: [u8; 32]`; all-zero means "new session".
+   connection. `Handshake` gains two fields: `session_token: [u8; 16]`, set only in the server's reply to a new
+   session (all-zero otherwise), and `rejoin_proof: [u8; 32]`, all-zero meaning "new session".
 3. **Compares are constant-time** (`ring::hmac::verify`).
 4. **No Handshake in 0-RTT.** An end reads a `Handshake` only after the QUIC handshake completes with 1-RTT keys;
    0-RTT data stays disabled for raptorpath connections.
@@ -43,9 +44,11 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
    - **Otherwise refuse:** close with code REFUSED and count it. The existing connection and the leg's liveness are
      untouched.
    - **One pending rejoin per leg.** The client makes one attempt at a time (derivation §8.1), so the server holds
-     at most one pending rejoin handshake per leg. The slot is released on a failed proof, on completion, or L_i
-     after the last packet heard on it, with L_i = max(T_a, 4·srtt_i) and srtt_i frozen at the death; a second
-     connection for the same leg is refused while the slot is held.
+     at most one pending rejoin handshake per leg. A newer connection for the leg displaces the pending one (the
+     client has abandoned it: the server cannot see that, and holding the slot would refuse the client's next
+     attempt). The slot is also released on a failed proof, on completion, or L_i after the last packet heard on
+     it, with L_i = max(T_a, 4·srtt_i) and srtt_i frozen at the death. The client closes an abandoned attempt with
+     code ABANDONED, best effort.
 6. **A verified Handshake read is an arrival** on leg i at each end (`touch_path_at`), with no rejoin-versus-
    initial branch: proof first, stamp second. At the first Handshake the stamp is a no-op (the path's clock is
    seeded after it). This is the revival source (derivation §8.2).
@@ -71,9 +74,9 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
   reads the token, and can later rejoin as the client; that is the exposure the tunnel's data already has. The
   exporter binding removes only the later attacks: a proof seen on one connection cannot be replayed or relayed
   into another, and the token itself never crosses the wire again. With `--pin-cert` the token stays secret.
-- **The pending slot can be held by an attacker.** A host that reaches the endpoint and never completes its
-  Handshake holds leg i's slot for L_i, which delays a real rejoin by up to L_i each time; held continuously, it
-  keeps the leg dead. That is no worse than what a host that can flood the endpoint can do today, and the
+- **The pending slot can be fought over.** A host that reaches the endpoint can displace the client's pending
+  attempt with its own connection, which delays a real rejoin by one attempt (L_i) each time; done continuously,
+  it keeps the leg dead. That is no worse than what a host that can flood the endpoint can do today, and the
   session's other legs are unaffected.
 - **A refused connection costs the server one handshake.** It is bounded by quinn's anti-amplification (3× the
   bytes received) until the client's address is validated.
