@@ -55,7 +55,7 @@ pub fn verify(token: &Token, exporter: &[u8; 32], claimed: &Proof) -> bool {
 pub struct Session {
     token: Mutex<Option<Token>>,
     refused: AtomicU64,
-    /// Server: each leg's name, the `path_id` its client announced at the leg's first join (owner-loop §3.6).
+    /// Server: each leg's name, the `path_id` its client announced at the leg's first join (owner-loop §3.5.1).
     names: Mutex<std::collections::BTreeMap<u32, u32>>,
 }
 

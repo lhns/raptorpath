@@ -196,6 +196,23 @@ unchanged before a death:
 - **The slot is released** at `max(s_p, r_p) + T_a` (r_p advanced as in §3.4), on completion, on a failed
   proof, or by displacement.
 
+### 3.5.1 A leg's name (implementation reading of ADR-0085 decision 5, 2026-12-03)
+
+Each end numbers its legs from its own counter, and the numbers drift apart after a failed `add_path`
+(`net/mod.rs`, `path_cmd.rs`), so the server's index for a leg is not its client's. The ADR's "this leg's
+`path_id`" is therefore read as the leg's NAME: the `path_id` the CLIENT announces in its Handshake.
+- A new session (zero proof) is checked for no name. It is admitted only while the server has no session.
+- At a leg's first join the server records the announced `path_id` as that leg's name (`Session::record_name`).
+  The second initial legs join by proof alone, with no name recorded yet.
+- A rejoin arrives at the leg's own endpoint (the dialler uses the leg's address) and must announce the
+  recorded name (`Refusal::PathMismatch` otherwise) and carry a proof that verifies.
+- The exporter context carries the NAME on both ends (the server reads it from the Handshake, never from its own
+  index), so the proof's context is unchanged on the wire: direction byte, then the client's `path_id`.
+- The server's reply echoes the announced name; the client refuses a reply for another leg.
+- The client also refuses a first reply with a zero token and a later reply that carries a token.
+A hostile client cannot name another leg's slot: the proof binds the connection, the token and the name, and the
+endpoint is the leg's. The ADR's text is not edited.
+
 ### 3.6 Close codes and how a loss is classed
 
 Application close codes (ADR-0085 item 7). Distinct codes are wire-compatible with a v10 peer, which reads no

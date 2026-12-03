@@ -1050,7 +1050,7 @@ impl OwnedConn {
     }
 
     /// The 32-byte TLS exporter of this connection for `dir` and the leg's NAME: the path id the CLIENT
-    /// announces (ADR-0085 decision 2; owner-loop §3.6). Each end numbers its own legs, so the server takes the
+    /// announces (ADR-0085 decision 2; owner-loop §3.5.1). Each end numbers its own legs, so the server takes the
     /// name from the Handshake, never from its own index.
     fn export_keying_material(&self, dir: Dir, name: u32) -> anyhow::Result<[u8; 32]> {
         self.enter("export_keying_material");
@@ -1341,7 +1341,7 @@ enum Refusal {
 /// the exporter. Returns the reply and the token it established, if any (to undo if the reply never leaves).
 /// ONE rule for every accept, keyed on the proof field: a zero proof is a new session, admitted only while
 /// the server has none; any other proof must verify. `leg` is this server leg's own index; the leg's NAME is
-/// the client's announced `path_id` (owner-loop §3.6): once recorded, a proof must carry it. `exporter(dir)`
+/// the client's announced `path_id` (owner-loop §3.5.1): once recorded, a proof must carry it. `exporter(dir)`
 /// is the connection's exporter under the peer's announced name.
 fn server_reply(
     session: &Session,
@@ -2260,7 +2260,7 @@ mod tests {
             async { cep.connect(addr, "raptorpath").unwrap().await.unwrap() },
             async { sep.accept().await.unwrap().await.unwrap() }
         );
-        let v = |role: &str| PathView::new(0, role, "main".to_string());
+        let v = |role: &'static str| PathView::new(0, role, "main".to_string());
         (OwnedConn::new(c, 0, v("client")), OwnedConn::new(s, 0, v("server")), [sep, cep])
     }
 
