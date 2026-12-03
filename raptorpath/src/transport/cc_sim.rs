@@ -1406,9 +1406,11 @@ fn quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid() {
     let r = run(&sc);
     let bw: Vec<u64> = r.samples.iter().filter(|s| s.t >= sec_(2)).map(|s| s.qcc.unwrap().bw).collect();
     let (lo, hi) = (*bw.iter().min().unwrap(), *bw.iter().max().unwrap());
-    let wr: Vec<u64> = r.samples.iter().filter(|s| s.qcc.unwrap().mode == 'R').map(|s| s.w).collect();
+    // The ProbeRtt at the first ack (quinn enters one when no ProbeRtt has started yet, mod.rs:212-218)
+    // runs before any rate sample; the 10 s one is the window in question.
+    let wr: Vec<u64> = r.samples.iter().filter(|s| s.t >= sec_(1) && s.qcc.unwrap().mode == 'R').map(|s| s.w).collect();
     println!(
-        "[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: {lo}..{hi} B/s = {:.3}..{:.3} x link; ProbeRtt samples {} W {:?}..{:?} B",
+        "[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: {lo}..{hi} B/s = {:.3}..{:.3} x link; ProbeRtt samples at t >= 1 s {} W {:?}..{:?} B",
         lo as f64 / link,
         hi as f64 / link,
         wr.len(),
@@ -1418,8 +1420,8 @@ fn quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid() {
     let mut prev = 'S';
     for x in r.samples.iter() {
         let q = x.qcc.unwrap();
-        if q.mode == 'R' && (prev != 'R' || x.w < 20 * 1254) {
-            println!("[cc_sim quinn-bhat sampler-only] R t={:?} W={} b-hat={} m-hat={}us quinn_min={}us", x.t, x.w, q.bw, q.rt_us, q.quinn_min_us);
+        if q.mode == 'R' && prev != 'R' {
+            println!("[cc_sim quinn-bhat sampler-only] ProbeRtt entry t={:?} W={} b-hat={} m-hat={}us", x.t, x.w, q.bw, q.rt_us);
         }
         prev = q.mode;
     }
