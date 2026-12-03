@@ -357,7 +357,7 @@ Registered after the seed-42 sweep of §9's cells was read; each is marked post 
   and the "> 0 on" shares. The reader now keeps a `[DIAG]` whose source total is at or above the running maximum and
   the lines that follow it. §9's quantities are unchanged; every cell is re-run at seed 42 with the corrected reader,
   and those are the rows scored.
-- **Sending-phase reading.** At ρ < 1 the perf object never completes (§11.3), so t ≥ 2 s includes an idle tail to
+- **Sending-phase reading.** At ρ < 1 the perf object never completes (§11), so t ≥ 2 s includes an idle tail to
   the 120 s limit. The reader adds the same medians over late ticks up to the last tick at which the source total
   grew (`sending_to=`). §9's ρ < 1 predictions are scored as registered (all late ticks) and on this reading.
 - **ρ < 1 gate off** (`b_auto_rho_ng`, `b_rt_rho_ng`): diagnostic, no prediction.
@@ -374,6 +374,15 @@ Registered after the seed-42 sweep of §9's cells was read; each is marked post 
   | frame-phase cod/src, gate on / gate off | ≥ 0.9 at both k | today's predicate does not cut a Realtime frame's repair |
 
   If a setup row fails, the cell reads nothing about the gate and is reported as not met, as at k = 10 and 20.
+  Added before the k = 200 and 400 rows were read: β < k and `hand_bind` > 0 also hold on a plainly saturated link,
+  so the phase must also be frame-shaped: frame-phase source symbols per 0.25 s tick (from `[DIAG]` `cum=`) within
+  ±20 % of the offered 7.58·k, and frame-phase turns per tick below 0.8 × the saturated Realtime 4 900. The frame
+  clock starts when the last lead-in chunk is taken in (`perf.rs` `lead_end`), about 3.8 s at Realtime, so t ≥ 4 s
+  is the frame phase.
+- **ρ < 1 completion control** (`b_auto_rho_nl`, `b_rt_rho_nl`: the ρ < 1 cells with the link's loss set to 0,
+  gate on). Prediction: `client_ok` within 10 s virtual at both hints. If so, the 120 s runs are the perf object's
+  completion rule (`perf.rs` acks an object only when every chunk arrived) meeting ρ < 1's abandonment, not a
+  sender that stops.
 
 ## 10. Corrections after review (2026-12-03)
 
