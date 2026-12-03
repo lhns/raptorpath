@@ -1,340 +1,363 @@
 # quinn-vm-overread: what quinn's stock-BBR over-read does to main on the VM (stored rows; 2026-12-03)
 
-Node `cc-defect-quinn-bhat-vm-overread`, ledger K14. Host only: stored VM rows under `docs/l1-raw`. No VM, no
-engine change. Builds on `quinn-bhat.md` §4 and §5.1. Scripts and outputs are in `quinn-vm-overread/` (§7).
+Node `cc-defect-quinn-bhat-vm-overread`, ledger K14. This is host-only work: stored VM rows under `docs/l1-raw`, no
+VM time and no engine change. It builds on `quinn-bhat.md` §4 and §5.1. Scripts and outputs are in
+`quinn-vm-overread/` (§7).
 
-Tags: **[rows]** read from stored rows by a script here; **[code]** from quinn's source as quoted in
-`quinn-bhat.md` §1; **[inferred]** a step of reasoning that no row or code line shows directly.
+Every number carries a tag:
+- **[rows]:** read from stored rows by a script here;
+- **[code]:** from quinn's source as quoted in `quinn-bhat.md` §1;
+- **[inferred]:** a step of reasoning that no row or code line shows directly.
 
 ## 0. Result
 
-1. **Wire RTT, leg 0: an effect, by law and by rows.**
-   - **Spread explained.** Of the within-group spread between repeats, the dip level explains R² 0.73 on c8
-     (Spearman +0.93; 96 rows, 22 groups) and R² 0.43 on c2 (Spearman +0.71; 94 rows, 21 groups) [rows].
-   - **Level, no fitted constant.** w₀ / (8/3 · D̄₀ / C₀) has a median of 1.05 on c8 (p10–p90 0.99–1.12) and
-     1.05 on c2 (0.90–1.16) [rows].
-   - **Robust to host lag.** The coefficient survives the host-lag co-regressors: c8 +9.5 → +9.2 ms per 100
-     datagrams [rows].
-   - **Leg 1 (c8) is not window-bound** (ratio median 0.46). Its dip explains R² 0.07 [rows].
-2. **In-order delay: c2 none; c8 a negative association that is not shown to be an effect.**
-   - **c2:** R² 0.01; slope −0.29 ms per 100 datagrams [−1.0, +0.3] [rows].
-   - **c8:** R² 0.23 (main arms 0.34); −80 ms per 100 datagrams [−99, −31] [rows].
-   - **Why c8 is not an effect:**
-     - with host lag and leg 1's dip as co-regressors the slope is −73 [−94, −0.1] [rows];
-     - on the negative control c3-25, where leg 0's window never binds, a higher dip also goes with lower in-order
-       delay (Spearman −0.41) and higher goodput (R² 0.36) [rows];
-     - so the dip also stands for something about the host that the window does not carry [inferred].
+1. **Wire RTT, leg 0: the over-read sets it, as F1 says, in level and in slope.**
+   - **Spread explained.** Within groups of same-seed repeats, the per-row ProbeRtt dip explains R² 0.73 of leg 0's
+     wire-RTT spread on c8 (Spearman +0.93) and R² 0.80 on c2 (+0.95) [rows].
+   - **Slope.** Selection-free within-group Theil–Sen slopes are 19.2 ms (c8) and 20.9 ms (c2) per 100 datagrams of
+     b̂·m̂, against F1's 20 [rows].
+   - **Window per datagram.** The window itself rises 1.975 [1.88, 2.01] datagrams per datagram (F1: 2) [rows].
+   - **Level, no fitted constant.** The median of w₀ / (8/3 · D̄₀ / C₀) is 1.05 on both cells [rows].
+   - **Why plain OLS reads about half.** OLS on all rows gives 10.9 (c8) and 14.9 (c2), half to three-quarters of F1.
+     That is leverage: on c8 a single row carries 41 % of Sxx. Below X̄ = 1 000 datagrams OLS gives 18.3 and 21.0
+     (§3.1) [rows].
+   - **Leg 1 (c8) is not window-bound** (ratio 0.46) and its dip explains R² 0.07 [rows].
+2. **In-order delay: nothing measurable on c2; on c8 an association that is not shown to be an effect.**
+   - **c2:** R² 0.00 [rows]. This holds under a pinned store cap, which sets c2's in-order delay (§4.1).
+   - **c8:** −80 ms per 100 datagrams, R² 0.23 [rows]. Two things keep it an association:
+     - it is fragile: without the four rows with X_first ≥ 1 000 it is −45.5 [−95, +2], R² 0.03 [rows];
+     - it does not replicate on the same cell in older sessions at cap 4096 (241 rows, Spearman +0.10) [rows].
 3. **Goodput: no cost found.**
-   - **c2:** bounded at ≤ 0.2 % per within-group SD of the dip [rows].
-   - **c8:** +0.24 Mbit/s per 100 datagrams [+0.11, +0.28] on X_first (R² 0.17), about +0.6 % per SD [rows].
-     With co-regressors the interval reaches 0 ([−0.02, +0.30]), and c3 shows the same sign [rows]. So it is an
-     association, and it is a gain, not a cost.
-4. **Store occupancy cannot show it.** The median is pinned at the cap: the median within-group range is 0 slots
-   on c2 and c8. The cap binds on 0.75 of c8 ticks and 0.65 of c2 ticks [rows]. That is a degenerate metric
-   (§4.1).
-5. **Clauses.** Rule (§5.1): a margin below 2 σ, with σ the dip's share of the clause statistic. It is taken as
-   a bracket from the attenuated OLS slope (lower) to all within-group host spread (upper).
-   - **At risk at the lower bound, eight clauses or readings, all on in-order delay** [rows; §5.2]:
-     - c8:
-       - 69c1 Z/B within ±1.1 %;
-       - `bbrrs-c8-delay` C2, B rows 3.8–5.3 s;
-       - s54b F1, B2048 late mean 4.8–5.6 s;
-       - the 41d resolution checks (q95 against tol) of vmb1 G1, vmb1 G2, 69a G2 and 69c1 G3;
-     - c2: the plan 68 K2 directional reading, R4/BASE 0.98–1.06.
-   - **At risk at the upper bound only** (within host spread, dip share unknown): 16 more. One of them is the 48b c2
-     BASE wire-RTT band (95–137 ms).
-   - **No verdict flips on the dip alone, and no wire-RTT ratio clause is at risk** [rows; §5.2].
+   - **c2:** at most +0.13 Mbit/s per within-group SD of the dip (≤ 0.2 %), on either proxy [rows].
+   - **c8:** +0.24 Mbit/s per 100 datagrams (R² 0.17). That is fragile in the same way (+0.20 [−0.004, +0.40] below
+     1 000) and does not replicate in older sessions [rows].
+   - Both nulls hold under the pinned store cap (§4.1).
+4. **Store occupancy cannot show it.** The occupancy median is pinned at the cap, so it is a degenerate reading.
+   - This is ledger F01 (pooled store cap, PINNED) and node `store-defect-cap-constant`, not a new finding.
+   - Bind fractions here: c8 Bulk 0.76, c2 Bulk 0.70, c2 Realtime 0.13 [rows].
+5. **Clauses (§5): none is at risk from the dip at its measured lower bound.**
+   - For in-order delay, the dip's measured share has a lower bound of 0, because the slope is not attributed.
+   - Every wire-RTT clause clears even the total host spread.
+   - **Twelve in-order clauses or readings sit within the total host spread of their statistic,** of which the dip's
+     share is unknown:
+     - ten on c8;
+     - two on c2, both narrow ±1 % or directional readings.
+   - **No gate verdict changes.**
+   - **Two MISS labels are clause labels inside that row spread:** `bbrrs-c8-delay` C2 (B rows 3.8–5.3 s) and the
+     s54b in-order prediction (B2048 4.8–5.6 s).
 
 ## 1. Rows and proxy
 
 - **Pool.** Every client log under `docs/l1-raw` (loose, and members of `.tgz` read in memory) that says
-  `quinn congestion controller: BBR (shipped default`.
-  - 2 444 unique logs (11 duplicates skipped by hash) and 2 404 records [rows].
-  - 24 logs have < 10 DIAG ticks, and 16 use pre-convention names, all c1s/c1d (`extract.err`) [rows].
-- **Metrics per row (`extract.py`).**
-  - **Leg wire RTT `w_i`:** median `wrtt` over 6 s ≤ t ≤ last − 2 s.
-  - **In-order delay `io`:** the scorer's whole-row mean, `threadp1_parse.inorder_delay` as in `stage69b.py`.
-  - **Goodput `mbps`:** from the run's summary JSON.
-  - **Store occupancy `occ`:** median of `[DIAG] win=a/b`'s a, with the bind fraction a ≥ b.
-  - **Leg 0's share of datagrams.**
-  - **Host lag:** the client runtime's 10 ms tick lag p50 and min (`drv.out` `[LAG]`).
-  - **Check.** `io` and `mbps` equal the 69b `P69ROW` values on all 72 matched rows (worst relative gap
-    7·10⁻¹⁶) [rows].
-- **Proxy.**
-  - **What is read:** per 10 s mark k, the lowest leg-i `qcwnd` on ticks with |t − 10k| ≤ 0.6 s below 0.6 × the
-    leg's median.
-  - **What it is:** quinn's ProbeRtt window, D = 0.75 · b̂ · m̂ [code].
-  - **Unit:** b̂·m̂ = D / 0.75 / 1 254 B, in datagrams (`quinn-bhat`'s unit).
-  - **X_first:** the first mark (t ≈ 10 s). It is set before most of the row runs, so a slow row cannot raise it
-    by living longer. Used for goodput and in-order delay.
-  - **X̄:** the mean over marks: the level the window had through the row. Used for wire RTT.
-  - **The level is not fixed within a row.** b̂ only rises. Of rows with ≥ 2 marks, the dip rises over the row on
-    60 of 78 c2 rows and 40 of 96 c8 rows, and falls on 4 of each [rows]. `quinn-bhat` §5.1's "one level per row"
-    is a first approximation.
-  - **Range (late set, X̄):**
-    - c2 leg 0: 166–2 042 datagrams (median 607);
+  `quinn congestion controller: BBR (shipped default` [rows]:
+  - 2 444 unique logs, with 11 duplicates skipped by hash;
+  - 2 404 records: 24 logs have < 10 DIAG ticks, and 16 use pre-convention names, all c1s/c1d (`extract.err`).
+- **Metrics per row (`extract.py`):**
+  - leg wire RTT `w_i`: median `wrtt` over 6 s ≤ t ≤ last − 2 s;
+  - in-order delay `io`: the scorer's whole-row mean (`threadp1_parse.inorder_delay`, as in `stage69b.py`);
+  - goodput `mbps`: from the summary JSON;
+  - store occupancy `occ`: median of `[DIAG] win=a/b`'s a, with its bind fraction a ≥ b;
+  - leg 0's share of datagrams;
+  - client tick lag, p50 and min (`[LAG]`).
+  - `io` and `mbps` equal the 69b `P69ROW` values on all 72 matched rows; the worst relative gap is 7·10⁻¹⁶ [rows].
+- **Proxy.** For each 10 s mark k, take the lowest leg-i `qcwnd` on ticks with |t − 10k| ≤ 0.6 s that sit below 0.6 ×
+  the leg's median.
+  - That is quinn's ProbeRtt window, D = 0.75 · b̂ · m̂ [code].
+  - It is expressed as b̂·m̂ = D / 0.75 / 1 254 B, in datagrams.
+  - **X_first** is the first mark (t ≈ 10 s), used for goodput and in-order delay.
+  - **X̄** is the mean over marks, used for wire RTT.
+  - **The dip is not fixed within a row: b̂ only rises.** Over the row the dip rises on 60 of 78 c2 rows and 40 of 96
+    c8 rows, and falls on 4 of each [rows].
+  - **Ranges (X̄) [rows]:**
+    - c2 leg 0: 344–1 741 datagrams (median 607);
     - c8 leg 0: 328–2 196 (526);
-    - c8 leg 1: 119–2 186 (548) [rows].
-- **Anchor reproduced** on `quinn-bhat`'s 36 rows of 69b and 70a c8:
-  - w₀ = qcwnd₀ / C₀ within 2 ms on 31 of 36 rows, against `vm2.py`'s 33 of 36 on t ∈ [10, 40]. The other rows
-    are within 2.2–15 ms; the difference is the tick window [rows];
-  - b̂·m̂ 314–973 datagrams [rows].
-- **Comparison.** A group is one session directory, cell, store, arm and seed. Its rows share the binary, the
-  environment and the netem seeds, so its repeats differ by host timing.
-  - **Fits:** every fit is within-group (X and Y demeaned per group), on groups with ≥ 2 rows. Smoke and rehearsal
-    rows are dropped.
-  - **Headline set ("late"):** 69a, 69b, 69c and 70a stock-quinn arms. 69b stages l and p are dropped: they run
-    the BASEP binary with `RWM_PERF_RATE_MBIT` set (`ld.log` headers).
-  - **Main arms:** B, BASE, Bon/Boff and P2048. That is the BASE binary, or 70a's, with `arm_env=''`.
-  - **Breadth:** every other session.
-- **Out of scope.**
-  - **c1s/c1d:** 849 rows, median length 5.0 s. Most never reach the 10 s ProbeRtt mark [rows].
-  - **c3-25:** leg 0's window binds on 0 of 144 rows; the cap binds on 0.86 of ticks [rows]. It is used as the
-    negative control (§3.3).
+    - c8 leg 1: 119–2 186 (548).
+- **Anchor.** On `quinn-bhat`'s 36 rows of 69b and 70a c8 [rows]:
+  - w₀ = qcwnd₀ / C₀ within 2 ms on 31 of 36 (`vm2.py`: 33 of 36 on t ∈ [10, 40]; the rest are within 2.2–15 ms);
+  - per-mark b̂·m̂ is 300–1 219 datagrams;
+  - per-row X̄ is 328–939 (`quinn-bhat`'s modal-dip reading: 342–973).
+- **Groups.** A group is one session directory, cell, store, arm and seed.
+  - Its rows share the binary, the environment and the client-side netem seeds.
+  - The server-side netem seed is random per row: 97 of 97 c8 and 78 of 78 c2 rows differ (`truth2.out`) [rows].
+  - Every fit is within-group, on groups with ≥ 2 rows; smoke and rehearsal rows are dropped.
+- **Late set (headline):** the stock-quinn arms of 69a, 69b, 69c and 70a, with three exclusions:
+  - 69b stages l and p are dropped: they use the BASEP binary with `RWM_PERF_RATE_MBIT` set;
+  - **Realtime rows are dropped from the fits** (69b/rt and 69c1/d, 48 c2 rows): they are 100 MB transfers of about
+    11.5 s, with at most one mark, read before the row's steady window [rows].
+- **Hint mix of what remains (`ld.log` headers) [rows]:**
+  - c2: Bulk 66 rows, Auto 12 (69b/a);
+  - c8: Bulk 84, Auto 12.
+- **Main arms:** B, BASE, Bon/Boff and P2048, i.e. the BASE binary or 70a's, with `arm_env=''`.
+- **Breadth set:** every other session.
+- **Out of scope:**
+  - c1s/c1d: 849 rows of median length 5.0 s; most never reach a mark [rows];
+  - c3-25: §3.3.
 
 ## 2. Formulas (before numbers)
 
-**F1, wire RTT of a window-bound leg** [code; `quinn-bhat` §4–5.1]. The symbols:
-- W_i is quinn's ProbeBw window (gain 2, `Q:bbr/mod.rs:275–336`);
-- D_i is its ProbeRtt window (gain 0.75, `:276`);
-- h is the max ack height;
-- C_i is the netem rate (the row's `QDISC` line).
+**F1: wire RTT of a window-bound leg** [code; `quinn-bhat` §4–5.1]
 
 ```
 w_i = W_i / C_i,   W_i = 2·b̂m̂ + h,   D_i = 0.75·b̂m̂     ⇒     w_i = (8/3·D_i + h) / C_i
 ```
 
+- **Symbols:**
+  - W_i: quinn's ProbeBw window (gain 2, `Q:bbr/mod.rs:275–336`);
+  - D_i: its ProbeRtt window (gain 0.75, `:276`);
+  - h: max ack height;
+  - C_i: the netem rate.
 - **Predictions:**
-  - with h = 0, w_i / (8/3 · D̄_i / C_i) = 1;
-  - within a group, dw₀/dX = 2 · 1 254 B / 12.5 MB/s = **20 ms per 100 datagrams** on a 100 Mbit/s leg;
-  - the elasticity d ln w / d ln X = 1.
-- **Scope:** F1 applies only where the leg is window-bound, that is wire RTT = qcwnd / C (§1's test).
-- **Ack height:** `quinn-bhat` §4's ProbeBw/ProbeRtt ratio of 2.82, against 8/3 = 2.67, puts h at about 5 % of W
-  [rows].
+  - w_i / (8/3 · D̄_i / C_i) = 1 for h = 0;
+  - dw₀/dX = 2 · 1 254 B / 12.5 MB/s = 20 ms per 100 datagrams;
+  - dW/dX = 2 datagrams per datagram.
+- **Scope:** a leg whose wire RTT is its window over its rate, i.e. whose queue nothing else bounds first.
+  - **Hypothesis (not established):** the store cap is one such bound. On one leg, w ≤ cap · s / C (§3.1).
+  - h is about 5 % of W (`quinn-bhat` §4) [rows].
 
-**F2, goodput: the null** [inferred]. A window at or above the BDP keeps the leg full whatever its excess, so
-**d mbps / dX = 0** on a window-bound leg. A non-zero slope needs a second path, such as the leg split, the stalls,
-or a host property that the dip also reads.
+**F2: goodput, null** [inferred]. A window at or above the BDP keeps the leg full whatever its excess, so
+d mbps / dX = 0 on a window-bound leg.
 
-**F3, in-order delay and occupancy: no law.**
-- **Little's law does not close here.** io = occ / (source symbol rate) gives io / (occ / srate) with a median of
-  1.51 on c2 and 10.7 on c8 [rows]. The scorer's in-order delay counts time before the store as well.
-- **The fitted lines are descriptors, not laws.** The within-group lines and elasticities fitted below are
-  measured descriptors (provenance: `analyze.py`), not laws (CLAUDE.md, FORMULA-FIRST).
+**F3: in-order delay and occupancy: no law claimed here.**
+- **c2:** F01 records the in-order delay as the store's standing queue, 1.49–1.60 × 2048 / λ_src. The Little ratio
+  here, io / (occ / srate), has a median of 1.58 [rows].
+- **c8:** the ratio is 10.9 [rows], against F01's 10–14 × "the old holes".
+- The fitted lines below are measured descriptors (`analyze.py`), not laws.
 
-**Estimator** (`analyze.py`):
-- **Slope:** within-group OLS b, with a 95 % group bootstrap (2 000).
-- **Bracket:** the reverse-fit bound, 1 / slope of X on Y. The dip is a tick-sampled reading, so OLS is
-  attenuated; the reverse fit is the other end of the errors-in-variables bracket.
-- **Fit quality:** within-group R² and Spearman.
-- **Permutation p:** X shuffled within groups, 2 000 times.
-- **Spread:** the pooled within-group SD of Y.
-- **Host-speed confounders:** a refit adds client tick lag (p50, min) and, on c8, leg 1's X̄ as co-regressors,
-  on the same rows.
+**Estimator (`analyze.py`):**
+- within-group OLS, with a 95 % group bootstrap (2 000);
+- the reverse-fit bound;
+- within-group Theil–Sen (the median of pairwise slopes inside groups);
+- within-group R² and Spearman;
+- a permutation p (X shuffled within groups);
+- a refit with host-lag co-regressors (client tick lag p50 and min; on c8, leg 1's X̄).
 
-## 3. Question 1: share of the between-repeat spread explained by the dip
+## 3. Question 1: how much of the spread between repeats the dip explains
 
-Late set, within-group (`analyze.out`) [rows]. b is per 100 datagrams of b̂·m̂. "SD Y" is the pooled within-group
-SD. "R² (main)" is the late set restricted to main arms.
+Late set, Bulk + Auto (`analyze.out`) [rows]. b is per 100 datagrams of b̂·m̂.
 
-| cell | metric | X | n / groups | b [95 %] | reverse bound | R² | R² (main) | Spearman | perm p | SD Y |
+| cell | metric | X | n / groups | OLS b [95 %] | Theil–Sen | R² | R² (main) | Spearman | perm p | SD Y |
 |---|---|---|---|---|---|---|---|---|---|---|
-| c8 | w₀ ms | X̄₀ | 96 / 22 | +10.9 [+7.9, +18.5] | +15.0 | **0.73** | 0.72 | +0.93 | 0.0005 | 30.2 ms |
-| c8 | w₁ ms | X̄₁ | 89 / 21 | +4.1 [−2.2, +6.9] | +60 | 0.07 | 0.19 | +0.23 | 0.07 | 39.3 ms |
-| c8 | io ms | X_first₀ | 96 / 22 | −79.7 [−98.7, −31.4] | −353 | 0.23 | 0.34 | −0.29 | 0.0005 | 405 ms |
-| c8 | goodput Mbit/s | X_first₀ | 96 / 22 | +0.24 [+0.11, +0.28] | +1.42 | 0.17 | 0.32 | +0.22 | 0.004 | 1.42 |
-| c8 | occ slots | X_first₀ | 96 / 22 | +0.19 | — | 0.04 | 0.04 | +0.04 | 0.35 | 2.3 (range 0) |
-| c8 | leg-0 share | X_first₀ | 96 / 22 | +0.0003 | — | 0.12 | 0.17 | +0.49 | 0.05 | 0.0019 |
-| c2 | w₀ ms | X̄₀ | 94 / 21 | +9.2 [+4.4, +15.9] | +21.3 | **0.43** | 0.50 | +0.71 | 0.0005 | 33.9 ms |
-| c2 | io ms | X_first₀ | 94 / 21 | −0.29 [−1.01, +0.29] | — | 0.01 | 0.00 | +0.06 | 0.55 | 9.1 ms |
-| c2 | goodput Mbit/s | X_first₀ | 94 / 21 | +0.018 [−0.006, +0.043] | — | 0.02 | 0.06 | +0.23 | 0.29 | 0.32 |
-| c2 | occ slots | X_first₀ | 94 / 21 | −4.5 [−17.0, +4.8] | — | 0.02 | 0.01 | −0.04 | 0.65 | 85 (range 0) |
+| c8 | w₀ ms | X̄₀ | 96 / 22 | +10.9 [+7.9, +18.5] | +19.2 | **0.73** | 0.72 | +0.93 | 0.0005 | 30.2 ms |
+| c8 | w₁ ms | X̄₁ | 89 / 21 | +4.1 [−2.3, +7.1] | — | 0.07 | 0.19 | +0.23 | 0.07 | 39.3 ms |
+| c8 | io ms | X_first₀ | 96 / 22 | −79.7 [−99.4, −30.5] | −80.3 | 0.23 | 0.34 | −0.29 | 0.0005 | 405 ms |
+| c8 | goodput Mbit/s | X_first₀ | 96 / 22 | +0.24 [+0.11, +0.28] | +0.23 | 0.17 | 0.32 | +0.22 | 0.005 | 1.42 |
+| c8 | occ slots | X_first₀ | 96 / 22 | +0.19 | — | 0.04 | — | +0.04 | 0.33 | 2.3 (range 0) |
+| c2 | w₀ ms | X̄₀ | 78 / 16 | +14.9 [+10.9, +21.8] | +20.9 | **0.80** | 0.79 | +0.95 | 0.0005 | 35.9 ms |
+| c2 | io ms | X_first₀ | 78 / 16 | −0.15 [−0.83, +0.32] | — | 0.00 | 0.00 | +0.08 | 0.70 | 8.0 ms |
+| c2 | goodput Mbit/s | X_first₀ | 78 / 16 | +0.013 [−0.004, +0.029] | — | 0.04 | 0.06 | +0.23 | 0.11 | 0.17 |
+| c2 | goodput Mbit/s | X̄₀ | 78 / 16 | +0.029 [+0.014, +0.061] | — | 0.14 | 0.21 | +0.45 | 0.001 | 0.17 |
+| c2 | occ slots | X_first₀ | 78 / 16 | −0.02 | — | 0.00 | — | −0.03 | 0.61 | 1.0 (range 0) |
+
+Bulk alone gives the same picture [rows]:
+- c8 w₀ R² 0.73, c8 io −82 (R² 0.26);
+- c2 w₀ R² 0.78, c2 io R² 0.00.
 
 ### 3.1 Wire RTT
 
-- **Level: the law holds without a fitted constant.** w / (8/3 · D̄ / C) on leg 0 has a median of 1.05 on c8
-  (p10–p90 0.99–1.12, 96 rows) and 1.05 on c2 (0.90–1.16, 96 rows). Leg 0 is window-bound on 88 of 96 c8 rows
-  and 92 of 126 c2 rows [rows].
-- **Slope: shallower than F1 predicts.** Within a group, w₀ rises 9–11 ms per 100 datagrams (bracket up to 15–21)
-  against F1's 20. The elasticity is 0.75 on c8 and 0.43 on c2, against 1 [rows].
-  - [inferred] Larger windows add less RTT than F1 predicts. The cause is open.
-  - **Not the cause:** netem's `limit 1000` (in skbs; GSO 3–6 datagrams per skb). That is about 0.35–0.7 s at
-    100 Mbit/s, and it does not bind at 200 ms [inferred].
-- **Not host speed.** Adding the host-lag co-regressors (and leg 1's dip) leaves the coefficient at +9.2 [+7.2,
-  +16.4] on c8 and +6.5 [+3.0, +10.4] on c2 (X_first) [rows].
-- **Leg 1 (c8)** is not window-bound: w₁ / (8/3 · D̄₁ / C₁) has a median of 0.46 [rows]. Its dip explains
-  R² 0.07 (main arms 0.19).
-- **Breadth (older sessions).**
-  - Spearman of the demeaned pairs is +0.76 (c2) and +0.90 (c8) [rows].
-  - X there is heavy-tailed (within-group SD 1 700–5 600 datagrams, against 240–260 in the late set). OLS and R²
-    there are dominated by a few rows and are not used [rows].
+- **F1 holds in slope.** The plain OLS slope is pulled down by leverage, not by the law [rows]:
+
+  | fit | c8 | c2 |
+  |---|---|---|
+  | within-group Theil–Sen | 19.2 ms per 100 datagrams | 20.9 |
+  | OLS on X̄ < 1 000 | 18.3 [16.8, 19.7], R² 0.94 | 21.0 [19.4, 22.3], R² 0.92 |
+  | window-bound rows only (supporting; this selection is on the outcome) | 19.2 | 20.7 |
+  | median qcwnd₀ on X̄ | 1.975 [1.88, 2.01] datagrams per datagram (F1: 2) | 2.07 [1.97, 2.18] |
+
+- **The leverage rows are the largest dips, and their wire RTT stops short of F1** [rows]:
+  - **c8:** 69a/g1 BASE s7 r2, X̄ 2 196 datagrams, w₀ 213 ms against F1's 441 ms. It carries 41 % of Sxx.
+  - **c2:** 69a/g2 BASE s42 r1, X̄ 1 741, w₀ 205 ms against F1's 349 ms. It carries 38 % of Sxx.
+- **Level, no fitted constant.** The median of w₀ / (8/3 · D̄ / C) is 1.05 on both cells. It is 1.06, 1.05 and 1.03 by
+  X̄ tercile on c8 [rows], so c8 keeps a 3–9 % shortfall at the top of the range.
+- **F1's scope bound: hypothesis, not established.** On one leg the store cap may bound the queue, w ≤ cap · 1 254 B / C:
+  - the c2 outlier's 205 ms is exactly 2 048 × 1 254 B / 12.5 MB/s [rows];
+  - in the c2 cap sweeps (s56, s60, s61), caps of 128–384 give cap · s / C = 13–39 ms, and w₀ is 15–37 ms [rows].
+- **Misfits of that hypothesis** [rows]:
+  - cap-2048 c2 rows reach 253 ms (s51b) against 205 ms;
+  - Auto rows reach 216–233 ms;
+  - on c8 (two legs) the bound is not reached: w₀ is at most 0.63 × cap · s / C₀.
+- **Not the netem queue limit.** Leg 0's netem drop fraction is flat across dip quartiles:
+  - c8: 2.45–2.52 % (quartile medians), with a range of 2.43–2.57 %;
+  - c2: 2.46–2.54 %.
+  - That matches the configured GE loss of 2.53 % (1.3 / 51.3), and it tracks the seed (s42 2.44 %, s7 2.53 % on c8),
+    not the dip (`truth2.out`) [rows].
+  - So no tail drops appear at the largest windows [rows].
+- **Host speed does not explain it.** With the host-lag co-regressors the coefficient stays at +9.2 (c8) and +10.0
+  (c2), on X_first [rows].
+- **Leg 1 (c8) is not window-bound:** the median ratio is 0.46 and R² is 0.07 (0.19 on main arms) [rows].
+- **Breadth.** Spearman of the demeaned pairs is +0.76 on c2 and +0.90 on c8. X there is heavy-tailed (within-group SD
+  1 700–5 600 datagrams), so OLS is not used there [rows].
 
 ### 3.2 In-order delay
 
-- **c2: none.** R² 0.00–0.01; the c2 in-order delay moves 9.1 ms (SD) between repeats while w₀ moves 34 ms [rows].
-- **c8: −80 ms per 100 datagrams, R² 0.23.** Main arms: −83 [−102, −37], R² 0.34 [rows].
-  - With co-regressors it is −73 [−94, −0.1]; lag p50 +0.47 ms per µs; leg 1's dip −26 ms per 100 [rows].
-  - The interval almost reaches 0.
-- **Leg-0 share.** It rises with the dip (Spearman +0.49; +0.03 pp per 100 datagrams) [rows]. It moves by about
-  0.1 pp, too little to carry the in-order change [inferred].
+- **c2: none.** R² 0.00 [rows]. c2's in-order delay is the store's standing queue under a pinned cap (F01; §4.1), so
+  this null holds under that cap only.
+- **c8: an association, and a fragile one** [rows]:
 
-### 3.3 Negative control: c3-25
+  | fit | slope per 100 datagrams | 95 % interval | R² | other |
+  |---|---|---|---|---|
+  | all rows | −79.7 | [−99, −30] | 0.23 | Theil–Sen −80.3 |
+  | without the four rows with X_first ≥ 1 000 | −45.5 | [−95, +2] | 0.03 | Theil–Sen −67.4; Spearman −0.16, perm p 0.12 |
+  | with host-lag co-regressors and leg 1's dip | −73 | [−94, −1] | — | — |
 
-Leg 0's window never binds on c3-25 (0 of 144 rows), so F1 gives the window no path to goodput or in-order delay
-there. Yet, within-group (breadth set; 107 rows, 41 groups) [rows]:
-- goodput rises with the dip: R² 0.36, Spearman +0.52, perm p 0.001;
-- in-order delay falls with it: Spearman −0.41, perm p 0.003.
+### 3.3 Negative control and replication
 
-Both survive the host-lag co-regressors [rows]. The signs match c8's.
-
-[inferred] The dip is a host poll-gap extreme (`quinn-bhat` §1). It also stands for some host property that the
-tick-lag columns do not capture. c8's in-order and goodput associations therefore cannot be read as the
-over-read's effect. c3 is an older engine, so the control is suggestive, not exact.
+- **c3-25 is a sign-only control** [rows]:
+  - it is one session (s61): a store-floor sweep with caps 12–2 048, a single 20 Mbit/s leg, and a store-bound sender;
+  - 132 rows; leg 0's window binds on none of them.
+  - **Same sign as c8:** in-order delay falls with the dip (Spearman −0.40) and goodput rises (+0.48).
+  - **But no magnitude:** the log-log slopes are −0.005 and +0.001, against c8's −0.131 and +0.016. The spread of ln X
+    is 1.62 there against 0.28 on c8.
+  - So c3 shows a sign shared without a binding window. It does not show that the c8 association is host-driven.
+- **c8 breadth does not replicate it** [rows]. On the same cell in older sessions at cap 4 096 (rows > 20 s; 241 rows,
+  70 groups):
+  - in-order delay: Spearman +0.10, log-log +0.015;
+  - goodput: Spearman −0.08.
+- **Verdict: the c8 in-order and goodput associations are not shown to be effects of the over-read** [inferred]. Nothing
+  here shows them to be host-driven either.
 
 ## 4. Question 3: goodput
 
-- **c2: immaterial, with a bound.**
-  - The upper 95 % end is +0.043 Mbit/s per 100 datagrams [rows].
-  - Across one within-group SD of the dip (263 datagrams) that is at most +0.11 Mbit/s, ≤ 0.2 % of 76–89 Mbit/s
-    [rows].
-  - The reverse-fit bound (+0.82 per 100) is not informative at R² 0.02.
-  - F2's null holds within its interval.
-- **c8: no cost; a small positive association, not attributed.**
-  - **Slope:** +0.24 [+0.11, +0.28] per 100 datagrams on X_first (R² 0.17). On main arms +0.28 [+0.22, +0.31]
-    (R² 0.32) [rows].
-  - **Size:** +0.6 to +0.8 Mbit/s per within-group SD (0.6–0.8 % of 98–100 Mbit/s) [rows].
-  - **With co-regressors:** +0.23 [−0.02, +0.30] [rows].
-  - **Control:** c3 shows the same sign without a binding window (§3.3).
-- **Materiality.**
-  - At n = 6 the dip-attributable SD of a c8 goodput median is 0.21–0.64 % (§5.1). The guards' goodput tolerances
-    are 1.5 % (`TOL69`, `hoff69/69b/a/score.txt`) and 4.0 % (41d c8, `vmb1/g1/score.txt`) [rows].
-  - **No goodput clause is in scope of this note's risk rule** (it covers wire RTT and in-order delay only).
+- **c2: immaterial on either proxy** [rows]:
+  - X_first: +0.013 [−0.004, +0.028] per 100 datagrams;
+  - X̄: +0.029 [+0.014, +0.061], Spearman +0.45, perm p 0.002;
+  - **bound:** the upper 95 % end × one within-group SD of the dip gives +0.07 and +0.13 Mbit/s, ≤ 0.2 % of 76–89 Mbit/s.
+- **c8: no cost.**
+  - +0.24 [+0.11, +0.28] per 100 datagrams on X_first, R² 0.17; main arms +0.28 [+0.22, +0.32] [rows].
+  - Without the four rows with X_first ≥ 1 000: +0.20 [−0.004, +0.40], R² 0.04 [rows].
+  - It does not replicate in breadth at cap 4 096 (§3.3) [rows].
+  - At most a small gain, not attributed.
+- **Scope.** Both nulls are measured under the pinned store cap (§4.1). With the cap off its ceiling, the over-read's
+  queue would sit in front of a store that could follow it, and nothing here measures that [inferred].
 
-### 4.1 Store occupancy: a pinned metric (defect finding, not a footnote)
+### 4.1 Store occupancy: the existing F01 defect
 
-- **The median sits at the cap.**
-  - c8: the cap binds on 0.75 of ticks (p10–p90 0.70–0.80) and the median within-group range is 0 slots;
-  - c2: 0.65 of ticks (p10 0.07, p90 0.73), range 0;
-  - c3-25: 0.86 [rows].
-- **Consequence:** this median cannot show the over-read, so it is no evidence that the store is unaffected.
-- **Required by CLAUDE.md** (FORMULA-FIRST, MEASUREMENT DISCIPLINE 17–18): a store reading taken through this
-  median is degenerate over this range and needs a ledger verdict. The cap's bind fraction is the gauge to report
-  beside any store reading.
+- **The occupancy median sits at the cap.** The within-group range is 0 slots on c2 and c8 [rows].
+- **Bind fraction** (share of ticks with `win` a ≥ b over 6 s ≤ t ≤ last − 2 s) [rows]:
+
+  | cell | Bulk | Auto | Realtime |
+  |---|---|---|---|
+  | c8 | 0.76 (0.68–0.83) | 0.71 (0.67–0.78) | — |
+  | c2 | 0.70 (0.62–0.78) | 0.55 (0.50–0.59) | 0.13 (0.00–0.36) |
+
+  - The pooled c2 figure of 0.65 in the first version was a mixture of hints.
+- **This is ledger F01** (pooled store cap; "PINNED(c8, c1s, c2 at every δ)") and node `store-defect-cap-constant`.
+  The fractions above are added to F01's regime field.
+- **A store reading through this median is degenerate** (MEASUREMENT DISCIPLINE 17–18) and cannot show the over-read.
 
 ## 5. Question 2: registered clauses on main's wire RTT or in-order delay
 
-### 5.1 Rule (fixed before the margins were read)
+### 5.1 Rule (fixed before reading the margins)
 
-- **σ is the SD of the clause's own statistic** (a median of n rows), from n draws of the pooled within-group
-  deviations, late set (`analyze.py`, log space). Deviations from a group mean of k rows are rescaled by √(k/(k−1)).
-- **The dip's share is a bracket:**
-  - σ_lo uses the OLS elasticity (attenuated, so it is a lower bound);
-  - σ_hi uses the reverse-fit elasticity, capped at σ_tot, the total within-group (host) spread of the statistic.
-  - For in-order delay, σ_hi = σ_tot.
-- **Ratio clauses:** when both arms run stock quinn (Z/B, S/B, an A/A split), σ is multiplied by √2. A `bbr_rs`
-  arm carries no draw.
+- **σ, the spread of the clause's own statistic.** It is the SD of a median of n rows, from n draws of the pooled
+  within-group log deviations (late set, rescaled by √(k / (k − 1)) for a group of k), taken by hint where the clause's
+  hint is known.
+  - **Ratios of two stock-quinn arms:** × √2.
+  - **A `bbr_rs` arm** carries no draw.
+- **The dip's share is a bracket.**
+  - **σ_lo** is the dip component at the OLS elasticity, and is used only where the slope is attributed: wire RTT.
+  - **For in-order delay σ_lo = 0**, because the slope is an association (§3.3).
+  - **σ_tot** is all within-group host spread.
 - **Classes:**
-  - **at risk (lower):** |margin| < 2 σ_lo. The dip alone, at its smallest estimate, spans the margin;
-  - **at risk (upper):** 2 σ_lo ≤ |margin| < 2 σ_tot. The margin is inside the host spread, of which the dip is an
-    unknown share between σ_lo and σ_tot.
-- **41d resolution checks:** these compare the q95 of |x| (relative difference of medians over 400 splits of 12
-  BASE rows) with a tolerance. The margin tol − q95 is classed against x's σ for 6 v 6 [inferred: the split size],
-  that is √2 · σ(n = 6).
+  - **at risk:** |margin| < 2 σ_lo;
+  - **within host spread:** 2 σ_lo ≤ |margin| < 2 σ_tot. The dip's share of that spread is unknown.
+- **41d resolution checks are out of the rule.** Their q95 and their tolerance both come from the same 12 BASE rows
+  (tol = max(floor, half-range / median)), so the check is not dip-sensitive (`sig.out`, `sig2.out`) [rows]:
+  - **c8:** P(q95 > tol) ≈ 0.11 under redraws, whether the spread is full, has the dip component removed, or is halved;
+  - **c2:** the 5 % floor binds and P ≈ 0.01.
 
-**σ in log space, as lower..total (late set) [rows]:**
+**σ (log), lo..tot (`analyze.out`) [rows]:**
 
-| statistic | n = 1 | n = 3 | n = 4 | n = 6 | n = 12 |
-|---|---|---|---|---|---|
-| c8 in-order delay | 4.3..12.8 % | 2.6..7.0 % | 2.1..5.6 % | 1.7..4.7 % | 1.2..3.5 % |
-| c2 in-order delay | 0.5..6.1 % | 0.3..2.5 % | 0.3..2.0 % | 0.2..1.4 % | 0.2..1.0 % |
-| c8 w₀ | 21.7..23.2 % | 13.7..16.2 % | 11.2..12.8 % | 9.1..11.2 % | 6.8..8.6 % |
-| c2 w₀ | 15.6..26.2 % | 8.8..17.2 % | 7.2..14.3 % | 5.7..11.9 % | 3.9..8.7 % |
-| c8 w₁ | 2.6..14.6 % | 1.6..9.6 % | 1.2..8.0 % | 1.0..6.7 % | 0.8..5.1 % |
+| statistic | n = 1 | n = 3 | n = 6 | n = 12 |
+|---|---|---|---|---|
+| c8 in-order, Bulk | 0..10.0 % | 0..6.3 % | 0..4.3 % | 0..3.2 % |
+| c8 in-order, Auto | 0..25.8 % | 0..14.3 % | 0..8.4 % | 0..5.7 % |
+| c2 in-order, Bulk | 0..2.3 % | 0..1.5 % | 0..1.1 % | 0..0.8 % |
+| c2 in-order, Auto | 0..2.7 % | 0..2.1 % | 0..1.5 % | 0..1.0 % |
+| c8 w₀, Bulk | 22.0..23.3 % | 13.6..16.5 % | 8.9..11.4 % | 6.7..8.5 % |
+| c2 w₀, Bulk (elasticity 0.85) | 24.1..25.6 % | 14.6..17.6 % | 9.6..11.7 % | 6.6..8.9 % |
+| c8 w₁, Bulk | 2.7..14.9 % | 1.6..9.9 % | 1.1..7.1 % | 0.8..5.5 % |
 
-**Caveats:**
-- **Older sessions.** For clauses scored there (vmb1, s54, s56, s64, plan 68), the late set's σ is applied
-  [inferred].
-- **Other statistics.** For the source-phase D (plan 70, `bbrrs-c8-delay`) and the late-window mean (s54b, s56),
-  the σ of the whole-row mean stands in [inferred].
+- **The c8 Auto in-order σ is large** because one 69b/a B group has a within-group ln SD of 34.5 %. Pooled c8 σ_tot
+  is 12.8 % with it and 9.7 % without it (`sig.out`) [rows].
+
+**Caveats** [inferred]:
+- For older sessions (vmb1, s54, s56, plan 68), the late set's σ is applied.
+- The source-phase D (plan 70, `bbrrs-c8-delay`) and late-window means (s54b, s56) take the whole-row σ.
 
 ### 5.2 Clauses
 
-**Sources.** The clause list comes from a read-only sweep of the `reg-*.md`, registration and status docs, and of
-the scored files. Every at-risk margin below was checked against its score line, cited.
+The clauses come from a read-only sweep of the `reg-*.md`, registration and status docs and the scored files. Every
+margin below was checked against its cited score line.
 
-**At risk (lower)** [rows; margins from the cited lines]:
+**At risk (|margin| < 2 σ_lo):** none.
+- σ_lo is 0 for every in-order clause.
+- Every wire-RTT clause has a margin above 2 σ_tot (see "Clear" below).
 
-| clause (registered) | scored line | n | margin | 2 σ_lo .. 2 σ_tot |
+**Within host spread** (2 σ_lo ≤ |margin| < 2 σ_tot; the dip's share is unknown) [rows; margins from the cited lines]:
+
+| clause (registered) | scored line | hint, n | margin | 2 σ_tot |
 |---|---|---|---|---|
-| 69c1 c8 Z/B in-order within ±1.1 % (`reg-bbrrs-alone.md:260`, reported prediction) | `bbrrs69c/69c1/g3/host-score.txt:314` Z/B = 1.034 | 12 + 12 | −2.3 pp (outside) | 3.4 .. 9.9 % |
-| `bbrrs-c8-delay` §6 C2, main B rows 3.8–5.3 s, absolute per row (MISS) | `bbrrs-69c1-c8.md:36`, 3.71 s, 1 of 12 below | per row | −2.4 % | 8.7 .. 25.6 % |
-| s54b F1, B2048 late mean 4.8–5.6 s (`p0-dwell-diag.md:489`, MISS) | `s54/rep54b-score.txt:32`, median 5.63 | 6 | −0.5 % | 3.5 .. 9.3 % |
-| 41d resolution, vmb1 G1 c8 (`vm-batch-1-registration.md:119`) | `vmb1/g1/score.txt:39`, q95 0.1193 against tol 0.1413 | 6 v 6 | +2.2 pp | 4.9 .. 13.2 % |
-| 41d resolution, vmb1 G2 c8 (already "cannot see") | `vmb1/g2/score.txt:39`, 0.1416 against 0.1196 | 6 v 6 | −2.2 pp | 4.9 .. 13.2 % |
-| 41d resolution, 69a G2 c8 (`reg-handoff-gate.md:935`) | `hoff69/69a/g2/score.txt:39`, 0.1042 against 0.1439 | 6 v 6 | +4.0 pp | 4.9 .. 13.2 % |
-| 41d resolution, 69c1 G3 c8 (`reg-bbrrs-alone.md:119`) | `bbrrs69c/69c1/g3/score.txt:39`, 0.1252 against 0.1316 | 6 v 6 | +0.6 pp | 4.9 .. 13.2 % |
-| plan 68 K2 c2 R4/BASE in-order 0.98–1.06 (`reg-handoff-gate.md:94`, "directional readings, not tests") | `hoff68/rep68/score.txt:37`, 0.978 | 3 (BASE only) | −0.2 % | 0.7 .. 5.0 % |
+| 69c1 c8 Z/B in-order within ±1.1 % (`reg-bbrrs-alone.md:260`, reported prediction) | `bbrrs69c/69c1/g3/host-score.txt:314`, Z/B 1.034 | Bulk, 12 + 12 | −2.3 pp (outside) | 9.1 % |
+| `bbrrs-c8-delay` §6 C2: main B rows 3.8–5.3 s, absolute per row (MISS) | `bbrrs-69c1-c8.md:36`, 3.71 s, 1 of 12 below | Bulk, per row | −2.4 % | 20.0 % |
+| s54b in-order prediction: B2048 late mean 4.8–5.6 s (`p0-dwell-diag.md:489`; listed under Misses, `status.md:4205`) | `s54/rep54b-score.txt:32`, median 5.63 | Bulk, 6 | −0.5 % | 8.7 % |
+| plan 70 A3: RP1536 − P1536 in 1.3–2.3 s (RP is `bbr_rs`) | `s70/score.txt:174`, 1.407 PASS EDGE | Bulk, 6 | +0.107 s = +3.7 % of P1536's 2.86 s | 8.7 % |
+| `bbrrs-c8-delay` C1: R4/B 1.35–1.50 | `bbrrs-69c1-c8.md:28–54`, 1.430 | Bulk, 12 | +4.8 % (log) | 6.4 % |
+| 69c1 c8 R4/B point 1.342 (`reg-bbrrs-alone.md:250`) | `host-score.txt:314`, 1.430 | Bulk, 12 | 6.4 % off the point | 6.4 % |
+| s56 c8 late mean W1280 [0.34, 0.39] | `s56/rep56-score-vm.txt:279`, 0.370 IN | Bulk, 4 | +5.3 % | 10.2 % |
+| s56 c8 late mean W768 [0.18, 0.26] | same line, 0.164 OUT | Bulk, 4 | −9.3 % | 10.2 % |
+| plan 68 K8 c8 R4/BASE 1.30–1.60 (directional) | `hoff68/rep68/score.txt:50`, 1.454 | Bulk, 3 | +9.6 % | 12.6 % |
+| 69b A c8 Z/B in-order ±25 % (`reg-handoff-gate.md:979`) | `hoff69/69b/a/score.txt:51`, diff −0.119 | Auto, 6 + 6 | +0.161 (log) | 23.9 % |
+| 69c1 c2 Z/B in-order within ±1.1 % | `host-score.txt:308`, 1.016 | Bulk, 12 + 12 | −0.5 pp (outside) | 2.3 % |
+| plan 68 K2 c2 R4/BASE 0.98–1.06 (directional, `reg-handoff-gate.md:94`) | `hoff68/rep68/score.txt:37`, 0.978 | Bulk, 3 | −0.2 % | 3.0 % |
 
-The C2 row is the one row below 3.8 s. Its own dip is mid-range: 519 datagrams, against 276–1 233 in its group
-(`c2row.out`) [rows]. So the dip does not explain that particular miss. It only shows that a per-row band this
-close cannot resolve the draw.
+- **The C2 row's dip is mid-range.** The row below 3.8 s has a dip of 519 datagrams, against 276–1 233 in its group
+  (`c2row.out`) [rows].
+- **The C2 and s54b MISS labels are labels inside the row spread.** No gate verdict rests on them.
 
-**At risk (upper)** (inside host spread; the dip's share is unknown):
+**Clear** (|margin| ≥ 2 σ_tot):
+- **41d x-margins:**
+  - c8: +12.4 to +19.4 pp against 9.1 %;
+  - c2: +3.2 to +5.3 pp against 2.3 %.
+- **69c1 G3 R4/B c8 +43 %:** FAIL, at −29.9 pp from tolerance.
+- **69b K R4/B > 1:** +0.294 (log).
+- **69b A c2 Z/B ±25 %:** +0.215 (log).
+- **Plan 70:**
+  - A1 FAIL, −0.218;
+  - A5 FAIL, −0.374;
+  - P2048 control, +0.104;
+  - P1024 control, +0.106.
+- **s56:** W512 to W224, −0.38 to −0.45.
+- **Wire-RTT ratio clauses:**
+  - 69c1 R4/B ≤ 0.7: c2 0.223, log margin 1.14 against 2 σ_tot 17.7 %;
+  - 69c1 R4/B ≤ 0.7, c8 slow leg: 0.356, log margin 0.68 against 11 %;
+  - 48b CAND/BASE ≤ 0.3: c2 0.203, log margin 0.39;
+  - 48b CAND/BASE ≤ 0.6: c8 leg 1 0.361.
+- **s46c peak-wrtt witnesses:** −450 ms against a per-row σ_tot of about 25 %.
 
-| clause | line | margin | 2 σ_lo .. 2 σ_tot |
-|---|---|---|---|
-| plan 70 A3, RP1536 − P1536 in 1.3–2.3 s (`reg-c8-store-place.md`; RP is `bbr_rs`) | `s70/score.txt:174`, 1.407 PASS EDGE | +0.107 s = +3.7 % of P1536's 2.86 s | 3.5 .. 9.3 % |
-| `bbrrs-c8-delay` C1, R4/B 1.35–1.50 | `bbrrs-69c1-c8.md:28–54`, 1.430 | +4.8 % (log) | 2.4 .. 7.0 % |
-| 69c1 c8 R4/B, point 1.342 (`reg-bbrrs-alone.md:250`) | `host-score.txt:314`, 1.430 | 6.4 % off the point | 2.4 .. 7.0 % |
-| s56 c8 late mean, W1280 [0.34, 0.39] (n = 4) | `s56/rep56-score-vm.txt:279`, 0.370 IN | +5.3 % | 4.2 .. 11.2 % |
-| s56 c8 late mean, W768 [0.18, 0.26] | same, 0.164 OUT | −9.3 % | 4.2 .. 11.2 % |
-| plan 68 K8 c8 R4/BASE 1.30–1.60 (n = 3, directional) | `hoff68/rep68/score.txt:50`, 1.454 | +9.6 % | 5.2 .. 14.0 % |
-| 41d resolution, s54 c8 | `s54/guard-score.txt:39`, 0.0543 against 0.1534 | +9.9 pp | 4.9 .. 13.2 % |
-| 41d resolution, s64 c8 | `s64/guard-score-vm.txt:39`, 0.0997 against 0.1946 | +9.5 pp | 4.9 .. 13.2 % |
-| 41d resolution c2 (2 σ = 0.6 .. 3.8 %): vmb1 G1, s54, s64, 69a G1, 69a G2, 69c1 G3 | `score.txt:33` in each | +2.6, +3.4, +2.0, +3.2, +3.5, +2.9 pp | 0.6 .. 3.8 % |
-| 69c1 c2 Z/B in-order within ±1.1 % | `host-score.txt:308`, 1.016 | −0.5 pp | 0.45 .. 2.8 % |
-| 48b BASE c2 wire RTT 95–137 ms (`status/48:296`) | `bbr48b/run/bbr48/score.txt:282`, 108.5 ms | +13.5 ms = 12.4 % | 7.9 .. 17.4 % |
-
-**Not at risk** (|margin| ≥ 2 σ_tot):
-
-- **41d x margins, c8** (vmb1 G1, s54, s64, 69a G2): +12.4 to +19.4 pp, against 2 σ_tot = 9.9 % at 12 v 12.
-- **41d resolution, 69a G1 c8:** +13.9 pp, against 13.2 %.
-- **69c1 G3 R4/B c8 (FAIL):** +43 %, at −29.9 pp from tolerance. The verdict does not hang on the dip.
-- **69b A c8 Z/B ±25 %:** +0.161 log, against 13.2 %.
-- **69b K R4/B > 1:** +0.294 log.
-- **Plan 70 A1 (FAIL, −0.218 log), A5 (FAIL, −0.374), P2048 control (+0.104) and P1024 control (+0.106):**
-  2 σ_tot = 9.3 %.
-- **s56 W512, W320, W224:** −0.38 to −0.45 log.
-- **s54b F2–F6.**
-- **c2 in-order x and band clauses** (69a, 69b, 69c TOL69 and BAND69; 41d c2 x margins; s65 HL; s51b c2).
-- **Every wire-RTT ratio clause:**
-  - 69c1 R4/B ≤ 0.7: c2 0.223, c8 slow leg 0.356;
-  - 48b CAND/BASE: c2 ≤ 0.3 at 0.203; c8 leg 1 ≤ 0.6 at 0.361;
-  - each has a log margin of 0.39 or more.
-- **s46c peak-wrtt witnesses:** −450 ms.
+**Not clauses:**
+- **The 48b BASE c2 wire RTT of 95–137 ms** (`status/48:296`) is the prediction table's context, not a clause.
+- **s54b F1 to F6** are not in-order clauses. F1 is the old-holes falsifier.
 
 **Not assessed:**
-- **place38/41 lock-out counts.** The test is rtt ≥ 3 × wrtt per row, and the margins are ±1 row. Its per-row dip
-  sensitivity was not modelled.
-- **s51b family p-values.** They do not convert to a margin. The dip's σ_tot at 6 v 6 (6.6 % on c8) is far below
-  s51b's A/A d80 of 50 % (`s51b/c8/score-vm.txt`).
+- **place38/41 lock-out counts.** These are per-row rtt ≥ 3 × wrtt tests with margins of ±1 row.
+- **s51b family p-values.**
 
 ## 6. Consequences
 
-- **For K14.**
-  - **An effect:** the over-read sets leg 0's wire RTT per row by F1, in level (c8 R² 0.73, c2 0.43).
-  - **No effect:** nothing measurable on c2 in-order delay or c2 goodput.
-  - **Associations only:** on c8, in-order delay and goodput move with the dip, but a negative control and a
-    co-regressor refit do not let either be attributed to the window.
-  - **Not readable:** store occupancy is pinned at the cap.
-- **Clauses.** Eight in-order clauses or readings sit within the dip's own draw at its lower bound, all c8 except
-  plan 68 K2; 16 more sit within host spread.
-  - **Narrow bands are unresolvable by construction:** any future c8 band on main's in-order delay narrower than
-    about ±3.5 % (n = 6) or ±2.4 % (n = 12) is below 2 σ_lo.
-  - **41d resolution checks on c8 already sit inside it** on four sessions.
+- **K14, one effect:** the over-read sets leg 0's wire RTT per row by F1. It does so in slope (Theil–Sen 19–21 against
+  20 ms per 100 datagrams) and in level (ratio 1.05), on both cells, until another bound stops the queue.
+- **K14, the rest:**
+  - c2 in-order delay and goodput show no measurable effect under the pinned store cap (F01);
+  - c8 in-order delay and goodput are fragile associations that do not replicate;
+  - store occupancy is F01's pinned reading.
+- **The over-read persists on main.** It sets a per-row wire RTT spread of 22–23 % (σ_tot, one row) on leg 0.
+- **Clauses:**
+  - no wire-RTT clause is near its margin;
+  - twelve in-order clauses or readings sit within host spread;
+  - c8 in-order bands narrower than about ±9 % (n = 6, Bulk) or ±6.4 % (n = 12) are inside 2 σ_tot by construction.
 - **Not done here:**
-  - why the window term is sublinear (§3.1);
-  - what host property the dip shares with c3's and c8's rate (§3.3);
+  - whether the store cap is F1's scope bound (§3.1; misfits listed);
+  - the c8 shortfall of 3–9 % at the top of the dip range;
   - a store reading that is not pinned.
 
 ## 7. Files (`quinn-vm-overread/`)
@@ -343,11 +366,16 @@ close cannot resolve the draw.
 |---|---|
 | `survey.py` → `survey.out` | stock-quinn client logs per archive and cell; 2 444 unique |
 | `extract.py` → `rows.jsonl`, `extract.err` | one record per row (§1) |
-| `analyze.py` → `analyze.out` | within-group fits, absolute law check, σ tables, confounder refit, c3 control, anchor |
+| `analyze.py` → `analyze.out` | fits, Theil–Sen and leverage, absolute law, σ by hint, confounder refit, store-cap hypothesis, c3 control and breadth replication, facts behind §1 (dip rises, ranges, Little ratios, anchor, P69ROW) |
+| `truth.py` → `truth.json`; `truth2.py` → `truth2.out` | netem drops by dip quartile; server netem seeds (review scripts) |
+| `sig.py` → `sig.out`; `sig2.py` → `sig2.out` | 41d resolution under redraws; σ variants (review scripts) |
 | `c2row.py` → `c2row.out` | the 69c1 G3 c8 main rows behind clause C2 |
 
-**Running.** Use `python -I`, from a directory outside `docs/l1-raw`:
-1. `extract.py <docs/l1-raw> > rows.jsonl`;
-2. `analyze.py rows.jsonl`.
+Run each script with `python -I`, from outside `docs/l1-raw`:
 
-The random seed is fixed (`random.seed(1)`).
+1. `extract.py <docs/l1-raw> > rows.jsonl`
+2. `analyze.py rows.jsonl <docs/l1-raw>`
+3. `truth.py <docs/l1-raw> rows.jsonl hoff69/69a/g1/diag-ld.tgz hoff69/69a/g2/diag-ld.tgz hoff69/69b/a/diag-ld.tgz hoff69/69b/k/diag-ld.tgz bbrrs69c/69c1/g3/diag-ld.tgz s70/run70a.tgz > truth.json`
+4. `sig.py rows.jsonl 0.05`
+
+The random seeds are fixed. `truth2.out` counts 97 c8 rows: it does not drop 70a's smoke row.
