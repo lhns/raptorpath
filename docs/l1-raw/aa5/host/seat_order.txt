@@ -1,0 +1,7 @@
+goodput C vs B without B s7 r2 (86.73): 0.0094
+goodput C vs P: 0.101  P vs B: 0.6281
+d80 delay of B without its 3 high rows: 0.2206
+delay C vs B p: 0.1544  without B high rows: 0.6399
+c8 B preceded by {'C@c8': 8, 'P@c2': 4}
+c8 P preceded by {'B@c8': 8, 'C@c2': 4}
+c8 C preceded by {'B@c2': 4, 'P@c8': 8}

@@ -1,0 +1,54 @@
+c8 rows, sorted by goodput:
+  C s7 r1 gp=92.497 share=1.0000 wrtt=0.9500 delay=916.9
+  C s42 r6 gp=91.967 share=1.0000 wrtt=1.0000 delay=1212.0
+  C s7 r4 gp=91.741 share=0.8750 wrtt=0.8750 delay=1371.6
+  P s42 r2 gp=91.733 share=1.0000 wrtt=1.0000 delay=1220.3
+  P s42 r6 gp=91.408 share=1.0000 wrtt=1.0000 delay=1075.6
+  P s42 r1 gp=91.266 share=1.0000 wrtt=1.0000 delay=1108.3
+  C s42 r2 gp=91.108 share=0.8333 wrtt=1.0000 delay=960.7
+  B s7 r6 gp=91.035 share=1.0000 wrtt=1.0000 delay=851.7
+  P s7 r6 gp=90.957 share=0.9524 wrtt=1.0000 delay=1043.2
+  C s7 r5 gp=90.876 share=1.0000 wrtt=1.0000 delay=1016.1
+  B s7 r5 gp=90.541 share=1.0000 wrtt=1.0000 delay=1959.8
+  C s42 r1 gp=90.503 share=0.9474 wrtt=1.0000 delay=1815.3
+  B s42 r1 gp=90.467 share=1.0000 wrtt=1.0000 delay=1003.9
+  C s42 r5 gp=90.450 share=1.0000 wrtt=1.0000 delay=1073.7
+  C s42 r3 gp=90.427 share=0.6875 wrtt=0.8667 delay=897.5
+  C s7 r2 gp=90.423 share=0.9565 wrtt=1.0000 delay=912.6
+  P s42 r5 gp=90.235 share=1.0000 wrtt=1.0000 delay=1159.5
+  C s7 r3 gp=90.114 share=1.0000 wrtt=0.9167 delay=1553.1
+  B s42 r4 gp=90.089 share=0.9000 wrtt=1.0000 delay=1237.4
+  C s42 r4 gp=89.995 share=0.9286 wrtt=1.0000 delay=954.6
+  B s7 r1 gp=89.984 share=1.0000 wrtt=1.0000 delay=949.7
+  B s42 r3 gp=89.919 share=0.9524 wrtt=1.0000 delay=1234.2
+  P s7 r2 gp=89.832 share=1.0000 wrtt=0.9565 delay=1109.2
+  C s7 r6 gp=89.725 share=0.9583 wrtt=1.0000 delay=1100.2
+  P s7 r1 gp=89.693 share=1.0000 wrtt=1.0000 delay=1104.2
+  B s42 r5 gp=89.681 share=1.0000 wrtt=1.0000 delay=1897.7
+  P s42 r4 gp=89.649 share=0.9474 wrtt=0.9474 delay=1030.9
+  B s42 r6 gp=89.614 share=1.0000 wrtt=1.0000 delay=1132.6
+  B s42 r2 gp=89.590 share=0.9500 wrtt=0.9000 delay=1350.5
+  P s7 r4 gp=89.563 share=1.0000 wrtt=1.0000 delay=1153.3
+  B s7 r4 gp=89.513 share=0.9524 wrtt=1.0000 delay=1772.5
+  B s7 r3 gp=89.472 share=1.0000 wrtt=1.0000 delay=1098.0
+  P s7 r5 gp=89.427 share=0.9565 wrtt=0.8696 delay=1149.7
+  P s7 r3 gp=89.127 share=1.0000 wrtt=1.0000 delay=1247.9
+  P s42 r3 gp=88.729 share=0.9524 wrtt=0.9524 delay=2143.1
+  B s7 r2 gp=86.730 share=0.9545 wrtt=1.0000 delay=1318.1
+C vs B goodput all 12: n=12 C med 90.477 B med 89.800 ratio 1.0075 exact2 p=0.0056 stratified p=0.0054
+C vs B goodput without 3 low-T-window: n=9 C med 90.450 B med 89.800 ratio 1.0072 exact2 p=0.0227 stratified p=0.0298
+low row C s42 r2: goodput rank 7 of 36, rank within C 4 of 12
+low row C s42 r3: goodput rank 15 of 36, rank within C 8 of 12
+low row C s7 r4: goodput rank 3 of 36, rank within C 3 of 12
+inorder_delay_mean B: min 851.74 med 1235.77 max 1959.75 MAD 184.83 max/med 1.586 min/med 0.689 d80(self) 0.3415
+inorder_delay_mean P: min 1030.88 med 1129.45 max 2143.05 MAD 41.93 max/med 1.897 min/med 0.913 d80(self) 0.0795
+inorder_delay_mean C: min 897.50 med 1044.89 max 1815.32 MAD 130.15 max/med 1.737 min/med 0.859 d80(self) 0.2906
+goodput B: min 86.73 med 89.80 max 91.03 MAD 0.29 max/med 1.014 min/med 0.966 d80(self) 0.0075
+goodput P: min 88.73 med 89.76 max 91.73 MAD 0.55 max/med 1.022 min/med 0.988 d80(self) 0.0123
+goodput C: min 89.72 med 90.48 max 92.50 MAD 0.44 max/med 1.022 min/med 0.992 d80(self) 0.0111
+cpu_cli/GB B: min 55.98 med 57.78 max 59.83 MAD 1.37 max/med 1.035 min/med 0.969 d80(self) 0.0355
+cpu_cli/GB P: min 56.02 med 57.23 max 60.18 MAD 0.83 max/med 1.052 min/med 0.979 d80(self) 0.0281
+cpu_cli/GB C: min 52.62 med 56.47 max 59.43 MAD 1.19 max/med 1.053 min/med 0.932 d80(self) 0.0374
+B top delay 7 5 1959.7507771232079 90.541
+B top delay 42 5 1897.6902174909346 89.681
+B top delay 7 4 1772.5404079154912 89.513

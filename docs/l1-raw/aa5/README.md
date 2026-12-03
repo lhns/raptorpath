@@ -30,6 +30,7 @@ Host (`host/`), run with `python -I` from extracted copies:
 - `rewindow.py`/`.txt`: the 36 c8 rows re-read from `-c.log` and `-wire.txt`; 36 of 36 equal the ledger's `twin_*` fields.
 - `armconfig.py`/`.txt`: the row config fields that differ across arms (only `seat`).
 - `gauges.py`/`.txt`: the member gauges `ifd` and `ldm[2]` by cell and arm, and the rtt and wrtt share spreads with and without the one severe row.
+- `seat_rows.py`/`.txt` and `seat_order.py`/`.txt`: the seat check (result doc §6): c8 rows by goodput with their T-window shares, the goodput test without the low rows or B's lowest row, per-arm spreads, and each c8 row's predecessor.
 
 Each script takes the `tools/l1` directory and the stage directory (or its `ld.log`) as arguments.
 

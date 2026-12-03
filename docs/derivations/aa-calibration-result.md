@@ -126,3 +126,38 @@ q is the clause's resolution: the guard's d80, the q95 of the relative median sh
   - T-window is not one of the stack's clauses. Its A8 (T-loss, row average) read IN-BAND on every arm here.
 
 `guard-offbulk.md` and `reg-bbr-stack-promotion.md` are on main; this branch carries the harness-offbulk tree.
+
+## 6. Seat check (stored rows only, post hoc)
+
+The coordinator asked whether the effect is bound to the CAND seat or to the draw. Analysis files: `host/seat_rows.*` and `host/seat_order.*`.
+
+**One event or two?** Two, as far as these rows show.
+- The three low T-window rows are not the high-goodput rows. Within C (12 rows) they rank 3rd, 4th and 8th on goodput.
+- Without them, C against B on c8 goodput still reads S/B 1.0072, stratified p 0.030 (12 rows: p 0.0054 on this one clause).
+- Without B's lowest row (s7 r2, 86.73 Mbit/s, 3.4 % under B's median), C against B reads p 0.0094.
+- So the goodput shift does not come from the T-window rows, and it does not come from one B outlier.
+
+**What the seat changes.**
+- **On disk.** The seat selects only the binary file: `/dev/shm/ldaa5/bin-<SEAT>/raptorpath`, installed by `install -m 0755 -o root` from the same source (`loopdiag_offbulk.sh`). The path is 34 characters for BASE and CAND and 33 for MID. The three files have equal sha256.
+- **At run time.** `loopdiag_battery.sh` passes the path as `RWM_BIN`. `perf_rwm_c.sh` executes it in both netns as `$BIN perf --server` and `$BIN perf --client`.
+- **Everything else is the same for every arm** (`plan_offbulk.py armspec obA`):
+  - row env: 600 MB, timeout 200, hint auto, plus `RWM_WIRE_SAMPLE=1` at c8 on every arm;
+  - netns `rp-cli` / `rp-srv`, server port 7000, client source port kernel-chosen (`:0`) per row;
+  - log and temp paths;
+  - no affinity, `taskset` or `nice` anywhere in the driver.
+- The `[GATES]` echoes and the row config fields are equal (§2). The shm path and file are the only per-seat state.
+
+**Start order is a carry-over confound.**
+- `plan69.table` rotates the arms cyclically within a cell (P, C, B, then C, B, P, then B, P, C). Every arm takes every position 4 times, but **each arm always has the same predecessor**. At c8: C follows P on 8 of 12 rows (the other 4 follow B at c2), B follows C (8), P follows B (8).
+- Any carry-over from the previous row is therefore confounded with the seat. Examples: leftover netns queue or qdisc state, page cache, CPU frequency, or the previous row's drain. These rows cannot separate "C seat" from "after P".
+- The stack draft uses the same rotation for its 3-arm core stages (B, Z, S), so it carries the same confound.
+
+**B's delay spread.** B has no single outlier on c8 delay. It is bimodal: three rows at 1 773–1 960 ms (s7 r4, s42 r5, s7 r5) against a median of 1 236 ms (MAD 185; P's MAD is 42).
+- Without those three rows, B's own d80 falls from 0.34 to 0.22.
+- C against B delay p goes from 0.15 to 0.64.
+- P's d80 (0.08) is tight except for one row at 2 143 ms.
+- B also has the lowest goodput row (86.73). So the base arm in this session is the noisiest arm on c8 delay. That widens q against B; it does not create the goodput finding.
+
+**Does the stack session inherit T-window?** No.
+- The clause enters only when a member registers `fixes T-window`: `offbulk_family.py` checks `"T-window" in fixes_list`, and `plan_offbulk.wants_wire` starts the sampler on the same condition.
+- `reg-bbr-stack-promotion.md` names no such member. Its core carries A8 (T-loss, row average, [0.90, 1.10]) and the held A c8 veto pool with T-loss not worse.
