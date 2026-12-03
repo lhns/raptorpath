@@ -1,6 +1,6 @@
 """Score bbr_rs's m-hat and b-hat against the registration (store-inputs-bbrrs.md sections 3-5, commit eca7372f).
 
-python -I -X utf8 score.py <docs/l1-raw>  > score.out
+python -I -X utf8 score.py <docs/l1-raw> [--pooled] > score.out (score-pooled.out)
 """
 import os
 import re
@@ -10,6 +10,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I drops the script dir; rows.py is ours
 from rows import NETEM, ANSI, legs_of, load_rows, _members, SESSIONS  # noqa: F401
 
+# --pooled: the registered strata (no split by the source rate; store-inputs-bbrrs.md §6.1 deviation)
+POOLED = "--pooled" in sys.argv
 Q = {"bulk": 0.100, "auto": 0.0667, "realtime": 0.050}
 DIAG_T = re.compile(r"\[DIAG\] t=([\d.]+)s win=(\d+)/(\d+)")
 DIAG_P = re.compile(r"p(\d+):infl=.*? btlbw=(\d+) .*?rtp_us=(\d+)")
@@ -188,7 +190,7 @@ def main(root):
                 continue
             hg = row["gates"].get("RWM_HOFF_GATE", "?")
             pool = row["gates"].get("RWM_STORE_PATH_POOL", "?")
-            sk = (row["cell"], k, r["tr"]["leg"], row["hint"], f"hoff={hg}", f"pool={pool}", f"src={row['drv']['offered']}", r["regime"])
+            sk = (row["cell"], k, r["tr"]["leg"], row["hint"], f"hoff={hg}", f"pool={pool}", ("src=*" if POOLED else f"src={row['drv']['offered']}"), r["regime"])
             strata.setdefault(sk, []).append((row, r))
             if r["unscoreable"]:
                 print(f"  {sk} {row['session']} {name} p{k} {r['regime']} n={r['n']} UNSCOREABLE-PATHROW")
