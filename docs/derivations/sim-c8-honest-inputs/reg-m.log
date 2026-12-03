@@ -1,0 +1,22 @@
+warning: `raptorpath` (lib) generated 20 warnings (run `cargo fix --lib -p raptorpath` to apply 6 suggestions)
+    Finished `release` profile [optimized] target(s) in 12.42s
+  Executable tests/sim_full_store.rs (/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5)
+bin=/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5 copy=/out/bin-M sha256=09cf49fed9ea2a449cdab477bd4cd31426d45dadcdba096774713bed8d580412
+arm=M ws=192 224 256 288 320 384 448 2048 dyn seeds=101 102 103 104 105 106 107 108 xenv=
+first_row_start=2026-12-02T20:52:33Z
+warning: `raptorpath` (lib) generated 20 warnings (run `cargo fix --lib -p raptorpath` to apply 6 suggestions)
+    Finished `release` profile [optimized] target(s) in 8.80s
+  Executable tests/sim_full_store.rs (/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5)
+bin=/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5 copy=/out/bin-MW sha256=09cf49fed9ea2a449cdab477bd4cd31426d45dadcdba096774713bed8d580412
+arm=MW ws=192 224 256 288 320 384 448 2048 dyn seeds=101 102 103 104 105 106 107 108 xenv=RWM_TEST_PLACE_WIN=152.6,95.4
+first_row_start=2026-12-02T20:52:58Z
+all_done=2026-12-02T21:22:58Z
+all_done=2026-12-02T21:27:13Z
+warning: `raptorpath` (lib) generated 20 warnings (run `cargo fix --lib -p raptorpath` to apply 6 suggestions)
+    Finished `release` profile [optimized] target(s) in 8.26s
+  Executable tests/sim_full_store.rs (/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5)
+bin=/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5 copy=/out/bin-idM sha256=09cf49fed9ea2a449cdab477bd4cd31426d45dadcdba096774713bed8d580412
+arm=idM ws=320 seeds=42 xenv=
+first_row_start=2026-12-02T21:27:24Z
+all_done=2026-12-02T21:28:25Z
+exit 0

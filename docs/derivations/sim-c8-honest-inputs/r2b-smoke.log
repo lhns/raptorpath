@@ -1,0 +1,41 @@
+# Apparatus smoke rows (sim-c8-honest-inputs.md §5.10): 20 MB, seed 999 (outside the registered set), default store;
+# only these echo lines were read, then the rows were deleted. Not data. Docker rust:1-slim-bookworm, RUSTFLAGS=--cfg tokio_unstable.
+== tc2 (ref: b2193de6, the F-arm binary)
+== smoke a rc=0 env=[]
+RWM_HOFF_GATE=0
+[FS] outcome=client_ok
+[PTSEAM] t=0.15
+[PWSEAM] win=- p0=0/31853 p1=0/20031 p2=0/0 p3=0/0
+[PXSEAM] on=0 p0=0/0 p1=0/0 p2=0/0 p3=0/0
+1
+== smoke b rc=0 env=[RWM_PLACE_T=0.30 RWM_TEST_PLACE_WIN=152.6,95.4 RWM_TEST_PLACE_EXCESS=1]
+RWM_HOFF_GATE=0
+[FS] outcome=client_ok
+[PTSEAM] t=0.3
+[PWSEAM] win=152.6,95.4 p0=31766/31766 p1=20212/20212 p2=0/0 p3=0/0
+[PXSEAM] on=1 p0=30863/31766 p1=19573/20212 p2=0/0 p3=0/0
+1
+== smoke c rc=0 env=[RWM_PLACE_T=0.60]
+RWM_HOFF_GATE=0
+[FS] outcome=client_ok
+[PTSEAM] t=0.6
+[PWSEAM] win=- p0=0/31680 p1=0/20388 p2=0/0 p3=0/0
+[PXSEAM] on=0 p0=0/0 p1=0/0 p2=0/0 p3=0/0
+1
+exit 0
+== tm2 (ref: b87dedbc, the M-arm binary)
+== smoke a rc=0 env=[]
+RWM_HOFF_GATE=0
+[FS] outcome=client_ok
+[PTSEAM] t=0.15
+[PWSEAM] win=- p0=0/31721 p1=0/20209 p2=0/0 p3=0/0
+[PXSEAM] on=0 p0=0/0 p1=0/0 p2=0/0 p3=0/0
+1
+== smoke c rc=0 env=[RWM_PLACE_T=0.60]
+RWM_HOFF_GATE=0
+[FS] outcome=client_ok
+[PTSEAM] t=0.6
+[PWSEAM] win=- p0=0/31471 p1=0/20369 p2=0/0 p3=0/0
+[PXSEAM] on=0 p0=0/0 p1=0/0 p2=0/0 p3=0/0
+1
+exit 0

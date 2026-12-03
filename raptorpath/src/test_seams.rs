@@ -397,3 +397,101 @@ pub fn fullstore_summary() -> String {
         SACK_EXT_HIT.load(Relaxed)
     )
 }
+
+// ── Placement's window seam (docs/derivations/sim-c8-honest-inputs.md) ──
+//
+// * `RWM_TEST_PLACE_WIN=<w0>,<w1>,...`: the window W_i that placement's load
+//   term (I_i/W_i)·s_i reads (`PathState::expected_delivery_load_at`), per
+//   path id, in place of Copa's cwnd. Nothing else reads it: `available()`,
+//   the repair clamp and Copa keep the real cwnd. Unset (or a path id past
+//   the list): the real cwnd, unchanged.
+
+static PW_CALLS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static PW_SET: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+
+fn place_win_cfg() -> &'static Vec<f64> {
+    static C: OnceLock<Vec<f64>> = OnceLock::new();
+    C.get_or_init(|| {
+        std::env::var("RWM_TEST_PLACE_WIN")
+            .map(|v| v.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).filter(|x| *x > 0.0).collect())
+            .unwrap_or_default()
+    })
+}
+
+/// The window placement's load term divides by: the seam's value for this
+/// path if set, else the real cwnd.
+pub fn place_window(path: crate::scheduler::PathId, cwnd: f64) -> f64 {
+    let i = path as usize;
+    if i < PW_CALLS.len() {
+        PW_CALLS[i].fetch_add(1, Relaxed);
+    }
+    match place_win_cfg().get(i) {
+        Some(w) => {
+            if i < PW_SET.len() {
+                PW_SET[i].fetch_add(1, Relaxed);
+            }
+            *w
+        }
+        None => cwnd,
+    }
+}
+
+/// `[PWSEAM] win=<list> p<i>=<overridden>/<calls> ...`: the seam's values and
+/// how many load-term reads it served per path (both peers of the process).
+pub fn place_window_summary() -> String {
+    let w: Vec<String> = place_win_cfg().iter().map(|x| format!("{x}")).collect();
+    let mut s = format!("[PWSEAM] win={}", if w.is_empty() { "-".to_string() } else { w.join(",") });
+    for i in 0..PW_CALLS.len() {
+        s.push_str(&format!(" p{i}={}/{}", PW_SET[i].load(Relaxed), PW_CALLS[i].load(Relaxed)));
+    }
+    s
+}
+
+// ── Placement's excess-load seam (sim-c8-honest-inputs.md, round 2) ──
+//
+// * `RWM_TEST_PLACE_EXCESS=1`: placement's load term charges only the
+//   in-flight above the window, E_i = ((I_i − W_i)⁺/W_i)·s_i + (½ + ε_i)·ŵ_i,
+//   in place of (I_i/W_i)·s_i + (½ + ε_i)·ŵ_i. W_i is what the term reads
+//   (the window seam's value when that is set). A test of the law's form, not
+//   a candidate fix. Unset: the shipped term, unchanged.
+
+static PX_CALLS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static PX_POS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+
+fn place_excess_on() -> bool {
+    static C: OnceLock<bool> = OnceLock::new();
+    *C.get_or_init(|| std::env::var("RWM_TEST_PLACE_EXCESS").is_ok_and(|v| v == "1"))
+}
+
+/// The excess-load price, or `None` (the shipped term runs) when the seam is off.
+pub fn place_excess(path: crate::scheduler::PathId, in_flight: f64, window: f64, srtt: f64, eps: f64, wire: f64) -> Option<f64> {
+    if !place_excess_on() {
+        return None;
+    }
+    let i = path as usize;
+    let excess = (in_flight - window).max(0.0);
+    if i < PX_CALLS.len() {
+        PX_CALLS[i].fetch_add(1, Relaxed);
+        PX_POS[i].fetch_add((excess > 0.0) as u64, Relaxed);
+    }
+    Some((excess / window) * srtt + (0.5 + eps) * wire)
+}
+
+/// `[PXSEAM] on=<0|1> p<i>=<excess > 0>/<calls> ...`: the excess seam's
+/// execution witness, and how often the excess term is non-zero per path.
+pub fn place_excess_summary() -> String {
+    let mut s = format!("[PXSEAM] on={}", place_excess_on() as u8);
+    for i in 0..PX_CALLS.len() {
+        s.push_str(&format!(" p{i}={}/{}", PX_POS[i].load(Relaxed), PX_CALLS[i].load(Relaxed)));
+    }
+    s
+}
+
+// ── Placement temperature echo (sim-c8-honest-inputs.md, round 2 redesign) ──
+//
+// `[PTSEAM] t=<T>`: the temperature placement read, from the resolved gate
+// (`place_temperature()`), not a re-parse of `RWM_PLACE_T`: it shows the value
+// behaviour used, including an override that arrived too late to be read.
+pub fn place_t_summary() -> String {
+    format!("[PTSEAM] t={}", crate::scheduler::place::place_temperature())
+}

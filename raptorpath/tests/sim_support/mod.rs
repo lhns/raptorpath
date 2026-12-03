@@ -313,6 +313,10 @@ pub fn child() {
     std::fs::write(&out, net.trace()).unwrap();
     println!("{}", raptorpath::test_seams::bound_summary());
     println!("{}", raptorpath::test_seams::fullstore_summary());
+    println!("{}", raptorpath::test_seams::place_window_summary());
+    println!("{}", raptorpath::test_seams::place_excess_summary());
+    println!("{}", raptorpath::test_seams::place_t_summary());
+    println!("{}", raptorpath::gates::get().echo_line());
     let w = raptorpath::sim::witness();
     println!("[SIMW] rand_fills={} token_aead={}{wallchk}", w.rand_fills, w.token_aead);
     println!(
