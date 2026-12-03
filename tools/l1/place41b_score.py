@@ -55,7 +55,18 @@ GUARD_SETS = {"v1": {"floor": None, "inorder": ()}, "v2": {"floor": (), "inorder
 # Stage G has no confirmation run (the form keeps 41d's own rule, section 3.3). Read through score_v3, never through the 41d report path.
 GUARD_SETS["v3"] = {"floor": (), "inorder": LONG_CELLS, "wire": ("c2-100",),
                     "reported": {"c1s-400": ("cpu_srv/GB",), "c1d-400": ("goodput",), "c2-100": ("goodput", "lag_E_srv"), "c8-100": ("lag_E_cli",)},
-                    "trade": ("cpu_cli/GB", "cpu_srv/GB"), "trade_band": 1.12}
+                    "trade": ("cpu_cli/GB", "cpu_srv/GB"), "trade_band": 1.12,
+                    # the measurement's resolution at the band: the largest shift of an identical-seat pair's CPU medians at c8 (the aa5 / aa7 A/A sessions: client ~2.3 %, server ~6 %). A trade ratio within `res` of the
+                    # band is an EDGE reading (the owner reads it; the label never changes), outside it RESOLVED.
+                    "trade_res": {"cpu_cli/GB": 0.023, "cpu_srv/GB": 0.06}}
+
+
+def trade_reading(ratio, clause, band, res):
+    """RESOLVED when the CAND/BASE median ratio is farther than the clause's resolution from the band, EDGE when within it, UNREAD when the ratio is missing (res: GUARD_SETS[..]["trade_res"])."""
+    if ratio is None:
+        return "UNREAD"
+    r = (res or {}).get(clause)
+    return "RESOLVED" if r is not None and abs(ratio - band) > r else "EDGE"
 
 
 def clause_set_of(clause_set):
@@ -610,6 +621,7 @@ def score_v3(rows, ref_arm, test_arm, design, out=print, n_perm=N_PERM, seed=RNG
         for n in names:
             o["trade_ratios"][(cell, n)] = ratio(cell, n)
     o["unread"] = unread_rows(rows, clause_set)
+    o["trade_reading"] = {k: trade_reading(x, k[1], band, cs.get("trade_res")) for k, x in o["trade_ratios"].items()}
     null = f"the EXACT null over all {res['n_perm']} within-seed labellings" if method == "exact" else f"N_PERM={n_perm} RNG seed {seed}"
     o["method"] = method
     fp = (lambda x: f"{x:.4f}") if method == "mc" else (lambda x: f"{x:.4f}" if x >= 1e-3 else f"{x:.2e}")      # the exact null resolves p far below 1e-4
@@ -622,6 +634,9 @@ def score_v3(rows, ref_arm, test_arm, design, out=print, n_perm=N_PERM, seed=RNG
     out("  worst-ranked rows (DNF or crash: the worst rank on every clause of the cell): " + (", ".join(f"{c} {a} s{sd} r{rp} {w}" for c, a, sd, rp, w in res["bad_rows"]) or "none"))
     if res["incomplete"]:
         out("  INCOMPLETE DESIGN (fewer live rows than the design): " + ", ".join(f"{c} {a} {got}/{want}" for c, a, want, got in res["incomplete"]))
+    if o["trade_ratios"]:
+        out("  TRADE-RESOLUTION (identical-seat c8 shifts, aa5 / aa7: " + ", ".join(f"{n} {v}" for n, v in (cs.get("trade_res") or {}).items()) + f"; RESOLVED iff |ratio - {band}| > res, else EDGE, within the measurement's resolution of the band; the label is unchanged): "
+            + ", ".join(f"{c} {n} {x:.4f} {o['trade_reading'][(c, n)]}" if x is not None else f"{c} {n} - UNREAD" for (c, n), x in o["trade_ratios"].items()))
     out(f"  min-p (true) = {fp(res['T_true'])} at {res['argmin'][0]} {res['argmin'][1]};  family p = {fp(res['p'])}")
     if res["p"] > P_PASS:
         label = "PASS"

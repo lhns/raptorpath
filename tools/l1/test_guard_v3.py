@@ -162,6 +162,19 @@ except ValueError:
     refused = True
 check("the 41d report path refuses v3 (it would print the v2 header and labels): v3 is read through score_v3 only", refused)
 
+# ── E: the CPU band's resolution (identical-seat c8 shifts of aa5 / aa7): EDGE within it, RESOLVED outside, the label unchanged ──
+check("v3 states the CPU resolution: client 0.023, server 0.06 (GUARD_SETS['v3']['trade_res'])", g.GUARD_SETS["v3"]["trade_res"] == {"cpu_cli/GB": 0.023, "cpu_srv/GB": 0.06} and "trade_res" not in g.GUARD_SETS["v2"])
+tr = g.trade_reading
+check("trade_reading: RESOLVED iff |ratio - 1.12| > res (either side of the band), EDGE within it, UNREAD without a ratio",
+      tr(1.05, "cpu_cli/GB", 1.12, g.GUARD_SETS["v3"]["trade_res"]) == "RESOLVED" and tr(1.10, "cpu_cli/GB", 1.12, g.GUARD_SETS["v3"]["trade_res"]) == "EDGE" and tr(1.15, "cpu_cli/GB", 1.12, g.GUARD_SETS["v3"]["trade_res"]) == "RESOLVED"
+      and tr(1.09, "cpu_srv/GB", 1.12, g.GUARD_SETS["v3"]["trade_res"]) == "EDGE" and tr(1.05, "cpu_srv/GB", 1.12, g.GUARD_SETS["v3"]["trade_res"]) == "RESOLVED" and tr(None, "cpu_srv/GB", 1.12, g.GUARD_SETS["v3"]["trade_res"]) == "UNREAD")
+res, txt = run(synth(f={**CPU8, ("c2-100", "cpu_srv/GB"): 1.10, ("c8-100", "cpu_cli/GB"): 1.11}))
+line = [x for x in txt.splitlines() if "TRADE-RESOLUTION" in x]
+check("score_v3 prints the resolution and tags every trade ratio: c2 cpu_srv at ~1.10 (0.02 from the band, res 0.06) EDGE, c8 cpu_cli ~1.11 EDGE, CPU +8 % elsewhere (0.04 from the band; client res 0.023) RESOLVED for the client clauses, EDGE for the server ones",
+      len(line) == 1 and "cpu_cli/GB 0.023, cpu_srv/GB 0.06" in line[0] and "c2-100 cpu_srv/GB 1.1" in line[0] and res["trade_reading"][("c2-100", "cpu_srv/GB")] == "EDGE" and res["trade_reading"][("c8-100", "cpu_cli/GB")] == "EDGE"
+      and res["trade_reading"][("c1s-400", "cpu_cli/GB")] == "RESOLVED" and res["trade_reading"][("c1d-400", "cpu_srv/GB")] == "EDGE", (line, res["trade_reading"]))
+check("... and the label is unchanged by EDGE (still TRADE: every ratio inside the band)", res["label"] == "TRADE", (res["label"], res["trade_ratios"]))
+
 # ── D: the stored ledgers ────────────────────────────────────────────────────────────────────────────────
 G1 = os.path.join(RAW, "hoff69", "69a", "g1", "ld.log")
 G3 = os.path.join(RAW, "bbrrs69c", "69c1", "g3")

@@ -239,7 +239,7 @@ export STUB_TMP="$(cygpath -m "${LD_TMPD:?}" 2>/dev/null || echo "$LD_TMPD")"
 [ -n "${STUB_DRVLOG2:-}" ] && echo "$3 reliable=${RWM_C_RELIABLE-unset} unified=${RWM_UNIFIED-unset} gen=${RWM_GEN-unset}" >> "$STUB_DRVLOG2"      # plan 59: hint + the evicting-seat env (a separate log: drv.log's lines are compared whole)
 [ -n "${STUB_DRVLOG5:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG5"      # plan 64: hint, bytes, mode, timeout, reliability, the seat's binary dir
 [ -n "${STUB_DRVLOG7:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} pool=${RWM_STORE_PATH_POOL-unset} dump=${RWM_SUCC_DUMP-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bin=$(basename "$(dirname "${RWM_BIN:-?/?}")") cwd=$PWD" >> "$STUB_DRVLOG7"      # plan 67
-[ -n "${STUB_DRVLOGSK:-}" ] && echo "$3 $4 timer=${RWM_HOFF_TIMER_WANTED-unset} gate=${RWM_HOFF_GATE-unset} cc=${RWM_QUIC_CC-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOGSK"      # the stack guard: the arm env that reached the row
+[ -n "${STUB_DRVLOGSK:-}" ] && echo "$3 $4 timer=${RWM_HOFF_TIMER_WANTED-unset} gate=${RWM_HOFF_GATE-unset} cc=${RWM_QUIC_CC-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")") binpath=${RWM_BIN:-?} binsha=$(sha256sum "${RWM_BIN:-/nonexistent}" 2>/dev/null | cut -d" " -f1)" >> "$STUB_DRVLOGSK"      # the stack guard: the arm env that reached the row
 [ -n "${STUB_DRVLOGOB:-}" ] && echo "$3 leaked=$(env | grep -cE '^RWM_(HOFF_TIMER_|TEST_DGRAM_|TEST_LDROP_)')" >> "$STUB_DRVLOGOB"      # the off-Bulk guard: default-off arms / test knobs that reached the row (scrub_env.txt)
 python3 ./stubrun_gen.py "$@" || { echo "stub driver failed"; exit 1; }
 # The REAL perf script's F2 lines (the `--- F2 undeliv=.. unframable=..` witness), extracted from perf_rwm_c.real.sh and run on the stub's logs under the shell options the real script runs with: lib.sh turns on `set -e`
@@ -4842,7 +4842,7 @@ def fake_run_stack(root, name, stages, defect="", seats=("BASE", "BASE2", "CAND"
     return d
 
 
-STACK_STAGES = {"stack-1": ["g", "c"], "stack-2": ["a", "r", "p", "m"], "stack-3": ["l", "db", "dr"]}
+STACK_STAGES = {p_: [s_.lower() for s_ in ss_] for p_, ss_ in pstack.SESSION.items()}      # the registered sessions (plan_stack.SESSION)
 
 
 def ledger_rows(p):
@@ -4856,7 +4856,7 @@ def case_stack(plan, path):
     try:
         sb = make_stack(root, plan, path)
         stages_all = STACK_STAGES[plan]
-        seats_run = ("BASE", "BASE2", "CAND") if plan == "stack-1" else ("BASE", "CAND")
+        seats_run = ("BASE", "BASE2", "CAND") if any("BASE2" in pstack.stage_seats(s_.upper()) for s_ in stages_all) else ("BASE", "CAND")      # BASE2 runs where a stage of the session has a B2 arm
         rehearse = path.startswith("rehearse") or path == "pin-missing"      # the commit pins are the rehearsal's: a launch installs prebuilt binaries by sha
         groups = "4" if plan == "stack-1" else "10"
         extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMITSK["BASE"], "LD_PIN_CAND": COMMITSK["CAND"], "LD_TEST_SEAMS": "1", "LD_PIN_PREFIX_CHECK": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log",
@@ -4911,7 +4911,7 @@ def case_stack(plan, path):
         check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
         bs_ = open(os.path.join(run_dir, "BINSHA.txt")).read()
         if rehearse:
-            want_st = ["g", "c", "a", "r", "p", "m", "l", "db", "dr"]
+            want_st = ["g", "c", "a", "r", "p", "l", "m", "db", "dr"]
             check(f"{tag}: the rehearsal BUILDS BASE and CAND (2 builds, no engine suite), installs BASE2 as a second copy of BASE's binary, records the shas, saves the binaries and writes AMENDMENT-STACK.txt",
                   len(builds) == 2 and tests == [] and all(sha_stack(s_) in bs_ for s_ in ("BASE", "BASE2", "CAND")) and sha_stack("BASE2") == sha_stack("BASE") and os.path.exists(os.path.join(run_dir, "AMENDMENT-STACK.txt"))
                   and all(os.path.exists(os.path.join(run_dir, "binsstack", s_ + "-raptorpath")) for s_ in ("BASE", "BASE2", "CAND")), (builds, tail(e, 8)))
@@ -4929,8 +4929,8 @@ def case_stack(plan, path):
         check(f"{tag}: the session's score.txt ends in a STACK-LABEL line, prints CALIBRATION-OWED and the A3-A7 NOT-BUILT line", re.search(r"^STACK-LABEL \S", sc, re.M) is not None and "CALIBRATION-OWED" in sc and "A3-A7 NOT-BUILT" in sc, sc[-500:])
         lg = {st: ledger_rows(os.path.join(run_dir, st, "ld.log")) for st in stages_all}
         ng = 12 if FULL else int(groups)      # the seam's group count (the sandbox's plan_stack reads LD_STACK_GROUPS; this process's reads none)
-        want_n = {st: ng * len(pstack.STAGE_CELLS[st.upper()]) * len(pstack.STAGE_ARMS[st.upper()]) for st in stages_all}
-        arms_ok = all({r["arm"] for r in lg[st]} == set(pstack.STAGE_ARMS[st.upper()]) for st in stages_all)
+        want_n = {st: ng * sum(len(pstack.cell_arms(st.upper(), c)) for c in pstack.STAGE_CELLS[st.upper()]) for st in stages_all}
+        arms_ok = all({r["arm"] for r in lg[st]} == set(pstack.STAGE_ARMS[st.upper()]) for st in stages_all) and all({r["arm"] for r in lg[st] if r["cell"] == c} == set(pstack.cell_arms(st.upper(), c)) for st in stages_all for c in pstack.STAGE_CELLS[st.upper()])
         check(f"{tag}: each stage's ledger carries its table's arms ({', '.join('%s %s' % (st, ' '.join(pstack.STAGE_ARMS[st.upper()])) for st in stages_all)}) and a row per slot", arms_ok and all(len({(r['cell'], r['arm'], str(r['seed']), str(r['rep'])) for r in lg[st]}) == want_n[st] for st in stages_all), {st: len(v) for st, v in lg.items()})
         calls_sk = [x.split() for x in rd69(os.path.join(sb["logs"], "drvsk.log")).splitlines()]
         timers = [x for x in calls_sk if "timer=1" in x]
@@ -4947,8 +4947,31 @@ def case_stack(plan, path):
             check(f"{tag}: stage C starts after stage G ran to its end (G's end line precedes C's battery) and C reads B and S at 5 GB", 0 <= ge < ce and {r["arm"] for r in lg["c"]} == {"B", "S"} and all(r.get("bytes") == 5000000000 for r in lg["c"]), (ge, ce))
             m = re.search(r"^G-V3 (\S+(?: \S+)?) p=([\d.]+) n_clauses=(\d+) unread=(\d+)", sc, re.M)
             check(f"{tag}: stage G is read by score_v3 over 18 clauses with nothing unread ({m.group(0) if m else 'no G-V3 line'})", m is not None and m.group(3) == "18" and m.group(4) == "0", sc[:600])
-            if path == "full":
-                check(f"{tag}: the G ledger has a B2 row beside every B row (BASE2: a second install of BASE) and its seats read bin-BASE2", {r["arm"] for r in lg["g"]} >= {"B", "B2"} and any("BASE2" in x[-1] for x in calls_sk if x), calls_sk[:2])
+        if path == "full" and "BASE2" in seats_run:
+            sb2 = {r["arm"] for r in lg[stages_all[0]]}
+            check(f"{tag}: the {stages_all[0].upper()} ledger has B2 rows (BASE2: a second install of BASE) beside B", sb2 >= {"B", "B2"}, (sb2, plan))
+        if path == "full":
+            # randomised binary slots: every row ran the group's fresh copy of its seat's binary, the path changes across groups, and every slot file holds its arm's seat sha
+            paths, bad = {}, []
+            for st in stages_all:
+                for r in lg[st]:
+                    g_ = 2 * (int(r["rep"]) - 1) + [str(s_) for s_ in pstack.SEEDS].index(str(r["seed"]))      # the table's group of a (seed, rep)
+                    if r.get("slot") != pstack.slot_map(st.upper(), g_)[r["arm"]] or not str(r.get("bin_path", "")).endswith("/slot-%s/raptorpath" % r["slot"]):
+                        bad.append((st, r["cell"], r["arm"], r.get("slot"), r.get("bin_path")))
+                    paths.setdefault((st, r["arm"]), set()).add(r.get("bin_path"))
+            check(f"{tag}: every ledger row carries its binary slot and path (<slot root>/slot-<j>/raptorpath)", not bad and all(lg[st] for st in stages_all), bad[:3])
+            check(f"{tag}: an arm's binary path changes across groups (randomised slots): some arm has more than one path in every pair stage with several groups",
+                  all(any(len(p) > 1 for (s_, a_), p in paths.items() if s_ == st) for st in stages_all), {k: len(v) for k, v in paths.items()})
+            slots_ok, seen_slot = True, []
+            for st in stages_all:
+                sroot = os.path.join(sb["devshm"], "ld", "slots-%s" % st)
+                for r in lg[st]:
+                    f = os.path.join(sroot, "slot-%s" % r["slot"], "raptorpath")
+                    if os.path.exists(f):
+                        seen_slot.append(1)
+                        if hashlib.sha256(open(f, "rb").read()).hexdigest() != sha_stack(r["seat"], path):
+                            slots_ok = False
+            check(f"{tag}: the slot files exist under the session's tmpfs tree and every slot holds a copy of a seat's binary with that seat's sha (the battery aborts on a mismatch)", slots_ok and seen_slot, (slots_ok, len(seen_slot)))
         if path == "bad-echo":
             check(f"{tag}: red: an S / F1 row that echoes quinn's BBR is VOID-WITNESS and replaced once (REPLACE69 on record)", any(r["arm"] in ("S", "F1") and r["status"] == "VOID-WITNESS" for r in lg["g"]) and "REPLACE69" in rd69(os.path.join(run_dir, "g", "ld.log")), [(r["arm"], r["status"]) for r in lg["g"]][:8])
         if path == "bad-inert":
@@ -4964,8 +4987,8 @@ def case_stack(plan, path):
             n_off = sum(1 for x in calls_sk if "diag=unset" in x)
             check(f"{tag}: the driver saw no RWM_DIAG on a stage D row ({n_off} calls) and RWM_DIAG=1 on every other", n_off == len(off) and all("diag=1" in x for x in calls_sk if "diag=unset" not in x), (n_off, len(off), calls_sk[:2]))
         if plan == "stack-2" and path == "full":
-            order = [e.find("LD-ALL stage %s battery" % s) for s in ("a", "r", "p", "m")]
-            check(f"{tag}: stages A R P M run in that order (P before M)", all(x >= 0 for x in order) and order == sorted(order), order)
+            order = [e.find("LD-ALL stage %s battery" % s) for s in stages_all]
+            check(f"{tag}: stages {' '.join(s_.upper() for s_ in stages_all)} run in the registered order", all(x >= 0 for x in order) and order == sorted(order), order)
         EXECUTED.add((plan, path))
     finally:
         if not os.environ.get("STUBRUN_KEEP"):

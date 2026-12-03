@@ -155,6 +155,8 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     sp.ARM_SPEC[arm] = ("window", "Rlc", hint, "ACTIVE")
     row = pp.make_row(cell, arm, seed, rep, rc, wall, drv, cli, srv, int(cot or 0), sha, "def")
     row["plan69"], row["plan"], row["stage"], row["seat"] = True, plan_id, st, seat
+    row["slot"] = int(os.environ["LD_ROW_SLOT"]) if os.environ.get("LD_ROW_SLOT", "").isdigit() else None      # the binary slot the row ran from (the battery's per-group fresh copy of the seat's binary) and its path
+    row["bin_path"] = os.environ.get("LD_ROW_BIN") or None
     spec = ps.armspec(plan_id, cell, arm)
     row["bytes"] = int(os.environ["LD_ROW_BYTES"]) if os.environ.get("LD_ROW_BYTES") else (spec[0] if spec else None)
     if (row.get("pipe_cli") == ["window", "Rlc", "realtime"] and row.get("pipe_srv") == ["window", "Rlc", "realtime"] and any(s67.REALTIME_ECHO in ln for ln in cli)
@@ -279,6 +281,8 @@ def smoke(plan_id, path, out=print):
     crit("every smoke row is LIVE with every witness read (controller echo, [GATES] tokens, the gate and hand_bind on S / F1, repair off Bulk, rho, pacer, RWM_DELTA)", [f"{r['cell']} {r['arm']}: {r['status']} {r['problems']}" for r in rs if r["status"] != "LIVE"])
     crit("no STOP reading on any smoke row (fs_over > 0, a gate fault)", [f"{r['cell']} {r['arm']}: {r['stop69']}" for r in rs if r.get("stop69")])
     crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
+    crit("every row ran from its group's binary slot (<slot root>/slot-<j>/raptorpath, j = plan_stack.py slot <stage> 0 <arm>)",
+         [f"{r['cell']} {r['arm']}: slot {r.get('slot')} path {r.get('bin_path')}" for r in rs if r.get("slot") != ps.slot_map(stage, 0)[r["arm"]] or not (r.get("bin_path") or "").endswith(f"/slot-{r.get('slot')}/raptorpath")])
     if stage == "G":
         crit("every v3 clause field (scored and reported) is non-null on every G smoke row (18 scored over the four cells)", [f"{r['cell']} {r['arm']}: null {null_fields(r)}" for r in rs if not r.get("dnf") and null_fields(r)])
         crit("R2b is read (b48) on every smoke row at G c2 / c8", [f"{r['cell']} {r['arm']}: b48 {r.get('b48_error') or 'unread'}" for r in rs if (r["cell"] in (ps.C2, ps.C8)) and (r.get("b48") or {}).get("r2b") is None])

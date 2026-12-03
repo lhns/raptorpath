@@ -951,8 +951,16 @@ def bad69():
 
 
 def seat69():
-    m = re.search(r"bin-(\w+)/raptorpath", os.environ.get("RWM_BIN", "").replace("\\", "/"))
-    return m.group(1) if m else None
+    p = os.environ.get("RWM_BIN", "")
+    m = re.search(r"bin-(\w+)/raptorpath", p.replace("\\", "/"))
+    if m:
+        return m.group(1)
+    try:      # a binary run from a slot (slot-<j>/raptorpath) names its seat in its own text: the stack stubs' `stub engine binary, stack seat <SEAT>` line
+        with open(p, errors="replace") as fh:
+            m = re.search(r"stack seat (\w+)", fh.read(400))
+        return m.group(1) if m else None
+    except OSError:
+        return None
 
 
 def add69(rl, seat, fam, paced=False):

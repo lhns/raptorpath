@@ -131,7 +131,7 @@ def stage_g(rows, n_perm, out=print):
     res = pb.score_v3(rows, "B", "S", pb.GUARD_DESIGN, out=buf.append, n_perm=n_perm)
     for ln in buf:
         out("G " + ln)
-    out(f"G-V3 {res['label']} p={res['p']:.4f} n_clauses={res['n_clauses']} unread={len(res['unread'])}")
+    out(f"G-V3 {res['label']} p={_g(res['p'])} n_clauses={res['n_clauses']} unread={len(res['unread'])}")
     return res
 
 
@@ -144,10 +144,10 @@ def reported_g(rows, n_perm, out=print):
             out(f"REPORTED {label}: no {test} rows")
             continue
         r2 = pb.statistic_rank(rows, "B", test, n_perm=n_perm, cells=pb.CELLS_GUARD, design=pb.GUARD_DESIGN, clause_set="v2")
-        out(f"REPORTED {label} v2 rank-minp p={r2['p']:.4f} argmin {r2['argmin']}")
+        out(f"REPORTED {label} v2 rank-minp p={r2['p']:.4f} (Monte Carlo, as registered) argmin {r2['argmin']}")
         if test == "B2":
             r3 = pb.score_v3(rows, "B", "B2", pb.GUARD_DESIGN, out=lambda *_: None, n_perm=n_perm)
-            out(f"REPORTED {label} v3 {r3['label']} p={r3['p']:.4f}")
+            out(f"REPORTED {label} v3 (exact null) {r3['label']} p={_g(r3['p'])} argmin {r3['argmin']}")
     if "F1" in arms:
         for cell, _ in pb.CELLS_GUARD:
             for _, k, _ in pb.clause_defs(cell, "v3") + pb.reported_defs(cell, "v3"):
@@ -162,6 +162,11 @@ def reported_g(rows, n_perm, out=print):
         out("REPORTED F1-vs-S: no F1 rows")
 
 
+def _g(x):
+    """A p-value for the text: the exact null resolves p far below 1e-4, so four significant digits, not four decimals."""
+    return f"{x:.4g}"
+
+
 def _med(v):
     v = sorted(x for x in v if x is not None)
     return None if not v else (v[len(v) // 2] if len(v) % 2 else 0.5 * (v[len(v) // 2 - 1] + v[len(v) // 2]))
@@ -173,7 +178,8 @@ def _fmt(x):
 
 # ── the core ──
 def core_reg(cand, variant="law", trade=True):
-    return {"variant": variant, "base_arm": "B", "cand_arm": cand, "law": None, "trade": list(CORE_TRADE) if trade else [], "readouts": {}, "fixes_input": None, "members": [], "bounds": [], "pins": {}}
+    """The off-Bulk family's registration for the stack guard: the exact null on every pool (`null: exact`), no gauge."""
+    return {"variant": variant, "base_arm": "B", "cand_arm": cand, "law": None, "trade": list(CORE_TRADE) if trade else [], "readouts": {}, "fixes_input": None, "members": [], "bounds": [], "pins": {}, "null": "exact"}
 
 
 def core(stages, held_cells, n_perm, owed, out=print):
@@ -189,9 +195,14 @@ def core(stages, held_cells, n_perm, owed, out=print):
     for (s, c), v in sorted(res.stage_cells.items()):
         out(f"CORE {s}/{c} role={v['role']} truth={v['truth']['verdict']} live={v['live_c']}+{v['live_b']}")
     fm = res.family
-    out(f"CORE-FAMILY p={fm['p']:.4f} clauses={fm['n_clauses']} argmin={fm.get('argmin_label')} trade={fm['trade']} confirm={fm['confirm']}")
+    out(f"CORE-FAMILY p={_g(fm['p'])} null={fm.get('method')} labellings={fm['n_perm']} clauses={fm['n_clauses']} argmin={fm.get('argmin_label')} trade={fm['trade']} confirm={fm['confirm']}")
     for c in res.clauses:
-        out(f"CORE-CLAUSE {c['stage']}/{c['cell']} {c['clause']} S/B={_fmt(c['ratio'])} p={c['p']:.4f}")
+        out(f"CORE-CLAUSE {c['stage']}/{c['cell']} {c['clause']} S/B={_fmt(c['ratio'])} p={_g(c['p'])}")
+    tres = pb.GUARD_SETS["v3"]["trade_res"]
+    for t in CORE_TRADE:
+        cl = next((c for c in res.clauses if (c["stage"], c["cell"], c["clause"]) == t[:3]), None)
+        if cl is not None:
+            out(f"CORE-TRADE-RESOLUTION {t[0]}/{t[1]} {t[2]} S/B={_fmt(cl['ratio'])} band {t[3]} res {tres[t[2]]}: {pb.trade_reading(cl['ratio'], t[2], t[3], tres)} (RESOLVED iff |ratio - band| > res; EDGE: within the measurement's resolution, the label is unchanged)")
     for rd in res.readouts:
         out(f"CORE-READOUT {rd['name']} {rd['stage']}/{rd['cell']} moved={rd['moved']} p2={rd['p2']:.4f} (reported, not predicted)")
     for line in res.abs_lines:
@@ -201,8 +212,23 @@ def core(stages, held_cells, n_perm, owed, out=print):
     if any(r["arm"] == "Z" for s in CORE_STAGES for r in st.get(s, [])):
         zr = fam.score_guard(core_reg("Z", "identity", trade=False), {s: [r for r in st[s]] for s in CORE_STAGES if s in st}, owed=owed, n_perm=n_perm, flags={"held_cells": sorted(held_cells)})
         ident = zr.verdict
-        out(f"REPORTED Z-vs-B identity variant (A R P M): {ident} family p={zr.family['p']:.4f} argmin {zr.family.get('argmin_label')}")
-    return {"verdict": verdict, "res": res, "identity": ident, "dropped": dropped}
+        out(f"REPORTED Z-vs-B identity variant (A R P M): {ident} family p={_g(zr.family['p'])} argmin {zr.family.get('argmin_label')}")
+    b2 = b2_vs_b(st, owed, n_perm, out)
+    return {"verdict": verdict, "res": res, "identity": ident, "dropped": dropped, "b2": b2}
+
+
+def b2_vs_b(st, owed, n_perm, out=print):
+    """Stage A's second BASE seat against the first at A c8 (the off-Bulk A/A: one binary, two installs): the off-Bulk family's clauses of the pool, identity variant, exact null. Reported beside the core; it decides nothing."""
+    rows = [r for r in st.get("A", []) if r["cell"] == "c8-100" and r["arm"] in ("B", "B2")]
+    if not any(r["arm"] == "B2" for r in rows):
+        out("REPORTED B2-vs-B A/c8-100: no B2 rows")
+        return None
+    zr = fam.score_guard(core_reg("B2", "identity", trade=False), {"A": rows}, owed=owed, n_perm=n_perm)
+    out(f"REPORTED B2-vs-B A/c8-100 (the second BASE seat against the first, same binary; off-Bulk family clauses, identity variant, exact null; decides nothing): {zr.verdict} family p={_g(zr.family['p'])} "
+        f"argmin {zr.family.get('argmin_label')} labellings={zr.family['n_perm']}")
+    for c in zr.clauses:
+        out(f"REPORTED B2-vs-B A/c8-100 {c['clause']} B2/B={_fmt(c['ratio'])} p={_g(c['p'])} ({c['sided']}-sided)")
+    return {"verdict": zr.verdict, "p": zr.family["p"], "argmin": zr.family.get("argmin_label")}
 
 
 # ── the session ──

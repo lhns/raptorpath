@@ -58,6 +58,8 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     sp.ARM_SPEC[arm] = ("window", "Rlc", hint, "ACTIVE")
     row = pp.make_row(cell, arm, seed, rep, rc, wall, drv, cli, srv, int(cot or 0), sha, "def")
     row["plan69"], row["plan"], row["stage"], row["seat"] = True, plan_id, stage, seat
+    if os.environ.get("LD_ROW_SLOT", "").isdigit():      # `order: randomised`: the binary slot the row ran from (absent keys otherwise: the cyclic form's rows are unchanged)
+        row["slot"], row["bin_path"] = int(os.environ["LD_ROW_SLOT"]), os.environ.get("LD_ROW_BIN") or None
     spec = po.armspec_of(reg, plan_id, cell, arm)
     row["bytes"] = int(os.environ["LD_ROW_BYTES"]) if os.environ.get("LD_ROW_BYTES") else (spec[0] if spec else None)
     if (row.get("pipe_cli") == ["window", "Rlc", "realtime"] and row.get("pipe_srv") == ["window", "Rlc", "realtime"] and any(s67.REALTIME_ECHO in ln for ln in cli)

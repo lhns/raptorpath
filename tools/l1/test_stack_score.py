@@ -195,7 +195,7 @@ dn["dnf"] = True
 lines = []
 a = ss.score_session({"G": g}, n_perm=NP, owed={}, out=lines.append)
 gl2 = dict(a["parts"])["G v3"]
-check("the same ledger with one S DNF: score_v3 still reads TRADE (CPU in band), the label is ABS-FAIL through A1, and the text carries the line", gl2 in ("TRADE", "PASS") and a["label"] == "ABS-FAIL"
+check("the same ledger with one S DNF: the label is ABS-FAIL through A1 whatever G's own part reads (a DNF is the worst rank on every clause: the exact null may read FAIL where the Monte Carlo read TRADE), and the text carries the line", gl2 in ("TRADE", "PASS", "FAIL") and a["label"] == "ABS-FAIL"
       and any("STACK-LABEL ABS-FAIL" in x for x in lines) and "A1 G/c2-100" in a["absolute"]["fail"], (gl2, a["label"], a["absolute"]["fail"]))
 
 # ── the core family with held cells ──
@@ -208,6 +208,8 @@ def core_ledger(f=None):
     for s, cells in CC.items():
         arms = ("B", "Z", "S", "F1") if s == "P" else ("B", "Z", "S")
         st[s] = ledger(s, cells, arms, f={(c, a): v for (s_, c, a), v in f.items() if s_ == s})
+        if s == "A":      # stage A's second BASE seat runs at c8 only
+            st[s] += ledger(s, ("c8-100",), ("B2",), f={(c, a): v for (s_, c, a), v in f.items() if s_ == s})
     return st
 
 
@@ -254,6 +256,35 @@ lines = []
 a = ss.score_session({"G": sl}, n_perm=NP, owed={}, out=lines.append)
 check("a silent F1 alone changes no part: the label stays what G and the rest read", ("gate member", "GUARD-BLIND") not in a["parts"] and any(l.startswith("GUARD-BLIND F1") for l in lines), a["parts"])
 check("G rows with B2, Z, F1 report B2-vs-B and Z-vs-B at v2 and F1-vs-S medians (reported, deciding nothing)", any("REPORTED B2-vs-B" in l and "v2 rank-minp" in l for l in lines) and any("REPORTED F1-vs-S" in l for l in lines), [l for l in lines if "REPORTED" in l][:4])
+
+# ── the exact null, the CPU resolution and B2 against B at A c8 ──
+stages = core_ledger({("A", "c2-100", "S"): {"cpu_cli": 1.10, "cpu_srv": 1.10}, ("R", "c2-100", "S"): {"cpu_cli": 1.03, "cpu_srv": 1.03}})
+lines = []
+a = ss.score_session(stages, n_perm=NP, owed={}, out=lines.append)
+fm = a["core"]["res"].family
+check("the stack scorer scores the core family on the exact null (method exact, the labellings counted, n_perm ignored)", fm["method"] == "exact" and fm["n_perm"] >= 924 * 924 and any(l.startswith("CORE-FAMILY") and "null=exact" in l for l in lines), (fm["method"], fm["n_perm"]))
+tl = [l for l in lines if l.startswith("CORE-TRADE-RESOLUTION")]
+tag = lambda stage, clause: next((l for l in tl if l.startswith(f"CORE-TRADE-RESOLUTION {stage}/c2-100 {clause} ")), "")      # noqa: E731
+check("every core trade clause prints its CPU resolution: A c2 at S/B ~1.10 is EDGE (0.02 from the band), R c2 at ~1.03 RESOLVED; the label is not changed by it",
+      len(tl) == 8 and ": EDGE " in tag("A", "cpu_cli/GB") and ": EDGE " in tag("A", "cpu_srv/GB") and ": RESOLVED " in tag("R", "cpu_cli/GB") and ": RESOLVED " in tag("R", "cpu_srv/GB") and a["core"]["verdict"] == "TRADE", (tl, a["core"]["verdict"]))
+check("B2 against B at A c8 is reported beside the core (exact null, identity variant, per clause) and decides nothing: an A/A reads IDENTICAL, the core verdict unchanged",
+      a["core"]["b2"] is not None and a["core"]["b2"]["verdict"] == "IDENTICAL" and any(l.startswith("REPORTED B2-vs-B A/c8-100 (") and "exact null" in l and "decides nothing" in l for l in lines)
+      and any(l.startswith("REPORTED B2-vs-B A/c8-100 goodput ") for l in lines), [l for l in lines if "B2-vs-B" in l][:3])
+stages_b2 = core_ledger()
+for r in stages_b2["A"]:
+    if r["arm"] == "B2":
+        r["cpu_cli"] *= 1.3
+        r["cpu_srv"] *= 1.3
+lines = []
+a2 = ss.score_session(stages_b2, n_perm=NP, owed={}, out=lines.append)
+check("a B2 that differs from B (client and server CPU +30 % at A c8) is reported as such (not IDENTICAL) and the label is the core's, as without B2", a2["core"]["b2"]["verdict"] != "IDENTICAL" and a2["core"]["verdict"] == "PASS"
+      and a2["label"] == ss.score_session(core_ledger(), n_perm=NP, owed={}, out=quiet)["label"], (a2["core"]["b2"], a2["core"]["verdict"], a2["label"]))
+lines = []
+ss.score_session({s: v for s, v in core_ledger().items() if s != "A"}, n_perm=NP, owed={}, out=lines.append)
+check("without stage A rows there is nothing to report (no crash)", not any("B2-vs-B A/c8-100 (" in l for l in lines))
+gl = []
+ss.stage_g(ledger("G", GC, ("B", "S")), NP, gl.append)
+check("stage G is read on the exact null by default (the v3 header names it); the registered v2 continuity line stays Monte Carlo", any("the EXACT null over all" in l for l in gl) and any("V2-CONTINUITY" in l for l in gl), gl[:2])
 
 print("FAILS", fails)
 sys.exit(1 if fails else 0)

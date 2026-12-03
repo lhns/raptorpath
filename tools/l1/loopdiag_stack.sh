@@ -163,6 +163,7 @@ stagesk() { # name (g c a r p m l db dr)
   local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_SEATS69="$seats" LD_SK=1 LD_BIN="${SKBIN[CAND]}" LD_SHA="${SKSHA[CAND]}" LD_PLAN="$bplan")
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}" LD_TEST_SEAMS=1 LD_STACK_GROUPS="${LD_STACK_GROUPS:-}")
   for s in $seats; do SENV+=("LD_BIN_$s=${SKBIN[$s]}" "LD_SHA_$s=${SKSHA[$s]}"); done
+  SENV+=(LD_SLOT_ROOT="$SHM/slots-$name")      # the randomised binary slots: the battery installs a fresh copy of each arm's seat binary per group under this root (plan_stack.py slots)
   smk=(smoke "$bplan"); scr=(score "$bplan")
   if [ "$REHEARSE" = 1 ]; then
     era "LD-ALL stage $name smoke; $(prec_samples | cut -d" " -f2-) io=$(grep '^full' "$PROCFS"/pressure/io)"

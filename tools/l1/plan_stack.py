@@ -6,9 +6,10 @@ budget; the row parser and witnesses are s_stack.py, the scorer stack_score.py, 
 Sessions (LD_PLAN):  stack-1  stages G then C     stack-2  stages A R P M (P before M)     stack-3  stages L DB DR     LD_REHEARSE=1 with any token smokes every stage of all three sessions.
 Battery plans:      stG stC stA stR stP stM stL stDB stDR (one per stage; the battery's P69 row path reads this file through P69PY / P69SC / P69STR).
 Seats:              BASE = main's release binary; BASE2 = a second install of the SAME artefact (stage G's B' arm); CAND = gate-cpu-up. Pins are registered sha256 values (PIN_SHA) and commit prefixes (PIN_PREFIX).
-Arms:               B (BASE, no env)  B2 (BASE2)  Z (CAND, no env)  S (CAND, RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1)  F1 (S + RWM_HOFF_TIMER_WANTED=1)  Boff / Soff / F1off (stage D: B / S / F1 + the LD_DIAGS=off token).
+Arms:               B (BASE, no env)  B2 (BASE2; stage G)  Z (CAND, no env)  S (CAND, RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1)  F1 (S + RWM_HOFF_TIMER_WANTED=1)  Boff / Soff / F1off (stage D: B / S / F1 + the LD_DIAGS=off token).
 
-    plan_stack.py plan <stX> [smoke]            `cell store arm seed rep` per line         plan_stack.py count <stX> [smoke]
+    plan_stack.py plan <stX> [smoke]            `cell store arm seed rep group` per line (the smoke is group 0)     plan_stack.py count <stX> [smoke]
+    plan_stack.py slot <stX> <group> <arm> | slots <stX> <group>     the binary slot of an arm in a group / an `<arm> <j>` line per arm (the battery installs a fresh copy of each arm's seat binary at <slot root>/slot-<j>/raptorpath)
     plan_stack.py armspec <stX> <cell> <arm>    `BYTES TIMEOUT_S HINT ENV...`, rc 1 on an unknown slot
     plan_stack.py seat <stX> <arm>              the seat whose binary the arm runs         plan_stack.py strings <seat>   `need <s>` / `forbid <s>` lines (ABORT-SEAT)
     plan_stack.py pin <seat> | pin-prefix <seat> | pin-ok <seat> <commit> | pin-sha <seat>     the commit pin env name / the registered prefixes / a prefix check (rc 0 ok) / the registered sha
@@ -68,9 +69,9 @@ STAGES = ("G", "C", "A", "R", "P", "M", "L", "DB", "DR")
 SESSION = {"stack-1": ("G", "C"), "stack-2": ("A", "R", "P", "M"), "stack-3": ("L", "DB", "DR")}      # P before M (the stage that carries F1's rows is not the one cut)
 STAGE_ARMS = {"G": ("B", "B2", "Z", "S", "F1"), "C": ("B", "S"), "A": ("B", "Z", "S"), "R": ("B", "Z", "S"), "P": ("B", "Z", "S", "F1"), "M": ("B", "Z", "S"), "L": ("B", "S"),
               "DB": DIAG_OFF_ARMS, "DR": DIAG_OFF_ARMS}
+CELL_ARMS = {}      # (stage, cell) -> the arms that cell runs when they are fewer than the stage's (none registered at present)
 STAGE_CELLS = {"G": (C1S, C1D, C2, C8), "C": (C1S, C1D), "A": (C2, C8), "R": (C2,), "P": (C2,), "M": (C2,), "L": (C2,), "DB": (C2,), "DR": (C2,)}
 STAGE_HINT = {"G": "bulk", "C": "bulk", "A": "auto", "R": "realtime", "P": "auto", "M": "auto", "L": "realtime", "DB": "bulk", "DR": "realtime"}
-PAIR_STAGES = ("C", "L")                      # B, S on even groups and S, B on odd (plan69.pair_table's rule)
 CORE = ("A", "R", "P", "M")                   # the off-Bulk stages (witnesses: repair sent and used; rho echoes)
 OFF_BULK = ("A", "R", "P", "M", "L", "DR")
 PACED = ("P", "L")
@@ -107,43 +108,41 @@ def seat_of(plan_id, arm):
 
 
 # ── tables ──
-def williams(n):
-    """The sequences of a Williams design for n arms (indices into the stage's arm tuple): base 0, 1, n-1, 2, n-2, ...; sequence i is (base + i) mod n. Even n: those n sequences (every position and every ordered
-    pair of neighbours equally often over the square). Odd n: those n and the same n reversed (2n sequences)."""
-    base, lo, hi = [0], 1, n - 1
-    while len(base) < n:
-        base.append(lo)
-        lo += 1
-        if len(base) < n:
-            base.append(hi)
-            hi -= 1
-    seqs = [[(b + i) % n for b in base] for i in range(n)]
-    return seqs if n % 2 == 0 else seqs + [list(reversed(s)) for s in seqs]
+ORDER_SEED = 7071      # registered: the seed of every arm order and binary slot below
 
 
-def table(stage):
-    """[(cell, "def", arm, seed, rep)] in run order. Group g = (seed SEEDS[g % 2], rep g // 2 + 1); a group runs every arm of the stage once per cell. Within a (group, cell) block the arm order is a Williams sequence
-    (block (g, ci) takes sequence (g + ci) mod the number of sequences): plan69.table's cyclic rotation puts every arm at every position but always behind the same arm, which confounds the previous row's carry-over with the arm.
-    Even n and n = 3 over the registered 12 groups: exact position and first-order carry-over balance within blocks (test_plan_stack prints the counts). G's n = 5 (10 sequences) is near-balanced (counts differ by at most 1).
-    The pair stages (C, L) run B, S on even groups and S, B on odd (plan69.pair_table's rule, already the n = 2 Williams design). Blocks follow each other: the carry-over across a block boundary is NOT balanced by this design."""
+def cell_arms(stage, cell):
+    """The arms the stage runs at the cell: the stage's arm tuple, less the arms CELL_ARMS names for the cell (stage A's c2 runs no B2)."""
+    return CELL_ARMS.get((stage, cell), STAGE_ARMS[stage])
+
+
+def table_groups(stage):
+    """[(cell, "def", arm, seed, rep, group)] in run order. Group g = (seed SEEDS[g % 2], rep g // 2 + 1); a group runs every arm of the cell once per cell. The arm order of block (stage, g, cell) is a seeded
+    shuffle (plan_offbulk.random_order, key "stack-order:<ORDER_SEED>:<stage>:<g>:<cell>") of the cell's arm tuple, the pair stages C and L included: no design balances the carry-over of a previous row, so
+    none is claimed, and test_plan_stack prints the realised position and carry-over counts."""
     out = []
     for g in range(N_GROUPS):
         seed, rep = SEEDS[g % 2], g // 2 + 1
-        for ci, cell in enumerate(STAGE_CELLS[stage]):
-            arms_ = STAGE_ARMS[stage]
-            if stage in PAIR_STAGES:
-                arms = ("B", "S") if g % 2 == 0 else ("S", "B")
-            else:
-                seqs = williams(len(arms_))
-                arms = [arms_[i] for i in seqs[(g + ci) % len(seqs)]]
-            for arm in arms:
-                out.append((cell, "def", arm, seed, rep))
+        for cell in STAGE_CELLS[stage]:
+            for arm in po.random_order("stack-order", ORDER_SEED, stage, g, cell, cell_arms(stage, cell)):
+                out.append((cell, "def", arm, seed, rep, g))
     return out
+
+
+def table(stage):
+    """[(cell, "def", arm, seed, rep)] in run order: table_groups without its group column (the ledger's slot key)."""
+    return [r[:5] for r in table_groups(stage)]
+
+
+def slot_map(stage, g):
+    """{arm: slot j} of (stage, group g): the arm's index in random.Random("stack-slot:<ORDER_SEED>:<stage>:<g>").shuffle(range(len(STAGE_ARMS[stage]))), a bijection. Every arm of the group runs a FRESH copy of its
+    seat's binary at <slot root>/slot-<j>/raptorpath, which the battery installs (and sha-checks) before the group's first row."""
+    return po.slot_permutation("stack-slot", ORDER_SEED, stage, g, STAGE_ARMS[stage])
 
 
 def smoke_table(stage):
     """One row per arm on every cell of the stage, seed 42 rep 1 (plan 69's smoke, per stage cell: G's c2 and c8 read hand_bind, b48 and the in-order delay, c1 rows the Bulk fields)."""
-    return [(cell, "def", arm, "42", 1) for cell in STAGE_CELLS[stage] for arm in STAGE_ARMS[stage]]
+    return [(cell, "def", arm, "42", 1) for cell in STAGE_CELLS[stage] for arm in cell_arms(stage, cell)]
 
 
 def plan(plan_id, smoke=False):
@@ -182,7 +181,7 @@ def cell_spec(stage, cell):
 
 def valid_slot(plan_id, cell, arm):
     st = PLAN_STAGE.get(plan_id)
-    return st is not None and cell in STAGE_CELLS[st] and arm in STAGE_ARMS[st]
+    return st is not None and cell in STAGE_CELLS[st] and arm in cell_arms(st, cell)
 
 
 def armspec(plan_id, cell, arm):
@@ -216,7 +215,7 @@ ROW_BOUND_S = 215                            # the battery's own per-row bound (
 
 
 def n_rows(stage, groups=REGISTERED_GROUPS):
-    return groups * len(STAGE_CELLS[stage]) * len(STAGE_ARMS[stage])
+    return groups * sum(len(cell_arms(stage, c)) for c in STAGE_CELLS[stage])
 
 
 def stage_seconds(stage):
@@ -324,12 +323,23 @@ def main(argv):
         return 2
     cmd, a = argv[0], argv[1:]
     if cmd in ("plan", "count"):
-        rows = plan(a[0], len(a) > 1 and a[1] == "smoke")
+        smoke = len(a) > 1 and a[1] == "smoke"
+        rows = plan(a[0], smoke)
         if cmd == "count":
             print(len(rows))
         else:
-            for c, s, ar, sd, rp in rows:
-                print(f"{c} {s} {ar} {sd} {rp}")
+            for row in (rows if smoke else table_groups(PLAN_STAGE[a[0]])):
+                print(" ".join(str(x) for x in (row + (0,) if smoke else row)))      # the sixth column is the group (the smoke rows are group 0): the battery installs the group's slots before its first row
+        return 0
+    if cmd in ("slot", "slots"):      # slot <stX> <group> <arm> -> j;  slots <stX> <group> -> an `<arm> <j>` line per arm of the stage
+        sm = slot_map(PLAN_STAGE[a[0]], int(a[1]))
+        if cmd == "slot":
+            if a[2] not in sm:
+                return 1
+            print(sm[a[2]])
+        else:
+            for arm in STAGE_ARMS[PLAN_STAGE[a[0]]]:
+                print(arm, sm[arm])
         return 0
     if cmd == "armspec":
         spec = armspec(a[0], a[1], a[2])

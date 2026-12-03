@@ -13,6 +13,7 @@ instead of per-plan constants. It reuses plan69's table machinery (the rotated i
 Arms: B = BASE (main at the merge base), C = CAND; with a default-off arm: B, Z (CAND, arm off) and G (CAND, arm on). 12 groups per cell (12 + 12), seeds 42 and 7; the confirmation run 43 and 8."""
 import json
 import os
+import random
 import re
 import sys
 
@@ -94,9 +95,25 @@ def _rot(a, k):
     return plan69._rot(a, k)
 
 
-def table(stage, reg, confirm=False):
-    """[(cell, "def", arm, seed, rep)] in run order, plan69.table's rule with the stage set made data: group g = (seed SEEDS[g % 2], rep g // 2 + 1); each group runs every arm once per cell, the order
-    rotated by (g + cell index). The confirmation run takes the same table on seeds 43 and 8 (the argmin pool alone: the caller names the stage)."""
+def random_order(prefix, seed, stage, g, cell, arms_):
+    """The arm order of block (stage, group g, cell): the arm tuple (copied) shuffled by random.Random(f"{prefix}:{seed}:{stage}:{g}:{cell}"). Shared with plan_stack (prefix "stack-order")."""
+    a = list(arms_)
+    random.Random(f"{prefix}:{seed}:{stage}:{g}:{cell}").shuffle(a)
+    return a
+
+
+def slot_permutation(prefix, seed, stage, g, arms_):
+    """{arm: slot j} of (stage, group g): j = the arm's index in random.Random(f"{prefix}:{seed}:{stage}:{g}")'s shuffle of range(len(arms_)) (a bijection). Each arm of the group runs a fresh copy of
+    its seat's binary at <slot root>/slot-<j>/raptorpath, so the arm is not tied to an install path. Shared with plan_stack (prefix "stack-slot")."""
+    perm = list(range(len(arms_)))
+    random.Random(f"{prefix}:{seed}:{stage}:{g}").shuffle(perm)
+    return {arm: perm.index(i) for i, arm in enumerate(arms_)}
+
+
+def table_groups(stage, reg, confirm=False):
+    """[(cell, "def", arm, seed, rep, group)] in run order, plan69.table's rule with the stage set made data: group g = (seed SEEDS[g % 2], rep g // 2 + 1); each group runs every arm once per cell. The arm order
+    of a block is the cyclic rotation by (g + cell index), or, when the registration says `order: randomised <seed>`, random_order("ob-order", ...). The confirmation run takes the same table on seeds 43 and 8
+    (the argmin pool alone: the caller names the stage)."""
     if stage not in STAGE_CELLS or stage == "C":
         raise NotImplementedError(f"stage {stage}: no table yet (C is CAND-only presets x nudges, T is the tunnel stage: VM wiring, a later step)")
     seeds = SEEDS_CONFIRM if confirm else SEEDS
@@ -105,9 +122,22 @@ def table(stage, reg, confirm=False):
     for g in range(N_GROUPS):
         seed, rep = seeds[g % 2], g // 2 + 1
         for ci, cell in enumerate(STAGE_CELLS[stage]):
-            for arm in _rot(a, g + ci):
-                out.append((cell, "def", arm, seed, rep))
+            order = _rot(a, g + ci) if reg.get("order_seed") is None else random_order("ob-order", reg["order_seed"], stage, g, cell, a)
+            for arm in order:
+                out.append((cell, "def", arm, seed, rep, g))
     return out
+
+
+def table(stage, reg, confirm=False):
+    """[(cell, "def", arm, seed, rep)] in run order: table_groups without its group column."""
+    return [r[:5] for r in table_groups(stage, reg, confirm)]
+
+
+def slot_map(reg, stage, g):
+    """{arm: slot} of (stage, group g) under `order: randomised <seed>` (key prefix "ob-slot")."""
+    if reg.get("order_seed") is None:
+        raise ValueError("no randomised order registered: the arms run from their seat's install path")
+    return slot_permutation("ob-slot", reg["order_seed"], stage, g, slot_arms(reg, stage))
 
 
 def cell_spec(stage):
@@ -651,7 +681,7 @@ def check_ledger(reg, plan, ledger):
 def cli_verbs(cmd, a):
     """The plan69.py-compatible verbs; the registration is LD_OB_REG. Returns an exit code, or None when `cmd` is not one of them."""
     verbs = ("plan", "count", "armspec", "seat", "strings", "pin", "pin-prefix", "stage-seats", "stages", "min-stage", "hard-offset", "seams", "replace", "check", "min-repl", "budget-token",
-             "stage-hint", "stage-plan", "stage-dir", "session-seats")
+             "stage-hint", "stage-plan", "stage-dir", "session-seats", "order", "slot", "slots")
     if cmd not in verbs:
         return None
     if cmd == "seams":
@@ -665,12 +695,31 @@ def cli_verbs(cmd, a):
         return 0
     reg = reg_from_env()
     if cmd in ("plan", "count"):
-        rows = stage_table(a[0], reg, len(a) > 1 and a[1] == "smoke")
+        smoke = len(a) > 1 and a[1] == "smoke"
+        rows = stage_table(a[0], reg, smoke)
         if cmd == "count":
             print(len(rows))
         else:
-            for c, s, ar, sd, rp in rows:
-                print(f"{c} {s} {ar} {sd} {rp}")
+            stg = STAGE_OF_PLAN.get(a[0], a[0])
+            grouped = reg.get("order_seed") is not None and stg != "C"      # the randomised order: a sixth column, the group (the battery installs the group's slots before its first row; the smoke is group 0)
+            if grouped and not smoke:
+                rows = table_groups(stg, reg)
+            for row in rows:
+                print(" ".join(str(x) for x in (row + (0,) if grouped and smoke else row)))
+        return 0
+    if cmd == "order":
+        if reg.get("order_seed") is not None:
+            print(reg["order_seed"])
+        return 0
+    if cmd in ("slot", "slots"):      # slot <plan> <group> <arm> -> j;  slots <plan> <group> -> an `<arm> <j>` line per arm
+        sm = slot_map(reg, STAGE_OF_PLAN[a[0]], int(a[1]))
+        if cmd == "slot":
+            if a[2] not in sm:
+                return 1
+            print(sm[a[2]])
+        else:
+            for arm in slot_arms(reg, STAGE_OF_PLAN[a[0]]):
+                print(arm, sm[arm])
         return 0
     if cmd == "armspec":
         spec = armspec_of(reg, a[0], a[1], a[2])

@@ -118,5 +118,52 @@ check("a default-off change takes two sessions: about 7 300 s and about 15 100 s
 check("rows per stage: A 48 (24 per arm pair), with three arms 72", po.rows_per_stage(reg, "A") == 48 and po.rows_per_stage(d, "A") == 72)
 out = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "count", os.path.join(HERE, "fixtures", "offbulk", "no.md"), "A"], capture_output=True, text=True)
 check("the CLI refuses a missing registration instead of running on defaults", out.returncode != 0)
+
+# ---- the randomised-order option (`order: randomised <seed>`): arm order of each (stage, group, cell) block and the binary slot of each (stage, group) from the seed ------------------------------
+import random as _random  # noqa: E402
+import tempfile  # noqa: E402
+BLOCK_RND = BLOCK.replace("- Budget:", "- order: randomised 4242\n- Budget:")
+rnd = po.parse_registration(BLOCK_RND)
+check("the option parses; a registration without it keeps order_seed None", rnd["order_seed"] == 4242 and reg["order_seed"] is None)
+check("option absent: the cyclic rotation and five-column rows, byte for byte (the frozen hashes are test_plan_stack's)", [r[2] for r in po.table("R", reg)[:8]] == ["B", "C", "C", "B", "B", "C", "C", "B"] and all(len(r) == 5 for r in po.table("A", reg)))
+tg = po.table_groups("A", rnd)
+t0 = po.table("A", rnd)
+check("option on: table() is table_groups() without the group column; the same slots (cell, arm, seed, rep) as the cyclic table",
+      [r[:5] for r in tg] == t0 and {(r[0], r[2], r[3], r[4]) for r in t0} == {(r[0], r[2], r[3], r[4]) for r in po.table("A", reg)} and all(len(r) == 6 for r in tg))
+want = []
+for g in range(po.N_GROUPS):
+    for cell in po.STAGE_CELLS["A"]:
+        a_ = list(po.arms(rnd))
+        _random.Random(f"ob-order:4242:A:{g}:{cell}").shuffle(a_)
+        want += [(cell, "def", x, ("42", "7")[g % 2], g // 2 + 1, g) for x in a_]
+check("order of block (stage, g, cell) = random.Random('ob-order:<seed>:<stage>:<g>:<cell>').shuffle(arms); deterministic", tg == want and po.table_groups("A", rnd) == tg)
+check("every block holds each arm once; a different seed gives a different table", all(sorted(r[2] for r in tg[i:i + 2]) == ["B", "C"] for i in range(0, len(tg), 2)) and po.table("A", dict(rnd, order_seed=1)) != t0)
+sm = po.slot_map(rnd, "A", 3)
+check("slots: per (stage, group) a bijection of the arms onto 0..n-1, from 'ob-slot:<seed>:<stage>:<g>'; deterministic and group-dependent",
+      sorted(sm.values()) == [0, 1] and sm == po.slot_map(rnd, "A", 3) and len({tuple(sorted(po.slot_map(rnd, "A", g).items())) for g in range(po.N_GROUPS)}) == 2)
+sm3 = po.slot_map(dict(rnd, default_off="RWM_X=1"), "A", 5)
+check("three arms: a bijection onto 0..2", sorted(sm3.values()) == [0, 1, 2] and set(sm3) == {"B", "Z", "G"})
+
+
+def CLI(*a, **env):
+    e = {k: v for k, v in os.environ.items() if not k.startswith("LD_")}
+    e.update(env)
+    return subprocess.run([sys.executable, "-X", "utf8", os.path.join(HERE, "plan_offbulk.py")] + list(a), capture_output=True, text=True, cwd=HERE, env=e)
+
+
+with tempfile.TemporaryDirectory() as td:
+    pr, pc = os.path.join(td, "rnd.md"), os.path.join(td, "cyc.md")
+    open(pr, "w", newline="\n").write(BLOCK_RND)
+    open(pc, "w", newline="\n").write(BLOCK)
+    pl = CLI("plan", "obA", LD_OB_REG=pr)
+    lines = pl.stdout.splitlines()
+    check("CLI: with the option `plan` prints six columns (the group last); `slot` and `slots` print the slot of an arm / of every arm; `order` prints the seed",
+          pl.returncode == 0 and len(lines) == 48 and all(len(x.split()) == 6 for x in lines) and CLI("slot", "obA", "3", "B", LD_OB_REG=pr).stdout.strip() == str(sm["B"])
+          and CLI("slots", "obA", "3", LD_OB_REG=pr).stdout.split() == [x for a in po.arms(rnd) for x in (a, str(sm[a]))] and CLI("order", LD_OB_REG=pr).stdout.strip() == "4242", (pl.stderr[-300:], lines[:2]))
+    smk = CLI("plan", "obA", "smoke", LD_OB_REG=pr).stdout.splitlines()
+    check("CLI: the smoke table carries group 0 too (the rehearsal exercises the slot install)", len(smk) == 2 and all(x.split()[-1] == "0" for x in smk), smk)
+    cy = CLI("plan", "obA", LD_OB_REG=pc)
+    check("CLI: without the option `plan` is the five-column cyclic table, `order` prints nothing, `slot` is refused", cy.returncode == 0 and all(len(x.split()) == 5 for x in cy.stdout.splitlines())
+          and CLI("order", LD_OB_REG=pc).stdout.strip() == "" and CLI("slot", "obA", "3", "B", LD_OB_REG=pc).returncode != 0)
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

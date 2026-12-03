@@ -454,7 +454,7 @@ io_full10() { awk '/^full/{for(i=1;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=",""
 ATTEMPT_OFF=0      # added to the attempt number in a row's per-row log names (plan 56's replacement run; 0 everywhere else)
 run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|BRS<n>|PWR|KNEE|WIRE; knee = the cell's knee n, KNEE only; plan 38: the 5th is the store, def|<n>)
   local cell="$1" arm="$2" seed="$3" rep="$4" knee="${5:-}" ca cb mode bytes t0 rc wall attempt sha
-  local cot_b=0 cot_a=0 cot=0 RBIN="$BIN" RWANT="$WANT" procs_b=-1 procs_a=-1
+  local cot_b=0 cot_a=0 cot=0 RBIN="$BIN" RWANT="$WANT" procs_b=-1 procs_a=-1 rowslot=""
   # plan 69c: G3's reported Z rows run INSIDE G3's battery run (interleaved, section 3) as rows of plan 69cz: the whole row (spec, seat, parser, P69ROW) is read as a 69b-style row, in the same ledger file beside the P38ROW pools
   if [ "$W69" = "g3" ] && [ "$arm" = "Z" ]; then local PLAN=69cz P69=1; fi
   read -r ca cb mode bytes <<< "$(cell_spec "$cell")"
@@ -526,6 +526,11 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     p69_seat="$(python3 "$P69PY" seat "$PLAN" "$arm")" || { echo "UNKNOWN-ARM $arm (plan 69: no seat)" >> "$OUT"; return 0; }
     p69_bv="LD_BIN_$p69_seat"; p69_sv="LD_SHA_$p69_seat"
     RBIN="${!p69_bv:-}"; RWANT="${!p69_sv:-}"
+    if [ -n "${ROWGRP:-}" ]; then
+      # a randomised binary slot (plan_stack.py / plan_offbulk.py `order: randomised`): the row runs the group's fresh copy of its seat's binary (slots_install), which the sha check below pins to the seat's sha
+      rowslot="$(python3 "$P69PY" slot "$PLAN" "$ROWGRP" "$arm")" || { echo "UNKNOWN-SLOT $arm group $ROWGRP (plan $PLAN)" >> "$OUT"; return 0; }
+      RBIN="${LD_SLOT_ROOT:?LD_SLOT_ROOT (the slot root of a randomised order)}/slot-$rowslot/raptorpath"
+    fi
   fi
   if [ "$P68" = 1 ]; then
     # Plan 68: the row's bytes, timeout, hint and env from plan68.py armspec; B<cell> runs the BASE seat's binary, R<cell> / G<cell> the CAND's (an UNBUILT cell is refused here).
@@ -753,7 +758,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
   [ "$P46" = 1 ] && parser=./place46_parse.py
   [ "$P69" = 1 ] && parser="$P69SC"      # plan 69 stages K / A / RT / L / P: the row parser reads LD_SHA_<SEAT>, prints P69ROW
   [ "$P67" = 1 ] && parser=./s67_score.py      # plan 67: the row parser takes the plan from LD_PLAN, reads LD_SHA_<SEAT>, prints P67ROW
-  if LD_PLAN="$PLAN" LD_ROW_BYTES="$rowbytes" LD_ONDISK="$ondisk" LD_IO_FULL10="$io_max" LD_IO_B="$io_b" LD_IO_A="$io_a" LD_PROCS_B="$procs_b" LD_PROCS_A="$procs_a" LD_PCAP_DIR="$pdir" LD_TABLE_DIR="$OUTDIR/tables" P38_STORE="${p38store:-def}" \
+  if LD_PLAN="$PLAN" LD_ROW_SLOT="$rowslot" LD_ROW_BIN="${rowslot:+$RBIN}" LD_ROW_BYTES="$rowbytes" LD_ONDISK="$ondisk" LD_IO_FULL10="$io_max" LD_IO_B="$io_b" LD_IO_A="$io_a" LD_PROCS_B="$procs_b" LD_PROCS_A="$procs_a" LD_PCAP_DIR="$pdir" LD_TABLE_DIR="$OUTDIR/tables" P38_STORE="${p38store:-def}" \
       P46_VARIANT="$variant" LD_EVT="$base-evt.txt" LD_EVTQ="$base-evtq.txt" \
       python3 "$parser" row "$cell" "$arm" "$seed" "$rep" "$rc" "$wall" \
       "$TMPD/ld-drv.out" "$TMPD/rwm-c.log" "$TMPD/rwm-s.log" "$cot" "$sha" >> "$OUT" 2>&1; then
@@ -1429,16 +1434,29 @@ run_slot69() { # cell arm seed rep store
     ATTEMPT_OFF=0
   fi
 }
+slots_install() { # group: a FRESH copy of every arm's seat binary at <slot root>/slot-<j>/raptorpath (j = `$P69PY slots`), each sha-checked against its seat's pin, before the group's first row
+  local arm j seat bv sv dst
+  while read -r arm j; do
+    seat="$(python3 "$P69PY" seat "$PLAN" "$arm")" || { _lb_say "ABORT-SLOT plan $PLAN group $1: no seat for arm $arm"; exit 5; }
+    bv="LD_BIN_$seat"; sv="LD_SHA_$seat"; dst="${LD_SLOT_ROOT:?LD_SLOT_ROOT}/slot-$j/raptorpath"
+    sudo -n mkdir -p "$LD_SLOT_ROOT/slot-$j" && sudo -n chmod 1777 "$LD_SLOT_ROOT" "$LD_SLOT_ROOT/slot-$j" && sudo -n install -m 0755 -o root -g root "${!bv}" "$dst" || { _lb_say "ABORT-SLOT plan $PLAN group $1: cannot install $arm's $seat binary at $dst"; exit 5; }
+    [ "$(sha256sum "$dst" | cut -d' ' -f1)" = "${!sv}" ] || { _lb_say "ABORT-SHA plan $PLAN group $1: the slot copy $dst does not hash to seat $seat's pin ${!sv}"; exit 5; }
+  done < <(python3 "$P69PY" slots "$PLAN" "$1")
+  echo "SLOTS group=$1 $(python3 "$P69PY" slots "$PLAN" "$1" | tr '\n' ' ')$(date -u +%T)" >> "$OUT"
+}
 plan69() { # smoke -> the whole table (0), or the smoke rows (1)
   local -a tbl
-  local line cell store arm seed rep n=0
+  local line cell store arm seed rep grp prevgrp="" n=0
   if [ "$1" = "1" ]; then mapfile -t tbl < <(python3 "$P69PY" plan "$PLAN" smoke); else mapfile -t tbl < <(python3 "$P69PY" plan "$PLAN"); fi
   [ "${#tbl[@]}" -gt 0 ] && [ "${#tbl[@]}" -eq "$(python3 "$P69PY" count "$PLAN" $([ "$1" = "1" ] && echo smoke))" ] || { echo "ABORT-PLAN69 table has ${#tbl[@]} rows (plan69.py count disagrees)" >> "$OUT"; exit 3; }
   for line in "${tbl[@]}"; do
-    read -r cell store arm seed rep <<< "$line"
+    read -r cell store arm seed rep grp <<< "$line"
+    ROWGRP="$grp"      # a sixth column (the group) is the randomised order: install the group's slots at its first row, run from them
+    if [ -n "$grp" ] && [ "$grp" != "$prevgrp" ]; then slots_install "$grp"; prevgrp="$grp"; fi
     if [ "$1" = "1" ]; then run_one "$cell" "$arm" "$seed" "$rep" "$store"; else run_slot69 "$cell" "$arm" "$seed" "$rep" "$store"; fi
     n=$(( n + 1 ))
   done
+  ROWGRP=""
   if [ "$1" != "1" ]; then
     echo "BLOCK-COMPLETE ${#tbl[@]} slots $(date -u +%FT%TZ)" >> "$OUT"
     BLOCK=1

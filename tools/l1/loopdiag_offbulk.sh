@@ -182,6 +182,7 @@ stageob() { # dir name (g gz a r p m l e c)
     SENV+=(LD_BIN="${OBBIN[CAND]}" LD_SHA="${OBSHA[CAND]}" LD_PLAN="$bplan")
     [ "$up" = "C" ] || [ -z "${OBBIN[BASE]:-}" ] || SENV+=(LD_BIN_BASE="${OBBIN[BASE]}" LD_SHA_BASE="${OBSHA[BASE]}")
     for s in $seats; do SENV+=("LD_BIN_$s=${OBBIN[$s]}" "LD_SHA_$s=${OBSHA[$s]}"); done
+    [ -z "$(python3 ./plan_offbulk.py order)" ] || SENV+=(LD_SLOT_ROOT="$SHM/slots-$name")      # `order: randomised <seed>`: the battery installs a fresh copy of each arm's seat binary per group under this root
     smk=(smoke "$bplan"); scr=(score "$bplan")
   fi
   if [ "$REHEARSE" = 1 ]; then
