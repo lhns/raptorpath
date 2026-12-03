@@ -4857,7 +4857,7 @@ def case_stack(plan, path):
         sb = make_stack(root, plan, path)
         stages_all = STACK_STAGES[plan]
         seats_run = ("BASE", "BASE2", "CAND") if plan == "stack-1" else ("BASE", "CAND")
-        rehearse = path.startswith("rehearse")
+        rehearse = path.startswith("rehearse") or path == "pin-missing"      # the commit pins are the rehearsal's: a launch installs prebuilt binaries by sha
         groups = "4" if plan == "stack-1" else "10"
         extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMITSK["BASE"], "LD_PIN_CAND": COMMITSK["CAND"], "LD_TEST_SEAMS": "1", "LD_PIN_PREFIX_CHECK": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log",
                  "STUB_DRVLOGSK": px(sb["logs"]) + "/drvsk.log"}

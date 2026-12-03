@@ -294,7 +294,7 @@ OFFBULK_PATHS = {
 #   scrub                RWM_HOFF_TIMER_WANTED and _FOLLOW exported in the launch env reach F1 rows only      scrub-red   the same, with S rows printing the timer (a leak the scrub missed): VOID-WITNESS
 #   base-eq-cand / base2-differs   BASE == CAND is ABORT-BUILD (the duplicate-sha abort); a BASE2 that is not BASE's binary is ABORT-SEAT; BASE / BASE2 equal is the one named exception (every `full`)
 #   cand-lacks-timer / base-has-timer   the seat strings: CAND without the timer strings, BASE with them: ABORT-SEAT
-#   budget / hard-far / seam-without-marker / pin-missing / rehearsal-unset   the launch refusals (ABORT-BUDGET, ABORT-BUDGET on a LD_HARD past the registered offset, ABORT-SEAM, ABORT-SEAT, ABORT-REHEARSAL-SK)
+#   budget / hard-far / seam-without-marker / rehearsal-unset   the launch refusals (ABORT-BUDGET, ABORT-BUDGET on a LD_HARD past the registered offset, ABORT-SEAM, ABORT-REHEARSAL-SK)      pin-missing   a rehearsal without LD_PIN_BASE: ABORT-SEAT, nothing built
 STACK_PATHS = {
     "stack-1": ("rehearse", "full", "bad-echo", "bad-inert", "bad-notimer", "bad-fsover", "scrub", "scrub-red", "base-eq-cand", "base2-differs", "cand-lacks-timer", "base-has-timer", "budget", "hard-far", "seam-without-marker", "pin-missing", "rehearsal-unset"),
     "stack-2": ("full",),
