@@ -196,7 +196,7 @@ case "$PLAN" in
   51) P_SMOKE=smoke51; P_SCORE=score51; P_CHECK=check51 ;;         # unused: the stage below calls s51_score.py / plan51.py directly
   63) P_SMOKE=smoke63; P_SCORE=score63; P_CHECK=check63 ;;        # unused: the stage below calls plan63.py directly
   51e) P_SMOKE=smoke51e; P_SCORE=score51e; P_CHECK=check51e ;;     # unused: the stage below calls s51e_score.py / plan51e.py directly
-  *) echo "ABORT-PLAN LD_PLAN=$PLAN (rejoin-1|67pre|67|67g|67x|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|70a|63|64|65)"; exit 3 ;;
+  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|rejoin-1|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|70a|63|64|65)"; exit 3 ;;
 esac
 # Test seams (test_stubrun.py runs this script end to end against stubs); on the VM none is set and the defaults are the real paths.
 DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOCK_VM:-/tmp/rwm-vm.lock}"; LOCK_RP="${LD_LOCK_RP:-$HOME/rp.lock}"
@@ -204,8 +204,8 @@ DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOC
 # binary pins, smoke rows), then stop: REHEARSAL-PASS / LD-ALL-REHEARSAL-DONE. No suites (unless LD_PRIOR_TESTS names a run to verify) and no battery.
 REHEARSE="${LD_REHEARSE:-0}"
 [ "$PLAN" = "62r0" ] && REHEARSE=1      # status 62: the rehearsal IS plan 62r0 (its rows are its smoke; no battery follows it); plan 62a has no rehearsal mode
-if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ]; then      # plans 51 / 51e / 63 are rehearsable too (their own rules below)
-  case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|70a|rejoin-1) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|70a|rejoin-1 only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
+if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "rejoin-1" ]; then      # plans 51 / 51e / 63 / rejoin-1 are rehearsable through their own guards      # plans 51 / 51e / 63 are rehearsable too (their own rules below)
+  case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|70a) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|70a only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
 fi
 # The guard's clause-set version (status 41d). Plan 41d IS the v2 guard (stage `guard 41d`: c2 / c8 rows at 600 MB, timeout 200, score41d). The session plans 47 and 52 run
 # their guard stage as plan 41c (clause set v1) unless LD_GUARD_SET=v2, which swaps it for plan 41d's stage. Every other plan keeps v1 and refuses the variable.
@@ -598,10 +598,10 @@ fi
 era "LD-ALL parser test ok$([ "$TOOLS_REUSE" = 1 ] && echo " (reused from the rehearsal: skipped)")"
 
 CARGO="$(command -v cargo || echo "$HOME/.cargo/bin/cargo")"
-if [ "$PRJ" = 1 ]; then
-  era "LD-ALL plan $PLAN: the seats are installed by loopdiag_rejoin.sh (no shipped tree, no BASE tree here)"
-elif [ "$P67" = 1 ]; then
+if [ "$P67" = 1 ]; then
   era "LD-ALL plan $PLAN: the seats are built / installed by loopdiag_p67.sh (no shipped tree, no BASE tree here)"
+elif [ "$PRJ" = 1 ]; then
+  era "LD-ALL plan $PLAN: the seats are installed by loopdiag_rejoin.sh (no shipped tree, no BASE tree here)"
 elif [ "$P65" = 1 ]; then
   # Plan 65: no build, no cargo, no SRC / BASE_SRC checks. The two pinned binaries of status 64 are installed (as root, onto the tmpfs tree) and sha-checked against their registered pins before any row.
   T0=$(date +%s)
@@ -869,7 +869,7 @@ run_suites() {
   fi
   if [ "${SUITES_NO_TOOLS:-0}" = 1 ]; then
     echo "TOOLS-TESTS-SKIPPED (SUITES_NO_TOOLS=1: plan 67pre runs the tools tests in session 1)" >> "$SD/TESTS.txt"
-  elif [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "41" ] || [ "$PLAN" = "47" ] || [ "$PLAN" = "48" ] || [ "$PLAN" = "52" ] || [ "$PLAN" = "53" ] || [ "$PLAN" = "54b" ] || [ "$P65" = 1 ] || [ "$P67" = 1 ] || [ "$PRJ" = 1 ] || { [ "$P46" = 1 ] && [ "${LD_P46_SUITES:-0}" = "1" ]; }; then
+  elif [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "41" ] || [ "$PLAN" = "47" ] || [ "$PLAN" = "48" ] || [ "$PLAN" = "52" ] || [ "$PLAN" = "53" ] || [ "$PLAN" = "54b" ] || [ "$PRJ" = 1 ] || [ "$P65" = 1 ] || [ "$P67" = 1 ] || { [ "$P46" = 1 ] && [ "${LD_P46_SUITES:-0}" = "1" ]; }; then
     # Status 41 / 47 / 48 / 49: "the tools/l1 python tests" are all of them, except test_stubrun.py: it re-runs this very script against stubs
     # (minutes, even in its fast mode) and belongs to harness changes only, never to a measurement session.
     if [ "$P62" = 1 ] && [ "$TOOLS_REUSE" = 1 ]; then

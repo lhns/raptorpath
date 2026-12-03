@@ -3703,7 +3703,7 @@ def caseRJ(plan, path):
             extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
             if not rehearse:
                 extra["LD_BIN_SHA_" + seat] = sb["bins"][seat][1]
-        bad = {"void-no-outage": "nodeath@1:SR1", "void-short": "short@1:SR1", "void-stall": "stall@1:SR1", "void-harness": "rcfail@1:SR1", "refuted": "lateback@1:SR1", "not-shown": "nodeath@1-6:SR1"}
+        bad = {"void-no-outage": "nodeath@0:SR1", "void-short": "short@0:SR1", "void-stall": "stall@0:SR1", "void-harness": "rcfail@0:SR1", "refuted": "lateback@0:SR1", "not-shown": "nodeath@0-6:SR1"}      # the counter is 0-based: @0 = the first SR1 invocation of the pass
         if path in bad:
             extra["STUB_BADRJ"] = bad[path]
         if path == "truncated":

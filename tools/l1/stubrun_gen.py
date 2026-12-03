@@ -1041,7 +1041,7 @@ def gen67(cli, srv, drv, fam, nbytes, hint):
 
 # Leg-rejoin guard (plan_rejoin.py / s_rejoin.py): the rows the real perf hook leaves with RWM_BLACKOUT (stub_rows_rejoin.make_row: the client / server [DIAG] and [RJ] lines, the injector's stamp file, the summary).
 # STUB_BADRJ = `<defect>@<lo>[-<hi>][:<arm>],...` injects one of stub_rows_rejoin's defects into the lo-th..hi-th invocation of that arm in this battery pass (LD_TAG; the replacement run is the next invocation of the
-# same pass, so `nodeath@2:SR1` voids the second SR1 row and its replacement is clean). The rc-1 defect leaves the driver's non-zero exit through the stub-rc1 marker (as plan 64's dead warm-up).
+# same pass, so `nodeath@1:SR1` voids the second SR1 row (the counter is 0-based) and its replacement is clean). The rc-1 defect leaves the driver's non-zero exit through the stub-rc1 marker (as plan 64's dead warm-up).
 def arm_rj(plan, seat):
     stage = {"rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s"}[plan]
     if stage == "o2":
