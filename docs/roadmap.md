@@ -180,11 +180,11 @@ flowchart TB
     subgraph bd_8["Now (in progress)"]
         model_three_knobs[/"model · ▶ Three<br/>application knobs<br/>(lifetime T, delay<br/>price, order hold H)"/]
         store_law_derivation["store · ▶ Deriving the<br/>in-flight data limit"]
+        store_fix_maxbw_minrtt[/"store · ▶ Honest link-<br/>rate and delay<br/>measurements"/]
     end
     subgraph bd_9["Next"]
         store_sampler_design[/"store · ○ How the in-<br/>flight limit samples<br/>delay"/]
         rate_delta_jitter_fix["rate · ○ Jitter margin<br/>reads wrong direction"]
-        store_fix_maxbw_minrtt[/"store · ○ Honest link-<br/>rate and delay<br/>measurements"/]
     end
     subgraph bd_10["Later (blocked or parked)"]
         store_engine_form_impl[/"store · ⛔ In-flight<br/>limit rebuilt on<br/>measured inputs"/]
@@ -254,12 +254,12 @@ flowchart TB
     rate_evict_session ~~~ rate_k4_input_checks
     rate_k4_input_checks ~~~ model_three_knobs
     rate_k4_input_checks ~~~ store_law_derivation
+    rate_k4_input_checks ~~~ store_fix_maxbw_minrtt
     model_three_knobs ~~~ store_sampler_design
     store_law_derivation ~~~ rate_delta_jitter_fix
-    store_law_derivation ~~~ store_fix_maxbw_minrtt
+    store_fix_maxbw_minrtt ~~~ rate_delta_jitter_fix
     store_sampler_design ~~~ store_engine_form_impl
     rate_delta_jitter_fix ~~~ store_engine_form_impl
-    store_fix_maxbw_minrtt ~~~ store_engine_form_impl
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
     rec_reliable_window --> place_marginal_cost
@@ -280,10 +280,10 @@ flowchart TB
     store_s62_j0 --> store_count_rule
     rate_evict_session --> rate_k4_input_checks
     model_law_ledger --> store_law_derivation
-    store_defect_b0p_brake --> store_sampler_design
-    rate_k4_input_checks --> rate_delta_jitter_fix
     model_law_ledger --> store_fix_maxbw_minrtt
     cc_bbrrs_r2 --> store_fix_maxbw_minrtt
+    store_defect_b0p_brake --> store_sampler_design
+    rate_k4_input_checks --> rate_delta_jitter_fix
     store_fix_maxbw_minrtt --> store_engine_form_impl
     linkStyle 78 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
@@ -305,8 +305,8 @@ flowchart TB
     class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,cc_bbrrs_r2,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
     class rec_cost_ratio_decision,rate_retention_is_rho,model_user_three_dials,model_user_no_mode_switch,meas_user_consolidate_arc decided
     class rate_est_cadence,store_delta_cap,rec_f2_merge_guard,perf_ack_merge,perf_emit_batch_law0,perf_io_owner,perf_decoder_prune vsucc
-    class rate_delta_jitter_fix,store_sampler_design,store_fix_maxbw_minrtt next
-    class store_law_derivation,model_three_knobs inprog
+    class rate_delta_jitter_fix,store_sampler_design next
+    class store_law_derivation,store_fix_maxbw_minrtt,model_three_knobs inprog
     class store_s62_j0 mixed
     class cc_quinn_bbr_collapse finding
     class cc_bbrrs_r1 bad
@@ -401,7 +401,7 @@ flowchart TB
 | Network test: limit follows latency dial | ⛔ blocked | Real-network test of tying the in-flight limit to the latency dial, including one low-latency row. |
 | In-flight limit rebuilt on measured inputs | ⛔ blocked | Rebuilding the in-flight data limit on measured link rate and delay, written as a derived formula first. |
 | In-flight limit follows the latency dial | ⛔ blocked | Making the in-flight data limit follow the latency dial smoothly, so lower-latency settings queue less. |
-| Honest link-rate and delay measurements | ○ next | An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix. |
+| Honest link-rate and delay measurements | ▶ in progress | An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix. |
 | Honest inputs for the store allowance | ○ next | The store allowance and its two echo-based inputs (the lifetime minimum and the boot brake) ship together with the store law and have no derivation yet. |
 | Store limit from the right holding time | ○ next | The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms. |
 | Stalled live leg holds the store | ⚠ open | During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped. |
@@ -436,6 +436,7 @@ flowchart TB
 | Our BBR without the gate moves the slow leg's queue into quinn | ⚠ open | At c8 our BBR without the gate reads 1.35-1.45 times the in-order delay of the standard BBR. The slow leg's queue does move into quinn's send queue, but that adds about nothing. The extra delay is time spent waiting for lost packets, while both BBRs keep the sender's store full: under the same full store ours holds more unrepaired holes, because its fast leg's round trip is shorter. The hand-off gate avoids the full store and cuts the delay about 40 times. |
 | Our BBR loses about 1 % goodput at c2 | ⚠ open | On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why. |
 | Our BBR's rate estimate over-reads under jitter | ⚠ open | Under delay jitter our BBR's max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter. |
+| Start-up window held at twice init | ⚠ open | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -594,7 +595,6 @@ flowchart TB
 - `rate-shed-budget-rho`: Late-data drop budget ignores ρ
 - `rate-adr50-split-unwired`: Decided repair-budget split never wired
 - `meas-harness-robustness`: Every test plan rehearsable offline
-- `store-fix-maxbw-minrtt`: Honest link-rate and delay measurements
 - `rec-retx-behind-source`: Do re-sends wait behind new data
 - `model-fix-paper-p2`: Paper fixes: path choice, our BBR
 - `perf-fix-burst-bound`: Deriving the send-burst size
@@ -625,6 +625,7 @@ flowchart TB
 - `meas-void-source-collapse`: Void class for late source collapses
 - `meas-reader-off-bulk`: Delay scripts correct off Bulk
 - `store-defect-stalled-leg-holds-store`: Stalled live leg holds the store
+- `cc-defect-bbrrs-startup-window`: Start-up window held at twice init
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -646,6 +647,7 @@ flowchart TB
 
 - `meas-w1-bracket-fix`: Repair-share bound counts every slot
 - `store-law-derivation`: Deriving the in-flight data limit
+- `store-fix-maxbw-minrtt`: Honest link-rate and delay measurements
 - `model-toy-stage2-plan`: Offline simulation stage 2: plan
 - `model-sender-queue-law`: Sender hand-off gate
 - `model-three-knobs`: Three application knobs (lifetime T, delay price, order hold H)
@@ -1362,9 +1364,9 @@ Each track has its own page with its tree, node table and per-node details.
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 74 nodes (31 done, 7 in progress, 8 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
-- [store - store law](roadmap/tracks/store.md): 74 nodes (40 done, 3 in progress, 5 next, 4 blocked, 22 abandoned)
+- [store - store law](roadmap/tracks/store.md): 74 nodes (40 done, 4 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 28 nodes (11 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 40 nodes (18 done, 5 in progress, 5 next, 5 blocked, 3 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 41 nodes (18 done, 5 in progress, 6 next, 5 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 88 nodes (61 done, 4 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 15 in progress, 7 next, 7 blocked, 5 parked, 1 abandoned)
