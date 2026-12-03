@@ -1,0 +1,245 @@
+//! Does the hand-off gate's spare predicate bind by turn size or by hint?
+//! (`docs/derivations/gate-realtime-goodput.md` §9, branch gate-realtime-goodput.)
+//!
+//! On the VM's c2 link the predicate's bind (`spare_bind`, sends staged while
+//! spare = 0) reads 0.020 at Realtime and 0.990 at Auto. The predicate is latched
+//! per producer turn (`hoff_gate.rs` `begin_turn`), and the turn size is set by
+//! `use_packing` (Realtime) and `emit_batch_on` (batching off at ρ < 1 and at
+//! Realtime). These cells hold the hint fixed and move the turn size.
+//!
+//! * `turn_size_sweep` (`GRTG_SIM=1`, a measurement, otherwise a no-op): the
+//!   witness cell (Realtime and Auto, gate on and off), the turn-size sweep at
+//!   Auto (`RWM_EMIT_BATCH=0`, `RWM_EMIT_BURST` 2..64), ρ < 1, the 70 % paced
+//!   headroom control and the frames-above-β cell (reg-handoff-gate §11.6).
+//!   `GRTG_ONLY=a,b` selects cells by name prefix; `GRTG_SEEDS=42,7` the seeds.
+//! * `spare_bind_follows_turn_size_not_hint` (CI): the bounding test.
+//!
+//! The sim's clock is paused and the producer's backpressure poll is 1 ms, so
+//! refusals arrive on a regular grid: the cells show which turn the predicate
+//! reads and that the gate's code executes, not the VM's refusal statistics.
+//!
+//! Run: `cargo test --release -p raptorpath --features sim,test-seams --test
+//! sim_gate_turn_size -- --nocapture` with `RUSTFLAGS="--cfg tokio_unstable"`.
+mod sim_support;
+use sim_support::{run, ChildRun, Scenario};
+
+#[test]
+fn child() {
+    sim_support::child();
+}
+
+/// c2: 100 Mbit/s, 5 ± 3 ms each way, GE 1.3 %/50 % on the data direction
+/// (stationary loss 0.013/0.513 = 2.53 %, mean loss run 2), netem's default
+/// 1000-packet queue (1.5 MB).
+const C2: &str = "100,5,3,0.0253,1500000,2";
+
+fn cell(seed: u64, hint: &'static str, reliable: bool, gate: bool, bytes: usize, port: u16, extra: &[(&'static str, &str)]) -> Scenario {
+    let mut env: Vec<(&'static str, String)> = vec![
+        ("SIM_LEG0", C2.into()),
+        ("RWM_QUIC_CC", "bbr_rs".into()),
+        ("SIM_WALL_S", "1800".into()),
+    ];
+    if gate {
+        env.push(("RWM_HOFF_GATE", "1".into()));
+    }
+    env.extend(extra.iter().map(|(k, v)| (*k, v.to_string())));
+    Scenario {
+        seed,
+        paths: 1,
+        bytes,
+        hint,
+        reliable: Some(reliable),
+        loss: 0.0,
+        jitter_ms: 0,
+        limit_s: 120,
+        port,
+        env,
+    }
+}
+
+fn field(line: &str, key: &str) -> Option<f64> {
+    let i = line.find(key)? + key.len();
+    let v: String = line[i..].chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-').collect();
+    v.parse().ok()
+}
+
+fn tick(line: &str, tag: &str) -> Option<f64> {
+    line.strip_prefix(tag)?.strip_prefix(" t=")?.split('s').next()?.parse().ok()
+}
+
+fn med(mut v: Vec<f64>) -> f64 {
+    v.retain(|x| x.is_finite());
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    v[v.len() / 2]
+}
+
+/// One run's readings. Ticks are 0.25 s; "late" is t ≥ `from_s`.
+#[derive(Debug)]
+struct Read {
+    outcome: String,
+    virt_s: f64,
+    /// Median per-tick `hand_bind`, `spare_bind`, turns per tick, L (ms), β, over late ticks.
+    hb: f64,
+    sb: f64,
+    turns: f64,
+    l_ms: f64,
+    beta: f64,
+    /// Share of late ticks with `hand_bind` > 0, and the first tick with it.
+    hb_pos: f64,
+    first_hb: f64,
+    /// Repair per source over the late ticks, and over t < 2 s.
+    cs_late: f64,
+    cs_early: f64,
+    /// Source symbols sent by t = 2 s.
+    src2: f64,
+    /// Share of late `[SPAN]` ticks with rr < 0.05.
+    rr_low: f64,
+}
+
+fn read(r: &ChildRun, from_s: f64) -> Read {
+    let (mut hb, mut sb, mut turns, mut l, mut beta) = (vec![], vec![], vec![], vec![], vec![]);
+    let (mut pos, mut nh, mut first_hb) = (0usize, 0usize, f64::NAN);
+    let mut cum: Vec<(f64, f64, f64)> = vec![(0.0, 0.0, 0.0)];
+    let (mut rr_low, mut nr) = (0usize, 0usize);
+    for ln in r.log.lines() {
+        if let Some(t) = tick(ln, "[HOFF]") {
+            let Some(i) = ln.find(" p0[") else { continue };
+            let p = &ln[i..];
+            let h = field(p, " hand_bind=").unwrap_or(f64::NAN);
+            if h > 0.0 && first_hb.is_nan() {
+                first_hb = t;
+            }
+            if t >= from_s {
+                hb.push(h);
+                sb.push(field(p, " spare_bind=").unwrap_or(f64::NAN));
+                turns.push(field(p, " n=").unwrap_or(f64::NAN));
+                l.push(field(p, " L=").unwrap_or(f64::NAN));
+                beta.push(field(p, " beta=").unwrap_or(f64::NAN));
+                nh += 1;
+                pos += usize::from(h > 0.0);
+            }
+        } else if let Some(t) = tick(ln, "[DIAG]") {
+            if let Some(i) = ln.find(" cum=") {
+                let v: Vec<f64> = ln[i + 5..].split([' ', '/']).take(2).filter_map(|x| x.parse().ok()).collect();
+                if v.len() == 2 {
+                    cum.push((t, v[0], v[1]));
+                }
+            }
+        } else if let Some(t) = tick(ln, "[SPAN]") {
+            if t >= from_s {
+                if let Some(rr) = field(ln, " rr=") {
+                    nr += 1;
+                    rr_low += usize::from(rr < 0.05);
+                }
+            }
+        }
+    }
+    let at = |t: f64| *cum.iter().rev().find(|c| c.0 <= t + 1e-9).unwrap();
+    let last = *cum.last().unwrap();
+    let (e, s) = (at(2.0), at(from_s));
+    let ratio = |c: f64, s: f64| if s > 0.0 { c / s } else { f64::NAN };
+    Read {
+        outcome: r.outcome.clone(),
+        virt_s: r.virt_s,
+        hb: med(hb),
+        sb: med(sb),
+        turns: med(turns),
+        l_ms: med(l),
+        beta: med(beta),
+        hb_pos: pos as f64 / nh.max(1) as f64,
+        first_hb,
+        cs_late: ratio(last.2 - s.2, last.1 - s.1),
+        cs_early: ratio(e.2, e.1),
+        src2: e.1,
+        rr_low: rr_low as f64 / nr.max(1) as f64,
+    }
+}
+
+fn line(name: &str, seed: u64, x: &Read) -> String {
+    format!(
+        "TURN {name:<14} seed={seed} {} virt={:.2}s turns/tick={:.0} hand_bind={:.3} (>0 on {:.2} of ticks, first {:.2}s) spare_bind={:.3} L={:.2}ms beta={:.1} cod/src<2s={:.3} late={:.3} src@2s={:.0} rr<0.05={:.2}",
+        x.outcome, x.virt_s, x.turns, x.hb, x.hb_pos, x.first_hb, x.sb, x.l_ms, x.beta, x.cs_early, x.cs_late, x.src2, x.rr_low
+    )
+}
+
+const MB: usize = 1_000_000;
+
+/// The cells, by name: (name, hint, ρ = 1, gate, bytes, extra env, late-from s).
+fn cells() -> Vec<(&'static str, &'static str, bool, bool, usize, Vec<(&'static str, &'static str)>, f64)> {
+    let mut v = vec![
+        // (a) the witness cell
+        ("a_rt_gate", "realtime", true, true, 40 * MB, vec![], 2.0),
+        ("a_rt_nogate", "realtime", true, false, 40 * MB, vec![], 2.0),
+        ("a_auto_gate", "auto", true, true, 60 * MB, vec![], 2.0),
+        ("a_auto_nogate", "auto", true, false, 60 * MB, vec![], 2.0),
+        // (b) turn size at a fixed hint
+        ("b_auto_b1", "auto", true, true, 60 * MB, vec![("RWM_EMIT_BATCH", "0")], 2.0),
+        ("b_auto_rho", "auto", false, true, 60 * MB, vec![], 2.0),
+        ("b_rt_rho", "realtime", false, true, 40 * MB, vec![], 2.0),
+    ];
+    for (name, k) in [("b_auto_b2", "2"), ("b_auto_b4", "4"), ("b_auto_b8", "8"), ("b_auto_b16", "16"), ("b_auto_b32", "32")] {
+        v.push((name, "auto", true, true, 60 * MB, vec![("RWM_EMIT_BURST", k)], 2.0));
+    }
+    // (c) headroom: the object fed at 70 % of the link
+    v.push(("c_rt_pace70", "realtime", true, true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70")], 2.0));
+    v.push(("c_auto_pace70", "auto", true, true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70")], 2.0));
+    // (c) frames above β: a 3 s saturating lead-in (bbr_rs leaves Startup), then k datagrams every 33 ms
+    // for 6 s. Realtime chunks carry 494 B; the lead is 70 000 chunks (≈ 2.8 s at 100 Mbit/s).
+    for (name, burst, bytes) in [
+        ("c_frames10", "10/33+70000", (70_000 + 10 * 182) * 494),
+        ("c_frames20", "20/33+70000", (70_000 + 20 * 182) * 494),
+        ("c_frames40", "40/33+70000", (70_000 + 40 * 182) * 494),
+    ] {
+        v.push((name, "realtime", true, true, bytes, vec![("RWM_PERF_BURST", burst)], 4.0));
+        let nogate: &'static str = Box::leak(format!("{name}_ng").into_boxed_str());
+        v.push((nogate, "realtime", true, false, bytes, vec![("RWM_PERF_BURST", burst)], 4.0));
+    }
+    v
+}
+
+#[test]
+fn turn_size_sweep() {
+    if std::env::var_os("GRTG_SIM").is_none() {
+        return;
+    }
+    let only = std::env::var("GRTG_ONLY").ok();
+    let seeds: Vec<u64> = std::env::var("GRTG_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
+    for (i, (name, hint, rel, gate, bytes, extra, from)) in cells().into_iter().enumerate() {
+        if only.as_deref().is_some_and(|o| !o.split(',').any(|p| name.starts_with(p))) {
+            continue;
+        }
+        for &seed in &seeds {
+            let sc = cell(seed, hint, rel, gate, bytes, 48_000 + 10 * i as u16, &extra);
+            match std::panic::catch_unwind(|| run(&sc)) {
+                Ok(r) => println!("{}", line(name, seed, &read(&r, from))),
+                Err(_) => println!("TURN {name} seed={seed} CHILD FAILED"),
+            }
+        }
+    }
+}
+
+/// The bounding test: on one saturated c2 cell, the predicate's bind follows the
+/// turn size, not the hint. Per-symbol turns read low whether the hint is Realtime
+/// or Auto; 64-symbol bursts at Auto read high. When D1 is fixed (W-pred or
+/// batching at every δ and ρ) the low reading rises and this test is re-pinned.
+#[test]
+fn spare_bind_follows_turn_size_not_hint() {
+    let run_sb = |name: &str, hint: &'static str, extra: &[(&'static str, &str)], port: u16| {
+        let r = run(&cell(42, hint, true, true, 20 * MB, port, extra));
+        assert_eq!(r.outcome, "client_ok", "{name}");
+        let x = read(&r, 1.0);
+        println!("{}", line(name, 42, &x));
+        assert!(x.hb > 0.0 && x.l_ms.is_finite(), "{name}: the gate must close and print L (executes witness): {x:?}");
+        x.sb
+    };
+    let rt = run_sb("rt_symbol", "realtime", &[], 48_400);
+    let auto1 = run_sb("auto_symbol", "auto", &[("RWM_EMIT_BATCH", "0")], 48_410);
+    let auto64 = run_sb("auto_burst64", "auto", &[], 48_420);
+    assert!(rt <= 0.10, "Realtime per-symbol spare_bind {rt:.3} > 0.10");
+    assert!(auto1 <= 0.10, "Auto per-symbol spare_bind {auto1:.3} > 0.10: the step is not turn size alone");
+    assert!((rt - auto1).abs() <= 0.10, "per-symbol turns read differently by hint: {rt:.3} against {auto1:.3}");
+    assert!(auto64 >= 0.80, "Auto 64-burst spare_bind {auto64:.3} < 0.80");
+}
