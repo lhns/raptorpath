@@ -839,6 +839,28 @@ rows:
   ships_with: []
   evidence: "generation_repair_floor_is_the_constant_prior bounds it; seat has no disposition. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): the formula lacked the max with the law's r"
 
+- id: R10
+  name: dead-path horizon DEAD_PATH_TIMEOUT (leg liveness)
+  area: recovery
+  rank: 88
+  priority: P1
+  reach: default, every cell, every path count (N = 1 included)
+  loc: "net/mod.rs:500 DEAD_PATH_TIMEOUT = 6 s; checked on the 2 s report tick (net/tasks/report.rs report_tick_tx, Scheduler::check_dead_paths scheduler/mod.rs); revival only by an arrival (touch_path_at scheduler/mod.rs:396); reports and pings only on live paths"
+  formula: "live_i <=> t - a_i <= 6 s at report ticks (a_i = latest arrival on leg i) ; no re-dial ; store ceiling counts live legs (max(n_live, 1) * knee)"
+  paper: "§5 'Live paths' (fec-arq-model.md:1593) cites it as '6 s without a PathReport' (inexact: data arrivals touch too); no derivation, no path-recovery text"
+  derivation: "none. leg-liveness.md §4.1: an eps-bounded H = PTO*(2^m - 1), m = ceil((ln eps/ln(1 - q) + 1 - w)/2), exists below quinn's 30 s idle close only for short loss runs (0.7-24 s at a per-skb run of 2); at the sim's per-datagram run of 6.3 none does"
+  regime: "sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3); VM: floor state on 10 ticks in 5 rows, no 'marking inactive' line in logs that may not carry it"
+  clamp: "max(n_live, 1) in the store ceiling: binds when every leg is dead; no gauge"
+  inputs: "a_i: honest arrival stamps; the death propagates to the peer because a dead-marking end withdraws its reports (F1)"
+  modeswitch: "none (no delta, rho or hint input)"
+  verdicts: [UNDERIVED]
+  measured: "partial"
+  gauge: "no"
+  fix_class: "re-dial plus revival plus session binding first (leg-liveness.md §8, ADR-0085 Proposed); H itself after its inputs are measured"
+  depends_on: []
+  ships_with: []
+  evidence: "leg-liveness.md (branch leg-redial): the 6 s constant has no provenance; a blocked sender's evidence grows as log tau, so survival falls as tau^(2 ln(1-q)/ln 2); re-dial, not a horizon, bounds a false death's cost. Roadmap rec-defect-leg-no-redial"
+
 # ---------------------------------------------------------------- span, shed, emission
 - id: S01
   name: span deadline D

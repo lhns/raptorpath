@@ -94,10 +94,10 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 ## 2. Distribution
 
 <!-- BEGIN:dist -->
-- rows: 87
-- verdict tags (a row may carry several): OK 14, DIVERGENT 18, UNDERIVED 37, PINNED 7, DEGENERATE 13, DISHONEST-INPUT 26, MODE-SWITCH 16
+- rows: 88
+- verdict tags (a row may carry several): OK 14, DIVERGENT 18, UNDERIVED 38, PINNED 7, DEGENERATE 13, DISHONEST-INPUT 26, MODE-SWITCH 16
 - rows that are OK only: 14, of which not measured in regime (OK but unverified): 10 (D01, D02, D03, D04, D05, D06, R06, R08, C12, M03)
-- priorities: P0 8, P1 11, P2 28, P3 40
+- priorities: P0 8, P1 12, P2 28, P3 40
 <!-- END:dist -->
 
 ## 3. Summary, in fix order (every row is ranked; rows with fix class "none" come last)
@@ -192,6 +192,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [D04](#d04) | beta(delta) bulkness | OK | P3 | 85 | - |
 | [D05](#d05) | w_bw(delta) placement loss weight | OK | P3 | 86 | - |
 | [D06](#d06) | t_tail(delta) tail target | OK | P3 | 87 | - |
+| [R10](#r10) | dead-path horizon DEAD_PATH_TIMEOUT (leg liveness) | UNDERIVED | P1 | 88 | - |
 <!-- END:summary -->
 
 ## 4. Fix order
@@ -1206,6 +1207,30 @@ a branch.
 - *9. verdict:* **UNDERIVED, DIVERGENT**: generation_repair_floor_is_the_constant_prior bounds it; seat has no disposition. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): the formula lacked the max with the law's r
 - *10. fix class, priority:* decide the seat (§3.2); **P3**, rank 66
 - *flags:* measured no, gauge no
+
+
+### Area: recovery
+
+#### R10
+
+**dead-path horizon DEAD_PATH_TIMEOUT (leg liveness)** (default, every cell, every path count (N = 1 included))
+
+- *1. location:* net/mod.rs:500 DEAD_PATH_TIMEOUT = 6 s; checked on the 2 s report tick (net/tasks/report.rs report_tick_tx, Scheduler::check_dead_paths scheduler/mod.rs); revival only by an arrival (touch_path_at scheduler/mod.rs:396); reports and pings only on live paths
+- *2. formula (code):* 
+
+  ```text
+  live_i <=> t - a_i <= 6 s at report ticks (a_i = latest arrival on leg i) ; no re-dial ; store ceiling counts live legs (max(n_live, 1) * knee)
+  ```
+
+- *3. paper:* §5 'Live paths' (fec-arq-model.md:1593) cites it as '6 s without a PathReport' (inexact: data arrivals touch too); no derivation, no path-recovery text
+- *4. derivation:* none. leg-liveness.md §4.1: an eps-bounded H = PTO*(2^m - 1), m = ceil((ln eps/ln(1 - q) + 1 - w)/2), exists below quinn's 30 s idle close only for short loss runs (0.7-24 s at a per-skb run of 2); at the sim's per-datagram run of 6.3 none does
+- *5. measured in regime?:* sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3); VM: floor state on 10 ticks in 5 rows, no 'marking inactive' line in logs that may not carry it
+- *6. clamp bind:* max(n_live, 1) in the store ceiling: binds when every leg is dead; no gauge
+- *7. inputs honest?:* a_i: honest arrival stamps; the death propagates to the peer because a dead-marking end withdraws its reports (F1)
+- *8. NO-MODE-SWITCH:* none (no delta, rho or hint input)
+- *9. verdict:* **UNDERIVED**: leg-liveness.md (branch leg-redial): the 6 s constant has no provenance; a blocked sender's evidence grows as log tau, so survival falls as tau^(2 ln(1-q)/ln 2); re-dial, not a horizon, bounds a false death's cost. Roadmap rec-defect-leg-no-redial
+- *10. fix class, priority:* re-dial plus revival plus session binding first (leg-liveness.md §8, ADR-0085 Proposed); H itself after its inputs are measured; **P1**, rank 88
+- *flags:* measured partial, gauge no
 
 
 ### Area: span

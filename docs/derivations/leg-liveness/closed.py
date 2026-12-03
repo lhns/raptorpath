@@ -37,3 +37,24 @@ for qq, lab in ((q, "sim chain, run 6.3"), (0.5, "netem-like, run 2")):
 # outage3's check: among silences that do NOT end in a death (outage3 drops halved rows), S(6 s)/S(2 s)
 for nd, lab in ((18, "12 s class"), (20, "14 s class")):
     print(f"conditional on no death ({lab}): (S(6)-S_d)/(S(2)-S_d) = {max(S(n(6)) - S(nd), 0) / (S(n(2)) - S(nd)):.2f}")
+# --- second pass (review of f139aaaf) ---
+# sensitivity to the floor window w: round-1 floor entries are 5 701 B (4.5 dgrams) 24 %, ~6 650 B (5.3) ~40 %,
+# ~7 600 B (6.1) ~14 % (legfloor2.out), so w = 4 is the low end.
+print("w sensitivity (round 2, 4 612 marks; trace a = 0.16-0.28; fit a from 148 silences >= 1 s):")
+for ww in (4, 5, 6):
+    nn = lambda tau: ww + 2 * m(tau)
+    a_fit = 148 / 4612 / S(nn(1))
+    print(f"  w={ww}: trace band {0.16 * S(nn(14)) * 4612:.0f}-{0.28 * S(nn(11.7)) * 4612:.0f}, "
+          f"fit a={a_fit:.3f} band {a_fit * S(nn(14)) * 4612:.0f}-{a_fit * S(nn(11.7)) * 4612:.0f}")
+# outage3's >= 6 s / >= 2 s with a threshold alias: a stall that recovers at the 5.98 s pair reads >= 6 s on 0.25 s
+# ticks, so its '>= 6 s' survival is S at the 2.98 s pair (n = 16), not n = 18
+for nd in (18, 20):
+    for n6 in (16, 18):
+        print(f"outage3 alias check: deaths at n={nd}, '>=6 s' read at n={n6}: {max(S(n6) - S(nd), 0) / (S(n(2)) - S(nd)):.2f}")
+# like-for-like start-rate gap (near-mark >= 1 s silences): round 2 120/4612 vs round 1 18/1027
+print(f"near-mark >= 1 s rate: round 2 {120/4612:.4f}, round 1 {18/1027:.4f}, ratio {120/4612/(18/1027):.2f}")
+# Poisson P(X <= 3) at the round-1 band ends
+for lam in (6, 15):
+    print(f"Poisson P(X<=3 | {lam}) = {sum(math.exp(-lam) * lam**k / math.factorial(k) for k in range(4)):.4f}")
+# at the true BDP the ProbeRtt window would be ~37 datagrams (0.75 x ~98 Mbit/s x 6 ms / 1 253 B)
+print(f"S(n) at w = 37, client death (n = 37 + 14 = 51): {S(51):.2e}")

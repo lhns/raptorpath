@@ -27,3 +27,15 @@ eps-bounded horizon H = t1*(2^m - 1), m = ceil((ln eps/ln(1-q) + 1 - w)/2):
   netem-like, run 2    eps=1e-06: m =  9, H = 24 s
 conditional on no death (12 s class): (S(6)-S_d)/(S(2)-S_d) = 0.00
 conditional on no death (14 s class): (S(6)-S_d)/(S(2)-S_d) = 0.23
+w sensitivity (round 2, 4 612 marks; trace a = 0.16-0.28; fit a from 148 silences >= 1 s):
+  w=4: trace band 28-68, fit a=0.215 band 37-52
+  w=5: trace band 23-58, fit a=0.255 band 37-52
+  w=6: trace band 20-48, fit a=0.304 band 37-52
+outage3 alias check: deaths at n=18, '>=6 s' read at n=16: 0.41
+outage3 alias check: deaths at n=18, '>=6 s' read at n=18: 0.00
+outage3 alias check: deaths at n=20, '>=6 s' read at n=16: 0.55
+outage3 alias check: deaths at n=20, '>=6 s' read at n=18: 0.23
+near-mark >= 1 s rate: round 2 0.0260, round 1 0.0175, ratio 1.48
+Poisson P(X<=3 | 6) = 0.1512
+Poisson P(X<=3 | 15) = 0.0002
+S(n) at w = 37, client death (n = 37 + 14 = 51): 1.77e-04
