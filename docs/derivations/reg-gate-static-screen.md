@@ -91,6 +91,21 @@ It cannot answer what the VM's gate does at these stores: its reserve is not the
 
 At the default store the simulator reproduces the gate machine's split, occupancy, hand_bind and wire queues, and `bbr_rs` alone in full. Its gate reserve is a 2 ms constant, so its β, B and sender wait are ≈ 0.3× the VM's, and it reads the gate's effect at small stores optimistically by up to ≈ 25–55 symbols of store. Main is not reproduced at the default store and is not scored there.
 
+## 2.5 G7: the gate at the VM's reserve; which arm decides (registered 2026-12-03, before any G7 row was read)
+
+The review (Fable, on `bd676aa7`) asked for the reserve to be fixed rather than declared. `RWM_TEST_HOFF_L_MS` (test-seams only, `2dc69591`) pins the gate's L at the given value, split evenly over the two timer terms with ℓ = 0; arm **G7** is G with `RWM_TEST_HOFF_L_MS=7.2` (the VM's median L, `vmterms.out`).
+
+**G7's stage 0** (`stage0b.sh`: default store, seeds 42, 7, 11, 501, 502, 503, the same binary as stage 0b). It **passes** if all of these hold, on medians over its six rows against plan 69's VM G rows (K G and G1 CAND, §2.2):
+1. executes: `[HOFF]` L = 7.20 ms on every gate=on client line, every row;
+2. B leg 0 within 0.75 × 78 to 1.25 × 90 (58–113) and leg 1 within 0.75 × 16 to 1.25 × 18 (12–23);
+3. β leg 0 within 0.75 × 83.5 to 1.25 × 101 (63–126) and leg 1 within 0.75 × 16.8 to 1.25 × 19.0 (12.6–23.8);
+4. sender wait leg 0 and leg 1 within 0.75 × 7.8 to 1.25 × 9.5 ms (5.9–11.9);
+5. the leg-1 start-up exit (§2.6) before 2 s on every row.
+
+**Which arm decides, fixed now:** if G7 passes, **G7 decides D1, D2 and D4** and G (the 2 ms reserve) is reported beside it on every line. Otherwise **G decides**, scoped to its 2 ms reserve, and G7 is reported. Prediction: W₉₅(G7) − W₉₅(G) lies in 0–55 (§2.3's threshold shift).
+
+**Arm-off identity:** on the seam binary M, R and G at the default store s42 must be byte-equal (`-c.log`) to stage 0's rows (built without the seam), and M W 320 s42 to round 1's fidelity row. **Release identity:** `relid.sh` builds `raptorpath` in release (crate dir, same paths) at `67a5ba59` twice and at `2dc69591`; binary, `.text` and `.rodata` must be equal.
+
 ## 3. Instrument and binary
 
 - **Binary.** `sim_full_store` built at this registration's commit (main `67a5ba59` plus test code and docs only), `--release --features sim,test-seams`, `RUSTFLAGS="--cfg tokio_unstable"`, in one Docker container with a fresh target volume. The identity row runs in the same container on the same binary (round 2 §7.1: a rebuild is not byte-reproducible).
