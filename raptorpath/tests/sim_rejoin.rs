@@ -145,7 +145,10 @@ fn live_readout_runs_and_a_quiet_row_has_no_death_and_no_attempt() {
     assert_complete(&r);
     for side in ["c", "s"] {
         let t = ticks(&r, side, 0);
-        assert!(t.len() > 20, "side {side}: only {} [LIVE] ticks", t.len());
+        // The server's sender loop wakes about once per report tick (2 s) when idle, so its ticks are
+        // sparser than the client's 250 ms; a state change always prints at the iteration that makes it.
+        let min = if side == "c" { 20 } else { 8 };
+        assert!(t.len() > min, "side {side}: only {} [LIVE] ticks", t.len());
         let last = t.last().unwrap();
         assert_eq!((last.u("deaths"), last.u("att"), last.u("nlive0")), (0, 0, 0), "side {side}: {last:?}");
     }
