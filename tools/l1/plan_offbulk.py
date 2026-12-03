@@ -483,7 +483,8 @@ def session_stages(reg):
     else:
         out = {"offbulk-1": ["G"] + core, "offbulk-2": ext}
     if os.environ.get("LD_OB_AA") == "1":      # the A/A calibration (both arms one binary): the Bulk stage G compares BASE with main and refuses equal binaries, and the question is not asked of an unchanged build
-        out = {k: [s for s in v if s not in G_STAGES] for k, v in out.items()}      # G and GZ both: neither asks anything of an unchanged build
+        only = [x for x in os.environ.get("LD_OB_AA_STAGES", "").replace(",", "").upper()]      # the calibration asks one question (the windowed clause at A c8): LD_OB_AA_STAGES=A runs A alone
+        out = {k: [s for s in v if s not in G_STAGES and (not only or s in only)] for k, v in out.items()}      # G and GZ both: neither asks anything of an unchanged build
     return {k: v for k, v in out.items() if v}
 
 
@@ -499,7 +500,7 @@ def session_budget(reg, token):
     if token == "offbulk-1":
         return CORE_WORST_S, HARD_OFFSET_S
     if token == "offbulk-2" and multi(reg):
-        return budget(reg, list(CORE))["sessions"][1][1], HARD_OFFSET_S
+        return budget(reg, session_stages(reg)["offbulk-2"])["sessions"][1][1], HARD_OFFSET_S
     ext = [s for s in stages if s in EXT]
     n_arms = len(arms(reg))
     cost = INSTALL_S
