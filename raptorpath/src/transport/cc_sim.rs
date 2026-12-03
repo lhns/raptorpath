@@ -3039,6 +3039,8 @@ fn or_jobs(rev: Rev, seeds: std::ops::Range<u64>, filter: &str) -> Vec<OrJob> {
         push("c2_fwd", c2(3, 0), 2 * d2, None);
         push("c2_ret", c2(0, 3), 2 * d2, None);
         push("c2_both", c2(3, 3), 2 * d2, None);
+        // §5 (the correction's readout): C2W, where bbr_rs idles on some seeds
+        push("c2w_both", c2(4, 4), 2 * d2, None);
         for (arm, l) in [("c2_snd05", 500), ("c2_snd10", 1000)] {
             let mut sc = c2(0, 0);
             sc.ovr.snd_stall = Some((0.02, us(l)));
@@ -3063,8 +3065,28 @@ fn or_jobs(rev: Rev, seeds: std::ops::Range<u64>, filter: &str) -> Vec<OrJob> {
             sc.ovr.rcv_stall = Some((0.02, us(l)));
             push(arm, sc, 2 * d1, None);
         }
+        // §5: c1s app-limited (the VM's c1s rows are app-limited: alcheck.out), saturated to 2 s, then 0.9 C
+        for (arm, snd, rcv) in [
+            ("c1_al_none", 0, 0),
+            ("c1_al_snd025", 250, 0),
+            ("c1_al_snd050", 500, 0),
+            ("c1_al_rcv010", 0, 100),
+            ("c1_al_rcv025", 0, 250),
+            ("c1_al_rcv050", 0, 500),
+        ] {
+            let mut sc = c1();
+            sc.bulk_until = Duration::from_secs(2);
+            sc.supply = 0.9 * c1r * OR_F;
+            if snd > 0 {
+                sc.ovr.snd_stall = Some((0.02, us(snd)));
+            }
+            if rcv > 0 {
+                sc.ovr.rcv_stall = Some((0.02, us(rcv)));
+            }
+            push(arm, sc, 2 * d1, None);
+        }
         // ratchet: saturated to 6 s, then a 0.91 C source (ba); the brief's order, 0.91 C to 16 s then bulk (ab)
-        for (arm, jf, jr) in [("al_ba_both", 3, 3), ("al_ba_fwd", 3, 0), ("al_ba_none", 0, 0)] {
+        for (arm, jf, jr) in [("al_ba_both", 3, 3), ("al_ba_fwd", 3, 0), ("al_ba_none", 0, 0), ("al_ba_ret", 0, 3)] {
             let mut sc = c2(jf, jr);
             sc.bulk_until = Duration::from_secs(6);
             sc.supply = 0.91 * c2r * OR_F;
@@ -3147,6 +3169,10 @@ fn or_run(j: &OrJob, var: &str, smoke: bool) -> String {
     let (mut rho, mut sf, mut tf, mut tt) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut dl, mut dh, mut dr, mut dp, mut ex, mut tx) = (vec![], vec![], vec![], vec![], vec![], vec![]);
     let (mut n, mut nmiss, mut nboth, mut nsf, mut nover) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    // post hoc (§4.2): the receiver span read between the largest arrivals the two ACKs carry,
+    // R' = srv_arr_max(a_k) - srv_arr_max(a_j), so no send-tick mapping enters it.
+    let (mut sf2, mut tf2, mut rise2, mut fall2) = (vec![], vec![], vec![], vec![]);
+    let (mut ntf2, mut nsf2) = (0u64, 0u64);
     for s in r.sample_log.iter().filter(|s| !s.al && s.t1 >= base + from) {
         let d = |i: Instant| i.saturating_duration_since(base);
         let (t0, t1, s0, s1) = (d(s.t0), d(s.t1), d(s.s0), d(s.s1));
@@ -3175,6 +3201,22 @@ fn or_run(j: &OrJob, var: &str, smoke: bool) -> String {
         }
         // an over-reading sample: does the timing factor carry it, or the service factor?
         nover += 1;
+        {
+            let r2 = p1.0.as_secs_f64() - p0.0.as_secs_f64();
+            let (sp, ap) = ((s1 - s0).as_secs_f64(), (t1 - t0).as_secs_f64());
+            let sfv2 = (s.bytes as f64 / c) / r2;
+            let tfv2 = r2 / sp.max(ap);
+            sf2.push(sfv2);
+            tf2.push(tfv2);
+            if tfv2 > 1.005 {
+                ntf2 += 1;
+                rise2.push((r2 - sp) * 1e3);
+                fall2.push((r2 - ap) * 1e3);
+            }
+            if sfv2 > 1.005 {
+                nsf2 += 1;
+            }
+        }
         if dfwd > 0.0 && dpost < 0.0 {
             nboth += 1;
         }
@@ -3214,6 +3256,13 @@ fn or_run(j: &OrJob, var: &str, smoke: bool) -> String {
             q_at(&mut dh, 0.5),
             q_at(&mut dr, 0.5),
             q_at(&mut dp, 0.5)
+        );
+        out += &format!(
+            " | posthoc over_tf2={ntf2} over_sf2={nsf2} sf2={:.4} tf2={:.4} rise2_ms={:.3} fall2_ms={:.3}",
+            q_at(&mut sf2, 0.5),
+            q_at(&mut tf2, 0.5),
+            q_at(&mut rise2, 0.5),
+            q_at(&mut fall2, 0.5)
         );
     }
     if let Some((a, b)) = j.al {

@@ -192,3 +192,140 @@ continuous), committed with its predicted effect, and only then run as a `cfg(te
 arms, the `bbr_rs` and `cc_sim` default suites (with the variant forced on), and the c2 window/collapse tests.
 Readouts for it: o on every arm, under-read on the J = 0 arms, `util` and idle epochs on c2_both and on c2 with
 ±4 ms (C2W), where idling appears.
+
+## 4. Result (scored once as registered; `bbrrs-overread-cause/score.out`)
+
+**What ran.** Registration and harness at `80a8e028` (pushed before any row). Smoke: seed 999, every arm, witnesses
+only (`smoke.log`): `unit` 1.00000, f 0.977, truth-map misses 0, stalls firing. Grid: one container
+(`rust:1-slim-bookworm`, 12 threads), 144 runs, 599 s, `grid.log`; `score.py grid.log` → `score.out`. No run was
+voided or rerun. One scorer fix after the grid: it now skips the `OR jobs=`/`OR wall=` header lines, which carry no
+arm (it crashed on them); no statistic changed. **The J = 0 arms are byte-identical across seeds** (nothing random
+enters them; the gain cycle is inert, `bbrrs-vs-reference.md` B2), so they are effectively n = 1.
+`transport::bbr_rs` 23 passed and `transport::cc_sim` 13 passed (35 ignored) on the harness commit's snapshot.
+
+### 4.1 Readouts [sim] (median over 8 seeds; range of o)
+
+| arm | o | o range | p95 b̂/C | m̂ ms | W/BDP | util | over-reading samples: tf share / sf share / median sf | largest median post fall |
+|---|---|---|---|---|---|---|---|---|
+| c2_none | +0.0019 | — | 1.0020 | 10.2 | 2.07 | 0.9991 | none | — |
+| c2_fwd | +0.0007 | +0.0001…+0.0011 | 1.0017 | 10.1 | 2.06 | 0.9986 | none | — |
+| c2_ret | **+0.0510** | +0.0453…+0.0564 | 1.0725 | 9.2 | 2.27 | 0.9985 | 0.617 / 0.685 / 1.0188 | ret +1.14 ms (lag −0.42) |
+| c2_both | **+0.0474** | +0.0414…+0.0498 | 1.0669 | 10.0 | 2.46 | 0.9982 | 0.594 / 0.673 / 1.0158 | ret +1.10 ms (lag −0.42) |
+| c2_snd05 / snd10 | +0.0052 / +0.0075 | | 1.008 / 1.009 | 10.2 | 2.13 / 2.19 | 0.9990 | 0.14 / 0.11 tf share | proc +0.10 / +0.15 ms |
+| c2_rcv05 / rcv10 | +0.0030 / +0.0038 | | 1.004 / 1.005 | 10.2 | 2.12 / 2.18 | 0.9990 | none | — |
+| c1_none | +0.0005 | — | 1.0005 | 2.10 | 2.13 | 1.0000 | none | — |
+| c1_none_g10 | +0.0011 | — | 1.0011 | 2.02 | 2.04 | 1.0000 | none | — |
+| c1_snd010 / snd025 | +0.0016 / +0.0008 | | ≤ 1.0021 | 2.10 | 2.18 / 2.26 | 1.0000 | none | — |
+| c1_rcv010 / rcv025 | +0.0016 / +0.0008 | | ≤ 1.0021 | 2.10 | 2.18 / 2.26 | 1.0000 | none | — |
+
+Ratchet (`ORA`), b̂/C at the end of the 0.91 C phase minus at the end of the saturated phase, per seed:
+
+| arm | rise per seed | d/C in the phase |
+|---|---|---|
+| al_ba_both | +0.019, +0.050, +0.093, −0.016, +0.014, +0.048, −0.012, +0.093 (≥ 0.03 in 4/8); b̂ fell on 3–13 reads per seed | 0.915 |
+| al_ba_fwd | +0.001 … +0.003 | 0.914 |
+| al_ba_none | 0.000 (8/8) | 0.915 |
+| al_ab_both | Start-up held through the 0.91 C phase (share 0.998, b̂ 0.96–0.97 × C); after the switch to bulk 1.04–1.09 | 0.909 |
+
+### 4.2 Verdicts (as registered)
+
+- **Unit: settled.** `unit` = 1.00000 and f = 0.977 in every run: the controller's bytes are the link's bytes, and
+  the r4 baseline 1.0235 is 1/f. Sim o and VM o (on C_q) are the same quantity.
+- **Mechanism: PARTIAL.** (a) forward-only = none (|Δo| 0.0012) ✓; (b) return-only +0.051 ≥ both − 0.015 ✓;
+  (c) the witness failed: only 0.59–0.62 of the over-reading samples carry the excess in the registered timing
+  factor (rule ≥ 0.8), and their median service factor is 1.016–1.019 (rule ≤ 1.005). `ret` is the largest fall
+  in both arms ✓. So the over-read needs return-path delay variation and nothing on the forward path; the
+  per-sample split is not yet shown (§5.1).
+- **Host noise at c1: NOT REPRODUCED.** No stall model over-reads at c1 (o ≤ +0.0016 against the VM's +0.069), and
+  at c2 the sender stall adds ≤ +0.006 and the receiver stall ≤ +0.002, as §2.2 predicted against the reviewer's
+  "same term". The VM's c1s over-read is not explained by these models while the link is saturated.
+- **Ratchet: CONFIRMED** by the rule (al_ba_both ≥ 0.03 in 4/8; controls ≤ 0.003 in 8/8). It is not monotone:
+  b̂ fell on 3–13 reads per seed and two seeds ended below their saturated value. The arms show the rise needs
+  return-path variation; they do not split raise-only admission from the empty queue no longer absorbing forward
+  jitter (§5.3).
+
+### 4.3 Predictions scored
+
+Held: every o band in §3.4 (c2_none, c2_fwd, c2_ret, c2_both, all stall arms at c2 and c1, c1_none); unit and f;
+`ret` as the largest fall. Missed: c1_none_g10 reads +0.0011, above c1_none's +0.0005 (its ≤ 0.010 bound held);
+the witness clause (above); al_ba_both's b̂ is not monotone.
+
+**Scope.** The sim reproduces +0.047–0.051 at c2 from return-path jitter alone, about half of the VM's +0.09. The
+rest of c2's VM excess and all of c1s's are open.
+
+## 5. Post hoc, and the correction (registered here, before any row of it)
+
+Everything in this section is outside §3's registered set. It is written and pushed before its rows run.
+
+### 5.1 A witness that reads R without the send-tick map
+
+`lag` falls by −0.419 ms in c2_ret, c2_both and al_ab_both alike: 4 × 1 309 B / C. At R ≈ 22 ms that is
+0.019, the median sf − 1. So the service-factor excess looks like the registered witness's map, which reads a
+send tick by its **last** datagram: after compressed ACKs the sender sends bursts in one tick, so a packet
+mid-burst is read as arriving a few packets late, which shortens R at the start. **R′** reads the receiver span
+between the largest arrivals the two ACKs carry, R′ = srv_arr_max(a_k) − srv_arr_max(a_j): exact at the start,
+too long at the end when k is not its frame's largest (so it over-states tf; the two witnesses bracket it).
+
+- **Prediction:** over the over-reading samples in c2_ret and c2_both, median sf′ = (B/C)/R′ ≤ 1.005 and the
+  share with tf′ = R′ / max(S, A) > 1.005 ≥ 0.8.
+- **If sf′ stays ≈ 1.019**, B counts about four packets the span did not carry: a second mechanism (per-packet
+  sampling at frame edges), which a longer span would not fix.
+- **Identity of the rerun:** the default rerun's `OR` fields must equal `grid.log` per seed (the edits are
+  witness-only and new arms).
+
+### 5.2 c1s is app-limited on the VM: a new hypothesis
+
+`store-inputs-bbrrs/alcheck.out`: on every c1s path-row about 38 000–44 000 samples per s are rejected as
+app-limited (≈ 0.4–0.5 of the acked packets at 1 Gbit/s), on every LATE tick [rows]. d/C_q is not checked here.
+§2.2's "little over-read" for receiver stalls assumed a busy bottleneck (the largest acked arrived just before the
+ACK). Under an app-limited, bursty source the arrivals are sparse, so a stall can hold the start ACK's largest
+packet for up to L, while the 1 ms source bursts supply forward rises; and app-limited samples are admitted
+raise-only.
+
+Arms (c1 link, bulk to 2 s, then 0.9 C in 1 ms chunks, 10 s; readouts at t ≥ 2 s): c1_al_none, c1_al_snd025,
+c1_al_snd050, c1_al_rcv010, c1_al_rcv025, c1_al_rcv050.
+- **Predictions:** c1_al_none o ≤ 0.01; c1_al_rcv025 o − o(c1_al_none) ≥ 0.03, rising with L (rcv010 < rcv025 <
+  rcv050); sender stalls ≤ 0.02 above c1_al_none.
+- **Rule:** **REPRODUCED (app-limited host noise)** if a receiver or sender arm with L_max ≤ 0.25 ms reads
+  o − o(c1_al_none) ≥ 0.05; the 0.5 ms arms are the dose check, not the rule.
+
+### 5.3 Splitting the ratchet
+
+`al_ba_ret` (forward 0, return ±3 ms; as al_ba_both otherwise). **Prediction:** rises ≥ 0.03 in ≥ 4/8 like
+al_ba_both, so the return-path fall plus raise-only admission suffices and forward jitter is not needed.
+
+### 5.4 The correction (formula first)
+
+The over-read is the upper extreme, over every admitted sample in 10 rounds, of m / (R − m) with
+m = min(Δfwd, −Δpost) bounded by the return path's delay range, not by R. Two levers follow from the formula:
+lengthen R, and require more than one late start ACK.
+
+```text
+ρ_K  = B_K / max(S_K, A_K)      the sample over K chained flights: its start is the start of the
+                                previous flight's sample (rec(j).start for the packet j acked at a_j)
+ρ    = min(ρ_1, ρ_2)            k2min (the candidate)
+ρ    = ρ_2                      k2 (the 1/K check)
+e_2  ≈ m_2 / (R_2 − m_2),  R_2 ≈ 2 R_1        so k2 roughly halves the excess
+```
+
+| symbol | provenance |
+|---|---|
+| B_K, S_K, A_K | the sampler's own quantities (B:383–402), over K flights; the chain is one stored start per send record |
+| K = 2 | **declared**: the smallest K for which an over-read of the min needs two start ACKs, one flight apart, both late with the forward path rising; and for which the bound halves |
+| min | declared: a min of two samples over-reads only if both do |
+| guard, filter, app-limited rule | unchanged (the guard reads the one-flight interval; the app-limited bit is k's own, so a two-flight span across a phase change is not flagged) |
+
+No δ, ρ (retention) or hint enters, no threshold: ρ is continuous in every input. It is a `cfg(test)` `Rev`
+switch (`k2`, `k2min`); `OR_FORCE_VAR=k2|k2min` turns it on in every controller a test builds, so the default
+suites run under it. The release binary must stay identical (sha at base `1d3b4cd8` against the head).
+
+**Predictions (variant against default on the same arms, seeds 601–608):**
+- k2: o(c2_both) and o(c2_ret) ∈ [0.35, 0.65] × default (the 1/K shape);
+- k2min: o(c2_both) ≤ 0.5 × default; o on every J = 0 arm ≥ −0.010 (no under-read beyond 1 %);
+- util on c2_both ≥ default − 0.005; idle epochs on c2w_both (±4 ms) ≤ default + 3 of all epochs;
+- al_ba_both under k2min: rise ≥ 0.03 in ≤ 2 of 8;
+- `transport::bbr_rs` (23) and `transport::cc_sim` (13) default suites pass with `OR_FORCE_VAR` = k2 and k2min;
+  `c2_stale_collapse_readouts` reported for default and k2min.
+- **Rule: k2min is the VM candidate** if its o(c2_both) ≤ 0.5 × default, every J = 0 arm ≥ −0.010, util and
+  idle hold as above and the suites pass; otherwise no candidate, and the K10 verdict rests on §4 alone.
+- k2min thins the ratchet's admissions; it does not remove the raise-only rule that causes it.

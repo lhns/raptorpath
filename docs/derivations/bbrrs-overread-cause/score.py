@@ -46,7 +46,8 @@ def main():
         arms[arm].append(d)
     order = ["c2_none", "c2_fwd", "c2_ret", "c2_both", "c2_snd05", "c2_snd10", "c2_rcv05", "c2_rcv10",
              "c1_none", "c1_none_g10", "c1_snd010", "c1_snd025", "c1_rcv010", "c1_rcv025",
-             "al_ba_both", "al_ba_fwd", "al_ba_none", "al_ab_both", "c2w_both"]
+             "al_ba_both", "al_ba_fwd", "al_ba_none", "al_ba_ret", "al_ab_both", "c2w_both",
+             "c1_al_none", "c1_al_snd025", "c1_al_snd050", "c1_al_rcv010", "c1_al_rcv025", "c1_al_rcv050"]
     M = {}
     print(f"var={var}")
     print("arm n | o (min..max) p95 | mhat W/BDP util idle_eps su | unit f | witness: over tf% both% sf% rho sf tf R | over: exc tfx | fall ms lag hold ret proc")
