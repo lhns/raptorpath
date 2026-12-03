@@ -55,6 +55,9 @@ fn first_close_and_last_arrival(r: &ChildRun, side: &str) -> Option<(u64, u64)> 
 #[test]
 fn the_end_is_t_end_after_the_last_arrival_and_the_option_reaches_quinn() {
     const T_REP_MS: u64 = 2_000; // `REPORT_INTERVAL`
+    // The harness reads the end after the engine returned, i.e. after `end_all`'s flush (an unreachable peer never
+    // acks the CLOSE, so quinn drains for its closing period, capped at END_FLUSH_CAP = 3 s).
+    const FLUSH_MS: u64 = 3_000;
     for (idle, port) in [(None, 47_400), (Some(120u64), 47_410)] {
         let r = blackout_row(idle, port);
         let t_end = idle.unwrap_or(30);
@@ -70,8 +73,8 @@ fn the_end_is_t_end_after_the_last_arrival_and_the_option_reaches_quinn() {
         let ended = (r.virt_s * 1000.0) as u64;
         assert!(ended >= last_arrival + t_end * 1000, "ended before T_end: {ended} ms, last arrival {last_arrival} ms");
         assert!(
-            ended <= last_arrival + t_end * 1000 + T_REP_MS + 250,
-            "ended later than one report tick after T_end: {ended} ms, last arrival {last_arrival} ms"
+            ended <= last_arrival + t_end * 1000 + T_REP_MS + FLUSH_MS + 250,
+            "ended later than one report tick (and the flush) after T_end: {ended} ms, last arrival {last_arrival} ms"
         );
         let (closed_at, srv_last) = first_close_and_last_arrival(&r, "s").expect("the server's connection idled out in the run");
         println!("  server close at {closed_at} ms, its last arrival {srv_last} ms");
