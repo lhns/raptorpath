@@ -1,15 +1,16 @@
 === per stratum (marks = 10 s marks with a full window; caught = dip identified)
+windows whose lowest tick was below an init_cwnd tick in the same window, read as init_cwnd: {'marks': 2}
 
 69c2 B c1d: rows 12, path-rows 24, marks 118, caught 84; null (a_k + 5 s) caught 13 of 101
   ticks at t >= 9.6 s equal to init_cwnd 240000 B: 42 in a mark window, 1 outside; equal to 4*MTU: 7 in, 0 outside (windows cover ~13 % of the time)
-  caught dips by case: {'product': 37, 'floor': 7, 'init': 40}
+  caught dips by case: {'product': 35, 'floor': 7, 'init': 42}
   path-rows by their lowest case (init < floor < product): {'product': 9, 'floor': 2, 'init': 13}
-  kappa* = (D/0.75)/(C*2ms) over floor+product dips (n=44): min 0.0310 median 0.458 max 1.481
-    dips with kappa* < 0.05: 7 of 44
-    dips with kappa* < 0.25: 16 of 44
-    dips with kappa* < 0.5: 26 of 44
-    dips with kappa* < 1.0: 34 of 44
-    dips with kappa* < 2.1: 44 of 44
+  kappa* = (D/0.75)/(C*2ms) over floor+product dips (n=42): min 0.0310 median 0.458 max 1.481
+    dips with kappa* < 0.05: 7 of 42
+    dips with kappa* < 0.25: 16 of 42
+    dips with kappa* < 0.5: 25 of 42
+    dips with kappa* < 1.0: 32 of 42
+    dips with kappa* < 2.1: 42 of 42
   same in units of the leg's delivered wire rate: min 0.1001 median 0.850 max 3.762
 
 69c2 B c1s: rows 12, path-rows 12, marks 92, caught 78; null (a_k + 5 s) caught 16 of 89
@@ -173,7 +174,7 @@ other c1s: rows 187, path-rows 187, marks 994, caught 730; null (a_k + 5 s) caug
    ('69c2 B c1d', 'c1d-400@def-B-s42-r2-a1-c.log', '1', 50.2, 52208, 'product', 0.2784, 0.4579)
    ('69c2 B c1d', 'c1d-400@def-B-s42-r3-a1-c.log', '0', 20.1, 108233, 'product', 0.5772, 1.3948)
    ('69c2 B c1d', 'c1d-400@def-B-s42-r3-a1-c.log', '0', 30.1, 108233, 'product', 0.5772, 1.3948)
-   ('69c2 B c1d', 'c1d-400@def-B-s42-r3-a1-c.log', '0', 40.3, 154686, 'product', 0.825, 1.9934)
+   ('69c2 B c1d', 'c1d-400@def-B-s42-r3-a1-c.log', '0', 40.1, 240000, 'init', 1.28, 3.0929)
    ('69c2 B c1d', 'c1d-400@def-B-s42-r3-a1-c.log', '0', 50.1, 240000, 'init', 1.28, 3.0929)
    ('69c2 B c1d', 'c1d-400@def-B-s42-r3-a1-c.log', '1', 40.1, 124994, 'product', 0.6666, 1.6713)
    ('69c2 B c1d', 'c1d-400@def-B-s42-r3-a1-c.log', '1', 50.1, 106049, 'product', 0.5656, 1.4179)
@@ -196,7 +197,7 @@ other c1s: rows 187, path-rows 187, marks 994, caught 730; null (a_k + 5 s) caug
    ('69c2 B c1d', 'c1d-400@def-B-s42-r6-a1-c.log', '1', 20.1, 240000, 'init', 1.28, 3.2343)
    ('69c2 B c1d', 'c1d-400@def-B-s42-r6-a1-c.log', '1', 30.1, 240000, 'init', 1.28, 3.2343)
    ('69c2 B c1d', 'c1d-400@def-B-s42-r6-a1-c.log', '1', 40.1, 240000, 'init', 1.28, 3.2343)
-   ('69c2 B c1d', 'c1d-400@def-B-s42-r6-a1-c.log', '1', 50.7, 72916, 'product', 0.3889, 0.9826)
+   ('69c2 B c1d', 'c1d-400@def-B-s42-r6-a1-c.log', '1', 50.2, 240000, 'init', 1.28, 3.2343)
    ('69c2 B c1d', 'c1d-400@def-B-s7-r1-a1-c.log', '0', 20.1, 240000, 'init', 1.28, 2.9443)
    ('69c2 B c1d', 'c1d-400@def-B-s7-r1-a1-c.log', '0', 30.1, 240000, 'init', 1.28, 2.9443)
    ('69c2 B c1d', 'c1d-400@def-B-s7-r1-a1-c.log', '0', 40.1, 240000, 'init', 1.28, 2.9443)
@@ -1334,7 +1335,7 @@ other c1s: rows 187, path-rows 187, marks 994, caught 730; null (a_k + 5 s) caug
 === b̂-free ratchet bound: per path-row, the largest fall of P = b̂·m̂ from a product dip to any later caught dip
    69c2 B c1d c1d-400@def-B-s42-r1-a1-c.log leg 1: P fell x0.7163 (277649 B at 40.1 s -> 198883 B at 50.1 s); m̂ <= 1.6e+03 us
    69c2 B c1d c1d-400@def-B-s42-r2-a1-c.log leg 1: P fell x0.2102 (248418 B at 10.3 s -> 52208 B at 40.2 s); m̂ <= 471 us
-   69c2 B c1d c1d-400@def-B-s42-r3-a1-c.log leg 0: P fell x6.463e-06 (154686 B at 40.3 s -> 240000 B at 50.1 s); m̂ <= 0.0145 us
+   69c2 B c1d c1d-400@def-B-s42-r3-a1-c.log leg 0: P fell x9.237e-06 (108233 B at 20.1 s -> 240000 B at 40.1 s); m̂ <= 0.0207 us
    69c2 B c1d c1d-400@def-B-s42-r3-a1-c.log leg 1: P fell x0.8484 (124994 B at 40.1 s -> 106049 B at 50.1 s); m̂ <= 1.9e+03 us
    69c2 B c1d c1d-400@def-B-s42-r4-a1-c.log leg 0: P fell x1 (21436 B at 40.1 s -> 21436 B at 50.2 s); m̂ <= 2.24e+03 us
    69c2 B c1d c1d-400@def-B-s42-r5-a1-c.log leg 1: P fell x1.342 (74767 B at 20.3 s -> 100357 B at 40.9 s); m̂ <= 3.01e+03 us
@@ -1355,14 +1356,14 @@ other c1s: rows 187, path-rows 187, marks 994, caught 730; null (a_k + 5 s) caug
    69c2 B c1s c1s-400@def-B-s7-r4-a1-c.log leg 0: P fell x0.3743 (197253 B at 10.1 s -> 73837 B at 50.1 s); m̂ <= 839 us
    69c2 B c1s c1s-400@def-B-s7-r5-a1-c.log leg 0: P fell x1.449 (19696 B at 160.7 s -> 28531 B at 180.6 s); m̂ <= 3.24e+03 us
    69c2 B c1s c1s-400@def-B-s7-r6-a1-c.log leg 0: P fell x0.5684 (208314 B at 10.1 s -> 118415 B at 20.2 s); m̂ <= 1.27e+03 us
-  69c2 B c1d: {'path-rows': 24, 'no product dip followed by a caught dip': 12, 'with a pair': 12, 'm̂_j < 2 ms (P fell by > 2/2.24)': 5, '  of which m̂_j < 1 ms': 6, 'm̂_j = 0 us (init after a product dip)': 3, 'not shown (P_j/P_i >= 0.893)': 4}
-  69c2 B c1s: {'path-rows': 12, 'with a pair': 11, 'm̂_j < 2 ms (P fell by > 2/2.24)': 6, '  of which m̂_j < 1 ms': 8, 'not shown (P_j/P_i >= 0.893)': 2, 'm̂_j = 0 us (init after a product dip)': 3, 'no product dip followed by a caught dip': 1}
-  other c1d: {'path-rows': 154, 'no product dip followed by a caught dip': 61, 'with a pair': 93, 'not shown (P_j/P_i >= 0.893)': 40, 'm̂_j < 2 ms (P fell by > 2/2.24)': 30, '  of which m̂_j < 1 ms': 42, 'm̂_j = 0 us (init after a product dip)': 23}
-  other c1s: {'path-rows': 187, 'with a pair': 113, 'm̂_j < 2 ms (P fell by > 2/2.24)': 59, '  of which m̂_j < 1 ms': 44, 'no product dip followed by a caught dip': 74, 'not shown (P_j/P_i >= 0.893)': 40, 'm̂_j = 0 us (init after a product dip)': 14}
+  69c2 B c1d: {'null: path-rows with a pair': 3, 'null: pair falls below 0.893': 3, 'null: falls to init': 0, 'path-rows': 24, 'no product dip followed by a caught dip': 12, 'with a pair': 12, 'm̂_j < 2 ms (P fell by > 2/2.24)': 5, '  of which m̂_j < 1 ms': 6, 'm̂_j = 0 us (init after a product dip)': 3, 'not shown (P_j/P_i >= 0.893)': 4}
+  69c2 B c1s: {'null: path-rows with a pair': 3, 'null: pair falls below 0.893': 2, 'null: falls to init': 0, 'path-rows': 12, 'with a pair': 11, 'm̂_j < 2 ms (P fell by > 2/2.24)': 6, '  of which m̂_j < 1 ms': 8, 'not shown (P_j/P_i >= 0.893)': 2, 'm̂_j = 0 us (init after a product dip)': 3, 'no product dip followed by a caught dip': 1}
+  other c1d: {'null: path-rows with a pair': 5, 'null: pair falls below 0.893': 2, 'null: falls to init': 0, 'path-rows': 154, 'no product dip followed by a caught dip': 61, 'with a pair': 93, 'not shown (P_j/P_i >= 0.893)': 40, 'm̂_j < 2 ms (P fell by > 2/2.24)': 30, '  of which m̂_j < 1 ms': 42, 'm̂_j = 0 us (init after a product dip)': 23}
+  other c1s: {'null: path-rows with a pair': 8, 'null: pair falls below 0.893': 4, 'null: falls to init': 0, 'path-rows': 187, 'with a pair': 113, 'm̂_j < 2 ms (P fell by > 2/2.24)': 59, '  of which m̂_j < 1 ms': 44, 'no product dip followed by a caught dip': 74, 'not shown (P_j/P_i >= 0.893)': 40, 'm̂_j = 0 us (init after a product dip)': 14}
 
 === strict ratchet bound (both dips fingerprinted: init_cwnd, or the exact D at >= 2 marks of the path-row)
    69c2 B c1d c1d-400@def-B-s42-r2-a1-c.log leg 1: P x0.5549 (94093 B at 20.1 s -> 52208 B at 40.2 s); m̂ <= 1.24e+03 us
-   69c2 B c1d c1d-400@def-B-s42-r3-a1-c.log leg 0: P x9.237e-06 (108233 B at 20.1 s -> 240000 B at 50.1 s); m̂ <= 0.0207 us
+   69c2 B c1d c1d-400@def-B-s42-r3-a1-c.log leg 0: P x9.237e-06 (108233 B at 20.1 s -> 240000 B at 40.1 s); m̂ <= 0.0207 us
    69c2 B c1d c1d-400@def-B-s42-r4-a1-c.log leg 0: P x1 (21436 B at 40.1 s -> 21436 B at 50.2 s); m̂ <= 2.24e+03 us
    69c2 B c1d c1d-400@def-B-s42-r6-a1-c.log leg 0: P x1 (85785 B at 30.1 s -> 85785 B at 40.1 s); m̂ <= 2.24e+03 us
    69c2 B c1d c1d-400@def-B-s7-r5-a1-c.log leg 0: P x1.154e-05 (86647 B at 20.1 s -> 240000 B at 50.2 s); m̂ <= 0.0258 us
@@ -1378,3 +1379,28 @@ other c1s: rows 187, path-rows 187, marks 994, caught 730; null (a_k + 5 s) caug
   69c2 B c1s: {'path-rows': 12, 'not shown': 5, 'no fingerprinted pair': 6, 'm̂ < 1 ms': 1}
   other c1d: {'path-rows': 154, 'no fingerprinted pair': 105, 'not shown': 44, 'm̂ < 1 ms': 1, 'm̂ = 0 us': 4}
   other c1s: {'path-rows': 187, 'not shown': 67, 'no fingerprinted pair': 100, 'm̂ < 1 ms': 7, '1 <= m̂ < 2 ms': 6, 'm̂ = 0 us': 7}
+
+=== latch check: mark windows after a path-row's first on-mark init_cwnd tick that hold / lack an init_cwnd tick
+  69c2 B c1d: {'path-rows latched': 13, 'hold': 29, 'lack': 1}
+  69c2 B c1s: {'path-rows latched': 4, 'lack': 1, 'hold': 9}
+  other c1d: {'path-rows latched': 58, 'hold': 62, 'lack': 14}
+  other c1s: {'path-rows latched': 43, 'hold': 79, 'lack': 2}
+  windows lacking it (stratum, row, leg, window start, lowest tick t, D):
+    ('other c1d', 'c1d-400@def-BASE-s7-r6-a1-c.log', '0', 20.0, 20.3, 307742)
+    ('other c1d', 'c1d-400@def-BASE-s7-r6-a1-c.log', '0', 30.0, 30.3, 367160)
+    ('other c1d', 'c1d-400@def-BASE-s7-r6-a1-c.log', '0', 40.0, 40.3, 325340)
+    ('other c1d', 'c1d-400@def-BASE-s7-r6-a1-c.log', '1', 30.0, 30.3, 322327)
+    ('other c1d', 'c1d-400@def-BASE-s7-r6-a1-c.log', '1', 40.0, 40.8, 334353)
+    ('other c1s', 'c1s-400@def-BASE-s7-r1-a1-c.log', '0', 40.2, 40.8, 341844)
+    ('69c2 B c1d', 'c1d-400@def-B-s7-r3-a1-c.log', '0', 30.1, 30.6, 430348)
+    ('69c2 B c1s', 'c1s-400@def-B-s42-r3-a1-c.log', '0', 40.2, 40.8, 328046)
+    ('other c1d', 'c1d-400@def-CAND-s42-r6-a1-c.log', '0', 20.0, 19.8, 240688)
+    ('other c1d', 'c1d-400@def-CANDS-s7-r1-a1-c.log', '0', 20.0, 20.8, 298186)
+    ('other c1d', 'c1d-400@def-CANDS-s7-r1-a1-c.log', '0', 30.0, 30.8, 322934)
+    ('other c1d', 'c1d-400@def-CANDS-s7-r1-a1-c.log', '0', 40.0, 40.3, 308970)
+    ('other c1d', 'c1d-400@def-BASE-s42-r1-a1-c.log', '0', 20.3, 20.3, 290246)
+    ('other c1d', 'c1d-400@def-BASE-s42-r1-a1-c.log', '0', 30.3, 30.3, 282032)
+    ('other c1d', 'c1d-400@def-P256-s42-r5-a1-c.log', '1', 20.0, 20.3, 303852)
+    ('other c1d', 'c1d-400@def-P256-s42-r5-a1-c.log', '1', 30.0, 29.8, 307716)
+    ('other c1d', 'c1d-400@def-P256-s42-r5-a1-c.log', '1', 40.0, 40.8, 282290)
+    ('other c1s', 'c1s-400-LAW-realtime-s42-r3-a1-c.l', '0', 20.0, 20.0, 263635)

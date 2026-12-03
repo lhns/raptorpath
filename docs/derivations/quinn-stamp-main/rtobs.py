@@ -63,6 +63,7 @@ for c in sorted({p["cell"] for p in paths}):
         print(f"  [LPOLL] polls >= 1 ms: {len(L)}; wall p50/p90/max {q([l['wall'] for l in L],.5)}/{q([l['wall'] for l in L],.9)}/{max(l['wall'] for l in L)} us; "
               f"cpu p50 {q([l['cpu'] for l in L],.5)} us; off-CPU share of wall {sum(offc)/sum(l['wall'] for l in L):.2f}")
         for k, v in cls.items(): print(f"    {k}: {len(v)}" + (f", wall p50 {q([l['wall'] for l in v],.5)} us" if v else ""))
+        print(f"    any voluntary switch (vcsw > 0, a lock or futex wait), whatever the class: {sum(1 for l in L if l['vc'] > 0)}")
 print("\n=== c1 path-rows (no max_poll_us on these binaries): row, task, polls/s, mean wall us, asl_inv ms, asl_none ms, ivcsw, wall_s")
 for p in paths:
     if p["cell"].startswith("c1"):

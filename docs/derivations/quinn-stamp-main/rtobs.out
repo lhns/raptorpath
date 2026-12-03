@@ -32,6 +32,7 @@
     preempted (ivcsw > 0): 26, wall p50 1742 us
     voluntary only (vcsw > 0): 0
     no switch counted (steal): 70, wall p50 1419 us
+    any voluntary switch (vcsw > 0, a lock or futex wait), whatever the class: 0
 
 === c1 path-rows (no max_poll_us on these binaries): row, task, polls/s, mean wall us, asl_inv ms, asl_none ms, ivcsw, wall_s
   thread-r1-diag/c1s-400-FIX-s42-r1 qep-client-p0 3341 21.9 15.0 53.4 230 6.6

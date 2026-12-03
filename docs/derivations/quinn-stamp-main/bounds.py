@@ -7,6 +7,17 @@ sys.stdout.reconfigure(encoding="utf-8")
 from collections import Counter, defaultdict
 INIT, R2 = 240000, 2e-3
 R = json.load(open(sys.argv[1]))
+# In ProbeRtt window() is W_R whatever the recovery state, so a window that holds an init_cwnd tick was in ProbeRtt at
+# init_cwnd; a lower tick in the same window lies outside ProbeRtt (recovery). Such windows are read as init_cwnd.
+MASKED = Counter()
+for r in R:
+    for l in r["legs"].values():
+        for key in ("marks", "null"):
+            for m in l[key]:
+                if "D" not in m: continue
+                hit = [t for t in l["init_t"] if m["a"] - 0.35 <= t <= m["a"] + 0.95]
+                if hit and m["D"] != INIT:
+                    MASKED[key] += 1; m["D"], m["t"] = INIT, hit[0]
 def floor4(D): return D % 4 == 0 and 1200 <= D // 4 <= 1500
 def case(D): return "init" if D == INIT else "floor" if floor4(D) else "product"
 def stratum(r): return ("69c2 B" if "69c2" in r["src"] and "-B-" in r["name"] else "other") + " " + r["cell"]
@@ -43,6 +54,7 @@ for r in R:
             s["nullm"] += 1
             if caught(m, prevn): s["nullc"] += 1; prevn = m["D"]
 print("=== per stratum (marks = 10 s marks with a full window; caught = dip identified)")
+print(f"windows whose lowest tick was below an init_cwnd tick in the same window, read as init_cwnd: {dict(MASKED)}")
 for k in sorted(S):
     s = S[k]; kap = sorted(x[0] for x in s["kap"])
     print(f"\n{k}: rows {len(s['rows'])}, path-rows {s['legs']}, marks {s['marks']}, caught {s['caught']}; "
@@ -67,6 +79,15 @@ for d in detail: print("  ", d)
 # lifetime minimum at c1, quinn-rttmin §3; quinn's minimum is at or below it on 108 of 108 path-rows),
 # m̂_j <= M_UP * P_j / P_i, and m̂_j < 2 ms whenever P_j / P_i < 2 / 2.24.
 M_UP = 2.24e-3
+def pairs(dips):
+    best = None
+    for a in range(len(dips)):
+        if case(dips[a]["D"]) != "product": continue
+        Pi = dips[a]["D"] / 0.75
+        for b in range(a + 1, len(dips)):
+            Dj = dips[b]["D"]; ratio = (1.333 if Dj == INIT else (Dj + 1) / 0.75) / Pi
+            if best is None or ratio < best[0]: best = (ratio, dips[a]["t"], dips[a]["D"], dips[b]["t"], Dj)
+    return best
 print("\n=== b̂-free ratchet bound: per path-row, the largest fall of P = b̂·m̂ from a product dip to any later caught dip")
 T = defaultdict(lambda: Counter())
 for r in R:
@@ -76,13 +97,14 @@ for r in R:
         for m in l["marks"]:
             if "D" not in m or not caught(m, prev): continue
             prev = m["D"]; dips.append(m)
-        best = None
-        for a in range(len(dips)):
-            if case(dips[a]["D"]) != "product": continue
-            Pi = dips[a]["D"] / 0.75
-            for b in range(a + 1, len(dips)):
-                Dj = dips[b]["D"]; ratio = (1.333 if Dj == INIT else (Dj + 1) / 0.75) / Pi
-                if best is None or ratio < best[0]: best = (ratio, dips[a]["t"], dips[a]["D"], dips[b]["t"], Dj)
+        best = pairs(dips)
+        prevn = None; nd = []
+        for m in l["null"]:
+            if "D" in m and caught(m, prevn): prevn = m["D"]; nd.append(m)
+        nb = pairs(nd)
+        T[st]["null: path-rows with a pair"] += nb is not None
+        T[st]["null: pair falls below 0.893"] += nb is not None and nb[0] < 2 / 2.24
+        T[st]["null: falls to init"] += nb is not None and nb[4] == INIT
         T[st]["path-rows"] += 1
         if best is None: T[st]["no product dip followed by a caught dip"] += 1; continue
         T[st]["with a pair"] += 1
@@ -123,3 +145,26 @@ for r in R:
         if st.startswith("69c2"): ex.append(f"   {st} {r['name'][:34]} leg {i}: P x{best[0]:.4g} ({best[2]} B at {best[1]} s -> {best[4]} B at {best[3]} s); m̂ <= {mj*1e6:.3g} us")
 for e in ex: print(e)
 for st in sorted(T2): print(f"  {st}: {dict(T2[st])}")
+
+# Latch check: m̂ is a lifetime minimum and b̂ is raise-only, so once floor(0.75·b̂·m̂) = 0 it stays 0 if that is
+# m̂ = 0, and every later ProbeRtt window is init_cwnd. Per path-row, the mark windows after the first on-mark
+# init_cwnd tick: how many hold an init_cwnd tick (from the full tick list, so a lower recovery tick cannot mask it).
+print("\n=== latch check: mark windows after a path-row's first on-mark init_cwnd tick that hold / lack an init_cwnd tick")
+LC = defaultdict(lambda: Counter()); lack = []
+for r in R:
+    st = stratum(r)
+    for i, l in r["legs"].items():
+        win = [m["a"] for m in l["marks"]]
+        on = [t for t in l["init_t"] if any(a - 0.35 <= t <= a + 0.95 for a in win)]
+        if not on: continue
+        LC[st]["path-rows latched"] += 1
+        first = min(on)
+        for m in l["marks"]:
+            a = m["a"]
+            if a - 0.35 <= first: continue
+            has = any(a - 0.35 <= t <= a + 0.95 for t in l["init_t"])
+            LC[st]["hold" if has else "lack"] += 1
+            if not has: lack.append((st, r["name"][:34], i, a, m.get("t"), m.get("D")))
+for st in sorted(LC): print(f"  {st}: {dict(LC[st])}")
+print("  windows lacking it (stratum, row, leg, window start, lowest tick t, D):")
+for x in lack: print("   ", x)
