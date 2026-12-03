@@ -1,7 +1,7 @@
 # reg-gate-static-screen: does the gate machine keep a fast-leg spill at fixed small stores? (registered simulator screen, 2026-12-03)
 
 Node: `place-defect-spill-queue` (next step 2 of `place-target-machine.md` §5). Spec: `place-target-machine.md` §5.1; pattern: `sim-c8-honest-inputs.md` round 2 (§5) and `place-load-law.md` §5.3 / §9.1.
-Status: **stage 0, stage 0b and G7's stage 0 run and reported, not scored (§2). Registration amended at Fable's final review of `14ef0082` (§0.1) and committed before any scored row: the commit is the lock. The grid then runs once, with one top-up, and is scored once (§12).** A simulator screen of the `bbr_rs` machines; M is the share anchor only.
+Status: **run and scored once (§12). Registration locked at `5092603e` (§0.1) before any scored row; grid and one top-up 08:04–09:30Z on one binary. D2 NOT SEPARATED (P5 holds); D4 G7 KEEPS A SPILL, PARTLY REDUCED (P7 refuted by a 0.002 share difference at W 256); every other prediction holds.** A simulator screen of the `bbr_rs` machines; M is the share anchor only.
 
 ## 0. Head
 
@@ -353,4 +353,103 @@ Per row and per cell (medians, with per-seed goodput): source share and its inte
 | `identity-r.txt` | witness R at the latest checked commit (regenerated at launch) |
 | `stage0b.sh`, `s0b.py`, `s0b.out`, `stage0b-rows.txz` | stage 0b and G7's stage 0: runner, readout, output, rows (46, full logs) |
 | `grid.sh`, `topup.sh` | the scored stage's runners |
+| `grid-done.txt`, `grid-log.txt` | the scored stage's row ledger (`rc`, time, `bin_sha`) and timestamps |
+| `extract_gs.py` | the storage extract (§12) |
+| `grid-rows-{M,R,G,G7,idM}.txz`, `grid-failed-stdout.txz` | the scored rows, reduced (§12), and the failed rows' stdout |
+| `reg.out`, `rows.out` | the scored output and the per-row readout |
 | `check_r.sh` | the former witness-R check (only tests/ and docs/ differ); superseded by `relid.sh` once `src/` changed |
+
+## 12. Result (scored once, 2026-12-03; `reg.out`, `rows.out`)
+
+**What ran.** Registration locked at `5092603e` (pushed before any scored row). `grid.sh` in Docker on one fresh target volume: start 08:04:03Z, smoke ok 08:14:40Z, grid `all_done` 09:24:54Z, top-up done 09:30:20Z (`grid-log.txt`). Every row in `grid-done.txt` (743, smoke and identity rows included) carries one `bin_sha` `cb57e02b…26c8`. Smoke: one W 512 row per arm passed its echoes (G7 L = 7.20 ms); G7 W 2048 s999 read L = 7.20 and client hand_bind leg 0 = 0.726; G7 at the default store s42 was byte-equal (`-c.log`) to stage 0b's row. `sgs.py topup` listed W 320 and 512 (M short of n = 8 there), and seeds 421–424 ran at both for every arm. Scored once with `sgs.py score … --idm` → `reg.out` and `sgs.py rows` → `rows.out`.
+
+**Witnesses.**
+- R (release identity) PASS at `5092603e` (`identity-r.txt`).
+- I (identity row) PASS: M W 320 s42 `-c.log` is byte-equal to round 1's fidelity row (`sim-c8-honest-inputs/fid-rows.tgz`).
+- Arm witnesses PASS on every surviving row: M 141, R 182, G 181, G7 183.
+- The gate acts at W 2048: hand_bind leg 0 median 0.73 on G and on G7.
+
+**Voids (§5, in order), from `reg.out`.**
+- NO_DATA 19: M 18 (`virtual_limit`; seed 412 at every W, plus 5 more), G7 1 (W 512 s404, client time-out).
+- LOST-PATH 14, M only.
+- SOURCE-COLLAPSE 8, M only.
+- STALL-late 2, M.
+- STALL-pre 14, M; these void goodput fields only.
+- STATIC-WITNESS 0. No cell is void.
+- Every arm's control has n ≥ 17 and every static cell n ≥ 8. R, G and G7 lost no row to classes 2–5.
+
+**Deviation, stated: 6 rows ran on a full disk.** `grid-done.txt` has 25 rows with `rc` ≠ 0, not 19. Six of them panicked at set-up with `No space left on device` in the container's temp dir (08:22–08:30Z) and left no row files: G W 224 s407 and s408, G W 256 s411, R W 256 s405, R W 288 s402, M W 256 s403 (`grid-failed-stdout.txz`). §9 classes them NO_DATA. The scorer, which reads row files, does not list them. They are in no n, and every cell they touch stays at n ≥ 8 (M W 256 goodput: 8). No line changes, and the stopping rule forbids rerunning them.
+- A row already running when the disk filled could have finished `rc=0` with a cut trace. None did: on all 730 other rows with a completion time, the last client `[DIAG]` tick lies within 1 s of `virt_s`. The one row without ticks is G7 W 512 s404, already NO_DATA.
+
+**Controls (own W 2048, Mbit/s):**
+- M 105.71 [105.65, 106.31], n = 17
+- R 109.90 [109.33, 110.42], n = 20
+- G 111.49 [111.40, 111.57], n = 20
+- G7 111.54 [111.51, 111.57], n = 20
+
+Plateau gauge: M 1.016, R 1.005, G 0.999, G7 1.000, all at W 768. M's own control sits below its static plateau, as its ProbeRtt artefact predicts.
+
+**Decision lines (verbatim from `reg.out`).**
+- **D2 (G7 against R, paired, W 256–384): NOT SEPARATED (no two adjacent cells on one side).**
+  - Per cell, G7 − R in Mbit/s: 256 −0.08 [−0.22, +0.05]; 288 −0.13 [−0.22, +0.02]; 304 −0.18 [−0.42, +0.04]; 320 +0.14 [−0.33, +0.40]; 336 +0.03 [−0.28, +0.14]; 352 −0.29 [−0.56, −0.11]; 384 −0.24 [−0.32, +0.14]; n 11–16 pairs.
+  - Only W 352 is shown, below zero. Every median is within 0.3 Mbit/s, about 0.3 % of the plateau.
+  - Beside it, W₉₅(G7) − W₉₅(R) = 29.8 [20.8, 38.1]. This is a plateau difference: G7 carries more than R from W 448 up (+0.29, +1.87, +1.51, +1.07 at 448–768; +1.56 at W 2048), so it needs more store to reach 95 % of a higher plateau. This is §10 question 2's case, which is why D2 is paired.
+- **D4 (the spill on G7): G7 KEEPS A SPILL, PARTLY REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at [256] only.** The same statement holds at 0.133 and 0.158.
+  - The reduction is S_G7 − S_M = (+0.0007, +0.0031) at W 256 (paired).
+  - The deficit c − S: G7 0.1327 / 0.1085 / 0.0870 against M 0.1345 / 0.1071 / 0.0839 at W 256 / 288 / 320.
+  - The spill is kept at full size. The "partly reduced" is a shown difference of 0.002 in share at one cell.
+- D4 [reported] on G: **G KEEPS A SPILL, REDUCED**: S_G > S_M shown at 256, 288 and 320; deficit 0.1051 / 0.0844 / 0.0598.
+- D4′ on R: **R KEEPS MAIN'S SPILL**, with S_R < S_M shown at 320.
+- D4″ on M (the premise check): **M KEEPS ITS SPILL**.
+- D2 [reported] on G: **THE GATE (G) CARRIES MORE THAN bbr_rs ALONE AT THE SAME STORE, +0.29 to +2.34 Mbit/s** at every band cell.
+- D1 and D3 are reported, with no statement:
+  - W₉₅(G7) − W₉₅(M) = 42.8 [34.5, 50.9]. Main's-control reading −37.2, flagged MAIN'S-CONTROL DISAGREES; LATE-rate reading 45.1; post-exit not computable; PER-CELL GOODPUT CONTRADICTS at [336, 352].
+  - W₉₅(R) − W₉₅(M) = 13.0 [1.7, 23.8]. Main's-control reading −38.0, DISAGREES; LATE-rate reading 21.1.
+  - On G: W₉₅(G) − W₉₅(M) = 7.8 [0.6, 15.6].
+
+**W₉₅ at each arm's own control (reported):** M 321.4 [313.7, 327.9]; R 334.4 [326.2, 341.2]; G 329.2 [327.2, 330.7]; G7 364.2 [359.4, 366.4]. All are on the grid and each is the arm's only crossing.
+
+**Predictions (§7).**
+
+| # | reading | result |
+|---|---|---|
+| P1a | W₉₅(M) 321.4 [313.7, 327.9] | HOLDS |
+| P1b | S_M within band at 9 of 9 cells | HOLDS |
+| P2 | \|S_R − S_M\| within ±0.02 at 256–320 | HOLDS |
+| P3a | S_G > S_M shown at 288 and 320 | HOLDS |
+| P3b | S_G(320) 0.1068 [0.1043, 0.1088] | HOLDS |
+| P3c | \|S_G7 − S_M\| within ±0.02 at 256–320 | HOLDS |
+| P4 | W₉₅(G) 329.2 | HOLDS |
+| P5 | D2 NOT SEPARATED | HOLDS |
+| P6 | G hand_bind leg 0: W 320 0.08, W 768 0.69 | HOLDS |
+| P6′ | G7 hand_bind leg 0 at W 320: 0.00 | HOLDS |
+| P7 | D4 reads PARTLY REDUCED, not KEEPS MAIN'S SPILL | **REFUTED** |
+| P8 | W₉₅(G7) − W₉₅(G) = 35.0 [30.1, 37.9] | HOLDS |
+
+P7 is refuted by the sign clause. S_G7 > S_M is shown at W 256 by 0.0007–0.0031 in share. P3c's ±0.02 band holds at the same cell, and the deficit is unchanged in size.
+
+**Readouts (`reg.out` per-cell, `rows.out` per row).**
+- **The gate at VM reserve does not bind at small stores.** G7's hand_bind is 0.00 on both legs at every static W from 192 to 448. It is 0.08 / 0.14 at W 512 / 640 and 0.73 at W 768 and at the control. G's leg-0 hand_bind rises from 0.00 at W 192 to 0.17 at W 512, 0.29 at 640 and 0.69 at 768.
+- **Yet the armed gate changes the hand-off.** At W 192–448 both gate arms read B = 0 on both legs (R 14–20 on leg 0), and leg-0 starve 0.56–0.62 (R 0.34–0.44). A gauge that reads "never closed" does not separate this (see the ledger proposal in the report).
+- **β is inflated.** β on G7 leg 0 is 139–240 datagrams at W ≤ 448 (G 45–70), against B = 0. The reserve's timer terms sit at their floor (`tau_floor_bind` 1.00 everywhere), so L is the constant 2.05 / 7.20 ms.
+- **The held start-up windows (§2.6) hold on the grid.** Every R, G and G7 static row up to W 448 is still in start-up after 15 s. The leg-1 exit is at 43–54 s, so the post-exit reading is not computable there. R stays in start-up up to W 768 and G7 up to 512 (0.83 at 640, 0.00 at 768). On R the leg-0 hand_bind gauge jumps from 0.14 to 0.98 between W 448 and 512, with B 16 → 151 and quinn's leg-0 window 467 → 270 datagrams: a controller state change on leg 0 between those cells, reported and not interpreted.
+- **Store at cap:** 1.00 on M and R at every W. G falls from 1.00 to 0.11 at W 768; G7 holds 0.99–1.00 up to W 448, then 0.94 / 0.70 / 0.00.
+- **Spill edge** (the smallest W with S ≥ 0.150 shown): G 448, G7 640, M and R none on the grid.
+
+**Answers (§1, as the outcomes table maps them).**
+1. The gate machine keeps the spill at W 256–320, at both reserves. At the VM's 7.2 ms the spill is main's size, and the gate never closes. At the sim's 2 ms it is reduced (deficit 0.06–0.11 against main's 0.08–0.13). By §6.2, the link-queue price Q has work on the gate machine. Its size is the deficit above, and W₉₅(G7) = 364.2 against its own plateau.
+2. W₉₅ of each machine against its own plateau: G7 364.2, G 329.2, R 334.4, M 321.4. The differences come with no statement (D1, D3); against round 2's 324.8 they are reported only.
+3. On goodput, G7 and `bbr_rs` alone are not separated at the same store (D2). G7's higher W₉₅ comes from its higher plateau. The 2 ms gate carries 0.3–2.3 Mbit/s more than R from W 256 to 384.
+
+Scope: the simulator; the `bbr_rs` start-up windows held at static stores (§2.6); L pinned (G7) or at its floor (G); M as share anchor only. Nothing here measures the VM.
+
+**Storage.** Rows were reduced by `extract_gs.py` (client `[DIAG]` ticks, `[C8CONV-S]`, `[HOFF]`, `[QCC]`, `[GATES]`, `[FSCC]`, `[FS]`, `[SIM]` and seam lines unchanged; `-drv.out` copied) and tarred `--owner=0 --group=0 --numeric-owner`, xz -6. Unpacking the five archives into an empty directory and rerunning `sgs.py score` and `rows` reproduces `reg.out` and `rows.out` byte for byte. sha256:
+
+| file | rows | sha256 |
+|---|---|---|
+| `grid-rows-M.txz` | 183 | `78b7a8001b70771e9e8b589a6e372c120be285739e844fdd968099fcd6ac0e91` |
+| `grid-rows-R.txz` | 182 | `7822e19d5bac168a89e2dfd4f03cdd112c8fe4bc915ccc17fdab8dfc70824cc6` |
+| `grid-rows-G.txz` | 181 | `e99743893060d72efd84264f90754dac100fc7304d3b2aa612081ffd6db54386` |
+| `grid-rows-G7.txz` | 184 | `8d375462e2f84b3d1e06d9b0b8729b88eb2ed2f930c1291e584f1a543fbe81c2` |
+| `grid-rows-idM.txz` | identity row (full logs) | `381e4be24b8c0e06e471420dd385f146eafdbaf0253ecb737679baab243fdd51` |
+| `grid-failed-stdout.txz` | stdout of the 25 `rc` ≠ 0 rows | `72a000f9fdbace25650d35ebe034365133bf7baf0b041e60312c680f822631a9` |
