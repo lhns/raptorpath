@@ -332,6 +332,8 @@ struct Run {
     ge_drops: u64,
     /// When `plant_at_probebw` fired.
     planted_at: Option<Duration>,
+    /// Wire sizes of every client datagram handed to the link (quinn-bhat: b-hat x tick is one of them).
+    c_sizes: std::collections::BTreeSet<usize>,
 }
 
 fn parse_dur(s: &str) -> Duration {
@@ -507,6 +509,7 @@ fn run(sc: &Sc) -> Run {
             client.transmit(now, &mut cout);
         }
         for d in cout.drain(..) {
+            r.c_sizes.insert(d.len());
             if let Some((p, rr)) = sc.ge {
                 let u = splitmix01(&mut ge_rng);
                 if ge_bad {
@@ -1336,6 +1339,57 @@ fn probe_rtt_time_and_reduced_window_per_10s_at_c2() {
     assert!(q.qrus > 0 && q.qrus <= 240_000, "qrus = {} us: <= 3 x 0.8 % of 10 s", q.qrus);
     assert!(q.qrb > 0 && q.qrb < q.qab, "qrb {} must be a part of qab {}", q.qrb, q.qab);
     assert!(q.qage_us < 10_000_000, "filter age {} us at the end exceeds the 10 s window", q.qage_us);
+}
+
+/// quinn-bhat (`docs/derivations/quinn-bhat.md`): quinn's bandwidth estimate on a clock grid of
+/// step D. `ack_rate` is ONE packet's bytes over the gap to the previous `on_ack` call
+/// (quinn-proto 0.11.14 `bw_estimation.rs:36-62`; one call per acked packet, all with the ACK
+/// frame's `now`: `connection/mod.rs:1477-1497`, `:1587-1598`). Every later packet of an ACK event
+/// sees a zero gap and samples 0, so on a grid of D the law is
+///     b-hat = s / D,   s = the size of one client packet,   whenever s / D < the link rate,
+/// and b-hat <= s_max / D always. The simulator (`sim.rs`, 1 ms grid) is D = 1 ms. Absolute pins:
+/// at D = 1 and 2 ms b-hat x D is exactly one client packet size (a halving from 1 to 2 ms), and
+/// every ProbeRtt window equals floor(0.75 x b-hat x min_rtt) (`bbr/mod.rs:263-279`). Finer grids
+/// are bounded by s_max / D and printed (they over-read, as on the VM).
+#[test]
+fn quinn_bhat_is_one_packet_per_clock_step() {
+    let link = c2_rate() as u64; // 12.5 MB/s, c8 leg 0
+    for (tick_us, secs) in [(1000u64, 12u64), (2000, 12), (250, 3), (50, 3)] {
+        let mut sc = c2_jitter(Duration::from_secs(secs), Cc::QuinnBbr);
+        sc.tick = Duration::from_micros(tick_us);
+        let r = run(&sc);
+        let (_, last) = r.quinn_dbgs.last().expect("quinn Debug samples");
+        let bhat = dbg_nested(last, "max_filter: MinMax", "value: ");
+        let s_max = *r.c_sizes.iter().next_back().unwrap() as u64;
+        let cap = s_max * 1_000_000 / tick_us;
+        let mut n_r = 0;
+        for (t, dbg) in &r.quinn_dbgs {
+            if dbg_field(dbg, "mode: ") != "ProbeRtt" {
+                continue;
+            }
+            let b = dbg_nested(dbg, "max_filter: MinMax", "value: ");
+            let m = quinn_bbr_min_rtt(dbg).as_micros() as u64;
+            let want = ((0.75f32 as f64 * (m * b) as f64) / 1e6) as u64;
+            let floor = 4 * dbg_num(dbg, "current_mtu: ");
+            let w = r.samples.iter().find(|x| x.t == *t).unwrap().w;
+            assert_eq!(w, want.max(floor), "t={t:?}: W={w} vs max(0.75 b-hat m = {want}, 4 MTU = {floor}) (b-hat {b}, m {m} us)");
+            n_r += 1;
+        }
+        println!(
+            "[cc_sim quinn-bhat] tick={tick_us}us b-hat={bhat} B/s ({:.2} Mbit/s) = {:.3} x link; s_max={s_max} B, s_max/tick={cap} B/s; s=b-hat x tick={:.1} B; ProbeRtt samples={n_r}",
+            bhat as f64 * 8e-6,
+            bhat as f64 / link as f64,
+            bhat as f64 * tick_us as f64 / 1e6
+        );
+        assert!(bhat <= cap, "tick {tick_us} us: b-hat {bhat} > s_max / tick {cap}");
+        if tick_us >= 1000 {
+            assert_eq!(bhat * tick_us % 1_000_000, 0, "tick {tick_us} us: b-hat {bhat} is not s / tick");
+            let s = (bhat * tick_us / 1_000_000) as usize;
+            assert!(r.c_sizes.contains(&s), "tick {tick_us} us: b-hat x tick = {s} B is no client packet size {:?}", r.c_sizes);
+            assert!(bhat < link / 4, "tick {tick_us} us: b-hat {bhat} not clock-capped (link {link})");
+            assert!(n_r > 0, "tick {tick_us} us: no ProbeRtt sample in {secs} s (the window law did not execute)");
+        }
+    }
 }
 
 fn sec_(s: u64) -> Duration {
