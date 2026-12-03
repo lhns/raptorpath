@@ -3257,3 +3257,34 @@ fn placement_sensitivity_to_t_and_ref_is_bounded_at_c1d() {
         },
     );
 }
+
+/// T6, the scheduler half (leg-liveness.md §8.6): after a silence beyond the dead timeout on ONE path exactly that
+/// path is deactivated (the trigger the engine's report tick turns into `IoCmd::Liveness`), and a verified
+/// arrival stamp (`rx_seen_us`, applied by `sync_rx`) touches it back to life; no stamp, no touch.
+#[test]
+fn t6_one_paths_silence_marks_exactly_that_path_and_a_stamp_revives_it() {
+    use crate::monitor::stats::SharedStats;
+    let clock = Arc::new(MockClock::new());
+    let mut sched = Scheduler::new(clock.clone());
+    let stats = SharedStats::default();
+    for id in [0, 1] {
+        sched.add_path(id);
+        stats.add_path(id);
+    }
+    let h = Duration::from_secs(6);
+    // Leg 1 keeps hearing the peer; leg 0 is silent.
+    for _ in 0..4 {
+        clock.advance(Duration::from_secs(2));
+        sched.touch_path(1);
+    }
+    assert_eq!(sched.check_dead_paths(h), vec![0], "exactly the silent path dies");
+    assert!(sched.path(1).unwrap().active && !sched.path(0).unwrap().active);
+    // No stamp, no touch: syncing with nothing new leaves it dead.
+    sched.sync_rx(&stats);
+    assert!(!sched.path(0).unwrap().active);
+    // A verified Handshake read is stamped as an arrival now; the sender's sync applies it as a touch.
+    stats.path(0).unwrap().xdir.rx_seen_us.store(crate::net::now_us(), std::sync::atomic::Ordering::Relaxed);
+    sched.sync_rx(&stats);
+    assert!(sched.path(0).unwrap().active, "the stamp revives the path");
+    assert!(sched.check_dead_paths(h).is_empty());
+}

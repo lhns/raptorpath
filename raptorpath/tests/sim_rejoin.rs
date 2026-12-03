@@ -404,11 +404,12 @@ fn t13_the_server_keeps_one_session_per_process() {
 
 /// T14, N = 1: a server-to-client outage of 9 s on leg 0 ends after the client's death and before the
 /// server's. The server swaps onto a leg its engine still holds live (`swap_live` = 1), and the client's
-/// death ends on a new generation. (The in-flight, gate-balance and drain readouts of the design's T14
-/// belong to the swap commit.)
+/// death ends on a new generation. The swap's books: `in_flight` back in its pre-outage range at the end, the
+/// hand-off gate's balance (handed = transmitted + discarded + what quinn holds) never negative and its counters
+/// monotone across the swap, and the old generation's unread datagrams counted (`drained`), none lost silently.
 #[test]
 fn t14_an_outage_that_ends_between_the_two_deaths_swaps_onto_a_live_leg() {
-    let mut c = Cell::new(1, 47_660).black(0, "s2c", T_B, 9.0);
+    let mut c = Cell::new(1, 47_660).black(0, "s2c", T_B, 9.0).env("RWM_HOFF_GATE", 1);
     c.idle_s = Some(120);
     let r = c.run();
     assert_complete(&r);
@@ -417,4 +418,24 @@ fn t14_an_outage_that_ends_between_the_two_deaths_swaps_onto_a_live_leg() {
     assert_eq!(s.u("swap_live"), 1, "{s:?}");
     let c = ticks(&r, "c", 0).pop().unwrap();
     assert!(c.u("gen") >= 1, "the client's death did not end on a new generation: {c:?}");
+    for side in ["s", "c"] {
+        let t = ticks(&r, side, 0);
+        let t_b_ms = (T_B * 1000.0) as u64;
+        // In flight: the pre-outage range (the last 5 s before the blackout) bounds the final reading.
+        let pre = t.iter().filter(|l| l.u("v_ms") < t_b_ms && l.u("v_ms") + 5_000 >= t_b_ms).map(|l| l.u("infl")).max().unwrap_or(0);
+        let last = t.last().unwrap();
+        assert!(last.u("infl") <= 2 * pre.max(8), "{side}: in_flight {} after the swap, {pre} before the outage", last.u("infl"));
+        // The hand-off gate's balance and its monotone counters across the swap.
+        let (mut h0, mut x0) = (0, 0);
+        for l in t.iter().filter(|l| l.u("g_on") == 1) {
+            let (h, x, d) = (l.u("g_handed"), l.u("g_tx"), l.u("g_disc"));
+            assert!(h >= x + d, "{side}: gate balance negative at {}ms: handed {h} < tx {x} + discards {d}", l.u("v_ms"));
+            assert!(h >= h0 && x >= x0, "{side}: a gate counter fell at {}ms (handed {h0}->{h}, tx {x0}->{x})", l.u("v_ms"));
+            (h0, x0) = (h, x);
+        }
+    }
+    // The old generation's received-unread datagrams: drained into the batches, none dropped uncounted.
+    let (drained, dropped) = (s.u("drained"), s.u("unread_dropped"));
+    assert_eq!(dropped, 0, "datagrams of the replaced generation were dropped: drained {drained}, dropped {dropped}");
+    println!("[T14] server drained={drained} unread_dropped={dropped}");
 }

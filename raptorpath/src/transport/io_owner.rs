@@ -483,6 +483,13 @@ impl PathView {
         self.gen.load(Relaxed)
     }
 
+    /// The hand-off gate's balance inputs (`[LIVE]`, T14): (on, handed, transmitted, discarded), all cumulative
+    /// across generations. `handed - transmitted - discarded` is what quinn still holds.
+    #[cfg(feature = "test-seams")]
+    pub fn gate_counts(&self) -> (bool, u64, u64, u64) {
+        (self.hoff.on, self.hoff.handed.load(Relaxed), self.frame_tx_dgram.load(Relaxed), self.hoff.quinn_discards.load(Relaxed))
+    }
+
     /// Owner only: a new generation is current; its predecessor's loss record no longer describes the leg.
     fn begin_generation(&self, gen: u64, ctrl_serial: u64) {
         self.gen.store(gen, Relaxed);
@@ -1560,6 +1567,8 @@ enum RjKind {
     SwapLive,
     Incomings,
     Ended,
+    Drained,
+    UnreadDropped,
 }
 
 #[allow(unused_variables)]
@@ -1576,6 +1585,8 @@ fn rj_count(is_server: bool, path: PathId, what: RjKind, n: u64) {
             RjKind::SwapLive => Rj::SwapLive,
             RjKind::Incomings => Rj::Incomings,
             RjKind::Ended => Rj::Ended,
+            RjKind::Drained => Rj::Drained,
+            RjKind::UnreadDropped => Rj::UnreadDropped,
         };
         crate::test_seams::rj_add(if is_server { "s" } else { "c" }, path, k, n);
     }
@@ -2254,24 +2265,18 @@ async fn serve(
                                     if inbound.len() + inbound_tx.len() < INBOUND_BATCH_MAX {
                                         push_inbound(&mut inbound, &mut inbound_tx, &view, a.dg_audit, path, d);
                                         ctr.gen_drained.fetch_add(1, Relaxed);
+                                        rj_count(a.is_server, path, RjKind::Drained, 1);
                                     } else {
                                         ctr.gen_unread_dropped.fetch_add(1, Relaxed);
+                                        rj_count(a.is_server, path, RjKind::UnreadDropped, 1);
                                     }
                                 }
                                 // Fold its counters into the bases; what it was handed and never sent is a discard.
                                 let s = conn.stats();
-                                bases.frame_rx += s.frame_rx.datagram;
-                                bases.frame_tx += s.frame_tx.datagram;
-                                bases.cong_events += s.path.congestion_events;
-                                bases.lost_packets += s.path.lost_packets;
-                                bases.sent_packets += s.path.sent_packets;
+                                bases.fold(&s);
                                 if view.hoff.on {
-                                    let unsent = view
-                                        .hoff
-                                        .handed
-                                        .load(Relaxed)
-                                        .saturating_sub(bases.frame_tx)
-                                        .saturating_sub(view.hoff.quinn_discards.load(Relaxed));
+                                    let unsent =
+                                        bases.unsent(view.hoff.handed.load(Relaxed), view.hoff.quinn_discards.load(Relaxed));
                                     if unsent > 0 {
                                         view.hoff.quinn_discards.fetch_add(unsent, Relaxed);
                                     }
@@ -2507,6 +2512,23 @@ struct Bases {
     /// `hoff.handed` and `hoff.quinn_discards` when the current generation began.
     handed: u64,
     discards: u64,
+}
+
+impl Bases {
+    /// Fold a finished generation's quinn counters in (its stats restart at 0 on the next connection).
+    fn fold(&mut self, s: &quinn::ConnectionStats) {
+        self.frame_rx += s.frame_rx.datagram;
+        self.frame_tx += s.frame_tx.datagram;
+        self.cong_events += s.path.congestion_events;
+        self.lost_packets += s.path.lost_packets;
+        self.sent_packets += s.path.sent_packets;
+    }
+
+    /// What the finished generation was handed and never sent (gate balance: handed = tx + discards): called
+    /// after `fold`, so `frame_tx` already holds that generation's transmissions.
+    fn unsent(&self, handed: u64, discards: u64) -> u64 {
+        handed.saturating_sub(self.frame_tx).saturating_sub(discards)
+    }
 }
 
 fn publish(conn: &OwnedConn, view: &PathView, bases: &Bases, full: bool, copa_wire: bool) {
@@ -2883,6 +2905,42 @@ mod tests {
 
     /// T6, the owner's half (a fake clock: plain `Instant` arithmetic): attempts start at the death and then every
     /// T_a, one at a time, none on a live or ended leg, and an attempt is released T_a after the last packet heard.
+    #[test]
+    fn counter_bases_keep_every_published_counter_monotone_and_the_gate_balance_closes_across_swaps() {
+        let stats = |tx: u64, rx: u64, lost: u64| {
+            let mut s = quinn::ConnectionStats::default();
+            s.frame_tx.datagram = tx;
+            s.frame_rx.datagram = rx;
+            s.path.lost_packets = lost;
+            s
+        };
+        let cap = crate::transport::quic::DATAGRAM_SEND_BUFFER;
+        let mut b = Bases::default();
+        let (mut handed, mut discards) = (0u64, 0u64);
+        let (mut last_tx, mut last_rx, mut last_lost) = (0, 0, 0);
+        // Three generations: what each is handed, sends and receives. Generation 1 ends with 15 handed and unsent.
+        for (h, tx, rx, lost) in [(120u64, 100u64, 80u64, 3u64), (60, 55, 40, 1), (30, 30, 10, 0)] {
+            handed += h;
+            // Mid-generation the view publishes `base + current`: never below the last published value.
+            let (pub_tx, pub_rx, pub_lost) = (b.frame_tx + tx, b.frame_rx + rx, b.lost_packets + lost);
+            assert!(pub_tx >= last_tx && pub_rx >= last_rx && pub_lost >= last_lost, "a counter fell at a swap");
+            (last_tx, last_rx, last_lost) = (pub_tx, pub_rx, pub_lost);
+            // Quinn's queue empty (space = capacity): every datagram handed and not sent was discarded.
+            discards += crate::net::hoff_gate::quinn_discards_found(cap, cap, handed, b.frame_tx + tx, discards);
+            assert_eq!(handed, b.frame_tx + tx + discards, "the gate's handed = tx + discards balance does not close");
+            // The swap.
+            b.fold(&stats(tx, rx, lost));
+            let unsent = b.unsent(handed, discards);
+            assert_eq!(unsent, 0, "found-on-empty already counted the unsent datagrams");
+        }
+        // Without the found-on-empty read (the old connection is closed, its queue gone), the swap books the
+        // unsent datagrams itself, so the base the next generation reads (`B_i`) does not collapse to 0.
+        let mut b2 = Bases::default();
+        b2.fold(&stats(100, 80, 3));
+        assert_eq!(b2.unsent(120, 5), 15);
+        assert_eq!(b2.frame_tx, 100, "B_i is base + current, not reset");
+    }
+
     #[test]
     fn the_dialler_starts_at_the_death_then_every_t_a_one_at_a_time() {
         let t0 = Instant::now();

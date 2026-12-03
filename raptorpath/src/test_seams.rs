@@ -539,6 +539,9 @@ pub enum Rj {
     Incomings,
     /// The leg's current generation ended by PATH_REMOVED or SESSION_END (no death, no attempt).
     Ended,
+    /// Datagrams of a replaced generation read into the batches / counted as dropped at the swap (T14).
+    Drained,
+    UnreadDropped,
 }
 
 static RJ: Mutex<BTreeMap<(&'static str, u32, Rj), u64>> = Mutex::new(BTreeMap::new());
@@ -622,8 +625,9 @@ pub(crate) fn live_tick(
             .view(id)
             .and_then(|v| v.conn_lost().map(|r| r.kind.name()))
             .unwrap_or_else(|| "none".into());
+        let gate = transport.view(id).map_or((false, 0, 0, 0), |v| v.gate_counts());
         crate::readout!(
-            "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen={} close={close} n_live={n_live} nlive0={} evicted_at_death={} incomings={} ended={}",
+            "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen={} close={close} n_live={n_live} nlive0={} evicted_at_death={} incomings={} ended={} infl={} drained={} unread_dropped={} g_on={} g_handed={} g_tx={} g_disc={}",
             active as u8,
             age_ms,
             leg.deaths,
@@ -640,6 +644,13 @@ pub(crate) fn live_tick(
             end.evicted_at_death,
             rj_get(side, id, Rj::Incomings),
             rj_get(side, id, Rj::Ended),
+            p.map_or(0, |p| p.in_flight),
+            rj_get(side, id, Rj::Drained),
+            rj_get(side, id, Rj::UnreadDropped),
+            gate.0 as u8,
+            gate.1,
+            gate.2,
+            gate.3,
         );
     }
 }
