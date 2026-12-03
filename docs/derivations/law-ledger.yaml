@@ -1665,18 +1665,18 @@ rows:
   loc: "quinn-proto 0.11.14 bandwidth estimator (bw_estimation lines 21-86) and window (bbr mod lines 275-336), not in repo; now taken once per endpoint-driver poll (quinn 0.11.9 endpoint, line 372); transport/quic.rs:192-196"
   formula: "b-hat <= s_max / Delta with Delta the host's driver-poll gap (microseconds) ; W_ProbeBw = 2*b-hat*m-hat + max_ack_height ; wire RTT_0 = qcwnd_0 / C_0"
   paper: "none for the window's level; §8.4 names the substrate a controller"
-  derivation: "quinn-bhat.md §1 (cap) and §5.1"
-  regime: "measured on 36 VM c8 rows (69b B/Z, 70a P): b-hat*m-hat = 342-973 datagrams, b-hat >= 2.1 x link unconditionally (>= 4.3 x if m-hat <= 8 ms); leg-0 wire RTT = qcwnd / C within 2 ms on 33 of 36 rows (Spearman 1.00), medians 69-203 ms against a 10 ms base; leg 1 dips 0.37-1.7 MB against a 100 kB BDP, wire RTT p50 296 ms. The level is set per row by a host-timing extreme"
-  clamp: "none relevant"
+  derivation: "quinn-bhat.md §1 (cap) and §5.1; effect on main: quinn-vm-overread.md §2 (F1 for wire RTT; no law claimed for in-order delay or occupancy)"
+  regime: "measured on 36 VM c8 rows (69b B/Z, 70a P): b-hat*m-hat = 342-973 datagrams, b-hat >= 2.1 x link unconditionally (>= 4.3 x if m-hat <= 8 ms). Effect on main (quinn-vm-overread.md, 2 404 stock-quinn VM rows, within-group over same-seed repeats of 69a/69b/69c/70a): leg-0 wire RTT follows the per-row ProbeRtt dip (c8 R2 0.73, c2 0.43; w0 / (8/3 * D_bar / C) median 1.05 on both, no fitted constant; robust to host-lag co-regressors), slope about half of F1 (elasticity 0.75 c8) unexplained; leg 1 not window-bound (ratio 0.46). In-order delay: none on c2 (R2 0.01); on c8 -80 ms per 100 datagrams (R2 0.23) but an association only (c3-25 negative control shows the same sign without a binding window). Goodput: no cost (c2 <= 0.2 % per SD; c8 +0.6 % per SD, association only). The level is set per row by a host-timing extreme"
+  clamp: "none in the law. The store cap pins main's occupancy median (cap binds on 0.75 of c8 ticks, 0.65 of c2; within-group range 0 slots), so a store reading taken through that median is degenerate and cannot show this defect (quinn-vm-overread.md §4.1)"
   inputs: "DISHONEST: b-hat reads the host's shortest poll gap, not the path"
   modeswitch: "none"
   verdicts: [DISHONEST-INPUT, DIVERGENT]
-  measured: "partial"
+  measured: "yes"
   gauge: "partial"
-  fix_class: "open defect for main: measure its effect on wire RTT, in-order delay and the store (unmeasured); remedy track bbr_rs (K10), whose own leg-0 over-read is open"
+  fix_class: "open defect for main: wire-RTT effect measured; c8 in-order and goodput links unattributed (host confound); the store needs a reading not pinned at the cap. Eight in-order clauses sit inside the per-row dip draw (quinn-vm-overread.md §5.2). Remedy track bbr_rs (K10), whose own leg-0 over-read is open"
   depends_on: []
   ships_with: []
-  evidence: "quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); the per-row wire RTT tracks qcwnd / C, so main's leg queues and any clause on main's wire RTT or in-order delay inherit this per-row variance"
+  evidence: "quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); quinn-vm-overread.md §3-§5 (extract.py, analyze.py on every stock-quinn row in docs/l1-raw): main's leg-0 wire RTT is set per row by the over-read; in-order delay and goodput move with it on c8 only as associations; the occupancy median is pinned at the cap"
 
 # ---------------------------------------------------------------- wasm model
 - id: M01
