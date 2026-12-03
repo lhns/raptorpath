@@ -1,0 +1,84 @@
+# Output of a2.py (Fable's review of aa5-result 251b7081, 2026-12-03), copied unchanged below this line.
+== (i) registered scorer, N_PERM 10 000, other RNG seeds (4141 is the registered one)
+  aa5 family: seed 4141 p=0.0323; 24 other seeds: min 0.0292 median 0.0467 max 0.0620; share <= 0.05: 0.71
+  aa7 pool: seed 4141 p=0.0136; 24 other seeds: min 0.0105 median 0.0165 max 0.0261; share <= 0.05: 1.00
+
+== aa5 schedule: per group the arm order (c2 | c8) and the run index of the group's first row
+  g 0 s42 r1 c2 BPC idx [0, 1, 2] | c8 PCB idx [3, 4, 5]
+  g 1 s 7 r1 c2 PCB idx [6, 7, 8] | c8 CBP idx [9, 10, 11]
+  g 2 s42 r2 c2 CBP idx [12, 13, 14] | c8 BPC idx [15, 16, 17]
+  g 3 s 7 r2 c2 BPC idx [18, 19, 20] | c8 PCB idx [21, 22, 23]
+  g 4 s42 r3 c2 PCB idx [24, 25, 26] | c8 CBP idx [27, 28, 29]
+  g 5 s 7 r3 c2 CBP idx [30, 31, 32] | c8 BPC idx [33, 34, 35]
+  g 6 s42 r4 c2 BPC idx [36, 37, 38] | c8 PCB idx [39, 40, 41]
+  g 7 s 7 r4 c2 PCB idx [42, 43, 44] | c8 CBP idx [45, 46, 47]
+  g 8 s42 r5 c2 CBP idx [48, 49, 50] | c8 BPC idx [51, 52, 53]
+  g 9 s 7 r5 c2 BPC idx [54, 55, 56] | c8 PCB idx [57, 58, 59]
+  g10 s42 r6 c2 PCB idx [60, 61, 62] | c8 CBP idx [63, 64, 65]
+  g11 s 7 r6 c2 CBP idx [66, 67, 68] | c8 BPC idx [69, 70, 71]
+
+== (ii) 12+12 relabellings of aa5's 36 rows per cell: seat, rotation position, and the Latin label orthogonal to both ((pos - seat) mod 3 = group-shift class)
+  seat             1 vs 0: c2 pool p=0.994 (argmin cpu_cli/GB 0.7811) | c8 pool p=0.183 (argmin cpu_srv/GB 0.0460) | family p=0.283
+  seat             2 vs 0: c2 pool p=0.844 (argmin inorder_delay_mean 0.4687) | c8 pool p=0.029 (argmin goodput 0.0060) | family p=0.049
+  seat             2 vs 1: c2 pool p=0.591 (argmin inorder_delay_mean 0.2878) | c8 pool p=0.192 (argmin cpu_srv/GB 0.0460) | family p=0.294
+  position         1 vs 0: c2 pool p=0.002 (argmin inorder_delay_mean 0.0006) | c8 pool p=0.945 (argmin cpu_cli/GB 0.4687) | family p=0.005
+  position         2 vs 0: c2 pool p=0.294 (argmin inorder_delay_mean 0.1279) | c8 pool p=0.530 (argmin coded_share 0.1596) | family p=0.610
+  position         2 vs 1: c2 pool p=0.950 (argmin goodput 0.6166) | c8 pool p=0.614 (argmin coded_share 0.1966) | family p=0.784
+  latin(pos+seat)  1 vs 0: c2 pool p=0.231 (argmin cpu_cli/GB 0.1012) | c8 pool p=0.851 (argmin cpu_srv/GB 0.3422) | family p=0.522
+  latin(pos+seat)  2 vs 0: c2 pool p=0.263 (argmin coded_share 0.1012) | c8 pool p=0.513 (argmin goodput 0.1596) | family p=0.527
+  latin(pos+seat)  2 vs 1: c2 pool p=0.703 (argmin inorder_delay_mean 0.3422) | c8 pool p=0.241 (argmin cpu_srv/GB 0.0607) | family p=0.372
+  latin(pos-seat)  1 vs 0: c2 pool p=0.999 (argmin cpu_srv/GB 0.8676) | c8 pool p=0.517 (argmin coded_share 0.1596) | family p=0.683
+  latin(pos-seat)  2 vs 0: c2 pool p=0.219 (argmin inorder_delay_mean 0.0790) | c8 pool p=0.543 (argmin cpu_cli/GB 0.1596) | family p=0.461
+  latin(pos-seat)  2 vs 1: c2 pool p=0.823 (argmin goodput 0.4687) | c8 pool p=0.842 (argmin coded_share 0.3422) | family p=0.948
+
+== (ii-b) aa7 (24 rows): seat, and seat-orthogonal labels group parity / session half
+  seat C vs B                n=(12, 12) pool p=0.0190  goodput:0.288  cpu_cli:0.061  cpu_srv:0.004  inorder_de:0.197  coded_shar:0.160
+  rep parity (even vs odd)   n=(12, 12) pool p=0.3025  goodput:0.079  cpu_cli:0.697  cpu_srv:0.540  inorder_de:0.403  coded_shar:0.540
+  half (rep 4-6 vs 1-3)      n=(12, 12) pool p=0.6928  goodput:0.239  cpu_cli:0.868  cpu_srv:0.342  inorder_de:0.540  coded_shar:0.697
+
+== (iii) within-seat structured splits (same file, 6+6, 3+3 per seed; 400 labellings, so min two-sided clause p = 0.005). A drift / order screen, not the guard's rate
+  aa5 c2 B half (rep 4-6 vs 1-3)  pool p=0.690 T=0.290 argmin cpu_cli/GB
+  aa5 c2 B rep parity             pool p=0.260 T=0.090 argmin inorder_delay_mean
+  aa5 c2 B position 2 vs 0 (4+4)   pool p=0.444 T=0.167
+  aa5 c2 C half (rep 4-6 vs 1-3)  pool p=1.000 T=0.880 argmin goodput
+  aa5 c2 C rep parity             pool p=0.700 T=0.290 argmin cpu_cli/GB
+  aa5 c2 C position 2 vs 0 (4+4)   pool p=0.222 T=0.056
+  aa5 c2 P half (rep 4-6 vs 1-3)  pool p=0.325 T=0.170 argmin inorder_delay_mean
+  aa5 c2 P rep parity             pool p=0.940 T=0.655 argmin cpu_srv/GB
+  aa5 c2 P position 2 vs 0 (4+4)   pool p=0.944 T=0.778
+  aa5 c8 B half (rep 4-6 vs 1-3)  pool p=0.565 T=0.170 argmin coded_share
+  aa5 c8 B rep parity             pool p=0.565 T=0.170 argmin coded_share
+  aa5 c8 B position 2 vs 0 (4+4)   pool p=0.556 T=0.167
+  aa5 c8 C half (rep 4-6 vs 1-3)  pool p=0.795 T=0.290 argmin coded_share
+  aa5 c8 C rep parity             pool p=0.795 T=0.290 argmin cpu_srv/GB
+  aa5 c8 C position 2 vs 0 (4+4)   pool p=0.278 T=0.056
+  aa5 c8 P half (rep 4-6 vs 1-3)  pool p=0.820 T=0.290 argmin inorder_delay_mean
+  aa5 c8 P rep parity             pool p=0.355 T=0.090 argmin goodput
+  aa5 c8 P position 2 vs 0 (4+4)   pool p=0.556 T=0.167
+  aa7 c8 B half (rep 4-6 vs 1-3)  pool p=0.710 T=0.290 argmin cpu_srv/GB
+  aa7 c8 B rep parity             pool p=0.905 T=0.455 argmin goodput
+  aa7 c8 C half (rep 4-6 vs 1-3)  pool p=0.955 T=0.455 argmin goodput
+  aa7 c8 C rep parity             pool p=0.830 T=0.290 argmin cpu_srv/GB
+  16 half/parity splits: share p<=0.05: 0.000; share <=0.10: 0.000; share <= 0.25: 0.000; median 0.752
+
+== (iv) blocked view: within-group paired differences C - B (aa5: same group and cell; aa7: adjacent rows of the same seed and rep); sign-flip exact p on the mean log-ratio, signs
+  aa5 c8 C/B goodput              mean ln ratio +0.0122 signs +10/-2 sign-flip p=0.0205  first6 +0.0165 last6 +0.0079
+  aa5 c8 C/B cpu_cli/GB           mean ln ratio -0.0255 signs +2/-10 sign-flip p=0.0151  first6 -0.0125 last6 -0.0384
+  aa5 c8 C/B cpu_srv/GB           mean ln ratio -0.0137 signs +4/-8 sign-flip p=0.5889  first6 -0.0121 last6 -0.0154
+  aa5 c8 C/B inorder_delay_mean   mean ln ratio -0.1284 signs +4/-8 sign-flip p=0.2598  first6 -0.0205 last6 -0.2364
+  aa5 c8 C/B coded_share          mean ln ratio -0.0359 signs +5/-7 sign-flip p=0.0923  first6 -0.0322 last6 -0.0397
+  aa5 c8 P/B goodput              mean ln ratio +0.0046 signs +6/-6 sign-flip p=0.3110  first6 +0.0079 last6 +0.0014
+  aa5 c8 P/B cpu_cli/GB           mean ln ratio -0.0015 signs +6/-6 sign-flip p=0.8086  first6 +0.0121 last6 -0.0151
+  aa5 c8 P/B cpu_srv/GB           mean ln ratio +0.0616 signs +9/-3 sign-flip p=0.0479  first6 +0.0705 last6 +0.0526
+  aa5 c8 P/B inorder_delay_mean   mean ln ratio -0.0693 signs +5/-7 sign-flip p=0.4668  first6 +0.1093 last6 -0.2479
+  aa5 c8 P/B coded_share          mean ln ratio +0.0045 signs +8/-4 sign-flip p=0.3579  first6 -0.0047 last6 +0.0137
+  aa5 c8 C/P goodput              mean ln ratio +0.0076 signs +9/-3 sign-flip p=0.0781  first6 +0.0087 last6 +0.0065
+  aa5 c8 C/P cpu_cli/GB           mean ln ratio -0.0239 signs +2/-10 sign-flip p=0.0059  first6 -0.0246 last6 -0.0233
+  aa5 c8 C/P cpu_srv/GB           mean ln ratio -0.0753 signs +3/-9 sign-flip p=0.0093  first6 -0.0826 last6 -0.0680
+  aa5 c8 C/P inorder_delay_mean   mean ln ratio -0.0591 signs +5/-7 sign-flip p=0.5864  first6 -0.1297 last6 +0.0114
+  aa5 c8 C/P coded_share          mean ln ratio -0.0404 signs +4/-8 sign-flip p=0.0957  first6 -0.0275 last6 -0.0533
+  aa7 c8 C/B goodput              mean ln ratio -0.0041 signs +4/-8 sign-flip p=0.4302  first6 -0.0067 last6 -0.0015
+  aa7 c8 C/B cpu_cli/GB           mean ln ratio -0.0162 signs +2/-10 sign-flip p=0.1919  first6 -0.0066 last6 -0.0259
+  aa7 c8 C/B cpu_srv/GB           mean ln ratio -0.0745 signs +1/-11 sign-flip p=0.0029  first6 -0.0930 last6 -0.0561
+  aa7 c8 C/B inorder_delay_mean   mean ln ratio -0.0673 signs +5/-7 sign-flip p=0.1753  first6 -0.1030 last6 -0.0317
+  aa7 c8 C/B coded_share          mean ln ratio -0.0082 signs +4/-8 sign-flip p=0.7256  first6 +0.0107 last6 -0.0271

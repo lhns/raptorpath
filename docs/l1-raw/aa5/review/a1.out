@@ -1,0 +1,29 @@
+# Output of a1.py (Fable's review of aa5-result 251b7081, 2026-12-03), copied unchanged below this line.
+registered clause spec: [('goodput', -1, 'two'), ('cpu_cli/GB', 1, 'two'), ('cpu_srv/GB', 1, 'two'), ('inorder_delay_mean', 1, 'two'), ('coded_share', 1, 'two')]
+REPRO aa5 family C vs B: p=0.0323 argmin=(('A', 'c8-100'), 'goodput') T=0.0044
+REPRO aa7 pool C vs B: p=0.0136 argmin=(('A', 'c8-100'), 'cpu_srv/GB') T=0.0034
+aa5 c8 pool alone C vs B (MC): p=0.0218
+
+== exact enumeration (853 776 labellings per pool); two-sided per clause; pool p; family p over c2+c8
+aa5 C/B c2-100: pool p=0.8442 T=0.4687  goodput:0.9972(p0.5403)  cpu_cli:1.0098(p1.0000)  cpu_srv:1.0134(p0.6734)  inorder_de:1.0068(p0.4687)  coded_shar:1.0155(p0.6166)
+aa5 C/B c8-100: pool p=0.0290 T=0.0060  goodput:1.0075(p0.0060)  cpu_cli:0.9772(p0.0790)  cpu_srv:1.0001(p0.8676)  inorder_de:0.8455(p0.1596)  coded_shar:0.9939(p0.2878)
+   aa5 C/B FAMILY exact p=0.0489 (T=0.0060)
+aa5 P/B c2-100: pool p=0.9945 T=0.7811  goodput:0.9993(p1.0000)  cpu_cli:1.0002(p0.7811)  cpu_srv:0.9901(p0.9806)  inorder_de:1.0000(p0.8676)  coded_shar:1.0100(p0.7811)
+aa5 P/B c8-100: pool p=0.1834 T=0.0460  goodput:0.9996(p0.6166)  cpu_cli:0.9905(p1.0000)  cpu_srv:1.0653(p0.0460)  inorder_de:0.9140(p0.5403)  coded_shar:1.0102(p0.4027)
+   aa5 P/B FAMILY exact p=0.2832 (T=0.0460)
+aa5 C/P c2-100: pool p=0.5907 T=0.2878  goodput:0.9979(p0.4027)  cpu_cli:1.0096(p0.8676)  cpu_srv:1.0235(p0.6740)  inorder_de:1.0068(p0.2878)  coded_shar:1.0055(p0.7811)
+aa5 C/P c8-100: pool p=0.1917 T=0.0460  goodput:1.0080(p0.1012)  cpu_cli:0.9866(p0.1596)  cpu_srv:0.9388(p0.0460)  inorder_de:0.9251(p0.1596)  coded_shar:0.9838(p0.0460)
+   aa5 C/P FAMILY exact p=0.2940 (T=0.0460)
+aa7 C/B c8-100: pool p=0.0190 T=0.0040  goodput:0.9950(p0.2878)  cpu_cli:0.9771(p0.0607)  cpu_srv:0.9442(p0.0040)  inorder_de:0.9164(p0.1966)  coded_shar:0.9826(p0.1596)
+
+critical min-p (5 % point) of the aa5 c8 pool null: largest t with F(t)<=0.05: 0.00885478158205431  attained size: 0.042254642903993556
+critical min-p of the 10-clause family: 0.006369352148572927 attained size 0.049342498397591306
+
+== c8 C/B median ratio, aa5 then aa7 (seats re-installed between sessions: /dev/shm/ldaa5 vs /dev/shm/ldaa7)
+  goodput              aa5 med 1.0075 mean 1.0123 | aa7 med 0.9950 mean 0.9958
+  cpu_cli/GB           aa5 med 0.9772 mean 0.9751 | aa7 med 0.9771 mean 0.9837
+  cpu_srv/GB           aa5 med 1.0001 mean 0.9865 | aa7 med 0.9442 mean 0.9267
+  inorder_delay_mean   aa5 med 0.8455 mean 0.8721 | aa7 med 0.9164 mean 0.9342
+  coded_share          aa5 med 0.9939 mean 0.9663 | aa7 med 0.9826 mean 0.9910
+  ldm2                 aa5 med 1.9468 mean 1.8911 | aa7 med 0.2176 mean 0.3135
+  wall_s               aa5 med 0.9912 mean 0.9823 | aa7 med 1.0000 mean 1.0060

@@ -1,0 +1,61 @@
+# Output of a4.py (Fable's review of aa5-result 251b7081, 2026-12-03), copied unchanged below this line.
+== 1. is there a seat (install) effect? stratified Kruskal-Wallis over the seats, permutation within seed, min-p over the listed metrics
+  aa5 c8 (3 seats): goodput:0.0524  cpu_cli:0.3571  cpu_srv:0.2242  inorder_:0.4459  coded_sh:0.3549  ldm2:0.3082   min-p family p=0.2458
+  aa5 c2 (3 seats): goodput:0.7535  cpu_cli:0.9880  cpu_srv:0.9979  inorder_:0.7451  coded_sh:0.8809   min-p family p=0.9650
+  aa7 c8 (2 seats): goodput:0.5395  cpu_cli:0.0677  cpu_srv:0.0125  inorder_:0.3992  coded_sh:0.1722  ldm2:0.0077   min-p family p=0.0426
+
+== 2. variance components at c8 and c2 (ln scale, %): row sd within seat and seed; sd of the seat means; the part of it not explained by row noise (sqrt(max(0, var_means - var_row/12)))
+  aa5 c2 goodput              row sd   0.91  seat-mean sd   0.13 (k=3)  F= 0.25  excess seat sd   0.00
+  aa5 c2 cpu_cli/GB           row sd   4.63  seat-mean sd   0.42 (k=3)  F= 0.10  excess seat sd   0.00
+  aa5 c2 cpu_srv/GB           row sd   5.59  seat-mean sd   0.30 (k=3)  F= 0.03  excess seat sd   0.00
+  aa5 c2 inorder_delay_mean   row sd   3.01  seat-mean sd   0.65 (k=3)  F= 0.55  excess seat sd   0.00
+  aa5 c2 coded_share          row sd   5.73  seat-mean sd   0.83 (k=3)  F= 0.25  excess seat sd   0.00
+  aa5 c8 goodput              row sd   1.09  seat-mean sd   0.62 (k=3)  F= 3.84  excess seat sd   0.53
+  aa5 c8 cpu_cli/GB           row sd   2.86  seat-mean sd   1.43 (k=3)  F= 2.99  excess seat sd   1.17
+  aa5 c8 cpu_srv/GB           row sd   7.29  seat-mean sd   4.01 (k=3)  F= 3.64  excess seat sd   3.41
+  aa5 c8 inorder_delay_mean   row sd  24.28  seat-mean sd   6.43 (k=3)  F= 0.84  excess seat sd   0.00
+  aa5 c8 coded_share          row sd   4.23  seat-mean sd   2.22 (k=3)  F= 3.28  excess seat sd   1.85
+  aa5 c8 ldm2                 row sd 106.01  seat-mean sd  51.66 (k=3)  F= 2.85  excess seat sd  41.62
+  aa7 c8 goodput              row sd   1.26  seat-mean sd   0.29 (k=2)  F= 0.63  excess seat sd   0.00
+  aa7 c8 cpu_cli/GB           row sd   2.75  seat-mean sd   1.15 (k=2)  F= 2.08  excess seat sd   0.83
+  aa7 c8 cpu_srv/GB           row sd   5.59  seat-mean sd   5.27 (k=2)  F=10.67  excess seat sd   5.02
+  aa7 c8 inorder_delay_mean   row sd  14.08  seat-mean sd   4.76 (k=2)  F= 1.37  excess seat sd   2.48
+  aa7 c8 coded_share          row sd   4.94  seat-mean sd   0.58 (k=2)  F= 0.17  excess seat sd   0.00
+  aa7 c8 ldm2                 row sd 119.82  seat-mean sd  92.36 (k=2)  F= 7.13  excess seat sd  85.63
+
+== 3. size of the stratified two-sided rank-sum at nominal 0.05 (attainable level printed as iid) on the REAL run orders, 20 000 draws each
+  aa5 c8 B/C (cyclic rotation, 3 arms): iid:0.045  drift2.0:0.018  drift5.0:0.000  group1.0:0.012  group2.0:0.001  ar10.5:0.014  ar10.8:0.003  ar1-0.5:0.057  seat0.25:0.119  seat0.5:0.283  seat1.0:0.544
+  aa7 c8 B/C (B C | C B): iid:0.049  drift2.0:0.021  drift5.0:0.000  group1.0:0.012  group2.0:0.001  ar10.5:0.020  ar10.8:0.005  ar1-0.5:0.017  seat0.25:0.116  seat0.5:0.283  seat1.0:0.547
+
+== 4. aa7 scored other ways
+  whole pool, two-sided (as registered): exact pool p=0.0190; per clause {'goodput': 0.2878, 'cpu_cli/GB': 0.0607, 'cpu_srv/GB': 0.004, 'inorder_delay_mean': 0.1966, 'coded_share': 0.1596}
+  aa5's argmin clause alone (c8 goodput), aa5's direction (C higher): one-sided exact p=0.8804; two-sided 0.2878
+  without the session's first row (B s43 r1): exact pool p=0.0362; cpu_srv p=0.0076
+  blocked (within-group signed-rank, sign-flip, min-p over 5 clauses) aa5 c8 C/B: pool p=0.0581 {'goodput': np.float64(0.0161), 'cpu_cli/GB': np.float64(0.0122), 'cpu_srv/GB': np.float64(0.5693), 'inorder_delay_mean': np.float64(0.2661), 'coded_share': np.float64(0.1763)}
+  blocked (within-group signed-rank, sign-flip, min-p over 5 clauses) aa5 c8 P/B: pool p=0.2793 {'goodput': np.float64(0.5693), 'cpu_cli/GB': np.float64(0.9097), 'cpu_srv/GB': np.float64(0.064), 'inorder_delay_mean': np.float64(0.5693), 'coded_share': np.float64(0.3804)}
+  blocked (within-group signed-rank, sign-flip, min-p over 5 clauses) aa5 c8 C/P: pool p=0.0327 {'goodput': np.float64(0.1294), 'cpu_cli/GB': np.float64(0.0068), 'cpu_srv/GB': np.float64(0.0122), 'inorder_delay_mean': np.float64(0.5693), 'coded_share': np.float64(0.1514)}
+  blocked (within-group signed-rank, sign-flip, min-p over 5 clauses) aa7 c8 C/B: pool p=0.0166 {'goodput': np.float64(0.4697), 'cpu_cli/GB': np.float64(0.0522), 'cpu_srv/GB': np.float64(0.0034), 'inorder_delay_mean': np.float64(0.2334), 'coded_share': np.float64(0.2661)}
+
+== 5. T-window: the 60 identical-binary c8 rows
+  rtt lag: below 0.90: 5 of 60; below 0.85: 2; below 0.80: 1; below 0.75: 1; rows with any window out: 26
+  wrtt lag: below 0.90: 3 of 60; below 0.85: 0; below 0.80: 0; below 0.75: 0
+  qualifying windows per row: 14..25 (median 21); windows out of band: 41 of 1236 = 0.0332; out per row histogram {np.int64(0): np.int64(34), np.int64(1): np.int64(17), np.int64(2): np.int64(6), np.int64(3): np.int64(1), np.int64(4): np.int64(1), np.int64(5): np.int64(1)}
+  rows below 0.90: [('aa5', 'C', '42', 2, 0.833, 24, 4), ('aa5', 'C', '42', 3, 0.688, 16, 5), ('aa5', 'C', '7', 4, 0.875, 16, 2), ('aa7', 'C', '8', 1, 0.875, 16, 2), ('aa7', 'B', '8', 1, 0.87, 23, 3)]
+  exactly at 0.90 or with 2 windows out: [('aa5', 'B', '42', 4, 0.9, 20), ('aa5', 'C', '7', 4, 0.875, 16), ('aa7', 'B', '43', 1, 0.905, 21), ('aa7', 'C', '43', 1, 0.909, 22), ('aa7', 'C', '8', 1, 0.875, 16), ('aa7', 'C', '8', 3, 0.909, 22)]
+  aa5 B: pooled share (rtt) 0.9752 (6 of 242 out); pooled (wrtt, same nq assumed) 0.9917; rows below 0.90: 0; row median 1.000; row mean 0.9758
+  aa5 P: pooled share (rtt) 0.9842 (4 of 253 out); pooled (wrtt, same nq assumed) 0.9763; rows below 0.90: 0; row median 1.000; row mean 0.9841
+  aa5 C: pooled share (rtt) 0.9383 (15 of 243 out); pooled (wrtt, same nq assumed) 0.9712; rows below 0.90: 3; row median 0.957; row mean 0.9322
+  aa7 B: pooled share (rtt) 0.9650 (9 of 257 out); pooled (wrtt, same nq assumed) 0.9961; rows below 0.90: 1; row median 0.977; row mean 0.9646
+  aa7 C: pooled share (rtt) 0.9710 (7 of 241 out); pooled (wrtt, same nq assumed) 0.9917; rows below 0.90: 1; row median 1.000; row mean 0.9710
+  per-row rate rtt < 0.90: 5/60 = 0.083, Clopper-Pearson 95 % [0.000, 0.184]
+     at p=0.083: 12-row arm P(more than a rows low) for a=1,2,3,4: 0.264 0.072 0.014 0.002
+     at p=0.184: 12-row arm P(more than a rows low) for a=1,2,3,4: 0.677 0.384 0.164 0.053
+  per-row rate wrtt < 0.90: 3/60 = 0.050, Clopper-Pearson 95 % [0.000, 0.139]
+     at p=0.050: 12-row arm P(more than a rows low) for a=1,2,3,4: 0.118 0.020 0.002 0.000
+     at p=0.139: 12-row arm P(more than a rows low) for a=1,2,3,4: 0.513 0.228 0.074 0.018
+  per-row rate rtt < 0.85: 2/60 = 0.033, Clopper-Pearson 95 % [0.000, 0.115]
+     at p=0.033: 12-row arm P(more than a rows low) for a=1,2,3,4: 0.059 0.006 0.000 0.000
+     at p=0.115: 12-row arm P(more than a rows low) for a=1,2,3,4: 0.410 0.153 0.041 0.008
+  per-row rate rtt < 0.80: 1/60 = 0.017, Clopper-Pearson 95 % [0.000, 0.089]
+     at p=0.017: 12-row arm P(more than a rows low) for a=1,2,3,4: 0.016 0.001 0.000 0.000
+     at p=0.089: 12-row arm P(more than a rows low) for a=1,2,3,4: 0.292 0.085 0.018 0.003

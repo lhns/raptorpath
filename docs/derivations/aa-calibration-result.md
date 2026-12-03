@@ -85,7 +85,7 @@ q is the clause's resolution: the guard's d80, the q95 of the relative median sh
 - c8 goodput medians by position read 90.13, 90.12 and 90.10 Mbit/s: no position effect.
 - First half against second half of the session: B 89.76/89.89, C 90.47/90.66, P 89.76/89.94. No drift.
 - C is the highest arm at every position.
-- So these splits locate no confound. The C seat's shift is an observation, not an explanation.
+- So these splits locate no confound at c8. The C seat's shift is an observation, not an explanation. (At c2 the review found a position effect; see §8.)
 - **Both findings sit on the CAND seat.** The goodput shift and all three low T-window rows (§4) are on C. The seats differ only in their install path and their position in the rotation table, which is balanced.
 
 ## 4. The plan's four readouts (§ "What is read from it")
@@ -164,7 +164,7 @@ The coordinator asked whether the effect is bound to the CAND seat or to the dra
 
 ## 7. Confirmation (session offbulk-c, 2026-12-03)
 
-The form's registered confirmation of the argmin pool (§3.3): A c8 alone, B against C, 12 + 12, seeds 43 and 8, on the same installed binaries. Rows are in `docs/l1-raw/aa7/`.
+The form's registered confirmation of the argmin pool (§3.3): A c8 alone, B against C, 12 + 12, seeds 43 and 8, on the same binary, re-installed under a fresh `/dev/shm/ldaa7` (§8). Rows are in `docs/l1-raw/aa7/`.
 
 **Witnesses.**
 - **Rows.** All 24 rows are c8-100, 600 MB, LIVE and carry `bin_sha` e0207b50.
@@ -208,6 +208,51 @@ The form's registered confirmation of the argmin pool (§3.3): A c8 alone, B aga
   - Both draws flagged a different clause (goodput +0.75 %, then server CPU −5.6 %), and the law gauge moved once (p 0.0125).
   - The windowed clause false-failed one of three identical arms.
 - **Read as the form registers it** (§3.3, §4.5), this is a structural confound in the tables and the statistic, to be fixed before any guard on this form. The calibration is not shown.
-- **Post hoc reading (not a registered label).** The clause that fails changes between draws, so the pattern looks less like one fixed seat effect and more like the test's false-positive rate at 12 + 12 being above its nominal 5 % on these cells. Two possible reasons:
+- **Post hoc reading (not a registered label).** The clause that fails changes between draws, so the pattern looks less like one fixed seat effect and more like the test's false-positive rate at 12 + 12 being above its nominal 5 % on these cells. Two possible reasons, **both contradicted by the review (§8)**:
   - between-row variance that the within-seed stratification does not absorb, such as session-level drift between the arms' interleaved rows;
   - the per-row predecessor structure (§6).
+
+## 8. Review (Fable, of 251b7081)
+
+Scripts and outputs: `docs/l1-raw/aa5/review/` (`common.py`, `a1`–`a4` `.py` and `.out`, copied unchanged under a header line). **The registered labels stand as registered.** The numbers below are post hoc.
+
+**The statistic.**
+- It is exact under exchangeability: one `sel` per pool is shared across clauses (`offbulk_stats.py` 58–62).
+- Exact enumeration (853 776 labellings per pool) gives the aa5 family **p 0.0489** and the aa7 pool **p 0.0190**. The registered Monte Carlo readings were 0.0323 and 0.0136.
+- aa5 sits at the edge: the family's critical min-p is 0.0064 and the observed min-p is 0.0060. With 24 other RNG seeds, aa5's family reads 0.029–0.062, and 7 of 24 seeds are above 0.05. aa7 is at or below 0.05 on every seed.
+
+**What the cause is not.**
+- **Drift.** Simulated on the real run orders, drift makes the design conservative, not anti-conservative.
+- **Seat-free structure.** Within-seat splits, and 12 + 12 relabellings orthogonal to the seat (Latin labels; aa7's rep parity and session half), show nothing.
+- **Predecessor.** In an A/A, the predecessor structure (§6) is inert.
+- **So both reasons given in §7 are contradicted.**
+
+**What remains.**
+- **A difference between seats at c8.** Fisher's combination over the two draws gives 0.0074 (exact); a blocked sign-flip on aa7 gives 0.0166.
+- **The mechanism is unidentified.** No single model fits every clause:
+  - a slot-bound effect fits `cpu_cli/GB` at 0.977 in both draws;
+  - an install-bound effect fits goodput's sign flip (the seats were re-installed between sessions);
+  - c8 is the cell where `ldm` > 0.
+- **The `ldm[2]` gauge is noisy.** It spans 61–7 501 on one binary, and it separated identical seats twice: aa7 C/B at p 0.0125, and aa5 P/B at p 0.0145, which the identity scorer did not report.
+- **aa7's gauge move and its cpu_srv clause are one event**, not two.
+
+**Corrections to this document.**
+- **§3 position splits.** At c2, rotation position 1 against 0 reads in-order delay p 0.002 (pool). It is the minimum of about 18 relabellings and the positions are balanced, so it is a note, not a finding.
+- **§7 reasons.** Both stated reasons are contradicted (above).
+- **§7 binaries.** The confirmation ran the same binary but re-installed under `/dev/shm/ldaa7`, not the same installed files.
+- **§7 harness.** f74b0b9e, the confirmation's harness, is not in this branch's ancestry: it is on `harness-offbulk` after 2fb1943f.
+
+**T-window.**
+- Under the rtt lag, 5 of 60 S rows are below 0.90.
+- Recommendation (provisional): the wrtt lag; a pooled-window quantifier ≥ 0.90; a severe row reads HOLD; an allowance of 2 per 12 if rows stay the unit.
+- The defect side (how the clause reads on a build with the defect) is unmeasured.
+
+**Recommended fixes.**
+- Exact enumeration in place of Monte Carlo.
+- Per-group randomised run order and slot assignment.
+- The law gauges in the family.
+- A confirmation on the argmin clause in its original direction.
+
+**Calibration session (recommended).**
+1. c8 Auto, one binary, 6 copies × 8–12 rows crossed with slots, in randomised order (about 47–70 min).
+2. Then a 24-row A/A under the randomised design.
