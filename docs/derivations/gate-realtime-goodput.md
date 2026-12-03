@@ -318,6 +318,35 @@ From `docs/l1-raw/` (scripts read the stored tarballs in memory; 68t's logs are 
 | `gatebind.py` | `… gatebind.py hoff69/69b/rt "69b RT (Realtime, 100 MB)"`, then `hoff69/69b/a` and `hoff69/69b/k` | `gatebind.out` |
 | review checks | `f1est.py hoff69/69b/{rt,a,k}`; `cumcurve.py` and `ackcurve.py hoff69/69b/rt B B,G,Z`; `rlaw.py`, `rsat_t.py hoff69/69b/rt` | `f1est.out`, `cumcurve.out`, `ackcurve.out`, `rlaw.out`, `rsat_t.out` |
 
+## 9. Sim proof of D1's mechanism: registration (2026-12-03, before any sim row)
+
+**Question.** Is D1's step turn size (and therefore any arm with one-symbol turns, whatever the hint), or something
+else the hint carries (symbol size 508 against 1 196 B, the packer)? No predicate change is built here.
+
+**Build.** Branch `gate-realtime-sim` from `github/gate-cpu-up` (`84417565`, where the gate runs in the L0 sim and
+`tests/sim_gate_identity.rs` pins its instruments), one test-only commit: `raptorpath/tests/sim_gate_turn_size.rs`.
+The release binary is unchanged (tests only). One path, c2 as the VM's netem: 100 Mbit/s, 5 ± 3 ms each way, GE
+1.3 %/50 % on the data direction (`SIM_LEG0=100,5,3,0.0253,1500000,2`), `RWM_QUIC_CC=bbr_rs`, ρ = 1 unless named,
+seed 42 (seeds 7 and 1 added if a reading sits within 0.05 of a limit). Readings are medians over 0.25 s `[HOFF]`
+ticks at t ≥ 2 s (t ≥ 4 s in the frame cells), from the test's `TURN` lines.
+
+| cell | arms | prediction (registered) | what it tests |
+|---|---|---|---|
+| **(a) witness** | Realtime, Auto; gate on and off; 40 / 60 MB | gate on: `hand_bind` > 0 on ≥ 50 % of ticks and L finite at both hints. If the sim reproduces the VM: `spare_bind` ≤ 0.05 at Realtime and ≥ 0.9 at Auto; gate-on Realtime cod/src in t < 2 s ≥ 2 × gate-off and source at 2 s ≥ 10 % behind gate-off | the gate executes; the step exists in the sim |
+| **(b) turn size, hint fixed** | Auto gate on: `RWM_EMIT_BATCH=0` (one-symbol turns), `RWM_EMIT_BURST` 2, 4, 8, 16, 32, 64 (default); Auto ρ < 1; Realtime ρ < 1 | Auto one-symbol `spare_bind` ≤ 0.10 and within 0.10 of Realtime's; non-decreasing in burst size (within 0.05 per step), ≥ 0.8 at 32 and 64; Auto ρ < 1 and Realtime ρ < 1 ≤ 0.10 | **D1 is turn size** if all hold. If Auto one-symbol reads ≥ 0.5 while Realtime reads ≤ 0.10, the mechanism is not turn size alone |
+| **(c) headroom control** | Realtime and Auto, gate on, object fed at 70 Mbit/s (`RWM_PERF_RATE_MBIT=70`) | `spare_bind` ≤ 0.05 and `hand_bind` ≤ 0.05 at both hints | the predicate stays open with headroom (§6.8) at every turn size |
+| **(c) frames above β** (§11.6 BW) | Realtime, 2.8 s saturating lead-in, then k = 10, 20, 40 datagrams every 33 ms; gate on and off | β p50 < 20 in the frame phase; at k = 20 `hand_bind` > 0 on ≥ 50 % of frame-phase ticks; gate-on frame-phase cod/src ≥ 0.9 × gate-off at every k (today's per-turn predicate does not cut a Realtime frame's repair) | the cell exists for W-pred's limit (§6.1): a reading of today's behaviour, not of W-pred |
+
+**Bounding test (CI).** `spare_bind_follows_turn_size_not_hint`: 20 MB on the same cell, gate on; Realtime and Auto
+one-symbol both ≤ 0.10 and within 0.10 of each other, Auto 64-burst ≥ 0.80, and each arm's executes witness
+(`hand_bind` > 0, L printed). It pins the step to turn size; fixing D1 re-pins it.
+
+**What the paused clock does and does not prove.** The sim's tokio clock is paused and the producer's
+backpressure poll is 1 ms, so refusals fall on a regular grid and host work takes no virtual time (L is its floor
+terms). The cells can show which turn the predicate reads and that its bind follows turn size in the engine's own
+code. They cannot show the VM's refusal statistics (episode runs, ack-wake spacing), so they do not test W-pred's
+bind range (0.72–1.0), L's value, or any delay.
+
 ## 10. Corrections after review (2026-12-03)
 
 Against `ff3bcc2e`:
