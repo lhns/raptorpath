@@ -94,10 +94,10 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 ## 2. Distribution
 
 <!-- BEGIN:dist -->
-- rows: 90
-- verdict tags (a row may carry several): OK 14, DIVERGENT 20, UNDERIVED 38, PINNED 7, DEGENERATE 14, DISHONEST-INPUT 27, MODE-SWITCH 16
+- rows: 91
+- verdict tags (a row may carry several): OK 14, DIVERGENT 20, UNDERIVED 38, PINNED 7, DEGENERATE 15, DISHONEST-INPUT 27, MODE-SWITCH 16
 - rows that are OK only: 14, of which not measured in regime (OK but unverified): 10 (D01, D02, D03, D04, D05, D06, R06, R08, C12, M03)
-- priorities: P0 8, P1 14, P2 28, P3 40
+- priorities: P0 8, P1 14, P2 29, P3 40
 <!-- END:dist -->
 
 ## 3. Summary, in fix order (every row is ranked; rows with fix class "none" come last)
@@ -195,6 +195,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [R10](#r10) | dead-path horizon DEAD_PATH_TIMEOUT (leg liveness) | UNDERIVED | P1 | 88 | - |
 | [K13](#k13) | quinn BBR b-hat in the simulator (stock controller on the 1 ms clock) | DEGENERATE(sim: b-hat constant at s / 1 ms on every leg), DIVERGENT | P1 | 89 | - |
 | [K14](#k14) | quinn BBR b-hat over-read on the VM (main's default controller) | DISHONEST-INPUT, DIVERGENT | P1 | 90 | - |
+| [K15](#k15) | hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1) | DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7) | P2 | 91 | K10, K12 |
 <!-- END:summary -->
 
 ## 4. Fix order
@@ -2040,6 +2041,27 @@ a branch.
 - *9. verdict:* **DISHONEST-INPUT, DIVERGENT**: quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); quinn-vm-overread.md §3-§5 (extract.py, analyze.py, truth2.py, sig.py on every stock-quinn row in docs/l1-raw): F1 holds in slope and level for main's leg-0 wire RTT; c8 in-order delay and goodput move with the dip only as a fragile, unreplicated association; the occupancy median is F01's pinned reading
 - *10. fix class, priority:* open defect for main, effect measured: it sets leg 0's wire RTT per row (one-row spread 22-23 %); no measurable cost to goodput or c2 in-order delay under the pinned cap; no registered clause is at risk from it at its measured lower bound, twelve in-order clauses sit within host spread (quinn-vm-overread.md §5.2). Remedy track bbr_rs (K10), whose own leg-0 over-read is open (cc-defect-bbrrs-bhat-overread); **P1**, rank 90
 - *flags:* measured yes, gauge partial
+
+#### K15
+
+**hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1)** (candidate (RWM_HOFF_GATE=1, default off); the sim's c8 static stores and the VM c2 gate rows)
+
+- *1. location:* net/hoff_gate.rs:48 admits, :38 beta_of, :455 begin_turn (closed_turns, the hand_bind numerator); gauge net/hoff.rs:288 turn, :162 backlog
+- *2. formula (code):* 
+
+  ```text
+  a first send is handed to path i iff B_i < beta_i ; beta_i = R_i * L_i / s_i ; R_i = 1.25 * cwnd_i / srtt_i ; B_i = staged - tx - dropped - discards
+  ```
+
+- *3. paper:* §6.8 (proposed, not shipped)
+- *4. derivation:* §6.8; L's terms are K12's
+- *5. measured in regime?:* measured off the shipped range only. Sim c8, static W 192-448 (reg-gate-static-screen §12, 12-16 rows per cell): hand_bind 0.00 on both legs of G7 (L pinned at 7.2 ms) at every cell; G (L 2.05 ms) closes 0.00-0.14 of turns on leg 0. At the default store the gate binds (G7 hand_bind 0.73 leg 0 / 0.84 leg 1), so the degenerate range is the static store, not the shipped one. On G7 leg 0 the per-window B p95 is 52-70 datagrams and the window max 100-133 at W 256-448, against beta_0 135-211 (held start-up window) and 97 at the W 2048 control (start-up left). VM, plan 69b stage P gate arm (c2, six rows, vmbeta.py / vmLR.py): hand_bind 0.000-0.001 on all six; two rows hold start-up (R 43-46 MB/s, beta_0 239-245), four left it (R 21-24 MB/s, beta_0 114-129); L 6.0-7.0 ms; with a 12.5 MB/s link R reads the pacer ceiling, not the drain rate
+- *6. clamp bind:* hand_bind is the bind gauge. begin_turn counts every turn in its denominator, while hoff.rs defines a closed turn on waiting turns only (the two agree only when units always wait). The median B (0 on the gate arms, 14-20 on R) reads tx from the owner's published view, which an armed owner republishes more often; that caveat is confined to the median: R's tail at W 320 (p95 67, max 119) matches G7's (60, 121)
+- *7. inputs honest?:* R_i reads 1.25 * cwnd / srtt: a pacer ceiling, not the path's drain rate. In the sim at static stores cwnd is the held start-up window (reg-gate-static-screen §2.6), which widens beta 2-4x; the VM's start-up rows show the same inflation
+- *8. NO-MODE-SWITCH:* none (an experiment arm, not a dial; deny-list test in hoff_gate_tests)
+- *9. verdict:* **DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7)**: reg-gate-static-screen.md §12 (reg.out, rows.out; btail.py, vmbeta.py, vmLR.py in reg-gate-static-screen/review/); plan 69b stage P rows docs/l1-raw/hoff69/69b/p/diag-ld.tgz
+- *10. fix class, priority:* measurement first: a VM stage with bbr_rs, the gate and the pool knob, reading hand_bind, the B tail and beta's R against the link rate. Cause, not separated: the sender is store-limited first (G7's B p95 sits below even the un-inflated beta_0 of 97, so an honest R would still close under 5 % of turns) and the held window widens the margin 2-4x. The screen's G7 results at W <= 448 measure bbr_rs with an inactive gate, not the gate's mechanism; **P2**, rank 91; depends on K10, K12
+- *flags:* measured partial, gauge partial
 
 
 ### Area: model

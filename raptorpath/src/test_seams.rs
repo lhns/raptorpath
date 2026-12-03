@@ -495,3 +495,15 @@ pub fn place_excess_summary() -> String {
 pub fn place_t_summary() -> String {
     format!("[PTSEAM] t={}", crate::scheduler::place::place_temperature())
 }
+
+/// `RWM_TEST_HOFF_L_MS=<ms>` (≥ 2): the hand-off gate's reserve L pinned at
+/// this value, split evenly over the two timer terms (ℓ = 0). The simulator's
+/// timers fire on time, so its measured L is the 2 ms floor sum against the
+/// VM's ≈ 7 ms (reg-gate-static-screen §2.3); this lets a sim arm run the gate
+/// at the VM's reserve. Inert unless set; `[HOFF]` prints the pinned terms.
+pub fn hoff_l_s() -> Option<f64> {
+    static L: OnceLock<Option<f64>> = OnceLock::new();
+    *L.get_or_init(|| {
+        std::env::var("RWM_TEST_HOFF_L_MS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|ms| ms.is_finite() && *ms >= 2.0).map(|ms| ms / 1e3)
+    })
+}

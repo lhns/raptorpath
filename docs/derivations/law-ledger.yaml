@@ -1678,6 +1678,28 @@ rows:
   ships_with: []
   evidence: "quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); quinn-vm-overread.md §3-§5 (extract.py, analyze.py, truth2.py, sig.py on every stock-quinn row in docs/l1-raw): F1 holds in slope and level for main's leg-0 wire RTT; c8 in-order delay and goodput move with the dip only as a fragile, unreplicated association; the occupancy median is F01's pinned reading"
 
+- id: K15
+  name: "hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1)"
+  area: "substrate"
+  rank: 91
+  priority: P2
+  reach: "candidate (RWM_HOFF_GATE=1, default off); the sim's c8 static stores and the VM c2 gate rows"
+  loc: "net/hoff_gate.rs:48 admits, :38 beta_of, :455 begin_turn (closed_turns, the hand_bind numerator); gauge net/hoff.rs:288 turn, :162 backlog"
+  formula: "a first send is handed to path i iff B_i < beta_i ; beta_i = R_i * L_i / s_i ; R_i = 1.25 * cwnd_i / srtt_i ; B_i = staged - tx - dropped - discards"
+  paper: "§6.8 (proposed, not shipped)"
+  derivation: "§6.8; L's terms are K12's"
+  regime: "measured off the shipped range only. Sim c8, static W 192-448 (reg-gate-static-screen §12, 12-16 rows per cell): hand_bind 0.00 on both legs of G7 (L pinned at 7.2 ms) at every cell; G (L 2.05 ms) closes 0.00-0.14 of turns on leg 0. At the default store the gate binds (G7 hand_bind 0.73 leg 0 / 0.84 leg 1), so the degenerate range is the static store, not the shipped one. On G7 leg 0 the per-window B p95 is 52-70 datagrams and the window max 100-133 at W 256-448, against beta_0 135-211 (held start-up window) and 97 at the W 2048 control (start-up left). VM, plan 69b stage P gate arm (c2, six rows, vmbeta.py / vmLR.py): hand_bind 0.000-0.001 on all six; two rows hold start-up (R 43-46 MB/s, beta_0 239-245), four left it (R 21-24 MB/s, beta_0 114-129); L 6.0-7.0 ms; with a 12.5 MB/s link R reads the pacer ceiling, not the drain rate"
+  clamp: "hand_bind is the bind gauge. begin_turn counts every turn in its denominator, while hoff.rs defines a closed turn on waiting turns only (the two agree only when units always wait). The median B (0 on the gate arms, 14-20 on R) reads tx from the owner's published view, which an armed owner republishes more often; that caveat is confined to the median: R's tail at W 320 (p95 67, max 119) matches G7's (60, 121)"
+  inputs: "R_i reads 1.25 * cwnd / srtt: a pacer ceiling, not the path's drain rate. In the sim at static stores cwnd is the held start-up window (reg-gate-static-screen §2.6), which widens beta 2-4x; the VM's start-up rows show the same inflation"
+  modeswitch: "none (an experiment arm, not a dial; deny-list test in hoff_gate_tests)"
+  verdicts: ["DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7)"]
+  measured: "partial"
+  gauge: "partial"
+  fix_class: "measurement first: a VM stage with bbr_rs, the gate and the pool knob, reading hand_bind, the B tail and beta's R against the link rate. Cause, not separated: the sender is store-limited first (G7's B p95 sits below even the un-inflated beta_0 of 97, so an honest R would still close under 5 % of turns) and the held window widens the margin 2-4x. The screen's G7 results at W <= 448 measure bbr_rs with an inactive gate, not the gate's mechanism"
+  depends_on: [K10, K12]
+  ships_with: []
+  evidence: "reg-gate-static-screen.md §12 (reg.out, rows.out; btail.py, vmbeta.py, vmLR.py in reg-gate-static-screen/review/); plan 69b stage P rows docs/l1-raw/hoff69/69b/p/diag-ld.tgz"
+
 # ---------------------------------------------------------------- wasm model
 - id: M01
   name: wasm store pool 512 per path
