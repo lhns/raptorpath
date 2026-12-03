@@ -1392,6 +1392,34 @@ fn quinn_bhat_is_one_packet_per_clock_step() {
     }
 }
 
+/// quinn-bhat: the same 1 ms grid, quinn's BBR with ONLY its bandwidth sampler replaced by the
+/// per-flight one (`bbr_rs` with every other difference reverted: D2-D9 and D12 of
+/// `bbrrs-c2-goodput.md`). The sampler's interval is at least max(m-hat, 1 ms), so the clock grid
+/// cannot cap it: b-hat reads the link (12.5 MB/s), and the ProbeRtt window is 0.75 x b-hat x m-hat
+/// instead of 4-6 datagrams.
+#[test]
+fn quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid() {
+    let link = c2_rate();
+    let mut sc = c2_jitter(Duration::from_secs(12), Cc::BbrRs);
+    sc.tick = MS;
+    sc.rev = Rev { minrtt: true, probertt: true, startup: true, drain: true, recfloor: true, al: true, aclock: true, ..Rev::default() };
+    let r = run(&sc);
+    let bw: Vec<u64> = r.samples.iter().filter(|s| s.t >= sec_(2)).map(|s| s.qcc.unwrap().bw).collect();
+    let (lo, hi) = (*bw.iter().min().unwrap(), *bw.iter().max().unwrap());
+    let wr: Vec<u64> = r.samples.iter().filter(|s| s.qcc.unwrap().mode == 'R').map(|s| s.w).collect();
+    println!(
+        "[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: {lo}..{hi} B/s = {:.3}..{:.3} x link; ProbeRtt samples {} W {:?}..{:?} B",
+        lo as f64 / link,
+        hi as f64 / link,
+        wr.len(),
+        wr.iter().min(),
+        wr.iter().max()
+    );
+    assert!(lo as f64 >= 0.5 * link && hi as f64 <= 2.0 * link, "b-hat {lo}..{hi} not within [0.5, 2] x link {link}");
+    assert!(!wr.is_empty(), "no ProbeRtt in 12 s: the window law did not execute");
+    assert!(*wr.iter().min().unwrap() >= 20 * 1254, "ProbeRtt window {:?} below 20 datagrams", wr.iter().min());
+}
+
 fn sec_(s: u64) -> Duration {
     Duration::from_secs(s)
 }
