@@ -812,7 +812,7 @@ pub(crate) fn server_config(
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_no_client_auth()
         .with_single_cert(cert_chain, key)?;
-    inner.max_early_data_size = u32::MAX;
+    inner.max_early_data_size = 0; // CONTROL ARM: early data off as v11
     let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(inner)
         .map_err(|e| rustls::Error::General(e.to_string()))?;
     let mut cfg = quinn::ServerConfig::new(Arc::new(crypto), Arc::new(SimTokenKey::new(net.seed)));
