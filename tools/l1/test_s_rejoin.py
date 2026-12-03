@@ -193,6 +193,9 @@ check("final: one REFUTED -> REFUTED", final_of([("o2", "HOLDS"), ("o2s", "REFUT
 check("final: no REFUTED, one NOT SHOWN -> NOT SHOWN", final_of([("o2", "HOLDS"), ("o2s", "NOT SHOWN"), ("o1s", "HOLDS")]).startswith("REJOINFINAL NOT SHOWN"))
 check("final: a stage that was never scored (cut, ABORT-BUDGET) -> NOT SHOWN, listed UNREAD", "NOT SHOWN" in final_of([("o2", "HOLDS"), ("o2s", "HOLDS")]) and "o1s=UNREAD" in final_of([("o2", "HOLDS"), ("o2s", "HOLDS")]))
 
+check("final: a stage whose score file does not exist (never started, ABORT-BUDGET) reads UNREAD and the session NOT SHOWN, no crash",
+      (lambda b: (s.final([os.path.join(d, "o2.txt"), os.path.join(d, "nonexistent.txt")], b), b.getvalue())[1])(io.StringIO()).startswith("REJOINFINAL NOT SHOWN"))
+
 # ── smoke ──
 buf = io.StringIO()
 with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as fh:

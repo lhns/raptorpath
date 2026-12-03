@@ -75,7 +75,7 @@ check("budget: typical = installs 260 + sum(rows x row seconds) + replacements 6
 bs = sum(1 for p in ("rjO2", "rjO2s", "rjO1s") for _, _, a, _, _ in pr.plan(p) if pr.arm_seat(a) == "B")
 check("budget: worst prices every B row at the row timeout (215 s); 6 + 6 + 6 = 18 B rows", bs == 18 and pr.worst_s() == pr.typical_s() + 6 * (215 - 125) + 6 * (215 - 90) + 6 * (215 - 90), (bs, pr.worst_s()))
 check("budget: worst case 8600 s fits inside LD_HARD = launch + 3 h (10800 s) with the rehearsal's own ledger", pr.worst_s() <= pr.HARD_OFFSET_S["rejoin-1"] and cli("hard-offset", "rejoin-1") == (0, "10800") and cli("budget", "rejoin-1") == (0, str(pr.worst_s())))
-check("budget: the rehearsal = installs 260 + tools tests 600 + one row per (stage, arm, cell), 5 B rows at 215 s and 4 S rows at their row seconds (125 x2, 90 x2... ) = 2240, inside its 5400 s offset", pr.rehearsal_s() == 2240 and pr.rehearsal_s() <= pr.HARD_OFFSET_S["rejoin-1-rehearsal"], pr.rehearsal_s())
+check("budget: the rehearsal = installs 260 + tools tests 600 + one row per (stage, arm, cell), 4 B rows at 215 s and 5 S rows at their row seconds (125 x2, 90 x3) = 2240, inside its 5400 s offset", pr.rehearsal_s() == 2240 and pr.rehearsal_s() <= pr.HARD_OFFSET_S["rejoin-1-rehearsal"], pr.rehearsal_s())
 check("min-stage = max(1800, the stage's seconds + 600): o2 3600, o2s 1800, o1s 2220", [cli("min-stage", x)[1] for x in pr.STAGES] == ["3600", "1800", "2220"], [cli("min-stage", x)[1] for x in pr.STAGES])
 rc, out = cli("budget-report")
 check("budget-report lists the session and every stage", out.count("REJOIN-BUDGET") == 4 and "worst=8600" in out)

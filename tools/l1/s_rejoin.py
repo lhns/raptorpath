@@ -535,7 +535,7 @@ def stops(plan_id, ledger, out=sys.stdout):
 def final(paths, out=sys.stdout):
     labels = {}
     for p in paths:
-        for ln in open(p, errors="replace"):
+        for ln in _read(p).splitlines():      # a stage that never started (ABORT-BUDGET) has no score file: it reads UNREAD, never HOLDS
             m = re.match(r"REJOINSTAGE stage=(\S+) (REFUTED|NOT SHOWN|HOLDS)", ln)
             if m:
                 labels[m.group(1)] = m.group(2)

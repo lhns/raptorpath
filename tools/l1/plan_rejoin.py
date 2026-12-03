@@ -57,7 +57,7 @@ N_O2S = 6         # S and B each
 N_O1S_S = 6       # S per direction
 N_O1S_B = 3       # B per direction
 MIN_VALID_O2 = 10      # valid S rows at rho 1 below this: O2 reads NOT SHOWN (the 4.4 rule: a minimum of valid rows per stage)
-MIN_VALID_O2S = 5
+MIN_VALID_O2S = 5      # valid S rows of O2s
 MIN_VALID_O1S = 5      # per direction
 MAX_REPLACED = 2       # voided slots re-run once per stage (6 rows over the session = the 600 s replacement allowance)
 REGISTERED = {"N_O2_S1": 12, "N_O2_S99": 6, "N_O2_B": 6, "N_O2S": 6, "N_O1S_S": 6, "N_O1S_B": 3, "MIN_VALID_O2": 10, "MIN_VALID_O2S": 5, "MIN_VALID_O1S": 5}
