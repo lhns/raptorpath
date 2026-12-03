@@ -159,11 +159,6 @@ pub fn compute_delta(epsilon: f64, r: f64, rho: f64, window_size: f64, sigma2_bu
 }
 
 #[wasm_bindgen]
-pub fn find_t_cut(epsilon: f64, q: f64, r: f64, window_size: f64, sigma2_burst: f64, target_rho: f64) -> f64 {
-    math::find_t_cut(epsilon, q, r, window_size, sigma2_burst, target_rho)
-}
-
-#[wasm_bindgen]
 pub fn b_max(q: f64) -> u64 {
     math::b_max(q)
 }
@@ -333,19 +328,19 @@ pub fn sim_tail_target_of_delta(delta_price: f64) -> f64 {
 #[wasm_bindgen]
 pub fn solve_r_from_delta_rho(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, delta: f64, rho: f64) -> Vec<f64> {
     let res = math::solve_r_from_delta_rho(epsilon, q, window_size, sigma2_burst, delta, rho);
-    vec![res.r, res.delta, res.rho, res.t_cut, res.buffer_max]
+    vec![res.r, res.delta, res.rho]
 }
 
 #[wasm_bindgen]
 pub fn solve_delta_from_r_rho(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, r: f64, rho: f64) -> Vec<f64> {
     let res = math::solve_delta_from_r_rho(epsilon, q, window_size, sigma2_burst, r, rho);
-    vec![res.r, res.delta, res.rho, res.t_cut, res.buffer_max]
+    vec![res.r, res.delta, res.rho]
 }
 
 #[wasm_bindgen]
 pub fn solve_rho_from_r_delta(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, r: f64, delta: f64) -> Vec<f64> {
     let res = math::solve_rho_from_r_delta(epsilon, q, window_size, sigma2_burst, r, delta);
-    vec![res.r, res.delta, res.rho, res.t_cut, res.buffer_max]
+    vec![res.r, res.delta, res.rho]
 }
 
 // =========================================================================
