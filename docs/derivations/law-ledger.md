@@ -151,7 +151,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [M03](#m03) | wasm rate beta-guard and the dead classic-hint machine | OK | P3 | 44 | - |
 | [M01](#m01) | wasm store pool 512 per path | DIVERGENT, UNDERIVED | P3 | 45 | F01 |
 | [M02](#m02) | wasm tail target interpolation (Bulk anchor 0.05) | DIVERGENT | P3 | 46 | - |
-| [K01](#k01) | Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull) | MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2) | P3 | 47 | E03, E04 |
+| [K01](#k01) | Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull) | MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2, c8) | P3 | 47 | E03, E04 |
 | [K02](#k02) | Copa delta off the wire signal (constant 0.5) | DIVERGENT | P3 | 48 | K01 |
 | [K03](#k03) | Copa wire-mode law and TCP-compete mode (opt-in) | MODE-SWITCH(live) | P3 | 49 | - |
 | [K04](#k04) | spare capacity and the active_paths saturation filter | DISHONEST-INPUT, DEGENERATE(paced c2) | P3 | 50 | K01, E15 |
@@ -1744,9 +1744,9 @@ a branch.
 
 #### K01
 
-**Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull)** (default, but the cwnd gates nothing (in-flight brake unarmed))
+**Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull)** (default, but the cwnd gates nothing (in-flight brake unarmed); read on main by placement's load term (K05), the saturation filter and spare (K04) and the in-flight leak guard (net/tasks/report.rs:183))
 
-- *1. location:* scheduler/copa.rs:314 queue_target_mult, :1157 queue_floor (P10), :1227-1250 above-target, :1316-1338 update; anchor floor :1483 (0.85*bdp), clamp scheduler/path.rs:1092
+- *1. location:* scheduler/copa.rs:314 queue_target_mult, :1157 queue_floor (P10), :1227-1250 above-target, :1316-1338 update; anchor floor :1483 (0.85*bdp), clamp scheduler/path.rs:1092 clamp_cwnd_with_anchor, ceiling scheduler/path.rs:116 MAX_CWND
 - *2. formula (code):* 
 
   ```text
@@ -1754,14 +1754,14 @@ a branch.
   ```
 
 - *3. paper:* A.7, §8.2; §11.2 rows (queue_target_mult, anchor 0.85/0.25/1.0)
-- *4. derivation:* mult a declared corner; 0.85 set by one measurement; 0.25, 1.0 untested
-- *5. measured in regime?:* c8: cwnd 10-20 k vs in-flight 0.1-1 k (p0-dwell-diag §4): inflated by the anchor floor from E03/E04
-- *6. clamp bind:* [8, 10000], floor 0.85*bdp: [DIAG] scw= prints the cwnd per path since c207e000 (a value, no bind counter); the ceiling binds at c2 (evidence; PINNED(c2) owed)
+- *4. derivation:* mult a declared corner; 0.85 set by one measurement; 0.25, 1.0 untested. The ceiling MAX_CWND = 10 000 has no provenance: added for the first AIMD controller (8857788d, 2026-03-12; its ADR-0009 names a minimum, no maximum), kept by the Copa-lite port, absent from the paper and the §11.2 register (copa-cwnd-maxclamp.md §1)
+- *5. measured in regime?:* c8: cwnd 10-20 k vs in-flight 0.1-1 k (p0-dwell-diag §4): inflated by the anchor floor from E03/E04. Per leg, main, LATE (copa-cwnd-maxclamp.md §2, 626 stored VM rows with scw=): c8 Bulk leg 0 at the ceiling on 0.86 [0.39, 0.98] of ticks (48 rows), leg 1 on 0.00; c8 Auto 1.00 / 0.82 (18 rows); c2 Bulk 0.86, c2 Auto 0.89; c1s, c1d and the short c2 Realtime rows 0.00 (max 0.36)
+- *6. clamp bind:* [8, 10000], floor 0.85*bdp. Ceiling bind gauge: scw= per path on [DIAG] since c207e000, share computed by copa-cwnd-maxclamp/scan.py (a script, not an engine counter); the pinned-law check's predicate cwnd_max is the sum over legs, so it reads c8 B and A as EX while leg 0 is pinned. The floor's own bind (floor above the update law) has no gauge
 - *7. inputs honest?:* app-echo (E01-class) and bdp from E03 x E04
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): queue_target_mult 1.08/1.125/1.25 by hint (§3.3)
-- *9. verdict:* **MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2)**: cwnd reaches only placement's queue term and the active_paths filter; the hint table is a §3.3 debt. Ledger wave 2026-12-01 (K review): **Meets PINNED(c2).** cwnd = MAX_CWND on 0.591 / 0.698 / 0.759 of ticks at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats), predicate cwnd_max), above the 0.5 threshold; the K review reads 0.78-0.81 on the 24 bbr48b c2 rows and the pin absorbing (share 1.000 from t = 30 s). c8 R reads 0.787 and stays on the owed list (the scope string covers c8 only as a whole). What lifts c8's cwnd above the anchor floor is open. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag
-- *10. fix class, priority:* delete or reduce (§44 item 4: a controller that supplies one denominator); **P3**, rank 47; depends on E03, E04
-- *flags:* measured partial, gauge partial
+- *9. verdict:* **MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2, c8)**: cwnd reaches only placement's queue term and the active_paths filter; the hint table is a §3.3 debt. Ledger wave 2026-12-01 (K review): **Meets PINNED(c2).** cwnd = MAX_CWND on 0.591 / 0.698 / 0.759 of ticks at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats), predicate cwnd_max), above the 0.5 threshold; the K review reads 0.78-0.81 on the 24 bbr48b c2 rows and the pin absorbing (share 1.000 from t = 30 s). c8 R reads 0.787 and stays on the owed list (the scope string covers c8 only as a whole). What lifts c8's cwnd above the anchor floor is open. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag. **Verdict 2026-12-03 (cc-defect-copa-cwnd-maxclamp, copa-cwnd-maxclamp.md): PINNED(c2, c8).** Per leg on 626 stored VM rows with scw= (69a, 69b, 69c1, 69c2, 70a, vmb1; main = BASE binary dd0655d1 or 70a P2048 with no arm env): c8 Bulk leg 0 at MAX_CWND on 0.86 [0.39, 0.98] of LATE ticks, 46 of 48 rows at or above 0.5, 0.65 over the whole run; leg 1 0.00 on 48 of 48; c8 Auto leg 0 1.00, leg 1 0.82 (18 rows); c2 Bulk 0.86 (42), c2 Auto 0.89 (18); not pinned at c1s, c1d or the short c2 Realtime rows. The identity seat (CAND binary, no env) reads the same. This law operates as the constant 10 000 on c8 leg 0 and c2 at Bulk and Auto, and on both c8 legs at Auto. The OWED K01 c8_R line goes with the tag. Cause: every entry into the ceiling on main c2 and c8 rows (221 of 221) has bdp = max_bw*min_rtt at or above 10 000 (E04 12.9x the link, E03 113 ms on a 10 ms leg at c8 Bulk leg 0); the gate arms (min_rtt 15-18 ms, max_bw 6-8x) never bind, bbr_rs alone (no wire queue, min_rtt 62-190 ms) binds. Readers on main: K05's load term keeps I and s but its leg-0 normaliser is the constant (queue term 5.7 ms, 0.09 of E_0 at c8 Bulk; 0.7 ms at c2; 60 ms, 0.46 at c8 Auto); K04's filter and the leak guard are constant (no bind tick has I >= W); the Copa-feed store seat (F04), the Copa pacer, the late brake and the pass-through window read it but none runs on main (gates echo, ANCHOR sent=0 on every main row). K14 reaches the clamp through min_rtt (min_rtt equals quinn's wire srtt on c8 leg 0), not through max_bw, whose 1 ms sample floor excludes one packet over a poll gap. Re-scoped: store-coupling.md §2.2's queue-term reading and K05's c2/c8 main measurements read the constant; sim-c8-honest-inputs' window arms run where the sim's leg-0 window never pins
+- *10. fix class, priority:* delete or reduce (§44 item 4: a controller that supplies one denominator), and input (E03, E04). Not the ceiling: unclamped, the floor asks for 12-54 k, so lifting MAX_CWND makes the window larger; with either input honest the floor stays at or below 2.6 k and the ceiling stops binding (copa-cwnd-maxclamp.md §3). Readers: K05 drops W (place-load-law.md), K04 follows its gate predicate; **P3**, rank 47; depends on E03, E04
+- *flags:* measured yes, gauge partial
 
 #### K02
 
