@@ -1,0 +1,25 @@
+c8-100@def-B-s42-r1: median 1453691, dips 9, modal dip 523390 B x6 at t=[10.3, 20.3, 30.1, 30.3, 40.1, 40.3] (spacing [10.0, 9.8, 0.2, 9.8, 0.2]); b_hat*m = 697853 B = 557 dgrams
+c8-100@def-B-s42-r2: median 979164, dips 7, modal dip 342128 B x5 at t=[10.3, 20.3, 30.1, 30.3, 40.1] (spacing [10.0, 9.8, 0.2, 9.8]); b_hat*m = 456171 B = 364 dgrams
+c8-100@def-B-s42-r3: median 2102890, dips 9, modal dip 735445 B x4 at t=[10.3, 20.1, 30.1, 30.3] (spacing [9.8, 10.0, 0.2]); b_hat*m = 980593 B = 782 dgrams
+c8-100@def-B-s7-r1: median 1475239, dips 6, modal dip 531084 B x6 at t=[10.3, 20.3, 30.1, 30.3, 40.1, 40.3] (spacing [10.0, 9.8, 0.2, 9.8, 0.2]); b_hat*m = 708112 B = 565 dgrams
+c8-100@def-B-s7-r2: median 1059180, dips 6, modal dip 367398 B x2 at t=[20.3, 30.3] (spacing [10.0]); b_hat*m = 489864 B = 391 dgrams
+c8-100@def-B-s7-r3: median 1123860, dips 6, modal dip 402088 B x6 at t=[10.3, 20.1, 20.3, 30.1, 30.3, 40.1] (spacing [9.8, 0.2, 9.8, 0.2, 9.8]); b_hat*m = 536117 B = 428 dgrams
+c8-100@def-B-s42-r1: median 2512706, dips 5, modal dip 915378 B x4 at t=[20.0, 20.3, 30.1, 30.3] (spacing [0.3, 9.8, 0.2]); b_hat*m = 1220504 B = 973 dgrams
+c8-100@def-B-s42-r2: median 1043356, dips 7, modal dip 613669 B x5 at t=[30.3, 40.1, 40.4, 50.1, 50.4] (spacing [9.8, 0.3, 9.7, 0.3]); b_hat*m = 818225 B = 652 dgrams
+c8-100@def-B-s42-r3: median 1314928, dips 7, modal dip 466101 B x7 at t=[10.3, 20.3, 30.1, 30.3, 40.1, 40.4, 50.1] (spacing [10.0, 9.8, 0.2, 9.8, 0.3, 9.7]); b_hat*m = 621468 B = 496 dgrams
+c8-100@def-B-s7-r1: median 1265540, dips 8, modal dip 426517 B x2 at t=[20.1, 20.3] (spacing [0.2]); b_hat*m = 568689 B = 454 dgrams
+c8-100@def-B-s7-r2: median 1542478, dips 7, modal dip 420564 B x2 at t=[10.3, 20.3] (spacing [10.0]); b_hat*m = 560752 B = 447 dgrams
+c8-100@def-B-s7-r3: median 1222308, dips 6, modal dip 435716 B x5 at t=[20.3, 30.3, 40.1, 40.4, 50.1] (spacing [10.0, 9.8, 0.3, 9.7]); b_hat*m = 580955 B = 463 dgrams
+c8-100@def-Z-s42-r1: median 1120831, dips 7, modal dip 397570 B x5 at t=[20.1, 20.3, 30.1, 40.1, 50.1] (spacing [0.2, 9.8, 10.0, 10.0]); b_hat*m = 530093 B = 423 dgrams
+c8-100@def-Z-s42-r2: median 1417404, dips 9, modal dip 496553 B x4 at t=[20.3, 30.3, 40.1, 40.4] (spacing [10.0, 9.8, 0.3]); b_hat*m = 662071 B = 528 dgrams
+c8-100@def-Z-s42-r3: median 1704186, dips 7, modal dip 607807 B x6 at t=[10.3, 20.3, 30.3, 40.4, 50.1, 50.4] (spacing [10.0, 10.0, 10.1, 9.7, 0.3]); b_hat*m = 810409 B = 646 dgrams
+c8-100@def-Z-s7-r1: median 1492366, dips 42, modal dip 535910 B x7 at t=[20.1, 20.3, 30.1, 30.3, 40.1, 40.4, 50.1] (spacing [0.2, 9.8, 0.2, 9.8, 0.3, 9.7]); b_hat*m = 714547 B = 570 dgrams
+c8-100@def-Z-s7-r2: median 1090510, dips 8, modal dip 394236 B x4 at t=[30.1, 30.3, 40.1, 50.2] (spacing [0.2, 9.8, 10.1]); b_hat*m = 525648 B = 419 dgrams
+c8-100@def-Z-s7-r3: median 1451788, dips 9, modal dip 515522 B x6 at t=[10.3, 20.3, 30.3, 40.1, 40.4, 50.1] (spacing [10.0, 10.0, 9.8, 0.3, 9.7]); b_hat*m = 687363 B = 548 dgrams
+
+rows 18; DIAG tick spacing median 0.30 s, p90 0.30 s
+rows by count of their modal dip value: [(2, 3), (4, 4), (5, 4), (6, 5), (7, 2)]
+b_hat*m from the modal dip, dgrams: min 364 median 528 max 973
+leg-0 ticks below 9000 B (row, t, qcwnd, qce step, prev qcwnd, next qcwnd):
+   ('c8-100@def-B-s42-r2', 45.0, 8757, 1, 1001706, 1001706)
+   ('c8-100@def-B-s42-r3', 47.3, 8802, 3, 2837083, 2378363)
