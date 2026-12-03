@@ -196,6 +196,23 @@ unchanged before a death:
 - **The slot is released** at `max(s_p, r_p) + T_a` (r_p advanced as in §3.4), on completion, on a failed
   proof, or by displacement.
 
+### 3.5.1 A leg's name (implementation reading of ADR-0085 decision 5, 2026-12-03)
+
+Each end numbers its legs from its own counter, and the numbers drift apart after a failed `add_path`
+(`net/mod.rs`, `path_cmd.rs`), so the server's index for a leg is not its client's. The ADR's "this leg's
+`path_id`" is therefore read as the leg's NAME: the `path_id` the CLIENT announces in its Handshake.
+- A new session (zero proof) is checked for no name. It is admitted only while the server has no session.
+- At a leg's first join the server records the announced `path_id` as that leg's name (`Session::record_name`).
+  The second initial legs join by proof alone, with no name recorded yet.
+- A rejoin arrives at the leg's own endpoint (the dialler uses the leg's address) and must announce the
+  recorded name (`Refusal::PathMismatch` otherwise) and carry a proof that verifies.
+- The exporter context carries the NAME on both ends (the server reads it from the Handshake, never from its own
+  index), so the proof's context is unchanged on the wire: direction byte, then the client's `path_id`.
+- The server's reply echoes the announced name; the client refuses a reply for another leg.
+- The client also refuses a first reply with a zero token and a later reply that carries a token.
+A hostile client cannot name another leg's slot: the proof binds the connection, the token and the name, and the
+endpoint is the leg's. The ADR's text is not edited.
+
 ### 3.6 Close codes and how a loss is classed
 
 Application close codes (ADR-0085 item 7). Distinct codes are wire-compatible with a v10 peer, which reads no
@@ -378,6 +395,35 @@ row has been run; the VM is not used.
   which slot) before commit 5 builds on it. Commit 5 and 6 are then checked for byte identity against commit 4.
 - **Not part of the criterion:** the sim cross-OS traces are re-written by this commit (the Handshake bytes
   moved), and the Linux and Windows traces must still agree with each other.
+
+**Result for commit 4 (2026-12-03; sim, Docker, 20 cores).** Base: `a2119b65` (v10) with the harness patch
+(`FS_HINT`); candidate: commit 4 with its follow-up (the follow-up alone is byte-identical to commit 4 on all 400
+rows: Bulk 200/200, Realtime 200/200 after one void below). Rows: the registered sets, 4 W x seeds 301-350 per
+hint, `rows.sh`, 18 in parallel. Binary shas per arm are constant over the rows (candidate `5708d6c3`, base
+`56df3be9`, commit 4 `1a82f282`).
+
+| clause | Bulk | Realtime (rho = 0.99) |
+|---|---|---|
+| (a) every row completes with exact bytes | **FAILS as written, on the base too.** Candidate 194/200 `client_ok`; the 6 others hit the 120 s limit, 5 of them also in the base, 1 only in the candidate (W 256, s 308: it differs from its base at the first tick, so a slot shift put it on a path with a leg death). These are the leg-death rows the rejoin targets (round 2's incidence, 5 of 52). | **Cannot be met by this harness on either arm:** every row ends at the 120 s limit (the lost-tail stall at rho < 1, `sim_lost_tail_paced`), 200/200 in the candidate and in the base. Read as paired: identical outcome in 199/200; the 200th (candidate `engine_delivery_channel_closed` at 30 s) was a port clash of the sim's real socket (9 datagrams, 12 events), and its re-run is byte-identical to commit 4's row, so it is void. |
+| (b) at least 90 % byte-identical client `[DIAG]` | **FAILS: 115/200 = 57.5 %.** | **FAILS: 0/200 byte-identical.** |
+| (c) paired LATE goodput, median within +-1 %, no pair below -5 % | median 0.000 %; **4 pairs below -5 % (worst -67.5 %, a row that died and ran to the limit)**: FAILS the second half | the rows never reach a LATE phase with a source; delivered symbols at the last client tick: median 0.000 %, min 0.00 %, n = 199 |
+| witness: leg 1 repair path executes | not applicable (Bulk sends no repair slots) | 128/200 rows in both arms (`[DIAG] p1:a/b` with b > 0) |
+
+Diagnosis (which packet moved which slot). The first trace difference in every divergent row is one packet: the
+client's Handshake (the third client datagram, `ord=3`) is 167 B in the base and 216 B in the candidate (+49 B: 48 B
+of token and proof plus one length byte); the server's reply grows alike. The sim serializes at the link rate, so
+the arrival moves by 3.9 us on the 100 Mbit leg and 20 us on the 20 Mbit leg, and in the rows where that crosses a
+1 ms slot boundary the trace diverges from the next ack on (`src=`, `cum=`, `gapdrop=` differ in the first tick).
+Separately, `qcwnd` (quinn's own leg window, a gauge) is +50 B on the ticks of the 59 Bulk rows that differ only in
+it: the extra handshake bytes are acked in slow start. With `qcwnd` masked, 174/200 (87 %) of Bulk and 183/200 (91.5 %) of
+Realtime rows are identical; the divergent rest (26 and 17 rows) differ from their first tick. So the divergence
+rate is 13 % (Bulk) against the registered estimate of at most 5 %: the estimate counted four packets at 40 us
+against a 1 ms slot and used the upper bound of the shift; it did not count the `qcwnd` gauge, and the slot
+crossing is likelier than 4 % because both legs' timers share the 1 ms grid.
+
+Verdict: the registered criterion FAILS at (a) on Bulk (the base fails it too), at (b) on both sets and at (c) on
+Bulk. The diagnosis above is the wire's +49 B on one packet per leg; no behaviour other than that packet's
+arrival slot is involved (5 of the 6 Bulk limit rows are the base's too; the sixth is the slot-shifted row above). The loop commits (5 and 6) are checked for byte identity against this commit, not against `a2119b65`.
 
 ### 5.3 The stamp at session start (corrects `leg-liveness.md` §8.2)
 

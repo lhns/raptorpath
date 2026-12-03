@@ -440,10 +440,9 @@ impl QuicTransport {
         Ok(())
     }
 
-    /// This end's declared QUIC idle timeout. On the client it is T_end, the
-    /// silence after which the session ends (ADR-0085 item 8).
     /// Hold the session `other` holds. For tests that stand several servers in for one: a runtime path's proof
     /// verifies only at a server that has the session (ADR-0085), and one server announces one symbol size.
+    #[cfg(any(test, feature = "test-seams"))]
     #[doc(hidden)]
     pub fn use_session_of(&self, other: &QuicTransport) {
         if let Some(t) = other.session.token() {
@@ -451,11 +450,14 @@ impl QuicTransport {
         }
     }
 
-    /// Handshakes this end refused (a stranger's, ADR-0085): zero proof while a session exists, or a bad proof.
+    /// Connections this end refused as a SERVER (a stranger's, ADR-0085): zero proof while a session exists, a
+    /// bad proof, a malformed or missing Handshake. Zero on a client (a client's own refusals are connect errors).
     pub fn refused_handshakes(&self) -> u64 {
         self.session.refused()
     }
 
+    /// This end's declared QUIC idle timeout. On the client it is T_end, the
+    /// silence after which the session ends (ADR-0085 item 8).
     pub fn idle_timeout(&self) -> Duration {
         self.idle_timeout
     }
@@ -1734,6 +1736,83 @@ mod session_binding_tests {
         acc.unwrap();
         real.unwrap();
         assert_eq!(server.refused_handshakes(), 2, "{errs:?}");
+    }
+
+    /// A raw QUIC client (no Handshake logic) to a server leg: what a stranger or a broken peer does.
+    async fn raw_peer(addr: SocketAddr) -> quinn::Connection {
+        let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        let c = ep.connect(addr, "raptorpath").unwrap().await.expect("the QUIC handshake completes");
+        std::mem::forget(ep); // the connection's endpoint lives as long as the test process
+        c
+    }
+
+    async fn sees_refused(c: &quinn::Connection) {
+        let e = tokio::time::timeout(Duration::from_secs(5), c.closed()).await.expect("the server closes it");
+        match e {
+            quinn::ConnectionError::ApplicationClosed(ac) => {
+                assert_eq!(u64::from(ac.error_code), u64::from(io_owner::CloseCode::Refused.code()), "{ac:?}")
+            }
+            other => panic!("expected an application close REFUSED, got {other:?}"),
+        }
+    }
+
+    /// Everything a broken or hostile peer can do at the Handshake is a refusal of that connection (counted,
+    /// closed REFUSED), never an error out of `accept`: a silent peer (deadline), garbage, an oversized length,
+    /// a v10 Handshake. The real client then still joins.
+    #[tokio::test]
+    async fn a_broken_peer_is_refused_counted_and_the_accept_goes_on() {
+        use crate::transport::protocol::Handshake;
+        let (server, client, addrs) = two_path_pair().await;
+        let srv = Arc::new(server);
+        let acc = { let s = srv.clone(); tokio::spawn(async move { s.accept(0).await }) };
+        // 1. Silent: a QUIC connection that opens no stream.
+        let silent = raw_peer(addrs[0]).await;
+        // 2. Garbage Handshake bytes.
+        let garbage = raw_peer(addrs[0]).await;
+        {
+            let (mut tx, _rx) = garbage.open_bi().await.unwrap();
+            let body = [0xAB; 11];
+            tx.write_all(&(body.len() as u32).to_be_bytes()).await.unwrap();
+            tx.write_all(&body).await.unwrap();
+            tx.finish().unwrap();
+        }
+        sees_refused(&garbage).await;
+        // 3. An oversized length.
+        let big = raw_peer(addrs[0]).await;
+        {
+            let (mut tx, _rx) = big.open_bi().await.unwrap();
+            tx.write_all(&1_000_000u32.to_be_bytes()).await.unwrap();
+            tx.write_all(&[0u8]).await.unwrap();
+        }
+        sees_refused(&big).await;
+        // 4. A v10 peer: a well-formed Handshake with the previous version.
+        let old = raw_peer(addrs[0]).await;
+        {
+            let (mut tx, _rx) = old.open_bi().await.unwrap();
+            let hs = Handshake {
+                version: 10,
+                max_block_size: 64 * 1024,
+                symbol_size: 1200,
+                path_id: 0,
+                session_token: [0; 16],
+                rejoin_proof: [0; 32],
+            };
+            let mut data = hs.serialize().unwrap();
+            data[4..8].copy_from_slice(&10u32.to_be_bytes());
+            tx.write_all(&(data.len() as u32).to_be_bytes()).await.unwrap();
+            tx.write_all(&data).await.unwrap();
+            tx.finish().unwrap();
+        }
+        sees_refused(&old).await;
+        // The accept is serial: the silent peer held it until the handshake-read deadline, then the rest followed.
+        sees_refused(&silent).await;
+        assert_eq!(srv.refused_handshakes(), 4);
+        assert!(!acc.is_finished(), "the accept is still waiting");
+        // The real client joins.
+        client.connect(0, addrs[0]).await.unwrap();
+        acc.await.unwrap().unwrap();
+        assert_eq!(srv.refused_handshakes(), 4);
     }
 
     /// Early data is off at the TLS layer (ADR-0085 decision 4): the shared server TLS builder, which the

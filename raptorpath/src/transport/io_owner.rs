@@ -1049,13 +1049,15 @@ impl OwnedConn {
         Ok(())
     }
 
-    /// The 32-byte TLS exporter of this connection for `dir` and this path (ADR-0085 decision 2).
-    fn export_keying_material(&self, dir: Dir) -> anyhow::Result<[u8; 32]> {
+    /// The 32-byte TLS exporter of this connection for `dir` and the leg's NAME: the path id the CLIENT
+    /// announces (ADR-0085 decision 2; owner-loop §3.5.1). Each end numbers its own legs, so the server takes the
+    /// name from the Handshake, never from its own index.
+    fn export_keying_material(&self, dir: Dir, name: u32) -> anyhow::Result<[u8; 32]> {
         self.enter("export_keying_material");
         let mut out = [0u8; 32];
         self.raw
-            .export_keying_material(&mut out, EXPORTER_LABEL, &exporter_context(dir, self.path))
-            .map_err(|_| anyhow::anyhow!("path {}: the TLS exporter is unavailable", self.path))?;
+            .export_keying_material(&mut out, EXPORTER_LABEL, &exporter_context(dir, name))
+            .map_err(|_| anyhow::anyhow!("path {name}: the TLS exporter is unavailable"))?;
         Ok(out)
     }
 
@@ -1092,16 +1094,21 @@ impl OwnedConn {
         reply: impl FnOnce(&Handshake) -> Result<Handshake, Refusal>,
     ) -> Result<Handshake, HandshakeFail> {
         self.enter("accept_bi");
-        let (mut send, mut recv) = self.raw.accept_bi().await.map_err(anyhow::Error::from)?;
-        let mut len_buf = [0u8; 4];
-        recv.read_exact(&mut len_buf).await.map_err(anyhow::Error::from)?;
-        let len = u32::from_be_bytes(len_buf) as usize;
-        if len > 10_000 {
-            return Err(anyhow::anyhow!("handshake too large: {len} bytes").into());
-        }
-        let mut buf = vec![0u8; len];
-        recv.read_exact(&mut buf).await.map_err(anyhow::Error::from)?;
-        let peer = Handshake::deserialize(&buf)?;
+        // A peer that opens no stream, or sends half a Handshake, holds nothing for longer than the deadline.
+        let (mut send, peer) = tokio::time::timeout(HANDSHAKE_READ_DEADLINE, async {
+            let (send, mut recv) = self.raw.accept_bi().await.map_err(anyhow::Error::from)?;
+            let mut len_buf = [0u8; 4];
+            recv.read_exact(&mut len_buf).await.map_err(anyhow::Error::from)?;
+            let len = u32::from_be_bytes(len_buf) as usize;
+            if len > 10_000 {
+                return Err(anyhow::anyhow!("handshake too large: {len} bytes"));
+            }
+            let mut buf = vec![0u8; len];
+            recv.read_exact(&mut buf).await?;
+            Ok((send, Handshake::deserialize(&buf)?))
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("no Handshake within {HANDSHAKE_READ_DEADLINE:?}"))??;
         let local = reply(&peer)?;
         let data = local.serialize().map_err(anyhow::Error::from)?;
         send.write_all(&(data.len() as u32).to_be_bytes()).await.map_err(anyhow::Error::from)?;
@@ -1116,6 +1123,10 @@ impl OwnedConn {
         Ok(peer)
     }
 }
+
+/// The longest the server waits for a connection's Handshake once the QUIC handshake is done (T_a, the
+/// rejoin attempt period, ADR-0085): a silent or garbled peer is refused and the accept goes on.
+pub(crate) const HANDSHAKE_READ_DEADLINE: Duration = Duration::from_secs(2);
 
 /// Our handshake. `symbol_size` is the sender's REAL source-symbol size (v10;
 /// through v9 a constant 1200), so a peer can tell which size our symbols have.
@@ -1329,28 +1340,56 @@ enum Refusal {
 /// The server's decision on a peer's Handshake (ADR-0085 decisions 2, 3, 5), pure but for the session and
 /// the exporter. Returns the reply and the token it established, if any (to undo if the reply never leaves).
 /// ONE rule for every accept, keyed on the proof field: a zero proof is a new session, admitted only while
-/// the server has none; any other proof must verify for this leg.
+/// the server has none; any other proof must verify. `leg` is this server leg's own index; the leg's NAME is
+/// the client's announced `path_id` (owner-loop §3.5.1): once recorded, a proof must carry it. `exporter(dir)`
+/// is the connection's exporter under the peer's announced name.
 fn server_reply(
     session: &Session,
-    path: u32,
+    leg: u32,
     peer: &Handshake,
     local: Handshake,
     exporter: impl Fn(Dir) -> anyhow::Result<[u8; 32]>,
 ) -> Result<(Handshake, Option<session::Token>), HandshakeFail> {
-    if peer.path_id != path {
-        return Err(Refusal::PathMismatch.into());
-    }
+    // The reply echoes the name, so the client can check it was answered for the leg it dialled.
+    let local = Handshake { path_id: peer.path_id, ..local };
     if peer.rejoin_proof == [0; session::PROOF_LEN] {
-        let token = session::fresh_token();
-        session.establish(token).map_err(|()| Refusal::SessionExists)?;
+        let token = session.establish_with(session::fresh_token).map_err(|()| Refusal::SessionExists)?;
         return Ok((Handshake { session_token: token, ..local }, Some(token)));
     }
     let token = session.token().ok_or(Refusal::NoSession)?;
+    if session.name_of(leg).is_some_and(|n| n != peer.path_id) {
+        return Err(Refusal::PathMismatch.into());
+    }
     if !session::verify(&token, &exporter(Dir::ClientToServer)?, &peer.rejoin_proof) {
         return Err(Refusal::BadProof.into());
     }
     let mine = session::proof(&token, &exporter(Dir::ServerToClient)?);
     Ok((Handshake { rejoin_proof: mine, ..local }, None))
+}
+
+/// What the client checks of the server's reply (ADR-0085 decision 3): pure, so each branch is a unit test.
+/// Returns the token to adopt (a first reply) or `None` (a later one).
+fn client_check(
+    token: Option<session::Token>,
+    path: u32,
+    reply: &Handshake,
+    exporter: impl Fn(Dir) -> anyhow::Result<[u8; 32]>,
+) -> anyhow::Result<Option<session::Token>> {
+    anyhow::ensure!(reply.path_id == path, "path {path}: the server answered for leg {}", reply.path_id);
+    match token {
+        None => {
+            anyhow::ensure!(reply.session_token != [0; session::TOKEN_LEN], "path {path}: the server returned no session token");
+            Ok(Some(reply.session_token))
+        }
+        Some(t) => {
+            anyhow::ensure!(reply.session_token == [0; session::TOKEN_LEN], "path {path}: the server sent a token on a rejoin");
+            anyhow::ensure!(
+                session::verify(&t, &exporter(Dir::ServerToClient)?, &reply.rejoin_proof),
+                "path {path}: the server's proof does not verify"
+            );
+            Ok(None)
+        }
+    }
 }
 
 async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Result<(OwnedConn, u16)> {
@@ -1360,18 +1399,11 @@ async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Resu
     let token = a.session.token();
     let mut local = local_handshake(a.path, a.symbol_size);
     if let Some(t) = &token {
-        local.rejoin_proof = session::proof(t, &conn.export_keying_material(Dir::ClientToServer)?);
+        local.rejoin_proof = session::proof(t, &conn.export_keying_material(Dir::ClientToServer, a.path)?);
     }
     let peer_hs = conn.perform_handshake(&local).await?;
-    match token {
-        None => {
-            anyhow::ensure!(peer_hs.session_token != [0; session::TOKEN_LEN], "path {}: the server returned no session token", a.path);
-            a.session.adopt(peer_hs.session_token);
-        }
-        Some(t) => {
-            let ok = session::verify(&t, &conn.export_keying_material(Dir::ServerToClient)?, &peer_hs.rejoin_proof);
-            anyhow::ensure!(ok, "path {}: the server's proof does not verify", a.path);
-        }
+    if let Some(t) = client_check(token, a.path, &peer_hs, |d| conn.export_keying_material(d, a.path))? {
+        a.session.adopt(t);
     }
     info!(path_id = a.path, %peer, local_symbol_size = a.symbol_size,
         peer_symbol_size = peer_hs.symbol_size, "connected and handshake complete");
@@ -1382,14 +1414,27 @@ async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Resu
 async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)> {
     loop {
         let incoming = ep.accept().await.ok_or_else(|| anyhow::anyhow!("endpoint closed"))?;
-        let raw = incoming.await?;
+        // Every failure of a candidate connection is a refusal of that connection: counted, closed REFUSED
+        // where one exists, and the accept goes on. Only a closed endpoint ends it.
+        let raw = match incoming.await {
+            Ok(raw) => raw,
+            Err(e) => {
+                a.session.count_refusal();
+                warn_refusal(&a.session, a.path, format_args!("QUIC handshake failed: {e}"));
+                continue;
+            }
+        };
         let conn = OwnedConn::new(raw, a.path, a.view.clone());
         let mut established = None;
         let res = conn
             .accept_handshake(|peer| {
-                let (reply, est) = server_reply(&a.session, a.path, peer, local_handshake(a.path, a.symbol_size), |d| {
-                    conn.export_keying_material(d)
-                })
+                let (reply, est) = server_reply(
+                    &a.session,
+                    a.path,
+                    peer,
+                    local_handshake(a.path, a.symbol_size),
+                    |d| conn.export_keying_material(d, peer.path_id),
+                )
                 .map_err(|e| match e {
                     HandshakeFail::Refused(r) => r,
                     // The exporter failing is a refusal of this connection too.
@@ -1400,20 +1445,29 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
             })
             .await;
         match res {
-            Ok(peer_hs) => return accepted(conn, a, peer_hs),
-            Err(HandshakeFail::Refused(r)) => {
-                // Close REFUSED, count it, and wait for the next connection: a stranger cannot end the accept.
-                a.session.count_refusal();
-                warn!(path_id = a.path, remote = %conn.remote_address(), reason = ?r, "handshake refused");
-                conn.close(CloseCode::Refused);
+            Ok(peer_hs) => {
+                a.session.record_name(a.path, peer_hs.path_id);
+                return accepted(conn, a, peer_hs);
             }
-            Err(HandshakeFail::Failed(e)) => {
+            Err(fail) => {
                 if let Some(t) = established {
                     a.session.forget(&t);
                 }
-                return Err(e);
+                a.session.count_refusal();
+                match fail {
+                    HandshakeFail::Refused(r) => warn_refusal(&a.session, a.path, format_args!("{r:?}")),
+                    HandshakeFail::Failed(e) => warn_refusal(&a.session, a.path, format_args!("{e:#}")),
+                }
+                conn.close(CloseCode::Refused);
             }
         }
+    }
+}
+
+/// One warning per power-of-two refusal, so a flood of strangers does not flood the log (D18).
+fn warn_refusal(session: &Session, path: PathId, why: std::fmt::Arguments<'_>) {
+    if warn_pow2(session.refused()) {
+        warn!(path_id = path, refused = session.refused(), "handshake refused: {why}");
     }
 }
 
@@ -2181,11 +2235,104 @@ mod tests {
         // 6. A proof under another token: refused.
         let other = session::proof(&[9; 16], &fake_exporter(2)(Dir::ClientToServer).unwrap());
         assert_eq!(reply_of(&s, 1, &client_hs(1, other), 2).unwrap_err(), Refusal::BadProof);
-        // 7. The right proof for another leg's id: refused before the proof is read.
+        // 7. The right proof under another name than the leg's recorded one: refused before the proof is read.
+        s.record_name(0, 7);
         assert_eq!(reply_of(&s, 0, &client_hs(1, good), 2).unwrap_err(), Refusal::PathMismatch);
+        // 7b. A leg with no recorded name takes the client's, whatever the server's own index: the reply echoes it.
+        let (r, _) = reply_of(&s, 5, &client_hs(1, good), 2).unwrap();
+        assert_eq!(r.path_id, 1);
         // 8. A proof with no session at all: refused.
         let empty = Session::default();
         assert_eq!(reply_of(&empty, 1, &client_hs(1, good), 2).unwrap_err(), Refusal::NoSession);
+    }
+
+    /// Both ends of one real QUIC connection on loopback (and their endpoints, which must outlive them).
+    async fn real_conns() -> (OwnedConn, OwnedConn, [Endpoint; 2]) {
+        use crate::transport::quic::QuicTransport;
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let (sc, _) = QuicTransport::generate_self_signed_config(None, Duration::from_secs(30)).unwrap();
+        let sep = Endpoint::server(sc, any).unwrap();
+        let mut cep = Endpoint::client(any).unwrap();
+        cep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        let addr = sep.local_addr().unwrap();
+        let (c, s) = tokio::join!(
+            async { cep.connect(addr, "raptorpath").unwrap().await.unwrap() },
+            async { sep.accept().await.unwrap().await.unwrap() }
+        );
+        let v = |role: &'static str| PathView::new(0, role, "main".to_string());
+        (OwnedConn::new(c, 0, v("client")), OwnedConn::new(s, 0, v("server")), [sep, cep])
+    }
+
+    /// The real TLS exporter (not a fake): the two ends of ONE connection agree, per direction and name; two
+    /// connections, two directions and two names all differ. A constant or a mis-keyed exporter fails this.
+    #[tokio::test]
+    async fn real_exporters_agree_across_ends_and_differ_per_connection_direction_and_name() {
+        OWNER.scope(0, async {
+            let (c1, s1, _e1) = real_conns().await;
+            let (c2, s2, _e2) = real_conns().await;
+            let (up, down) = (Dir::ClientToServer, Dir::ServerToClient);
+            for name in [0u32, 3] {
+                for d in [up, down] {
+                    let a = c1.export_keying_material(d, name).unwrap();
+                    assert_eq!(a, s1.export_keying_material(d, name).unwrap(), "ends agree ({d:?}, {name})");
+                    assert_ne!(a, [0; 32]);
+                    assert_eq!(a, c1.export_keying_material(d, name).unwrap(), "deterministic");
+                }
+            }
+            let base = c1.export_keying_material(up, 3).unwrap();
+            assert_ne!(base, c1.export_keying_material(down, 3).unwrap(), "direction");
+            assert_ne!(base, c1.export_keying_material(up, 4).unwrap(), "name");
+            assert_ne!(base, c2.export_keying_material(up, 3).unwrap(), "connection");
+            assert_eq!(c2.export_keying_material(up, 3).unwrap(), s2.export_keying_material(up, 3).unwrap());
+        })
+        .await;
+    }
+
+    /// The decision on real connections: a proof made on connection A verifies at A's server end and is
+    /// refused (BadProof) at B's; the server's proof likewise verifies only at its own client, and the client
+    /// refuses a missing, wrong, replayed or token-carrying reply and one that answers for another leg.
+    #[tokio::test]
+    async fn a_proof_captured_on_one_connection_is_refused_on_another() {
+        OWNER.scope(0, async {
+            let (ca, sa, _ea) = real_conns().await;
+            let (cb, sb, _eb) = real_conns().await;
+            let token: session::Token = [0x42; 16];
+            let s = Session::default();
+            s.establish(token).unwrap();
+            let name = 3;
+            let hs = |c: &OwnedConn| Handshake {
+                rejoin_proof: session::proof(&token, &c.export_keying_material(Dir::ClientToServer, name).unwrap()),
+                ..local_handshake(name, 1200)
+            };
+            let decide = |peer: &Handshake, srv: &OwnedConn| {
+                server_reply(&s, 0, peer, local_handshake(0, 1200), |d| srv.export_keying_material(d, peer.path_id))
+            };
+            let a = hs(&ca);
+            let (reply, est) = decide(&a, &sa).ok().expect("A's proof verifies at A's server end");
+            assert!(est.is_none());
+            assert_eq!(reply.path_id, name, "the reply names the leg as the client did");
+            assert!(matches!(decide(&a, &sb), Err(HandshakeFail::Refused(Refusal::BadProof))), "replayed on B");
+            assert!(matches!(decide(&hs(&cb), &sb), Ok(_)), "B's own proof verifies at B");
+            // The client's side of the reply.
+            let exa = |d| ca.export_keying_material(d, name);
+            let exb = |d| cb.export_keying_material(d, name);
+            assert_eq!(client_check(Some(token), name, &reply, &exa).unwrap(), None, "the right reply on its connection");
+            let e = client_check(Some(token), name, &reply, &exb).unwrap_err().to_string();
+            assert!(e.contains("does not verify"), "A's reply replayed to B's client: {e}");
+            let missing = Handshake { rejoin_proof: [0; 32], ..reply.clone() };
+            assert!(client_check(Some(token), name, &missing, &exa).unwrap_err().to_string().contains("does not verify"));
+            let wrong_token = Handshake { session_token: [1; 16], ..reply.clone() };
+            assert!(client_check(Some(token), name, &wrong_token, &exa).unwrap_err().to_string().contains("token on a rejoin"));
+            let other_leg = Handshake { path_id: name + 1, ..reply.clone() };
+            assert!(client_check(Some(token), name, &other_leg, &exa).unwrap_err().to_string().contains("answered for leg"));
+            // A first reply: the token is adopted; a zero token is refused.
+            let first = Handshake { session_token: token, rejoin_proof: [0; 32], ..reply.clone() };
+            assert_eq!(client_check(None, name, &first, &exa).unwrap(), Some(token));
+            let zero = Handshake { session_token: [0; 16], ..first };
+            assert!(client_check(None, name, &zero, &exa).unwrap_err().to_string().contains("no session token"));
+        })
+        .await;
     }
 
     fn wire(m: ControlMessage) -> Bytes {

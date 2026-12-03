@@ -55,6 +55,8 @@ pub fn verify(token: &Token, exporter: &[u8; 32], claimed: &Proof) -> bool {
 pub struct Session {
     token: Mutex<Option<Token>>,
     refused: AtomicU64,
+    /// Server: each leg's name, the `path_id` its client announced at the leg's first join (owner-loop §3.5.1).
+    names: Mutex<std::collections::BTreeMap<u32, u32>>,
 }
 
 impl Session {
@@ -62,14 +64,30 @@ impl Session {
         *self.token.lock()
     }
 
-    /// Server, new session: store `candidate` unless a session exists. `Err(())`: one exists (refuse).
-    pub fn establish(&self, candidate: Token) -> Result<(), ()> {
+    /// Server, new session: draw a token and store it unless a session exists (`Err(())`: refuse; nothing
+    /// is drawn then, so a flood of strangers consumes no randomness).
+    pub fn establish_with(&self, draw: impl FnOnce() -> Token) -> Result<Token, ()> {
         let mut t = self.token.lock();
         if t.is_some() {
             return Err(());
         }
-        *t = Some(candidate);
-        Ok(())
+        let token = draw();
+        *t = Some(token);
+        Ok(token)
+    }
+
+    /// As `establish_with` for a token already in hand (tests that stand one session in for several servers).
+    pub fn establish(&self, candidate: Token) -> Result<(), ()> {
+        self.establish_with(|| candidate).map(|_| ())
+    }
+
+    /// Server: leg `leg` (its own index) is named `name` by its client.
+    pub fn record_name(&self, leg: u32, name: u32) {
+        self.names.lock().entry(leg).or_insert(name);
+    }
+
+    pub fn name_of(&self, leg: u32) -> Option<u32> {
+        self.names.lock().get(&leg).copied()
     }
 
     /// Client: adopt the token the server returned. The first one stands.
@@ -143,7 +161,7 @@ mod tests {
         let s = Session::default();
         assert!(s.token().is_none());
         assert!(s.establish([1; 16]).is_ok());
-        assert!(s.establish([2; 16]).is_err(), "one session per process");
+        assert!(s.establish_with(|| panic!("no token is drawn while a session exists")).is_err(), "one session per process");
         assert_eq!(s.token(), Some([1; 16]));
         s.forget(&[2; 16]);
         assert_eq!(s.token(), Some([1; 16]), "forget only undoes its own token");

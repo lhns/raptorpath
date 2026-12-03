@@ -889,7 +889,11 @@ pub(crate) fn server_config(
     key: rustls::pki_types::PrivateKeyDer<'static>,
 ) -> Result<quinn::ServerConfig, rustls::Error> {
     let (Some(provider), Some(net)) = (PROVIDER.get(), net()) else {
-        return quinn::ServerConfig::with_single_cert(cert_chain, key);
+        // No simulation: the shared server TLS (early data off) on the ring provider, as `clock::server_config`.
+        let tls = crate::clock::server_tls(Arc::new(rustls::crypto::ring::default_provider()), cert_chain, key)?;
+        let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)
+            .map_err(|e| rustls::Error::General(e.to_string()))?;
+        return Ok(quinn::ServerConfig::with_crypto(Arc::new(crypto)));
     };
     // As quinn QuicServerConfig::new: TLS 1.3 only; early data off (ADR-0085, `clock::server_tls`).
     let inner = crate::clock::server_tls(provider.clone(), cert_chain, key)?;
