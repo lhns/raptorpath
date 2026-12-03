@@ -128,6 +128,28 @@ def score(name, base, cand, cells, grade, both=False):
     return res
 
 
+def margin(name, base, cand, cells):
+    """The same test with a margin: every CAND value is moved toward better by its clause's tolerance (the session's
+    s21 tol from `resolution`), so a clause can only flag when CAND is worse than BASE by more than that tolerance.
+    Costs (sign +1): value / (1 + tol). Goodput (sign -1): value / (1 - tol)."""
+    tol = {(r["cell"], r["clause"]): r["tol"] for r in pb.resolution(labelled(base, "BASE"), "BASE", cells=[(c, "def") for c in cells], clause_set="v2")}
+    shifted = []
+    for r in labelled(cand, "CAND"):
+        r = dict(r)
+        for n, k, sg in pb.clause_defs(r["cell"], "v2"):
+            if r.get(k) is not None:
+                r[k] = r[k] / (1 + tol[(r["cell"], n)]) if sg > 0 else r[k] / (1 - tol[(r["cell"], n)])
+        shifted.append(r)
+    rows = labelled(base, "BASE") + shifted
+    res = pb.statistic_rank(rows, "BASE", "CAND", cells=[(c, "def") for c in cells], clause_set="v2")
+    crit = null_minp(rows, cells)
+    print(f"MARGIN {name}: family p {res['p']:.4f}  min-p {res['T_true']:.4f} at {res['argmin'][0]} {res['argmin'][1]}  critical min-p {crit:.4f}")
+    for k, p in res["p_true"].items():
+        if p <= 0.05:
+            print(f"  MARGIN-CLAUSE {k[0]} {k[1]:<18} tol {tol[k]:.4f}  p {p:.4f}" + ("  BELOW" if p <= crit else ""))
+    print("")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8", newline=chr(10))
     h = hashlib.sha1()
@@ -153,6 +175,10 @@ def main():
     score("69a G2's B vs 69c1 G3's B (other session)", arm_rows(G2, "BASE", ALL4), arm_rows(G3, "BASE", ALL4), ALL4, "same binary, cross-session", both=True)
     print("== same binary (CAND cae42aff, both arms off), NOT interleaved ==")
     score("69a G2's Z vs 69c1 G3's Z (c2, c8; other session)", arm_rows(G2, "CAND", LONG), arm_rows(G3, "Z", LONG), LONG, "same binary, cross-session", both=True)
+    print("== margin: CAND moved toward better by each clause's tolerance (an equivalence-style reading; reported, post hoc) ==")
+    margin("69a G1: B vs G (bbr_rs + gate)", arm_rows(G1, "BASE", ALL4), arm_rows(G1, "CAND", ALL4), ALL4)
+    margin("69c1 G3: B vs R4 (bbr_rs alone)", arm_rows(G3, "BASE", ALL4), arm_rows(G3, "CAND", ALL4), ALL4)
+    margin("69a G2: B vs Z (both arms off)", arm_rows(G2, "BASE", ALL4), arm_rows(G2, "CAND", ALL4), ALL4)
     print("== BASE resolution across the three 12-row B samples (q95 |x| of half-per-seed splits; blind = q95 > tol) ==")
     for name, path in (("69a G1 B", G1), ("69a G2 B", G2), ("69c1 G3 B", G3)):
         rows = labelled(arm_rows(path, "BASE", ALL4), "BASE")

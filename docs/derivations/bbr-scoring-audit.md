@@ -16,6 +16,7 @@ Scripts and outputs (`bbr-scoring-audit/`; run from the repo root with `python -
 |---|---|---|
 | `noise.py` | `noise.out` | §1: clause set v2 on every stored pair of identical or decision-identical arms, with the registered scorer |
 | `busy.py` | `busy.out` | §2: link busy fraction per leg on the c2 and c8 guard rows (measurement-discipline rule 16) |
+| `absolute.py` | `absolute.out` | `reg-bbr-stack-promotion.md` §7: its draft absolute criteria read on every stored stage (Bulk, Auto, paced, Realtime, low rate) |
 
 **Scorer.** `tools/l1/place41b_score.py` on main. Its git blob is `4e533e41`, identical at `harness69c` `b93c019e`
 (the 69c scorer of record) [code]. `noise.py` calls its `Pool`, `rank_scores`, `statistic_rank` and `resolution`
@@ -25,8 +26,13 @@ every clause p and x equal to `host-score.txt` [rows].
 
 ## 0. Answer
 
-1. **The failures are not noise.** Every clause that carries G1's or G3's FAIL sits at p 0.0001, below its pair's
-   critical min-p (0.0030–0.0031). No pair of identical or decision-identical arms comes near that on those clauses [rows].
+1. **The failures are not noise, but the CPU half of G1's is within reach of drift.** Every clause that carries G1's
+   or G3's FAIL sits at p 0.0001, below its pair's critical min-p (0.0030–0.0031) [rows].
+   - The non-CPU failing clauses (c2 and c8 goodput, c8 in-order delay) are never approached by identical arms
+     (worst p 0.014–0.054).
+   - The CPU clauses are: non-interleaved same-binary pairs reach p 0.0001–0.0009 on c1s, c2 and c8 CPU (G2's B
+     against G3's B: c2 `cpu_cli` 1.065, `cpu_srv` 1.097). Interleaved pairs reach them only once (69a Z/B c2
+     `cpu_cli`, p 0.0041 in the 12-clause family) [rows].
 2. **But the test answers a different question from the owner's.** Three defects of the scoring, each measured:
    - **No margin.** The gate tests whether the candidate is worse at all, not whether it is worse by more than the
      clause's tolerance. c2 goodput fails G1 at −0.52 % and flags in G3 at −0.29 %, against a tolerance of 1.4 % [rows].
@@ -43,13 +49,18 @@ every clause p and x equal to `host-score.txt` [rows].
      the 12 long-cell clauses, it would FAIL (family p 0.039) [rows].
    - The same build reads +0.6 % in 69c1, so the excess did not replicate.
    - The same binary drifts 3–5 % in CPU between two stages of one session and up to 10 % between sessions [rows].
-4. **The gate is not wrong; its price is real.** G1's CPU clauses exceed their tolerances at c1s (+3.4 % against
-   2.4 %) and at c2 (+8.1 % and +7.2 % against 6.3 %). That cost is attributed to the owner republish timer
-   (`reg-handoff-gate.md` §19.1). With a margin rule, G1's non-CPU failure (c2 goodput) disappears. **G1 would then
-   still FAIL, on CPU alone.** That is §17.5's CPU-for-delay route to the owner, not a PASS [inferred from the table in §1.3].
-5. **`bbr_rs` alone would still FAIL with a margin**, on c8 in-order delay (+43 % against a tolerance of 13 %).
-   Main's own 4.3 s there is the engine defect `rec-defect-full-store-holes`, which our BBR amplifies [rows].
-   Under an absolute delay bound, both arms fail it (§2).
+4. **With a margin, the stack's guard (G1) would PASS** [rows, `noise.out` MARGIN]. Each candidate value was moved
+   toward better by its clause's tolerance and rescored with the same scorer:
+   - G1 reads family p 0.208. Its smallest clause is c1s `cpu_cli/GB` at p 0.0162, above the critical min-p 0.0035.
+     G1's CPU medians exceed their tolerances by only 0.9–1.8 points (c1s +3.4 % against 2.4 %; c2 +8.1 % and +7.2 %
+     against 6.3 %), and the B arm's own spread at those clauses (q95 |x| 2.0–3.4 %) covers that.
+   - The gate's CPU price is real (owner republish timer, `reg-handoff-gate.md` §19.1) and F1 targets it. The guard
+     with a margin cannot resolve it from noise; a diagnostics-off pair can.
+   - A decision-identical pair (G2, Z against B) reads family p 1.000 with the margin.
+5. **`bbr_rs` alone (G3) still FAILS with the margin:** family p 0.0015, on c8 in-order delay alone (+43 % against a
+   tolerance of 13 %; p 0.0001, BELOW 0.0033) [rows]. Main's own 4.3 s there is the engine defect
+   `rec-defect-full-store-holes`, which our BBR amplifies [rows]. Under an absolute delay bound, both arms fail it
+   (`absolute.out`: B and R4 0/12 rows inside 165 ms, the stack 12/12).
 6. **What would answer the owner's question** is a scored test of the stack against absolute requirements, with
    ratio-to-main reported beside it. `reg-bbr-stack-promotion.md` drafts it. Which numbers bind is the owner's call.
 
@@ -69,8 +80,8 @@ every clause p and x equal to `host-score.txt` [rows].
 | 69a G2 Z vs 69c1 G3 Z | Z vs Z | **no** (other session) | same binary `cae42aff` | 12 + 12 | c2, c8 |
 
 - **No interleaved same-binary 12 + 12 pair exists on the v2 cells.** The only true A/A of this test is §41c's
-  offline acceptance: 4.0–5.6 % false alarm over bootstrap and real splits, on Bulk cells
-  (`docs/status/41c-the-merge-guard-rank-minp-12-12.md`). The off-Bulk form already lists that calibration as owed
+  offline acceptance: 4.0–5.6 % false alarm over real and fresh splits of one arm, computed on c1 cells only, with
+  the earlier clause set (v1, 26 clauses) and split-based (`docs/status/41c-the-merge-guard-rank-minp-12-12.md`). The off-Bulk form already lists that calibration as owed
   (`guard-offbulk.md` §3.3, the two-seat session).
 - **Z is a different binary**, decision-identical by the sim trace identity (28 of 28 traces;
   `reg-handoff-gate.md` §18.3). A CPU gap between Z and B can therefore be a real cost of the instruments, not noise.
@@ -148,7 +159,7 @@ A clause cannot judge when identical arms fail it, or when the session's own B r
 
 | clause | reason | evidence [rows] |
 |---|---|---|
-| **cpu_cli/GB and cpu_srv/GB, at every cell** | identical or decision-identical arms fail them | interleaved Z/B c2 `cpu_cli` +2.6 % at p 0.0041–0.0045 (69a), but +0.6 % in 69c1. Same binary across stages of one session: 3–5 % (G1's B vs G2's B, p 0.0018–0.006). Across sessions: up to +9.7 %, at p 0.0001–0.0005. RT Z/B under DIAG +8 % / +14 % at p ≤ 0.0002 (69b), 1.025 / 0.985 in 69c1 D. In-session CPU differences of 2–3 % between builds that take the same decisions are therefore not separable from instrument cost or within-session drift. They sit far below the tolerances (2.4 % c1s, 6.3 % c2, 11.6 % c8) but well inside the clause's p-resolution. |
+| **cpu_cli/GB and cpu_srv/GB at c1s, c2 and c8** (c1d CPU is never BELOW, worst p 0.006) | identical or decision-identical arms fail them | interleaved Z/B c2 `cpu_cli` +2.6 % at p 0.0041–0.0045 (69a), but +0.6 % in 69c1. Same binary across stages of one session: 3–5 % (G1's B vs G2's B, p 0.0018–0.006). Across sessions: up to +9.7 %, at p 0.0001–0.0005. RT Z/B under DIAG +8 % / +14 % at p ≤ 0.0002 (69b), 1.025 / 0.985 in 69c1 D. In-session CPU differences of 2–3 % between builds that take the same decisions are therefore not separable from instrument cost or within-session drift. They sit far below the tolerances (2.4 % c1s, 6.3 % c2, 11.6 % c8) but well inside the clause's p-resolution. |
 | **lag_E_srv at c2; lag_E_cli at c8** | blind | q95 > tol at c2 `lag_E_srv` in 2 of 3 B samples (0.272 > 0.262, 0.304 > 0.284). At c8 `lag_E_cli` in 1 of 3 (0.381 > 0.311). c2 `lag_E_srv` is also the argmin of 69c1's Z/B pair (p 0.0072). §41c already states that the `lag_E` clauses are "nearly blind" |
 | **c1d goodput** | blind | q95 > tol in 2 of 3 B samples (0.124 and 0.081 against 0.056). `reg-bbrrs-alone.md` §0.4 says the same |
 | **c1s cpu_srv/GB** | blind | q95 > tol in 2 of 3 B samples (0.040 and 0.031 against 0.024) |
@@ -168,7 +179,7 @@ at p 0.026 in `post/minp_family-g2.out`) is the DIAG counters' real cost or sess
 | guard | clause | reading | x against tol | what sets main's number | class |
 |---|---|---|---|---|---|
 | G1 | c1s cpu_cli/GB | 1.034 (p 0.0001) | beyond (3.4 % > 2.4 %) | Main's ordinary per-GB work, no defect. G's excess is the owner republish timer, which keeps firing at c1s although the gate almost never closes there (`hand_bind` median 0.0001) [rows, `reg-handoff-gate.md` §18.1]. F1 is predicted to remove it (§19.3: c1s 1.034 → about 1.00–1.01) [inferred] | gate CPU |
-| G1 | c2 goodput | 0.9948 (p 0.0001) | inside (0.52 % < 1.4 %) | Main fills the link: busy 0.9971 (G1's B), 0.998–0.999 elsewhere [rows, `busy.out`]. It does so with a window 8–13 × BDP that keeps netem's 1 000-packet queue full (wrtt 107.5 ms against R4's 24.0 ms) [rows, `bbrrs-c2-goodput.md` §0, `reg-bbrrs-alone.md` §15]. Leg 0's wire RTT equals qcwnd / C, set by quinn's over-reading b̂ (R² 0.80 on c2) [rows, `quinn-vm-overread.md` §0]. G's busy is 0.9945: 0.26 % more idle link [rows] | controller (main's over-read, at the ceiling) |
+| G1 | c2 goodput | 0.9948 (p 0.0001) | inside (0.52 % < 1.4 %) | Main fills the link: busy 0.9971 (G1's B), 0.998–0.999 elsewhere [rows, `busy.out`]. It does so with a window 8–13 × BDP that keeps netem's 1 000-packet queue full (wrtt 107.5 ms against R4's 24.0 ms) [rows, `bbrrs-c2-goodput.md` §0, `reg-bbrrs-alone.md` §15]. Leg 0's wire RTT equals qcwnd / C, set by quinn's over-reading b̂ (R² 0.80 on c2) [inferred, `quinn-vm-overread.md` §0]. G's busy is 0.9945: 0.26 % more idle link [rows] | controller (main's over-read, at the ceiling) |
 | G1 | c2 cpu_cli/GB, cpu_srv/GB | 1.081, 1.072 (p 0.0001) | beyond (> 6.3 %) | Main: ordinary work. G: timer wakes, all of the server's excess and at most 65 % of the client's; the rest is the gate's per-turn and per-send work [rows, `reg-handoff-gate.md` §19.1] | gate CPU |
 | G1 | c8 cpu_cli/GB | 1.087 (p 0.0001) | inside (< 11.6 %) | Main's c8 CPU includes its reorder work on a 4.4 s backlog (its server CPU is the higher one: G/B `cpu_srv` 0.841). c8 is not clean for CPU: G's row is 5.6 s shorter [rows, §19.1] | gate CPU + `bbr_rs` |
 | G3 | c8 goodput | 0.973 (p 0.0001) | inside (2.7 % < 4 %) | Main's links are busy only 0.89–0.92 over the row [rows, `busy.out`]. Most of R4's extra transfer time is the drain after the last new symbol, which starts with more open holes [rows, `bbrrs-69c1-c8.md`]. B's own tail moved 0.86 s between stage K and G3 on the same binary [rows, roadmap `cc-defect-bbrrs-c8-goodput`]. Hole excess under a pinned store [inferred] | cap / hole wait |
@@ -183,8 +194,8 @@ at p 0.026 in `post/minp_family-g2.out`) is the DIAG counters' real cost or sess
 - Neither is shown to cost main goodput on the guard rows.
 
 **Reading** [inferred]: of the ten clause readings that carry or flag the two FAILs:
-- six compare against a main value set by a recorded defect: c2 goodput ×2 (an over-reading controller at the link ceiling), c8 delay and c8 goodput (a pinned store with hole backlog), c2 delay (a pinned store);
-- four are CPU, where main's value is not defective and the candidate's cost is real.
+- five compare against a main value set by a recorded defect: c2 goodput ×2 (an over-reading controller at the link ceiling), c8 delay and c8 goodput (a pinned store with hole backlog), c2 delay (a pinned store);
+- five are CPU (G1 c1s, c2 ×2, c8; G3 c8), where main's value is not defective and the candidate's cost is real.
 
 ### 2.2 Rule 16 at c2 and c8
 
@@ -201,7 +212,9 @@ at p 0.026 in `post/minp_family-g2.out`) is the DIAG counters' real cost or sess
 
 - At c2 the headroom above main is 0.1–0.5 %. Rule 16: "Below 5 % headroom, write no throughput target for that
   cell; score a free axis … The same check applies to no-regression clauses."
-- **The c2 goodput clause of clause set v2 breaks rule 16 as written.** §41d did not apply the check to it.
+- **The c2 goodput clause of clause set v2 breaks rule 16 as written.** Rule 16 entered `measurement-discipline.md`
+  on 2026-11-12 (`f6224fa9`); §41d's entry in `docs/status.md`, accepted the next day, keeps c2 goodput and records no
+  headroom check for it.
 - At c8 there is 8–11 % headroom, which the gate uses (G/B goodput 1.081).
 
 ### 2.3 Main's DNFs and collapse: in the min-p or beside it?
@@ -225,7 +238,8 @@ at p 0.026 in `post/minp_family-g2.out`) is the DIAG counters' real cost or sess
    `reg-bbr-stack-promotion.md`. Its thresholds carry one-line provenance; those without provenance are marked
    OWNER-DECLARES.
 2. **If the no-regression guard stays for engine merges** (its job, `guard-offbulk.md` §1), the owner may want:
-   - a margin per clause (an equivalence test at the §21 tolerance), so significance alone cannot fail a clause;
+   - a margin per clause (an equivalence test at the §21 tolerance), so significance alone cannot fail a clause.
+     Post hoc on the stored rows it turns G1 to PASS (p 0.208) and keeps G3's FAIL (p 0.0015) (§0.4–0.5);
    - rule 16 applied to c2 goodput, replacing it with a free axis such as link idle time or wire overhead;
    - the blind clauses (§1.4) dropped or reported.
 
@@ -238,6 +252,8 @@ at p 0.026 in `post/minp_family-g2.out`) is the DIAG counters' real cost or sess
 
 - Post hoc throughout. The "would FAIL" rule (§1.2) was fixed before `noise.py` ran, but after the registered scores
   had been read.
+- The margin rescoring (§0.4–0.5) was designed after G1's and G3's clause readings were known. It shifts each
+  candidate value by the session's §21 tolerance, an equivalence-style reading the registered gate does not use.
 - Z is not the same binary as B. The only interleaved same-binary evidence is §41c's offline acceptance.
 - The cross-session and cross-stage pairs are not interleaved. They show drift, not the false-alarm rate.
 - The busy fraction counts every byte netem sent (repair and resends included) and divides by a row time that

@@ -254,6 +254,15 @@ PAIR 69a G2's Z vs 69c1 G3's Z (c2, c8; other session)  [same binary, cross-sess
   CLAUSE c8-100 lag_E_srv          |  0.8725 | 0.4630 | 0.5529 | 0.2732 | 0.3929 | - | -
   CLAUSE c8-100 inorder_delay_mean |  1.0337 | 0.0527 | 0.9615 | 0.2042 | 0.1379 | - | -
 
+== margin: CAND moved toward better by each clause's tolerance (an equivalence-style reading; reported, post hoc) ==
+MARGIN 69a G1: B vs G (bbr_rs + gate): family p 0.2082  min-p 0.0162 at c1s-400 cpu_cli/GB  critical min-p 0.0035
+  MARGIN-CLAUSE c1s-400 cpu_cli/GB         tol 0.0240  p 0.0162
+
+MARGIN 69c1 G3: B vs R4 (bbr_rs alone): family p 0.0015  min-p 0.0001 at c8-100 inorder_delay_mean  critical min-p 0.0033
+  MARGIN-CLAUSE c8-100 inorder_delay_mean tol 0.1316  p 0.0001  BELOW
+
+MARGIN 69a G2: B vs Z (both arms off): family p 1.0000  min-p 0.9304 at c1s-400 cpu_cli/GB  critical min-p 0.0037
+
 == BASE resolution across the three 12-row B samples (q95 |x| of half-per-seed splits; blind = q95 > tol) ==
   RES 69a G1 B   c1s-400 goodput            q95 0.0280 tol 0.0490 ok
   RES 69a G1 B   c1s-400 cpu_cli/GB         q95 0.0203 tol 0.0240 ok

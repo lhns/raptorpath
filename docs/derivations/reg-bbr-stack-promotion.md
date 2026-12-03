@@ -88,11 +88,11 @@ is §5's. Thresholds are per row unless stated: "a median hides a row" (`guard-o
 |---|---|---|---|---|
 | A1 | no unfinished rows | every S row completes: no DNF, no crash (`VOID-RC`, `NO_DATA`) | 0 rows, at every stage and cell | ρ = 1 is full delivery (paper §5.1); §41c's `CAND-UNSTABLE` rule; requirement 1, "nothing dropped at T = ∞" (pending-decisions item 11: kept binding, no verbatim owner quote) |
 | A2 | no collapse | R2b per row, the max over active legs: the share of `[DIAG]` ticks at t ≥ 1 s with `qcwnd` < 0.5 · BDP_leg and B ≥ 98 (`bbr48_score.py`) | per cell: median ≤ 0.05 and no row > 0.25. Read at C (5 GB c1s and c1d) and at G c2 and c8 | status §48 step 1; `reg-bbrrs-alone.md` §4–5 (registered). C's exposure witnesses (latched minimum on ≥ 3 of 12 rows; `qrn` ≥ 2 on every leg) carry over unchanged |
-| A3 | reads the link (estimator) | b̂/C per active leg: the median over t ≥ 2 s of `[QCC]` `qbw` × 8 over the leg's shaped rate (QDISC line) | in [0.90, 1.10] on every S row, at saturated cells (G c2, c8, c1s, c1d; A; R; M). Not at P or L, where the pacer is the bottleneck | band: gate 2's truth band for an engine estimate against harness truth (`validation-gaps-plan.md` gate 2; `guard-offbulk.md` §5.1). **OWNER-DECLARES** that it applies to b̂ |
-| A4 | reads the link (outcome) | busy per leg: netem `Sent` bytes × 8 / shaped rate / row seconds (`busy.py`) | ≥ X per row at saturated Bulk and Auto cells. **X: OWNER-DECLARES** | none on record. The nearest owner default is the store law's "0.98 point" (pending-decisions item 17b, a goodput point, not this quantity) [inferred]. Rule 16: the ceiling is 1.0. Main reads 0.997–0.999 at c2 and 0.89–0.92 at c8 [rows] |
-| A5 | bounded in-order delay | `inorder_delay_mean` per row (ms; `threadp1_parse`, the score's own reading) | ≤ (1 + b(δ)) · (1 + q(δ)) · R_top, with R_top the slowest active leg's queue-free loop top: Σ over both directions of netem delay + jitter (QDISC lines; c2 16 ms, c8 legs 16 and 50 ms). At Bulk (b 2, q 0.10): 52.8 ms at c2, 165 ms at c8. At Auto (b 1, q 0.067): 34.1 ms at c2, 107 ms at c8. At M (δ 0.05: b 1.414, q 0.080): 41.7 ms. At Realtime (b 0.5, q 0.05): 25.2 ms at c2. Not at L or P without a registered R_top | b(δ): paper §5.4 (derived). The recovery deadline D = min(b·RTT, 2·RTT), "delivery plus one feedback round": paper §5.3. q(δ): paper §6.1 ("the standing queue the dial permits", RFC 8289 §3.2). R_top: `store-holding-time.md` §1 (the top of the queue-free loop, 2(D + J)). **The composition** (the frontier waits the original's loop plus the recovery deadline, at the dial's queue) **is [inferred], and its form was chosen after G1's G rows (43 ms and 118 ms) had been read. OWNER-DECLARES** that this is the in-order requirement. It is continuous in δ, with no preset step |
-| A6 | bounded queue | per leg, the row median of `wrtt` (quinn's wire RTT) and of quinn's send queue B = `dgq<x>` hand − tx | Bulk c2: `wrtt` ≤ 24.0 ms, B ≤ 1 780. Bulk c8: legs 0 / 1 `wrtt` ≤ 24.0 / 87.5 ms, B ≤ 854 / 335. Off Bulk: reported, **OWNER-DECLARES** | `reg-bbrrs-alone.md` §9.2, the registered owner default until the owner rules ("no more queue than R4 holds today", replaced by G3's R4 medians in §15). Reported beside it: the paper's bound `wrtt` ≤ (1 + q(δ)) · R_top (17.6 ms at c2; 17.6 / 55 ms on c8's legs), which 69a's G rows exceed (§7). **Which bound binds is owner item O3** |
-| A7 | CPU per GB within budget | client and server CPU s/GB per row (`cpu_cli`, `cpu_srv` over bytes), cell median. Under DIAG at G and A; **diagnostics off at D** | **OWNER-DECLARES**, in s/GB per cell and end, decided on D's diagnostics-off rows | none on record for an absolute budget. Registered references: the per-packet bench ≤ 2.0 × quinn (`reg-bbrrs-alone.md` §9.4; met, 1.59) and VM batch 1's S06 CPU flags of +8 % / +12 % against main, which were relative. Audit constraint [rows]: the same binary drifts up to +9.7 % between sessions and 3–5 % between stages of one session, so a fixed budget needs at least about 10 % above main's stored medians or it fails main itself. Main's stored medians, under DIAG: c1s 15.6–16.0 / 18.5–18.8; c1d 21.8–22.1 / 23.8–24.2; c2 32.1–34.2 / 35.5–39.0; c8 36.1–37.8 / 48.2–50.4 s/GB (client / server; 69a G1, G2 and 69c1 G3 `host-score.txt`) |
+| A3 | reads the link (estimator) | b̂/C per active leg: the median over t ≥ 2 s of `[QCC]` `qbw` × 8 over the leg's shaped rate (QDISC line) | in [0.90, 1.10] on every S row, at the link-bound cells (G c2 and c8; A; R; M). Reported, not scored, at c1s and c1d (the receiver binds there, `store-holding-time.md`; busy 0.41–0.92 [rows]) and at P and L, where the pacer binds | band: gate 2's truth band for an engine estimate against harness truth (`validation-gaps-plan.md` gate 2; `guard-offbulk.md` §5.1). **OWNER-DECLARES** that it applies to b̂ |
+| A4 | reads the link (outcome) | busy per leg: netem `Sent` bytes × 8 / shaped rate / row seconds (`busy.py`) | ≥ X per row at G c2 and c8 and A c2 and c8. Reported at c1 (receiver-bound) and at R, P, L. **X: OWNER-DECLARES** | none on record. The nearest owner default is the store law's "0.98 point" (pending-decisions item 17b, a goodput point, not this quantity) [inferred]. Rule 16: the ceiling is 1.0. Main reads 0.997–0.999 at c2 and 0.89–0.92 at c8 [rows] |
+| A5 | bounded in-order delay | `inorder_delay_mean` per row (ms; `threadp1_parse`, the score's own reading) | ≤ (1 + b(δ)) · (1 + q(δ)) · R_top, with R_top the slowest active leg's queue-free loop top: Σ over both directions of netem delay + jitter (QDISC lines; c2 16 ms, c8 legs 16 and 50 ms). At Bulk (b 2, q 0.10): 52.8 ms at c2, 165 ms at c8. At Auto (b 1, q 0.067): 34.1 ms at c2, 107 ms at c8. At M (δ 0.05: b 1.414, q 0.080): 41.7 ms. At Realtime (b 0.5, q 0.05): 25.2 ms at c2. Read at every stage with a stored inorder reading (G c2 and c8, C, A, R, M, P, L); scored where the owner confirms the form (O4) | b(δ): paper §5.4 (derived). The recovery deadline D = min(b·RTT, 2·RTT), "delivery plus one feedback round": paper §5.3. q(δ): paper §6.1 ("the standing queue the dial permits", RFC 8289 §3.2). R_top: `store-holding-time.md` §1 (the top of the queue-free loop, 2(D + J)). **The composition** (the frontier waits the original's loop plus the recovery deadline, at the dial's queue) **is [inferred], and its form was chosen after G1's G rows (43 ms and 118 ms) had been read. OWNER-DECLARES** that this is the in-order requirement. It is continuous in δ, with no preset step |
+| A6 | bounded queue | per leg, the row median of `wrtt` (quinn's wire RTT) and of quinn's send queue B = `dgq<x>` hand − tx | Bulk c2: `wrtt` ≤ 24.0 ms, B ≤ 1 780. Bulk c8: legs 0 / 1 `wrtt` ≤ 24.0 / 87.5 ms, B ≤ 854 / 335. Quantifier: the cell median of the row medians, since the limits are R4's own medians and a per-row test fails by construction (**OWNER-DECLARES**). Off Bulk: reported, **OWNER-DECLARES** | `reg-bbrrs-alone.md` §9.2, the registered owner default until the owner rules ("no more queue than R4 holds today", replaced by G3's R4 medians in §15). Reported beside it: the paper's bound `wrtt` ≤ (1 + q(δ)) · R_top (17.6 ms at c2; 17.6 / 55 ms on c8's legs), which 69a's G rows exceed (§7). **Which bound binds is owner item O3** |
+| A7 | CPU per GB within budget | client and server CPU s/GB per row (`cpu_cli`, `cpu_srv` over bytes), cell median. Under DIAG at G and A; **diagnostics off at D** | **OWNER-DECLARES**, in s/GB per cell and end. D (diagnostics off) covers c2 Bulk and c2 Realtime only; at c1s, c1d and c8 the budget is read under DIAG and must clear the drift margin below | none on record for an absolute budget. Registered references: the per-packet bench ≤ 2.0 × quinn (`reg-bbrrs-alone.md` §9.4; met, 1.59) and VM batch 1's S06 CPU flags of +8 % / +12 % against main, which were relative. Audit constraint [rows]: the same binary drifts up to +9.7 % between sessions and 3–5 % between stages of one session, so a fixed budget needs at least about 10 % above main's stored medians or it fails main itself. Main's stored medians, under DIAG: c1s 15.6–16.0 / 18.5–18.8; c1d 21.8–22.1 / 23.8–24.2; c2 32.1–34.2 / 35.5–39.0; c8 36.1–37.8 / 48.2–50.4 s/GB (client / server; 69a G1, G2 and 69c1 G3 `host-score.txt`) |
 | A8 | honest loss feed | T-loss: fed loss over harness wire loss, per leg | [0.90, 1.10] per row where the leg lost ≥ 1 000 datagrams, else pooled per arm | gate 2; `guard-offbulk.md` §5.1–5.2 (registered form). At held cells it is read and reported, and S worse than B is a veto |
 
 **Rule 16.** A4 is the only throughput criterion. It is a fraction of the physical ceiling, so a cell with no
@@ -110,8 +110,9 @@ headroom cannot fail it for a good mechanism. Goodput itself is reported, not sc
 
 - **Each member proves itself** (form §6.1):
   - `bbr_rs`: A2's exposure witnesses at C, and A3's b̂ printing;
-  - gate: `hand_bind` moving against S−1's `bbr_rs`-only reference. That reference is not run, so the gate reads
-    against 69b K's R4 as a stated cross-session reference;
+  - gate: `hand_bind` > 0 on S−1 and S at G c2 and c8, A and R, against Z's in-session reading. Z prints `[HOFF]`
+    with `gate=off` (69c1 G3 Z rows [rows]); main prints no `[HOFF]`. Z runs at G c2 and c8 only, so off Bulk the
+    witness is the absolute `hand_bind` > 0. No cross-session reference: the audit measured drift between sessions;
   - F1: server and client `owner_timer_wakes` per GB, S against S−1, an exact one-sided rank-sum at 0.05/k over the
     eligible stage-cells.
 - A member whose gauge reads silent makes the label GUARD-BLIND for that member.
@@ -154,17 +155,36 @@ Plus the rehearsal, about 4 500 s, in its own session. Never shorten rows or cut
 
 ## 7. Predictions (registered with the thresholds; from stored rows, post hoc for this draft)
 
-From 69a G1's G arm, which is S−1 on the older binary (`bbr-scoring-audit/absolute.out` [rows]):
+From the stored G arm (`bbr_rs` + gate: S−1 on an older binary) and R4 (`bbr_rs` alone) at every stored stage
+(`bbr-scoring-audit/absolute.out` [rows]). **The stored stack fails three of the drafted criteria somewhere.** That
+is the point of writing them before the rows: the owner decides whether the criterion or the stack is wrong (O3, O4).
 
 | criterion | Bulk c2 | Bulk c8 | source |
 |---|---|---|---|
-| A3 b̂/C | 1.047–1.059 | 1.048–1.059 (leg 0), 1.033–1.040 (leg 1) | G1 G rows |
-| A4 busy | 0.978–0.997 | 0.989–0.995 / 0.988–0.991 | G1 G rows |
-| A5 in-order delay | 41–49 ms against 52.8 (inside on 12 of 12; thin) | 109–125 ms against 165 (12 of 12) | G1 G rows |
-| A6 `wrtt` / B | 20–25 ms (median 24, at §9.2's limit) / 71–78 | 23–25 and 82–93 ms / 74–82 and 16–17 | G1 G rows. **The paper's q(δ) bound fails on both cells** |
+| A3 b̂/C | 1.047–1.061 | 1.048–1.063 (leg 0), 1.033–1.040 (leg 1) | G1 and K G rows: pass |
+| A4 busy | 0.978–0.997 | 0.989–0.995 / 0.988–0.991 | G1 and K G rows |
+| A5 in-order delay | 41–49 ms against 52.8 (18 of 18 inside; thin) | 109–145 ms against 165 (18 of 18) | G1 and K G rows: pass. B and R4 fail (0 of 18) |
+| A6 `wrtt` / B | median 24 [20–27] ms against 24.0 / 71–82 | leg 0 medians 24–25 [22–28] ms; **leg 1 medians 90 and 92 [82–94] ms against 87.5: fails**; B 74–122 and 16–24 | G1 and K G rows. The paper's q(δ) bound (17.6 / 55 ms) fails on both cells |
 | A2 R2b | 0 | 0 | 69c1 G3 R4, 600 MB; S−1 at 5 GB never run |
 
-- B is predicted to fail A5 at c2 and c8 (339 ms, 4.4 s) and to read A3 unread (main prints no b̂).
+Off Bulk and at c1 (G = S−1 where stored, else R4):
+
+| stage | A3 b̂/C | A4 busy | A5 D against bound | reading |
+|---|---|---|---|---|
+| A c2 (Auto) | 1.052–1.059 | 0.990–0.996 | 46–56 ms against 34.1: **0 of 6** | A5 fails; B 270–291 ms |
+| A c8 (Auto) | 1.053–1.059 / 1.032–1.040 | 0.987–0.995 / 0.987–0.992 | 114–141 ms against 107: **0 of 6** | A5 fails; B 1.0–2.6 s |
+| R c2 (Realtime) | 1.025–1.053 | 0.974–0.995 | 27–37 ms against 25.2: **0 of 12** | A5 fails; B 110–124 ms |
+| P c2 (paced) | 1.070–1.133 (not scored) | 0.910–0.917 | 19–21 ms against 34.1: 6 of 6 | pass |
+| L c2 (low rate) | 0.011–0.020 (not scored) | 0.002 | 9–12 ms against 25.2: 6 of 6 | pass |
+| C c1s 5 GB (R4) | 1.023–1.046 | 0.78–0.90 | 18–21 ms against 6.6: **0 of 12** | A5 fails; the 2 ms loop top is below the leg's measured echo RTT (16 ms), so the bound has no room for the host's own queue |
+| C c1d 5 GB (R4) | 0.942–1.001 | 0.38–0.46 | 28–41 ms against 6.6: **0 of 12** | as c1s |
+| G c1d 400 MB (G, R4) | 0.880–1.064 (G1 G leg 0 min 0.880, G3 R4 leg 1 min 0.894) | 0.36–0.51 | no in-order reading at 400 MB | A3 would fail two rows: c1 is reported only |
+
+- **A5 as drafted fails the stack wherever b(δ) < 2 and at c1.** It passes at Bulk c2 and c8, P and L. Either the
+  composition omits a term (the sender's pacing and host queue, which E carries and R_top does not) or the stack's
+  in-order delay at Auto and Realtime is above requirement. Main fails A5 at every saturated cell by 3–30 ×.
+
+- B is predicted to fail A5 at every saturated cell (339 ms and 4.4 s at Bulk) and to read A3 unread (main prints no b̂).
 - F1 (S against S−1, `reg-handoff-gate.md` §19.3–19.4 on `gate-cpu`):
   - server `owner_timer_wakes` from about 60 k/GB to under 3 k/GB;
   - c2 `cpu_srv/GB` back to `bbr_rs`-alone's level: the gate's +5.8 % is removed, so S/S−1 is about 0.95;
@@ -193,9 +213,12 @@ From 69a G1's G arm, which is S−1 on the older binary (`bbr-scoring-audit/abso
   brief asks for A.
 - **O2.** Is the promotion decided on absolute criteria with ratio-to-main reported? If so, by which merge route:
   an owner line on TRADE, or a form amendment?
-- **O3.** The queue bound: `reg-bbrrs-alone.md` §9.2's registered default, which the stored stack meets, or the
-  paper's q(δ) form, which it does not.
-- **O4.** A4's X, A7's budget, and whether A3's band and A5's form are the requirements.
+- **O3.** The queue bound: `reg-bbrrs-alone.md` §9.2's registered default (R4's medians), or the paper's q(δ)
+  form. The stored stack fails both at c8 leg 1 (90–92 ms against 87.5 and 55) and sits at §9.2's limit at c2.
+  Also the quantifier (cell median here).
+- **O4.** A4's X, A7's budget, and whether A3's band and A5's form are the requirements. A5 as drafted fails the
+  stored stack at Auto, Realtime and c1 (§7): keep it (the stack misses requirement there), or give its formula a
+  host-queue term with its own provenance before any row.
 - **O5.** Add F2 (`RWM_HOFF_TIMER_FOLLOW`) as a fourth member? It shares F1's input (the timer). Its rows are heavy-tailed at Realtime
   ρ = 1 in the sim (§19.4).
 - **O6.** Run the two-seat A/A session first (≈ 8 500 s)? `bbr-scoring-audit.md` found no interleaved
