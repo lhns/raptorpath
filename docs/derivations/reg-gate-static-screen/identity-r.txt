@@ -1,0 +1,21 @@
+base 67a5ba59 = 67a5ba595577a5e55adb2705120ea38099c470c0; ref HEAD = ba8ba6dc2901bc75cbf9abb4c8c9c7486c364ee2
+paths that differ:
+  docs/derivations/reg-gate-static-screen.md
+  docs/derivations/reg-gate-static-screen/check_r.sh
+  docs/derivations/reg-gate-static-screen/fixture.out
+  docs/derivations/reg-gate-static-screen/grid.sh
+  docs/derivations/reg-gate-static-screen/power0.out
+  docs/derivations/reg-gate-static-screen/power0.py
+  docs/derivations/reg-gate-static-screen/rows.sh
+  docs/derivations/reg-gate-static-screen/sgs.py
+  docs/derivations/reg-gate-static-screen/smoke_sgs.out
+  docs/derivations/reg-gate-static-screen/smoke_sgs.py
+  docs/derivations/reg-gate-static-screen/st0.out
+  docs/derivations/reg-gate-static-screen/st0.py
+  docs/derivations/reg-gate-static-screen/stage0-rows.txz
+  docs/derivations/reg-gate-static-screen/stage0.sh
+  docs/derivations/reg-gate-static-screen/topup.sh
+  docs/derivations/reg-gate-static-screen/vmterms.out
+  docs/derivations/reg-gate-static-screen/vmterms.py
+  raptorpath/tests/sim_support/mod.rs
+RESULT PASS: only raptorpath/tests/ and docs/ differ from 67a5ba59
