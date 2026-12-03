@@ -413,6 +413,7 @@ flowchart TB
 | Placement load term that reads the real queue | ⛔ blocked | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. |
 | Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
 | At c8 placement queues the fast leg because both inputs of its load term are dishonest | ⚠ open | At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement's load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change. |
+| Simulator screen: gate at fixed stores | ○ next | Run the c8 simulator with main, our BBR alone, and our BBR plus the hand-off gate at fixed per-path pools (W up to 768 and a 2048 control), after a fidelity stage that matches the stored gated VM runs, to see whether the gate machine keeps a fast-leg spill queue at small stores. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
 | Default BBR sending window collapses | ⚠ open | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
@@ -582,6 +583,7 @@ flowchart TB
 - `model-delete-dead-laws`: Delete laws that no longer run
 - `infra-gate-sim-truth-matrix`: Simulator truth checks, full set
 - `meas-gate-estimator-memory`: Estimator memory in round trips
+- `place-sim-gate-static-store`: Simulator screen: gate at fixed stores
 
 **no-cargo**
 
@@ -1352,7 +1354,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rec - recovery](roadmap/tracks/rec.md): 73 nodes (31 done, 7 in progress, 7 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 27 nodes (10 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
+- [place - placement](roadmap/tracks/place.md): 28 nodes (10 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 38 nodes (15 done, 5 in progress, 6 next, 5 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 84 nodes (58 done, 3 in progress, 17 next, 5 blocked, 1 abandoned)
