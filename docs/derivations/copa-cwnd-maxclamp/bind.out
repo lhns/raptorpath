@@ -255,6 +255,20 @@ other     c8    auto        1   18      19     8       19    0  RWM_CC_PACE=0,RW
 other     c8    bulk        0   68     100    45       96    0  RWM_CC_PACE=0,RWM_LATE_BRAKE=0,RWM_COPA_FEED=0,quic_cc=bbr_rs,anchor_sent_max=0 | RWM_CC_PACE=0,RWM_LATE_BRAKE=0,RWM_COPA_FEED=0,quic_cc=unset,anchor_sent_max=0
 other     c8    bulk        1   68       4     3        4    0  RWM_CC_PACE=0,RWM_LATE_BRAKE=0,RWM_COPA_FEED=0,quic_cc=bbr_rs,anchor_sent_max=0 | RWM_CC_PACE=0,RWM_LATE_BRAKE=0,RWM_COPA_FEED=0,quic_cc=unset,anchor_sent_max=0
 
+Leg 0, LATE, per row: Copa min_rtt / quinn wire srtt, and min_rtt - wire srtt (ms); median [min, max] over rows
+bbr_rs alone = arm_env with RWM_QUIC_CC=bbr_rs and no RWM_HOFF_GATE
+family         cell  hint   rows  min_rtt/wire        min_rtt - wire (ms)     min_rtt (ms)          wire (ms)
+bbr_rs alone   c1d   bulk     12  1.18 [1.11, 1.45]   0.49 [0.30, 1.18]       3.19 [2.90, 3.82]     2.71 [2.59, 2.79]
+bbr_rs alone   c1s   bulk     12  0.89 [0.78, 1.06]   -0.42 [-0.94, 0.19]     3.37 [3.24, 3.52]     3.75 [3.20, 4.26]
+bbr_rs alone   c2    bulk     18  7.38 [6.63, 9.21]   164.85 [160.77, 170.48]  190.23 [186.98, 191.62]  25.68 [20.76, 28.55]
+bbr_rs alone   c8    bulk     37  2.99 [1.78, 4.01]   49.64 [21.87, 70.78]    74.65 [49.74, 94.90]  25.15 [21.31, 31.24]
+main           c1d   bulk     13  1.13 [1.02, 4.21]   0.37 [0.04, 7.87]       3.04 [2.56, 10.32]    2.67 [2.45, 2.77]
+main           c1s   bulk     12  1.15 [0.97, 50.64]  0.44 [-0.09, 117.75]    3.38 [3.04, 120.12]   2.85 [2.37, 3.26]
+main           c2    auto     18  1.36 [0.95, 2.02]   54.55 [-11.17, 106.52]  208.45 [202.28, 212.40]  153.33 [104.31, 216.44]
+main           c2    bulk     42  1.54 [0.93, 2.61]   66.22 [-14.81, 115.05]  190.22 [181.99, 193.90]  122.34 [71.36, 205.50]
+main           c8    auto     18  2.08 [0.73, 2.72]   157.26 [-27.20, 194.33]  289.78 [75.16, 336.87]  132.41 [98.15, 220.78]
+main           c8    bulk     48  0.89 [0.23, 1.95]   -12.67 [-132.84, 73.86]  112.94 [39.97, 151.72]  114.94 [77.87, 220.07]
+
 Counterfactual anchor floor 0.85*bdp against MAX_CWND = 10000, main rows, LATE (c1 and short rows: ALL)
 bdp = btlbw * min_rtt (medians). Honest btlbw = the link rate; honest min_rtt = the nominal netem 2D
 (c1 2 ms, c2 and c8 leg 0 10 ms, c8 leg 1 40 ms). [inferred: nominal inputs, not a measured honest anchor]

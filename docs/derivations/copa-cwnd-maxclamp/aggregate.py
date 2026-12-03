@@ -119,6 +119,24 @@ def main():
         print("%-9s %-5s %-9s %3d %4d %7d %5d %8d %4d  %s" % (s, cb, hint, leg, len(rs), num("n_entries"), num("entries_floor"),
                                                              num("entries_bdp_ge_max"), num("sat_bind"), " | ".join(wit)))
     print()
+    print("Leg 0, LATE, per row: Copa min_rtt / quinn wire srtt, and min_rtt - wire srtt (ms); median [min, max] over rows")
+    print("bbr_rs alone = arm_env with RWM_QUIC_CC=bbr_rs and no RWM_HOFF_GATE")
+    print("family         cell  hint   rows  min_rtt/wire        min_rtt - wire (ms)     min_rtt (ms)          wire (ms)")
+    fam = lambda r: ("main" if seat(r) == "main" else
+                     "bbr_rs alone" if ("RWM_QUIC_CC=bbr_rs" in r["arm_env"] and "HOFF_GATE" not in r["arm_env"]) else None)
+    sel = defaultdict(list)
+    for r in rows:
+        f = fam(r)
+        if f and r["win"] == "LATE" and r["leg"] == "0" and fnum(r["med_rtp_us"]) and fnum(r["med_wpl_us"]):
+            sel[(f, r["cell"].split("-")[0], r["hint"])].append(r)
+    q = lambda xs: "%.2f [%.2f, %.2f]" % (statistics.median(xs), min(xs), max(xs))
+    for k in sorted(sel):
+        rs = sel[k]
+        rt = [fnum(r["med_rtp_us"]) / 1000 for r in rs]
+        wi = [fnum(r["med_wpl_us"]) / 1000 for r in rs]
+        print("%-14s %-5s %-6s %4d  %-18s  %-22s  %-20s  %s" % (*k, len(rs), q([a / b for a, b in zip(rt, wi)]),
+                                                              q([a - b for a, b in zip(rt, wi)]), q(rt), q(wi)))
+    print()
     print("Counterfactual anchor floor 0.85*bdp against MAX_CWND = 10000, main rows, LATE (c1 and short rows: ALL)")
     print("bdp = btlbw * min_rtt (medians). Honest btlbw = the link rate; honest min_rtt = the nominal netem 2D")
     print("(c1 2 ms, c2 and c8 leg 0 10 ms, c8 leg 1 40 ms). [inferred: nominal inputs, not a measured honest anchor]")

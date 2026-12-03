@@ -1,6 +1,7 @@
 """Per-row, per-leg bind fraction of Copa's MAX_CWND clamp, from every stored VM client log (host, post hoc).
 
   python -I scan.py <repo>/docs/l1-raw > rows.tsv
+  python -I scan.py <repo>/docs/l1-raw --legacy > legacy.out    (logs from before scw=, summed cwnd only)
 
 Reads every client log (`*-c.log`) under docs/l1-raw: plain files, `.gz` files and members of `.tgz`
 archives (nested `.tgz` members too), all in memory. A row counts if its `[DIAG]` lines carry `scw=`
@@ -160,10 +161,64 @@ def member_dir(label, sub):
     return os.path.normpath(os.path.join(c, sub)).replace(os.sep, "/").strip(".").strip("/") if (c or sub) else ""
 
 
+LEG_RX = re.compile(r"\scwnd=(\d+) .*? np=(\d+)")
+
+
+def parse_legacy(text, cell):
+    """A log from before scw= (c207e000): the [DIAG] head carries cwnd = the sum over legs and np.
+    -> {win: (n, np set, share sum >= np*MAX (every leg pinned), share sum >= MAX (necessary for any leg))}."""
+    late = 5.0 if cell.startswith("c1") else 15.0
+    ticks = []
+    for line in text.splitlines():
+        if "[DIAG] t=" not in line:
+            continue
+        m, mm = T_RX.search(line), LEG_RX.search(line)
+        if m and mm:
+            ticks.append((float(m.group(1)), int(mm.group(1)), int(mm.group(2))))
+    out = {}
+    for w, t0 in (("ALL", 2.0), ("LATE", late)):
+        v = [(c, n) for t, c, n in ticks if t >= t0 and n >= 1]
+        if not v:
+            out[w] = None
+            continue
+        out[w] = (len(v), sorted({n for _, n in v}), sum(1 for c, n in v if c >= n * MAX_CWND) / len(v),
+                  sum(1 for c, n in v if c >= MAX_CWND) / len(v))
+    return out
+
+
+def print_legacy(old, meta_for):
+    """Per session (top directory under docs/l1-raw), cell, hint and leg count: rows and bind bounds over rows.
+    Arms are pooled (main and candidates alike): pre-scw sessions name their arms differently."""
+    groups = {}
+    for label, name, key, res in old:
+        meta = meta_for(label, name, key) or dict(hint="-", env="-", bin="-", sha="-")
+        m = re.search(r"(c\d+[a-z]*-\d+)", os.path.basename(name)) or re.search(r"(c\d+[a-z]*-\d+)", name)
+        cell = m.group(1) if m else "?"
+        for w, r in res.items():
+            if r is None:
+                continue
+            g = (label.split("/")[0], cell, meta["hint"], w, ",".join(map(str, r[1])))
+            groups.setdefault(g, []).append(r)
+    print("Client logs without scw= (before c207e000): bind read from the summed cwnd= on [DIAG], arms pooled")
+    print("all = share of ticks with sum >= np*10000 (every leg at MAX; the leg's own share when np = 1);")
+    print("any_ub = share with sum >= 10000 (an upper bound on any leg at MAX when np >= 2). Median [min, max] over rows;")
+    print("rows>=0.5 counts rows whose 'all' share is at least 0.5.")
+    print("session | cell | hint | win | np | rows | all | rows>=0.5 | any_ub")
+    for g in sorted(groups):
+        rs = groups[g]
+        a = sorted(r[2] for r in rs)
+        u = sorted(r[3] for r in rs)
+        print("%s | %s | %s | %s | %s | %d | %.2f [%.2f, %.2f] | %d | %.2f [%.2f, %.2f]" % (
+            *g, len(rs), statistics.median(a), a[0], a[-1], sum(1 for x in a if x >= 0.5),
+            statistics.median(u), u[0], u[-1]))
+
+
 def main():
     root = sys.argv[1]
+    legacy = "--legacy" in sys.argv[2:]
     headers = []  # (container dir, key, meta)
     rows = []
+    old = []
     for label, name, b in iter_logs(root):
         text = b.decode("utf-8", "replace")
         if os.path.basename(name) == "ld.log":
@@ -175,6 +230,10 @@ def main():
                     headers.append((hdir, (cell, arm, seed, rep), dict(hint=hint, env=env, bin=binp, sha=sha)))
             continue
         if "scw=" not in text:
+            if legacy and "[DIAG] t=" in text:
+                m = ROW_RX.search(name)
+                key = (m.group(1), m.group(2), m.group(3), m.group(4)) if m else (os.path.basename(name), "?", "?", "?")
+                old.append((label, name, key, parse_legacy(text, key[0])))
             continue
         m = ROW_RX.search(name)
         if not m:
@@ -195,6 +254,9 @@ def main():
                 return None
             d = os.path.dirname(d)
 
+    if legacy:
+        print_legacy(old, meta_for)
+        return
     cols = ["container", "member", "cell", "arm", "seed", "rep", "hint", "arm_env", "bin", "sha", "win", "leg",
             "n", "bind", "fbind", "med_scw", "med_bdp", "med_btlbw", "med_infl", "med_rtp_us", "med_wpl_us",
             "qt_bind_ms", "qshare_bind", "qshare_all", "n_entries", "entries_floor", "entries_bdp_ge_max",

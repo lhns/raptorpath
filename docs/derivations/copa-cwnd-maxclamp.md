@@ -23,32 +23,41 @@ Every number carries a tag:
      **Leg 1: 0.00 on 48 of 48.**
    - **c8 Auto:** leg 0 1.00 [0.82, 1.00], leg 1 0.82 [0.51, 1.00] LATE, 18 of 18 rows.
    - **c2 Bulk** 0.86 [0.72, 0.86] (42 rows), **c2 Auto** 0.89 [0.82, 1.00] (18 rows) LATE.
-   - **Not pinned:** c2 Realtime (100 MB rows, no LATE tick; 0.00 [0.00, 0.17] over the run, 36 rows), c1s and
-     c1d (0.00, max 0.36; 96 rows).
-   - Above the ledger's 0.5 threshold at c2 and c8 Bulk and Auto: **K01 is `PINNED(c2, c8)`**.
+   - **Not pinned:** the short c2 Realtime rows (100 MB, no LATE tick; 0.00 [0.00, 0.17] over the run, 36 rows;
+     their min_rtt is 10 ms, so the anchor stays at 1.7 k), c1s and c1d (0.00, max 0.36; 96 rows).
+   - Above the ledger's 0.5 threshold at c2 and c8 Bulk and Auto: **K01 is `PINNED(c2, c8)`**. The scope strings
+     also cover the c2 R and c8 R seats of the pinned-law check. Those rest on its s51b seat readings (0.759 and
+     0.787, a sum over legs), not on rows here. No c8 Realtime row has `scw=`.
+   - **Before `scw=`** (3 005 older client logs, arms pooled, `legacy.out`): single-leg c2 rows pin in bbr48b,
+     hoff68, s51b, s54, s64 and vmb1 (session medians 0.62–1.00). That includes s51b's long c2 Realtime rows,
+     0.75, so Realtime pins when the rows are long and loaded. The older eras (thread-\*, place\*, disp\*,
+     loop-diag, store-law-n1) read 0.00. s56–s63 mix pinned and unpinned arms. Two-leg rows give only the sum,
+     which bounds a leg's share without measuring it, so c8 and c1d have no per-leg reading before `scw=` [rows].
 3. **Why it binds: the anchor, through both of its inputs.** Every entry into the clamp on a main c2 or c8 row
    (221 of 221) has the anchor bdp = max_bw·min_rtt itself above 10 000, and 156 of them (0.71) the floor
    0.85·bdp [rows].
    At c8 Bulk leg 0 the floor asks for 12.9 k against a pipe of about 100 symbols: max_bw reads 12.9× the link
    (E04) and min_rtt 113 ms on a 10 ms leg (E03). With either input honest the floor is 1.0–1.1 k and never
    reaches the ceiling, at any main cell [inferred: nominal inputs]. The arms agree: the hand-off gate arms keep
-   min_rtt at 15–18 ms with max_bw still 6–8× and never bind; `bbr_rs` alone keeps the wire at 24 ms but leaves
-   min_rtt at 62–190 ms and binds as main does [rows].
+   min_rtt at 15–18 ms with max_bw still 6–8× and never bind. `bbr_rs` alone keeps the wire at 25 ms but leaves
+   min_rtt at 75 ms (c8) and 190 ms (c2), and it binds as main does [rows].
 4. **The clamp is not the defect to fix.** Unclamped, the floor would put leg 0's window at 12–54 k, larger
    still. The ceiling only hides how far the anchor is off; its readers read the constant either way [inferred].
 5. **What each reader becomes with W := 10 000** (§4). Placement's load term (K05) keeps varying with I and s
    but loses leg 0's normaliser: leg 0's queue term is I₀·s₀/10⁴, 5.7 ms or 0.09 of E₀ at c8 Bulk, while leg 1's
    term divides by its live 1.1–3.7 k window. The `active_paths` / `available()` filter and the in-flight leak
-   guard become constant (no bind tick has I ≥ W, 0 of all). The store law's Copa branch, the Copa pacer, the
+   guard become constant (no bind tick has I ≥ W, 0 of all), and so does every other `available() > 0` check on a
+   pinned leg, none of them on main's Bulk path. The store law's Copa branch, the Copa pacer, the
    late brake and the pass-through window would read N·10⁴ or 10⁴, but none runs on main (gates echo and
    `ANCHOR sent=0` on every main row). The default store law F01 reads the anchor, not the window.
 6. **Relation to quinn's over-read (K14): different mechanism, same family, one coupling.** Copa's max_bw is
-   an ack-interval rate over our own acks with a 1 ms floor on the interval, so a sample of 134 k sym/s needs
-   ≥ 134 symbols acknowledged within one ≥ 1 ms interval. One packet over a poll gap cannot produce it (≤ 1 000
-   sym/s through that floor) [code, rows]. Both are ack-interval samplers on bunched acks [inferred; E04's c8
-   case stays unconfirmed]. K14 reaches the clamp through min_rtt instead: on main's c8 leg 0, min_rtt (113 ms)
-   equals quinn's wire srtt (115 ms), the queue K14 builds [rows]. It is not needed for the bind: c2, and
-   `bbr_rs` with no wire queue, bind too.
+   an ack-interval rate over our own acks with a 1 ms floor on the interval. A sample of 134 k sym/s therefore
+   needs ≥ 134 received symbols reported within one ≥ 1 ms interval. One packet over a poll gap cannot produce
+   it (≤ 1 000 sym/s through that floor) [code, rows]. Both are ack-interval samplers on bunched acks [inferred;
+   E04's c8 case stays unconfirmed]. K14 reaches the clamp through min_rtt instead. On main's c8 leg 0, min_rtt
+   is 113 ms; with `bbr_rs` alone (no wire queue) it is 75 ms. So about a third of the min_rtt factor is the
+   wire queue K14 builds [inferred from the arm difference]. Per row, min_rtt / wire srtt is 0.89 [0.23, 1.95]
+   [rows]. K14 is not needed for the bind: c2, and `bbr_rs`, bind without it.
 
 ## 1. The clamp in code
 
@@ -162,8 +171,14 @@ Every reader of the scheduler's Copa window, in code (`.cwnd`, `available()`, `s
    active_0 ⇔ I_0 < 10 000 ;  spare_0 = (10 000 − I_0)/I_0
    ```
    **The filter becomes a constant (true).** No bind tick on any row has I ≥ W, 0 of all [rows]. spare_0 is
-   10⁴/I₀ − 1, about 13–65 at I₀ 150–700 (LATE medians per row). The repair cap `min(window_rate, spare)` takes the minimum over legs,
-   so at Bulk leg 1 sets it [inferred].
+   10⁴/I₀ − 1, about 13–65 at I₀ 150–700 (LATE medians per row). The repair cap `min(window_rate, spare)`
+   (`emit_source.rs:627`, through `Scheduler::spare_capacity`, `mod.rs:632`) takes the minimum over legs, so at
+   Bulk leg 1 sets it [inferred]. The other `available() > 0` checks are the best-path picks (`mod.rs:229-615`,
+   the ρ < 1 seat, G01), Realtime's duplicate source send (S08, `redundant_source_path`) and the cross-path
+   repair pick (`place.rs:152`, `RWM_XPATH_REPAIR`, opt-in). On a pinned leg each reads "has room", always;
+   none is on main's Bulk path [code]. `active_paths()` itself is read only by `[DIAG]` (`diag.rs:553`) and by the
+   store cap's `[SF]` gauge (`sender_phases.rs:173`, recorded, not an input: the cap sums over `live_paths()`)
+   [code].
 3. **The in-flight leak guard** (`net/tasks/report.rs:183`, `in_flight > cwnd` → decay by a quarter): never
    true on a pinned leg (sat = 0) [rows]. **A constant (off).**
 4. **The store law's Copa branch** (F04's Copa-feed seat, `sender_phases.rs:96-132`):
@@ -188,7 +203,7 @@ Nothing else that runs on main reads the window.
 
 | | quinn b̂ (K14) | Copa max_bw (E04) |
 |---|---|---|
-| numerator | one packet's bytes (`on_ack` per packet) | every symbol our acks report since the last accepted sample (`record_delivery`, `copa.rs:746`) |
+| numerator | one packet's bytes (`on_ack` per packet) | the receiver's per-path received-count deltas (one per WindowAck, `control_msg.rs:531`, `:565`), summed since the last accepted sample (`record_delivery`, `copa.rs:746`); not a frontier or SACK advance |
 | denominator | gap to the previous `on_ack`, a host poll gap, no floor | gap to the previous accepted sample, **≥ 1 ms** (shorter gaps add their count to the next sample) |
 | clock and acks | quinn's endpoint-driver `now`; QUIC ACK frames | our control task's clock; app WindowAck datagrams |
 | filter | raise-only max | 10 s windowed max |
@@ -202,16 +217,27 @@ mechanism, confirmed at c1s and c2. At c8 it stays [inferred], as in E04: no `RW
 is shared: both samplers divide by an ack interval at the sender, so a host that delivers acks in bursts inflates
 both [inferred].
 
-**Where K14 does reach this clamp: min_rtt.** On main's c8 leg 0, min_rtt (113 ms LATE) equals quinn's wire
-srtt (115 ms), the queue that K14's window builds (wire RTT₀ = qcwnd₀/C₀) [rows]. K14 thus supplies the min_rtt
-factor (about 11× over the 10 ms 2D) of the anchor's ~150× over the pipe on that leg [inferred]. It is not necessary for the bind: c2 binds with min_rtt 190 ms over a 122 ms wire
-srtt, and `bbr_rs` (no wire queue) still binds through store dwell (§3) [rows].
+**Where K14 does reach this clamp: min_rtt.** K14's window builds leg 0's wire queue (wire RTT₀ = qcwnd₀/C₀),
+and the app-echo min_rtt carries it. The pooled medians match (min_rtt 113 ms, wire srtt 115 ms at c8 Bulk
+LATE), but per row min_rtt / wire srtt is 0.89 [0.23, 1.95], so the two do not track row by row. The arm
+difference gives K14's share instead: `bbr_rs` alone removes the wire queue (wire srtt 25 ms) and min_rtt
+falls from 113 to 75 [50, 95] ms (37 rows). That is about a third of the min_rtt factor (11× → 7.5× over the
+10 ms 2D) [rows; the share inferred from the arm difference, other changes of the arm included]. K14 is not
+necessary for the bind: c2 binds with min_rtt 190 ms over a 122 ms wire srtt, and `bbr_rs` still binds through
+the remaining dwell (§3) [rows]. The table behind these numbers is `bind.out`'s "Leg 0, LATE, per row" block.
+
+**The bunching is in our ack path, not at a frontier.** The WindowAck count is the receiver's received-count
+delta, so a large sample needs many WindowAcks (or one after a long gap) to reach the sender's control task
+within about 1 ms. Where the bunching happens (receiver scheduling, the reverse leg, the sender's task) is not
+shown here [inferred].
 
 ## 6. Verdict and ledger change
 
 - **K01 gains `PINNED(c2, c8)`.** c8 adds to c2, measured per leg: leg 0 at Bulk, both legs at Auto. MD18:
   "this law operates as a constant" on c8 leg 0 and c2 at Bulk and Auto. The pinned-law checker's `OWED K01 c8_R`
-  line goes, since the verdict now covers c8.
+  line goes, since the verdict now covers c8. Through `pinned_gauges.SCOPES` the tag covers the c2 R and c8 R seats.
+  Those rest on the checker's s51b readings (0.759, 0.787; a sum over legs). The `scw=` rows have no c8 Realtime
+  cell, and their c2 Realtime rows are short and unloaded (§2).
 - **UNDERIVED, extended:** MAX_CWND = 10 000 has no provenance (§1).
 - **Fix class: delete (the window's readers) and input (E03, E04), not the ceiling.** Lifting MAX_CWND would
   give a larger window (§0 item 4). `place-load-law.md` already drops W_i from placement. K04's fix is the gate
@@ -236,15 +262,19 @@ srtt, and `bbr_rs` (no wire queue) still binds through store dwell (§3) [rows].
 - The checker's sum predicate (§6). A per-leg predicate needs a seat archive with `scw=`.
 - E04 at c8 (ack bunching) is still unconfirmed by an `RWM_ACKDIAG` row.
 - The floor's own bind (floor above the update law) has no gauge. `fbind` only bounds it from the tick log.
+- Pre-`scw=` sessions are read with arms pooled (`legacy.out`). Their main arms are not separated, and their
+  two-leg cells (c8, c1d) are only bounded.
 
 ## 8. Files (`copa-cwnd-maxclamp/`)
 
 | file | what |
 |---|---|
 | `scan.py` → `rows.tsv` | one line per row, window (ALL, LATE) and leg: bind share, floor share, entries, medians of scw, bdp, max_bw, in-flight, min_rtt, wire srtt, placement's queue term and share, the reader witnesses |
-| `aggregate.py` → `bind.out` | per stage, cell, hint and arm; pooled by seat class; entries and witnesses; the counterfactual |
+| `aggregate.py` → `bind.out` | per stage, cell, hint and arm; pooled by seat class; entries and witnesses; leg 0's min_rtt against wire srtt per row; the counterfactual |
+| `scan.py --legacy` → `legacy.out` | client logs from before `scw=`: bind read from the summed `cwnd=` per session, cell and hint, arms pooled |
 
 Run with `python -I`, from outside `docs/l1-raw`; archives are read in memory:
 
 1. `scan.py <repo>/docs/l1-raw > rows.tsv`
 2. `aggregate.py rows.tsv > bind.out`
+3. `scan.py <repo>/docs/l1-raw --legacy > legacy.out`
