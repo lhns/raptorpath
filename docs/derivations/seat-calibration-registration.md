@@ -104,12 +104,12 @@ Each hit names its clauses by the per-clause p and the means. Part 2: pass or fa
 
 New files (additive): `plan_seatcal.py` (seats K1 to K6, the K1 / K2 tables and draws with the balance counts and hashes, row specs, budget), `s_seatcal.py` (row parser: s_offbulk's reader plus the install witness and the seat path), `seatcal_score.py` (the tests of §3, host side, numpy), `seatcal_rescore.py` (the record of §5), `loopdiag_seatcal.sh` (the envelope; the stack's with six copies of one sha and the re-install and fresh-install steps), `test_plan_seatcal.py`, `test_seatcal_score.py`, `stub_rows_seatcal.py`, and the stub case. Hooks (the only edits to shared files): `loopdiag_run_all.sh` (token `seatcal-1`, CRLF guard line, the sourcing line, the test list) and `loopdiag_battery.sh` (the stage names route to the new plan and parser).
 
-**Pin before rows:** `plan_seatcal.py`, `seatcal_score.py` and `loopdiag_seatcal.sh` are committed before the rehearsal; the commit is `<PIN-COMMIT>`, and the session's tools manifest is checked against the rehearsal's (the existing mechanism). The ledger prints the realised K1 table, the K2 draw and their hashes.
+**Pin before rows:** `plan_seatcal.py`, `seatcal_score.py` and `loopdiag_seatcal.sh` are committed before the rehearsal; the commit is `f4a04554` (the harness commit; this doc edit follows it), and the session's tools manifest is checked against the rehearsal's (the existing mechanism). The ledger prints the realised K1 table, the K2 draw and their hashes.
 
-Status: harness built and stub-tested in Docker on branch `seat-calibration` (see the head commit); not rehearsed; no rows.
+Status: harness built and stub-tested in Docker (11 seatcal-1 stub paths, host unit tests, the stack-1 stub baseline); not rehearsed; no rows.
 
 ## 10. Open for review
 
 Rulings taken: (1) Part 2 seats at fixed K1 / K2 paths accepted (a path effect stays visible); (2) the install test labels the mechanism only when the copy test fires; (3) numpy host-side, version pinned in the record.
 
-Nothing else is open for review; the placeholders `67e493ccc49fed5e82c61c53ffcc7ce516c87e995c33b08143e2d075a225b3c0`, `8c2c7d456edbcd29e5797d45bb4e66050043dcd505c37199e961a3c08d52d5ea` and `<PIN-COMMIT>` are filled when the plan is built.
+Nothing else is open for review; the placeholders `67e493ccc49fed5e82c61c53ffcc7ce516c87e995c33b08143e2d075a225b3c0`, `8c2c7d456edbcd29e5797d45bb4e66050043dcd505c37199e961a3c08d52d5ea` and `f4a04554` (the harness commit; this doc edit follows it) are filled when the plan is built.
