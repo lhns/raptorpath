@@ -1104,7 +1104,7 @@ impl BbrRs {
         if std::env::var_os("BBRGP_UBDBG").is_some() {
             let t1 = self.get_target_cwnd(1.0);
             let v: Vec<String> = self.rs.ub_dbg.iter().map(|(r, f, m)| format!("{r}/{f}{m}")).collect();
-            eprintln!("UBDBG round={} m_hat={}us T1={t1} n={} r_e/inflight: {}", self.rs.ub_rounds, self.min_rtt.as_micros(), v.len(), v.join(" "));
+            crate::readout!("UBDBG round={} m_hat={}us T1={t1} n={} r_e/inflight: {}", self.rs.ub_rounds, self.min_rtt.as_micros(), v.len(), v.join(" "));
             self.rs.ub_dbg.clear();
         }
         let s = &mut self.rs;
