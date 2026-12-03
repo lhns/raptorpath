@@ -47,10 +47,11 @@ fn the_default_idles_out_at_30_s_and_a_120_s_row_at_120_s() {
     for r in [&d, &l] {
         assert!(r.outcome.contains("peer_lost"), "the client must end by losing its peer: {}", r.outcome);
     }
-    // Observed: the default row ends at 46.8 s virtual, the 120 s row at 262.5 s (each end's idle
-    // timer runs from its own last receipt, so the end is a multiple of the option, not the option).
+    // Observed since the dialler (T_end on the report tick, ADR-0085 item 8): the default row ends at 36.1 s
+    // virtual, the 120 s row at 126.x s, each T_end after the last arrival (before it, quinn's idle timer ended
+    // them at 46.8 s and 262.5 s, a multiple of the option).
     let (d_end, l_end) = (d.virt_s, l.virt_s);
     assert!((25.0..70.0).contains(&d_end), "the default row must idle out within a minute of the blackout: {d_end}");
-    assert!(l_end > 120.0 + 25.0, "the 120 s row must outlast 120 s of silence: {l_end}");
-    assert!(l_end > 4.0 * d_end, "120 s row {l_end} vs default {d_end}: the option did not reach both ends");
+    assert!(l_end > 120.0, "the 120 s row must outlast 120 s of silence: {l_end}");
+    assert!(l_end > 3.0 * d_end, "120 s row {l_end} vs default {d_end}: the option did not reach both ends");
 }
