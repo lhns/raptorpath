@@ -1,7 +1,7 @@
 # sim-c8-honest-inputs: does the c8 fast-leg queue go with honest placement inputs, or does placement's law need changing? (registered simulator experiment, 2026-12-02)
 
 Node: `place-defect-spill-queue`. Background: `store-coupling.md` (the spill queue), ledger K05/K06 (`ledger-wave/K.md`), `inflight-count.md` (E15, branch `inflight-fix` 8082d61a).
-Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row; its decision (§4.4's H criterion and §4.7) **withdrawn on review before any row ran**. §5: round 2 redesigned (W₉₅ against the pooled control in round 1's pre-data bands, verdicts per arm, temperature arms as the positive control, fluid model re-taken from measured inputs), committed before any round-2 row; second review: run after the changes of §5.11, applied in one commit before any row. §6: round-2 results: FW UNSCOREABLE (its W 256 cell VOID by the static-store witness, a store-halving event on a 10 s grid, §6.6), so D3/D4/D6 (FWX) are NOT DECIDED; F LEAVES, MW and FWX PARTIAL, hotter T does not remove the queue; post hoc (§6.7, not a result) FW would read LEAVES.
+Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row; its decision (§4.4's H criterion and §4.7) **withdrawn on review before any row ran**. §5: round 2 redesigned (W₉₅ against the pooled control in round 1's pre-data bands, verdicts per arm, temperature arms as the positive control, fluid model re-taken from measured inputs), committed before any round-2 row; second review: run after the changes of §5.11, applied in one commit before any row. §6: round-2 results: FW UNSCOREABLE (its W 256 cell VOID by the static-store witness, a store-halving event on a 10 s grid, §6.6), so D3/D4/D6 (FWX) are NOT DECIDED; F LEAVES, MW and FWX PARTIAL, hotter T does not remove the queue; post hoc (§6.7, not a result) FW would read LEAVES. §6.6 diagnosis: the halving is the lost-path class (ProbeRtt on the fast leg meets a loss run; dead-path timers on both ends; pooled cap counts one live path). §7: the void FW W 256 cell replaced once under unchanged rules (registered before its rows): FW LEAVES; D3 honest inputs leave the queue; D4 LOAD-TERM FORM (part); D6 NOT T EITHER.
 
 ## 1. Fidelity first: the simulator must reproduce the stored c8 static map (pass clause, written before reading any row)
 
@@ -958,3 +958,49 @@ This is a scenario-timed engine event, not noise. The rows are deterministic per
 - At FW's static-cell rate of the halving in §6 (7 of 146 rows), P(more than one of 10 fails) is about 9 %.
 
 **Prediction for FW (registered now, from §6.7's post hoc only as a reading, not as data).** The replacement cell's gp/ctl is near 0.89, which leaves W₉₅(FW) essentially where §6.7 put it (about 319). FW would then read LEAVES, D3 "with both inputs honest, placement leaves the spill queue", D4 LOAD-TERM FORM (part), and D6 (FWX machine) NOT T EITHER. FW's W 256 cell lies far below its crossing (304–320), so this prediction is weak by construction: it says the replacement can decide, not what it adds.
+
+### 7.1 Replacement result (scored by `score3.py` as registered in §7)
+
+**Timeline.**
+- §7 was committed as `90ff7d3a` at 02:04:26Z (pushed at once).
+- Replacement rows ran 02:04:59–02:09:56Z (`r7-run.log`, `r7-done.txt`); the first row finished at 02:06:11Z.
+- All 10 rows completed (`rc=0`).
+
+**A deviation, with its witness.**
+- The binary's sha is `3e6e59ca…`, not §6's `567ae4cf…`. It is the same source ref (`b2193de6`), but it was built in the diagnosis container's target volume, so the build was not byte-reproducible there. I registered "the same sha", and that did not hold.
+- Behavioural identity is witnessed the way witness I does it: the identity row FW W 320 s101, re-run with this binary on §6's port and env (`id7.sh`), gives a `-c.log` byte-equal to §6's (`r7-identity.txt`).
+
+**The replacement cell.**
+- FW W 256, seeds 231–240: n = 10 for goodput and share, no witness-failing row, no stall, no NO_DATA.
+- `topup7.out` lists no cells, so no top-up ran. The cell is not VOID.
+- gp/ctl at 256 is 0.890; §7 predicted about 0.89.
+
+**Scoring.** `reg7.out` scores the §6 extract with FW's W 256 rows (seeds 201–210 and 221–224) replaced by these. Witness R, witness I and all 9 arm witnesses PASS. The pooled control is unchanged (106.11 Mbit/s, n = 50).
+
+- **FW: W₉₅ 318.7 [312.7, 329.8], r = 0.12 [−0.02, 0.28]: LEAVES.**
+- Every other arm's W₉₅ and verdict is unchanged from §6.3. Their bootstrap intervals move in the last digit, because the resampling stream now also draws FW's cells.
+
+**Final decision lines:**
+- **D1 count fix alone (F):** the count fix alone **leaves** the spill queue.
+- **D2 window alone (MW):** the honest window **partly removes** the spill queue while placement reads main's count. This is not an inputs-suffice outcome.
+- **D3 both inputs honest (FW):** **with both inputs honest, placement leaves the spill queue.** Honest inputs are not enough.
+- **D4 load-term form (FWX against FW):** **LOAD-TERM FORM.** Charging pipe occupancy as queue holds part of the queue under honest inputs: W₉₅(FWX) − W₉₅(FW) = −19.5 [−27.2, −12.5]. This is a reading of the law, not a fix candidate. FWX itself is PARTIAL (r 0.49 [0.38, 0.58]), so the excess form removes part, not all.
+- **D5 FWX against MW:** W₉₅(FWX) − W₉₅(MW) = 0.4 [−3.6, 13.7]: not separated.
+- **D6 on the FWX machine (positive control):** **NOT T EITHER (to 0.60).** Neither the excess form nor a hotter T removes the queue, so the remainder's cause is outside this experiment.
+- **D6 on the MW machine:** T does not remove it on the window-only machine (to 0.60).
+
+**FW's predictions.**
+- R1 FW HOLDS (7 of 7 cells).
+- R4 (FW < MW at 224–384) HOLDS.
+- W-rep FW HOLDS (318.7 within 283.8–330.3).
+- V FW (LEAVES) HOLDS.
+- The other predictions read as in §6.5.
+
+**Answer to the experiment's question.**
+- At c8, honest placement inputs (in_flight and cwnd) do not fix the fast-leg queue: FW leaves it.
+- The load term's form holds part of it: the excess form needs W₉₅ about 19.5 lower.
+- The rest is held by something outside the inputs, the load-term form and the temperature.
+
+So placement's law needs changing, and the form of its load term is one identified part of that. It is not the whole answer. The temperature arms were not a working positive control (§6.5), so "outside this experiment" is a bound, not a location.
+
+§6.7's post hoc reading matched this registered result, but it was not used to reach it.
