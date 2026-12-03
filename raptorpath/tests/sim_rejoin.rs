@@ -300,6 +300,49 @@ fn t3_two_legs_leg_0_returns_and_the_cap_recovers() {
     assert!(after as f64 >= 0.9 * pre_cap as f64, "the cap one tick after the return is {after}, before the outage {pre_cap}");
 }
 
+/// The leg-1 repair slots the client's `mpr[... p1:x/y]` counter holds at the newest `[DIAG]` line at or before
+/// `t_s` (virtual s since the engine started): the witness that the repair path executes off Bulk.
+fn leg1_repair_slots(r: &ChildRun, t_s: f64) -> u64 {
+    let mut y = 0;
+    for l in r.log.lines().filter(|l| l.starts_with("[DIAG] t=")) {
+        let t: f64 = l["[DIAG] t=".len()..].split('s').next().and_then(|v| v.parse().ok()).unwrap_or(f64::MAX);
+        if t > t_s {
+            break;
+        }
+        if let Some(v) = l.rsplit("p1:").next().filter(|_| l.contains("p1:")).and_then(|v| v.split_once('/')).and_then(|(_, b)| b.trim_end_matches(']').split(|c: char| !c.is_ascii_digit()).next().and_then(|d| d.parse().ok())) {
+            y = v;
+        }
+    }
+    y
+}
+
+/// T3 at Realtime (rho = 0.99, not reliable; the off-Bulk stage that CLAUDE.md's "no engine merge on a Bulk-only
+/// guard" asks for): leg 0 is back within the bound after the 40 s client-to-server outage, the transfer completes,
+/// and the witness that leg 1 sent repair slots during the outage, so the repair path executed with a leg dead.
+#[test]
+fn t3_at_realtime_leg_0_returns_and_leg_1_sends_repair_slots_meanwhile() {
+    let mut c = Cell::new(2, 47_700).black(0, "c2s", T_B, 40.0);
+    c.hint = "realtime";
+    c.reliable = false;
+    let r = c.run();
+    assert_complete(&r);
+    assert_back(&r, 0, ((T_B + 40.0) * 1000.0) as u64);
+    let (during, before) = (leg1_repair_slots(&r, T_B + 38.0), leg1_repair_slots(&r, T_B + 2.0));
+    assert!(during > before, "leg 1 sent no repair slots during the outage: {before} -> {during}");
+}
+
+/// T7 at Realtime, N = 1: the server-to-client outage returns within the bound with the transfer complete.
+#[test]
+fn t7_at_realtime_server_to_client_outage_returns_within_the_attempt_bound() {
+    let mut c = Cell::new(1, 47_710).black(0, "s2c", T_B, 40.0);
+    c.idle_s = Some(120);
+    c.hint = "realtime";
+    c.reliable = false;
+    let r = c.run();
+    assert_complete(&r);
+    assert_back_at(&r, 0, ((T_B + 40.0) * 1000.0) as u64, &["c"]);
+}
+
 /// The client's store cap per tick: the `win=<len>/<cap>` of each client `[DIAG]` line, stamped with the
 /// `v_ms` of the client `[LIVE]` tick printed just before it (the same report pass).
 fn cap_series(r: &ChildRun) -> Vec<(u64, u64)> {
