@@ -2,10 +2,10 @@
 //! `docs/derivations/leg-rejoin-owner-loop.md` §6, on the c8 leg shapes with the time-keyed per-leg
 //! blackout seam (`SimNet::add_leg_blackout`) and the `[LIVE]` readout (`test_seams::live_tick`).
 //!
-//! Red first. The tests that need rejoin carry `#[ignore = "rec-defect-leg-no-redial: ..."]`: CI's
+//! Red first, where the sim shows the defect. The tests that need rejoin carry `#[ignore = "rec-defect-leg-no-redial: ..."]`: CI's
 //! `defects` job (`tools/ci/expected_failure.py`) runs them with `--ignored` and requires every one
 //! to FAIL, so a build that fixes the defect turns the job red until the test is un-ignored. The
-//! green tests pin what holds today (T4's store half, T5, the harness witnesses) and must keep holding.
+//! green tests pin what holds today (T4's store half, T5, the harness witnesses, and N = 1's T1, T2, T7, T8: see T1) and must keep holding.
 //!
 //! Every row asserts first that the outage executed (the blackout killed the leg at the end the
 //! scenario names), so a red is the missing rejoin and not a dead harness.
@@ -116,14 +116,22 @@ fn assert_complete(r: &ChildRun) {
     assert_eq!(r.outcome, "client_ok", "the transfer did not complete: {}", r.outcome);
 }
 
-/// Leg `leg` is live again at both ends within `BACK_MS` of `t_e` (T1-T3, T7, T8).
-fn assert_back(r: &ChildRun, leg: u32, t_e_ms: u64) {
-    for side in ["c", "s"] {
+/// Leg `leg` is live again within `BACK_MS` of `t_e` at each of `sides` (T1-T3, T7, T8). A side that never
+/// saw the leg die is not asked (it never lost the leg); the others must have, and be back in time.
+fn assert_back_at(r: &ChildRun, leg: u32, t_e_ms: u64, sides: &[&str]) {
+    for side in sides {
         assert_died(r, side, leg);
         let t = ticks(r, side, leg);
-        let back = back_at(&t, t_e_ms).unwrap_or_else(|| panic!("side {side}: leg {leg} never came back after t_e = {t_e_ms} ms"));
+        let back = back_at(&t, t_e_ms);
+        println!("[BACK] side={side} leg={leg} t_e={t_e_ms} back={back:?} delay={:?}", back.map(|b| b - t_e_ms));
+        let back = back.unwrap_or_else(|| panic!("side {side}: leg {leg} never came back after t_e = {t_e_ms} ms"));
         assert!(back - t_e_ms <= BACK_MS, "side {side}: leg {leg} back {} ms after t_e, bound {BACK_MS} ms", back - t_e_ms);
     }
+}
+
+/// Both ends (T1, T2, T3, T8).
+fn assert_back(r: &ChildRun, leg: u32, t_e_ms: u64) {
+    assert_back_at(r, leg, t_e_ms, &["c", "s"]);
 }
 
 /// A single-leg outage, 120 s idle timeout at both ends so that the connection outlives the outage.
@@ -207,10 +215,13 @@ fn t4_store_half_a_death_evicts_nothing_at_rho_1() {
 
 // ── Red (the defect: a dead leg is never re-dialled) ────────────────────────────────────────────────
 
-/// T1: N = 1, client-to-server D = 40 s, T_end = 120 s. Red on main: the leg returns only at quinn's
-/// next PTO after t_e (about 8 s late).
+/// T1: N = 1, client-to-server D = 40 s, T_end = 120 s. The design expected this red on main (the leg
+/// back only at quinn's next PTO after t_e, about 8 s late). MEASURED in the sim, for D from 30 to 50 s:
+/// the leg is back 67 ms (client) and about 20 ms (server) after t_e, because the engine keeps sending
+/// on a sole dead leg (nothing else to place on), so the first datagram after t_e is an arrival. Green
+/// today; it must stay green once rejoin lands (the bound is the same). T1, T2, T7 and T8 are therefore
+/// guards here, not defect tests; the red N = 1 rows are T1b and T11, and the dead-leg rows are N = 2.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T1 the leg must be live at both ends within T_a + 2 RTT + one tick of t_e; on main it is back only at quinn's next PTO"]
 fn t1_client_to_server_outage_returns_within_the_attempt_bound() {
     let (r, t_e) = one_leg_outage("c2s", 47_550);
     assert_complete(&r);
@@ -219,16 +230,15 @@ fn t1_client_to_server_outage_returns_within_the_attempt_bound() {
 
 /// T7: as T1, server-to-client.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T7 as T1, server to client"]
 fn t7_server_to_client_outage_returns_within_the_attempt_bound() {
     let (r, t_e) = one_leg_outage("s2c", 47_560);
     assert_complete(&r);
-    assert_back(&r, 0, t_e);
+    // The server keeps hearing the client's acks, so only the client must die and come back.
+    assert_back_at(&r, 0, t_e, &["c"]);
 }
 
 /// T8: as T1, two-way.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T8 as T1, two-way"]
 fn t8_two_way_outage_returns_within_the_attempt_bound() {
     let (r, t_e) = one_leg_outage("both", 47_570);
     assert_complete(&r);
@@ -252,10 +262,9 @@ fn t1b_default_t_end_ends_the_client_cleanly() {
     assert_eq!(t.last().unwrap().u("att"), t.iter().map(|l| l.u("att")).max().unwrap(), "an attempt started after the end");
 }
 
-/// T2: as T1 with the default T_end and a D whose quinn PTO lands late after t_e (D = 27 s at 30 s idle
-/// leaves the client 3 s from its own idle close).
+/// T2: as T1 with the default T_end (D = 27 s leaves the client 3 s from its own idle close). Green
+/// today for the reason given at T1.
 #[test]
-#[ignore = "rec-defect-leg-no-redial: T2 the T1 bound with the default T_end and a late quinn PTO"]
 fn t2_late_pto_returns_within_the_attempt_bound() {
     let r = Cell::new(1, 47_590).black(0, "c2s", T_B, 27.0).run();
     assert_complete(&r);
