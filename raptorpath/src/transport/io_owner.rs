@@ -298,6 +298,13 @@ pub struct OwnerCounters {
     pub swap_live: AtomicU64,
     pub gen_drained: AtomicU64,
     pub gen_unread_dropped: AtomicU64,
+    /// Release-visible rejoin readout (`[RJ]`): dead levels the owner took (a leg's death, as the engine told
+    /// it), attempts started and abandoned (the dialling end), and the datagram bytes this end sent on rejoin
+    /// connections (the sim's `rj_tx`: connection `udp_tx` plus 1 200 B per attempt started).
+    pub rj_deaths: AtomicU64,
+    pub rj_attempts: AtomicU64,
+    pub rj_abandoned: AtomicU64,
+    pub rj_bytes: AtomicU64,
     /// `recv_many` drains of the owner channel.
     pub drains: AtomicU64,
     /// Data-lane batches and their datagrams.
@@ -789,7 +796,8 @@ pub(crate) enum IoCmd {
     /// CLOSE frames have left (a dropped `ack` also means the owner is gone).
     EndSession { ack: oneshot::Sender<()> },
     /// The engine's level for this leg (ADR-0085, owner-loop §3.8): `dead` while the scheduler holds it
-    /// dead. Repeated every report tick while dead; a lost `false` costs at most one extra attempt.
+    /// dead. The dialling end gets it every report tick while dead, the accepting end once at the death; both get
+    /// one `false` when it is live again. The report task retries an edge the channel did not take.
     Liveness { dead: bool },
 }
 
@@ -1677,11 +1685,18 @@ struct ConnGuard {
     code: CloseCode,
     is_server: bool,
     path: PathId,
+    view: Arc<PathView>,
 }
 
 impl ConnGuard {
     fn new(conn: OwnedConn, code: CloseCode, ctx: &RejoinCtx) -> Self {
-        Self { conn: Some(conn), code, is_server: ctx.is_server, path: ctx.path }
+        Self { conn: Some(conn), code, is_server: ctx.is_server, path: ctx.path, view: ctx.view.clone() }
+    }
+
+    fn count_bytes(&self, c: &OwnedConn) {
+        let b = c.stats().udp_tx.bytes;
+        self.view.ctr.rj_bytes.fetch_add(b, Relaxed);
+        rj_count(self.is_server, self.path, RjKind::BytesTx, b);
     }
 
     fn conn(&self) -> &OwnedConn {
@@ -1691,7 +1706,7 @@ impl ConnGuard {
     /// The connection becomes a generation: nothing to close, and its handshake bytes are counted.
     fn release(mut self) -> OwnedConn {
         let c = self.conn.take().expect("held until released");
-        rj_count(self.is_server, self.path, RjKind::BytesTx, c.stats().udp_tx.bytes);
+        self.count_bytes(&c);
         c
     }
 }
@@ -1699,7 +1714,7 @@ impl ConnGuard {
 impl Drop for ConnGuard {
     fn drop(&mut self) {
         if let Some(c) = self.conn.take() {
-            rj_count(self.is_server, self.path, RjKind::BytesTx, c.stats().udp_tx.bytes);
+            self.count_bytes(&c);
             c.close(self.code);
         }
     }
@@ -2025,12 +2040,15 @@ async fn serve(
             if rejoin.is_some() && now_c >= Dialler::release_at(rejoin_start, *heard.lock()) {
                 // Released: T_a after the last packet heard (the attempt's connection, if it reached 1-RTT, closes ABANDONED).
                 rejoin = None;
+                ctr.rj_abandoned.fetch_add(1, Relaxed);
                 rj_count(a.is_server, path, RjKind::Abandoned, 1);
             }
             if !a.is_server && dial_peer.is_some() && dialler.start_due(now_c, rejoin.is_some(), ended) {
                 rejoin_start = now_c;
                 heard = Arc::new(parking_lot::Mutex::new(now_c));
                 dialler.started(now_c);
+                ctr.rj_attempts.fetch_add(1, Relaxed);
+                ctr.rj_bytes.fetch_add(1200, Relaxed);
                 rj_count(a.is_server, path, RjKind::Started, 1);
                 // Whatever bytes the attempt's Initial costs: at least one padded datagram.
                 rj_count(a.is_server, path, RjKind::BytesTx, 1200);
@@ -2117,7 +2135,12 @@ async fn serve(
                             end_ack = Some(ack);
                             close = true;
                         }
-                        IoCmd::Liveness { dead: d } => dead = d,
+                        IoCmd::Liveness { dead: d } => {
+                            if d && !dead {
+                                ctr.rj_deaths.fetch_add(1, Relaxed);
+                            }
+                            dead = d;
+                        }
                     }
                 }
                 section_end(ctr, sec);
@@ -2273,6 +2296,7 @@ async fn serve(
                             Err(RejoinFail::Refused) => {}
                             Err(RejoinFail::Lost(why)) => {
                                 if !a.is_server {
+                                    ctr.rj_abandoned.fetch_add(1, Relaxed);
                                     rj_count(a.is_server, path, RjKind::Abandoned, 1);
                                 }
                                 debug!(path_id = path, %why, "pending rejoin ended")
@@ -2972,21 +2996,24 @@ mod tests {
         let mut b = Bases::default();
         let (mut handed, mut discards) = (0u64, 0u64);
         let (mut last_tx, mut last_rx, mut last_lost) = (0, 0, 0);
-        // Three generations: what each is handed, sends and receives. Generation 1 ends with 15 handed and unsent.
-        for (h, tx, rx, lost) in [(120u64, 100u64, 80u64, 3u64), (60, 55, 40, 1), (30, 30, 10, 0)] {
-            handed += h;
+        // Three generations: what each sends, receives and loses, and the datagrams quinn discarded (the ground
+        // truth, fixed here and never derived from the balance asserted below). Each is handed `tx + dropped`.
+        for (tx, rx, lost, dropped) in [(100u64, 80u64, 3u64, 20u64), (55, 40, 1, 5), (30, 10, 0, 0)] {
+            handed += tx + dropped;
             // Mid-generation the view publishes `base + current`: never below the last published value.
             let (pub_tx, pub_rx, pub_lost) = (b.frame_tx + tx, b.frame_rx + rx, b.lost_packets + lost);
             assert!(pub_tx >= last_tx && pub_rx >= last_rx && pub_lost >= last_lost, "a counter fell at a swap");
             (last_tx, last_rx, last_lost) = (pub_tx, pub_rx, pub_lost);
-            // Quinn's queue empty (space = capacity): every datagram handed and not sent was discarded.
-            discards += crate::net::hoff_gate::quinn_discards_found(cap, cap, handed, b.frame_tx + tx, discards);
+            // Quinn's queue empty (space = capacity): the discards found are exactly the ones that happened.
+            let found = crate::net::hoff_gate::quinn_discards_found(cap, cap, handed, b.frame_tx + tx, discards);
+            assert_eq!(found, dropped, "the found-on-empty read missed or invented discards");
+            discards += found;
             assert_eq!(handed, b.frame_tx + tx + discards, "the gate's handed = tx + discards balance does not close");
             // The swap.
             b.fold(&stats(tx, rx, lost));
-            let unsent = b.unsent(handed, discards);
-            assert_eq!(unsent, 0, "found-on-empty already counted the unsent datagrams");
+            assert_eq!(b.unsent(handed, discards), 0, "found-on-empty already counted the unsent datagrams");
         }
+        assert_eq!(discards, 25, "the discards over three generations");
         // Without the found-on-empty read (the old connection is closed, its queue gone), the swap books the
         // unsent datagrams itself, so the base the next generation reads (`B_i`) does not collapse to 0.
         let mut b2 = Bases::default();

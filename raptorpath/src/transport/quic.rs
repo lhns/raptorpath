@@ -795,16 +795,15 @@ impl QuicTransport {
         }
     }
 
-    /// The engine's level for a leg, to its owner (`IoCmd::Liveness`): sent every report tick while the leg is
-    /// dead, once when it is live again. Never blocks; a dropped message costs at most one extra attempt.
-    pub fn leg_liveness(&self, path_id: PathId, dead: bool) {
-        if let Some(p) = self.paths.get(&path_id) {
-            let _ = p.tx.try_send(IoCmd::Liveness { dead });
-        }
+    /// The engine's level for a leg, to its owner (`IoCmd::Liveness`): sent to the dialling end every report tick while the leg is
+    /// dead and to the accepting end once at the death, and to both once when it is live again. Never blocks. Returns whether the owner's channel took it: the caller
+    /// records an edge as told only then, and retries on the next tick otherwise.
+    pub fn leg_liveness(&self, path_id: PathId, dead: bool) -> bool {
+        self.paths.get(&path_id).is_some_and(|p| p.tx.try_send(IoCmd::Liveness { dead }).is_ok())
     }
 
-    /// The `[RJ]` readout's body, or `None` while no leg has seen a rejoin event (a second generation, an
-    /// `Incoming` after the first, a refusal): per leg `gen`, `swaps`, `swap_live`, `incomings`, `drained`,
+    /// The `[RJ]` readout's body, or `None` while no leg has seen a rejoin event (a death, a second generation, an
+    /// `Incoming` after the first, a refusal): per leg `gen`, `deaths`, `attempts`, `abandoned`, `rj_bytes`, `swaps`, `swap_live`, `incomings`, `drained`,
     /// `unread_dropped`, then the process's `refused`.
     pub fn rejoin_readout(&self) -> Option<String> {
         use std::sync::atomic::Ordering::Relaxed;
@@ -817,9 +816,15 @@ impl QuicTransport {
             let Some(p) = self.paths.get(&id) else { continue };
             let (v, c) = (&p.view, &p.view.ctr);
             let g = v.generation();
-            any |= g > 0 || c.incomings.load(Relaxed) > 0;
+            // Printed from the first death, even if every attempt fails: a leg that never comes back is the
+            // case the readout is for.
+            any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0;
             s.push_str(&format!(
-                " leg{id}=gen:{g},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{}",
+                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{}",
+                c.rj_deaths.load(Relaxed),
+                c.rj_attempts.load(Relaxed),
+                c.rj_abandoned.load(Relaxed),
+                c.rj_bytes.load(Relaxed),
                 c.swaps.load(Relaxed),
                 c.swap_live.load(Relaxed),
                 c.incomings.load(Relaxed),
@@ -835,17 +840,21 @@ impl QuicTransport {
     /// each owner's ack that the flush is done, at most `END_ALL_WAIT` in all, so the CLOSE frames leave before
     /// the process does.
     pub async fn end_all(&self) {
-        let mut acks = Vec::new();
+        let mut sends = Vec::new();
         for p in self.paths.iter() {
             let (ack, done) = tokio::sync::oneshot::channel();
-            let tx = p.value().tx.clone();
-            if tx.try_send(IoCmd::EndSession { ack }).is_ok() {
-                acks.push(done);
-            }
-            // A full command channel: the owner is saturated and is not waited on; its connection closes when
-            // the transport drops (the peer then reads a death after H, never a wrong end).
+            sends.push((p.value().tx.clone(), ack, done));
         }
+        // A full command channel waits for room (inside the same END_ALL_WAIT bound): the owner is saturated,
+        // not gone, and the command must reach it or the peer reads a death after H instead of the end.
         let all = async {
+            // Every owner gets its command first so the flushes run side by side, then the acks are collected.
+            let mut acks = Vec::new();
+            for (tx, ack, done) in sends {
+                if tx.send(IoCmd::EndSession { ack }).await.is_ok() {
+                    acks.push(done);
+                }
+            }
             for d in acks {
                 let _ = d.await; // a dropped ack: the owner is gone
             }
@@ -1784,7 +1793,11 @@ mod close_code_loopback_tests {
         let (server, client, _keep) = pair().await;
         let t0 = std::time::Instant::now();
         client.end_all().await;
-        assert!(t0.elapsed() < END_ALL_WAIT, "end_all held past its bound: {:?}", t0.elapsed());
+        let held = t0.elapsed();
+        assert!(held < END_ALL_WAIT, "end_all held past its bound: {held:?}");
+        // The ack follows the owner's `wait_idle`, which holds for the peer's close handshake: an `end_all`
+        // that returned at once (the old fire-and-forget) would be well under a tick of the loopback RTT.
+        assert!(held >= Duration::from_millis(5), "end_all returned without waiting for the flush: {held:?}");
         let k = peer_loss(&server).await;
         assert_eq!(k, LostKind::Closed(CloseCode::SessionEnd));
         assert_eq!(k.class(), LossClass::Ended);
