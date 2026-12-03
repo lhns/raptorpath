@@ -223,13 +223,13 @@ check("no stage C left: scorer and table module carry none of its names", not re
 
 # ═══ 5. the shell side ═══
 check("battery: plan 70a is accepted, rides P38 + PCAND, instrument env RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150, KEEP_PAT keeps [FWDENV], bytes/timeout/hint/env from plan70.py armspec",
-      "|43b|70a|46|48|52|53|54b|63|64|65) ;;" in battery and 'P70=1; P38=1; PCAND=1' in battery and "INSTR_ENV=(RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150)" in battery and "./plan70.py armspec" in battery and "FWDENV" in battery)
+      "|68v|70a|46|48|52|53|54b|63|64|65) ;;" in battery and 'P70=1; P38=1; PCAND=1' in battery and "INSTR_ENV=(RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150)" in battery and "./plan70.py armspec" in battery and "FWDENV" in battery)
 b70 = battery.split("# ── plan 70a (status 70)")[1].split("# ── plans 61a")[0]
 check("battery: the table-size asserts (36 / 4 / 2), the group stopper, the TRUNCATED-70a line and the end-of-session replacement are wired; no stage argument, no stage C",
       '"${#tbl[@]}" -eq 36' in b70 and '"${#tbl[@]}" -eq 4 ]' in b70 and '"${#tbl[@]}" -eq 2 ]' in b70 and "plan70.py groupok" in b70 and 'TRUNCATED-70a groups=$g/$ng' in b70 and "plan70.py voided" in b70 and "ATTEMPT_OFF=10" in b70
       and "stage70 C" not in b70 and "stage=C" not in b70 and "BRS" not in b70 and "c2-100" not in b70 and "stage70 ||" in b70)
 check("run_all: 70a accepted (ABORT-PLAN list, rehearsal list), rides P46 + P57 and NOT P60, the ref70 manifest default with ABORT-SUITES on a MISS, the sha rule (recorded at rehearsal, required at launch), LD_BIN_PREBUILT, the budget from plan70.py",
-      "|70a|63|64|65)" in runall and "|65|67|70a) ;;" in runall and 'P70=1; P46=1; P57=1' in runall and "P60=1" not in runall.split("P70=0;")[1].split("\n")[0] and "ref70-manifest.sha256" in runall
+      "|70a|63|64|65)" in runall and "|69c2|70a) ;;" in runall and 'P70=1; P46=1; P57=1' in runall and "P60=1" not in runall.split("P70=0;")[1].split("\n")[0] and "ref70-manifest.sha256" in runall
       and "ABORT-SUITES plan 70a suite-reuse MISS" in runall and "ABORT-BIN-SHA plan 70a" in runall and "plan70.py budget" in runall and 'elif [ "$P70" = 1 ] && [ -n "${LD_BIN_PREBUILT:-}" ]; then' in runall)
 check("run_all: stage A only in the texts (smoke = 2 rows, 70a 7 500 s, 4 rehearsal rows), no BRS64 / stage C / LABEL70C",
       "7 500 s" in runall and "smoke = 2 rows (RP1536, P1536 at c8-100)" in runall and "the 4 rehearsal rows" in runall and "12 800" not in runall and "LABEL70C" not in runall and "BRS64" not in runall and "stage C (c2-100" not in runall)

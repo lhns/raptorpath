@@ -77,7 +77,7 @@ scrub = ["RWM_CC_PACE", "RWM_DELTA", "RWM_MIN_R", "RWM_COPA_DELTA", "RWM_COPA_WI
 m = re.search(r'\[ "\$P69C" = 1 \] && SCRUB_EXTRA\+=\(([^)]*)\)', bat)
 check("plan 69c's extra env -u scrub: the twelve knobs of the registration, for G3 and for 69cz / 69cd / 69cc only (SCRUB_EXTRA keeps 69a / 69b and every other plan's list), plus the unconditional RWM_QUIC_CC / RWM_HOFF_GATE",
       m is not None and m.group(1).split(" -u ") == ["-u " + scrub[0]] + scrub[1:] and 'P69C=0; case "$PLAN" in 69cz|69cd|69cc) P69C=1' in bat and '[ "$W69" = "g3" ] && P69C=1' in bat
-      and "-u RWM_QUIC_CC -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in bat and bat.index("-u RWM_HOFF_GATE") < bat.index('"${arm_env[@]}" "${evt_env[@]}"'))
+      and "-u RWM_QUIC_CC" in bat and "-u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in bat and bat.index("-u RWM_HOFF_GATE") < bat.index('"${arm_env[@]}" "${evt_env[@]}"'))
 check("the per-arm diagnostics switch: a diagnostics-off row drops RWM_DIAG (-u, placed with the scrub: GNU env takes options only before the first NAME=VALUE), RWM_RTOBS and RWM_RDIAG and keeps RWM_GEN=0 and the timeout; every other row's env is the old line (RWM_DIAG=1 from diag_env)",
       'diag_env=(RWM_DIAG=1); diag_scrub=(); instr_env=("${INSTR_ENV[@]}")' in bat and 'diag_env=(); diag_scrub=(-u RWM_DIAG); instr_env=()' in bat and 'RWM_RTOBS=*|RWM_RDIAG=*) ;;' in bat
       and '"${diag_scrub[@]}" "${SCRUB_EXTRA[@]}" "${arm_env[@]}"' in bat and 'RWM_GEN=0 "${diag_env[@]}" "${instr_env[@]}" "${tmo_env[@]}"' in bat and 'LD_DIAGS=off' in bat)
@@ -95,7 +95,7 @@ check("the registered constants are seams: N_GROUPS_D and N_GROUPS_C are in REGI
 ra = rd("loopdiag_run_all.sh")
 pe = rd("loopdiag_p69.sh")
 check("run_all knows the tokens 69c1 / 69c2 (P69, the plan list, LD_REHEARSE, the budget guard through plan69.py budget) and the new scorer is in the CRLF guard",
-      "69a|69b|69c1|69c2) P69=1" in ra and "69|69a|69b|69c1|69c2) ;;" in ra.replace("65|67|69a|69b|69c1|69c2) ;;", "69|69a|69b|69c1|69c2) ;;") and "s69c_report.py" in ra and "test_plan69c.py" in ra)
+      "69a|69b|69c1|69c2) P69=1" in ra and "69|69a|69b|69c1|69c2) ;;" in ra.replace("65|67|69a|69b|69c1|69c2|70a) ;;", "69|69a|69b|69c1|69c2) ;;") and "s69c_report.py" in ra and "test_plan69c.py" in ra)
 
 # ── the envelope: seats equal 69a's, installs by sha, stage thresholds, session-only rehearsal check ──
 check("69c seats must equal 69a's shas (LD_RUN69A: ABORT-SEAT before any row); 69c2 needs LD_RUN69C1's complete ledgers (ABORT-ORDER); the rehearsal-pass check covers only the launched session's stages",
