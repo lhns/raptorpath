@@ -72,12 +72,12 @@ Where this file and its sources differ, it names the change and its reason (§0)
 
 | arm | env beyond the base | role | expected C (source phase) |
 |---|---|---|---|
-| P2048 | (shipped pool) | control, replicates 54b B2048 | ≈ 3 550 (ceiling 4 096) |
-| P1536 | `RWM_STORE_PATH_POOL=1536` | **test: the middle room** | 2 650–3 000 (ceiling 3 072) |
-| P1024 | `RWM_STORE_PATH_POOL=1024` | control, replicates 54b B1024 | ≈ 2 000 (ceiling 2 048) |
-| RP2048 | `RWM_QUIC_CC=bbr_rs` | control, replicates 69c1 R4 | ≈ 3 700 |
-| RP1536 | `RWM_QUIC_CC=bbr_rs RWM_STORE_PATH_POOL=1536` | **test** | 2 650–3 000 |
-| RP1024 | `RWM_QUIC_CC=bbr_rs RWM_STORE_PATH_POOL=1024` | **test** | ≈ 2 000 |
+| P2048 | (shipped pool) | control, replicates 54b B2048 | ≈ 3 550 (ceiling 4 096) | 0.979 |
+| P1536 | `RWM_STORE_PATH_POOL=1536` | **test: the middle room** | 2 650–3 000 (ceiling 3 072) | 0.968 |
+| P1024 | `RWM_STORE_PATH_POOL=1024` | control, replicates 54b B1024 | ≈ 2 000 (ceiling 2 048) | 0.489 |
+| RP2048 | `RWM_QUIC_CC=bbr_rs` | control, replicates 69c1 R4 | ≈ 3 700 | 0.980 |
+| RP1536 | `RWM_QUIC_CC=bbr_rs RWM_STORE_PATH_POOL=1536` | **test** | 2 650–3 000 | 0.979 |
+| RP1024 | `RWM_QUIC_CC=bbr_rs RWM_STORE_PATH_POOL=1024` | **test** | ≈ 2 000 | 0.978 |
 
 **Order.** Arm list L = [P2048, P1536, P1024, RP2048, RP1536, RP1024]; group g runs
 L[(b + g) mod 6] for b in (0, 1, 5, 2, 4, 3). 36 rows.
@@ -137,7 +137,7 @@ clauses, not falsifiers: a failure says a premise of the prediction moved, not t
 
 An arm with fewer than 4 scored rows is UNSCORED and its clauses print UNSCORED.
 
-**Input checks, in-session (printed before the clauses; each decides whether a stored input stands):**
+**Input checks, in-session (each decides whether a stored input stands; the scorer prints them after the clauses and the label):**
 - `CONTROL-INPUT-B HELD|MOVED`: P2048's median `F_rt` against F_B = 2 383 ± 15 %.
 - `CONTROL-INPUT-R4 HELD|MOVED`: RP2048's median `F_rt` against F_R4 = 1 861 ± 15 %. Without this check
   RP2048 is a replication only; with it, RP2048 tests the input the RP rooms and the step rest on.
@@ -345,14 +345,31 @@ the prebuilt binary with its sha equal to the registered value and the suite man
 
 ## 12. Result (scored 2026-12-03 by `s70_score.py score70 70a`, on the VM)
 
+**Abort classes (§9), filled:**
+
+| class | token | hit |
+|---|---|---|
+| lock held | the battery's lock refusal | not hit (`LOCK-TAKEN` both locks) |
+| CRLF in the synced tree | `crlf_guard` | not hit |
+| plan or launch env invalid | `ABORT-PLAN`, `ABORT-REHEARSE` | not hit |
+| too little time left | `ABORT-BUDGET` | not hit (14 391 s left, 7 500 s needed) |
+| binary missing a knob or echo string | `ABORT-SHA` | not hit |
+| binary sha not the registered one | `ABORT-BIN-SHA` | not hit (`bin_sha equals the registered value`) |
+| engine tree not the manifest's | `ABORT-SUITES` | not hit (suite-reuse HIT) |
+| tools tests fail | `ABORT-TOOLS` | not hit |
+| smoke witness fails | `ABORT-SMOKE` | not hit (`SMOKE-PASS`) |
+| sentinel unwritable, stage non-zero exit, bring-up exhausted | the battery's existing tokens | not hit (battery rc 0, `DONE-ALL`) |
+| a group not started for time | `TRUNCATED-70a groups=<n>/6` | not hit (`STAGE70-COMPLETE rows=36`) |
+
 `SCORE70 plan=70a rows=36 scored=36 voided=0`. Every arm has n = 6. **`LABEL70A ROOM-REFUTED`**
 (`VERDICT70 ROOM-REFUTED`).
 
 **Re-scored on the host from the committed tar** (`docs/l1-raw/s70/run70a.tgz`): `s70_score.py score70
 70a run70a/rep70a/ld.log` gives output byte-identical to the VM's `score.txt` (sha256 `9cdda1d8…0157`,
 once Windows stdout's CR is stripped). Recomputing `row_metrics` from the 36 rows' raw client, server
-and driver logs (`reg-c8-store-place/recheck70.py`) gives exactly the ledger's `t70` on every row
-(`RECHECK rows=36 differing=0`).
+and driver logs (`reg-c8-store-place/recheck70.py`) gives exactly the ledger's `t70` on every row. The
+row's bytes, goodput, seconds and CPU, which `row_metrics` takes from the ledger, are first checked
+against each row's `drv.out` (`RECHECK rows=36 differing=0 ledger-inputs-vs-drv.out differing=0`).
 
 ### 12.1 As scored (the printed lines; nothing here is re-scored)
 
@@ -386,11 +403,11 @@ REDERIVED70 step' = F(P2048) - F(RP2048) = 593: step' in [1.980, 2.249] s (regis
 
 **Arm medians (n = 6, from the score's tables; per-seed and per-rep values are in `score.txt`):**
 
-| arm | D (s) | room_rt | κ | F_rt | Csrc | succ_open | goodput (Mbit/s) | source-phase goodput | drain (s) | `[SUMCAP] pin=` | pin_src | MAX_CWND share path 0 / 1 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| arm | D (s) | room_rt | κ | F_rt | Csrc | succ_open | goodput (Mbit/s) | source-phase goodput | drain (s) | `[SUMCAP] pin=` | pin_src | MAX_CWND share path 0 / 1 | SACK 64-range cap share (computed) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | P2048 | 4.417 | 1239 | 1.186 | 2466 | 3694 | 1902 | 98.5 | 108 | 4.5 | 0.747 | 0.745 | 0.676 / 0 |
 | P1536 | 2.861 | 750 | 1.294 | 2119 | 2855 | 1240 | 103 | 108 | 2.0 | 0.766 | 0.784 | 0.617 / 0 |
-| P1024 | 0.834 | 102 | 2.394 (n = 5) | 1918 | 2016 | 540 | 107 | 108 | 0.1 | 0.946 | 0.758 | 0.625 / 0 |
+| P1024 | 0.834 | 102 | 2.394 (n = 5: s42r1's room is −51, so κ is undefined) | 1918 | 2016 | 540 | 107 | 108 | 0.1 | 0.946 | 0.758 | 0.625 / 0 |
 | RP2048 | 6.422 | 1833 | 1.158 | 1873 | 3699 | 2516 | 95.7 | 108 | 5.8 | 0.746 | 0.784 | 0.564 / 0.054 |
 | RP1536 | 4.268 | 1158 | 1.219 | 1746 | 2885 | 1669 | 100 | 108 | 3.4 | 0.755 | 0.759 | 0.541 / 0 |
 | RP1024 | 1.697 | 340 | 1.616 | 1662 | 1995 | 698 | 106 | 108 | 0.7 | 0.890 | 0.779 | 0.532 / 0 |
@@ -399,9 +416,15 @@ REDERIVED70 step' = F(P2048) - F(RP2048) = 593: step' in [1.980, 2.249] s (regis
   `[SUMCAP] pin=` is 0.75–0.77 at pools 2 048 and 1 536 and 0.89–0.95 at 1 024. Copa's leg-0 window sits
   at `MAX_CWND` on 0.53–0.68 of ticks on every arm; leg 1 is at 0 except RP2048's 0.054. Both clamps bind
   on every arm, as on the stored rows (§6). They are reported and decide nothing.
+- **The 64-range SACK cap (computed, not a scorer line; the medians of the ledger's `sack_atcap`).** The
+  share of ACK intervals at the 64-range cap is 0.97–0.98 on five arms and 0.49 on P1024 (stored 54b
+  B1024: 0.57). Except at pool 1 024, the receiver's SACK report is at its range limit almost all the
+  time, so P1024 runs in a different SACK regime from the other five arms.
 - **G-RTT:** the leg-0 minimum rtp is 6.5–12 ms and the leg-1 minimum 36–39.5 ms. The leg-0 reseed time
   has a median of 10.3–13.9 s on five arms and 28.5 s on P1536 (per rep 10.3–43.1 s).
 - **CPU:** client 23.1–24.2 %, server 29.0–32.3 %.
+- **Resolution:** source-phase goodput is read to one 0.25 s tick (about 0.6 %), so "108 on every arm"
+  means equal within that.
 
 **Per §10, `ROOM-REFUTED` triggers:** D is not set by the room alone. `rec-defect-full-store-holes`
 records the refuted accounting with these rows, and the R4 − B step needs another mechanism before any
@@ -413,25 +436,54 @@ The numbers below come from the printed medians. Where one is not on a printed l
 "computed".
 
 **Which part of the room model failed.**
-- **F is not invariant: it falls with the pool.** P's F_rt reads 2 466, 2 119 and 1 918 at pools 2 048,
-  1 536 and 1 024 (−14 % and −22 %; computed). RP's reads 1 873, 1 746 and 1 662 (−7 % and −11 %).
+- **The F_R4 assumption failed, not the R4 input.** §2.2's RP rooms rest on F_R4(C) = min(1 861, F_B(C)):
+  RP's F would follow P's down once P's fell below 1 861, giving RP1024 a room of about 140. RP's F does
+  not follow P's.
+  - On plateau ticks (a reviewer's tick-level read of the committed rows), RP's F is flat across pools:
+    1 731, 1 656 and 1 678 at t ≥ 15 s, and 1 665, 1 668 and 1 646 at t ≥ 25 s. P's falls 2 510 → 2 190 →
+    1 996.
+  - The scored RP medians' −7 % and −11 % (1 873, 1 746, 1 662) are averaging over the ramp, not a fall.
+  - So RP1024 kept a room of 340 where about 140 was predicted. That room, not a floor, is what made A4
+    and A5 fail and F4 fire (RP1024 / P1024 D = 2.04). RP1024's D of 1.70 s is mostly room: the 0.53 s
+    term below is under a third of it.
+- **For P only, F falls with the pool.** P's F_rt reads 2 466, 2 119 and 1 918 at pools 2 048, 1 536 and
+  1 024 (−14 % and −22 %; computed).
+  - The fall is in F's send-queue part (medians 919 → 657 → 517). F's wire part is about constant
+    (1 532, 1 474, 1 391).
   - A7 passed at ± 15 %, but P1536's −14.1 % sits at the edge, and A7 did not test pool 1 024.
-  - Because F fell with C, P1536's room is 750, above the predicted 270–620. A1's band (0.9–2.3 s) was
-    derived at a fixed F, so A1 fails through F.
-  - At P1536, D still matches its own room at κ 1.294, inside A6's band.
+  - Because P's F fell with C, P1536's room is 750, above the predicted 270–620. A1's band (0.9–2.3 s)
+    was derived at a fixed F, so A1 fails through F.
+  - At P1536, D still matches its own room at κ 1.294, 0.006 inside A6's band.
   - F1 (a wrong D at the predicted room) did not fire, because the room was not the predicted one.
 - **κ rises as the room shrinks.** κ reads 1.16–1.22 at rooms above 1 100, 1.29 at 750, 1.61 at
-  RP1024's 340 and 2.39 at P1024's 102.
-  - F2 fired on RP1024, the only arm with room above 300 outside the band.
-  - D keeps a floor that the room does not account for: P1024's D is 0.83 s at a room of 102.
-  - Across all six arms, the medians fit D ≈ 1.05 · room_rt / (r·p) + 0.53 s (computed: a least-squares
-    line through six points, r·p = 329.4/s). A κ near 1 plus an additive term of about 0.5 s, rather
-    than one multiplicative κ, is a hypothesis for a registration, not a finding.
-  - F4 fired because RP1024's D (1.70 s) is twice P1024's (0.83 s), and both sit mostly on that floor.
-- **The re-derivation inherits the same assumption.** `REDERIVED70` gives P1024 a room′ of −450 and a
+  RP1024's 340 and 2.39 at P1024's 102 (n = 5).
+  - F2 fired on RP1024 (A6 prints 1.605, its κ over the five rows with room > 300; the table's 1.616 is
+    over all six).
+  - κ 2.44 at stored B1024 and 7.1 at stored B640 were known before this session
+    (`full-store-holes/vm_read.out`).
+- **An additive term fits in-session.** Across the six arm medians, D ≈ 1.05 · room_rt / (r·p) + 0.53 s
+  (computed: least squares, r·p = 329.4/s).
+  - It is not overfitted in-session: over the 36 rows, slope 1.047 and intercept 0.564 s (se 0.039),
+    R² 0.996, with leave-one-arm-out intercepts of 0.48–0.55 s.
+  - That R² confirms no mechanism. Under a pinned store, D against the row's own room is near an
+    identity, since both are read off the same occupancy.
+  - At fixed r·p, a 0.53 s floor is the same as a room offset of about 184 seqs. P1024 s42r1 reads a room
+    of −51 with D 0.71 s.
+  - Scope: a pool-independent floor does not extend below pool 1 024. The stored rows read 54b B640
+    0.375 s, 56 P640 0.381 s, P384 0.170 s and P256 0.090 s. That comparison is across sessions and in a
+    different SACK-cap regime, so it limits the term's scope and does not refute it.
+  - A reviewer's post-hoc candidate at the same standing is D ≈ room/(r·p) + 3·F/r: three times F's
+    time to drain at rate r, on top of the room. Neither form is a finding; either is for a registration.
+- **The re-derivation inherits the F assumption.** `REDERIVED70` gives P1024 a room′ of −450 and a
   negative D′, because it subtracts P2048's F (2 466) from P1024's C (2 016). P1024's own F is 1 918,
-  and its measured D is 0.83 s. Every re-derived band that uses another arm's F carries the
-  F-invariance error.
+  and its measured D is 0.83 s. Every re-derived band that uses another arm's F carries the same error.
+
+**Two cautions for the next registration.**
+- **D is not stationary at big pools.** P2048's in-order delay reads 3.0, 5.5 and 6.2 s at t = 10, 20 and
+  40 s; its plateau D is 5.47 s against the scored 4.40 s (the source-phase mean). The next
+  registration's statistic must say which D it means, or model the ramp.
+- **The drain tail is not the floor.** The drain seconds (P 4.5 → 0.1, RP 5.8 → 0.7) fall with the room;
+  the 0.5 s term is in the source phase.
 
 **What still holds, qualitatively.**
 - **D and goodput move monotonically with the pool, for both controllers.**
@@ -440,10 +492,13 @@ The numbers below come from the printed medians. Where one is not on a printed l
   - Source-phase goodput is 108 Mbit/s on every arm. The goodput differences sit in the drain tail
     (P 4.5 → 0.1 s, RP 5.8 → 0.7 s).
   - The receiver's open-hole count `succ_open` falls with the pool in the same order (P 1 902 → 540,
-    RP 2 516 → 698), an independent reading on the other end.
+    RP 2 516 → 698), an independent reading on the other end. It is used ordinally only: across the six
+    medians it reads about 1.16 · room + 384 (computed), 5.3 × the room at P1024, so it is not a
+    calibrated room.
 - **Our BBR's extra delay over main is present at every pool and shrinks with it** (RP − P, computed):
   2.00 s at 2 048, 1.41 s at 1 536 and 0.86 s at 1 024. Goodput RP/P is 0.97–0.99.
-  - The registered step (A3, 1.3–2.3 s) passed at the EDGE.
+  - The registered step (A3, 1.3–2.3 s) passed at the EDGE and is fragile: its per-seed values are
+    1.74 s (s42) and 0.96 s (s7).
   - F_R4 held in-session (1 873 against 1 861).
   - RP2048 / P2048 for D is 1.454 (computed), inside §2.2's 1.35–1.50.
 - **The controls replicate the stored rows:** all four are in band, and both stored F inputs held.
