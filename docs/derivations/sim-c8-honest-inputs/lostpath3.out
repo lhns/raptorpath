@@ -1,0 +1,40 @@
+M W224 s202: onset 24.0s; leg 1 qcwnd to min at 12.5s (onset - 11.5s); in-flight frozen from 12.5
+M W256 s202: onset 24.0s; leg 1 qcwnd to min at 23.0s (onset - 1.0s); in-flight frozen from 23.0
+M W256 s209: onset 24.2s; no leg's qcwnd at its minimum before the onset
+M W320 s206: onset 68.2s; leg 0 qcwnd to min at 54.8s (onset - 13.4s); in-flight frozen from 57.2
+M W320 s216: onset 54.2s; no leg's qcwnd at its minimum before the onset
+M W336 s204: onset 34.2s; no leg's qcwnd at its minimum before the onset
+MWT30 W288 s209: onset 32.2s; no leg's qcwnd at its minimum before the onset
+MWT30 W336 s202: onset 32.0s; no leg's qcwnd at its minimum before the onset
+MWT30 W384 s204: onset 52.2s; no leg's qcwnd at its minimum before the onset
+MWT30 W448 s208: onset 32.2s; no leg's qcwnd at its minimum before the onset
+MWT60 W256 s210: onset 62.2s; no leg's qcwnd at its minimum before the onset
+MWT60 W320 s208: onset 32.2s; no leg's qcwnd at its minimum before the onset
+MWT60 W320 s209: onset 32.2s; no leg's qcwnd at its minimum before the onset
+MWT60 W336 s209: onset 42.2s; no leg's qcwnd at its minimum before the onset
+MWT60 W384 s205: onset 22.0s; no leg's qcwnd at its minimum before the onset
+MWT60 W448 s204: onset 22.2s; no leg's qcwnd at its minimum before the onset
+MWT60 W448 s206: onset 36.2s; no leg's qcwnd at its minimum before the onset
+MW W224 s210: onset 44.2s; leg 1 qcwnd to min at 36.5s (onset - 7.7s); in-flight frozen from 36.5
+F W256 s209: onset 24.2s; no leg's qcwnd at its minimum before the onset
+FW W192 s209: onset 32.2s; no leg's qcwnd at its minimum before the onset
+FW W224 s203: onset 54.2s; no leg's qcwnd at its minimum before the onset
+FW W256 s204: onset 32.2s; leg 1 qcwnd to min at 30.5s (onset - 1.7s); in-flight frozen from 32.2
+FW W256 s209: onset 52.2s; leg 0 qcwnd to min at 40.2s (onset - 12.0s); in-flight frozen from 52.0
+FW W272 s212: onset 52.2s; no leg's qcwnd at its minimum before the onset
+FW W304 s207: onset 42.2s; leg 0 qcwnd to min at 30.2s (onset - 12.0s); in-flight frozen from 42.0
+FWXT30 W192 s201: onset 62.0s; leg 0 qcwnd to min at 50.2s (onset - 11.8s); in-flight frozen from 62.0
+FWXT30 W224 s201: onset 32.0s; leg 0 qcwnd to min at 20.2s (onset - 11.8s); in-flight frozen from 32.0
+FWXT30 W256 s203: onset 42.2s; leg 0 qcwnd to min at 30.2s (onset - 12.0s); in-flight frozen from 42.0
+FWXT30 W288 s206: onset 16.2s; no leg's qcwnd at its minimum before the onset
+FWXT30 W448 s203: onset 42.2s; no leg's qcwnd at its minimum before the onset
+FWXT60 W192 s210: onset 32.2s; leg 0 qcwnd to min at 20.2s (onset - 12.0s); in-flight frozen from 32.0
+FWXT60 W256 s206: onset 32.2s; no leg's qcwnd at its minimum before the onset
+FWXT60 W336 s201: onset 32.0s; leg 0 qcwnd to min at 20.2s (onset - 11.8s); in-flight frozen from 32.0
+FWXT60 W448 s210: onset 32.2s; no leg's qcwnd at its minimum before the onset
+FWX W224 s203: onset 32.2s; leg 0 qcwnd to min at 20.2s (onset - 12.0s); in-flight frozen from 32.0
+FWX W288 s201: onset 52.0s; leg 1 qcwnd to min at 51.0s (onset - 1.0s); in-flight frozen from 51.2
+FWX W288 s207: onset 42.2s; leg 0 qcwnd to min at 30.2s (onset - 12.0s); in-flight frozen from 42.0
+FWX W320 s205: onset 22.0s; no leg's qcwnd at its minimum before the onset
+FWX W448 s204: onset 22.2s; leg 0 qcwnd to min at 10.2s (onset - 12.0s); in-flight frozen from 22.0
+FW W256 s221: onset 52.2s; leg 0 qcwnd to min at 40.2s (onset - 12.0s); in-flight frozen from 52.0

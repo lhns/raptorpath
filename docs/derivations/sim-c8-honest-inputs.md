@@ -887,7 +887,27 @@ This is a scenario-timed engine event, not noise. The rows are deterministic per
 - Round 1's F W 320 s107, the row that voided round 1's deciding cell, is the same event: onset 24.2 s, C to W/2.
 - So the event voided a deciding cell in both rounds.
 
-**What is not known.** Whether the trigger is in the store (a pool fallback) or in the scenario's 10 s phase, and why rows with a window seam show it more often (FW 7, MWT60 7, against MW 1). Unexplained.
+**Diagnosis (added after the coordinator's review; host-side, from the kept full rows and a traced re-run).** The halving is the **lost-path class**: one leg is declared dead, and the pooled store cap loses that leg's pool.
+
+- **The cap.** The static store is the pooled cap with `RWM_STORE_PATH_POOL` = W/2 per live path (`rows.sh`). It reads n_live from `live_paths()`, i.e. the paths with `active` set (`net/sender_phases.rs`). With two live paths C = W; with one, C = W/2. `np_act` in `[DIAG]` is a saturation-filtered count, not this one.
+- **Reproduction.** FW W 256 s209 and s221 were re-run on `b2193de6` plus a diagnosis-only tracing subscriber in the sim child (local branch `diag-halving`, not pushed), with the original ports and env. Both rows' client `[DIAG]` lines are byte-identical to the scored rows. With the engine's warnings visible, both rows show "path timed out — marking inactive path_id=0" twice: at 48.1 s (the server's report tick, phase .113) and at 52.1 s (the client's, phase .134).
+- **The chain, FW W 256 s209** (wire trace, leg 0 = the 100 Mbit/s fast leg; s221 is the same within 0.1 s):
+  1. **40.2 s.** Leg 0's transport congestion window (`qcwnd`, quinn's controller) falls to its minimum (5 701 B). This happens at every 10 s mark (10.2, 20.2, 30.2, 40.2 s): the controller's ProbeRtt, entered when its 10 s min-RTT filter expires (`transport/bbr_rs.rs`). It normally lasts about 0.3 s.
+  2. **40.27 s.** With only a few datagrams in flight on leg 0, one Gilbert-Elliott loss run takes all of them (last delivery 40.444 s). With no ACKs, the transport sends PTO probes at doubling intervals: 16, 47, 94, 188, 376, 752, 1 503, 3 006, 6 012 ms. The loss chain advances per datagram, so a run of a few datagrams lasts more than 12 s of virtual time, and every probe is lost. This is the full-store study's lost-path mechanism: a sim loss chain holding a probing sender in one loss run.
+  3. **48.1 s.** The server has received nothing on path 0 for more than `DEAD_PATH_TIMEOUT` (6 s, checked on the 2 s report tick) and marks it inactive. It then stops sending PathReports on it (reports go "one per LIVE path", `net/tasks/report.rs`).
+  4. **52.1 s.** The client's last report on path 0 is now more than 6 s old, so the client marks path 0 inactive: n_live = 1 and C = 128.
+  5. **Afterwards.** A probe at 64.5 s is lost too. The path-0 connection ends at 70.45 s (quinn idle timeout, `TimedOut`), 30 s after the last delivery.
+
+  So the onset sits 12.0 s after a 10 s ProbeRtt mark: 10k + 0.2 s + 6 s + about 6 s, landing on the 2 s report grid. That is the 10k + 2.2 s clustering.
+- **Across the 40 halving rows** (`lostpath3.py` on the kept full logs, `lostpath3.out`):
+  - **11 rows** follow this chain exactly: leg 0's window at its minimum at 10k + 0.2 s, onset 11.8–12.0 s later, leg-0 in-flight frozen from the onset. Among them are both FW W 256 rows and FW W 304 s207.
+  - **2 rows** are close variants: M W 320 s206 (13.4 s) and M W 224 s202 (on leg 1, 11.5 s).
+  - **4 rows** show a shorter leg-1 variant (1.0–7.7 s).
+  - **23 rows** have no window collapse before the onset, so this readout does not explain them. They include all 11 MWT30/MWT60 rows, 3 FW rows (W 192 s209, W 224 s203, W 272 s212), and 11 of the 14 rows in which C returns to W.
+- **Not known.**
+  - Why ProbeRtt on the fast leg is fatal more often in some arms (FW and FWX against MW): a leg holding fewer datagrams when ProbeRtt starts is the obvious candidate, but it is not shown.
+  - What the 23 unmatched rows are.
+- **Status.** This is an engine and sim-scenario mechanism (ProbeRtt × per-datagram GE loss × PTO backoff × the 6 s dead-path timer), not an artefact of the scorer. Under §5.3 the void stands as registered.
 
 ### 6.7 Post hoc sensitivity: FW with the cell-void rule lifted (not a result)
 
@@ -907,3 +927,34 @@ This is a scenario-timed engine event, not noise. The rows are deterministic per
 - **Top-up and readouts:** `topup.out`, `topup2.out`, `halving3.out`, `halving3-r1.out`.
 - **Run records:** `r2-done-{m2,f2,m3,f3}.txt` (per-row rc, time, binary sha) and `r2-run-*.log` (container start and end).
 - **Data:** `r2-extract.txz` (re-scoring extract).
+
+## 7. Replacement for the void FW W 256 cell (registered before any replacement row)
+
+**Why.**
+- FW is UNSCOREABLE only because its W 256 cell is VOID (§6.3).
+- The coordinator's decision: do **not** change the void rule after seeing results, since that would steer the verdict.
+- Instead, the void cell is replaced once, with fresh seeds, under unchanged rules. §6.6 shows the void's rows are the lost-path class (a leg declared dead after a ProbeRtt episode meets a loss run). That is stated here and changes no rule.
+
+**What runs.**
+- Arm FW, binary `b2193de6` (the same sha `567ae4cf…` as §6), env `RWM_TEST_PLACE_WIN=152.6,95.4`, static W 256 (`RWM_STORE_PATH_POOL=128` by `rows.sh`).
+- **Seeds 231–240** (n = 10, as every grid cell), P = 2, port base 20 000 (`replace7.sh`), in Docker, container label `r7`.
+- No other cell or arm runs.
+
+**Rules, unchanged from §5.3–§5.7 and §5.11.**
+- The same void order: NO_DATA, then STALL by kind, then the static-store witness. More than one witness-failing row voids the cell.
+- The same per-field n ≥ 8.
+- The same top-up rule, one round only: if `score3.py topup` then lists FW at W 256, seeds 241–244 run there (`topup7.sh`). They run for FW only, since the replacement covers one arm's cell. That is a forced deviation from "every arm", stated here.
+- The same scorer: `score3.py`, unmodified since `41224f03`.
+- The same pooled control, from §6's W 2048 rows.
+
+**How it is scored.**
+- The scoring tree is the §6 extract's `rows/` with FW's W 256 rows removed (file names `def-FWW256-s2*`, seeds 201–210 and 221–224), plus the replacement rows, slimmed and extracted the same way.
+- `score3.py score <tree> --idm … --idfw …` runs on it, with the same identity inputs as §6. Output: `reg7.out`.
+- Every other arm's cell is byte-for-byte what §6 scored. Only FW's W 256 cell and anything that reads FW change.
+
+**If the replacement cell voids again** (more than one witness-failing row, or n < 8 after its one top-up round):
+- FW stays **UNSCOREABLE**, and D3, D4 and D6 (FWX machine) stay **NOT DECIDED**.
+- There is no second replacement.
+- At FW's static-cell rate of the halving in §6 (7 of 146 rows), P(more than one of 10 fails) is about 9 %.
+
+**Prediction for FW (registered now, from §6.7's post hoc only as a reading, not as data).** The replacement cell's gp/ctl is near 0.89, which leaves W₉₅(FW) essentially where §6.7 put it (about 319). FW would then read LEAVES, D3 "with both inputs honest, placement leaves the spill queue", D4 LOAD-TERM FORM (part), and D6 (FWX machine) NOT T EITHER. FW's W 256 cell lies far below its crossing (304–320), so this prediction is weak by construction: it says the replacement can decide, not what it adds.
