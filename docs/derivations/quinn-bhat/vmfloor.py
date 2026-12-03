@@ -41,11 +41,11 @@ for f in files:
     for i in range(1, len(ts)):
         t, q, ce = ts[i]
         if t >= 6 and q < 9000:
-            lows.append((name, t, q, ce - ts[i - 1][2], ts[i - 1][1], ts[i + 1][1] if i + 1 < len(ts) else None))
+            lows.append((name, t, q, ce - ts[i - 1][2], ts[i - 1][1], ts[i + 1][1] if i + 1 < len(ts) else None, ts[-1][0]))
 gaps.sort()
 print(f"\nrows {rows}; DIAG tick spacing median {gaps[len(gaps)//2]:.2f} s, p90 {gaps[int(.9*(len(gaps)-1))]:.2f} s")
 print("rows by count of their modal dip value:", sorted(rep.items()))
 allbdp.sort()
 if allbdp: print(f"b_hat*m from the modal dip, dgrams: min {allbdp[0]:.0f} median {allbdp[len(allbdp)//2]:.0f} max {allbdp[-1]:.0f}")
-print("leg-0 ticks below 9000 B (row, t, qcwnd, qce step, prev qcwnd, next qcwnd):")
+print("leg-0 ticks below 9000 B (row, t, qcwnd, qce step, prev qcwnd, next qcwnd, the row's last DIAG t):")
 for l in lows: print("  ", l)

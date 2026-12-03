@@ -20,6 +20,6 @@ c8-100@def-Z-s7-r3: median 1451788, dips 9, modal dip 515522 B x6 at t=[10.3, 20
 rows 18; DIAG tick spacing median 0.30 s, p90 0.30 s
 rows by count of their modal dip value: [(2, 3), (4, 4), (5, 4), (6, 5), (7, 2)]
 b_hat*m from the modal dip, dgrams: min 364 median 528 max 973
-leg-0 ticks below 9000 B (row, t, qcwnd, qce step, prev qcwnd, next qcwnd):
-   ('c8-100@def-B-s42-r2', 45.0, 8757, 1, 1001706, 1001706)
-   ('c8-100@def-B-s42-r3', 47.3, 8802, 3, 2837083, 2378363)
+leg-0 ticks below 9000 B (row, t, qcwnd, qce step, prev qcwnd, next qcwnd, the row's last DIAG t):
+   ('c8-100@def-B-s42-r2', 45.0, 8757, 1, 1001706, 1001706, 49.4)
+   ('c8-100@def-B-s42-r3', 47.3, 8802, 3, 2837083, 2378363, 48.5)

@@ -1,5 +1,5 @@
 test transport::cc_sim::quinn_bbr_window_collapses_under_stale_stamps ... ignored, STOP-NOT-REPRODUCED: quinn's window does not collapse in the simulator (ack-height term)
-[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: 6741692..13830391 B/s = 0.539..1.106 x link; ProbeRtt samples at t >= 1 s 223 W Some(49295)..Some(90666) B
+[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: 6741692..13830391 B/s = 0.539..1.106 x link (median 1.081); ProbeRtt samples at t >= 1 s 223 W Some(49295)..Some(90666) B
 [cc_sim quinn-bhat sampler-only] ProbeRtt entry t=23ms W=5400 b-hat=196500 m-hat=11000us
 [cc_sim quinn-bhat sampler-only] ProbeRtt entry t=10.025s W=90666 b-hat=13432000 m-hat=9000us
 test transport::cc_sim::quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid ... ok
@@ -10,4 +10,10 @@ test transport::cc_sim::quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_
 test transport::cc_sim::quinn_bhat_is_one_packet_per_clock_step ... ok
 test transport::cc_sim::quinn_bbr_min_rtt_under_reads_under_stale_stamps ... ok
 test transport::cc_sim::quinn_bbr_window_collapses_under_stale_stamps_on_a_fine_poll_grid ... ok
-test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 743 filtered out; finished in 19.08s
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 743 filtered out; finished in 24.17s
+[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: 6741692..13830391 B/s = 0.539..1.106 x link (median 1.081); ProbeRtt samples at t >= 1 s 223 W Some(49295)..Some(90666) B
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 747 filtered out; finished in 4.55s
+[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: 6741692..13830391 B/s = 0.539..1.106 x link (median 1.081); ProbeRtt samples at t >= 1 s 223 W Some(49295)..Some(90666) B
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 747 filtered out; finished in 4.81s
+[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: 6741692..13830391 B/s = 0.539..1.106 x link (median 1.081); ProbeRtt samples at t >= 1 s 223 W Some(49295)..Some(90666) B
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 747 filtered out; finished in 4.91s

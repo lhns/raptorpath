@@ -23,7 +23,9 @@ clock, that gives b̂ = one packet per millisecond = 1 267 000 B/s ≈ 10.1 Mbit
 link rate.** The tiny ProbeRtt window that lets one loss run kill leg 0 follows from it.
 
 **On the VM the same estimator over-reads, by at least 4×.** Leg 0's ProbeRtt window there is 256–729 datagrams, not
-4–6. The death chain of `leg-liveness.md` is a **simulator artifact**: it does not occur on the VM's c8.
+4–6. The death chain of `leg-liveness.md` enters through that ProbeRtt window, and that entry is a **simulator
+artifact**: it does not occur on the VM's c8. A second entry to a 4-datagram window, the recovery floor, does occur
+on the VM, but only in the transfer tail (§4). It is not bounded here.
 
 **Whose defect.**
 - **quinn's:** the sampler is per packet and between adjacent events (§1). It is the same mechanism as
@@ -36,11 +38,12 @@ link rate.** The tiny ProbeRtt window that lets one loss run kill leg 0 follows 
   - Ack frequency and placement change which packet is first in an ACK event, so they move s by a few bytes.
     They do not move the 1 ms.
 
-**Evidence, each an absolute pin.**
+**Evidence.** Items 2–5 are absolute pins; item 1 is a fit, given with its null rate.
 1. **Arithmetic on stored rows (§2).** The near-mark ProbeRtt windows of the round-1 sim rows are
    floor(0.75 · m · s), with m a whole number of ms and s a packet size:
-   - leg 0: 724 of 845 (86 %), m = 6–9 ms, s = 1 261–1 267 B.
-   - leg 1: 710 of 886 (80 %), m = 32–38 ms, s = 1 265–1 267 B.
+   - leg 0: 587 of 845 (69 %) solve with s = 1 261–1 267 B and m = 6–9 ms. A random value in the same range does
+     so 0.64 % of the time.
+   - leg 1: 458 of 886 (52 %) solve with s = 1 265–1 267 B and m = 32–38 ms (null 0.26 %).
    - So leg 1 (20 Mbit/s) also reads about 10 Mbit/s. Its window is 30–32 kB only because its m is 5× longer,
      which is why leg 1 "shows no near-mark stalls".
 2. **cc_sim law test (§3.1).** Real quinn connections on c8's leg-0 link (`quinn_bhat_is_one_packet_per_clock_step`).
@@ -52,25 +55,28 @@ link rate.** The tiny ProbeRtt window that lets one loss run kill leg 0 follows 
    - leg 0's b̂ ends at **1 267 000 B/s = 1 267 B per 1 ms** in all three; leg 1's at 1 266 000 B/s.
    - Every step of its history is s / 1 ms, with s a client packet size (1 267 B is one: 422 such packets on leg
      0 in s209).
-   - 13 of 15 leg-0 floor ticks equal floor(0.75 · b̂ · min_rtt). The other 2 are min_rtt refreshed one tick
-     before the read.
+   - All 15 leg-0 floor ticks equal floor(0.75 · b̂ · min_rtt): 13 against the latest `[QBBR]` line, and 2 against
+     the next one, because ProbeRtt refreshed min_rtt between the tick and the read.
 4. **Isolation (§3.3).** Same 1 ms grid; quinn's BBR with **only** the sampler replaced by the per-flight one:
    - b̂ reads 0.54–1.11 × link.
    - ProbeRtt windows after 1 s are 49 295–90 666 B (39–72 datagrams).
+   - In the c8 simulator itself, `RWM_QUIC_CC=bbr_rs` reads leg 0 at 0.90–1.29 × link on all three rows.
+     Leg 0's window never falls below 364 datagrams, and no leg dies (§3.4).
 5. **The VM (§4).** In all 36 quinn-BBR c8 rows (69b B and Z, 70a P), leg 0 dips at the 10 s marks to one value
    per row:
    - 0.75 · b̂ · m̂ = 322–915 kB, i.e. b̂·m̂ = 342–973 datagrams.
    - For any m̂ ≤ 8 ms that is b̂ ≥ 4.3 × the 100 Mbit/s link.
-   - The six leg-0 ticks below 9 000 B are off the grid (45–48 s), single ticks, each with a congestion event:
-     recovery windows, not ProbeRtt.
+   - The six leg-0 ticks below 9 000 B are off the grid, in the last 0.2–4.4 s of their rows, single ticks, each
+     with a congestion event: recovery windows in the transfer tail, not ProbeRtt.
 
 **Fix (§5).** None is needed in the product for this mechanism.
 - **The config route is closed.** `BbrConfig` has only `initial_window`. `initial_rtt` never reaches b̂, and
   can only lower m̂.
-- **For the simulator:** the divergence is declared and bounded by `quinn_bhat_is_one_packet_per_clock_step`.
+- **For the simulator:** the divergence is bounded by `quinn_bhat_is_one_packet_per_clock_step`. A header line
+  declaring it is proposed (§5); not added here.
   - Its leg-death counts on quinn-BBR rows are not VM predictions.
   - A sim measurement that depends on the ProbeRtt window or on b̂ must run a controller whose b̂ does not
-    depend on the clock grid. In tree that is `RWM_QUIC_CC=bbr_rs` (env only).
+    depend on the clock grid. In tree that is `RWM_QUIC_CC=bbr_rs` (env only), witnessed in this simulator (§3.4).
 
 **Effect on the death rate** (`deathrate.out`, leg-liveness §2.3's chain):
 
@@ -120,7 +126,7 @@ b̂_sim  =  s / 1 ms  =  1 267 B / 1 ms  =  1 267 000 B/s  ≈  10.1 Mbit/s     
 ```
 
 **The `bbr_rs.rs` header is inexact here.** It says `ack_rate` is "this ack event's bytes / gap to the previous
-ack event". It is one packet's bytes. With the event's bytes, the 1 ms grid would read about the link rate.
+ack event". It is one packet's bytes.
 
 **What b̂ drives.** The ProbeRtt window is `get_target_cwnd(0.75)` (`Q:bbr/mod.rs:275–281`):
 
@@ -153,15 +159,20 @@ Method:
   row's median.
 - **Solving:** each dip is solved for integer m ∈ [3, 60] ms and s ∈ [1 200, 1 460] B. The kept solution is the
   one with s nearest 1 265.
-- **Data:** the 1 463 round-1 rows (F, FW, M, MW: `reg-rows-*.tgz`). Round 2's slim extract has no qcwnd.
+- **Data:** the 288 round-1 rows (F, FW, M, MW: `reg-rows-*.tgz`); 283 have leg-0 dips. Round 2's slim extract has
+  no qcwnd.
 
 | leg | dips | solved exactly | m (kept) | s (kept), top |
 |---|---|---|---|---|
 | 0 (100 Mbit/s) | 845 | 724 (86 %) | 6 ms 243, 7 ms 320, 8 ms 134, 9 ms 23 | 1 267 B 422, 1 263 54, 1 262 42, 1 266 34, 1 261 30 |
 | 1 (20 Mbit/s) | 886 | 710 (80 %) | 32–38 ms on 692 | 1 266 B 234, 1 265 143, 1 267 81 |
 
-- **The fit is weak alone:** an integer solution in this range exists for many numbers (92 leg-0 dips have more
-  than one s).
+- **The wide solve is weak alone:** an integer solution in the wide range exists for many numbers (92 leg-0 dips
+  have more than one s).
+- **The narrow band is not.** Take s in the client's packet sizes with an ACK frame and m at the leg's RTT floor:
+  - leg 0: s = 1 261–1 267 B, m = 6–9 ms, 587 of 845 dips (69 %);
+  - leg 1: s = 1 265–1 267 B, m = 32–38 ms, 458 of 886 (52 %).
+  - Uniform random integers over the same dip ranges solve 0.64 % and 0.26 % of the time.
 - **What carries it:**
   - The kept solutions sit on the client's packet sizes: 1 261–1 267 B, the data packets plus an ACK frame
     (`s209-c2s-sizes.txt`).
@@ -203,8 +214,8 @@ step. At 50 µs, quinn over-reads 2×.
 
 ### 3.2 The c8 simulator: quinn's state in three rows (`diag-qbbr.patch`, `qbbr.py` → `qbbr.out`)
 
-- **The patch (diagnosis only, never merged).** Local branch `quinn-bhat-diag` at `515e6e18`, on main
-  `96d327cf`. Under `RWM_DIAG_QBBR`, the I/O owner prints `[QBBR]`, the stock `Bbr`'s whole Debug, at each
+- **The patch (diagnosis only, never merged).** It was the local branch `quinn-bhat-diag` (`515e6e18`, on main
+  `96d327cf`), deleted after this commit; `diag-qbbr.patch` is the diff. Under `RWM_DIAG_QBBR`, the I/O owner prints `[QBBR]`, the stock `Bbr`'s whole Debug, at each
   DIAG tick for each connection.
 - **The rows.** FW W 256 s209 and s221 (§6.6's traced death seeds, original env and ports) and F W 256 s205, run
   with `sim_full_store`. Rows and log are in `diag-rows.tgz` and `diag-rows.log`.
@@ -215,15 +226,16 @@ step. At 50 µs, quinn over-reads 2×.
 
 | row | leg 0: b̂ history (s / Δ) | leg 0: m̂ | leg 1: b̂ history | leg-0 floor ticks = floor(0.75 b̂ m̂) |
 |---|---|---|---|---|
-| FW W256 s209 | 1 249, 1 251, 1 257, 1 259, 1 260, **1 267** B / 1 ms | 10 → 8 ms | 1 249/2 ms, 1 250, 1 262, 1 265, **1 266** / 1 ms | 4 of 5 |
-| FW W256 s221 | 1 251, 1 262, 1 266, **1 267** / 1 ms | 8 → 7 ms | 1 249, 1 250, 1 252, 1 265, **1 266** / 1 ms | 4 of 5 |
+| FW W256 s209 | 1 249, 1 251, 1 257, 1 259, 1 260, **1 267** B / 1 ms | 10 → 7 ms | 1 249/2 ms, 1 250, 1 262, 1 265, **1 266** / 1 ms | 4 + 1 of 5 |
+| FW W256 s221 | 1 251, 1 262, 1 266, **1 267** / 1 ms | 8 → 7 ms | 1 249, 1 250, 1 252, 1 265, **1 266** / 1 ms | 4 + 1 of 5 |
 | F W256 s205 | 1 256, **1 267** / 1 ms | 8 → 7 ms | 1 249/3 ms, 1 250, 1 258, 1 265, **1 266** / 1 ms | 5 of 5 |
 
 - **Every value is a client packet size over a whole number of ms.** b̂ climbs only when a larger packet happens
   to head an ACK event one ms after the previous one (the ratchet).
 - **s209's leg-0 wire sizes** (`s209-c2s-sizes.txt`): 1 254 B data packets dominate. 1 267 B is a real size, 422
   packets. The largest (1 339 B) never headed an event, so b̂ never reached it.
-- **The two misses** read 6 651 = floor(0.75 · 1 267 · 7) where the last `[QBBR]` line still had m̂ = 8 ms. ProbeRtt
+- **"4 + 1 of 5":** 4 ticks match the latest `[QBBR]` line and 1 matches the next. Those two ticks read
+  6 651 = floor(0.75 · 1 267 · 7) while the latest line still had m̂ = 8 ms; the next line has 7 ms. ProbeRtt
   refreshes m̂ (`:410–412`), and the `[QBBR]` read lags the DIAG tick by one owner snapshot.
 - **Leg 0's ProbeBw window is the ack-height term:** cwnd median 253–269 MB, max_ack_height 253–269 MB, against
   2·b̂·m̂ = 17.7 kB and a true BDP of 87.5 kB (§1).
@@ -241,8 +253,34 @@ Result:
 - The ProbeRtt at the first ack (W = 5 400 B, before any rate sample) is excluded: quinn enters one when none has
   started yet (`:212–218`).
 
-- Pins: b̂ ∈ [0.5, 2] × link, and every ProbeRtt window after 1 s is ≥ 20 datagrams.
-- Run: both tests passed on `0d2fb302`; the output is in `cc-sim-tests.out`.
+- b̂'s median over [2, 12] s is 1.08 × link.
+- Pins:
+  - b̂ ∈ [0.3, 2] × link (at least 3 × stock quinn's grid cap of 0.105);
+  - median within 25 % of the link;
+  - every ProbeRtt window after 1 s is ≥ 20 datagrams.
+- The gain-cycle RNG is OS-seeded (`bbr_rs.rs:845`). Four runs gave identical numbers.
+- Run: both tests pass on `13505529`; the full `cc_sim` module passes (13 tests). Output in `cc-sim-tests.out`.
+
+### 3.4 The route-around in the c8 simulator (`RWM_QUIC_CC=bbr_rs`; `qcc.py` → `qcc-bbrrs.out`)
+
+The same three rows (FW W 256 s209 and s221, F W 256 s205), same env and ports plus `RWM_QUIC_CC=bbr_rs`, on the
+same build. `bbr_rs`'s ack clock is tokio's `Instant::now()` (`BbrRsConfig::default`, `bbr_rs.rs:2039–2080`), the
+simulator's paused clock. `[QCC]` gives b̂ (`qbw`) per path; the server's reply-sender lines are skipped. Rows are
+in `bbrrs-rows.tgz`.
+
+| row | leg 0 b̂ at t ≥ 6 s (× 12.5 MB/s) | leg 0 min qcwnd at t ≥ 6 s | leg 1 b̂ (× 2.5 MB/s) | leg deaths |
+|---|---|---|---|---|
+| FW W256 s209 | 1.10–1.27 (median 1.27) | 485 116 B (387 dgrams) | 0.52–0.98 | 0 |
+| FW W256 s221 | 0.90–1.29 (median 1.23) | 456 416 B (364 dgrams) | 0.67–1.04 | 0 |
+| F W256 s205 | 1.02–1.27 (median 1.23) | 465 208 B (371 dgrams) | 0.76 | 0 |
+
+- **b̂ reads the link (+23–29 %) on the 1 ms clock.** That is 12× stock quinn's 1 267 000 B/s.
+- **Leg 0's ProbeRtt is not sampled.** `bbr_rs`'s ProbeRtt lasts one round (D4), shorter than the 0.3 s DIAG tick,
+  so no qcwnd tick falls inside it.
+  - By its formula, 0.75 · 15.4 MB/s · 7–8 ms ≈ 81–92 kB, i.e. 65–74 datagrams.
+  - Leg 1's ProbeRtt is sampled: 47–64 kB, 38–51 datagrams.
+- **No leg died.** Neither did the stock-quinn rows of §3.2 on this main, so three rows show the window, not a
+  change in the death rate.
 
 So the 10× under-read is the sampler meeting the grid. Nothing else in quinn's BBR is needed to produce it.
 
@@ -267,11 +305,14 @@ caught with probability about 0.7–0.9 per mark.
 
 **The ticks below 9 000 B: recovery, not ProbeRtt.** There are 2 in 69b (8 757 B and 8 802 B) and 4 in 70a (5 808 B
 = 4 × 1 452, the VM's MTU). All six:
-- are at t = 45–48 s, off the 10 s grid;
+- are at t = 45–48 s, off the 10 s grid, in the last 0.2–4.4 s of their rows (the transfer tail);
 - are single ticks between windows of 1–2.8 MB;
 - each comes with a qce (congestion-event) step of 1–3.
 
 That is `calculate_recovery_window`'s floor (`:338–368`) on a loss. It is not ProbeRtt.
+- **This entry exists on the VM:** the window falls to about 4 datagrams through recovery.
+- **What was not checked:** a loss run covering it would need the same chain. Seen only in the tail here, it is not
+  bounded by this document.
 
 ## 5. Fix: the fewest moving parts
 
@@ -303,7 +344,8 @@ above s/Δ, and lowering it is not the fault.
 
 3. **Route around, when such a result is the object.** Run the rows with `FS_ENV="… RWM_QUIC_CC=bbr_rs"`.
    - Env only, no code.
-   - Its per-flight sampler is grid-independent: §3.3 shows that one change restores b̂ on the 1 ms grid.
+   - Its per-flight sampler is grid-independent. §3.3 shows that this one change restores b̂ on the 1 ms grid, and
+     §3.4 shows the shipped controller doing so in this simulator (leg 0 at 1.23–1.27 × link).
    - It is a different controller from main's. Its other differences (D2–D9) are documented in
      `bbrrs-c2-goodput.md`.
    - No sim change can reproduce the VM's b̂: by §1 that value is set by the host's microsecond ACK-processing
@@ -347,6 +389,11 @@ deaths per mark = a · (1 − q)^(w + 2·7 − 1)          q = 1/6.3 (sim GE), 7
 - **`sim-c8-honest-inputs.md` §6.6:** the 40 halvings follow a chain that needs the 1 ms-clock ProbeRtt window.
   They should carry that qualifier.
 - **`bbr_rs.rs` header:** "ack event's bytes" should read "one packet's bytes (the first acked in the event)".
+- **A second simulator divergence, from the same cause:** leg 0's ProbeBw window.
+  - In the simulator: 253–269 MB, the runaway ack-height term of §1.
+  - On the VM: median 0.86–2.5 MB (`vmfloor-*.out`).
+  - In the simulator, stock quinn therefore never limits leg 0 outside ProbeRtt. Any sim-c8 result that leans on
+    leg 0's congestion window or queueing under quinn's BBR carries this caveat.
 
 ## 7. Files (`quinn-bhat/`)
 
@@ -354,12 +401,13 @@ deaths per mark = a · (1 − q)^(w + 2·7 − 1)          q = 1/6.3 (sim GE), 7
 |---|---|
 | `floorfit.py` → `floorfit-r1.out` | §2 fit on round-1 sim rows (extract `../sim-c8-honest-inputs/reg-rows-*.tgz` first) |
 | `vmfloor.py` → `vmfloor-69b.out`, `vmfloor-70a.out` | §4 VM scan (extract the `diag-ld.tgz` files and `run70a.tgz` first) |
-| `diag-qbbr.patch` | the diagnosis-only `[QBBR]` patch against main `96d327cf` (local branch `quinn-bhat-diag`, `515e6e18`) |
+| `diag-qbbr.patch` | the diagnosis-only `[QBBR]` patch against main `96d327cf` (local branch `quinn-bhat-diag`, `515e6e18`, deleted) |
 | `diag-rows.tgz`, `diag-rows.log` | §3.2 rows (all.log, drv.out) and the run log |
 | `qbbr.py` → `qbbr.out` | §3.2 parse |
 | `s209-c2s-sizes.txt` | client-to-server wire sizes per leg in the s209 trace (port 22232 = leg 0) |
 | `deathrate.py` → `deathrate.out` | §5 death rate against w |
 | `cc-sim-tests.out` | §3.1 and §3.3 test output |
+| `qcc.py` → `qcc-bbrrs.out`, `bbrrs-rows.tgz` | §3.4 route-around rows and parse |
 
 The cc_sim tests are on this branch in `raptorpath/src/transport/cc_sim.rs` (test-only module): no release-binary
 change.

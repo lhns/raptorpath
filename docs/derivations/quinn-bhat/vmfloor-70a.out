@@ -20,8 +20,8 @@ c8-100@def-P2048-s7-r3: median 1544953, dips 6, modal dip 558996 B x2 at t=[20.3
 rows 18; DIAG tick spacing median 0.30 s, p90 0.30 s
 rows by count of their modal dip value: [(2, 1), (3, 2), (4, 4), (5, 8), (6, 3)]
 b_hat*m from the modal dip, dgrams: min 342 median 506 max 939
-leg-0 ticks below 9000 B (row, t, qcwnd, qce step, prev qcwnd, next qcwnd):
-   ('c8-100@def-P2048-s42-r2', 45.6, 5808, 3, 1260735, 1181217)
-   ('c8-100@def-P2048-s42-r3', 46.9, 5808, 1, 2206230, 2206230)
-   ('c8-100@def-P2048-s7-r1', 48.1, 5808, 2, 1178075, 1133868)
-   ('c8-100@def-P2048-s7-r3', 48.3, 5808, 1, 1294449, 1294449)
+leg-0 ticks below 9000 B (row, t, qcwnd, qce step, prev qcwnd, next qcwnd, the row's last DIAG t):
+   ('c8-100@def-P2048-s42-r2', 45.6, 5808, 3, 1260735, 1181217, 49.5)
+   ('c8-100@def-P2048-s42-r3', 46.9, 5808, 1, 2206230, 2206230, 47.5)
+   ('c8-100@def-P2048-s7-r1', 48.1, 5808, 2, 1178075, 1133868, 48.6)
+   ('c8-100@def-P2048-s7-r3', 48.3, 5808, 1, 1294449, 1294449, 48.5)
