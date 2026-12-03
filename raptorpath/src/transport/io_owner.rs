@@ -1182,7 +1182,12 @@ impl OwnedConn {
 
 /// The longest the server waits for a connection's Handshake once the QUIC handshake is done (T_a, the
 /// rejoin attempt period, ADR-0085): a silent or garbled peer is refused and the accept goes on.
-pub(crate) const HANDSHAKE_READ_DEADLINE: Duration = Duration::from_secs(2);
+pub(crate) const HANDSHAKE_READ_DEADLINE: Duration = REJOIN_T_A;
+
+/// How long the first-generation accept waits for one candidate's QUIC handshake to complete (a stalled Initial
+/// would otherwise hold the serial accept for quinn's idle timeout). A resource bound, not a law: several
+/// Initial retransmissions fit, and a real client that misses it dials again.
+pub(crate) const QUIC_HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Our handshake. `symbol_size` is the sender's REAL source-symbol size (v10;
 /// through v9 a constant 1200), so a peer can tell which size our symbols have.
@@ -1491,12 +1496,18 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
         let incoming = ep.accept().await.ok_or_else(|| anyhow::anyhow!("endpoint closed"))?;
         // Every failure of a candidate connection is a refusal of that connection: counted, closed REFUSED
         // where one exists, and the accept goes on. Only a closed endpoint ends it.
-        let raw = match incoming.await {
-            Ok(raw) => raw,
-            Err(e) => {
+        let raw = match tokio::time::timeout(QUIC_HANDSHAKE_DEADLINE, incoming).await {
+            Ok(Ok(raw)) => raw,
+            Ok(Err(e)) => {
                 a.session.count_refusal();
                 rj_count(a.is_server, a.path, RjKind::Refused, 1);
                 warn_refusal(&a.session, a.path, format_args!("QUIC handshake failed: {e}"));
+                continue;
+            }
+            Err(_) => {
+                a.session.count_refusal();
+                rj_count(a.is_server, a.path, RjKind::Refused, 1);
+                warn_refusal(&a.session, a.path, format_args!("QUIC handshake not completed within {QUIC_HANDSHAKE_DEADLINE:?}"));
                 continue;
             }
         };

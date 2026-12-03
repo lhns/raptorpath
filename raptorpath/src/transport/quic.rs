@@ -1871,6 +1871,45 @@ mod session_binding_tests {
         assert_eq!(srv.refused_handshakes(), 4);
     }
 
+    /// A stalled Initial (the first flight arrives, nothing follows) must not hold the serial accept for quinn's
+    /// idle timeout: the real client behind it joins within the QUIC handshake deadline, and the stall is a
+    /// counted refusal.
+    #[tokio::test]
+    async fn a_stalled_initial_is_dropped_at_the_deadline_and_the_real_client_still_joins() {
+        let (server, client, addrs) = two_path_pair().await;
+        let srv = Arc::new(server);
+        let acc = { let s = srv.clone(); tokio::spawn(async move { s.accept(0).await }) };
+        // A proxy that forwards only the first datagram of a client (its Initial) to the server and drops the rest.
+        let proxy = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let paddr = proxy.local_addr().unwrap();
+        let out = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let target = addrs[0];
+        tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            let mut first = true;
+            loop {
+                let Ok((n, _)) = proxy.recv_from(&mut buf).await else { break };
+                if first {
+                    first = false;
+                    let _ = out.send_to(&buf[..n], target).await;
+                }
+            }
+        });
+        let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        let _stalled = tokio::spawn(async move {
+            let _ = ep.connect(paddr, "raptorpath").unwrap().await;
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let t0 = std::time::Instant::now();
+        // The real client dials while the stalled candidate holds the accept; it is served once the deadline drops it.
+        client.connect(0, addrs[0]).await.unwrap();
+        acc.await.unwrap().unwrap();
+        let waited = t0.elapsed();
+        assert!(waited < io_owner::QUIC_HANDSHAKE_DEADLINE + Duration::from_secs(4), "the stalled Initial held the accept for {waited:?}");
+        assert_eq!(srv.refused_handshakes(), 1, "the stalled candidate is one counted refusal");
+    }
+
     /// Early data is off at the TLS layer (ADR-0085 decision 4): the shared server TLS builder, which the
     /// real and the sim server configs both use, sets `max_early_data_size = 0` (quinn's default is `u32::MAX`).
     #[test]
