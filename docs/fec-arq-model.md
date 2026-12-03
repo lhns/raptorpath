@@ -2510,8 +2510,10 @@ With one stream the construction reduces to the present machine.
 ### 5.12 Leg liveness
 
 *Status: the death rule is on main; rejoin (attempts, the verified-Handshake
-arrival, close kinds and the client's session end) is designed, not built
-(ADR-0085, Proposed; derivation `docs/derivations/leg-liveness.md` §8).*
+arrival, close kinds and the client's session end) is built on branch
+`rejoin-build`, not merged and not yet guarded on the VM (ADR-0085, Accepted;
+derivation `docs/derivations/leg-liveness.md` §8, build record
+`docs/derivations/leg-rejoin-owner-loop.md`).*
 
 "Leg i is live while its last arrival is younger than H; only live legs get
 placement and count in the store's ceiling. A leg is attempted when it is
