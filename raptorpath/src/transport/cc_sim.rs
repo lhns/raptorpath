@@ -3331,3 +3331,258 @@ fn overread_arms() {
     });
     println!("OR wall={:.0}s", t0.elapsed().as_secs_f64());
 }
+
+// -- bbrrs-vs-reference (registration: docs/derivations/bbrrs-vs-reference.md section 2) --
+//
+// `BBRGP_THREADS=12 cargo test --release -p raptorpath --lib transport::cc_sim::bbrref_arms -- --ignored --nocapture`.
+// Prints one `BR` line per run. Knobs: BRF_SEED0 (201), BRF_SEEDS (32: the C2 and C2L cells), BRF_SEEDS_B
+// (16: the other cells), BRF_CELLS / BRF_ARMS (comma lists; default all), BBRGP_DUR (s, 32).
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RfArm {
+    /// bbr_rs as shipped.
+    Full,
+    /// quinn's BBR with only the per-flight sampler swapped in (every other switch reverted).
+    Reference,
+    /// quinn-proto's stock BBR.
+    Quinn,
+    /// Linux-v1 forms of the min filter, ProbeRtt and extra_acked (`Rev::only("textbook")`).
+    Textbook,
+    /// Wiring witness: every switch reverted, the sampler included (should behave as `Quinn`).
+    AllRev,
+}
+
+impl RfArm {
+    fn name(self) -> &'static str {
+        match self {
+            RfArm::Full => "full",
+            RfArm::Reference => "ref",
+            RfArm::Quinn => "quinn",
+            RfArm::Textbook => "textbook",
+            RfArm::AllRev => "allrev",
+        }
+    }
+
+    fn cc_rev(self) -> (Cc, Rev) {
+        let quinn_but_sampler =
+            Rev { minrtt: true, probertt: true, startup: true, drain: true, recfloor: true, al: true, aclock: true, ..Rev::default() };
+        match self {
+            RfArm::Full => (Cc::BbrRs, Rev::default()),
+            RfArm::Reference => (Cc::BbrRs, quinn_but_sampler),
+            RfArm::Quinn => (Cc::QuinnBbr, Rev::default()),
+            RfArm::Textbook => (Cc::BbrRs, Rev::only("textbook")),
+            RfArm::AllRev => (Cc::BbrRs, Rev { sampler: true, ..quinn_but_sampler }),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct RfCell {
+    name: &'static str,
+    rate_mbit: u64,
+    d_us: u64,
+    j_us: u64,
+    loss: bool,
+    tick_us: u64,
+    /// 0: bulk source. Else the source supplies this fraction of the link's payload rate, from t = 0.
+    supply: f64,
+}
+
+const RF_CELLS: [RfCell; 9] = [
+    RfCell { name: "C2", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: false, tick_us: 50, supply: 0.0 },
+    RfCell { name: "C2L", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: true, tick_us: 50, supply: 0.0 },
+    RfCell { name: "C2W", rate_mbit: 100, d_us: 5000, j_us: 4000, loss: false, tick_us: 50, supply: 0.0 },
+    RfCell { name: "C2J0", rate_mbit: 100, d_us: 5000, j_us: 0, loss: false, tick_us: 50, supply: 0.0 },
+    RfCell { name: "C2G1", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: false, tick_us: 1000, supply: 0.0 },
+    RfCell { name: "L1", rate_mbit: 20, d_us: 20000, j_us: 5000, loss: false, tick_us: 50, supply: 0.0 },
+    RfCell { name: "L1L", rate_mbit: 20, d_us: 20000, j_us: 5000, loss: true, tick_us: 50, supply: 0.0 },
+    RfCell { name: "AL90", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: false, tick_us: 50, supply: 0.9 },
+    RfCell { name: "AL50", rate_mbit: 100, d_us: 5000, j_us: 3000, loss: false, tick_us: 50, supply: 0.5 },
+];
+
+fn pctl(v: &mut Vec<f64>, p: f64) -> f64 {
+    v.retain(|x| !x.is_nan());
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v[((v.len() - 1) as f64 * p).round() as usize]
+}
+
+/// One controller reading at a 1 ms sample: (t, mode, b-hat B/s, m-hat us, A bytes, unbounded cwnd, applied W).
+/// bbr_rs arms read `[QCC]` and the switches' state; stock quinn its Debug (every 10 ms).
+fn rf_reads(r: &Run, cc: Cc) -> Vec<(Duration, char, f64, f64, f64, f64, f64)> {
+    if cc == Cc::QuinnBbr {
+        r.quinn_dbgs
+            .iter()
+            .map(|(t, dbg)| {
+                let mode = match dbg_field(dbg, "mode: ") {
+                    "Startup" => 'S',
+                    "Drain" => 'D',
+                    "ProbeBw" => 'B',
+                    _ => 'R',
+                };
+                let bw = dbg_nested(dbg, "max_filter: MinMax", "value: ") as f64;
+                let a = dbg_nested(dbg, "max_ack_height: MinMax", "value: ") as f64;
+                let cw: f64 = dbg_field(dbg, " cwnd: ").parse().unwrap_or(f64::NAN);
+                let i = r.samples.partition_point(|s| s.t < *t);
+                let w = r.samples.get(i).filter(|s| s.t == *t).map_or(f64::NAN, |s| s.w as f64);
+                (*t, mode, bw, quinn_bbr_min_rtt(dbg).as_micros() as f64, a, cw, w)
+            })
+            .collect()
+    } else {
+        r.samples
+            .iter()
+            .map(|s| {
+                let q = s.qcc.unwrap();
+                (s.t, q.mode, q.bw as f64, q.rt_us as f64, s.ev.a_bytes as f64, s.cwnd as f64, s.w as f64)
+            })
+            .collect()
+    }
+}
+
+fn rf_run(cell: RfCell, arm: RfArm, seed: u64, secs: u64) -> String {
+    let (cc, rev) = arm.cc_rev();
+    let rate = cell.rate_mbit as f64 * 125_000.0;
+    let mut sc = c2_jitter(Duration::from_secs(secs), cc);
+    let d = Duration::from_micros(cell.d_us);
+    sc.rate = rate;
+    sc.delay = Arc::new(move |_| d);
+    sc.jitter = Duration::from_micros(cell.j_us);
+    sc.tick = Duration::from_micros(cell.tick_us);
+    sc.seed = seed;
+    sc.rev = rev;
+    if cell.loss {
+        sc.ge = Some((0.013, 0.5));
+    }
+    if cell.supply > 0.0 {
+        sc.bulk_until = Duration::ZERO;
+        sc.supply = cell.supply * rate * co_payload_factor();
+    } else {
+        sc.bulk_until = sc.dur;
+    }
+    let r = run(&sc);
+    let end = sc.dur;
+    let from = Duration::from_secs(2);
+    let span = (end - from).as_secs_f64();
+    let f = r.dg_max as f64 / r.wire_max as f64;
+    let (p0, w0) = rx_at(&r, from);
+    let (p1, w1) = rx_at(&r, end);
+    let goodput = (p1 - p0) as f64 * 8.0 / span / 1e6;
+    let gpl = (p1 - p0) as f64 / (rate * f * span);
+    let idle = 1.0 - (w1 - w0) as f64 / (rate * span);
+    // per-epoch fill / f (epochs between ProbeRtt episodes; stock quinn: 10 s spans)
+    let mut fills = Vec::new();
+    for (a, b) in gp_epochs(&r, cc, end) {
+        let (pa, _) = rx_at(&r, a);
+        let (pb, _) = rx_at(&r, b);
+        fills.push((a.as_secs_f64(), b.as_secs_f64(), (pb - pa) as f64 / (rate * (b - a).as_secs_f64()) / f));
+    }
+    let minfill = fills.iter().map(|x| x.2).fold(f64::INFINITY, f64::min);
+    let nidle = fills.iter().filter(|x| x.2 < 0.95).count();
+    let reads = rf_reads(&r, cc);
+    let late: Vec<_> = reads.iter().filter(|x| x.0 >= from).collect();
+    let not_s: Vec<_> = late.iter().filter(|x| x.1 != 'S').collect();
+    let pb: Vec<_> = late.iter().filter(|x| x.1 == 'B' && x.2 > 0.0).collect();
+    // b-hat over the non-Startup reads (all late reads when the run never leaves Startup), against the WIRE rate:
+    // b-hat counts QUIC packet bytes, which is what the link serialises.
+    let bl_src: Vec<f64> = if not_s.is_empty() { late.iter().map(|x| x.2 / rate).collect() } else { not_s.iter().map(|x| x.2 / rate).collect() };
+    let (bl, bl90, blmax) = (pctl(&mut bl_src.clone(), 0.5), pctl(&mut bl_src.clone(), 0.9), pctl(&mut bl_src.clone(), 1.0));
+    let mh = pctl(&mut late.iter().map(|x| x.3 / 1e3).collect(), 0.5);
+    let mh10 = pctl(&mut late.iter().map(|x| x.3 / 1e3).collect(), 0.1);
+    let su = late.iter().filter(|x| x.1 == 'S').count() as f64 / late.len().max(1) as f64;
+    let sux = reads.iter().find(|x| x.1 == 'D' || x.1 == 'B').map_or(-1.0, |x| x.0.as_secs_f64());
+    let ash = pctl(&mut pb.iter().map(|x| x.4 / x.5).collect(), 0.5);
+    let ash95 = pctl(&mut pb.iter().map(|x| x.4 / x.5).collect(), 0.95);
+    let asw = pctl(&mut pb.iter().map(|x| x.4 / x.6).collect(), 0.5);
+    let aob = pctl(&mut pb.iter().map(|x| x.4 / x.2 * 1e3).collect(), 0.5);
+    let pbs = pb.len() as f64 / late.len().max(1) as f64;
+    let ws: Vec<f64> = r.samples.iter().filter(|s| s.t >= from).map(|s| s.w as f64).collect();
+    let w = pctl(&mut ws.clone(), 0.5);
+    let bdp = rate * 2.0 * cell.d_us as f64 * 1e-6;
+    let mut ow: Vec<f64> = r.owd.iter().filter(|x| x.0 >= from).map(|x| x.1.as_secs_f64() * 1e3).collect();
+    let (owd, owd90) = (pctl(&mut ow.clone(), 0.5), pctl(&mut ow, 0.9));
+    let nr = if cc == Cc::QuinnBbr {
+        let mut n = 0;
+        let mut prev = 'S';
+        for x in &reads {
+            if x.1 == 'R' && prev != 'R' {
+                n += 1;
+            }
+            prev = x.1;
+        }
+        n
+    } else {
+        episodes(&r).len()
+    };
+    let qal = r.samples.last().and_then(|s| s.qcc).map_or((0, 0, 0), |q| q.qal);
+    let eps: Vec<String> = fills.iter().map(|x| format!("{:.2}-{:.2}:{:.4}", x.0, x.1, x.2)).collect();
+    format!(
+        "BR cell={} arm={} seed={seed} rate={} d={} j={} loss={} tick={} supply={} f={f:.5} gp={goodput:.3} gpl={gpl:.4} idle={idle:.4} minfill={minfill:.4} nidle={nidle} bl={bl:.4} bl90={bl90:.4} blmax={blmax:.4} mh={mh:.3} mh10={mh10:.3} floor={:.1} su={su:.3} sux={sux:.3} ash={ash:.4} ash95={ash95:.4} asw={asw:.4} aob={aob:.3} pbs={pbs:.3} w={w:.0} wbdp={:.3} owd={owd:.2} owd90={owd90:.2} pr={nr} qal={}/{}/{} tail={} ge={} ep={}",
+        cell.name,
+        arm.name(),
+        cell.rate_mbit,
+        cell.d_us as f64 / 1e3,
+        cell.j_us as f64 / 1e3,
+        cell.loss as u8,
+        cell.tick_us,
+        cell.supply,
+        2.0 * (cell.d_us - cell.j_us) as f64 / 1e3,
+        w / bdp,
+        qal.0,
+        qal.1,
+        qal.2,
+        r.tail_drops,
+        r.ge_drops,
+        eps.join(",")
+    )
+}
+
+fn rf_list(key: &str) -> Option<Vec<String>> {
+    std::env::var(key).ok().map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+}
+
+#[test]
+#[ignore = "experiment: bbrrs-vs-reference arms, prints BR lines"]
+fn bbrref_arms() {
+    let t0 = Instant::now();
+    let secs = env_u64("BBRGP_DUR", 32);
+    let seed0 = env_u64("BRF_SEED0", 201);
+    let (na, nb) = (env_u64("BRF_SEEDS", 32), env_u64("BRF_SEEDS_B", 16));
+    let cells = rf_list("BRF_CELLS");
+    let arms = rf_list("BRF_ARMS");
+    let all = [RfArm::Full, RfArm::Reference, RfArm::Quinn, RfArm::Textbook, RfArm::AllRev];
+    let mut jobs = Vec::new();
+    for c in RF_CELLS {
+        if cells.as_ref().is_some_and(|v| !v.iter().any(|n| n == c.name)) {
+            continue;
+        }
+        for a in all {
+            // the wiring witness runs on C2 only, 4 seeds
+            if a == RfArm::AllRev && c.name != "C2" {
+                continue;
+            }
+            if arms.as_ref().is_some_and(|v| !v.iter().any(|n| n == a.name())) {
+                continue;
+            }
+            let n = if a == RfArm::AllRev { na.min(4) } else if c.name == "C2" || c.name == "C2L" { na } else { nb };
+            for seed in seed0..seed0 + n {
+                jobs.push((c, a, seed));
+            }
+        }
+    }
+    // the 1 ms grid and the stock-quinn rows (Debug every ms) are slower: first
+    jobs.sort_by_key(|(c, a, s)| (c.tick_us == 50 && *a != RfArm::Quinn, *s));
+    println!("BR jobs={} threads={} payload_factor={:.5}", jobs.len(), env_u64("BBRGP_THREADS", 8), co_payload_factor());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some((c, a, seed)) = jobs.get(i) else { break };
+                println!("{}", rf_run(*c, *a, *seed, secs));
+            });
+        }
+    });
+    println!("BR wall={:.0}s", t0.elapsed().as_secs_f64());
+}
