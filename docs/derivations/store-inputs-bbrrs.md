@@ -50,6 +50,11 @@ m̂    ← m̃ at ProbeRtt exit (up or down)                               :1564
 | s_k | quinn's send stamp, taken before the packet is built, so ≤ the wire send [code, quinn-rttmin.md §0] |
 | 10 s, 0.75, one round | cited BBR v1 values; `RWM_BBR_PROBERTT_ROUNDS = 1` declared (K10) |
 
+**Erratum (review, 2026-12-03, after scoring; no number changes).** In the release build m̃ takes every
+ACK event after the drain moment (`:1538–1539`); the "acks a packet sent after P_d" filter is
+`#[cfg(test)]` only (`ub_add`, `:1540–1543`). The release minimum is over a wider set, so it can only read
+lower than the formula above.
+
 - m̂ only falls between re-seeds. It can rise only at a ProbeRtt exit, to the drained round's minimum.
   So the one route to inflation is a re-seed whose round is not drained.
 - **It is meant to equal** the path's zero-queue minimum RTT (BBR's RTprop).
@@ -225,13 +230,27 @@ so off Bulk the regime the brief names is not present in stored rows.
 
 | candidate | registered verdict (c2, c8) | how far off | circularity |
 |---|---|---|---|
-| m̂ (RTprop) | **DISHONEST-HIGH** in 13 of 15 loaded c2/c8 strata (M2 fails on > 5 % of ticks in 2–11 path-rows per stratum); M1 holds on every tick of every row | above 2D + s + 1 ms by at most 2.5 ms (c2 legs) and 3.8 ms (c3 leg); median 0.95–1.00 × (2D + s); never above the zero-queue top 2(D + J) + s on any loaded row | — |
-| b̂ (rate) | **OVER-READ** in 14 of 15 loaded c2/c8 strata, Bulk included | median 1.088–1.095 × C_q on c2-type legs, 1.070–1.072 on c8's leg 1; p95 1.14–1.15 | **VACUOUS** on c2 and c8 (C1 and C2): **NEEDS-MORE-ROWS(knee)** |
+| m̂ (RTprop) | **DISHONEST-HIGH** in 13 of 14 c2/c8 strata by the registered key (13 of 15 with the source and LATE/EARLY splits); M2 fails on > 5 % of ticks in 2–11 path-rows per stratum, 109 of 174 loaded path-rows pass. M1 holds on every tick of every row. **M2 is void as a queue test** (§7.1) | above 2D + s + 1 ms by at most 2.5 ms (c2 legs) and 3.8 ms (c3 leg); median 0.95–1.00 × (2D + s) over all strata. Post hoc: never above 2(D + J) + s on any loaded row | — |
+| b̂ (rate) | **OVER-READ** in 13 of 14 c2/c8 strata by the registered key (14 of 15 split), Bulk included | median 1.088–1.095 × C_q on c2-type legs, 1.070–1.072 on c8's leg 1; p95 1.14–1.15 on c2-type legs, 1.096–1.104 on leg 1; c1s (J = 0) 1.069, p95 1.20 | **VACUOUS** on c2 and c8 (C1 and C2): **NEEDS-MORE-ROWS(knee)** |
 | rate-free (Little, R̂ = m̂) | — | runs to the floor at c2, c8 and c1s (§7.3) | — |
 
 By §5.4: **m̂ not adopted, b̂ not adopted.** E03 and E04 stay DISHONEST-INPUT; §8's fallback is the
-recommended route. The registered (unsplit) strata are in `score-pooled.out`; they read the same verdicts
-(c2 Auto DISHONEST-HIGH and OVER-READ; c2 Realtime LATE, which is 69b l alone, HONEST and UNDER-READ).
+recommended route.
+
+**Deviations from the registration, labelled (review 2026-12-03):**
+- **`score.py` was not in the registration commit.** It was written after `eca7372f`; its constants (q(δ),
+  T0, M2, C_q, the 0.95 / 0.90 / 10-tick / 4-row thresholds) were checked against §3–§5's text.
+- **Strata.** The registered key is cell × leg × hint × gate × pool (§4). `score.py` also splits by the
+  source rate (`src=`, below) and by LATE/EARLY. `score-registered.out` (`--registered`) is the
+  registered key: 13 of 14 c2/c8 strata fail for each input. `score.out` (both splits) gives 13 of 15 and
+  14 of 15; `score-pooled.out` drops only the source split. Both counts are reported.
+- **DEGENERATE-HELD path-rows give no e_b reading (§5.2).** The first scoring (`cab7f9fc`) counted them;
+  the outputs now exclude them. c2 Realtime with the 0.14 Mbit/s source has no e_b verdict (6 of 6 held),
+  and c2 Auto with the 70 Mbit/s source is OVER-READ on 4 rows (2 held).
+- **The registered qrn finding** (§5.1, a path-row with no ProbeRtt entry over ≥ 20 s of scored ticks):
+  0 of 210 eligible path-rows (236 scored).
+- **The Q-tick re-score** (m̂ on ticks where Copa's rtp is above M2) is printed per path-row (`M2q=`) but
+  carries no stratum verdict; §6.2 reads it only descriptively.
 
 ### 6.1 Rows (`inventory.out`, `score.out`)
 
@@ -288,8 +307,8 @@ Per stratum (`score.out` "strata"; e_m = m̂/T0 − 1; m̂ medians per seed in m
   41.5–45.3 ms on the c3 leg. They are re-seeds: at ProbeRtt exits m̂ moves by ×0.65–1.70 (p05–p95) on
   c2/c8 leg 0, and 0–24 % of loaded re-seeds per stratum land above M2 (`score.out`, re-seeds). Between re-seeds m̂
   only falls.
-- **The standing-queue regime the brief names** is the hoff = 0 rows: Copa's min_rtt reads 7.3–18.8 ×
-  (2D + s) on leg 0 and ~3 × on leg 1 there, on the same ticks where m̂ reads 0.97–0.99 ×. The witness Q
+- **The standing-queue regime the brief names** (descriptive; the Q re-score has no stratum verdict) is the hoff = 0 rows: Copa's min_rtt reads 7.3–18.8 ×
+  (2D + s) on leg 0 and ~3 × on leg 1 there, on the same ticks where m̂ reads 0.975–0.989 × on leg 0. The witness Q
   (Copa above M2) fires on 0.92–1.00 of LATE ticks there (row medians). **m̂ does not see the sender's
   store dwell** [rows], as §2.1 says it cannot [code].
 - **M3 (precision, reported):** e_m 1.26–1.45 on c2-type legs, 0.26–0.31 on the c3 leg: m̂ reads the
@@ -302,9 +321,9 @@ Per stratum (`score.out` "strata"; e_m = m̂/T0 − 1; m̂ medians per seed in m
 |---|---|---|---|---|
 | c2 Bulk (0 / 1) | 18 / 18 | OVER-READ (18 / 18) | 1.056 / 1.089 / 1.143 | 1.054 |
 | c2 Auto (1) | 6 | OVER-READ (6) | 1.055 / 1.090 / 1.143 | 1.056 |
-| c2 Auto (1), source 70 Mbit/s | 6 | OVER-READ (6); 2 DEGENERATE-HELD | 1.041 / 1.121 / 1.176 | 1.067 |
+| c2 Auto (1), source 70 Mbit/s | 6 | OVER-READ (4 of the 4 not held); 2 DEGENERATE-HELD | 1.028 / 1.101 / 1.168 (not-held rows) | 1.067 |
 | c2 Realtime (1), EARLY | 12 | OVER-READ (12) | 1.051 / 1.082 / 1.124 | 1.046 |
-| c2 Realtime (1), source 0.14 Mbit/s | 6 | UNDER-READ (6); **6 DEGENERATE-HELD** | 0.013 / 0.016 / 0.022 | 0.014 |
+| c2 Realtime (1), source 0.14 Mbit/s | 6 | no e_b verdict: **6 DEGENERATE-HELD** (held at 0.013–0.022 × C_q, the source's rate) | — | 0.014 |
 | c8 leg 0 Bulk (0: 1024 / 1536 / 2048; 1: 2048) | 6 / 6 / 24 / 18 | OVER-READ (every row) | 1.054–1.058 / 1.088–1.094 / 1.139–1.149 | 1.053–1.060 |
 | c8 leg 0 Auto (1) | 6 | OVER-READ (6) | 1.057 / 1.091 / 1.142 | 1.057 |
 | c8 leg 1 Bulk (0: 1024 / 1536 / 2048; 1: 2048) | 6 / 6 / 24 / 18 | HONEST / OVER-READ (2) / (6) / (3) | 1.048–1.050 / 1.070–1.072 / 1.096–1.104 | 1.035–1.037 |
@@ -312,9 +331,10 @@ Per stratum (`score.out` "strata"; e_m = m̂/T0 − 1; m̂ medians per seed in m
 | c1s Bulk (0) | 12 | OVER-READ (12) | 1.011 / 1.069 / 1.200 | 1.036 |
 | c1d legs Bulk (0 / 1) | 12–16 per leg | OVER-READ + UNDER-READ | 0.67–0.81 / 0.99–1.03 / 1.06–1.13 | 0.96–0.99 |
 
-- **The over-read grows with J/D, as predicted:** +9 % at J/D = 0.6 (c2-type legs), +7 % at 0.25
-  (c3 leg). At c1 (J = 0) it is +1 % on c1d and +7 % on c1s. c1d is receiver-bound (delivered 0.41 ×
-  C_q), so its wire truth is not the netem rate [rows].
+- **The over-read is larger at J/D = 0.6 than at 0.25** (+9 % on c2-type legs, +7 % on the c3 leg), but
+  **J/D does not explain it alone:** c1s at J = 0 reads 1.069 × C_q, p95 1.20, OVER-READ on 12 of 12
+  path-rows (raw 1.036). c1d is receiver-bound (delivered 0.41 × C_q), so its wire truth is not the
+  netem rate [rows].
 - **No clamp binds.** The sampler's interval floor max(m̂, 1 ms) is set by m̂ on every tick (m̂ ≥ 2.1 ms
   everywhere), so the 1 ms floor binds on 0 ticks.
 - **Held (rule 18).** On saturated rows b̂ is fresh: HELD 0.03–0.19 of ticks on c2-type legs, 0.63–0.68
@@ -323,12 +343,13 @@ Per stratum (`score.out` "strata"; e_m = m̂/T0 − 1; m̂ medians per seed in m
   - 69b l (0.14 Mbit/s source): b̂ = 0.013–0.022 × C_q, HELD on 0.99–1.00 of ticks, AL 1.00. A sender
     that never filled the link holds the peak of its own app-limited samples: **b̂ reads the source, not the
     link.** It is the circular mechanism, with the source as the throttle.
-  - 69b p (70 Mbit/s source, d = 0.91 × C_q; `alcheck.out`): app-limited samples are rejected at
-    8 000–8 700 per s on every row, yet on 4 of 6 rows b̂ still falls on 46–60 of ~190 LATE ticks and reads
-    1.10 × C_q, the saturated over-read. Those rows keep a fresh link reading at d = 0.91 (mild
-    non-circular evidence, at a throttle of only 9 %). On the other 2 rows b̂ falls on 3 ticks and is held
-    at 1.17 × C_q.
-- **The registered AL flag does not measure app-limitation.** It fires when any send in the tick was
+  - Post hoc (`alcheck.out`, `rv_peek.out`): 69b p (70 Mbit/s source, d = 0.91 × C_q). App-limited
+    samples are rejected at 8 000–8 700 per s on every row. On 4 of 6 rows b̂ still falls on 46–60 of
+    ~190 LATE ticks and reads 1.10 × C_q (mild non-circular evidence at a 9 % throttle). On the other 2
+    it falls on 3 ticks and **ratchets**: samples are admitted while app-limited only when they raise b̂
+    (`on_ack`, `:406–411`), so on s42 r1 b̂ climbs 1.05 → 1.22 × C_q over 13 s (10.5–23.6 s) between
+    ProbeRtt resets. The app-limited rows over-read more (1.17–1.22) than the saturated ones (1.09).
+- **Post hoc: the registered AL flag does not measure app-limitation.** It fires when any send in the tick was
   stamped app-limited, and reads 1.00 at c1s, where b̂ moves every tick (`alcheck.out`: falls on ~75 of
   ~155 LATE ticks, with ~40 000 rejected samples per s). The rejected-sample rate and the count of b̂ falls
   are the better per-tick witnesses; §9 uses them.
@@ -336,11 +357,11 @@ Per stratum (`score.out` "strata"; e_m = m̂/T0 − 1; m̂ medians per seed in m
 ### 6.4 Circularity
 
 - **C1:** VACUOUS in every c2 and c8 stratum (0–1 live path-rows). On the loaded rows the store never
-  holds the delivered rate below the link: d = 1.000–1.002 × C_q and AL ≤ 0.16 (stratum medians). At c1s it is live (11 path-rows;
-  the store at its cap on 0.24 of ticks, AL 1.00, d = 0.88 × C_q, stratum medians) and reads **NON-CIRCULAR (pinned
-  regime)**: b̂ = 1.074 × C_q on the throttled ticks. That cap is 2 048, above c1s's knee band. Qualified
-  by the AL flag's limit (§6.3): b̂ is fresh there (it falls on about half the ticks), so the reading is
-  that non-app-limited samples still reach the link at d = 0.88, not that a held value survived.
+  holds the delivered rate below the link: d = 1.000–1.002 × C_q and AL ≤ 0.16 (stratum medians). At c1s the rule
+  prints NON-CIRCULAR (11 live path-rows, b̂ = 1.074 × C_q on "throttled" ticks), but **it is not a
+  throttle test and is relabelled NOT-A-THROTTLE-TEST:** the AL flag reads 1.00 on every c1s row (§6.3),
+  d is 0.88 × C_q at and off the cap alike, and c1s is host-bound. No circularity reading is drawn from
+  it.
 - **C2 (70a):** VACUOUS on both legs. The pools move d/C_q by 0.000, so they never throttle a leg's
   delivered rate (b̂ spans 0.005 and 0.003).
 - **Registered consequence: NEEDS-MORE-ROWS(knee).** The stored rows do not contain the regime in which
@@ -351,12 +372,12 @@ Per stratum (`score.out` "strata"; e_m = m̂/T0 − 1; m̂ medians per seed in m
 
 | prediction (§5.5) | outcome |
 |---|---|
-| m̂ HONEST at c2 and c8, every hint | **MISSED**: DISHONEST-HIGH in 13 of 15 loaded strata, by ≤ 2.5–3.8 ms |
+| m̂ HONEST at c2 and c8, every hint | **MISSED**: DISHONEST-HIGH in 13 of 14 registered strata, by ≤ 2.5–3.8 ms (M2 void as a queue test, §7.1) |
 | re-seeds lift m̂ above M2 on some c8 leg-0 ticks | MET, and at c2 and on c8's slow leg too |
 | M3: e_m > q at c2 and c8, ≤ q at c1 | MET at c2, c8 and c1d; MISSED at c1s (0.12 > 0.10) |
 | Copa's rtp fails M2 on most LATE ticks | MET on hoff = 0 rows (Q 0.92–1.00); on hoff = 1 rows Copa reads 1.5–1.8 × |
-| b̂ over-read grows with J/D | MET (+9 % at 0.6, +7 % at 0.25) |
-| after the conversion honest reads ≈ 1.00; HONEST at Bulk on c8 leg 1 | MET on one of the four leg-1 Bulk strata |
+| b̂ over-read grows with J/D | MET on two points (+9 % at 0.6, +7 % at 0.25), but c1s at J = 0 reads +7 %: the J/D story does not hold alone |
+| after the conversion honest reads ≈ 1.00; HONEST at Bulk on c8 leg 1 | **MISSED** on three of the four leg-1 Bulk strata (met on pool 1024) |
 | marginal at Bulk on c2 and c8 leg 0 | **MISSED**: OVER-READ on every row (p95 1.14 against 1.10) |
 | OVER-READ at Auto and Realtime on c2 and c8 leg 0 | MET |
 | few DEGENERATE-HELD path-rows | MET for unlimited sources; the source-limited rows were not foreseen (§6.3) |
@@ -365,6 +386,30 @@ Per stratum (`score.out` "strata"; e_m = m̂/T0 − 1; m̂ medians per seed in m
 
 ### 7.1 m̂ is a wire minimum that rises with load inside netem's jitter range
 
+**M2 is void as a queue test. This is a registration error, not a discovery:** the registration itself
+cites netem's FIFO under `rate` (§3) and F01's note that the loop at load sits at the top of the
+zero-load range (§1), and M2 still assumed independent draws. The registered verdict stands as
+registered; it does not show queue:
+- the 0.14 Mbit/s rows (store cap 10, no queue) re-seed ×1.27 / 1.65 / 2.34 (p05/p50/p95) and fail M2 on
+  2 of 16 re-seeds;
+- the failures do not track the store: c2 Bulk at cap on 0.73 of ticks (hoff = 0) fails 4 of 18 rows, at
+  cap on 0.00 (hoff = 1) 7 of 18;
+- 109 of 174 loaded path-rows pass.
+
+**"Not adopted" rests instead on two grounds:**
+- **(a) Precision** (`rv_prec.out`, the reviewer's script). On c2-type legs a row's p05–p95 runs from
+  0.76–0.84 to 1.10 × its own median, 38–48 % of LATE ticks are more than 10 % from it, and row medians
+  span 7.1–11.6 ms. The c3 leg is tighter (0.94–1.05). Against q(δ) = 0.05–0.10, m̂ is not a stable input
+  on the c2-type legs.
+- **(b) What the law needs.** The paper's RTprop is the 10 s windowed minimum (`docs/fec-arq-model.md`
+  :211, :2620), and F01's note puts ask/knee at 0.62 on 2D and 1.00 on 2(D + J). So for the law m̂ is
+  low, not high.
+
+**A low-rate excursion** (`rv_peek.out`). On 69b l s7 r1 at t = 32.1 s a re-seed sets m̂ 4.63 → 37.61 ms
+and it returns within 0.5 s. r_e subtracts no ack delay (`:1809`), so a delayed peer ACK on a sparse
+flow is the likely cause [inferred].
+
+**Post hoc readings:**
 - **Every loaded path-row stays within netem's zero-queue range** [rows]: all ticks lie in
   [2(D − J) + s, 2(D + J) + s] on 185 of 186 path-rows at c2 and c8; the 186th, a source-limited
   row, has one tick at 37.6 ms.
@@ -372,21 +417,42 @@ Per stratum (`score.out` "strata"; e_m = m̂/T0 − 1; m̂ medians per seed in m
   one. The same path, the same estimator.
   - With `rate`, netem is FIFO: a packet with a short draw cannot leave before the one ahead of it.
   - So at load, even a drained round's samples carry the larger draws of earlier packets [inferred].
-  - **M2's premise was wrong for these cells:** it assumed independent draws, so that a minimum reads
-    below 2D. At load, the zero-queue median 2D is what a minimum reaches.
-- **So m̂ is honest about the wire and blind to the sender's store.** Where Copa's min_rtt reads 7–19 ×
+  - So at load the zero-queue median 2D is what a minimum reaches; M2 was set at that median.
+- **So m̂ reads the wire and is blind to the sender's store at Bulk.** Where Copa's min_rtt reads 7–19 ×
   2D, m̂ reads 0.95–1.00 ×.
 - **But it is not a load-free RTprop.** A store law that reads it closes a loop: more load raises m̂,
   which raises the cap. The loop is bounded by 2(D + J) + s; nothing here measures whether it is stable.
+- **Re-registration** only if a time-form law wants m̂, on unseen rows, with three bounds:
+  T0 ≤ m̂ ≤ 2(D + J) + s on every tick; store-blindness (m̂ against the store's occupancy); within-row
+  spread ≤ q(δ).
 
 ### 7.2 b̂ over-reads by jitter, and under a hard app-limit it is not a rate estimate
 
-- **Saturated, b̂ is a rate:** fresh on most ticks, 1.07–1.09 × C_q in median, rising with J/D. That is
-  cc-defect-bbrrs-bhat-overread's +2–12 %, now measured against the delivered wire rate.
+- **Saturated, b̂ is a rate:** fresh on most ticks, 1.07–1.09 × C_q in median, larger at J/D = 0.6
+  than at 0.25, and +7 % at c1s with J = 0.
+- **The sim baseline needs a unit settled before sim and VM are equated.** The round-4 registration's
+  honest reading 1.0235 is b̂ (wire bytes) over the payload rate (f = 0.977), and on its j = 0 rows
+  b̂/L_wire reads 0.998–1.003 (ub_rep, ub_mirror; `bbrrs-upper-loop-r4-registration.md` item 4). So the
+  sim's 1.024 is a unit factor if cc_sim's wire bytes are quinn's packet bytes (C_q's unit); that is not
+  checked here, and until it is, sim and VM over-reads are not compared.
+- **Mechanism (reviewer-derived, not checked here):**
+
+  ```text
+  ρ = B / max(send span, ack span) ,   ack span = receiver span + Δ(return delay)
+  ρ / C ≤ T / (T − Δ)        (T = the true span, Δ = the fall in return delay across it)
+  ```
+
+  An over-read needs the sender above C for at least m̂ and a falling return delay. Forward jitter does not
+  enter. Host noise in ACK timing gives the same term, which would explain c1s at J = 0.
+- **Correcting it is not cheap:**
+  - an exact fix needs a receiver clock;
+  - a longer time base is the delivered rate, circular under a throttle, and averages away the probe;
+  - a lower-bound base under-reads (the round-4 `ub_noa` precedent).
 - **App-limited, it depends on whether any non-app-limited sample still arrives:**
   - with none (69b l, 0.14 Mbit/s), it is the held maximum of what the sender delivered: the source's
     rate, since the link was never filled;
-  - with some (69b p, d = 0.91), it stays a link reading on 4 of 6 rows and is held at 1.17 on 2.
+  - with some (69b p, d = 0.91), it stays a link reading on 4 of 6 rows and ratchets up to 1.17–1.22 on
+    2 (admitted only when raising).
 - **The store law would make the sender app-limited exactly where it binds.** So the regime the law needs
   is the one in which b̂ may stop measuring the link. This is §27's finding through a different gate, and the
   stored rows cannot show which branch of §5.5 the store takes.
@@ -427,16 +493,22 @@ map exists.
 >   - b̂ over-reads the delivered wire rate by 7–9 % under jitter, more than q(δ) off Bulk. Where the
 >     sender is app-limited, b̂ holds the maximum of what it delivered, which is the source's rate when the
 >     link was never filled.
-> - Neither is a store input: m̂ fails the no-queue bound and moves with load, and b̂ over-reads by more
->   than q(δ). b̂'s circularity at the knee is also untested.
+> - Neither is a store input. m̂ is not stable enough: within a row it spreads by more than q(δ) on the
+>   c2-type legs, and it moves with load. It also reads below what the law needs, at the middle of the jitter
+>   range. b̂ over-reads by more than q(δ) and ratchets while app-limited. Its circularity at the knee is
+>   untested.
 >
 > **The ceiling is a declared resource bound, outside the law:**
 >
 > ```text
->   cap = min( ask , N · pool ) ,   pool = 2 048 source seqs per path
+>   cap = clamp( ⌈ask⌉ , 10 , N · pool ) ,   ask = (1 + q(δ))·Σᵢ bᵢ·Tᵢ ,   pool = 2 048 source seqs per path
+>   cap = 128 (boot) before any anchor exists
 > ```
 >
-> - Its provenance class is "resource bound stated outside the law" (FORMULA-FIRST). **Its value has no
+> - The floor 10 is a derived resource bound, max(ANCHOR_MIN_SAMPLES·cadence, RFC 6928 IW), gauged by
+>   `[SUMCAP] floor=` (paper, store-law symbol table). The boot 128 is "a fit to one cell's link budget,
+>   never swept" (paper, debt table; `RWM_STORE_BOOT`), reached only at cold start.
+> - The ceiling's provenance class is "resource bound stated outside the law" (FORMULA-FIRST). **Its value has no
 >   current provenance:** 2 048 is the knee of a stale sweep (F01: "a resource bound with a stale measured
 >   value"; store-holding-time.md §2). The value is the owner's to declare, with that sweep cited.
 > - Its bind fraction, the share of LATE ticks with cap = N·pool (`[SUMCAP] pin=`), is reported on every
@@ -470,7 +542,8 @@ whatever the knee does. b̂ can come back only in this order:
 - **Reads per tick:** b̂, the delivered rate d, the rejected-sample count and the count of b̂ falls.
 - **Bands, from the admit rule:**
   - start (a): b̂ ∈ [d, 1.15·d] (circular);
-  - start (b): b̂ ≥ 0.95·C_q and held, i.e. no fall over the bound phase (honest but stale);
+  - start (b): b̂ ≥ 0.95·C_q and drifting up over the bound phase, not held: app-limited samples are
+    admitted only when they raise b̂, so it ratchets as on 69b p (1.05 → 1.22 × C_q in 13 s);
   - a fresh link reading under the cap, as on 69b p, is a third outcome and reads NON-CIRCULAR.
 
 **VM set** (one session, batched; `RWM_QUIC_CC=bbr_rs RWM_STORE=<n>`, a static store that binds from the
@@ -510,10 +583,22 @@ first packet, so start (a)). n is chosen from store-holding-time's map (`holdtim
 - **Start (b) has no VM arm.** No env clamps the store after start-up; it is decided on the bench, or by a
   test-seam env, which would be an engine change.
 
+## 9a. Next steps
+
+- **The node stays open** until the owner declares the pool value and §8's text lands in paper §6.1
+  (and F01's clamp line).
+- **b̂ for the store:** the host bench of §9 first, predicted CIRCULAR from a throttled start. The 60-row
+  VM set runs only if the bench disagrees, batched with other VM work.
+- **The BBR over-read** (cc-defect-bbrrs-bhat-overread):
+  - a ledger verdict on K10;
+  - settle the sim unit (§7.2);
+  - one cc_sim control with return-path jitter off and forward jitter on. The algebra predicts 1.000.
+
 ## 10. Ledger (this change)
 
 E03 and E04 carry a dated 2026-12-03 reading of §6 in `evidence` and `fix_class`. Their verdicts are
-unchanged (DISHONEST-INPUT). Checks: `render.py --check`, `tools/ci/ledger_check.py` and
+unchanged (DISHONEST-INPUT). K10 carries a dated reading too (rule-18 held rows, c1s over-read, the
+ratchet), and its "honest by construction" is qualified. Checks: `render.py --check`, `tools/ci/ledger_check.py` and
 `tools/l1/test_pinned_law_check.py` pass.
 
 ## 11. Files and reproduction
@@ -523,4 +608,5 @@ unchanged (DISHONEST-INPUT). Checks: `render.py --check`, `tools/ci/ledger_check
 | `rows.py` | reads every `[QCC]` row in memory from the stored tarballs (no extraction); `python -I -X utf8 rows.py docs/l1-raw` prints `inventory.out` |
 | `score.py` | the registered statistics per path-row and stratum, C2, re-seeds, m̂ against `rtt.min()`, the product, and the post-hoc block; `python -I -X utf8 score.py docs/l1-raw > score.out` |
 | `alcheck.py` | post hoc: b̂ falls and rejected app-limited samples per tick on 69b k/l/p c2 and 69c2 c1s rows; `python -I -X utf8 alcheck.py docs/l1-raw > alcheck.out` |
-| `inventory.out`, `score.out`, `score-pooled.out` (`--pooled`: the registered strata, no source split), `alcheck.out` | outputs at this commit |
+| `rv_prec.py`, `rv_peek.py` | the reviewer's scratch scripts (header line added): m̂ precision per row; the 69b l re-seeds and the 69b p b̂ trace; `python -I -X utf8 rv_prec.py <this folder> docs/l1-raw` |
+| `inventory.out`, `score.out` (source and LATE/EARLY splits), `score-pooled.out` (`--pooled`: no source split), `score-registered.out` (`--registered`: the registered key), `alcheck.out`, `rv_prec.out`, `rv_peek.out` | outputs at this commit |

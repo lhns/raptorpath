@@ -12,6 +12,8 @@ from rows import NETEM, ANSI, legs_of, load_rows, _members, SESSIONS  # noqa: F4
 
 # --pooled: the registered strata (no split by the source rate; store-inputs-bbrrs.md §6.1 deviation)
 POOLED = "--pooled" in sys.argv
+# --registered: the key exactly as registered (§4: cell x leg x hint x gate x pool; no source, no LATE/EARLY split)
+REGISTERED = "--registered" in sys.argv
 Q = {"bulk": 0.100, "auto": 0.0667, "realtime": 0.050}
 DIAG_T = re.compile(r"\[DIAG\] t=([\d.]+)s win=(\d+)/(\d+)")
 DIAG_P = re.compile(r"p(\d+):infl=.*? btlbw=(\d+) .*?rtp_us=(\d+)")
@@ -191,6 +193,8 @@ def main(root):
             hg = row["gates"].get("RWM_HOFF_GATE", "?")
             pool = row["gates"].get("RWM_STORE_PATH_POOL", "?")
             sk = (row["cell"], k, r["tr"]["leg"], row["hint"], f"hoff={hg}", f"pool={pool}", ("src=*" if POOLED else f"src={row['drv']['offered']}"), r["regime"])
+            if REGISTERED:
+                sk = sk[:6]
             strata.setdefault(sk, []).append((row, r))
             if r["unscoreable"]:
                 print(f"  {sk} {row['session']} {name} p{k} {r['regime']} n={r['n']} UNSCOREABLE-PATHROW")
@@ -215,16 +219,18 @@ def main(root):
         m1 = sum(1 for _, r in sc if r["m1_viol"] > 0)
         m2 = sum(1 for _, r in sc if r["m2_share"] < 0.95)
         mv = "DISHONEST-LOW" if m1 else ("DISHONEST-HIGH" if m2 else "HONEST")
-        ov = sum(1 for _, r in sc if r["b_over"] > 0.10)
-        un = sum(1 for _, r in sc if r["b_under"] > 0.10)
-        hold = sum(1 for _, r in sc if r["b_held"] >= 0.90)
+        # §5.2: a DEGENERATE-HELD path-row (HELD >= 0.90) gives no e_b reading
+        sb = [(row, r) for row, r in sc if r["b_held"] < 0.90]
+        ov = sum(1 for _, r in sb if r["b_over"] > 0.10)
+        un = sum(1 for _, r in sb if r["b_under"] > 0.10)
+        hold = len(sc) - len(sb)
         bv = []
         if ov:
             bv.append("OVER-READ")
         if un:
             bv.append("UNDER-READ")
         if not bv:
-            bv = ["HONEST"] if all(r["b_in"] >= 0.90 for _, r in sc) else ["NEITHER"]
+            bv = (["HONEST"] if all(r["b_in"] >= 0.90 for _, r in sb) else ["NEITHER"]) if sb else ["NO-E_B-VERDICT(all held)"]
         live = [r for _, r in sc if r["thr_n"] >= 10]
         if len(live) < 4:
             c1 = f"VACUOUS({len(live)} live)"
@@ -234,11 +240,16 @@ def main(root):
         seeds = {}
         for row, r in sc:
             seeds.setdefault(row["seed"], []).append(r["m_med"])
-        allb = [e + 1 for _, r in sc for e in r["eb"]]
+        allb = [e + 1 for _, r in sb for e in r["eb"]]
         print(f"  {'/'.join(map(str, sk))} | {len(sc)} | {mv} ({m1}, {m2}) e_m {med([r['e_m'] for _, r in sc]):.3f} "
               f"[{' '.join(f's{s}={med(v):.2f}' for s, v in sorted(seeds.items()))}] | {'+'.join(bv)} ({ov}, {un}) "
               f"{med([r['b_med'] for _, r in sc]):.3f} [{q3(allb)}] raw {med([r['b_raw_med'] for _, r in sc]):.3f} | {hold} | {c1}")
         summary.append((sk, mv, bv, c1, sc))
+    # §5.1 registered qrn finding: a path-row whose qrn never increments over >= 20 s of LATE ticks
+    allr = [r for lst in strata.values() for _, r in lst if not r["unscoreable"]]
+    long_ = [r for r in allr if r["late_span"] >= 20.0]
+    print(f"\n# qrn finding (§5.1): path-rows with >= 20 s of scored ticks and no ProbeRtt entry in them: "
+          f"{sum(1 for r in long_ if r['qrn_late'] == 0)} of {len(long_)} ({len(allr)} scored path-rows)")
     # C2 on 70a
     print("\n# C2 (70a, c8, pool varied): per leg, arm medians of path-row median d/Cq and b/Cq")
     for k in (0, 1):

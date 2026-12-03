@@ -305,11 +305,11 @@ stratum | path-rows | m-hat verdict (M1 viol rows, M2<0.95 rows) med e_m [per-se
   c1s/0/c1/bulk/hoff=0/pool=2048/src=*/EARLY | 0 | UNSCOREABLE
   c1s/0/c1/bulk/hoff=0/pool=2048/src=*/LATE | 12 | HONEST (0, 0) e_m 0.120 [s42=2.25 s7=2.24] | OVER-READ (12, 0) 1.071 [1.011/1.069/1.200] raw 1.036 | 0 | NON-CIRCULAR(11 live, med 1.074)
   c1s/0/c1/bulk/hoff=1/pool=2048/src=*/EARLY | 0 | UNSCOREABLE
-  c2/0/c2/auto/hoff=1/pool=2048/src=*/LATE | 12 | DISHONEST-HIGH (0, 3) e_m 1.297 [s42=9.14 s7=9.53] | OVER-READ (12, 0) 1.095 [1.050/1.103/1.175] raw 1.059 | 2 | VACUOUS(0 live)
+  c2/0/c2/auto/hoff=1/pool=2048/src=*/LATE | 12 | DISHONEST-HIGH (0, 3) e_m 1.297 [s42=9.14 s7=9.53] | OVER-READ (10, 0) 1.095 [1.047/1.095/1.158] raw 1.059 | 2 | VACUOUS(0 live)
   c2/0/c2/bulk/hoff=0/pool=2048/src=*/LATE | 18 | DISHONEST-HIGH (0, 4) e_m 1.412 [s42=9.89 s7=9.90] | OVER-READ (18, 0) 1.089 [1.056/1.089/1.143] raw 1.054 | 0 | VACUOUS(0 live)
   c2/0/c2/bulk/hoff=1/pool=2048/src=*/LATE | 18 | DISHONEST-HIGH (0, 7) e_m 1.348 [s42=9.70 s7=9.57] | OVER-READ (18, 0) 1.089 [1.056/1.090/1.140] raw 1.054 | 0 | VACUOUS(0 live)
   c2/0/c2/realtime/hoff=1/pool=2048/src=*/EARLY | 12 | DISHONEST-HIGH (0, 5) e_m 0.883 [s42=7.31 s7=8.59] | OVER-READ (12, 0) 1.087 [1.051/1.082/1.124] raw 1.046 | 0 | VACUOUS(0 live)
-  c2/0/c2/realtime/hoff=1/pool=2048/src=*/LATE | 6 | HONEST (0, 0) e_m 0.212 [s42=4.89 s7=4.87] | UNDER-READ (0, 6) 0.016 [0.013/0.016/0.022] raw 0.014 | 6 | VACUOUS(0 live)
+  c2/0/c2/realtime/hoff=1/pool=2048/src=*/LATE | 6 | HONEST (0, 0) e_m 0.212 [s42=4.89 s7=4.87] | NO-E_B-VERDICT(all held) (0, 0) 0.016 [-] raw 0.014 | 6 | VACUOUS(0 live)
   c8/0/c2/auto/hoff=1/pool=2048/src=*/LATE | 6 | DISHONEST-HIGH (0, 4) e_m 1.451 [s42=10.79 s7=9.01] | OVER-READ (6, 0) 1.092 [1.057/1.091/1.142] raw 1.057 | 0 | VACUOUS(0 live)
   c8/0/c2/bulk/hoff=0/pool=1024/src=*/LATE | 6 | DISHONEST-HIGH (0, 2) e_m 1.434 [s42=10.02 s7=9.96] | OVER-READ (6, 0) 1.091 [1.058/1.092/1.149] raw 1.056 | 0 | VACUOUS(0 live)
   c8/0/c2/bulk/hoff=0/pool=1536/src=*/LATE | 6 | DISHONEST-HIGH (0, 3) e_m 1.431 [s42=10.92 s7=9.19] | OVER-READ (6, 0) 1.095 [1.057/1.094/1.148] raw 1.060 | 0 | VACUOUS(0 live)
@@ -320,6 +320,8 @@ stratum | path-rows | m-hat verdict (M1 viol rows, M2<0.95 rows) med e_m [per-se
   c8/1/c3/bulk/hoff=0/pool=1536/src=*/LATE | 6 | HONEST (0, 0) e_m 0.276 [s42=38.88 s7=39.01] | OVER-READ (2, 0) 1.072 [1.049/1.072/1.103] raw 1.037 | 0 | VACUOUS(0 live)
   c8/1/c3/bulk/hoff=0/pool=2048/src=*/LATE | 24 | DISHONEST-HIGH (0, 11) e_m 0.285 [s42=38.81 s7=39.47] | OVER-READ (6, 0) 1.072 [1.050/1.072/1.104] raw 1.037 | 0 | VACUOUS(0 live)
   c8/1/c3/bulk/hoff=1/pool=2048/src=*/LATE | 18 | DISHONEST-HIGH (0, 5) e_m 0.307 [s42=39.28 s7=40.07] | OVER-READ (3, 0) 1.070 [1.048/1.070/1.097] raw 1.035 | 0 | VACUOUS(0 live)
+
+# qrn finding (§5.1): path-rows with >= 20 s of scored ticks and no ProbeRtt entry in them: 0 of 210 (236 scored path-rows)
 
 # C2 (70a, c8, pool varied): per leg, arm medians of path-row median d/Cq and b/Cq
   leg 0: pool=1024 n=6 d=1.001 b=1.091  pool=1536 n=6 d=1.001 b=1.095  pool=2048 n=6 d=1.001 b=1.090 | d span 0.000, b span 0.005 -> VACUOUS -> NEEDS-MORE-ROWS(knee)
