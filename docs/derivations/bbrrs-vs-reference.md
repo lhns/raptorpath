@@ -107,3 +107,158 @@ in the code or docs, or says "none found".
   R1/R3/R4, P1/P3, St1, Dr1, Rc2, V4's stamp and A2 to quinn's forms and keeps V1–V3, P2, A1, St2, Rc1. The
   **textbook** arm (`Rev::only("textbook")`, `bbrrs-c2-goodput.md` §14) moves R2–R4, P2–P4 and A1 to Linux's forms
   and keeps V1–V3, St1, Dr1, Rc1/Rc2.
+
+## 2. Registration (committed before any scored row is run)
+
+### 2.1 Instrument
+
+`cc_sim` (`raptorpath/src/transport/cc_sim.rs`): a real quinn-proto client/server pair over a netem-rule link on a
+synthetic clock; single path, no engine, no store. New test `bbrref_arms` (`#[ignore]`, `cfg(test)` like the whole
+module; `transport/mod.rs:11–12`), one `BR` line per run. It uses only switches that already exist in `bbr_rs.rs`;
+no line of `bbr_rs.rs` changes, so the release binary is unchanged by construction.
+
+Every run: 32 s; readouts over [2 s, 32 s]; client→server link only carries data; GE loss (p 1.3 %, r 50 %) on the
+client→server link where a cell says so. Seeds 201–232 (C2, C2L) and 201–216 (other cells): fresh, never used by an
+earlier `cc_sim` round (those used 1–64). Smoke: seed 999 only, reading witnesses only, before the grid.
+**Reproducibility caveat:** the gain-cycle RNG is OS-seeded (B:845–846), so a seed does not pin a `bbr_rs` run. The
+gain cycle is inert here (B2), and four earlier runs read identical numbers (`quinn-bhat.md` §3.3); not guaranteed.
+
+### 2.2 Arms
+
+| arm | build | what it is |
+|---|---|---|
+| **full** | `Cc::BbrRs`, `Rev::default()` | `bbr_rs` as shipped |
+| **ref** | `Cc::BbrRs`, `Rev { minrtt, probertt, startup, drain, recfloor, al, aclock }` | quinn's stock BBR with **only** the per-flight sampler swapped in: the arm of `quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid`. Its rows per §1.8 |
+| **quinn** | `Cc::QuinnBbr` | stock quinn-proto 0.11.14 BBR |
+| textbook (reported, not in the rule) | `Cc::BbrRs`, `Rev::only("textbook")` | the closest-to-Linux-v1 arm available (§1.8); `bbrrs-c2-goodput.md` §14 |
+| allrev (wiring witness) | `Rev { sampler, + ref's switches }` | every switch reverted: should behave as **quinn** |
+
+The **ref** arm is not Linux v1: it carries quinn's own departures (lifetime min RTT, a Start-up that never stops
+growing, Drain at T(2.885) that a backlog cannot leave, 0.75·BDP ProbeRtt, unclamped A). The textbook arm is the
+v1 check beside it.
+
+### 2.3 Cells (one path each; c8 is run leg by leg)
+
+| cell | link | jitter j (± per direction) | loss | poll grid | source | n | role |
+|---|---|---|---|---|---|---|---|
+| C2 | 100 Mbit/s, d 5 ms | 3 ms | off | 50 µs | bulk | 32 | c2, and c8's leg 0 |
+| C2L | same | 3 ms | GE on | 50 µs | bulk | 32 | c2 with loss |
+| C2W | same | 4 ms | off | 50 µs | bulk | 16 | mechanism witness: `bbr_rs` idles here on most seeds (jitter sweep, §13 of `bbrrs-c2-goodput.md`) |
+| C2J0 | same | 0 | off | 50 µs | bulk | 16 | control: no jitter, so no over-read expected |
+| C2G1 | same | 3 ms | off | **1 ms** | bulk | 16 | the c8 simulator's grid (b̂ over-read +23–29 % there) |
+| L1 | 20 Mbit/s, d 20 ms | 5 ms | off | 50 µs | bulk | 16 | c8's leg 1 |
+| L1L | same | 5 ms | GE on | 50 µs | bulk | 16 | leg 1 with loss |
+| AL90 | as C2 | 3 ms | off | 50 µs | 0.90 × the link's payload rate, 1 ms chunks, from t = 0 | 16 | app-limited (store-limited proxy) |
+| AL50 | as C2 | 3 ms | off | 50 µs | 0.50 × | 16 | app-limited |
+
+The **allrev** witness runs on C2 only, seeds 201–204. Limit 1 000 packets on every link.
+
+**c8's delay defect is out of this simulator's reach.** `cc_sim` has one path and no engine store, so it has no
+hole wait. For c8 it gives only each leg's controller readouts (W, queue, b̂, m̂), the inputs the store law
+(`c8-delay-law` §4.2: excess = in-flight difference over the hole rate) takes from the controller.
+
+### 2.4 Readouts (per run, `BR` line; every definition fixed here)
+
+- **idle** = 1 − wire bytes delivered / (link rate × 30 s): the link-idle fraction. **gpl** = payload goodput /
+  (link rate × f), f = payload / wire bytes of a full datagram (read per run, about 0.977).
+- **Epoch fill**: payload delivered / (link rate × f × span), per epoch between ProbeRtt episodes (bbr_rs arms;
+  stock quinn: fixed 10 s spans, since it has no gauge). Epochs start at 2 s and are ≥ 0.5 s. A run **idles** if
+  some epoch's fill < 0.95 (the rule of `bbrrs-c2-goodput.md` §13–14).
+- **b̂/link** = b̂ / the **wire** rate. b̂ counts QUIC packet bytes, which is what the link serialises. (Round 4's
+  `bl` divided by the payload rate, rate × f, which reads 1/f ≈ 1.023 on an honest estimate: about 2.3 points of
+  the "+2–12 %" are that unit.) Per run: the median over 1 ms reads at t ≥ 2 s outside Start-up (all reads when the
+  run never leaves Start-up); stock quinn reads its Debug every 10 ms.
+- **m̂**: median and p10 over t ≥ 2 s; against the path floor 2(d − j) (4 ms at C2, 10 ms at C2J0, 30 ms at L1).
+- **Start-up**: `su` = share of reads at t ≥ 2 s in Start-up; `sux` = first read in Drain or ProbeBw (−1: never).
+  A run **holds Start-up** if su ≥ 0.9 and sux < 0 or sux ≥ 30 s. Witness (full): `qal` sends stamped > 0 and bubbles
+  opened > 0 (the app-limited path executed).
+- **Ack-height share** (the gauge `cc-fix-bbrrs-ack-height` asks for): over ProbeBw reads at t ≥ 2 s,
+  `ash` = A / the controller's unclamped window (≈ T(2) + A), median and p95; `asw` = A / the applied window; `aob`
+  = A / b̂ in ms. A = quinn's `max_ack_height` (full, ref, quinn) or Linux's `extra_acked` term (textbook).
+- **W** (applied window, median, t ≥ 2 s) as **W/BDP** with BDP = rate × 2d; **owd** = client→server one-way delay
+  of full-size datagrams, median and p90.
+
+Cell statistics: per arm, the count of idling runs, the median over runs of idle, bl, mh, ash, W/BDP and owd, and
+the count of runs holding Start-up.
+
+### 2.5 Predictions (per arm; written before any row)
+
+Mechanism behind them: **ref**'s m̂ is quinn's lifetime minimum, the jitter floor (about 4.1–4.6 ms at C2); its
+Start-up exits on the plateau, then Drain at T(2.885) + A never exits under a backlog until quinn's 10 s ProbeRtt,
+after which ProbeBw runs T(2) + A on the floor m̂: 2·m̂ + A/b̂ ≈ 8.5 + 3.3 ≈ 12 ms against a loaded loop of about
+14.6 ms (`bbrrs-c2-goodput.md` §7b), so its later epochs idle. **quinn** at a 50 µs grid reads b̂ = s/50 µs ≈ 2.1 ×
+link (`quinn-bhat.md` §3.1) and fills by over-reading.
+
+| readout | cell | full | ref | quinn | textbook |
+|---|---|---|---|---|---|
+| idling runs | C2 + C2L (of 64) | 1–8 | ≥ 32 | 0–6 (only through its fixed 30–32 s span, which holds a ProbeRtt) | ≥ full's |
+| idling runs | C2W (of 16) | ≥ 8 | ≥ 12 | ≤ 4 | ≥ 8 |
+| idle (median) | C2 | 0.005–0.02 | 0.03–0.20 | 0.000–0.01 | 0.01–0.05 |
+| gpl (median) | C2 | 0.975–0.995 | 0.80–0.97 | 0.985–1.0 | 0.95–0.99 |
+| b̂/link (median) | C2 | 1.00–1.10 | 1.03–1.25, and ≥ full's − 0.01 | 2.05–2.20 (s_max/50 µs) | 0.98–1.10 |
+| b̂/link | C2J0 | 0.97–1.02 | 0.97–1.03 | 2.05–2.20 | 0.97–1.02 |
+| b̂/link | C2G1 (1 ms) | 1.05–1.35 | 0.90–1.20 | 0.100–0.110 (s/1 ms) | 1.0–1.3 |
+| b̂/link | L1 | 0.98–1.08 | 0.98–1.15 | ≥ 9 (s/50 µs over 2.5 MB/s) | 0.98–1.08 |
+| m̂ ms (median) | C2 | 5.5–10 | 4.0–4.7 | 4.0–4.7 | 4.3–8 |
+| m̂ ms | C2J0 | 10.0–10.8 | 10.0–10.8 | 10.0–10.8 | 10.0–10.8 |
+| m̂ ms | L1 | 31–42 | 30–31.5 | 30–31.5 | 30–38 |
+| holds Start-up | AL50 (of 16) | 16 | 16 | 16 | 16 |
+| holds Start-up | AL90 (of 16) | 4–16 (a jitter peak can make a round cwnd-limited, and 3 such rounds without b̂ growth exit) | 16 (its Start-up window never stops growing, so it is never cwnd-limited) | 16 | 4–16 |
+| W/BDP (median) | AL50 | 1.0–3.0 | ≥ 10 by the end (unbounded growth); median ≥ 4 | ≥ 4 | 1.0–3.0 |
+| ash median (p95) | C2 | 0.12–0.25 (≤ 0.45) | 0.20–0.40 | ≤ 0.05 (b̂ 2× resets every epoch) | 0.10–0.30 |
+| ash median | L1 | 0.03–0.15 | 0.03–0.20 | ≤ 0.05 | 0.03–0.15 |
+| ash median | C2G1 | 0.10–0.30 | 0.15–0.40 | ≥ 0.9 (b̂ 0.1× never resets; `quinn-bhat.md` §3.2) | 0.10–0.30 |
+| W/BDP (median) | C2 | 2.0–2.8 | 1.1–1.8 | 2.0–5.0 | 1.5–2.6 |
+| owd ms (median) | C2 | 12–20 | 6–12 | 12–45 | 8–18 |
+| W/BDP | L1 | 1.4–2.5 | 1.2–2.0 | ≥ 4 | 1.2–2.4 |
+| owd ms | L1 | 22–40 | 20–35 | ≥ 100 | 20–40 |
+
+Wiring witness (C2, seeds 201–204): **allrev** reads b̂ within 5 % of **quinn**'s on the same seed (both ≈ 2.1 ×
+link) and gpl within 1 %. If it fails, the **ref** arm differs from stock quinn in more than the sampler, and the
+decisions below are reported with that flag.
+
+### 2.6 Decision rule (per symptom first, then the route)
+
+Every symptom gets its own verdict; a split between symptoms routes per symptom.
+
+**S1, c2 idle.** Cells C2 + C2L; k_X = arm X's idling runs.
+- Witness: k_full ≥ 1. If k_full = 0 there, decide on C2W instead (k_full ≥ 4 required); if full idles on neither,
+  **NOT DECIDED** (never "ref lacks it").
+- **ENVIRONMENT** (the v1 window law on a jittery path; not our addition) if k_ref ≥ k_full.
+- **OURS** if k_ref = 0 while k_full ≥ 2, **and** ref's window is controlled (median W/BDP ≤ 3 and median owd ≤
+  full's + 5 ms).
+- **BLOAT** if k_ref = 0 only with an uncontrolled window (either bound broken): ref avoids the idle by queueing;
+  not a route back to it.
+- Otherwise (0 < k_ref < k_full) **PARTLY OURS**: report both counts.
+
+**S2, Start-up held when app-limited.** Cells AL90 and AL50, per cell; h_X = runs holding Start-up (of 16).
+- Witness: full's `qal` shows stamped sends and opened bubbles on every full row.
+- **ENVIRONMENT** (v1 skips app-limited rounds by design, L:877 and draft §4.3.2.2) if h_ref ≥ 12 in every cell
+  where h_full ≥ 12.
+- **OURS** if h_full ≥ 12 and h_ref ≤ 4 in some cell.
+- A cell where h_full < 12 shows no hold on full and is left out (reported); if no cell is left, **NOT SHOWN**.
+- Otherwise **SPLIT**, reported per cell.
+
+**S3, b̂ over-read.** o_X = median over runs of (b̂/link − 1) at C2; o_X⁰ the same at C2J0.
+- Witness: o_full > 0.02 and o_full⁰ ≤ 0.02 (an over-read that jitter causes). Else **NOT SHOWN**.
+- **Window-law additions cleared** if o_ref ≥ o_full − 0.01: the over-read is the sampler meeting jitter. The
+  sampler is in both arms, so this rule cannot split "our sampler" (V1, V2) from "environment"; it only clears the
+  window-law additions. The guard's RTT source is the one sampler departure the arms do vary: ref's guard reads the
+  lifetime minimum, which is Linux's choice (V2).
+- **OURS (window-law path)** if o_ref < o_full − 0.02.
+- Otherwise **UNRESOLVED**. C2G1 is read the same way and reported, not decided.
+
+**S4, ack-height share.** A gauge, no verdict: `ash` per arm per cell, reported, with the predictions above.
+
+**Route.** If S1, S2 and S3 all read ENVIRONMENT or cleared, the route is **inputs and store fixes** (what the
+window estimates, the store law), not stripping `bbr_rs` back toward the reference. If S1, S2 and S3 all read OURS,
+the route is **strip back toward the reference**. Any other combination routes per symptom.
+
+**Predicted outcome:** S1 ENVIRONMENT (ref idles more than full), S2 ENVIRONMENT, S3 cleared; route: inputs and
+store fixes.
+
+### 2.7 Run plan
+
+Smoke (seed 999, cells C2 and AL50, all arms, 8 s; witnesses only, no scored field read), then the grid in one
+container (`BBRGP_THREADS=12`), then the default `cc_sim` and `bbr_rs` suites on the final state. Parse with
+`bbrrs-vs-reference/score.py`, which applies §2.4–2.6 literally.
