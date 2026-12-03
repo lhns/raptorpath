@@ -566,7 +566,7 @@ import plan60  # noqa: E402  (plan60 imports this module lazily, inside function
 for _a60 in plan60.all_arms():
     sp.ARM_SPEC.setdefault(_a60, ("window", "Rlc", "realtime" if _a60 == plan60.EVICT_ARM else "bulk", "ACTIVE"))
     AFAM.setdefault(_a60, "CAND")
-# ── status 70 (plan 70a): stage A's P<pool> / RP<pool> at c8-100 and stage C's BRS<n> at c2-100 on main's one binary (tables and witnesses in plan70.py, readouts in s70_score.py) ──
+# ── status 70 (plan 70a): P<pool> / RP<pool> at c8-100 on main's one binary (stage C withdrawn) (tables and witnesses in plan70.py, readouts in s70_score.py) ──
 import plan70  # noqa: E402
 for _a70 in plan70.all_arms():
     sp.ARM_SPEC.setdefault(_a70, ("window", "Rlc", "bulk", "ACTIVE"))

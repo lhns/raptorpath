@@ -327,17 +327,133 @@ non-null, and prints `[FWDENV]` and the controller echo of each row. A failed re
 The roadmap moves with each result in the same push (`rec-defect-full-store-holes`,
 `cc-defect-bbrrs-c8-delay`, and stage C's withdrawal on `store-fix-maxbw-minrtt`), by the coordinator.
 
-## 11. Owed before VM contact
+## 11. Registered binary and the record before the launch
 
-1. Review of the plan-70 harness diff and of this registration (Fable, 2026-12-02: launch stage A after
-   the four fixes now in this file and the harness).
-2. The host rehearsal steps of §8 passing on the reviewed harness commit.
-3. The VM rehearsal 70r passing; its binary sha recorded here as the registered binary.
-4. The freeze check before the launch.
+All four items owed before VM contact were met:
+1. Review: Fable, 2026-12-02, "launch stage A after four fixes"; the fixes are in `d4d47f7a`.
+2. Host steps of §8 passed on `d4d47f7a`: `test_harness70.py` 74 ok, every 70a stub case, the tools
+   python suite.
+3. **VM rehearsal 70r: `REHEARSAL-PASS`** (2026-12-02 23:57Z, wall ≈ 26 min), built from the `d4d47f7a`
+   tree. **The registered binary is sha256
+   `cae42aff33f376d247946e389d2a4fbd6d1ea25d9867b571bd0d8e29cb6e42ef`** (main's release build).
+4. Freeze check before the launch: empty.
 
-## 12. Files
+**The 70a launch:** started 2026-12-03 00:13:31Z with 14 391 s to `LD_HARD` (7 500 s required). It ran
+the prebuilt binary with its sha equal to the registered value and the suite manifest a HIT, then
+`SMOKE-PASS` at 00:29:59Z. The battery took 1 845 s (rc 0), and the session ended with `DONE-ALL` at
+01:00:45Z: `STAGE70-COMPLETE rows=36`, no `TRUNCATED-70a`, no `REPLACE70`.
+
+## 12. Result (scored 2026-12-03 by `s70_score.py score70 70a`, on the VM)
+
+`SCORE70 plan=70a rows=36 scored=36 voided=0`. Every arm has n = 6. **`LABEL70A ROOM-REFUTED`**
+(`VERDICT70 ROOM-REFUTED`).
+
+**Re-scored on the host from the committed tar** (`docs/l1-raw/s70/run70a.tgz`): `s70_score.py score70
+70a run70a/rep70a/ld.log` gives output byte-identical to the VM's `score.txt` (sha256 `9cdda1d8…0157`,
+once Windows stdout's CR is stripped). Recomputing `row_metrics` from the 36 rows' raw client, server
+and driver logs (`reg-c8-store-place/recheck70.py`) gives exactly the ledger's `t70` on every row
+(`RECHECK rows=36 differing=0`).
+
+### 12.1 As scored (the printed lines; nothing here is re-scored)
+
+```text
+A1 P1536 D in (0.9, 2.3): D=2.861 FAIL
+A2 RP1536 D in (2.6, 4.3): D=4.268 PASS EDGE
+A3 RP1536 - P1536 in (1.3, 2.3): 1.407 PASS EDGE
+A4 RP1024 D in (0.7, 1.3): D=1.697 FAIL
+A5 RP1024 / P1024 D in (0.8, 1.4): 2.035 FAIL
+A6 kappa in (1.05, 1.3) where median room_rt > 300: P2048=1.186 P1536=1.294 RP2048=1.158 RP1536=1.219 RP1024=1.605 FAIL
+A7 F invariance: median F_rt P1536 vs P2048 -0.141 and RP1536 vs RP2048 -0.068 (relative, within +-15%): PASS
+A8 P1536 median [SUMCAP] pin= >= 0.7: pin=0.766 PASS
+FALSIFIER F1 P1536 D outside (0.9, 2.3) with median room_rt in (270.0, 620.0): NOT
+FALSIFIER F2 an arm with room > 300 has kappa outside the band: FIRED
+FALSIFIER F3 RP1536 - P1536 outside (1.3, 2.3) or negative: NOT
+FALSIFIER F4 RP1024/P1024 D above 1.4: FIRED
+LABEL70A ROOM-REFUTED
+REPORTED70A goodput ratios: P1536/P2048=1.049 P1024/P2048=1.087 RP2048/P2048=0.972 RP1536/P1536=0.970 RP1024/P1024=0.987
+REPORTED70A controls vs stored: P2048 D: 4.417 in (3.7, 4.9)=yes P1024 D: 0.834 in (0.75, 1.0)=yes P1024/P2048 goodput: 1.087 in (1.05, 1.11)=yes RP2048 D: 6.422 in (6.0, 6.9)=yes
+CONTROL-INPUT-B P2048 median F_rt=2466 vs registered 2383 (+-15%): HELD
+CONTROL-INPUT-R4 RP2048 median F_rt=1873 vs registered 1861 (+-15%): HELD
+REDERIVED70 r*p = P2048 median r_src x median p_loss = 329.436 (F(P2048)=2466 F(RP2048)=1873)
+REDERIVED70 P2048 room'=1228 D' in [4.099, 4.658] s (registered band 3.7-4.9 s)
+REDERIVED70 P1536 room'=389 D' in [1.299, 1.476] s (registered band 0.9-2.3 s)
+REDERIVED70 P1024 room'=-450 D' in [-1.501, -1.706] s (registered band 0.75-1.0 s)
+REDERIVED70 RP2048 room'=1826 D' in [6.098, 6.929] s (registered band 6.0-6.9 s)
+REDERIVED70 RP1536 room'=1011 D' in [3.377, 3.837] s (registered band 2.6-4.3 s)
+REDERIVED70 RP1024 room'=122 D' in [0.407, 0.462] s (registered band 0.7-1.3 s)
+REDERIVED70 step' = F(P2048) - F(RP2048) = 593: step' in [1.980, 2.249] s (registered RP1536 - P1536 band 1.3-2.3 s)
+```
+
+**Arm medians (n = 6, from the score's tables; per-seed and per-rep values are in `score.txt`):**
+
+| arm | D (s) | room_rt | κ | F_rt | Csrc | succ_open | goodput (Mbit/s) | source-phase goodput | drain (s) | `[SUMCAP] pin=` | pin_src | MAX_CWND share path 0 / 1 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| P2048 | 4.417 | 1239 | 1.186 | 2466 | 3694 | 1902 | 98.5 | 108 | 4.5 | 0.747 | 0.745 | 0.676 / 0 |
+| P1536 | 2.861 | 750 | 1.294 | 2119 | 2855 | 1240 | 103 | 108 | 2.0 | 0.766 | 0.784 | 0.617 / 0 |
+| P1024 | 0.834 | 102 | 2.394 (n = 5) | 1918 | 2016 | 540 | 107 | 108 | 0.1 | 0.946 | 0.758 | 0.625 / 0 |
+| RP2048 | 6.422 | 1833 | 1.158 | 1873 | 3699 | 2516 | 95.7 | 108 | 5.8 | 0.746 | 0.784 | 0.564 / 0.054 |
+| RP1536 | 4.268 | 1158 | 1.219 | 1746 | 2885 | 1669 | 100 | 108 | 3.4 | 0.755 | 0.759 | 0.541 / 0 |
+| RP1024 | 1.697 | 340 | 1.616 | 1662 | 1995 | 698 | 106 | 108 | 0.7 | 0.890 | 0.779 | 0.532 / 0 |
+
+- **Bind gauges (rule 18).** The store is at its cap on 0.75–0.78 of source ticks on every arm.
+  `[SUMCAP] pin=` is 0.75–0.77 at pools 2 048 and 1 536 and 0.89–0.95 at 1 024. Copa's leg-0 window sits
+  at `MAX_CWND` on 0.53–0.68 of ticks on every arm; leg 1 is at 0 except RP2048's 0.054. Both clamps bind
+  on every arm, as on the stored rows (§6). They are reported and decide nothing.
+- **G-RTT:** the leg-0 minimum rtp is 6.5–12 ms and the leg-1 minimum 36–39.5 ms. The leg-0 reseed time
+  has a median of 10.3–13.9 s on five arms and 28.5 s on P1536 (per rep 10.3–43.1 s).
+- **CPU:** client 23.1–24.2 %, server 29.0–32.3 %.
+
+**Per §10, `ROOM-REFUTED` triggers:** D is not set by the room alone. `rec-defect-full-store-holes`
+records the refuted accounting with these rows, and the R4 − B step needs another mechanism before any
+fix. The coordinator moves the roadmap.
+
+### 12.2 Post-hoc reading (not a verdict; nothing here was registered)
+
+The numbers below come from the printed medians. Where one is not on a printed line, it is marked
+"computed".
+
+**Which part of the room model failed.**
+- **F is not invariant: it falls with the pool.** P's F_rt reads 2 466, 2 119 and 1 918 at pools 2 048,
+  1 536 and 1 024 (−14 % and −22 %; computed). RP's reads 1 873, 1 746 and 1 662 (−7 % and −11 %).
+  - A7 passed at ± 15 %, but P1536's −14.1 % sits at the edge, and A7 did not test pool 1 024.
+  - Because F fell with C, P1536's room is 750, above the predicted 270–620. A1's band (0.9–2.3 s) was
+    derived at a fixed F, so A1 fails through F.
+  - At P1536, D still matches its own room at κ 1.294, inside A6's band.
+  - F1 (a wrong D at the predicted room) did not fire, because the room was not the predicted one.
+- **κ rises as the room shrinks.** κ reads 1.16–1.22 at rooms above 1 100, 1.29 at 750, 1.61 at
+  RP1024's 340 and 2.39 at P1024's 102.
+  - F2 fired on RP1024, the only arm with room above 300 outside the band.
+  - D keeps a floor that the room does not account for: P1024's D is 0.83 s at a room of 102.
+  - Across all six arms, the medians fit D ≈ 1.05 · room_rt / (r·p) + 0.53 s (computed: a least-squares
+    line through six points, r·p = 329.4/s). A κ near 1 plus an additive term of about 0.5 s, rather
+    than one multiplicative κ, is a hypothesis for a registration, not a finding.
+  - F4 fired because RP1024's D (1.70 s) is twice P1024's (0.83 s), and both sit mostly on that floor.
+- **The re-derivation inherits the same assumption.** `REDERIVED70` gives P1024 a room′ of −450 and a
+  negative D′, because it subtracts P2048's F (2 466) from P1024's C (2 016). P1024's own F is 1 918,
+  and its measured D is 0.83 s. Every re-derived band that uses another arm's F carries the
+  F-invariance error.
+
+**What still holds, qualitatively.**
+- **D and goodput move monotonically with the pool, for both controllers.**
+  - P: D 4.42 → 2.86 → 0.83 s; goodput 98.5 → 103 → 107 Mbit/s.
+  - RP: D 6.42 → 4.27 → 1.70 s; goodput 95.7 → 100 → 106 Mbit/s.
+  - Source-phase goodput is 108 Mbit/s on every arm. The goodput differences sit in the drain tail
+    (P 4.5 → 0.1 s, RP 5.8 → 0.7 s).
+  - The receiver's open-hole count `succ_open` falls with the pool in the same order (P 1 902 → 540,
+    RP 2 516 → 698), an independent reading on the other end.
+- **Our BBR's extra delay over main is present at every pool and shrinks with it** (RP − P, computed):
+  2.00 s at 2 048, 1.41 s at 1 536 and 0.86 s at 1 024. Goodput RP/P is 0.97–0.99.
+  - The registered step (A3, 1.3–2.3 s) passed at the EDGE.
+  - F_R4 held in-session (1 873 against 1 861).
+  - RP2048 / P2048 for D is 1.454 (computed), inside §2.2's 1.35–1.50.
+- **The controls replicate the stored rows:** all four are in band, and both stored F inputs held.
+
+## 13. Files
 
 | file | what |
 |---|---|
 | `reg-c8-store-place/prescore.py`, `prescore.out` | the pre-score on stored rows (§6) |
+| `reg-c8-store-place/recheck70.py` | recomputes every row's readouts from the raw logs in the tar and compares them with the ledger (§12) |
 | `tools/l1/plan70.py`, `tools/l1/s70_score.py`, `tools/l1/test_harness70.py`, `tools/l1/ref70-manifest.sha256` | the plan-70 table, scorer, tests and reference manifest |
+| `docs/l1-raw/s70/run70a.tgz` | the 70a run: `all.out`, `BINSHA.txt`, suites, `rep70a/` (ledger `ld.log`, `score.txt`, smoke, every row's client, server and driver logs). The VM user name and home path are scrubbed (`VMUSER`, `~`); owner 0/0 |
+| `docs/l1-raw/s70/score.txt` | the VM's score output, as printed |
