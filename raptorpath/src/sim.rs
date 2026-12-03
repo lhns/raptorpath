@@ -168,6 +168,35 @@ pub struct Blackout {
     pub dur: Duration,
 }
 
+/// Which direction of one leg a [`LegBlackout`] cuts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlackDir {
+    ClientToServer,
+    ServerToClient,
+    Both,
+}
+
+/// Drop every datagram of one leg, in the given direction(s), from virtual
+/// time `start` (since [`SimNet::install`]) for `dur`. Time-keyed, unlike
+/// [`Blackout`], which counts datagrams (the leg-rejoin screen's outages,
+/// `docs/derivations/leg-liveness.md` §8.6).
+#[derive(Clone, Debug)]
+pub struct LegBlackout {
+    pub server: SocketAddr,
+    pub dir: BlackDir,
+    pub start: Duration,
+    pub dur: Duration,
+}
+
+/// From virtual time `at`, one leg's one-way delay is `one_way` in both
+/// directions (T9: an RTT above the attempt period T_a).
+#[derive(Clone, Debug)]
+struct LegDelayAt {
+    server: SocketAddr,
+    at: Duration,
+    one_way: Duration,
+}
+
 pub struct SimNet {
     t0: Instant,
     seed: u64,
@@ -200,6 +229,10 @@ struct NetState {
     per_server: BTreeMap<SocketAddr, (LinkCfg, LinkCfg)>,
     dirs: BTreeMap<(SocketAddr, SocketAddr), Dir>,
     blackout: Option<Blackout>,
+    /// Per-leg, per-direction, time-keyed blackouts (empty: none).
+    leg_blackouts: Vec<LegBlackout>,
+    /// Per-leg one-way delay overrides from a time on (empty: none).
+    leg_delays: Vec<LegDelayAt>,
     /// Sender CPU per datagram (zero: free).
     send_cost: Duration,
 }
@@ -261,6 +294,8 @@ impl SimNet {
                 per_server: BTreeMap::new(),
                 dirs: BTreeMap::new(),
                 blackout,
+                leg_blackouts: Vec::new(),
+                leg_delays: Vec::new(),
                 send_cost: Duration::ZERO,
             }),
             trace: Mutex::new(Vec::new()),
@@ -275,6 +310,18 @@ impl SimNet {
     /// Call before the first datagram of that path is sent.
     pub fn set_server_link(&self, server: SocketAddr, c2s: LinkCfg, s2c: LinkCfg) {
         self.st.lock().unwrap().per_server.insert(server, (c2s, s2c));
+    }
+
+    /// Cut leg `server` in `dir` from virtual time `start` (since install) for `dur`.
+    /// May be called any time before the blackout starts; several may overlap.
+    pub fn add_leg_blackout(&self, server: SocketAddr, dir: BlackDir, start: Duration, dur: Duration) {
+        self.st.lock().unwrap().leg_blackouts.push(LegBlackout { server, dir, start, dur });
+    }
+
+    /// From virtual time `at` (since install), leg `server`'s one-way delay is
+    /// `one_way` in both directions. The link stays FIFO.
+    pub fn set_leg_delay_at(&self, server: SocketAddr, at: Duration, one_way: Duration) {
+        self.st.lock().unwrap().leg_delays.push(LegDelayAt { server, at, one_way });
     }
 
     /// CPU cost per datagram sent, per socket: each send makes the socket
@@ -322,6 +369,20 @@ impl SimNet {
         let base = self.seed ^ (key(&src) << 16) ^ key(&dst);
         let blackout = st.blackout.clone();
         let dq = st.socks.get(&dst).cloned();
+        // The leg seams: read before `dirs` is borrowed; both are no-ops when unset.
+        let leg = if to_server { dst } else { src };
+        let el = now.saturating_duration_since(self.t0);
+        let leg_cut = st.leg_blackouts.iter().any(|b| {
+            b.server == leg
+                && match b.dir {
+                    BlackDir::ClientToServer => to_server,
+                    BlackDir::ServerToClient => !to_server,
+                    BlackDir::Both => true,
+                }
+                && el >= b.start
+                && el < b.start + b.dur
+        });
+        let leg_delay = st.leg_delays.iter().filter(|r| r.server == leg && el >= r.at).last().map(|r| r.one_way);
         let d = st.dirs.entry((src, dst)).or_insert_with(|| Dir {
             loss: LossProc::new(cfg.loss, cfg.burst),
             cfg,
@@ -333,6 +394,9 @@ impl SimNet {
             big: 0,
             black_until: None,
         });
+        if let Some(ow) = leg_delay {
+            d.cfg.delay = ow;
+        }
         d.ord += 1;
         let ord = d.ord;
         let tag = if to_server { "c>s" } else { "s>c" };
@@ -352,7 +416,7 @@ impl SimNet {
         // depends only on the datagram count, not on the other's outcomes.
         let lost = d.loss.next_lost(&mut d.loss_rng);
         let jit = jitter_us(d.cfg.jitter, &mut d.jitter_rng);
-        let fate = if d.black_until.is_some_and(|u| now < u) {
+        let fate = if d.black_until.is_some_and(|u| now < u) || leg_cut {
             "drop_black"
         } else if lost {
             "drop_loss"
@@ -389,6 +453,12 @@ impl SimNet {
 /// The installed network, if any.
 pub fn net() -> Option<Arc<SimNet>> {
     NET.lock().unwrap().clone()
+}
+
+/// Virtual µs since the network was installed (the clock the leg seams and
+/// the trace use), `None` without a network. The `[LIVE]` readout stamps it.
+pub fn virt_us() -> Option<u64> {
+    net().map(|n| n.us(Instant::now()))
 }
 
 /// `crate::clock::endpoint_config` under `sim`: with a network installed,

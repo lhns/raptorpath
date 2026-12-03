@@ -14,7 +14,7 @@ compile_error!("sim tests need RUSTFLAGS=\"--cfg tokio_unstable\" (seeded select
 
 use raptorpath::config::{self, RaptorpathConfig};
 use raptorpath::perf;
-use raptorpath::sim::{Blackout, Burst, Jitter, LinkCfg, SimNet};
+use raptorpath::sim::{BlackDir, Blackout, Burst, Jitter, LinkCfg, SimNet};
 use std::process::Command;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
@@ -69,7 +69,41 @@ pub struct ChildRun {
     pub wall_s: f64,
 }
 
+/// One `[LIVE]` line (`raptorpath::test_seams`): key=value tokens.
+#[derive(Clone, Debug)]
+pub struct Live(pub std::collections::HashMap<String, String>);
+
+impl Live {
+    pub fn u(&self, k: &str) -> u64 {
+        self.0.get(k).and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no numeric {k}= in {:?}", self.0))
+    }
+    pub fn side(&self) -> &str {
+        &self.0["side"]
+    }
+}
+
 impl ChildRun {
+    /// Every `[LIVE]` line, in print order.
+    pub fn live(&self) -> Vec<Live> {
+        self.log
+            .lines()
+            .filter_map(|l| l.strip_prefix("[LIVE] "))
+            .map(|l| Live(l.split(' ').filter_map(|t| t.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()))
+            .collect()
+    }
+
+    /// The `[STRANGER]` lines (`SIM_STRANGER`): (done, outcome) per stranger.
+    pub fn strangers(&self) -> Vec<(bool, String)> {
+        self.log
+            .lines()
+            .filter_map(|l| l.strip_prefix("[STRANGER] "))
+            .map(|l| {
+                let f = |k: &str| l.split(' ').find_map(|t| t.strip_prefix(k)).unwrap_or("").to_string();
+                (f("done=") == "1", f("outcome="))
+            })
+            .collect()
+    }
+
     /// The `[TSEAM]` lines whose `ev=` is `ev`.
     pub fn tseam(&self, ev: &str) -> Vec<&str> {
         let tag = format!("[TSEAM] ev={ev} ");
@@ -283,6 +317,25 @@ pub fn child() {
             };
             net.set_server_link(*a, leg(f[3], burst), leg(0.0, None));
         }
+        // `SIM_BLACKOUT<i>=<c2s|s2c|both>;<start_s>;<dur_s>`: leg i is cut in that direction from
+        // virtual time start_s (since the network was installed) for dur_s. `SIM_DELAY<i>=<at_s>;<one_way_ms>`:
+        // from at_s, leg i's one-way delay is that (both directions).
+        for (i, a) in srv_addrs.iter().enumerate() {
+            if let Ok(spec) = std::env::var(format!("SIM_BLACKOUT{i}")) {
+                let f: Vec<&str> = spec.split(';').collect();
+                assert!(f.len() == 3, "SIM_BLACKOUT{i}=dir;start_s;dur_s");
+                let dir = match f[0] {
+                    "c2s" => BlackDir::ClientToServer,
+                    "s2c" => BlackDir::ServerToClient,
+                    "both" => BlackDir::Both,
+                    d => panic!("SIM_BLACKOUT{i}: direction {d}"),
+                };
+                net.add_leg_blackout(*a, dir, Duration::from_secs_f64(f[1].parse().unwrap()), Duration::from_secs_f64(f[2].parse().unwrap()));
+            }
+            if let Some(v) = nums(&format!("SIM_DELAY{i}")) {
+                net.set_leg_delay_at(*a, Duration::from_secs_f64(v[0]), Duration::from_secs_f64(v[1] / 1000.0));
+            }
+        }
         let peer = |server: bool| RaptorpathConfig {
             server: server.then_some(true),
             bind: Some(if server {
@@ -305,11 +358,43 @@ pub fn child() {
         let t0 = tokio::time::Instant::now();
         let server = tokio::spawn(perf::server(srv));
         tokio::time::sleep(Duration::from_millis(20)).await;
+        // `SIM_STRANGER=<at_s>[;<at_s>...]`: a second client (a fresh session: zero proof) dials the
+        // same server legs at each virtual time, as a host that reaches the endpoint would
+        // (ADR-0085 item 5; T10, T13). Its fate is printed as `[STRANGER] i= done= outcome= virt_s=`.
+        let strangers: Vec<_> = nums("SIM_STRANGER")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|at| {
+                let cfg = config::resolve(&peer(false)).unwrap().0;
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs_f64(at)).await;
+                    let (tun, mem) = raptorpath::tun::TunInterface::memory(1500);
+                    let r = raptorpath::net::run_with_tun(cfg, tun).await;
+                    drop(mem);
+                    (t0.elapsed().as_secs_f64(), r.map_err(|e| format!("{e:#}")))
+                })
+            })
+            .collect();
+        let kill_s: Option<f64> = std::env::var("SIM_KILL_CLIENT_S").ok().and_then(|v| v.parse().ok());
         let r = match pace_mbit {
             None => tokio::time::timeout(limit, perf::client(cli, bytes, 1)).await,
-            Some(mbit) => tokio::time::timeout(limit, paced_client(cli, bytes, &hint, mbit)).await,
+            Some(mbit) => tokio::time::timeout(limit, paced_client(cli, bytes, &hint, mbit, kill_s)).await,
         };
         let virt = t0.elapsed().as_secs_f64();
+        // `SIM_LINGER_S=<s>`: keep the server (and any stranger) running this long after the client
+        // ended, to read what the server does once its client is gone (T11, T13).
+        if let Some(s) = std::env::var("SIM_LINGER_S").ok().and_then(|v| v.parse::<f64>().ok()) {
+            tokio::time::sleep(Duration::from_secs_f64(s)).await;
+        }
+        for (i, h) in strangers.into_iter().enumerate() {
+            if h.is_finished() {
+                let (at, res) = h.await.unwrap();
+                println!("[STRANGER] i={i} done=1 virt_s={at:.3} outcome={}", res.map_or_else(|e| format!("err:{}", e.replace(' ', "_")), |_| "ok".into()));
+            } else {
+                println!("[STRANGER] i={i} done=0 virt_s=0 outcome=pending");
+                h.abort();
+            }
+        }
         server.abort();
         let outcome = match r {
             Err(_) => "virtual_limit".to_string(),
@@ -375,7 +460,13 @@ async fn await_ack(mem: &mut raptorpath::tun::MemTun, obj: u32) -> anyhow::Resul
 /// `mbit` Mbit/s, then its ack. Chunk payload size as `perf::client`'s
 /// (`chunk_payload_len`: 508 B symbols at Realtime, 1196 B otherwise, minus
 /// the header).
-async fn paced_client(cfg: raptorpath::net::PeerConfig, nbytes: usize, hint: &str, mbit: f64) -> anyhow::Result<()> {
+async fn paced_client(
+    cfg: raptorpath::net::PeerConfig,
+    nbytes: usize,
+    hint: &str,
+    mbit: f64,
+    kill_s: Option<f64>,
+) -> anyhow::Result<()> {
     let plen = if hint == "realtime" { 508 - PERF_HDR } else { 1196 - PERF_HDR };
     let (tun, mut mem) = raptorpath::tun::TunInterface::memory(1500);
     let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cfg, tun));
@@ -397,8 +488,19 @@ async fn paced_client(cfg: raptorpath::net::PeerConfig, nbytes: usize, hint: &st
         }
         await_ack(&mut mem, 1).await
     };
+    // `SIM_KILL_CLIENT_S`: tear the client's engine down at that virtual time (T13's killed client).
+    let kill = async {
+        match kill_s {
+            Some(s) => tokio::time::sleep(Duration::from_secs_f64(s)).await,
+            None => std::future::pending().await,
+        }
+    };
     tokio::select! {
         r = body => r,
         r = &mut engine => Err(anyhow::anyhow!("engine ended: {r:?}")),
+        _ = kill => {
+            engine.abort();
+            Err(anyhow::anyhow!("client killed"))
+        }
     }
 }

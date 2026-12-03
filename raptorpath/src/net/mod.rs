@@ -798,7 +798,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         ctrl
     };
     // ADR-0013: shared monitoring stats
-    let stats = Arc::new(SharedStats::new());
+    let stats = Arc::new(SharedStats::new()); #[cfg(feature = "test-seams")] crate::test_seams::live_register(&stats, config.is_server);
     for (i, _) in config.bind_addrs.iter().enumerate() {
         stats.add_path(i as u32);
     }

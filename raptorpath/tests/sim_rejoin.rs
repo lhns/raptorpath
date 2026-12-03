@@ -1,0 +1,399 @@
+//! Leg rejoin, deterministically: the scenarios T1-T14 of `docs/derivations/leg-liveness.md` §8.6 and
+//! `docs/derivations/leg-rejoin-owner-loop.md` §6, on the c8 leg shapes with the time-keyed per-leg
+//! blackout seam (`SimNet::add_leg_blackout`) and the `[LIVE]` readout (`test_seams::live_tick`).
+//!
+//! Red first. The tests that need rejoin carry `#[ignore = "rec-defect-leg-no-redial: ..."]`: CI's
+//! `defects` job (`tools/ci/expected_failure.py`) runs them with `--ignored` and requires every one
+//! to FAIL, so a build that fixes the defect turns the job red until the test is un-ignored. The
+//! green tests pin what holds today (T4's store half, T5, the harness witnesses) and must keep holding.
+//!
+//! Every row asserts first that the outage executed (the blackout killed the leg at the end the
+//! scenario names), so a red is the missing rejoin and not a dead harness.
+//!
+//! Not written here: T6's owner half (the fake-clock `rejoin_deadline` unit test needs the owner's
+//! state machine), T10's wrong and replayed proofs (they need the proof, wire commit), T11 N = 2
+//! (path removal through the status API has no sim route), and T14's in-flight, gate-balance and
+//! drain counters (owned by the swap commit). Run with
+//! `RUSTFLAGS="--cfg tokio_unstable" cargo test -p raptorpath --features sim,test-seams --test sim_rejoin`.
+
+mod sim_support;
+use sim_support::{run, ChildRun, Live, Scenario};
+
+/// One child at a time per port (the scratch dir is named by port).
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn child() {
+    sim_support::child();
+}
+
+/// c8's leg 0 (the c2 class) and leg 1 (the c3 class), with the Gilbert-Elliott loss off: `SIM_LEG<i>` =
+/// `rate_mbit,delay_ms,jitter_ms,loss,queue_bytes`.
+const LEG0: &str = "100,2,6,0,1250000";
+const LEG1: &str = "20,15,10,0,1250000";
+/// Blackouts start here (after LATE begins), s.
+const T_B: f64 = 20.0;
+/// H, the death horizon, and the sender's report tick, ms.
+const T_A_MS: u64 = 2_000;
+/// The bound on a leg's return: T_a + 2·RTT + one `[LIVE]` tick (0.25 s) at the c8 leg-0 shape, ms.
+const BACK_MS: u64 = 2_300;
+
+struct Cell {
+    paths: u16,
+    hint: &'static str,
+    reliable: bool,
+    /// Offered load, Mbit/s, and its duration, s (the object is `mbit · secs / 8` MB).
+    mbit: f64,
+    secs: f64,
+    /// `SIM_IDLE_S`: the `quic_idle_timeout` at both ends (None: the 30 s default).
+    idle_s: Option<u64>,
+    /// Extra env: blackouts, delays, strangers.
+    env: Vec<(&'static str, String)>,
+    port: u16,
+}
+
+impl Cell {
+    fn new(paths: u16, port: u16) -> Self {
+        Cell { paths, hint: "bulk", reliable: true, mbit: 6.0, secs: 100.0, idle_s: None, env: vec![], port }
+    }
+    fn black(mut self, leg: usize, dir: &str, start_s: f64, dur_s: f64) -> Self {
+        let k: &'static str = ["SIM_BLACKOUT0", "SIM_BLACKOUT1"][leg];
+        self.env.push((k, format!("{dir};{start_s};{dur_s}")));
+        self
+    }
+    fn env(mut self, k: &'static str, v: impl ToString) -> Self {
+        self.env.push((k, v.to_string()));
+        self
+    }
+    fn run(self) -> ChildRun {
+        let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let mut env = vec![
+            ("SIM_LEG0", LEG0.to_string()),
+            ("SIM_PACE_MBIT", self.mbit.to_string()),
+            ("SIM_WALL_S", "900".to_string()),
+        ];
+        if self.paths > 1 {
+            env.push(("SIM_LEG1", LEG1.to_string()));
+        }
+        if let Some(s) = self.idle_s {
+            env.push(("SIM_IDLE_S", s.to_string()));
+        }
+        env.extend(self.env);
+        run(&Scenario {
+            seed: 301,
+            paths: self.paths,
+            bytes: (self.mbit * 1e6 / 8.0 * self.secs) as usize,
+            hint: self.hint,
+            reliable: Some(self.reliable),
+            loss: 0.0,
+            jitter_ms: 4,
+            limit_s: 500,
+            port: self.port,
+            env,
+        })
+    }
+}
+
+/// The `[LIVE]` lines of `side` ("c" or "s") for `leg`, in time order.
+fn ticks(r: &ChildRun, side: &str, leg: u32) -> Vec<Live> {
+    r.live().into_iter().filter(|l| l.side() == side && l.u("leg") == leg).collect()
+}
+
+/// First tick at or after `t_ms` where the leg is active again after a death.
+fn back_at(t: &[Live], t_ms: u64) -> Option<u64> {
+    t.iter().find(|l| l.u("v_ms") >= t_ms && l.u("active") == 1 && l.u("deaths") >= 1).map(|l| l.u("v_ms"))
+}
+
+/// The outage executed: `side` saw leg `leg` die.
+fn assert_died(r: &ChildRun, side: &str, leg: u32) {
+    let t = ticks(r, side, leg);
+    assert!(!t.is_empty(), "no [LIVE] line for side {side} leg {leg}: the readout did not run:\n{}", &r.log[..r.log.len().min(2000)]);
+    assert!(t.last().unwrap().u("deaths") >= 1, "side {side} never saw leg {leg} die: the outage did not execute");
+}
+
+/// The transfer completed with exact bytes (the perf object is acked end to end).
+fn assert_complete(r: &ChildRun) {
+    assert_eq!(r.outcome, "client_ok", "the transfer did not complete: {}", r.outcome);
+}
+
+/// Leg `leg` is live again at both ends within `BACK_MS` of `t_e` (T1-T3, T7, T8).
+fn assert_back(r: &ChildRun, leg: u32, t_e_ms: u64) {
+    for side in ["c", "s"] {
+        assert_died(r, side, leg);
+        let t = ticks(r, side, leg);
+        let back = back_at(&t, t_e_ms).unwrap_or_else(|| panic!("side {side}: leg {leg} never came back after t_e = {t_e_ms} ms"));
+        assert!(back - t_e_ms <= BACK_MS, "side {side}: leg {leg} back {} ms after t_e, bound {BACK_MS} ms", back - t_e_ms);
+    }
+}
+
+/// A single-leg outage, 120 s idle timeout at both ends so that the connection outlives the outage.
+fn one_leg_outage(dir: &str, port: u16) -> (ChildRun, u64) {
+    let mut c = Cell::new(1, port).black(0, dir, T_B, 40.0);
+    c.idle_s = Some(120);
+    (c.run(), ((T_B + 40.0) * 1000.0) as u64)
+}
+
+// ── Harness witnesses (green) ───────────────────────────────────────────────────────────────────────
+
+/// The readout and the seam run: with no blackout nothing dies, no rejoin counter moves, and the
+/// `max(n_live, 1)` bind gauge reads 0 on a run that always has a live leg. Also T5 for N = 1, D = 0.
+#[test]
+fn live_readout_runs_and_a_quiet_row_has_no_death_and_no_attempt() {
+    let mut c = Cell::new(1, 47_500);
+    c.secs = 30.0;
+    let r = c.run();
+    assert_complete(&r);
+    for side in ["c", "s"] {
+        let t = ticks(&r, side, 0);
+        assert!(t.len() > 20, "side {side}: only {} [LIVE] ticks", t.len());
+        let last = t.last().unwrap();
+        assert_eq!((last.u("deaths"), last.u("att"), last.u("nlive0")), (0, 0, 0), "side {side}: {last:?}");
+    }
+}
+
+/// The time-keyed seam cuts the named direction at the named time: a 10 s client-to-server blackout is
+/// in the trace, and only as `drop_black` on `c>s`.
+#[test]
+fn leg_blackout_seam_cuts_only_its_direction_and_window() {
+    let mut c = Cell::new(1, 47_510).black(0, "c2s", T_B, 10.0);
+    c.secs = 40.0;
+    c.idle_s = Some(120);
+    let r = c.run();
+    let cut = |dir: &str| {
+        r.trace
+            .lines()
+            .filter(|l| l.contains(&format!(" TX {dir} ")) && l.ends_with("drop_black"))
+            .map(|l| l.split(' ').next().unwrap().parse::<u64>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let c2s = cut("c>s");
+    assert!(c2s.len() > 50, "the c2s blackout dropped only {} datagrams", c2s.len());
+    // Virtual time is since install; T_B = 20 s, D = 10 s.
+    assert!(c2s.iter().all(|&us| (20_000_000..30_001_000).contains(&us)), "a drop outside the window");
+    assert!(cut("s>c").is_empty(), "the s2c direction was cut");
+}
+
+/// T5, N = 2 and N = 1: an outage below H (D = 3 s) kills nothing and starts no attempt.
+#[test]
+fn t5_an_outage_below_h_has_no_death_and_no_attempt() {
+    for (n, port) in [(1u16, 47_520u16), (2, 47_530)] {
+        let r = Cell::new(n, port).black(0, "c2s", T_B, 3.0).run();
+        assert_complete(&r);
+        for side in ["c", "s"] {
+            for leg in 0..n as u32 {
+                let last = ticks(&r, side, leg).pop().expect("ticks");
+                assert_eq!((last.u("deaths"), last.u("att")), (0, 0), "N={n} side {side} leg {leg}: {last:?}");
+            }
+        }
+    }
+}
+
+/// T4's store half (green on main, pins it): at rho = 1 a 20 s client-to-server outage on leg 0 evicts
+/// nothing, and the transfer's bytes are exact over leg 1.
+#[test]
+fn t4_store_half_a_death_evicts_nothing_at_rho_1() {
+    let r = Cell::new(2, 47_540).black(0, "c2s", T_B, 20.0).run();
+    assert_complete(&r);
+    assert_died(&r, "c", 0);
+    let last = ticks(&r, "c", 0).pop().unwrap();
+    assert_eq!(last.u("evicted_at_death"), 0, "{last:?}");
+    let a = r.acct();
+    assert!(a.violations().is_empty(), "account: {:?}\n{}", a.violations(), a.0);
+    assert_eq!((a.u("E"), a.u("O_strand")), (0, 0), "{}", a.0);
+}
+
+// ── Red (the defect: a dead leg is never re-dialled) ────────────────────────────────────────────────
+
+/// T1: N = 1, client-to-server D = 40 s, T_end = 120 s. Red on main: the leg returns only at quinn's
+/// next PTO after t_e (about 8 s late).
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T1 the leg must be live at both ends within T_a + 2 RTT + one tick of t_e; on main it is back only at quinn's next PTO"]
+fn t1_client_to_server_outage_returns_within_the_attempt_bound() {
+    let (r, t_e) = one_leg_outage("c2s", 47_550);
+    assert_complete(&r);
+    assert_back(&r, 0, t_e);
+}
+
+/// T7: as T1, server-to-client.
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T7 as T1, server to client"]
+fn t7_server_to_client_outage_returns_within_the_attempt_bound() {
+    let (r, t_e) = one_leg_outage("s2c", 47_560);
+    assert_complete(&r);
+    assert_back(&r, 0, t_e);
+}
+
+/// T8: as T1, two-way.
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T8 as T1, two-way"]
+fn t8_two_way_outage_returns_within_the_attempt_bound() {
+    let (r, t_e) = one_leg_outage("both", 47_570);
+    assert_complete(&r);
+    assert_back(&r, 0, t_e);
+}
+
+/// T1b: the same with the default T_end (30 s): the client ends cleanly, with the reason "no arrival
+/// for T_end", within one report tick after its last arrival + T_end. Red on main: it ends with
+/// "peer lost" when quinn closes the connection.
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T1b the client must end with 'no arrival for T_end' within one report tick of its last arrival + 30 s; on main it ends with 'peer lost'"]
+fn t1b_default_t_end_ends_the_client_cleanly() {
+    let r = Cell::new(1, 47_580).black(0, "c2s", T_B, 40.0).run();
+    assert!(r.outcome.contains("no_arrival_for_T_end"), "outcome: {}", r.outcome);
+    // The client's last arrival: the newest tick's `v_ms - age_ms`.
+    let t = ticks(&r, "c", 0);
+    let last_arrival = t.iter().map(|l| l.u("v_ms").saturating_sub(l.u("age_ms"))).max().expect("ticks");
+    let ended = (r.virt_s * 1000.0) as u64;
+    assert!(ended <= last_arrival + 30_000 + T_A_MS + 250, "ended at {ended} ms, last arrival {last_arrival} ms");
+    assert!(ended >= last_arrival + 30_000, "ended before T_end: {ended} ms, last arrival {last_arrival} ms");
+    assert_eq!(t.last().unwrap().u("att"), t.iter().map(|l| l.u("att")).max().unwrap(), "an attempt started after the end");
+}
+
+/// T2: as T1 with the default T_end and a D whose quinn PTO lands late after t_e (D = 27 s at 30 s idle
+/// leaves the client 3 s from its own idle close).
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T2 the T1 bound with the default T_end and a late quinn PTO"]
+fn t2_late_pto_returns_within_the_attempt_bound() {
+    let r = Cell::new(1, 47_590).black(0, "c2s", T_B, 27.0).run();
+    assert_complete(&r);
+    assert_back(&r, 0, ((T_B + 27.0) * 1000.0) as u64);
+}
+
+/// T3: N = 2, client-to-server D = 40 s on leg 0, default T_end: leg 0 is back within the bound, the
+/// store cap returns to its pre-outage value one tick later, and leg 1 carries the transfer.
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T3 leg 0 must return within the bound and the cap with it; on main leg 0 stays dead until quinn's PTO or for good"]
+fn t3_two_legs_leg_0_returns_and_the_cap_recovers() {
+    let r = Cell::new(2, 47_600).black(0, "c2s", T_B, 40.0).run();
+    assert_complete(&r);
+    let t_e = ((T_B + 40.0) * 1000.0) as u64;
+    assert_back(&r, 0, t_e);
+    let caps = cap_series(&r);
+    let pre: Vec<u64> = caps.iter().filter(|(v, _)| (T_B as u64 * 1000 - 5_000..T_B as u64 * 1000).contains(v)).map(|(_, c)| *c).collect();
+    assert!(!pre.is_empty(), "no [DIAG] tick before the outage");
+    let pre_cap = pre.iter().sum::<u64>() / pre.len() as u64;
+    let back = back_at(&ticks(&r, "c", 0), t_e).unwrap();
+    let after = caps.iter().find(|(v, _)| *v >= back + 250).map(|(_, c)| *c).expect("a [DIAG] tick after the return");
+    assert!(after as f64 >= 0.9 * pre_cap as f64, "the cap one tick after the return is {after}, before the outage {pre_cap}");
+}
+
+/// The client's store cap per tick: the `win=<len>/<cap>` of each client `[DIAG]` line, stamped with the
+/// `v_ms` of the client `[LIVE]` tick printed just before it (the same report pass).
+fn cap_series(r: &ChildRun) -> Vec<(u64, u64)> {
+    let mut v_ms = None;
+    let mut out = vec![];
+    for l in r.log.lines() {
+        if let Some(rest) = l.strip_prefix("[LIVE] side=c ") {
+            v_ms = rest.split(' ').find_map(|t| t.strip_prefix("v_ms=")).and_then(|v| v.parse().ok());
+        } else if l.starts_with("[DIAG] ") {
+            let cap = l.split(' ').find_map(|t| t.strip_prefix("win=")).and_then(|w| w.split('/').nth(1)).and_then(|c| c.parse().ok());
+            if let (Some(v), Some(c)) = (v_ms, cap) {
+                out.push((v, c));
+            }
+        }
+    }
+    out
+}
+
+/// T4's attempt half: attempts on leg 0 are at most ceil((t_e - t_death)/T_a) + 1, none on leg 1, and the
+/// client's rejoin bytes stay within 3 600 B per attempt period plus one completed handshake.
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T4 attempts and bytes: the dead leg's attempts are bounded and leg 1 has none; on main there are none"]
+fn t4_attempt_half_attempts_and_bytes_are_bounded() {
+    let r = Cell::new(2, 47_610).black(0, "c2s", T_B, 20.0).run();
+    assert_complete(&r);
+    assert_died(&r, "c", 0);
+    let t0 = ticks(&r, "c", 0);
+    let death_ms = t0.iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms")).unwrap();
+    let t_e = ((T_B + 20.0) * 1000.0) as u64;
+    let last = t0.last().unwrap();
+    let max_att = (t_e.saturating_sub(death_ms)).div_ceil(T_A_MS) + 1;
+    assert!(last.u("att") >= 1, "no attempt on the dead leg: {last:?}");
+    assert!(last.u("att") <= max_att, "{} attempts, bound {max_att}", last.u("att"));
+    assert_eq!(ticks(&r, "c", 1).last().unwrap().u("att"), 0, "attempts on the live leg");
+    let bound = 3_600 * ((t_e - death_ms) / T_A_MS + 1 + 1) + 6_000;
+    assert!(last.u("rj_tx") <= bound, "client rejoin bytes {} > {bound}", last.u("rj_tx"));
+}
+
+/// T9: leg 0's RTT is 2.5 s (above T_a) from the outage's end: every attempt is abandoned with nothing
+/// heard, one pending at a time, at most 1 800 B/s, and the session lives on leg 1.
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T9 above RTT = T_a an attempt hears nothing: every attempt is abandoned and the leg stays dead; on main there are no attempts"]
+fn t9_rtt_above_the_attempt_period_keeps_the_leg_dead() {
+    let r = Cell::new(2, 47_620).black(0, "c2s", T_B, 40.0).env("SIM_DELAY0", format!("{};1250", T_B + 40.0)).run();
+    assert_complete(&r);
+    assert_died(&r, "c", 0);
+    let last = ticks(&r, "c", 0).pop().unwrap();
+    assert!(last.u("att") >= 2, "{last:?}");
+    assert_eq!(last.u("completed"), 0, "{last:?}");
+    assert!(last.u("abandoned") + 1 >= last.u("att"), "more than one attempt pending: {last:?}");
+    assert_eq!(last.u("revivals"), 0, "{last:?}");
+    let secs = last.u("v_ms") / 1000;
+    assert!(last.u("rj_tx") <= 1_800 * secs, "rejoin bytes {} over {secs} s", last.u("rj_tx"));
+}
+
+/// T10 (zero-proof stranger; wrong and replayed proofs come with the wire commit): a second client dials
+/// leg 0's endpoint mid-transfer. It is refused (REFUSED close, counted at the server), and leg 0's
+/// connection and liveness are unchanged.
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T10 a stranger is refused and counted; on main the server never answers it after startup and counts nothing"]
+fn t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched() {
+    let r = Cell::new(2, 47_630).env("SIM_STRANGER", 40).env("SIM_LINGER_S", 40).run();
+    assert_complete(&r);
+    let s = r.strangers();
+    assert!(s.len() == 1 && s[0].0 && s[0].1.starts_with("err:"), "the stranger must end with an error: {s:?}");
+    let srv = ticks(&r, "s", 0).pop().unwrap();
+    assert!(srv.u("refused") >= 1, "no refusal counted at the server: {srv:?}");
+    assert_eq!(srv.u("deaths"), 0, "the stranger disturbed leg 0: {srv:?}");
+}
+
+/// T11, N = 1: the transfer ends normally. The client ends at the SESSION_END close, the server ends every
+/// leg with no death and no attempt, and stays up. Red on main: the server's leg dies (H) after the client
+/// closes with code 0.
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T11 after a normal end the server ends its legs (SESSION_END): no death, no attempt; on main it marks the leg dead"]
+fn t11_a_normal_end_is_not_a_death_at_the_server() {
+    let mut c = Cell::new(1, 47_640);
+    c.secs = 20.0;
+    let r = c.env("SIM_LINGER_S", 20).run();
+    assert_complete(&r);
+    let last = ticks(&r, "s", 0).pop().unwrap();
+    assert!(last.u("v_ms") as f64 / 1000.0 > r.virt_s, "the server's readout did not outlast the client: {last:?}");
+    assert_eq!((last.u("deaths"), last.u("att")), (0, 0), "{last:?}");
+}
+
+/// T13: the client is torn down mid-transfer; a new client (zero token) starts 5 s later and another at
+/// the killed client's last arrival + T_end + 2 s. Both are refused and exit: the server keeps one session
+/// per process, and nothing re-dials on a fresh client's behalf.
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T13 a fresh client is refused (REFUSED) and exits; on main it is never answered"]
+fn t13_the_server_keeps_one_session_per_process() {
+    let r = Cell::new(1, 47_650)
+        .env("SIM_KILL_CLIENT_S", 40)
+        .env("SIM_STRANGER", "45;75")
+        .env("SIM_LINGER_S", 60)
+        .run();
+    let s = r.strangers();
+    assert!(s.len() == 2 && s.iter().all(|(done, o)| *done && o.starts_with("err:")), "both strangers must be refused and exit: {s:?}");
+    let srv = ticks(&r, "s", 0).pop().unwrap();
+    assert!(srv.u("refused") >= 2, "{srv:?}");
+    assert_eq!(srv.u("att"), 0, "the server dialled: {srv:?}");
+}
+
+/// T14, N = 1: a server-to-client outage of 9 s on leg 0 ends after the client's death and before the
+/// server's. The server swaps onto a leg its engine still holds live (`swap_live` = 1), and the client's
+/// death ends on a new generation. (The in-flight, gate-balance and drain readouts of the design's T14
+/// belong to the swap commit.)
+#[test]
+#[ignore = "rec-defect-leg-no-redial: T14 the server swaps onto a leg it still holds live (swap_live = 1) and the client's death ends on a new generation; on main neither exists"]
+fn t14_an_outage_that_ends_between_the_two_deaths_swaps_onto_a_live_leg() {
+    let mut c = Cell::new(1, 47_660).black(0, "s2c", T_B, 9.0);
+    c.idle_s = Some(120);
+    let r = c.run();
+    assert_complete(&r);
+    assert_died(&r, "c", 0);
+    let s = ticks(&r, "s", 0).pop().unwrap();
+    assert_eq!(s.u("swap_live"), 1, "{s:?}");
+    let c = ticks(&r, "c", 0).pop().unwrap();
+    assert!(c.u("gen") >= 1, "the client's death did not end on a new generation: {c:?}");
+}

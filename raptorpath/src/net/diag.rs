@@ -487,7 +487,7 @@ pub(crate) fn report(
         }
     }
     let ddt = dnow.saturating_sub(dg.diag_last_us);
-    if ddt >= 250_000 {
+    if ddt >= 250_000 { #[cfg(feature = "test-seams")] crate::test_seams::live_tick(stats, &*scheduler, &**transport, st.acct.evicted);
         let ack_now = window_ack_seq.load(Ordering::Relaxed);
         let src_now = stats.fec.total_source_symbols.load(Ordering::Relaxed);
         let cod_now = stats.fec.total_repair_symbols.load(Ordering::Relaxed);
