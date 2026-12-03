@@ -474,6 +474,7 @@ flowchart TB
 | Predictions fixed before simulator runs | ○ next | Results from the simulators that feed a decision follow the same rule as real-network runs: the cells, the scoring and the prediction are committed first, and the random seeds are derived from that commit so they cannot be picked afterwards. |
 | Measurement rules followed by hand | ⚠ open | The rules that would have caught today's faults already existed (prove the mechanism ran, a gauge per limit, formula first, no bulk-only merge check), but nothing checks them, so they held only where someone remembered. |
 | quinn's minimum RTT reads below propagation on two-path rows | ⚠ open | On stored c1d rows quinn's own minimum round-trip time reads below the link's propagation delay on 23 of 24 path-rows, down to 0.00 ms, so any law reading it gets an impossible value. |
+| The simulator's store cap halves on a 10 s grid in some rows | ⚠ open | In 40 simulator rows the fixed store cap dropped to half, mostly at 10k + 2.2 s; it voided cells in both placement rounds. Being diagnosed: likely one path going inactive. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -1345,7 +1346,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 27 nodes (10 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 37 nodes (15 done, 5 in progress, 6 next, 5 blocked, 2 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 79 nodes (57 done, 2 in progress, 14 next, 5 blocked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 80 nodes (57 done, 3 in progress, 14 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 11 in progress, 6 next, 4 blocked)

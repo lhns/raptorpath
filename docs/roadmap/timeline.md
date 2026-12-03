@@ -328,6 +328,7 @@ gantt
     VM batch 1 - S06 merge guard :meas_vm_batch_1, 2026-11-21, 2026-11-29
     Why the tests missed the formula defects :meas_validation_gap_review, 2026-12-01, 2026-12-01
     Measurement rules followed by hand :active, meas_defect_rules_by_hand, 2026-12-01, 2026-12-03
+    The simulator's store cap halves on a 1… :active, meas_defect_sim_store_halving, 2026-12-03, 2026-12-03
     section model - model and paper
     Visualizer and engine share one code :active, model_shared_core, 2026-11-14, 2026-12-03
     Shared core steps 0.1–0.3 :model_shared_core_0, 2026-11-14, 2026-11-14
