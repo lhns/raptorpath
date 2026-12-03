@@ -557,7 +557,7 @@ untested). No sender-side exact correction; k2min (−43–48 %) missed its rule
 sim; untested under loss. Consumers that read b̂ as a link rate (store inputs, the gate's β) must not treat it
 as C."
 
-**Proposed node text (`cc-defect-bbrrs-bhat-overread`):** written after §10's screen (§11).
+**Proposed node text (`cc-defect-bbrrs-bhat-overread`):** §11, after §10's screen.
 
 **VM stage:** gauge-only, riding the bbr_rs + gate stack session, after §10's sim screen; no binary change, no
 off-Bulk stage (no engine change is guarded). `RWM_QUIC_CC=bbr_rs`, Bulk, `[QCC]` qbw against C_q per leg:
@@ -577,8 +577,8 @@ jitter-free floor with loss (c2r10) and without (clean). The forward-only and re
 | `posthoc.py`, `posthoc.out` | the R′ witness (§6.1) |
 | `variants.py`, `variants.out` | default vs k2 vs k2min and §5.4's rule (§6.4) |
 | `suites.log` | forced suites, the collapse readout, the `12843cec` release sha, and the rerun of the two red gates |
-| `binid.out` | §6.6: release sha base vs head, the section compare and the decode |
-| `screen.log`, `screen.out` | §10's rows and their score |
+| `binid.py`, `binid.out` | §6.6: release sha base vs head, the section compare and the decode |
+| `screen.py`, `screen.log`, `screen.out` | §10's rows (with the shadow identity check), scorer and score |
 
 Harness: `overread_arms` in `raptorpath/src/transport/cc_sim.rs` (`#[ignore]`), the shadow in
 `raptorpath/src/transport/bbr_rs_overread.rs`:
@@ -612,3 +612,52 @@ client send → server arrival p5/p50/p95 at t ≥ 2 s, and the shadow pin):
   in `cc_sim` (a delay between quinn's stamp and the link, drawn per poll) before any VM time.
 - If scr_c2l_t1000 lands in its band, loss and the grid together reach the VM's c2 reading in the sim, and the VM
   stage reads c2r10 and `clean` against it.
+
+### 10.1 Result [sim] (scored once; `screen.log`, `screen.py screen.log grid.log` → `screen.out`)
+
+**What ran.** `70724857` (pushed before any row), one container, 12 threads, 60 runs, 351 s. Before it, an
+identity check of the shadow sampler: `c1_none`, `c1_none_g10`, `c2_none` under k2min and `c2_none` under
+default, seed 601, reproduce their `posthoc.log`/`grid.log` rows field for field (J = 0 arms are deterministic).
+The shadow pin reads 0 mismatches in every default row (368 174 – 5 672 286 checks per arm).
+
+| arm | o (range) | p95 | b̂/C min / p5 | one-way delay p5 / p50 / p95 ms | m̂ ms | W/BDP | util |
+|---|---|---|---|---|---|---|---|
+| c1_none_g10 (§4, 10 µs) | +0.0011 | 1.0011 | — | — | 2.02 | 2.04 | 1.0000 |
+| c1_none (§4, 50 µs) | +0.0005 | 1.0005 | — | — | 2.10 | 2.13 | 1.0000 |
+| scr_c1_t100 | +0.0007 | 1.0007 | 1.0007 / 1.0007 | 3.31 / 3.35 / 3.40 | 2.20 | 2.26 | 1.0000 |
+| scr_c1_t250 | +0.0013 | 1.0013 | 1.0013 / 1.0013 | 3.77 / 3.88 / 3.99 | 2.50 | 2.63 | 1.0000 |
+| scr_c1_t500 | +0.0005 | 1.0005 | 1.0005 / 1.0005 | 4.53 / 4.75 / 4.98 | 3.00 | 3.26 | 1.0000 |
+| scr_c1_t1000 | +0.0001 | 1.0001 | 1.0001 / 1.0001 | 6.05 / 6.50 / 6.95 | 4.00 | 4.50 | 1.0000 |
+| c2_both (§4, 50 µs, loss off) | +0.0474 (+0.041…+0.050) | 1.0669 | — | — | 10.0 | 2.46 | 0.9982 |
+| scr_c2_t1000 (loss off) | +0.0744 (+0.070…+0.081) | 1.1061 | 1.036 / 1.043 | 15.97 / 20.54 / 23.55 | 10.0 | 2.75 | 0.9981 |
+| scr_c2l_t50 | +0.0646 (+0.060…+0.075) | 1.0953 | 1.033 / 1.045 | 11.57 / 15.89 / 20.48 | 9.25 | 2.31 | 0.9979 |
+| scr_c2l_t100 | +0.0599 (+0.059…+0.076) | 1.0975 | 1.031 / 1.043 | 12.11 / 14.97 / 19.10 | 8.90 | 2.25 | 0.9980 |
+| scr_c2l_t250 | +0.0656 (+0.060…+0.082) | 1.0968 | 1.034 / 1.045 | 13.52 / 17.20 / 20.80 | 9.88 | 2.49 | 0.9982 |
+| scr_c2l_t500 | +0.0748 (+0.072…+0.085) | 1.1140 | 1.036 / 1.051 | 15.42 / 19.91 / 22.89 | 10.5 | 2.74 | 0.9980 |
+| scr_c2l_t1000 | +0.0829 (+0.082…+0.087) | 1.1294 | 1.039 / 1.057 | 15.09 / 19.79 / 23.15 | 10.0 | 2.76 | 0.9980 |
+
+**Scored:**
+- **c1 grid: no dose.** o stays at +0.0001 … +0.0013 from 10 µs to 1 ms (bounds held, trivially). At J = 0 a
+  uniform grid delays every stamp alike, so it adds to m̂ (2.1 → 4.0 ms) and the queue (one-way delay 3.3 →
+  6.5 ms), not to the rate. **Rule: no c1 arm reaches +0.07, so no VM stamp gauge; propose a stamp-to-wire gap
+  arm** (a per-poll random delay between quinn's stamp and the link) in `cc_sim` before any VM time.
+- **c2 grid and loss: both stored readings reproduced** (scr_c2_t1000 +0.074 against C2G1's +0.074;
+  scr_c2l_t50 +0.065 against C2L's +0.062). **Additivity held:** scr_c2l_t1000 reads +0.083 (band
+  [0.07, 0.11], sum of shares 0.090), against the VM's +0.088–0.095 on c2-type legs. In the sim, return jitter,
+  loss and a coarse grid together reach about the VM's c2 reading.
+- **Under-read:** none in any screen row (b̂/C minimum ≥ 1.031 on c2, ≥ 1.0001 on c1).
+- **Headroom (§7.5), first reading:** where b̂ over-reads more, the queue is longer: one-way delay p50 15.9 ms with
+  loss at 50 µs, 19.8–20.5 ms on the 1 ms grid (propagation 5 ms), and W/BDP 2.25–2.76. Not separated from the
+  grid's own m̂ inflation; no util cost or gain.
+
+## 11. Proposed node text, after the screen
+
+`cc-defect-bbrrs-bhat-overread` (state: measured; outcome: c2 mechanism found in the sim, c1s open):
+"Our BBR's rate estimate over-reads. A per-flight sample is bounded only by the flight's own send rate, so where
+the post-receiver delay falls across a sample as much as the forward delay rose, it re-reads the pacing rate, and
+the windowed max keeps it. In cc_sim, c2 with return jitter gives +0.047 (50 µs grid, loss off); GE loss and a
+1 ms grid add to it, +0.083 together, about the VM's +0.09 on c2-type legs. Forward jitter, host stalls and a
+uniform poll grid do not over-read: c1 at J = 0 stays ≤ +0.0013 for grids up to 1 ms, so c1s's +0.07 on the VM
+is unexplained; next is a stamp-to-wire gap arm in cc_sim. Under an app-limited source the same samples are
+admitted raise-only and b̂ climbs. No exact sender-side fix: the two-flight min removes 43–48 % but missed its
+rule. Ledger K10: DEFECT as a rate input. VM: gauge-only c2r10 and clean × 6 on the stack session."
