@@ -23,5 +23,17 @@ tr = [N * p * (1 - L) for N in (40, 70)]
 print(f"trace-based a (N_f 40-70 datagrams, s221/s209): {tr[0]:.2f}-{tr[1]:.2f} -> deaths per mark {tr[0] * S(n(14)):.4f}-{tr[1] * S(n(11.7)):.4f}")
 print(f"P(no revival before quinn's 30 s idle close | client death at 11.7-14 s): {S(n(29.9)) / S(n(14)):.2f} (one more pair) to {S(n(29.9)) / S(n(11.7)):.2f} (two)")
 print(f"doubling the death horizon (6 -> 12 s, client death ~24-26 s): deaths x {S(n(24.1)) / S(n(14)):.2f}-{S(n(24.1)) / S(n(11.7)):.2f}")
-for tr_ in (1, 2):
-    print(f"re-dial every 2 s with {tr_} chain step(s) per attempt: P(still dead after k attempts) = {(1-q)**tr_:.3f}^k, median {math.log(0.5) / (tr_ * math.log(1 - q)):.1f} attempts")
+# the chain is Bad when the leg dies, and a datagram is lost when the state BEFORE its step is Bad: the first attempt
+# is always lost, so P(still dead after k attempts of s steps each) = (1-q)^(k*s - 1)
+for st in (1, 2):
+    k = next(k for k in range(1, 99) if (1 - q) ** (k * st - 1) <= 0.5)
+    print(f"re-dial every 2 s, {st} chain step(s) per attempt: P(dead after k) = {1-q:.3f}^({st}k - 1); median {k} attempts = {2 * k} s")
+# a horizon that bounds the false-death probability at eps for a blocked sender: (1-q)^(w + 2m - 1) <= eps
+print("eps-bounded horizon H = t1*(2^m - 1), m = ceil((ln eps/ln(1-q) + 1 - w)/2):")
+for qq, lab in ((q, "sim chain, run 6.3"), (0.5, "netem-like, run 2")):
+    for eps in (1e-3, 1e-6):
+        mm = math.ceil((math.log(eps) / math.log(1 - qq) + 1 - w) / 2)
+        print(f"  {lab:<20} eps={eps:.0e}: m = {mm:>2}, H = {t1 * (2 ** mm - 1):.3g} s")
+# outage3's check: among silences that do NOT end in a death (outage3 drops halved rows), S(6 s)/S(2 s)
+for nd, lab in ((18, "12 s class"), (20, "14 s class")):
+    print(f"conditional on no death ({lab}): (S(6)-S_d)/(S(2)-S_d) = {max(S(n(6)) - S(nd), 0) / (S(n(2)) - S(nd)):.2f}")
