@@ -869,7 +869,7 @@ run_suites() {
   fi
   if [ "${SUITES_NO_TOOLS:-0}" = 1 ]; then
     echo "TOOLS-TESTS-SKIPPED (SUITES_NO_TOOLS=1: plan 67pre runs the tools tests in session 1)" >> "$SD/TESTS.txt"
-  elif [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "41" ] || [ "$PLAN" = "47" ] || [ "$PLAN" = "48" ] || [ "$PLAN" = "52" ] || [ "$PLAN" = "53" ] || [ "$PLAN" = "54b" ] || [ "$PRJ" = 1 ] || [ "$P65" = 1 ] || [ "$P67" = 1 ] || { [ "$P46" = 1 ] && [ "${LD_P46_SUITES:-0}" = "1" ]; }; then
+  elif [ "$PRJ" = 1 ] || [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$PLAN" = "41d" ] || [ "$PLAN" = "41" ] || [ "$PLAN" = "47" ] || [ "$PLAN" = "48" ] || [ "$PLAN" = "52" ] || [ "$PLAN" = "53" ] || [ "$PLAN" = "54b" ] || [ "$P65" = 1 ] || [ "$P67" = 1 ] || { [ "$P46" = 1 ] && [ "${LD_P46_SUITES:-0}" = "1" ]; }; then
     # Status 41 / 47 / 48 / 49: "the tools/l1 python tests" are all of them, except test_stubrun.py: it re-runs this very script against stubs
     # (minutes, even in its fast mode) and belongs to harness changes only, never to a measurement session.
     if [ "$P62" = 1 ] && [ "$TOOLS_REUSE" = 1 ]; then
