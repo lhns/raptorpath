@@ -364,10 +364,13 @@ pub fn child() {
         let strangers: Vec<_> = nums("SIM_STRANGER")
             .unwrap_or_default()
             .into_iter()
-            .map(|at| {
+            .enumerate()
+            .map(|(i, at)| {
                 let cfg = config::resolve(&peer(false)).unwrap().0;
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_secs_f64(at)).await;
+                    // Its own connection-id streams: the real client's would route its Initial to the live connection.
+                    raptorpath::sim::set_stream_salt(i as u64 + 1);
                     let (tun, mem) = raptorpath::tun::TunInterface::memory(1500);
                     let r = raptorpath::net::run_with_tun(cfg, tun).await;
                     drop(mem);
@@ -411,7 +414,11 @@ pub fn child() {
     println!("{}", raptorpath::test_seams::place_excess_summary());
     println!("{}", raptorpath::test_seams::place_t_summary());
     println!("{}", raptorpath::gates::get().echo_line());
-    let w = raptorpath::sim::witness();
+    // The transport controller the run read: the resolved gate value that
+    // `transport/quic.rs` `quic_cc_mode` selects on (its own echo is an
+    // `info!` the sim child has no subscriber for). `-` = unset (quinn's BBR).
+    println!("[FSCC] quic_cc={}", raptorpath::gates::get().quic_cc.as_deref().unwrap_or("-"));
+    let w =raptorpath::sim::witness();
     println!("[SIMW] rand_fills={} token_aead={}{wallchk}", w.rand_fills, w.token_aead);
     println!(
         "[SIM] seed={seed} outcome={outcome} virt_s={virt_s:.6} wall_s={:.3} events={}",
