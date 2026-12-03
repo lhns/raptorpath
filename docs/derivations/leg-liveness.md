@@ -506,7 +506,8 @@ ADR-0085 (Proposed), `docs/adr/0085-leg-rejoin-session-binding.md`:
   One pending rejoin per leg at the server: a newer connection for the leg displaces it, and it is released on a
   failed proof or T_a after the last packet heard on it.
 - Address validation (quinn's `Incoming::retry`) is deferred and named in the ADR as the available hardening.
-- Wire change, batched with ADR-0084's v11 bump. The ADR states the unpinned-mode exposure.
+- Wire change in its own `PROTOCOL_VERSION` bump, independent of ADR-0084 (frozen): main's version + 1 at merge,
+  v11 if it lands first (ADR-0085, Protocol version). The ADR states the unpinned-mode exposure.
 
 ### 8.4 (c) Session end, deliberate close and the outage kinds
 
@@ -646,7 +647,7 @@ guard rules.
 
 ### 8.7 What blocks building, and what stays debt
 
-- **Owner:** acceptance of ADR-0085 (wire change, with ADR-0084's v11).
+- **Owner:** acceptance of ADR-0085 (wire change in its own bump, not gated on ADR-0084).
 - **Paper first:** §8.8 lands in the paper before any code (FORMULA-FIRST). Done: paper §5.12.
 - **Engine code, not existing machinery:**
   - The path owner must return to its connect/accept loop for a new generation without dropping the path's view,

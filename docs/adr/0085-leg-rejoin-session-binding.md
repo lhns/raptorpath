@@ -1,6 +1,6 @@
 # ADR-0085: Leg rejoin: session binding, revival, close codes and session end
 
-## Status: Proposed (2026-12-03; not accepted). Derivation: `docs/derivations/leg-liveness.md` §8. Wire change: planned in the same `PROTOCOL_VERSION` bump as ADR-0084's v11 (one bump, both changes), refused on mismatch as ADR-0010 requires.
+## Status: Proposed (2026-12-03; not accepted). Derivation: `docs/derivations/leg-liveness.md` §8. Wire change: its own `PROTOCOL_VERSION` bump, independent of ADR-0084 (see Protocol version below), refused on mismatch as ADR-0010 requires.
 
 ## Context
 
@@ -69,10 +69,9 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
 
 ## Consequences
 
-- **A wire change, batched:** the `Handshake` layout changes; old and new builds refuse each other at the version
-  check; the golden handshake bytes in the protocol tests are re-captured. It ships in one bump with ADR-0084's
-  v11 (ADR-0084 notes that ADR-0078's receiver-timestamp plan also asked for v11; the coordinator assigns the
-  numbers).
+- **A wire change, its own bump** (Protocol version, below): the `Handshake` layout changes; old and new builds
+  refuse each other at the version check; the version pin (`protocol.rs`, "the wire version moved without its pin")
+  and the golden handshake bytes in the protocol tests are re-captured.
 - **A new direct dependency:** `ring` for HMAC and its constant-time verify. It is already in the tree through
   `rustls` (`features = ["ring"]`), so no new crate is compiled, but the direct use is new.
 - **Exposure without `--pin-cert`.** An active man-in-the-middle at the *first* handshake terminates TLS itself,
@@ -87,5 +86,29 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
   bytes received) until the client's address is validated.
 - **Address validation is deferred.** quinn's `Incoming::retry` (a Retry round trip before any server state) is
   the available hardening against spoofed-source Initials; it costs one RTT per rejoin and is not adopted here.
-- **Engine work not decided here:** the path owner's reconnect loop (new transport code, its own design review)
-  and per-generation `conn_lost`.
+- **Engine work not decided here:** the path owner's reconnect loop (new transport code, its own design review:
+  `docs/derivations/leg-rejoin-owner-loop.md`) and per-generation `conn_lost`.
+
+## Protocol version (coordinator decision, 2026-12-03)
+
+ADR-0084's build is frozen (since 2026-11-22, pending the owner's review), so it must not gate rejoin. Rejoin
+therefore does not ride ADR-0084's bump.
+
+- **What is claimed.** `PROTOCOL_VERSION` is 10 on main (`transport/protocol.rs:105`, ADR-0078's v10). ADR-0084
+  decision 4 claims v11 (`WindowFloor`, `WindowAck.passed_undelivered`; a proposed Amendment 4 in
+  `docs/derivations/tail-and-hold.md`, not in the ADR, adds `passed_by_floor` to the same bump). ADR-0078
+  decision 3's receiver-timestamp field was moved off v11 to "the next version", with no number (ADR-0078 status
+  line; ADR-0084 Consequences). None of these is built.
+- **The rule.** A version number is assigned at merge, not by an ADR: each wire change takes main's
+  `PROTOCOL_VERSION` + 1 in the commit that lands it, so numbers rise in merge order and each names exactly one
+  layout. A number written in an unbuilt ADR is a reservation that yields to merge order.
+- **Rejoin** takes main's version + 1 when it merges: **v11** if it lands before ADR-0084, as things stand. It does
+  not skip to v12 to keep ADR-0084's label: ADR-0084 could not later land below main's number either, so a skip
+  only leaves a gap.
+- **If ADR-0084 lands later**, it bumps again, to main's version + 1 at its merge (v12 if rejoin is v11), and its
+  "v11" text then needs a pointer to the number it shipped as. The same holds for ADR-0078's receiver-timestamp
+  field, and for any amendment that rides ADR-0084's bump.
+- **If ADR-0084 lands first**, it ships as v11 as written, and rejoin takes v12.
+- Accepted ADRs are not edited for this. If rejoin merges as v11, the texts that give v11 to ADR-0084 (its
+  decision 4 and Consequences, ADR-0010's status lines, ADR-0078's status line, the paper's "wire v11" mentions of
+  `WindowFloor`) are owed a pointer in that merge's documentation, as an amendment or status note, not a rewrite.
