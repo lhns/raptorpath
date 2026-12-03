@@ -1,7 +1,7 @@
 # sim-c8-honest-inputs: does the c8 fast-leg queue go with honest placement inputs, or does placement's law need changing? (registered simulator experiment, 2026-12-02)
 
 Node: `place-defect-spill-queue`. Background: `store-coupling.md` (the spill queue), ledger K05/K06 (`ledger-wave/K.md`), `inflight-count.md` (E15, branch `inflight-fix` 8082d61a).
-Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row; its decision (§4.4's H criterion and §4.7) **withdrawn on review before any row ran**. §5: round 2 redesigned (W₉₅ against the pooled control in round 1's pre-data bands, verdicts per arm, temperature arms as the positive control, fluid model re-taken from measured inputs), committed before any round-2 row; second review: run after the changes of §5.11, applied in one commit before any row.
+Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row; its decision (§4.4's H criterion and §4.7) **withdrawn on review before any row ran**. §5: round 2 redesigned (W₉₅ against the pooled control in round 1's pre-data bands, verdicts per arm, temperature arms as the positive control, fluid model re-taken from measured inputs), committed before any round-2 row; second review: run after the changes of §5.11, applied in one commit before any row. §6: round-2 results: FW UNSCOREABLE (its W 256 cell VOID by the static-store witness, a store-halving event on a 10 s grid, §6.6), so D3/D4/D6 (FWX) are NOT DECIDED; F LEAVES, MW and FWX PARTIAL, hotter T does not remove the queue; post hoc (§6.7, not a result) FW would read LEAVES.
 
 ## 1. Fidelity first: the simulator must reproduce the stored c8 static map (pass clause, written before reading any row)
 
@@ -764,3 +764,146 @@ The second review (Fable, 2026-12-03) cleared the run after these changes. It co
 - `rows.sh` gained a 7th argument, the tag, which names its build log, binary copy and job list. With it, one arm can run two invocations at once; the row file names are unchanged.
 - Then `score3.py topup`, and the top-up seeds 221–224 if any cell needs them.
 - **Rows:** 1 042 plus 60 fixed extension rows.
+
+## 6. Round 2 results (scored against §5 as registered, with §5.11)
+
+### 6.1 Timeline and what ran
+
+| when (UTC) | what |
+|---|---|
+| 23:22:02 | Registration final: `f1a799d9` committed (pushed 23:22:06). |
+| 23:22:43 | A first launch was stopped within seconds, before any row ran. A shell setting had emptied the source tree; the containers were removed. |
+| 23:23:25 | Relaunch: containers `m2` (`b87dedbc`) and `f2` (`b2193de6`), each running `run-m.sh` / `run-f.sh` unchanged. |
+| 23:34:12 | First row done (after cold builds). |
+| 01:22:51 | Grid done: 1 102 rows. 19 of them hit the virtual-time limit (`rc=101`) and are NO_DATA. |
+| 01:25–01:34 | Top-up round (one, per §5.3), run by `topup-m.sh` / `topup-f.sh`: 72 rows. |
+
+- **Binaries.** Every row's binary is one sha per container: `ae92686f…` (m), `567ae4cf…` (f) (`r2-done-*.txt`).
+- **Top-up.** `topup.out` listed cells 256 and 2048 (M 256 and FWXT30 2048 had n = 7). Seeds 221–224 ran there for every arm. Afterwards `topup2.out` still lists 256, because FW's 256 cell is VOID (below). It was not re-run: §5.3 allows one round only.
+- **Added after rows existed.** `topup-m.sh` and `topup-f.sh` (mechanical, per §5.3), plus `posthoc3.py` and `halving3.py`, both post hoc. In `score3.py`, one print loop now iterates in sorted order; its output had depended on the hash seed. No rule changed.
+- **Data.**
+  - The committed re-scoring extract `r2-extract.txz` is 7.7 MB, sha256 `adf24f700f443fd2c42ff956997df85fff06cd2d211e9eede70013e7d205743d`, tarred `--owner=0 --group=0 --numeric-owner`.
+  - Its `rows/` hold the grid and top-up rows. Its `ident/` holds the four witness-I inputs: new idM and fid `-c.log`; new idFW and round-1 FW W 320 s101 `-all.log`, reduced.
+  - `score3.py score` on the extract prints `reg3.out` exactly. The one difference is the two identity rows in the stall table, which the extract keeps in `ident/`.
+  - The full slim tars are not committed.
+
+### 6.2 Witnesses
+
+- **R (release identity): PASS.** `02cf9213`, `3a94ad8e` and `b87dedbc` all give sha `803667165f5c`.
+- **I (identity rows): PASS.**
+  - The new idM W 320 s42 `-c.log` is byte-equal to the fidelity run's.
+  - The new idFW W 320 s101 client `[DIAG]` lines equal round 1's.
+- **Arm witnesses: PASS for all 9 arms** (seam W, seam X, T echo, gate-off, count).
+- **Pooled control: 106.11 Mbit/s, n = 50** (M/MW/F/FW). With FWX included it is 106.36 Mbit/s, n = 64, and no W₉₅ moves by more than 2.7.
+
+### 6.3 Per-arm verdicts (registered)
+
+| arm | W₉₅ [90 %] | r [90 %] | verdict |
+|---|---|---|---|
+| M | 324.8 [318.8, 336.9] | — | — |
+| MW | 298.8 [286.4, 305.7] | 0.50 [0.42, 0.77] | **PARTIAL** (interval straddles 0.7) |
+| F | 322.2 [316.2, 330.8] | 0.05 [−0.08, 0.23] | **LEAVES** |
+| FW | undefined | — | **UNSCOREABLE**: the W 256 cell is VOID (§5.3 step 3) |
+| FWX | 299.2 [296.6, 307.0] | 0.49 [0.38, 0.58] | **PARTIAL** |
+| MWT30 | 305.4 [297.4, 315.5] | 0.37 [0.16, 0.57] | **PARTIAL** (straddles 0.3) |
+| MWT60 | 319.0 [314.7, 340.8] | 0.11 [−0.23, 0.28] | **LEAVES** |
+| FWXT30 | 299.9 [293.4, 304.4] | 0.48 [0.42, 0.64] | **PARTIAL** |
+| FWXT60 | 304.3 [300.8, 308.8] | 0.39 [0.33, 0.51] | **PARTIAL** |
+
+**Why FW is unscoreable.** Two of FW's W 256 rows fail the static-store witness: s209 (capw 0.47) and top-up s221 (0.47). Neither has a stall kind. By §5.3 step 3, more than one failing row voids the cell. With a static cell empty, W₉₅(FW) is undefined, and §5.5 reads UNSCOREABLE. The failure is an event in the engine (§6.6); the scorer behaved as registered.
+
+### 6.4 Decision lines (registered)
+
+- **D1 count fix alone (F):** the count fix alone **leaves** the spill queue.
+- **D2 window alone (MW):** the honest window **partly removes** the spill queue while placement reads main's count. This is not an inputs-suffice outcome.
+- **D3 both inputs honest (FW):** **NOT DECIDED** (FW UNSCOREABLE).
+- **D4 load-term form (FWX against FW):** **NOT DECIDED** (FW UNSCOREABLE).
+- **D5 FWX against MW:** W₉₅(FWX) − W₉₅(MW) = 0.4 [−3.5, 14.5]: **not separated.**
+- **D6 on the FWX machine (positive control):** **NOT DECIDED** (FW UNSCOREABLE).
+- **D6 on the MW machine:** **T DOES NOT REMOVE IT** on the window-only machine (to 0.60).
+
+**The experiment's question is not answered.** It asked whether honest placement inputs fix the fast-leg queue at c8, or whether placement's law must change. That reading is D3/D4, and FW is unscoreable.
+
+What does stand:
+- Neither input alone removes the queue: F leaves it, MW removes part.
+- The excess form on honest inputs (FWX) removes part and is not separated from MW.
+- Hotter T does not remove the queue on either machine.
+
+### 6.5 Predictions (registered, three-way)
+
+| prediction | result |
+|---|---|
+| R1 M, MW, F, FW | HOLDS (FW on 6 scoreable cells) |
+| R2 MW > M at W ≤ 320 | HOLDS |
+| R3 F > M at 224–320, ratio 1.05–1.6 | NOT SHOWN (not shown at 224; ratio 1.22) |
+| R4 FW < MW at 224–384 | NOT SHOWN |
+| W-rep M, MW, F | HOLDS |
+| W-rep FW | NOT SHOWN |
+| W-band FWX | HOLDS |
+| W-band MWT30 (244.1–270.9) | **REFUTED** (305.4) |
+| W-band FWXT30 (249.0–281.7) | **REFUTED** (299.9) |
+| V MW PARTIAL, F LEAVES, FWX PARTIAL/REMOVES | HOLDS |
+| V FW | UNSCORED |
+| V MWT30 REMOVES, V FWXT30 REMOVES | **REFUTED** (both PARTIAL) |
+| X1 crossover, X2 s₀ ordering, X3 S_FWX/model, T1 | HOLDS |
+| S1 (stall rate M vs MW) | **REFUTED** (0.155 vs 0.056, p = 0.006) |
+| S2 (F, FW, FWX stall rates) | **REFUTED** |
+
+**The temperature arms did not act as the intended positive control.**
+- Hotter T raises the share monotonically: at W 192, S rises from 0.044 (MW) to 0.090 (MWT30) and 0.160 (MWT60).
+- Yet W₉₅ gets worse at T 0.60 on both machines: MWT60 319.0 against MW 298.8, and FWXT60 304.3 against FWX 299.2.
+- At T 0.60 the share is flat in W (≈ 0.165 at every W): placement no longer tracks the queue, and goodput at low W falls (gp/ctl 0.70–0.72 at W 192).
+- The fluid model's T predictions (§5.7) are refuted at both temperatures.
+
+**Leg-1 LATE readout (§5.11; reported, not scored).** The share of LATE ticks with I₁ > W₁ = 95.4:
+- FWX: 0.00 at W 192 rising to 0.38 at 320 and 0.99 at 448.
+- FWXT60: already 0.46 at W 256.
+
+So below W ≈ 300 the excess form's leg-1 term is mostly zero on FWX; the 97 % of the smoke rows is the deep-queue end of this curve.
+
+**M's dynamic cell has n = 1** for goodput (9 of 10 rows are late stalls). It is not scored by any rule.
+
+### 6.6 Finding: the store window halves on a 10 s grid (post hoc readout, `halving3.py`)
+
+**The event.**
+- In 40 static rows of round 2 (23 that survive the earlier voids, plus rows NO_DATA or stalled), the store window C leaves W during LATE.
+- In most of them it drops to exactly W/2, with O = C. Since W/2 is the static path pool (`RWM_STORE_PATH_POOL`), C most likely falls to the pool, but that is not shown.
+- Often it never returns.
+
+**Its timing.**
+- The onsets cluster at t = 22.2, 32.2, 42.2, 52.2 and 62.2 s (29 of 40 within 0.3 s of 10 k + 2.2 s).
+- `src` dips at the onset tick.
+- FW W 256 s209 and s221, two different seeds, both halve at exactly t = 52.2 s.
+
+This is a scenario-timed engine event, not noise. The rows are deterministic per seed: idM reproduced byte-equal.
+
+**How often.**
+
+| arm | M | MW | F | FW | FWX | MWT30 | MWT60 | FWXT30 | FWXT60 |
+|---|---|---|---|---|---|---|---|---|---|
+| rows | 6 | 1 | 1 | 7 | 5 | 4 | 7 | 5 | 4 |
+
+- Round 1 had 3 such rows in 288 (`halving3-r1.out`).
+- Round 1's F W 320 s107, the row that voided round 1's deciding cell, is the same event: onset 24.2 s, C to W/2.
+- So the event voided a deciding cell in both rounds.
+
+**What is not known.** Whether the trigger is in the store (a pool fallback) or in the scenario's 10 s phase, and why rows with a window seam show it more often (FW 7, MWT60 7, against MW 1). Unexplained.
+
+### 6.7 Post hoc sensitivity: FW with the cell-void rule lifted (not a result)
+
+`posthoc3.py` reruns `score3.py` with one change: a cell keeps its rows that pass the static-store witness, even when more than one row fails. The only cell this changes is FW W 256, which goes from n = 0 to n = 11. That cell lies far below FW's crossing (304–320). `posthoc3.out`:
+
+- **FW:** W₉₅ 318.7 [313.1, 329.7], r = 0.12 [−0.02, 0.28]: would read LEAVES.
+- **D3** would read "with both inputs honest, placement leaves the spill queue".
+- **D4** would read LOAD-TERM FORM (part): W₉₅(FWX) − W₉₅(FW) = −19.5 [−27.2, −13.0].
+- **D6 (FWX machine)** would read NOT T EITHER.
+- Every other arm's verdict is unchanged.
+
+**This is not a decision.** The registered rule makes FW unscoreable. Whether to re-register the cell-void rule (for example, to treat the halving as its own void class) and rescore, or to rerun FW W 256, is an owner/coordinator call.
+
+### 6.8 Files
+
+- **Scorer output:** `reg3.out` (registered score) and `posthoc3.out` (post hoc).
+- **Top-up and readouts:** `topup.out`, `topup2.out`, `halving3.out`, `halving3-r1.out`.
+- **Run records:** `r2-done-{m2,f2,m3,f3}.txt` (per-row rc, time, binary sha) and `r2-run-*.log` (container start and end).
+- **Data:** `r2-extract.txz` (re-scoring extract).

@@ -463,7 +463,7 @@ def score(args):
         print(f"  count witness k0/k1/a1 {a}: {ks}")
     for a in sorted(X_ON):
         print(f"  leg-1 LATE share of ticks with I1 > W1 = 95.4, {a}: " + " ".join(f"{w}:{med(cells[(a, w)]['sh'], 'x1'):.2f}" for w in WS if cells[(a, w)]["sh"]))
-    for a in X_ON:
+    for a in sorted(X_ON):
         v = cells[(a, 192)]["sh"]
         if v:
             print(f"  {a} at W 192: I0/W0 = {med(v, 'I', 0) / 152.6:.3f}; excess non-zero share on leg 0 = {st.median(r['px'][1] / max(1, r['px'][2]) for r in v):.3f}")
