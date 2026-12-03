@@ -77,7 +77,8 @@ impl Cell {
             env.push(("SIM_IDLE_S", s.to_string()));
         }
         env.extend(self.env);
-        run(&Scenario {
+        let port = self.port;
+        let r = run(&Scenario {
             seed: 301,
             paths: self.paths,
             bytes: (self.mbit * 1e6 / 8.0 * self.secs) as usize,
@@ -86,9 +87,15 @@ impl Cell {
             loss: 0.0,
             jitter_ms: 4,
             limit_s: 500,
-            port: self.port,
+            port,
             env,
-        })
+        });
+        // `RJ_DUMP=<dir>`: keep each row's whole log for a look (`<dir>/<port>.log`).
+        if let Ok(d) = std::env::var("RJ_DUMP") {
+            let _ = std::fs::create_dir_all(&d);
+            let _ = std::fs::write(format!("{d}/{port}.log"), &r.log);
+        }
+        r
     }
 }
 
