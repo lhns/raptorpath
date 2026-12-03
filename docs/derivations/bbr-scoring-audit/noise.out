@@ -1,0 +1,323 @@
+SCORER tools/l1/place41b_score.py git blob 4e533e41 (b93c019e: 4e533e41); N_PERM 10000 seed 4141; clause set v2
+
+== reproduction: the registered scores (must equal host-score.txt) ==
+PAIR 69a G1: B vs G (bbr_rs + gate)  [scored, reproduced]  n per cell c1s-400:12+12 c1d-400:12+12 c2-100:12+12 c8-100:12+12
+  family clauses 22  family p 0.0009  min-p 0.0001 at c1s-400 cpu_cli/GB  critical min-p (5 % of the null) 0.0030
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c1s-400 goodput            |  1.0753 | 0.9982 |    -   | 0.0490 | 0.0280 | - | -
+  CLAUSE c1s-400 cpu_cli/GB         |  1.0339 | 0.0001 |    -   | 0.0240 | 0.0203 | FLAG | BELOW
+  CLAUSE c1s-400 cpu_srv/GB         |  0.9861 | 0.8262 |    -   | 0.0240 | 0.0402 | - | -
+  CLAUSE c1s-400 lag_E_cli          |  1.0073 | 0.6137 |    -   | 0.9760 | 0.3624 | - | -
+  CLAUSE c1s-400 lag_E_srv          |  0.8547 | 0.9223 |    -   | 0.6119 | 0.2835 | - | -
+  CLAUSE c1d-400 goodput            |  1.0111 | 0.8830 |    -   | 0.0560 | 0.1236 | - | -
+  CLAUSE c1d-400 cpu_cli/GB         |  1.0351 | 0.0601 |    -   | 0.0650 | 0.0527 | - | -
+  CLAUSE c1d-400 cpu_srv/GB         |  1.0056 | 0.2994 |    -   | 0.0650 | 0.0468 | - | -
+  CLAUSE c1d-400 lag_E_cli          |  1.1416 | 0.5674 |    -   | 0.7699 | 0.5804 | - | -
+  CLAUSE c1d-400 lag_E_srv          |  0.9718 | 0.3124 |    -   | 0.8845 | 0.5070 | - | -
+  CLAUSE c2-100 goodput            |  0.9948 | 0.0001 |    -   | 0.0140 | 0.0033 | FLAG | BELOW
+  CLAUSE c2-100 cpu_cli/GB         |  1.0811 | 0.0001 |    -   | 0.0630 | 0.0214 | FLAG | BELOW
+  CLAUSE c2-100 cpu_srv/GB         |  1.0724 | 0.0001 |    -   | 0.0630 | 0.0337 | FLAG | BELOW
+  CLAUSE c2-100 lag_E_cli          |  1.0644 | 0.3883 |    -   | 0.3642 | 0.2015 | - | -
+  CLAUSE c2-100 lag_E_srv          |  1.1568 | 0.4375 |    -   | 0.4828 | 0.3138 | - | -
+  CLAUSE c2-100 inorder_delay_mean |  0.1274 | 1.0000 |    -   | 0.0500 | 0.0177 | - | -
+  CLAUSE c8-100 goodput            |  1.0809 | 1.0000 |    -   | 0.0400 | 0.0141 | - | -
+  CLAUSE c8-100 cpu_cli/GB         |  1.0873 | 0.0001 |    -   | 0.1160 | 0.0266 | FLAG | BELOW
+  CLAUSE c8-100 cpu_srv/GB         |  0.8410 | 1.0000 |    -   | 0.1160 | 0.0750 | - | -
+  CLAUSE c8-100 lag_E_cli          |  0.8917 | 0.9858 |    -   | 0.2621 | 0.2214 | - | -
+  CLAUSE c8-100 lag_E_srv          |  0.9398 | 0.4218 |    -   | 0.3327 | 0.3095 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  0.0268 | 1.0000 |    -   | 0.2237 | 0.0849 | - | -
+
+PAIR 69a G2: B vs Z (both arms off)  [scored, reproduced; decision-identical, other binary]  n per cell c1s-400:12+12 c1d-400:12+12 c2-100:12+12 c8-100:12+12
+  family clauses 22  family p 0.0728  min-p 0.0045 at c2-100 cpu_cli/GB  critical min-p (5 % of the null) 0.0030
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c1s-400 goodput            |  1.0163 | 0.8274 |    -   | 0.0490 | 0.0341 | - | -
+  CLAUSE c1s-400 cpu_cli/GB         |  1.0160 | 0.0105 |    -   | 0.0240 | 0.0177 | FLAG | -
+  CLAUSE c1s-400 cpu_srv/GB         |  1.0102 | 0.3310 |    -   | 0.0240 | 0.0311 | - | -
+  CLAUSE c1s-400 lag_E_cli          |  1.0595 | 0.4304 |    -   | 0.5602 | 0.1663 | - | -
+  CLAUSE c1s-400 lag_E_srv          |  1.0120 | 0.6011 |    -   | 0.2452 | 0.1164 | - | -
+  CLAUSE c1d-400 goodput            |  0.9645 | 0.2021 |    -   | 0.0560 | 0.0471 | - | -
+  CLAUSE c1d-400 cpu_cli/GB         |  1.0069 | 0.0992 |    -   | 0.0650 | 0.0271 | - | -
+  CLAUSE c1d-400 cpu_srv/GB         |  1.0037 | 0.1197 |    -   | 0.0650 | 0.0289 | - | -
+  CLAUSE c1d-400 lag_E_cli          |  1.0952 | 0.1694 |    -   | 1.0053 | 0.4102 | - | -
+  CLAUSE c1d-400 lag_E_srv          |  1.1443 | 0.2311 |    -   | 0.9113 | 0.3129 | - | -
+  CLAUSE c2-100 goodput            |  0.9991 | 0.1718 |    -   | 0.0140 | 0.0012 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  1.0262 | 0.0045 |    -   | 0.0630 | 0.0149 | FLAG | -
+  CLAUSE c2-100 cpu_srv/GB         |  1.0277 | 0.0482 |    -   | 0.0630 | 0.0417 | FLAG | -
+  CLAUSE c2-100 lag_E_cli          |  0.9348 | 0.6917 |    -   | 0.2792 | 0.1838 | - | -
+  CLAUSE c2-100 lag_E_srv          |  0.8748 | 0.3893 |    -   | 0.2621 | 0.2724 | - | -
+  CLAUSE c2-100 inorder_delay_mean |  1.0072 | 0.1021 |    -   | 0.0500 | 0.0155 | - | -
+  CLAUSE c8-100 goodput            |  1.0105 | 0.9693 |    -   | 0.0400 | 0.0224 | - | -
+  CLAUSE c8-100 cpu_cli/GB         |  1.0129 | 0.1416 |    -   | 0.1160 | 0.0221 | - | -
+  CLAUSE c8-100 cpu_srv/GB         |  1.0142 | 0.1416 |    -   | 0.1160 | 0.0264 | - | -
+  CLAUSE c8-100 lag_E_cli          |  1.0068 | 0.4806 |    -   | 0.3911 | 0.3733 | - | -
+  CLAUSE c8-100 lag_E_srv          |  1.1695 | 0.3093 |    -   | 0.4081 | 0.2139 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  1.0073 | 0.6987 |    -   | 0.1439 | 0.1042 | - | -
+
+PAIR 69c1 G3: B vs R4 (bbr_rs alone)  [scored, reproduced]  n per cell c1s-400:12+12 c1d-400:12+12 c2-100:12+12 c8-100:12+12
+  family clauses 22  family p 0.0017  min-p 0.0001 at c8-100 goodput  critical min-p (5 % of the null) 0.0031
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c1s-400 goodput            |  1.0557 | 1.0000 |    -   | 0.0490 | 0.0425 | - | -
+  CLAUSE c1s-400 cpu_cli/GB         |  0.9969 | 0.3096 |    -   | 0.0240 | 0.0110 | - | -
+  CLAUSE c1s-400 cpu_srv/GB         |  1.0013 | 0.7484 |    -   | 0.0240 | 0.0170 | - | -
+  CLAUSE c1s-400 lag_E_cli          |  0.9130 | 0.7937 |    -   | 0.5646 | 0.3800 | - | -
+  CLAUSE c1s-400 lag_E_srv          |  0.8229 | 0.8222 |    -   | 0.6542 | 0.2405 | - | -
+  CLAUSE c1d-400 goodput            |  1.0516 | 0.8830 |    -   | 0.0560 | 0.0811 | - | -
+  CLAUSE c1d-400 cpu_cli/GB         |  1.0164 | 0.1777 |    -   | 0.0650 | 0.0480 | - | -
+  CLAUSE c1d-400 cpu_srv/GB         |  0.9974 | 0.2769 |    -   | 0.0650 | 0.0444 | - | -
+  CLAUSE c1d-400 lag_E_cli          |  1.0889 | 0.1685 |    -   | 0.3046 | 0.2737 | - | -
+  CLAUSE c1d-400 lag_E_srv          |  0.9087 | 0.8585 |    -   | 0.6118 | 0.2764 | - | -
+  CLAUSE c2-100 goodput            |  0.9971 | 0.0049 |    -   | 0.0140 | 0.0025 | FLAG | -
+  CLAUSE c2-100 cpu_cli/GB         |  0.9973 | 0.6633 |    -   | 0.0630 | 0.0227 | - | -
+  CLAUSE c2-100 cpu_srv/GB         |  0.9914 | 0.7390 |    -   | 0.0630 | 0.0419 | - | -
+  CLAUSE c2-100 lag_E_cli          |  0.7148 | 1.0000 |    -   | 0.2581 | 0.2275 | - | -
+  CLAUSE c2-100 lag_E_srv          |  0.9030 | 0.7297 |    -   | 0.2838 | 0.3043 | - | -
+  CLAUSE c2-100 inorder_delay_mean |  1.0167 | 0.0263 |    -   | 0.0524 | 0.0236 | FLAG | -
+  CLAUSE c8-100 goodput            |  0.9732 | 0.0001 |    -   | 0.0400 | 0.0138 | FLAG | BELOW
+  CLAUSE c8-100 cpu_cli/GB         |  1.0302 | 0.0066 |    -   | 0.1160 | 0.0345 | FLAG | -
+  CLAUSE c8-100 cpu_srv/GB         |  1.0334 | 0.0609 |    -   | 0.1160 | 0.0507 | - | -
+  CLAUSE c8-100 lag_E_cli          |  1.1892 | 0.0844 |    -   | 0.3105 | 0.3810 | - | -
+  CLAUSE c8-100 lag_E_srv          |  1.2443 | 0.0859 |    -   | 0.3507 | 0.3086 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  1.4303 | 0.0001 |    -   | 0.1316 | 0.1252 | FLAG | BELOW
+
+== interleaved pairs, other binary, decision-identical (Z = CAND binary with both arms off) ==
+PAIR 69c1 G3: B vs Z (c2, c8)  [interleaved; decision-identical]  n per cell c2-100:12+12 c8-100:12+12
+  family clauses 12  family p 0.0657  min-p 0.0072 at c2-100 lag_E_srv  critical min-p (5 % of the null) 0.0052  | reversed: family p 0.8406 min-p 0.1945 at c8-100 lag_E_srv
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c2-100 goodput            |  1.0008 | 0.7269 | 0.3121 | 0.0140 | 0.0025 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  1.0063 | 0.1728 | 0.8506 | 0.0630 | 0.0227 | - | -
+  CLAUSE c2-100 cpu_srv/GB         |  1.0045 | 0.6005 | 0.4298 | 0.0630 | 0.0419 | - | -
+  CLAUSE c2-100 lag_E_cli          |  1.0182 | 0.3024 | 0.7300 | 0.2581 | 0.2275 | - | -
+  CLAUSE c2-100 lag_E_srv          |  1.1266 | 0.0072 | 0.9928 | 0.2838 | 0.3043 | FLAG | -
+  CLAUSE c2-100 inorder_delay_mean |  1.0159 | 0.1254 | 0.9006 | 0.0524 | 0.0236 | - | -
+  CLAUSE c8-100 goodput            |  1.0047 | 0.7205 | 0.3088 | 0.0400 | 0.0138 | - | -
+  CLAUSE c8-100 cpu_cli/GB         |  1.0044 | 0.5267 | 0.4915 | 0.1160 | 0.0345 | - | -
+  CLAUSE c8-100 cpu_srv/GB         |  1.0169 | 0.2533 | 0.7598 | 0.1160 | 0.0507 | - | -
+  CLAUSE c8-100 lag_E_cli          |  1.0595 | 0.5236 | 0.5236 | 0.3105 | 0.3810 | - | -
+  CLAUSE c8-100 lag_E_srv          |  0.9488 | 0.8246 | 0.1945 | 0.3507 | 0.3086 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  1.0342 | 0.1175 | 0.9028 | 0.1316 | 0.1252 | - | -
+
+PAIR 69a G2: B vs Z, c2 + c8 only (same 12 clauses as G3's Z)  [interleaved; decision-identical]  n per cell c2-100:12+12 c8-100:12+12
+  family clauses 12  family p 0.0394  min-p 0.0041 at c2-100 cpu_cli/GB  critical min-p (5 % of the null) 0.0055  | reversed: family p 0.2866 min-p 0.0369 at c8-100 goodput
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c2-100 goodput            |  0.9991 | 0.1701 | 0.8667 | 0.0140 | 0.0012 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  1.0262 | 0.0041 | 0.9965 | 0.0630 | 0.0149 | FLAG | BELOW
+  CLAUSE c2-100 cpu_srv/GB         |  1.0277 | 0.0480 | 0.9595 | 0.0630 | 0.0417 | FLAG | -
+  CLAUSE c2-100 lag_E_cli          |  0.9348 | 0.6924 | 0.3432 | 0.2792 | 0.1838 | - | -
+  CLAUSE c2-100 lag_E_srv          |  0.8748 | 0.3940 | 0.6494 | 0.2621 | 0.2724 | - | -
+  CLAUSE c2-100 inorder_delay_mean |  1.0072 | 0.1012 | 0.9197 | 0.0500 | 0.0155 | - | -
+  CLAUSE c8-100 goodput            |  1.0105 | 0.9700 | 0.0369 | 0.0400 | 0.0224 | FLAG | -
+  CLAUSE c8-100 cpu_cli/GB         |  1.0129 | 0.1432 | 0.8839 | 0.1160 | 0.0221 | - | -
+  CLAUSE c8-100 cpu_srv/GB         |  1.0142 | 0.1382 | 0.8787 | 0.1160 | 0.0264 | - | -
+  CLAUSE c8-100 lag_E_cli          |  1.0068 | 0.4749 | 0.5727 | 0.3911 | 0.3733 | - | -
+  CLAUSE c8-100 lag_E_srv          |  1.1695 | 0.3074 | 0.7254 | 0.4081 | 0.2139 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  1.0073 | 0.6965 | 0.3497 | 0.1439 | 0.1042 | - | -
+
+PAIR 69b A (Auto): B vs Z  [interleaved, 6+6, Auto; decision-identical]  n per cell c2-100:6+6 c8-100:6+6
+  family clauses 12  family p 0.2012  min-p 0.0230 at c8-100 goodput  critical min-p (5 % of the null) 0.0072  | reversed: family p 0.0539 min-p 0.0074 at c2-100 lag_E_srv
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c2-100 goodput            |  1.0016 | 0.4378 | 0.6815 | 0.0140 | 0.0036 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  0.9919 | 0.6628 | 0.4478 | 0.0630 | 0.0225 | - | -
+  CLAUSE c2-100 cpu_srv/GB         |  0.9966 | 0.7730 | 0.3288 | 0.0630 | 0.0314 | - | -
+  CLAUSE c2-100 lag_E_cli          |  0.8895 | 0.8534 | 0.2353 | 0.2215 | 0.2675 | - | -
+  CLAUSE c2-100 lag_E_srv          |  0.8159 | 0.9972 | 0.0074 | 0.2302 | 0.3100 | FLAG | -
+  CLAUSE c2-100 inorder_delay_mean |  1.0082 | 0.2292 | 0.8517 | 0.0500 | 0.0231 | - | -
+  CLAUSE c8-100 goodput            |  0.9889 | 0.0230 | 0.9922 | 0.0400 | 0.0146 | FLAG | -
+  CLAUSE c8-100 cpu_cli/GB         |  1.0036 | 0.3291 | 0.7681 | 0.1160 | 0.0291 | - | -
+  CLAUSE c8-100 cpu_srv/GB         |  1.0556 | 0.4446 | 0.6700 | 0.1160 | 0.0913 | - | -
+  CLAUSE c8-100 lag_E_cli          |  0.9077 | 0.5792 | 0.5594 | 0.1464 | 0.1999 | - | -
+  CLAUSE c8-100 lag_E_srv          |  1.0790 | 0.3277 | 0.7786 | 0.2201 | 0.3084 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  0.8809 | 0.6721 | 0.4494 | 0.5141 | 0.5207 | - | -
+
+PAIR 69b RT (Realtime rho=1): B vs Z  [interleaved, Realtime; decision-identical]  n per cell c2-100:12+12
+  family clauses 6  family p 0.0004  min-p 0.0001 at c2-100 cpu_cli/GB  critical min-p (5 % of the null) 0.0115  | reversed: family p 0.0010 min-p 0.0002 at c2-100 inorder_delay_mean
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c2-100 goodput            |  1.0056 | 0.9028 | 0.1196 | 0.0140 | 0.0128 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  1.0796 | 0.0001 | 1.0000 | 0.0630 | 0.0385 | FLAG | BELOW
+  CLAUSE c2-100 cpu_srv/GB         |  1.1402 | 0.0002 | 1.0000 | 0.0630 | 0.0744 | FLAG | BELOW
+  CLAUSE c2-100 lag_E_cli          |  0.7601 | 0.9823 | 0.0234 | 0.4320 | 0.2446 | FLAG | -
+  CLAUSE c2-100 lag_E_srv          |  0.7272 | 0.9836 | 0.0226 | 0.5242 | 0.5186 | FLAG | -
+  CLAUSE c2-100 inorder_delay_mean |  0.8625 | 0.9995 | 0.0002 | 0.0599 | 0.0230 | FLAG | BELOW
+
+PAIR 69c1 D (Realtime, DIAG off): Boff vs Zoff  [interleaved, Realtime, diagnostics off; decision-identical]  n per cell c2-100:12+12
+  family clauses 6  family p 0.7449  min-p 0.4704 at c2-100 goodput  critical min-p (5 % of the null) 0.0226  | reversed: family p 0.4745 min-p 0.2637 at c2-100 cpu_srv/GB
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c2-100 goodput            |  1.0014 | 0.4704 | 0.5764 | 0.0140 | 0.0143 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  0.9851 | 0.6902 | 0.3502 | 0.0630 | 0.0469 | - | -
+  CLAUSE c2-100 cpu_srv/GB         |  0.9512 | 0.7684 | 0.2637 | 0.0630 | 0.1038 | - | -
+  CLAUSE c2-100 lag_E_cli          |       - | 1.0000 | 1.0000 | 0.0500 | - | - | -
+  CLAUSE c2-100 lag_E_srv          |       - | 1.0000 | 1.0000 | 0.0500 | - | - | -
+  CLAUSE c2-100 inorder_delay_mean |       - | 1.0000 | 1.0000 | 0.0500 | - | - | -
+
+PAIR 69c1 D (Realtime, DIAG on): Bon vs Zon  [interleaved, Realtime, diagnostics on; decision-identical]  n per cell c2-100:12+12
+  family clauses 6  family p 0.8013  min-p 0.2660 at c2-100 lag_E_srv  critical min-p (5 % of the null) 0.0099  | reversed: family p 0.8447 min-p 0.2843 at c2-100 cpu_srv/GB
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c2-100 goodput            |  1.0009 | 0.3848 | 0.6581 | 0.0140 | 0.0159 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  1.0248 | 0.3755 | 0.6457 | 0.0630 | 0.0301 | - | -
+  CLAUSE c2-100 cpu_srv/GB         |  0.9849 | 0.7441 | 0.2843 | 0.0630 | 0.0497 | - | -
+  CLAUSE c2-100 lag_E_cli          |  0.8692 | 0.5734 | 0.4446 | 0.5811 | 0.4861 | - | -
+  CLAUSE c2-100 lag_E_srv          |  1.0088 | 0.2660 | 0.7611 | 0.8153 | 0.7540 | - | -
+  CLAUSE c2-100 inorder_delay_mean |  1.0008 | 0.6579 | 0.3885 | 0.2710 | 0.2602 | - | -
+
+== same binary (BASE dd0655d1, main 3906ac6f), NOT interleaved: drift is confounded with the label ==
+PAIR 69a: G1's B vs G2's B (same session, consecutive stages)  [same binary, same session, stage order]  n per cell c1s-400:12+12 c1d-400:12+12 c2-100:12+12 c8-100:12+12
+  family clauses 22  family p 0.8511  min-p 0.1191 at c8-100 goodput  critical min-p (5 % of the null) 0.0030  | reversed: family p 0.0287 min-p 0.0018 at c8-100 cpu_cli/GB
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c1s-400 goodput            |  1.0215 | 0.9554 | 0.0503 | 0.0490 | 0.0280 | - | -
+  CLAUSE c1s-400 cpu_cli/GB         |  0.9842 | 0.9631 | 0.0422 | 0.0240 | 0.0203 | FLAG | -
+  CLAUSE c1s-400 cpu_srv/GB         |  0.9762 | 0.9779 | 0.0209 | 0.0240 | 0.0402 | FLAG | -
+  CLAUSE c1s-400 lag_E_cli          |  0.7369 | 0.9928 | 0.0102 | 0.9760 | 0.3624 | FLAG | -
+  CLAUSE c1s-400 lag_E_srv          |  0.8954 | 0.9891 | 0.0130 | 0.6119 | 0.2835 | FLAG | -
+  CLAUSE c1d-400 goodput            |  1.0365 | 0.9725 | 0.0382 | 0.0560 | 0.1236 | FLAG | -
+  CLAUSE c1d-400 cpu_cli/GB         |  0.9732 | 0.9761 | 0.0282 | 0.0650 | 0.0527 | FLAG | -
+  CLAUSE c1d-400 cpu_srv/GB         |  0.9719 | 0.9952 | 0.0060 | 0.0650 | 0.0468 | FLAG | -
+  CLAUSE c1d-400 lag_E_cli          |  0.8456 | 0.9040 | 0.1188 | 0.7699 | 0.5804 | - | -
+  CLAUSE c1d-400 lag_E_srv          |  0.8884 | 0.6127 | 0.4270 | 0.8845 | 0.5070 | - | -
+  CLAUSE c2-100 goodput            |  1.0013 | 0.9141 | 0.0971 | 0.0140 | 0.0033 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  0.9640 | 0.9969 | 0.0050 | 0.0630 | 0.0214 | FLAG | -
+  CLAUSE c2-100 cpu_srv/GB         |  0.9486 | 0.9990 | 0.0031 | 0.0630 | 0.0337 | FLAG | -
+  CLAUSE c2-100 lag_E_cli          |  0.9820 | 0.6941 | 0.3485 | 0.3642 | 0.2015 | - | -
+  CLAUSE c2-100 lag_E_srv          |  0.9156 | 0.7978 | 0.2344 | 0.4828 | 0.3138 | - | -
+  CLAUSE c2-100 inorder_delay_mean |  1.0040 | 0.6053 | 0.4363 | 0.0500 | 0.0177 | - | -
+  CLAUSE c8-100 goodput            |  0.9963 | 0.1191 | 0.9065 | 0.0400 | 0.0141 | - | -
+  CLAUSE c8-100 cpu_cli/GB         |  0.9653 | 0.9987 | 0.0018 | 0.1160 | 0.0266 | FLAG | BELOW
+  CLAUSE c8-100 cpu_srv/GB         |  0.9426 | 0.9887 | 0.0130 | 0.1160 | 0.0750 | FLAG | -
+  CLAUSE c8-100 lag_E_cli          |  0.7734 | 0.9865 | 0.0172 | 0.2621 | 0.2214 | FLAG | -
+  CLAUSE c8-100 lag_E_srv          |  0.9172 | 0.6899 | 0.3459 | 0.3327 | 0.3095 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  0.9771 | 0.8068 | 0.2427 | 0.2237 | 0.0849 | - | -
+
+PAIR 69a G1's B vs 69c1 G3's B (other session)  [same binary, cross-session]  n per cell c1s-400:12+12 c1d-400:12+12 c2-100:12+12 c8-100:12+12
+  family clauses 22  family p 0.0922  min-p 0.0061 at c2-100 cpu_srv/GB  critical min-p (5 % of the null) 0.0030  | reversed: family p 0.8452 min-p 0.1170 at c8-100 lag_E_cli
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c1s-400 goodput            |  1.0154 | 0.8548 | 0.1717 | 0.0490 | 0.0280 | - | -
+  CLAUSE c1s-400 cpu_cli/GB         |  1.0087 | 0.0406 | 0.9613 | 0.0240 | 0.0203 | FLAG | -
+  CLAUSE c1s-400 cpu_srv/GB         |  0.9947 | 0.8659 | 0.1423 | 0.0240 | 0.0402 | - | -
+  CLAUSE c1s-400 lag_E_cli          |  0.9321 | 0.9010 | 0.1269 | 0.9760 | 0.3624 | - | -
+  CLAUSE c1s-400 lag_E_srv          |  1.0103 | 0.8003 | 0.2320 | 0.6119 | 0.2835 | - | -
+  CLAUSE c1d-400 goodput            |  0.9942 | 0.7952 | 0.2350 | 0.0560 | 0.1236 | - | -
+  CLAUSE c1d-400 cpu_cli/GB         |  0.9844 | 0.8864 | 0.1282 | 0.0650 | 0.0527 | - | -
+  CLAUSE c1d-400 cpu_srv/GB         |  0.9888 | 0.8501 | 0.1640 | 0.0650 | 0.0468 | - | -
+  CLAUSE c1d-400 lag_E_cli          |  0.9456 | 0.8211 | 0.2009 | 0.7699 | 0.5804 | - | -
+  CLAUSE c1d-400 lag_E_srv          |  0.9432 | 0.4307 | 0.6091 | 0.8845 | 0.5070 | - | -
+  CLAUSE c2-100 goodput            |  1.0005 | 0.5513 | 0.4615 | 0.0140 | 0.0033 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  1.0263 | 0.0240 | 0.9814 | 0.0630 | 0.0214 | FLAG | -
+  CLAUSE c2-100 cpu_srv/GB         |  1.0410 | 0.0061 | 0.9959 | 0.0630 | 0.0337 | FLAG | -
+  CLAUSE c2-100 lag_E_cli          |  1.0772 | 0.3901 | 0.6535 | 0.3642 | 0.2015 | - | -
+  CLAUSE c2-100 lag_E_srv          |  1.1473 | 0.4765 | 0.5681 | 0.4828 | 0.3138 | - | -
+  CLAUSE c2-100 inorder_delay_mean |  1.0007 | 0.6927 | 0.3479 | 0.0500 | 0.0177 | - | -
+  CLAUSE c8-100 goodput            |  0.9851 | 0.1001 | 0.9195 | 0.0400 | 0.0141 | - | -
+  CLAUSE c8-100 cpu_cli/GB         |  1.0111 | 0.2786 | 0.7458 | 0.1160 | 0.0266 | - | -
+  CLAUSE c8-100 cpu_srv/GB         |  0.9853 | 0.5680 | 0.4832 | 0.1160 | 0.0750 | - | -
+  CLAUSE c8-100 lag_E_cli          |  0.9054 | 0.9023 | 0.1170 | 0.2621 | 0.2214 | - | -
+  CLAUSE c8-100 lag_E_srv          |  0.9864 | 0.2001 | 0.8342 | 0.3327 | 0.3095 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  0.9838 | 0.8581 | 0.1704 | 0.2237 | 0.0849 | - | -
+
+PAIR 69a G2's B vs 69c1 G3's B (other session)  [same binary, cross-session]  n per cell c1s-400:12+12 c1d-400:12+12 c2-100:12+12 c8-100:12+12
+  family clauses 22  family p 0.0019  min-p 0.0001 at c2-100 cpu_cli/GB  critical min-p (5 % of the null) 0.0031  | reversed: family p 0.9984 min-p 0.3861 at c2-100 inorder_delay_mean
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c1s-400 goodput            |  0.9939 | 0.1710 | 0.8481 | 0.0490 | 0.0341 | - | -
+  CLAUSE c1s-400 cpu_cli/GB         |  1.0248 | 0.0009 | 0.9996 | 0.0240 | 0.0177 | FLAG | BELOW
+  CLAUSE c1s-400 cpu_srv/GB         |  1.0190 | 0.0243 | 0.9766 | 0.0240 | 0.0311 | FLAG | -
+  CLAUSE c1s-400 lag_E_cli          |  1.2650 | 0.1165 | 0.8962 | 0.5602 | 0.1663 | - | -
+  CLAUSE c1s-400 lag_E_srv          |  1.1283 | 0.1961 | 0.8339 | 0.2452 | 0.1164 | - | -
+  CLAUSE c1d-400 goodput            |  0.9592 | 0.2358 | 0.8024 | 0.0560 | 0.0471 | - | -
+  CLAUSE c1d-400 cpu_cli/GB         |  1.0115 | 0.2347 | 0.8031 | 0.0650 | 0.0271 | - | -
+  CLAUSE c1d-400 cpu_srv/GB         |  1.0173 | 0.1756 | 0.8611 | 0.0650 | 0.0289 | - | -
+  CLAUSE c1d-400 lag_E_cli          |  1.1182 | 0.3421 | 0.6944 | 1.0053 | 0.4102 | - | -
+  CLAUSE c1d-400 lag_E_srv          |  1.0617 | 0.3938 | 0.6547 | 0.9113 | 0.3129 | - | -
+  CLAUSE c2-100 goodput            |  0.9992 | 0.0535 | 0.9556 | 0.0140 | 0.0012 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  1.0647 | 0.0001 | 1.0000 | 0.0630 | 0.0149 | FLAG | BELOW
+  CLAUSE c2-100 cpu_srv/GB         |  1.0974 | 0.0003 | 0.9999 | 0.0630 | 0.0417 | FLAG | BELOW
+  CLAUSE c2-100 lag_E_cli          |  1.0970 | 0.1653 | 0.8608 | 0.2792 | 0.1838 | - | -
+  CLAUSE c2-100 lag_E_srv          |  1.2531 | 0.0403 | 0.9691 | 0.2621 | 0.2724 | FLAG | -
+  CLAUSE c2-100 inorder_delay_mean |  0.9967 | 0.6591 | 0.3861 | 0.0500 | 0.0155 | - | -
+  CLAUSE c8-100 goodput            |  0.9887 | 0.3455 | 0.6862 | 0.0400 | 0.0224 | - | -
+  CLAUSE c8-100 cpu_cli/GB         |  1.0475 | 0.0005 | 1.0000 | 0.1160 | 0.0221 | FLAG | BELOW
+  CLAUSE c8-100 cpu_srv/GB         |  1.0453 | 0.0023 | 0.9981 | 0.1160 | 0.0264 | FLAG | BELOW
+  CLAUSE c8-100 lag_E_cli          |  1.1708 | 0.3064 | 0.7382 | 0.3911 | 0.3733 | - | -
+  CLAUSE c8-100 lag_E_srv          |  1.0754 | 0.2582 | 0.7629 | 0.4081 | 0.2139 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  1.0068 | 0.3059 | 0.7267 | 0.1439 | 0.1042 | - | -
+
+== same binary (CAND cae42aff, both arms off), NOT interleaved ==
+PAIR 69a G2's Z vs 69c1 G3's Z (c2, c8; other session)  [same binary, cross-session]  n per cell c2-100:12+12 c8-100:12+12
+  family clauses 12  family p 0.0024  min-p 0.0003 at c8-100 cpu_srv/GB  critical min-p (5 % of the null) 0.0057  | reversed: family p 0.9620 min-p 0.3926 at c2-100 goodput
+  CLAUSE cell clause | CAND/BASE median | p (CAND worse) | p (reversed) | tol (§21) | q95|x| of BASE splits | flags@0.05 | below crit
+  CLAUSE c2-100 goodput            |  1.0008 | 0.6517 | 0.3926 | 0.0140 | 0.0032 | - | -
+  CLAUSE c2-100 cpu_cli/GB         |  1.0440 | 0.0043 | 0.9979 | 0.0630 | 0.0370 | FLAG | BELOW
+  CLAUSE c2-100 cpu_srv/GB         |  1.0726 | 0.0130 | 0.9910 | 0.0630 | 0.0570 | FLAG | -
+  CLAUSE c2-100 lag_E_cli          |  1.1949 | 0.0596 | 0.9499 | 0.3179 | 0.4810 | - | -
+  CLAUSE c2-100 lag_E_srv          |  1.6136 | 0.0092 | 0.9941 | 0.4881 | 0.4945 | FLAG | -
+  CLAUSE c2-100 inorder_delay_mean |  1.0054 | 0.3841 | 0.6538 | 0.0500 | 0.0233 | - | -
+  CLAUSE c8-100 goodput            |  0.9831 | 0.0144 | 0.9875 | 0.0400 | 0.0146 | FLAG | -
+  CLAUSE c8-100 cpu_cli/GB         |  1.0387 | 0.0054 | 0.9970 | 0.1160 | 0.0226 | FLAG | BELOW
+  CLAUSE c8-100 cpu_srv/GB         |  1.0481 | 0.0003 | 0.9999 | 0.1160 | 0.0233 | FLAG | BELOW
+  CLAUSE c8-100 lag_E_cli          |  1.2320 | 0.0098 | 0.9929 | 0.2208 | 0.2082 | FLAG | -
+  CLAUSE c8-100 lag_E_srv          |  0.8725 | 0.4630 | 0.5529 | 0.2732 | 0.3929 | - | -
+  CLAUSE c8-100 inorder_delay_mean |  1.0337 | 0.0527 | 0.9615 | 0.2042 | 0.1379 | - | -
+
+== BASE resolution across the three 12-row B samples (q95 |x| of half-per-seed splits; blind = q95 > tol) ==
+  RES 69a G1 B   c1s-400 goodput            q95 0.0280 tol 0.0490 ok
+  RES 69a G1 B   c1s-400 cpu_cli/GB         q95 0.0203 tol 0.0240 ok
+  RES 69a G1 B   c1s-400 cpu_srv/GB         q95 0.0402 tol 0.0240 BLIND
+  RES 69a G1 B   c1s-400 lag_E_cli          q95 0.3624 tol 0.9760 ok
+  RES 69a G1 B   c1s-400 lag_E_srv          q95 0.2835 tol 0.6119 ok
+  RES 69a G1 B   c1d-400 goodput            q95 0.1236 tol 0.0560 BLIND
+  RES 69a G1 B   c1d-400 cpu_cli/GB         q95 0.0527 tol 0.0650 ok
+  RES 69a G1 B   c1d-400 cpu_srv/GB         q95 0.0468 tol 0.0650 ok
+  RES 69a G1 B   c1d-400 lag_E_cli          q95 0.5804 tol 0.7699 ok
+  RES 69a G1 B   c1d-400 lag_E_srv          q95 0.5070 tol 0.8845 ok
+  RES 69a G1 B   c2-100 goodput            q95 0.0033 tol 0.0140 ok
+  RES 69a G1 B   c2-100 cpu_cli/GB         q95 0.0214 tol 0.0630 ok
+  RES 69a G1 B   c2-100 cpu_srv/GB         q95 0.0337 tol 0.0630 ok
+  RES 69a G1 B   c2-100 lag_E_cli          q95 0.2015 tol 0.3642 ok
+  RES 69a G1 B   c2-100 lag_E_srv          q95 0.3138 tol 0.4828 ok
+  RES 69a G1 B   c2-100 inorder_delay_mean q95 0.0177 tol 0.0500 ok
+  RES 69a G1 B   c8-100 goodput            q95 0.0141 tol 0.0400 ok
+  RES 69a G1 B   c8-100 cpu_cli/GB         q95 0.0266 tol 0.1160 ok
+  RES 69a G1 B   c8-100 cpu_srv/GB         q95 0.0750 tol 0.1160 ok
+  RES 69a G1 B   c8-100 lag_E_cli          q95 0.2214 tol 0.2621 ok
+  RES 69a G1 B   c8-100 lag_E_srv          q95 0.3095 tol 0.3327 ok
+  RES 69a G1 B   c8-100 inorder_delay_mean q95 0.0849 tol 0.2237 ok
+  RES 69a G2 B   c1s-400 goodput            q95 0.0341 tol 0.0490 ok
+  RES 69a G2 B   c1s-400 cpu_cli/GB         q95 0.0177 tol 0.0240 ok
+  RES 69a G2 B   c1s-400 cpu_srv/GB         q95 0.0311 tol 0.0240 BLIND
+  RES 69a G2 B   c1s-400 lag_E_cli          q95 0.1663 tol 0.5602 ok
+  RES 69a G2 B   c1s-400 lag_E_srv          q95 0.1164 tol 0.2452 ok
+  RES 69a G2 B   c1d-400 goodput            q95 0.0471 tol 0.0560 ok
+  RES 69a G2 B   c1d-400 cpu_cli/GB         q95 0.0271 tol 0.0650 ok
+  RES 69a G2 B   c1d-400 cpu_srv/GB         q95 0.0289 tol 0.0650 ok
+  RES 69a G2 B   c1d-400 lag_E_cli          q95 0.4102 tol 1.0053 ok
+  RES 69a G2 B   c1d-400 lag_E_srv          q95 0.3129 tol 0.9113 ok
+  RES 69a G2 B   c2-100 goodput            q95 0.0012 tol 0.0140 ok
+  RES 69a G2 B   c2-100 cpu_cli/GB         q95 0.0149 tol 0.0630 ok
+  RES 69a G2 B   c2-100 cpu_srv/GB         q95 0.0417 tol 0.0630 ok
+  RES 69a G2 B   c2-100 lag_E_cli          q95 0.1838 tol 0.2792 ok
+  RES 69a G2 B   c2-100 lag_E_srv          q95 0.2724 tol 0.2621 BLIND
+  RES 69a G2 B   c2-100 inorder_delay_mean q95 0.0155 tol 0.0500 ok
+  RES 69a G2 B   c8-100 goodput            q95 0.0224 tol 0.0400 ok
+  RES 69a G2 B   c8-100 cpu_cli/GB         q95 0.0221 tol 0.1160 ok
+  RES 69a G2 B   c8-100 cpu_srv/GB         q95 0.0264 tol 0.1160 ok
+  RES 69a G2 B   c8-100 lag_E_cli          q95 0.3733 tol 0.3911 ok
+  RES 69a G2 B   c8-100 lag_E_srv          q95 0.2139 tol 0.4081 ok
+  RES 69a G2 B   c8-100 inorder_delay_mean q95 0.1042 tol 0.1439 ok
+  RES 69c1 G3 B  c1s-400 goodput            q95 0.0425 tol 0.0490 ok
+  RES 69c1 G3 B  c1s-400 cpu_cli/GB         q95 0.0110 tol 0.0240 ok
+  RES 69c1 G3 B  c1s-400 cpu_srv/GB         q95 0.0170 tol 0.0240 ok
+  RES 69c1 G3 B  c1s-400 lag_E_cli          q95 0.3800 tol 0.5646 ok
+  RES 69c1 G3 B  c1s-400 lag_E_srv          q95 0.2405 tol 0.6542 ok
+  RES 69c1 G3 B  c1d-400 goodput            q95 0.0811 tol 0.0560 BLIND
+  RES 69c1 G3 B  c1d-400 cpu_cli/GB         q95 0.0480 tol 0.0650 ok
+  RES 69c1 G3 B  c1d-400 cpu_srv/GB         q95 0.0444 tol 0.0650 ok
+  RES 69c1 G3 B  c1d-400 lag_E_cli          q95 0.2737 tol 0.3046 ok
+  RES 69c1 G3 B  c1d-400 lag_E_srv          q95 0.2764 tol 0.6118 ok
+  RES 69c1 G3 B  c2-100 goodput            q95 0.0025 tol 0.0140 ok
+  RES 69c1 G3 B  c2-100 cpu_cli/GB         q95 0.0227 tol 0.0630 ok
+  RES 69c1 G3 B  c2-100 cpu_srv/GB         q95 0.0419 tol 0.0630 ok
+  RES 69c1 G3 B  c2-100 lag_E_cli          q95 0.2275 tol 0.2581 ok
+  RES 69c1 G3 B  c2-100 lag_E_srv          q95 0.3043 tol 0.2838 BLIND
+  RES 69c1 G3 B  c2-100 inorder_delay_mean q95 0.0236 tol 0.0524 ok
+  RES 69c1 G3 B  c8-100 goodput            q95 0.0138 tol 0.0400 ok
+  RES 69c1 G3 B  c8-100 cpu_cli/GB         q95 0.0345 tol 0.1160 ok
+  RES 69c1 G3 B  c8-100 cpu_srv/GB         q95 0.0507 tol 0.1160 ok
+  RES 69c1 G3 B  c8-100 lag_E_cli          q95 0.3810 tol 0.3105 BLIND
+  RES 69c1 G3 B  c8-100 lag_E_srv          q95 0.3086 tol 0.3507 ok
+  RES 69c1 G3 B  c8-100 inorder_delay_mean q95 0.1252 tol 0.1316 ok
