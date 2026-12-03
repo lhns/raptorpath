@@ -571,6 +571,45 @@ After commit 6: the screen (`leg-liveness.md` §8.6, P1–P8, host sim). Each me
 `docs/roadmap/nodes.yaml` and the ledger row R10 in the same push. Paper §5.12 and §11.3's "leg rejoin" row
 change from "designed, not built" to the state after the merge.
 
+## 7.1 Result of the P1-P8 screen and the commit-6 timing (host sim, 200 Bulk rows, arm GB = head with the edge-only server liveness)
+
+Main with seams (MS, 194 rows scored, 6 void) against the candidate (GB, 200 rows):
+
+| P | reading |
+|---|---|
+| P1 | candidate vs commit 5 (EB): 186/200 rows raw-identical, the 14 others are the death rows; no row without a death differs. Candidate vs the padded-v10 control (CB) the same 186/14. |
+| P2 / P7 | death-row pairs 13: candidate goodput >= main in 11 (0.85), median paired change +21.2 %, mean +121.8 % |
+| P3 | deaths with >= 30 s left: main 10 of 22 never return (share 0.45, CP 0.27-0.65); candidate 0 of 22 (share 0.00, upper CP 0.13) |
+| P4 | candidate dwell, 29 returned of 29, pooled median **6.2 s, above the registered 6 s line**. By side the pool is two populations: client-side (the dialler's attempt path) median about 1.75 s; server-side (time to the next arrival from the client) median 8 s. The pooled number is a mixture and is reported as measured, not as met. Main: median 10.5 s, 10 of 22 censored. |
+| P5 / P6 | 13 of the 14 death rows carry at least one attempt on the dead side; no row without a death has one |
+| P8 | client episodes 14, over the bytes bound 0, below the 1200 B per attempt floor 0 |
+
+Goodput of the candidate against the base (BB) over all 200 rows: median 0.000 %, 163 ties, 24 up, 13 down (sign test p = 0.099). Against commit 5 (EB) 13 up, 0 down, which is the rejoin working.
+
+Commit 6 against 5 (the W256 s328 finding): the row has no client death or attempt yet finishes 63.5 s -> 74.2 s. Cause: at its first server-side death (about 18 s) commit 6 sent `IoCmd::Liveness` to the server's owner on every report tick while dead, where commit 5 sent nothing. The extra commands change that owner's wake pattern (`cmd` counter 3 against 2 at the first differing line, `paused` +1), which perturbs the timing of the run from there on. It was a real behaviour difference, not noise. Fix: the accepting end gets the liveness **edge** only (the client, which dials, keeps the level). After the fix the row finishes 63.549 s, identical to commit 5 (EB 63.549), and the first differing DIAG line of the 14 stalled rows is now their first client death or attempt. The rows that stalled in EB (`virtual_limit`) complete in 59-81 s in GB.
+
+## 7.2 The VM guard for the merge (draft stages; no VM contact, nothing registered)
+
+Rides the next batched VM session (CLAUDE.md: guards are batched, never shortened, n not cut). Form:
+`docs/derivations/guard-offbulk.md`; the arms are main (v10) and the candidate (v11, this branch's head). Because the
+two differ in the Handshake's size (§5.2: byte-visible on the sim, and a +48 B first packet pair on the VM), arm
+identity is read as **the variant guard of §3.5, two-sided**, with the predictions below, not as byte identity.
+
+| stage | cell | what it reads | prediction (to be registered with the session) |
+|---|---|---|---|
+| **core A, R, P, M** | the four core cells of `guard-offbulk.md` §2.1, off-Bulk, candidate against main, identity variant (every clause two-sided) | the repair path, the rate law's anchor term and the blend, with the rejoin build present but idle | `IDENTICAL`: the owner's loop is main's until a death (`incomings = 0`, no clock read, no `Liveness` sent); the +48 B Handshake is the only wire difference. A `NOT-IDENTICAL` on a gauge needs the §5.2 control (padded v10) before it is read as the rejoin |
+| **G, Bulk 41d** | plan 41d stage G, unchanged | Bulk did not regress (Bulk rows send no repair: a Bulk-only guard is not the guard, it is the check beside it) | the same two-sided read; the sim's 200/200 identity of commit 5 against commit 4 on Bulk is the host precedent |
+| **T** | the tunnel stage pattern of `vm-batch-1-registration.md` §3.3 | the tunnel carries a transfer with the candidate on both ends (v11 handshake end to end; a v10 peer refused) | completes; refusal counters 0 |
+| **N = 2 outage** | c8, two legs, a time-keyed one-way outage on leg 0 of D = 40 s (netem), Realtime rho = 0.99 and Bulk, candidate only (main shown for the death count) | the rejoin at scale: attempts, the return bound, the store cap recovering, repair slots on the surviving leg while one is dead | leg 0 back within T_a + 2 RTT + one report tick of the outage's end; the store cap back to its pre-outage level one tick later; coded symbols sent during the outage > 0 (Realtime); client rejoin bytes within the P8 bound; main: the leg stays dead or returns at quinn's PTO (sim P3 share 0.45 of deaths never return) |
+| **N = 1 short outage** | one leg, a one-way outage of D with H < D < T_end (D = 12 s, 6 < 12 < 30), both directions in turn | the single-leg case: the leg dies at H and is back at the outage's end, the session does not end, the transfer completes | back within the bound, no `session_end`; at N = 1 the `max(n_live, 1)` bind is counted in `[LIVE]` (`nlive0`); completion at Bulk (Realtime does not complete on main either: `rec-evict-blocker-unresolved`) |
+
+Witnesses (a failing row is VOID, as in §8.6): `[RJ]` / `[LIVE]` on every tick; an attempt in every row with a client
+death and none in a row without; the candidate's binary sha is the arm's sha. The release-visible readout is `[RJ]`
+(`net/diag.rs`, silent until the first rejoin event), so the VM rows carry it without `test-seams`; the sim-only
+`[LIVE]` is not on the VM. The sim's P1–P8 screen above is the host evidence for the predictions; where the VM
+disagrees with the sim the VM wins and the node is reopened (a VM death is about 100 x rarer than a sim row's, so
+the outage stages are the time-keyed ones, not a hoped-for natural death).
+
 ## 8. Questions, as decided (coordinator, 2026-12-03, after Fable's review of `0d566a09`)
 
 - **Q1. v11 by merge order:** yes. The status pointers in accepted ADRs are added at merge time, and the owner
