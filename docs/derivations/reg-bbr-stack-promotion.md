@@ -22,8 +22,14 @@ including 69a G1 and 69b's G arm (S on an older binary).
 
 ## 1. Seats, members, arms
 
-**CAND binary: `gate-cpu-up`** (`84417565`, `gate-cpu` merged with main `1d3b4cd8`), brought up to main again at
-registration.
+**CAND binary: `gate-cpu-up`** (`84417565`, `gate-cpu` merged with main `1d3b4cd8`). **Pinned** (harness
+`plan_stack.PIN_SHA`, branch `stack-session`): release binary sha256 `ab8a051c…dfd5ee7`, built in Docker (rustc
+1.100.1). Main moved 16 commits since `1d3b4cd8`, and its only engine change is `transport/cc_sim.rs`
+(`#[cfg(test)]`). Main builds the identical binary at `1d3b4cd8` and at `48b687e8` (`9357557f…434071b5`), so
+`gate-cpu-up` was not re-merged: a merge would change no engine byte. The `cpuprof_reachability` share failure seen
+once under heavy load (enc share 1.565 at 0.25 cores) passed 6 of 6 in Docker on `84417565`. That share is wall time
+inside the seam over process CPU (`net/cpuprof.rs` §1), so contention inflates it, and `gate-cpu` touches neither
+the gauge nor its seams. It is a load artefact, not a gauge defect.
 - It builds:
   - (a) the gate's gauges behind `RWM_DIAG`, with the writer-grouped counter layout;
   - (c) `is_granted`;
@@ -33,7 +39,9 @@ registration.
   identity variant, so `gate-cpu` can merge default-off from the same session.
 - No VM guard has run on it.
 
-**BASE.** Main at the CAND's merge base, built by the rehearsal and pinned by sha. Main now carries the perf client's
+**BASE.** Main at the CAND's merge base, pinned by sha: `9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5`
+(the same binary at `1d3b4cd8` and `48b687e8`). The launch installs it and B′'s seat (BASE2) from that one artefact.
+The envelope refuses BASE2 ≠ BASE and still refuses BASE = CAND. Main now carries the perf client's
 pacer knob (`RWM_PERF_RATE_MBIT`, `gates.rs`), so no BASE-P seat is needed at P and L (69b's P and L ran BASE-P
 `3d4d1455`). **B′**: a second install of the same BASE binary as its own seat, on stage G only (§2).
 
@@ -64,10 +72,23 @@ pacer knob (`RWM_PERF_RATE_MBIT`, `gates.rs`), so no BASE-P seat is needed at P 
 | L (extension, held) | c2-100 | Realtime ρ = 1, about 36 datagrams/s | B, S | 3 |
 | D (diagnostics off) | c2-100 Bulk 600 MB; c2-100 Realtime 100 MB | `RWM_DIAG`, `RWM_RDIAG`, `RWM_RTOBS` unset | B-off, S-off, F1-off | 3 |
 
-- **n and order.** 12 + 12 per arm and cell, seeds 42 and 7, six groups each; `plan69.table`'s rotation (group g runs
-  every arm once per cell, order rotated by g + cell index). With 3 or 4 arms, 12 groups give every arm every position
-  equally often. With G's 5 arms each arm takes each position 2 or 3 times per cell; the imbalance is stated, not
-  corrected. Stage C uses `pair_table` (B, S on even groups, S, B on odd). Confirmation seeds 43 and 8.
+- **n and order.** 12 + 12 per arm and cell, seeds 42 and 7, six groups each. Group g runs every arm once per cell.
+  **Coordinator's change (after the A/A seat check, `aa-calibration-result.md` §6):** the order inside each (group,
+  cell) block is a **Williams sequence**, not `plan69.table`'s cyclic rotation. The cyclic rotation always puts the
+  same arm behind each arm, which confounds carry-over from the previous row with the arm.
+  - **Construction:** base 0, 1, n−1, 2, n−2, …; sequence i adds i mod n; for odd n the reversed sequences are added
+    (2n sequences). Block (g, ci) takes sequence (g + ci) mod their number.
+  - **n = 3** (A, R, M, D) **and n = 4** (P): position and first-order carry-over within blocks are exactly
+    balanced. At n = 3 each arm takes each position 4 times and each ordered pair occurs 4 times; at n = 4, 3 and 3.
+  - **G (n = 5):** its 10 sequences do not divide the registered 12 groups, so G is near-balanced: position and
+    ordered-pair counts are 2 or 3 per cell.
+  - **Why G keeps 12 groups:** 20 groups would add 160 rows (about 4 880 s), putting session 1 at about 16 770 s,
+    over `LD_HARD`.
+  - **C and L** keep `pair_table`'s B, S / S, B alternation, which is the n = 2 Williams design.
+  - **Not balanced:** carry-over across block boundaries (the previous block's last row, often another cell), which
+    is printed by `test_plan_stack.py`.
+  - **Rows and budget are unchanged.** Existing plans' tables are untouched and pinned by hash.
+  - Confirmation seeds 43 and 8.
 - **Off-Bulk stages carry execution witnesses (§4).** CLAUDE.md: no engine merge on a Bulk-only guard.
 - **Held cells** (form §5.3): A c8 (E06) and L. They veto and never supply ACTS.
 - **F1 rows.** At G, P and D, where F1's ACTS gauge (owner timer wakes per GB) and its CPU price can be read in the
@@ -90,7 +111,7 @@ the form's §3.2 family:
 | pool | clauses | change |
 |---|---|---|
 | G c1s, c1d | v2's goodput, `cpu_cli/GB`, `cpu_srv/GB`, `lag_E_cli`, `lag_E_srv` | CPU named as trade (below). **Proposal (mine, not a coordinator decision):** report the blind clauses (audit §1.4: c1d goodput, c1s `cpu_srv`) instead of scoring them |
-| G c2 | **wire overhead** (`[TRUTH]` egress datagrams per delivered source datagram) in place of goodput; CPU; `inorder_delay_mean`; `lag_E_cli`, `lag_E_srv` | **rule 16**: main is 99.7–99.9 % busy at c2 (audit §2.2). Wire overhead is my choice of free axis (the form's choice at P); the coordinator decided only "a free axis". Dry run on stored rows [rows]: B 1.038–1.039 (cell medians, rows 1.035–1.074), G 1.035–1.036, R4 1.032; not pinned, and the stack reads lower (G/B ≈ 0.996). Proposal: `lag_E_srv` (blind) reported |
+| G c2 | **wire overhead** (`[TRUTH]` egress datagrams over all legs per source datagram the sender counted, `src`; the same reading as `offbulk_rows.wire_overhead`) in place of goodput; CPU; `inorder_delay_mean`; `lag_E_cli`, `lag_E_srv` | **rule 16**: main is 99.7–99.9 % busy at c2 (audit §2.2). Wire overhead is my choice of free axis (the form's choice at P); the coordinator decided only "a free axis". Dry run on stored rows [rows]: B 1.038–1.039 (cell medians, rows 1.035–1.074), G 1.035–1.036, R4 1.032; not pinned, and the stack reads lower (G/B ≈ 0.996). Proposal: `lag_E_srv` (blind) reported |
 | G c8 | goodput (8–11 % headroom); CPU; `inorder_delay_mean`; `lag_E_cli`, `lag_E_srv` | proposal: `lag_E_cli` (blind) reported |
 | A c2, R c2, M c2 | goodput, CPU, `inorder_delay_mean` (form §3.2) | CPU named as trade |
 | P c2 | wire overhead, CPU, `inorder_delay_mean` (form §3.2) | CPU named as trade |
@@ -167,6 +188,15 @@ derivation (owed, §8).
 | off Bulk, every arm | repair sent and used (`cod` > 0, rr > 0, `fill_coded` > 0) | `VOID-NOREPAIR`, `VOID-NOREPAIR-RX` |
 | every row | seat sha; hint and ρ echoes; pacer echo at P and L; `RWM_DELTA` echo at M; every clause field non-null | as form §4.1 |
 
+- **As built (`s_stack.py`), to settle at review:**
+  - **Where the gauge is read:** the `[HOFF]` timer fields (`timer_wanted=1`, `owner_timer_wakes`) are read from the
+    sending end's log (the perf client), where `[HOFF]` prints. The F1 row above says "server"; one of the two is wrong.
+  - **B rows:** BASE prints `[HOFF] gate=off` under DIAG (main carries the gate). This is expected, not a void: "no gate
+    token" means no `gate=on` and no `RWM_HOFF_GATE=1`.
+  - **The repair witness** is checked on every arm off Bulk, as this table says. The form's §4.1 checks it on BASE only.
+  - **Stage-D rows are exempt** from the repair, tick-span and in-order witnesses: diagnostics are off.
+  - **A8:** one S row out of band reads HOLD-CONFIRM, two or more ABS-FAIL (form §5.2's single-row rule). A8 is read
+    at G and C.
 - **The gate's ACTS** is the absolute `hand_bind` > 0 on S, with Z's in-session `gate=off` reading as the zero
   reference at G c2 and c8, A, R, P and M. No cross-session reference (audit §0.1). A member whose gauge reads silent
   makes the label GUARD-BLIND for that member.
@@ -201,6 +231,13 @@ derivation (owed, §8).
 | | **session 3, worst case** | 96 | | **7 100 (2.0 h)** | |
 | (4) | confirmation of the argmin pool, if HOLD-CONFIRM | 24 | 80 | ≈ 2 200 | form §3.3 |
 
+- **Stage start thresholds** (as built; `plan_stack.py`): the stage's budgeted seconds + 600, never below 1 800.
+  - Seconds left at start: G 7 925, C 3 701, A 6 360, R 1 800, P 4 200, M 3 480, L 2 400, DB 2 760, DR 1 800.
+  - `plan69.STAGE_MIN_S["c"]` (11 200 s, 69c2's row bound) is not inherited: after G it would never start.
+- **The budget is in measured row times, not row bounds** (the form's §7 convention). At the battery's per-row bound
+  (215 s × rows) the sessions would read 61 920 / 41 280 / 20 640 s, and at the cell timeouts 57 600 / 30 600 /
+  14 400 s. 69c2 registered its C at the row bound (10 320 s), so this draft's C (3 101 s, measured) departs from
+  that.
 - Session 2's worst case leaves 220 s under `LD_HARD`. Plan 67's truncation rule applies (no stage started with under
   1 800 s left; a cut stage reads no PASS). Run P before M so the stage with F1's rows is not the one cut.
 - Plus the rehearsal, about 4 500 s, in its own session. Never shorten rows or cut n (CLAUDE.md).
@@ -249,15 +286,30 @@ Sources: 69a G1 and 69b's G arm (S on the older binary `cae42aff`), R4 where no 
 
 1. **Clause set v3 status entry** (§3.1): wire overhead at G c2, CPU trade clauses at G, blind clauses reported, the
    ≤ 1.12 band. Registered before any row; it changes a registered statistic.
+   - **Done (branch `stack-session`):** `docs/status.md` §41e, and `place41b_score.score_v3` with `test_guard_v3.py`.
+   - v2 still reproduces G1 0.0009 and G3 0.0017, and the stored host scores re-print byte-identically.
+   - Post hoc: G1 reads TRADE under v3, and G3 still FAILs.
 2. `gate-cpu-up` brought to main at registration, with its tests and `sim_gate_identity`; BASE and CAND shas pinned
    in the rehearsal; B′ installed as its own seat from the same artefact.
-3. **Harness** (on `harness69c` and `harness-offbulk`; form §10's missing pieces): the arm tables (B′, Z, S, F1),
+   - **Done:** shas pinned (§1), and B′ installed as seat BASE2 with a named duplicate-sha exception.
+   - **Not re-merged:** binary-identical (§1). Its tests ran on the merge (CI and binid green).
+3. **Harness.** **Built (branch `stack-session`), except A3–A7.**
+   - **Built:**
+     - `plan_stack.py`, `s_stack.py`, `stack_score.py` and the `loopdiag_stack.sh` envelope, with sessions
+       `stack-1` (G, C), `stack-2` (A, R, P, M) and `stack-3` (L, DB, DR) and the rehearsal;
+     - the arm tables, the seat strings and the stage-D echo smoke;
+     - v3 at G, and the off-Bulk core with A c8 and L held;
+     - A1, A2 and A8 under the §5.2 four-case rule;
+     - `RWM_HOFF_TIMER_WANTED` / `_FOLLOW` scrubbed;
+     - stub cases.
+   - **Not built:** A3–A7 as row fields. The scorer prints `A3-A7 NOT-BUILT`.
+   - **Original list** (on `harness69c` and `harness-offbulk`; form §10's missing pieces): the arm tables (B′, Z, S, F1),
    v3's wire overhead at G, the trade rule at G, A3–A7 as row fields (C_q, busy, R_top, per-leg `wrtt` and B), D's
    diagnostics-off arms and echo checks, `RWM_HOFF_TIMER_WANTED` and `RWM_HOFF_TIMER_FOLLOW` on the `env -u` scrub
    list (§19.3, owed).
 4. **A paper derivation of an in-order bound** before A5 can be scored (§3.4). Not required for this session.
 5. Two independent harness reviews and a Fable review of the registration.
-6. A pointer in `docs/status.md`. The roadmap moves with the result, in the coordinator's push.
+6. A pointer in `docs/status.md` (§41e records v3; a pointer to this registration is still owed at registration). The roadmap moves with the result, in the coordinator's push.
 
 ## 9. Owner (listed, not decided here)
 
