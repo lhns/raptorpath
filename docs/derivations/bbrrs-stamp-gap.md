@@ -67,3 +67,43 @@ GSO/GRO receive batching on the ACK path.
 
 **Release binary:** all changes are in `cc_sim.rs` (a `cfg(test)` module); the release sha must equal main's,
 checked by building both from `raptorpath/`.
+
+## 4. Result [sim] (scored once; `bbrrs-stamp-gap/gap.log`, `gap.py gap.log` → `gap.out`)
+
+**What ran.** `61fb522d` (pushed before any row), one container, 12 threads, 84 runs (the `c1_none` prefix also
+picked up `c1_none_g10`, unscored), 665 s. Release binary built from `raptorpath/`:
+`9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5`, equal to base `1d3b4cd8` and to main's code
+at `4c8702ae` (`bbrrs-overread-cause.md` §6.6). The shadow pin read 0 mismatches in every row.
+
+| arm | o (range) | o − baseline | b̂/C min / p5 | one-way delay p5 / p50 / p95 ms (p50 − baseline) | m̂ ms | W/BDP | util |
+|---|---|---|---|---|---|---|---|
+| c1_none | +0.0005 | — | 1.0005 / 1.0005 | 3.15 / 3.18 / 3.20 | 2.10 | 2.13 | 1.0000 |
+| gap_c1_L0250 | +0.0009 (+0.0003…+0.0016) | +0.0004 | 1.0010 / 1.0010 | 3.30 / 3.33 / 3.35 (+0.15) | 2.17 | 2.21 | 1.0000 |
+| gap_c1_L0620 | +0.0008 (+0.0000…+0.0020) | +0.0003 | 1.0008 / 1.0008 | 3.41 / 3.43 / 3.45 (+0.25) | 2.23 | 2.25 | 1.0000 |
+| gap_c1_L1000 | +0.0005 (+0.0000…+0.0017) | +0.0000 | 1.0005 / 1.0005 | 4.01 / 4.03 / 4.05 (+0.85) | 2.52 | 2.55 | 1.0000 |
+| gap_c1_L2000 | +0.0011 (+0.0000…+0.0018) | +0.0006 | 1.0011 / 1.0011 | 4.31 / 4.33 / 4.36 (+1.15) | 2.67 | 2.71 | 1.0000 |
+| c1_snd025 | +0.0008 | — | 1.0000 / 1.0000 | 3.40 / 3.45 / 3.64 | 2.10 | 2.26 | 1.0000 |
+| gap_c1s_L0250 | +0.0010 | +0.0002 | 1.0002 / 1.0005 | 3.60 / 3.64 / 3.81 (+0.19) | 2.20 | 2.36 | 1.0000 |
+| gap_c1s_L0620 | +0.0011 | +0.0003 | 1.0001 / 1.0002 | 3.75 / 3.81 / 3.99 (+0.36) | 2.27 | 2.45 | 1.0000 |
+| gap_c1s_L1000 | +0.0008 | +0.0000 | 1.0002 / 1.0005 | 4.25 / 4.30 / 4.46 (+0.86) | 2.52 | 2.69 | 1.0000 |
+| gap_c1s_L2000 | +0.0009 | +0.0001 | 1.0002 / 1.0003 | 5.05 / 5.11 / 5.29 (+1.66) | 2.92 | 3.09 | 1.0000 |
+| c1_al_none | +0.0019 | — | 1.0005 / 1.0019 | 1.05 / 1.46 / 1.88 | 2.10 | 2.13 | 0.9017 |
+| gap_c1al_L0620 | +0.0033 | +0.0014 | 1.0008 / 1.0026 | 1.38 / 1.85 / 2.35 (+0.39) | 2.10 | 2.14 | 0.9017 |
+| gap_c1al_L2000 | +0.0025 | +0.0006 | 1.0011 / 1.0024 | 2.35 / 2.99 / 3.62 (+1.53) | 2.52 | 2.56 | 0.9016 |
+
+**Scored:**
+- **o: prediction held everywhere.** The largest gap arm reads +0.0033 (gap_c1al_L0620); the largest rise over
+  its baseline is +0.0014 (prediction ≤ +0.010). No under-read (b̂/C minimum ≥ 1.0001).
+- **One-way delay, saturated: prediction missed** (≤ 0.1 ms predicted; +0.15 to +1.66 ms read). The queue does
+  not absorb the gap, because the controller's m̂ is read from the stamps and so includes it (2.10 → 2.67 ms at
+  L = 2 ms): the window T = 2·b̂·m̂ grows with it, and the queue grows with the window (W/BDP 2.13 → 2.71)
+  [inferred from the m̂ and W/BDP columns]. The gap moves m̂ and the queue, not b̂. App-limited: +0.39 and
+  +1.53 ms, at least L/2 as predicted.
+- **Rule: NOT REPRODUCED.** No arm with L ≤ 2 ms comes near +0.07, alone, with the sender stall, or under the
+  app-limited source. The identity's reading holds: a stamp-to-wire gap enters the forward delay only, and at
+  J = 0 nothing supplies the post-receiver fall an over-read needs. **No VM stamp gauge is proposed for b̂.**
+- **What remains for c1s's +0.07** [inferred]: a post-receiver fall at J = 0 on the VM, i.e. batching on the ACK
+  path: GRO on the client coalescing ACK datagrams, and the client's endpoint driver handling a batch of ACKs in
+  one poll after a long poll (`quinn-stamp-main.md`: endpoint polls ≥ 1 ms on some rows). Next step: an
+  ACK-path batching arm in `cc_sim` (ACKs released to the client in bursts of k or after a held poll), with
+  the same identity prediction (it supplies the fall; the rise comes from the ack-clocked burst, as at c2).
