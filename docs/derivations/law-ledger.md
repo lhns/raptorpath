@@ -197,7 +197,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [K14](#k14) | quinn BBR b-hat over-read on the VM (main's default controller) | DISHONEST-INPUT, DIVERGENT | P1 | 90 | - |
 | [K15](#k15) | hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1) | DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7) | P2 | 91 | K10, K12 |
 | [K16](#k16) | quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp) | DISHONEST-INPUT | P1 | 92 | - |
-| [K17](#k17) | bbr_rs Start-up window (initial-window clause; branch-free in bbr_rs and quinn BBR alike) | DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED | P2 | 93 | - |
+| [K17](#k17) | bbr_rs Start-up window (the initial-window clause; quinn BBR carries the same clause) | DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED | P2 | 93 | - |
 <!-- END:summary -->
 
 ## 4. Fix order
@@ -2088,7 +2088,7 @@ a branch.
 
 #### K17
 
-**bbr_rs Start-up window (initial-window clause; branch-free in bbr_rs and quinn BBR alike)** (bbr_rs (K10 candidate) wherever the sender is app- or store-limited in Start-up: the sim's c8 static stores, the VM's 69b L and P gate rows; quinn BBR shares the clause but its Start-up never stops growing (Q congestion/bbr/mod.rs:326))
+**bbr_rs Start-up window (the initial-window clause; quinn BBR carries the same clause)** (bbr_rs (K10 candidate) wherever the sender is app- or store-limited in Start-up: the sim's c8 static stores, the VM's 69b L and P gate rows; quinn BBR shares the clause but its Start-up never stops growing (Q congestion/bbr/mod.rs:326))
 
 - *1. location:* transport/bbr_rs.rs:1665-1676 (Start-up cwnd), :1673 the clause, :890 acked_bytes (cumulative), :2243 K_MAX_INITIAL_CONGESTION_WINDOW = 200, :2074 the default window, 200 * BASE_DATAGRAM_SIZE
 - *2. formula (code):* 
@@ -2099,11 +2099,11 @@ a branch.
 
 - *3. paper:* none (§8.4 describes ProbeBw's window, not Start-up's)
 - *4. derivation:* the clause is v1's (Linux tcp_bbr.c bbr_set_cwnd: delivered < TCP_INIT_CWND = 10 packets); the 200-packet constant is quinn's, with no provenance (bbrrs-vs-reference.md §1.4 St1, St5)
-- *5. measured in regime?:* measured: cc_sim AL90 and AL50 (bbrrs-vs-reference.md §3.4 item 5): W 477 749-479 119 B on 32/32 full rows at both supply rates while b-hat differs 2x (T(2.885) about 0.3-0.6 x W); VM plan 69b L gate arm 6/6 rows hold 60 s at 478 296-479 941 B (383-385 datagrams); 69b P gate arm 3 rows at 467-479 kB, 3 at 532-591 kB (the held window ratchets above 2*W_init on the VM)
+- *5. measured in regime?:* measured: cc_sim AL90 and AL50 (bbrrs-vs-reference.md §3.4 item 5): W 477 749-479 119 B on 32/32 full rows at both supply rates while b-hat differs 2x (T(2.885) 0.32-0.86 x W from per-run medians); VM plan 69b L gate arm 6/6 rows hold 60 s at 478 296-479 941 B (383-385 datagrams); 69b P gate arm 3 rows at 467-479 kB, 3 at 532-591 kB (the held window ratchets above 2*W_init on the VM)
 - *6. clamp bind:* the clause acts as the binding floor of the Start-up target on app-limited rows; no bind-fraction gauge (the share of Start-up ticks where the clause, not T(2.885), grows W is not printed)
 - *7. inputs honest?:* W_init is a constant; acked_bytes is honest
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED**: 2026-12-03 (bbrrs-vs-reference.md §3.4 item 5; grid.log, an.py, vm.py in bbrrs-vs-reference/; stored rows docs/l1-raw/hoff69/69b/l and p diag-ld.tgz). Feeds K15: beta's R = 1.25*cwnd/srtt reads this held window (reg-gate-static-screen.md §2.6). Why the sim and L rows end 0.0-0.5 % below 2*W_init is not traced
+- *9. verdict:* **DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED**: 2026-12-03 (bbrrs-vs-reference.md §3.4 item 5; grid.log, an.py, vm.py in bbrrs-vs-reference/; stored rows docs/l1-raw/hoff69/69b/l and p diag-ld.tgz). Feeds K15: beta's R = 1.25*cwnd/srtt reads this held window (reg-gate-static-screen.md §2.6). The sim and L rows end 0.0-0.5 % below 2*W_init because acked_bytes is raised per packet (:890) before the event's window step reads it (:1673), so the crossing event is not added: the clause alone ends in [2*W_init - one ACK event, 2*W_init); only the T(2.885) term grows it beyond
 - *10. fix class, priority:* measurement first (bbrrs-vs-reference.md §3.6: one static-store c8 VM row, prediction held W >= 2*W_init minus one ACK event and ratcheting, falsified if it tracks 2.885*b-hat*m-hat); then the initial-window constant, a one-line candidate whose effect on start-up from cold must be shown first; **P2**, rank 93
 - *flags:* measured yes, gauge partial
 

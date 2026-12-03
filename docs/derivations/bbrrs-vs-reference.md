@@ -348,7 +348,8 @@ full's app-limited witness (`qal` stamped sends and opened bubbles) is non-zero 
   (measurement discipline 18). What stands is code-only: v1 skips app-limited rounds in its plateau check (L:878,
   draft §4.3.2.2) **[code]**, and full holds 16/16 in AL90 and AL50 with its app-limited path executing (`qal`
   witness) **[sim]**. Whether the hold's persistence is partly ours (P2, P3) is not attributed. The textbook arm leaves Start-up (0/16
-  hold at AL90, leaving at 10.39–10.40 s, just after its first ProbeRtt; 3/16 at AL50). It does carry a ProbeRtt-wide app-limited
+  hold at AL90: 13 rows leave at 10.39–10.43 s, just after their first ProbeRtt, the other 3 at 14.8, 21.3 and
+  23.4 s; 3/16 hold at AL50, the rest leaving at 20.5–30.2 s). It does carry a ProbeRtt-wide app-limited
   mark (`Rev::textbook`, B:1016, read at B:328–331, :376, :1884), so its exit is not explained by a missing mark
   (the explanation in `ab1a9f95` was wrong); why it exits is not examined. VM, stored rows (`vm.py`, plan 69b P gate
   arm): 4 of 6 rows leave Start-up, at 10.0, 10.0, 18.0 and 19.5 s.
@@ -423,10 +424,13 @@ Missed:
    window is 477 749–479 119 B on every AL row, at AL90 and AL50 alike (b̂ differs 2×): about 2 × the initial window
    (2 × 240 000 B; 384 datagrams of 1 248 B, the "≈ 384" held window that inflates β in
    `reg-gate-static-screen.md` §2.6–2.7). It is St1's `acked_bytes < init_cwnd` clause (B:1673), v1's own clause
-   with quinn's 200-packet constant (St5, no provenance): the window grows by the acked bytes until the cumulative
-   acked count (B:890) reaches one initial window, so it ends at about 2 × init, and on the VM above it (below): not
-   "= 2 ×". Here and on the 69b L rows it ends 0.0–0.5 % below 480 000 B (up to two datagrams; not traced). T(2.885)·b̂·m̂
-   stays below it, so the clause sets the held window: a constant while b̂ differs 2×, rule 18, ledger **K17**.
+   with quinn's 200-packet constant (St5, no provenance): the window grows by each ACK event's acked bytes while the cumulative
+   acked count is below one initial window. That count is raised per packet in `on_ack` (B:890) before the
+   event's window step reads it (B:1673), so the event that crosses init is not added: the clause alone ends in
+   [2·init − one ACK event, 2·init), which is why these rows and the 69b L rows end 0.0–0.5 % below 480 000 B
+   **[code]**. Above 2 × init only the T(2.885) + excess term grows it (the VM's P rows, below); so "about 2 ×",
+   not "= 2 ×". T(2.885)·b̂·m̂
+   stays below it (0.32–0.86 × W on the AL rows, from per-run medians, `an.out`), so the clause sets the held window: a constant while b̂ differs 2×, rule 18, ledger **K17**.
    v1's initial window is 10 packets. ref and quinn grow without bound instead (W/BDP 850–1 529).
    **VM pre-check (stored VM rows, `vm.py`):** plan 69b L gate arm: 6/6 rows hold Start-up for 60 s at
    478 296–479 941 B (383–385 datagrams), as here. Plan 69b P gate arm: 3 rows hold 467–479 kB and 3 rows hold
@@ -445,6 +449,7 @@ Missed:
 | `smoke.log` | the seed-999 smoke rows (witnesses only) |
 | `score.out` | `score.py grid.log` |
 | `an.py` | post-hoc reads of `grid.log` cited in §3.2 (epoch lengths, paired goodput, AL rows); from the review of `ab1a9f95` |
+| `an.out`, `vm_l.out`, `vm_p.out` | the outputs of `an.py grid.log` and of `vm.py` on the unpacked 69b L and P rows |
 | `vm.py` | reads the stored plan 69b L and P rows (`docs/l1-raw/hoff69/69b/{l,p}/diag-ld.tgz`, unpacked): Start-up share and `qcwnd` per row; from the same review |
 
 The harness is `bbrref_arms` in `raptorpath/src/transport/cc_sim.rs` (`#[ignore]`):
