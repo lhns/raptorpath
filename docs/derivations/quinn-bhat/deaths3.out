@@ -1,0 +1,6 @@
+files with 'marking inactive' by cell/side: {'parser-test.log-s': 5, 'test-parsers.log-s': 7}
+rows 474 np_act<np ticks by phase: {'first 6 s': 3563, 'mid': 685, 'last 6 s': 53} rows with such a tick in [6, last-6]: 68
+   ('atq2/docs/l1-raw\\bbr48b\\diag-ld-full.tgz', 'c8-100@def-BASE-s42-r4-a1-c.log', [(10.3, 2, 1), (10.5, 2, 1), (10.8, 2, 1), (11.0, 2, 1), (11.3, 2, 1), (11.5, 2, 1)], 47.8)
+   ('docs/l1-raw\\bbrrs69c\\69c1\\g3\\diag-ld.tgz', 'c8-100@def-BASE-s42-r3-a1-c.log', [(10.3, 2, 1)], 49.0)
+   ('q2/docs/l1-raw\\hoff69\\69a\\g1\\diag-ld.tgz', 'c8-100@def-BASE-s42-r4-a1-c.log', [(6.3, 2, 1), (7.0, 2, 1)], 49.0)
+   ('q2/docs/l1-raw\\hoff69\\69a\\g2\\diag-ld.tgz', 'c8-100@def-BASE-s42-r1-a1-c.log', [(6.0, 2, 1), (10.3, 2, 1)], 48.3)
