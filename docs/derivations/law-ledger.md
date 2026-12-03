@@ -94,10 +94,10 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 ## 2. Distribution
 
 <!-- BEGIN:dist -->
-- rows: 92
-- verdict tags (a row may carry several): OK 14, DIVERGENT 20, UNDERIVED 38, PINNED 7, DEGENERATE 15, DISHONEST-INPUT 28, MODE-SWITCH 16
+- rows: 93
+- verdict tags (a row may carry several): OK 14, DIVERGENT 20, UNDERIVED 39, PINNED 7, DEGENERATE 16, DISHONEST-INPUT 28, MODE-SWITCH 16
 - rows that are OK only: 14, of which not measured in regime (OK but unverified): 10 (D01, D02, D03, D04, D05, D06, R06, R08, C12, M03)
-- priorities: P0 8, P1 15, P2 29, P3 40
+- priorities: P0 8, P1 15, P2 30, P3 40
 <!-- END:dist -->
 
 ## 3. Summary, in fix order (every row is ranked; rows with fix class "none" come last)
@@ -197,6 +197,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [K14](#k14) | quinn BBR b-hat over-read on the VM (main's default controller) | DISHONEST-INPUT, DIVERGENT | P1 | 90 | - |
 | [K15](#k15) | hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1) | DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7) | P2 | 91 | K10, K12 |
 | [K16](#k16) | quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp) | DISHONEST-INPUT | P1 | 92 | - |
+| [K17](#k17) | bbr_rs Start-up window (initial-window clause; branch-free in bbr_rs and quinn BBR alike) | DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED | P2 | 93 | - |
 <!-- END:summary -->
 
 ## 4. Fix order
@@ -2083,6 +2084,27 @@ a branch.
 - *8. NO-MODE-SWITCH:* none
 - *9. verdict:* **DISHONEST-INPUT**: quinn-rttmin.md (qmin_qrt.py, qmin_qrt.out on docs/l1-raw/bbrrs69c/69c1/g3 and docs/l1-raw/hoff69/69b/k). Mechanism pinned in the simulator by quinn_bbr_min_rtt_under_reads_under_stale_stamps and bbr_rs_min_rtt_never_reads_below_the_path (cc_sim; not re-run here). Why the stamp is milliseconds old on the VM is inferred, not measured. 2026-12-03 (quinn-stamp-main.md, scripts in quinn-stamp-main/): on plan 69c2's 50 s rows (docs/l1-raw/bbrrs69c/69c2/c) quinn's minimum on the bbr_rs arm ends below 2 ms on 36 of 36 c1 path-rows, at 0 us on 22 (bbr_rs's own minimum never below 2.12 ms); on main's arm of the same session quinn BBR's ProbeRtt window equals init_cwnd (240 000 B, reached only when floor(0.75 b-hat m-hat) = 0) at the marks on 14 of 24 c1d and 4 of 12 c1s path-rows (rule-free count; all 57 such ticks at the 10 s grid phase) and latched (no later ProbeRtt reads another value): m-hat = 0 us, since the window after the latch stays <= 808 kB while the leg sends 49-108 MB/s, which excludes b-hat = 0 (stuck in Startup) and b-hat < 1.33 MB/s (unbounded ack height). No stored row carries the deep gauge (RWM_RTOBS=2, task qep-client-p<k>) beside [QCC]; at c8 the endpoint driver's longest poll is >= 2 ms on 27 of 114 path-rows, and of the 96 polls >= 1 ms 70 count no context switch (steal, clock granularity or uncharged irq/softirq; not verified) and 26 a preemption; at c1 only per-poll totals exist (9.9-11.5 ms/s off-CPU in polls), so the stamp age at c1 is still bounded only from below
 - *10. fix class, priority:* replace the reader, not the field: the substrate (K09) moves to bbr_rs's own event clock (K10); no engine law may adopt rtt.min() as an RTprop (E03's candidate list); a stamp-age gauge (event clock minus quinn's stamp per ACK event) is the direct measurement still owed; **P1**, rank 92
+- *flags:* measured yes, gauge partial
+
+#### K17
+
+**bbr_rs Start-up window (initial-window clause; branch-free in bbr_rs and quinn BBR alike)** (bbr_rs (K10 candidate) wherever the sender is app- or store-limited in Start-up: the sim's c8 static stores, the VM's 69b L and P gate rows; quinn BBR shares the clause but its Start-up never stops growing (Q congestion/bbr/mod.rs:326))
+
+- *1. location:* transport/bbr_rs.rs:1665-1676 (Start-up cwnd), :1673 the clause, :890 acked_bytes (cumulative), :2243 K_MAX_INITIAL_CONGESTION_WINDOW = 200, :2074 the default window, 200 * BASE_DATAGRAM_SIZE
+- *2. formula (code):* 
+
+  ```text
+  in Start-up: W <- W + acked iff W < 2.885*b-hat*m-hat + excess_acked or acked_bytes < W_init ; W_init = 200 * 1 200 B = 240 000 B ; when the source is app-limited 2.885*b-hat*m-hat stays below W_init, so W holds at about 2*W_init until Start-up exits
+  ```
+
+- *3. paper:* none (§8.4 describes ProbeBw's window, not Start-up's)
+- *4. derivation:* the clause is v1's (Linux tcp_bbr.c bbr_set_cwnd: delivered < TCP_INIT_CWND = 10 packets); the 200-packet constant is quinn's, with no provenance (bbrrs-vs-reference.md §1.4 St1, St5)
+- *5. measured in regime?:* measured: cc_sim AL90 and AL50 (bbrrs-vs-reference.md §3.4 item 5): W 477 749-479 119 B on 32/32 full rows at both supply rates while b-hat differs 2x (T(2.885) about 0.3-0.6 x W); VM plan 69b L gate arm 6/6 rows hold 60 s at 478 296-479 941 B (383-385 datagrams); 69b P gate arm 3 rows at 467-479 kB, 3 at 532-591 kB (the held window ratchets above 2*W_init on the VM)
+- *6. clamp bind:* the clause acts as the binding floor of the Start-up target on app-limited rows; no bind-fraction gauge (the share of Start-up ticks where the clause, not T(2.885), grows W is not printed)
+- *7. inputs honest?:* W_init is a constant; acked_bytes is honest
+- *8. NO-MODE-SWITCH:* none
+- *9. verdict:* **DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED**: 2026-12-03 (bbrrs-vs-reference.md §3.4 item 5; grid.log, an.py, vm.py in bbrrs-vs-reference/; stored rows docs/l1-raw/hoff69/69b/l and p diag-ld.tgz). Feeds K15: beta's R = 1.25*cwnd/srtt reads this held window (reg-gate-static-screen.md §2.6). Why the sim and L rows end 0.0-0.5 % below 2*W_init is not traced
+- *10. fix class, priority:* measurement first (bbrrs-vs-reference.md §3.6: one static-store c8 VM row, prediction held W >= 2*W_init minus one ACK event and ratcheting, falsified if it tracks 2.885*b-hat*m-hat); then the initial-window constant, a one-line candidate whose effect on start-up from cold must be shown first; **P2**, rank 93
 - *flags:* measured yes, gauge partial
 
 

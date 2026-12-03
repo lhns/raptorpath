@@ -41,7 +41,7 @@ in the code or docs, or says "none found".
 | R1 | r_e = a_e − (latest send stamp acked in the event), a_e read once per ACK event on the controller's own clock (B:1804–1815, B:875–885) | the ACK's RTT sample on the ACK-processing clock (L:946–952) | ours, forced by env | quinn's `now` "is a per-poll stamp that can precede a datagram's arrival" (B:42–44). Equivalent in intent |
 | R2 | Refresh when r_e **≤** m̂ (B:1820) | Linux v6.6 **<** (L:950); draft §4.1.2.3 **≤** | ours | matches the draft, not Linux (ledger K10 note) |
 | R3 | m̂ is frozen in ProbeRtt; ProbeRtt's minimum m̃ is kept apart (B:1816–1823, B:1538–1539) | `min_rtt` updates in every mode (L:946–952) | ours | "m̂ stays the pre-expiry model the window is built on" (B:1816–1817; `w1-round2-probertt.md`) |
-| R4 | On expiry m̂ is **not** replaced by the current sample. At ProbeRtt exit m̂ := m̃, the min over one clean round, and the stamp restarts (B:1559–1576) | On expiry m̂ := the current sample (unless ack-delayed), then lowered by every smaller sample through ProbeRtt; exit restarts the stamp only (L:949–952, L:915) | ours | header B:50–54; `w1-round2-probertt.md` |
+| R4 | On expiry m̂ is **not** replaced by the current sample. At ProbeRtt exit m̂ := m̃, the min over one clean round, and the stamp restarts (B:1559–1576) | On expiry m̂ := the current sample (unless ack-delayed), then lowered by every smaller sample through ProbeRtt; exit restarts the stamp only (L:949–952, L:916) | ours | header B:50–54; `w1-round2-probertt.md` |
 
 ### 1.3 ProbeRtt
 
@@ -50,16 +50,16 @@ in the code or docs, or says "none found".
 | P1 | Entered when the min filter expires (B:1805–1807, B:1513) | the same (L:956–960), plus `!idle_restart` | ours (quinn uses a 10 s timer since its last ProbeRtt) | matches v1 (header B:50) |
 | P2 | Window f·b̂·m̂, f = 0.75 (B:1615–1620, B:2245–2247, B:1951–1952) | **4 packets** (L:175, L:548–549; draft §4.2.3.5 BBRMinPipeCwnd) | quinn | "quinn's 'moderate' multiplier" (B:2246) |
 | P3 | Held for **one clean round** after the drain moment (B:1528–1558) | held **max(200 ms, one round)** after in-flight ≤ 4 packets (L:966–980; draft §4.3.5) | ours | ProbeRtt's duty cost (`w1-round2-probertt.md`; `bbrrs-c2-goodput.md` D4: 0.34–0.66 % against ≥ 2 %) |
-| P4 | ProbeRtt's low-rate samples are not marked app-limited | the connection is app-limited for all of ProbeRtt (L:962–965; draft BBRHandleProbeRTT) | quinn | none found |
+| P4 | ProbeRtt's low-rate samples are not marked app-limited | the connection is app-limited for all of ProbeRtt (L:963–966; draft BBRHandleProbeRTT) | quinn | none found |
 | P5 | No cwnd save/restore: `calculate_cwnd` returns early in ProbeRtt, so the cwnd field keeps its value (B:1653) | `bbr_save_cwnd` on entry, restore max(cwnd, prior_cwnd) on exit (L:320–329, L:917) | quinn | equivalent effect |
 
 ### 1.4 Start-up and Drain
 
 | id | `bbr_rs` | reference v1 | origin | stated reason |
 |---|---|---|---|---|
-| St1 | Start-up grows while W < T(2.885) + **excess_acked** (the current event's), or less than the initial window has been acked (B:1665–1676) | grows while W < 2.885·b̂·m̂ + quantization budget; no aggregation term before the pipe is full (L:460, L:536–542) | ours (the comparison: quinn compares the gain with a byte count, Q:congestion/bbr/mod.rs:326, so its Start-up never stops growing); quinn (the `+ excess_acked`) | B:47–48, B:1666–1669; status §47–48 |
-| St2 | Start-up also ends when recovery starts (`|| in_recovery`, B:1755–1757) | ends only on the bandwidth plateau (L:872–889; draft §4.3.2.2) | quinn | none found |
-| St3 | The plateau check skips app-limited rounds; app-limited is quinn's ack-time bit **or** the acked packet's send stamp (B:1882–1886, B:1742–1744) | skips app-limited rate samples (L:877; draft §4.3.2.2) | matches v1; the input differs (V4) | — |
+| St1 | Start-up grows while W < T(2.885) + **excess_acked** (the current event's), or less than the initial window has been acked (B:1665–1676) | grows while W < 2.885·b̂·m̂ + quantization budget; no aggregation term before the pipe is full (L:460, L:536–542) | ours (the comparison: quinn compares the gain with a byte count, Q:congestion/bbr/mod.rs:326, so its Start-up never stops growing); quinn (the `+ excess_acked`). The `acked_bytes < init_cwnd` clause is v1's own (`tp->delivered < TCP_INIT_CWND`, L:542); only its constant departs (St5: 200 packets against 10) | B:47–48, B:1666–1669; status §47–48 |
+| St2 | On a round start that is not app-limited and shows less than 25 % growth, Start-up ends at once if in recovery, instead of after the third such round (`|| in_recovery`, B:1755–1757, called at B:1882–1886) | ends only on the bandwidth plateau (L:872–889; draft §4.3.2.2) | quinn | none found |
+| St3 | The plateau check skips app-limited rounds; app-limited is quinn's ack-time bit **or** the acked packet's send stamp (B:1882–1886, B:1742–1744) | skips app-limited rate samples (L:878; draft §4.3.2.2) | matches v1; the input differs (V4) | — |
 | St4 | The A filter is reset whenever b̂ grows in Start-up (B:1750) | no such reset | quinn | none found |
 | St5 | Initial window 200 × 1 200 B (B:2243, B:2074) | 10 packets (`TCP_INIT_CWND`, L:542) | quinn | none found |
 | Dr1 | Drain's window is **T(1)** and its exit test is in-flight ≤ T(1) (B:1449, B:1654–1656, B:1485, B:2232–2233) | Drain **keeps** the window gain 2.885 and drains by **pacing** at 1/2.885 (L:995–997; draft §4.3.3), exit in-flight ≤ T(1) (L:892–905) | ours, forced by env | quinn's pacer ignores the pacing gain, so "the only window form whose exit is reachable under a backlog" (B:1654–1655, B:2232; status §48) |
@@ -134,7 +134,10 @@ gain cycle is inert here (B2), and four earlier runs read identical numbers (`qu
 | allrev (wiring witness) | `Rev { sampler, + ref's switches }` | every switch reverted: should behave as **quinn** |
 
 The **ref** arm is not Linux v1: it carries quinn's own departures (lifetime min RTT, a Start-up that never stops
-growing, Drain at T(2.885) that a backlog cannot leave, 0.75·BDP ProbeRtt, unclamped A). The textbook arm is the
+growing, Drain at T(2.885) that a backlog cannot leave, 0.75·BDP ProbeRtt, unclamped A, and an m̂ that is never set
+while every ACK is app-limited: quinn's `min_rtt` starts at 0 and is replaced only by a smaller `rtt.min()` or on
+expiry, and expiry requires a non-app-limited ACK, Q:congestion/bbr/mod.rs:88, :212–217, :410; added after the
+result, see §3.3). The textbook arm is the
 v1 check beside it.
 
 ### 2.3 Cells (one path each; c8 is run leg by leg)
@@ -224,7 +227,9 @@ Every symptom gets its own verdict; a split between symptoms routes per symptom.
 **S1, c2 idle.** Cells C2 + C2L; k_X = arm X's idling runs.
 - Witness: k_full ≥ 1. If k_full = 0 there, decide on C2W instead (k_full ≥ 4 required); if full idles on neither,
   **NOT DECIDED** (never "ref lacks it").
-- **ENVIRONMENT** (the v1 window law on a jittery path; not our addition) if k_ref ≥ k_full.
+- **ENVIRONMENT** (the v1-form window in quinn's window-only stack on a jittery path; not our addition) if k_ref ≥
+  k_full. *(Wording amended after the result, review of `ab1a9f95`: it read "the v1 window law"; the rule is
+  unchanged.)*
 - **OURS** if k_ref = 0 while k_full ≥ 2, **and** ref's window is controlled (median W/BDP ≤ 3 and median owd ≤
   full's + 5 ms).
 - **BLOAT** if k_ref = 0 only with an uncontrolled window (either bound broken): ref avoids the idle by queueing;
@@ -233,7 +238,7 @@ Every symptom gets its own verdict; a split between symptoms routes per symptom.
 
 **S2, Start-up held when app-limited.** Cells AL90 and AL50, per cell; h_X = runs holding Start-up (of 16).
 - Witness: full's `qal` shows stamped sends and opened bubbles on every full row.
-- **ENVIRONMENT** (v1 skips app-limited rounds by design, L:877 and draft §4.3.2.2) if h_ref ≥ 12 in every cell
+- **ENVIRONMENT** (v1 skips app-limited rounds by design, L:878 and draft §4.3.2.2) if h_ref ≥ 12 in every cell
   where h_full ≥ 12.
 - **OURS** if h_full ≥ 12 and h_ref ≤ 4 in some cell.
 - A cell where h_full < 12 shows no hold on full and is left out (reported); if no cell is left, **NOT SHOWN**.
@@ -320,26 +325,44 @@ full's app-limited witness (`qal` stamped sends and opened bubbles) is non-zero 
 
 ### 3.2 Verdicts (as registered)
 
-- **S1, c2 idle: ENVIRONMENT.** C2 + C2L: full 1/64, ref 18/64, textbook 23/64, quinn 0/64; ref's window is
-  controlled (W/BDP 1.86, owd 11.2 ms). The mechanism witness C2W reads the same way: full 3/16, ref 13/16, textbook
-  14/16. **Caveat, post hoc [sim]:** full's single C2 idle (seed 222) is in the 1.8 s tail epoch (0.930). Counting
-  only epochs ≥ 5 s, full idles 0/64 at C2 + C2L against ref 14/64 and textbook 17/64, and 3/16 against 11/16 and
-  13/16 at C2W. So the registered ENVIRONMENT rests on one 1.8 s epoch. Without it, k_full = 0 at C2 + C2L, the
-  rule falls back to C2W, which needs k_full ≥ 4 and read 3: **NOT DECIDED**. C2W's ordering (full 3, ref 11,
-  textbook 13 in epochs ≥ 5 s) and `bbrrs-c2-goodput.md` §14 support ENVIRONMENT; they are not a registered decision.
-- **S2, Start-up held when app-limited: ENVIRONMENT.** full and ref both hold 16/16 in AL90 and AL50; stock quinn
-  too. Holding Start-up on app-limited rounds is v1's own rule (L:877, draft §4.3.2.2) **[code]**. The textbook arm
-  leaves Start-up (0/16 and 3/16 hold): not predicted. Its 4-packet ProbeRtt makes rounds cwnd-limited, and its
-  full-bandwidth check reads quinn's ack-time bit and the acked packet's stamp, not Linux's ProbeRtt-wide app-limited
-  mark (P4); that it exits for this reason is **[inferred]**, not tested. Linux itself marks ProbeRtt app-limited
-  (L:962–965), so this exit is not evidence that v1 leaves Start-up.
+- **S1, c2 idle: ENVIRONMENT as scored, NOT DECIDED without one tail epoch.** C2 + C2L: full 1/64, ref 18/64,
+  textbook 23/64, quinn 0/64; ref's window is controlled (W/BDP 1.86, owd 11.2 ms), so the rule printed
+  ENVIRONMENT. That verdict rests on one run: full's only idle at C2 + C2L is seed 222's 1.88 s tail epoch
+  (30.12–32.0 s, fill 0.930; the next-lowest full short-epoch fill is 0.9932). Without it k_full = 0, the rule falls
+  back to C2W, which needs k_full ≥ 4 and reads 3: **NOT DECIDED**. Post hoc **[sim]** (`an.py`): counting only
+  epochs ≥ 2 s, full idles 0/64 at C2 + C2L against ref 14/64 and textbook 17/64, and 3/16 against 11/16 and 13/16 at
+  C2W.
+- **S1, what the arms show (post hoc, [sim]).** Three-way, not two-way: the idle appears when our honest sampler
+  removes quinn's 2.1× b̂ (quinn runs W 4.2 BDP at owd 35 ms and never idles), and our window-law changes take most
+  of it back. Paired goodput (same seed): full beats ref on 32/32 seeds at C2 (min +1.1 %, median +1.5 %) and 32/32
+  at C2L, and splits with quinn (15 above, 16 below at C2; 12/19 at C2L). Full pays for it in queue: owd 17.79 ms
+  against ref's 11.24 ms (C2 + C2L medians, +6.5 ms, past the 5 ms bound the rule set for ref), from m̂ 10.3 ms on a
+  4 ms floor (W/BDP 2.53 against 1.86). Less idle, paid in delay. At C2J0 full − ref = +0.0068 and full − textbook =
+  +0.0198 in gpl, identical on all 16 seeds (n is effectively 1 there; the gap is ProbeRtt cost). At C2W full's mean
+  gpl is 0.980 against quinn's 0.996: 3/16 full rows carry 8–10 s epochs at fill 0.63–0.93 (seeds 205, 210, 212).
+  At L1 and L1L full sits 0.5 % below quinn on 16/16 seeds, where quinn runs owd 522 ms with tail drops on 16/16.
+- **S2, Start-up held when app-limited: printed ENVIRONMENT; no verdict (rule 18).** The rule could not fail. On all
+  64 ref and quinn AL rows m̂ = 0.000, ProbeRtt count 0, W/BDP 850–1 529 and quinn's b̂ = 0 **[sim]**: quinn never
+  sets `min_rtt` while app-limited (Q:congestion/bbr/mod.rs:88, :212–217, :410) and its Start-up never stops growing
+  (:326) **[code]**. h_ref = 16 is pinned by construction, so it is a degenerate arm and carries no verdict
+  (measurement discipline 18). What stands is code-only: v1 skips app-limited rounds in its plateau check (L:878,
+  draft §4.3.2.2) **[code]**, and full holds 16/16 in AL90 and AL50 with its app-limited path executing (`qal`
+  witness) **[sim]**. Whether the hold's persistence is partly ours (P2, P3) is not attributed. The textbook arm leaves Start-up (0/16
+  hold at AL90, leaving at 10.39–10.40 s, just after its first ProbeRtt; 3/16 at AL50). It does carry a ProbeRtt-wide app-limited
+  mark (`Rev::textbook`, B:1016, read at B:328–331, :376, :1884), so its exit is not explained by a missing mark
+  (the explanation in `ab1a9f95` was wrong); why it exits is not examined. VM, stored rows (`vm.py`, plan 69b P gate
+  arm): 4 of 6 rows leave Start-up, at 10.0, 10.0, 18.0 and 19.5 s.
 - **S3, b̂ over-read: CLEARED (window-law additions).** C2: o_full +4.6 %, o_ref +5.6 %, o_textbook +5.7 %;
   C2J0 (no jitter): +0.2 %, +0.2 %, 0.0 %. The over-read needs jitter and is at least as large without our window-law
   changes. C2G1 (1 ms grid, reported): +7.4 % / +9.2 % / +8.7 %. L1: +3.4 % / +3.7 % / +3.6 %.
 - **S4, ack-height share (the new gauge, reported):** full at C2: median 0.141, p95 0.171 of the window
   (A/b̂ 3.3 ms); C2L 0.138; C2W 0.163 (p95 0.204); C2G1 0.216; L1 0.102; no jitter 0.017. ref and textbook carry a
   larger share (0.18–0.27), since their m̂ and so T(2) are smaller.
-- **Route: inputs and store fixes**, not stripping `bbr_rs` back toward the reference.
+- **Route: per symptom** (`score.py:155–157` routes "inputs and store fixes" only when S1–S3 all read
+  ENVIRONMENT or cleared; `score.out` printed it from the S1 and S2 verdicts above, which do not stand, and with
+  them corrected the same lines give "per symptom"). S1: not decided; the arms show our window-law changes
+  trade idle for delay against ref. S2: no verdict. S3: window-law additions cleared. None of this supports
+  stripping `bbr_rs` back toward the reference.
 
 ### 3.3 Predictions scored [sim]
 
@@ -361,6 +384,8 @@ Missed:
 - m̂: full 10.3 ms at C2 (band 5.5–10), ref 36 ms and quinn 40 ms at L1 (bands 30–31.5).
 - full's owd at L1: 67 ms (band 22–40; the band forgot d = 20 ms plus the queue of a 2.2 BDP window).
 - textbook's Start-up holds (above).
+- **S2's ref arm was pinned** (rule 18): quinn's m̂ = 0 under app-limited sends made h_ref = 16 by construction.
+  The registration did not check that ref could fail the hold test.
 - **ref's mechanism:** ref is in ProbeBw from 0.24 s on every C2 row (`sux`), so "Drain cannot exit under a backlog
   until the 10 s ProbeRtt" did not happen, and its idle starts in epoch 1. Why its Start-up ends that early is not
   examined.
@@ -372,8 +397,11 @@ Missed:
 1. **c2 goodput (−1.2 %).** Not reproduced on 64 fresh seeds: full's goodput equals stock quinn's (gpl 0.9980 both,
    idle 0.0018 against 0.0017) **[sim]**. Where jitter does open the window hole (C2W, j/d 0.8), ref and the
    textbook v1 idle far more than full. Our additions (R3/R4's m̂ renewal, P3, Dr1, Rc2) make the hole **smaller**,
-   not larger. The hole is v1's window law (2·m̂ + A against a jittered loop) on a jittery path, as
-   `bbrrs-c2-goodput.md` §14 found **[sim]**. The in-vivo 69b reading (0.998) is consistent.
+   not larger. The hole is the v1-form window (2·m̂ + A against a jittered loop) in quinn's window-only stack
+   on a jittery path, as `bbrrs-c2-goodput.md` §14 found **[sim]**. No arm here is rate-paced: quinn paces the window
+   over srtt (Q:connection/mod.rs:616–623) and `pacing_rate` reaches only metrics (Q:connection/paths.rs:198). So the
+   claim is narrower than "v1 idles": a v1-form window without v1's pacing idles under jitter, and full idles less
+   than ref by holding more queue (§3.2). The in-vivo 69b reading (0.998) is consistent.
 2. **c8 in-order delay.** Out of `cc_sim`'s reach (§2.3). Per leg, full runs 2.5 BDP on leg 0 (owd 18 ms) and 2.2
    BDP on leg 1, ref 1.8–2.1 BDP, stock quinn 4.2 BDP on leg 0 and 21.5 BDP (owd 522 ms) on leg 1, from its
    s/50 µs b̂ **[sim]**. So full's smaller flight than quinn's, which `c8-delay-law` §4.2 turns into hole room under a
@@ -390,15 +418,23 @@ Missed:
 4. **Ack-height term.** Gauge reported: 14 % of the window at the c2 median (p95 17 %), 16–20 % at j/d 0.8, 22 % at
    the 1 ms grid, 2 % without jitter **[sim]**. So A tracks jitter, not ack aggregation, in this simulator. Its form
    is quinn's (A1, unclamped); it binds nothing here (p95 ≤ 0.33 in every bulk cell).
-5. **Start-up held when store-limited.** Holding is v1 behaviour on app-limited rounds, shared by ref and stock
-   quinn **[sim, code]**. **The held size is not v1's (post hoc, [sim] + [code]).** full's held window is
-   477 749–479 090 B on every AL row, at AL90 and AL50 alike (b̂ differs 2×), i.e. 2 × the initial window
+5. **Start-up held when store-limited.** Holding on app-limited rounds is v1's rule **[code]**; the sim test of it
+   had a pinned ref arm (§3.2, no verdict). **The held size is not v1's (post hoc, [sim] + [code]).** full's held
+   window is 477 749–479 119 B on every AL row, at AL90 and AL50 alike (b̂ differs 2×): about 2 × the initial window
    (2 × 240 000 B; 384 datagrams of 1 248 B, the "≈ 384" held window that inflates β in
-   `reg-gate-static-screen.md` §2.6–2.7). It is St1's `acked_bytes < init_cwnd` clause (B:1673) growing the
-   200-packet initial window (St5, inherited from quinn, no provenance) by one initial window; T(2.885)·b̂·m̂ stays
-   below it. v1's initial window is 10 packets. So the hold is the environment's, but its size is a controller
-   constant. ref and quinn grow without bound instead (W/BDP 850–1 529). Levers: the store (an input), or the
-   initial-window constant, a one-line candidate whose effect on start-up from cold must be shown first.
+   `reg-gate-static-screen.md` §2.6–2.7). It is St1's `acked_bytes < init_cwnd` clause (B:1673), v1's own clause
+   with quinn's 200-packet constant (St5, no provenance): the window grows by the acked bytes until the cumulative
+   acked count (B:890) reaches one initial window, so it ends at about 2 × init, and on the VM above it (below): not
+   "= 2 ×". Here and on the 69b L rows it ends 0.0–0.5 % below 480 000 B (up to two datagrams; not traced). T(2.885)·b̂·m̂
+   stays below it, so the clause sets the held window: a constant while b̂ differs 2×, rule 18, ledger **K17**.
+   v1's initial window is 10 packets. ref and quinn grow without bound instead (W/BDP 850–1 529).
+   **VM pre-check (stored VM rows, `vm.py`):** plan 69b L gate arm: 6/6 rows hold Start-up for 60 s at
+   478 296–479 941 B (383–385 datagrams), as here. Plan 69b P gate arm: 3 rows hold 467–479 kB and 3 rows hold
+   532–591 kB; the two rows in Start-up all run (563 and 591 kB) are K15's β₀ rows. So the Start-up window ratchets
+   above 2 × init on the VM. It feeds K15 through R = 1.25·cwnd/srtt; K15's own reading is that even an honest R
+   would close under 5 % of turns, so the held window widens β but is not the gate's whole problem. Levers: the
+   store (an input), or the initial-window constant, a one-line candidate whose effect on start-up from cold must be
+   shown first.
 
 ### 3.5 Files (`bbrrs-vs-reference/`)
 
@@ -408,15 +444,24 @@ Missed:
 | `grid.log` | the 708 `BR` rows of the scored grid |
 | `smoke.log` | the seed-999 smoke rows (witnesses only) |
 | `score.out` | `score.py grid.log` |
+| `an.py` | post-hoc reads of `grid.log` cited in §3.2 (epoch lengths, paired goodput, AL rows); from the review of `ab1a9f95` |
+| `vm.py` | reads the stored plan 69b L and P rows (`docs/l1-raw/hoff69/69b/{l,p}/diag-ld.tgz`, unpacked): Start-up share and `qcwnd` per row; from the same review |
 
 The harness is `bbrref_arms` in `raptorpath/src/transport/cc_sim.rs` (`#[ignore]`):
 `BBRGP_THREADS=12 cargo test --release -p raptorpath --lib transport::cc_sim::bbrref_arms -- --ignored --nocapture`.
 
 ### 3.6 Next (recommendation)
 
-Smallest VM candidate for the next batched session: **gauge-only, no binary change.** `bbr_rs` (`RWM_QUIC_CC=bbr_rs`)
-on c8 at one static store (W 320) and the default store, reading `[QCC]` per leg: the Start-up share and the
-held window against 2 × the initial window (item 5), and b̂ against the wire rate (item 3). This is the
-store-limited Start-up stage `reg-gate-static-screen.md` §2.6 already owes. Before using VM time, check the stored
-69b L and P rows (which hold Start-up on the VM) for a held window of ≈ 384 datagrams: if it is there, the stage
-reduces to the static-store row. No controller fix is indicated by this run.
+Smallest VM candidate: **one stage, gauge-only, no binary change**, riding a batched session. The stored 69b L and
+P rows already show the held window on the VM (§3.4 item 5), so the stage reduces to the row they lack: `bbr_rs`
+(`RWM_QUIC_CC=bbr_rs`) on c8 at a static store (W 320), n = 6, 60 s rows (the 69b row length).
+
+- **Registered prediction:** on each leg that holds Start-up the held window is ≥ 2·init minus one ACK event
+  (≥ 2 × 240 000 B less one event's acked bytes) and ratchets upward over the row. **Falsifier:** the held window
+  tracks 2.885·b̂·m̂ (within 10 % on the held ticks) instead.
+- **Rule-1 witness:** the share of ticks with `qm=S` per leg, and `qal` (stamped sends and opened bubbles) non-zero.
+- **Window source:** `qcwnd` in `[DIAG]`; `[QCC]` carries no window field (B:2019).
+- **b̂ reading:** against the wire rate only on link-limited ProbeBw ticks, beside the capacity truth line.
+
+The per-ACK sampler split for S3 (one sample per ACK, a new `bbr_rs.rs` test switch) is host `cc_sim` work, not VM
+time. No controller fix is indicated by this run.
