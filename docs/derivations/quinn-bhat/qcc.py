@@ -4,6 +4,9 @@
 # late, so a ProbeRtt (qm=R) is matched to the qcwnd of the DIAG tick before and the one at the [QCC] line.
 # Both peers run in one process: the server's reply sender prints its own DIAG (cum <= 100, sim_full_store.rs:86)
 # and [QCC] every 2 s; those lines are skipped.
+# Leg liveness: these rows carry no tracing lines, so a 'marking inactive' count would be vacuous. A leg is counted
+# alive when every client DIAG tick at t >= 6 s has np_act=2 (diag.rs:541-554, scheduler/mod.rs:226-231: np_act counts paths that are live, p.active, and have cwnd room),
+# and the row completed when its -drv.out says client_ok.
 import glob, os, re, sys
 DIAG = re.compile(r"^\[DIAG\] t=([\d.]+)s ")
 def LEG(i): return re.compile(r" p%d:infl=\d+/.*?qcwnd=(\d+) " % i)
@@ -12,7 +15,12 @@ LINK = (12.5e6, 2.5e6)
 for f in sorted(glob.glob(os.path.join(sys.argv[1], "*-all.log"))):
     name = os.path.basename(f).replace("-r1-a1-all.log", "")
     lines = open(f, encoding="utf-8", errors="replace").read().splitlines()
-    print(f"== {name}: leg deaths ('marking inactive') {sum('marking inactive' in x for x in lines)}")
+    npa = [x for x in lines if DIAG.match(x) and (c := re.search(r" cum=(\d+)", x)) and int(c.group(1)) > 100
+           and float(DIAG.match(x).group(1)) >= 6]
+    n2 = sum(" np_act=2 " in x for x in npa)
+    drv = f.replace("-all.log", "-drv.out")
+    ok = os.path.exists(drv) and "client_ok" in open(drv, encoding="utf-8", errors="replace").read()
+    print(f"== {name}: client DIAG ticks at t >= 6 s with np_act=2: {n2}/{len(npa)}; client_ok: {ok}")
     for leg in (0, 1):
         pr, ql = LEG(leg), QL(leg)
         t = None; prevq = []; bws = []; rw = []; qmin = None; client = False

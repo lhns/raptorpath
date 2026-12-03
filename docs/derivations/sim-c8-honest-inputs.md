@@ -192,6 +192,10 @@ An arm **leaves the queue** when r(X) ≤ 0.3 or W₉₅(X) is not below W₉₅
 
 ### 3.2 The decision: **UNSCOREABLE**
 
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** The voided F W 320 cell lost leg 0 through the ProbeRtt death chain, a simulator
+> artifact: quinn's b̂ reads one packet per 1 ms clock step, so the ProbeRtt window is 4–6 datagrams (VM: 256–729).
+> The verdict stands as scored; the void is not a VM event.
+
 - **Why.** The F W 320 cell is VOID (above). It is one of the deciding cells in the registered scorer's list (W 256, 288, 320, 384, 2048), so a deciding cell has n = 0 < 6, and §2.6 reads **UNSCOREABLE: nothing is decided.**
 - **The printed line is not the verdict.** `reg.out` prints "DECISION: LAW CHANGE NEEDED" because the scorer did not apply the void.
 - **Superseded (after round 1):** `score.py` now applies the §2.4 void (a VOID cell leaves the arm's map and counts n = 0). Re-run on the same rows it prints "a deciding cell has n < 6 -> UNSCOREABLE" and P1 UNSCORED (`reg-voidfix.out`). `reg.out` is kept as the registered scorer's original output; its DECISION line is superseded by UNSCOREABLE.
@@ -812,6 +816,9 @@ The second review (Fable, 2026-12-03) cleared the run after these changes. It co
 
 **Why FW is unscoreable.** Two of FW's W 256 rows fail the static-store witness: s209 (capw 0.47) and top-up s221 (0.47). Neither has a stall kind. By §5.3 step 3, more than one failing row voids the cell. With a static cell empty, W₉₅(FW) is undefined, and §5.5 reads UNSCOREABLE. The failure is an event in the engine (§6.6); the scorer behaved as registered.
 
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** "An event in the engine" falls: s209 and s221 lost leg 0 through the ProbeRtt chain,
+> which needs the sim's 1 ms-clock b̂. FW's UNSCOREABLE stands as scored; the voided cell is the artifact.
+
 ### 6.4 Decision lines (registered)
 
 - **D1 count fix alone (F):** the count fix alone **leaves** the spill queue.
@@ -849,6 +856,9 @@ What does stand:
 | S1 (stall rate M vs MW) | **REFUTED** (0.155 vs 0.056, p = 0.006) |
 | S2 (F, FW, FWX stall rates) | **REFUTED** |
 
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** The stall rates behind S1 and S2 are simulator rates: near-mark stalls follow quinn's
+> 4–6 datagram ProbeRtt window, which the VM does not have. They are not VM predictions.
+
 **The temperature arms did not act as the intended positive control.**
 - Hotter T raises the share monotonically: at W 192, S rises from 0.044 (MW) to 0.090 (MWT30) and 0.160 (MWT60).
 - Yet W₉₅ gets worse at T 0.60 on both machines: MWT60 319.0 against MW 298.8, and FWXT60 304.3 against FWX 299.2.
@@ -874,6 +884,10 @@ So below W ≈ 300 the excess form's leg-1 term is mostly zero on FWX; the 97 % 
 > - Corrected tally: round 2, 37 of 40 rows at a mark, 3 off the grid; round 1, 3 of 3 on leg 0.
 > - The ProbeRtt window is max(0.75·b̂·RTT_min, 4·MTU) (quinn-proto `bbr/mod.rs:275`), not exactly 4 × MTU. The
 >   b̂ it implies on leg 0 (about 10 Mbit/s) is an open defect.
+
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** That defect is diagnosed: on the sim's 1 ms clock quinn's b̂ is one packet per ms, and
+> the chain below is a simulator artifact (VM: 0 leg deaths in 474 stock-quinn c8 rows). The halvings and the
+> near-mark stall rates of this section fall as VM predictions; 120 of 148 round-2 silences ≥ 1 s are near a mark.
 
 **The event.**
 - In 40 static rows of round 2 (23 that survive the earlier voids, plus rows NO_DATA or stalled), the store window C leaves W during LATE.

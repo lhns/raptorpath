@@ -94,10 +94,10 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 ## 2. Distribution
 
 <!-- BEGIN:dist -->
-- rows: 88
-- verdict tags (a row may carry several): OK 14, DIVERGENT 18, UNDERIVED 38, PINNED 7, DEGENERATE 13, DISHONEST-INPUT 26, MODE-SWITCH 16
+- rows: 90
+- verdict tags (a row may carry several): OK 14, DIVERGENT 20, UNDERIVED 38, PINNED 7, DEGENERATE 14, DISHONEST-INPUT 27, MODE-SWITCH 16
 - rows that are OK only: 14, of which not measured in regime (OK but unverified): 10 (D01, D02, D03, D04, D05, D06, R06, R08, C12, M03)
-- priorities: P0 8, P1 12, P2 28, P3 40
+- priorities: P0 8, P1 14, P2 28, P3 40
 <!-- END:dist -->
 
 ## 3. Summary, in fix order (every row is ranked; rows with fix class "none" come last)
@@ -193,6 +193,8 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [D05](#d05) | w_bw(delta) placement loss weight | OK | P3 | 86 | - |
 | [D06](#d06) | t_tail(delta) tail target | OK | P3 | 87 | - |
 | [R10](#r10) | dead-path horizon DEAD_PATH_TIMEOUT (leg liveness) | UNDERIVED | P1 | 88 | - |
+| [K13](#k13) | quinn BBR b-hat in the simulator (stock controller on the 1 ms clock) | DEGENERATE(sim: b-hat constant at s / 1 ms on every leg), DIVERGENT | P1 | 89 | - |
+| [K14](#k14) | quinn BBR b-hat over-read on the VM (main's default controller) | DISHONEST-INPUT, DIVERGENT | P1 | 90 | - |
 <!-- END:summary -->
 
 ## 4. Fix order
@@ -1224,7 +1226,7 @@ a branch.
 
 - *3. paper:* §5.12 Leg liveness (rule block with provenance; H marked not derived) and §11.2 rows 'death horizon H' and 'live-leg clamp max(n_live, 1)'; §5.1's bullet now reads 'no arrival, data or control, for H'. Rejoin is §11.3 row 'leg rejoin' (designed, not built; ADR-0085 Proposed)
 - *4. derivation:* none. leg-liveness.md §4.1: an eps-bounded H = PTO*(2^m - 1), m = ceil((ln eps/ln(1 - q) + 1 - w)/2), exists below quinn's 30 s idle close only for short loss runs (0.7-24 s at a per-skb run of 2); at the sim's per-datagram run of 6.3 none does
-- *5. measured in regime?:* sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3). That death chain is a simulator artifact: the sim's 1 ms clock caps quinn's per-packet b-hat at ~10 Mbit/s, so the ProbeRtt window is 4-6 datagrams (quinn-bhat.md, branch quinn-bhat, under review); VM windows are 256-729 datagrams and the chain is essentially absent. The constant still decides every real outage: a one-way outage > 30 s loses the leg on any network (F1-F3)
+- *5. measured in regime?:* sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3). That death chain is a simulator artifact: the sim's 1 ms clock caps quinn's per-packet b-hat at ~10 Mbit/s, so the ProbeRtt window is 4-6 datagrams (quinn-bhat.md; VM: 0 leg deaths in 474 stock-quinn c8 rows); VM windows are 256-729 datagrams and the chain is essentially absent. The constant still decides every real outage: a one-way outage > 30 s loses the leg on any network (F1-F3)
 - *6. clamp bind:* max(n_live, 1) in the store ceiling: binds when every leg is dead; no gauge (paper §11.2 'live-leg clamp'; owed: report ticks with n_live = 0, in [LIVE] with the rejoin seams, leg-rejoin-owner-loop.md §7 commit 3)
 - *7. inputs honest?:* a_i: honest arrival stamps; the death propagates to the peer because a dead-marking end withdraws its reports (F1)
 - *8. NO-MODE-SWITCH:* none (no delta, rho or hint input)
@@ -1996,6 +1998,48 @@ a branch.
 - *9. verdict:* **UNDERIVED, DEGENERATE(68v cells: tau_o constant at 2.970 ms)**: 2026-12-01 (model-defect-tau-o-quantized): constant input to L over the 68v operating range (27/27 rows at 2.970 ms) while tau_p moves. Not conservative as wired: the even-bucket edge is below the bucket's top, so tau_o can understate the p99 by up to 6 %; the edge fix plus its bounding test is the whole fix. Owed in the gate lane; not on main. Ledger wave 2026-12-01 (K review): l_o shares tau_o's bucket edge, so the fix covers both terms
 - *10. fix class, priority:* test (bound) then a small fix on the gate tree: a red-first absolute test that the reported tau_o is >= every sample in its bucket (red today on even buckets), then report the true bucket top (1.5*2^e for even k) or interpolate; **P2**, rank 40
 - *flags:* measured yes, gauge yes
+
+#### K13
+
+**quinn BBR b-hat in the simulator (stock controller on the 1 ms clock)** (simulator only: every stock-quinn sim_full_store row (main's sim arm), every leg)
+
+- *1. location:* quinn-proto 0.11.14 bandwidth estimator, lines 21-86 of its bw_estimation (not in repo); clock: sim.rs:27-31 (1 ms paused clock); transport/quic.rs:192-196 BbrConfig
+- *2. formula (code):* 
+
+  ```text
+  b-hat = raise-only max_k min(send_rate_k, ack_rate_k) <= s_max / Delta ; Delta = 1 ms in the sim => b-hat = s / 1 ms = 1 267 000 B/s on every leg ; W_ProbeRtt = max(floor(0.75*b-hat*m-hat), 4*MTU) = 4-6 datagrams on leg 0
+  ```
+
+- *3. paper:* none (quinn's estimator, read from its source in quinn-bhat.md §1)
+- *4. derivation:* quinn-bhat.md §1 (read) and §2 (arithmetic fit on 845 + 886 round-1 dips, null 0.64 % / 0.26 %)
+- *5. measured in regime?:* measured: b-hat = 1 267 B / 1 ms on leg 0 and 1 266 B / 1 ms on leg 1 in all three [QBBR] rows; 15/15 leg-0 floor ticks equal the window law (quinn-bhat.md §3.2). The link is 12.5 MB/s, so b-hat is pinned at 0.10 x link over the whole operating range
+- *6. clamp bind:* the clock cap s_max/Delta binds on every row once reached (raise-only filter never expires it); bind fraction 1.0 by construction
+- *7. inputs honest?:* DISHONEST: the sample reads the simulator's event clock, not the path
+- *8. NO-MODE-SWITCH:* none
+- *9. verdict:* **DEGENERATE(sim: b-hat constant at s / 1 ms on every leg), DIVERGENT**: quinn_bhat_is_one_packet_per_clock_step (cc_sim: b-hat * Delta is one client packet at Delta >= 1 ms; b-hat <= s_max/Delta at 2 ms, 1 ms, 250 us, 50 us); quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid (the sampler alone restores 0.54-1.11 x link). VM: 0 leg deaths in 474 stock-quinn c8 rows where the sim rate predicts about 13 (quinn-bhat.md §4)
+- *10. fix class, priority:* re-scope, no code: stock-quinn sim arms carry the named voids (ProbeRtt leg death, near-mark stalls); bbr_rs runs beside as a bracket; claim only what holds under both or go to the VM (quinn-bhat.md §5.2). Bounded by quinn_bhat_is_one_packet_per_clock_step; declared in the sim_full_store.rs header; **P1**, rank 89
+- *flags:* measured yes, gauge partial
+
+#### K14
+
+**quinn BBR b-hat over-read on the VM (main's default controller)** (default, every cell, every leg on the VM)
+
+- *1. location:* quinn-proto 0.11.14 bandwidth estimator (bw_estimation lines 21-86) and window (bbr mod lines 275-336), not in repo; now taken once per endpoint-driver poll (quinn 0.11.9 endpoint, line 372); transport/quic.rs:192-196
+- *2. formula (code):* 
+
+  ```text
+  b-hat <= s_max / Delta with Delta the host's driver-poll gap (microseconds) ; W_ProbeBw = 2*b-hat*m-hat + max_ack_height ; wire RTT_0 = qcwnd_0 / C_0
+  ```
+
+- *3. paper:* none for the window's level; §8.4 names the substrate a controller
+- *4. derivation:* quinn-bhat.md §1 (cap) and §5.1
+- *5. measured in regime?:* measured on 36 VM c8 rows (69b B/Z, 70a P): b-hat*m-hat = 342-973 datagrams, b-hat >= 2.1 x link unconditionally (>= 4.3 x if m-hat <= 8 ms); leg-0 wire RTT = qcwnd / C within 2 ms on 33 of 36 rows (Spearman 1.00), medians 69-203 ms against a 10 ms base; leg 1 dips 0.37-1.7 MB against a 100 kB BDP, wire RTT p50 296 ms. The level is set per row by a host-timing extreme
+- *6. clamp bind:* none relevant
+- *7. inputs honest?:* DISHONEST: b-hat reads the host's shortest poll gap, not the path
+- *8. NO-MODE-SWITCH:* none
+- *9. verdict:* **DISHONEST-INPUT, DIVERGENT**: quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); the per-row wire RTT tracks qcwnd / C, so main's leg queues and any clause on main's wire RTT or in-order delay inherit this per-row variance
+- *10. fix class, priority:* open defect for main: measure its effect on wire RTT, in-order delay and the store (unmeasured); remedy track bbr_rs (K10), whose own leg-0 over-read is open; **P1**, rank 90
+- *flags:* measured partial, gauge partial
 
 
 ### Area: model

@@ -289,6 +289,10 @@ The simulator's gate runs (the G row prints `[GATES]` with `RWM_HOFF_GATE=1` and
 
 And its main does not hold the VM's quinn queue (B 11 / 0 against 730–804, §4.3).
 
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** On the VM, quinn's over-read window is what queues leg 0 (wire RTT = qcwnd / C); in the
+> sim, b̂ is capped at one packet per ms. At the same seed, stock-quinn W 256 late goodput is 2.8–4.1 % below
+> `bbr_rs`'s, so a sim screen across controllers needs per-arm controls.
+
 - **Store knob:** `RWM_STORE_PATH_POOL = W/2` (per path), not `RWM_STORE`, which disables the dynamic cap. The VM map and both simulator rounds used the pool knob (`sim-c8-honest-inputs.md` instrument line). **Baseline:** main's round-2 control, W₉₅ 324.8 (`sim-c8-honest-inputs/reg7.out`); rerun on the screen's own build at its seeds, and report both.
 - **Stage 0, fidelity:** at the default store, against plan 69's G rows: L, β, B, hand_bind, source / hand-off share, and both wire queues. Fix the L gap (2.05 against 7.0–7.2 ms), or declare it with its expected effect on β, before any static-store row is read.
 - **Arms:** main; `bbr_rs` alone (`RWM_QUIC_CC=bbr_rs`); gate (`RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1`).

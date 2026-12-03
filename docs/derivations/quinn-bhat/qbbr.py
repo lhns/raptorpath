@@ -4,8 +4,9 @@
 # prints too. Its lines are told apart as mode Startup with is_at_full_bandwidth false after t = 2 s.
 # Per row, path and role: b_hat (max_filter value) over the row, whether it is s x 1000 B/s (one packet per 1 ms), min_rtt,
 # mode counts, and in ProbeBw the cwnd and its ack-height term. Then every leg-0 DIAG tick at the floor (qcwnd < 9000 B)
-# is checked against floor(0.75 * b_hat * min_rtt) from the latest [QBBR] line of path 0 (absolute pin, mod.rs:263-279);
-# a miss is retried against the next [QBBR] line (min_rtt is refreshed in ProbeRtt, and the read lags the DIAG tick).
+# is checked against floor(0.75 * b_hat * min_rtt) from the NEXT path-0 client [QBBR] line, which must be in mode
+# ProbeRtt (one rule; absolute pin, mod.rs:263-279). The [QBBR] read follows the DIAG tick in the owner's snapshot,
+# and ProbeRtt refreshes min_rtt, so the next line is the one holding the window's inputs.
 import glob, os, re, sys
 from collections import Counter
 Q = re.compile(r"^\[QBBR\] t_us=(\d+) path=(\d+) ")
@@ -22,7 +23,7 @@ def mrtt_us(line):
 DIAG = re.compile(r"^\[DIAG\] t=([\d.]+)s .*? p0:infl=\d+/.*?qcwnd=(\d+) ")
 for f in sorted(glob.glob(os.path.join(sys.argv[1], "*-all.log"))):
     name = os.path.basename(f).replace("-r1-a1-all.log", "")
-    st = {}; last0 = None; checks = Counter(); bad = []; pending = []
+    st = {}; checks = Counter(); bad = []; pending = []
     for x in open(f, encoding="utf-8", errors="replace"):
         m = Q.match(x)
         if m:
@@ -35,18 +36,16 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], "*-all.log"))):
             if mode == "ProbeBw":
                 s["cw"].append(num(x, " cwnd: ")); s["ah"].append(mf(x, "max_ack_height: MinMax"))
             if p == 0 and role == "client":
-                last0 = (b, mr)
-                for (tq, q) in pending:  # a miss against the previous line, retried against this (the next) one
+                for (tq, q) in pending:  # floor ticks since the previous line, checked against this (the next) one
                     want = max(int(0.75 * b * mr / 1e6), 4 * 1350)
-                    checks["eq next line" if q == want else "ne both"] += 1
-                    if q != want: bad.append((tq, q, want))
+                    k = ("eq" if q == want else "ne") + ("" if mode == "ProbeRtt" else " (next line not ProbeRtt)")
+                    checks[k] += 1
+                    if k != "eq": bad.append((tq, q, want, mode))
                 pending = []
             continue
         d = DIAG.match(x)
-        if d and last0 and float(d.group(1)) >= 6 and int(d.group(2)) < 9000:
-            q = int(d.group(2)); want = max(int(0.75 * last0[0] * last0[1] / 1e6), 4 * 1350)
-            if q == want: checks["eq"] += 1
-            else: pending.append((d.group(1), q))
+        if d and float(d.group(1)) >= 6 and int(d.group(2)) < 9000:
+            pending.append((d.group(1), int(d.group(2))))
     print(f"== {name}")
     for (p, role), s in sorted(st.items()):
         bs = sorted(s["b"]); final = bs[-1]
@@ -59,4 +58,4 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], "*-all.log"))):
         if cw:
             print(f"    ProbeBw: cwnd median {cw[len(cw)//2]} B, max_ack_height median {ah[len(ah)//2]} B "
                   f"(target 2*b_hat*m = {int(2*final*mpos/1e6)} B; true BDP = link x m = {int((12.5e6, 2.5e6)[p] * mpos / 1e6)} B)")
-    print(f"  leg-0 floor ticks vs floor(0.75 b_hat m): {dict(checks)} {bad[:5]}")
+    print(f"  leg-0 floor ticks vs floor(0.75 b_hat m) of the next [QBBR] line: {dict(checks)} {bad[:5]}")
