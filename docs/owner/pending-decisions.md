@@ -8,7 +8,7 @@ Only calls that need the owner by project rule (accepted ADR or CLAUDE.md text, 
 4. ~~CLAUDE.md line for the engine rho deny test~~ — done (owner: "do these", 2026-12-02).
 5. **Hand-off gate F1:** after "i want bbr fixed" (2026-12-02) it is BUILT default-off on branch `gate-cpu` (paper §6.8 Variant F1 first; arms on the producer's last look, not on a refusal). Making it the default stays yours.
 6. **Paper §8.4 amendment** (the gate reads cwnd): moved from "before step 2" to "before any merge" (reg-handoff-gate §17.1).
-7. **Plan 69's outcome** (pending): predicted FAIL through CPU; if so, the question is a CPU-for-delay trade (c2 in-order delay 344 -> ~41 ms for about +7-11 % CPU). **Our BBR alone** reaches main default-off with the G2 merge; whether it becomes the default is decided on its own scored guard (registered 17.5, next VM session after plan 69), with the collapse check on the same binary.
+7. **Plan 69's outcome** (done; reg-handoff-gate §18). G1 (our BBR plus the gate) FAIL, p = 0.0009, carried by CPU and by c2 goodput (-0.52 %), so it is not a CPU-for-delay trade. **Our BBR alone** (plan 69c, its own scored guard) FAIL, through c8 in-order delay (`cc-vm-bbrrs-alone-guard`). Both stay default-off on main.
 8. **Your Windows user name in committed files.**
    - On main: `docs/derivations/f2-framing-design.md:692` (the host cargo lock path) and `tools/build_paper.sh:27` (the local pandoc path; line 131 carries your name as paper author, presumably intended).
    - In branch history: `docs/l1-raw/bbrrs-r2/red.txt` (scrubbed on gate-step2, still in older commits). The old 68u result tar was purged from the branch, but GitHub may keep the object by id.

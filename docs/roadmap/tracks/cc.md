@@ -31,6 +31,7 @@ flowchart TB
     cc_defect_bbrrs_app_limited>"✔ Our BBR forgets the<br/>link rate when the<br/>sender idles"]
     cc_vm_68u_app_limited["✔ Check of the idle-<br/>sender BBR fix"]
     cc_defect_bbrrs_c2_goodput>"⚠ Our BBR loses about<br/>1 % goodput at c2"]
+    cc_defect_quinn_bhat_low>"⚠ Quinn BBR bandwidth<br/>estimate reads low"]
     cc_s48d_session["↷ Our BBR round 2:<br/>network test"]
     cc_pacing_seam_reading["⛔ First measurement of<br/>controller-set pacing"]
     cc_user_adr68_direction{{"✔ Owner call: hybrid<br/>controller direction"}}
@@ -71,12 +72,14 @@ flowchart TB
     cc_user_pacing_s3 ~~~ cc_defect_bbrrs_app_limited
     cc_pacing_seam ~~~ cc_vm_68u_app_limited
     cc_defect_copa_minrtt ~~~ cc_defect_bbrrs_c2_goodput
-    cc_defect_bbrrs_app_limited ~~~ cc_s48d_session
-    cc_vm_68u_app_limited ~~~ cc_pacing_seam_reading
-    cc_defect_bbrrs_c2_goodput ~~~ cc_user_adr68_direction
+    cc_defect_bbrrs_app_limited ~~~ cc_defect_quinn_bhat_low
+    cc_vm_68u_app_limited ~~~ cc_s48d_session
+    cc_defect_bbrrs_c2_goodput ~~~ cc_pacing_seam_reading
+    cc_defect_quinn_bhat_low ~~~ cc_user_adr68_direction
     cc_s48d_session ~~~ cc_vm_bbrrs_alone_guard
-    cc_pacing_seam_reading ~~~ cc_defect_bbrrs_c8_goodput
-    cc_user_adr68_direction ~~~ cc_bbrrs_promote
+    cc_pacing_seam_reading ~~~ cc_vm_bbrrs_alone_guard
+    cc_user_adr68_direction ~~~ cc_vm_bbrrs_alone_guard
+    cc_vm_bbrrs_alone_guard ~~~ cc_defect_bbrrs_c8_goodput
     cc_vm_bbrrs_alone_guard ~~~ cc_bbrrs_promote
     cc_defect_bbrrs_c8_goodput ~~~ cc_hybrid
     cc_bbrrs_promote ~~~ cc_copa_consumers
@@ -112,7 +115,7 @@ flowchart TB
     cc_vm_bbrrs_alone_guard --> cc_bbrrs_promote
     cc_bbrrs_promote --> cc_hybrid
     cc_user_adr68_direction --> cc_hybrid
-    linkStyle 43,46 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 45,48 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -132,7 +135,7 @@ flowchart TB
     class cc_copa_lite,cc_copa_wire_signal,cc_bbr_default,cc_defect_bbrrs_app_limited,cc_defect_bbrrs_c8_goodput succ
     class cc_btlbw_recovery mixed
     class cc_adr68_fusion,cc_hybrid,cc_fix_bbrrs_loaded_floor parked
-    class cc_quinn_bbr_collapse,cc_defect_copa_minrtt,cc_defect_bbrrs_c2_goodput,cc_defect_bbrrs_c8_delay,cc_defect_copa_cwnd_maxclamp,cc_defect_bbrrs_bhat_overread finding
+    class cc_quinn_bbr_collapse,cc_defect_copa_minrtt,cc_defect_bbrrs_c2_goodput,cc_defect_quinn_bhat_low,cc_defect_bbrrs_c8_delay,cc_defect_copa_cwnd_maxclamp,cc_defect_bbrrs_bhat_overread finding
     class cc_bbrrs_r1 bad
     class cc_user_continue_bbrrs,cc_user_pacing_s3,cc_user_adr68_direction decided
     class cc_pacing_audit,cc_pacing_seam waiting
@@ -184,6 +187,7 @@ flowchart TB
 | `cc-defect-bbrrs-c8-goodput` | Our BBR loses 2.7 % goodput at c8 against main | defect-verdict | no-cargo | done | unrated | 2026-12-02 | 2026-12-02 | cc-vm-bbrrs-alone-guard |  |  |  | docs/derivations/bbrrs-69c1-c8.md |
 | `cc-defect-copa-cwnd-maxclamp` | Copa's window sits at its ceiling on most c8 ticks | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `cc-defect-bbrrs-bhat-overread` | Our BBR's rate estimate over-reads under jitter | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `cc-defect-quinn-bhat-low` | Quinn BBR bandwidth estimate reads low | defect-verdict | no-cargo | in-progress | unrated | 2026-12-03 |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -227,6 +231,7 @@ flowchart TB
 | `cc-defect-bbrrs-c8-goodput` | Our BBR loses 2.7 % goodput at c8 against main |  |  | In plan 69c1, our BBR alone moved 2.7 % less data at c8 than main (p 0.0001). Most of the lost time is the drain after the last new data, which starts with more open holes; the link to the full-store defect is inferred and its size did not replicate on stage K. | Diagnosis running from 69c1's stored rows (docs/derivations/bbrrs-69c1-c8.md, branch raw69c1): does the paused sender with a full store (rec-defect-full-store-holes) account for it, or the slow-leg window or resend share? 2026-12-02: 2026-12-02 diagnosed from 69c1's rows (docs/derivations/bbrrs-69c1-c8.md): the drain after the last new symbol carries most of the lost time (measured, roughly 75-100 % given tick phase: t_src reads 44.400 on 10 of 12 B rows; R4 resends +555 more in it at the same rate); the source phase is unaffected (rate 0.997, same pause share). Inferred: it is the same hole excess as the c8 delay (rec-defect-full-store-holes), paid once at the end; the gate's drain is 0.06 s. The +625 open holes is a source-phase time mean, not a count at drain start. Size does not replicate on K (dT_tail/dD_src 0.72 on G3 against 0.27 on K; K within-arm r -0.32 B, -0.60 R4, n = 6; B's tail moved 0.86 s between K and G3 on the same binary). Inferred: the registered 0.987 rode on K's low B draw. No fix round by reg-bbrrs-alone 9.3's scope (no c8 oracle cell) and 9.6. |  |  |  |  |
 | `cc-defect-copa-cwnd-maxclamp` | Copa's window sits at its ceiling on most c8 ticks |  |  | On main's c8 runs Copa's per-path window sits at its fixed 10 000 ceiling on about half to nine tenths of the ticks, so every law that reads the window (placement's load term among them) reads a clamp, not a measurement. | Measured 2026-12-02: fast-leg window at MAX_CWND on 75-90 % of late ticks on pinned c8 rows (store-coupling review; 69b k B, 69c g3 BASE and Z) and 52-65 % of leg-0 ticks on 69c1 rows (plan 70 prescore). The anchor BDP reads 16.7-19.8 k because btlbw is 13-16x the link (ledger E04). A clamp with no bind gauge; CLAUDE.md asks for a ledger verdict. Readers: placement's load term (place-defect-spill-queue), the store law's Copa branch. |  |  |  |  |
 | `cc-defect-bbrrs-bhat-overread` | Our BBR's rate estimate over-reads under jitter |  |  | Under delay jitter our BBR's max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter. | Found by the round-4 review (2026-12-03, bbrrs-upper-loop-r4-registration section 8). Not a gate for cc-fix-bbrrs-loaded-floor. |  |  |  |  |
+| `cc-defect-quinn-bhat-low` | Quinn BBR bandwidth estimate reads low |  |  | At each 10 s ProbeRtt quinn's stock BBR drops the fast leg's window to max(0.75 b-hat RTT_min, 4 MTU), and the observed floors imply b-hat about 10 Mbit/s on a leg carrying about 98 Mbit/s, so one loss run can take the whole window and kill the leg. Find why b-hat reads low. | From leg-liveness (2026-12-03). At the true BDP the window would be about 37 datagrams and deaths nearly vanish. Land before registering placement round 3, since it changes main's rows. |  |  |  |  |
 
 ### Folded items per node
 

@@ -1,0 +1,41 @@
+q = 0.15873, p = 0.004120, survival exponent 2 ln(1-q)/ln 2 = -0.4987
+tau(s)   m  n   S=(1-q)^(n-1)  S/S(1s)   [VM-like q=0.5: S/S(1s)]
+  0.25   2  8   0.2982        1.996     1.60e+01
+   0.5   3 10   0.2111        1.413     4.00e+00
+     1   4 12   0.1494        1.000     1.00e+00
+     2   5 14   0.1057        0.708     2.50e-01
+     4   6 16   0.0748        0.501     6.25e-02
+     6   7 18   0.0530        0.354     1.56e-02
+     8   7 18   0.0530        0.354     1.56e-02
+  11.7   7 18   0.0530        0.354     1.56e-02
+    12   8 20   0.0375        0.251     3.91e-03
+    14   8 20   0.0375        0.251     3.91e-03
+    20   8 20   0.0375        0.251     3.91e-03
+    24   8 20   0.0375        0.251     3.91e-03
+    30   9 22   0.0265        0.178     9.77e-04
+round 2 (silence.out, all >= 1 s): a = 0.215 starts/mark (N_f = a/(p(1-L)) = 53 datagrams at the floor); predicted deaths 37-52 (14 s / 12 s class), observed 40
+round 1 (stall_r1.out, near-mark >= 1 s): a = 0.117 starts/mark (N_f = a/(p(1-L)) = 29 datagrams at the floor); predicted deaths 5-6 (14 s / 12 s class), observed 3
+trace-based a (N_f 40-70 datagrams, s221/s209): 0.16-0.28 -> deaths per mark 0.0060-0.0149
+P(no revival before quinn's 30 s idle close | client death at 11.7-14 s): 0.71 (one more pair) to 0.50 (two)
+doubling the death horizon (6 -> 12 s, client death ~24-26 s): deaths x 0.71-0.50
+re-dial every 2 s, 1 chain step(s) per attempt: P(dead after k) = 0.841^(1k - 1); median 6 attempts = 12 s
+re-dial every 2 s, 2 chain step(s) per attempt: P(dead after k) = 0.841^(2k - 1); median 3 attempts = 6 s
+eps-bounded horizon H = t1*(2^m - 1), m = ceil((ln eps/ln(1-q) + 1 - w)/2):
+  sim chain, run 6.3   eps=1e-03: m = 19, H = 2.46e+04 s
+  sim chain, run 6.3   eps=1e-06: m = 39, H = 2.58e+10 s
+  netem-like, run 2    eps=1e-03: m =  4, H = 0.705 s
+  netem-like, run 2    eps=1e-06: m =  9, H = 24 s
+conditional on no death (12 s class): (S(6)-S_d)/(S(2)-S_d) = 0.00
+conditional on no death (14 s class): (S(6)-S_d)/(S(2)-S_d) = 0.23
+w sensitivity (round 2, 4 612 marks; trace a = 0.16-0.28; fit a from 148 silences >= 1 s):
+  w=4: trace band 28-68, fit a=0.215 band 37-52
+  w=5: trace band 23-58, fit a=0.255 band 37-52
+  w=6: trace band 20-48, fit a=0.304 band 37-52
+outage3 alias check: deaths at n=18, '>=6 s' read at n=16: 0.41
+outage3 alias check: deaths at n=18, '>=6 s' read at n=18: 0.00
+outage3 alias check: deaths at n=20, '>=6 s' read at n=16: 0.55
+outage3 alias check: deaths at n=20, '>=6 s' read at n=18: 0.23
+near-mark >= 1 s rate: round 2 0.0260, round 1 0.0175, ratio 1.48
+Poisson P(X<=3 | 6) = 0.1512
+Poisson P(X<=3 | 15) = 0.0002
+S(n) at w = 37, client death (n = 37 + 14 = 51): 1.77e-04

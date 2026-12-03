@@ -1,0 +1,108 @@
+=== M
+GATES: RWM_STORE_PATH_POOL=2048 RWM_STORE=unset RWM_HOFF_GATE=0
+virt last tick 25.3s late ticks 74; source rate late 9495 sym/s
+store med 1476 / cap 1427; at cap 1.00
+slow share: source 0.112  tx 0.121; tx rate 8872 / 1225 dgr/s
+leg 0: wpl 87.9 ms echo 92 ms B(hand-tx) 11 qcwnd 17081324 B infl 170 full 0
+leg 1: wpl 231.8 ms echo 258 ms B(hand-tx) 0 qcwnd 8892044 B infl 3 full 0
+[HOFF] lines late 0; gate= []
+=== MW320
+GATES: RWM_STORE_PATH_POOL=160 RWM_STORE=unset RWM_HOFF_GATE=0
+virt last tick 23.8s late ticks 68; source rate late 10635 sym/s
+store med 320 / cap 320; at cap 1.00
+slow share: source 0.087  tx 0.109; tx rate 9780 / 1201 dgr/s
+leg 0: wpl 22.0 ms echo 24 ms B(hand-tx) 14 qcwnd 602877 B infl 114 full 0
+leg 1: wpl 46.2 ms echo 48 ms B(hand-tx) 2 qcwnd 105218 B infl 7 full 0
+[HOFF] lines late 0; gate= []
+=== MW2048
+GATES: RWM_STORE_PATH_POOL=1024 RWM_STORE=unset RWM_HOFF_GATE=0
+virt last tick 24.2s late ticks 69; source rate late 11540 sym/s
+store med 2048 / cap 2048; at cap 1.00
+slow share: source 0.143  tx 0.163; tx rate 10055 / 1959 dgr/s
+leg 0: wpl 90.1 ms echo 96 ms B(hand-tx) 0 qcwnd 5245873 B infl 301 full 0
+leg 1: wpl 204.4 ms echo 213 ms B(hand-tx) 0 qcwnd 3654664 B infl 53 full 0
+[HOFF] lines late 0; gate= []
+=== R4
+GATES: RWM_STORE_PATH_POOL=2048 RWM_STORE=unset RWM_HOFF_GATE=0
+virt last tick 24.6s late ticks 71; source rate late 11073 sym/s
+store med 4096 / cap 4096; at cap 0.99
+slow share: source 0.158  tx 0.170; tx rate 9457 / 1941 dgr/s
+leg 0: wpl 18.0 ms echo 114 ms B(hand-tx) 989 qcwnd 239563 B infl 263 full 0
+leg 1: wpl 90.7 ms echo 391 ms B(hand-tx) 608 qcwnd 251419 B infl 19 full 0
+[HOFF] lines late 0; gate= []
+=== R4W320
+GATES: RWM_STORE_PATH_POOL=160 RWM_STORE=unset RWM_HOFF_GATE=0
+virt last tick 23.0s late ticks 65; source rate late 11012 sym/s
+store med 320 / cap 320; at cap 1.00
+slow share: source 0.088  tx 0.110; tx rate 10098 / 1249 dgr/s
+leg 0: wpl 23.3 ms echo 24 ms B(hand-tx) 6 qcwnd 521530 B infl 131 full 0
+leg 1: wpl 46.3 ms echo 48 ms B(hand-tx) 2 qcwnd 474140 B infl 12 full 0
+[HOFF] lines late 0; gate= []
+=== R4W2048
+GATES: RWM_STORE_PATH_POOL=1024 RWM_STORE=unset RWM_HOFF_GATE=0
+virt last tick 22.0s late ticks 61; source rate late 11814 sym/s
+store med 2048 / cap 2048; at cap 1.00
+slow share: source 0.151  tx 0.171; tx rate 10064 / 2078 dgr/s
+leg 0: wpl 18.1 ms echo 101 ms B(hand-tx) 858 qcwnd 243213 B infl 166 full 0
+leg 1: wpl 87.7 ms echo 238 ms B(hand-tx) 302 qcwnd 235060 B infl 11 full 0
+[HOFF] lines late 0; gate= []
+=== G
+GATES: RWM_STORE_PATH_POOL=2048 RWM_STORE=unset RWM_HOFF_GATE=1
+virt last tick 21.5s late ticks 59; source rate late 11877 sym/s
+store med 674 / cap 3610; at cap 0.00
+slow share: source 0.175  tx 0.169; tx rate 10188 / 2075 dgr/s
+leg 0: wpl 22.7 ms echo 25 ms B(hand-tx) 26 qcwnd 295966 B infl 40 full 0
+leg 1: wpl 181.6 ms echo 184 ms B(hand-tx) 6 qcwnd 479149 B infl 382 full 0
+[HOFF] lines late 66; gate= ['on']
+leg 0: B50 28 beta 27.8 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.735 spare_bind 0.997 starve 0.013 fs_over sum 0
+leg 1: B50 6 beta 5.5 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.809 spare_bind 1.000 starve 0.082 fs_over sum 0
+=== GW320
+GATES: RWM_STORE_PATH_POOL=160 RWM_STORE=unset RWM_HOFF_GATE=1
+virt last tick 22.5s late ticks 63; source rate late 11279 sym/s
+store med 320 / cap 320; at cap 0.98
+slow share: source 0.124  tx 0.140; tx rate 9999 / 1629 dgr/s
+leg 0: wpl 21.4 ms echo 22 ms B(hand-tx) 0 qcwnd 511500 B infl 108 full 0
+leg 1: wpl 50.4 ms echo 51 ms B(hand-tx) 0 qcwnd 479096 B infl 16 full 0
+[HOFF] lines late 71; gate= ['on']
+leg 0: B50 0 beta 52.4 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.098 spare_bind 0.744 starve 0.592 fs_over sum 0
+leg 1: B50 0 beta 20.0 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.041 spare_bind 0.596 starve 0.728 fs_over sum 0
+=== GW384
+GATES: RWM_STORE_PATH_POOL=192 RWM_STORE=unset RWM_HOFF_GATE=1
+virt last tick 21.8s late ticks 60; source rate late 11623 sym/s
+store med 384 / cap 384; at cap 0.90
+slow share: source 0.155  tx 0.167; tx rate 10009 / 1999 dgr/s
+leg 0: wpl 23.5 ms echo 25 ms B(hand-tx) 0 qcwnd 508975 B infl 98 full 0
+leg 1: wpl 58.9 ms echo 60 ms B(hand-tx) 0 qcwnd 532015 B infl 26 full 0
+[HOFF] lines late 67; gate= ['on']
+leg 0: B50 0 beta 45.5 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.130 spare_bind 0.946 starve 0.600 fs_over sum 0
+leg 1: B50 0 beta 18.3 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.074 spare_bind 0.926 starve 0.747 fs_over sum 0
+=== GW512
+GATES: RWM_STORE_PATH_POOL=256 RWM_STORE=unset RWM_HOFF_GATE=1
+virt last tick 22.3s late ticks 62; source rate late 11373 sym/s
+store med 512 / cap 512; at cap 0.71
+slow share: source 0.183  tx 0.177; tx rate 9659 / 2079 dgr/s
+leg 0: wpl 18.9 ms echo 22 ms B(hand-tx) 0 qcwnd 297692 B infl 91 full 0
+leg 1: wpl 128.4 ms echo 129 ms B(hand-tx) 0 qcwnd 477898 B infl 262 full 0
+[HOFF] lines late 71; gate= ['on']
+leg 0: B50 11 beta 34.1 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.266 spare_bind 1.000 starve 0.322 fs_over sum 0
+leg 1: B50 0 beta 7.9 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.258 spare_bind 1.000 starve 0.578 fs_over sum 0
+=== GW768
+GATES: RWM_STORE_PATH_POOL=384 RWM_STORE=unset RWM_HOFF_GATE=1
+virt last tick 21.5s late ticks 59; source rate late 11830 sym/s
+store med 700 / cap 768; at cap 0.08
+slow share: source 0.175  tx 0.170; tx rate 10139 / 2074 dgr/s
+leg 0: wpl 25.0 ms echo 28 ms B(hand-tx) 16 qcwnd 326322 B infl 45 full 0
+leg 1: wpl 178.3 ms echo 181 ms B(hand-tx) 6 qcwnd 479149 B infl 320 full 0
+[HOFF] lines late 66; gate= ['on']
+leg 0: B50 27 beta 28.0 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.677 spare_bind 0.994 starve 0.026 fs_over sum 0
+leg 1: B50 6 beta 5.7 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.764 spare_bind 0.999 starve 0.101 fs_over sum 0
+=== GW2048
+GATES: RWM_STORE_PATH_POOL=1024 RWM_STORE=unset RWM_HOFF_GATE=1
+virt last tick 21.5s late ticks 59; source rate late 11877 sym/s
+store med 674 / cap 2048; at cap 0.00
+slow share: source 0.175  tx 0.169; tx rate 10188 / 2075 dgr/s
+leg 0: wpl 22.7 ms echo 25 ms B(hand-tx) 26 qcwnd 295966 B infl 40 full 0
+leg 1: wpl 181.6 ms echo 184 ms B(hand-tx) 6 qcwnd 479149 B infl 382 full 0
+[HOFF] lines late 66; gate= ['on']
+leg 0: B50 28 beta 27.8 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.735 spare_bind 0.997 starve 0.013 fs_over sum 0
+leg 1: B50 6 beta 5.5 L 2.05 ms (tau_o 1.05 meas tau_p 1.00 l_o 0.00 l_p 0.00) hand_bind 0.809 spare_bind 1.000 starve 0.082 fs_over sum 0

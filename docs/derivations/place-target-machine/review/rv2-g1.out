@@ -1,0 +1,12 @@
+['[TRUTH] leg=0 dev=cli0 egress_dgrams=440832 egress_skbs=70572 gso=6.25 netem_sent_dgrams=430195 netem_dropped_skbs=1723 backlog=0 lost=10637 loss=0.024129 rcvbu', '[TRUTH] leg=1 dev=cli1 egress_dgrams=92312 egress_skbs=24359 gso=3.79 netem_sent_dgrams=87800 netem_dropped_skbs=1136 backlog=0 lost=4512 loss=0.048878 rcvbuf_d']
+BASE tx share whole: 0.1652 [0.1582, 0.1688] n=12
+BASE TRUTH share: 0.1750 [0.1657, 0.1800] n=12
+BASE netem pkt share: 0.1714 [0.1622, 0.1765] n=12
+BASE TRUTH0/tx0: 1.0048 [1.0008, 1.0425] n=12
+BASE TRUTH1/tx1: 1.0788 [1.0671, 1.0867] n=12
+['[TRUTH] leg=0 dev=cli0 egress_dgrams=435832 egress_skbs=67349 gso=6.47 netem_sent_dgrams=425147 netem_dropped_skbs=1645 backlog=0 lost=10685 loss=0.024516 rcvbu', '[TRUTH] leg=1 dev=cli1 egress_dgrams=89078 egress_skbs=21742 gso=4.10 netem_sent_dgrams=84688 netem_dropped_skbs=1061 backlog=0 lost=4390 loss=0.049283 rcvbuf_d']
+CAND tx share whole: 0.1698 [0.1694, 0.1705] n=12
+CAND TRUTH share: 0.1699 [0.1695, 0.1706] n=12
+CAND netem pkt share: 0.1662 [0.1660, 0.1667] n=12
+CAND TRUTH0/tx0: 1.0020 [1.0002, 1.0033] n=12
+CAND TRUTH1/tx1: 1.0027 [1.0010, 1.0041] n=12

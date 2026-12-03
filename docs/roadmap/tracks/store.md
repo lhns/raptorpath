@@ -82,6 +82,7 @@ flowchart TB
     store_s48c_session[/"⛔ Network test: limit<br/>follows latency dial"/]
     store_fix_allowance_inputs[/"○ Honest inputs for<br/>the store allowance"/]
     store_fix_holding_time[/"○ Store limit from the<br/>right holding time"/]
+    store_defect_stalled_leg_holds_store>"⚠ Stalled live leg<br/>holds the store"]
     store_sack_flowctl ~~~ store_reasm_bdp
     store_sack_prune ~~~ store_src_bp
     store_sack_prune ~~~ store_xn_pool
@@ -166,6 +167,9 @@ flowchart TB
     store_engine_form_guard ~~~ store_s48c_session
     store_delta_seat ~~~ store_fix_allowance_inputs
     store_delta_seat ~~~ store_fix_holding_time
+    store_s48c_session ~~~ store_defect_stalled_leg_holds_store
+    store_fix_allowance_inputs ~~~ store_defect_stalled_leg_holds_store
+    store_fix_holding_time ~~~ store_defect_stalled_leg_holds_store
     store_sack_prune -.-> store_sack_release
     store_sack_flowctl --> store_reasm_bdp
     store_src_bp -.-> store_percap_family
@@ -230,7 +234,7 @@ flowchart TB
     store_engine_form_impl --> store_engine_form_guard
     store_engine_form_impl --> store_delta_seat
     store_delta_seat --> store_s48c_session
-    linkStyle 89,101,103,107 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 92,104,106,110 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -252,7 +256,7 @@ flowchart TB
     class store_deadwall_modehunt,store_cap_law_cluster,store_input_search,store_s36_dispersion,store_s40_p90,store_s42_engine_path,store_engine_form,store_s43b_retuned,store_w1_who_limits,store_s54_budget,store_s56_sweep,store_s57a_burst,store_s57b_c1d,store_law_r67,store_count_rule unrated
     class store_delta_cap vsucc
     class store_user_u1u3,store_user_jitter_sweep decided
-    class store_defect_cap_constant finding
+    class store_defect_cap_constant,store_defect_stalled_leg_holds_store finding
     class store_law_derivation inprog
     class store_slaw_gauge waiting
     class store_sampler_design,store_fix_maxbw_minrtt,store_fix_allowance_inputs,store_fix_holding_time next
@@ -338,6 +342,7 @@ flowchart TB
 | `store-queue-fix-premise` | Queue fix premise refuted | research | vm | done | dead-end | 2026-08-12 | 2026-08-12 |  |  |  |  | commit 9ae50ee6 |
 | `store-fix-allowance-inputs` | Honest inputs for the store allowance | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `store-fix-holding-time` | Store limit from the right holding time | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `store-defect-stalled-leg-holds-store` | Stalled live leg holds the store | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -416,6 +421,7 @@ flowchart TB
 | `store-queue-fix-premise` | Queue fix premise refuted | merge: the queue fix - premise refuted twice over; the wire queues MORE (5.8-10.5x RTprop) and the store cap is NOT the brake at the duals |  | A proposed queue fix assumed the store cap limits queueing on two-path links; measurement refuted that twice, because the wire itself queues more. | Split 2026-11-20 from meas-pipeline-verification (own refuted verdict). |  |  |  |  |
 | `store-fix-allowance-inputs` | Honest inputs for the store allowance |  |  | The store allowance and its two echo-based inputs (the lifetime minimum and the boot brake) ship together with the store law and have no derivation yet. | Ships with F01 (ledger ships_with). Done when the rows read OK on main or the law is retired. ledger: E13, E14, F07 |  |  |  |  |
 | `store-fix-holding-time` | Store limit from the right holding time |  |  | The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01 2026-12-02: 2026-12-02 docs/derivations/store-holding-time.md: cap = clamp((1+q)*sum lambda_i*R_i, 10, N*pool). Against the stored static knees (plans 56, 60), even the oracle loop top lands c2 at its 0.95 point, c8 at 0.80 of the knee (goodput 0.91), c1s at 0.56; Little's law says the time must be 1.12x (c2), 1.30-1.56x (c8) and 4.7x (c1s) the top. Missing terms: c8's two-path coupling and c1s's receiver term. The drained-round loop maximum is not available on main (quinn BBR's ProbeRtt runs on the over-read window; app-limited quinn skips it). Next: derive the c8 coupling term. 2026-12-02: 2026-12-02 docs/derivations/store-coupling.md: c8's extra store is placement's spill queue on the fast leg (per-leg Little closes; placement's softmax at T = 0.15 predicts the slow-leg share 0.73-1.14x). Root cause: placement's water-filling term reads Copa's cwnd (2 400-11 000 against a 248-symbol pipe), so it is ~0 and T alone splits the load (ledger K05, K06). A store form funding that queue lands c8 at 0.986 but only while K05 stays dishonest. Status: diagnosed from stored maps, one asymmetric cell, unreviewed. Funding the queue in the store is rejected (it would fit a law to a defect). An honest placement window is recommended, but input fix versus a placement-law change is not yet decidable (two mechanisms land within 2 % at c8). Review running; registered decider: c8 static maps across RWM_PLACE_T. 2026-12-02: 2026-12-02 Fable review: holding-time doc stands with corrections (section 27's rate failure predates the app-limited fix and read pacing_rate; c2's fit is partly the residual funded by q; c8's 0.95 point to reconcile). Corrections running on store-holding-fix and store-coupling-fix. A post-fix re-run of the bbr_rs rate test is added to the c8 VM session. 2026-12-03: 2026-12-03 c8-delay-law section 4.1: at the c8 landing the store has no room above in-flight; measured D 0.04-0.09 s at a source-rate price of -14 to -2.4 % (pools 112-256); consistent with store-law.md section 4.4's about 0.14 s at C 512-768 (rows read 0.089 and 0.166 s). |  |  |  |  |
+| `store-defect-stalled-leg-holds-store` | Stalled live leg holds the store |  |  | During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped. | From leg-liveness section 4.5 (2026-12-03). |  |  |  |  |
 
 ### Folded items per node
 
