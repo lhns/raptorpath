@@ -12258,4 +12258,25 @@ nodes:
   folded: []
   overview: false
   plain: The next scored real-network test of our BBR together with the hand-off gate against main, under a revised clause set that drops the measures that cannot judge (c2 throughput at the link ceiling, CPU across stages) and adds absolute checks (every run finishes, no window collapse, honest loss feed), with the gate's CPU fix reported.
-  notes: '2026-12-03 from bbr-scoring-audit (reviewed twice): G1 (bbr_rs + gate) failed on c2 goodput -0.52 % and CPU +3-9 % while cutting in-order delay 8-37x; G3 (bbr_rs alone) fails robustly on c8 in-order delay. Draft docs/derivations/reg-bbr-stack-promotion.md: S = bbr_rs + gate scored against B (rank-minp, clause set v3: wire overhead replaces c2 goodput, CPU a trade at stage G with S/B <= 1.12, A1/A2/A8 absolute on both arms); F1 reported; arms G: B, B'', Z, S, F1; core A, R, P, M: B, Z, S; C: B, S; CAND gate-cpu-up 84417565; three sessions 3.3 h, 4.4 h, 2.0 h. Predicted FAIL via Realtime c2 goodput (0.972) unless the owner names it a trade; stage G predicted TRADE. Owed before VM contact: clause set v3 status entry, pinned shas, harness pieces (section 8), Fable review of the registration, the offbulk-2 A/A read. Owner: default flip; CPU price (+12 % at Bulk for 8-37x lower in-order delay); Realtime -2.8 % for 117 -> 32 ms.'
+  notes: '2026-12-03 from bbr-scoring-audit (reviewed twice): G1 (bbr_rs + gate) failed on c2 goodput -0.52 % and CPU +3-9 % while cutting in-order delay 8-37x; G3 (bbr_rs alone) fails robustly on c8 in-order delay. Draft docs/derivations/reg-bbr-stack-promotion.md: S = bbr_rs + gate scored against B (rank-minp, clause set v3: wire overhead replaces c2 goodput, CPU a trade at stage G with S/B <= 1.12, A1/A2/A8 absolute on both arms); F1 reported; arms G: B, B'', Z, S, F1; core A, R, P, M: B, Z, S; C: B, S; CAND gate-cpu-up 84417565; three sessions 3.3 h, 4.4 h, 2.0 h. Predicted FAIL via Realtime c2 goodput (0.972) unless the owner names it a trade; stage G predicted TRADE. Owed before VM contact: clause set v3 status entry, pinned shas, harness pieces (section 8), Fable review of the registration, the offbulk-2 A/A read. Owner: default flip; CPU price (+12 % at Bulk for 8-37x lower in-order delay); Realtime -2.8 % for 117 -> 32 ms. 2026-12-03: 2026-12-03: stage R gains an R4 arm (12 rows) and start-up readings (source and acked at 2 s and 5 s, steady rate, whole-row coded share); Realtime goodput clause registered at 0.98 (item 17b''s store-law default), a miss is recorded as a named owner trade. Cause of the 69b Realtime loss: cc-defect-gate-spare-turn-size.'
+
+- id: cc-defect-gate-spare-turn-size
+  title: Gate spare test follows send size
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence:
+  - docs/derivations/gate-realtime-goodput.md
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - model-fix-hint-keyed-paths
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up.
+  notes: '2026-12-03 gate-realtime-goodput (Fable-reviewed; sim proof on gate-realtime-sim 3bad8648, doc bf9bd478 §11): the 2.8 % Realtime c2 goodput loss of bbr_rs + gate vs main is start-up repair (55.1 k vs 46.4 k repair/row, ~0.33 s of link), not the gate''s bound. spare_bind follows turn size at a fixed hint (Auto burst 1..64: 0.078..0.998; Realtime 0.006), held on seeds 42/7/1; the hint only selects turn size (use_packing = hint==Realtime, sender_policy.rs:681; emit_batch_on also keyed on rho, :740). D1 = a step at the preset (no-mode-switch violation; paper 6.8 predicted repair off at saturation for Auto and Realtime). Fix candidate W-pred (refusal held over L) is a behaviour change, not a fix: removes steady Realtime repair too (main sends 0.25/source), likely +17-20 % goodput for 32 -> ~41-56 ms in-order delay: owner trade, not built. Short transfers lose more (acked G/B 0.86-0.92 at 5-20 MB, 0.973 at 95 MB). D2: start-up saturation cap (R04) reads no-cap until 3.5 s (first report tick seeds prev, report.rs:73; EWMA from zero, estimator.rs:492); candidate T-send changes main on every arm, own guard. Sim rho<1 DNF = perf''s completion rule (perf.rs:300), not an engine defect. Outside: perf.rs:387 stamps lead-in end with wall time (sim nondeterminism only). CI bounding test spare_bind_follows_turn_size_not_hint on gate-realtime-sim. Ledger: S09.'
