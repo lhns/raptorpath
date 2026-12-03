@@ -291,6 +291,20 @@ struct Ovr {
     /// Stamp-to-wire gap (bbrrs-stamp-gap.md): quinn stamps a poll's datagrams at tau, they reach the
     /// link at max(tau + U(0, L], the previous poll's wire time), so the wire order stays the stamp order.
     stamp_gap: Option<Duration>,
+    /// ACK-path batching at the client (bbrrs-ack-batch.md); default: none.
+    ack_batch: AckBatch,
+}
+
+/// How ACK datagrams reach the client's connection (bbrrs-ack-batch.md).
+#[derive(Clone, Copy, Default)]
+enum AckBatch {
+    #[default]
+    None,
+    /// GRO-like: arrivals are held until `k` are waiting, or the oldest has waited `cap`; then all go together.
+    Burst { k: usize, cap: Duration },
+    /// Held poll: per 50 us tick with probability p, the receive path stops for P (sending and timers go on);
+    /// what arrived meanwhile is delivered together at its end.
+    Hold { p: f64, len: Duration },
 }
 
 /// L_j of the stale events (all below the 2 ms RTT of the c1 link).
@@ -375,6 +389,9 @@ struct Run {
     shadow_checks: (u64, u64),
     /// Stall events (client, server).
     stalls: (u64, u64),
+    /// ACK-path batching witness: client deliveries of more than one held datagram, and held polls started.
+    ack_batches: u64,
+    ack_holds: u64,
     /// The run's time origin (sample-log Instants are read against it).
     base: Option<Instant>,
 }
@@ -447,6 +464,10 @@ fn run(sc: &Sc) -> Run {
     // the stamp-gap draws use their own stream, so crossing with a stall arm leaves its stalls unchanged
     let mut gap_rng = 55 + 1000 * sc.seed;
     let mut last_wire = Duration::ZERO;
+    // ACK-path batching: the held arrivals, the held poll's end, its own RNG stream
+    let mut held: std::collections::VecDeque<(Duration, Pkt)> = std::collections::VecDeque::new();
+    let mut hold_until = Duration::ZERO;
+    let mut ack_rng = 66 + 1000 * sc.seed;
     let mut c_stall_until = Duration::ZERO;
     let mut s_stall_until = Duration::ZERO;
     let mut srv_arr_max = Duration::ZERO;
@@ -564,7 +585,23 @@ fn run(sc: &Sc) -> Run {
             client.step(now);
         } else {
             clock.store(tau.as_nanos() as u64, Ordering::Relaxed);
-            for (arr, pkt) in s2c.take_arrived(tau) {
+            held.extend(s2c.take_arrived(tau));
+            let release = match sc.ovr.ack_batch {
+                AckBatch::None => true,
+                AckBatch::Burst { k, cap } => held.len() >= k || held.front().is_some_and(|f| tau >= f.0 + cap),
+                AckBatch::Hold { p, len } => {
+                    if tau >= hold_until && splitmix01(&mut ack_rng) < p {
+                        hold_until = tau + len;
+                        r.ack_holds += 1;
+                    }
+                    tau >= hold_until
+                }
+            };
+            let batch: Vec<(Duration, Pkt)> = if release { held.drain(..).collect() } else { Vec::new() };
+            if release && batch.len() > 1 {
+                r.ack_batches += 1;
+            }
+            for (arr, pkt) in batch {
                 if sc.ovr.witness {
                     r.post_by_tick.insert(tau.as_nanos() as u64, (pkt.srv_arr_max, pkt.wire_sent, arr));
                 }
@@ -3150,6 +3187,37 @@ fn or_jobs(rev: Rev, seeds: std::ops::Range<u64>, filter: &str) -> Vec<OrJob> {
                 push(arm_al, sc, 2 * d1, None);
             }
         }
+        // bbrrs-ack-batch.md: ACKs reach the client in bursts of k (GRO-like, 1 ms flush cap) or after a held
+        // receive poll of P; c1 J = 0 saturated and app-limited, and c2 J = 0 as a control
+        let burst = |k: usize| AckBatch::Burst { k, cap: MS };
+        let hold = |p_us: u64| AckBatch::Hold { p: 0.02, len: us(p_us) };
+        let al = |mut sc: Sc| {
+            sc.bulk_until = Duration::from_secs(2);
+            sc.supply = 0.9 * c1r * OR_F;
+            sc
+        };
+        for (arm, b, kind) in [
+            ("ackb_c1_k02", burst(2), 0),
+            ("ackb_c1_k04", burst(4), 0),
+            ("ackb_c1_k08", burst(8), 0),
+            ("ackb_c1_k16", burst(16), 0),
+            ("ackh_c1_P025", hold(250), 0),
+            ("ackh_c1_P100", hold(1000), 0),
+            ("ackh_c1_P200", hold(2000), 0),
+            ("ackb_c1al_k04", burst(4), 1),
+            ("ackb_c1al_k16", burst(16), 1),
+            ("ackh_c1al_P100", hold(1000), 1),
+            ("ackb_c2_k08", burst(8), 2),
+            ("ackh_c2_P100", hold(1000), 2),
+        ] {
+            let (mut sc, two_d) = match kind {
+                0 => (c1(), 2 * d1),
+                1 => (al(c1()), 2 * d1),
+                _ => (c2(0, 0), 2 * d2),
+            };
+            sc.ovr.ack_batch = b;
+            push(arm, sc, two_d, None);
+        }
     }
     v.retain(|j| filter.is_empty() || filter.split(',').any(|f| j.arm.starts_with(f)));
     v
@@ -3199,12 +3267,14 @@ fn or_run(j: &OrJob, var: &str, smoke: bool) -> String {
     let unit = r.ctl_sent_bytes as f64 / r.c_wire_bytes.max(1) as f64;
     let f = r.dg_max as f64 / r.wire_max.max(1) as f64;
     let mut out = format!(
-        "OR arm={} var={var} seed={} unit={unit:.5} f={f:.5} wire_max={} stalls={}/{} tail_drops={} su={su:.3} sets={}",
+        "OR arm={} var={var} seed={} unit={unit:.5} f={f:.5} wire_max={} stalls={}/{} ackb={}/{} tail_drops={} su={su:.3} sets={}",
         j.arm,
         j.seed,
         r.wire_max,
         r.stalls.0,
         r.stalls.1,
+        r.ack_batches,
+        r.ack_holds,
         r.tail_drops,
         r.sample_log.len()
     );
