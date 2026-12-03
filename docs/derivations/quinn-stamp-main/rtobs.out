@@ -1,0 +1,55 @@
+
+=== c1d: 3 rows, 6 endpoint-driver path-rows (client side, phase xfer)
+  polls/s p10/p50/p90 2266/2506/2825; mean gap between poll starts 399 us (median row)
+  mean poll wall p10/p50/p90 20.9/25.0/26.0 us
+  off-CPU inside polls (asl_inv + asl_none) per path-row, ms: p10/p50/p90/max 43.4/64.3/71.5/71.5; per s of row 9.93 ms/s (median)
+  of which involuntary (preempted): 0.42; voluntary (mutex/futex, may precede the stamp): 7.1 ms total; involuntary switches 1545
+  [bound] polls with >= 1000 us off-CPU per path-row are at most (asl_inv + asl_none)/1000: median 64.3, max 71.5 (does not exclude 0)
+  [bound] polls with >= 1880 us off-CPU per path-row are at most (asl_inv + asl_none)/1880: median 34.2, max 38.1 (does not exclude 0)
+  [bound] polls with >= 2000 us off-CPU per path-row are at most (asl_inv + asl_none)/2000: median 32.1, max 35.8 (does not exclude 0)
+
+=== c1s: 13 rows, 13 endpoint-driver path-rows (client side, phase xfer)
+  polls/s p10/p50/p90 1721/3503/3733; mean gap between poll starts 285 us (median row)
+  mean poll wall p10/p50/p90 20.0/21.9/23.5 us
+  off-CPU inside polls (asl_inv + asl_none) per path-row, ms: p10/p50/p90/max 58.3/68.5/78.5/84.3; per s of row 11.52 ms/s (median)
+  of which involuntary (preempted): 0.23; voluntary (mutex/futex, may precede the stamp): 8.5 ms total; involuntary switches 2942
+  [bound] polls with >= 1000 us off-CPU per path-row are at most (asl_inv + asl_none)/1000: median 68.5, max 84.3 (does not exclude 0)
+  [bound] polls with >= 1880 us off-CPU per path-row are at most (asl_inv + asl_none)/1880: median 36.4, max 44.8 (does not exclude 0)
+  [bound] polls with >= 2000 us off-CPU per path-row are at most (asl_inv + asl_none)/2000: median 34.2, max 42.2 (does not exclude 0)
+
+=== c8: 57 rows, 114 endpoint-driver path-rows (client side, phase xfer)
+  polls/s p10/p50/p90 551/1051/1432; mean gap between poll starts 951 us (median row)
+  mean poll wall p10/p50/p90 17.4/19.7/21.7 us
+  off-CPU inside polls (asl_inv + asl_none) per path-row, ms: p10/p50/p90/max 6.6/13.2/21.8/27.6; per s of row 1.52 ms/s (median)
+  of which involuntary (preempted): 0.06; voluntary (mutex/futex, may precede the stamp): 3.4 ms total; involuntary switches 818
+  [bound] polls with >= 1000 us off-CPU per path-row are at most (asl_inv + asl_none)/1000: median 13.2, max 27.6 (does not exclude 0)
+  [bound] polls with >= 1880 us off-CPU per path-row are at most (asl_inv + asl_none)/1880: median 7.0, max 14.7 (does not exclude 0)
+  [bound] polls with >= 2000 us off-CPU per path-row are at most (asl_inv + asl_none)/2000: median 6.6, max 13.8 (does not exclude 0)
+  max_poll_us over 114 path-rows: min/p50/p90/max 118/1051/3338/8152; path-rows with a poll >= 1 ms: 60, >= 2 ms: 27; long polls per path-row p50/max 1/4
+    p0: max_poll_us p50/max 1110/6060 over 57 path-rows
+    p1: max_poll_us p50/max 766/8152 over 57 path-rows
+  [LPOLL] polls >= 1 ms: 96; wall p50/p90/max 1495/3765/8152 us; cpu p50 62 us; off-CPU share of wall 0.63
+    preempted (ivcsw > 0): 26, wall p50 1742 us
+    voluntary only (vcsw > 0): 0
+    no switch counted (steal): 70, wall p50 1419 us
+
+=== c1 path-rows (no max_poll_us on these binaries): row, task, polls/s, mean wall us, asl_inv ms, asl_none ms, ivcsw, wall_s
+  thread-r1-diag/c1s-400-FIX-s42-r1 qep-client-p0 3341 21.9 15.0 53.4 230 6.6
+  thread-r1-diag/c1s-400-FIX-s7-r2 qep-client-p0 3542 21.6 22.4 43.1 278 5.3
+  thread-r1-diag/c1s-400-MAIN+d-s42-r1 qep-client-p0 2072 20.0 10.7 67.8 94 19.5
+  thread-r1-diag/c1s-400-MAIN+d-s7-r2 qep-client-p0 1721 21.9 3.3 81.0 64 17.9
+  thread-r1-diag/c1s-400-MAIN-s42-r1 qep-client-p0 3733 21.3 21.5 49.5 341 5.5
+  thread-r1-diag/c1s-400-MAIN-s7-r2 qep-client-p0 3055 24.3 25.8 42.3 235 5.3
+  thread-r1-diag/c1s-400-R1-d-s42-r1 qep-client-p0 3503 22.4 17.0 55.9 310 5.7
+  thread-r1-diag/c1s-400-R1-d-s7-r2 qep-client-p0 3579 22.3 19.5 57.2 243 6.1
+  thread-r1-diag/c1s-400-R1-s42-r1 qep-client-p0 1621 23.5 4.5 74.0 83 18.1
+  thread-r1-diag/c1s-400-R1-s7-r2 qep-client-p0 1788 21.7 4.8 63.4 95 18.0
+  thread-r3-diag/c1d-400-s42-r1 qep-client-p0 1945 26.0 30.0 34.3 227 6.5
+  thread-r3-diag/c1d-400-s42-r1 qep-client-p1 2361 25.4 22.7 44.4 271 6.5
+  thread-r3-diag/c1d-400-s42-r3 qep-client-p0 2716 18.0 13.4 29.2 242 5.5
+  thread-r3-diag/c1d-400-s42-r3 qep-client-p1 2506 25.0 41.3 30.2 277 5.5
+  thread-r3-diag/c1d-400-s7-r2 qep-client-p0 2825 20.9 22.1 31.7 275 5.8
+  thread-r3-diag/c1d-400-s7-r2 qep-client-p1 2266 23.4 15.8 27.6 253 5.8
+  thread-r3-diag/c1s-400-s42-r1 qep-client-p0 3546 22.1 25.9 33.5 285 4.9
+  thread-r3-diag/c1s-400-s42-r3 qep-client-p0 4353 19.1 16.2 42.1 327 5.1
+  thread-r3-diag/c1s-400-s7-r2 qep-client-p0 3660 21.2 17.1 35.4 357 4.7
