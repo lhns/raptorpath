@@ -609,7 +609,7 @@ pub(crate) fn live_tick(
         leg.prev_active = Some(p.active);
         let close = transport
             .view(id)
-            .and_then(|v| v.conn_lost().map(|s| s.replace(' ', "_")))
+            .and_then(|v| v.conn_lost().map(|r| r.kind.name()))
             .unwrap_or_else(|| "none".into());
         crate::readout!(
             "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen=0 close={close} n_live={n_live} nlive0={} evicted_at_death={}",

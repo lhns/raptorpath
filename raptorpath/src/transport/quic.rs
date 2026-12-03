@@ -723,7 +723,7 @@ impl QuicTransport {
             let mut all = !self.paths.is_empty();
             for p in self.paths.iter() {
                 match p.value().view.conn_lost() {
-                    Some(r) => reasons.push(format!("path {}: {r}", p.key())),
+                    Some(r) => reasons.push(format!("path {}: {}", p.key(), r.reason)),
                     None => {
                         all = false;
                         break;
@@ -1585,5 +1585,70 @@ mod idle_timeout_tests {
         assert_eq!(t.idle_timeout(), QUIC_IDLE_TIMEOUT);
         let t = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(120)).await.unwrap();
         assert_eq!(t.idle_timeout(), Duration::from_secs(120));
+    }
+}
+
+#[cfg(test)]
+mod close_code_loopback_tests {
+    use super::*;
+    use crate::transport::io_owner::{CloseCode, LossClass, LostKind};
+
+    /// A connected client/server pair on loopback with both readers started (the owner reads the
+    /// close only while its readers run). Returns both transports and the readers' channel ends.
+    async fn pair() -> (QuicTransport, QuicTransport, Vec<mpsc::Receiver<super::super::io_owner::InboundBatch>>) {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let server = QuicTransport::new(&[any], true, None, 1200).await.unwrap();
+        let client = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let addr = SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port());
+        let (c, s) = tokio::join!(client.connect(0, addr), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let mut keep = vec![];
+        for t in [&server, &client] {
+            let (tx, rx) = mpsc::channel(64);
+            let (ctrl_tx, ctrl_rx) = mpsc::channel(64);
+            let (sender_tx, sender_rx) = mpsc::channel(64);
+            std::mem::forget(ctrl_rx);
+            t.start_readers(tx, ctrl_tx, sender_tx).await;
+            keep.push(rx);
+            keep.push(sender_rx);
+        }
+        (server, client, keep)
+    }
+
+    async fn peer_loss(t: &QuicTransport) -> LostKind {
+        let v = t.view(0).unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(r) = v.conn_lost() {
+                    return r.kind;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the peer's close was never observed")
+    }
+
+    /// `remove_path` reaches the peer as PATH_REMOVED, which ends the leg (no death).
+    #[tokio::test]
+    async fn remove_path_reaches_the_peer_as_path_removed() {
+        let (server, client, _keep) = pair().await;
+        client.remove_path(0);
+        let k = peer_loss(&server).await;
+        assert_eq!(k, LostKind::Closed(CloseCode::PathRemoved));
+        assert_eq!(k.class(), LossClass::Ended);
+    }
+
+    /// The end of a session (every producer handle gone: the transport dropped) reaches the peer as
+    /// SESSION_END.
+    #[tokio::test]
+    async fn the_end_of_a_session_reaches_the_peer_as_session_end() {
+        let (server, client, _keep) = pair().await;
+        drop(client);
+        let k = peer_loss(&server).await;
+        assert_eq!(k, LostKind::Closed(CloseCode::SessionEnd));
+        assert_eq!(k.class(), LossClass::Ended);
     }
 }

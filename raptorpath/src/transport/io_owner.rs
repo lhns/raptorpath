@@ -416,10 +416,11 @@ pub struct PathView {
     /// so the owner's next poll fills a warm `Vec` instead of growing a new
     /// one from zero capacity. Bounded: see [`INBOUND_POOL_MAX`].
     inbound_pool: parking_lot::Mutex<Vec<InboundBatch>>,
-    /// The path's QUIC connection is terminally lost (quinn's
-    /// `ConnectionError`, Display). Set once, by the owner, the first time
-    /// `read_datagram` fails; never cleared.
-    conn_lost: std::sync::OnceLock<String>,
+    /// The loss record of the path's current connection generation: how it
+    /// was lost (`LostKind`), why (quinn's `ConnectionError`, Display), and
+    /// which generation. Set by the owner the first time `read_datagram`
+    /// fails on a generation; a record of a later generation replaces it.
+    conn_lost: parking_lot::Mutex<Option<LostRecord>>,
 }
 
 impl PathView {
@@ -453,21 +454,27 @@ impl PathView {
             drv_off: AtomicU64::new(0),
             pool: parking_lot::Mutex::new(Vec::new()),
             inbound_pool: parking_lot::Mutex::new(Vec::new()),
-            conn_lost: std::sync::OnceLock::new(),
+            conn_lost: parking_lot::Mutex::new(None),
         });
         registry().lock().push(Arc::downgrade(&v));
         v
     }
 
-    /// Why the path's QUIC connection is lost, `None` while it lives.
-    pub fn conn_lost(&self) -> Option<&str> {
-        self.conn_lost.get().map(String::as_str)
+    /// How the path's current connection generation was lost, `None` while it lives.
+    pub fn conn_lost(&self) -> Option<LostRecord> {
+        self.conn_lost.lock().clone()
     }
 
-    /// Owner only: record the terminal connection error and wake
-    /// `QuicTransport::all_connections_lost`.
-    fn set_conn_lost(&self, e: &quinn::ConnectionError, lost: &tokio::sync::Notify) {
-        let _ = self.conn_lost.set(e.to_string());
+    /// Owner only: record the terminal error of generation `gen` and wake
+    /// `QuicTransport::all_connections_lost`. The first error of a generation
+    /// stands; a later generation's replaces the record.
+    fn set_conn_lost(&self, gen: u64, e: &quinn::ConnectionError, lost: &tokio::sync::Notify) {
+        {
+            let mut rec = self.conn_lost.lock();
+            if rec.as_ref().is_none_or(|r| r.gen < gen) {
+                *rec = Some(LostRecord { gen, kind: LostKind::classify(e), reason: e.to_string() });
+            }
+        }
         lost.notify_waiters();
     }
 
@@ -774,6 +781,145 @@ pub(crate) fn identity_ok(path: PathId, owner: Option<PathId>) -> bool {
     owner == Some(path)
 }
 
+// ───────────────────────────────────────────────────────────────────────────
+// Close codes and the loss record (ADR-0085 item 7)
+
+/// The application close codes (`leg-rejoin-owner-loop.md` §3.6). Code 0 is
+/// quinn's implicit close, a dropped connection, and is not in the enum: it
+/// reads as [`LostKind::App`]`(0)`. Distinct codes are wire-compatible with a
+/// peer that reads none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseCode {
+    /// `IoCmd::Close` from `remove_path`: the leg ends, no death, no attempt.
+    PathRemoved = 1,
+    /// The session ends (the owner's command channel closing): every leg ends.
+    SessionEnd = 2,
+    /// A superseded generation, or a displaced pending rejoin.
+    Replaced = 3,
+    /// A rejoin whose checks failed.
+    Refused = 4,
+    /// A rejoin attempt the dialler abandoned after it reached 1-RTT.
+    Abandoned = 5,
+}
+
+impl CloseCode {
+    pub const fn code(self) -> u32 {
+        self as u32
+    }
+
+    /// The human-readable reason carried beside the code (quinn logs it).
+    const fn reason(self) -> &'static [u8] {
+        match self {
+            CloseCode::PathRemoved => b"path removed",
+            CloseCode::SessionEnd => b"session end",
+            CloseCode::Replaced => b"replaced",
+            CloseCode::Refused => b"refused",
+            CloseCode::Abandoned => b"abandoned",
+        }
+    }
+
+    pub fn from_code(code: u64) -> Option<CloseCode> {
+        Some(match code {
+            1 => CloseCode::PathRemoved,
+            2 => CloseCode::SessionEnd,
+            3 => CloseCode::Replaced,
+            4 => CloseCode::Refused,
+            5 => CloseCode::Abandoned,
+            _ => return None,
+        })
+    }
+}
+
+/// How a connection generation was lost, as its owner reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LostKind {
+    /// The peer's application close with one of our codes.
+    Closed(CloseCode),
+    /// The peer's application close with any other code; 0 is quinn's
+    /// implicit close of a dropped connection.
+    App(u64),
+    /// A transport-level close the peer's stack sent.
+    ConnectionClosed,
+    TransportError,
+    VersionMismatch,
+    Reset,
+    TimedOut,
+    CidsExhausted,
+    /// This end's own close.
+    LocallyClosed,
+}
+
+/// What a loss means for the leg (`leg-rejoin-owner-loop.md` §3.6, "one rule").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LossClass {
+    /// The leg is dead and its dialler starts rejoin attempts.
+    Death,
+    /// A deliberate close (PATH_REMOVED, SESSION_END): the leg ends, no death, no attempt.
+    Ended,
+    /// This end's own close: not read.
+    Ignored,
+}
+
+impl LostKind {
+    /// Exhaustive on purpose: a new quinn variant must be classified here.
+    pub fn classify(e: &quinn::ConnectionError) -> LostKind {
+        use quinn::ConnectionError as E;
+        match e {
+            E::ApplicationClosed(c) => {
+                let code: u64 = c.error_code.into();
+                CloseCode::from_code(code).map_or(LostKind::App(code), LostKind::Closed)
+            }
+            E::ConnectionClosed(_) => LostKind::ConnectionClosed,
+            E::TransportError(_) => LostKind::TransportError,
+            E::VersionMismatch => LostKind::VersionMismatch,
+            E::Reset => LostKind::Reset,
+            E::TimedOut => LostKind::TimedOut,
+            E::CidsExhausted => LostKind::CidsExhausted,
+            E::LocallyClosed => LostKind::LocallyClosed,
+        }
+    }
+
+    /// Every loss or close of the current generation other than PATH_REMOVED
+    /// and SESSION_END is a death; `LocallyClosed` is ignored.
+    pub fn class(&self) -> LossClass {
+        match self {
+            LostKind::Closed(CloseCode::PathRemoved | CloseCode::SessionEnd) => LossClass::Ended,
+            LostKind::LocallyClosed => LossClass::Ignored,
+            _ => LossClass::Death,
+        }
+    }
+
+    /// A short token for the `[LIVE]` readout.
+    pub fn name(&self) -> String {
+        match self {
+            LostKind::Closed(CloseCode::PathRemoved) => "PATH_REMOVED".into(),
+            LostKind::Closed(CloseCode::SessionEnd) => "SESSION_END".into(),
+            LostKind::Closed(CloseCode::Replaced) => "REPLACED".into(),
+            LostKind::Closed(CloseCode::Refused) => "REFUSED".into(),
+            LostKind::Closed(CloseCode::Abandoned) => "ABANDONED".into(),
+            LostKind::App(0) => "IMPLICIT".into(),
+            LostKind::App(c) => format!("APP_{c}"),
+            LostKind::ConnectionClosed => "CONNECTION_CLOSED".into(),
+            LostKind::TransportError => "TRANSPORT_ERROR".into(),
+            LostKind::VersionMismatch => "VERSION_MISMATCH".into(),
+            LostKind::Reset => "RESET".into(),
+            LostKind::TimedOut => "TIMED_OUT".into(),
+            LostKind::CidsExhausted => "CIDS_EXHAUSTED".into(),
+            LostKind::LocallyClosed => "LOCALLY_CLOSED".into(),
+        }
+    }
+}
+
+/// The loss of one connection generation of a path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LostRecord {
+    /// The generation (0 until the rejoin commits add more).
+    pub gen: u64,
+    pub kind: LostKind,
+    /// quinn's `ConnectionError`, Display.
+    pub reason: String,
+}
+
 /// The connection, reachable only through this wrapper. Every method checks
 /// the caller's identity first: it must run inside the owner task of THIS
 /// path (task-local). A failed check panics. (The P1 lock-order witness
@@ -847,9 +993,9 @@ impl OwnedConn {
         self.raw.max_datagram_size()
     }
 
-    fn close(&self, reason: &[u8]) {
+    fn close(&self, code: CloseCode) {
         self.enter("close");
-        self.raw.close(0u32.into(), reason);
+        self.raw.close(code.code().into(), code.reason());
     }
 
     fn remote_address(&self) -> SocketAddr {
@@ -1187,6 +1333,11 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
         readers = Some(r);
     }
     let mut reader_dead = false;
+    // The connection generation this owner serves (one until the rejoin commits).
+    let gen = 0u64;
+    // How the owner ends the connection: `IoCmd::Close` is a path removal; the
+    // command channel closing is the session's end (`leg-rejoin-owner-loop.md` §3.1).
+    let mut end_code = CloseCode::PathRemoved;
     let mut inbound: InboundBatch = view.take_inbound();
     // Threading Q2: the same poll's TX-direction control datagrams, for the
     // sender.
@@ -1268,6 +1419,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
         tokio::select! {
             n = a.cmd_rx.recv_many(&mut cmds, IO_CHANNEL_DEPTH) => {
                 if n == 0 {
+                    end_code = CloseCode::SessionEnd;
                     break; // every producer handle is gone
                 }
                 ctr.drains.fetch_add(1, Relaxed);
@@ -1337,7 +1489,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                                 Some(Ok(d)) => push_inbound(&mut inbound, &mut inbound_tx, &view, a.dg_audit, path, d),
                                 Some(Err(e)) => {
                                     error!(path_id = path, ?e, "datagram receive error");
-                                    view.set_conn_lost(&e, &a.lost);
+                                    view.set_conn_lost(gen, &e, &a.lost);
                                     reader_dead = true;
                                     break;
                                 }
@@ -1396,7 +1548,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                     }
                     Err(e) => {
                         error!(path_id = path, ?e, "datagram receive error");
-                        view.set_conn_lost(&e, &a.lost);
+                        view.set_conn_lost(gen, &e, &a.lost);
                         reader_dead = true;
                     }
                 }
@@ -1527,7 +1679,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
     drop(stream_fut);
     drop(uni);
     publish(conn, &view, true, copa_wire);
-    conn.close(b"path removed");
+    conn.close(end_code);
 }
 
 /// `reserve_owned` on an optional sender: `None` when absent or closed.
@@ -1928,3 +2080,78 @@ mod tests {
 
 // Appended last so no existing line moves (release panic locations, sim-engine).
 use crate::clock::ClockElapsed as _;
+
+#[cfg(test)]
+mod close_code_tests {
+    use super::*;
+    use quinn::ConnectionError as E;
+    use quinn_proto::{ApplicationClose, ConnectionClose, TransportError, TransportErrorCode, VarInt};
+
+    fn app(code: u64) -> E {
+        E::ApplicationClosed(ApplicationClose { error_code: VarInt::from_u64(code).unwrap(), reason: Bytes::new() })
+    }
+
+    /// The close-code table of `leg-rejoin-owner-loop.md` §3.6, row by row: the codes, and the
+    /// class of every `ConnectionError` variant a peer's close or a loss can produce.
+    #[test]
+    fn the_close_code_table() {
+        // The numbers are wire values: pinned.
+        for (c, n) in [
+            (CloseCode::PathRemoved, 1),
+            (CloseCode::SessionEnd, 2),
+            (CloseCode::Replaced, 3),
+            (CloseCode::Refused, 4),
+            (CloseCode::Abandoned, 5),
+        ] {
+            assert_eq!(c.code(), n);
+            assert_eq!(CloseCode::from_code(n as u64), Some(c));
+        }
+        assert_eq!(CloseCode::from_code(0), None, "0 is quinn's implicit close, not ours");
+        assert_eq!(CloseCode::from_code(6), None);
+
+        use LossClass::*;
+        let table: Vec<(&str, E, LostKind, LossClass)> = vec![
+            ("0 implicit", app(0), LostKind::App(0), Death),
+            ("1 PATH_REMOVED", app(1), LostKind::Closed(CloseCode::PathRemoved), Ended),
+            ("2 SESSION_END", app(2), LostKind::Closed(CloseCode::SessionEnd), Ended),
+            ("3 REPLACED", app(3), LostKind::Closed(CloseCode::Replaced), Death),
+            ("4 REFUSED", app(4), LostKind::Closed(CloseCode::Refused), Death),
+            ("5 ABANDONED", app(5), LostKind::Closed(CloseCode::Abandoned), Death),
+            ("any other code", app(77), LostKind::App(77), Death),
+            ("TimedOut", E::TimedOut, LostKind::TimedOut, Death),
+            ("Reset", E::Reset, LostKind::Reset, Death),
+            ("TransportError", E::TransportError(TransportError::PROTOCOL_VIOLATION("x")), LostKind::TransportError, Death),
+            (
+                "ConnectionClosed",
+                E::ConnectionClosed(ConnectionClose { error_code: TransportErrorCode::crypto(0x28), frame_type: None, reason: Bytes::new() }),
+                LostKind::ConnectionClosed,
+                Death,
+            ),
+            ("VersionMismatch", E::VersionMismatch, LostKind::VersionMismatch, Death),
+            ("CidsExhausted", E::CidsExhausted, LostKind::CidsExhausted, Death),
+            ("LocallyClosed", E::LocallyClosed, LostKind::LocallyClosed, Ignored),
+        ];
+        for (name, e, kind, class) in table {
+            let got = LostKind::classify(&e);
+            assert_eq!(got, kind, "{name}");
+            assert_eq!(got.class(), class, "{name}");
+        }
+    }
+
+    /// A generation's first error stands; a later generation replaces the record.
+    #[test]
+    fn the_loss_record_is_per_generation() {
+        let v = PathView::new(0, "client", "main".into());
+        let n = tokio::sync::Notify::new();
+        assert!(v.conn_lost().is_none());
+        v.set_conn_lost(0, &E::TimedOut, &n);
+        v.set_conn_lost(0, &E::Reset, &n);
+        let r = v.conn_lost().unwrap();
+        assert_eq!((r.gen, r.kind), (0, LostKind::TimedOut), "the first error of a generation stands");
+        v.set_conn_lost(1, &app(3), &n);
+        let r = v.conn_lost().unwrap();
+        assert_eq!((r.gen, r.kind), (1, LostKind::Closed(CloseCode::Replaced)));
+        v.set_conn_lost(0, &E::Reset, &n);
+        assert_eq!(v.conn_lost().unwrap().gen, 1, "an older generation never replaces a newer record");
+    }
+}
