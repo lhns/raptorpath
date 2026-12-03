@@ -3096,6 +3096,25 @@ fn or_jobs(rev: Rev, seeds: std::ops::Range<u64>, filter: &str) -> Vec<OrJob> {
         sc.ovr.bulk_from = Duration::from_secs(16);
         sc.supply = 0.91 * c2r * OR_F;
         push("al_ab_both", sc, 2 * d2, Some((Duration::ZERO, Duration::from_secs(16))));
+        // §10 screen: the poll grid's dose at c1 (J = 0), and c2 with GE loss (bbrref's C2L) across the grid
+        for (arm, t) in [("scr_c1_t100", 100), ("scr_c1_t250", 250), ("scr_c1_t500", 500), ("scr_c1_t1000", 1000)] {
+            let mut sc = c1();
+            sc.tick = us(t);
+            push(arm, sc, 2 * d1, None);
+        }
+        for (arm, t, loss) in [
+            ("scr_c2_t1000", 1000, false),
+            ("scr_c2l_t50", 50, true),
+            ("scr_c2l_t100", 100, true),
+            ("scr_c2l_t250", 250, true),
+            ("scr_c2l_t500", 500, true),
+            ("scr_c2l_t1000", 1000, true),
+        ] {
+            let mut sc = c2(3, 3);
+            sc.tick = us(t);
+            sc.ge = loss.then_some((0.013, 0.5));
+            push(arm, sc, 2 * d2, None);
+        }
     }
     v.retain(|j| filter.is_empty() || filter.split(',').any(|f| j.arm.starts_with(f)));
     v
