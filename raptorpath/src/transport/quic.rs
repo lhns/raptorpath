@@ -1773,7 +1773,7 @@ mod close_code_loopback_tests {
         let (server, client, _keep) = pair().await;
         server.end_all().await;
         let reason = tokio::time::timeout(Duration::from_secs(5), client.session_end()).await.expect("session_end resolves");
-        assert!(reason.contains("SESSION_END"), "{reason}");
+        assert!(reason.contains("session end (code 2)"), "{reason}");
     }
 
     /// `end_all` returns only after each owner's flush: the peer's close is SESSION_END and arrives within a

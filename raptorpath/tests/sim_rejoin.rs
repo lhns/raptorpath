@@ -274,6 +274,9 @@ fn t8_two_way_outage_returns_within_the_attempt_bound() {
     assert_back(&r, 0, t_e);
 }
 
+/// The engine's exit flushes the close (`end_all`, up to `END_FLUSH_CAP` = 3 s) before the harness reads the end.
+const END_FLUSH_MS: u64 = 3_000;
+
 /// T1b: the same with the default T_end (30 s): the client ends cleanly, with the reason "no arrival
 /// for T_end", within one report tick after its last arrival + T_end. Red on main: it ends with
 /// "peer lost" when quinn closes the connection.
@@ -285,7 +288,7 @@ fn t1b_default_t_end_ends_the_client_cleanly() {
     let t = ticks(&r, "c", 0);
     let last_arrival = t.iter().map(|l| l.u("v_ms").saturating_sub(l.u("age_ms"))).max().expect("ticks");
     let ended = (r.virt_s * 1000.0) as u64;
-    assert!(ended <= last_arrival + 30_000 + T_A_MS + 250, "ended at {ended} ms, last arrival {last_arrival} ms");
+    assert!(ended <= last_arrival + 30_000 + T_A_MS + END_FLUSH_MS + 250, "ended at {ended} ms, last arrival {last_arrival} ms");
     assert!(ended >= last_arrival + 30_000, "ended before T_end: {ended} ms, last arrival {last_arrival} ms");
     assert_eq!(t.last().unwrap().u("att"), t.iter().map(|l| l.u("att")).max().unwrap(), "an attempt started after the end");
 }
