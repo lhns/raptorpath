@@ -1,0 +1,74 @@
+# Round-4 readouts from the run's test output (container dc-ub6, source bbrrs-std6 at 6f2199a7), verbatim.
+    transport::quic::rcvbuf_endpoint_tests::every_endpoint_socket_reads_back_the_rcvbuf_floor
+    transport::rcvbuf::tests::the_bound_socket_reads_back_the_floor
+test result: FAILED. 61 passed; 2 failed; 34 ignored; 0 measured; 649 filtered out; finished in 25.95s
+[c2 floor] planted at 1s median m-hat=4900us backlog=1.000 payload/wire f=0.9778 (1279/1308) fill(payload)=0.7848 fill/f=0.8026 bind=NaN R-hat=0us medW=151208
+FLOOR default            med_m=4900us backlog=1.000 fill=0.7848 f=0.9778 fill/f=0.8026
+[c2 floor] planted at 1s median m-hat=4900us backlog=1.000 payload/wire f=0.9771 (1279/1309) fill(payload)=0.9768 fill/f=0.9997 bind=1.000 R-hat=15850us medW=253136
+FLOOR ub_rep             med_m=4900us backlog=1.000 fill=0.9768 f=0.9771 fill/f=0.9997
+[c2 floor] planted at 1s median m-hat=4900us backlog=1.000 payload/wire f=0.9771 (1279/1309) fill(payload)=0.9768 fill/f=0.9997 bind=1.000 R-hat=15256us medW=246172
+FLOOR ub_mirror          med_m=4900us backlog=1.000 fill=0.9768 f=0.9771 fill/f=0.9997
+[c2 floor] planted at 1s median m-hat=4900us backlog=1.000 payload/wire f=0.9771 (1279/1309) fill(payload)=0.9768 fill/f=0.9997 bind=1.000 R-hat=15850us medW=212132
+FLOOR ub_noa             med_m=4900us backlog=1.000 fill=0.9768 f=0.9771 fill/f=0.9997
+== EPOCH default seed 2 loss 1
+EPOCH seed=2 loss=true e[2.00,10.01] fill=0.7560 fill/f=0.7738 backlog=1.000 ge_drops=7399
+EPOCH seed=2 loss=true e[10.04,20.04] fill=0.9757 fill/f=0.9986 backlog=1.000 ge_drops=7399
+EPOCH seed=2 loss=true e[20.07,30.08] fill=0.9765 fill/f=0.9994 backlog=1.000 ge_drops=7399
+EPOCH seed=2 loss=true e[30.11,32.00] fill=0.9698 fill/f=0.9925 backlog=1.000 ge_drops=7399
+epochs below 0.98 x the payload ceiling: ["e[2.00,10.01] fill 0.7560 < 0.9575"]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 745 filtered out; finished in 12.35s
+== EPOCH default seed 23 loss 1
+EPOCH seed=23 loss=true e[2.00,10.01] fill=0.9768 fill/f=0.9997 backlog=1.000 ge_drops=7856
+EPOCH seed=23 loss=true e[10.05,20.05] fill=0.9765 fill/f=0.9994 backlog=1.000 ge_drops=7856
+EPOCH seed=23 loss=true e[20.09,30.10] fill=0.9764 fill/f=0.9993 backlog=1.000 ge_drops=7856
+EPOCH seed=23 loss=true e[30.15,32.00] fill=0.9754 fill/f=0.9983 backlog=1.000 ge_drops=7856
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 745 filtered out; finished in 13.75s
+== EPOCH ub_rep seed 2 loss 1
+EPOCH seed=2 loss=true e[2.00,10.01] fill=0.9768 fill/f=0.9998 backlog=1.000 ge_drops=7972
+EPOCH seed=2 loss=true e[10.04,20.04] fill=0.9761 fill/f=0.9990 backlog=1.000 ge_drops=7972
+EPOCH seed=2 loss=true e[20.08,30.08] fill=0.9765 fill/f=0.9994 backlog=1.000 ge_drops=7972
+EPOCH seed=2 loss=true e[30.11,32.00] fill=0.9739 fill/f=0.9967 backlog=1.000 ge_drops=7972
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 745 filtered out; finished in 13.30s
+== EPOCH ub_rep seed 23 loss 1
+EPOCH seed=23 loss=true e[2.00,10.14] fill=0.9768 fill/f=0.9997 backlog=1.000 ge_drops=7855
+EPOCH seed=23 loss=true e[10.17,20.17] fill=0.9764 fill/f=0.9993 backlog=1.000 ge_drops=7855
+EPOCH seed=23 loss=true e[20.21,30.21] fill=0.9765 fill/f=0.9994 backlog=1.000 ge_drops=7855
+EPOCH seed=23 loss=true e[30.25,32.00] fill=0.9753 fill/f=0.9982 backlog=1.000 ge_drops=7855
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 745 filtered out; finished in 13.43s
+== EPOCH ub_mirror seed 2 loss 1
+EPOCH seed=2 loss=true e[2.00,10.01] fill=0.9768 fill/f=0.9998 backlog=1.000 ge_drops=7971
+EPOCH seed=2 loss=true e[10.04,20.04] fill=0.9759 fill/f=0.9987 backlog=1.000 ge_drops=7971
+EPOCH seed=2 loss=true e[20.09,30.09] fill=0.9761 fill/f=0.9990 backlog=1.000 ge_drops=7971
+EPOCH seed=2 loss=true e[30.12,32.00] fill=0.9755 fill/f=0.9983 backlog=1.000 ge_drops=7971
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 745 filtered out; finished in 12.81s
+== EPOCH ub_mirror seed 23 loss 1
+EPOCH seed=23 loss=true e[2.00,10.14] fill=0.9768 fill/f=0.9997 backlog=1.000 ge_drops=7855
+EPOCH seed=23 loss=true e[10.18,20.19] fill=0.9765 fill/f=0.9994 backlog=1.000 ge_drops=7855
+EPOCH seed=23 loss=true e[20.22,30.22] fill=0.9765 fill/f=0.9994 backlog=1.000 ge_drops=7855
+EPOCH seed=23 loss=true e[30.26,32.00] fill=0.9755 fill/f=0.9984 backlog=1.000 ge_drops=7855
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 745 filtered out; finished in 13.27s
+== EPOCH ub_noa seed 2 loss 1
+EPOCH seed=2 loss=true e[2.00,10.01] fill=0.9572 fill/f=0.9796 backlog=1.000 ge_drops=7629
+EPOCH seed=2 loss=true e[10.04,22.14] fill=0.8949 fill/f=0.9159 backlog=1.000 ge_drops=7629
+EPOCH seed=2 loss=true e[22.17,32.00] fill=0.9720 fill/f=0.9948 backlog=1.000 ge_drops=7629
+epochs below 0.98 x the payload ceiling: ["e[2.00,10.01] fill 0.9572 < 0.9575", "e[10.04,22.14] fill 0.8949 < 0.9575"]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 745 filtered out; finished in 12.73s
+== EPOCH ub_noa seed 23 loss 1
+EPOCH seed=23 loss=true e[2.00,10.13] fill=0.9693 fill/f=0.9921 backlog=1.000 ge_drops=7818
+EPOCH seed=23 loss=true e[10.17,20.17] fill=0.9722 fill/f=0.9950 backlog=1.000 ge_drops=7818
+EPOCH seed=23 loss=true e[20.20,30.20] fill=0.9733 fill/f=0.9962 backlog=1.000 ge_drops=7818
+EPOCH seed=23 loss=true e[30.24,32.00] fill=0.9641 fill/f=0.9868 backlog=1.000 ge_drops=7818
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 745 filtered out; finished in 13.07s
+COLLAPSE ub_noa             cc=BbrRs medW=143903 lastmode=Some('B') share(W<BDP)=1.0000 minW=95499 collapse(share>0.5)=PASS hold(share<=0.05&&minW>=BDP/2)=fail R2b=0.2571 witness=272 burst_drops=28 stale_events=18
+COLLAPSE ub_mirror          cc=BbrRs medW=270785 lastmode=Some('B') share(W<BDP)=0.0000 minW=263420 collapse(share>0.5)=fail hold(share<=0.05&&minW>=BDP/2)=PASS R2b=0.0000 witness=317 burst_drops=28 stale_events=18
+COLLAPSE ub_rep             cc=BbrRs medW=270785 lastmode=Some('B') share(W<BDP)=0.0000 minW=263420 collapse(share>0.5)=fail hold(share<=0.05&&minW>=BDP/2)=PASS R2b=0.0000 witness=317 burst_drops=28 stale_events=18
+COLLAPSE default            cc=BbrRs medW=533519 lastmode=Some('B') share(W<BDP)=0.0000 minW=303593 collapse(share>0.5)=fail hold(share<=0.05&&minW>=BDP/2)=PASS R2b=0.0000 witness=264 burst_drops=28 stale_events=18
+COLLAPSE quinn              cc=QuinnBbr medW=179535261 lastmode=None share(W<BDP)=0.0000 minW=303593 collapse(share>0.5)=fail hold(share<=0.05&&minW>=BDP/2)=PASS R2b=0.0000 witness=264 burst_drops=28 stale_events=18
+STALEC2 default            planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.054 medW=378141 A/b=7.54ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 default            planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.050 medW=190889 A/b=4.78ms R_u=0.00ms witness=23 burst_drops=28 stale_events=40 now_ne=878
+STALEC2 ub_rep             planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.066 medW=295258 A/b=6.31ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=916
+STALEC2 ub_rep             planted=true bind[3,5]=1.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.066 medW=295258 A/b=6.31ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=916
+STALEC2 ub_mirror          planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.067 medW=287873 A/b=6.49ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=918
+STALEC2 ub_mirror          planted=true bind[3,5]=1.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.067 medW=287873 A/b=6.49ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=918
+STALEC2 ub_noa             planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.074 medW=212807 A/b=5.92ms R_u=0.00ms witness=42 burst_drops=28 stale_events=40 now_ne=912
+STALEC2 ub_noa             planted=true bind[3,5]=1.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.074 medW=212807 A/b=5.92ms R_u=0.00ms witness=42 burst_drops=28 stale_events=40 now_ne=912
