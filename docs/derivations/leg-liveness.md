@@ -493,6 +493,24 @@ t_e + T_a (or hears its retried Initial sooner), and the next starts by t_e + T_
 RTT < T_a, the QUIC handshake completes, and each end reads the other's Handshake within 2·RTT. That read is an
 arrival (§8.2), so both ends are live by t_e + T_a + 2·RTT. At c8 that is 2.02 s.
 
+**Return time per side (accept-first).** The leg's two ends do not die together. The end that dies first stops
+sending on the leg (a dead leg gets no placement), so the other end's last arrival is the first end's verdict
+time and its own verdict follows H later (plus the phase of its report tick). Only the client dials, so:
+
+```
+d_dial    ≤  T_a + 2·RTT_i                      the client: its verdict to its revival (T_back), median 2 attempts
+d_accept  ≈  H + δ_tick + 2·RTT_i               the server, when it died first: its verdict to the client's first completed attempt
+          0 ≤ δ_tick < T_rep                    the phase between the two ends' report ticks
+```
+
+At c8 (RTT 87 ms) d_accept ≈ 6.2 s and d_dial ≈ 1.75-4 s. A pooled median over both ends' deaths is a mixture of the
+two clusters and is not a prediction of either; a screen reads the two sides separately. The measured sim rows
+agree: every client death is 6.02 s after the server's death on the same leg. The extra H is accepted for this round
+(decision, 2026-12-03: no wire signal tells the dialler earlier); the owner may buy it down later with a
+SESSION-token-bound "I am dead" datagram, which is a wire change and not this round's. The `[LIVE]` cadence is 2 s
+(it samples a leg's death and revival to the tick), so a dwell read from it carries up to one tick of quantization at
+each end.
+
 **In the sim chain** an attempt of T_a = 2 s is s = 3 chain steps (the three Initials). The first step into a
 running run is always lost, so P(dead after k attempts) = (1 − q)^(3k − 1): a median of 2 attempts (4 s).
 
@@ -664,7 +682,7 @@ comparisons in the engine have no test (CLAUDE.md); this design adds none.
 | P1 | candidate rows byte-identical to main up to the first death; rows with no death identical throughout | — | 200 / 200 | witness: any failure aborts |
 | P2 | rows with a death; also seeds with ≥ 1 death row (seeds are the independent unit) | **6–19 rows**: the low side is the calibrated closed form (0.028–0.069 per row → 6–14), the high side round 2's rate on this cell (FW, W 256–304: 5 of 52 rows → 19 per 200). Seeds 3–15 of 50 | the same rows (identical up to the death) | main outside 6–19: the calibration is REFUTED at this cell. Round 1 says it may over-predict, so a low count is the registered risk. |
 | P3 | share of deaths that never return, counting deaths with ≥ 30 s of row left (the rest censored); seeds reported | 0.50–0.71 per death (round 2: 0.65) | ≤ 0.10 | one-sided 95 % Clopper–Pearson bounds, n = deaths. Candidate HOLDS if its upper bound < 0.50 (it separates from main's band; 0 of 6 gives 0.39); REFUTED if its lower bound > 0.10; else NOT SHOWN. Main REFUTES the closed form if its upper bound < 0.50 or its lower bound > 0.71. Deaths of one seed share a loss stream, so these bounds are too narrow; the seed counts are reported beside them, and a main refutation carried by one seed is read as NOT SHOWN. At these counts "≤ 0.10" itself cannot be shown (0 of 10 still allows 0.26). n < 5 deaths: NOT SHOWN. |
-| P4 | median dead dwell (death to revival) | ≥ 12 s or censored | ≤ 4 s (2 attempts, §8.1) | REFUTED above 6 s; ≥ 5 deaths, else NOT SHOWN |
+| P4 | median dead dwell (death to revival) | ≥ 12 s or censored | ≤ 4 s (2 attempts, §8.1) | REFUTED above 6 s; ≥ 5 deaths, else NOT SHOWN. **Read per side from 2026-12-03** (§8.1 "Return time per side"): the registered 4 s is the dialling end's `d_dial`; the accepting end's is `H + δ_tick + 2·RTT` ≈ 6.2 s. The pooled median above was registered before that derivation and is scored as registered (REFUTED), with the per-side numbers beside it |
 | P5, P6 | scenario rows T1–T3, T7, T8 (c8): revival after t_e | late (next PTO) or never | ≤ 2.3 s | REFUTED on any row above; ≥ 3 rows, else NOT SHOWN |
 | P7 | harm: LATE goodput, paired by (W, seed), on death rows | — | ≥ main's in at least half the pairs, median paired change ≥ −5 % | REFUTED otherwise; ≥ 5 pairs, else NOT SHOWN |
 | P8 | rejoin bytes per dead-leg episode (dwell d, from death to revival or row end), c8 rows (L = T_a) | — | client→server ≤ 3 600 B · ⌈d/T_a⌉ + 6 000 B per completed rejoin (long run 1 800 B/s) and ≥ 1 200 B per attempt started (read from the sim trace for attempts that never reach 1-RTT); server→client before the address is validated ≤ 3× the client bytes received (anti-amplification), and reported in full | REFUTED if the client bound is exceeded on any row; the server's total is reported |

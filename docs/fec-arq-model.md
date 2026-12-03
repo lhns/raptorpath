@@ -2536,11 +2536,14 @@ The client gives up when no leg has had an arrival for T_end":
    a_i           ←  max(a_i, t_read)      at a Handshake read on leg i whose proof verifies
    end_client    ⇔  t − maxᵢ aᵢ(t) > T_end     checked on the report tick: fires within T_end + T_rep of the last arrival
    T_back        ≤  T_a + 2·RTT_i + λ_s   valid while RTT_i < T_a and the leg is loss-free after the outage; λ_s the lag until the sender applies the stamp
+   d_dial        ≤  T_a + 2·RTT_i                  dead dwell at the dialling end, from its verdict to its revival (T_back; the median is 2 attempts)
+   d_accept      ≈  H + δ_tick + 2·RTT_i           dead dwell at the accepting end when it died first: the dialler's own verdict comes H after the acceptor went silent, 0 ≤ δ_tick < T_rep the phase of the two report ticks
    B_dead        =  1 200 B · (1 + 2·⌊log₂(T_a/PTO₀ + 1)⌋) / T_a  =  1 800 B/s     client bytes per dead-leg second, long run
 ```
 
 | symbol | provenance |
 |---|---|
+| d_dial, d_accept | derived (`leg-liveness.md` §8.1, "Return time per side"): the accepting end goes silent at its own verdict, the dialling end's verdict follows H later, and the accepting end returns when the first attempt after that verdict completes. Decision (2026-12-03): the extra H is accepted for this round, no wire signal; the two are separate predictions, never pooled |
 | a_i | measured: the latest arrival on leg i, any data or control message (`Scheduler::touch_path_at`). Not only a `PathReport`: data arrivals touch too |
 | H = 6 s | **none** (`DEAD_PATH_TIMEOUT`; ledger R10, UNDERIVED; Section 11.2) |
 | T_rep = 2 s | `REPORT_INTERVAL`, "RTCP-style": cited by analogy, not derived |
