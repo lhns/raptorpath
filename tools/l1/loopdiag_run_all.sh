@@ -527,7 +527,7 @@ if [ "$P69" = 1 ]; then      # status 69: the scorer, its tables, the report and
   P69_TESTS="test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py"
   [ "$OB" != 1 ] || P69_TESTS="$P69_TESTS test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py test_scrub_env.py test_wire_sample.sh"
   for t in $P69_TESTS; do
-    case "$t" in *.sh) bash ./$t >> "$RUN/parser-test.log" 2>&1 ;; *) env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_GROUPS python3 ./$t >> "$RUN/parser-test.log" 2>&1 ;; esac || fail_all "ABORT-TESTS (parser-test.log: $t)"
+    case "$t" in *.sh) bash ./$t >> "$RUN/parser-test.log" 2>&1 ;; *) env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_CONFIRM -u LD_OB_CONFIRM_CELL -u LD_OB_CONFIRM_ARMS -u LD_OB_GROUPS python3 ./$t >> "$RUN/parser-test.log" 2>&1 ;; esac || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
 fi
 if [ "$P65" = 1 ]; then      # status 65: plan 64's primitives and tables (plan 65 rides them) and the registered scorer's cases
@@ -902,7 +902,7 @@ run_suites() {
     if [ "$P62" = 1 ] && [ "$TOOLS_REUSE" = 1 ]; then
       echo "TOOLS-TESTS-REUSED the rehearsal's python and bash tools tests ($LD_REHEARSAL62/suites: tools/l1 byte-identical, $(wc -l < "$RUN/TOOLS-MANIFEST.now") files)" >> "$SD/TESTS.txt"
     else
-    tst parsers bash -c 'cd tools/l1 && for t in test_*.py; do [ "$t" = test_stubrun.py ] && continue; env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_GROUPS python3 "$t" || { echo "PYTHON-TEST-FAIL $t"; exit 1; }; done' || TFAIL=1
+    tst parsers bash -c 'cd tools/l1 && for t in test_*.py; do [ "$t" = test_stubrun.py ] && continue; env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_CONFIRM -u LD_OB_CONFIRM_CELL -u LD_OB_CONFIRM_ARMS -u LD_OB_GROUPS python3 "$t" || { echo "PYTHON-TEST-FAIL $t"; exit 1; }; done' || TFAIL=1
     # Plan 56 (status 56): the two bash tools tests of section 54 (test_lib_battery.sh, test_abort_witness.sh) always run too (offline stubs: no root, no namespaces).
     { [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$W64" = 1 ] || [ "$P65" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ]; } && { tst bashtests bash -c 'cd tools/l1 && for t in test_lib_battery.sh test_abort_witness.sh; do bash "$t" || { echo "BASH-TEST-FAIL $t"; exit 1; }; done' || TFAIL=1; }
     fi
