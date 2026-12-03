@@ -69,6 +69,8 @@ flowchart TB
     meas_defect_sim_store_halving>"⚠ The simulator's<br/>store cap halves on a<br/>10 s grid in some rows"]
     meas_defect_auto_store_identity>"✔ Auto c8 in-flight<br/>exceeds the store"]
     meas_sim_main_arm_bracket["▶ Bracket sim main<br/>with bbr_rs"]
+    meas_quinn_stamp_age["✔ Measure how stale<br/>quinn's stamp is"]
+    meas_quinn_rttmin_main_effect["✔ Effect of the early<br/>stamp on main"]
     meas_blocke_pacing_gate>"✔ Pacer late-send<br/>check replaced"]
     meas_blocke_steady_rule>"✔ Steady-window check<br/>passed untested<br/>windows"]
     meas_w1_bracket_fix["▶ Repair-share bound<br/>counts every slot"]
@@ -95,8 +97,6 @@ flowchart TB
     meas_void_source_collapse>"⚠ Void class for late<br/>source collapses"]
     meas_reader_off_bulk>"⚠ Delay scripts<br/>correct off Bulk"]
     meas_vm_bbrrs_static_store_stage["○ VM stage: our BBR at<br/>fixed stores"]
-    meas_quinn_stamp_age["○ Measure how stale<br/>quinn's stamp is"]
-    meas_quinn_rttmin_main_effect["○ Effect of the early<br/>stamp on main"]
     meas_l0_sim_bench ~~~ meas_transport_comparison
     meas_l0_sim_bench ~~~ meas_matrix_bench
     meas_l0_sim_bench ~~~ meas_adr51_scenarios
@@ -163,9 +163,12 @@ flowchart TB
     meas_guard_bulk_blind ~~~ meas_defect_sim_store_halving
     meas_vm_batch_1 ~~~ meas_defect_auto_store_identity
     meas_defect_quinn_rttmin_below_prop ~~~ meas_sim_main_arm_bracket
-    meas_defect_sim_store_halving ~~~ meas_blocke_pacing_gate
-    meas_defect_auto_store_identity ~~~ meas_blocke_steady_rule
-    meas_sim_main_arm_bracket ~~~ meas_w1_bracket_fix
+    meas_defect_sim_store_halving ~~~ meas_quinn_stamp_age
+    meas_defect_auto_store_identity ~~~ meas_quinn_rttmin_main_effect
+    meas_sim_main_arm_bracket ~~~ meas_blocke_pacing_gate
+    meas_quinn_stamp_age ~~~ meas_blocke_pacing_gate
+    meas_quinn_rttmin_main_effect ~~~ meas_blocke_steady_rule
+    meas_blocke_pacing_gate ~~~ meas_w1_bracket_fix
     meas_blocke_pacing_gate ~~~ meas_defect_cr61_large_pool
     meas_blocke_steady_rule ~~~ meas_s51b_rho
     meas_w1_bracket_fix ~~~ meas_adversarial_cells_build
@@ -189,8 +192,8 @@ flowchart TB
     meas_gate_guard_absolute ~~~ meas_void_source_collapse
     meas_gate_sim_registration ~~~ meas_reader_off_bulk
     meas_defect_waits_f_bias ~~~ meas_vm_bbrrs_static_store_stage
-    meas_void_source_collapse ~~~ meas_quinn_stamp_age
-    meas_reader_off_bulk ~~~ meas_quinn_rttmin_main_effect
+    meas_void_source_collapse ~~~ meas_vm_bbrrs_static_store_stage
+    meas_reader_off_bulk ~~~ meas_vm_bbrrs_static_store_stage
     meas_l0_sim_bench --> meas_transport_comparison
     meas_l0_sim_bench --> meas_matrix_bench
     meas_adr51_scenarios --> meas_l1_harness
@@ -211,6 +214,8 @@ flowchart TB
     meas_s51_harness --> meas_s51_session
     meas_s51_session --> meas_s51_c8_gauges
     meas_guard_bulk_blind --> meas_vm_batch_1
+    meas_defect_quinn_rttmin_below_prop --> meas_quinn_stamp_age
+    meas_defect_quinn_rttmin_below_prop --> meas_quinn_rttmin_main_effect
     meas_blocke_pacing_gate --> meas_blocke_steady_rule
     meas_s51_session --> meas_s51b_rho
     meas_adversarial_cells_build --> meas_adversarial_cells_run
@@ -218,9 +223,7 @@ flowchart TB
     meas_gate_archive_manifest --> meas_gate_law_liveness
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
-    meas_defect_quinn_rttmin_below_prop --> meas_quinn_stamp_age
-    meas_defect_quinn_rttmin_below_prop --> meas_quinn_rttmin_main_effect
-    linkStyle 100,103,104,105 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 103,106,107,108 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -236,13 +239,13 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_guard_bulk_blind,meas_adversarial_cells_build unrated
-    class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_vm_batch_1,meas_defect_quinn_rttmin_below_prop,meas_defect_auto_store_identity,meas_blocke_pacing_gate,meas_blocke_steady_rule succ
+    class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_vm_batch_1,meas_defect_quinn_rttmin_below_prop,meas_defect_auto_store_identity,meas_quinn_rttmin_main_effect,meas_blocke_pacing_gate,meas_blocke_steady_rule succ
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
-    class meas_sf_accounting mixed
+    class meas_sf_accounting,meas_quinn_stamp_age mixed
     class meas_defect_rules_by_hand,meas_defect_sim_store_halving,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk finding
     class meas_sim_main_arm_bracket,meas_w1_bracket_fix inprog
-    class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_quinn_stamp_age,meas_quinn_rttmin_main_effect next
+    class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage next
     class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
 ```
 <!-- END GENERATED: track-meas -->
@@ -338,8 +341,8 @@ flowchart TB
 | `meas-reader-off-bulk` | Delay scripts correct off Bulk | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-sim-main-arm-bracket` | Bracket sim main with bbr_rs | instrument | host-cargo | in-progress | unrated | 2026-12-03 |  |  |  |  |  |  |
 | `meas-vm-bbrrs-static-store-stage` | VM stage: our BBR at fixed stores | instrument | vm | next | unrated |  |  | place-sim-gate-static-store |  |  |  |  |
-| `meas-quinn-stamp-age` | Measure how stale quinn's stamp is | instrument | no-cargo | next | unrated |  |  | meas-defect-quinn-rttmin-below-prop |  |  |  |  |
-| `meas-quinn-rttmin-main-effect` | Effect of the early stamp on main | research | no-cargo | next | unrated |  |  | meas-defect-quinn-rttmin-below-prop |  |  |  |  |
+| `meas-quinn-stamp-age` | Measure how stale quinn's stamp is | instrument | no-cargo | done | mixed | 2026-12-03 | 2026-12-03 | meas-defect-quinn-rttmin-below-prop |  |  |  | docs/derivations/quinn-stamp-main.md |
+| `meas-quinn-rttmin-main-effect` | Effect of the early stamp on main | research | no-cargo | done | successful | 2026-12-03 | 2026-12-03 | meas-defect-quinn-rttmin-below-prop |  |  |  | docs/derivations/quinn-stamp-main.md |
 
 ### Details per node
 
@@ -431,8 +434,8 @@ flowchart TB
 | `meas-reader-off-bulk` | Delay scripts correct off Bulk |  |  | Fix the c8 delay scripts (reread.py, law.py, waits.py): in-flight from first placements plus retransmits with coded datagrams out, holes including send-buffer drops, sender backlog only where drops are flat, and the 4 % tick-stamp bias. Re-score the merged c8 delay numbers on the corrected reader and re-set the VM draft's S3 band before registration. | From auto-store-identity (2026-12-03). Absorbs meas-defect-waits-f-bias. |  |  |  |  |
 | `meas-sim-main-arm-bracket` | Bracket sim main with bbr_rs |  |  | The simulator cannot model main's controller honestly: on its 1 ms clock quinn's bandwidth estimate is pinned at 10 Mbit/s. Each simulator round keeps main's arm as the fidelity anchor, runs our BBR beside it, names artifact voids as such, uses a large-store control per arm, and claims only what holds in both (or goes to the VM). | Policy from quinn-bhat.md section 5.2 (Fable review): a finer clock would be a fitted knob (about 7-21 us), and bbr_rs is a different controller (window about 2x BDP vs the VM main's 7-20x; its own leg-0 over-read +23-29 % at the 1 ms grid unexplained). Applies from the gate static-store screen on. ledger: K13 |  |  |  |  |
 | `meas-vm-bbrrs-static-store-stage` | VM stage: our BBR at fixed stores |  |  | A small VM stage running our BBR with and without the hand-off gate at fixed per-path pools, to see whether the VM also holds BBR's start-up windows when the store limits the legs at full rate, and whether the gate's admission bound ever closes there. Goes into the next batched VM session. | From the gate static-store screen (Fable review): the VM holds start-up under app-limited sending (69b stage L 6/6, P 2/6 whole row), store-limited at full rate is unmeasured; the gate bound reads a pacer-ceiling R on the VM (69b P gate arm, c2). ledger: K15 |  |  |  |  |
-| `meas-quinn-stamp-age` | Measure how stale quinn's stamp is |  |  | Read how long quinn's endpoint driver spends inside one poll (the time that ages its receive stamp) from the existing task-observation line, before building any new gauge. | quinn-rttmin.md section 6: RWM_RTOBS=2 [TASK] task=qep-p<k> carries max_poll_us, long_polls, asl_inv_us/asl_none_us (task_obs.rs:454-456), no new code. A new max(a_e - now) gauge would be an upper bound and changes the binary (batch with VM work). Same stamp drives quinn's b-hat (K14). ledger: K16 |  |  |  |  |
-| `meas-quinn-rttmin-main-effect` | Effect of the early stamp on main |  |  | Screen stored long runs of main on single- and two-path cells for quinn's probe window at each 10 s mark, to see whether main's controller actually runs on the latched-low minimum round trip, before spending VM time. | quinn-rttmin.md section 6: only ProbeRtt (0.75 b-hat m-hat, no ack-height term) exposes m-hat alone; K14's over-read confounds b-hat. Adds c1d and a count over status section 47's single c1s row (5 808 B at the marks). ledger: K16 |  |  |  |  |
+| `meas-quinn-stamp-age` | Measure how stale quinn's stamp is | A. Stamp age: no stored row measures it at c1, and none carries quinn's minimum beside the gauge. |  | Read how long quinn's endpoint driver spends inside one poll (the time that ages its receive stamp) from the existing task-observation line, before building any new gauge. | quinn-rttmin.md section 6: RWM_RTOBS=2 [TASK] task=qep-p<k> carries max_poll_us, long_polls, asl_inv_us/asl_none_us (task_obs.rs:454-456), no new code. A new max(a_e - now) gauge would be an upper bound and changes the binary (batch with VM work). Same stamp drives quinn's b-hat (K14). ledger: K16 2026-12-03: Stored deep-gauge rows bound stamp age at c8 only (endpoint polls >= 2 ms on 27 of 114 path-rows; class 'no switch counted'). c1 needs 6 c1d + 6 c1s bbr_rs rows with RWM_RTOBS=2 (quinn-stamp-main.md section A); not queued: quinn-BBR characterisation stops here. |  |  |  |  |
+| `meas-quinn-rttmin-main-effect` | Effect of the early stamp on main | B. Effect on main: on main's long c1 rows quinn's m-hat reads 0 us on about half the path-rows. |  | Screen stored long runs of main on single- and two-path cells for quinn's probe window at each 10 s mark, to see whether main's controller actually runs on the latched-low minimum round trip, before spending VM time. | quinn-rttmin.md section 6: only ProbeRtt (0.75 b-hat m-hat, no ack-height term) exposes m-hat alone; K14's over-read confounds b-hat. Adds c1d and a count over status section 47's single c1s row (5 808 B at the marks). ledger: K16 2026-12-03: 69c2 5 GB main rows: quinn BBR's ProbeRtt window is init_cwnd (m-hat = 0, latched) on 14/24 c1d (rule-free) and 4/12 c1s path-rows, 4 MTU on 2 + 2; the same session's bbr_rs arm reads quinn's minimum below 2 ms on 36/36. Goodput cost not measured. ledger: K16 |  |  |  |  |
 
 ### Folded items per node
 
