@@ -5,7 +5,9 @@ Usage:
   python -I sgs.py score <rows dir> [...] --idm <new M W320 s42 -c.log> <round-1 fid -c.log>
   python -I sgs.py rows  <rows dir> [...]                  every row's fields, one line per row (the per-row table)
 
-Reads the rows raptorpath/tests/sim_full_store.rs writes, arms M, R, G (names <arm>W<W>-s<seed>).
+Reads the rows raptorpath/tests/sim_full_store.rs writes, arms M, R, G, G7 (names <arm>W<W>-s<seed>).
+Each arm is scored against its OWN W 2048 control (§6.1); the reading at main's control is reported. DEC (§2.5) is the
+gate arm that decides D1, D2 and D4; the other gate arm is reported beside it.
 Field readers: sim-c8-honest-inputs/hi.py (share, goodput, echo and wire RTT, the static-store witness; LATE = t >= 15 s
 to the drain) and st0.py beside this file (the gate and queue fields over 15 s <= t <= last tick - 2 s).
 Void order (§5): NO_DATA; LOST-PATH; SOURCE-COLLAPSE; STALL by kind; the static-store witness; n per cell and field.
@@ -27,7 +29,9 @@ import stall2  # noqa: E402
 import st0  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")
-ARMS = ("M", "R", "G")
+ARMS = ("M", "R", "G", "G7")
+DEC = "G7"                    # the deciding gate arm (§2.5): G7 passed its stage 0 on all five criteria (s0b.out)
+OTHER = lambda: "G" if DEC == "G7" else "G7"
 WS = (192, 224, 256, 288, 304, 320, 336, 352, 384, 448, 512, 640, 768)
 CTL = 2048
 NMIN = 8
@@ -35,7 +39,10 @@ CTL_MIN = 16
 NB = 2000
 DROP_MAX = 0.10
 CAP_SHARE = 20 / 120          # the slow leg's capacity share: link rates 100 / 20 Mbit/s (SIM_LEG0 / SIM_LEG1)
-S_SPILL = 0.9 * CAP_SHARE     # 0.150: the slow leg under-fed by more than 10 %
+S_SPILL = 0.9 * CAP_SHARE     # 0.150: the slow leg under-fed by more than 10 % (a declared line, §6.2)
+S_SENS = (0.8 * CAP_SHARE, 0.95 * CAP_SHARE)   # registered sensitivity lines, 0.133 and 0.158
+EXIT_B = 300 * 1248           # leg 1 still at bbr_rs's start-up window: quinn window above 300 datagrams (§2.6)
+L_G7 = 7.2                    # RWM_TEST_HOFF_L_MS on G7
 SPILL_WS = (256, 288, 320)    # main's spill regime (round 2: S_M 0.033 / 0.059 / 0.085)
 FLOOR0 = 16.0                 # the fast leg's queue-free loop top, ms (2·(2 + 6), rounds 1-2)
 FLOOR1 = 50.0
@@ -48,8 +55,11 @@ WIT = {  # (RWM_HOFF_GATE echo, [FSCC] quic_cc, [QCC] lines present, [HOFF] gate
     "M": ("0", "-", False, False),
     "R": ("0", "bbr_rs", True, False),
     "G": ("1", "bbr_rs", True, True),
+    "G7": ("1", "bbr_rs", True, True),
 }
-NAME = re.compile(r"c8-100@def-(M|R|G)W(\d+)-s(\d+)-r1-a1-all\.log$")
+NAME = re.compile(r"c8-100@def-(M|R|G7|G)W(\d+)-s(\d+)-r1-a1-all\.log$")
+LEG1Q = re.compile(r" p1:infl=.*? qcwnd=(\d+) ")
+QCC1 = re.compile(r"^\[QCC\] t=([\d.]+)s .*? p1:qm=(\w)")
 DIAG = re.compile(r"^\[DIAG\] t=([\d.]+)s win=(\d+)/(\d+) .*?src=(\d+)sym/s .*?cum=(\d+)/")
 
 
@@ -63,6 +73,31 @@ def late_ticks(path):
         if m and int(m.group(5)) > 100 and float(m.group(1)) >= 15.0:
             out.append((float(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))))
     return out
+
+
+def leg1_exit(path):
+    """(exit_s, qS, post-exit source rate): exit_s = the last client [DIAG] tick whose leg-1 quinn window is above 300
+    datagrams (bbr_rs's start-up window held; 0.0 if none; meaningless on M, whose quinn BBR window is larger); qS =
+    the share of [QCC] reads at 15 s <= t <= last tick - 2 s with leg 1 in start-up (None without [QCC]); the
+    post-exit rate = the mean [DIAG] src over client ticks t >= max(15, exit + 1) without the last four, None if
+    fewer than 20 such ticks (5 s) remain (§2.6)."""
+    ex, qr, tk = 0.0, [], []
+    for line in open(path, errors="replace"):
+        m = DIAG.match(line)
+        if m and int(m.group(5)) > 100:
+            t = float(m.group(1))
+            q = LEG1Q.search(line)
+            if q and int(q.group(1)) > EXIT_B:
+                ex = t
+            tk.append((t, int(m.group(4))))
+            continue
+        q = QCC1.match(line)
+        if q:
+            qr.append((float(q.group(1)), q.group(2) == "S"))
+    last = tk[-1][0] if tk else 0.0
+    ql = [s_ for t, s_ in qr if 15.0 <= t <= last - 2.0]
+    post = [v for t, v in tk[:-4] if t >= max(15.0, ex + 1.0)]
+    return ex, (sum(ql) / len(ql) if ql else None), (sum(post) / len(post) if len(post) >= 20 else None)
 
 
 def lost_path_s(tk, W):
@@ -123,6 +158,7 @@ def load(dirs):
         r["rate"] = sum(r["lam"])   # LATE source placements per s (the start-up-free rate, §6.1)
         r["capw"] = sum(c == W for c in r["caps"]) / len(r["caps"])
         r["x"] = st0.row(f, hi.BYTES, t_lo=15.0)
+        r["exit"], r["qS"], r["post"] = leg1_exit(f)
         tk = late_ticks(f)
         lp = lost_path_s(tk, W)
         if W != CTL and lp >= 2.0:
@@ -172,14 +208,14 @@ def topup(dirs):
 # ---------------------------------------------------------------- statistics
 
 def gp_curve(gpcells, ctl, key="gp"):
-    return [(w, st.median(r[key] for r in gpcells[w]) / ctl) for w in WS] + [(CTL, 1.0)]
+    return [(w, st.median(r[key] for r in gpcells[w] if r.get(key) is not None) / ctl) for w in WS] + [(CTL, 1.0)]
 
 
 def w95(gpcells, ctl, key="gp"):
     """(last, first) upward crossings of 0.95 of the control by linear interpolation over the static cells, the
     control as the last point. last = the store above which every cell stays at >= 0.95 (the scored W95).
     nan if a static cell is empty; -inf below the grid; inf if the crossing lies above W 768 (off the grid)."""
-    if any(len(gpcells[w]) == 0 for w in WS):
+    if ctl != ctl or any(not [r for r in gpcells[w] if r.get(key) is not None] for w in WS):
         return float("nan"), float("nan")
     pts = gp_curve(gpcells, ctl, key)
     ups = [w0 + (0.95 - g0) * (w1 - w0) / (g1 - g0) for (w0, g0), (w1, g1) in zip(pts, pts[1:]) if g0 < 0.95 <= g1]
@@ -228,41 +264,52 @@ share = lambda r: r["share"]
 
 # ---------------------------------------------------------------- the decision (pure: cells in, lines out)
 
-def boots_of(cells, seed=7, key="gp", f="gp"):
-    """Joint bootstrap: per resample, the control (M's W 2048 rows) and every arm's static cells."""
-    ctlrows = cells[("M", CTL)][f]
-    if not ctlrows:
-        return [{a: float("nan") for a in ARMS} for _ in range(NB)]
-    gpc = {a: {w: cells[(a, w)][f] for w in WS} for a in ARMS}
+def rows_with(v, key):
+    return [r for r in v if r.get(key) is not None]
+
+
+def ctl_of(cells, a, key, f, own):
+    v = rows_with(cells[(a if own else "M", CTL)][f], key)
+    return st.median(r[key] for r in v) if v else float("nan")
+
+
+def boots_of(cells, seed=7, key="gp", f="gp", own=True):
+    """Joint bootstrap: per resample, the controls (each arm's own W 2048 rows, or M's) and every arm's static cells."""
+    cr = {a: rows_with(cells[(a if own else "M", CTL)][f], key) for a in ARMS}
+    gpc = {a: {w: rows_with(cells[(a, w)][f], key) for w in WS} for a in ARMS}
     rnd = random.Random(seed)
     out = []
     for _ in range(NB):
-        c = st.median(r[key] for r in [rnd.choice(ctlrows) for _ in ctlrows])
-        out.append({a: w95({w: [rnd.choice(v) for _ in v] if v else [] for w, v in gpc[a].items()}, c, key)[0] for a in ARMS})
+        cm = {}
+        for a in ARMS:
+            k = a if own else "M"
+            if k not in cm:
+                v = cr[a]
+                cm[k] = st.median(r[key] for r in [rnd.choice(v) for _ in v]) if v else float("nan")
+        out.append({a: w95({w: [rnd.choice(v) for _ in v] if v else [] for w, v in gpc[a].items()}, cm[a if own else "M"], key)[0] for a in ARMS})
     return out
 
 
 def decide(cells, wit, glob_fail, boots=None):
     """Returns (W95 by arm, verdict notes, decision lines). wit: {arm: (ok, text)}; glob_fail: list of reasons."""
     lines = []
-    ctlrows = cells[("M", CTL)]["gp"]
-    ctl = st.median(r["gp"] for r in ctlrows) if ctlrows else float("nan")
     gpc = {a: {w: cells[(a, w)]["gp"] for w in WS} for a in ARMS}
-    W = {a: w95(gpc[a], ctl) for a in ARMS}
+    W = {a: w95(gpc[a], ctl_of(cells, a, "gp", "gp", True)) for a in ARMS}
     boots = boots if boots is not None else boots_of(cells)
-    # The LATE-rate reading (§6.1): the same statistic on the LATE source rate (share-valid rows), against M's W 2048
-    # LATE rate. Printed beside D1-D3; it never changes their statement, only flags a disagreement.
-    rrows = cells[("M", CTL)]["sh"]
-    rctl = st.median(r["rate"] for r in rrows) if rrows else float("nan")
-    rc = {a: {w: cells[(a, w)]["sh"] for w in WS} for a in ARMS}
-    WR = {a: (w95(rc[a], rctl, "rate")[0] if rrows else float("nan")) for a in ARMS}
-    rboots = boots_of(cells, seed=9, key="rate", f="sh") if rrows else [{a: float("nan") for a in ARMS}]
+    # Readings printed beside D1-D3 (§6.1); they never change a statement, only flag a disagreement:
+    # main's control (goodput), the LATE source rate and the post-exit source rate (each against the arm's own control).
+    alt = {}
+    for nm, key, f, own, sd in (("main's-control", "gp", "gp", False, 8), ("LATE-rate", "rate", "sh", True, 9), ("post-exit-rate", "post", "sh", True, 10)):
+        WA = {a: w95({w: cells[(a, w)][f] for w in WS}, ctl_of(cells, a, key, f, own), key)[0] for a in ARMS}
+        alt[nm] = (WA, boots_of(cells, seed=sd, key=key, f=f, own=own))
     status = {}
     for a in ARMS:
         last = W[a][0]
         drop = sum(1 for b in boots if not (abs(b[a]) < float("inf"))) / len(boots)
         if glob_fail:
             status[a] = "UNSCOREABLE (global: " + "; ".join(glob_fail) + ")"
+        elif n(cells, a, CTL, "gp") < CTL_MIN:
+            status[a] = f"UNSCOREABLE (own control n {n(cells, a, CTL, 'gp')} < {CTL_MIN})"
         elif not wit[a][0]:
             status[a] = "UNSCOREABLE (arm witness)"
         elif last != last:
@@ -272,7 +319,8 @@ def decide(cells, wit, glob_fail, boots=None):
         elif drop > DROP_MAX:
             status[a] = f"NEEDS-MORE-grid ({drop:.0%} of resamples off the grid)"
         else:
-            br = [w for (w0, g0), (w1, g1) in zip(gp_curve(gpc[a], ctl), gp_curve(gpc[a], ctl)[1:]) if g0 < 0.95 <= g1 for w in (w0, w1) if w != CTL]
+            cv = gp_curve(gpc[a], ctl_of(cells, a, "gp", "gp", True))
+            br = [w for (w0, g0), (w1, g1) in zip(cv, cv[1:]) if g0 < 0.95 <= g1 for w in (w0, w1) if w != CTL]
             low = [w for w in br if n(cells, a, w, "gp") < NMIN]
             status[a] = f"UNSCOREABLE (deciding cells {low} have n < {NMIN})" if low else "OK"
     ok = {a: status[a] == "OK" for a in ARMS}
@@ -283,26 +331,29 @@ def decide(cells, wit, glob_fail, boots=None):
         lo, hi_ = ci([b[x] - b[y] for b in boots])
         d = W[x][0] - W[y][0]
         txt = f"W95({x}) - W95({y}) = {d:.1f} [{lo:.1f}, {hi_:.1f}]"
-        rlo, rhi = ci([b[x] - b[y] for b in rboots])
         side = (-1 if hi_ < 0 else 1 if lo > 0 else 0)
-        rside = (-1 if rhi < 0 else 1 if rlo > 0 else 0) if rlo == rlo else None
-        rtxt = f"; LATE-rate reading {WR[x] - WR[y]:.1f} [{rlo:.1f}, {rhi:.1f}]"
-        if rside is None:
-            rtxt += " (not computable)"
-        elif rside != side:
-            rtxt += " -- LATE-RATE DISAGREES: the statement is start-up-sensitive"
+        rtxt = ""
+        for nm, (WA, bb) in alt.items():
+            rlo, rhi = ci([b[x] - b[y] for b in bb])
+            rside = (-1 if rhi < 0 else 1 if rlo > 0 else 0) if rlo == rlo else None
+            rtxt += f"; {nm} reading {WA[x] - WA[y]:.1f} [{rlo:.1f}, {rhi:.1f}]"
+            if rside is None:
+                rtxt += " (not computable)"
+            elif rside != side:
+                rtxt += f" -- {nm.upper()} DISAGREES"
         out = f"{less} ({txt}{rtxt})" if side < 0 else f"{more} ({txt}{rtxt})" if side > 0 else f"NOT SEPARATED ({txt}{rtxt})"
         return f"{tag}: " + out
 
-    lines.append(wline("G", "M", "D1 gate machine against main (store at main's rate)",
-                       "THE GATE MACHINE NEEDS LESS STORE THAN MAIN", "THE GATE MACHINE NEEDS MORE STORE THAN MAIN"))
-    lines.append(wline("G", "R", "D2 the gate against bbr_rs alone (attribution)",
-                       "THE GATE, NOT bbr_rs ALONE, CUTS THE STORE", "THE GATE ADDS STORE OVER bbr_rs ALONE"))
-    lines.append(wline("R", "M", "D3 bbr_rs alone against main",
-                       "bbr_rs ALONE NEEDS LESS STORE THAN MAIN", "bbr_rs ALONE NEEDS MORE STORE THAN MAIN"))
+    for g, tag in ((DEC, ""), (OTHER(), " [reported]")):
+        lines.append(wline(g, "M", f"D1{tag} {g} against the simulator's main (store at each machine's own plateau)",
+                           f"THE GATE MACHINE ({g}) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN", f"THE GATE MACHINE ({g}) NEEDS MORE STORE THAN THE SIMULATOR'S MAIN"))
+        lines.append(wline(g, "R", f"D2{tag} {g} against bbr_rs alone (attribution)",
+                           f"THE GATE ({g}), NOT bbr_rs ALONE, CUTS THE STORE", f"THE GATE ({g}) ADDS STORE OVER bbr_rs ALONE"))
+    lines.append(wline("R", "M", "D3 bbr_rs alone against the simulator's main",
+                       "bbr_rs ALONE NEEDS LESS STORE THAN THE SIMULATOR'S MAIN", "bbr_rs ALONE NEEDS MORE STORE THAN THE SIMULATOR'S MAIN"))
 
     # D4: does the gate machine keep a spill (the slow leg under-fed) at small static stores?
-    def spill_line(a):
+    def spill_line(a, line=S_SPILL):
         if glob_fail or not wit[a][0]:
             return f"NOT DECIDED ({a} {status[a] if not ok[a] else 'arm witness'})"
         if any(n(cells, a, w, "sh") < NMIN or n(cells, "M", w, "sh") < NMIN for w in SPILL_WS):
@@ -310,28 +361,36 @@ def decide(cells, wit, glob_fail, boots=None):
         kept, gone, above = [], [], []
         for w in SPILL_WS:
             lo, hi_ = med_ci(cells[(a, w)]["sh"], share, seed=w)
-            if hi_ < S_SPILL:
+            if hi_ < line:
                 kept.append(w)
-            elif lo >= S_SPILL:
+            elif lo >= line:
                 gone.append(w)
             if a != "M" and diff_ci(cells[(a, w)]["sh"], cells[("M", w)]["sh"], share, seed=w)[0] > 0:
                 above.append(w)
         if len(gone) == len(SPILL_WS):
-            return f"{a} REMOVES THE SPILL: S >= {S_SPILL:.3f} shown at every W in {SPILL_WS}"
+            return f"{a} REMOVES THE SPILL: S >= {line:.3f} shown at every W in {SPILL_WS}"
         if kept:
             if a == "M":
-                return f"M KEEPS ITS SPILL (S < {S_SPILL:.3f} shown at {kept})"
+                return f"M KEEPS ITS SPILL (S < {line:.3f} shown at {kept})"
             if len(above) == len(SPILL_WS):
-                return f"{a} KEEPS A SPILL, REDUCED: S < {S_SPILL:.3f} shown at {kept}; S_{a} > S_M shown at every W in {SPILL_WS}"
+                return f"{a} KEEPS A SPILL, REDUCED: S < {line:.3f} shown at {kept}; S_{a} > S_M shown at every W in {SPILL_WS}"
             if not above:
-                return f"{a} KEEPS MAIN'S SPILL: S < {S_SPILL:.3f} shown at {kept}; S_{a} > S_M shown at none of {SPILL_WS}"
-            return f"{a} KEEPS A SPILL, PARTLY REDUCED: S < {S_SPILL:.3f} shown at {kept}; S_{a} > S_M shown at {above} only"
-        return f"{a}: SPILL NOT RESOLVED at {SPILL_WS} (no cell's interval wholly on either side of {S_SPILL:.3f})"
+                return f"{a} KEEPS MAIN'S SPILL: S < {line:.3f} shown at {kept}; S_{a} > S_M shown at none of {SPILL_WS}"
+            return f"{a} KEEPS A SPILL, PARTLY REDUCED: S < {line:.3f} shown at {kept}; S_{a} > S_M shown at {above} only"
+        return f"{a}: SPILL NOT RESOLVED at {SPILL_WS} (no cell's interval wholly on either side of {line:.3f})"
 
-    lines.append("D4 the spill on the gate machine (share deficit at W 256-320): " + spill_line("G"))
-    lines.append("D4' the same reading on bbr_rs alone: " + spill_line("R"))
-    lines.append("D4'' the same reading on main (premise check): " + spill_line("M"))
-    return W, status, lines, boots, ctl, WR
+    def spill_full(a):
+        main = spill_line(a)
+        stem = lambda t: t.split(":")[0].split(" (")[0]
+        alts = [(x, spill_line(a, x)) for x in S_SENS]
+        flag = [f"{x:.3f}: {stem(t)}" for x, t in alts if stem(t) != stem(main)]
+        return main + (f" -- SENSITIVE TO THE LINE ({'; '.join(flag)})" if flag else f" (same statement at {S_SENS[0]:.3f} and {S_SENS[1]:.3f})")
+
+    lines.append(f"D4 the spill on the gate machine {DEC} (share deficit at W 256-320): " + spill_full(DEC))
+    lines.append(f"D4 [reported] the same on {OTHER()}: " + spill_full(OTHER()))
+    lines.append("D4' the same reading on bbr_rs alone: " + spill_full("R"))
+    lines.append("D4'' the same reading on main (premise check): " + spill_full("M"))
+    return W, status, lines, boots, alt
 
 
 # ---------------------------------------------------------------- witnesses
@@ -348,11 +407,15 @@ def arm_witness(cells, a):
               and x["pool_echo"] == str(r["W"] // 2) and x["store_echo"] == "unset")
         if on:
             ok = ok and x["gate_off_lines"] == 0
+            L = x.get("h_L0")
+            # the reserve executes as labelled: G7 pinned at 7.2 ms, G at the sim's measured value (seam off)
+            ok = ok and L is not None and (abs(L - L_G7) <= 0.05 if a == "G7" else L < 3.0)
         if not ok:
             bad.append(f"W{r['W']}s{r['seed']}")
-    txt = f"{len(rows) - len(bad)}/{len(rows)} rows pass (gate={g}, quic_cc={cc}, [QCC] {'>0' if qcc else '=0'}, gate=on {'>0' if on else '=0'}, pool = W/2, RWM_STORE unset)"
-    if a == "G":
-        hb = [r["x"].get("h_hb0") for r in cells[("G", CTL)]["sh"] if r["x"].get("h_hb0") is not None]
+    txt = f"{len(rows) - len(bad)}/{len(rows)} rows pass (gate={g}, quic_cc={cc}, [QCC] {'>0' if qcc else '=0'}, gate=on {'>0' if on else '=0'}, pool = W/2, RWM_STORE unset"
+    txt += (", L = 7.20 ms)" if a == "G7" else ", L < 3 ms)" if on else ")")
+    if on:
+        hb = [r["x"].get("h_hb0") for r in cells[(a, CTL)]["sh"] if r["x"].get("h_hb0") is not None]
         acts = bool(hb) and st.median(hb) >= 0.3
         txt += f"; the gate acts: hand_bind leg 0 at W {CTL} median {st.median(hb) if hb else float('nan'):.2f} (needs >= 0.3)"
         return not bad and acts, txt + (f"; failing: {bad[:8]}" if bad else "")
@@ -383,11 +446,13 @@ def fm(v, d=3):
 
 
 def score(args):
+    assert DEC in ("G", "G7"), "DEC must be fixed (§2.5) before scoring"
     dirs = [d for d in args if not d.startswith("--")]
     if "--idm" in args:
         i = args.index("--idm")
         dirs = [d for d in dirs if d not in args[i + 1:i + 3]]
     cells, cell_void, ledger = load(dirs)
+    print(f"== deciding gate arm (§2.5): {DEC}; reported: {OTHER()}")
     print("== voids (§5, in order)")
     for cls in ("NO_DATA", "LOST-PATH", "SOURCE-COLLAPSE", "STALL-late", "STALL-pre", "STATIC-WITNESS"):
         hits = [x for x in ledger if x[3] == cls]
@@ -415,54 +480,73 @@ def score(args):
         glob_fail.append("witness I")
     if not wit["M"][0]:
         glob_fail.append("M's arm witness")
-    if n(cells, "M", CTL, "gp") < CTL_MIN:
-        glob_fail.append(f"control n {n(cells, 'M', CTL, 'gp')} < {CTL_MIN}")
 
-    W, status, lines, boots, ctl, WR = decide(cells, wit, glob_fail)
-    print(f"== control: M's W {CTL} goodput, median {ctl:.2f} Mbit/s, n = {n(cells, 'M', CTL, 'gp')} (needs >= {CTL_MIN})")
+    W, status, lines, boots, alt = decide(cells, wit, glob_fail)
+    print(f"== controls: each arm's W {CTL} goodput (scored: own control; needs n >= {CTL_MIN})")
     own = {}
     for a in ARMS:
         v = [r["gp"] for r in cells[(a, CTL)]["gp"]]
         own[a] = st.median(v) if v else float("nan")
         lo, hi_ = med_ci(cells[(a, CTL)]["gp"], lambda r: r["gp"], seed=3) if v else (float("nan"),) * 2
         print(f"   {a} W {CTL}: median {own[a]:.2f} [{lo:.2f}, {hi_:.2f}] n = {len(v)}")
-    print("== W95 at M's control (scored: the last upward crossing) and at the arm's own control (reported)")
+    print("== W95 at the arm's own control (scored: the last upward crossing); main's-control, LATE-rate and post-exit readings reported")
     gpc = {a: {w: cells[(a, w)]["gp"] for w in WS} for a in ARMS}
     for a in ARMS:
         lo, hi_ = ci([b[a] for b in boots])
         drop = sum(1 for b in boots if not (abs(b[a]) < float("inf"))) / len(boots)
-        pts = " ".join(f"{w}:{st.median(r['gp'] for r in gpc[a][w]) / ctl:.3f}" if gpc[a][w] else f"{w}:-" for w in WS)
-        rd = redips(gpc[a], ctl) if all(gpc[a][w] for w in WS) else []
-        ow = w95(gpc[a], own[a]) if own[a] == own[a] else (float("nan"),) * 2
-        print(f"  {a}: gp/ctl {pts}")
+        ctl = own[a]
+        pts = " ".join(f"{w}:{st.median(r['gp'] for r in gpc[a][w]) / ctl:.3f}" if gpc[a][w] and ctl == ctl else f"{w}:-" for w in WS)
+        rd = redips(gpc[a], ctl) if all(gpc[a][w] for w in WS) and ctl == ctl else []
+        print(f"  {a}: gp/own ctl {pts}")
         print(f"     W95 {W[a][0]:.1f} [{lo:.1f}, {hi_:.1f}] (off-grid resamples {drop:.1%}); first crossing {W[a][1]:.1f}"
-              f"{'; RE-DIPS below 0.95 at ' + str(rd) if rd else ''}; own-control W95 {ow[0]:.1f} -> {status[a]}")
-        if a != "M" and abs(W["M"][0]) < float("inf") and abs(W[a][0]) < float("inf"):
-            print(f"     share of main's excess over the base law removed (printed, not a verdict): {(W['M'][0] - W[a][0]) / (W['M'][0] - BASE):.2f}")
+              f"{'; RE-DIPS below 0.95 at ' + str(rd) if rd else ''} -> {status[a]}")
+        print("     reported: " + "; ".join(f"{nm} W95 {WA[a]:.1f}" for nm, (WA, _) in alt.items()))
 
     print("== decision lines (§6); each reads only the arms it names")
     for l in lines:
         print("  " + l)
-    print("  LATE-rate W95 (reported): " + " ".join(f"{a}:{WR[a]:.1f}" for a in ARMS))
+
+    print("== absolute readings (reported): per-cell goodput difference of medians, Mbit/s, with its 90 % interval")
+    for x, y in ((DEC, "R"), (DEC, "M"), ("G7", "G"), ("R", "M")):
+        out = []
+        for w in WS + (CTL,):
+            if n(cells, x, w, "gp") >= NMIN and n(cells, y, w, "gp") >= NMIN:
+                d = st.median(r["gp"] for r in cells[(x, w)]["gp"]) - st.median(r["gp"] for r in cells[(y, w)]["gp"])
+                lo, hi_ = diff_ci(cells[(x, w)]["gp"], cells[(y, w)]["gp"], lambda r: r["gp"], seed=w)
+                out.append(f"{w}:{d:+.2f}[{lo:+.2f},{hi_:+.2f}]")
+        print(f"  {x} - {y}: " + " ".join(out))
+    print(f"== the spill deficit c - S (c = {CAP_SHARE:.4f}; the main number of D4), median [90 % interval]")
+    for a in ARMS:
+        out = []
+        for w in SPILL_WS + (384, 448):
+            if n(cells, a, w, "sh") >= NMIN:
+                v = cells[(a, w)]["sh"]
+                lo, hi_ = med_ci(v, share, seed=w)
+                out.append(f"{w}:{CAP_SHARE - st.median(r['share'] for r in v):.4f}[{CAP_SHARE - hi_:.4f},{CAP_SHARE - lo:.4f}]")
+        print(f"  {a}: " + " ".join(out))
 
     print("== per-cell readout (medians over valid rows; share cells n >= 8 only)")
     flds = [("share", lambda r: r["share"], 4), ("hand-off share", lambda r: r["x"].get("s_hand"), 3),
             ("q0 = w0 - 16 ms", lambda r: r["w"][0] - FLOOR0, 1), ("q1 = w1 - 50 ms", lambda r: r["w"][1] - FLOOR1, 1),
             ("echo s0 ms", lambda r: r["s"][0], 1), ("hand_bind 0", lambda r: r["x"].get("h_hb0"), 2), ("hand_bind 1", lambda r: r["x"].get("h_hb1"), 2),
             ("starve 0", lambda r: r["x"].get("h_starve0"), 3), ("starve 1", lambda r: r["x"].get("h_starve1"), 3),
-            ("beta 0", lambda r: r["x"].get("h_beta0"), 1), ("beta 1", lambda r: r["x"].get("h_beta1"), 1),
+            ("L 0 ms", lambda r: r["x"].get("h_L0"), 2), ("beta 0", lambda r: r["x"].get("h_beta0"), 1), ("beta 1", lambda r: r["x"].get("h_beta1"), 1),
             ("B 0", lambda r: r["x"].get("B0"), 0), ("B 1", lambda r: r["x"].get("B1"), 0),
             ("B/x 0 ms", lambda r: r["x"].get("Bx0"), 2), ("B/x 1 ms", lambda r: r["x"].get("Bx1"), 2),
             ("x=0 & B>0 ticks 0", lambda r: r["x"].get("pole0"), 0), ("x=0 & B>0 ticks 1", lambda r: r["x"].get("pole1"), 0),
             ("store at cap (O = C)", lambda r: r["x"].get("at_cap"), 2), ("tau_floor_bind", lambda r: r["x"].get("tfb"), 2),
-            ("qcwnd 1 dgr", lambda r: r["x"].get("qcwnd1"), 0)]
+            ("qcwnd 1 dgr", lambda r: r["x"].get("qcwnd1"), 0), ("leg-1 start-up exit s", lambda r: r["exit"], 1), ("leg-1 qm=S share (LATE)", lambda r: r["qS"], 2),
+            ("rows still in start-up after 15 s", lambda r: float(r["exit"] >= 15.0), 2), ("post-exit src/s", lambda r: r["post"], 0)]
     for a in ARMS:
         print(f"-- {a}  (W: " + " ".join(str(w) for w in WS + (CTL,)) + ")")
         for name, get, d in flds:
             vals = []
             for w in WS + (CTL,):
                 v = [get(r) for r in cells[(a, w)]["sh"] if get(r) is not None]
-                vals.append(fm(st.median(v), d) if len(v) >= NMIN else "-")
+                if name.startswith("rows still"):
+                    vals.append(fm(sum(v) / len(v), d) if v else "-")
+                else:
+                    vals.append(fm(st.median(v), d) if len(v) >= NMIN else "-")
             print(f"   {name}: " + " ".join(vals))
         sp = []
         for w in WS:
@@ -479,19 +563,20 @@ def score(args):
 
 
 def predictions(cells, W, boots, status, lines):
+    """Registered in reg-gate-static-screen.md §7 (re-registered for own controls before the grid)."""
     print("== predictions (§7), three-way")
     ok = lambda a, w: n(cells, a, w, "sh") >= NMIN
     tol = lambda p: max(0.008, 0.15 * p)
-    # P1 replication of main
-    lo, hi_ = ci([b["M"] for b in boots])
+    rng = lambda a: ci([b[a] for b in boots])
+    # P1a: main's W95 at its own control replicates round 2 (power0: 320.6, band 312.8-331.7)
+    lo, hi_ = rng("M")
     res = ("UNSCORED" if status["M"] != "OK" else "HOLDS" if REP_BAND[0] <= W["M"][0] <= REP_BAND[1]
            else "REFUTED" if (hi_ < REP_BAND[0] or lo > REP_BAND[1]) else "NOT SHOWN")
-    print(f"  P1a W95(M) in {REP_BAND} (round 2's M rows at M's own control, 320.6; pooled 324.8): {W['M'][0]:.1f} [{lo:.1f}, {hi_:.1f}] -> {res}")
+    print(f"  P1a W95(M) in {REP_BAND}: {W['M'][0]:.1f} [{lo:.1f}, {hi_:.1f}] -> {res}")
     sc = [w for w in R2_SHARE_M if ok("M", w)]
     out = [w for w in sc if abs(st.median(r["share"] for r in cells[("M", w)]["sh"]) - R2_SHARE_M[w]) > tol(R2_SHARE_M[w])]
     print(f"  P1b S_M within max(0.008, 15 %) of round 2 at {len(sc)} cells: outside at {out} -> "
           f"{'REFUTED' if len(out) >= 3 else 'HOLDS' if sc and len(sc) - len(out) >= 7 else 'NOT SHOWN'}")
-    # P2 bbr_rs alone splits like main at small stores
     ws = (256, 288, 320)
     if all(ok("R", w) and ok("M", w) for w in ws):
         dif = {w: diff_ci(cells[("R", w)]["sh"], cells[("M", w)]["sh"], share, seed=w) for w in ws}
@@ -501,57 +586,85 @@ def predictions(cells, W, boots, status, lines):
               f"{'REFUTED' if far else 'HOLDS' if len(near) == len(ws) else 'NOT SHOWN'}")
     else:
         print("  P2: UNSCORED")
-    # P3 the gate feeds the slow leg more than main at 288 and 320, and S_G(320) in band
     if all(ok("G", w) and ok("M", w) for w in (288, 320)):
         gt = [w for w in (288, 320) if diff_ci(cells[("G", w)]["sh"], cells[("M", w)]["sh"], share, seed=w)[0] > 0]
         le = [w for w in (288, 320) if diff_ci(cells[("G", w)]["sh"], cells[("M", w)]["sh"], share, seed=w)[1] <= 0]
         print(f"  P3a S_G > S_M at 288 and 320: shown at {gt} -> {'REFUTED' if le else 'HOLDS' if len(gt) == 2 else 'NOT SHOWN'}")
+    else:
+        print("  P3a: UNSCORED")
+    # P3c: at the VM's reserve the gate does not bind at small stores and splits like main (stage 0b: S_G7(320) 0.0845)
+    if all(ok("G7", w) and ok("M", w) for w in ws):
+        dif = {w: diff_ci(cells[("G7", w)]["sh"], cells[("M", w)]["sh"], share, seed=w) for w in ws}
+        far = [w for w in ws if dif[w][0] > 0.02 or dif[w][1] < -0.02]
+        near = [w for w in ws if -0.02 <= dif[w][0] and dif[w][1] <= 0.02]
+        print(f"  P3c |S_G7 - S_M| <= 0.02 at 256-320: intervals {dict((w, tuple(round(x, 4) for x in dif[w])) for w in ws)} -> "
+              f"{'REFUTED' if far else 'HOLDS' if len(near) == len(ws) else 'NOT SHOWN'}")
+    else:
+        print("  P3c: UNSCORED")
+    if ok("G", 320):
         s = st.median(r["share"] for r in cells[("G", 320)]["sh"])
         lo, hi_ = med_ci(cells[("G", 320)]["sh"], share, seed=320)
         print(f"  P3b S_G(320) in 0.105-0.143: {s:.4f} [{lo:.4f}, {hi_:.4f}] -> "
               f"{'HOLDS' if 0.105 <= s <= 0.143 else 'REFUTED' if (hi_ < 0.105 or lo > 0.143) else 'NOT SHOWN'}")
     else:
-        print("  P3: UNSCORED")
-    # P4 G's W95 below 320; P5 below R's
+        print("  P3b: UNSCORED")
+    # P4: W95(G) at its own control in 290-350 (n = 1: the crossing at ~320 of G's own plateau)
     if status["G"] == "OK":
-        lo, hi_ = ci([b["G"] for b in boots])
-        print(f"  P4 W95(G) < 320: {W['G'][0]:.1f} [{lo:.1f}, {hi_:.1f}] -> {'HOLDS' if hi_ < 320 else 'REFUTED' if lo >= 320 else 'NOT SHOWN'}")
+        lo, hi_ = rng("G")
+        res = "HOLDS" if 290 <= W["G"][0] <= 350 else "REFUTED" if (hi_ < 290 or lo > 350) else "NOT SHOWN"
+        print(f"  P4 W95(G) in 290-350: {W['G'][0]:.1f} [{lo:.1f}, {hi_:.1f}] -> {res}")
     else:
         print(f"  P4: UNSCORED ({status['G']})")
-    if status["G"] == "OK" and status["R"] == "OK":
-        lo, hi_ = ci([b["G"] - b["R"] for b in boots])
-        print(f"  P5 W95(G) < W95(R): [{lo:.1f}, {hi_:.1f}] -> {'HOLDS' if hi_ < 0 else 'REFUTED' if lo >= 0 else 'NOT SHOWN'}")
+    # P5: G7 needs no less store than bbr_rs alone at their own plateaus (stage 0b: equal goodput at W 320, G7's plateau higher)
+    if status["G7"] == "OK" and status["R"] == "OK":
+        lo, hi_ = ci([b["G7"] - b["R"] for b in boots])
+        d = W["G7"][0] - W["R"][0]
+        print(f"  P5 W95(G7) - W95(R) >= 0: {d:.1f} [{lo:.1f}, {hi_:.1f}] -> {'REFUTED' if hi_ < 0 else 'HOLDS' if d >= 0 else 'NOT SHOWN'}")
     else:
         print("  P5: UNSCORED")
-    # P6 the gate's transition: hand_bind on leg 0 rises with W, from <= 0.25 at 320 to >= 0.5 at 768
+    # P6: the gate opens as the store shrinks
     if ok("G", 320) and ok("G", 768):
         h320 = st.median(r["x"]["h_hb0"] for r in cells[("G", 320)]["sh"] if r["x"].get("h_hb0") is not None)
         h768 = st.median(r["x"]["h_hb0"] for r in cells[("G", 768)]["sh"] if r["x"].get("h_hb0") is not None)
         res = "HOLDS" if (h320 <= 0.25 and h768 >= 0.5) else "REFUTED" if (h320 > 0.4 or h768 < 0.3) else "NOT SHOWN"
-        print(f"  P6 hand_bind leg 0: W 320 {h320:.2f} (<= 0.25), W 768 {h768:.2f} (>= 0.5) -> {res}")
+        print(f"  P6 hand_bind leg 0 on G: W 320 {h320:.2f} (<= 0.25), W 768 {h768:.2f} (>= 0.5) -> {res}")
     else:
         print("  P6: UNSCORED")
-    # P7 the spill line
+    if ok("G7", 320):
+        h = st.median(r["x"]["h_hb0"] for r in cells[("G7", 320)]["sh"] if r["x"].get("h_hb0") is not None)
+        print(f"  P6' hand_bind leg 0 on G7 at W 320 <= 0.05 (stage 0b 0.00): {h:.2f} -> {'HOLDS' if h <= 0.05 else 'REFUTED' if h > 0.15 else 'NOT SHOWN'}")
+    else:
+        print("  P6': UNSCORED")
     # P7: the predicted statements, read off the decision lines
-    want = {"D1": "THE GATE MACHINE NEEDS LESS STORE THAN MAIN", "D3": "D3 bbr_rs alone against main: NOT SEPARATED",
-            "D4": "G KEEPS A SPILL, REDUCED"}
+    l1 = next(x for x in lines if x.startswith("D1 "))
+    print(f"  P7 D1 ({DEC} against M) does not read LESS STORE: " + ("UNSCORED" if "NOT DECIDED" in l1 else "REFUTED" if "NEEDS LESS STORE" in l1 else "HOLDS"))
+    want = {"D3 ": "NOT SEPARATED", "D4 the spill": f"{DEC} KEEPS MAIN'S SPILL"}
     for k, txt in want.items():
-        l = next(x for x in lines if x.startswith(k + " "))
-        res = "UNSCORED" if "NOT DECIDED" in l else "HOLDS" if txt in l else "REFUTED"
-        print(f"  P7 {k} reads '{txt}': {res}")
+        l = next(x for x in lines if x.startswith(k))
+        res = "UNSCORED" if "NOT DECIDED" in l else "HOLDS" if (": " + txt) in l else "REFUTED"
+        print(f"  P7 {k.strip()} reads '{txt}': {res}")
+    # P8: W95(G7) - W95(G) in 0-55 (the reserve shifts the closing threshold by ~25-55 symbols, §2.3)
+    if status["G"] == "OK" and status["G7"] == "OK":
+        lo, hi_ = ci([b["G7"] - b["G"] for b in boots])
+        d = W["G7"][0] - W["G"][0]
+        print(f"  P8 W95(G7) - W95(G) in 0-55: {d:.1f} [{lo:.1f}, {hi_:.1f}] -> "
+              f"{'HOLDS' if 0 <= d <= 55 else 'REFUTED' if (hi_ < 0 or lo > 55) else 'NOT SHOWN'}")
+    else:
+        print("  P8: UNSCORED")
 
 
 def rows_table(dirs):
     cells, cell_void, ledger = load(dirs)
-    print("arm W seed | gp | share | hand-off share | w0 w1 ms | s0 s1 ms | hand_bind 0 1 | starve 0 1 | beta 0 1 | B 0 1 | B/x 0 1 ms | poles 0 1 | at_cap | capw | stall")
+    print("arm W seed | gp | share | hand-off share | w0 w1 ms | s0 s1 ms | hand_bind 0 1 | starve 0 1 | L0 | beta 0 1 | B 0 1 | B/x 0 1 ms | poles 0 1 | at_cap | capw | stall | exit s | leg-1 qm=S share | post-exit src/s")
     for a in ARMS:
         for w in WS + (CTL,):
             for r in sorted(cells[(a, w)]["sh"], key=lambda r: r["seed"]):
                 x = r["x"]
                 print(f"{a} {w} {r['seed']} | {r['gp']:.1f} | {r['share']:.4f} | {fm(x.get('s_hand'))} | {r['w'][0]:.1f} {r['w'][1]:.1f} | "
                       f"{r['s'][0]:.0f} {r['s'][1]:.0f} | {fm(x.get('h_hb0'), 2)} {fm(x.get('h_hb1'), 2)} | {fm(x.get('h_starve0'))} {fm(x.get('h_starve1'))} | "
-                      f"{fm(x.get('h_beta0'), 1)} {fm(x.get('h_beta1'), 1)} | {fm(x.get('B0'), 0)} {fm(x.get('B1'), 0)} | {fm(x.get('Bx0'), 2)} {fm(x.get('Bx1'), 2)} | "
-                      f"{fm(x.get('pole0'), 0)} {fm(x.get('pole1'), 0)} | {fm(x.get('at_cap'), 2)} | {r['capw']:.2f} | {r['stall'] or '-'}")
+                      f"{fm(x.get('h_L0'), 2)} | {fm(x.get('h_beta0'), 1)} {fm(x.get('h_beta1'), 1)} | {fm(x.get('B0'), 0)} {fm(x.get('B1'), 0)} | {fm(x.get('Bx0'), 2)} {fm(x.get('Bx1'), 2)} | "
+                      f"{fm(x.get('pole0'), 0)} {fm(x.get('pole1'), 0)} | {fm(x.get('at_cap'), 2)} | {r['capw']:.2f} | {r['stall'] or '-'} | "
+                      f"{r['exit']:.1f} | {fm(r['qS'], 2)} | {fm(r['post'], 0)}")
     for x in ledger:
         print("VOID " + " ".join(str(y) for y in x))
 

@@ -1,3 +1,4 @@
+== deciding gate arm (§2.5): G7; reported: G
 == voids (§5, in order)
   NO_DATA: 11  GW288s207 GW448s204 GW512s204 GW640s204 MW2048s223 MW224s202 MW256s202 MW768s223 RW2048s223 RW224s210 RW768s223
     M: 4
@@ -23,30 +24,51 @@
   M: n goodput/share 192:9/10 224:7/8 256:11/12 288:12/13 304:14/14 320:12/12 336:14/14 352:0/0 384:7/7 448:10/10 512:0/0 640:0/0 768:0/0 2048:12/13
   R: n goodput/share 192:10/10 224:9/9 256:14/14 288:10/10 304:9/9 320:9/9 336:9/9 352:0/0 384:10/10 448:9/9 512:0/0 640:0/0 768:0/0 2048:12/12
   G: n goodput/share 192:10/10 224:8/8 256:14/14 288:8/8 304:9/9 320:9/9 336:10/10 352:0/0 384:8/8 448:8/8 512:0/0 640:0/0 768:0/0 2048:14/14
+  G7: n goodput/share 192:0/0 224:0/0 256:0/0 288:0/0 304:0/0 320:0/0 336:0/0 352:0/0 384:0/0 448:0/0 512:0/0 640:0/0 768:0/0 2048:0/0
 == witness R (release identity): PASS (RESULT PASS: only raptorpath/tests/ and docs/ differ from 67a5ba59)
 == witness I (identity row): PASS (M W320 s42 -c.log byte-equal to round 1's fidelity row: True)
   arm witness M: FAIL (0/113 rows pass (gate=0, quic_cc=-, [QCC] =0, gate=on =0, pool = W/2, RWM_STORE unset); failing: ['W192s201', 'W192s202', 'W192s203', 'W192s204', 'W192s205', 'W192s206', 'W192s207', 'W192s208'])
   arm witness R: FAIL (0/101 rows pass (gate=0, quic_cc=bbr_rs, [QCC] >0, gate=on =0, pool = W/2, RWM_STORE unset); failing: ['W192s201', 'W192s202', 'W192s203', 'W192s204', 'W192s205', 'W192s206', 'W192s207', 'W192s208'])
-  arm witness G: FAIL (0/98 rows pass (gate=1, quic_cc=bbr_rs, [QCC] >0, gate=on >0, pool = W/2, RWM_STORE unset); the gate acts: hand_bind leg 0 at W 2048 median nan (needs >= 0.3); failing: ['W192s201', 'W192s202', 'W192s203', 'W192s204', 'W192s205', 'W192s206', 'W192s207', 'W192s208'])
-== control: M's W 2048 goodput, median 105.74 Mbit/s, n = 12 (needs >= 16)
+  arm witness G: FAIL (0/98 rows pass (gate=1, quic_cc=bbr_rs, [QCC] >0, gate=on >0, pool = W/2, RWM_STORE unset, L < 3 ms); the gate acts: hand_bind leg 0 at W 2048 median nan (needs >= 0.3); failing: ['W192s201', 'W192s202', 'W192s203', 'W192s204', 'W192s205', 'W192s206', 'W192s207', 'W192s208'])
+  arm witness G7: FAIL (no rows)
+== controls: each arm's W 2048 goodput (scored: own control; needs n >= 16)
    M W 2048: median 105.74 [105.07, 106.18] n = 12
    R W 2048: median 106.38 [103.23, 106.97] n = 12
    G W 2048: median 107.09 [106.02, 107.48] n = 14
-== W95 at M's control (scored: the last upward crossing) and at the arm's own control (reported)
-  M: gp/ctl 192:0.809 224:0.853 256:0.892 288:0.926 304:0.937 320:0.949 336:0.962 352:- 384:0.993 448:1.004 512:- 640:- 768:-
-     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan; own-control W95 nan -> UNSCOREABLE (global: M's arm witness; control n 12 < 16)
-  R: gp/ctl 192:0.787 224:0.834 256:0.891 288:0.940 304:0.960 320:0.976 336:0.990 352:- 384:1.018 448:1.028 512:- 640:- 768:-
-     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan; own-control W95 nan -> UNSCOREABLE (global: M's arm witness; control n 12 < 16)
-  G: gp/ctl 192:0.813 224:0.857 256:0.900 288:0.938 304:0.960 320:0.975 336:0.993 352:- 384:1.018 448:1.028 512:- 640:- 768:-
-     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan; own-control W95 nan -> UNSCOREABLE (global: M's arm witness; control n 12 < 16)
+   G7 W 2048: median nan [nan, nan] n = 0
+== W95 at the arm's own control (scored: the last upward crossing); main's-control, LATE-rate and post-exit readings reported
+  M: gp/own ctl 192:0.809 224:0.853 256:0.892 288:0.926 304:0.937 320:0.949 336:0.962 352:- 384:0.993 448:1.004 512:- 640:- 768:-
+     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan -> UNSCOREABLE (global: M's arm witness)
+     reported: main's-control W95 nan; LATE-rate W95 nan; post-exit-rate W95 nan
+  R: gp/own ctl 192:0.782 224:0.829 256:0.885 288:0.934 304:0.954 320:0.970 336:0.984 352:- 384:1.012 448:1.022 512:- 640:- 768:-
+     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan -> UNSCOREABLE (global: M's arm witness)
+     reported: main's-control W95 nan; LATE-rate W95 nan; post-exit-rate W95 nan
+  G: gp/own ctl 192:0.803 224:0.846 256:0.888 288:0.926 304:0.948 320:0.963 336:0.981 352:- 384:1.005 448:1.015 512:- 640:- 768:-
+     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan -> UNSCOREABLE (global: M's arm witness)
+     reported: main's-control W95 nan; LATE-rate W95 nan; post-exit-rate W95 nan
+  G7: gp/own ctl 192:- 224:- 256:- 288:- 304:- 320:- 336:- 352:- 384:- 448:- 512:- 640:- 768:-
+     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan -> UNSCOREABLE (global: M's arm witness)
+     reported: main's-control W95 nan; LATE-rate W95 nan; post-exit-rate W95 nan
 == decision lines (§6); each reads only the arms it names
-  D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (global: M's arm witness; control n 12 < 16), M UNSCOREABLE (global: M's arm witness; control n 12 < 16))
-  D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (global: M's arm witness; control n 12 < 16), R UNSCOREABLE (global: M's arm witness; control n 12 < 16))
-  D3 bbr_rs alone against main: NOT DECIDED (R UNSCOREABLE (global: M's arm witness; control n 12 < 16), M UNSCOREABLE (global: M's arm witness; control n 12 < 16))
-  D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (G UNSCOREABLE (global: M's arm witness; control n 12 < 16))
-  D4' the same reading on bbr_rs alone: NOT DECIDED (R UNSCOREABLE (global: M's arm witness; control n 12 < 16))
-  D4'' the same reading on main (premise check): NOT DECIDED (M UNSCOREABLE (global: M's arm witness; control n 12 < 16))
-  LATE-rate W95 (reported): M:nan R:nan G:nan
+  D1 G7 against the simulator's main (store at each machine's own plateau): NOT DECIDED (G7 UNSCOREABLE (global: M's arm witness), M UNSCOREABLE (global: M's arm witness))
+  D2 G7 against bbr_rs alone (attribution): NOT DECIDED (G7 UNSCOREABLE (global: M's arm witness), R UNSCOREABLE (global: M's arm witness))
+  D1 [reported] G against the simulator's main (store at each machine's own plateau): NOT DECIDED (G UNSCOREABLE (global: M's arm witness), M UNSCOREABLE (global: M's arm witness))
+  D2 [reported] G against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (global: M's arm witness), R UNSCOREABLE (global: M's arm witness))
+  D3 bbr_rs alone against the simulator's main: NOT DECIDED (R UNSCOREABLE (global: M's arm witness), M UNSCOREABLE (global: M's arm witness))
+  D4 the spill on the gate machine G7 (share deficit at W 256-320): NOT DECIDED (G7 UNSCOREABLE (global: M's arm witness)) (same statement at 0.133 and 0.158)
+  D4 [reported] the same on G: NOT DECIDED (G UNSCOREABLE (global: M's arm witness)) (same statement at 0.133 and 0.158)
+  D4' the same reading on bbr_rs alone: NOT DECIDED (R UNSCOREABLE (global: M's arm witness)) (same statement at 0.133 and 0.158)
+  D4'' the same reading on main (premise check): NOT DECIDED (M UNSCOREABLE (global: M's arm witness)) (same statement at 0.133 and 0.158)
+== absolute readings (reported): per-cell goodput difference of medians, Mbit/s, with its 90 % interval
+  G7 - R: 
+  G7 - M: 
+  G7 - G: 
+  R - M: 192:-2.32[-7.95,-0.06] 256:-0.18[-3.30,+0.27] 288:+1.51[+1.19,+3.85] 304:+2.43[+1.82,+5.06] 320:+2.75[+2.11,+4.99] 336:+2.87[+2.58,+5.43] 448:+2.59[+2.31,+2.92] 2048:+0.64[-1.87,+1.56]
+== the spill deficit c - S (c = 0.1667; the main number of D4), median [90 % interval]
+  M: 256:0.1341[0.1299,0.1349] 288:0.1085[0.1064,0.1100] 320:0.0821[0.0799,0.0862] 448:0.0413[0.0386,0.0430]
+  R: 256:0.0820[0.0810,0.0829] 288:0.0577[0.0571,0.0604] 320:0.0409[0.0407,0.0416] 384:0.0205[0.0195,0.0217] 448:0.0177[0.0153,0.0183]
+  G: 256:0.1037[0.1021,0.1047] 288:0.0700[0.0686,0.0706] 320:0.0416[0.0402,0.0417] 384:0.0219[0.0205,0.0224] 448:0.0163[0.0155,0.0175]
+  G7: 
 == per-cell readout (medians over valid rows; share cells n >= 8 only)
 -- M  (W: 192 224 256 288 304 320 336 352 384 448 512 640 768 2048)
    share: 0.0067 0.0145 0.0326 0.0582 0.0686 0.0846 0.0932 - - 0.1254 - - - 0.1346
@@ -58,6 +80,7 @@
    hand_bind 1: - - - - - - - - - - - - - -
    starve 0: - - - - - - - - - - - - - -
    starve 1: - - - - - - - - - - - - - -
+   L 0 ms: - - - - - - - - - - - - - -
    beta 0: - - - - - - - - - - - - - -
    beta 1: - - - - - - - - - - - - - -
    B 0: - - - - - - - - - - - - - -
@@ -69,6 +92,10 @@
    store at cap (O = C): - - - - - - - - - - - - - -
    tau_floor_bind: - - - - - - - - - - - - - -
    qcwnd 1 dgr: - - - - - - - - - - - - - -
+   leg-1 start-up exit s: 0.0 0.0 0.0 0.0 0.0 0.0 0.0 - - 0.0 - - - 0.0
+   leg-1 qm=S share (LATE): - - - - - - - - - - - - - -
+   rows still in start-up after 15 s: 0.00 0.00 0.00 0.00 0.00 0.00 0.00 - 0.00 0.00 - - - 0.00
+   post-exit src/s: 9152 9681 10124 10439 10570 10716 10854 - - 11283 - - - 11508
    share 90 % interval of the median: 192:[0.006,0.008] 224:[0.014,0.016] 256:[0.032,0.037] 288:[0.057,0.060] 304:[0.067,0.070] 320:[0.080,0.087] 336:[0.091,0.094] 448:[0.124,0.128]
    spill edge (smallest W with S >= 0.150 shown): none on the grid
    gp per seed at each W (Mbit/s): 192: 89.3 89.0 84.6 85.6 83.6 89.3 83.9 89.1 85.0; 224: 81.2 94.3 86.9 90.8 94.4 89.2 90.2; 256: 94.2 97.8 94.2 94.4 97.8 95.2 94.5 91.9 97.9 94.2 93.6; 288: 97.2 98.0 97.8 97.7 100.6 98.3 98.1 97.6 90.7 97.6 98.1 98.0; 304: 97.0 99.3 99.2 99.1 98.9 76.0 102.1 99.3 99.1 98.7 93.5 99.3 98.9 99.2; 320: 100.8 100.9 99.1 100.7 99.0 103.5 97.9 100.7 97.6 94.5 100.3 100.5; 336: 101.0 101.9 102.0 77.2 105.0 102.6 102.1 101.8 101.8 96.0 101.7 100.6 98.4 101.8; 352: ; 384: 104.7 104.8 105.1 79.4 107.6 105.2 105.0; 448: 105.8 106.5 106.0 106.1 106.2 79.9 109.0 106.1 103.2 106.6; 512: ; 640: ; 768: ; 2048: 105.4 106.5 106.1 105.7 105.8 101.5 105.0 80.5 106.2 106.9 107.1 105.1
@@ -82,6 +109,7 @@
    hand_bind 1: - - - - - - - - - - - - - -
    starve 0: - - - - - - - - - - - - - -
    starve 1: - - - - - - - - - - - - - -
+   L 0 ms: - - - - - - - - - - - - - -
    beta 0: - - - - - - - - - - - - - -
    beta 1: - - - - - - - - - - - - - -
    B 0: - - - - - - - - - - - - - -
@@ -93,6 +121,10 @@
    store at cap (O = C): - - - - - - - - - - - - - -
    tau_floor_bind: - - - - - - - - - - - - - -
    qcwnd 1 dgr: - - - - - - - - - - - - - -
+   leg-1 start-up exit s: 0.0 0.0 0.0 0.0 0.0 0.0 0.0 - 0.0 0.0 - - - 0.0
+   leg-1 qm=S share (LATE): - - - - - - - - - - - - - -
+   rows still in start-up after 15 s: 0.00 0.00 0.00 0.00 0.00 0.00 0.00 - 0.00 0.00 - - - 0.00
+   post-exit src/s: 8850 9414 10113 10580 10820 11018 11158 - 11467 11588 - - - 11535
    share 90 % interval of the median: 192:[0.043,0.046] 224:[0.063,0.066] 256:[0.084,0.086] 288:[0.106,0.110] 304:[0.116,0.120] 320:[0.125,0.126] 336:[0.133,0.135] 384:[0.145,0.147] 448:[0.148,0.151]
    spill edge (smallest W with S >= 0.150 shown): none on the grid
    gp per seed at each W (Mbit/s): 192: 84.9 84.5 81.1 85.1 84.9 80.1 80.6 85.0 80.2 82.0; 224: 88.0 92.1 87.9 92.7 92.4 88.2 83.0 92.4 87.2; 256: 94.3 97.1 93.8 94.1 97.6 94.5 87.6 97.2 93.9 94.6 93.8 94.1 94.2 93.1; 288: 98.7 101.9 99.5 99.3 103.0 99.2 92.4 102.5 99.5 99.3; 304: 104.3 101.5 101.0 104.1 101.2 94.2 104.3 97.9 101.6; 320: 105.8 102.8 103.4 101.3 103.3 96.5 106.2 103.2 103.0; 336: 104.6 107.4 104.8 107.1 104.1 96.0 107.4 104.5 104.4; 352: ; 384: 107.7 110.2 107.5 107.7 107.9 107.6 99.0 110.1 107.3 107.5; 448: 108.8 108.6 108.8 108.7 108.7 99.7 111.0 108.6 108.7; 512: ; 640: ; 768: ; 2048: 107.0 99.7 89.2 106.0 105.7 98.1 104.9 107.2 108.2 107.6 106.8 106.7
@@ -106,6 +138,7 @@
    hand_bind 1: - - - - - - - - - - - - - -
    starve 0: - - - - - - - - - - - - - -
    starve 1: - - - - - - - - - - - - - -
+   L 0 ms: - - - - - - - - - - - - - -
    beta 0: - - - - - - - - - - - - - -
    beta 1: - - - - - - - - - - - - - -
    B 0: - - - - - - - - - - - - - -
@@ -117,18 +150,54 @@
    store at cap (O = C): - - - - - - - - - - - - - -
    tau_floor_bind: - - - - - - - - - - - - - -
    qcwnd 1 dgr: - - - - - - - - - - - - - -
+   leg-1 start-up exit s: 0.0 0.0 0.0 0.0 0.0 0.0 0.0 - 0.0 0.0 - - - 0.0
+   leg-1 qm=S share (LATE): - - - - - - - - - - - - - -
+   rows still in start-up after 15 s: 0.00 0.00 0.00 0.00 0.00 0.00 0.00 - 0.00 0.00 - - - 0.00
+   post-exit src/s: 9147 9642 10168 10590 10808 10998 11184 - 11478 11592 - - - 11633
    share 90 % interval of the median: 192:[0.008,0.010] 224:[0.027,0.030] 256:[0.062,0.065] 288:[0.096,0.098] 304:[0.112,0.113] 320:[0.125,0.126] 336:[0.133,0.135] 384:[0.144,0.146] 448:[0.149,0.151]
    spill edge (smallest W with S >= 0.150 shown): none on the grid
    gp per seed at each W (Mbit/s): 192: 85.9 88.9 85.5 89.2 89.0 85.7 85.4 84.1 89.2 86.0; 224: 90.9 94.0 94.4 89.8 88.4 90.2 94.3 90.2; 256: 95.0 98.8 95.6 98.7 92.5 92.7 94.3 94.6 98.5 96.0 94.8 95.3 98.8 94.8; 288: 99.0 99.7 102.9 99.2 97.5 99.1 99.5 98.9; 304: 99.7 101.5 104.7 101.0 101.6 100.5 101.5 101.5 101.7; 320: 103.3 103.1 103.4 106.7 103.0 102.4 86.3 103.5 102.0; 336: 105.0 105.1 104.6 107.3 105.2 103.7 101.4 105.0 97.0 105.0; 352: ; 384: 107.7 107.8 107.9 104.1 107.0 107.1 107.7 107.6; 448: 108.8 109.0 108.4 108.6 108.9 108.0 108.7 108.6; 512: ; 640: ; 768: ; 2048: 107.9 105.9 107.1 106.1 107.5 106.8 97.1 107.1 107.1 108.4 97.8 107.6 109.9 104.6
+-- G7  (W: 192 224 256 288 304 320 336 352 384 448 512 640 768 2048)
+   share: - - - - - - - - - - - - - -
+   hand-off share: - - - - - - - - - - - - - -
+   q0 = w0 - 16 ms: - - - - - - - - - - - - - -
+   q1 = w1 - 50 ms: - - - - - - - - - - - - - -
+   echo s0 ms: - - - - - - - - - - - - - -
+   hand_bind 0: - - - - - - - - - - - - - -
+   hand_bind 1: - - - - - - - - - - - - - -
+   starve 0: - - - - - - - - - - - - - -
+   starve 1: - - - - - - - - - - - - - -
+   L 0 ms: - - - - - - - - - - - - - -
+   beta 0: - - - - - - - - - - - - - -
+   beta 1: - - - - - - - - - - - - - -
+   B 0: - - - - - - - - - - - - - -
+   B 1: - - - - - - - - - - - - - -
+   B/x 0 ms: - - - - - - - - - - - - - -
+   B/x 1 ms: - - - - - - - - - - - - - -
+   x=0 & B>0 ticks 0: - - - - - - - - - - - - - -
+   x=0 & B>0 ticks 1: - - - - - - - - - - - - - -
+   store at cap (O = C): - - - - - - - - - - - - - -
+   tau_floor_bind: - - - - - - - - - - - - - -
+   qcwnd 1 dgr: - - - - - - - - - - - - - -
+   leg-1 start-up exit s: - - - - - - - - - - - - - -
+   leg-1 qm=S share (LATE): - - - - - - - - - - - - - -
+   rows still in start-up after 15 s: - - - - - - - - - - - - - -
+   post-exit src/s: - - - - - - - - - - - - - -
+   share 90 % interval of the median: 
+   spill edge (smallest W with S >= 0.150 shown): none on the grid
+   gp per seed at each W (Mbit/s): 192: ; 224: ; 256: ; 288: ; 304: ; 320: ; 336: ; 352: ; 384: ; 448: ; 512: ; 640: ; 768: ; 2048: 
 == predictions (§7), three-way
-  P1a W95(M) in (312.8, 331.7) (round 2's M rows at M's own control, 320.6; pooled 324.8): nan [nan, nan] -> UNSCORED
+  P1a W95(M) in (312.8, 331.7): nan [nan, nan] -> UNSCORED
   P1b S_M within max(0.008, 15 %) of round 2 at 8 cells: outside at [] -> HOLDS
   P2 |S_R - S_M| <= 0.02 at 256-320: intervals {256: (0.0479, 0.0538), 288: (0.0471, 0.0526), 320: (0.0386, 0.0455)} -> REFUTED
   P3a S_G > S_M at 288 and 320: shown at [288, 320] -> HOLDS
+  P3c: UNSCORED
   P3b S_G(320) in 0.105-0.143: 0.1251 [0.1250, 0.1264] -> HOLDS
-  P4: UNSCORED (UNSCOREABLE (global: M's arm witness; control n 12 < 16))
+  P4: UNSCORED (UNSCOREABLE (global: M's arm witness))
   P5: UNSCORED
   P6: UNSCORED
-  P7 D1 reads 'THE GATE MACHINE NEEDS LESS STORE THAN MAIN': UNSCORED
-  P7 D3 reads 'D3 bbr_rs alone against main: NOT SEPARATED': UNSCORED
-  P7 D4 reads 'G KEEPS A SPILL, REDUCED': UNSCORED
+  P6': UNSCORED
+  P7 D1 (G7 against M) does not read LESS STORE: UNSCORED
+  P7 D3 reads 'NOT SEPARATED': UNSCORED
+  P7 D4 the spill reads 'G7 KEEPS MAIN'S SPILL': UNSCORED
+  P8: UNSCORED

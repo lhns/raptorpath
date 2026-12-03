@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sgs  # noqa: E402
 
 sgs.NB = 400
+assert sgs.DEC == "G7"
 CTL_GP = 106.0
 
 
@@ -35,9 +36,9 @@ def cellset(spec, seed=1):
         for w in sgs.WS + (sgs.CTL,):
             nn = s.get("n", {}).get(w, 12) if isinstance(s.get("n"), dict) else 12
             if w == sgs.CTL:
-                nn = 20
+                nn = s.get("ctl_n", 20)
             sh = s["share"](w) if callable(s["share"]) else s["share"]
-            rows = [dict(rate=11000 * (1.0 if w == sgs.CTL else gr[w]) * (1 + rnd.gauss(0, 0.004)), gp=CTL_GP * (1.0 if w == sgs.CTL else g[w]) * (1 + rnd.gauss(0, 0.004)),
+            rows = [dict(rate=(rt := 11000 * (1.0 if w == sgs.CTL else gr[w]) * (1 + rnd.gauss(0, 0.004))), post=rt, gp=CTL_GP * (1.0 if w == sgs.CTL else g[w]) * (1 + rnd.gauss(0, 0.004)),
                          share=sh + rnd.gauss(0, 0.003), seed=400 + i, W=w, x={}) for i in range(nn)]
             cells[(a, w)] = {"gp": rows, "sh": rows}
     return cells
@@ -54,7 +55,7 @@ def run(name, spec, expect, wit=OKW, glob_fail=(), mutate=None):
     cells = cellset(spec)
     if mutate:
         mutate(cells)
-    W, status, lines, _, _, _ = sgs.decide(cells, wit, list(glob_fail))
+    W, status, lines, _, _ = sgs.decide(cells, wit, list(glob_fail))
     text = "\n".join(lines)
     print(f"== {name}")
     for a in sgs.ARMS:
@@ -67,25 +68,27 @@ def run(name, spec, expect, wit=OKW, glob_fail=(), mutate=None):
             print(f"   !! expected '{e}'")
 
 
-base = {"M": dict(w95=325, share=ms), "R": dict(w95=322, share=ms), "G": dict(w95=280, share=lambda w: min(0.17, ms(w) * 1.5 + 0.01))}
-run("1 predicted outcome", base, ["THE GATE MACHINE NEEDS LESS STORE THAN MAIN", "THE GATE, NOT bbr_rs ALONE", "D3 bbr_rs alone against main: NOT SEPARATED",
-                                  "G KEEPS A SPILL, REDUCED", "M KEEPS ITS SPILL"])
-run("2 gate needs more", dict(base, G=dict(w95=380, share=ms)), ["THE GATE MACHINE NEEDS MORE STORE THAN MAIN", "THE GATE ADDS STORE OVER bbr_rs ALONE", "G KEEPS MAIN'S SPILL"])
-run("3 gate removes the spill", dict(base, G=dict(w95=250, share=0.165)), ["G REMOVES THE SPILL"])
-run("4 partly reduced", dict(base, G=dict(w95=300, share=lambda w: ms(w) + (0.03 if w == 320 else 0.0))), ["G KEEPS A SPILL, PARTLY REDUCED"])
-run("5 spill unresolved", dict(base, G=dict(w95=300, share=0.150)), ["SPILL NOT RESOLVED"])
-run("6 bbr_rs alone needs less", dict(base, R=dict(w95=290, share=ms)), ["bbr_rs ALONE NEEDS LESS STORE THAN MAIN", "D2 the gate against bbr_rs alone (attribution): NOT SEPARATED"])
-run("7 G arm witness fails", base, ["D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (arm witness))", "D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED"],
-    wit=dict(OKW, G=(False, "x")))
-run("8 global precondition fails", base, ["NOT DECIDED (G UNSCOREABLE (global: witness I)", "UNSCOREABLE (global"], glob_fail=["witness I"])
+G_SH = lambda w: min(0.17, ms(w) * 1.5 + 0.01)
+base = {"M": dict(w95=325, share=ms), "R": dict(w95=322, share=ms), "G": dict(w95=280, share=G_SH), "G7": dict(w95=285, share=G_SH)}
+run("1 predicted-shape outcome", base, ["THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN", "THE GATE (G7), NOT bbr_rs ALONE",
+                                        "D3 bbr_rs alone against the simulator's main: NOT SEPARATED", "G7 KEEPS A SPILL, REDUCED", "M KEEPS ITS SPILL",
+                                        "D1 [reported] G against"])
+run("2 gate needs more", dict(base, G7=dict(w95=380, share=ms)), ["THE GATE MACHINE (G7) NEEDS MORE STORE", "THE GATE (G7) ADDS STORE OVER bbr_rs ALONE", "G7 KEEPS MAIN'S SPILL"])
+run("3 gate removes the spill", dict(base, G7=dict(w95=250, share=0.165)), ["G7 REMOVES THE SPILL"])
+run("4 partly reduced", dict(base, G7=dict(w95=300, share=lambda w: ms(w) + (0.03 if w == 320 else 0.0))), ["G7 KEEPS A SPILL, PARTLY REDUCED"])
+run("5 spill unresolved", dict(base, G7=dict(w95=300, share=0.150)), ["SPILL NOT RESOLVED"])
+run("6 bbr_rs alone needs less", dict(base, R=dict(w95=285, share=ms)), ["bbr_rs ALONE NEEDS LESS STORE THAN THE SIMULATOR'S MAIN", "D2 G7 against bbr_rs alone (attribution): NOT SEPARATED"])
+run("7 G7 arm witness fails", base, ["D1 G7 against the simulator's main (store at each machine's own plateau): NOT DECIDED (G7 UNSCOREABLE (arm witness))",
+                                    "D4 the spill on the gate machine G7 (share deficit at W 256-320): NOT DECIDED"], wit=dict(OKW, G7=(False, "x")))
+run("8 global precondition fails", base, ["NOT DECIDED (G7 UNSCOREABLE (global: witness I)", "UNSCOREABLE (global"], glob_fail=["witness I"])
 
 
 def empty_g_256(c):
-    c[("G", 256)]["gp"] = []
+    c[("G7", 256)]["gp"] = []
 
 
-run("9 empty static cell", base, ["G UNSCOREABLE (a static cell is empty or void)"], mutate=empty_g_256)
-run("10 crossing above 768", dict(base, G=dict(w95=325, share=ms, gp={w: 0.9 for w in sgs.WS})), ["NEEDS-MORE-grid"])
+run("9 empty static cell", base, ["G7 UNSCOREABLE (a static cell is empty or void)"], mutate=empty_g_256)
+run("10 crossing above 768", dict(base, G7=dict(w95=325, share=ms, gp={w: 0.9 for w in sgs.WS})), ["NEEDS-MORE-grid"])
 
 
 def thin_bracket(c):
@@ -94,22 +97,26 @@ def thin_bracket(c):
 
 
 run("11 a deciding cell with n = 7", base, ["M UNSCOREABLE (deciding cells"], mutate=thin_bracket)
-redip = dict(base, G=dict(w95=280, share=lambda w: min(0.17, ms(w) * 1.5 + 0.01), gp={512: 0.93}))
-run("12 re-dip: the last crossing is scored", redip, ["THE GATE MACHINE NEEDS"])
+redip = dict(base, G7=dict(w95=280, share=G_SH, gp={512: 0.93}))
+run("12 re-dip: the last crossing is scored", redip, ["THE GATE MACHINE (G7) NEEDS"])
 cells = cellset(redip)
 W, *_ = sgs.decide(cells, OKW, [])
-if not (W["G"][0] > 448 and W["G"][1] < 300):
-    fails.append(f"12: last {W['G'][0]} first {W['G'][1]}")
-run("13 below the grid", dict(base, G=dict(w95=192, share=0.165, gp={w: 0.97 for w in sgs.WS})), ["NEEDS-MORE-grid"])
+if not (W["G7"][0] > 448 and W["G7"][1] < 300):
+    fails.append(f"12: last {W['G7'][0]} first {W['G7'][1]}")
+run("13 below the grid", dict(base, G7=dict(w95=192, share=0.165, gp={w: 0.97 for w in sgs.WS})), ["NEEDS-MORE-grid"])
 
 
 def thin_share(c):
-    c[("G", 288)]["sh"] = c[("G", 288)]["sh"][:7]
+    c[("G7", 288)]["sh"] = c[("G7", 288)]["sh"][:7]
 
 
-run("14 a spill share cell with n = 7", base, ["D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (a share cell"], mutate=thin_share)
-run("15 the LATE-rate reading disagrees", dict(base, G=dict(w95=280, rate_w95=325, share=lambda w: min(0.17, ms(w) * 1.5 + 0.01))),
-    ["THE GATE MACHINE NEEDS LESS STORE THAN MAIN", "LATE-RATE DISAGREES"])
+run("14 a spill share cell with n = 7", base, ["D4 the spill on the gate machine G7 (share deficit at W 256-320): NOT DECIDED (a share cell"], mutate=thin_share)
+run("15 the LATE-rate and post-exit readings disagree", dict(base, G7=dict(w95=280, rate_w95=325, share=G_SH)),
+    ["THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN", "LATE-RATE DISAGREES", "POST-EXIT-RATE DISAGREES"])
+run("16 own control n = 15", dict(base, G7=dict(w95=285, share=G_SH, ctl_n=15)), ["G7 UNSCOREABLE (own control n 15 < 16)"])
+run("17 the spill statement depends on the line", dict(base, G7=dict(w95=285, share=0.142)), ["G7 KEEPS A SPILL, REDUCED", "SENSITIVE TO THE LINE"])
+sgs.DEC = "G"
+run("18 G decides (G7 failed its stage 0)", base, ["THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN", "D1 [reported] G7 against", "D4 the spill on the gate machine G "])
 print(f"== {len(fails)} failed expectations")
 for f in fails:
     print("  " + f)

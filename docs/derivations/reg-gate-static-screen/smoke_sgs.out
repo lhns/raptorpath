@@ -1,151 +1,253 @@
-== 1 predicted outcome
+== 1 predicted-shape outcome
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 287.2 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -44.7 [-47.1, -9.6]; LATE-rate reading -40.7 [-45.8, -23.4])
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -50.8 [-56.3, -16.3]; LATE-rate reading -36.9 [-40.6, -24.6])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 286.5 (first 286.5) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = -45.4 [-48.3, -40.7]; main's-control reading -44.2 [-46.4, -33.3]; LATE-rate reading -41.5 [-49.5, -36.8]; post-exit-rate reading -41.5 [-49.4, -36.2])
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7), NOT bbr_rs ALONE, CUTS THE STORE (W95(G7) - W95(R) = -44.8 [-55.7, -32.7]; main's-control reading -50.4 [-65.5, -32.7]; LATE-rate reading -46.6 [-78.0, -39.5]; post-exit-rate reading -46.6 [-78.0, -39.6])
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 2 gate needs more
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 383.4 (first 383.4) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS MORE STORE THAN MAIN (W95(G) - W95(M) = 51.6 [46.3, 66.0]; LATE-rate reading 54.2 [48.6, 59.8])
-   D2 the gate against bbr_rs alone (attribution): THE GATE ADDS STORE OVER bbr_rs ALONE (W95(G) - W95(R) = 45.4 [34.1, 61.2]; LATE-rate reading 58.0 [52.5, 66.5])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at none of (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 382.1 (first 382.1) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS MORE STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = 50.2 [47.0, 62.2]; main's-control reading 55.3 [50.6, 72.6]; LATE-rate reading 51.3 [44.3, 66.1]; post-exit-rate reading 51.3 [44.7, 67.2])
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7) ADDS STORE OVER bbr_rs ALONE (W95(G7) - W95(R) = 50.8 [39.7, 67.9]; main's-control reading 49.2 [39.1, 66.2]; LATE-rate reading 46.2 [15.7, 58.8]; post-exit-rate reading 46.2 [17.4, 61.6])
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 3 gate removes the spill
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 255.2 (first 255.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -76.7 [-79.2, -71.3]; LATE-rate reading -73.6 [-78.7, -46.8])
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -82.8 [-90.8, -65.7]; LATE-rate reading -69.7 [-74.6, -42.1])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G REMOVES THE SPILL: S >= 0.150 shown at every W in (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 254.7 (first 254.7) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = -77.1 [-79.9, -72.8]; main's-control reading -76.4 [-79.0, -70.3]; LATE-rate reading -72.9 [-80.0, -65.4]; post-exit-rate reading -72.9 [-80.5, -63.7])
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7), NOT bbr_rs ALONE, CUTS THE STORE (W95(G7) - W95(R) = -76.6 [-87.9, -64.5]; main's-control reading -82.5 [-96.8, -71.6]; LATE-rate reading -78.0 [-109.4, -68.2]; post-exit-rate reading -78.0 [-110.0, -66.8])
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 REMOVES THE SPILL: S >= 0.150 shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 4 partly reduced
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 303.4 (first 303.4) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -28.4 [-29.4, -2.3]; LATE-rate reading -27.5 [-32.3, -9.8])
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -34.6 [-37.7, -7.0]; LATE-rate reading -23.7 [-28.5, -5.0])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, PARTLY REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at [320] only
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 301.7 (first 301.7) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = -30.1 [-33.4, -25.4]; main's-control reading -28.6 [-31.1, 4.2] -- MAIN'S-CONTROL DISAGREES; LATE-rate reading -26.8 [-34.8, -22.9]; post-exit-rate reading -26.8 [-34.5, -22.9])
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7), NOT bbr_rs ALONE, CUTS THE STORE (W95(G7) - W95(R) = -29.5 [-40.8, -17.4]; main's-control reading -34.7 [-49.1, -3.9]; LATE-rate reading -31.9 [-63.1, -25.6]; post-exit-rate reading -31.9 [-63.4, -25.3])
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS A SPILL, PARTLY REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at [320] only (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 5 spill unresolved
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 303.4 (first 303.4) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -28.4 [-29.4, -2.3]; LATE-rate reading -27.5 [-32.3, -9.8])
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -34.6 [-37.7, -7.0]; LATE-rate reading -23.7 [-28.5, -5.0])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G: SPILL NOT RESOLVED at (256, 288, 320) (no cell's interval wholly on either side of 0.150)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 301.7 (first 301.7) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = -30.1 [-33.4, -25.4]; main's-control reading -28.6 [-31.1, 4.2] -- MAIN'S-CONTROL DISAGREES; LATE-rate reading -26.8 [-34.8, -22.9]; post-exit-rate reading -26.8 [-34.5, -22.9])
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7), NOT bbr_rs ALONE, CUTS THE STORE (W95(G7) - W95(R) = -29.5 [-40.8, -17.4]; main's-control reading -34.7 [-49.1, -3.9]; LATE-rate reading -31.9 [-63.1, -25.6]; post-exit-rate reading -31.9 [-63.4, -25.3])
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7: SPILL NOT RESOLVED at (256, 288, 320) (no cell's interval wholly on either side of 0.150) -- SENSITIVE TO THE LINE (0.133: G7 REMOVES THE SPILL; 0.158: G7 KEEPS A SPILL, REDUCED)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 6 bbr_rs alone needs less
    M: W95 331.9 (first 331.9) OK
-   R: W95 302.7 (first 302.7) OK
-   G: W95 287.2 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -44.7 [-47.1, -9.6]; LATE-rate reading -40.7 [-45.8, -23.4])
-   D2 the gate against bbr_rs alone (attribution): NOT SEPARATED (W95(G) - W95(R) = -15.5 [-21.6, 19.9]; LATE-rate reading -13.1 [-20.4, 0.9])
-   D3 bbr_rs alone against main: bbr_rs ALONE NEEDS LESS STORE THAN MAIN (W95(R) - W95(M) = -29.2 [-35.2, -20.7]; LATE-rate reading -27.6 [-38.9, -18.9])
-   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
-== 7 G arm witness fails
+   R: W95 287.3 (first 287.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 286.5 (first 286.5) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = -45.4 [-48.3, -40.7]; main's-control reading -44.2 [-46.4, -33.3]; LATE-rate reading -41.5 [-49.5, -36.8]; post-exit-rate reading -41.5 [-49.4, -36.2])
+   D2 G7 against bbr_rs alone (attribution): NOT SEPARATED (W95(G7) - W95(R) = -0.9 [-18.0, 0.7]; main's-control reading -0.4 [-18.8, 3.5]; LATE-rate reading -32.7 [-38.4, -13.9] -- LATE-RATE DISAGREES; post-exit-rate reading -32.7 [-39.7, -11.5] -- POST-EXIT-RATE DISAGREES)
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): NOT SEPARATED (W95(G) - W95(R) = -0.4 [-16.2, 33.4]; main's-control reading -0.9 [-18.5, 32.6]; LATE-rate reading -29.9 [-35.5, 3.8]; post-exit-rate reading -29.9 [-36.0, 5.0])
+   D3 bbr_rs alone against the simulator's main: bbr_rs ALONE NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(R) - W95(M) = -44.5 [-47.6, -27.8]; main's-control reading -43.8 [-45.7, -23.7]; LATE-rate reading -8.7 [-29.7, -2.9]; post-exit-rate reading -8.7 [-31.9, -2.0])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
+== 7 G7 arm witness fails
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 287.2 (first 287.2) UNSCOREABLE (arm witness)
-   D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (arm witness))
-   D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (arm witness))
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (G UNSCOREABLE (arm witness))
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 286.5 (first 286.5) UNSCOREABLE (arm witness)
+   D1 G7 against the simulator's main (store at each machine's own plateau): NOT DECIDED (G7 UNSCOREABLE (arm witness))
+   D2 G7 against bbr_rs alone (attribution): NOT DECIDED (G7 UNSCOREABLE (arm witness))
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): NOT DECIDED (G7 UNSCOREABLE (arm witness)) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 8 global precondition fails
    M: W95 331.9 (first 331.9) UNSCOREABLE (global: witness I)
-   R: W95 338.0 (first 338.0) UNSCOREABLE (global: witness I)
-   G: W95 287.2 (first 287.2) UNSCOREABLE (global: witness I)
-   D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (global: witness I), M UNSCOREABLE (global: witness I))
-   D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (global: witness I), R UNSCOREABLE (global: witness I))
-   D3 bbr_rs alone against main: NOT DECIDED (R UNSCOREABLE (global: witness I), M UNSCOREABLE (global: witness I))
-   D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (G UNSCOREABLE (global: witness I))
-   D4' the same reading on bbr_rs alone: NOT DECIDED (R UNSCOREABLE (global: witness I))
-   D4'' the same reading on main (premise check): NOT DECIDED (M UNSCOREABLE (global: witness I))
+   R: W95 331.3 (first 331.3) UNSCOREABLE (global: witness I)
+   G: W95 286.9 (first 286.9) UNSCOREABLE (global: witness I)
+   G7: W95 286.5 (first 286.5) UNSCOREABLE (global: witness I)
+   D1 G7 against the simulator's main (store at each machine's own plateau): NOT DECIDED (G7 UNSCOREABLE (global: witness I), M UNSCOREABLE (global: witness I))
+   D2 G7 against bbr_rs alone (attribution): NOT DECIDED (G7 UNSCOREABLE (global: witness I), R UNSCOREABLE (global: witness I))
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): NOT DECIDED (G UNSCOREABLE (global: witness I), M UNSCOREABLE (global: witness I))
+   D2 [reported] G against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (global: witness I), R UNSCOREABLE (global: witness I))
+   D3 bbr_rs alone against the simulator's main: NOT DECIDED (R UNSCOREABLE (global: witness I), M UNSCOREABLE (global: witness I))
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): NOT DECIDED (G7 UNSCOREABLE (global: witness I)) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: NOT DECIDED (G UNSCOREABLE (global: witness I)) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: NOT DECIDED (R UNSCOREABLE (global: witness I)) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): NOT DECIDED (M UNSCOREABLE (global: witness I)) (same statement at 0.133 and 0.158)
 == 9 empty static cell
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 nan (first nan) UNSCOREABLE (a static cell is empty or void)
-   D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (a static cell is empty or void))
-   D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (a static cell is empty or void))
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-6.4, 21.9]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 nan (first nan) UNSCOREABLE (a static cell is empty or void)
+   D1 G7 against the simulator's main (store at each machine's own plateau): NOT DECIDED (G7 UNSCOREABLE (a static cell is empty or void))
+   D2 G7 against bbr_rs alone (attribution): NOT DECIDED (G7 UNSCOREABLE (a static cell is empty or void))
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-48.4, -9.9]; main's-control reading -44.7 [-47.5, -9.0]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-57.6, -10.1]; main's-control reading -50.8 [-57.6, -17.1]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.3, 12.4]; main's-control reading 6.1 [-1.1, 21.3]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 10 crossing above 768
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 inf (first inf) NEEDS-MORE-grid (W95 inf)
-   D1 gate machine against main (store at main's rate): NOT DECIDED (G NEEDS-MORE-grid (W95 inf))
-   D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G NEEDS-MORE-grid (W95 inf))
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at none of (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 inf (first inf) NEEDS-MORE-grid (W95 inf)
+   D1 G7 against the simulator's main (store at each machine's own plateau): NOT DECIDED (G7 NEEDS-MORE-grid (W95 inf))
+   D2 G7 against bbr_rs alone (attribution): NOT DECIDED (G7 NEEDS-MORE-grid (W95 inf))
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 11 a deciding cell with n = 7
    M: W95 332.1 (first 332.1) UNSCOREABLE (deciding cells [320] have n < 8)
-   R: W95 338.0 (first 338.0) OK
-   G: W95 287.2 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): NOT DECIDED (M UNSCOREABLE (deciding cells [320] have n < 8))
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -50.8 [-56.2, -16.4]; LATE-rate reading -36.9 [-40.6, -24.6])
-   D3 bbr_rs alone against main: NOT DECIDED (M UNSCOREABLE (deciding cells [320] have n < 8))
-   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 286.5 (first 286.5) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): NOT DECIDED (M UNSCOREABLE (deciding cells [320] have n < 8))
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7), NOT bbr_rs ALONE, CUTS THE STORE (W95(G7) - W95(R) = -44.8 [-58.0, -32.7]; main's-control reading -50.4 [-60.1, -32.7]; LATE-rate reading -46.6 [-78.0, -39.5]; post-exit-rate reading -46.6 [-78.0, -39.6])
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): NOT DECIDED (M UNSCOREABLE (deciding cells [320] have n < 8))
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-57.7, -11.0]; main's-control reading -50.8 [-62.0, -16.6]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT DECIDED (M UNSCOREABLE (deciding cells [320] have n < 8))
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 12 re-dip: the last crossing is scored
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 556.0 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS MORE STORE THAN MAIN (W95(G) - W95(M) = 224.2 [220.1, 230.9]; LATE-rate reading 223.5 [213.8, 228.2])
-   D2 the gate against bbr_rs alone (attribution): THE GATE ADDS STORE OVER bbr_rs ALONE (W95(G) - W95(R) = 218.0 [207.0, 229.1]; LATE-rate reading 227.3 [217.5, 235.2])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 551.4 (first 286.0) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS MORE STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = 219.6 [215.0, 226.2]; main's-control reading 224.6 [221.1, 229.5]; LATE-rate reading 224.0 [214.2, 229.8]; post-exit-rate reading 224.0 [214.1, 230.4])
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7) ADDS STORE OVER bbr_rs ALONE (W95(G7) - W95(R) = 220.1 [208.1, 232.8]; main's-control reading 218.4 [202.9, 228.9]; LATE-rate reading 218.9 [185.4, 225.8]; post-exit-rate reading 218.9 [186.7, 226.8])
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 13 below the grid
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 -inf (first -inf) NEEDS-MORE-grid (W95 -inf)
-   D1 gate machine against main (store at main's rate): NOT DECIDED (G NEEDS-MORE-grid (W95 -inf))
-   D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G NEEDS-MORE-grid (W95 -inf))
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G REMOVES THE SPILL: S >= 0.150 shown at every W in (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 -inf (first -inf) NEEDS-MORE-grid (W95 -inf)
+   D1 G7 against the simulator's main (store at each machine's own plateau): NOT DECIDED (G7 NEEDS-MORE-grid (W95 -inf))
+   D2 G7 against bbr_rs alone (attribution): NOT DECIDED (G7 NEEDS-MORE-grid (W95 -inf))
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 REMOVES THE SPILL: S >= 0.150 shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 14 a spill share cell with n = 7
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 287.2 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -44.7 [-47.1, -9.6]; LATE-rate reading -41.5 [-48.3, -31.0])
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -50.8 [-56.3, -16.3]; LATE-rate reading -37.7 [-42.2, -26.8])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.2, -0.4] -- LATE-RATE DISAGREES: the statement is start-up-sensitive)
-   D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (a share cell at (256, 288, 320) has n < 8)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
-== 15 the LATE-rate reading disagrees
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 286.5 (first 286.5) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = -45.4 [-48.3, -40.7]; main's-control reading -44.2 [-46.4, -33.3]; LATE-rate reading -41.3 [-49.2, -33.7]; post-exit-rate reading -41.3 [-49.8, -33.6])
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7), NOT bbr_rs ALONE, CUTS THE STORE (W95(G7) - W95(R) = -44.8 [-55.7, -32.7]; main's-control reading -50.4 [-65.5, -32.7]; LATE-rate reading -46.4 [-76.3, -38.5]; post-exit-rate reading -46.4 [-77.5, -37.7])
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.7, -10.1]; post-exit-rate reading -38.6 [-47.5, -9.3])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-75.2, -20.6]; post-exit-rate reading -43.7 [-74.8, -19.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-4.0, 35.3]; post-exit-rate reading 5.1 [-5.6, 36.6])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): NOT DECIDED (a share cell at (256, 288, 320) has n < 8) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
+== 15 the LATE-rate and post-exit readings disagree
    M: W95 331.9 (first 331.9) OK
-   R: W95 338.0 (first 338.0) OK
-   G: W95 287.2 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -44.7 [-47.1, -9.6]; LATE-rate reading 0.8 [-4.9, 4.5] -- LATE-RATE DISAGREES: the statement is start-up-sensitive)
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -50.8 [-56.3, -16.3]; LATE-rate reading 4.6 [-1.1, 12.2] -- LATE-RATE DISAGREES: the statement is start-up-sensitive)
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
-   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
-   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
-   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 286.0 (first 286.0) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = -45.9 [-48.8, -41.2]; main's-control reading -44.6 [-46.9, -39.0]; LATE-rate reading -1.0 [-8.6, 6.5] -- LATE-RATE DISAGREES; post-exit-rate reading -1.0 [-8.9, 7.7] -- POST-EXIT-RATE DISAGREES)
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7), NOT bbr_rs ALONE, CUTS THE STORE (W95(G7) - W95(R) = -45.3 [-56.3, -33.3]; main's-control reading -50.7 [-66.7, -35.6]; LATE-rate reading -6.1 [-38.5, 3.1] -- LATE-RATE DISAGREES; post-exit-rate reading -6.1 [-37.8, 4.2] -- POST-EXIT-RATE DISAGREES)
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
+== 16 own control n = 15
+   M: W95 331.9 (first 331.9) OK
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 286.2 (first 286.2) UNSCOREABLE (own control n 15 < 16)
+   D1 G7 against the simulator's main (store at each machine's own plateau): NOT DECIDED (G7 UNSCOREABLE (own control n 15 < 16))
+   D2 G7 against bbr_rs alone (attribution): NOT DECIDED (G7 UNSCOREABLE (own control n 15 < 16))
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-48.6, -11.0]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.6, -8.3]; post-exit-rate reading -38.6 [-45.6, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-58.0, -10.4]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.3, -14.9]; post-exit-rate reading -43.7 [-72.2, -14.3])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.7, 14.9]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-4.8, 38.2]; post-exit-rate reading 5.1 [-3.8, 33.8])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
+== 17 the spill statement depends on the line
+   M: W95 331.9 (first 331.9) OK
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 286.5 (first 286.5) OK
+   D1 G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = -45.4 [-48.3, -40.7]; main's-control reading -44.2 [-46.4, -33.3]; LATE-rate reading -41.5 [-49.5, -36.8]; post-exit-rate reading -41.5 [-49.4, -36.2])
+   D2 G7 against bbr_rs alone (attribution): THE GATE (G7), NOT bbr_rs ALONE, CUTS THE STORE (W95(G7) - W95(R) = -44.8 [-55.7, -32.7]; main's-control reading -50.4 [-65.5, -32.7]; LATE-rate reading -46.6 [-78.0, -39.5]; post-exit-rate reading -46.6 [-78.0, -39.6])
+   D1 [reported] G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 [reported] G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G7 (share deficit at W 256-320): G7 KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at every W in (256, 288, 320) -- SENSITIVE TO THE LINE (0.133: G7 REMOVES THE SPILL)
+   D4 [reported] the same on G: G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
+== 18 G decides (G7 failed its stage 0)
+   M: W95 331.9 (first 331.9) OK
+   R: W95 331.3 (first 331.3) OK
+   G: W95 286.9 (first 286.9) OK
+   G7: W95 286.5 (first 286.5) OK
+   D1 G against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G) - W95(M) = -44.9 [-47.9, -11.2]; main's-control reading -44.7 [-46.8, -9.3]; LATE-rate reading -38.6 [-46.2, -8.1]; post-exit-rate reading -38.6 [-46.2, -9.0])
+   D2 G against bbr_rs alone (attribution): THE GATE (G), NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -44.3 [-55.7, -9.0]; main's-control reading -50.8 [-56.7, -17.0]; LATE-rate reading -43.7 [-74.0, -16.5]; post-exit-rate reading -43.7 [-74.9, -14.9])
+   D1 [reported] G7 against the simulator's main (store at each machine's own plateau): THE GATE MACHINE (G7) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN (W95(G7) - W95(M) = -45.4 [-48.3, -40.7]; main's-control reading -44.2 [-46.4, -33.3]; LATE-rate reading -41.5 [-49.5, -36.8]; post-exit-rate reading -41.5 [-49.4, -36.2])
+   D2 [reported] G7 against bbr_rs alone (attribution): THE GATE (G7), NOT bbr_rs ALONE, CUTS THE STORE (W95(G7) - W95(R) = -44.8 [-55.7, -32.7]; main's-control reading -50.4 [-65.5, -32.7]; LATE-rate reading -46.6 [-78.0, -39.5]; post-exit-rate reading -46.6 [-78.0, -39.6])
+   D3 bbr_rs alone against the simulator's main: NOT SEPARATED (W95(R) - W95(M) = -0.6 [-12.8, 12.5]; main's-control reading 6.1 [-3.9, 22.0]; LATE-rate reading 5.1 [-3.4, 36.6]; post-exit-rate reading 5.1 [-4.2, 36.3])
+   D4 the spill on the gate machine G (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4 [reported] the same on G7: G7 KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G7 > S_M shown at every W in (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320) (same statement at 0.133 and 0.158)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320]) (same statement at 0.133 and 0.158)
 == 0 failed expectations
