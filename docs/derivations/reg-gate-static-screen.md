@@ -370,7 +370,7 @@ Per row and per cell (medians, with per-seed goodput): source share and its inte
 - The gate acts at W 2048: hand_bind leg 0 median 0.73 on G and on G7.
 
 **Voids (§5, in order), from `reg.out`.**
-- NO_DATA 19: M 18 (`virtual_limit`; seed 412 at every W, plus 5 more), G7 1 (W 512 s404, client time-out).
+- NO_DATA 19: M 18 (`virtual_limit`; seed 412 at all 13 static cells and the control, plus W 320 s406, W 352 s405, W 448 s407 and W 512 s404), G7 1 (W 512 s404, client time-out).
 - LOST-PATH 14, M only.
 - SOURCE-COLLAPSE 8, M only.
 - STALL-late 2, M.
@@ -379,7 +379,7 @@ Per row and per cell (medians, with per-seed goodput): source share and its inte
 - Every arm's control has n ≥ 17 and every static cell n ≥ 8. R, G and G7 lost no row to classes 2–5.
 
 **Deviation, stated: 6 rows ran on a full disk.** `grid-done.txt` has 25 rows with `rc` ≠ 0, not 19. Six of them panicked at set-up with `No space left on device` in the container's temp dir (08:22–08:30Z) and left no row files: G W 224 s407 and s408, G W 256 s411, R W 256 s405, R W 288 s402, M W 256 s403 (`grid-failed-stdout.txz`). §9 classes them NO_DATA. The scorer, which reads row files, does not list them. They are in no n, and every cell they touch stays at n ≥ 8 (M W 256 goodput: 8). No line changes, and the stopping rule forbids rerunning them.
-- A row already running when the disk filled could have finished `rc=0` with a cut trace. None did: on all 730 other rows with a completion time, the last client `[DIAG]` tick lies within 1 s of `virt_s`. The one row without ticks is G7 W 512 s404, already NO_DATA.
+- A row already running when the disk filled could have finished `rc=0` with a cut trace. None did: on all 730 other rows the last client `[DIAG]` tick lies within 1 s of `virt_s`, and no two consecutive client ticks are more than 0.3 s apart (the tick is 0.25 s), so no trace lost lines mid-row or at its end. The one row without ticks is G7 W 512 s404, already NO_DATA.
 
 **Controls (own W 2048, Mbit/s):**
 - M 105.71 [105.65, 106.31], n = 17
@@ -430,9 +430,9 @@ P7 is refuted by the sign clause. S_G7 > S_M is shown at W 256 by 0.0007–0.003
 
 **Readouts (`reg.out` per-cell, `rows.out` per row).**
 - **The gate at VM reserve does not bind at small stores.** G7's hand_bind is 0.00 on both legs at every static W from 192 to 448. It is 0.08 / 0.14 at W 512 / 640 and 0.73 at W 768 and at the control. G's leg-0 hand_bind rises from 0.00 at W 192 to 0.17 at W 512, 0.29 at 640 and 0.69 at 768.
-- **Yet the armed gate changes the hand-off.** At W 192–448 both gate arms read B = 0 on both legs (R 14–20 on leg 0), and leg-0 starve 0.56–0.62 (R 0.34–0.44). A gauge that reads "never closed" does not separate this (see the ledger proposal in the report).
+- **The backlog gauges differ, the outcomes do not.** At W 192–448 both gate arms read B = 0 on both legs (R 14–20 on leg 0) and leg-0 starve 0.56–0.62 (R 0.34–0.44), while goodput does not separate G7 from R (D2) and the shares agree (P3c). One `[HOFF]` code path samples B on every arm, but its input B = staged − tx reads `tx` from the owner's published view, and an armed owner republishes while quinn holds untransmitted datagrams (`owner_republishes`). So B = 0 may be a fresher `tx`, not a shorter queue. Not separated here. A rules 17/18 ledger verdict on G7's hand_bind of 0.00 is owed: proposed to the coordinator, not yet in `law-ledger.md`.
 - **β is inflated.** β on G7 leg 0 is 139–240 datagrams at W ≤ 448 (G 45–70), against B = 0. The reserve's timer terms sit at their floor (`tau_floor_bind` 1.00 everywhere), so L is the constant 2.05 / 7.20 ms.
-- **The held start-up windows (§2.6) hold on the grid.** Every R, G and G7 static row up to W 448 is still in start-up after 15 s. The leg-1 exit is at 43–54 s, so the post-exit reading is not computable there. R stays in start-up up to W 768 and G7 up to 512 (0.83 at 640, 0.00 at 768). On R the leg-0 hand_bind gauge jumps from 0.14 to 0.98 between W 448 and 512, with B 16 → 151 and quinn's leg-0 window 467 → 270 datagrams: a controller state change on leg 0 between those cells, reported and not interpreted.
+- **The held start-up windows (§2.6) hold on the grid.** Every R, G and G7 static row up to W 448 is still in start-up after 15 s. The leg-1 exit is at 43–54 s, so the post-exit reading is not computable there. R stays in start-up up to W 768 and G7 up to 512 (0.83 at 640, 0.00 at 768). On R (gate off) hand_bind is the gauge's shadow model, the would-be state at L = 3.00 ms; its leg 0 jumps from 0.14 to 0.98 between W 448 and 512, with B 16 → 151 and quinn's leg-0 window 467 → 270 datagrams: a controller state change on leg 0 between those cells, reported and not interpreted.
 - **Store at cap:** 1.00 on M and R at every W. G falls from 1.00 to 0.11 at W 768; G7 holds 0.99–1.00 up to W 448, then 0.94 / 0.70 / 0.00.
 - **Spill edge** (the smallest W with S ≥ 0.150 shown): G 448, G7 640, M and R none on the grid.
 
