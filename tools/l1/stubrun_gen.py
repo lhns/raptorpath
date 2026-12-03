@@ -950,17 +950,22 @@ def bad69():
     return set(x.split("@")[0] for x in os.environ.get("STUB_BAD69", "").split(",") if x)
 
 
-def seat69():
+def binpath():
+    """RWM_BIN, or for a binary run from a randomised slot (<slot root>/slot-<j>/raptorpath: no seat in the path) the bin-<SEAT>/raptorpath path its own text names (the stubs' `stack seat <SEAT>` / `off-Bulk seat <SEAT>` line)."""
     p = os.environ.get("RWM_BIN", "")
-    m = re.search(r"bin-(\w+)/raptorpath", p.replace("\\", "/"))
-    if m:
-        return m.group(1)
-    try:      # a binary run from a slot (slot-<j>/raptorpath) names its seat in its own text: the stack stubs' `stub engine binary, stack seat <SEAT>` line
+    if re.search(r"bin-\w+/raptorpath", p.replace("\\", "/")):
+        return p
+    try:
         with open(p, errors="replace") as fh:
-            m = re.search(r"stack seat (\w+)", fh.read(400))
-        return m.group(1) if m else None
+            m = re.search(r"(?:stack|off-Bulk) seat (\w+)", fh.read(400))
+        return "/bin-%s/raptorpath" % m.group(1) if m else p
     except OSError:
-        return None
+        return p
+
+
+def seat69():
+    m = re.search(r"bin-(\w+)/raptorpath", binpath().replace("\\", "/"))
+    return m.group(1) if m else None
 
 
 def add69(rl, seat, fam, paced=False):
@@ -1335,7 +1340,7 @@ def main(argv):
     ca, cb, _hint, nbytes, _n, mode = argv[:6]
     fam = {"c1": "c1d" if mode == "dual" else "c1s", "c2": "c8" if cb == "c3" else "c2", "c3": "c3", "c3j0": "c3"}[ca]
     plan = os.environ.get("LD_PLAN", "")
-    base = bool(re.search(r"bin-base", os.environ.get("RWM_BIN", ""), re.I))      # bin-base (plans 41d ..) and plan 69's bin-BASE / bin-BASEP
+    base = bool(re.search(r"bin-base", binpath(), re.I))      # bin-base (plans 41d ..) and plan 69's bin-BASE / bin-BASEP
     cand = not base
     drv, cli, srv = (lc.read(os.path.join(PD, FIX["dual" if mode == "dual" else "single"] + x)) for x in ("drv.out", "c.log", "s.log"))
     cli = [ln for ln in cli if "[DIAG] t=" not in ln and "[ETA] site=sender" not in ln and STOCK_ECHO not in ln and BRS_ECHO not in ln]
