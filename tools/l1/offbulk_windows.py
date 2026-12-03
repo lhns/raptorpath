@@ -37,7 +37,8 @@ STAMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z")
 HAND = re.compile(r"dgq(\d+)\[hand=(\d+)")
 WIRE = re.compile(r"WIRE epoch=([\d.]+) leg=(\d+) egress=(\d+) lost=(\d+)")
 TICK = re.compile(r"TICK epoch=([\d.]+) t=([\d.]+)")
-RTT = re.compile(r"(?:^|\s)rtt=([\d.]+)ms")
+LEGRTT = re.compile(r"rtt=(%sd+)/wrtt=(%sd+)" % (chr(92), chr(92)))      # the per-leg `p<i>:infl=.. rtt=<ms>/wrtt=<ms>/..` (the top-level rtt=<x>ms is the SLOW leg: 0.86-1.43 s at c8, not leg 0)
+LEGSPLIT = re.compile(r"(?= p%sd+:infl=)" % chr(92))
 
 
 def _epoch(ln):
@@ -50,7 +51,7 @@ def _epoch(ln):
 
 
 def fed_series(lines, leg=0):
-    """-> ([(t, cum lfe, cum lfl, cum hand or None, cum dgev, rtt ms or None)] of the data-sender line per tick for path `leg`, [offset estimates: wall - t])."""
+    """-> ([(t, cum lfe, cum lfl, cum hand or None, cum dgev, leg rtt ms or None, leg wrtt ms or None)] of the data-sender line per tick for path `leg`, [offset estimates: wall - t])."""
     pe = re.compile(r"(?:^|\s)lfe%d=(\d+)" % leg)
     pl = re.compile(r"(?:^|\s)lfl%d=(\d+)" % leg)
     ph = re.compile(r"dgq%d\[hand=(\d+)" % leg)
@@ -70,8 +71,9 @@ def fed_series(lines, leg=0):
         hands = [int(m.group(2)) for m in HAND.finditer(ln)]
         key = max(hands) if hands else 0
         if t not in best or key >= best[t][0]:
-            h, v, r = ph.search(ln), pv.search(ln), RTT.search(ln)
-            best[t] = (key, int(a.group(1)), int(b.group(1)), int(h.group(1)) if h else None, int(v.group(1)) if v else 0, float(r.group(1)) if r else None)
+            h, v = ph.search(ln), pv.search(ln)
+            lr = next((LEGRTT.search(part) for part in LEGSPLIT.split(ln) if part.startswith(" p%d:infl=" % leg)), None)
+            best[t] = (key, int(a.group(1)), int(b.group(1)), int(h.group(1)) if h else None, int(v.group(1)) if v else 0, float(lr.group(1)) if lr else None, float(lr.group(2)) if lr else None)
     return [(t, *v[1:]) for t, v in sorted(best.items())], off
 
 
@@ -93,9 +95,17 @@ def wire_series(lines, leg=0):
 
 
 def _at(series, t, idx):
+    """The cumulative counter at time t, LINEARLY interpolated between the two samples around it (clamped at the ends). A step at the last sample at or before t would read a window of a 0.53 s sampler as 0.0-0.5 s short at one
+    edge and not at the other, and a perfect feed would read out of band on every row."""
     ts = [x[0] for x in series]
     i = bisect.bisect_right(ts, t) - 1
-    return series[i][idx] if i >= 0 else 0
+    if i < 0:
+        return series[0][idx] or 0 if series else 0
+    if i >= len(series) - 1:
+        return series[-1][idx] or 0
+    a, b = series[i], series[i + 1]
+    va, vb = a[idx] or 0, b[idx] or 0
+    return va + (vb - va) * ((t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0.0)
 
 
 def _median(v):
@@ -105,7 +115,7 @@ def _median(v):
 
 
 def _empty(why, off=None):
-    return {"n_windows": 0, "n_qualifying": 0, "n_diluted": 0, "in_band": 0, "share": None, "coverage": None, "lag_s": 0.0, "ratios": [], "unread": why, "offset": off}
+    return {"n_windows": 0, "n_qualifying": 0, "n_diluted": 0, "in_band": 0, "share": None, "coverage": None, "lag_s": 0.0, "period_s": None, "rtt_ms": None, "wrtt_ms": None, "ratios": [], "unread": why, "offset": off}
 
 
 def windows(cli_lines, wire_lines, leg=0, window_s=WINDOW_S, min_losses=MIN_LOSSES, min_qual=MIN_QUAL_WINDOWS, min_coverage=MIN_COVERAGE, lag_s=None):
@@ -122,8 +132,10 @@ def windows(cli_lines, wire_lines, leg=0, window_s=WINDOW_S, min_losses=MIN_LOSS
     if all(x[3] is None for x in fed):
         return _empty("no dgq hand= on the [DIAG] lines: the non-data share of the wire cannot be bounded", off)
     if lag_s is None:
-        rtts = [x[5] for x in fed if x[5] is not None]
+        rtts = [x[5] for x in fed if x[5] is not None]      # leg `leg`'s own rtt (ms), not the top-level slow-leg one
         lag_s = min(LAG_MAX_S, (_median(rtts) or 0.0) / 1000.0)
+    period = _median([b[0] - a[0] for a, b in zip(wire, wire[1:])])      # the sampler's measured period (s), reported per row
+    rt, wt = _median([x[5] for x in fed if x[5] is not None]), _median([x[6] for x in fed if x[6] is not None])
     tw = [(e - off, eg, lo) for e, eg, lo in wire]      # the sidecar on the engine's clock
     end = min(fed[-1][0] - lag_s, tw[-1][0])
     start = max(fed[0][0] - lag_s, tw[0][0])
@@ -138,14 +150,14 @@ def windows(cli_lines, wire_lines, leg=0, window_s=WINDOW_S, min_losses=MIN_LOSS
         dhand = (_at(fed, b, 3) or 0) - (_at(fed, a, 3) or 0) - ((_at(fed, b, 4) or 0) - (_at(fed, a, 4) or 0))
         nwin += 1
         k += 1
-        if deg <= 0 or dhand <= 0 or 1.0 - dhand / deg > DILUTION_MAX:
+        if deg <= 0 or dhand <= 0 or abs(1.0 - dhand / deg) > DILUTION_MAX:      # two-sided: the handed count must agree with the wire's within 2 % either way (evictions are taken out; a hand count above the wire is as much a mismatch as below)
             ndil += 1
             continue
         if dlo >= min_losses and dle > 0:
             ratios.append((dll / dle) / (dlo / deg))
     inb = sum(1 for r in ratios if LO <= r <= HI)
     cov = (len(ratios) / nwin) if nwin else 0.0
-    out = {"n_windows": nwin, "n_qualifying": len(ratios), "n_diluted": ndil, "in_band": inb, "share": (inb / len(ratios)) if ratios else None, "coverage": cov, "lag_s": lag_s, "ratios": ratios, "unread": None, "offset": off}
+    out = {"n_windows": nwin, "n_qualifying": len(ratios), "n_diluted": ndil, "in_band": inb, "share": (inb / len(ratios)) if ratios else None, "coverage": cov, "lag_s": lag_s, "period_s": period, "rtt_ms": rt, "wrtt_ms": wt, "ratios": ratios, "unread": None, "offset": off}
     if len(ratios) < min_qual or cov < min_coverage:
         out["share"] = None
         out["unread"] = "%d of %d windows qualify (%d diluted; need >= %d and coverage >= %.2f)" % (len(ratios), nwin, ndil, min_qual, min_coverage)

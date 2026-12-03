@@ -52,9 +52,11 @@ ns="$1"; out="$2"; every="$3"; shift 3
 [ -n "$ns" ] && [ -n "$out" ] && [ "$#" -gt 0 ] || { echo "usage: wire_sample.sh <ns> <out> <interval-s> <dev>..." >&2; exit 2; }
 guard_ns "$ns"
 NS_W="$ns"
+bad=0; max_bad="${WIRE_MAX_BAD:-20}"
 while :; do
     ep=$(date +%s.%N | cut -c1-14)
-    wire_emit "$ep" "$@" >> "$out"
+    o=$(wire_emit "$ep" "$@")
+    if [ -n "$o" ]; then printf '%s\n' "$o" >> "$out"; bad=0; else bad=$((bad + 1)); [ "$bad" -lt "$max_bad" ] || { echo "wire_sample: $bad consecutive unreadable reads of $ns: exiting (no sidecar rows, never a guess)" >&2; exit 3; }; fi
     # the clock alignment: the engine's [DIAG] lines carry no wall stamp, so note the latest tick the client log holds, with the wall clock at this read (offbulk_windows.tick_offset takes the minimum of wall - t)
     if [ -n "${WIRE_TICK_LOG:-}" ]; then
         tk=$(tail -c 30000 "$WIRE_TICK_LOG" 2>/dev/null | grep -a '^\[DIAG\] t=' | tail -n 1 | sed -n 's/^\[DIAG\] t=\([0-9.]*\)s.*/\1/p') || true

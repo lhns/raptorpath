@@ -483,7 +483,7 @@ def session_stages(reg):
     else:
         out = {"offbulk-1": ["G"] + core, "offbulk-2": ext}
     if os.environ.get("LD_OB_AA") == "1":      # the A/A calibration (both arms one binary): the Bulk stage G compares BASE with main and refuses equal binaries, and the question is not asked of an unchanged build
-        out = {k: [s for s in v if s != "G"] for k, v in out.items()}
+        out = {k: [s for s in v if s not in G_STAGES] for k, v in out.items()}      # G and GZ both: neither asks anything of an unchanged build
     return {k: v for k, v in out.items() if v}
 
 
@@ -534,6 +534,8 @@ def strings(reg, seat):
     """-> [("need"|"forbid", string)]: the strings the seat's binary must hold. Both seats print the registered gauge token (the gauge lands on main first, 6), so a stale BASE aborts ABORT-SEAT."""
     need = ["RWM_STORE"]
     arm_of = {"BASE": "B", "MID": "P", "CAND": "C"}
+    if os.environ.get("LD_OB_AA") == "1":      # the A/A runs the S build on EVERY seat: main and the S-1 build print no lfe / lfl, so every seat must hold every member's tokens
+        arm_of = dict.fromkeys(arm_of, "C")
     for m in (reg.get("members") or [{"law": reg.get("law")}]):      # every member's gauge lands on main first (6): every seat prints every token, except a member that prints on some arms only (`on C`: the loss-feed member's tokens are absent on BASE and S-1)
         if m.get("law") and (not m.get("arms") or arm_of[seat] in m["arms"]):
             need.append(m["law"]["token"])

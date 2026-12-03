@@ -1124,6 +1124,7 @@ def badob():
 
 
 WIRE_E0 = 1764669600.0      # the stub engine's start epoch (2025-12-02T10:00:00Z); WIRE samples are on the same clock
+WIRE_PERIOD = 0.53
 WIRE_RATE, WIRE_LOSS = 5000, 0.05      # datagrams per second on the leg, the wire's loss rate
 
 
@@ -1137,10 +1138,10 @@ def write_wire(ts):
     if "nowire" in badob():
         return
     t0, t1 = min(ts), max(ts)
-    n = int((t1 - t0) / 0.5) + 3
+    n = int((t1 - t0) / WIRE_PERIOD) + 3      # a real sampler period (0.53 s), not the ticks' 0.5 s
     with open(os.path.join(TMP, "rwm-wire.txt"), "w", newline="\n") as fh:
         for i in range(n):
-            tt = t0 - 0.5 + 0.5 * i
+            tt = t0 - WIRE_PERIOD + WIRE_PERIOD * i
             eg = int(WIRE_RATE * max(tt, 0.0))
             fh.write("WIRE epoch=%.3f leg=0 egress=%d lost=%d\n" % (WIRE_E0 + tt, eg, int(WIRE_LOSS * eg)))
             lt = [x for x in ts if x <= tt]
@@ -1168,7 +1169,7 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
                 bad_ep = "wirebad" in bad and t0_ + (t1_ - t0_) / 3 <= tt < t0_ + 2 * (t1_ - t0_) / 3      # wirebad: the feed reads 2x the truth through the middle third of the row (a loss episode the average hides)
                 lfe = int(WIRE_RATE * tt)
                 lfl = int(WIRE_LOSS * lfe * (2.0 if bad_ep else 1.0))
-                ln = re.sub(r"dgq0\[hand=\d+", "dgq0[hand=%d" % lfe, ln) + f" lfe0={lfe} lfl0={lfl}"      # the engine handed every datagram the wire carried (no ACK dilution in the stub)
+                ln = re.sub(r"dgq0\[hand=\d+", "dgq0[hand=%d" % int(lfe * 0.995), ln) + f" lfe0={lfe} lfl0={lfl}"      # the engine handed 99.5 % of what the wire carried (0.5 % ACK / control: hand != egress, inside the 2 % dilution bound)
                 out.append(ln)      # bare, as the engine prints it: the sidecar's TICK lines carry the clock alignment
                 continue
             out.append(ln)

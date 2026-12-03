@@ -274,6 +274,14 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
                                   "cand": (min(have), max(have)) if have else None, "band": T_COUNT_BAND, "verdict": "ABS-FAIL" if bad else "IN-BAND"})
             if bad:
                 abs_fail.append(f"T-count {key[0]}/{key[1]}")
+    if "T-window" in fixes_list and ("A", po.WIRE_CELL) not in cells:      # a clause the change fixes whose cell has no rows is no pass: the witness is absent
+        res.abs_lines.append({"clause": "T-window", "stage": "A", "cell": po.WIRE_CELL, "base": None, "cand": None, "band": (WINDOW_SHARE, 1.0), "verdict": "ABS-FAIL", "detail": "rows=0 (the cell has no rows)"})
+        abs_fail.append(f"T-window A/{po.WIRE_CELL} (no rows)")
+    if "T-count" in fixes_list:
+        for s_ in ("A", "M", "R", "P"):
+            if (s_, po.C2) not in cells and s_ in stages:
+                res.abs_lines.append({"clause": "T-count", "stage": s_, "cell": po.C2, "base": None, "cand": None, "band": T_COUNT_BAND, "verdict": "ABS-FAIL"})
+                abs_fail.append(f"T-count {s_}/{po.C2} (no rows)")
     if fam["p"] <= P_FAMILY and not trade_ok and arg and arg[1] == "T-loss-not-worse" and _confirmed(confirm_state):
         abs_fail.append(f"family argmin T-loss-not-worse {fam['argmin_label']}")
     # ---- decision readouts (3.2): coded share and in-order delay, two-sided exact at 0.05 / k over the scored pools ----------------------------------

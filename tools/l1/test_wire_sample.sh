@@ -58,4 +58,13 @@ for ln in open(sys.argv[1]):
         last[k] = v
 sys.exit(0 if len(last) == 2 else 1)
 PYEOF
+# a namespace that cannot be read (ip fails): the sampler gives up after WIRE_MAX_BAD consecutive empty reads (exit 3), writing no rows
+mkdir -p "$STUB/bad"; printf '#!/bin/sh
+exit 1
+' > "$STUB/bad/ip"; chmod +x "$STUB/bad/ip"
+PATH="$STUB/bad:$PATH" WIRE_MAX_BAD=3 bash ./wire_sample.sh rp-stub "$STUB/wire2.txt" 0.1 cli0 > "$STUB/err2" 2>&1 &
+BP=$!
+for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 $BP 2>/dev/null || break; sleep 0.5; done
+kill -0 $BP 2>/dev/null && { kill -TERM $BP 2>/dev/null; rc=running; } || { wait $BP; rc=$?; }
+[[ "$rc" = 3 && ! -s "$STUB/wire2.txt" ]] && echo "ok    an unreadable namespace ends the sampler after WIRE_MAX_BAD empty reads (exit 3, no rows written)" || { echo "FAIL  unreadable-namespace exit (rc=$rc)"; FAIL=1; }
 exit $FAIL

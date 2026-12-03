@@ -67,7 +67,7 @@ def _base_repair(rows):
     return "ok"
 
 
-def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_line=None, calibration=None, n_per_arm=po.N_GROUPS, aa=False):
+def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_line=None, calibration=None, n_per_arm=po.N_GROUPS, aa=False, partial=False):
     """The guard.txt lines (a list, no newlines) for a scored guard. `registration_ref` = `<docs path>@<commit>`; `g_stage` = the Bulk 41d stage's {"live": "<n>/<N>", "verdict", "p"}; `stages_line` = guard_stages'
     GUARD-STAGES line; `calibration` = the path of the two-seat session's record, else OWED."""
     ba, ca = reg["base_arm"], reg["cand_arm"]
@@ -76,10 +76,15 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
     if aa:      # the A/A (S-vs-S) calibration: every seat one commit and one binary; the expected verdict is IDENTICAL, and the per-arm readings of the windowed clause are the false-fail rate the registration needs before its thresholds are fixed
         L.append("GUARD-AA seats=equal expect=IDENTICAL")
         for arm in sorted({r["arm"] for r in allrows if r.get("stage") == "A" and r.get("cell") == po.WIRE_CELL}):
-            sh = [r.get("twin_share") for r in allrows if r["arm"] == arm and r.get("stage") == "A" and r.get("cell") == po.WIRE_CELL]
+            arows = [r for r in allrows if r["arm"] == arm and r.get("stage") == "A" and r.get("cell") == po.WIRE_CELL]
+            sh = [r.get("twin_share") for r in arows]
             have = [x for x in sh if x is not None]
             L.append("GUARD-CALIB T-window cell=A/%s arm=%s rows=%d unread=%d below=%d min=%s shares=%s" % (po.WIRE_CELL, arm, len(sh), len(sh) - len(have), sum(1 for x in sh if x is None or x < fam.WINDOW_SHARE),
                                                                                                           fp(min(have)) if have else "-", ",".join(fp(x) for x in have) or "-"))
+            for i_, r in enumerate(arows):      # per row: the clause's inputs, so the calibration can say WHY a row read as it did (the false-fail rate is only meaningful with the reasons)
+                L.append("GUARD-CALIB-ROW T-window arm=%s row=%d seed=%s rep=%s share=%s share_wrtt=%s nq=%s/%s diluted=%s lag_s=%s rtt_ms=%s wrtt_ms=%s period_s=%s unread=%s" % (
+                    arm, i_, r.get("seed"), r.get("rep"), fp(r.get("twin_share")), fp(r.get("twin_share_wrtt")), r.get("twin_nq", "-"), r.get("twin_nw", "-"), r.get("twin_ndil", "-"),
+                    fp(r.get("twin_lag")), r.get("twin_rtt", "-"), r.get("twin_wrtt", "-"), fp(r.get("twin_period")), (r.get("twin_unread") or "-").replace(" ", "_")))
     L.append(f"GUARD-SEAT BASE commit={reg['base_commit']} bin_sha={_bin_sha(allrows, ba) or '-'}")
     if po.is_batch(reg):      # 6.1: the stack minus its last member is a seat of its own (arm P)
         L.append(f"GUARD-SEAT MID commit={reg['mid_commit']} bin_sha={_bin_sha(allrows, 'P') or '-'}")
@@ -122,7 +127,16 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
     f = res.family
     conf = "none" if f["confirm"] == "none" else "pending" if f["confirm"] == "pending" else "p=" + fp(f["confirm"])
     L.append("GUARD-FAMILY clauses=%d p=%s argmin=%s trade=%s confirm=%s calibration=%s" % (f["n_clauses"], fp(f["p"]), f["argmin_label"] or "-", f["trade"], conf, f"SHOWN {calibration}" if calibration else "OWED"))
-    L.append("GUARD-VERDICT %s default_off=%s cand=%s base=%s%s" % (res.verdict, "yes" if reg.get("default_off") else "no", reg["cand_commit"], reg["base_commit"],
+    if po.is_batch(reg) and any("T-window" in (m.get("fixes") or []) for m in reg["members"]):      # the BASE witness of the loss-feed member (no engine change): B's row-average fed / truth at A c8 leg 0, expected OUT of band (stored 1.20-3.22); a BASE inside the band means the defect is not visible on this row set
+        bl = [tc.leg_reading(r, 0) for r in allrows if r.get("arm") == reg["base_arm"] and r.get("stage") == "A" and r.get("cell") == po.WIRE_CELL]
+        bv = sorted(x["ratio"] for x in bl if x and x.get("ratio") is not None)
+        med = bv[len(bv) // 2] if bv else None
+        L.append("GUARD-BASE-WITNESS stage=A cell=%s leg=0 arm=%s fed_over_truth n=%d min=%s median=%s max=%s band=%.2f..%.2f witness=%s" % (
+            po.WIRE_CELL, reg["base_arm"], len(bv), fp(bv[0]) if bv else "-", fp(med), fp(bv[-1]) if bv else "-", tc.BAND[0], tc.BAND[1],
+            "UNREAD" if med is None else ("OUT-OF-BAND" if not tc.BAND[0] <= med <= tc.BAND[1] else "IN-BAND")))
+    if partial:      # a session's own file: the stages it ran, not the record; its verdict line carries another name so nothing reads it as the guard's PASS
+        L.append("GUARD-PARTIAL session=1 stages=%s (the record's verdict is the host re-score of every pulled run dir)" % ",".join(sorted(stages)))
+    L.append(("GUARD-VERDICT-PARTIAL" if partial else "GUARD-VERDICT") + " %s default_off=%s cand=%s base=%s%s" % (res.verdict, "yes" if reg.get("default_off") else "no", reg["cand_commit"], reg["base_commit"],
                                                                                                " batch=%d" % len(reg["members"]) if po.is_batch(reg) else ""))
     return L
 
@@ -150,7 +164,8 @@ def main(argv):
     regpath, rest = argv[1], argv[2:]
     reg = po.parse_registration(open(regpath, encoding="utf-8").read())
     stages, ledger, out, g_stage, conf_p, check, conf_c, flags = {}, None, None, None, None, None, None, {}
-    rundir, partial = None, False
+    rundirs, partial = [], False
+    conf_abs, conf_rows = {}, {}
     it = iter(rest)
     for a in it:
         if a == "--ledger":
@@ -167,9 +182,15 @@ def main(argv):
         elif a == "--confirm-c-p":
             conf_c = float(next(it))
         elif a == "--rundir":      # the run directory: its per-stage markers give the cut / aborted flags (a stage cut at LD_HARD, an ABORT-* marker)
-            rundir = next(it)
+            rundirs.append(next(it))      # repeatable: the record is scored from every pulled run dir (offbulk-1, -2, -3), and a marker in ANY of them counts
         elif a == "--aa":      # (the run dir's AA marker sets it too)
             flags["aa"] = True
+        elif a == "--confirm-abs":      # <clause key>=true|false, e.g. `T-loss A/c2-100=true` is written `A/c2-100=true`; `T-window A/c8-100=false`: whether the confirmation run reproduced the absolute-clause finding
+            k, _, v = next(it).rpartition("=")
+            conf_abs[k] = (v.lower() == "true")
+        elif a == "--confirm-rows":      # <stage>=<ld.log[,repl.log]>: the confirmation run's rows of a stage; the T-window clause is re-scored on them with the same quantifier (window_cell)
+            s, _, p = next(it).partition("=")
+            conf_rows[s] = [r for q in p.split(",") if q for r in rw.load_rows(q)]
         elif a == "--partial":      # a session's own file: the required-stage check is the record's (the host re-score of every pulled run dir)
             partial = True
         elif a == "--flag":
@@ -188,7 +209,7 @@ def main(argv):
                 flags["holds"] = list(flags.get("holds") or []) + ["HOLD-CONFIRM"]
             elif conf_c <= 0.05:
                 flags["c_fail"] = True
-    if rundir:
+    for rundir in rundirs:
         for sd in sorted(glob.glob(os.path.join(rundir, "*", ""))):
             nm = os.path.basename(os.path.dirname(sd))
             ab = [m for m in sorted(os.listdir(sd)) if m.startswith("ABORT-")]
@@ -196,7 +217,7 @@ def main(argv):
                 flags["aborted"] = ",".join(filter(None, [flags.get("aborted") if isinstance(flags.get("aborted"), str) else None, f"{nm}:{ab[0]}"]))
             if os.path.exists(os.path.join(sd, "TRUNCATED")) or os.path.exists(os.path.join(sd, "NOT-STARTED")):
                 flags["cut"] = True
-    if rundir and os.path.exists(os.path.join(rundir, "AA")):
+    if any(os.path.exists(os.path.join(d, "AA")) for d in rundirs):
         flags["aa"] = True
     sline = None
     if ledger:
@@ -205,14 +226,33 @@ def main(argv):
         req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.CORE) + [s for s in po.EXT if s in (reg.get("extensions") or ())])
         have = set(stages) | ({"C"} if c_rows is not None else set())
         miss = [s for s in req if s and s != "T" and s not in have]
+        arms_ = po.arms(reg)
+        for s in req:      # rows per stage-cell and arm (the registered N), not the presence of the stage key: a stage with one cell or one arm missing is not a pass
+            if s in have and s != "C" and s != "T":
+                for cell in po.STAGE_CELLS[s]:
+                    for a_ in arms_:
+                        n_ = sum(1 for r in stages[s] if r.get("cell") == cell and r.get("arm") == a_)
+                        if n_ < po.N_GROUPS:
+                            miss.append(f"{s}/{cell}/{a_}({n_}<{po.N_GROUPS})")
+            elif s == "C" and c_rows is not None:
+                for cell in reg.get("c_cells") or (po.C2,):
+                    for a_ in po.C_ARMS:
+                        n_ = sum(1 for r in c_rows if r.get("cell") == cell and r.get("arm") == a_)
+                        if n_ < min(po.C_ROWS_PER_ARM, po.N_GROUPS):
+                            miss.append(f"C/{cell}/{a_}({n_}<{min(po.C_ROWS_PER_ARM, po.N_GROUPS)})")
         if ledger and "C" in req:      # the registered C cells must be the stage rule's (c8 too when the closure reads multipath)
             want_c = tuple(gs.stage_rule(ledger, os.path.join(HERE, "guard_reads.yaml"), start=reg["ledger_rows"])["cells"].get("C") or ())
             if want_c != tuple(reg.get("c_cells") or ()):
                 flags["c_cells_mismatch"] = "registered %s, stage rule %s" % (",".join(reg.get("c_cells") or ()), ",".join(want_c))
         if miss:
             flags["missing_stages"] = ",".join(miss)
-    res = fam.score_guard(reg, stages, owed=owed, confirm=None if conf_p is None else {"p": conf_p}, flags=flags)
-    lines = guard_lines(reg, res, stages, registration_ref=regpath, g_stage=g_stage, stages_line=sline, aa=bool(flags.get("aa")))
+    # the windowed clause's confirmation: the same quantifier over the confirmation run's S rows at A c8 (reproduced = not IN-BAND)
+    cw = [r.get("twin_share") for r in conf_rows.get("A", []) if r.get("arm") == reg["cand_arm"] and r.get("cell") == po.WIRE_CELL]
+    if cw:
+        conf_abs.setdefault(f"T-window A/{po.WIRE_CELL}", fam.window_cell(cw)["verdict"] != "IN-BAND")
+    confirm = ({"p": conf_p} if conf_p is not None else {}) | ({"abs": conf_abs} if conf_abs else {})
+    res = fam.score_guard(reg, stages, owed=owed, confirm=confirm or None, flags=flags)
+    lines = guard_lines(reg, res, stages, registration_ref=regpath, g_stage=g_stage, stages_line=sline, aa=bool(flags.get("aa")), partial=partial)
     if check:      # the CI re-score: the committed guard.txt must equal what the scorer writes from the committed run directory, byte for byte
         want = open(check, "rb").read()
         got = (chr(10).join(lines) + chr(10)).encode("utf-8")

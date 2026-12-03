@@ -95,6 +95,9 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         tw = offbulk_windows.windows(cli, wire or [])      # the sidecar `<row>-wire.txt` beside the drv log (the driver's per-tick wire counts, owed): absent -> UNREAD, share None, never a pass
         row["twin_share"], row["twin_unread"] = tw["share"], tw["unread"]
         row["twin_nq"], row["twin_nw"], row["twin_ndil"], row["twin_cov"], row["twin_lag"] = tw["n_qualifying"], tw["n_windows"], tw["n_diluted"], tw["coverage"], tw["lag_s"]
+        row["twin_rtt"], row["twin_wrtt"], row["twin_period"] = tw["rtt_ms"], tw["wrtt_ms"], tw["period_s"]
+        if tw["wrtt_ms"] is not None:      # the A/A measures which lag is right: the same row read with wrtt as the lag, REPORTED (never scored)
+            row["twin_share_wrtt"] = offbulk_windows.windows(cli, wire or [], lag_s=min(offbulk_windows.LAG_MAX_S, tw["wrtt_ms"] / 1000.0))["share"]
         ws = offbulk_windows.wire_series(wire or [], 0)      # the sampler's own null check (the rehearsal reads it): samples, and the egress they saw
         row["wire_n"], row["wire_egress"] = len(ws), (ws[-1][1] - ws[0][1]) if ws else 0
         row["wire_ticks"] = sum(1 for x in (wire or []) if x.startswith("TICK "))
@@ -200,6 +203,10 @@ def smoke(plan_id, path, out=print):
     if po.wants_wire(reg):      # the windowed clause scores a sampled sidecar: a smoke row that should have one and has none (or a flat one) would make every real row UNREAD
         crit("the wire sampler ran on every smoke row at A c8 (all arms): a sidecar of >= 10 samples whose egress grew, TICK lines present, and the windows were computed (a null sampler reads UNREAD on every row, never a pass)",
              [f"{r['cell']} {r['arm']} stage {r.get('stage')}: wire_n={r.get('wire_n')} wire_egress={r.get('wire_egress')}" for r in rs if po.wire_env(reg, r.get("stage"), r["cell"], r["arm"]) and not ((r.get("wire_n") or 0) >= 10 and (r.get("wire_egress") or 0) > 0 and (r.get("wire_ticks") or 0) >= 1 and (r.get("twin_nw") or 0) >= 1)])
+    if po.wants_wire(reg):
+        wrows = [r for r in rs if po.wire_env(reg, r.get("stage"), r["cell"], r["arm"])]
+        crit("at least one smoke row at A c8 READS the windowed clause (share not None: >= 5 qualifying windows, ~10 s of engine time, hand != egress tolerated inside the 2 % bound): a sampler whose rows are all UNREAD would make every real row UNREAD",
+             [] if any(r.get("twin_share") is not None for r in wrows) else [f"{r['cell']} {r['arm']}: share None ({r.get('twin_unread')})" for r in wrows] or ["no smoke row at the wire cell"])
     crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
     crit("every family clause field is non-null on every smoke row", [f"{r['cell']} {r['arm']}: null {c}" for r in rs for c in (rw.PACED_CLAUSES if r.get("stage") in po.PACED else rw.SCORED_CLAUSES) if not r.get("dnf") and rw.clause_value(r, c) is None])
     if bad:

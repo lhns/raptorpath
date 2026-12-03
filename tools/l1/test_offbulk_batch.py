@@ -91,7 +91,14 @@ TWIN_OK = {"B": {}, "P": {}, "C": {"twin_share": 0.97}}
 TC_OK = {"B": {"tcount_ratio": 0.02}, "P": {"tcount_ratio": 1.0}, "C": {"tcount_ratio": 1.0, "twin_share": 0.97}}
 
 
-def run(r=reg, stages=None, **kw):
+def run(r=reg, stages=None, no8=False, **kw):
+    if not no8 and stages and "A" in stages and not any(x["cell"] == "c8-100" for x in stages["A"]):      # the windowed clause is read at A c8: a batch that fixes T-window carries those rows (BASE and S-1 unread, S at 0.97)
+        import copy
+        c8 = [dict(copy.deepcopy(x), cell="c8-100") for x in stages["A"] if x["cell"] == "c2-100"]      # the same rows (laws, shifts) at c8
+        for x in c8:
+            x.pop("tcount_ratio", None)
+            x["twin_share"] = 0.97 if x["arm"] == "C" else None
+        stages = dict(stages, A=stages["A"] + c8)
     return fam.score_guard(r, stages, owed=OWED, n_perm=600, **kw)
 
 
@@ -165,7 +172,7 @@ def mk_logs(ratio_by_window, start_epoch=1_000_000.0, skew=0.0, losses=300, egre
             lo += l_inc
             lfe += e_inc
             lfl += int(l_inc * ratio_by_window[w])
-        cli.append(f"{stamp(start_epoch + t)} INFO raptorpath::net: [DIAG] t={t:.1f}s dgq0[hand={int(eg * (1 - dilute)) + evict * tick} tx=1 full={1 if evict else 0}] lfe0={lfe} lfl0={lfl}" + (f" rtt={rtt}ms" if rtt else "") + (f" dgev0={evict * tick}" if evict else ""))
+        cli.append(f"{stamp(start_epoch + t)} INFO raptorpath::net: [DIAG] t={t:.1f}s dgq0[hand={int(eg * (1 - dilute)) + evict * tick} tx=1 full={1 if evict else 0}] lfe0={lfe} lfl0={lfl}" + (f" p0:infl=1/1 rtt={rtt}/wrtt={rtt}/1" if rtt else "") + (f" dgev0={evict * tick}" if evict else ""))
         if other_line:
             cli.append(f"{stamp(start_epoch + t)} INFO raptorpath::net: [DIAG] t={t:.1f}s dgq0[hand=3] lfe0=1 lfl0=1")
         wire.append(f"WIRE epoch={start_epoch + t + skew:.3f} leg=0 egress={eg} lost={lo}")
@@ -225,7 +232,18 @@ cli, wire = mk_logs([1.0] * 4)
 w = ow.windows(cli, wire)
 check("minimum qualifying windows: four windows are below the five the row rule needs: UNREAD with the count in the reason", w["share"] is None and "need >= 5" in w["unread"], w)
 cli, wire = mk_logs([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], rtt=440)
-check("the lag term reads the RTT of the [DIAG] lines (440 ms) and shifts the fed edges by it", abs(ow.windows(cli, wire)["lag_s"] - 0.44) < 1e-9)
+wl = ow.windows(cli, wire)
+check("the lag term reads leg 0's own p0: rtt= (440 ms, not the top-level slow-leg rtt=) and shifts the fed edges by it; rtt and wrtt are reported", abs(wl["lag_s"] - 0.44) < 1e-9 and wl["rtt_ms"] == 440 and wl["wrtt_ms"] == 440)
+cli_t = [x.replace("dgq0[", "rtt=1300.0ms dgq0[") for x in cli]
+check("... a top-level rtt=<x>ms (the slow leg) on the line does not move it", abs(ow.windows(cli_t, wire)["lag_s"] - 0.44) < 1e-9)
+# a real sampler period (0.53 s), hand != egress (0.5 % non-data): a perfect feed must READ, share 1.0
+cli_p, wire_p = mk_logs([1.0] * 8, dilute=0.005)
+wp, eg0, lo0 = [], 0, 0
+for k in range(0, int(8 * 2 / 0.53) + 2):
+    tt = k * 0.53
+    wp.append(f"WIRE epoch={1_000_000.0 + tt:.3f} leg=0 egress={int(10000 * tt)} lost={int(150 * tt)}")
+wr = ow.windows(cli_p, wp)
+check("a sampler period of 0.53 s (not the 0.5 s of the ticks) with hand != egress: a perfect feed READS (interpolated edges), never UNREAD on every row", wr["unread"] is None and wr["share"] == 1.0 and abs(wr["period_s"] - 0.53) < 1e-6, wr)
 check("window_cell: 12 rows, one below 0.90 is inside the allowance (ceil(12 / 12) = 1): IN-BAND", fam.window_cell([0.97] * 11 + [0.85])["verdict"] == "IN-BAND")
 check("... two below (one over the allowance, within twice it): HOLD, the confirmation run decides", fam.window_cell([0.97] * 10 + [0.85, 0.88])["verdict"] == "HOLD")
 check("... a row below 0.75 is never within the allowance; more than twice it fails; an UNREAD row counts as below; no rows fail", fam.window_cell([0.97] * 11 + [0.6])["verdict"] == "ABS-FAIL"
@@ -280,10 +298,35 @@ def guard(*extra):
 g1 = guard()
 check("GUARD-STAGES required= is enforced: the required stages R, P, M have no rows, so the verdict is UNSCOREABLE, not a pass on what is there", "GUARD-VERDICT UNSCOREABLE" in g1, g1[-300:])
 g2 = guard("--partial", "--rundir", os.path.join(td, "run"))
-check("--rundir reads the cut flag from the run dir (a TRUNCATED stage marker): the session verdict reads TRUNCATED", "GUARD-VERDICT TRUNCATED" in g2, g2[-300:])
+check("--rundir reads the cut flag from the run dir (a TRUNCATED stage marker): the session verdict reads TRUNCATED", "GUARD-VERDICT-PARTIAL TRUNCATED" in g2 and "GUARD-PARTIAL" in g2, g2[-300:])
 open(os.path.join(td, "run", "r", "ABORT-SMOKE"), "w").close()
 g3 = guard("--partial", "--rundir", os.path.join(td, "run"))
-check("an ABORT-* marker in a stage dir reads UNSCOREABLE (and wins over the cut flag)", "GUARD-VERDICT UNSCOREABLE" in g3 and "GUARD-VERDICT TRUNCATED" not in g3, g3[-300:])
+check("an ABORT-* marker in a stage dir reads UNSCOREABLE (and wins over the cut flag)", "GUARD-VERDICT-PARTIAL UNSCOREABLE" in g3 and "TRUNCATED" not in g3.split("GUARD-VERDICT-PARTIAL")[1], g3[-300:])
+os.makedirs(os.path.join(td, "run2", "m"))
+os.remove(os.path.join(td, "run", "r", "ABORT-SMOKE"))
+open(os.path.join(td, "run2", "m", "TRUNCATED"), "w").close()
+g4 = guard("--partial", "--rundir", os.path.join(td, "run"), "--rundir", os.path.join(td, "run2"))
+check("--rundir is repeatable and a marker in any run dir counts (TRUNCATED in the second); a --partial file prints GUARD-PARTIAL and GUARD-VERDICT-PARTIAL, never GUARD-VERDICT PASS", "GUARD-VERDICT-PARTIAL TRUNCATED" in g4 and "GUARD-PARTIAL session=1" in g4 and chr(10) + "GUARD-VERDICT " not in g4, g4[-300:])
+# HOLD-CONFIRM through the CLI: two S rows at A c8 below 0.90 (over the allowance) hold; the confirmation run's rows decide
+rows_hc = synth("c2-100", "BPC", law=LAW, extra=TC_OK) + synth("c8-100", "BPC", law=LAW, extra={"B": {}, "P": {}, "C": {"twin_share": 0.97}})
+nbad = 0
+for r in rows_hc:
+    if r["arm"] == "C" and r["cell"] == "c8-100" and nbad < 2:
+        r["twin_share"] = 0.85
+        nbad += 1
+def wlog(name, rows):
+    with open(os.path.join(td, name), "w") as fh:
+        for r in rows:
+            fh.write("P69ROW " + json.dumps(r) + chr(10))
+wlog("a.log", rows_hc)
+gh = guard("--partial")
+check("two S rows at 0.85 over the allowance: the session reads HOLD-CONFIRM (not ABS-FAIL)", "GUARD-VERDICT-PARTIAL HOLD-CONFIRM" in gh, gh[-250:])
+wlog("conf_ok.log", synth("c8-100", "BPC", law=LAW, extra={"B": {}, "P": {}, "C": {"twin_share": 0.97}}))
+wlog("conf_bad.log", [dict(r, twin_share=0.6) for r in synth("c8-100", "BPC", law=LAW, extra={"B": {}, "P": {}, "C": {}}) if r["arm"] == "C"])
+gc = guard("--partial", "--confirm-rows", "A=" + os.path.join(td, "conf_ok.log"))
+gb = guard("--partial", "--confirm-rows", "A=" + os.path.join(td, "conf_bad.log"))
+check("the confirmation run's rows resolve it through the CLI: a clean run clears it (PASS-like, no ABS-FAIL), a run that reproduces it is ABS-FAIL", "HOLD-CONFIRM" not in gc and "ABS-FAIL" not in gc and "GUARD-VERDICT-PARTIAL ABS-FAIL" in gb, (gc[-200:], gb[-200:]))
+check("the BASE witness is printed (no engine change): B's row-average fed / truth at A c8 leg 0 beside the S readings", "GUARD-BASE-WITNESS stage=A cell=c8-100 leg=0 arm=B fed_over_truth n=12" in gh and "witness=" in gh, [x for x in gh.splitlines() if "WITNESS" in x])
 # a silent member's rows are labelled, not dropped: the gauge at 0 on four of twelve S rows
 rows_s = synth("c2-100", "BPC", law=LAW, extra=TC_OK) + synth("c8-100", "BPC", law=LAW, extra=tw(0.97))
 k_ = 0
@@ -299,5 +342,7 @@ mlc = [regc["members"][1]["law"]] + [dict(cc, arms=regc["members"][1]["arms"]) f
 r8 = {"arm": "C", "stage": "A", "cell": "c8-100", "status": "LIVE", "law": {"ldm[2]": 50.0, "ld[1]": 0.0}}
 r2 = dict(r8, cell="c2-100")
 check("a cell-scoped `also` (ld > 0 at A/c8-100): a C row at A c8 with ld = 0 voids as VOID-INERT, the same row at A c2 is not read by it", fam._status(r8, mlc) == "VOID-INERT" and fam._status(r2, mlc) == "LIVE")
+res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK)}, no8=True)
+check("an absent clause cell is ABS-FAIL: the change fixes T-window and the stage has no A/c8 rows", res.verdict == "ABS-FAIL" and any(a["clause"] == "T-window" and "no rows" in a.get("detail", "") for a in res.abs_lines), (res.verdict, res.abs_lines[-2:]))
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
