@@ -293,3 +293,217 @@ pub fn bound_summary() -> String {
     let sent: Vec<String> = CODED_SENT.iter().map(|a| a.load(Relaxed).to_string()).collect();
     format!("[BOUND] below_floor_coded={} sent={}", CODED_BELOW_FLOOR.load(Relaxed), sent.join(","))
 }
+
+// ── SACK-report and gap-cap seams (docs/derivations/full-store-holes.md) ──
+//
+// Test builds only; the release binary keeps the constants. Read once per
+// process, like the rest of this module.
+//
+// * `RWM_TEST_NACK_GAPS=<n>`: the gaps one SACK report yields to the sender's
+//   repair loop (`sack_to_gaps`; shipped `MAX_NACK_GAPS` = 20).
+// * `RWM_TEST_SACK_RANGES=<n>`: the ranges the receiver encodes
+//   (`received_sack_ranges`; shipped `MAX_SACK_RANGES` = 64). Above 64 the
+//   report no longer fits one control datagram, so the wire still carries the
+//   64-range prefix and the rest rides an in-process side channel keyed by
+//   the wire report's own content (`sack_ext_put` / `sack_ext_get`): it
+//   arrives with that datagram, is lost with it, and costs no wire bytes.
+
+fn env_cap(key: &str) -> Option<usize> {
+    std::env::var(key).ok().and_then(|v| v.parse().ok())
+}
+
+pub fn nack_gap_cap(shipped: usize) -> usize {
+    static C: OnceLock<Option<usize>> = OnceLock::new();
+    C.get_or_init(|| env_cap("RWM_TEST_NACK_GAPS")).unwrap_or(shipped)
+}
+
+pub fn sack_range_cap(shipped: usize) -> usize {
+    static C: OnceLock<Option<usize>> = OnceLock::new();
+    C.get_or_init(|| env_cap("RWM_TEST_SACK_RANGES")).unwrap_or(shipped)
+}
+
+type ExtKey = (u64, u64, u64);
+const SACK_EXT_KEEP: usize = 8192;
+static SACK_EXT: std::sync::Mutex<std::collections::VecDeque<(ExtKey, Vec<(u64, u64)>)>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+static SACK_EXT_PUT: AtomicU64 = AtomicU64::new(0);
+static SACK_EXT_HIT: AtomicU64 = AtomicU64::new(0);
+static GAP_REPORTS: AtomicU64 = AtomicU64::new(0);
+static GAP_CAPPED: AtomicU64 = AtomicU64::new(0);
+static GAPS_OUT: AtomicU64 = AtomicU64::new(0);
+static RANGES_IN: AtomicU64 = AtomicU64::new(0);
+
+/// Receiver side: a report longer than the wire's cap keeps its wire prefix
+/// and parks the rest under that prefix's key.
+pub fn sack_ext_cut(next_expected: u64, ranges: &mut Vec<(u64, u64)>, wire_cap: usize) {
+    if ranges.len() > wire_cap {
+        let rest = ranges.split_off(wire_cap);
+        sack_ext_put(next_expected, ranges[wire_cap - 1], rest);
+    }
+}
+
+/// Sender side: a full wire prefix picks up the rest of its report.
+pub fn sack_ext_extend(next_expected: u64, mut ranges: Vec<(u64, u64)>, wire_cap: usize) -> Vec<(u64, u64)> {
+    if ranges.len() == wire_cap {
+        if let Some(rest) = sack_ext_get(next_expected, ranges[wire_cap - 1]) {
+            ranges.extend(rest);
+        }
+    }
+    ranges
+}
+
+/// The receiver cut a report at the wire's 64: keep the rest under the wire
+/// prefix's key (`next_expected`, its last range).
+fn sack_ext_put(next_expected: u64, last: (u64, u64), rest: Vec<(u64, u64)>) {
+    SACK_EXT_PUT.fetch_add(1, Relaxed);
+    let mut q = SACK_EXT.lock().unwrap();
+    if q.len() >= SACK_EXT_KEEP {
+        q.pop_front();
+    }
+    q.push_back(((next_expected, last.0, last.1), rest));
+}
+
+/// The sender received a full 64-range prefix: the rest of that report, if
+/// the receiver cut one with this key.
+fn sack_ext_get(next_expected: u64, last: (u64, u64)) -> Option<Vec<(u64, u64)>> {
+    let q = SACK_EXT.lock().unwrap();
+    let k = (next_expected, last.0, last.1);
+    let hit = q.iter().rev().find(|(kk, _)| *kk == k).map(|(_, v)| v.clone());
+    if hit.is_some() {
+        SACK_EXT_HIT.fetch_add(1, Relaxed);
+    }
+    hit
+}
+
+/// One `sack_to_gaps` call: ranges in, gaps out, cut at the gap cap.
+pub fn on_sack_to_gaps(ranges: usize, gaps: usize, capped: bool) {
+    GAP_REPORTS.fetch_add(1, Relaxed);
+    RANGES_IN.fetch_add(ranges as u64, Relaxed);
+    GAPS_OUT.fetch_add(gaps as u64, Relaxed);
+    GAP_CAPPED.fetch_add(capped as u64, Relaxed);
+}
+
+/// `[FSEAM] ...`: the caps in force and their bind counts (both peers).
+pub fn fullstore_summary() -> String {
+    format!(
+        "[FSEAM] sack_cap={} gap_cap={} reports={} ranges={} gaps={} gap_capped={} ext_put={} ext_hit={}",
+        sack_range_cap(crate::net::MAX_SACK_RANGES),
+        nack_gap_cap(crate::net::MAX_NACK_GAPS),
+        GAP_REPORTS.load(Relaxed),
+        RANGES_IN.load(Relaxed),
+        GAPS_OUT.load(Relaxed),
+        GAP_CAPPED.load(Relaxed),
+        SACK_EXT_PUT.load(Relaxed),
+        SACK_EXT_HIT.load(Relaxed)
+    )
+}
+
+// ── Placement's window seam (docs/derivations/sim-c8-honest-inputs.md) ──
+//
+// * `RWM_TEST_PLACE_WIN=<w0>,<w1>,...`: the window W_i that placement's load
+//   term (I_i/W_i)·s_i reads (`PathState::expected_delivery_load_at`), per
+//   path id, in place of Copa's cwnd. Nothing else reads it: `available()`,
+//   the repair clamp and Copa keep the real cwnd. Unset (or a path id past
+//   the list): the real cwnd, unchanged.
+
+static PW_CALLS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static PW_SET: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+
+fn place_win_cfg() -> &'static Vec<f64> {
+    static C: OnceLock<Vec<f64>> = OnceLock::new();
+    C.get_or_init(|| {
+        std::env::var("RWM_TEST_PLACE_WIN")
+            .map(|v| v.split(',').filter_map(|x| x.trim().parse::<f64>().ok()).filter(|x| *x > 0.0).collect())
+            .unwrap_or_default()
+    })
+}
+
+/// The window placement's load term divides by: the seam's value for this
+/// path if set, else the real cwnd.
+pub fn place_window(path: crate::scheduler::PathId, cwnd: f64) -> f64 {
+    let i = path as usize;
+    if i < PW_CALLS.len() {
+        PW_CALLS[i].fetch_add(1, Relaxed);
+    }
+    match place_win_cfg().get(i) {
+        Some(w) => {
+            if i < PW_SET.len() {
+                PW_SET[i].fetch_add(1, Relaxed);
+            }
+            *w
+        }
+        None => cwnd,
+    }
+}
+
+/// `[PWSEAM] win=<list> p<i>=<overridden>/<calls> ...`: the seam's values and
+/// how many load-term reads it served per path (both peers of the process).
+pub fn place_window_summary() -> String {
+    let w: Vec<String> = place_win_cfg().iter().map(|x| format!("{x}")).collect();
+    let mut s = format!("[PWSEAM] win={}", if w.is_empty() { "-".to_string() } else { w.join(",") });
+    for i in 0..PW_CALLS.len() {
+        s.push_str(&format!(" p{i}={}/{}", PW_SET[i].load(Relaxed), PW_CALLS[i].load(Relaxed)));
+    }
+    s
+}
+
+// ── Placement's excess-load seam (sim-c8-honest-inputs.md, round 2) ──
+//
+// * `RWM_TEST_PLACE_EXCESS=1`: placement's load term charges only the
+//   in-flight above the window, E_i = ((I_i − W_i)⁺/W_i)·s_i + (½ + ε_i)·ŵ_i,
+//   in place of (I_i/W_i)·s_i + (½ + ε_i)·ŵ_i. W_i is what the term reads
+//   (the window seam's value when that is set). A test of the law's form, not
+//   a candidate fix. Unset: the shipped term, unchanged.
+
+static PX_CALLS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static PX_POS: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+
+fn place_excess_on() -> bool {
+    static C: OnceLock<bool> = OnceLock::new();
+    *C.get_or_init(|| std::env::var("RWM_TEST_PLACE_EXCESS").is_ok_and(|v| v == "1"))
+}
+
+/// The excess-load price, or `None` (the shipped term runs) when the seam is off.
+pub fn place_excess(path: crate::scheduler::PathId, in_flight: f64, window: f64, srtt: f64, eps: f64, wire: f64) -> Option<f64> {
+    if !place_excess_on() {
+        return None;
+    }
+    let i = path as usize;
+    let excess = (in_flight - window).max(0.0);
+    if i < PX_CALLS.len() {
+        PX_CALLS[i].fetch_add(1, Relaxed);
+        PX_POS[i].fetch_add((excess > 0.0) as u64, Relaxed);
+    }
+    Some((excess / window) * srtt + (0.5 + eps) * wire)
+}
+
+/// `[PXSEAM] on=<0|1> p<i>=<excess > 0>/<calls> ...`: the excess seam's
+/// execution witness, and how often the excess term is non-zero per path.
+pub fn place_excess_summary() -> String {
+    let mut s = format!("[PXSEAM] on={}", place_excess_on() as u8);
+    for i in 0..PX_CALLS.len() {
+        s.push_str(&format!(" p{i}={}/{}", PX_POS[i].load(Relaxed), PX_CALLS[i].load(Relaxed)));
+    }
+    s
+}
+
+// ── Placement temperature echo (sim-c8-honest-inputs.md, round 2 redesign) ──
+//
+// `[PTSEAM] t=<T>`: the temperature placement read, from the resolved gate
+// (`place_temperature()`), not a re-parse of `RWM_PLACE_T`: it shows the value
+// behaviour used, including an override that arrived too late to be read.
+pub fn place_t_summary() -> String {
+    format!("[PTSEAM] t={}", crate::scheduler::place::place_temperature())
+}
+
+/// `RWM_TEST_HOFF_L_MS=<ms>` (≥ 2): the hand-off gate's reserve L pinned at
+/// this value, split evenly over the two timer terms (ℓ = 0). The simulator's
+/// timers fire on time, so its measured L is the 2 ms floor sum against the
+/// VM's ≈ 7 ms (reg-gate-static-screen §2.3); this lets a sim arm run the gate
+/// at the VM's reserve. Inert unless set; `[HOFF]` prints the pinned terms.
+pub fn hoff_l_s() -> Option<f64> {
+    static L: OnceLock<Option<f64>> = OnceLock::new();
+    *L.get_or_init(|| {
+        std::env::var("RWM_TEST_HOFF_L_MS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|ms| ms.is_finite() && *ms >= 2.0).map(|ms| ms / 1e3)
+    })
+}

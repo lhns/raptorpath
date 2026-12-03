@@ -1,0 +1,4 @@
+source                         w (dgrams)       S at q=1/6.3               deaths in 4612 marks (a=0.16-0.28)   S at q=0.5
+sim on main, b_hat = s/1 ms    [4, 5, 6]        3.7e-02..5.3e-02         28..68                         1.9e-06..7.6e-06
+sim with b_hat at the link     [43, 51, 58]     4.7e-06..6.3e-05         0.0035..0.081                         4.2e-22..1.4e-17
+VM 69b/70a ProbeRtt dips       [256, 379, 729]  2.0e-56..6.4e-21         1.5e-53..8.3e-18                         4.3e-224..1.1e-81

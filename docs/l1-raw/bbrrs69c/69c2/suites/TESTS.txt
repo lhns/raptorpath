@@ -1,0 +1,2 @@
+ENGINE-SUITES-REUSED (plan 69: the engine suites ran in CI on the merged trees, section 17.7 items 1 to 3; the tools tests run)
+TOOLS-TESTS-REUSED ~/n69c1/ld/run/suites

@@ -1,0 +1,30 @@
+## c8 io: within-group SD of ln io by session/arm (rescaled deviations)
+  ('bbrrs69c/69c1/g3/diag-ld', 'BASE'): n 12 SD ln io 7.8 %  SD ln X 37 %
+  ('bbrrs69c/69c1/g3/diag-ld', 'Z'): n 12 SD ln io 9.1 %  SD ln X 21 %
+  ('hoff69/69a/g1/diag-ld', 'BASE'): n 12 SD ln io 13.0 %  SD ln X 46 %
+  ('hoff69/69a/g2/diag-ld', 'BASE'): n 12 SD ln io 9.1 %  SD ln X 34 %
+  ('hoff69/69a/g2/diag-ld', 'CAND'): n 12 SD ln io 11.9 %  SD ln X 26 %
+  ('hoff69/69b/a/diag-ld', 'B'): n 6 SD ln io 34.5 %  SD ln X 35 %
+  ('hoff69/69b/a/diag-ld', 'Z'): n 6 SD ln io 10.5 %  SD ln X 33 %
+  ('hoff69/69b/k/diag-ld', 'B'): n 6 SD ln io 7.8 %  SD ln X 31 %
+  ('s70/run70a', 'P1024'): n 6 SD ln io 9.2 %  SD ln X 20 %
+  ('s70/run70a', 'P1536'): n 6 SD ln io 7.2 %  SD ln X 13 %
+  ('s70/run70a', 'P2048'): n 6 SD ln io 6.9 %  SD ln X 31 %
+  pooled: SD ln io 12.8 %; excluding 69b/a: 9.7 %
+## sigma table variants (log space)
+  c8 io all (doc): rows 96 elasticity -0.127 R2 0.10 | n=1: dip 4.1 .. total 12.3 %; n=6: dip 1.7 .. total 4.7 %; n=12: dip 1.2 .. total 3.6 %
+  c8 io without 69b/a: rows 84 elasticity -0.124 R2 0.16 | n=1: dip 4.0 .. total 9.6 %; n=6: dip 1.7 .. total 4.4 %; n=12: dip 1.2 .. total 3.3 %
+  c8 io, BASE/B/P2048 cap-4096 main rows w/o 69b/a: rows 48 elasticity -0.145 R2 0.33 | n=1: dip 5.4 .. total 9.5 %; n=6: dip 2.3 .. total 3.9 %; n=12: dip 1.6 .. total 2.9 %
+  c8 io X_first<1000: rows 92 elasticity -0.064 R2 0.02 | n=1: dip 1.7 .. total 12.4 %; n=6: dip 0.8 .. total 4.5 %; n=12: dip 0.6 .. total 3.4 %
+  c2 w0 all (doc): rows 94 elasticity +0.396 R2 0.29 | n=1: dip 14.4 .. total 26.1 %; n=6: dip 5.4 .. total 11.9 %; n=12: dip 3.7 .. total 8.7 %
+  c2 w0 long rows: rows 78 elasticity +0.881 R2 0.90 | n=1: dip 25.9 .. total 27.4 %; n=6: dip 10.5 .. total 12.8 %; n=12: dip 7.2 .. total 9.3 %
+  c2 w0 long, X<1000: rows 74 elasticity +1.008 R2 0.94 | n=1: dip 23.8 .. total 24.3 %; n=6: dip 11.6 .. total 12.2 %; n=12: dip 8.5 .. total 9.7 %
+  c8 w0 all (doc): rows 96 elasticity +0.754 R2 0.89 | n=1: dip 21.2 .. total 22.8 %; n=6: dip 9.3 .. total 11.4 %; n=12: dip 6.8 .. total 8.5 %
+  c8 w0 X<1000: rows 92 elasticity +0.881 R2 0.95 | n=1: dip 20.4 .. total 20.8 %; n=6: dip 10.2 .. total 10.7 %; n=12: dip 8.0 .. total 8.5 %
+  c2 io all (doc): rows 94 elasticity -0.015 R2 0.01 | n=1: dip 0.6 .. total 6.5 %; n=6: dip 0.3 .. total 1.4 %; n=12: dip 0.2 .. total 1.0 %
+  c2 io long: rows 78 elasticity +0.000 R2 0.00 | n=1: dip 0.0 .. total 2.4 %; n=6: dip 0.0 .. total 1.1 %; n=12: dip 0.0 .. total 0.8 %
+## 41d resolution check under redraws of 12 rows (c8 io, pooled within-group log deviations, late set w/o 69b/a)
+  total deviations: q95 mean 10.3 % (SD 3.2); tol mean 15.7 % (SD 4.6); margin tol-q95 mean +5.4 pp (SD 4.7); P(q95 > tol) 0.11
+  dip component removed (y - e x): q95 mean 10.1 % (SD 3.4); tol mean 14.1 % (SD 2.9); margin tol-q95 mean +4.0 pp (SD 3.5); P(q95 > tol) 0.11
+  total, scaled x0.5: q95 mean 5.2 % (SD 1.7); tol mean 7.8 % (SD 2.2); margin tol-q95 mean +2.6 pp (SD 2.2); P(q95 > tol) 0.11
+  normal, same SD: q95 mean 10.8 % (SD 3.5); tol mean 16.0 % (SD 4.0); margin tol-q95 mean +5.2 pp (SD 4.3); P(q95 > tol) 0.10

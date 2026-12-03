@@ -1,0 +1,178 @@
+POST HOC: round 2 re-scored with SOURCE-COLLAPSE >= 1 s as a row void. Not a result.
+== SOURCE-COLLAPSE rows voided: 93: FW192s210(1.0s) FW256s204(3.8s) FW256s206(1.5s) FW272s205(1.0s) FW320s201(2.0s) FW336s209(4.5s) FWW256s231(2.0s) FWW272s203(6.2s) FWW272s210(6.5s) FWW288s209(6.0s) FWW288s212(8.2s) FWW320s201(1.0s) FWW320s209(1.5s) FWW320s212(3.5s) FWW336s209(1.5s) FWW336s212(2.2s) FWW336s216(3.2s) FWW384s204(4.2s) FWW448s203(4.8s) FWW448s209(1.2s) FWXW192s208(1.8s) FWXW224s206(1.0s) FWXW224s207(1.5s) FWXW224s210(1.0s) FWXW256s205(1.8s) FWXW256s206(1.8s) FWXW272s207(2.0s) FWXW304s201(1.0s) FWXW304s203(7.5s) FWXW336s207(1.8s) FWXW384s204(3.8s) FWXW384s209(2.5s) FWXW448s209(4.8s) FWXT30W192s203(1.8s) FWXT30W192s206(7.8s) FWXT30W256s222(1.8s) FWXT30W272s203(6.5s) FWXT30W288s207(2.0s) FWXT30W336s201(1.0s) FWXT30W384s203(2.5s) FWXT30W384s204(4.8s) FWXT30W384s208(3.2s) FWXT30W448s205(1.2s) FWXT30W448s207(1.2s) FWXT60W192s201(3.0s) FWXT60W224s209(1.8s) FWXT60W224s210(6.5s) FWXT60W256s210(3.0s) FWXT60W272s201(1.2s) FWXT60W336s205(3.2s) FWXT60W384s203(1.2s) FWXT60W384s205(8.0s) MW192s203(1.0s) MW192s205(1.8s) MW192s210(1.0s) MW224s206(1.5s) MW224s209(7.0s) MW272s210(1.0s) MW272s216(1.8s) MW288s201(2.0s) MW288s212(1.0s) MW288s215(4.0s) MW304s201(1.2s) MW304s209(3.5s) MW304s213(3.2s) MW320s203(1.0s) MW320s209(1.8s) MW336s206(1.0s) MW384s204(2.5s) MW448s209(1.8s) MWW304s209(1.8s) MWW320s205(1.0s) MWW336s203(2.2s) MWT30W192s207(1.0s) MWT30W288s203(1.0s) MWT30W304s203(1.5s) MWT30W304s204(3.5s) MWT30W320s206(12.0s) MWT30W384s206(12.8s) MWT30W448s203(1.2s) MWT60W192s210(1.0s) MWT60W224s201(3.2s) MWT60W224s202(3.0s) MWT60W256s204(6.8s) MWT60W256s222(6.0s) MWT60W272s202(1.8s) MWT60W272s207(1.5s) MWT60W288s208(1.5s) MWT60W288s210(6.8s) MWT60W304s210(1.5s) MWT60W320s201(1.8s) MWT60W384s201(1.0s) MWT60W384s204(1.5s)
+== voids: NO_DATA 21; STALL late 40, pre 23 (goodput fields only); VOID cells none
+  M: n goodput/share 192:6/7 224:7/7 256:11/12 272:14/14 288:11/12 304:13/13 320:10/10 336:13/13 384:7/7 448:9/9 2048:12/13 dyn:1/1
+  MW: n goodput/share 192:10/10 224:9/9 256:14/14 272:10/10 288:10/10 304:8/8 320:8/8 336:9/9 384:10/10 448:9/9 2048:12/12 dyn:7/7
+  F: n goodput/share 192:7/8 224:9/10 256:11/11 272:8/9 288:8/8 304:10/10 320:9/9 336:9/9 384:10/10 448:10/10 2048:12/13 dyn:5/8
+  FW: n goodput/share 192:9/9 224:9/9 256:9/9 272:13/13 288:14/14 304:15/15 320:13/13 336:13/13 384:9/9 448:8/8 2048:14/14 dyn:5/6
+  FWX: n goodput/share 192:9/9 224:5/5 256:12/12 272:9/9 288:8/8 304:8/8 320:9/9 336:9/9 384:8/8 448:8/8 2048:14/14 dyn:8/8
+  MWT30: n goodput/share 192:9/9 224:10/10 256:14/14 272:10/10 288:8/8 304:8/8 320:9/9 336:9/9 384:8/8 448:7/8 2048:12/13 dyn:0/0
+  MWT60: n goodput/share 192:9/9 224:8/8 256:11/11 272:8/8 288:8/8 304:9/9 320:7/7 336:9/9 384:7/7 448:8/8 2048:14/14 dyn:0/0
+  FWXT30: n goodput/share 192:7/7 224:9/9 256:12/12 272:9/9 288:8/8 304:9/10 320:9/10 336:9/9 384:6/7 448:6/7 2048:11/12 dyn:0/0
+  FWXT60: n goodput/share 192:8/8 224:8/8 256:12/12 272:9/9 288:10/10 304:10/10 320:10/10 336:8/8 384:8/8 448:9/9 2048:13/13 dyn:0/0
+== witness R (release identity): PASS (carried from reg7.out)
+== witness I (identity rows): PASS carried from reg7.out
+  arm witness M: PASS (seamW True seamX True T-echo True gate-off True count True)
+  arm witness MW: PASS (seamW True seamX True T-echo True gate-off True count True)
+  arm witness F: PASS (seamW True seamX True T-echo True gate-off True count True)
+  arm witness FW: PASS (seamW True seamX True T-echo True gate-off True count True)
+  arm witness FWX: PASS (seamW True seamX True T-echo True gate-off True count True)
+  arm witness MWT30: PASS (seamW True seamX True T-echo True gate-off True count True)
+  arm witness MWT60: PASS (seamW True seamX True T-echo True gate-off True count True)
+  arm witness FWXT30: PASS (seamW True seamX True T-echo True gate-off True count True)
+  arm witness FWXT60: PASS (seamW True seamX True T-echo True gate-off True count True)
+== pooled W 2048 control (arms M/MW/F/FW): 106.11 Mbit/s, n = 50 (needs >= 30)
+   sensitivity, FWX included: 106.36 Mbit/s, n = 64; W95 at that control: M:325.8 MW:300.3 F:324.6 FW:320.8 FWX:300.6 MWT30:304.2 MWT60:319.8 FWXT30:301.2 FWXT60:305.9
+  M: gp/ctl 192:0.840 224:0.850 256:0.889 272:0.907 288:0.923 304:0.934 320:0.948 336:0.959 384:0.989 448:1.000  W95 = 322.6 [318.2, 333.1]
+  MW: gp/ctl 192:0.784 224:0.831 256:0.888 272:0.917 288:0.937 304:0.957 320:0.973 336:0.986 384:1.015 448:1.025  W95 = 298.6 [286.7, 304.3]
+  F: gp/ctl 192:0.832 224:0.856 256:0.891 272:0.910 288:0.924 304:0.938 320:0.948 336:0.962 384:0.982 448:0.993  W95 = 322.0 [315.2, 329.1]
+  FW: gp/ctl 192:0.805 224:0.846 256:0.892 272:0.914 288:0.929 304:0.941 320:0.952 336:0.963 384:0.989 448:1.009  W95 = 317.6 [312.0, 326.5]
+  FWX: gp/ctl 192:0.810 224:0.885 256:0.900 272:0.919 288:0.935 304:0.957 320:0.972 336:0.990 384:1.014 448:1.024  W95 = 299.1 [296.1, 303.6]
+  MWT30: gp/ctl 192:0.763 224:0.807 256:0.877 272:0.905 288:0.931 304:0.952 320:0.969 336:0.982 384:1.013 448:1.023  W95 = 302.6 [292.7, 314.4]
+  MWT60: gp/ctl 192:0.716 224:0.757 256:0.838 272:0.873 288:0.906 304:0.928 320:0.953 336:0.972 384:0.995 448:1.008  W95 = 318.3 [313.4, 334.5]
+  FWXT30: gp/ctl 192:0.788 224:0.830 256:0.885 272:0.911 288:0.935 304:0.956 320:0.977 336:0.991 384:1.016 448:1.026  W95 = 299.5 [288.7, 304.5]
+  FWXT60: gp/ctl 192:0.704 224:0.774 256:0.848 272:0.888 288:0.922 304:0.950 320:0.972 336:0.988 384:1.011 448:1.024  W95 = 304.3 [300.9, 308.9]
+== share curves S(W) (s0 ms)
+  M | nan (nan) | nan (nan) | 0.0326 (20.8) | 0.0457 (21.0) | 0.0587 (22.0) | 0.0683 (23.0) | 0.0846 (24.0) | 0.0930 (25.0) | nan (nan) | 0.1253 (32.0)
+  MW | 0.0435 (17.0) | 0.0640 (18.0) | 0.0847 (19.0) | 0.0967 (19.5) | 0.1090 (20.0) | 0.1170 (21.0) | 0.1254 (22.0) | 0.1341 (22.5) | 0.1461 (25.0) | 0.1490 (29.0)
+  F | 0.0074 (17.0) | 0.0171 (19.0) | 0.0459 (20.0) | 0.0525 (21.0) | 0.0726 (21.5) | 0.0875 (22.0) | 0.1033 (23.0) | 0.1081 (24.0) | 0.1232 (26.0) | 0.1257 (30.8)
+  FW | 0.0409 (17.0) | 0.0516 (18.0) | 0.0627 (20.0) | 0.0702 (21.0) | 0.0769 (22.0) | 0.0850 (23.0) | 0.0922 (24.0) | 0.1002 (25.0) | 0.1201 (28.0) | 0.1394 (32.0)
+  FWX | 0.0100 (17.0) | nan (nan) | 0.0624 (19.0) | 0.0801 (20.0) | 0.0966 (20.5) | 0.1131 (21.0) | 0.1251 (22.0) | 0.1331 (22.0) | 0.1448 (26.0) | 0.1504 (30.0)
+  MWT30 | 0.0898 (16.5) | 0.1053 (17.2) | 0.1188 (18.0) | 0.1267 (19.0) | 0.1336 (19.0) | 0.1404 (20.0) | 0.1456 (21.0) | 0.1506 (22.0) | 0.1560 (24.2) | 0.1559 (28.2)
+  MWT60 | 0.1602 (16.0) | 0.1675 (17.0) | 0.1708 (17.0) | 0.1725 (18.0) | 0.1727 (18.0) | 0.1726 (19.0) | nan (nan) | 0.1694 (20.0) | nan (nan) | 0.1636 (27.0)
+  FWXT30 | nan (nan) | 0.0807 (18.0) | 0.1081 (19.0) | 0.1206 (19.0) | 0.1330 (19.5) | 0.1395 (20.0) | 0.1441 (21.0) | 0.1482 (22.0) | nan (nan) | nan (nan)
+  FWXT60 | 0.1616 (16.0) | 0.1663 (17.0) | 0.1666 (18.0) | 0.1658 (18.0) | 0.1654 (19.0) | 0.1644 (19.5) | 0.1637 (20.0) | 0.1639 (21.0) | 0.1637 (24.8) | 0.1633 (29.0)
+== per-arm verdicts (§5.4)
+  MW: W95 298.6  r = 0.48 [0.43, 0.74] (dropped resamples 0.0%)  -> PARTIAL; r's interval straddles 0.7
+  F: W95 322.0  r = 0.01 [-0.04, 0.20] (dropped resamples 0.0%)  -> LEAVES
+  FW: W95 317.6  r = 0.10 [0.04, 0.26] (dropped resamples 0.0%)  -> LEAVES
+  FWX: W95 299.1  r = 0.47 [0.44, 0.57] (dropped resamples 0.0%)  -> PARTIAL
+  MWT30: W95 302.6  r = 0.40 [0.17, 0.63] (dropped resamples 0.0%)  -> PARTIAL; r's interval straddles 0.3
+  MWT60: W95 318.3  r = 0.09 [-0.26, 0.26] (dropped resamples 0.0%)  -> UNSCOREABLE (deciding cells [304, 320, 288, 320])
+  FWXT30: W95 299.5  r = 0.46 [0.41, 0.68] (dropped resamples 0.0%)  -> PARTIAL
+  FWXT60: W95 304.3  r = 0.37 [0.31, 0.48] (dropped resamples 0.0%)  -> PARTIAL
+== decision lines (§5.5); each reads only the arms it names
+  D1 count fix alone (F): the count fix alone leaves the spill queue
+  D2 window alone, count still main's undercount (MW): the honest window partly removes the spill queue while placement reads main's count; not an inputs-suffice outcome
+  D3 both inputs honest (FW): with both inputs honest, placement leaves the spill queue
+  D4 load-term form (FWX against FW): LOAD-TERM FORM: charging pipe occupancy as queue holds part of the queue under honest inputs; W95(FWX) - W95(FW) = -18.6 [-24.1, -14.5] (a reading of the law, not a fix candidate)
+  D5 FWX against MW: W95(FWX) - W95(MW) = 0.5 [-2.9, 11.8]: not separated
+  D6 temperature on the FWX machine (positive control): NOT T EITHER (to 0.60): neither the excess form nor a hotter T removes it; the cause is outside this experiment
+  D6 temperature on the MW machine: NOT DECIDED (MWT60 UNSCOREABLE; no scoreable hotter arm removes it)
+== predictions (§5.6)
+  R1 M: outside at [] of 4 scoreable -> UNSCORED
+  R1 MW: outside at [] of 7 scoreable -> HOLDS
+  R1 F: outside at [] of 7 scoreable -> HOLDS
+  R1 FW: outside at [] of 7 scoreable -> HOLDS
+  R2 MW > M at W <= 320: NOT SHOWN (MW <= M at [])
+  R3: UNSCORED
+  R4 FW < MW at 224-384: HOLDS (FW >= MW at [])
+  W95 M in 309.0-347.5: 322.6 [318.2, 333.1] -> HOLDS
+  W95 MW in 278.0-303.1: 298.6 [286.7, 304.3] -> HOLDS
+  W95 F in 307.6-379.0: 322.0 [315.2, 329.1] -> HOLDS
+  W95 FW in 283.8-330.3: 317.6 [312.0, 326.5] -> HOLDS
+  W95 FWX in 273.7-304.4: 299.1 [296.1, 303.6] -> HOLDS
+  W95 MWT30 in 244.1-270.9: 302.6 [292.7, 314.4] -> REFUTED
+  W95 FWXT30 in 249.0-281.7: 299.5 [288.7, 304.5] -> REFUTED
+  V MW predicted ['PARTIAL']: PARTIAL -> HOLDS
+  V F predicted ['LEAVES']: LEAVES -> HOLDS
+  V FW predicted ['LEAVES']: LEAVES -> HOLDS
+  V FWX predicted ['PARTIAL', 'REMOVES']: PARTIAL -> HOLDS
+  V MWT30 predicted ['REMOVES']: PARTIAL -> REFUTED
+  V FWXT30 predicted ['REMOVES']: PARTIAL -> REFUTED
+  X1: UNSCORED
+  X2 s0,FWX(320) = 22.0 ms (20-23.5), below FW's 24.0: difference [-2.0, -1.0] -> HOLDS
+  X3 S_FWX/model in 0.8-1.25 at 256-320: outside at [] of 5 -> HOLDS
+  T1 S(192) >= 0.15 at T 0.60: MWT60 0.160, FWXT60 0.162 -> HOLDS
+== readouts
+  count witness k0/k1/a1 M: 192:0.46/0.00/-3 224:0.47/0.15/-5 256:0.51/0.17/-13 272:0.51/0.17/-18 288:0.50/0.19/-23 304:0.48/0.20/-27 320:0.52/0.22/-34 336:0.50/0.26/-36 384:0.47/0.29/-47 448:0.42/0.33/-54
+  count witness k0/k1/a1 MW: 192:0.54/0.18/-15 224:0.55/0.18/-24 256:0.54/0.17/-34 272:0.52/0.16/-41 288:0.53/0.16/-48 304:0.53/0.16/-54 320:0.51/0.16/-59 336:0.50/0.15/-68 384:0.46/0.14/-82 448:0.40/0.12/-102
+  count witness k0/k1/a1 F: 192:1.06/3.47/8 224:1.07/2.49/12 256:1.09/1.69/15 272:1.07/1.64/16 288:1.08/1.47/18 304:1.08/1.41/18 320:1.09/1.40/21 336:1.06/1.41/24 384:1.07/1.37/28 448:1.06/1.34/30
+  count witness k0/k1/a1 FW: 192:1.11/1.47/8 224:1.11/1.40/10 256:1.08/1.34/11 272:1.08/1.39/13 288:1.07/1.35/14 304:1.06/1.32/14 320:1.07/1.30/15 336:1.06/1.30/16 384:1.07/1.29/19 448:1.05/1.27/24
+  count witness k0/k1/a1 FWX: 192:1.07/2.78/8 224:1.08/1.89/12 256:1.08/1.49/15 272:1.07/1.40/16 288:1.09/1.35/18 304:1.09/1.34/20 320:1.07/1.31/21 336:1.10/1.27/21 384:1.07/1.23/21 448:1.08/1.21/23
+  count witness k0/k1/a1 MWT30: 192:0.55/0.19/-29 224:0.56/0.20/-37 256:0.54/0.19/-47 272:0.52/0.18/-54 288:0.55/0.18/-58 304:0.51/0.17/-66 320:0.51/0.17/-70 336:0.51/0.15/-79 384:0.44/0.14/-92 448:0.38/0.12/-113
+  count witness k0/k1/a1 MWT60: 192:0.62/0.22/-48 224:0.62/0.20/-58 256:0.58/0.19/-68 272:0.58/0.18/-74 288:0.58/0.18/-79 304:0.55/0.17/-84 320:0.53/0.17/-90 336:0.52/0.16/-95 384:0.43/0.14/-111 448:0.39/0.12/-133
+  count witness k0/k1/a1 FWXT30: 192:1.09/1.30/7 224:1.10/1.30/10 256:1.10/1.22/11 272:1.09/1.24/14 288:1.11/1.22/16 304:1.09/1.23/17 320:1.09/1.20/16 336:1.10/1.20/17 384:1.06/1.18/18 448:1.07/1.16/18
+  count witness k0/k1/a1 FWXT60: 192:1.13/1.13/8 224:1.17/1.15/11 256:1.15/1.16/13 272:1.11/1.15/13 288:1.13/1.13/12 304:1.14/1.13/12 320:1.09/1.12/11 336:1.12/1.13/13 384:1.09/1.13/15 448:1.08/1.11/14
+  leg-1 LATE share of ticks with I1 > W1 = 95.4, FWX: 192:0.00 224:0.00 256:0.01 272:0.02 288:0.03 304:0.14 320:0.38 336:0.66 384:0.97 448:0.99
+  leg-1 LATE share of ticks with I1 > W1 = 95.4, FWXT30: 192:0.00 224:0.01 256:0.01 272:0.04 288:0.22 304:0.46 320:0.64 336:0.82 384:0.98 448:1.00
+  leg-1 LATE share of ticks with I1 > W1 = 95.4, FWXT60: 192:0.03 224:0.14 256:0.46 272:0.64 288:0.78 304:0.88 320:0.92 336:0.94 384:0.99 448:1.00
+  FWX at W 192: I0/W0 = 1.107; excess non-zero share on leg 0 = 0.611
+  FWXT30 at W 192: I0/W0 = 1.003; excess non-zero share on leg 0 = 0.226
+  FWXT60 at W 192: I0/W0 = 0.795; excess non-zero share on leg 0 = 0.004
+== stall readout (§5.7)
+STALL-late c8-100@def-FW192-s205-r1-a1-all.log
+STALL-pre c8-100@def-FW192-s206-r1-a1-all.log
+STALL-pre c8-100@def-FW2048-s206-r1-a1-all.log
+STALL-pre c8-100@def-FW224-s206-r1-a1-all.log
+STALL-pre c8-100@def-FW256-s206-r1-a1-all.log
+STALL-pre c8-100@def-FW272-s206-r1-a1-all.log
+STALL-late c8-100@def-FW288-s206-r1-a1-all.log
+STALL-late c8-100@def-FW288-s209-r1-a1-all.log
+STALL-late c8-100@def-FWWdyn-s201-r1-a1-all.log
+STALL-late c8-100@def-FWWdyn-s203-r1-a1-all.log
+STALL-late c8-100@def-FWWdyn-s204-r1-a1-all.log
+STALL-pre c8-100@def-FWWdyn-s206-r1-a1-all.log
+STALL-late c8-100@def-FWWdyn-s210-r1-a1-all.log
+STALL-late c8-100@def-FWXT30W2048-s204-r1-a1-all.log
+STALL-pre c8-100@def-FWXT30W2048-s206-r1-a1-all.log
+STALL-late c8-100@def-FWXT30W2048-s210-r1-a1-all.log
+STALL-pre c8-100@def-FWXT30W288-s206-r1-a1-all.log
+STALL-pre c8-100@def-FWXT30W304-s206-r1-a1-all.log
+STALL-pre c8-100@def-FWXT30W320-s206-r1-a1-all.log
+STALL-pre c8-100@def-FWXT30W384-s206-r1-a1-all.log
+STALL-pre c8-100@def-FWXT30W448-s206-r1-a1-all.log
+STALL-late c8-100@def-FWXW224-s205-r1-a1-all.log
+STALL-late c8-100@def-FWXWdyn-s202-r1-a1-all.log
+STALL-late c8-100@def-FWXWdyn-s209-r1-a1-all.log
+STALL-pre c8-100@def-FWdyn-s202-r1-a1-all.log
+STALL-pre c8-100@def-FWdyn-s206-r1-a1-all.log
+STALL-pre c8-100@def-FWdyn-s207-r1-a1-all.log
+STALL-late c8-100@def-FWdyn-s209-r1-a1-all.log
+STALL-pre c8-100@def-MW192-s206-r1-a1-all.log
+STALL-pre c8-100@def-MW2048-s206-r1-a1-all.log
+STALL-pre c8-100@def-MW224-s206-r1-a1-all.log
+STALL-pre c8-100@def-MW256-s206-r1-a1-all.log
+STALL-late c8-100@def-MW256-s209-r1-a1-all.log
+STALL-pre c8-100@def-MW288-s206-r1-a1-all.log
+STALL-late c8-100@def-MW288-s209-r1-a1-all.log
+STALL-late c8-100@def-MW320-s206-r1-a1-all.log
+STALL-late c8-100@def-MW320-s208-r1-a1-all.log
+STALL-late c8-100@def-MW320-s215-r1-a1-all.log
+STALL-late c8-100@def-MW320-s216-r1-a1-all.log
+STALL-late c8-100@def-MW336-s204-r1-a1-all.log
+STALL-late c8-100@def-MW336-s205-r1-a1-all.log
+STALL-late c8-100@def-MW384-s205-r1-a1-all.log
+STALL-late c8-100@def-MW384-s209-r1-a1-all.log
+STALL-pre c8-100@def-MWT30W2048-s206-r1-a1-all.log
+STALL-late c8-100@def-MWT30W2048-s209-r1-a1-all.log
+STALL-pre c8-100@def-MWT30W320-s206-r1-a1-all.log
+STALL-pre c8-100@def-MWT30W448-s206-r1-a1-all.log
+STALL-late c8-100@def-MWW2048-s204-r1-a1-all.log
+STALL-late c8-100@def-MWW304-s201-r1-a1-all.log
+STALL-late c8-100@def-MWW320-s201-r1-a1-all.log
+STALL-late c8-100@def-MWW448-s206-r1-a1-all.log
+STALL-late c8-100@def-MWWdyn-s202-r1-a1-all.log
+STALL-late c8-100@def-MWWdyn-s208-r1-a1-all.log
+STALL-late c8-100@def-MWWdyn-s210-r1-a1-all.log
+STALL-late c8-100@def-MWdyn-s201-r1-a1-all.log
+STALL-late c8-100@def-MWdyn-s203-r1-a1-all.log
+STALL-late c8-100@def-MWdyn-s204-r1-a1-all.log
+STALL-late c8-100@def-MWdyn-s205-r1-a1-all.log
+STALL-late c8-100@def-MWdyn-s206-r1-a1-all.log
+STALL-late c8-100@def-MWdyn-s207-r1-a1-all.log
+STALL-late c8-100@def-MWdyn-s208-r1-a1-all.log
+STALL-late c8-100@def-MWdyn-s209-r1-a1-all.log
+STALL-late c8-100@def-MWdyn-s210-r1-a1-all.log
+arm | stall rows static | dynamic | all
+F | 8/117 | 4/9 | 12/126 = 0.095
+FW | 0/143 | 5/10 | 5/153 = 0.033
+FWX | 1/116 | 2/10 | 3/126 = 0.024
+FWXT30 | 8/116 | 0/0 | 8/116 = 0.069
+FWXT60 | 0/115 | 0/0 | 0/115 = 0.000
+M | 15/145 | 9/10 | 24/155 = 0.155
+MW | 4/116 | 3/10 | 7/126 = 0.056
+MWT30 | 4/116 | 0/0 | 4/116 = 0.034
+MWT60 | 0/114 | 0/0 | 0/114 = 0.000
+S1: M 0.155 vs MW 0.056, one-sided Fisher p = 0.0061 -> REFUTED
+S2: F 0.095, FW 0.033, FWX 0.024 -> REFUTED

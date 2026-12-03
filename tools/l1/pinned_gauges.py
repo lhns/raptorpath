@@ -47,6 +47,8 @@ SCOPES = {
     "Realtime low rate: one ack advance per source": [],  # C11, plan 68r LR, outside the seats
     "68v cells: tau_o constant at 2.970 ms": [],  # K12, branch-only
     "paced c2": ["E"],  # K04, block E paced rows (PL is not a seat); no gauge spec
+    "sim: b-hat constant at s / 1 ms on every leg": [],  # K13, simulator only, outside the VM seats
+    "sim c8 static W 192-448: hand_bind 0.00 on G7": [],  # K15, simulator only, gate arm not a seat
 }
 
 # tick predicates: parsed line (plib.parse) -> bool

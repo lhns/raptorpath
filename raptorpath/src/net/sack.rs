@@ -6,7 +6,7 @@
 //! window-ack emission.
 
 use super::*;
-use super::seq_bits::ReceivedSeqs;
+use super::seq_bits::ReceivedSeqs; #[cfg(feature = "test-seams")] macro_rules! seam_cap { ($f:ident, $c:expr) => { crate::test_seams::$f($c) } } #[cfg(not(feature = "test-seams"))] macro_rules! seam_cap { ($f:ident, $c:expr) => { $c } } // test-seams cap overrides (full-store-holes.md)
 
 // ---------------------------------------------------------------------------
 // Gap computation and the SACK encoding (no WindowNack exists on this wire)
@@ -80,13 +80,13 @@ pub fn sack_to_gaps(next_expected: u64, sack_ranges: &[(u64, u64)]) -> Vec<(u64,
     for &(start, end) in sack_ranges {
         if start > expected {
             gaps.push((expected, start - 1));
-            if gaps.len() >= MAX_NACK_GAPS {
-                return gaps;
+            if gaps.len() >= seam_cap!(nack_gap_cap, MAX_NACK_GAPS) {
+                #[cfg(feature = "test-seams")] crate::test_seams::on_sack_to_gaps(sack_ranges.len(), gaps.len(), true); return gaps;
             }
         }
         expected = expected.max(end.saturating_add(1));
     }
-    gaps
+    #[cfg(feature = "test-seams")] crate::test_seams::on_sack_to_gaps(sack_ranges.len(), gaps.len(), false); gaps
 }
 
 /// Charge one retained seq to its placement path's outstanding account —
@@ -549,11 +549,11 @@ pub fn received_sack_ranges<R: ReceivedSeqs + ?Sized>(
         return sack_ranges;
     }
     received.each_run(next_expected, seen, &mut |start, end| {
-        if sack_ranges.len() >= MAX_SACK_RANGES {
+        if sack_ranges.len() >= seam_cap!(sack_range_cap, MAX_SACK_RANGES) {
             return false;
         }
         sack_ranges.push((start, end));
         true
-    });
+    }); #[cfg(feature = "test-seams")] crate::test_seams::sack_ext_cut(next_expected, &mut sack_ranges, MAX_SACK_RANGES);
     sack_ranges
 }

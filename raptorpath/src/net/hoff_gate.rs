@@ -494,7 +494,7 @@ impl HandoffGate {
     pub(crate) fn terms(&self, id: u32) -> Terms {
         if let Some(t) = self.fixed {
             return t;
-        }
+        } #[cfg(feature = "test-seams")] if let Some(l) = crate::test_seams::hoff_l_s() { return Terms { tau_o: Some(l / 2.0), l_o: 0.0, tau_p: Some(l / 2.0), l_p: 0.0 }; } // one line: no panic Location below moves (release identity)
         let o = self.paths.get(&id).map_or((None, 0.0), |p| p.owner);
         Terms { tau_o: o.0, l_o: o.1, tau_p: self.shared.0, l_p: self.shared.1 }
     }

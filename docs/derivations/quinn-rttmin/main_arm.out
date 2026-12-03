@@ -1,0 +1,6 @@
+c1s-400 BASE: path-rows 12, min qcwnd at t >= 1.5 s (kB) min/median/max 17.6/492/6006; client cores min/median/max 1.45/1.57/1.63
+  below 250 kB: BASE-s7-r5-a1 p0 t=4.3s qcwnd=17598 qce=23 (last tick)
+c1s-400 CAND: path-rows 12, min qcwnd at t >= 1.5 s (kB) min/median/max 601.6/625/662; client cores min/median/max 1.58/1.67/1.72
+c1d-400 BASE: path-rows 24, min qcwnd at t >= 1.5 s (kB) min/median/max 191.8/437/834; client cores min/median/max 2.03/2.13/2.25
+  below 250 kB: BASE-s42-r2-a1 p1 t=4.0s qcwnd=191843 qce=6
+c1d-400 CAND: path-rows 24, min qcwnd at t >= 1.5 s (kB) min/median/max 256.9/567/628; client cores min/median/max 2.02/2.27/2.30

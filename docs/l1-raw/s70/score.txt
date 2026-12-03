@@ -1,0 +1,197 @@
+SCORE70 plan=70a rows=36 scored=36 voided=0 tokens=-
+ROW70 c8-100 P2048 s42 r1 status=LIVE dnf=0 problems=- D=4.460 Csrc=3700 F_rt=2520 room_rt=1199 kappa=1.182 pin_src=0.756 sack_atcap=0.979 sp_p50=4719 r_src=11388 p_loss=0.028 succ_open=1910 gp=99.351 cpu_cli=23.970 cpu_srv=32.330 sumcap_pin=0.751 rtp_min0=8.000 rtp_min1=37.000 rtp_med0=99.000 rtp_med1=42.000 reseed_t0=16.300 reseed_t1=10.800 t_src=44.400 completion=48.314 gp_src=108 drain_s=3.914 legdrop=3.000 scw_max0=0.757 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 P1536 s42 r1 status=LIVE dnf=0 problems=- D=2.614 Csrc=2779 F_rt=2118 room_rt=673 kappa=1.298 pin_src=0.795 sack_atcap=0.978 sp_p50=2621 r_src=11386 p_loss=0.029 succ_open=1168 gp=105 cpu_cli=23.770 cpu_srv=31.240 sumcap_pin=0.766 rtp_min0=6.000 rtp_min1=36.000 rtp_med0=110 rtp_med1=38.000 reseed_t0=10.300 reseed_t1=30.300 t_src=44.400 completion=45.885 gp_src=108 drain_s=1.485 legdrop=1.000 scw_max0=0.691 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP1024 s42 r1 status=LIVE dnf=0 problems=- D=1.752 Csrc=2021 F_rt=1670 room_rt=358 kappa=1.582 pin_src=0.797 sack_atcap=0.956 sp_p50=1573 r_src=11378 p_loss=0.028 succ_open=730 gp=106 cpu_cli=23.820 cpu_srv=29.600 sumcap_pin=0.928 rtp_min0=11.000 rtp_min1=40.000 rtp_med0=52.000 rtp_med1=130 reseed_t0=14.500 reseed_t1=10.300 t_src=44.600 completion=45.156 gp_src=108 drain_s=0.556 legdrop=0.000 scw_max0=0.711 scw_max1=0.000 qal_stamps=347 qal_bubbles=19.000 qal_rej=2701
+ROW70 c8-100 P1024 s42 r1 status=LIVE dnf=0 problems=- D=0.710 Csrc=1996 F_rt=2055 room_rt=-51.158 kappa=- pin_src=0.831 sack_atcap=0.432 sp_p50=360 r_src=11386 p_loss=0.028 succ_open=499 gp=107 cpu_cli=22.900 cpu_srv=28.810 sumcap_pin=0.890 rtp_min0=12.000 rtp_min1=41.000 rtp_med0=117 rtp_med1=42.000 reseed_t0=11.500 reseed_t1=10.500 t_src=44.600 completion=44.654 gp_src=108 drain_s=0.054 legdrop=2.000 scw_max0=0.690 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP1536 s42 r1 status=LIVE dnf=0 problems=- D=4.297 Csrc=2959 F_rt=1815 room_rt=1155 kappa=1.205 pin_src=0.733 sack_atcap=0.979 sp_p50=4194 r_src=11413 p_loss=0.028 succ_open=1656 gp=101 cpu_cli=24.640 cpu_srv=32.570 sumcap_pin=0.869 rtp_min0=8.000 rtp_min1=36.000 rtp_med0=70.500 rtp_med1=123 reseed_t0=10.300 reseed_t1=10.300 t_src=44.400 completion=47.308 gp_src=108 drain_s=2.908 legdrop=0.000 scw_max0=0.790 scw_max1=0.000 qal_stamps=434 qal_bubbles=99.000 qal_rej=2711
+ROW70 c8-100 RP2048 s42 r1 status=LIVE dnf=0 problems=- D=6.511 Csrc=3729 F_rt=1886 room_rt=1859 kappa=1.138 pin_src=0.773 sack_atcap=0.959 sp_p50=6816 r_src=11398 p_loss=0.028 succ_open=2523 gp=97.157 cpu_cli=23.900 cpu_srv=31.070 sumcap_pin=0.744 rtp_min0=7.000 rtp_min1=37.000 rtp_med0=59.000 rtp_med1=106 reseed_t0=10.300 reseed_t1=10.800 t_src=44.400 completion=49.405 gp_src=108 drain_s=5.005 legdrop=0.000 scw_max0=0.556 scw_max1=0.233 qal_stamps=758 qal_bubbles=189 qal_rej=4201
+ROW70 c8-100 P1536 s7 r1 status=LIVE dnf=0 problems=- D=2.945 Csrc=2822 F_rt=2056 room_rt=778 kappa=1.299 pin_src=0.773 sack_atcap=0.978 sp_p50=2884 r_src=11415 p_loss=0.030 succ_open=1235 gp=103 cpu_cli=23.400 cpu_srv=30.450 sumcap_pin=0.763 rtp_min0=8.000 rtp_min1=36.000 rtp_med0=62.000 rtp_med1=42.000 reseed_t0=43.100 reseed_t1=10.300 t_src=44.300 completion=46.380 gp_src=108 drain_s=2.080 legdrop=0.000 scw_max0=0.610 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 P1024 s7 r1 status=LIVE dnf=0 problems=- D=0.973 Csrc=2019 F_rt=1859 room_rt=166 kappa=2.047 pin_src=0.757 sack_atcap=0.545 sp_p50=590 r_src=11344 p_loss=0.031 succ_open=587 gp=107 cpu_cli=23.890 cpu_srv=29.980 sumcap_pin=0.931 rtp_min0=12.000 rtp_min1=36.000 rtp_med0=71.000 rtp_med1=39.000 reseed_t0=11.000 reseed_t1=10.300 t_src=44.600 completion=44.913 gp_src=108 drain_s=0.313 legdrop=0.000 scw_max0=0.686 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 P2048 s7 r1 status=LIVE dnf=0 problems=- D=5.116 Csrc=3831 F_rt=2330 room_rt=1518 kappa=1.194 pin_src=0.733 sack_atcap=0.979 sp_p50=5243 r_src=11441 p_loss=0.031 succ_open=2155 gp=98.492 cpu_cli=24.630 cpu_srv=34.040 sumcap_pin=0.747 rtp_min0=10.000 rtp_min1=38.000 rtp_med0=118 rtp_med1=41.000 reseed_t0=11.000 reseed_t1=10.300 t_src=44.400 completion=48.735 gp_src=108 drain_s=4.335 legdrop=0.000 scw_max0=0.747 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP2048 s7 r1 status=LIVE dnf=0 problems=- D=6.566 Csrc=3738 F_rt=1802 room_rt=1954 kappa=1.166 pin_src=0.710 sack_atcap=0.980 sp_p50=6816 r_src=11387 p_loss=0.030 succ_open=2663 gp=94.610 cpu_cli=25.620 cpu_srv=34.550 sumcap_pin=0.755 rtp_min0=6.000 rtp_min1=37.000 rtp_med0=51.000 rtp_med1=49.000 reseed_t0=10.500 reseed_t1=11.500 t_src=44.400 completion=50.735 gp_src=108 drain_s=6.335 legdrop=0.000 scw_max0=0.301 scw_max1=0.109 qal_stamps=863 qal_bubbles=210 qal_rej=4981
+ROW70 c8-100 RP1024 s7 r1 status=LIVE dnf=0 problems=- D=1.483 Csrc=2042 F_rt=1771 room_rt=277 kappa=1.801 pin_src=0.753 sack_atcap=0.978 sp_p50=1180 r_src=11303 p_loss=0.029 succ_open=613 gp=105 cpu_cli=24.310 cpu_srv=29.830 sumcap_pin=0.992 rtp_min0=9.000 rtp_min1=37.000 rtp_med0=73.000 rtp_med1=62.000 reseed_t0=10.300 reseed_t1=10.800 t_src=44.900 completion=45.768 gp_src=107 drain_s=0.868 legdrop=0.000 scw_max0=0.611 scw_max1=0.000 qal_stamps=309 qal_bubbles=26.000 qal_rej=2480
+ROW70 c8-100 RP1536 s7 r1 status=LIVE dnf=0 problems=- D=4.036 Csrc=2820 F_rt=1693 room_rt=1137 kappa=1.232 pin_src=0.756 sack_atcap=0.979 sp_p50=4194 r_src=11408 p_loss=0.030 succ_open=1620 gp=101 cpu_cli=24.840 cpu_srv=32.690 sumcap_pin=0.752 rtp_min0=7.000 rtp_min1=36.000 rtp_med0=68.000 rtp_med1=48.000 reseed_t0=10.300 reseed_t1=10.300 t_src=44.400 completion=47.743 gp_src=108 drain_s=3.343 legdrop=0.000 scw_max0=0.541 scw_max1=0.000 qal_stamps=585 qal_bubbles=95.000 qal_rej=3462
+ROW70 c8-100 P1024 s42 r2 status=LIVE dnf=0 problems=- D=0.769 Csrc=2032 F_rt=1949 room_rt=88.320 kappa=2.760 pin_src=0.684 sack_atcap=0.523 sp_p50=524 r_src=11393 p_loss=0.028 succ_open=521 gp=107 cpu_cli=23.410 cpu_srv=29.590 sumcap_pin=0.976 rtp_min0=12.000 rtp_min1=38.000 rtp_med0=79.000 rtp_med1=39.500 reseed_t0=10.300 reseed_t1=10.300 t_src=44.600 completion=44.740 gp_src=108 drain_s=0.140 legdrop=0.000 scw_max0=0.784 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP2048 s42 r2 status=LIVE dnf=0 problems=- D=7.227 Csrc=4002 F_rt=1982 room_rt=2037 kappa=1.155 pin_src=0.795 sack_atcap=0.980 sp_p50=7340 r_src=11410 p_loss=0.028 succ_open=2753 gp=96.019 cpu_cli=24.700 cpu_srv=32.530 sumcap_pin=0.885 rtp_min0=6.000 rtp_min1=38.000 rtp_med0=62.000 rtp_med1=144 reseed_t0=11.000 reseed_t1=11.000 t_src=44.300 completion=49.990 gp_src=108 drain_s=5.690 legdrop=0.000 scw_max0=0.670 scw_max1=0.215 qal_stamps=852 qal_bubbles=204 qal_rej=4959
+ROW70 c8-100 P1536 s42 r2 status=LIVE dnf=0 problems=- D=2.777 Csrc=2888 F_rt=2180 room_rt=722 kappa=1.242 pin_src=0.763 sack_atcap=0.957 sp_p50=2621 r_src=11340 p_loss=0.028 succ_open=1245 gp=103 cpu_cli=22.880 cpu_srv=29.550 sumcap_pin=0.767 rtp_min0=9.000 rtp_min1=35.000 rtp_med0=75.000 rtp_med1=37.000 reseed_t0=34.600 reseed_t1=11.000 t_src=44.600 completion=46.471 gp_src=108 drain_s=1.871 legdrop=0.000 scw_max0=0.534 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP1536 s42 r2 status=LIVE dnf=0 problems=- D=4.350 Csrc=2973 F_rt=1790 room_rt=1192 kappa=1.200 pin_src=0.751 sack_atcap=0.979 sp_p50=4194 r_src=11394 p_loss=0.029 succ_open=1688 gp=100 cpu_cli=24.450 cpu_srv=32.150 sumcap_pin=0.757 rtp_min0=8.000 rtp_min1=36.000 rtp_med0=66.000 rtp_med1=89.000 reseed_t0=10.300 reseed_t1=11.500 t_src=44.600 completion=47.775 gp_src=108 drain_s=3.175 legdrop=0.000 scw_max0=0.541 scw_max1=0.000 qal_stamps=400 qal_bubbles=105 qal_rej=2216
+ROW70 c8-100 P2048 s42 r2 status=LIVE dnf=0 problems=- D=4.374 Csrc=3644 F_rt=2508 room_rt=1155 kappa=1.163 pin_src=0.835 sack_atcap=0.980 sp_p50=4194 r_src=11432 p_loss=0.028 succ_open=1845 gp=96.734 cpu_cli=23.510 cpu_srv=30.930 sumcap_pin=0.727 rtp_min0=8.000 rtp_min1=36.000 rtp_med0=116 rtp_med1=40.000 reseed_t0=11.500 reseed_t1=10.800 t_src=44.400 completion=49.621 gp_src=108 drain_s=5.221 legdrop=0.000 scw_max0=0.589 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP1024 s42 r2 status=LIVE dnf=0 problems=- D=1.716 Csrc=1994 F_rt=1657 room_rt=343 kappa=1.626 pin_src=0.761 sack_atcap=0.977 sp_p50=1442 r_src=11396 p_loss=0.028 succ_open=729 gp=107 cpu_cli=23.790 cpu_srv=29.990 sumcap_pin=0.882 rtp_min0=9.000 rtp_min1=39.000 rtp_med0=75.000 rtp_med1=107 reseed_t0=10.300 reseed_t1=10.800 t_src=44.400 completion=44.804 gp_src=108 drain_s=0.404 legdrop=0.000 scw_max0=0.556 scw_max1=0.000 qal_stamps=181 qal_bubbles=5.000 qal_rej=1592
+ROW70 c8-100 RP2048 s7 r2 status=LIVE dnf=0 problems=- D=6.120 Csrc=3609 F_rt=1860 room_rt=1763 kappa=1.189 pin_src=0.807 sack_atcap=0.980 sp_p50=6291 r_src=11386 p_loss=0.030 succ_open=2393 gp=96.203 cpu_cli=24.260 cpu_srv=31.980 sumcap_pin=0.739 rtp_min0=6.000 rtp_min1=33.000 rtp_med0=83.000 rtp_med1=134 reseed_t0=10.300 reseed_t1=12.300 t_src=44.400 completion=49.895 gp_src=108 drain_s=5.495 legdrop=0.000 scw_max0=0.586 scw_max1=0.000 qal_stamps=723 qal_bubbles=195 qal_rej=3934
+ROW70 c8-100 RP1536 s7 r2 status=LIVE dnf=0 problems=- D=4.240 Csrc=2854 F_rt=1706 room_rt=1160 kappa=1.248 pin_src=0.778 sack_atcap=0.979 sp_p50=4194 r_src=11402 p_loss=0.030 succ_open=1681 gp=98.913 cpu_cli=23.580 cpu_srv=30.580 sumcap_pin=0.762 rtp_min0=8.000 rtp_min1=34.000 rtp_med0=64.000 rtp_med1=47.000 reseed_t0=10.300 reseed_t1=10.800 t_src=44.400 completion=48.528 gp_src=108 drain_s=4.128 legdrop=0.000 scw_max0=0.720 scw_max1=0.000 qal_stamps=639 qal_bubbles=130 qal_rej=3962
+ROW70 c8-100 P1024 s7 r2 status=LIVE dnf=0 problems=- D=0.895 Csrc=2014 F_rt=1887 room_rt=138 kappa=2.175 pin_src=0.753 sack_atcap=0.455 sp_p50=524 r_src=11369 p_loss=0.029 succ_open=573 gp=107 cpu_cli=22.790 cpu_srv=27.770 sumcap_pin=0.965 rtp_min0=10.000 rtp_min1=35.000 rtp_med0=65.000 rtp_med1=39.000 reseed_t0=29.100 reseed_t1=10.300 t_src=44.900 completion=44.964 gp_src=107 drain_s=0.064 legdrop=0.000 scw_max0=0.564 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP1024 s7 r2 status=LIVE dnf=0 problems=- D=1.887 Csrc=1989 F_rt=1568 room_rt=428 kappa=1.523 pin_src=0.706 sack_atcap=0.978 sp_p50=1704 r_src=11383 p_loss=0.030 succ_open=819 gp=105 cpu_cli=23.530 cpu_srv=29.400 sumcap_pin=0.895 rtp_min0=9.000 rtp_min1=38.000 rtp_med0=49.000 rtp_med1=80.000 reseed_t0=10.300 reseed_t1=22.800 t_src=44.600 completion=45.765 gp_src=108 drain_s=1.165 legdrop=0.000 scw_max0=0.509 scw_max1=0.000 qal_stamps=508 qal_bubbles=43.000 qal_rej=3704
+ROW70 c8-100 P1536 s7 r2 status=LIVE dnf=0 problems=- D=3.092 Csrc=2933 F_rt=2120 room_rt=825 kappa=1.290 pin_src=0.761 sack_atcap=0.978 sp_p50=2884 r_src=11385 p_loss=0.030 succ_open=1333 gp=104 cpu_cli=23.480 cpu_srv=31.350 sumcap_pin=0.881 rtp_min0=10.000 rtp_min1=36.000 rtp_med0=76.000 rtp_med1=40.000 reseed_t0=32.100 reseed_t1=10.300 t_src=44.400 completion=46.204 gp_src=108 drain_s=1.804 legdrop=0.000 scw_max0=0.761 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 P2048 s7 r2 status=LIVE dnf=0 problems=- D=4.802 Csrc=3687 F_rt=2425 room_rt=1280 kappa=1.228 pin_src=0.739 sack_atcap=0.980 sp_p50=5243 r_src=11428 p_loss=0.030 succ_open=2027 gp=94.995 cpu_cli=23.040 cpu_srv=31.390 sumcap_pin=0.730 rtp_min0=7.000 rtp_min1=34.000 rtp_med0=107 rtp_med1=38.000 reseed_t0=11.000 reseed_t1=10.300 t_src=44.400 completion=50.529 gp_src=108 drain_s=6.129 legdrop=0.000 scw_max0=0.725 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP1536 s42 r3 status=LIVE dnf=0 problems=- D=4.479 Csrc=2915 F_rt=1692 room_rt=1233 kappa=1.186 pin_src=0.778 sack_atcap=0.979 sp_p50=4719 r_src=11409 p_loss=0.029 succ_open=1771 gp=99.331 cpu_cli=23.660 cpu_srv=31.060 sumcap_pin=0.753 rtp_min0=7.000 rtp_min1=39.000 rtp_med0=49.000 rtp_med1=145 reseed_t0=10.300 reseed_t1=11.500 t_src=44.300 completion=48.323 gp_src=108 drain_s=4.023 legdrop=0.000 scw_max0=0.362 scw_max1=0.000 qal_stamps=571 qal_bubbles=127 qal_rej=3320
+ROW70 c8-100 RP1024 s42 r3 status=LIVE dnf=0 problems=- D=1.678 Csrc=1996 F_rt=1667 room_rt=338 kappa=1.605 pin_src=0.797 sack_atcap=0.956 sp_p50=1442 r_src=11390 p_loss=0.028 succ_open=667 gp=106 cpu_cli=23.480 cpu_srv=28.670 sumcap_pin=0.884 rtp_min0=9.000 rtp_min1=40.000 rtp_med0=73.000 rtp_med1=44.000 reseed_t0=20.000 reseed_t1=10.800 t_src=44.600 completion=45.077 gp_src=108 drain_s=0.477 legdrop=0.000 scw_max0=0.500 scw_max1=0.000 qal_stamps=594 qal_bubbles=7.000 qal_rej=5025
+ROW70 c8-100 RP2048 s42 r3 status=LIVE dnf=0 problems=- D=6.332 Csrc=3670 F_rt=1901 room_rt=1785 kappa=1.127 pin_src=0.852 sack_atcap=0.940 sp_p50=7340 r_src=11403 p_loss=0.028 succ_open=2436 gp=95.443 cpu_cli=24.200 cpu_srv=32.710 sumcap_pin=0.739 rtp_min0=8.000 rtp_min1=37.000 rtp_med0=50.000 rtp_med1=124 reseed_t0=10.300 reseed_t1=11.500 t_src=44.300 completion=50.292 gp_src=108 drain_s=5.992 legdrop=0.000 scw_max0=0.573 scw_max1=0.000 qal_stamps=605 qal_bubbles=167 qal_rej=2928
+ROW70 c8-100 P2048 s42 r3 status=LIVE dnf=0 problems=- D=4.367 Csrc=3844 F_rt=2554 room_rt=1309 kappa=1.102 pin_src=0.751 sack_atcap=0.957 sp_p50=4194 r_src=11344 p_loss=0.029 succ_open=1893 gp=100 cpu_cli=23.370 cpu_srv=30.600 sumcap_pin=0.876 rtp_min0=11.000 rtp_min1=37.000 rtp_med0=66.000 rtp_med1=38.000 reseed_t0=33.100 reseed_t1=32.800 t_src=44.600 completion=47.773 gp_src=108 drain_s=3.173 legdrop=0.000 scw_max0=0.544 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 P1024 s42 r3 status=LIVE dnf=0 problems=- D=0.856 Csrc=2025 F_rt=1957 room_rt=74.000 kappa=3.848 pin_src=0.761 sack_atcap=0.568 sp_p50=524 r_src=11439 p_loss=0.029 succ_open=534 gp=108 cpu_cli=23.320 cpu_srv=29.180 sumcap_pin=0.961 rtp_min0=12.000 rtp_min1=39.000 rtp_med0=100 rtp_med1=41.000 reseed_t0=11.300 reseed_t1=10.300 t_src=44.400 completion=44.518 gp_src=108 drain_s=0.118 legdrop=0.000 scw_max0=0.465 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 P1536 s42 r3 status=LIVE dnf=0 problems=- D=2.293 Csrc=2711 F_rt=2190 room_rt=534 kappa=1.375 pin_src=0.830 sack_atcap=0.913 sp_p50=2097 r_src=11430 p_loss=0.028 succ_open=1050 gp=103 cpu_cli=22.790 cpu_srv=29.480 sumcap_pin=0.759 rtp_min0=7.000 rtp_min1=39.000 rtp_med0=103 rtp_med1=44.000 reseed_t0=24.800 reseed_t1=10.300 t_src=44.400 completion=46.752 gp_src=108 drain_s=2.352 legdrop=1.000 scw_max0=0.598 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP1024 s7 r3 status=LIVE dnf=0 problems=- D=1.553 Csrc=1927 F_rt=1619 room_rt=315 kappa=1.687 pin_src=0.815 sack_atcap=0.978 sp_p50=1311 r_src=11378 p_loss=0.030 succ_open=658 gp=105 cpu_cli=23.300 cpu_srv=28.830 sumcap_pin=0.772 rtp_min0=9.000 rtp_min1=41.000 rtp_med0=79.000 rtp_med1=116 reseed_t0=11.300 reseed_t1=10.500 t_src=44.900 completion=45.673 gp_src=107 drain_s=0.773 legdrop=0.000 scw_max0=0.229 scw_max1=0.000 qal_stamps=507 qal_bubbles=29.000 qal_rej=3790
+ROW70 c8-100 P2048 s7 r3 status=LIVE dnf=0 problems=- D=4.232 Csrc=3521 F_rt=2382 room_rt=1155 kappa=1.190 pin_src=0.714 sack_atcap=0.979 sp_p50=4719 r_src=11393 p_loss=0.029 succ_open=1748 gp=98.565 cpu_cli=23.430 cpu_srv=31.730 sumcap_pin=0.746 rtp_min0=9.000 rtp_min1=36.000 rtp_med0=111 rtp_med1=41.000 reseed_t0=16.300 reseed_t1=10.500 t_src=44.100 completion=48.699 gp_src=109 drain_s=4.599 legdrop=0.000 scw_max0=0.627 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP1536 s7 r3 status=LIVE dnf=0 problems=- D=3.753 Csrc=2767 F_rt=1786 room_rt=992 kappa=1.260 pin_src=0.761 sack_atcap=0.979 sp_p50=3932 r_src=11369 p_loss=0.029 succ_open=1513 gp=100 cpu_cli=23.520 cpu_srv=31.980 sumcap_pin=0.752 rtp_min0=7.000 rtp_min1=36.000 rtp_med0=75.000 rtp_med1=41.000 reseed_t0=10.300 reseed_t1=10.300 t_src=44.400 completion=47.916 gp_src=108 drain_s=3.516 legdrop=0.000 scw_max0=0.098 scw_max1=0.000 qal_stamps=490 qal_bubbles=121 qal_rej=2712
+ROW70 c8-100 P1536 s7 r3 status=LIVE dnf=0 problems=- D=3.079 Csrc=2947 F_rt=2104 room_rt=855 kappa=1.234 pin_src=0.797 sack_atcap=0.957 sp_p50=3146 r_src=11380 p_loss=0.030 succ_open=1378 gp=102 cpu_cli=22.970 cpu_srv=29.890 sumcap_pin=0.765 rtp_min0=9.000 rtp_min1=36.000 rtp_med0=62.000 rtp_med1=39.000 reseed_t0=10.800 reseed_t1=10.800 t_src=44.600 completion=47.213 gp_src=108 drain_s=2.613 legdrop=0.000 scw_max0=0.624 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP2048 s7 r3 status=LIVE dnf=0 problems=- D=6.233 Csrc=3639 F_rt=1849 room_rt=1807 kappa=1.161 pin_src=0.733 sack_atcap=0.980 sp_p50=6816 r_src=11414 p_loss=0.030 succ_open=2508 gp=95.242 cpu_cli=23.760 cpu_srv=31.970 sumcap_pin=0.747 rtp_min0=9.000 rtp_min1=37.000 rtp_med0=76.000 rtp_med1=97.000 reseed_t0=10.300 reseed_t1=10.300 t_src=44.400 completion=50.398 gp_src=108 drain_s=5.998 legdrop=0.000 scw_max0=0.435 scw_max1=0.000 qal_stamps=881 qal_bubbles=192 qal_rej=4991
+ROW70 c8-100 P1024 s7 r3 status=LIVE dnf=0 problems=- D=0.812 Csrc=1927 F_rt=1818 room_rt=116 kappa=2.394 pin_src=0.758 sack_atcap=0.455 sp_p50=524 r_src=11362 p_loss=0.030 succ_open=546 gp=107 cpu_cli=22.820 cpu_srv=28.050 sumcap_pin=0.772 rtp_min0=11.000 rtp_min1=36.000 rtp_med0=69.000 rtp_med1=37.000 reseed_t0=10.500 reseed_t1=10.300 t_src=44.900 completion=44.947 gp_src=107 drain_s=0.047 legdrop=0.000 scw_max0=0.436 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ARMTABLE70 D (s), in-order delay mean
+  P2048    n=6 median=4.417 per-seed [s42=4.374 s7=4.802] per-rep [s42r1=4.460 s7r1=5.116 s42r2=4.374 s7r2=4.802 s42r3=4.367 s7r3=4.232]
+  P1536    n=6 median=2.861 per-seed [s42=2.614 s7=3.079] per-rep [s42r1=2.614 s7r1=2.945 s42r2=2.777 s7r2=3.092 s42r3=2.293 s7r3=3.079]
+  P1024    n=6 median=0.834 per-seed [s42=0.769 s7=0.895] per-rep [s42r1=0.710 s7r1=0.973 s42r2=0.769 s7r2=0.895 s42r3=0.856 s7r3=0.812]
+  RP2048   n=6 median=6.422 per-seed [s42=6.511 s7=6.233] per-rep [s42r1=6.511 s7r1=6.566 s42r2=7.227 s7r2=6.120 s42r3=6.332 s7r3=6.233]
+  RP1536   n=6 median=4.268 per-seed [s42=4.350 s7=4.036] per-rep [s42r1=4.297 s7r1=4.036 s42r2=4.350 s7r2=4.240 s42r3=4.479 s7r3=3.753]
+  RP1024   n=6 median=1.697 per-seed [s42=1.716 s7=1.553] per-rep [s42r1=1.752 s7r1=1.483 s42r2=1.716 s7r2=1.887 s42r3=1.678 s7r3=1.553]
+ARMTABLE70 goodput (Mbit/s)
+  P2048    n=6 median=98.5 per-seed [s42=99.4 s7=98.5] per-rep [s42r1=99.4 s7r1=98.5 s42r2=96.7 s7r2=95.0 s42r3=100 s7r3=98.6]
+  P1536    n=6 median=103 per-seed [s42=103 s7=103] per-rep [s42r1=105 s7r1=103 s42r2=103 s7r2=104 s42r3=103 s7r3=102]
+  P1024    n=6 median=107 per-seed [s42=107 s7=107] per-rep [s42r1=107 s7r1=107 s42r2=107 s7r2=107 s42r3=108 s7r3=107]
+  RP2048   n=6 median=95.7 per-seed [s42=96.0 s7=95.2] per-rep [s42r1=97.2 s7r1=94.6 s42r2=96.0 s7r2=96.2 s42r3=95.4 s7r3=95.2]
+  RP1536   n=6 median=100 per-seed [s42=100 s7=100] per-rep [s42r1=101 s7r1=101 s42r2=100 s7r2=98.9 s42r3=99.3 s7r3=100]
+  RP1024   n=6 median=106 per-seed [s42=106 s7=105] per-rep [s42r1=106 s7r1=105 s42r2=107 s7r2=105 s42r3=106 s7r3=105]
+ARMTABLE70 room_rt
+  P2048    n=6 median=1239 per-seed [s42=1199 s7=1280] per-rep [s42r1=1199 s7r1=1518 s42r2=1155 s7r2=1280 s42r3=1309 s7r3=1155]
+  P1536    n=6 median=750 per-seed [s42=673 s7=825] per-rep [s42r1=673 s7r1=778 s42r2=722 s7r2=825 s42r3=534 s7r3=855]
+  P1024    n=6 median=102 per-seed [s42=74 s7=138] per-rep [s42r1=-51 s7r1=166 s42r2=88 s7r2=138 s42r3=74 s7r3=116]
+  RP2048   n=6 median=1833 per-seed [s42=1859 s7=1807] per-rep [s42r1=1859 s7r1=1954 s42r2=2037 s7r2=1763 s42r3=1785 s7r3=1807]
+  RP1536   n=6 median=1158 per-seed [s42=1192 s7=1137] per-rep [s42r1=1155 s7r1=1137 s42r2=1192 s7r2=1160 s42r3=1233 s7r3=992]
+  RP1024   n=6 median=340 per-seed [s42=343 s7=315] per-rep [s42r1=358 s7r1=277 s42r2=343 s7r2=428 s42r3=338 s7r3=315]
+ARMTABLE70 kappa
+  P2048    n=6 median=1.186 per-seed [s42=1.163 s7=1.194] per-rep [s42r1=1.182 s7r1=1.194 s42r2=1.163 s7r2=1.228 s42r3=1.102 s7r3=1.190]
+  P1536    n=6 median=1.294 per-seed [s42=1.298 s7=1.290] per-rep [s42r1=1.298 s7r1=1.299 s42r2=1.242 s7r2=1.290 s42r3=1.375 s7r3=1.234]
+  P1024    n=5 median=2.394 per-seed [s42=3.304 s7=2.175] per-rep [s7r1=2.047 s42r2=2.760 s7r2=2.175 s42r3=3.848 s7r3=2.394]
+  RP2048   n=6 median=1.158 per-seed [s42=1.138 s7=1.166] per-rep [s42r1=1.138 s7r1=1.166 s42r2=1.155 s7r2=1.189 s42r3=1.127 s7r3=1.161]
+  RP1536   n=6 median=1.219 per-seed [s42=1.200 s7=1.248] per-rep [s42r1=1.205 s7r1=1.232 s42r2=1.200 s7r2=1.248 s42r3=1.186 s7r3=1.260]
+  RP1024   n=6 median=1.616 per-seed [s42=1.605 s7=1.687] per-rep [s42r1=1.582 s7r1=1.801 s42r2=1.626 s7r2=1.523 s42r3=1.605 s7r3=1.687]
+ARMTABLE70 F_rt
+  P2048    n=6 median=2466 per-seed [s42=2520 s7=2382] per-rep [s42r1=2520 s7r1=2330 s42r2=2508 s7r2=2425 s42r3=2554 s7r3=2382]
+  P1536    n=6 median=2119 per-seed [s42=2180 s7=2104] per-rep [s42r1=2118 s7r1=2056 s42r2=2180 s7r2=2120 s42r3=2190 s7r3=2104]
+  P1024    n=6 median=1918 per-seed [s42=1957 s7=1859] per-rep [s42r1=2055 s7r1=1859 s42r2=1949 s7r2=1887 s42r3=1957 s7r3=1818]
+  RP2048   n=6 median=1873 per-seed [s42=1901 s7=1849] per-rep [s42r1=1886 s7r1=1802 s42r2=1982 s7r2=1860 s42r3=1901 s7r3=1849]
+  RP1536   n=6 median=1746 per-seed [s42=1790 s7=1706] per-rep [s42r1=1815 s7r1=1693 s42r2=1790 s7r2=1706 s42r3=1692 s7r3=1786]
+  RP1024   n=6 median=1662 per-seed [s42=1667 s7=1619] per-rep [s42r1=1670 s7r1=1771 s42r2=1657 s7r2=1568 s42r3=1667 s7r3=1619]
+ARMTABLE70 Csrc (the store cap, mean over the source phase)
+  P2048    n=6 median=3694 per-seed [s42=3700 s7=3687] per-rep [s42r1=3700 s7r1=3831 s42r2=3644 s7r2=3687 s42r3=3844 s7r3=3521]
+  P1536    n=6 median=2855 per-seed [s42=2779 s7=2933] per-rep [s42r1=2779 s7r1=2822 s42r2=2888 s7r2=2933 s42r3=2711 s7r3=2947]
+  P1024    n=6 median=2016 per-seed [s42=2025 s7=2014] per-rep [s42r1=1996 s7r1=2019 s42r2=2032 s7r2=2014 s42r3=2025 s7r3=1927]
+  RP2048   n=6 median=3699 per-seed [s42=3729 s7=3639] per-rep [s42r1=3729 s7r1=3738 s42r2=4002 s7r2=3609 s42r3=3670 s7r3=3639]
+  RP1536   n=6 median=2885 per-seed [s42=2959 s7=2820] per-rep [s42r1=2959 s7r1=2820 s42r2=2973 s7r2=2854 s42r3=2915 s7r3=2767]
+  RP1024   n=6 median=1995 per-seed [s42=1996 s7=1989] per-rep [s42r1=2021 s7r1=2042 s42r2=1994 s7r2=1989 s42r3=1996 s7r3=1927]
+ARMTABLE70 succ_open (receiver-side open holes, [SUCC] hole-seconds / transfer seconds)
+  P2048    n=6 median=1902 per-seed [s42=1893 s7=2027] per-rep [s42r1=1910 s7r1=2155 s42r2=1845 s7r2=2027 s42r3=1893 s7r3=1748]
+  P1536    n=6 median=1240 per-seed [s42=1168 s7=1333] per-rep [s42r1=1168 s7r1=1235 s42r2=1245 s7r2=1333 s42r3=1050 s7r3=1378]
+  P1024    n=6 median=540 per-seed [s42=521 s7=573] per-rep [s42r1=499 s7r1=587 s42r2=521 s7r2=573 s42r3=534 s7r3=546]
+  RP2048   n=6 median=2516 per-seed [s42=2523 s7=2508] per-rep [s42r1=2523 s7r1=2663 s42r2=2753 s7r2=2393 s42r3=2436 s7r3=2508]
+  RP1536   n=6 median=1669 per-seed [s42=1688 s7=1620] per-rep [s42r1=1656 s7r1=1620 s42r2=1688 s7r2=1681 s42r3=1771 s7r3=1513]
+  RP1024   n=6 median=698 per-seed [s42=729 s7=658] per-rep [s42r1=730 s7r1=613 s42r2=729 s7r2=819 s42r3=667 s7r3=658]
+ARMTABLE70 BIND pin_src (share of source ticks with the store at its cap)
+  P2048    n=6 median=0.745 per-seed [s42=0.756 s7=0.733] per-rep [s42r1=0.756 s7r1=0.733 s42r2=0.835 s7r2=0.739 s42r3=0.751 s7r3=0.714]
+  P1536    n=6 median=0.784 per-seed [s42=0.795 s7=0.773] per-rep [s42r1=0.795 s7r1=0.773 s42r2=0.763 s7r2=0.761 s42r3=0.830 s7r3=0.797]
+  P1024    n=6 median=0.758 per-seed [s42=0.761 s7=0.757] per-rep [s42r1=0.831 s7r1=0.757 s42r2=0.684 s7r2=0.753 s42r3=0.761 s7r3=0.758]
+  RP2048   n=6 median=0.784 per-seed [s42=0.795 s7=0.733] per-rep [s42r1=0.773 s7r1=0.710 s42r2=0.795 s7r2=0.807 s42r3=0.852 s7r3=0.733]
+  RP1536   n=6 median=0.759 per-seed [s42=0.751 s7=0.761] per-rep [s42r1=0.733 s7r1=0.756 s42r2=0.751 s7r2=0.778 s42r3=0.778 s7r3=0.761]
+  RP1024   n=6 median=0.779 per-seed [s42=0.797 s7=0.753] per-rep [s42r1=0.797 s7r1=0.753 s42r2=0.761 s7r2=0.706 s42r3=0.797 s7r3=0.815]
+ARMTABLE70 BIND [SUMCAP] pin= (cap-clamp bind fraction)
+  P2048    n=6 median=0.747 per-seed [s42=0.751 s7=0.746] per-rep [s42r1=0.751 s7r1=0.747 s42r2=0.727 s7r2=0.730 s42r3=0.876 s7r3=0.746]
+  P1536    n=6 median=0.766 per-seed [s42=0.766 s7=0.765] per-rep [s42r1=0.766 s7r1=0.763 s42r2=0.767 s7r2=0.881 s42r3=0.759 s7r3=0.765]
+  P1024    n=6 median=0.946 per-seed [s42=0.961 s7=0.931] per-rep [s42r1=0.890 s7r1=0.931 s42r2=0.976 s7r2=0.965 s42r3=0.961 s7r3=0.772]
+  RP2048   n=6 median=0.746 per-seed [s42=0.744 s7=0.747] per-rep [s42r1=0.744 s7r1=0.755 s42r2=0.885 s7r2=0.739 s42r3=0.739 s7r3=0.747]
+  RP1536   n=6 median=0.755 per-seed [s42=0.757 s7=0.752] per-rep [s42r1=0.869 s7r1=0.752 s42r2=0.757 s7r2=0.762 s42r3=0.753 s7r3=0.752]
+  RP1024   n=6 median=0.890 per-seed [s42=0.884 s7=0.895] per-rep [s42r1=0.928 s7r1=0.992 s42r2=0.882 s7r2=0.895 s42r3=0.884 s7r3=0.772]
+ARMTABLE70 BIND MAX_CWND share, path 0 (scw == 10000, ticks t >= 2 s)
+  P2048    n=6 median=0.676 per-seed [s42=0.589 s7=0.725] per-rep [s42r1=0.757 s7r1=0.747 s42r2=0.589 s7r2=0.725 s42r3=0.544 s7r3=0.627]
+  P1536    n=6 median=0.617 per-seed [s42=0.598 s7=0.624] per-rep [s42r1=0.691 s7r1=0.610 s42r2=0.534 s7r2=0.761 s42r3=0.598 s7r3=0.624]
+  P1024    n=6 median=0.625 per-seed [s42=0.690 s7=0.564] per-rep [s42r1=0.690 s7r1=0.686 s42r2=0.784 s7r2=0.564 s42r3=0.465 s7r3=0.436]
+  RP2048   n=6 median=0.564 per-seed [s42=0.573 s7=0.435] per-rep [s42r1=0.556 s7r1=0.301 s42r2=0.670 s7r2=0.586 s42r3=0.573 s7r3=0.435]
+  RP1536   n=6 median=0.541 per-seed [s42=0.541 s7=0.541] per-rep [s42r1=0.790 s7r1=0.541 s42r2=0.541 s7r2=0.720 s42r3=0.362 s7r3=0.098]
+  RP1024   n=6 median=0.532 per-seed [s42=0.556 s7=0.509] per-rep [s42r1=0.711 s7r1=0.611 s42r2=0.556 s7r2=0.509 s42r3=0.500 s7r3=0.229]
+ARMTABLE70 BIND MAX_CWND share, path 1
+  P2048    n=6 median=0.000 per-seed [s42=0.000 s7=0.000] per-rep [s42r1=0.000 s7r1=0.000 s42r2=0.000 s7r2=0.000 s42r3=0.000 s7r3=0.000]
+  P1536    n=6 median=0.000 per-seed [s42=0.000 s7=0.000] per-rep [s42r1=0.000 s7r1=0.000 s42r2=0.000 s7r2=0.000 s42r3=0.000 s7r3=0.000]
+  P1024    n=6 median=0.000 per-seed [s42=0.000 s7=0.000] per-rep [s42r1=0.000 s7r1=0.000 s42r2=0.000 s7r2=0.000 s42r3=0.000 s7r3=0.000]
+  RP2048   n=6 median=0.054 per-seed [s42=0.215 s7=0.000] per-rep [s42r1=0.233 s7r1=0.109 s42r2=0.215 s7r2=0.000 s42r3=0.000 s7r3=0.000]
+  RP1536   n=6 median=0.000 per-seed [s42=0.000 s7=0.000] per-rep [s42r1=0.000 s7r1=0.000 s42r2=0.000 s7r2=0.000 s42r3=0.000 s7r3=0.000]
+  RP1024   n=6 median=0.000 per-seed [s42=0.000 s7=0.000] per-rep [s42r1=0.000 s7r1=0.000 s42r2=0.000 s7r2=0.000 s42r3=0.000 s7r3=0.000]
+ARMTABLE70 goodput over the source phase (Mbit/s)
+  P2048    n=6 median=108 per-seed [s42=108 s7=108] per-rep [s42r1=108 s7r1=108 s42r2=108 s7r2=108 s42r3=108 s7r3=109]
+  P1536    n=6 median=108 per-seed [s42=108 s7=108] per-rep [s42r1=108 s7r1=108 s42r2=108 s7r2=108 s42r3=108 s7r3=108]
+  P1024    n=6 median=108 per-seed [s42=108 s7=107] per-rep [s42r1=108 s7r1=108 s42r2=108 s7r2=107 s42r3=108 s7r3=107]
+  RP2048   n=6 median=108 per-seed [s42=108 s7=108] per-rep [s42r1=108 s7r1=108 s42r2=108 s7r2=108 s42r3=108 s7r3=108]
+  RP1536   n=6 median=108 per-seed [s42=108 s7=108] per-rep [s42r1=108 s7r1=108 s42r2=108 s7r2=108 s42r3=108 s7r3=108]
+  RP1024   n=6 median=108 per-seed [s42=108 s7=107] per-rep [s42r1=108 s7r1=107 s42r2=108 s7r2=108 s42r3=108 s7r3=107]
+ARMTABLE70 drain seconds after the source phase
+  P2048    n=6 median=4.5 per-seed [s42=3.9 s7=4.6] per-rep [s42r1=3.9 s7r1=4.3 s42r2=5.2 s7r2=6.1 s42r3=3.2 s7r3=4.6]
+  P1536    n=6 median=2.0 per-seed [s42=1.9 s7=2.1] per-rep [s42r1=1.5 s7r1=2.1 s42r2=1.9 s7r2=1.8 s42r3=2.4 s7r3=2.6]
+  P1024    n=6 median=0.1 per-seed [s42=0.1 s7=0.1] per-rep [s42r1=0.1 s7r1=0.3 s42r2=0.1 s7r2=0.1 s42r3=0.1 s7r3=0.0]
+  RP2048   n=6 median=5.8 per-seed [s42=5.7 s7=6.0] per-rep [s42r1=5.0 s7r1=6.3 s42r2=5.7 s7r2=5.5 s42r3=6.0 s7r3=6.0]
+  RP1536   n=6 median=3.4 per-seed [s42=3.2 s7=3.5] per-rep [s42r1=2.9 s7r1=3.3 s42r2=3.2 s7r2=4.1 s42r3=4.0 s7r3=3.5]
+  RP1024   n=6 median=0.7 per-seed [s42=0.5 s7=0.9] per-rep [s42r1=0.6 s7r1=0.9 s42r2=0.4 s7r2=1.2 s42r3=0.5 s7r3=0.8]
+ARMTABLE70 CPU client
+  P2048    n=6 median=23.5 per-seed [s42=23.5 s7=23.4] per-rep [s42r1=24.0 s7r1=24.6 s42r2=23.5 s7r2=23.0 s42r3=23.4 s7r3=23.4]
+  P1536    n=6 median=23.2 per-seed [s42=22.9 s7=23.4] per-rep [s42r1=23.8 s7r1=23.4 s42r2=22.9 s7r2=23.5 s42r3=22.8 s7r3=23.0]
+  P1024    n=6 median=23.1 per-seed [s42=23.3 s7=22.8] per-rep [s42r1=22.9 s7r1=23.9 s42r2=23.4 s7r2=22.8 s42r3=23.3 s7r3=22.8]
+  RP2048   n=6 median=24.2 per-seed [s42=24.2 s7=24.3] per-rep [s42r1=23.9 s7r1=25.6 s42r2=24.7 s7r2=24.3 s42r3=24.2 s7r3=23.8]
+  RP1536   n=6 median=24.1 per-seed [s42=24.4 s7=23.6] per-rep [s42r1=24.6 s7r1=24.8 s42r2=24.4 s7r2=23.6 s42r3=23.7 s7r3=23.5]
+  RP1024   n=6 median=23.7 per-seed [s42=23.8 s7=23.5] per-rep [s42r1=23.8 s7r1=24.3 s42r2=23.8 s7r2=23.5 s42r3=23.5 s7r3=23.3]
+ARMTABLE70 CPU server
+  P2048    n=6 median=31.6 per-seed [s42=30.9 s7=31.7] per-rep [s42r1=32.3 s7r1=34.0 s42r2=30.9 s7r2=31.4 s42r3=30.6 s7r3=31.7]
+  P1536    n=6 median=30.2 per-seed [s42=29.6 s7=30.4] per-rep [s42r1=31.2 s7r1=30.4 s42r2=29.6 s7r2=31.4 s42r3=29.5 s7r3=29.9]
+  P1024    n=6 median=29.0 per-seed [s42=29.2 s7=28.1] per-rep [s42r1=28.8 s7r1=30.0 s42r2=29.6 s7r2=27.8 s42r3=29.2 s7r3=28.1]
+  RP2048   n=6 median=32.3 per-seed [s42=32.5 s7=32.0] per-rep [s42r1=31.1 s7r1=34.5 s42r2=32.5 s7r2=32.0 s42r3=32.7 s7r3=32.0]
+  RP1536   n=6 median=32.1 per-seed [s42=32.1 s7=32.0] per-rep [s42r1=32.6 s7r1=32.7 s42r2=32.1 s7r2=30.6 s42r3=31.1 s7r3=32.0]
+  RP1024   n=6 median=29.5 per-seed [s42=29.6 s7=29.4] per-rep [s42r1=29.6 s7r1=29.8 s42r2=30.0 s7r2=29.4 s42r3=28.7 s7r3=28.8]
+ARMTABLE70 G-RTT min rtp leg 0 (ms)
+  P2048    n=6 median=8.5 per-seed [s42=8.0 s7=9.0] per-rep [s42r1=8.0 s7r1=10.0 s42r2=8.0 s7r2=7.0 s42r3=11.0 s7r3=9.0]
+  P1536    n=6 median=8.5 per-seed [s42=7.0 s7=9.0] per-rep [s42r1=6.0 s7r1=8.0 s42r2=9.0 s7r2=10.0 s42r3=7.0 s7r3=9.0]
+  P1024    n=6 median=12.0 per-seed [s42=12.0 s7=11.0] per-rep [s42r1=12.0 s7r1=12.0 s42r2=12.0 s7r2=10.0 s42r3=12.0 s7r3=11.0]
+  RP2048   n=6 median=6.5 per-seed [s42=7.0 s7=6.0] per-rep [s42r1=7.0 s7r1=6.0 s42r2=6.0 s7r2=6.0 s42r3=8.0 s7r3=9.0]
+  RP1536   n=6 median=7.5 per-seed [s42=8.0 s7=7.0] per-rep [s42r1=8.0 s7r1=7.0 s42r2=8.0 s7r2=8.0 s42r3=7.0 s7r3=7.0]
+  RP1024   n=6 median=9.0 per-seed [s42=9.0 s7=9.0] per-rep [s42r1=11.0 s7r1=9.0 s42r2=9.0 s7r2=9.0 s42r3=9.0 s7r3=9.0]
+ARMTABLE70 G-RTT min rtp leg 1 (ms)
+  P2048    n=6 median=36.5 per-seed [s42=37.0 s7=36.0] per-rep [s42r1=37.0 s7r1=38.0 s42r2=36.0 s7r2=34.0 s42r3=37.0 s7r3=36.0]
+  P1536    n=6 median=36.0 per-seed [s42=36.0 s7=36.0] per-rep [s42r1=36.0 s7r1=36.0 s42r2=35.0 s7r2=36.0 s42r3=39.0 s7r3=36.0]
+  P1024    n=6 median=37.0 per-seed [s42=39.0 s7=36.0] per-rep [s42r1=41.0 s7r1=36.0 s42r2=38.0 s7r2=35.0 s42r3=39.0 s7r3=36.0]
+  RP2048   n=6 median=37.0 per-seed [s42=37.0 s7=37.0] per-rep [s42r1=37.0 s7r1=37.0 s42r2=38.0 s7r2=33.0 s42r3=37.0 s7r3=37.0]
+  RP1536   n=6 median=36.0 per-seed [s42=36.0 s7=36.0] per-rep [s42r1=36.0 s7r1=36.0 s42r2=36.0 s7r2=34.0 s42r3=39.0 s7r3=36.0]
+  RP1024   n=6 median=39.5 per-seed [s42=40.0 s7=38.0] per-rep [s42r1=40.0 s7r1=37.0 s42r2=39.0 s7r2=38.0 s42r3=40.0 s7r3=41.0]
+ARMTABLE70 G-RTT reseed t leg 0 (s)
+  P2048    n=6 median=13.9 per-seed [s42=16.3 s7=11.0] per-rep [s42r1=16.3 s7r1=11.0 s42r2=11.5 s7r2=11.0 s42r3=33.1 s7r3=16.3]
+  P1536    n=6 median=28.5 per-seed [s42=24.8 s7=32.1] per-rep [s42r1=10.3 s7r1=43.1 s42r2=34.6 s7r2=32.1 s42r3=24.8 s7r3=10.8]
+  P1024    n=6 median=11.2 per-seed [s42=11.3 s7=11.0] per-rep [s42r1=11.5 s7r1=11.0 s42r2=10.3 s7r2=29.1 s42r3=11.3 s7r3=10.5]
+  RP2048   n=6 median=10.3 per-seed [s42=10.3 s7=10.3] per-rep [s42r1=10.3 s7r1=10.5 s42r2=11.0 s7r2=10.3 s42r3=10.3 s7r3=10.3]
+  RP1536   n=6 median=10.3 per-seed [s42=10.3 s7=10.3] per-rep [s42r1=10.3 s7r1=10.3 s42r2=10.3 s7r2=10.3 s42r3=10.3 s7r3=10.3]
+  RP1024   n=6 median=10.8 per-seed [s42=14.5 s7=10.3] per-rep [s42r1=14.5 s7r1=10.3 s42r2=10.3 s7r2=10.3 s42r3=20.0 s7r3=11.3]
+ARMTABLE70 G-RTT reseed t leg 1 (s)
+  P2048    n=6 median=10.7 per-seed [s42=10.8 s7=10.3] per-rep [s42r1=10.8 s7r1=10.3 s42r2=10.8 s7r2=10.3 s42r3=32.8 s7r3=10.5]
+  P1536    n=6 median=10.6 per-seed [s42=11.0 s7=10.3] per-rep [s42r1=30.3 s7r1=10.3 s42r2=11.0 s7r2=10.3 s42r3=10.3 s7r3=10.8]
+  P1024    n=6 median=10.3 per-seed [s42=10.3 s7=10.3] per-rep [s42r1=10.5 s7r1=10.3 s42r2=10.3 s7r2=10.3 s42r3=10.3 s7r3=10.3]
+  RP2048   n=6 median=11.2 per-seed [s42=11.0 s7=11.5] per-rep [s42r1=10.8 s7r1=11.5 s42r2=11.0 s7r2=12.3 s42r3=11.5 s7r3=10.3]
+  RP1536   n=6 median=10.6 per-seed [s42=11.5 s7=10.3] per-rep [s42r1=10.3 s7r1=10.3 s42r2=11.5 s7r2=10.8 s42r3=11.5 s7r3=10.3]
+  RP1024   n=6 median=10.8 per-seed [s42=10.8 s7=10.8] per-rep [s42r1=10.3 s7r1=10.8 s42r2=10.8 s7r2=22.8 s42r3=10.8 s7r3=10.5]
+CLAUSES70A (arm medians over scored rows; an arm under 4 scored rows is UNSCORED)
+  A1 P1536 D in (0.9, 2.3): D=2.861 FAIL
+  A2 RP1536 D in (2.6, 4.3): D=4.268 PASS EDGE
+  A3 RP1536 - P1536 in (1.3, 2.3): 1.407 PASS EDGE
+  A4 RP1024 D in (0.7, 1.3): D=1.697 FAIL
+  A5 RP1024 / P1024 D in (0.8, 1.4): 2.035 FAIL
+  A6 kappa in (1.05, 1.3) where median room_rt > 300: P2048=1.186 P1536=1.294 RP2048=1.158 RP1536=1.219 RP1024=1.605 FAIL
+  A7 F invariance: median F_rt P1536 vs P2048 -0.141 and RP1536 vs RP2048 -0.068 (relative, within +-15%): PASS
+  A8 P1536 median [SUMCAP] pin= >= 0.7: pin=0.766 PASS
+  FALSIFIER F1 P1536 D outside (0.9, 2.3) with median room_rt in (270.0, 620.0): NOT
+  FALSIFIER F2 an arm with room > 300 has kappa outside the band: FIRED
+  FALSIFIER F3 RP1536 - P1536 outside (1.3, 2.3) or negative: NOT
+  FALSIFIER F4 RP1024/P1024 D above 1.4: FIRED
+LABEL70A ROOM-REFUTED
+REPORTED70A goodput ratios: P1536/P2048=1.049 P1024/P2048=1.087 RP2048/P2048=0.972 RP1536/P1536=0.970 RP1024/P1024=0.987
+REPORTED70A controls vs stored: P2048 D: 4.417 in (3.7, 4.9)=yes P1024 D: 0.834 in (0.75, 1.0)=yes P1024/P2048 goodput: 1.087 in (1.05, 1.11)=yes RP2048 D: 6.422 in (6.0, 6.9)=yes
+CONTROL-INPUT-B P2048 median F_rt=2466 vs registered 2383 (+-15%): HELD
+CONTROL-INPUT-R4 RP2048 median F_rt=1873 vs registered 1861 (+-15%): HELD
+REDERIVED70 r*p = P2048 median r_src x median p_loss = 329.436 (F(P2048)=2466 F(RP2048)=1873)
+REDERIVED70 P2048 room'=1228 D' in [4.099, 4.658] s (registered band 3.7-4.9 s)
+REDERIVED70 P1536 room'=389 D' in [1.299, 1.476] s (registered band 0.9-2.3 s)
+REDERIVED70 P1024 room'=-450 D' in [-1.501, -1.706] s (registered band 0.75-1.0 s)
+REDERIVED70 RP2048 room'=1826 D' in [6.098, 6.929] s (registered band 6.0-6.9 s)
+REDERIVED70 RP1536 room'=1011 D' in [3.377, 3.837] s (registered band 2.6-4.3 s)
+REDERIVED70 RP1024 room'=122 D' in [0.407, 0.462] s (registered band 0.7-1.3 s)
+REDERIVED70 step' = F(P2048) - F(RP2048) = 593: step' in [1.980, 2.249] s (registered RP1536 - P1536 band 1.3-2.3 s)
+VERDICT70 ROOM-REFUTED

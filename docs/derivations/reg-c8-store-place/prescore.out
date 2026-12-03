@@ -1,0 +1,21 @@
+PART A: full-store-holes.md section 4a's baseline clauses on plan 54b's c8 rows (n = 6 per arm)
+  A-C1 B2048 D in 3.7-4.9 s:                 4.44 s  PASS
+  A-C2 B1024 D in 0.75-1.0 s:                0.93 s  PASS
+  A-C3 B1024 / B2048 goodput in 1.05-1.11:   1.086  PASS
+  A-C4 B2048 kappa in 1.05-1.30 (room > 300): 1.19  PASS
+  inputs: B2048 F_rt 2383, room 1174; r_src 11403/s, p 0.029
+
+PART B: the clauses stored rows reach, all at T = 0.15
+  B-C1 W98(0.15) = 414.1 (store-coupling.md section 4: '414 (as stored)'; the bands for 0.075 and 0.30 are scaled from it)
+  B-C2 share clause, pred(P_lb) / meas in 0.6-1.5 on arms with measured share >= 0.01, W on part B's grid:
+    s60a  G256   W   256: meas 0.0338 pred/meas 0.79  PASS
+    s56   P160   W   320: meas 0.0774 pred/meas 0.88  PASS
+    s60a  G320   W   320: meas 0.0770 pred/meas 0.83  PASS
+    s60a  G384   W   384: meas 0.1105 pred/meas 0.89  PASS
+    s56   P256   W   512: meas 0.1273 pred/meas 1.21  PASS
+    s60a  G512   W   512: meas 0.1275 pred/meas 1.16  PASS
+    s56   P384   W   768: meas 0.1355 pred/meas 1.58  FAIL
+    s54b  B1024  W  2048: meas 0.1444 pred/meas 1.92  FAIL
+    s54b  L1024  W  2048: meas 0.1492 pred/meas 1.56  FAIL
+  share clause failures on the grid: 3 (s56 P384 W768, s54b B1024 W2048, s54b L1024 W2048)
+  of which at W <= 512 (below the flat edge): 0 (none)

@@ -1,0 +1,18 @@
+HAND-OFF GATE STEP 2 (status 69, plan 69c1): suites/TESTS.txt, one score.txt per stage
+== g3
+GATE-41d[rank-minp] FAIL (p=0.0017; the candidate build may not reach main)
+VERDICT GATE-41d FAIL
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+FAMILY69 CPU-only (8) (8 clauses): p=0.0392 min-p=0.0066 at c8-100 cpu_cli/GB
+FAMILY69 non-CPU (14) (14 clauses): p=0.0010 min-p=0.0001 at c8-100 goodput
+FAMILY69 all but c2 goodput (21) (21 clauses): p=0.0016 min-p=0.0001 at c8-100 goodput
+P_REST69 v2 rest family (20 clauses): p=0.0016 min-p=0.0001 at c8-100 inorder_delay_mean   <- the one this ladder reads
+P_REST69 v1 section 48 rest family (rtp_floor kept, no in-order delay) (24 clauses): p=0.1167 min-p=0.0066 at c8-100 cpu_cli/GB
+LADDER69C (section 48's ladder on clause set v2, applied in order; step 1's c1 parts and step 2's c1 tail read stage C's 5 GB R4 rows)
+LADDER69C REGRESSION
+GATE-69G3 FAIL (GATE-41d FAIL)
+== d
+STOPS69 count=0 rows=none
+STOPS69-RECORD STOPS69 count=0 rows=none
+TRIGGER69D UNRESOLVED (sent to the owner with the numbers)

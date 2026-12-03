@@ -1,0 +1,298 @@
+
+row: d j rate loss | oracle k W owd | variant minfill(all/full) gp mean/min owd W W/Wor lastW/Wor bound ratW ratR bind A/b(ms) a~ bhat/L Rhat/Rref n(med/min)
+
+1 0 1000 off | oracle k=1.1 W=268697 owd=1.07 gp=976.97/976.97
+  default      n=32 min=0.9996/0.9998 gp=976.816/976.82 owd=3.18 W=532726 W/Wor=1.983 lastW/Wor=1.983 ratW=1.00 ratR=1.00 bind=nan A/b=0.06 a~=0.028 bl=1.024 Rhat/Rref=1.05 (min 1.05) n=33/32
+  ub_mirror    n=32 min=0.9998/0.9998 gp=976.814/976.81 owd=1.08 W=270787 W/Wor=1.008 lastW/Wor=1.008 bound=1.028 ratW=1.00 ratR=1.00 bind=0.000 A/b=0.06 a~=0.028 bl=1.027 Rhat/Rref=1.05 (min 1.05) n=33/33
+  ub_noa       n=32 min=0.0435/0.0435 gp=42.569/42.57 owd=1.02 W=5400 W/Wor=0.020 lastW/Wor=0.020 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=2.10 a~=0.999 bl=0.020 Rhat/Rref=1.05 (min 1.05) n=42/42
+  ub_rep       n=32 min=0.9998/0.9998 gp=976.814/976.81 owd=1.08 W=270787 W/Wor=1.008 lastW/Wor=1.008 bound=1.028 ratW=1.00 ratR=1.00 bind=0.000 A/b=0.06 a~=0.028 bl=1.027 Rhat/Rref=1.05 (min 1.05) n=33/33
+
+1 0 1000 on | oracle k=1.1 W=268697 owd=1.05 gp=962.16/961.86
+  default      n=32 min=0.9996/0.9998 gp=976.825/976.80 owd=3.08 W=533682 W/Wor=1.986 lastW/Wor=1.986 ratW=1.00 ratR=1.00 bind=nan A/b=0.06 a~=0.028 bl=1.026 Rhat/Rref=1.07 (min 1.05) n=32/30
+  ub_mirror    n=32 min=0.9855/0.9855 gp=966.134/962.96 owd=1.05 W=270912 W/Wor=1.008 lastW/Wor=1.008 bound=1.028 ratW=nan ratR=nan bind=0.000 A/b=0.06 a~=0.028 bl=1.027 Rhat/Rref=1.05 (min 1.05) n=42/42
+  ub_noa       n=32 min=0.0341/0.0341 gp=498.617/33.30 owd=1.03 W=137403 W/Wor=0.511 lastW/Wor=0.511 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=1.08 a~=0.513 bl=0.523 Rhat/Rref=1.06 (min 1.05) n=42/42
+  ub_rep       n=32 min=0.9855/0.9855 gp=967.866/962.96 owd=1.07 W=274044 W/Wor=1.020 lastW/Wor=1.020 bound=1.028 ratW=nan ratR=nan bind=0.000 A/b=0.06 a~=0.028 bl=1.027 Rhat/Rref=1.06 (min 1.05) n=42/42
+
+5 0 20 off | oracle k=1.25 W=30534 owd=6.94 gp=19.55/19.55
+  default      n=32 min=0.9964/0.9994 gp=19.533/19.53 owd=16.93 W=56816 W/Wor=1.861 lastW/Wor=1.851 ratW=0.99 ratR=1.00 bind=nan A/b=1.55 a~=0.145 bl=1.022 Rhat/Rref=1.06 (min 1.06) n=8/8
+  ub_mirror    n=32 min=0.9960/0.9994 gp=19.533/19.53 owd=6.43 W=29394 W/Wor=0.963 lastW/Wor=0.959 bound=1.103 ratW=1.00 ratR=1.00 bind=0.000 A/b=1.09 a~=0.103 bl=1.024 Rhat/Rref=1.06 (min 1.06) n=8/8
+  ub_noa       n=32 min=0.9872/0.9872 gp=19.306/19.31 owd=6.05 W=27525 W/Wor=0.901 lastW/Wor=0.901 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=1.14 a~=0.102 bl=1.010 Rhat/Rref=1.11 (min 1.11) n=8/8
+  ub_rep       n=32 min=0.9964/0.9994 gp=19.533/19.53 owd=6.43 W=29394 W/Wor=0.963 lastW/Wor=0.959 bound=1.103 ratW=1.00 ratR=1.00 bind=0.000 A/b=1.09 a~=0.103 bl=1.024 Rhat/Rref=1.06 (min 1.06) n=8/8
+
+5 0 20 on | oracle k=1.25 W=30534 owd=6.45 gp=19.26/19.21
+  default      n=32 min=0.9958/0.9992 gp=19.532/19.53 owd=16.36 W=55818 W/Wor=1.828 lastW/Wor=1.828 ratW=1.00 ratR=1.00 bind=nan A/b=1.09 a~=0.103 bl=1.024 Rhat/Rref=1.06 (min 1.06) n=8/3
+  ub_mirror    n=32 min=0.9657/0.9657 gp=19.248/18.89 owd=6.96 W=31450 W/Wor=1.030 lastW/Wor=1.030 bound=1.095 ratW=nan ratR=nan bind=0.000 A/b=1.09 a~=0.095 bl=1.024 Rhat/Rref=1.15 (min 1.06) n=8/6
+  ub_noa       n=32 min=0.1610/0.1610 gp=9.205/3.15 owd=5.53 W=5400 W/Wor=0.177 lastW/Wor=0.177 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=10.05 a~=0.905 bl=0.193 Rhat/Rref=1.11 (min 1.06) n=8/6
+  ub_rep       n=32 min=0.9657/0.9657 gp=19.180/18.89 owd=6.44 W=30512 W/Wor=0.999 lastW/Wor=0.999 bound=1.099 ratW=nan ratR=nan bind=0.000 A/b=1.09 a~=0.099 bl=1.024 Rhat/Rref=1.11 (min 1.06) n=8/6
+
+5 0 100 off | oracle k=1.1 W=134349 owd=5.58 gp=97.76/97.76
+  default      n=32 min=0.9989/0.9996 gp=97.587/97.59 owd=15.58 W=259203 W/Wor=1.929 lastW/Wor=1.929 ratW=1.00 ratR=0.99 bind=nan A/b=0.34 a~=0.033 bl=1.025 Rhat/Rref=1.02 (min 1.02) n=31/30
+  ub_mirror    n=32 min=0.9981/0.9995 gp=97.678/97.68 owd=5.37 W=130943 W/Wor=0.975 lastW/Wor=0.975 bound=1.025 ratW=1.00 ratR=1.00 bind=0.000 A/b=0.25 a~=0.025 bl=1.024 Rhat/Rref=1.02 (min 1.02) n=37/22
+  ub_noa       n=32 min=0.0406/0.0406 gp=9.569/9.57 owd=5.11 W=5400 W/Wor=0.040 lastW/Wor=0.040 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=9.65 a~=0.937 bl=0.042 Rhat/Rref=1.02 (min 1.02) n=12/2
+  ub_rep       n=32 min=0.9981/0.9995 gp=97.678/97.68 owd=5.37 W=131519 W/Wor=0.979 lastW/Wor=0.979 bound=1.025 ratW=1.00 ratR=1.00 bind=0.000 A/b=0.25 a~=0.025 bl=1.024 Rhat/Rref=1.02 (min 1.02) n=37/22
+
+5 0 100 on | oracle k=1.1 W=134349 owd=5.40 gp=96.61/96.53
+  default      n=32 min=0.9985/0.9994 gp=97.582/97.57 owd=15.02 W=258750 W/Wor=1.926 lastW/Wor=1.926 ratW=1.00 ratR=1.00 bind=nan A/b=0.26 a~=0.025 bl=1.026 Rhat/Rref=1.03 (min 1.02) n=30/26
+  ub_mirror    n=32 min=0.9708/0.9708 gp=95.171/94.93 owd=5.25 W=131544 W/Wor=0.979 lastW/Wor=0.979 bound=1.025 ratW=nan ratR=nan bind=0.000 A/b=0.25 a~=0.025 bl=1.024 Rhat/Rref=1.03 (min 1.02) n=24/21
+  ub_noa       n=32 min=0.1010/0.1010 gp=26.836/9.87 owd=5.21 W=5400 W/Wor=0.040 lastW/Wor=0.040 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=9.05 a~=0.885 bl=0.042 Rhat/Rref=1.03 (min 1.02) n=24/21
+  ub_rep       n=32 min=0.9708/0.9708 gp=95.274/94.93 owd=5.25 W=132145 W/Wor=0.984 lastW/Wor=0.984 bound=1.025 ratW=nan ratR=nan bind=0.000 A/b=0.25 a~=0.025 bl=1.024 Rhat/Rref=1.03 (min 1.02) n=24/21
+
+5 0.5 20 off | oracle k=1.1 W=29557 owd=6.38 gp=19.23/19.22
+  default      n=32 min=0.9961/0.9994 gp=19.534/19.53 owd=17.20 W=56924 W/Wor=1.926 lastW/Wor=1.936 ratW=0.98 ratR=1.00 bind=nan A/b=1.96 a~=0.166 bl=1.041 Rhat/Rref=1.07 (min 0.99) n=7/7
+  ub_mirror    n=32 min=0.9963/0.9994 gp=19.534/19.53 owd=8.49 W=35220 W/Wor=1.192 lastW/Wor=1.194 bound=1.162 FAIL ratW=0.98 ratR=0.97 bind=0.000 A/b=1.92 a~=0.162 bl=1.050 Rhat/Rref=1.07 (min 0.97) n=7/6
+  ub_noa       n=32 min=0.1878/0.1878 gp=17.559/3.76 owd=6.59 W=30392 W/Wor=1.028 lastW/Wor=1.002 bound=1.000 FAIL ratW=0.99 ratR=1.00 bind=0.000 A/b=1.92 a~=0.162 bl=1.051 Rhat/Rref=1.07 (min 0.98) n=7/2
+  ub_rep       n=32 min=0.9963/0.9994 gp=19.535/19.53 owd=8.43 W=35076 W/Wor=1.187 lastW/Wor=1.197 bound=1.163 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=1.92 a~=0.163 bl=1.050 Rhat/Rref=1.07 (min 0.98) n=7/6
+
+5 0.5 20 on | oracle k=1.25 W=33587 owd=7.61 gp=19.41/19.38
+  default      n=32 min=0.9969/0.9992 gp=19.533/19.52 owd=16.77 W=57420 W/Wor=1.710 lastW/Wor=1.725 ratW=0.98 ratR=1.01 bind=nan A/b=1.92 a~=0.163 bl=1.061 Rhat/Rref=1.08 (min 0.98) n=7/4
+  ub_mirror    n=32 min=0.9919/0.9928 gp=19.481/19.43 owd=8.60 W=36252 W/Wor=1.079 lastW/Wor=1.079 bound=1.155 ratW=0.99 ratR=0.99 bind=0.000 A/b=1.87 a~=0.155 bl=1.075 Rhat/Rref=1.09 (min 1.01) n=7/5
+  ub_noa       n=32 min=0.4154/0.4154 gp=18.087/14.09 owd=6.53 W=30260 W/Wor=0.901 lastW/Wor=0.905 bound=1.000 ratW=0.99 ratR=0.99 bind=0.000 A/b=1.91 a~=0.160 bl=1.051 Rhat/Rref=1.08 (min 1.00) n=7/4
+  ub_rep       n=32 min=0.9523/0.9869 gp=19.475/19.40 owd=8.51 W=36072 W/Wor=1.074 lastW/Wor=1.074 bound=1.156 ratW=0.99 ratR=0.99 bind=0.000 A/b=1.86 a~=0.156 bl=1.075 Rhat/Rref=1.08 (min 0.98) n=7/5
+
+5 0.5 100 off | oracle k=1.1 W=147784 owd=6.50 gp=97.76/97.76
+  default      n=32 min=0.9987/0.9995 gp=97.577/97.57 owd=15.75 W=262488 W/Wor=1.776 lastW/Wor=1.787 ratW=1.00 ratR=1.00 bind=nan A/b=1.13 a~=0.100 bl=1.041 Rhat/Rref=1.02 (min 0.99) n=29/25
+  ub_mirror    n=32 min=0.9982/0.9990 gp=97.675/97.66 owd=7.62 W=160767 W/Wor=1.088 lastW/Wor=1.097 bound=1.095 FAIL ratW=0.99 ratR=0.99 bind=0.000 A/b=1.09 a~=0.095 bl=1.053 Rhat/Rref=1.04 (min 1.00) n=36/22
+  ub_noa       n=32 min=0.9982/0.9994 gp=97.681/97.66 owd=6.53 W=147822 W/Wor=1.000 lastW/Wor=1.003 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=1.08 a~=0.095 bl=1.052 Rhat/Rref=1.05 (min 1.00) n=36/22
+  ub_rep       n=32 min=0.9980/0.9994 gp=97.675/97.66 owd=7.56 W=160192 W/Wor=1.084 lastW/Wor=1.086 bound=1.096 ratW=1.00 ratR=1.00 bind=0.000 A/b=1.09 a~=0.096 bl=1.053 Rhat/Rref=1.04 (min 1.00) n=36/22
+
+5 0.5 100 on | oracle k=1.1 W=147784 owd=6.27 gp=97.38/97.34
+  default      n=32 min=0.9985/0.9995 gp=97.573/97.56 owd=15.42 W=266102 W/Wor=1.801 lastW/Wor=1.800 ratW=1.00 ratR=1.01 bind=nan A/b=1.11 a~=0.098 bl=1.056 Rhat/Rref=1.03 (min 0.99) n=29/26
+  ub_mirror    n=32 min=0.9975/0.9987 gp=97.657/97.62 owd=7.45 W=162866 W/Wor=1.102 lastW/Wor=1.111 bound=1.093 FAIL ratW=1.01 ratR=1.01 bind=0.000 A/b=1.06 a~=0.093 bl=1.070 Rhat/Rref=1.04 (min 0.99) n=35/21
+  ub_noa       n=32 min=0.9501/0.9501 gp=96.602/94.43 owd=6.27 W=146852 W/Wor=0.994 lastW/Wor=1.009 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=1.06 a~=0.094 bl=1.066 Rhat/Rref=1.04 (min 0.99) n=34/21
+  ub_rep       n=32 min=0.9978/0.9982 gp=97.654/97.61 owd=7.35 W=162162 W/Wor=1.097 lastW/Wor=1.107 bound=1.093 FAIL ratW=1.01 ratR=1.01 bind=0.000 A/b=1.06 a~=0.093 bl=1.070 Rhat/Rref=1.04 (min 0.99) n=35/21
+
+5 1 20 off | oracle k=1.1 W=32244 owd=7.26 gp=19.45/19.44
+  default      n=32 min=0.9963/0.9993 gp=19.531/19.53 owd=17.71 W=57998 W/Wor=1.799 lastW/Wor=1.837 ratW=1.02 ratR=1.00 bind=nan A/b=2.79 a~=0.222 bl=1.058 Rhat/Rref=1.05 (min 0.92) n=7/6
+  ub_mirror    n=32 min=0.9955/0.9993 gp=19.532/19.52 owd=10.66 W=40542 W/Wor=1.257 lastW/Wor=1.256 bound=1.211 FAIL ratW=1.00 ratR=1.01 bind=0.000 A/b=2.72 a~=0.211 bl=1.071 Rhat/Rref=1.06 (min 0.91) n=7/6
+  ub_noa       n=32 min=0.8483/0.8483 gp=19.272/16.59 owd=7.79 W=33517 W/Wor=1.039 lastW/Wor=1.014 bound=1.000 FAIL ratW=0.96 ratR=0.98 bind=0.000 A/b=2.68 a~=0.210 bl=1.075 Rhat/Rref=1.06 (min 0.95) n=7/6
+  ub_rep       n=32 min=0.9953/0.9993 gp=19.531/19.53 owd=10.50 W=40122 W/Wor=1.244 lastW/Wor=1.238 bound=1.215 FAIL ratW=0.99 ratR=0.99 bind=0.000 A/b=2.72 a~=0.215 bl=1.071 Rhat/Rref=1.05 (min 0.94) n=7/6
+
+5 1 20 on | oracle k=1.25 W=36641 owd=8.54 gp=19.46/19.43
+  default      n=32 min=0.9953/0.9993 gp=19.530/19.53 owd=17.02 W=58018 W/Wor=1.583 lastW/Wor=1.603 ratW=1.00 ratR=0.99 bind=nan A/b=2.71 a~=0.212 bl=1.083 Rhat/Rref=1.06 (min 0.95) n=7/5
+  ub_mirror    n=32 min=0.9931/0.9953 gp=19.514/19.48 owd=10.51 W=41194 W/Wor=1.124 lastW/Wor=1.121 bound=1.205 ratW=1.01 ratR=1.00 bind=0.000 A/b=2.64 a~=0.205 bl=1.096 Rhat/Rref=1.07 (min 0.96) n=7/5
+  ub_noa       n=32 min=0.1636/0.1636 gp=18.264/5.22 owd=7.42 W=32715 W/Wor=0.893 lastW/Wor=0.886 bound=1.000 ratW=0.96 ratR=0.97 bind=0.000 A/b=2.67 a~=0.212 bl=1.079 Rhat/Rref=1.04 (min 0.88) n=7/2
+  ub_rep       n=32 min=0.9937/0.9940 gp=19.514/19.47 owd=10.38 W=40954 W/Wor=1.118 lastW/Wor=1.120 bound=1.206 ratW=1.00 ratR=1.00 bind=0.000 A/b=2.64 a~=0.206 bl=1.096 Rhat/Rref=1.07 (min 0.92) n=7/3
+
+5 1 100 off | oracle k=1.1 W=161218 owd=7.38 gp=97.76/97.76
+  default      n=32 min=0.9984/0.9994 gp=97.565/97.55 owd=16.56 W=276614 W/Wor=1.716 lastW/Wor=1.709 ratW=0.99 ratR=0.99 bind=nan A/b=1.81 a~=0.148 bl=1.052 Rhat/Rref=1.02 (min 0.97) n=29/23
+  ub_mirror    n=32 min=0.9981/0.9994 gp=97.584/97.56 owd=9.36 W=186166 W/Wor=1.155 lastW/Wor=1.154 bound=1.138 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=1.74 a~=0.138 bl=1.064 Rhat/Rref=1.04 (min 0.97) n=35/21
+  ub_noa       n=32 min=0.9959/0.9959 gp=97.658/97.55 owd=7.40 W=161580 W/Wor=1.002 lastW/Wor=1.002 bound=1.000 FAIL ratW=1.00 ratR=0.99 bind=0.000 A/b=1.72 a~=0.138 bl=1.066 Rhat/Rref=1.03 (min 0.97) n=35/21
+  ub_rep       n=32 min=0.9982/0.9994 gp=97.587/97.58 owd=9.08 W=182409 W/Wor=1.131 lastW/Wor=1.137 bound=1.141 ratW=1.00 ratR=1.00 bind=0.000 A/b=1.74 a~=0.141 bl=1.064 Rhat/Rref=1.03 (min 0.97) n=35/21
+
+5 1 100 on | oracle k=1.1 W=161218 owd=7.09 gp=97.60/97.57
+  default      n=32 min=0.9968/0.9993 gp=97.560/97.55 owd=16.09 W=277542 W/Wor=1.722 lastW/Wor=1.698 ratW=1.00 ratR=1.00 bind=nan A/b=1.77 a~=0.146 bl=1.068 Rhat/Rref=1.01 (min 0.92) n=28.5/24
+  ub_mirror    n=32 min=0.9970/0.9992 gp=97.580/97.56 owd=9.16 W=187520 W/Wor=1.163 lastW/Wor=1.164 bound=1.134 FAIL ratW=0.99 ratR=0.98 bind=0.000 A/b=1.69 a~=0.134 bl=1.084 Rhat/Rref=1.04 (min 0.96) n=34.5/21
+  ub_noa       n=32 min=0.9423/0.9423 gp=96.833/94.77 owd=7.07 W=162576 W/Wor=1.008 lastW/Wor=1.013 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=1.68 a~=0.136 bl=1.083 Rhat/Rref=1.03 (min 0.96) n=34/21
+  ub_rep       n=32 min=0.9974/0.9992 gp=97.584/97.57 owd=8.79 W=183701 W/Wor=1.139 lastW/Wor=1.149 bound=1.138 FAIL ratW=1.01 ratR=1.01 bind=0.000 A/b=1.69 a~=0.138 bl=1.087 Rhat/Rref=1.03 (min 0.96) n=35/21
+
+5 2 20 off | oracle k=1.1 W=37618 owd=8.99 gp=19.53/19.53
+  default      n=32 min=0.9952/0.9992 gp=19.526/19.52 owd=18.31 W=60398 W/Wor=1.606 lastW/Wor=1.678 ratW=1.02 ratR=1.01 bind=nan A/b=4.27 a~=0.296 bl=1.084 Rhat/Rref=1.02 (min 0.83) n=7/5
+  ub_mirror    n=32 min=0.9944/0.9991 gp=19.526/19.52 owd=14.04 W=49906 W/Wor=1.327 lastW/Wor=1.347 bound=1.289 FAIL ratW=1.05 ratR=1.07 bind=0.000 A/b=4.17 a~=0.289 bl=1.096 Rhat/Rref=1.03 (min 0.86) n=7/5
+  ub_noa       n=32 min=0.7391/0.7391 gp=19.104/17.17 owd=9.39 W=38110 W/Wor=1.013 lastW/Wor=0.992 bound=1.000 FAIL ratW=1.01 ratR=1.01 bind=0.000 A/b=4.05 a~=0.287 bl=1.109 Rhat/Rref=1.01 (min 0.84) n=7/4
+  ub_rep       n=32 min=0.9949/0.9991 gp=19.525/19.52 owd=13.82 W=49516 W/Wor=1.316 lastW/Wor=1.311 bound=1.291 FAIL ratW=1.01 ratR=1.02 bind=0.000 A/b=4.17 a~=0.291 bl=1.096 Rhat/Rref=1.02 (min 0.85) n=7/5
+
+5 2 20 on | oracle k=1.1 W=37618 owd=8.82 gp=19.28/19.24
+  default      n=32 min=0.9943/0.9984 gp=19.524/19.51 owd=17.19 W=59098 W/Wor=1.571 lastW/Wor=1.687 ratW=1.03 ratR=0.97 bind=nan A/b=4.12 a~=0.294 bl=1.113 Rhat/Rref=1.00 (min 0.85) n=7/5
+  ub_mirror    n=32 min=0.9903/0.9939 gp=19.521/19.49 owd=13.99 W=51034 W/Wor=1.357 lastW/Wor=1.359 bound=1.273 FAIL ratW=1.02 ratR=1.04 bind=0.000 A/b=4.03 a~=0.273 bl=1.123 Rhat/Rref=1.05 (min 0.83) n=7/2
+  ub_noa       n=32 min=0.1598/0.1598 gp=18.491/3.30 owd=9.19 W=38031 W/Wor=1.011 lastW/Wor=1.018 bound=1.000 FAIL ratW=0.98 ratR=0.98 bind=0.000 A/b=3.98 a~=0.281 bl=1.119 Rhat/Rref=1.01 (min 0.79) n=7/2
+  ub_rep       n=32 min=0.9884/0.9941 gp=19.521/19.50 owd=13.67 W=50044 W/Wor=1.330 lastW/Wor=1.318 bound=1.279 FAIL ratW=1.00 ratR=1.02 bind=0.000 A/b=4.02 a~=0.279 bl=1.124 Rhat/Rref=1.01 (min 0.80) n=7/4
+
+5 2 100 off | oracle k=1 W=170989 owd=7.60 gp=96.48/96.43
+  default      n=32 min=0.9981/0.9993 gp=97.538/97.52 owd=17.55 W=298514 W/Wor=1.746 lastW/Wor=1.671 ratW=0.97 ratR=1.01 bind=nan A/b=2.69 a~=0.194 bl=1.063 Rhat/Rref=0.99 (min 0.94) n=28/20
+  ub_mirror    n=32 min=0.9978/0.9993 gp=97.550/97.53 owd=11.90 W=225098 W/Wor=1.316 lastW/Wor=1.345 bound=1.178 FAIL ratW=1.00 ratR=1.01 bind=0.000 A/b=2.61 a~=0.178 bl=1.075 Rhat/Rref=1.04 (min 0.92) n=31/19
+  ub_noa       n=32 min=0.9492/0.9492 gp=97.461/96.14 owd=8.64 W=185435 W/Wor=1.084 lastW/Wor=1.085 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=2.53 a~=0.180 bl=1.083 Rhat/Rref=1.00 (min 0.91) n=33/19
+  ub_rep       n=32 min=0.9978/0.9993 gp=97.552/97.53 owd=11.22 W=218050 W/Wor=1.275 lastW/Wor=1.269 bound=1.186 FAIL ratW=1.01 ratR=1.01 bind=0.000 A/b=2.59 a~=0.186 bl=1.075 Rhat/Rref=1.00 (min 0.91) n=32/19
+
+5 2 100 on | oracle k=1.1 W=188088 owd=8.42 gp=97.61/97.59
+  default      n=32 min=0.9956/0.9990 gp=97.531/97.51 owd=17.07 W=298547 W/Wor=1.587 lastW/Wor=1.578 ratW=0.97 ratR=1.01 bind=nan A/b=2.62 a~=0.189 bl=1.081 Rhat/Rref=0.99 (min 0.91) n=28/19
+  ub_mirror    n=32 min=0.9962/0.9992 gp=97.541/97.51 owd=11.61 W=228444 W/Wor=1.215 lastW/Wor=1.210 bound=1.173 FAIL ratW=0.99 ratR=0.98 bind=0.000 A/b=2.54 a~=0.173 bl=1.094 Rhat/Rref=1.04 (min 0.94) n=31/18
+  ub_noa       n=32 min=0.9409/0.9409 gp=96.640/93.72 owd=8.38 W=186916 W/Wor=0.994 lastW/Wor=0.989 bound=1.000 ratW=0.99 ratR=0.99 bind=0.000 A/b=2.49 a~=0.176 bl=1.098 Rhat/Rref=1.00 (min 0.94) n=33/18
+  ub_rep       n=32 min=0.9950/0.9988 gp=97.542/97.49 owd=10.97 W=220626 W/Wor=1.173 lastW/Wor=1.172 bound=1.180 ratW=1.00 ratR=0.99 bind=0.000 A/b=2.52 a~=0.180 bl=1.097 Rhat/Rref=1.00 (min 0.94) n=32/18
+
+5 3 20 off | oracle k=1.1 W=42992 owd=10.61 gp=19.55/19.55
+  default      n=32 min=0.9934/0.9991 gp=19.521/19.51 owd=18.96 W=63089 W/Wor=1.467 lastW/Wor=1.571 ratW=1.05 ratR=1.03 bind=nan A/b=5.56 a~=0.354 bl=1.102 Rhat/Rref=0.97 (min 0.76) n=7/4
+  ub_mirror    n=32 min=0.9920/0.9991 gp=19.520/19.51 owd=17.20 W=58969 W/Wor=1.372 lastW/Wor=1.389 bound=1.337 FAIL ratW=1.03 ratR=1.04 bind=0.353 A/b=5.53 a~=0.337 bl=1.107 Rhat/Rref=1.02 (min 0.68) n=7/4
+  ub_noa       n=32 min=0.7356/0.7356 gp=19.238/16.08 owd=10.97 W=43416 W/Wor=1.010 lastW/Wor=1.025 bound=1.000 FAIL ratW=1.05 ratR=1.03 bind=0.322 A/b=5.26 a~=0.334 bl=1.128 Rhat/Rref=0.99 (min 0.78) n=7/3
+  ub_rep       n=32 min=0.9922/0.9989 gp=19.520/19.51 owd=16.56 W=57162 W/Wor=1.330 lastW/Wor=1.349 bound=1.352 ratW=1.02 ratR=1.01 bind=0.322 A/b=5.49 a~=0.352 bl=1.110 Rhat/Rref=0.98 (min 0.65) n=7/4
+
+5 3 20 on | oracle k=1.1 W=42992 owd=10.36 gp=19.37/19.34
+  default      n=32 min=0.9902/0.9903 gp=19.518/19.47 owd=18.97 W=65112 W/Wor=1.515 lastW/Wor=1.590 ratW=0.97 ratR=1.05 bind=nan A/b=5.40 a~=0.349 bl=1.132 Rhat/Rref=0.99 (min 0.79) n=7/4
+  ub_mirror    n=32 min=0.9907/0.9962 gp=19.516/19.49 owd=17.21 W=60877 W/Wor=1.416 lastW/Wor=1.430 bound=1.314 FAIL ratW=1.04 ratR=1.05 bind=0.361 A/b=5.33 a~=0.314 bl=1.138 Rhat/Rref=1.05 (min 0.75) n=7/4
+  ub_noa       n=32 min=0.1722/0.1722 gp=17.760/8.97 owd=9.99 W=40557 W/Wor=0.943 lastW/Wor=0.950 bound=1.000 ratW=1.05 ratR=1.03 bind=0.599 A/b=5.19 a~=0.347 bl=1.126 Rhat/Rref=0.95 (min 0.65) n=6/2
+  ub_rep       n=32 min=0.9861/0.9961 gp=19.514/19.49 owd=16.11 W=57934 W/Wor=1.348 lastW/Wor=1.365 bound=1.337 FAIL ratW=1.00 ratR=0.99 bind=0.319 A/b=5.28 a~=0.337 bl=1.141 Rhat/Rref=0.98 (min 0.75) n=7/4
+
+5 3 100 off | oracle k=1 W=195416 owd=8.75 gp=96.93/96.90
+  default      n=32 min=0.7439/0.7439 gp=97.146/90.82 owd=17.32 W=303098 W/Wor=1.551 lastW/Wor=1.607 ratW=0.99 ratR=1.00 bind=nan A/b=3.32 a~=0.213 bl=1.072 Rhat/Rref=0.97 (min 0.88) n=26.5/14
+  ub_mirror    n=32 min=0.9972/0.9992 gp=97.513/97.47 owd=14.20 W=264361 W/Wor=1.353 lastW/Wor=1.352 bound=1.193 FAIL ratW=0.97 ratR=0.96 bind=0.309 A/b=3.27 a~=0.193 bl=1.078 Rhat/Rref=1.05 (min 0.92) n=30/12
+  ub_noa       n=32 min=0.9686/0.9686 gp=97.412/96.53 owd=9.81 W=209050 W/Wor=1.070 lastW/Wor=1.072 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=3.15 a~=0.199 bl=1.089 Rhat/Rref=0.98 (min 0.91) n=32/14
+  ub_rep       n=32 min=0.9970/0.9992 gp=97.513/97.46 owd=13.00 W=249268 W/Wor=1.276 lastW/Wor=1.284 bound=1.206 FAIL ratW=1.02 ratR=1.01 bind=0.000 A/b=3.23 a~=0.206 bl=1.081 Rhat/Rref=0.98 (min 0.85) n=30/14
+
+5 3 100 on | oracle k=1.1 W=214958 owd=9.76 gp=97.65/97.64
+  default      n=32 min=0.6968/0.6968 gp=96.949/89.55 owd=16.64 W=302603 W/Wor=1.408 lastW/Wor=1.494 ratW=1.03 ratR=1.01 bind=nan A/b=3.25 a~=0.208 bl=1.087 Rhat/Rref=0.97 (min 0.91) n=27/12
+  ub_mirror    n=32 min=0.9951/0.9983 gp=97.503/97.44 owd=13.81 W=265730 W/Wor=1.236 lastW/Wor=1.236 bound=1.189 FAIL ratW=0.99 ratR=0.98 bind=0.313 A/b=3.19 a~=0.189 bl=1.097 Rhat/Rref=1.04 (min 0.90) n=30/12
+  ub_noa       n=32 min=0.7702/0.7702 gp=96.272/90.99 owd=9.54 W=211212 W/Wor=0.983 lastW/Wor=0.978 bound=1.000 ratW=1.01 ratR=1.01 bind=0.000 A/b=3.10 a~=0.196 bl=1.102 Rhat/Rref=0.98 (min 0.87) n=32/14
+  ub_rep       n=32 min=0.9955/0.9980 gp=97.500/97.43 owd=12.76 W=253276 W/Wor=1.178 lastW/Wor=1.180 bound=1.200 ratW=1.01 ratR=1.01 bind=0.000 A/b=3.16 a~=0.200 bl=1.101 Rhat/Rref=0.99 (min 0.84) n=31/12
+
+5 4 20 off | oracle k=1 W=43969 owd=10.87 gp=19.25/19.22
+  default      n=32 min=0.8318/0.8318 gp=19.431/18.64 owd=20.83 W=69676 W/Wor=1.585 lastW/Wor=1.562 ratW=1.02 ratR=0.98 bind=nan A/b=6.63 a~=0.385 bl=1.113 Rhat/Rref=0.95 (min 0.61) n=7/2
+  ub_mirror    n=32 min=0.9378/0.9378 gp=19.500/19.12 owd=19.60 W=66195 W/Wor=1.505 lastW/Wor=1.576 bound=1.373 FAIL ratW=1.00 ratR=1.01 bind=0.631 A/b=6.61 a~=0.373 bl=1.114 Rhat/Rref=1.00 (min 0.48) n=6.5/2
+  ub_noa       n=32 min=0.1797/0.1837 gp=17.854/6.14 owd=11.83 W=46670 W/Wor=1.061 lastW/Wor=1.085 bound=1.000 FAIL ratW=1.04 ratR=1.03 bind=0.626 A/b=6.28 a~=0.373 bl=1.138 Rhat/Rref=0.93 (min 0.56) n=7/2
+  ub_rep       n=32 min=0.9603/0.9989 gp=19.514/19.47 owd=19.47 W=65883 W/Wor=1.498 lastW/Wor=1.500 bound=1.379 FAIL ratW=1.05 ratR=1.06 bind=0.339 A/b=6.59 a~=0.379 bl=1.116 Rhat/Rref=0.97 (min 0.52) n=7/3
+
+5 4 20 on | oracle k=1.1 W=48366 owd=11.84 gp=19.42/19.39
+  default      n=32 min=0.7245/0.7245 gp=19.346/17.80 owd=18.05 W=64956 W/Wor=1.343 lastW/Wor=1.380 ratW=1.03 ratR=1.06 bind=nan A/b=6.36 a~=0.382 bl=1.148 Rhat/Rref=0.95 (min 0.57) n=6/2
+  ub_mirror    n=32 min=0.9831/0.9831 gp=19.504/19.31 owd=18.75 (>def) W=66204 W/Wor=1.369 lastW/Wor=1.383 bound=1.363 FAIL ratW=1.05 ratR=1.08 bind=0.361 A/b=6.36 a~=0.363 bl=1.149 Rhat/Rref=0.98 (min 0.62) n=7/2
+  ub_noa       n=32 min=0.1623/0.1710 gp=16.821/8.77 owd=11.05 W=43332 W/Wor=0.896 lastW/Wor=0.822 bound=1.000 ratW=0.92 ratR=0.93 bind=0.693 A/b=6.28 a~=0.393 bl=1.112 Rhat/Rref=0.91 (min 0.48) n=6/2
+  ub_rep       n=32 min=0.9877/0.9958 gp=19.508/19.49 owd=18.34 (>def) W=65592 W/Wor=1.356 lastW/Wor=1.398 bound=1.371 FAIL ratW=1.07 ratR=1.10 bind=0.361 A/b=6.35 a~=0.371 bl=1.150 Rhat/Rref=0.96 (min 0.72) n=7/3
+
+5 4 100 off | oracle k=1 W=219843 owd=9.80 gp=96.90/96.86
+  default      n=32 min=0.2828/0.2828 gp=95.145/78.72 owd=18.08 W=322197 W/Wor=1.466 lastW/Wor=1.565 ratW=1.05 ratR=1.02 bind=nan A/b=3.88 a~=0.222 bl=1.076 Rhat/Rref=0.97 (min 0.66) n=28/3
+  ub_mirror    n=32 min=0.9961/0.9990 gp=97.478/97.43 owd=16.08 W=296266 W/Wor=1.348 lastW/Wor=1.395 bound=1.203 FAIL ratW=1.01 ratR=1.01 bind=0.342 A/b=3.83 a~=0.203 bl=1.080 Rhat/Rref=1.04 (min 0.89) n=28/11
+  ub_noa       n=32 min=0.9297/0.9297 gp=97.309/95.21 owd=10.96 W=234386 W/Wor=1.066 lastW/Wor=1.067 bound=1.000 FAIL ratW=0.99 ratR=0.99 bind=0.309 A/b=3.68 a~=0.210 bl=1.094 Rhat/Rref=0.98 (min 0.88) n=32/11
+  ub_rep       n=32 min=0.9962/0.9990 gp=97.478/97.41 owd=14.81 W=281412 W/Wor=1.280 lastW/Wor=1.279 bound=1.218 FAIL ratW=1.01 ratR=1.01 bind=0.312 A/b=3.78 a~=0.218 bl=1.084 Rhat/Rref=0.97 (min 0.86) n=30/11
+
+5 4 100 on | oracle k=1.1 W=241828 owd=10.94 gp=97.66/97.65
+  default      n=32 min=0.2517/0.2517 gp=94.785/77.76 owd=17.36 W=325881 W/Wor=1.348 lastW/Wor=1.359 ratW=0.96 ratR=1.01 bind=nan A/b=3.81 a~=0.219 bl=1.089 Rhat/Rref=0.96 (min 0.73) n=27/4
+  ub_mirror    n=32 min=0.9898/0.9978 gp=97.464/97.39 owd=15.95 W=302756 W/Wor=1.252 lastW/Wor=1.238 bound=1.197 FAIL ratW=0.98 ratR=0.99 bind=0.371 A/b=3.73 a~=0.197 bl=1.096 Rhat/Rref=1.04 (min 0.87) n=28/11
+  ub_noa       n=32 min=0.7204/0.7204 gp=95.461/78.89 owd=10.57 W=234760 W/Wor=0.971 lastW/Wor=0.990 bound=1.000 ratW=1.00 ratR=0.99 bind=0.293 A/b=3.63 a~=0.206 bl=1.104 Rhat/Rref=0.98 (min 0.85) n=32/8
+  ub_rep       n=32 min=0.9921/0.9978 gp=97.460/97.37 owd=14.26 W=282764 W/Wor=1.169 lastW/Wor=1.179 bound=1.213 ratW=1.02 ratR=1.02 bind=0.310 A/b=3.68 a~=0.213 bl=1.102 Rhat/Rref=0.97 (min 0.84) n=29/11
+
+20 0 20 off | oracle k=1.1 W=107479 owd=22.81 gp=19.55/19.55
+  default      n=32 min=0.9908/0.9993 gp=19.464/19.46 owd=61.66 W=205770 W/Wor=1.915 lastW/Wor=1.915 ratW=1.00 ratR=1.00 bind=nan A/b=1.10 a~=0.027 bl=1.024 Rhat/Rref=1.03 (min 1.03) n=24/24
+  ub_mirror    n=32 min=0.9996/0.9997 gp=19.509/19.51 owd=21.33 W=105686 W/Wor=0.983 lastW/Wor=0.983 bound=1.027 ratW=1.00 ratR=1.00 bind=0.000 A/b=1.09 a~=0.027 bl=1.023 Rhat/Rref=1.03 (min 1.03) n=29/17
+  ub_noa       n=32 min=0.5493/0.5493 gp=10.743/10.74 owd=20.53 W=58272 W/Wor=0.542 lastW/Wor=0.542 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=17.05 a~=0.415 bl=0.580 Rhat/Rref=1.03 (min 1.03) n=17/17
+  ub_rep       n=32 min=0.9996/0.9997 gp=19.509/19.51 owd=21.33 W=105660 W/Wor=0.983 lastW/Wor=0.983 bound=1.027 ratW=1.00 ratR=1.00 bind=0.000 A/b=1.09 a~=0.027 bl=1.023 Rhat/Rref=1.03 (min 1.03) n=29/17
+
+20 0 20 on | oracle k=1.1 W=107479 owd=22.10 gp=19.34/19.28
+  default      n=32 min=0.9860/0.9988 gp=19.461/19.45 owd=60.03 W=205835 W/Wor=1.915 lastW/Wor=1.915 ratW=1.00 ratR=1.00 bind=nan A/b=1.10 a~=0.027 bl=1.024 Rhat/Rref=1.03 (min 1.02) n=25/21
+  ub_mirror    n=32 min=0.9614/0.9614 gp=18.987/18.80 owd=21.09 W=105301 W/Wor=0.980 lastW/Wor=0.980 bound=1.027 ratW=nan ratR=nan bind=0.000 A/b=1.09 a~=0.027 bl=1.023 Rhat/Rref=1.03 (min 1.02) n=17/14
+  ub_noa       n=32 min=0.3464/0.3464 gp=12.997/6.78 owd=21.05 W=60924 W/Wor=0.567 lastW/Wor=0.567 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=9.58 a~=0.234 bl=0.606 Rhat/Rref=1.03 (min 1.02) n=17/14
+  ub_rep       n=32 min=0.9616/0.9616 gp=19.001/18.80 owd=21.09 W=105526 W/Wor=0.982 lastW/Wor=0.982 bound=1.027 ratW=nan ratR=nan bind=0.000 A/b=1.09 a~=0.027 bl=1.023 Rhat/Rref=1.03 (min 1.02) n=17/14
+
+20 0 100 off | oracle k=1.1 W=537395 owd=22.84 gp=97.68/97.68
+  default      n=32 min=0.9910/0.9989 gp=97.281/97.28 owd=60.50 W=1008352 W/Wor=1.876 lastW/Wor=1.877 ratW=1.00 ratR=1.00 bind=nan A/b=0.26 a~=0.006 bl=1.024 Rhat/Rref=1.01 (min 1.01) n=98/95
+  ub_mirror    n=32 min=0.9905/0.9996 gp=97.441/97.44 owd=20.46 W=508085 W/Wor=0.945 lastW/Wor=0.942 bound=1.008 ratW=1.00 ratR=1.00 bind=0.000 A/b=0.31 a~=0.008 bl=1.024 Rhat/Rref=1.01 (min 1.01) n=144/91
+  ub_noa       n=32 min=0.9067/0.9067 gp=88.591/88.59 owd=20.14 W=458293 W/Wor=0.853 lastW/Wor=0.853 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=3.77 a~=0.093 bl=0.931 Rhat/Rref=1.01 (min 1.01) n=91/91
+  ub_rep       n=32 min=0.9905/0.9996 gp=97.441/97.44 owd=20.47 W=508132 W/Wor=0.946 lastW/Wor=0.943 bound=1.008 ratW=1.00 ratR=1.00 bind=0.000 A/b=0.31 a~=0.008 bl=1.025 Rhat/Rref=1.01 (min 1.01) n=144/91
+
+20 0 100 on | oracle k=1.1 W=537395 owd=21.82 gp=97.64/97.63
+  default      n=32 min=0.9896/0.9987 gp=97.266/97.25 owd=58.58 W=1008836 W/Wor=1.877 lastW/Wor=1.877 ratW=1.00 ratR=1.00 bind=nan A/b=0.26 a~=0.006 bl=1.024 Rhat/Rref=1.01 (min 1.01) n=98/92
+  ub_mirror    n=32 min=0.9727/0.9727 gp=95.158/95.04 owd=20.25 W=505826 W/Wor=0.941 lastW/Wor=0.941 bound=1.011 ratW=nan ratR=nan bind=0.000 A/b=0.46 a~=0.011 bl=1.019 Rhat/Rref=1.01 (min 1.01) n=92/89
+  ub_noa       n=32 min=0.6505/0.6505 gp=74.917/63.55 owd=20.21 W=370173 W/Wor=0.689 lastW/Wor=0.689 bound=1.000 ratW=nan ratR=nan bind=0.000 A/b=3.19 a~=0.079 bl=0.752 Rhat/Rref=1.01 (min 1.01) n=92/89
+  ub_rep       n=32 min=0.9728/0.9728 gp=95.447/95.06 owd=20.26 W=507167 W/Wor=0.944 lastW/Wor=0.944 bound=1.010 ratW=nan ratR=nan bind=0.000 A/b=0.41 a~=0.010 bl=1.021 Rhat/Rref=1.01 (min 1.01) n=92/89
+
+20 2 20 off | oracle k=1.1 W=118227 owd=26.43 gp=19.55/19.55
+  default      n=32 min=0.9878/0.9988 gp=19.455/19.45 owd=63.44 W=210397 W/Wor=1.780 lastW/Wor=1.796 ratW=1.01 ratR=1.00 bind=nan A/b=4.73 a~=0.104 bl=1.043 Rhat/Rref=1.03 (min 0.98) n=24/22
+  ub_mirror    n=32 min=0.9843/0.9985 gp=19.489/19.48 owd=30.92 W=129344 W/Wor=1.094 lastW/Wor=1.103 bound=1.101 FAIL ratW=1.01 ratR=1.00 bind=0.000 A/b=4.60 a~=0.101 bl=1.053 Rhat/Rref=1.04 (min 0.99) n=28/15
+  ub_noa       n=32 min=0.9833/0.9895 gp=19.489/19.43 owd=26.14 W=117606 W/Wor=0.995 lastW/Wor=1.002 bound=1.000 FAIL ratW=1.00 ratR=0.99 bind=0.000 A/b=4.57 a~=0.100 bl=1.055 Rhat/Rref=1.04 (min 0.98) n=29/15
+  ub_rep       n=32 min=0.9835/0.9985 gp=19.489/19.48 owd=30.66 W=128825 W/Wor=1.090 lastW/Wor=1.096 bound=1.101 ratW=1.00 ratR=1.00 bind=0.000 A/b=4.59 a~=0.101 bl=1.053 Rhat/Rref=1.03 (min 0.98) n=28/15
+
+20 2 20 on | oracle k=1.1 W=118227 owd=25.55 gp=19.47/19.45
+  default      n=32 min=0.9811/0.9986 gp=19.451/19.44 owd=61.92 W=212313 W/Wor=1.796 lastW/Wor=1.807 ratW=1.00 ratR=1.01 bind=nan A/b=4.61 a~=0.102 bl=1.059 Rhat/Rref=1.02 (min 0.98) n=24/20
+  ub_mirror    n=32 min=0.9848/0.9969 gp=19.486/19.47 owd=30.09 W=130835 W/Wor=1.107 lastW/Wor=1.118 bound=1.098 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=4.47 a~=0.098 bl=1.074 Rhat/Rref=1.04 (min 0.97) n=28/15
+  ub_noa       n=32 min=0.9298/0.9298 gp=19.290/18.95 owd=25.24 W=118110 W/Wor=0.999 lastW/Wor=1.016 bound=1.000 FAIL ratW=1.00 ratR=0.99 bind=0.000 A/b=4.49 a~=0.099 bl=1.067 Rhat/Rref=1.03 (min 0.97) n=28/15
+  ub_rep       n=32 min=0.9889/0.9973 gp=19.484/19.46 owd=29.70 W=129933 W/Wor=1.099 lastW/Wor=1.114 bound=1.098 FAIL ratW=1.01 ratR=1.01 bind=0.000 A/b=4.46 a~=0.098 bl=1.074 Rhat/Rref=1.03 (min 0.97) n=28/15
+
+20 2 100 off | oracle k=1 W=537395 owd=22.60 gp=95.83/95.81
+  default      n=32 min=0.9904/0.9987 gp=97.231/97.22 owd=62.07 W=1040134 W/Wor=1.936 lastW/Wor=1.970 ratW=1.01 ratR=1.00 bind=nan A/b=3.03 a~=0.069 bl=1.036 Rhat/Rref=1.00 (min 0.98) n=94/87
+  ub_mirror    n=32 min=0.9924/0.9988 gp=97.348/97.31 owd=27.87 W=611953 W/Wor=1.139 lastW/Wor=1.138 bound=1.064 FAIL ratW=0.99 ratR=1.00 bind=0.000 A/b=2.91 a~=0.064 bl=1.044 Rhat/Rref=1.02 (min 0.99) n=142/85
+  ub_noa       n=32 min=0.9929/0.9989 gp=97.369/97.33 owd=24.13 W=567240 W/Wor=1.056 lastW/Wor=1.056 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=2.89 a~=0.065 bl=1.045 Rhat/Rref=1.01 (min 0.99) n=141/85
+  ub_rep       n=32 min=0.9926/0.9988 gp=97.350/97.31 owd=26.97 W=602379 W/Wor=1.121 lastW/Wor=1.122 bound=1.066 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=2.90 a~=0.066 bl=1.045 Rhat/Rref=1.01 (min 0.99) n=141/85
+
+20 2 100 on | oracle k=1.1 W=591134 owd=24.89 gp=97.68/97.67
+  default      n=32 min=0.9910/0.9986 gp=97.214/97.19 owd=60.27 W=1043954 W/Wor=1.766 lastW/Wor=1.780 ratW=1.01 ratR=1.00 bind=nan A/b=2.98 a~=0.068 bl=1.044 Rhat/Rref=1.00 (min 0.98) n=95/85
+  ub_mirror    n=32 min=0.9919/0.9986 gp=97.330/97.28 owd=27.22 W=619273 W/Wor=1.048 lastW/Wor=1.055 bound=1.063 ratW=1.00 ratR=1.00 bind=0.000 A/b=2.85 a~=0.063 bl=1.053 Rhat/Rref=1.03 (min 1.00) n=140/85
+  ub_noa       n=32 min=0.9520/0.9520 gp=96.806/95.93 owd=23.37 W=569858 W/Wor=0.964 lastW/Wor=0.972 bound=1.000 ratW=1.00 ratR=1.00 bind=0.000 A/b=2.85 a~=0.064 bl=1.050 Rhat/Rref=1.01 (min 0.99) n=137/85
+  ub_rep       n=32 min=0.9947/0.9987 gp=97.342/97.31 owd=26.07 W=606114 W/Wor=1.025 lastW/Wor=1.027 bound=1.064 ratW=1.00 ratR=1.00 bind=0.000 A/b=2.84 a~=0.064 bl=1.054 Rhat/Rref=1.00 (min 0.99) n=140/85
+
+20 4 20 off | oracle k=1.1 W=128975 owd=29.60 gp=19.55/19.55
+  default      n=32 min=0.9846/0.9987 gp=19.443/19.44 owd=66.06 W=220098 W/Wor=1.707 lastW/Wor=1.738 ratW=1.02 ratR=1.00 bind=nan A/b=7.69 a~=0.160 bl=1.054 Rhat/Rref=1.01 (min 0.94) n=23/20
+  ub_mirror    n=32 min=0.9839/0.9983 gp=19.475/19.46 owd=37.81 W=148789 W/Wor=1.154 lastW/Wor=1.169 bound=1.148 FAIL ratW=1.00 ratR=0.99 bind=0.000 A/b=7.41 a~=0.148 bl=1.067 Rhat/Rref=1.04 (min 0.95) n=28/15
+  ub_noa       n=32 min=0.9794/0.9872 gp=19.476/19.41 owd=29.56 W=129064 W/Wor=1.001 lastW/Wor=0.998 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=7.28 a~=0.148 bl=1.071 Rhat/Rref=1.02 (min 0.95) n=28/15
+  ub_rep       n=32 min=0.9767/0.9985 gp=19.475/19.46 owd=36.89 W=146898 W/Wor=1.139 lastW/Wor=1.144 bound=1.151 ratW=1.00 ratR=1.00 bind=0.000 A/b=7.38 a~=0.151 bl=1.067 Rhat/Rref=1.02 (min 0.95) n=28/15
+
+20 4 20 on | oracle k=1.1 W=128975 owd=28.54 gp=19.50/19.49
+  default      n=32 min=0.9833/0.9979 gp=19.441/19.43 owd=64.05 W=221488 W/Wor=1.717 lastW/Wor=1.734 ratW=0.99 ratR=1.01 bind=nan A/b=7.49 a~=0.154 bl=1.074 Rhat/Rref=1.01 (min 0.94) n=23/20
+  ub_mirror    n=32 min=0.9892/0.9979 gp=19.470/19.45 owd=37.05 W=151220 W/Wor=1.172 lastW/Wor=1.187 bound=1.143 FAIL ratW=0.98 ratR=0.97 bind=0.000 A/b=7.17 a~=0.143 bl=1.090 Rhat/Rref=1.04 (min 0.95) n=27/14
+  ub_noa       n=32 min=0.9157/0.9157 gp=19.288/18.99 owd=28.44 W=128361 W/Wor=0.995 lastW/Wor=1.012 bound=1.000 FAIL ratW=1.01 ratR=1.00 bind=0.000 A/b=7.13 a~=0.146 bl=1.086 Rhat/Rref=1.02 (min 0.94) n=27/14
+  ub_rep       n=32 min=0.9894/0.9983 gp=19.474/19.46 owd=35.62 W=147844 W/Wor=1.146 lastW/Wor=1.156 bound=1.147 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=7.16 a~=0.147 bl=1.092 Rhat/Rref=1.02 (min 0.94) n=28/14
+
+20 4 100 off | oracle k=1 W=586249 owd=24.75 gp=96.14/96.10
+  default      n=32 min=0.9875/0.9984 gp=97.159/97.12 owd=62.81 W=1070107 W/Wor=1.825 lastW/Wor=1.864 ratW=0.99 ratR=1.00 bind=nan A/b=4.41 a~=0.093 bl=1.042 Rhat/Rref=0.99 (min 0.96) n=94/75
+  ub_mirror    n=32 min=0.9873/0.9985 gp=97.253/97.19 owd=32.82 W=693341 W/Wor=1.183 lastW/Wor=1.201 bound=1.085 FAIL ratW=1.01 ratR=1.01 bind=0.000 A/b=4.25 a~=0.085 bl=1.050 Rhat/Rref=1.04 (min 0.99) n=130/81
+  ub_noa       n=32 min=0.9927/0.9985 gp=97.275/97.22 owd=26.49 W=615629 W/Wor=1.050 lastW/Wor=1.053 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=4.20 a~=0.088 bl=1.053 Rhat/Rref=1.00 (min 0.97) n=137/81
+  ub_rep       n=32 min=0.9915/0.9988 gp=97.264/97.21 owd=30.80 W=669576 W/Wor=1.142 lastW/Wor=1.151 bound=1.089 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=4.23 a~=0.088 bl=1.051 Rhat/Rref=1.00 (min 0.97) n=134.5/81
+
+20 4 100 on | oracle k=1.1 W=644874 owd=27.39 gp=97.68/97.67
+  default      n=32 min=0.9863/0.9979 gp=97.146/97.08 owd=60.71 W=1071592 W/Wor=1.662 lastW/Wor=1.725 ratW=1.01 ratR=1.00 bind=nan A/b=4.32 a~=0.091 bl=1.050 Rhat/Rref=0.99 (min 0.98) n=94/80
+  ub_mirror    n=32 min=0.9908/0.9979 gp=97.231/97.17 owd=32.49 W=708302 W/Wor=1.098 lastW/Wor=1.097 bound=1.082 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=4.17 a~=0.082 bl=1.058 Rhat/Rref=1.05 (min 0.99) n=128/78
+  ub_noa       n=32 min=0.9525/0.9525 gp=96.835/95.56 owd=25.64 W=618153 W/Wor=0.959 lastW/Wor=0.964 bound=1.000 ratW=1.00 ratR=1.00 bind=0.000 A/b=4.15 a~=0.086 bl=1.056 Rhat/Rref=1.00 (min 0.97) n=137.5/78
+  ub_rep       n=32 min=0.9894/0.9984 gp=97.239/97.16 owd=29.84 W=673552 W/Wor=1.044 lastW/Wor=1.047 bound=1.087 ratW=1.00 ratR=1.00 bind=0.000 A/b=4.14 a~=0.087 bl=1.060 Rhat/Rref=1.00 (min 0.97) n=132/78
+
+20 8 20 off | oracle k=1 W=136791 owd=30.78 gp=19.33/19.32
+  default      n=32 min=0.9765/0.9981 gp=19.420/19.40 owd=71.43 W=241072 W/Wor=1.762 lastW/Wor=1.762 ratW=1.02 ratR=1.02 bind=nan A/b=11.60 a~=0.211 bl=1.069 Rhat/Rref=0.99 (min 0.91) n=23/17
+  ub_mirror    n=32 min=0.9738/0.9982 gp=19.431/19.41 owd=48.69 W=182892 W/Wor=1.337 lastW/Wor=1.331 bound=1.192 FAIL ratW=0.99 ratR=0.98 bind=0.000 A/b=11.26 a~=0.192 bl=1.079 Rhat/Rref=1.03 (min 0.89) n=24/13
+  ub_noa       n=32 min=0.9364/0.9364 gp=19.425/19.08 owd=35.28 W=148911 W/Wor=1.089 lastW/Wor=1.100 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=10.87 a~=0.195 bl=1.088 Rhat/Rref=1.00 (min 0.89) n=26/13
+  ub_rep       n=32 min=0.9691/0.9982 gp=19.434/19.41 owd=45.93 W=176292 W/Wor=1.289 lastW/Wor=1.296 bound=1.201 FAIL ratW=1.02 ratR=1.00 bind=0.000 A/b=11.14 a~=0.201 bl=1.081 Rhat/Rref=0.99 (min 0.89) n=26/13
+
+20 8 20 on | oracle k=1.1 W=150471 owd=34.00 gp=19.53/19.51
+  default      n=32 min=0.9722/0.9957 gp=19.414/19.39 owd=68.34 W=238634 W/Wor=1.586 lastW/Wor=1.619 ratW=1.00 ratR=1.00 bind=nan A/b=11.28 a~=0.205 bl=1.089 Rhat/Rref=0.99 (min 0.91) n=22/17
+  ub_mirror    n=32 min=0.9682/0.9960 gp=19.424/19.40 owd=47.73 W=185141 W/Wor=1.230 lastW/Wor=1.231 bound=1.188 FAIL ratW=0.99 ratR=0.98 bind=0.000 A/b=10.92 a~=0.188 bl=1.102 Rhat/Rref=1.03 (min 0.91) n=25/12
+  ub_noa       n=32 min=0.8733/0.8733 gp=19.204/18.07 owd=33.59 W=149616 W/Wor=0.994 lastW/Wor=1.003 bound=1.000 FAIL ratW=0.99 ratR=1.00 bind=0.000 A/b=10.74 a~=0.194 bl=1.102 Rhat/Rref=1.00 (min 0.90) n=27/12
+  ub_rep       n=32 min=0.9700/0.9967 gp=19.427/19.40 owd=44.86 W=178011 W/Wor=1.183 lastW/Wor=1.195 bound=1.196 ratW=0.99 ratR=0.98 bind=0.000 A/b=10.86 a~=0.196 bl=1.105 Rhat/Rref=0.99 (min 0.90) n=24/12
+
+20 8 100 off | oracle k=1 W=683957 owd=28.85 gp=96.54/96.51
+  default      n=32 min=0.9841/0.9980 gp=97.024/96.94 owd=61.07 W=1088340 W/Wor=1.591 lastW/Wor=1.747 ratW=0.99 ratR=1.00 bind=nan A/b=6.20 a~=0.113 bl=1.049 Rhat/Rref=0.98 (min 0.95) n=93/63
+  ub_mirror    n=32 min=0.9829/0.9979 gp=97.076/96.99 owd=43.20 W=868694 W/Wor=1.270 lastW/Wor=1.308 bound=1.098 FAIL ratW=1.00 ratR=0.99 bind=0.000 A/b=6.06 a~=0.098 bl=1.054 Rhat/Rref=1.09 (min 0.98) n=108.5/73
+  ub_noa       n=32 min=0.9864/0.9872 gp=97.096/96.79 owd=31.17 W=716898 W/Wor=1.048 lastW/Wor=1.050 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=5.95 a~=0.107 bl=1.059 Rhat/Rref=0.99 (min 0.95) n=125.5/73
+  ub_rep       n=32 min=0.9838/0.9982 gp=97.089/97.00 owd=37.32 W=792872 W/Wor=1.159 lastW/Wor=1.166 bound=1.108 FAIL ratW=1.01 ratR=1.00 bind=0.000 A/b=6.02 a~=0.108 bl=1.056 Rhat/Rref=0.99 (min 0.95) n=116/73
+
+20 8 100 on | oracle k=1.1 W=752353 owd=32.12 gp=97.68/97.68
+  default      n=32 min=0.9846/0.9962 gp=97.002/96.82 owd=61.10 W=1118012 W/Wor=1.486 lastW/Wor=1.567 ratW=1.01 ratR=1.00 bind=nan A/b=6.08 a~=0.111 bl=1.055 Rhat/Rref=0.99 (min 0.95) n=93/61
+  ub_mirror    n=32 min=0.9837/0.9961 gp=97.047/96.88 owd=41.49 W=869505 W/Wor=1.156 lastW/Wor=1.164 bound=1.097 FAIL ratW=1.02 ratR=1.02 bind=0.000 A/b=5.95 a~=0.097 bl=1.062 Rhat/Rref=1.09 (min 0.98) n=110.5/56
+  ub_noa       n=32 min=0.9633/0.9633 gp=96.641/95.84 owd=29.99 W=719059 W/Wor=0.956 lastW/Wor=0.960 bound=1.000 ratW=1.00 ratR=1.00 bind=0.000 A/b=5.85 a~=0.106 bl=1.062 Rhat/Rref=0.99 (min 0.97) n=127/68
+  ub_rep       n=32 min=0.9859/0.9972 gp=97.063/96.96 owd=36.08 W=797414 W/Wor=1.060 lastW/Wor=1.063 bound=1.107 ratW=1.01 ratR=1.00 bind=0.000 A/b=5.89 a~=0.107 bl=1.064 Rhat/Rref=0.99 (min 0.97) n=115/75
+
+20 12 20 off | oracle k=1 W=156333 owd=35.51 gp=19.40/19.39
+  default      n=32 min=0.8095/0.8095 gp=19.350/18.39 owd=72.22 W=249765 W/Wor=1.598 lastW/Wor=1.706 ratW=1.04 ratR=0.99 bind=nan A/b=14.40 a~=0.232 bl=1.076 Rhat/Rref=0.97 (min 0.88) n=23/12
+  ub_mirror    n=32 min=0.9721/0.9974 gp=19.401/19.37 owd=59.50 W=217299 W/Wor=1.390 lastW/Wor=1.435 bound=1.210 FAIL ratW=1.03 ratR=1.02 bind=0.328 A/b=14.16 a~=0.210 bl=1.083 Rhat/Rref=1.06 (min 0.84) n=23/10
+  ub_noa       n=32 min=0.8687/0.8687 gp=19.360/18.64 owd=39.83 W=168304 W/Wor=1.077 lastW/Wor=1.076 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=13.61 a~=0.218 bl=1.096 Rhat/Rref=0.98 (min 0.85) n=26/10
+  ub_rep       n=32 min=0.9699/0.9973 gp=19.403/19.36 owd=53.80 W=202816 W/Wor=1.297 lastW/Wor=1.305 bound=1.225 FAIL ratW=1.02 ratR=1.01 bind=0.000 A/b=13.98 a~=0.225 bl=1.087 Rhat/Rref=0.97 (min 0.85) n=24/10
+
+20 12 20 on | oracle k=1.1 W=171966 owd=39.64 gp=19.53/19.52
+  default      n=32 min=0.7668/0.7668 gp=19.304/18.12 owd=69.58 W=248426 W/Wor=1.445 lastW/Wor=1.563 ratW=1.07 ratR=1.00 bind=nan A/b=14.03 a~=0.225 bl=1.099 Rhat/Rref=0.97 (min 0.87) n=22/12
+  ub_mirror    n=32 min=0.9684/0.9950 gp=19.393/19.36 owd=55.67 W=213228 W/Wor=1.240 lastW/Wor=1.282 bound=1.207 FAIL ratW=1.03 ratR=1.03 bind=0.040 A/b=13.74 a~=0.207 bl=1.107 Rhat/Rref=1.04 (min 0.85) n=24/10
+  ub_noa       n=32 min=0.7145/0.7145 gp=18.993/15.94 owd=38.15 W=167444 W/Wor=0.974 lastW/Wor=0.998 bound=1.000 ratW=1.01 ratR=1.00 bind=0.000 A/b=13.45 a~=0.215 bl=1.109 Rhat/Rref=0.98 (min 0.83) n=26/10
+  ub_rep       n=32 min=0.9366/0.9957 gp=19.395/19.34 owd=51.93 W=203432 W/Wor=1.183 lastW/Wor=1.199 bound=1.220 ratW=1.00 ratR=1.01 bind=0.000 A/b=13.59 a~=0.220 bl=1.110 Rhat/Rref=0.97 (min 0.83) n=24/10
+
+20 12 100 off | oracle k=1 W=781665 owd=32.90 gp=96.63/96.59
+  default      n=32 min=0.2728/0.2728 gp=94.899/77.11 owd=62.00 W=1147288 W/Wor=1.468 lastW/Wor=1.434 ratW=0.92 ratR=1.00 bind=nan A/b=7.61 a~=0.122 bl=1.051 Rhat/Rref=0.98 (min 0.94) n=91.5/15
+  ub_mirror    n=32 min=0.9768/0.9974 gp=96.928/96.75 owd=50.12 W=995362 W/Wor=1.273 lastW/Wor=1.382 bound=1.106 FAIL ratW=1.06 ratR=1.05 bind=0.327 A/b=7.51 a~=0.106 bl=1.055 Rhat/Rref=1.12 (min 0.97) n=104.5/41
+  ub_noa       n=32 min=0.9830/0.9965 gp=96.938/96.81 owd=35.48 W=816326 W/Wor=1.044 lastW/Wor=1.049 bound=1.000 FAIL ratW=1.00 ratR=1.00 bind=0.000 A/b=7.34 a~=0.117 bl=1.060 Rhat/Rref=0.99 (min 0.96) n=115/45
+  ub_rep       n=32 min=0.9794/0.9974 gp=96.914/96.73 owd=43.03 W=910424 W/Wor=1.165 lastW/Wor=1.179 bound=1.117 FAIL ratW=1.01 ratR=1.00 bind=0.000 A/b=7.41 a~=0.117 bl=1.058 Rhat/Rref=0.98 (min 0.95) n=108/38
+
+20 12 100 on | oracle k=1.1 W=859832 owd=36.75 gp=97.69/97.68
+  default      n=32 min=0.2498/0.2498 gp=94.323/76.33 owd=52.09 W=1047078 W/Wor=1.218 lastW/Wor=1.336 ratW=1.04 ratR=1.00 bind=nan A/b=7.43 a~=0.120 bl=1.059 Rhat/Rref=0.98 (min 0.89) n=84.5/17
+  ub_mirror    n=32 min=0.9538/0.9944 gp=96.871/96.66 owd=49.29 W=1012938 W/Wor=1.178 lastW/Wor=1.260 bound=1.104 FAIL ratW=1.05 ratR=1.04 bind=0.322 A/b=7.33 a~=0.104 bl=1.062 Rhat/Rref=1.13 (min 0.96) n=109.5/46
+  ub_noa       n=32 min=0.8972/0.8972 gp=96.070/92.59 owd=34.21 W=818850 W/Wor=0.952 lastW/Wor=0.956 bound=1.000 ratW=1.01 ratR=1.01 bind=0.000 A/b=7.24 a~=0.115 bl=1.062 Rhat/Rref=0.99 (min 0.94) n=116.5/49
+  ub_rep       n=32 min=0.9644/0.9918 gp=96.878/96.57 owd=41.60 W=914471 W/Wor=1.064 lastW/Wor=1.075 bound=1.116 ratW=1.01 ratR=1.01 bind=0.000 A/b=7.26 a~=0.116 bl=1.065 Rhat/Rref=0.98 (min 0.95) n=112/43
+
+== items over the 46 rows ==
+ub_mirror:
+  item 2 owd <= default: FAIL 1 rows: 5 4 20 on
+  item 4 window bound (W <= W_or (1 + a~)): FAIL 33 rows: 5 0.5 20 off (1.194>1.162); 5 0.5 100 off (1.097>1.095); 5 0.5 100 on (1.111>1.093); 5 1 20 off (1.257>1.211); 5 1 100 off (1.155>1.138); 5 1 100 on (1.164>1.134); 5 2 20 off (1.347>1.289); 5 2 20 on (1.359>1.273); 5 2 100 off (1.345>1.178); 5 2 100 on (1.215>1.173); 5 3 20 off (1.389>1.337); 5 3 20 on (1.430>1.314); 5 3 100 off (1.353>1.193); 5 3 100 on (1.236>1.189); 5 4 20 off (1.576>1.373); 5 4 20 on (1.383>1.363); 5 4 100 off (1.395>1.203); 5 4 100 on (1.252>1.197); 20 2 20 off (1.103>1.101); 20 2 20 on (1.118>1.098); 20 2 100 off (1.139>1.064); 20 4 20 off (1.169>1.148); 20 4 20 on (1.187>1.143); 20 4 100 off (1.201>1.085); 20 4 100 on (1.098>1.082); 20 8 20 off (1.337>1.192); 20 8 20 on (1.231>1.188); 20 8 100 off (1.308>1.098); 20 8 100 on (1.164>1.097); 20 12 20 off (1.435>1.210); 20 12 20 on (1.282>1.207); 20 12 100 off (1.382>1.106); 20 12 100 on (1.260>1.104)
+  item 6 j=0 goodput >= default and owd <= default: FAIL 6 rows: 1 0 1000 off (gp 976.814 vs 976.816, owd 1.08 vs 3.18); 1 0 1000 on (gp 966.134 vs 976.825, owd 1.05 vs 3.08); 5 0 20 on (gp 19.248 vs 19.532, owd 6.96 vs 16.36); 5 0 100 on (gp 95.171 vs 97.582, owd 5.25 vs 15.02); 20 0 20 on (gp 18.987 vs 19.461, owd 21.09 vs 60.03); 20 0 100 on (gp 95.158 vs 97.266, owd 20.25 vs 58.58)
+  (beside) round-3 1.5 x W_or line: exceeded in 5 4 20 off
+  (beside) rows with min fill/f >= 0.98 on epochs >= 5 s: 41/46
+ub_noa:
+  item 2 owd <= default: PASS
+  item 4 window bound (W <= W_or (1 + a~)): FAIL 24 rows: 5 0.5 20 off (1.028>1.000); 5 0.5 100 off (1.003>1.000); 5 0.5 100 on (1.009>1.000); 5 1 20 off (1.039>1.000); 5 1 100 off (1.002>1.000); 5 1 100 on (1.013>1.000); 5 2 20 off (1.013>1.000); 5 2 20 on (1.018>1.000); 5 2 100 off (1.085>1.000); 5 3 20 off (1.025>1.000); 5 3 100 off (1.072>1.000); 5 4 20 off (1.085>1.000); 5 4 100 off (1.067>1.000); 20 2 20 off (1.002>1.000); 20 2 20 on (1.016>1.000); 20 2 100 off (1.056>1.000); 20 4 20 off (1.001>1.000); 20 4 20 on (1.012>1.000); 20 4 100 off (1.053>1.000); 20 8 20 off (1.100>1.000); 20 8 20 on (1.003>1.000); 20 8 100 off (1.050>1.000); 20 12 20 off (1.077>1.000); 20 12 100 off (1.049>1.000)
+  item 6 j=0 goodput >= default and owd <= default: FAIL 10 rows: 1 0 1000 off (gp 42.569 vs 976.816, owd 1.02 vs 3.18); 1 0 1000 on (gp 498.617 vs 976.825, owd 1.03 vs 3.08); 5 0 20 off (gp 19.306 vs 19.533, owd 6.05 vs 16.93); 5 0 20 on (gp 9.205 vs 19.532, owd 5.53 vs 16.36); 5 0 100 off (gp 9.569 vs 97.587, owd 5.11 vs 15.58); 5 0 100 on (gp 26.836 vs 97.582, owd 5.21 vs 15.02); 20 0 20 off (gp 10.743 vs 19.464, owd 20.53 vs 61.66); 20 0 20 on (gp 12.997 vs 19.461, owd 21.05 vs 60.03); 20 0 100 off (gp 88.591 vs 97.281, owd 20.14 vs 60.50); 20 0 100 on (gp 74.917 vs 97.266, owd 20.21 vs 58.58)
+  (beside) round-3 1.5 x W_or line: holds
+  (beside) rows with min fill/f >= 0.98 on epochs >= 5 s: 9/46
+ub_rep:
+  item 2 owd <= default: FAIL 1 rows: 5 4 20 on
+  item 4 window bound (W <= W_or (1 + a~)): FAIL 20 rows: 5 0.5 20 off (1.197>1.163); 5 0.5 100 on (1.107>1.093); 5 1 20 off (1.244>1.215); 5 1 100 on (1.149>1.138); 5 2 20 off (1.316>1.291); 5 2 20 on (1.330>1.279); 5 2 100 off (1.275>1.186); 5 3 20 on (1.365>1.337); 5 3 100 off (1.284>1.206); 5 4 20 off (1.500>1.379); 5 4 20 on (1.398>1.371); 5 4 100 off (1.280>1.218); 20 2 20 on (1.114>1.098); 20 2 100 off (1.122>1.066); 20 4 20 on (1.156>1.147); 20 4 100 off (1.151>1.089); 20 8 20 off (1.296>1.201); 20 8 100 off (1.166>1.108); 20 12 20 off (1.305>1.225); 20 12 100 off (1.179>1.117)
+  item 6 j=0 goodput >= default and owd <= default: FAIL 6 rows: 1 0 1000 off (gp 976.814 vs 976.816, owd 1.08 vs 3.18); 1 0 1000 on (gp 967.866 vs 976.825, owd 1.07 vs 3.08); 5 0 20 on (gp 19.180 vs 19.532, owd 6.44 vs 16.36); 5 0 100 on (gp 95.274 vs 97.582, owd 5.25 vs 15.02); 20 0 20 on (gp 19.001 vs 19.461, owd 21.09 vs 60.03); 20 0 100 on (gp 95.447 vs 97.266, owd 20.26 vs 58.58)
+  (beside) round-3 1.5 x W_or line: exceeded in 5 4 20 off
+  (beside) rows with min fill/f >= 0.98 on epochs >= 5 s: 42/46

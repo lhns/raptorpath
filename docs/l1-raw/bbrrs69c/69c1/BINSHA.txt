@@ -1,0 +1,2 @@
+dd0655d1a871e1c6c2f81756f22ff52d207559538f0fcdaef917c5e6401dc91a  /dev/shm/ld69c1/bin-BASE/raptorpath  seat=BASE commit=3906ac6f3cce166d6d9f4181b94fbad1e8252f9f
+cae42aff33f376d247946e389d2a4fbd6d1ea25d9867b571bd0d8e29cb6e42ef  /dev/shm/ld69c1/bin-CAND/raptorpath  seat=CAND commit=0522c480ee950c554bf780d6b72cb9ead94e785e

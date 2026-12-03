@@ -1,0 +1,31 @@
+69c2B c1d null windows 101 caught by case {'product': 13} by branch {'0.6ref': 13} | null windows overlapping a mark window: 0 caught among those: 0
+    mark windows 118 caught by case {'product': 37, 'floor': 7, 'init': 40} by branch {'0.6ref': 68, 'init-only': 16}
+69c2B c1s null windows 89 caught by case {'product': 16} by branch {'0.6ref': 16} | null windows overlapping a mark window: 0 caught among those: 0
+    mark windows 92 caught by case {'product': 40, 'init': 13, 'floor': 25} by branch {'0.6ref': 75, 'init-only': 3}
+other c1d null windows 642 caught by case {'product': 53} by branch {'0.6ref': 53} | null windows overlapping a mark window: 0 caught among those: 0
+    mark windows 709 caught by case {'init': 120, 'product': 258, 'floor': 11} by branch {'init-only': 89, '0.6ref': 298, 'eqprev-only': 2}
+other c1s null windows 907 caught by case {'product': 57} by branch {'0.6ref': 52, 'eqprev/init': 5} | null windows overlapping a mark window: 0 caught among those: 0
+    mark windows 994 caught by case {'product': 542, 'init': 122, 'floor': 66} by branch {'0.6ref': 601, 'init-only': 111, 'eqprev-only': 18}
+
+floor (4*MTU) ticks at t>=9.6 per 69c2 B path-row: in window / outside, with times
+   c1d-400@def-B-s42-r2-a1-c.log 0 on 5 off [] last 59.7 dnf 0 mbps 668.953
+      anchors: [10.0, 20.1, 30.1, 40.2, 50.2]
+      floor_t: [10.1, 20.1, 30.2, 40.2, 50.2]
+   c1d-400@def-B-s7-r4-a1-c.log 1 on 2 off [] last 52.9 dnf 0 mbps 754.147
+      anchors: [10.0, 20.0, 30.1, 40.1, 50.1]
+      floor_t: [40.1, 50.1]
+   c1s-400@def-B-s42-r4-a1-c.log 0 on 12 off [] last 199.8 dnf 1 mbps None
+      anchors: [10.0, 20.0, 30.1, 40.2, 50.2, 60.2, 70.2, 80.2, 90.2, 100.0, 110.1, 120.1, 130.1, 140.1, 150.2, 160.2, 170.2, 180.2, 190.2]
+      floor_t: [30.2, 40.2, 50.2, 90.0, 100.1, 110.1, 120.1, 130.1, 140.2, 150.2, 160.2, 190.0]
+   c1s-400@def-B-s7-r5-a1-c.log 0 on 13 off [180.1, 190.1] last 199.9 dnf 1 mbps None
+      anchors: [10.0, 20.1, 30.1, 40.1, 50.1, 60.2, 70.2, 80.2, 90.2, 100.0, 110.1, 120.1, 130.1, 140.2, 150.2, 160.2, 170.7, 180.7, 190.6]
+      floor_t: [10.1, 20.1, 30.1, 40.1, 50.2, 60.2, 90.0, 100.1, 110.1, 120.1, 130.2, 140.2, 150.2, 180.1, 190.1]
+
+uncaught mark windows 69c2 B: D/ref distribution
+  n 48 min/med/max 0.66 0.82 1.16  <0.7: 6  <0.8: 22
+
+row mean_mbps by whether any leg is init (69c2 B)
+c1d init rows: [(668.964, 'ef-B-s42-r4-a', '', 0, 59.7), (706.833, 'ef-B-s7-r5-a1', '', 0, 56.5), (729.722, 'ef-B-s7-r3-a1', '', 0, 54.7), (735.121, 'ef-B-s42-r3-a', '', 0, 54.4), (743.271, 'ef-B-s7-r1-a1', '', 0, 53.7), (748.375, 'ef-B-s42-r1-a', '', 0, 53.4), (753.182, 'ef-B-s42-r6-a', '', 0, 52.9), (754.147, 'ef-B-s7-r4-a1', 'floor', 0, 52.9), (755.221, 'ef-B-s7-r2-a1', '', 0, 52.9), (760.585, 'ef-B-s42-r5-a', '', 0, 52.4), (808.744, 'ef-B-s7-r6-a1', '', 0, 49.3)]
+c1d non-init rows: [(668.953, 'ef-B-s42-r2-a', 'floor', 0, 59.7)]
+c1s init rows: [(669.472, 'ef-B-s7-r2-a1', '', 0, 59.5), (696.917, 'ef-B-s42-r3-a', '', 0, 57.3), (717.642, 'ef-B-s7-r1-a1', '', 0, 55.7), (797.246, 'ef-B-s42-r6-a', '', 0, 50.1)]
+c1s non-init rows: [(403.604, 'ef-B-s42-r2-a', '', 0, 99.0), (592.381, 'ef-B-s7-r3-a1', '', 0, 67.3), (655.798, 'ef-B-s42-r5-a', '', 0, 60.8), (669.028, 'ef-B-s42-r1-a', '', 0, 59.8), (772.996, 'ef-B-s7-r6-a1', '', 0, 51.6), (778.454, 'ef-B-s7-r4-a1', '', 0, 51.3), (None, 'ef-B-s42-r4-a', 'floor', 1, 199.8), (None, 'ef-B-s7-r5-a1', 'floor', 1, 199.9)]

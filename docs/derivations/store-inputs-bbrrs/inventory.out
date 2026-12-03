@@ -1,0 +1,30 @@
+session cell hint arm cc RWM_STORE pool | rows  last-QCC-tick s (min-max)
+69a/g1 c1d-400 bulk CAND bbr_rs unset 2048 | 12  3.8-4.5
+69a/g1 c1s-400 bulk CAND bbr_rs unset 2048 | 12  3.5-4.0
+69a/g1 c2-100 bulk CAND bbr_rs unset 2048 | 12  53.4-54.4
+69a/g1 c8-100 bulk CAND bbr_rs unset 2048 | 12  44.3-44.6
+69b/a c2-100 auto G bbr_rs unset 2048 | 6  53.4-53.9
+69b/a c8-100 auto G bbr_rs unset 2048 | 6  44.6-45.2
+69b/k c2-100 bulk G bbr_rs unset 2048 | 6  53.4-53.4
+69b/k c2-100 bulk R4 bbr_rs unset 2048 | 6  53.2-53.7
+69b/k c8-100 bulk G bbr_rs unset 2048 | 6  44.4-44.6
+69b/k c8-100 bulk R4 bbr_rs unset 2048 | 6  49.0-50.8
+69b/l c2-100 realtime G bbr_rs unset 2048 | 6  59.8-60.0
+69b/p c2-100 auto G bbr_rs unset 2048 | 6  59.9-60.1
+69b/rt c2-100 realtime G bbr_rs unset 2048 | 12  11.8-12.0
+69c1/g3 c1d-400 bulk CAND bbr_rs unset 2048 | 12  3.5-4.3
+69c1/g3 c1s-400 bulk CAND bbr_rs unset 2048 | 12  3.5-3.8
+69c1/g3 c2-100 bulk CAND bbr_rs unset 2048 | 12  53.1-53.9
+69c1/g3 c8-100 bulk CAND bbr_rs unset 2048 | 12  49.3-50.8
+69c2/c c1d-400 bulk R4 bbr_rs unset 2048 | 12  49.4-57.2
+69c2/c c1s-400 bulk R4 bbr_rs unset 2048 | 12  48.5-56.3
+70a c8-100 bulk RP1024 bbr_rs unset 1024 | 6  44.6-45.7
+70a c8-100 bulk RP1536 bbr_rs unset 1536 | 6  47.2-48.5
+70a c8-100 bulk RP2048 bbr_rs unset 2048 | 6  49.3-50.5
+total rows 198
+
+older eras (not scored; other binaries):
+  bbr48b/full bbr48b/diag-ld-full.tgz: 48 client logs with [QCC]
+  bbr48b/qcc bbr48b/c2c8-diag-qcc.tgz: 24 client logs with [QCC]
+  68u hoff68u/rep68u/diag-ld.tgz: 36 client logs with [QCC]
+  68v hoff68v/rep68v/diag-ld.tgz: 27 client logs with [QCC]
