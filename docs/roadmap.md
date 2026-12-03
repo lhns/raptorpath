@@ -435,7 +435,6 @@ flowchart TB
 | Our BBR's window covers the loaded loop time | ⏸ parked | Our BBR's ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths. |
 | Our BBR without the gate moves the slow leg's queue into quinn | ⚠ open | At c8 our BBR without the gate reads 1.35-1.45 times the in-order delay of the standard BBR. The slow leg's queue does move into quinn's send queue, but that adds about nothing. The extra delay is time spent waiting for lost packets, while both BBRs keep the sender's store full: under the same full store ours holds more unrepaired holes, because its fast leg's round trip is shorter. The hand-off gate avoids the full store and cuts the delay about 40 times. |
 | Our BBR loses about 1 % goodput at c2 | ⚠ open | On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why. |
-| Copa's window sits at its ceiling on most c8 ticks | ⚠ open | On main's c8 runs Copa's per-path window sits at its fixed 10 000 ceiling on about half to nine tenths of the ticks, so every law that reads the window (placement's load term among them) reads a clamp, not a measurement. |
 | Our BBR's rate estimate over-reads under jitter | ⚠ open | Under delay jitter our BBR's max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
@@ -623,7 +622,6 @@ flowchart TB
 - `rate-defect-loss-feed-low-rate`: Loss feed over-reads at low rate
 - `place-defect-spill-queue`: At c8 placement queues the fast leg because both inputs of its load term are dishonest
 - `rec-defect-leg-no-redial`: A path whose connection idles out is never re-dialled
-- `cc-defect-copa-cwnd-maxclamp`: Copa's window sits at its ceiling on most c8 ticks
 - `meas-defect-waits-f-bias`: Delay scripts read in-flight 4 % high
 - `cc-defect-bbrrs-bhat-overread`: Our BBR's rate estimate over-reads under jitter
 - `meas-void-source-collapse`: Void class for late source collapses
@@ -740,7 +738,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 30 done</summary>
+<details><summary><b>Dec 2026</b>: 31 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -768,6 +766,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `meas-guard-bulk-blind`: Merge check only tests bulk (✔ done · unrated). The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone.
 - `model-vm-handoff-gate-guard`: Scored test of the hand-off gate (✔ done · unrated). The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured.
 - `perf-bbrrs-ring-fix`: Cheaper bookkeeping in our BBR (✔ done · unrated). Cutting the per-packet bookkeeping cost of our own BBR controller to at most twice that of the standard one.
+- `cc-defect-copa-cwnd-maxclamp`: Copa's window sits at its ceiling on most c8 ticks (✔ fixed). On main's c8 runs Copa's per-path window sits at its fixed 10 000 ceiling on about half to nine tenths of the ticks, so every law that reads the window (placement's load term among them) reads a clamp, not a measurement.
 - `cc-defect-quinn-bhat-low`: Quinn BBR bandwidth estimate follows clock (✔ fixed). quinn estimates link speed from one packet over the time since the previous driver poll, so the estimate follows the clock: about 10 Mbit/s on the simulator's 1 ms clock, several times too high on real machines. The tiny window that let the simulator lose its fast leg every 10 s exists only in the simulator; 474 VM rows show no leg death.
 - `cc-defect-quinn-bhat-vm-overread`: Quinn BBR over-reads bandwidth on VM (✔ fixed). On real machines quinn's bandwidth estimate is several times the link, set by a host-timing extreme, so main's fast-leg queue sits at a different level in every run (69-203 ms round trip on a 10 ms path); any result scored on main's round trip or in-order delay inherits that spread.
 - `meas-defect-auto-store-identity`: Auto c8 in-flight exceeds the store (✔ fixed). On the 12 pinned Auto rows of plan 69b, the round-trip occupancy reads 5 300-7 300 against about 4 086 outstanding, so the store identity has no solution and the delay law fails; the same binary at Bulk replicates. Find why.
@@ -1367,7 +1366,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 74 nodes (40 done, 3 in progress, 5 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 28 nodes (11 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 40 nodes (17 done, 5 in progress, 6 next, 5 blocked, 3 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 40 nodes (18 done, 5 in progress, 5 next, 5 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 88 nodes (59 done, 4 in progress, 19 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 15 in progress, 7 next, 7 blocked, 5 parked, 1 abandoned)
