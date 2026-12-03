@@ -89,10 +89,11 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
 - **Engine work not decided here:** the path owner's reconnect loop (new transport code, its own design review:
   `docs/derivations/leg-rejoin-owner-loop.md`) and per-generation `conn_lost`.
 
-## Protocol version (coordinator decision, 2026-12-03)
+## Protocol version (2026-12-03)
 
-ADR-0084's build is frozen (since 2026-11-22, pending the owner's review), so it must not gate rejoin. Rejoin
-therefore does not ride ADR-0084's bump.
+**Decided by the coordinator:** ADR-0084's build is frozen (since 2026-11-22, pending the owner's review), so it
+must not gate rejoin. Rejoin takes its own bump, to the next free version, and does not ride ADR-0084's.
+**Proposed here, for confirmation:** what "next free" means (the rule below), and so v11 rather than v12.
 
 - **What is claimed.** `PROTOCOL_VERSION` is 10 on main (`transport/protocol.rs:105`, ADR-0078's v10). ADR-0084
   decision 4 claims v11 (`WindowFloor`, `WindowAck.passed_undelivered`; a proposed Amendment 4 in

@@ -89,7 +89,7 @@ C          =  clamp(value, floor, max(|{i : live_i}|, 1) · knee)         (store
 
 | symbol | provenance |
 |---|---|
-| H = 6 s | **none**: `DEAD_PATH_TIMEOUT` (`net/mod.rs:500`) has a doc line and no derivation. Paper §5 (`fec-arq-model.md`:1593) cites it as "6 s without a `PathReport`", which is also inexact: data arrivals touch too. No ledger row (`law-ledger.yaml` has no `DEAD_PATH`, `REPORT_INTERVAL` or `QUIC_IDLE` entry). |
+| H = 6 s | **none**: `DEAD_PATH_TIMEOUT` (`net/mod.rs:500`) has a doc line and no derivation. Paper §5 (`fec-arq-model.md`:1593) cited it as "6 s without a `PathReport`", which is also inexact: data arrivals touch too (corrected with paper §5.12). No ledger row (`law-ledger.yaml` has no `DEAD_PATH`, `REPORT_INTERVAL` or `QUIC_IDLE` entry). |
 | T_rep = 2 s | `REPORT_INTERVAL` (`net/mod.rs:191`), "RTCP-style": cited by analogy, not derived. |
 | reports and pings on live legs only | `report_tick_tx` (`net/tasks/report.rs`, `sched.live_paths()`) |
 | revival | `Scheduler::touch_path_at` (`scheduler/mod.rs:396`) |

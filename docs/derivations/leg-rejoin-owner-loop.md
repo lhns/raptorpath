@@ -51,12 +51,15 @@ File:line references are to main at `75e1ea18`.
 
 ## 2. Constraints
 
-1. **No new arm in any `select!` the sim runs before a death.** tokio draws one start index per `select!`
-   entry from the runtime's seeded generator. A new arm changes how that draw maps to a start branch, which
-   changes which of two ready arms runs first (`io_owner.rs:1220–1222`).
-2. **No new wakeup before a death.** Any extra `select!` entry anywhere (an extra timer, an extra command, an
-   extra notify) takes a draw from the same generator and shifts every later one. New timers are armed only
-   while a leg is dead or a rejoin is pending, and new commands are sent only on a liveness transition.
+1. **No new arm in any `select!` the sim runs before a death.** Read in tokio 1.54.1: every `select!` entry
+   draws its start index with `thread_rng_n(BRANCHES)` (`macros/select.rs:808`). That is one `fastrand_n` draw
+   from the thread's context generator (`runtime/context.rs:131–138`, `util/rand.rs:71–75`), seeded under the
+   sim. A new arm changes how the draw maps to a start branch, so it changes which of two ready arms runs first
+   (also `io_owner.rs:1220–1222`).
+2. **No new wakeup before a death.** The sim's runtime is current-thread, so every task shares that one
+   generator. Any extra `select!` entry anywhere (an extra timer, an extra command, an extra notify) takes a
+   draw and shifts every later one. New timers are armed only while a leg is dead or a rejoin is pending, and
+   new commands are sent only while a leg is dead (§3.8).
 3. **No draw from a shared random stream.** In the sim the session token must not come from
    `crate::clock`'s `SIM_RNG` (it would shift every later engine draw) or from the OS. It comes from its own
    splitmix stream keyed by the scenario seed, as `sim::endpoint_config` keys quinn's (`sim.rs:396–416`).
@@ -105,8 +108,9 @@ One arm polls, in this fixed order, whichever of these exist:
 3. `accept`: the server's `ep.accept()`.
 
 It is enabled when any of them exists. Before a death on the client only `uni` exists, so the arm is today's
-arm. On the server `accept` always exists; it stays `Pending` and has no side effect when polled (quinn takes
-the endpoint lock and checks its incoming queue), so the arm's outcome is today's until an `Incoming` arrives.
+arm. On the server `accept` always exists; it stays `Pending` and has no side effect when polled (read in
+quinn 0.11.9 `endpoint.rs:642–668`: it takes the endpoint lock, pops the incoming queue or registers a notify;
+`None` once the endpoint closes, which disarms `accept`), so the arm's outcome is today's until an `Incoming` arrives.
 Today, after the first connection, a server's endpoint never polls `accept` again, so Initials from a second
 dialler are queued and never answered (this is what "the server stops accepting after startup" means in
 ADR-0085's Consequences).
@@ -128,13 +132,17 @@ unchanged before a death:
 
 - **dialler_i is a role.** The owner records `dial_peer` from the first `IoCmd::Connect`. The server's owner
   has none, and a runtime path added with `peer_addr` (`path_cmd.rs:46`) is a dialler on that end.
-- **Becoming dead.** `dead ← true` on `IoCmd::Dead` (§3.8) or on a loss of the current generation classed as a
-  death (§3.6).
-- **Becoming live again, at the owner.** `dead ← false` on any datagram or uni message read on the current
-  generation, or on a completed rejoin. That is the same evidence the scheduler revives on, seen first, so the
-  owner never needs the scheduler's flag back.
+- **`dead` is a level the scheduler drives.** The report task sends `IoCmd::Liveness { dead: true }` to each
+  leg that is not live, on every report tick, and `{ dead: false }` once, at the tick a leg leaves the dead set
+  (§3.8). The owner also sets `dead ← true` itself on a loss of the current generation classed as a death
+  (§3.6), and `dead ← false` on a completed rejoin, whose stamp revives the scheduler. It infers nothing from
+  other reads. A read on the leg is not always an arrival: a `Pong` touches nothing
+  (`net/tasks/control_fastpath.rs:27`). An owner that cleared `dead` on it would stop attempting while the
+  scheduler still held the leg dead, and an edge-triggered `Dead` would never re-arm it. The level costs at most
+  one extra attempt after a revival (one report tick, 2 s, of lag).
 - **start:** at the instant `dead ∧ ¬ended ∧ dial_peer ≠ ∅ ∧ attempt = ∅ ∧ (s_last = ∅ ∨ now − s_last ≥ T_a)`,
-  `ep.connect(dial_peer)`. The first attempt starts when `IoCmd::Dead` is read, and later ones on the timer.
+  `ep.connect(dial_peer)`. The first attempt starts when the first `Liveness { dead: true }` is read, and later
+  ones on the timer.
 - **The attempt future** owns its connection, end to end:
   - `Connecting` (the QUIC handshake);
   - wrap in `OwnedConn`;
@@ -154,8 +162,9 @@ unchanged before a death:
     since an attempt that hears packets is, by the rule, kept.
 - **abandon** at the deadline with nothing newer heard:
   - holding a `Connection`: close it with ABANDONED;
-  - holding a `Connecting`: drop it. quinn closes it implicitly with code 0, and before 1-RTT keys an
-    application code cannot be carried anyway (RFC 9000 §10.2.3).
+  - holding a `Connecting`: drop it. quinn closes it implicitly with code 0 (read in quinn 0.11.9:
+    `ConnectionRef::drop` → `implicit_close` → `close(0, "")`, `connection.rs:927–941`, `:1241–1243`). Before
+    1-RTT keys an application code cannot be carried anyway (RFC 9000 §10.2.3).
   - Then `s_last` stays, so the next start falls at `s_last + T_a`.
 - **Attempt failures:** a REFUSED or any other close of the attempt, a proof failure or a wrong size ends that
   attempt only. Refusals are counted, and attempts go on until T_end.
@@ -207,7 +216,7 @@ ignored. A close on a superseded generation is never read, because the owner hol
 
 - Everything new runs in the owner task (constraint 4). Nothing is spawned for attempts; they are futures
   polled by the side arm.
-- **The report task** (`net/tasks/report.rs`, its own task) sends `IoCmd::Dead` and evaluates the client's
+- **The report task** (`net/tasks/report.rs`, its own task) sends `IoCmd::Liveness` and evaluates the client's
   T_end (§3.8). Its `select!` gains no arm: both ride the existing tick.
 - **The sender** applies the stamp in `sync_rx`, which it already runs at the top of every loop. It gains
   no task and no arm.
@@ -220,7 +229,7 @@ ignored. A close on a superseded generation is never read, because the owner hol
 
 | signal | from → to | route | sent |
 |---|---|---|---|
-| `Dead(i)` | the sender's dead-path check → owner i | `SenderCmd::ReportTick`'s reply gains the `deactivated` list (`report.rs:161`); the report task calls `transport.leg_dead(i)`: `try_send(IoCmd::Dead)`, with `remove_path`'s forward-on-full fallback (`quic.rs:720–726`) | only on the live → dead transition |
+| `Liveness { dead }` | the sender's dead-path state → owner i | `SenderCmd::ReportTick`'s reply gains the set of legs not live (the scheduler's `!active` paths, which `check_dead_paths`, `report.rs:161`, has just updated). The report task keeps the previous set and calls `transport.leg_liveness(i, dead)`: `try_send(IoCmd::Liveness)`, with `remove_path`'s forward-on-full fallback (`quic.rs:720–726`) | `dead: true` on every tick while i is dead; `dead: false` once, when i leaves the set. Nothing is sent while every leg is live |
 | the verified-read stamp | owner i → the scheduler | the owner `fetch_max`es `hs_seen_us`, an `Arc<AtomicU64>` it creates in `PathView` and shares into the stats path entry at `stats.add_path` (`net/mod.rs:799`, `path_cmd.rs:48`); `sync_rx` treats `max(rx_seen_us, hs_seen_us)` as the path's seen stamp, with its existing mark | at each verified Handshake read |
 | `PathEnded(i)` | owner i → the path-command task | a `PathCommand::Ended { path_id }` on the existing channel; handled as `Remove` (`transport.remove_path` plus `SenderCmd::RemovePath`) | on a PATH_REMOVED close of the current generation |
 | session end | report task (client) or owner (SESSION_END read) → the tunnel | a `SessionEnd` notify with a reason in the transport; `session_end()` replaces `all_connections_lost()` (`net/mod.rs:1360`) at both roles. The client reads `t − maxᵢ aᵢ > T_end` at each report tick from a `max_last_arrival` the sender returns in the same reply. The server never ends on T_end, only on SESSION_END | when it fires |
@@ -230,7 +239,9 @@ T_end is read at the report tick, so the client ends within one report interval 
 reads the peer's idle timeout is a one-line choice (§8 Q2).
 
 **The SESSION_END close frame.** `end_session()` sends `IoCmd::Close { kind: SessionEnd }` to every owner. Each
-owner closes and awaits `ep.wait_idle()` (quinn bounds the drain at 3·PTO), then acknowledges. The tunnel awaits
+owner closes and awaits `ep.wait_idle()`, then acknowledges. That resolves when the endpoint holds no
+connection (quinn 0.11.9 `endpoint.rs:320–330`). A closed connection is held for 3·PTO (quinn-proto 0.11.14
+`connection/mod.rs:3449`, the RFC 9000 §10.2 closing period), so the wait is bounded by quinn's own PTO. The tunnel awaits
 the acknowledgements before it returns. Without that wait the frame may never leave a client that exits, and the
 peer then falls back to silence, bounded by T_end (ADR-0085 item 7).
 
@@ -250,6 +261,9 @@ peer then falls back to silence, bounded by T_end (ADR-0085 item 7).
 | republish, timers, `last_full`, `dirty` | **carried**; a full publish follows the swap at once | the view must show the new connection |
 | quinn CC (BBR window and filters), RTT estimate, MTU | **reset**: the new connection's own. The view's `rtt_us`, `cwnd` and `max_dgram_p1` take the new values | quinn's state for a connection that may have a different path behind it. MTU restarts at the 1350 floor (ADR-0055), the same as the old one's floor |
 | pass-through CC window (`cc_windows`, `quic.rs:458`) | **carried**: the endpoint's factory hands the new controller the same atomic | the engine owns it |
+| hand-off gate, per path (`net/hoff_gate.rs:240–262` `PathGate`; `HandoffGate` `:368`; default-off, `RWM_HOFF_GATE`) | **carried**: its latency rolls and latched `spare_zero` are per leg. Its inputs are read off the view each turn (`PathIn::read_decision`, `net/hoff.rs:552–566`): B_i = staged − tx − dropped − quinn_discards stays balanced through the counter bases and the discard fold (§4.3), and R_i = 1.25·cwnd/srtt reads the new connection's cwnd and RTT at the swap's full publish | per-leg producer state; only its connection inputs change |
+| owner's republish timer (the gate's, `io_owner.rs:1508–1518`) | **carried**, recomputed from the folded counters | as above |
+| pacer (`RWM_CC_PACE` source token bucket; rate `net/mod.rs:2779`) | **carried, untouched** | sender-wide, not per connection. It paces source from the link estimate; it does not run on the plain reliable path (paper §11.3, "pacing") |
 | PathIo handle and epoch | **unchanged** | producers' cached handles stay valid (`TxBatch::revalidate`), with no epoch bump |
 
 ### 4.2 In the engine (the sender, the receiver, the store)
@@ -259,6 +273,10 @@ peer then falls back to silence, bounded by T_end (ADR-0085 item 7).
   and `in_flight_log` (`scheduler/mod.rs:403–412`). Reports, pings and placement then resume on the leg.
 - **The estimator** (loss, the engine's RTT echo, anchors) is not reset by revival, as today. Its windowed
   filters expire on their own clocks.
+- **`src_inflight`** (`scheduler/path.rs:25`, charged at placement `:534`, released by ack attribution `:548`)
+  is **not** reset by `touch_path_at`. That is so after any death on main too. Source symbols lost with the old
+  generation release it only when their seq is acknowledged, after a resend on any leg. Rejoin changes nothing
+  here; `[LIVE]` reports it at death and at revival, so a leak would show.
 - **The store sees nothing** at the swap. A death evicts nothing either (`leg-liveness.md` §8.6, T4). Symbols
   placed on the old generation stay retained until acked, and the cap counts the leg again from its revival.
 - **The receiver:** the per-path sequence continues (it is sender state, not connection state), so the
@@ -369,7 +387,7 @@ workflow runs on commits that touch `clock.rs`, `sim.rs`, `test_seams.rs`, `net/
 | 3 | **Seams and `[LIVE]`** (sim/test-seams only): per-leg, per-direction, time-keyed blackout (extends `sim.rs:202`, `:338–347`); a per-leg RTT override at a time; `[LIVE]` per tick per leg; the T1–T13 scenarios added red (`#[ignore]`), and T4's store half green | main identity: main + seams prints client `[DIAG]` byte-identical to plain main on rows with no blackout | **none: release binary identical** (the workflow runs and must pass) |
 | 4 | **Wire:** the `Handshake` fields, version + 1 (ADR-0085 Protocol version; the pin at `protocol.rs:815` moves), the token (`clock` seam: its own sim stream, OS CSPRNG otherwise), the proof via `ring` (direct dependency) and `OwnedConn::export_keying_material`, early data 0 (`clock.rs:192–203`, `sim.rs:815`), `path_id` and the proof checked at the first-generation accept, zero proof refused when a session exists | the proof vector (fixed token and exporter → HMAC); a wrong, zero or replayed proof refused on a second initial path; a peer one version back refused; `max_early_data_size = 0` on both configs; the golden handshake bytes re-captured; `sim_cross_os` traces re-written; the identity share and fingerprint of §5.2 reported | `expected-change wire vN, ring direct dependency, early data off` |
 | 5 | **The server's side:** `LegState` / `serve_gen` split, the side arm with `accept`, the pending slot, verify-and-swap, counter bases, `PathEnded` | **T10**, **T13**; the server half of **T6**; the counter-base unit test; identity: `[DIAG]` byte-identical to commit 4 on every row without a second dialler | `expected-change owner accepts verified rejoins` |
-| 6 | **The client's side:** `IoCmd::Dead` from the report tick, attempts and abandonment on the shared timer, owner-local revival, the stamp (`hs_seen_us` → `sync_rx`), T_end replacing `all_connections_lost`, SESSION_END at both ends with the `wait_idle` flush | **T1, T1b, T2, T3, T4, T5, T6, T7, T8, T9, T11**; identity against commit 5 up to the first death (P1's witness); T5 byte-identical throughout | `expected-change rejoin attempts and the client's T_end` |
+| 6 | **The client's side:** `IoCmd::Liveness` from the report tick (a level while dead), attempts and abandonment on the shared timer, the stamp (`hs_seen_us` → `sync_rx`), T_end replacing `all_connections_lost`, SESSION_END at both ends with the `wait_idle` flush | **T1, T1b, T2, T3, T4, T5, T6, T7, T8, T9, T11**; **off-Bulk stage**: T3 and T7 also at Realtime (ρ = 0.99), with the execution witness that leg 1 sends repair slots during the outage (`leg-liveness.md` §8.6; CLAUDE.md: no engine merge on a Bulk-only guard); identity against commit 5 up to the first death (P1's witness); T5 byte-identical throughout | `expected-change rejoin attempts and the client's T_end` |
 
 After commit 6: the screen (`leg-liveness.md` §8.6, P1–P8, host sim). Each merge updates
 `docs/roadmap/nodes.yaml` and the ledger row R10 in the same push. Paper §5.12 and §11.3's "leg rejoin" row
