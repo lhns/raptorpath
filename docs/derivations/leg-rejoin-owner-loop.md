@@ -1,7 +1,7 @@
 # leg-rejoin-owner-loop: the path owner's per-connection lifetime (design; 2026-12-03)
 
 Roadmap node `rec-defect-leg-no-redial`. The rule is `leg-liveness.md` §8 and paper §5.12; identity and close
-codes are ADR-0085 (Proposed). This document is the "short design review of the path owner's reconnect loop"
+codes are ADR-0085 (Accepted). Built on branch `rejoin-build` (commits 1-6, 2026-12-03; §7). This document is the "short design review of the path owner's reconnect loop"
 that §8.9 owes: how the owner holds one connection per *generation* instead of one for life. No engine code.
 File:line references are to main at `75e1ea18`.
 
@@ -160,8 +160,12 @@ unchanged before a death:
   - each read progress on the Handshake stream;
   - once a `Connection` exists, a rise in `stats().udp_rx.datagrams` seen when the deadline fires, which
     re-arms the deadline instead of abandoning.
-  - This is conservative: it can only abandon later than the rule, never earlier. The bound T_back is unchanged,
-    since an attempt that hears packets is, by the rule, kept.
+  - As built, `heard` is touched at two points only (`client_rejoin`: the QUIC connection resolving, and the
+    Handshake round trip completing); there is no per-read touch and no `stats().udp_rx` re-arm. An attempt is therefore
+    released at `max(start, heard) + T_a`, which is EARLIER than the "last packet heard" rule when packets were heard
+    that the owner cannot see (quinn gives a `Connecting` no statistics). The bound T_back is unchanged (an attempt that
+    completes is kept), but the rule's stated conservatism does not hold: a slow handshake whose packets arrive can be
+    abandoned at T_a after its last seen step. T9 (RTT above T_a keeps the leg dead) is that case by design.
 - **abandon** at the deadline with nothing newer heard:
   - holding a `Connection`: close it with ABANDONED;
   - holding a `Connecting`: drop it. quinn closes it implicitly with code 0 (read in quinn 0.11.9:
@@ -253,8 +257,8 @@ ignored. A close on a superseded generation is never read, because the owner hol
 | signal | from → to | route | sent |
 |---|---|---|---|
 | `Liveness { dead }` | the sender's dead-path state → owner i | `SenderCmd::ReportTick`'s reply gains the set of legs not live (the scheduler's `!active` paths, which `check_dead_paths`, `report.rs:161`, has just updated). The report task keeps the previous set and calls `transport.leg_liveness(i, dead)`: `try_send(IoCmd::Liveness)`. On a full channel it is dropped, with no forwarder: the level repeats on the next tick (a lost `dead: false` costs at most one extra attempt, since a completed rejoin clears the level at the owner) | `dead: true` on every tick while i is dead; `dead: false` once, when i leaves the set. Nothing is sent while every leg is live |
-| the verified-read stamp | owner i → the scheduler | the owner `fetch_max`es `hs_seen_us`, an `Arc<AtomicU64>` it creates in `PathView` and shares into the stats path entry at `stats.add_path` (`net/mod.rs:799`, `path_cmd.rs:48`); `sync_rx` treats `max(rx_seen_us, hs_seen_us)` as the path's seen stamp, with its existing mark. While the owner's level is dead, it also sends `SenderCmd::Revive(i)` on a sender-command handle the transport receives after the sender is built (`try_send`; dropped on full, as the receiver's) | at each verified Handshake read; the Revive only after a death |
-| `PathEnded(i)` | owner i → the path-command task | a `PathCommand::Ended { path_id }` on the existing channel; handled as `Remove` (`transport.remove_path` plus `SenderCmd::RemovePath`) | on a PATH_REMOVED close of the current generation |
+| the verified-read stamp | owner i → the scheduler | as built: `Session::stamp` `fetch_max`es the stats path's own `xdir.rx_seen_us` through the engine hook `set_engine_hooks` (`net/mod.rs`), so `sync_rx` needs no change (there is no `hs_seen_us`). While the owner's level is dead, it also sends `SenderCmd::Revive(i)` on a sender-command handle the transport receives after the sender is built (`try_send`; dropped on full, as the receiver's) | at each verified Handshake read; the Revive only after a death |
+| `PathEnded(i)` | owner i → the path-command task | as built: the engine hook `ended` sends `SenderCmd::RemovePath(i)` straight to the sender (no `PathCommand::Ended`); it is reliable (a full channel falls back to a task that waits for room). The transport side needs no remove: the leg's `LostKind` class Ended is what `session_end()` reads | on a PATH_REMOVED close of the current generation |
 | session end | report task (client) or owner (SESSION_END read) → the tunnel | a `SessionEnd` notify with a reason in the transport; `session_end()` replaces `all_connections_lost()` (`net/mod.rs:1360`), client only, as today. The client reads `t − maxᵢ aᵢ > T_end` at each report tick from a `max_last_arrival` the sender returns in the same reply, or ends on a SESSION_END read. The server never ends: a SESSION_END read ends every leg (each owner as on PATH_REMOVED, reported as `PathEnded`), and the process stays up | when it fires |
 
 T_end is the client's own declared `quic_idle_timeout` (decided, §8 Q2). It is read at the report tick, so the
