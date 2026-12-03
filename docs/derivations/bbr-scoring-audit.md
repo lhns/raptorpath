@@ -49,8 +49,8 @@ every clause p and x equal to `host-score.txt` [rows].
      make a significance test the answer to "is this good enough to promote", which needs requirements (item 6).
    - **A throughput clause at the link ceiling.** At c2 main keeps the bottleneck 99.7–99.9 % busy [rows,
      `busy.out`]: 0.1–0.3 % headroom against rule 16's 5 %. Rule 16, including "the same check applies to
-     no-regression clauses", has been in `measurement-discipline.md` since `cddb43aa` (2026-09-27), before §41d was
-     accepted. This is the direct link to G1's label: all five of G1's failing readings sat inside their registered
+     no-regression clauses", has been in `measurement-discipline.md` since `cddb43aa` (2026-09-27, then at
+     `raptorpath/docs/`; verified with `git show`), before §41d was accepted. This is the direct link to G1's label: all five of G1's failing readings sat inside their registered
      bands (`reg-handoff-gate.md` §18.1), and the registered CPU-for-delay route to the owner (§17.5) was closed by
      c2 goodput (a non-CPU failing clause) and by c1s goodput reading above its band (1.075 against 0.97–1.03).
    - **A reference that carries recorded defects.** Main's c8 in-order delay (4.3 s) is a hole backlog under a pinned
@@ -137,10 +137,10 @@ The "worst identical-arm p" column is the lowest p over the Bulk-cell pairs, eit
 
 The last two columns give the failing guards' readings for comparison, written as ratio (p).
 
-| cell | clause | tol | 69a G2 Z/B (p) | 69c1 Z/B (p) | worst identical-arm p, either side (pair) | identical arms FAIL? | G1 G/B (p) | G3 R4/B (p) |
+| cell | clause | tol | 69a G2 Z/B (p) | 69c1 Z/B (p) | worst identical-arm p, either side (pair) | identical arms FAIL? (CPU: across stages only) | G1 G/B (p) | G3 R4/B (p) |
 |---|---|---|---|---|---|---|---|---|
 | c1s | goodput | 0.049 | 1.016 (0.83) | – | 0.050 (G1B v G2B rev) | no | 1.075 (1.00) | 1.056 (1.00) |
-| c1s | cpu_cli/GB | 0.024 | 1.016 (**0.0105**) | – | **0.0009 BELOW** (G2B v G3B) | **yes, non-interleaved** | **1.034 (0.0001)** | 0.997 (0.31) |
+| c1s | cpu_cli/GB | 0.024 | 1.016 (**0.0105**) | – | **0.0009 BELOW** (G2B v G3B) | across stages only: a between-stage offset | **1.034 (0.0001)** | 0.997 (0.31) |
 | c1s | cpu_srv/GB | 0.024 | 1.010 (0.33) | – | 0.021 (G1B v G2B rev) | no | 0.986 (0.83) | 1.001 (0.75) |
 | c1s | lag_E_cli | 0.56–0.98 | 1.060 (0.43) | – | 0.010 (G1B v G2B rev) | no | 1.007 (0.61) | 0.913 (0.79) |
 | c1s | lag_E_srv | 0.25–0.65 | 1.012 (0.60) | – | 0.013 (G1B v G2B rev) | no | 0.855 (0.92) | 0.823 (0.82) |
@@ -150,14 +150,14 @@ The last two columns give the failing guards' readings for comparison, written a
 | c1d | lag_E_cli | 0.30–1.01 | 1.095 (0.17) | – | 0.12 | no | 1.142 (0.57) | 1.089 (0.17) |
 | c1d | lag_E_srv | 0.61–0.91 | 1.144 (0.23) | – | 0.23 | no | 0.972 (0.31) | 0.909 (0.86) |
 | c2 | goodput | 0.014 | 0.999 (0.17) | 1.001 (0.73) | 0.054 (G2B v G3B) | no | **0.9948 (0.0001)** | 0.9971 (0.0049) |
-| c2 | cpu_cli/GB | 0.063 | 1.026 (**0.0045**; **0.0041 BELOW** in the 12-clause family) | 1.006 (0.17) | **0.0001 BELOW** (G2B v G3B) | **yes: interleaved Z (12-clause family p 0.039), and non-interleaved** | **1.081 (0.0001)** | 0.997 (0.66) |
-| c2 | cpu_srv/GB | 0.063 | 1.028 (0.048) | 1.005 (0.60) | **0.0003 BELOW** (G2B v G3B) | **yes, non-interleaved** | **1.072 (0.0001)** | 0.991 (0.74) |
+| c2 | cpu_cli/GB | 0.063 | 1.026 (**0.0045**; **0.0041 BELOW** in the 12-clause family) | 1.006 (0.17) | **0.0001 BELOW** (G2B v G3B) | interleaved Z flags (a named counter-cost risk; 12-clause family p 0.039, not registered; not replicated in 69c1); across stages a between-stage offset | **1.081 (0.0001)** | 0.997 (0.66) |
+| c2 | cpu_srv/GB | 0.063 | 1.028 (0.048) | 1.005 (0.60) | **0.0003 BELOW** (G2B v G3B) | across stages only: a between-stage offset | **1.072 (0.0001)** | 0.991 (0.74) |
 | c2 | lag_E_cli | 0.26–0.36 | 0.935 (0.69) | 1.018 (0.30) | 0.17 | no | 1.064 (0.39) | 0.715 (1.00) |
 | c2 | lag_E_srv | 0.26–0.48 | 0.875 (0.39) | 1.127 (**0.0072**) | **0.0072** (G3 Z) | no at 22 clauses (0.0072 > 0.0052 at 12), but **blind** (§1.4) | 1.157 (0.44) | 0.903 (0.73) |
 | c2 | inorder_delay_mean | 0.050–0.052 | 1.007 (0.10) | 1.016 (0.13) | 0.10 | no | 0.127 (1.00) | 1.017 (0.026) |
 | c8 | goodput | 0.040 | 1.011 (0.97; rev 0.037) | 1.005 (0.72) | 0.014 (Z v Z) | no | 1.081 (1.00) | **0.973 (0.0001)** |
-| c8 | cpu_cli/GB | 0.116 | 1.013 (0.14) | 1.004 (0.53) | **0.0005 BELOW** (G2B v G3B), **0.0018 BELOW** (G1B v G2B rev) | **yes, non-interleaved** | **1.087 (0.0001)** | 1.030 (0.0066) |
-| c8 | cpu_srv/GB | 0.116 | 1.014 (0.14) | 1.017 (0.25) | **0.0003 BELOW** (Z v Z) | **yes, non-interleaved** | 0.841 (1.00) | 1.033 (0.061) |
+| c8 | cpu_cli/GB | 0.116 | 1.013 (0.14) | 1.004 (0.53) | **0.0005 BELOW** (G2B v G3B), **0.0018 BELOW** (G1B v G2B rev) | across stages only: a between-stage offset | **1.087 (0.0001)** | 1.030 (0.0066) |
+| c8 | cpu_srv/GB | 0.116 | 1.014 (0.14) | 1.017 (0.25) | **0.0003 BELOW** (Z v Z) | across stages only: a between-stage offset | 0.841 (1.00) | 1.033 (0.061) |
 | c8 | lag_E_cli | 0.22–0.39 | 1.007 (0.48) | 1.060 (0.52) | 0.0098 (Z v Z) | no, but **blind** in G3's B (§1.4) | 0.892 (0.99) | 1.189 (0.084) |
 | c8 | lag_E_srv | 0.22–0.41 | 1.170 (0.31) | 0.949 (0.82) | 0.19 | no | 0.940 (0.42) | 1.244 (0.086) |
 | c8 | inorder_delay_mean | 0.13–0.22 | 1.007 (0.70) | 1.034 (0.12) | 0.053 (Z v Z) | no | 0.027 (1.00) | **1.430 (0.0001)** |
@@ -173,10 +173,10 @@ The last two columns give the failing guards' readings for comparison, written a
 | 69b RT, B vs Z | 6 | **0.0004** | **0.0010** | **FAIL** both ways: CPU +8 % / +14 % under DIAG, and in-order delay 0.863 (reversed) |
 | 69c1 D, Boff vs Zoff | 6 (3 read) | 0.745 | 0.475 | PASS. `lag_E` and in-order delay are absent with diagnostics off, and the scorer fills them neutral |
 | 69c1 D, Bon vs Zon | 6 | 0.801 | 0.845 | PASS: 69b RT's CPU excess did not replicate |
-| G1's B vs G2's B (same session) | 22 | 0.851 | **0.0287** | **FAIL** one way, on CPU: G1's B ran 3–5 % above G2's on every CPU clause |
+| G1's B vs G2's B (same session) | 22 | 0.851 | **0.0287** | between-stage offset: G1's B (first stage) ran 3–5 % above G2's (second stage) on every CPU clause |
 | G1's B vs G3's B (other session) | 22 | 0.092 | 0.845 | PASS |
-| G2's B vs G3's B (other session) | 22 | **0.0019** | 0.998 | **FAIL**: CPU +2.5 to +9.7 % |
-| G2's Z vs G3's Z (other session) | 12 | **0.0024** | 0.962 | **FAIL**: CPU +3.9 to +7.3 %, c8 goodput 0.983 |
+| G2's B vs G3's B (other session) | 22 | **0.0019** | 0.998 | between-stage offset: CPU +2.5 to +9.7 % |
+| G2's Z vs G3's Z (other session) | 12 | **0.0024** | 0.962 | between-stage offset: CPU +3.9 to +7.3 %, c8 goodput 0.983 |
 
 ### 1.4 Clauses that cannot judge
 
@@ -243,7 +243,7 @@ within-session effect. It did not replicate in 69c1 (Z/B 1.004–1.017 at c2 and
 - At c2 the headroom above main is 0.1–0.5 %. Rule 16: "Below 5 % headroom, write no throughput target for that
   cell; score a free axis … The same check applies to no-regression clauses."
 - **The c2 goodput clause of clause set v2 breaks rule 16 as written.** Rule 16, with its no-regression sentence,
-  has been in `measurement-discipline.md` since `cddb43aa` (2026-09-27), before §41d was accepted; §41d's entry in
+  has been in `measurement-discipline.md` since `cddb43aa` (2026-09-27, then at `raptorpath/docs/`), before §41d was accepted; §41d's entry in
   `docs/status.md` keeps c2 goodput and records no headroom check for it.
 - **It decided G1's route.** All five of G1's failing readings sat inside their registered bands
   (`reg-handoff-gate.md` §18.1). The registered CPU-for-delay route to the owner (§17.5: a FAIL carried only by CPU
@@ -268,14 +268,15 @@ within-session effect. It did not replicate in 69c1 (Z/B 1.004–1.017 at c2 and
 
 ## 3. What follows (recommendations, not applied)
 
-1. **Score the promotion against absolute requirements, with ratio-to-main reported.** Draft:
-   `reg-bbr-stack-promotion.md`. Its thresholds carry one-line provenance; those without provenance are marked
-   OWNER-DECLARES.
+1. **Score the promotion against main with the scoring defects repaired, absolute clauses on both arms, and
+   requirement readings reported.** Draft: `reg-bbr-stack-promotion.md` (clause set v3: wire overhead in place of
+   c2 goodput, CPU as a trade with a band; A1, A2, A8 scored; A3–A7 reported).
 2. **If the no-regression guard stays for engine merges** (its job, `guard-offbulk.md` §1), the owner may want:
    - CPU named as trade clauses with a band (`guard-offbulk.md` §3.4) at stage G too, rather than a margin: the
      §21 tolerances are fixed constants far above the session resolution, so a margin at them turns a price into a
      PASS (§0.4). The form's five reasons for rank-minp without margins stand for the merge guard;
-   - rule 16 applied to c2 goodput, replacing it with a free axis such as link idle time or wire overhead;
+   - rule 16 applied to c2 goodput, replacing it with a free axis such as wire overhead (link idle time would be
+     goodput renamed);
    - the blind clauses (§1.4) dropped or reported.
 
    Each changes a registered statistic: a new status entry, registered before any row.

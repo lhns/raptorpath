@@ -13,7 +13,9 @@ default flip and every price below stay the owner's call** (§9).
 **Status: draft.** It is not a registration and no VM contact follows it. It becomes one after the owed work of §8,
 including the clause set v3 status entry, and its own commit before any row (measurement discipline, pre-registration
 protocol item 1). Decisions in this draft are the coordinator's, on Fable's review of `73c59c95`; values marked
-**reviewer-declared** or **coordinator-declared** were set after the stored rows had been read and are post hoc.
+**reviewer-declared** or **coordinator-declared** were set after the stored rows had been read and are post hoc. The
+drafter's own choices are labelled as such: wire overhead as G c2's free axis, the blind clauses reported, B′ as a
+fifth interleaved arm, the 5-arm rotation, and P before M in session 2.
 
 **Rows read when the thresholds were written.** No new row exists. Every stored row through plan 70a had been read,
 including 69a G1 and 69b's G arm (S on an older binary).
@@ -72,7 +74,8 @@ pacer knob (`RWM_PERF_RATE_MBIT`, `gates.rs`), so no BASE-P seat is needed at P 
   same stage as S. F1 acts at β < 1 too (§19.5 B3); P is the core stage where it is cheapest to add.
 - **Stage D's witnesses.** The `bbr_rs` echo (`burst-robust BBR`, `transport/quic.rs`) and the `[GATES]` line (which
   carries `RWM_HOFF_GATE` and, on `gate-cpu-up`, `RWM_HOFF_TIMER_WANTED`) are `info!` lines, not behind `RWM_DIAG`
-  [code], so they print with diagnostics off and **no on-twins are needed**. The acting witnesses (`hand_bind`, timer
+  [code], so they print with diagnostics off and **no on-twins are needed**. A stored 69c1 D diagnostics-off row
+  (`c2-100@def-Boff-s42-r1-a1`) prints both the `[GATES]` line and the controller echo [rows]. The acting witnesses (`hand_bind`, timer
   wakes) are `[HOFF]` lines and are absent with diagnostics off; they are read on the same arms at G c2 and R. The
   rehearsal must show both echoes on a diagnostics-off row, or stage D aborts (ABORT-SMOKE, as 69c1 D).
 
@@ -86,9 +89,9 @@ the form's §3.2 family:
 
 | pool | clauses | change |
 |---|---|---|
-| G c1s, c1d | v2's goodput, `cpu_cli/GB`, `cpu_srv/GB`, `lag_E_cli`, `lag_E_srv` | CPU named as trade (below). The blind clauses (audit §1.4: c1d goodput, c1s `cpu_srv`) are reported, not scored |
-| G c2 | **wire overhead** (`[TRUTH]` egress datagrams per delivered source datagram) in place of goodput; CPU; `inorder_delay_mean`; `lag_E_cli` | **rule 16**: main is 99.7–99.9 % busy at c2 (audit §2.2). `lag_E_srv` (blind) reported |
-| G c8 | goodput (8–11 % headroom); CPU; `inorder_delay_mean`; `lag_E_srv` | `lag_E_cli` (blind) reported |
+| G c1s, c1d | v2's goodput, `cpu_cli/GB`, `cpu_srv/GB`, `lag_E_cli`, `lag_E_srv` | CPU named as trade (below). **Proposal (mine, not a coordinator decision):** report the blind clauses (audit §1.4: c1d goodput, c1s `cpu_srv`) instead of scoring them |
+| G c2 | **wire overhead** (`[TRUTH]` egress datagrams per delivered source datagram) in place of goodput; CPU; `inorder_delay_mean`; `lag_E_cli`, `lag_E_srv` | **rule 16**: main is 99.7–99.9 % busy at c2 (audit §2.2). Wire overhead is my choice of free axis (the form's choice at P); the coordinator decided only "a free axis". Dry run on stored rows [rows]: B 1.038–1.039 (cell medians, rows 1.035–1.074), G 1.035–1.036, R4 1.032; not pinned, and the stack reads lower (G/B ≈ 0.996). Proposal: `lag_E_srv` (blind) reported |
+| G c8 | goodput (8–11 % headroom); CPU; `inorder_delay_mean`; `lag_E_cli`, `lag_E_srv` | proposal: `lag_E_cli` (blind) reported |
 | A c2, R c2, M c2 | goodput, CPU, `inorder_delay_mean` (form §3.2) | CPU named as trade |
 | P c2 | wire overhead, CPU, `inorder_delay_mean` (form §3.2) | CPU named as trade |
 | A c8, L (held) | the form's veto pools, with T-loss not worse | unchanged |
@@ -103,6 +106,9 @@ the form's §3.2 family:
 - **Label** (form §4.4 and §3.3): PASS; TRADE (family minus the CPU clauses p > 0.05, each CPU ratio inside ≤ 1.12;
   goes to the owner); HOLD-CONFIRM then FAIL or PASS-AFTER-CONFIRMATION; ABS-FAIL (§3.2); GUARD-BLIND;
   `CALIBRATION-OWED` printed until the two-seat A/A is read.
+- **How G and the core combine.** G's v3 family and the core family are separate tests, each at 0.05 (form §3.3:
+  "41d, this family and C each fail at 0.05"). The stack's label is the worse of the two, in the form's precedence
+  (§4.4): FAIL or ABS-FAIL if either reads it; TRADE if either reads TRADE and neither fails; PASS only if both pass.
 - **In-order delay stays scored against B** in every pool where it is a clause.
 
 ### 3.2 Absolute clauses, scored on both arms (form §5)
@@ -112,6 +118,14 @@ the form's §3.2 family:
 | A1 | no unfinished rows | every row completes: no DNF, no crash (`VOID-RC`, `NO_DATA`) | T-complete: every S row completes wherever every B row completes; an S crash is a finding, never replaced | ρ = 1 is full delivery (paper §5.1); form §5.1 T-complete; §41c `CAND-UNSTABLE` |
 | A2 | no collapse | R2b per row, the max over active legs (`bbr48_score.py`) | per cell: median ≤ 0.05 and no row > 0.25, at C (5 GB) and G c2, c8; exposure witnesses at C (latched minimum on ≥ 3 of 12 rows; `qrn` ≥ 2 on every leg) | status §48 step 1; `reg-bbrrs-alone.md` §4–5 (registered) |
 | A8 | honest loss feed | T-loss: fed over harness wire loss, per leg | [0.90, 1.10] per row where the leg lost ≥ 1 000 datagrams, else pooled; decides as form §5.2 | `validation-gaps-plan.md` gate 2; form §5.1–5.2 |
+
+**When B fails an absolute clause** (form §5.2's rule, applied to A1 and A2 as to A8):
+- S fails where B passes: `ABS-FAIL`.
+- B fails where S passes: a finding on main, and the cell's comparison is **held** (it vetoes, never supplies ACTS).
+  S must still meet the clause in its own right.
+- Both fail: a defect finding on both; the cell is held under a node.
+- Predicted at C: B fails A2 again (69c2: B collapsed on 6 of 24 rows, 2 DNFs, the latched-minimum defect of
+  `quinn-stamp-main.md`), S meets it, so C reads held with S's A2 PASS beside it.
 
 ### 3.3 Requirement readings: reported with predictions, never deciding
 
@@ -199,10 +213,16 @@ Sources: 69a G1 and 69b's G arm (S on the older binary `cae42aff`), R4 where no 
 **Family (§3.1).**
 - Stage G: the CPU trade clauses read c1s +3.4 %, c2 +8.1 % / +7.2 %, c8 +8.7 % in G1, all inside ≤ 1.12. Without CPU
   and c2 goodput, G1's other 13 non-CPU clauses read p 0.975 (`reg-handoff-gate.md` §18.1). Predicted: **TRADE** at
-  G, unless wire overhead at c2 moves.
+  G (wire overhead at c2 predicted G/B ≈ 0.996, better). Thin spot: 69b K's c8 `cpu_cli` G/B read 1.111 against
+  the 1.12 band (G1 1.087).
+- Off-Bulk CPU against the 1.12 band (69b, 6 + 6 rows except RT, under DIAG; P's B is BASE-P): A c2 0.69 / 0.78, A c8
+  0.72 / 0.71, RT c2 0.97 / 0.95, P c2 1.08 / 1.02 (client / server G/B). Predicted inside; P client the closest.
+  RT's Z/B read +8 % / +14 % in 69b under DIAG and 1.025 / 0.985 in 69c1 D, so Z/B at R is the one CPU reading
+  that may exceed 1.12 (it scores in the identity variant, not the stack's trade).
 - Core: A goodput G/B 1.175 (c2) and 1.208 (c8); RT in-order delay G/B 0.274; **RT goodput G/B 0.972 at p < 0.0001**
-  (69b). Predicted: R c2 goodput is the argmin, so the family reads **HOLD-CONFIRM, then FAIL** unless the owner names
-  it a trade before registration (§9).
+  (69b). Predicted: R c2 goodput is the argmin, so the core family reads **HOLD-CONFIRM, then FAIL** unless the owner
+  names it a trade before registration (§9). **Combined predicted label: FAIL** (core), or TRADE if the owner names
+  Realtime goodput a trade.
 - A1: every stored S row completed (G1, 69b). A2: R4 0 of 24 collapsed at 5 GB (69c2 C); S at 5 GB never ran.
   A8: S read 0.99–1.01 at A c8, B 1.20–3.22, so A c8 stays held.
 
