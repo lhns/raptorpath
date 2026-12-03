@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Tests for the leg-blackout injector (blackout_inject.py), as test_harness46 tests event_inject.py: a fake client / server log written by a thread, a fake topology
+script that records its argv, the real topo_dual.sh against a stubbed `ip`, an ABORT row (no warm-up line), a row whose tc call returns non-zero, a SIGTERM before and
+after the restore, and the perf_rwm_c.sh hook (its RWM_BLACKOUT block extracted and executed, as stubrun's PERF_STUB executes the F2 lines).
+Run: python3 test_blackout_inject.py"""
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+INJ = os.path.join(HERE, "blackout_inject.py")
+fails = 0
+
+
+def check(name, ok, detail=""):
+    global fails
+    print(("ok   " if ok else "FAIL ") + name + ((" -- " + str(detail)[:900]) if not ok else ""))
+    if not ok:
+        fails += 1
+
+
+def parse(txt):
+    d = {"start": None, "on": [], "off": [], "done": False, "abort": None, "seen": [], "seen_s": [], "terminated": False}
+    for ln in txt.splitlines():
+        kv = dict(re.findall(r"(\w+)=(\S+)", ln))
+        if ln.startswith("[BLACKOUT] start"):
+            d["start"] = float(kv["wall"])
+        elif ln.startswith("[BLACKOUT] on ") or ln.startswith("[BLACKOUT] off "):
+            d["on" if ln.startswith("[BLACKOUT] on ") else "off"].append(kv)
+        elif ln.startswith("[BLACKOUT] done"):
+            d["done"] = True
+            d["terminated"] = "terminated=1" in ln
+        elif ln.startswith("[BLACKOUT] ABORT"):
+            d["abort"] = ln[len("[BLACKOUT] ABORT"):].strip()
+        elif ln.startswith("[DIAGSEEN-S]"):
+            d["seen_s"].append((float(kv["t"]), float(kv["wall"])))
+        elif ln.startswith("[DIAGSEEN]"):
+            d["seen"].append((float(kv["t"]), float(kv["wall"])))
+    return d
+
+
+td = tempfile.mkdtemp()
+fake = os.path.join(td, "fake_topo.sh")
+open(fake, "w", newline="\n").write('#!/bin/bash\ncase "$1" in\n  blackout) echo "$@" >> "$FAKE_LOG"; exit "${FAKE_RC:-0}" ;;\nesac\n')
+clog, slog, outp, flog = (os.path.join(td, n) for n in ("c.log", "s.log", "blk.txt", "fake.log"))
+os.environ["FAKE_LOG"] = flog
+
+
+def writers(secs=3.0, warm=True):
+    def cli():
+        with open(clog, "w", buffering=1) as fh:
+            for i in range(3):
+                fh.write(f"[DIAG] t={0.1 * i:.1f}s win=1/1\n")        # the warm-up run's own lines: ignored
+                time.sleep(0.05)
+            if warm:
+                fh.write('{"seconds":0.01,"warmup":true}\n')
+            t0, k = time.time(), 0
+            while time.time() - t0 < secs:
+                k += 1
+                fh.write(f"[DIAG] t={k * 0.1:.1f}s win=1/1\n")
+                time.sleep(0.1)
+
+    def srv():
+        with open(slog, "w", buffering=1) as fh:
+            t0, k = time.time(), 0
+            while time.time() - t0 < secs + 0.3:
+                k += 1
+                fh.write(f"[DIAG] t={k * 0.2 + 40:.1f}s np=2 np_act=2\n")      # the server's own axis: 40 s ahead
+                time.sleep(0.2)
+
+    return [threading.Thread(target=cli), threading.Thread(target=srv)]
+
+
+def run(direction, leg="0", extra=(), secs=3.0, warm=True, rc_env=None, topo=fake, onset="0.6", dur="0.8"):
+    open(flog, "w").close()
+    env = dict(os.environ)
+    env.pop("FAKE_RC", None)
+    if rc_env:
+        env["FAKE_RC"] = rc_env
+    ths = writers(secs, warm)
+    for t in ths:
+        t.start()
+    cp = subprocess.run([sys.executable, INJ, "--log", clog, "--srv-log", slog, "--out", outp, "--ns-cli", "rp-cli", "--ns-srv", "rp-srv", "--leg", leg, "--dir", direction,
+                         "--scenario", "c2", "--seed", "42", "--onset-s", onset, "--dur-s", dur, "--tail-s", "0.4", "--topo", topo, *extra],
+                        cwd=td, capture_output=True, text=True, env=env)
+    for t in ths:
+        t.join()
+    return cp, parse(open(outp).read()), open(flog).read().splitlines()
+
+
+# ── c2s on leg 0: one tc call out, one back, on the client namespace's cli0 ──
+cp, e, calls = run("c2s")
+check("c2s: exit 0; start stamped at the warm-up line; exactly two topo calls: `blackout rp-cli cli0 c2 42 on`, then `... off`",
+      cp.returncode == 0 and e["start"] is not None and len(calls) == 2 and calls[0].endswith("blackout rp-cli cli0 c2 42 on") and calls[1].endswith("blackout rp-cli cli0 c2 42 off"), (cp.returncode, calls, cp.stderr))
+check("c2s: onset at start + 0.6 s (+-0.15), the restore 0.8 s after the onset call, both rc=0, `done` written, no ABORT",
+      len(e["on"]) == 1 and len(e["off"]) == 1 and abs(float(e["on"][0]["wall_before"]) - e["start"] - 0.6) < 0.15
+      and abs(float(e["off"][0]["wall_before"]) - float(e["on"][0]["wall_before"]) - 0.8) < 0.2 and e["on"][0]["rc"] == e["off"][0]["rc"] == "0"
+      and e["on"][0]["dir"] == "c2s" and e["on"][0]["dev"] == "cli0" and e["done"] and e["abort"] is None, open(outp).read()[:500])
+check("the client's [DIAG] lines are stamped only AFTER the warm-up line, the server's [DIAGSEEN-S] on its own axis, diag_t rides on the on/off lines",
+      len(e["seen"]) >= 10 and min(t for t, _ in e["seen"]) >= 0.1 and len(e["seen_s"]) >= 5 and min(t for t, _ in e["seen_s"]) > 40 and "diag_t=" in open(outp).read())
+# ── s2c on leg 1: the server namespace's srv1 ──
+cp, e, calls = run("s2c", leg="1")
+check("s2c leg 1: the calls go to rp-srv srv1 (the server's egress), on then off", cp.returncode == 0 and [c.split("blackout ")[1] for c in calls] == ["rp-srv srv1 c2 42 on", "rp-srv srv1 c2 42 off"]
+      and e["on"][0]["dir"] == "s2c", (calls, cp.stderr))
+# ── both: c2s then s2c at the onset, the same order at the restore ──
+cp, e, calls = run("both")
+check("both: four calls, c2s then s2c at the onset and again at the restore; four stamps", cp.returncode == 0 and [c.split("blackout ")[1] for c in calls] == [
+    "rp-cli cli0 c2 42 on", "rp-srv srv0 c2 42 on", "rp-cli cli0 c2 42 off", "rp-srv srv0 c2 42 off"] and [x["dir"] for x in e["on"]] == ["c2s", "s2c"] and [x["dir"] for x in e["off"]] == ["c2s", "s2c"], (calls, e))
+# ── an ABORT row: no warm-up line ──
+cp, e, calls = run("c2s", warm=False, extra=("--max-wait-s", "0.8"), secs=1.0)
+check("ABORT row: no warm-up line within --max-wait-s -> `[BLACKOUT] ABORT no-warmup-line`, exit 3, NO topo call (nothing was switched)",
+      cp.returncode == 3 and e["abort"] == "no-warmup-line" and calls == [] and e["start"] is None and not e["on"], (cp.returncode, e, calls))
+# ── a tc call that returns non-zero ──
+cp, e, calls = run("c2s", rc_env="1")
+check("rc != 0 row: both stamps carry rc=1, the restore is STILL attempted, exit 4 (the scorer reads the row as a void: the blackout did not execute)",
+      cp.returncode == 4 and len(calls) == 2 and e["on"][0]["rc"] == "1" and e["off"][0]["rc"] == "1", (cp.returncode, calls, e))
+
+# ── SIGTERM: perf_rwm_c.sh stops the injector by PID once the client is gone ──
+if os.name != "nt":
+    def term_at(delay, onset="0.3", **kw):
+        open(flog, "w").close()
+        ths = writers(5.0)
+        for t in ths:
+            t.start()
+        p = subprocess.Popen([sys.executable, INJ, "--log", clog, "--srv-log", slog, "--out", outp, "--leg", "0", "--dir", "c2s", "--scenario", "c2", "--seed", "42",
+                              "--onset-s", onset, "--dur-s", "30", "--tail-s", "30", "--topo", fake, *kw.get("extra", ())], cwd=td, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(delay)
+        p.send_signal(signal.SIGTERM)
+        p.wait(timeout=10)
+        for t in ths:
+            t.join()
+        return p.returncode, parse(open(outp).read()), open(flog).read().splitlines()
+    rc, e, calls = term_at(1.2)
+    check("SIGTERM during the blackout: the leg is restored first (`off ... forced=1`), then `ABORT terminated`; the netem is never left at loss 100%",
+          len(calls) == 2 and calls[1].endswith("off") and e["off"] and "forced" in e["off"][0] and e["abort"] is not None and e["abort"].startswith("terminated"), (rc, calls, e))
+    rc, e, calls = term_at(1.0, onset="20")
+    check("SIGTERM before the onset (the client ended early): no tc call at all, `ABORT terminated` (the scorer reads it as an early end, not a harness fault)",
+          calls == [] and e["abort"] is not None and e["abort"].startswith("terminated") and not e["on"], (rc, calls, e))
+    # after the restore: a short dur, a long tail
+    open(flog, "w").close()
+    ths = writers(5.0)
+    for t in ths:
+        t.start()
+    p = subprocess.Popen([sys.executable, INJ, "--log", clog, "--srv-log", slog, "--out", outp, "--leg", "0", "--dir", "c2s", "--scenario", "c2", "--seed", "42", "--onset-s", "0.2",
+                          "--dur-s", "0.3", "--tail-s", "30", "--topo", fake], cwd=td, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    time.sleep(1.6)
+    p.send_signal(signal.SIGTERM)
+    p.wait(timeout=10)
+    for t in ths:
+        t.join()
+    e = parse(open(outp).read())
+    check("SIGTERM after the restore (in the stamping tail): `done ... terminated=1`, no ABORT, exactly the two calls", e["done"] and e["terminated"] and e["abort"] is None and len(open(flog).read().splitlines()) == 2, e)
+
+# ── the real topo_dual.sh against a stubbed `ip`: injector -> blackout verb -> the tc argv ──
+if shutil.which("bash"):
+    bind = os.path.join(td, "bin")
+    os.makedirs(bind)
+    open(os.path.join(bind, "ip"), "w", newline="\n").write('#!/bin/bash\nprintf "%s\\n" "$*" >> "$IP_LOG"\n')
+    os.chmod(os.path.join(bind, "ip"), 0o755)
+    iplog = os.path.join(td, "ip.log")
+    os.environ["IP_LOG"] = iplog
+    open(iplog, "w").close()
+    env_path = os.environ["PATH"]
+    os.environ["PATH"] = bind + os.pathsep + env_path
+    cp, e, calls = run("both", topo=os.path.join(HERE, "topo_dual.sh"), extra=())
+    os.environ["PATH"] = env_path
+    ips = open(iplog).read().splitlines()
+    want = ["netns exec rp-cli tc qdisc change dev cli0 root netem delay 5ms 3ms rate 100mbit seed 42 loss 100%",
+            "netns exec rp-srv tc qdisc change dev srv0 root netem delay 5ms 3ms rate 100mbit loss 100%",
+            "netns exec rp-cli tc qdisc change dev cli0 root netem delay 5ms 3ms rate 100mbit loss gemodel 1.3% 50% seed 42",
+            "netns exec rp-srv tc qdisc change dev srv0 root netem delay 5ms 3ms rate 100mbit"]
+    check("real topo_dual.sh under the injector (both directions, leg 0, c2): the tc argv is, in order, loss 100% on cli0 and srv0, then the two full lines restored; nothing else",
+          cp.returncode == 0 and ips == want, (cp.returncode, cp.stderr[-300:], ips))
+
+# ── the perf_rwm_c.sh hook: the RWM_BLACKOUT block and the stop block are extracted between their marker comments and EXECUTED (as stubrun's PERF_STUB executes the F2 lines) ──
+perf = open(os.path.join(HERE, "perf_rwm_c.sh"), encoding="utf-8").read()
+m = re.search(r"^# BLACKOUT-BEGIN.*?\n(.*?)^# BLACKOUT-END", perf, re.S | re.M)
+ms = re.search(r"^# BLACKOUT-STOP-BEGIN.*?\n(.*?)^# BLACKOUT-STOP-END", perf, re.S | re.M)
+check("perf_rwm_c.sh carries the RWM_BLACKOUT block (BLACKOUT-BEGIN / END) and the stop block (BLACKOUT-STOP-BEGIN / END): the injector is started with the leg's scenario and leg_seed and stopped by PID after the client",
+      m is not None and ms is not None and "blackout_inject.py" in m.group(1) and 'if [[ -n "${RWM_BLACKOUT:-}" ]]' in m.group(1) and 'leg_seed "${SEED:-42}" "$_blleg"' in m.group(1) and 'kill -TERM "$BLK_PID"' in ms.group(1))
+if m and ms and shutil.which("bash"):
+    hd = os.path.join(td, "hook")
+    os.makedirs(hd)
+    for f in ("blackout_inject.py", "lib.sh"):
+        shutil.copyfile(os.path.join(HERE, f), os.path.join(hd, f))
+    shutil.copyfile(fake, os.path.join(hd, "topo_dual.sh"))
+    cl, sl = os.path.join(td, "rwm-c.log"), os.path.join(td, "rwm-s.log")
+    # the extracted blocks write /tmp/rwm-*.txt in the real script; the sandbox's paths here
+    blk, stop = (x.group(1).replace("/tmp/", td + "/") for x in (m, ms))
+    script = "set -euo pipefail\nsource ./lib.sh\nNS_CLI=rp-cli; NS_SRV=rp-srv; SCENA=c2; SCENB=c3; SEED=42\n" + blk + "sleep 2.5\n" + stop + "echo HOOK-END\n"
+
+    def hook(spec):
+        open(flog, "w").close()
+        for f in ("rwm-blk.txt", "rwm-blk.err"):
+            try:
+                os.remove(os.path.join(td, f))
+            except OSError:
+                pass
+        open(cl, "w").write('[DIAG] t=0.1s x\n{"seconds":0.01,"warmup":true}\n')
+        open(sl, "w").write("")
+
+        def feed():
+            for k in range(1, 40):
+                with open(cl, "a") as fh:
+                    fh.write(f"[DIAG] t={k * 0.1:.1f}s x\n")
+                with open(sl, "a") as fh:
+                    fh.write(f"[DIAG] t={k * 0.2 + 50:.1f}s x\n")
+                time.sleep(0.1)
+        env = dict(os.environ)
+        env.pop("RWM_BLACKOUT", None)
+        if spec:
+            env["RWM_BLACKOUT"] = spec
+        th = threading.Thread(target=feed)
+        th.start()
+        cp = subprocess.run(["bash", "-c", script], cwd=hd, env=env, capture_output=True, text=True)
+        th.join()
+        p = os.path.join(td, "rwm-blk.txt")
+        return cp, parse(open(p).read()) if os.path.exists(p) else None
+
+    cp, got = hook("0:c2s:0.4:0.5")
+    flogtxt = open(flog).read().splitlines()
+    check("the hook EXECUTES (RWM_BLACKOUT=0:c2s:0.4:0.5): the injector starts at the warm-up line, switches cli0 on then off with leg 0's scenario c2 and `leg_seed 42 0`, writes rwm-blk.txt, the stop block ends it by PID",
+          cp.returncode == 0 and "HOOK-END" in cp.stdout and got and got["start"] is not None and len(got["on"]) == 1 and len(got["off"]) == 1 and got["on"][0]["dev"] == "cli0"
+          and len(flogtxt) == 2 and " c2 " in flogtxt[0] and flogtxt[0].endswith(" on") and flogtxt[1].endswith(" off"), (cp.returncode, cp.stderr[-300:], flogtxt, got))
+    check("... and the server's [DIAG] lines reach rwm-blk.txt as [DIAGSEEN-S] (the server's own axis)", got and len(got["seen_s"]) >= 3 and min(t for t, _ in got["seen_s"]) > 50, got and got["seen_s"][:3])
+    cp, got = hook("")
+    check("RWM_BLACKOUT unset: nothing runs, nothing is written (no rwm-blk.txt, no topo call)", cp.returncode == 0 and got is None and open(flog).read() == "", (cp.returncode, cp.stderr[-300:]))
+    cp, got = hook("0:sideways:20:40")
+    check("a malformed RWM_BLACKOUT (direction sideways) is refused with exit 2 before any injector starts", cp.returncode == 2 and got is None and open(flog).read() == "", (cp.returncode, cp.stderr[-300:]))
+    cp, got = hook("x:c2s:20:40")
+    check("a non-numeric leg is refused with exit 2", cp.returncode == 2 and got is None, (cp.returncode, cp.stderr[-300:]))
+
+shutil.rmtree(td, ignore_errors=True)
+print("ALL OK" if fails == 0 else f"FAILED {fails}")
+sys.exit(1 if fails else 0)
