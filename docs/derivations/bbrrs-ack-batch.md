@@ -68,3 +68,54 @@ remainder: **propose the VM gauge** for the stack session, ACK datagrams per cli
 counts at the client (gauge-only). Otherwise **NOT REPRODUCED**, and say what remains.
 
 **Release binary:** all changes are in `cc_sim.rs` (a `cfg(test)` module); the release sha must equal main's.
+
+## 4. Result [sim] (scored once; `bbrrs-ack-batch/ack.log`, `ack.py ack.log` → `ack.out`)
+
+**What ran.** `5e86b26e` (pushed before any row), one container, 12 threads, 96 runs (the `c1_none` prefix again
+picked up `c1_none_g10`, unscored), 600 s. Release binary built from `raptorpath/`:
+`9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5`, equal to main's (`bbrrs-stamp-gap.md` §4).
+The shadow pin read 0 mismatches in every row. The burst arms draw no random numbers, so their six seeds are
+identical (n = 6 rows, one trajectory); the held-poll arms vary by seed.
+
+| arm | o (range) | o − baseline | b̂/C min / p5 | one-way delay p5 / p50 / p95 ms | m̂ ms | W/BDP | util | ackb batches / holds | band |
+|---|---|---|---|---|---|---|---|---|---|
+| c1_none | +0.0005 | — | 1.0005 / 1.0005 | 3.15 / 3.18 / 3.20 | 2.10 | 2.13 | 1.0000 | 0 / 0 | — |
+| c1_al_none | +0.0019 | — | 1.0005 / 1.0019 | 1.05 / 1.46 / 1.88 | 2.10 | 2.13 | 0.9017 | 0 / 0 | — |
+| c2_none | +0.0019 | — | 0.9990 / 0.9991 | 15.44 / 15.58 / 15.78 | 10.20 | 2.07 | 0.9991 | 0 / 0 | — |
+| ackb_c1_k02 | +0.0011 | +0.0006 | 1.0011 / 1.0011 | 3.16 / 3.20 / 3.25 | 2.10 | 2.16 | 1.0000 | 99946 / 0 | held |
+| ackb_c1_k04 | +0.0021 | +0.0016 | 1.0021 / 1.0021 | 3.17 / 3.26 / 3.35 | 2.10 | 2.21 | 1.0000 | 49972 / 0 | missed (low) |
+| ackb_c1_k08 | +0.0021 | +0.0016 | 1.0021 / 1.0021 | 3.18 / 3.36 / 3.54 | 2.10 | 2.31 | 1.0000 | 24985 / 0 | missed (low) |
+| ackb_c1_k16 | +0.0005 | +0.0000 | 1.0005 / 1.0005 | 3.79 / 4.15 / 4.51 | 2.40 | 2.81 | 1.0000 | 12493 / 0 | missed (low) |
+| ackh_c1_P025 | +0.0010 (+0.0010…+0.0013) | +0.0005 | 1.0000 / 1.0005 | 3.41 / 3.62 / 3.71 | 2.10 | 2.35 | 1.0000 | 3600 / 3672 | missed (low) |
+| ackh_c1_P100 | +0.0014 (+0.0014…+0.0015) | +0.0009 | 1.0003 / 1.0008 | 4.15 / 5.04 / 5.66 | 2.10 | 3.11 | 1.0000 | 2830 / 2888 | missed (low) |
+| ackh_c1_P200 | +0.0012 (+0.0011…+0.0012) | +0.0007 | 1.0004 / 1.0008 | 5.22 / 6.94 / 8.41 | 2.10 | 4.11 | 1.0000 | 2186 / 2229 | missed (low) |
+| ackb_c1al_k04 | +0.0021 | +0.0002 | 1.0021 / 1.0021 | 1.05 / 1.46 / 1.88 | 2.10 | 2.21 | 0.9017 | 46041 / 0 | held |
+| ackb_c1al_k16 | +0.0005 | −0.0014 | 1.0005 / 1.0005 | 1.05 / 1.46 / 1.88 | 2.15 | 2.55 | 0.9018 | 11511 / 0 | held |
+| ackh_c1al_P100 | +0.0020 (+0.0017…+0.0026) | +0.0001 | 1.0010 / 1.0020 | 1.05 / 1.46 / 1.88 | 2.10 | 2.58 | 0.9019 | 2830 / 2888 | held |
+| ackb_c2_k08 | +0.0100 | +0.0081 | 1.0099 / 1.0100 | 15.59 / 16.11 / 16.63 | 10.20 | 2.19 | 0.9989 | 28958 / 0 | held (lower edge) |
+| ackh_c2_P100 | +0.0078 | +0.0059 | 1.0034 / 1.0056 | 16.27 / 17.43 / 17.68 | 10.20 | 2.27 | 0.9990 | 9026 / 9212 | missed (low) |
+
+**Scored:**
+- **The batching executed** (witness): k = 2 delivered about 10 000 batches a second at c1, i.e. one ACK per
+  ≈ 50 µs as inferred in §2; holds started 220–370 times a second at c1 (p = 0.02 per tick, fewer the longer each hold).
+- **o, saturated c1: prediction missed low in 6 of 7 arms.** The largest reads +0.0021 (k = 4 and 8); the
+  bound and band of §2 assumed the rise would match the fall, and it did not. The per-sample witness says so
+  directly: on every c1 arm no sample read above C (`ORW over=0`), and tf ≤ 1.001, where the c2 arms show
+  1 280–2 449 over-reading samples. The fall is supplied; the forward rise in the same sample is not.
+- **Why no rise at c1** [inferred from the W/BDP, util and delay columns]: the c1 sender is pacing-limited
+  with about one BDP of window to spare (W/BDP ≥ 2.1), so a hold of up to 2 ms does not stop it, and the release
+  frees window the sender was not waiting on: no release burst, no queue step behind it. Long holds do grow the
+  queue (one-way delay p50 +1.9 ms at P = 1 ms, +3.8 ms at 2 ms; W/BDP to 4.1), but as a standing rise, not
+  inside one sample against the fall. At c2 the window binds and the pairing appears, as at c2 with return
+  jitter (`bbrrs-overread-cause.md` §6.1), but only to +0.008–0.010.
+- **App-limited: held** (≤ +0.0021): the 0.9 C source never fills the window, as predicted.
+- **Rule: NOT REPRODUCED.** No saturated c1 arm with k ≤ 16 or P ≤ 2 ms comes near +0.07. **No VM GRO or
+  ACK-poll gauge is proposed for b̂.**
+- **What remains for c1s's +0.07** [inferred]: the sim has now ruled out, one at a time and at J = 0, host
+  stalls, a uniform poll grid, a stamp-to-wire gap and ACK-path batching; each either supplies no post-receiver
+  fall, or supplies it with no forward rise in the same sample. An over-read at c1s needs both together, so the
+  VM row needs a mechanism that couples them (for instance a forward path that releases in bursts while ACKs
+  are batched), or a window-limited c1s sender, which these sim rows are not. The cheaper next step is to read
+  the identity's terms on the VM instead of guessing a further sim arm: per-sample sf, tf and the post-receiver
+  fall on c1s (the `ORW` witness, gauge-only, on the stack session), which says which of the two halves the VM
+  supplies.
