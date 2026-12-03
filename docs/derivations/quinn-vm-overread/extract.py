@@ -12,6 +12,8 @@
 #   io      in-order delay mean, ms: the scorer's form (tools/l1/threadp1_parse.inorder_delay, as stage69b.py)
 #   srate   source symbols per second over 6 s <= t <= last (cum= first field), for Little's law io = occ / srate
 #   share0  leg 0's share of datagrams sent (dgq0 tx / all dgq tx, last tick)
+#   lag_p50, lag_p99, lag_min  the client runtime's 10 ms tick lag (us), drv.out [LAG] phase=xfer side=client:
+#           host-speed co-regressors, since the dip is itself a host poll-gap extreme
 #   mbps    goodput: the run's summary JSON mean_mbps (drv.out); C_i, d_i: netem rate (B/s) and cli+srv delay (ms)
 import sys, os, glob, tarfile, hashlib, re, json, bisect
 from collections import Counter
@@ -21,6 +23,7 @@ NAME = re.compile(r"^(c\w+?-\d+)(?:@(\w+))?-(.+)-s(\d+)-r(\d+)-a(\d+)-c\.log$")
 TICK = re.compile(r"^\[DIAG\] t=([\d.]+)s win=(\d+)/(\d+) .*? cum=(\d+)/(\d+)/(\d+) ")
 LEG = re.compile(r" p(\d+):infl=.*? rtt=(\d+)/wrtt=(\d+)/.*? qcwnd=(\d+) ")
 DGQ = re.compile(r" dgq(\d+)\[hand=\d+ tx=(\d+)")
+LAGC = re.compile(r"\[LAG\] phase=xfer side=client .*?p50_us=(\d+) p99_us=(\d+) max_us=\d+ min_us=(\d+)")
 QD = re.compile(r"QDISC (cli|srv)(\d+): .*? delay ([\d.]+)(us|ms) .*?rate ([\d.]+)([GMK])bit")
 def med(a): a = sorted(a); return a[len(a) // 2] if a else None
 def inorder(tk):
@@ -77,6 +80,8 @@ def row(src, b, data, drv):
         for x in d.splitlines():
             if x.startswith("{") and '"summary":true' in x:
                 j = json.loads(x); r["mbps"] = j.get("mean_mbps"); r["dnf"] = j.get("dnf")
+        lg = LAGC.search(d)
+        if lg: r["lag_p50"], r["lag_p99"], r["lag_min"] = (int(g) for g in lg.groups())
         mul = {"G": 1e9, "M": 1e6, "K": 1e3}
         for side, leg, dl, du, rt, ru in QD.findall(d):
             dms = float(dl) / (1000 if du == "us" else 1)
