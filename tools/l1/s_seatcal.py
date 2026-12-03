@@ -80,11 +80,13 @@ def install_line(lines, stage, group, attempt, seat):
     return None, prev
 
 
-def install_problems(ln, prev, seat, sha, want_path):
+def install_problems(ln, prev, seat, sha, want_path, want_step=None):
     """-> [text]: the install witness of one row (module docstring)."""
     if ln is None:
         return ["no install line for this group (the envelope's installs.txt)"]
     out = []
+    if want_step and ln.get("step") != want_step:
+        out.append(f"install step {ln.get('step')} is not the plan's {want_step} for this group")
     if want_path and ln.get("path") != want_path:
         out.append(f"install path {ln.get('path')} is not the row's {want_path}")
     if sha and ln.get("sha256") != sha:
@@ -175,7 +177,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     row["gates_sha"] = gates_sha(cli, srv)
     probs = witness_problems(w, row)
     want_path = os.environ.get("LD_BIN_" + seat)
-    probs += [("VOID-WITNESS", t) for t in install_problems(ln, prev, seat, sha, want_path)]
+    probs += [("VOID-WITNESS", t) for t in install_problems(ln, prev, seat, sha, want_path, pl.group_step(plan_id, g, smoke))]
     ref = first_gates(outdir)
     if ref and ref != row["gates_sha"]:
         probs.append(("VOID-WITNESS", f"[GATES] differ from the stage's first row ({row['gates_sha']} vs {ref})"))

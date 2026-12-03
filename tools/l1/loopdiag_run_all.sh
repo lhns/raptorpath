@@ -137,7 +137,7 @@ crlf_guard plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py 
 crlf_guard plan68.py s68_report.py test_harness68.py test_s68.py
 crlf_guard plan69.py s69_score.py s69_report.py s69c_report.py test_plan69.py loopdiag_p69.sh
 crlf_guard plan_stack.py s_stack.py stack_score.py stub_rows_stack.py loopdiag_stack.sh test_plan_stack.py test_stack_score.py test_guard_v3.py
-crlf_guard plan_seatcal.py s_seatcal.py seatcal_score.py seatcal_rescore.py stub_rows_seatcal.py loopdiag_seatcal.sh seatcal_groups.sh test_plan_seatcal.py test_s_seatcal.py test_seatcal_score.py      # the seat calibration
+crlf_guard plan_seatcal.py s_seatcal.py seatcal_score.py seatcal_rescore.py stub_rows_seatcal.py loopdiag_seatcal.sh seatcal_groups.sh test_plan_seatcal.py test_s_seatcal.py test_seatcal_score.py test_seatcal_rescore.py      # the seat calibration
 crlf_guard plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_stats.py offbulk_rows.py offbulk_gauge.py offbulk_guard.py offbulk_c.py truth_check.py guard_stages.py tcount.py wire_sample.sh offbulk_windows.py loopdiag_offbulk.sh test_wire_sample.sh test_offbulk_batch.py test_scrub_env.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py      # the off-Bulk guard (guard-offbulk.md)
 ROOT="${LD_ROOT:?LD_ROOT}"
 PLAN="${LD_PLAN:-24}"
@@ -552,7 +552,7 @@ fi
 if [ "$P69" = 1 ]; then      # status 69: the scorer, its tables, the report and the wiring, and the primitives of plans 41d / 67 / 68 its stages ride
   P69_TESTS="test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py"
   [ "$SK" != 1 ] || P69_TESTS="$P69_TESTS test_guard_v3.py test_plan_stack.py test_stack_score.py"
-  [ "$SC" != 1 ] || P69_TESTS="$P69_TESTS test_plan_seatcal.py test_s_seatcal.py test_seatcal_score.py"
+  [ "$SC" != 1 ] || P69_TESTS="$P69_TESTS test_plan_seatcal.py test_s_seatcal.py test_seatcal_score.py test_seatcal_rescore.py"
   [ "$OB" != 1 ] || P69_TESTS="$P69_TESTS test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py test_scrub_env.py test_wire_sample.sh"
   for t in $P69_TESTS; do
     case "$t" in *.sh) bash ./$t >> "$RUN/parser-test.log" 2>&1 ;; *) env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_GROUPS -u LD_STACK_GROUPS python3 ./$t >> "$RUN/parser-test.log" 2>&1 ;; esac || fail_all "ABORT-TESTS (parser-test.log: $t)"

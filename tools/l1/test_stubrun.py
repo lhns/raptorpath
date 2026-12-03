@@ -4990,6 +4990,9 @@ def sha_seatcal(defect=""):
 
 def make_seatcal(root, plan, path):
     sb = make_sandbox(root, plan, None)
+    rv = os.path.join(sb["repo"], "docs", "l1-raw", "seatcal", "review")      # the exact-pool file seatcal_rescore.py loads by path
+    os.makedirs(rv, exist_ok=True)
+    shutil.copyfile(os.path.join(HERE, "..", "..", "docs", "l1-raw", "seatcal", "review", "common_f8fa0901.py"), os.path.join(rv, "common_f8fa0901.py"))
     with open(os.path.join(sb["logs"], "prebuilt-K"), "w", newline="\n") as fh:
         fh.write(bin_text_seatcal(path))
     os.chmod(os.path.join(sb["logs"], "prebuilt-K"), 0o755)

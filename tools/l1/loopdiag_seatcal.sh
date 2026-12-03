@@ -8,7 +8,7 @@
 # Seats: K1..K6 at $SHM/bin-K<i>/raptorpath (equal-length paths), every one `install -m 0755 -o root -g root` from the one source file, sha256 = the pin (plan_seatcal.PIN_SHA; LD_TEST_SEAMS=1 waives the registered sha).
 # The duplicate-sha abort has a NEW NAMED EXCEPTION here: the six K seats are ONE binary by design (plan_seatcal.SAME_BINARY_SEATS); they must all be that file's sha (a seat that is not is ABORT-SEAT), and no other pair may share one.
 # The group loop (seat steps, whole-group re-run) is seatcal_groups.sh, sourced by the battery. Scoring is the host's (seatcal_score.py: Part 1; seatcal_rescore.py: Part 2, the exact record): the session writes score.txt with the
-# stage reports, the draws and a note, and, when numpy is on the box, the Part 1 table and the exact Part 2 p as a screen; the p of record is the host re-score from the pulled run dir.
+# stage reports, the draws and a note, and, when numpy is on the box, the Part 1 table and the exact Part 2 p (the same exact re-score, not a screen); the record is the host re-score of the pulled run dir.
 # Budget (plan_seatcal.py budget): 9 840 s at 80 s a row under LD_HARD = launch + 3 h; the rehearsal 4 500 s. A stage with under max(1 800, its seconds + 600) left is not started (ABORT-BUDGET, rc 8), a cut stage reads TRUNCATED
 # (rc 7), a re-run group needs 900 s. Abort classes: ABORT-SEAT, ABORT-BUILD, ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET, ABORT-SEAM, ABORT-REHEARSAL-SC, ABORT-SCORE.
 
@@ -175,14 +175,14 @@ for _st in "${SCSTAGES[@]}"; do
   stagesc "$_st"; _rc=$?
   case "$_rc" in 0) ;; 7|8) SCCUT+=("$_st(rc=$_rc)") ;; *) SCBAD+=("$_st(rc=$_rc)") ;; esac
 done
-# the session's score.txt: the draws, each stage's report, the note, then (numpy on the box) the Part 1 table and the exact Part 2 p as a SCREEN; the record is the host re-score of the pulled run dir
+# the session's score.txt: the draws, each stage's report, the note, then (numpy on the box) the Part 1 table and the exact Part 2 p (the same exact re-score); the record is the host re-score of the pulled run dir
 {
   echo "SEATCAL (seat-calibration-registration.md, session $PLAN): suites/TESTS.txt, one score.txt per stage"
   grep -a '^SEATCAL-DRAW' "$RUN/SEATCAL-DRAW.txt"
   for _st in "${SCSTAGES[@]}"; do
     echo "== $_st"; grep -aE '^(SEATCALREPORT|SEATCALVOIDS|SEATCALFINAL|SEATCALARM|SEATCALGATES|SEATCALINSTALL|STOPS-SEATCAL|NO VERDICT|UNSCOREABLE)' "$RUN/$_st/score.txt" 2>/dev/null; ls "$RUN/$_st" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
   done
-  echo "host re-score: seatcal_score.py / seatcal_rescore.py (Part 1 and the exact Part 2 p of record, from the pulled run dir; the numbers below are this box's screen)"
+  echo "host re-score: seatcal_score.py / seatcal_rescore.py (Part 1 and the exact Part 2 p of record, from the pulled run dir; the numbers below are this box's exact run of them)"
 } > "$RUN/score.txt"
 SCP1="UNREAD"; SCP2="UNREAD"
 if python3 -c 'import numpy' 2>/dev/null; then
@@ -195,7 +195,7 @@ if python3 -c 'import numpy' 2>/dev/null; then
   if [ -e "$RUN/k2/ld.log" ]; then
     python3 ./seatcal_rescore.py score "$RUN/k2/ld.log" > "$RUN/score-part2.txt" 2> "$RUN/score-part2.err"; _r2=$?
     cat "$RUN/score-part2.txt" >> "$RUN/score.txt"
-    case "$_r2" in 0) SCP2="PASS" ;; 1) SCP2="FAIL" ;; 2) SCP2="UNSCOREABLE" ;; *) era "ABORT-SCORE plan $PLAN: seatcal_rescore.py exited $_r2 ($RUN/score-part2.err): a harness fault, not a verdict"; SCBAD+=("seatcal-rescore") ;; esac
+    case "$_r2" in 0) SCP2="PASS" ;; 3) SCP2="FAIL" ;; 4) SCP2="UNSCOREABLE" ;; *) era "ABORT-SCORE plan $PLAN: seatcal_rescore.py exited $_r2 ($RUN/score-part2.err): a harness fault, not a verdict"; SCBAD+=("seatcal-rescore") ;; esac
   fi
 else
   echo "SEATCAL-NOTE numpy is not on this box: Part 1 and Part 2 are scored on the host from the pulled run dir" >> "$RUN/score.txt"

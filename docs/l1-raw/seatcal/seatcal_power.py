@@ -26,18 +26,31 @@ def stat(Yc, L, nl):
     return ((tot / cnt) ** 2).sum(-1)
 
 
-def family_p(Ycs, L, nl, rng, B):
+HALF = (np.arange(G) >= 6).astype(int)
+
+
+def inter_stat(Yc, L, nl=None):
+    """Copy x install interaction: sum over copies of (install-1 cell mean - install-2 cell mean)^2 of the centred values (6 groups a cell)."""
+    t = np.zeros(L.shape[:-2] + (2, K))
+    for h in (0, 1):
+        for l in range(K):
+            t[..., h, l] = (np.broadcast_to(Yc, L.shape) * ((L == l) & (HALF[:, None] == h))).sum(-1).sum(-1) / 6.0
+    return ((t[..., 0, :] - t[..., 1, :]) ** 2).sum(-1)
+
+
+def family_p(Ycs, L, nl, rng, B, statf=None):
     """Ycs: list of NC centred (G,K) arrays sharing the labelling L (G,K); permutes labels within groups. Returns (family p, per-clause p)."""
     P = np.argsort(rng.random((B, G, K)), axis=2)
     Lp = np.take_along_axis(np.broadcast_to(L, (B, G, K)), P, 2)
-    s = np.stack([np.concatenate([[stat(Y, L, nl)], stat(Y, Lp, nl)]) for Y in Ycs])    # (NC, B+1), index 0 observed
+    f = statf or stat
+    s = np.stack([np.concatenate([[f(Y, L, nl)], f(Y, Lp, nl)]) for Y in Ycs])    # (NC, B+1), index 0 observed
     p = (s[:, None, :] >= s[:, :, None] - 1e-12).sum(2) / (B + 1.0)                      # p[c, b]: rank of draw b among the draws
     mn = p.min(0)
     return float((mn <= mn[0] + 1e-12).mean()), p[:, 0]
 
 
 def one(rng, B, copy_sd, nclauses, kind="copy", pos_sd=0.0, reinstall=True, test="copy"):
-    """kind: copy (path/file-bound effect), inst (install-bound: fresh normal per (path, install)); test: copy | inst12 | position."""
+    """kind: copy (path/file-bound effect), inst (install-bound: fresh normal per (path, install)); test: copy | interaction | position."""
     lab = np.array([rng.permutation(K) for _ in range(G)])       # lab[g, position] = copy
     half = (np.arange(G) >= 6).astype(int) if reinstall else np.zeros(G, int)
     Ycs, Yps = [], []
@@ -53,8 +66,8 @@ def one(rng, B, copy_sd, nclauses, kind="copy", pos_sd=0.0, reinstall=True, test
         Yps.append(centre(Z))
     if test == "copy":
         return family_p(Ycs, lab, K, rng, B)[0]
-    if test == "inst12":
-        return family_p(Ycs, lab + K * half[:, None], 2 * K, rng, B)[0]
+    if test == "interaction":      # the same centring and draws; statistic = the copy x install interaction (registration section 3)
+        return family_p(Ycs, lab, K, rng, B, inter_stat)[0]
     return family_p(Yps, np.argsort(lab, axis=1), K, rng, B)[0]     # position test: columns = copy, labels = position
 
 
@@ -69,5 +82,5 @@ if __name__ == "__main__":
     if len(sys.argv) > 4 and sys.argv[4] == "null":      # the null row alone, for a tighter size
         rows = rows[:1]
     for name, kind, sd, nc, ps in rows:
-        r = {t: np.mean([one(rng, B, sd, nc, kind, ps, True, t) <= 0.05 for _ in range(nsim)]) for t in ("copy", "inst12", "position")}
-        print("%-46s copy6 %.2f  inst12 %.2f  position %.2f" % (name, r["copy"], r["inst12"], r["position"]), flush=True)
+        r = {t: np.mean([one(rng, B, sd, nc, kind, ps, True, t) <= 0.05 for _ in range(nsim)]) for t in ("copy", "interaction", "position")}
+        print("%-46s copy6 %.2f  interaction %.2f  position %.2f" % (name, r["copy"], r["interaction"], r["position"]), flush=True)

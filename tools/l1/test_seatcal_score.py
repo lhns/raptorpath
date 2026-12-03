@@ -77,8 +77,8 @@ p_shift = rng.normal(0, 3, (1, 6))
 base = tests(np.stack([y] * 6), lab)
 shifted = tests(np.stack([y + g_shift + p_shift] * 6), lab)
 gshift = tests(np.stack([y + g_shift] * 6), lab)
-check("the copy and install statistics and p are invariant to group and position effects added to the table; the position test to a group effect (it is the test that reads a position effect)",
-      all(np.allclose(base[k][2], shifted[k][2]) and np.allclose(base[k][1], shifted[k][1]) for k in ("copy", "install")) and all(np.allclose(base[k][2], gshift[k][2]) and np.allclose(base[k][1], gshift[k][1]) for k in ss.TESTS)
+check("the copy and interaction statistics and p are invariant to group and position effects added to the table; the position test to a group effect (it is the test that reads a position effect)",
+      all(np.allclose(base[k][2], shifted[k][2]) and np.allclose(base[k][1], shifted[k][1]) for k in ("copy", "interaction")) and all(np.allclose(base[k][2], gshift[k][2]) and np.allclose(base[k][1], gshift[k][1]) for k in ss.TESTS)
       and not np.allclose(base["position"][2], shifted["position"][2]))
 # the statistic by hand: SS = sum over labels of the squared mean of the centred values with that label
 hand = sum(yc[lab == l].mean() ** 2 for l in range(6))
@@ -91,11 +91,11 @@ check("the position table is centred on group and copy means", np.abs(zc.mean(0)
 # ── known answers ──
 rng, lab = design(2)
 null = tests(table(rng, lab), lab)
-check("null: no test rejects (copy, install and position family p all above 0.05)", all(null[k][0] > 0.05 for k in ss.TESTS), {k: null[k][0] for k in ss.TESTS})
+check("null: no test rejects (copy, interaction and position family p all above 0.05)", all(null[k][0] > 0.05 for k in ss.TESTS), {k: null[k][0] for k in ss.TESTS})
 rng, lab = design(3)
 eff = rng.normal(0, 1.5, 6)
 cp = tests(table(rng, lab, copy_eff=eff), lab)
-check("an injected copy effect (sd 1.5 on every clause): copy p is the smallest possible, 1 / (B + 1), and so is install p (the 12 cells carry it); position stays quiet", cp["copy"][0] <= 2.0 / (B + 1) and cp["install"][0] < 0.01 and cp["position"][0] > 0.05,
+check("an injected copy effect (sd 1.5 on every clause): copy p is the smallest possible, 1 / (B + 1), and the interaction (the same effect in both halves) and position stay quiet", cp["copy"][0] <= 2.0 / (B + 1) and cp["interaction"][0] > 0.05 and cp["position"][0] > 0.05,
       {k: cp[k][0] for k in ss.TESTS})
 check("per-clause p of the injected copy effect are all small", (cp["copy"][1] < 0.01).all(), cp["copy"][1])
 rng, lab = design(4)
@@ -104,12 +104,12 @@ check("an effect on one clause alone: that clause's p is small, the family p (mi
       (one["copy"][0], one["copy"][1]))
 rng, lab = design(5)
 pe = tests(table(rng, lab, pos_eff=np.linspace(-1, 1, 6) * 1.5), lab)
-check("an injected position effect is separated: position p <= 1 / (B + 1) scale, copy and install quiet", pe["position"][0] < 0.01 and pe["copy"][0] > 0.05 and pe["install"][0] > 0.05, {k: pe[k][0] for k in ss.TESTS})
+check("an injected position effect is separated: position p <= 1 / (B + 1) scale, copy and interaction quiet", pe["position"][0] < 0.01 and pe["copy"][0] > 0.05 and pe["interaction"][0] > 0.05, {k: pe[k][0] for k in ss.TESTS})
 rng, lab = design(6)
 v = rng.normal(0, 1.5, 6)
 inst_eff = np.stack([v, -v])      # the effect flips sign at the re-install: the pooled copy means are zero
 ib = tests(table(rng, lab, inst_eff=inst_eff), lab)
-check("an install-bound effect (sign flips at the re-install) is seen by the 12-cell test; the pooled copy test averages it down (> 0.05)", ib["install"][0] < 0.01 and ib["copy"][0] > 0.05, {k: ib[k][0] for k in ss.TESTS})
+check("an install-bound effect (sign flips at the re-install) is seen by the interaction test; the pooled copy test averages it down (> 0.05)", ib["interaction"][0] < 0.01 and ib["copy"][0] > 0.05, {k: ib[k][0] for k in ss.TESTS})
 # the same draws across clauses
 rng, lab = design(7)
 y1 = table(rng, lab, copy_eff=rng.normal(0, 1.0, 6), active=1)[0]
@@ -134,13 +134,13 @@ if os.path.exists(REF):
     same = True
     detail = []
     for sd in (11, 12, 13):
-        for kind, csd, ncl, pos, test in (("copy", 0.0, 0, 0.0, "copy"), ("copy", 0.9, 3, 0.0, "copy"), ("inst", 0.9, 3, 0.0, "inst12"), ("copy", 0.5, 3, 0.5, "position"), ("copy", 0.0, 0, 0.5, "position")):
+        for kind, csd, ncl, pos, test in (("copy", 0.0, 0, 0.0, "copy"), ("copy", 0.9, 3, 0.0, "copy"), ("inst", 0.9, 3, 0.0, "interaction"), ("copy", 0.5, 3, 0.5, "position"), ("copy", 0.0, 0, 0.5, "position")):
             a = ref.one(np.random.default_rng(sd), 199, csd, ncl, kind, pos, True, test)
             b_ = ss.power_one(np.random.default_rng(sd), 199, csd, ncl, kind, pos, True, test)
             if a != b_:
                 same = False
                 detail.append((sd, kind, test, a, b_))
-    check("parity: power_one reproduces seatcal_power.py's one() (same rng stream, same family p) on the null, copy-bound, install-bound and position cases", same, detail)
+    check("parity: power_one reproduces seatcal_power.py's one() (same rng stream, same family p) on the null, copy-bound, install-bound (interaction) and position cases", same, detail)
     rng, lab = design(21)
     ycs = [ss.centre(table(rng, lab)[0]) for _ in range(6)]
     a = ref.family_p(ycs, lab, 6, np.random.default_rng(99), 399)
@@ -181,7 +181,7 @@ with os.fdopen(fd, "w", newline="\n") as fh:
 lines = []
 res = ss.score_ledger(path, 499, lines.append)
 text = "\n".join(lines)
-check("a K1 ledger of 72 live rows is scored: three family lines, the readings, variance components, copy and cell means, the goodput table and the wire share", res is not None and text.count("SEATCAL-FAMILY") == 3 and "SEATCAL-READING copy-bound" in text
+check("a K1 ledger of 72 live rows is scored: three family lines, the readings, variance components, copy and cell means, the goodput table and the wire share", res is not None and text.count("SEATCAL-FAMILY") == 3 and "SEATCAL-READING copy-bound: persisted or not separable from the re-install" in text and "SEATCAL-ENV python=" in text
       and text.count("SEATCAL-VARCOMP") == 6 and text.count("SEATCAL-COPYMEANS") == 6 and text.count("SEATCAL-GOODPUT K") == 6 and "SEATCAL-WIRE-SHARE" in text, text[:800])
 lines2 = []
 ss.score_ledger(path, 499, lines2.append)
@@ -211,5 +211,30 @@ except pl.Unscoreable:
     refused = True
 check("a zero value has no logarithm: refused (UNSCOREABLE), not filled", refused)
 
+# ── the section-6 readings: copy and position are the findings; an interaction alone is a note ──
+def rd(c, i, p):
+    return ss.readings({"copy": 0.01 if c else 0.5, "interaction": 0.01 if i else 0.5, "position": 0.01 if p else 0.5})
+
+
+R_CI, R_C, R_P, R_N = "changed-at-reinstall: copy-bound effect that changed at the re-install (aliased with first vs second half of the session)", "copy-bound: persisted or not separable from the re-install", "position", "none"
+NOTE = "SEATCAL-NOTE interaction alone: reported, not a finding"
+check("reading: copy and interaction -> changed-at-reinstall, never 'persisted'", rd(1, 1, 0) == ["SEATCAL-READING " + R_CI] and "persisted" not in " ".join(rd(1, 1, 0)))
+check("reading: copy alone -> copy-bound (persisted or not separable)", rd(1, 0, 0) == ["SEATCAL-READING " + R_C])
+check("reading: interaction alone -> none plus the note, never install-bound, never a finding", rd(0, 1, 0)[0].startswith("SEATCAL-READING none") and rd(0, 1, 0)[1] == NOTE and "install-bound" not in " ".join(rd(0, 1, 0)))
+check("reading: position alone -> position (no none)", rd(0, 0, 1) == ["SEATCAL-READING position"])
+check("reading: nothing -> none, no note", len(rd(0, 0, 0)) == 1 and rd(0, 0, 0)[0].startswith("SEATCAL-READING none"))
+check("reading: copy and position -> both findings; position with an interaction alone -> position and the note, no none", rd(1, 0, 1) == ["SEATCAL-READING " + R_C, "SEATCAL-READING position"] and rd(0, 1, 1) == ["SEATCAL-READING position", NOTE])
+check("reading: all three -> changed-at-reinstall and position", rd(1, 1, 1) == ["SEATCAL-READING " + R_CI, "SEATCAL-READING position"])
+check("no reading ever says install-bound", all("install-bound" not in " ".join(rd(a, b, c)) for a in (0, 1) for b in (0, 1) for c in (0, 1)))
+# a crash row left standing (VOID-RC / NO_DATA) makes the table UNSCOREABLE and is never filled
+for crash in ("VOID-RC", "NO_DATA"):
+    cr = [dict(r) for r in rows]
+    cr[7] = dict(cr[7], status=crash)
+    fd, pc = tempfile.mkstemp(suffix=".log")
+    with os.fdopen(fd, "w", newline="\n") as fh:
+        fh.write("".join("P69ROW " + json.dumps(r) + "\n" for r in cr))
+    lines = []
+    check(f"a {crash} row leaves the K1 table UNSCOREABLE (never replaced, never scored)", ss.score_ledger(pc, 99, lines.append) is None and "UNSCOREABLE" in lines[-1] and "crash is a finding" in lines[-1], lines)
+    os.unlink(pc)
 print("FAILS", fails)
 sys.exit(1 if fails else 0)

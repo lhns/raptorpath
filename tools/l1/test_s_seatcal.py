@@ -29,10 +29,10 @@ check("a stub row of seat K3 is LIVE and carries the design coordinates, the law
       r["status"] == "LIVE" and r["seat"] == "K3" and r["sc_group"] == 0 and r["sc_attempt"] == 1 and r["sc_position"] == pl.registered_orders("K1")[0].index("K3") and r["sc_install"] == 0 and r["sc_copy"] == "K3"
       and r["law"]["ldm[2]"] == 50.0 and r["w69"]["law"] == 50.0 and r["install"]["step"] == "install" and r["wire_n"] >= 10 and r["wire_egress"] > 0 and r["wire_ticks"] >= 1 and len(r["gates_sha"]) == 16 and r["void69"] == [], (r["status"], r["problems"]))
 check("the six clauses all have values on a live row (goodput, cpu_cli/GB, cpu_srv/GB, inorder_delay_mean, coded_share, ldm[2])", len(sc.clause_values(r)) == 6 and all(v is not None for v in sc.clause_values(r)), sc.clause_values(r))
-check("the row's group comes from LD_SEATCAL_GROUP / LD_SEATCAL_ATTEMPT when the battery sets them, else from seed and rep", sr.stub_row("scK1", "K1", group=3, install_lines=[IL("K1", 3, 1, "K1")])["sc_group"] == 3 and sc.pl.group_of("K1", "7", 2) == 3
+check("the row's group comes from LD_SEATCAL_GROUP / LD_SEATCAL_ATTEMPT when the battery sets them, else from seed and rep", sr.stub_row("scK1", "K1", group=3, install_lines=[IL("K1", 3, 1, "K1", step="check")])["sc_group"] == 3 and sc.pl.group_of("K1", "7", 2) == 3
       and sr.stub_row("scK1", "K2", group=3, attempt=2, install_lines=[IL("K1", 3, 2, "K2")])["sc_attempt"] == 1)      # (attempt 2 needs the env: see the next case)
 os.environ["LD_SEATCAL_GROUP"], os.environ["LD_SEATCAL_ATTEMPT"] = "5", "2"
-r2 = sr.stub_row("scK1", "K4", seed="42", rep=3, group=5, attempt=2, install_lines=[IL("K1", 5, 2, "K4")])
+r2 = sr.stub_row("scK1", "K4", seed="42", rep=3, group=5, attempt=2, install_lines=[IL("K1", 5, 2, "K4", step="check")])
 del os.environ["LD_SEATCAL_GROUP"], os.environ["LD_SEATCAL_ATTEMPT"]
 check("the battery's LD_SEATCAL_GROUP / LD_SEATCAL_ATTEMPT reach the row (a whole-group re-run is attempt 2); K1's install index is 0 before the re-install point and 1 after", r2["sc_group"] == 5 and r2["sc_attempt"] == 2 and r2["sc_install"] == 0 and r2["status"] == "LIVE", (r2["status"], r2["problems"]))
 check("K1's install index flips at group 6", [pl.install_of(g) for g in (5, 6, 11)] == [0, 1, 1])
@@ -62,6 +62,17 @@ x = sr.stub_row("scK1", "K1", group=1, install_lines=[prev, IL("K1", 1, 1, "K1",
 check("a `check` group whose inode changed: VOID-WITNESS", x["status"] == "VOID-WITNESS", x["problems"])
 x = sr.stub_row("scK1", "K1", group=1, install_lines=[IL("K2", 0, 1, "K2", epoch=5.0), prev, IL("K1", 1, 1, "K1", step="check", epoch=1000.0, inode=7)])
 check("the previous line is the seat's own (another seat's lines do not count)", x["status"] == "LIVE", x["problems"])
+# the plan's step for the group (plan_seatcal.group_step) is the witness's expectation
+x = sr.stub_row("scK2", "B", group=1, install_lines=[IL("K2", 0, 1, "K1", epoch=1000.0, inode=7), IL("K2", 1, 1, "K1", step="check", epoch=1000.0, inode=7)])
+check("a K2 row whose install line is step=check with an unchanged epoch is VOID-WITNESS (K2 installs fresh before EVERY group)", x["status"] == "VOID-WITNESS" and any("install step check" in p for p in x["problems"]), (x["status"], x["problems"]))
+x = sr.stub_row("scK2", "B", group=1, install_lines=[IL("K2", 0, 1, "K1", epoch=1000.0, inode=7), IL("K2", 1, 1, "K1", epoch=1001.0, inode=8)])
+check("a K2 row with step=install and a strictly later epoch is LIVE", x["status"] == "LIVE", x["problems"])
+x = sr.stub_row("scK1", "K1", group=6, install_lines=[prev, IL("K1", 6, 1, "K1", step="check", epoch=1000.0, inode=7)])
+check("a K1 group-6 row (the re-install group) whose line is step=check is VOID-WITNESS", x["status"] == "VOID-WITNESS" and any("install step check" in p for p in x["problems"]), (x["status"], x["problems"]))
+x = sr.stub_row("scK1", "K1", group=1, install_lines=[prev, IL("K1", 1, 1, "K1", epoch=1001.0, inode=7)])
+check("a K1 group-1 row (no re-install planned) whose line is step=install is VOID-WITNESS", x["status"] == "VOID-WITNESS" and any("install step install" in p for p in x["problems"]), (x["status"], x["problems"]))
+x = sr.stub_row("scK1", "K1", group=6, install_lines=[prev, IL("K1", 6, 1, "K1", epoch=1001.0, inode=7)])
+check("a K1 group-6 row with step=install and a later epoch is LIVE", x["status"] == "LIVE", x["problems"])
 # the stage's first row is the [GATES] reference
 g = sr.stub_row("scK1", "K3", first_gates="deadbeefdeadbeef")
 check("[GATES] that differ from the stage's first row: VOID-WITNESS (a row void against the first row)", g["status"] == "VOID-WITNESS" and any("[GATES] differ" in p for p in g["problems"]), (g["status"], g["problems"]))

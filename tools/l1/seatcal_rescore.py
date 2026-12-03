@@ -5,7 +5,8 @@ docs/l1-raw/seatcal/review/common_f8fa0901.py (loaded by path, unchanged). Host 
     seatcal_rescore.py score <K2 ld.log>              rows -> the last complete attempt of each group -> ExactPool (853 776 labellings) -> pool p; p <= 0.05 FAIL, else PASS; UNSCOREABLE on an incomplete / void table
     seatcal_rescore.py selftest <aa5 ld.log> <aa7 ld.log>   the registration's test of this script: aa5 C vs B family over c2-100 and c8-100 (five clauses) must read 0.0489, aa7 C vs B pool at c8-100 must read 0.0190
                                                 (the ledgers: `git show f8fa0901:docs/l1-raw/aa5/a/ld.log`, aa7 likewise)
-The session's own Monte Carlo number (p-method=MC) is a screen, never the record."""
+Exit codes: 0 PASS, 3 FAIL (exact p <= 0.05), 4 UNSCOREABLE, 1 error (an unreadable ledger, a missing header), 2 usage. No Monte Carlo number is printed anywhere: the exact p is the only p.
+The in-session run of this script (numpy on the box) is the same exact re-score; the host re-score of the pulled run dir is the record."""
 import importlib.util
 import os
 import sys
@@ -24,6 +25,31 @@ def common():
     return mod
 
 
+class LedgerError(Exception):
+    """An unreadable ledger: an error, never a PASS, a FAIL or an UNSCOREABLE."""
+
+
+def env_line():
+    import platform
+    import numpy
+    return f"SEATCAL-ENV python={platform.python_version()} numpy={numpy.__version__}"
+
+
+def check_ledger_headers(path):
+    """The loader reads each row's start time from the `=== rep=... HH:MM:SS` line above it: a row without one, or no row at all, is a LedgerError."""
+    seen_hdr, n = False, 0
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for ln in fh:
+            if ln.startswith("=== rep="):
+                seen_hdr = True
+            elif ln.startswith("P69ROW "):
+                n += 1
+                if not seen_hdr:
+                    raise LedgerError(f"{path}: a P69ROW line has no `=== rep=` header above it (row {n})")
+    if n == 0:
+        raise LedgerError(f"{path}: no P69ROW line")
+
+
 def exact_pool(cm, rows, base_arm, cand_arm, clauses):
     """-> (pool p, T, {clause: p}) of one pool: the base arm's rows then the cand arm's, every within-seed labelling."""
     base = [r for r in rows if r["arm"] == base_arm]
@@ -37,6 +63,8 @@ def score_k2(path, out=print):
     """The record: B against C over the six clauses. -> (verdict, p or None)."""
     import plan_seatcal as pls
     cm = common()
+    out(env_line())
+    check_ledger_headers(path)
     rows = cm.load(path)
     try:
         fin = pls.final_rows("K2", rows)
@@ -53,6 +81,7 @@ def score_k2(path, out=print):
 def selftest(ld5, ld7, out=print):
     """-> (aa5 family p, aa7 pool p): the registration wants 0.0489 and 0.0190."""
     cm = common()
+    out(env_line())
     r5, r7 = cm.load(ld5), cm.load(ld7)
     pools = []
     for cell in ("c2-100", "c8-100"):
@@ -75,8 +104,12 @@ def main(argv):
         print(__doc__)
         return 2
     if argv[0] == "score" and len(argv) >= 2:
-        verdict, _ = score_k2(argv[1])
-        return {"PASS": 0, "FAIL": 1}.get(verdict, 2)
+        try:
+            verdict, _ = score_k2(argv[1])
+        except (LedgerError, OSError, ValueError, KeyError) as e:
+            print(f"SEATCAL-K2 ERROR {type(e).__name__}: {e}")
+            return 1
+        return {"PASS": 0, "FAIL": 3}.get(verdict, 4)
     if argv[0] == "selftest" and len(argv) >= 3:
         fp, p7 = selftest(argv[1], argv[2])
         return 0 if round(fp, 4) == 0.0489 and round(p7, 4) == 0.0190 else 1

@@ -3,7 +3,7 @@
 clauses (log for goodput, cpu_cli/GB, cpu_srv/GB, inorder_delay_mean; raw coded_share; log1p ldm[2]); each table is centred on its group means and its position means, and SS = the sum over the levels of a label of
 the squared mean of the centred values with that label. Three tests, one reference set:
   copy      the 6 copies (paths), pooled over both installs
-  install   the 12 (copy, install) cells (install 0 for groups 0-5, 1 for groups 6-11)
+  interaction  the copy x install interaction: sum over the 6 copies of (install-1 cell mean - install-2 cell mean)^2 of the centred values (groups 0-5 install 0, groups 6-11 install 1; 6 groups a cell)
   position  the 6 positions, centred on group and COPY means instead (the table by group x copy)
 Reference set = exactly the design's draw: within each group the labels reassigned by a permutation of the six (6!^12), 100 000 draws of `random.Random(4141)`, the SAME draws for the six clauses and the three tests.
 One p per clause (the observed statistic is one of the B + 1 draws, as seatcal_power.py); the family p = the min-p over the six clauses calibrated on the same draws (the form's rank-minp construction).
@@ -30,7 +30,7 @@ DRAWS = 100000
 DRAW_SEED = 4141
 CLAUSES = ("goodput", "cpu_cli/GB", "cpu_srv/GB", "inorder_delay_mean", "coded_share", "ldm[2]")
 LOG_CLAUSES = ("goodput", "cpu_cli/GB", "cpu_srv/GB", "inorder_delay_mean")
-TESTS = ("copy", "install", "position")
+TESTS = ("copy", "interaction", "position")
 ALPHA = 0.05
 TIE = 1e-12
 G, K = pl.REGISTERED_GROUPS, len(pl.COPIES)
@@ -59,8 +59,9 @@ def centre(y):
     return y - y.mean(0, keepdims=True)
 
 
-def stat_many(yc, lp, nl, cnt, chunk=20000):
-    """yc (g, k) centred values, lp (b, g, k) integer labels of each cell, cnt (nl,) the cells per label -> (b,) the sum over labels of the squared label means."""
+def stat_many(yc, lp, nl, cnt, chunk=20000, inter=False):
+    """yc (g, k) centred values, lp (b, g, k) integer labels of each cell, cnt (nl,) the cells per label -> (b,) the sum over labels of the squared label means.
+    inter: the labels are copy + K * install (nl = 2K) and the statistic is the sum over copies of (install-0 cell mean - install-1 cell mean)^2."""
     out = np.empty(lp.shape[0])
     for a in range(0, lp.shape[0], chunk):
         c = lp[a:a + chunk].astype(np.int64)
@@ -68,17 +69,18 @@ def stat_many(yc, lp, nl, cnt, chunk=20000):
         idx = (c + nl * np.arange(n)[:, None, None]).ravel()
         w = np.broadcast_to(yc, c.shape).ravel()
         tot = np.bincount(idx, weights=w, minlength=n * nl).reshape(n, nl)
-        out[a:a + n] = ((tot / cnt) ** 2).sum(1)
+        m = tot / cnt
+        out[a:a + n] = ((m[:, :K] - m[:, K:]) ** 2).sum(1) if inter else (m ** 2).sum(1)
     return out
 
 
-def family_from_perms(ycs, lab, nl, perms):
+def family_from_perms(ycs, lab, nl, perms, inter=False):
     """ycs: list of centred (g, k) tables sharing the observed labelling `lab` (g, k); perms (b, g, k) the within-group permutations. -> (family p, per-clause p, per-clause observed SS).
     Index 0 of each statistic vector is the observed labelling, 1..b the draws (seatcal_power.family_p's layout); p[c, b] = the share of the b + 1 draws at least as large as draw b; the family p = the share of draws
     whose min over clauses is at most the observed min."""
     lp = np.take_along_axis(np.broadcast_to(lab, perms.shape), perms.astype(np.int64), 2)
     cnt = np.array([(lab == i).sum() for i in range(nl)], dtype=float)
-    s = np.stack([np.concatenate([[stat_many(y, lab[None], nl, cnt)[0]], stat_many(y, lp, nl, cnt)]) for y in ycs])      # (nc, b + 1)
+    s = np.stack([np.concatenate([[stat_many(y, lab[None], nl, cnt, inter=inter)[0]], stat_many(y, lp, nl, cnt, inter=inter)]) for y in ycs])      # (nc, b + 1)
     n = s.shape[1]
     p = np.empty_like(s)
     for c in range(s.shape[0]):
@@ -88,16 +90,16 @@ def family_from_perms(ycs, lab, nl, perms):
     return float((mn <= mn[0] + TIE).mean()), p[:, 0], s[:, 0]
 
 
-def power_family_p(ycs, lab, nl, rng, b):
+def power_family_p(ycs, lab, nl, rng, b, inter=False):
     """seatcal_power.family_p: the permutations come from numpy's `np.argsort(rng.random((b, g, k)), axis=2)` (rng a numpy Generator). -> (family p, per-clause p)."""
     g, k = lab.shape
     perms = np.argsort(rng.random((b, g, k)), axis=2)
-    fp, pc, _ = family_from_perms(ycs, lab, nl, perms)
+    fp, pc, _ = family_from_perms(ycs, lab, nl, perms, inter)
     return fp, pc
 
 
 def power_one(rng, b, copy_sd, nclauses, kind="copy", pos_sd=0.0, reinstall=True, test="copy", nc=6):
-    """seatcal_power.one: one simulation; kind copy | inst (install-bound), test copy | inst12 | position. -> the family p."""
+    """seatcal_power.one: one simulation; kind copy | inst (install-bound), test copy | interaction | position. -> the family p."""
     lab = np.array([rng.permutation(K) for _ in range(G)])
     half = (np.arange(G) >= 6).astype(int) if reinstall else np.zeros(G, int)
     ycs, yps = [], []
@@ -112,8 +114,8 @@ def power_one(rng, b, copy_sd, nclauses, kind="copy", pos_sd=0.0, reinstall=True
         yps.append(centre(np.take_along_axis(y, np.argsort(lab, axis=1), 1)))
     if test == "copy":
         return power_family_p(ycs, lab, K, rng, b)[0]
-    if test == "inst12":
-        return power_family_p(ycs, lab + K * half[:, None], 2 * K, rng, b)[0]
+    if test == "interaction":
+        return power_family_p(ycs, lab + K * half[:, None], 2 * K, rng, b, inter=True)[0]
     return power_family_p(yps, np.argsort(lab, axis=1), K, rng, b)[0]
 
 
@@ -168,7 +170,7 @@ def three_tests(t, perms):
     y, lab, half = t["y"], t["lab"], t["half"]
     ng = lab.shape[0]
     ycs = [centre(y[c]) for c in range(y.shape[0])]
-    out = {"copy": family_from_perms(ycs, lab, K, perms), "install": family_from_perms(ycs, lab + K * half[:, None], 2 * K, perms)}
+    out = {"copy": family_from_perms(ycs, lab, K, perms), "interaction": family_from_perms(ycs, lab + K * half[:, None], 2 * K, perms, inter=True)}
     order = np.argsort(lab, axis=1)      # order[g, copy] = the position of the copy
     yps = [centre(np.take_along_axis(y[c], order, 1)) for c in range(y.shape[0])]
     out["position"] = family_from_perms(yps, order, K, perms)
@@ -200,6 +202,23 @@ def variance_components(y, lab, half):
     return {**out, "group": math.sqrt(var_g) / s, "copy": math.sqrt(var_c) / s, "copy_x_install": math.sqrt(var_ci) / s}
 
 
+def readings(p):
+    """The section-6 readings of the three family p: copy and position are the two findings; an interaction without copy is a note, never a finding."""
+    hit = {n: p[n] <= ALPHA for n in TESTS}
+    out = []
+    if hit["copy"] and hit["interaction"]:
+        out.append("SEATCAL-READING changed-at-reinstall: copy-bound effect that changed at the re-install (aliased with first vs second half of the session)")
+    elif hit["copy"]:
+        out.append("SEATCAL-READING copy-bound: persisted or not separable from the re-install")
+    if hit["position"]:
+        out.append("SEATCAL-READING position")
+    if not hit["copy"] and not hit["position"]:
+        out.append("SEATCAL-READING none: not detected at the stated power (section 6); Part 2 still decides")
+    if hit["interaction"] and not hit["copy"]:
+        out.append("SEATCAL-NOTE interaction alone: reported, not a finding")
+    return out
+
+
 def fmt(x, nd=4):
     return "nan" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:.{nd}f}"
 
@@ -210,21 +229,16 @@ def report(final, b=DRAWS, out=print):
     perms = draws(t["lab"].shape[0], K, b)
     res = three_tests(t, perms)
     ng = t["lab"].shape[0]
+    import platform
+    out(f"SEATCAL-ENV python={platform.python_version()} numpy={np.__version__}")
     out(f"SEATCAL-PART1 groups={ng} rows={ng * K} draws={b} seed={DRAW_SEED} clauses={' '.join(CLAUSES)}")
     out("SEATCAL-PART1 values: log goodput, cpu_cli/GB, cpu_srv/GB, inorder_delay_mean; raw coded_share; log1p ldm[2]; centred on group and position means (position test: group and copy means)")
     for name in TESTS:
         fp, pc, ss = res[name]
         out(f"SEATCAL-FAMILY {name} p={fmt(fp)} {'<= ' + str(ALPHA) + ' HIT' if fp <= ALPHA else '> ' + str(ALPHA)}")
         out(f"SEATCAL-CLAUSE {name} " + " ".join(f"{c}:p={fmt(p)},SS={ss_:.6g}" for c, p, ss_ in zip(CLAUSES, pc, ss)))
-    hit = {n: res[n][0] <= ALPHA for n in TESTS}
-    if hit["copy"]:
-        out("SEATCAL-READING copy-bound: files read differently and the difference persisted through the re-install (section 6)")
-    if hit["install"] and not hit["copy"]:
-        out("SEATCAL-READING install-bound: the difference changed at the re-install (section 6)")
-    if hit["position"]:
-        out("SEATCAL-READING position: a position effect in the group (section 6)")
-    if not any(hit.values()):
-        out("SEATCAL-READING none: not detected at the stated power (section 6); Part 2 still decides")
+    for line in readings({n: res[n][0] for n in TESTS}):
+        out(line)
     y, lab, half = t["y"], t["lab"], t["half"]
     for c, name in enumerate(CLAUSES):
         vc = variance_components(y[c], lab, half)
@@ -275,8 +289,8 @@ def power_table(nsim, b, seed, out=print):
             ("install-bound 0.5, 3 clauses", "inst", 0.5, 3, 0.0), ("install-bound 0.9, 3 clauses", "inst", 0.9, 3, 0.0),
             ("null + position effect sd 0.5", "copy", 0.0, 0, 0.5), ("copy-bound 0.5, 3 clauses + position sd 0.5", "copy", 0.5, 3, 0.5)]
     for name, kind, sd, nc, ps in rows:
-        r = {t: np.mean([power_one(rng, b, sd, nc, kind, ps, True, t) <= 0.05 for _ in range(nsim)]) for t in ("copy", "inst12", "position")}
-        out("%-46s copy6 %.2f  inst12 %.2f  position %.2f" % (name, r["copy"], r["inst12"], r["position"]))
+        r = {t: np.mean([power_one(rng, b, sd, nc, kind, ps, True, t) <= 0.05 for _ in range(nsim)]) for t in ("copy", "interaction", "position")}
+        out("%-46s copy6 %.2f  interaction %.2f  position %.2f" % (name, r["copy"], r["interaction"], r["position"]))
 
 
 def main(argv):

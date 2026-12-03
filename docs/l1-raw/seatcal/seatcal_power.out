@@ -1,10 +1,10 @@
 seatcal_power.py nsim=400 B=299 seed=20261204; rejection rate of family p <= 0.05 (se <= 0.025)
-null                                           copy6 0.07  inst12 0.06  position 0.04
-copy-bound 0.5, 1 clause                       copy6 0.42  inst12 0.32  position 0.03
-copy-bound 0.5, 3 clauses                      copy6 0.77  inst12 0.59  position 0.03
-copy-bound 0.9, 1 clause                       copy6 0.87  inst12 0.81  position 0.04
-copy-bound 0.9, 3 clauses                      copy6 1.00  inst12 0.99  position 0.01
-install-bound 0.5, 3 clauses                   copy6 0.38  inst12 0.63  position 0.04
-install-bound 0.9, 3 clauses                   copy6 0.80  inst12 1.00  position 0.06
-null + position effect sd 0.5                  copy6 0.03  inst12 0.04  position 0.99
-copy-bound 0.5, 3 clauses + position sd 0.5    copy6 0.81  inst12 0.61  position 0.99
+null                                           copy6 0.07  interaction 0.04  position 0.04
+copy-bound 0.5, 1 clause                       copy6 0.42  interaction 0.04  position 0.03
+copy-bound 0.5, 3 clauses                      copy6 0.77  interaction 0.02  position 0.03
+copy-bound 0.9, 1 clause                       copy6 0.87  interaction 0.03  position 0.04
+copy-bound 0.9, 3 clauses                      copy6 1.00  interaction 0.02  position 0.01
+install-bound 0.5, 3 clauses                   copy6 0.38  interaction 0.38  position 0.04
+install-bound 0.9, 3 clauses                   copy6 0.80  interaction 0.85  position 0.06
+null + position effect sd 0.5                  copy6 0.03  interaction 0.04  position 0.99
+copy-bound 0.5, 3 clauses + position sd 0.5    copy6 0.81  interaction 0.03  position 0.99

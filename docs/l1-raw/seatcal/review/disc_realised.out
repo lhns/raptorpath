@@ -1,0 +1,8 @@
+# Fable's re-check of seat-calibration 62f77f2d (2026-12-03), copied unchanged below this line. Needs numpy.
+disc.py nsim=400 B=299 seed=78 design=REALISED K1 table
+null                   copy 0.05 inst12 0.04 | registered label: install-bound(copy&inst12) 0.01 copy-bound(copy&!inst12) 0.04 inst12-only 0.03 | interaction 0.03; copy&interaction 0.00 copy&!interaction 0.04
+copy-bound 0.5 x3      copy 0.81 inst12 0.66 | registered label: install-bound(copy&inst12) 0.63 copy-bound(copy&!inst12) 0.17 inst12-only 0.02 | interaction 0.02; copy&interaction 0.01 copy&!interaction 0.79
+copy-bound 0.9 x3      copy 1.00 inst12 0.99 | registered label: install-bound(copy&inst12) 0.99 copy-bound(copy&!inst12) 0.01 inst12-only 0.00 | interaction 0.03; copy&interaction 0.03 copy&!interaction 0.97
+copy-bound 0.9 x1      copy 0.87 inst12 0.79 | registered label: install-bound(copy&inst12) 0.78 copy-bound(copy&!inst12) 0.09 inst12-only 0.01 | interaction 0.04; copy&interaction 0.03 copy&!interaction 0.84
+install-bound 0.5 x3   copy 0.35 inst12 0.66 | registered label: install-bound(copy&inst12) 0.32 copy-bound(copy&!inst12) 0.04 inst12-only 0.34 | interaction 0.35; copy&interaction 0.12 copy&!interaction 0.23
+install-bound 0.9 x3   copy 0.82 inst12 1.00 | registered label: install-bound(copy&inst12) 0.82 copy-bound(copy&!inst12) 0.00 inst12-only 0.17 | interaction 0.81; copy&interaction 0.65 copy&!interaction 0.17
