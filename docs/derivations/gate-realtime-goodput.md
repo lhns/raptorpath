@@ -347,6 +347,34 @@ terms). The cells can show which turn the predicate reads and that its bind foll
 code. They cannot show the VM's refusal statistics (episode runs, ack-wake spacing), so they do not test W-pred's
 bind range (0.72–1.0), L's value, or any delay.
 
+### 9.1 Post-hoc revisions (2026-12-03, after the seed-42 rows, before the rows they govern)
+
+Registered after the seed-42 sweep of §9's cells was read; each is marked post hoc where it is scored.
+
+- **Reader corrections (`tests/sim_gate_turn_size.rs`, test-only).** Both peers print `[DIAG]` then `[HOFF]` from one
+  report call (`net/diag.rs` `report`) [code]. The seed-42 reader mixed the receiver's lines in: its `[DIAG]` totals
+  made "late" repair per source parse NaN, and its `[HOFF]` lines (one every 2 s, `hand_bind` 0) entered the medians
+  and the "> 0 on" shares. The reader now keeps a `[DIAG]` whose source total is at or above the running maximum and
+  the lines that follow it. §9's quantities are unchanged; every cell is re-run at seed 42 with the corrected reader,
+  and those are the rows scored.
+- **Sending-phase reading.** At ρ < 1 the perf object never completes (§11.3), so t ≥ 2 s includes an idle tail to
+  the 120 s limit. The reader adds the same medians over late ticks up to the last tick at which the source total
+  grew (`sending_to=`). §9's ρ < 1 predictions are scored as registered (all late ticks) and on this reading.
+- **ρ < 1 gate off** (`b_auto_rho_ng`, `b_rt_rho_ng`): diagnostic, no prediction.
+- **Frames above β, revised setup.** At k = 10 and 20 the frame-phase β read 108–109 (seed 42), so no frame exceeded
+  it and the cell's setup condition failed. Revised: the same cell with k = 200 and 400 (24 and 48 Mbit/s of payload
+  in 33 ms frames on the 100 Mbit/s link, so headroom is kept), gate on and off (`c_frames200`, `c_frames400`, `_ng`),
+  seed 42, frame phase t ≥ 4 s. Predictions:
+
+  | reading (gate on unless named) | prediction | role |
+  |---|---|---|
+  | β p50, frame phase | < k at both k | setup: frames above β |
+  | `hand_bind` > 0, share of frame-phase ticks | ≥ 50 % at both k | setup: frames meet refusals |
+  | `spare_bind` median, frame phase | ≤ 0.10 at both k | D1: one-symbol turns at Realtime |
+  | frame-phase cod/src, gate on / gate off | ≥ 0.9 at both k | today's predicate does not cut a Realtime frame's repair |
+
+  If a setup row fails, the cell reads nothing about the gate and is reported as not met, as at k = 10 and 20.
+
 ## 10. Corrections after review (2026-12-03)
 
 Against `ff3bcc2e`:
