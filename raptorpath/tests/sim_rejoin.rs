@@ -96,7 +96,7 @@ impl Cell {
 
 /// The `[LIVE]` lines of `side` ("c" or "s") for `leg`, in time order.
 fn ticks(r: &ChildRun, side: &str, leg: u32) -> Vec<Live> {
-    r.live().into_iter().filter(|l| l.side() == side && l.u("leg") == leg).collect()
+    r.live().into_iter().filter(|l| l.side() == side && l.u("leg") == leg as u64).collect()
 }
 
 /// First tick at or after `t_ms` where the leg is active again after a death.
