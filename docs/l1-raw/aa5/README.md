@@ -29,6 +29,7 @@ Host (`host/`), run with `python -I` from extracted copies:
 - `witness.py`/`.txt`: the wire sidecars against `[TRUTH]` and the fed counters, plus the rtt and wrtt share distributions, sampler period and coverage.
 - `rewindow.py`/`.txt`: the 36 c8 rows re-read from `-c.log` and `-wire.txt`; 36 of 36 equal the ledger's `twin_*` fields.
 - `armconfig.py`/`.txt`: the row config fields that differ across arms (only `seat`).
+- `gauges.py`/`.txt`: the member gauges `ifd` and `ldm[2]` by cell and arm, and the rtt and wrtt share spreads with and without the one severe row.
 
 Each script takes the `tools/l1` directory and the stage directory (or its `ld.log`) as arguments.
 
@@ -38,4 +39,4 @@ Each script takes the `tools/l1` directory and the stage directory (or its `ld.l
 - Line 1 of `guard-session.txt` reads `~/naa5/reg-aa.md`. Line 1 of `host/guard-session-host.txt` is rewritten to `reg-aa.md`.
 - The per-row logs and ledgers had no hits.
 - `diag-ld.tgz` is built with `tar --sort=name --owner=0 --group=0 --numeric-owner`.
-- After the scrub, a grep of every stored file and of the unpacked tarball for the user, home paths, host paths, private addresses, keys and tokens finds nothing.
+- After the scrub, a grep of every stored file and of the unpacked tarball for the user, home paths, host paths, private addresses, keys and tokens finds nothing. A grep of the compressed tarball bytes themselves can report a case-folded match that is not in any file.

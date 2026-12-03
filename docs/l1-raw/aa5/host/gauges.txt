@@ -1,0 +1,8 @@
+c2-100 B n=12 ifd>0: 12/12 (max 1864.0)  ldm[2]>0: 0/12 (min 0.0, median 0.0, max 0.0)
+c2-100 P n=12 ifd>0: 12/12 (max 2344.0)  ldm[2]>0: 0/12 (min 0.0, median 0.0, max 0.0)
+c2-100 C n=12 ifd>0: 12/12 (max 2149.0)  ldm[2]>0: 0/12 (min 0.0, median 0.0, max 0.0)
+c8-100 B n=12 ifd>0: 3/12 (max 2281.0)  ldm[2]>0: 12/12 (min 129.0, median 761.0, max 7501.0)
+c8-100 P n=12 ifd>0: 5/12 (max 12.0)  ldm[2]>0: 12/12 (min 503.0, median 2571.5, max 5067.0)
+c8-100 C n=12 ifd>0: 5/12 (max 1156.0)  ldm[2]>0: 12/12 (min 132.0, median 1481.5, max 7408.0)
+all 36: rtt mean 0.9640 sd 0.0619 min 0.6875 | wrtt mean 0.9787 sd 0.0416 min 0.8667
+without C s42 r3: rtt mean 0.9719 sd 0.0404 min 0.8333 | wrtt mean 0.9819 sd 0.0374 min 0.8696
