@@ -849,7 +849,7 @@ rows:
   formula: "live_i <=> t - a_i <= 6 s at report ticks (a_i = latest arrival on leg i) ; no re-dial ; store ceiling counts live legs (max(n_live, 1) * knee)"
   paper: "§5.12 Leg liveness (rule block with provenance; H marked not derived) and §11.2 rows 'death horizon H' and 'live-leg clamp max(n_live, 1)'; §5.1's bullet now reads 'no arrival, data or control, for H'. Rejoin is §11.3 row 'leg rejoin' (designed, not built; ADR-0085 Proposed)"
   derivation: "none. leg-liveness.md §4.1: an eps-bounded H = PTO*(2^m - 1), m = ceil((ln eps/ln(1 - q) + 1 - w)/2), exists below quinn's 30 s idle close only for short loss runs (0.7-24 s at a per-skb run of 2); at the sim's per-datagram run of 6.3 none does"
-  regime: "sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3). That death chain is a simulator artifact: the sim's 1 ms clock caps quinn's per-packet b-hat at ~10 Mbit/s, so the ProbeRtt window is 4-6 datagrams (quinn-bhat.md, branch quinn-bhat, under review); VM windows are 256-729 datagrams and the chain is essentially absent. The constant still decides every real outage: a one-way outage > 30 s loses the leg on any network (F1-F3)"
+  regime: "sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3). That death chain is a simulator artifact: the sim's 1 ms clock caps quinn's per-packet b-hat at ~10 Mbit/s, so the ProbeRtt window is 4-6 datagrams (quinn-bhat.md; VM: 0 leg deaths in 474 stock-quinn c8 rows); VM windows are 256-729 datagrams and the chain is essentially absent. The constant still decides every real outage: a one-way outage > 30 s loses the leg on any network (F1-F3)"
   clamp: "max(n_live, 1) in the store ceiling: binds when every leg is dead; no gauge (paper §11.2 'live-leg clamp'; owed: report ticks with n_live = 0, in [LIVE] with the rejoin seams, leg-rejoin-owner-loop.md §7 commit 3)"
   inputs: "a_i: honest arrival stamps; the death propagates to the peer because a dead-marking end withdraws its reports (F1)"
   modeswitch: "none (no delta, rho or hint input)"
@@ -1566,7 +1566,7 @@ rows:
   fix_class: replace (bbr_rs, §48b running)
   depends_on: []
   ships_with: []
-  evidence: "latched min_rtt collapses the c1s window (§47); c2 window 1.4-4.8x the BDP (W1 §2)"
+  evidence: "latched min_rtt collapses the c1s window (§47); c2 window 1.4-4.8x the BDP (W1 §2). On the c8 VM the over-read window does bind: it sets leg 0's queue (wire RTT = qcwnd / C), see K14; in the simulator b-hat is pinned at the clock cap, see K13"
 
 - id: K10
   name: bbr_rs (branch github/bbrrs-r3, not default)
@@ -1633,6 +1633,50 @@ rows:
   depends_on: []
   ships_with: []
   evidence: "2026-12-01 (model-defect-tau-o-quantized): constant input to L over the 68v operating range (27/27 rows at 2.970 ms) while tau_p moves. Not conservative as wired: the even-bucket edge is below the bucket's top, so tau_o can understate the p99 by up to 6 %; the edge fix plus its bounding test is the whole fix. Owed in the gate lane; not on main. Ledger wave 2026-12-01 (K review): l_o shares tau_o's bucket edge, so the fix covers both terms"
+
+- id: K13
+  name: "quinn BBR b-hat in the simulator (stock controller on the 1 ms clock)"
+  area: "substrate"
+  rank: 89
+  priority: P1
+  reach: "simulator only: every stock-quinn sim_full_store row (main's sim arm), every leg"
+  loc: "quinn-proto 0.11.14 bandwidth estimator, lines 21-86 of its bw_estimation (not in repo); clock: sim.rs:27-31 (1 ms paused clock); transport/quic.rs:192-196 BbrConfig"
+  formula: "b-hat = raise-only max_k min(send_rate_k, ack_rate_k) <= s_max / Delta ; Delta = 1 ms in the sim => b-hat = s / 1 ms = 1 267 000 B/s on every leg ; W_ProbeRtt = max(floor(0.75*b-hat*m-hat), 4*MTU) = 4-6 datagrams on leg 0"
+  paper: "none (quinn's estimator, read from its source in quinn-bhat.md §1)"
+  derivation: "quinn-bhat.md §1 (read) and §2 (arithmetic fit on 845 + 886 round-1 dips, null 0.64 % / 0.26 %)"
+  regime: "measured: b-hat = 1 267 B / 1 ms on leg 0 and 1 266 B / 1 ms on leg 1 in all three [QBBR] rows; 15/15 leg-0 floor ticks equal the window law (quinn-bhat.md §3.2). The link is 12.5 MB/s, so b-hat is pinned at 0.10 x link over the whole operating range"
+  clamp: "the clock cap s_max/Delta binds on every row once reached (raise-only filter never expires it); bind fraction 1.0 by construction"
+  inputs: "DISHONEST: the sample reads the simulator's event clock, not the path"
+  modeswitch: "none"
+  verdicts: ["DEGENERATE(sim: b-hat constant at s / 1 ms on every leg)", DIVERGENT]
+  measured: "yes"
+  gauge: "partial"
+  fix_class: "re-scope, no code: stock-quinn sim arms carry the named voids (ProbeRtt leg death, near-mark stalls); bbr_rs runs beside as a bracket; claim only what holds under both or go to the VM (quinn-bhat.md §5.2). Bounded by quinn_bhat_is_one_packet_per_clock_step; declared in the sim_full_store.rs header"
+  depends_on: []
+  ships_with: []
+  evidence: "quinn_bhat_is_one_packet_per_clock_step (cc_sim: b-hat * Delta is one client packet at Delta >= 1 ms; b-hat <= s_max/Delta at 2 ms, 1 ms, 250 us, 50 us); quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid (the sampler alone restores 0.54-1.11 x link). VM: 0 leg deaths in 474 stock-quinn c8 rows where the sim rate predicts about 13 (quinn-bhat.md §4)"
+
+- id: K14
+  name: "quinn BBR b-hat over-read on the VM (main's default controller)"
+  area: "substrate"
+  rank: 90
+  priority: P1
+  reach: "default, every cell, every leg on the VM"
+  loc: "quinn-proto 0.11.14 bandwidth estimator (bw_estimation lines 21-86) and window (bbr mod lines 275-336), not in repo; now taken once per endpoint-driver poll (quinn 0.11.9 endpoint, line 372); transport/quic.rs:192-196"
+  formula: "b-hat <= s_max / Delta with Delta the host's driver-poll gap (microseconds) ; W_ProbeBw = 2*b-hat*m-hat + max_ack_height ; wire RTT_0 = qcwnd_0 / C_0"
+  paper: "none for the window's level; §8.4 names the substrate a controller"
+  derivation: "quinn-bhat.md §1 (cap) and §5.1"
+  regime: "measured on 36 VM c8 rows (69b B/Z, 70a P): b-hat*m-hat = 342-973 datagrams, b-hat >= 2.1 x link unconditionally (>= 4.3 x if m-hat <= 8 ms); leg-0 wire RTT = qcwnd / C within 2 ms on 33 of 36 rows (Spearman 1.00), medians 69-203 ms against a 10 ms base; leg 1 dips 0.37-1.7 MB against a 100 kB BDP, wire RTT p50 296 ms. The level is set per row by a host-timing extreme"
+  clamp: "none relevant"
+  inputs: "DISHONEST: b-hat reads the host's shortest poll gap, not the path"
+  modeswitch: "none"
+  verdicts: [DISHONEST-INPUT, DIVERGENT]
+  measured: "partial"
+  gauge: "partial"
+  fix_class: "open defect for main: measure its effect on wire RTT, in-order delay and the store (unmeasured); remedy track bbr_rs (K10), whose own leg-0 over-read is open"
+  depends_on: []
+  ships_with: []
+  evidence: "quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); the per-row wire RTT tracks qcwnd / C, so main's leg queues and any clause on main's wire RTT or in-order delay inherit this per-row variance"
 
 # ---------------------------------------------------------------- wasm model
 - id: M01

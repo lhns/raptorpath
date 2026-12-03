@@ -9,8 +9,8 @@
 //! changed mechanisms only), with the bandwidth estimator replaced.
 //!
 //! Why: upstream `bw_estimation.rs` samples both of its rates over
-//! adjacent-event gaps — `ack_rate` = this ack
-//! event's bytes / gap to the previous ack event, `send_rate` = the last
+//! adjacent-event gaps — `ack_rate` = one acked
+//! packet's bytes / gap to the previous ack event, `send_rate` = the last
 //! two send events' delta (and `u64::MAX` when they share a timestamp,
 //! which quinn's own ≥10-packet pacer bursts and GSO batches guarantee).
 //! A token-bucket bottleneck drains its bucket at line rate, delivering

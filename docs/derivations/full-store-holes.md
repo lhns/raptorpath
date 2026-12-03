@@ -550,6 +550,9 @@ ride any batch with c8-100 stages.
   - One process, 1 ms steps, no reordering within a leg.
 - **The side channel** (S128, S256, G256S256, C2800G) costs no reverse-path bytes. A real wire
   with more than 64 ranges would need two datagrams or a different encoding.
+- **Qualifier (2026-12-03, `quinn-bhat.md`).** S128 seed 11's lost leg is the ProbeRtt artifact: on the sim's
+  1 ms clock quinn's b̂ is one packet per ms, so the window falls to 4–6 datagrams. The sim results of this
+  section stand.
 - **The leg drops are a link-model artifact meeting quinn's back-off and idle timeout; not the
   seam, not a deadlock** (re-run with traces, 2026-12-02). Registered rows: S128 s11 (316 ticks
   of `np_act=1`, did not finish in 120 s) and S256 s42 (49 ticks). The rows are deterministic:

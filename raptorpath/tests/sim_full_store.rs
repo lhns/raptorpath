@@ -22,6 +22,11 @@
 //! shaped and delayed alike, no loss. `FS_LEG0` / `FS_LEG1`, or `SIM_LEG<i>` in
 //! `FS_ENV`, override. Differences from the VM by construction: GE per datagram, not
 //! per skb; no reordering within a leg; 1 ms time steps; one process.
+//! quinn's stock BBR reads b-hat = one packet per ms (about 10 Mbit/s) on every
+//! leg (docs/derivations/quinn-bhat.md). Its ProbeRtt window is 4-6 datagrams
+//! on leg 0, where the VM's is 256-729. Any result that depends on quinn's
+//! ProbeRtt window or b-hat (leg death through the ProbeRtt chain, near-mark
+//! stalls) is a simulator artifact on the stock controller.
 //!
 //! Output, in `FS_OUT`: `c8-100@def-<ARM>-s<seed>-r1-a1-{c.log,s.log,drv.out}`
 //! (client sender's `[DIAG]`/`[SACKI]`, the data receiver's `[SUCC]`/`[LAT]`,
