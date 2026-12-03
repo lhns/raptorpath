@@ -1,4 +1,4 @@
-# bbrrs-overread-cause: why our BBR's b̂ reads above the link (registration 2026-12-03, before any scored row)
+# bbrrs-overread-cause: why our BBR's b̂ reads above the link (registered 2026-12-03 before any scored row; results, post-hoc and verdict appended)
 
 Question (`cc-defect-bbrrs-bhat-overread`, ledger K10): on the VM `bbr_rs`'s b̂ reads 1.07–1.09 × C_q on
 saturated legs, 1.07 at c1s with J = 0, and ratchets to 1.17–1.22 while app-limited
@@ -196,7 +196,9 @@ Readouts for it: o on every arm, under-read on the J = 0 arms, `util` and idle e
 ## 4. Result (scored once as registered; `bbrrs-overread-cause/score.out`)
 
 **What ran.** Registration and harness at `80a8e028` (pushed before any row). Smoke: seed 999, every arm, witnesses
-only (`smoke.log`): `unit` 1.00000, f 0.977, truth-map misses 0, stalls firing. Grid: one container
+only (`smoke.log`), run on the pre-registration snapshot `29b111c5` (different default seed and witness
+counting, not the grid's commit); it also printed `sets` (rate samples), about 100× fewer on the return-jitter
+arms than on the rest, seen before the grid: `unit` 1.00000, f 0.977, truth-map misses 0, stalls firing. Grid: one container
 (`rust:1-slim-bookworm`, 12 threads), 144 runs, 599 s, `grid.log`; `score.py grid.log` → `score.out`. No run was
 voided or rerun. One scorer fix after the grid: it now skips the `OR jobs=`/`OR wall=` header lines, which carry no
 arm (it crashed on them); no statistic changed. **The J = 0 arms are byte-identical across seeds** (nothing random
@@ -349,15 +351,18 @@ witness reads the same runs.
 
 - **Prediction held** (sf′ ≤ 1.005, tf′ share ≥ 0.8). The registered witness's sf excess was its send-tick map
   (the −0.419 ms `lag` = 4 packets), not bytes outside the span: with R′, B never exceeds what the bottleneck
-  carried (sf′ < 1 on every over-reading sample), so **no second mechanism** (no per-packet frame-edge term).
+  carried (sf′ < 1 on every over-reading sample), so no second mechanism is needed. Caveat: R′ over-runs at the end, which biases sf′ low and tf′ high, and
+  with ρ/C = sf′·tf′ the two shares are one fact; the honest statement is the bracket, median sf between 0.991
+  (R′) and 1.019 (registered map), with §2 giving ≤ 1.
 - R′ over-states tf at the end (§5.1), the registered map under-states it at the start: the two bracket it, and
   with either one the over-reading samples are those with a forward rise and a post fall of about 1.1 ms on a
   span of about 22 ms, ±3 ms return jitter, as §2.1's m / (R − m) says (1.1 / (22 − 1.1) = 0.053 per extreme
   sample; the filter's median reads +0.047–0.051).
 - The rise and the fall are equal in size: one event (compressed ACKs from the return FIFO) makes both, since the
   ack-clocked sender answers a compressed ACK batch with a burst [inferred from the equal sizes].
-- **Mechanism, read with the post-hoc witness: CONFIRMED [sim]** for c2's return-path jitter; the registered
-  verdict stays PARTIAL.
+- **Mechanism: supported [sim]** for c2's return-path jitter by the post-hoc witness; the registered verdict
+  stays PARTIAL. A clean confirmation would restrict samples to send ticks carrying exactly one datagram,
+  where the registered map is exact (not run).
 
 ### 6.2 c1s app-limited: NOT REPRODUCED [sim]
 
@@ -368,6 +373,10 @@ sample. **The VM's c1s over-read (+0.069, J = 0) is not explained by any host-no
 receiver stalls, saturated or app-limited, 0.1–0.5 ms. Untested candidates [inferred]: quinn's send stamps are
 the per-poll `now` while a_e is the runtime clock (two clocks in one sample: S on one, A on the other); GSO/GRO
 batching (netem charges and delays a GSO skb as one unit). Open.
+
+
+Note: c1_al_snd025 and c1_al_snd050 delivered 0.85 and 0.81 × C, not 0.90: the stalled client skips source
+chunks. The null stands (b̂ still at +0.002).
 
 ### 6.3 The ratchet needs only the return path [sim]
 
@@ -396,7 +405,7 @@ al_ba_ret: 3/8, 1/8, 0/8.
   holds: no under-read on any J = 0 arm (min −0.0001), util −0.0001 on c2_both, C2W idle epochs 2/32 both,
   W/BDP 2.46 → 2.25 on c2_both. **By the rule, no VM candidate.**
 - k2min removes 43–48 % of the over-read at c2, nearly all of the sender-stall term, and the ratchet in this sim
-  (0/8), with no measured cost; but it is a statistical thinning, not a fix: the raise-only admission that makes
+  (0/8), with no util or idle-epoch cost (loss off, n = 8); but it is a statistical thinning, not a fix: the raise-only admission that makes
   the ratchet is unchanged, and the remaining +0.027 is the same timing term.
 
 ### 6.5 Suites, collapse readout, release identity (`suites.log`)
@@ -441,7 +450,8 @@ samples carry a forward rise and a post fall of about 1.1 ms each on a 22 ms spa
 (sf′ < 1). One event makes both: the return FIFO compresses ACKs, and the ack-clocked sender answers with a burst
 [inferred]. Host stalls of 0.1–1 ms add ≤ +0.006 (sender) and ≤ +0.002 (receiver), saturated or app-limited.
 
-This explains about half of the VM's c2 reading (sim +0.047–0.054 at ±3–4 ms, VM +0.09) and nothing of c1s
+This is about half of the VM's c2 reading (sim +0.047–0.054 at ±3–4 ms, loss off; VM +0.088–0.095 on c2-type
+legs, which carry GE loss, so the comparison crosses a loss difference the sim did not model) and nothing of c1s
 (VM +0.069 at J = 0, sim ≤ +0.003 in every model tried). Both remainders are open.
 
 ### 7.2 The ratchet [sim, code]
@@ -455,7 +465,7 @@ samples still arrive at 0.91 C).
 
 There is no exact correction without a receiver clock: m is not observable from the sender (S and A give only
 Δfwd + Δpost). The two-flight min (k2min) removes 43–48 % of the excess at c2, the sim's ratchet, and the
-sender-stall term, at no measured cost in util, idle epochs or J = 0 reading; but it misses its registered rule
+sender-stall term, with no util, idle-epoch or J = 0 cost (loss off, n = 8); but it misses its registered rule
 (0.57 × default against ≤ 0.5) and turns two default-suite gates red (a 1 ms-grid lower bound, and T6's noisy
 ratchet gate). It is not proposed. k2 (two flights alone) removes 24–31 %, not the 1/K the bound suggested.
 
@@ -469,10 +479,11 @@ gate's β (∝ cwnd) by the same +5–9 %, and k2min would cut that by about hal
 
 ## 8. Proposals (for the coordinator; the roadmap and ledger are not edited here)
 
-**K10 verdict: DEFECT (rate input), not headroom.** b̂ reads C·(1 + extreme m/(R − m)): a timing artefact of
-max-filtered ack-span samples, not a property of the link, and it climbs without bound under raise-only
-admission. It is not headroom the window needs: removing 43–48 % of it (k2min) changed neither util nor idle
-epochs on c2 and C2W, nor W/BDP enough to matter (2.46 → 2.25 on c2_both). Any headroom the window wants belongs in
+**K10 verdict proposal: DEFECT (rate input); the headroom question is not settled.** b̂ reads C·(1 + extreme m/(R − m)): a timing artefact of
+max-filtered ack-span samples, not a property of the link, and under raise-only admission it climbs while
+app-limited (+0.03 to +0.09 in 26 s, not monotone). Removing 43–48 % of it (k2min; loss off, n = 8, util and
+idle epochs only) changed neither util nor idle epochs on c2 and C2W (W/BDP 2.46 → 2.25 on c2_both), but k2min
+also turned two gates red, one on the window path (T6), so "the window does not need it" is not shown. Any headroom the window wants belongs in
 its own term (A, the cwnd gain), stated, not in the rate. The fix is not found: k2min is the best tried and is
 not proposed (§7.3).
 
@@ -481,7 +492,7 @@ return path's delay varies. A rate sample reads high when, across it, the forwar
 fell; the 10-round max keeps the extreme. In the simulator return jitter alone gives +5 % at c2 and forward
 jitter none; under an app-limited source the same term is admitted raise-only and ratchets. It explains about
 half of the VM's +9 % at c2 and none of c1s's +7 % at J = 0 (host stalls do not reproduce it). A two-flight
-min removes 43–48 % at no measured cost but misses its rule and reddens two gates; no fix is proposed. Ledger
+min removes 43–48 % with no util or idle-epoch cost but misses its rule and reddens two gates; no fix is proposed. Ledger
 K10: DEFECT (rate input)." State: measured; outcome: mechanism found (partial: VM remainder open).
 
 **VM candidate for the next batched session (gauge-only; no binary change; needs two `lib.sh` scenarios, a
@@ -494,7 +505,7 @@ harness change):** `RWM_QUIC_CC=bbr_rs`, Bulk, reading `[QCC]` qbw against C_q p
 | c2-retj (jitter on `srv` only) | data 0, ACK direction ±3 ms | 6 | ≈ c2 |
 | c2r10 (exists: c2 with J = 0) | no jitter | 6 | the host-noise floor at c2 |
 
-It answers, on the VM, whether the return path carries all of c2's +0.09 (retj ≈ c2, fwdj ≈ c2r10), and gives
+Bands: the return path carries it if fwdj reads within 0.01 of c2r10 and retj ≥ c2 − 0.015. It answers, on the VM, whether the return path carries all of c2's +0.09 (retj ≈ c2, fwdj ≈ c2r10), and gives
 c2's J-independent floor to set beside c1s's +0.069. Off-Bulk stages are not needed: no engine change is
 guarded. If c2r10 reads well above 0 (as c1s does), the next step is the c1s remainder: the two-clock sample
 (quinn's per-poll send stamps against the runtime ack clock) and GSO/GRO batching, untested here.

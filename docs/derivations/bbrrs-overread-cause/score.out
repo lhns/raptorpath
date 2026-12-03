@@ -51,7 +51,7 @@ al_ab_both 8 | +0.0507 (+0.0429..+0.0562) 1.0708 | 9.90 2.40 0.9563 15/31 0.472 
    ORA s607 b_sat=1.0451 first=0.9633 last=1.0403 max=1.0403 falls=1.0 d/C=0.909 su_al=0.998 qal=15985/3/138572
    ORA s608 b_sat=1.0429 first=0.965 last=1.0513 max=1.0513 falls=1.0 d/C=0.9089 su_al=0.998 qal=15986/3/138572
 
-== decision (ง3.5) ==
+== decision (ยง3.5) ==
 (a) |o_fwd - o_none| = 0.0012 <= 0.010: True
 (b) o_ret = 0.0510 >= 0.02 and >= o_both - 0.015 = 0.0324: True
 (c) witness c2_ret (False, 'ret') c2_both (False, 'ret'): False
