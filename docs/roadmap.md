@@ -359,6 +359,7 @@ flowchart TB
 | Main's c8 in-order delay sits at seconds under a pinned sender store | ⚠ open | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. |
 | A path whose connection idles out is never re-dialled | ⚠ open | When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back. |
 | Auto hole-life classes | ⛔ blocked | Derive the hole-life model for Auto with coded-fill, drop-born and reorder hole classes (coded fills 35-46 % of fills, original-order share 0.47-0.59), formula in the paper first; then register a test of D = max(slow-leg delay, hole frontier) on rows not used so far. Waits on the send-buffer fix, since 23-79 % of today's Auto holes come from that defect. |
+| Re-dial dead legs | ⛔ blocked | Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after the negotiated idle timeout, with red-first tests T1-T13 and the simulator screen of section 8.6. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -403,6 +404,7 @@ flowchart TB
 | Honest link-rate and delay measurements | ○ next | An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix. |
 | Honest inputs for the store allowance | ○ next | The store allowance and its two echo-based inputs (the lifetime minimum and the boot brake) ship together with the store law and have no derivation yet. |
 | Store limit from the right holding time | ○ next | The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms. |
+| Stalled live leg holds the store | ⚠ open | During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped. |
 | Packets go to the cheapest path | ✔ done · successful | One continuous rule decides which path carries each packet, the one where adding it costs least, instead of equal striping or switching between load regimes. |
 | Spreading retransmissions across paths | ⏳ waiting | A wiring change that lets retransmissions be spread across paths differently has been built but never fully measured. |
 | Slow-leg repair arrives too late | ⚠ open | On the dual-path c8 cell the reliable placement law sends about 68 % of corrections to the slow leg, whose delay then grows past the receiver horizon (2 x W_cap), so about 40 k repair symbols with S06, or 90 k source copies on the old path, arrive too late to use. |
@@ -436,6 +438,7 @@ flowchart TB
 | Our BBR loses about 1 % goodput at c2 | ⚠ open | On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why. |
 | Copa's window sits at its ceiling on most c8 ticks | ⚠ open | On main's c8 runs Copa's per-path window sits at its fixed 10 000 ceiling on about half to nine tenths of the ticks, so every law that reads the window (placement's load term among them) reads a clamp, not a measurement. |
 | Our BBR's rate estimate over-reads under jitter | ⚠ open | Under delay jitter our BBR's max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter. |
+| Quinn BBR bandwidth estimate reads low | ⚠ open | At each 10 s ProbeRtt quinn's stock BBR drops the fast leg's window to max(0.75 b-hat RTT_min, 4 MTU), and the observed floors imply b-hat about 10 Mbit/s on a leg carrying about 98 Mbit/s, so one loss run can take the whole window and kill the leg. Find why b-hat reads low. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -625,6 +628,7 @@ flowchart TB
 - `cc-defect-bbrrs-bhat-overread`: Our BBR's rate estimate over-reads under jitter
 - `meas-void-source-collapse`: Void class for late source collapses
 - `meas-reader-off-bulk`: Delay scripts correct off Bulk
+- `store-defect-stalled-leg-holds-store`: Stalled live leg holds the store
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -1351,11 +1355,11 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 73 nodes (31 done, 7 in progress, 7 next, 7 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 74 nodes (31 done, 7 in progress, 7 next, 8 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
-- [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
+- [store - store law](roadmap/tracks/store.md): 74 nodes (40 done, 3 in progress, 5 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 28 nodes (10 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 38 nodes (15 done, 5 in progress, 6 next, 5 blocked, 3 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 39 nodes (15 done, 6 in progress, 6 next, 5 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 84 nodes (58 done, 3 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)

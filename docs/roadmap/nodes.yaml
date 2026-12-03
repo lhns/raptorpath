@@ -11875,7 +11875,7 @@ nodes:
   folded: []
   overview: false
   plain: When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back.
-  notes: 'Seen in the simulator (full-store study, docs/derivations/full-store-holes.md): 6 of 44 rows lost a leg after a long loss run; on the VM such runs are rare (stored rows show at most 4 affected ticks). Verdict needed: is re-dial in scope (owner liveness requirement) and what the paper says about path recovery. 2026-12-03: 2026-12-03 mechanism traced in the simulator: ProbeRtt''s minimum window + one loss run + a 6 s dead-path timeout kills a path, and nothing re-dials it (meas-defect-sim-store-halving). On the VM the loss chain steps per packet slot so the same run is rare, but the timeout and the no-redial are engine facts. 2026-12-03: Correction: the ProbeRtt in that chain is quinn''s stock BBR (main''s default), not ours. Verified in code: DEAD_PATH_TIMEOUT 6 s (net/mod.rs:500) on the report tick; reports and pings only on live paths; reactivation only on an arrival, so a path dead at both ends stays dead. Stored VM c8 rows reach the 4 x MTU window on 10 ticks in 5 rows but show no path marked inactive.'
+  notes: 'Seen in the simulator (full-store study, docs/derivations/full-store-holes.md): 6 of 44 rows lost a leg after a long loss run; on the VM such runs are rare (stored rows show at most 4 affected ticks). Verdict needed: is re-dial in scope (owner liveness requirement) and what the paper says about path recovery. 2026-12-03: 2026-12-03 mechanism traced in the simulator: ProbeRtt''s minimum window + one loss run + a 6 s dead-path timeout kills a path, and nothing re-dials it (meas-defect-sim-store-halving). On the VM the loss chain steps per packet slot so the same run is rare, but the timeout and the no-redial are engine facts. 2026-12-03: Correction: the ProbeRtt in that chain is quinn''s stock BBR (main''s default), not ours. Verified in code: DEAD_PATH_TIMEOUT 6 s (net/mod.rs:500) on the report tick; reports and pings only on live paths; reactivation only on an arrival, so a path dead at both ends stays dead. Stored VM c8 rows reach the 4 x MTU window on 10 ticks in 5 rows but show no path marked inactive. 2026-12-03: 2026-12-03 leg-liveness.md (merged; Fable-reviewed three times): DEFECT, engine. The 6 s dead-path timeout has no provenance (ledger R10, UNDERIVED); one end''s death kills the other end''s view (it stops reports and pings); a dead leg returns only on quinn''s doubling PTO probes, and never after the 30 s idle close. Closed form calibrated on two round-2 death rows is consistent with round 2 (28-68 vs 40) and over-predicts round 1 (3 vs 6-15); it rests on quinn''s low ProbeRtt floor (bandwidth estimate about 10 Mbit/s on a ~98 Mbit/s leg). Fix designed: re-dial a dead leg every 2 s, one attempt at a time; any verified Handshake read revives; distinct close codes; client ends after the negotiated idle timeout (30 s default); server keeps one session per process; about 1 800 B/s per dead leg. ADR-0085 (session binding with exporter-bound proof) is Proposed. Build waits on: ADR-0085 accepted (and its version-bump sequencing against ADR-0084), the paper paragraph (section 8.8), and a design review of the path owner''s reconnect loop.'
 
 - id: cc-defect-copa-cwnd-maxclamp
   title: Copa's window sits at its ceiling on most c8 ticks
@@ -12048,3 +12048,61 @@ nodes:
   overview: false
   plain: Run the c8 simulator with main, our BBR alone, and our BBR plus the hand-off gate at fixed per-path pools (W up to 768 and a 2048 control), after a fidelity stage that matches the stored gated VM runs, to see whether the gate machine keeps a fast-leg spill queue at small stores.
   notes: Spec in place-target-machine.md section 5.1 (2026-12-03). Register before running; source-collapse void 2 s.
+
+- id: cc-defect-quinn-bhat-low
+  title: Quinn BBR bandwidth estimate reads low
+  track: cc
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-03
+  end: ''
+  folded: []
+  overview: false
+  plain: At each 10 s ProbeRtt quinn's stock BBR drops the fast leg's window to max(0.75 b-hat RTT_min, 4 MTU), and the observed floors imply b-hat about 10 Mbit/s on a leg carrying about 98 Mbit/s, so one loss run can take the whole window and kill the leg. Find why b-hat reads low.
+  notes: From leg-liveness (2026-12-03). At the true BDP the window would be about 37 datagrams and deaths nearly vanish. Land before registering placement round 3, since it changes main's rows.
+
+- id: store-defect-stalled-leg-holds-store
+  title: Stalled live leg holds the store
+  track: store
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped.'
+  notes: From leg-liveness section 4.5 (2026-12-03).
+
+- id: rec-fix-leg-rejoin
+  title: Re-dial dead legs
+  track: rec
+  kind: mechanism
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rec-defect-leg-no-redial
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after the negotiated idle timeout, with red-first tests T1-T13 and the simulator screen of section 8.6.'
+  notes: Blocked on ADR-0085 acceptance (with its version-bump sequencing), the paper paragraph, and a reconnect-loop design review.
