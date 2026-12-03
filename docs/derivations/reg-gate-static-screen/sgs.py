@@ -1,0 +1,539 @@
+"""Scorer of the gate static-store screen (reg-gate-static-screen.md §5-§8), applied literally.
+
+Usage:
+  python -I sgs.py topup <rows dir> [...]                  cells that need the top-up seeds (§5), from the void fields only
+  python -I sgs.py score <rows dir> [...] --idm <new M W320 s42 -c.log> <round-1 fid -c.log>
+  python -I sgs.py rows  <rows dir> [...]                  every row's fields, one line per row (the per-row table)
+
+Reads the rows raptorpath/tests/sim_full_store.rs writes, arms M, R, G (names <arm>W<W>-s<seed>).
+Field readers: sim-c8-honest-inputs/hi.py (share, goodput, echo and wire RTT, the static-store witness; LATE = t >= 15 s
+to the drain) and st0.py beside this file (the gate and queue fields over 15 s <= t <= last tick - 2 s).
+Void order (§5): NO_DATA; LOST-PATH; SOURCE-COLLAPSE; STALL by kind; the static-store witness; n per cell and field.
+"""
+import contextlib
+import glob
+import io
+import os
+import random
+import re
+import statistics as st
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "sim-c8-honest-inputs"))
+import hi  # noqa: E402
+import stall2  # noqa: E402
+import st0  # noqa: E402
+
+sys.stdout.reconfigure(encoding="utf-8")
+ARMS = ("M", "R", "G")
+WS = (192, 224, 256, 288, 304, 320, 336, 352, 384, 448, 512, 640, 768)
+CTL = 2048
+NMIN = 8
+CTL_MIN = 16
+NB = 2000
+DROP_MAX = 0.10
+CAP_SHARE = 20 / 120          # the slow leg's capacity share: link rates 100 / 20 Mbit/s (SIM_LEG0 / SIM_LEG1)
+S_SPILL = 0.9 * CAP_SHARE     # 0.150: the slow leg under-fed by more than 10 %
+SPILL_WS = (256, 288, 320)    # main's spill regime (round 2: S_M 0.033 / 0.059 / 0.085)
+FLOOR0 = 16.0                 # the fast leg's queue-free loop top, ms (2·(2 + 6), rounds 1-2)
+FLOOR1 = 50.0
+BASE = 272.8                  # the base law, main's (store-coupling.md §0); used only in a printed ratio
+BASELINE_POOLED = 324.8       # round 2's W95(M), pooled control (reg7.out)
+BASELINE_OWN = 320.6          # round 2's M rows against M's own W 2048 control (power0.out)
+REP_BAND = (312.8, 331.7)     # power0.out (b), own control n = 10, static n = 12
+R2_SHARE_M = {192: 0.0067, 224: 0.0147, 256: 0.0326, 288: 0.0591, 304: 0.0693, 320: 0.0846, 336: 0.0932, 384: 0.1155, 448: 0.1254}   # power0.out (d)
+WIT = {  # (RWM_HOFF_GATE echo, [FSCC] quic_cc, [QCC] lines present, [HOFF] gate=on lines present)
+    "M": ("0", "-", False, False),
+    "R": ("0", "bbr_rs", True, False),
+    "G": ("1", "bbr_rs", True, True),
+}
+NAME = re.compile(r"c8-100@def-(M|R|G)W(\d+)-s(\d+)-r1-a1-all\.log$")
+DIAG = re.compile(r"^\[DIAG\] t=([\d.]+)s win=(\d+)/(\d+) .*?src=(\d+)sym/s .*?cum=(\d+)/")
+
+
+# ---------------------------------------------------------------- void classes on one row
+
+def late_ticks(path):
+    """Client-sender LATE ticks (t >= 15 s) as (t, O, C, src). Matches full logs and the slim extract alike."""
+    out = []
+    for line in open(path, errors="replace"):
+        m = DIAG.match(line)
+        if m and int(m.group(5)) > 100 and float(m.group(1)) >= 15.0:
+            out.append((float(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))))
+    return out
+
+
+def lost_path_s(tk, W):
+    """Longest run of consecutive LATE ticks with C = W/2 (one live path in the pooled cap), seconds."""
+    run, best = None, 0.0
+    for t, _, c, _ in tk:
+        if c == W // 2:
+            run = t if run is None else run
+            best = max(best, t - run)
+        else:
+            run = None
+    return best
+
+
+def collapse_s(tk, W):
+    """Longest LATE source collapse, seconds: src below half the row's LATE median on consecutive 0.25 s ticks with the
+    cap still at W (C = W on every tick of the run; place-load-law.md §5.3 read occupancy = cap, which the gate machine
+    fails by design, §5.3 here), the run neither starting on the first LATE tick nor touching the last four."""
+    if len(tk) < 24:
+        return 0.0
+    tk = tk[:-4]
+    med = st.median(x[3] for x in tk)
+    best, i = 0, 0
+    while i < len(tk):
+        if tk[i][3] < 0.5 * med:
+            j = i
+            while j < len(tk) and tk[j][3] < 0.5 * med:
+                j += 1
+            if i > 0 and j < len(tk) and all(x[2] == W for x in tk[i:j]):
+                best = max(best, j - i)
+            i = j
+        else:
+            i += 1
+    return best * 0.25
+
+
+# ---------------------------------------------------------------- load and voids
+
+def load(dirs):
+    """cells[(arm, W)] = {"gp": rows valid for goodput, "sh": rows valid for share}; plus the void ledger."""
+    files = []
+    for d in dirs:
+        files += sorted(glob.glob(os.path.join(d, "**", "*-all.log"), recursive=True))
+    ledger = []          # (arm, W, seed, class, detail)
+    cells, cell_void = {}, set()
+    by = {}
+    for f in files:
+        m = NAME.search(os.path.basename(f))
+        if not m:
+            continue
+        a, W, seed = m.group(1), int(m.group(2)), int(m.group(3))
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = hi.row(f)
+        if r is None:
+            ledger.append((a, W, seed, "NO_DATA", ""))
+            continue
+        r["seed"], r["W"], r["arm"], r["path"] = seed, W, a, f
+        r["capw"] = sum(c == W for c in r["caps"]) / len(r["caps"])
+        r["x"] = st0.row(f, hi.BYTES, t_lo=15.0)
+        tk = late_ticks(f)
+        lp = lost_path_s(tk, W)
+        if W != CTL and lp >= 2.0:
+            ledger.append((a, W, seed, "LOST-PATH", f"C = W/2 for {lp:.1f} s"))
+            continue
+        cs = collapse_s(tk, W) if W != CTL else 0.0
+        if cs >= 2.0:
+            ledger.append((a, W, seed, "SOURCE-COLLAPSE", f"{cs:.2f} s"))
+            continue
+        r["stall"] = stall2.stall_kind(f)
+        if r["stall"] == "late":
+            ledger.append((a, W, seed, "STALL-late", ""))
+            continue
+        if r["stall"] == "pre":
+            ledger.append((a, W, seed, "STALL-pre", "goodput fields void"))
+        by.setdefault((a, W), []).append(r)
+    for a in ARMS:
+        for W in WS + (CTL,):
+            v = by.get((a, W), [])
+            if W != CTL:
+                bad = [r for r in v if r["capw"] < 0.95]
+                for r in bad:
+                    ledger.append((a, W, r["seed"], "STATIC-WITNESS", f"capw {r['capw']:.2f}"))
+                if len(bad) > 1:
+                    cell_void.add((a, W))
+                    v = []
+                v = [r for r in v if r["capw"] >= 0.95]
+            cells[(a, W)] = {"sh": v, "gp": [r for r in v if r["stall"] is None]}
+    return cells, cell_void, ledger
+
+
+def n(cells, a, w, f):
+    return len(cells.get((a, w), {}).get(f, []))
+
+
+def topup(dirs):
+    cells, cell_void, ledger = load(dirs)
+    for cls in ("NO_DATA", "LOST-PATH", "SOURCE-COLLAPSE", "STALL-late", "STALL-pre", "STATIC-WITNESS"):
+        print(f"{cls}: {sum(x[3] == cls for x in ledger)}")
+    print(f"VOID cells: {sorted(cell_void) or 'none'}")
+    need = sorted({w for a in ARMS for w in WS + (CTL,) if n(cells, a, w, "gp") < (CTL_MIN if w == CTL else NMIN) or n(cells, a, w, "sh") < NMIN})
+    for a in ARMS:
+        print(f"  {a}: n goodput/share " + " ".join(f"{w}:{n(cells, a, w, 'gp')}/{n(cells, a, w, 'sh')}" for w in WS + (CTL,)))
+    print("TOPUP cells (seeds 421-424, every arm): " + (" ".join(str(w) for w in need) if need else "none"))
+
+
+# ---------------------------------------------------------------- statistics
+
+def gp_curve(gpcells, ctl):
+    return [(w, st.median(r["gp"] for r in gpcells[w]) / ctl) for w in WS] + [(CTL, 1.0)]
+
+
+def w95(gpcells, ctl):
+    """(last, first) upward crossings of 0.95 of the control by linear interpolation over the static cells, the
+    control as the last point. last = the store above which every cell stays at >= 0.95 (the scored W95).
+    nan if a static cell is empty; -inf below the grid; inf if the crossing lies above W 768 (off the grid)."""
+    if any(len(gpcells[w]) == 0 for w in WS):
+        return float("nan"), float("nan")
+    pts = gp_curve(gpcells, ctl)
+    ups = [w0 + (0.95 - g0) * (w1 - w0) / (g1 - g0) for (w0, g0), (w1, g1) in zip(pts, pts[1:]) if g0 < 0.95 <= g1]
+    if not ups:
+        return (float("-inf"), float("-inf")) if pts[0][1] >= 0.95 else (float("inf"), float("inf"))
+    last, first = ups[-1], ups[0]
+    if all(g >= 0.95 for _, g in pts) and pts[0][1] >= 0.95:
+        return float("-inf"), float("-inf")
+    fix = lambda x: float("inf") if x > WS[-1] else x
+    return fix(last), fix(first)
+
+
+def redips(gpcells, ctl):
+    """Static cells above the first crossing whose median reads below 0.95 (a non-monotone curve)."""
+    pts = gp_curve(gpcells, ctl)
+    seen, out = False, []
+    for w, g in pts:
+        if g >= 0.95:
+            seen = True
+        elif seen:
+            out.append(w)
+    return out
+
+
+def ci(xs):
+    xs = sorted(x for x in xs if x == x and abs(x) < float("inf"))
+    if not xs:
+        return float("nan"), float("nan")
+    return xs[int(0.05 * len(xs))], xs[int(0.95 * len(xs)) - 1]
+
+
+def med_ci(v, get, seed):
+    rnd = random.Random(seed)
+    xs = sorted(st.median(get(rnd.choice(v)) for _ in v) for _ in range(NB))
+    return xs[int(0.05 * NB)], xs[int(0.95 * NB) - 1]
+
+
+def diff_ci(a, b, get, seed=11):
+    rnd = random.Random(seed)
+    xs = sorted(st.median(get(rnd.choice(a)) for _ in a) - st.median(get(rnd.choice(b)) for _ in b) for _ in range(NB))
+    return xs[int(0.05 * NB)], xs[int(0.95 * NB) - 1]
+
+
+share = lambda r: r["share"]
+
+
+# ---------------------------------------------------------------- the decision (pure: cells in, lines out)
+
+def boots_of(cells, seed=7):
+    """Joint bootstrap: per resample, the control (M's W 2048 goodput rows) and every arm's static cells."""
+    ctlrows = cells[("M", CTL)]["gp"]
+    if not ctlrows:
+        return [{a: float("nan") for a in ARMS} for _ in range(NB)]
+    gpc = {a: {w: cells[(a, w)]["gp"] for w in WS} for a in ARMS}
+    rnd = random.Random(seed)
+    out = []
+    for _ in range(NB):
+        c = st.median(r["gp"] for r in [rnd.choice(ctlrows) for _ in ctlrows])
+        out.append({a: w95({w: [rnd.choice(v) for _ in v] if v else [] for w, v in gpc[a].items()}, c)[0] for a in ARMS})
+    return out
+
+
+def decide(cells, wit, glob_fail, boots=None):
+    """Returns (W95 by arm, verdict notes, decision lines). wit: {arm: (ok, text)}; glob_fail: list of reasons."""
+    lines = []
+    ctlrows = cells[("M", CTL)]["gp"]
+    ctl = st.median(r["gp"] for r in ctlrows) if ctlrows else float("nan")
+    gpc = {a: {w: cells[(a, w)]["gp"] for w in WS} for a in ARMS}
+    W = {a: w95(gpc[a], ctl) for a in ARMS}
+    boots = boots if boots is not None else boots_of(cells)
+    status = {}
+    for a in ARMS:
+        last = W[a][0]
+        drop = sum(1 for b in boots if not (abs(b[a]) < float("inf"))) / len(boots)
+        if glob_fail:
+            status[a] = "UNSCOREABLE (global: " + "; ".join(glob_fail) + ")"
+        elif not wit[a][0]:
+            status[a] = "UNSCOREABLE (arm witness)"
+        elif last != last:
+            status[a] = "UNSCOREABLE (a static cell is empty or void)"
+        elif not abs(last) < float("inf"):
+            status[a] = f"NEEDS-MORE-grid (W95 {last})"
+        elif drop > DROP_MAX:
+            status[a] = f"NEEDS-MORE-grid ({drop:.0%} of resamples off the grid)"
+        else:
+            br = [w for (w0, g0), (w1, g1) in zip(gp_curve(gpc[a], ctl), gp_curve(gpc[a], ctl)[1:]) if g0 < 0.95 <= g1 for w in (w0, w1) if w != CTL]
+            low = [w for w in br if n(cells, a, w, "gp") < NMIN]
+            status[a] = f"UNSCOREABLE (deciding cells {low} have n < {NMIN})" if low else "OK"
+    ok = {a: status[a] == "OK" for a in ARMS}
+
+    def wline(x, y, tag, less, more):
+        if not (ok[x] and ok[y]):
+            return f"{tag}: NOT DECIDED (" + ", ".join(f"{z} {status[z]}" for z in (x, y) if not ok[z]) + ")"
+        lo, hi_ = ci([b[x] - b[y] for b in boots])
+        d = W[x][0] - W[y][0]
+        txt = f"W95({x}) - W95({y}) = {d:.1f} [{lo:.1f}, {hi_:.1f}]"
+        return f"{tag}: " + (f"{less} ({txt})" if hi_ < 0 else f"{more} ({txt})" if lo > 0 else f"NOT SEPARATED ({txt})")
+
+    lines.append(wline("G", "M", "D1 gate machine against main (store at main's rate)",
+                       "THE GATE MACHINE NEEDS LESS STORE THAN MAIN", "THE GATE MACHINE NEEDS MORE STORE THAN MAIN"))
+    lines.append(wline("G", "R", "D2 the gate against bbr_rs alone (attribution)",
+                       "THE GATE, NOT bbr_rs ALONE, CUTS THE STORE", "THE GATE ADDS STORE OVER bbr_rs ALONE"))
+    lines.append(wline("R", "M", "D3 bbr_rs alone against main",
+                       "bbr_rs ALONE NEEDS LESS STORE THAN MAIN", "bbr_rs ALONE NEEDS MORE STORE THAN MAIN"))
+
+    # D4: does the gate machine keep a spill (the slow leg under-fed) at small static stores?
+    def spill_line(a):
+        if glob_fail or not wit[a][0]:
+            return f"NOT DECIDED ({a} {status[a] if not ok[a] else 'arm witness'})"
+        if any(n(cells, a, w, "sh") < NMIN or n(cells, "M", w, "sh") < NMIN for w in SPILL_WS):
+            return f"NOT DECIDED (a share cell at {SPILL_WS} has n < {NMIN})"
+        kept, gone, above = [], [], []
+        for w in SPILL_WS:
+            lo, hi_ = med_ci(cells[(a, w)]["sh"], share, seed=w)
+            if hi_ < S_SPILL:
+                kept.append(w)
+            elif lo >= S_SPILL:
+                gone.append(w)
+            if a != "M" and diff_ci(cells[(a, w)]["sh"], cells[("M", w)]["sh"], share, seed=w)[0] > 0:
+                above.append(w)
+        if len(gone) == len(SPILL_WS):
+            return f"{a} REMOVES THE SPILL: S >= {S_SPILL:.3f} shown at every W in {SPILL_WS}"
+        if kept:
+            if a == "M":
+                return f"M KEEPS ITS SPILL (S < {S_SPILL:.3f} shown at {kept})"
+            if len(above) == len(SPILL_WS):
+                return f"{a} KEEPS A SPILL, REDUCED: S < {S_SPILL:.3f} shown at {kept}; S_{a} > S_M shown at every W in {SPILL_WS}"
+            if not above:
+                return f"{a} KEEPS MAIN'S SPILL: S < {S_SPILL:.3f} shown at {kept}; S_{a} > S_M shown at none of {SPILL_WS}"
+            return f"{a} KEEPS A SPILL, PARTLY REDUCED: S < {S_SPILL:.3f} shown at {kept}; S_{a} > S_M shown at {above} only"
+        return f"{a}: SPILL NOT RESOLVED at {SPILL_WS} (no cell's interval wholly on either side of {S_SPILL:.3f})"
+
+    lines.append("D4 the spill on the gate machine (share deficit at W 256-320): " + spill_line("G"))
+    lines.append("D4' the same reading on bbr_rs alone: " + spill_line("R"))
+    lines.append("D4'' the same reading on main (premise check): " + spill_line("M"))
+    return W, status, lines, boots, ctl
+
+
+# ---------------------------------------------------------------- witnesses
+
+def arm_witness(cells, a):
+    rows = [r for w in WS + (CTL,) for r in cells[(a, w)]["sh"]]
+    if not rows:
+        return False, "no rows"
+    g, cc, qcc, on = WIT[a]
+    bad = []
+    for r in rows:
+        x = r["x"]
+        ok = (x["gate_echo"] == g and x["fscc"] == cc and (x["qcc_lines"] > 0) == qcc and (x["gate_on_lines"] > 0) == on
+              and x["pool_echo"] == str(r["W"] // 2) and x["store_echo"] == "unset")
+        if on:
+            ok = ok and x["gate_off_lines"] == 0
+        if not ok:
+            bad.append(f"W{r['W']}s{r['seed']}")
+    txt = f"{len(rows) - len(bad)}/{len(rows)} rows pass (gate={g}, quic_cc={cc}, [QCC] {'>0' if qcc else '=0'}, gate=on {'>0' if on else '=0'}, pool = W/2, RWM_STORE unset)"
+    if a == "G":
+        hb = [r["x"].get("h_hb0") for r in cells[("G", CTL)]["sh"] if r["x"].get("h_hb0") is not None]
+        acts = bool(hb) and st.median(hb) >= 0.3
+        txt += f"; the gate acts: hand_bind leg 0 at W {CTL} median {st.median(hb) if hb else float('nan'):.2f} (needs >= 0.3)"
+        return not bad and acts, txt + (f"; failing: {bad[:8]}" if bad else "")
+    return not bad, txt + (f"; failing: {bad[:8]}" if bad else "")
+
+
+def witness_i(args):
+    if "--idm" not in args:
+        return False, "no identity row given"
+    i = args.index("--idm")
+    new, ref = args[i + 1], args[i + 2]
+    ok = os.path.exists(new) and os.path.exists(ref) and open(new, "rb").read() == open(ref, "rb").read()
+    return ok, f"M W320 s42 -c.log byte-equal to round 1's fidelity row: {ok}"
+
+
+def witness_r():
+    p = os.path.join(HERE, "identity-r.txt")
+    if not os.path.exists(p):
+        return False, "identity-r.txt missing"
+    t = open(p, encoding="utf-8").read()
+    return "RESULT PASS" in t, t.strip().splitlines()[-1]
+
+
+# ---------------------------------------------------------------- score
+
+def fm(v, d=3):
+    return "-" if v is None or v != v else f"{v:.{d}f}"
+
+
+def score(args):
+    dirs = [d for d in args if not d.startswith("--")]
+    if "--idm" in args:
+        i = args.index("--idm")
+        dirs = [d for d in dirs if d not in args[i + 1:i + 3]]
+    cells, cell_void, ledger = load(dirs)
+    print("== voids (§5, in order)")
+    for cls in ("NO_DATA", "LOST-PATH", "SOURCE-COLLAPSE", "STALL-late", "STALL-pre", "STATIC-WITNESS"):
+        hits = [x for x in ledger if x[3] == cls]
+        print(f"  {cls}: {len(hits)}  " + " ".join(f"{a}W{w}s{s}{('(' + d + ')') if d else ''}" for a, w, s, _, d in hits))
+        for a in ARMS:
+            k = sum(1 for x in hits if x[0] == a)
+            if k:
+                print(f"    {a}: {k}")
+    print(f"  VOID cells: {sorted(cell_void) or 'none'}")
+    for a in ARMS:
+        print(f"  {a}: n goodput/share " + " ".join(f"{w}:{n(cells, a, w, 'gp')}/{n(cells, a, w, 'sh')}" for w in WS + (CTL,)))
+
+    okR, rtxt = witness_r()
+    okI, itxt = witness_i(args)
+    print(f"== witness R (release identity): {'PASS' if okR else 'FAIL'} ({rtxt})")
+    print(f"== witness I (identity row): {'PASS' if okI else 'FAIL'} ({itxt})")
+    wit = {a: arm_witness(cells, a) for a in ARMS}
+    for a in ARMS:
+        print(f"  arm witness {a}: {'PASS' if wit[a][0] else 'FAIL'} ({wit[a][1]})")
+
+    glob_fail = []
+    if not okR:
+        glob_fail.append("witness R")
+    if not okI:
+        glob_fail.append("witness I")
+    if not wit["M"][0]:
+        glob_fail.append("M's arm witness")
+    if n(cells, "M", CTL, "gp") < CTL_MIN:
+        glob_fail.append(f"control n {n(cells, 'M', CTL, 'gp')} < {CTL_MIN}")
+
+    W, status, lines, boots, ctl = decide(cells, wit, glob_fail)
+    print(f"== control: M's W {CTL} goodput, median {ctl:.2f} Mbit/s, n = {n(cells, 'M', CTL, 'gp')} (needs >= {CTL_MIN})")
+    own = {}
+    for a in ARMS:
+        v = [r["gp"] for r in cells[(a, CTL)]["gp"]]
+        own[a] = st.median(v) if v else float("nan")
+        lo, hi_ = med_ci(cells[(a, CTL)]["gp"], lambda r: r["gp"], seed=3) if v else (float("nan"),) * 2
+        print(f"   {a} W {CTL}: median {own[a]:.2f} [{lo:.2f}, {hi_:.2f}] n = {len(v)}")
+    print("== W95 at M's control (scored: the last upward crossing) and at the arm's own control (reported)")
+    gpc = {a: {w: cells[(a, w)]["gp"] for w in WS} for a in ARMS}
+    for a in ARMS:
+        lo, hi_ = ci([b[a] for b in boots])
+        drop = sum(1 for b in boots if not (abs(b[a]) < float("inf"))) / len(boots)
+        pts = " ".join(f"{w}:{st.median(r['gp'] for r in gpc[a][w]) / ctl:.3f}" if gpc[a][w] else f"{w}:-" for w in WS)
+        rd = redips(gpc[a], ctl) if all(gpc[a][w] for w in WS) else []
+        ow = w95(gpc[a], own[a]) if own[a] == own[a] else (float("nan"),) * 2
+        print(f"  {a}: gp/ctl {pts}")
+        print(f"     W95 {W[a][0]:.1f} [{lo:.1f}, {hi_:.1f}] (off-grid resamples {drop:.1%}); first crossing {W[a][1]:.1f}"
+              f"{'; RE-DIPS below 0.95 at ' + str(rd) if rd else ''}; own-control W95 {ow[0]:.1f} -> {status[a]}")
+        if a != "M" and abs(W["M"][0]) < float("inf") and abs(W[a][0]) < float("inf"):
+            print(f"     share of main's excess over the base law removed (printed, not a verdict): {(W['M'][0] - W[a][0]) / (W['M'][0] - BASE):.2f}")
+
+    print("== decision lines (§6); each reads only the arms it names")
+    for l in lines:
+        print("  " + l)
+
+    print("== per-cell readout (medians over valid rows; share cells n >= 8 only)")
+    flds = [("share", lambda r: r["share"], 4), ("hand-off share", lambda r: r["x"].get("s_hand"), 3),
+            ("q0 = w0 - 16 ms", lambda r: r["w"][0] - FLOOR0, 1), ("q1 = w1 - 50 ms", lambda r: r["w"][1] - FLOOR1, 1),
+            ("echo s0 ms", lambda r: r["s"][0], 1), ("hand_bind 0", lambda r: r["x"].get("h_hb0"), 2), ("hand_bind 1", lambda r: r["x"].get("h_hb1"), 2),
+            ("starve 0", lambda r: r["x"].get("h_starve0"), 3), ("starve 1", lambda r: r["x"].get("h_starve1"), 3),
+            ("beta 0", lambda r: r["x"].get("h_beta0"), 1), ("beta 1", lambda r: r["x"].get("h_beta1"), 1),
+            ("B 0", lambda r: r["x"].get("B0"), 0), ("B 1", lambda r: r["x"].get("B1"), 0),
+            ("B/x 0 ms", lambda r: r["x"].get("Bx0"), 2), ("B/x 1 ms", lambda r: r["x"].get("Bx1"), 2),
+            ("x=0 & B>0 ticks 0", lambda r: r["x"].get("pole0"), 0), ("x=0 & B>0 ticks 1", lambda r: r["x"].get("pole1"), 0),
+            ("store at cap (O = C)", lambda r: r["x"].get("at_cap"), 2), ("tau_floor_bind", lambda r: r["x"].get("tfb"), 2),
+            ("qcwnd 1 dgr", lambda r: r["x"].get("qcwnd1"), 0)]
+    for a in ARMS:
+        print(f"-- {a}  (W: " + " ".join(str(w) for w in WS + (CTL,)) + ")")
+        for name, get, d in flds:
+            vals = []
+            for w in WS + (CTL,):
+                v = [get(r) for r in cells[(a, w)]["sh"] if get(r) is not None]
+                vals.append(fm(st.median(v), d) if len(v) >= NMIN else "-")
+            print(f"   {name}: " + " ".join(vals))
+        sp = []
+        for w in WS:
+            if n(cells, a, w, "sh") >= NMIN:
+                lo, hi_ = med_ci(cells[(a, w)]["sh"], share, seed=w)
+                sp.append(f"{w}:[{lo:.3f},{hi_:.3f}]")
+        print("   share 90 % interval of the median: " + " ".join(sp))
+        edge = [w for w in WS if n(cells, a, w, "sh") >= NMIN and med_ci(cells[(a, w)]["sh"], share, seed=w)[0] >= S_SPILL]
+        print(f"   spill edge (smallest W with S >= {S_SPILL:.3f} shown): {edge[0] if edge else 'none on the grid'}")
+        print("   gp per seed at each W (Mbit/s): " + "; ".join(
+            f"{w}: " + " ".join(f"{r['gp']:.1f}" for r in sorted(cells[(a, w)]["gp"], key=lambda r: r["seed"])) for w in WS + (CTL,)))
+
+    predictions(cells, W, boots, status)
+
+
+def predictions(cells, W, boots, status):
+    print("== predictions (§7), three-way")
+    ok = lambda a, w: n(cells, a, w, "sh") >= NMIN
+    tol = lambda p: max(0.008, 0.15 * p)
+    # P1 replication of main
+    lo, hi_ = ci([b["M"] for b in boots])
+    res = ("UNSCORED" if status["M"] != "OK" else "HOLDS" if REP_BAND[0] <= W["M"][0] <= REP_BAND[1]
+           else "REFUTED" if (hi_ < REP_BAND[0] or lo > REP_BAND[1]) else "NOT SHOWN")
+    print(f"  P1a W95(M) in {REP_BAND} (round 2's M rows at M's own control, 320.6; pooled 324.8): {W['M'][0]:.1f} [{lo:.1f}, {hi_:.1f}] -> {res}")
+    sc = [w for w in R2_SHARE_M if ok("M", w)]
+    out = [w for w in sc if abs(st.median(r["share"] for r in cells[("M", w)]["sh"]) - R2_SHARE_M[w]) > tol(R2_SHARE_M[w])]
+    print(f"  P1b S_M within max(0.008, 15 %) of round 2 at {len(sc)} cells: outside at {out} -> "
+          f"{'REFUTED' if len(out) >= 3 else 'HOLDS' if sc and len(sc) - len(out) >= 7 else 'NOT SHOWN'}")
+    # P2 bbr_rs alone splits like main at small stores
+    ws = (256, 288, 320)
+    if all(ok("R", w) and ok("M", w) for w in ws):
+        dif = {w: diff_ci(cells[("R", w)]["sh"], cells[("M", w)]["sh"], share, seed=w) for w in ws}
+        far = [w for w in ws if dif[w][0] > 0.02 or dif[w][1] < -0.02]
+        near = [w for w in ws if -0.02 <= dif[w][0] and dif[w][1] <= 0.02]
+        print(f"  P2 |S_R - S_M| <= 0.02 at 256-320: intervals {dict((w, tuple(round(x, 4) for x in dif[w])) for w in ws)} -> "
+              f"{'REFUTED' if far else 'HOLDS' if len(near) == len(ws) else 'NOT SHOWN'}")
+    else:
+        print("  P2: UNSCORED")
+    # P3 the gate feeds the slow leg more than main at 288 and 320, and S_G(320) in band
+    if all(ok("G", w) and ok("M", w) for w in (288, 320)):
+        gt = [w for w in (288, 320) if diff_ci(cells[("G", w)]["sh"], cells[("M", w)]["sh"], share, seed=w)[0] > 0]
+        le = [w for w in (288, 320) if diff_ci(cells[("G", w)]["sh"], cells[("M", w)]["sh"], share, seed=w)[1] <= 0]
+        print(f"  P3a S_G > S_M at 288 and 320: shown at {gt} -> {'REFUTED' if le else 'HOLDS' if len(gt) == 2 else 'NOT SHOWN'}")
+        s = st.median(r["share"] for r in cells[("G", 320)]["sh"])
+        lo, hi_ = med_ci(cells[("G", 320)]["sh"], share, seed=320)
+        print(f"  P3b S_G(320) in 0.105-0.143: {s:.4f} [{lo:.4f}, {hi_:.4f}] -> "
+              f"{'HOLDS' if 0.105 <= s <= 0.143 else 'REFUTED' if (hi_ < 0.105 or lo > 0.143) else 'NOT SHOWN'}")
+    else:
+        print("  P3: UNSCORED")
+    # P4 G's W95 below 320; P5 below R's
+    if status["G"] == "OK":
+        lo, hi_ = ci([b["G"] for b in boots])
+        print(f"  P4 W95(G) < 320: {W['G'][0]:.1f} [{lo:.1f}, {hi_:.1f}] -> {'HOLDS' if hi_ < 320 else 'REFUTED' if lo >= 320 else 'NOT SHOWN'}")
+    else:
+        print(f"  P4: UNSCORED ({status['G']})")
+    if status["G"] == "OK" and status["R"] == "OK":
+        lo, hi_ = ci([b["G"] - b["R"] for b in boots])
+        print(f"  P5 W95(G) < W95(R): [{lo:.1f}, {hi_:.1f}] -> {'HOLDS' if hi_ < 0 else 'REFUTED' if lo >= 0 else 'NOT SHOWN'}")
+    else:
+        print("  P5: UNSCORED")
+    # P6 the gate's transition: hand_bind on leg 0 rises with W, from <= 0.25 at 320 to >= 0.5 at 768
+    if ok("G", 320) and ok("G", 768):
+        h320 = st.median(r["x"]["h_hb0"] for r in cells[("G", 320)]["sh"] if r["x"].get("h_hb0") is not None)
+        h768 = st.median(r["x"]["h_hb0"] for r in cells[("G", 768)]["sh"] if r["x"].get("h_hb0") is not None)
+        res = "HOLDS" if (h320 <= 0.25 and h768 >= 0.5) else "REFUTED" if (h320 > 0.4 or h768 < 0.3) else "NOT SHOWN"
+        print(f"  P6 hand_bind leg 0: W 320 {h320:.2f} (<= 0.25), W 768 {h768:.2f} (>= 0.5) -> {res}")
+    else:
+        print("  P6: UNSCORED")
+    # P7 the spill line
+    print("  P7 D4 reads 'G KEEPS A SPILL, REDUCED' (the predicted outcome; scored on the D4 line as printed above)")
+
+
+def rows_table(dirs):
+    cells, cell_void, ledger = load(dirs)
+    print("arm W seed | gp | share | hand-off share | w0 w1 ms | s0 s1 ms | hand_bind 0 1 | starve 0 1 | beta 0 1 | B 0 1 | B/x 0 1 ms | poles 0 1 | at_cap | capw | stall")
+    for a in ARMS:
+        for w in WS + (CTL,):
+            for r in sorted(cells[(a, w)]["sh"], key=lambda r: r["seed"]):
+                x = r["x"]
+                print(f"{a} {w} {r['seed']} | {r['gp']:.1f} | {r['share']:.4f} | {fm(x.get('s_hand'))} | {r['w'][0]:.1f} {r['w'][1]:.1f} | "
+                      f"{r['s'][0]:.0f} {r['s'][1]:.0f} | {fm(x.get('h_hb0'), 2)} {fm(x.get('h_hb1'), 2)} | {fm(x.get('h_starve0'))} {fm(x.get('h_starve1'))} | "
+                      f"{fm(x.get('h_beta0'), 1)} {fm(x.get('h_beta1'), 1)} | {fm(x.get('B0'), 0)} {fm(x.get('B1'), 0)} | {fm(x.get('Bx0'), 2)} {fm(x.get('Bx1'), 2)} | "
+                      f"{fm(x.get('pole0'), 0)} {fm(x.get('pole1'), 0)} | {fm(x.get('at_cap'), 2)} | {r['capw']:.2f} | {r['stall'] or '-'}")
+    for x in ledger:
+        print("VOID " + " ".join(str(y) for y in x))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 3 or sys.argv[1] not in ("topup", "score", "rows"):
+        print(__doc__)
+        sys.exit(2)
+    {"topup": topup, "score": score, "rows": rows_table}[sys.argv[1]](sys.argv[2:])
