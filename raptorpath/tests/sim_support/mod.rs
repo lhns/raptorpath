@@ -14,7 +14,7 @@ compile_error!("sim tests need RUSTFLAGS=\"--cfg tokio_unstable\" (seeded select
 
 use raptorpath::config::{self, RaptorpathConfig};
 use raptorpath::perf;
-use raptorpath::sim::{Burst, Jitter, LinkCfg, SimNet};
+use raptorpath::sim::{Blackout, Burst, Jitter, LinkCfg, SimNet};
 use std::process::Command;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
@@ -230,7 +230,14 @@ pub fn child() {
             _ => None,
         };
         let link = |loss: f64| LinkCfg { jitter, ..LinkCfg::default_40m(loss) };
-        let net = SimNet::install(seed, srv_addrs.clone(), LinkCfg { burst, ..link(loss) }, link(0.0), None);
+        // `SIM_BLACKOUT_DGRAM=<start>,<min_len>,<dur_s>`: drop every client-to-server datagram of at
+        // least min_len bytes from the start-th one, for dur_s.
+        let blackout = nums("SIM_BLACKOUT_DGRAM").map(|v| Blackout {
+            start_dgram: v[0] as u64,
+            min_len: v[1] as usize,
+            dur: Duration::from_secs_f64(v[2]),
+        });
+        let net = SimNet::install(seed, srv_addrs.clone(), LinkCfg { burst, ..link(loss) }, link(0.0), blackout);
         // `SIM_CPU_US=<n>`: n microseconds of sender CPU per datagram.
         if let Some(us) = std::env::var("SIM_CPU_US").ok().and_then(|v| v.parse::<u64>().ok()) {
             net.set_send_cost(Duration::from_micros(us));
@@ -289,6 +296,8 @@ pub fn child() {
             // Unset, both ends take the scenario's values.
             protocol_hint: Some(if server { srv_hint.clone().unwrap_or_else(|| hint.clone()) } else { hint.clone() }),
             window_reliable: if server { srv_reliable.or(reliable) } else { reliable },
+            // `SIM_IDLE_S=<s>`: the `quic_idle_timeout` option at both ends.
+            quic_idle_timeout: std::env::var("SIM_IDLE_S").ok().and_then(|v| v.parse().ok()),
             ..Default::default()
         };
         let srv = config::resolve(&peer(true)).unwrap().0;

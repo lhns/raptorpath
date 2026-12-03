@@ -218,9 +218,11 @@ fn quic_cc_factory(
     }
 }
 
-/// How long a QUIC connection may be silent before quinn closes it. This is
-/// quinn 0.11's default (30 s), made explicit so the dead-peer fail-fast
-/// bound can cite it; no behaviour change.
+/// The default `quic_idle_timeout`: how long a QUIC connection may be silent
+/// before quinn closes it. quinn 0.11's own default (30 s), explicit so the
+/// dead-peer fail-fast bound can cite it. Each end sets its own from the
+/// `quic_idle_timeout` config option; quinn closes at the minimum of the two
+/// (RFC 9000 §10.1), and the client's own value is T_end (ADR-0085 item 8).
 pub const QUIC_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// quinn's datagram send buffer, bytes. The I/O owner compares
@@ -278,6 +280,9 @@ pub struct QuicTransport {
     gauge: bool,
     /// The local source-symbol size, announced in every path's handshake (v10).
     symbol_size: u16,
+    /// This end's declared QUIC idle timeout (`quic_idle_timeout`), set on
+    /// every endpoint's transport config; on the client it is T_end.
+    idle_timeout: Duration,
     /// The size the peer's initial paths announced (0 until
     /// [`Self::set_peer_symbol_size`]); a path added at runtime must match it.
     peer_symbol_size: std::sync::atomic::AtomicU16,
@@ -300,8 +305,19 @@ impl QuicTransport {
         pin_cert_path: Option<&Path>,
         symbol_size: u16,
     ) -> anyhow::Result<Self> {
+        Self::with_idle_timeout(bind_addrs, is_server, pin_cert_path, symbol_size, QUIC_IDLE_TIMEOUT).await
+    }
+
+    /// [`Self::new`] with this end's declared QUIC idle timeout.
+    pub async fn with_idle_timeout(
+        bind_addrs: &[SocketAddr],
+        is_server: bool,
+        pin_cert_path: Option<&Path>,
+        symbol_size: u16,
+        idle_timeout: Duration,
+    ) -> anyhow::Result<Self> {
         let g = crate::gates::get();
-        Self::new_probed(bind_addrs, is_server, pin_cert_path, g.rtobs || g.diag || g.hoff_gate, symbol_size).await
+        Self::new_probed(bind_addrs, is_server, pin_cert_path, g.rtobs || g.diag || g.hoff_gate, symbol_size, idle_timeout).await
     }
 
     /// [`Self::new`] with an explicit routing-probe switch (a test arms it
@@ -312,6 +328,7 @@ impl QuicTransport {
         pin_cert_path: Option<&Path>,
         route_probe: bool,
         symbol_size: u16,
+        idle_timeout: Duration,
     ) -> anyhow::Result<Self> {
         let pinned_cert_hash = pin_cert_path
             .map(|p| load_pinned_cert_hash(p))
@@ -349,6 +366,7 @@ impl QuicTransport {
             route_probe,
             gauge: crate::gates::get().rtobs,
             symbol_size,
+            idle_timeout,
             peer_symbol_size: std::sync::atomic::AtomicU16::new(0),
             lost: Arc::new(tokio::sync::Notify::new()),
         };
@@ -376,7 +394,7 @@ impl QuicTransport {
             });
         }
         let (server_config, client_config) = if self.is_server {
-            let (server_config, cert_der) = Self::generate_self_signed_config(cc)?;
+            let (server_config, cert_der) = Self::generate_self_signed_config(cc, self.idle_timeout)?;
             // Log the server cert fingerprint so the user can pin it on the client
             let fingerprint = sha256_fingerprint(&cert_der[0]);
             info!(addr = %bind_addr, path_id, fingerprint = %hex::encode(fingerprint),
@@ -384,7 +402,7 @@ impl QuicTransport {
             (Some(server_config), None)
         } else {
             info!(addr = %bind_addr, path_id, "client endpoint bound");
-            (None, Some(Self::make_client_config(self.pinned_cert_hash, cc)))
+            (None, Some(Self::make_client_config(self.pinned_cert_hash, cc, self.idle_timeout)))
         };
         let (tx, cmd_rx) = mpsc::channel(io_owner::IO_CHANNEL_DEPTH);
         let (bound_tx, bound_rx) = tokio::sync::oneshot::channel();
@@ -415,6 +433,12 @@ impl QuicTransport {
         self.rcvbuf_grants.insert(path_id, grant);
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
+    }
+
+    /// This end's declared QUIC idle timeout. On the client it is T_end, the
+    /// silence after which the session ends (ADR-0085 item 8).
+    pub fn idle_timeout(&self) -> Duration {
+        self.idle_timeout
     }
 
     /// The path's owner handle (a cold lookup: producers cache it).
@@ -952,6 +976,7 @@ impl QuicTransport {
 
     pub(super) fn generate_self_signed_config(
         cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
+        idle_timeout: Duration,
     ) -> anyhow::Result<(ServerConfig, Vec<CertificateDer<'static>>)> {
         let cert = crate::clock::self_signed(vec!["raptorpath".into()])?;
         let cert_der = CertificateDer::from(cert.cert);
@@ -966,7 +991,7 @@ impl QuicTransport {
         let transport = Arc::get_mut(&mut server_config.transport).unwrap();
         transport.max_concurrent_bidi_streams(100u32.into());
         transport.max_concurrent_uni_streams(100u32.into());
-        transport.max_idle_timeout(Some(QUIC_IDLE_TIMEOUT.try_into().expect("idle timeout fits a VarInt")));
+        transport.max_idle_timeout(Some(idle_timeout.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
         transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
         Self::apply_mtu_floor(transport);
@@ -982,6 +1007,7 @@ impl QuicTransport {
     pub(super) fn make_client_config(
         pinned_hash: Option<[u8; 32]>,
         cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
+        idle_timeout: Duration,
     ) -> ClientConfig {
         let verifier: Arc<dyn rustls::client::danger::ServerCertVerifier> = match pinned_hash {
             Some(hash) => Arc::new(PinnedCertVerifier { expected_hash: hash }),
@@ -1010,16 +1036,25 @@ impl QuicTransport {
                 .expect("rustls config should be valid"),
         ));
 
+        config.transport_config(Arc::new(Self::client_transport_config(cc, idle_timeout)));
+        crate::clock::client_config(config)
+    }
+
+    /// The client's quinn transport config (split out so a test can read it:
+    /// `ClientConfig` does not expose its transport).
+    pub(super) fn client_transport_config(
+        cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
+        idle_timeout: Duration,
+    ) -> quinn::TransportConfig {
         let mut transport = quinn::TransportConfig::default();
-        transport.max_idle_timeout(Some(QUIC_IDLE_TIMEOUT.try_into().expect("idle timeout fits a VarInt")));
+        transport.max_idle_timeout(Some(idle_timeout.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
         transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
         Self::apply_mtu_floor(&mut transport);
         if let Some(cc) = cc {
             transport.congestion_controller_factory(cc);
         }
-        config.transport_config(Arc::new(transport));
-        crate::clock::client_config(config)
+        transport
     }
 }
 
@@ -1509,5 +1544,46 @@ mod owner_runtime_tests {
         assert!(identity_ok(3, Some(3)));
         assert!(!identity_ok(3, None), "outside any owner task");
         assert!(!identity_ok(3, Some(4)), "inside another path's owner");
+    }
+}
+
+#[cfg(test)]
+mod idle_timeout_tests {
+    use super::*;
+
+    fn idle_ms(debug: &str) -> String {
+        let i = debug.find("max_idle_timeout: ").expect("max_idle_timeout in the transport config's Debug");
+        debug[i..].split(',').next().unwrap().to_string()
+    }
+
+    /// The default reaches both ends' quinn `TransportConfig`: 30 s, today's value.
+    #[test]
+    fn the_default_idle_timeout_reaches_both_transport_configs() {
+        assert_eq!(QUIC_IDLE_TIMEOUT, Duration::from_secs(30));
+        let (server, _) = QuicTransport::generate_self_signed_config(None, QUIC_IDLE_TIMEOUT).unwrap();
+        let client = QuicTransport::client_transport_config(None, QUIC_IDLE_TIMEOUT);
+        assert_eq!(idle_ms(&format!("{:?}", server.transport)), "max_idle_timeout: Some(30000)");
+        assert_eq!(idle_ms(&format!("{client:?}")), "max_idle_timeout: Some(30000)");
+    }
+
+    /// A declared value reaches both, and is not clamped back to 30 s.
+    #[test]
+    fn a_declared_idle_timeout_reaches_both_transport_configs() {
+        let d = Duration::from_secs(120);
+        let (server, _) = QuicTransport::generate_self_signed_config(None, d).unwrap();
+        let client = QuicTransport::client_transport_config(None, d);
+        assert_eq!(idle_ms(&format!("{:?}", server.transport)), "max_idle_timeout: Some(120000)");
+        assert_eq!(idle_ms(&format!("{client:?}")), "max_idle_timeout: Some(120000)");
+    }
+
+    /// `QuicTransport::new` keeps the default; `with_idle_timeout` records the
+    /// declared value, which is what the client reads as T_end.
+    #[tokio::test]
+    async fn the_transport_carries_its_declared_idle_timeout() {
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let t = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        assert_eq!(t.idle_timeout(), QUIC_IDLE_TIMEOUT);
+        let t = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(120)).await.unwrap();
+        assert_eq!(t.idle_timeout(), Duration::from_secs(120));
     }
 }

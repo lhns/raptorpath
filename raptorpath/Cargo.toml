@@ -147,6 +147,10 @@ name = "sim_account_clean_link"
 required-features = ["sim", "test-seams"]
 
 [[test]]
+name = "sim_idle_timeout"
+required-features = ["sim", "test-seams"]
+
+[[test]]
 name = "sim_slow_leg_bound"
 required-features = ["sim", "test-seams"]
 

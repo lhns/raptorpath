@@ -30,6 +30,11 @@ pub struct RaptorpathConfig {
     pub interleave_depth: Option<u32>,
     /// Path to a pinned TLS certificate (DER or PEM) for server verification
     pub pin_cert: Option<String>,
+    /// This end's QUIC idle timeout in seconds (default 30, quinn's own).
+    /// Set on the transport config of every path; quinn closes a connection
+    /// at the minimum of the two ends' values. On the client it is also
+    /// T_end, the silence after which the session ends (ADR-0085 item 8).
+    pub quic_idle_timeout: Option<u64>,
     /// FEC backend: "rlc" (the default and the only one). The block-only
     /// "raptorq" and "rs" were removed with the block pipeline (ADR-0069);
     /// naming them is a startup error.
@@ -188,6 +193,7 @@ pub fn merge(base: RaptorpathConfig, overlay: RaptorpathConfig) -> RaptorpathCon
         dns: overlay.dns.or(base.dns),
         interleave_depth: overlay.interleave_depth.or(base.interleave_depth),
         pin_cert: overlay.pin_cert.or(base.pin_cert),
+        quic_idle_timeout: overlay.quic_idle_timeout.or(base.quic_idle_timeout),
         fec_backend: overlay.fec_backend.or(base.fec_backend),
         fec_switch_threshold_low: overlay.fec_switch_threshold_low.or(base.fec_switch_threshold_low),
         fec_switch_threshold_high: overlay.fec_switch_threshold_high.or(base.fec_switch_threshold_high),
@@ -362,6 +368,14 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         );
     }
 
+    let quic_idle_timeout = match config.quic_idle_timeout {
+        None => crate::transport::QUIC_IDLE_TIMEOUT,
+        Some(0) => anyhow::bail!("quic_idle_timeout must be at least 1 second"),
+        // quinn's idle timeout is a VarInt of milliseconds (< 2^62).
+        Some(s) if s > (1 << 40) => anyhow::bail!("quic_idle_timeout {s} s is out of range"),
+        Some(s) => std::time::Duration::from_secs(s),
+    };
+
     let peer_config = PeerConfig {
         bind_addrs,
         peer_addrs,
@@ -375,6 +389,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         routes: config.route.clone().unwrap_or_default(),
         dns,
         pin_cert: config.pin_cert.as_ref().map(std::path::PathBuf::from),
+        quic_idle_timeout,
         fec_backend,
         window_reliable,
         enable_pi_feedback: config.enable_pi_feedback.unwrap_or(true),
@@ -597,6 +612,7 @@ mod tests {
             dns: Some("10.99.0.1".into()),
             interleave_depth: None,
             pin_cert: None,
+            quic_idle_timeout: Some(120),
             fec_backend: Some("rlc".into()),
             fec_switch_threshold_low: Some(0.01),
             fec_switch_threshold_high: Some(0.10),
@@ -619,6 +635,7 @@ mod tests {
         let parsed: RaptorpathConfig = toml::from_str(&toml_str).unwrap();
         assert_eq!(parsed.server, Some(true));
         assert_eq!(parsed.tun_name.as_deref(), Some("rpath0"));
+        assert_eq!(parsed.quic_idle_timeout, Some(120));
         assert_eq!(parsed.fec_backend.as_deref(), Some("rlc"));
         assert_eq!(parsed.fec_switch_threshold_low, Some(0.01));
         assert_eq!(parsed.fec_auto_switch, Some(true));

@@ -109,6 +109,9 @@ pub struct PeerConfig {
     pub dns: Option<IpAddr>,
     /// Optional path to a pinned TLS certificate for server verification
     pub pin_cert: Option<std::path::PathBuf>,
+    /// This end's QUIC idle timeout (`quic_idle_timeout`, default 30 s); the
+    /// client's own value is T_end.
+    pub quic_idle_timeout: std::time::Duration,
     /// The FEC backend. Must be streaming-native (`FecBackend::Rlc`): the
     /// block-only codecs went with the block pipeline (ADR-0069), and
     /// naming one is a startup error (`pipeline_backend`).
@@ -737,11 +740,12 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     }
 
     // Create QUIC transport
-    let transport = QuicTransport::new(
+    let transport = QuicTransport::with_idle_timeout(
         &config.bind_addrs,
         config.is_server,
         config.pin_cert.as_deref(),
         symbol_size,
+        config.quic_idle_timeout,
     ).await?;
 
     // Set up paths with protocol-hint-derived scheduling weights

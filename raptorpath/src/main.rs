@@ -90,6 +90,12 @@ struct RunArgs {
     #[arg(long)]
     pin_cert: Option<String>,
 
+    /// This end's QUIC idle timeout in seconds (default 30). quinn closes a
+    /// connection at the minimum of both ends' values; on the client it is
+    /// also the silence after which the session ends.
+    #[arg(long)]
+    quic_idle_timeout: Option<u64>,
+
     /// FEC backend: rlc (the default and the only one; the block-only
     /// raptorq/rs were removed with the block pipeline, ADR-0069)
     #[arg(long)]
@@ -252,6 +258,7 @@ async fn async_main() -> anyhow::Result<()> {
         dns: None,
         interleave_depth: None,
         pin_cert: None,
+        quic_idle_timeout: None,
         fec_backend: None,
         inner_feedback_weight: None,
         mp_block_affinity: None,
@@ -371,6 +378,7 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         dns: args.dns,
         interleave_depth: args.interleave_depth,
         pin_cert: args.pin_cert,
+        quic_idle_timeout: args.quic_idle_timeout,
         fec_backend: args.fec_backend,
         fec_switch_threshold_low: None,
         fec_switch_threshold_high: None,
