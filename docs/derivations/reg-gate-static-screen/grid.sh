@@ -25,8 +25,26 @@ smoke() {  # arm env portbase gate cc qcc(0|1) [L ms on gate=on lines]
 }
 GE="RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1"
 smoke M "" 30000 0 - 0 & smoke R "RWM_QUIC_CC=bbr_rs" 31000 0 bbr_rs 1 & smoke G "$GE" 32000 1 bbr_rs 1 &
-smoke G7 "$GE RWM_TEST_HOFF_L_MS=7.2" 33000 1 bbr_rs 1 7.20 & wait
-mkdir -p /out/smoke && mv /out/rows/*s999* /out/smoke/
+smoke G7 "$GE RWM_TEST_HOFF_L_MS=7.2" 33000 1 bbr_rs 1 7.20 &
+# G7 launch checks (final review): (1) one G7 W 2048 row: L = 7.20 ms and the gate acts (client hand_bind leg 0 median
+# >= 0.3 over [HOFF] gate=on lines at t >= 15 s with >= 20 turns); (2) G7 at the default store s42 on this binary
+# byte-equal (-c.log) to stage 0b's row on 2dc69591, which carries G7's five stage-0 criteria over to this binary.
+g7ctl() {
+  bash /out/rows.sh G7 2048 999 "$GE RWM_TEST_HOFF_L_MS=7.2" 1 33500 sG7c > /out/log-sG7c 2>&1
+  f="/out/rows/c8-100@def-G7W2048-s999-r1-a1-all.log"
+  grep -q "^\[HOFF\] .*gate=on.* L=7.20ms" "$f" || { echo "SMOKE FAIL G7 W2048 L" >> /out/SMOKE; return; }
+  hb=$(grep "^\[HOFF\] .*gate=on" "$f" | awk '{ t = substr($2, 3) + 0; if (t < 15) next;
+         if (!match($0, / p0\[B=[0-9\/]+ n=[0-9]+/)) next; s = substr($0, RSTART, RLENGTH); sub(/.* n=/, "", s); if (s + 0 < 20) next;
+         if (!match($0, /hand_bind=[0-9.]+/)) next; print substr($0, RSTART + 10, RLENGTH - 10) }' | sort -n | awk '{ a[NR] = $1 } END { print (NR ? a[int((NR + 1) / 2)] : -1) }')
+  echo "G7 W2048 smoke: hand_bind leg 0 median $hb" >> /out/SMOKE_INFO
+  awk -v h="$hb" 'BEGIN { exit !(h >= 0.3) }' || echo "SMOKE FAIL G7 W2048 gate does not act ($hb)" >> /out/SMOKE
+}
+g7id() {
+  bash /out/rows.sh G7id dyn 42 "$GE RWM_TEST_HOFF_L_MS=7.2" 1 33800 sG7id > /out/log-sG7id 2>&1
+  cmp -s /out/rows/c8-100@def-G7idWdyn-s42-r1-a1-c.log /src/docs/derivations/reg-gate-static-screen/g7dyn-s42-stage0b-c.log     && echo "G7 default store s42: byte-equal to stage 0b" >> /out/SMOKE_INFO || echo "SMOKE FAIL G7 default store s42 differs from stage 0b" >> /out/SMOKE
+}
+g7ctl & g7id & wait
+mkdir -p /out/smoke && mv /out/rows/*s999* /out/rows/*G7id* /out/smoke/
 if [ -f /out/SMOKE ]; then cat /out/SMOKE; echo "stopped: smoke failed"; exit 5; fi
 echo "smoke ok $(date -u +%FT%TZ)"
 run_arm() {  # arm env portbase

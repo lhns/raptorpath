@@ -43,7 +43,8 @@ S_SPILL = 0.9 * CAP_SHARE     # 0.150: the slow leg under-fed by more than 10 % 
 S_SENS = (0.8 * CAP_SHARE, 0.95 * CAP_SHARE)   # registered sensitivity lines, 0.133 and 0.158
 EXIT_B = 300 * 1248           # leg 1 still at bbr_rs's start-up window: quinn window above 300 datagrams (§2.6)
 L_G7 = 7.2                    # RWM_TEST_HOFF_L_MS on G7
-SPILL_WS = (256, 288, 320)    # main's spill regime (round 2: S_M 0.033 / 0.059 / 0.085)
+SPILL_WS = (256, 288, 320)
+D2_WS = (256, 288, 304, 320, 336, 352, 384)   # D2's band, chosen after stage 0b (the gate-open small stores), §6.2    # main's spill regime (round 2: S_M 0.033 / 0.059 / 0.085)
 FLOOR0 = 16.0                 # the fast leg's queue-free loop top, ms (2·(2 + 6), rounds 1-2)
 FLOOR1 = 50.0
 BASE = 272.8                  # the base law, main's (store-coupling.md §0); used only in a printed ratio
@@ -253,9 +254,29 @@ def med_ci(v, get, seed):
     return xs[int(0.05 * NB)], xs[int(0.95 * NB) - 1]
 
 
+def pairs_of(a, b, get):
+    """Per-seed differences x - y over the seeds both cells hold (arms share seeds, §4)."""
+    pb = {r["seed"]: r for r in b}
+    return [get(r) - get(pb[r["seed"]]) for r in a if r["seed"] in pb and get(r) is not None and get(pb[r["seed"]]) is not None]
+
+
+def diff_point(a, b, get):
+    """The difference estimate diff_ci bounds: the median of per-seed differences where the cells share >= NMIN seeds,
+    else the difference of medians."""
+    d = pairs_of(a, b, get)
+    return st.median(d) if len(d) >= NMIN else st.median(get(r) for r in a) - st.median(get(r) for r in b)
+
+
 def diff_ci(a, b, get, seed=11):
+    """90 % interval of x - y. Paired where the two cells share >= NMIN seeds (seeds resampled, the median of per-seed
+    differences: seed 501 runs 8-10 Mbit/s low on every arm, so pairing removes the shared seed effect, §6.1); else the
+    unpaired difference of medians."""
     rnd = random.Random(seed)
-    xs = sorted(st.median(get(rnd.choice(a)) for _ in a) - st.median(get(rnd.choice(b)) for _ in b) for _ in range(NB))
+    d = pairs_of(a, b, get)
+    if len(d) >= NMIN:
+        xs = sorted(st.median(rnd.choice(d) for _ in d) for _ in range(NB))
+    else:
+        xs = sorted(st.median(get(rnd.choice(a)) for _ in a) - st.median(get(rnd.choice(b)) for _ in b) for _ in range(NB))
     return xs[int(0.05 * NB)], xs[int(0.95 * NB) - 1]
 
 
@@ -342,7 +363,11 @@ def decide(cells, wit, glob_fail, boots=None):
             status[a] = f"UNSCOREABLE (deciding cells {low} have n < {NMIN})" if low else "OK"
     ok = {a: status[a] == "OK" for a in ARMS}
 
-    def wline(x, y, tag, less, more):
+    def wline(x, y, tag, less, more, report_only=False):
+        if report_only and not (wit[x][0] and wit[y][0]) or glob_fail:
+            return f"{tag}: NOT DECIDED (" + ", ".join(f"{z} {status[z]}" for z in (x, y) if not ok[z]) + ")"
+        if report_only and not (ok[x] and ok[y]):
+            return f"{tag}: REPORTED (" + ", ".join(f"{z} {status[z]}" for z in (x, y) if not ok[z]) + ")"
         if not (ok[x] and ok[y]):
             return f"{tag}: NOT DECIDED (" + ", ".join(f"{z} {status[z]}" for z in (x, y) if not ok[z]) + ")"
         lo, hi_ = ci([b[x] - b[y] for b in boots])
@@ -370,16 +395,49 @@ def decide(cells, wit, glob_fail, boots=None):
             against, for_ = (neg, pos) if side < 0 else (pos, neg)
             if against and not for_:
                 rtxt += f" -- PER-CELL GOODPUT CONTRADICTS at {against}: a plateau difference, not a store difference"
+        if report_only:
+            return f"{tag}: REPORTED, NO STATEMENT ({txt}{rtxt})"
         out = f"{less} ({txt}{rtxt})" if side < 0 else f"{more} ({txt}{rtxt})" if side > 0 else f"NOT SEPARATED ({txt}{rtxt})"
         return f"{tag}: " + out
 
+    # D2, scored on the per-cell paired goodput difference over D2_WS (§6.2): per cell the median of per-seed x - y
+    # with a seed bootstrap (n >= NMIN pairs). A statement needs the interval on one side at two adjacent band cells
+    # and on the other side at none; it prints the size. W95(x) - W95(y) and its readings print beside it.
+    def d2_line(x, y, tag):
+        if glob_fail or not (wit[x][0] and wit[y][0]):
+            return f"{tag}: NOT DECIDED (" + ", ".join(f"{z} {status[z]}" for z in (x, y) if not wit[z][0] or glob_fail) + ")"
+        rd, pos, neg, low = {}, [], [], []
+        for w in D2_WS:
+            a_, b_ = cells[(x, w)]["gp"], cells[(y, w)]["gp"]
+            d = pairs_of(a_, b_, lambda r: r["gp"])
+            if len(d) < NMIN:
+                low.append(w)
+                continue
+            lo, hi_ = diff_ci(a_, b_, lambda r: r["gp"], seed=w)
+            rd[w] = (st.median(d), lo, hi_, len(d))
+            if lo > 0:
+                pos.append(w)
+            elif hi_ < 0:
+                neg.append(w)
+        if len(rd) < 2:
+            return f"{tag}: NOT DECIDED (fewer than two band cells with n >= {NMIN} pairs; short: {low})"
+        adj = lambda ws: any(D2_WS.index(u) + 1 == D2_WS.index(v) for u, v in zip(ws, ws[1:]) if u in D2_WS and v in D2_WS)
+        cellt = " ".join(f"{w}:{m:+.2f}[{lo:+.2f},{hi_:+.2f}]n{k}" for w, (m, lo, hi_, k) in rd.items())
+        size = lambda ws: f"{min(rd[w][0] for w in ws):+.2f} to {max(rd[w][0] for w in ws):+.2f} Mbit/s at {ws}"
+        wt = (f"; W95({x}) - W95({y}) reported: {W[x][0] - W[y][0]:.1f} [{ci([b[x] - b[y] for b in boots])[0]:.1f}, "
+              f"{ci([b[x] - b[y] for b in boots])[1]:.1f}] ({status[x]}; {status[y]})")
+        tail = f" (per cell {cellt}{'; short of pairs: ' + str(low) if low else ''}{wt})"
+        if adj(pos) and not neg:
+            return f"{tag}: THE GATE ({x}) CARRIES MORE THAN bbr_rs ALONE AT THE SAME STORE, {size(pos)}" + tail
+        if adj(neg) and not pos:
+            return f"{tag}: THE GATE ({x}) CARRIES LESS THAN bbr_rs ALONE AT THE SAME STORE, {size(neg)}" + tail
+        why = "shown both ways" if pos and neg else "no two adjacent cells on one side"
+        return f"{tag}: NOT SEPARATED ({why})" + tail
+
     for g, tag in ((DEC, ""), (OTHER(), " [reported]")):
-        lines.append(wline(g, "M", f"D1{tag} {g} against the simulator's main (store at each machine's own plateau)",
-                           f"THE GATE MACHINE ({g}) NEEDS LESS STORE THAN THE SIMULATOR'S MAIN", f"THE GATE MACHINE ({g}) NEEDS MORE STORE THAN THE SIMULATOR'S MAIN"))
-        lines.append(wline(g, "R", f"D2{tag} {g} against bbr_rs alone (attribution)",
-                           f"THE GATE ({g}), NOT bbr_rs ALONE, CUTS THE STORE", f"THE GATE ({g}) ADDS STORE OVER bbr_rs ALONE"))
-    lines.append(wline("R", "M", "D3 bbr_rs alone against the simulator's main",
-                       "bbr_rs ALONE NEEDS LESS STORE THAN THE SIMULATOR'S MAIN", "bbr_rs ALONE NEEDS MORE STORE THAN THE SIMULATOR'S MAIN"))
+        lines.append(wline(g, "M", f"D1{tag} {g} against the simulator's main (reported; M carries quinn's b-hat artefact)", "", "", report_only=True))
+        lines.append(d2_line(g, "R", f"D2{tag} {g} against bbr_rs alone (paired goodput at the same store, W {D2_WS[0]}-{D2_WS[-1]})"))
+    lines.append(wline("R", "M", "D3 bbr_rs alone against the simulator's main (reported; M carries quinn's b-hat artefact)", "", "", report_only=True))
 
     # D4: does the gate machine keep a spill (the slow leg under-fed) at small static stores?
     def spill_line(a, line=S_SPILL):
@@ -387,15 +445,19 @@ def decide(cells, wit, glob_fail, boots=None):
             return f"NOT DECIDED ({a} {status[a] if not ok[a] else 'arm witness'})"
         if any(n(cells, a, w, "sh") < NMIN or n(cells, "M", w, "sh") < NMIN for w in SPILL_WS):
             return f"NOT DECIDED (a share cell at {SPILL_WS} has n < {NMIN})"
-        kept, gone, above = [], [], []
+        kept, gone, above, below = [], [], [], []
         for w in SPILL_WS:
             lo, hi_ = med_ci(cells[(a, w)]["sh"], share, seed=w)
             if hi_ < line:
                 kept.append(w)
             elif lo >= line:
                 gone.append(w)
-            if a != "M" and diff_ci(cells[(a, w)]["sh"], cells[("M", w)]["sh"], share, seed=w)[0] > 0:
-                above.append(w)
+            if a != "M":
+                lo2, hi2 = diff_ci(cells[(a, w)]["sh"], cells[("M", w)]["sh"], share, seed=w)
+                if lo2 > 0:
+                    above.append(w)
+                elif hi2 < 0:
+                    below.append(w)
         if len(gone) == len(SPILL_WS):
             return f"{a} REMOVES THE SPILL: S >= {line:.3f} shown at every W in {SPILL_WS}"
         if kept:
@@ -404,7 +466,8 @@ def decide(cells, wit, glob_fail, boots=None):
             if len(above) == len(SPILL_WS):
                 return f"{a} KEEPS A SPILL, REDUCED: S < {line:.3f} shown at {kept}; S_{a} > S_M shown at every W in {SPILL_WS}"
             if not above:
-                return f"{a} KEEPS MAIN'S SPILL: S < {line:.3f} shown at {kept}; S_{a} > S_M shown at none of {SPILL_WS}"
+                sign = f"S_{a} < S_M shown at {below}" if below else f"S_{a} - S_M not shown either way"
+                return f"{a} KEEPS MAIN'S SPILL: S < {line:.3f} shown at {kept}; S_{a} > S_M shown at none of {SPILL_WS}; {sign}"
             return f"{a} KEEPS A SPILL, PARTLY REDUCED: S < {line:.3f} shown at {kept}; S_{a} > S_M shown at {above} only"
         return f"{a}: SPILL NOT RESOLVED at {SPILL_WS} (no cell's interval wholly on either side of {line:.3f})"
 
@@ -469,6 +532,11 @@ def witness_r():
 
 
 # ---------------------------------------------------------------- score
+
+def medn(xs):
+    xs = list(xs)
+    return st.median(xs) if xs else float("nan")
+
 
 def fm(v, d=3):
     return "-" if v is None or v != v else f"{v:.{d}f}"
@@ -540,12 +608,12 @@ def score(args):
     for l in lines:
         print("  " + l)
 
-    print("== absolute readings (reported): per-cell goodput difference of medians, Mbit/s, with its 90 % interval")
+    print("== absolute readings (reported): per-cell goodput difference, Mbit/s (median of per-seed differences where paired), with its 90 % interval")
     for x, y in ((DEC, "R"), (DEC, "M"), ("G7", "G"), ("R", "M")):
         out = []
         for w in WS + (CTL,):
             if n(cells, x, w, "gp") >= NMIN and n(cells, y, w, "gp") >= NMIN:
-                d = st.median(r["gp"] for r in cells[(x, w)]["gp"]) - st.median(r["gp"] for r in cells[(y, w)]["gp"])
+                d = diff_point(cells[(x, w)]["gp"], cells[(y, w)]["gp"], lambda r: r["gp"])
                 lo, hi_ = diff_ci(cells[(x, w)]["gp"], cells[(y, w)]["gp"], lambda r: r["gp"], seed=w)
                 out.append(f"{w}:{d:+.2f}[{lo:+.2f},{hi_:+.2f}]")
         print(f"  {x} - {y}: " + " ".join(out))
@@ -649,30 +717,27 @@ def predictions(cells, W, boots, status, lines):
         print(f"  P4 W95(G) in 290-350: {W['G'][0]:.1f} [{lo:.1f}, {hi_:.1f}] -> {res}")
     else:
         print(f"  P4: UNSCORED ({status['G']})")
-    # P5: G7 needs no less store than bbr_rs alone at their own plateaus (stage 0b: equal goodput at W 320, G7's plateau higher)
-    if status["G7"] == "OK" and status["R"] == "OK":
-        lo, hi_ = ci([b["G7"] - b["R"] for b in boots])
-        d = W["G7"][0] - W["R"][0]
-        print(f"  P5 W95(G7) - W95(R) >= 0: {d:.1f} [{lo:.1f}, {hi_:.1f}] -> {'REFUTED' if hi_ < 0 else 'HOLDS' if d >= 0 else 'NOT SHOWN'}")
-    else:
-        print("  P5: UNSCORED")
+    # P5 (re-registered at the final review): D2 on the paired per-cell goodput reads NOT SEPARATED (stage 0b: G7 - R per
+    # seed at W 320 -0.4..+0.4, median 0.0)
+    l2 = next(x for x in lines if x.startswith("D2 "))
+    print(f"  P5 D2 ({DEC} against R, paired per cell) reads NOT SEPARATED: "
+          + ("UNSCORED" if "NOT DECIDED" in l2 else "HOLDS" if ": NOT SEPARATED" in l2 else "REFUTED"))
     # P6: the gate opens as the store shrinks
-    if ok("G", 320) and ok("G", 768):
-        h320 = st.median(r["x"]["h_hb0"] for r in cells[("G", 320)]["sh"] if r["x"].get("h_hb0") is not None)
-        h768 = st.median(r["x"]["h_hb0"] for r in cells[("G", 768)]["sh"] if r["x"].get("h_hb0") is not None)
+    hbm = lambda a, w: medn([r["x"]["h_hb0"] for r in cells[(a, w)]["sh"] if r["x"].get("h_hb0") is not None])
+    if ok("G", 320) and ok("G", 768) and hbm("G", 320) == hbm("G", 320) and hbm("G", 768) == hbm("G", 768):
+        h320, h768 = hbm("G", 320), hbm("G", 768)
         res = "HOLDS" if (h320 <= 0.25 and h768 >= 0.5) else "REFUTED" if (h320 > 0.4 or h768 < 0.3) else "NOT SHOWN"
         print(f"  P6 hand_bind leg 0 on G: W 320 {h320:.2f} (<= 0.25), W 768 {h768:.2f} (>= 0.5) -> {res}")
     else:
         print("  P6: UNSCORED")
-    if ok("G7", 320):
-        h = st.median(r["x"]["h_hb0"] for r in cells[("G7", 320)]["sh"] if r["x"].get("h_hb0") is not None)
+    if ok("G7", 320) and hbm("G7", 320) == hbm("G7", 320):
+        h = hbm("G7", 320)
         print(f"  P6' hand_bind leg 0 on G7 at W 320 <= 0.05 (stage 0b 0.00): {h:.2f} -> {'HOLDS' if h <= 0.05 else 'REFUTED' if h > 0.15 else 'NOT SHOWN'}")
     else:
         print("  P6': UNSCORED")
     # P7: the predicted statements, read off the decision lines
-    l1 = next(x for x in lines if x.startswith("D1 "))
-    print(f"  P7 D1 ({DEC} against M) does not read LESS STORE: " + ("UNSCORED" if "NOT DECIDED" in l1 else "REFUTED" if "NEEDS LESS STORE" in l1 else "HOLDS"))
-    want = {"D3 ": "NOT SEPARATED", "D4 the spill": f"{DEC} KEEPS MAIN'S SPILL"}
+    print("  P7 D1, D3: reported lines, no statement (final review); their former predictions are not scored")
+    want = {"D4 the spill": f"{DEC} KEEPS MAIN'S SPILL"}
     for k, txt in want.items():
         l = next(x for x in lines if x.startswith(k))
         res = "UNSCORED" if "NOT DECIDED" in l else "HOLDS" if (": " + txt) in l else "REFUTED"
