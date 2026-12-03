@@ -13,8 +13,8 @@ E08: [delta]          # sigma2 / B of the E06 feed enter r_core and r_burst, sca
 R02: [delta]          # the anchor term's t / p = delta
 R06: [delta]          # r*_mass <= t / p = delta
 R07: [rho]            # W* budget (the NACK budget of the retention contract) and keep_behind; eps = E07 upper
-# The placement rows named by the review, stated: each is a multi-path law (the placement split over paths), so each reads `multipath` and nothing else.
-E15: [multipath]      # placement temperature T = 0.15: softmax over the paths' costs c_i (K05)
-K06: [multipath]      # diversity weight on repairs across paths
-K07: [multipath]      # repair spare near-tie band across paths (opt-in RWM_XPATH_REPAIR)
-# K08 is not in this branch's ledger (docs/derivations/law-ledger.yaml); a row missing here drops its stages silently, so it is listed here to be filled when it lands.
+# Ids as in main's docs/derivations/law-ledger.yaml (this branch's copy of the ledger is stale; the ledger argument of the guard is main's).
+E15: [delta, multipath]   # the engine per-path in-flight count PathState::in_flight: read by the send gate (every cell: the core stages), the repair clamp's spare (K04, the delta-reading repair cap) and placement's load term (K05, multipath)
+K06: [multipath]      # placement temperature T = 0.15: softmax over the paths' costs c_i (K05)
+K07: [multipath]      # diversity weight w_div on repairs across paths
+K08: [multipath]      # repair spare near-tie band across paths (opt-in RWM_XPATH_REPAIR, generation seat)
