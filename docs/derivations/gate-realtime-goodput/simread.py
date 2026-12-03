@@ -34,9 +34,10 @@ if late:
           f"  spare_bind {med([h[3] for h in late]):.3f}  beta p50 {med([h[4] for h in late]):.1f}  app_limited {med([h[5] for h in late]):.3f}")
 ld = [x for x in diag if from_s <= x[0] <= end]
 if len(ld) > 1:
-    inc = [(b[1] - a[1]) / ((b[0] - a[0]) / 0.25) for a, b in zip(ld, ld[1:]) if b[0] > a[0]]
+    # total over duration: [DIAG] prints t to 0.1 s, so per-interval rates alternate 0.2/0.3 s
+    rate = (ld[-1][1] - ld[0][1]) / ((ld[-1][0] - ld[0][0]) / 0.25)
     cs = (ld[-1][2] - ld[0][2]) / (ld[-1][1] - ld[0][1])
-    print(f"  source per 0.25 s tick p50 {med(inc):.0f}" + (f" (offered 7.58k = {7.58*k:.0f}, ratio {med(inc)/(7.58*k):.2f})" if k else "") + f"  cod/src {cs:.3f}")
+    print(f"  source per 0.25 s tick (mean) {rate:.0f}" + (f" (offered 7.58k = {7.58*k:.0f}, ratio {rate/(7.58*k):.2f})" if k else "") + f"  cod/src {cs:.3f}")
 for a in acct:
     if " S_sent=1 " not in a:
         print("  " + " ".join(x for x in a.split() if x.split("=")[0] in ("reliable", "S_sent", "A", "H", "E", "O_serv", "O_strand", "inert_sweeps", "sweeps", "oldest_unchanged_max", "O_hwm", "cap_at_hwm", "bud", "clamp_evals", "clamp_excl")))

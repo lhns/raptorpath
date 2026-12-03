@@ -1,6 +1,7 @@
 # Why `bbr_rs` plus the hand-off gate costs 2.8 % goodput at Realtime c2 (post hoc, stored rows only)
 
-**Status:** diagnosis, 2026-12-03, corrected after review (§10). Stored VM rows only: no VM, no engine change.
+**Status:** diagnosis, 2026-12-03, corrected after review (§10). Stored VM rows plus a sim proof (§9, §11): no VM,
+no engine change.
 Every number is post hoc. Tags: [rows] read from stored rows by a committed script, [code] read from the source at
 `main` `4268b71f`, [inferred] reasoning on top of the two.
 
@@ -403,7 +404,8 @@ Against `ff3bcc2e`:
 
 ## 11. Sim proof: results (2026-12-03)
 
-Branch `gate-realtime-sim` (`e87c5eaf`, test-only on `84417565`), Docker `rust:1-slim-bookworm`. Readings are the
+Branch `gate-realtime-sim`, test-only on `84417565`: the rows ran at `ea298871` (every cell) and `e87c5eaf` (the
+loss-free control); the later head changes comments only. Docker `rust:1-slim-bookworm`. Readings are the
 test's `TURN` lines with the corrected reader (§9.1), stored with the dump readers in
 `gate-realtime-goodput/sim-turn.out` (`simread.py`, `simframes.py`). Seed 42 is the registered verdict; seeds 7
 and 1 are listed beside it, not pooled. Tags: [sim] read from the runs, [code] from the source at `84417565`,
@@ -444,15 +446,21 @@ the receiver's 2 s lines removed). "late" cod/src now parses.
 
 ### 11.2 Frames above β, revised setup (§9.1, post hoc)
 
-| k | β p50 (on) | `hand_bind` > 0 (on) | `spare_bind` (on) | src per tick / 7.58·k | turns/tick | cod/src on / off | verdict |
-|---|---|---|---|---|---|---|---|
-| 200 | 61.7 | 0.92 | 0.004 | 0.88 | 1 722 | 0.271 / 0.289 = 0.94 | all held |
-| 400 | 83.4 | 0.92 | 0.003 | 0.88 | 3 255 | 0.194 / 0.211 = 0.92 | all held |
+| k | β p50 (on) | `hand_bind` > 0 (on) | `spare_bind` (on) | src per tick / 7.58·k, t ≥ 4 s (frame-only) | turns/tick | cod/src on / off |
+|---|---|---|---|---|---|---|
+| 200 | 61.7 | 0.92 | 0.004 | **0.64** (1.01) | 1 722 | 0.271 / 0.289 = 0.94 |
+| 400 | 83.4 | 0.92 | 0.003 | **0.62** (1.01) | 3 255 | 0.194 / 0.211 = 0.92 |
+
+As registered, every row holds except the frame-shape witness's source rate, which **fails** (0.62–0.64 against
+±20 %): t ≥ 4 s includes an idle gap the registration did not expect (the frame-clock artefact below). Over the
+frame-only window (post hoc) the source runs at 1.01 × the offered rate, frame-shaped, and the other readings are
+unchanged (β 47.9 and 84.0, `hand_bind` > 0 on 1.00, `spare_bind` 0.004 and 0.003, the same cod/src). The frame-shape
+witness was added while these rows were running, before they were read.
 
 - **Frames above β are met** and today's per-turn predicate barely binds (`spare_bind` ≤ 0.004): a Realtime frame keeps
   94 % and 92 % of its repair against gate off. This is the baseline W-pred's limit (§6.1) would move: under W-pred a
-  refusal holds spare = 0 for H, and at these frame sizes every frame meets refusals (`hand_bind` > 0 on every
-  frame-phase tick of the frame-only window).
+  refusal holds spare = 0 for H, and at these frame sizes refusals come on every frame-phase tick of the
+  frame-only window (`hand_bind` > 0; a tick holds about 7.6 frames, so this is not a per-frame reading).
 - k = 40 (seed 42, post hoc): β 25.9 < 40, `hand_bind` > 0 on 0.96, `spare_bind` 0.009, cod/src 0.389 / 0.395 = 0.985.
 - **A sim artefact in the frame clock** [code, sim]: `perf.rs:387` stamps the lead-in's end with std
   `Instant::elapsed()` (wall time), not the clock seam's `clock_elapsed()`. Under the paused clock frame 0 starts at
@@ -465,7 +473,8 @@ the receiver's 2 s lines removed). "late" cod/src now parses.
 ### 11.3 The ρ < 1 stall: a test-setup artefact, not an engine defect
 
 **Verdict: the 120 s runs are the perf object's completion rule meeting ρ < 1's abandonment.** The sender is not
-stuck, the gate does not cause it, and nothing here is new engine behaviour that would hit the VM.
+stuck, the gate does not cause it, and there is no new engine defect. A VM Realtime ρ < 1 row on a lossy link ends
+the same way, as the expected DNF the harness already books.
 
 - **The object cannot complete** [code]: the perf server acks an object only when every chunk arrived
   (`perf.rs:300`), and its doc says a DNF is an expected datum where a passed hole can never complete the object
@@ -475,11 +484,17 @@ stuck, the gate does not cause it, and nothing here is new engine behaviour that
   Realtime all 80 973 by 6.0 s; then the source total stops and the loop idles (2–3 turns per tick) to the limit.
   The account shows nothing outstanding: `O_serv` = `O_strand` = 0, `oldest_unchanged_max` 0, intake bounded
   (`O_hwm` 639 and 1 094 against a cap of 1 024).
-- **What is missing is abandonment within the contract** [sim]: the receiver passed 104 (Auto) and 50 (Realtime)
-  holes (`[SUCC]` `aban_n`), 0.2 % and 0.06 % of the source, against budgets 1 − ρ of 0.15 and 0.09.
+- **What is missing is abandonment within the contract** [sim, inferred]: the receiver's `[SUCC]` reads 104 (Auto)
+  and 50 (Realtime) abandoned, 0.2 % and 0.06 % of the source, against budgets 1 − ρ of 0.15 and 0.09. That count
+  is not a direct count of missing chunks (gate off reads 47 380 detected against 4 resolved and 72 abandoned), so the
+  loss-free control below carries the verdict.
+- **The recorded NACK clamp site is active** [sim]: `clamp_excl` 761 of 765 evaluations (Auto) and 167 of 169
+  (Realtime), none on the loss-free runs (0 evaluations). That is the evicting seat's gap clamp recorded under
+  `rec-evict-blocker-unresolved` (`sender_phases.rs`: gaps clamped to the window before the shed check), acting
+  here on every loss; with nothing stranded it does not stall the sender.
 - **Executes witness (registered §9.1, held)** [sim]: the same cells on a loss-free link complete, `client_ok` at
   5.18 s (Auto) and 3.67 s (Realtime), with the same one-symbol bind (0.071, 0.005).
-- **Not the recorded stranded-blocker** (`rec-evict-blocker-unresolved`) [sim, code]: its signature is `O_strand` > 0,
+- **Not the recorded stranded-blocker's stall** (`rec-evict-blocker-unresolved`) [sim, code]: its signature is `O_strand` > 0,
   `oldest_unchanged_max` ≥ 100 and inert sweeps on every sweep (`tests/sim_lost_tail.rs`); here `O_strand` and
   `oldest_unchanged_max` are 0 and the Auto run made one sweep (inert), Realtime none. The account's E (50 300 and
   80 772) is over its budget, but E is "left the window before its ack", an upper bound on abandonment: the loss-free

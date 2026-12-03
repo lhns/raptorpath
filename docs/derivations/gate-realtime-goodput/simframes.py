@@ -21,5 +21,7 @@ for n in sys.argv[2:]:
     f0 = diag[i0]; f1 = [d for d in diag if d[0] == end][0]
     h = [x for x in hoff if f0[0] < x[0] <= end]
     md = lambda v: st.median(v)
-    print(f"{n}: frames {f0[0]:.2f}-{end:.2f}s ticks {len(h)} cod/src {(f1[2]-f0[2])/(f1[1]-f0[1]):.3f} beta p50 {md([x[3] for x in h]):.1f} "
+    k = int(re.search(r"frames(\d+)", n).group(1))
+    rate = (f1[1] - f0[1]) / ((end - f0[0]) / 0.25)
+    print(f"{n}: frames {f0[0]:.2f}-{end:.2f}s ticks {len(h)} src/tick {rate:.0f} = {rate / (7.58 * k):.2f} x 7.58k cod/src {(f1[2]-f0[2])/(f1[1]-f0[1]):.3f} beta p50 {md([x[3] for x in h]):.1f} "
           f"hand_bind>0 {sum(x[1] > 0 for x in h)/len(h):.2f} spare_bind {md([x[2] for x in h]):.3f}")
