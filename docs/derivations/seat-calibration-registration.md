@@ -19,12 +19,12 @@ Form: `guard-offbulk.md` (offbulk-v2) §3.3 and §4.5. Harness (new files, pinne
 - **Cell:** A c8 Auto (`c8-100`, 600 MB, Auto hint, the off-Bulk A stage's cell spec, wire sampler on every row as in aa5).
 - **Seeds, deliberately reused:** K1 uses the A-stage seeds 42 and 7, K2 the confirmation's 43 and 8, so each part reads the cell it calibrates and the netem realisations are those of aa5 / aa7 / naa7.
 - **Part 1, stage K1:** 12 groups x 6 copies = **72 rows**, 12 per copy. Group g (0 to 11): seed 42 for even g, 7 for odd g, rep g // 2 + 1. Install 1 for g 0 to 5, install 2 for g 6 to 11.
-- **Order (`order: randomised 20261204`):** within each group the six copies run once each, in an **independent uniform permutation per group**, drawn from `random.Random(20261204)` (Python 3 Mersenne Twister): for g = 0 to 11 in turn, `shuffle` the list [K1, K2, K3, K4, K5, K6] in place. The realised table and its sha256 are printed into the ledger at session start (`SEATCAL-DRAW K1 sha256=...`) and the hash is frozen in `test_plan_seatcal.py`, so a change of Python or of the code that moves the draw fails a test, not a row. Realised K1 hash: `<K1-HASH>`.
+- **Order (`order: randomised 20261204`):** within each group the six copies run once each, in an **independent uniform permutation per group**, drawn from `random.Random(20261204)` (Python 3 Mersenne Twister): for g = 0 to 11 in turn, `shuffle` the list [K1, K2, K3, K4, K5, K6] in place. The realised table and its sha256 are printed into the ledger at session start (`SEATCAL-DRAW K1 sha256=...`) and the hash is frozen in `test_plan_seatcal.py`, so a change of Python or of the code that moves the draw fails a test, not a row. Realised K1 hash: `67e493ccc49fed5e82c61c53ffcc7ce516c87e995c33b08143e2d075a225b3c0`.
 - **Part 2, stage K2:** 12 groups x 2 arms = **24 rows** (arms B and C), seeds 43 (even g) and 8 (odd g), rep g // 2 + 1.
   - **Seats:** B is the file at `<shm>/bin-K1/raptorpath`, C the file at `<shm>/bin-K2/raptorpath` (their paths fixed per arm, as the guard's seats are; K3 to K6 are unused in K2).
   - **Fresh installs:** before EACH group both files are removed and installed again from the source file, and each row carries an install witness (path, sha256, inode, install epoch; the epoch must be later than the previous group's).
-  - **Order draw:** the arm order within each group is B,C or C,B, six of each over the 12 groups, drawn from `random.Random(20261204)` after the K1 draw (shuffle of the list of six "BC" and six "CB"). Realised K2 hash: `<K2-HASH>`.
-- **Replacement:** a row void that the form lets a slot be replaced for (form §7) re-runs **the whole group** in its registered order (the voided group's rows are discarded, the re-run's are scored); at most 2 re-run groups per stage; a third reads UNSCOREABLE. A crash row is a finding and is never replaced.
+  - **Order draw:** the arm order within each group is B,C or C,B, six of each over the 12 groups, drawn from `random.Random(20261204)` after the K1 draw (shuffle of the list of six "BC" and six "CB"). Realised K2 hash: `8c2c7d456edbcd29e5797d45bb4e66050043dcd505c37199e961a3c08d52d5ea`.
+- **Replacement:** a row void that the form lets a slot be replaced for (form §7) re-runs **the whole group** in its registered order (the voided group's rows are discarded, the re-run's are scored); at most 2 re-run groups per stage; a third reads UNSCOREABLE. The time allowance is 600 s per stage (one K1 group or three K2 groups); a second re-run in K1 draws on the 960 s slack between the 9 840 s worst case and LD_HARD, and is started only if the form's 900 s replacement rule leaves room. A crash row is a finding and is never replaced.
 
 ## 3. What is read, and the tests (Part 1)
 
@@ -97,7 +97,7 @@ Each hit names its clauses by the per-clause p and the means. Part 2: pass or fa
 
 ## 8. Budget
 
-- Row time: measured 58 s at A c8 (aa5, naa7); the form's convention is 80 s. At 58 s: 96 rows 5 568 s + install 260 s + tools tests about 700 s + two replacement-group allowances per stage (K1 12 rows, K2 4 rows at most) = about 7 800 s. **At the form's 80 s: 7 680 + 260 + 700 + 1 200 = 9 840 s, under LD_HARD = launch + 3 h (10 800 s).** The rehearsal is its own session (4 500 s). Total under the 5 h cap.
+- Row time: measured 58 s at A c8 (aa5, naa7); the form's convention is 80 s. At 58 s: 96 rows 5 568 s + install 260 s + tools tests about 700 s + two 600 s replacement allowances = 7 728 s. **At the form's 80 s: 7 680 + 260 + 700 + 1 200 = 9 840 s, under LD_HARD = launch + 3 h (10 800 s).** The rehearsal is its own session (4 500 s). Total under the 5 h cap.
 - Never shorten rows or cut n.
 
 ## 9. Harness, pin, and status
@@ -112,4 +112,4 @@ Status: harness built and stub-tested in Docker on branch `seat-calibration` (se
 
 Rulings taken: (1) Part 2 seats at fixed K1 / K2 paths accepted (a path effect stays visible); (2) the install test labels the mechanism only when the copy test fires; (3) numpy host-side, version pinned in the record.
 
-Nothing else is open for review; the placeholders `<K1-HASH>`, `<K2-HASH>` and `<PIN-COMMIT>` are filled when the plan is built.
+Nothing else is open for review; the placeholders `67e493ccc49fed5e82c61c53ffcc7ce516c87e995c33b08143e2d075a225b3c0`, `8c2c7d456edbcd29e5797d45bb4e66050043dcd505c37199e961a3c08d52d5ea` and `<PIN-COMMIT>` are filled when the plan is built.

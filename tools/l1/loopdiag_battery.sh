@@ -105,6 +105,8 @@ P69PY=./plan69.py; P69SC=./s69_score.py; P69STR=./plan69.py
 [ "$OB" != 1 ] || { P69PY=./plan_offbulk.py; P69SC=./s_offbulk.py; }
 SK=0; case "$PLAN" in stG|stC|stA|stR|stP|stM|stL|stDB|stDR) SK=1; P69=1 ;; esac      # the stack promotion guard's stages (plan_stack.py, s_stack.py): the plan-69 row path with their own tables and parser
 [ "$SK" != 1 ] || { P69PY=./plan_stack.py; P69SC=./s_stack.py; P69STR=./plan_stack.py; }
+SC=0; case "$PLAN" in scK1|scK2) SC=1; P69=1 ;; esac      # the seat calibration's stages (plan_seatcal.py, s_seatcal.py; the group loop is seatcal_groups.sh): the plan-69 row path with their own tables and parser
+[ "$SC" != 1 ] || { P69PY=./plan_seatcal.py; P69SC=./s_seatcal.py; P69STR=./plan_seatcal.py; }
 [ "${LD_OB:-}" = 1 ] && [ -n "${LD_OB_REG:-}" ] && P69STR=./plan_offbulk.py      # the off-Bulk guard: its stages and its plan-41d stage G read the seat strings from the registration
 # status 69 (the hand-off gate, step 2): stages K / A / RT / L / P of session 69b (stages G1 / G2 are plan 41d with LD_WITNESS69); plan 69c (reg-bbrrs-alone.md): 69cz = G3's Z rows (run inside G3's own battery run, see run_one), 69cd = stage D, 69cc = stage C
 P69C=0; case "$PLAN" in 69cz|69cd|69cc) P69C=1 ;; esac      # plan 69c's own battery plans (G3 is plan 41d with LD_WITNESS69=g3: P69C is set below)
@@ -214,6 +216,7 @@ else
 fi
 { [ "$P51" = 1 ] || [ "$P51E" = 1 ] || [ "$P63" = 1 ] || [ "$P67" = 1 ]; } && SCRUB_EXTRA=(-u RWM_DELTA -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_MIN_R -u RWM_CC_PACE -u RWM_PERF_RATE_MBIT)
 [ "$SK" = 1 ] && SCRUB_EXTRA+=(-u RWM_HOFF_TIMER_WANTED -u RWM_HOFF_TIMER_FOLLOW -u RWM_PERF_RATE_MBIT -u RWM_PERF_BURST -u RWM_DELTA)      # the stack guard: F1's timer switch is set by the F1 arm env only (after the scrub), RWM_DELTA on M only, the pacer on P and L only
+[ "$SC" = 1 ] && SCRUB_EXTRA+=(-u RWM_DELTA)      # the seat calibration: A c8 Auto carries no RWM_DELTA (the arm env sets nothing else but the wire sampler)
 [ "$OB" = 1 ] && SCRUB_EXTRA+=(-u RWM_DELTA)      # the off-Bulk guard: RWM_DELTA is set on M and C only (the arm env, after the scrub)
 { [ "$P69" = 1 ] || [ -n "$W69" ]; } && SCRUB_EXTRA+=(-u RWM_PERF_RATE_MBIT -u RWM_PERF_BURST)      # plan 69: no row inherits a pacing source (K, A, RT and the guard stages are unpaced; L and P set the rate through their arm env)
 # plan 69c (reg-bbrrs-alone.md section 2): no launch env can set the gate, a pacer or a controller knob on any arm: the session scrubs the plan-51 / 63 / 67 knobs too, which only those plans carried
@@ -1444,6 +1447,7 @@ plan69() { # smoke -> the whole table (0), or the smoke rows (1)
     BLOCK=1
   fi
 }
+[ "$SC" != 1 ] || source ./seatcal_groups.sh      # the seat calibration: redefines plan69() as its group loop (a seat step, then the group's rows)
 if [ "$P69" = 1 ]; then
   if [ "${LD_SMOKE:-0}" = "1" ]; then
     plan69 1

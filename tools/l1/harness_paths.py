@@ -300,3 +300,8 @@ STACK_PATHS = {
     "stack-2": ("full",),
     "stack-3": ("full", "rehearse-nooffecho"),
 }
+
+# the seat calibration (loopdiag_seatcal.sh): ONE binary on six seats; rehearse smokes both stages, full is the launch; the reds are the row witnesses' (noldm, nowire, gates) and the whole-group re-run (void-group-rerun)
+SEATCAL_PATHS = {
+    "seatcal-1": ("rehearse", "full", "void-group-rerun", "noldm", "nowire", "gates", "budget", "seam-without-marker", "rehearsal-unset", "sha-mismatch", "no-strings"),
+}

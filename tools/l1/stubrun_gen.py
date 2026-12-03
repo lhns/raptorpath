@@ -1323,6 +1323,27 @@ def gen_stack(cli, srv, drv, nbytes, fam, hint):
     return cli, srv, drv
 
 
+# ── the seat calibration (plan_seatcal.py / s_seatcal.py; plans scK1 scK2): gen_ob's rows with the law gauge ldm<i>= printed on EVERY seat (every seat is the one S build). STUB_BAD_SEATCAL (comma list): noldm (ldm[2] reads 0:
+# the gauge did not run), nowire (the sampler wrote nothing), voidonce (the FIRST row of seat K3 / K2 at seed 7 / 8 reads ldm 0, later runs of that slot are clean: a whole-group re-run), gates (seat K3's [GATES] differs) ──
+def badseatcal():
+    return set(x for x in os.environ.get("STUB_BAD_SEATCAL", "").split(",") if x)
+
+
+def gen_seatcal(cli, srv, drv, nbytes, fam, hint):
+    bad, seat = badseatcal(), seat69()
+    once = False
+    if "voidonce" in bad and seat in ("K3", "K2") and os.environ.get("SEED") in ("7", "8"):
+        marker = os.path.join(TMP, "voidonce-done-%s-%s" % (seat, os.environ.get("SEED")))
+        once = not os.path.exists(marker)
+        open(marker, "w").close()
+    ob = ["aa"] + (["blindmember"] if ("noldm" in bad or once) else []) + (["nowire"] if "nowire" in bad else [])
+    os.environ["STUB_BAD_OB"] = ",".join(ob)
+    cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, hint)
+    if "gates" in bad and seat == "K3":
+        cli = [ln + " RWM_SEATCAL_DEFECT=1" if "[GATES]" in ln else ln for ln in cli]
+    return cli, srv, drv
+
+
 def main(argv):
     ca, cb, _hint, nbytes, _n, mode = argv[:6]
     fam = {"c1": "c1d" if mode == "dual" else "c1s", "c2": "c8" if cb == "c3" else "c2", "c3": "c3", "c3j0": "c3"}[ca]
@@ -1546,6 +1567,8 @@ def main(argv):
         cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"):      # the stack session
         cli, srv, drv = gen_stack(cli, srv, drv, nbytes, fam, _hint)
+    elif plan in ("scK1", "scK2"):      # the seat calibration
+        cli, srv, drv = gen_seatcal(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("68", "68r", "68s", "68t", "68u", "68v"):
         cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, _hint, base)
     elif plan == "51":
