@@ -1,0 +1,102 @@
+# sim_gate_turn_size TURN lines (branch gate-realtime-sim; corrected reader). Full run at ea298871, zero-loss control at e87c5eaf; seed-42 rows of every cell, seeds 7 and 1 on a_rt_gate, a_rt_nogate, b_auto_b1; last three lines: the CI bounding test
+TURN a_auto_gate    seed=42 client_ok virt=5.26s turns/tick=594 hand_bind=0.703 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.998 L=2.05ms beta=27.4 cod/src<2s=0.012 late=0.012 src@2s=19615 rr<0.05=0.88 sending_to=5.00s: turns/tick=594 spare_bind=0.998
+TURN a_auto_nogate  seed=42 client_ok virt=5.75s turns/tick=586 hand_bind=1.000 (>0 on 1.00 of ticks, first 0.50s) spare_bind=1.000 L=3.00ms beta=40.0 cod/src<2s=0.108 late=0.131 src@2s=18397 rr<0.05=0.00 sending_to=5.50s: turns/tick=586 spare_bind=1.000
+TURN a_rt_gate      seed=42 client_ok virt=4.56s turns/tick=4889 hand_bind=0.067 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.006 L=2.05ms beta=61.5 cod/src<2s=0.255 late=0.269 src@2s=36130 rr<0.05=0.00 sending_to=4.50s: turns/tick=4889 spare_bind=0.006
+TURN a_rt_gate      seed=7 client_ok virt=4.59s turns/tick=4940 hand_bind=0.067 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.006 L=2.05ms beta=61.9 cod/src<2s=0.286 late=0.261 src@2s=35245 rr<0.05=0.00 sending_to=4.50s: turns/tick=4940 spare_bind=0.006
+TURN a_rt_gate      seed=1 client_ok virt=4.69s turns/tick=4862 hand_bind=0.068 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.006 L=2.05ms beta=62.5 cod/src<2s=0.330 late=0.279 src@2s=34294 rr<0.05=0.00 sending_to=4.50s: turns/tick=4862 spare_bind=0.006
+TURN a_rt_nogate    seed=42 client_ok virt=4.38s turns/tick=5000 hand_bind=1.000 (>0 on 1.00 of ticks, first 0.50s) spare_bind=1.000 L=3.00ms beta=90.8 cod/src<2s=0.139 late=0.276 src@2s=40074 rr<0.05=0.00 sending_to=4.20s: turns/tick=5000 spare_bind=1.000
+TURN a_rt_nogate    seed=7 client_ok virt=4.37s turns/tick=4967 hand_bind=1.000 (>0 on 1.00 of ticks, first 0.50s) spare_bind=1.000 L=3.00ms beta=91.8 cod/src<2s=0.137 late=0.266 src@2s=40050 rr<0.05=0.20 sending_to=4.20s: turns/tick=4967 spare_bind=1.000
+TURN a_rt_nogate    seed=1 client_ok virt=4.43s turns/tick=5010 hand_bind=1.000 (>0 on 1.00 of ticks, first 0.50s) spare_bind=1.000 L=3.00ms beta=91.7 cod/src<2s=0.137 late=0.280 src@2s=40328 rr<0.05=0.00 sending_to=4.20s: turns/tick=5010 spare_bind=1.000
+TURN b_auto_b1      seed=42 client_ok virt=5.70s turns/tick=2671 hand_bind=0.131 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.078 L=2.05ms beta=27.5 cod/src<2s=0.112 late=0.116 src@2s=18066 rr<0.05=0.89 sending_to=5.50s: turns/tick=2671 spare_bind=0.078
+TURN b_auto_b1      seed=7 client_ok virt=5.76s turns/tick=2659 hand_bind=0.131 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.078 L=2.05ms beta=27.6 cod/src<2s=0.149 late=0.115 src@2s=17494 rr<0.05=0.89 sending_to=5.50s: turns/tick=2659 spare_bind=0.078
+TURN b_auto_b1      seed=1 client_ok virt=5.83s turns/tick=2641 hand_bind=0.132 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.079 L=2.05ms beta=27.7 cod/src<2s=0.159 late=0.129 src@2s=17314 rr<0.05=0.89 sending_to=5.80s: turns/tick=2641 spare_bind=0.079
+TURN b_auto_b16     seed=42 client_ok virt=5.27s turns/tick=655 hand_bind=0.635 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.852 L=2.05ms beta=27.6 cod/src<2s=0.019 late=0.014 src@2s=19491 rr<0.05=0.38 sending_to=5.00s: turns/tick=655 spare_bind=0.852
+TURN b_auto_b2      seed=42 client_ok virt=5.64s turns/tick=1602 hand_bind=0.248 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.151 L=2.05ms beta=27.5 cod/src<2s=0.099 late=0.102 src@2s=18244 rr<0.05=0.56 sending_to=5.50s: turns/tick=1602 spare_bind=0.151
+TURN b_auto_b32     seed=42 client_ok virt=5.26s turns/tick=590 hand_bind=0.701 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.996 L=2.05ms beta=27.4 cod/src<2s=0.012 late=0.012 src@2s=19619 rr<0.05=0.88 sending_to=5.00s: turns/tick=590 spare_bind=0.996
+TURN b_auto_b4      seed=42 client_ok virt=5.54s turns/tick=1064 hand_bind=0.389 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.291 L=2.05ms beta=27.9 cod/src<2s=0.080 late=0.076 src@2s=18530 rr<0.05=0.25 sending_to=5.20s: turns/tick=1064 spare_bind=0.291
+TURN b_auto_b8      seed=42 client_ok virt=5.38s turns/tick=795 hand_bind=0.524 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.535 L=2.05ms beta=27.4 cod/src<2s=0.047 late=0.039 src@2s=19063 rr<0.05=0.25 sending_to=5.20s: turns/tick=795 spare_bind=0.535
+TURN b_auto_rho     seed=42 virtual_limit virt=120.02s turns/tick=3 hand_bind=0.000 (>0 on 0.22 of ticks, first 0.20s) spare_bind=0.000 L=2.05ms beta=46.0 cod/src<2s=0.113 late=0.113 src@2s=18324 rr<0.05=1.00 sending_to=6.00s: turns/tick=2709 spare_bind=0.077
+TURN b_auto_rho_ng  seed=42 virtual_limit virt=120.02s turns/tick=2 hand_bind=0.000 (>0 on 0.00 of ticks, first NaNs) spare_bind=0.000 L=3.00ms beta=77.4 cod/src<2s=0.000 late=NaN src@2s=50763 rr<0.05=0.00 sending_to=0.30s: turns/tick=NaN spare_bind=NaN
+TURN b_rt_rho       seed=42 virtual_limit virt=120.02s turns/tick=2 hand_bind=0.000 (>0 on 0.16 of ticks, first 0.20s) spare_bind=0.000 L=2.05ms beta=103.6 cod/src<2s=0.238 late=0.270 src@2s=37190 rr<0.05=0.00 sending_to=6.00s: turns/tick=4968 spare_bind=0.006
+TURN b_rt_rho_ng    seed=42 virtual_limit virt=120.02s turns/tick=2 hand_bind=0.000 (>0 on 0.00 of ticks, first NaNs) spare_bind=0.000 L=3.00ms beta=165.2 cod/src<2s=0.000 late=NaN src@2s=80973 rr<0.05=0.00 sending_to=0.20s: turns/tick=NaN spare_bind=NaN
+TURN c_auto_pace70  seed=42 client_ok virt=3.52s turns/tick=420 hand_bind=0.000 (>0 on 0.00 of ticks, first NaNs) spare_bind=0.000 L=2.05ms beta=79.8 cod/src<2s=0.109 late=0.117 src@2s=14688 rr<0.05=0.00 sending_to=3.20s: turns/tick=420 spare_bind=0.000
+TURN c_frames10     seed=42 client_ok virt=11.73s turns/tick=108 hand_bind=0.000 (>0 on 0.46 of ticks, first 0.20s) spare_bind=0.000 L=2.05ms beta=107.0 cod/src<2s=0.242 late=0.416 src@2s=36431 rr<0.05=0.00 sending_to=11.40s: turns/tick=108 spare_bind=0.000
+TURN c_frames10_ng  seed=42 client_ok virt=11.14s turns/tick=106 hand_bind=0.000 (>0 on 0.08 of ticks, first 0.50s) spare_bind=0.000 L=3.00ms beta=152.9 cod/src<2s=0.139 late=0.369 src@2s=40074 rr<0.05=0.00 sending_to=10.80s: turns/tick=106 spare_bind=0.000
+TURN c_frames20     seed=42 client_ok virt=11.50s turns/tick=191 hand_bind=0.006 (>0 on 0.64 of ticks, first 0.20s) spare_bind=0.000 L=2.05ms beta=107.4 cod/src<2s=0.242 late=0.415 src@2s=36431 rr<0.05=0.00 sending_to=11.40s: turns/tick=191 spare_bind=0.000
+TURN c_frames200    seed=42 client_ok virt=13.33s turns/tick=1722 hand_bind=0.052 (>0 on 0.92 of ticks, first 0.20s) spare_bind=0.004 L=2.05ms beta=61.7 cod/src<2s=0.242 late=0.271 src@2s=36431 rr<0.05=0.00 sending_to=13.00s: turns/tick=1722 spare_bind=0.004
+TURN c_frames200_ng seed=42 client_ok virt=11.62s turns/tick=1693 hand_bind=0.552 (>0 on 0.96 of ticks, first 0.50s) spare_bind=0.556 L=3.00ms beta=107.9 cod/src<2s=0.139 late=0.289 src@2s=40074 rr<0.05=0.00 sending_to=11.40s: turns/tick=1693 spare_bind=0.556
+TURN c_frames20_ng  seed=42 client_ok virt=10.81s turns/tick=189 hand_bind=0.000 (>0 on 0.08 of ticks, first 0.50s) spare_bind=0.000 L=3.00ms beta=156.2 cod/src<2s=0.139 late=0.394 src@2s=40074 rr<0.05=0.00 sending_to=10.70s: turns/tick=189 spare_bind=0.000
+TURN c_frames40     seed=42 client_ok virt=11.25s turns/tick=400 hand_bind=0.093 (>0 on 0.96 of ticks, first 0.20s) spare_bind=0.009 L=2.05ms beta=25.9 cod/src<2s=0.242 late=0.389 src@2s=36431 rr<0.05=0.00 sending_to=11.10s: turns/tick=400 spare_bind=0.009
+TURN c_frames400    seed=42 client_ok virt=13.61s turns/tick=3255 hand_bind=0.032 (>0 on 0.92 of ticks, first 0.20s) spare_bind=0.003 L=2.05ms beta=83.4 cod/src<2s=0.242 late=0.194 src@2s=36431 rr<0.05=0.00 sending_to=13.30s: turns/tick=3255 spare_bind=0.003
+TURN c_frames400_ng seed=42 client_ok virt=13.45s turns/tick=3340 hand_bind=0.771 (>0 on 0.92 of ticks, first 0.50s) spare_bind=0.771 L=3.00ms beta=109.8 cod/src<2s=0.139 late=0.211 src@2s=40074 rr<0.05=0.00 sending_to=13.20s: turns/tick=3340 spare_bind=0.771
+TURN c_frames40_ng  seed=42 client_ok virt=10.97s turns/tick=357 hand_bind=0.000 (>0 on 0.08 of ticks, first 0.50s) spare_bind=0.000 L=3.00ms beta=148.3 cod/src<2s=0.139 late=0.395 src@2s=40074 rr<0.05=0.00 sending_to=10.90s: turns/tick=357 spare_bind=0.000
+TURN c_rt_pace70    seed=42 client_ok virt=3.56s turns/tick=4733 hand_bind=0.000 (>0 on 0.00 of ticks, first 0.20s) spare_bind=0.000 L=2.05ms beta=131.2 cod/src<2s=0.264 late=0.294 src@2s=35125 rr<0.05=0.00 sending_to=3.50s: turns/tick=4733 spare_bind=0.000
+TURN b_auto_rho_nl  seed=42 client_ok virt=5.18s turns/tick=2898 hand_bind=0.119 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.071 L=2.05ms beta=26.7 cod/src<2s=0.006 late=0.000 src@2s=19821 rr<0.05=0.88 sending_to=5.00s: turns/tick=2898 spare_bind=0.071
+TURN b_rt_rho_nl    seed=42 client_ok virt=3.67s turns/tick=6071 hand_bind=0.054 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.005 L=2.05ms beta=60.8 cod/src<2s=0.006 late=0.000 src@2s=44939 rr<0.05=1.00 sending_to=3.50s: turns/tick=6071 spare_bind=0.005
+TURN rt_symbol      seed=42 client_ok virt=2.32s turns/tick=4947 hand_bind=0.066 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.005 L=2.05ms beta=62.6 cod/src<2s=0.255 late=0.271 src@2s=36112 rr<0.05=0.00 sending_to=2.20s: turns/tick=4947 spare_bind=0.005
+TURN auto_symbol    seed=42 client_ok virt=1.96s turns/tick=2672 hand_bind=0.132 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.079 L=2.05ms beta=27.7 cod/src<2s=0.115 late=0.118 src@2s=15775 rr<0.05=0.67 sending_to=1.80s: turns/tick=2672 spare_bind=0.079
+TURN auto_burst64   seed=42 client_ok virt=1.80s turns/tick=584 hand_bind=0.700 (>0 on 1.00 of ticks, first 0.20s) spare_bind=0.998 L=2.05ms beta=27.7 cod/src<2s=0.012 late=0.013 src@2s=16922 rr<0.05=0.67 sending_to=1.80s: turns/tick=584 spare_bind=0.998
+
+# simread.py on the dumps (sending phase, accounts)
+b_auto_rho-42: end of sending 6.00s, late sending ticks 16
+  turns/tick 2708  hand_bind 0.129 (>0 on 1.00)  spare_bind 0.077  beta p50 27.6  app_limited 0.006
+  source per 0.25 s tick p50 1954  cod/src 0.113
+  reliable=0 S_sent=50763 A=463 H=0 E=50300 O_serv=0 O_strand=0 inert_sweeps=1 sweeps=1 oldest_unchanged_max=0 O_hwm=639 cap_at_hwm=1024 bud=0.151604 clamp_evals=765 clamp_excl=761
+  receiver det=1191 res=1087 rep_n=1087 aban_n=104 open=0
+b_rt_rho-42: end of sending 6.00s, late sending ticks 11
+  turns/tick 4968  hand_bind 0.067 (>0 on 1.00)  spare_bind 0.006  beta p50 61.9  app_limited 0.004
+  source per 0.25 s tick p50 4667  cod/src 0.270
+  reliable=0 S_sent=80973 A=201 H=0 E=80772 O_serv=0 O_strand=0 inert_sweeps=0 sweeps=0 oldest_unchanged_max=0 O_hwm=1094 cap_at_hwm=1024 bud=0.091019 clamp_evals=169 clamp_excl=167
+  receiver det=1925 res=1875 rep_n=1875 aban_n=50 open=0
+b_auto_rho_ng-42: end of sending 0.00s, late sending ticks 0
+  reliable=0 S_sent=50763 A=201 H=0 E=50562 O_serv=0 O_strand=0 inert_sweeps=4 sweeps=4 oldest_unchanged_max=0 O_hwm=50762 cap_at_hwm=1024 bud=0.000000 clamp_evals=880 clamp_excl=853
+  receiver det=47380 res=4 rep_n=2 aban_n=72 open=0
+b_rt_rho_ng-42: end of sending 0.00s, late sending ticks 0
+  reliable=0 S_sent=80973 A=201 H=0 E=80772 O_serv=0 O_strand=0 inert_sweeps=3 sweeps=3 oldest_unchanged_max=0 O_hwm=80972 cap_at_hwm=1024 bud=0.000000 clamp_evals=490 clamp_excl=479
+  receiver det=73251 res=6 rep_n=1 aban_n=162 open=0
+b_auto_rho_nl-42: end of sending 5.00s, late sending ticks 13
+  turns/tick 2898  hand_bind 0.119 (>0 on 1.00)  spare_bind 0.071  beta p50 26.7  app_limited 0.008
+  source per 0.25 s tick p50 2590  cod/src 0.000
+  reliable=0 S_sent=2 A=1 H=0 E=0 O_serv=1 O_strand=0 inert_sweeps=0 sweeps=0 oldest_unchanged_max=0 O_hwm=1 cap_at_hwm=1024 bud=0.000000 clamp_evals=0 clamp_excl=0
+  reliable=0 S_sent=50763 A=474 H=0 E=50289 O_serv=0 O_strand=0 inert_sweeps=0 sweeps=0 oldest_unchanged_max=0 O_hwm=509 cap_at_hwm=1024 bud=0.000000 clamp_evals=0 clamp_excl=0
+b_rt_rho_nl-42: end of sending 3.50s, late sending ticks 7
+  turns/tick 6071  hand_bind 0.054 (>0 on 1.00)  spare_bind 0.005  beta p50 60.8  app_limited 0.004
+  source per 0.25 s tick p50 5881  cod/src 0.000
+  reliable=0 S_sent=2 A=1 H=0 E=0 O_serv=1 O_strand=0 inert_sweeps=0 sweeps=0 oldest_unchanged_max=0 O_hwm=1 cap_at_hwm=1024 bud=0.000000 clamp_evals=0 clamp_excl=0
+  reliable=0 S_sent=80973 A=201 H=0 E=80772 O_serv=0 O_strand=0 inert_sweeps=0 sweeps=0 oldest_unchanged_max=0 O_hwm=1112 cap_at_hwm=1024 bud=0.000000 clamp_evals=0 clamp_excl=0
+c_frames200-42: end of sending 13.00s, late sending ticks 26
+  turns/tick 1716  hand_bind 0.051 (>0 on 0.92)  spare_bind 0.004  beta p50 60.2  app_limited 0.917
+  source per 0.25 s tick p50 1333 (offered 7.58k = 1516, ratio 0.88)  cod/src 0.271
+  reliable=1 S_sent=2 A=1 H=0 E=0 O_serv=1 O_strand=0 inert_sweeps=0 sweeps=0 oldest_unchanged_max=0 O_hwm=1 cap_at_hwm=128 bud=0.000000 clamp_evals=0 clamp_excl=0
+  reliable=1 S_sent=106401 A=106401 H=0 E=0 O_serv=0 O_strand=0 inert_sweeps=0 sweeps=12 oldest_unchanged_max=0 O_hwm=1437 cap_at_hwm=750 bud=0.000000 clamp_evals=275 clamp_excl=0
+  receiver det=2463 res=2463 rep_n=2435 aban_n=0 open=0
+c_frames200_ng-42: end of sending 11.40s, late sending ticks 25
+  turns/tick 1693  hand_bind 0.552 (>0 on 0.96)  spare_bind 0.556  beta p50 107.9  app_limited 0.930
+  source per 0.25 s tick p50 1333 (offered 7.58k = 1516, ratio 0.88)  cod/src 0.289
+  reliable=1 S_sent=2 A=1 H=0 E=0 O_serv=1 O_strand=0 inert_sweeps=0 sweeps=0 oldest_unchanged_max=0 O_hwm=1 cap_at_hwm=128 bud=0.000000 clamp_evals=0 clamp_excl=0
+  reliable=1 S_sent=106401 A=106401 H=0 E=0 O_serv=0 O_strand=0 inert_sweeps=0 sweeps=3 oldest_unchanged_max=0 O_hwm=3068 cap_at_hwm=1074 bud=0.000000 clamp_evals=1573 clamp_excl=0
+  receiver det=2510 res=2510 rep_n=2346 aban_n=0 open=0
+c_frames400-42: end of sending 13.30s, late sending ticks 26
+  turns/tick 3252  hand_bind 0.032 (>0 on 0.92)  spare_bind 0.003  beta p50 82.0  app_limited 0.736
+  source per 0.25 s tick p50 2667 (offered 7.58k = 3032, ratio 0.88)  cod/src 0.194
+  reliable=1 S_sent=2 A=1 H=0 E=0 O_serv=1 O_strand=0 inert_sweeps=0 sweeps=0 oldest_unchanged_max=0 O_hwm=1 cap_at_hwm=128 bud=0.000000 clamp_evals=0 clamp_excl=0
+  reliable=1 S_sent=142801 A=142801 H=0 E=0 O_serv=0 O_strand=0 inert_sweeps=0 sweeps=2 oldest_unchanged_max=0 O_hwm=1437 cap_at_hwm=750 bud=0.000000 clamp_evals=358 clamp_excl=0
+  receiver det=3315 res=3315 rep_n=3309 aban_n=0 open=0
+c_frames400_ng-42: end of sending 13.20s, late sending ticks 26
+  turns/tick 3338  hand_bind 0.756 (>0 on 0.92)  spare_bind 0.756  beta p50 104.2  app_limited 0.627
+  source per 0.25 s tick p50 2667 (offered 7.58k = 3032, ratio 0.88)  cod/src 0.211
+  reliable=1 S_sent=2 A=1 H=0 E=0 O_serv=1 O_strand=0 inert_sweeps=0 sweeps=0 oldest_unchanged_max=0 O_hwm=1 cap_at_hwm=128 bud=0.000000 clamp_evals=0 clamp_excl=0
+  reliable=1 S_sent=142801 A=142801 H=0 E=0 O_serv=0 O_strand=0 inert_sweeps=0 sweeps=1 oldest_unchanged_max=0 O_hwm=3068 cap_at_hwm=1074 bud=0.000000 clamp_evals=1676 clamp_excl=0
+  receiver det=3390 res=3390 rep_n=3233 aban_n=0 open=0
+
+# simframes.py (frame-only window, after the post-lead-in idle gap)
+c_frames10-42: frames 5.70-11.40s ticks 22 cod/src 0.416 beta p50 107.0 hand_bind>0 0.45 spare_bind 0.000
+c_frames10_ng-42: frames 5.10-10.80s ticks 22 cod/src 0.369 beta p50 153.3 hand_bind>0 0.05 spare_bind 0.000
+c_frames20-42: frames 5.50-11.40s ticks 23 cod/src 0.415 beta p50 107.5 hand_bind>0 0.65 spare_bind 0.000
+c_frames20_ng-42: frames 4.80-10.70s ticks 23 cod/src 0.394 beta p50 156.2 hand_bind>0 0.04 spare_bind 0.000
+c_frames40-42: frames 5.20-11.10s ticks 23 cod/src 0.389 beta p50 25.2 hand_bind>0 1.00 spare_bind 0.010
+c_frames40_ng-42: frames 4.90-10.90s ticks 23 cod/src 0.395 beta p50 149.7 hand_bind>0 0.04 spare_bind 0.000
+c_frames200-42: frames 7.30-13.00s ticks 23 cod/src 0.271 beta p50 47.9 hand_bind>0 1.00 spare_bind 0.004
+c_frames200_ng-42: frames 5.60-11.40s ticks 23 cod/src 0.289 beta p50 107.9 hand_bind>0 1.00 spare_bind 0.556
+c_frames400-42: frames 7.60-13.30s ticks 23 cod/src 0.194 beta p50 84.0 hand_bind>0 1.00 spare_bind 0.003
+c_frames400_ng-42: frames 7.40-13.20s ticks 23 cod/src 0.211 beta p50 97.6 hand_bind>0 1.00 spare_bind 0.771

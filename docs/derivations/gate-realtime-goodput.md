@@ -44,7 +44,9 @@ before t; phases are [0, 2), [2, 5) and [5, end) s, except `rlaw.out`, whose bin
    state the clamp reads, not only the clamp (§3.2). About 20 % of the 5 s deficit accrues before the first refusal
    (0.5 s). R04's cold sentinel (D2) sets the law's start-up output on every arm (§3.3).
 7. **Fixes are candidates, not proven.** W-pred and T-send (§6) are formulas with predicted ranges. Part B (§9)
-   registers a sim proof of D1's mechanism (turn size, not hint) before any paper or code change.
+   registers a sim proof of D1's mechanism (turn size, not hint) before any paper or code change. **Run (§11): D1
+   is turn size** (at Auto the bind follows the burst size, 0.078 to 0.998, and Auto with one-symbol turns reads as
+   Realtime); the Realtime start-up deficit is reproduced in direction but missed its registered size at seed 42.
 
 ## 1. Decomposition (Q1)
 
@@ -316,6 +318,7 @@ From `docs/l1-raw/` (scripts read the stored tarballs in memory; 68t's logs are 
 | `phases.py` | `… phases.py hoff69/69b/rt`; `… hoff68t/rep68t noseries`; `… hoff68u/rep68u`; `… bbrrs69c/69c1/d noseries`; `… hoff69/69b/a`, `… hoff69/69b/k` | `phases-*.out`, `x-phases-a.out`, `x-phases-k.out` |
 | `startup.py` | `… startup.py hoff69/69b/rt B B,G,Z`; `… hoff69/69b/rt Z Z,G,B`; `… hoff68u/rep68u X X,Y,R,G leadin`; `… hoff68u/rep68u R R,G leadin`; `… hoff68t/rep68t B B,R,G leadin`; `… hoff69/69b/a B B,G,Z`; `… hoff69/69b/k B B,G,R4` | `startup-rt.out`, `startup-rt-vsZ.out`, `startup-68u.out`, `startup-68u-vsR.out`, `startup-68t.out`, `x-startup-a.out`, `x-startup-k.out` |
 | `gatebind.py` | `… gatebind.py hoff69/69b/rt "69b RT (Realtime, 100 MB)"`, then `hoff69/69b/a` and `hoff69/69b/k` | `gatebind.out` |
+| sim (§11) | branch `gate-realtime-sim`: `GRTG_SIM=1 GRTG_ONLY=<cell> GRTG_SEEDS=42 GRTG_DUMP=<dir> <test bin> turn_size_sweep --exact --nocapture` (`--features sim,test-seams`, `RUSTFLAGS="--cfg tokio_unstable"`); then `simread.py <dir> <cell>-<seed> [from_s] [k]`, `simframes.py <dir> <cell>-<seed>…` | `sim-turn.out` |
 | review checks | `f1est.py hoff69/69b/{rt,a,k}`; `cumcurve.py` and `ackcurve.py hoff69/69b/rt B B,G,Z`; `rlaw.py`, `rsat_t.py hoff69/69b/rt` | `f1est.out`, `cumcurve.out`, `ackcurve.out`, `rlaw.out`, `rsat_t.out` |
 
 ## 9. Sim proof of D1's mechanism: registration (2026-12-03, before any sim row)
@@ -397,3 +400,115 @@ Against `ff3bcc2e`:
 - The size curve is withdrawn (fill term omitted; fitted deficit circular) and replaced by the acked-frontier table.
 - The 0.98 is item 17b's store-law default, not a Realtime line; the Realtime clause is not mis-specified.
 - F1/F2 renamed W-pred/T-send; Z is the null arm, not an A/A pair; tick boundaries stated.
+
+## 11. Sim proof: results (2026-12-03)
+
+Branch `gate-realtime-sim` (`e87c5eaf`, test-only on `84417565`), Docker `rust:1-slim-bookworm`. Readings are the
+test's `TURN` lines with the corrected reader (§9.1), stored with the dump readers in
+`gate-realtime-goodput/sim-turn.out` (`simread.py`, `simframes.py`). Seed 42 is the registered verdict; seeds 7
+and 1 are listed beside it, not pooled. Tags: [sim] read from the runs, [code] from the source at `84417565`,
+[inferred] reasoning on the two.
+
+### 11.1 Predictions as registered
+
+| cell | prediction (§9) | seed 42 | seeds 7, 1 | verdict |
+|---|---|---|---|---|
+| (a) | gate on: `hand_bind` > 0 on ≥ 50 % of ticks, L finite, both hints | RT 1.00, Auto 1.00; L 2.05 ms | RT 1.00, 1.00 | held |
+| (a) | Realtime `spare_bind` ≤ 0.05 | 0.006 | 0.006, 0.006 | held |
+| (a) | Auto `spare_bind` ≥ 0.9 | 0.998 | – | held |
+| (a) | Realtime cod/src t < 2 s, gate on ≥ 2 × gate off | 0.255 / 0.139 = **1.83** | 2.09, 2.41 | **failed** at seed 42 (holds at 7 and 1) |
+| (a) | Realtime source at 2 s ≥ 10 % behind gate off | 36 130 / 40 074: **9.8 %** | 12.0 %, 15.0 % | **failed** at seed 42 (holds at 7 and 1) |
+| (b) | Auto one-symbol `spare_bind` ≤ 0.10 | 0.078 | 0.078, 0.079 | held |
+| (b) | … within 0.10 of Realtime's | 0.072 | 0.072, 0.073 | held |
+| (b) | non-decreasing in burst (≤ 0.05 down per step) | 1/2/4/8/16/32/64: 0.078/0.151/0.291/0.535/0.852/0.996/0.998 | – | held |
+| (b) | ≥ 0.8 at 32 and 64 | 0.996, 0.998 | – | held |
+| (b) | Auto ρ < 1 and Realtime ρ < 1 ≤ 0.10 | 0.000, 0.000 | – | held, **degenerate**: the median is the idle tail of a run that never completes (§11.3). Sending phase (post hoc): 0.077 at 2 709 turns/tick, 0.006 at 4 968, the one-symbol readings |
+| (c) headroom | `spare_bind` and `hand_bind` ≤ 0.05, both hints, 70 Mbit/s | RT 0.000/0.000, Auto 0.000/0.000 | – | held |
+| (c) frames | β p50 < 20 in the frame phase | 107.0, 107.4, 25.9 (k = 10, 20, 40) | – | **setup not met** |
+| (c) frames | k = 20: `hand_bind` > 0 on ≥ 50 % of frame-phase ticks | 0.64 | – | held (the uncorrected reader read 0.36) |
+| (c) frames | gate on / off frame-phase cod/src ≥ 0.9 | 1.13, 1.05, 0.985 | – | held, but reads nothing: setup not met |
+| CI | `spare_bind_follows_turn_size_not_hint` | RT 0.005, Auto one-symbol 0.079, Auto 64 0.998 | – | passes |
+
+**D1 is turn size** [sim]: every (b) prediction holds on all seeds run. At a fixed hint (Auto) the bind rises with
+the burst size from 0.078 to 0.998, Auto with one-symbol turns reads within 0.073 of Realtime, and Auto at ρ < 1
+(one-symbol turns through the ρ branch of `emit_batch_on`, `sender_policy.rs:743` [code]) reads as Auto one-symbol.
+Symbol size and the packer are not needed for the step.
+
+**The start-up deficit at Realtime is reproduced in direction, not at the registered size at seed 42**: gate on
+sends 1.8–2.4 × gate off's repair in the first 2 s and is 9.8–15.0 % behind on source at 2 s over the three seeds.
+Seed 42 misses both limits narrowly; the failures stand as registered.
+
+**Reader correction moved one verdict** (§9.1): the k = 20 `hand_bind` share, 0.36 to 0.64. Every other seed-42
+reading moved by ≤ 0.005 in `spare_bind` (0.993 to 0.998 at Auto) or only in its "> 0 on" share (about 0.8 to 1.00,
+the receiver's 2 s lines removed). "late" cod/src now parses.
+
+### 11.2 Frames above β, revised setup (§9.1, post hoc)
+
+| k | β p50 (on) | `hand_bind` > 0 (on) | `spare_bind` (on) | src per tick / 7.58·k | turns/tick | cod/src on / off | verdict |
+|---|---|---|---|---|---|---|---|
+| 200 | 61.7 | 0.92 | 0.004 | 0.88 | 1 722 | 0.271 / 0.289 = 0.94 | all held |
+| 400 | 83.4 | 0.92 | 0.003 | 0.88 | 3 255 | 0.194 / 0.211 = 0.92 | all held |
+
+- **Frames above β are met** and today's per-turn predicate barely binds (`spare_bind` ≤ 0.004): a Realtime frame keeps
+  94 % and 92 % of its repair against gate off. This is the baseline W-pred's limit (§6.1) would move: under W-pred a
+  refusal holds spare = 0 for H, and at these frame sizes every frame meets refusals (`hand_bind` > 0 on every
+  frame-phase tick of the frame-only window).
+- k = 40 (seed 42, post hoc): β 25.9 < 40, `hand_bind` > 0 on 0.96, `spare_bind` 0.009, cod/src 0.389 / 0.395 = 0.985.
+- **A sim artefact in the frame clock** [code, sim]: `perf.rs:387` stamps the lead-in's end with std
+  `Instant::elapsed()` (wall time), not the clock seam's `clock_elapsed()`. Under the paused clock frame 0 starts at
+  a wall-time offset, so an idle gap of up to 3.5 s follows the lead-in and moves between runs (frame cells ended at
+  11–19 s virtual across two runs of the same commit; every non-frame cell reproduced exactly). The frame-only window
+  (`simframes.py`, from the end of the gap) gives the same cod/src to the third decimal and the same verdicts. On the
+  VM the stamp is the real clock, so the VM is not affected; the site is a missing seam call in `perf.rs`, not fixed
+  here (engine scope).
+
+### 11.3 The ρ < 1 stall: a test-setup artefact, not an engine defect
+
+**Verdict: the 120 s runs are the perf object's completion rule meeting ρ < 1's abandonment.** The sender is not
+stuck, the gate does not cause it, and nothing here is new engine behaviour that would hit the VM.
+
+- **The object cannot complete** [code]: the perf server acks an object only when every chunk arrived
+  (`perf.rs:300`), and its doc says a DNF is an expected datum where a passed hole can never complete the object
+  (`perf.rs:32–36`). The VM harness books ρ < 1 DNFs that way (`tools/l1/loopdiag_battery.sh` plan 59;
+  `test_mbar59.py` "a DNF row is NOT a failure").
+- **The sender finishes** [sim]: Auto ρ < 1 gate on sends all 50 763 source symbols by 6.0 s at about 88 Mbit/s,
+  Realtime all 80 973 by 6.0 s; then the source total stops and the loop idles (2–3 turns per tick) to the limit.
+  The account shows nothing outstanding: `O_serv` = `O_strand` = 0, `oldest_unchanged_max` 0, intake bounded
+  (`O_hwm` 639 and 1 094 against a cap of 1 024).
+- **What is missing is abandonment within the contract** [sim]: the receiver passed 104 (Auto) and 50 (Realtime)
+  holes (`[SUCC]` `aban_n`), 0.2 % and 0.06 % of the source, against budgets 1 − ρ of 0.15 and 0.09.
+- **Executes witness (registered §9.1, held)** [sim]: the same cells on a loss-free link complete, `client_ok` at
+  5.18 s (Auto) and 3.67 s (Realtime), with the same one-symbol bind (0.071, 0.005).
+- **Not the recorded stranded-blocker** (`rec-evict-blocker-unresolved`) [sim, code]: its signature is `O_strand` > 0,
+  `oldest_unchanged_max` ≥ 100 and inert sweeps on every sweep (`tests/sim_lost_tail.rs`); here `O_strand` and
+  `oldest_unchanged_max` are 0 and the Auto run made one sweep (inert), Realtime none. The account's E (50 300 and
+  80 772) is over its budget, but E is "left the window before its ack", an upper bound on abandonment: the loss-free
+  runs read E = 50 289 and 80 772 with nothing lost, so E ≈ S_sent here is the 200-symbol window against a larger
+  flight, not loss.
+- **Gate off at ρ < 1** [sim, code]: both arms also DNF, and worse: the whole object leaves at once (all 50 763 and
+  80 973 source symbols by the 0.2–0.3 s tick, `O_hwm` the whole object), and the receiver detects 47 380 and
+  73 251 losses. With the gate off nothing bounds the evicting seat's intake (the intake pause is reliable-only,
+  recorded in `rec-evict-blocker-unresolved`); the gate's B < β admission is what paces ρ < 1 in the gate-on runs.
+  The paused clock makes this extreme (sends cost no virtual time); on the VM host CPU bounds the burst [inferred].
+  It is recorded debt, not a new finding, and the gate is not involved in the stall.
+- **Reach on the VM** [code, roadmap]: Auto at ρ < 1 cannot be set in perf on the VM (`perf-config-dropped`: perf
+  ignores the config file, so ρ < 1 is reachable only as Realtime without `--window-reliable`).
+
+### 11.4 Sim against VM
+
+- **Realtime start-up**: the sim reproduces the direction of the VM's gate deficit (§3.1: G/R 0.858 at 2 s in 68u;
+  G's 0–2 s cod/src 0.23–0.29 against R4's 0.06–0.11). The sim's gate-off arm is `bbr_rs` without the gate, the
+  R4-like arm, not main.
+- **Auto start-up differs**: in the sim the gate cuts Auto's start-up repair (cod/src t < 2 s 0.108 gate off to 0.012
+  gate on, −89 %) and puts the source 6.6 % ahead at 2 s (19 615 against 18 397). On the VM (69b stage A,
+  `x-phases-a.out`, `x-startup-a.out`) G's 0–2 s cod/src is 0.039 against B's 0.052 (−232 symbols per row) and G/B
+  source by 2 s is 0.975 (p 0.76): no resolved gain. The sim's closure is regular (refusals on the 1 ms poll grid,
+  L at its 2.05 ms floor) and its spare predicate closes from the first ticks, so a cut the VM does not show is
+  expected of the paused clock [inferred]; it is not evidence about the VM's start-up.
+
+### 11.5 What the paused clock cannot show
+
+As registered (§9): the VM's refusal statistics (episode runs, ack-wake spacing), W-pred's bind range (0.72–1.0),
+L's value and any delay. Found here, in addition: the Auto start-up difference (§11.4), the frame clock's wall-time
+origin (§11.2), and the size of the gate-off ρ < 1 burst (§11.3). The sim shows which turn the predicate reads and
+that its bind follows the turn size in the engine's own code; that is the claim D1 needed, and it holds.
