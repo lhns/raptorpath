@@ -91,6 +91,7 @@ flowchart TB
     meas_defect_quinn_rttmin_below_prop>"⚠ quinn's minimum RTT<br/>reads below<br/>propagation on two-<br/>path rows"]
     meas_defect_waits_f_bias>"⚠ Delay scripts read<br/>in-flight 4 % high"]
     meas_defect_auto_store_identity>"⚠ Auto c8 in-flight<br/>exceeds the store"]
+    meas_void_source_collapse>"⚠ Void class for late<br/>source collapses"]
     meas_l0_sim_bench ~~~ meas_transport_comparison
     meas_l0_sim_bench ~~~ meas_matrix_bench
     meas_l0_sim_bench ~~~ meas_adr51_scenarios
@@ -179,6 +180,9 @@ flowchart TB
     meas_gate_law_liveness ~~~ meas_defect_quinn_rttmin_below_prop
     meas_gate_guard_absolute ~~~ meas_defect_waits_f_bias
     meas_gate_sim_registration ~~~ meas_defect_auto_store_identity
+    meas_defect_quinn_rttmin_below_prop ~~~ meas_void_source_collapse
+    meas_defect_waits_f_bias ~~~ meas_void_source_collapse
+    meas_defect_auto_store_identity ~~~ meas_void_source_collapse
     meas_l0_sim_bench --> meas_transport_comparison
     meas_l0_sim_bench --> meas_matrix_bench
     meas_adr51_scenarios --> meas_l1_harness
@@ -206,7 +210,7 @@ flowchart TB
     meas_gate_archive_manifest --> meas_gate_law_liveness
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
-    linkStyle 94,97,98,99 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 97,100,101,102 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -226,7 +230,7 @@ flowchart TB
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting mixed
-    class meas_defect_rules_by_hand,meas_defect_sim_store_halving,meas_defect_cr61_large_pool,meas_defect_quinn_rttmin_below_prop,meas_defect_waits_f_bias,meas_defect_auto_store_identity finding
+    class meas_defect_rules_by_hand,meas_defect_sim_store_halving,meas_defect_cr61_large_pool,meas_defect_quinn_rttmin_below_prop,meas_defect_waits_f_bias,meas_defect_auto_store_identity,meas_void_source_collapse finding
     class meas_w1_bracket_fix inprog
     class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration next
     class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
@@ -320,6 +324,7 @@ flowchart TB
 | `meas-defect-sim-store-halving` | The simulator's store cap halves on a 10 s grid in some rows | defect-verdict | no-cargo | in-progress | unrated | 2026-12-03 |  |  |  |  |  |  |
 | `meas-defect-waits-f-bias` | Delay scripts read in-flight 4 % high | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-defect-auto-store-identity` | Auto c8 in-flight exceeds the store | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-void-source-collapse` | Void class for late source collapses | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -407,6 +412,7 @@ flowchart TB
 | `meas-defect-sim-store-halving` | The simulator's store cap halves on a 10 s grid in some rows |  |  | In 40 simulator rows the fixed store cap dropped to half, mostly at 10k + 2.2 s; it voided cells in both placement rounds. Being diagnosed: likely one path going inactive. | Found by sim-c8-honest-inputs round 2 (section 6). Onsets at t = 10k + 2.2 s on 29 of 40; two seeds of one cell both at 52.2 s. Hypothesis: the lost-path class (rec-defect-leg-no-redial) halving the pooled cap. 2026-12-03: 2026-12-03 diagnosed (sim-c8-honest-inputs section 6.6, traced re-run): a lost path. Every 10 s our BBR's ProbeRtt drops the path window to its 5 701 B minimum; a Gilbert-Elliott loss run then takes the few datagrams in flight; the PTO probes are all lost (the sim's chain advances per datagram); the server's 6 s DEAD_PATH_TIMEOUT marks the path dead, the client 4 s later, and the pooled store cap falls to one path's pool. 11 of 40 halving rows follow this chain; 23 (incl. all hotter-temperature rows) are unexplained. 2026-12-03: Correction (Fable review): the rows ran quinn's stock BBR, main's default controller, not ours; the 10 s ProbeRtt timer is quinn's (quinn-proto bbr/mod.rs). Why the window reads exactly 4 x MTU there is observed, not explained. The '23 unexplained' count used a fixed 6 000 B floor where the floor varies per row (5 701-7 602 B); being recounted. The chain is traced on 2 rows. VM sessions using the pooled store cap should carry the static-store witness. 2026-12-03: 2026-12-03 recount with per-row floors (sim-c8-honest-inputs section 6.6, merged): of 40 halving rows, 27 follow the exact chain (leg 0 at a 10 s ProbeRtt mark, onset 11.8-12.0 s later), 5 the same one report tick later, 3 leg 0 off the grid, 5 leg 1 (mechanism not shown); every halving row has a minimum-window entry before its onset. Trace excerpt and tracing patch committed. |  |  |  |  |
 | `meas-defect-waits-f-bias` | Delay scripts read in-flight 4 % high |  |  | waits.py stamps ticks to 0.1 s on 250 ms ticks, so its per-tick in-flight count reads 3.9-4.3 % high on every c8 row; scored room and kappa values carry it. Fix in a new reader, not in waits.py, whose outputs are pinned. | Found by c8-delay-law (2026-12-03). Effect on past scores, not re-scored: 70a's label unchanged; two 69c1 witness lines would read 23/24. |  |  |  |  |
 | `meas-defect-auto-store-identity` | Auto c8 in-flight exceeds the store |  |  | On the 12 pinned Auto rows of plan 69b, the round-trip occupancy reads 5 300-7 300 against about 4 086 outstanding, so the store identity has no solution and the delay law fails; the same binary at Bulk replicates. Find why. | Found by the Fable review of c8-delay-law (2026-12-03). Cause not established; candidates: the reader under Auto's repair traffic, or a different store regime. |  |  |  |  |
+| `meas-void-source-collapse` | Void class for late source collapses |  |  | Simulator rounds void a row only when the source stops for 2 s; 43 of round 2's 928 valid rows had the source rate collapse below half for 2 s or more with the store still full (most with the fast leg silent: the lost-path chain recovering inside the 6 s timer). Register a source-collapse void (2 s) with the next simulator round. | Post hoc re-read (place-load-law section 9.1): at 2 s or 6 s no round-2 decision line moves; at 1 s one line (D6 on the MW machine) becomes NOT DECIDED. Registered verdicts stand. |  |  |  |  |
 
 ### Folded items per node
 

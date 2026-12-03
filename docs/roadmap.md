@@ -478,6 +478,7 @@ flowchart TB
 | The simulator's store cap halves on a 10 s grid in some rows | ⚠ open | In 40 simulator rows the fixed store cap dropped to half, mostly at 10k + 2.2 s; it voided cells in both placement rounds. Being diagnosed: likely one path going inactive. |
 | Delay scripts read in-flight 4 % high | ⚠ open | waits.py stamps ticks to 0.1 s on 250 ms ticks, so its per-tick in-flight count reads 3.9-4.3 % high on every c8 row; scored room and kappa values carry it. Fix in a new reader, not in waits.py, whose outputs are pinned. |
 | Auto c8 in-flight exceeds the store | ⚠ open | On the 12 pinned Auto rows of plan 69b, the round-trip occupancy reads 5 300-7 300 against about 4 086 outstanding, so the store identity has no solution and the delay law fails; the same binary at Bulk replicates. Find why. |
+| Void class for late source collapses | ⚠ open | Simulator rounds void a row only when the source stops for 2 s; 43 of round 2's 928 valid rows had the source rate collapse below half for 2 s or more with the store still full (most with the fast leg silent: the lost-path chain recovering inside the 6 s timer). Register a source-collapse void (2 s) with the next simulator round. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -620,6 +621,7 @@ flowchart TB
 - `meas-defect-waits-f-bias`: Delay scripts read in-flight 4 % high
 - `meas-defect-auto-store-identity`: Auto c8 in-flight exceeds the store
 - `cc-defect-bbrrs-bhat-overread`: Our BBR's rate estimate over-reads under jitter
+- `meas-void-source-collapse`: Void class for late source collapses
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -1351,7 +1353,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 27 nodes (10 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 38 nodes (15 done, 5 in progress, 6 next, 5 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 82 nodes (57 done, 3 in progress, 16 next, 5 blocked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 83 nodes (57 done, 3 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 11 in progress, 6 next, 4 blocked)
