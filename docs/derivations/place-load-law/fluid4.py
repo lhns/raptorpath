@@ -25,9 +25,13 @@ Law forms (per leg; c_i = E_i/ref + eps_i/(1-eps_i), ref = min s, S = 1/(1 + exp
   wait     E = q + (1/2 + eps)*w,          q = (w - w0)+              (honest queue wait, no toll)
   toll     E = q*(1 + lam_hat*q) + (1/2 + eps)*w,  lam_hat = I/s      (q plus its M/M/1 externality, Naor 1969)
 Counts: fixed (I_0 = 1.08*lam_0*s_0, I_1 = lam_1*s_1 + 15, round 2's k_0 and a_1), main window arms
-(0.53x / 0.17x), M (0.50x / 0.20x, Copa windows 620 / 1 300). Oracle window 152.6 / 95.4. Queue-free wire
-floor w0 = 15.4 / 43.8 ms (round 2's W 192 cells with that leg unloaded: MWT60 leg 0, M leg 1); the toll's
-sensitivity to a floor read too low (a phantom queue) or too high is run at -1.0, -0.5 and +1.0 ms.
+(0.53x / 0.17x), M (0.50x / 0.20x, Copa windows 620 / 1 300, round 1's scw medians, not re-taken). Oracle window
+152.6 / 95.4. Queue-free wire floor w0 = 16.0 / 50.0 ms: each leg's loop top 2(D + J) under the harness's jitter
+law (2 + U[0,6) and 15 + U[0,10) ms one way, no reordering within a leg), the R-hat the oracle window already uses.
+With no reordering a leg's delay rises with its rate toward that top (each datagram waits for the slowest one sent
+just before it), so a lower floor, e.g. the slow leg's unloaded 43.8 ms, reads that hold as queue: the per-leg
+sensitivities run the measured unloaded floors 15.4 / 43.8 ms and one-leg shifts.
+Round-1 check: the same laws against round 1's post hoc W95 (power2.out: M 319.4, MW 289.0, F 316.9, FW 312.6).
 """
 import math
 import sys
@@ -37,7 +41,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 C = 11319.0
 EPS = (0.0033, 0.0115)
 DWELL = (1.6, 2.6)
-W0FLOOR = (15.4, 43.8)
+W0FLOOR = (16.0, 50.0)
 ORACLE = (152.6, 95.4)
 COPA = (620.0, 1300.0)
 ENV = (  # (rate /s, echo RTT ms): lower envelope corners, cells4.out (W <= 448, all nine arms)
@@ -58,6 +62,7 @@ ARMS = {  # name: (form, counts, window, T)
     "FWXT30": ("excess", "fixed", ORACLE, 0.30),
     "FWXT60": ("excess", "fixed", ORACLE, 0.60),
 }
+MEAS_R1 = {"M": 319.4, "MW": 289.0, "F": 316.9, "FW": 312.6}   # round 1 post hoc (power2.out)
 MEAS = {"M": 324.8, "MW": 298.8, "F": 322.2, "FW": 318.7, "FWX": 299.2, "MWT30": 305.4, "MWT60": 319.0,
         "FWXT30": 299.9, "FWXT60": 304.3}   # reg7.out
 CAND = {
@@ -66,9 +71,10 @@ CAND = {
     "TOLL (proposed)": ("toll", "fixed", ORACLE, 0.15),
     "TOLL, T 0.30": ("toll", "fixed", ORACLE, 0.30),
     "TOLL, T 0.075": ("toll", "fixed", ORACLE, 0.075),
-    "TOLL, floor -1.0 ms (phantom queue)": ("toll", "fixed", ORACLE, 0.15, -1.0),
-    "TOLL, floor -0.5 ms": ("toll", "fixed", ORACLE, 0.15, -0.5),
-    "TOLL, floor +1.0 ms (queue unseen)": ("toll", "fixed", ORACLE, 0.15, 1.0),
+    "TOLL, floors 15.4 / 43.8 (measured unloaded)": ("toll", "fixed", ORACLE, 0.15, (15.4, 43.8)),
+    "TOLL, floors 16.0 / 43.8": ("toll", "fixed", ORACLE, 0.15, (16.0, 43.8)),
+    "TOLL, floors 15.0 / 50.0": ("toll", "fixed", ORACLE, 0.15, (15.0, 50.0)),
+    "TOLL, floors 16.0 / 52.0": ("toll", "fixed", ORACLE, 0.15, (16.0, 52.0)),
 }
 CELLS = (192, 224, 256, 272, 288, 304, 320, 336, 384, 448)
 
@@ -100,7 +106,7 @@ def plant(W, S, R):
 
 def law_share(lam, s, arm):
     form, cnt, win, T = arm[:4]
-    shift = arm[4] if len(arm) > 4 else 0.0
+    floor = arm[4] if len(arm) > 4 else W0FLOOR
     (k0, a0), (k1, a1) = COUNTS[cnt]
     I = (k0 * lam[0] * s[0] * 1e-3 + a0, k1 * lam[1] * s[1] * 1e-3 + (a1 if lam[1] > 0 else 0.0))
     w = (s[0] - DWELL[0], s[1] - DWELL[1])
@@ -108,7 +114,7 @@ def law_share(lam, s, arm):
     c = []
     for i in (0, 1):
         base = (0.5 + EPS[i]) * w[i]
-        q = max(w[i] - W0FLOOR[i] - shift, 0.0)
+        q = max(w[i] - floor[i], 0.0)
         if form == "shipped":
             load = I[i] / win[i] * s[i]
         elif form == "excess":
@@ -194,6 +200,11 @@ def main():
     print(f"bound W95 = {wb:.1f} [R35 {w95(lambda W: best(W, 35.0)[1]):.1f}, R42 {w95(lambda W: best(W, 42.0)[1]):.1f}]")
     print()
     print("residual measured - model over the nine round-2 arms: " + ", ".join(f"{k} {v:+.1f}" for k, v in res.items()))
+    r1 = {k: v - w95(lambda W: solve(W, ARMS[k])[1]) for k, v in MEAS_R1.items()}
+    print("round 1 (post hoc W95, power2.out): " + ", ".join(f"{k} {v:+.1f}" for k, v in r1.items()))
+    orc = [res["MW"], res["FW"], res["FWX"], r1["MW"], r1["FW"]]
+    print(f"  oracle-input T 0.15 arms (MW, FW, FWX r2; MW, FW r1): min {min(orc):+.1f} max {max(orc):+.1f}")
+    print(f"  bound + that range: {wb + min(orc):.1f} - {wb + max(orc):.1f}")
     t15 = [res[k] for k in ("M", "MW", "F", "FW", "FWX")]
     print(f"  T 0.15 arms: min {min(t15):+.1f} max {max(t15):+.1f}; all nine: min {min(res.values()):+.1f} max {max(res.values()):+.1f}")
 
