@@ -94,6 +94,7 @@ flowchart TB
     meas_defect_waits_f_bias>"⚠ Delay scripts read<br/>in-flight 4 % high"]
     meas_void_source_collapse>"⚠ Void class for late<br/>source collapses"]
     meas_reader_off_bulk>"⚠ Delay scripts<br/>correct off Bulk"]
+    meas_vm_bbrrs_static_store_stage["○ VM stage: our BBR at<br/>fixed stores"]
     meas_l0_sim_bench ~~~ meas_transport_comparison
     meas_l0_sim_bench ~~~ meas_matrix_bench
     meas_l0_sim_bench ~~~ meas_adr51_scenarios
@@ -186,8 +187,8 @@ flowchart TB
     meas_gate_guard_absolute ~~~ meas_defect_waits_f_bias
     meas_gate_sim_registration ~~~ meas_void_source_collapse
     meas_defect_quinn_rttmin_below_prop ~~~ meas_reader_off_bulk
-    meas_defect_waits_f_bias ~~~ meas_reader_off_bulk
-    meas_void_source_collapse ~~~ meas_reader_off_bulk
+    meas_defect_waits_f_bias ~~~ meas_vm_bbrrs_static_store_stage
+    meas_void_source_collapse ~~~ meas_vm_bbrrs_static_store_stage
     meas_l0_sim_bench --> meas_transport_comparison
     meas_l0_sim_bench --> meas_matrix_bench
     meas_adr51_scenarios --> meas_l1_harness
@@ -237,7 +238,7 @@ flowchart TB
     class meas_sf_accounting mixed
     class meas_defect_rules_by_hand,meas_defect_sim_store_halving,meas_defect_cr61_large_pool,meas_defect_quinn_rttmin_below_prop,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk finding
     class meas_sim_main_arm_bracket,meas_w1_bracket_fix inprog
-    class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration next
+    class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage next
     class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
 ```
 <!-- END GENERATED: track-meas -->
@@ -332,6 +333,7 @@ flowchart TB
 | `meas-void-source-collapse` | Void class for late source collapses | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-reader-off-bulk` | Delay scripts correct off Bulk | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-sim-main-arm-bracket` | Bracket sim main with bbr_rs | instrument | host-cargo | in-progress | unrated | 2026-12-03 |  |  |  |  |  |  |
+| `meas-vm-bbrrs-static-store-stage` | VM stage: our BBR at fixed stores | instrument | vm | next | unrated |  |  | place-sim-gate-static-store |  |  |  |  |
 
 ### Details per node
 
@@ -422,6 +424,7 @@ flowchart TB
 | `meas-void-source-collapse` | Void class for late source collapses |  |  | Simulator rounds void a row only when the source stops for 2 s; 43 of round 2's 928 valid rows had the source rate collapse below half for 2 s or more with the store still full (most with the fast leg silent: the lost-path chain recovering inside the 6 s timer). Register a source-collapse void (2 s) with the next simulator round. | Post hoc re-read (place-load-law section 9.1): at 2 s or 6 s no round-2 decision line moves; at 1 s one line (D6 on the MW machine) becomes NOT DECIDED. Registered verdicts stand. |  |  |  |  |
 | `meas-reader-off-bulk` | Delay scripts correct off Bulk |  |  | Fix the c8 delay scripts (reread.py, law.py, waits.py): in-flight from first placements plus retransmits with coded datagrams out, holes including send-buffer drops, sender backlog only where drops are flat, and the 4 % tick-stamp bias. Re-score the merged c8 delay numbers on the corrected reader and re-set the VM draft's S3 band before registration. | From auto-store-identity (2026-12-03). Absorbs meas-defect-waits-f-bias. |  |  |  |  |
 | `meas-sim-main-arm-bracket` | Bracket sim main with bbr_rs |  |  | The simulator cannot model main's controller honestly: on its 1 ms clock quinn's bandwidth estimate is pinned at 10 Mbit/s. Each simulator round keeps main's arm as the fidelity anchor, runs our BBR beside it, names artifact voids as such, uses a large-store control per arm, and claims only what holds in both (or goes to the VM). | Policy from quinn-bhat.md section 5.2 (Fable review): a finer clock would be a fitted knob (about 7-21 us), and bbr_rs is a different controller (window about 2x BDP vs the VM main's 7-20x; its own leg-0 over-read +23-29 % at the 1 ms grid unexplained). Applies from the gate static-store screen on. ledger: K13 |  |  |  |  |
+| `meas-vm-bbrrs-static-store-stage` | VM stage: our BBR at fixed stores |  |  | A small VM stage running our BBR with and without the hand-off gate at fixed per-path pools, to see whether the VM also holds BBR's start-up windows when the store limits the legs at full rate, and whether the gate's admission bound ever closes there. Goes into the next batched VM session. | From the gate static-store screen (Fable review): the VM holds start-up under app-limited sending (69b stage L 6/6, P 2/6 whole row), store-limited at full rate is unmeasured; the gate bound reads a pacer-ceiling R on the VM (69b P gate arm, c2). ledger: K15 |  |  |  |  |
 
 ### Folded items per node
 
