@@ -335,6 +335,18 @@ fn coded_symbols(r: &ChildRun, t_s: f64) -> u64 {
     y
 }
 
+/// The repair witness: coded symbols sent between 2 s after the client's own death verdict on leg 0 and 2 s
+/// before the outage ends, so the window holds no pre-death or post-return slot. At T3 (N = 2) the leg is dead
+/// for the whole window, so every symbol in it left on leg 1; at T7 (N = 1) they left on the half-dead leg.
+fn assert_repair_flows_while_dead(r: &ChildRun, tag: &str) {
+    let death_ms = ticks(r, "c", 0).iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms")).expect("a client death");
+    let (from, to) = (death_ms as f64 / 1000.0 + 2.0, T_B + 38.0);
+    assert!(from < to, "{tag}: no window after the death ({from} s >= {to} s)");
+    let (start, end) = (coded_symbols(r, from), coded_symbols(r, to));
+    println!("[{tag}] coded symbols {start} -> {end} over {from:.1}..{to:.1} s (dead leg 0)");
+    assert!(end > start, "{tag}: no repair slots were sent while leg 0 was dead: {start} -> {end}");
+}
+
 /// T3 at Realtime (rho = 0.99, not reliable; the off-Bulk stage CLAUDE.md asks for: no engine merge on a Bulk-only
 /// guard), 2 % loss per leg so that repair slots flow: leg 0 is back within the bound after the 40 s
 /// client-to-server outage, and the witness that the repair path EXECUTED during the outage (coded symbols were sent
@@ -350,9 +362,7 @@ fn t3_at_realtime_leg_0_returns_and_repair_slots_flow_meanwhile() {
     let r = c.run();
     println!("[T3-RT] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
     assert_back(&r, 0, ((T_B + 40.0) * 1000.0) as u64);
-    let (end, start) = (coded_symbols(&r, T_B + 38.0), coded_symbols(&r, T_B + 2.0));
-    println!("[T3-RT] coded symbols {start} -> {end} over the outage");
-    assert!(end > start, "no repair slots were sent during the outage: {start} -> {end}");
+    assert_repair_flows_while_dead(&r, "T3-RT");
 }
 
 /// T7 at Realtime, N = 1, 2 % loss: the server-to-client outage returns within the bound (completion not asserted,
@@ -367,6 +377,7 @@ fn t7_at_realtime_server_to_client_outage_returns_within_the_attempt_bound() {
     let r = c.run();
     println!("[T7-RT] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
     assert_back_at(&r, 0, ((T_B + 40.0) * 1000.0) as u64, &["c"]);
+    assert_repair_flows_while_dead(&r, "T7-RT");
 }
 
 /// The client's store cap per tick: the `win=<len>/<cap>` of each client `[DIAG]` line, stamped with the
