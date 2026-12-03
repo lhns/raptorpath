@@ -10,8 +10,8 @@ round-1 full logs (`reg-rows-*.tgz`) and the round-2 slim extract (`r2-extract.t
 
 **Status (fourth pass, after reviews of `26338961` and `ccb87ab8`).** The verdict and the engine facts F1–F3 stand. The first
 proposal (old §1.2, §4.2–§4.4, §5, §6) is deleted; git keeps it (`f139aaaf`). §8 is the design. **It is not
-ready to build** until ADR-0085 (Proposed) is accepted and the paper paragraph (§8.8) lands, per FORMULA-FIRST
-(§8.9), and the path owner's reconnect loop has had its own short review. T_a = 2 s and T_end (the negotiated
+ready to build** until ADR-0085 (Proposed) is accepted (the paper paragraph, §8.8, has landed as paper §5.12, per
+FORMULA-FIRST, §8.9), and the path owner's reconnect loop has had its own short review. T_a = 2 s and T_end (the negotiated
 QUIC idle timeout, 30 s by default) are declared by the coordinator under the owner's delegation, with Fable review (2026-12-03).
 
 - **Verdict: DEFECT, engine.** Today a leg is declared dead by a 6 s constant with no provenance. Once both ends
@@ -647,7 +647,7 @@ guard rules.
 ### 8.7 What blocks building, and what stays debt
 
 - **Owner:** acceptance of ADR-0085 (wire change, with ADR-0084's v11).
-- **Paper first:** §8.8 lands in the paper before any code (FORMULA-FIRST).
+- **Paper first:** §8.8 lands in the paper before any code (FORMULA-FIRST). Done: paper §5.12.
 - **Engine code, not existing machinery:**
   - The path owner must return to its connect/accept loop for a new generation without dropping the path's view,
     queues or readers. Today it holds one connection for life (`io_owner.rs:1089`, `:1137`, `:1314`). It needs
@@ -672,7 +672,7 @@ P_false(H) = a_i · S_i(H)   (§2.3, b̂ frozen at silence onset),   c_hold,i = 
 
   Its inputs (c_hold above all) are not measured, so it does not ship before they are.
 
-### 8.8 The paper paragraph (paper §5, "Live paths"; FORMULA-FIRST: before any code)
+### 8.8 The paper paragraph (landed as paper §5.12, "Leg liveness", with its formula block and provenance tables; FORMULA-FIRST: before any code)
 
 > **Leg liveness.** Leg i is live while its last arrival is younger than H. A leg with no arrival for H, or whose
 > transport connection times out, is reset or fails, is dead; a leg its peer closes deliberately is ended, not
@@ -696,7 +696,7 @@ P_false(H) = a_i · S_i(H)   (§2.3, b̂ frozen at silence onset),   c_hold,i = 
   end and deliberate close (§8.4), abandonment and period (§8.1), RTT range (valid while RTT < T_a, T9).
 - Building still needs:
   - ADR-0085 accepted;
-  - the paper paragraph (§8.8) landed first;
+  - the paper paragraph (§8.8) landed first: done, paper §5.12;
   - a short design review of the path owner's reconnect loop (new transport code).
 - The coordinator's reading (2026-12-03): the doc and ADR merge (Proposed); build-ready once those three are done.
 - The order relative to the b̂ defect affects the screen, not the build.

@@ -1590,8 +1590,9 @@ cumulative ack acknowledges it":
 
 - The tail-sweep fire: `tail_sweep_timeout_us(SRTT) = clamp(2·SRTT, 25, 100) ms`,
   the existing cadence (Section 11.2, refresh clamp row); no new constant.
-- Live paths: `channel_paths`, membership ended by `DEAD_PATH_TIMEOUT`
-  (6 s without a `PathReport`). The repeat is bounded in rate
+- Live paths: `channel_paths`, membership ended when a path has had no
+  arrival, data or control, for H = 6 s (`DEAD_PATH_TIMEOUT`, not derived;
+  Section 5.12). The repeat is bounded in rate
   (`≤ |channel_paths|` datagrams per 25 ms), not in count; the count ends at
   the ack, the path's death or shutdown.
 
@@ -2505,6 +2506,94 @@ materially; equal-δ streams should share a window, which is one stream at a
 larger W. Unequal error protection (one window, coefficients weighted toward
 the tight stream) keeps the coding gain at the cost of a coupled encoder.
 With one stream the construction reduces to the present machine.
+
+### 5.12 Leg liveness
+
+*Status: the death rule is on main; rejoin (attempts, the verified-Handshake
+arrival, close kinds and the client's session end) is designed, not built
+(ADR-0085, Proposed; derivation `docs/derivations/leg-liveness.md` §8).*
+
+"Leg i is live while its last arrival is younger than H. A leg with no
+arrival for H, or whose transport connection times out, is reset or fails,
+is dead; a leg its peer closes deliberately is ended, not dead. The dialling
+end of a dead leg keeps one rejoin attempt pending at a time and starts one
+every T_a; an attempt is dropped T_a after the last packet it heard. Any
+Handshake read whose proof of the session's token verifies is an arrival,
+and a Handshake crosses the leg in both directions, so a leg that can carry
+data again is live at both ends within T_a + 2·RTT_i, valid while
+RTT_i < T_a. The client gives up when no leg has had an arrival for T_end":
+
+```text
+   live_i(t)     ⇔  t − a_i(t) ≤ H                                   checked on the report tick, every T_rep
+   dead_i        ⇐  ¬live_i  ∨  lost_i(g_i)                           lost: timeout, reset, transport error or ABANDONED close on the current generation
+   ended_i       ⇐  closed_i(g_i, PATH_REMOVED ∨ SESSION_END)         no death, no attempt
+   start_i(t)    ⇔  dead_i ∧ ¬ended_i ∧ dialler_i ∧ no attempt pending on i ∧ t − s_last,i ≥ T_a
+   abandon_j(t)  ⇔  t − max(s_j, r_j) ≥ T_a
+   a_i           ←  max(a_i, t_read)      at a Handshake read on leg i whose proof verifies
+   end_client    ⇔  t − maxᵢ aᵢ(t) > T_end
+   T_back        ≤  T_a + 2·RTT_i         valid while RTT_i < T_a
+   B_dead        =  1 200 B · (1 + 2·⌊log₂(T_a/PTO₀ + 1)⌋) / T_a  =  1 800 B/s     client bytes per dead-leg second, long run
+```
+
+| symbol | provenance |
+|---|---|
+| a_i | measured: the latest arrival on leg i, any data or control message (`Scheduler::touch_path_at`). Not only a `PathReport`: data arrivals touch too |
+| H = 6 s | **none** (`DEAD_PATH_TIMEOUT`; ledger R10, UNDERIVED; Section 11.2) |
+| T_rep = 2 s | `REPORT_INTERVAL`, "RTCP-style": cited by analogy, not derived |
+| g_i | state: leg i's connection generation; a close or loss of a superseded generation is ignored |
+| lost_i, closed_i | the transport's error variant and application close code on the current generation (ADR-0085 item 7) |
+| dialler_i | role: the end that dialled the leg's first connection (the client). Not a dial |
+| s_j, r_j | measured: attempt j's start, and the last packet heard on it (none before the first) |
+| T_a = 2 s | **declared** by the coordinator under the owner's delegation, with review (2026-12-03). Its cost B_dead is a consequence, reported against its bound |
+| T_end | the negotiated QUIC idle timeout, min of both ends' `max_idle_timeout` (RFC 9000 §10.1), each set from `QUIC_IDLE_TIMEOUT` (30 s by default; a config option is owed). Quinn closes the old connection at the same value |
+| RTT_i | measured; 2·RTT_i is the QUIC handshake plus the raptorpath Handshake exchange |
+| PTO₀ ≈ 1.0 s | quinn: initial RTT 333 ms, rttvar 333/2, PTO = 333 + 4·166.5 ms, then doubling, 2 probes per PTO (RFC 9002 §6.2) |
+| 1 200 B | RFC 9000 §14.1: a client Initial is padded to ≥ 1 200 B |
+| token, proof | ADR-0085: HMAC-SHA256 keyed by the session's token over the new connection's TLS exporter |
+
+The rules read per-leg liveness, connection state and declared constants
+only: no δ, no ρ, no hint and no path count. At N = 1 the only leg can die
+and is attempted like any other; no `if N == 1` is needed. At N ≥ 2 the
+other legs' arrivals keep the session alive, so an outage of one leg is
+bounded by T_back; at N = 1 the session survives an outage of length D iff
+D + T_a + 2·RTT < T_end. Before the first death only the stamp acts: the
+session's first verified Handshake read is the leg's first arrival, where
+main seeds the clock when the initial path is added, before its handshake
+(`net/mod.rs:750`), so a_i starts later by the handshake's wait.
+
+**What a death costs the store.** The pooled ceiling counts live legs
+(Section 6.1's N, `max(n_live, 1)·knee`); a death evicts nothing, and the
+symbols placed on the dead leg stay retained until acknowledged. The ceiling
+reaches the source only through the intake pause, which runs on the reliable
+branch only (`tx_paused = reliable ∧ …`): an existing ρ = 1 debt
+(Section 11.3, row "source bound"), not part of this rule. So the store
+statement is a ρ = 1 statement. **What a dead leg costs the store at ρ < 1 is
+not derived.** The clamp `max(n_live, 1)` binds when every leg is dead and
+has no bind gauge yet (owed: report ticks with n_live = 0).
+
+**The death horizon is not derived.** A loss run that takes a
+congestion-blocked sender's window leaves it only the transport's doubling
+probe timeouts, so a silence's evidence grows as log τ, and its survival
+falls as a power of τ:
+
+```text
+   S(τ)  =  (1 − q)^(w + 2·m(τ) − 1),     m(τ) = ⌊log₂(τ/t₁ + 1)⌋
+         ≈  S₀ · τ^(2·ln(1 − q)/ln 2)          τ^(−1/2) at a per-datagram run of 6.3, τ⁻² at a per-skb run of 2
+   H_ε   =  PTO · (2^m − 1),     m = ⌈(ln ε/ln(1 − q̂) + 1 − w)/2⌉
+```
+
+| symbol | provenance |
+|---|---|
+| q, q̂ | measured: the inverse mean loss run per datagram; q̂ is read from the leg's burst estimate frozen at the silence's onset (a live read would read the outage itself) |
+| w | measured: datagrams in flight at the blocked window's floor (4–6 at c8) |
+| t₁, PTO | quinn's probe timeout, srtt + 4·rttvar + max_ack_delay (RFC 9002 §6.2.1), doubling per probe |
+| 2 per round | quinn sends two probes per PTO |
+| ε | declared: the false-death bound the horizon is asked to meet |
+
+H_ε exists below the transport's idle timeout only for short runs: 0.7 s at
+ε = 10⁻³ and 24 s at ε = 10⁻⁶ for q̂ = 0.5, hours for the simulator's
+q̂ = 1/6.3. Rejoin is what makes a false death cheap: it then costs at most
+T_back.
 
 ---
 
@@ -4825,6 +4914,8 @@ decide it.
 | store boot 128 (`RWM_STORE_BOOT`) | `gates.rs:364` | "a fit to one cell's link budget (≈ 1.5 × a 100 Mbit / 10 ms BDP), never swept" (`net/sender_policy.rs`). The derived value is 10 (`STORE_BOOT_DERIVED`, `:121` = the cap floor) and does not ship, because boot once also bound mid-transfer when the anchor set emptied. The Σ now ranges over the channel's membership, so boot is reached only at cold start, where the two values are not distinguishable; not re-measured | swap in the derived boot and re-measure the first RTTs |
 | repair floors 0.15 (systematic) / 0.20 (coded) (`RWM_GEN_R`) | `gates.rs:165`, `net/sender_policy.rs:369`, read at `net/emit_source.rs:701` | generation seat only (opt-in, status §3.2). The floor stands in for r*, which reaches the wire through the plain window's taper (Section 11.3); no derivation and no sweep | a sweep of the floor, or r* in its place, at the generation cells |
 | rate cadence `min(5 ms, SRTT/4)` | `control/fec_rate.rs:181` (`RATE_CADENCE_MAX_US`), `:234` (`period_us`) | introduced by `1b890e0`, which fixed sc2 (status §3.1 item 2). 5 ms is a resource bound (one evaluation costs about 0.1 ms, so at most about 2 % of a core), SRTT/4 is declared; the cached rate is bit-identical to a fresh one younger than one period (`rate_cadence_*` tests). Not swept: the cost of a stale rate in goodput or tail is not measured | the rate's staleness against its cadence at c2 and c8 |
+| death horizon H = 6 s (`DEAD_PATH_TIMEOUT`) | `net/mod.rs:500`, read by `check_dead_paths` on the report tick (`net/tasks/report.rs`) | a doc line and no derivation (ledger R10, UNDERIVED). Section 5.12 gives the ε-bounded form `PTO·(2^m − 1)`, which exists below the idle timeout only for short loss runs; with rejoin a false death costs at most T_back | the leg's loss-run statistic frozen at silence onset, and the store held by a stalled leg per second (`leg-liveness.md` §8.7) |
+| live-leg clamp `max(n_live, 1)` | the pooled cap (Section 6.1) | binds when every leg is dead; no bind gauge | report ticks with n_live = 0 |
 | `SRTT/2` heal classifier | attribution audit (offline) | biases π₀ upward; the engine's own classifier does not use it (sender-stamp order, Section 7.6) | — |
 
 ### 11.3 Code/model divergences
@@ -4859,6 +4950,8 @@ decide it.
 | C10: delivery on a full consumer channel | a drop is an abandonment within 1 − ρ, else a hold | ρ = 1 holds, ρ < 1 drops, and the drop is not counted in G_rx. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G10). Bounded by `rho1_debt_bounds::c10_delivery_drop_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
 | C11: receiver shed hold arm | the hold `b(δ)·SRTT` within the receiver's budget at every ρ | `recv_shed_on` is armed below ρ = 1 only, with `SRTT/2` (the row "receiver shed hold"). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G11). Bounded by `rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
 | C12: receiver hole timer | the refresh at every ρ, the expiry inside C9's budget | at ρ = 1 the timer re-advertises the gap at `hole_nack_refresh`; below it the same timer is the hold expiry (give-up). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G12). Bounded by `rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| source bound | the intake pause at every ρ: `pause ⇔ O ≥ cap ∨ cwnd_full` (Section 6.1; ADR-0084 decision 3, engine change pending) | `tx_paused = reliable && (store_len ≥ cap ∨ cwnd_full)` (`net/mod.rs:2477`, `run_window_sender`): the pooled cap, and with it the live-leg count N, reaches the source only at ρ = 1; below it the source has no outstanding bound. A ρ-selected branch counted in `rho_deny_list.rs`'s pinned ceiling for `run_window_sender`. So a dead leg's store cost (Section 5.12) is stated at ρ = 1 only |
+| leg rejoin | a dead leg is attempted every T_a and revived by a verified Handshake read; the client ends after T_end with no arrival (Section 5.12; ADR-0085, Proposed) | not built: a path's owner holds one connection for life (`transport/io_owner.rs` `owner_body`), so a leg dead past quinn's 30 s idle close never returns, and the client ends when every connection is lost (`all_connections_lost`). Tests owed with the build: `leg-liveness.md` §8.6 T1–T13 |
 | verdict floor | every verdict reaches the receiver (`WindowFloor`, Section 5.1) | not on main (wire v10): a shed or an eviction sends nothing, so a lost tail with nothing above it stalls the frontier (roadmap `rec-evict-blocker-unresolved`) |
 | visualizer Bulk tail target | — | the wasm model interpolates to 0.05 at Bulk where the engine's t_tail is 10⁻³, and guards its rate mix with `if bulkness > 0` |
 | reactive retransmit trigger in the wasm model | the NACK path: a named hole resent on packet- or time-threshold ripeness, once per SRTT (Section 7.1) | the model (`raptorpath-wasm/src/lib.rs`, slot priority 1) resends an oracle-lost symbol after one path `rtt_ticks` with probability P_lost of its original-send age. It never draws on the repair debt, so the model's proactive slots are already coded only. Bounded by `model_retransmit_is_reactive_and_bounded` (T4 of `docs/derivations/s06-delete-plan.md`, which lands with this row): ≤ 1 retransmit per lost symbol per `rtt_ticks`, and none of a recovered symbol. After the deletion P_lost's readers are this trigger, the visualizer's `p_lost` export, `raptorpath-math`'s bit pin, formula tests and `p_lost_combined`, and the test harnesses (`tests/common/gate_harness.rs`, `tests/gate_suite.rs`); no engine decision reads it |
