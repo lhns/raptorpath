@@ -486,7 +486,7 @@ a branch.
 - *7. inputs honest?:* DISHONEST: a min of a dwell-inclusive clock never reads propagation once the sender's queue persists > 10 s; 7-33x propagation at c8
 - *8. NO-MODE-SWITCH:* none (gate selects sample source)
 - *9. verdict:* **DISHONEST-INPUT**: reads 95-319 ms on a 10 ms path at c8, 30/30 rows (§3.10 item 9; p0-dwell-diag §2.1, §4)
-- *10. fix class, priority:* input: candidates are quinn's wire rtt.min() or bbr_rs m-hat (neither tested as the store's RTprop; §24 option 1, the min-filtered app-echo loop time, INFLATES); the §44 erratum's b0 offset needs a source too; **P0**, rank 2; ships with F01, E04
+- *10. fix class, priority:* input: candidates are bbr_rs m-hat (not tested as the store's RTprop) and, struck 2026-12-03, quinn's wire rtt.min() (K16: below propagation on 23 of 24 c1d path-rows, quinn-rttmin.md; §24 option 1, the min-filtered app-echo loop time, INFLATES); the §44 erratum's b0 offset needs a source too; **P0**, rank 2; ships with F01, E04
 - *flags:* measured yes, gauge yes
 
 #### E04
@@ -1934,7 +1934,7 @@ a branch.
 - *6. clamp bind:* none relevant
 - *7. inputs honest?:* DISHONEST: m-hat never expires (lifetime min), b-hat over-reads under ack clusters (bbr_rs.rs module doc)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DISHONEST-INPUT**: latched min_rtt collapses the c1s window (§47); c2 window 1.4-4.8x the BDP (W1 §2). On the c8 VM the over-read window does bind: it sets leg 0's queue (wire RTT = qcwnd / C), see K14; in the simulator b-hat is pinned at the clock cap, see K13. 2026-12-03 (meas-defect-quinn-rttmin-below-prop, quinn-rttmin.md): its m-hat input is K16; on the VM rtt.min() reads below the 2 ms propagation on 23 of 24 c1d path-rows (to 0.00 ms) because the receive stamp is early. Not measured on this row's own arm: the stored main-arm c1 rows are about 4 s long, before the first 10 s ProbeRtt
+- *9. verdict:* **DISHONEST-INPUT**: latched min_rtt collapses the c1s window (§47); c2 window 1.4-4.8x the BDP (W1 §2). On the c8 VM the over-read window does bind: it sets leg 0's queue (wire RTT = qcwnd / C), see K14; in the simulator b-hat is pinned at the clock cap, see K13. 2026-12-03 (meas-defect-quinn-rttmin-below-prop, quinn-rttmin.md): its m-hat input is K16; on the VM rtt.min() reads below the 2 ms propagation on 23 of 24 c1d path-rows (to 0.00 ms) because the receive stamp is early. quinn BBR copies rtt.min() into m-hat on every ACK, so the effect does not wait for ProbeRtt, but main rows print no m-hat: their min qcwnd at t >= 1.5 s is 192-834 kB on 24 c1d path-rows (main_arm.out), with the ack-height term and the b-hat over-read (K14) acting the other way; only ProbeRtt exposes m-hat alone
 - *10. fix class, priority:* replace (bbr_rs, §48b running); **P1**, rank 9; depends on K16
 - *flags:* measured yes, gauge partial
 
@@ -2039,7 +2039,7 @@ a branch.
 - *6. clamp bind:* none in this law; main's store-occupancy reading is pinned by F01 (pooled store cap), so it cannot show this defect
 - *7. inputs honest?:* DISHONEST: b-hat reads the host's shortest poll gap, not the path
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DISHONEST-INPUT, DIVERGENT**: quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); quinn-vm-overread.md §3-§5 (extract.py, analyze.py, truth2.py, sig.py on every stock-quinn row in docs/l1-raw): F1 holds in slope and level for main's leg-0 wire RTT; c8 in-order delay and goodput move with the dip only as a fragile, unreplicated association; the occupancy median is F01's pinned reading
+- *9. verdict:* **DISHONEST-INPUT, DIVERGENT**: 2026-12-03: m-hat is K16, a lifetime min of poll-stamped samples, so both factors of b-hat*m-hat are set by poll-stamp extremes (quinn-rttmin.md). quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); quinn-vm-overread.md §3-§5 (extract.py, analyze.py, truth2.py, sig.py on every stock-quinn row in docs/l1-raw): F1 holds in slope and level for main's leg-0 wire RTT; c8 in-order delay and goodput move with the dip only as a fragile, unreplicated association; the occupancy median is F01's pinned reading
 - *10. fix class, priority:* open defect for main, effect measured: it sets leg 0's wire RTT per row (one-row spread 22-23 %); no measurable cost to goodput or c2 in-order delay under the pinned cap; no registered clause is at risk from it at its measured lower bound, twelve in-order clauses sit within host spread (quinn-vm-overread.md §5.2). Remedy track bbr_rs (K10), whose own leg-0 over-read is open (cc-defect-bbrrs-bhat-overread); **P1**, rank 90
 - *flags:* measured yes, gauge partial
 
@@ -2066,7 +2066,7 @@ a branch.
 
 #### K16
 
-**quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp)** (default, every cell: the m-hat of quinn BBR (K09) on every path; under bbr_rs a gauge only ([QCC] qmin_us))
+**quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp)** (default, every cell: the m-hat of quinn BBR (K09) on every path; under bbr_rs a gauge only ([QCC] qmin_us). Measured on bbr_rs-arm rows only; main inferred (same quinn estimator and stamp, similar client load: c1d 2.13 cores on main against 2.27 on bbr_rs, c1s 1.57 against 1.67))
 
 - *1. location:* quinn-proto 0.11.14 RttEstimator update and min (connection paths, lines 320-351), sample at connection mod line 1521, not in repo; stamp taken once per endpoint-driver poll (quinn 0.11.9 endpoint, line 372); gauge transport/bbr_rs.rs:1299 qcc, print net/diag.rs:976-1000
 - *2. formula (code):* 
@@ -2077,7 +2077,7 @@ a branch.
 
 - *3. paper:* §8.4 (the clock: a datagram arriving after the stamp is processed with it; a single early stamp latches below the path)
 - *4. derivation:* cited (quinn's estimator, RFC 9002 5.2 min_rtt without its ack-delay rule); the stamp's age has no bound in quinn
-- *5. measured in regime?:* measured (quinn-rttmin.md §3, 72 bbr_rs rows, 108 path-rows, of 69c g3 CAND and 69b k R4 and G): below the 2 ms propagation on 23 of 24 c1d and 2 of 12 c1s path-rows (0.00-2.06 ms), never at c2 or c8; on the same rows and send stamps bbr_rs's event-clock minimum reads 2.11-2.24 ms at c1 and never below the floor anywhere, so the early term is the receive stamp, by at least 2 ms minus the reading (up to a whole RTT: one c1d row reads qmin_us=0). No estimator reset on any row
+- *5. measured in regime?:* measured (quinn-rttmin.md §3, 72 bbr_rs rows, 108 path-rows, of 69c g3 CAND and 69b k R4 and G): below the 2 ms propagation on 23 of 24 c1d and 2 of 12 c1s path-rows (0.00-2.06 ms), never below the floor at c2 or c8 (early stamps occur there too: qrt - qmin up to 0.34 ms at c2); on the same rows and send stamps bbr_rs's event-clock minimum reads 2.11-2.24 ms at c1 and never below the floor anywhere, so the early term is the receive stamp, by at least 2 ms minus the reading (up to a whole RTT: one c1d row reads qmin_us=0). No estimator reset on any row
 - *6. clamp bind:* none (the saturation at 0 is the only bound)
 - *7. inputs honest?:* DISHONEST: one stale poll stamp latches an impossible minimum for the connection's life
 - *8. NO-MODE-SWITCH:* none

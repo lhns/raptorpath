@@ -14,7 +14,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 ROOT = sys.argv[1]
 FLOOR = {"c2-100": [4.0], "c8-100": [4.0, 30.0], "c1s-400": [2.0], "c1d-400": [2.0, 2.0]}
 ARMS = [("g3", "CAND"), ("k", "R4"), ("k", "G")]
-TOK = re.compile(r"p(\d):qm=(\w) qrt_us=(\d+) qsr_us=\d+ qbw=(\d+) qmin_us=(\d+).*?qrn=(\d+)")
+TOK = re.compile(r"p(\d):qm=(\w) qrt_us=(\d+) qsr_us=\d+ qbw=(\d+) qmin_us=(\d+).*?qrn=(\d+) qrus=\d+ qrb=\d+ qab=(\d+)")
 T = re.compile(r"\[QCC\] t=([\d.]+)s")
 
 
@@ -29,7 +29,7 @@ def parse(f):
     for line in open(f, errors="replace"):
         if "[QCC]" in line:
             t = float(T.search(line).group(1))
-            ticks.append((t, {int(p): (m, int(rt), int(bw), int(qm), int(rn)) for p, m, rt, bw, qm, rn in TOK.findall(line)}))
+            ticks.append((t, {int(p): (m, int(rt), int(bw), int(qm), int(rn), int(ab)) for p, m, rt, bw, qm, rn, ab in TOK.findall(line)}))
         elif line.startswith("{") and '"summary"' in line:
             mbps = json.loads(line)["mean_mbps"]
         elif line.startswith("[THR] os") and "phase=xfer" in line:
@@ -40,6 +40,7 @@ def parse(f):
 print("== A. per path-row: final qmin, lifetime-min qrt (min over ticks), first tick qmin < floor (mode there), "
       "qmin rises (a reset witness: a lifetime min only falls), goodput, client cores")
 summ = {}
+ctl = {"n": 0, "qmin_le_qrt": 0, "qrt_zero_ticks": 0, "qab_falls": 0}
 drops = []
 nticks = {}
 for cell, fl in FLOOR.items():
@@ -56,11 +57,18 @@ for cell, fl in FLOOR.items():
             qrts = [v[1] / 1000 for _, v in ser if v[1] > 0]
             rises = sum(b > a for a, b in zip(qmins, qmins[1:]))
             qrn = ser[-1][1][4]
+            # Controls: qmin <= qrt on the row (quinn's stamp is never later than bbr_rs's a_e), no qrt = 0 tick,
+            # and qab (cumulative acked bytes) never falls, i.e. one controller instance over the row.
+            ctl["n"] += 1
+            ctl["qmin_le_qrt"] += qmins[-1] <= min(qrts)
+            ctl["qrt_zero_ticks"] += sum(v[1] == 0 for _, v in ser)
+            ctl["qab_falls"] += sum(b[1][5] < a[1][5] for a, b in zip(ser, ser[1:]))
             first = next(((t, v[0]) for t, v in ser if v[3] / 1000 < fl[p]), None)
             prev = None
             for t, v in ser:
                 q = v[3] / 1000
-                if prev is not None and q < prev and q < fl[p]:
+                # The first tick counts too: a series already below the floor there dropped before it.
+                if q < fl[p] and (prev is None or q < prev):
                     drops.append((cell, p, t, v[0], prev, q, name))
                 prev = q
             s = summ.setdefault((cell, p), {"n": 0, "qmin_below": 0, "qrt_below": 0, "gap": [], "fin": [], "qrt": [], "rises": 0,
@@ -91,14 +99,16 @@ for (cell, p), s in summ.items():
     print(f"{cell} p{p}: rows={s['n']} qmin<floor={s['qmin_below']} qrt<floor={s['qrt_below']} "
           f"qmin {min(s['fin']):.2f}/{q(s['fin'], .5):.2f}/{max(s['fin']):.2f} "
           f"qrt {min(s['qrt']):.2f}/{q(s['qrt'], .5):.2f}/{max(s['qrt']):.2f} "
-          f"gap_med={q(s['gap'], .5):.2f} rises={s['rises']}")
+          f"gap_med={q(s['gap'], .5):.2f} gap_max={max(s['gap']):.2f} rises={s['rises']}")
+print(f"controls: final qmin <= lowest qrt on {ctl['qmin_le_qrt']} of {ctl['n']} path-rows; "
+      f"ticks with qrt = 0: {ctl['qrt_zero_ticks']}; ticks where qab falls: {ctl['qab_falls']}")
 print(f"total: {len(nticks)} rows, {sum(s['n'] for s in summ.values())} path-rows, "
       f"qrt < floor on {sum(s['qrt_below'] for s in summ.values())}, qmin rises {sum(s['rises'] for s in summ.values())}")
 
 print()
 print("== C. every tick at which qmin fell to a new value below the floor: cell, leg, t, bbr_rs mode, before -> after (ms)")
 for cell, p, t, m, a, b, n in drops:
-    print(f"{cell} {n} p{p} t={t:.2f}s mode={m} {a:.2f} -> {b:.2f}")
+    print(f"{cell} {n} p{p} t={t:.2f}s mode={m} {'first tick' if a is None else f'{a:.2f}'} -> {b:.2f}")
 hist = {}
 for cell, p, t, m, a, b, n in drops:
     hist.setdefault(cell, []).append(t)

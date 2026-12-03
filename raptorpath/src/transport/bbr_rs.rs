@@ -337,8 +337,8 @@ impl RsBandwidthEstimation {
 
     /// One acked packet (BBR `UpdateRateSample` + `GenerateRateSample`).
     /// `sent` is the acked packet's transmit time (the snapshot key);
-    /// `min_interval` is the RTprop guard (caller: `rtt.min()`, floored at
-    /// `RS_MIN_INTERVAL`).
+    /// `min_interval` is the RTprop guard (caller: the controller's own m̂,
+    /// floored at `RS_MIN_INTERVAL`).
     pub(crate) fn on_ack(
         &mut self,
         now: Instant,

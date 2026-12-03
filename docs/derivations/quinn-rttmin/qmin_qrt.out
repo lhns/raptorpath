@@ -37,15 +37,17 @@ c1d-400 p0 g3/CAND-s7-r6-a1: qmin_final=1.47 qrt_min=2.14 ms first_below=1.80s(B
 c1d-400 p1 g3/CAND-s7-r6-a1: qmin_final=0.16 qrt_min=2.17 ms first_below=2.50s(B) rises=0 probertt_entries=0 goodput=836Mbit/s cores=2.30 ticks=14 last_t=3.8s
 
 == B. per cell and leg: rows with final qmin < floor, rows with lifetime-min qrt < floor; qmin / qrt min, median, max (ms); qrt - qmin median; qmin rises in total
-c2-100 p0: rows=24 qmin<floor=0 qrt<floor=0 qmin 5.18/6.83/9.14 qrt 5.22/6.91/9.16 gap_med=0.05 rises=0
-c8-100 p0: rows=24 qmin<floor=0 qrt<floor=0 qmin 5.12/6.08/8.20 qrt 5.16/6.12/8.22 gap_med=0.04 rises=0
-c8-100 p1: rows=24 qmin<floor=0 qrt<floor=0 qmin 31.82/33.65/36.90 qrt 31.85/33.67/36.94 gap_med=0.04 rises=0
-c1s-400 p0: rows=12 qmin<floor=2 qrt<floor=0 qmin 1.73/2.13/2.18 qrt 2.14/2.19/2.24 gap_med=0.07 rises=0
-c1d-400 p0: rows=12 qmin<floor=11 qrt<floor=0 qmin 0.12/1.47/2.06 qrt 2.11/2.16/2.18 gap_med=0.68 rises=0
-c1d-400 p1: rows=12 qmin<floor=12 qrt<floor=0 qmin 0.00/1.42/1.92 qrt 2.12/2.14/2.17 gap_med=1.10 rises=0
+c2-100 p0: rows=24 qmin<floor=0 qrt<floor=0 qmin 5.18/6.83/9.14 qrt 5.22/6.91/9.16 gap_med=0.05 gap_max=0.34 rises=0
+c8-100 p0: rows=24 qmin<floor=0 qrt<floor=0 qmin 5.12/6.08/8.20 qrt 5.16/6.12/8.22 gap_med=0.04 gap_max=0.17 rises=0
+c8-100 p1: rows=24 qmin<floor=0 qrt<floor=0 qmin 31.82/33.65/36.90 qrt 31.85/33.67/36.94 gap_med=0.04 gap_max=0.63 rises=0
+c1s-400 p0: rows=12 qmin<floor=2 qrt<floor=0 qmin 1.73/2.13/2.18 qrt 2.14/2.19/2.24 gap_med=0.07 gap_max=0.43 rises=0
+c1d-400 p0: rows=12 qmin<floor=11 qrt<floor=0 qmin 0.12/1.47/2.06 qrt 2.11/2.16/2.18 gap_med=0.68 gap_max=2.05 rises=0
+c1d-400 p1: rows=12 qmin<floor=12 qrt<floor=0 qmin 0.00/1.42/1.92 qrt 2.12/2.14/2.17 gap_med=1.10 gap_max=2.15 rises=0
+controls: final qmin <= lowest qrt on 108 of 108 path-rows; ticks with qrt = 0: 0; ticks where qab falls: 0
 total: 72 rows, 108 path-rows, qrt < floor on 0, qmin rises 0
 
 == C. every tick at which qmin fell to a new value below the floor: cell, leg, t, bbr_rs mode, before -> after (ms)
+c1s-400 g3/CAND-s7-r2-a1 p0 t=0.50s mode=S first tick -> 1.73
 c1s-400 g3/CAND-s7-r6-a1 p0 t=1.50s mode=B 2.12 -> 1.97
 c1d-400 g3/CAND-s42-r1-a1 p0 t=2.00s mode=B 2.11 -> 1.86
 c1d-400 g3/CAND-s42-r1-a1 p0 t=3.80s mode=B 1.86 -> 0.44
@@ -53,6 +55,7 @@ c1d-400 g3/CAND-s42-r1-a1 p1 t=1.00s mode=B 2.09 -> 1.72
 c1d-400 g3/CAND-s42-r1-a1 p1 t=1.30s mode=B 1.72 -> 0.95
 c1d-400 g3/CAND-s42-r2-a1 p0 t=3.00s mode=B 2.05 -> 0.12
 c1d-400 g3/CAND-s42-r2-a1 p1 t=0.80s mode=S 2.12 -> 1.82
+c1d-400 g3/CAND-s42-r3-a1 p0 t=0.50s mode=S first tick -> 1.86
 c1d-400 g3/CAND-s42-r3-a1 p0 t=1.00s mode=S 1.86 -> 1.86
 c1d-400 g3/CAND-s42-r3-a1 p1 t=2.50s mode=B 2.08 -> 1.42
 c1d-400 g3/CAND-s42-r4-a1 p0 t=2.30s mode=B 2.04 -> 1.82
@@ -83,10 +86,10 @@ c1d-400 g3/CAND-s7-r5-a1 p1 t=3.80s mode=B 1.81 -> 1.51
 c1d-400 g3/CAND-s7-r6-a1 p0 t=1.80s mode=B 2.02 -> 1.47
 c1d-400 g3/CAND-s7-r6-a1 p1 t=2.50s mode=B 2.07 -> 1.89
 c1d-400 g3/CAND-s7-r6-a1 p1 t=3.30s mode=B 1.89 -> 0.16
-drop ticks by bbr_rs mode: c1d-400 B=26, c1d-400 S=10, c1s-400 B=1
-c1d: 36 (row, tick) pairs carry a drop; 0 of them on both paths in the same 0.25 s tick (expected 1.8 if the two paths' drop ticks were independent and uniform over each row's ticks)
-c1s-400: 1 drop ticks, t min/median/max 1.50/1.50/1.50 s
-c1d-400: 36 drop ticks, t min/median/max 0.80/2.00/3.80 s
+drop ticks by bbr_rs mode: c1d-400 B=26, c1d-400 S=11, c1s-400 B=1, c1s-400 S=1
+c1d: 37 (row, tick) pairs carry a drop; 0 of them on both paths in the same 0.25 s tick (expected 1.9 if the two paths' drop ticks were independent and uniform over each row's ticks)
+c1s-400: 2 drop ticks, t min/median/max 0.50/1.50/1.50 s
+c1d-400: 37 drop ticks, t min/median/max 0.50/2.00/3.80 s
 
 == D. c1 deficit (floor - final qmin, ms) against load, per path-row, sorted by deficit
 c1s-400 g3/CAND-s42-r3-a1: deficit=-0.18 goodput=833 cores=1.67
