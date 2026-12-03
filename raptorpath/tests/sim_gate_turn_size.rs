@@ -11,7 +11,9 @@
 //!   witness cell (Realtime and Auto, gate on and off), the turn-size sweep at
 //!   Auto (`RWM_EMIT_BATCH=0`, `RWM_EMIT_BURST` 2..64), ρ < 1, the 70 % paced
 //!   headroom control and the frames-above-β cell (reg-handoff-gate §11.6).
-//!   `GRTG_ONLY=a,b` selects cells by exact name; `GRTG_SEEDS=42,7` the seeds.
+//!   `GRTG_ONLY=a,b` selects cells by exact name; `GRTG_SEEDS=42,7` the seeds;
+//!   `GRTG_DUMP=<dir>` keeps each child's log. Added after the first rows (doc
+//!   §9.1): ρ < 1 gate off and on a loss-free link, frames at k = 200 and 400.
 //! * `spare_bind_follows_turn_size_not_hint` (CI): the bounding test.
 //!
 //! The sim's clock is paused and the producer's backpressure poll is 1 ms, so
