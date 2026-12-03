@@ -1,7 +1,7 @@
 # place-target-machine: which machine placement's c8 fix targets (host re-read of plan 69, 2026-12-03)
 
 Nodes: `place-fix-load-term`, `place-defect-spill-queue`. Answers `place-load-law.md` §9.3 step 2 ("decide the target machine before deriving").
-Base: github/main `743e2828`. Docs and host Python on stored rows only: no cargo, no VM, no engine change. Every number is post hoc, read off plan 69's committed ledgers (`docs/l1-raw/hoff69/`) and, for one caveated line, plan 68r's (`docs/l1-raw/hoff68r/`). Scripts and outputs are in `place-target-machine/` (§6).
+Base: github/main `743e2828`. Docs and host Python on stored rows only: no VM, no engine change; the only cargo run is the reviewer's 12 simulator rows (n = 1 illustrations, §6). Every VM number is post hoc, read off plan 69's committed ledgers (`docs/l1-raw/hoff69/`) and, for one caveated line, plan 68r's (`docs/l1-raw/hoff68r/`). Scripts and outputs are in `place-target-machine/` (§6).
 
 ## 0. Result in short
 
@@ -28,7 +28,7 @@ Base: github/main `743e2828`. Docs and host Python on stored rows only: no cargo
   - The gate takes it out (B 90, sender wait 9 ms).
   - Total fast-leg wait (echo − floor): main 172 ms, R4 105 ms, G 22 ms.
   - The gate with quinn's BBR (plan 68r QK8, n = 3, an older binary, and its r1 carries `STOP68 fs-over`: 2 leaked first sends) cuts the sender wait to 7 ms but leaves 118 / 865 ms on the wires. So the c8 result needs both arms.
-- **Not measured: the gate machine at a static store.** No gate-on row ever ran with `RWM_STORE` set, so its W₉₅ is unknown. Below roughly its fast leg's window plus β (≈ 246 + 84–101 datagrams) the gate stays open, and the price decides as on main (§2).
+- **Not measured on the VM: the gate machine at a static store.** No gate-on VM row ever ran with a static store (the pool knob `RWM_STORE_PATH_POOL`, as the VM map did), so its W₉₅ is unknown. The gate opens more as the store shrinks, but gradually, not at a knee: in n = 1 simulator rows hand_bind falls from 0.68 / 0.76 at W 768 to 0.10 / 0.04 at W 320, where the source share is still 0.124 against main's 0.087 (§2, `review/simread.out`).
 - **K05's recorded fix is a gate-selected input as written** (§4):
   - The ledger verdict and `sender-queue-law.md` §2.7 say "I/W → B/β under the gate".
   - K.md's successor table lists (I/Ŵ)·s for gate off and B/x for gate on as two successors that "conflict".
@@ -76,7 +76,7 @@ Every gate-on row prints `[HOFF] gate=on`; no other row does (`c8arms-*.out` hea
 | in flight per leg | x · wire RTT (Little on the wire) | calibrated on the CAND arms against `[HOFF] F=` (quinn's bytes in flight, `hoff.rs:449`, `cur.qinfl`) divided by the leg's wire bytes per packet: ratio 1.06 on G, 0.98 on R4 (IP and UDP headers in the divisor). Applied unchanged to main |
 | quinn cwnd | per-leg `qcwnd=` bytes / wire bytes per packet | quinn's congestion window (`quinn_path_stats`) |
 | β, hand_bind | `[HOFF] p<i>[… beta= hand_bind=]`, `hoff.rs:449` | **gate on:** the gate's own row (`take_row`). **Gate off (R4, Z):** the `None =>` branch (`hoff.rs:434`, τ_o tagged `assumed`), a shadow model: what β would be, and the share of turns with B above it. It is not a gate binding, and it is reported only as shadow (`c8arms-k.out`) |
-| slow-leg share | four readings | source placements `[C8CONV-S] p<i>:sp=` (`diag.rs:1052`, `c8c_src_placed`: the first placement of each source symbol); hand-offs (Δhand); quinn transmits (Δtx); wire (`[TRUTH] egress_dgrams`, the harness's whole-row device count). The hand-off and transmit readings include resends and repair. The wire reading also counts UDP datagrams that are not DATAGRAM frames: on main's slow leg 7.9 % [6.3, 8.7] more than tx at Bulk (n = 12 G1 BASE; 7.9 % on K B), 4.9 % on main and 5.9 % on Z at Auto; R4 0.5 %, G ≤ 0.3 %, every fast leg ≤ 1.6 % (`review/rv2-*.out`, whole row) |
+| slow-leg share | four readings | source placements `[C8CONV-S] p<i>:sp=` (`diag.rs:1052`, `c8c_src_placed`: the first placement of each source symbol); hand-offs (Δhand); quinn transmits (Δtx); wire (`[TRUTH] egress_dgrams`, the harness's whole-row device count). The hand-off and transmit readings include resends and repair. The wire reading also counts UDP datagrams that are not DATAGRAM frames: on main's slow leg 7.9 % [6.3, 8.7] more than tx at Bulk (median of G1 BASE n = 12 and K B n = 6 alike; range over both), 4.9 % on main and 5.9 % on Z at Auto; R4 0.5 %, G ≤ 0.3 %, every fast leg ≤ 1.6 % (`review/rv2-*.out`, whole row) |
 | goodput | driver summary `mean_mbps` | the scorer's goodput |
 | in-order delay | client `cum=` src / ack | `tools/l1/threadp1_parse.py:143–186`, re-implemented. It reproduces the ledger's `P69ROW inorder_mean` on all 36 rows that carry it (gap ≤ 7e-16) |
 | floors | 12.7 / 42.5 ms | the measured wire RTT on the stored W 32 rows (`store-coupling.md` §2.1, G32: leg 0 at 0.17 of its link, leg 1 near idle). The netem mean loop is 10 / 40 ms and its top 16 / 50 ms. Every "queue" below is wire RTT − floor; a 2–3 ms error in the floor moves it by that much |
@@ -125,7 +125,7 @@ Ranges for every cell are in `c8arms-g1.out` and `c8arms-k.out`. Non-source data
 | total wait ms, leg 0 / 1 | 388 / 915 | 396 / 903 | 21 / 61 |
 | store at cap | 0.70 | 0.72 | 0.00 |
 
-On main at Auto, source symbols go 96 % to the fast leg, and the slow leg's link is filled by repair. This is not the spill. The price's choice agrees with the total waits (388 against 915 ms), and both legs' queues are quinn's.
+On main at Auto, source symbols go 96 % to the fast leg, and the slow leg's link is filled by non-source datagrams (kind not split here). This is not the spill. The price's choice agrees with the total waits (388 against 915 ms), and both legs' queues are quinn's.
 
 ## 2. What the gate already does to the spill queue, and what a new law would have to add
 
@@ -143,17 +143,16 @@ On main at Auto, source symbols go 96 % to the fast leg, and the slow leg's link
 - This is the only VM regime in which a gate-off placement law has work. In the simulator (round 2, `sim-c8-honest-inputs/reg7.out`), main's W₉₅ is 324.8. The best tested laws reach 298.8 (MW) and 299.2 (FWX), −8 %. The split-only bound is 277.0 (−15 %), or 292.0 (−10 %) with round 2's residuals. Nothing reaches r ≥ 0.7, which needs W₉₅ ≤ 288.4 (`place-load-law.md` §3.3).
 
 **The gate machine at saturation (store not binding):**
-- The admission does the split. The slow leg's source share is 0.167–0.168 at 0.99 link use on both legs, where the price alone gives 0.007–0.009.
+- The admission does the split. The slow leg's source share is 0.167–0.168 at 0.99 link use on both legs, where the recomputed price alone gives 0.005–0.008 (§3.1).
 - The fast leg's remaining wait is 12.2–12.5 ms on the wire plus 7.8–9.3 ms in quinn's buffer, about 22 ms in all.
   - The wire part is `bbr_rs`'s window: quinn cwnd 242–246 against a BDP of ≈ 124. That is the b̂·m̂ + A that `sender-queue-law.md` §1.3 and paper §8.4 give the controller, a δ-side quantity.
   - The buffer part is the gate's reserve: B ≈ β, by its law (`sender-queue-law.md` §2.3).
 - G holds 520–549 store symbols, never at its cap. Its slow leg's loop is 102 ms (`bbr_rs`'s window: 181 datagrams against a BDP of ≈ 85). No main row at matching goodput and store exists to compare it with.
 
 **The gate machine at a static store: NOT MEASURED.**
-- No gate-on row ever ran with `RWM_STORE` set (§1 list; `docs/l1-raw` holds none).
+- No gate-on VM row ever ran with a static store (`RWM_STORE_PATH_POOL`, the knob of the VM map and of the simulator rounds; §1 list; `docs/l1-raw` holds none).
 - By its mechanism the gate closes on a leg only when B_i ≥ β_i. While the store, not the window, limits the sender, the fast leg can take every symbol until its window (≈ 246) plus β (≈ 84–101) are full. Over that range the gate stays open, and the split is the softmax's, exactly as on main.
-- So below W ≈ 330–350 the gate machine should spill as main does (with `bbr_rs`'s window in place of quinn's). Above it the admission forces the excess onto the slow leg.
-- This is a reading of the mechanism and is **unmeasured**. It puts the gate's change in behaviour right at main's W₉₅ (334), so the gate machine's W₉₅ could land on either side of main's.
+- That reading predicts a knee near W ≈ 330–350, below which the gate machine spills as main does. **The n = 1 simulator rows do not show a knee** (`review/simread.out`): hand_bind is 0.10 / 0.04 at W 320, 0.13 / 0.07 at W 384 and 0.68 / 0.76 at W 768, and at W 320 the gate row's source share is 0.124 against main's 0.087 (W 384: 0.155). The simulator's gate is not the VM's (β 28 / 5.5 against 84–101 / 17–19, §5.1), so where the transition sits on the VM, and the gate machine's W₉₅ against main's 334, are **unmeasured**.
 
 **What a new placement law would have to add:**
 
@@ -172,9 +171,9 @@ On main at Auto, source symbols go 96 % to the fast leg, and the slow leg's link
 - On every G row (n = 24 Bulk + Auto) the gate is closed on 0.70–0.73 of fast-leg turns and 0.83–0.85 of slow-leg turns.
 - The slow leg's measured source share is 0.166–0.168 (per-arm medians; rows 0.159–0.172).
 - **The shipped price, recomputed** on each tick's logged inputs (E_i at `path.rs:443–444`, T = 0.15; ref taken as the smaller echo, as `review/rv1.py` does), gives the slow leg 0.005–0.008 on the Bulk G arms and 0.010 at Auto (tick means). The same recompute on the gate-off arms matches their measured source shares within 0.01–0.015 per arm, so it reads the law correctly. (This replaces R1.4's 0.007–0.009, which was not reproduced.)
-- **The price is overruled, not neutral.** On the median tick it gives the slow leg 0.0009–0.0022 per arm (rows 0.0001–0.007, `P_slow_shipped_med`; the 0.005–0.008 above is the tick mean), a logit about 5–7 nats below the capacity split's (logit(0.167) = −1.6). With both legs open the price decides, and it sends almost everything to the fast leg; the split comes only from the turns where the gate has closed the fast leg. Wherever the gate opens, the price takes over again.
+- **The price is overruled, not neutral.** The cost gap against the slow leg, d = (E₁ − E₀)/(ref·T), is ≈ 4.8–5.3 nats at the tick-mean probability (0.005–0.008) and ≈ 6–7 at the median tick (0.0009–0.0022 per arm, `P_slow_shipped_med`): about 5–7 nats. In logit, the price sits 4.5–5.4 below the capacity split's (logit(0.167) = −1.6). With both legs open the price decides, and it sends almost everything to the fast leg; the split comes only from the turns where the gate has closed the fast leg. Wherever the gate opens, the price takes over again.
 - So the law is degenerate over this operating range: MEASUREMENT DISCIPLINE 18 requires a ledger verdict, not a footnote.
-- **Proposed row:** K05, verdict `OVERRULED(gate on, c8 saturation)`. The price opposes the split by 5–7 nats, and the admission overrides it on 0.71 / 0.84 of turns. **Owed gauge:** the share of first sends placed with exactly one leg open, per leg, with the share placed with both open (the price's own decisions).
+- **Proposed row:** K05, verdict `DEGENERATE(c8, gate on)`, row text: "overruled, not neutral: the price opposes the capacity split by 5–7 nats (cost gap d), and the admission overrides it on 0.71 / 0.84 of turns; it decides wherever the gate opens". **Owed gauge:** the share of first sends placed with exactly one leg open, per leg, with the share placed with both open (the price's own decisions).
 - Its consequence for the target: a law derived for the gate machine is scored where the gate is open, not at c8 saturation.
 
 ### 3.2 `pending-decisions.md` item 7 was stale
@@ -231,11 +230,11 @@ That B/x measures the sender wait does not make B/x̂ a useful price term. The r
   - Where the gate is open, B = 0: the simulator's gate rows at pool W 320 / 384 read B = 0 / 0 (n = 1, `review/simread.out`), so the price is ½ŵ alone.
   - So on the gate machine the term is either equal on both legs or zero. Whatever the gate-open regime needs is Q's job.
 - **(b) x̂ is an open pick, taken silently above.** Transmit rate over the last tick (Δtx/Δt) and pacer refill rate are different quantities.
-  - With transmit rate, an under-fed leg prices one datagram at 2.9 / 1.2 / 0.8 ms at W 256 / 320 / 384, against 0.10 ms on the fast leg (reviewer's figures): starving a leg raises its price, positive feedback in exactly the spill regime.
+  - With transmit rate, an under-fed leg prices one datagram at 2.9 / 1.2 / 0.8 ms at W 256 / 320 / 384, against 0.10 ms on the fast leg (reviewer's figures, not reproducible from the committed rows): starving a leg raises its price, positive feedback in exactly the spill regime.
   - Main's slow leg hits x̂ = 0 with B > 0 on 0–5 ticks per row (`pole_ticks1`, `review/rv1-g1.out`; 1–6 on main and 0–8 on Z at Auto, `rv1-a.out`): the pole is not hypothetical.
 - **(c) ŵ already contains the wire queue**, so Q + ½ŵ counts it 1.5×. Q's definition must state what ŵ already prices (or E must be rebased on a floor that is not observable, `place-load-law.md` §1.3).
 - **(d) There are two B counters:** hand − tx (the DIAG audit, `quic.rs:345`, counted only under `RWM_DIAG`) and the gate's staged − tx. Nothing shows they agree. K11 must pick one and put it on the default path.
-- **(e) `ref` is left as it is.** One nat of price is ≈ 254 / 51 datagrams of B on main's legs and 47 / 10 on the gate machine's (reviewer's figures). A B term in the same units as ŵ is weighted by a ref that was set for ŵ alone; its scale has to be derived, not inherited.
+- **(e) `ref` is left as it is.** One nat of price is ≈ 254 / 51 datagrams of B on main's legs and 47 / 10 on the gate machine's (reviewer's figures, not reproducible from the committed rows). A B term in the same units as ŵ is weighted by a ref that was set for ŵ alone; its scale has to be derived, not inherited.
 - **(f) Placement is already gate-selected** (§4.1): a law with no gate read still runs inside a candidate set chosen by the gate bit. The direction is one formula only once that filter is retired or bounded.
 
 ### 4.3 What it waits on
@@ -256,7 +255,7 @@ Reasons:
 2. **The gate-off toll's best case is small and uncertified.** In the simulator the best tested law gives −8 % of main's W₉₅ (324.8) and the split bound −10 to −15 %; r ≥ 0.7 is not reached. The floor is unobservable, and the toll failed its gain × lag limit (`place-load-law.md` §3.3, §8.3).
 3. **On the gate machine at saturation the admission already does the split**, against the price (§3.1). The fast leg's residual is the controller's window and the gate's β, both priced elsewhere (δ, `sender-queue-law.md` §2.3).
 4. **The engineering direction converges on the gate** (Fable's note; the default-off merge). **The owner has not decided:** the default is the owner's (`reg-handoff-gate.md` §5, §17.1), and both scored guards FAILed (G1; 69c). The owner's "i want bbr fixed" (pending item 5) was about building F1, not a lean toward the gate.
-5. **The gate machine's open regime is the same problem as main's** (W below ≈ cwnd₀ + β₀, §2), and there B = 0. So Q, when derived, serves both machines and is scored on the gate-open regime.
+5. **The gate machine's open regime is the same problem as main's** (small stores, where the gate opens, §2), and there B = 0. So Q, when derived, serves both machines and is scored on the gate-open regime.
 
 **What the owner has decided, and what can ship without the owner:**
 
@@ -265,15 +264,16 @@ Reasons:
 | gate code on main, default off | done, `e0cc044e` | no |
 | gate default on | G1 FAIL (CPU and c2 goodput, RT −2.8 %); pending items 5, 7, 13; §8.4 amendment before any default change | **yes** |
 | `bbr_rs` default | 69c FAIL (c8 delay); `cc-user-bbrrs-promotion` | **yes** |
-| §3.1 ledger verdict (K05 overruled under the gate) and its owed gauge | a doc row; the gauge is a DIAG print | no |
-| `emit_source.rs:340–344` gate-selected candidate set recorded as debt | a ledger row | no |
+| §3.1 ledger verdict (K05 `DEGENERATE`, overruled under the gate) | a doc row | no |
+| its owed gauge (first sends placed with one leg open, per leg) | a DIAG print: an engine change, so binid identity or a declared change, its own commit | no |
+| `emit_source.rs:340–344` gate-selected candidate set recorded as debt | a ledger row (`MODE-SWITCH`, with K05) | no |
 | the one-formula direction (§4.2) | not a law: waits on the derivation, E15, K11, K01 (§4.3) | – (not buildable yet) |
 | host-simulator screen of the gate machine at static stores (§5.1) | specified here, not run | no |
 | any default change to placement on main | a scored guard with off-Bulk stages | no, unless it rides on the gate default |
 
 **Next, in order:**
 1. The §3.1 ledger verdict and gauge, and the §4.1 debt row.
-2. The simulator screen of §5.1. It decides whether the gate machine has a residual spill below cwnd₀ + β₀, and where its W₉₅ falls against main's.
+2. The simulator screen of §5.1. It measures how much spill the gate machine keeps as the store shrinks and the gate opens, and where its W₉₅ falls against main's.
 3. Only if that screen shows a spill on the gate machine: derive Q (`place-load-law.md` §9.3 step 3) together with the picks of §4.2, scored in the gate-open regime.
 
 ### 5.1 Simulator screen of the gate machine at static stores (specification only; not run)
@@ -289,7 +289,7 @@ The simulator's gate runs (the G row prints `[GATES]` with `RWM_HOFF_GATE=1` and
 
 And its main does not hold the VM's quinn queue (B 11 / 0 against 730–804, §4.3).
 
-- **Store knob:** `RWM_STORE_PATH_POOL = W/2` (per path), not `RWM_STORE`, which disables the dynamic cap. Both simulator baselines used the pool knob. Name the baseline in the report (the round and file its main row comes from).
+- **Store knob:** `RWM_STORE_PATH_POOL = W/2` (per path), not `RWM_STORE`, which disables the dynamic cap. The VM map and both simulator rounds used the pool knob (`sim-c8-honest-inputs.md` instrument line). **Baseline:** main's round-2 control, W₉₅ 324.8 (`sim-c8-honest-inputs/reg7.out`); rerun on the screen's own build at its seeds, and report both.
 - **Stage 0, fidelity:** at the default store, against plan 69's G rows: L, β, B, hand_bind, source / hand-off share, and both wire queues. Fix the L gap (2.05 against 7.0–7.2 ms), or declare it with its expected effect on β, before any static-store row is read.
 - **Arms:** main; `bbr_rs` alone (`RWM_QUIC_CC=bbr_rs`); gate (`RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1`).
 - **Store points:** W up to ≥ 768, plus the W 2048 control. The gate's transition is gradual, not a knee: in the n = 1 rows hand_bind goes 0.10 / 0.04 at W 320, 0.13 / 0.07 at W 384, up to 0.68 / 0.76 at W 768 (`review/simread.out`).
@@ -305,7 +305,7 @@ And its main does not hold the VM's quinn queue (B 11 / 0 against 730–804, §4
 | `review/rv2.py` (Fable's review) | an extracted `diag-ld/` and an arm | `review/rv2-g1.out`, `rv2-k.out`, `rv2-a.out`: whole-row tx, `[TRUTH]` and netem shares, `[TRUTH]`/tx per leg |
 | `review/simread.py` (Fable's review) | one simulator row's `-all.log` | `review/simread.out`, over the 12 rows in `review/simrows.tgz` |
 
-**The 12 simulator rows are n = 1 illustrations** (seed 42, one row per arm and store): main, R4 and gate at the default pool and at pool 160 (W 320) and 1 024 (W 2048), the gate also at W 384, 512 and 768. They were run by the reviewer with `sim_full_store` on a tree whose `raptorpath/src` and `tests` equal main `743e2828`. Each log's `[GATES]` line shows the gate and pool knobs; the controller is set through `FS_ENV` (`RWM_QUIC_CC=bbr_rs` on R4 and G, per the reviewer) and is not printed. They illustrate mechanisms; they score nothing.
+**The 12 simulator rows are n = 1 illustrations** (seed 42, one row per arm and store): main, R4 and gate at the default pool and at pool 160 (W 320) and 1 024 (W 2048), the gate also at W 384, 512 and 768. They were run by the reviewer with `sim_full_store` on a tree whose `raptorpath/src` and `tests` equal main `743e2828`. Each log's `[GATES]` line shows the gate and pool knobs; the controller is set through `FS_ENV` (`RWM_QUIC_CC=bbr_rs` on R4 and G, per the reviewer) and is not printed. The rows witness it: M's fast leg reads quinn cwnd 17 MB and wire RTT 88 ms, R4's 240 kB and 18 ms. They illustrate mechanisms; they score nothing.
 
 Reproduce from the repository root. Each tarball goes into its own empty directory outside the tree, then:
 
