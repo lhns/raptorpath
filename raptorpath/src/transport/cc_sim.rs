@@ -1415,6 +1415,14 @@ fn quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid() {
         wr.iter().min(),
         wr.iter().max()
     );
+    let mut prev = 'S';
+    for x in r.samples.iter() {
+        let q = x.qcc.unwrap();
+        if q.mode == 'R' && (prev != 'R' || x.w < 20 * 1254) {
+            println!("[cc_sim quinn-bhat sampler-only] R t={:?} W={} b-hat={} m-hat={}us quinn_min={}us", x.t, x.w, q.bw, q.rt_us, q.quinn_min_us);
+        }
+        prev = q.mode;
+    }
     assert!(lo as f64 >= 0.5 * link && hi as f64 <= 2.0 * link, "b-hat {lo}..{hi} not within [0.5, 2] x link {link}");
     assert!(!wr.is_empty(), "no ProbeRtt in 12 s: the window law did not execute");
     assert!(*wr.iter().min().unwrap() >= 20 * 1254, "ProbeRtt window {:?} below 20 datagrams", wr.iter().min());
