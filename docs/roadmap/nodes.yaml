@@ -10855,7 +10855,7 @@ nodes:
   title: Delete laws that no longer run
   track: model
   kind: simplification
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -10866,12 +10866,12 @@ nodes:
   lane: host-cargo
   queue_order: null
   order_reason: ''
-  start: ''
+  start: 2026-12-03
   end: ''
   folded: []
   overview: false
   plain: 'Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model''s cut-time function, four static store switches, the cross-path repair opt-in.'
-  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved).'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved). 2026-12-03: 2026-12-03 (dead-laws merged): C13 find_t_cut deleted with p_recovered_within, compute_buffer_max and the page glue (visualizer and model gates pass, no golden change; release .text identical, 4 .rodata bytes from a moved panic line). S06 confirmed already deleted by ADR-0079 (stale header reworded). F04 (four store env switches) and K08 (cross-path repair opt-in) are NOT dead: live opt-in arms with pinning tests; F04 waits on F01''s battery, K08 goes with the generation seat''s disposition. CLAUDE.md''s find_t_cut sentence is now stale (owner note). ledger: F04, K08'
 
 - id: model-ledger-corrections
   title: Correct the formula ledger against the code
@@ -11820,23 +11820,25 @@ nodes:
   notes: 'Diagnosis running from 69c1''s stored rows (docs/derivations/bbrrs-69c1-c8.md, branch raw69c1): does the paused sender with a full store (rec-defect-full-store-holes) account for it, or the slow-leg window or resend share? 2026-12-02: 2026-12-02 diagnosed from 69c1''s rows (docs/derivations/bbrrs-69c1-c8.md): the drain after the last new symbol carries most of the lost time (measured, roughly 75-100 % given tick phase: t_src reads 44.400 on 10 of 12 B rows; R4 resends +555 more in it at the same rate); the source phase is unaffected (rate 0.997, same pause share). Inferred: it is the same hole excess as the c8 delay (rec-defect-full-store-holes), paid once at the end; the gate''s drain is 0.06 s. The +625 open holes is a source-phase time mean, not a count at drain start. Size does not replicate on K (dT_tail/dD_src 0.72 on G3 against 0.27 on K; K within-arm r -0.32 B, -0.60 R4, n = 6; B''s tail moved 0.86 s between K and G3 on the same binary). Inferred: the registered 0.987 rode on K''s low B draw. No fix round by reg-bbrrs-alone 9.3''s scope (no c8 oracle cell) and 9.6.'
 
 - id: meas-defect-quinn-rttmin-below-prop
-  title: quinn's minimum RTT reads below propagation on two-path rows
+  title: Quinn minimum RTT stamped too early
   track: meas
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - docs/derivations/quinn-rttmin.md
+  - docs/derivations/quinn-rttmin/qmin_qrt.out
+  verdict_quote: the early term is quinn's per-poll receive stamp, latched by a lifetime minimum
   headline: ''
   depends_on: []
   replaced_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-03
+  end: 2026-12-03
   folded: []
   overview: false
-  plain: On stored c1d rows quinn's own minimum round-trip time reads below the link's propagation delay on 23 of 24 path-rows, down to 0.00 ms, so any law reading it gets an impossible value.
-  notes: 'Found by docs/derivations/store-holding-time.md (stored plan 69c rows). Unknown whether it is quinn''s per-path clock, ack-delay subtraction, or our reporting. Readers to find: any engine law reading rtt.min().'
+  plain: quinn times an acknowledgement from a clock reading taken before the acknowledgement arrived, and keeps the smallest such sample forever, so its minimum round-trip time can read below the link's own delay, down to zero; main's default controller reads that value.
+  notes: 'Found by docs/derivations/store-holding-time.md (stored plan 69c rows). Unknown whether it is quinn''s per-path clock, ack-delay subtraction, or our reporting. Readers to find: any engine law reading rtt.min(). 2026-12-03: 2026-12-03 diagnosed (quinn-rttmin.md, Fable-reviewed): RTT sample = max(0, poll stamp - send stamp); the endpoint driver''s once-per-poll stamp is taken before the socket drain; the lifetime min latches early samples. Below the 2 ms floor on 23 of 24 c1d and 2 of 12 c1s path-rows (single-path too); our BBR''s own-clock minimum on the same rows never is (0 of 108). Measured on bbr_rs-arm rows; main inferred. Follow-ups: meas-quinn-stamp-age, meas-quinn-rttmin-main-effect.'
 
 - id: place-defect-spill-queue
   title: At c8 placement queues the fast leg because both inputs of its load term are dishonest
@@ -12171,3 +12173,43 @@ nodes:
   overview: false
   plain: A small VM stage running our BBR with and without the hand-off gate at fixed per-path pools, to see whether the VM also holds BBR's start-up windows when the store limits the legs at full rate, and whether the gate's admission bound ever closes there. Goes into the next batched VM session.
   notes: 'From the gate static-store screen (Fable review): the VM holds start-up under app-limited sending (69b stage L 6/6, P 2/6 whole row), store-limited at full rate is unmeasured; the gate bound reads a pacer-ceiling R on the VM (69b P gate arm, c2). ledger: K15'
+
+- id: meas-quinn-stamp-age
+  title: Measure how stale quinn's stamp is
+  track: meas
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - meas-defect-quinn-rttmin-below-prop
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Read how long quinn's endpoint driver spends inside one poll (the time that ages its receive stamp) from the existing task-observation line, before building any new gauge.
+  notes: 'quinn-rttmin.md section 6: RWM_RTOBS=2 [TASK] task=qep-p<k> carries max_poll_us, long_polls, asl_inv_us/asl_none_us (task_obs.rs:454-456), no new code. A new max(a_e - now) gauge would be an upper bound and changes the binary (batch with VM work). Same stamp drives quinn''s b-hat (K14). ledger: K16'
+
+- id: meas-quinn-rttmin-main-effect
+  title: Effect of the early stamp on main
+  track: meas
+  kind: research
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - meas-defect-quinn-rttmin-below-prop
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Screen stored long runs of main on single- and two-path cells for quinn's probe window at each 10 s mark, to see whether main's controller actually runs on the latched-low minimum round trip, before spending VM time.
+  notes: 'quinn-rttmin.md section 6: only ProbeRtt (0.75 b-hat m-hat, no ack-height term) exposes m-hat alone; K14''s over-read confounds b-hat. Adds c1d and a count over status section 47''s single c1s row (5 808 B at the marks). ledger: K16'

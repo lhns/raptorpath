@@ -1270,39 +1270,6 @@ pub fn compute_delta(epsilon: f64, r: f64, rho: f64, window_size: f64, sigma2_bu
     fec_miss * p_arq / rho
 }
 
-/// P(symbol recovered within time T) using FEC + ARQ.
-pub fn p_recovered_within(t: f64, epsilon: f64, q: f64, r: f64, window_size: f64, sigma2_burst: f64) -> f64 {
-    if epsilon <= 0.0 { return 1.0; }
-    let p_fec = p_fec_normal(r, epsilon, window_size, sigma2_burst);
-    let decay = (1.0 - q).max(0.0);
-    let corrections_by_t = r * (1.0 - decay.powf(t + 1.0));
-    let r_needed = epsilon / (1.0 - epsilon);
-    let p_arq = if r_needed > 0.0 { (corrections_by_t / r_needed).min(1.0) } else { 1.0 };
-    1.0 - epsilon * (1.0 - p_fec) * (1.0 - p_arq)
-}
-
-/// Find T_cut from target reliability rho via binary search.
-/// Returns Infinity at rho=1.0. See paper §4.10.
-///
-/// Search range is capped at 10×W: if the true T_cut exceeds that (rho
-/// very close to 1 with marginal r), the capped value is returned.
-pub fn find_t_cut(epsilon: f64, q: f64, r: f64, window_size: f64, sigma2_burst: f64, target_rho: f64) -> f64 {
-    if target_rho >= 1.0 { return f64::INFINITY; }
-    if target_rho <= 0.0 || epsilon <= 0.0 { return 0.0; }
-    let mut lo: f64 = 0.0;
-    let mut hi: f64 = window_size * 10.0;
-    for _ in 0..100 {
-        if hi - lo < 0.01 { break; }
-        let mid = (lo + hi) / 2.0;
-        if p_recovered_within(mid, epsilon, q, r, window_size, sigma2_burst) < target_rho {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    hi
-}
-
 /// Maximum burst length B_max at 99.99th percentile.
 /// B_max = ceil(ln(0.0001) / ln(1-q)).
 pub fn b_max(q: f64) -> u64 {
@@ -1312,29 +1279,16 @@ pub fn b_max(q: f64) -> u64 {
     ((0.0001_f64).ln() / ln_persist).ceil() as u64
 }
 
-/// Buffer max from T_cut.
-pub fn compute_buffer_max(epsilon: f64, q: f64, r: f64, t_cut: f64) -> f64 {
-    if t_cut.is_infinite() {
-        let bmax = b_max(q) as f64;
-        let drain_rate = r * (1.0 - epsilon);
-        if drain_rate > 0.0 { bmax / drain_rate } else { bmax }
-    } else {
-        t_cut
-    }
-}
-
 /// Three-variable result.
 #[derive(Debug, Clone)]
 pub struct ThreeVarResult {
     pub r: f64,
     pub delta: f64,
     pub rho: f64,
-    pub t_cut: f64,
-    pub buffer_max: f64,
 }
 
 /// Mode 1: Given (delta, rho) -> compute r. See paper §4.10.
-pub fn solve_r_from_delta_rho(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, delta: f64, rho: f64) -> ThreeVarResult {
+pub fn solve_r_from_delta_rho(epsilon: f64, _q: f64, window_size: f64, sigma2_burst: f64, delta: f64, rho: f64) -> ThreeVarResult {
     let mut lo = epsilon / (1.0 - epsilon);
     let mut hi = 2.0;
     for _ in 0..100 {
@@ -1343,19 +1297,17 @@ pub fn solve_r_from_delta_rho(epsilon: f64, q: f64, window_size: f64, sigma2_bur
         if compute_delta(epsilon, mid, rho, window_size, sigma2_burst) > delta { lo = mid; } else { hi = mid; }
     }
     let r = hi;
-    let t_cut = find_t_cut(epsilon, q, r, window_size, sigma2_burst, rho);
-    ThreeVarResult { r, delta, rho, t_cut, buffer_max: compute_buffer_max(epsilon, q, r, t_cut) }
+    ThreeVarResult { r, delta, rho }
 }
 
 /// Mode 2: Given (r, rho) -> compute delta. See paper §4.10.
-pub fn solve_delta_from_r_rho(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, r: f64, rho: f64) -> ThreeVarResult {
+pub fn solve_delta_from_r_rho(epsilon: f64, _q: f64, window_size: f64, sigma2_burst: f64, r: f64, rho: f64) -> ThreeVarResult {
     let delta = compute_delta(epsilon, r, rho, window_size, sigma2_burst);
-    let t_cut = find_t_cut(epsilon, q, r, window_size, sigma2_burst, rho);
-    ThreeVarResult { r, delta, rho, t_cut, buffer_max: compute_buffer_max(epsilon, q, r, t_cut) }
+    ThreeVarResult { r, delta, rho }
 }
 
 /// Mode 3: Given (r, delta) -> compute rho. See paper §4.10.
-pub fn solve_rho_from_r_delta(epsilon: f64, q: f64, window_size: f64, sigma2_burst: f64, r: f64, delta: f64) -> ThreeVarResult {
+pub fn solve_rho_from_r_delta(epsilon: f64, _q: f64, window_size: f64, sigma2_burst: f64, r: f64, delta: f64) -> ThreeVarResult {
     let mut lo = 0.5;
     let mut hi = 1.0 - 1e-12;
     for _ in 0..100 {
@@ -1364,8 +1316,7 @@ pub fn solve_rho_from_r_delta(epsilon: f64, q: f64, window_size: f64, sigma2_bur
         if compute_delta(epsilon, r, mid, window_size, sigma2_burst) > delta { hi = mid; } else { lo = mid; }
     }
     let rho = lo;
-    let t_cut = find_t_cut(epsilon, q, r, window_size, sigma2_burst, rho);
-    ThreeVarResult { r, delta, rho, t_cut, buffer_max: compute_buffer_max(epsilon, q, r, t_cut) }
+    ThreeVarResult { r, delta, rho }
 }
 
 // =========================================================================

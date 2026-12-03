@@ -345,7 +345,7 @@ for (const preset of ["btn-d-bulk", "btn-d-rt"]) {
   listeners["btn-d-auto"].click();
 }
 
-// ρ dial: contract morphs; the sim honors §3.5 T_cut give-up.
+// ρ dial: contract morphs; the sim honors give-up law (ii).
 getEl("sel-npaths").value = "1";
 listeners["sel-npaths"].change();
 getEl("sl-eps").value = "0.10"; getEl("sl-q").value = "0.3"; getEl("sl-rtt").value = "80";
