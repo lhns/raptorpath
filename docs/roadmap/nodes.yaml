@@ -11883,20 +11883,22 @@ nodes:
   title: Copa's window sits at its ceiling on most c8 ticks
   track: cc
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - docs/derivations/copa-cwnd-maxclamp.md
+  - docs/derivations/copa-cwnd-maxclamp/bind.out
+  verdict_quote: 'PINNED(c2, c8): this law operates as the constant 10 000 on c8 leg 0 and c2 at Bulk and Auto'
   headline: ''
   depends_on: []
   replaced_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-03
+  end: 2026-12-03
   folded: []
   overview: false
   plain: On main's c8 runs Copa's per-path window sits at its fixed 10 000 ceiling on about half to nine tenths of the ticks, so every law that reads the window (placement's load term among them) reads a clamp, not a measurement.
-  notes: 'Measured 2026-12-02: fast-leg window at MAX_CWND on 75-90 % of late ticks on pinned c8 rows (store-coupling review; 69b k B, 69c g3 BASE and Z) and 52-65 % of leg-0 ticks on 69c1 rows (plan 70 prescore). The anchor BDP reads 16.7-19.8 k because btlbw is 13-16x the link (ledger E04). A clamp with no bind gauge; CLAUDE.md asks for a ledger verdict. Readers: placement''s load term (place-defect-spill-queue), the store law''s Copa branch.'
+  notes: 'Measured 2026-12-02: fast-leg window at MAX_CWND on 75-90 % of late ticks on pinned c8 rows (store-coupling review; 69b k B, 69c g3 BASE and Z) and 52-65 % of leg-0 ticks on 69c1 rows (plan 70 prescore). The anchor BDP reads 16.7-19.8 k because btlbw is 13-16x the link (ledger E04). A clamp with no bind gauge; CLAUDE.md asks for a ledger verdict. Readers: placement''s load term (place-defect-spill-queue), the store law''s Copa branch. 2026-12-03: 2026-12-03 verdict (copa-cwnd-maxclamp.md, Fable-reviewed; ledger K01 PINNED(c2, c8)): MAX_CWND = 10 000 has no provenance; main LATE share at the ceiling c8 Bulk leg 0 0.86, c2 Bulk 0.86 (1.00 after its onset near 20.6 s), Auto 0.82-1.00; onset never before 10.3 s, when Copa''s min_rtt steps from about 11 ms to 116-191 ms. It binds because the anchor max_bw x min_rtt is inflated through both inputs (E03, E04). The floor or the ceiling sets the window on 0.92-1.00 of ticks on main c2 and c8 leg 0; Copa''s own update law on 0.00-0.08. Fix the inputs and drop the window from its readers (placement load term, saturation filter, leak guard), not the ceiling. ledger: K01'
 
 - id: meas-defect-sim-store-halving
   title: The simulator's store cap halves on a 10 s grid in some rows
