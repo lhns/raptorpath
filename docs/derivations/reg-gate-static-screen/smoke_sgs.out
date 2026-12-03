@@ -1,76 +1,76 @@
 == 1 predicted outcome
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
    G: W95 287.2 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -46.4 [-60.4, -29.3])
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -55.8 [-74.4, -36.9])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -44.7 [-47.1, -9.6]; LATE-rate reading -40.7 [-45.8, -23.4])
+   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -50.8 [-56.3, -16.3]; LATE-rate reading -36.9 [-40.6, -24.6])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 2 gate needs more
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
-   G: W95 396.7 (first 396.7) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS MORE STORE THAN MAIN (W95(G) - W95(M) = 63.1 [44.1, 71.8])
-   D2 the gate against bbr_rs alone (attribution): THE GATE ADDS STORE OVER bbr_rs ALONE (W95(G) - W95(R) = 53.7 [30.5, 68.7])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
+   G: W95 383.4 (first 383.4) OK
+   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS MORE STORE THAN MAIN (W95(G) - W95(M) = 51.6 [46.3, 66.0]; LATE-rate reading 54.2 [48.6, 59.8])
+   D2 the gate against bbr_rs alone (attribution): THE GATE ADDS STORE OVER bbr_rs ALONE (W95(G) - W95(R) = 45.4 [34.1, 61.2]; LATE-rate reading 58.0 [52.5, 66.5])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at none of (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 3 gate removes the spill
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
-   G: W95 260.8 (first 260.8) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -72.9 [-87.1, -55.4])
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -82.2 [-102.8, -63.9])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
+   G: W95 255.2 (first 255.2) OK
+   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -76.7 [-79.2, -71.3]; LATE-rate reading -73.6 [-78.7, -46.8])
+   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -82.8 [-90.8, -65.7]; LATE-rate reading -69.7 [-74.6, -42.1])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): G REMOVES THE SPILL: S >= 0.150 shown at every W in (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 4 partly reduced
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
-   G: W95 303.3 (first 303.3) OK
-   D1 gate machine against main (store at main's rate): NOT SEPARATED (W95(G) - W95(M) = -30.3 [-40.8, 17.7])
-   D2 the gate against bbr_rs alone (attribution): NOT SEPARATED (W95(G) - W95(R) = -39.7 [-57.5, 1.2])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
+   G: W95 303.4 (first 303.4) OK
+   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -28.4 [-29.4, -2.3]; LATE-rate reading -27.5 [-32.3, -9.8])
+   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -34.6 [-37.7, -7.0]; LATE-rate reading -23.7 [-28.5, -5.0])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, PARTLY REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at [320] only
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 5 spill unresolved
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
-   G: W95 303.3 (first 303.3) OK
-   D1 gate machine against main (store at main's rate): NOT SEPARATED (W95(G) - W95(M) = -30.3 [-40.8, 17.7])
-   D2 the gate against bbr_rs alone (attribution): NOT SEPARATED (W95(G) - W95(R) = -39.7 [-57.5, 1.2])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
+   G: W95 303.4 (first 303.4) OK
+   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -28.4 [-29.4, -2.3]; LATE-rate reading -27.5 [-32.3, -9.8])
+   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -34.6 [-37.7, -7.0]; LATE-rate reading -23.7 [-28.5, -5.0])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): G: SPILL NOT RESOLVED at (256, 288, 320) (no cell's interval wholly on either side of 0.150)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 6 bbr_rs alone needs less
-   M: W95 333.6 (first 333.6) OK
-   R: W95 298.2 (first 298.2) OK
+   M: W95 331.9 (first 331.9) OK
+   R: W95 302.7 (first 302.7) OK
    G: W95 287.2 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -46.4 [-60.4, -29.3])
-   D2 the gate against bbr_rs alone (attribution): NOT SEPARATED (W95(G) - W95(R) = -11.0 [-34.1, 5.3])
-   D3 bbr_rs alone against main: bbr_rs ALONE NEEDS LESS STORE THAN MAIN (W95(R) - W95(M) = -35.4 [-49.4, -14.4])
+   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -44.7 [-47.1, -9.6]; LATE-rate reading -40.7 [-45.8, -23.4])
+   D2 the gate against bbr_rs alone (attribution): NOT SEPARATED (W95(G) - W95(R) = -15.5 [-21.6, 19.9]; LATE-rate reading -13.1 [-20.4, 0.9])
+   D3 bbr_rs alone against main: bbr_rs ALONE NEEDS LESS STORE THAN MAIN (W95(R) - W95(M) = -29.2 [-35.2, -20.7]; LATE-rate reading -27.6 [-38.9, -18.9])
    D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 7 G arm witness fails
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
    G: W95 287.2 (first 287.2) UNSCOREABLE (arm witness)
    D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (arm witness))
    D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (arm witness))
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (G UNSCOREABLE (arm witness))
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 8 global precondition fails
-   M: W95 333.6 (first 333.6) UNSCOREABLE (global: witness I)
-   R: W95 343.0 (first 343.0) UNSCOREABLE (global: witness I)
+   M: W95 331.9 (first 331.9) UNSCOREABLE (global: witness I)
+   R: W95 338.0 (first 338.0) UNSCOREABLE (global: witness I)
    G: W95 287.2 (first 287.2) UNSCOREABLE (global: witness I)
    D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (global: witness I), M UNSCOREABLE (global: witness I))
    D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (global: witness I), R UNSCOREABLE (global: witness I))
@@ -79,63 +79,73 @@
    D4' the same reading on bbr_rs alone: NOT DECIDED (R UNSCOREABLE (global: witness I))
    D4'' the same reading on main (premise check): NOT DECIDED (M UNSCOREABLE (global: witness I))
 == 9 empty static cell
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
    G: W95 nan (first nan) UNSCOREABLE (a static cell is empty or void)
    D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (a static cell is empty or void))
    D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (a static cell is empty or void))
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-9.2, 27.4])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-6.4, 21.9]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 10 crossing above 768
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
    G: W95 inf (first inf) NEEDS-MORE-grid (W95 inf)
    D1 gate machine against main (store at main's rate): NOT DECIDED (G NEEDS-MORE-grid (W95 inf))
    D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G NEEDS-MORE-grid (W95 inf))
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at none of (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 11 a deciding cell with n = 7
-   M: W95 333.6 (first 333.6) UNSCOREABLE (deciding cells [320] have n < 8)
-   R: W95 343.0 (first 343.0) OK
+   M: W95 332.1 (first 332.1) UNSCOREABLE (deciding cells [320] have n < 8)
+   R: W95 338.0 (first 338.0) OK
    G: W95 287.2 (first 287.2) OK
    D1 gate machine against main (store at main's rate): NOT DECIDED (M UNSCOREABLE (deciding cells [320] have n < 8))
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -55.8 [-75.1, -35.5])
+   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -50.8 [-56.2, -16.4]; LATE-rate reading -36.9 [-40.6, -24.6])
    D3 bbr_rs alone against main: NOT DECIDED (M UNSCOREABLE (deciding cells [320] have n < 8))
    D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 12 re-dip: the last crossing is scored
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
-   G: W95 561.2 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS MORE STORE THAN MAIN (W95(G) - W95(M) = 227.6 [212.2, 232.1])
-   D2 the gate against bbr_rs alone (attribution): THE GATE ADDS STORE OVER bbr_rs ALONE (W95(G) - W95(R) = 218.2 [198.6, 232.0])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
+   G: W95 556.0 (first 287.2) OK
+   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS MORE STORE THAN MAIN (W95(G) - W95(M) = 224.2 [220.1, 230.9]; LATE-rate reading 223.5 [213.8, 228.2])
+   D2 the gate against bbr_rs alone (attribution): THE GATE ADDS STORE OVER bbr_rs ALONE (W95(G) - W95(R) = 218.0 [207.0, 229.1]; LATE-rate reading 227.3 [217.5, 235.2])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 13 below the grid
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
    G: W95 -inf (first -inf) NEEDS-MORE-grid (W95 -inf)
    D1 gate machine against main (store at main's rate): NOT DECIDED (G NEEDS-MORE-grid (W95 -inf))
    D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G NEEDS-MORE-grid (W95 -inf))
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
    D4 the spill on the gate machine (share deficit at W 256-320): G REMOVES THE SPILL: S >= 0.150 shown at every W in (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 14 a spill share cell with n = 7
-   M: W95 333.6 (first 333.6) OK
-   R: W95 343.0 (first 343.0) OK
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
    G: W95 287.2 (first 287.2) OK
-   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -46.4 [-60.4, -29.3])
-   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -55.8 [-74.4, -36.9])
-   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 9.4 [-8.9, 28.2])
+   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -44.7 [-47.1, -9.6]; LATE-rate reading -41.5 [-48.3, -31.0])
+   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -50.8 [-56.3, -16.3]; LATE-rate reading -37.7 [-42.2, -26.8])
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.2, -0.4] -- LATE-RATE DISAGREES: the statement is start-up-sensitive)
    D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (a share cell at (256, 288, 320) has n < 8)
+   D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
+   D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
+== 15 the LATE-rate reading disagrees
+   M: W95 331.9 (first 331.9) OK
+   R: W95 338.0 (first 338.0) OK
+   G: W95 287.2 (first 287.2) OK
+   D1 gate machine against main (store at main's rate): THE GATE MACHINE NEEDS LESS STORE THAN MAIN (W95(G) - W95(M) = -44.7 [-47.1, -9.6]; LATE-rate reading 0.8 [-4.9, 4.5] -- LATE-RATE DISAGREES: the statement is start-up-sensitive)
+   D2 the gate against bbr_rs alone (attribution): THE GATE, NOT bbr_rs ALONE, CUTS THE STORE (W95(G) - W95(R) = -50.8 [-56.3, -16.3]; LATE-rate reading 4.6 [-1.1, 12.2] -- LATE-RATE DISAGREES: the statement is start-up-sensitive)
+   D3 bbr_rs alone against main: NOT SEPARATED (W95(R) - W95(M) = 6.1 [-2.8, 17.5]; LATE-rate reading -3.8 [-12.4, 0.3])
+   D4 the spill on the gate machine (share deficit at W 256-320): G KEEPS A SPILL, REDUCED: S < 0.150 shown at [256, 288, 320]; S_G > S_M shown at every W in (256, 288, 320)
    D4' the same reading on bbr_rs alone: R KEEPS MAIN'S SPILL: S < 0.150 shown at [256, 288, 320]; S_R > S_M shown at none of (256, 288, 320)
    D4'' the same reading on main (premise check): M KEEPS ITS SPILL (S < 0.150 shown at [256, 288, 320])
 == 0 failed expectations

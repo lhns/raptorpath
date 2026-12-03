@@ -85,7 +85,7 @@ It cannot answer what the VM's gate does at these stores: its reserve is not the
 - The other five rows read 190–196 datagrams and 89–101 ms, as the VM's 177–181 and 89–92 ms. The reviewer's 300 MB s42 row (182 ms) is the same state.
 - **Effect:** such a row puts a deep queue on the slow leg (≈ 130 ms more loop). At a static store that costs store on leg 1, so it lowers the row's goodput at small W. It is reported per row (`qcwnd 1 dgr`) and per cell; it is not a void, since it is the controller's own behaviour, and it would show on the VM if the VM's start-up exit were as fragile. Whether the VM's is, is not known here (§10, open question 2).
 
-**Main's default-store stalls.** All six M rows stall late at the default store. They are not used: the scored stage has no default-store cell, and its W 2048 control is a static cap (pool 1 024).
+**Main's default-store stalls.** All six M rows stall late at the default store. They are not used: the scored stage has no default-store cell, and its W 2048 control is the pool ceiling 2 048 over the dynamic law (pool 1 024), which main's W 2048 rows run below part of the time (§5).
 
 ### 2.4 Fidelity verdict (reported)
 
@@ -95,7 +95,7 @@ At the default store the simulator reproduces the gate machine's split, occupanc
 
 - **Binary.** `sim_full_store` built at this registration's commit (main `67a5ba59` plus test code and docs only), `--release --features sim,test-seams`, `RUSTFLAGS="--cfg tokio_unstable"`, in one Docker container with a fresh target volume. The identity row runs in the same container on the same binary (round 2 §7.1: a rebuild is not byte-reproducible).
 - **The controller witness** (`c02b4448`, `tests/sim_support/mod.rs`, test code only): the sim child prints `[FSCC] quic_cc=<value>` from `raptorpath::gates::get().quic_cc`, the resolved gate value `transport/quic.rs` `quic_cc_mode` selects on (`-` = unset, quinn's BBR). quinn's own echo is an `info!`, and the sim child has no tracing subscriber.
-- **Witness R (release identity).** This branch differs from `67a5ba59` only under `raptorpath/tests/` and `docs/`, neither of which enters `cargo build --release -p raptorpath`. `check_r.sh 67a5ba59 <head>` writes `identity-r.txt`; the scorer reads its `RESULT` line.
+- **Witness R (release identity).** This branch differs from `67a5ba59` only under `raptorpath/tests/` and `docs/`, neither of which enters `cargo build --release -p raptorpath`. `check_r.sh 67a5ba59 <head>` writes `identity-r.txt`; the scorer reads its `RESULT` line. The committed file is the pre-check at the registration commit; it is regenerated at the launch commit after the run.
 - **Witness I (identity row).** M W 320 s42 in the grid container must be byte-equal (`-c.log`) to round 1's fidelity row (`sim-c8-honest-inputs/fid-rows.tgz`). Stage 0 already shows it on a sibling build.
 - **Cell:** `sim_full_store.rs` defaults (SIM_LEG0 `100,2,6,0.0253,1250000,6.3`, SIM_LEG1 `20,15,10,0.0476,1250000,3.5`), Bulk, reliable, 600 MB, `FS_LIMIT_S` 120. Rows last 43–61 s of virtual time (stage 0), never 4 s.
 - **Store:** `RWM_STORE_PATH_POOL` = W/2 (`rows.sh`, as round 2): the dynamic law runs and the pool ceiling 2·pool = W binds over it. Not `RWM_STORE`.
@@ -129,6 +129,10 @@ At the default store the simulator reproduces the gate machine's split, occupanc
 5. **Static-store witness** on the survivors: C = W on ≥ 95 % of LATE ticks, at every static W (up to 768). A failing row is void; more than one in a cell voids the cell. On the gate machine the cap is set at W while the store may not fill it: that is checked on C, and the occupancy-at-cap share is a reported gauge (§8).
 6. **n per cell and field:** a static cell needs n ≥ 8 for goodput and for share; the W 2048 control needs n ≥ 16 for goodput.
 
+**The W 2048 control takes classes 1 and 4 only** (NO_DATA, STALL), as in round 2. Classes 2, 3 and 5 are defined on a cap held at W, and at W 2048 the cap is the dynamic law under the 2 048 ceiling: on the reviewer's n = 1 rows main's W 2048 cap is at 2 048 on 0.83 of LATE ticks, R's and G's on 1.00. A dip of the control's cap is part of the reference machine's rate, not a fault of the row.
+
+**The pass path, checked on real static rows** (not data): the reviewer's n = 1 static rows (same engine source, 300 MB, Windows build) renamed to this screen's arms and read by `sgs.py`'s own functions. Every arm's echoes pass except `[FSCC]` (absent in those rows, as expected); C = W on 1.00 of LATE ticks at W 320, 384, 512 and 768 for G and at W 320 for M and R, so the static-store witness does not void the gate machine's large-W cells by construction; no lost-path tick; source-collapse 0.25 s at most (M W 320). G's occupancy-at-cap share falls from 1.0 (W 320) through 0.9 (384) and 0.55 (512) to 0.0 (768): the cells above ≈ 512 measure the gate machine with a store that no longer binds (§8). `grid.sh` repeats the echo and cap check on this binary before any scored row (one W 512 row per arm at seed 999, rows moved out of the scored tree; a failure stops the run).
+
 **Lost paths are expected to differ by arm.** The class comes from quinn BBR's ProbeRtt (round 2 §6.6: the window drops to 4 × MTU at each 10 s min-RTT expiry and meets a loss run). `bbr_rs` does not run quinn's 10 s min-RTT timer (round 2 §6.6), so M is expected to lose more rows to class 2 than R and G (round 2, all main-machine arms: the window halved in 40 static rows of 1 102). Expected, not shown. That is why main's cells carry n = 12 against round 2's n = 8 minimum, and why the top-up runs for every arm.
 
 **Top-up (one round).** After the grid, `sgs.py topup` reads only the void fields and lists every cell at which any arm misses its n. Seeds 421–424 then run at those cells **for every arm** (`topup.sh`). After it, a cell short of n is unscoreable for that arm. No second round, no replacement cell.
@@ -142,6 +146,7 @@ At the default store the simulator reproduces the gate machine's split, occupanc
 - **Off the grid:** a crossing above 768 (between 768 and the control) or below 192 is NEEDS-MORE-grid, in the point estimate and in each resample; more than 10 % of resamples off the grid is NEEDS-MORE-grid too.
 - **Intervals:** a joint bootstrap, 2 000 resamples, seeded: the control's rows and every arm's static cells resampled within cell. A difference "shown" means its 90 % interval lies wholly on one side of 0.
 - **Why main's control and not round 2's pooled one.** Round 2 pooled arms of one machine. Here the machines' plateaus differ (stage 0 at the default store: 90 / 102 / 112 Mbit/s; the reviewer's n = 1 W 2048 rows: late source rates 11 540 / 11 814 / 11 877 per s), and round 1 showed a 3 % control offset moves W₉₅ by 35–40. A pooled control would move every arm's W₉₅ with the arms' mix. Main's control is one fixed reference rate, the round-2 baseline machine's, so the question reads: how much store does each machine need to carry 95 % of main's rate. Each arm's W₉₅ against **its own** W 2048 median is printed beside it, with every arm's control median and its interval; it is not scored.
+- **The LATE-rate reading (reported beside D1–D3, not scored).** Whole-row goodput includes start-up, and the arms here do not share a controller: in stage 0 goodput per LATE transmit rate differs by ≈ 4 % between R and G, and round 1 found a 3 % offset moves W₉₅ by 35–40. `sgs.py` therefore computes the same W₉₅ and bootstrap on the LATE source rate (Σλᵢ, share-valid rows, against M's W 2048 LATE rate) and prints it on each of D1–D3. The statement stays the goodput one, as the brief asks; if the LATE-rate difference's interval lies on another side, the line carries **LATE-RATE DISAGREES: the statement is start-up-sensitive**, and the result is reported as such, not as a store finding. On the reviewer's n = 1 rows gp/Σλ reads 0.0093–0.0094 for all three arms at W 320 and for R and G at W 2048, but 0.0105 for main's W 2048 row (its LATE rate dips), so the two readings can differ through the control as well.
 - **No r with base 272.8 for R and G.** The base law Σλᵢ·R̂ᵢ is main's; arms are compared by bootstrap differences. The fraction of main's excess removed is printed for information only.
 
 **Arm status** (before any line reads an arm): UNSCOREABLE if a global precondition fails (witness R; witness I; M's arm witness; the control's n < 16), if the arm's witness fails, if a static cell is empty or void (W₉₅ undefined), or if a cell bracketing its crossing has n < 8; NEEDS-MORE-grid as above; otherwise OK.
@@ -179,7 +184,7 @@ The fast leg's queue q₀ = w₀ − 16 ms is reported beside D4, not a conjunct
 
 **What the outcomes mean for the next step** (`place-target-machine.md` §5, step 3): REMOVES → no Q is needed on the gate machine at these stores; KEEPS (any form) → Q has work on the gate machine, scored in the gate-open regime, with the size given by the share deficit and W₉₅(G); NOT RESOLVED or NOT DECIDED → nothing is decided.
 
-`smoke_sgs.py` (→ `smoke_sgs.out`) drives `sgs.decide` with synthetic cells through 14 scenarios and reaches every statement above in both directions, plus NOT DECIDED by an arm witness, a global precondition, an empty cell, a deciding cell with n = 7 and a share cell with n = 7, NEEDS-MORE-grid above 768 and below 192, and a re-dip (the last crossing scored). `fixture.out` runs `sgs.py score` end to end on real-format files (round 2's slim rows renamed to M/R/G, cells cloned): it exercises the voids, witnesses I and the arm witnesses, the bootstrap and the readouts. **Neither is a result.**
+`smoke_sgs.py` (→ `smoke_sgs.out`) drives `sgs.decide` with synthetic cells through 15 scenarios and reaches every statement above in both directions, plus NOT DECIDED by an arm witness, a global precondition, an empty cell, a deciding cell with n = 7 and a share cell with n = 7, NEEDS-MORE-grid above 768 and below 192, a re-dip (the last crossing scored), and a LATE-rate reading that disagrees with the goodput reading (flagged). `fixture.out` runs `sgs.py score` end to end on real-format files (round 2's slim rows renamed to M/R/G, cells cloned): it exercises the voids, witnesses I and the arm witnesses, the bootstrap and the readouts. **Neither is a result.**
 
 ## 7. Predictions (scored three-way: HOLDS / REFUTED / NOT SHOWN or UNSCORED)
 
@@ -193,7 +198,7 @@ The fast leg's queue q₀ = w₀ − 16 ms is reported beside D4, not a conjunct
 | P4 | W₉₅(G) < 320 | n = 1 late source rates against main's W 2048: G 0.977 at W 320, 1.007 at W 384 | interval wholly below 320 | interval wholly at or above 320 |
 | P5 | D2 reads THE GATE (W₉₅(G) < W₉₅(R)) | P2 with P4 | shown | the difference wholly ≥ 0 |
 | P6 | the gate opens as the store shrinks: hand_bind leg 0 ≤ 0.25 at W 320 and ≥ 0.5 at W 768 | n = 1: 0.10 and 0.68 | both | > 0.4 at 320 or < 0.3 at 768 |
-| P7 | D4 reads G KEEPS A SPILL, REDUCED; D3 NOT SEPARATED; D1 LESS STORE | P3, P2, P4 | the line as predicted | a different scoreable statement |
+| P7 | D4 reads G KEEPS A SPILL, REDUCED; D3 NOT SEPARATED; D1 LESS STORE (scored per line by `sgs.py`) | P3, P2, P4 | the line as predicted | a different scoreable statement (NOT DECIDED: unscored) |
 
 The L gap (§2.3) predicts the direction of the sim–VM difference, not a number this screen measures; it is not scored.
 
@@ -209,11 +214,11 @@ Per row and per cell (medians, with per-seed goodput): source share and its inte
 
 ## 9. Budget, run plan, abort classes, stopping rule
 
-**Rows.** 3 arms × 13 static cells × 12 seeds = 468; 3 × 20 at W 2048 = 60; the identity row: **529**. Top-up at most 3 × 14 × 4 = 168.
+**Rows.** 3 arms × 13 static cells × 12 seeds = 468; 3 × 20 at W 2048 = 60; the identity row: **529**, plus 3 smoke rows (not data). Top-up at most 3 × 14 × 4 = 168.
 
 **Time.** Stage 0 ran 19 concurrent rows in ≈ 2.3 min each (≈ 8 rows/min on 20 CPUs, the build ≈ 7 min). The grid needs ≈ 70 min; a full top-up ≈ 25 min more. Far inside 5 h; no VM.
 
-**Launch.** `DRUSTFLAGS="--cfg tokio_unstable" dcargo.sh gs1 <this commit> 'bash /src/docs/derivations/reg-gate-static-screen/grid.sh'` (fresh target volume). `grid.sh` builds once and runs M, R and G concurrently (P = 6 each, port bases 20 000 / 22 000 / 24 000; the control after each arm's static cells at base + 1 000) and the identity row (port 26 000). Then `sgs.py topup` on the host and, if it lists cells, `topup.sh "<cells>"` in a second container on the grid's target volume (`DVOL=dctarget-gs1 dcargo.sh gs1t …`): its build is a no-op that reuses the grid's binary, and the binary's sha256 in `done` must equal the grid's (abort class binary mix-up). Then `check_r.sh 67a5ba59 <this commit> > identity-r.txt` and `sgs.py score <rows> --idm <new idM -c.log> <fid -c.log> > reg.out`, and `sgs.py rows > rows.out`.
+**Launch.** `DRUSTFLAGS="--cfg tokio_unstable" dcargo.sh gs1 <this commit> 'bash /src/docs/derivations/reg-gate-static-screen/grid.sh'` (fresh target volume). `grid.sh` builds once and runs M, R and G concurrently (P = 6 each, port bases 20 000 / 22 000 / 24 000; the control after each arm's static cells at base + 1 000) and the identity row (port 26 000). `grid.sh` first runs the smoke (§5), then the grid, then writes `/out/GRID_DONE` and waits (up to 1 h) for `/out/TOPUP`. The host runs `sgs.py topup` on the rows and writes the listed cells, or `none`, to `/out/TOPUP`; the top-up then runs in the same container on the same binary (round 2 §7.1: a rebuild is not byte-reproducible). Then `check_r.sh 67a5ba59 <this commit> > identity-r.txt` and `sgs.py score <rows> --idm <new idM -c.log> <fid -c.log> > reg.out`, and `sgs.py rows > rows.out`.
 
 **Abort classes (priority order).**
 
@@ -247,4 +252,5 @@ Per row and per cell (medians, with per-seed goodput): source share and its inte
 | `sgs.py` | the scorer (voids, witnesses, W₉₅, decision lines, predictions, readouts) |
 | `smoke_sgs.py`, `smoke_sgs.out` | the synthetic drive of every line |
 | `fixture.out` | the end-to-end run on real-format files (not a result) |
+| `identity-r.txt` | witness R pre-check at the registration commit (regenerated at launch) |
 | `grid.sh`, `topup.sh`, `check_r.sh` | the scored stage's runners and the witness-R check |

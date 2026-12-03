@@ -120,6 +120,7 @@ def load(dirs):
             ledger.append((a, W, seed, "NO_DATA", ""))
             continue
         r["seed"], r["W"], r["arm"], r["path"] = seed, W, a, f
+        r["rate"] = sum(r["lam"])   # LATE source placements per s (the start-up-free rate, §6.1)
         r["capw"] = sum(c == W for c in r["caps"]) / len(r["caps"])
         r["x"] = st0.row(f, hi.BYTES, t_lo=15.0)
         tk = late_ticks(f)
@@ -170,17 +171,17 @@ def topup(dirs):
 
 # ---------------------------------------------------------------- statistics
 
-def gp_curve(gpcells, ctl):
-    return [(w, st.median(r["gp"] for r in gpcells[w]) / ctl) for w in WS] + [(CTL, 1.0)]
+def gp_curve(gpcells, ctl, key="gp"):
+    return [(w, st.median(r[key] for r in gpcells[w]) / ctl) for w in WS] + [(CTL, 1.0)]
 
 
-def w95(gpcells, ctl):
+def w95(gpcells, ctl, key="gp"):
     """(last, first) upward crossings of 0.95 of the control by linear interpolation over the static cells, the
     control as the last point. last = the store above which every cell stays at >= 0.95 (the scored W95).
     nan if a static cell is empty; -inf below the grid; inf if the crossing lies above W 768 (off the grid)."""
     if any(len(gpcells[w]) == 0 for w in WS):
         return float("nan"), float("nan")
-    pts = gp_curve(gpcells, ctl)
+    pts = gp_curve(gpcells, ctl, key)
     ups = [w0 + (0.95 - g0) * (w1 - w0) / (g1 - g0) for (w0, g0), (w1, g1) in zip(pts, pts[1:]) if g0 < 0.95 <= g1]
     if not ups:
         return (float("-inf"), float("-inf")) if pts[0][1] >= 0.95 else (float("inf"), float("inf"))
@@ -227,17 +228,17 @@ share = lambda r: r["share"]
 
 # ---------------------------------------------------------------- the decision (pure: cells in, lines out)
 
-def boots_of(cells, seed=7):
-    """Joint bootstrap: per resample, the control (M's W 2048 goodput rows) and every arm's static cells."""
-    ctlrows = cells[("M", CTL)]["gp"]
+def boots_of(cells, seed=7, key="gp", f="gp"):
+    """Joint bootstrap: per resample, the control (M's W 2048 rows) and every arm's static cells."""
+    ctlrows = cells[("M", CTL)][f]
     if not ctlrows:
         return [{a: float("nan") for a in ARMS} for _ in range(NB)]
-    gpc = {a: {w: cells[(a, w)]["gp"] for w in WS} for a in ARMS}
+    gpc = {a: {w: cells[(a, w)][f] for w in WS} for a in ARMS}
     rnd = random.Random(seed)
     out = []
     for _ in range(NB):
-        c = st.median(r["gp"] for r in [rnd.choice(ctlrows) for _ in ctlrows])
-        out.append({a: w95({w: [rnd.choice(v) for _ in v] if v else [] for w, v in gpc[a].items()}, c)[0] for a in ARMS})
+        c = st.median(r[key] for r in [rnd.choice(ctlrows) for _ in ctlrows])
+        out.append({a: w95({w: [rnd.choice(v) for _ in v] if v else [] for w, v in gpc[a].items()}, c, key)[0] for a in ARMS})
     return out
 
 
@@ -249,6 +250,13 @@ def decide(cells, wit, glob_fail, boots=None):
     gpc = {a: {w: cells[(a, w)]["gp"] for w in WS} for a in ARMS}
     W = {a: w95(gpc[a], ctl) for a in ARMS}
     boots = boots if boots is not None else boots_of(cells)
+    # The LATE-rate reading (§6.1): the same statistic on the LATE source rate (share-valid rows), against M's W 2048
+    # LATE rate. Printed beside D1-D3; it never changes their statement, only flags a disagreement.
+    rrows = cells[("M", CTL)]["sh"]
+    rctl = st.median(r["rate"] for r in rrows) if rrows else float("nan")
+    rc = {a: {w: cells[(a, w)]["sh"] for w in WS} for a in ARMS}
+    WR = {a: (w95(rc[a], rctl, "rate")[0] if rrows else float("nan")) for a in ARMS}
+    rboots = boots_of(cells, seed=9, key="rate", f="sh") if rrows else [{a: float("nan") for a in ARMS}]
     status = {}
     for a in ARMS:
         last = W[a][0]
@@ -275,7 +283,16 @@ def decide(cells, wit, glob_fail, boots=None):
         lo, hi_ = ci([b[x] - b[y] for b in boots])
         d = W[x][0] - W[y][0]
         txt = f"W95({x}) - W95({y}) = {d:.1f} [{lo:.1f}, {hi_:.1f}]"
-        return f"{tag}: " + (f"{less} ({txt})" if hi_ < 0 else f"{more} ({txt})" if lo > 0 else f"NOT SEPARATED ({txt})")
+        rlo, rhi = ci([b[x] - b[y] for b in rboots])
+        side = (-1 if hi_ < 0 else 1 if lo > 0 else 0)
+        rside = (-1 if rhi < 0 else 1 if rlo > 0 else 0) if rlo == rlo else None
+        rtxt = f"; LATE-rate reading {WR[x] - WR[y]:.1f} [{rlo:.1f}, {rhi:.1f}]"
+        if rside is None:
+            rtxt += " (not computable)"
+        elif rside != side:
+            rtxt += " -- LATE-RATE DISAGREES: the statement is start-up-sensitive"
+        out = f"{less} ({txt}{rtxt})" if side < 0 else f"{more} ({txt}{rtxt})" if side > 0 else f"NOT SEPARATED ({txt}{rtxt})"
+        return f"{tag}: " + out
 
     lines.append(wline("G", "M", "D1 gate machine against main (store at main's rate)",
                        "THE GATE MACHINE NEEDS LESS STORE THAN MAIN", "THE GATE MACHINE NEEDS MORE STORE THAN MAIN"))
@@ -314,7 +331,7 @@ def decide(cells, wit, glob_fail, boots=None):
     lines.append("D4 the spill on the gate machine (share deficit at W 256-320): " + spill_line("G"))
     lines.append("D4' the same reading on bbr_rs alone: " + spill_line("R"))
     lines.append("D4'' the same reading on main (premise check): " + spill_line("M"))
-    return W, status, lines, boots, ctl
+    return W, status, lines, boots, ctl, WR
 
 
 # ---------------------------------------------------------------- witnesses
@@ -401,7 +418,7 @@ def score(args):
     if n(cells, "M", CTL, "gp") < CTL_MIN:
         glob_fail.append(f"control n {n(cells, 'M', CTL, 'gp')} < {CTL_MIN}")
 
-    W, status, lines, boots, ctl = decide(cells, wit, glob_fail)
+    W, status, lines, boots, ctl, WR = decide(cells, wit, glob_fail)
     print(f"== control: M's W {CTL} goodput, median {ctl:.2f} Mbit/s, n = {n(cells, 'M', CTL, 'gp')} (needs >= {CTL_MIN})")
     own = {}
     for a in ARMS:
@@ -426,6 +443,7 @@ def score(args):
     print("== decision lines (§6); each reads only the arms it names")
     for l in lines:
         print("  " + l)
+    print("  LATE-rate W95 (reported): " + " ".join(f"{a}:{WR[a]:.1f}" for a in ARMS))
 
     print("== per-cell readout (medians over valid rows; share cells n >= 8 only)")
     flds = [("share", lambda r: r["share"], 4), ("hand-off share", lambda r: r["x"].get("s_hand"), 3),
@@ -457,10 +475,10 @@ def score(args):
         print("   gp per seed at each W (Mbit/s): " + "; ".join(
             f"{w}: " + " ".join(f"{r['gp']:.1f}" for r in sorted(cells[(a, w)]["gp"], key=lambda r: r["seed"])) for w in WS + (CTL,)))
 
-    predictions(cells, W, boots, status)
+    predictions(cells, W, boots, status, lines)
 
 
-def predictions(cells, W, boots, status):
+def predictions(cells, W, boots, status, lines):
     print("== predictions (§7), three-way")
     ok = lambda a, w: n(cells, a, w, "sh") >= NMIN
     tol = lambda p: max(0.008, 0.15 * p)
@@ -514,7 +532,13 @@ def predictions(cells, W, boots, status):
     else:
         print("  P6: UNSCORED")
     # P7 the spill line
-    print("  P7 D4 reads 'G KEEPS A SPILL, REDUCED' (the predicted outcome; scored on the D4 line as printed above)")
+    # P7: the predicted statements, read off the decision lines
+    want = {"D1": "THE GATE MACHINE NEEDS LESS STORE THAN MAIN", "D3": "D3 bbr_rs alone against main: NOT SEPARATED",
+            "D4": "G KEEPS A SPILL, REDUCED"}
+    for k, txt in want.items():
+        l = next(x for x in lines if x.startswith(k + " "))
+        res = "UNSCORED" if "NOT DECIDED" in l else "HOLDS" if txt in l else "REFUTED"
+        print(f"  P7 {k} reads '{txt}': {res}")
 
 
 def rows_table(dirs):

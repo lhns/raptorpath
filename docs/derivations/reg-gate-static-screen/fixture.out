@@ -1,4 +1,4 @@
-== voids (§5.3, in order)
+== voids (§5, in order)
   NO_DATA: 11  GW288s207 GW448s204 GW512s204 GW640s204 MW2048s223 MW224s202 MW256s202 MW768s223 RW2048s223 RW224s210 RW768s223
     M: 4
     R: 3
@@ -23,7 +23,7 @@
   M: n goodput/share 192:9/10 224:7/8 256:11/12 288:12/13 304:14/14 320:12/12 336:14/14 352:0/0 384:7/7 448:10/10 512:0/0 640:0/0 768:0/0 2048:12/13
   R: n goodput/share 192:10/10 224:9/9 256:14/14 288:10/10 304:9/9 320:9/9 336:9/9 352:0/0 384:10/10 448:9/9 512:0/0 640:0/0 768:0/0 2048:12/12
   G: n goodput/share 192:10/10 224:8/8 256:14/14 288:8/8 304:9/9 320:9/9 336:10/10 352:0/0 384:8/8 448:8/8 512:0/0 640:0/0 768:0/0 2048:14/14
-== witness R (release identity): FAIL (identity-r.txt missing)
+== witness R (release identity): PASS (RESULT PASS: only raptorpath/tests/ and docs/ differ from 67a5ba59)
 == witness I (identity row): PASS (M W320 s42 -c.log byte-equal to round 1's fidelity row: True)
   arm witness M: FAIL (0/113 rows pass (gate=0, quic_cc=-, [QCC] =0, gate=on =0, pool = W/2, RWM_STORE unset); failing: ['W192s201', 'W192s202', 'W192s203', 'W192s204', 'W192s205', 'W192s206', 'W192s207', 'W192s208'])
   arm witness R: FAIL (0/101 rows pass (gate=0, quic_cc=bbr_rs, [QCC] >0, gate=on =0, pool = W/2, RWM_STORE unset); failing: ['W192s201', 'W192s202', 'W192s203', 'W192s204', 'W192s205', 'W192s206', 'W192s207', 'W192s208'])
@@ -34,18 +34,19 @@
    G W 2048: median 107.09 [106.02, 107.48] n = 14
 == W95 at M's control (scored: the last upward crossing) and at the arm's own control (reported)
   M: gp/ctl 192:0.809 224:0.853 256:0.892 288:0.926 304:0.937 320:0.949 336:0.962 352:- 384:0.993 448:1.004 512:- 640:- 768:-
-     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan; own-control W95 nan -> UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16)
+     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan; own-control W95 nan -> UNSCOREABLE (global: M's arm witness; control n 12 < 16)
   R: gp/ctl 192:0.787 224:0.834 256:0.891 288:0.940 304:0.960 320:0.976 336:0.990 352:- 384:1.018 448:1.028 512:- 640:- 768:-
-     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan; own-control W95 nan -> UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16)
+     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan; own-control W95 nan -> UNSCOREABLE (global: M's arm witness; control n 12 < 16)
   G: gp/ctl 192:0.813 224:0.857 256:0.900 288:0.938 304:0.960 320:0.975 336:0.993 352:- 384:1.018 448:1.028 512:- 640:- 768:-
-     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan; own-control W95 nan -> UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16)
+     W95 nan [nan, nan] (off-grid resamples 100.0%); first crossing nan; own-control W95 nan -> UNSCOREABLE (global: M's arm witness; control n 12 < 16)
 == decision lines (§6); each reads only the arms it names
-  D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16), M UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16))
-  D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16), R UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16))
-  D3 bbr_rs alone against main: NOT DECIDED (R UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16), M UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16))
-  D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (G UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16))
-  D4' the same reading on bbr_rs alone: NOT DECIDED (R UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16))
-  D4'' the same reading on main (premise check): NOT DECIDED (M UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16))
+  D1 gate machine against main (store at main's rate): NOT DECIDED (G UNSCOREABLE (global: M's arm witness; control n 12 < 16), M UNSCOREABLE (global: M's arm witness; control n 12 < 16))
+  D2 the gate against bbr_rs alone (attribution): NOT DECIDED (G UNSCOREABLE (global: M's arm witness; control n 12 < 16), R UNSCOREABLE (global: M's arm witness; control n 12 < 16))
+  D3 bbr_rs alone against main: NOT DECIDED (R UNSCOREABLE (global: M's arm witness; control n 12 < 16), M UNSCOREABLE (global: M's arm witness; control n 12 < 16))
+  D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (G UNSCOREABLE (global: M's arm witness; control n 12 < 16))
+  D4' the same reading on bbr_rs alone: NOT DECIDED (R UNSCOREABLE (global: M's arm witness; control n 12 < 16))
+  D4'' the same reading on main (premise check): NOT DECIDED (M UNSCOREABLE (global: M's arm witness; control n 12 < 16))
+  LATE-rate W95 (reported): M:nan R:nan G:nan
 == per-cell readout (medians over valid rows; share cells n >= 8 only)
 -- M  (W: 192 224 256 288 304 320 336 352 384 448 512 640 768 2048)
    share: 0.0067 0.0145 0.0326 0.0582 0.0686 0.0846 0.0932 - - 0.1254 - - - 0.1346
@@ -125,7 +126,9 @@
   P2 |S_R - S_M| <= 0.02 at 256-320: intervals {256: (0.0479, 0.0538), 288: (0.0471, 0.0526), 320: (0.0386, 0.0455)} -> REFUTED
   P3a S_G > S_M at 288 and 320: shown at [288, 320] -> HOLDS
   P3b S_G(320) in 0.105-0.143: 0.1251 [0.1250, 0.1264] -> HOLDS
-  P4: UNSCORED (UNSCOREABLE (global: witness R; M's arm witness; control n 12 < 16))
+  P4: UNSCORED (UNSCOREABLE (global: M's arm witness; control n 12 < 16))
   P5: UNSCORED
   P6: UNSCORED
-  P7 D4 reads 'G KEEPS A SPILL, REDUCED' (the predicted outcome; scored on the D4 line as printed above)
+  P7 D1 reads 'THE GATE MACHINE NEEDS LESS STORE THAN MAIN': UNSCORED
+  P7 D3 reads 'D3 bbr_rs alone against main: NOT SEPARATED': UNSCORED
+  P7 D4 reads 'G KEEPS A SPILL, REDUCED': UNSCORED

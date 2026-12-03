@@ -1,4 +1,4 @@
-"""Synthetic drive of sgs.decide (not data): every decision line reached both ways, plus the W95 edge cases.
+"""Synthetic drive of sgs.decide (not data): every decision line reached both ways, plus the W95 edge cases and the LATE-rate flag.
 usage: python -I smoke_sgs.py > smoke_sgs.out   (exit 1 if any expectation fails)
 """
 import os
@@ -31,12 +31,13 @@ def cellset(spec, seed=1):
         s = spec[a]
         g = curve(s["w95"]) if "w95" in s else {}
         g.update(s.get("gp", {}))
+        gr = curve(s["rate_w95"]) if "rate_w95" in s else g
         for w in sgs.WS + (sgs.CTL,):
             nn = s.get("n", {}).get(w, 12) if isinstance(s.get("n"), dict) else 12
             if w == sgs.CTL:
                 nn = 20
             sh = s["share"](w) if callable(s["share"]) else s["share"]
-            rows = [dict(gp=CTL_GP * (1.0 if w == sgs.CTL else g[w]) * (1 + rnd.gauss(0, 0.004)),
+            rows = [dict(rate=11000 * (1.0 if w == sgs.CTL else gr[w]) * (1 + rnd.gauss(0, 0.004)), gp=CTL_GP * (1.0 if w == sgs.CTL else g[w]) * (1 + rnd.gauss(0, 0.004)),
                          share=sh + rnd.gauss(0, 0.003), seed=400 + i, W=w, x={}) for i in range(nn)]
             cells[(a, w)] = {"gp": rows, "sh": rows}
     return cells
@@ -53,7 +54,7 @@ def run(name, spec, expect, wit=OKW, glob_fail=(), mutate=None):
     cells = cellset(spec)
     if mutate:
         mutate(cells)
-    W, status, lines, _, _ = sgs.decide(cells, wit, list(glob_fail))
+    W, status, lines, _, _, _ = sgs.decide(cells, wit, list(glob_fail))
     text = "\n".join(lines)
     print(f"== {name}")
     for a in sgs.ARMS:
@@ -107,6 +108,8 @@ def thin_share(c):
 
 
 run("14 a spill share cell with n = 7", base, ["D4 the spill on the gate machine (share deficit at W 256-320): NOT DECIDED (a share cell"], mutate=thin_share)
+run("15 the LATE-rate reading disagrees", dict(base, G=dict(w95=280, rate_w95=325, share=lambda w: min(0.17, ms(w) * 1.5 + 0.01))),
+    ["THE GATE MACHINE NEEDS LESS STORE THAN MAIN", "LATE-RATE DISAGREES"])
 print(f"== {len(fails)} failed expectations")
 for f in fails:
     print("  " + f)
