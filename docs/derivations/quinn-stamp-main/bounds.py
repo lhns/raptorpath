@@ -39,7 +39,7 @@ for r in R:
             P = m["D"] / 0.75
             k = P / (l["C"] * R2)            # b̂ / C above which m̂ < 2 ms (floor: an upper bound on kappa*)
             kd = P / (l["rate"] * R2) if l.get("rate") else None
-            if c != "init": s["kap"].append((k, kd, c))
+            if c != "init": s["kap"].append((k, kd, c, sum(1 for mm in l["marks"] if mm.get("D") == m["D"]) >= 2))
             worst = c if c == "init" or worst is None else ("floor" if c == "floor" and worst != "init" else worst)
             detail.append((stratum(r), r["name"][:34], i, m["t"], m["D"], c, round(k, 4), round(kd, 4) if kd else None))
         if worst: s["legcase"][worst] += 1
@@ -68,6 +68,8 @@ for k in sorted(S):
         print(f"  kappa* = (D/0.75)/(C*2ms) over floor+product dips (n={n}): min {kap[0]:.4f} median {kap[n//2]:.3f} max {kap[-1]:.3f}")
         for th in (0.05, 0.25, 0.5, 1.0, 2.1):
             print(f"    dips with kappa* < {th}: {sum(x < th for x in kap)} of {n}")
+        fpk = [x[0] for x in s["kap"] if x[3]]
+        print(f"  fingerprinted (D repeats at >= 2 marks of the path-row; the firm count): kappa* < 1 on {sum(v < 1 for v in fpk)} of {len(fpk)}, < 0.05 on {sum(v < 0.05 for v in fpk)}")
         kd = sorted(x[1] for x in s["kap"] if x[1])
         if kd: print(f"  same in units of the leg's delivered wire rate: min {kd[0]:.4f} median {kd[len(kd)//2]:.3f} max {kd[-1]:.3f}")
 print("\n=== every caught dip: stratum, row, leg, t, D, case, kappa* (link), kappa* (delivered)")

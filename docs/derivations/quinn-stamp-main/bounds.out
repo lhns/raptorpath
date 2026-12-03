@@ -11,6 +11,7 @@ windows whose lowest tick was below an init_cwnd tick in the same window, read a
     dips with kappa* < 0.5: 25 of 42
     dips with kappa* < 1.0: 32 of 42
     dips with kappa* < 2.1: 42 of 42
+  fingerprinted (D repeats at >= 2 marks of the path-row; the firm count): kappa* < 1 on 24 of 27, < 0.05 on 7
   same in units of the leg's delivered wire rate: min 0.1001 median 0.850 max 3.762
 
 69c2 B c1s: rows 12, path-rows 12, marks 92, caught 78; null (a_k + 5 s) caught 16 of 89
@@ -23,6 +24,7 @@ windows whose lowest tick was below an init_cwnd tick in the same window, read a
     dips with kappa* < 0.5: 49 of 65
     dips with kappa* < 1.0: 61 of 65
     dips with kappa* < 2.1: 65 of 65
+  fingerprinted (D repeats at >= 2 marks of the path-row; the firm count): kappa* < 1 on 45 of 48, < 0.05 on 25
   same in units of the leg's delivered wire rate: min 0.0591 median 0.509 max 1.481
 
 other c1d: rows 77, path-rows 154, marks 709, caught 389; null (a_k + 5 s) caught 53 of 642
@@ -35,6 +37,7 @@ other c1d: rows 77, path-rows 154, marks 709, caught 389; null (a_k + 5 s) caugh
     dips with kappa* < 0.5: 130 of 269
     dips with kappa* < 1.0: 240 of 269
     dips with kappa* < 2.1: 268 of 269
+  fingerprinted (D repeats at >= 2 marks of the path-row; the firm count): kappa* < 1 on 134 of 140, < 0.05 on 12
   same in units of the leg's delivered wire rate: min 0.0674 median 1.092 max 7.644
 
 other c1s: rows 187, path-rows 187, marks 994, caught 730; null (a_k + 5 s) caught 57 of 907
@@ -47,6 +50,7 @@ other c1s: rows 187, path-rows 187, marks 994, caught 730; null (a_k + 5 s) caug
     dips with kappa* < 0.5: 351 of 608
     dips with kappa* < 1.0: 483 of 608
     dips with kappa* < 2.1: 607 of 608
+  fingerprinted (D repeats at >= 2 marks of the path-row; the firm count): kappa* < 1 on 378 of 427, < 0.05 on 75
   same in units of the leg's delivered wire rate: min 0.0988 median 0.623 max 4.495
 
 === every caught dip: stratum, row, leg, t, D, case, kappa* (link), kappa* (delivered)

@@ -13,7 +13,7 @@
 #   (quinn re-enters ProbeRtt at the first non-app-limited ack > 10 s after the last entry, mod.rs:212-218);
 #   the window's lowest tick is a dip if it is <= 0.6 x the median of the leg's ticks in [a_k - 3, a_k - 0.5] s,
 #   or equals the previous caught dip exactly (b̂ ratchet x lifetime m̂ repeats one value).
-#   Null: the same rule at a_k + 5 s (mid-cycle), on the same rows.
+#   Null: the same rule on its own chain from 15 s (mid-cycle), on the same rows. The rule was chosen after seeing the rows (post hoc).
 import sys, os, re, glob, tarfile, hashlib, json
 from collections import Counter, defaultdict
 QB = b"congestion controller: BBR (shipped default"

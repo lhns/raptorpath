@@ -40,6 +40,8 @@ for c in sorted({p["cell"] for p in paths}):
     rate = [p["polls"] / p["ws"] for p in P]; mw = [p["wall"] / p["polls"] for p in P]
     off = [(p["ai"] + p["an"]) / 1e3 for p in P]; offs = [(p["ai"] + p["an"]) / p["ws"] / 1e3 for p in P]
     print(f"  polls/s p10/p50/p90 {q(rate,.1):.0f}/{q(rate,.5):.0f}/{q(rate,.9):.0f}; mean gap between poll starts {1e6/q(rate,.5):.0f} us (median row)")
+    pp = [(p["ai"] + p["an"]) / p["polls"] for p in P]
+    print(f"  off-CPU per poll (asl_inv + asl_none) / polls, us: p50 {q(pp,.5):.2f}")
     print(f"  mean poll wall p10/p50/p90 {q(mw,.1):.1f}/{q(mw,.5):.1f}/{q(mw,.9):.1f} us")
     print(f"  off-CPU inside polls (asl_inv + asl_none) per path-row, ms: p10/p50/p90/max {q(off,.1):.1f}/{q(off,.5):.1f}/{q(off,.9):.1f}/{max(off):.1f}; per s of row {q(offs,.5):.2f} ms/s (median)")
     print(f"  of which involuntary (preempted): {sum(p['ai'] for p in P)/max(1,sum(p['ai']+p['an'] for p in P)):.2f}; "
@@ -59,7 +61,7 @@ for c in sorted({p["cell"] for p in paths}):
     if L:
         offc = [l["wall"] - l["cpu"] for l in L]
         cls = {"preempted (ivcsw > 0)": [l for l in L if l["ic"] > 0], "voluntary only (vcsw > 0)": [l for l in L if l["vc"] > 0 and l["ic"] == 0],
-               "no switch counted (steal)": [l for l in L if l["vc"] == 0 and l["ic"] == 0]}
+               "no switch counted (steal, clock granularity or uncharged irq/softirq; not verified)": [l for l in L if l["vc"] == 0 and l["ic"] == 0]}
         print(f"  [LPOLL] polls >= 1 ms: {len(L)}; wall p50/p90/max {q([l['wall'] for l in L],.5)}/{q([l['wall'] for l in L],.9)}/{max(l['wall'] for l in L)} us; "
               f"cpu p50 {q([l['cpu'] for l in L],.5)} us; off-CPU share of wall {sum(offc)/sum(l['wall'] for l in L):.2f}")
         for k, v in cls.items(): print(f"    {k}: {len(v)}" + (f", wall p50 {q([l['wall'] for l in v],.5)} us" if v else ""))

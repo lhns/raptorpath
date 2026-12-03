@@ -1,6 +1,7 @@
 
 === c1d: 3 rows, 6 endpoint-driver path-rows (client side, phase xfer)
   polls/s p10/p50/p90 2266/2506/2825; mean gap between poll starts 399 us (median row)
+  off-CPU per poll (asl_inv + asl_none) / polls, us: p50 4.39
   mean poll wall p10/p50/p90 20.9/25.0/26.0 us
   off-CPU inside polls (asl_inv + asl_none) per path-row, ms: p10/p50/p90/max 43.4/64.3/71.5/71.5; per s of row 9.93 ms/s (median)
   of which involuntary (preempted): 0.42; voluntary (mutex/futex, may precede the stamp): 7.1 ms total; involuntary switches 1545
@@ -10,6 +11,7 @@
 
 === c1s: 13 rows, 13 endpoint-driver path-rows (client side, phase xfer)
   polls/s p10/p50/p90 1721/3503/3733; mean gap between poll starts 285 us (median row)
+  off-CPU per poll (asl_inv + asl_none) / polls, us: p50 3.09
   mean poll wall p10/p50/p90 20.0/21.9/23.5 us
   off-CPU inside polls (asl_inv + asl_none) per path-row, ms: p10/p50/p90/max 58.3/68.5/78.5/84.3; per s of row 11.52 ms/s (median)
   of which involuntary (preempted): 0.23; voluntary (mutex/futex, may precede the stamp): 8.5 ms total; involuntary switches 2942
@@ -19,6 +21,7 @@
 
 === c8: 57 rows, 114 endpoint-driver path-rows (client side, phase xfer)
   polls/s p10/p50/p90 551/1051/1432; mean gap between poll starts 951 us (median row)
+  off-CPU per poll (asl_inv + asl_none) / polls, us: p50 1.51
   mean poll wall p10/p50/p90 17.4/19.7/21.7 us
   off-CPU inside polls (asl_inv + asl_none) per path-row, ms: p10/p50/p90/max 6.6/13.2/21.8/27.6; per s of row 1.52 ms/s (median)
   of which involuntary (preempted): 0.06; voluntary (mutex/futex, may precede the stamp): 3.4 ms total; involuntary switches 818
@@ -31,7 +34,7 @@
   [LPOLL] polls >= 1 ms: 96; wall p50/p90/max 1495/3765/8152 us; cpu p50 62 us; off-CPU share of wall 0.63
     preempted (ivcsw > 0): 26, wall p50 1742 us
     voluntary only (vcsw > 0): 0
-    no switch counted (steal): 70, wall p50 1419 us
+    no switch counted (steal, clock granularity or uncharged irq/softirq; not verified): 70, wall p50 1419 us
     any voluntary switch (vcsw > 0, a lock or futex wait), whatever the class: 0
 
 === c1 path-rows (no max_poll_us on these binaries): row, task, polls/s, mean wall us, asl_inv ms, asl_none ms, ivcsw, wall_s
