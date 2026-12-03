@@ -896,13 +896,14 @@ The rehearsal's values are not read. The plan-53 harness gets a stub-run test be
 - **CPU per GB cannot be compared across stages or sessions** (audit §0.1). In one session it is a price, not a defect: G1's family p 0.0009 is carried by CPU clauses (c1s `cpu_cli/GB` 1.034, c2 and c8 `cpu_cli/GB` 1.08–1.09).
 - **Four clauses cannot judge** (audit §1.4): their stored B rows do not resolve a change of the size they would score. These are c1s `cpu_srv/GB`, c1d goodput, c2 `lag_E_srv` and c8 `lag_E_cli`.
 
-**Change (rank-minp, 10 000 relabellings, RNG seed 4141, one-sided and PASS iff p > 0.05 are unchanged; v2's row sizes and VOID-SHORT rule are kept):**
+**Change (rank-minp, one-sided and PASS iff p > 0.05 are unchanged; v2's row sizes and VOID-SHORT rule are kept). The null is enumerated exactly (`method="exact"`, 853 776 labellings per 12 + 12 pool), not drawn: the A/A diagnosis found Monte Carlo noise deciding borderline labels (aa5 0.0323 at N_PERM 10 000 against 0.0489 exact). v1 and v2 keep Monte Carlo as registered.**
 1. **c2: wire overhead replaces goodput.** Wire overhead = the harness's `[TRUTH]` egress datagrams summed over the cell's legs, divided by the sender's source datagrams (`src`). One-sided, higher is worse. It is a free axis at the link ceiling: the form's choice at P (`guard-offbulk.md` §3.2), not a coordinator decision. c2 goodput is reported.
    - Dry run on G1's c2 rows: B median 1.038–1.039 (rows 1.035–1.074), the stack 1.035–1.036. It is the same reading as the off-Bulk P clause (`offbulk_rows.wire_overhead`, pinned equal on G1's rows).
    - A LIVE completed row without a value on any scored clause (wire overhead included) is NO VERDICT, never a neutral rank fill. So is a slot with no live row: `score_v3` takes the 41d design (12 + 12 per cell) as a mandatory argument.
 2. **The CPU clauses are trade clauses at stage G** (form §3.4 extended to G). Every scored `cpu_cli/GB` and `cpu_srv/GB` has the band **CAND/BASE median ≤ 1.12** per cell. The band comes from S06's registered server CPU flag (+12 %, `vm-batch-1-registration.md`, VM batch 1).
    - **TRADE** iff the family reads p ≤ 0.05, the family minus the CPU clauses reads p > 0.05, and every CPU ratio is inside the band. A TRADE goes to the owner and never merges without the owner's word.
    - A CPU ratio outside the band is FAIL. So is a failing non-CPU clause.
+   - **Resolution:** identical seats shift c8 `cpu_cli/GB` by up to 2.3 % and `cpu_srv/GB` by up to 6 % (aa5 / aa7). Each ratio is printed `RESOLVED` or `EDGE` (within that distance of 1.12); EDGE does not change the label.
 3. **The blind clauses are reported, not scored:** c1s `cpu_srv/GB`, c1d goodput, c2 `lag_E_srv` and c8 `lag_E_cli`.
    - Each is printed with its median ratio and its own unadjusted one-sided p, and decides nothing.
    - c1s `cpu_srv/GB` is therefore no trade clause either.
@@ -935,8 +936,8 @@ The rehearsal's values are not read. The plan-53 harness gets a stub-run test be
 
 | ledger | v2 (registered) | v3 family p (argmin) | minus the CPU clauses | CPU ratios | v3 label |
 |---|---|---|---|---|---|
-| 69a G1 (the stack on its older binary) | 0.0009 FAIL | 0.0006 (c1s `cpu_cli/GB`) | 0.9614 | 0.84–1.087 | TRADE |
-| 69c1 G3 (`bbr_rs` alone) | 0.0017 FAIL | 0.0014 (c8 goodput; c8 in-order delay also at p 0.0001) | 0.0008 | 0.99–1.03 | FAIL |
+| 69a G1 (the stack on its older binary) | 0.0009 FAIL | 2.0·10⁻⁵ (c1s `cpu_cli/GB`) | 0.959 | 0.84–1.087 | TRADE |
+| 69c1 G3 (`bbr_rs` alone) | 0.0017 FAIL | 1.8·10⁻⁵ (c8 goodput; c8 in-order delay also at the exact floor 1/853 776) | 1.2·10⁻⁵ | 0.99–1.03 | FAIL |
 
 - Reported on G1: c2 goodput 0.995 (unadjusted p 0.0001; the rule-16 reading that failed v2) and c2 wire overhead 0.996 (p 1.0).
 - v3 does not clear `bbr_rs` alone: G3 still fails on c8 goodput and in-order delay, as the audit found at every margin.

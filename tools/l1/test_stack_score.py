@@ -219,8 +219,8 @@ a = ss.score_session({"A": stages["A"], "R": stages["R"], "P": stages["P"], "M":
 cr = a["core"]["res"]
 check("an A/A core: A c8 is a held (veto) pool and A c2 / R / P / M are scored; no ACTS is ever supplied", cr.stage_cells[("A", "c8-100")]["role"] == "veto" and cr.stage_cells[("A", "c2-100")]["role"] == "scored"
       and cr.stage_cells[("R", "c2-100")]["role"] == "scored" and a["core"]["verdict"] == "PASS" and not cr.acts, (a["core"]["verdict"], {k: v["role"] for k, v in cr.stage_cells.items()}))
-check("the session text carries CALIBRATION-OWED, A3-A7 NOT-BUILT and a STACK-LABEL line, and an absent G / C reads NO VERDICT, never PASS",
-      any("CALIBRATION-OWED" in x for x in lines) and any("A3-A7 NOT-BUILT" in x for x in lines) and lines[-1].startswith("STACK-LABEL") and a["label"] == "NO VERDICT", (lines[-1:], a["label"]))
+check("the session text carries CALIBRATION-AFTER, A3-A7 NOT-BUILT and a STACK-LABEL line, and an absent G / C reads NO VERDICT, never PASS",
+      any("CALIBRATION-AFTER" in x for x in lines) and any("A3-A7 NOT-BUILT" in x for x in lines) and lines[-1].startswith("STACK-LABEL") and a["label"] == "NO VERDICT", (lines[-1:], a["label"]))
 stages = core_ledger({("A", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}, ("R", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}, ("P", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}, ("M", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}})
 a = ss.score_session(stages, n_perm=NP, owed={}, out=quiet)
 check("core: CPU +8 % on S at every core cell and nothing else -> TRADE (every ratio inside 1.12)", a["core"]["verdict"] == "TRADE", (a["core"]["verdict"], a["core"]["res"].fired))

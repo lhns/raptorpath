@@ -7,7 +7,7 @@ a missing part reads NO VERDICT, never PASS.
     prints / writes the session's score text ending in `STACK-LABEL <label>`
 
 The label is the worse of the parts in the form's precedence (4.4): ABS-FAIL, FAIL, HOLD-CONFIRM, NO VERDICT, GUARD-BLIND (the gate member silent), TRADE, PASS. F1 is reported against S, never scored: its silence is printed
-(GUARD-BLIND F1) and changes nothing. CALIBRATION-OWED is printed until the two-seat A/A is read; A3-A7 are not built."""
+(GUARD-BLIND F1) and changes nothing. CALIBRATION-AFTER is printed: the seat calibration is not a precondition of this session (its remedies are built in) and runs before the next batch; A3-A7 are not built (cut from the registration)."""
 import os
 import sys
 
@@ -325,7 +325,7 @@ def score_session(stages, n_perm=pb.N_PERM, owed=None, out=print, stops=0):
     for name, lab in parts:
         out(f"PART {name}: {lab}")
     label = combine(parts)
-    out("CALIBRATION-OWED: the two-seat A/A (B2 vs B above, the same binary) is not yet read against a registered limit; no label is final until it is")
+    out("CALIBRATION-AFTER: not a precondition here (fresh install per group into a random slot, randomised order, exact null, B2 vs B in session at G and A c8); the seat calibration runs before the next batch")
     out("A3-A7 NOT-BUILT: the requirement readings are not computed by this scorer")
     out(f"STACK-LABEL {label}")
     return {"label": label, "parts": parts, "absolute": ab, "core": c}
