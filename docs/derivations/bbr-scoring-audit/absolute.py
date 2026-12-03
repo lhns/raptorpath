@@ -5,13 +5,13 @@
     python -I docs/derivations/bbr-scoring-audit/absolute.py > docs/derivations/bbr-scoring-audit/absolute.out
 
 Per row of the stored stages in SETS (69a G1, 69c1 G3, 69c2 C, 69b K, A, P, RT, L; G = bbr_rs + gate, R4 = bbr_rs,
-Z = arms off, B = main), read from the committed diag-ld.tgz (tarfile, nothing extracted) and the stage's ld.log:
+Z = arms off, B = main; in 69b P and L, B is the BASE-P seat `3d4d1455`, main plus the perf client's pacer knobs), read from the committed diag-ld.tgz (tarfile, nothing extracted) and the stage's ld.log:
 - E_x, W_x: per leg the median of the client [DIAG] `rtt=` (echo, includes quinn's send queue) and `wrtt=` (quinn's
   wire RTT), ms, over ticks t >= 2 s; Bq_x: median of dgq<x> hand - tx (quinn's send queue, datagrams);
 - bhat_x: median of [QCC] `qbw` (bbr_rs's bandwidth estimate, bytes/s) over t >= 2 s, over the leg's shaped rate
   C_x / 8 (QDISC line); absent on quinn-BBR rows (main and Z print no [QCC]);
 - busy_x as busy.py; D = the row's inorder_mean (ms, ld.log);
-- the A5 bound (1 + b(delta)) * (1 + q(delta)) * max_x Rtop_x, with b the stage hint's b (2 Bulk, 1 Auto, 0.5 Realtime) and
+- the in-order bound of the first draft (reported only) (1 + b(delta)) * (1 + q(delta)) * max_x Rtop_x, with b the stage hint's b (2 Bulk, 1 Auto, 0.5 Realtime) and
   q = (b + 1)/30 (paper sections 5.3, 5.4, 6.1) and Rtop_x = the leg's queue-free loop top, the sum over both directions of netem delay + jitter (QDISC
   lines: c2 16 ms; c8 legs 16 and 50 ms). E_x is NOT used for the bound: it includes the sender's own queue.
 """
