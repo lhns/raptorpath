@@ -1564,9 +1564,9 @@ rows:
   measured: "yes"
   gauge: "partial"
   fix_class: replace (bbr_rs, §48b running)
-  depends_on: []
+  depends_on: [K16]
   ships_with: []
-  evidence: "latched min_rtt collapses the c1s window (§47); c2 window 1.4-4.8x the BDP (W1 §2). On the c8 VM the over-read window does bind: it sets leg 0's queue (wire RTT = qcwnd / C), see K14; in the simulator b-hat is pinned at the clock cap, see K13"
+  evidence: "latched min_rtt collapses the c1s window (§47); c2 window 1.4-4.8x the BDP (W1 §2). On the c8 VM the over-read window does bind: it sets leg 0's queue (wire RTT = qcwnd / C), see K14; in the simulator b-hat is pinned at the clock cap, see K13. 2026-12-03 (meas-defect-quinn-rttmin-below-prop, quinn-rttmin.md): its m-hat input is K16; on the VM rtt.min() reads below the 2 ms propagation on 23 of 24 c1d path-rows (to 0.00 ms) because the receive stamp is early. Not measured on this row's own arm: the stored main-arm c1 rows are about 4 s long, before the first 10 s ProbeRtt"
 
 - id: K10
   name: bbr_rs (branch github/bbrrs-r3, not default)
@@ -1699,6 +1699,28 @@ rows:
   depends_on: [K10, K12]
   ships_with: []
   evidence: "reg-gate-static-screen.md §12 (reg.out, rows.out; btail.py, vmbeta.py, vmLR.py in reg-gate-static-screen/review/); plan 69b stage P rows docs/l1-raw/hoff69/69b/p/diag-ld.tgz"
+
+- id: K16
+  name: "quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp)"
+  area: "substrate"
+  rank: 92
+  priority: P1
+  reach: "default, every cell: the m-hat of quinn BBR (K09) on every path; under bbr_rs a gauge only ([QCC] qmin_us)"
+  loc: "quinn-proto 0.11.14 RttEstimator update and min (connection paths, lines 320-351), sample at connection mod line 1521, not in repo; stamp taken once per endpoint-driver poll (quinn 0.11.9 endpoint, line 372); gauge transport/bbr_rs.rs:1299 qcc, print net/diag.rs:976-1000"
+  formula: "sample = max(0, tau_poll - s_largest) ; rtt.min() = min over the connection's life of every sample (no ack-delay term, no expiry; reset only by a path reset, to the 333 ms initial RTT) ; tau_poll = the endpoint driver's stamp, taken before the socket is drained"
+  paper: "§8.4 (the clock: a datagram arriving after the stamp is processed with it; a single early stamp latches below the path)"
+  derivation: "cited (quinn's estimator, RFC 9002 5.2 min_rtt without its ack-delay rule); the stamp's age has no bound in quinn"
+  regime: "measured (quinn-rttmin.md §3, 72 bbr_rs path-rows of 69c g3 CAND and 69b k R4 and G): below the 2 ms propagation on 23 of 24 c1d and 2 of 12 c1s path-rows (0.00-2.06 ms), never at c2 or c8; on the same rows and send stamps bbr_rs's event-clock minimum reads 2.11-2.24 ms at c1 and never below the floor anywhere, so the early term is the receive stamp, by at least 2 ms minus the reading (up to a whole RTT, the 0.00 ms row). No estimator reset on any row"
+  clamp: "none (the saturation at 0 is the only bound)"
+  inputs: "DISHONEST: one stale poll stamp latches an impossible minimum for the connection's life"
+  modeswitch: "none"
+  verdicts: [DISHONEST-INPUT]
+  measured: "yes"
+  gauge: "partial"
+  fix_class: "replace the reader, not the field: the substrate (K09) moves to bbr_rs's own event clock (K10); no engine law may adopt rtt.min() as an RTprop (E03's candidate list); a stamp-age gauge (event clock minus quinn's stamp per ACK event) is the direct measurement still owed"
+  depends_on: []
+  ships_with: []
+  evidence: "quinn-rttmin.md (qmin_qrt.py, qmin_qrt.out on docs/l1-raw/bbrrs69c/69c1/g3 and docs/l1-raw/hoff69/69b/k). Mechanism pinned in the simulator by quinn_bbr_min_rtt_under_reads_under_stale_stamps and bbr_rs_min_rtt_never_reads_below_the_path (cc_sim; not re-run here). Why the stamp is milliseconds old on the VM is inferred, not measured"
 
 # ---------------------------------------------------------------- wasm model
 - id: M01

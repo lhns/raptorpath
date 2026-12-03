@@ -1,0 +1,128 @@
+== A. per path-row: final qmin, lifetime-min qrt (min over ticks), first tick qmin < floor (mode there), qmin rises (a reset witness: a lifetime min only falls), goodput, client cores
+c1s-400 p0 g3/CAND-s42-r1-a1: qmin_final=2.12 qrt_min=2.19 ms first_below=- rises=0 probertt_entries=0 goodput=813Mbit/s cores=1.64 ticks=14 last_t=3.8s
+c1s-400 p0 g3/CAND-s42-r2-a1: qmin_final=2.18 qrt_min=2.20 ms first_below=- rises=0 probertt_entries=0 goodput=828Mbit/s cores=1.66 ticks=14 last_t=3.8s
+c1s-400 p0 g3/CAND-s42-r3-a1: qmin_final=2.18 qrt_min=2.22 ms first_below=- rises=0 probertt_entries=0 goodput=833Mbit/s cores=1.67 ticks=14 last_t=3.8s
+c1s-400 p0 g3/CAND-s42-r4-a1: qmin_final=2.18 qrt_min=2.23 ms first_below=- rises=0 probertt_entries=0 goodput=811Mbit/s cores=1.63 ticks=14 last_t=3.8s
+c1s-400 p0 g3/CAND-s42-r5-a1: qmin_final=2.13 qrt_min=2.21 ms first_below=- rises=0 probertt_entries=0 goodput=858Mbit/s cores=1.69 ticks=13 last_t=3.5s
+c1s-400 p0 g3/CAND-s42-r6-a1: qmin_final=2.13 qrt_min=2.15 ms first_below=- rises=0 probertt_entries=0 goodput=798Mbit/s cores=1.58 ticks=14 last_t=3.8s
+c1s-400 p0 g3/CAND-s7-r1-a1: qmin_final=2.11 qrt_min=2.19 ms first_below=- rises=0 probertt_entries=0 goodput=871Mbit/s cores=1.72 ticks=13 last_t=3.5s
+c1s-400 p0 g3/CAND-s7-r2-a1: qmin_final=1.73 qrt_min=2.16 ms first_below=0.50s(S) rises=0 probertt_entries=0 goodput=857Mbit/s cores=1.69 ticks=13 last_t=3.5s
+c1s-400 p0 g3/CAND-s7-r3-a1: qmin_final=2.13 qrt_min=2.15 ms first_below=- rises=0 probertt_entries=0 goodput=861Mbit/s cores=1.69 ticks=13 last_t=3.5s
+c1s-400 p0 g3/CAND-s7-r4-a1: qmin_final=2.16 qrt_min=2.24 ms first_below=- rises=0 probertt_entries=0 goodput=876Mbit/s cores=1.70 ticks=13 last_t=3.5s
+c1s-400 p0 g3/CAND-s7-r5-a1: qmin_final=2.11 qrt_min=2.18 ms first_below=- rises=0 probertt_entries=0 goodput=823Mbit/s cores=1.62 ticks=14 last_t=3.8s
+c1s-400 p0 g3/CAND-s7-r6-a1: qmin_final=1.97 qrt_min=2.14 ms first_below=1.50s(B) rises=0 probertt_entries=0 goodput=845Mbit/s cores=1.65 ticks=14 last_t=3.8s
+c1d-400 p0 g3/CAND-s42-r1-a1: qmin_final=0.44 qrt_min=2.16 ms first_below=2.00s(B) rises=0 probertt_entries=0 goodput=717Mbit/s cores=2.23 ticks=16 last_t=4.3s
+c1d-400 p1 g3/CAND-s42-r1-a1: qmin_final=0.95 qrt_min=2.14 ms first_below=1.00s(B) rises=0 probertt_entries=0 goodput=717Mbit/s cores=2.23 ticks=16 last_t=4.3s
+c1d-400 p0 g3/CAND-s42-r2-a1: qmin_final=0.12 qrt_min=2.17 ms first_below=3.00s(B) rises=0 probertt_entries=0 goodput=827Mbit/s cores=2.27 ticks=14 last_t=3.8s
+c1d-400 p1 g3/CAND-s42-r2-a1: qmin_final=1.82 qrt_min=2.14 ms first_below=0.80s(S) rises=0 probertt_entries=0 goodput=827Mbit/s cores=2.27 ticks=14 last_t=3.8s
+c1d-400 p0 g3/CAND-s42-r3-a1: qmin_final=1.86 qrt_min=2.17 ms first_below=0.50s(S) rises=0 probertt_entries=0 goodput=794Mbit/s cores=2.20 ticks=15 last_t=4.0s
+c1d-400 p1 g3/CAND-s42-r3-a1: qmin_final=1.42 qrt_min=2.14 ms first_below=2.50s(B) rises=0 probertt_entries=0 goodput=794Mbit/s cores=2.20 ticks=15 last_t=4.0s
+c1d-400 p0 g3/CAND-s42-r4-a1: qmin_final=1.82 qrt_min=2.18 ms first_below=2.30s(B) rises=0 probertt_entries=0 goodput=796Mbit/s cores=2.21 ticks=15 last_t=4.0s
+c1d-400 p1 g3/CAND-s42-r4-a1: qmin_final=1.05 qrt_min=2.14 ms first_below=1.30s(S) rises=0 probertt_entries=0 goodput=796Mbit/s cores=2.21 ticks=15 last_t=4.0s
+c1d-400 p0 g3/CAND-s42-r5-a1: qmin_final=1.93 qrt_min=2.16 ms first_below=1.80s(B) rises=0 probertt_entries=0 goodput=871Mbit/s cores=2.30 ticks=13 last_t=3.5s
+c1d-400 p1 g3/CAND-s42-r5-a1: qmin_final=1.92 qrt_min=2.14 ms first_below=2.00s(B) rises=0 probertt_entries=0 goodput=871Mbit/s cores=2.30 ticks=13 last_t=3.5s
+c1d-400 p0 g3/CAND-s42-r6-a1: qmin_final=1.29 qrt_min=2.14 ms first_below=1.00s(S) rises=0 probertt_entries=0 goodput=861Mbit/s cores=2.30 ticks=13 last_t=3.5s
+c1d-400 p1 g3/CAND-s42-r6-a1: qmin_final=0.35 qrt_min=2.12 ms first_below=1.30s(S) rises=0 probertt_entries=0 goodput=861Mbit/s cores=2.30 ticks=13 last_t=3.5s
+c1d-400 p0 g3/CAND-s7-r1-a1: qmin_final=2.06 qrt_min=2.12 ms first_below=- rises=0 probertt_entries=0 goodput=855Mbit/s cores=2.30 ticks=13 last_t=3.5s
+c1d-400 p1 g3/CAND-s7-r1-a1: qmin_final=1.71 qrt_min=2.14 ms first_below=3.50s(B) rises=0 probertt_entries=0 goodput=855Mbit/s cores=2.30 ticks=13 last_t=3.5s
+c1d-400 p0 g3/CAND-s7-r2-a1: qmin_final=1.45 qrt_min=2.12 ms first_below=1.50s(B) rises=0 probertt_entries=0 goodput=784Mbit/s cores=2.19 ticks=15 last_t=4.0s
+c1d-400 p1 g3/CAND-s7-r2-a1: qmin_final=1.88 qrt_min=2.15 ms first_below=3.50s(B) rises=0 probertt_entries=0 goodput=784Mbit/s cores=2.19 ticks=15 last_t=4.0s
+c1d-400 p0 g3/CAND-s7-r3-a1: qmin_final=0.96 qrt_min=2.17 ms first_below=2.00s(B) rises=0 probertt_entries=0 goodput=749Mbit/s cores=2.14 ticks=16 last_t=4.3s
+c1d-400 p1 g3/CAND-s7-r3-a1: qmin_final=0.32 qrt_min=2.13 ms first_below=3.00s(B) rises=0 probertt_entries=0 goodput=749Mbit/s cores=2.14 ticks=16 last_t=4.3s
+c1d-400 p0 g3/CAND-s7-r4-a1: qmin_final=1.73 qrt_min=2.11 ms first_below=0.80s(S) rises=0 probertt_entries=0 goodput=824Mbit/s cores=2.29 ticks=14 last_t=3.8s
+c1d-400 p1 g3/CAND-s7-r4-a1: qmin_final=0.00 qrt_min=2.15 ms first_below=2.00s(S) rises=0 probertt_entries=0 goodput=824Mbit/s cores=2.29 ticks=14 last_t=3.8s
+c1d-400 p0 g3/CAND-s7-r5-a1: qmin_final=1.16 qrt_min=2.17 ms first_below=1.00s(S) rises=0 probertt_entries=0 goodput=723Mbit/s cores=2.02 ticks=16 last_t=4.3s
+c1d-400 p1 g3/CAND-s7-r5-a1: qmin_final=1.51 qrt_min=2.16 ms first_below=1.50s(S) rises=0 probertt_entries=0 goodput=723Mbit/s cores=2.02 ticks=16 last_t=4.3s
+c1d-400 p0 g3/CAND-s7-r6-a1: qmin_final=1.47 qrt_min=2.14 ms first_below=1.80s(B) rises=0 probertt_entries=0 goodput=836Mbit/s cores=2.30 ticks=14 last_t=3.8s
+c1d-400 p1 g3/CAND-s7-r6-a1: qmin_final=0.16 qrt_min=2.17 ms first_below=2.50s(B) rises=0 probertt_entries=0 goodput=836Mbit/s cores=2.30 ticks=14 last_t=3.8s
+
+== B. per cell and leg: rows with final qmin < floor, rows with lifetime-min qrt < floor; qmin / qrt min, median, max (ms); qrt - qmin median; qmin rises in total
+c2-100 p0: rows=24 qmin<floor=0 qrt<floor=0 qmin 5.18/6.83/9.14 qrt 5.22/6.91/9.16 gap_med=0.05 rises=0
+c8-100 p0: rows=24 qmin<floor=0 qrt<floor=0 qmin 5.12/6.08/8.20 qrt 5.16/6.12/8.22 gap_med=0.04 rises=0
+c8-100 p1: rows=24 qmin<floor=0 qrt<floor=0 qmin 31.82/33.65/36.90 qrt 31.85/33.67/36.94 gap_med=0.04 rises=0
+c1s-400 p0: rows=12 qmin<floor=2 qrt<floor=0 qmin 1.73/2.13/2.18 qrt 2.14/2.19/2.24 gap_med=0.07 rises=0
+c1d-400 p0: rows=12 qmin<floor=11 qrt<floor=0 qmin 0.12/1.47/2.06 qrt 2.11/2.16/2.18 gap_med=0.68 rises=0
+c1d-400 p1: rows=12 qmin<floor=12 qrt<floor=0 qmin 0.00/1.42/1.92 qrt 2.12/2.14/2.17 gap_med=1.10 rises=0
+
+== C. every tick at which qmin fell to a new value below the floor: cell, leg, t, bbr_rs mode, before -> after (ms)
+c1s-400 g3/CAND-s7-r6-a1 p0 t=1.50s mode=B 2.12 -> 1.97
+c1d-400 g3/CAND-s42-r1-a1 p0 t=2.00s mode=B 2.11 -> 1.86
+c1d-400 g3/CAND-s42-r1-a1 p0 t=3.80s mode=B 1.86 -> 0.44
+c1d-400 g3/CAND-s42-r1-a1 p1 t=1.00s mode=B 2.09 -> 1.72
+c1d-400 g3/CAND-s42-r1-a1 p1 t=1.30s mode=B 1.72 -> 0.95
+c1d-400 g3/CAND-s42-r2-a1 p0 t=3.00s mode=B 2.05 -> 0.12
+c1d-400 g3/CAND-s42-r2-a1 p1 t=0.80s mode=S 2.12 -> 1.82
+c1d-400 g3/CAND-s42-r3-a1 p0 t=1.00s mode=S 1.86 -> 1.86
+c1d-400 g3/CAND-s42-r3-a1 p1 t=2.50s mode=B 2.08 -> 1.42
+c1d-400 g3/CAND-s42-r4-a1 p0 t=2.30s mode=B 2.04 -> 1.82
+c1d-400 g3/CAND-s42-r4-a1 p1 t=1.30s mode=S 2.12 -> 1.99
+c1d-400 g3/CAND-s42-r4-a1 p1 t=1.50s mode=S 1.99 -> 1.79
+c1d-400 g3/CAND-s42-r4-a1 p1 t=2.00s mode=B 1.79 -> 1.05
+c1d-400 g3/CAND-s42-r5-a1 p0 t=1.80s mode=B 2.09 -> 1.97
+c1d-400 g3/CAND-s42-r5-a1 p0 t=2.50s mode=B 1.97 -> 1.93
+c1d-400 g3/CAND-s42-r5-a1 p1 t=2.00s mode=B 2.07 -> 1.94
+c1d-400 g3/CAND-s42-r5-a1 p1 t=3.00s mode=B 1.94 -> 1.92
+c1d-400 g3/CAND-s42-r6-a1 p0 t=1.00s mode=S 2.10 -> 1.29
+c1d-400 g3/CAND-s42-r6-a1 p1 t=1.30s mode=S 2.04 -> 0.35
+c1d-400 g3/CAND-s7-r1-a1 p1 t=3.50s mode=B 2.00 -> 1.71
+c1d-400 g3/CAND-s7-r2-a1 p0 t=1.50s mode=B 2.10 -> 1.91
+c1d-400 g3/CAND-s7-r2-a1 p0 t=1.80s mode=B 1.91 -> 1.60
+c1d-400 g3/CAND-s7-r2-a1 p0 t=2.80s mode=B 1.60 -> 1.45
+c1d-400 g3/CAND-s7-r2-a1 p1 t=3.50s mode=B 2.01 -> 1.88
+c1d-400 g3/CAND-s7-r3-a1 p0 t=2.00s mode=B 2.01 -> 1.68
+c1d-400 g3/CAND-s7-r3-a1 p0 t=2.50s mode=B 1.68 -> 0.96
+c1d-400 g3/CAND-s7-r3-a1 p1 t=3.00s mode=B 2.07 -> 0.32
+c1d-400 g3/CAND-s7-r4-a1 p0 t=0.80s mode=S 2.09 -> 2.00
+c1d-400 g3/CAND-s7-r4-a1 p0 t=1.80s mode=B 2.00 -> 1.73
+c1d-400 g3/CAND-s7-r4-a1 p1 t=2.00s mode=S 2.11 -> 0.00
+c1d-400 g3/CAND-s7-r5-a1 p0 t=1.00s mode=S 2.15 -> 1.91
+c1d-400 g3/CAND-s7-r5-a1 p0 t=1.80s mode=B 1.91 -> 1.16
+c1d-400 g3/CAND-s7-r5-a1 p1 t=1.50s mode=S 2.01 -> 1.81
+c1d-400 g3/CAND-s7-r5-a1 p1 t=3.80s mode=B 1.81 -> 1.51
+c1d-400 g3/CAND-s7-r6-a1 p0 t=1.80s mode=B 2.02 -> 1.47
+c1d-400 g3/CAND-s7-r6-a1 p1 t=2.50s mode=B 2.07 -> 1.89
+c1d-400 g3/CAND-s7-r6-a1 p1 t=3.30s mode=B 1.89 -> 0.16
+drop ticks by bbr_rs mode: c1d-400 B=26, c1d-400 S=10, c1s-400 B=1
+c1d: 36 (row, tick) pairs carry a drop; 0 of them on both paths in the same 0.25 s tick (expected 1.8 if the two paths' drop ticks were independent and uniform over each row's ticks)
+c1s-400: 1 drop ticks, t min/median/max 1.50/1.50/1.50 s
+c1d-400: 36 drop ticks, t min/median/max 0.80/2.00/3.80 s
+
+== D. c1 deficit (floor - final qmin, ms) against load, per path-row, sorted by deficit
+c1s-400 g3/CAND-s42-r3-a1: deficit=-0.18 goodput=833 cores=1.67
+c1s-400 g3/CAND-s42-r4-a1: deficit=-0.18 goodput=811 cores=1.63
+c1s-400 g3/CAND-s42-r2-a1: deficit=-0.18 goodput=828 cores=1.66
+c1s-400 g3/CAND-s7-r4-a1: deficit=-0.16 goodput=876 cores=1.70
+c1s-400 g3/CAND-s42-r5-a1: deficit=-0.13 goodput=858 cores=1.69
+c1s-400 g3/CAND-s42-r6-a1: deficit=-0.13 goodput=798 cores=1.58
+c1s-400 g3/CAND-s7-r3-a1: deficit=-0.13 goodput=861 cores=1.69
+c1s-400 g3/CAND-s42-r1-a1: deficit=-0.12 goodput=813 cores=1.64
+c1s-400 g3/CAND-s7-r1-a1: deficit=-0.11 goodput=871 cores=1.72
+c1s-400 g3/CAND-s7-r5-a1: deficit=-0.11 goodput=823 cores=1.62
+c1s-400 g3/CAND-s7-r6-a1: deficit=+0.03 goodput=845 cores=1.65
+c1s-400 g3/CAND-s7-r2-a1: deficit=+0.27 goodput=857 cores=1.69
+c1s-400: goodput median 845 Mbit/s, client cores median 1.67
+c1d-400 g3/CAND-s7-r1-a1: deficit=-0.06 goodput=855 cores=2.30
+c1d-400 g3/CAND-s42-r5-a1: deficit=+0.07 goodput=871 cores=2.30
+c1d-400 g3/CAND-s42-r5-a1: deficit=+0.08 goodput=871 cores=2.30
+c1d-400 g3/CAND-s7-r2-a1: deficit=+0.12 goodput=784 cores=2.19
+c1d-400 g3/CAND-s42-r3-a1: deficit=+0.14 goodput=794 cores=2.20
+c1d-400 g3/CAND-s42-r2-a1: deficit=+0.18 goodput=827 cores=2.27
+c1d-400 g3/CAND-s42-r4-a1: deficit=+0.18 goodput=796 cores=2.21
+c1d-400 g3/CAND-s7-r4-a1: deficit=+0.27 goodput=824 cores=2.29
+c1d-400 g3/CAND-s7-r1-a1: deficit=+0.29 goodput=855 cores=2.30
+c1d-400 g3/CAND-s7-r5-a1: deficit=+0.49 goodput=723 cores=2.02
+c1d-400 g3/CAND-s7-r6-a1: deficit=+0.53 goodput=836 cores=2.30
+c1d-400 g3/CAND-s7-r2-a1: deficit=+0.55 goodput=784 cores=2.19
+c1d-400 g3/CAND-s42-r3-a1: deficit=+0.58 goodput=794 cores=2.20
+c1d-400 g3/CAND-s42-r6-a1: deficit=+0.71 goodput=861 cores=2.30
+c1d-400 g3/CAND-s7-r5-a1: deficit=+0.84 goodput=723 cores=2.02
+c1d-400 g3/CAND-s42-r4-a1: deficit=+0.95 goodput=796 cores=2.21
+c1d-400 g3/CAND-s7-r3-a1: deficit=+1.04 goodput=749 cores=2.14
+c1d-400 g3/CAND-s42-r1-a1: deficit=+1.05 goodput=717 cores=2.23
+c1d-400 g3/CAND-s42-r1-a1: deficit=+1.56 goodput=717 cores=2.23
+c1d-400 g3/CAND-s42-r6-a1: deficit=+1.65 goodput=861 cores=2.30
+c1d-400 g3/CAND-s7-r3-a1: deficit=+1.68 goodput=749 cores=2.14
+c1d-400 g3/CAND-s7-r6-a1: deficit=+1.84 goodput=836 cores=2.30
+c1d-400 g3/CAND-s42-r2-a1: deficit=+1.88 goodput=827 cores=2.27
+c1d-400 g3/CAND-s7-r4-a1: deficit=+2.00 goodput=824 cores=2.29
+c1d-400: goodput median 824 Mbit/s, client cores median 2.27
