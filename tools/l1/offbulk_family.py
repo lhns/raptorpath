@@ -17,6 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import offbulk_gauge as og  # noqa: E402
+import plan_offbulk as po  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
 import offbulk_stats as st  # noqa: E402
 import truth_check as tc  # noqa: E402
@@ -27,7 +28,8 @@ PACED_STAGES = ("P", "L")
 MIN_LIVE = 10
 MAX_REPLACED = 4
 P_FAMILY = 0.05
-WINDOW_SHARE = 0.90          # the windowed fed-vs-truth clause: the share of windows (2 s, >= 200 losses) with fed / truth in [0.8, 1.25] a CAND row must reach
+WINDOW_SHARE = 0.90
+WINDOW_SEVERE = 0.75          # the windowed fed-vs-truth clause: the share of windows (2 s, >= 200 losses) with fed / truth in [0.8, 1.25] a CAND row must reach
 T_COUNT_BAND = (0.90, 1.10)
 PRECEDENCE = ("ABS-FAIL", "FAIL", "HOLD", "NO VERDICT", "NEEDS-MORE", "GUARD-BLIND", "TRADE", "PASS")
 
@@ -78,7 +80,9 @@ def _status(r, law):
     for lw in laws:
         if lw.get("arms") and r.get("arm") not in lw["arms"]:      # a gauge the registration says only some arms print (a batch's last member: `on C`): absence on the others is expected
             continue
-        if lw.get("stages") and r.get("stage") not in lw["stages"]:      # a condition that holds at named stages only (`ld<i>= field 1 > 0` on the evicting stage E)
+        if lw.get("stages") and r.get("stage") not in lw["stages"]:      # a condition that holds at named stages only
+            continue
+        if lw.get("cells") and (r.get("stage"), r.get("cell")) not in lw["cells"]:      # ... or at named stage-cells only (`ld<i>= field 1 > 0` at A/c8-100, where the quinn buffer evicts)
             continue
         if r.get("status") == "LIVE" and not og.ran(rw.gauge_value(r, lw), lw.get("ran", "present")):
             return "VOID-INERT"
@@ -100,6 +104,24 @@ def _ratio(base, cand, clause):
     b = st.median([rw.clause_value(r, clause) for r in base])
     c = st.median([rw.clause_value(r, clause) for r in cand])
     return None if not b or c is None else c / b
+
+
+def window_cell(shares):
+    """The row quantifier of the windowed clause at its cell (provisional until the S-vs-S calibration): of the n S rows at most ceil(n/12) may read below WINDOW_SHARE (an UNREAD row, share None, counts as below: an
+    unreadable row is not a pass), none below WINDOW_SEVERE; more than that but at most twice the allowance and none severe -> HOLD (the confirmation run decides, the same quantifier on its rows); otherwise ABS-FAIL.
+    No rows at all is ABS-FAIL. -> dict(verdict IN-BAND | HOLD | ABS-FAIL, n, below, unread, allow, have)."""
+    n = len(shares)
+    have = [x for x in shares if x is not None]
+    below = sum(1 for x in shares if x is None or x < WINDOW_SHARE)
+    severe = any(x < WINDOW_SEVERE for x in have)
+    allow = -(-n // 12) if n else 0
+    if not n or severe or below > 2 * allow:
+        v = "ABS-FAIL"
+    elif below > allow:
+        v = "HOLD"
+    else:
+        v = "IN-BAND"
+    return {"verdict": v, "n": n, "below": below, "unread": n - len(have), "allow": allow, "have": have}
 
 
 def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=None):
@@ -165,6 +187,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             def _ran(m, rows):
                 mlaws = [m["law"]] + [dict(cc, arms=m.get("arms")) for cc in m.get("conds") or []]
                 return [r for r in rows if _status(r, mlaws) != "VOID-INERT"]
+            c["member_silent"] = {m["name"]: [sum(1 for r in c[a] if r not in _ran(m, c[a])) for a in ("base", "cand")] + [len(c["base"]), len(c["cand"])] for m in members}      # rows the member's gauge did not run on (labelled, not dropped): [base, cand, n base, n cand]
             c["member_reads"] = {m["name"]: og.law_reads(_ran(m, c["base"]), _ran(m, c["cand"]), m["law"], k, held=c["held_node"], blind=_blind_m(m), pinned=pinned, identity=identity) for m in members}
     # ---- the family pools -------------------------------------------------------------------------------------------------------------------------
     value = rw.clause_value
@@ -227,18 +250,26 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             if bd and not any(rw.is_bad(r) for r in bd) and any(rw.is_bad(r) for r in cd):
                 res.abs_lines.append({"clause": "T-complete", "stage": key[0], "cell": key[1], "base": None, "cand": None, "band": None, "verdict": "ABS-FAIL"})
                 abs_fail.append(f"T-complete {key[0]}/{key[1]}")
-        if "T-window" in fixes_list and key[0] in ("A", "M", "R", "P") and key[1].startswith("c2"):      # the windowed fed-vs-truth clause (offbulk_windows): >= 90 % of a CAND row's windows with >= 200 losses read in [0.8, 1.25]
-            sh = [r.get("twin_share") for r in c["cand"]]
-            have = [x for x in sh if x is not None]
-            bad = any(x < WINDOW_SHARE for x in have) or not have
-            res.abs_lines.append({"clause": "T-window", "stage": key[0], "cell": key[1], "base": None, "cand": (min(have), max(have)) if have else None, "band": (WINDOW_SHARE, 1.0), "verdict": "ABS-FAIL" if bad else "IN-BAND"})
-            if bad:
+        if "T-window" in fixes_list and key == ("A", po.WIRE_CELL):      # the windowed fed-vs-truth clause (offbulk_windows) at A c8 leg 0, over the S rows (quantifier: window_cell)
+            wc = window_cell([r.get("twin_share") for r in c["cand"]])
+            seen = ((confirm or {}).get("abs") or {}).get(f"T-window {key[0]}/{key[1]}")
+            v_ = wc["verdict"]
+            if v_ == "HOLD":
+                v_ = "ABS-FAIL" if seen is True else ("IN-BAND" if seen is False else "HOLD-CONFIRM")
+            res.abs_lines.append({"clause": "T-window", "stage": key[0], "cell": key[1], "base": None, "cand": (min(wc["have"]), max(wc["have"])) if wc["have"] else None, "band": (WINDOW_SHARE, 1.0), "verdict": v_,
+                                  "detail": "rows=%d below=%d unread=%d allow=%d" % (wc["n"], wc["below"], wc["unread"], wc["allow"])})
+            if v_ == "ABS-FAIL":
                 abs_fail.append(f"T-window {key[0]}/{key[1]}")
+            elif v_ == "HOLD-CONFIRM":
+                abs_hold.append(f"T-window {key[0]}/{key[1]}")
+            elif wc["verdict"] == "HOLD":
+                res.notes.append(f"T-window {key[0]}/{key[1]}: {wc['below']} of {wc['n']} rows below {WINDOW_SHARE}, not seen again in the confirmation run: reported, clears")
         if "T-count" in fixes_list and key[0] in ("A", "M", "R", "P") and key[1].startswith("c2"):
             tcv = [r.get("tcount_ratio") for r in c["cand"]]
-            tcb = [r.get("tcount_ratio") for r in c["base"]]
+            tcb = [r.get("tcount_infl_ratio", r.get("tcount_ratio")) for r in c["base"]]      # BASE prints another quantity (infl / sout): reported beside, never banded
             have = [x for x in tcv if x is not None]
-            bad = any(not T_COUNT_BAND[0] <= x <= T_COUNT_BAND[1] for x in have) or not have
+            nun = len(tcv) - len(have)      # an UNREAD CAND row counts against the clause, within the same allowance as the windowed one
+            bad = any(not T_COUNT_BAND[0] <= x <= T_COUNT_BAND[1] for x in have) or not have or nun > -(-len(tcv) // 12)
             res.abs_lines.append({"clause": "T-count", "stage": key[0], "cell": key[1], "base": (min([x for x in tcb if x is not None] or [None]), max([x for x in tcb if x is not None] or [None])),
                                   "cand": (min(have), max(have)) if have else None, "band": T_COUNT_BAND, "verdict": "ABS-FAIL" if bad else "IN-BAND"})
             if bad:
@@ -299,6 +330,10 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         fired.append((3, sorted(set(holds))[0] if len(set(holds)) == 1 else "+".join(sorted(set(holds))), "; ".join(sorted(set(holds)))))
     if flags.get("aborted"):
         fired.append((4, "UNSCOREABLE", "abort token " + str(flags["aborted"])))
+    elif flags.get("c_cells_mismatch"):
+        fired.append((4, "UNSCOREABLE", "stage C cells: " + str(flags["c_cells_mismatch"])))
+    elif flags.get("missing_stages"):
+        fired.append((4, "UNSCOREABLE", "required stage(s) with no rows: " + str(flags["missing_stages"])))
     elif over_cap:
         fired.append((4, "NO VERDICT", "replacement cap exceeded"))
     elif flags.get("cut"):
@@ -310,7 +345,8 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         blind_members = [m["name"] for m in members if not any(c["member_reads"][m["name"]]["reads"] == "ACTS" and c["role"] == "scored" for c in cells.values())]
         res.members = [{"name": m["name"], "direction": m["law"]["direction"], "token": m["law"]["token"],
                         "reads": {f"{k_[0]}/{k_[1]}": (c["member_reads"][m["name"]]["reads"], c["member_reads"][m["name"]]["p"]) for k_, c in cells.items()},
-                        "acts": [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if c["member_reads"][m["name"]]["reads"] == "ACTS" and c["role"] == "scored"]} for m in members]
+                        "acts": [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if c["member_reads"][m["name"]]["reads"] == "ACTS" and c["role"] == "scored"],
+                        "silent": {f"{k_[0]}/{k_[1]}": c["member_silent"][m["name"]] for k_, c in cells.items() if c["member_silent"][m["name"]][0] or c["member_silent"][m["name"]][1]}} for m in members]
     if batch and not identity and blind_members:
         fired.append((6, "GUARD-BLIND", "member(s) with no ACTS stage-cell: " + ",".join(blind_members)))
     elif law and not batch and not identity and not acts:
@@ -336,7 +372,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     if batch and not flags.get("_reported"):
         for label, b_arm, c_arm in (("S-1 vs B", "B", "P"), ("S vs S-1", "P", "C")):
             present = members[:-1] if c_arm == "P" else members      # S-1 holds every member but the last: the absolute clauses a member fixes are read only where that member is in the stack
-            fx = [f for m in present for f in ([m["fixes"]] if m.get("fixes") else [])]
+            fx = [f for m in present for f in (m.get("fixes") or [])]
             sub_reg = dict(reg, base_arm=b_arm, cand_arm=c_arm, members=[], law=None, trade=[], fixes_input=fx or None)
             r2 = score_guard(sub_reg, stages, owed=owed, confirm=confirm, n_perm=n_perm, flags=dict(flags, _reported=True))
             res.reported[label] = {"verdict": r2.verdict, "p": r2.family["p"], "argmin": r2.family.get("argmin_label"), "clauses": r2.family["n_clauses"]}

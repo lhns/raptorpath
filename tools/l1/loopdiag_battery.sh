@@ -82,7 +82,7 @@ source ./lib_battery.sh
 declare -F crlf_guard >/dev/null || { echo "ABORT-LIB lib_battery.sh did not load"; exit 3; }
 crlf_guard plan68.py s68_report.py test_harness68.py test_s68.py
 crlf_guard plan69.py s69_score.py s69_report.py test_plan69.py loopdiag_p69.sh
-crlf_guard scrub_env.txt plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_stats.py offbulk_rows.py offbulk_gauge.py offbulk_guard.py offbulk_c.py truth_check.py guard_stages.py tcount.py      # the off-Bulk guard
+crlf_guard scrub_env.txt plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_stats.py offbulk_rows.py offbulk_gauge.py offbulk_guard.py offbulk_c.py truth_check.py guard_stages.py tcount.py wire_sample.sh offbulk_windows.py      # the off-Bulk guard
 crlf_guard lib.sh lib_battery.sh loopdiag_battery.sh loopdiag_parse.py anchordiag_parse.py stage3_parse.py \
     storelaw_parse.py disp36.py disp40.py place38_parse.py place41b_score.py bbr48_score.py test_bbr48_parse.py tail52_score.py test_tail52.py snap53_score.py test_snap53.py pool54_score.py test_pool54.py pool56_score.py test_pool56.py pool57_score.py test_pool57.py mbar59_score.py test_mbar59.py plan60.py s60_score.py test_s60.py plan61.py s61_score.py test_s61.py test_harness61.py plan62.py s62_score.py test_s62.py test_harness62.py place43_parse.py place46_parse.py event_inject.py test_guard_v2.py perf_rwm_c.sh topo.sh topo_dual.sh l1common.py plan64.py rt64_score.py framing64.py s65_score.py plan51e.py s51e_score.py plan51.py s51_score.py test_s51e.py test_s51.py plan63.py test_harness63.py test_harness51.py plan68.py s68_report.py test_harness68.py test_s68.py plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py tun67_battery.sh loopdiag_p67.sh repeat67_run.sh binid67_run.sh lockcheck67.sh
 
@@ -103,7 +103,7 @@ P69=0; case "$PLAN" in 69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc) P69=1 ;; esac
 OB=0; case "$PLAN" in obA|obR|obP|obM|obL|obE|obC) OB=1; P69=1 ;; esac      # the off-Bulk guard's stages (plan_offbulk.py, s_offbulk.py): the plan-69 row path with their own tables and parser
 P69PY=./plan69.py; P69SC=./s69_score.py; P69STR=./plan69.py
 [ "$OB" != 1 ] || { P69PY=./plan_offbulk.py; P69SC=./s_offbulk.py; }
-[ -z "${LD_OB_REG:-}" ] || P69STR=./plan_offbulk.py      # the off-Bulk guard: its stages and its plan-41d stage G read the seat strings from the registration
+[ "${LD_OB:-}" = 1 ] && [ -n "${LD_OB_REG:-}" ] && P69STR=./plan_offbulk.py      # the off-Bulk guard: its stages and its plan-41d stage G read the seat strings from the registration
 # status 69 (the hand-off gate, step 2): stages K / A / RT / L / P of session 69b (stages G1 / G2 are plan 41d with LD_WITNESS69); plan 69c (reg-bbrrs-alone.md): 69cz = G3's Z rows (run inside G3's own battery run, see run_one), 69cd = stage D, 69cc = stage C
 P69C=0; case "$PLAN" in 69cz|69cd|69cc) P69C=1 ;; esac      # plan 69c's own battery plans (G3 is plan 41d with LD_WITNESS69=g3: P69C is set below)
 { [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
@@ -629,7 +629,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
           [ "$P48" = 1 ] && arm_env=(RWM_QUIC_CC=bbr_rs)
           [ "$W69" = "g1" ] && arm_env=(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1)      # plan 69 G1: the CAND arm is G (plan69.G_CAND_ENV is the table's copy; test_plan69 asserts it); G2 sets nothing: the CAND arm is Z (quinn's BBR, no gate)
           [ "$W69" = "g3" ] && arm_env=(RWM_QUIC_CC=bbr_rs)      # plan 69c G3: the CAND arm is R4, the controller alone (the gate unset); plan69.G_CAND_ENV["g3"] is the table's copy
-          [ "$W69" = "g2" ] && [ -n "${LD_OB_ARM_ENV:-}" ] && read -r -a arm_env <<< "$LD_OB_ARM_ENV"      # the off-Bulk guard's stage G of a default-off change: the CAND arm carries the registered arm env token
+          [ "${LD_OB:-}" = 1 ] && [ "$W69" = "g2" ] && [ -n "${LD_OB_ARM_ENV:-}" ] && read -r -a arm_env <<< "$LD_OB_ARM_ENV"      # the off-Bulk guard's stage G of a default-off change: the CAND arm carries the registered arm env token
           ;;
     PWR) arm_env=(RWM_STORE_LAW=power) ;;
     KNEE) [[ "$knee" =~ ^[0-9]+$ ]] || { echo "UNKNOWN-KNEE $cell '$knee'" >> "$OUT"; return 0; }

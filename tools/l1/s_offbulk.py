@@ -77,7 +77,8 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     members = reg.get("members") or []
     if members:      # a batch: every member's gauge on every row it prints on (6.1); w["law"] is the last member's, the one S adds over S-1
         def _val(spec):
-            return og.read_field(cli, spec["token"], spec.get("field")) if "<i>" in spec["token"] or spec.get("field") else og.read_token(cli, spec["token"])
+            tok = spec.get("base_token") if (spec.get("base_token") and arm == "B") else spec["token"]      # BASE's own token for the same quantity (`p0:infl=`), not an assumed zero
+            return og.read_field(cli, tok, spec.get("field")) if "<i>" in tok or spec.get("field") else og.read_token(cli, tok)
         row["law"] = {}
         for m in members:
             row["law"][m["law"]["key"]] = _val(m["law"])
@@ -89,16 +90,20 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         row["law"] = {law["token"].rstrip("="): v}
         w["law"] = v
     fx = reg.get("fixes_input")
-    if "T-window" in ([fx] if isinstance(fx, str) else (fx or [])):
+    if po.wants_wire(reg) and stage == "A" and cell == po.WIRE_CELL:      # the windowed clause is read at A c8 leg 0 only (loss-feed doc 9); every arm is sampled there (the load of the sampler is then the same on all of them)
         import offbulk_windows
         tw = offbulk_windows.windows(cli, wire or [])      # the sidecar `<row>-wire.txt` beside the drv log (the driver's per-tick wire counts, owed): absent -> UNREAD, share None, never a pass
         row["twin_share"], row["twin_unread"] = tw["share"], tw["unread"]
+        row["twin_nq"], row["twin_nw"], row["twin_ndil"], row["twin_cov"], row["twin_lag"] = tw["n_qualifying"], tw["n_windows"], tw["n_diluted"], tw["coverage"], tw["lag_s"]
         ws = offbulk_windows.wire_series(wire or [], 0)      # the sampler's own null check (the rehearsal reads it): samples, and the egress they saw
         row["wire_n"], row["wire_egress"] = len(ws), (ws[-1][1] - ws[0][1]) if ws else 0
+        row["wire_ticks"] = sum(1 for x in (wire or []) if x.startswith("TICK "))
     row["bind"] = {g.rstrip("="): og.bind_fraction(cli, g) for _, g in (reg.get("bounds") or []) if g}
     row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (truth_check: the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     if cell == C2_ONLY:
-        row["tcount_ratio"] = tcount.read_tcount(cli)["ratio"]
+        tcr = tcount.read_tcount(cli)      # ONE quantity per label: `tcount_ratio` is the fixed count over n - E (ifd=, the arms that print it); BASE's infl / sout is another quantity, its own field, never compared under one name
+        row["tcount_ratio"] = tcr["ratio"] if tcr["source"] == "ifd" else None
+        row["tcount_infl_ratio"] = tcount.read_tcount(cli, source="infl")["ratio"]
     if stage in po.PACED:
         tok = [x.split("=", 1)[1] for x in (spec[3] if spec else []) if x.startswith("RWM_PERF_RATE_MBIT=")]
         w["pace_ok"] = bool(w["pace_echo"]) and bool(tok) and w["pace_gate_cli"] == tok[0]
@@ -193,8 +198,8 @@ def smoke(plan_id, path, out=print):
     rs = [got[k] for k in want if k in got]
     crit("every smoke row is LIVE with every witness read (the law gauge printed, rho, the pacer echo, the delta echo, BASE's repair sent and used)", [f"{r['cell']} {r['arm']}: {r['status']} {r['problems']}" for r in rs if r["status"] != "LIVE"])
     if po.wants_wire(reg):      # the windowed clause scores a sampled sidecar: a smoke row that should have one and has none (or a flat one) would make every real row UNREAD
-        crit("the wire sampler ran on every S-arm smoke row at a c2 cell of A R P M: a sidecar of >= 10 samples whose egress grew (a null sampler reads UNREAD on every row, never a pass)",
-             [f"{r['cell']} {r['arm']} stage {r.get('stage')}: wire_n={r.get('wire_n')} wire_egress={r.get('wire_egress')}" for r in rs if po.wire_env(reg, r.get("stage"), r["cell"], r["arm"]) and not ((r.get("wire_n") or 0) >= 10 and (r.get("wire_egress") or 0) > 0)])
+        crit("the wire sampler ran on every smoke row at A c8 (all arms): a sidecar of >= 10 samples whose egress grew, TICK lines present, and the windows were computed (a null sampler reads UNREAD on every row, never a pass)",
+             [f"{r['cell']} {r['arm']} stage {r.get('stage')}: wire_n={r.get('wire_n')} wire_egress={r.get('wire_egress')}" for r in rs if po.wire_env(reg, r.get("stage"), r["cell"], r["arm"]) and not ((r.get("wire_n") or 0) >= 10 and (r.get("wire_egress") or 0) > 0 and (r.get("wire_ticks") or 0) >= 1 and (r.get("twin_nw") or 0) >= 1)])
     crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
     crit("every family clause field is non-null on every smoke row", [f"{r['cell']} {r['arm']}: null {c}" for r in rs for c in (rw.PACED_CLAUSES if r.get("stage") in po.PACED else rw.SCORED_CLAUSES) if not r.get("dnf") and rw.clause_value(r, c) is None])
     if bad:

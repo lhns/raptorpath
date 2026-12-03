@@ -95,9 +95,13 @@ def run(r=reg, stages=None, **kw):
     return fam.score_guard(r, stages, owed=OWED, n_perm=600, **kw)
 
 
-st = {"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK)}
+def tw(x, n=None):
+    return {"B": {}, "P": {}, "C": {"twin_share": x}}
+
+
+st = {"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK) + synth("c8-100", "BPC", law=LAW, extra=tw(0.97))}
 res = run(stages=st)
-check("PASS: both members' gauges ACT at A c2 (S against B), the T-count and windowed clauses hold on S, nothing regresses", res.verdict == "PASS" and res.blind_members == [] and [m["acts"] for m in res.members] == [["A/c2-100"], ["A/c2-100"]], (res.verdict, res.fired, res.members))
+check("PASS: both members' gauges ACT at A c2 (S against B), the T-count and windowed clauses hold on S, nothing regresses", res.verdict == "PASS" and res.blind_members == [] and all("A/c2-100" in m["acts"] for m in res.members), (res.verdict, res.fired, res.members))
 check("the reported comparisons exist and are the same statistic: S-1 vs B reads PASS-like (no regression), S vs S-1 too; no attribution", set(res.reported) == {"S-1 vs B", "S vs S-1"} and not res.attribution and all(d["clauses"] == res.family["n_clauses"] for d in res.reported.values()), res.reported)
 res = run(stages={"A": synth("c2-100", "BPC", law=dict(LAW, **{"ldm[2]": {"C": -1.0}}), extra=TC_OK)})
 check("GUARD-BLIND names the member whose gauge is silent on S rows (lossfeed: ldm f2 does not move), the first member still ACTs", res.verdict == "GUARD-BLIND" and res.blind_members == ["lossfeed"] and "lossfeed" in dict((l, d) for _, l, d in res.fired_detail)["GUARD-BLIND"], (res.verdict, res.blind_members, res.fired_detail))
@@ -110,10 +114,10 @@ check("attribution: S-1 already regresses (CPU): S against B FAILs on the same c
 st = {"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK, shift={"C": {"cpu": 1.3}})}
 res = run(stages=st, confirm={"p": 0.0004})
 check("the last member regresses alone: S vs B FAILs, S-1 vs B is clean, S vs S-1 reads the regression: no attribution to the stack minus its last member", res.verdict == "FAIL" and not res.attribution and res.reported["S vs S-1"]["p"] <= 0.05, (res.verdict, res.reported))
-bad = dict(TC_OK, C={"tcount_ratio": 1.0, "twin_share": 0.5})
-res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=bad)})
+bad = dict(TC_OK, C={"tcount_ratio": 1.0})
+res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=bad) + synth("c8-100", "BPC", law=LAW, extra=tw(0.5))})
 check("the windowed clause (member 2's witness): a CAND row under 90 % of windows in band is ABS-FAIL; with no reading at all it fails too, never passes", res.verdict == "ABS-FAIL" and any(a["clause"] == "T-window" and a["verdict"] == "ABS-FAIL" for a in res.abs_lines)
-      and run(stages={"A": synth("c2-100", "BPC", law=LAW, extra={"B": {}, "P": {}, "C": {"tcount_ratio": 1.0}})}).verdict == "ABS-FAIL")
+      and run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK) + synth("c8-100", "BPC", law=LAW, extra={"B": {}, "P": {}, "C": {}})}).verdict == "ABS-FAIL")
 bad = dict(TC_OK, C={"tcount_ratio": 0.4, "twin_share": 0.97})
 check("member 1's T-count on S out of [0.90, 1.10] is ABS-FAIL", run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=bad)}).verdict == "ABS-FAIL")
 # absence on B and P is expected: a row on those arms without member 2's tokens is NOT VOID-INERT; a C row without them is
@@ -147,7 +151,7 @@ def stamp(epoch):
     return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
 
 
-def mk_logs(ratio_by_window, start_epoch=1_000_000.0, skew=0.0, losses=300, egress=20000, other_line=False):
+def mk_logs(ratio_by_window, start_epoch=1_000_000.0, skew=0.0, losses=300, egress=20000, other_line=False, dilute=0.0, rtt=None, evict=0):
     """A client log (a [DIAG] line per 0.5 s with lfe0/lfl0 and a wall stamp) and the WIRE sidecar for len(ratio_by_window) windows of 2 s; the fed rate = ratio x the wire rate (losses / egress per window)."""
     cli, wire = [], []
     lfe = lfl = eg = lo = 0
@@ -161,7 +165,7 @@ def mk_logs(ratio_by_window, start_epoch=1_000_000.0, skew=0.0, losses=300, egre
             lo += l_inc
             lfe += e_inc
             lfl += int(l_inc * ratio_by_window[w])
-        cli.append(f"{stamp(start_epoch + t)} INFO raptorpath::net: [DIAG] t={t:.1f}s dgq0[hand={1000 * tick + 5} tx=1] lfe0={lfe} lfl0={lfl}")
+        cli.append(f"{stamp(start_epoch + t)} INFO raptorpath::net: [DIAG] t={t:.1f}s dgq0[hand={int(eg * (1 - dilute)) + evict * tick} tx=1 full={1 if evict else 0}] lfe0={lfe} lfl0={lfl}" + (f" rtt={rtt}ms" if rtt else "") + (f" dgev0={evict * tick}" if evict else ""))
         if other_line:
             cli.append(f"{stamp(start_epoch + t)} INFO raptorpath::net: [DIAG] t={t:.1f}s dgq0[hand=3] lfe0=1 lfl0=1")
         wire.append(f"WIRE epoch={start_epoch + t + skew:.3f} leg=0 egress={eg} lost={lo}")
@@ -175,20 +179,20 @@ cli, wire = mk_logs([1.0, 1.0, 2.0, 0.5, 1.0])
 w = ow.windows(cli, wire)
 check("in-episode windows count: two windows at 2.0 and 0.5 fall outside, share 0.6 (< 0.90: the clause fails)", w["n_qualifying"] == 5 and abs(w["share"] - 0.6) < 1e-9, w)
 cli, wire = mk_logs([1.0] * 4, losses=100)
-w = ow.windows(cli, wire)
-check("windows with fewer than 200 losses do not qualify: share None, never a pass", w["n_qualifying"] == 0 and w["share"] is None and not w["unread"], w)
+w = ow.windows(cli, wire, min_qual=1)
+check("windows with fewer than 200 losses do not qualify: no ratio, the row is UNREAD (never a pass)", w["n_qualifying"] == 0 and w["share"] is None and w["unread"], w)
 cli, wire = mk_logs([1.0, 1.0, 2.0, 2.0], skew=0.0)
 cli2, wire2 = mk_logs([1.0, 1.0, 2.0, 2.0], skew=0.0)
-w0, w1 = ow.windows(cli, wire), ow.windows(cli2, [x.replace("epoch=", "epoch=") for x in wire2])
+w0, w1 = ow.windows(cli, wire, min_qual=1), ow.windows(cli2, [x.replace("epoch=", "epoch=") for x in wire2], min_qual=1)
 check("clock alignment: the sidecar's wall clock is mapped to engine time by the median of (wall stamp - t=) over the [DIAG] lines (offset recovered to 1 ms)", abs(w0["offset"] - 1_000_000.0) < 1e-3 and w0["share"] == w1["share"])
 cli, wire = mk_logs([1.0, 1.0, 1.0, 1.0], start_epoch=2_000_000.0)
-check("... whatever the epoch of the run", ow.windows(cli, wire)["share"] == 1.0 and abs(ow.windows(cli, wire)["offset"] - 2_000_000.0) < 1e-3)
+check("... whatever the epoch of the run", ow.windows(cli, wire, min_qual=1)["share"] == 1.0 and abs(ow.windows(cli, wire, min_qual=1)["offset"] - 2_000_000.0) < 1e-3)
 cli, wire = mk_logs([1.0] * 6, other_line=True)
 check("only the data-sender [DIAG] line of a tick is read (the other endpoint's line, smaller hand=, is ignored)", ow.windows(cli, wire)["share"] == 1.0)
 check("no sidecar: UNREAD; no lfe/lfl: UNREAD; no wall stamp on the [DIAG] lines: UNREAD (the clocks cannot be aligned); none ever reads share", ow.windows(cli, [])["unread"] and ow.windows(["[DIAG] t=1.0s dgq0[hand=5]"], wire)["unread"]
       and "wall-clock" in ow.windows([x.split(" INFO ", 1)[1] for x in cli], wire)["unread"] and ow.windows(cli, [])["share"] is None)
 cli, wire = mk_logs([1.0] * 4, skew=0.7)      # a sidecar clock 0.7 s off: the median of the [DIAG] stamps is the engine's, the skew is the sidecar's own error and shows up as a mis-aligned window (reported, not corrected)
-check("a skewed sidecar clock shifts every window by the skew (the reader does not guess): at a steady ratio of 1 the share still reads 1.0 over whole windows", ow.windows(cli, wire)["share"] == 1.0)
+check("a skewed sidecar clock shifts every window by the skew (the reader does not guess): at a steady ratio of 1 the share still reads 1.0 over whole windows", ow.windows(cli, wire, min_qual=1)["share"] == 1.0)
 # the real logs: [DIAG] lines are bare (no wall stamp); wire_sample.sh writes TICK lines (wall clock, the latest [DIAG] t= of the client log) beside its samples
 def with_ticks(cli, wire, start_epoch, lag=0.0, phase=0.2):
     bare = [x.split(" INFO raptorpath::net: ", 1)[1] for x in cli]
@@ -205,5 +209,95 @@ bare, wt = with_ticks(cli, wire, 1_000_000.0, lag=0.4, phase=0.0)
 w = ow.windows(bare, wt)
 check("bare [DIAG] lines + TICK sidecar: the offset is the minimum of (wall - t) over the TICK lines (a late first read does not move it), and the windows read: share 0.6", w["unread"] is None and abs(w["offset"] - 1_000_000.0) < 0.01 and w["n_qualifying"] == 5 and abs(w["share"] - 0.6) < 1e-9, w)
 check("... no TICK line and no stamp: UNREAD (the clocks cannot be aligned), never a pass", "TICK" in ow.windows(bare, wire)["unread"] and ow.windows(bare, wire)["share"] is None)
+# ---- the windowed clause's dilution, lag, row rule and cell quantifier (review round: items 6-8, 11) ----
+cli, wire = mk_logs([1.0] * 8)
+w = ow.windows(cli, wire)
+check("a clean row of eight windows reads: 8 qualify, coverage 1.0, share 1.0", w["unread"] is None and w["n_qualifying"] == 8 and w["share"] == 1.0 and w["coverage"] == 1.0, w)
+cli, wire = mk_logs([1.0] * 8, dilute=0.05)
+w = ow.windows(cli, wire)
+check("dilution: ACK/control traffic above 2 % of the wire makes every window UNREAD (diluted, not scored), the row UNREAD", w["n_diluted"] == 8 and w["n_qualifying"] == 0 and w["share"] is None and w["unread"], w)
+cli, wire = mk_logs([1.0] * 8, dilute=0.01)
+check("... 1 % of non-data is inside the bound: the row reads", ow.windows(cli, wire)["share"] == 1.0)
+cli, wire = mk_logs([1.0] * 8, evict=50)
+w = ow.windows(cli, wire)
+check("evicted datagrams (dgev0) are taken out of the handed count before the dilution is read: handed = wire + evicted reads clean (hand - dgev = egress)", w["n_diluted"] == 0 and w["share"] == 1.0, w)
+cli, wire = mk_logs([1.0] * 4)
+w = ow.windows(cli, wire)
+check("minimum qualifying windows: four windows are below the five the row rule needs: UNREAD with the count in the reason", w["share"] is None and "need >= 5" in w["unread"], w)
+cli, wire = mk_logs([1.0, 1.0, 1.0, 1.0, 1.0, 1.0], rtt=440)
+check("the lag term reads the RTT of the [DIAG] lines (440 ms) and shifts the fed edges by it", abs(ow.windows(cli, wire)["lag_s"] - 0.44) < 1e-9)
+check("window_cell: 12 rows, one below 0.90 is inside the allowance (ceil(12 / 12) = 1): IN-BAND", fam.window_cell([0.97] * 11 + [0.85])["verdict"] == "IN-BAND")
+check("... two below (one over the allowance, within twice it): HOLD, the confirmation run decides", fam.window_cell([0.97] * 10 + [0.85, 0.88])["verdict"] == "HOLD")
+check("... a row below 0.75 is never within the allowance; more than twice it fails; an UNREAD row counts as below; no rows fail", fam.window_cell([0.97] * 11 + [0.6])["verdict"] == "ABS-FAIL"
+      and fam.window_cell([0.97] * 9 + [0.85] * 3)["verdict"] == "ABS-FAIL" and fam.window_cell([0.97] * 10 + [None, None])["verdict"] == "HOLD" and fam.window_cell([])["verdict"] == "ABS-FAIL")
+two = {"B": {}, "P": {}, "C": {}}
+rows_h = synth("c8-100", "BPC", law=LAW, extra=two)
+for i, r in enumerate([x for x in rows_h if x["arm"] == "C"]):
+    r["twin_share"] = 0.85 if i < 2 else 0.97
+sth = {"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK) + rows_h}
+res = run(stages=sth)
+check("one row at 0.85 over the allowance is HOLD-CONFIRM, never an immediate ABS-FAIL", res.verdict == "HOLD-CONFIRM" and any(a["clause"] == "T-window" and a["verdict"] == "HOLD-CONFIRM" for a in res.abs_lines), (res.verdict, res.abs_lines[-3:]))
+check("... the confirmation run reproducing it is ABS-FAIL; not reproducing it clears with a note", run(stages=sth, confirm={"abs": {"T-window A/c8-100": True}}).verdict == "ABS-FAIL" and run(stages=sth, confirm={"abs": {"T-window A/c8-100": False}}).verdict == "PASS")
+# ---- parse and reader rules of the review round (items 9, 12-16) ----
+mm = po.parse_members("Batch members: a: token ifd= ran > 0 direction up base-token p0:infl= fixes T-count fixes T-other | b: token ldm<i>= field 2 ran > 0 direction up on C fixes T-window also ld<i>= field 1 ran > 0 cells A/c8-100")
+check("a member may fix several inputs (all kept, in order); a repeated fix is an error, never silently dropped", mm[0]["fixes"] == ["T-count", "T-other"] and mm[1]["fixes"] == ["T-window"]
+      and not any(po.parse_registration(reg_text(members="Batch members: a: token ifd= ran > 0 direction up fixes T-count")) is None for _ in [0]))
+try:
+    po.parse_members("Batch members: a: token ifd= ran > 0 direction up fixes X fixes X")
+    check("a repeated `fixes` token is refused", False)
+except ValueError:
+    check("a repeated `fixes` token is refused", True)
+check("base-token: BASE's own token for the member's quantity is registered and BASE's reading is NOT assumed zero; a cell-scoped `also` (ld > 0 at A/c8-100) parses", mm[0]["law"]["base_token"] == "p0:infl=" and mm[0]["law"]["base_reading"] is None
+      and mm[1]["conds"][0]["cells"] == [("A", "c8-100")])
+import tcount  # noqa: E402
+tl = ["[DIAG] t=%.1fs sout=%d p0:infl=%d ifd=%d/%d" % (1 + 0.5 * i, 1000, 35, 1990, 2000) for i in range(6)]
+check("T-count: one quantity per label: the ifd reading (S) and the infl/sout reading (BASE's token) are separate fields, never one name", abs(tcount.read_tcount(tl)["ratio"] - 0.995) < 1e-9 and abs(tcount.read_tcount(tl, source="infl")["ratio"] - 0.035) < 1e-9
+      and tcount.read_tcount(tl, source="ifd")["source"] == "ifd")
+io_c = "[IOWN] phase=run side=client path=0 rt=main polls=1 drains=1 tx_batches=1 tx_dg=100000 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=0 ack_batches=1 ack_dg=0"
+io_s = "[IOWN] phase=run side=server path=0 rt=main polls=1 drains=1 tx_batches=0 tx_dg=0 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=97500 ack_batches=0 ack_dg=0"
+d0 = "[DIAG] t=9.0s dgq0[hand=100000 tx=100000 full=0 err=0 sp=1] dgev0=0"
+d1 = "[DIAG] t=9.0s dgq0[hand=100000 tx=100000 full=7 err=0 sp=1] dgev0=500"
+d2 = "[DIAG] t=9.0s dgq0[hand=100000 tx=100000 full=7 err=0 sp=1]"
+check("truth_check data mode subtracts evictions (dgev0) from tx_dg + ctrl_dg: 100000 - 500 sent, 97500 received = 2000 lost; unchanged at full == 0", tc.iown_fields([d0, io_c], [io_s]) == {"tdata_sent_p0": 100000, "tdata_lost_p0": 2500}
+      and tc.iown_fields([d1, io_c], [io_s]) == {"tdata_sent_p0": 99500, "tdata_lost_p0": 2000})
+check("... a row whose buffer was full with no dgev0 to subtract reads {} (the total-packet mode), never the over-counted loss", tc.iown_fields([d2, io_c], [io_s]) == {})
+import tempfile  # noqa: E402
+import json  # noqa: E402
+td = tempfile.mkdtemp()
+rows_a = synth("c2-100", "BPC", law=LAW, extra=TC_OK) + synth("c8-100", "BPC", law=LAW, extra=tw(0.97))
+for st_ in ("a", "r"):
+    os.makedirs(os.path.join(td, "run", st_))
+open(os.path.join(td, "run", "a", "TRUNCATED"), "w").close()
+regp = os.path.join(td, "reg.md")
+open(regp, "w").write(reg_text())
+for st_ in ("a",):
+    with open(os.path.join(td, st_ + ".log"), "w") as fh:
+        for r in rows_a:
+            fh.write("P69ROW " + json.dumps(r) + chr(10))
+import subprocess  # noqa: E402
+def guard(*extra):
+    return subprocess.run([sys.executable, os.path.join(HERE, "offbulk_guard.py"), "score", regp, "A=" + os.path.join(td, "a.log")] + list(extra), capture_output=True, text=True).stdout
+g1 = guard()
+check("GUARD-STAGES required= is enforced: the required stages R, P, M have no rows, so the verdict is UNSCOREABLE, not a pass on what is there", "GUARD-VERDICT UNSCOREABLE" in g1, g1[-300:])
+g2 = guard("--partial", "--rundir", os.path.join(td, "run"))
+check("--rundir reads the cut flag from the run dir (a TRUNCATED stage marker): the session verdict reads TRUNCATED", "GUARD-VERDICT TRUNCATED" in g2, g2[-300:])
+open(os.path.join(td, "run", "r", "ABORT-SMOKE"), "w").close()
+g3 = guard("--partial", "--rundir", os.path.join(td, "run"))
+check("an ABORT-* marker in a stage dir reads UNSCOREABLE (and wins over the cut flag)", "GUARD-VERDICT UNSCOREABLE" in g3 and "GUARD-VERDICT TRUNCATED" not in g3, g3[-300:])
+# a silent member's rows are labelled, not dropped: the gauge at 0 on four of twelve S rows
+rows_s = synth("c2-100", "BPC", law=LAW, extra=TC_OK) + synth("c8-100", "BPC", law=LAW, extra=tw(0.97))
+k_ = 0
+for r in rows_s:
+    if r["arm"] == "C" and r["cell"] == "c8-100" and k_ < 4:
+        r["law"]["ldm[2]"] = 0.0
+        k_ += 1
+res = run(stages={"A": rows_s})
+lines = gd.guard_lines(reg, res, {"A": rows_s})
+check("a member whose gauge is silent on 4 of 12 S rows is labelled in GUARD-MEMBER (silent=A/c8-100:B0/12,S4/12), the rows are not dropped", any("silent=A/c8-100:B0/12,S4/12" in x for x in lines if x.startswith("GUARD-MEMBER")), [x for x in lines if x.startswith("GUARD-MEMBER")])
+regc = po.parse_registration(reg_text(members="Batch members: inflight-fix: token ifd= ran > 0 direction up fixes T-count | lossfeed: token ldm<i>= field 2 ran > 0 direction up on C fixes T-window also ld<i>= field 1 ran > 0 cells A/c8-100"))
+mlc = [regc["members"][1]["law"]] + [dict(cc, arms=regc["members"][1]["arms"]) for cc in regc["members"][1]["conds"]]
+r8 = {"arm": "C", "stage": "A", "cell": "c8-100", "status": "LIVE", "law": {"ldm[2]": 50.0, "ld[1]": 0.0}}
+r2 = dict(r8, cell="c2-100")
+check("a cell-scoped `also` (ld > 0 at A/c8-100): a C row at A c8 with ld = 0 voids as VOID-INERT, the same row at A c2 is not read by it", fam._status(r8, mlc) == "VOID-INERT" and fam._status(r2, mlc) == "LIVE")
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

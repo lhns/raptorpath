@@ -49,13 +49,33 @@ IOWN_C = re.compile(r"\[IOWN\] phase=run side=client path=(\d+) .*?tx_dg=(\d+) c
 IOWN_S = re.compile(r"\[IOWN\] phase=run side=server path=(\d+) .*?rx_batches=\d+ rx_dg=(\d+)")
 
 
+DGQ_FULL = re.compile(r"dgq0\[hand=(\d+) tx=\d+ full=(\d+)")
+DGEV0 = re.compile(r"(?:^|\s)dgev0=(\d+)")
+
+
+def _evictions(cli):
+    """(evicted, full) of the data-sender's last [DIAG] line: dgev0= (the datagrams the quinn buffer evicted after the engine handed them over) and the `full=` of dgq0[ (None when no line prints dgq0[)."""
+    best = None
+    for ln in cli:
+        m = DGQ_FULL.search(ln)
+        if m and "[DIAG]" in ln and (best is None or int(m.group(1)) >= best[0]):
+            e = DGEV0.search(ln)
+            best = (int(m.group(1)), int(e.group(1)) if e else None, int(m.group(2)))
+    return (best[1], best[2]) if best else (None, None)
+
+
 def iown_fields(cli, srv):
-    """{tdata_sent_p0, tdata_lost_p0} from the last `[IOWN] phase=run` lines of a SINGLE-path row (client tx_dg + ctrl_dg, server rx_dg); {} when a line is missing or the row has a second path."""
+    """{tdata_sent_p0, tdata_lost_p0} from the last `[IOWN] phase=run` lines of a SINGLE-path row (client tx_dg + ctrl_dg MINUS the datagrams the quinn buffer evicted, dgev0; server rx_dg); {} when a line is
+    missing or the row has a second path. GUARD: a row whose buffer was ever full (`full=` > 0) with no dgev0 to subtract reads {} (mode `all`, marked): evicted datagrams never reached the wire, and counting them as
+    sent would read them as wire loss."""
     cl = [m for m in (IOWN_C.search(x) for x in cli) if m]
     sl = [m for m in (IOWN_S.search(x) for x in srv) if m]
     if not cl or not sl or any(m.group(1) != "0" for m in cl + sl):
         return {}
-    sent = int(cl[-1].group(2)) + int(cl[-1].group(3))
+    ev, full = _evictions(cli)
+    if (full or 0) > 0 and ev is None:
+        return {}
+    sent = int(cl[-1].group(2)) + int(cl[-1].group(3)) - (ev or 0)
     return {"tdata_sent_p0": sent, "tdata_lost_p0": sent - int(sl[-1].group(2))}
 
 

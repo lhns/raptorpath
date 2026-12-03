@@ -1156,19 +1156,19 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     ifd = 35 if (seat == "BASE" or "noeffect" in bad) else 1990
     ldm = 0 if "blindmember" in bad else 50      # a batch's last member's gauge ldm: printed on S rows only (`on C`: absent on BASE and S-1), unless `blindmember` (it reads 0 on S rows: the law did not execute)
     out, k = [], 0
-    wire = os.environ.get("RWM_WIRE_SAMPLE") == "1" and seat == "CAND"      # the windowed clause's S-arm row: the loss-feed counters on every [DIAG] line, ISO stamps on them, and the driver's WIRE sidecar
+    wire = os.environ.get("RWM_WIRE_SAMPLE") == "1"      # the windowed clause's rows (A c8, every arm: the sampler is the same load on all of them): the loss-feed counters on every [DIAG] line, ISO stamps on them, and the driver's WIRE sidecar
     ts = [float(m.group(1)) for ln in cli if ln.startswith("[DIAG]") for m in [re.match(r"\[DIAG\] t=([\d.]+)", ln)] if m]
     t0_, t1_ = (min(ts), max(ts)) if ts else (0.0, 1.0)
     for ln in cli:
         if ln.startswith("[DIAG]"):
             k += 1
-            ln = ln + f" ifd={ifd}/2000" + (f" ldm={ldm}" if seat == "CAND" else "")
+            ln = ln + f" ifd={ifd}/2000" + (f" ldm={ldm}" if (seat == "CAND" or "aa" in bad) else "")      # `aa`: every seat is one binary, so every seat prints every token
             if wire:
                 tt = float(re.match(r"\[DIAG\] t=([\d.]+)", ln).group(1))
                 bad_ep = "wirebad" in bad and t0_ + (t1_ - t0_) / 3 <= tt < t0_ + 2 * (t1_ - t0_) / 3      # wirebad: the feed reads 2x the truth through the middle third of the row (a loss episode the average hides)
                 lfe = int(WIRE_RATE * tt)
                 lfl = int(WIRE_LOSS * lfe * (2.0 if bad_ep else 1.0))
-                ln = ln + f" lfe0={lfe} lfl0={lfl}"
+                ln = re.sub(r"dgq0\[hand=\d+", "dgq0[hand=%d" % lfe, ln) + f" lfe0={lfe} lfl0={lfl}"      # the engine handed every datagram the wire carried (no ACK dilution in the stub)
                 out.append(ln)      # bare, as the engine prints it: the sidecar's TICK lines carry the clock alignment
                 continue
             out.append(ln)

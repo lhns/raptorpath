@@ -133,9 +133,11 @@ for _s in "${OBNEED[@]}"; do
     era "LD-ALL seat $_s is offbulk-1's binary"
   fi
 done
+[ "${LD_OB_AA:-}" != "1" ] || { : > "$RUN/AA"; era "LD-ALL A/A calibration: every seat one binary, marker $RUN/AA (the guard prints GUARD-AA and the per-arm window readings)"; }
 era "LD-ALL seats installed wall=$(( $(date +%s) - T0 ))s"
 for _a in "${OBNEED[@]}"; do for _b in "${OBNEED[@]}"; do
-  [[ "$_a" < "$_b" ]] && [ "${OBSHA[$_a]}" = "${OBSHA[$_b]}" ] && { [ "${LD_OB_AA:-}" = "1" ] && [ "${OBPIN[$_a]:-x}" = "${OBPIN[$_b]:-y}" ] || fail_all "ABORT-BUILD plan $PLAN: seats $_a and $_b are the same binary (${OBSHA[$_a]})"; }      # LD_OB_AA=1 (the A/A calibration: both arms the same commit and binary) is the one explicit exception
+  [[ "$_a" < "$_b" ]] && [ "${LD_OB_AA:-}" = "1" ] && [ "${OBSHA[$_a]}" != "${OBSHA[$_b]}" ] && fail_all "ABORT-BUILD plan $PLAN: LD_OB_AA=1 is the S-vs-S calibration and needs every seat the same binary, but $_a (${OBSHA[$_a]}) != $_b (${OBSHA[$_b]})"
+  [[ "$_a" < "$_b" ]] && [ "${OBSHA[$_a]}" = "${OBSHA[$_b]}" ] && { [ "${LD_OB_AA:-}" = "1" ] && [ "${OBPIN[$_a]:-}" = "${OBPIN[$_b]:-}" ] || fail_all "ABORT-BUILD plan $PLAN: seats $_a and $_b are the same binary (${OBSHA[$_a]})"; }      # LD_OB_AA=1 (the A/A calibration: both arms the same commit and binary) is the one explicit exception
 done; done
 # ── 3. the seat identity strings (plan_offbulk.py strings: RWM_STORE and the registered law gauge token) ──
 for _s in "${OBNEED[@]}"; do
@@ -167,7 +169,7 @@ stageob() { # dir name (g gz a r p m l e c)
   bplan="$(python3 ./plan_offbulk.py stage-plan "$name")"
   dir="$RUN/$name"; mkdir -p "$dir"
   seats="$(python3 ./plan_offbulk.py stage-seats "$up")"      # a batch's stage G runs BASE and CAND, GZ BASE and MID
-  local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_SEATS69="$seats" LD_OB_REG="$LD_OB_REG" LD_OB_GROUPS="${LD_OB_GROUPS:-}" LD_OB_C_CELLS="${LD_OB_C_CELLS:-}")
+  local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_SEATS69="$seats" LD_OB=1 LD_OB_REG="$LD_OB_REG" LD_OB_GROUPS="${LD_OB_GROUPS:-}")
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}" LD_TEST_SEAMS=1)
   if [ "$bplan" = "41d" ]; then
     w=g2
@@ -283,7 +285,7 @@ for _st in "${OBSTAGES[@]}"; do
     *) if [ -e "$RUN/$_st/repl.log" ]; then _args+=("$(echo "$_st" | tr a-z A-Z)=$RUN/$_st/ld.log,$RUN/$_st/repl.log"); else _args+=("$(echo "$_st" | tr a-z A-Z)=$RUN/$_st/ld.log"); fi ;;
   esac
 done
-if [ "${#_args[@]}" -gt 0 ] && ! python3 ./offbulk_guard.py score "$LD_OB_REG" "${_args[@]}" --out "$RUN/guard-session.txt" > "$RUN/guard-session.err" 2>&1; then
+if [ "${#_args[@]}" -gt 0 ] && ! python3 ./offbulk_guard.py score "$LD_OB_REG" "${_args[@]}" --partial --rundir "$RUN" --out "$RUN/guard-session.txt" > "$RUN/guard-session.err" 2>&1; then
   era "ABORT-SCORE plan $PLAN: offbulk_guard.py exited non-zero ($RUN/guard-session.err): a harness fault, not a verdict"; OBBAD+=("guard-session")
 fi
 era "LD-ALL end plan $PLAN stages=${OBSTAGES[*]} not-ok=${OBBAD[*]:-none} cut-at-LD_HARD=${OBCUT[*]:-none} raptorpath=$(pgrep -xc raptorpath) netns=$(sudo -n ip netns list 2>/dev/null | grep -c '^rp-')"

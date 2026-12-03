@@ -23,7 +23,7 @@ def check(name, ok, detail=""):
 
 BASE, CAND = "a" * 40, "b" * 40
 BLOCK = f"""## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
-- Variant: law; change: inflight-fix 8082d61a; fixes: model-fix-inflight-count; ledger rows: E15,K04,K05; default-off arm: {{DEFAULT}}
+- Variant: law; change: inflight-fix 8082d61a; fixes: model-fix-inflight-count; ledger rows: E15,K04; default-off arm: {{DEFAULT}}
 - BASE: main {BASE} (merge base); CAND: {CAND}; engine tree: {"c" * 64}
 - Law gauge: token ifd= (post-bound value); "ran" condition > 0 on each arm; direction CAND vs BASE up; BASE reading if the law is new -
 - Stages: core A, R, P, M; extensions {{EXT}}
@@ -34,7 +34,7 @@ tmp = tempfile.mkdtemp(prefix="obtest-")
 
 
 def reg_file(default="no", ext="E, C"):
-    p = os.path.join(tmp, "reg-%s-%s.md" % (default.replace("=", "_"), ext.replace(", ", "")))
+    p = os.path.join(tmp, "reg-%s-%s.md" % (default.replace("=", "_"), ext.replace(", ", "").replace("; ", "").replace(" ", "_")))
     open(p, "w", newline="\n").write(BLOCK.replace("{DEFAULT}", default).replace("{EXT}", ext))
     return p
 
@@ -51,6 +51,7 @@ def run(args, reg=None, env=None):
 
 
 R1 = reg_file()
+R1MP = reg_file(ext="E, C; C cells c2-100, c8-100")      # the registration states stage C at c8 too (a closure that reads multipath, K05)
 RD = reg_file("RWM_X=1")
 # ---- sessions, budgets, start thresholds ---------------------------------------------------------------------------------------------------------
 check("plain change: offbulk-1 = G + the core, offbulk-2 = the extensions, no offbulk-3", run(["stages", "offbulk-1"], R1)[1] == "g a r p m" and run(["stages", "offbulk-2"], R1)[1] == "e c" and run(["stages", "offbulk-3"], R1)[1] == "")
@@ -100,7 +101,7 @@ check("... and 1 whenever a slot is missing", run(["check", "obR", led], R1)[0] 
 # ---- stage C ------------------------------------------------------------------------------------------------------------------------------------------
 import offbulk_c  # noqa: E402
 check("C: six arms (P / 1.02 and P x 1.02 at Bulk, Auto, Realtime), 6 rows each = 36 per cell; 72 with c8", len(po.c_table()) == 36 and {r[2] for r in po.c_table()} == set(po.C_ARMS)
-      and run(["count", "obC"], R1, {"LD_OB_C_CELLS": "c2-100,c8-100"})[1] == "72")
+      and run(["count", "obC"], R1)[1] == "36" and run(["count", "obC"], R1MP)[1] == "72")      # the registration states C at c8 too (multipath read): 72
 check("C: every group runs every arm once per cell; the confirmation run takes seeds 43 and 8", all(sum(1 for r in po.c_table() if r[3] == sd and r[4] == rp and r[2] == a) == 1 for sd, rp in (("42", 1), ("7", 1), ("42", 2)) for a in po.C_ARMS) and {r[3] for r in po.c_table(True)} == {"43", "8"})
 
 

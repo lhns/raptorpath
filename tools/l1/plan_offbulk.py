@@ -132,6 +132,9 @@ def arm_env(reg, arm):
     return []
 
 
+WIRE_CELL = C8      # the windowed clause is read at A c8 leg 0 (every c2 row has full = 0: nothing is evicted there)
+
+
 def wants_wire(reg):
     """The registration's windowed fed-vs-truth clause (a member `fixes T-window`) needs the driver's wire sampler."""
     fx = reg.get("fixes_input")
@@ -139,8 +142,8 @@ def wants_wire(reg):
 
 
 def wire_env(reg, stage, cell, arm):
-    """RWM_WIRE_SAMPLE=1 (perf_rwm_c.sh starts wire_sample.sh: read-only tc counters of the rp netns) on the rows the windowed clause scores: the S arm at the c2 cells of A, R, P, M. No other row runs a sampler."""
-    if wants_wire(reg) and arm == "C" and stage in ("A", "R", "P", "M") and cell.startswith("c2"):
+    """RWM_WIRE_SAMPLE=1 (perf_rwm_c.sh starts wire_sample.sh: read-only tc counters of the rp netns) on every arm's rows at A c8 (leg 0 is the windowed clause's cell; an arm-specific sampler would be a load confound). No other row runs a sampler."""
+    if wants_wire(reg) and stage == "A" and cell == WIRE_CELL:
         return ["RWM_WIRE_SAMPLE=1"]
     return []
 
@@ -292,6 +295,10 @@ def parse_registration(text):
     stg = b.get("stages", "")
     ext = re.search(r"extensions\s+([A-Z](?:\s*,\s*[A-Z])*)", stg)
     reg["extensions"] = [x.strip() for x in ext.group(1).split(",")] if ext else []
+    cc = re.search(r"C cells\s+(c\d+-\d+(?:\s*,\s*c\d+-\d+)*)", stg)      # `; C cells c2-100, c8-100`: stage C's cells as the registration states them (default c2-100; guard_stages' rule says c8 too when multipath is read, and offbulk_guard checks the two agree)
+    reg["c_cells"] = tuple(x.strip() for x in cc.group(1).split(",")) if cc else (C2,)
+    if any(x not in (C2, C8) for x in reg["c_cells"]):
+        raise ValueError(f"C cells {reg['c_cells']} (want c2-100 and/or c8-100)")
     tr = b.get("trade clauses", "").partition(":")[2].strip()
     reg["trade"] = []
     if tr.lower() not in ("", "none"):
@@ -316,7 +323,7 @@ def parse_registration(text):
         if reg["default_off"]:
             raise ValueError("a batch and a default-off arm in one registration: the arms of a batch are B, S-1 and S; register the default-off arm as its own guard")
         reg["law"] = reg["members"][-1]["law"]      # the last member's gauge is the one S adds over S-1
-        fx = [m["fixes"] for m in reg["members"] if m.get("fixes")]
+        fx = [f for m in reg["members"] for f in (m.get("fixes") or [])]
         reg["fixes_input"] = fx or None
         ro = {}
         for m in reg["members"]:
@@ -333,7 +340,7 @@ def parse_members(text):
               `/` field the law reads (the row key is `ldm<i>[2]`). `direction` is the registered direction of S against B.
       on      the arms that print it (a member's tokens are absent on BASE and S-1 rows when the member is the stack's last: `on C`); a row of another arm is not checked and the comparison reads BASE's value as 0
               (the registration names BASE's reading of the same quantity, 4.1). Default: every arm (the gauge landed on main first).
-      also    a further condition the gauge must hold on the arms it is `on`, at the named stages only (the loss-feed member's `ld<i>= field 1 ran > 0 stages E`: evictions happened on the evicting rows)."""
+      also    a further condition the gauge must hold on the arms it is `on`, at the named stages (`stages <letters>`) or stage-cells (`cells A/c8-100[,..]`) only. The loss-feed member's `ld<i>= field 1 ran > 0 cells A/c8-100`: evictions happen where the quinn buffer fills (c8), NOT at stage E (E is the store's eviction, a different thing)."""
     body = text.partition(":")[2].strip()
     if not body:
         return []
@@ -347,7 +354,10 @@ def parse_members(text):
         ran = re.search(r"ran\s+(.+?)\s+direction", head)
         dr = re.search(r"direction\s+(up|down|none)", head)
         on = re.search(r"(?:^|\s)on\s+([BPC](?:\s*,\s*[BPC])*)", head)
-        fx = re.search(r"fixes\s+(\S+)", head)
+        bt = re.search(r"base-token\s+(\S+)", head)      # the token BASE (arm B) prints for the same quantity (`p0:infl=` for the in-flight count: main has no `ifd=`); read into the same law key, never assumed 0
+        fx = re.findall(r"fixes\s+(\S+)", head)      # a member may fix several inputs: `fixes T-count fixes T-window` (a repeated name is an error, never silently one)
+        if len(set(fx)) != len(fx):
+            raise ValueError(f"batch member {name.strip()!r}: a `fixes` token is repeated: {fx}")
         arms_on = [x.strip() for x in on.group(1).split(",")] if on else None
         field = int(tok.group(2)) if tok.group(2) else None
         token = tok.group(1)
@@ -357,31 +367,37 @@ def parse_members(text):
             ro[(r.group(1), r.group(2))] = {k: v for k, v in re.findall(r"(coded_share|inorder_delay)=(up|down|none)", r.group(3))}
         conds = []
         for a in also:
-            m2 = re.match(r"\s*([A-Za-z_][\w<>]*=?)\s+field\s+(\d+)\s+ran\s+(.+?)\s+stages\s+([A-Z]+)", a)
+            m2 = re.match(r"\s*([A-Za-z_][\w<>]*=?)\s+field\s+(\d+)\s+ran\s+(.+?)\s+(?:stages\s+([A-Z]+)|cells\s+([A-Z]/c\d+-\d+(?:\s*,\s*[A-Z]/c\d+-\d+)*))\s*$", a)
             if not m2:
-                raise ValueError(f"batch member `also` not `<tok> field N ran <cond> stages <letters>`: {a!r}")
-            conds.append({"token": m2.group(1), "field": int(m2.group(2)), "key": m2.group(1).replace("<i>", "").rstrip("=") + f"[{m2.group(2)}]", "ran": m2.group(3).strip(), "stages": list(m2.group(4))})
-        out.append({"name": name.strip(), "arms": arms_on, "conds": conds, "fixes": fx.group(1) if fx else None, "readouts": ro,
+                raise ValueError(f"batch member `also` not `<tok> field N ran <cond> stages <letters>` or `... cells <S/cell>[,<S/cell>]`: {a!r}")
+            cd = {"token": m2.group(1), "field": int(m2.group(2)), "key": m2.group(1).replace("<i>", "").rstrip("=") + f"[{m2.group(2)}]", "ran": m2.group(3).strip()}
+            if m2.group(4):
+                cd["stages"] = list(m2.group(4))
+            else:
+                cd["cells"] = [tuple(x.strip().split("/")) for x in m2.group(5).split(",")]
+            conds.append(cd)
+        out.append({"name": name.strip(), "arms": arms_on, "conds": conds, "fixes": fx, "readouts": ro,
                     "law": {"token": token, "key": key, "field": field, "ran": ran.group(1).strip() if ran else "present", "direction": dr.group(1) if dr else "none",
-                            "base_reading": "0" if arms_on and "B" not in arms_on else None, "arms": arms_on}})
+                            "base_reading": "0" if arms_on and "B" not in arms_on and not bt else None, "base_token": bt.group(1) if bt else None, "arms": arms_on}})
     return out
 
 
 # ---- stage C (the preset-continuity nudges, CAND only) and stage T (the tunnel) -----------------------------------------------------------------------
 # C is s51's T1 on CAND alone: at each preset P in {Bulk, Auto, Realtime}, P / 1.02 against P x 1.02 on the Auto carrier (plan51's arms BM BP AM AP RM RP), 6 v 6 per cell, c2, and c8 when
-# `multipath` is read. 36 rows per cell, every one the CAND seat. The cells are the stage rule's (guard_stages: `C` at c8 too when K05-style multipath is read), passed by LD_OB_C_CELLS.
+# `multipath` is read. 36 rows per cell, every one the CAND seat. The cells are the registration's (`C cells` on its Stages line; guard_stages' rule adds c8 when K05-style multipath is read and offbulk_guard checks the two agree): c_cells().
 C_ARMS = ("BM", "BP", "AM", "AP", "RM", "RP")
 C_PRESETS = {"Bulk": ("BM", "BP"), "Auto": ("AM", "AP"), "Realtime": ("RM", "RP")}
 C_ROWS_PER_ARM = 6
 C_FAIL_P = 0.05 / 3                 # s51's T1: FAIL at a preset iff the family p <= 0.05 / 3 (three presets)
 
 
-def c_cells():
-    cells = tuple(x for x in (os.environ.get("LD_OB_C_CELLS") or C2).split(",") if x)
-    bad = [c for c in cells if c not in (C2, C8)]
-    if bad:
-        raise ValueError(f"LD_OB_C_CELLS has {bad} (want c2-100 and/or c8-100)")
-    return cells
+def c_cells(reg=None):
+    """C's cells: the REGISTRATION's (`C cells` on its Stages line, default c2-100), never an environment knob a launch could set apart from it. No registration (LD_OB_REG unset) -> c2 only."""
+    try:
+        reg = reg or reg_from_env()
+    except ValueError:
+        return (C2,)
+    return tuple(reg.get("c_cells") or (C2,))
 
 
 def c_table(confirm=False):
@@ -537,7 +553,7 @@ def stage_table(stage_or_plan, reg, smoke=False, confirm=False):
     if smoke:
         if s == "C":
             return [(c_cells()[0], "def", a, "42", 1) for a in ("AM", "AP")]
-        return [(STAGE_CELLS[s][0], "def", a, "42", 1) for a in arms(reg)]
+        return [((WIRE_CELL if (s == "A" and wants_wire(reg)) else STAGE_CELLS[s][0]), "def", a, "42", 1) for a in arms(reg)]
     if s == "C":
         return c_table(confirm)
     return table(s, reg, confirm)

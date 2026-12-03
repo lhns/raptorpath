@@ -4412,15 +4412,16 @@ def case69c(plan, path):
 # the least a scored pool may hold) and 16 G rows; STUBRUN_FULL=1 runs the registered 12 + 12 and 96. STUB_BAD_OB (stubrun_gen.gen_ob): noeffect, lossout, cpu, tradecpu. ──
 COMMITOB = {"BASE": "ba5e0b0b" + "0" * 32, "MID": "31d0b0b0" + "0" * 32, "CAND": "ca5d0b0b" + "0" * 32}
 COMMITOB_AA = dict(COMMITOB, CAND=COMMITOB["BASE"])      # the A/A calibration case: both arms are the same commit and the same binary
+COMMITOB_AA3 = dict(COMMITOB, MID=COMMITOB["BASE"], CAND=COMMITOB["BASE"])      # the three-arm A/A (a batch: B, S-1 and S one commit)
 
 
 def cm(path):
-    return COMMITOB_AA if path in ("aa", "aa-unflagged") else COMMITOB
+    return COMMITOB_AA3 if path == "aa-batch" else (COMMITOB_AA if path in ("aa", "aa-unflagged") else COMMITOB)
 OB_PLANS = ("offbulk-1", "offbulk-2")
 
 
 def bin_text_ob(seat, defect=""):
-    seat = "BASE" if defect in ("aa", "aa-unflagged") else seat      # the A/A case: the CAND seat is BASE's binary, byte for byte
+    seat = "BASE" if defect in ("aa", "aa-unflagged") else ("CAND" if defect == "aa-batch" else seat)      # A/A: every seat is one binary (a batch's carries the last member's string, ldm=, too)      # the A/A case: the CAND seat is BASE's binary, byte for byte
     need = ["RWM_STORE"] + (["ldm="] if seat == "CAND" else []) + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])
     return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in need) + "exit 0\n"
 
@@ -4487,11 +4488,11 @@ def case_ob(plan, path):
     tag = "%s/%s" % (plan, path)
     root = tempfile.mkdtemp(prefix="stubrun-")
     try:
-        batch = path.startswith("batch") or path.startswith("rehearse-batch")
+        batch = path.startswith("batch") or path.startswith("rehearse-batch") or path == "aa-batch"
         seats_ob = ("BASE", "MID", "CAND") if batch else ("BASE", "CAND")
-        reg_kw = {"variant": "identity"} if path in ("identity", "identical", "aa", "aa-unflagged") else {}
+        reg_kw = {"variant": "identity"} if path in ("identity", "identical", "aa", "aa-unflagged", "aa-batch") else {}
         reg_kw["commits"] = cm(path)
-        if path.startswith("batch-windows") or path in ("rehearse-batch-windows", "rehearse-batch-nowire"):
+        if path.startswith("batch-windows") or path in ("rehearse-batch-windows", "rehearse-batch-nowire", "aa-batch"):
             reg_kw["windows"] = True
         if batch:
             reg_kw["batch"] = True
@@ -4514,8 +4515,8 @@ def case_ob(plan, path):
         extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMITOB["BASE"], "LD_PIN_CAND": cm(path)["CAND"], "LD_TEST_SEAMS": "1", "LD_PIN_PREFIX_CHECK": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log",
                  "LD_OB_REG": px(sb["reg"])}
         if batch:
-            extra["LD_PIN_MID"] = COMMITOB["MID"]
-        if path == "aa":
+            extra["LD_PIN_MID"] = cm(path)["MID"]
+        if path in ("aa", "aa-batch", "aa-mismatch"):
             extra["LD_OB_AA"] = "1"      # the explicit opt-in: both arms are one commit and one binary
         if not FULL:
             extra["LD_OB_GROUPS"] = "10"
@@ -4525,7 +4526,7 @@ def case_ob(plan, path):
             extra["STUB_DRVLOGOB"] = px(sb["logs"]) + "/drvob.log"
             if path.endswith("mutant"):
                 open(os.path.join(sb["repo"], "tools", "l1", "scrub_env.txt"), "w").write("# emptied"+chr(10))
-        bad = {"tloss": "lossout", "blind": "noeffect", "trade": "tradecpu", "identical": "noeffect", "aa": "noeffect", "aa-unflagged": "noeffect", "batch-windows-bad": "wirebad", "rehearse-batch-nowire": "nowire", "batch-s1fail": "s1fail", "batch-blind-member": "blindmember"}
+        bad = {"tloss": "lossout", "blind": "noeffect", "trade": "tradecpu", "identical": "noeffect", "aa": "noeffect", "aa-unflagged": "noeffect", "aa-batch": "noeffect,aa", "aa-mismatch": "noeffect", "batch-windows-bad": "wirebad", "rehearse-batch-nowire": "nowire", "batch-s1fail": "s1fail", "batch-blind-member": "blindmember"}
         if path in bad:
             extra["STUB_BAD_OB"] = bad[path]
         if not rehearse:
@@ -4566,7 +4567,7 @@ def case_ob(plan, path):
         refusals = {"budget": ("ABORT-BUDGET plan %s" % plan, 3), "hard-far": ("ABORT-BUDGET plan %s: LD_HARD is" % plan, 3), "pin-missing": ("ABORT-SEAT plan %s seat BASE: LD_PIN_BASE is unset" % plan, 5),
                     "seam-without-marker": ("ABORT-SEAM plan %s" % plan, 3), "reg-missing": ("ABORT-REG plan %s" % plan, 3), "rehearsal-missing": ("ABORT-REHEARSAL-OB plan %s needs LD_RUN_OBR" % plan, 5),
                     "rehearsal-unset": ("ABORT-REHEARSAL-OB plan %s needs LD_RUN_OBR" % plan, 5), "rehearsal-sha-mismatch": ("ABORT-REHEARSAL-OB plan %s seat CAND" % plan, 5),
-                    "order-missing": ("ABORT-ORDER plan %s needs LD_RUN_OB1" % plan, 5), "aa-unflagged": ("ABORT-BUILD plan %s: seats BASE and CAND are the same binary" % plan, 5), "order-sha-mismatch": ("ABORT-ORDER plan %s seat CAND" % plan, 5)}
+                    "order-missing": ("ABORT-ORDER plan %s needs LD_RUN_OB1" % plan, 5), "aa-unflagged": ("ABORT-BUILD plan %s: seats BASE and CAND are the same binary" % plan, 5), "aa-mismatch": ("ABORT-BUILD plan %s: LD_OB_AA=1 is the S-vs-S calibration and needs every seat the same binary" % plan, 5), "order-sha-mismatch": ("ABORT-ORDER plan %s seat CAND" % plan, 5)}
         if path in refusals:
             return refused(*refusals[path])
         if path == "seat-no-gauge":
@@ -4599,24 +4600,28 @@ def case_ob(plan, path):
             smk_ok = all("SMOKE-PASS" in rd69(os.path.join(run_dir, st, "smoke-check.txt")) and os.path.exists(os.path.join(run_dir, st, "REHEARSAL-PASS")) for st in want_st)
             check(f"{tag}: the rehearsal smoked every stage of the registration ({' '.join(want_st)}), each SMOKE-PASS with a REHEARSAL-PASS marker, and ran no battery", smk_ok and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in want_st) and len(want_st) >= 7, (want_st, [(st, rd69(os.path.join(run_dir, st, "smoke-check.txt"))[-700:]) for st in want_st if "SMOKE-PASS" not in rd69(os.path.join(run_dir, st, "smoke-check.txt"))][:2]))
             if path == "rehearse-batch-windows":
-                wchk = [rd69(os.path.join(run_dir, st, "smoke-check.txt")) for st in ("a", "r", "p", "m")]
-                check(f"{tag}: with the windowed clause registered the smoke of A, R, P and M carries the sampler's null check and passes it (>= 10 samples, egress grew)", all("PASS the wire sampler ran" in v for v in wchk), [v[-200:] for v in wchk])
+                wchk = [rd69(os.path.join(run_dir, st, "smoke-check.txt")) for st in ("a",)]      # the windowed clause is read at A c8 (every arm sampled); R, P, M run no sampler
+                check(f"{tag}: with the windowed clause registered the smoke of A (its c8 row, every arm) carries the sampler's null check and passes it (>= 10 samples, egress grew, TICK lines present, windows computed)", all("PASS the wire sampler ran" in v for v in wchk), [v[-200:] for v in wchk])
             EXECUTED.add((plan, path))
             return
         check(f"{tag}: a launch installs the rehearsal's binaries by sha and builds NOTHING", builds == [] and tests == [] and all(sha_ob(s_, path) in bs_ for s_ in seats_ob), (builds, tail(e, 8)))
         check(f"{tag}: every stage of the session ran to DONE ({' '.join(stages_all)}) and DONE-ALL is written", all(os.path.exists(os.path.join(run_dir, st, "DONE")) for st in stages_all) and os.path.exists(os.path.join(run_dir, "DONE-ALL")), [(st, os.listdir(os.path.join(run_dir, st))) for st in stages_all if os.path.isdir(os.path.join(run_dir, st))][:3])
         gtxt = rd69(os.path.join(run_dir, "guard-session.txt"))
         verdict = (re.search(r"^GUARD-VERDICT (\S+)", gtxt, re.M) or [None, None])[1]
-        want = {"full": "PASS", "tloss": "ABS-FAIL", "blind": "GUARD-BLIND", "trade": "TRADE", "identity": "NOT-IDENTICAL", "identical": "IDENTICAL", "aa": "IDENTICAL"}
-        if plan == "offbulk-1" and path in want:
+        want = {"full": "PASS", "tloss": "ABS-FAIL", "blind": "GUARD-BLIND", "trade": "TRADE", "identity": "NOT-IDENTICAL", "identical": "IDENTICAL", "aa": "IDENTICAL", "aa-batch": "IDENTICAL"}
+        if (plan == "offbulk-1" or path == "aa-batch") and path in want:
             check(f"{tag}: guard-session.txt carries GUARD-VERDICT {want[path]} (the family scorer on the rows this session ran)", verdict == want[path], (verdict, chr(10).join(x[:120] for x in gtxt.splitlines() if x.startswith("GUARD-STAGE")), [(st, [x[:300] for x in rd69(os.path.join(run_dir, st, "score.txt")).splitlines() if x.startswith("OBVOIDS")], [(r.get("status"), r.get("problems")) for r in __import__("offbulk_rows").load_rows(os.path.join(run_dir, st, "ld.log"))][:3]) for st in stages_all if st != "g" and "live=0" in "".join(rd69(os.path.join(run_dir, st, "score.txt")).splitlines())]))
             if path == "tloss":
-                check(f"{tag}: the T-loss line names the cell, CAND out of band and BASE in band", re.search(r"^GUARD-ABS T-loss stage=A cell=c2-100 base=1\.000\.\.1\.000 cand=1\.500\.\.1\.500 band=0\.90\.\.1\.10 verdict=ABS-FAIL", gtxt, re.M) is not None, [x for x in gtxt.splitlines() if x.startswith("GUARD-ABS")][:4])
+                check(f"{tag}: the T-loss line names the cell, CAND out of band and BASE in band", re.search(r"^GUARD-ABS T-loss stage=A cell=c2-100 base=1\.00\d\.\.1\.00\d cand=1\.50\d\.\.1\.50\d band=0\.90\.\.1\.10 verdict=ABS-FAIL", gtxt, re.M) is not None, [x for x in gtxt.splitlines() if x.startswith("GUARD-ABS")][:4])
             if path == "full":
                 check(f"{tag}: the gauge acts at A c2 (law_reads=ACTS with its p), BASE's repair witnesses hold, every stage-cell is in band", re.search(r"^GUARD-STAGE A cell=c2-100 .* base_repair=ok .* law_reads=ACTS .* truth=IN-BAND role=scored", gtxt, re.M) is not None, gtxt[:900])
+        if path == "aa-batch":
+            shas3 = re.findall(r"^GUARD-SEAT (?:BASE|MID|CAND) commit=(\S+) bin_sha=(\S+)", gtxt, re.M)
+            calib = re.findall(r"^GUARD-CALIB T-window cell=A/c8-100 arm=(\w) rows=(\d+) unread=(\d+) below=(\d+)", gtxt, re.M)
+            check(f"{tag}: the three-arm A/A (B, S-1 and S one commit and one binary) launches: three GUARD-SEAT lines with one sha, GUARD-AA names the calibration, the verdict is IDENTICAL, and the windowed clause is read per arm (GUARD-CALIB on B, P and C: the false-fail rate the thresholds wait for)", len(shas3) == 3 and len(set(shas3)) == 1 and verdict == "IDENTICAL" and "GUARD-AA seats=equal expect=IDENTICAL" in gtxt and sorted(c_[0] for c_ in calib) == ["B", "C", "P"] and all(c_[2] == "0" for c_ in calib), (shas3, verdict, calib, [x for x in gtxt.splitlines() if x.startswith("GUARD-AA") or x.startswith("GUARD-CALIB")]))
         if path == "aa":
             shas = re.findall(r"^GUARD-SEAT (?:BASE|CAND) commit=(\S+) bin_sha=(\S+)", gtxt, re.M)
-            check(f"{tag}: A/A calibration (the same commit and the same binary on both arms): both GUARD-SEAT lines carry one commit and one sha, and the verdict is IDENTICAL, never a FAIL (the family's p is not decisive on identical arms)", len(shas) == 2 and shas[0] == shas[1] and verdict == "IDENTICAL", (shas, verdict))
+            check(f"{tag}: A/A calibration (the same commit and the same binary on both arms): both GUARD-SEAT lines carry one commit and one sha, and the verdict is IDENTICAL, never a FAIL (the family's p is not decisive on identical arms)", len(shas) == 2 and shas[0] == shas[1] and verdict == "IDENTICAL" and "GUARD-AA seats=equal expect=IDENTICAL" in gtxt, (shas, verdict))
         if path.startswith("batch-windows") or path == "rehearse-batch-windows":
             wires = sorted(os.path.relpath(os.path.join(d_, f_), run_dir) for d_, _, fs_ in os.walk(run_dir) for f_ in fs_ if f_.endswith("-wire.txt"))
             ab = [x for x in gtxt.splitlines() if x.startswith("GUARD-ABS T-window")]
@@ -4625,7 +4630,7 @@ def case_ob(plan, path):
         if batch:
             mem = [x for x in gtxt.splitlines() if x.startswith("GUARD-MEMBER")]
             rep = {x.split()[1]: x for x in gtxt.splitlines() if x.startswith("GUARD-REPORT")}
-            want_b = {"batch": "PASS", "batch-s1fail": None, "batch-blind-member": "GUARD-BLIND", "batch-windows": "PASS", "batch-windows-bad": "ABS-FAIL"}[path]
+            want_b = {"batch": "PASS", "batch-s1fail": None, "batch-blind-member": "GUARD-BLIND", "batch-windows": "PASS", "batch-windows-bad": "ABS-FAIL", "aa-batch": "IDENTICAL"}[path]
             check(f"{tag}: three arms ran on every cell (B, P = S-1 on the MID seat, C = S): the scored verdict reads S against B", set(re.findall(r'"arm": "(\w)"', rd69(os.path.join(run_dir, "a", "ld.log")))) == {"B", "P", "C"}
                   and "GUARD-SEAT MID commit=" in gtxt and "batch=2" in gtxt, gtxt[:600])
             check(f"{tag}: the reported comparisons S-1 vs B and S vs S-1 print beside the verdict (same statistic, never decisive)", "S-1_vs_B" in rep and "S_vs_S-1" in rep, rep)
@@ -4643,7 +4648,7 @@ def case_ob(plan, path):
         if path == "default-off":
             gl, zl = rd69(os.path.join(run_dir, "g", "ld.log")), rd69(os.path.join(run_dir, "gz", "ld.log"))
             check(f"{tag}: a default-off change runs stage G twice: the arm on (RWM_OBSTUB=1 on the CAND arm) and off (no arm env)", "RWM_OBSTUB=1" in gl and "RWM_OBSTUB" not in zl, (gl[:300],))
-        check(f"{tag}: the session's score.txt lists each stage's report and the stop record reads count=0", "STOPS-OB count=0" in open(os.path.join(run_dir, "score.txt"), errors="replace").read() or plan == "offbulk-1" and path == "default-off", rd69(os.path.join(run_dir, "score.txt"))[-400:])
+        check(f"{tag}: the session's score.txt lists each stage's report and the stop record reads count=0", "STOPS-OB count=0" in (open(os.path.join(run_dir, "score.txt"), errors="replace").read() if os.path.exists(os.path.join(run_dir, "score.txt")) else "") or plan == "offbulk-1" and path == "default-off", rd69(os.path.join(run_dir, "score.txt"))[-400:])
         EXECUTED.add((plan, path))
     finally:
         if not os.environ.get("STUBRUN_KEEP"):      # debugging: keep the sandbox

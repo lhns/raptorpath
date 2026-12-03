@@ -126,6 +126,7 @@ TCPD_PIDS=()   # capture PIDs (RWM_PCAP_DIR; empty otherwise)
 cleanup() {
     # A capture still running (early exit) is stopped by PID, never by pattern.
     for _tp in "${TCPD_PIDS[@]}"; do kill -TERM "$_tp" 2>/dev/null || true; done
+    [[ -n "${WIRE_PID:-}" ]] && { kill -TERM "$WIRE_PID" 2>/dev/null || true; }      # the windowed-truth sampler (an early exit must not leave it reading a namespace the teardown below deletes)
     # TERM + 3 s grace + KILL (lib.sh): the receiver's `final=1` exit flush
     # rides on the graceful path, and the server log is read AFTER this.
     stop_raptorpath

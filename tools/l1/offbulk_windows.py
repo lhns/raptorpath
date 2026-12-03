@@ -6,13 +6,19 @@ of windows with enough losses whose ratio is in [0.8, 1.25]. In-episode windows 
 
 FED (the client's `[DIAG] t=<s>` lines, `t=` = engine-start seconds at 0.1 s; branch lossfeed-build): the estimator's cumulative fed counters `lfe<i>=<expected>` and `lfl<i>=<loss>` of the DATA-SENDER line only
 (`offbulk_gauge.read_field` rule: of the lines at a tick, the one with the largest `dgq<i>[hand=`). Windowed fed rate = delta lfl / delta lfe between the window's edges; counts, not `plc=` (4 decimals).
-TRUTH (the harness, per leg, owed to the driver: NOT in any stored row): a sidecar of one line per sample, `WIRE epoch=<unix s, 3 decimals> leg=<i> egress=<cum datagrams> lost=<cum netem drops>`, sampled by the
-driver (netem `tc -s qdisc` drops and the egress counter the [TRUTH] block already reads) at 0.5 s or finer. Windowed truth rate = delta lost / delta egress. Caveat: egress counts every UDP packet on the leg; where
-ACK-only QUIC packets dilute it (stage L, 42-43 %), the driver samples the engine's datagram counts as `egress` instead (the truth_check.py basis); the reader takes the sidecar's `egress` as the denominator whatever it counts.
+LAG: a datagram lost on the wire is fed to the estimator about one round trip later (the loss is learnt from the peer's ack), so the fed window is the truth window shifted by the leg's RTT (the median `rtt=` of the
+[DIAG] lines, capped at LAG_MAX_S; 440 ms on leg 0 of c8). Without a shift every window would compare this window's wire with the previous window's feed, which is wrong exactly in a loss episode.
+TRUTH (the harness, per leg, owed to the driver: NOT in any stored row): a sidecar of one line per sample, `WIRE epoch=<unix s, 3 decimals> leg=<i> egress=<cum datagrams> lost=<cum netem drops>`, sampled by
+wire_sample.sh (netem `tc -s qdisc` drops and the egress counter the [TRUTH] block reads) at 0.5 s. Windowed truth rate = delta lost / delta egress.
+DILUTION: egress counts every UDP packet on the leg, the data the engine handed to the socket and the ACK/control datagrams alike; the fed rate is per DATA datagram. A window whose non-data share
+1 - (delta hand - delta dgev) / delta egress exceeds DILUTION_MAX (2 %) is UNREAD (not scored, counted in n_diluted): `hand=` of the data-sender's `dgq<i>[` is the cumulative datagrams handed to quinn and `dgev<i>=` the
+cumulative evictions among them (docs of the lossfeed-build branch; full == 0 rows have dgev 0). A row with no `hand=` at all cannot bound the dilution and reads UNREAD.
 ALIGNMENT of the two clocks: the engine's `t=` is seconds since engine start; the sidecar is wall-clock epoch. The engine's [DIAG] lines are bare (the stored logs carry no wall stamp on them), so the sampler (wire_sample.sh, same host) writes `TICK epoch=<wall> t=<the latest [DIAG] t= in the client log>` beside every
 sample; wall - t is the engine's start epoch plus the age of that tick, so the offset is the MINIMUM over the TICK lines (the sample read right after a tick). A [DIAG] line that does carry an ISO stamp
-(a log through a stamping pipe) gives the same estimate and takes precedence (median). A sidecar sample at epoch `e` is engine time `e - offset`. A row with neither stamp nor TICK lines, no sidecar or no `lfe`/`lfl`, reads UNREAD (never a pass); a window QUALIFIES when its truth loss is >= MIN_LOSSES (200). share = qualifying windows with
-fed/truth in [LO, HI] over qualifying windows; the clause wants share >= 0.90 (offbulk_family.WINDOW_SHARE)."""
+(a log through a stamping pipe) gives the same estimate and takes precedence (median). A sidecar sample at epoch `e` is engine time `e - offset`.
+ROW RULE: a window QUALIFIES when its truth loss is >= MIN_LOSSES (200) and it is not diluted; a row READS only when at least MIN_QUAL_WINDOWS (5) windows qualify and they are at least MIN_COVERAGE (0.5) of the
+windows the row has; otherwise the row is UNREAD with the reason (never a pass; the clause counts an UNREAD row against the cell, offbulk_family). share = qualifying windows with fed/truth in [LO, HI] over qualifying
+windows. The thresholds are provisional until the S-vs-S calibration (docs/derivations/guard-offbulk.md, the calibration session) has measured the clause's false-fail rate."""
 import bisect
 import datetime
 import re
@@ -23,10 +29,15 @@ import l1common as lc
 WINDOW_S = 2.0
 MIN_LOSSES = 200
 LO, HI = 0.8, 1.25
+DILUTION_MAX = 0.02
+MIN_QUAL_WINDOWS = 5
+MIN_COVERAGE = 0.5
+LAG_MAX_S = 1.0
 STAMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z")
 HAND = re.compile(r"dgq(\d+)\[hand=(\d+)")
 WIRE = re.compile(r"WIRE epoch=([\d.]+) leg=(\d+) egress=(\d+) lost=(\d+)")
 TICK = re.compile(r"TICK epoch=([\d.]+) t=([\d.]+)")
+RTT = re.compile(r"(?:^|\s)rtt=([\d.]+)ms")
 
 
 def _epoch(ln):
@@ -39,9 +50,11 @@ def _epoch(ln):
 
 
 def fed_series(lines, leg=0):
-    """-> ([(t, cum lfe, cum lfl)] of the data-sender line per tick for path `leg`, [offset estimates: wall - t])."""
+    """-> ([(t, cum lfe, cum lfl, cum hand or None, cum dgev, rtt ms or None)] of the data-sender line per tick for path `leg`, [offset estimates: wall - t])."""
     pe = re.compile(r"(?:^|\s)lfe%d=(\d+)" % leg)
     pl = re.compile(r"(?:^|\s)lfl%d=(\d+)" % leg)
+    ph = re.compile(r"dgq%d\[hand=(\d+)" % leg)
+    pv = re.compile(r"(?:^|\s)dgev%d=(\d+)" % leg)
     best, off = {}, []
     for raw in lines:
         ln = lc.strip(raw)
@@ -57,8 +70,9 @@ def fed_series(lines, leg=0):
         hands = [int(m.group(2)) for m in HAND.finditer(ln)]
         key = max(hands) if hands else 0
         if t not in best or key >= best[t][0]:
-            best[t] = (key, int(a.group(1)), int(b.group(1)))
-    return [(t, v[1], v[2]) for t, v in sorted(best.items())], off
+            h, v, r = ph.search(ln), pv.search(ln), RTT.search(ln)
+            best[t] = (key, int(a.group(1)), int(b.group(1)), int(h.group(1)) if h else None, int(v.group(1)) if v else 0, float(r.group(1)) if r else None)
+    return [(t, *v[1:]) for t, v in sorted(best.items())], off
 
 
 def tick_offset(lines):
@@ -90,31 +104,52 @@ def _median(v):
     return None if not n else (v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2]))
 
 
-def windows(cli_lines, wire_lines, leg=0, window_s=WINDOW_S, min_losses=MIN_LOSSES):
-    """-> dict(n_windows, n_qualifying, in_band, share (None when unread or nothing qualifies), ratios [..], unread (why) or None, offset)."""
+def _empty(why, off=None):
+    return {"n_windows": 0, "n_qualifying": 0, "n_diluted": 0, "in_band": 0, "share": None, "coverage": None, "lag_s": 0.0, "ratios": [], "unread": why, "offset": off}
+
+
+def windows(cli_lines, wire_lines, leg=0, window_s=WINDOW_S, min_losses=MIN_LOSSES, min_qual=MIN_QUAL_WINDOWS, min_coverage=MIN_COVERAGE, lag_s=None):
+    """-> dict(n_windows, n_qualifying, n_diluted, in_band, share (None when unread), coverage, lag_s, ratios [..], unread (why) or None, offset)."""
     fed, offs = fed_series(cli_lines, leg)
     wire = wire_series(wire_lines, leg)
     off = _median(offs) if offs else tick_offset(wire_lines)      # stamped [DIAG] lines (median), else the sampler's TICK lines (minimum)
-    why = "no lfe/lfl on the data-sender [DIAG] lines" if not fed else ("no wall-clock stamp on a [DIAG] line and no TICK line in the sidecar: the clocks cannot be aligned" if off is None else ("no WIRE sidecar samples" if not wire else None))
-    if why:
-        return {"n_windows": 0, "n_qualifying": 0, "in_band": 0, "share": None, "ratios": [], "unread": why, "offset": off}
+    if not fed:
+        return _empty("no lfe/lfl on the data-sender [DIAG] lines", off)
+    if off is None:
+        return _empty("no wall-clock stamp on a [DIAG] line and no TICK line in the sidecar: the clocks cannot be aligned", off)
+    if not wire:
+        return _empty("no WIRE sidecar samples", off)
+    if all(x[3] is None for x in fed):
+        return _empty("no dgq hand= on the [DIAG] lines: the non-data share of the wire cannot be bounded", off)
+    if lag_s is None:
+        rtts = [x[5] for x in fed if x[5] is not None]
+        lag_s = min(LAG_MAX_S, (_median(rtts) or 0.0) / 1000.0)
     tw = [(e - off, eg, lo) for e, eg, lo in wire]      # the sidecar on the engine's clock
-    end = min(fed[-1][0], tw[-1][0])
-    start = max(fed[0][0], tw[0][0])
+    end = min(fed[-1][0] - lag_s, tw[-1][0])
+    start = max(fed[0][0] - lag_s, tw[0][0])
     k = int(start // window_s) + (0 if start % window_s == 0 else 1)
-    ratios, nwin = [], 0
+    ratios, nwin, ndil = [], 0, 0
     while (k + 1) * window_s <= end + 1e-9:
         a, b = k * window_s, (k + 1) * window_s
         dlo = _at(tw, b, 2) - _at(tw, a, 2)
         deg = _at(tw, b, 1) - _at(tw, a, 1)
-        dle = _at(fed, b, 1) - _at(fed, a, 1)
-        dll = _at(fed, b, 2) - _at(fed, a, 2)
+        dle = _at(fed, b + lag_s, 1) - _at(fed, a + lag_s, 1)
+        dll = _at(fed, b + lag_s, 2) - _at(fed, a + lag_s, 2)
+        dhand = (_at(fed, b, 3) or 0) - (_at(fed, a, 3) or 0) - ((_at(fed, b, 4) or 0) - (_at(fed, a, 4) or 0))
         nwin += 1
-        if dlo >= min_losses and deg > 0 and dle > 0:
-            ratios.append((dll / dle) / (dlo / deg))
         k += 1
+        if deg <= 0 or dhand <= 0 or 1.0 - dhand / deg > DILUTION_MAX:
+            ndil += 1
+            continue
+        if dlo >= min_losses and dle > 0:
+            ratios.append((dll / dle) / (dlo / deg))
     inb = sum(1 for r in ratios if LO <= r <= HI)
-    return {"n_windows": nwin, "n_qualifying": len(ratios), "in_band": inb, "share": (inb / len(ratios)) if ratios else None, "ratios": ratios, "unread": None, "offset": off}
+    cov = (len(ratios) / nwin) if nwin else 0.0
+    out = {"n_windows": nwin, "n_qualifying": len(ratios), "n_diluted": ndil, "in_band": inb, "share": (inb / len(ratios)) if ratios else None, "coverage": cov, "lag_s": lag_s, "ratios": ratios, "unread": None, "offset": off}
+    if len(ratios) < min_qual or cov < min_coverage:
+        out["share"] = None
+        out["unread"] = "%d of %d windows qualify (%d diluted; need >= %d and coverage >= %.2f)" % (len(ratios), nwin, ndil, min_qual, min_coverage)
+    return out
 
 
 def main(argv):
@@ -130,7 +165,7 @@ def main(argv):
     cli = open(a[0], encoding="utf-8", errors="replace").read().splitlines()
     wire = open(a[1], encoding="utf-8", errors="replace").read().splitlines()
     w = windows(cli, wire, leg)
-    print("TWINDOW leg=%d windows=%d qualifying=%d in_band=%d share=%s%s" % (leg, w["n_windows"], w["n_qualifying"], w["in_band"], "-" if w["share"] is None else "%.3f" % w["share"], " UNREAD: " + w["unread"] if w["unread"] else ""))
+    print("TWINDOW leg=%d windows=%d qualifying=%d diluted=%d in_band=%d share=%s%s" % (leg, w["n_windows"], w["n_qualifying"], w["n_diluted"], w["in_band"], "-" if w["share"] is None else "%.3f" % w["share"], " UNREAD: " + w["unread"] if w["unread"] else ""))
     return 0
 
 

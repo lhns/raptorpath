@@ -25,7 +25,7 @@ def _median(v):
     return None if not n else (v[n // 2] if n % 2 else 0.5 * (v[n // 2 - 1] + v[n // 2]))
 
 
-def read_tcount(lines):
+def read_tcount(lines, source=None):
     """-> dict(ratio median or None, pairs, source 'ifd' | 'infl/sout' | None)."""
     ticks = []
     for ln in lines:
@@ -39,10 +39,10 @@ def read_tcount(lines):
     for a, b in zip(ticks, ticks[1:]):
         if a[0] <= MIN_OUT or b[0] <= MIN_OUT or abs(b[0] - a[0]) > FLAT:
             continue
-        if b[2] and b[2][1] > 0:
+        if source != "infl" and b[2] and b[2][1] > 0:
             ratios.append(b[2][0] / b[2][1])
             src = "ifd"
-        elif b[1] is not None:
+        elif b[1] is not None and source != "ifd":
             ratios.append(b[1] / b[0])
             src = src or "infl/sout"
     return {"ratio": _median(ratios), "pairs": len(ratios), "source": src}

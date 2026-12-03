@@ -5,3 +5,11 @@
 K04: [delta]          # the repair cap flat_rate = window_rate.min(spare) (net/emit_source.rs:633) takes the delta-reading rate law
 K05: [multipath]      # placement is a multi-path law
 G01: [rho]            # the placement split is a live rho switch (window_reliable)
+# E06's closure (the loss-feed fix; depth 2). Derived from each row's formula and inputs, to be re-derived by gate 1's reviewer: the feed is the sent-and-lost count of the quinn buffer, so what it reads is where
+# the buffer evicts (eviction); the rows downstream read the rate law's delta term (the anchor's r_core / t = (1 - ...) in delta, p = the E07 quantile), and the keep-behind window reads rho through the budget.
+E06: [eviction]       # the tracker counts the datagrams quinn's buffer evicted as sent-then-lost (control/estimator.rs record_batch fed by net/mod.rs:3698), so the feed's truth changes where the buffer evicts (c8)
+E07: [delta]          # p = the upper quantile of the E06 feed enters r_core's t / p = delta term (R02 inputs: p = E07)
+E08: [delta]          # sigma2 / B of the E06 feed enter r_core and r_burst, scaled by delta
+R02: [delta]          # the anchor term's t / p = delta
+R06: [delta]          # r*_mass <= t / p = delta
+R07: [rho]            # W* budget (the NACK budget of the retention contract) and keep_behind; eps = E07 upper
