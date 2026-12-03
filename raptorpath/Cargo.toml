@@ -98,6 +98,10 @@ name = "fec_realworld_bench"
 harness = false
 
 [[test]]
+name = "f2_peer_symbol_size"
+required-features = ["test-seams"]
+
+[[test]]
 name = "f2_unframable_closes"
 required-features = ["test-seams"]
 
