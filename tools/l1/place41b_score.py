@@ -46,17 +46,27 @@ CELLS_GUARD = [("c1s-400", "def"), ("c1d-400", "def"), ("c2-100", "def"), ("c8-1
 LONG_CELLS = ("c2-100", "c8-100")
 MIN_TICK_S = 30.0                # v2: a long-cell row whose last [DIAG] tick is earlier than this is VOID (re-run), never neutral-rank filled
 GUARD_SETS = {"v1": {"floor": None, "inorder": ()}, "v2": {"floor": (), "inorder": LONG_CELLS}}
+# Status 41e: clause set v3 (docs/derivations/reg-bbr-stack-promotion.md section 3.1; bbr-scoring-audit.md sections 1.4 and 2.2). v2's clauses with three changes:
+#   "wire"      the cells where wire overhead (egress datagrams per source datagram, a free axis) replaces goodput: c2, where main keeps the link 99.7-99.9 % busy
+#               (measurement-discipline rule 16: under 5 % headroom no throughput clause, the same for no-regression clauses);
+#   "reported"  clauses printed beside the label and never scored: c2 goodput (rule 16) and the four clauses the stored B rows cannot resolve (audit 1.4);
+#   "trade"     the CPU clauses are trade clauses (form section 3.4) with an upper band on the CAND/BASE median ("trade_band", coordinator-declared from S06's
+#               registered server CPU flag). TRADE iff the family fails, the family minus the trade clauses reads p > 0.05 and every trade ratio is inside the band.
+# Stage G has no confirmation run (the form keeps 41d's own rule, section 3.3). Read through score_v3, never through the 41d report path.
+GUARD_SETS["v3"] = {"floor": (), "inorder": LONG_CELLS, "wire": ("c2-100",),
+                    "reported": {"c1s-400": ("cpu_srv/GB",), "c1d-400": ("goodput",), "c2-100": ("goodput", "lag_E_srv"), "c8-100": ("lag_E_cli",)},
+                    "trade": ("cpu_cli/GB", "cpu_srv/GB"), "trade_band": 1.12}
 
 
 def clause_set_of(clause_set):
     return GUARD_SETS[clause_set] if isinstance(clause_set, str) else clause_set
 
 
-def clause_defs(cell, clause_set="v1"):
-    """[(name, row key, worse sign)]: sign +1 = higher is worse."""
-    cs = clause_set_of(clause_set)
+def _all_defs(cell, cs):
     d = [("goodput", "mbps", -1), ("cpu_cli/GB", "cpu_cli", 1), ("cpu_srv/GB", "cpu_srv", 1),
          ("lag_E_cli", "cli_lag_E", 1), ("lag_E_srv", "srv_lag_E", 1)]
+    if cell in cs.get("wire", ()):
+        d.insert(1, ("wire_overhead", "wire_overhead", 1))
     if cs["floor"] is None or cell in cs["floor"]:
         d += [(f"rtp_floor_p{i}", f"rtp_floor_p{i}", 1) for i in range(sp.N_LEGS[cell])]
     if cell in cs["inorder"]:
@@ -64,7 +74,40 @@ def clause_defs(cell, clause_set="v1"):
     return d
 
 
+def clause_defs(cell, clause_set="v1"):
+    """[(name, row key, worse sign)]: sign +1 = higher is worse. The scored clauses of the set at the cell."""
+    cs = clause_set_of(clause_set)
+    rep = (cs.get("reported") or {}).get(cell, ())
+    return [x for x in _all_defs(cell, cs) if x[0] not in rep]
+
+
+def reported_defs(cell, clause_set="v1"):
+    """The set's reported-only clauses at the cell (v3: rule 16 and the blind clauses), [] for v1 / v2."""
+    cs = clause_set_of(clause_set)
+    rep = (cs.get("reported") or {}).get(cell, ())
+    return [x for x in _all_defs(cell, cs) if x[0] in rep]
+
+
+def trade_defs(clause_set="v1"):
+    """{cell: [trade clause names]} over the guard cells: the set's trade clauses that it scores there ({} without a trade rule)."""
+    cs = clause_set_of(clause_set)
+    if not cs.get("trade"):
+        return {}
+    return {c: [n for n, _, _ in clause_defs(c, cs) if n in cs["trade"]] for c, _ in CELLS_GUARD}
+
+
+def wire_overhead(r, cell):
+    """The harness's [TRUTH] egress datagrams summed over the cell's legs, per source datagram the sender counted (`src`): a free axis at the link ceiling."""
+    eg = [r.get(f"truth_egress_p{i}") for i in range(sp.N_LEGS[cell])]
+    src = r.get("src")
+    if any(e is None for e in eg) or not src:
+        return None
+    return sum(eg) / src
+
+
 def value(r, cell, key):
+    if key == "wire_overhead":
+        return None if r.get("dnf") else wire_overhead(r, cell)
     if r.get("dnf") or r.get(key) is None:
         return None
     if key in ("cpu_cli", "cpu_srv"):
@@ -414,6 +457,8 @@ def report_guard(rows, out, design, no_verdict_reason=None, clause_set="v1"):
     its own title and gate name, GATE-41d."""
     if not design or set(design) != {c for c, _ in CELLS_GUARD}:
         raise ValueError(f"the guard's design= is mandatory and must name every guard cell {[c for c, _ in CELLS_GUARD]}, got {design!r}")
+    if clause_set_of(clause_set).get("trade") or clause_set_of(clause_set).get("reported"):
+        raise ValueError("clause set v3 (trade and reported clauses) is read through score_v3, not the 41d report")
     v2 = clause_set != "v1"
     return report(rows, out, cells=CELLS_GUARD, test_arm="CAND", with_wire=False, method="rank-minp", design=design,
                   title="§41d GUARD v2 ON THE MERGE CANDIDATE" if v2 else "§41c GUARD ON THE MERGE CANDIDATE", gate_name="GATE-41d" if v2 else "GATE-41c",
@@ -433,6 +478,84 @@ def long_row_problems(rows, clause_set="v1", cells=None):
             if r["cell"] == cell and r["status"] == "LIVE" and not r.get("dnf") and (r.get("inorder_mean") is None or (r.get("tick_span_s") or 0.0) < MIN_TICK_S):
                 out.append(f"{cell} {r['arm']} s{r['seed']} r{r['rep']} (last tick {r.get('tick_span_s')}, in-order mean {r.get('inorder_mean')})")
     return out
+
+
+def unread_rows(rows, clause_set, cells=None):
+    """LIVE completed rows with no value on a scored clause (a neutral rank fill otherwise): the in-order delay rule of long_row_problems, plus every other
+    clause the set scores whose value is None (v3's wire overhead: a row without its [TRUTH] egress or src). [] when every live row reads every clause."""
+    out = list(long_row_problems(rows, clause_set, cells))
+    for cell in (cells or [c for c, _ in CELLS_GUARD]):
+        for n, k, _ in clause_defs(cell, clause_set):
+            if n == "inorder_delay_mean":
+                continue
+            for r in rows:
+                if r["cell"] == cell and r["status"] == "LIVE" and not r.get("dnf") and value(r, cell, k) is None:
+                    out.append(f"{cell} {r['arm']} s{r['seed']} r{r['rep']} ({n} unread)")
+    return out
+
+
+def score_v3(rows, ref_arm, test_arm, out=print, n_perm=N_PERM, seed=RNG_SEED, design=None, clause_set="v3"):
+    """Stage G under clause set v3 (status 41e): rank-minp over the scored clauses (one-sided, test worse), the trade rule on the CPU clauses, the reported
+    clauses beside, and v2's rank-minp of the same rows for continuity (decides nothing). -> dict(label PASS | TRADE | FAIL | NO VERDICT, p, argmin, n_clauses,
+    p_minus_trade, argmin_minus_trade, trade_ratios {(cell, clause): test/ref median}, outside_band [..], reported {(cell, clause): {ratio, p}}, p_v2, unread)."""
+    cs = clause_set_of(clause_set)
+    cells = CELLS_GUARD
+    res = statistic_rank(rows, ref_arm, test_arm, n_perm=n_perm, seed=seed, cells=cells, design=design, clause_set=clause_set)
+    med_of = lambda arm, cell, k: med([value(r, cell, k) for r in live(rows, cell, arm)])  # noqa: E731
+    keyof = {(c, n): k for c, _ in cells for n, k, _ in clause_defs(c, clause_set) + reported_defs(c, clause_set)}
+
+    def ratio(cell, name):
+        b, c = med_of(ref_arm, cell, keyof[(cell, name)]), med_of(test_arm, cell, keyof[(cell, name)])
+        return None if not b or c is None else c / b
+    o = {"p": res["p"], "argmin": res["argmin"], "p_true": dict(res["p_true"]), "bad_rows": res["bad_rows"], "n_clauses": len(res["p_true"]), "p_minus_trade": None, "argmin_minus_trade": None, "outside_band": [], "trade_ratios": {}}
+    band = cs.get("trade_band")
+    for cell, names in trade_defs(clause_set).items():
+        for n in names:
+            o["trade_ratios"][(cell, n)] = ratio(cell, n)
+    o["unread"] = unread_rows(rows, clause_set)
+    out(f"CLAUSE SET v3 (status 41e) ON STAGE G: {test_arm} against {ref_arm}, rank-minp, one-sided, N_PERM={n_perm} RNG seed {seed}, {o['n_clauses']} scored clauses, PASS iff p > {P_PASS}; "
+        f"trade clauses {', '.join(cs.get('trade') or ())} with band {test_arm}/{ref_arm} median <= {band}")
+    out("LIVE ROWS " + "  ".join(f"{c} {a}={len(live(rows, c, a))}" for c, _ in cells for a in (ref_arm, test_arm)))
+    for k, p in res["p_true"].items():
+        r_ = ratio(*k)
+        out(f"  CLAUSE {k[0]} {k[1]:<18} {test_arm}/{ref_arm} {('%.4f' % r_) if r_ is not None else '-':>7}  p={p:.4f}" + ("  (trade)" if k[1] in (cs.get("trade") or ()) else ""))
+    out("  worst-ranked rows (DNF or crash: the worst rank on every clause of the cell): " + (", ".join(f"{c} {a} s{sd} r{rp} {w}" for c, a, sd, rp, w in res["bad_rows"]) or "none"))
+    if res["incomplete"]:
+        out("  INCOMPLETE DESIGN (fewer live rows than the design): " + ", ".join(f"{c} {a} {got}/{want}" for c, a, want, got in res["incomplete"]))
+    out(f"  min-p (true) = {res['T_true']:.5f} at {res['argmin'][0]} {res['argmin'][1]};  family p = {res['p']:.4f}")
+    if res["p"] > P_PASS:
+        label = "PASS"
+    else:
+        rest = statistic_rank(rows, ref_arm, test_arm, n_perm=n_perm, seed=seed, cells=cells, exclude=tuple(cs.get("trade") or ()), design=design, clause_set=clause_set) if cs.get("trade") else None
+        if rest is None:
+            label = "FAIL"
+        else:
+            o["p_minus_trade"], o["argmin_minus_trade"] = rest["p"], rest["argmin"]
+            o["outside_band"] = [f"{c} {n}" for (c, n), x in o["trade_ratios"].items() if x is None or x > band]
+            out(f"  TRADE RULE: the family minus the trade clauses p = {rest['p']:.4f} (argmin {rest['argmin'][0]} {rest['argmin'][1]}); trade ratios "
+                + ", ".join(f"{c} {n} {x:.4f}" if x is not None else f"{c} {n} -" for (c, n), x in o["trade_ratios"].items())
+                + ("; outside the band: " + ", ".join(o["outside_band"]) if o["outside_band"] else "; every ratio inside the band"))
+            label = "TRADE" if rest["p"] > P_PASS and not o["outside_band"] else "FAIL"
+    if res["incomplete"] or o["unread"]:
+        if o["unread"]:
+            out("  UNREAD (a live row without a scored clause's value would be a neutral rank fill): " + "; ".join(o["unread"]))
+        label = "NO VERDICT"
+    o["label"] = label
+    # reported clauses: each its own unadjusted one-sided p (the same statistic on that clause alone), never in the family
+    o["reported"] = {}
+    for cell, _ in cells:
+        for n, k, sg in reported_defs(cell, clause_set):
+            one = {"floor": (), "inorder": (), "reported": {}}
+            rr = statistic_rank(rows, ref_arm, test_arm, n_perm=n_perm, seed=seed, cells=[(cell, "def")], clause_set=one, exclude=[x for x, _, _ in clause_defs(cell, one)], extra_defs=[(n, k, sg)])
+            o["reported"][(cell, n)] = {"ratio": ratio(cell, n), "p": rr["p_true"][(cell, n)]}
+            r_ = o["reported"][(cell, n)]["ratio"]
+            out(f"  REPORTED {cell} {n} {test_arm}/{ref_arm} {('%.4f' % r_) if r_ is not None else '-'} unadjusted p={rr['p_true'][(cell, n)]:.4f} (decides nothing)")
+    v2 = statistic_rank(rows, ref_arm, test_arm, n_perm=n_perm, seed=seed, cells=cells, clause_set="v2")
+    o["p_v2"] = v2["p"]
+    out(f"  V2-CONTINUITY the v2 rank-minp of the same rows: p = {v2['p']:.4f} (argmin {v2['argmin'][0]} {v2['argmin'][1]}; decides nothing)")
+    out(f"GATE-V3 {label} (p={res['p']:.4f}" + (f"; minus trade p={o['p_minus_trade']:.4f}" if o["p_minus_trade"] is not None else "") + ")"
+        + ("  -> the owner: a TRADE never merges without the owner's word" if label == "TRADE" else ""))
+    return o
 
 
 def reported_only_lines(rows, out, clause_set="v1", cells=None, arms=("BASE", "CAND")):
