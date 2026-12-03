@@ -604,6 +604,19 @@ Leg 0 throughout is the c8 leg 0 shape with no GE loss (t₁ = 47 ms); assertion
 | T11 | 2, 1 | N = 2: the client removes leg 0 through the path API mid-transfer. N = 1: the transfer ends normally | N = 2: the server ends leg 0 at once (PATH_REMOVED), with no death and no attempt; leg 1 carries on. N = 1: the client ends at the SESSION_END close, not T_end later; the server ends every leg (no death), stays up and refuses a later zero-proof client; no attempt | guards against re-dialling a removed leg or a finished session |
 | T13 | 1 | the client process is killed mid-transfer; a new client (zero token) is started 5 s later, and another at the killed client's last arrival + T_end + 2 s | both are refused (REFUSED) and exit: the server keeps one session per process, as today. Nothing re-dials on a fresh client's behalf | pins today's behaviour: the server never hands its session to an unauthenticated client |
 
+**Correction, 2026-12-03 (commit 3 sim, `raptorpath/tests/sim_rejoin.rs`): which rows are red on main.**
+- The table's "red on main" for T1, T2, T7 and T8 (N = 1) does not hold. On main the engine keeps sending
+  on a sole dead leg, so the first datagram after the outage is an arrival: for outages of 30 to 50 s the leg is
+  back 20 to 67 ms after the outage ends (client about 67 ms, server about 20 ms), not at quinn's next PTO.
+  T1, T2, T7 and T8 are therefore green guards, to keep passing once rejoin lands. They are not defect tests.
+- The N = 1 red rows are T1b (the clean end at T_end) and T11 (the normal end is not a death at the server).
+- At N = 2 the dead leg gets nothing (the scheduler sends only on the live leg) and never returns on main:
+  T3 is red, as designed.
+- T7 (server to client): the server never dies, because it keeps hearing the client's acks on the leg. Only the
+  client dies and returns, so T7 asserts the client's side alone.
+- T3's "cap back at W one tick after the return" is written but unproven: the leg never returns on main, so the
+  test is red at the earlier assertion.
+
 **What a death does to the store (T4's one outcome).**
 - A death clears `active` and the stats flag, nothing else (`scheduler/mod.rs:419–430`,
   `net/tasks/report.rs:161–166`).

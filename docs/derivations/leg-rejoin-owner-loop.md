@@ -404,6 +404,13 @@ Only cfg-gated code (the seams and `[LIVE]`, under `test-seams`/`sim`) leaves th
 - `[LIVE]` (commit 3) carries the `max(n_live, 1)` bind gauge: report ticks with n_live = 0 (paper §11.2,
   ledger R10).
 
+**Correction, 2026-12-03 (commit 3):** the test table in `leg-liveness.md` §8.6 is corrected the same way. On main at
+N = 1 the engine keeps sending on a sole dead leg, so the leg returns 20 to 67 ms after a 30 to 50 s outage;
+T1, T2, T7 and T8 are green guards and the N = 1 red rows are T1b and T11. At N = 2 the dead leg gets nothing and
+never returns (T3 red). In T7 the server never dies (the client's acks keep arriving); only the client does.
+Commit 6's list "T1, T2, T7, T8 turn green" in §7 therefore reads "stay green"; T1b, T3, T4's attempt half, T9,
+T10, T11, T13 and T14 are the ones that turn.
+
 ## 7. The build, commit by commit
 
 Each commit is red-first where it adds behaviour. Each runs the existing suite plus its own tests. The binid

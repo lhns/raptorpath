@@ -2,7 +2,7 @@
 //! `docs/derivations/leg-rejoin-owner-loop.md` §6, on the c8 leg shapes with the time-keyed per-leg
 //! blackout seam (`SimNet::add_leg_blackout`) and the `[LIVE]` readout (`test_seams::live_tick`).
 //!
-//! Red first, where the sim shows the defect. The tests that need rejoin carry `#[ignore = "rec-defect-leg-no-redial: ..."]`: CI's
+//! Red first, where the sim shows the defect. The tests that need rejoin carry an ignore attribute whose reason starts with the node id `rec-defect-leg-no-redial`: CI's
 //! `defects` job (`tools/ci/expected_failure.py`) runs them with `--ignored` and requires every one
 //! to FAIL, so a build that fixes the defect turns the job red until the test is un-ignored. The
 //! green tests pin what holds today (T4's store half, T5, the harness witnesses, and N = 1's T1, T2, T7, T8: see T1) and must keep holding.
