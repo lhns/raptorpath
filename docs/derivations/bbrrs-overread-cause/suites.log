@@ -1,0 +1,110 @@
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 748 filtered out; finished in 1614.78s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 748 filtered out; finished in 1384.58s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 748 filtered out; finished in 748.49s
+FORCED k2
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 726 filtered out; finished in 0.03s
+test result: ok. 13 passed; 0 failed; 35 ignored; 0 measured; 701 filtered out; finished in 32.18s
+FORCED k2min
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 726 filtered out; finished in 0.04s
+test transport::cc_sim::quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid ... FAILED
+test transport::cc_sim::probe_rtt_min_does_not_ratchet_up_under_jitter ... FAILED
+thread 'transport::cc_sim::quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid' (249) panicked at raptorpath/src/transport/cc_sim.rs:1526:5:
+thread 'transport::cc_sim::probe_rtt_min_does_not_ratchet_up_under_jitter' (244) panicked at raptorpath/src/transport/cc_sim.rs:1578:5:
+test result: FAILED. 11 passed; 2 failed; 35 ignored; 0 measured; 701 filtered out; finished in 34.49s
+STALEC2 none
+STALEC2 default            planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.054 medW=378141 A/b=7.54ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 default            planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.050 medW=190889 A/b=4.78ms R_u=0.00ms witness=23 burst_drops=28 stale_events=40 now_ne=878
+STALEC2 rev_sampler        planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=2.114 medW=662243 A/b=3.52ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=860
+STALEC2 rev_sampler        planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=2.109 medW=335496 A/b=2.93ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=851
+STALEC2 rev_minrtt         planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.054 medW=378141 A/b=7.54ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 rev_minrtt         planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.056 medW=384753 A/b=7.51ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 rev_probertt       planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.072 medW=278691 A/b=5.97ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=892
+STALEC2 rev_probertt       planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.044 medW=191187 A/b=5.27ms R_u=0.00ms witness=42 burst_drops=28 stale_events=40 now_ne=878
+STALEC2 rev_startup        planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.059 medW=342210 A/b=6.87ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=940
+STALEC2 rev_startup        planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.047 medW=195385 A/b=5.08ms R_u=0.00ms witness=42 burst_drops=28 stale_events=40 now_ne=899
+STALEC2 rev_drain          planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.040 medW=502529 A/b=NaNms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=861
+STALEC2 rev_drain          planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.040 medW=502529 A/b=NaNms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=861
+STALEC2 rev_recfloor       planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.054 medW=378141 A/b=7.54ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 rev_recfloor       planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.050 medW=190889 A/b=4.78ms R_u=0.00ms witness=23 burst_drops=28 stale_events=40 now_ne=878
+STALEC2 rev_al             planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.054 medW=378141 A/b=7.54ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 rev_al             planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.050 medW=190889 A/b=4.78ms R_u=0.00ms witness=23 burst_drops=28 stale_events=40 now_ne=878
+STALEC2 minimal            planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=2.114 medW=662243 A/b=3.52ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=860
+STALEC2 minimal            planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=2.109 medW=335496 A/b=2.93ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=851
+STALEC2 fix_loaded_floor   planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.056 medW=436491 A/b=7.37ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 fix_loaded_floor   planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.056 medW=436491 A/b=7.37ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 a_off              planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.065 medW=287519 A/b=0.00ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=914
+STALEC2 a_off              planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=1.0000 med_b/link=0.037 medW=5400 A/b=0.00ms R_u=0.00ms witness=24 burst_drops=16 stale_events=40 now_ne=41
+STALEC2 rev_aclock         planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.057 medW=375760 A/b=7.00ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 rev_aclock         planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.045 medW=187143 A/b=4.58ms R_u=0.00ms witness=34 burst_drops=28 stale_events=40 now_ne=858
+STALEC2 a_linux            planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.056 medW=364509 A/b=6.67ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=946
+STALEC2 a_linux            planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.042 medW=184244 A/b=4.48ms R_u=0.00ms witness=28 burst_drops=28 stale_events=40 now_ne=892
+STALEC2 fill_evidence      planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.054 medW=378141 A/b=7.54ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 fill_evidence      planted=true bind[3,5]=1.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.053 medW=345656 A/b=7.11ms R_u=26.25ms witness=0 burst_drops=28 stale_events=40 now_ne=946
+STALEC2 fill_evidence_pk   planted=false bind[3,5]=1.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.031 medW=837924 A/b=8.51ms R_u=64.65ms witness=0 burst_drops=28 stale_events=40 now_ne=946
+STALEC2 fill_evidence_pk   planted=true bind[3,5]=1.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.031 medW=837924 A/b=8.51ms R_u=64.65ms witness=0 burst_drops=28 stale_events=40 now_ne=946
+STALEC2 alt_sum            planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.057 medW=409149 A/b=7.41ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 alt_sum            planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.062 medW=329051 A/b=6.08ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 748 filtered out; finished in 113.87s
+STALEC2 k2min
+STALEC2 default            planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=370865 A/b=7.42ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 default            planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.020 medW=193173 A/b=5.29ms R_u=0.00ms witness=46 burst_drops=28 stale_events=40 now_ne=906
+STALEC2 rev_sampler        planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=2.114 medW=662243 A/b=3.52ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=860
+STALEC2 rev_sampler        planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=2.109 medW=335496 A/b=2.93ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=851
+STALEC2 rev_minrtt         planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=370865 A/b=7.42ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 rev_minrtt         planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=370865 A/b=7.42ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 rev_probertt       planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.028 medW=314582 A/b=7.85ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=985
+STALEC2 rev_probertt       planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.018 medW=194988 A/b=5.49ms R_u=0.00ms witness=20 burst_drops=28 stale_events=40 now_ne=893
+STALEC2 rev_startup        planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.027 medW=332007 A/b=7.17ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=913
+STALEC2 rev_startup        planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.022 medW=194008 A/b=5.56ms R_u=0.00ms witness=44 burst_drops=28 stale_events=40 now_ne=953
+STALEC2 rev_drain          planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.020 medW=494485 A/b=NaNms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=852
+STALEC2 rev_drain          planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.020 medW=494485 A/b=NaNms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=852
+STALEC2 rev_recfloor       planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=370865 A/b=7.42ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 rev_recfloor       planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.020 medW=193173 A/b=5.29ms R_u=0.00ms witness=46 burst_drops=28 stale_events=40 now_ne=906
+STALEC2 rev_al             planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=370865 A/b=7.42ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 rev_al             planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.020 medW=193173 A/b=5.29ms R_u=0.00ms witness=46 burst_drops=28 stale_events=40 now_ne=906
+STALEC2 minimal            planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=2.114 medW=662243 A/b=3.52ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=860
+STALEC2 minimal            planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=2.109 medW=335496 A/b=2.93ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=851
+STALEC2 fix_loaded_floor   planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=412657 A/b=7.68ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 fix_loaded_floor   planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=412657 A/b=7.68ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 a_off              planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.032 medW=278112 A/b=0.00ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=947
+STALEC2 a_off              planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=1.0000 med_b/link=0.035 medW=5400 A/b=0.00ms R_u=0.00ms witness=8 burst_drops=16 stale_events=40 now_ne=16
+STALEC2 rev_aclock         planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.025 medW=365187 A/b=6.92ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 rev_aclock         planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.020 medW=189223 A/b=5.11ms R_u=0.00ms witness=34 burst_drops=28 stale_events=40 now_ne=916
+STALEC2 a_linux            planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.026 medW=371946 A/b=7.30ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=944
+STALEC2 a_linux            planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.026 medW=187444 A/b=5.04ms R_u=0.00ms witness=38 burst_drops=28 stale_events=40 now_ne=918
+STALEC2 fill_evidence      planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=370865 A/b=7.42ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 fill_evidence      planted=true bind[3,5]=1.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=333434 A/b=7.41ms R_u=26.05ms witness=0 burst_drops=28 stale_events=40 now_ne=943
+STALEC2 fill_evidence_pk   planted=false bind[3,5]=1.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.012 medW=942813 A/b=10.04ms R_u=74.55ms witness=0 burst_drops=28 stale_events=40 now_ne=940
+STALEC2 fill_evidence_pk   planted=true bind[3,5]=1.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.012 medW=942813 A/b=10.04ms R_u=74.55ms witness=0 burst_drops=28 stale_events=40 now_ne=940
+STALEC2 alt_sum            planted=false bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.024 medW=394274 A/b=7.50ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=938
+STALEC2 alt_sum            planted=true bind[3,5]=0.000 share(W<0.5BDP&backlog)[4,7]=0.0000 med_b/link=1.030 medW=315619 A/b=7.36ms R_u=0.00ms witness=0 burst_drops=28 stale_events=40 now_ne=943
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 748 filtered out; finished in 114.28s
+    Finished `release` profile [optimized] target(s) in 5m 59s
+aef91a56abd618281dc4888d94b64db2d33df0889d85e54a533d31c27c87c2f2  /target/release/raptorpath
+exit 0
+--- rerun of the two k2min failures (messages)
+FORCED none
+[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: 6741692..13830391 B/s = 0.539..1.106 x link (median 1.081); ProbeRtt samples at t >= 1 s 223 W Some(49295)..Some(90666) B
+[cc_sim quinn-bhat sampler-only] ProbeRtt entry t=23ms W=5400 b-hat=196500 m-hat=11000us
+[cc_sim quinn-bhat sampler-only] ProbeRtt entry t=10.025s W=90666 b-hat=13432000 m-hat=9000us
+test transport::cc_sim::quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid ... ok
+[cc_sim w1r2 t6] m-hat at exits (us) [11650, 12350, 10300, 8000, 8850, 11750]; successive ratios ["1.060", "0.834", "0.777", "1.106", "1.328"]; u vs 8.1 ms: ["+0.44", "+0.52", "+0.27", "-0.01", "+0.09", "+0.45"]
+test transport::cc_sim::probe_rtt_min_does_not_ratchet_up_under_jitter ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 747 filtered out; finished in 26.52s
+FORCED k2min
+[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: 5232000..13493384 B/s = 0.419..1.079 x link (median 1.042); ProbeRtt samples at t >= 1 s 222 W Some(35620)..Some(77472) B
+[cc_sim quinn-bhat sampler-only] ProbeRtt entry t=23ms W=5400 b-hat=154695 m-hat=11000us
+[cc_sim quinn-bhat sampler-only] ProbeRtt entry t=10.027s W=77472 b-hat=12912045 m-hat=8000us
+thread 'transport::cc_sim::quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid' (37) panicked at raptorpath/src/transport/cc_sim.rs:1526:5:
+b-hat 5232000..13493384 not within [0.5, 2] x link 12500000
+test transport::cc_sim::quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid ... FAILED
+[cc_sim w1r2 t6] m-hat at exits (us) [11350, 9200, 8600, 11300, 11250, 11850]; successive ratios ["0.811", "0.935", "1.314", "0.996", "1.053"]; u vs 8.1 ms: ["+0.40", "+0.14", "+0.06", "+0.40", "+0.39", "+0.46"]
+thread 'transport::cc_sim::probe_rtt_min_does_not_ratchet_up_under_jitter' (36) panicked at raptorpath/src/transport/cc_sim.rs:1578:5:
+assertion `left == right` failed: m-hat at the exits [11350, 9200, 8600, 11300, 11250, 11850]
+  left: Some("mean m-hat of the last 3 exits 11467 us exceeds the first 3 (9717 us) by > 1.0 ms")
+ right: None
+test transport::cc_sim::probe_rtt_min_does_not_ratchet_up_under_jitter ... FAILED
+    transport::cc_sim::probe_rtt_min_does_not_ratchet_up_under_jitter
+    transport::cc_sim::quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 747 filtered out; finished in 28.42s
+exit 0
