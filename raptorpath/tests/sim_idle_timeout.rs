@@ -1,8 +1,9 @@
 //! The `quic_idle_timeout` option, behaviourally: with every client-to-server
-//! datagram dropped from mid-transfer on, the client's connections idle out and
-//! the client ends with "peer lost". At the default (30 s) that is within a
-//! minute of the blackout; with the option at 120 s at both ends it is later
-//! than 120 s, so the option reaches quinn on both ends and is not clamped.
+//! datagram dropped from mid-transfer on, the client ends with "peer lost: no
+//! arrival for T_end (<option> s)", T_end after its last arrival to within one
+//! report tick (the law, asserted absolutely as `sim_rejoin` T1b does), and the
+//! server's quinn connection idles out at the same option, so the option reaches
+//! quinn at the other end too and is not clamped.
 //! Run with `RUSTFLAGS="--cfg tokio_unstable" cargo test -p raptorpath
 //! --features sim,test-seams --test sim_idle_timeout`.
 
@@ -38,20 +39,43 @@ fn blackout_row(idle_s: Option<u64>, port: u16) -> ChildRun {
     })
 }
 
+/// The first tick of `side` leg 0 at which the leg's connection reads closed, and the newest arrival the engine
+/// had seen by then (`v_ms - age_ms` of that side's ticks).
+fn first_close_and_last_arrival(r: &ChildRun, side: &str) -> Option<(u64, u64)> {
+    let t: Vec<_> = r.live().into_iter().filter(|l| l.side() == side && l.u("leg") == 0).collect();
+    let close = t.iter().find(|l| l.0.get("close").is_some_and(|c| c != "none"))?;
+    let last = t.iter().take_while(|l| l.u("v_ms") <= close.u("v_ms")).map(|l| l.u("v_ms").saturating_sub(l.u("age_ms"))).max()?;
+    Some((close.u("v_ms"), last))
+}
+
+/// T_end's law, absolutely (as T1b): the dialling end ends at T_end after its last arrival, within one report
+/// tick; and the option reaches quinn on both ends, which the SERVER's connection shows by idling out at the
+/// declared option after the blackout began (the client hears the server throughout, so its own quinn timer
+/// never fires: the unit tests `a_declared_idle_timeout_reaches_both_transport_configs` pin its config).
 #[test]
-fn the_default_idles_out_at_30_s_and_a_120_s_row_at_120_s() {
-    let d = blackout_row(None, 47_400);
-    let l = blackout_row(Some(120), 47_410);
-    println!("default: outcome={} virt_s={:.3}", d.outcome, d.virt_s);
-    println!("120 s:   outcome={} virt_s={:.3}", l.outcome, l.virt_s);
-    for r in [&d, &l] {
+fn the_end_is_t_end_after_the_last_arrival_and_the_option_reaches_quinn() {
+    const T_REP_MS: u64 = 2_000; // `REPORT_INTERVAL`
+    for (idle, port) in [(None, 47_400), (Some(120u64), 47_410)] {
+        let r = blackout_row(idle, port);
+        let t_end = idle.unwrap_or(30);
+        println!("idle={idle:?}: outcome={} virt_s={:.3}", r.outcome, r.virt_s);
         assert!(r.outcome.contains("peer_lost"), "the client must end by losing its peer: {}", r.outcome);
+        assert!(
+            r.outcome.contains(&format!("no_arrival_for_T_end_({t_end}_s)")),
+            "the end reason must name T_end = {t_end} s: {}",
+            r.outcome
+        );
+        let ticks: Vec<_> = r.live().into_iter().filter(|l| l.side() == "c" && l.u("leg") == 0).collect();
+        let last_arrival = ticks.iter().map(|l| l.u("v_ms").saturating_sub(l.u("age_ms"))).max().expect("client ticks");
+        let ended = (r.virt_s * 1000.0) as u64;
+        assert!(ended >= last_arrival + t_end * 1000, "ended before T_end: {ended} ms, last arrival {last_arrival} ms");
+        assert!(
+            ended <= last_arrival + t_end * 1000 + T_REP_MS + 250,
+            "ended later than one report tick after T_end: {ended} ms, last arrival {last_arrival} ms"
+        );
+        let (closed_at, srv_last) = first_close_and_last_arrival(&r, "s").expect("the server's connection idled out in the run");
+        println!("  server close at {closed_at} ms, its last arrival {srv_last} ms");
+        assert!(closed_at >= srv_last + t_end * 1000 - 1_000, "the server closed before its idle option {t_end} s: {closed_at} vs {srv_last}");
+        assert!(closed_at <= srv_last + t_end * 1000 + 3_000, "the server's idle close is late for the option {t_end} s: {closed_at} vs {srv_last}");
     }
-    // Observed since the dialler (T_end on the report tick, ADR-0085 item 8): the default row ends at 36.1 s
-    // virtual, the 120 s row at 126.x s, each T_end after the last arrival (before it, quinn's idle timer ended
-    // them at 46.8 s and 262.5 s, a multiple of the option).
-    let (d_end, l_end) = (d.virt_s, l.virt_s);
-    assert!((25.0..70.0).contains(&d_end), "the default row must idle out within a minute of the blackout: {d_end}");
-    assert!(l_end > 120.0, "the 120 s row must outlast 120 s of silence: {l_end}");
-    assert!(l_end > 3.0 * d_end, "120 s row {l_end} vs default {d_end}: the option did not reach both ends");
 }
