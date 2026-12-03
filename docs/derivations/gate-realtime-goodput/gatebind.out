@@ -1,21 +1,30 @@
-GATEBIND 69b RT (Realtime, 100 MB) c2-100
-  B   n=12 emission=per-symbol turns/tick     nan  hand_bind nan [nan-nan]  spare_bind nan [nan-nan]  B/beta nan  wait paused 4% ack 66% flush 16%
+GATEBIND 69b RT (Realtime, 100 MB) c2-100  (ld.log: 36 driver lines read F2 undeliv=0 unframable=0)
+  B   n=12 emission=per-symbol turns/tick     nan  hand_bind nan [-]  spare_bind nan [-] (t<2s nan [-])  B/beta nan  L nan ms [-]
+      win 2013  dgq full (last) max 0  plu t<3s min 0.0018 max 0.1063 (row maxima [0.040-0.324])  last rsat=1.0 tick 3.5 s [3.500-3.500]
       law clamps <2s: at 0.5 cap 29/48, rsat=1.0 48/48; 2-5s: at 0.5 cap 28/72, rsat=1.0 48/72; >=5s: at 0.5 cap 9/161, rsat=1.0 0/161
-  G   n=12 emission=per-symbol turns/tick    4483  hand_bind 0.035 [0.024-0.045]  spare_bind 0.019 [0.013-0.023]  B/beta 0.847  wait paused 0% ack 62% flush 26%
+  G   n=12 emission=per-symbol turns/tick    4483  hand_bind 0.039 [0.032-0.042]  spare_bind 0.020 [0.017-0.022] (t<2s 0.016 [0.003-0.022])  B/beta 0.847  L 5.74 ms [5.540-7.020]
+      win 494  dgq full (last) max 0  plu t<3s min 0.0020 max 0.1684 (row maxima [0.038-0.344])  last rsat=1.0 tick 3.5 s [3.500-3.500]
       law clamps <2s: at 0.5 cap 30/48, rsat=1.0 48/48; 2-5s: at 0.5 cap 28/72, rsat=1.0 48/72; >=5s: at 0.5 cap 13/169, rsat=1.0 1/169
-  Z   n=12 emission=per-symbol turns/tick    4664  hand_bind 0.000 [0.000-0.000]  spare_bind 0.000 [0.000-0.000]  B/beta 0.004  wait paused 5% ack 72% flush 11%
+  Z   n=12 emission=per-symbol turns/tick    4664  hand_bind 0.000 [0.000-0.000]  spare_bind 0.000 [0.000-0.000] (t<2s 0.000 [0.000-0.111])  B/beta 0.004  L 3.77 ms [3.520-4.100]
+      win 1937  dgq full (last) max 0  plu t<3s min 0.0032 max 0.1073 (row maxima [0.071-0.203])  last rsat=1.0 tick 3.5 s [3.500-3.500]
       law clamps <2s: at 0.5 cap 28/48, rsat=1.0 48/48; 2-5s: at 0.5 cap 25/72, rsat=1.0 48/72; >=5s: at 0.5 cap 2/158, rsat=1.0 0/158
-GATEBIND 69b A (Auto, 600 MB) c2-100
-  B   n= 6 emission=burst=64 turns/tick     nan  hand_bind nan [nan-nan]  spare_bind nan [nan-nan]  B/beta nan  wait paused 59% ack 57% flush 0%
+GATEBIND 69b A (Auto, 600 MB) c2-100  (ld.log: 36 driver lines read F2 undeliv=0 unframable=0)
+  B   n= 6 emission=burst=64 turns/tick     nan  hand_bind nan [-]  spare_bind nan [-] (t<2s nan [-])  B/beta nan  L nan ms [-]
+      win 2044  dgq full (last) max 0  plu t<3s min 0.0019 max 0.1275 (row maxima [0.041-0.133])  last rsat=1.0 tick 3.5 s [3.500-3.600]
       law clamps <2s: at 0.5 cap 9/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 6/36, rsat=1.0 24/36; >=5s: at 0.5 cap 36/694, rsat=1.0 9/694
-  G   n= 6 emission=burst=64 turns/tick     362  hand_bind 0.649 [0.639-0.679]  spare_bind 0.984 [0.940-1.000]  B/beta 0.982  wait paused 0% ack 51% flush 0%
+  G   n= 6 emission=burst=64 turns/tick     362  hand_bind 0.643 [0.639-0.646]  spare_bind 0.990 [0.987-0.991] (t<2s 0.974 [0.000-0.982])  B/beta 0.982  L 7.32 ms [6.690-8.340]
+      win 344  dgq full (last) max 0  plu t<3s min 0.0013 max 0.0908 (row maxima [0.062-0.635])  last rsat=1.0 tick 3.5 s [3.500-3.500]
       law clamps <2s: at 0.5 cap 9/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 6/36, rsat=1.0 24/36; >=5s: at 0.5 cap 29/584, rsat=1.0 3/584
-  Z   n= 6 emission=burst=64 turns/tick     384  hand_bind 1.000 [0.464-1.000]  spare_bind 1.000 [0.467-1.000]  B/beta 10.443  wait paused 59% ack 58% flush 0%
+  Z   n= 6 emission=burst=64 turns/tick     384  hand_bind 1.000 [0.781-1.000]  spare_bind 1.000 [0.762-1.000] (t<2s 0.002 [0.000-0.656])  B/beta 10.443  L 6.12 ms [6.030-6.550]
+      win 2044  dgq full (last) max 0  plu t<3s min 0.0014 max 0.0657 (row maxima [0.050-0.294])  last rsat=1.0 tick 3.5 s [3.500-3.500]
       law clamps <2s: at 0.5 cap 9/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 8/36, rsat=1.0 24/36; >=5s: at 0.5 cap 35/694, rsat=1.0 6/694
-GATEBIND 69b K (Bulk, 600 MB) c2-100
-  B   n= 6 emission=burst=64 turns/tick     nan  hand_bind nan [nan-nan]  spare_bind nan [nan-nan]  B/beta nan  wait paused 70% ack 52% flush 0%
+GATEBIND 69b K (Bulk, 600 MB) c2-100  (ld.log: 36 driver lines read F2 undeliv=0 unframable=0)
+  B   n= 6 emission=burst=64 turns/tick     nan  hand_bind nan [-]  spare_bind nan [-] (t<2s nan [-])  B/beta nan  L nan ms [-]
+      win 2048  dgq full (last) max 0  plu t<3s min 0.0015 max 0.0772 (row maxima [0.020-0.277])  last rsat=1.0 tick 3.5 s [3.500-5.500]
       law clamps <2s: at 0.5 cap 10/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 1/36, rsat=1.0 24/36; >=5s: at 0.5 cap 35/579, rsat=1.0 7/579
-  G   n= 6 emission=burst=64 turns/tick     369  hand_bind 0.641 [0.630-0.655]  spare_bind 0.990 [0.972-1.000]  B/beta 0.985  wait paused 0% ack 51% flush 0%
+  G   n= 6 emission=burst=64 turns/tick     369  hand_bind 0.647 [0.645-0.652]  spare_bind 0.992 [0.990-0.993] (t<2s 0.981 [0.959-0.993])  B/beta 0.985  L 6.73 ms [6.380-6.855]
+      win 330  dgq full (last) max 0  plu t<3s min 0.0014 max 0.1069 (row maxima [0.037-0.292])  last rsat=1.0 tick 3.5 s [3.500-3.600]
       law clamps <2s: at 0.5 cap 6/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 2/36, rsat=1.0 24/36; >=5s: at 0.5 cap 28/582, rsat=1.0 4/582
-  R4  n= 6 emission=burst=64 turns/tick     352  hand_bind 0.977 [0.880-1.000]  spare_bind 0.980 [0.884-1.000]  B/beta 22.878  wait paused 70% ack 52% flush 0%
+  R4  n= 6 emission=burst=64 turns/tick     352  hand_bind 1.000 [1.000-1.000]  spare_bind 1.000 [1.000-1.000] (t<2s 1.000 [0.000-1.000])  B/beta 22.878  L 5.58 ms [5.290-5.875]
+      win 2048  dgq full (last) max 0  plu t<3s min 0.0014 max 0.1031 (row maxima [0.033-0.186])  last rsat=1.0 tick 3.5 s [3.500-3.600]
       law clamps <2s: at 0.5 cap 8/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 2/36, rsat=1.0 24/36; >=5s: at 0.5 cap 26/580, rsat=1.0 3/580

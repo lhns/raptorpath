@@ -27,33 +27,44 @@ the same family: 68t has the pre-fix `bbr_rs`; 68u's X/Y seat carries the app-li
    0.982 (p 0.0001); the same-code pair Z/B reads 1.013 (p 0.01), so the steady part is not resolved [rows].
 3. **The excess is the gate's, not our BBR's.** In the stored Realtime lead-ins, R4 sends start-up repair like main
    (0.06–0.11 repair per source in the first 2 s) and is not behind main. Both gate arms send 0.23–0.29 and are
-   3.2–4.8 k source symbols behind at 5 s (p ≤ 0.0002) [rows].
+   3.2–4.4 k source symbols behind at 5 s (p ≤ 0.0002) [rows].
    - Mechanism [code]: with the gate on, the repair clamp reads the gate's spare predicate instead of main's
      Copa-cwnd spare (`emit_source.rs`).
    - Main's clamp binds on 71 % of first-2-s ticks during Copa's ramp; R4 reads the same 71 % [rows].
-   - The gate's predicate almost never binds at Realtime (`spare_bind` 0.019) [rows], so the rate law's start-up
-     output goes out unclamped. That output is at its 0.5 cap on 60 % of first-2-s ticks, because R04's saturation
-     cap reads its "no cap" sentinel until the 2 s report tick supplies a throughput [rows, code].
-4. **Why the predicate does not bind at Realtime: a step at the preset.** `spare_i` is a per-turn refusal bit
-   [code], and the turn size is chosen by a hint branch, `use_packing = (hint == Realtime)` (`sender_policy.rs:681`,
-   recorded debt).
+   - The gate's predicate almost never binds at Realtime (`spare_bind` 0.020) [rows], so the rate law's start-up
+     output goes out unclamped. That output is at its 0.5 cap on 60 % of first-2-s ticks. R04's saturation cap
+     reads its "no cap" sentinel (r_sat = 1.0) on every tick through t = 3.5 s on every arm and stage [rows]; it
+     needs a throughput, which only the 2 s report tick supplies [code]. Why it lags to 3.5 s is unread.
+4. **Why the predicate does not bind at Realtime: a step at the preset.** `spare_i` is a per-turn refusal bit,
+   latched from the last completed turn (`begin_turn`, paper §6.8 "The latch") [code]. The turn size is chosen by
+   a hint branch, `use_packing = (hint == Realtime)` (`sender_policy.rs:681`). That is ledger S09, recorded as
+   MODE-SWITCH(live) and "not measured at Realtime".
    - Realtime emits one symbol per producer turn (about 4 500 turns per 0.25 s); Auto and Bulk emit 64-symbol
      bursts (about 360 turns) [rows, code].
-   - On the same saturated c2 link, `spare_bind` reads 0.019 at Realtime against 0.984 at Auto and 0.990 at Bulk
-     [rows].
+   - A one-symbol turn rarely finds B ≥ β at its top (3.9 % of turns), and only the sends of the turn after a
+     refusal are cut. So the cut share is about the closed share: `spare_bind` 0.020. With 64-symbol bursts two
+     thirds of turns close and nearly every send follows one: 0.990 at Auto and 0.992 at Bulk, on the same
+     saturated c2 link [rows, code].
+   - Paper §6.8 derives "c2 saturated: 0" and "any transfer that saturates its path off Bulk (Auto or Realtime)
+     ... its proactive repair is off". The rows confirm that at Auto and refute it at Realtime.
    - CLAUDE.md: a behaviour step across a preset point is a defect.
 5. **Verdict: a defect, not a price of the delay gain.**
    - The gate's bound costs at most the 0.2 % of busy link.
-   - The delay gain is the wire queue (`wrtt` 99 → 20 ms), not the host queue the gate bounds (quinn's send queue
-     154 on B against 146 on G) [rows]. So the gain belongs to `bbr_rs`'s window [inferred: no R4 Realtime row
-     reads delay].
+   - The delay gain needs both halves of the stack. `bbr_rs` takes the queue out of netem (`wrtt` 99 → 20 ms)
+     [rows, 69b RT]. Without the gate it parks that queue in quinn's send buffer instead: in the 68u Realtime
+     lead-in, R4 holds 870–1 550 datagrams there against the gate's 105–150, at the same `wrtt` of 20–22 ms
+     [rows, `phases-68u.out`]. `reg-handoff-gate.md` §13's bursty cells (68t) read the same: R4 p99 146–199 ms against the gate's 45–61 ms.
+   - So the gate is needed for the delay gain. But the 2.8 % does not pass through β: it passes through the swap
+     of the repair clamp (§3).
    - The gate does not starve repair, and it does not close on a stale β. It does the opposite: it sends more
      repair than main.
 6. **Fix candidates.** F1 (the gate's predicate over time, not turns) removes the step. F2 (R04's t_sym from a
    fast send-rate reading) removes the cold sentinel. Both are one formula, read no hint, δ or ρ, and can be
    checked in the host sim first (§6).
-   - F1 puts Realtime on Auto's behaviour on a full link: repair about 0, goodput up, delay somewhat up
-     [inferred]. That trade is the owner's (§6.3).
+   - F1 makes the engine do what §6.8 already states for Realtime: repair about 0 on a full link, as at Auto.
+     Goodput then rises above B, and delay probably rises somewhat [inferred]. The owner sees that effect (§6.3).
+   - Ledger S09's own proposed fix (batching at every δ, `hint-keyed-continuous.md` §4.3) would remove the step
+     too, through the turn size instead.
    - The size curve (§2.3) applies to the stack as it is today.
 
 ## 1. Decomposition (Q1)
@@ -87,8 +98,8 @@ G/B and Z/B, geometric means over 12 + 12 rows (`decomp-rt.out`) [rows]:
   ticks, `post/stage69b.py`), so it printed G/B 1.022, p 0.075. Over the whole row the ratio is 1.155.
 - **Nothing else contributes.**
   - Link idle: 0.2 % [rows]. That is the only term through which the gate's bound could cost throughput directly.
-  - Discards at the sender store: none on any row; `fs_over` is 0, and quinn's queue reads `full` = 0 [rows,
-    `decomp-rt.out` dgq].
+  - Discards: none. Quinn's datagram queue reads `full` = 0 on every row and arm, and every driver line reads
+    `F2 undeliv=0 unframable=0` (36 of 36) [rows, `gatebind.out`].
   - Deadline drops: none at ρ = 1.
   - Netem loss: equal on every arm (keep 1.0004).
   - Pacing: no pacer on this cell.
@@ -136,7 +147,7 @@ g(L) = 1 / (1/s + D/T_B(L)), with s the steady ratio and D the fixed deficit:
 - **The 0.972 belongs to an 11.6 s row.** The owner's 0.98 reads like a rate.
 - **At 100 MB no steady price meets 0.98.** On longer transfers the clause meets it at about 0.2 GB if the steady
   price is B's 0.5 %, and only past about 1.5 GB if it is Z's 1.8 %.
-- The next scored session's R stage is again 100 MB (`reg-bbr-stack-promotion.md` §4), so it will read the
+- The next scored session's R stage is again 100 MB (`reg-bbr-stack-promotion.md` §2), so it will read the
   start-up deficit, as predicted there.
 
 ## 3. The gate's share against our BBR's
@@ -177,17 +188,18 @@ r_eff     = r_eff(rate, spare_all)                    (gate on; hoff_gate.rs: mi
   [rows, `startup*.out` copa0–2].
 - It binds there because Copa's own window is ramping, not because the link has no headroom (K04: DEGENERATE as a
   headroom law).
-- **The gate's predicate replaces that clamp and reads +∞ almost always at Realtime.** `spare_bind` is 0.019 [rows,
+- **The gate's predicate replaces that clamp and reads +∞ almost always at Realtime.** `spare_bind` is 0.020 [rows,
   `gatebind.out`].
 - **Main and R4 therefore hold start-up repair to about 0.1 per source by an accident of Copa's ramp; the gate
   arms emit what the law asks.**
 - **The law asks for a lot in start-up, on every arm and stage** [rows, `gatebind.out`]:
-  - `rsat` reads 1.0 (R04's sentinel, "no cap", `fec_rate.rs` `r_sat`) on every `[SPAN]` tick before 2 s and on
-    two thirds of the 2–5 s ticks. The saturation cap needs t_sym = s/throughput, and the throughput is the send
-    rate over the 2 s report tick (`REPORT_INTERVAL`, `net/tasks/report.rs`) [code].
-  - With R04 off, the anchor term sits at the 0.5 `max_overhead` cap on 29–30 of 48 first-2-s ticks at Realtime on
-    every arm. Its inputs are the noisy BOCD upper quantile (ledger E07; `plu` swings 0.004–0.24 within the first
-    3 s of one row) and the window-mass term [rows].
+  - `rsat` reads 1.0 (R04's sentinel, "no cap", `fec_rate.rs` `r_sat`) on every `[SPAN]` tick through t = 3.5 s,
+    on every arm of RT, A and K (`gatebind.out`, last such tick 3.5 s on nearly every row). The saturation cap
+    needs t_sym = s/throughput, and the throughput is the send rate over the 2 s report tick (`REPORT_INTERVAL`,
+    `net/tasks/report.rs`) [code]. Why the first usable value lands at 3.5 s rather than 2 s is unread.
+  - With R04 off, the anchor term sits at the 0.5 `max_overhead` cap on 28–30 of 48 first-2-s ticks at Realtime on
+    every arm. Its inputs are the noisy BOCD upper quantile and the window-mass term [rows]. `plu` (ledger E07)
+    peaks at 0.04–0.34 per row in the first 3 s against a wire loss near 0.025.
 - **On the ticks where the law is at its cap on every arm, the arms emit differently** (`startup-rt.out`, cap-tick
   cod/src) [rows]: G 0.319, B 0.215, Z 0.245. The law's output is the same there, so the difference is the clamp.
 
@@ -197,20 +209,23 @@ r_eff     = r_eff(rate, spare_all)                    (gate on; hoff_gate.rs: mi
 
 | stage (c2) | emission [code: `sender_policy.rs:681, 740`] | turns per 0.25 s | `hand_bind` | `spare_bind` | B/β (turn-end p50) |
 |---|---|---|---|---|---|
-| RT Realtime | per-symbol (`use_packing = hint == Realtime`) | 4 483 | 0.035 (0.024–0.045) | **0.019** | 0.85 |
-| A Auto | bursts of 64 | 362 | 0.649 | **0.984** | 0.98 |
-| K Bulk | bursts of 64 | 369 | 0.641 | **0.990** | 0.99 |
+| RT Realtime | per-symbol (`use_packing = hint == Realtime`) | 4 483 | 0.039 (0.032–0.042) | **0.020** (t < 2 s: 0.016) | 0.85 |
+| A Auto | bursts of 64 | 362 | 0.643 | **0.990** (t < 2 s: 0.974) | 0.98 |
+| K Bulk | bursts of 64 | 369 | 0.647 | **0.992** (t < 2 s: 0.981) | 0.99 |
 
-- **What holds quinn's queue.** The gate does: at Realtime the queue sits near β, with B p50 at 0.85 β and β
-  160–205 datagrams.
+Per-tick values, median over ticks t ≥ 2 s, then over rows.
+
+- **What holds quinn's queue, and the sender.** The gate does, at the margin. At Realtime B sits at p50 0.85 β
+  with β 160–205 datagrams, and the sender window stays at 494 of the store's 2 048. On B (main) the window sits
+  at 2 013 of 2 048: main's sender is held by the store [rows, `gatebind.out`, `decomp-rt.out`].
   - Each turn stages about one symbol, and quinn drains at least that between turns, so the turn-top test
     `B < β` admits on 96 % of turns. `hand_bind` and the refusal-driven `spare_i` count turns, so they read
     almost nothing [code, rows].
   - With 64-symbol bursts the same link closes two thirds of the turns.
-- **What holds the sender.** On every arm the producer spends most of its waits on the ack clock (`wait[ack]` 62–72 %
-  at Realtime), not on the gate [rows].
+  - `wait[]` names the arm that ended each wait (`net/diag.rs`), not the limiter. A gate-paused producer is woken by
+    acks, so its holds book under `ack` (51–72 % on every arm and stage).
 - **Is β the right bound when δ is small?** β = R·L/s reads no δ [code]. It sizes quinn's queue to one hand-off
-  latency L (7.5–9.3 ms) at 1.25 × the window rate. That makes it a feed bound (keep quinn fed across one
+  latency L (median 5.7 ms on RT's G rows, 5.5–7.0 per row) at 1.25 × the window rate. That makes it a feed bound (keep quinn fed across one
   hand-off), not a delay budget.
   - At Realtime the host part of the loop is small: `rtt − wrtt` is 7 ms on G against 15 ms on B. The wire part
     dominates: `wrtt` 20 against 99 ms [rows].
@@ -226,14 +241,14 @@ r_eff     = r_eff(rate, spare_all)                    (gate on; hoff_gate.rs: mi
 
 - **The price of the bound itself** is the busy-link term, 0.2 %. The steady source rate after start-up is
   unresolved between −0.5 % and −1.8 % (§2.2).
-- **The delay gain** (117 → 32 ms) is the wire queue, which belongs to the controller's window: `wrtt` 99 → 20 ms,
-  while quinn's queue is the same on B and G (median 154 against 146). Main's queue is in netem's 1 000-packet
-  buffer, our BBR's is not [rows]. Attributing that to `bbr_rs` rather than to the gate is [inferred]: no R4
-  Realtime row reads delay.
-- **The 2.8 % is start-up repair that main does not send** (§2–3). It comes from two things together:
+- **The delay gain** (117 → 32 ms) is the stack's. `bbr_rs` moves the queue out of netem (`wrtt` 99 → 20 ms);
+  alone, it parks it in quinn's buffer (68u lead-in, 870–1 550 datagrams); the gate holds that buffer near β
+  (105–150) [rows]. The gate is needed for the gain, so dropping it would not keep the delay.
+- **The 2.8 % is start-up repair that main does not send** (§2–3), and it does not pass through β. It comes from
+  two things together:
   - (D1) the gate's spare predicate does not bind at Realtime, because it counts producer turns and a hint branch
-    makes Realtime's turns 64 × smaller. That is a step at the Realtime preset (`spare_bind` 0.019 against 0.98
-    on the same link at Auto), a no-mode-switch defect;
+    (S09) makes Realtime's turns 64 × smaller. That is a step at the Realtime preset (`spare_bind` 0.020 against
+    0.990 on the same link at Auto), a no-mode-switch defect, and a miss of §6.8's own derivation;
   - (D2) the law's start-up output sits at its 0.5 cap, because R04's saturation cap reads its sentinel for the
     first ~3.5 s (ledger R04, E07). That is a law defect, which main's degenerate Copa clamp (K04) hides.
 - **The gate does not starve repair.** It does the opposite.
@@ -252,15 +267,22 @@ spare_i(t) = 0   if a waiting first send was refused on path i at any turn in (t
 
 - **L_i** = τ̂_o + ℓ̂_o + τ̂_p + ℓ̂_p is the gate's own measured hand-off latency. It is the same horizon β is built
   on (β = R·L/s; paper §6.8, `hoff_gate.rs`) [code]. No new constant. It replaces "the last completed turn", whose
-  length is set by the hint-selected emission size.
+  length is set by the hint-selected emission size (S09).
+- **It keeps §6.8's test.** "Spare must read 0 whenever a first send waits for the path": a refusal within the
+  last hand-off latency is a first send that waited. It is still a refusal predicate, not the window or B/β forms
+  §6.8 rejects.
 - **Predicted** [inferred]:
-  - Realtime closes about 630 turns per second (0.035 × 17.9 k), so a 7.5–9.3 ms window holds about 5 of them, and
-    `spare_bind` rises to about 0.99 on this saturated cell, as at Auto and Bulk.
-  - Repair on a full link then goes to about 0 at Realtime too. 69b A read that at Auto: coded share 0.032 of B's,
-    goodput G/B 1.175, in-order delay 46–56 ms on a 600 MB cell. Against today's 27–37 ms at Realtime, delay would
-    probably rise, by an amount this data cannot price (different row sizes).
-  - So F1 turns the 2.8 % loss into a large gain against B and trades away the repair the law prescribes at small δ.
-    The point is that the predicate then reads the same link the same way at every hint.
+  - Realtime closes about 700 turns per second (0.039 × 4 483 × 4), so a 5.7 ms window holds about 4 of them. If
+    they arrive independently, `spare_bind` rises to about 0.97 on this saturated cell, as at Auto and Bulk.
+  - Repair on a full link then goes to about 0 at Realtime too, which is what §6.8 says it should do. 69b A read
+    that at Auto: coded share 0.032 of B's, goodput G/B 1.175, in-order delay 46–56 ms on a 600 MB cell. Against
+    today's 27–37 ms at Realtime, delay would probably rise, by an amount this data cannot price (different row
+    sizes).
+  - So F1 turns the 2.8 % loss into a large gain against B, and the predicate reads the same link the same way at
+    every hint.
+- **Alternative through the turn size.** S09's proposed fix, batching at every δ (`hint-keyed-continuous.md` §4.3,
+  roadmap `model-fix-hint-keyed-paths`), would give Realtime burst turns and probably remove the step as well. F1
+  makes the predicate independent of turn size, whichever way S09 is settled.
 - **Sim check (red first):**
   - **The cell:** the sim engine (`--features sim`), one path at 100 Mbit/s, 5 ± 3 ms each way, GE loss p 1.3 %,
     r 50 %, ρ = 1. Arms: `RWM_QUIC_CC=bbr_rs` with and without `RWM_HOFF_GATE=1`, at the Realtime and Auto hints.
@@ -294,16 +316,17 @@ t_sym = s / x̂_send,   x̂_send = the path's symbols_sent counter over the A* a
   0.13 during Copa's ramp. The residual against B is about 1.8 % on a 100 MB row and shrinks with size per §2.3
   [inferred]. Whether that start-up repair buys in-order delay is unmeasured: the rows give only whole-row
   in-order means.
-- **F1 (with or without F2).** Realtime on a full link behaves as Auto does today: repair about 0, goodput above B,
-  delay somewhat above today's 32 ms [inferred]. That is the open overprovision question at the default
+- **F1 (with or without F2).** Realtime on a full link behaves as Auto does today, as §6.8 intends: repair about 0,
+  goodput above B, delay somewhat above today's 32 ms [inferred]. If the owner wants repair on a full link at
+  small δ after all, that changes §6.8's semantics. It is the open overprovision question
   (`rate-overprovision-verdict`; K04's fix direction "the gate predicate"), now visible at Realtime.
 - **Neither.** The trade as measured is −2.8 % at 100 MB for 117 → 32 ms. By §2.3 it is −0.9 % to −2.3 % at
   600 MB, depending on the unresolved steady part.
 
 ## 7. Limits
 
-- No R4 row at Realtime reads delay or a steady rate. The gate-against-BBR split of the start-up deficit rests on the
-  68t and 68u lead-ins (older builds, n = 9). The delay split rests on `wrtt` against `rtt − wrtt`.
+- No R4 row at 69's binaries runs Realtime. The gate-against-BBR split of the start-up deficit and of the queue
+  rests on the 68t and 68u lead-ins (older builds, n = 9).
 - The steady G price is unresolved (§2.2): the A/A Z/B flags at p 0.01 on this stage, as it did on in-order delay
   and coded share (`reg-handoff-gate.md` §18.2).
 - `spare_bind` counts first sends staged while spare = 0. It is the gate's gauge; main's Copa clamp has no bind
@@ -318,7 +341,7 @@ From `docs/l1-raw/` (scripts read the stored tarballs in memory; 68t's logs are 
 | script | run | output |
 |---|---|---|
 | `decomp.py` | `python -I ../derivations/gate-realtime-goodput/decomp.py hoff69/69b/rt rt` (and `bbrrs69c/69c1/d d`) | `decomp-rt.out`, `decomp-d.out` |
-| `phases.py` | `… phases.py hoff69/69b/rt`; `… hoff68t/rep68t noseries`; `… hoff68u/rep68u noseries`; `… bbrrs69c/69c1/d noseries` | `phases-rt.out`, `phases-68t.out`, `phases-68u.out`, `phases-d.out` |
+| `phases.py` | `… phases.py hoff69/69b/rt`; `… hoff68t/rep68t noseries`; `… hoff68u/rep68u` (with the series); `… bbrrs69c/69c1/d noseries` | `phases-rt.out`, `phases-68t.out`, `phases-68u.out`, `phases-d.out` |
 | `startup.py` | `… startup.py hoff69/69b/rt B B,G,Z`; `… hoff69/69b/rt Z Z,G,B`; `… hoff68u/rep68u X X,Y,R,G leadin`; `… hoff68t/rep68t B B,R,G leadin` | `startup-rt.out`, `startup-rt-vsZ.out`, `startup-68u.out`, `startup-68t.out` |
 | `gatebind.py` | `… gatebind.py hoff69/69b/rt "69b RT (Realtime, 100 MB)"`, then `hoff69/69b/a` and `hoff69/69b/k` | `gatebind.out` (the three appended) |
 | `curve.py` | `python -I curve.py` (in its own folder) | `curve.out` |
