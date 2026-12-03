@@ -424,7 +424,7 @@ This is a comparison by formula and scope; the extracts carry no B.
 7. **The oscillation falsifier needs a sub-RTT share readout.** The 0.25 s `[DIAG]` tick cannot see a 20–100 ms cycle. It must also stand alone, not as a conjunction with P-W failing.
 8. **D3's claim is withdrawn** (below).
 9. **§8.3's screen ran: the toll oscillates and loses to FWX in the time-domain model.** No toll arm should run as specified. A round needs a law that passes that screen first.
-10. **A source-collapse void is missing** (§5.3 item 3, found post hoc on round 2: §9.1).
+10. **A source-collapse void is added** (§5.3 item 3, found post hoc on round 2: §9.1); its threshold is still a post hoc proposal.
 
 
 ### 5.1 The seam and the binaries
@@ -471,7 +471,9 @@ This is a comparison by formula and scope; the extracts carry no B.
    - **Dry run on the round-2 tree** (`voids5.py` → `voids5.out`): the class takes 37 static rows. Afterwards **no** static-store witness failure is left, so the cell-void rule can no longer be reached by the halving.
 3. **SOURCE-COLLAPSE (named, row level, new; found post hoc on round 2, §9.1).** A completed static row whose LATE `[DIAG] src=` stays below half the row's LATE median for ≥ 2.0 s of consecutive 0.25 s ticks **with the window still at W** (so LOST-PATH, which reads C = W/2, does not take it), not starting on the first LATE tick and not touching the last four (`outage3.py`'s rule; `posthoc9.py` applies it).
    - On round 2 it takes 43 of 928 goodput-valid static rows (33 with leg 0 alone going quiet, FWX W 304 s203's signature); FW carries 10, at ≥ 6 s all four at W 272–288.
-   - Void in every field, counted per arm and reported, never a cell void. The threshold is registered here, not tuned: at 1 s the class takes 90 rows and starts emptying cells (§9.1).
+   - Void in every field, counted per arm and reported, never a cell void.
+   - **The 2 s threshold is a post hoc proposal,** to be registered with round 3 before its data. It was chosen after seeing round 2 (§9.1), and its one stated reason, that 1 s (90 rows) starts emptying cells, is a choice by outcome. It has no other provenance yet.
+   - Order: this draft lists it before STALL and the static-store witness; `posthoc9.py` applied it after them. On round 2 that makes no difference (no void cells either way).
 4. **STALL by kind** (`stall2.py`, unchanged from round 2 §5.3): late voids the row; pre voids its goodput fields.
 5. **The static-store witness** on the survivors (C = W on ≥ 95 % of LATE ticks, W ≤ 448). A failing row is void; more than one in a cell voids the cell.
 6. **n per cell and per field ≥ 8**, else that field is unscoreable in that cell.
@@ -658,7 +660,7 @@ That is 45–72 datagrams. A static store fixes where the remainder sits: the me
 - Floors are 16 / 50.
 
 **Which lags are the engine's and which are assumed.**
-- **The engine's:** the count is charged per symbol at hand-off (`scheduler/path.rs` `charge_in_flight`) and released per ACK batch (`net/control_msg.rs`, `release_in_flight(received_ids.len())`), so it rises with no lag and falls a loop late in batches. The SRTTs are EWMAs a loop late, sampled per ACK batch. The model samples per ACK; one sample per 26 ACKs moves FWX and excess ×4 by ≤ 0.001 and lin k = 1 by −0.018, and makes the toll worse (0.873) (`l5x.out` (5)).
+- **The engine's:** the count is charged per symbol at hand-off (`scheduler/path.rs` `charge_in_flight`) and released per ACK batch (`net/control_msg.rs`, `release_in_flight(received_ids.len())`), so it rises with no lag and falls a loop late in batches. The SRTTs are EWMAs a loop late, sampled per ACK batch. The model samples per ACK; one sample per 26 ACKs moves FWX and excess ×4 by ≤ 0.001 and lin k = 1 (on ŵ) by +0.007 (0.917 → 0.924), and makes the toll worse (0.906 → 0.873) (`l5x.out` (5)).
 - **Assumed:** the pacer (rate and depth), batch 1 for the main screen, the probe, the floors, and that the law reads its count with no further delay.
 
 **What the model is fitted to, and what it is not.**
@@ -748,7 +750,7 @@ That bias **favours** laws that feed the slow leg more. So a law it rates below 
 ### 9.1 Round 2 re-read with a source-collapse void (POST HOC; the registered verdicts stand)
 
 - **The class** (`outage3.py` → `outage3.out`): a late run of `[DIAG] src=` below half the row's late median, with the window still at W, so LOST-PATH (C = W/2) does not take it. Among the 928 goodput-valid static rows: 90 at ≥ 1 s, 43 at ≥ 2 s, 14 at ≥ 6 s. At ≥ 2 s, 33 have leg 0 alone going quiet (FWX W 304 s203's signature, §8.1); FW carries 10, FWX 5, FWXT30 6, M 6, MW 1. At ≥ 6 s FW carries 4, all at W 272–288.
-- **The re-read** (`posthoc9.py` → `posthoc9-<s>s.out`): `score3.score` unchanged, with the class as a row void in every field after round 2's own voids (93 / 44 / 15 rows at 1 / 2 / 6 s, share-only rows included). With the void off it reproduces `reg7.out`. **This is post hoc and not a result:** the threshold was chosen after seeing the data, and the registered verdicts are not replaced.
+- **The re-read** (`posthoc9.py` → `posthoc9-<s>s.out`): `score3.score` unchanged, with the class as a row void in every field after round 2's own voids (93 / 44 / 15 rows at 1 / 2 / 6 s, share-only rows included; restricted to the goodput-valid rows the same rule gives outage3's 90 / 43 / 14). With the void off it reproduces `reg7.out`. **This is post hoc and not a result:** the threshold was chosen after seeing the data, and the registered verdicts are not replaced.
 
 | Line | registered (`reg7.out`) | void ≥ 2 s (and ≥ 6 s) | void ≥ 1 s |
 |---|---|---|---|
@@ -764,12 +766,13 @@ That bias **favours** laws that feed the slow leg more. So a law it rates below 
 
 - **No decision line reads differently at ≥ 2 s or ≥ 6 s.** The class is not what kept FW at LEAVES or any arm from REMOVES. Its only effect there is R3, a mechanism prediction, from NOT SHOWN to HOLDS.
 - **At ≥ 1 s it costs scoreability, not direction:** cells fall below n = 8 (M at W 192, 224, 384; FWXT30 at 192, 384, 448; MWT60's deciding cells), and D6 on the MW machine can no longer be decided.
-- So §5.3 registers 2 s for round 3, before its data.
+- §5.3 proposes 2 s for round 3; it becomes a registration only when round 3 is registered.
+- **R3's flip rests on one row:** M W 224 s209 (7.0 s collapse) is the row whose removal shows F > M at W 224.
 
 ### 9.2 The target, and what paper §5.7 should say
 
 - §1.1's equal-marginal condition is the optimum of the **simulator's score** (rate carried at a fixed store). Paper §5.7 states completion time as the objective. They differ exactly where this work lives: feeding the slow leg buys store and costs per-symbol latency.
-- **That trade is δ's.** A placement law that feeds the slow leg out of the fast leg's queue moves along the (δ, ρ, r) triangle's latency edge, so its strength must be a continuous function of δ, not a δ-free constant (§1.1's δ-free claim covered only the sender's own queue, `sender-queue-law.md` §2.2).
+- **That trade is δ's** (§1.1's δ-free claim covered only the sender's own queue, `sender-queue-law.md` §2.2). How a law should carry δ, if at all, is not derived here; a proposal would be one formula continuous in δ, per the no-mode-switch invariant.
 - **It is a target, not a law:** ds/dλ is not observable to the engine (§1.1: lumpy, and dominated by the hold on leg 1). A law is scored against it in the simulator; it is not computed.
 - The paper sentence this needs is owed with the derivation (§9.3); it is not written here.
 
