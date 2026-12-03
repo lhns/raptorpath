@@ -204,7 +204,7 @@ The form's registered confirmation of the argmin pool (§3.3): A c8 alone, B aga
 
 **The combined verdict of the calibration.**
 - **The A/A does not read IDENTICAL.**
-  - Two independent draws on one binary both put the S-vs-S pool at p ≤ 0.05 (0.0323, then 0.0136).
+  - Two independent draws on one binary both read p ≤ 0.05: aa5's 10-clause family (0.0323), then the A c8 pool alone (0.0136).
   - Both draws flagged a different clause (goodput +0.75 %, then server CPU −5.6 %), and the law gauge moved once (p 0.0125).
   - The windowed clause false-failed one of three identical arms.
 - **Read as the form registers it** (§3.3, §4.5), this is a structural confound in the tables and the statistic, to be fixed before any guard on this form. The calibration is not shown.
