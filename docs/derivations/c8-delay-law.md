@@ -5,6 +5,9 @@ Nodes: `rec-defect-full-store-holes`, `cc-defect-bbrrs-c8-delay`, `store-fix-hol
 Everything here is **post hoc** on rows already scored (plans 54b, 56, 69c1 G3, 70a). Nothing is
 registered. §5 drafts the run that would test it.
 
+**Scope: Bulk only.** Every row read here is a Bulk row. The law does not hold off Bulk: see §0,
+"Out of sample".
+
 Base: github/main `2f6a2067`. Scripts and outputs in `c8-delay-law/` (§7).
 
 ## 0. Result
@@ -25,6 +28,13 @@ D  ≈  (O − F)/r_h  +  Ē_o + E_r + τ_r·g(λ₁τ_r) − 1/Λ_run          
 ```
 
 - The **room term**, (O − F)/r_h, has slope 1 on the hole birth rate r_h. No κ is fitted.
+  - On the room axis, slope 1 is close to an identity: Little's law plus hole lives of nearly equal
+    length give it.
+  - It is **untested on r_h**: every stored row has the same r_h.
+  - The non-circular evidence is the repair loop's fire age. It matches the V derived from the room
+    within 1–3 % on every big-room arm (§1.3).
+  - Three readout choices were made after seeing the data: F counted once, r_h instead of r·p, and
+    O instead of C. Each moves the room term by 1–4 % (§1.2).
 - The **additive term** is made of the repair loop's clocks:
   - Ē_o: the lost original's own round trip, which F already counts;
   - E_r: the repair's round trip;
@@ -41,6 +51,8 @@ D  ≈  (O − F)/r_h  +  Ē_o + E_r + τ_r·g(λ₁τ_r) − 1/Λ_run          
 - Placement holds the fast leg's loop at E₀ = (W₁ − W₀)/(2T·ln(r₀/r₁)), within 0.89–1.13 on every
   arm at pool ≥ 1 024.
 - Under our BBR all wire parts are window-bound, so F is controller-set and flat in C (1 562–1 604).
+- The window-bound reading holds only at pool ≥ 1 024. At smaller pools the store binds before the
+  windows do (r₀W₀/cwnd₀ 0.18–0.80).
 - Under main, the slow leg's wire queue is not window-bound. It is the store's residual, shared with
   the hole room. So W₁ falls with the pool, and E₀ and the send-queue part follow it through
   placement (§2.6).
@@ -56,17 +68,36 @@ D  ≈  (O − F)/r_h  +  Ē_o + E_r + τ_r·g(λ₁τ_r) − 1/Λ_run          
 - **Fire route** (the same frontier fed V from the repair loop's own fire-age gauge, not the room):
   - −0.02 … −0.21 s on every arm, ≈ −0.7·E_r, flat across the SACK regimes;
   - with the retry classes left out, the residual is +0.00 … +0.20 s. The truth is bracketed on every
-    arm: the retry term is realised at about 0.4–0.5 of its model. Why is open (§3.3).
+    arm. The realised share of the retry term rises with the pool: 0.01–0.32 at pools ≤ 384,
+    0.18–0.71 above. Why is open (§3.3).
+- **Against A itself** (D − room/r_h, measured, against the law's A): the residual is −26 … −45 % on
+  main's big rooms and +15 … +32 % on ours. The fitted 1.05·room/(r·p) + 0.53 fits the big rooms as
+  well as the law does. **A is bracketed, not predicted.** E_r is the contested term.
+
+**Out of sample** (review read with the reviewer's scripts, not committed here).
+- **Bulk rows replicate:** 69b stage K (B, R4), 69a BASE and G2 CAND, 68 BK8 and RK8.
+- **The 12 pinned Auto rows of 69b stages A, B and Z fail:**
+  - F reads 5 300–7 300 against O ≈ 4 086, so identity (A) has no solution;
+  - D is 0.9–1.7 s, against 2.4–4.7 s on the room route, and outside the j = 0 bracket.
+- The same binary replicates at hint = bulk, so the hint is the difference.
+- **Open finding: the cause is not established.** Until it is, the law is a Bulk law.
 
 **Two input defects found on the way (§1.2).**
 - `waits.py`'s per-tick F reads +4.0–4.3 % high on every row ([DIAG] `t=` is printed to 0.1 s on
   250 ms ticks). Every stored `F_rt`, `room_rt` and κ carries it.
 - r·p over-reads the hole birth rate by 1–3 %.
 - Together with the frontier term they are most of the registered κ = 1.10–1.25.
+- Past scores are not re-scored. With the bias removed, nothing changes:
+  - 70a's label stands (A6 medians would read P2048 1.11, P1536 1.18, RP2048 1.12, RP1536 1.16,
+    RP1024 1.38; F2 still fires);
+  - in 69c1 G3, two witness lines that printed 24/24 would print 23/24 (one BASE κ 1.025 against
+    1.05; one open − room 491 against 500);
+  - no falsifier changes.
 
 **Verdict.**
-- **D = room/r_h + A holds at slope 1 (κ ≡ 1 on r_h) at big rooms on both controllers.** Post hoc:
-  every stored row has the same r·p, so the slope is not tested independently of the room.
+- **On Bulk, D = room/r_h + A holds at slope 1 (κ ≡ 1 on r_h) at big rooms on both controllers.**
+  Post hoc, and close to an identity on the room axis. Every stored row has the same r·p, so the
+  slope on r_h is untested. Off Bulk (Auto) the law fails, cause open.
 - **The additive term is derived in structure. It is bracketed, not closed, in size.**
 - **F is derived for our BBR (controller-set) and not closed for main** (one free store-set
   variable, W₁).
@@ -74,14 +105,21 @@ D  ≈  (O − F)/r_h  +  Ē_o + E_r + τ_r·g(λ₁τ_r) − 1/Λ_run          
 **For the store law (§4.1).**
 - A seq of store above F costs 1/r_h ≈ 3.0 ms of in-order delay at c8.
 - A seq spent as queue costs ≈ 2–3/r ≈ 0.2 ms, about 14 × less.
-- At the store law's c8 landing (total C ≈ 273–553, below F) there is no room: D is the frontier
-  floor, 0.04–0.09 s on the stored rows nearest it (P112–P256, C 224–512).
+- At the store law's c8 landing (total C ≈ 273–553, below F) there is no room. The stored rows
+  nearest it (P112–P256, C 224–512) **measure** D 0.04–0.09 s.
+  - The law over-reads those rows by 55–150 %; only the j = 0 bracket fits.
+  - Goodput has a price there: the source rate is −14 % at P112, −7 % at P160 and −2.4 % at P256.
 
 **For our BBR (§4.2).**
-- Its c8 excess at a pinned C is the room step (F_main − F_RP)/r_h: predicted 1.04 / 1.57 / 2.61 s
-  against 1.08 / 1.65 / 2.87 s measured at pools 1 024 / 1 536 / 2 048.
-- It closes only below C ≈ F_RP ≈ 1 600, at pool ≤ 800. Pool 1 024 still leaves our BBR 477 seqs of
-  room, which is why plan 70's A4/A5 failed.
+- Post hoc, and 70a's ROOM-REFUTED stands. Our BBR's c8 excess at a pinned C decomposes into the
+  room step (F_main − F_RP)/r_h: 1.04 / 1.57 / 2.61 s against 1.08 / 1.65 / 2.87 s measured at pools
+  1 024 / 1 536 / 2 048.
+  - This is a decomposition from the same rows' F, not a prediction.
+  - The step is steady only at pool 1 024. At 1 536 and 2 048, main's F falls through the plateau
+    window and the gap between our BBR and main shrinks: 3.10 → 1.88 s on 70a and 3.09 → 1.19 s on
+    69c1.
+- The reading says it closes below C ≈ F_RP ≈ 1 600 (pool ≤ 800); RP1024 keeps 477 seqs of room.
+  Whether the defect routes to the store law waits on the VM draft's S5 (§5).
 
 **Branch** `store-delay`, head in the report.
 
@@ -99,7 +137,10 @@ are skipped):
 | 69c1 `bbrrs69c/69c1/g3/diag-ld.tgz` | B69 = BASE (main), R69 = CAND (bbr_rs, gate off), Z69 = Z (12 each) |
 | 70a `s70/run70a.tgz` | P1024, P1536, P2048, RP1024, RP1536, RP2048 (6 each) |
 
-**The plateau statistic (written into `reread.py`'s docstring before any number was computed).**
+**The plateau statistic (written into `reread.py`'s docstring before any number was computed).** No
+registration witnesses it: the statistic and the numbers landed in the same commit, and t ≥ 25 s
+was already in `reg-c8-store-place.md` §12.2. The rule |dfrac| ≤ 0.15 admits ramps of about
+0.1 s/s on a big-pool row.
 - **PLAT** = source-phase ticks (sent < the row's final sent) with t ≥ 25 s and t ≤ the last source
   tick − 2 s.
 - **Drift gauge:** dfrac = (mean D over PLAT's second half − first half) / mean D.
@@ -250,10 +291,18 @@ D  ≈  (O − F)/r_h  +  Ē_o  +  E_r  +  τ_r·g(λ₁τ_r)  −  1/Λ_run  + 
 | Λ_run,x | loss-run rate of leg x: originals × skb drops per datagram × q_x | measured (`[TRUTH] netem_dropped_skbs` / egress) × cited q_x (netem GE r per skb: 0.50 on c2, 0.40 on c3, `tools/l1/lib.sh scenario_params`). A bad period drops ≈ 1/q consecutive skbs of one leg, so its seqs are born and live together: one frontier event |
 | V | visibility wait: emission until the hole is among the lowest G_h gaps | solved from (A), or from the fire age (§3) |
 | G_h = 20 | `MAX_NACK_GAPS` | cited (`net/mod.rs:227`, ledger C02). It enters only through V (§2.5) |
+| W_x | wire RTT of leg x | measured (`[DIAG]` per-leg wire RTT, `reread.py`) |
+| FW, FQ | wire part Σ r_x·W_x; send-queue part F − FW | derived |
+| B_x | quinn's send queue on leg x (`dgq_x` hand − tx) | measured |
+| cwnd_x | quinn's congestion window on leg x, ÷ 1 200 | measured (`qcwnd`) |
+| T = 0.15 | placement softmax temperature | cited (`place.rs:18` `PLACE_TEMPERATURE`) |
+| E₀* | (W₁ − W₀)/(2T·ln(r₀/r₁)), the reduced share condition | derived from placement's costs (`store-coupling.md` §1.4, ε = r = 0); checked, not derived here |
 
 **No fitted constant.** The only constants are the code's 9/8 and the harness's GE q.
 
 ### 2.4 Shape check (sentence against expression)
+
+Scope: Bulk. Off Bulk, identity (A) has no solution on the stored Auto rows (§0, "Out of sample").
 
 - **Units:** seqs ÷ seqs/s = s. Every additive term is a round trip or a clock.
 - **Order in N:**
@@ -436,8 +485,10 @@ matters to the comparison).
 ### 3.3 The open part: the retry term
 
 - With the retry classes (j ≥ 1) at their model rates, the fire route is −0.02 … −0.21 s. Without
-  them it is +0.00 … +0.20 s. **The truth is bracketed on every arm.** About 0.4–0.5 of the modelled
-  retry term is realised (0.71 at B2048, ≈ 0 at P256).
+  them it is +0.00 … +0.20 s. **The truth is bracketed on every arm.** The realised share of the modelled
+  retry term rises with the pool: 0.01–0.32 at pools ≤ 384 and 0.18–0.71 above.
+- Against A itself, the residuals are −26 … −45 % on main's big rooms and +15 … +32 % on ours. The
+  fitted 1.05·x + 0.53 fits as well. The contested term is E_r.
 - The candidates, none tested here:
   - **The repairs' loss p_r is lower than the leg loss used.** A repair is a one-datagram send; its
     skb's loss is the per-skb rate, but its correlation with the source's GE bad periods is not
@@ -456,6 +507,8 @@ matters to the comparison).
 
 ### 4.1 For the store law's sizing (`store-law-derivation`, `store-fix-holding-time`)
 
+Scope: Bulk. Nothing here carries to Auto or Realtime until the Auto failure (§0) is explained.
+
 1. **A seq of store above the round-trip occupancy is 1/r_h of in-order delay, one for one.**
    - That is 3.0 ms at c8 (r_h ≈ 325–331/s). No κ.
    - The same seq spent as queue costs ≈ (2.1 … 2.7)/r ≈ 0.2 ms: through E, it lengthens the additive
@@ -471,9 +524,14 @@ matters to the comparison).
    - The landing is C ≈ 273 (`store-holding-time.md` §0, F1 fed the oracle top), 340 (W₉₅) or ≈ 553
      (`store-law.md` §4.4).
    - Those are totals (`store-holding-time.md` §0: "273 total"). The stored rows nearest them are
-     P112, P160 and P256 (C 224, 320, 512): room 5–11 and D 0.038 / 0.053 / 0.089 s. Their law value
-     is the frontier floor (Ē_o + E_r + 9/8 ripeness, clamp binding on leg 1): 0.064 / 0.087 / 0.139 s
-     on the fire route, which over-reads by the retry term (§3.3).
+     P112, P160 and P256 (C 224, 320, 512): room 5–11 and **measured** D 0.038 / 0.053 / 0.089 s.
+   - The law's value is the frontier floor (Ē_o + E_r + 9/8 ripeness, clamp binding on leg 1):
+     0.064 / 0.087 / 0.139 s on the fire route. That over-reads by 55–150 %; only the j = 0 bracket
+     fits (+0.00 … +0.01 s).
+   - **The goodput price at the landing:** source rate −14 % at P112, −7 % at P160, −2.4 % at P256.
+     `store-holding-time.md` §0 reads 0.91 of the knee at 273.
+   - **Reconciled with `store-law.md` §4.4:** its ≈ 0.14 s is 3·T̄ at C 512–768. The measured rows
+     there read 0.089 s (C 512) and 0.166 s (C 768), so the two agree over that range.
    - **No hole term is needed in the law's c8 sizing below P_h.** `store-law.md` §3.4's "H is
      implicit" stands.
    - The law's falsifiers should still carry the room gauge, O − F with F counted once (§1.2), and
@@ -485,11 +543,16 @@ matters to the comparison).
 
 ### 4.2 For our BBR's c8 delay (`cc-defect-bbrrs-c8-delay`)
 
-1. **The excess is the room step, and the step is controller-set.**
+Post hoc throughout. 70a's ROOM-REFUTED stands.
+
+1. **The excess decomposes into a room step; the step's F_RP is set by the controller.**
    - Under our BBR every wire part sits at its window, so F_RP ≈ 1 600 whatever the pool. Main's F
      grows with C, through its slow leg's store-set wire queue.
-   - At the same pinned C the step is (F_main − F_RP)/r_h. Predicted 1.04 / 1.57 / 2.61 s, measured
-     1.08 / 1.65 / 2.87 s (pools 1 024 / 1 536 / 2 048, PLAT).
+   - At the same pinned C, the step reads as (F_main − F_RP)/r_h: 1.04 / 1.57 / 2.61 s, against
+     1.08 / 1.65 / 2.87 s measured (pools 1 024 / 1 536 / 2 048, PLAT). This is a decomposition from
+     the same rows' F, not a prediction.
+   - The step is steady only at pool 1 024. At 1 536 and 2 048, main's F falls through the plateau
+     window and the RP − main gap shrinks: 3.10 → 1.88 s on 70a, 3.09 → 1.19 s on 69c1.
    - The additive terms differ by +0.05 / +0.28 / +0.27 s. The parts are medians over rows, so they
      do not add exactly (at 1 536: 1.57 + 0.28 = 1.85 against 1.65 measured); the room part carries
      the step at every pool.
@@ -502,9 +565,9 @@ matters to the comparison).
    - Our BBR's c8 delay is then its frontier floor, ≈ Ē_o + E_r + the retry term.
    - Our BBR's E₀ is about half of main's at the same pool (0.116 against 0.157–0.205), so its floor
      is predicted not above main's. No stored RP row exists below pool 1 024, so this is untested.
-4. **So the fix stays the store law, not the controller.** This is the owner's rulings of 14–20 Nov,
-   unchanged. The c8 defect routes to `store-law-derivation`: our BBR's excess at c8 is the room the
-   shipped pool leaves, and our BBR leaves more of it because it holds less queue.
+4. **Routing waits on S5 (§5).** If the reading holds, our BBR's excess at c8 is the room the
+   shipped pool leaves, larger because it holds less queue, and the fix is the store law (the owner's
+   rulings of 14–20 Nov). That is not established on stored rows.
 
 ## 5. VM registration draft (not registered, not launched)
 
@@ -512,6 +575,8 @@ matters to the comparison).
 - Yes, for the slope. Every stored c8 row has the same r_h (≈ 325–331/s), so "slope 1/r_h" and
   "κ/(r·p) with κ ≈ 1" cannot be told apart on them. The room term has only been read against the
   row's own occupancy.
+- **The discriminating clause is S5.** It is the routing question of §4.2. S1 has low power (see
+  below).
 - And for the plateau: main's big-pool rows do not plateau at 600 MB (§1.1).
 - Main's release binary has **no gap-horizon knob**: `RWM_TEST_NACK_GAPS` is test-seams only
   (`test_seams.rs:317`), and the L arms were a candidate seat. So the independent lever is r·p,
@@ -525,8 +590,12 @@ matters to the comparison).
 - Readouts: `reread.py`/`law.py` on the sim rows (they are in the VM layout).
 - **Screen passes if** at C 2 800 the room-route slope ∂D/∂(room/r_h) across the two losses is
   0.9–1.1, and every arm's D lies within its fire-route bracket ± 0.05 s.
-- **If it fails, no VM time is spent.** The law is then re-derived from the sim's per-hole traces,
-  which the VM cannot log.
+- **Does a screen failure count against the law or against the sim?** First the shipped-loss arm
+  must reproduce the stored VM rows' residual pattern: room route within ± 0.1 s of the VM arm of
+  the same room/r_h, and inside the bracket.
+  - If it does, a failure on the doubled loss counts against the law, and no VM time is spent.
+  - If it does not, the failure counts against the sim. The VM stage then runs only on the owner's
+    decision.
 
 **VM stage (draft).**
 - **Seat:** main's release binary, env and harness only, Bulk.
@@ -534,15 +603,27 @@ matters to the comparison).
   - c8-100, the shipped netem;
   - **c8L2**, c8 with the fast leg's GE p doubled (1.3 % → 2.6 %, q 50 %). That is one
     `scenario_params` token; r_h ≈ 1.7×, which `[TRUTH]` measures.
-- **Arms:** P2048 and RP2048 (rooms 1 600–2 500), P1024 and RP1024, in both cells. Add P640 and
-  RP640 in c8-100 only: the step-closure test of §4.2.2, the first stored RP row below pool 1 024.
+    - Its fast-leg loss is 4.94 %, just under `BULK_TAIL_BUDGET` = 0.05 (`raptorpath-math/src/lib.rs:123`).
+      So the cell can cross into the coding law; the `cod=` witness below guards it.
+- **Arms:** P2048 and RP2048 (rooms 1 600–2 500) in both cells. P1024 and RP1024 in c8-100 only.
+  P640 and RP640 in c8-100 only: the step-closure test (S5), the first RP row below pool 1 024.
+- **Off-Bulk stage (reported, decides nothing):** P2048 and RP2048 at hint Auto, c8-100, n = 6.
+  - The stored Auto rows break identity (A) (§0). This stage records whether that holds on the
+    candidate seat, with the same witnesses.
+  - The law claims Bulk only, so no clause is scored on it. CLAUDE.md's "no Bulk-only guard" rule is
+    for engine merges; this is a law test, but the stage keeps the scope visible.
 - **Rows long enough to plateau at pool 2 048: not derivable from stored rows.** Main's 600 MB rows
   (P2048, B69; D in 5 s bins) still rise at t = 25–42 s, by ≈ 0.08 s/s (≈ 5.0 → 6.2 s), with no
   visible asymptote. Our BBR's flatten by t ≈ 25 s. So a first stage sets the row length:
   - **Stage 0 (length probe):** 2 P2048 rows at 3 GB (≈ 220 s source phase). The row length is the
     first t at which a 30 s window passes dfrac ≤ 0.15 on both rows, plus 30 s of PLAT.
   - If neither row plateaus by 200 s, the session stops. That D under main's store does not plateau
-    at pool 2 048 is a finding in itself, and the S-clauses are re-registered on pool 1 536.
+    at pool 2 048 is a finding in itself.
+    - Pool 1 536 is no fallback: it drifts worst (2/6 on plateau, §1.1).
+    - The S-clauses are then re-registered on our BBR's arms, which plateau, and main's drift is
+      reported.
+  - **If stage 0 asks for 3 GB rows**, the cut is the c8-100 P/RP1024 arms. The 2048 arms in both
+    cells and the 640 arms stay.
   - PLAT is as here, its start moved to the probe's plateau time; the on-plateau share is reported
     per arm.
 - **Static-store witness (VOID):**
@@ -550,21 +631,28 @@ matters to the comparison).
     `sim-c8-honest-inputs.md` §6.6);
   - `np_act` = 2 on every PLAT tick;
   - the pool and CC echoes as plan 70's W-POOL / W-CC / W-FWD;
-  - `[TRUTH]` per leg present.
+  - `[TRUTH]` per leg present, with the realised r_h and per-leg loss within ± 15 % of the cell's
+    design value (c8L2 r_h at 1.5–1.9 × c8-100's);
+  - `cod=` in c8L2 within c8-100's range on the same arm. A rise means the cell crossed
+    `BULK_TAIL_BUDGET`, and the coding law moved D, not the store: VOID.
 - **Order:** a Williams square per cell (plan 70 §0.2). n = 6 per arm (seeds 42 and 7 × 3 reps).
 - **Budget** (at a 1.5 GB row, ≈ 110 s source phase; scales with stage 0's answer):
   - stage 0 ≈ 0.15 h; 8 arms × 6 × ≈ 130 s ≈ 1.75 h, plus 2 arms × 6 × ≈ 60 s ≈ 0.2 h;
-  - registered worst case at the 300 s timeout ≈ 5 h, which does not fit one session with a
-    rehearsal. Either split by cell into two sessions, or drop P/RP1024 from c8L2 (−0.4 h).
+  - the off-Bulk stage ≈ 0.45 h;
+  - registered worst case at the 300 s timeout ≈ 4.5 h. To cut, drop arms; do not split cells,
+    since S1 needs both cells in one session.
 - **Clauses (prediction = the §2 law on each row's own in-session inputs; nothing fitted):**
   - S1 (slope): across the two cells at pool 2 048, per controller, the arm-median
     (D − A_law) / (room/r_h) is in 0.90–1.10.
+    - Its power is low. On the room axis it is close to an identity, so it can fail only if r_h's
+      1.7 × changes the spread of hole lives, or if the room tracks r·p and not r_h.
+    - It does not test whether room/r_h is the cause of D.
   - S2 (bracket): every arm's median D lies within [fire-route D, fire-route j = 0 D] ± 0.05 s.
   - S3 (room route at big rooms): |residual| ≤ max(0.3 s, 6 % of D) on every arm with
     room/r_h > 1 s.
-  - S4 (F law, our BBR): RP2048's F in c8L2 is within ± 10 % of the c8-100 value scaled by the cell's
-    measured E and r (§2.6's form). Main's F is reported, not scored (not derived).
-  - S5 (step closure): RP640 / P640 median D in 0.8–1.25.
+  - (S4 dropped. "F scaled by the cell's measured E and r" is F's own definition, an identity. F is
+    reported on both controllers.)
+  - **S5 (step closure, the discriminating clause):** RP640 / P640 median D in 0.8–1.25.
 - **Falsifiers:**
   - S1 outside 0.8–1.2 (the room is not 1/r_h per seq);
   - S2 missed by more than 0.15 s on two or more arms (the additive term is not the repair loop's
@@ -578,22 +666,27 @@ matters to the comparison).
 ## 6. Proposed roadmap text (not applied; for the coordinator)
 
 - **`rec-defect-full-store-holes`**, append to notes: "2026-12-03 c8-delay-law (branch
-  `store-delay`, host only, post hoc on 54b/56/69c1/70a rows): D = (O − F)/r_h + A at slope 1
-  (κ ≡ 1 on the hole birth rate) on every big-room arm, both controllers, within −7 … +2 %. A is the
+  `store-delay`, host only, post hoc on 54b/56/69c1/70a Bulk rows): D = (O − F)/r_h + A at slope 1
+  (κ ≡ 1 on the hole birth rate) on every big-room arm, both controllers, within −7 … +2 %. That
+  slope is near an identity on the room axis and untested on r_h. Bulk out-of-sample rows replicate;
+  69b's pinned Auto rows fail (identity (A) has no solution), cause open. A is the
   repair loop's clocks (the lost original's and the repair's round trips, the retry spacing), not
-  G_h, the SACK cap or the report tick; it is bracketed, not closed (retry term at 0.4–0.5 of
-  model). Found: waits.py F_rt reads +4 % (0.1 s tick stamps); r·p over-reads holes 1–3 %. The room
+  G_h, the SACK cap or the report tick; it is bracketed, not closed (retry term realised at 0.01–0.71 of
+  model, rising with the pool). Found: waits.py F_rt reads +4 % (0.1 s tick stamps); r·p over-reads holes 1–3 %. The room
   route fails small rooms (ill-conditioned); the fire-age route holds there within 0.21 s. A VM draft
   (vary r·p by netem, row length from a 3 GB probe stage) is in §5; not registered."
-- **`cc-defect-bbrrs-c8-delay`**, append: "2026-12-03 c8-delay-law §4.2: our BBR's c8 excess at a
-  pinned C is (F_main − F_RP)/r_h (predicted 1.04/1.57/2.61 s, measured 1.08/1.65/2.87 at pools
-  1024/1536/2048). F_RP is controller-set (every wire part at bbr_rs's cwnd), F_main is store-set
-  through its slow leg's unbounded wire queue. The step closes only at C ≤ F_RP ≈ 1 600 (pool
-  ≤ 800). Routes to store-law-derivation."
+- **`cc-defect-bbrrs-c8-delay`**, append: "2026-12-03 c8-delay-law §4.2 (post hoc; 70a's
+  ROOM-REFUTED stands): our BBR's c8 excess at a pinned C decomposes as (F_main − F_RP)/r_h
+  (1.04/1.57/2.61 s from the same rows' F, against 1.08/1.65/2.87 measured at pools 1024/1536/2048).
+  The step is steady only at pool 1024; at 1536/2048 the gap shrinks through the plateau window
+  (3.10 → 1.88 s on 70a, 3.09 → 1.19 on 69c1). F_RP is controller-set (every wire part at bbr_rs's
+  cwnd); F_main is store-set through its slow leg's unbounded wire queue. The reading says the step
+  closes at C ≤ F_RP ≈ 1 600 (pool ≤ 800). Routing to store-law-derivation waits on the draft's S5."
 - **`store-law-derivation`** and **`store-fix-holding-time`**, append: "c8-delay-law §4.1: each store
-  seq above F costs 3 ms of in-order delay at c8 (1/r_h); at the law's c8 landing (C < F) there is
-  no room and D is the frontier floor (0.04–0.09 s on stored rows P112–P256, C 224–512). Gauges should read
-  F from counter deltas and r_h per leg."
+  seq above F costs 3 ms of in-order delay at c8 (1/r_h), on Bulk. At the law's c8 landing (C < F)
+  there is no room: stored rows P112–P256 (C 224–512) measure D 0.04–0.09 s (the law over-reads them
+  55–150 %), at a source-rate price of −14 / −7 / −2.4 %. Gauges should read F from counter deltas
+  and r_h per leg."
 - **Possible new node** (owner to place): `meas-defect-waits-f-bias`, "waits.py's per-tick F reads
   +4 % (0.1 s `t=` stamps on 250 ms ticks); scored κ and room_rt carry it. Fix in a new reader, not
   in waits.py."
