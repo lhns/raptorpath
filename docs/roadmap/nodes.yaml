@@ -10855,7 +10855,7 @@ nodes:
   title: Delete laws that no longer run
   track: model
   kind: simplification
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -10866,12 +10866,12 @@ nodes:
   lane: host-cargo
   queue_order: null
   order_reason: ''
-  start: ''
+  start: 2026-12-03
   end: ''
   folded: []
   overview: false
   plain: 'Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model''s cut-time function, four static store switches, the cross-path repair opt-in.'
-  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved).'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved). 2026-12-03: 2026-12-03 (dead-laws merged): C13 find_t_cut deleted with p_recovered_within, compute_buffer_max and the page glue (visualizer and model gates pass, no golden change; release .text identical, 4 .rodata bytes from a moved panic line). S06 confirmed already deleted by ADR-0079 (stale header reworded). F04 (four store env switches) and K08 (cross-path repair opt-in) are NOT dead: live opt-in arms with pinning tests; F04 waits on F01''s battery, K08 goes with the generation seat''s disposition. CLAUDE.md''s find_t_cut sentence is now stale (owner note). ledger: F04, K08'
 
 - id: model-ledger-corrections
   title: Correct the formula ledger against the code

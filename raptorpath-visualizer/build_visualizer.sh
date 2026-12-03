@@ -71,15 +71,15 @@ initSync({{ module: wasmBytes }});
 // CamelCase wrappers for three-var solvers (UI uses camelCase, glue uses snake_case)
 function solveRFromDeltaRho(eps,q,W,s2,delta,rho) {
   const a = solve_r_from_delta_rho(eps,q,W,s2,delta,rho);
-  return {r:a[0], delta:a[1], rho:a[2], tCut:a[3]};
+  return {r:a[0], delta:a[1], rho:a[2]};
 }
 function solveDeltaFromRRho(eps,q,W,s2,r,rho) {
   const a = solve_delta_from_r_rho(eps,q,W,s2,r,rho);
-  return {r:a[0], delta:a[1], rho:a[2], tCut:a[3]};
+  return {r:a[0], delta:a[1], rho:a[2]};
 }
 function solveRhoFromRDelta(eps,q,W,s2,r,delta) {
   const a = solve_rho_from_r_delta(eps,q,W,s2,r,delta);
-  return {r:a[0], delta:a[1], rho:a[2], tCut:a[3]};
+  return {r:a[0], delta:a[1], rho:a[2]};
 }
 
 // --- Simulation wrapper ---
@@ -272,7 +272,7 @@ class SimWrapper {
   // saturation pressure in [0,1] (§4.4), shown as the continuous
   // saturation-pressure gauge. 0 = cap slack, 0.5 = at r_sat, ->1 = held.
   get satPressure() { return this.inner.get_saturation_pressure(); }
-  // custom triangle mode (rho < 1 enables T_cut give-up eviction)
+  // custom triangle mode (rho < 1 enables give-up eviction)
   get givenUp()     { return this.inner.get_given_up(); }
   get reliability() { return this.inner.get_reliability(); }
   get rho()         { return this.inner.get_rho(); }
