@@ -1,4 +1,4 @@
-# ADR-0085: A leg rejoins only with proof of the session's token
+# ADR-0085: Leg rejoin: session binding, revival, close codes and session end
 
 ## Status: Proposed (2026-12-03; not accepted). Derivation: `docs/derivations/leg-liveness.md` §8. Wire change: planned in the same `PROTOCOL_VERSION` bump as ADR-0084's v11 (one bump, both changes), refused on mismatch as ADR-0010 requires.
 
@@ -35,32 +35,37 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
    connection. `Handshake` gains two fields: `session_token: [u8; 16]`, set only in the server's reply to a new
    session (all-zero otherwise), and `rejoin_proof: [u8; 32]`, all-zero meaning "new session".
 3. **Compares are constant-time** (`ring::hmac::verify`).
-4. **No Handshake in 0-RTT.** An end reads a `Handshake` only after the QUIC handshake completes with 1-RTT keys;
-   0-RTT data stays disabled for raptorpath connections.
+4. **No 0-RTT.** The server's TLS config sets `max_early_data_size = 0`, so 0-RTT is refused at the TLS layer.
+   quinn's default server config accepts early data (`u32::MAX`), and the sim mirrors that default
+   (`sim.rs:815`); both change. An end reads a `Handshake` only after the QUIC handshake completes with 1-RTT
+   keys.
 5. **Acceptance on leg i's endpoint:**
    - **Replace** leg i's connection iff the proof verifies and the Handshake's `path_id` = i. The old connection
      is closed with code REPLACED.
-   - **New session** (all-zero proof) only while the server holds no session.
+   - **New session** (all-zero proof) only while the server holds no session. A server serves one session per
+     process, as today; it never frees a session for a new unauthenticated client.
    - **Otherwise refuse:** close with code REFUSED and count it. The existing connection and the leg's liveness are
      untouched.
    - **One pending rejoin per leg.** The client makes one attempt at a time (derivation §8.1), so the server holds
      at most one pending rejoin handshake per leg. A newer connection for the leg displaces the pending one (the
      client has abandoned it: the server cannot see that, and holding the slot would refuse the client's next
-     attempt). The slot is also released on a failed proof, on completion, or L_i after the last packet heard on
-     it, with L_i = max(T_a, 4·srtt_i) and srtt_i frozen at the death. The client closes an abandoned attempt with
-     code ABANDONED, best effort.
+     attempt). The slot is also released on a failed proof, on completion, or L = T_a after the last packet heard
+     on it. The client closes an abandoned attempt with code ABANDONED, best effort; an ABANDONED close that reaches
+     the server on the leg's current generation (an attempt the server had already accepted) is a death.
 6. **A verified Handshake read is an arrival** on leg i at each end (`touch_path_at`), with no rejoin-versus-
    initial branch: proof first, stamp second. At the first Handshake the stamp is a no-op (the path's clock is
    seeded after it). This is the revival source (derivation §8.2).
 7. **Deliberate close.** Closes get distinct application codes. On the leg's current generation, PATH_REMOVED
    (path removal, today `io_owner.rs:1530`) ends that leg, and SESSION_END (end of transfer, today `Shutdown`)
-   ends the session at both ends: no death, no rejoin. Only a timeout, a reset or a transport error is a death
-   that starts rejoin attempts. A close of a superseded generation (REPLACED) is ignored; a REFUSED close ends only
-   that attempt. A lost close frame reads as silence, and the session then ends at T_end (item 8).
-8. **Session end, symmetric.** Each end frees the session when no leg has had an arrival for T_end. T_end is
-   `QUIC_IDLE_TIMEOUT`, made a config option with today's 30 s default. The server then drops the token and
-   accepts a new session, so a restarted client (all-zero proof) is refused for at most T_end, never forever.
-   This replaces `all_connections_lost`.
+   ends the session at both ends: no death, no rejoin. Only a timeout, a reset, a transport error or an ABANDONED
+   close on the current generation is a death that starts rejoin attempts. A close of a superseded generation
+   (REPLACED) is ignored; a REFUSED close ends only that attempt. A lost close frame reads as silence, and the
+   client then ends at T_end (item 8).
+8. **Session end at the client.** The client ends the session when no leg has had an arrival for T_end, the
+   negotiated QUIC idle timeout: the minimum of both ends' `max_idle_timeout` (RFC 9000 §10.1), each set from
+   `QUIC_IDLE_TIMEOUT`, made a config option with today's 30 s default. This replaces `all_connections_lost`. The
+   server keeps today's behaviour: one session per process, never freed for a new client, so a restarted client
+   stays refused (pinned as today).
 
 ## Consequences
 
@@ -74,11 +79,13 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
   reads the token, and can later rejoin as the client; that is the exposure the tunnel's data already has. The
   exporter binding removes only the later attacks: a proof seen on one connection cannot be replayed or relayed
   into another, and the token itself never crosses the wire again. With `--pin-cert` the token stays secret.
-- **The pending slot can be fought over.** A host that reaches the endpoint can displace the client's pending
-  attempt with its own connection, which delays a real rejoin by one attempt (L_i) each time; done continuously,
-  it keeps the leg dead. That is no worse than what a host that can flood the endpoint can do today, and the
-  session's other legs are unaffected.
+- **A dead leg can be kept dead.** Today the server stops accepting after startup, so no outside host can touch an
+  established session. Under this ADR a host that reaches leg i's endpoint can displace the client's pending
+  attempt; about one Initial per handshake time keeps a dead leg dead. It cannot touch a live leg (replacement
+  needs the proof) or any other leg (slots are per leg).
 - **A refused connection costs the server one handshake.** It is bounded by quinn's anti-amplification (3× the
   bytes received) until the client's address is validated.
+- **Address validation is deferred.** quinn's `Incoming::retry` (a Retry round trip before any server state) is
+  the available hardening against spoofed-source Initials; it costs one RTT per rejoin and is not adopted here.
 - **Engine work not decided here:** the path owner's reconnect loop (new transport code, its own design review)
   and per-generation `conn_lost`.
