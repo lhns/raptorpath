@@ -3723,7 +3723,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Open problem: on the hardest two-path test the in-flight data limit is stuck at its ceiling, because both of its inputs read far too high.'
-  notes: 'Plan 2026-11-13: the store law becomes its own track (items 8-9). Was titled ''Store cap pinned at its clamp''. 2026-12-01 ledger F01: PINNED(c8, c1s, c2 at every delta) and DISHONEST-INPUT, with the 48b readings (100 % c1s, 80-82 % c2, 71-72 % c8); per-leg Q8''s units mismatch (wire symbols against source seqs, a factor 1 + r: 1.03 Bulk, 1.22-1.32 Auto) is filed under it. Stays open: the cap is still pinned. ledger: F01'
+  notes: 'Plan 2026-11-13: the store law becomes its own track (items 8-9). Was titled ''Store cap pinned at its clamp''. 2026-12-01 ledger F01: PINNED(c8, c1s, c2 at every delta) and DISHONEST-INPUT, with the 48b readings (100 % c1s, 80-82 % c2, 71-72 % c8); per-leg Q8''s units mismatch (wire symbols against source seqs, a factor 1 + r: 1.03 Bulk, 1.22-1.32 Auto) is filed under it. Stays open: the cap is still pinned. ledger: F01 2026-12-03: 2026-12-03 (quinn-vm-overread): cap bind fractions by hint on stored main rows: c8 Bulk 0.76, Auto 0.71; c2 Bulk 0.70, Auto 0.55, Realtime 0.13 (ledger F01). The cap pins main''s occupancy and in-order delay on c2, so dip-driven effects there cannot show.'
 - id: place-marginal-cost
   title: Packets go to the cheapest path
   track: place
@@ -11971,7 +11971,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Under delay jitter our BBR''s max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter.'
-  notes: Found by the round-4 review (2026-12-03, bbrrs-upper-loop-r4-registration section 8). Not a gate for cc-fix-bbrrs-loaded-floor.
+  notes: 'Found by the round-4 review (2026-12-03, bbrrs-upper-loop-r4-registration section 8). Not a gate for cc-fix-bbrrs-loaded-floor. 2026-12-03: 2026-12-03: carries the open remedy for quinn''s VM over-read on main (cc-defect-quinn-bhat-vm-overread, measured): our BBR is the remedy track, and its own leg-0 over-read (+23-29 % at the sim''s 1 ms grid, quinn-bhat.md section 5.2) is part of this node. ledger: K14'
 
 - id: meas-void-source-collapse
   title: Void class for late source collapses
@@ -12113,21 +12113,23 @@ nodes:
   title: Quinn BBR over-reads bandwidth on VM
   track: cc
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - docs/derivations/quinn-vm-overread.md
+  - docs/derivations/quinn-vm-overread/analyze.out
+  verdict_quote: 'Wire RTT, leg 0: an effect, by law and by rows.'
   headline: ''
   depends_on:
   - cc-defect-quinn-bhat-low
   replaced_by: []
-  lane: vm
-  start: ''
-  end: ''
+  lane: no-cargo
+  start: 2026-12-03
+  end: 2026-12-03
   folded: []
   overview: false
   plain: On real machines quinn's bandwidth estimate is several times the link, set by a host-timing extreme, so main's fast-leg queue sits at a different level in every run (69-203 ms round trip on a 10 ms path); any result scored on main's round trip or in-order delay inherits that spread.
-  notes: 'quinn-bhat.md section 5.1: b-hat*m-hat 342-973 datagrams per row (>= 2.1x link unconditionally, >= 4.3x if m-hat <= 8 ms). Leg-0 wire RTT = qcwnd/C within 2 ms on 33 of 36 c8 rows (Spearman 1.00). Leg 1 dips 0.37-1.7 MB vs a 100 kB BDP, wire RTT p50 296 ms. Effect on goodput, delay and store unmeasured. Next: measure it from stored rows (same-seed reps'' spread in wire RTT and in-order delay against per-row b-hat*m-hat); remedy track is bbr_rs (K10), whose own leg-0 over-read is open. ledger: K14'
+  notes: 'quinn-bhat.md section 5.1: b-hat*m-hat 342-973 datagrams per row (>= 2.1x link unconditionally, >= 4.3x if m-hat <= 8 ms). Leg-0 wire RTT = qcwnd/C within 2 ms on 33 of 36 c8 rows (Spearman 1.00). Leg 1 dips 0.37-1.7 MB vs a 100 kB BDP, wire RTT p50 296 ms. Effect on goodput, delay and store unmeasured. Next: measure it from stored rows (same-seed reps'' spread in wire RTT and in-order delay against per-row b-hat*m-hat); remedy track is bbr_rs (K10), whose own leg-0 over-read is open. ledger: K14 2026-12-03: 2026-12-03 measured from 2 444 stored VM rows (quinn-vm-overread.md, Fable-reviewed): leg-0 wire RTT follows the per-row ProbeRtt dip at the window law''s slope (within-group 19.2 ms per 100 datagrams on c8, 20.9 on c2, against 20; measured over predicted median 1.05); no goodput cost and no attributable in-order effect, both only under the pinned store cap (F01, store-defect-cap-constant). No registered clause is at risk from the dip; twelve in-order clauses sit inside the total host spread. The over-read persists on main; remedy track cc-defect-bbrrs-bhat-overread. ledger: K14'
 
 - id: meas-sim-main-arm-bracket
   title: Bracket sim main with bbr_rs
