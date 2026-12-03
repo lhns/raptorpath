@@ -1,0 +1,2 @@
+seatcal_power.py nsim=2400 B=299 seed=31; rejection rate of family p <= 0.05 (se <= 0.010)
+null                                           copy6 0.04  inst12 0.04  position 0.04

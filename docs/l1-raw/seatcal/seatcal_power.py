@@ -3,7 +3,7 @@ Design: 12 groups x 6 copies, independent per-group permutations (the registered
 groups 6 and 7. Six clauses with independent unit row noise plus a unit group effect; effects are copy-level normals (sd in row-sd units).
 Test: values centred on group means and position means; statistic = sum of squared label means; reference = every within-group
 relabelling (sampled, B draws shared by the six clauses); family p = min-p over the six clauses calibrated on the same draws.
-Usage: python seatcal_power.py NSIM B SEED"""
+Usage: python seatcal_power.py NSIM B SEED [null]"""
 import sys
 import numpy as np
 
@@ -66,6 +66,8 @@ if __name__ == "__main__":
             ("copy-bound 0.9, 1 clause", "copy", 0.9, 1, 0.0), ("copy-bound 0.9, 3 clauses", "copy", 0.9, 3, 0.0),
             ("install-bound 0.5, 3 clauses", "inst", 0.5, 3, 0.0), ("install-bound 0.9, 3 clauses", "inst", 0.9, 3, 0.0),
             ("null + position effect sd 0.5", "copy", 0.0, 0, 0.5), ("copy-bound 0.5, 3 clauses + position sd 0.5", "copy", 0.5, 3, 0.5)]
+    if len(sys.argv) > 4 and sys.argv[4] == "null":      # the null row alone, for a tighter size
+        rows = rows[:1]
     for name, kind, sd, nc, ps in rows:
         r = {t: np.mean([one(rng, B, sd, nc, kind, ps, True, t) <= 0.05 for _ in range(nsim)]) for t in ("copy", "inst12", "position")}
         print("%-46s copy6 %.2f  inst12 %.2f  position %.2f" % (name, r["copy"], r["inst12"], r["position"]), flush=True)

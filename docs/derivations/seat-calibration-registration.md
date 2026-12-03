@@ -42,11 +42,11 @@ Variance components (method of moments, in row-sd units) are reported per clause
 
 **What the tests can and cannot separate.** A copy-bound effect shows in the pooled test; an install-bound one shows mostly in the 12-cell test (it averages down in the pooled one). The persisted-versus-changed discrimination between the two is **unmeasured** (no mixed-effect case is simulated); the table below gives each test's power against each pure case.
 
-**Power and size of this design** (`seatcal_power.py`, 400 simulations, 299 draws, seed 20261204, row sd 1, a unit group effect; rejection rate of the family p at 0.05; the two bound columns are effects of the stated sd in row-sd units on 1 or 3 of the 6 clauses, ± 0.025):
+**Power and size of this design** (`seatcal_power.py`, 400 simulations per row, the null row apart, 299 draws, seed 20261204, row sd 1, a unit group effect; rejection rate of the family p at 0.05; the two bound columns are effects of the stated sd in row-sd units on 1 or 3 of the 6 clauses, ± 0.025):
 
 | True situation (effect sd in row-sd units; clauses carrying it) | copy | install | position |
 |---|---|---|---|
-| nothing | 0.07 | 0.06 | 0.04 |
+| nothing (2 400 simulations, seed 31) | 0.04 | 0.04 | 0.04 |
 | copy-bound 0.5, 1 clause | 0.42 | 0.32 | 0.03 |
 | copy-bound 0.5, 3 clauses | 0.77 | 0.59 | 0.03 |
 | copy-bound 0.9, 1 clause | 0.87 | 0.81 | 0.04 |
@@ -56,7 +56,7 @@ Variance components (method of moments, in row-sd units) are reported per clause
 | position effect sd 0.5, nothing else | 0.03 | 0.04 | 0.99 |
 | copy-bound 0.5, 3 clauses + position sd 0.5 | 0.81 | 0.61 | 0.99 |
 
-The null row of the copy test reads 0.07 (se 0.013, about 1.5 se above 0.05); the position effect does not move the copy or install tests. The family min-p over six clauses costs power against an effect on one clause (0.42 at 0.5, against 0.66 to 0.69 for a single prespecified clause in Fable's sim); an effect on three clauses (goodput, CPU and delay moving together) is 0.77.
+The size is registered from the null rerun alone, 2 400 simulations at 299 draws (`seatcal_power_null299.out`, se about 0.004): 0.04 on each of the three tests, at or below 0.05 (the p-value counts ties against the observed draw, so it is slightly conservative). The 0.07 of the 400-simulation run above was Monte Carlo (se 0.013), not size; the position effect does not move the copy or install tests. The family min-p over six clauses costs power against an effect on one clause (0.42 at 0.5, against 0.66 to 0.69 for a single prespecified clause in Fable's sim); an effect on three clauses (goodput, CPU and delay moving together) is 0.77.
 
 Sources of the 0.5 and 0.9 anchors: aa5 C minus B goodput +1.18 and cpu_cli -1.32 row sd; aa7 cpu_srv -1.59 and ldm -1.20; method-of-moments copy sd 0.4 to 0.7 on the aa5 / aa7 clauses and 1.08 on aa7 cpu_srv. They are the extremes of what was observed and were selected for being extreme, so the true size is probably lower than 0.5 on most clauses, and the power against it lower than the table. Fable's independent sims (`review/s1.out`, 1 000 simulations, single clause): size 0.047 to 0.061 and power 0.66 to 0.69 at 0.5, 0.94 at 0.9, whatever the position effect; the family p of this registration trades part of that for covering six clauses.
 
