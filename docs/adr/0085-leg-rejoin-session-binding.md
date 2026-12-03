@@ -1,6 +1,6 @@
 # ADR-0085: Leg rejoin: session binding, revival, close codes and session end
 
-## Status: Proposed (2026-12-03; not accepted). Derivation: `docs/derivations/leg-liveness.md` §8. Wire change: planned in the same `PROTOCOL_VERSION` bump as ADR-0084's v11 (one bump, both changes), refused on mismatch as ADR-0010 requires.
+## Status: Proposed (2026-12-03; not accepted). Derivation: `docs/derivations/leg-liveness.md` §8. Wire change: its own `PROTOCOL_VERSION` bump, independent of ADR-0084 (see Protocol version below), refused on mismatch as ADR-0010 requires.
 
 ## Context
 
@@ -53,26 +53,31 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
      on it. The client closes an abandoned attempt with code ABANDONED, best effort; an ABANDONED close that reaches
      the server on the leg's current generation (an attempt the server had already accepted) is a death.
 6. **A verified Handshake read is an arrival** on leg i at each end (`touch_path_at`), with no rejoin-versus-
-   initial branch: proof first, stamp second. At the first Handshake the stamp is a no-op (the path's clock is
-   seeded after it). This is the revival source (derivation §8.2).
+   initial branch: proof first, stamp second. This is the revival source (derivation §8.2). At the first
+   Handshake the stamp is a no-op only for paths added at runtime: initial paths are added to the scheduler
+   before their handshake (`net/mod.rs:749–763`), so the stamp starts their clock later by the handshake's wait.
+   That is harmless wherever an arrival precedes the first dead-path check (`leg-rejoin-owner-loop.md` §5.3).
 7. **Deliberate close.** Closes get distinct application codes. On the leg's current generation, PATH_REMOVED
    (path removal, today `io_owner.rs:1530`) ends that leg, and SESSION_END (end of transfer, today `Shutdown`)
-   ends the session at both ends: no death, no rejoin. Only a timeout, a reset, a transport error or an ABANDONED
-   close on the current generation is a death that starts rejoin attempts. A close of a superseded generation
-   (REPLACED) is ignored; a REFUSED close ends only that attempt. A lost close frame reads as silence, and the
-   client then ends at T_end (item 8).
+   ends every leg at both ends: no death, no rejoin. The client then ends; the server ends every leg as
+   PATH_REMOVED does, stays up with its one session, and keeps draining and refusing new connections. **One
+   rule:** every other loss or close of the current generation (timeout, reset, transport error, or any other
+   code, REPLACED, REFUSED, ABANDONED and quinn's implicit 0 included) is a death that starts rejoin attempts. A
+   close of a superseded generation is never read; any close of a pending attempt ends only that attempt. A lost
+   close frame reads as silence, and the client then ends at T_end (item 8).
 8. **Session end at the client.** The client ends the session when no leg has had an arrival for T_end, the
-   negotiated QUIC idle timeout: the minimum of both ends' `max_idle_timeout` (RFC 9000 §10.1), each set from
-   `QUIC_IDLE_TIMEOUT`, made a config option with today's 30 s default. This replaces `all_connections_lost`. The
+   client's own declared `quic_idle_timeout` (`QUIC_IDLE_TIMEOUT` made a config option, today's 30 s default);
+   only the client reads it, and the Handshake carries no idle field. Quinn closes a connection at the negotiated
+   minimum of both ends' values (RFC 9000 §10.1), equal to T_end when both keep the default. The check runs on the
+   report tick, so it fires within T_end + T_rep of the last arrival. This replaces `all_connections_lost`. The
    server keeps today's behaviour: one session per process, never freed for a new client, so a restarted client
    stays refused (pinned as today).
 
 ## Consequences
 
-- **A wire change, batched:** the `Handshake` layout changes; old and new builds refuse each other at the version
-  check; the golden handshake bytes in the protocol tests are re-captured. It ships in one bump with ADR-0084's
-  v11 (ADR-0084 notes that ADR-0078's receiver-timestamp plan also asked for v11; the coordinator assigns the
-  numbers).
+- **A wire change, its own bump** (Protocol version, below): the `Handshake` layout changes; old and new builds
+  refuse each other at the version check; the version pin (`protocol.rs`, "the wire version moved without its pin")
+  and the golden handshake bytes in the protocol tests are re-captured.
 - **A new direct dependency:** `ring` for HMAC and its constant-time verify. It is already in the tree through
   `rustls` (`features = ["ring"]`), so no new crate is compiled, but the direct use is new.
 - **Exposure without `--pin-cert`.** An active man-in-the-middle at the *first* handshake terminates TLS itself,
@@ -87,5 +92,31 @@ receiver only logs (`net/mod.rs:3090`, `control_msg.rs:119`).
   bytes received) until the client's address is validated.
 - **Address validation is deferred.** quinn's `Incoming::retry` (a Retry round trip before any server state) is
   the available hardening against spoofed-source Initials; it costs one RTT per rejoin and is not adopted here.
-- **Engine work not decided here:** the path owner's reconnect loop (new transport code, its own design review)
-  and per-generation `conn_lost`.
+- **Engine work not decided here:** the path owner's reconnect loop (new transport code, its own design review:
+  `docs/derivations/leg-rejoin-owner-loop.md`) and per-generation `conn_lost`.
+
+## Protocol version (2026-12-03)
+
+**Decided by the coordinator:** ADR-0084's build is frozen (since 2026-11-22, pending the owner's review), so it
+must not gate rejoin. Rejoin takes its own bump, to the next free version, and does not ride ADR-0084's.
+**Confirmed by the coordinator (2026-12-03):** what "next free" means (the rule below), and so v11 rather than
+v12; the status pointers in accepted ADRs are added at merge time, and the owner gets a notice.
+
+- **What is claimed.** `PROTOCOL_VERSION` is 10 on main (`transport/protocol.rs:105`, ADR-0078's v10). ADR-0084
+  decision 4 claims v11 (`WindowFloor`, `WindowAck.passed_undelivered`; a proposed Amendment 4 in
+  `docs/derivations/tail-and-hold.md`, not in the ADR, adds `passed_by_floor` to the same bump). ADR-0078
+  decision 3's receiver-timestamp field was moved off v11 to "the next version", with no number (ADR-0078 status
+  line; ADR-0084 Consequences). None of these is built.
+- **The rule.** A version number is assigned at merge, not by an ADR: each wire change takes main's
+  `PROTOCOL_VERSION` + 1 in the commit that lands it, so numbers rise in merge order and each names exactly one
+  layout. A number written in an unbuilt ADR is a reservation that yields to merge order.
+- **Rejoin** takes main's version + 1 when it merges: **v11** if it lands before ADR-0084, as things stand. It does
+  not skip to v12 to keep ADR-0084's label: ADR-0084 could not later land below main's number either, so a skip
+  only leaves a gap.
+- **If ADR-0084 lands later**, it bumps again, to main's version + 1 at its merge (v12 if rejoin is v11), and its
+  "v11" text then needs a pointer to the number it shipped as. The same holds for ADR-0078's receiver-timestamp
+  field, and for any amendment that rides ADR-0084's bump.
+- **If ADR-0084 lands first**, it ships as v11 as written, and rejoin takes v12.
+- Accepted ADRs are not edited for this. If rejoin merges as v11, the texts that give v11 to ADR-0084 (its
+  decision 4 and Consequences, ADR-0010's status lines, ADR-0078's status line, the paper's "wire v11" mentions of
+  `WindowFloor`) are owed a pointer in that merge's documentation, as an amendment or status note, not a rewrite.

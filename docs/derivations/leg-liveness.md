@@ -10,9 +10,29 @@ round-1 full logs (`reg-rows-*.tgz`) and the round-2 slim extract (`r2-extract.t
 
 **Status (fourth pass, after reviews of `26338961` and `ccb87ab8`).** The verdict and the engine facts F1–F3 stand. The first
 proposal (old §1.2, §4.2–§4.4, §5, §6) is deleted; git keeps it (`f139aaaf`). §8 is the design. **It is not
-ready to build** until ADR-0085 (Proposed) is accepted and the paper paragraph (§8.8) lands, per FORMULA-FIRST
-(§8.9), and the path owner's reconnect loop has had its own short review. T_a = 2 s and T_end (the negotiated
+ready to build** until ADR-0085 (Proposed) is accepted (the paper paragraph, §8.8, has landed as paper §5.12, per
+FORMULA-FIRST, §8.9), and the path owner's reconnect loop has had its own short review. T_a = 2 s and T_end (the negotiated
 QUIC idle timeout, 30 s by default) are declared by the coordinator under the owner's delegation, with Fable review (2026-12-03).
+
+**Fifth pass (2026-12-03, coordinator decisions after Fable's review of `0d566a09`; these override the text
+below where they differ):**
+- **T_end** is the client's own declared `quic_idle_timeout` (30 s default), not the negotiated value: quinn keeps
+  the negotiated one private, and only the client reads T_end. No Handshake field.
+- **One close rule:** every loss or close of the current generation other than PATH_REMOVED and SESSION_END is a
+  death (REPLACED, REFUSED, ABANDONED and quinn's implicit 0 included).
+- **SESSION_END at the server** ends every leg as PATH_REMOVED does (no death, no rejoin accepted); the server
+  process stays up with its one session and keeps draining and refusing new connections. The client ends.
+- **Liveness and attempts are split** (paper §5.12): `live_i` is the scheduler's flag (placement, the cap);
+  `attempt_i ⇐ ¬live_i ∨ lost_i(g_i)`. No transport → scheduler signal exists, so a lost generation keeps
+  receiving placement until H. The first death is the first instant `attempt_i` holds.
+- **Cadences:** `end_client` is checked on the report tick, so it fires within T_end + T_rep (T1b's tolerance is
+  one report tick). T_back holds on a loss-free leg after t_e, plus the lag until the sender applies the stamp.
+- **P8** gains a lower bound: ≥ 1 200 B client→server per attempt started.
+- **The death-rate material (§2–§4) is a simulator result.** quinn's b̂ is one packet per gap between ACK
+  events, so on the sim's 1 ms clock it reads about 10 Mbit/s, and the 4–6 datagram ProbeRtt window (w) is a
+  sim artifact (`docs/derivations/quinn-bhat.md`, branch `quinn-bhat`, under review). VM windows are 256–729
+  datagrams and the death chain is essentially absent there. The rejoin design does not rest on it: F1–F3 are
+  engine facts, and any one-way outage longer than the 30 s idle close still loses a leg on any network.
 
 - **Verdict: DEFECT, engine.** Today a leg is declared dead by a 6 s constant with no provenance. Once both ends
   have declared it dead, the only traffic that can bring it back is quinn's own probe timeout (PTO), which doubles
@@ -48,11 +68,11 @@ QUIC idle timeout, 30 s by default) are declared by the coordinator under the ow
   - An attempt is abandoned T_a after the last packet it heard; the bound holds while the leg's RTT < T_a.
   - A verified rejoin Handshake read is an arrival at each end, which revives the leg.
   - A rejoin is accepted only with an exporter-bound proof of the session's token (ADR-0085).
-  - A deliberate close ends a leg; only a timeout, reset, transport error or an ABANDONED close on the current
+  - A deliberate close (PATH_REMOVED, SESSION_END) ends a leg; every other loss or close of the current
     generation means death and re-dial.
-  - The client ends the session after T_end with no arrival on any leg. T_end is the negotiated QUIC idle timeout
-    (the minimum of both ends' `max_idle_timeout`), each set from QUIC_IDLE_TIMEOUT, made a config option with
-    today's 30 s default. The server keeps one session per process, as today.
+  - The client ends the session after T_end with no arrival on any leg. T_end is the client's own declared
+    `quic_idle_timeout` (QUIC_IDLE_TIMEOUT made a config option, today's 30 s default). The server keeps one
+    session per process, as today, and stays up after SESSION_END.
   - The store cap rule stays (C counts live legs). A death evicts nothing from the store (§8.6, T4).
 - **Cost:** ≤ 1 800 B/s per dead leg, client to server (three 1 200 B Initials per 2 s attempt, because quinn's
   first PTO falls at about 1 s and sends two probes), about 14.4 kbit/s or 0.014 % of the 100 Mbit/s leg 0. The
@@ -89,7 +109,7 @@ C          =  clamp(value, floor, max(|{i : live_i}|, 1) · knee)         (store
 
 | symbol | provenance |
 |---|---|
-| H = 6 s | **none**: `DEAD_PATH_TIMEOUT` (`net/mod.rs:500`) has a doc line and no derivation. Paper §5 (`fec-arq-model.md`:1593) cites it as "6 s without a `PathReport`", which is also inexact: data arrivals touch too. No ledger row (`law-ledger.yaml` has no `DEAD_PATH`, `REPORT_INTERVAL` or `QUIC_IDLE` entry). |
+| H = 6 s | **none**: `DEAD_PATH_TIMEOUT` (`net/mod.rs:500`) has a doc line and no derivation. Paper §5 (`fec-arq-model.md`:1593) cited it as "6 s without a `PathReport`", which is also inexact: data arrivals touch too (corrected with paper §5.12). No ledger row (`law-ledger.yaml` has no `DEAD_PATH`, `REPORT_INTERVAL` or `QUIC_IDLE` entry). |
 | T_rep = 2 s | `REPORT_INTERVAL` (`net/mod.rs:191`), "RTCP-style": cited by analogy, not derived. |
 | reports and pings on live legs only | `report_tick_tx` (`net/tasks/report.rs`, `sched.live_paths()`) |
 | revival | `Scheduler::touch_path_at` (`scheduler/mod.rs:396`) |
@@ -402,7 +422,7 @@ RTT estimate.
 
 ```
 live_i(t)      ⇔  t − a_i(t) ≤ H                                        (unchanged; H = 6 s, ledger R10)
-dead_i         ⇐  ¬live_i  ∨  lost_i(g_i)                                (lost: timeout, reset, transport error or ABANDONED close on the current generation)
+dead_i         ⇐  ¬live_i  ∨  lost_i(g_i)                                (lost: any loss or close of the current generation but PATH_REMOVED, SESSION_END; paper §5.12 calls dead_i attempt_i)
 ended_i        ⇐  closed_i(g_i, PATH_REMOVED | SESSION_END)              (a deliberate close ends the leg: no death, no attempt; §8.4)
 start_i(t)     ⇔  dead_i ∧ ¬ended_i ∧ dialler_i ∧ no attempt pending on i ∧ t − s_last,i ≥ T_a
 abandon_j(t)   ⇔  t − max(s_j, r_j) ≥ T_a                                (s_j: start; r_j: last packet heard on attempt j, or none)
@@ -416,7 +436,7 @@ with
 
 ```
 T_a     =  2 s                                     declared; also the attempt silence limit
-T_end   =  min(idle_timeout_client, idle_timeout_server)    the negotiated QUIC idle timeout (RFC 9000 §10.1)
+T_end   =  the client's declared quic_idle_timeout           (fifth pass; quinn closes at min of both ends' values, RFC 9000 §10.1)
 T_back  ≤  T_a + 2 · RTT_i                         valid while RTT_i < T_a
 B_dead  =  1 200 B · (1 + 2·⌊log₂(T_a/PTO₀ + 1)⌋) / T_a  =  1 800 B/s      long-run client bytes per dead-leg second
 ```
@@ -490,6 +510,9 @@ running run is always lost, so P(dead after k attempts) = (1 − q)^(3k − 1): 
 - **At the session's first Handshake the stamp is a no-op.** The path's `last_report` is seeded to `now` when the
   path is added (`scheduler/path.rs:138`), after the Handshake was read, and `touch_path_at` only moves forward
   (`scheduler/mod.rs:398`). So rows without a death stay byte-identical (the screen's identity witness).
+  **Correction (`leg-rejoin-owner-loop.md` §5.3):** true for runtime paths only. Initial paths are added to the
+  scheduler before their handshake (`net/mod.rs:749–763`), so the first verified read moves `last_report` forward
+  by the handshake's wait; harmless wherever an arrival precedes the first dead-path check.
 - **After the revival, the existing rules carry it.** Reports, pings and placement resume on the now-live leg. No
   new message type, no Ping on the new connection.
 
@@ -506,23 +529,23 @@ ADR-0085 (Proposed), `docs/adr/0085-leg-rejoin-session-binding.md`:
   One pending rejoin per leg at the server: a newer connection for the leg displaces it, and it is released on a
   failed proof or T_a after the last packet heard on it.
 - Address validation (quinn's `Incoming::retry`) is deferred and named in the ADR as the available hardening.
-- Wire change, batched with ADR-0084's v11 bump. The ADR states the unpinned-mode exposure.
+- Wire change in its own `PROTOCOL_VERSION` bump, independent of ADR-0084 (frozen): main's version + 1 at merge,
+  v11 if it lands first (ADR-0085, Protocol version). The ADR states the unpinned-mode exposure.
 
 ### 8.4 (c) Session end, deliberate close and the outage kinds
 
 - **A lost connection is a death and starts attempts, not the session's end.** `conn_lost` becomes per generation
   and records the error variant, not a string (`set_conn_lost`, `io_owner.rs:469`).
-- **The client ends the session when no leg has had an arrival for T_end**, the negotiated idle timeout. This
-  replaces `all_connections_lost`.
+- **The client ends the session when no leg has had an arrival for T_end**, its own declared idle timeout,
+  checked on the report tick. This replaces `all_connections_lost`.
 - **The server keeps today's behaviour:** one session per process. It never frees a session for a new
   unauthenticated client, so a restarted client stays refused, as today (T13).
-- **A deliberate close ends a leg; only a timeout, reset, transport error or ABANDONED close on the current
-  generation means death.**
+- **A deliberate close ends a leg; every other loss or close of the current generation means death.**
   - The deliberate closes are a path removal (`conn.close(b"path removed")`, `io_owner.rs:1530`) and the end of a
     transfer (`ControlMessage::Shutdown`, sent at `net/mod.rs:3090`, only logged at `control_msg.rs:119`).
   - Today every close uses application code 0 (`io_owner.rs:852`), and `Shutdown` is an unreliable datagram. So
     the rule keys on the QUIC close the peer receives, with distinct application codes: PATH_REMOVED ends leg i;
-    SESSION_END ends every leg, and with it the session.
+    SESSION_END ends every leg at both ends; the client ends, the server stays up and refuses new sessions.
   - The rule applies to the leg's **current generation** g_i only. A close of a superseded generation (the server
     closing g after accepting g + 1, code REPLACED) is ignored. A close of an attempt (code REFUSED: a wrong
     proof, or a restarted server with no session) abandons that attempt and nothing else; attempts go on until
@@ -568,7 +591,7 @@ Leg 0 throughout is the c8 leg 0 shape with no GE loss (t₁ = 47 ms); assertion
 | id | N | event | assertion | red on main / guards against |
 |---|---|---|---|---|
 | T1 | 1 | client→server D = 40 s, T_end = 120 s | the transfer completes and its bytes are exact; leg 0 live at both ends ≤ T_a + 2·RTT + one tick (2.3 s) after t_e | back only at quinn's next PTO after t_e (48.1 s after the stall: 8.1 s late) |
-| T1b | 1 | the same with the default T_end = 30 s | the client ends with "no arrival for T_end" at its last arrival + 30 s (± one tick); no attempt after that; the server keeps its session | pins the clean end |
+| T1b | 1 | the same with the default T_end = 30 s | the client ends with "no arrival for T_end" within one report tick after its last arrival + 30 s; no attempt after that; the server keeps its session | pins the clean end |
 | T2 | 1 | client→server, D from t₁ so that quinn's next PTO lands ≥ 5 s after t_e; default T_end | the T1 bound | late PTO |
 | T3 | 2 | client→server D = 40 s on leg 0, default T_end | leg 0 back within the bound; C back at W one tick later; leg 1 carries the transfer meanwhile | idle close; C stays at W/2 |
 | T4 | 2 | client→server D = 20 s on leg 0, ρ = 1 | **a death evicts nothing** (below): `evicted_at_death` = 0, and the transfer's bytes are exact; attempts ≤ ⌈(t_e − t_death)/T_a⌉ + 1 on leg 0, 0 on leg 1; client rejoin bytes ≤ 3 600 B · ⌈(t_e − t_death)/T_a + 1⌉ + 6 000 B (three Initials per attempt that hears nothing, plus one completed handshake) | the store half passes on main and pins it; the attempt half is red (no attempts) |
@@ -578,7 +601,7 @@ Leg 0 throughout is the c8 leg 0 shape with no GE loss (t₁ = 47 ms); assertion
 | T8 | 1 | two-way D = 40 s, T_end = 120 s | as T1 | as T1 |
 | T9 | 2 | leg 0's RTT set to 2.5 s (> T_a) at the outage's end, client→server D = 40 s | leg 0 stays dead: every attempt abandoned with nothing heard, one pending at a time, ≤ 1 800 B/s; the session lives on leg 1 | pins the bound's edge (valid while RTT < T_a) |
 | T10 | 2 | a second client with the right symbol size and a wrong, zero or replayed proof dials leg 0's endpoint mid-transfer | refused (REFUSED close); leg 0's connection, liveness and goodput unchanged; refusal counted; a replayed proof from another connection fails (exporter binding) | guards against "replace on any new connection" |
-| T11 | 2, 1 | N = 2: the client removes leg 0 through the path API mid-transfer. N = 1: the transfer ends normally | N = 2: the server ends leg 0 at once (PATH_REMOVED), with no death and no attempt; leg 1 carries on. N = 1: both ends end the session at the SESSION_END close, not T_end later; no attempt | guards against re-dialling a removed leg or a finished session |
+| T11 | 2, 1 | N = 2: the client removes leg 0 through the path API mid-transfer. N = 1: the transfer ends normally | N = 2: the server ends leg 0 at once (PATH_REMOVED), with no death and no attempt; leg 1 carries on. N = 1: the client ends at the SESSION_END close, not T_end later; the server ends every leg (no death), stays up and refuses a later zero-proof client; no attempt | guards against re-dialling a removed leg or a finished session |
 | T13 | 1 | the client process is killed mid-transfer; a new client (zero token) is started 5 s later, and another at the killed client's last arrival + T_end + 2 s | both are refused (REFUSED) and exit: the server keeps one session per process, as today. Nothing re-dials on a fresh client's behalf | pins today's behaviour: the server never hands its session to an unauthenticated client |
 
 **What a death does to the store (T4's one outcome).**
@@ -631,7 +654,7 @@ comparisons in the engine have no test (CLAUDE.md); this design adds none.
 | P4 | median dead dwell (death to revival) | ≥ 12 s or censored | ≤ 4 s (2 attempts, §8.1) | REFUTED above 6 s; ≥ 5 deaths, else NOT SHOWN |
 | P5, P6 | scenario rows T1–T3, T7, T8 (c8): revival after t_e | late (next PTO) or never | ≤ 2.3 s | REFUTED on any row above; ≥ 3 rows, else NOT SHOWN |
 | P7 | harm: LATE goodput, paired by (W, seed), on death rows | — | ≥ main's in at least half the pairs, median paired change ≥ −5 % | REFUTED otherwise; ≥ 5 pairs, else NOT SHOWN |
-| P8 | rejoin bytes per dead-leg episode (dwell d, from death to revival or row end), c8 rows (L = T_a) | — | client→server ≤ 3 600 B · ⌈d/T_a⌉ + 6 000 B per completed rejoin (long run 1 800 B/s); server→client before the address is validated ≤ 3× the client bytes received (anti-amplification), and reported in full | REFUTED if the client bound is exceeded on any row; the server's total is reported |
+| P8 | rejoin bytes per dead-leg episode (dwell d, from death to revival or row end), c8 rows (L = T_a) | — | client→server ≤ 3 600 B · ⌈d/T_a⌉ + 6 000 B per completed rejoin (long run 1 800 B/s) and ≥ 1 200 B per attempt started (read from the sim trace for attempts that never reach 1-RTT); server→client before the address is validated ≤ 3× the client bytes received (anti-amplification), and reported in full | REFUTED if the client bound is exceeded on any row; the server's total is reported |
 
 **Scoring:** HOLDS when every scored prediction holds; REFUTED when any is refuted; otherwise NOT SHOWN, naming
 the predictions short of their minimum count. Main-arm outcomes (P2, P3) score the closed form, independently of
@@ -646,8 +669,8 @@ guard rules.
 
 ### 8.7 What blocks building, and what stays debt
 
-- **Owner:** acceptance of ADR-0085 (wire change, with ADR-0084's v11).
-- **Paper first:** §8.8 lands in the paper before any code (FORMULA-FIRST).
+- **Owner:** acceptance of ADR-0085 (wire change in its own bump, not gated on ADR-0084).
+- **Paper first:** §8.8 lands in the paper before any code (FORMULA-FIRST). Done: paper §5.12.
 - **Engine code, not existing machinery:**
   - The path owner must return to its connect/accept loop for a new generation without dropping the path's view,
     queues or readers. Today it holds one connection for life (`io_owner.rs:1089`, `:1137`, `:1314`). It needs
@@ -672,7 +695,7 @@ P_false(H) = a_i · S_i(H)   (§2.3, b̂ frozen at silence onset),   c_hold,i = 
 
   Its inputs (c_hold above all) are not measured, so it does not ship before they are.
 
-### 8.8 The paper paragraph (paper §5, "Live paths"; FORMULA-FIRST: before any code)
+### 8.8 The paper paragraph (landed as paper §5.12, "Leg liveness", with its formula block and provenance tables; FORMULA-FIRST: before any code)
 
 > **Leg liveness.** Leg i is live while its last arrival is younger than H. A leg with no arrival for H, or whose
 > transport connection times out, is reset or fails, is dead; a leg its peer closes deliberately is ended, not
@@ -696,8 +719,9 @@ P_false(H) = a_i · S_i(H)   (§2.3, b̂ frozen at silence onset),   c_hold,i = 
   end and deliberate close (§8.4), abandonment and period (§8.1), RTT range (valid while RTT < T_a, T9).
 - Building still needs:
   - ADR-0085 accepted;
-  - the paper paragraph (§8.8) landed first;
-  - a short design review of the path owner's reconnect loop (new transport code).
+  - the paper paragraph (§8.8) landed first: done, paper §5.12;
+  - a short design review of the path owner's reconnect loop (new transport code): designed in
+    `leg-rejoin-owner-loop.md`, review pending.
 - The coordinator's reading (2026-12-03): the doc and ADR merge (Proposed); build-ready once those three are done.
 - The order relative to the b̂ defect affects the screen, not the build.
 
