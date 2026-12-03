@@ -92,6 +92,8 @@ for (cell, p), s in summ.items():
           f"qmin {min(s['fin']):.2f}/{q(s['fin'], .5):.2f}/{max(s['fin']):.2f} "
           f"qrt {min(s['qrt']):.2f}/{q(s['qrt'], .5):.2f}/{max(s['qrt']):.2f} "
           f"gap_med={q(s['gap'], .5):.2f} rises={s['rises']}")
+print(f"total: {len(nticks)} rows, {sum(s['n'] for s in summ.values())} path-rows, "
+      f"qrt < floor on {sum(s['qrt_below'] for s in summ.values())}, qmin rises {sum(s['rises'] for s in summ.values())}")
 
 print()
 print("== C. every tick at which qmin fell to a new value below the floor: cell, leg, t, bbr_rs mode, before -> after (ms)")

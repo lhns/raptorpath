@@ -43,6 +43,7 @@ c8-100 p1: rows=24 qmin<floor=0 qrt<floor=0 qmin 31.82/33.65/36.90 qrt 31.85/33.
 c1s-400 p0: rows=12 qmin<floor=2 qrt<floor=0 qmin 1.73/2.13/2.18 qrt 2.14/2.19/2.24 gap_med=0.07 rises=0
 c1d-400 p0: rows=12 qmin<floor=11 qrt<floor=0 qmin 0.12/1.47/2.06 qrt 2.11/2.16/2.18 gap_med=0.68 rises=0
 c1d-400 p1: rows=12 qmin<floor=12 qrt<floor=0 qmin 0.00/1.42/1.92 qrt 2.12/2.14/2.17 gap_med=1.10 rises=0
+total: 72 rows, 108 path-rows, qrt < floor on 0, qmin rises 0
 
 == C. every tick at which qmin fell to a new value below the floor: cell, leg, t, bbr_rs mode, before -> after (ms)
 c1s-400 g3/CAND-s7-r6-a1 p0 t=1.50s mode=B 2.12 -> 1.97

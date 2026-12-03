@@ -18,12 +18,12 @@ Scripts and outputs are in `quinn-rttmin/` (§8).
 stamp. The stamp is taken before the socket is drained, so it can precede the ACK's arrival. `rtt.min()` is a
 lifetime minimum, so one early stamp latches for the whole connection.
 - **[rows]** On the same rows, the same connection and the same send stamps, bbr_rs's minimum reads 2.11–2.24 ms
-  at c1 and is never below the floor on any of 72 path-rows. bbr_rs reads its own clock when the ACK is processed.
+  at c1 and is never below the floor on any of 108 path-rows (72 rows). bbr_rs reads its own clock when the ACK is processed.
   quinn's minimum is below 2 ms on 23 of 24 c1d and 2 of 12 c1s path-rows.
   - The two minima share the connection, the clock and quinn's send stamps. They differ only in the receive time.
   - This rules out a send-stamp or per-path clock fault and leaves the receive stamp.
   - The stamp was early by at least 2 ms − qmin: up to 1.88 ms on the 0.12 ms row, and a whole RTT on the
-    0.00 ms row (§1).
+    0.00 ms row, whose raw reading is `qmin_us=0`, a sample under 1 µs (§1).
 - **[code]** It is not ack-delay subtraction: `min` takes the raw sample (`Q:connection/paths.rs:332`).
 - **[code]** It is not our reporting: the gauge copies `rtt.min()` unchanged. It is read one ACK event late, so
   it can only read high.
@@ -47,11 +47,11 @@ min     =  min(min, sample)   over the connection's life          Q:connection/p
 | τ_poll | the `now` of the ACK's datagram event. The endpoint driver takes it once per poll (`QE:endpoint.rs:372`), before it drains the socket (`:494–507`, `poll_socket` `:768–855`). It is passed unchanged into the connection event (`Q:endpoint.rs:157–158`, `Q:connection/mod.rs:1092–1100`) [code] |
 | s_L | `time_sent` of the largest newly acked packet (`Q:connection/mod.rs:1452–1457`). It is the connection driver's `now`, taken before the packet is built (`QE:connection.rs:996`, `Q:connection/packet_builder.rs:208`), so s_L ≤ the wire send time [code] |
 | max(0, ·) | `instant_saturating_sub`: a stamp older than the send gives exactly 0 [code] |
-| min | no ack-delay term. The ack delay enters only the smoothed RTT (`paths.rs:335–339`). There is no expiry. `PathData::reset` (`paths.rs:143`) re-creates the estimator at `initial_rtt` (333 ms default) [code] |
+| min | no ack-delay term. The ack delay enters only the smoothed RTT (`paths.rs:335–339`). There is no expiry. `PathData::reset` (`paths.rs:143`) re-creates the estimator at `initial_rtt` (333 ms, quinn's default, `Q:config/transport.rs:373`; the engine sets no `initial_rtt`) [code] |
 
 A sample below the physical RTT R needs τ_poll < arrival − (R − sample). On a c1 path with R ≥ 2 ms, a reading
-of q means the stamp preceded the ACK's arrival by at least 2 ms − q. A reading of 0 means it preceded the
-**send** of the acked packet.
+of q means the stamp preceded the ACK's arrival by at least 2 ms − q. A reading of 0 µs means it was no later than
+about the **send** of the acked packet: early by a whole RTT.
 
 ## 2. The reporting path
 
@@ -70,7 +70,8 @@ quinn send stamp. This is paper §8.4's claim "r_e never reads below the path's 
 
 ## 3. Evidence on the stored rows
 
-`qmin_qrt.py` reads every `[QCC]` line of the 120 bbr_rs rows (69c g3 CAND, all cells; 69b k R4 and G, c2 and c8).
+`qmin_qrt.py` reads every `[QCC]` line of the 72 bbr_rs rows, 108 path-rows (69c g3 CAND, 48 rows over four cells; 69b k R4 and G,
+24 rows at c2 and c8; the output's `total:` line).
 The floor is netem's 2(D − J). min / median / max are over path-rows, using each row's final qmin and its lowest
 logged qrt [rows]:
 
@@ -91,7 +92,7 @@ The finding's questions, answered from the rows:
    845 Mbit/s, §D of the output) [rows]. Each path has its own quinn endpoint and driver (`io_owner.rs:1011–1029`
    `bind_endpoint`) [code].
 2. **Only after path migration?** No. A lifetime minimum only falls, except at a path reset, which raises it to
-   333 ms. Across 72 path-rows and all ticks, qmin rises 0 times [rows].
+   333 ms. Across 108 path-rows and all ticks, qmin rises 0 times [rows].
 3. **Only when ack_delay is large?** Ack delay cannot enter `min` [code]. The rows do not log it, so this cannot be
    tested on them.
 4. **Only at certain ticks?** No. 37 ticks bring a new sub-floor value: 36 at c1d and 1 at c1s. They fall at
