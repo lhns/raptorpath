@@ -2015,28 +2015,33 @@ async fn serve(
         }
         // The rejoin clock shares the timer arm (owner-loop §3.3): armed only while a rejoin is pending or the
         // dialler waits to start one, so before a death the timer is main's.
-        if a.is_server {
-            dialler.set_dead(false, crate::clock::now());
-        } else {
+        // Nothing here reads the clock before a death: the rejoin clock is touched only while the leg is dead or a
+        // rejoin is pending (the release binary's polls are main's until then).
+        if !a.is_server && dead != dialler.dead {
             dialler.set_dead(dead, crate::clock::now());
         }
-        let now_c = crate::clock::now();
-        if rejoin.is_some() && now_c >= Dialler::release_at(rejoin_start, *heard.lock()) {
-            // Released: T_a after the last packet heard (the attempt's connection, if it reached 1-RTT, closes ABANDONED).
-            rejoin = None;
-            rj_count(a.is_server, path, RjKind::Abandoned, 1);
+        if dead || rejoin.is_some() {
+            let now_c = crate::clock::now();
+            if rejoin.is_some() && now_c >= Dialler::release_at(rejoin_start, *heard.lock()) {
+                // Released: T_a after the last packet heard (the attempt's connection, if it reached 1-RTT, closes ABANDONED).
+                rejoin = None;
+                rj_count(a.is_server, path, RjKind::Abandoned, 1);
+            }
+            if !a.is_server && dial_peer.is_some() && dialler.start_due(now_c, rejoin.is_some(), ended) {
+                rejoin_start = now_c;
+                heard = Arc::new(parking_lot::Mutex::new(now_c));
+                dialler.started(now_c);
+                rj_count(a.is_server, path, RjKind::Started, 1);
+                // Whatever bytes the attempt's Initial costs: at least one padded datagram.
+                rj_count(a.is_server, path, RjKind::BytesTx, 1200);
+                rejoin = Some(Box::pin(client_rejoin(ep.clone(), dial_peer.expect("checked"), rctx.clone(), heard.clone())));
+            }
         }
-        if !a.is_server && dial_peer.is_some() && dialler.start_due(now_c, rejoin.is_some(), ended) {
-            rejoin_start = now_c;
-            heard = Arc::new(parking_lot::Mutex::new(now_c));
-            dialler.started(now_c);
-            rj_count(a.is_server, path, RjKind::Started, 1);
-            // Whatever bytes the attempt's Initial costs: at least one padded datagram.
-            rj_count(a.is_server, path, RjKind::BytesTx, 1200);
-            rejoin = Some(Box::pin(client_rejoin(ep.clone(), dial_peer.expect("checked"), rctx.clone(), heard.clone())));
-        }
-        let wake = dialler.wake(rejoin.is_some().then(|| (rejoin_start, *heard.lock())), ended || dial_peer.is_none());
-        let rejoin_dl: Option<Instant> = if a.is_server { rejoin.is_some().then(|| Dialler::release_at(rejoin_start, *heard.lock())) } else { wake };
+        let rejoin_dl: Option<Instant> = if a.is_server {
+            rejoin.is_some().then(|| Dialler::release_at(rejoin_start, *heard.lock()))
+        } else {
+            dialler.wake(rejoin.is_some().then(|| (rejoin_start, *heard.lock())), ended || dial_peer.is_none())
+        };
         if let Some(dl) = rejoin_dl {
             let dl = tokio::time::Instant::from_std(dl);
             let shim_dl = match (a.shim.as_ref(), shim_q.front()) {

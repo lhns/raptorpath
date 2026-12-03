@@ -797,6 +797,33 @@ impl QuicTransport {
         }
     }
 
+    /// The `[RJ]` readout's body, or `None` while no leg has seen a rejoin event (a second generation, an
+    /// `Incoming` after the first, a refusal): per leg `gen`, `swaps`, `swap_live`, `incomings`, `drained`,
+    /// `unread_dropped`, then the process's `refused`.
+    pub fn rejoin_readout(&self) -> Option<String> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut ids: Vec<PathId> = self.paths.iter().map(|p| *p.key()).collect();
+        ids.sort_unstable();
+        let refused = self.session.refused_handshakes();
+        let mut any = refused > 0;
+        let mut s = String::new();
+        for id in ids {
+            let Some(p) = self.paths.get(&id) else { continue };
+            let (v, c) = (&p.view, &p.view.ctr);
+            let g = v.generation();
+            any |= g > 0 || c.incomings.load(Relaxed) > 0;
+            s.push_str(&format!(
+                " leg{id}=gen:{g},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{}",
+                c.swaps.load(Relaxed),
+                c.swap_live.load(Relaxed),
+                c.incomings.load(Relaxed),
+                c.gen_drained.load(Relaxed),
+                c.gen_unread_dropped.load(Relaxed),
+            ));
+        }
+        any.then(|| format!("{s} refused={refused}"))
+    }
+
     /// The engine's exit (owner-loop §3.8): every leg's owner closes its pending attempt first, then its
     /// connection, with SESSION_END, and flushes its endpoint (`wait_idle`, capped at `END_FLUSH_CAP`). Waits for
     /// each owner's ack that the flush is done, at most `END_ALL_WAIT` in all, so the CLOSE frames leave before

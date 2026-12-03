@@ -1001,6 +1001,14 @@ pub(crate) fn report(
                 );
             }
         }
+        // ── `[RJ]` leg-rejoin readout (release-visible; ADR-0085) ──
+        // Per leg: connection generation, swaps (and those onto a leg the engine held live), the owner's
+        // Incomings after the first generation, drained / dropped unread datagrams of replaced generations, and
+        // the process's refused handshakes. Silent until the first rejoin event, so a run that never saw one
+        // prints nothing and every earlier line is main's.
+        if let Some(line) = transport.rejoin_readout() {
+            crate::readout!("[RJ] t={:.1}s{}", dnow.saturating_sub(dg.diag_start_us) as f64 / 1e6, line);
+        }
         // ── `[ETA]` sender readout ────────────────────────────────
         // The prediction the placement law made, and what came back. Same
         // 250 ms cadence, same `RWM_DIAG` gate, same cumulative
