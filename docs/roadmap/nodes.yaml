@@ -11856,7 +11856,7 @@ nodes:
   folded: []
   overview: false
   plain: 'At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement''s load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change.'
-  notes: 'From docs/derivations/store-coupling.md (stored static maps). Ledger K05 (window input), K06 (T underived). First steps: the registered T sweep (c8 static maps, RWM_PLACE_T 0.075/0.15/0.30, sim screen first; predictions in the doc''s section 4), then an honest-window arm (needs a build; shares the honest-rate input E04). 2026-12-02: 2026-12-02 Fable review of store-coupling.md: diagnosis stands for the gate-off machine with corrections; root cause is two dishonest inputs (in_flight 0.26-0.30 of sout= at c8, first c8 reading of ledger E15; cwnd at MAX_CWND 10 000 on 75-90 % of late ticks on pinned rows, a clamp without a bind gauge). With the logged window the share law gives 0.142-0.148 vs 0.148 measured, so the load term is small, not zero. Prior art: store-law.md R3.3, paper 5.7 Fixed point c8, K05 (recorded fix I/W -> B/beta under the hand-off gate), K06 (T 2-4x too hot; conflicts with the store-funding form). Under the hand-off gate the gate''s admission splits the load (share 0.164 vs softmax 0.007-0.009). Temperature sweep withdrawn (not self-consistent, no witness). Decider: simulator test sim-c8-honest-inputs (main vs inflight-fix at static stores, registered predictions). Related: place-fix-load-term, inflight-fix (rate-defect-inflight-count if present). 2026-12-02: 2026-12-02 simulator test round 1 (branch sim-c8-honest-inputs 1a570a54): the simulator reproduces the stored c8 map (share x0.86-1.07, W95 326 vs 334); 2x2 of honest window and the count fix. Decision UNSCOREABLE (a deciding cell void by a source stall; goodput control too noisy to resolve the effects). Refuted: the review''s fluid model (both inputs honest W95 329, not ~263; the fast leg still queues). Post hoc: the honest window alone moves the split most (x1.5 at W 320); source stalls of 2 s or more on 17 of 71 main rows against 0 of 72 with an honest window. Round 2 being registered (fresh seeds, stall void, share curve primary, a law-test arm charging only the excess over the pipe), Fable review before rows. 2026-12-03: 2026-12-03 simulator round 2 decided (sim-c8-honest-inputs sections 6-7, Fable review pending): honest inputs do NOT remove the c8 fast-leg queue (count fix leaves it; honest window removes part; both together leave it); an excess-over-pipe load term removes part (W95 -19.5 vs both-honest); hotter temperature does not. So placement''s law needs changing; the load-term form is one part, and something outside the inputs, load term and temperature holds the rest. 2026-12-03: Qualifier (Fable review): simulator only, c8 only; no arm reached r >= 0.7 and the hotter-temperature positive control failed, so ''the rest'' is the distance to the 272.8 reference, not shown reachable by any placement change. Post hoc: the honest window alone is partial while both fixes leave the queue, and the excess load term matches the honest window alone, so the count fix may cancel the window''s gain unless the load-term form changes with it. 2026-12-03: 2026-12-03 traced (place-load-law section 8): the fast leg holds a standing 4.7-7.3 ms link queue at 93-100 % utilisation; at a fixed store it is the store the pipes leave over. At softmax T 0.15 the slow leg carries 77-100 % of the rate deficit. State-blind share-raising is exhausted (a hotter T raises the share only by slowing the fast leg); feeding the slow leg only out of the fast leg''s queue is untested. Bursts: not shown either way. BBR''s gain cycle does not bind. 2026-12-03: 2026-12-03 place-target-machine: main as shipped at c8 gives the slow leg 0.150 of source placements against capacity 0.164-0.167, mostly composition (hand-off share 0.164-0.166; 65 % of non-source datagrams go to the slow leg against 24-28 % with the gate, cause not located; 7.9 % extra UDP datagrams on main''s slow leg, kind not identified). Main''s c8 cost is the pinned store and quinn''s window, not the split. The spill is real only at fixed stores of about 512 or less. Under the gate at saturation the shipped price is overruled by 5-7 nats (ledger verdict owed: K05 degenerate with the gate on; gauge owed: first sends placed with one leg open). The gate machine at fixed stores is unmeasured on the VM; next is the section 5.1 simulator screen (fidelity stage first: the simulator''s gate reserve is 2 ms against 7 ms on the VM).'
+  notes: 'From docs/derivations/store-coupling.md (stored static maps). Ledger K05 (window input), K06 (T underived). First steps: the registered T sweep (c8 static maps, RWM_PLACE_T 0.075/0.15/0.30, sim screen first; predictions in the doc''s section 4), then an honest-window arm (needs a build; shares the honest-rate input E04). 2026-12-02: 2026-12-02 Fable review of store-coupling.md: diagnosis stands for the gate-off machine with corrections; root cause is two dishonest inputs (in_flight 0.26-0.30 of sout= at c8, first c8 reading of ledger E15; cwnd at MAX_CWND 10 000 on 75-90 % of late ticks on pinned rows, a clamp without a bind gauge). With the logged window the share law gives 0.142-0.148 vs 0.148 measured, so the load term is small, not zero. Prior art: store-law.md R3.3, paper 5.7 Fixed point c8, K05 (recorded fix I/W -> B/beta under the hand-off gate), K06 (T 2-4x too hot; conflicts with the store-funding form). Under the hand-off gate the gate''s admission splits the load (share 0.164 vs softmax 0.007-0.009). Temperature sweep withdrawn (not self-consistent, no witness). Decider: simulator test sim-c8-honest-inputs (main vs inflight-fix at static stores, registered predictions). Related: place-fix-load-term, inflight-fix (rate-defect-inflight-count if present). 2026-12-02: 2026-12-02 simulator test round 1 (branch sim-c8-honest-inputs 1a570a54): the simulator reproduces the stored c8 map (share x0.86-1.07, W95 326 vs 334); 2x2 of honest window and the count fix. Decision UNSCOREABLE (a deciding cell void by a source stall; goodput control too noisy to resolve the effects). Refuted: the review''s fluid model (both inputs honest W95 329, not ~263; the fast leg still queues). Post hoc: the honest window alone moves the split most (x1.5 at W 320); source stalls of 2 s or more on 17 of 71 main rows against 0 of 72 with an honest window. Round 2 being registered (fresh seeds, stall void, share curve primary, a law-test arm charging only the excess over the pipe), Fable review before rows. 2026-12-03: 2026-12-03 simulator round 2 decided (sim-c8-honest-inputs sections 6-7, Fable review pending): honest inputs do NOT remove the c8 fast-leg queue (count fix leaves it; honest window removes part; both together leave it); an excess-over-pipe load term removes part (W95 -19.5 vs both-honest); hotter temperature does not. So placement''s law needs changing; the load-term form is one part, and something outside the inputs, load term and temperature holds the rest. 2026-12-03: Qualifier (Fable review): simulator only, c8 only; no arm reached r >= 0.7 and the hotter-temperature positive control failed, so ''the rest'' is the distance to the 272.8 reference, not shown reachable by any placement change. Post hoc: the honest window alone is partial while both fixes leave the queue, and the excess load term matches the honest window alone, so the count fix may cancel the window''s gain unless the load-term form changes with it. 2026-12-03: 2026-12-03 traced (place-load-law section 8): the fast leg holds a standing 4.7-7.3 ms link queue at 93-100 % utilisation; at a fixed store it is the store the pipes leave over. At softmax T 0.15 the slow leg carries 77-100 % of the rate deficit. State-blind share-raising is exhausted (a hotter T raises the share only by slowing the fast leg); feeding the slow leg only out of the fast leg''s queue is untested. Bursts: not shown either way. BBR''s gain cycle does not bind. 2026-12-03: 2026-12-03 place-target-machine: main as shipped at c8 gives the slow leg 0.150 of source placements against capacity 0.164-0.167, mostly composition (hand-off share 0.164-0.166; 65 % of non-source datagrams go to the slow leg against 24-28 % with the gate, cause not located; 7.9 % extra UDP datagrams on main''s slow leg, kind not identified). Main''s c8 cost is the pinned store and quinn''s window, not the split. The spill is real only at fixed stores of about 512 or less. Under the gate at saturation the shipped price is overruled by 5-7 nats (ledger verdict owed: K05 degenerate with the gate on; gauge owed: first sends placed with one leg open). The gate machine at fixed stores is unmeasured on the VM; next is the section 5.1 simulator screen (fidelity stage first: the simulator''s gate reserve is 2 ms against 7 ms on the VM). 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket).'
 
 - id: rec-defect-leg-no-redial
   title: A path whose connection idles out is never re-dialled
@@ -12047,26 +12047,28 @@ nodes:
   folded: []
   overview: false
   plain: Run the c8 simulator with main, our BBR alone, and our BBR plus the hand-off gate at fixed per-path pools (W up to 768 and a 2048 control), after a fidelity stage that matches the stored gated VM runs, to see whether the gate machine keeps a fast-leg spill queue at small stores.
-  notes: Spec in place-target-machine.md section 5.1 (2026-12-03). Register before running; source-collapse void 2 s.
+  notes: 'Spec in place-target-machine.md section 5.1 (2026-12-03). Register before running; source-collapse void 2 s. 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket).'
 
 - id: cc-defect-quinn-bhat-low
-  title: Quinn BBR bandwidth estimate reads low
+  title: Quinn BBR bandwidth estimate follows clock
   track: cc
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/derivations/quinn-bhat.md
+  - raptorpath/src/transport/cc_sim.rs quinn_bhat_is_one_packet_per_clock_step
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: no-cargo
   start: 2026-12-03
-  end: ''
+  end: 2026-12-03
   folded: []
   overview: false
-  plain: At each 10 s ProbeRtt quinn's stock BBR drops the fast leg's window to max(0.75 b-hat RTT_min, 4 MTU), and the observed floors imply b-hat about 10 Mbit/s on a leg carrying about 98 Mbit/s, so one loss run can take the whole window and kill the leg. Find why b-hat reads low.
-  notes: From leg-liveness (2026-12-03). At the true BDP the window would be about 37 datagrams and deaths nearly vanish. Land before registering placement round 3, since it changes main's rows.
+  plain: 'quinn estimates link speed from one packet over the time since the previous driver poll, so the estimate follows the clock: about 10 Mbit/s on the simulator''s 1 ms clock, several times too high on real machines. The tiny window that let the simulator lose its fast leg every 10 s exists only in the simulator; 474 VM rows show no leg death.'
+  notes: 'From leg-liveness (2026-12-03). Diagnosed in quinn-bhat.md (Fable-reviewed): b-hat <= s_max / poll gap, raise-only. Sim: b-hat 1 267 B/ms on every leg, ProbeRtt window 4-6 datagrams. VM: ProbeRtt windows 256-729 datagrams; 0 leg deaths in 474 stock-quinn c8 rows (about 13 expected at the sim''s rate). No product fix for the death chain (BbrConfig exposes only initial_window). The VM over-read is its own defect (cc-defect-quinn-bhat-vm-overread); the sim-arm policy is meas-sim-main-arm-bracket.'
 
 - id: store-defect-stalled-leg-holds-store
   title: Stalled live leg holds the store
@@ -12085,7 +12087,7 @@ nodes:
   folded: []
   overview: false
   plain: 'During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped.'
-  notes: From leg-liveness section 4.5 (2026-12-03).
+  notes: 'From leg-liveness section 4.5 (2026-12-03). 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket).'
 
 - id: rec-fix-leg-rejoin
   title: Re-dial dead legs
@@ -12106,3 +12108,42 @@ nodes:
   overview: false
   plain: 'Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after its own declared idle timeout, with the tests of leg-liveness section 8.6 (T1-T14) and the six build commits of leg-rejoin-owner-loop.md.'
   notes: 'Blocked on ADR-0085 acceptance (with its version-bump sequencing), the paper paragraph, and a reconnect-loop design review. 2026-12-03: 2026-12-03: unblocked. ADR-0085 accepted, paper §5.12 merged, owner loop designed (leg-rejoin-owner-loop.md). Build order: commits 1 (client idle-timeout option, T_end) and 3 (seams, [LIVE] with the n_live = 0 gauge) first, then 2, 4 (wire + its registered distributional criterion), 5, 6. Priority lowered: the sim''s frequent leg deaths are a clock artifact (cc-defect-quinn-bhat-low); the fix is for real outages over 30 s.'
+
+- id: cc-defect-quinn-bhat-vm-overread
+  title: Quinn BBR over-reads bandwidth on VM
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - cc-defect-quinn-bhat-low
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: On real machines quinn's bandwidth estimate is several times the link, set by a host-timing extreme, so main's fast-leg queue sits at a different level in every run (69-203 ms round trip on a 10 ms path); any result scored on main's round trip or in-order delay inherits that spread.
+  notes: 'quinn-bhat.md section 5.1: b-hat*m-hat 342-973 datagrams per row (>= 2.1x link unconditionally, >= 4.3x if m-hat <= 8 ms). Leg-0 wire RTT = qcwnd/C within 2 ms on 33 of 36 c8 rows (Spearman 1.00). Leg 1 dips 0.37-1.7 MB vs a 100 kB BDP, wire RTT p50 296 ms. Effect on goodput, delay and store unmeasured. Next: measure it from stored rows (same-seed reps'' spread in wire RTT and in-order delay against per-row b-hat*m-hat); remedy track is bbr_rs (K10), whose own leg-0 over-read is open. ledger: K14'
+
+- id: meas-sim-main-arm-bracket
+  title: Bracket sim main with bbr_rs
+  track: meas
+  kind: instrument
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-03
+  end: ''
+  folded: []
+  overview: false
+  plain: 'The simulator cannot model main''s controller honestly: on its 1 ms clock quinn''s bandwidth estimate is pinned at 10 Mbit/s. Each simulator round keeps main''s arm as the fidelity anchor, runs our BBR beside it, names artifact voids as such, uses a large-store control per arm, and claims only what holds in both (or goes to the VM).'
+  notes: 'Policy from quinn-bhat.md section 5.2 (Fable review): a finer clock would be a fitted knob (about 7-21 us), and bbr_rs is a different controller (window about 2x BDP vs the VM main''s 7-20x; its own leg-0 over-read +23-29 % at the 1 ms grid unexplained). Applies from the gate static-store screen on. ledger: K13'

@@ -67,6 +67,7 @@ flowchart TB
     meas_vm_batch_1["✔ VM batch 1: S06<br/>merge guard"]
     meas_defect_sim_store_halving>"⚠ The simulator's<br/>store cap halves on a<br/>10 s grid in some rows"]
     meas_defect_auto_store_identity>"✔ Auto c8 in-flight<br/>exceeds the store"]
+    meas_sim_main_arm_bracket["▶ Bracket sim main<br/>with bbr_rs"]
     meas_blocke_pacing_gate>"✔ Pacer late-send<br/>check replaced"]
     meas_blocke_steady_rule>"✔ Steady-window check<br/>passed untested<br/>windows"]
     meas_w1_bracket_fix["▶ Repair-share bound<br/>counts every slot"]
@@ -157,10 +158,10 @@ flowchart TB
     meas_guard_bulk_blind ~~~ meas_vm_batch_1
     meas_guard_bulk_blind ~~~ meas_defect_sim_store_halving
     meas_guard_bulk_blind ~~~ meas_defect_auto_store_identity
-    meas_vm_batch_1 ~~~ meas_blocke_pacing_gate
+    meas_vm_batch_1 ~~~ meas_sim_main_arm_bracket
     meas_defect_sim_store_halving ~~~ meas_blocke_pacing_gate
     meas_defect_auto_store_identity ~~~ meas_blocke_pacing_gate
-    meas_blocke_pacing_gate ~~~ meas_blocke_steady_rule
+    meas_sim_main_arm_bracket ~~~ meas_blocke_steady_rule
     meas_blocke_pacing_gate ~~~ meas_w1_bracket_fix
     meas_blocke_pacing_gate ~~~ meas_defect_cr61_large_pool
     meas_blocke_steady_rule ~~~ meas_s51b_rho
@@ -235,7 +236,7 @@ flowchart TB
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting mixed
     class meas_defect_rules_by_hand,meas_defect_sim_store_halving,meas_defect_cr61_large_pool,meas_defect_quinn_rttmin_below_prop,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk finding
-    class meas_w1_bracket_fix inprog
+    class meas_sim_main_arm_bracket,meas_w1_bracket_fix inprog
     class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration next
     class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
 ```
@@ -330,6 +331,7 @@ flowchart TB
 | `meas-defect-auto-store-identity` | Auto c8 in-flight exceeds the store | defect-verdict | no-cargo | done | unrated | 2026-12-03 | 2026-12-03 |  |  |  |  | docs/derivations/auto-store-identity.md |
 | `meas-void-source-collapse` | Void class for late source collapses | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-reader-off-bulk` | Delay scripts correct off Bulk | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-sim-main-arm-bracket` | Bracket sim main with bbr_rs | instrument | host-cargo | in-progress | unrated | 2026-12-03 |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -419,6 +421,7 @@ flowchart TB
 | `meas-defect-auto-store-identity` | Auto c8 in-flight exceeds the store |  |  | On the 12 pinned Auto rows of plan 69b, the round-trip occupancy reads 5 300-7 300 against about 4 086 outstanding, so the store identity has no solution and the delay law fails; the same binary at Bulk replicates. Find why. | Found by the Fable review of c8-delay-law (2026-12-03). Cause not established; candidates: the reader under Auto's repair traffic, or a different store regime. 2026-12-03: 2026-12-03 diagnosed (auto-store-identity.md, merged, Fable-reviewed): the reader. F counted coded FEC datagrams, which hold no store slot (1 730-3 180 seqs), and the hole rate missed quinn's leg-0 send-buffer drops (77-986/s). Corrected, F_src <= O on 12/12 (margin >= 201) and the store identity is no longer contradicted (implied hole life -0.25 to +0.16 s of D), resting on an assumed source share of the drops; no independent hole-life reading. The hole-life model still over-predicts Auto by about 2 s, so the c8 delay law stays Bulk-only. The coded correction also moves the merged Bulk law: big-room residuals -0.41 to +0.03 s, no controller sign split; the VM draft's S3 band fails on stored B69 and must be re-set before registration. |  |  |  |  |
 | `meas-void-source-collapse` | Void class for late source collapses |  |  | Simulator rounds void a row only when the source stops for 2 s; 43 of round 2's 928 valid rows had the source rate collapse below half for 2 s or more with the store still full (most with the fast leg silent: the lost-path chain recovering inside the 6 s timer). Register a source-collapse void (2 s) with the next simulator round. | Post hoc re-read (place-load-law section 9.1): at 2 s or 6 s no round-2 decision line moves; at 1 s one line (D6 on the MW machine) becomes NOT DECIDED. Registered verdicts stand. |  |  |  |  |
 | `meas-reader-off-bulk` | Delay scripts correct off Bulk |  |  | Fix the c8 delay scripts (reread.py, law.py, waits.py): in-flight from first placements plus retransmits with coded datagrams out, holes including send-buffer drops, sender backlog only where drops are flat, and the 4 % tick-stamp bias. Re-score the merged c8 delay numbers on the corrected reader and re-set the VM draft's S3 band before registration. | From auto-store-identity (2026-12-03). Absorbs meas-defect-waits-f-bias. |  |  |  |  |
+| `meas-sim-main-arm-bracket` | Bracket sim main with bbr_rs |  |  | The simulator cannot model main's controller honestly: on its 1 ms clock quinn's bandwidth estimate is pinned at 10 Mbit/s. Each simulator round keeps main's arm as the fidelity anchor, runs our BBR beside it, names artifact voids as such, uses a large-store control per arm, and claims only what holds in both (or goes to the VM). | Policy from quinn-bhat.md section 5.2 (Fable review): a finer clock would be a fitted knob (about 7-21 us), and bbr_rs is a different controller (window about 2x BDP vs the VM main's 7-20x; its own leg-0 over-read +23-29 % at the 1 ms grid unexplained). Applies from the gate static-store screen on. ledger: K13 |  |  |  |  |
 
 ### Folded items per node
 
