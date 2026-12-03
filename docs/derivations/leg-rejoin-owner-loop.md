@@ -437,6 +437,15 @@ the criterion expects to differ: identity holds to the first death, not past it.
 T4, T9, T11, T14 un-ignored), the sim job's tests and `sim_cross_os` pass on Linux; the lib tests fail only on the
 two rcvbuf tests that also fail on the base (container sockets).
 
+Release binaries, built in Docker (rust:1-slim-bookworm) as the binid job does (crate dir, `--release --locked --bin raptorpath`) but with `RUSTFLAGS=--cfg tokio_unstable` set, so they identify these commits against each other only, not against CI's binid hashes:
+
+| commit | binary | `.text` | `.rodata` |
+|---|---|---|---|
+| 5 (9e5336f3) | `11ffb435416acdbf83a654ae72079b170a0907758b5c12e56d2b0f3c2f206d3e` | `6e7b86c3be3159a634a10e33f61d728c4dc1473171c045eeef0d372b5238291b` | `8942755535699e65f87b532a0039cf7025983ebecdb24245af80f2e63c0aa3a4` |
+| 6 (b7fcc4ce) | `77d18587aaf529f9d0dc1c7c7ac0c6dbd6a5d395721d1e751f3f9a86fe09fefb` | `1471a95a945875ecd245bd227d4eec96525ad9d62e3d41ac1c5860357f5e5abe` | `b65b8f40893badace7038e83fc5e18537c6de2dca838bced91e4a2227e174759` |
+
+Both differ from commit 4 and from each other, as the `binid: expected-change` lines say. The repair-slot witness (the leg-1 repair path executes) on the Realtime rho = 0.99 rows is 127/200 for commit 6 and for commit 5 (the same rows; 128/200 on commit 4's set, whose extra row is a void setup failure here).
+
 ### 5.3 The stamp at session start (corrects `leg-liveness.md` §8.2)
 
 §8.2 says the first Handshake's stamp is a no-op because the path's clock is seeded after the Handshake. That
