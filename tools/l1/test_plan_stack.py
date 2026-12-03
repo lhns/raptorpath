@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Plan stack (plan_stack.py): tables and row counts, arms and their env, seats and strings, pins, the budget arithmetic (a pure function; each session's worst case under LD_HARD and the 5 h cap; every stage starts after the
+previous worst case), the replacement rule, the CLI. The envelope (loopdiag_stack.sh) is exercised by test_stubrun.py's stack cases."""
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+for _k in ("LD_STACK_GROUPS", "LD_TEST_SEAMS"):      # a stub run exports the fast-mode seam: these tests pin the registered design
+    os.environ.pop(_k, None)
+import plan_stack as ps  # noqa: E402
+
+fails = 0
+
+
+def check(name, ok, detail=""):
+    global fails
+    print(("ok   " if ok else "FAIL ") + name + ((" -- " + str(detail)[:600]) if not ok else ""))
+    if not ok:
+        fails += 1
+
+
+def cli(*a, env=None):
+    e = {k: v for k, v in os.environ.items() if not k.startswith("LD_")}
+    e.update(env or {})
+    r = subprocess.run([sys.executable, "-X", "utf8", os.path.join(HERE, "plan_stack.py")] + list(a), capture_output=True, text=True, cwd=HERE, env=e)
+    return r.returncode, r.stdout.strip()
+
+
+# ── tables ──
+counts = {s: ps.count_rows("st" + s) for s in ps.STAGES}
+check("row counts G 240, C 48, A 72, R 36, P 48, M 36, L 24, DB 36, DR 36", counts == {"G": 240, "C": 48, "A": 72, "R": 36, "P": 48, "M": 36, "L": 24, "DB": 36, "DR": 36}, counts)
+check("every table slot is unique and each (cell, arm) has 12 rows (6 per seed)", all(len(ps.expect_slots("st" + s)) == counts[s] and all(sum(1 for r in ps.plan("st" + s) if r[0] == c and r[2] == a) == 12 for c in ps.STAGE_CELLS[s] for a in ps.STAGE_ARMS[s]) for s in ps.STAGES))
+check("seeds 42 and 7, six reps each", {(r[3], r[4]) for r in ps.plan("stA")} == {(sd, rp) for sd in ("42", "7") for rp in range(1, 7)})
+rot = [[r[2] for r in ps.plan("stA") if r[0] == "c2-100" and r[4] == 1 and r[3] == sd] for sd in ("42", "7")]
+check("a 3-arm stage rotates the arm order by group (every position equally often over the 12 groups)", all(sum(1 for g in range(12) if ps.table("A")[g * 6][2] == a) == 4 for a in ("B", "Z", "S")), rot)
+check("stage C and L run B, S on even groups and S, B on odd (pair order)", [r[2] for r in ps.plan("stC")[:4]] == ["B", "S", "B", "S"] and [r[2] for r in ps.plan("stC")[4:8]] == ["S", "B", "S", "B"] and [r[2] for r in ps.plan("stL")[:4]] == ["B", "S", "S", "B"])
+check("smoke: one row per arm per stage cell (G 4 cells x 5 arms)", ps.count_rows("stG", True) == 20 and ps.count_rows("stC", True) == 4 and ps.count_rows("stDB", True) == 3 and ps.count_rows("stP", True) == 4)
+check("sessions: stack-1 = G C, stack-2 = A R P M (P before M), stack-3 = L DB DR", ps.stages("stack-1") == ["G", "C"] and ps.stages("stack-2") == ["A", "R", "P", "M"] and ps.stages("stack-3") == ["L", "DB", "DR"])
+
+# ── arms and env ──
+S_ENV = ["RWM_QUIC_CC=bbr_rs", "RWM_HOFF_GATE=1"]
+a = lambda p, c, arm: ps.armspec(p, c, arm)      # noqa: E731
+check("arm env: B, B2, Z none; S the controller and the gate; F1 S plus RWM_HOFF_TIMER_WANTED=1; the -off arms the LD_DIAGS=off token",
+      a("stG", "c2-100", "B")[3] == [] and a("stG", "c2-100", "B2")[3] == [] and a("stG", "c2-100", "Z")[3] == [] and a("stG", "c2-100", "S")[3] == S_ENV and a("stG", "c2-100", "F1")[3] == S_ENV + ["RWM_HOFF_TIMER_WANTED=1"]
+      and a("stDB", "c2-100", "Boff")[3] == ["LD_DIAGS=off"] and a("stDB", "c2-100", "Soff")[3] == S_ENV + ["LD_DIAGS=off"] and a("stDR", "c2-100", "F1off")[3] == S_ENV + ["RWM_HOFF_TIMER_WANTED=1", "LD_DIAGS=off"])
+check("cells: G c1 rows keep 41c's 400 MB at 150 s; G c2 / c8 600 MB at 200 s; C 5 GB at 200 s; DB 600 MB Bulk; DR 100 MB Realtime",
+      a("stG", "c1s-400", "B")[:3] == (400000000, 150, "bulk") and a("stG", "c8-100", "B")[:3] == (600000000, 200, "bulk") and a("stC", "c1d-400", "B")[:3] == (5000000000, 200, "bulk")
+      and a("stDB", "c2-100", "Boff")[:3] == (600000000, 200, "bulk") and a("stDR", "c2-100", "Boff")[:3] == (100000000, 150, "realtime"), [a("stG", "c1s-400", "B")[:3], a("stDR", "c2-100", "Boff")[:3]])
+check("off-Bulk cells: A and M Auto 600 MB (M with RWM_DELTA=0.05), R Realtime, P / L paced",
+      a("stA", "c8-100", "B")[2] == "auto" and "RWM_DELTA=0.05" in a("stM", "c2-100", "B")[3] and a("stR", "c2-100", "B")[2] == "realtime" and any(x.startswith("RWM_PERF_RATE_MBIT=") for x in a("stP", "c2-100", "B")[3])
+      and any(x.startswith("RWM_PERF_RATE_MBIT=") for x in a("stL", "c2-100", "B")[3]) and a("stL", "c2-100", "B")[2] == "realtime")
+check("an unknown slot is refused (an F1 arm at A, a c8 cell at R)", a("stA", "c2-100", "F1") is None and a("stR", "c8-100", "B") is None and cli("armspec", "stA", "c2-100", "F1")[0] == 1)
+check("one arm table: the env, seat and kind tables name the same arms (no arm env selects on a hint, delta or rho)", set(ps.ARM_ENV) == set(ps.ARM_SEAT) == set(ps.ARM_KIND))
+
+# ── seats, strings, pins ──
+check("seats: B, Boff BASE; B2 BASE2; Z, S, F1, Soff, F1off CAND", [ps.seat_of("stG", x) for x in ("B", "B2", "Z", "S", "F1")] == ["BASE", "BASE2", "CAND", "CAND", "CAND"] and ps.seat_of("stDB", "Boff") == "BASE" and ps.seat_of("stDB", "Soff") == "CAND"
+      and ps.seat_of("stA", "B2") is None and ps.stage_seats("G") == ("BASE", "BASE2", "CAND") and ps.stage_seats("A") == ("BASE", "CAND"))
+need_b = [v for k, v in ps.strings("BASE") if k == "need"]
+forb_b = [v for k, v in ps.strings("BASE") if k == "forbid"]
+need_c = [v for k, v in ps.strings("CAND") if k == "need"]
+check("strings: both seats need hand_bind=, [HOFF] t=, RWM_HOFF_GATE, RWM_QUIC_CC, [GATES] RWM_UNIFIED=, owner_timer_wakes; only CAND needs RWM_HOFF_TIMER_WANTED and `timer_wanted=1 owner_nudges=`; BASE and BASE2 forbid them; gate=on is no binary literal",
+      all(x in need_b for x in ("hand_bind=", "[HOFF] t=", "RWM_HOFF_GATE", "RWM_QUIC_CC", "[GATES] RWM_UNIFIED=", "owner_timer_wakes")) and forb_b == ["RWM_HOFF_TIMER_WANTED", "timer_wanted=1 owner_nudges="]
+      and "RWM_HOFF_TIMER_WANTED" in need_c and "timer_wanted=1 owner_nudges=" in need_c and ps.strings("BASE2") == ps.strings("BASE") and not any("gate=" in v for k, v in ps.strings("CAND")))
+check("pins: BASE sha 9357557f.. (main 48b687e8, identical at 1d3b4cd8), BASE2 the same artefact, CAND ab8a051c.. (84417565); the commit prefixes are checked",
+      ps.PIN_SHA["BASE"] == ps.PIN_SHA["BASE2"] == "9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5" and ps.PIN_SHA["CAND"].startswith("ab8a051c") and ps.pin_ok("BASE", "1d3b4cd8" + "0" * 32) and ps.pin_ok("BASE", "48b687e8" + "1" * 32)
+      and ps.pin_ok("CAND", "84417565" + "2" * 32) and not ps.pin_ok("CAND", "48b687e8" + "0" * 32) and not ps.pin_ok("BASE", "84417565" + "0" * 32)
+      and cli("pin-ok", "CAND", "84417565abc")[0] == 0 and cli("pin-ok", "CAND", "deadbeef")[0] == 1 and cli("pin", "BASE")[1] == "LD_PIN_BASE" and cli("pin", "BASE2")[1] == "")
+check("BASE2 is the only named exception to the duplicate-sha rule", ps.SAME_BINARY_PAIR == ("BASE", "BASE2") and ps.PIN_SHA["BASE"] != ps.PIN_SHA["CAND"])
+
+# ── the budget (reg section 6) ──
+check("session worst cases: stack-1 11 886 s, stack-2 15 980 s, stack-3 7 100 s; the rehearsal 4 500 s", [ps.session_budget_s(s) for s in ("stack-1", "stack-2", "stack-3")] == [11886, 15980, 7100] and ps.budget_token("stack-1-rehearsal") == 4500, [ps.session_budget_s(s) for s in ps.SESSION])
+check("each session fits LD_HARD (launch + 4.5 h = 16 200 s) and the 5 h cap (18 000 s)", all(ps.session_budget_s(s) <= ps.HARD_OFFSET_S <= ps.CAP_S for s in ps.SESSION) and ps.HARD_OFFSET_S == 16200 and ps.CAP_S == 18000)
+check("stage start thresholds = max(1 800, stage seconds + 600): G 7 925, C 3 701, A 6 360, R 1 800, P 4 200, M 3 480, L 2 400, DB 2 760, DR 1 800",
+      [ps.min_stage_s(s) for s in ps.STAGES] == [7925, 3701, 6360, 1800, 4200, 3480, 2400, 2760, 1800], [ps.min_stage_s(s) for s in ps.STAGES])
+ok = True
+for sess, stages in ps.SESSION.items():
+    used = ps.INSTALL_S
+    for s in stages:
+        left = ps.HARD_OFFSET_S - used
+        ok = ok and left >= ps.min_stage_s(s)      # in the worst case every stage still starts (stage C after a full G; M after P)
+        used += ps.stage_budget_s(s)
+check("in every session's worst case each stage starts: the time left before LD_HARD after the previous stages' worst cases is at least its threshold (C after a full G, M after P)", ok)
+rb = ps.row_bound_s("stack-1")
+check("row-bound worst case is reported: rows x 215 s and rows x the cell timeout (stack-1: 288 rows -> 61 920 s)", rb[0] == 288 * 215 and rb[1] > 0 and "row-bound worst case" in cli("budget")[1], rb)
+check("budget CLI prints every session", all(f"{s}:" in cli("budget")[1] for s in ps.SESSION))
+
+# ── CLI ──
+check("cli: count, stages, min-stage, hard-offset, budget-token, stage-plan, stage-seats", cli("count", "stG")[1] == "240" and cli("stages", "stack-2")[1] == "a r p m" and cli("stages", "all")[1] == "g c a r p m l db dr" and cli("min-stage", "c")[1] == "3701"
+      and cli("hard-offset", "stack-1")[1] == "16200" and cli("budget-token", "stack-3")[1] == "7100" and cli("stage-plan", "db")[1] == "stDB" and cli("stage-seats", "g")[1] == "BASE BASE2 CAND" and cli("min-repl")[1] == "900")
+check("seams: none by default; a changed group count only with LD_TEST_SEAMS=1, and then it is listed", cli("seams")[1] == "" and cli("seams", env={"LD_STACK_GROUPS": "2"})[1] == "" and "N_GROUPS=2" in cli("seams", env={"LD_TEST_SEAMS": "1", "LD_STACK_GROUPS": "2"})[1]
+      and cli("count", "stG", env={"LD_TEST_SEAMS": "1", "LD_STACK_GROUPS": "2"})[1] == "40")
+
+# ── replacements ──
+check("replaceable: a witness void of any arm; a crash of a BASE-seat row; never a crash of an S, F1 or Z row (an A1 finding)",
+      ps.replaceable("VOID-WITNESS", "S") and ps.replaceable("VOID-INERT", "F1") and ps.replaceable("VOID-RC", "B") and ps.replaceable("NO_DATA", "B2") and ps.replaceable("VOID-RC", "Boff")
+      and not ps.replaceable("VOID-RC", "S") and not ps.replaceable("NO_DATA", "Z") and not ps.replaceable("VOID-RC", "F1off") and not ps.replaceable("LIVE", "B"))
+
+print("FAILS", fails)
+sys.exit(1 if fails else 0)

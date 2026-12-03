@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""The stack guard's scorer (stack_score.py) and the stack row parser (s_stack.py) on synthetic and stub-generated rows: stub G rows reach score_v3 with 18 clauses and nothing unread; the absolute clauses A1, A2 and A8
+under form 5.2's four-case rule (four cases each); the core family with held cells; the combination precedence; GUARD-BLIND; a partial session reads NO VERDICT; the witness mutants of the parser.
+
+Run: python3 test_stack_score.py   (a few stub-driver rows are generated in a temp dir)"""
+import copy
+import os
+import random
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+for _k in ("LD_STACK_GROUPS", "LD_TEST_SEAMS"):      # a stub run exports the fast-mode seam: these tests pin the registered design
+    os.environ.pop(_k, None)
+import offbulk_family as fam  # noqa: E402
+import place41b_score as pb  # noqa: E402
+import plan_stack as ps  # noqa: E402
+import stack_score as ss  # noqa: E402
+import stub_rows_stack as stub  # noqa: E402
+
+fails = 0
+NP = 1000
+
+
+def check(name, ok, detail=""):
+    global fails
+    print(("ok   " if ok else "FAIL ") + name + ((" -- " + str(detail)[:900]) if not ok else ""))
+    if not ok:
+        fails += 1
+
+
+quiet = lambda *_: None      # noqa: E731
+
+# ── the parser's witnesses (the three registered red mutants, the scrub mutant, one clean row of every arm) ──
+good = {a: stub.stub_row("stG", "c2-100", a) for a in ("B", "B2", "Z", "S", "F1")}
+check("a clean stub row of every G arm reads LIVE with every witness", all(r["status"] == "LIVE" and not r["problems"] for r in good.values()), {a: (r["status"], r["problems"]) for a, r in good.items()})
+check("rows carry the fields the scorers read (goodput, CPU, lags, bytes, in-order delay, tick span, src, [TRUTH] egress, b48 at G c2, hand_bind and timer_wanted on S / F1)",
+      all(good["S"].get(k) is not None for k in ("mbps", "cpu_cli", "cpu_srv", "cli_lag_E", "srv_lag_E", "bytes", "inorder_mean", "tick_span_s", "src", "truth_egress_p0")) and good["S"]["b48"]["r2b"] == 0.0
+      and good["S"]["hand_bind"] > 0 and good["F1"]["timer_wanted"] and not good["S"]["timer_wanted"] and good["F1"]["wakes_gb"] is not None)
+r = stub.stub_row("stG", "c2-100", "S", bad="noecho")
+check("red mutant 1: an S row without the bbr_rs echo -> VOID-WITNESS", r["status"] == "VOID-WITNESS", (r["status"], r["problems"]))
+r = stub.stub_row("stG", "c2-100", "S", bad="inert")
+check("red mutant 2: an S row with hand_bind 0 at G c2 -> VOID-INERT", r["status"] == "VOID-INERT", (r["status"], r["problems"]))
+r = stub.stub_row("stG", "c2-100", "F1", bad="notimer")
+check("red mutant 3: an F1 row without RWM_HOFF_TIMER_WANTED in [GATES] -> VOID-WITNESS", r["status"] == "VOID-WITNESS" and any("TIMER_WANTED" in p for p in r["problems"]), (r["status"], r["problems"]))
+r = stub.stub_row("stG", "c2-100", "S", bad="leaktimer")
+r2 = stub.stub_row("stG", "c2-100", "Z", extra_env={"RWM_HOFF_TIMER_WANTED": "1"})
+r3 = stub.stub_row("stG", "c2-100", "B", extra_env={"RWM_HOFF_TIMER_WANTED": "1"})
+check("scrub mutant: a TIMER_WANTED=1 that reaches an S or Z row (a shell export the scrub missed) voids it; BASE never prints the token so cannot carry it",
+      r["status"] == "VOID-WITNESS" and r2["status"] == "VOID-WITNESS" and r3["status"] == "LIVE", (r["status"], r2["status"], r3["status"]))
+r = stub.stub_row("stG", "c2-100", "S", bad="fsover")
+check("fs_over > 0 on an S row is a STOP reading", bool(r["stop69"]), r["stop69"])
+for st, cell, arm in (("stA", "c2-100", "S"), ("stR", "c2-100", "B"), ("stP", "c2-100", "F1"), ("stM", "c2-100", "S")):
+    r = stub.stub_row(st, cell, arm)
+    check(f"{st} {arm}: off-Bulk row LIVE with repair and rho witnesses", r["status"] == "LIVE", (r["status"], r["problems"]))
+r = stub.stub_row("stA", "c2-100", "B", extra_env={"RWM_C_RELIABLE": "0"})
+check("an off-Bulk row with rho < 1 (window_reliable false) -> VOID-RHO", r["status"] == "VOID-RHO", (r["status"], r["problems"]))
+for arm in ("Boff", "Soff", "F1off"):
+    r = stub.stub_row("stDB", "c2-100", arm)
+    check(f"stage D {arm}: LIVE with no [DIAG] / [HOFF] line, both CPU fields and the controller echo", r["status"] == "LIVE" and not r["w69"]["n_diag"] and not r["w69"]["n_hoff"] and r["cpu_cli"] and r["cpu_srv"], (r["status"], r["problems"]))
+r = stub.stub_row("stDB", "c2-100", "Soff", bad="nooffecho")
+check("stage D: a diagnostics-off row without the controller echo reads VOID-WITNESS (the smoke aborts on it)", r["status"] == "VOID-WITNESS", (r["status"], r["problems"]))
+r = stub.stub_row("stG", "c2-100", "S", extra_env={"RWM_QUIC_CC": "bbr"})
+check("an S row that echoes quinn's BBR (env not applied) is VOID-WITNESS", r["status"] == "VOID-WITNESS", (r["status"], r["problems"]))
+
+# ── stub G rows into score_v3: 18 clauses, nothing unread ──
+rows = []
+rng = random.Random(5)
+for cell in ("c1s-400", "c1d-400", "c2-100", "c8-100"):
+    for arm in ("B", "S"):
+        base = stub.stub_row("stG", cell, arm)
+        for sd in ("42", "7"):
+            for rep in range(1, 7):
+                x = copy.deepcopy(base)
+                x["seed"], x["rep"] = sd, rep
+                for k in ("mbps", "cpu_cli", "cpu_srv", "cli_lag_E", "srv_lag_E", "inorder_mean"):
+                    if x.get(k) is not None:
+                        x[k] *= 1 + rng.gauss(0, 0.005)
+                rows.append(x)
+res = pb.score_v3(rows, "B", "S", pb.GUARD_DESIGN, out=quiet, n_perm=NP)
+check("parsed stub G rows go into score_v3: 18 scored clauses, unread empty", res["n_clauses"] == 18 and not res["unread"], (res["n_clauses"], res["unread"]))
+
+
+# ── synthetic ledgers ──
+def mk(cell, arm, sd, rep, stage="G", **kw):
+    long_ = cell in ("c2-100", "c8-100")
+    r = {"cell": cell, "store": "def", "arm": arm, "seed": sd, "rep": rep, "status": "LIVE", "dnf": False, "rc": 0, "problems": [], "stage": stage, "mbps": 800.0, "cpu_cli": 4.0, "cpu_srv": 5.0,
+         "cli_lag_E": 900.0, "srv_lag_E": 900.0, "bytes": 600000000 if long_ else 400000000, "src": 400000, "truth_egress_p0": 415000, "inorder_mean": 4000.0, "tick_span_s": 48.0,
+         "b48": {"r2b": 0.0}, "hand_bind": 0.6 if arm in ("S", "F1") else 0.1, "timer_wanted": arm == "F1",
+         "plc_p0": 0.02, "truth_loss_p0": 0.02, "truth_lost_p0": 5000, "truth_egress_p1": 415000}
+    r.update(kw)
+    return r
+
+
+def noisy(rows, seed=1, rel=0.004):
+    rg = random.Random(seed)
+    for r in rows:
+        for k in ("mbps", "cpu_cli", "cpu_srv", "cli_lag_E", "srv_lag_E", "inorder_mean", "truth_egress_p0"):
+            r[k] *= 1 + rg.gauss(0, rel)
+    return rows
+
+
+def ledger(stage, cells, arms, f=None, n=6):
+    f = f or {}
+    rows = []
+    for cell in cells:
+        for arm in arms:
+            for sd in ("42", "7"):
+                for rep in range(1, n + 1):
+                    r = mk(cell, arm, sd, rep, stage)
+                    for k, fac in (f.get((cell, arm)) or {}).items():
+                        r[k] = r[k] * fac
+                    rows.append(r)
+    return noisy(rows)
+
+
+GC = ("c1s-400", "c1d-400", "c2-100", "c8-100")
+
+
+def cell_rows(stage, cell, bkw=None, skw=None, n=12):
+    rows = []
+    for arm, kw in (("B", bkw or {}), ("S", skw or {})):
+        for i in range(n):
+            rows.append(mk(cell, arm, "42" if i % 2 == 0 else "7", i // 2 + 1, stage, **dict((k, v(i) if callable(v) else v) for k, v in kw.items())))
+    return rows
+
+
+def absr(stage, rows):
+    return ss.absolute({stage: rows}, owed={}, out=quiet)
+
+
+# ── A1: every row completes ──
+d1 = absr("R", cell_rows("R", "c2-100"))
+check("A1 case 1: both arms complete -> nothing", not d1["fail"] and not d1["held"], d1)
+d1 = absr("R", cell_rows("R", "c2-100", skw={"dnf": lambda i: i == 3}))
+check("A1 case 2: an S row DNF, B complete -> ABS-FAIL", d1["fail"] == ["A1 R/c2-100"] and not d1["held"], d1)
+d1 = absr("R", cell_rows("R", "c2-100", bkw={"status": lambda i: "VOID-RC" if i == 3 else "LIVE"}))
+check("A1 case 3: a B crash, S complete -> a finding on main, the cell is HELD (S still read), no ABS-FAIL", not d1["fail"] and "R/c2-100" in d1["held"], d1)
+d1 = absr("R", cell_rows("R", "c2-100", bkw={"dnf": lambda i: i == 3}, skw={"status": lambda i: "NO_DATA" if i == 5 else "LIVE"}))
+check("A1 case 4: both fail -> a defect finding, the cell is HELD, no ABS-FAIL", not d1["fail"] and "R/c2-100" in d1["held"], d1)
+
+# ── A2: R2b per row, median <= 0.05 and no row > 0.25, at G c2 / c8 and C ──
+d2 = absr("G", cell_rows("G", "c2-100"))
+check("A2 case 1: both arms collapse-free -> nothing", not d2["fail"] and not d2["held"], d2)
+d2 = absr("G", cell_rows("G", "c2-100", skw={"b48": lambda i: {"r2b": 0.4 if i == 2 else 0.0}}))
+check("A2 case 2: one S row at R2b 0.4 (> 0.25), B clean -> ABS-FAIL", d2["fail"] == ["A2 G/c2-100"], d2)
+d2 = absr("G", cell_rows("G", "c2-100", bkw={"b48": lambda i: {"r2b": 0.4 if i < 7 else 0.0}}))
+check("A2 case 3: B's median R2b above 0.05 (the latched-minimum defect), S clean -> HELD, no ABS-FAIL", not d2["fail"] and "G/c2-100" in d2["held"], d2)
+d2 = absr("G", cell_rows("G", "c2-100", bkw={"b48": lambda i: {"r2b": 0.3 if i == 0 else 0.0}}, skw={"b48": lambda i: {"r2b": 0.3 if i == 1 else 0.0}}))
+check("A2 case 4: both have a row above 0.25 -> a defect finding, HELD, no ABS-FAIL", not d2["fail"] and "G/c2-100" in d2["held"], d2)
+d2 = absr("G", cell_rows("G", "c2-100", skw={"b48": None}))
+check("A2: an S row with R2b unread cannot exclude a collapse: it fails the clause", d2["fail"] == ["A2 G/c2-100"], d2)
+d2 = absr("G", cell_rows("G", "c1s-400", skw={"b48": lambda i: {"r2b": 0.4}}))
+check("A2 is read at G c2 / c8 and C only: R2b is ignored at G c1s", not d2["fail"], d2)
+
+
+# ── A8: T-loss fed / truth in [0.90, 1.10] ──
+def loss(ratio_b_out=False, ratio_s_out=False, nb=12, ns=12):
+    kb = {"plc_p0": lambda i: 0.0260 if (ratio_b_out and i < nb) else 0.02}
+    ks = {"plc_p0": lambda i: 0.0260 if (ratio_s_out and i < ns) else 0.02}
+    return cell_rows("G", "c2-100", bkw=kb, skw=ks)
+
+
+d8 = absr("G", loss())
+check("A8 case 1: both arms in [0.90, 1.10] -> nothing", not d8["fail"] and not d8["held"], d8)
+d8 = absr("G", loss(ratio_s_out=True, ns=3))
+check("A8 case 2: S out of band on several rows, B in band -> ABS-FAIL", d8["fail"] == ["A8 G/c2-100"], d8)
+d8 = absr("G", loss(ratio_b_out=True, nb=12))
+check("A8 case 3: B out of band, S in band -> a finding on main, HELD, no ABS-FAIL", not d8["fail"] and "G/c2-100" in d8["held"], d8)
+d8 = absr("G", loss(ratio_b_out=True, ratio_s_out=True, nb=3, ns=3))
+check("A8 case 4: both out of band -> a defect finding, HELD, no ABS-FAIL", not d8["fail"] and "G/c2-100" in d8["held"], d8)
+rows8 = loss()
+for r in rows8:
+    r["truth_lost_p0"] = 200
+d8 = absr("G", rows8)
+check("A8: under the 1 000-datagram floor the legs pool, read once, and an under-floor pool is UNREAD-LOWCOUNT: the cell is held, never passed", "G/c2-100" in d8["held"] and not d8["fail"], d8)
+one = loss(ratio_s_out=True, ns=1)
+d8 = ss.absolute({"G": one}, owed={}, out=quiet)
+check("A8: ONE S row out of band does not fail (the scorer's own rule needs a second reading): HOLD-CONFIRM", d8["verdict"] == "HOLD-CONFIRM" and not d8["fail"], d8)
+
+# ── combination, precedence ──
+check("combine: PASS only if every part passes; TRADE if one reads TRADE and none fails; a FAIL or ABS-FAIL wins; a missing part is NO VERDICT",
+      ss.combine([("a", "PASS"), ("b", "PASS")]) == "PASS" and ss.combine([("a", "TRADE"), ("b", "PASS")]) == "TRADE" and ss.combine([("a", "TRADE"), ("b", "FAIL")]) == "FAIL"
+      and ss.combine([("a", "ABS-FAIL"), ("b", "FAIL")]) == "ABS-FAIL" and ss.combine([("a", "PASS"), ("b", "NO VERDICT")]) == "NO VERDICT" and ss.combine([("a", "UNSCOREABLE"), ("b", "PASS")]) == "NO VERDICT"
+      and ss.combine([("a", "HOLD-CONFIRM"), ("b", "NO VERDICT")]) == "HOLD-CONFIRM" and ss.combine([("a", "PASS-AFTER-CONFIRMATION")]) == "PASS" and ss.combine([("a", "GUARD-BLIND"), ("b", "TRADE")]) == "GUARD-BLIND")
+
+# ── the G ledger with one S DNF but CPU in band: score_v3 reads TRADE, the label is ABS-FAIL through A1 ──
+cpu = {(c, "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for c in GC}
+g = ledger("G", GC, ("B", "S"), f=cpu)
+a = ss.score_session({"G": g}, n_perm=NP, owed={}, out=quiet)
+gl = dict(a["parts"])["G v3"]
+check("G ledger, CPU +8 % on every CPU clause and nothing else: score_v3 reads TRADE (a clean row set)", gl == "TRADE", gl)
+dn = [r for r in g if r["cell"] == "c2-100" and r["arm"] == "S"][0]
+dn["dnf"] = True
+lines = []
+a = ss.score_session({"G": g}, n_perm=NP, owed={}, out=lines.append)
+gl2 = dict(a["parts"])["G v3"]
+check("the same ledger with one S DNF: score_v3 still reads TRADE (CPU in band), the label is ABS-FAIL through A1, and the text carries the line", gl2 in ("TRADE", "PASS") and a["label"] == "ABS-FAIL"
+      and any("STACK-LABEL ABS-FAIL" in x for x in lines) and "A1 G/c2-100" in a["absolute"]["fail"], (gl2, a["label"], a["absolute"]["fail"]))
+
+# ── the core family with held cells ──
+CC = {"A": ("c2-100", "c8-100"), "R": ("c2-100",), "P": ("c2-100",), "M": ("c2-100",)}
+
+
+def core_ledger(f=None):
+    f = f or {}
+    st = {}
+    for s, cells in CC.items():
+        arms = ("B", "Z", "S", "F1") if s == "P" else ("B", "Z", "S")
+        st[s] = ledger(s, cells, arms, f={(c, a): v for (s_, c, a), v in f.items() if s_ == s})
+    return st
+
+
+stages = core_ledger()
+lines = []
+a = ss.score_session({"A": stages["A"], "R": stages["R"], "P": stages["P"], "M": stages["M"]}, n_perm=NP, owed={}, out=lines.append)
+cr = a["core"]["res"]
+check("an A/A core: A c8 is a held (veto) pool and A c2 / R / P / M are scored; no ACTS is ever supplied", cr.stage_cells[("A", "c8-100")]["role"] == "veto" and cr.stage_cells[("A", "c2-100")]["role"] == "scored"
+      and cr.stage_cells[("R", "c2-100")]["role"] == "scored" and a["core"]["verdict"] == "PASS" and not cr.acts, (a["core"]["verdict"], {k: v["role"] for k, v in cr.stage_cells.items()}))
+check("the session text carries CALIBRATION-OWED, A3-A7 NOT-BUILT and a STACK-LABEL line, and an absent G / C reads NO VERDICT, never PASS",
+      any("CALIBRATION-OWED" in x for x in lines) and any("A3-A7 NOT-BUILT" in x for x in lines) and lines[-1].startswith("STACK-LABEL") and a["label"] == "NO VERDICT", (lines[-1:], a["label"]))
+stages = core_ledger({("A", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}, ("R", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}, ("P", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}, ("M", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}})
+a = ss.score_session(stages, n_perm=NP, owed={}, out=quiet)
+check("core: CPU +8 % on S at every core cell and nothing else -> TRADE (every ratio inside 1.12)", a["core"]["verdict"] == "TRADE", (a["core"]["verdict"], a["core"]["res"].fired))
+stages = core_ledger({("A", "c2-100", "S"): {"cpu_cli": 1.15, "cpu_srv": 1.15}})
+a = ss.score_session(stages, n_perm=NP, owed={}, out=quiet)
+check("core: CPU +15 % at A c2 (outside the band): never TRADE; the family fails and waits for its confirmation run (HOLD-CONFIRM) -- G has none, the core prints it", a["core"]["verdict"] == "HOLD-CONFIRM" and a["label"] == "HOLD-CONFIRM", (a["core"]["verdict"], a["label"]))
+stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.9}})
+a = ss.score_session(stages, n_perm=NP, owed={}, out=quiet)
+check("core: R c2 goodput -10 % is a family clause (not a trade): HOLD-CONFIRM", a["core"]["verdict"] == "HOLD-CONFIRM", a["core"]["verdict"])
+# a held cell from the absolute clauses vetoes at the core
+stages = core_ledger()
+for r in stages["A"]:
+    if r["cell"] == "c2-100" and r["arm"] == "B" and r["rep"] == 1 and r["seed"] == "42":
+        r["status"] = "VOID-RC"
+a = ss.score_session(stages, n_perm=NP, owed={}, out=quiet)
+check("a B crash at A c2 (a finding on main, S complete) holds the cell: it vetoes at the core", a["core"]["res"].stage_cells[("A", "c2-100")]["role"] == "veto" and "A/c2-100" in a["absolute"]["held"], (a["core"]["res"].stage_cells[("A", "c2-100")]["role"]))
+
+# ── GUARD-BLIND, partial sessions ──
+sl = ledger("G", GC, ("B", "S", "F1"))
+for r in sl:
+    if r["arm"] in ("S", "F1"):
+        r["hand_bind"] = 0.0
+        r["timer_wanted"] = False
+lines = []
+a = ss.score_session({"G": sl}, n_perm=NP, owed={}, out=lines.append)
+check("a silent gate (no S row with hand_bind > 0): GUARD-BLIND gate sets the label's part; a silent F1 is printed and changes nothing", any(l.startswith("GUARD-BLIND gate") for l in lines) and any(l.startswith("GUARD-BLIND F1") for l in lines)
+      and ("gate member", "GUARD-BLIND") in a["parts"] and not any(n == "F1" for n, _ in a["parts"]), a["parts"])
+sl = ledger("G", GC, ("B", "B2", "Z", "S", "F1"))
+for r in sl:
+    if r["arm"] == "F1":
+        r["timer_wanted"] = False
+lines = []
+a = ss.score_session({"G": sl}, n_perm=NP, owed={}, out=lines.append)
+check("a silent F1 alone changes no part: the label stays what G and the rest read", ("gate member", "GUARD-BLIND") not in a["parts"] and any(l.startswith("GUARD-BLIND F1") for l in lines), a["parts"])
+check("G rows with B2, Z, F1 report B2-vs-B and Z-vs-B at v2 and F1-vs-S medians (reported, deciding nothing)", any("REPORTED B2-vs-B" in l and "v2 rank-minp" in l for l in lines) and any("REPORTED F1-vs-S" in l for l in lines), [l for l in lines if "REPORTED" in l][:4])
+
+print("FAILS", fails)
+sys.exit(1 if fails else 0)

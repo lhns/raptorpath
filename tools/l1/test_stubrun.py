@@ -239,6 +239,7 @@ export STUB_TMP="$(cygpath -m "${LD_TMPD:?}" 2>/dev/null || echo "$LD_TMPD")"
 [ -n "${STUB_DRVLOG2:-}" ] && echo "$3 reliable=${RWM_C_RELIABLE-unset} unified=${RWM_UNIFIED-unset} gen=${RWM_GEN-unset}" >> "$STUB_DRVLOG2"      # plan 59: hint + the evicting-seat env (a separate log: drv.log's lines are compared whole)
 [ -n "${STUB_DRVLOG5:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG5"      # plan 64: hint, bytes, mode, timeout, reliability, the seat's binary dir
 [ -n "${STUB_DRVLOG7:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} pool=${RWM_STORE_PATH_POOL-unset} dump=${RWM_SUCC_DUMP-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bin=$(basename "$(dirname "${RWM_BIN:-?/?}")") cwd=$PWD" >> "$STUB_DRVLOG7"      # plan 67
+[ -n "${STUB_DRVLOGSK:-}" ] && echo "$3 $4 timer=${RWM_HOFF_TIMER_WANTED-unset} gate=${RWM_HOFF_GATE-unset} cc=${RWM_QUIC_CC-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOGSK"      # the stack guard: the arm env that reached the row
 [ -n "${STUB_DRVLOGOB:-}" ] && echo "$3 leaked=$(env | grep -cE '^RWM_(HOFF_TIMER_|TEST_DGRAM_|TEST_LDROP_)')" >> "$STUB_DRVLOGOB"      # the off-Bulk guard: default-off arms / test knobs that reached the row (scrub_env.txt)
 python3 ./stubrun_gen.py "$@" || { echo "stub driver failed"; exit 1; }
 # The REAL perf script's F2 lines (the `--- F2 undeliv=.. unframable=..` witness), extracted from perf_rwm_c.real.sh and run on the stub's logs under the shell options the real script runs with: lib.sh turns on `set -e`
@@ -4781,7 +4782,199 @@ def case_ob(plan, path):
             shutil.rmtree(root, ignore_errors=True)
 
 
+# ── the stack promotion guard (reg-bbr-stack-promotion.md; loopdiag_stack.sh, plan_stack.py, s_stack.py, stack_score.py): sessions stack-1 (G, C), stack-2 (A R P M) and stack-3 (L, DB, DR) end to end on the stubs. The seats are stub
+# binaries whose comment lines carry the strings plan_stack.SEATS says the real binaries hold (BASE and BASE2 one file, CAND with the timer strings). Fast mode runs LD_STACK_GROUPS groups (a seam): 4 for stack-1 (G's design shrinks to
+# 2 + 2), 10 for the core (the least a scored pool may hold); STUBRUN_FULL=1 runs the registered 12 + 12. STUB_BAD_STACK (stubrun_gen.gen_stack): noecho, inert, notimer, leaktimer, fsover, nooffecho. ──
+import plan_stack as pstack  # noqa: E402
+STACK_PLANS = ("stack-1", "stack-2", "stack-3")
+COMMITSK = {"BASE": "48b687e8" + "0" * 32, "CAND": "84417565" + "0" * 32}
+
+
+def bin_text_stack(seat, defect=""):
+    seat0 = "BASE" if seat == "BASE2" else seat
+    need = list(pstack.COMMON_NEED)
+    if (seat0 == "CAND" and defect != "cand-lacks-timer") or (seat0 == "BASE" and defect == "base-has-timer"):
+        need += list(pstack.CAND_ONLY)
+    label = "BASE" if (seat0 == "CAND" and defect == "base-eq-cand") else seat0
+    if seat0 == "CAND" and defect == "base-eq-cand":
+        need = list(pstack.COMMON_NEED)
+    if seat == "BASE2" and defect == "base2-differs":
+        need = need + ["# a different artefact"]
+    return "#!/bin/sh\n# stub engine binary, stack seat %s\n" % label + "".join("# %s\n" % x for x in need) + "exit 0\n"
+
+
+def sha_stack(seat, defect=""):
+    return hashlib.sha256(bin_text_stack(seat, defect).encode()).hexdigest()
+
+
+def make_stack(root, plan, path):
+    sb = make_sandbox(root, plan, None)
+    sd = os.path.join(sb["logs"], "seatbins")
+    os.makedirs(sd, exist_ok=True)
+    for seat in ("BASE", "BASE2", "CAND"):
+        for dst in (os.path.join(sd, seat + ".bin"), os.path.join(sb["logs"], "prebuilt-" + seat)):
+            with open(dst, "w", newline="\n") as fh:
+                fh.write(bin_text_stack(seat, path))
+        os.chmod(os.path.join(sb["logs"], "prebuilt-" + seat), 0o755)
+    for seat in ("BASE", "CAND"):
+        dst = os.path.join(sb["root"], "seats", seat, "src")
+        shutil.copytree(sb["repo"], dst)
+        with open(os.path.join(sb["root"], "seats", seat, "COMMIT"), "w", newline="\n") as fh:
+            fh.write(COMMITSK[seat] + "\n")
+    sb["seatdir"] = sd
+    return sb
+
+
+def fake_run_stack(root, name, stages, defect="", seats=("BASE", "BASE2", "CAND")):
+    """The rehearsal's run dir a launch reads (LD_RUN_SKR): BINSHA.txt (a seat= line per seat), AMENDMENT-STACK.txt and a REHEARSAL-PASS per stage."""
+    d = os.path.join(root, name)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "BINSHA.txt"), "w", newline="\n") as fh:
+        for seat in seats:
+            fh.write("%s  /dev/shm/ld/bin-%s/raptorpath  seat=%s commit=%s\n" % (sha_stack(seat, defect), seat, seat, COMMITSK.get(seat, "prebuilt")))
+    for st_ in stages:
+        os.makedirs(os.path.join(d, st_), exist_ok=True)
+        open(os.path.join(d, st_, "REHEARSAL-PASS"), "w").close()
+    with open(os.path.join(d, "AMENDMENT-STACK.txt"), "w", newline="\n") as fh:
+        fh.write("AMENDMENT-STACK stub\n")
+        for seat in seats:
+            fh.write("BINSHA %s %s commit=%s\n" % (seat, sha_stack(seat, defect), COMMITSK.get(seat, "prebuilt")))
+    return d
+
+
+STACK_STAGES = {"stack-1": ["g", "c"], "stack-2": ["a", "r", "p", "m"], "stack-3": ["l", "db", "dr"]}
+
+
+def ledger_rows(p):
+    import json
+    return [json.loads(ln[len("P69ROW "):]) for ln in rd69(p).splitlines() if ln.startswith("P69ROW ")]
+
+
+def case_stack(plan, path):
+    tag = "%s/%s" % (plan, path)
+    root = tempfile.mkdtemp(prefix="stubrun-")
+    try:
+        sb = make_stack(root, plan, path)
+        stages_all = STACK_STAGES[plan]
+        seats_run = ("BASE", "BASE2", "CAND") if plan == "stack-1" else ("BASE", "CAND")
+        rehearse = path.startswith("rehearse")
+        groups = "4" if plan == "stack-1" else "10"
+        extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_PIN_BASE": COMMITSK["BASE"], "LD_PIN_CAND": COMMITSK["CAND"], "LD_TEST_SEAMS": "1", "LD_PIN_PREFIX_CHECK": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log",
+                 "STUB_DRVLOGSK": px(sb["logs"]) + "/drvsk.log"}
+        if not FULL:
+            extra["LD_STACK_GROUPS"] = groups
+        bad = {"bad-echo": "noecho", "bad-inert": "inert", "bad-notimer": "notimer", "scrub-red": "leaktimer", "bad-fsover": "fsover", "rehearse-nooffecho": "nooffecho"}
+        if path in bad:
+            extra["STUB_BAD_STACK"] = bad[path]
+        if path.startswith("scrub"):
+            extra["STUB_INJECT_ENV"] = "RWM_HOFF_TIMER_WANTED=1,RWM_HOFF_TIMER_FOLLOW=1"
+        if not rehearse:
+            for s_ in seats_run:
+                if s_ == "BASE2" and path != "base2-differs":
+                    continue      # BASE2 is a second install of BASE's artefact: no file and no sha of its own
+                extra["LD_BIN_PREBUILT_" + s_] = px(os.path.join(sb["logs"], "prebuilt-" + s_))
+                extra["LD_BIN_SHA_" + s_] = sha_stack(s_, path)
+            extra["LD_RUN_SKR"] = px(fake_run_stack(root, "run-skr", stages_all, defect=path, seats=seats_run))
+            extra["LD_HARD"] = str(int(time.time()) + {"hard-far": 6 * 3600}.get(path, 16400))
+        if path == "budget":
+            extra["LD_HARD_MIN_S"] = "99999999"
+        if path == "pin-missing":
+            extra.pop("LD_PIN_BASE")
+        if path == "seam-without-marker":
+            extra.pop("LD_TEST_SEAMS")
+        if path == "rehearsal-unset":
+            extra.pop("LD_RUN_SKR", None)
+        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
+        e = era(sb)
+        run_dir = os.path.join(sb["root"], "run")
+        failed = os.path.exists(os.path.join(run_dir, "FAILED-ALL"))
+        builds = [c for c in cargo if "|build " in c]
+        tests = [c for c in cargo if "|test " in c]
+        calls = drv69(sb)
+
+        def refused(text, rc_want, builds_n=0):
+            check(f"{tag}: `{text}` on record, rc {rc_want}, nothing measured (no row-parser call, no driver call), {builds_n} build(s)", rc == rc_want and text in out + e and rows == [] and calls == [] and len(builds) == builds_n, (rc, tail(out, 6), tail(e, 6), builds))
+            EXECUTED.add((plan, path))
+        refusals = {"budget": ("ABORT-BUDGET plan %s" % plan, 3), "hard-far": ("ABORT-BUDGET plan %s: LD_HARD is" % plan, 3), "seam-without-marker": ("ABORT-SEAM plan %s" % plan, 3),
+                    "pin-missing": ("ABORT-SEAT plan %s seat BASE: LD_PIN_BASE is unset" % plan, 5), "rehearsal-unset": ("ABORT-REHEARSAL-SK plan %s needs LD_RUN_SKR" % plan, 5),
+                    "base-eq-cand": ("ABORT-BUILD plan %s: seats BASE and CAND are the same binary" % plan, 5), "base2-differs": ("ABORT-SEAT plan %s: BASE2" % plan, 5),
+                    "cand-lacks-timer": ("ABORT-SEAT plan %s seat CAND: the binary has no 'RWM_HOFF_TIMER_WANTED' string" % plan, 5), "base-has-timer": ("ABORT-SEAT plan %s seat BASE: the binary carries 'RWM_HOFF_TIMER_WANTED'" % plan, 5)}
+        if path in refusals:
+            return refused(*refusals[path])
+        marker = "LD-ALL-REHEARSAL-DONE" if rehearse else "LD-ALL-DONE"
+        if path == "rehearse-nooffecho":
+            sc = rd69(os.path.join(run_dir, "db", "smoke-check.txt"))
+            check(f"{tag}: a diagnostics-off row without the controller echo fails stage D's smoke (ABORT-SMOKE, no REHEARSAL-PASS, FAILED-ALL), never a stage D that runs on unwitnessed rows",
+                  rc != 0 and failed and "ABORT-SMOKE" in e and "SMOKE-FAIL" in sc and not os.path.exists(os.path.join(run_dir, "db", "REHEARSAL-PASS")), (rc, sc[-400:], tail(e, 4)))
+            EXECUTED.add((plan, path))
+            return
+        check(f"{tag}: rc 0 and the terminal marker {marker}", rc == 0 and marker in out and not failed, (rc, tail(out, 30), tail(e, 15)))
+        bs_ = open(os.path.join(run_dir, "BINSHA.txt")).read()
+        if rehearse:
+            want_st = ["g", "c", "a", "r", "p", "m", "l", "db", "dr"]
+            check(f"{tag}: the rehearsal BUILDS BASE and CAND (2 builds, no engine suite), installs BASE2 as a second copy of BASE's binary, records the shas, saves the binaries and writes AMENDMENT-STACK.txt",
+                  len(builds) == 2 and tests == [] and all(sha_stack(s_) in bs_ for s_ in ("BASE", "BASE2", "CAND")) and sha_stack("BASE2") == sha_stack("BASE") and os.path.exists(os.path.join(run_dir, "AMENDMENT-STACK.txt"))
+                  and all(os.path.exists(os.path.join(run_dir, "binsstack", s_ + "-raptorpath")) for s_ in ("BASE", "BASE2", "CAND")), (builds, tail(e, 8)))
+            smk_ok = all("SMOKE-PASS" in rd69(os.path.join(run_dir, st, "smoke-check.txt")) and os.path.exists(os.path.join(run_dir, st, "REHEARSAL-PASS")) for st in want_st)
+            check(f"{tag}: the rehearsal smoked every stage of all three sessions ({' '.join(want_st)}), each SMOKE-PASS with a REHEARSAL-PASS marker, and ran no battery", smk_ok and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in want_st),
+                  [(st, rd69(os.path.join(run_dir, st, "smoke-check.txt"))[-200:]) for st in want_st if "SMOKE-PASS" not in rd69(os.path.join(run_dir, st, "smoke-check.txt"))])
+            db = rd69(os.path.join(run_dir, "db", "smoke-check.txt"))
+            check(f"{tag}: stage D's smoke shows the controller echo and the [GATES] line on diagnostics-off rows of all three arms", "diagnostics-off row of each arm shows the controller echo" in db and "PASS a diagnostics-off row" in db, db[-400:])
+            EXECUTED.add((plan, path))
+            return
+        check(f"{tag}: a launch installs the binaries by sha and builds NOTHING (BASE2 a second install of BASE's)", builds == [] and tests == [] and all(sha_stack(s_) in bs_ for s_ in seats_run), (builds, tail(e, 8)))
+        check(f"{tag}: every stage of the session ran to DONE ({' '.join(stages_all)}) and DONE-ALL is written", all(os.path.exists(os.path.join(run_dir, st, "DONE")) for st in stages_all) and os.path.exists(os.path.join(run_dir, "DONE-ALL")),
+              [(st, os.listdir(os.path.join(run_dir, st))) for st in stages_all if os.path.isdir(os.path.join(run_dir, st))])
+        sc = rd69(os.path.join(run_dir, "score.txt"))
+        check(f"{tag}: the session's score.txt ends in a STACK-LABEL line, prints CALIBRATION-OWED and the A3-A7 NOT-BUILT line", re.search(r"^STACK-LABEL \S", sc, re.M) is not None and "CALIBRATION-OWED" in sc and "A3-A7 NOT-BUILT" in sc, sc[-500:])
+        lg = {st: ledger_rows(os.path.join(run_dir, st, "ld.log")) for st in stages_all}
+        ng = 12 if FULL else int(groups)      # the seam's group count (the sandbox's plan_stack reads LD_STACK_GROUPS; this process's reads none)
+        want_n = {st: ng * len(pstack.STAGE_CELLS[st.upper()]) * len(pstack.STAGE_ARMS[st.upper()]) for st in stages_all}
+        arms_ok = all({r["arm"] for r in lg[st]} == set(pstack.STAGE_ARMS[st.upper()]) for st in stages_all)
+        check(f"{tag}: each stage's ledger carries its table's arms ({', '.join('%s %s' % (st, ' '.join(pstack.STAGE_ARMS[st.upper()])) for st in stages_all)}) and a row per slot", arms_ok and all(len({(r['cell'], r['arm'], str(r['seed']), str(r['rep'])) for r in lg[st]}) == want_n[st] for st in stages_all), {st: len(v) for st, v in lg.items()})
+        calls_sk = [x.split() for x in rd69(os.path.join(sb["logs"], "drvsk.log")).splitlines()]
+        timers = [x for x in calls_sk if "timer=1" in x]
+        n_f1 = sum(1 for st in stages_all for r in lg[st] if r["arm"] in ("F1", "F1off"))
+        if path.startswith("scrub") and path == "scrub":
+            check(f"{tag}: with RWM_HOFF_TIMER_WANTED and RWM_HOFF_TIMER_FOLLOW exported in the launch env, only F1 rows reach the driver with the timer set ({len(timers)} of {len(calls_sk)} driver calls; {n_f1} F1 rows): no B, B2, Z or S row, and every row LIVE",
+                  len(timers) > 0 and all("gate=1" in x and "cc=bbr_rs" in x for x in timers) and not any("timer=unset" not in x and "timer=1" not in x for x in calls_sk)
+                  and not any(r["arm"] not in ("F1", "F1off") and any("TIMER" in str(p) for p in r.get("problems") or []) for st in stages_all for r in lg[st]), (len(timers), len(calls_sk), n_f1))
+        if path == "scrub-red":
+            sv = [r for r in lg["g"] if r["arm"] == "S" and r["status"] in ("VOID-WITNESS",) and any("TIMER_WANTED=1" in p for p in r["problems"])]
+            check(f"{tag}: red: S rows that print RWM_HOFF_TIMER_WANTED=1 (a leak the scrub missed) read VOID-WITNESS ({len(sv)} of {sum(1 for r in lg['g'] if r['arm'] == 'S')} S rows)", len(sv) > 0, [(r["arm"], r["status"]) for r in lg["g"] if r["arm"] == "S"][:5])
+        if plan == "stack-1":
+            ge, ce = e.find("LD-ALL stage g end"), e.find("LD-ALL stage c battery")
+            check(f"{tag}: stage C starts after stage G ran to its end (G's end line precedes C's battery) and C reads B and S at 5 GB", 0 <= ge < ce and {r["arm"] for r in lg["c"]} == {"B", "S"} and all(r.get("bytes") == 5000000000 for r in lg["c"]), (ge, ce))
+            m = re.search(r"^G-V3 (\S+(?: \S+)?) p=([\d.]+) n_clauses=(\d+) unread=(\d+)", sc, re.M)
+            check(f"{tag}: stage G is read by score_v3 over 18 clauses with nothing unread ({m.group(0) if m else 'no G-V3 line'})", m is not None and m.group(3) == "18" and m.group(4) == "0", sc[:600])
+            if path == "full":
+                check(f"{tag}: the G ledger has a B2 row beside every B row (BASE2: a second install of BASE) and its seats read bin-BASE2", {r["arm"] for r in lg["g"]} >= {"B", "B2"} and any("BASE2" in x[-1] for x in calls_sk if x), calls_sk[:2])
+        if path == "bad-echo":
+            check(f"{tag}: red: an S / F1 row that echoes quinn's BBR is VOID-WITNESS and replaced once (REPLACE69 on record)", any(r["arm"] in ("S", "F1") and r["status"] == "VOID-WITNESS" for r in lg["g"]) and "REPLACE69" in rd69(os.path.join(run_dir, "g", "ld.log")), [(r["arm"], r["status"]) for r in lg["g"]][:8])
+        if path == "bad-inert":
+            check(f"{tag}: red: S / F1 rows with hand_bind 0 at G c2 / c8 are VOID-INERT (never at c1)", any(r["arm"] in ("S", "F1") and r["status"] == "VOID-INERT" and r["cell"] in ("c2-100", "c8-100") for r in lg["g"]) and not any(r["status"] == "VOID-INERT" and r["cell"].startswith("c1") for r in lg["g"]), [(r["arm"], r["cell"], r["status"]) for r in lg["g"]][:8])
+        if path == "bad-notimer":
+            check(f"{tag}: red: F1 rows without RWM_HOFF_TIMER_WANTED=1 in [GATES] are VOID-WITNESS, S rows unaffected", any(r["arm"] == "F1" and r["status"] == "VOID-WITNESS" for r in lg["g"]) and not any(r["arm"] == "S" and r["status"] == "VOID-WITNESS" for r in lg["g"]), [(r["arm"], r["status"]) for r in lg["g"]][:8])
+        if path == "bad-fsover":
+            stops = rd69(os.path.join(run_dir, "g", "stops-stack.txt"))
+            check(f"{tag}: fs_over > 0 on an S row is a STOP label (stops-stack.txt, STOP marker): the stage still ran to DONE and the session reads STOPPED-ALL", "STOPS-STACK count=" in stops and "count=0" not in stops and os.path.exists(os.path.join(run_dir, "g", "STOP")) and os.path.exists(os.path.join(run_dir, "STOPPED-ALL")), (stops, tail(e, 4)))
+        if plan == "stack-3" and path == "full":
+            off = [r for st in ("db", "dr") for r in lg[st]]
+            check(f"{tag}: the diagnostics-off rows (stages DB, DR) carry no [DIAG] / [HOFF] line, the controller echo and both CPU fields, and are LIVE", off and all(r["status"] == "LIVE" and not r["w69"]["n_diag"] and not r["w69"]["n_hoff"] and r["cpu_cli"] and r["cpu_srv"] for r in off), [(r["arm"], r["status"], r["problems"]) for r in off if r["status"] != "LIVE"][:4])
+            n_off = sum(1 for x in calls_sk if "diag=unset" in x)
+            check(f"{tag}: the driver saw no RWM_DIAG on a stage D row ({n_off} calls) and RWM_DIAG=1 on every other", n_off == len(off) and all("diag=1" in x for x in calls_sk if "diag=unset" not in x), (n_off, len(off), calls_sk[:2]))
+        if plan == "stack-2" and path == "full":
+            order = [e.find("LD-ALL stage %s battery" % s) for s in ("a", "r", "p", "m")]
+            check(f"{tag}: stages A R P M run in that order (P before M)", all(x >= 0 for x in order) and order == sorted(order), order)
+        EXECUTED.add((plan, path))
+    finally:
+        if not os.environ.get("STUBRUN_KEEP"):
+            shutil.rmtree(root, ignore_errors=True)
+
+
 def case(plan, path):
+    if plan in STACK_PLANS:
+        return case_stack(plan, path)
     if plan in OB_PLANS:
         return case_ob(plan, path)
     if plan in ("69a", "69b"):
@@ -5015,7 +5208,7 @@ def want(name):
     return sel is None or name in sel
 
 
-all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "70a", "67pre", "67", "67g", "67x", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]]
+all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "70a", "67pre", "67", "67g", "67x", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]] + [(p, v) for p in STACK_PLANS for v in hp.STACK_PATHS[p]]
 phase1 = [(p, v) for p, v in all_cases if not v.startswith("prior-tests") and not (p == "64" and v in P64_AFTER) and not (p == "65" and v in P65_AFTER) and p not in ("67g", "67x")]
 phase2 = [(p, v) for p, v in all_cases if v.startswith("prior-tests") or (p == "64" and v in P64_AFTER) or (p == "65" and v in P65_AFTER) or p in ("67g", "67x")]      # plan 67's launches (67g, 67x) consume the rehearsal's binaries and tools result (REH67); plan 64's launch cases consume the rehearsal's binaries and tools result (REH64)
 t_all = time.time()
@@ -5140,7 +5333,7 @@ if REH69C.get("root"):
 print(f"     (all cases: {time.time() - t_all:.0f} s wall, {JOBS} jobs, {'FULL designs' if FULL else 'fast mode'})")
 
 if not only:
-    wanted = {(p, v) for p, vs in list(hp.HARNESS_PATHS.items()) + list(hp.OFFBULK_PATHS.items()) for v in vs}
+    wanted = {(p, v) for p, vs in list(hp.HARNESS_PATHS.items()) + list(hp.OFFBULK_PATHS.items()) + list(hp.STACK_PATHS.items()) for v in vs}
     check("HARNESS_PATHS equals the set of paths the stub runs executed (an untested entry or an unlisted run fails here)", EXECUTED == wanted, (wanted ^ EXECUTED))
     check("plan 67's session-0 scripts run on the stubs: the repeat run (pass, one failure -> ABORT-REPEAT, a budget cut on record) and binid on three seats (pass, two seats one tree -> BINID67 FAIL)", EXTRA67_DONE == set(EXTRA_REPEAT) | set(EXTRA_BINID), (set(EXTRA_REPEAT) | set(EXTRA_BINID)) ^ EXTRA67_DONE)
     check("a changed byte in Cargo.lock, a Cargo.toml, vendor/ or the math / wasm sources each invalidates the suite reuse (ABORT-TESTS)", EXTRA_DONE == set(EXTRA_MISMATCH), set(EXTRA_MISMATCH) ^ EXTRA_DONE)

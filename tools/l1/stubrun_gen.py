@@ -1279,6 +1279,50 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     return cli, srv, drv
 
 
+# ── the stack session (plan_stack.py / s_stack.py): gen_ob's rows plus the [HOFF] lines of both seats (BASE and BASE2 print gate=off, CAND gate=on only under RWM_HOFF_GATE=1; the timer fields only under RWM_HOFF_TIMER_WANTED=1) and
+# the CAND-only `RWM_HOFF_TIMER_WANTED=<env or 0>` token in [GATES]. STUB_BAD_STACK (comma list): noecho (S / F1 rows echo quinn's BBR), inert (hand_bind 0 on S / F1 rows), notimer (F1 rows print RWM_HOFF_TIMER_WANTED=0),
+# leaktimer (S rows print RWM_HOFF_TIMER_WANTED=1: the shell's env reached them), fsover (fs_over=3 on S), nooffecho (a diagnostics-off row loses its controller echo: the stage-D smoke must abort). ──
+def badstack():
+    return set(x for x in os.environ.get("STUB_BAD_STACK", "").split(",") if x)
+
+
+def gen_stack(cli, srv, drv, nbytes, fam, hint):
+    seat, bad = seat69(), badstack()
+    cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, hint)
+    brs = os.environ.get("RWM_QUIC_CC") == "bbr_rs"
+    gate = os.environ.get("RWM_HOFF_GATE") == "1" and seat == "CAND"
+    timer = os.environ.get("RWM_HOFF_TIMER_WANTED") == "1" and seat == "CAND"
+    tok = "1" if timer else "0"
+    if "notimer" in bad and timer:
+        tok = "0"
+    if "leaktimer" in bad and brs and not timer:
+        tok = "1"
+    if seat == "CAND":
+        cli = [ln + " RWM_HOFF_TIMER_WANTED=" + tok if "[GATES]" in ln else ln for ln in cli]
+        srv = [ln + " RWM_HOFF_TIMER_WANTED=" + tok if "[GATES]" in ln else ln for ln in srv]
+    nleg = len(BDP[fam])
+    out, k = [], 0
+    for ln in cli:
+        out.append(ln)
+        if ln.startswith("[DIAG]"):
+            k += 1
+            h = hoff68(k, nleg, gate, gate, paced=bool(os.environ.get("RWM_PERF_RATE_MBIT")))
+            if gate and "inert" in bad:
+                h = re.sub(r"hand_bind=[0-9.]+", "hand_bind=0.000", h)
+            if gate and "fsover" in bad:
+                h = h.replace("fs_over=0", "fs_over=3")
+            if timer:
+                h = h.replace(" probe_acks=", f" timer_wanted=1 owner_nudges={2 * k} probe_acks=", 1)
+            out.append(h)
+    cli = out
+    if brs and "noecho" in bad:
+        cli = [ln.replace(BRS_ECHO, STOCK_ECHO) for ln in cli]
+    cli, srv = diags69(cli, srv)      # a row without RWM_DIAG=1 (stage D) prints no [DIAG] / [HOFF] and its [GATES] diagnostics tokens read 0
+    if "nooffecho" in bad and os.environ.get("RWM_DIAG") != "1":
+        cli = [ln for ln in cli if BRS_ECHO not in ln and STOCK_ECHO not in ln]
+    return cli, srv, drv
+
+
 def main(argv):
     ca, cb, _hint, nbytes, _n, mode = argv[:6]
     fam = {"c1": "c1d" if mode == "dual" else "c1s", "c2": "c8" if cb == "c3" else "c2", "c3": "c3", "c3j0": "c3"}[ca]
@@ -1500,6 +1544,8 @@ def main(argv):
         cli, srv, drv = gen69b(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("obA", "obR", "obP", "obM", "obL", "obE", "obC"):      # the off-Bulk guard
         cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, _hint)
+    elif plan in ("stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"):      # the stack session
+        cli, srv, drv = gen_stack(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("68", "68r", "68s", "68t", "68u", "68v"):
         cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, _hint, base)
     elif plan == "51":
@@ -1514,7 +1560,7 @@ def main(argv):
         cli, srv, drv = gen64g(cli, srv, drv, nbytes, cand)         # plan 64's stage G = plan 41d + the F2 row witnesses
     if plan == "41d" and os.environ.get("LD_WITNESS54") == "1":
         cli = cli + witness54(cand)         # plan 54 = plan 41d + the three witnesses: the stub carries what a post-law (CAND) / pre-law (BASE) build prints
-    if "nullcpu" in bad69() and plan in ("41d", "69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc"):      # plan 69: a row whose CPU readout is missing (a null clause field)
+    if "nullcpu" in bad69() and plan in ("41d", "69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc", "stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"):      # plan 69: a row whose CPU readout is missing (a null clause field)
         drv = [ln for ln in drv if "CPU:" not in ln]
     if plan == "69cc" and bad69() & {"bcrash", "r4crash"}:      # plan 69c stage C: the FIRST B row (bcrash) or R4 row (r4crash) of the stage dies (the driver exits 1: VOID-RC); the marker keeps a replacement alive
         arm_ = "B" if seat69() == "BASE" else "R4"

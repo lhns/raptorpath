@@ -136,6 +136,7 @@ crlf_guard lib.sh lib_battery.sh loopdiag_run_all.sh loopdiag_battery.sh loopdia
 crlf_guard plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py tun67_battery.sh tun_bulk.sh loopdiag_p67.sh loopdiag_p67pre.sh repeat67_run.sh binid67_run.sh lockcheck67.sh plan70.py s70_score.py test_harness70.py ref70-manifest.sha256
 crlf_guard plan68.py s68_report.py test_harness68.py test_s68.py
 crlf_guard plan69.py s69_score.py s69_report.py s69c_report.py test_plan69.py loopdiag_p69.sh
+crlf_guard plan_stack.py s_stack.py stack_score.py stub_rows_stack.py loopdiag_stack.sh test_plan_stack.py test_stack_score.py test_guard_v3.py
 crlf_guard plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_stats.py offbulk_rows.py offbulk_gauge.py offbulk_guard.py offbulk_c.py truth_check.py guard_stages.py tcount.py wire_sample.sh offbulk_windows.py loopdiag_offbulk.sh test_wire_sample.sh test_offbulk_batch.py test_scrub_env.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py      # the off-Bulk guard (guard-offbulk.md)
 ROOT="${LD_ROOT:?LD_ROOT}"
 PLAN="${LD_PLAN:-24}"
@@ -151,9 +152,11 @@ P67=0; case "$PLAN" in 67|67g|67x|67pre) P67=1 ;; esac
 # Plan 69 (status 69, the hand-off gate on bbr_rs against main, step 2: reg-handoff-gate.md section 17; loopdiag_p69.sh is the session envelope, sourced below): 69a = the scored guards G1 (B against G) and G2 (B against Z), 69b = the reported stages K, A, RT, L, P.
 # P46 here only for the shared machinery (the root-owned tmpfs tree, LD_HARD, the launch precondition); the seats have their own trees / prebuilt binaries and pins (no LD_CAND_SHA / COMMIT).
 P69=0; case "$PLAN" in 69a|69b|69c1|69c2) P69=1 ;; esac
+SK=0; case "$PLAN" in stack-1|stack-2|stack-3) SK=1; P69=1 ;; esac      # the stack promotion guard (reg-bbr-stack-promotion.md; loopdiag_stack.sh is its envelope): rides every P69 gate, its own plan / budget verbs below (a flag of its own: it is not the off-Bulk guard)
 OB=0; case "$PLAN" in offbulk-1|offbulk-2|offbulk-3|offbulk-c) OB=1; P69=1 ;; esac      # the off-Bulk merge guard (guard-offbulk.md; loopdiag_offbulk.sh is its envelope): rides every P69 gate, its own plan / budget verbs below      # 69c1 / 69c2: reg-bbrrs-alone.md (plan 69c): G3 and D, then C; loopdiag_p69.sh is their envelope too
 if [ "$P69" = 1 ] && [ "${LD_TEST_SEAMS:-}" != 1 ]; then
-  if [ "$OB" = 1 ]; then P69_SEAMS="$(python3 ./plan_offbulk.py seams)"
+  if [ "$SK" = 1 ]; then P69_SEAMS="$(python3 ./plan_stack.py seams)"
+  elif [ "$OB" = 1 ]; then P69_SEAMS="$(python3 ./plan_offbulk.py seams)"
   else P69_SEAMS="$(python3 ./plan69.py seams "$(sed -n 's/^G_ROWS69=\([0-9][0-9]*\).*/\1/p' "$HERE/loopdiag_p69.sh" | head -n 1)")"; fi
   [ -z "$P69_SEAMS" ] || { echo "ABORT-SEAM plan $PLAN: test seam(s) active without LD_TEST_SEAMS=1: $P69_SEAMS; NOTHING WAS RUN"; exit 3; }
 fi
@@ -205,15 +208,16 @@ case "$PLAN" in
   68v) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;
   68r) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;        # unused: the stage below calls s68_report.py / plan68.py directly
   51e) P_SMOKE=smoke51e; P_SCORE=score51e; P_CHECK=check51e ;;     # unused: the stage below calls s51e_score.py / plan51e.py directly
+  stack-1|stack-2|stack-3) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # the stack guard (reg-bbr-stack-promotion.md): unused, loopdiag_stack.sh runs its own stages (s_stack.py / plan_stack.py)
   offbulk-1|offbulk-2|offbulk-3|offbulk-c) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # the off-Bulk guard (guard-offbulk.md): unused, loopdiag_offbulk.sh runs its own stages (s_offbulk.py / plan_offbulk.py)
-  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|69a|69b|69c1|69c2|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|70a|63|64|65)"; exit 3 ;;
+  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|69a|69b|69c1|69c2|stack-1|stack-2|stack-3|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|70a|63|64|65)"; exit 3 ;;
 esac
 # Test seams (test_stubrun.py runs this script end to end against stubs); on the VM none is set and the defaults are the real paths.
 DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOCK_VM:-/tmp/rwm-vm.lock}"; LOCK_RP="${LD_LOCK_RP:-$HOME/rp.lock}"
 # LD_REHEARSE=1 (plans 41c, 41d, 46, 47, 48, 52, 53, 54, 54b, 56, 57a, 57b, 59; status 48b amendment 1): the launch path up to and including each smoke and its check (gates, locks, builds,
 # binary pins, smoke rows), then stop: REHEARSAL-PASS / LD-ALL-REHEARSAL-DONE. No suites (unless LD_PRIOR_TESTS names a run to verify) and no battery.
 REHEARSE="${LD_REHEARSE:-0}"
-OB_REH=0; if [ "$OB" = 1 ] && [ "$REHEARSE" = 1 ]; then OB_REH=1; REHEARSE=0; fi      # the off-Bulk guard is rehearsable through its own envelope (loopdiag_offbulk.sh): the plan-list guard below does not apply to it, and REHEARSE is restored after it
+OB_REH=0; if { [ "$OB" = 1 ] || [ "$SK" = 1 ]; } && [ "$REHEARSE" = 1 ]; then OB_REH=1; REHEARSE=0; fi      # the off-Bulk guard is rehearsable through its own envelope (loopdiag_offbulk.sh): the plan-list guard below does not apply to it, and REHEARSE is restored after it
 [ "$PLAN" = "62r0" ] && REHEARSE=1      # status 62: the rehearsal IS plan 62r0 (its rows are its smoke; no battery follows it); plan 62a has no rehearsal mode
 if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
   case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|69a|69b|69c1|69c2|70a) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|69a|69b|69c1|69c2|70a only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
@@ -446,12 +450,13 @@ if [ "$P67" = 1 ]; then
 fi
 if [ "$P69" = 1 ]; then
   # Plan 69 (section 17.2): refuse with less than the registered worst case before LD_HARD (plan69.BUDGET_S: 69a = 10 000 s, LD_HARD = launch + 3 h; 69b = 12 600 s, + 4 h; the rehearsal 4 500 s; LD_HARD_MIN_S is a test seam).
-  if [ "$OB" = 1 ]; then P69_NEED="$(python3 ./plan_offbulk.py budget-token "$PLAN$([ "$REHEARSE" = 1 ] && echo -rehearsal)")" || { echo "ABORT-REG plan $PLAN: no budget (LD_OB_REG missing or the session has no stage); NOTHING WAS RUN"; exit 3; }
+  if [ "$SK" = 1 ]; then P69_NEED="$(python3 ./plan_stack.py budget-token "$PLAN$([ "$REHEARSE" = 1 ] && echo -rehearsal)")"
+  elif [ "$OB" = 1 ]; then P69_NEED="$(python3 ./plan_offbulk.py budget-token "$PLAN$([ "$REHEARSE" = 1 ] && echo -rehearsal)")" || { echo "ABORT-REG plan $PLAN: no budget (LD_OB_REG missing or the session has no stage); NOTHING WAS RUN"; exit 3; }
   else P69_NEED="$(python3 ./plan69.py budget "$PLAN$([ "$REHEARSE" = 1 ] && echo -rehearsal)")"; fi
   P69_LEFT=$(( LD_HARD - $(date +%s) ))
   era "LD-ALL plan $PLAN budget: ${P69_LEFT}s to LD_HARD (at least ${LD_HARD_MIN_S:-$P69_NEED}s required: the worst case of the registration)"
   if [ "$REHEARSE" != 1 ]; then      # a launch's LD_HARD is the registered offset from now (69a +3 h, 69b +4 h): a later one would let the session overrun its budget basis
-    if [ "$OB" = 1 ]; then P69_HARD_MAX="$(python3 ./plan_offbulk.py hard-offset "$PLAN")"; else P69_HARD_MAX="$(python3 ./plan69.py hard-offset "$PLAN")"; fi
+    if [ "$SK" = 1 ]; then P69_HARD_MAX="$(python3 ./plan_stack.py hard-offset "$PLAN")"; elif [ "$OB" = 1 ]; then P69_HARD_MAX="$(python3 ./plan_offbulk.py hard-offset "$PLAN")"; else P69_HARD_MAX="$(python3 ./plan69.py hard-offset "$PLAN")"; fi
     [ "$P69_LEFT" -le $(( P69_HARD_MAX + 300 )) ] || { era "ABORT-BUDGET plan $PLAN: LD_HARD is ${P69_LEFT}s away, the registered offset is ${P69_HARD_MAX}s (+ 300 s slack); NOTHING WAS RUN"; exit 3; }
   fi
   [ "$P69_LEFT" -ge "${LD_HARD_MIN_S:-$P69_NEED}" ] || { era "ABORT-BUDGET plan $PLAN: ${P69_LEFT}s before LD_HARD, need at least ${LD_HARD_MIN_S:-$P69_NEED}s; NOTHING WAS RUN"; exit 3; }
@@ -541,9 +546,10 @@ if [ "$P67" = 1 ]; then      # status 67: the scorer, its fixtures, the tables a
 fi
 if [ "$P69" = 1 ]; then      # status 69: the scorer, its tables, the report and the wiring, and the primitives of plans 41d / 67 / 68 its stages ride
   P69_TESTS="test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py"
+  [ "$SK" != 1 ] || P69_TESTS="$P69_TESTS test_guard_v3.py test_plan_stack.py test_stack_score.py"
   [ "$OB" != 1 ] || P69_TESTS="$P69_TESTS test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py test_scrub_env.py test_wire_sample.sh"
   for t in $P69_TESTS; do
-    case "$t" in *.sh) bash ./$t >> "$RUN/parser-test.log" 2>&1 ;; *) env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_GROUPS python3 ./$t >> "$RUN/parser-test.log" 2>&1 ;; esac || fail_all "ABORT-TESTS (parser-test.log: $t)"
+    case "$t" in *.sh) bash ./$t >> "$RUN/parser-test.log" 2>&1 ;; *) env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_GROUPS -u LD_STACK_GROUPS python3 ./$t >> "$RUN/parser-test.log" 2>&1 ;; esac || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
 fi
 if [ "$P65" = 1 ]; then      # status 65: plan 64's primitives and tables (plan 65 rides them) and the registered scorer's cases
@@ -936,7 +942,7 @@ run_suites() {
     if [ "$P62" = 1 ] && [ "$TOOLS_REUSE" = 1 ]; then
       echo "TOOLS-TESTS-REUSED the rehearsal's python and bash tools tests ($LD_REHEARSAL62/suites: tools/l1 byte-identical, $(wc -l < "$RUN/TOOLS-MANIFEST.now") files)" >> "$SD/TESTS.txt"
     else
-    tst parsers bash -c 'cd tools/l1 && for t in test_*.py; do [ "$t" = test_stubrun.py ] && continue; env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_GROUPS python3 "$t" || { echo "PYTHON-TEST-FAIL $t"; exit 1; }; done' || TFAIL=1
+    tst parsers bash -c 'cd tools/l1 && for t in test_*.py; do [ "$t" = test_stubrun.py ] && continue; env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_GROUPS -u LD_STACK_GROUPS python3 "$t" || { echo "PYTHON-TEST-FAIL $t"; exit 1; }; done' || TFAIL=1
     # Plan 56 (status 56): the two bash tools tests of section 54 (test_lib_battery.sh, test_abort_witness.sh) always run too (offline stubs: no root, no namespaces).
     { [ "$PLAN" = "56" ] || [ "$P57" = 1 ] || [ "$W64" = 1 ] || [ "$P65" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ]; } && { tst bashtests bash -c 'cd tools/l1 && for t in test_lib_battery.sh test_abort_witness.sh; do bash "$t" || { echo "BASH-TEST-FAIL $t"; exit 1; }; done' || TFAIL=1; }
     fi
@@ -1091,7 +1097,8 @@ framing_bench() {
 # Plan 67 (status 67): the session envelope (seats, pins, binaries, identity, suite reuse, tools tests, the stages, the verdicts); it exits, it never falls through to the plans below.
 [ "$P67" != 1 ] || source "$HERE/loopdiag_p67.sh"
 # Plan 69 (status 69): the session envelope (seats, pins, binaries, identity, tools tests, the stages, the verdicts); it exits, it never falls through.
-[ "$P69" != 1 ] || [ "$OB" = 1 ] || source "$HERE/loopdiag_p69.sh"
+[ "$P69" != 1 ] || [ "$OB" = 1 ] || [ "$SK" = 1 ] || source "$HERE/loopdiag_p69.sh"
+[ "$SK" != 1 ] || source "$HERE/loopdiag_stack.sh"      # the stack promotion guard (reg-bbr-stack-promotion.md): its envelope exits too
 [ "$OB" != 1 ] || source "$HERE/loopdiag_offbulk.sh"      # the off-Bulk guard (guard-offbulk.md): its envelope exits too
 # Plans 46 / 41c with LD_P46_SUITES=1 (status 49): after run_suites is defined (it was called above its definition before).
 if [ "$P46" = 1 ] && [ "$P65" != 1 ] && [ "$PLAN" != "47" ] && [ "$PLAN" != "48" ] && [ "$PLAN" != "52" ] && [ "$PLAN" != "53" ] && [ "$PLAN" != "54b" ] && [ "$PLAN" != "56" ] && [ "$P57" != 1 ] && [ "$PLAN" != "41d" ] && { [ "${LD_P46_SUITES:-0}" = "1" ] || [ -n "${LD_PRIOR_TESTS:-}" ]; }; then

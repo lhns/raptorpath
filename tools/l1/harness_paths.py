@@ -284,3 +284,19 @@ OFFBULK_PATHS = {
     "offbulk-1": ("rehearse", "scrub-default-off", "scrub-default-off-mutant", "full", "tloss", "blind", "trade", "identity", "identical", "default-off", "budget", "hard-far", "pin-missing", "reg-missing", "seam-without-marker", "rehearsal-missing", "rehearsal-sha-mismatch", "seat-no-gauge", "aa", "aa-unflagged", "aa-mismatch"),
     "offbulk-2": ("rehearse", "full", "order-missing", "order-sha-mismatch", "rehearse-batch", "batch", "batch-s1fail", "batch-blind-member", "rehearse-batch-windows", "rehearse-batch-nowire", "batch-windows", "batch-windows-bad", "aa-batch"),
 }
+
+# The stack promotion guard (reg-bbr-stack-promotion.md; loopdiag_stack.sh): kept apart from HARNESS_PATHS and OFFBULK_PATHS (their plan sets are pinned). Plan -> path names, every one executed by test_stubrun.py.
+#   rehearse             LD_REHEARSE=1 with any session token: BASE and CAND built from their pinned trees, BASE2 a second install of BASE's binary, every stage of all three sessions smoked (no battery), the seats recorded
+#   rehearse-nooffecho   (stack-3 token) a diagnostics-off row without the controller echo: stage D's smoke fails, ABORT-SMOKE, FAILED-ALL
+#   full                 the launch shape: the rehearsal's binaries installed by sha (BASE2 BASE's second install), no build, every stage to DONE, the session score ending in STACK-LABEL
+#   bad-echo / bad-inert / bad-notimer   an S / F1 row without the bbr_rs echo (VOID-WITNESS) / with hand_bind 0 at G c2 (VOID-INERT) / an F1 row without the timer in [GATES] (VOID-WITNESS), each replaced once
+#   bad-fsover           fs_over > 0 on an S row: a STOP label, the stage still DONE
+#   scrub                RWM_HOFF_TIMER_WANTED and _FOLLOW exported in the launch env reach F1 rows only      scrub-red   the same, with S rows printing the timer (a leak the scrub missed): VOID-WITNESS
+#   base-eq-cand / base2-differs   BASE == CAND is ABORT-BUILD (the duplicate-sha abort); a BASE2 that is not BASE's binary is ABORT-SEAT; BASE / BASE2 equal is the one named exception (every `full`)
+#   cand-lacks-timer / base-has-timer   the seat strings: CAND without the timer strings, BASE with them: ABORT-SEAT
+#   budget / hard-far / seam-without-marker / pin-missing / rehearsal-unset   the launch refusals (ABORT-BUDGET, ABORT-BUDGET on a LD_HARD past the registered offset, ABORT-SEAM, ABORT-SEAT, ABORT-REHEARSAL-SK)
+STACK_PATHS = {
+    "stack-1": ("rehearse", "full", "bad-echo", "bad-inert", "bad-notimer", "bad-fsover", "scrub", "scrub-red", "base-eq-cand", "base2-differs", "cand-lacks-timer", "base-has-timer", "budget", "hard-far", "seam-without-marker", "pin-missing", "rehearsal-unset"),
+    "stack-2": ("full",),
+    "stack-3": ("full", "rehearse-nooffecho"),
+}

@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""The stack promotion guard's scorer (docs/derivations/reg-bbr-stack-promotion.md section 3): stage G under clause set v3 (S against B), the off-Bulk core family (A R P M, held cells A c8 and L; S against B, trade band
+1.12 on every CPU clause), the absolute clauses A1, A2, A8 on B and S per cell by form section 5.2's four-case rule, and the reported comparisons (B2 vs B, Z vs B, F1 vs S). It scores whatever session ledgers it is given;
+a missing part reads NO VERDICT, never PASS.
+
+    stack_score.py score [--label NAME] [--out score.txt] [--nperm N] [--stops N] <stage>=<ledger>[,<ledger>] ...      stage in G C A R P M L (D rows are not scored here: the stage-D CPU price is read by stack_report)
+    prints / writes the session's score text ending in `STACK-LABEL <label>`
+
+The label is the worse of the parts in the form's precedence (4.4): ABS-FAIL, FAIL, HOLD-CONFIRM, NO VERDICT, GUARD-BLIND (the gate member silent), TRADE, PASS. F1 is reported against S, never scored: its silence is printed
+(GUARD-BLIND F1) and changes nothing. CALIBRATION-OWED is printed until the two-seat A/A is read; A3-A7 are not built."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import offbulk_family as fam  # noqa: E402
+import offbulk_rows as rw  # noqa: E402
+import place41b_score as pb  # noqa: E402
+import truth_check as tc  # noqa: E402
+
+CORE_STAGES = ("A", "R", "P", "M")
+HELD_CELLS = ("A/c8-100", "L/c2-100")          # form 5.3 as the registration lists them: they veto and never supply ACTS
+TRADE_BAND = 1.12
+TRADE_SOURCE = "S06 server CPU flag (coordinator-declared band)"
+CORE_TRADE = [(s, "c2-100", c, TRADE_BAND, TRADE_SOURCE) for s in CORE_STAGES for c in ("cpu_cli/GB", "cpu_srv/GB")]
+R2B_MEDIAN, R2B_ROW = 0.05, 0.25
+A2_CELLS = {("G", "c2-100"), ("G", "c8-100"), ("C", "c1s-400"), ("C", "c1d-400")}
+A8_STAGES = ("G", "C")          # the Bulk stages; the core's T-loss is offbulk_family's (stage cells A R P M L)
+CRASH = rw.CRASH
+PRECEDENCE = ("ABS-FAIL", "FAIL", "HOLD-CONFIRM", "NO VERDICT", "GUARD-BLIND", "TRADE", "PASS")
+OWED = os.path.join(HERE, "truth_owed.txt")
+
+
+def _slot(r):
+    return (r["cell"], r["arm"], str(r["seed"]), str(r["rep"]))
+
+
+def final_rows(rows):
+    """The last row of every slot (a replacement supersedes its void; a replaced B crash is no 13th worst-rank row), in first-seen order."""
+    final = {}
+    for r in rows:
+        final[_slot(r)] = r
+    return list(final.values())
+
+
+# ── absolute clauses (3.2) ──
+def four_case(b_pass, s_pass):
+    """Form 5.2 on one cell: -> OK | ABS-FAIL (S fails, B passes) | HELD-FINDING (B fails, S passes: a finding on main, the cell vetoes) | HELD-DEFECT (both fail)."""
+    if b_pass and s_pass:
+        return "OK"
+    if s_pass and not b_pass:
+        return "HELD-FINDING"
+    if b_pass and not s_pass:
+        return "ABS-FAIL"
+    return "HELD-DEFECT"
+
+
+def a1_arm(rows, arm, cell):
+    """A1: every row of the arm at the cell completes (no DNF, no VOID-RC / NO_DATA). -> (pass, detail)."""
+    rs = [r for r in rows if r["cell"] == cell and r["arm"] == arm]
+    bad = [f"s{r['seed']}r{r['rep']}:{'DNF' if r.get('dnf') else r['status']}" for r in rs if r.get("dnf") or r.get("status") in CRASH]
+    return (bool(rs) and not bad), (",".join(bad) or ("no rows" if not rs else "all complete"))
+
+
+def a2_arm(rows, arm, cell):
+    """A2: R2b per row (the max over active legs): the cell median <= 0.05 and no row > 0.25. An unread LIVE row fails (a collapse cannot be excluded on it). -> (pass, detail)."""
+    rs = [r for r in rows if r["cell"] == cell and r["arm"] == arm and r.get("status") == "LIVE" and not r.get("dnf")]
+    vals = [(r.get("b48") or {}).get("r2b") for r in rs]
+    have = [v for v in vals if v is not None]
+    if not rs or len(have) < len(rs):
+        return False, f"unread {len(rs) - len(have)} of {len(rs)} rows"
+    med = sorted(have)[len(have) // 2] if len(have) % 2 else 0.5 * (sorted(have)[len(have) // 2 - 1] + sorted(have)[len(have) // 2])
+    return (med <= R2B_MEDIAN and max(have) <= R2B_ROW), f"median {med:.3f} max {max(have):.3f}"
+
+
+def a8_cell(rows, cell, owed, cls):
+    """A8: T-loss fed / truth in [0.90, 1.10] per row where the leg lost >= 1 000, else pooled (truth_check.classify). -> (b_pass, s_pass, state, detail): pass None = UNREAD-LOWCOUNT (the cell is held, neither passes nor fails)."""
+    t = tc.classify(rw.live(rows, "B", cell), rw.live(rows, "S", cell), cls, owed)
+    if t["verdict"] == "UNREAD-LOWCOUNT":
+        return None, None, "UNREAD-LOWCOUNT", f"B {tc.fmt_span(t['base'])} S {tc.fmt_span(t['cand'])}"
+    return t["n_out_base"] == 0, t["n_out_cand"] == 0, t["verdict"], f"B {tc.fmt_span(t['base'])} ({t['n_out_base']} out) S {tc.fmt_span(t['cand'])} ({t['n_out_cand']} out)"
+
+
+def absolute(stages, owed=None, out=print):
+    """A1 / A2 / A8 at every stage and cell given. -> dict(verdict ABS-FAIL | HOLD-CONFIRM | PASS | NO VERDICT, fail [...], held {"<stage>/<cell>": reading}, lines)."""
+    owed = owed if owed is not None else tc.load_owed(OWED)
+    fails, held, confirm, any_ = [], {}, [], False
+    for s in ("G", "C") + CORE_STAGES + ("L",):
+        rows = final_rows(stages.get(s) or [])
+        for cell in sorted({r["cell"] for r in rows}):
+            cls = f"{s}/{cell}"
+            checks = [("A1", a1_arm(rows, "B", cell), a1_arm(rows, "S", cell))]
+            if (s, cell) in A2_CELLS:
+                checks.append(("A2", a2_arm(rows, "B", cell), a2_arm(rows, "S", cell)))
+            for name, (bp, bd), (sp_, sd) in checks:
+                any_ = True
+                case = four_case(bp, sp_)
+                out(f"ABS {name} {cls} B={'pass' if bp else 'FAIL'} ({bd}) S={'pass' if sp_ else 'FAIL'} ({sd}) -> {case}")
+                if case == "ABS-FAIL":
+                    fails.append(f"{name} {cls}")
+                elif case.startswith("HELD"):
+                    held[cls] = f"{name} {case}: B {bd}; S {sd}"
+            if s in A8_STAGES:
+                bp, sp_, state, detail = a8_cell(rows, cell, owed, cls)
+                any_ = True
+                if bp is None:
+                    held[cls] = f"A8 UNREAD-LOWCOUNT: {detail}"
+                    out(f"ABS A8 {cls} UNREAD-LOWCOUNT -> HELD ({detail})")
+                    continue
+                case = four_case(bp, sp_)
+                n_out = tc.classify(rw.live(rows, "B", cell), rw.live(rows, "S", cell), cls, owed)["n_out_cand"]
+                if case == "ABS-FAIL" and n_out < 2:      # one out-of-band S row: reported, waits for a second reading (offbulk_family's rule; G and C have no confirmation run, so it holds)
+                    confirm.append(f"A8 {cls}")
+                    out(f"ABS A8 {cls} {detail} -> HOLD-CONFIRM (one S row out of band)")
+                    continue
+                out(f"ABS A8 {cls} {detail} -> {case}")
+                if case == "ABS-FAIL":
+                    fails.append(f"A8 {cls}")
+                elif case.startswith("HELD"):
+                    held[cls] = f"A8 {case}: {detail}"
+    for cls, why in sorted(held.items()):
+        out(f"ABS-HELD {cls} ({why}): the cell vetoes and never supplies ACTS")
+    v = "ABS-FAIL" if fails else ("HOLD-CONFIRM" if confirm else ("PASS" if any_ else "NO VERDICT"))
+    return {"verdict": v, "fail": fails, "held": held, "confirm": confirm}
+
+
+# ── stage G ──
+def stage_g(rows, n_perm, out=print):
+    rows = final_rows(rows)
+    buf = []
+    res = pb.score_v3(rows, "B", "S", pb.GUARD_DESIGN, out=buf.append, n_perm=n_perm)
+    for ln in buf:
+        out("G " + ln)
+    out(f"G-V3 {res['label']} p={res['p']:.4f} n_clauses={res['n_clauses']} unread={len(res['unread'])}")
+    return res
+
+
+def reported_g(rows, n_perm, out=print):
+    """B2 against B (v2 and v3), Z against B (v2), F1 against S (per-clause medians, owner timer wakes per GB): reported, decide nothing."""
+    rows = final_rows(rows)
+    arms = {r["arm"] for r in rows}
+    for test, label in (("B2", "B2-vs-B (same binary, the two-seat A/A)"), ("Z", "Z-vs-B (identity)")):
+        if test not in arms:
+            out(f"REPORTED {label}: no {test} rows")
+            continue
+        r2 = pb.statistic_rank(rows, "B", test, n_perm=n_perm, cells=pb.CELLS_GUARD, design=pb.GUARD_DESIGN, clause_set="v2")
+        out(f"REPORTED {label} v2 rank-minp p={r2['p']:.4f} argmin {r2['argmin']}")
+        if test == "B2":
+            r3 = pb.score_v3(rows, "B", "B2", pb.GUARD_DESIGN, out=lambda *_: None, n_perm=n_perm)
+            out(f"REPORTED {label} v3 {r3['label']} p={r3['p']:.4f}")
+    if "F1" in arms:
+        for cell, _ in pb.CELLS_GUARD:
+            for _, k, _ in pb.clause_defs(cell, "v3") + pb.reported_defs(cell, "v3"):
+                s_ = [pb.value(r, cell, k) for r in pb.live(rows, cell, "S")]
+                f_ = [pb.value(r, cell, k) for r in pb.live(rows, cell, "F1")]
+                s_, f_ = [x for x in s_ if x is not None], [x for x in f_ if x is not None]
+                ms, mf = _med(s_), _med(f_)
+                out(f"REPORTED F1-vs-S {cell} {k} S={_fmt(ms)} F1={_fmt(mf)} ratio={_fmt(None if not ms or mf is None else mf / ms)}")
+        out(f"REPORTED F1 owner_timer_wakes/GB median {_fmt(_med([r.get('wakes_gb') for r in rows if r['arm'] == 'F1' and r.get('status') == 'LIVE' and r.get('wakes_gb') is not None]))} "
+            f"(S {_fmt(_med([r.get('wakes_gb') for r in rows if r['arm'] == 'S' and r.get('status') == 'LIVE' and r.get('wakes_gb') is not None]))})")
+    else:
+        out("REPORTED F1-vs-S: no F1 rows")
+
+
+def _med(v):
+    v = sorted(x for x in v if x is not None)
+    return None if not v else (v[len(v) // 2] if len(v) % 2 else 0.5 * (v[len(v) // 2 - 1] + v[len(v) // 2]))
+
+
+def _fmt(x):
+    return "-" if x is None else f"{x:.4g}"
+
+
+# ── the core ──
+def core_reg(cand, variant="law", trade=True):
+    return {"variant": variant, "base_arm": "B", "cand_arm": cand, "law": None, "trade": list(CORE_TRADE) if trade else [], "readouts": {}, "fixes_input": None, "members": [], "bounds": [], "pins": {}}
+
+
+def core(stages, held_cells, n_perm, owed, out=print):
+    """The family scorer over A R P M and the held cells (A c8, L) as veto pools. Readouts are reported (the registration predicts none), so a HOLD-UNPREDICTED row of 4.4 is dropped and printed."""
+    st = {s: final_rows(stages[s]) for s in CORE_STAGES + ("L",) if stages.get(s)}
+    if not any(s in st for s in CORE_STAGES):
+        return None
+    res = fam.score_guard(core_reg("S"), st, owed=owed, n_perm=n_perm, flags={"held_cells": sorted(held_cells)})
+    strip = lambda lab: "+".join(x for x in lab.split("+") if x != "HOLD-UNPREDICTED")      # noqa: E731
+    fired = [(o, strip(lab), d) for o, lab, d in res.fired_detail if strip(lab)]
+    dropped = [lab for _, lab, _ in res.fired_detail if "HOLD-UNPREDICTED" in lab]
+    verdict = fired[0][1] if fired else "PASS"
+    for (s, c), v in sorted(res.stage_cells.items()):
+        out(f"CORE {s}/{c} role={v['role']} truth={v['truth']['verdict']} live={v['live_c']}+{v['live_b']}")
+    fm = res.family
+    out(f"CORE-FAMILY p={fm['p']:.4f} clauses={fm['n_clauses']} argmin={fm.get('argmin_label')} trade={fm['trade']} confirm={fm['confirm']}")
+    for c in res.clauses:
+        out(f"CORE-CLAUSE {c['stage']}/{c['cell']} {c['clause']} S/B={_fmt(c['ratio'])} p={c['p']:.4f}")
+    for rd in res.readouts:
+        out(f"CORE-READOUT {rd['name']} {rd['stage']}/{rd['cell']} moved={rd['moved']} p2={rd['p2']:.4f} (reported, not predicted)")
+    for line in res.abs_lines:
+        out(f"CORE-ABS {line['clause']} {line['stage']}/{line['cell']} {line['verdict']}")
+    out(f"CORE {verdict} (fired {[lab for _, lab, _ in fired]})")
+    ident = None
+    if any(r["arm"] == "Z" for s in CORE_STAGES for r in st.get(s, [])):
+        zr = fam.score_guard(core_reg("Z", "identity", trade=False), {s: [r for r in st[s]] for s in CORE_STAGES if s in st}, owed=owed, n_perm=n_perm, flags={"held_cells": sorted(held_cells)})
+        ident = zr.verdict
+        out(f"REPORTED Z-vs-B identity variant (A R P M): {ident} family p={zr.family['p']:.4f} argmin {zr.family.get('argmin_label')}")
+    return {"verdict": verdict, "res": res, "identity": ident, "dropped": dropped}
+
+
+# ── the session ──
+def blind_reports(stages):
+    """-> (gate_silent, f1_silent): the gate member is silent when no S row anywhere has hand_bind > 0 (S rows exist); F1 when no F1 row has timer_wanted."""
+    allr = [r for s in stages.values() for r in s if r.get("status") == "LIVE"]
+    s_rows = [r for r in allr if r["arm"] == "S"]
+    f_rows = [r for r in allr if r["arm"] == "F1"]
+    gate = bool(s_rows) and not any((r.get("hand_bind") or 0) > 0 for r in s_rows)
+    f1 = bool(f_rows) and not any(r.get("timer_wanted") for r in f_rows)
+    return gate, f1
+
+
+def combine(parts):
+    """parts [(name, label)]: the worst in PRECEDENCE; labels outside it map (HOLD-* to HOLD-CONFIRM, UNSCOREABLE / TRUNCATED / NEEDS-MORE-* to NO VERDICT, PASS-AFTER-CONFIRMATION to PASS)."""
+    def norm(lab):
+        if lab in PRECEDENCE:
+            return lab
+        if lab.startswith("HOLD"):
+            return "HOLD-CONFIRM"
+        if lab in ("PASS-AFTER-CONFIRMATION", "IDENTICAL"):
+            return "PASS"
+        return "NO VERDICT"
+    labs = [norm(lab) for _, lab in parts]
+    return min(labs, key=PRECEDENCE.index) if labs else "NO VERDICT"
+
+
+def score_session(stages, n_perm=pb.N_PERM, owed=None, out=print, stops=0):
+    owed = owed if owed is not None else tc.load_owed(OWED)
+    parts = []
+    out("STACK-SCORE stages " + " ".join(f"{s}={len(r)}" for s, r in sorted(stages.items())))
+    ab = absolute(stages, owed, out)
+    parts.append(("absolute A1/A2/A8", ab["verdict"] if ab["verdict"] != "PASS" else "PASS"))
+    if stages.get("G"):
+        g = stage_g(stages["G"], n_perm, out)
+        parts.append(("G v3", g["label"]))
+        reported_g(stages["G"], n_perm, out)
+    else:
+        out("G: no rows (stage G is part of stack-1)")
+        parts.append(("G v3", "NO VERDICT"))
+    held = set(HELD_CELLS) | {c for c in ab["held"] if c.split("/")[0] in CORE_STAGES + ("L",)}
+    c = core(stages, held, n_perm, owed, out)
+    if c is None:
+        out("CORE: no A R P M rows (stack-2)")
+        parts.append(("core", "NO VERDICT"))
+    else:
+        parts.append(("core", c["verdict"]))
+    if not stages.get("C"):
+        out("C: no rows (stage C is part of stack-1)")
+        parts.append(("C", "NO VERDICT"))
+    if stops:
+        out(f"STOP: {stops} stage(s) carry a STOP label (fs_over > 0 on an S / F1 row): PASS is withheld")
+        parts.append(("STOP", "NO VERDICT"))
+    gate_silent, f1_silent = blind_reports(stages)
+    if gate_silent:
+        out("GUARD-BLIND gate: no S row has hand_bind > 0")
+        parts.append(("gate member", "GUARD-BLIND"))
+    if f1_silent:
+        out("GUARD-BLIND F1 (reported, does not change the label): no F1 row shows timer_wanted=1")
+    elif not any(r["arm"] == "F1" for s in stages.values() for r in s):
+        out("F1: no rows")
+    for name, lab in parts:
+        out(f"PART {name}: {lab}")
+    label = combine(parts)
+    out("CALIBRATION-OWED: the two-seat A/A (B2 vs B above, the same binary) is not yet read against a registered limit; no label is final until it is")
+    out("A3-A7 NOT-BUILT: the requirement readings are not computed by this scorer")
+    out(f"STACK-LABEL {label}")
+    return {"label": label, "parts": parts, "absolute": ab, "core": c}
+
+
+def main(argv):
+    if not argv or argv[0] != "score":
+        print(__doc__)
+        return 2
+    label, outp, n_perm, stages, stops = None, None, pb.N_PERM, {}, 0
+    it = iter(argv[1:])
+    for a in it:
+        if a == "--label":
+            label = next(it)
+        elif a == "--out":
+            outp = next(it)
+        elif a == "--nperm":
+            n_perm = int(next(it))
+        elif a == "--stops":
+            stops = int(next(it))
+        else:
+            s, _, p = a.partition("=")
+            stages[s] = [r for q in p.split(",") if q for r in rw.load_rows(q)]
+    lines = []
+    if label:
+        lines.append(f"STACK-SESSION {label}")
+    score_session(stages, n_perm=n_perm, out=lines.append, stops=stops)
+    text = "\n".join(lines) + "\n"
+    if outp:
+        with open(outp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
