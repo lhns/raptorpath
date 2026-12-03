@@ -490,6 +490,9 @@ running run is always lost, so P(dead after k attempts) = (1 − q)^(3k − 1): 
 - **At the session's first Handshake the stamp is a no-op.** The path's `last_report` is seeded to `now` when the
   path is added (`scheduler/path.rs:138`), after the Handshake was read, and `touch_path_at` only moves forward
   (`scheduler/mod.rs:398`). So rows without a death stay byte-identical (the screen's identity witness).
+  **Correction (`leg-rejoin-owner-loop.md` §5.3):** true for runtime paths only. Initial paths are added to the
+  scheduler before their handshake (`net/mod.rs:749–763`), so the first verified read moves `last_report` forward
+  by the handshake's wait; harmless wherever an arrival precedes the first dead-path check.
 - **After the revival, the existing rules carry it.** Reports, pings and placement resume on the now-live leg. No
   new message type, no Ping on the new connection.
 
@@ -698,7 +701,8 @@ P_false(H) = a_i · S_i(H)   (§2.3, b̂ frozen at silence onset),   c_hold,i = 
 - Building still needs:
   - ADR-0085 accepted;
   - the paper paragraph (§8.8) landed first: done, paper §5.12;
-  - a short design review of the path owner's reconnect loop (new transport code).
+  - a short design review of the path owner's reconnect loop (new transport code): designed in
+    `leg-rejoin-owner-loop.md`, review pending.
 - The coordinator's reading (2026-12-03): the doc and ADR merge (Proposed); build-ready once those three are done.
 - The order relative to the b̂ defect affects the screen, not the build.
 
