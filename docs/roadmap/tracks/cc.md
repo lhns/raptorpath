@@ -49,6 +49,7 @@ flowchart TB
     cc_defect_bbrrs_c8_delay>"⚠ Our BBR without the<br/>gate moves the slow<br/>leg's queue into quinn"]
     cc_defect_bbrrs_bhat_overread>"⚠ Our BBR's rate<br/>estimate over-reads<br/>under jitter"]
     cc_defect_bbrrs_startup_window>"⚠ Start-up window held<br/>at twice init"]
+    cc_vm_bbr_stack_session["○ Scored VM session:<br/>BBR plus gate"]
     cc_cubic_substrate ~~~ cc_early_delay_cc
     cc_aimd_v1 ~~~ cc_copa_lite
     cc_aimd_v1 ~~~ cc_btlbw_recovery
@@ -95,7 +96,7 @@ flowchart TB
     cc_fix_copa_floor_ratchet ~~~ cc_defect_bbrrs_c8_delay
     cc_fix_bbrrs_ack_height ~~~ cc_defect_bbrrs_bhat_overread
     cc_fix_bbrrs_loaded_floor ~~~ cc_defect_bbrrs_startup_window
-    cc_defect_bbrrs_c8_delay ~~~ cc_defect_bbrrs_startup_window
+    cc_defect_bbrrs_c8_delay ~~~ cc_vm_bbr_stack_session
     cc_cubic_substrate -.-> cc_bbr_default
     cc_aimd_v1 -.-> cc_early_delay_cc
     cc_copa_lite -.-> cc_defect_copa_minrtt
@@ -122,6 +123,7 @@ flowchart TB
     cc_vm_bbrrs_alone_guard --> cc_bbrrs_promote
     cc_bbrrs_promote --> cc_hybrid
     cc_user_adr68_direction --> cc_hybrid
+    cc_bbrrs_r2 --> cc_vm_bbr_stack_session
     linkStyle 49,52 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
@@ -147,7 +149,7 @@ flowchart TB
     class cc_user_continue_bbrrs,cc_user_pacing_s3,cc_user_adr68_direction decided
     class cc_pacing_audit,cc_pacing_seam waiting
     class cc_pacing_seam_reading,cc_copa_consumers,cc_bbrrs_promote,cc_fix_copa_minrtt_loop blocked
-    class cc_vm_bbrrs_alone_guard,cc_fix_copa_floor_ratchet,cc_fix_bbrrs_ack_height next
+    class cc_vm_bbrrs_alone_guard,cc_fix_copa_floor_ratchet,cc_fix_bbrrs_ack_height,cc_vm_bbr_stack_session next
 ```
 <!-- END GENERATED: track-cc -->
 
@@ -197,6 +199,7 @@ flowchart TB
 | `cc-defect-quinn-bhat-low` | Quinn BBR bandwidth estimate follows clock | defect-verdict | no-cargo | done | unrated | 2026-12-03 | 2026-12-03 |  |  |  |  | docs/derivations/quinn-bhat.md; raptorpath/src/transport/cc_sim.rs quinn_bhat_is_one_packet_per_clock_step |
 | `cc-defect-quinn-bhat-vm-overread` | Quinn BBR over-reads bandwidth on VM | defect-verdict | no-cargo | done | unrated | 2026-12-03 | 2026-12-03 | cc-defect-quinn-bhat-low |  |  |  | docs/derivations/quinn-vm-overread.md; docs/derivations/quinn-vm-overread/analyze.out |
 | `cc-defect-bbrrs-startup-window` | Start-up window held at twice init | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  | docs/derivations/bbrrs-vs-reference.md |
+| `cc-vm-bbr-stack-session` | Scored VM session: BBR plus gate | research | vm | next | unrated |  |  | cc-bbrrs-r2 |  |  |  | docs/derivations/bbr-scoring-audit.md; docs/derivations/reg-bbr-stack-promotion.md |
 
 ### Details per node
 
@@ -243,6 +246,7 @@ flowchart TB
 | `cc-defect-quinn-bhat-low` | Quinn BBR bandwidth estimate follows clock |  |  | quinn estimates link speed from one packet over the time since the previous driver poll, so the estimate follows the clock: about 10 Mbit/s on the simulator's 1 ms clock, several times too high on real machines. The tiny window that let the simulator lose its fast leg every 10 s exists only in the simulator; 474 VM rows show no leg death. | From leg-liveness (2026-12-03). Diagnosed in quinn-bhat.md (Fable-reviewed): b-hat <= s_max / poll gap, raise-only. Sim: b-hat 1 267 B/ms on every leg, ProbeRtt window 4-6 datagrams. VM: ProbeRtt windows 256-729 datagrams; 0 leg deaths in 474 stock-quinn c8 rows (about 13 expected at the sim's rate). No product fix for the death chain (BbrConfig exposes only initial_window). The VM over-read is its own defect (cc-defect-quinn-bhat-vm-overread); the sim-arm policy is meas-sim-main-arm-bracket. |  |  |  |  |
 | `cc-defect-quinn-bhat-vm-overread` | Quinn BBR over-reads bandwidth on VM | Wire RTT, leg 0: an effect, by law and by rows. |  | On real machines quinn's bandwidth estimate is several times the link, set by a host-timing extreme, so main's fast-leg queue sits at a different level in every run (69-203 ms round trip on a 10 ms path); any result scored on main's round trip or in-order delay inherits that spread. | quinn-bhat.md section 5.1: b-hat*m-hat 342-973 datagrams per row (>= 2.1x link unconditionally, >= 4.3x if m-hat <= 8 ms). Leg-0 wire RTT = qcwnd/C within 2 ms on 33 of 36 c8 rows (Spearman 1.00). Leg 1 dips 0.37-1.7 MB vs a 100 kB BDP, wire RTT p50 296 ms. Effect on goodput, delay and store unmeasured. Next: measure it from stored rows (same-seed reps' spread in wire RTT and in-order delay against per-row b-hat*m-hat); remedy track is bbr_rs (K10), whose own leg-0 over-read is open. ledger: K14 2026-12-03: 2026-12-03 measured from 2 444 stored VM rows (quinn-vm-overread.md, Fable-reviewed): leg-0 wire RTT follows the per-row ProbeRtt dip at the window law's slope (within-group 19.2 ms per 100 datagrams on c8, 20.9 on c2, against 20; measured over predicted median 1.05); no goodput cost and no attributable in-order effect, both only under the pinned store cap (F01, store-defect-cap-constant). No registered clause is at risk from the dip; twelve in-order clauses sit inside the total host spread. The over-read persists on main; remedy track cc-defect-bbrrs-bhat-overread. ledger: K14 |  |  |  |  |
 | `cc-defect-bbrrs-startup-window` | Start-up window held at twice init |  |  | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. | bbrrs-vs-reference section 3.4 item 5 and 3.6 (reviewed): held W 477 749-479 119 B on every cc_sim app-limited row while b-hat differs 2x (rule 18); VM 69b L gate arm 6/6 hold 60 s at 383-385 datagrams; 69b P ratchets to 532-591 kB (K15's beta_0 rows). The clause is v1's own (tcp_bbr.c:542); the 200-packet constant is quinn's. Next: the section 3.6 VM row (c8, static store W 320, n = 6, 60 s; prediction: held W >= 2 init minus one ACK event and ratcheting; falsified if it tracks 2.885 b-hat m-hat within 10 %), batched; then the constant as a one-line candidate shown from cold. Related: K15 (reg-gate-static-screen). ledger: K17 |  |  |  |  |
+| `cc-vm-bbr-stack-session` | Scored VM session: BBR plus gate |  |  | The next scored real-network test of our BBR together with the hand-off gate against main, under a revised clause set that drops the measures that cannot judge (c2 throughput at the link ceiling, CPU across stages) and adds absolute checks (every run finishes, no window collapse, honest loss feed), with the gate's CPU fix reported. | 2026-12-03 from bbr-scoring-audit (reviewed twice): G1 (bbr_rs + gate) failed on c2 goodput -0.52 % and CPU +3-9 % while cutting in-order delay 8-37x; G3 (bbr_rs alone) fails robustly on c8 in-order delay. Draft docs/derivations/reg-bbr-stack-promotion.md: S = bbr_rs + gate scored against B (rank-minp, clause set v3: wire overhead replaces c2 goodput, CPU a trade at stage G with S/B <= 1.12, A1/A2/A8 absolute on both arms); F1 reported; arms G: B, B', Z, S, F1; core A, R, P, M: B, Z, S; C: B, S; CAND gate-cpu-up 84417565; three sessions 3.3 h, 4.4 h, 2.0 h. Predicted FAIL via Realtime c2 goodput (0.972) unless the owner names it a trade; stage G predicted TRADE. Owed before VM contact: clause set v3 status entry, pinned shas, harness pieces (section 8), Fable review of the registration, the offbulk-2 A/A read. Owner: default flip; CPU price (+12 % at Bulk for 8-37x lower in-order delay); Realtime -2.8 % for 117 -> 32 ms. |  |  |  |  |
 
 ### Folded items per node
 

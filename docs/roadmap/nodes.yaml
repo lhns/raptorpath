@@ -12237,3 +12237,25 @@ nodes:
   overview: false
   plain: When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input.
   notes: 'bbrrs-vs-reference section 3.4 item 5 and 3.6 (reviewed): held W 477 749-479 119 B on every cc_sim app-limited row while b-hat differs 2x (rule 18); VM 69b L gate arm 6/6 hold 60 s at 383-385 datagrams; 69b P ratchets to 532-591 kB (K15''s beta_0 rows). The clause is v1''s own (tcp_bbr.c:542); the 200-packet constant is quinn''s. Next: the section 3.6 VM row (c8, static store W 320, n = 6, 60 s; prediction: held W >= 2 init minus one ACK event and ratcheting; falsified if it tracks 2.885 b-hat m-hat within 10 %), batched; then the constant as a one-line candidate shown from cold. Related: K15 (reg-gate-static-screen). ledger: K17'
+
+- id: cc-vm-bbr-stack-session
+  title: 'Scored VM session: BBR plus gate'
+  track: cc
+  kind: research
+  state: next
+  outcome: unrated
+  evidence:
+  - docs/derivations/bbr-scoring-audit.md
+  - docs/derivations/reg-bbr-stack-promotion.md
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - cc-bbrrs-r2
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The next scored real-network test of our BBR together with the hand-off gate against main, under a revised clause set that drops the measures that cannot judge (c2 throughput at the link ceiling, CPU across stages) and adds absolute checks (every run finishes, no window collapse, honest loss feed), with the gate's CPU fix reported.
+  notes: '2026-12-03 from bbr-scoring-audit (reviewed twice): G1 (bbr_rs + gate) failed on c2 goodput -0.52 % and CPU +3-9 % while cutting in-order delay 8-37x; G3 (bbr_rs alone) fails robustly on c8 in-order delay. Draft docs/derivations/reg-bbr-stack-promotion.md: S = bbr_rs + gate scored against B (rank-minp, clause set v3: wire overhead replaces c2 goodput, CPU a trade at stage G with S/B <= 1.12, A1/A2/A8 absolute on both arms); F1 reported; arms G: B, B'', Z, S, F1; core A, R, P, M: B, Z, S; C: B, S; CAND gate-cpu-up 84417565; three sessions 3.3 h, 4.4 h, 2.0 h. Predicted FAIL via Realtime c2 goodput (0.972) unless the owner names it a trade; stage G predicted TRADE. Owed before VM contact: clause set v3 status entry, pinned shas, harness pieces (section 8), Fable review of the registration, the offbulk-2 A/A read. Owner: default flip; CPU price (+12 % at Bulk for 8-37x lower in-order delay); Realtime -2.8 % for 117 -> 32 ms.'
