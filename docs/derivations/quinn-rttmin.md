@@ -216,7 +216,7 @@ initial pacing rate  =  init_cwnd / m̂   (once)                                
 ## 6. Follow-ups (proposed, not built)
 
 1. **Stamp age.** First try what exists:
-   - Run the deep runtime observer, `RWM_RTOBS=2`, and read its `[TASK] task=qep-p<k>` line (`task_obs.rs:454–456`).
+   - Run the deep runtime observer, `RWM_RTOBS=2`, and read its `[TASK] task=qep-client-p<k>` line (`task_obs.rs:445–470`; name corrected 2026-12-03, quinn-stamp-main.md).
      It gives `max_poll_us`, `long_polls`, and `asl_inv_us` / `asl_none_us`: time inside one endpoint-driver poll,
      and involuntary or unattributed off-CPU time.
    - An early stamp needs a long poll, so this bounds the mechanism with no new code.

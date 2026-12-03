@@ -8058,7 +8058,7 @@ nodes:
   folded: []
   overview: false
   plain: Making our BBR controller the default, recorded as a new architecture decision.
-  notes: 'Law ledger: K09 (rank 9, P1): replace quinn BBR as the default substrate. Done when: a new ADR supersedes ADR-0054''s default and the bbr_rs code, [QCC] gauges and cc_sim merge to main after a guard v2 PASS. Was titled ''bbr_rs promotion''. ledger: K09'
+  notes: 'Law ledger: K09 (rank 9, P1): replace quinn BBR as the default substrate. Done when: a new ADR supersedes ADR-0054''s default and the bbr_rs code, [QCC] gauges and cc_sim merge to main after a guard v2 PASS. Was titled ''bbr_rs promotion''. ledger: K09 2026-12-03: 2026-12-03: the remedy for quinn''s early-stamped minimum RTT on main (meas-defect-quinn-rttmin-below-prop, quinn-stamp-main: m-hat latched at 0 on about half of main''s long c1 path-rows) is our BBR''s own clocks; no product fix exists in quinn. ledger: K16'
 - id: cc-hybrid
   title: BBR/Copa hybrid build
   track: cc
@@ -8197,7 +8197,7 @@ nodes:
   title: Honest link-rate and delay measurements
   track: store
   kind: law
-  state: next
+  state: in-progress
   outcome: unrated
   evidence:
   - law ledger rows E04, E03
@@ -8211,12 +8211,12 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: no-cargo
-  start: ''
+  start: 2026-12-03
   end: ''
   folded: []
   overview: true
   plain: 'An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix.'
-  notes: 'Law ledger: E04, E03. Ranks 1-2, ships with F01 (store-engine-form-impl). OPEN RESEARCH PROBLEM. Seven failed attempts, all already in the tree: the send-interval sampler under-reads x0.1-0.5 (§23) and the quinn-rate and loop-time options fail (§24, both store-input-search); bbr_rs''s delivered rate is circular at c2 (§27, store-input-search); the derivation from committed ledgers NONE-CLOSES (§34, store-input-search); receiver dispersion is NOT-YET (§36, §40, store-engine-form); the netem-oracle L converges only at c2 (§43b, store-engine-form); the power-seeking law is not viable (§29, store-power-law). Untested candidates: for RTprop, quinn''s wire rtt.min() and bbr_rs''s m-hat; for the rate, bbr_rs''s b-hat or a law that needs no rate. The bbr_rs estimates come from the round-2 work, hence the edge to cc-bbrrs-r2. Fallback if no honest input is found: ship the law with the N·pool ceiling as a declared resource bound outside the law (FORMULA-FIRST provenance class), its bind fraction gauged and reported on every battery, and the inputs marked DISHONEST-INPUT in the ledger with the store law left open. Done when: a derivation in the paper names a link-rate source the store cap does not itself set (or a law that needs none) and an RTprop from a wire clock, each with a test that it reads the link at c8 within a stated bound; or, failing that, the fallback above is written into the paper and the ledger. Ships in one change and one battery with the store-law fix. Was titled ''Honest rate and delay inputs''. ledger: E03, E04, F01 2026-12-01 ledger wave inputs group (unreviewed): the store''s time law reads no rate estimator, so this node may close by its ''a law that needs none'' exit; the max-rate over-read is L x J_max / 1 ms (acks per 1 ms slice). 2026-12-02: 2026-12-02 store-holding-time.md: quinn rtt.min() is a lifetime floor statistic (0.40-0.43 of the knee) and reads below propagation on 23 of 24 c1d path-rows (down to 0.00 ms); bbr_rs b-hat reads 1.01-1.06x the link on the VM but exists only under bbr_rs and was never read with the store binding near the knee. 2026-12-03: 2026-12-03 plan 70''s stage C (our BBR''s rate estimate under a binding store) was withdrawn before any row after review (vacuous witness, wrong interval floor, peak-hold under app-limit, closed-loop statistic dropped); redesign = a host bench first (reg-c8-store-place.md section 3.2).'
+  notes: 'Law ledger: E04, E03. Ranks 1-2, ships with F01 (store-engine-form-impl). OPEN RESEARCH PROBLEM. Seven failed attempts, all already in the tree: the send-interval sampler under-reads x0.1-0.5 (§23) and the quinn-rate and loop-time options fail (§24, both store-input-search); bbr_rs''s delivered rate is circular at c2 (§27, store-input-search); the derivation from committed ledgers NONE-CLOSES (§34, store-input-search); receiver dispersion is NOT-YET (§36, §40, store-engine-form); the netem-oracle L converges only at c2 (§43b, store-engine-form); the power-seeking law is not viable (§29, store-power-law). Untested candidates: for RTprop, quinn''s wire rtt.min() and bbr_rs''s m-hat; for the rate, bbr_rs''s b-hat or a law that needs no rate. The bbr_rs estimates come from the round-2 work, hence the edge to cc-bbrrs-r2. Fallback if no honest input is found: ship the law with the N·pool ceiling as a declared resource bound outside the law (FORMULA-FIRST provenance class), its bind fraction gauged and reported on every battery, and the inputs marked DISHONEST-INPUT in the ledger with the store law left open. Done when: a derivation in the paper names a link-rate source the store cap does not itself set (or a law that needs none) and an RTprop from a wire clock, each with a test that it reads the link at c8 within a stated bound; or, failing that, the fallback above is written into the paper and the ledger. Ships in one change and one battery with the store-law fix. Was titled ''Honest rate and delay inputs''. ledger: E03, E04, F01 2026-12-01 ledger wave inputs group (unreviewed): the store''s time law reads no rate estimator, so this node may close by its ''a law that needs none'' exit; the max-rate over-read is L x J_max / 1 ms (acks per 1 ms slice). 2026-12-02: 2026-12-02 store-holding-time.md: quinn rtt.min() is a lifetime floor statistic (0.40-0.43 of the knee) and reads below propagation on 23 of 24 c1d path-rows (down to 0.00 ms); bbr_rs b-hat reads 1.01-1.06x the link on the VM but exists only under bbr_rs and was never read with the store binding near the knee. 2026-12-03: 2026-12-03 plan 70''s stage C (our BBR''s rate estimate under a binding store) was withdrawn before any row after review (vacuous witness, wrong interval floor, peak-hold under app-limit, closed-loop statistic dropped); redesign = a host bench first (reg-c8-store-place.md section 3.2). 2026-12-03: 2026-12-03 store-inputs-bbrrs (registered eca7372f, 236 bbr_rs path-rows on cae42aff, reviewed): no wire estimator is a store input. m-hat not adopted: within a row it spreads beyond q, rises with load and reads low for the law (the registered no-queue bound was mis-specified; verdict stands as registered). b-hat not adopted: over-reads 7-9 % (+7 % at J = 0 on c1s) and ratchets to 1.17-1.22 while app-limited. Fallback drafted (store-inputs-bbrrs.md section 8): cap = clamp(ceil(ask), 10, N*pool) as a declared resource bound with a gauged bind fraction, inputs DISHONEST-INPUT; the pool value (2048, no provenance) is the owner''s. Closes when the owner declares the pool and the section 6.1 text lands. A b-hat reopen goes through the host bench first. ledger: E03, E04'
 - id: rec-wire-clock-derivation
   title: Recovery-clock derivation (wire clock)
   track: rec
@@ -11975,7 +11975,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Under delay jitter our BBR''s max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter.'
-  notes: 'Found by the round-4 review (2026-12-03, bbrrs-upper-loop-r4-registration section 8). Not a gate for cc-fix-bbrrs-loaded-floor. 2026-12-03: 2026-12-03: carries the open remedy for quinn''s VM over-read on main (cc-defect-quinn-bhat-vm-overread, measured): our BBR is the remedy track, and its own leg-0 over-read (+23-29 % at the sim''s 1 ms grid, quinn-bhat.md section 5.2) is part of this node. ledger: K14'
+  notes: 'Found by the round-4 review (2026-12-03, bbrrs-upper-loop-r4-registration section 8). Not a gate for cc-fix-bbrrs-loaded-floor. 2026-12-03: 2026-12-03: carries the open remedy for quinn''s VM over-read on main (cc-defect-quinn-bhat-vm-overread, measured): our BBR is the remedy track, and its own leg-0 over-read (+23-29 % at the sim''s 1 ms grid, quinn-bhat.md section 5.2) is part of this node. ledger: K14 2026-12-03: 2026-12-03 VM (store-inputs-bbrrs.md 6.3, 7.2): b-hat 1.09 x C_q on c2-type legs, 1.07 on the c3 leg, 1.07 at c1s with J = 0 (jitter alone does not explain it); ratchets to 1.17-1.22 while app-limited. Proposed mechanism (reviewer-derived, unchecked): the ack span carries a falling return delay or host ack-timing noise. Next: settle the sim unit (1.024 baseline), one cc_sim control with return jitter off and forward jitter on (predicted 1.000), then a K10 verdict. No cheap correction: an exact one needs a receiver clock. ledger: K10'
 
 - id: meas-void-source-collapse
   title: Void class for late source collapses
@@ -12180,38 +12180,40 @@ nodes:
   title: Measure how stale quinn's stamp is
   track: meas
   kind: instrument
-  state: next
-  outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  state: done
+  outcome: mixed
+  evidence:
+  - docs/derivations/quinn-stamp-main.md
+  verdict_quote: 'A. Stamp age: no stored row measures it at c1, and none carries quinn''s minimum beside the gauge.'
   headline: ''
   depends_on:
   - meas-defect-quinn-rttmin-below-prop
   replaced_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-03
+  end: 2026-12-03
   folded: []
   overview: false
   plain: Read how long quinn's endpoint driver spends inside one poll (the time that ages its receive stamp) from the existing task-observation line, before building any new gauge.
-  notes: 'quinn-rttmin.md section 6: RWM_RTOBS=2 [TASK] task=qep-p<k> carries max_poll_us, long_polls, asl_inv_us/asl_none_us (task_obs.rs:454-456), no new code. A new max(a_e - now) gauge would be an upper bound and changes the binary (batch with VM work). Same stamp drives quinn''s b-hat (K14). ledger: K16'
+  notes: 'quinn-rttmin.md section 6: RWM_RTOBS=2 [TASK] task=qep-p<k> carries max_poll_us, long_polls, asl_inv_us/asl_none_us (task_obs.rs:454-456), no new code. A new max(a_e - now) gauge would be an upper bound and changes the binary (batch with VM work). Same stamp drives quinn''s b-hat (K14). ledger: K16 2026-12-03: Stored deep-gauge rows bound stamp age at c8 only (endpoint polls >= 2 ms on 27 of 114 path-rows; class ''no switch counted''). c1 needs 6 c1d + 6 c1s bbr_rs rows with RWM_RTOBS=2 (quinn-stamp-main.md section A); not queued: quinn-BBR characterisation stops here.'
 
 - id: meas-quinn-rttmin-main-effect
   title: Effect of the early stamp on main
   track: meas
   kind: research
-  state: next
-  outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  state: done
+  outcome: successful
+  evidence:
+  - docs/derivations/quinn-stamp-main.md
+  verdict_quote: 'B. Effect on main: on main''s long c1 rows quinn''s m-hat reads 0 us on about half the path-rows.'
   headline: ''
   depends_on:
   - meas-defect-quinn-rttmin-below-prop
   replaced_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-03
+  end: 2026-12-03
   folded: []
   overview: false
   plain: Screen stored long runs of main on single- and two-path cells for quinn's probe window at each 10 s mark, to see whether main's controller actually runs on the latched-low minimum round trip, before spending VM time.
-  notes: 'quinn-rttmin.md section 6: only ProbeRtt (0.75 b-hat m-hat, no ack-height term) exposes m-hat alone; K14''s over-read confounds b-hat. Adds c1d and a count over status section 47''s single c1s row (5 808 B at the marks). ledger: K16'
+  notes: 'quinn-rttmin.md section 6: only ProbeRtt (0.75 b-hat m-hat, no ack-height term) exposes m-hat alone; K14''s over-read confounds b-hat. Adds c1d and a count over status section 47''s single c1s row (5 808 B at the marks). ledger: K16 2026-12-03: 69c2 5 GB main rows: quinn BBR''s ProbeRtt window is init_cwnd (m-hat = 0, latched) on 14/24 c1d (rule-free) and 4/12 c1s path-rows, 4 MTU on 2 + 2; the same session''s bbr_rs arm reads quinn''s minimum below 2 ms on 36/36. Goodput cost not measured. ledger: K16'
