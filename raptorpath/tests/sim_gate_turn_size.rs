@@ -97,15 +97,31 @@ struct Read {
     src2: f64,
     /// Share of late `[SPAN]` ticks with rr < 0.05.
     rr_low: f64,
+    /// The last tick at which the data sender's source total grew, and the median
+    /// `spare_bind` and turns per tick over late ticks up to it (the sending phase; a
+    /// ρ < 1 run whose object never completes idles to the time limit after it).
+    end_s: f64,
+    sb_act: f64,
+    turns_act: f64,
 }
 
 fn read(r: &ChildRun, from_s: f64) -> Read {
     let (mut hb, mut sb, mut turns, mut l, mut beta) = (vec![], vec![], vec![], vec![], vec![]);
+    let mut act: Vec<(f64, f64, f64)> = vec![];
+    // Both peers print `[DIAG]` then `[HOFF]` (and `[SPAN]`) from one report call
+    // (`diag.rs` `report`). The receiver's sender sends only acks and its perf ack (a
+    // few source symbols), so a `[DIAG]` whose source total is below the running
+    // maximum is the receiver's, and the lines after it up to the next `[DIAG]` are too.
+    let mut data = true;
+    let mut end_s = 0.0;
     let (mut pos, mut nh, mut first_hb) = (0usize, 0usize, f64::NAN);
     let mut cum: Vec<(f64, f64, f64)> = vec![(0.0, 0.0, 0.0)];
     let (mut rr_low, mut nr) = (0usize, 0usize);
     for ln in r.log.lines() {
         if let Some(t) = tick(ln, "[HOFF]") {
+            if !data {
+                continue;
+            }
             let Some(i) = ln.find(" p0[") else { continue };
             let p = &ln[i..];
             let h = field(p, " hand_bind=").unwrap_or(f64::NAN);
@@ -116,6 +132,7 @@ fn read(r: &ChildRun, from_s: f64) -> Read {
                 hb.push(h);
                 sb.push(field(p, " spare_bind=").unwrap_or(f64::NAN));
                 turns.push(field(p, " n=").unwrap_or(f64::NAN));
+                act.push((t, *sb.last().unwrap(), *turns.last().unwrap()));
                 l.push(field(p, " L=").unwrap_or(f64::NAN));
                 beta.push(field(p, " beta=").unwrap_or(f64::NAN));
                 nh += 1;
@@ -124,15 +141,19 @@ fn read(r: &ChildRun, from_s: f64) -> Read {
         } else if let Some(t) = tick(ln, "[DIAG]") {
             if let Some(i) = ln.find(" cum=") {
                 let v: Vec<f64> = ln[i + 5..].split([' ', '/']).take(2).filter_map(|x| x.parse().ok()).collect();
-                // Both peers print `[DIAG]`; the receiver's sender sends only acks and its perf ack
-                // (a few source symbols). The data sender's totals are monotone and dominate, so a
-                // line below the running maximum is the other peer's.
-                if v.len() == 2 && v[0] >= cum.last().unwrap().1 {
-                    cum.push((t, v[0], v[1]));
+                if v.len() == 2 {
+                    let prev = cum.last().unwrap().1;
+                    data = v[0] >= prev;
+                    if data {
+                        if v[0] > prev {
+                            end_s = t;
+                        }
+                        cum.push((t, v[0], v[1]));
+                    }
                 }
             }
         } else if let Some(t) = tick(ln, "[SPAN]") {
-            if t >= from_s {
+            if data && t >= from_s {
                 if let Some(rr) = field(ln, " rr=") {
                     nr += 1;
                     rr_low += usize::from(rr < 0.05);
@@ -158,13 +179,17 @@ fn read(r: &ChildRun, from_s: f64) -> Read {
         cs_early: ratio(e.2, e.1),
         src2: e.1,
         rr_low: rr_low as f64 / nr.max(1) as f64,
+        end_s,
+        sb_act: med(act.iter().filter(|a| a.0 <= end_s).map(|a| a.1).collect()),
+        turns_act: med(act.iter().filter(|a| a.0 <= end_s).map(|a| a.2).collect()),
     }
 }
 
 fn line(name: &str, seed: u64, x: &Read) -> String {
     format!(
-        "TURN {name:<14} seed={seed} {} virt={:.2}s turns/tick={:.0} hand_bind={:.3} (>0 on {:.2} of ticks, first {:.2}s) spare_bind={:.3} L={:.2}ms beta={:.1} cod/src<2s={:.3} late={:.3} src@2s={:.0} rr<0.05={:.2}",
-        x.outcome, x.virt_s, x.turns, x.hb, x.hb_pos, x.first_hb, x.sb, x.l_ms, x.beta, x.cs_early, x.cs_late, x.src2, x.rr_low
+        "TURN {name:<14} seed={seed} {} virt={:.2}s turns/tick={:.0} hand_bind={:.3} (>0 on {:.2} of ticks, first {:.2}s) spare_bind={:.3} L={:.2}ms beta={:.1} cod/src<2s={:.3} late={:.3} src@2s={:.0} rr<0.05={:.2} sending_to={:.2}s: turns/tick={:.0} spare_bind={:.3}",
+        x.outcome, x.virt_s, x.turns, x.hb, x.hb_pos, x.first_hb, x.sb, x.l_ms, x.beta, x.cs_early, x.cs_late, x.src2, x.rr_low,
+        x.end_s, x.turns_act, x.sb_act
     )
 }
 
@@ -195,6 +220,19 @@ fn cells() -> Vec<(&'static str, &'static str, bool, bool, usize, Vec<(&'static 
         ("c_frames10", "10/33+70000", (70_000 + 10 * 182) * 494),
         ("c_frames20", "20/33+70000", (70_000 + 20 * 182) * 494),
         ("c_frames40", "40/33+70000", (70_000 + 40 * 182) * 494),
+    ] {
+        v.push((name, "realtime", true, true, bytes, vec![("RWM_PERF_BURST", burst)], 4.0));
+        let nogate: &'static str = Box::leak(format!("{name}_ng").into_boxed_str());
+        v.push((nogate, "realtime", true, false, bytes, vec![("RWM_PERF_BURST", burst)], 4.0));
+    }
+    // Post hoc, added after the seed-42 rows (doc §9.1). The ρ < 1 stall: the same cells gate off.
+    v.push(("b_auto_rho_ng", "auto", false, false, 60 * MB, vec![], 2.0));
+    v.push(("b_rt_rho_ng", "realtime", false, false, 40 * MB, vec![], 2.0));
+    // Frames above β, revised setup: k = 10..40 sat below the frame-phase β (≈ 108), so k = 200 and 400
+    // (24 and 48 Mbit/s of payload every 33 ms, headroom kept).
+    for (name, burst, bytes) in [
+        ("c_frames200", "200/33+70000", (70_000 + 200 * 182) * 494),
+        ("c_frames400", "400/33+70000", (70_000 + 400 * 182) * 494),
     ] {
         v.push((name, "realtime", true, true, bytes, vec![("RWM_PERF_BURST", burst)], 4.0));
         let nogate: &'static str = Box::leak(format!("{name}_ng").into_boxed_str());
