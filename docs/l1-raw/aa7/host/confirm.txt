@@ -1,0 +1,20 @@
+rows 24 cells {'c8-100'} arms ['B', 'C']
+shas {'e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73'} seeds ['43', '8'] bytes {600000000} status {'LIVE'}
+seats [('B', 'BASE'), ('C', 'CAND')]
+ledger order equals confirm-order.txt: True
+seconds 51.209147 54.680739
+CONFIRM pool p (rank-minp, 5 clauses, N_PERM 10000, seed 4141) = 0.0136 argmin (('A', 'c8-100'), 'cpu_srv/GB')
+  coded_share          p=0.1662 C/B=0.9826 d80=0.0252
+  cpu_cli/GB           p=0.0648 C/B=0.9771 d80=0.0218
+  cpu_srv/GB           p=0.0034 C/B=0.9442 d80=0.0840
+  goodput              p=0.2830 C/B=0.9950 d80=0.0077
+  inorder_delay_mean   p=0.1968 C/B=0.9164 d80=0.1880
+T-window window_cell on fresh CAND rows: {'verdict': 'IN-BAND', 'n': 12, 'below': 1, 'unread': 0, 'allow': 1} CAND rows below 0.90: 1 BASE below: 1
+goodput B {'-': (1, 88.873), 'B': (5, 89.99), 'C': (6, 90.305)}
+goodput C {'B': (6, 89.534), 'C': (6, 89.865)}
+  goodput seed 43 (C after B): C/B 0.9959 exact2 p 0.5887
+  goodput seed 8 (B after C): C/B 0.9951 exact2 p 0.3939
+cpu_srv/GB B {'-': (1, 74.183), 'B': (5, 66.65), 'C': (6, 69.758)}
+cpu_srv/GB C {'B': (6, 64.058), 'C': (6, 63.858)}
+  cpu_srv/GB seed 43 (C after B): C/B 0.9576 exact2 p 0.0649
+  cpu_srv/GB seed 8 (B after C): C/B 0.9154 exact2 p 0.0411

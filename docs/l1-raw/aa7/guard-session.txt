@@ -1,0 +1,49 @@
+GUARD-FORM offbulk-v2 variant=identity registration=~/naa7/reg-aa.md
+GUARD-AA seats=equal expect=IDENTICAL
+GUARD-CALIB T-window cell=A/c8-100 arm=B rows=12 unread=0 below=1 min=0.8696 shares=0.9048,0.8696,1.0000,0.9444,0.9500,1.0000,1.0000,0.9524,1.0000,1.0000,1.0000,0.9545
+GUARD-CALIB-ROW T-window arm=B row=0 seed=43 rep=1 share=0.9048 share_wrtt=1.0000 nq=21/26 diluted=5 lag_s=0.3870 rtt_ms=387.0 wrtt_ms=94.0 period_s=0.6420 unread=-
+GUARD-CALIB-ROW T-window arm=B row=1 seed=8 rep=1 share=0.8696 share_wrtt=1.0000 nq=23/27 diluted=4 lag_s=0.4175 rtt_ms=417.5 wrtt_ms=112.0 period_s=0.6570 unread=-
+GUARD-CALIB-ROW T-window arm=B row=2 seed=43 rep=2 share=1.0000 share_wrtt=1.0000 nq=22/26 diluted=4 lag_s=0.4050 rtt_ms=405.0 wrtt_ms=114.0 period_s=0.6600 unread=-
+GUARD-CALIB-ROW T-window arm=B row=3 seed=8 rep=2 share=0.9444 share_wrtt=1.0000 nq=18/25 diluted=7 lag_s=0.3885 rtt_ms=388.5 wrtt_ms=151.0 period_s=0.6370 unread=-
+GUARD-CALIB-ROW T-window arm=B row=4 seed=43 rep=3 share=0.9500 share_wrtt=0.9500 nq=20/26 diluted=6 lag_s=0.4105 rtt_ms=410.5 wrtt_ms=185.0 period_s=0.6390 unread=-
+GUARD-CALIB-ROW T-window arm=B row=5 seed=8 rep=3 share=1.0000 share_wrtt=1.0000 nq=23/26 diluted=3 lag_s=0.3690 rtt_ms=369.0 wrtt_ms=73.0 period_s=0.6660 unread=-
+GUARD-CALIB-ROW T-window arm=B row=6 seed=43 rep=4 share=1.0000 share_wrtt=1.0000 nq=23/26 diluted=3 lag_s=0.4220 rtt_ms=422.0 wrtt_ms=140.0 period_s=0.6730 unread=-
+GUARD-CALIB-ROW T-window arm=B row=7 seed=8 rep=4 share=0.9524 share_wrtt=1.0000 nq=21/26 diluted=5 lag_s=0.3760 rtt_ms=376.0 wrtt_ms=101.5 period_s=0.6675 unread=-
+GUARD-CALIB-ROW T-window arm=B row=8 seed=43 rep=5 share=1.0000 share_wrtt=1.0000 nq=22/26 diluted=4 lag_s=0.4210 rtt_ms=421.0 wrtt_ms=158.0 period_s=0.6590 unread=-
+GUARD-CALIB-ROW T-window arm=B row=9 seed=8 rep=5 share=1.0000 share_wrtt=1.0000 nq=21/26 diluted=5 lag_s=0.4000 rtt_ms=400.0 wrtt_ms=123.0 period_s=0.6430 unread=-
+GUARD-CALIB-ROW T-window arm=B row=10 seed=43 rep=6 share=1.0000 share_wrtt=1.0000 nq=21/26 diluted=5 lag_s=0.4020 rtt_ms=402.0 wrtt_ms=106.5 period_s=0.6495 unread=-
+GUARD-CALIB-ROW T-window arm=B row=11 seed=8 rep=6 share=0.9545 share_wrtt=1.0000 nq=22/26 diluted=4 lag_s=0.4055 rtt_ms=405.5 wrtt_ms=106.0 period_s=0.6420 unread=-
+GUARD-CALIB T-window cell=A/c8-100 arm=C rows=12 unread=0 below=1 min=0.8750 shares=0.9091,0.8750,1.0000,1.0000,0.9583,0.9091,1.0000,1.0000,1.0000,1.0000,1.0000,1.0000
+GUARD-CALIB-ROW T-window arm=C row=0 seed=43 rep=1 share=0.9091 share_wrtt=1.0000 nq=22/26 diluted=4 lag_s=0.4220 rtt_ms=422.0 wrtt_ms=132.0 period_s=0.6330 unread=-
+GUARD-CALIB-ROW T-window arm=C row=1 seed=8 rep=1 share=0.8750 share_wrtt=1.0000 nq=16/26 diluted=10 lag_s=0.3980 rtt_ms=398.0 wrtt_ms=228.0 period_s=0.6675 unread=-
+GUARD-CALIB-ROW T-window arm=C row=2 seed=43 rep=2 share=1.0000 share_wrtt=1.0000 nq=21/26 diluted=5 lag_s=0.4095 rtt_ms=409.5 wrtt_ms=153.0 period_s=0.6415 unread=-
+GUARD-CALIB-ROW T-window arm=C row=3 seed=8 rep=2 share=1.0000 share_wrtt=1.0000 nq=20/26 diluted=6 lag_s=0.4320 rtt_ms=432.0 wrtt_ms=155.0 period_s=0.6390 unread=-
+GUARD-CALIB-ROW T-window arm=C row=4 seed=43 rep=3 share=0.9583 share_wrtt=1.0000 nq=24/26 diluted=2 lag_s=0.4215 rtt_ms=421.5 wrtt_ms=164.0 period_s=0.6380 unread=-
+GUARD-CALIB-ROW T-window arm=C row=5 seed=8 rep=3 share=0.9091 share_wrtt=0.9048 nq=22/26 diluted=4 lag_s=0.4010 rtt_ms=401.0 wrtt_ms=112.0 period_s=0.6400 unread=-
+GUARD-CALIB-ROW T-window arm=C row=6 seed=43 rep=4 share=1.0000 share_wrtt=1.0000 nq=14/25 diluted=11 lag_s=0.4060 rtt_ms=406.0 wrtt_ms=156.0 period_s=0.6485 unread=-
+GUARD-CALIB-ROW T-window arm=C row=7 seed=8 rep=4 share=1.0000 share_wrtt=1.0000 nq=16/26 diluted=10 lag_s=0.4290 rtt_ms=429.0 wrtt_ms=184.0 period_s=0.6440 unread=-
+GUARD-CALIB-ROW T-window arm=C row=8 seed=43 rep=5 share=1.0000 share_wrtt=1.0000 nq=23/26 diluted=3 lag_s=0.4160 rtt_ms=416.0 wrtt_ms=128.0 period_s=0.6450 unread=-
+GUARD-CALIB-ROW T-window arm=C row=9 seed=8 rep=5 share=1.0000 share_wrtt=1.0000 nq=17/26 diluted=9 lag_s=0.4120 rtt_ms=412.0 wrtt_ms=195.0 period_s=0.6580 unread=-
+GUARD-CALIB-ROW T-window arm=C row=10 seed=43 rep=6 share=1.0000 share_wrtt=1.0000 nq=21/26 diluted=5 lag_s=0.4200 rtt_ms=420.0 wrtt_ms=156.0 period_s=0.6410 unread=-
+GUARD-CALIB-ROW T-window arm=C row=11 seed=8 rep=6 share=1.0000 share_wrtt=1.0000 nq=25/26 diluted=1 lag_s=0.4085 rtt_ms=408.5 wrtt_ms=125.0 period_s=0.6300 unread=-
+GUARD-SEAT BASE commit=2f473d8332af59efa3742a0d6a134457e486dc46 bin_sha=e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73
+GUARD-SEAT MID commit=2f473d8332af59efa3742a0d6a134457e486dc46 bin_sha=-
+GUARD-SEAT CAND commit=2f473d8332af59efa3742a0d6a134457e486dc46 bin_sha=e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73 engine_tree=559a483be2c9517843c51329870d903456affd43
+GUARD-STAGES required=A,R,P,M,E,C closure=- depth=2 script=80c9ad79d87d45bc92c87cecc0a49ca40e1be3c4
+GUARD-STAGE A cell=c8-100 hint=auto delta=unset live=12/12+12/12 base_repair=ok law=ldm<i> law_reads=ACTS law_p=0.0125 k=1 truth=IN-BAND role=scored
+GUARD-CLAUSE A/c8-100/coded_share p=0.1662 d80=0.0252 cand_base=0.9826 sided=two
+GUARD-CLAUSE A/c8-100/cpu_cli/GB p=0.0648 d80=0.0218 cand_base=0.9771 sided=two
+GUARD-CLAUSE A/c8-100/cpu_srv/GB p=0.0034 d80=0.0840 cand_base=0.9442 sided=two
+GUARD-CLAUSE A/c8-100/goodput p=0.2830 d80=0.0077 cand_base=0.9950 sided=two
+GUARD-CLAUSE A/c8-100/inorder_delay_mean p=0.1968 d80=0.1880 cand_base=0.9164 sided=two
+GUARD-ABS T-loss stage=A cell=c8-100 base=0.981..1.015 cand=0.979..1.006 band=0.90..1.10 verdict=IN-BAND
+GUARD-ABS T-window stage=A cell=c8-100 base=- cand=0.875..1.000 band=0.90..1.00 verdict=IN-BAND rows=12 below=1 unread=0 allow=1
+GUARD-REPORT S_vs_S-1 family_p=1.0000 clauses=5 argmin=A/c8-100/goodput verdict=UNSCOREABLE
+GUARD-REPORT S-1_vs_B family_p=1.0000 clauses=5 argmin=A/c8-100/goodput verdict=UNSCOREABLE
+GUARD-ATTRIBUTION none
+GUARD-READOUT coded_share A/c8-100 p2=0.1978 predicted=none verdict=ok
+GUARD-READOUT inorder_delay A/c8-100 p2=0.1782 predicted=none verdict=ok
+GUARD-FAMILY clauses=5 p=0.0136 argmin=A/c8-100/cpu_srv/GB trade=none confirm=pending calibration=OWED
+GUARD-BASE-WITNESS stage=A cell=c8-100 leg=0 arm=B fed_over_truth n=12 min=0.9989 median=1.0012 max=1.0022 band=0.90..1.10 witness=IN-BAND
+GUARD-PARTIAL session=1 stages=A (the record's verdict is the host re-score of every pulled run dir)
+GUARD-VERDICT-PARTIAL NOT-IDENTICAL default_off=no cand=2f473d8332af59efa3742a0d6a134457e486dc46 base=2f473d8332af59efa3742a0d6a134457e486dc46 batch=2

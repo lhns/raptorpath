@@ -1,0 +1,32 @@
+LD-ALL start plan=offbulk-c load=0.00 0.13 0.36 1/394 2948784 2026-12-03T16:14:31Z
+LD-ALL precondition met procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.45 avg60=0.21 avg300=0.20 total=5908867362 2026-12-03T16:14:39Z
+LD-ALL plan offbulk-c budget: 7191s to LD_HARD (at least 2180s required: the worst case of the registration) 2026-12-03T16:14:40Z
+LOCK-TAKEN /tmp/rwm-vm.lock (noclobber + flock fd 10)
+LOCK-TAKEN ~/rp.lock (noclobber + flock fd 11)
+LD-ALL locks held; cotenants cargo=0 rustc=0 load=0.00 0.13 0.35; io=full avg10=0.45 avg60=0.21 avg300=0.20 total=5908867362 2026-12-03T16:14:40Z
+LD-ALL parser test ok 2026-12-03T16:19:27Z
+LD-ALL plan offbulk-c: the seats are built / installed by loopdiag_p69.sh (no shipped tree, no BASE tree here) 2026-12-03T16:19:27Z
+LD-ALL plan offbulk-c seats: BASE MID CAND stages: a reg=~/naa7/reg-aa.md 2026-12-03T16:19:27Z
+CONFIRM-ORDER rows=24 arms=B C C B B C C B B C C B B C C B B C C B B C C B (file /dev/shm/ldaa7/run/confirm-order.txt) 2026-12-03T16:19:28Z
+LD-ALL seat commits: BASE=prebuilt MID=prebuilt CAND=prebuilt  2026-12-03T16:19:28Z
+LD-ALL seat BASE: binary prebuilt from ~/naa4/ld/run/binsob/BASE-raptorpath (no build) 2026-12-03T16:19:28Z
+LD-ALL seat BASE binary e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73 equals its pin 2026-12-03T16:19:29Z
+LD-ALL seat BASE is offbulk-1's binary 2026-12-03T16:19:29Z
+LD-ALL seat MID: binary prebuilt from ~/naa4/ld/run/binsob/MID-raptorpath (no build) 2026-12-03T16:19:29Z
+LD-ALL seat MID binary e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73 equals its pin 2026-12-03T16:19:29Z
+LD-ALL seat MID is offbulk-1's binary 2026-12-03T16:19:29Z
+LD-ALL seat CAND: binary prebuilt from ~/naa4/ld/run/binsob/CAND-raptorpath (no build) 2026-12-03T16:19:29Z
+LD-ALL seat CAND binary e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73 equals its pin 2026-12-03T16:19:29Z
+LD-ALL seat CAND is offbulk-1's binary 2026-12-03T16:19:29Z
+LD-ALL A/A calibration: every seat one binary, marker /dev/shm/ldaa7/run/AA (the guard prints GUARD-AA and the per-arm window readings) 2026-12-03T16:19:29Z
+LD-ALL seats installed wall=1s 2026-12-03T16:19:29Z
+LD-ALL seat identity strings hold for BASE MID CAND 2026-12-03T16:19:29Z
+LD-ALL test parsers rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-03T16:31:57Z
+LD-ALL test bashtests rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-03T16:32:04Z
+LD-ALL suites done tfail=0 2026-12-03T16:32:04Z
+LD-ALL tools tests ok 2026-12-03T16:32:04Z
+LD-ALL stage a battery rc=0 wall=1386s 2026-12-03T16:55:10Z
+LD-ALL stage a end ok=1 fault=0 OBREPORT stage=A plan=obA rows=24;OBFAMILY p=0.0240 clauses=5 (this stage alone; the session's family is the guard's);STOPS-OB count=0 rows=none; 2026-12-03T16:55:11Z
+LD-ALL end plan offbulk-c stages=a not-ok=none cut-at-LD_HARD=none raptorpath=0 netns=0 2026-12-03T16:55:11Z
+LOCK-RELEASED /tmp/rwm-vm.lock
+LOCK-RELEASED ~/rp.lock

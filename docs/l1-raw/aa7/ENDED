@@ -1,0 +1,9 @@
+AA
+DONE-ALL
+LD-ALL stage a end ok=1 fault=0 OBREPORT stage=A plan=obA rows=24;OBFAMILY p=0.0240 clauses=5 (this stage alone; the session's family is the guard's);STOPS-OB count=0 rows=none; 2026-12-03T16:55:11Z
+LD-ALL end plan offbulk-c stages=a not-ok=none cut-at-LD_HARD=none raptorpath=0 netns=0 2026-12-03T16:55:11Z
+PERSISTED /dev/shm/ldaa7/run -> ~/naa7/ld/run 2026-12-03T16:55:12Z
+LD-ALL-DONE
+LOCK-RELEASED /tmp/rwm-vm.lock
+LOCK-RELEASED ~/rp.lock
+Thu Dec  3 04:56:03 PM UTC 2026

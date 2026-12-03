@@ -1,0 +1,7 @@
+OBREPORT stage=A plan=obA rows=24
+OBVOIDS none
+OBCELL A/c8-100 arm=B rows=12 live=12 statuses=['LIVE']
+OBCELL A/c8-100 arm=C rows=12 live=12 statuses=['LIVE']
+OBREAD A/c8-100 role=scored truth=IN-BAND law_reads=ACTS live=12+12
+OBFAMILY p=0.0240 clauses=5 (this stage alone; the session's family is the guard's)
+STOPS-OB count=0 rows=none

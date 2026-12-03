@@ -161,3 +161,53 @@ The coordinator asked whether the effect is bound to the CAND seat or to the dra
 **Does the stack session inherit T-window?** No.
 - The clause enters only when a member registers `fixes T-window`: `offbulk_family.py` checks `"T-window" in fixes_list`, and `plan_offbulk.wants_wire` starts the sampler on the same condition.
 - `reg-bbr-stack-promotion.md` names no such member. Its core carries A8 (T-loss, row average, [0.90, 1.10]) and the held A c8 veto pool with T-loss not worse.
+
+## 7. Confirmation (session offbulk-c, 2026-12-03)
+
+The form's registered confirmation of the argmin pool (§3.3): A c8 alone, B against C, 12 + 12, seeds 43 and 8, on the same installed binaries. Rows are in `docs/l1-raw/aa7/`.
+
+**Witnesses.**
+- **Rows.** All 24 rows are c8-100, 600 MB, LIVE and carry `bin_sha` e0207b50.
+- **Seats.** B ran the BASE seat and C the CAND seat; seeds are 43 and 8 only.
+- **Order.** The ledger order equals `confirm-order.txt` (B C | C B per group).
+- **Row times.** Rows took 51–55 s.
+- **Re-score.** The host re-score equals the VM's file but for the path line.
+
+**The registered label: the confirmation fails.**
+- The pool's rank-minp over its 5 two-sided clauses reads **p 0.0136 ≤ 0.05**, so the family reading is confirmed: `NOT-IDENTICAL` (FAIL), not `PASS-AFTER-CONFIRMATION`. The two p values are 0.0323 (family) and 0.0136 (confirmation).
+- aa5's guard re-scored with the confirmation prints `confirm=p=0.0136` and stays `GUARD-VERDICT-PARTIAL ABS-FAIL`, since T-window still outranks the family.
+
+| clause | p | C/B | d80 (B) |
+|---|---|---|---|
+| goodput | 0.2830 | 0.9950 | 0.0077 |
+| cpu_cli/GB | 0.0648 | 0.9771 | 0.0218 |
+| **cpu_srv/GB** | **0.0034** | **0.9442** | 0.0840 |
+| inorder_delay_mean | 0.1968 | 0.9164 | 0.1880 |
+| coded_share | 0.1662 | 0.9826 | 0.0252 |
+
+- **The pool fails again, but on a different clause and with a different sign.**
+  - c8 goodput, aa5's argmin (C/B 1.0075, p 0.0044), reads C/B 0.9950 at p 0.28. It did not reproduce, and its sign flipped.
+  - The fresh argmin is server CPU per GB: C 5.6 % lower at p 0.0034. That is inside its own d80 of 8.4 % but resolved by rank.
+- **The law gauge moved too.** `ldm[2]` reads B median 1 668 against C 363, `law_reads=ACTS` at p 0.0125. In the identity variant a moved gauge is `NOT-IDENTICAL`; the session's own file reads exactly that.
+
+**T-window on the fresh CAND rows.**
+- 1 of 12 CAND rows is below 0.90 (0.875), and none is below 0.75. B also has 1 of 12 below (0.870).
+- **Under §5.2's wording** ("at least one CAND row out of band again"), the finding is seen again.
+- **Under the scorer's T-window quantifier** (`window_cell`: 1 low row ≤ allow 1), the fresh rows read IN-BAND, so the finding is not reproduced.
+- The confirmation route exists only for a HOLD. aa5's T-window was ABS-FAIL (3 low rows and one severe), so neither reading changes the recorded verdict.
+- Across both sessions, the identical S build has 5 of 60 rows below 0.90 (aa5 3 of 36, aa7 2 of 24, on B and C alike).
+
+**Carry-over split (post hoc).**
+- Seed 43 runs C after B; seed 8 runs B after C.
+- Goodput C/B is 0.9959 at seed 43 and 0.9951 at seed 8; server CPU C/B is 0.958 and 0.915.
+- No order-dependent effect shows: the CAND-seat reading has the same sign whichever arm ran first. With 6 + 6 per seed this cannot exclude a small one.
+
+**The combined verdict of the calibration.**
+- **The A/A does not read IDENTICAL.**
+  - Two independent draws on one binary both put the S-vs-S pool at p ≤ 0.05 (0.0323, then 0.0136).
+  - Both draws flagged a different clause (goodput +0.75 %, then server CPU −5.6 %), and the law gauge moved once (p 0.0125).
+  - The windowed clause false-failed one of three identical arms.
+- **Read as the form registers it** (§3.3, §4.5), this is a structural confound in the tables and the statistic, to be fixed before any guard on this form. The calibration is not shown.
+- **Post hoc reading (not a registered label).** The clause that fails changes between draws, so the pattern looks less like one fixed seat effect and more like the test's false-positive rate at 12 + 12 being above its nominal 5 % on these cells. Two possible reasons:
+  - between-row variance that the within-seed stratification does not absorb, such as session-level drift between the arms' interleaved rows;
+  - the per-row predecessor structure (§6).

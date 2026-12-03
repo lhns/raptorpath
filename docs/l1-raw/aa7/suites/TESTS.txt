@@ -1,0 +1,3 @@
+ENGINE-SUITES-REUSED (off-Bulk guard: the engine suites ran in CI on the merged trees; the tools tests run)
+TEST parsers rc=0 wall=748s passed=0 failed=0 ignored=0 binaries=0 cmd=[bash -c cd tools/l1 && for t in test_*.py; do [ "$t" = test_stubrun.py ] && continue; env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_CONFIRM -u LD_OB_CONFIRM_CELL -u LD_OB_CONFIRM_ARMS -u LD_OB_GROUPS python3 "$t" || { echo "PYTHON-TEST-FAIL $t"; exit 1; }; done]
+TEST bashtests rc=0 wall=7s passed=0 failed=0 ignored=0 binaries=0 cmd=[bash -c cd tools/l1 && for t in test_lib_battery.sh test_abort_witness.sh; do bash "$t" || { echo "BASH-TEST-FAIL $t"; exit 1; }; done]
