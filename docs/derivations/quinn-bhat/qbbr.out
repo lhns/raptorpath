@@ -13,7 +13,7 @@
   path 1 client: b_hat values 5 (final 1266000 B/s = 10.13 Mbit/s = 1266 B per 1 ms; history as s/D: ['1249/2ms', '1250/1ms', '1262/1ms', '1265/1ms', '1266/1ms']); min_rtt us [33000.0, 34000.0, 35000.0, 36000.0, 39000.0, 40000.0]; modes {'ProbeRtt': 7, 'ProbeBw': 196}
     ProbeBw: cwnd median 2755899 B, max_ack_height median 2672343 B (target 2*b_hat*m = 83556 B; true BDP = link x m = 82500 B)
   path 1 server: b_hat values 1 (final 0 B/s = 0.00 Mbit/s = 0 B per 1 ms; history as s/D: []); min_rtt us [0.0]; modes {'Startup': 25}
-  leg-0 floor ticks vs floor(0.75 b_hat m): {'eq': 4, 'ne': 1} [('30.2', 6651, 7602)]
+  leg-0 floor ticks vs floor(0.75 b_hat m): {'eq': 4, 'eq next line': 1} []
 == c8-100@def-FWW256-s221
   path 0 client: b_hat values 4 (final 1267000 B/s = 10.14 Mbit/s = 1267 B per 1 ms; history as s/D: ['1251/1ms', '1262/1ms', '1266/1ms', '1267/1ms']); min_rtt us [7000.0, 8000.0]; modes {'ProbeRtt': 6, 'ProbeBw': 198}
     ProbeBw: cwnd median 256173704 B, max_ack_height median 256155966 B (target 2*b_hat*m = 17738 B; true BDP = link x m = 87500 B)
@@ -21,4 +21,4 @@
   path 1 client: b_hat values 5 (final 1266000 B/s = 10.13 Mbit/s = 1266 B per 1 ms; history as s/D: ['1249/1ms', '1250/1ms', '1252/1ms', '1265/1ms', '1266/1ms']); min_rtt us [33000.0, 36000.0, 37000.0, 40000.0]; modes {'ProbeRtt': 6, 'ProbeBw': 198}
     ProbeBw: cwnd median 1848587 B, max_ack_height median 1765031 B (target 2*b_hat*m = 83556 B; true BDP = link x m = 82500 B)
   path 1 server: b_hat values 1 (final 0 B/s = 0.00 Mbit/s = 0 B per 1 ms; history as s/D: []); min_rtt us [0.0]; modes {'Startup': 25}
-  leg-0 floor ticks vs floor(0.75 b_hat m): {'eq': 4, 'ne': 1} [('20.2', 6651, 7602)]
+  leg-0 floor ticks vs floor(0.75 b_hat m): {'eq': 4, 'eq next line': 1} []

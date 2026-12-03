@@ -16,11 +16,17 @@ def sols(q):
         for s in range(max(lo, 1200), min(hi, 1460) + 1):
             if (3 * m * s) // 4 == q: out.append((m, s))
     return out
+# Narrow band (the client's packet sizes with an ACK frame, and each leg's RTT floor), with its null rate: the share
+# of uniform random integers over the leg's dip range that solve inside the band.
+BAND = {0: (range(1261, 1268), range(6, 10), 5000, 9000), 1: (range(1265, 1268), range(32, 39), 28000, 36000)}
+def in_band(q, leg):
+    sr, mr, _, _ = BAND[leg]
+    return any((3 * m * s) // 4 == q for m in mr for s in sr)
 files = []
 for d in sys.argv[1:]:
     files += sorted(glob.glob(os.path.join(d, "**", "*-all.log"), recursive=True))
 for leg in (0, 1):
-    pr = LEG(leg); n = ok = 0; ms = Counter(); ss = Counter(); rows = 0; rows_one_s = 0; amb = 0; vals = Counter()
+    pr = LEG(leg); nb = 0; n = ok = 0; ms = Counter(); ss = Counter(); rows = 0; rows_one_s = 0; amb = 0; vals = Counter()
     for f in files:
         ts = []
         for x in open(f, encoding="utf-8", errors="replace"):
@@ -36,7 +42,7 @@ for leg in (0, 1):
         if not dips: continue
         rows += 1; row_s = set()
         for q in dips:
-            n += 1; vals[q] += 1
+            n += 1; vals[q] += 1; nb += in_band(q, leg)
             S = sols(q)
             if not S: continue
             ok += 1; amb += len({s for _, s in S}) > 1
@@ -49,3 +55,7 @@ for leg in (0, 1):
     print(f"  s (B) of the kept solution, top: {ss.most_common(10)}")
     print(f"  rows whose dips share one s: {rows_one_s}/{rows}")
     print(f"  dip values, top: {vals.most_common(8)}")
+    import random; random.seed(1); sr, mr, lo, hi = BAND[leg]
+    null = sum(in_band(random.randint(lo, hi), leg) for _ in range(20000)) / 20000
+    print(f"  in the band s {sr.start}-{sr.stop-1} B, m {mr.start}-{mr.stop-1} ms: {nb}/{n} ({nb/max(n,1):.1%}); "
+          f"null rate for uniform integers in [{lo}, {hi}]: {null:.2%}")

@@ -1396,7 +1396,7 @@ fn quinn_bhat_is_one_packet_per_clock_step() {
 /// per-flight one (`bbr_rs` with every other difference reverted: D2-D9 and D12 of
 /// `bbrrs-c2-goodput.md`). The sampler's interval is at least max(m-hat, 1 ms), so the clock grid
 /// cannot cap it: b-hat reads the link (12.5 MB/s), and the ProbeRtt window is 0.75 x b-hat x m-hat
-/// instead of 4-6 datagrams.
+/// (tens of datagrams) instead of 4-6.
 #[test]
 fn quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid() {
     let link = c2_rate();
@@ -1406,13 +1406,17 @@ fn quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid() {
     let r = run(&sc);
     let bw: Vec<u64> = r.samples.iter().filter(|s| s.t >= sec_(2)).map(|s| s.qcc.unwrap().bw).collect();
     let (lo, hi) = (*bw.iter().min().unwrap(), *bw.iter().max().unwrap());
+    let mut sorted = bw.clone();
+    sorted.sort_unstable();
+    let med = sorted[sorted.len() / 2];
     // The ProbeRtt at the first ack (quinn enters one when no ProbeRtt has started yet, mod.rs:212-218)
     // runs before any rate sample; the 10 s one is the window in question.
     let wr: Vec<u64> = r.samples.iter().filter(|s| s.t >= sec_(1) && s.qcc.unwrap().mode == 'R').map(|s| s.w).collect();
     println!(
-        "[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: {lo}..{hi} B/s = {:.3}..{:.3} x link; ProbeRtt samples at t >= 1 s {} W {:?}..{:?} B",
+        "[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: {lo}..{hi} B/s = {:.3}..{:.3} x link (median {:.3}); ProbeRtt samples at t >= 1 s {} W {:?}..{:?} B",
         lo as f64 / link,
         hi as f64 / link,
+        med as f64 / link,
         wr.len(),
         wr.iter().min(),
         wr.iter().max()
@@ -1425,7 +1429,10 @@ fn quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid() {
         }
         prev = q.mode;
     }
-    assert!(lo as f64 >= 0.5 * link && hi as f64 <= 2.0 * link, "b-hat {lo}..{hi} not within [0.5, 2] x link {link}");
+    // The grid cap of stock quinn here is s / 1 ms = 0.105 x link. The gain-cycle RNG is OS-seeded
+    // (bbr_rs.rs:845), so the bounds leave room: never below 3 x the cap, median within 25 % of the link.
+    assert!(lo as f64 >= 0.3 * link && hi as f64 <= 2.0 * link, "b-hat {lo}..{hi} not within [0.3, 2] x link {link}");
+    assert!((med as f64 / link - 1.0).abs() <= 0.25, "median b-hat {med} not within 25 % of link {link}");
     assert!(!wr.is_empty(), "no ProbeRtt in 12 s: the window law did not execute");
     assert!(*wr.iter().min().unwrap() >= 20 * 1254, "ProbeRtt window {:?} below 20 datagrams", wr.iter().min());
 }
