@@ -584,6 +584,8 @@ Main with seams (MS, 194 rows scored, 6 void) against the candidate (GB, 200 row
 | P5 / P6 | 13 of the 14 death rows carry at least one attempt on the dead side; no row without a death has one |
 | P8 | client episodes 14, over the bytes bound 0, below the 1200 B per attempt floor 0 |
 
+Realtime identity (GR, 200 rows, head with the edge-only fix) against commit 5 (ER): 198/200 raw-identical and client-[DIAG] byte-identical, repair witness 128/200 against 127/200; the 2 non-identical rows are the two `client_err:...timed_out` setup-failure rows (one per side of the pair, void under the harness rule). Bulk (GB) against EB: 186/200 identical, the 14 others are the death rows.
+
 Goodput of the candidate against the base (BB) over all 200 rows: median 0.000 %, 163 ties, 24 up, 13 down (sign test p = 0.099). Against commit 5 (EB) 13 up, 0 down, which is the rejoin working.
 
 Commit 6 against 5 (the W256 s328 finding): the row has no client death or attempt yet finishes 63.5 s -> 74.2 s. Cause: at its first server-side death (about 18 s) commit 6 sent `IoCmd::Liveness` to the server's owner on every report tick while dead, where commit 5 sent nothing. The extra commands change that owner's wake pattern (`cmd` counter 3 against 2 at the first differing line, `paused` +1), which perturbs the timing of the run from there on. It was a real behaviour difference, not noise. Fix: the accepting end gets the liveness **edge** only (the client, which dials, keeps the level). After the fix the row finishes 63.549 s, identical to commit 5 (EB 63.549), and the first differing DIAG line of the 14 stalled rows is now their first client death or attempt. The rows that stalled in EB (`virtual_limit`) complete in 59-81 s in GB.
