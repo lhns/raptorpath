@@ -361,6 +361,10 @@ The T sweep of §4 is **withdrawn**, for these reasons:
 
 ### 2.2 Which reading feeds the slow leg
 
+*2026-12-03 (`copa-cwnd-maxclamp.md` §6, rule 18):* on the c2 and c8 main rows read here, leg 0's W is the
+clamp MAX_CWND = 10 000 on most LATE ticks (ledger K01 `PINNED(c2, c8)`). The queue term I/W·s is small there
+because W is that constant, so this section's queue-term readings measure the clamp, not placement's load law.
+
 **The placement-law column** is `place_costs` evaluated tick by tick from the logged inputs:
 - s, ŵ and ε per leg;
 - Bulk, w_bw = 1, T = 0.15;
