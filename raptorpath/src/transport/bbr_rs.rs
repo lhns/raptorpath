@@ -1589,11 +1589,12 @@ impl BbrRs {
 
     fn get_target_cwnd(&self, gain: f32) -> u64 {
         let bw = self.max_bandwidth.get_estimate();
+        // The release expression stays main's verbatim: routing it through a local
+        // reorders the inlined loads and changes .text (binid), though not behaviour.
         #[cfg(test)]
-        let m = self.model_min_rtt();
+        let bdp = self.model_min_rtt().as_micros() as u64 * bw;
         #[cfg(not(test))]
-        let m = self.min_rtt;
-        let bdp = m.as_micros() as u64 * bw;
+        let bdp = self.min_rtt.as_micros() as u64 * bw;
         let bdpf = bdp as f64;
         let cwnd = ((gain as f64 * bdpf) / 1_000_000f64) as u64;
         // BDP estimate will be zero if no bandwidth samples are available yet.
