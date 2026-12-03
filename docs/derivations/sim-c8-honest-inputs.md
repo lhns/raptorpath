@@ -192,8 +192,8 @@ An arm **leaves the queue** when r(X) ≤ 0.3 or W₉₅(X) is not below W₉₅
 
 ### 3.2 The decision: **UNSCOREABLE**
 
-> **Qualifier (2026-12-03, `quinn-bhat.md`).** The voided F W 320 cell lost leg 0 through the ProbeRtt death chain, a simulator
-> artifact: quinn's b̂ reads one packet per 1 ms clock step, so the ProbeRtt window is 4–6 datagrams (VM: 256–729).
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** The voiding row, F W 320 s107, is a leg-0 stall entered at the ProbeRtt floor
+> (`leg-liveness.md` §2.1), a simulator artifact: quinn's b̂ reads one packet per 1 ms clock step, so the ProbeRtt window is 4–6 datagrams (VM: 256–729).
 > The verdict stands as scored; the void is not a VM event.
 
 - **Why.** The F W 320 cell is VOID (above). It is one of the deciding cells in the registered scorer's list (W 256, 288, 320, 384, 2048), so a deciding cell has n = 0 < 6, and §2.6 reads **UNSCOREABLE: nothing is decided.**

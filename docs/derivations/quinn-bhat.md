@@ -44,7 +44,7 @@ flight, does occur on the VM, so far only in the transfer tail (§4). It is an o
   - Ack frequency and placement change which packets are acked together, so they move s by a few bytes. They do
     not move the 1 ms.
 
-**Evidence.** Items 2–5 are absolute pins; item 1 is a fit, given with its null rate.
+**Evidence.** Items 2–5 are absolute pins; item 1 is a fit, given with its null rate; item 6 is an observed count.
 1. **Arithmetic on stored rows (§2).** The near-mark ProbeRtt windows of the round-1 sim rows are
    floor(0.75 · m · s), with m a whole number of ms and s a packet size:
    - leg 0: 587 of 845 (69 %) solve with s = 1 261–1 267 B and m = 6–9 ms. A random value in the same range does
@@ -76,8 +76,8 @@ flight, does occur on the VM, so far only in the transfer tail (§4). It is an o
    - m̂ is not logged. With m̂ ≤ 16 ms (the leg's largest unqueued RTT, 2 × (2 + 6) ms), b̂ ≥ 2.1 × the 100 Mbit/s link; with m̂ ≤ 8 ms
      (likely, not shown), b̂ ≥ 4.3 ×.
    - The six leg-0 ticks below 9 000 B are off the grid, in the last 0.2–4.4 s of their rows: a loss on an
-     already empty flight (in_flight 0, the tick's sends ≤ 8 % of the link rate), whose recovery window falls to
-     4·MTU. Not ProbeRtt.
+     already empty flight (in_flight 0, the tick's sends ≤ 8 % of the link rate), whose initial recovery window
+     is max(4·MTU, in_flight + bytes_acked): four at 4·MTU, two a few datagrams above. Not ProbeRtt.
 6. **VM leg death (§4, `deaths2.py`).** 474 unique stock-quinn c8 VM client logs, 2 010 marks (1 521 with ≥ 12 s
    of row left): **0 `marking inactive`** (a WARN line; every row carries WARN output). At the sim's rate
    (40 in 4 612 marks) about 13 were expected.
@@ -284,8 +284,8 @@ Result:
     runs);
   - median within 25 % of the link;
   - every ProbeRtt window after 1 s is ≥ 20 datagrams.
-- The gain-cycle RNG is `clock::std_rng()` (`bbr_rs.rs:846`), OS-seeded outside the sim (cc_sim does not start
-  one). Four runs gave identical numbers.
+- The gain-cycle RNG is `clock::std_rng()` (`bbr_rs.rs:846`), OS-seeded outside an active simulation. Four runs
+  gave identical numbers; the run on the 0.5 bound read the same 0.539–1.106.
 - Run: both tests pass (13 tests in the `cc_sim` module); output in `cc-sim-tests.out`.
 - **Scope of this witness:** one grid (1 ms). "Grid-independent" is not shown for `bbr_rs`; only that its sampler
   reads the link on this grid.
@@ -356,8 +356,9 @@ caught with probability about 0.7–0.9 per mark.
   (the `dgq0 tx` step into the tick, against 12.5 MB/s over 1 452 B datagrams; `vm.out`): the flight was already
   empty when the loss was declared.
 
-That is `calculate_recovery_window` (`:338–368`): on entering recovery the window is set to in_flight +
-bytes_acked, floored at 4·MTU, so on an empty flight it is the floor. A qce step comes with 90–100 % of all leg-0
+That is `calculate_recovery_window` (`:338–368`): on entering recovery the window starts at
+max(4·MTU, in_flight + bytes_acked), so on an empty flight it is at or near the floor: the four 70a ticks are
+exactly 4·MTU = 5 808 B, the two 69b ticks (8 757 and 8 802 B) a few datagrams above. A qce step comes with 90–100 % of all leg-0
 ticks (median 98 %), so the step at these ticks is not evidence by itself and is not used.
 - **Leg 1 shows the same:** seven ticks below 9 000 B, six of them with zero sends in the tick (`vm1.py` →
   `vm1.out`), also in the tail.
