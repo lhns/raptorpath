@@ -11,8 +11,8 @@
 | slow-leg share, engine hand-offs (dgq hand, late) | 0.173 [0.171, 0.174] | 0.170 [0.169, 0.170] |
 | slow-leg share, quinn transmits (dgq tx, late) | 0.173 [0.171, 0.174] | 0.170 [0.169, 0.170] |
 | slow-leg share, wire ([TRUTH] egress, whole row) | 0.180 [0.177, 0.180] | 0.169 [0.169, 0.170] |
-| leg 0 link utilisation (netem Sent bytes, whole row) | 0.962 [0.947, 0.978] | 0.993 [0.992, 0.995] |
-| leg 1 link utilisation | 0.986 [0.975, 0.994] | 0.989 [0.988, 0.989] |
+| leg 0 link utilisation (netem Sent bytes, WHOLE row incl. start-up and tail) | 0.962 [0.947, 0.978] | 0.993 [0.992, 0.995] |
+| leg 1 link utilisation (whole row) | 0.986 [0.975, 0.994] | 0.989 [0.988, 0.989] |
 | leg 0 rate, datagrams/s (dgq tx, late) | 9836 [9825, 9840] | 9819 [9794, 9829] |
 | leg 1 rate, datagrams/s | 2060 [2023, 2064] | 2007 [2005, 2008] |
 | leg 0 wire RTT ms (wpl_us) | 130.8 [94.5, 137.7] | 25.7 [25.2, 26.9] |

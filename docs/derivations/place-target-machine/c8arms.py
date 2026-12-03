@@ -183,8 +183,8 @@ FIELDS = [
     ("share_hand_late", "slow-leg share, engine hand-offs (dgq hand, late)", 3),
     ("share_tx_late", "slow-leg share, quinn transmits (dgq tx, late)", 3),
     ("share_wire", "slow-leg share, wire ([TRUTH] egress, whole row)", 3),
-    ("util0", "leg 0 link utilisation (netem Sent bytes, whole row)", 3),
-    ("util1", "leg 1 link utilisation", 3),
+    ("util0", "leg 0 link utilisation (netem Sent bytes, WHOLE row incl. start-up and tail)", 3),
+    ("util1", "leg 1 link utilisation (whole row)", 3),
     ("lam0", "leg 0 rate, datagrams/s (dgq tx, late)", 0),
     ("lam1", "leg 1 rate, datagrams/s", 0),
     ("wpl0", "leg 0 wire RTT ms (wpl_us)", 1),
@@ -220,6 +220,7 @@ FIELDS = [
     ("hb0", "leg 0 hand_bind (gate on)", 2),
     ("hb1", "leg 1 hand_bind (gate on)", 2),
     ("beta0_shadow", "leg 0 beta, SHADOW model (gate off: would-be value)", 1),
+    ("beta1_shadow", "leg 1 beta, SHADOW model", 1),
     ("hb0_shadow", "leg 0 hand_bind, SHADOW (gate off: B >= would-be beta, not a gate)", 2),
     ("hb1_shadow", "leg 1 hand_bind, SHADOW", 2),
 ]

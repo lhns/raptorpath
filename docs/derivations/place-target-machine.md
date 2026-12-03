@@ -6,24 +6,28 @@ Base: github/main `743e2828`. Docs and host Python on stored rows only: no cargo
 ## 0. Result in short
 
 - **A premise of the question is out of date.** The gate code is on main: `gate-step2` merged as `e0cc044e` (2026-12-02), both arms default off (`RWM_HOFF_GATE`, `gates.rs:391`; `RWM_QUIC_CC=bbr_rs`). So "the gate machine" is main with two env arms, not a branch. Both arms are owner-reserved defaults, and both have failed their scored guards: G1 (`bbr_rs` plus the gate) FAIL p = 0.0009, not CPU-only; 69c G3 (`bbr_rs` alone) FAIL, carried by c8.
-- **At main's shipped store, main's c8 rows show no spill queue in the share** (§1, n = 18 Bulk rows):
-  - The slow leg gets its capacity share: wire 0.175–0.177 against 20/120 = 0.167; source placements 0.150.
-  - Both legs queue on the link instead. The wire queue is 90–108 ms on the fast leg and 191–222 ms on the slow leg, from quinn's BBR window (≈ 1 000–1 160 datagrams against a fast-leg BDP of ≈ 124).
-  - The store is pinned at its cap of 4 096 on 72–78 % of late ticks. In-order delay is 4.4–4.8 s.
-  - Those losses are `rec-defect-full-store-holes` and quinn's window (K09), not placement's.
-  - The spill (fast leg queued, slow leg under-fed) exists on the VM only at a static store below ≈ 512 (`store-coupling.md` §2.1: share 0.077 at W 320, 0.128 at W 512). Main reaches that only if a future store law sets its cap there.
+- **The gate's measured effect on the split (job 2's headline).** Read like for like with `store-coupling.md`'s static map (source placements, `[C8CONV-S] sp=`), at Bulk:
+  - main's slow-leg source share is 0.150 [0.146, 0.155] (G1, n = 12) and 0.150 [0.149, 0.151] (K, n = 6);
+  - `bbr_rs` alone (R4) reads 0.152 [0.150, 0.154];
+  - the gate machine reads 0.168 [0.164, 0.172] and 0.167 [0.160, 0.170].
+  - The ranges do not overlap in either stage. Capacity share is 0.167 (0.164 net of each leg's loss).
+  - So at the shipped store (cap 4 096) main under-feeds the slow leg's sources by about 10 %. That continues the static map (0.128 at W 512, 0.136 at W 768). The gate closes the gap; `bbr_rs` alone does not.
+- **That gap is not what costs main at c8** (§1, n = 18 Bulk rows):
+  - The wire share is 0.175–0.177, because resends fill the slow leg.
+  - Both legs queue on the link: 90–108 ms of wire queue on the fast leg and 191–222 ms on the slow, from quinn's BBR window (≈ 1 000–1 160 datagrams against a fast-leg BDP of ≈ 124).
+  - The store is pinned at its cap on 72–78 % of late ticks, and in-order delay is 4.4–4.8 s. Those are `rec-defect-full-store-holes` and quinn's window (K09), not placement's.
+  - The spill with a large share deficit sits on the VM at static stores below ≈ 512 (share 0.077 at W 320, `store-coupling.md` §2.1). Main reaches that only if a future store law sets its cap there.
 - **On the gate machine at saturation, placement's price is inert** (a degenerate-law finding, §3.1):
   - The gate is closed on 0.71 / 0.84 of producer turns.
-  - The slow leg's source share is 0.167 (0.168 on G1), where the softmax predicts 0.007–0.009 (R1.4).
+  - The slow leg's source share is 0.167 (0.168 on G1), where the softmax predicts 0.007–0.009 (R1.4's review reading, not reproduced here).
   - The fast leg's remaining wait is 12.2–12.5 ms of wire queue plus 7.8–9.3 ms of sender wait. The first is `bbr_rs`'s window (≈ 2× BDP on both legs: 246 against 124, 181 against 85 datagrams). The second is the gate's reserve β. Neither belongs to placement.
 - **What the gate machine buys, attributed through R4** (stage K, n = 6 per arm):
   - `bbr_rs` moves the fast leg's queue off the link (wire 90 → 12 ms).
   - With the gate off, `bbr_rs` puts that queue in quinn's buffer instead (B 885, sender wait 92 ms).
   - The gate takes it out (B 90, sender wait 9 ms).
   - Total fast-leg wait (echo − floor): main 172 ms, R4 105 ms, G 22 ms.
-  - The gate with quinn's BBR (plan 68r QK8, n = 3, an older binary) cuts the sender wait to 7 ms but leaves 118 / 865 ms on the wires. So the c8 result needs both arms.
-- **At matched fast-leg state the gate machine feeds the slow leg more.** G's fast wire RTT is 25 ms at slow share 0.17. Main's static map has 24.7 ms at share 0.077 (W 320); main needs 36.9 ms for 0.128 (W 512).
-  - **Not measured:** no gate-on row ever ran at a static store, so the gate machine's W₉₅ is unknown. Below roughly its fast leg's window plus β (≈ 246 + 84–101 datagrams) the gate stays open, and the price decides as on main (§2).
+  - The gate with quinn's BBR (plan 68r QK8, n = 3, an older binary, and its r1 carries `STOP68 fs-over`: 2 leaked first sends) cuts the sender wait to 7 ms but leaves 118 / 865 ms on the wires. So the c8 result needs both arms.
+- **Not measured: the gate machine at a static store.** No gate-on row ever ran with `RWM_STORE` set, so its W₉₅ is unknown. Below roughly its fast leg's window plus β (≈ 246 + 84–101 datagrams) the gate stays open, and the price decides as on main (§2).
 - **K05's recorded fix is a gate-selected input as written** (§4):
   - The ledger verdict and `sender-queue-law.md` §2.7 say "I/W → B/β under the gate".
   - K.md's successor table lists (I/Ŵ)·s for gate off and B/x for gate on as two successors that "conflict".
@@ -32,7 +36,10 @@ Base: github/main `743e2828`. Docs and host Python on stored rows only: no cargo
   - Its first term closes on the rows: B/x matches echo − wire within ≈ 10 % on every arm and leg except main's slow leg, where B ≈ 1 and its queue sits on the link.
   - Q_i, the link-queue price, is the open derivation of `place-load-law.md`.
 - **Verdict (§5): the gate machine is the design target, through one formula that is also defined on main.**
-  - Do not derive a gate-off-only link toll now. On main's shipped store it has no share defect to fix. Its regime (a cap ≲ 512) is reached only if a future store law puts main there. And the simulator bounds a split-only law at ≈ 9 % of W₉₅, with nothing certified at r ≥ 0.7.
+  - Do not derive a gate-off-only link toll now.
+    - On main's shipped store the share deficit is about 10 % of the slow leg's sources, and it is not what costs main at c8.
+    - Its large-deficit regime (a cap ≲ 512) is reached only if a future store law puts main there.
+    - In the simulator, main's W₉₅ is 324.8. The best tested laws reach 298.8–299.2 (−8 %). The split-only bound is 277.0 (−15 %), or 292.0 with round 2's residuals (−10 %, r ≈ 0.63). Nothing reaches r ≥ 0.7 (W₉₅ ≤ 288.4) (`sim-c8-honest-inputs/reg7.out`, `place-load-law.md` §3.3).
   - What ships without the owner: the ledger verdict for §3.1's degeneracy; the one-formula K05 term behind a default-off arm, with B counted on the arm's path (K11); and a host-simulator screen of the gate machine at static stores.
   - Making the gate, or `bbr_rs`, the default stays the owner's (pending items 5, 7 and 13; §8.4 amendment first).
 
@@ -83,7 +90,7 @@ Per row, a tick field is the median over the late window (5 s ≤ t ≤ last tic
 | goodput Mbit/s | 99.7 [95.5, 102.5] | 96.9 [95.4, 98.6] | 95.7 [94.4, 97.7] | 107.7 [107.5, 107.9] | 107.8 [107.4, 108.0] |
 | in-order delay ms | 4 410 [3 101, 5 074] | 4 790 [4 175, 5 189] | 6 426 [6 104, 6 719] | 132 [116, 145] | 118 [109, 125] |
 | slow share: source / hand-off / wire | 0.150 / 0.164 / 0.175 | 0.150 / 0.166 / 0.177 | 0.152 / 0.169 / 0.171 | 0.167 / 0.170 / 0.170 | 0.168 / 0.170 / 0.170 |
-| link utilisation leg 0 / 1 | 0.92 / 0.89 | 0.90 / 0.88 | 0.88 / 0.88 | 0.99 / 0.99 | 0.99 / 0.99 |
+| link utilisation leg 0 / 1 (WHOLE row, start-up and tail included; rates below are late-window) | 0.92 / 0.89 | 0.90 / 0.88 | 0.88 / 0.88 | 0.99 / 0.99 | 0.99 / 0.99 |
 | rate x, dgr/s, leg 0 / 1 | 9 457 / 1 859 | 9 159 / 1 823 | 9 004 / 1 850 | 9 796 / 2 008 | 9 806 / 2 008 |
 | **fast-leg wire queue** ms (wpl − 12.7) | 108 [73, 198] | 91 [66, 140] | 12.0 [10.2, 14.2] | 12.5 [10.1, 15.9] | 12.2 [9.7, 13.3] |
 | slow-leg wire queue ms (wpl − 42.5) | 222 [139, 318] | 191 [145, 230] | 47 [42, 51] | 50 [48, 52] | 47 [40, 50] |
@@ -101,7 +108,7 @@ Per row, a tick field is the median over the late window (5 s ≤ t ≤ last tic
 
 Ranges for every cell are in `c8arms-g1.out` and `c8arms-k.out`. The fast-leg BDP is ≈ 9 800/s × 12.7 ms ≈ 124 datagrams; the slow leg's is ≈ 2 000/s × 42.5 ms ≈ 85.
 
-**Plan 68r, gate on with quinn's BBR (QK8, n = 3, binary `42fc69b9`; caveated: an older binary in a different session)** (`c8arms-68r.out`):
+**Plan 68r, gate on with quinn's BBR (QK8, n = 3, binary `42fc69b9`; caveated: an older binary in a different session, and QK8 r1 carries `STOP68 fs-over`, 2 first sends staged with B ≥ β)** (`c8arms-68r.out`):
 - QK8: goodput 104.9, in-order delay 1 491 ms, wire queue 118 / 865 ms, sender wait 6.9 / 7.5 ms.
 - GK8 (`bbr_rs` plus the gate, same session): 107.8, 123 ms, 13 / 46 ms, 7.8 / 8.4 ms.
 
@@ -125,21 +132,21 @@ On main at Auto, source symbols go 96 % to the fast leg, and the slow leg's link
 **The spill queue** (`place-load-law.md` §0) is the standing queue placement's arrival-time price holds on the fast leg while the slow leg is under-fed, at a store that binds near the knee.
 
 **Main as shipped (store cap 4 096):**
-- The slow leg is not under-fed: wire share ≥ capacity share, source share 0.150 against 0.167.
+- The slow leg's sources are under-fed by about 10 %: source share 0.150 against a capacity share of 0.164–0.167. That continues the static map (0.128 at W 512, 0.136 at W 768). The wire share is 0.175–0.177, because resends fill the rest.
+- **The gate closes that gap; `bbr_rs` alone does not.** Source share is 0.167–0.168 on G and 0.152 on R4, with non-overlapping ranges in both stages. This is the only in-session reading of the gate's effect on the split.
 - The fast leg's queue (≈ 90–108 ms on the wire, plus 75–83 ms in quinn's buffer) belongs to quinn's BBR window. That window sits at 8–9× the BDP while the store is pinned.
 - No placement law can remove a queue that the controller's window admits. The store law and the hole backlog own the 4.4–4.8 s delay (`rec-defect-full-store-holes`: in the simulator, a fixed cap of 700 cut D to 0.16 s).
 
 **Main at a static store near the knee** (the VM map, `store-coupling.md` §2.1, quinn's BBR):
 - The spill is real here: share 0.077 at W 320 (ŵ₀ 24.7 ms), 0.111 at W 384, 0.128 at W 512 (ŵ₀ 36.9 ms). W₉₅ = 334, W₉₈ = 414.
-- This is the only VM regime in which a gate-off placement law has work. The simulator's best split-only law moves W₉₅ from ≈ 305 to ≥ 277 (−9 %), and nothing reaches r ≥ 0.7 (`place-load-law.md` §0, §3.3).
+- This is the only VM regime in which a gate-off placement law has work. In the simulator (round 2, `sim-c8-honest-inputs/reg7.out`), main's W₉₅ is 324.8. The best tested laws reach 298.8 (MW) and 299.2 (FWX), −8 %. The split-only bound is 277.0 (−15 %), or 292.0 (−10 %) with round 2's residuals. Nothing reaches r ≥ 0.7, which needs W₉₅ ≤ 288.4 (`place-load-law.md` §3.3).
 
 **The gate machine at saturation (store not binding):**
 - The admission does the split. The slow leg's source share is 0.167–0.168 at 0.99 link use on both legs, where the price alone gives 0.007–0.009.
 - The fast leg's remaining wait is 12.2–12.5 ms on the wire plus 7.8–9.3 ms in quinn's buffer, about 22 ms in all.
   - The wire part is `bbr_rs`'s window: quinn cwnd 242–246 against a BDP of ≈ 124. That is the b̂·m̂ + A that `sender-queue-law.md` §1.3 and paper §8.4 give the controller, a δ-side quantity.
   - The buffer part is the gate's reserve: B ≈ β, by its law (`sender-queue-law.md` §2.3).
-- **At matched fast-leg wire RTT** (25 ms), main's static map feeds the slow leg at 0.077 and the gate machine at 0.17. In echo terms the gate machine's fast loop (34.5 ms) sits between main's W 384 and W 512 (30–39 ms), with the slow leg at full share instead of 0.11–0.13.
-- **Store at full goodput is about equal.** G holds 520–549 symbols at 107.8 Mbit/s; main at W 512 reads gp/ctl 0.994. The gate machine moves store from the fast leg's queue into the slow leg's `bbr_rs` window (slow loop 102 ms against main's 62 ms at W 512).
+- G holds 520–549 store symbols, never at its cap. Its slow leg's loop is 102 ms (`bbr_rs`'s window: 181 datagrams against a BDP of ≈ 85). No main row at matching goodput and store exists to compare it with.
 
 **The gate machine at a static store: NOT MEASURED.**
 - No gate-on row ever ran with `RWM_STORE` set (§1 list; `docs/l1-raw` holds none).
@@ -151,8 +158,8 @@ On main at Auto, source symbols go 96 % to the fast leg, and the slow leg's link
 
 | machine, regime | measured? | what placement's law must add |
 |---|---|---|
-| main, default store | yes (n = 18 Bulk, 6 Auto) | nothing on the share. The queue is the controller's and the store's |
-| main, static store W ≈ 300–512 | yes (VM map; simulator rounds 1–2) | feed the slow leg before the fast leg's link queue grows. Needs the link-queue price Q (unobservable floor ŵ⁰, gain × lag bound); simulator bound ≈ −9 % of W₉₅ |
+| main, default store | yes (n = 18 Bulk, 6 Auto) | about 10 % more source share to the slow leg (0.150 → 0.164–0.167). The queue and the delay belong to the controller and the store |
+| main, static store W ≈ 300–512 | yes (VM map; simulator rounds 1–2) | feed the slow leg before the fast leg's link queue grows. Needs the link-queue price Q (unobservable floor ŵ⁰, gain × lag bound). Simulator: main 324.8, best law −8 %, split bound −10 to −15 % |
 | gate machine, saturation | yes (n = 18 Bulk + 6 Auto) | nothing: the admission splits, and the price is inert (§3.1) |
 | gate machine, W below ≈ cwnd₀ + β₀ | **no** | the same job as main's static-store row, with B/x̂ in the price |
 | gate machine, headroom, Realtime, low rate at c8 | **no** (plan 69's L and P ran on c2) | open |
@@ -163,6 +170,7 @@ On main at Auto, source symbols go 96 % to the fast leg, and the slow leg's link
 
 - On every G row (n = 24 Bulk + Auto) the gate is closed on 0.70–0.73 of fast-leg turns and 0.83–0.85 of slow-leg turns.
 - The slow leg's source share is 0.160–0.172. The price predicts 0.007–0.009 (`store-coupling.md` R1.4, review reading).
+- The 0.007–0.009 is R1.4's review reading of `place_costs` on logged inputs. It is not reproduced here, and the verdict below should cite it as that reading, or recompute it.
 - So placement's law decides almost nothing about the c8 split there. That is a law measured degenerate over its operating range: MEASUREMENT DISCIPLINE 18 requires a ledger verdict, not a footnote. **Proposed row:** K05, verdict `DEGENERATE(gate on, c8 saturation)`.
 - Its consequence for the target: a law derived for the gate machine is scored where the gate is open, not at c8 saturation.
 
@@ -210,10 +218,11 @@ R1.4's 0.164 is the slow leg's share on the gate rows (the brief's "fast-leg sha
 ```text
    E_i  =  B_i / x̂_i  +  Q_i  +  (½ + ε̂_i)·ŵ_i
    B_i  =  hand_i − tx_i        (quinn's queue, counted whenever the term is on, gate or not)
-   x̂_i  =  Δtx_i / Δt           (quinn's transmit rate over the last tick; B_i = 0 ⇒ term 0 at idle)
+   x̂_i  =  Δtx_i / Δt           (quinn's transmit rate over the last 250 ms report tick; B_i = 0 ⇒ term 0 at idle)
    Q_i  =  the link-queue price  (OWED: place-load-law.md §9.3 step 3)
 ```
 
+- **The stalled-leg limit:** with B_i > 0 and x̂_i = 0 (a leg that transmits nothing for a whole tick) the term is +∞, and the leg takes no symbol. That is the right price for a dead leg, but it is a pole. A build states it, or bounds x̂ below by one datagram per tick (B_i·tick at most), with a bind gauge.
 - **Sentence:** the time a symbol handed to leg i now waits before it reaches the wire, plus the time it waits on the wire, plus half the loop. Every term is computed on both machines, and the gate flag is not read.
   - The gate bounds B_i ≤ β_i, so its term is ≤ L_i ≈ 8–11 ms. That changes the state, not the law.
   - With the gate off, the same term reads quinn's unbounded queue.
@@ -237,10 +246,10 @@ R1.4's 0.164 is the slow leg's share on the gate rows (the brief's "fast-leg sha
 **Target the gate machine's form, written as one formula that is also defined on main (§4). Do not open a gate-off-only derivation of the link toll now.**
 
 Reasons:
-1. **Main as shipped has no share defect for placement at c8.** The slow leg gets its capacity share; the losses belong to the store and quinn's window (§2). The spill regime exists only at a static cap ≲ 512, which no shipped or derived store law sets yet (`store-fix-holding-time` is still deriving its c8 term).
-2. **The gate-off toll's best case is small and uncertified:** ≈ −9 % of W₉₅ in the simulator, r ≥ 0.7 not reached, an unobservable floor, and a gain × lag limit the toll failed (`place-load-law.md` §0, §8.3).
+1. **Main as shipped has a small share defect at c8, and it is not what costs main.** The slow leg's sources are about 10 % short (0.150 against 0.164–0.167). The 4.4–4.8 s delay and the 0.88–0.92 link use belong to the store and quinn's window (§2). The large-deficit regime exists only at a static cap ≲ 512, which no shipped or derived store law sets yet (`store-fix-holding-time` is still deriving its c8 term). The one formula's B/x̂ term acts on main's 10 % too, because main's fast leg carries 77–89 ms of B/x.
+2. **The gate-off toll's best case is small and uncertified.** In the simulator the best tested law gives −8 % of main's W₉₅ (324.8) and the split bound −10 to −15 %; r ≥ 0.7 is not reached. The floor is unobservable, and the toll failed its gain × lag limit (`place-load-law.md` §3.3, §8.3).
 3. **On the gate machine the admission already does what the toll was for, at saturation.** The fast leg's residual is the controller's window and the gate's β, both priced elsewhere (δ, `sender-queue-law.md` §2.3).
-4. **The direction converges on the gate** (Fable's note; the owner's "i want bbr fixed"; the default-off merge). One formula keeps main and the gate machine on one law, so the owner's default call changes no placement code.
+4. **The engineering direction converges on the gate** (Fable's note; the default-off merge). **The owner has not decided:** the default is the owner's (`reg-handoff-gate.md` §5, §17.1), and both scored guards FAILed (G1; 69c G3). The owner's "i want bbr fixed" (pending item 5) was about building F1, not a lean toward the gate. One formula keeps main and the gate machine on one law, so the owner's call, either way, changes no placement code.
 5. **The gate machine's open regime is the same problem as main's** (W below ≈ cwnd₀ + β₀, §2). So the Q_i derivation, when it comes, serves both machines and is scored on the gate-open regime.
 
 **What the owner has decided, and what can ship without the owner:**
@@ -251,7 +260,7 @@ Reasons:
 | gate default on | G1 FAIL (CPU and c2 goodput, RT −2.8 %); pending items 5, 7, 13; §8.4 amendment before any default change | **yes** |
 | `bbr_rs` default | 69c G3 FAIL (c8 delay); `cc-user-bbrrs-promotion` | **yes** |
 | §3.1 ledger verdict (K05 degenerate under the gate) | a doc row | no |
-| one-formula K05 term behind a default-off arm (B counted on the arm's path), off-arm trace identity and binid identity | engine change, default off | no (the G2 pattern) |
+| one-formula K05 term behind a default-off arm (B counted on the arm's path): paper sentence and derivation first (FORMULA-FIRST), off-arm trace identity and binid identity, then its own guard with off-Bulk stages (`meas-guard-bulk-blind`) | engine change, default off | no (the G2 pattern) |
 | host-simulator screen of the gate machine at static stores (`sim_full_store` with `RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1 RWM_STORE` ∈ {256, 320, 384, 512}, against main) | host cargo, no engine change | no |
 | any default change to placement on main | a scored guard with off-Bulk stages | no, unless it rides on the gate default |
 

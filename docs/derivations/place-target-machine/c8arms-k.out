@@ -13,8 +13,8 @@
 | slow-leg share, engine hand-offs (dgq hand, late) | 0.170 [0.170, 0.170] | 0.169 [0.168, 0.170] | 0.166 [0.163, 0.169] |
 | slow-leg share, quinn transmits (dgq tx, late) | 0.170 [0.170, 0.170] | 0.170 [0.170, 0.171] | 0.166 [0.163, 0.169] |
 | slow-leg share, wire ([TRUTH] egress, whole row) | 0.170 [0.170, 0.170] | 0.171 [0.170, 0.172] | 0.177 [0.172, 0.181] |
-| leg 0 link utilisation (netem Sent bytes, whole row) | 0.992 [0.989, 0.994] | 0.882 [0.871, 0.901] | 0.896 [0.886, 0.913] |
-| leg 1 link utilisation | 0.990 [0.988, 0.991] | 0.883 [0.868, 0.900] | 0.880 [0.849, 0.897] |
+| leg 0 link utilisation (netem Sent bytes, WHOLE row incl. start-up and tail) | 0.992 [0.989, 0.994] | 0.882 [0.871, 0.901] | 0.896 [0.886, 0.913] |
+| leg 1 link utilisation (whole row) | 0.990 [0.988, 0.991] | 0.883 [0.868, 0.900] | 0.880 [0.849, 0.897] |
 | leg 0 rate, datagrams/s (dgq tx, late) | 9796 [9780, 9811] | 9004 [8845, 9219] | 9159 [9024, 9315] |
 | leg 1 rate, datagrams/s | 2008 [2000, 2009] | 1850 [1813, 1890] | 1823 [1757, 1861] |
 | leg 0 wire RTT ms (wpl_us) | 25.2 [22.8, 28.6] | 24.7 [22.9, 26.9] | 103.2 [78.5, 152.7] |
@@ -50,5 +50,6 @@
 | leg 0 hand_bind (gate on) | 0.71 [0.70, 0.72] | - | - |
 | leg 1 hand_bind (gate on) | 0.84 [0.83, 0.84] | - | - |
 | leg 0 beta, SHADOW model (gate off: would-be value) | - | 80.5 [73.5, 88.1] | - |
+| leg 1 beta, SHADOW model | - | 15.7 [14.6, 18.0] | - |
 | leg 0 hand_bind, SHADOW (gate off: B >= would-be beta, not a gate) | - | 1.00 [1.00, 1.00] | - |
 | leg 1 hand_bind, SHADOW | - | 1.00 [1.00, 1.00] | - |
