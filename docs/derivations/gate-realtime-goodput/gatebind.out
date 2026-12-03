@@ -1,0 +1,21 @@
+GATEBIND 69b RT (Realtime, 100 MB) c2-100
+  B   n=12 emission=per-symbol turns/tick     nan  hand_bind nan [nan-nan]  spare_bind nan [nan-nan]  B/beta nan  wait paused 4% ack 66% flush 16%
+      law clamps <2s: at 0.5 cap 29/48, rsat=1.0 48/48; 2-5s: at 0.5 cap 28/72, rsat=1.0 48/72; >=5s: at 0.5 cap 9/161, rsat=1.0 0/161
+  G   n=12 emission=per-symbol turns/tick    4483  hand_bind 0.035 [0.024-0.045]  spare_bind 0.019 [0.013-0.023]  B/beta 0.847  wait paused 0% ack 62% flush 26%
+      law clamps <2s: at 0.5 cap 30/48, rsat=1.0 48/48; 2-5s: at 0.5 cap 28/72, rsat=1.0 48/72; >=5s: at 0.5 cap 13/169, rsat=1.0 1/169
+  Z   n=12 emission=per-symbol turns/tick    4664  hand_bind 0.000 [0.000-0.000]  spare_bind 0.000 [0.000-0.000]  B/beta 0.004  wait paused 5% ack 72% flush 11%
+      law clamps <2s: at 0.5 cap 28/48, rsat=1.0 48/48; 2-5s: at 0.5 cap 25/72, rsat=1.0 48/72; >=5s: at 0.5 cap 2/158, rsat=1.0 0/158
+GATEBIND 69b A (Auto, 600 MB) c2-100
+  B   n= 6 emission=burst=64 turns/tick     nan  hand_bind nan [nan-nan]  spare_bind nan [nan-nan]  B/beta nan  wait paused 59% ack 57% flush 0%
+      law clamps <2s: at 0.5 cap 9/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 6/36, rsat=1.0 24/36; >=5s: at 0.5 cap 36/694, rsat=1.0 9/694
+  G   n= 6 emission=burst=64 turns/tick     362  hand_bind 0.649 [0.639-0.679]  spare_bind 0.984 [0.940-1.000]  B/beta 0.982  wait paused 0% ack 51% flush 0%
+      law clamps <2s: at 0.5 cap 9/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 6/36, rsat=1.0 24/36; >=5s: at 0.5 cap 29/584, rsat=1.0 3/584
+  Z   n= 6 emission=burst=64 turns/tick     384  hand_bind 1.000 [0.464-1.000]  spare_bind 1.000 [0.467-1.000]  B/beta 10.443  wait paused 59% ack 58% flush 0%
+      law clamps <2s: at 0.5 cap 9/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 8/36, rsat=1.0 24/36; >=5s: at 0.5 cap 35/694, rsat=1.0 6/694
+GATEBIND 69b K (Bulk, 600 MB) c2-100
+  B   n= 6 emission=burst=64 turns/tick     nan  hand_bind nan [nan-nan]  spare_bind nan [nan-nan]  B/beta nan  wait paused 70% ack 52% flush 0%
+      law clamps <2s: at 0.5 cap 10/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 1/36, rsat=1.0 24/36; >=5s: at 0.5 cap 35/579, rsat=1.0 7/579
+  G   n= 6 emission=burst=64 turns/tick     369  hand_bind 0.641 [0.630-0.655]  spare_bind 0.990 [0.972-1.000]  B/beta 0.985  wait paused 0% ack 51% flush 0%
+      law clamps <2s: at 0.5 cap 6/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 2/36, rsat=1.0 24/36; >=5s: at 0.5 cap 28/582, rsat=1.0 4/582
+  R4  n= 6 emission=burst=64 turns/tick     352  hand_bind 0.977 [0.880-1.000]  spare_bind 0.980 [0.884-1.000]  B/beta 22.878  wait paused 70% ack 52% flush 0%
+      law clamps <2s: at 0.5 cap 8/24, rsat=1.0 24/24; 2-5s: at 0.5 cap 2/36, rsat=1.0 24/36; >=5s: at 0.5 cap 26/580, rsat=1.0 3/580

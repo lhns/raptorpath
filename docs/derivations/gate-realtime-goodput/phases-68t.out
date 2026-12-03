@@ -1,0 +1,109 @@
+PHASES: repair symbols per source symbol (cod/src) by phase; symbols sent per phase
+
+ARM BP7 n=3
+  BP7-s42-r1-a1  0.154 ( 13696 src,  2103 cod) | 0.192 ( 23979 src,  4608 cod) | 0.157 (437096 src, 68748 cod)
+  BP7-s42-r2-a1  0.106 ( 13838 src,  1467 cod) | 0.233 ( 23233 src,  5416 cod) | 0.160 (437664 src, 70127 cod)
+  BP7-s42-r3-a1  0.139 ( 13794 src,  1924 cod) | 0.193 ( 23834 src,  4594 cod) | 0.160 (437026 src, 70105 cod)
+  pooled          0.133 (   13776 src,    1831 cod per row) | 0.206 (   23682 src,    4873 cod per row) | 0.159 (  437262 src,   69660 cod per row)
+
+ARM BP8 n=3
+  BP8-s42-r1-a1  0.154 ( 14371 src,  2211 cod) | 0.191 ( 24035 src,  4591 cod) | 0.085 (469210 src, 39929 cod)
+  BP8-s42-r2-a1  0.147 ( 14401 src,  2119 cod) | 0.195 ( 24113 src,  4690 cod) | 0.087 (469102 src, 40710 cod)
+  BP8-s42-r3-a1  0.119 ( 13474 src,  1608 cod) | 0.241 ( 23128 src,  5580 cod) | 0.082 (471014 src, 38690 cod)
+  pooled          0.141 (   14082 src,    1979 cod per row) | 0.208 (   23759 src,    4954 cod per row) | 0.085 (  469775 src,   39776 cod per row)
+
+ARM BW1 n=3
+  BW1-s42-r1-a1  0.147 ( 31092 src,  4571 cod) | 0.319 ( 48571 src, 15491 cod) | 0.227 ( 55388 src, 12555 cod)
+  BW1-s42-r2-a1  0.130 ( 32991 src,  4291 cod) | 0.206 ( 49506 src, 10221 cod) | 0.212 ( 52534 src, 11142 cod)
+  BW1-s42-r3-a1  0.176 ( 31556 src,  5553 cod) | 0.253 ( 49307 src, 12453 cod) | 0.237 ( 54148 src, 12819 cod)
+  pooled          0.151 (   31880 src,    4805 cod per row) | 0.259 (   49128 src,   12722 cod per row) | 0.225 (   54023 src,   12172 cod per row)
+
+ARM BW2 n=3
+  BW2-s42-r1-a1  0.129 ( 33173 src,  4281 cod) | 0.267 ( 50665 src, 13508 cod) | 0.239 ( 60303 src, 14435 cod)
+  BW2-s42-r2-a1  0.099 ( 32676 src,  3222 cod) | 0.052 ( 47888 src,  2469 cod) | 0.178 ( 63497 src, 11288 cod)
+  BW2-s42-r3-a1  0.120 ( 33312 src,  4002 cod) | 0.272 ( 49606 src, 13507 cod) | 0.225 ( 61123 src, 13759 cod)
+  pooled          0.116 (   33054 src,    3835 cod per row) | 0.199 (   49386 src,    9828 cod per row) | 0.214 (   61641 src,   13161 cod per row)
+
+ARM BW4 n=3
+  BW4-s42-r1-a1  0.134 ( 32802 src,  4411 cod) | 0.217 ( 49668 src, 10754 cod) | 0.254 ( 79611 src, 20243 cod)
+  BW4-s42-r2-a1  0.152 ( 32275 src,  4918 cod) | 0.272 ( 49936 src, 13568 cod) | 0.268 ( 79950 src, 21446 cod)
+  BW4-s42-r3-a1  0.040 ( 34489 src,  1396 cod) | 0.227 ( 49818 src, 11307 cod) | 0.186 ( 77974 src, 14512 cod)
+  pooled          0.108 (   33189 src,    3575 cod per row) | 0.238 (   49807 src,   11876 cod per row) | 0.237 (   79178 src,   18734 cod per row)
+
+ARM GA2 n=3
+  GA2-s42-r1-a1  0.021 ( 13206 src,   279 cod) | 0.006 ( 25463 src,   149 cod) | 0.005 (468947 src,  2138 cod)
+  GA2-s42-r2-a1  0.014 ( 15908 src,   217 cod) | 0.004 ( 27943 src,   124 cod) | 0.005 (462403 src,  2295 cod)
+  GA2-s42-r3-a1  0.136 ( 14109 src,  1918 cod) | 0.005 ( 28274 src,   137 cod) | 0.004 (465233 src,  2086 cod)
+  pooled          0.056 (   14408 src,     805 cod per row) | 0.005 (   27227 src,     137 cod per row) | 0.005 (  465528 src,    2173 cod per row)
+
+ARM GK2 n=3
+  GK2-s42-r1-a1  0.003 ( 16809 src,    57 cod) | 0.004 ( 25784 src,   108 cod) | 0.004 (463555 src,  2036 cod)
+  GK2-s42-r2-a1  0.004 ( 16665 src,    61 cod) | 0.005 ( 28721 src,   133 cod) | 0.004 (461837 src,  2000 cod)
+  GK2-s42-r3-a1  0.004 ( 16534 src,    66 cod) | 0.004 ( 28370 src,   125 cod) | 0.004 (462712 src,  2014 cod)
+  pooled          0.004 (   16669 src,      61 cod per row) | 0.004 (   27625 src,     122 cod per row) | 0.004 (  462701 src,    2017 cod per row)
+
+ARM GK8 n=3
+  GK8-s42-r1-a1  0.004 ( 19585 src,    78 cod) | 0.004 ( 34495 src,   142 cod) | 0.004 (451754 src,  1967 cod)
+  GK8-s42-r2-a1  0.004 ( 19444 src,    71 cod) | 0.005 ( 34532 src,   163 cod) | 0.004 (453469 src,  1976 cod)
+  GK8-s42-r3-a1  0.004 ( 19538 src,    70 cod) | 0.004 ( 34561 src,   143 cod) | 0.004 (451903 src,  1945 cod)
+  pooled          0.004 (   19522 src,      73 cod per row) | 0.004 (   34529 src,     149 cod per row) | 0.004 (  452375 src,    1963 cod per row)
+
+ARM GP7 n=3
+  GP7-s42-r1-a1  0.148 ( 13588 src,  2007 cod) | 0.169 ( 24047 src,  4065 cod) | 0.148 (437151 src, 64713 cod)
+  GP7-s42-r2-a1  0.151 ( 13657 src,  2061 cod) | 0.165 ( 24011 src,  3964 cod) | 0.152 (437215 src, 66491 cod)
+  GP7-s42-r3-a1  0.152 ( 13020 src,  1980 cod) | 0.165 ( 23866 src,  3947 cod) | 0.151 (439004 src, 66486 cod)
+  pooled          0.150 (   13422 src,    2016 cod per row) | 0.167 (   23975 src,    3992 cod per row) | 0.151 (  437790 src,   65897 cod per row)
+
+ARM GP8 n=3
+  GP8-s42-r1-a1  0.107 ( 14783 src,  1589 cod) | 0.111 ( 25440 src,  2821 cod) | 0.105 (466286 src, 49098 cod)
+  GP8-s42-r2-a1  0.097 ( 14714 src,  1427 cod) | 0.116 ( 25436 src,  2945 cod) | 0.106 (466252 src, 49500 cod)
+  GP8-s42-r3-a1  0.106 ( 14757 src,  1559 cod) | 0.104 ( 25431 src,  2643 cod) | 0.106 (466362 src, 49532 cod)
+  pooled          0.103 (   14751 src,    1525 cod per row) | 0.110 (   25436 src,    2803 cod per row) | 0.106 (  466300 src,   49377 cod per row)
+
+ARM GW1 n=3
+  GW1-s42-r1-a1  0.278 ( 29208 src,  8116 cod) | 0.252 ( 51182 src, 12887 cod) | 0.277 ( 54681 src, 15143 cod)
+  GW1-s42-r2-a1  0.261 ( 29665 src,  7736 cod) | 0.286 ( 50104 src, 14324 cod) | 0.272 ( 55272 src, 15013 cod)
+  GW1-s42-r3-a1  0.256 ( 29883 src,  7661 cod) | 0.289 ( 50199 src, 14522 cod) | 0.262 ( 54979 src, 14392 cod)
+  pooled          0.265 (   29585 src,    7838 cod per row) | 0.275 (   50495 src,   13911 cod per row) | 0.270 (   54977 src,   14849 cod per row)
+
+ARM GW2 n=3
+  GW2-s42-r1-a1  0.270 ( 28616 src,  7718 cod) | 0.252 ( 49843 src, 12537 cod) | 0.297 ( 65662 src, 19532 cod)
+  GW2-s42-r2-a1  0.246 ( 29515 src,  7256 cod) | 0.276 ( 49737 src, 13721 cod) | 0.300 ( 64789 src, 19448 cod)
+  GW2-s42-r3-a1  0.248 ( 27155 src,  6738 cod) | 0.305 ( 45802 src, 13973 cod) | 0.279 ( 71104 src, 19848 cod)
+  pooled          0.255 (   28429 src,    7237 cod per row) | 0.277 (   48461 src,   13410 cod per row) | 0.292 (   67185 src,   19609 cod per row)
+
+ARM GW4 n=3
+  GW4-s42-r1-a1  0.300 ( 28620 src,  8587 cod) | 0.301 ( 48710 src, 14643 cod) | 0.308 ( 84751 src, 26097 cod)
+  GW4-s42-r2-a1  0.281 ( 28968 src,  8146 cod) | 0.271 ( 50818 src, 13761 cod) | 0.308 ( 82295 src, 25348 cod)
+  GW4-s42-r3-a1  0.290 ( 28726 src,  8322 cod) | 0.281 ( 49900 src, 14001 cod) | 0.306 ( 83535 src, 25572 cod)
+  pooled          0.290 (   28771 src,    8352 cod per row) | 0.284 (   49809 src,   14135 cod per row) | 0.307 (   83527 src,   25672 cod per row)
+
+ARM RP7 n=3
+  RP7-s42-r1-a1  0.142 ( 13812 src,  1965 cod) | 0.197 ( 23720 src,  4678 cod) | 0.156 (437305 src, 68150 cod)
+  RP7-s42-r2-a1  0.146 ( 13839 src,  2014 cod) | 0.196 ( 23842 src,  4678 cod) | 0.158 (437111 src, 69271 cod)
+  RP7-s42-r3-a1  0.128 ( 13830 src,  1775 cod) | 0.211 ( 23834 src,  5020 cod) | 0.141 (437159 src, 61800 cod)
+  pooled          0.139 (   13827 src,    1918 cod per row) | 0.201 (   23799 src,    4792 cod per row) | 0.152 (  437192 src,   66407 cod per row)
+
+ARM RP8 n=3
+  RP8-s42-r1-a1  0.098 ( 13985 src,  1374 cod) | 0.218 ( 21976 src,  4781 cod) | 0.088 (471655 src, 41584 cod)
+  RP8-s42-r2-a1  0.136 ( 14726 src,  2004 cod) | 0.167 ( 24227 src,  4053 cod) | 0.092 (468663 src, 43273 cod)
+  RP8-s42-r3-a1  0.142 ( 14698 src,  2093 cod) | 0.196 ( 23472 src,  4598 cod) | 0.092 (469446 src, 42981 cod)
+  pooled          0.126 (   14470 src,    1824 cod per row) | 0.193 (   23225 src,    4477 cod per row) | 0.091 (  469921 src,   42613 cod per row)
+
+ARM RW1 n=3
+  RW1-s42-r1-a1  0.126 ( 33016 src,  4146 cod) | 0.244 ( 49567 src, 12112 cod) | 0.265 ( 52488 src, 13887 cod)
+  RW1-s42-r2-a1  0.032 ( 36314 src,  1164 cod) | 0.119 ( 50707 src,  6046 cod) | 0.145 ( 48070 src,  6991 cod)
+  RW1-s42-r3-a1  0.199 ( 30497 src,  6060 cod) | 0.279 ( 49991 src, 13960 cod) | 0.277 ( 54543 src, 15089 cod)
+  pooled          0.114 (   33276 src,    3790 cod per row) | 0.214 (   50088 src,   10706 cod per row) | 0.232 (   51700 src,   11989 cod per row)
+
+ARM RW2 n=3
+  RW2-s42-r1-a1  0.089 ( 33548 src,  2984 cod) | 0.240 ( 50176 src, 12039 cod) | 0.250 ( 60317 src, 15101 cod)
+  RW2-s42-r2-a1  0.078 ( 34464 src,  2674 cod) | 0.174 ( 49595 src,  8640 cod) | 0.274 ( 60122 src, 16485 cod)
+  RW2-s42-r3-a1  0.095 ( 34194 src,  3264 cod) | 0.243 ( 50787 src, 12330 cod) | 0.285 ( 59140 src, 16883 cod)
+  pooled          0.087 (   34069 src,    2974 cod per row) | 0.219 (   50186 src,   11003 cod per row) | 0.270 (   59860 src,   16156 cod per row)
+
+ARM RW4 n=3
+  RW4-s42-r1-a1  0.069 ( 33741 src,  2323 cod) | 0.154 ( 46657 src,  7164 cod) | 0.274 ( 81803 src, 22431 cod)
+  RW4-s42-r2-a1  0.083 ( 31396 src,  2605 cod) | 0.251 ( 41746 src, 10466 cod) | 0.285 ( 88979 src, 25353 cod)
+  RW4-s42-r3-a1  0.162 ( 31697 src,  5141 cod) | 0.220 ( 48709 src, 10703 cod) | 0.287 ( 81788 src, 23456 cod)
+  pooled          0.104 (   32278 src,    3356 cod per row) | 0.207 (   45704 src,    9444 cod per row) | 0.282 (   84190 src,   23747 cod per row)
