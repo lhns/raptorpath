@@ -2120,7 +2120,7 @@ mod close_code_tests {
             ("any other code", app(77), LostKind::App(77), Death),
             ("TimedOut", E::TimedOut, LostKind::TimedOut, Death),
             ("Reset", E::Reset, LostKind::Reset, Death),
-            ("TransportError", E::TransportError(TransportError::PROTOCOL_VIOLATION("x")), LostKind::TransportError, Death),
+            ("TransportError", E::TransportError(TransportError { code: TransportErrorCode::INTERNAL_ERROR, frame: None, reason: "x".into() }), LostKind::TransportError, Death),
             (
                 "ConnectionClosed",
                 E::ConnectionClosed(ConnectionClose { error_code: TransportErrorCode::crypto(0x28), frame_type: None, reason: Bytes::new() }),
