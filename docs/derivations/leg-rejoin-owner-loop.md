@@ -465,6 +465,18 @@ the identity rows. The control tests exactly that.
 - A byte-identical result closes the §5.2 question: commit 4's difference from the base is its Handshake size and
   nothing else, so commit 4 is the base for the loop commits; a miss reopens it before anything is built further.
 
+**Result of the padded-v10 control arm (2026-12-03; arm binaries `ctl-pad` 26dcb401; rows `dk5/out-ctl`, scratchpad).**
+The prediction HOLDS, in full. Against commit 4 with its follow-up (`CB`/`CR`):
+- Bulk: **200/200** client `[DIAG]` logs byte-identical (also with `qcwnd` masked: 200/200), `virt_s` and outcome equal on all.
+- Realtime rho = 0.99: **199/200**, the one pair being the setup-void row W304 s345 (an empty log on commit 4's side
+  since the first run; every other row identical); the repair-slot witness is 128/200 on both arms.
+- Against the base (`BB`): the control reproduces commit 4's own difference exactly: 57.5 % raw identical, 87.0 % with
+  `qcwnd` masked (commit 4 vs base: 57.5 % / 87 %). So the whole of commit 4's distance from `a2119b65` is the Handshake's
+  48 B on the wire (and early data off, which the arm carries too); the token, the proof, the exporter, `ring`, the
+  version number and the RNG stream contribute no byte-visible difference. Commit 4 is the base for the loop commits
+  (as §5.2 already used it), and the registered criterion's failure is closed as a mis-specified criterion, not a
+  behavioural regression.
+
 #### Result for commits 5 and 6 (checked against commit 4, 2026-12-03, Docker sim, 50 seeds x W 256/272/288/304)
 
 | arm | commit 5 vs commit 4 | commit 6 vs commit 5 |
