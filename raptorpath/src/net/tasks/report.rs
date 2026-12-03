@@ -111,8 +111,12 @@ pub(crate) async fn run_report(
         for &pid in &ids {
             let dead = report_stats.path(pid).is_some_and(|ps| !ps.active.load(Ordering::Relaxed));
             if dead {
-                told_dead.insert(pid);
-                report_transport.leg_liveness(pid, true);
+                // The dialling end needs the level every tick (its attempts run while dead, and a dropped message
+                // must cost at most one tick); the accepting end only needs the edge (swap_live vs Revive), and a
+                // message per tick would wake its owner loop for nothing and move its timing.
+                if told_dead.insert(pid) || t_end.is_some() {
+                    report_transport.leg_liveness(pid, true);
+                }
             } else if told_dead.remove(&pid) {
                 report_transport.leg_liveness(pid, false);
             }
