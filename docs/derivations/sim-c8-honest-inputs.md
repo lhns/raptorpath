@@ -865,6 +865,16 @@ So below W ≈ 300 the excess form's leg-1 term is mostly zero on FWX; the 97 % 
 
 ### 6.6 Finding: the store window halves on a 10 s grid (post hoc readout, `halving3.py`)
 
+> **Erratum (2026-12-03, `leg-liveness.md` §2.1 and §3.4).**
+> - The "leg 1" rows below are leg-0 stalls. In round 2 (M W 224 s202, M W 256 s202, MW W 224 s210, FW W 256 s204,
+>   FWX W 288 s201) and in round 1 (F W 320 s107, F W 384 s108), leg 0 stalls at a 10 s mark 11.5–14.0 s before
+>   the onset.
+> - `lostpath3.py` takes the latest floor entry on either leg, and leg 1's 5 400 B floor recurs during the
+>   collapse, so it printed leg 1.
+> - Corrected tally: round 2, 37 of 40 rows at a mark, 3 off the grid; round 1, 3 of 3 on leg 0.
+> - The ProbeRtt window is max(0.75·b̂·RTT_min, 4·MTU) (quinn-proto `bbr/mod.rs:275`), not exactly 4 × MTU. The
+>   b̂ it implies on leg 0 (about 10 Mbit/s) is an open defect.
+
 **The event.**
 - In 40 static rows of round 2 (23 that survive the earlier voids, plus rows NO_DATA or stalled), the store window C leaves W during LATE.
 - In most of them it drops to exactly W/2, with O = C. Since W/2 is the static path pool (`RWM_STORE_PATH_POOL`), C most likely falls to the pool, but that is not shown.
