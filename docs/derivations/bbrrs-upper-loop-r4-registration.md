@@ -131,3 +131,97 @@ ms (20M), 0.26 ms (d 20, 100M); default W ≈ 2.1 × L·2d.
   below default's; goodput below default with loss on.
 - **Fresh seeds reproduce round 3** in the round-3 rows: ub_rep min fill/f (epochs ≥ 5 s)
   ≥ 0.98 in all 20, owd 0.59–0.99 × default.
+
+## 7. Result (2026-12-03, scored as registered)
+
+Scores: `bbrrs-upper-loop-r4-score.txt` (`python -I tools/bbrgp/score5.py co.log`, round-4
+mode, rc 0). Items 1, 3 and 5 are read from the run's own test output and the diff.
+
+**No candidate passes.**
+
+| item | ub_rep | ub_mirror | ub_noa |
+|---|---|---|---|
+| 1 red tests | PASS | PASS | **FAIL** (seed 2 loss on) |
+| 2 owd ≤ default | **FAIL** 1 row (5 4 20 on) | **FAIL** 1 row (5 4 20 on) | PASS |
+| 3 collapse | PASS | PASS | **FAIL** (hold fail, R2b 0.2571) |
+| 4 window bound (2) | **FAIL** 20 rows | **FAIL** 33 rows | **FAIL** 24 rows |
+| 5 no new constant | PASS | PASS | PASS |
+| 6 clean paths | **FAIL** 6 rows | **FAIL** 6 rows | **FAIL** all 10 rows |
+
+1. **Red tests.** Planted floor fill/f 0.9997 for all three (bind 1.000; default 0.8026).
+   Seed 2 and seed 23 with loss on, all epochs ≥ 0.98 of the payload ceiling: ub_rep and
+   ub_mirror pass both. ub_noa passes seed 23 and fails seed 2 (e[2.00,10.01] fill/f
+   0.9796, e[10.04,22.14] 0.9159). The EPOCH test prints no separate witness line; its
+   ge_drops (7 629–7 972 for the candidates) show the loss path ran.
+2. From the score file: ub_rep and ub_mirror exceed default's owd in 5 4 20 on (18.34 and
+   18.75 vs 18.05 ms).
+3. **Collapse.** COLLAPSE (c1 stale stamps): ub_rep and ub_mirror hold PASS with R2b 0;
+   ub_noa collapses (share(W<BDP) 1.0, hold fail, R2b 0.2571). STALEC2, planted and not:
+   share 0 for all three, b̂/link 1.066 (ub_rep), 1.067 (ub_mirror), 1.074 (ub_noa), all
+   ≤ 1.1. The `transport::` suites: 61 passed, 2 failed, the two `rcvbuf` socket tests
+   (environment, as registered).
+4. From the score file. All three fail in all 10 rows where W_or's k = 1.0, and beyond:
+   ub_rep 20 rows (worst 5 4 20 off, last-epoch W/W_or 1.500 vs bound 1.379), ub_mirror 33,
+   ub_noa 24. No row read UNREAD.
+5. The round-4 diff (294efac7) adds the `ub_noa` switch (`target = term` instead of
+   `term + a`) and test-only gauges; no constant. ub_rep and ub_mirror are unchanged.
+6. From the score file. ub_rep and ub_mirror fail the four loss-on j = 0 rows at d 5 and
+   20 ms (goodput 1.9–2.5 % below default at 100 Mbit/s) and both 1 Gbit/s rows. The 1 Gbit/s
+   loss-off row fails by 976.814 vs 976.816 Mbit/s: a fail as registered, although §6 called
+   it pass. ub_noa fails all 10 rows with goodput collapse (42.6 vs 976.8 Mbit/s at 1 Gbit/s
+   loss off).
+
+**Predictions (§6).**
+- *No candidate passes all six items:* **held.**
+- *Item 6:* **partly.** It fails for all three at loss on in the 100 Mbit/s j = 0 rows, as
+  predicted. The deficit is 1.9–2.5 % (ub_rep, ub_mirror), not 0.2–1 %. Loss off, ub_rep
+  and ub_mirror are within 0.05 % of default but fail the 1 Gbit/s row (called pass:
+  failed). ub_noa fails ≥ 1 loss-off row: held (it fails all five).
+- *Item 4:* **partly.** ub_rep and ub_mirror fail in rows with k = 1.0 (all 10), and ub_noa
+  fails in the same rows: held. b̂ reads 1.9–15 % above L (`bl` 1.019–1.150), not 2–7 %.
+  ã is 0.008–0.025 at j = 0 and 100 Mbit/s (predicted 0.02–0.03) and 0.107–0.379 in the
+  round-3 rows (predicted 0.15–0.35).
+- *Items 1, 2, 3, 5:* **partly.** ub_rep and ub_mirror pass 1, 3 and 5: held. ub_mirror fails 2:
+  held (ub_rep fails it too, which was not predicted). ub_noa passes 5 and passes 1 with
+  loss off: held. ub_noa passes 3: **failed** (it collapses at c1). The loss-on red tests
+  for ub_noa failing on at least one: held, but seed 2 reads 0.9159, outside the predicted
+  0.97–0.99.
+- *c1 rows:* **held.** Default min fill/f 0.9998. ub_rep W 270 787 and 274 044 B
+  (1.08–1.10 × 250 kB), owd 1.08 and 1.07 vs 3.18 and 3.08 ms, and goodput below default
+  with loss on (967.9 vs 976.8).
+- *Fresh seeds reproduce round 3:* **partly.** ub_rep min fill/f (epochs ≥ 5 s) ≥ 0.98 in all
+  20 round-3 rows (min 0.9918): held. owd is 0.591–1.016 × default, not 0.59–0.99 (5 4 20 on
+  is above default).
+
+**Beside acceptance.**
+- Round 3's 1.5 × W_or line (round 3's item 4; the window bound was changed after round
+  3 to (2), derived in §2 and registered before this run): exceeded once each by ub_rep and
+  ub_mirror, in 5 4 20 off (last-epoch W/W_or 1.500 and 1.576). ub_noa holds it.
+- Oracle parity (min fill/f ≥ 0.98 on epochs ≥ 5 s): ub_rep 42/46, ub_mirror 41/46, ub_noa 9/46.
+- Min goodput and the ratchet gauges (ratW, ratR) per row are in the score file.
+
+**Stopping rule.** The registration has no stopping rule (there is no §9). None is
+invented here, and §7 proposes no further round.
+
+**Run record.** Seeds 33..=64, 46 rows × 9 variants (4 laws + 5 oracle k) = 13 248 runs.
+Every run appears exactly once, and every row × variant has 32. The first run (container
+`dc-ub6`, source = bbrrs-std6 at 6f2199a7) lost its output. At 16:40 local, Docker's file
+share dropped the handle of the bind-mounted `co.log`. The process went on writing into
+the unlinked inode, so only the first 317 CO lines (all c1 rows) survived, all complete.
+That run was stopped. A harness-only commit (da966d8a, `BBRGP_SKIP`: job selection only,
+no cell, seed, variant, duration or statistic changed) resumed the other 12 931 jobs in
+`dc-ub6r`, writing to container-local disk. The scored log is the 317 surviving lines
+followed by the resume's lines: same simulator code, only job selection differs. The
+coordinator accepted the merge. The resume took 22 280 s (6.2 h) wall on 18 threads,
+slowed by host contention from other containers. The vCPU does not expose `pclmulqdq`, so
+ring ran software AES-GCM (vpaes, `gcm_mul64_nohw`), which was about 75 % of the sampled
+stacks.
+
+## 8. What this says (post hoc, not registered)
+
+Dropping A (ub_noa) removes the slack the loop needs: it collapses at c1 and on every
+clean path. With A kept, ub_rep and ub_mirror fill everywhere and keep owd near the
+oracle's. However, their windows sit above the derived bound (2a) wherever the round-3
+rows have jitter or k = 1.0. `bl` reaching 1.15 makes b̂ over-read the likeliest
+contributor, as §2 anticipated ("read in the gauges if (2) fails"). The loss-on j = 0
+deficit against default (about 2 %) is larger than §6 derived from lost in-flight bytes.
