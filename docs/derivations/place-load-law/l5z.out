@@ -1,0 +1,14 @@
+model control 1.041
+(4b) the same true backlog (no floor), read now / one loop late (17, 47 ms) / half a loop late (8, 24 ms), W304
+lin k=1 true backlog now               | gp/ctl 0.942 | share placed 0.109 (time-mean P 0.115) | P sd 0.029 released-share sd 0.036 | util 1.000 0.639 | fast q 63.8 slow q 0.5
+lin k=1 true backlog half a loop late  | gp/ctl 0.934 | share placed 0.101 (time-mean P 0.104) | P sd 0.076 released-share sd 0.078 | util 1.000 0.589 | fast q 65.5 slow q 2.7
+lin k=1 true backlog one loop late     | gp/ctl 0.922 | share placed 0.094 (time-mean P 0.101) | P sd 0.123 released-share sd 0.108 | util 0.995 0.542 | fast q 63.8 slow q 8.8
+lin k=2.5 true backlog now             | gp/ctl 0.980 | share placed 0.143 (time-mean P 0.157) | P sd 0.034 released-share sd 0.025 | util 1.000 0.874 | fast q 42.2 slow q 1.3
+lin k=2.5 true backlog half a loop late | gp/ctl 0.948 | share placed 0.115 (time-mean P 0.110) | P sd 0.176 released-share sd 0.114 | util 1.000 0.677 | fast q 40.6 slow q 19.5
+lin k=2.5 true backlog one loop late   | gp/ctl 0.804 | share placed 0.138 (time-mean P 0.132) | P sd 0.276 released-share sd 0.206 | util 0.825 0.695 | fast q 34.3 slow q 51.4
+lin k=10 true backlog now              | gp/ctl 1.000 | share placed 0.160 (time-mean P 0.182) | P sd 0.082 released-share sd 0.036 | util 1.000 0.999 | fast q 25.4 slow q 6.6
+lin k=10 true backlog half a loop late | gp/ctl 0.832 | share placed 0.155 (time-mean P 0.130) | P sd 0.284 released-share sd 0.227 | util 0.838 0.799 | fast q 19.9 slow q 54.6
+lin k=10 true backlog one loop late    | gp/ctl 0.667 | share placed 0.182 (time-mean P 0.146) | P sd 0.325 released-share sd 0.355 | util 0.648 0.763 | fast q 24.5 slow q 82.0
+toll k=0 true backlog now              | gp/ctl 0.999 | share placed 0.161 (time-mean P 0.215) | P sd 0.103 released-share sd 0.043 | util 0.999 1.000 | fast q 19.1 slow q 12.8
+toll k=0 true backlog half a loop late | gp/ctl 0.862 | share placed 0.160 (time-mean P 0.144) | P sd 0.276 released-share sd 0.202 | util 0.862 0.863 | fast q 16.4 slow q 48.8
+toll k=0 true backlog one loop late    | gp/ctl 0.718 | share placed 0.187 (time-mean P 0.140) | P sd 0.295 released-share sd 0.249 | util 0.696 0.834 | fast q 16.5 slow q 76.9
