@@ -324,7 +324,9 @@ full's app-limited witness (`qal` stamped sends and opened bubbles) is non-zero 
   controlled (W/BDP 1.86, owd 11.2 ms). The mechanism witness C2W reads the same way: full 3/16, ref 13/16, textbook
   14/16. **Caveat, post hoc [sim]:** full's single C2 idle (seed 222) is in the 1.8 s tail epoch (0.930). Counting
   only epochs ≥ 5 s, full idles 0/64 at C2 + C2L against ref 14/64 and textbook 17/64, and 3/16 against 11/16 and
-  13/16 at C2W. So the registered decision stands on a one-row witness at C2; the C2W cell carries it with margin.
+  13/16 at C2W. So the registered ENVIRONMENT rests on one 1.8 s epoch. Without it, k_full = 0 at C2 + C2L, the
+  rule falls back to C2W, which needs k_full ≥ 4 and read 3: **NOT DECIDED**. C2W's ordering (full 3, ref 11,
+  textbook 13 in epochs ≥ 5 s) and `bbrrs-c2-goodput.md` §14 support ENVIRONMENT; they are not a registered decision.
 - **S2, Start-up held when app-limited: ENVIRONMENT.** full and ref both hold 16/16 in AL90 and AL50; stock quinn
   too. Holding Start-up on app-limited rounds is v1's own rule (L:877, draft §4.3.2.2) **[code]**. The textbook arm
   leaves Start-up (0/16 and 3/16 hold): not predicted. Its 4-packet ProbeRtt makes rounds cwnd-limited, and its
@@ -359,6 +361,11 @@ Missed:
 - m̂: full 10.3 ms at C2 (band 5.5–10), ref 36 ms and quinn 40 ms at L1 (bands 30–31.5).
 - full's owd at L1: 67 ms (band 22–40; the band forgot d = 20 ms plus the queue of a 2.2 BDP window).
 - textbook's Start-up holds (above).
+- **ref's mechanism:** ref is in ProbeBw from 0.24 s on every C2 row (`sux`), so "Drain cannot exit under a backlog
+  until the 10 s ProbeRtt" did not happen, and its idle starts in epoch 1. Why its Start-up ends that early is not
+  examined.
+- **Smoke disclosure:** the smoke printed scored fields (`smoke.log`, seed 999, 8 s) and I read them before the
+  grid. The grid ran on the same commit `0422dfd1` with nothing changed.
 
 ### 3.4 What this says about each open problem
 
@@ -374,8 +381,8 @@ Missed:
    would not restore quinn's in-flight without restoring its over-read. The lever is the store law
    (`rec-defect-full-store-holes`).
 3. **b̂ over-read.** About +5 % against the **wire** rate at c2 jitter (+7 % at the 1 ms grid), and 0 without jitter.
-   ref's is larger. Part of the earlier "+2–12 %" is units: round 4 divided by the payload rate, which reads +2.3 % on
-   an honest estimate (§2.4) **[code]**. What remains is the per-flight sampler meeting jitter. Both arms carry the
+   ref's is larger. (The node's "+2–12 %" is already on the wire: round 4 converted its payload-rate `bl`,
+   `bbrrs-upper-loop-r4-registration.md` §8 item 4; §2.4's remark applies to the raw `bl` field only.) What remains is the per-flight sampler meeting jitter. Both arms carry the
    sampler, so whether the remaining over-read is V1 (per-packet samples into a max filter) or environment is
    **not separated** here. Linux would take one sample per ACK; that arm needs a new `bbr_rs.rs` test switch. The
    c8 simulator's +23–29 % is not reproduced at `cc_sim`'s 1 ms grid (+7 %); the difference lives in the c8 sim
@@ -383,10 +390,15 @@ Missed:
 4. **Ack-height term.** Gauge reported: 14 % of the window at the c2 median (p95 17 %), 16–20 % at j/d 0.8, 22 % at
    the 1 ms grid, 2 % without jitter **[sim]**. So A tracks jitter, not ack aggregation, in this simulator. Its form
    is quinn's (A1, unclamped); it binds nothing here (p95 ≤ 0.33 in every bulk cell).
-5. **Start-up held when store-limited.** v1 behaviour on app-limited rounds, shared by ref and stock quinn
-   **[sim, code]**. The difference is the held window: full holds 3.8 BDP (2.885·b̂·m̂ + excess), while ref and quinn
-   grow without bound. The lever is an input (the store keeping the sender app-limited), or a deliberate law for
-   app-limited Start-up exit, which v1 does not have.
+5. **Start-up held when store-limited.** Holding is v1 behaviour on app-limited rounds, shared by ref and stock
+   quinn **[sim, code]**. **The held size is not v1's (post hoc, [sim] + [code]).** full's held window is
+   477 749–479 090 B on every AL row, at AL90 and AL50 alike (b̂ differs 2×), i.e. 2 × the initial window
+   (2 × 240 000 B; 384 datagrams of 1 248 B, the "≈ 384" held window that inflates β in
+   `reg-gate-static-screen.md` §2.6–2.7). It is St1's `acked_bytes < init_cwnd` clause (B:1673) growing the
+   200-packet initial window (St5, inherited from quinn, no provenance) by one initial window; T(2.885)·b̂·m̂ stays
+   below it. v1's initial window is 10 packets. So the hold is the environment's, but its size is a controller
+   constant. ref and quinn grow without bound instead (W/BDP 850–1 529). Levers: the store (an input), or the
+   initial-window constant, a one-line candidate whose effect on start-up from cold must be shown first.
 
 ### 3.5 Files (`bbrrs-vs-reference/`)
 
@@ -399,3 +411,12 @@ Missed:
 
 The harness is `bbrref_arms` in `raptorpath/src/transport/cc_sim.rs` (`#[ignore]`):
 `BBRGP_THREADS=12 cargo test --release -p raptorpath --lib transport::cc_sim::bbrref_arms -- --ignored --nocapture`.
+
+### 3.6 Next (recommendation)
+
+Smallest VM candidate for the next batched session: **gauge-only, no binary change.** `bbr_rs` (`RWM_QUIC_CC=bbr_rs`)
+on c8 at one static store (W 320) and the default store, reading `[QCC]` per leg: the Start-up share and the
+held window against 2 × the initial window (item 5), and b̂ against the wire rate (item 3). This is the
+store-limited Start-up stage `reg-gate-static-screen.md` §2.6 already owes. Before using VM time, check the stored
+69b L and P rows (which hold Start-up on the VM) for a held window of ≈ 384 datagrams: if it is there, the stage
+reduces to the static-store row. No controller fix is indicated by this run.
