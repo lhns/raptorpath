@@ -203,7 +203,7 @@ def smoke(plan_id, path, out=print):
     if po.wants_wire(reg):      # the windowed clause scores a sampled sidecar: a smoke row that should have one and has none (or a flat one) would make every real row UNREAD
         crit("the wire sampler ran on every smoke row at A c8 (all arms): a sidecar of >= 10 samples whose egress grew, TICK lines present, and the windows were computed (a null sampler reads UNREAD on every row, never a pass)",
              [f"{r['cell']} {r['arm']} stage {r.get('stage')}: wire_n={r.get('wire_n')} wire_egress={r.get('wire_egress')}" for r in rs if po.wire_env(reg, r.get("stage"), r["cell"], r["arm"]) and not ((r.get("wire_n") or 0) >= 10 and (r.get("wire_egress") or 0) > 0 and (r.get("wire_ticks") or 0) >= 1 and (r.get("twin_nw") or 0) >= 1)])
-    if po.wants_wire(reg):
+    if po.wants_wire(reg) and po.STAGE_OF_PLAN[plan_id] == "A":      # only the stage that carries the wire cell (A c8) must READ; R, P, M run no sampler
         wrows = [r for r in rs if po.wire_env(reg, r.get("stage"), r["cell"], r["arm"])]
         crit("at least one smoke row at A c8 READS the windowed clause (share not None: >= 5 qualifying windows, ~10 s of engine time, hand != egress tolerated inside the 2 % bound): a sampler whose rows are all UNREAD would make every real row UNREAD",
              [] if any(r.get("twin_share") is not None for r in wrows) else [f"{r['cell']} {r['arm']}: share None ({r.get('twin_unread')})" for r in wrows] or ["no smoke row at the wire cell"])
