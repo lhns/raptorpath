@@ -286,6 +286,8 @@ struct Ovr {
     bulk_from: Duration,
     /// Log near-max sampler samples and the link truth they are read against.
     witness: bool,
+    /// Over-read shadow variant (0 = watch, 1 = k2, 2 = k2min; `overread::var_code`).
+    var: u8,
 }
 
 /// L_j of the stale events (all below the 2 ms RTT of the c1 link).
@@ -362,10 +364,12 @@ struct Run {
     /// datagram handled at that tick, its server send time, its client arrival);
     post_by_tick: std::collections::HashMap<u64, (Duration, Duration, Duration)>,
     /// the sampler's near-max samples.
-    sample_log: Vec<super::bbr_rs::SampleLog>,
+    sample_log: Vec<super::bbr_rs::overread::SampleLog>,
     /// Client datagram bytes handed to the link, and the bytes the controller was told were sent.
     c_wire_bytes: u64,
     ctl_sent_bytes: u64,
+    /// Shadow-sampler b̂ reads checked against the main filter, and mismatches (variant 0).
+    shadow_checks: (u64, u64),
     /// Stall events (client, server).
     stalls: (u64, u64),
     /// The run's time origin (sample-log Instants are read against it).
@@ -406,8 +410,8 @@ fn run(sc: &Sc) -> Run {
     let clock = Arc::new(AtomicU64::new(0));
     let plant_slot: Option<Arc<std::sync::Mutex<Option<Duration>>>> =
         sc.plant_at_probebw.map(|_| Arc::new(std::sync::Mutex::new(None)));
-    let sink: Option<super::bbr_rs::SampleSink> =
-        sc.ovr.witness.then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
+    let sink: Option<Arc<super::bbr_rs::overread::Out>> = (sc.ovr.witness || sc.ovr.var != 0)
+        .then(|| Arc::new(super::bbr_rs::overread::Out { log_on: sc.ovr.witness, ..Default::default() }));
     let cc: CcFactory = match sc.cc {
         Cc::BbrRs | Cc::BbrRsF125 => {
             let c = clock.clone();
@@ -416,7 +420,7 @@ fn run(sc: &Sc) -> Run {
                 .with_probe_rtt(1, gain)
                 .with_rev(sc.rev);
             cfg.plant = plant_slot.clone();
-            cfg.sample_log = sink.clone();
+            cfg.overread = sink.clone().map(|out| super::bbr_rs::overread::OverreadCfg { var: sc.ovr.var, out });
             Arc::new(cfg)
         }
         Cc::QuinnBbr => Arc::new(BbrConfig::default()),
@@ -682,14 +686,10 @@ fn run(sc: &Sc) -> Run {
         }
     }
     r.tail_drops = c2s.tail_drops + s2c.tail_drops;
-    if let Some(l) = &sink {
-        r.sample_log = std::mem::take(&mut *l.lock().unwrap());
-    }
-    if matches!(sc.cc, Cc::BbrRs | Cc::BbrRsF125) {
-        if let Some(c) = client.conn.as_ref() {
-            let b = c.congestion_state().clone_box().into_any().downcast::<BbrRs>().unwrap();
-            r.ctl_sent_bytes = b.ctl_sent_bytes();
-        }
+    if let Some(o) = &sink {
+        r.sample_log = std::mem::take(&mut *o.log.lock().unwrap());
+        r.ctl_sent_bytes = o.sent_bytes.load(Ordering::Relaxed);
+        r.shadow_checks = (o.checks.load(Ordering::Relaxed), o.mismatches.load(Ordering::Relaxed));
     }
     r.dg_max = server.dg_max;
     r.wire_max = size_hist.iter().max_by_key(|(_, n)| **n).map_or(0, |(l, _)| *l);
@@ -3163,6 +3163,19 @@ fn or_run(j: &OrJob, var: &str, smoke: bool) -> String {
             q_at(&mut wb, 0.5),
             eps.len()
         );
+        // b-hat's low tail (an under-read shows here, not in the median), the one-way delay
+        // client send -> server arrival, and the shadow-equals-main pin (variant 0).
+        let mut ow: Vec<f64> = r.owd.iter().filter(|x| x.0 >= from).map(|x| ms(x.1)).collect();
+        out += &format!(
+            " bmin={:.4} b05={:.4} owd={:.2}/{:.2}/{:.2}ms shadow={}/{}",
+            q_at(&mut bl, 0.0),
+            q_at(&mut bl, 0.05),
+            q_at(&mut ow, 0.05),
+            q_at(&mut ow, 0.5),
+            q_at(&mut ow, 0.95),
+            r.shadow_checks.1,
+            r.shadow_checks.0
+        );
     }
     // per-sample witness over the near-max, not app-limited samples at t >= 2 s
     let ns = |d: Duration| d.as_nanos() as u64;
@@ -3303,8 +3316,26 @@ fn or_run(j: &OrJob, var: &str, smoke: bool) -> String {
     out
 }
 
+/// The shadow sampler (bbr_rs_overread.rs) re-runs the per-flight sampler on the hook inputs; at
+/// variant 0 its filter must equal the main one at every b-hat read, else the k2/k2min rows
+/// measure the shadow's plumbing, not the variant. c2 with jitter both ways and the
+/// app-limited ratchet arm (app-limited admission path), 8 s each.
+#[test]
+fn overread_shadow_filter_equals_main() {
+    for arm in ["c2_both", "al_ab_both"] {
+        let mut j = or_jobs(Rev::default(), 601..602, arm).into_iter().find(|j| j.arm == arm).unwrap();
+        j.sc.dur = Duration::from_secs(8);
+        j.sc.bulk_until = j.sc.bulk_until.min(j.sc.dur);
+        let r = run(&j.sc);
+        let (checks, bad) = r.shadow_checks;
+        println!("[overread shadow] {arm}: {checks} b-hat reads checked, {bad} differ");
+        assert!(checks > 1000, "{arm}: the shadow did not run ({checks} checks)");
+        assert_eq!(bad, 0, "{arm}: shadow filter differs from the main filter");
+    }
+}
+
 /// bbrrs-overread-cause.md §2: the registered arms. Env: BBRGP_THREADS, OR_SEED0 (601),
-/// OR_SEEDS (8), OR_ARMS (comma-separated arm prefixes; empty = all), OR_VAR (a `Rev::only`
+/// OR_SEEDS (8), OR_ARMS (comma-separated arm prefixes; empty = all), OR_VAR (`default`, `k2`,
 /// name; default = today's code), OR_SMOKE=1 (witness fields only).
 #[test]
 #[ignore]
@@ -3315,7 +3346,9 @@ fn overread_arms() {
     let var = std::env::var("OR_VAR").unwrap_or_else(|_| "default".into());
     let smoke = env_u64("OR_SMOKE", 0) == 1;
     let filter = std::env::var("OR_ARMS").unwrap_or_default();
-    let mut jobs = or_jobs(Rev::only(&var), seed0..seed0 + seeds, &filter);
+    let mut jobs = or_jobs(Rev::default(), seed0..seed0 + seeds, &filter);
+    let code = super::bbr_rs::overread::var_code(&var);
+    jobs.iter_mut().for_each(|j| j.sc.ovr.var = code);
     // the 1 Gbit/s jobs (about 10x longer per simulated second) first
     jobs.sort_by_key(|j| (!j.arm.starts_with("c1"), j.seed));
     println!("OR jobs={} threads={} var={var} smoke={smoke}", jobs.len(), env_u64("BBRGP_THREADS", 8));

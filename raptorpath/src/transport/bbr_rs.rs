@@ -176,10 +176,6 @@ struct SendRecord {
     first_sent_time: Instant,
     /// BBR `P.is_app_limited`: the packet left inside an app-limited bubble.
     app_limited: bool,
-    /// Test variant `k2`/`k2min` (bbrrs-overread-cause.md §5): the start of the previous
-    /// flight's sample (delivered, delivered_time, first_sent_time) at this send.
-    #[cfg(test)]
-    prev: Option<(u64, Instant, Instant)>,
 }
 
 /// Bound on retained send records — the engine's `RS_MAX_TRACKED` constant
@@ -301,52 +297,22 @@ pub(crate) struct RsBandwidthEstimation {
     samples_rejected_app_limited: u64,
     /// SendRecords inserted stamped app-limited (a same-instant batch shares one record).
     sends_marked: u64,
-    /// Test switch `rev.sampler`: quinn's estimator runs beside, and its filter is read.
+    /// Test slot: quinn's estimator (`rev.sampler`) or the over-read shadow sampler (`overread`).
     #[cfg(test)]
-    quinn: Option<QuinnBw>,
+    quinn: Option<overread::Hook>,
     /// Test switch `rev.al`: ignore the per-packet app-limited stamp.
     #[cfg(test)]
     rev_al: bool,
     /// `mark_app_limited` calls that found no bubble open.
     bubbles_opened: u64,
-    /// Over-read witness (bbrrs-overread-cause.md): admitted samples within 2 % of the filter, logged.
-    #[cfg(test)]
-    log: Option<SampleSink>,
-    /// Bytes handed to `on_sent` (the controller's unit, against the link's bytes).
-    #[cfg(test)]
-    sent_bytes: u64,
-    /// Variant k2 (1: the two-flight sample; 2: min of the one- and two-flight samples).
-    #[cfg(test)]
-    k2: u8,
-    /// The start of the latest acked packet's own sample (chained into the next send record).
-    #[cfg(test)]
-    prev_start: Option<(u64, Instant, Instant)>,
 }
-
-/// One admitted sample near the filter's maximum (bbrrs-overread-cause.md): the span's ends
-/// on both clocks, the bytes, the rate, the filter before it, and the app-limited bit.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct SampleLog {
-    pub t0: Instant,
-    pub t1: Instant,
-    pub s0: Instant,
-    pub s1: Instant,
-    pub bytes: u64,
-    pub rate: u64,
-    pub filt: u64,
-    pub al: bool,
-}
-
-#[cfg(test)]
-pub(crate) type SampleSink = Arc<std::sync::Mutex<Vec<SampleLog>>>;
 
 impl RsBandwidthEstimation {
     pub(crate) fn on_sent(&mut self, now: Instant, _bytes: u64) {
         #[cfg(test)]
         {
             if let Some(q) = self.quinn.as_mut() {
-                q.on_sent(now, _bytes);
+                q.on_sent(now, _bytes, self.app_limited_until.is_some());
             }
         }
         // Pipe (re)start: nothing tracked in flight -> the send burst and
@@ -356,24 +322,13 @@ impl RsBandwidthEstimation {
             self.first_sent_time = Some(now);
             self.delivered_time = Some(now);
         }
-        #[cfg(test)]
-        {
-            self.sent_bytes += _bytes;
-        }
         let first_sent_time = self.first_sent_time.unwrap_or(now);
         let delivered_time = self.delivered_time.unwrap_or(now);
         // First packet of a same-instant batch wins (shared send state).
         let marked = self.app_limited_until.is_some();
         let inserted = self.sent.insert_if_absent(
             now,
-            SendRecord {
-                delivered: self.delivered,
-                delivered_time,
-                first_sent_time,
-                app_limited: marked,
-                #[cfg(test)]
-                prev: self.prev_start,
-            },
+            SendRecord { delivered: self.delivered, delivered_time, first_sent_time, app_limited: marked },
         );
         if inserted && marked {
             self.sends_marked += 1;
@@ -411,10 +366,6 @@ impl RsBandwidthEstimation {
         // (acked or presumed lost — a later ack proves the wire moved on).
         self.first_sent_time = Some(sent);
         self.sent.drop_older_than(key);
-        #[cfg(test)]
-        {
-            self.prev_start = Some((rec.delivered, rec.delivered_time, rec.first_sent_time));
-        }
         // A sample is app-limited if its packet was sent app-limited (per-packet, as
         // BBR specifies); quinn's ack-time bit still counts, as before.
         #[cfg(test)]
@@ -449,41 +400,12 @@ impl RsBandwidthEstimation {
         let Some(rate) = Self::bw_from_delta(delivered_delta, interval) else {
             return;
         };
-        // Variant k2/k2min (bbrrs-overread-cause.md §5): the sample over two chained flights.
-        #[cfg(test)]
-        let rate = match (self.k2, rec.prev) {
-            (1 | 2, Some((d0, t0, s0))) => {
-                let span2 = sent.saturating_duration_since(s0).max(now.saturating_duration_since(t0));
-                match Self::bw_from_delta(self.delivered.saturating_sub(d0), span2) {
-                    Some(r2) if self.k2 == 1 => r2,
-                    Some(r2) => rate.min(r2),
-                    None => rate,
-                }
-            }
-            _ => rate,
-        };
         // App-limited samples underestimate the pipe (it was starved, not
         // full): admit them only when they raise the filter (BBR
         // §app-limited; the engine rs_* semantics).
         if app_limited && rate <= self.max_filter.get() {
             self.samples_rejected_app_limited += 1;
             return;
-        }
-        #[cfg(test)]
-        if let Some(l) = &self.log {
-            let filt = self.max_filter.get();
-            if rate as u128 * 100 >= filt as u128 * 98 {
-                l.lock().unwrap().push(SampleLog {
-                    t0: rec.delivered_time,
-                    t1: now,
-                    s0: rec.first_sent_time,
-                    s1: sent,
-                    bytes: delivered_delta,
-                    rate,
-                    filt,
-                    al: app_limited,
-                });
-            }
         }
         self.samples_generated += 1;
         self.max_filter.update_max(round, rate);
@@ -521,8 +443,8 @@ impl RsBandwidthEstimation {
     pub(crate) fn get_estimate(&self) -> u64 {
         #[cfg(test)]
         {
-            if let Some(q) = &self.quinn {
-                return q.max_filter.get();
+            if let Some(e) = self.quinn.as_ref().and_then(|q| q.estimate(self.max_filter.get())) {
+                return e;
             }
         }
         self.max_filter.get()
@@ -539,12 +461,6 @@ impl RsBandwidthEstimation {
             return Some(u64::MAX);
         }
         Some(bytes_per_second as u64)
-    }
-
-    /// Bytes handed to `on_sent` so far (test witness of the controller's unit).
-    #[cfg(test)]
-    pub(crate) fn sent_bytes(&self) -> u64 {
-        self.sent_bytes
     }
 
     /// DIAG snapshot: (samples_generated, rejected_interval,
@@ -619,10 +535,6 @@ pub(crate) struct Rev {
     pub ub_open: bool,
     /// Round 4 (bbrrs-upper-loop-r4-registration.md): ub_rep without A, W = b-hat R-hat.
     pub ub_noa: bool,
-    /// bbrrs-overread-cause.md §5: the rate sample spans two chained flights.
-    pub k2: bool,
-    /// bbrrs-overread-cause.md §5: the rate sample is the min of the one- and two-flight samples.
-    pub k2min: bool,
 }
 
 #[cfg(test)]
@@ -670,8 +582,6 @@ impl Rev {
                 r.a_linux = true;
                 r.textbook = true;
             }
-            "k2" => r.k2 = true,
-            "k2min" => r.k2min = true,
             n => panic!("unknown variant {n}"),
         }
         r
@@ -939,21 +849,10 @@ impl BbrRs {
         };
         #[cfg(test)]
         {
-            if this.config.rev.sampler {
-                this.max_bandwidth.quinn = Some(QuinnBw::default());
-            }
+            // The slot carries rev.sampler's QuinnBw or the over-read shadow
+            // (bbrrs-overread-cause.md); `Hook::new` picks from the config.
+            this.max_bandwidth.quinn = overread::Hook::new(&this.config);
             this.max_bandwidth.rev_al = this.config.rev.al;
-            this.max_bandwidth.log = this.config.sample_log.clone();
-            // OR_FORCE_VAR=k2|k2min: the variant on in every test build of the controller
-            // (runs the default suites under it; bbrrs-overread-cause.md §5).
-            let force = std::env::var("OR_FORCE_VAR").unwrap_or_default();
-            this.max_bandwidth.k2 = if this.config.rev.k2min || force == "k2min" {
-                2
-            } else if this.config.rev.k2 || force == "k2" {
-                1
-            } else {
-                0
-            };
         }
         this
     }
@@ -994,7 +893,7 @@ impl BbrRs {
         {
             let round = self.round_count;
             if let Some(q) = self.max_bandwidth.quinn.as_mut() {
-                q.on_ack(now, bytes, round, app_limited);
+                q.on_ack(now, a_e, sent, bytes, round, app_limited, self.min_rtt);
             }
             if self.config.rev.minrtt && (self.rev_min_rtt_expired(now, app_limited) || self.min_rtt > quinn_min) {
                 self.min_rtt = quinn_min;
@@ -1429,12 +1328,6 @@ impl BbrRs {
     #[cfg(test)]
     pub(crate) fn tracked_records(&self) -> usize {
         self.max_bandwidth.sent.len()
-    }
-
-    /// Bytes the controller was told were sent (the unit witness).
-    #[cfg(test)]
-    pub(crate) fn ctl_sent_bytes(&self) -> u64 {
-        self.max_bandwidth.sent_bytes()
     }
 
     /// DIAG snapshot of the sampler (nsbench48).
@@ -2165,9 +2058,9 @@ pub struct BbrRsConfig {
     /// Test seam: a slot the sim fills; the next ACK event plants it as m̂.
     #[cfg(test)]
     pub(crate) plant: Option<Arc<std::sync::Mutex<Option<Duration>>>>,
-    /// Test seam: the over-read witness's sample sink (bbrrs-overread-cause.md).
+    /// Test seam: the over-read shadow sampler's variant and output (bbrrs-overread-cause.md).
     #[cfg(test)]
-    pub(crate) sample_log: Option<SampleSink>,
+    pub(crate) overread: Option<overread::OverreadCfg>,
 }
 
 /// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
@@ -2191,7 +2084,7 @@ impl Default for BbrRsConfig {
             #[cfg(test)]
             plant: None,
             #[cfg(test)]
-            sample_log: None,
+            overread: None,
         }
     }
 }
@@ -2370,7 +2263,7 @@ mod tests {
     fn send_ring_semantics_and_overflow() {
         let t0 = Instant::now();
         let at = |i: u64| t0 + Duration::from_nanos(i);
-        let rec = |d: u64| SendRecord { delivered: d, delivered_time: t0, first_sent_time: t0, app_limited: false, prev: None };
+        let rec = |d: u64| SendRecord { delivered: d, delivered_time: t0, first_sent_time: t0, app_limited: false };
         let mut r = SendRing::default();
         r.insert_if_absent(at(10), rec(1));
         r.insert_if_absent(at(10), rec(2)); // same instant: first wins
@@ -3181,3 +3074,8 @@ mod tests {
         assert!(!h.bbr.is_at_full_bandwidth);
     }
 }
+
+// The over-read shadow sampler (bbrrs-overread-cause.md), test-only.
+#[cfg(test)]
+#[path = "bbr_rs_overread.rs"]
+pub(crate) mod overread;
