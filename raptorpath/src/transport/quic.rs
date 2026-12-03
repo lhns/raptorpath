@@ -1794,11 +1794,11 @@ mod close_code_loopback_tests {
         let t0 = std::time::Instant::now();
         client.end_all().await;
         let held = t0.elapsed();
-        eprintln!("[END_ALL] held {held:?}");
         assert!(held < END_ALL_WAIT, "end_all held past its bound: {held:?}");
-        // The ack follows the owner's `wait_idle`, which holds for the peer's close handshake: an `end_all`
-        // that returned at once (the old fire-and-forget) would be well under a tick of the loopback RTT.
-        assert!(held >= Duration::from_millis(5), "end_all returned without waiting for the flush: {held:?}");
+        // The ack follows the owner's `wait_idle` (the closing period). Measured over five loopback runs on a
+        // loaded host: 84-170 ms. An `end_all` that returned at once (the old fire-and-forget: one channel send)
+        // takes microseconds, so 20 ms separates them with a 4x margin to the fastest wait.
+        assert!(held >= Duration::from_millis(20), "end_all returned without waiting for the flush: {held:?}");
         let k = peer_loss(&server).await;
         assert_eq!(k, LostKind::Closed(CloseCode::SessionEnd));
         assert_eq!(k.class(), LossClass::Ended);
