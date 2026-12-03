@@ -262,3 +262,140 @@ store fixes.
 Smoke (seed 999, cells C2 and AL50, all arms, 8 s; witnesses only, no scored field read), then the grid in one
 container (`BBRGP_THREADS=12`), then the default `cc_sim` and `bbr_rs` suites on the final state. Parse with
 `bbrrs-vs-reference/score.py`, which applies §2.4–2.6 literally.
+
+## 3. Result (scored once as registered; `bbrrs-vs-reference/score.out`)
+
+**What ran.** Registration and harness at `0422dfd1` (pushed before any scored row). Smoke: seed 999, C2 and AL50,
+8 s, all arms; witnesses only (`smoke.log`). Grid: one container (`rust:1-slim-bookworm`, 12 threads), 708 rows,
+1 102 s wall, test `ok`; every row in `grid.log`. `score.py grid.log` → `score.out`. No row was voided or rerun.
+Tags: **[sim]** measured in `cc_sim`, **[code]** read from code, **[inferred]** an interpretation not tested here.
+
+**Release binary.** Only `cc_sim.rs` changed, a module compiled under `#[cfg(test)]` only
+(`transport/mod.rs:11–12`); no line of `bbr_rs.rs` changed. The release binary is unchanged by construction
+**[code]**. `binid.yml`'s path filter does not cover `cc_sim.rs`, so it does not run on this branch.
+Default suites on the final state (Docker, release): `transport::cc_sim` 13 passed, 35 ignored; `transport::bbr_rs`
+23 passed.
+
+**Wiring witness: PASS [sim].** allrev (every switch reverted, the sampler included) reproduces stock quinn
+exactly on all four seeds (b̂ 2.1088 × link and gpl identical to four digits). So `Rev` reverts what it says, and the
+**ref** arm is stock quinn plus the per-flight sampler and nothing else.
+
+### 3.1 Per-arm readouts (medians over runs) [sim]
+
+| cell | arm | idling runs | idle | gpl | b̂/link | m̂ ms (floor) | ash (p95) | W/BDP | owd ms |
+|---|---|---|---|---|---|---|---|---|---|
+| C2 | full | 1/32 | 0.0018 | 0.9980 | 1.046 | 10.3 (4) | 0.141 (0.171) | 2.52 | 18.1 |
+| C2 | ref | 6/32 | 0.0173 | 0.9825 | 1.056 | 7.2 | 0.190 (0.223) | 1.84 | 11.2 |
+| C2 | quinn | 0/32 | 0.0017 | 0.9980 | 2.110 | 9.3 | 0.077 (0.088) | 4.24 | 35.4 |
+| C2 | textbook | 6/32 | 0.0222 | 0.9776 | 1.057 | 7.4 | 0.176 (0.216) | 1.88 | 12.0 |
+| C2L | full | 0/32 | 0.0019 | 0.9978 | 1.062 | 10.3 | 0.138 (0.164) | 2.53 | 17.6 |
+| C2L | ref | 12/32 | 0.0178 | 0.9820 | 1.073 | 7.1 | 0.180 (0.209) | 1.87 | 11.3 |
+| C2L | quinn | 0/32 | 0.0019 | 0.9978 | 2.112 | 9.5 | 0.073 | 4.32 | 35.1 |
+| C2L | textbook | 17/32 | 0.0317 | 0.9681 | 1.069 | 7.4 | 0.173 | 1.90 | 11.5 |
+| C2W | full | 3/16 | 0.0022 | 0.9976 | 1.052 | 10.1 (2) | 0.163 (0.204) | 2.52 | 17.4 |
+| C2W | ref | 13/16 | 0.1844 | 0.8156 | 0.941 | 5.6 | 0.268 (0.330) | 1.44 | 9.5 |
+| C2W | quinn | 1/16 | 0.0034 | 0.9964 | 2.109 | 9.4 | 0.086 | 4.34 | 35.6 |
+| C2W | textbook | 14/16 | 0.1142 | 0.8857 | 1.046 | 6.7 | 0.211 (0.314) | 1.81 | 10.5 |
+| C2J0 | full | 0 | 0.0009 | 0.9988 | 1.002 | 10.2 (10) | 0.017 | 2.07 | 15.6 |
+| C2J0 | ref | 0 | 0.0077 | 0.9920 | 1.002 | 10.2 | 0.017 | 2.08 | 15.6 |
+| C2J0 | quinn | 0 | 0.0051 | 0.9946 | 1.047 | 10.2 | 0.010 | 2.16 | 16.3 |
+| C2G1 (1 ms) | full | 0 | 0.0019 | 0.9980 | 1.074 | 10.0 | 0.216 (0.238) | 2.75 | 20.5 |
+| C2G1 | ref | 0 | 0.0153 | 0.9847 | 1.092 | 8.0 | 0.257 (0.287) | 2.27 | 15.4 |
+| C2G1 | quinn | 16 | 0.0241 | 0.9758 | 0.105 | 7.0 | 1.000 | 24.7 | 103.9 |
+| C2G1 | textbook | 0 | 0.0212 | 0.9788 | 1.087 | 8.0 | 0.249 | 2.31 | 16.0 |
+| L1 | full | 0 | 0.0050 | 0.9948 | 1.034 | 38.9 (30) | 0.102 (0.112) | 2.24 | 67.5 |
+| L1 | ref | 0 | 0.0111 | 0.9887 | 1.037 | 36.0 | 0.109 | 2.09 | 60.8 |
+| L1 | quinn | 0 | 0.0000 | 0.9998 | 10.55 | 40.4 | 0.007 | 21.5 | 522 |
+| L1 | textbook | 0 | 0.0247 | 0.9751 | 1.036 | 37.9 | 0.104 | 2.18 | 64.4 |
+| L1L | full / ref / quinn | 0 / 0 / 0 | 0.0053 / 0.0121 / 0.0000 | 0.9945 / 0.9876 / 0.9998 | 1.054 / 1.057 / 10.56 | 39.2 / 34.7 / 40.4 | 0.100 / 0.109 / 0.007 | 2.28 / 2.05 / 21.5 | 65.7 / 57.6 / 522 |
+
+Start-up, app-limited (runs holding Start-up of 16) [sim]:
+
+| cell | full | ref | quinn | textbook |
+|---|---|---|---|---|
+| AL90 | 16 (su 0.997; W/BDP 3.83) | 16 (W/BDP 1 529: never stops growing) | 16 (W/BDP 1 529) | **0** (su 0.27) |
+| AL50 | 16 (su 0.998; W/BDP 3.83) | 16 (W/BDP 850) | 16 (W/BDP 850) | 3 (su 0.73) |
+
+full's app-limited witness (`qal` stamped sends and opened bubbles) is non-zero on every AL row.
+
+### 3.2 Verdicts (as registered)
+
+- **S1, c2 idle: ENVIRONMENT.** C2 + C2L: full 1/64, ref 18/64, textbook 23/64, quinn 0/64; ref's window is
+  controlled (W/BDP 1.86, owd 11.2 ms). The mechanism witness C2W reads the same way: full 3/16, ref 13/16, textbook
+  14/16. **Caveat, post hoc [sim]:** full's single C2 idle (seed 222) is in the 1.8 s tail epoch (0.930). Counting
+  only epochs ≥ 5 s, full idles 0/64 at C2 + C2L against ref 14/64 and textbook 17/64, and 3/16 against 11/16 and
+  13/16 at C2W. So the registered decision stands on a one-row witness at C2; the C2W cell carries it with margin.
+- **S2, Start-up held when app-limited: ENVIRONMENT.** full and ref both hold 16/16 in AL90 and AL50; stock quinn
+  too. Holding Start-up on app-limited rounds is v1's own rule (L:877, draft §4.3.2.2) **[code]**. The textbook arm
+  leaves Start-up (0/16 and 3/16 hold): not predicted. Its 4-packet ProbeRtt makes rounds cwnd-limited, and its
+  full-bandwidth check reads quinn's ack-time bit and the acked packet's stamp, not Linux's ProbeRtt-wide app-limited
+  mark (P4); that it exits for this reason is **[inferred]**, not tested. Linux itself marks ProbeRtt app-limited
+  (L:962–965), so this exit is not evidence that v1 leaves Start-up.
+- **S3, b̂ over-read: CLEARED (window-law additions).** C2: o_full +4.6 %, o_ref +5.6 %, o_textbook +5.7 %;
+  C2J0 (no jitter): +0.2 %, +0.2 %, 0.0 %. The over-read needs jitter and is at least as large without our window-law
+  changes. C2G1 (1 ms grid, reported): +7.4 % / +9.2 % / +8.7 %. L1: +3.4 % / +3.7 % / +3.6 %.
+- **S4, ack-height share (the new gauge, reported):** full at C2: median 0.141, p95 0.171 of the window
+  (A/b̂ 3.3 ms); C2L 0.138; C2W 0.163 (p95 0.204); C2G1 0.216; L1 0.102; no jitter 0.017. ref and textbook carry a
+  larger share (0.18–0.27), since their m̂ and so T(2) are smaller.
+- **Route: inputs and store fixes**, not stripping `bbr_rs` back toward the reference.
+
+### 3.3 Predictions scored [sim]
+
+Held: full's idling count at C2 + C2L (1, band 1–8), ref ≥ full at C2W, quinn 0; full b̂/link at C2 (1.046), C2J0,
+C2G1 and L1; ref ≥ full − 0.01 on b̂; quinn's b̂ = s/Δ at 50 µs (2.11) and 1 ms (0.105); all AL holds except
+textbook; ref and quinn's unbounded Start-up window (W/BDP 850–1 529); full's ash at C2 (0.141) and L1; quinn's ash
+≈ 1 at the 1 ms grid; W/BDP and owd at C2 for full, quinn and textbook; quinn's owd at L1 (522 ms).
+
+Missed:
+- **ref's m̂** reads 7.1–7.2 ms at C2 (band 4.0–4.7), quinn's 9.3–9.5 ms, constant through a run (p10 = median).
+  quinn's `min_rtt` is not the jitter floor here; it is set from `rtt.min()` (`Q:congestion/bbr/mod.rs:410–412`), and
+  why that sits 3–5 ms above 2(d − j) is not resolved in this run. The mechanism I registered for ref's idle (a floor m̂) is therefore
+  wrong in its numbers; ref still idles more than full, through T(2) + A on an m̂ 3 ms below full's 10.3 ms
+  (2·7.2 + 3.2 = 17.6 ms of window time against full's 2·10.3 + 3.3 = 23.9 ms) **[inferred]**.
+- ref's idling count at C2 + C2L: 18 (band ≥ 32); its idle median 0.017 (band 0.03–0.20, low end); full's idle
+  0.0018 (band 0.005–0.02, lower). The direction held; the sizes were overstated.
+- quinn's b̂ at C2J0: 1.047 (band 2.05–2.20). Without jitter quinn's per-packet ack gaps are not 50 µs apart.
+- quinn's ash at C2: 0.077 (band ≤ 0.05). ref's ash at C2: 0.190 (band 0.20–0.40, just below).
+- m̂: full 10.3 ms at C2 (band 5.5–10), ref 36 ms and quinn 40 ms at L1 (bands 30–31.5).
+- full's owd at L1: 67 ms (band 22–40; the band forgot d = 20 ms plus the queue of a 2.2 BDP window).
+- textbook's Start-up holds (above).
+
+### 3.4 What this says about each open problem
+
+1. **c2 goodput (−1.2 %).** Not reproduced on 64 fresh seeds: full's goodput equals stock quinn's (gpl 0.9980 both,
+   idle 0.0018 against 0.0017) **[sim]**. Where jitter does open the window hole (C2W, j/d 0.8), ref and the
+   textbook v1 idle far more than full. Our additions (R3/R4's m̂ renewal, P3, Dr1, Rc2) make the hole **smaller**,
+   not larger. The hole is v1's window law (2·m̂ + A against a jittered loop) on a jittery path, as
+   `bbrrs-c2-goodput.md` §14 found **[sim]**. The in-vivo 69b reading (0.998) is consistent.
+2. **c8 in-order delay.** Out of `cc_sim`'s reach (§2.3). Per leg, full runs 2.5 BDP on leg 0 (owd 18 ms) and 2.2
+   BDP on leg 1, ref 1.8–2.1 BDP, stock quinn 4.2 BDP on leg 0 and 21.5 BDP (owd 522 ms) on leg 1, from its
+   s/50 µs b̂ **[sim]**. So full's smaller flight than quinn's, which `c8-delay-law` §4.2 turns into hole room under a
+   pinned store, comes from the honest sampler, which ref shares. ref holds even less **[inferred]**. Stripping back
+   would not restore quinn's in-flight without restoring its over-read. The lever is the store law
+   (`rec-defect-full-store-holes`).
+3. **b̂ over-read.** About +5 % against the **wire** rate at c2 jitter (+7 % at the 1 ms grid), and 0 without jitter.
+   ref's is larger. Part of the earlier "+2–12 %" is units: round 4 divided by the payload rate, which reads +2.3 % on
+   an honest estimate (§2.4) **[code]**. What remains is the per-flight sampler meeting jitter. Both arms carry the
+   sampler, so whether the remaining over-read is V1 (per-packet samples into a max filter) or environment is
+   **not separated** here. Linux would take one sample per ACK; that arm needs a new `bbr_rs.rs` test switch. The
+   c8 simulator's +23–29 % is not reproduced at `cc_sim`'s 1 ms grid (+7 %); the difference lives in the c8 sim
+   (multipath sending, its clock) and is open **[inferred]**.
+4. **Ack-height term.** Gauge reported: 14 % of the window at the c2 median (p95 17 %), 16–20 % at j/d 0.8, 22 % at
+   the 1 ms grid, 2 % without jitter **[sim]**. So A tracks jitter, not ack aggregation, in this simulator. Its form
+   is quinn's (A1, unclamped); it binds nothing here (p95 ≤ 0.33 in every bulk cell).
+5. **Start-up held when store-limited.** v1 behaviour on app-limited rounds, shared by ref and stock quinn
+   **[sim, code]**. The difference is the held window: full holds 3.8 BDP (2.885·b̂·m̂ + excess), while ref and quinn
+   grow without bound. The lever is an input (the store keeping the sender app-limited), or a deliberate law for
+   app-limited Start-up exit, which v1 does not have.
+
+### 3.5 Files (`bbrrs-vs-reference/`)
+
+| file | what |
+|---|---|
+| `score.py` | the registered scorer (§2.4–2.6) |
+| `grid.log` | the 708 `BR` rows of the scored grid |
+| `smoke.log` | the seed-999 smoke rows (witnesses only) |
+| `score.out` | `score.py grid.log` |
+
+The harness is `bbrref_arms` in `raptorpath/src/transport/cc_sim.rs` (`#[ignore]`):
+`BBRGP_THREADS=12 cargo test --release -p raptorpath --lib transport::cc_sim::bbrref_arms -- --ignored --nocapture`.
