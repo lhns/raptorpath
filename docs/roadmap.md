@@ -358,6 +358,7 @@ flowchart TB
 | Sender deadline and receiver hold disagree | ⚠ open | On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms. |
 | Main's c8 in-order delay sits at seconds under a pinned sender store | ⚠ open | At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits. |
 | A path whose connection idles out is never re-dialled | ⚠ open | When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back. |
+| Auto hole-life classes | ⛔ blocked | Derive the hole-life model for Auto with coded-fill, drop-born and reorder hole classes (coded fills 35-46 % of fills, original-order share 0.47-0.59), formula in the paper first; then register a test of D = max(slow-leg delay, hole frontier) on rows not used so far. Waits on the send-buffer fix, since 23-79 % of today's Auto holes come from that defect. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -477,8 +478,8 @@ flowchart TB
 | quinn's minimum RTT reads below propagation on two-path rows | ⚠ open | On stored c1d rows quinn's own minimum round-trip time reads below the link's propagation delay on 23 of 24 path-rows, down to 0.00 ms, so any law reading it gets an impossible value. |
 | The simulator's store cap halves on a 10 s grid in some rows | ⚠ open | In 40 simulator rows the fixed store cap dropped to half, mostly at 10k + 2.2 s; it voided cells in both placement rounds. Being diagnosed: likely one path going inactive. |
 | Delay scripts read in-flight 4 % high | ⚠ open | waits.py stamps ticks to 0.1 s on 250 ms ticks, so its per-tick in-flight count reads 3.9-4.3 % high on every c8 row; scored room and kappa values carry it. Fix in a new reader, not in waits.py, whose outputs are pinned. |
-| Auto c8 in-flight exceeds the store | ⚠ open | On the 12 pinned Auto rows of plan 69b, the round-trip occupancy reads 5 300-7 300 against about 4 086 outstanding, so the store identity has no solution and the delay law fails; the same binary at Bulk replicates. Find why. |
 | Void class for late source collapses | ⚠ open | Simulator rounds void a row only when the source stops for 2 s; 43 of round 2's 928 valid rows had the source rate collapse below half for 2 s or more with the store still full (most with the fast leg silent: the lost-path chain recovering inside the 6 s timer). Register a source-collapse void (2 s) with the next simulator round. |
+| Delay scripts correct off Bulk | ⚠ open | Fix the c8 delay scripts (reread.py, law.py, waits.py): in-flight from first placements plus retransmits with coded datagrams out, holes including send-buffer drops, sender backlog only where drops are flat, and the 4 % tick-stamp bias. Re-score the merged c8 delay numbers on the corrected reader and re-set the VM draft's S3 band before registration. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -619,9 +620,9 @@ flowchart TB
 - `rec-defect-leg-no-redial`: A path whose connection idles out is never re-dialled
 - `cc-defect-copa-cwnd-maxclamp`: Copa's window sits at its ceiling on most c8 ticks
 - `meas-defect-waits-f-bias`: Delay scripts read in-flight 4 % high
-- `meas-defect-auto-store-identity`: Auto c8 in-flight exceeds the store
 - `cc-defect-bbrrs-bhat-overread`: Our BBR's rate estimate over-reads under jitter
 - `meas-void-source-collapse`: Void class for late source collapses
+- `meas-reader-off-bulk`: Delay scripts correct off Bulk
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -729,7 +730,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 25 done</summary>
+<details><summary><b>Dec 2026</b>: 26 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -757,6 +758,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `meas-guard-bulk-blind`: Merge check only tests bulk (✔ done · unrated). The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone.
 - `model-vm-handoff-gate-guard`: Scored test of the hand-off gate (✔ done · unrated). The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured.
 - `perf-bbrrs-ring-fix`: Cheaper bookkeeping in our BBR (✔ done · unrated). Cutting the per-packet bookkeeping cost of our own BBR controller to at most twice that of the standard one.
+- `meas-defect-auto-store-identity`: Auto c8 in-flight exceeds the store (✔ fixed). On the 12 pinned Auto rows of plan 69b, the round-trip occupancy reads 5 300-7 300 against about 4 086 outstanding, so the store identity has no solution and the delay law fails; the same binary at Bulk replicates. Find why.
 
 </details>
 
@@ -1347,13 +1349,13 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 72 nodes (31 done, 7 in progress, 7 next, 6 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 73 nodes (31 done, 7 in progress, 7 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 73 nodes (40 done, 3 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 27 nodes (10 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 38 nodes (15 done, 5 in progress, 6 next, 5 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 83 nodes (57 done, 3 in progress, 17 next, 5 blocked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 84 nodes (58 done, 3 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 14 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 11 in progress, 6 next, 4 blocked)

@@ -10914,7 +10914,7 @@ nodes:
   folded: []
   overview: false
   plain: 'At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn''s full send buffer look like wire loss to the receiver; the formula ledger marks this input OK.'
-  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer. 2026-12-02: 2026-12-02 S built on branch lossfeed-build (head 2f473d83, CI green), stacked on inflight-fix 8082d61a; not merged (batch-1 guard first; merge by squash: early commits carry session lines; test_seams.rs append-conflict with main to resolve by keeping both). Red cell green unchanged (fed/truth 1.682 -> 1.001); 4 MiB control identical to S-1; logged evictions = quinn accepted - transmitted (873 = 873); fed losses 2 517 vs 2 572 wire at 2.5 %, 169 vs 181 with 324 drops at 0.5 %; live-driver stress exact, ldr 0. Revision 1 is pinned by a unit falsifier (the sim cannot separate it at tick resolution). Cost after cuts: +36 to +127 ns per send, predicted +0.03 to +0.11 s/GB client CPU (below the guard''s 5 % resolution). Open: per-batch Ack arm not exercised in the sim; two-way cell not built. Gauges ld/ldr/ldu/ldm/lfe/lfl (docs/derivations/loss-feed-local-drops.md section 11, on the branch).'
+  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer. 2026-12-02: 2026-12-02 S built on branch lossfeed-build (head 2f473d83, CI green), stacked on inflight-fix 8082d61a; not merged (batch-1 guard first; merge by squash: early commits carry session lines; test_seams.rs append-conflict with main to resolve by keeping both). Red cell green unchanged (fed/truth 1.682 -> 1.001); 4 MiB control identical to S-1; logged evictions = quinn accepted - transmitted (873 = 873); fed losses 2 517 vs 2 572 wire at 2.5 %, 169 vs 181 with 324 drops at 0.5 %; live-driver stress exact, ldr 0. Revision 1 is pinned by a unit falsifier (the sim cannot separate it at tick resolution). Cost after cuts: +36 to +127 ns per send, predicted +0.03 to +0.11 s/GB client CPU (below the guard''s 5 % resolution). Open: per-batch Ack arm not exercised in the sim; two-way cell not built. Gauges ld/ldr/ldu/ldm/lfe/lfl (docs/derivations/loss-feed-local-drops.md section 11, on the branch). 2026-12-03: 2026-12-03 auto-store-identity section 6: on plan 69b stage a (c8 Auto) the send-buffer drops are 23-79 % of the store''s holes, and hand - tx there is the cumulative drop count, not a queue. Bulk 54b L2048 shows 7-21.5/s on 3 of 6 rows.'
 
 - id: model-ledger-derivation-wave
   title: Derive every open ledger law
@@ -11932,26 +11932,27 @@ nodes:
   folded: []
   overview: false
   plain: waits.py stamps ticks to 0.1 s on 250 ms ticks, so its per-tick in-flight count reads 3.9-4.3 % high on every c8 row; scored room and kappa values carry it. Fix in a new reader, not in waits.py, whose outputs are pinned.
-  notes: 'Found by c8-delay-law (2026-12-03). Effect on past scores, not re-scored: 70a''s label unchanged; two 69c1 witness lines would read 23/24.'
+  notes: 'Found by c8-delay-law (2026-12-03). Effect on past scores, not re-scored: 70a''s label unchanged; two 69c1 witness lines would read 23/24. 2026-12-03: 2026-12-03 its fix is carried by meas-reader-off-bulk; close both together.'
 
 - id: meas-defect-auto-store-identity
   title: Auto c8 in-flight exceeds the store
   track: meas
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/derivations/auto-store-identity.md
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-03
+  end: 2026-12-03
   folded: []
   overview: false
   plain: On the 12 pinned Auto rows of plan 69b, the round-trip occupancy reads 5 300-7 300 against about 4 086 outstanding, so the store identity has no solution and the delay law fails; the same binary at Bulk replicates. Find why.
-  notes: 'Found by the Fable review of c8-delay-law (2026-12-03). Cause not established; candidates: the reader under Auto''s repair traffic, or a different store regime.'
+  notes: 'Found by the Fable review of c8-delay-law (2026-12-03). Cause not established; candidates: the reader under Auto''s repair traffic, or a different store regime. 2026-12-03: 2026-12-03 diagnosed (auto-store-identity.md, merged, Fable-reviewed): the reader. F counted coded FEC datagrams, which hold no store slot (1 730-3 180 seqs), and the hole rate missed quinn''s leg-0 send-buffer drops (77-986/s). Corrected, F_src <= O on 12/12 (margin >= 201) and the store identity is no longer contradicted (implied hole life -0.25 to +0.16 s of D), resting on an assumed source share of the drops; no independent hole-life reading. The hole-life model still over-predicts Auto by about 2 s, so the c8 delay law stays Bulk-only. The coded correction also moves the merged Bulk law: big-room residuals -0.41 to +0.03 s, no controller sign split; the VM draft''s S3 band fails on stored B69 and must be re-set before registration.'
 
 - id: cc-defect-bbrrs-bhat-overread
   title: Our BBR's rate estimate over-reads under jitter
@@ -11990,3 +11991,41 @@ nodes:
   overview: false
   plain: 'Simulator rounds void a row only when the source stops for 2 s; 43 of round 2''s 928 valid rows had the source rate collapse below half for 2 s or more with the store still full (most with the fast leg silent: the lost-path chain recovering inside the 6 s timer). Register a source-collapse void (2 s) with the next simulator round.'
   notes: 'Post hoc re-read (place-load-law section 9.1): at 2 s or 6 s no round-2 decision line moves; at 1 s one line (D6 on the MW machine) becomes NOT DECIDED. Registered verdicts stand.'
+
+- id: meas-reader-off-bulk
+  title: Delay scripts correct off Bulk
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Fix the c8 delay scripts (reread.py, law.py, waits.py): in-flight from first placements plus retransmits with coded datagrams out, holes including send-buffer drops, sender backlog only where drops are flat, and the 4 % tick-stamp bias. Re-score the merged c8 delay numbers on the corrected reader and re-set the VM draft''s S3 band before registration.'
+  notes: From auto-store-identity (2026-12-03). Absorbs meas-defect-waits-f-bias.
+
+- id: rec-law-auto-hole-classes
+  title: Auto hole-life classes
+  track: rec
+  kind: law
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - perf-fix-send-buffer-bound
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Derive the hole-life model for Auto with coded-fill, drop-born and reorder hole classes (coded fills 35-46 % of fills, original-order share 0.47-0.59), formula in the paper first; then register a test of D = max(slow-leg delay, hole frontier) on rows not used so far. Waits on the send-buffer fix, since 23-79 % of today's Auto holes come from that defect.
