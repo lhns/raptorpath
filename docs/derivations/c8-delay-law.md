@@ -703,3 +703,16 @@ Post hoc throughout. 70a's ROOM-REFUTED stands.
 Run from the repo root: `python3 -I docs/derivations/c8-delay-law/reread.py --rows` and
 `python3 -I docs/derivations/c8-delay-law/law.py --rows --extra`. Both read the committed archives
 and import `bbrrs-c8-delay/waits.py` (unchanged).
+
+**The review's scripts** (`c8-delay-law/review/`, committed after the merge): `an1.py`–`an5b.py` and
+their outputs `an*.out`. They reproduce the numbers this document quotes from the review, which
+`reread.py` and `law.py` do not print:
+- `an1`: the slope fits on room/r_h, κ_eff and A per arm, and 70a's A6 with F counted once;
+- `an2`: the 69c1 G3 and 70a scored readouts with F counted once (the 23/24 witness lines);
+- `an3`: the out-of-sample arm table, including the Auto failure (69b stage a);
+- `an4`: the 12 Auto rows one by one;
+- `an5`, `an5b`: F, O and the room in 5 s bins (70a and 69c1 G3).
+
+Run from the repo root: `python3 -I docs/derivations/c8-delay-law/review/anN.py`. Each reads the
+committed archives through `reread.py`, `law.py` and `waits.py`. The cause of the Auto failure is in
+`auto-store-identity.md`.

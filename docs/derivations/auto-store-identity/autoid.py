@@ -19,6 +19,8 @@ Coded datagrams on leg x per tick: c_x = d(hand_x) - d(sp_x) - d(on_x).
 Corrected occupancy: F_s = F - F_c, F_c = sum_k sum_x c_x,k * E_x,k / T (coded datagrams hold no store slot).
 Corrected originals rate per leg: d(sp_x)/T (the law's r_x - on_x). The delay law (law.py) is then re-run on the
 corrected inputs; nothing is fitted.
+Second correction: F_s weighted on quinn tx, and holes include local drops (dgq full: the send buffer is full at the
+handoff and quinn drops a queued datagram), their source share taken from the leg's handoff mix.
 """
 import os, re, statistics as st, sys
 
@@ -33,7 +35,8 @@ SOUT = re.compile(r" p(\d):infl=\S+ sout=(\d+) ")
 CUM3 = re.compile(r"\bcum=(\d+)/(\d+)/(\d+)")
 FPON = re.compile(r" fp/on((?: p\d:\d+/\d+)+)\]")
 RETX = re.compile(r"\bretx=(\d+)")
-SREL = re.compile(r" srel=(\d+)/\d+ gate=(\d+)")
+FULL = re.compile(r"\bdgq(\d)\[hand=\d+ tx=\d+ full=(\d+) ")
+SREL =re.compile(r" srel=(\d+)/\d+ gate=(\d+)")
 
 
 def per_tick(cli):
@@ -49,7 +52,8 @@ def per_tick(cli):
             cur = {"src": int(c[1]), "cod": int(c[2]), "retx": int(RETX.search(ln)[1]),
                    "on": {int(a): int(b) for a, _, b in re.findall(r"p(\d):(\d+)/(\d+)", f[1])} if f else {},
                    "sout": {int(a): int(b) for a, b in SOUT.findall(ln)}, "sp": None,
-                   "srel": tuple(map(int, SREL.search(ln).groups())) if SREL.search(ln) else None}
+                   "srel": tuple(map(int, SREL.search(ln).groups())) if SREL.search(ln) else None,
+                   "full": {int(a): int(b) for a, b in FULL.findall(ln)}}
             out.append(cur)
         elif ln.startswith("[C8CONV-S]") and cur is not None and cur["sp"] is None:
             cur["sp"] = {int(a): int(b) for a, b in SP.findall(ln + " ")}
@@ -143,6 +147,27 @@ def analyse(v):
         oc[f"PLAT.r{i}"] = (n["s"][i] + n["on"][i]) / T  # law's originals = r_x - on_x = source placements
         oc[f"PLAT.F{i}"] = o[f"PLAT.F{i}"] - r["Fc_x"][i]
     r["oc"] = oc
+    # Local drops: quinn's datagram send buffer is full at the handoff (`full`, io_owner.rs:1367-1370) and
+    # send_datagram then drops the oldest queued datagram; hand - tx grows by the same count. An evicted
+    # source never reaches the wire, so it is a hole that [TRUTH] wire loss does not count. Its share of the
+    # evictions is taken as the leg's source share of handoffs.
+    r["ev"], r["evh"], r["ev_src"] = {}, {}, {}
+    for i in (0, 1):
+        r["ev"][i] = (px[b]["full"].get(i, 0) - px[a - 1]["full"].get(i, 0)) / T
+        L1, L0 = tk[b]["leg"].get(i, {}), tk[a - 1]["leg"].get(i, {})
+        r["evh"][i] = (L1.get("B", 0) - L0.get("B", 0)) / T
+        r["ev_src"][i] = r["ev"][i] * (n["s"][i] / n["hand"][i] if n["hand"][i] > 0 else 0.0)
+    # second correction: F weighted on quinn tx (evicted datagrams make no round trip), coded removed;
+    # holes = wire-lost originals + evicted originals
+    o2 = dict(oc)
+    o2["PLAT.F"] = o["PLAT.F"] - r["Fct"]
+    o2["PLAT.room"] = o["PLAT.O"] - o2["PLAT.F"]
+    for i in (0, 1):
+        orig = n["s"][i] / T
+        if orig > 0:
+            o2[f"p{i}"] = ((orig - r["ev_src"][i]) * o[f"p{i}"] + r["ev_src"][i]) / orig
+    r["o2"] = o2
+    r["p_cor2"] = law.predict(o2, "PLAT")
     r["p_raw"] = law.predict(o, "PLAT")
     r["p_cor"] = law.predict(oc, "PLAT")
     return r
@@ -196,22 +221,33 @@ def main():
         vals = [h, sv.get("RFA.fill_coded"), sv.get("RFA.fill_src"), sv.get("SUCC.rtx_n"), sv.get("SUCC.orig_frac"), sv.get("SUCC.rep_n"),
                 o["PLAT.retx"], p["rh"], o["PLAT.D"], o["PLAT.E1"], o["PLAT.Emax"], r["DmE1"], r["DmEmax"], p["Lacc"], p["Lacc"] - o["PLAT.D"]]
         print(" ".join(f"{x:>9}" for x in list(map(str, k)) + [v if isinstance(v, str) else fmt(v) for v in vals]))
+    print("\n== local drops (quinn send-buffer evictions) over PLAT, per s; second correction (tx-weighted F_s, holes incl. evicted sources)")
+    hdr = ["hint", "ev0", "d(h-t)0", "ev1", "evsrc0", "rh_cor", "rh_cor2", "retx/s", "m_cor2", "O-F_s2", "Lbar2", "Lbar2-D", "dfrac", "plat"]
+    print(" ".join(f"{h:>8}" for h in ["set", "arm", "seed", "rep"] + hdr))
+    for k, (h, r) in allr.items():
+        o, p2 = r["o"], r["p_cor2"]
+        vals = [h, r["ev"][0], r["evh"][0], r["ev"][1], r["ev_src"][0], r["p_cor"]["rh"], p2["rh"], o["PLAT.retx"], p2["m"],
+                r["o2"]["PLAT.room"], p2["Lacc"], p2["Lacc"] - o["PLAT.D"], o["PLAT.dfrac"], str(abs(o["PLAT.dfrac"]) <= 0.15)]
+        print(" ".join(f"{x:>8}" for x in list(map(str, k)) + [v if isinstance(v, str) else fmt(v) for v in vals]))
     print("\n== delay law on the corrected inputs (PLAT; residual = measured - law, s)")
-    hdr = ["D", "Dlaw_raw", "Dlaw_cor", "res_cor", "res/D", "V", "floor", "Dfire", "res_fire", "Dfire0", "res_fire0", "fire_age", "Er", "Eo"]
+    hdr = ["D", "Dlaw_raw", "Dlaw_cor", "res_cor", "res/D", "V", "floor", "Dfire", "res_fire", "Dfire0", "res_fire0", "fire_age", "Er", "Eo", "Dlaw2", "res2", "floor2", "res_fire2", "res_f0_2"]
     print(" ".join(f"{h:>8}" for h in ["set", "arm", "seed", "rep"] + hdr))
     arms = {}
     for k, (h, r) in allr.items():
-        p, q = r["p_cor"], r["p_raw"]
+        p, q, p2 = r["p_cor"], r["p_raw"], r["p_cor2"]
         vals = [p["D"], q["Dlaw"], p["Dlaw"], p["D"] - p["Dlaw"], (p["D"] - p["Dlaw"]) / p["D"], p["V"], str(p["floor"]), p["Dfire"],
                 p["D"] - p["Dfire"] if p["Dfire"] is not None else None, p["Dfire0"],
-                p["D"] - p["Dfire0"] if p["Dfire0"] is not None else None, p["fa_m"], p["Er"], p["Eo"]]
+                p["D"] - p["Dfire0"] if p["Dfire0"] is not None else None, p["fa_m"], p["Er"], p["Eo"],
+                p2["Dlaw"], p2["D"] - p2["Dlaw"], str(p2["floor"]), p2["D"] - p2["Dfire"] if p2["Dfire"] is not None else None,
+                p2["D"] - p2["Dfire0"] if p2["Dfire0"] is not None else None]
         arms.setdefault((k[0], k[1]), []).append(vals)
         print(" ".join(f"{x:>8}" for x in list(map(str, k)) + [v if isinstance(v, str) else fmt(v) for v in vals]))
     print("\n== arm medians")
     for (lab, arm), lst in arms.items():
         med = lambda j: st.median(v[j] for v in lst if v[j] is not None)
         print(f"{lab:>8} {arm:>4} n={len(lst):2d} D={med(0):.3f} law_raw={med(1):.3f} law_cor={med(2):.3f} res_room={med(3):+.3f}"
-              f" ({med(4):+.0%}) floor={sum(1 for v in lst if v[6] == 'True')} res_fire={med(8):+.3f} res_fire0={med(10):+.3f}")
+              f" ({med(4):+.0%}) floor={sum(1 for v in lst if v[6] == 'True')} res_fire={med(8):+.3f} res_fire0={med(10):+.3f}"
+              f" | 2nd: law={med(14):.3f} res_room={med(15):+.3f} floor={sum(1 for v in lst if v[16] == 'True')} res_fire={med(17):+.3f} res_fire0={med(18):+.3f}")
 
 
 if __name__ == "__main__":
