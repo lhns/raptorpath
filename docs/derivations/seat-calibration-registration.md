@@ -60,7 +60,7 @@ The size is registered from the null rerun alone, 2 400 simulations at 299 draws
 
 Sources of the 0.5 and 0.9 anchors: aa5 C minus B goodput +1.18 and cpu_cli -1.32 row sd; aa7 cpu_srv -1.59 and ldm -1.20; method-of-moments copy sd 0.4 to 0.7 on the aa5 / aa7 clauses and 1.08 on aa7 cpu_srv. They are the extremes of what was observed and were selected for being extreme, so the true size is probably lower than 0.5 on most clauses, and the power against it lower than the table. Fable's independent sims (`review/s1.out`, 1 000 simulations, single clause): size 0.047 to 0.061 and power 0.66 to 0.69 at 0.5, 0.94 at 0.9, whatever the position effect; the family p of this registration trades part of that for covering six clauses.
 
-**Chance of some finding under the null:** each test has size 0.05, so some finding among copy, install and position is about 14 % (1 - 0.95^3) when nothing is wrong. A hit is a lead to confirm, not a conclusion.
+**Chance of some finding under the null:** each test has size 0.05, so some finding among copy and position is about 10 % (1 - 0.95^2) when nothing is wrong (the install test is a label, not a route to a finding; counting it as a third test would be 14 %). A hit is a lead to confirm, not a conclusion.
 
 ## 4. Execution witnesses (row voids)
 
@@ -77,12 +77,12 @@ Per row: bin sha equals the pin and the row's own path; the install witness of Â
 
 ## 6. Decision rules (before any row)
 
-No re-draw, no added rows and no change of statistic after any row is read. Part 1 reads three family p values (copy, install, position).
+No re-draw, no added rows and no change of statistic after any row is read. Part 1 reads three family p values (copy, install, position). The install test only labels the mechanism when the copy test fires; an install p <= 0.05 with copy p > 0.05 is reported and is not a finding, so the chance of some finding under the null is that of copy and position (about 10 %, 1 - 0.95^2).
 
 | Part 1 reading | Reading | Action |
 |---|---|---|
-| copy <= 0.05 | copy-bound: files read differently and the difference persisted through the re-install | seats must not be a fixed file or path per arm; K2 cannot test a draw of the path (a random B/C cannot fail), so the remedy goes to a design with the arms crossed over paths and a new registration |
-| install <= 0.05, copy > 0.05 | install-bound: the difference changed at the re-install | seat files are installed fresh before each group (Part 2's mechanism); Part 2 is its check |
+| copy <= 0.05 and install <= 0.05 | install-bound: the difference changed at the re-install | seat files are installed fresh before each group (Part 2's mechanism); Part 2 is its check |
+| copy <= 0.05 and install > 0.05 | copy-bound, install unresolved: files read differently, persisting through the re-install or not separable from it | seats must not be a fixed file or path per arm; K2 cannot test a draw of the path (a random B/C cannot fail), so the remedy goes to a design with the arms crossed over paths and a new registration |
 | position <= 0.05 | a position effect in the group (not expected: balanced and flat at c8) | the guard's tables keep position balanced by an independent draw; read the pattern |
 | none | not detected at the stated power (power in the table; the anomaly of aa5 / aa7 is not shown to be a seat effect) | Part 2 still decides |
 
@@ -110,6 +110,6 @@ Status: harness built and stub-tested in Docker on branch `seat-calibration` (se
 
 ## 10. Open for review
 
-1. The Part 2 seats at paths K1 and K2 (path-bound effect stays visible; install-bound removed): the alternative, a drawn path, cannot fail.
-2. Whether the install test (12 cells) belongs in the decision rule or only in the report.
-3. The record scorer's dependence on numpy on the host only (the session scores with the MC screen if numpy is absent on the VM).
+Rulings taken: (1) Part 2 seats at fixed K1 / K2 paths accepted (a path effect stays visible); (2) the install test labels the mechanism only when the copy test fires; (3) numpy host-side, version pinned in the record.
+
+Nothing else is open for review; the placeholders `<K1-HASH>`, `<K2-HASH>` and `<PIN-COMMIT>` are filled when the plan is built.
