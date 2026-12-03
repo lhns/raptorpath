@@ -1,0 +1,13 @@
+# rlaw.py hoff69/69b/rt (run from docs/l1-raw, python -I)
+B    0-2 n=  48 rr mean 0.258 med 0.180 share rr>=0.45 0.33 rr<0.05 0.17 | rsat med 1.000 | a:mass/cap,l:core/free:15 a:core/cap,l:core/free:14 a:core/free,l:core/free:11 a:mass/free,l:core/free:8
+B  2-3.5 n=  48 rr mean 0.283 med 0.293 share rr>=0.45 0.10 rr<0.05 0.02 | rsat med 1.000 | a:mass/cap,l:core/free:28 a:mass/free,l:core/free:14 a:core/free,l:core/free:6
+B  3.5-5 n=  24 rr mean 0.259 med 0.268 share rr>=0.45 0.08 rr<0.05 0.00 | rsat med 0.312 | a:mass/sat,l:core/free:19 a:core/free,l:core/free:5
+B    >=5 n= 161 rr mean 0.264 med 0.265 share rr>=0.45 0.08 rr<0.05 0.01 | rsat med 0.315 | a:mass/sat,l:core/free:100 a:mass/free,l:core/free:29 a:core/free,l:core/free:23 a:mass/cap,l:core/free:9
+G    0-2 n=  48 rr mean 0.318 med 0.500 share rr>=0.45 0.58 rr<0.05 0.19 | rsat med 1.000 | a:mass/cap,l:core/free:17 a:core/cap,l:core/free:13 a:core/free,l:core/free:12 a:mass/free,l:core/free:6
+G  2-3.5 n=  48 rr mean 0.235 med 0.153 share rr>=0.45 0.40 rr<0.05 0.38 | rsat med 1.000 | a:mass/cap,l:core/free:27 a:mass/free,l:core/free:13 a:core/free,l:core/free:7 a:core/cap,l:core/free:1
+G  3.5-5 n=  24 rr mean 0.153 med 0.115 share rr>=0.45 0.04 rr<0.05 0.42 | rsat med 0.318 | a:mass/sat,l:core/free:13 a:mass/free,l:core/free:7 a:burst/free,l:core/free:4
+G    >=5 n= 169 rr mean 0.189 med 0.175 share rr>=0.45 0.09 rr<0.05 0.38 | rsat med 0.350 | a:mass/sat,l:core/free:93 a:mass/free,l:core/free:41 a:burst/free,l:core/free:15 a:mass/cap,l:core/free:12 a:core/free,l:core/free:7 a:core/cap,l:core/free:1
+Z    0-2 n=  48 rr mean 0.288 med 0.256 share rr>=0.45 0.35 rr<0.05 0.08 | rsat med 1.000 | a:mass/cap,l:core/free:15 a:core/cap,l:core/free:13 a:core/free,l:core/free:13 a:mass/free,l:core/free:7
+Z  2-3.5 n=  48 rr mean 0.308 med 0.346 share rr>=0.45 0.19 rr<0.05 0.04 | rsat med 1.000 | a:mass/cap,l:core/free:24 a:mass/free,l:core/free:18 a:core/free,l:core/free:5 a:core/cap,l:core/free:1
+Z  3.5-5 n=  24 rr mean 0.239 med 0.249 share rr>=0.45 0.04 rr<0.05 0.04 | rsat med 0.290 | a:mass/sat,l:core/free:17 a:mass/free,l:core/free:5 a:core/free,l:core/free:2
+Z    >=5 n= 158 rr mean 0.250 med 0.255 share rr>=0.45 0.05 rr<0.05 0.02 | rsat med 0.275 | a:mass/sat,l:core/free:120 a:mass/free,l:core/free:20 a:core/free,l:core/free:15 a:mass/cap,l:core/free:2 a:core/sat,l:core/free:1

@@ -1,0 +1,51 @@
+# review rerun of phases.py/startup.py on 69b stage k (A = Auto, K = Bulk)
+PHASES: repair symbols per source symbol (cod/src) by phase; symbols sent per phase
+
+ARM B n=12
+  B-s42-r1-a1    0.003 ( 15018 src,    48 cod) | 0.004 ( 28799 src,   115 cod) | 0.004 (463799 src,  1692 cod)
+  B-s42-r2-a1    0.003 ( 15032 src,    47 cod) | 0.004 ( 28972 src,   105 cod) | 0.004 (463612 src,  1689 cod)
+  B-s42-r3-a1    0.003 ( 14817 src,    46 cod) | 0.004 ( 28842 src,   118 cod) | 0.004 (463957 src,  1703 cod)
+  B-s7-r1-a1     0.005 ( 14775 src,    69 cod) | 0.004 ( 28898 src,   104 cod) | 0.004 (463943 src,  1796 cod)
+  B-s7-r2-a1     0.003 ( 16511 src,    57 cod) | 0.004 ( 28807 src,   114 cod) | 0.004 (462298 src,  1754 cod)
+  B-s7-r3-a1     0.004 ( 15020 src,    61 cod) | 0.004 ( 28782 src,   101 cod) | 0.004 (463616 src,  1747 cod)
+  B-s42-r1-a1    0.003 ( 20916 src,    60 cod) | 0.005 ( 34809 src,   167 cod) | 0.005 (451891 src,  2391 cod)
+  B-s42-r2-a1    0.003 ( 19573 src,    65 cod) | 0.004 ( 35288 src,   139 cod) | 0.006 (452755 src,  2639 cod)
+  B-s42-r3-a1    0.004 ( 21084 src,    79 cod) | 0.005 ( 35485 src,   171 cod) | 0.005 (451047 src,  2198 cod)
+  B-s7-r1-a1     0.005 ( 20209 src,   106 cod) | 0.005 ( 34801 src,   187 cod) | 0.006 (452606 src,  2546 cod)
+  B-s7-r2-a1     0.005 ( 19928 src,   101 cod) | 0.004 ( 36003 src,   161 cod) | 0.006 (451685 src,  2631 cod)
+  B-s7-r3-a1     0.005 ( 18754 src,    95 cod) | 0.004 ( 35982 src,   155 cod) | 0.006 (452880 src,  2668 cod)
+  pooled          0.004 (   17636 src,      70 cod per row) | 0.004 (   32122 src,     136 cod per row) | 0.005 (  457841 src,    2121 cod per row)
+
+ARM G n=12
+  G-s42-r1-a1    0.004 ( 16654 src,    67 cod) | 0.004 ( 28732 src,   127 cod) | 0.004 (461323 src,  1993 cod)
+  G-s42-r2-a1    0.004 ( 15692 src,    58 cod) | 0.004 ( 28545 src,   119 cod) | 0.004 (462460 src,  1963 cod)
+  G-s42-r3-a1    0.004 ( 15657 src,    55 cod) | 0.004 ( 28664 src,   128 cod) | 0.004 (462061 src,  1997 cod)
+  G-s7-r1-a1     0.005 ( 16589 src,    86 cod) | 0.004 ( 28678 src,   109 cod) | 0.004 (461312 src,  2017 cod)
+  G-s7-r2-a1     0.005 ( 16499 src,    78 cod) | 0.004 ( 28670 src,   119 cod) | 0.004 (461670 src,  2005 cod)
+  G-s7-r3-a1     0.005 ( 16579 src,    88 cod) | 0.004 ( 28468 src,   115 cod) | 0.004 (461833 src,  2000 cod)
+  G-s42-r1-a1    0.004 ( 19640 src,    77 cod) | 0.004 ( 34544 src,   151 cod) | 0.004 (453432 src,  1932 cod)
+  G-s42-r2-a1    0.003 ( 19538 src,    64 cod) | 0.004 ( 34505 src,   144 cod) | 0.004 (452808 src,  1923 cod)
+  G-s42-r3-a1    0.003 ( 19848 src,    58 cod) | 0.004 ( 33867 src,   141 cod) | 0.004 (453901 src,  1880 cod)
+  G-s7-r1-a1     0.004 ( 19414 src,    83 cod) | 0.004 ( 34617 src,   149 cod) | 0.004 (452970 src,  1976 cod)
+  G-s7-r2-a1     0.005 ( 19829 src,    96 cod) | 0.004 ( 34411 src,   147 cod) | 0.004 (452844 src,  1906 cod)
+  G-s7-r3-a1     0.005 ( 19398 src,   100 cod) | 0.004 ( 34226 src,   145 cod) | 0.004 (453992 src,  1943 cod)
+  pooled          0.004 (   17945 src,      76 cod per row) | 0.004 (   31494 src,     133 cod per row) | 0.004 (  457550 src,    1961 cod per row)
+
+ARM R4 n=12
+  R4-s42-r1-a1   0.003 ( 15045 src,    48 cod) | 0.004 ( 27831 src,   105 cod) | 0.004 (464740 src,  1711 cod)
+  R4-s42-r2-a1   0.003 ( 15767 src,    47 cod) | 0.004 ( 28313 src,   115 cod) | 0.004 (463536 src,  1706 cod)
+  R4-s42-r3-a1   0.004 ( 16880 src,    61 cod) | 0.004 ( 28969 src,   106 cod) | 0.004 (461767 src,  1683 cod)
+  R4-s7-r1-a1    0.004 ( 17040 src,    69 cod) | 0.004 ( 28955 src,   107 cod) | 0.004 (461621 src,  1740 cod)
+  R4-s7-r2-a1    0.005 ( 16802 src,    79 cod) | 0.004 ( 28706 src,   113 cod) | 0.004 (462108 src,  1745 cod)
+  R4-s7-r3-a1    0.004 ( 16616 src,    69 cod) | 0.004 ( 28712 src,   102 cod) | 0.004 (462288 src,  1733 cod)
+  R4-s42-r1-a1   0.002 ( 22307 src,    38 cod) | 0.003 ( 34969 src,   116 cod) | 0.006 (450340 src,  2905 cod)
+  R4-s42-r2-a1   0.003 ( 22092 src,    63 cod) | 0.004 ( 34541 src,   123 cod) | 0.007 (450983 src,  2958 cod)
+  R4-s42-r3-a1   0.003 ( 20200 src,    64 cod) | 0.004 ( 34381 src,   148 cod) | 0.006 (453035 src,  2900 cod)
+  R4-s7-r1-a1    0.006 ( 20640 src,   116 cod) | 0.004 ( 35036 src,   154 cod) | 0.007 (451940 src,  3090 cod)
+  R4-s7-r2-a1    0.004 ( 20385 src,    84 cod) | 0.004 ( 35256 src,   149 cod) | 0.007 (451975 src,  3029 cod)
+  R4-s7-r3-a1    0.004 ( 20626 src,    92 cod) | 0.004 ( 34750 src,   146 cod) | 0.007 (452240 src,  3056 cod)
+  pooled          0.004 (   18700 src,      69 cod per row) | 0.004 (   31702 src,     124 cod per row) | 0.005 (  457214 src,    2355 cod per row)
+
+EXCESS repair symbols per row against B, by phase (pooled means)
+  G: [0,2)       +6  [2,5)       -4  [5,end]     -160  total     -157
+  R4: [0,2)       -0  [2,5)      -13  [5,end]     +234  total     +220

@@ -1,0 +1,134 @@
+# review rerun of phases.py/startup.py on 69b stage a (A = Auto, K = Bulk)
+PHASES: repair symbols per source symbol (cod/src) by phase; symbols sent per phase
+
+ARM B n=12
+  B-s42-r1-a1    0.102 ( 14377 src,  1460 cod) | 0.238 ( 23492 src,  5586 cod) | 0.191 (469747 src, 89541 cod)
+  B-s42-r2-a1    0.127 ( 12993 src,  1649 cod) | 0.252 ( 23239 src,  5849 cod) | 0.193 (471384 src, 91050 cod)
+  B-s42-r3-a1    0.132 ( 15101 src,  1989 cod) | 0.250 ( 23155 src,  5798 cod) | 0.189 (469360 src, 88774 cod)
+  B-s7-r1-a1     0.071 ( 16243 src,  1152 cod) | 0.258 ( 23272 src,  5996 cod) | 0.198 (468101 src, 92584 cod)
+  B-s7-r2-a1     0.096 ( 15107 src,  1444 cod) | 0.280 ( 23018 src,  6444 cod) | 0.197 (469491 src, 92693 cod)
+  B-s7-r3-a1     0.107 ( 15477 src,  1651 cod) | 0.249 ( 23283 src,  5787 cod) | 0.198 (468856 src, 92977 cod)
+  B-s42-r1-a1    0.005 ( 21202 src,    98 cod) | 0.044 ( 34452 src,  1525 cod) | 0.269 (451962 src, 121751 cod)
+  B-s42-r2-a1    0.006 ( 20763 src,   116 cod) | 0.027 ( 34716 src,   954 cod) | 0.272 (452137 src, 123081 cod)
+  B-s42-r3-a1    0.006 ( 20187 src,   116 cod) | 0.048 ( 35466 src,  1718 cod) | 0.290 (451963 src, 131143 cod)
+  B-s7-r1-a1     0.024 ( 20204 src,   488 cod) | 0.012 ( 37062 src,   436 cod) | 0.286 (450350 src, 128589 cod)
+  B-s7-r2-a1     0.030 ( 20351 src,   619 cod) | 0.085 ( 32803 src,  2783 cod) | 0.289 (454462 src, 131528 cod)
+  B-s7-r3-a1     0.008 ( 19563 src,   151 cod) | 0.049 ( 34375 src,  1701 cod) | 0.320 (453678 src, 145092 cod)
+  pooled          0.052 (   17631 src,     911 cod per row) | 0.128 (   29028 src,    3715 cod per row) | 0.240 (  460958 src,  110734 cod per row)
+
+ARM G n=12
+  G-s42-r1-a1    0.020 ( 16192 src,   317 cod) | 0.005 ( 28727 src,   140 cod) | 0.005 (461246 src,  2387 cod)
+  G-s42-r2-a1    0.178 ( 14386 src,  2562 cod) | 0.039 ( 27230 src,  1049 cod) | 0.005 (464553 src,  2525 cod)
+  G-s42-r3-a1    0.058 ( 15481 src,   905 cod) | 0.005 ( 28752 src,   133 cod) | 0.006 (463383 src,  2849 cod)
+  G-s7-r1-a1     0.015 ( 16265 src,   251 cod) | 0.005 ( 28280 src,   138 cod) | 0.006 (462542 src,  2574 cod)
+  G-s7-r2-a1     0.022 ( 16349 src,   364 cod) | 0.005 ( 28463 src,   141 cod) | 0.005 (462381 src,  2210 cod)
+  G-s7-r3-a1     0.013 ( 16571 src,   214 cod) | 0.007 ( 28436 src,   206 cod) | 0.005 (462097 src,  2325 cod)
+  G-s42-r1-a1    0.027 ( 18763 src,   509 cod) | 0.008 ( 34221 src,   272 cod) | 0.008 (452813 src,  3788 cod)
+  G-s42-r2-a1    0.019 ( 19444 src,   379 cod) | 0.009 ( 34225 src,   298 cod) | 0.014 (453947 src,  6323 cod)
+  G-s42-r3-a1    0.032 ( 19345 src,   611 cod) | 0.006 ( 34533 src,   193 cod) | 0.007 (453738 src,  3107 cod)
+  G-s7-r1-a1     0.029 ( 19007 src,   548 cod) | 0.007 ( 34359 src,   257 cod) | 0.007 (453746 src,  3309 cod)
+  G-s7-r2-a1     0.056 ( 18199 src,  1026 cod) | 0.008 ( 33940 src,   280 cod) | 0.009 (455234 src,  4116 cod)
+  G-s7-r3-a1     0.024 ( 19502 src,   469 cod) | 0.010 ( 34083 src,   331 cod) | 0.008 (454031 src,  3843 cod)
+  pooled          0.039 (   17459 src,     680 cod per row) | 0.009 (   31271 src,     286 cod per row) | 0.007 (  458309 src,    3280 cod per row)
+
+ARM Z n=12
+  Z-s42-r1-a1    0.149 ( 13818 src,  2064 cod) | 0.247 ( 23262 src,  5738 cod) | 0.187 (470536 src, 88221 cod)
+  Z-s42-r2-a1    0.079 ( 14818 src,  1174 cod) | 0.238 ( 23474 src,  5577 cod) | 0.193 (469324 src, 90556 cod)
+  Z-s42-r3-a1    0.093 ( 15597 src,  1457 cod) | 0.238 ( 23792 src,  5655 cod) | 0.191 (468227 src, 89504 cod)
+  Z-s7-r1-a1     0.088 ( 14562 src,  1278 cod) | 0.220 ( 23853 src,  5258 cod) | 0.200 (469201 src, 93659 cod)
+  Z-s7-r2-a1     0.135 ( 14433 src,  1950 cod) | 0.259 ( 22996 src,  5954 cod) | 0.194 (470187 src, 91403 cod)
+  Z-s7-r3-a1     0.092 ( 15884 src,  1467 cod) | 0.271 ( 22904 src,  6198 cod) | 0.196 (468828 src, 91702 cod)
+  Z-s42-r1-a1    0.009 ( 17975 src,   165 cod) | 0.043 ( 34935 src,  1513 cod) | 0.299 (454706 src, 135840 cod)
+  Z-s42-r2-a1    0.039 ( 20121 src,   783 cod) | 0.048 ( 34464 src,  1646 cod) | 0.294 (453031 src, 133397 cod)
+  Z-s42-r3-a1    0.007 ( 20940 src,   152 cod) | 0.049 ( 34527 src,  1690 cod) | 0.271 (452149 src, 122344 cod)
+  Z-s7-r1-a1     0.008 ( 20388 src,   154 cod) | 0.083 ( 33272 src,  2765 cod) | 0.296 (453956 src, 134562 cod)
+  Z-s7-r2-a1     0.021 ( 19712 src,   413 cod) | 0.063 ( 33997 src,  2133 cod) | 0.315 (453907 src, 143132 cod)
+  Z-s7-r3-a1     0.018 ( 20201 src,   373 cod) | 0.062 ( 33768 src,  2103 cod) | 0.297 (453647 src, 134590 cod)
+  pooled          0.055 (   17371 src,     952 cod per row) | 0.134 (   28770 src,    3852 cod per row) | 0.244 (  461475 src,  112409 cod per row)
+
+EXCESS repair symbols per row against B, by phase (pooled means)
+  G: [0,2)     -232  [2,5)    -3428  [5,end]  -107454  total  -111114
+  Z: [0,2)      +41  [2,5)     +138  [5,end]    +1676  total    +1855
+
+SERIES pooled per 0.5 s bin: cod/src | median win | median wrtt ms | median dgq B | (gate rows) median beta, hand_bind | SPAN rr, rsat
+  ARM B
+    [ 0.0, 0.5) cod/src  0.026 src    4706  win    587  wrtt    32  dgq     53  rr 0.073 rsat 1.000
+    [ 0.5, 1.0) cod/src  0.061 src    5243  win    766  wrtt    60  dgq     20  rr 0.051 rsat 1.000
+    [ 1.0, 1.5) cod/src  0.056 src    5173  win   1082  wrtt    67  dgq     88  rr 0.031 rsat 1.000
+    [ 1.5, 2.0) cod/src  0.084 src    5053  win   1156  wrtt    76  dgq     44  rr 0.102 rsat 1.000
+    [ 2.0, 2.5) cod/src  0.122 src    5008  win   1227  wrtt    84  dgq     78  rr 0.058 rsat 1.000
+    [ 2.5, 3.0) cod/src  0.138 src    4729  win   1271  wrtt    88  dgq    142  rr 0.106 rsat 1.000
+    [ 3.0, 3.5) cod/src  0.138 src    4722  win   1254  wrtt    85  dgq    109  rr 0.103 rsat 1.000
+    [ 3.5, 4.0) cod/src  0.141 src    4722  win   1356  wrtt    83  dgq    244  rr 0.101 rsat 0.335
+    [ 4.0, 4.5) cod/src  0.128 src    4844  win   1333  wrtt    79  dgq    156  rr 0.111 rsat 0.302
+    [ 4.5, 5.0) cod/src  0.101 src    4884  win   1353  wrtt    91  dgq    128  rr 0.117 rsat 0.280
+    [ 5.0, 5.5) cod/src  0.107 src    4794  win   1509  wrtt    90  dgq    114  rr 0.104 rsat 0.275
+    [ 5.5, 6.0) cod/src  0.112 src    4822  win   1524  wrtt    90  dgq    116  rr 0.113 rsat 0.297
+    [ 6.0, 6.5) cod/src  0.108 src    4841  win   1500  wrtt    92  dgq    104  rr 0.078 rsat 0.295
+    [ 6.5, 7.0) cod/src  0.124 src    4868  win   1509  wrtt    92  dgq    187  rr 0.092 rsat 0.278
+    [ 7.0, 7.5) cod/src  0.124 src    4841  win   1605  wrtt    92  dgq    365  rr 0.085 rsat 0.297
+    [ 7.5, 8.0) cod/src  0.109 src    4824  win   1686  wrtt    96  dgq    420  rr 0.162 rsat 0.285
+    [ 8.0, 8.5) cod/src  0.116 src    4845  win   1686  wrtt    93  dgq    363  rr 0.105 rsat 0.318
+    [ 8.5, 9.0) cod/src  0.117 src    4820  win   1671  wrtt    94  dgq    448  rr 0.108 rsat 0.292
+    [ 9.0, 9.5) cod/src  0.107 src    4897  win   1878  wrtt    96  dgq    434  rr 0.077 rsat 0.310
+    [ 9.5,10.0) cod/src  0.124 src    4801  win   1928  wrtt    98  dgq    618  rr 0.112 rsat 0.320
+    [10.0,10.5) cod/src  0.211 src    5439  win   3040  wrtt    62  dgq   2102  rr 0.097 rsat 0.292
+    [10.5,11.0) cod/src  0.236 src    4594  win   3015  wrtt   109  dgq   1572  rr 0.250 rsat 0.328
+    [11.0,11.5) cod/src  0.232 src    4454  win   3040  wrtt   112  dgq   1464  rr 0.196 rsat 0.290
+    [11.5,12.0) cod/src  0.257 src    4435  win   3043  wrtt   114  dgq   1474  rr 0.229 rsat 0.310
+    [12.0,12.5) cod/src  0.254 src    4403  win   3048  wrtt   116  dgq   1748  rr 0.254 rsat 0.297
+    [12.5,13.0) cod/src  0.251 src    4293  win   3058  wrtt   113  dgq   2054  rr 0.195 rsat 0.285
+  ARM G
+    [ 0.0, 0.5) cod/src  0.094 src    4748  win    616  wrtt    34  dgq     83 beta   107.3 hb 0.230  rr 0.000 rsat 1.000
+    [ 0.5, 1.0) cod/src  0.015 src    4965  win    431  wrtt    20  dgq     83 beta   106.8 hb 0.689  rr 0.000 rsat 1.000
+    [ 1.0, 1.5) cod/src  0.020 src    5150  win    388  wrtt    20  dgq     84 beta   101.3 hb 0.686  rr 0.000 rsat 1.000
+    [ 1.5, 2.0) cod/src  0.020 src    5178  win    386  wrtt    22  dgq     77 beta    87.1 hb 0.674  rr 0.000 rsat 1.000
+    [ 2.0, 2.5) cod/src  0.013 src    5195  win    405  wrtt    21  dgq     82 beta    92.8 hb 0.682  rr 0.000 rsat 1.000
+    [ 2.5, 3.0) cod/src  0.007 src    5197  win    418  wrtt    20  dgq     76 beta    91.8 hb 0.662  rr 0.000 rsat 1.000
+    [ 3.0, 3.5) cod/src  0.007 src    5236  win    398  wrtt    20  dgq     89 beta    98.7 hb 0.673  rr 0.000 rsat 1.000
+    [ 3.5, 4.0) cod/src  0.007 src    5254  win    408  wrtt    19  dgq     86 beta    94.7 hb 0.670  rr 0.000 rsat 0.340
+    [ 4.0, 4.5) cod/src  0.007 src    5208  win    419  wrtt    20  dgq     82 beta    95.0 hb 0.676  rr 0.000 rsat 0.375
+    [ 4.5, 5.0) cod/src  0.010 src    5189  win    402  wrtt    20  dgq     84 beta    97.5 hb 0.672  rr 0.000 rsat 0.318
+    [ 5.0, 5.5) cod/src  0.008 src    5189  win    392  wrtt    20  dgq     90 beta    99.3 hb 0.666  rr 0.000 rsat 0.335
+    [ 5.5, 6.0) cod/src  0.007 src    5252  win    421  wrtt    20  dgq     88 beta    93.3 hb 0.679  rr 0.000 rsat 0.345
+    [ 6.0, 6.5) cod/src  0.007 src    5225  win    410  wrtt    20  dgq     84 beta    95.0 hb 0.680  rr 0.000 rsat 0.370
+    [ 6.5, 7.0) cod/src  0.006 src    5241  win    428  wrtt    22  dgq     95 beta   100.3 hb 0.664  rr 0.000 rsat 0.340
+    [ 7.0, 7.5) cod/src  0.008 src    5193  win    462  wrtt    20  dgq     92 beta   110.0 hb 0.666  rr 0.000 rsat 0.347
+    [ 7.5, 8.0) cod/src  0.006 src    5189  win    434  wrtt    20  dgq     84 beta    95.7 hb 0.672  rr 0.000 rsat 0.350
+    [ 8.0, 8.5) cod/src  0.007 src    5196  win    428  wrtt    20  dgq     96 beta   110.1 hb 0.683  rr 0.000 rsat 0.375
+    [ 8.5, 9.0) cod/src  0.006 src    5216  win    427  wrtt    20  dgq     90 beta   103.0 hb 0.685  rr 0.000 rsat 0.372
+    [ 9.0, 9.5) cod/src  0.009 src    5178  win    386  wrtt    21  dgq     84 beta    95.7 hb 0.661  rr 0.000 rsat 0.343
+    [ 9.5,10.0) cod/src  0.006 src    4976  win    341  wrtt    22  dgq     76 beta    87.6 hb 0.682  rr 0.000 rsat 0.350
+    [10.0,10.5) cod/src  0.010 src    5213  win    446  wrtt    27  dgq     88 beta    95.9 hb 0.665  rr 0.000 rsat 0.343
+    [10.5,11.0) cod/src  0.008 src    5226  win    482  wrtt    25  dgq     95 beta   113.7 hb 0.667  rr 0.000 rsat 0.330
+    [11.0,11.5) cod/src  0.007 src    5211  win    494  wrtt    26  dgq    104 beta   117.9 hb 0.665  rr 0.000 rsat 0.343
+    [11.5,12.0) cod/src  0.007 src    5222  win    499  wrtt    25  dgq     98 beta   112.5 hb 0.682  rr 0.000 rsat 0.350
+    [12.0,12.5) cod/src  0.008 src    5226  win    468  wrtt    26  dgq     90 beta    97.6 hb 0.664  rr 0.000 rsat 0.345
+    [12.5,13.0) cod/src  0.007 src    5213  win    464  wrtt    26  dgq     90 beta    98.6 hb 0.665  rr 0.000 rsat 0.320
+  ARM Z
+    [ 0.0, 0.5) cod/src  0.035 src    4366  win    563  wrtt    24  dgq     79 beta    83.3 hb 0.003  rr 0.000 rsat 1.000
+    [ 0.5, 1.0) cod/src  0.060 src    5331  win    896  wrtt    58  dgq     32 beta   102.5 hb 0.252  rr 0.053 rsat 1.000
+    [ 1.0, 1.5) cod/src  0.054 src    5159  win    929  wrtt    68  dgq     87 beta   100.2 hb 0.292  rr 0.013 rsat 1.000
+    [ 1.5, 2.0) cod/src  0.083 src    4949  win   1116  wrtt    79  dgq     91 beta    99.5 hb 0.236  rr 0.043 rsat 1.000
+    [ 2.0, 2.5) cod/src  0.112 src    4912  win   1347  wrtt    80  dgq    130 beta    96.7 hb 0.619  rr 0.065 rsat 1.000
+    [ 2.5, 3.0) cod/src  0.159 src    4724  win   1347  wrtt    74  dgq    199 beta    84.9 hb 0.917  rr 0.110 rsat 1.000
+    [ 3.0, 3.5) cod/src  0.150 src    4835  win   1397  wrtt    83  dgq    332 beta   104.9 hb 0.910  rr 0.095 rsat 1.000
+    [ 3.5, 4.0) cod/src  0.144 src    4679  win   1396  wrtt    79  dgq    415 beta    92.6 hb 1.000  rr 0.147 rsat 0.282
+    [ 4.0, 4.5) cod/src  0.133 src    4763  win   1412  wrtt    78  dgq    368 beta    90.8 hb 1.000  rr 0.145 rsat 0.275
+    [ 4.5, 5.0) cod/src  0.124 src    4863  win   1494  wrtt    84  dgq    521 beta    91.5 hb 1.000  rr 0.089 rsat 0.260
+    [ 5.0, 5.5) cod/src  0.110 src    4816  win   1750  wrtt    83  dgq    466 beta    81.4 hb 1.000  rr 0.105 rsat 0.292
+    [ 5.5, 6.0) cod/src  0.133 src    4818  win   1827  wrtt    86  dgq    528 beta    88.4 hb 1.000  rr 0.106 rsat 0.310
+    [ 6.0, 6.5) cod/src  0.127 src    4767  win   1902  wrtt    80  dgq    569 beta    86.9 hb 1.000  rr 0.095 rsat 0.300
+    [ 6.5, 7.0) cod/src  0.117 src    4760  win   1940  wrtt    80  dgq    534 beta    94.7 hb 1.000  rr 0.107 rsat 0.287
+    [ 7.0, 7.5) cod/src  0.134 src    4743  win   1904  wrtt    86  dgq    484 beta    82.9 hb 1.000  rr 0.113 rsat 0.290
+    [ 7.5, 8.0) cod/src  0.119 src    4764  win   1893  wrtt    84  dgq    486 beta    80.4 hb 1.000  rr 0.080 rsat 0.270
+    [ 8.0, 8.5) cod/src  0.132 src    4796  win   1939  wrtt    80  dgq    542 beta    87.7 hb 1.000  rr 0.115 rsat 0.290
+    [ 8.5, 9.0) cod/src  0.111 src    4791  win   1950  wrtt    77  dgq    490 beta    88.6 hb 1.000  rr 0.059 rsat 0.285
+    [ 9.0, 9.5) cod/src  0.111 src    4875  win   2068  wrtt    80  dgq    352 beta   103.3 hb 1.000  rr 0.093 rsat 0.287
+    [ 9.5,10.0) cod/src  0.128 src    4778  win   2082  wrtt    80  dgq    618 beta    89.7 hb 0.998  rr 0.135 rsat 0.295
+    [10.0,10.5) cod/src  0.190 src    5513  win   3046  wrtt    60  dgq   2086 beta   112.9 hb 1.000  rr 0.131 rsat 0.350
+    [10.5,11.0) cod/src  0.246 src    4560  win   3023  wrtt   102  dgq   2092 beta    84.6 hb 1.000  rr 0.166 rsat 0.305
+    [11.0,11.5) cod/src  0.249 src    4345  win   3016  wrtt    98  dgq   1834 beta    88.0 hb 1.000  rr 0.240 rsat 0.315
+    [11.5,12.0) cod/src  0.227 src    4547  win   3047  wrtt   101  dgq   1754 beta    93.9 hb 1.000  rr 0.289 rsat 0.302
+    [12.0,12.5) cod/src  0.271 src    4348  win   3004  wrtt   107  dgq   1811 beta   105.4 hb 1.000  rr 0.378 rsat 0.375
+    [12.5,13.0) cod/src  0.267 src    4066  win   3032  wrtt   100  dgq   1932 beta    97.0 hb 1.000  rr 0.220 rsat 0.307

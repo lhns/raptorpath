@@ -1,0 +1,4 @@
+# rsat_t.py hoff69/69b/rt (run from docs/l1-raw, python -I)
+B [3.4,6) rsat 0.323 W 201 sat 0.60 | [6,10) rsat 0.307 W 201 sat 0.65 | [10,14) rsat 0.375 W 201 sat 0.51 |
+G [3.4,6) rsat 0.357 W 201 sat 0.38 | [6,10) rsat 0.350 W 201 sat 0.56 | [10,14) rsat 0.370 W 201 sat 0.59 |
+Z [3.4,6) rsat 0.290 W 201 sat 0.60 | [6,10) rsat 0.278 W 201 sat 0.75 | [10,14) rsat 0.270 W 201 sat 0.79 |

@@ -1,0 +1,19 @@
+# f1est.py hoff69/69b/rt; hoff69/69b/a; hoff69/69b/k (run from docs/l1-raw, python -I)
+F1EST hoff69/69b/rt c2-100
+  B: no HOFF; busy 46% wait ack 0% paused 2% tun 14%
+  G n=12 turns/s 17932 closed turns/s 703 reopen episodes/s 221 cut sends/s 345 L 5.74 ms  hand_bind 0.039 spare_bind 0.020
+      episodes per L: 1.27 (cut-based 1.98); F1 bind if Poisson: 0.719 (cut-based 0.862); upper bound min(1, ep*L) 1.000
+      fs_bypass(defer+timer)/fs 0.0040  busy 47% wait: ack 0% paused 3% tun 9%  first tick with hand_bind>0: 0.5
+  Z: no HOFF; busy 45% wait ack 0% paused 1% tun 15%
+F1EST hoff69/69b/a c2-100
+  B: no HOFF; busy 21% wait ack 0% paused 40% tun 1%
+  G n=6 turns/s 1448 closed turns/s 928 reopen episodes/s 156 cut sends/s 9429 L 7.32 ms  hand_bind 0.643 spare_bind 0.990
+      episodes per L: 1.14 (cut-based 69.04); F1 bind if Poisson: 0.681 (cut-based 1.000); upper bound min(1, ep*L) 1.000
+      fs_bypass(defer+timer)/fs 0.0000  busy 13% wait: ack 0% paused 48% tun 1%  first tick with hand_bind>0: 0.3
+  Z: no HOFF; busy 21% wait ack 0% paused 40% tun 1%
+F1EST hoff69/69b/k c2-100
+  B: no HOFF; busy 11% wait ack 0% paused 47% tun 1%
+  G n=6 turns/s 1476 closed turns/s 958 reopen episodes/s 206 cut sends/s 9457 L 6.73 ms  hand_bind 0.647 spare_bind 0.992
+      episodes per L: 1.39 (cut-based 63.64); F1 bind if Poisson: 0.750 (cut-based 1.000); upper bound min(1, ep*L) 1.000
+      fs_bypass(defer+timer)/fs 0.0000  busy 12% wait: ack 0% paused 48% tun 1%  first tick with hand_bind>0: 0.3
+  R4: no HOFF; busy 11% wait ack 0% paused 46% tun 1%
