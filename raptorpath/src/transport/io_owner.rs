@@ -2536,9 +2536,6 @@ struct Bases {
     cong_events: u64,
     lost_packets: u64,
     sent_packets: u64,
-    /// `hoff.handed` and `hoff.quinn_discards` when the current generation began.
-    handed: u64,
-    discards: u64,
 }
 
 impl Bases {
@@ -2932,6 +2929,36 @@ mod tests {
 
     /// T6, the owner's half (a fake clock: plain `Instant` arithmetic): attempts start at the death and then every
     /// T_a, one at a time, none on a live or ended leg, and an attempt is released T_a after the last packet heard.
+    /// The route-probe tag (owner-loop §4.1): two controllers built on one view (a pending or refused connection
+    /// next to the live one); only the current serial's calls land in the view's gauges, and `begin_generation`
+    /// moves the current serial at the swap.
+    #[test]
+    fn only_the_current_controllers_calls_reach_the_gauges() {
+        use quinn::congestion::{Controller, ControllerFactory};
+        let view = PathView::new(0, "client", "main".to_string());
+        view.owner_thread.store(thread_token(), Relaxed);
+        let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone() });
+        let now = Instant::now();
+        let mut first = fac.clone().build(now, 1200);
+        assert_eq!(view.ctrl_built.load(Relaxed), 1);
+        // Before any choice every controller counts (the first generation's own, built before it is current).
+        first.on_sent(now, 1200, 1);
+        assert_eq!(view.drv_on.load(Relaxed), 1);
+        // The first generation becomes current; a second connection (a rejoin attempt) builds its controller.
+        view.begin_generation(0, 1);
+        let mut second = fac.clone().build(now, 1200);
+        assert_eq!(view.ctrl_built.load(Relaxed), 2);
+        second.on_sent(now, 1200, 1);
+        assert_eq!(view.drv_on.load(Relaxed), 1, "a pending connection wrote into the live generation's gauge");
+        first.on_sent(now, 1200, 2);
+        assert_eq!(view.drv_on.load(Relaxed), 2);
+        // The swap makes the second current: the first is now silent.
+        view.begin_generation(1, 2);
+        first.on_sent(now, 1200, 3);
+        second.on_sent(now, 1200, 2);
+        assert_eq!(view.drv_on.load(Relaxed), 3, "only the new current writes after the swap");
+    }
+
     #[test]
     fn counter_bases_keep_every_published_counter_monotone_and_the_gate_balance_closes_across_swaps() {
         let stats = |tx: u64, rx: u64, lost: u64| {
