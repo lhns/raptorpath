@@ -1,0 +1,35 @@
+rows 72
+clauses [('goodput', -1, 'two'), ('cpu_cli/GB', 1, 'two'), ('cpu_srv/GB', 1, 'two'), ('inorder_delay_mean', 1, 'two'), ('coded_share', 1, 'two')]
+== C vs B: family p=0.0323 argmin=(('A', 'c8-100'), 'goodput')
+  c2-100/coded_share          p=0.6043 d80=0.0399 ratio=1.0155 |r-1|/d80=0.39 family_without=0.030996900309969003
+  c2-100/cpu_cli/GB           p=1.0000 d80=0.0513 ratio=1.0098 |r-1|/d80=0.19 family_without=0.030896910308969103
+  c2-100/cpu_srv/GB           p=0.6667 d80=0.0632 ratio=1.0134 |r-1|/d80=0.21 family_without=0.030896910308969103
+  c2-100/goodput              p=0.5323 d80=0.0060 ratio=0.9972 |r-1|/d80=0.47 family_without=0.029597040295970403
+  c2-100/inorder_delay_mean   p=0.4640 d80=0.0279 ratio=1.0068 |r-1|/d80=0.24 family_without=0.028897110288971104
+  c8-100/coded_share          p=0.2934 d80=0.0187 ratio=0.9939 |r-1|/d80=0.33 family_without=0.028697130286971302
+  c8-100/cpu_cli/GB           p=0.0772 d80=0.0355 ratio=0.9772 |r-1|/d80=0.64 family_without=0.0282971702829717
+  c8-100/cpu_srv/GB           p=0.8587 d80=0.0859 ratio=1.0001 |r-1|/d80=0.00 family_without=0.028497150284971504
+  c8-100/goodput              p=0.0044 d80=0.0075 ratio=1.0075 |r-1|/d80=1.01 family_without=0.3792620737926207
+  c8-100/inorder_delay_mean   p=0.1534 d80=0.3415 ratio=0.8455 |r-1|/d80=0.45 family_without=0.029397060293970604
+== P vs B: family p=0.2399 argmin=(('A', 'c8-100'), 'cpu_srv/GB')
+  c2-100/coded_share          p=0.7799 d80=0.0399 ratio=1.0100 |r-1|/d80=0.25 family_without=None
+  c2-100/cpu_cli/GB           p=0.7739 d80=0.0513 ratio=1.0002 |r-1|/d80=0.00 family_without=None
+  c2-100/cpu_srv/GB           p=0.9743 d80=0.0632 ratio=0.9901 |r-1|/d80=0.16 family_without=None
+  c2-100/goodput              p=1.0000 d80=0.0060 ratio=0.9993 |r-1|/d80=0.12 family_without=None
+  c2-100/inorder_delay_mean   p=0.8719 d80=0.0279 ratio=1.0000 |r-1|/d80=0.00 family_without=None
+  c8-100/coded_share          p=0.3988 d80=0.0187 ratio=1.0102 |r-1|/d80=0.55 family_without=None
+  c8-100/cpu_cli/GB           p=1.0000 d80=0.0355 ratio=0.9905 |r-1|/d80=0.27 family_without=None
+  c8-100/cpu_srv/GB           p=0.0440 d80=0.0859 ratio=1.0653 |r-1|/d80=0.76 family_without=None
+  c8-100/goodput              p=0.6061 d80=0.0075 ratio=0.9996 |r-1|/d80=0.06 family_without=None
+  c8-100/inorder_delay_mean   p=0.5467 d80=0.3415 ratio=0.9140 |r-1|/d80=0.25 family_without=None
+== C vs P: family p=0.2480 argmin=(('A', 'c8-100'), 'coded_share')
+  c2-100/coded_share          p=0.7839 d80=0.0370 ratio=1.0055 |r-1|/d80=0.15 family_without=None
+  c2-100/cpu_cli/GB           p=0.8719 d80=0.0602 ratio=1.0096 |r-1|/d80=0.16 family_without=None
+  c2-100/cpu_srv/GB           p=0.6809 d80=0.0940 ratio=1.0235 |r-1|/d80=0.25 family_without=None
+  c2-100/goodput              p=0.4104 d80=0.0093 ratio=0.9979 |r-1|/d80=0.23 family_without=None
+  c2-100/inorder_delay_mean   p=0.2954 d80=0.0520 ratio=1.0068 |r-1|/d80=0.13 family_without=None
+  c8-100/coded_share          p=0.0430 d80=0.0249 ratio=0.9838 |r-1|/d80=0.65 family_without=None
+  c8-100/cpu_cli/GB           p=0.1610 d80=0.0281 ratio=0.9866 |r-1|/d80=0.48 family_without=None
+  c8-100/cpu_srv/GB           p=0.0452 d80=0.1031 ratio=0.9388 |r-1|/d80=0.59 family_without=None
+  c8-100/goodput              p=0.1026 d80=0.0123 ratio=1.0080 |r-1|/d80=0.65 family_without=None
+  c8-100/inorder_delay_mean   p=0.1488 d80=0.0795 ratio=0.9251 |r-1|/d80=0.94 family_without=None

@@ -1,0 +1,55 @@
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/DONE-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/FAILED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/TRUNCATED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/REHEARSAL-R2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/REHEARSAL-G2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/all-era.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/TESTS.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/TESTS-OK (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/TESTS-FAIL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/SMOKE-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/REHEARSAL-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/ABORT-SMOKE (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/BINSHA.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/smoke.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/smoke-check.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/ld.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/score.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/parser-test.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/AMENDMENT69.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ldaa5/run/STOPPED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-PROOF-COMPLETE 2026-12-03T12:38:34Z user=VMUSER dir=/dev/shm/ldaa5/run launch=2026-12-03T12:38:33Z
+LD-ALL start plan=offbulk-2 load=0.49 1.62 1.85 1/395 2698375 2026-12-03T12:38:34Z
+LD-ALL precondition met procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.73 avg60=0.50 avg300=0.14 total=5898510272 2026-12-03T12:38:42Z
+LD-ALL plan offbulk-2 budget: 9591s to LD_HARD (at least 8420s required: the worst case of the registration) 2026-12-03T12:38:42Z
+LOCK-TAKEN /tmp/rwm-vm.lock (noclobber + flock fd 10)
+LOCK-TAKEN ~/rp.lock (noclobber + flock fd 11)
+LD-ALL locks held; cotenants cargo=0 rustc=0 load=0.41 1.57 1.83; io=full avg10=0.73 avg60=0.50 avg300=0.14 total=5898510272 2026-12-03T12:38:42Z
+LD-ALL parser test ok 2026-12-03T12:43:19Z
+LD-ALL plan offbulk-2: the seats are built / installed by loopdiag_p69.sh (no shipped tree, no BASE tree here) 2026-12-03T12:43:19Z
+LD-ALL plan offbulk-2 seats: BASE MID CAND stages: a reg=~/naa5/reg-aa.md 2026-12-03T12:43:19Z
+LD-ALL seat commits: BASE=prebuilt MID=prebuilt CAND=prebuilt  2026-12-03T12:43:19Z
+LD-ALL seat BASE: binary prebuilt from ~/naa4/ld/run/binsob/BASE-raptorpath (no build) 2026-12-03T12:43:19Z
+LD-ALL seat BASE binary e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73 equals its pin 2026-12-03T12:43:20Z
+LD-ALL seat BASE is offbulk-1's binary 2026-12-03T12:43:20Z
+LD-ALL seat MID: binary prebuilt from ~/naa4/ld/run/binsob/MID-raptorpath (no build) 2026-12-03T12:43:20Z
+LD-ALL seat MID binary e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73 equals its pin 2026-12-03T12:43:20Z
+LD-ALL seat MID is offbulk-1's binary 2026-12-03T12:43:20Z
+LD-ALL seat CAND: binary prebuilt from ~/naa4/ld/run/binsob/CAND-raptorpath (no build) 2026-12-03T12:43:20Z
+LD-ALL seat CAND binary e0207b507c97aed7e6fe8bbbc039168a3bfd640e95f1331c0c0995b6d3654f73 equals its pin 2026-12-03T12:43:20Z
+LD-ALL seat CAND is offbulk-1's binary 2026-12-03T12:43:20Z
+LD-ALL A/A calibration: every seat one binary, marker /dev/shm/ldaa5/run/AA (the guard prints GUARD-AA and the per-arm window readings) 2026-12-03T12:43:20Z
+LD-ALL seats installed wall=1s 2026-12-03T12:43:20Z
+LD-ALL seat identity strings hold for BASE MID CAND 2026-12-03T12:43:20Z
+LD-ALL test parsers rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-03T12:54:36Z
+LD-ALL test bashtests rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-03T12:54:42Z
+LD-ALL suites done tfail=0 2026-12-03T12:54:42Z
+LD-ALL tools tests ok 2026-12-03T12:54:42Z
+LD-ALL stage a battery rc=0 wall=4416s 2026-12-03T14:08:19Z
+CHECKobA done=True slots=72/72 rows=72 extra=0
+LD-ALL stage a end ok=1 fault=0 OBREPORT stage=A plan=obA rows=72;OBFAMILY p=0.0300 clauses=10 (this stage alone; the session's family is the guard's);STOPS-OB count=0 rows=none; 2026-12-03T14:08:20Z
+LD-ALL end plan offbulk-2 stages=a not-ok=none cut-at-LD_HARD=none raptorpath=0 netns=0 2026-12-03T14:08:22Z
+PERSISTED /dev/shm/ldaa5/run -> ~/naa5/ld/run 2026-12-03T14:08:22Z
+LD-ALL-DONE
+LOCK-RELEASED /tmp/rwm-vm.lock
+LOCK-RELEASED ~/rp.lock

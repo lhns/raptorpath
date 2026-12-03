@@ -1,0 +1,1 @@
+host re-read of 36 c8 rows from c.log + wire.txt: 36 equal the ledger's twin fields, 0 differ

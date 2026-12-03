@@ -1,0 +1,111 @@
+# A/A calibration result: session offbulk-2 (S against S), 2026-12-03
+
+Registration: `aa-calibration-registration.md` (2fb1943f; text unchanged). Plan: `tools/l1/aa_calibration_plan.md`.
+Form: `guard-offbulk.md` (offbulk-v2). Rows, ledgers and host re-scores: `docs/l1-raw/aa5/`.
+
+## 1. The registered verdict
+
+**`GUARD-VERDICT-PARTIAL ABS-FAIL`.** The plan expected `IDENTICAL`.
+
+- The VM's `guard-session.txt` and the host re-score agree on every line but line 1, which holds the registration path.
+- The host ran `offbulk_guard.py score reg-aa.md A=a/ld.log --partial --rundir <run-copy>`, the session's own invocation (`loopdiag_offbulk.sh`).
+- The `tools/l1` trees at 180b478b (the VM's) and 2fb1943f are byte-identical, so the two re-scores are one scorer.
+
+| line | reading |
+|---|---|
+| `GUARD-AA` | seats=equal expect=IDENTICAL |
+| `GUARD-ABS T-window` A c8 | **ABS-FAIL**: CAND rows 0.688..1.000, 3 of 12 below 0.90, allow 1. 3 > 2 × allow, and one row is below the 0.75 severe line |
+| `GUARD-ABS T-loss` | IN-BAND at c2 and c8 on both arms (c8: BASE 0.990..1.011, CAND 0.973..1.009) |
+| `GUARD-FAMILY` | 10 clauses, **p 0.0323**, argmin A/c8-100/goodput, confirm=pending, calibration=OWED |
+| `GUARD-STAGE` law gauge `ldm<i>` | c2 BLIND; c8 INERT, p 0.2657: the gauge did not move |
+| `GUARD-REPORT` | S−1 vs B p 0.2399 (IDENTICAL); S vs S−1 p 0.2480 (ABS-FAIL on the same T-window rows) |
+| `GUARD-READOUT` | coded share and in-order delay at c2 and c8: ok (p2 0.20–0.55) |
+| `GUARD-BASE-WITNESS` | IN-BAND (B median fed/truth 0.9999). Expected in an A/A (plan, last section) |
+
+- **The family on its own reads `HOLD-CONFIRM`.** p 0.0323 ≤ 0.05 and there is no trade. The form's next step is the confirmation run of the argmin pool (A c8, 12 + 12, seeds 43 and 8). It is owed and was not run. `ABS-FAIL` takes precedence (form §4.4, row 1).
+- **`OBFAMILY p=0.0300` against `GUARD-FAMILY p=0.0323`.** The stage scorer `s_offbulk.py` draws `LD_OB_NPERM` = 2 000 permutations; the guard draws 10 000. The `--partial` file is the record.
+
+### What the form says this family p means
+
+`guard-offbulk.md` §3.3 names a same-binary two-seat session as the check of record: "Its family p is the A/A reading, and one session is one draw." §5 (risks) adds: "Its family p ≤ 0.05 shows a structural confound in the tables (position, drift), to be fixed before any guard. Its p > 0.05 shows no gross confound, not that the rate is 5 %."
+
+Read as registered, identical seats at family p 0.0323 is that finding: a structural confound to be fixed before any guard on this form. **The calibration is not shown** (`calibration=OWED` stays). This session also covers only the form's stage A, with three seats on the S build, not BASE as two seats on all the core tables.
+
+## 2. Did the session run as registered?
+
+- **Rows.** 72 rows: stage A, 12 groups × 2 cells × 3 arms, 12 per arm and cell. Every row is 600 MB, LIVE, rc 0 and not DNF. `OBVOIDS none`, no replacements, `STOPS-OB count=0`.
+- **Row length.** Rows took 54–66 s (c8 54–58 s, c2 62–66 s). The stage battery took 4 416 s (12:43–14:08Z, after 11 min of suites).
+- **Why it was shorter than expected.** The plan's 8 420 s is the registered worst-case budget, not an expected time. Nothing was shortened and no cell is missing.
+- **Seats identical.**
+  - Every one of the 72 rows carries `bin_sha` e0207b50…6d3654f73. `BINSHA.txt` and the three binaries pulled from the run copy (not stored) hash to the same value.
+  - Each seat was installed from offbulk-1's binary and checked against its pin (`all-era.txt`).
+  - The `[GATES]` echo is byte-identical across all 144 client and server logs. Each cell's driver line is the same for every arm.
+  - The P69ROW config fields (`gates_*`, `gate_*`, `header`, `plan69`, `store`, `cad*`, `pipe*`, `pool_info*`) are equal across arms; only `seat` differs (`host/armconfig.*`).
+  - `LD_OB_ARM_ENV` applies to stage G only, which did not run.
+- **The windowed truth reader read real rows.**
+  - All 36 c8 rows have a `-wire.txt` sidecar with 72–85 leg-0 `WIRE` samples and 77–85 `TICK` lines.
+  - Each sidecar's final cumulative leg-0 loss is 0.986–1.004 of the row's `[TRUTH]` `truth_lost_p0` (12 310–13 562 against 12 313–13 562; the sidecar's last sample can precede the row's end). The client's final fed `lfl0` is 0.994–1.000 of `truth_lost_p0` (`host/witness.*`).
+  - On the VM, `s_offbulk.py` derives the `twin_*` fields that the guard scores from `<row>-c.log` and `<row>-wire.txt`.
+  - The host re-read all 36 rows from the raw logs with `offbulk_windows.windows`. Share, qualifying and total windows, diluted windows and the wrtt share equal the ledger's on 36 of 36 rows (`host/rewindow.*`).
+
+## 3. The family, per clause (S = CAND against B, two-sided, as registered)
+
+q is the clause's resolution: the guard's d80, the q95 of the relative median shift over half-per-seed splits of B. "Without" is the family p with that clause removed (same statistic and RNG seed; post hoc, `host/clauses.*`). The tolerances are `reg-handoff-gate.md` §17.5's median bands, which the form prints beside p and which decide nothing.
+
+| clause | p | q (d80) | S/B median | \|S/B − 1\| / q | family p without it | §17.5 band |
+|---|---|---|---|---|---|---|
+| c2 goodput | 0.5323 | 0.0060 | 0.9972 | 0.47 | 0.0296 | ±1.5 % |
+| c2 cpu_cli/GB | 1.0000 | 0.0513 | 1.0098 | 0.19 | 0.0309 | none (twin spread about 6 %) |
+| c2 cpu_srv/GB | 0.6667 | 0.0632 | 1.0134 | 0.21 | 0.0309 | none |
+| c2 inorder_delay_mean | 0.4640 | 0.0279 | 1.0068 | 0.24 | 0.0289 | ±25 % |
+| c2 coded_share | 0.6043 | 0.0399 | 1.0155 | 0.39 | 0.0310 | ±25 % or ±0.005 |
+| **c8 goodput** | **0.0044** | 0.0075 | **1.0075** | **1.01** | **0.3793** | ±1.5 % |
+| c8 cpu_cli/GB | 0.0772 | 0.0355 | 0.9772 | 0.64 | 0.0283 | none |
+| c8 cpu_srv/GB | 0.8587 | 0.0859 | 1.0001 | 0.00 | 0.0285 | none |
+| c8 inorder_delay_mean | 0.1534 | 0.3415 | 0.8455 | 0.45 | 0.0294 | ±25 % |
+| c8 coded_share | 0.2934 | 0.0187 | 0.9939 | 0.33 | 0.0287 | ±25 % or ±0.005 |
+
+- **One clause carries the family.** c8 goodput: CAND 0.75 % above B, exactly one q, at p 0.0044. Without it the family reads 0.379. No other clause is below p 0.07.
+- **The shift sits inside every median band.** The ±1.5 % band would not flag it; the rank statistic does, as designed (§3.1 reason 4).
+- **c8 delay's q (34 %) is wider than its ±25 % band.** The band lies inside one arm's own spread there, as §3.1 reason 2 said.
+- **q depends on which arm is the base.** c8 delay q is 0.34 against B and 0.08 against P (S vs S−1).
+- **The other pairs show no such shift.** P against B: c8 goodput 0.9996, p 0.61. C against P: 1.0080, p 0.10.
+
+**Post hoc: the form's structured splits.** These are not the registered reading and cannot replace it (`host/position.*`).
+- The rotation puts each arm at each position 4 times per cell.
+- c8 goodput medians by position read 90.13, 90.12 and 90.10 Mbit/s: no position effect.
+- First half against second half of the session: B 89.76/89.89, C 90.47/90.66, P 89.76/89.94. No drift.
+- C is the highest arm at every position.
+- So these splits locate no confound. The C seat's shift is an observation, not an explanation.
+
+## 4. The plan's four readouts (§ "What is read from it")
+
+1. **False-fail rate of the quantifier.**
+   - 3 of 36 S rows read below 0.90 (8.3 %; the resolution is 1/36 ≈ 2.8 %). By arm: B 0, P 0, C 3. One row (C, seed 42 rep 3, 0.6875) is below the 0.75 severe line. No row is UNREAD.
+   - Per arm at n = 12 (allow 1), B and P read IN-BAND and C reads ABS-FAIL: one false ABS-FAIL in three identical arms.
+   - The confirmation path's rate (HOLD cases that clear) is **unread**: no arm read HOLD.
+   - All three low rows fall on one arm. That has chance 3 × C(12,3) / C(36,3) ≈ 0.09 if the low rows were independent of the arm, so the clustering is not evidence of a seat effect.
+   - A binomial model at 1/12 per row is a model, not a reading: it gives HOLD or worse for about 26 % of 12-row arms and three or more low rows for about 7 %.
+2. **rtt against wrtt.**
+   - The scored lag is the leg-0 rtt, 350–422 ms. With wrtt (73–196 ms) as the lag, the 36 shares read mean 0.979, sd 0.042, min 0.867, against mean 0.964, sd 0.062, min 0.688 with rtt.
+   - wrtt also has 3 of 36 below 0.90 (C 2, P 1), but none below 0.75.
+   - **wrtt gives the tighter distribution**, so the plan's rule ("the lag that gives the tighter distribution is the one the clause keeps") selects wrtt.
+   - Counterfactual, not scored: under wrtt the C arm would read HOLD (2 low rows, none severe), not ABS-FAIL.
+3. **Dilution and coverage.**
+   - 195 of 933 windows (21 %) are diluted (> 2 %), 2–12 per row.
+   - Qualifying windows per row: 14–24 of 25–27. Minimum coverage is 0.538 (C, seed 42 rep 4), against the 0.5 floor.
+   - 5 qualifying windows and 0.5 coverage are reachable on every row, but the coverage margin is thin.
+4. **Sampler period and alignment.** The measured period is 0.624–0.672 s (median 0.645) against the reader's nominal 0.5 s. No row is UNREAD for alignment or any other reason.
+
+**Grain.** A row's share moves in steps of 1/nq, about 0.05 at 20 qualifying windows. So 0.90 means two windows out of band, and B has a row at exactly 0.9000.
+
+## 5. What this implies
+
+- **The off-Bulk guard's thresholds.**
+  - The windowed clause as registered (rtt lag, 0.90, allowance ceil(n/12)) false-failed one of three identical arms.
+  - wrtt is the lag the plan's rule keeps. The share threshold and allowance need re-deriving against 3 of 36 low rows and the 1/nq grain before any batch session scores T-window.
+  - These are changes for the next registration, not for this verdict.
+- **The family.** A two-seat family p ≤ 0.05 is, by the form's own words, a confound to fix before any guard. Locating it, running the registered confirmation of A c8, or drawing again are coordinator decisions.
+- **`reg-bbr-stack-promotion.md`** lists "the offbulk-2 A/A read" as owed before VM contact. This is that read, and it does not clear.
+  - The stack's family is one-sided (S worse), so this session's direction (CAND higher goodput) would not have flagged it. The same shift the other way would have.
+  - T-window is not one of the stack's clauses. Its A8 (T-loss, row average) read IN-BAND on every arm here.
