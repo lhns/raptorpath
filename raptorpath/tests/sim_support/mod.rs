@@ -414,7 +414,11 @@ pub fn child() {
     println!("{}", raptorpath::test_seams::place_excess_summary());
     println!("{}", raptorpath::test_seams::place_t_summary());
     println!("{}", raptorpath::gates::get().echo_line());
-    let w = raptorpath::sim::witness();
+    // The transport controller the run read: the resolved gate value that
+    // `transport/quic.rs` `quic_cc_mode` selects on (its own echo is an
+    // `info!` the sim child has no subscriber for). `-` = unset (quinn's BBR).
+    println!("[FSCC] quic_cc={}", raptorpath::gates::get().quic_cc.as_deref().unwrap_or("-"));
+    let w =raptorpath::sim::witness();
     println!("[SIMW] rand_fills={} token_aead={}{wallchk}", w.rand_fills, w.token_aead);
     println!(
         "[SIM] seed={seed} outcome={outcome} virt_s={virt_s:.6} wall_s={:.3} events={}",

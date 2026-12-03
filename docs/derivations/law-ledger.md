@@ -94,10 +94,10 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 ## 2. Distribution
 
 <!-- BEGIN:dist -->
-- rows: 88
-- verdict tags (a row may carry several): OK 14, DIVERGENT 18, UNDERIVED 38, PINNED 7, DEGENERATE 13, DISHONEST-INPUT 26, MODE-SWITCH 16
+- rows: 93
+- verdict tags (a row may carry several): OK 14, DIVERGENT 20, UNDERIVED 39, PINNED 7, DEGENERATE 16, DISHONEST-INPUT 28, MODE-SWITCH 16
 - rows that are OK only: 14, of which not measured in regime (OK but unverified): 10 (D01, D02, D03, D04, D05, D06, R06, R08, C12, M03)
-- priorities: P0 8, P1 12, P2 28, P3 40
+- priorities: P0 8, P1 15, P2 30, P3 40
 <!-- END:dist -->
 
 ## 3. Summary, in fix order (every row is ranked; rows with fix class "none" come last)
@@ -113,7 +113,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [F07](#f07) | store-law candidate allowance sigma + q(delta)*l-hat (R6.2 / R6.7 line; derivation only, not built) | UNDERIVED, DISHONEST-INPUT | P0 | 6 | E13 |
 | [C02](#c02) | packet threshold 3 and the 20-gap report horizon | UNDERIVED, DEGENERATE(c8: the law sees only old holes) | P0 | 7 | F01 |
 | [C03](#c03) | snapshot-order filter (on main since §54, merge 516dc13a) | OK | P0 | 8 | - |
-| [K09](#k09) | quinn BBR (the default substrate CC) | DISHONEST-INPUT | P1 | 9 | - |
+| [K09](#k09) | quinn BBR (the default substrate CC) | DISHONEST-INPUT | P1 | 9 | K16 |
 | [E01](#e01) | app-echo RTT EWMA (est.rtt()) | DISHONEST-INPUT | P1 | 10 | - |
 | [E11](#e11) | pooled recovery srtt (max over live paths of est.rtt()) | DISHONEST-INPUT | P1 | 11 | E01 |
 | [E10](#e10) | receiver's srtt for the refresh clock (published TX view) | DEGENERATE(all one-way cells) | P1 | 12 | E01 |
@@ -151,7 +151,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [M03](#m03) | wasm rate beta-guard and the dead classic-hint machine | OK | P3 | 44 | - |
 | [M01](#m01) | wasm store pool 512 per path | DIVERGENT, UNDERIVED | P3 | 45 | F01 |
 | [M02](#m02) | wasm tail target interpolation (Bulk anchor 0.05) | DIVERGENT | P3 | 46 | - |
-| [K01](#k01) | Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull) | MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2) | P3 | 47 | E03, E04 |
+| [K01](#k01) | Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull) | MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2, c8) | P3 | 47 | E03, E04 |
 | [K02](#k02) | Copa delta off the wire signal (constant 0.5) | DIVERGENT | P3 | 48 | K01 |
 | [K03](#k03) | Copa wire-mode law and TCP-compete mode (opt-in) | MODE-SWITCH(live) | P3 | 49 | - |
 | [K04](#k04) | spare capacity and the active_paths saturation filter | DISHONEST-INPUT, DEGENERATE(paced c2) | P3 | 50 | K01, E15 |
@@ -193,6 +193,11 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [D05](#d05) | w_bw(delta) placement loss weight | OK | P3 | 86 | - |
 | [D06](#d06) | t_tail(delta) tail target | OK | P3 | 87 | - |
 | [R10](#r10) | dead-path horizon DEAD_PATH_TIMEOUT (leg liveness) | UNDERIVED | P1 | 88 | - |
+| [K13](#k13) | quinn BBR b-hat in the simulator (stock controller on the 1 ms clock) | DEGENERATE(sim: b-hat constant at s / 1 ms on every leg), DIVERGENT | P1 | 89 | - |
+| [K14](#k14) | quinn BBR b-hat over-read on the VM (main's default controller) | DISHONEST-INPUT, DIVERGENT | P1 | 90 | - |
+| [K15](#k15) | hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1) | DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7) | P2 | 91 | K10, K12 |
+| [K16](#k16) | quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp) | DISHONEST-INPUT | P1 | 92 | - |
+| [K17](#k17) | bbr_rs Start-up window (the initial-window clause; quinn BBR carries the same clause) | DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED | P2 | 93 | - |
 <!-- END:summary -->
 
 ## 4. Fix order
@@ -481,8 +486,8 @@ a branch.
 - *6. clamp bind:* window 10 s
 - *7. inputs honest?:* DISHONEST: a min of a dwell-inclusive clock never reads propagation once the sender's queue persists > 10 s; 7-33x propagation at c8
 - *8. NO-MODE-SWITCH:* none (gate selects sample source)
-- *9. verdict:* **DISHONEST-INPUT**: reads 95-319 ms on a 10 ms path at c8, 30/30 rows (§3.10 item 9; p0-dwell-diag §2.1, §4)
-- *10. fix class, priority:* input: candidates are quinn's wire rtt.min() or bbr_rs m-hat (neither tested as the store's RTprop; §24 option 1, the min-filtered app-echo loop time, INFLATES); the §44 erratum's b0 offset needs a source too; **P0**, rank 2; ships with F01, E04
+- *9. verdict:* **DISHONEST-INPUT**: reads 95-319 ms on a 10 ms path at c8, 30/30 rows (§3.10 item 9; p0-dwell-diag §2.1, §4). 2026-12-03 (store-inputs-bbrrs.md §6.2, §7.1; registered eca7372f; 236 bbr_rs path-rows on binary cae42aff: 69a g1, 69b k/a/rt/l/p, 69c1 g3, 69c2 c, 70a): bbr_rs m-hat, the last E03 candidate, is NOT ADOPTED. It never reads below 2(D-J)+s (0 ticks, unlike K16) and on the hoff=0 rows where Copa min_rtt reads 7.3-18.8x (2D+s) on c8/c2 leg 0 it reads 0.975-0.989x on leg 0 on the same ticks (0.95-1.00x over all strata; it cannot see the sender store at Bulk: send stamps are taken after it). It fails the registered bound 2D+s+1 ms on > 5 % of LATE ticks in 13 of 14 c2/c8 strata by the registered key (13 of 15 split; by <= 2.5 ms on c2-type legs, <= 3.8 ms on c8 leg 1, at ProbeRtt re-seeds), but that bound was MIS-SPECIFIED as a queue test (a registration error: netem with rate is FIFO, so a loaded minimum reaches 2D; the failures do not track the store, and the cap-10 0.14 Mbit/s rows fail it too). Not adopted on precision and need: on c2-type legs a row's p05-p95 spans 0.76-0.84 to 1.10x its median, 38-48 % of LATE ticks sit > 10 % off it, row medians 7.1-11.6 ms; one re-seed on 69b l s7 r1 jumped 4.63 -> 37.61 ms for 0.5 s (no ack-delay subtraction, inferred); it rises with load (c2: 4.9 ms under a 0.14 Mbit/s source, 9.9 ms saturated); and for the law it reads low (F01: ask/knee 0.62 on 2D, 1.00 on 2(D+J)). Fed to the Little (rate-free) form it runs to the floor at c2, c8 and c1s
+- *10. fix class, priority:* input: candidates are bbr_rs m-hat (tested 2026-12-03, store-inputs-bbrrs.md: not adopted, see evidence) and, struck 2026-12-03, quinn's wire rtt.min() (K16: below propagation on 23 of 24 c1d path-rows, quinn-rttmin.md; §24 option 1, the min-filtered app-echo loop time, INFLATES); the §44 erratum's b0 offset needs a source too; **P0**, rank 2; ships with F01, E04
 - *flags:* measured yes, gauge yes
 
 #### E04
@@ -502,8 +507,8 @@ a branch.
 - *6. clamp bind:* window 10 s; >= 8 samples
 - *7. inputs honest?:* DISHONEST and circular: the ack-interval rate measures ack bunching (§23 Q1), and any delivered-rate sampler on a store-bound sender reads the cap's own throughput (§23). The c8 11-24x is presumably the same mechanism (p0-dwell-diag §7 left it undiagnosed; not confirmed here)
 - *8. NO-MODE-SWITCH:* RWM_COPA_FEED selects the sampler (an experiment gate)
-- *9. verdict:* **DISHONEST-INPUT**: max_bw 11-24x the c8 link rate (p0-dwell-diag §4), x8-29 at c1 by the ack-bunching mechanism (§23 Q1); the honest send-interval sampler runs only on the Copa-feed seat (on_src_delivered_seq's one caller is copa_feed.rs:172) and under-reads a store-bound sender (§23 Q2). Unit (2026-12-01, per-leg design Q8, see F01): max_bw counts wire datagrams, source and repair, where the store law's sentence counts source seqs, a factor of 1.03 at Bulk and 1.22-1.32 at Auto
-- *10. fix class, priority:* open input design: no candidate has passed - send-interval sampler under-reads (§23), min-filtered loop time INFLATES and quinn's rate OVER-READs x7.6 (§24), bbr_rs reads the delivered rate, CIRCULAR at c2 (§27), receiver dispersion NOT-YET (§36, §40), derivation NONE-CLOSES (§34), netem-oracle L converges only at c2 (§43b); **P0**, rank 1; ships with F01, E03
+- *9. verdict:* **DISHONEST-INPUT**: max_bw 11-24x the c8 link rate (p0-dwell-diag §4), x8-29 at c1 by the ack-bunching mechanism (§23 Q1); the honest send-interval sampler runs only on the Copa-feed seat (on_src_delivered_seq's one caller is copa_feed.rs:172) and under-reads a store-bound sender (§23 Q2). Unit (2026-12-01, per-leg design Q8, see F01): max_bw counts wire datagrams, source and repair, where the store law's sentence counts source seqs, a factor of 1.03 at Bulk and 1.22-1.32 at Auto. 2026-12-03 (store-inputs-bbrrs.md §6.3, §6.4, §7.2; registered eca7372f; bbr_rs rows on binary cae42aff): bbr_rs b-hat is NOT ADOPTED. Against C_q = (R/8)*U/W (netem bytes per datagram, U = W - 42; the delivered rate reads 1.001-1.002 x C_q on every saturated c2/c8 path-row, which validates the unit) it OVER-READs in 14 of 15 loaded c2/c8 strata, Bulk included: median 1.088-1.095 x C_q on c2-type legs (J/D 0.6, p95 1.14-1.15), 1.070-1.072 on c8 leg 1 (J/D 0.25, p95 1.096-1.104), and 1.069 at c1s with J = 0 (p95 1.20, 12/12 rows), so J/D alone does not explain it; against q(delta) = 0.05-0.10. Under app-limit with no non-app-limited sample it is a held maximum, not a rate: 0.013-0.022 x C_q with a 0.14 Mbit/s source (DEGENERATE-HELD 6/6, the source's rate). With a 70 Mbit/s source (d = 0.91) it stays a fresh link reading (1.10) on 4 of 6 rows and on 2 ratchets (app-limited samples admitted only when they raise b-hat): 1.05 -> 1.22 x C_q over 13 s. Circularity: VACUOUS on every c2/c8 stratum and on 70a's pool arms (the store never holds a leg below the link on these rows); c1s is not a throttle test (AL 1.00 on every row, d 0.88 at and off cap). NEEDS-MORE-ROWS(knee), which reopens b-hat only after a derived over-read correction (store-inputs-bbrrs.md §9)
+- *10. fix class, priority:* open input design: no candidate has passed - send-interval sampler under-reads (§23), min-filtered loop time INFLATES and quinn's rate OVER-READs x7.6 (§24), bbr_rs reads the delivered rate, CIRCULAR at c2 (§27), receiver dispersion NOT-YET (§36, §40), derivation NONE-CLOSES (§34), netem-oracle L converges only at c2 (§43b); bbr_rs b-hat OVER-READs and its circularity is untested at the knee (2026-12-03, store-inputs-bbrrs.md; knee rows specified in its §9); **P0**, rank 1; ships with F01, E03
 - *flags:* measured yes, gauge yes
 
 #### E05
@@ -882,7 +887,7 @@ a branch.
 
 - *3. paper:* A.5 line 1, §6.1. Shape check: units symbols (sym/s x s), but the paper does not say which: the store counts source seqs, and max_bw counts every wire datagram (source and repair), a factor of (1 + r) (per-leg design Q8); order 1 in N; non-decreasing in every bw_i, RTprop_i; increasing in b. Paper and code agree in shape. The code doc comment (store_cap.rs:55-57) says 'BDP + one recovery round of runway', which the expression does not compute (runway is q*RTprop = 5-10 % of RTprop): stale comment. §6.1 derives a hole-residence term + eps_i*bw_i*stall(delta,rho,i) and does not ship it. Stale: §11.2's knee row says the knee is 'inert at c7/c8 under the delta-cap', against pin = 0.74-0.98 at c8
 - *4. derivation:* §6.1: q cited (RFC 8289), floor derived (resource bound), knee 2048 a resource bound with a stale measured value, boot 128 'a fit to one cell' (§11.2). The Little's-law sentence omits the hole population, which p0-dwell-diag §2.2 measures at 1 250-1 500 slots at c8 on main
-- *5. measured in regime?:* c8: PINNED at N*pool = 4096 for 0.74-0.98 of each run, all five §53 arms (§3.10 item 8, §53 Erratum 1); c1s: knee binds in 70 % of windows (§19, paper §6.1); c2: reaches the knee only through the ack-interval over-read, and with an honest sampler contracts to its floor, 41 -> 10 in 3 s, 7.2 vs 89.9 Mbit/s (W1 §2 H1, §43). §48b ledgers (sender-queue-law.md (branch sender-queue-law 69c0cee5) §9 item 1; handoff/q7_out.txt, q3_out.txt): at the N*P clamp on 100 % of c1s lines, 80-82 % of c2's and 71-72 % of c8's at t >= 1 s, under quinn BBR and bbr_rs; at c2 and c8 every line after the ramp (about 8-10 s); c2 store full on 99.7 %
+- *5. measured in regime?:* c8: PINNED at N*pool = 4096 for 0.74-0.98 of each run, all five §53 arms (§3.10 item 8, §53 Erratum 1); c1s: knee binds in 70 % of windows (§19, paper §6.1); c2: reaches the knee only through the ack-interval over-read, and with an honest sampler contracts to its floor, 41 -> 10 in 3 s, 7.2 vs 89.9 Mbit/s (W1 §2 H1, §43). §48b ledgers (sender-queue-law.md (branch sender-queue-law 69c0cee5) §9 item 1; handoff/q7_out.txt, q3_out.txt): at the N*P clamp on 100 % of c1s lines, 80-82 % of c2's and 71-72 % of c8's at t >= 1 s, under quinn BBR and bbr_rs; at c2 and c8 every line after the ramp (about 8-10 s); c2 store full on 99.7 %. quinn-vm-overread.md §4.1 (69a/69b/69c/70a stock-quinn rows, share of [DIAG] ticks with win a >= b over 6 s <= t <= last - 2 s): c8 Bulk 0.76 (0.68-0.83), Auto 0.71 (0.67-0.78); c2 Bulk 0.70 (0.62-0.78), Auto 0.55 (0.50-0.59), Realtime 0.13 (0.00-0.36); the occupancy median's within-group range is 0 slots on c2 and c8
 - *6. clamp bind:* ceiling N*2048: gauge [SUMCAP] pin=, 0.74-0.98 (c8) over the whole row including the boot ramp, 97-100 % of LATE ticks on the §51 sweep (evidence), ~0.7 (c1s); floor 10: [SUMCAP] floor=; boot 128: no gauge; law asks 12-43 k at c8 ([DCAP] ask=)
 - *7. inputs honest?:* both inputs DISHONEST (E03 min_rtt 7-33x, E04 max_bw 11-24x), so ask = 3-10x the ceiling and a positive loop queue -> min_rtt -> ask is cut only by the clamp (p0-dwell-diag §4). With honest inputs the law undershoots (no hole/dwell term): W1 H1, §44 erratum (b0 offset has no engine source)
 - *8. NO-MODE-SWITCH:* none on the default seat. Path-count: none (ADR-0072). rho: see F02
@@ -949,7 +954,7 @@ a branch.
 - *6. clamp bind:* 1024 bound in every post-warm-up c1s window while it was the shipped single-path ceiling (§11.2)
 - *7. inputs honest?:* as F01
 - *8. NO-MODE-SWITCH:* experiment gates, not dials
-- *9. verdict:* **UNDERIVED**: kept as A/B arms; the quadratic SUM_CAP=0 arm is pinned as a documented defect (path_scaled_store_cap_value_is_quadratic_in_n_the_documented_defect). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): the formula lacked the Copa-feed Sigma cwnd seat in the same function. RWM_STORE_GAIN is read only inside refresh_store_cap, all of it under plain_dyn_cap (sender_phases.rs:62), and in one log line (net/mod.rs:1788), so the gain goes with the arms
+- *9. verdict:* **UNDERIVED**: kept as A/B arms; the quadratic SUM_CAP=0 arm is pinned as a documented defect (path_scaled_store_cap_value_is_quadratic_in_n_the_documented_defect). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): the formula lacked the Copa-feed Sigma cwnd seat in the same function. RWM_STORE_GAIN is read only inside refresh_store_cap, all of it under plain_dyn_cap (sender_phases.rs:62), and in one log line (net/mod.rs:1788), so the gain goes with the arms. model-delete-dead-laws (2026-12-03) checked and left the row: the four gates are live opt-in env reads that select code when set (gates.rs:334, :380, :381, :384; sender_phases.rs:143, :179-194; net/mod.rs:2104-2119), pinned by gates/tests.rs and decision_trace_pin.rs; deleting them is an engine change in net/mod.rs and waits on F01's battery
 - *10. fix class, priority:* delete in two steps: the four arms and RWM_STORE_GAIN after F01's battery (keep RWM_STORE=<n> as the one control); 1024 only after ADR-0084 A6, since store_max is the effective cap wherever plain_dyn_cap is false (net/mod.rs:2463-2471), which includes every rho < 1 run; **P3**, rank 64; depends on F01
 - *flags:* measured partial, gauge partial
 
@@ -1224,7 +1229,7 @@ a branch.
 
 - *3. paper:* §5.12 Leg liveness (rule block with provenance; H marked not derived) and §11.2 rows 'death horizon H' and 'live-leg clamp max(n_live, 1)'; §5.1's bullet now reads 'no arrival, data or control, for H'. Rejoin is §11.3 row 'leg rejoin' (designed, not built; ADR-0085 Proposed)
 - *4. derivation:* none. leg-liveness.md §4.1: an eps-bounded H = PTO*(2^m - 1), m = ceil((ln eps/ln(1 - q) + 1 - w)/2), exists below quinn's 30 s idle close only for short loss runs (0.7-24 s at a per-skb run of 2); at the sim's per-datagram run of 6.3 none does
-- *5. measured in regime?:* sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3). That death chain is a simulator artifact: the sim's 1 ms clock caps quinn's per-packet b-hat at ~10 Mbit/s, so the ProbeRtt window is 4-6 datagrams (quinn-bhat.md, branch quinn-bhat, under review); VM windows are 256-729 datagrams and the chain is essentially absent. The constant still decides every real outage: a one-way outage > 30 s loses the leg on any network (F1-F3)
+- *5. measured in regime?:* sim c8 round 2: 40 of 996 static rows lose leg 0 at the 6 s horizon after a ProbeRtt-floor loss run, 26 never return (sim-c8-honest-inputs.md §6.6, leg-liveness.md §2-3). That death chain is a simulator artifact: the sim's 1 ms clock caps quinn's per-packet b-hat at ~10 Mbit/s, so the ProbeRtt window is 4-6 datagrams (quinn-bhat.md; VM: 0 leg deaths in 474 stock-quinn c8 rows); VM windows are 256-729 datagrams and the chain is essentially absent. The constant still decides every real outage: a one-way outage > 30 s loses the leg on any network (F1-F3)
 - *6. clamp bind:* max(n_live, 1) in the store ceiling: binds when every leg is dead; no gauge (paper §11.2 'live-leg clamp'; owed: report ticks with n_live = 0, in [LIVE] with the rejoin seams, leg-rejoin-owner-loop.md §7 commit 3)
 - *7. inputs honest?:* a_i: honest arrival stamps; the death propagates to the peer because a dead-marking end withdraws its reports (F1)
 - *8. NO-MODE-SWITCH:* none (no delta, rho or hint input)
@@ -1363,7 +1368,7 @@ a branch.
 - *6. clamp bind:* [0,1]
 - *7. inputs honest?:* none on main (the removed law read srtt = E01 of the worst-eps path and rttvar = 0.1*srtt)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **OK**: status §51 block 51, the copy diagnosis (2026-11-19). The earlier DEGENERATE(L1: never fires) is withdrawn: at ρ = 1 the decision fires on every row above Bulk in both cells of the off-Bulk sweep. Formula against its sentence: the paper's P_lost is the posterior that a symbol sent once is still missing, and assumes a spread of ages in the buffer (§3.2). The code evaluates it on one seq only, `retransmit_buffer.first()`, the cumulative-ack blocker, on its ORIGINAL send age, on every debt slot. A copy re-stamps nothing, writes no `nack_retx_at` and is not conditioned on copies in flight, so between two cumulative advances every slot copies the same seq. Measured: copies are 4–7× true wire losses, at least about 70 % land below the receiver's decode floor, and the NACK path already resends each loss about once. At c8 the blocker's age (5–7 s) pins P_lost at about 1, so no proactive coded symbol is sent on two paths at any δ. An honest E01 makes it worse (an earlier knee); E09 cannot matter at that age. So E01 / E09 are inputs, not the cause. Ledger wave 2026-12-01 (S review): **dead on main.** ADR-0079 deleted the copy branch (a2262a4e); every proactive slot is coded (emit_source.rs:755-760) and paper §3.2 records the removed law. The PINNED, UNDERIVED and DISHONEST-INPUT tags described that law and are withdrawn; OK now means the shipped constant (no copies). Witness: taper=0, plost=0 and pslot>0 at row end on 24/24 S2 rows of VM batch 1 Stage A (docs/l1-raw/vmb1/sa-diag-ld.tgz, folder sa/diag-ld; all Auto; post hoc). Rank and priority are left for the owner
+- *9. verdict:* **OK**: status §51 block 51, the copy diagnosis (2026-11-19). The earlier DEGENERATE(L1: never fires) is withdrawn: at ρ = 1 the decision fires on every row above Bulk in both cells of the off-Bulk sweep. Formula against its sentence: the paper's P_lost is the posterior that a symbol sent once is still missing, and assumes a spread of ages in the buffer (§3.2). The code evaluates it on one seq only, `retransmit_buffer.first()`, the cumulative-ack blocker, on its ORIGINAL send age, on every debt slot. A copy re-stamps nothing, writes no `nack_retx_at` and is not conditioned on copies in flight, so between two cumulative advances every slot copies the same seq. Measured: copies are 4–7× true wire losses, at least about 70 % land below the receiver's decode floor, and the NACK path already resends each loss about once. At c8 the blocker's age (5–7 s) pins P_lost at about 1, so no proactive coded symbol is sent on two paths at any δ. An honest E01 makes it worse (an earlier knee); E09 cannot matter at that age. So E01 / E09 are inputs, not the cause. Ledger wave 2026-12-01 (S review): **dead on main.** ADR-0079 deleted the copy branch (a2262a4e); every proactive slot is coded (emit_source.rs:755-760) and paper §3.2 records the removed law. The PINNED, UNDERIVED and DISHONEST-INPUT tags described that law and are withdrawn; OK now means the shipped constant (no copies). Witness: taper=0, plost=0 and pslot>0 at row end on 24/24 S2 rows of VM batch 1 Stage A (docs/l1-raw/vmb1/sa-diag-ld.tgz, folder sa/diag-ld; all Auto; post hoc). Rank and priority are left for the owner. Closed by deletion (model-delete-dead-laws, cfcb1ddd): the stale emit_source.rs header paragraph about the shed decision inside the P_lost retransmit branch is removed; no code reads p_lost on the engine side
 - *10. fix class, priority:* done: deleted on main (ADR-0079, a2262a4e); bounded by tests/s06_no_copy.rs and tests/sim_s06_nack.rs; **P2**, rank 33
 - *flags:* measured yes, gauge yes
 
@@ -1717,9 +1722,9 @@ a branch.
 
 #### C13
 
-**T_cut give-up horizon (wasm model)** (model only, no reader: the sim call site was removed on 2026-11-14 (c42331e9); find_t_cut feeds only ThreeVarResult.t_cut, which no page reads)
+**T_cut give-up horizon (wasm model)** (none on main: find_t_cut and its fields were deleted (cfcb1ddd, model-delete-dead-laws); row kept as the record. The sim call site had gone on 2026-11-14 (c42331e9))
 
-- *1. location:* raptorpath-math/src/lib.rs:1289 find_t_cut, called by the triangle solvers :1346, :1353, :1367; wasm export raptorpath-wasm/src/lib.rs:162; the former sim site (cut = max(t_cut, 2*RTT)) is gone
+- *1. location:* removed: raptorpath-math find_t_cut, p_recovered_within, compute_buffer_max and the t_cut and buffer_max fields of ThreeVarResult; the wasm export and both pages' JS glue; the former sim site (cut = max(t_cut, 2*RTT)) went with c42331e9
 - *2. formula (code):* 
 
   ```text
@@ -1732,8 +1737,8 @@ a branch.
 - *6. clamp bind:* 10W search cap (no provenance); the 2*RTT floor is gone
 - *7. inputs honest?:* uses the TRUE q (agg_q), not an estimate
 - *8. NO-MODE-SWITCH:* no reader on main (the steps at non-preset rho* 0.983332 and 0.988175, wasm audit F4, were in the removed site)
-- *9. verdict:* **UNDERIVED**: two-valued over its range (§3.10 item 1); no engine caller. Ledger wave 2026-12-01 (C review): **the row's site is gone.** c42331e9 removed the sim's find_t_cut call and its 2*RTT floor; give-up law (ii) took its place (M04). find_t_cut now reaches no decision and no display: the page wrappers return tCut (interactive-visualizer.html:2562-2570) and nothing reads it. PINNED described the removed site and is withdrawn; UNDERIVED stays for the 10W cap. The only test, test_find_t_cut_monotone_in_rho, is ordinal, not the bounding test CLAUDE.md names. depends_on R03 and ships_with M04 no longer hold
-- *10. fix class, priority:* delete: find_t_cut and its fields, the wasm export and JS glue, its mutants-baseline entries; the paper's T_cut text goes with three-knobs L5 (owner pick); **P3**, rank 42
+- *9. verdict:* **UNDERIVED**: two-valued over its range (§3.10 item 1); no engine caller. Ledger wave 2026-12-01 (C review): **the row's site is gone.** c42331e9 removed the sim's find_t_cut call and its 2*RTT floor; give-up law (ii) took its place (M04). find_t_cut now reaches no decision and no display: the page wrappers return tCut (interactive-visualizer.html:2562-2570) and nothing reads it. PINNED described the removed site and is withdrawn; UNDERIVED stays for the 10W cap. The only test (an ordinal monotone-in-rho check, deleted with the function) was ordinal, not the bounding test CLAUDE.md named. depends_on R03 and ships_with M04 no longer hold. Deleted in cfcb1ddd (model-delete-dead-laws): goldens unchanged, both .mjs gates and test_continuum_one_law_across_the_dial green, the release binary identical (.text and size identical, .rodata 4 bytes: a panic-location line number shifted)
+- *10. fix class, priority:* done: deleted on main (cfcb1ddd): find_t_cut, p_recovered_within, compute_buffer_max, the t_cut and buffer_max fields, the wasm export and JS glue, the ordinal test, 63 mutants-baseline lines and the CLAUDE.md sentence. Open: the paper's T_cut text (§3.5, §4.10, §6, A.3) goes with three-knobs L5 (owner pick); **P3**, rank 42
 - *flags:* measured no, gauge n/a
 
 
@@ -1741,9 +1746,9 @@ a branch.
 
 #### K01
 
-**Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull)** (default, but the cwnd gates nothing (in-flight brake unarmed))
+**Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull)** (default, but the cwnd gates nothing (in-flight brake unarmed); read on main by placement's load term (K05), the saturation filter and spare (K04) and the in-flight leak guard (net/tasks/report.rs:183))
 
-- *1. location:* scheduler/copa.rs:314 queue_target_mult, :1157 queue_floor (P10), :1227-1250 above-target, :1316-1338 update; anchor floor :1483 (0.85*bdp), clamp scheduler/path.rs:1092
+- *1. location:* scheduler/copa.rs:314 queue_target_mult, :1157 queue_floor (P10), :1227-1250 above-target, :1316-1338 update; anchor floor :1483 (0.85*bdp), clamp scheduler/path.rs:1092 clamp_cwnd_with_anchor, ceiling scheduler/path.rs:116 MAX_CWND
 - *2. formula (code):* 
 
   ```text
@@ -1751,14 +1756,14 @@ a branch.
   ```
 
 - *3. paper:* A.7, §8.2; §11.2 rows (queue_target_mult, anchor 0.85/0.25/1.0)
-- *4. derivation:* mult a declared corner; 0.85 set by one measurement; 0.25, 1.0 untested
-- *5. measured in regime?:* c8: cwnd 10-20 k vs in-flight 0.1-1 k (p0-dwell-diag §4): inflated by the anchor floor from E03/E04
-- *6. clamp bind:* [8, 10000], floor 0.85*bdp: [DIAG] scw= prints the cwnd per path since c207e000 (a value, no bind counter); the ceiling binds at c2 (evidence; PINNED(c2) owed)
+- *4. derivation:* mult a declared corner; 0.85 set by one measurement; 0.25, 1.0 untested. The ceiling MAX_CWND = 10 000 has no provenance: added for the first AIMD controller (8857788d, 2026-03-12; its ADR-0009 names a minimum, no maximum), kept by the Copa-lite port, absent from the paper and the §11.2 register (copa-cwnd-maxclamp.md §1)
+- *5. measured in regime?:* c8: cwnd 10-20 k vs in-flight 0.1-1 k (p0-dwell-diag §4): inflated by the anchor floor from E03/E04. Per leg, main, LATE (copa-cwnd-maxclamp.md §2, 626 stored VM rows with scw=): c8 Bulk leg 0 at the ceiling on 0.86 [0.39, 0.98] of ticks (48 rows), leg 1 on 0.00; c8 Auto 1.00 / 0.82 (18 rows); c2 Bulk 0.86, c2 Auto 0.89. Whole run (t >= 2 s) rows at or above 0.5: c2 Bulk 42/42, c2 Auto 18/18, c8 Bulk leg 0 44/48, c8 Auto 18/18 and 16/18; at t >= 30 s c2 reads 1.00. Onset: no main row at the ceiling before 10.3 s (first MAX tick c2 Bulk 20.6 s [20.3, 25.8], c8 Bulk leg 0 14.2 s [10.5, 34.1]), after min_rtt leaves its honest first-10-s value (11 ms leg 0) for 191 ms (c2 Bulk) / 118 ms (c8 Bulk leg 0); c2 Bulk is 0 before the onset and 1.00 after it on 42 of 42 rows. c2 holds the ceiling once reached (42 of 42 never leave); c8 Bulk leg 0 does not (46 of 48 rows leave, 33 more than 3 s before the end; 0.90 [0.57, 1.00] at the ceiling after first entry). Not at the ceiling: the short c2 Realtime rows (end at 11.5 s, at the onset; 10 of 36 reach MAX in their last second) and c1s/c1d (72 of 96 rows are 4 s long; max 0.36)
+- *6. clamp bind:* [8, 10000], floor 0.85*bdp. Ceiling bind gauge: scw= per path on [DIAG] since c207e000, share computed by copa-cwnd-maxclamp/scan.py (a script, not an engine counter); the pinned-law check's predicate cwnd_max is the sum over legs, so it reads c8 B and A as EX while leg 0 is pinned. Floor bind (W = round(0.85*bdp) below the ceiling, within 1; a lower bound, copa-cwnd-maxclamp/dynamics.py): c2 Bulk 0.36, c2 Auto 0.30, c2 Realtime 0.97, c8 Bulk leg 0 0.26 / leg 1 0.27, c8 Auto 0.20 / 0.28, c1d 0.53 / 0.55, c1s 0.46 of ticks (t >= 2 s, row medians). On main c2 and c8 leg 0 W = min(0.85*bdp, 10000) on 0.92-1.00 of ticks; the update law sets W above the floor on 0.00-0.08. The floor follows bdp, so it is a finding (the anchor, not Copa's delay law, sets the window there), not a PINNED tag
 - *7. inputs honest?:* app-echo (E01-class) and bdp from E03 x E04
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): queue_target_mult 1.08/1.125/1.25 by hint (§3.3)
-- *9. verdict:* **MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2)**: cwnd reaches only placement's queue term and the active_paths filter; the hint table is a §3.3 debt. Ledger wave 2026-12-01 (K review): **Meets PINNED(c2).** cwnd = MAX_CWND on 0.591 / 0.698 / 0.759 of ticks at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats), predicate cwnd_max), above the 0.5 threshold; the K review reads 0.78-0.81 on the 24 bbr48b c2 rows and the pin absorbing (share 1.000 from t = 30 s). c8 R reads 0.787 and stays on the owed list (the scope string covers c8 only as a whole). What lifts c8's cwnd above the anchor floor is open. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag
-- *10. fix class, priority:* delete or reduce (§44 item 4: a controller that supplies one denominator); **P3**, rank 47; depends on E03, E04
-- *flags:* measured partial, gauge partial
+- *9. verdict:* **MODE-SWITCH(live), UNDERIVED, DISHONEST-INPUT, PINNED(c2, c8)**: cwnd reaches only placement's queue term and the active_paths filter; the hint table is a §3.3 debt. Ledger wave 2026-12-01 (K review): **Meets PINNED(c2).** cwnd = MAX_CWND on 0.591 / 0.698 / 0.759 of ticks at the c2 B / A / R seats (the repo's pinned-law check (tools/l1/pinned_law_check.py on tools/l1/pinned_summary.json, §51 block 51 seats), predicate cwnd_max), above the 0.5 threshold; the K review reads 0.78-0.81 on the 24 bbr48b c2 rows and the pin absorbing (share 1.000 from t = 30 s). c8 R reads 0.787 and stays on the owed list (the scope string covers c8 only as a whole). What lifts c8's cwnd above the anchor floor is open. The tag is not added in this change: it makes the matching OWED lines of tools/l1/pinned_owed.txt stale, and that file is edited with the tag. **Verdict 2026-12-03 (cc-defect-copa-cwnd-maxclamp, copa-cwnd-maxclamp.md): PINNED(c2, c8).** Per leg on 626 stored VM rows with scw= (69a, 69b, 69c1, 69c2, 70a, vmb1; main = BASE binary dd0655d1 or 70a P2048 with no arm env): c8 Bulk leg 0 at MAX_CWND on 0.86 [0.39, 0.98] of LATE ticks, 46 of 48 rows at or above 0.5, 0.65 over the whole run; leg 1 0.00 on 48 of 48; c8 Auto leg 0 1.00, leg 1 0.82 (18 rows); c2 Bulk 0.86 (42), c2 Auto 0.89 (18); not at the ceiling at c1s, c1d or the short c2 Realtime rows. The identity seat (CAND binary, no env) reads the same. This law operates as the constant 10 000 on c8 leg 0 and c2 at Bulk and Auto, and on both c8 legs at Auto. The OWED K01 c8_R line goes with the tag. Cause: every entry into the ceiling on main c2 and c8 rows (221 of 221) has bdp = max_bw*min_rtt at or above 10 000 (E04 12.9x the link, E03 113 ms on a 10 ms leg at c8 Bulk leg 0); the gate arms (min_rtt 15-18 ms, max_bw 6-8x) never bind, bbr_rs alone (no wire queue; min_rtt 75 ms at c8, 190 ms at c2) binds. Before scw= (3 005 older client logs, arms pooled, summed cwnd only): single-leg c2 rows pin from bbr48b on (session medians 0.62-1.00, s51b's long Realtime rows 0.75) and read 0.00 in older eras; two-leg cells have no per-leg reading there. Readers on main: K05's load term keeps I and s but its leg-0 normaliser is the constant (queue term 5.7 ms, 0.09 of E_0 at c8 Bulk; 0.7 ms at c2; 60 ms, 0.46 at c8 Auto); K04's filter and the leak guard are constant (no bind tick has I >= W); the Copa-feed store seat (F04), the Copa pacer, the late brake and the pass-through window read it but none runs on main (gates echo, ANCHOR sent=0 on every main row). K14 reaches the clamp through min_rtt, not through max_bw, whose 1 ms sample floor excludes one packet over a poll gap: removing the wire queue (bbr_rs alone) lowers c8 leg-0 min_rtt from 113 to 75 ms, about a third of its factor (inferred from the arm difference); per row min_rtt / wire srtt is 0.89 [0.23, 1.95], so the two do not track row by row. Re-scoped: store-coupling.md §2.2's queue-term reading and K05's c2/c8 main measurements read the constant; sim-c8-honest-inputs' window arms run where the sim's leg-0 window never pins. Scope: the tag's c2 R and c8 R seats rest on the pinned-law check's s51b readings (0.759, 0.787; a sum over legs); the scw= rows hold no c8 Realtime cell and only short, unloaded c2 Realtime rows (0.00) Revised 2026-12-03 after review: c8 Bulk leg 0 is not absorbing (46 of 48 rows leave the ceiling; exits land on one x0.92 step or the floor, 7 174 lowest); the counterfactual's 2.6 k was a median of row medians (per tick 7.5 k, a 1.3x margin); the floor's bind is measured (clamp field); the onset is in regime; the window gates on 0.01 [0.00, 0.06] of c8 Bulk leg-0 ticks off the ceiling, never on c2 (copa-cwnd-maxclamp.md §0, §2, §3, dynamics.out)
+- *10. fix class, priority:* delete or reduce (§44 item 4: a controller that supplies one denominator), and input (E03, E04). Not the ceiling: unclamped, the floor asks for 12-54 k, so lifting MAX_CWND makes the window larger. With either input nominal no main c2 or c8 LATE tick's floor reaches 10 000, but per tick it reaches 7.5 k (min_rtt nominal, c8 Auto leg 0; max_bw nominal 3.4 k), a 1.3x margin; at c1s max_bw nominal alone does not suffice (679 of 3 802 ticks); this holds for the anchor route on 50 s rows, and whether Copa's +2 probe walks an honest-anchored window to the ceiling on longer runs is untested (copa-cwnd-maxclamp.md §3). E03 has one untested candidate left (bbr_rs m-hat; quinn's rtt.min() struck by K16). Readers: K05 drops W (place-load-law.md), K04 follows its gate predicate; **P3**, rank 47; depends on E03, E04
+- *flags:* measured yes, gauge partial
 
 #### K02
 
@@ -1822,7 +1827,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* Copa cwnd inflated by the anchor floor (K01), so 'saturated' rarely fires; in-flight expiry max(4*srtt, 250 ms) on E02
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DISHONEST-INPUT, DEGENERATE(paced c2)**: cwnd 10-20 k against in-flight 0.1-1 k at c8 (p0-dwell-diag §4). **DEGENERATE(paced c2)** (status §51 block E Result, 2026-11-19): as the repair cap (flat_rate = min(window_rate, spare)) it never binds at either paced load (φ = 0 over 1 105 LATE windows each at 700 sym/s and 35 Mbit) and binds 96 % on the overdriven row, where the cwnd it reads is not enforced (τ_x 0.81 / 0.89). A saturation switch, not a headroom law (MEASUREMENT DISCIPLINE 18). **Binds at c8 named Realtime** (status §51 block 51 Result, evidence pending a verdict with `rate-spare-clamp-verdict`): the min-over-legs spare is pinned near 0 on 81–99 % of both-legs-at-MAX ticks on every HR row, through S08's in-flight charge. It is the first measured regime where it binds.. **Verdict 2026-12-01 (rate-spare-clamp-verdict):** DEGENERATE as a headroom law over its measured range: on the two rows that are not overdriven (block E PL, PM: phi = 0.0000 over 1 105 LATE windows each, class SLACK, as registered) it never binds; on the overdriven U row it binds 0.960 against a cwnd that nothing enforces (tau_x 0.81 / 0.89). A saturation switch, not the paper's 'stop repair where there is no spare capacity'. The c8 named-Realtime bind stays evidence, not PINNED: the per-leg cwnd is not printed, so the bracket is MISSING there. Inputs: E15 (in-flight under-reads) and K01 (cwnd at MAX_CWND). Fix direction: the gate's predicate (sender-queue-law.md §2.6, spare_i from B_i against beta_i), whose own bind onset is measured between 75 and 80 % offered load on its tree (reg-handoff-gate.md §8 PC 70 %: 0.018; §13 P7 75 %: 0.041, P8 80 %: 0.18; 0.99 saturated): those numbers are the gate predicate's, not this clamp's. Ledger wave 2026-12-01 (K review): reach corrected (half right before). The fix direction above (spare_i from B_i against beta_i) is the window form that paper §6.8 revision 4 withdrew; the proposed clamp now reads how the producer's last turn for the path ended (fec-arq-model.md §6.8)
+- *9. verdict:* **DISHONEST-INPUT, DEGENERATE(paced c2)**: cwnd 10-20 k against in-flight 0.1-1 k at c8 (p0-dwell-diag §4). **DEGENERATE(paced c2)** (status §51 block E Result, 2026-11-19): as the repair cap (flat_rate = min(window_rate, spare)) it never binds at either paced load (φ = 0 over 1 105 LATE windows each at 700 sym/s and 35 Mbit) and binds 96 % on the overdriven row, where the cwnd it reads is not enforced (τ_x 0.81 / 0.89). A saturation switch, not a headroom law (MEASUREMENT DISCIPLINE 18). **Binds at c8 named Realtime** (status §51 block 51 Result, evidence pending a verdict with `rate-spare-clamp-verdict`): the min-over-legs spare is pinned near 0 on 81–99 % of both-legs-at-MAX ticks on every HR row, through S08's in-flight charge. It is the first measured regime where it binds.. **Verdict 2026-12-01 (rate-spare-clamp-verdict):** DEGENERATE as a headroom law over its measured range: on the two rows that are not overdriven (block E PL, PM: phi = 0.0000 over 1 105 LATE windows each, class SLACK, as registered) it never binds; on the overdriven U row it binds 0.960 against a cwnd that nothing enforces (tau_x 0.81 / 0.89). A saturation switch, not the paper's 'stop repair where there is no spare capacity'. The c8 named-Realtime bind stays evidence, not PINNED: the per-leg cwnd is not printed, so the bracket is MISSING there. Inputs: E15 (in-flight under-reads) and K01 (cwnd at MAX_CWND). Fix direction: the gate's predicate (sender-queue-law.md §2.6, spare_i from B_i against beta_i), whose own bind onset is measured between 75 and 80 % offered load on its tree (reg-handoff-gate.md §8 PC 70 %: 0.018; §13 P7 75 %: 0.041, P8 80 %: 0.18; 0.99 saturated): those numbers are the gate predicate's, not this clamp's. Ledger wave 2026-12-01 (K review): reach corrected (half right before). The fix direction above (spare_i from B_i against beta_i) is the window form that paper §6.8 revision 4 withdrew; the proposed clamp now reads how the producer's last turn for the path ended (fec-arq-model.md §6.8) Rule 18 (2026-12-03, copa-cwnd-maxclamp.md §4 item 2): on c2 and c8 main rows the filter reads a W pinned at MAX_CWND on leg 0 (K01 PINNED(c2, c8)), so it is constant there (no bind tick has I >= W); its readings on those cells measure the clamp, not the gate predicate
 - *10. fix class, priority:* law change with its own derivation (the gate predicate); follows K01 and E15; **P3**, rank 50; depends on K01, E15
 - *flags:* measured yes, gauge yes
 
@@ -1843,7 +1848,7 @@ a branch.
 - *6. clamp bind:* 10.0 cold r: [ETA] cold_r = 0 on 31 807 lines (§11.2). The 10.0 is unreachable from loss: eps-hat is an EWMA of batch fractions <= 1 (estimator.rs:351) and stops at 0.9999999999999994, so r = eps/(1 - eps) is never infinite (place.rs:343-347) and the live burden is unbounded
 - *7. inputs honest?:* DISHONEST: I_i/W_i reads E15 (about 0 at c2: 33-37 against W 10 000) and wire_i (E05) cannot see quinn's queue (K11); s_i = E02
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DIVERGENT, UNDERIVED, DISHONEST-INPUT**: place_costs_match_the_pinned_wired_table pins the code; A.4's c_i and E_i lines describe superseded forms. 2026-12-01 (model-defect-placement-blind; sender-queue-law.md (branch sender-queue-law 69c0cee5) §1.2, §2.7): the price reads the wire RTT and a near-zero I/W, so it cannot see datagrams waiting in quinn's queue. Measured at c8 under bbr_rs (CAND, 12 rows): leg 1 runs at line rate, leg 1's wire RTT falls 250 -> 90 ms while its queue rises to about 0.5 s, so the price falls where the delay rose; bursts from the store-cap steps wait 0.24-0.49 s there. Under quinn BBR (BASE) the same bursts sit on the link, where the wire RTT (246-284 ms) does price them. Fix direction: I_i/W_i -> B_i/beta_i under the gate. Ledger wave 2026-12-01 (K review): depends_on extended (s_i = E02, W from K01, the queue in K11); the dead-leg clamp is dead code (clamp line)
+- *9. verdict:* **DIVERGENT, UNDERIVED, DISHONEST-INPUT**: place_costs_match_the_pinned_wired_table pins the code; A.4's c_i and E_i lines describe superseded forms. 2026-12-01 (model-defect-placement-blind; sender-queue-law.md (branch sender-queue-law 69c0cee5) §1.2, §2.7): the price reads the wire RTT and a near-zero I/W, so it cannot see datagrams waiting in quinn's queue. Measured at c8 under bbr_rs (CAND, 12 rows): leg 1 runs at line rate, leg 1's wire RTT falls 250 -> 90 ms while its queue rises to about 0.5 s, so the price falls where the delay rose; bursts from the store-cap steps wait 0.24-0.49 s there. Under quinn BBR (BASE) the same bursts sit on the link, where the wire RTT (246-284 ms) does price them. Fix direction: I_i/W_i -> B_i/beta_i under the gate. Ledger wave 2026-12-01 (K review): depends_on extended (s_i = E02, W from K01, the queue in K11); the dead-leg clamp is dead code (clamp line) Rule 18 (2026-12-03, copa-cwnd-maxclamp.md §4 item 1, §6): on c2 and c8 main rows leg 0's I/W divides by the constant 10 000 (K01 PINNED(c2, c8)); the queue term is small (5.7 ms, 0.09 of E_0 at c8 Bulk) because W is the clamp, so results measured there read the clamp, not placement's load law
 - *10. fix class, priority:* paper (A.4 lines), then derive the cold price; **P2**, rank 36; depends on E15, E02, K01, K11
 - *flags:* measured yes, gauge yes
 
@@ -1906,7 +1911,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* spare (K04)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED**: §11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needs both RWM_XPATH_REPAIR and the generation seat
+- *9. verdict:* **UNDERIVED**: §11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needs both RWM_XPATH_REPAIR and the generation seat. model-delete-dead-laws (2026-12-03) checked and left the row: place_repair_spare_path is called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by scheduler/tests.rs:913-950; it is a live opt-in seat, not dead, and goes with the generation seat's disposition
 - *10. fix class, priority:* derive or delete; **P3**, rank 62; depends on K04
 - *flags:* measured no, gauge no
 
@@ -1930,8 +1935,8 @@ a branch.
 - *6. clamp bind:* none relevant
 - *7. inputs honest?:* DISHONEST: m-hat never expires (lifetime min), b-hat over-reads under ack clusters (bbr_rs.rs module doc)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DISHONEST-INPUT**: latched min_rtt collapses the c1s window (§47); c2 window 1.4-4.8x the BDP (W1 §2)
-- *10. fix class, priority:* replace (bbr_rs, §48b running); **P1**, rank 9
+- *9. verdict:* **DISHONEST-INPUT**: latched min_rtt collapses the c1s window (§47); c2 window 1.4-4.8x the BDP (W1 §2). On the c8 VM the over-read window does bind: it sets leg 0's queue (wire RTT = qcwnd / C), see K14; in the simulator b-hat is pinned at the clock cap, see K13. 2026-12-03 (meas-defect-quinn-rttmin-below-prop, quinn-rttmin.md): its m-hat input is K16; on the VM rtt.min() reads below the 2 ms propagation on 23 of 24 c1d path-rows (to 0.00 ms) because the receive stamp is early. quinn BBR copies rtt.min() into m-hat on every ACK, so the effect does not wait for ProbeRtt, but main rows print no m-hat: their min qcwnd at t >= 1.5 s is 192-834 kB on 24 c1d path-rows (main_arm.out), with the ack-height term acting the other way; only ProbeRtt exposes m-hat alone. 2026-12-03 (quinn-stamp-main.md): on main's 5 GB c1 rows (plan 69c2 arm B, 3906ac6f) the ProbeRtt window at the 10 s marks is init_cwnd = 240 000 B (m-hat = 0 us; the same rows exclude b-hat < 1.33 MB/s) on 14 of 24 c1d and 4 of 12 c1s path-rows (rule-free), and 4 MTU on 2 + 2 (the c1s pair are the cell's DNF rows). With m-hat = 0 every get_target_cwnd returns init_cwnd, so the window becomes init_cwnd + ack height at every gain (about 0.9 x the c1 BDP); no goodput cost is visible on those rows (not tested). For a product dip D, m-hat < 2 ms iff b-hat > kappa* C with kappa* = (D/0.75)/(C 2 ms); a 4 MTU dip is censored and gives only m-hat < 2 ms if b-hat > 0.031 C. On fingerprinted dips (value repeated at >= 2 marks) kappa* < 1 on 24 of 27 (c1d) and 45 of 48 (c1s); the post hoc mark rule's false catches are about a quarter of its product dips. K14's over-read is a c8 result; at c1 quinn's smoothed RTT (wpl_us >= rtt.min()) and the product dips give b-hat >= 0.04-1.28 x C (median 0.33-0.40), so an over-read is not shown there. The b-hat ratchet (b-hat only rises), with m-hat at the earlier mark bounded by the path-row's own lowest smoothed RTT (2.26-2.39 ms), puts m-hat below 2 ms on 4 of 13 69c2 path-rows whose two marks both carry the ProbeRtt fingerprint
+- *10. fix class, priority:* replace (bbr_rs, §48b running); **P1**, rank 9; depends on K16
 - *flags:* measured yes, gauge partial
 
 #### K10
@@ -1949,9 +1954,9 @@ a branch.
 - *4. derivation:* cited (BBR v1); gains 2.885, 1.25, 0.75 cited; RWM_BBR_PROBERTT_ROUNDS = 1 declared
 - *5. measured in regime?:* §48 host gate on cc_sim; §48b VM battery running (REHEARSAL-PASS)
 - *6. clamp bind:* min_cwnd 4 mtu
-- *7. inputs honest?:* honest by construction (send-interval sampler, own ack clock); qrt_us/qbw on [QCC]
+- *7. inputs honest?:* honest by construction in its clocks (send-interval sampler, own ack clock; qrt_us/qbw on [QCC]), but not in its rate on the VM (2026-12-03, see evidence)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DIVERGENT**: tied_min_rtt_samples_keep_the_filter_fresh_under_le_and_would_fire_probe_rtt_under_lt; paper §8.4 still prints <
+- *9. verdict:* **DIVERGENT**: tied_min_rtt_samples_keep_the_filter_fresh_under_le_and_would_fire_probe_rtt_under_lt; paper §8.4 still prints <. 2026-12-03 (store-inputs-bbrrs.md §6.3, §7.2; binary cae42aff): rule 18 DEGENERATE-HELD on source-limited rows: b-hat held at the 0.14 Mbit/s source rate on 6/6 path-rows of 69b l (0.013-0.022 x C_q) and on 2/6 of 69b p (70 Mbit/s source), where it ratchets 1.05 -> 1.22 x C_q in 13 s because app-limited samples are admitted only when they raise it (on_ack :406-411). b-hat over-reads saturated links by 7-9 % and also at c1s with J = 0 (1.069 x C_q, p95 1.20, 12/12): mechanism (reviewer-derived, unchecked) is the ack span carrying a falling return delay or host ack-timing noise. 2026-12-03 verdict (bbrrs-overread-cause.md §8): DEFECT as a rate input (rule 18). The per-flight sample is bounded only by the flight's own send rate, <= gain x b-hat. When the post-receiver delay falls across a sample by as much as the forward delay rose, the sample re-reads the sender's pacing rate and the windowed max keeps it. cc_sim, loss off, 50 us grid: +0.047-0.051 from return jitter alone, forward jitter none; stored arms add loss (+0.016) and a 1 ms grid (+0.028). Under an app-limited source the same samples are admitted raise-only and b-hat climbs (>= 0.03 in 4 of 8 seeds, not monotone). Every arm using the per-flight sampler shares it (bbrrs-vs-reference.md:292-295). VM: +0.09 at c2-type legs and +0.07 at c1s with J = 0, shares not separated, c1s unexplained (stall models null; stamp grid untested). No sender-side exact correction; k2min (-43-48 %) missed its rule. Not shown to be headroom in the sim; untested under loss. Consumers that read b-hat as a link rate (store inputs, the gate's beta) must not treat it as C.
 - *10. fix class, priority:* paper (the <= sign) and the §48b verdict; **P2**, rank 37
 - *flags:* measured partial, gauge yes
 
@@ -1997,6 +2002,111 @@ a branch.
 - *10. fix class, priority:* test (bound) then a small fix on the gate tree: a red-first absolute test that the reported tau_o is >= every sample in its bucket (red today on even buckets), then report the true bucket top (1.5*2^e for even k) or interpolate; **P2**, rank 40
 - *flags:* measured yes, gauge yes
 
+#### K13
+
+**quinn BBR b-hat in the simulator (stock controller on the 1 ms clock)** (simulator only: every stock-quinn sim_full_store row (main's sim arm), every leg)
+
+- *1. location:* quinn-proto 0.11.14 bandwidth estimator, lines 21-86 of its bw_estimation (not in repo); clock: sim.rs:27-31 (1 ms paused clock); transport/quic.rs:192-196 BbrConfig
+- *2. formula (code):* 
+
+  ```text
+  b-hat = raise-only max_k min(send_rate_k, ack_rate_k) <= s_max / Delta ; Delta = 1 ms in the sim => b-hat = s / 1 ms = 1 267 000 B/s on every leg ; W_ProbeRtt = max(floor(0.75*b-hat*m-hat), 4*MTU) = 4-6 datagrams on leg 0
+  ```
+
+- *3. paper:* none (quinn's estimator, read from its source in quinn-bhat.md §1)
+- *4. derivation:* quinn-bhat.md §1 (read) and §2 (arithmetic fit on 845 + 886 round-1 dips, null 0.64 % / 0.26 %)
+- *5. measured in regime?:* measured: b-hat = 1 267 B / 1 ms on leg 0 and 1 266 B / 1 ms on leg 1 in all three [QBBR] rows; 15/15 leg-0 floor ticks equal the window law (quinn-bhat.md §3.2). The link is 12.5 MB/s, so b-hat is pinned at 0.10 x link over the whole operating range
+- *6. clamp bind:* the clock cap s_max/Delta binds on every row once reached (raise-only filter never expires it); bind fraction 1.0 by construction
+- *7. inputs honest?:* DISHONEST: the sample reads the simulator's event clock, not the path
+- *8. NO-MODE-SWITCH:* none
+- *9. verdict:* **DEGENERATE(sim: b-hat constant at s / 1 ms on every leg), DIVERGENT**: quinn_bhat_is_one_packet_per_clock_step (cc_sim: b-hat * Delta is one client packet at Delta >= 1 ms; b-hat <= s_max/Delta at 2 ms, 1 ms, 250 us, 50 us); quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid (the sampler alone restores 0.54-1.11 x link). VM: 0 leg deaths in 474 stock-quinn c8 rows where the sim rate predicts about 13 (quinn-bhat.md §4)
+- *10. fix class, priority:* re-scope, no code: stock-quinn sim arms carry the named voids (ProbeRtt leg death, near-mark stalls); bbr_rs runs beside as a bracket; claim only what holds under both or go to the VM (quinn-bhat.md §5.2). Bounded by quinn_bhat_is_one_packet_per_clock_step; declared in the sim_full_store.rs header; **P1**, rank 89
+- *flags:* measured yes, gauge partial
+
+#### K14
+
+**quinn BBR b-hat over-read on the VM (main's default controller)** (default; the over-read is measured on the VM's c8 (100 Mbit/s legs) and c2 rows only. At c1 (1 Gbit/s) it is not shown: in-row bounds give b-hat >= 0.04-1.28 x C (quinn-stamp-main.md §2.3))
+
+- *1. location:* quinn-proto 0.11.14 bandwidth estimator (bw_estimation lines 21-86) and window (bbr mod lines 275-336), not in repo; now taken once per endpoint-driver poll (quinn 0.11.9 endpoint, line 372); transport/quic.rs:192-196
+- *2. formula (code):* 
+
+  ```text
+  b-hat <= s_max / Delta with Delta the host's driver-poll gap (microseconds) ; W_ProbeBw = 2*b-hat*m-hat + max_ack_height ; wire RTT_0 = qcwnd_0 / C_0
+  ```
+
+- *3. paper:* none for the window's level; §8.4 names the substrate a controller
+- *4. derivation:* quinn-bhat.md §1 (cap) and §5.1; the effect on main: quinn-vm-overread.md §2 (F1, w_i = (8/3*D_i + h)/C_i for a window-bound leg; no law claimed for in-order delay or occupancy)
+- *5. measured in regime?:* measured on 36 VM c8 rows (69b B/Z, 70a P): b-hat*m-hat = 342-973 datagrams, b-hat >= 2.1 x link unconditionally (>= 4.3 x if m-hat <= 8 ms). Effect on main (quinn-vm-overread.md; within-group over same-seed repeats of the 69a/69b/69c/70a Bulk and Auto rows; Realtime rows have no steady mark): leg-0 wire RTT follows the per-row ProbeRtt dip as F1 says, in slope (within-group Theil-Sen 19.2 c8 / 20.9 c2 ms per 100 datagrams against 20; window 1.975 datagrams per datagram against 2) and level (w0 / (8/3*D_bar/C) median 1.05), R2 0.73 (c8) / 0.80 (c2); plain OLS reads about half through leverage of the largest dips, which stop short of F1 (hypothesis, not established: the store cap bounds a one-leg queue). Leg 1 is not window-bound. In-order delay: none on c2 (under the pinned cap, F01); on c8 a fragile association (-80 ms per 100 datagrams, R2 0.23; -45 [-95, +2] without four rows; not replicated in older cap-4096 sessions). Goodput: no cost (c2 <= 0.2 % per SD; c8 association only). The level is set per row by a host-timing extreme
+- *6. clamp bind:* none in this law; main's store-occupancy reading is pinned by F01 (pooled store cap), so it cannot show this defect
+- *7. inputs honest?:* DISHONEST: b-hat reads the host's shortest poll gap, not the path
+- *8. NO-MODE-SWITCH:* none
+- *9. verdict:* **DISHONEST-INPUT, DIVERGENT**: 2026-12-03: m-hat is K16, a lifetime min of poll-stamped samples, so both factors of b-hat*m-hat are set by poll-stamp extremes (quinn-rttmin.md). quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); quinn-vm-overread.md §3-§5 (extract.py, analyze.py, truth2.py, sig.py on every stock-quinn row in docs/l1-raw): F1 holds in slope and level for main's leg-0 wire RTT; c8 in-order delay and goodput move with the dip only as a fragile, unreplicated association; the occupancy median is F01's pinned reading
+- *10. fix class, priority:* open defect for main, effect measured: it sets leg 0's wire RTT per row (one-row spread 22-23 %); no measurable cost to goodput or c2 in-order delay under the pinned cap; no registered clause is at risk from it at its measured lower bound, twelve in-order clauses sit within host spread (quinn-vm-overread.md §5.2). Remedy track bbr_rs (K10), whose own leg-0 over-read is open (cc-defect-bbrrs-bhat-overread); **P1**, rank 90
+- *flags:* measured yes, gauge partial
+
+#### K15
+
+**hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1)** (candidate (RWM_HOFF_GATE=1, default off); the sim's c8 static stores and the VM c2 gate rows)
+
+- *1. location:* net/hoff_gate.rs:48 admits, :38 beta_of, :455 begin_turn (closed_turns, the hand_bind numerator); gauge net/hoff.rs:288 turn, :162 backlog
+- *2. formula (code):* 
+
+  ```text
+  a first send is handed to path i iff B_i < beta_i ; beta_i = R_i * L_i / s_i ; R_i = 1.25 * cwnd_i / srtt_i ; B_i = staged - tx - dropped - discards
+  ```
+
+- *3. paper:* §6.8 (proposed, not shipped)
+- *4. derivation:* §6.8; L's terms are K12's
+- *5. measured in regime?:* measured off the shipped range only. Sim c8, static W 192-448 (reg-gate-static-screen §12, 12-16 rows per cell): hand_bind 0.00 on both legs of G7 (L pinned at 7.2 ms) at every cell; G (L 2.05 ms) closes 0.00-0.14 of turns on leg 0. At the default store the gate binds (G7 hand_bind 0.73 leg 0 / 0.84 leg 1), so the degenerate range is the static store, not the shipped one. On G7 leg 0 the per-window B p95 is 52-70 datagrams and the window max 100-133 at W 256-448, against beta_0 135-211 (held start-up window) and 97 at the W 2048 control (start-up left). VM, plan 69b stage P gate arm (c2, six rows, vmbeta.py / vmLR.py): hand_bind 0.000-0.001 on all six; two rows hold start-up (R 43-46 MB/s, beta_0 239-245), four left it (R 21-24 MB/s, beta_0 114-129); L 6.0-7.0 ms; with a 12.5 MB/s link R reads the pacer ceiling, not the drain rate
+- *6. clamp bind:* hand_bind is the bind gauge. begin_turn counts every turn in its denominator, while hoff.rs defines a closed turn on waiting turns only (the two agree only when units always wait). The median B (0 on the gate arms, 14-20 on R) reads tx from the owner's published view, which an armed owner republishes more often; that caveat is confined to the median: R's tail at W 320 (p95 67, max 119) matches G7's (60, 121)
+- *7. inputs honest?:* R_i reads 1.25 * cwnd / srtt: a pacer ceiling, not the path's drain rate. In the sim at static stores cwnd is the held start-up window (reg-gate-static-screen §2.6), which widens beta 2-4x; the VM's start-up rows show the same inflation
+- *8. NO-MODE-SWITCH:* none (an experiment arm, not a dial; deny-list test in hoff_gate_tests)
+- *9. verdict:* **DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7)**: reg-gate-static-screen.md §12 (reg.out, rows.out; btail.py, vmbeta.py, vmLR.py in reg-gate-static-screen/review/); plan 69b stage P rows docs/l1-raw/hoff69/69b/p/diag-ld.tgz
+- *10. fix class, priority:* measurement first: a VM stage with bbr_rs, the gate and the pool knob, reading hand_bind, the B tail and beta's R against the link rate. Cause, not separated: the sender is store-limited first (G7's B p95 sits below even the un-inflated beta_0 of 97, so an honest R would still close under 5 % of turns) and the held window widens the margin 2-4x. The screen's G7 results at W <= 448 measure bbr_rs with an inactive gate, not the gate's mechanism; **P2**, rank 91; depends on K10, K12
+- *flags:* measured partial, gauge partial
+
+#### K16
+
+**quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp)** (default, every cell: the m-hat of quinn BBR (K09) on every path; under bbr_rs a gauge only ([QCC] qmin_us). Measured directly on bbr_rs-arm rows; on main measured at c1 only, on plan 69c2's 5 GB rows, through quinn BBR's ProbeRtt window (quinn-stamp-main.md: init_cwnd at the 10 s marks on 14 of 24 c1d and 4 of 12 c1s path-rows, i.e. m-hat = 0 us; the same rows exclude b-hat = 0 and b-hat < 1.33 MB/s); other cells inferred)
+
+- *1. location:* quinn-proto 0.11.14 RttEstimator update and min (connection paths, lines 320-351), sample at connection mod line 1521, not in repo; stamp taken once per endpoint-driver poll (quinn 0.11.9 endpoint, line 372); gauge transport/bbr_rs.rs:1299 qcc, print net/diag.rs:976-1000
+- *2. formula (code):* 
+
+  ```text
+  sample = max(0, tau_poll - s_largest) ; rtt.min() = min over the connection's life of every sample (no ack-delay term, no expiry; reset only by a path reset, to the 333 ms initial RTT) ; tau_poll = the endpoint driver's stamp, taken before the socket is drained
+  ```
+
+- *3. paper:* §8.4 (the clock: a datagram arriving after the stamp is processed with it; a single early stamp latches below the path)
+- *4. derivation:* cited (quinn's estimator, RFC 9002 5.2 min_rtt without its ack-delay rule); the stamp's age has no bound in quinn
+- *5. measured in regime?:* measured (quinn-rttmin.md §3, 72 bbr_rs rows, 108 path-rows, of 69c g3 CAND and 69b k R4 and G): below the 2 ms propagation on 23 of 24 c1d and 2 of 12 c1s path-rows (0.00-2.06 ms), never below the floor at c2 or c8 (early stamps occur there too: qrt - qmin up to 0.34 ms at c2); on the same rows and send stamps bbr_rs's event-clock minimum reads 2.11-2.24 ms at c1 and never below the floor anywhere, so the early term is the receive stamp, by at least 2 ms minus the reading (up to a whole RTT: one c1d row reads qmin_us=0). No estimator reset on any row
+- *6. clamp bind:* none (the saturation at 0 is the only bound)
+- *7. inputs honest?:* DISHONEST: one stale poll stamp latches an impossible minimum for the connection's life
+- *8. NO-MODE-SWITCH:* none
+- *9. verdict:* **DISHONEST-INPUT**: quinn-rttmin.md (qmin_qrt.py, qmin_qrt.out on docs/l1-raw/bbrrs69c/69c1/g3 and docs/l1-raw/hoff69/69b/k). Mechanism pinned in the simulator by quinn_bbr_min_rtt_under_reads_under_stale_stamps and bbr_rs_min_rtt_never_reads_below_the_path (cc_sim; not re-run here). Why the stamp is milliseconds old on the VM is inferred, not measured. 2026-12-03 (quinn-stamp-main.md, scripts in quinn-stamp-main/): on plan 69c2's 50 s rows (docs/l1-raw/bbrrs69c/69c2/c) quinn's minimum on the bbr_rs arm ends below 2 ms on 36 of 36 c1 path-rows, at 0 us on 22 (bbr_rs's own minimum never below 2.12 ms); on main's arm of the same session quinn BBR's ProbeRtt window equals init_cwnd (240 000 B, reached only when floor(0.75 b-hat m-hat) = 0) at the marks on 14 of 24 c1d and 4 of 12 c1s path-rows (rule-free count; all 57 such ticks at the 10 s grid phase) and latched (no later ProbeRtt reads another value): m-hat = 0 us, since the window after the latch stays <= 808 kB while the leg sends 49-108 MB/s, which excludes b-hat = 0 (stuck in Startup) and b-hat < 1.33 MB/s (unbounded ack height). No stored row carries the deep gauge (RWM_RTOBS=2, task qep-client-p<k>) beside [QCC]; at c8 the endpoint driver's longest poll is >= 2 ms on 27 of 114 path-rows, and of the 96 polls >= 1 ms 70 count no context switch (steal, clock granularity or uncharged irq/softirq; not verified) and 26 a preemption; at c1 only per-poll totals exist (9.9-11.5 ms/s off-CPU in polls), so the stamp age at c1 is still bounded only from below
+- *10. fix class, priority:* replace the reader, not the field: the substrate (K09) moves to bbr_rs's own event clock (K10); no engine law may adopt rtt.min() as an RTprop (E03's candidate list); a stamp-age gauge (event clock minus quinn's stamp per ACK event) is the direct measurement still owed; **P1**, rank 92
+- *flags:* measured yes, gauge partial
+
+#### K17
+
+**bbr_rs Start-up window (the initial-window clause; quinn BBR carries the same clause)** (bbr_rs (K10 candidate) wherever the sender is app- or store-limited in Start-up: the sim's c8 static stores, the VM's 69b L and P gate rows; quinn BBR shares the clause but its Start-up never stops growing (Q congestion/bbr/mod.rs:326))
+
+- *1. location:* transport/bbr_rs.rs:1665-1676 (Start-up cwnd), :1673 the clause, :890 acked_bytes (cumulative), :2248 K_MAX_INITIAL_CONGESTION_WINDOW = 200, :2074 the default window, 200 * BASE_DATAGRAM_SIZE
+- *2. formula (code):* 
+
+  ```text
+  in Start-up: W <- W + acked iff W < 2.885*b-hat*m-hat + excess_acked or acked_bytes < W_init ; W_init = 200 * 1 200 B = 240 000 B ; when the source is app-limited 2.885*b-hat*m-hat stays below W_init, so W holds at about 2*W_init until Start-up exits
+  ```
+
+- *3. paper:* none (§8.4 describes ProbeBw's window, not Start-up's)
+- *4. derivation:* the clause is v1's (Linux tcp_bbr.c bbr_set_cwnd: delivered < TCP_INIT_CWND = 10 packets); the 200-packet constant is quinn's, with no provenance (bbrrs-vs-reference.md §1.4 St1, St5)
+- *5. measured in regime?:* measured: cc_sim AL90 and AL50 (bbrrs-vs-reference.md §3.4 item 5): W 477 749-479 119 B on 32/32 full rows at both supply rates while b-hat differs 2x (T(2.885) 0.32-0.86 x W from per-run medians); VM plan 69b L gate arm 6/6 rows hold 60 s at 478 296-479 941 B (383-385 datagrams); 69b P gate arm 3 rows at 467-479 kB, 3 at 532-591 kB (the held window ratchets above 2*W_init on the VM)
+- *6. clamp bind:* the clause acts as the binding floor of the Start-up target on app-limited rows; no bind-fraction gauge (the share of Start-up ticks where the clause, not T(2.885), grows W is not printed)
+- *7. inputs honest?:* W_init is a constant; acked_bytes is honest
+- *8. NO-MODE-SWITCH:* none
+- *9. verdict:* **DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED**: 2026-12-03 (bbrrs-vs-reference.md §3.4 item 5; grid.log, an.py, vm.py in bbrrs-vs-reference/; stored rows docs/l1-raw/hoff69/69b/l and p diag-ld.tgz). Feeds K15: beta's R = 1.25*cwnd/srtt reads this held window (reg-gate-static-screen.md §2.6). The sim and L rows end 0.0-0.5 % below 2*W_init because acked_bytes is raised per packet (:890) before the event's window step reads it (:1673), so the crossing event is not added: the clause alone ends in [2*W_init - one ACK event, 2*W_init); only the T(2.885) term grows it beyond
+- *10. fix class, priority:* measurement first (bbrrs-vs-reference.md §3.6: one static-store c8 VM row, prediction held W >= 2*W_init minus one ACK event and ratcheting, falsified if it tracks 2.885*b-hat*m-hat); then the initial-window constant, a one-line candidate whose effect on start-up from cold must be shown first; **P2**, rank 93
+- *flags:* measured yes, gauge partial
+
 
 ### Area: model
 
@@ -2004,7 +2114,7 @@ a branch.
 
 **wasm store pool 512 per path** (model only)
 
-- *1. location:* raptorpath-wasm/src/lib.rs:422 STORE_PER_PATH, :2463 stall
+- *1. location:* raptorpath-wasm/src/lib.rs:417 STORE_PER_PATH, :2463 stall
 - *2. formula (code):* 
 
   ```text
@@ -2046,7 +2156,7 @@ a branch.
 
 **wasm rate beta-guard and the dead classic-hint machine** (model only; the classic-hint machine and the beta = 0 fast path were deleted on main (d9a2a3d4, 2026-11-14))
 
-- *1. location:* raptorpath-wasm/src/lib.rs:1561 rate_now (no beta guard), :2070 named-hint alias table, :2897 get_completion_exposure; residue :1430 continuum_tail `if self.bulkness <= 0.0` (display only)
+- *1. location:* raptorpath-wasm/src/lib.rs:1556 rate_now (no beta guard), :2070 named-hint alias table, :2892 get_completion_exposure; residue :1424 continuum_tail `if self.bulkness <= 0.0` (display only)
 - *2. formula (code):* 
 
   ```text
@@ -2067,7 +2177,7 @@ a branch.
 
 **wasm give-up law (cartoon + sim; was V5/V6 and W14)** (model only (UI))
 
-- *1. location:* raptorpath-wasm/src/lib.rs:296 giveup_budget (JS export), sim give-up loop :2566; the cartoon law in interactive-visualizer.html (merge 56388aee; line in evidence)
+- *1. location:* raptorpath-wasm/src/lib.rs:291 giveup_budget (JS export), sim give-up loop :2566; the cartoon law in interactive-visualizer.html (merge 56388aee; line in evidence)
 - *2. formula (code):* 
 
   ```text

@@ -586,6 +586,10 @@ All are absolute, at T = 0.15 and ε = 0 unless stated, in the shapes `scheduler
 
 ## 8. Where the rest sits, and the time-domain screen (post hoc, host only)
 
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** The periodic leg-0 near-stall after each 10 s ProbeRtt entry is sim-only: the sim's
+> 1 ms clock caps quinn's b̂ at one packet per ms, so its ProbeRtt window is 4–6 datagrams (VM: 256–729). The
+> decomposition and `loop5` stand for the simulator.
+
 ### 8.1 The traced rows
 
 - **Six round-2 rows were re-run with the harness's per-datagram wire trace on** (`FS_TRACE=1`): FWX W 256 s201, W 288 s202, W 304 s201–s203, and FW W 304 s201.

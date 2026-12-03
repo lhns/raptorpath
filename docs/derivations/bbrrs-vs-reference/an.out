@@ -1,0 +1,163 @@
+rows 708
+('AL50', 'full') 16 201 216 
+('AL50', 'quinn') 16 201 216 
+('AL50', 'ref') 16 201 216 
+('AL50', 'textbook') 16 201 216 
+('AL90', 'full') 16 201 216 
+('AL90', 'quinn') 16 201 216 
+('AL90', 'ref') 16 201 216 
+('AL90', 'textbook') 16 201 216 
+('C2', 'allrev') 4 201 204 
+('C2', 'full') 32 201 232 
+('C2', 'quinn') 32 201 232 
+('C2', 'ref') 32 201 232 
+('C2', 'textbook') 32 201 232 
+('C2G1', 'full') 16 201 216 
+('C2G1', 'quinn') 16 201 216 
+('C2G1', 'ref') 16 201 216 
+('C2G1', 'textbook') 16 201 216 
+('C2J0', 'full') 16 201 216 
+('C2J0', 'quinn') 16 201 216 
+('C2J0', 'ref') 16 201 216 
+('C2J0', 'textbook') 16 201 216 
+('C2L', 'full') 32 201 232 
+('C2L', 'quinn') 32 201 232 
+('C2L', 'ref') 32 201 232 
+('C2L', 'textbook') 32 201 232 
+('C2W', 'full') 16 201 216 
+('C2W', 'quinn') 16 201 216 
+('C2W', 'ref') 16 201 216 
+('C2W', 'textbook') 16 201 216 
+('L1', 'full') 16 201 216 
+('L1', 'quinn') 16 201 216 
+('L1', 'ref') 16 201 216 
+('L1', 'textbook') 16 201 216 
+('L1L', 'full') 16 201 216 
+('L1L', 'quinn') 16 201 216 
+('L1L', 'ref') 16 201 216 
+('L1L', 'textbook') 16 201 216 
+
+== idling epochs listing (full, quinn) ==
+C2 full 222 (30.12, 32.0, 0.93) len 1.88
+C2W full 205 (20.07, 30.07, 0.6589) len 10.0
+C2W full 210 (2.0, 10.01, 0.6301) len 8.01
+C2W full 210 (20.07, 30.07, 0.8943) len 10.0
+C2W full 212 (10.05, 20.05, 0.9284) len 10.0
+C2W quinn 210 (30.0, 32.0, 0.9408) len 2.0
+
+== k by min epoch length and threshold ==
+('C2', 'C2L') minlen 0.5 th 0.9 full=0 ref=13 quinn=0 textbook=16
+('C2', 'C2L') minlen 0.5 th 0.93 full=0 ref=16 quinn=0 textbook=21
+('C2', 'C2L') minlen 0.5 th 0.95 full=1 ref=18 quinn=0 textbook=23
+('C2', 'C2L') minlen 0.5 th 0.97 full=2 ref=25 quinn=4 textbook=28
+('C2', 'C2L') minlen 0.5 th 0.98 full=2 ref=29 quinn=14 textbook=31
+('C2', 'C2L') minlen 2 th 0.9 full=0 ref=11 quinn=0 textbook=11
+('C2', 'C2L') minlen 2 th 0.93 full=0 ref=13 quinn=0 textbook=15
+('C2', 'C2L') minlen 2 th 0.95 full=0 ref=14 quinn=0 textbook=17
+('C2', 'C2L') minlen 2 th 0.97 full=1 ref=18 quinn=4 textbook=19
+('C2', 'C2L') minlen 2 th 0.98 full=1 ref=20 quinn=14 textbook=22
+('C2', 'C2L') minlen 5 th 0.9 full=0 ref=11 quinn=0 textbook=11
+('C2', 'C2L') minlen 5 th 0.93 full=0 ref=13 quinn=0 textbook=15
+('C2', 'C2L') minlen 5 th 0.95 full=0 ref=14 quinn=0 textbook=17
+('C2', 'C2L') minlen 5 th 0.97 full=1 ref=18 quinn=0 textbook=19
+('C2', 'C2L') minlen 5 th 0.98 full=1 ref=20 quinn=0 textbook=22
+('C2W',) minlen 0.5 th 0.9 full=2 ref=13 quinn=0 textbook=13
+('C2W',) minlen 0.5 th 0.93 full=3 ref=13 quinn=0 textbook=14
+('C2W',) minlen 0.5 th 0.95 full=3 ref=13 quinn=1 textbook=14
+('C2W',) minlen 0.5 th 0.97 full=3 ref=14 quinn=3 textbook=14
+('C2W',) minlen 0.5 th 0.98 full=3 ref=15 quinn=8 textbook=15
+('C2W',) minlen 2 th 0.9 full=2 ref=11 quinn=0 textbook=11
+('C2W',) minlen 2 th 0.93 full=3 ref=11 quinn=0 textbook=13
+('C2W',) minlen 2 th 0.95 full=3 ref=11 quinn=1 textbook=13
+('C2W',) minlen 2 th 0.97 full=3 ref=11 quinn=3 textbook=13
+('C2W',) minlen 2 th 0.98 full=3 ref=11 quinn=8 textbook=14
+('C2W',) minlen 5 th 0.9 full=2 ref=11 quinn=0 textbook=11
+('C2W',) minlen 5 th 0.93 full=3 ref=11 quinn=0 textbook=13
+('C2W',) minlen 5 th 0.95 full=3 ref=11 quinn=0 textbook=13
+('C2W',) minlen 5 th 0.97 full=3 ref=11 quinn=0 textbook=13
+('C2W',) minlen 5 th 0.98 full=3 ref=11 quinn=0 textbook=14
+
+== epoch length distribution of idling epochs per arm (C2+C2L) ==
+full n_epochs 256 short(<5s) 64 idling 1 idling short 1 eps/run Counter({4: 64})
+ref n_epochs 256 short(<5s) 64 idling 54 idling short 18 eps/run Counter({4: 64})
+quinn n_epochs 256 short(<5s) 64 idling 0 idling short 0 eps/run Counter({4: 64})
+textbook n_epochs 255 short(<5s) 63 idling 26 idling short 9 eps/run Counter({4: 63, 3: 1})
+
+== short-epoch fills (len<5) per arm C2+C2L: min/median ==
+full 64 0.93 0.99805 [0.93, 0.9932, 0.9945, 0.9951, 0.9955]
+ref 64 0.614 0.9823500000000001 [0.614, 0.6364, 0.6642, 0.7706, 0.7847]
+quinn 64 0.954 0.99085 [0.954, 0.959, 0.9593, 0.9651, 0.9702]
+textbook 63 0.6567 0.9925 [0.6567, 0.783, 0.8054, 0.8295, 0.8334]
+
+== paired gpl differences ==
+C2 full-quinn n 32 med -0.0000 min -0.0053 max 0.0074 full>other 15 < 16
+C2 full-ref n 32 med 0.0154 min 0.0113 max 0.1996 full>other 32 < 0
+C2 full-textbook n 32 med 0.0203 min 0.0151 max 0.1077 full>other 32 < 0
+C2L full-quinn n 32 med -0.0007 min -0.0034 max 0.0049 full>other 12 < 19
+C2L full-ref n 32 med 0.0158 min 0.0101 max 0.3367 full>other 32 < 0
+C2L full-textbook n 32 med 0.0298 min 0.0197 max 0.1379 full>other 32 < 0
+C2W full-quinn n 16 med -0.0006 min -0.1269 max 0.0053 full>other 6 < 10
+C2W full-ref n 16 med 0.1467 min -0.0084 max 0.6509 full>other 15 < 1
+C2W full-textbook n 16 med 0.0944 min -0.0896 max 0.3179 full>other 14 < 2
+C2J0 full-quinn n 16 med 0.0042 min 0.0042 max 0.0042 full>other 16 < 0
+C2J0 full-ref n 16 med 0.0068 min 0.0068 max 0.0068 full>other 16 < 0
+C2J0 full-textbook n 16 med 0.0198 min 0.0198 max 0.0198 full>other 16 < 0
+C2G1 full-quinn n 16 med 0.0223 min 0.0193 max 0.0243 full>other 16 < 0
+C2G1 full-ref n 16 med 0.0133 min 0.0122 max 0.0160 full>other 16 < 0
+C2G1 full-textbook n 16 med 0.0192 min 0.0190 max 0.0198 full>other 16 < 0
+L1 full-quinn n 16 med -0.0050 min -0.0054 max -0.0047 full>other 0 < 16
+L1 full-ref n 16 med 0.0060 min 0.0053 max 0.0067 full>other 16 < 0
+L1 full-textbook n 16 med 0.0197 min 0.0190 max 0.0203 full>other 16 < 0
+L1L full-quinn n 16 med -0.0052 min -0.0057 max -0.0048 full>other 0 < 16
+L1L full-ref n 16 med 0.0070 min 0.0059 max 0.0076 full>other 16 < 0
+L1L full-textbook n 16 med 0.0197 min 0.0184 max 0.0214 full>other 16 < 0
+
+== gpl distribution per arm ==
+C2 full min 0.9938 p10 0.9978 med 0.9980 max 0.9982 mean 0.9978
+C2 ref min 0.7982 p10 0.8831 med 0.9825 max 0.9865 mean 0.9602
+C2 quinn min 0.9906 p10 0.9945 med 0.9980 max 0.9991 mean 0.9972
+C2 textbook min 0.8903 p10 0.9609 med 0.9776 max 0.9788 mean 0.9708
+C2L full min 0.9896 p10 0.9961 med 0.9978 max 0.9981 mean 0.9973
+C2L ref min 0.6614 p10 0.8546 med 0.9820 max 0.9868 mean 0.9404
+C2L quinn min 0.9914 p10 0.9941 med 0.9978 max 0.9991 mean 0.9973
+C2L textbook min 0.8599 p10 0.9054 med 0.9681 max 0.9783 mean 0.9494
+C2W full min 0.8607 p10 0.8797 med 0.9976 max 0.9980 mean 0.9803
+C2W ref min 0.3466 p10 0.4790 med 0.8156 max 0.9833 mean 0.7801
+C2W quinn min 0.9876 p10 0.9915 med 0.9964 max 0.9990 mean 0.9958
+C2W textbook min 0.6800 p10 0.7095 med 0.8857 max 0.9776 mean 0.8663
+
+== AL ==
+AL90 full w min/max 477762.0 479119.0 mh [7.8, 8.45, 8.75, 9.25] sux [-1.0, -1.0, -1.0] [-1.0, -1.0, -1.0] su 0.997 0.999 pr Counter({3: 11, 2: 4, 1: 1}) bl 1.0336 qal 31941/5/274352 tail 0
+AL90 ref w min/max 191136691.0 191222112.0 mh [0.0] sux [-1.0, -1.0, -1.0] [-1.0, -1.0, -1.0] su 1.0 1.0 pr Counter({0: 16}) bl 0.9575 qal 31995/2/274701 tail 0
+AL90 quinn w min/max 191136691.0 191222112.0 mh [0.0] sux [-1.0, -1.0, -1.0] [-1.0, -1.0, -1.0] su 1.0 1.0 pr Counter({0: 16}) bl 0.0 qal 0/0/0 tail 0
+AL90 textbook w min/max 184032.0 479119.0 mh [5.65, 5.8, 6.15, 6.45] sux [10.391, 10.396, 10.397] [14.796, 21.297, 23.414] su 0.272 0.706 pr Counter({3: 13, 2: 2, 1: 1}) bl 1.0578500000000002 qal 26510/18/224645 tail 0
+AL50 full w min/max 477749.0 479090.0 mh [7.5, 7.85, 8.6, 9.2] sux [-1.0, -1.0, -1.0] [-1.0, -1.0, -1.0] su 0.997 1.0 pr Counter({2: 8, 1: 4, 3: 3, 0: 1}) bl 0.5321 qal 31952/4/152504 tail 0
+AL50 ref w min/max 106257843.0 106323285.0 mh [0.0] sux [-1.0, -1.0, -1.0] [-1.0, -1.0, -1.0] su 1.0 1.0 pr Counter({0: 16}) bl 0.5321 qal 31995/2/152625 tail 0
+AL50 quinn w min/max 106257843.0 106323285.0 mh [0.0] sux [-1.0, -1.0, -1.0] [-1.0, -1.0, -1.0] su 1.0 1.0 pr Counter({0: 16}) bl 0.0 qal 0/0/0 tail 0
+AL50 textbook w min/max 477749.0 479090.0 mh [5.9, 6.4, 6.95, 7.15] sux [-1.0, -1.0, 20.493] [27.503, 29.297, 30.181] su 0.602 0.993 pr Counter({3: 7, 2: 7, 1: 2}) bl 1.0561 qal 31245/15/148283 tail 0
+
+== drops, sux, pr per arm ==
+C2 full tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.157 max 0.234 pr {3: 32} mh min/max 7.5 11.8 mh10 min 5.95
+C2 ref tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.243 max 0.254 pr {4: 32} mh min/max 5.0 8.85 mh10 min 5.0
+C2 quinn tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.240 max 0.260 pr {4: 32} mh min/max 5.3 11.55 mh10 min 5.3
+C2 textbook tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.157 max 0.234 pr {3: 32} mh min/max 6.25 8.95 mh10 min 4.8
+C2L full tail>0 rows 0 tail med 0.0 ge med 7957.5 sux med 0.090 max 0.230 pr {3: 32} mh min/max 7.45 11.75 mh10 min 5.95
+C2L ref tail>0 rows 0 tail med 0.0 ge med 7670.5 sux med 0.247 max 0.380 pr {4: 32} mh min/max 4.65 9.0 mh10 min 4.65
+C2L quinn tail>0 rows 0 tail med 0.0 ge med 7955.5 sux med 0.250 max 0.390 pr {4: 32} mh min/max 5.95 11.35 mh10 min 5.95
+C2L textbook tail>0 rows 0 tail med 0.0 ge med 7639.0 sux med 0.090 max 0.230 pr {3: 31, 2: 1} mh min/max 5.95 8.45 mh10 min 4.55
+C2W full tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.192 max 0.208 pr {3: 16} mh min/max 5.85 13.15 mh10 min 4.55
+C2W ref tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.246 max 0.255 pr {4: 16} mh min/max 3.3 8.05 mh10 min 3.25
+C2W quinn tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.250 max 0.260 pr {4: 16} mh min/max 4.55 12.6 mh10 min 4.55
+C2W textbook tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.192 max 0.208 pr {3: 16} mh min/max 4.55 8.5 mh10 min 3.25
+L1 full tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.750 max 0.759 pr {3: 16} mh min/max 36.35 41.4 mh10 min 33.9
+L1 ref tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.383 max 0.391 pr {4: 16} mh min/max 32.0 39.0 mh10 min 32.0
+L1 quinn tail>0 rows 16 tail med 39281.0 ge med 0.0 sux med 1.080 max 1.170 pr {4: 16} mh min/max 33.9 45.5 mh10 min 33.9
+L1 textbook tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.750 max 0.759 pr {3: 16} mh min/max 35.25 39.45 mh10 min 33.0
+C2G1 full tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.179 max 0.224 pr {3: 16} mh min/max 9.0 12.0 mh10 min 7.0
+C2G1 ref tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.248 max 0.257 pr {4: 16} mh min/max 6.0 8.0 mh10 min 6.0
+C2G1 quinn tail>0 rows 16 tail med 494626.5 ge med 0.0 sux med 0.250 max 0.260 pr {4: 16} mh min/max 6.0 8.0 mh10 min 6.0
+C2G1 textbook tail>0 rows 0 tail med 0.0 ge med 0.0 sux med 0.179 max 0.224 pr {3: 16} mh min/max 6.0 9.0 mh10 min 6.0
+
+== S3 paired bl ref-full C2 ==
+med 0.0104 min -0.1546 max 0.0208 ref>=full 25/32
+full bl C2 range 1.0414 1.0576 blmax max 1.134

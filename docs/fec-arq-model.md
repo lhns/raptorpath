@@ -2598,7 +2598,7 @@ H_ε = 0.7 s at ε = 10⁻³ and 24 s at ε = 10⁻⁶; w = 6 gives 0.33 s and 1
 | symbol | provenance |
 |---|---|
 | q, q̂ | measured: the inverse mean loss run per datagram; q̂ is read from the leg's burst estimate frozen at the silence's onset (a live read would read the outage itself) |
-| w | measured: datagrams in flight at the blocked window's floor, 4–6 in the c8 **simulator**. That floor is quinn's ProbeRtt window 0.75·b̂·RTT_min, and the sim's 1 ms clock caps quinn's per-packet b̂ at about 10 Mbit/s (`docs/derivations/quinn-bhat.md`, branch `quinn-bhat`, under review), so w = 4–6 is a simulator artifact. On the VM the window is 256–729 datagrams and the death chain is essentially absent. The rejoin rule does not rest on it: one-way outages longer than the 30 s idle close lose a leg on any network |
+| w | measured: datagrams in flight at the blocked window's floor, 4–6 in the c8 **simulator**. That floor is quinn's ProbeRtt window 0.75·b̂·RTT_min, and the sim's 1 ms clock caps quinn's per-packet b̂ at about 10 Mbit/s (`docs/derivations/quinn-bhat.md`), so w = 4–6 is a simulator artifact. On the VM the window is 256–729 datagrams and the death chain is absent (0 leg deaths in 474 stock-quinn c8 VM rows; 2026-12-03). The rejoin rule does not rest on it: one-way outages longer than the 30 s idle close lose a leg on any network |
 | t₁, PTO | quinn's probe timeout, srtt + 4·rttvar + max_ack_delay (RFC 9002 §6.2.1), doubling per probe |
 | 2 per round | quinn sends two probes per PTO |
 | ε | declared: the false-death bound the horizon is asked to meet |

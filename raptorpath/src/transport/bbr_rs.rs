@@ -9,8 +9,8 @@
 //! changed mechanisms only), with the bandwidth estimator replaced.
 //!
 //! Why: upstream `bw_estimation.rs` samples both of its rates over
-//! adjacent-event gaps — `ack_rate` = this ack
-//! event's bytes / gap to the previous ack event, `send_rate` = the last
+//! adjacent-event gaps — `ack_rate` = one acked
+//! packet's bytes / gap to the previous ack event, `send_rate` = the last
 //! two send events' delta (and `u64::MAX` when they share a timestamp,
 //! which quinn's own ≥10-packet pacer bursts and GSO batches guarantee).
 //! A token-bucket bottleneck drains its bucket at line rate, delivering
@@ -297,9 +297,9 @@ pub(crate) struct RsBandwidthEstimation {
     samples_rejected_app_limited: u64,
     /// SendRecords inserted stamped app-limited (a same-instant batch shares one record).
     sends_marked: u64,
-    /// Test switch `rev.sampler`: quinn's estimator runs beside, and its filter is read.
+    /// Test slot: quinn's estimator (`rev.sampler`) or the over-read shadow sampler (`overread`).
     #[cfg(test)]
-    quinn: Option<QuinnBw>,
+    quinn: Option<overread::Hook>,
     /// Test switch `rev.al`: ignore the per-packet app-limited stamp.
     #[cfg(test)]
     rev_al: bool,
@@ -312,7 +312,7 @@ impl RsBandwidthEstimation {
         #[cfg(test)]
         {
             if let Some(q) = self.quinn.as_mut() {
-                q.on_sent(now, _bytes);
+                q.on_sent(now, _bytes, self.app_limited_until.is_some());
             }
         }
         // Pipe (re)start: nothing tracked in flight -> the send burst and
@@ -337,8 +337,8 @@ impl RsBandwidthEstimation {
 
     /// One acked packet (BBR `UpdateRateSample` + `GenerateRateSample`).
     /// `sent` is the acked packet's transmit time (the snapshot key);
-    /// `min_interval` is the RTprop guard (caller: `rtt.min()`, floored at
-    /// `RS_MIN_INTERVAL`).
+    /// `min_interval` is the RTprop guard (caller: the controller's own m̂,
+    /// floored at `RS_MIN_INTERVAL`).
     pub(crate) fn on_ack(
         &mut self,
         now: Instant,
@@ -443,8 +443,8 @@ impl RsBandwidthEstimation {
     pub(crate) fn get_estimate(&self) -> u64 {
         #[cfg(test)]
         {
-            if let Some(q) = &self.quinn {
-                return q.max_filter.get();
+            if let Some(e) = self.quinn.as_ref().and_then(|q| q.estimate(self.max_filter.get())) {
+                return e;
             }
         }
         self.max_filter.get()
@@ -849,9 +849,9 @@ impl BbrRs {
         };
         #[cfg(test)]
         {
-            if this.config.rev.sampler {
-                this.max_bandwidth.quinn = Some(QuinnBw::default());
-            }
+            // The slot carries rev.sampler's QuinnBw or the over-read shadow
+            // (bbrrs-overread-cause.md); `Hook::new` picks from the config.
+            this.max_bandwidth.quinn = overread::Hook::new(&this.config);
             this.max_bandwidth.rev_al = this.config.rev.al;
         }
         this
@@ -893,7 +893,7 @@ impl BbrRs {
         {
             let round = self.round_count;
             if let Some(q) = self.max_bandwidth.quinn.as_mut() {
-                q.on_ack(now, bytes, round, app_limited);
+                q.on_ack(now, a_e, sent, bytes, round, app_limited, self.min_rtt);
             }
             if self.config.rev.minrtt && (self.rev_min_rtt_expired(now, app_limited) || self.min_rtt > quinn_min) {
                 self.min_rtt = quinn_min;
@@ -2058,6 +2058,9 @@ pub struct BbrRsConfig {
     /// Test seam: a slot the sim fills; the next ACK event plants it as m̂.
     #[cfg(test)]
     pub(crate) plant: Option<Arc<std::sync::Mutex<Option<Duration>>>>,
+    /// Test seam: the over-read shadow sampler's variant and output (bbrrs-overread-cause.md).
+    #[cfg(test)]
+    pub(crate) overread: Option<overread::OverreadCfg>,
 }
 
 /// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
@@ -2080,6 +2083,8 @@ impl Default for BbrRsConfig {
             rev: Rev::default(),
             #[cfg(test)]
             plant: None,
+            #[cfg(test)]
+            overread: None,
         }
     }
 }
@@ -3069,3 +3074,8 @@ mod tests {
         assert!(!h.bbr.is_at_full_bandwidth);
     }
 }
+
+// The over-read shadow sampler (bbrrs-overread-cause.md), test-only.
+#[cfg(test)]
+#[path = "bbr_rs_overread.rs"]
+pub(crate) mod overread;

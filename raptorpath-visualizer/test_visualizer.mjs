@@ -255,7 +255,7 @@ check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→
     bulkEnd.ticks < rtEnd.ticks,
     `bulk-end=${bulkEnd.ticks} ticks, rt-end=${rtEnd.ticks} ticks`);
   // The ρ dial stays a thing (the triangle's second corner): the UI path
-  // with ρ < 1 gives up cleanly via §3.5 T_cut toward the declared target.
+  // with ρ < 1 gives up cleanly (give-up law (ii), M04) toward the declared target.
   const lossyRho = new api.Simulation(
     0.10, 0.3, 80, 64, "continuum",
     undefined, 0.5, 0.95);
@@ -293,7 +293,7 @@ check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→
   // ρ composes with the Bulk price (no hidden mode switch keyed on ρ):
   // continuum@0.005 + ρ = 0.95 keeps the settled mid-stream pure-ARQ
   // (parity with the ρ = 1 bulk reference arm, which itself has a brief
-  // estimator warm-up spike at this cell) and honors §3.5 T_cut give-up.
+  // estimator warm-up spike at this cell) and honors the give-up law (ii).
   const brho = new api.Simulation(0.10, 0.3, 80, 64, "continuum", undefined, 0.005, 0.95);
   const bref = new api.Simulation(0.10, 0.3, 80, 64, "bulk", undefined, undefined, undefined);
   let brhoMidR = 0, brefMidR = 0;
@@ -305,7 +305,7 @@ check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→
     }
   }
   while (!brho.is_finished() && t++ < 20000) brho.step();
-  check("continuum Bulk-end + ρ<1 composes: settled pure-ARQ parity + T_cut give-up",
+  check("continuum Bulk-end + ρ<1 composes: settled pure-ARQ parity + give-up law (ii)",
     brhoMidR <= brefMidR + 1e-3 &&
     brho.get_cum_decoded() + brho.get_given_up() === brho.get_num_source() &&
     brho.get_reliability() >= 0.90,

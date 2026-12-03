@@ -1,0 +1,64 @@
+## witnesses per row (seed: outcome, [GATES] RWM_HOFF_GATE / RWM_STORE_PATH_POOL / RWM_STORE, [FSCC] quic_cc, [QCC] lines, [HOFF] gate=on / gate=off lines)
+M s11: client_ok virt 53.1s gate=0 pool=2048 store=unset cc=- qcc=0 hoff_on=0 hoff_off=211
+M s42: client_ok virt 51.2s gate=0 pool=2048 store=unset cc=- qcc=0 hoff_on=0 hoff_off=204
+M s501: client_ok virt 61.1s gate=0 pool=2048 store=unset cc=- qcc=0 hoff_on=0 hoff_off=226
+M s502: client_ok virt 53.4s gate=0 pool=2048 store=unset cc=- qcc=0 hoff_on=0 hoff_off=213
+M s503: client_ok virt 52.9s gate=0 pool=2048 store=unset cc=- qcc=0 hoff_on=0 hoff_off=211
+M s7: client_ok virt 54.3s gate=0 pool=2048 store=unset cc=- qcc=0 hoff_on=0 hoff_off=216
+R s11: client_ok virt 46.7s gate=0 pool=2048 store=unset cc=bbr_rs qcc=208 hoff_on=0 hoff_off=186
+R s42: client_ok virt 46.5s gate=0 pool=2048 store=unset cc=bbr_rs qcc=207 hoff_on=0 hoff_off=185
+R s501: client_ok virt 51.7s gate=0 pool=2048 store=unset cc=bbr_rs qcc=210 hoff_on=0 hoff_off=188
+R s502: client_ok virt 47.1s gate=0 pool=2048 store=unset cc=bbr_rs qcc=209 hoff_on=0 hoff_off=187
+R s503: client_ok virt 45.3s gate=0 pool=2048 store=unset cc=bbr_rs qcc=201 hoff_on=0 hoff_off=180
+R s7: client_ok virt 47.1s gate=0 pool=2048 store=unset cc=bbr_rs qcc=209 hoff_on=0 hoff_off=187
+G s11: client_ok virt 43.0s gate=1 pool=2048 store=unset cc=bbr_rs qcc=191 hoff_on=171 hoff_off=0
+G s42: client_ok virt 43.2s gate=1 pool=2048 store=unset cc=bbr_rs qcc=192 hoff_on=172 hoff_off=0
+G s501: client_ok virt 47.5s gate=1 pool=2048 store=unset cc=bbr_rs qcc=192 hoff_on=172 hoff_off=0
+G s502: client_ok virt 43.1s gate=1 pool=2048 store=unset cc=bbr_rs qcc=192 hoff_on=171 hoff_off=0
+G s503: client_ok virt 43.0s gate=1 pool=2048 store=unset cc=bbr_rs qcc=191 hoff_on=171 hoff_off=0
+G s7: client_ok virt 43.0s gate=1 pool=2048 store=unset cc=bbr_rs qcc=192 hoff_on=171 hoff_off=0
+
+## per-arm median [min, max] over completed rows (late window 5 s <= t <= last - 2 s)
+| field | M (n = 6) | R (n = 6) | G (n = 6) |
+|---|---|---|---|
+| goodput Mbit/s (bytes / virtual time) | 90.1 [78.6, 93.7] | 102.3 [92.8, 106.0] | 111.5 [101.1, 111.7] |
+| slow share: source | 0.138 [0.130, 0.146] | 0.150 [0.149, 0.152] | 0.172 [0.167, 0.174] |
+| slow share: hand-off | 0.159 [0.150, 0.167] | 0.169 [0.169, 0.169] | 0.168 [0.168, 0.169] |
+| slow share: quinn tx | 0.159 [0.150, 0.167] | 0.169 [0.169, 0.170] | 0.168 [0.168, 0.169] |
+| slow share: wire ([TRUTH], whole row) | 0.170 [0.161, 0.177] | 0.170 [0.169, 0.170] | 0.171 [0.170, 0.171] |
+| rate x leg 0, dgr/s | 8281 [7625, 8740] | 9714 [9627, 10094] | 10189 [10174, 10201] |
+| rate x leg 1, dgr/s | 1537 [1475, 1663] | 1976 [1960, 2061] | 2065 [2062, 2070] |
+| wire RTT leg 0, ms | 68.3 [62.9, 73.9] | 24.3 [22.2, 26.0] | 26.1 [23.7, 26.6] |
+| wire RTT leg 1, ms | 170.0 [162.2, 191.0] | 86.1 [84.2, 87.9] | 93.9 [89.4, 181.4] |
+| echo srtt leg 0, ms | 72 [68, 77] | 120 [112, 126] | 28 [26, 29] |
+| echo srtt leg 1, ms | 180 [172, 200] | 211 [198, 220] | 97 [92, 184] |
+| sender wait leg 0 (echo - wpl), ms | 1.4 [0.8, 1.7] | 95.9 [87.5, 104.6] | 2.3 [2.0, 2.5] |
+| sender wait leg 1, ms | 3.8 [3.0, 4.5] | 126.8 [112.3, 136.7] | 3.1 [2.7, 3.3] |
+| quinn queue B (hand - tx) leg 0 | 6 [0, 12] | 970 [914, 1062] | 19 [18, 23] |
+| quinn queue B leg 1 | 0 [0, 0] | 259 [232, 270] | 6 [6, 6] |
+| B/x-hat leg 0, ms (x-hat = per-tick tx rate) | 0.47 [0.00, 1.33] | 92.16 [84.35, 93.58] | 1.91 [1.73, 2.07] |
+| B/x-hat leg 1, ms | 0.46 [0.00, 0.84] | 114.52 [107.49, 129.22] | 2.29 [2.26, 2.32] |
+| ticks with x-hat = 0 and B > 0, leg 0 | 0 [0, 11] | 0 [0, 0] | 0 [0, 0] |
+| ticks with x-hat = 0 and B > 0, leg 1 | 3 [1, 4] | 0 [0, 0] | 0 [0, 0] |
+| store occupancy | 1295 [1149, 1368] | 4096 [4096, 4096] | 548 [494, 702] |
+| store cap | 1244 [1142, 1281] | 4096 [4096, 4096] | 2287 [1795, 3147] |
+| free store (cap - occ) | 0 [0, 0] | 0 [0, 0] | 1764 [1380, 2346] |
+| late ticks at cap | 1.00 [0.99, 1.00] | 0.99 [0.99, 1.00] | 0.00 [0.00, 0.00] |
+| quinn cwnd leg 0, dgr (bytes/1248) | 4394 [3561, 7231] | 264 [239, 278] | 280 [256, 284] |
+| quinn cwnd leg 1, dgr | 5262 [2950, 8728] | 186 [183, 190] | 194 [190, 384] |
+| engine infl leg 0 | 150 [133, 177] | 158 [156, 165] | 34 [31, 38] |
+| engine infl leg 1 | 10 [9, 13] | 14 [13, 17] | 124 [36, 331] |
+| [HOFF] reserve L leg 0, ms | 3.00 [3.00, 3.00] | 3.00 [3.00, 3.00] | 2.05 [2.05, 2.05] |
+| [HOFF] reserve L leg 1, ms | 3.00 [3.00, 3.00] | 3.00 [3.00, 3.00] | 2.05 [2.05, 2.05] |
+|   tau_o, ms | 2.00 [2.00, 2.00] | 2.00 [2.00, 2.00] | 1.05 [1.05, 1.05] |
+|   tau_p, ms | 1.00 [1.00, 1.00] | 1.00 [1.00, 1.00] | 1.00 [1.00, 1.00] |
+|   l_o leg 0, ms | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.00] |
+|   l_p, ms | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.00] |
+| [HOFF] beta leg 0 | 201.3 [161.9, 322.4] | 41.1 [40.6, 41.4] | 27.7 [27.6, 27.9] |
+| [HOFF] beta leg 1 | 100.3 [58.9, 144.6] | 8.2 [8.1, 8.3] | 5.6 [5.5, 5.6] |
+| [HOFF] B p50 leg 0 | 82 [80, 82] | 1020 [980, 1133] | 32 [32, 32] |
+| [HOFF] B p50 leg 1 | 18 [18, 19] | 288 [260, 308] | 6 [6, 7] |
+| [HOFF] hand_bind leg 0 | 0.00 [0.00, 0.00] | 1.00 [1.00, 1.00] | 0.73 [0.73, 0.74] |
+| [HOFF] hand_bind leg 1 | 0.00 [0.00, 0.00] | 1.00 [1.00, 1.00] | 0.81 [0.81, 0.82] |
+| [HOFF] starve leg 0 | 0.522 [0.484, 0.548] | 0.000 [0.000, 0.000] | 0.014 [0.014, 0.016] |
+| [HOFF] starve leg 1 | 0.514 [0.513, 0.522] | 0.000 [0.000, 0.000] | 0.081 [0.078, 0.082] |

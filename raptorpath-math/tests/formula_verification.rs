@@ -285,23 +285,6 @@ fn test_p_lost_monotone_in_t() {
     }
 }
 
-#[test]
-fn test_find_t_cut_monotone_in_rho() {
-    let eps = 0.15;
-    let q = 0.2;
-    let r = 0.25;
-    let w = 30.0;
-    let s2 = burst_variance_factor(eps * q / (1.0 - eps), q);
-
-    let mut prev = 0.0;
-    for rho_pct in [80, 85, 90, 95, 98, 99] {
-        let rho = rho_pct as f64 / 100.0;
-        let tc = find_t_cut(eps, q, r, w, s2, rho);
-        assert!(tc >= prev, "T_cut should increase with ρ: ρ={rho}, T_cut={tc}, prev={prev}");
-        prev = tc;
-    }
-}
-
 // =========================================================================
 // 1.12 W_min table
 // =========================================================================

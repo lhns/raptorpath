@@ -1,0 +1,12 @@
+c2-100@def-B-s42-r1-a1-c.log no QCC; qcwnd ticks 239 med 2324146
+c2-100@def-B-s42-r2-a1-c.log no QCC; qcwnd ticks 239 med 1275318
+c2-100@def-B-s42-r3-a1-c.log no QCC; qcwnd ticks 240 med 1622201.5
+c2-100@def-B-s7-r1-a1-c.log no QCC; qcwnd ticks 239 med 853324
+c2-100@def-B-s7-r2-a1-c.log no QCC; qcwnd ticks 239 med 1415436
+c2-100@def-B-s7-r3-a1-c.log no QCC; qcwnd ticks 239 med 1824228
+c2-100@def-G-s42-r1-a1-c.log ticks 238 last t 59.9 modes {'S': 231, 'R': 1} lastS 59.9 | qcwnd in S (min,med,max) (92006, 591035, 591035) in B None | S: bw med 14099061 m-hat med us 9228
+c2-100@def-G-s42-r2-a1-c.log ticks 239 last t 60.1 modes {'S': 65, 'B': 168} lastS 18.0 | qcwnd in S (min,med,max) (229986, 478724, 478724) in B (115571, 271688.0, 371227) | S: bw med 14109343 m-hat med us 7553
+c2-100@def-G-s42-r3-a1-c.log ticks 238 last t 59.9 modes {'S': 232} lastS 59.9 | qcwnd in S (min,med,max) (473689, 563199.0, 583422) in B None | S: bw med 14160844.0 m-hat med us 7263.0
+c2-100@def-G-s7-r1-a1-c.log ticks 238 last t 59.9 modes {'S': 33, 'R': 1, 'B': 198} lastS 10.0 | qcwnd in S (min,med,max) (78504, 467416, 467416) in B (128980, 281653.5, 404300) | S: bw med 14203943 m-hat med us 6988
+c2-100@def-G-s7-r2-a1-c.log ticks 238 last t 59.9 modes {'S': 33, 'R': 2, 'B': 197} lastS 10.0 | qcwnd in S (min,med,max) (89744, 473686, 473686) in B (88070, 289051, 423565) | S: bw med 14169275 m-hat med us 8445
+c2-100@def-G-s7-r3-a1-c.log ticks 238 last t 59.9 modes {'S': 70, 'R': 3, 'B': 159} lastS 19.5 | qcwnd in S (min,med,max) (80194, 531579.0, 531579) in B (87544, 273716, 411439) | S: bw med 13980910.0 m-hat med us 9734.0

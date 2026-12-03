@@ -1,0 +1,8 @@
+files with [TASK] task=qep lines: 146
+dir | cell | files | with max_poll_us | with asl_inv_us | with [QCC] | quinn BBR | qep [LPOLL] files
+lag-diag/diag | ? | 50 | 50 | 50 | 0 | 50 | 42
+lag-diag2/diag | ? | 50 | 50 | 50 | 0 | 50 | 46
+sk-step0/diag | ? | 14 | 14 | 14 | 0 | 14 | 10
+thread-r1-diag/diag | c1s | 20 | 0 | 20 | 0 | 20 | 0
+thread-r3-diag/run/diag | c1d | 6 | 0 | 6 | 0 | 6 | 0
+thread-r3-diag/run/diag | c1s | 6 | 0 | 6 | 0 | 6 | 0

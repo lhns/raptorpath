@@ -1,0 +1,100 @@
+ABSOLUTE (post hoc on stored rows): per arm and cell, median [min-max] over rows; A5 = rows with D <= (1 + b)(1 + q) max_x Rtop_x, b per stage hint, q = (b + 1)/30
+  69a G1 Bulk c1d-400 B   n=12  D - ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 20 [10-37] ms, W 3 [2-3] ms, Bq 9 [0-278], bhat/C -, busy 0.4383 [0.2945-0.5166]
+      leg1: E 20 [9-26] ms, W 2 [2-3] ms, Bq 26 [0-104], bhat/C -, busy 0.4167 [0.3230-0.4611]
+  69a G1 Bulk c1d-400 G   n=12  D - ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 13 [10-20] ms, W 3 [2-3] ms, Bq 29 [0-74], bhat/C 0.989 [0.880-1.026], busy 0.4365 [0.3716-0.4842]
+      leg1: E 14 [9-21] ms, W 2 [2-3] ms, Bq 28 [0-47], bhat/C 0.984 [0.912-1.015], busy 0.4298 [0.3840-0.4527]
+  69a G1 Bulk c1s-400 B   n=12  D - ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 17 [11-22] ms, W 4 [3-6] ms, Bq 468 [64-915], bhat/C -, busy 0.8591 [0.7968-0.9218]
+  69a G1 Bulk c1s-400 G   n=12  D - ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 16 [14-19] ms, W 5 [4-6] ms, Bq 552 [262-994], bhat/C 1.016 [0.992-1.049], busy 0.9239 [0.8317-0.9535]
+  69a G1 Bulk c2-100 B   n=12  D 339 [332-360] ms; bound 53 [53-53] ms; A5 inside on 0/12 rows
+      leg0: E 206 [206-207] ms, W 132 [70-204] ms, Bq 653 [11-1325], bhat/C -, busy 0.9971 [0.9946-0.9994]
+  69a G1 Bulk c2-100 G   n=12  D 43 [41-49] ms; bound 53 [53-53] ms; A5 inside on 12/12 rows
+      leg0: E 32 [29-33] ms, W 24 [20-25] ms, Bq 74 [71-78], bhat/C 1.056 [1.047-1.059], busy 0.9945 [0.9780-0.9966]
+  69a G1 Bulk c8-100 B   n=12  D 4410 [3101-5074] ms; bound 165 [165-165] ms; A5 inside on 0/12 rows
+      leg0: E 189 [163-202] ms, W 120 [84-194] ms, Bq 664 [0-1066], bhat/C -, busy 0.9230 [0.8837-0.9509]
+      leg1: E 287 [200-367] ms, W 268 [184-333] ms, Bq 0 [0-2], bhat/C -, busy 0.8914 [0.8569-0.9129]
+  69a G1 Bulk c8-100 G   n=12  D 118 [109-125] ms; bound 165 [165-165] ms; A5 inside on 12/12 rows
+      leg0: E 33 [31-34] ms, W 24 [23-25] ms, Bq 77 [74-82], bhat/C 1.053 [1.048-1.059], busy 0.9933 [0.9891-0.9952]
+      leg1: E 99 [91-102] ms, W 90 [82-93] ms, Bq 16 [16-17], bhat/C 1.035 [1.033-1.040], busy 0.9899 [0.9880-0.9913]
+  69c1 G3 Bulk c1d-400 B   n=12  D - ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 18 [10-34] ms, W 2 [2-3] ms, Bq 30 [0-94], bhat/C -, busy 0.4320 [0.3399-0.5054]
+      leg1: E 17 [14-36] ms, W 3 [2-3] ms, Bq 34 [0-66], bhat/C -, busy 0.4354 [0.3520-0.4900]
+  69c1 G3 Bulk c1d-400 R4  n=12  D - ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 17 [9-31] ms, W 2 [2-3] ms, Bq 30 [0-68], bhat/C 1.001 [0.961-1.023], busy 0.4522 [0.4073-0.4876]
+      leg1: E 16 [10-29] ms, W 2 [2-3] ms, Bq 30 [9-92], bhat/C 0.985 [0.894-1.064], busy 0.4367 [0.3551-0.4987]
+  69c1 G3 Bulk c1s-400 B   n=12  D - ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 18 [14-20] ms, W 4 [3-7] ms, Bq 597 [70-1161], bhat/C -, busy 0.8723 [0.8071-0.9152]
+  69c1 G3 Bulk c1s-400 R4  n=12  D - ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 17 [15-20] ms, W 5 [4-5] ms, Bq 544 [388-864], bhat/C 1.006 [0.998-1.032], busy 0.9211 [0.8754-0.9617]
+  69c1 G3 Bulk c2-100 B   n=12  D 339 [323-359] ms; bound 53 [53-53] ms; A5 inside on 0/12 rows
+      leg0: E 206 [206-207] ms, W 108 [92-153] ms, Bq 942 [512-1084], bhat/C -, busy 0.9980 [0.9947-0.9993]
+  69c1 G3 Bulk c2-100 R4  n=12  D 345 [336-374] ms; bound 53 [53-53] ms; A5 inside on 0/12 rows
+      leg0: E 206 [206-207] ms, W 24 [20-26] ms, Bq 1781 [1765-1826], bhat/C 1.054 [1.047-1.059], busy 0.9944 [0.9834-0.9960]
+  69c1 G3 Bulk c2-100 Z   n=12  D 345 [333-366] ms; bound 53 [53-53] ms; A5 inside on 0/12 rows
+      leg0: E 206 [206-207] ms, W 129 [88-169] ms, Bq 692 [332-1040], bhat/C -, busy 0.9987 [0.9939-0.9995]
+  69c1 G3 Bulk c8-100 B   n=12  D 4338 [3706-4848] ms; bound 165 [165-165] ms; A5 inside on 0/12 rows
+      leg0: E 186 [154-208] ms, W 112 [90-166] ms, Bq 671 [0-1144], bhat/C -, busy 0.9090 [0.8989-0.9312]
+      leg1: E 256 [214-334] ms, W 239 [201-306] ms, Bq 0 [0-2], bhat/C -, busy 0.8915 [0.8792-0.9229]
+  69c1 G3 Bulk c8-100 R4  n=12  D 6205 [5607-6785] ms; bound 165 [165-165] ms; A5 inside on 0/12 rows
+      leg0: E 115 [106-130] ms, W 24 [21-26] ms, Bq 860 [751-1034], bhat/C 1.055 [1.045-1.073], busy 0.8821 [0.8678-0.8940]
+      leg1: E 264 [234-292] ms, W 88 [83-95] ms, Bq 337 [278-403], bhat/C 1.037 [1.034-1.048], busy 0.8828 [0.8674-0.9011]
+  69c1 G3 Bulk c8-100 Z   n=12  D 4487 [4000-5205] ms; bound 165 [165-165] ms; A5 inside on 0/12 rows
+      leg0: E 187 [168-204] ms, W 100 [82-170] ms, Bq 841 [150-1153], bhat/C -, busy 0.9163 [0.8935-0.9321]
+      leg1: E 234 [195-299] ms, W 223 [183-276] ms, Bq 1 [0-3], bhat/C -, busy 0.8900 [0.8662-0.9173]
+  69c2 C Bulk 5GB c1d-400 B   n=12  D 36 [29-190] ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 30 [22-134] ms, W 3 [2-3] ms, Bq 56 [31-2194], bhat/C -, busy 0.4212 [0.1279-0.5438]
+      leg1: E 29 [23-47] ms, W 3 [3-3] ms, Bq 42 [20-436], bhat/C -, busy 0.4043 [0.2360-0.6081]
+  69c2 C Bulk 5GB c1d-400 R4  n=12  D 34 [28-41] ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 28 [23-34] ms, W 3 [3-3] ms, Bq 38 [31-43], bhat/C 0.978 [0.942-1.001], busy 0.4147 [0.3759-0.4390]
+      leg1: E 29 [23-34] ms, W 3 [3-3] ms, Bq 36 [32-48], bhat/C 0.978 [0.955-0.999], busy 0.4051 [0.3903-0.4553]
+  69c2 C Bulk 5GB c1s-400 B   n=12  D 27 [21-234] ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 20 [18-176] ms, W 3 [2-3] ms, Bq 768 [384-2020], bhat/C -, busy 0.7509 [0.4438-0.8763]
+  69c2 C Bulk 5GB c1s-400 R4  n=12  D 20 [18-21] ms; bound 7 [7-7] ms; A5 inside on 0/12 rows
+      leg0: E 16 [16-17] ms, W 4 [3-4] ms, Bq 414 [320-556], bhat/C 1.037 [1.023-1.046], busy 0.8591 [0.7778-0.9011]
+  69b K Bulk c2-100 B   n= 6  D 340 [327-346] ms; bound 53 [53-53] ms; A5 inside on 0/6 rows
+      leg0: E 206 [206-206] ms, W 120 [99-189] ms, Bq 794 [149-1044], bhat/C -, busy 0.9955 [0.9936-0.9986]
+  69b K Bulk c2-100 G   n= 6  D 47 [41-49] ms; bound 53 [53-53] ms; A5 inside on 6/6 rows
+      leg0: E 33 [30-35] ms, W 24 [22-27] ms, Bq 79 [73-82], bhat/C 1.055 [1.052-1.061], busy 0.9948 [0.9940-0.9957]
+  69b K Bulk c2-100 R4  n= 6  D 346 [340-354] ms; bound 53 [53-53] ms; A5 inside on 0/6 rows
+      leg0: E 206 [206-207] ms, W 26 [24-28] ms, Bq 1769 [1752-1780], bhat/C 1.055 [1.047-1.062], busy 0.9930 [0.9881-0.9954]
+  69b K Bulk c8-100 B   n= 6  D 4790 [4175-5189] ms; bound 165 [165-165] ms; A5 inside on 0/6 rows
+      leg0: E 178 [163-203] ms, W 102 [78-144] ms, Bq 736 [62-1198], bhat/C -, busy 0.8961 [0.8856-0.9130]
+      leg1: E 267 [203-324] ms, W 236 [192-276] ms, Bq 1 [0-2], bhat/C -, busy 0.8798 [0.8495-0.8974]
+  69b K Bulk c8-100 G   n= 6  D 132 [116-145] ms; bound 165 [165-165] ms; A5 inside on 6/6 rows
+      leg0: E 34 [32-42] ms, W 25 [22-28] ms, Bq 89 [85-122], bhat/C 1.057 [1.055-1.063], busy 0.9918 [0.9891-0.9941]
+      leg1: E 102 [99-107] ms, W 92 [90-94] ms, Bq 18 [18-24], bhat/C 1.035 [1.034-1.038], busy 0.9900 [0.9877-0.9906]
+  69b K Bulk c8-100 R4  n= 6  D 6426 [6104-6719] ms; bound 165 [165-165] ms; A5 inside on 0/6 rows
+      leg0: E 116 [106-126] ms, W 24 [23-26] ms, Bq 861 [776-966], bhat/C 1.059 [1.051-1.063], busy 0.8822 [0.8710-0.9011]
+      leg1: E 248 [237-265] ms, W 90 [85-92] ms, Bq 324 [295-356], bhat/C 1.035 [1.031-1.038], busy 0.8834 [0.8682-0.9002]
+  69b A Auto c2-100 B   n= 6  D 283 [270-291] ms; bound 34 [34-34] ms; A5 inside on 0/6 rows
+      leg0: E 248 [247-250] ms, W 183 [124-215] ms, Bq 664 [346-1223], bhat/C -, busy 0.9990 [0.9972-0.9995]
+  69b A Auto c2-100 G   n= 6  D 49 [46-56] ms; bound 34 [34-34] ms; A5 inside on 0/6 rows
+      leg0: E 34 [32-36] ms, W 26 [24-27] ms, Bq 84 [77-91], bhat/C 1.057 [1.052-1.059], busy 0.9930 [0.9899-0.9960]
+  69b A Auto c2-100 Z   n= 6  D 285 [267-300] ms; bound 34 [34-34] ms; A5 inside on 0/6 rows
+      leg0: E 248 [242-250] ms, W 142 [99-233] ms, Bq 923 [143-1465], bhat/C -, busy 0.9982 [0.9965-0.9998]
+  69b A Auto c8-100 B   n= 6  D 1560 [1035-2639] ms; bound 107 [107-107] ms; A5 inside on 0/6 rows
+      leg0: E 395 [379-420] ms, W 103 [85-204] ms, Bq 11424 [2629-14712], bhat/C -, busy 0.9907 [0.9866-0.9973]
+      leg1: E 922 [872-1464] ms, W 808 [705-891] ms, Bq 37 [4-1205], bhat/C -, busy 0.9994 [0.9977-1.0049]
+  69b A Auto c8-100 G   n= 6  D 124 [114-141] ms; bound 107 [107-107] ms; A5 inside on 0/6 rows
+      leg0: E 34 [33-43] ms, W 24 [23-29] ms, Bq 91 [81-125], bhat/C 1.057 [1.053-1.059], busy 0.9895 [0.9871-0.9951]
+      leg1: E 103 [94-109] ms, W 91 [84-95] ms, Bq 19 [18-24], bhat/C 1.036 [1.032-1.040], busy 0.9903 [0.9865-0.9916]
+  69b A Auto c8-100 Z   n= 6  D 1374 [1076-1652] ms; bound 107 [107-107] ms; A5 inside on 0/6 rows
+      leg0: E 407 [383-420] ms, W 114 [86-137] ms, Bq 11942 [3687-19605], bhat/C -, busy 0.9844 [0.9787-0.9946]
+      leg1: E 930 [834-1479] ms, W 852 [747-899] ms, Bq 18 [2-1250], bhat/C -, busy 1.0004 [0.9939-1.0036]
+  69b P Auto paced c2-100 B   n= 6  D 21 [20-23] ms; bound 34 [34-34] ms; A5 inside on 6/6 rows
+      leg0: E 17 [17-17] ms, W 16 [16-16] ms, Bq 9 [9-9], bhat/C -, busy 0.9166 [0.9135-0.9202]
+  69b P Auto paced c2-100 G   n= 6  D 20 [19-21] ms; bound 34 [34-34] ms; A5 inside on 6/6 rows
+      leg0: E 17 [16-18] ms, W 16 [15-16] ms, Bq 2 [0-8], bhat/C 1.073 [1.070-1.133], busy 0.9155 [0.9096-0.9165]
+  69b RT Realtime c2-100 B   n=12  D 117 [110-124] ms; bound 25 [25-25] ms; A5 inside on 0/12 rows
+      leg0: E 114 [100-118] ms, W 99 [71-114] ms, Bq 154 [10-748], bhat/C -, busy 0.9926 [0.9776-0.9969]
+  69b RT Realtime c2-100 G   n=12  D 32 [27-37] ms; bound 25 [25-25] ms; A5 inside on 0/12 rows
+      leg0: E 27 [24-33] ms, W 20 [17-27] ms, Bq 146 [137-160], bhat/C 1.045 [1.025-1.053], busy 0.9884 [0.9739-0.9950]
+  69b RT Realtime c2-100 Z   n=12  D 101 [65-120] ms; bound 25 [25-25] ms; A5 inside on 0/12 rows
+      leg0: E 107 [63-116] ms, W 106 [63-116] ms, Bq 11 [4-27], bhat/C -, busy 0.9966 [0.9884-0.9971]
+  69b L Realtime low rate c2-100 B   n= 6  D 10 [10-11] ms; bound 25 [25-25] ms; A5 inside on 6/6 rows
+      leg0: E 12 [11-12] ms, W 10 [10-10] ms, Bq 0 [0-0], bhat/C -, busy 0.0020 [0.0020-0.0020]
+  69b L Realtime low rate c2-100 G   n= 6  D 10 [9-12] ms; bound 25 [25-25] ms; A5 inside on 6/6 rows
+      leg0: E 11 [11-12] ms, W 10 [10-10] ms, Bq 0 [0-0], bhat/C 0.014 [0.011-0.020], busy 0.0020 [0.0020-0.0020]

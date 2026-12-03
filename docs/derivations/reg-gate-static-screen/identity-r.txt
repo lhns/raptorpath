@@ -1,0 +1,4 @@
+base 67a5ba59: .rodata f7c7781b3a86c226 .text ff245fbec3273257 bin 803667165f5c064c
+base2 67a5ba59: .rodata f7c7781b3a86c226 .text ff245fbec3273257 bin 803667165f5c064c
+head 5092603e: .rodata f7c7781b3a86c226 .text ff245fbec3273257 bin 803667165f5c064c
+RESULT PASS: the release binary, .text and .rodata are identical to the base

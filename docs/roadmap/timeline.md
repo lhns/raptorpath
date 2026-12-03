@@ -186,6 +186,7 @@ gantt
     Latency-dial setting pinned the store c… :store_defect_delta_nan, 2026-11-14, 2026-11-14
     In-flight limit stuck at its ceiling :active, store_defect_cap_constant, 2026-11-13, 2026-12-03
     Owner calls on who sets latency :store_user_u1u3, 2026-11-16, 2026-11-17
+    Honest link-rate and delay measurements :active, store_fix_maxbw_minrtt, 2026-12-03, 2026-12-03
     Three-term cap as latency control :store_latency_lever, 2026-08-10, 2026-08-10
     SF latency feedback :store_sf_latency_feedback, 2026-08-12, 2026-08-12
     Queue fix premise refuted :store_queue_fix_premise, 2026-08-12, 2026-08-12
@@ -212,6 +213,7 @@ gantt
     Proactive repair on the spare path :crit, place_spare_repair, 2026-07-08, 2026-07-08
     Four-path lock-in defect retracted :place_quad_lockin, 2026-08-17, 2026-08-18
     Slow-path anchor diagnosis :place_anchor_consolidate, 2026-07-13, 2026-07-13
+    Simulator screen - gate at fixed stores :place_sim_gate_static_store, 2026-12-03, 2026-12-03
     section cc - congestion control
     Delay-based CC replaces AIMD :cc_early_delay_cc, 2026-03-13, 2026-03-22
     Production Copa-lite port :cc_copa_lite, 2026-07-02, 2026-07-04
@@ -236,7 +238,9 @@ gantt
     Our BBR loses about 1 % goodput at c2 :active, cc_defect_bbrrs_c2_goodput, 2026-12-01, 2026-12-03
     Check of the idle-sender BBR fix :cc_vm_68u_app_limited, 2026-11-30, 2026-11-30
     Our BBR loses 2.7 % goodput at c8 again… :cc_defect_bbrrs_c8_goodput, 2026-12-02, 2026-12-02
-    Quinn BBR bandwidth estimate reads low :active, cc_defect_quinn_bhat_low, 2026-12-03, 2026-12-03
+    Copa's window sits at its ceiling on mo… :cc_defect_copa_cwnd_maxclamp, 2026-12-03, 2026-12-03
+    Quinn BBR bandwidth estimate follows cl… :cc_defect_quinn_bhat_low, 2026-12-03, 2026-12-03
+    Quinn BBR over-reads bandwidth on VM :cc_defect_quinn_bhat_vm_overread, 2026-12-03, 2026-12-03
     section perf - performance
     Engine or receiver parallelisation :crit, perf_parallelisation, 2026-07-08, 2026-07-21
     Emission batching, first attempt :crit, perf_emit_batch_v1, 2026-07-27, 2026-07-27
@@ -329,8 +333,12 @@ gantt
     VM batch 1 - S06 merge guard :meas_vm_batch_1, 2026-11-21, 2026-11-29
     Why the tests missed the formula defects :meas_validation_gap_review, 2026-12-01, 2026-12-01
     Measurement rules followed by hand :active, meas_defect_rules_by_hand, 2026-12-01, 2026-12-03
+    Quinn minimum RTT stamped too early :meas_defect_quinn_rttmin_below_prop, 2026-12-03, 2026-12-03
     The simulator's store cap halves on a 1… :active, meas_defect_sim_store_halving, 2026-12-03, 2026-12-03
     Auto c8 in-flight exceeds the store :meas_defect_auto_store_identity, 2026-12-03, 2026-12-03
+    Bracket sim main with bbr_rs :active, meas_sim_main_arm_bracket, 2026-12-03, 2026-12-03
+    Measure how stale quinn's stamp is :meas_quinn_stamp_age, 2026-12-03, 2026-12-03
+    Effect of the early stamp on main :meas_quinn_rttmin_main_effect, 2026-12-03, 2026-12-03
     section model - model and paper
     Visualizer and engine share one code :active, model_shared_core, 2026-11-14, 2026-12-03
     Shared core steps 0.1–0.3 :model_shared_core_0, 2026-11-14, 2026-11-14
@@ -381,6 +389,7 @@ gantt
     Three-knob Revision 5 slower at low-mid… :model_defect_three_knobs_delta_band, 2026-11-27, 2026-12-03
     One wait law across the overload edge :model_fix_drain_backlog, 2026-12-01, 2026-12-03
     Honest clocks for every law :active, model_fix_clocks, 2026-12-01, 2026-12-03
+    Delete laws that no longer run :active, model_delete_dead_laws, 2026-12-03, 2026-12-03
     Derive every open ledger law :active, model_ledger_derivation_wave, 2026-12-01, 2026-12-03
     Stale backlog kept at a high delay price :active, model_defect_stale_backlog_high_delta, 2026-12-01, 2026-12-03
     Burst estimate explodes after a long ou… :model_defect_ge_after_outage, 2026-11-25, 2026-12-01
@@ -434,5 +443,5 @@ gantt
     Harness for the off-Bulk guard :active, infra_gate_offbulk_harness, 2026-12-02, 2026-12-03
 ```
 
-Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rec-fix-recovery-timer`, `rec-fix-nack-budget`, `rec-fix-span-deadline-clock`, `rec-defect-deadline-hold-mismatch`, `rec-defect-leg-no-redial`, `rec-law-auto-hole-classes`, `rec-fix-leg-rejoin`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `rate-fix-pfec-engine-gap`, `rate-fix-window-clamp`, `rate-fix-loss-estimator`, `rate-fix-burst-variance`, `rate-defect-pslot-steady`, `rate-defect-loss-feed-low-rate`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-maxbw-minrtt`, `store-fix-allowance-inputs`, `store-fix-holding-time`, `store-defect-stalled-leg-holds-store`, `place-per-leg-impl`, `place-fix-temperature`, `place-fix-load-term`, `place-vm-below-floor-gauge`, `place-defect-spill-queue`, `place-sim-gate-static-store`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-vm-bbrrs-alone-guard`, `cc-user-bbrrs-promotion`, `cc-copa-consumers`, `cc-bbrrs-promote`, `cc-hybrid`, `cc-fix-copa-minrtt-loop`, `cc-fix-copa-floor-ratchet`, `cc-fix-bbrrs-ack-height`, `cc-fix-bbrrs-loaded-floor`, `cc-defect-bbrrs-c8-delay`, `cc-defect-copa-cwnd-maxclamp`, `cc-defect-bbrrs-bhat-overread`, `perf-fix-burst-bound`, `perf-config-dropped`, `perf-fix-send-buffer-bound`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `meas-compare-quic-mptcp-tcp`, `meas-gate-review-repro`, `meas-gate-archive-manifest`, `meas-gate-truth-ratios`, `meas-gate-estimator-memory`, `meas-gate-law-liveness`, `meas-gate-guard-absolute`, `meas-gate-sim-registration`, `meas-defect-quinn-rttmin-below-prop`, `meas-defect-waits-f-bias`, `meas-void-source-collapse`, `meas-reader-off-bulk`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `model-fix-drain-evidence-lag`, `model-fix-seat-rho-branches`, `model-fix-srtt-sample-gain`, `model-delete-dead-laws`, `model-ledger-corrections`, `model-three-knobs-proof-rest`, `model-gate-ledger-units`, `obs-impl`, `infra-dead-code-batch`, `infra-gate-residue-reader`, `infra-gate-merge-rule`, `infra-gate-defect-test-scanner`, `infra-gate-mutants-classed`, `infra-gate-mutants-claims`, `infra-gate-sim-truth-matrix`, `infra-gate-mutants-engine-laws`
+Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rec-fix-recovery-timer`, `rec-fix-nack-budget`, `rec-fix-span-deadline-clock`, `rec-defect-deadline-hold-mismatch`, `rec-defect-leg-no-redial`, `rec-law-auto-hole-classes`, `rec-fix-leg-rejoin`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `rate-fix-pfec-engine-gap`, `rate-fix-window-clamp`, `rate-fix-loss-estimator`, `rate-fix-burst-variance`, `rate-defect-pslot-steady`, `rate-defect-loss-feed-low-rate`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-allowance-inputs`, `store-fix-holding-time`, `store-defect-stalled-leg-holds-store`, `place-per-leg-impl`, `place-fix-temperature`, `place-fix-load-term`, `place-vm-below-floor-gauge`, `place-defect-spill-queue`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-vm-bbrrs-alone-guard`, `cc-user-bbrrs-promotion`, `cc-copa-consumers`, `cc-bbrrs-promote`, `cc-hybrid`, `cc-fix-copa-minrtt-loop`, `cc-fix-copa-floor-ratchet`, `cc-fix-bbrrs-ack-height`, `cc-fix-bbrrs-loaded-floor`, `cc-defect-bbrrs-c8-delay`, `cc-defect-bbrrs-bhat-overread`, `cc-defect-bbrrs-startup-window`, `cc-vm-bbr-stack-session`, `perf-fix-burst-bound`, `perf-config-dropped`, `perf-fix-send-buffer-bound`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `meas-compare-quic-mptcp-tcp`, `meas-gate-review-repro`, `meas-gate-archive-manifest`, `meas-gate-truth-ratios`, `meas-gate-estimator-memory`, `meas-gate-law-liveness`, `meas-gate-guard-absolute`, `meas-gate-sim-registration`, `meas-defect-waits-f-bias`, `meas-void-source-collapse`, `meas-reader-off-bulk`, `meas-vm-bbrrs-static-store-stage`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `model-fix-drain-evidence-lag`, `model-fix-seat-rho-branches`, `model-fix-srtt-sample-gain`, `model-ledger-corrections`, `model-three-knobs-proof-rest`, `model-gate-ledger-units`, `obs-impl`, `infra-dead-code-batch`, `infra-gate-residue-reader`, `infra-gate-merge-rule`, `infra-gate-defect-test-scanner`, `infra-gate-mutants-classed`, `infra-gate-mutants-claims`, `infra-gate-sim-truth-matrix`, `infra-gate-mutants-engine-laws`
 <!-- END GENERATED: timeline -->

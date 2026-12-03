@@ -30,8 +30,8 @@ below where they differ):**
 - **P8** gains a lower bound: ≥ 1 200 B client→server per attempt started.
 - **The death-rate material (§2–§4) is a simulator result.** quinn's b̂ is one packet per gap between ACK
   events, so on the sim's 1 ms clock it reads about 10 Mbit/s, and the 4–6 datagram ProbeRtt window (w) is a
-  sim artifact (`docs/derivations/quinn-bhat.md`, branch `quinn-bhat`, under review). VM windows are 256–729
-  datagrams and the death chain is essentially absent there. The rejoin design does not rest on it: F1–F3 are
+  sim artifact (`docs/derivations/quinn-bhat.md`). VM windows are 256–729 datagrams and the death chain is
+  absent there (0 leg deaths in 474 stock-quinn c8 VM rows, about 13 expected at the sim's rate; 2026-12-03). The rejoin design does not rest on it: F1–F3 are
   engine facts, and any one-way outage longer than the 30 s idle close still loses a leg on any network.
 
 - **Verdict: DEFECT, engine.** Today a leg is declared dead by a 6 s constant with no provenance. Once both ends

@@ -3,6 +3,10 @@
 Node: `place-defect-spill-queue`. Background: `store-coupling.md` (the spill queue), ledger K05/K06 (`ledger-wave/K.md`), `inflight-count.md` (E15, branch `inflight-fix` 8082d61a).
 Status: §1 fidelity pass clause (written and committed before any fidelity row was read; amended once before any row existed: the store knob, the first launch with `RWM_STORE` was stopped during its build); §1.1 fidelity result: PASS; §2 registration, committed and pushed before its first row; §3 results: decision UNSCOREABLE (one deciding cell VOID by its witness; W₉₅ has no power at this control); P3 (the two-input fluid model) REFUTED; P5 holds. §4: round-2 registration (5 arms incl. the excess-load law test; share curve primary; STALL void class; pooled control), committed before any round-2 row; its decision (§4.4's H criterion and §4.7) **withdrawn on review before any row ran**. §5: round 2 redesigned (W₉₅ against the pooled control in round 1's pre-data bands, verdicts per arm, temperature arms as the positive control, fluid model re-taken from measured inputs), committed before any round-2 row; second review: run after the changes of §5.11, applied in one commit before any row. §6: round-2 results: FW UNSCOREABLE (its W 256 cell VOID by the static-store witness, a store-halving event on a 10 s grid, §6.6), so D3/D4/D6 (FWX) are NOT DECIDED; F LEAVES, MW and FWX PARTIAL, hotter T does not remove the queue; post hoc (§6.7, not a result) FW would read LEAVES. §6.6 diagnosis: the halving is the lost-path class (ProbeRtt on the fast leg meets a loss run; dead-path timers on both ends; pooled cap counts one live path). §7: the void FW W 256 cell replaced once under unchanged rules (registered before its rows): FW LEAVES; D3 honest inputs leave the queue; D4 LOAD-TERM FORM (part); D6 NOT T EITHER.
 
+*2026-12-03 (`copa-cwnd-maxclamp.md` §6, rule 18):* the simulator's leg-0 window never reaches MAX_CWND here,
+while on VM main c8 it sits at the ceiling on 0.86 of LATE ticks (ledger K01 `PINNED(c2, c8)`). The window arms'
+results therefore do not transfer to VM main as "replace a pinned W" without a VM row.
+
 ## 1. Fidelity first: the simulator must reproduce the stored c8 static map (pass clause, written before reading any row)
 
 **Instrument.** `raptorpath/tests/sim_full_store.rs` on main (`02cf9213`, built at `02cf9213` itself), default legs (SIM_LEG0 `100,2,6,0.0253,1250000,6.3`, SIM_LEG1 `20,15,10,0.0476,1250000,3.5`), Bulk, reliable, 600 MB, static store W set as the stored arms set it: `RWM_STORE_PATH_POOL` = W/2 (`tools/l1/plan60.py:70`, `loopdiag_battery.sh` P arms), so the dynamic law runs and the pool ceiling 2·pool = W binds over it, as on the VM where the law latched at its ceiling. Not `RWM_STORE`: that switches the dynamic cap off and with it the per-path store gauge `sout=` (`sender_policy.rs:524`, `percap_track`), which this experiment reads, W ∈ {160, 224, 256, 320, 384, 512, 768, 2048}, seeds 42, 7, 11 (n = 3 per W).
@@ -191,6 +195,10 @@ An arm **leaves the queue** when r(X) ≤ 0.3 or W₉₅(X) is not below W₉₅
 | rule 18 (MAX_CWND bind of `scw`) | leg 0 reads 0.00 in every cell of every arm; leg 1 reads 0.82 (FW) and 0.18 (MW) at W 192 only. In this simulator the window does not operate as the constant 10 000 (§1.1) |
 
 ### 3.2 The decision: **UNSCOREABLE**
+
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** The voiding row, F W 320 s107, is a leg-0 stall entered at the ProbeRtt floor
+> (`leg-liveness.md` §2.1), a simulator artifact: quinn's b̂ reads one packet per 1 ms clock step, so the ProbeRtt window is 4–6 datagrams (VM: 256–729).
+> The verdict stands as scored; the void is not a VM event.
 
 - **Why.** The F W 320 cell is VOID (above). It is one of the deciding cells in the registered scorer's list (W 256, 288, 320, 384, 2048), so a deciding cell has n = 0 < 6, and §2.6 reads **UNSCOREABLE: nothing is decided.**
 - **The printed line is not the verdict.** `reg.out` prints "DECISION: LAW CHANGE NEEDED" because the scorer did not apply the void.
@@ -812,6 +820,9 @@ The second review (Fable, 2026-12-03) cleared the run after these changes. It co
 
 **Why FW is unscoreable.** Two of FW's W 256 rows fail the static-store witness: s209 (capw 0.47) and top-up s221 (0.47). Neither has a stall kind. By §5.3 step 3, more than one failing row voids the cell. With a static cell empty, W₉₅(FW) is undefined, and §5.5 reads UNSCOREABLE. The failure is an event in the engine (§6.6); the scorer behaved as registered.
 
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** "An event in the engine" falls: s209 and s221 lost leg 0 through the ProbeRtt chain,
+> which needs the sim's 1 ms-clock b̂. FW's UNSCOREABLE stands as scored; the voided cell is the artifact.
+
 ### 6.4 Decision lines (registered)
 
 - **D1 count fix alone (F):** the count fix alone **leaves** the spill queue.
@@ -849,6 +860,9 @@ What does stand:
 | S1 (stall rate M vs MW) | **REFUTED** (0.155 vs 0.056, p = 0.006) |
 | S2 (F, FW, FWX stall rates) | **REFUTED** |
 
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** The stall rates behind S1 and S2 are simulator rates: near-mark stalls follow quinn's
+> 4–6 datagram ProbeRtt window, which the VM does not have. They are not VM predictions.
+
 **The temperature arms did not act as the intended positive control.**
 - Hotter T raises the share monotonically: at W 192, S rises from 0.044 (MW) to 0.090 (MWT30) and 0.160 (MWT60).
 - Yet W₉₅ gets worse at T 0.60 on both machines: MWT60 319.0 against MW 298.8, and FWXT60 304.3 against FWX 299.2.
@@ -874,6 +888,10 @@ So below W ≈ 300 the excess form's leg-1 term is mostly zero on FWX; the 97 % 
 > - Corrected tally: round 2, 37 of 40 rows at a mark, 3 off the grid; round 1, 3 of 3 on leg 0.
 > - The ProbeRtt window is max(0.75·b̂·RTT_min, 4·MTU) (quinn-proto `bbr/mod.rs:275`), not exactly 4 × MTU. The
 >   b̂ it implies on leg 0 (about 10 Mbit/s) is an open defect.
+
+> **Qualifier (2026-12-03, `quinn-bhat.md`).** That defect is diagnosed: on the sim's 1 ms clock quinn's b̂ is one packet per ms, and
+> the chain below is a simulator artifact (VM: 0 leg deaths in 474 stock-quinn c8 rows). The halvings and the
+> near-mark stall rates of this section fall as VM predictions; 120 of 148 round-2 silences ≥ 1 s are near a mark.
 
 **The event.**
 - In 40 static rows of round 2 (23 that survive the earlier voids, plus rows NO_DATA or stalled), the store window C leaves W during LATE.

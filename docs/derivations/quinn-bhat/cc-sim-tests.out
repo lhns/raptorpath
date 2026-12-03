@@ -1,0 +1,56 @@
+# cargo test --release -p raptorpath --lib cc_sim -- --nocapture (filtered: test lines, results, quinn-bhat prints), at 5ddea2ea
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed23_loss_a_linux ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed23_loss_alt_sum ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed23_loss_default ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed23_loss_fill_evidence_pk ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed23_loss_fix_loaded_floor ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed2_loss_a_linux ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed2_loss_alt_sum ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed2_loss_default ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed2_loss_fill_evidence ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed2_loss_fill_evidence_pk ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed2_loss_fix_loaded_floor ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_every_epoch_fills_seed2_loss_rev_aclock ... ignored, experiment: GE loss on, every epoch fills (red where the window limits the sender)
+test transport::cc_sim::bbr_rs_c2_stale_burst_keeps_the_pipe_with_fill_evidence ... ignored, candidate law (fill_evidence): needs its test-only switch
+test transport::cc_sim::bbr_rs_c2_stale_burst_keeps_the_pipe_with_fill_evidence_pk ... ignored, candidate law (fill_evidence_pk): needs its test-only switch
+test transport::cc_sim::bbr_rs_c2_window_fills_the_link_with_a_jitter_floor_m_hat ... ignored, red by design: fails on today's code until the loaded-loop floor fix lands
+test transport::cc_sim::bbr_rs_c2_window_fills_the_link_with_a_jitter_floor_m_hat_fix_loaded_floor ... ignored, experiment: the candidate fix against the floor scenario
+test transport::cc_sim::c2_collapse_readouts ... ignored, experiment: prints COLLAPSE lines
+test transport::cc_sim::c2_control_oracle ... ignored, experiment: control and oracle runs, prints CO lines
+test transport::cc_sim::c2_every_epoch_fills_env ... ignored, experiment: prints EPOCH lines; asserts the same law
+test transport::cc_sim::c2_floor_planted_readouts ... ignored, experiment: prints FLOOR lines
+test transport::cc_sim::c2_goodput_baseline ... ignored, experiment: prints GP/GPSUM lines
+test transport::cc_sim::c2_goodput_variants ... ignored, experiment: prints GP/GPSUM lines
+test transport::cc_sim::c2_jitter_sweep ... ignored, experiment: jitter sweep, prints SWEEPJ lines
+test transport::cc_sim::c2_round4 ... ignored, experiment: round 4, prints CO lines
+test transport::cc_sim::c2_stale_collapse_readouts ... ignored, experiment: prints STALEC2 lines
+test transport::cc_sim::nsbench48_controller_ns_per_packet ... ignored
+test transport::cc_sim::nsbench48_gate_bbr_rs_within_2x_quinn ... ignored
+test transport::cc_sim::probe_rtt_ratchet_gate_sees_a_mutated_gain_of_1_25 ... ignored, T6 gate is blind to f=1.25 in the sim (plateau, no growth); see doc comment
+test transport::cc_sim::quinn_bbr_window_collapses_under_stale_stamps ... ignored, STOP-NOT-REPRODUCED: quinn's window does not collapse in the simulator (ack-height term)
+test transport::cc_sim::quinn_characterisation_dump ... ignored, characterisation dump; writes docs/l1-raw/bbrfix48/quinn-dump.txt
+test transport::cc_sim::quinn_poll_grid_variants ... ignored, poll-grid variants of the quinn run; prints TICKVAR lines
+test transport::cc_sim::quinn_young_filter_burst_at_the_delivered_rate ... ignored, in-vivo-shaped quinn run; prints YOUNG rows
+test transport::cc_sim::stale_phase_sweep ... ignored, phase sweep; prints SWEEP lines
+test transport::cc_sim::stale_phase_sweep_10us_grid ... ignored, phase sweep on the 10 us grid; prints SWEEP lines
+test transport::cc_sim::bbr_rs_min_rtt_follows_a_path_rtt_rise ... ok
+[cc_sim quinn-bhat sampler-only] tick=1ms b-hat over [2,12] s: 6741692..13830391 B/s = 0.539..1.106 x link (median 1.081); ProbeRtt samples at t >= 1 s 223 W Some(49295)..Some(90666) B
+[cc_sim quinn-bhat sampler-only] ProbeRtt entry t=23ms W=5400 b-hat=196500 m-hat=11000us
+[cc_sim quinn-bhat sampler-only] ProbeRtt entry t=10.025s W=90666 b-hat=13432000 m-hat=9000us
+test transport::cc_sim::quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid ... ok
+test transport::cc_sim::bbr_rs_c2_jitter_keeps_bhat_at_the_link_rate_across_probe_rtt ... ok
+test transport::cc_sim::probe_rtt_is_one_round_at_a_2ms_rtt ... ok
+[cc_sim quinn-bhat] tick=1000us b-hat=1316000 B/s (10.53 Mbit/s) = 0.105 x link; s_max=1343 B, s_max/tick=1343000 B/s; s=b-hat x tick=1316.0 B; ProbeRtt samples=60
+test transport::cc_sim::bbr_rs_holds_the_pipe_after_a_loss_burst_under_stale_stamps ... ok
+test transport::cc_sim::bbr_rs_min_rtt_never_reads_below_the_path ... ok
+test transport::cc_sim::qcc_gauge_reads_the_running_controller_and_its_cost_is_measured ... ok
+test transport::cc_sim::bbr_rs_c2_jitter_keeps_bhat_at_the_link_rate_inside_probe_rtt ... ok
+test transport::cc_sim::probe_rtt_time_and_reduced_window_per_10s_at_c2 ... ok
+[cc_sim quinn-bhat] tick=2000us b-hat=657500 B/s (5.26 Mbit/s) = 0.053 x link; s_max=1341 B, s_max/tick=670500 B/s; s=b-hat x tick=1315.0 B; ProbeRtt samples=61
+test transport::cc_sim::quinn_bbr_min_rtt_under_reads_under_stale_stamps ... ok
+[cc_sim quinn-bhat] tick=250us b-hat=5276000 B/s (42.21 Mbit/s) = 0.422 x link; s_max=1344 B, s_max/tick=5376000 B/s; s=b-hat x tick=1319.0 B; ProbeRtt samples=22
+[cc_sim quinn-bhat] tick=50us b-hat=26360000 B/s (210.88 Mbit/s) = 2.109 x link; s_max=1342 B, s_max/tick=26840000 B/s; s=b-hat x tick=1318.0 B; ProbeRtt samples=22
+test transport::cc_sim::quinn_bhat_is_one_packet_per_clock_step ... ok
+test transport::cc_sim::quinn_bbr_window_collapses_under_stale_stamps_on_a_fine_poll_grid ... ok
+test transport::cc_sim::probe_rtt_min_does_not_ratchet_up_under_jitter ... ok
+test result: ok. 13 passed; 0 failed; 34 ignored; 0 measured; 701 filtered out; finished in 43.85s

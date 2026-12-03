@@ -1,0 +1,9 @@
+phases seen: {'xfer': 114}
+path-rows 114
+xfer long_polls>0: 60  max_poll>=1000: 60  max_poll>=2000: 27
+sum xfer long_polls: 95  LPOLL entries: 96
+path-rows with an LPOLL entry >=2000: 27  max>=2000 but no LPOLL>=2000: 0
+max>=1000 but xfer long_polls==0: 0
+c8 total in-poll off-CPU (xfer) 1499 ms; of which in LPOLL polls (>=1 ms) 126 ms = 0.08
+c8 off-CPU per poll us: p10/p50/p90 1.22/1.51/2.10
+c8 off-CPU per poll us excluding LPOLL polls: p50 1.42

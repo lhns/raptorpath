@@ -62,7 +62,6 @@ OWED F04 c8_A NR | RWM_THREE_TERM=0 on 6/6 rows
 OWED F04 c8_B NR | RWM_THREE_TERM=0 on 6/6 rows
 OWED F04 c8_R NR | RWM_THREE_TERM=0 on 6/6 rows
 OWED F06 E NR | no srel.1 field at the seat
-OWED K01 c8_R PIN | cwnd_max on 0.787 of 1311 ticks
 OWED K08 E NR | RWM_XPATH_REPAIR=0 on 5/5 rows
 OWED K08 c2_A NR | RWM_XPATH_REPAIR=0 on 6/6 rows
 OWED K08 c2_B NR | RWM_XPATH_REPAIR=0 on 6/6 rows

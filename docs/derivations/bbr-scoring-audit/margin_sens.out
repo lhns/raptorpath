@@ -1,0 +1,11 @@
+G1 margin = 0.00 x tol             family p 0.0009 min-p 0.0001 at ('c1s-400', 'cpu_cli/GB'); flags: c1s-400 cpu_cli/GB 0.0001, c2-100 cpu_cli/GB 0.0001, c2-100 cpu_srv/GB 0.0001, c2-100 goodput 0.0001, c8-100 cpu_cli/GB 0.0001
+G1 margin = 0.25 x tol             family p 0.0014 min-p 0.0001 at ('c1s-400', 'cpu_cli/GB'); flags: c1s-400 cpu_cli/GB 0.0001, c2-100 cpu_srv/GB 0.0001, c8-100 cpu_cli/GB 0.0001, c2-100 cpu_cli/GB 0.0002, c2-100 goodput 0.0375
+G1 margin = 0.50 x tol             family p 0.0013 min-p 0.0001 at ('c1s-400', 'cpu_cli/GB'); flags: c1s-400 cpu_cli/GB 0.0001, c2-100 cpu_cli/GB 0.0002, c2-100 cpu_srv/GB 0.0014, c8-100 cpu_cli/GB 0.0050
+G1 margin = 0.75 x tol             family p 0.0418 min-p 0.0027 at ('c1s-400', 'cpu_cli/GB'); flags: c1s-400 cpu_cli/GB 0.0027, c2-100 cpu_cli/GB 0.0034, c2-100 cpu_srv/GB 0.0230
+G1 margin = 1.00 x tol             family p 0.2082 min-p 0.0162 at ('c1s-400', 'cpu_cli/GB'); flags: c1s-400 cpu_cli/GB 0.0162
+G1 margin = B's own q95 |x|        family p 0.0015 min-p 0.0001 at ('c8-100', 'cpu_cli/GB'); flags: c8-100 cpu_cli/GB 0.0001, c2-100 cpu_cli/GB 0.0002, c2-100 cpu_srv/GB 0.0027, c1s-400 cpu_cli/GB 0.0045, c2-100 goodput 0.0289
+G1 margin only on goodput (tol)    family p 0.0011 min-p 0.0001 at ('c1s-400', 'cpu_cli/GB'); flags: c1s-400 cpu_cli/GB 0.0001, c2-100 cpu_cli/GB 0.0001, c2-100 cpu_srv/GB 0.0001, c8-100 cpu_cli/GB 0.0001
+G1 margin only on CPU (tol)        family p 0.0012 min-p 0.0001 at ('c2-100', 'goodput'); flags: c2-100 goodput 0.0001, c1s-400 cpu_cli/GB 0.0162
+G3 margin = 0.50 x tol             family p 0.0012 min-p 0.0001 at ('c8-100', 'inorder_delay_mean'); flags: c8-100 inorder_delay_mean 0.0001, c8-100 goodput 0.0389
+G3 margin = 1.00 x tol             family p 0.0015 min-p 0.0001 at ('c8-100', 'inorder_delay_mean'); flags: c8-100 inorder_delay_mean 0.0001
+G3 margin = B's own q95 |x|        family p 0.0017 min-p 0.0001 at ('c8-100', 'inorder_delay_mean'); flags: c8-100 inorder_delay_mean 0.0001, c8-100 goodput 0.0006
