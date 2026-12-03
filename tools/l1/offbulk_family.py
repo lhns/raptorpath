@@ -132,6 +132,13 @@ def _value_fn(reg):
     return value
 
 
+def trade_inside(ratio, t):
+    """Is the CAND/BASE median ratio inside the trade's band? A clause where lower is worse (goodput: rw.WORSE < 0) has a LOWER band (ratio >= band), every other clause an upper one (ratio <= band)."""
+    if ratio is None:
+        return False
+    return ratio >= t[3] if rw.WORSE.get(t[2], 1) < 0 else ratio <= t[3]
+
+
 def _ratio(base, cand, clause, value=rw.clause_value):
     b = st.median([value(r, clause) for r in base])
     c = st.median([value(r, clause) for r in cand])
@@ -249,7 +256,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     if trade and fam["p"] <= P_FAMILY:
         minus = [st.Pool(p.key, p.rows[:p.nb], p.rows[p.nb:], [x for x in p.clauses if (p.key[0], p.key[1], x[0]) not in tradeset], value, rw.is_bad) for p in pools]
         rest = st.rank_minp([p for p in minus if p.clauses], n_perm, method=method)
-        inside = all((lambda r: r is not None and r <= t[3])(_ratio(cells[(t[0], t[1])]["base"], cells[(t[0], t[1])]["cand"], t[2])) for t in trade if (t[0], t[1]) in cells)
+        inside = all(trade_inside(_ratio(cells[(t[0], t[1])]["base"], cells[(t[0], t[1])]["cand"], t[2]), t) for t in trade if (t[0], t[1]) in cells)
         trade_ok = rest["p"] > P_FAMILY and inside
         fam["p_minus_trade"] = rest["p"]
     arg = fam["argmin"]
@@ -265,6 +272,8 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     fam["confirm"] = confirm_state
     fam["trade"] = "none" if not trade_ok else ",".join("%s/%s/%s" % (t[0], t[1], t[2]) for t in trade)
     fam["trade_ok"] = trade_ok
+    fam["trade_names"] = [t[5] for t in trade if len(t) > 5 and t[5]] if trade_ok else []      # a trade's owner-given name (printed beside a TRADE label)
+    fam["trade_out"] = [(t, r) for t in trade if (t[0], t[1]) in cells and not trade_inside(r := _ratio(cells[(t[0], t[1])]["base"], cells[(t[0], t[1])]["cand"], t[2]), t)]      # trade clauses outside their band
     res.family = fam
     # ---- absolute clauses (5) -------------------------------------------------------------------------------------------------------------------
     abs_fail, abs_hold = [], []
@@ -401,7 +410,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         else:
             fired.append((6, "GUARD-BLIND", "no ACTS stage-cell"))
     if trade_ok:
-        fired.append((7, "TRADE", "family minus trade p=%.4f; trade " % fam.get("p_minus_trade", 1.0) + fam["trade"]))
+        fired.append((7, "TRADE", "family minus trade p=%.4f; trade " % fam.get("p_minus_trade", 1.0) + fam["trade"] + ("".join(" (%s)" % n for n in fam["trade_names"]))))
     if not fired:
         cleared = fam["p"] <= P_FAMILY and _confirmed(confirm_state) is False
         fired.append((8, "IDENTICAL" if identity else ("PASS-AFTER-CONFIRMATION" if cleared else "PASS"), ""))

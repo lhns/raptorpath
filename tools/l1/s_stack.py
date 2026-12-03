@@ -10,6 +10,7 @@ envelope (loopdiag_stack.sh) call it where plan 69 calls s69_score.py. Tables an
 Rows carry the `P69ROW` prefix (s69_score.rows_of reads them) and every field place41b_score / offbulk_rows read: mbps, cpu_cli, cpu_srv, cli_lag_E, srv_lag_E, bytes, inorder_mean, tick_span_s, src, truth_egress_p<i>, the
 T-loss fields, `b48` (R2b) at G c2 / c8 (a reading) and at C (a witness), and the witnesses' readings in `w69`. Witnesses (registration section 4) become row voids:
   S and F1   the bbr_rs echo; [GATES] RWM_HOFF_GATE=1; with DIAG [HOFF] gate=on and hand_bind > 0 at G c2 / c8, A, R, P, M (VOID-INERT); fs_over > 0 is a STOP. F1 adds [GATES] RWM_HOFF_TIMER_WANTED=1 and, with DIAG, timer_wanted=1
+  R4         (stage R, reported) the bbr_rs echo, [GATES] RWM_HOFF_GATE not 1 on either end, with DIAG no [HOFF] gate=on and no hand_bind requirement; the timer scrubbed as on B
   B, B2, Z   quinn's BBR echo, no gate=on, [GATES] RWM_HOFF_GATE not 1, no RWM_HOFF_TIMER_WANTED=1 (S carries none either: the scrub witness), no [QCC] block
   off Bulk   every arm: repair sent and used (cod, rr, fill_coded; none can be read on the diagnostics-off DR rows), the rho echoes, the pacer echo at P and L, the RWM_DELTA echo at M
   stage D    [GATES] RWM_DIAG / RWM_RDIAG / RWM_RTOBS = 0 on both ends, no [DIAG] and no [HOFF] line, the controller echo and the [GATES] RWM_HOFF_GATE token still printed, both CPU fields"""
@@ -74,11 +75,12 @@ def witness_problems(arm, stage, cell, w, diags_off, row=None):
     """-> [(label, text)] of the failed precondition witnesses of one row (registration section 4; this module's docstring)."""
     out = []
     kind = ps.ARM_KIND[arm]
-    want_brs = kind in ("S", "F1")
+    want_brs = kind in ("S", "F1")      # the gate arms
+    want_cc = want_brs or kind == "R4"      # R4 is bbr_rs alone (RWM_QUIC_CC=bbr_rs, the gate off): the controller echo of S, the gate witnesses of B
     gate_tok = [w["gate_echo"]["cli"], w["gate_echo"]["srv"]]
-    if want_brs and w["cc"] != "bbr_rs":
+    if want_cc and w["cc"] != "bbr_rs":
         out.append(("VOID-WITNESS", f"cc-echo={w['cc']} on {arm} (want bbr_rs: 'burst-robust BBR' on the client)"))
-    if not want_brs and w["cc"] != "bbr":
+    if not want_cc and w["cc"] != "bbr":
         out.append(("VOID-WITNESS", f"cc-echo={w['cc']} on {arm} (want quinn's BBR: 'quinn congestion controller: BBR' on the client)"))
     if want_brs:
         if gate_tok != ["1", "1"]:
@@ -92,7 +94,7 @@ def witness_problems(arm, stage, cell, w, diags_off, row=None):
             out.append(("VOID-WITNESS", f"[GATES] RWM_HOFF_TIMER_WANTED={tt[0]}/{tt[1]} on {arm} (want 1 on both ends)"))
     elif "1" in tt:
         out.append(("VOID-WITNESS", f"[GATES] RWM_HOFF_TIMER_WANTED=1 on {arm} (a leaked F1 arm: the shell's env reached the row)"))
-    if not want_brs and w["qcc_block"]:
+    if not want_cc and w["qcc_block"]:
         out.append(("VOID-WITNESS", f"qcc-block-on-{arm} (a stock-BBR row prints no [QCC])"))
     if not diags_off:
         if want_brs:
@@ -130,6 +132,38 @@ def witness_problems(arm, stage, cell, w, diags_off, row=None):
         nulls = null_fields(row)
         if nulls:
             out.append(("VOID-WITNESS", "null-clause-field:" + ",".join(nulls)))
+    return out
+
+
+def _cum_ticks(cli):
+    """[(t, src_sent, cod_sent, src_acked)] of the sender's [DIAG] ticks: `cum=<source sent>/<coded sent>/<source cumulative in-order acked>`."""
+    out = []
+    for ln in cli:
+        if ln.startswith("[DIAG]"):
+            mt, mc = re.search(r" t=([\d.]+)s", ln), re.search(r" cum=(\d+)/(\d+)/(\d+)", ln)
+            if mt and mc:
+                out.append((float(mt.group(1)), int(mc.group(1)), int(mc.group(2)), int(mc.group(3))))
+    return out
+
+
+def _at(tk, k, t):
+    """The cumulative series k (1 source sent, 2 coded sent, 3 source acked) at time t: linear between the two ticks around t, None when t is outside the ticks (a tick series that starts after t or ends before it reads nothing)."""
+    if not tk or t < tk[0][0] or t > tk[-1][0]:
+        return None
+    for a, b in zip(tk, tk[1:]):
+        if a[0] <= t <= b[0]:
+            return a[k] if b[0] == a[0] else a[k] + (b[k] - a[k]) * (t - a[0]) / (b[0] - a[0])
+    return float(tk[-1][k])
+
+
+def r_readings(cli):
+    """Stage R's reported per-row readings from the sender's [DIAG] ticks (never scored): source symbols sent and acked (the cumulative in-order ack) at t = 2 s and 5 s, the steady source rate over 5-11 s (source symbols
+    per second), and the WHOLE-row coded share cod / (cod + src) over every tick including start-up (the scored coded_share reads t >= 5 s only and missed the start-up repair)."""
+    tk = _cum_ticks(cli)
+    out = {k: _at(tk, i, t) for k, i, t in (("src_t2", 1, 2.0), ("ack_t2", 3, 2.0), ("src_t5", 1, 5.0), ("ack_t5", 3, 5.0))}
+    s5, s11 = _at(tk, 1, 5.0), _at(tk, 1, 11.0)
+    out["src_rate_5_11"] = None if s5 is None or s11 is None else (s11 - s5) / 6.0
+    out["coded_share_whole"] = None if not tk or tk[-1][1] + tk[-1][2] <= 0 else tk[-1][2] / (tk[-1][1] + tk[-1][2])
     return out
 
 
@@ -172,6 +206,8 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     r7 = s67.readings(cli, srv, samples=False)
     w["wr_cli"], w["wr_srv"], w["pace_echo"], w["pace_gate_cli"] = r7.get("wr_cli"), r7.get("wr_srv"), r7.get("pace_echo"), r7.get("pace_gate_cli")
     w["fill_coded"], w["rr_med"] = r7.get("fill_coded"), r7.get("rr_med")
+    if st == "R":
+        row["r_read"] = r_readings(cli)      # reported at stage R on every arm
     row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     tok = [x.split("=", 1)[1] for x in (spec[3] if spec else []) if x.startswith("RWM_PERF_RATE_MBIT=")]
     w["pace_ok"] = True if st not in ps.PACED else (bool(w["pace_echo"]) and bool(tok) and w["pace_gate_cli"] == tok[0])
@@ -251,7 +287,7 @@ def stage_report(plan_id, paths, out=print):
             labs[lab] = labs.get(lab, 0) + 1
     out(f"STACKVOIDS {labs or 'none'}")
     for cell in sorted({r["cell"] for r in fin}):
-        for arm in ps.STAGE_ARMS[stage]:
+        for arm in ps.cell_arms(stage, cell):
             rs = [r for r in fin if r["cell"] == cell and r["arm"] == arm]
             if not rs:
                 continue

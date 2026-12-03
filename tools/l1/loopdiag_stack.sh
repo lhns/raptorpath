@@ -2,13 +2,13 @@
 # The stack promotion guard (docs/derivations/reg-bbr-stack-promotion.md; plan_stack.py, s_stack.py, stack_score.py): the SESSION ENVELOPE of LD_PLAN = stack-1 | stack-2 | stack-3.
 # SOURCED by loopdiag_run_all.sh (SK=1) after the locks, the launch precondition, the budget guard, the tools gates and the definitions of run_suites / reuse_prior_tools; it never returns (every path exits).
 # Modelled on loopdiag_offbulk.sh, with the registration fixed in plan_stack.py (no registration file, no environment-selected stage set):
-#   stack-1   stage G (B, B2, Z, S, F1 at the four guard cells) then stage C (B, S at 5 GB)      stack-2   stages A R P M (P before M)      stack-3   stages L, DB, DR (diagnostics off)
+#   stack-1   stage G (B, B2, Z, S, F1 at the four guard cells) then stage C (B, S at 5 GB)      stack-2   stages A (B2 beside B at c8) R (R4 reported) P      stack-3   stages L, M, DB, DR (diagnostics off)
 #   LD_REHEARSE=1 (any token) smokes EVERY stage of all three sessions (`plan_stack.py stages all`), no battery, and records the seats (BINSHA.txt, AMENDMENT-STACK.txt). It BUILDS BASE and CAND from their pinned trees
 #                 (LD_PIN_BASE / LD_PIN_CAND, registered prefixes) or INSTALLS prebuilt ones (LD_BIN_PREBUILT_<SEAT> + LD_BIN_SHA_<SEAT>: the artefacts the registration pins, built in Docker; offbulk's rehearsal refuses prebuilt).
 #                 A launch INSTALLS the rehearsal's binaries by sha (prebuilt + LD_BIN_SHA_<SEAT>) and builds nothing; LD_RUN_SKR names the rehearsal's run dir (ABORT-REHEARSAL-SK).
-# Seats: BASE = main's release binary, BASE2 = a second install of the SAME artefact (stage G's B2 arm), CAND = gate-cpu-up. Every binary's sha must equal its registered pin (plan_stack.PIN_SHA; LD_TEST_SEAMS=1 waives it).
+# Seats: BASE = main's release binary, BASE2 = a second install of the SAME artefact (the B2 arm of stage G and of stage A at c8), CAND = gate-cpu-up. Every binary's sha must equal its registered pin (plan_stack.PIN_SHA; LD_TEST_SEAMS=1 waives it).
 # The duplicate-sha abort keeps aborting BASE == CAND and BASE2 == CAND; its one NAMED exception is the BASE / BASE2 pair, and a BASE2 that is not BASE's sha is ABORT-SEAT.
-# Budgets (plan_stack.py budget): stack-1 11 886 s, stack-2 15 980 s, stack-3 7 100 s under LD_HARD = launch + 4.5 h; the rehearsal 4 500 s. A stage with under max(1 800, its seconds + 600) left is not started (ABORT-BUDGET, rc 8),
+# Budgets (plan_stack.py budget): stack-1 11 886 s, stack-2 13 820 s, stack-3 10 580 s under LD_HARD = launch + 4.5 h; the rehearsal 4 500 s. A stage with under max(1 800, its seconds + 600) left is not started (ABORT-BUDGET, rc 8),
 # a cut stage is scored at the n it reached and reads no PASS (TRUNCATED, rc 7), a replacement run (inside the battery: plan_stack.py replace, at most 4 slots a stage, a CAND-seat crash is never replaced) needs 900 s.
 # A STOP (fs_over > 0 on an S / F1 row) is a label in the stage's stops sidecar and a STOP marker, not a failure: the stage ran its table and is scored; PASS is withheld.
 # Abort classes: ABORT-SEAT, ABORT-BUILD, ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET, ABORT-SEAM, ABORT-REHEARSAL-SK, ABORT-SCORE.
@@ -17,7 +17,7 @@ SKSESSION="$PLAN"
 case "$PLAN" in stack-1|stack-2|stack-3) ;; *) fail_all "ABORT-PLAN plan $PLAN is not a stack session (stack-1|stack-2|stack-3)" ;; esac
 if [ "$REHEARSE" = 1 ]; then SKSTAGES=($(python3 ./plan_stack.py stages all)); else SKSTAGES=($(python3 ./plan_stack.py stages "$SKSESSION")); fi
 [ "${#SKSTAGES[@]}" -gt 0 ] || fail_all "ABORT-PLAN plan $PLAN has no stage; NOTHING WAS RUN"
-SKNEED=()      # the seats this session's stages run, in registered order (BASE2 only where stage G runs)
+SKNEED=()      # the seats this session's stages run, in registered order (BASE2 only where stages G and A run)
 for _s in $(python3 ./plan_stack.py session-seats); do
   for _st in "${SKSTAGES[@]}"; do
     case " $(python3 ./plan_stack.py stage-seats "$_st") " in *" $_s "*) SKNEED+=("$_s"); break ;; esac

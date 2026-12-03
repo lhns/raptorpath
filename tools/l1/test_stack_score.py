@@ -286,5 +286,84 @@ gl = []
 ss.stage_g(ledger("G", GC, ("B", "S")), NP, gl.append)
 check("stage G is read on the exact null by default (the v3 header names it); the registered v2 continuity line stays Monte Carlo", any("the EXACT null over all" in l for l in gl) and any("V2-CONTINUITY" in l for l in gl), gl[:2])
 
+# ── stage R: the R4 arm (bbr_rs alone, gate off), the reported per-row readings, the named owner trade (Realtime goodput, lower band 0.98) ──
+import s_stack as sk  # noqa: E402
+
+r = stub.stub_row("stR", "c2-100", "R4")
+check("R4 row (bbr_rs echo, [GATES] without RWM_HOFF_GATE=1, [HOFF] gate=off): LIVE, no hand_bind requirement", r["status"] == "LIVE" and not r["problems"] and not r["stop69"], (r["status"], r["problems"]))
+r = stub.stub_row("stR", "c2-100", "R4", extra_env={"RWM_HOFF_GATE": "1"})
+check("red: an R4 row whose gate switch leaked (RWM_HOFF_GATE=1 in [GATES], gate=on under DIAG) is VOID-WITNESS", r["status"] == "VOID-WITNESS" and any("RWM_HOFF_GATE=1" in p for p in r["problems"]) and any("gate=on" in p for p in r["problems"]), (r["status"], r["problems"]))
+r = stub.stub_row("stR", "c2-100", "R4", extra_env={"RWM_QUIC_CC": "bbr"})
+check("red: an R4 row without the bbr_rs echo is VOID-WITNESS", r["status"] == "VOID-WITNESS" and any("cc-echo" in p for p in r["problems"]), (r["status"], r["problems"]))
+r = stub.stub_row("stR", "c2-100", "R4", extra_env={"RWM_HOFF_TIMER_WANTED": "1"})
+check("red: the F1 timer switch reaching an R4 row is VOID-WITNESS (scrubbed as on B)", r["status"] == "VOID-WITNESS", (r["status"], r["problems"]))
+
+
+def tick_lines(n, src_per_s=100, cod_per_s=10, ack_per_s=90):
+    return [f"[DIAG] t={t}.0s cum={src_per_s * t}/{cod_per_s * t}/{ack_per_s * t}" for t in range(1, n + 1)]
+
+
+rr = sk.r_readings(tick_lines(12))
+check("r_readings on a synthetic tick series (100 src, 10 cod, 90 acked per second, ticks 1..12 s): sent / acked at 2 s and 5 s, the 5-11 s rate, the whole-row coded share",
+      rr == {"src_t2": 200.0, "ack_t2": 180.0, "src_t5": 500.0, "ack_t5": 450.0, "src_rate_5_11": 100.0, "coded_share_whole": 120 / 1320}, rr)
+rr = sk.r_readings(["[DIAG] t=1.5s cum=150/15/135", "[DIAG] t=2.5s cum=250/25/225", "[DIAG] t=6.0s cum=600/60/540"])
+check("r_readings interpolates linearly between ticks (2 s lies between 1.5 and 2.5) and reads None, never 0, beyond the last tick (no 11 s tick: no rate) or before the first",
+      rr["src_t2"] == 200.0 and rr["ack_t2"] == 180.0 and rr["src_t5"] is not None and rr["src_rate_5_11"] is None and sk.r_readings(["[DIAG] t=3.0s cum=300/30/270"])["src_t2"] is None, rr)
+rr = sk.r_readings([])
+check("r_readings on a row with no [DIAG] ticks: every field None", all(v is None for v in rr.values()) and set(rr) == set(ss.R_READINGS), rr)
+rr = sk.r_readings(["[DIAG] t=1.0s cum=100/50/90", "[DIAG] t=2.0s cum=200/100/180"])
+check("the whole-row coded share counts start-up repair: cod / (cod + src) over the last tick = 1/3 on a row with 50 coded per 100 source from t = 0", abs(rr["coded_share_whole"] - 100 / 300) < 1e-12, rr)
+for arm in ("B", "Z", "S", "R4"):
+    r = stub.stub_row("stR", "c2-100", arm)
+    check(f"stage R {arm} stub row: every reported reading is non-null", set(r["r_read"]) == set(ss.R_READINGS) and all(v is not None for v in r["r_read"].values()), r.get("r_read"))
+check("only stage R rows carry r_read", "r_read" not in stub.stub_row("stA", "c2-100", "S") and "r_read" not in stub.stub_row("stG", "c2-100", "S"))
+
+# the stack scorer prints the readings per arm and R4/B, S/R4 per clause
+st_r = core_ledger()
+rows_r = st_r["R"] + ledger("R", ("c2-100",), ("R4",))
+for x in rows_r:
+    x["r_read"] = {k: 1000.0 + (3 if x["arm"] == "R4" else 0) for k in ss.R_READINGS}
+lines = []
+ss.reported_r(rows_r, lines.append)
+check("reported_r prints, per arm (B, Z, S, R4) and per reading, n / median / range, and R4/B and S/R4 per clause with the cell medians",
+      sum(1 for x in lines if x.startswith("REPORTED R-READ")) == 4 * len(ss.R_READINGS) and any(x.startswith("REPORTED R-READ R4 src_t2 n=12/12 median 1003 range 1003..1003") for x in lines)
+      and any(x.startswith("REPORTED R4/B R/c2-100 goodput ") for x in lines) and any(x.startswith("REPORTED S/R4 R/c2-100 cpu_cli/GB ") for x in lines) and sum(1 for x in lines if "R4/B" in x) == 7, lines[:3])
+lines = []
+ss.reported_r(st_r["R"], lines.append)
+check("without R4 rows: one line says so, nothing is computed", lines[-1] == "REPORTED R4-vs-B / S-vs-R4: no R4 rows")
+lines = []
+a = ss.score_session(core_ledger(), n_perm=NP, owed={}, out=lines.append)
+check("score_session carries the R4 readings and R4's rows never enter the core family (S against B only): the A/A verdict stays PASS and no R4 clause is scored", any(x.startswith("REPORTED R4/B") for x in lines) is False and a["core"]["verdict"] == "PASS", a["core"]["verdict"])
+st4 = core_ledger()
+st4["R"] = st4["R"] + ledger("R", ("c2-100",), ("R4",), f={("c2-100", "R4"): {"mbps": 0.5}})
+for x in st4["R"]:
+    if x["arm"] == "R4":
+        x["r_read"] = {k: 1.0 for k in ss.R_READINGS}
+lines = []
+a = ss.score_session(st4, n_perm=NP, owed={}, out=lines.append)
+check("an R4 with half the goodput changes no verdict (reported, never scored) and is printed R4/B", a["core"]["verdict"] == "PASS" and any(x.startswith("REPORTED R4/B R/c2-100 goodput") and "ratio=0.5" in x for x in lines), a["core"]["verdict"])
+
+# the named owner trade: R c2 goodput S/B >= 0.98 (a lower band, goodput is higher-is-better)
+check("the core trade list carries R c2 goodput with the lower band 0.98 and its owner name", ss.REALTIME_GOODPUT in ss.CORE_TRADE and ss.REALTIME_GOODPUT[3] == 0.98 and ss.REALTIME_GOODPUT[5] == "Realtime goodput, owner item 17b")
+stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.985}})
+lines = []
+a = ss.score_session(stages, n_perm=NP, owed={}, out=lines.append)
+fm = a["core"]["res"].family
+check("R c2 goodput S/B 0.985 (inside the 0.98 band) is the only failure: the family fails, minus the trade it reads clean, the label is TRADE and names 'Realtime goodput, owner item 17b'",
+      a["core"]["verdict"] == "TRADE" and fm["trade_ok"] and fm["trade_names"] == ["Realtime goodput, owner item 17b"] and any(x.startswith("CORE-TRADE-NAMED Realtime goodput, owner item 17b") for x in lines)
+      and not any(x.startswith("named owner trade:") for x in lines), (a["core"]["verdict"], fm.get("p"), fm.get("p_minus_trade"), fm.get("trade"), [x for x in lines if "TRADE" in x]))
+stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.97}})
+lines = []
+a = ss.score_session(stages, n_perm=NP, owed={}, out=lines.append)
+fm = a["core"]["res"].family
+check("R c2 goodput S/B 0.97 (below 0.98) is not a trade: the family's own rule stands (HOLD-CONFIRM, FAIL once confirmed) and the line 'named owner trade: Realtime goodput below 0.98' is printed",
+      a["core"]["verdict"] in ("HOLD-CONFIRM", "FAIL") and not fm["trade_ok"] and any(x.startswith("named owner trade: Realtime goodput below 0.98") for x in lines) and not any(x.startswith("CORE-TRADE-NAMED") for x in lines), (a["core"]["verdict"], [x for x in lines if "owner" in x]))
+stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.985}, ("A", "c2-100", "S"): {"cpu_cli": 1.30}})
+a = ss.score_session(stages, n_perm=NP, owed={}, out=quiet)
+check("goodput inside the band plus a failure that is no trade (client CPU +30 % at A c2, outside 1.12): not TRADE", a["core"]["verdict"] != "TRADE" and not a["core"]["res"].family["trade_ok"], a["core"]["verdict"])
+stages = core_ledger({("A", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}, ("R", "c2-100", "S"): {"mbps": 0.99}})
+a = ss.score_session(stages, n_perm=NP, owed={}, out=quiet)
+check("goodput S/B 0.99 and CPU +8 %: every trade ratio inside its band, the label TRADE", a["core"]["verdict"] == "TRADE", a["core"]["verdict"])
+
 print("FAILS", fails)
 sys.exit(1 if fails else 0)

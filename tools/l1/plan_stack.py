@@ -3,10 +3,10 @@
 (docs/derivations/reg-bbr-stack-promotion.md sections 1, 2, 4, 6; the off-Bulk form docs/derivations/guard-offbulk.md). The seat table, the stage and arm tables, the row specs, the pins, the
 budget; the row parser and witnesses are s_stack.py, the scorer stack_score.py, the envelope loopdiag_stack.sh. No registration file: every constant here is the registered one.
 
-Sessions (LD_PLAN):  stack-1  stages G then C     stack-2  stages A R P M (P before M)     stack-3  stages L DB DR     LD_REHEARSE=1 with any token smokes every stage of all three sessions.
+Sessions (LD_PLAN):  stack-1  stages G then C     stack-2  stages A R P     stack-3  stages L M DB DR     LD_REHEARSE=1 with any token smokes every stage of all three sessions.
 Battery plans:      stG stC stA stR stP stM stL stDB stDR (one per stage; the battery's P69 row path reads this file through P69PY / P69SC / P69STR).
 Seats:              BASE = main's release binary; BASE2 = a second install of the SAME artefact (stage G's B' arm); CAND = gate-cpu-up. Pins are registered sha256 values (PIN_SHA) and commit prefixes (PIN_PREFIX).
-Arms:               B (BASE, no env)  B2 (BASE2; stage G)  Z (CAND, no env)  S (CAND, RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1)  F1 (S + RWM_HOFF_TIMER_WANTED=1)  Boff / Soff / F1off (stage D: B / S / F1 + the LD_DIAGS=off token).
+Arms:               B (BASE, no env)  B2 (BASE2; stage G, and stage A at c8 only)  R4 (CAND, RWM_QUIC_CC=bbr_rs alone, the gate off: stage R only, reported never scored)  Z (CAND, no env)  S (CAND, RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1)  F1 (S + RWM_HOFF_TIMER_WANTED=1)  Boff / Soff / F1off (stage D: B / S / F1 + the LD_DIAGS=off token).
 
     plan_stack.py plan <stX> [smoke]            `cell store arm seed rep group` per line (the smoke is group 0)     plan_stack.py count <stX> [smoke]
     plan_stack.py slot <stX> <group> <arm> | slots <stX> <group>     the binary slot of an arm in a group / an `<arm> <j>` line per arm (the battery installs a fresh copy of each arm's seat binary at <slot root>/slot-<j>/raptorpath)
@@ -59,23 +59,23 @@ SAME_BINARY_PAIR = ("BASE", "BASE2")
 DIAGS_OFF = plan69.DIAGS_OFF                 # the battery's own token LD_DIAGS=off (never a driver env)
 S_ENV = ["RWM_QUIC_CC=bbr_rs", "RWM_HOFF_GATE=1"]
 F1_ENV = S_ENV + ["RWM_HOFF_TIMER_WANTED=1"]
-ARM_SEAT = {"B": "BASE", "B2": "BASE2", "Z": "CAND", "S": "CAND", "F1": "CAND", "Boff": "BASE", "Soff": "CAND", "F1off": "CAND"}
-ARM_KIND = {"B": "B", "B2": "B", "Z": "Z", "S": "S", "F1": "F1", "Boff": "B", "Soff": "S", "F1off": "F1"}
-ARM_ENV = {"B": [], "B2": [], "Z": [], "S": list(S_ENV), "F1": list(F1_ENV), "Boff": [DIAGS_OFF], "Soff": S_ENV + [DIAGS_OFF], "F1off": F1_ENV + [DIAGS_OFF]}
+ARM_SEAT = {"B": "BASE", "B2": "BASE2", "Z": "CAND", "S": "CAND", "F1": "CAND", "R4": "CAND", "Boff": "BASE", "Soff": "CAND", "F1off": "CAND"}
+ARM_KIND = {"B": "B", "B2": "B", "Z": "Z", "S": "S", "F1": "F1", "R4": "R4", "Boff": "B", "Soff": "S", "F1off": "F1"}
+ARM_ENV = {"B": [], "B2": [], "Z": [], "S": list(S_ENV), "F1": list(F1_ENV), "R4": ["RWM_QUIC_CC=bbr_rs"], "Boff": [DIAGS_OFF], "Soff": S_ENV + [DIAGS_OFF], "F1off": F1_ENV + [DIAGS_OFF]}
 DIAG_OFF_ARMS = ("Boff", "Soff", "F1off")
 
 # ── stages ──
 STAGES = ("G", "C", "A", "R", "P", "M", "L", "DB", "DR")
-SESSION = {"stack-1": ("G", "C"), "stack-2": ("A", "R", "P", "M"), "stack-3": ("L", "DB", "DR")}      # P before M (the stage that carries F1's rows is not the one cut)
-STAGE_ARMS = {"G": ("B", "B2", "Z", "S", "F1"), "C": ("B", "S"), "A": ("B", "Z", "S"), "R": ("B", "Z", "S"), "P": ("B", "Z", "S", "F1"), "M": ("B", "Z", "S"), "L": ("B", "S"),
+SESSION = {"stack-1": ("G", "C"), "stack-2": ("A", "R", "P"), "stack-3": ("L", "M", "DB", "DR")}      # M moved to session 3: stage A's B2 rows at c8 (+12 rows) and stage R's R4 rows (+12) would put stack-2 over LD_HARD with M
+STAGE_ARMS = {"G": ("B", "B2", "Z", "S", "F1"), "C": ("B", "S"), "A": ("B", "B2", "Z", "S"), "R": ("B", "Z", "S", "R4"), "P": ("B", "Z", "S", "F1"), "M": ("B", "Z", "S"), "L": ("B", "S"),
               "DB": DIAG_OFF_ARMS, "DR": DIAG_OFF_ARMS}
-CELL_ARMS = {}      # (stage, cell) -> the arms that cell runs when they are fewer than the stage's (none registered at present)
+CELL_ARMS = {("A", C2): ("B", "Z", "S")}      # stage A: the second BASE seat (B2) runs at c8 only; B2 against B there is the off-Bulk A/A, reported
 STAGE_CELLS = {"G": (C1S, C1D, C2, C8), "C": (C1S, C1D), "A": (C2, C8), "R": (C2,), "P": (C2,), "M": (C2,), "L": (C2,), "DB": (C2,), "DR": (C2,)}
 STAGE_HINT = {"G": "bulk", "C": "bulk", "A": "auto", "R": "realtime", "P": "auto", "M": "auto", "L": "realtime", "DB": "bulk", "DR": "realtime"}
 CORE = ("A", "R", "P", "M")                   # the off-Bulk stages (witnesses: repair sent and used; rho echoes)
 OFF_BULK = ("A", "R", "P", "M", "L", "DR")
 PACED = ("P", "L")
-SEAT_PRESENCE = {"G": ("BASE", "BASE2", "CAND")}
+SEAT_PRESENCE = {"G": ("BASE", "BASE2", "CAND"), "A": ("BASE", "BASE2", "CAND")}
 PLAN_STAGE = {"st" + s: s for s in STAGES}
 STAGE_PLAN = {s: "st" + s for s in STAGES}
 
@@ -210,7 +210,7 @@ REHEARSAL_S = 4500
 HARD_OFFSET_S = int(4.5 * 3600)              # LD_HARD = launch + 4.5 h
 CAP_S = 5 * 3600
 MIN_STAGE_S, MIN_REPL_S = plan69.MIN_STAGE_S, plan69.MIN_REPL_S      # plan 67's rule: no stage with under 1 800 s left; no replacement run with under 900 s
-REGISTERED_BUDGET_S = {"stack-1": 11886, "stack-2": 15980, "stack-3": 7100}
+REGISTERED_BUDGET_S = {"stack-1": 11886, "stack-2": 13820, "stack-3": 10580}
 ROW_BOUND_S = 215                            # the battery's own per-row bound (loopdiag_battery.sh LD_BLOCK_ROW_S default)
 
 

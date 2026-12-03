@@ -4971,6 +4971,10 @@ def case_stack(plan, path):
         if path == "full" and "BASE2" in seats_run:
             sb2 = {r["arm"] for r in lg[stages_all[0]]}
             check(f"{tag}: the {stages_all[0].upper()} ledger has B2 rows (BASE2: a second install of BASE) beside B", sb2 >= {"B", "B2"}, (sb2, plan))
+        if path == "full" and "r" in stages_all:
+            rl = [r for r in lg["r"] if r["status"] == "LIVE"]
+            check(f"{tag}: every LIVE stage R row (arms B Z S R4) carries the reported readings, none null (src / acked at 2 s and 5 s, the 5-11 s rate, the whole-row coded share)",
+                  rl and {r["arm"] for r in rl} == {"B", "Z", "S", "R4"} and all(r.get("r_read") and all(v is not None for v in r["r_read"].values()) for r in rl), [(r["arm"], r.get("r_read")) for r in rl if not r.get("r_read") or any(v is None for v in r["r_read"].values())][:3])
         if path == "full":
             # randomised binary slots: every row ran the group's fresh copy of its seat's binary, the path changes across groups, and every slot file holds its arm's seat sha
             paths, bad = {}, []

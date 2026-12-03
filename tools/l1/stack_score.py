@@ -23,6 +23,9 @@ HELD_CELLS = ("A/c8-100", "L/c2-100")          # form 5.3 as the registration li
 TRADE_BAND = 1.12
 TRADE_SOURCE = "S06 server CPU flag (coordinator-declared band)"
 CORE_TRADE = [(s, "c2-100", c, TRADE_BAND, TRADE_SOURCE) for s in CORE_STAGES for c in ("cpu_cli/GB", "cpu_srv/GB")]
+# the named owner trade (lower band, goodput is higher-is-better): at R c2 the S/B goodput median may fall to 0.98 (item 17b's store-law default); the source arm is S, same stage. Outside it the family's own rule stands (a failure)
+REALTIME_GOODPUT = ("R", "c2-100", "goodput", 0.98, "item 17b store-law default 0.98 (source arm S, stage R)", "Realtime goodput, owner item 17b")
+CORE_TRADE = CORE_TRADE + [REALTIME_GOODPUT]
 R2B_MEDIAN, R2B_ROW = 0.05, 0.25
 A2_CELLS = {("G", "c2-100"), ("G", "c8-100"), ("C", "c1s-400"), ("C", "c1d-400")}
 A8_STAGES = ("G", "C")          # the Bulk stages; the core's T-loss is offbulk_family's (stage cells A R P M L)
@@ -177,6 +180,28 @@ def _fmt(x):
 
 
 # ── the core ──
+def reported_r(rows, out=print):
+    """Stage R's reported readings (never scored): per arm the median and range of the [DIAG]-tick readings (source symbols sent / acked at 2 s and 5 s, the steady source rate 5-11 s, the whole-row coded share), then R4 against B and S against R4
+    per clause (cell medians and their ratio)."""
+    rows = [r for r in final_rows(rows) if r.get("stage") == "R" and r.get("status") == "LIVE"]
+    arms = [a for a in ("B", "Z", "S", "R4") if any(r["arm"] == a for r in rows)]
+    for a in arms:
+        rr = [r for r in rows if r["arm"] == a]
+        for k in R_READINGS:
+            v = [x for x in ((r.get("r_read") or {}).get(k) for r in rr) if x is not None]
+            out(f"REPORTED R-READ {a} {k} n={len(v)}/{len(rr)} median {_fmt(_med(v))} range {_fmt(min(v)) if v else '-'}..{_fmt(max(v)) if v else '-'}")
+    if "R4" not in arms:
+        out("REPORTED R4-vs-B / S-vs-R4: no R4 rows")
+        return
+    for num, den, label in (("R4", "B", "R4/B"), ("S", "R4", "S/R4")):
+        for clause in rw.CLAUSES:
+            n_, d_ = [_med([rw.clause_value(r, clause) for r in rows if r["cell"] == "c2-100" and r["arm"] == x]) for x in (num, den)]
+            out(f"REPORTED {label} R/c2-100 {clause} {num}={_fmt(n_)} {den}={_fmt(d_)} ratio={_fmt(None if not d_ or n_ is None else n_ / d_)}")
+
+
+R_READINGS = ("src_t2", "ack_t2", "src_t5", "ack_t5", "src_rate_5_11", "coded_share_whole")
+
+
 def core_reg(cand, variant="law", trade=True):
     """The off-Bulk family's registration for the stack guard: the exact null on every pool (`null: exact`), no gauge."""
     return {"variant": variant, "base_arm": "B", "cand_arm": cand, "law": None, "trade": list(CORE_TRADE) if trade else [], "readouts": {}, "fixes_input": None, "members": [], "bounds": [], "pins": {}, "null": "exact"}
@@ -201,8 +226,13 @@ def core(stages, held_cells, n_perm, owed, out=print):
     tres = pb.GUARD_SETS["v3"]["trade_res"]
     for t in CORE_TRADE:
         cl = next((c for c in res.clauses if (c["stage"], c["cell"], c["clause"]) == t[:3]), None)
-        if cl is not None:
+        if cl is not None and t[2] in tres:
             out(f"CORE-TRADE-RESOLUTION {t[0]}/{t[1]} {t[2]} S/B={_fmt(cl['ratio'])} band {t[3]} res {tres[t[2]]}: {pb.trade_reading(cl['ratio'], t[2], t[3], tres)} (RESOLVED iff |ratio - band| > res; EDGE: within the measurement's resolution, the label is unchanged)")
+    for nm in fm.get("trade_names") or []:
+        out(f"CORE-TRADE-NAMED {nm}: inside its band, the label is TRADE")
+    for t, r in fm.get("trade_out") or []:
+        if len(t) > 5 and t[5]:
+            out(f"named owner trade: {t[5].split(',')[0]} below {t[3]} (S/B {_fmt(r)}): not a trade, the family's own rule stands")
     for rd in res.readouts:
         out(f"CORE-READOUT {rd['name']} {rd['stage']}/{rd['cell']} moved={rd['moved']} p2={rd['p2']:.4f} (reported, not predicted)")
     for line in res.abs_lines:
@@ -214,6 +244,8 @@ def core(stages, held_cells, n_perm, owed, out=print):
         ident = zr.verdict
         out(f"REPORTED Z-vs-B identity variant (A R P M): {ident} family p={_g(zr.family['p'])} argmin {zr.family.get('argmin_label')}")
     b2 = b2_vs_b(st, owed, n_perm, out)
+    if st.get("R"):
+        reported_r(st["R"], out)
     return {"verdict": verdict, "res": res, "identity": ident, "dropped": dropped, "b2": b2}
 
 

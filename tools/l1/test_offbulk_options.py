@@ -117,5 +117,10 @@ check("... direction down reads the mirror image: a move down is as predicted (A
 # default unchanged on an existing-style fixture
 dflt = run(stages=moved)
 check("the default (option absent) output is unchanged: no gauge clause, law variant PASS with ACTS", dflt.verdict == "PASS" and not any(c["clause"] == "law-gauge" for c in dflt.clauses) and dflt.family["n_clauses"] == 4, (dflt.verdict, dflt.family["n_clauses"]))
+# a trade band is an upper band on a lower-is-better clause and a LOWER band on a higher-is-better one (goodput)
+ti = fam.trade_inside
+check("trade_inside: CPU clauses are upper bands (ratio <= band), goodput a lower band (ratio >= band); an unread ratio is outside",
+      ti(1.10, ("A", "c2-100", "cpu_cli/GB", 1.12)) and not ti(1.13, ("A", "c2-100", "cpu_cli/GB", 1.12)) and ti(0.98, ("R", "c2-100", "goodput", 0.98)) and ti(1.0, ("R", "c2-100", "goodput", 0.98))
+      and not ti(0.979, ("R", "c2-100", "goodput", 0.98)) and not ti(None, ("R", "c2-100", "goodput", 0.98)) and not ti(None, ("A", "c2-100", "cpu_cli/GB", 1.12)))
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
