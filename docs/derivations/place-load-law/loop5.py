@@ -16,6 +16,7 @@ Laws (load term; base (1/2 + eps_i) w_i; c_i = E_i/ref + eps_i/(1-eps_i), ref = 
   wait    q = (w - w0)+, w0 = 16 / 50 ms
   lin     k q (k = 1: the honest wait; 2.5: about the linearised stability limit; 10: the static model's best)
   toll    q + (I/s) q^2
+  excessx the excess term x k (gain on the count-driven input)
 Usage: python -I loop5.py > loop5.out
 """
 import math
@@ -35,13 +36,15 @@ R_HOLD = 38
 CTRL = 11319.0                    # the pooled control's rate (fluid4 C), datagrams/s
 
 
-def law_costs(form, s, w, I, T, k=10.0):
+def law_costs(form, s, w, I, T, k=10.0, floor=W0):
     ref = min(s)
     c = []
     for i in (0, 1):
-        q = max(w[i] - W0[i], 0.0)
+        q = max(w[i] - floor[i], 0.0)
         if form == "excess":
             load = max(I[i] - WOR[i], 0.0) / WOR[i] * s[i]
+        elif form == "excessx":  # the excess term scaled by k: more gain on the same, count-driven input
+            load = k * max(I[i] - WOR[i], 0.0) / WOR[i] * s[i]
         elif form == "wait":
             load = q
         elif form == "lin":
@@ -56,7 +59,7 @@ def law_costs(form, s, w, I, T, k=10.0):
     return e[1] / (e[0] + e[1])
 
 
-def run(form, W, batch=1, pace=1.25, T=0.15, dur=20.0, warm=5.0, seed=1, k=10.0, probe=20):
+def run(form, W, batch=1, pace=1.25, T=0.15, dur=20.0, warm=5.0, seed=1, k=10.0, probe=20, floor=W0):
     rng = random.Random(seed)
     pacerq = [deque(), deque()]        # (t_handoff)
     link = [deque(), deque()]          # (t_handoff, t_release)
@@ -95,7 +98,7 @@ def run(form, W, batch=1, pace=1.25, T=0.15, dur=20.0, warm=5.0, seed=1, k=10.0,
         # placement of freed slots
         pend += free
         free = 0
-        S = law_costs(form, s, w, I, T, k)
+        S = law_costs(form, s, w, I, T, k, floor)
         while pend >= batch:
             leg = 1 if rng.random() < S else 0
             for _ in range(batch):
@@ -178,6 +181,23 @@ def main():
                 print(f"{name} {batch} {W} | {r['gp'] / ctl:.3f} {r2['gp'] / ctl:.3f} | {r['S']:.3f} "
                       f"[{r['Sp5']:.3f}, {r['Sp95']:.3f}] {r['Ssd']:.3f} | {r['per']:.0f} | {r['s0']:.1f} {r['w0']:.1f} | "
                       f"{r['lq0']:.1f} {r['pq0']:.1f} | {r['q1']:.1f}", flush=True)
+    print()
+    print("Gain against input lag (batch 1): the excess term scaled x2 / x4 / x8 reads the outstanding count, which")
+    print("moves at hand-off; the linear laws and the toll read the wire SRTT, a loop late.")
+    for k in (2.0, 4.0, 8.0):
+        for W in (288, 304, 320):
+            r = run("excessx", W, k=k)
+            print(f"excess x{k:g} {W} | {r['gp'] / ctl:.3f} | S {r['S']:.3f} [{r['Sp5']:.3f}, {r['Sp95']:.3f}] sd {r['Ssd']:.3f} | "
+                  f"fast link q {r['lq0']:.1f} | slow q {r['q1']:.1f}", flush=True)
+    print()
+    print("Floors: the traced queue-free loops (trace8.out: leg 0 about 14.5 ms, leg 1 about 44 ms) against 16 / 50")
+    for form, k in (("toll", 0), ("lin", 1.0), ("lin", 2.5)):
+        name = form if form != "lin" else f"lin{k:g}"
+        for fl in ((14.5, 44.0), (14.5, 50.0), (16.0, 44.0)):
+            for W in (288, 304, 320):
+                r = run(form, W, k=k, floor=fl)
+                print(f"{name} floors {fl[0]}/{fl[1]} W {W} | {r['gp'] / ctl:.3f} | S {r['S']:.3f} [{r['Sp5']:.3f}, "
+                      f"{r['Sp95']:.3f}] sd {r['Ssd']:.3f} | fast link q {r['lq0']:.1f} | slow q {r['q1']:.1f}", flush=True)
     print()
     print("Sensitivity at W 304, batch 1: idle-leg probe interval (ms; 0 = none) and the law's temperature")
     for form, k in (("toll", 0), ("lin", 10.0), ("lin", 2.5), ("excess", 0)):
