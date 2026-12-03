@@ -1,6 +1,6 @@
 # ADR-0085: Leg rejoin: session binding, revival, close codes and session end
 
-## Status: Proposed (2026-12-03; not accepted). Derivation: `docs/derivations/leg-liveness.md` §8. Wire change: its own `PROTOCOL_VERSION` bump, independent of ADR-0084 (see Protocol version below), refused on mismatch as ADR-0010 requires.
+## Status: Accepted (2026-12-03, by the coordinator under the owner's delegation, after four review passes; owner notified of the v11 sequencing). Derivation: `docs/derivations/leg-liveness.md` §8. Wire change: its own `PROTOCOL_VERSION` bump, independent of ADR-0084 (see Protocol version below), refused on mismatch as ADR-0010 requires.
 
 ## Context
 
