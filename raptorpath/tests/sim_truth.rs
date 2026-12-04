@@ -376,7 +376,9 @@ fn loss_feed_excludes_local_drops() {
 fn bound_cell(env: Vec<(&'static str, String)>, port: u16, label: &str) {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut env = env;
-    env.push(("RWM_TEST_DGRAM_SNDBUF", "65536".into()));
+    if !env.iter().any(|e| e.0 == "RWM_TEST_DGRAM_SNDBUF") {
+        env.push(("RWM_TEST_DGRAM_SNDBUF", "65536".into()));
+    }
     let r = run(&Scenario {
         seed: SEED,
         paths: 1,
@@ -428,10 +430,14 @@ fn bound_cell(env: Vec<(&'static str, String)>, port: u16, label: &str) {
     );
 }
 
+/// With the 64 KiB buffer the ACK_MERGE=0 cell never fills quinn's queue (it
+/// finishes in 4.7 s of virtual time with `full = 0` and feeds the estimator
+/// once), so the arm is exercised at 16 KiB, where it evicts (about 2 800
+/// drops against about 350 wire losses) and feeds nearly every drop as loss:
+/// the fed excess is 98 % of the logged drops, so the bound binds.
 #[test]
-#[ignore = "not exercised in the sim on the in-flight stack: with RWM_ACK_MERGE=0 the cell evicts nothing and the estimator is fed once (lfe0=1); kept to re-check the arm"]
 fn loss_feed_bound_per_batch_ack() {
-    bound_cell(vec![("RWM_ACK_MERGE", "0".into())], 47_560, "per-batch Ack");
+    bound_cell(vec![("RWM_ACK_MERGE", "0".into()), ("RWM_TEST_DGRAM_SNDBUF", "16384".into())], 47_560, "per-batch Ack");
 }
 
 #[test]

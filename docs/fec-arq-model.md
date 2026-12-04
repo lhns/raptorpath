@@ -5114,9 +5114,9 @@ an empty log feeds the shipped pair bit for bit. Not applied: the per-batch
 `Ack` arm (a lost `Ack` loses its charge, so there is no frontier to
 release against) and `RWM_LOSS_SENT_TRUTH` (its `symbols_sent` is counted
 before quinn, so it includes the evicted datagrams); both feed the drops as
-loss. `ldm` counts nothing under the sent-truth arm. The sent-truth arm has
-a bounding test; the per-batch arm's is currently not exercised by the sim
-(see below).
+loss, and each carries a bounding test (`loss_feed_bound_sent_truth`,
+`loss_feed_bound_per_batch_ack`). `ldm` counts nothing under the sent-truth
+arm.
 
 Why the laws need ε and not `(L + D)/E`: at a full drop-oldest queue every
 hand-off evicts one older datagram, so repair bought against `D` displaces

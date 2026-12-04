@@ -439,7 +439,7 @@ S changes the release binary (`binid: expected-change`). It does not change the 
 | `loss_feed_law_is_absolute_and_windowed` (2.5 % link loss, unpaced, 64 KiB) | logged 873 = quinn's accepted − transmitted 873, `ldr` 0; fed loss count 2 517 against 2 572 wire losses; every tick within the window |
 | `loss_feed_law_holds_at_low_loss` (0.5 %, paced 38 Mbit/s, 4 KiB) | 324 drops against 181 wire losses; fed count 169 (a drop-counting feed would read about 505) |
 | `loss_feed_bound_sent_truth` | passes (fed loss 506 against 1 168 wire losses with 1 080 drops: the arm under-reads, within the bound) |
-| `loss_feed_bound_per_batch_ack` | **ignored**: on the stack with `RWM_ACK_MERGE=0` the cell evicts nothing and the estimator is fed once (`lfe0=1`), so the arm is not exercised in the sim |
+| `loss_feed_bound_per_batch_ack` | passes at a 16 KiB quinn buffer (fed excess 2 778 against 2 843 logged drops and 349 wire losses: the bound binds at 98 %). At 64 KiB the `RWM_ACK_MERGE=0` cell never fills quinn's queue (`full = 0`, 4.7 s of virtual time) and feeds the estimator once (`lfe0=1`), which is why the test was ignored before |
 | unit: `local_drops_feed_no_loss_on_any_ack`, `local_drops_leave_each_acks_wire_loss`, `a_drop_ahead_of_the_frontier_is_held`, `local_drops_are_per_path` (N = 2), `an_empty_drop_log_feeds_the_shipped_pair` (D = 0), `local_drop_telescoping_adds_the_held_credit` (A3), `a_drop_below_the_first_seen_sequence_is_matched_against_a_later_loss` (A4) | pass |
 | `revision_1_fails_the_held_release_pin` (A2's falsifier) | revision 1's release (`frontier = u64::MAX`) fails the per-ack pin, as required |
 | drop log: model tests incl. `a_false_drop_is_cancelled_by_the_next_eviction_or_found_at_the_drain` (A1) | pass |
