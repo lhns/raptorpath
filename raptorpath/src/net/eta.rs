@@ -782,3 +782,30 @@ mod tests {
         assert!(el.contains("l_p50=- l_p90=- l_p95=- l_p99=- l_mx=- sig_us=-/n0"), "{el}");
     }
 }
+
+/// Golden text: the printed lines are scraped by `tools/l1`, so the shared
+/// formatting helpers must leave them byte-identical.
+#[cfg(test)]
+mod golden_text {
+    use super::*;
+
+    #[test]
+    fn eta_lines_are_byte_stable() {
+        let mut s = SenderEta::default();
+        s.stamp(0, 1_000, 500);
+        s.stamp(0, 2_000, 700);
+        s.stamp(1, 3_000, 0);
+        s.add_place_bind(1, 2, 10);
+        s.add_place_wire(1, 4, 2, 1);
+        s.on_ack_at(0, 1_000, 900, 200, Instant::now());
+        s.on_ack_at(0, 2_000, 600, 200, Instant::now());
+        assert_eq!(s.line(), "GOLD_SENDER");
+        assert_eq!(SenderEta::default().line(), "GOLD_SENDER_EMPTY");
+        let mut r = RecvEta::default();
+        r.observe(0, 100, 1_000, 500, 2_000, SrttSource::Echo);
+        r.observe(0, 200, 1_900, 500, 2_000, SrttSource::Echo);
+        r.observe(1, 300, 2_000, 0, 0, SrttSource::Wire);
+        assert_eq!(r.line(), "GOLD_RECV");
+        assert_eq!(RecvEta::default().line(), "GOLD_RECV_EMPTY");
+    }
+}
