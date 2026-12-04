@@ -57,6 +57,7 @@
 //! `-` iff `n = 0`. Nothing here branches or is reachable from a control law
 //! except through [`LateGauge::request_lateness`] on the request arm.
 
+use super::eta::{opt, opt_f4, optf};
 use super::succ::{Hist, HoleOutcome, BUCKETS, bucket_lower_edge, bucket_of};
 
 /// The declared cost ratio `w / c_L`: unit, and printed as `w=`. A register
@@ -141,7 +142,6 @@ pub fn request_m(pi0: Option<f64>, rank_feedback: bool, a_star: u64) -> u16 {
         Some(p) => {
             let k = k_half(p).ceil();
             if !k.is_finite() {
-                // `pi0 -> 1`: the half-cost span is unbounded and what stops
                 // `pi0 -> 1`: the half-cost span is unbounded and what stops
                 // it is the resource bound, never a constant chosen here.
                 cap as u16
@@ -380,25 +380,17 @@ impl LateGauge {
         if sampler_bound {
             self.sampler_bind_n += 1;
         }
-        let opt = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |x| x.to_string());
         let q = |h: &Hist, p: f64| opt(h.quantile(p));
-        let frac = |n: u64, d: u64| {
-            if d == 0 { "-".to_string() } else { format!("{:.4}", n as f64 / d as f64) }
-        };
         // The ingredients beside the answer: the residual self-heal
         // probability at lateness 0 (`π₀` as the receiver sees it) and the
         // survivor fraction at `ℓ*`, the observable upper bound on `π₁`.
-        let rho0 = if self.n > 0 {
-            format!("{:.4}", self.at_risk_heal[0] as f64 / self.at_risk[0].max(1) as f64)
-        } else {
-            "-".to_string()
-        };
-        let s_tot = match (lstar, self.n) {
-            (Some(l), n) if n > 0 => {
-                format!("{:.4}", self.at_risk[bucket_of(l)] as f64 / n as f64)
-            }
-            _ => "-".to_string(),
-        };
+        let rho0 = opt_f4(
+            (self.n > 0).then(|| self.at_risk_heal[0] as f64 / self.at_risk[0].max(1) as f64),
+        );
+        let s_tot = opt_f4(match (lstar, self.n) {
+            (Some(l), n) if n > 0 => Some(self.at_risk[bucket_of(l)] as f64 / n as f64),
+            _ => None,
+        });
         format!(
             "[LATE] n={} lo_p50={} lo_p90={} lo_p99={} hi_p50={} hi_p90={} hi_p99={} \
              orig={} rep={} aban={} xp_n={} sp_n={} xp_frac={} d_us={} d_n={} \
@@ -417,7 +409,7 @@ impl LateGauge {
             self.by_aban,
             self.xp_n,
             self.sp_n,
-            self.xp_frac().map_or_else(|| "-".to_string(), |f| format!("{f:.4}")),
+            opt_f4(self.xp_frac()),
             opt(self.d_us()),
             self.d_n,
             opt(self.knee_us()),
@@ -426,8 +418,8 @@ impl LateGauge {
             W_COST_RATIO,
             self.delta,
             self.bar(),
-            frac(self.knee_bind_n, self.report_n),
-            frac(self.sampler_bind_n, self.report_n),
+            optf(self.knee_bind_n, self.report_n),
+            optf(self.sampler_bind_n, self.report_n),
             self.report_n,
             self.by_retx,
         )
