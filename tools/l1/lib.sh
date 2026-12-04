@@ -74,16 +74,6 @@ RWM_FORWARD=(
     RWM_WALLDIAG RWM_WINDOW RWM_WIRE_COMPACT RWM_XPATH_REPAIR
 )
 
-# ADR-0086: an unset RWM_QUIC_CC / RWM_HOFF_GATE now means bbr_rs plus the hand-off gate. Drivers whose arms mean the old
-# default (main's quinn BBR, no gate) append this after rwm_forward_env, so the old default is explicit on the command line
-# and in [FWDENV]; a value the caller sets (an arm's own env) is forwarded by rwm_forward_env and is not pinned here.
-# RWM_NO_LEGACY_PIN=1 prints nothing: a row that must run the binary's own default (plan 64's binary-alone arms).
-rwm_legacy_pin() {
-    [[ "${RWM_NO_LEGACY_PIN:-0}" == 1 ]] && return 0
-    [[ -n "${RWM_QUIC_CC+set}" ]] || printf 'RWM_QUIC_CC=bbr '
-    [[ -n "${RWM_HOFF_GATE+set}" ]] || printf 'RWM_HOFF_GATE=0 '
-}
-
 # Emit `VAR=value` for every RWM_FORWARD knob that is set in this process's
 # environment. Word-splitting at the call site is intended:
 #   ip netns exec "$NS" env $(rwm_forward_env) "$BIN" ...

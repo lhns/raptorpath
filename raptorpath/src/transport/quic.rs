@@ -35,7 +35,8 @@ use tracing::{info, warn};
 // (quinn-proto connection/mod.rs "blocked by congestion control"). A
 // loss-reactive Cubic window is a hard per-connection (= per-path) ceiling
 // underneath raptorpath's loss-tolerant FEC/CC design on a GE-lossy path,
-// so the default is BBR and Cubic is the explicit opt-out. BBR takes a
+// so the default is BBR (since ADR-0086 the in-tree bbr_rs) and Cubic is the
+// explicit opt-out. BBR takes a
 // 0.95–0.96 share against a competing Cubic flow — mildly aggressive,
 // within the deployed-BBRv1 envelope.
 //   RWM_QUIC_CC=bbr          quinn BBR (the legacy default before ADR-0086)
@@ -63,7 +64,7 @@ use tracing::{info, warn};
 // cwnd write; connections that never get a Copa feed (ack-only reverse
 // direction) simply keep that static window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum QuicCcMode {
+pub(crate) enum QuicCcMode {
     /// Explicit `bbr`: quinn BBR — the legacy default (override).
     Bbr,
     /// Env unset/unrecognized/explicit `bbr_rs`: the in-tree burst-robust BBR
@@ -82,7 +83,7 @@ fn quic_cc_mode() -> QuicCcMode {
 
 /// The mode a raw `RWM_QUIC_CC` value selects; unset is the bbr_rs default
 /// (ADR-0086), `bbr` the legacy quinn controller.
-fn quic_cc_mode_of(raw: Option<&str>) -> QuicCcMode {
+pub(crate) fn quic_cc_mode_of(raw: Option<&str>) -> QuicCcMode {
     let Some(name) = raw else {
         return QuicCcMode::BbrRs;
     };

@@ -24,8 +24,9 @@ Pinned by `default_config_routes_every_hint_to_the_window_pipeline` and
 
 **Wire and substrate.** `PROTOCOL_VERSION = 10` (2026-11-18, F2: one `[u16 LE len][bytes]` framing for every source symbol, `WindowStart { backend }`, the sender's real symbol size in the handshake, fail closed on an unframable symbol; ADR-0078. v9 added per-path `path_seq`,
 `next_expected`, `received_above`); compact DATA framing
-(`RWM_WIRE_COMPACT`) on. Substrate congestion control is quinn BBR
-(`RWM_QUIC_CC`, default `bbr`). The wire-clocked Copa signal and Copa pacing
+(`RWM_WIRE_COMPACT`) on. Substrate congestion control is the in-tree
+`bbr_rs` with the sender hand-off gate on (ADR-0086; `RWM_QUIC_CC=bbr` and
+`RWM_HOFF_GATE=0` restore quinn BBR without the gate). The wire-clocked Copa signal and Copa pacing
 are off unless `RWM_QUIC_CC=passthrough`, `RWM_COPA_FEED` or `RWM_COPA_WIRE`
 is set.
 

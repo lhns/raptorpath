@@ -48,7 +48,7 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
 #[test]
 fn seeds_gcid() {
     let Ok(seeds) = std::env::var("GCID_SEEDS") else { return };
-    let g = |f1: &str| vec![("RWM_HOFF_GATE", "1".to_string()), ("RWM_DIAG", "0".to_string()), ("RWM_HOFF_TIMER_WANTED", f1.to_string())];
+    let g = |f1: &str| vec![("RWM_HOFF_GATE", "1".to_string()), ("RWM_QUIC_CC", "bbr".to_string()), ("RWM_DIAG", "0".to_string()), ("RWM_HOFF_TIMER_WANTED", f1.to_string())];
     for (name, sc) in scenarios() {
         if !["rtrel_2p_1pct_6mb", "bulk_2p_slow_8mb", "bulk_1p_1pct_8mb", "auto_1p_1pct_6mb"].contains(&name) {
             continue;

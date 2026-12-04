@@ -3248,7 +3248,7 @@ needs a per-path-account arm at the same geometry.
 
 ### 6.8 The hand-off reserve (built default-off)
 
-*Status: built behind the default-off arm `RWM_HOFF_GATE=1` (merged 2026-12-02 from `gate-step2` after plan 69's G2 guard passed, `docs/derivations/reg-handoff-gate.md` §17–18); not the default. Derivation: `docs/derivations/sender-queue-law.md`. Making it the default is the owner's call (plan 69 G1 failed on CPU and c2 goodput; §18).*
+*Status: the default with `bbr_rs` (ADR-0086; `RWM_HOFF_GATE=0` restores the legacy sender). Built behind the arm `RWM_HOFF_GATE=1` (merged 2026-12-02 from `gate-step2` after plan 69's G2 guard passed, `docs/derivations/reg-handoff-gate.md` §17–18); made the default by ADR-0086 after the stack session (`docs/derivations/reg-bbr-stack-promotion.md`). A generation-mode sender runs without it. Derivation: `docs/derivations/sender-queue-law.md`.*
 
 **The sentence.** Hand quinn no more than its pacer can send before the sender looks again. Everything else waits in the sender, where it can be shed by age, overtaken by a resend, and seen by placement and the repair clamp.
 
@@ -4061,9 +4061,9 @@ now an explicit policy surface, `RWM_QUIC_CC`:
 
 | setting | behaviour |
 |---|---|
-| `bbr` (default) | quinn's BBR under the engine: the bulk-throughput choice |
+| `bbr` | quinn's BBR under the engine: the legacy default before ADR-0086 |
 | `passthrough` | quinn's window reads a per-path value the engine writes, so Copa owns the rate; losses are recorded, never acted on |
-| `bbr_rs` | an in-tree BBR estimator (gated) |
+| `bbr_rs` (default) | an in-tree BBR estimator; the default since ADR-0086, together with the hand-off gate |
 | `cubic`, `newreno` | legacy loss-reactive arms |
 
 **Measured tradeoff.** On the consolidated substrate, Copa-sole

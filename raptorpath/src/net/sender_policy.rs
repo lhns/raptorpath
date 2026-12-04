@@ -280,8 +280,8 @@ pub(crate) struct SenderPolicy {
     // ── Instruments ──────────────────────────────────────────────────────
     /// `RWM_DIAG` master gate.
     pub diag_on: bool,
-    /// `RWM_HOFF_GATE` (paper §6.8): the sender hand-off gate. An experiment arm, not
-    /// a dial; off in generation mode (its first sends are not handed at intake).
+    /// `RWM_HOFF_GATE` (paper §6.8, on by default, ADR-0086): the sender hand-off gate.
+    /// Not a dial; off in generation mode (its first sends are not handed at intake).
     pub hoff_gate_on: bool,
     /// `RWM_HOFF_TIMER_WANTED` (paper §6.8, variant F1): the owner's republish timer
     /// only while the gate's last look was closed. Inert without `hoff_gate_on`.

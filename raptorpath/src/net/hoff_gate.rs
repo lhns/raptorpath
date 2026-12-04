@@ -1,5 +1,5 @@
-//! The sender hand-off gate (paper §6.8, revision 4), behind the default-off
-//! experiment arm `RWM_HOFF_GATE`. Not a dial: nothing here reads a hint, δ or
+//! The sender hand-off gate (paper §6.8, revision 4), on by default since
+//! ADR-0086 (`RWM_HOFF_GATE=0` is the legacy sender). Not a dial: nothing here reads a hint, δ or
 //! ρ, and the arm is not a mode of the machine (deny-list test in
 //! `hoff_gate_tests`).
 //!
