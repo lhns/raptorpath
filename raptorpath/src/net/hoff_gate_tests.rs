@@ -730,7 +730,7 @@ fn send_kinds_and_their_labels_at_the_seams() {
     let e = flat(include_str!("emit_source.rs"));
     let p = flat(include_str!("sender_phases.rs"));
     let o = flat(include_str!("../transport/io_owner.rs"));
-    assert!(e.contains("st.tx.mark(crate::transport::io_owner::SendKind::First)") && e.contains("note_first_send_live(source_path)"));
+    assert!(e.contains("st.tx.mark(crate::transport::io_owner::SendKind::First)") && e.contains("stage_first_send(source_path)"));
     assert!(p.contains("st.tx.mark(crate::transport::io_owner::SendKind::Resend)"));
     assert!(m.contains("st.tx.mark(crate::transport::io_owner::SendKind::Resend)"));
     for b in ["Defer", "Timer", "Shutdown"] {
