@@ -754,3 +754,23 @@ mod tests {
         assert!(g.line().contains("empty=1 reports=3"), "{}", g.line());
     }
 }
+
+#[cfg(test)]
+mod golden_text {
+    use super::*;
+
+    #[test]
+    fn late_and_rank_lines_are_byte_stable() {
+        assert_eq!(LateGauge::default().line(false), "GOLD_LATE_EMPTY");
+        let mut g = LateGauge::default();
+        g.note_hole(HoleOutcome::Original, false, 1_000, 4_000);
+        g.note_hole(HoleOutcome::Repair, true, 8_000, 9_000);
+        g.note_hole(HoleOutcome::Retransmit, false, 500, 700);
+        g.note_knee(20_000);
+        g.note_source_resolution(5_000);
+        assert_eq!(g.line(true), "GOLD_LATE");
+        let mut r = RankGauge::default();
+        r.note(5, 2, 1);
+        assert_eq!(r.line(), "GOLD_RANK");
+    }
+}

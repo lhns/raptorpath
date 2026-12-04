@@ -697,6 +697,9 @@ impl SumCapGauge {
         }
     }
 
+    /// Record one pooled-law refresh. Observation only.
+    pub(crate) fn tick(&mut self) {}
+
     /// Record one pooled-law refresh. Observation only — nothing here is read
     /// by any engine decision, and on the default arm the only cost is a
     /// handful of flops.
@@ -863,6 +866,9 @@ impl DeltaCapGauge {
     }
 
     /// Record one pooled-law refresh. Observation only.
+    pub(crate) fn tick(&mut self) {}
+
+    /// Record one pooled-law refresh. Observation only.
     pub(crate) fn record(&mut self, n_live: usize, pipe_sum: f64, gain: f64, realized: usize) {
         self.refreshes += 1;
         self.engaged += 1;
@@ -986,3 +992,56 @@ pub fn store_cap_sf_reset() {
 /// The retention/memory ceiling of the outstanding store — 4096 × ~1.2 KB
 /// ≈ 5 MB; the memory clamp of the composed/three-term laws.
 pub const WIN_STORE_MAX: usize = 4096;
+
+#[cfg(test)]
+mod golden_text {
+    use super::*;
+
+    #[test]
+    fn cap_lines_are_byte_stable() {
+        assert_eq!(ccap_report_line(7, 3), "GOLD_CCAP");
+        assert_eq!(ccap_report_line(0, 0), "GOLD_CCAP0");
+        assert_eq!(
+            sumcap_report_line(10, 8, 3, 2, 1, 8000.0, 7000.5, true),
+            "GOLD_SUMCAP"
+        );
+        assert_eq!(sumcap_report_line(0, 0, 0, 0, 0, 0.0, 0.0, false), "GOLD_SUMCAP0");
+        assert_eq!(
+            dcap_report_line(10, 8, 8, 2, 1, 8000.0, 7000.5, 0.05, 0.5, true),
+            "GOLD_DCAP"
+        );
+        let mut s = SumCapGauge::new(true, 64, 2048, true, 0.5);
+        s.record(true, 2, 1000.0, 1.0, 1100);
+        s.record(true, 2, 5000.0, 1.0, 4096);
+        assert_eq!(s.sumcap_line(), "GOLD_SUMCAP_G");
+        let mut d = DeltaCapGauge::new(true, 64, 2048, true, 0.5);
+        d.record(2, 1000.0, 1.0, 1100);
+        d.record(2, 5000.0, 1.0, 4096);
+        assert_eq!(d.dcap_line(), "GOLD_DCAP_G");
+        std::mem::forget(s);
+        std::mem::forget(d);
+    }
+
+    /// `eng=` is the engaged count: a refresh that fell through (ticked, never
+    /// recorded) is a refresh and not an engagement.
+    #[test]
+    fn eng_counts_engagements_not_refreshes() {
+        let mut s = SumCapGauge::new(true, 64, 2048, true, 0.5);
+        s.tick();
+        assert!(s.sumcap_line().contains(" eng=0/1 "), "{}", s.sumcap_line());
+        s.tick();
+        s.record(true, 1, 1000.0, 1.0, 1100);
+        assert!(s.sumcap_line().contains(" eng=1/2 "), "{}", s.sumcap_line());
+        // A record with no preceding tick is its own refresh.
+        s.record(true, 1, 1000.0, 1.0, 1100);
+        assert!(s.sumcap_line().contains(" eng=2/3 "), "{}", s.sumcap_line());
+        let mut d = DeltaCapGauge::new(true, 64, 2048, true, 0.5);
+        d.tick();
+        assert!(d.dcap_line().contains(" eng=0/1 "), "{}", d.dcap_line());
+        d.tick();
+        d.record(1, 1000.0, 1.0, 1100);
+        assert!(d.dcap_line().contains(" eng=1/2 "), "{}", d.dcap_line());
+        std::mem::forget(s);
+        std::mem::forget(d);
+    }
+}

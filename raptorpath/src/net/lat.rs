@@ -753,3 +753,40 @@ mod tests {
         deliver(&mut g, 5, true);
     }
 }
+
+#[cfg(test)]
+mod golden_text {
+    use super::*;
+
+    #[test]
+    fn lat_line_is_byte_stable() {
+        assert_eq!(LatGauge::default().line(), "GOLD_LAT_EMPTY");
+        let mut g = LatGauge::default();
+        for s in 0..6u64 {
+            g.note_arrival(s, (s % 2) as u32, s * 100, s * 100 + 300 + s * 10);
+        }
+        g.note_delivery(0, 0, None, false);
+        g.note_delivery(1, 400, None, false);
+        g.note_delivery(2, 900, Some(HoleRecord { seq: 2, outcome: HoleOutcome::Repair, cross: false, us: 800, hi_us: 800 }), false);
+        g.note_delivery(3, 50, Some(HoleRecord { seq: 3, outcome: HoleOutcome::Original, cross: true, us: 40, hi_us: 40 }), false);
+        g.note_delivery(9, 0, None, false);
+        assert_eq!(g.line(), "GOLD_LAT");
+    }
+
+    /// A duplicate arrival (the other path's copy) keeps the FIRST record:
+    /// its path and `A_x` are the ones the delivery is credited to.
+    #[test]
+    fn a_duplicate_arrival_keeps_the_first_copy() {
+        let mut p = Pending::default();
+        assert_eq!(p.insert(7, (1, 10)), 0);
+        assert_eq!(p.insert(7, (2, 99)), 0);
+        assert_eq!(p.take(7), Some((1, 10)));
+        let mut g = LatGauge::default();
+        g.note_arrival(5, 0, 0, 100);
+        g.note_arrival(5, 1, 0, 900);
+        g.note_delivery(5, 0, None, false);
+        let l = g.line();
+        assert!(l.contains(" p0:n=1 "), "{l}");
+        assert!(!l.contains(" p1:n=1 "), "{l}");
+    }
+}
