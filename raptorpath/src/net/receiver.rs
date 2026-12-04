@@ -1737,7 +1737,13 @@ pub(crate) async fn run_receiver(
                     // hold sits below one NACK/repair round, so holes would be
                     // force-delivered just before their repair arrived and the
                     // inner TCP would retransmit them.
-                    if let Some(ref mut reorder) = reorder_buf {
+                    // Only while something is buffered (and can expire): with
+                    // nothing pending the hold has nothing to act on, and the
+                    // reliable buffer never expires. The timer arm re-derives
+                    // the hold before it reads a deadline.
+                    if let Some(reorder) =
+                        reorder_buf.as_mut().filter(|r| r.oldest_deadline().is_some())
+                    {
                         let (srtt, eps_recv) = {
                             let srtt = live_tx_views(&recv_stats).iter().map(|v| v.srtt).max();
                             // δ-honest shed: ε̂_recv for the give-up
