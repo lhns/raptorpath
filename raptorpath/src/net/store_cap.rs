@@ -967,25 +967,25 @@ mod golden_text {
 
     #[test]
     fn cap_lines_are_byte_stable() {
-        assert_eq!(ccap_report_line(7, 3), "GOLD_CCAP");
-        assert_eq!(ccap_report_line(0, 0), "GOLD_CCAP0");
+        assert_eq!(ccap_report_line(7, 3), "[CCAP] brake=3/7 brake_frac=0.4286");
+        assert_eq!(ccap_report_line(0, 0), "[CCAP] brake=0/0 brake_frac=0.0000");
         assert_eq!(
             sumcap_report_line(10, 8, 3, 2, 1, 8000.0, 7000.5, true),
-            "GOLD_SUMCAP"
+            "[SUMCAP] on=1 eng=8/10 chg=3/8 chg_frac=0.3750 pin=0.2500 floor=0.1250 cap=1000.0 ask=875.1"
         );
-        assert_eq!(sumcap_report_line(0, 0, 0, 0, 0, 0.0, 0.0, false), "GOLD_SUMCAP0");
+        assert_eq!(sumcap_report_line(0, 0, 0, 0, 0, 0.0, 0.0, false), "[SUMCAP] on=0 eng=0/0 chg=0/0 chg_frac=0.0000 pin=0.0000 floor=0.0000 cap=0.0 ask=0.0");
         assert_eq!(
             dcap_report_line(10, 8, 8, 2, 1, 8000.0, 7000.5, 0.05, 0.5, true),
-            "GOLD_DCAP"
+            "[DCAP] on=1 eng=8/10 chg=8/8 chg_frac=1.0000 pin=0.2500 floor=0.1250 cap=1000.0 ask=875.1 q=0.050000 b=0.5000"
         );
         let mut s = SumCapGauge::new(true, 64, 2048, true, 0.5);
         s.record(true, 2, 1000.0, 1.0, 1100);
         s.record(true, 2, 5000.0, 1.0, 4096);
-        assert_eq!(s.sumcap_line(), "GOLD_SUMCAP_G");
+        assert_eq!(s.sumcap_line(), "[SUMCAP] on=1 eng=2/2 chg=1/2 chg_frac=0.5000 pin=0.5000 floor=0.0000 cap=2598.0 ask=3150.0");
         let mut d = DeltaCapGauge::new(true, 64, 2048, true, 0.5);
         d.record(2, 1000.0, 1.0, 1100);
         d.record(2, 5000.0, 1.0, 4096);
-        assert_eq!(d.dcap_line(), "GOLD_DCAP_G");
+        assert_eq!(d.dcap_line(), "[DCAP] on=1 eng=2/2 chg=1/2 chg_frac=0.5000 pin=0.5000 floor=0.0000 cap=2598.0 ask=3150.0 q=0.050000 b=0.5000");
         std::mem::forget(s);
         std::mem::forget(d);
     }
