@@ -1041,9 +1041,11 @@ fn hoff_line_prints_the_window_gauges_only_when_armed() {
 #[test]
 fn the_probe_publishes_flight_counters_and_leaves_qwin_alone() {
     let o = flat(include_str!("../transport/io_owner.rs"));
-    assert!(o.contains("h.qacked.fetch_add(bytes,Relaxed)"));
-    assert!(o.contains("h.qsent.fetch_add(bytes,Relaxed)"));
-    assert!(o.contains("h.qlost.fetch_add(lost_bytes,Relaxed)"));
+    // Each call counts through `RouteProbe::count` into the gauge (current controller) or its pre-swap tally.
+    assert!(o.contains("self.count(bytes,|p|&mutp.acked,|h|&h.qacked)"));
+    assert!(o.contains("self.count(bytes,|p|&mutp.sent,|h|&h.qsent)"));
+    assert!(o.contains("self.count(lost_bytes,|p|&mutp.lost,|h|&h.qlost)"));
+    assert!(o.contains("q(h).fetch_add(n,Relaxed)"));
     // The ACK cadence's store, and `begin_generation`'s reset to 0 at a swap (the old connection's window must not
     // outlive it; the gate reads cwnd while it is 0). Nothing else writes it.
     let code = o.split("#[cfg(test)]").next().unwrap();
