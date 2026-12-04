@@ -123,8 +123,14 @@ def realtc_main(argv):
         onset = 0.3
         inj = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--log", clog, "--out", blk, "--ns-cli", a.ns_cli, "--ns-srv", a.ns_srv, "--leg", "0", "--dir", "c2s",
                                 "--scenario", a.scenario, "--seed", a.seed, "--onset-s", str(onset), "--dur-s", str(a.dur_s), "--tail-s", "0.2", "--topo", a.topo], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        time.sleep(onset + a.dur_s / 2 + 0.25)
-        mid = qdisc()
+        # Read the live qdisc until `loss 100%` shows (or the injector has ended): a fixed sleep to the middle of the window raced the injector's own start-up
+        # (python3 + the first `tc` call take longer on a loaded host, so the probe came before the blackout and the check failed on a healthy injector).
+        mid, t_end = None, time.time() + onset + a.dur_s + 60.0
+        while inj.poll() is None and time.time() < t_end:
+            mid = qdisc()
+            if mid is not None and "loss 100%" in mid:
+                break
+            time.sleep(0.02)
         rc = inj.wait(timeout=60)
         inj = None
         after = qdisc()
