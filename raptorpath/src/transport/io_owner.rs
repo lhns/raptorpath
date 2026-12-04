@@ -2330,14 +2330,10 @@ async fn serve(
             }
         }
         // One timer arm for the shim's next release, the republish timer and the rejoin clock (owner-loop
-        // §3.3): the earliest of the three, reset only when it changes. The rejoin clock is armed only while a
-        // rejoin is pending or the dialler waits to start one, so before a death the timer is main's.
-        let rejoin_dl = rj.tick(&a, &mut level, ctr, &ep, dial_peer, &rctx, ended);
-        let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
-            (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
-            _ => None,
-        };
-        let want_dl = [shim_dl, republish.map(|(_, dl)| dl), rejoin_dl.map(tokio::time::Instant::from_std)].into_iter().flatten().min();
+        // §3.3); the rejoin clock is armed only while a rejoin is pending or the dialler waits to start one,
+        // so before a death the timer is main's.
+        let rejoin_dl = rj.tick(&a, &mut level, ctr, &ep, dial_peer, &rctx, ended).map(tokio::time::Instant::from_std);
+        let want_dl = owner_timer_deadline(a.shim.as_ref(), shim_q.front().map(|&(rel, _)| rel), republish.map(|(_, dl)| dl), rejoin_dl);
         if let Some(d) = want_dl {
             if armed_dl != Some(d) {
                 shim_sleep.as_mut().reset(d);
@@ -2631,6 +2627,22 @@ async fn serve(
     publish(&conn, &view, &bases, true, copa_wire);
     conn.close(end_code);
     end_ack
+}
+
+/// The owner's one sleep deadline: the earliest of the L0 shim's next release
+/// (`shim_front`, in shim µs), the republish timer's `republish_dl` and the rejoin
+/// clock's `rejoin_dl`; `None` when none is pending. Any further timer joins here.
+fn owner_timer_deadline(
+    shim: Option<&Arc<L0Netem>>,
+    shim_front: Option<u64>,
+    republish_dl: Option<tokio::time::Instant>,
+    rejoin_dl: Option<tokio::time::Instant>,
+) -> Option<tokio::time::Instant> {
+    let shim_dl = match (shim, shim_front) {
+        (Some(shim), Some(rel)) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
+        _ => None,
+    };
+    [shim_dl, republish_dl, rejoin_dl].into_iter().flatten().min()
 }
 
 /// `reserve_owned` on an optional sender: `None` when absent or closed.
