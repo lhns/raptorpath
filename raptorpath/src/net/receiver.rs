@@ -57,6 +57,7 @@ use super::{
     hole_nack_refresh, now_us, received_sack_ranges,
     shed_armed, shed_recv_budget_ok, shed_recv_hold, stall_threshold_us, window_ack_emission,
 };
+use crate::fec::unified::RepairHeader;
 use crate::fec::{FecBackend, WindowDecoder};
 use crate::monitor::stats::{SharedStats, TxPublished};
 use crate::scheduler::RxScheduler;
@@ -1323,7 +1324,11 @@ pub(crate) async fn run_receiver(
                     let mut recovered_any = false;
                     if recv_window_generation {
                         for symbol in &batch.symbols {
-                            if symbol.is_repair && symbol.data.len() >= 10 {
+                            let hdr = symbol
+                                .is_repair
+                                .then(|| RepairHeader::parse(&symbol.data))
+                                .flatten();
+                            if let Some(hdr) = hdr {
                                 // Filling-generation repair (proactive pacer):
                                 // its wire `window_count` is the full generation
                                 // width G even though the generation is only
@@ -1338,22 +1343,12 @@ pub(crate) async fn run_receiver(
                                 // sealed/deficit repair arrives. Present-at-stall
                                 // recovery of its holes is proactive (no deficit
                                 // needed).
-                                let is_fill = symbol.data.len() >= 14
-                                    && (u32::from_le_bytes(
-                                        symbol.data[10..14].try_into().unwrap(),
-                                    ) & 0x8000_0000)
-                                        != 0;
-                                if is_fill {
+                                if hdr.is_fill() {
                                     continue;
                                 }
-                                let anchor = u64::from_le_bytes(
-                                    symbol.data[0..8].try_into().unwrap(),
-                                );
-                                let count = u16::from_le_bytes(
-                                    symbol.data[8..10].try_into().unwrap(),
-                                );
+                                let count = hdr.width as u16;
                                 if count > 0 {
-                                    let e = gen_widths.entry(anchor).or_insert(0);
+                                    let e = gen_widths.entry(hdr.anchor).or_insert(0);
                                     if count > *e {
                                         *e = count;
                                     }
@@ -1378,8 +1373,12 @@ pub(crate) async fn run_receiver(
                         // `RACK_SPURIOUS_BUDGET`. `seq_probe` is `&self` and the
                         // counters feed nothing but the gauge: read-only, no
                         // gate, always fed so the datum exists on every arm.
+                        // `rec` is the receiver's own `received_seqs`: every
+                        // seq the decoder has output is in it (the class only
+                        // reads `rec` when no source copy was seen).
                         let rfa_class = (!symbol.is_repair).then(|| {
-                            let (seen_src, rec, _out) = win_dec.seq_probe(symbol.block_id);
+                            let (seen_src, _rec, _out) = win_dec.seq_probe(symbol.block_id);
+                            let rec = received_seqs.contains(symbol.block_id);
                             crate::net::classify_recv_repair(
                                 seen_src,
                                 rec,
