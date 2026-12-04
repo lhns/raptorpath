@@ -405,5 +405,17 @@ a = ss.score_session(decision({("A", "c2-100", "S"): {"cpu_cli": 1.11}}), n_perm
 check("EDGE below the cap: client CPU 1.11 at A c2 counts inside on its point estimate; the session-3 reporting line is printed",
       not any("cpu_cli" in x for x in a["promote_why"]) and any(x.startswith("PROMOTE-EDGE A/c2-100 cpu_cli/GB") and "inside" in x for x in lines) and any(x.startswith("SESSION-3 reported only") for x in lines), a["promote_why"])
 
+# the confirmation run is an input: none given -> a family fail reads HOLD-CONFIRM (PROMOTE no); a registered run that clears -> PASS-AFTER-CONFIRMATION
+st = decision({("A", "c2-100", "S"): {"cpu_cli": 1.30}})
+a = ss.score_session(st, n_perm=NP, owed={}, out=quiet)
+check("no confirmation given: a family fail reads HOLD-CONFIRM and PROMOTE names the label", a["core"]["verdict"] == "HOLD-CONFIRM" and any(x.startswith("label HOLD-CONFIRM") for x in a["promote_why"]), (a["core"]["verdict"], a["promote_why"]))
+a = ss.score_session(st, n_perm=NP, owed={}, out=quiet, confirm={"p": 0.5})
+check("a registered confirmation run that clears: the core reads PASS-AFTER-CONFIRMATION, the label no longer blocks PROMOTE (the CPU reading still does)",
+      a["core"]["verdict"] == "PASS-AFTER-CONFIRMATION" and not any(x.startswith("label") for x in a["promote_why"]) and any("cpu_cli" in x for x in a["promote_why"]), (a["core"]["verdict"], a["promote_why"]))
+one = loss(ratio_s_out=True, ns=1)
+check("A8, one S row out of band: no confirmation -> HOLD-CONFIRM; confirmation clear -> PASS; seen again -> ABS-FAIL",
+      ss.absolute({"G": one}, owed={}, out=quiet)["verdict"] == "HOLD-CONFIRM" and ss.absolute({"G": one}, owed={}, out=quiet, confirm={"abs": {"G/c2-100": False}})["verdict"] == "PASS"
+      and ss.absolute({"G": one}, owed={}, out=quiet, confirm={"abs": {"G/c2-100": True}})["verdict"] == "ABS-FAIL")
+
 print("FAILS", fails)
 sys.exit(1 if fails else 0)

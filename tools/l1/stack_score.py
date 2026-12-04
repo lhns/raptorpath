@@ -3,7 +3,7 @@
 1.12 on every CPU clause), the absolute clauses A1, A2, A8 on B and S per cell by form section 5.2's four-case rule, and the reported comparisons (B2 vs B, Z vs B, F1 vs S). It scores whatever session ledgers it is given;
 a missing part reads NO VERDICT, never PASS.
 
-    stack_score.py score [--label NAME] [--out score.txt] [--nperm N] [--stops N] <stage>=<ledger>[,<ledger>] ...      stage in G C A R P M L (D rows are not scored here: the stage-D CPU price is read by stack_report)
+    stack_score.py score [--label NAME] [--out score.txt] [--nperm N] [--stops N] [--confirm <stage>=<ledger>[,..]] [--confirm-abs <stage>/<cell>=seen|clear] <stage>=<ledger>[,<ledger>] ...      stage in G C A R P M L (D rows are not scored here: the stage-D CPU price is read by stack_report)
     prints / writes the session's score text ending in `STACK-LABEL <label>`
 
 The label is the worse of the parts in the form's precedence (4.4): ABS-FAIL, FAIL, HOLD-CONFIRM, NO VERDICT, GUARD-BLIND (the gate member silent), TRADE, PASS. F1 is reported against S, never scored: its silence is printed
@@ -90,9 +90,10 @@ def a8_cell(rows, cell, owed, cls):
     return t["n_out_base"] == 0, t["n_out_cand"] == 0, t["verdict"], f"B {tc.fmt_span(t['base'])} ({t['n_out_base']} out) S {tc.fmt_span(t['cand'])} ({t['n_out_cand']} out)"
 
 
-def absolute(stages, owed=None, out=print):
+def absolute(stages, owed=None, out=print, confirm=None):
     """A1 / A2 / A8 at every stage and cell given. -> dict(verdict ABS-FAIL | HOLD-CONFIRM | PASS | NO VERDICT, fail [...], held {"<stage>/<cell>": reading}, lines)."""
     owed = owed if owed is not None else tc.load_owed(OWED)
+    cf = confirm
     fails, held, confirm, any_ = [], {}, [], False
     s_bad = []      # S's own A1 / A2 failures, whatever B reads (the PROMOTE rule: every S row finishes, no S row collapses)
     for s in ("G", "C") + CORE_STAGES + ("L",):
@@ -121,10 +122,16 @@ def absolute(stages, owed=None, out=print):
                     continue
                 case = four_case(bp, sp_)
                 n_out = tc.classify(rw.live(rows, "B", cell), rw.live(rows, "S", cell), cls, owed)["n_out_cand"]
-                if case == "ABS-FAIL" and n_out < 2:      # one out-of-band S row: reported, waits for a second reading (offbulk_family's rule; G and C have no confirmation run, so it holds)
-                    confirm.append(f"A8 {cls}")
-                    out(f"ABS A8 {cls} {detail} -> HOLD-CONFIRM (one S row out of band)")
-                    continue
+                if case == "ABS-FAIL" and n_out < 2:      # one out-of-band S row: waits for the registered confirmation run (offbulk_family's rule); none given -> HOLD-CONFIRM
+                    seen = ((cf or {}).get("abs") or {}).get(cls)
+                    if seen is None:
+                        confirm.append(f"A8 {cls}")
+                        out(f"ABS A8 {cls} {detail} -> HOLD-CONFIRM (one S row out of band; no confirmation run given)")
+                        continue
+                    if not seen:
+                        out(f"ABS A8 {cls} {detail} -> cleared (not seen again in the confirmation run)")
+                        continue
+                    out(f"ABS A8 {cls} {detail} -> seen again in the confirmation run")
                 out(f"ABS A8 {cls} {detail} -> {case}")
                 if case == "ABS-FAIL":
                     fails.append(f"A8 {cls}")
@@ -268,12 +275,12 @@ def core_reg(cand, variant="law", trade=True):
     return {"variant": variant, "base_arm": "B", "cand_arm": cand, "law": None, "trade": list(CORE_TRADE) if trade else [], "readouts": {}, "fixes_input": None, "members": [], "bounds": [], "pins": {}, "null": "exact"}
 
 
-def core(stages, held_cells, n_perm, owed, out=print):
+def core(stages, held_cells, n_perm, owed, out=print, confirm=None):
     """The family scorer over A R P M and the held cells (A c8, L) as veto pools. Readouts are reported (the registration predicts none), so a HOLD-UNPREDICTED row of 4.4 is dropped and printed."""
     st = {s: final_rows(stages[s]) for s in CORE_STAGES + ("L",) if stages.get(s)}
     if not any(s in st for s in CORE_STAGES):
         return None
-    res = fam.score_guard(core_reg("S"), st, owed=owed, n_perm=n_perm, flags={"held_cells": sorted(held_cells)})
+    res = fam.score_guard(core_reg("S"), st, owed=owed, n_perm=n_perm, flags={"held_cells": sorted(held_cells)}, confirm=confirm)
     strip = lambda lab: "+".join(x for x in lab.split("+") if x != "HOLD-UNPREDICTED")      # noqa: E731
     fired = [(o, strip(lab), d) for o, lab, d in res.fired_detail if strip(lab)]
     dropped = [lab for _, lab, _ in res.fired_detail if "HOLD-UNPREDICTED" in lab]
@@ -349,11 +356,14 @@ def combine(parts):
     return min(labs, key=PRECEDENCE.index) if labs else "NO VERDICT"
 
 
-def score_session(stages, n_perm=pb.N_PERM, owed=None, out=print, stops=0):
+def score_session(stages, n_perm=pb.N_PERM, owed=None, out=print, stops=0, confirm=None):
+    """confirm: the registered confirmation run's result, offbulk_family's form ({"rows": {stage: rows}} re-scores the core family's argmin pool; {"p": p}; {"abs": {"<stage>/<cell>": seen}}
+    for a single out-of-band T-loss row). None: no confirmation was run, so a family p <= 0.05 or a single A8 row reads HOLD-CONFIRM (never PASS, and PROMOTE no)."""
     owed = owed if owed is not None else tc.load_owed(OWED)
     parts = []
     out("STACK-SCORE stages " + " ".join(f"{s}={len(r)}" for s, r in sorted(stages.items())))
-    ab = absolute(stages, owed, out)
+    out("CONFIRMATION " + ("none given: a family fail or a single A8 row out of band reads HOLD-CONFIRM" if confirm is None else "given: " + ",".join(sorted(confirm))))
+    ab = absolute(stages, owed, out, confirm=confirm)
     parts.append(("absolute A1/A2/A8", ab["verdict"] if ab["verdict"] != "PASS" else "PASS"))
     if stages.get("G"):
         g = stage_g(stages["G"], n_perm, out)
@@ -363,7 +373,7 @@ def score_session(stages, n_perm=pb.N_PERM, owed=None, out=print, stops=0):
         out("G: no rows (stage G is part of stack-1)")
         parts.append(("G v3", "NO VERDICT"))
     held = set(HELD_CELLS) | {c for c in ab["held"] if c.split("/")[0] in CORE_STAGES + ("L",)}
-    c = core(stages, held, n_perm, owed, out)
+    c = core(stages, held, n_perm, owed, out, confirm=confirm)
     if c is None:
         out("CORE: no A R P M rows (stack-2)")
         parts.append(("core", "NO VERDICT"))
@@ -398,7 +408,7 @@ def main(argv):
     if not argv or argv[0] != "score":
         print(__doc__)
         return 2
-    label, outp, n_perm, stages, stops = None, None, pb.N_PERM, {}, 0
+    label, outp, n_perm, stages, stops, confirm = None, None, pb.N_PERM, {}, 0, None
     it = iter(argv[1:])
     for a in it:
         if a == "--label":
@@ -409,13 +419,21 @@ def main(argv):
             n_perm = int(next(it))
         elif a == "--stops":
             stops = int(next(it))
+        elif a == "--confirm":      # <stage>=<ledger>[,...]: the registered confirmation run's rows
+            s, _, p = next(it).partition("=")
+            confirm = confirm or {}
+            confirm.setdefault("rows", {})[s] = [r for q in p.split(",") if q for r in rw.load_rows(q)]
+        elif a == "--confirm-abs":      # <stage>/<cell>=seen|clear: a single out-of-band A8 row, read again in the confirmation run
+            k, _, v = next(it).partition("=")
+            confirm = confirm or {}
+            confirm.setdefault("abs", {})[k] = v == "seen"
         else:
             s, _, p = a.partition("=")
             stages[s] = [r for q in p.split(",") if q for r in rw.load_rows(q)]
     lines = []
     if label:
         lines.append(f"STACK-SESSION {label}")
-    score_session(stages, n_perm=n_perm, out=lines.append, stops=stops)
+    score_session(stages, n_perm=n_perm, out=lines.append, stops=stops, confirm=confirm)
     text = "\n".join(lines) + "\n"
     if outp:
         with open(outp, "w", encoding="utf-8", newline="\n") as fh:

@@ -9,10 +9,11 @@ envelope (loopdiag_stack.sh) call it where plan 69 calls s69_score.py. Tables an
 
 Rows carry the `P69ROW` prefix (s69_score.rows_of reads them) and every field place41b_score / offbulk_rows read: mbps, cpu_cli, cpu_srv, cli_lag_E, srv_lag_E, bytes, inorder_mean, tick_span_s, src, truth_egress_p<i>, the
 T-loss fields, `b48` (R2b) at G c2 / c8 (a reading) and at C (a witness), and the witnesses' readings in `w69`. Witnesses (registration section 4) become row voids:
-  S and F1   the bbr_rs echo; [GATES] RWM_HOFF_GATE=1; with DIAG [HOFF] gate=on and hand_bind > 0 at G c2 / c8, A, R, P, M (VOID-INERT); fs_over > 0 is a STOP. F1 adds [GATES] RWM_HOFF_TIMER_WANTED=1 and, with DIAG, timer_wanted=1
+  S and F1   the bbr_rs echo; [GATES] RWM_HOFF_GATE=1; with DIAG [HOFF] gate=on and hand_bind > 0 at G c2 / c8, A, R, M (VOID-INERT; at P hand_bind is a reading); fs_over > 0 is a STOP. F1 adds [GATES] RWM_HOFF_TIMER_WANTED=1 and, with DIAG, timer_wanted=1
   R4         (stage R, reported) the bbr_rs echo, [GATES] RWM_HOFF_GATE not 1 on either end, with DIAG no [HOFF] gate=on and no hand_bind requirement; the timer scrubbed as on B
   B, B2, Z   quinn's BBR echo, no gate=on, [GATES] RWM_HOFF_GATE not 1, no RWM_HOFF_TIMER_WANTED=1 (S carries none either: the scrub witness), no [QCC] block
-  off Bulk   every arm: repair sent and used (cod, rr, fill_coded; none can be read on the diagnostics-off DR rows), the rho echoes, the pacer echo at P and L, the RWM_DELTA echo at M
+  off Bulk   every arm: repair sent and used (cod > 0, fill_coded > 0); B, B2 and Z also rr_med > 0 (the median of [SPAN] rr=; the gate holds it at 0 on S / F1 / R4 rows that still send and use
+             repair, 69b stage A); none can be read on the diagnostics-off DR rows, the rho echoes, the pacer echo at P and L, the RWM_DELTA echo at M
   stage D    [GATES] RWM_DIAG / RWM_RDIAG / RWM_RTOBS = 0 on both ends, no [DIAG] and no [HOFF] line, the controller echo and the [GATES] RWM_HOFF_GATE token still printed, both CPU fields"""
 import json
 import os
@@ -36,7 +37,8 @@ from threadp1_parse import inorder_delay_stats, last_tick_s  # noqa: E402
 LABELS = ("VOID-WITNESS", "VOID-INERT", "VOID-NOREPAIR", "VOID-NOREPAIR-RX", "VOID-RHO")
 INFRA, CRASH = s69.INFRA, s69.CRASH
 STOCK_ECHO, BRS_ECHO = s69.STOCK_ECHO, s69.BRS_ECHO
-INERT_CELLS = {("G", ps.C2), ("G", ps.C8), ("A", ps.C2), ("A", ps.C8), ("R", ps.C2), ("P", ps.C2), ("M", ps.C2)}      # where hand_bind > 0 must read on an S / F1 row (registration section 4)
+INERT_CELLS = {("G", ps.C2), ("G", ps.C8), ("A", ps.C2), ("A", ps.C8), ("R", ps.C2), ("M", ps.C2)}      # where hand_bind > 0 must read on an S / F1 row (registration section 4); at P it is a reading (69b P rows 0.0011-0.0139: the gate is nearly idle there)
+RR_ARMS = ("B", "Z")      # arm kinds whose rows must read rr_med > 0 off Bulk (B, B2, Z): the gate arms send and use repair with rr_med 0 (69b stage A, 12 / 12 S rows)
 SHORT_CELLS = {("G", ps.C2), ("G", ps.C8), ("A", ps.C2), ("A", ps.C8), ("M", ps.C2)}      # the 600 MB rows: a last tick before 30 s is a void (41d's rule)
 B48_WITNESS = ("C",)                                                                      # stage C: R2b and the exposure fields are row witnesses; at G c2 / c8 they are readings
 B48_READ = {("G", ps.C2), ("G", ps.C8)}
@@ -109,8 +111,10 @@ def witness_problems(arm, stage, cell, w, diags_off, row=None):
         elif "on" in w["gates"]:
             out.append(("VOID-WITNESS", f"[HOFF] gate=on on {arm}"))
         if stage in ps.OFF_BULK and stage != "DR":      # repair sent and used on every arm (the diagnostics-off DR rows print no [DIAG] / [SPAN] / [RFA] to read them from)
-            if not (w.get("cod") or 0) > 0 or not (w.get("rr_med") or 0) > 0:
-                out.append(("VOID-NOREPAIR", f"no repair sent on {arm}: cod={w.get('cod')} rr_med={w.get('rr_med')}"))
+            if not (w.get("cod") or 0) > 0:
+                out.append(("VOID-NOREPAIR", f"no repair sent on {arm}: cod={w.get('cod')}"))
+            if kind in RR_ARMS and not (w.get("rr_med") or 0) > 0:
+                out.append(("VOID-NOREPAIR", f"repair rate never above 0 on {arm}: rr_med={w.get('rr_med')} (the median of [SPAN] rr=)"))
             if not (w.get("fill_coded") or 0) > 0:
                 out.append(("VOID-NOREPAIR-RX", f"repair not used at the receiver on {arm}: fill_coded={w.get('fill_coded')}"))
     else:      # stage D: the diagnostics switch is read from [GATES] on both ends and from the line counts

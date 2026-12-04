@@ -1,4 +1,4 @@
-# Our BBR stack against main and against requirements: draft registration (2026-12-03, DRAFT, not registered)
+# Our BBR stack against main and against requirements: registration (drafted 2026-12-03, registered 2026-12-04, before any row)
 
 Roadmap nodes `cc-user-bbrrs-promotion` (owner call) and `perf-handoff-gate-cpu`. This drafts the next batched VM
 sessions for **the stack** `bbr_rs` + the hand-off gate (arm S), with gate-cpu's F1 reported beside it. Why it is
@@ -15,8 +15,13 @@ call** (§9).
 **Status: frozen for the rehearsal (2026-12-03).** The commit carrying this text is the registration commit, before
 any scored row (measurement discipline, pre-registration protocol item 1). The rehearsal runs on it; a Fable review
 runs in parallel. Any change after the rehearsal is an amendment, committed before session 1.
-**Amended 2026-12-04, before any row (no rehearsal or scored row existed):** the owner set Realtime goodput S/B ≥ 0.95,
-confirmed the ≤ 1.12 CPU band and set the PROMOTE rule (§3.4). Decisions in this draft are the coordinator's, on Fable's review of `73c59c95`; values marked
+**Amended 2026-12-04, before any row (no rehearsal or scored row existed):**
+- The owner set Realtime goodput S/B ≥ 0.95, confirmed the ≤ 1.12 CPU band and set the PROMOTE rule (§3.4).
+- On Fable's review of `1bb3b7ac`:
+  - the repair witness is per arm (§4);
+  - `hand_bind` at P is a reading;
+  - the §4 open points are settled;
+  - PASS-AFTER-CONFIRMATION counts for PROMOTE only after a registered confirmation run (§3.4). Decisions in this draft are the coordinator's, on Fable's review of `73c59c95`; values marked
 **reviewer-declared** or **coordinator-declared** were set after the stored rows had been read and are post hoc. The
 drafter's own choices are labelled as such: wire overhead as G c2's free axis, the blind clauses reported, B′ as a
 fifth interleaved arm.
@@ -215,29 +220,41 @@ How it is read:
 - It reads the session-1 and session-2 stages only (G, C, A, R, P), never session 3.
 - `stack_score.py` prints `PROMOTE yes` or `PROMOTE no (<reasons>)` beside `STACK-LABEL`.
 - A HOLD-CONFIRM, FAIL, ABS-FAIL, NO VERDICT or GUARD-BLIND label is no PROMOTE.
+- **PASS-AFTER-CONFIRMATION** counts for PROMOTE only if a confirmation run was run as registered and read PASS.
+  - `stack_score.py` takes the confirmation result as input: `--confirm <stage>=<ledger>` for the family's argmin
+    pool, and `--confirm-abs <stage>/<cell>=seen|clear` for a single A8 row.
+  - With no confirmation given, a family p ≤ 0.05 or a single out-of-band A8 row reads HOLD-CONFIRM: no PROMOTE.
 
 ## 4. Execution witnesses (row voids; form §4.1)
 
 | member | witness on every S row (F1 rows too) | void |
 |---|---|---|
 | `bbr_rs` | client echo `burst-robust BBR`; with DIAG, a `[QCC]` line with `qbw` on every active leg; `qrn` ≥ 2 per leg on rows ≥ 20 s | `VOID-WITNESS` |
-| gate | `[GATES]` `RWM_HOFF_GATE=1`; with DIAG, `[HOFF]` `gate=on` and `hand_bind` > 0 at G c2 and c8, A, R and M | `VOID-WITNESS`; `VOID-INERT`. `fs_over` > 0 is a STOP |
-| F1 | `[GATES]` `RWM_HOFF_TIMER_WANTED=1`; with DIAG, server `owner_timer_wakes` per GB (its ACTS gauge, F1 against S, exact one-sided rank-sum at 0.05/k over G c2, G c8 and P) | `VOID-WITNESS` |
+| gate | `[GATES]` `RWM_HOFF_GATE=1`; with DIAG, `[HOFF]` `gate=on` and `hand_bind` > 0 at G c2 and c8, A, R and M (at P `hand_bind` is a reading: 69b P rows read 0.0011–0.0139, the gate nearly idle there) | `VOID-WITNESS`; `VOID-INERT`. `fs_over` > 0 is a STOP |
+| F1 | `[GATES]` `RWM_HOFF_TIMER_WANTED=1`; with DIAG, `owner_timer_wakes` per GB of the end that prints `[HOFF]` (the server's if it prints, else the sender's; the stored rows print it on the sender) (its ACTS gauge, F1 against S, exact one-sided rank-sum at 0.05/k over G c2, G c8 and P) | `VOID-WITNESS` |
 | B, B′, Z | stock echo `quinn congestion controller: BBR`; no gate token; Z prints `[HOFF]` `gate=off` (69c1 G3 Z rows) | `VOID-WITNESS` |
-| off Bulk, every arm | repair sent and used (`cod` > 0, rr > 0, `fill_coded` > 0) | `VOID-NOREPAIR`, `VOID-NOREPAIR-RX` |
+| off Bulk, every arm | repair sent and used: `cod` > 0 and `fill_coded` > 0 on every arm; `rr_med` > 0 on B, B′ and Z only | `VOID-NOREPAIR`, `VOID-NOREPAIR-RX` |
 | every row | seat sha; hint and ρ echoes; pacer echo at P and L; `RWM_DELTA` echo at M; every clause field non-null | as form §4.1 |
 
-- **As built (`s_stack.py`), to settle at review:**
-  - **Where the gauge is read:** the `[HOFF]` timer fields (`timer_wanted=1`, `owner_timer_wakes`) are read from the
-    sending end's log (the perf client), where `[HOFF]` prints. The F1 row above says "server"; one of the two is wrong.
+- **Settled (registration, 2026-12-04):**
+  - **The repair statistic:** `rr_med` is the median of the `rr=` field over the row's `[SPAN]` lines (the repair
+    rate). The gate holds it at 0 on rows that still send and use repair: in 69b stage A, 12 of 12 gate rows read
+    `rr_med` 0.000 with `cod` 2 715–7 000 and `fill_coded` 835–4 161. So `rr_med` > 0 is required on B, B′ and Z only.
+    `cod` > 0 and `fill_coded` > 0 stay on every arm. Re-read on the stored 69b rows, this voids 0 gate rows at A
+    (12 before) and 0 at R (1 before), and B and Z are unchanged.
+  - **Where the F1 gauge is read:** the `[HOFF]` timer fields (`timer_wanted=1`, `owner_timer_wakes`) are read from the
+    end that prints `[HOFF]`: the server's if it prints them, else the sender's (the perf client, where the stored rows
+    print them). The table above says the same.
   - **B rows:** BASE prints `[HOFF] gate=off` under DIAG (main carries the gate). This is expected, not a void: "no gate
     token" means no `gate=on` and no `RWM_HOFF_GATE=1`.
-  - **The repair witness** is checked on every arm off Bulk, as this table says. The form's §4.1 checks it on BASE only.
+  - **The repair witness** is checked on every arm off Bulk, as this table says (`rr_med` on B, B′ and Z only). The
+    form's §4.1 checks it on BASE only.
   - **Stage-D rows are exempt** from the repair, tick-span and in-order witnesses: diagnostics are off.
-  - **A8:** one S row out of band reads HOLD-CONFIRM, two or more ABS-FAIL (form §5.2's single-row rule). A8 is read
-    at G and C.
+  - **A8:** one S row out of band reads HOLD-CONFIRM until a registered confirmation run reads it again. Seen
+    again, it is ABS-FAIL; not seen, it clears. Two or more rows read ABS-FAIL at once (form §5.2's single-row rule).
+    A8 is read at G and C.
 - **The gate's ACTS** is the absolute `hand_bind` > 0 on S, with Z's in-session `gate=off` reading as the zero
-  reference at G c2 and c8, A, R, P and M. No cross-session reference (audit §0.1). A member whose gauge reads silent
+  reference at G c2 and c8, A, R and M (at P `hand_bind` is reported). No cross-session reference (audit §0.1). A member whose gauge reads silent
   makes the label GUARD-BLIND for that member.
 
 ## 5. Reported beside the label
