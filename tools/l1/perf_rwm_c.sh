@@ -382,6 +382,23 @@ if [[ "${RWM_WIRE_SAMPLE:-0}" != "0" ]]; then
     WIRE_TICK_LOG=/tmp/rwm-c.log bash ./wire_sample.sh "$NS_CLI" /tmp/rwm-wire.txt "${RWM_WIRE_SAMPLE_S:-0.5}" "${CLI_LEGS[@]}" > /tmp/rwm-wire.err 2>&1 &
     WIRE_PID=$!
 fi
+# BLACKOUT-BEGIN
+# Leg-rejoin guard (docs/derivations/leg-rejoin-owner-loop.md 7.2; blackout_inject.py, topo_dual.sh blackout): RWM_BLACKOUT=<leg>:<dir>:<onset_s>:<dur_s>, dir = c2s | s2c | both,
+# switches that leg's client egress (c2s) / server egress (s2c) to loss 100% at transfer start + onset_s for dur_s and restores it. The injector also stamps the server log's
+# [DIAG] lines (the server has its own t axis). Unset (every other plan): nothing runs and nothing is written. Output /tmp/rwm-blk.txt (+ .err).
+BLK_PID=""
+if [[ -n "${RWM_BLACKOUT:-}" ]]; then
+    rm -f /tmp/rwm-blk.txt /tmp/rwm-blk.err
+    IFS=: read -r _blleg _bldir _blon _bldur <<< "$RWM_BLACKOUT"
+    case "$_bldir" in c2s|s2c|both) ;; *) echo "RWM_BLACKOUT=$RWM_BLACKOUT: want <leg>:<c2s|s2c|both>:<onset_s>:<dur_s>" >&2; exit 2 ;; esac
+    [[ "$_blleg" =~ ^[0-9]+$ && "$_blon" =~ ^[0-9.]+$ && "$_bldur" =~ ^[0-9.]+$ ]] || { echo "RWM_BLACKOUT=$RWM_BLACKOUT: leg, onset_s and dur_s must be numbers" >&2; exit 2; }
+    _blscen="$SCENA"; [[ "$_blleg" == "1" ]] && _blscen="$SCENB"
+    python3 ./blackout_inject.py --log /tmp/rwm-c.log --srv-log /tmp/rwm-s.log --out /tmp/rwm-blk.txt --ns-cli "$NS_CLI" --ns-srv "$NS_SRV" \
+        --leg "$_blleg" --dir "$_bldir" --scenario "$_blscen" --seed "$(leg_seed "${SEED:-42}" "$_blleg")" \
+        --onset-s "$_blon" --dur-s "$_bldur" --tail-s 2 > /tmp/rwm-blk.err 2>&1 &
+    BLK_PID=$!
+fi
+# BLACKOUT-END
 timeout 700 ip netns exec "$NS_CLI" /usr/bin/time -v -o /tmp/rwm-cli-time env $TENV "$BIN" perf --client \
     --peer "$PEERS" --bind "$CLI_BIND" \
     $WR_FLAG $GEN_FLAG $OOO_FLAG $EXTRA --protocol-hint "$HINT" \
@@ -403,6 +420,15 @@ if [[ -n "$EVT_PID" ]]; then
     kill -TERM "$EVT_PID" 2>/dev/null || true
     wait "$EVT_PID" 2>/dev/null || true
 fi
+# BLACKOUT-STOP-BEGIN
+if [[ -n "$BLK_PID" ]]; then
+    # The injector ends itself after its tail; a client that died early leaves it waiting: stop it by PID (it restores a switched leg on the TERM).
+    _w=0
+    while kill -0 "$BLK_PID" 2>/dev/null && [[ "$_w" -lt 60 ]]; do sleep 0.1; _w=$((_w + 1)); done
+    kill -TERM "$BLK_PID" 2>/dev/null || true
+    wait "$BLK_PID" 2>/dev/null || true
+fi
+# BLACKOUT-STOP-END
 CLI_ST=0
 for _s in "${CLI_PIPE[@]}"; do [ "$_s" -ne 0 ] && CLI_ST="$_s"; done
 [ "$CLI_ST" -ne 0 ] && echo "{\"dnf\":true,\"mode\":\"$MODE\"}"

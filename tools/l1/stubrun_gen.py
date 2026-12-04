@@ -1336,6 +1336,52 @@ def gen_stack(cli, srv, drv, nbytes, fam, hint):
     return cli, srv, drv
 
 
+# Leg-rejoin guard (plan_rejoin.py / s_rejoin.py): the rows the real perf hook leaves with RWM_BLACKOUT (stub_rows_rejoin.make_row: the client / server [DIAG] and [RJ] lines, the injector's stamp file, the summary).
+# STUB_BADRJ = `<defect>@<lo>[-<hi>][:<arm>],...` injects one of stub_rows_rejoin's defects into the lo-th..hi-th invocation of that arm in this battery pass (LD_TAG; the replacement run is the next invocation of the
+# same pass, so `nodeath@1:SR1` voids the second SR1 row (the counter is 0-based) and its replacement is clean). The rc-1 defect leaves the driver's non-zero exit through the stub-rc1 marker (as plan 64's dead warm-up).
+def arm_rj(plan, seat):
+    stage = {"rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s"}[plan]
+    if stage == "o2":
+        return stage, ("BR1" if seat == "B" else ("SR99" if os.environ.get("RWM_C_RELIABLE") == "0" else ("SG" if os.environ.get("RWM_HOFF_GATE") == "1" else "SR1")))
+    if stage == "o2s":
+        return stage, seat
+    return stage, seat + "-" + os.environ["RWM_BLACKOUT"].split(":")[1]
+
+
+def defects_rj(arm):
+    tag = os.environ.get("LD_TAG", "ld")
+    n = count67(f"rj-{tag}-{arm}")
+    out = []
+    for spec in [x for x in os.environ.get("STUB_BADRJ", "").split(",") if x]:
+        body, _, armf = spec.partition(":")
+        name, _, rng = body.partition("@")
+        if armf and armf != arm:
+            continue
+        lo, _, hi = rng.partition("-")
+        if not rng or int(lo) <= n <= int(hi or lo):
+            out.append(name)
+    return out
+
+
+def gen_rejoin(drv, plan):
+    import stub_rows_rejoin as rj
+    # the seat of the binary the row ran: the stub binaries say it in their text (a randomised slot copy, <slot root>/slot-<j>/raptorpath, has no seat in its path)
+    try:
+        m = re.search(rb"stub engine binary of seat ([BS])", open(os.environ.get("RWM_BIN", ""), "rb").read())
+    except OSError:
+        m = None
+    seat = m.group(1).decode() if m else "S"
+    stage, arm = arm_rj(plan, seat)
+    d = defects_rj(arm)
+    if "rcfail" in d or "died" in d:
+        open(os.path.join(TMP, "stub-rc1"), "w").close()
+    if "rc127" in d:
+        open(os.path.join(TMP, "stub-rc127"), "w").close()
+    r = rj.make_row(stage, arm, os.environ.get("SEED", "42"), d)
+    drv = [ln for ln in drv if '"summary"' not in ln] + [ln for ln in r["drv"].splitlines() if ln]
+    return r["cli"].splitlines(), r["srv"].splitlines(), drv, r["blk"]
+
+
 def main(argv):
     ca, cb, _hint, nbytes, _n, mode = argv[:6]
     fam = {"c1": "c1d" if mode == "dual" else "c1s", "c2": "c8" if cb == "c3" else "c2", "c3": "c3", "c3j0": "c3"}[ca]
@@ -1350,9 +1396,11 @@ def main(argv):
     egress = [500, 500] if nleg == 2 else [1000]
     drv = drv + [f"    [TRUTH] leg={i} dev=cli{i} egress_dgrams={e} egress_skbs=10 gso=1.00 netem_sent_dgrams={e} netem_dropped_skbs=0 backlog=0 lost=5 loss=0.005000 rcvbuf_drops=0 rcvbuf_scope=netns"
                  for i, e in enumerate(egress)]
-    evt = evtq = None
+    evt = evtq = blk = None
     is67 = plan in ("67a", "67r", "67p", "67o", "67d") or (plan == "41d" and os.environ.get("LD_WITNESS67") in ("g1", "g2"))
-    if is67:
+    if plan in ("rjO2", "rjO2s", "rjO1s"):
+        cli, srv, drv, blk = gen_rejoin(drv, plan)
+    elif is67:
         cli, srv, drv = gen67(cli, srv, drv, fam, nbytes, _hint)
     elif plan in ("46",):
         hit, delta = (int(x) for x in os.environ["RWM_EVENT"].split(":"))
@@ -1588,7 +1636,7 @@ def main(argv):
         path = os.path.join(TMP, name)
         with open(path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write("\n".join(lines) + "\n")
-    for name, text in (("rwm-evt.txt", evt), ("rwm-evtq.txt", evtq)):
+    for name, text in (("rwm-evt.txt", evt), ("rwm-evtq.txt", evtq), ("rwm-blk.txt", blk)):
         path = os.path.join(TMP, name)
         if text is not None:
             with open(path, "w", encoding="utf-8", newline="\n") as fh:
