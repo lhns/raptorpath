@@ -2,7 +2,8 @@
 //!
 //! Each path gets its own QUIC connection. We use:
 //! - DATAGRAM frames for symbol data (unreliable, low overhead)
-//! - A bidirectional stream for control messages (reliable)
+//! - A bidirectional stream for the handshake, and one unidirectional stream
+//!   per reliable control message
 //!
 //! TLS modes:
 //! - Default: self-signed cert, skip verification (dev/testing)

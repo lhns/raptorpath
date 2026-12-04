@@ -29,8 +29,11 @@
 //! nothing.
 //!
 //! **One task per loop (rule 1).** The owner is one loop around one
-//! `select!`; the uni-stream read and the control-stream write are each ONE
-//! pending future slot in it (cold: every 2 s), not a sub-executor.
+//! `select!`; the uni-stream read, the control-stream write and, while a
+//! generation swap is pending, the rejoin attempt and the server's accept are
+//! each ONE pending future slot in it (cold), not a sub-executor. The side
+//! slots share one arm (`side_poll`) and are polled only when their own
+//! waker fired.
 //!
 //! **The P2a lesson** (status §12 addendum): never multiplex loops into one
 //! task, never charge the coop budget per message.
@@ -2753,8 +2756,6 @@ fn send_one(conn: &OwnedConn, a: &OwnerArgs, shim_q: &mut VecDeque<(u64, Bytes)>
     }
 }
 
-/// Publish the view: RTT (every call under `RWM_COPA_WIRE`), and the full
-/// snapshot when `full`.
 /// The counters of the leg's earlier connection generations (ADR-0085, owner-loop §4.3): quinn's restart at 0 on
 /// a new connection, so the view publishes `base + current` and every reader that takes a delta stays monotone.
 /// All 0 until the first swap, so every published value is main's until then.
@@ -2784,6 +2785,8 @@ impl Bases {
     }
 }
 
+/// Publish the view: RTT (every call under `RWM_COPA_WIRE`), and the full
+/// snapshot when `full`.
 fn publish(conn: &OwnedConn, view: &PathView, bases: &Bases, full: bool, copa_wire: bool) {
     if full {
         // Space BEFORE tx, no hand between: an empty quinn queue then means
