@@ -1799,6 +1799,29 @@ fn tau_o_floor_bind_is_the_share_of_turns_at_the_floor() {
     assert!(l.contains(" tau_o_floor_bind=0.000") && !l.contains("unarmed_ref"), "{l}");
 }
 
+/// `tau_p_age` / `tau_o_age`: how long ago the held p99 was last recomputed (a window with
+/// samples), printed at the end of the gate-on line; `-` before a sample; absent gate off.
+/// Reported only: the held value itself is unchanged by it.
+#[test]
+fn held_term_ages_are_reported_at_the_end_of_the_line() {
+    let ins = [(0u32, pin(10, 280_000, 22_000))];
+    let mut g = HandoffGate::new(true);
+    g.begin_turn(1_000, true, false, &ins);
+    assert_eq!(g.tau_p_age_us(), None, "no sample yet");
+    g.paused_wait(2_000, 2_000);
+    g.begin_turn(30_000, true, false, &ins); // refresh: the window holds the sample
+    assert_eq!(g.tau_p_age_us(), Some(0));
+    g.begin_turn(1_500_000, true, false, &ins); // the sample expired: held through silence, ageing
+    assert_eq!(g.tau_p_age_us(), Some(1_470_000));
+    let mut gauge = HoffGauge::new(0);
+    gauge.turn(1_500_000, true, false, &ins);
+    let l = gauge.line_gated(1_600_000, 0, false, Some(&mut g));
+    assert!(l.ends_with(" tau_p_age=1470.0 tau_o_age=-"), "{l}");
+    let mut off = HoffGauge::new(0);
+    off.turn(1_000, true, false, &ins);
+    assert!(!off.line_gated(300_000, 0, false, None).contains("_age="));
+}
+
 /// `unarmed_ref` (F1 only): a turn that begins refused on a path whose last look had
 /// found it open, so the owner's timer was not armed for it (β fell between looks).
 /// A refusal mid-turn, after the turn's own staging, is not one.
