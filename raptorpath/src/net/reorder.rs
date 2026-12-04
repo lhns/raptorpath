@@ -4,14 +4,25 @@
 //! Expired entries are force-delivered after a timeout.
 
 use bytes::Bytes;
-use std::collections::BTreeMap;
+use super::seq_ring::SeqRing;
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 /// Reorder buffer that holds out-of-order recovered symbols and delivers them
 /// in sequence order. Expired entries are force-delivered after a timeout.
 pub struct ReorderBuffer {
     /// Pending out-of-order entries: seq → (data, buffered_at)
-    pending: BTreeMap<u64, (Bytes, Instant)>,
+    pending: SeqRing<(Bytes, Instant)>,
+    /// Insertion-ordered `(seq, buffered_at)` log with lazy deletion, so the
+    /// oldest deadline is the front. `buffered_at` is non-decreasing in
+    /// insertion order (asserted in debug), hence the front live entry is the
+    /// minimum. An entry is live iff `pending[seq]` still carries the same
+    /// `buffered_at` (a re-push of a seq replaces it with a newer stamp).
+    /// Stale entries are only popped from the front (`trim_fifo`, after every
+    /// mutation), so the front is always live and each entry is popped once.
+    fifo: VecDeque<(u64, Instant)>,
+    #[cfg(test)]
+    fifo_pops: u64,
     /// Next sequence to deliver in order
     next_deliver_seq: u64,
     /// How long to hold an entry before force-delivering
@@ -30,7 +41,10 @@ pub struct ReorderBuffer {
 impl ReorderBuffer {
     pub fn new(timeout_ms: u64, max_buffered: usize) -> Self {
         Self {
-            pending: BTreeMap::new(),
+            pending: SeqRing::new(),
+            fifo: VecDeque::new(),
+            #[cfg(test)]
+            fifo_pops: 0,
             next_deliver_seq: 0,
             timeout: Duration::from_millis(timeout_ms),
             max_buffered,
@@ -42,7 +56,10 @@ impl ReorderBuffer {
     /// held until recovered — never force-delivered, never force-drained.
     pub fn new_reliable() -> Self {
         Self {
-            pending: BTreeMap::new(),
+            pending: SeqRing::new(),
+            fifo: VecDeque::new(),
+            #[cfg(test)]
+            fifo_pops: 0,
             next_deliver_seq: 0,
             timeout: Duration::ZERO, // unused: expiry never gives up on a hole
             max_buffered: usize::MAX,
@@ -82,7 +99,25 @@ impl ReorderBuffer {
             // Never buffered: `buffered_at = now` makes its wait exactly 0.
             return vec![(seq, data, now)];
         }
+        if seq == self.next_deliver_seq && self.pending.is_empty() {
+            // In-order with nothing buffered: deliver without touching the
+            // buffer (`buffered_at = now`, wait exactly 0). Same result as
+            // insert + drain_contiguous.
+            self.next_deliver_seq += 1;
+            #[cfg(feature = "test-seams")]
+            crate::test_seams::on_frontier(
+                self.next_deliver_seq,
+                0,
+                self.timeout.as_micros() as u64,
+            );
+            return vec![(seq, data, now)];
+        }
+        debug_assert!(
+            self.fifo.back().is_none_or(|&(_, t)| t <= now),
+            "buffered_at must be non-decreasing in insertion order"
+        );
         self.pending.insert(seq, (data, now));
+        self.fifo.push_back((seq, now));
 
         // Force-drain oldest if over capacity (EVICT policy only — the
         // reliable policy never delivers past a hole; its memory bound is
@@ -108,7 +143,30 @@ impl ReorderBuffer {
             result.push((self.next_deliver_seq, data, at));
             self.next_deliver_seq += 1;
         }
+        self.trim_fifo();
         result
+    }
+
+    /// Pop log entries from the front until the front is live (see `fifo`).
+    fn trim_fifo(&mut self) {
+        if self.pending.is_empty() {
+            #[cfg(test)]
+            {
+                self.fifo_pops += self.fifo.len() as u64;
+            }
+            self.fifo.clear();
+            return;
+        }
+        while let Some(&(seq, at)) = self.fifo.front() {
+            if self.pending.get(&seq).is_some_and(|&(_, t)| t == at) {
+                break;
+            }
+            self.fifo.pop_front();
+            #[cfg(test)]
+            {
+                self.fifo_pops += 1;
+            }
+        }
     }
 
     /// Deliver entries held longer than `timeout`, plus any contiguous prefix.
@@ -133,7 +191,7 @@ impl ReorderBuffer {
             .pending
             .iter()
             .filter(|(_, (_, buffered_at))| now.duration_since(*buffered_at) >= self.timeout)
-            .map(|(&seq, _)| seq)
+            .map(|(seq, _)| seq)
             .max();
 
         let Some(k) = max_expired else {
@@ -141,7 +199,7 @@ impl ReorderBuffer {
         };
 
         // Release every pending entry up to and including k, in order.
-        let to_deliver: Vec<u64> = self.pending.range(..=k).map(|(&seq, _)| seq).collect();
+        let to_deliver: Vec<u64> = self.pending.range(0, k).map(|(seq, _)| seq).collect();
         #[cfg(feature = "test-seams")]
         crate::test_seams::on_give_up(self.next_deliver_seq, k + 1, &to_deliver);
         for seq in to_deliver {
@@ -162,7 +220,7 @@ impl ReorderBuffer {
         let before = self.next_deliver_seq;
         let mut result = Vec::new();
         while self.pending.len() > self.max_buffered / 2 {
-            if let Some((&seq, _)) = self.pending.iter().next() {
+            if let Some((seq, _)) = self.pending.first() {
                 if let Some((data, at)) = self.pending.remove(&seq) {
                     result.push((seq, data, at));
                     if seq >= self.next_deliver_seq {
@@ -200,10 +258,7 @@ impl ReorderBuffer {
         if self.reliable {
             return None;
         }
-        self.pending
-            .values()
-            .map(|&(_, buffered_at)| buffered_at + self.timeout)
-            .min()
+        self.fifo.front().map(|&(_, buffered_at)| buffered_at + self.timeout)
     }
 
     /// The next sequence number expected for in-order delivery.
@@ -327,5 +382,205 @@ mod tests {
             assert!(rb.push_with_time(seq, Bytes::from(vec![0u8; 64 * 1024]), now).is_empty());
         }
         assert_eq!(rb.pending_count(), 200, "reliable never force-drains");
+    }
+
+    /// The pre-optimisation buffer (BTreeMap, O(n) `oldest_deadline`, no
+    /// fast path), kept verbatim as the reference for the differential test.
+    struct RefBuf {
+        pending: std::collections::BTreeMap<u64, (Bytes, Instant)>,
+        next_deliver_seq: u64,
+        timeout: Duration,
+        max_buffered: usize,
+        reliable: bool,
+    }
+
+    type Out = Vec<(u64, Bytes, Instant)>;
+
+    impl RefBuf {
+        fn new(timeout_ms: u64, max_buffered: usize, reliable: bool) -> Self {
+            Self {
+                pending: Default::default(),
+                next_deliver_seq: 0,
+                timeout: Duration::from_millis(timeout_ms),
+                max_buffered: if reliable { usize::MAX } else { max_buffered },
+                reliable,
+            }
+        }
+        fn push(&mut self, seq: u64, data: Bytes, now: Instant) -> Out {
+            if seq < self.next_deliver_seq {
+                return vec![(seq, data, now)];
+            }
+            self.pending.insert(seq, (data, now));
+            if !self.reliable && self.pending.len() > self.max_buffered {
+                return self.force_drain_oldest();
+            }
+            self.drain_contiguous()
+        }
+        fn drain_contiguous(&mut self) -> Out {
+            let mut result = Vec::new();
+            while let Some((data, at)) = self.pending.remove(&self.next_deliver_seq) {
+                result.push((self.next_deliver_seq, data, at));
+                self.next_deliver_seq += 1;
+            }
+            result
+        }
+        fn drain_expired(&mut self, now: Instant) -> Out {
+            let mut result = Vec::new();
+            if self.reliable {
+                return result;
+            }
+            let max_expired = self
+                .pending
+                .iter()
+                .filter(|(_, (_, at))| now.duration_since(*at) >= self.timeout)
+                .map(|(&seq, _)| seq)
+                .max();
+            let Some(k) = max_expired else {
+                return result;
+            };
+            let to_deliver: Vec<u64> = self.pending.range(..=k).map(|(&seq, _)| seq).collect();
+            for seq in to_deliver {
+                if let Some((data, at)) = self.pending.remove(&seq) {
+                    result.push((seq, data, at));
+                }
+            }
+            self.next_deliver_seq = self.next_deliver_seq.max(k + 1);
+            result.extend(self.drain_contiguous());
+            result
+        }
+        fn force_drain_oldest(&mut self) -> Out {
+            let mut result = Vec::new();
+            while self.pending.len() > self.max_buffered / 2 {
+                if let Some((&seq, _)) = self.pending.iter().next() {
+                    if let Some((data, at)) = self.pending.remove(&seq) {
+                        result.push((seq, data, at));
+                        if seq >= self.next_deliver_seq {
+                            self.next_deliver_seq = seq + 1;
+                        }
+                    }
+                } else {
+                    break;
+                }
+            }
+            result.extend(self.drain_contiguous());
+            result
+        }
+        fn oldest_deadline(&self) -> Option<Instant> {
+            if self.reliable {
+                return None;
+            }
+            self.pending.values().map(|&(_, at)| at + self.timeout).min()
+        }
+    }
+
+    struct Xs(u64);
+    impl Xs {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+    }
+
+    fn run_script(seed: u64, reliable: bool, max_buffered: usize) -> (u64, u64) {
+        let mut rng = Xs(seed);
+        let t0 = Instant::now();
+        let mut now = t0;
+        let (mut new, mut old) = if reliable {
+            (ReorderBuffer::new_reliable(), RefBuf::new(0, 0, true))
+        } else {
+            (ReorderBuffer::new(30, max_buffered), RefBuf::new(30, max_buffered, false))
+        };
+        let mut pushes = 0u64;
+        // Seqs near the frontier with loss, reorder and duplicates.
+        let mut next_src = 0u64;
+        for step in 0..4000u32 {
+            now += Duration::from_micros(rng.next() % 3000);
+            match rng.next() % 10 {
+                0..=6 => {
+                    let seq = match rng.next() % 4 {
+                        0 => new.next_deliver_seq().saturating_sub(rng.next() % 3),
+                        1 => new.next_deliver_seq() + rng.next() % 6,
+                        _ => {
+                            next_src += 1 + rng.next() % 2;
+                            next_src
+                        }
+                    };
+                    let d = Bytes::from(vec![step as u8; 3]);
+                    let a = new.push_with_time(seq, d.clone(), now);
+                    let b = old.push(seq, d, now);
+                    assert_eq!(a, b, "push seed={seed} step={step}");
+                    pushes += 1;
+                    
+                }
+                7 => {
+                    let n = Duration::from_millis(rng.next() % 40);
+                    assert_eq!(new.drain_expired(now + n), old.drain_expired(now + n));
+                }
+                8 => {
+                    // timeout change must not disturb the log (a stamp, not a deadline)
+                    let ms = 5 + rng.next() % 60;
+                    new.set_timeout(Duration::from_millis(ms));
+                    old.timeout = Duration::from_millis(ms);
+                }
+                _ => {
+                    assert_eq!(new.drain_contiguous(), old.drain_contiguous());
+                }
+            }
+            assert_eq!(new.oldest_deadline(), old.oldest_deadline(), "deadline seed={seed} step={step}");
+            assert_eq!(new.pending_count(), old.pending.len());
+            assert_eq!(new.next_deliver_seq(), old.next_deliver_seq);
+            assert!(new.fifo.len() as u64 <= pushes);
+        }
+        // Amortised bound: every log entry is pushed once and popped at most once.
+        assert!(new.fifo_pops <= pushes, "pops {} pushes {}", new.fifo_pops, pushes);
+        (pushes, new.fifo_pops)
+    }
+
+    /// The optimised buffer (SeqRing + insertion log + in-order fast path) is
+    /// decision-identical to the BTreeMap original on seeded random scripts:
+    /// same deliveries (seq, bytes, buffered_at), frontier, count and
+    /// oldest deadline after every operation.
+    #[test]
+    fn differential_against_the_btreemap_reference() {
+        for seed in 1..=60u64 {
+            run_script(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1, false, 500);
+            run_script(seed.wrapping_mul(0xD6E8_FEB8_6659_FD93) | 1, false, 8); // capacity drains
+            run_script(seed.wrapping_mul(0xA24B_AED4_963E_E407) | 1, true, 0);
+        }
+    }
+
+    /// `oldest_deadline` is O(1): with 50 000 held entries it reads the front
+    /// of the log, and the log's total pops stay within its pushes.
+    #[test]
+    fn oldest_deadline_is_constant_time_and_log_pops_are_amortised() {
+        let t0 = Instant::now();
+        let mut rb = ReorderBuffer::new(1000, usize::MAX);
+        for seq in 1..=50_000u64 {
+            rb.push_with_time(seq, b(0), t0 + Duration::from_micros(seq));
+        }
+        for _ in 0..100_000 {
+            assert_eq!(
+                rb.oldest_deadline(),
+                Some(t0 + Duration::from_micros(1) + Duration::from_millis(1000))
+            );
+        }
+        assert_eq!(rb.fifo_pops, 0, "reading the deadline pops nothing");
+        let out = rb.push_with_time(0, b(0), t0 + Duration::from_micros(60_000));
+        assert_eq!(out.len(), 50_001);
+        assert!(rb.oldest_deadline().is_none());
+        assert!(rb.fifo_pops <= 50_001, "pops stay within pushes");
+    }
+
+    /// A re-pushed seq replaces its stamp; the stale log entry must not set
+    /// the deadline.
+    #[test]
+    fn repush_of_a_held_seq_moves_its_deadline() {
+        let t0 = Instant::now();
+        let mut rb = ReorderBuffer::new(10, 500);
+        assert!(rb.push_with_time(2, b(2), t0).is_empty());
+        assert!(rb.push_with_time(2, b(2), t0 + Duration::from_millis(5)).is_empty());
+        assert_eq!(rb.oldest_deadline(), Some(t0 + Duration::from_millis(15)));
     }
 }

@@ -876,7 +876,7 @@ pub(crate) async fn run_receiver(
                             }
                         };
                         for pkt_data in pkts {
-                            let _ = recv_tun_tx.try_send(Bytes::copy_from_slice(pkt_data));
+                            let _ = recv_tun_tx.try_send(ddata.slice_ref(pkt_data));
                         }
                         next_expected = next_expected.max(dseq + 1);
                     }
@@ -1275,7 +1275,7 @@ pub(crate) async fn run_receiver(
                                     }
                                 };
                                 let rxp_t = rxp.begin();
-                                let offered = window_delivery.offer(&recv_tun_tx, seq, pkts);
+                                let offered = window_delivery.offer(&recv_tun_tx, seq, &sym_data, pkts);
                                 rxp.end(RxSec::Deliv, rxp_t);
                                 if offered.is_err() {
                                     error!("TUN inject channel closed");
@@ -1373,7 +1373,7 @@ pub(crate) async fn run_receiver(
                                 );
                                 rxp.end(RxSec::Book, rxp_t);
                                 let rxp_t = rxp.begin();
-                                let offered = window_delivery.offer(&recv_tun_tx, dseq, pkts);
+                                let offered = window_delivery.offer(&recv_tun_tx, dseq, &ddata, pkts);
                                 rxp.end(RxSec::Deliv, rxp_t);
                                 if offered.is_err() {
                                     error!("TUN inject channel closed");
@@ -1441,7 +1441,13 @@ pub(crate) async fn run_receiver(
                     // hold sits below one NACK/repair round, so holes would be
                     // force-delivered just before their repair arrived and the
                     // inner TCP would retransmit them.
-                    if let Some(ref mut reorder) = reorder_buf {
+                    // Only while something is buffered (and can expire): with
+                    // nothing pending the hold has nothing to act on, and the
+                    // reliable buffer never expires. The timer arm re-derives
+                    // the hold before it reads a deadline.
+                    if let Some(reorder) =
+                        reorder_buf.as_mut().filter(|r| r.oldest_deadline().is_some())
+                    {
                         let (srtt, eps_recv) = {
                             let srtt = live_tx_views(&recv_stats).iter().map(|v| v.srtt).max();
                             // δ-honest shed: ε̂_recv for the give-up
@@ -1485,7 +1491,7 @@ pub(crate) async fn run_receiver(
                                 }
                             };
                             for pkt_data in pkts {
-                                let _ = recv_tun_tx.try_send(Bytes::copy_from_slice(pkt_data));
+                                let _ = recv_tun_tx.try_send(ddata.slice_ref(pkt_data));
                             }
                             next_expected = next_expected.max(dseq + 1);
                         }

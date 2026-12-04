@@ -562,9 +562,15 @@ impl SuccGauge {
         if self.open.is_empty() {
             return Vec::new();
         }
+        // Nothing below the frontier: every hole is still open. `split_off`
+        // would still allocate the right-hand tree's nodes (O(log n)) and walk
+        // the smaller side to recount it, so skip it.
+        if self.open.first_key_value().is_none_or(|(&lowest, _)| lowest >= frontier) {
+            return Vec::new();
+        }
         // `split_off` leaves the below-frontier prefix behind and returns the
-        // rest, so the sweep costs O(k log n) in the number abandoned rather
-        // than O(n) in the number open.
+        // rest. Its cost is O(log n) node allocations plus a length recount of
+        // the smaller half, not O(k log n) in the number abandoned.
         let keep = self.open.split_off(&frontier);
         let gone = std::mem::replace(&mut self.open, keep);
         let mut out = Vec::with_capacity(gone.len());
