@@ -20,10 +20,11 @@
 //! realized timer samples); the engine glue at the bottom reads the views.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 use super::hoff::{hist_p99_s, loop_latency, PathIn};
-use crate::transport::io_owner::{PathView, WORK_BUCKETS};
+use crate::transport::io_owner::{HoffCounters, PathView, WORK_BUCKETS};
 
 /// "The last second": the window of the realized-wait / work p99s.
 const WINDOW_US: u64 = 1_000_000;
@@ -551,9 +552,20 @@ impl HandoffGate {
         beta_of(i, self.terms(id).l_s())
     }
 
-    /// May a first send be handed to path `id` now?
+    /// May a first send be handed to path `id` now? (The tests' reading; the engine decides
+    /// through [`Self::check`].)
+    #[cfg(test)]
     pub(crate) fn admit(&self, id: u32, i: &PathIn) -> bool {
         admits(i.backlog(), self.beta(id, i))
+    }
+
+    /// One path's decision on its reading: β, whether the bound admits (`B < β`), and the
+    /// grant it gives the path (the newest word, see [`Grant`]).
+    fn decide(&mut self, id: u32, i: &PathIn) -> (Option<f64>, bool) {
+        let beta = self.beta(id, i);
+        let open = admits(i.backlog(), beta);
+        slot(&mut self.paths, id).grant = Some(grant_of(open, beta));
+        (beta, open)
     }
 
     // ── the turn ──────────────────────────────────────────────────────────
@@ -580,16 +592,14 @@ impl HandoffGate {
         let mut any_open = ins.is_empty();
         let gauges = self.gauges;
         for (id, i) in ins {
-            let beta = self.beta(*id, i);
+            let (beta, open) = self.decide(*id, i);
             let terms = gauges.then(|| self.terms(*id));
             let l_s = terms.map_or(0.0, |t| t.l_s());
-            let open = admits(i.backlog(), beta);
             let unarmed = self.timer_wanted && gauges;
             let p = slot(&mut self.paths, *id);
             if let Some(t) = terms {
                 p.tau_o_floor_turns += tau_o_at_floor(t.tau_o) as u64;
             }
-            p.grant = Some(grant_of(open, beta));
             p.staged_begin = Some(i.staged);
             p.turns += 1;
             p.closed_turns += (!open) as u64;
@@ -682,12 +692,9 @@ impl HandoffGate {
     pub(crate) fn check(&mut self, waiting: bool, ins: &[(u32, PathIn)]) -> bool {
         let mut any_open = ins.is_empty();
         for (id, i) in ins {
-            let beta = self.beta(*id, i);
-            let open = admits(i.backlog(), beta);
-            let p = slot(&mut self.paths, *id);
-            p.grant = Some(grant_of(open, beta));
+            let (_, open) = self.decide(*id, i);
             if !open && waiting {
-                p.refused = true;
+                slot(&mut self.paths, *id).refused = true;
             }
             any_open |= open;
         }
@@ -732,10 +739,7 @@ impl HandoffGate {
     pub(crate) fn open_ids(&mut self, ins: &[(u32, PathIn)]) -> Vec<u32> {
         let mut open = Vec::new();
         for (id, i) in ins {
-            let beta = self.beta(*id, i);
-            let admitted = admits(i.backlog(), beta);
-            slot(&mut self.paths, *id).grant = Some(grant_of(admitted, beta));
-            if admitted {
+            if self.decide(*id, i).1 {
                 open.push(*id);
             }
         }
@@ -753,7 +757,7 @@ impl HandoffGate {
         self.bypass = b;
     }
 
-    /// A first send is about to be staged on `path`: spend the newest decision's
+    /// A first send is about to be staged on `path`, live: spend the newest decision's
     /// token and count how the send stands ([`Grant`]), then as
     /// [`Self::note_first_send`]. No view read: a re-read at staging time can be
     /// skewed against the decision, which is what this witness must not be.
@@ -895,16 +899,18 @@ impl HandoffGate {
 
     /// The decision's inputs alone, per view ([`super::hoff::HoffGauge::read_decision`]).
     fn read_decisions(&mut self) -> Vec<(u32, PathIn)> {
-        let mut b = std::mem::take(&mut self.buf);
-        b.clear();
-        b.extend(self.views.iter().map(|(id, v)| (*id, super::hoff::HoffGauge::read_decision(v))));
-        b
+        self.read_with(super::hoff::HoffGauge::read_decision)
     }
 
     fn read_all(&mut self) -> Vec<(u32, PathIn)> {
+        self.read_with(super::hoff::HoffGauge::read)
+    }
+
+    /// Every view through `read`, into the reused buffer (hand it back to `self.buf`).
+    fn read_with(&mut self, read: fn(&PathView) -> PathIn) -> Vec<(u32, PathIn)> {
         let mut b = std::mem::take(&mut self.buf);
         b.clear();
-        b.extend(self.views.iter().map(|(id, v)| (*id, super::hoff::HoffGauge::read(v))));
+        b.extend(self.views.iter().map(|(id, v)| (*id, read(v))));
         b
     }
 
@@ -942,7 +948,6 @@ impl HandoffGate {
 
     /// Loop end, live: see [`Self::end_turn`]. Takes each owner's gap.
     pub(crate) fn end_turn_live(&mut self) {
-        use std::sync::atomic::Ordering::Relaxed;
         self.nudges.clear();
         if !self.gauges && !self.timer_wanted {
             return; // the end of the turn reads only gauges and F1's last look
@@ -975,11 +980,6 @@ impl HandoffGate {
         self.buf = ins;
     }
 
-    /// A first send is about to be staged on `path`, live: see [`Self::stage_first_send`].
-    pub(crate) fn note_first_send_live(&mut self, path: u32) {
-        self.stage_first_send(path);
-    }
-
     /// Before a first send is taken, live: see [`Self::check`].
     pub(crate) fn check_live(&mut self, waiting: bool) -> bool {
         let ins = self.read_decisions();
@@ -988,20 +988,23 @@ impl HandoffGate {
         open
     }
 
-    /// The views' cumulative owner-timer wake count (the gauge).
+    /// The sum of one owner counter over the views (the `owner_*` gauges).
+    fn owner_sum(&self, c: impl Fn(&HoffCounters) -> &AtomicU64) -> u64 {
+        self.views.iter().map(|(_, v)| c(&v.hoff).load(Relaxed)).sum()
+    }
+
+    /// Owner-timer wakes after which the owner published nothing.
     pub(crate) fn owner_timer_idle(&self) -> u64 {
-        use std::sync::atomic::Ordering::Relaxed;
-        self.views.iter().map(|(_, v)| v.hoff.timer_idle.load(Relaxed)).sum()
+        self.owner_sum(|h| &h.timer_idle)
     }
 
-    /// F1's nudges over the views (the gauge).
+    /// F1's nudges over the views.
     pub(crate) fn owner_nudges(&self) -> u64 {
-        use std::sync::atomic::Ordering::Relaxed;
-        self.views.iter().map(|(_, v)| v.hoff.nudges.load(Relaxed)).sum()
+        self.owner_sum(|h| &h.nudges)
     }
 
+    /// The owners' republish-timer wakes.
     pub(crate) fn owner_timer_wakes(&self) -> u64 {
-        use std::sync::atomic::Ordering::Relaxed;
-        self.views.iter().map(|(_, v)| v.hoff.timer_wakes.load(Relaxed)).sum()
+        self.owner_sum(|h| &h.timer_wakes)
     }
 }
