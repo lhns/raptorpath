@@ -731,10 +731,14 @@ impl QuicTransport {
             anyhow::bail!("path {path_id}: no peer symbol size is stored yet (the initial paths are not reconciled)");
         }
         self.spawn_path(path_id, bind_addr).await?;
-        let size = if let Some(peer) = peer_addr {
-            self.connect(path_id, peer).await?
-        } else {
-            self.accept(path_id).await?
+        // A failed connect or accept leaves a spawned owner and a registered leg: remove them, so the id and the
+        // address are free again.
+        let size = match if let Some(peer) = peer_addr { self.connect(path_id, peer).await } else { self.accept(path_id).await } {
+            Ok(size) => size,
+            Err(e) => {
+                self.remove_path(path_id);
+                return Err(e);
+            }
         };
         // ... and refuse a path that announces another.
         if size != established {
@@ -798,8 +802,15 @@ impl QuicTransport {
     /// The engine's level for a leg, to its owner (`IoCmd::Liveness`): sent to the dialling end every report tick while the leg is
     /// dead and to the accepting end once at the death, and to both once when it is live again. Never blocks. Returns whether the owner's channel took it: the caller
     /// records an edge as told only then, and retries on the next tick otherwise.
-    pub fn leg_liveness(&self, path_id: PathId, dead: bool) -> bool {
-        self.paths.get(&path_id).is_some_and(|p| p.tx.try_send(IoCmd::Liveness { dead }).is_ok())
+    /// `gen` is the leg's generation ([`Self::leg_generation`]) read BEFORE the engine's level it tags, so a swap
+    /// between the two reads leaves the tag older, never newer; the owner drops a `dead` older than its generation.
+    pub fn leg_liveness(&self, path_id: PathId, dead: bool, gen: u64) -> bool {
+        self.paths.get(&path_id).is_some_and(|p| p.tx.try_send(IoCmd::Liveness { dead, gen }).is_ok())
+    }
+
+    /// The connection generation `path_id`'s owner serves (0 until its first swap).
+    pub fn leg_generation(&self, path_id: PathId) -> u64 {
+        self.view(path_id).map_or(0, |v| v.generation())
     }
 
     /// The `[RJ]` readout's body, or `None` while no leg has seen a rejoin event (a death, a second generation, an
@@ -2188,7 +2199,7 @@ mod lost_leg_tests {
             return;
         }
         let f = frozen_pair(Duration::from_secs(1)).await;
-        fill(&f.client, 200).await;
+        fill(&f.client, 3500).await;
         let v = f.client.view(0).unwrap();
         assert!(v.hoff.on, "the gate is off in the child");
         let kind = until_lost(&f.client).await;
@@ -2218,7 +2229,7 @@ mod lost_leg_tests {
             }
         };
         let _ = tokio::time::timeout(Duration::from_millis(500), wait).await;
-        assert!(f.client.leg_liveness(0, true));
+        assert!(f.client.leg_liveness(0, true, f.client.leg_generation(0)));
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(v.ctr.rj_deaths.load(Relaxed), 1);
     }

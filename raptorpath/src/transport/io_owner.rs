@@ -508,6 +508,13 @@ impl PathView {
         self.gen.store(gen, Relaxed);
         self.current_ctrl.store(ctrl_serial, Relaxed);
         *self.conn_lost.lock() = None;
+        // The window and flight gauges describe the old connection (the new one's first ack end rewrites them),
+        // and what it never saw acked or lost is lost with it: the live flight sent - acked - lost restarts at 0.
+        let h = &self.hoff;
+        h.qwin.store(0, Relaxed);
+        h.qinfl.store(0, Relaxed);
+        let open = h.qsent.load(Relaxed).saturating_sub(h.qacked.load(Relaxed)).saturating_sub(h.qlost.load(Relaxed));
+        h.qlost.fetch_add(open, Relaxed);
     }
 
     /// How the path's current connection generation was lost, `None` while it lives.
@@ -804,7 +811,7 @@ pub(crate) enum IoCmd {
     /// The engine's level for this leg (ADR-0085, owner-loop §3.8): `dead` while the scheduler holds it
     /// dead. The dialling end gets it every report tick while dead, the accepting end once at the death; both get
     /// one `false` when it is live again. The report task retries an edge the channel did not take.
-    Liveness { dead: bool },
+    Liveness { dead: bool, gen: u64 },
 }
 
 /// A path's handle as the rest of the engine holds it: the owner's channel
@@ -1906,11 +1913,56 @@ async fn client_rejoin(
     Ok(Joined { conn: guard.release(), serial })
 }
 
+/// The leg's dead level as the owner holds it: the engine's level (`IoCmd::Liveness`) and the owner's own read
+/// of a death-class loss are separate inputs, so neither can overwrite the other. Dead is either; the engine's
+/// level clears with its own message, the owner's read only at the swap that replaces the lost generation.
+#[derive(Default)]
+struct LegLevel {
+    engine_dead: bool,
+    own_lost: bool,
+    /// The combined level at the last `rise` call.
+    seen: bool,
+}
+
+impl LegLevel {
+    fn dead(&self) -> bool {
+        self.engine_dead || self.own_lost
+    }
+
+    /// The engine's level, tagged with the generation it was read at (`cur` is the owner's). A dead level older
+    /// than the current generation describes a connection already replaced: ignored.
+    fn engine(&mut self, dead: bool, tag: u64, cur: u64) {
+        if dead && tag < cur {
+            return;
+        }
+        self.engine_dead = dead;
+    }
+
+    /// The owner read a death-class loss of its own generation.
+    fn lost(&mut self) {
+        self.own_lost = true;
+    }
+
+    /// The swap: the new generation is live under both readings.
+    fn swap(&mut self) {
+        self.engine_dead = false;
+        self.own_lost = false;
+    }
+
+    /// Whether the combined level rose since the last call: a death, counted once however it was learnt.
+    fn rise(&mut self) -> bool {
+        let d = self.dead();
+        let rose = d && !self.seen;
+        self.seen = d;
+        rose
+    }
+}
+
 /// The owner's reading of its own generation's loss: a death-class loss makes the leg dead (its dialler
 /// starts attempts); PATH_REMOVED and SESSION_END end it.
-fn note_lost(view: &PathView, dead: &mut bool, ended: &mut bool) {
+fn note_lost(view: &PathView, level: &mut LegLevel, ended: &mut bool) {
     match view.conn_lost().map(|r| r.kind.class()) {
-        Some(LossClass::Death) => *dead = true,
+        Some(LossClass::Death) => level.lost(),
         Some(LossClass::Ended) => *ended = true,
         _ => {}
     }
@@ -1941,9 +1993,12 @@ async fn serve(
     let mut conn: Arc<OwnedConn> = Arc::new(first);
     let mut gen = 0u64;
     let mut bases = Bases::default();
-    // Rejoin state (owner-loop §3.1): `dead` is the engine's level, or this owner's own read of a death-class
-    // loss; `ended` a PATH_REMOVED / SESSION_END read (no death, no attempt, no accept).
-    let mut dead = false;
+    // Rejoin state (owner-loop §3.1): the leg is dead by the engine's level or by this owner's own read of a
+    // death-class loss (`LegLevel`); `ended` a PATH_REMOVED / SESSION_END read (no death, no attempt, no accept).
+    let mut level = LegLevel::default();
+    // The current generation's connection is lost: quinn never drains its datagram queue, so the republish rule
+    // must not read that queue as unsent data.
+    let mut gen_lost = false;
     let mut ended = false;
     let mut ended_reported = false;
     // The client's pending attempt, or the server's pending rejoin; its start and its heard stamp.
@@ -2038,6 +2093,10 @@ async fn serve(
         // dialler waits to start one, so before a death the timer is main's.
         // Nothing here reads the clock before a death: the rejoin clock is touched only while the leg is dead or a
         // rejoin is pending (the release binary's polls are main's until then).
+        if level.rise() {
+            ctr.rj_deaths.fetch_add(1, Relaxed);
+        }
+        let dead = level.dead();
         if !a.is_server && dead != dialler.dead {
             dialler.set_dead(dead, crate::clock::now());
         }
@@ -2141,12 +2200,7 @@ async fn serve(
                             end_ack = Some(ack);
                             close = true;
                         }
-                        IoCmd::Liveness { dead: d } => {
-                            if d && !dead {
-                                ctr.rj_deaths.fetch_add(1, Relaxed);
-                            }
-                            dead = d;
-                        }
+                        IoCmd::Liveness { dead: d, gen: tag } => level.engine(d, tag, gen),
                     }
                 }
                 section_end(ctr, sec);
@@ -2170,7 +2224,8 @@ async fn serve(
                                 Some(Err(e)) => {
                                     error!(path_id = path, ?e, "datagram receive error");
                                     view.set_conn_lost(gen, &e, &a.lost);
-                    note_lost(&view, &mut dead, &mut ended);
+                                    gen_lost = true;
+                                    note_lost(&view, &mut level, &mut ended);
                                     reader_dead = true;
                                     break;
                                 }
@@ -2230,7 +2285,8 @@ async fn serve(
                     Err(e) => {
                         error!(path_id = path, ?e, "datagram receive error");
                         view.set_conn_lost(gen, &e, &a.lost);
-                    note_lost(&view, &mut dead, &mut ended);
+                        gen_lost = true;
+                        note_lost(&view, &mut level, &mut ended);
                         reader_dead = true;
                     }
                 }
@@ -2344,13 +2400,14 @@ async fn serve(
                                 reader_dead = false;
                                 // A verified Handshake read is an arrival; after a death it also wakes the sender.
                                 a.session.stamp(path, crate::net::now_us());
-                                if dead {
+                                if level.dead() {
                                     a.session.revive(path);
                                 } else {
                                     ctr.swap_live.fetch_add(1, Relaxed);
                                     rj_count(a.is_server, path, RjKind::SwapLive, 1);
                                 }
-                                dead = false;
+                                level.swap();
+                                gen_lost = false;
                                 ctr.swaps.fetch_add(1, Relaxed);
                                 rj_count(a.is_server, path, RjKind::Completed, 1);
                                 info!(path_id = path, gen, "rejoin: the leg is on a new connection");
@@ -2438,7 +2495,7 @@ async fn serve(
         if hoff_gate
             && republish.is_none()
             && crate::net::hoff_gate::owner_republishes(
-                true,
+                !gen_lost,
                 ctr.tx_dgrams.load(Relaxed) + ctr.ctrl_dgrams.load(Relaxed),
                 view.hoff.dropped.load(Relaxed) + view.hoff.quinn_discards.load(Relaxed),
                 view.frame_tx_dgram.load(Relaxed),
@@ -3235,5 +3292,34 @@ mod close_code_tests {
         h.qlost.store(2_000, Relaxed);
         v.begin_generation(2, 3);
         assert_eq!(h.qlost.load(Relaxed), 2_000);
+    }
+
+    /// The dead level has two writers and neither overwrites the other: the engine's `false` does not clear the
+    /// owner's own read of a lost generation, a death is counted once on the combined edge however it was learnt,
+    /// and an engine `dead` older than the current generation is ignored.
+    #[test]
+    fn the_dead_level_merges_the_engines_and_the_owners_reads() {
+        let mut l = LegLevel::default();
+        assert!(!l.rise() && !l.dead());
+        // The owner reads the loss first; the engine's H follows: one death.
+        l.lost();
+        assert!(l.dead() && l.rise());
+        l.engine(true, 0, 0);
+        assert!(l.dead() && !l.rise(), "the engine's level for an already dead leg is not a second death");
+        // The engine's `false` (a retry or its own revival) does not clear the owner's loss.
+        l.engine(false, 0, 0);
+        assert!(l.dead() && !l.rise());
+        // The swap clears both; a dead tagged with the replaced generation is dropped, one of the new one counts.
+        l.swap();
+        assert!(!l.dead() && !l.rise());
+        l.engine(true, 0, 1);
+        assert!(!l.dead() && !l.rise(), "a stale dead revived the swapped leg");
+        l.engine(true, 1, 1);
+        assert!(l.dead() && l.rise());
+        // The engine's `false` clears its own level.
+        l.engine(false, 1, 1);
+        assert!(!l.dead() && !l.rise());
+        l.engine(true, 1, 1);
+        assert!(l.rise(), "a new engine death after a recovery is a new death");
     }
 }

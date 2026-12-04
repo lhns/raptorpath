@@ -112,15 +112,17 @@ pub(crate) async fn run_report(
         // is retried next tick, so an edge is never lost. A removed path leaves the set.
         told_dead.retain(|pid| ids.contains(pid));
         for &pid in &ids {
+            // The generation first: a swap between the two reads then tags the level with the older one.
+            let gen = report_transport.leg_generation(pid);
             let dead = report_stats.path(pid).is_some_and(|ps| !ps.active.load(Ordering::Relaxed));
             if dead {
                 // The dialling end needs the level every tick (its attempts run while dead, and a dropped message
                 // must cost at most one tick); the accepting end only needs the edge (swap_live vs Revive), and a
                 // message per tick would wake its owner loop for nothing and move its timing.
-                if (!told_dead.contains(&pid) || t_end.is_some()) && report_transport.leg_liveness(pid, true) {
+                if (!told_dead.contains(&pid) || t_end.is_some()) && report_transport.leg_liveness(pid, true, gen) {
                     told_dead.insert(pid);
                 }
-            } else if told_dead.contains(&pid) && report_transport.leg_liveness(pid, false) {
+            } else if told_dead.contains(&pid) && report_transport.leg_liveness(pid, false, gen) {
                 told_dead.remove(&pid);
             }
         }

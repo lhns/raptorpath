@@ -566,12 +566,14 @@ fn t14_an_outage_that_ends_between_the_two_deaths_swaps_onto_a_live_leg() {
     println!("[T14] server drained={drained} unread_dropped={dropped}");
 }
 
-/// C1: with the hand-off gate on, a lost generation republishes nothing until the swap. Quinn never drains a lost
-/// connection's datagram queue, so the owner's "handed exceeds transmitted" rule stayed true and its republish
-/// timer re-armed every `VIEW_REFRESH` (about 1000 wakes/s per lost leg). A 14 s client-to-server outage at a 10 s
-/// idle timeout loses both ends' generation (the server idles out and closes; the client reads the close) and the
-/// leg swaps after the outage; the client's queue is stuck full meanwhile. Between the loss and the swap the wake
-/// counter moves by at most one (the timer armed before the loss).
+/// C1 (sim half, a guard): with the hand-off gate on, a lost generation moves the republish-wake counter by at
+/// most one until the swap or the end. Quinn never drains a lost connection's datagram queue, so the owner's
+/// "handed exceeds transmitted" rule used to stay true and its timer re-armed every `VIEW_REFRESH` (about 1000
+/// wakes/s per lost leg). The sim cannot make it red: its gate hands only what quinn sends at once, so the queue
+/// is empty at every loss (`unsent=0` below, measured also at 90 Mbit/s); the red witness is the loopback test
+/// `a_lost_generation_with_queued_datagrams_stops_the_republish_timer`. This row pins the wiring through the
+/// whole engine: a 14 s client-to-server outage at a 10 s idle timeout loses both ends' generation, and the
+/// counter stays flat meanwhile.
 #[test]
 fn c1_a_lost_generation_stops_republishing_until_the_swap() {
     let mut c = Cell::new(1, 47_670).black(0, "c2s", T_B, 14.0).env("RWM_HOFF_GATE", 1);
@@ -580,18 +582,19 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
     let mut judged = 0;
     for side in ["c", "s"] {
         let t = ticks(&r, side, 0);
-        // The ticks of one lost generation: `close` set, `gen` unchanged.
-        let lost: Vec<&Live> = t.iter().filter(|l| l.0.get("close").is_some_and(|c| c != "none") && l.u("g_on") == 1).collect();
-        if lost.len() < 8 {
+        // The ticks of the first lost generation: `close` set and `gen` as at the first such tick.
+        let Some(g0) = t.iter().find(|l| l.0.get("close").is_some_and(|c| c != "none")).map(|l| l.u("gen")) else { continue };
+        let lost: Vec<&Live> = t.iter().filter(|l| l.u("gen") == g0 && l.0.get("close").is_some_and(|c| c != "none") && l.u("g_on") == 1).collect();
+        if lost.len() < 4 {
             continue;
         }
         let (first, last) = (lost[0], lost[lost.len() - 1]);
-        assert_eq!(first.u("gen"), last.u("gen"), "{side}: the lost span crosses a swap");
         let moved = last.u("g_wakes") - first.u("g_wakes");
-        println!("[C1] side={side} lost ticks={} span_ms={} wakes={moved} handed={} tx={}", lost.len(), last.u("v_ms") - first.u("v_ms"), last.u("g_handed"), last.u("g_tx"));
-        assert!(moved <= 1, "{side}: the republish timer woke {moved} times over a lost generation ({} ms)", last.u("v_ms") - first.u("v_ms"));
+        let unsent = last.u("g_handed").saturating_sub(last.u("g_tx") + last.u("g_disc"));
+        println!("[C1] side={side} gen={g0} lost ticks={} span_ms={} wakes={moved} unsent={unsent}", lost.len(), last.u("v_ms") - first.u("v_ms"));
+        assert!(moved <= 1, "{side}: the republish timer woke {moved} times over a lost generation ({} ms, {unsent} unsent)", last.u("v_ms") - first.u("v_ms"));
         judged += 1;
     }
-    // Rule 1: the mechanism ran: at least one end held a lost generation for >= 2 s.
+    // Rule 1: the lost state ran: at least one end held a lost generation for >= 1 s of ticks.
     assert!(judged >= 1, "no end held a lost generation: the outage did not execute as designed (changes: {:?})", changes(&r, "c"));
 }
