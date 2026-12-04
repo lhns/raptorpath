@@ -230,7 +230,15 @@ pub fn child() {
             _ => None,
         };
         let link = |loss: f64| LinkCfg { jitter, ..LinkCfg::default_40m(loss) };
-        let net = SimNet::install(seed, srv_addrs.clone(), LinkCfg { burst, ..link(loss) }, link(0.0), None);
+        // `SIM_BLACKOUT=<start_dgram>;<min_len>;<dur_ms>`: drop every client-to-server datagram of
+        // at least `min_len` bytes from the `start_dgram`-th one, for `dur_ms`: an ack stall as the
+        // sender sees it (nothing is acknowledged for the whole span).
+        let blackout = nums("SIM_BLACKOUT").map(|v| raptorpath::sim::Blackout {
+            start_dgram: v[0] as u64,
+            min_len: v[1] as usize,
+            dur: Duration::from_millis(v[2] as u64),
+        });
+        let net = SimNet::install(seed, srv_addrs.clone(), LinkCfg { burst, ..link(loss) }, link(0.0), blackout);
         // `SIM_CPU_US=<n>`: n microseconds of sender CPU per datagram.
         if let Some(us) = std::env::var("SIM_CPU_US").ok().and_then(|v| v.parse::<u64>().ok()) {
             net.set_send_cost(Duration::from_micros(us));
