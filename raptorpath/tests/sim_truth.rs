@@ -267,3 +267,307 @@ fn count_matches_closed_form(v: &[&Tick], label: &str) {
     assert!(over.is_empty(), "{label}: count above n - E at {} ticks (t, infl, n-E): {:?}", over.len(), &over[..over.len().min(5)]);
     assert!(under.is_empty(), "{label}: count more than the slack below n - E at {} ticks (t, infl, n-E): {:?}", under.len(), &under[..under.len().min(5)]);
 }
+
+// ── The ledger identity on every report tick, and two reported readouts ──────
+//
+// `docs/derivations/inflight-count.md` / the E15 registration: on every report
+// tick and path, `infl_i - ifd_i = m_rwz,i - m_swp,i` (`ifd_i = n_i - E_i`;
+// the masses are what the release floor discarded and what the expiry sweep
+// released). The count's only writers are charge, release, sweep and the
+// path-recovery reset, so the identity is exact between resets.
+
+/// One client data-sender `[DIAG]` tick, parsed: the top-level count and
+/// window, the cumulative `cum=src/cod/ack`, and each path's ledger tokens.
+#[derive(Clone, Debug, Default)]
+struct DiagTick {
+    t: f64,
+    src: u64,
+    cod: u64,
+    ack: u64,
+    cwnd: u64,
+    infl: u64,
+    np: u32,
+    np_act: u32,
+    pslot: u64,
+    good_mbit: f64,
+    paths: Vec<PathTick>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct PathTick {
+    infl: i64,
+    sout: u64,
+    ifd: Option<i64>,
+    rwz_calls: u64,
+    rwz_mass: u64,
+    swp_calls: u64,
+    swp_mass: u64,
+}
+
+fn num<T: std::str::FromStr>(w: &str, key: &str) -> Option<T> {
+    w.strip_prefix(key)?.parse().ok()
+}
+
+/// `b/c/m<mass>` -> (calls, mass).
+fn bind_gauge(v: &str) -> (u64, u64) {
+    let f: Vec<&str> = v.split('/').collect();
+    (f.get(1).and_then(|x| x.parse().ok()).unwrap_or(0), f.get(2).and_then(|x| x.strip_prefix('m')?.parse().ok()).unwrap_or(0))
+}
+
+/// The data sender's ticks (the server's reply sender and a fresh sender's
+/// restarted counters are dropped, as in [`ticks`]).
+fn diag_ticks(r: &ChildRun) -> Vec<DiagTick> {
+    let mut out = Vec::new();
+    let mut last_src = 0u64;
+    for l in r.log.lines().filter(|l| l.starts_with("[DIAG] t=")) {
+        let mut d = DiagTick::default();
+        for w in l.split(' ') {
+            if let Some(v) = w.strip_prefix("cum=") {
+                let c: Vec<u64> = v.split('/').filter_map(|x| x.parse().ok()).collect();
+                if c.len() == 3 {
+                    (d.src, d.cod, d.ack) = (c[0], c[1], c[2]);
+                }
+            } else if let Some(t) = num::<f64>(w, "t=").or_else(|| w.strip_prefix("t=").and_then(|v| v.trim_end_matches('s').parse().ok())) {
+                d.t = t;
+            } else if let Some(v) = num(w, "cwnd=") {
+                d.cwnd = v;
+            } else if let Some(v) = num(w, "infl=") {
+                d.infl = v;
+            } else if let Some(v) = num(w, "np=") {
+                d.np = v;
+            } else if let Some(v) = num(w, "np_act=") {
+                d.np_act = v;
+            } else if let Some(v) = num(w, "pslot=") {
+                d.pslot = v;
+            } else if let Some(v) = w.strip_prefix("good=") {
+                d.good_mbit = v.trim_end_matches("Mbit").parse().unwrap_or(0.0);
+            } else if w.starts_with('p') && w.contains(":infl=") {
+                let n = w.split(":infl=").nth(1).and_then(|v| v.split('/').next()).and_then(|v| v.parse().ok()).unwrap_or(0);
+                d.paths.push(PathTick { infl: n, ..Default::default() });
+            } else if let Some(p) = d.paths.last_mut() {
+                if let Some(v) = num(w, "sout=") {
+                    p.sout = v;
+                } else if let Some(v) = num(w, "ifd=") {
+                    p.ifd = Some(v);
+                } else if let Some(v) = w.strip_prefix("rwz=") {
+                    (p.rwz_calls, p.rwz_mass) = bind_gauge(v);
+                } else if let Some(v) = w.strip_prefix("swp=") {
+                    (p.swp_calls, p.swp_mass) = bind_gauge(v);
+                }
+            }
+        }
+        if d.src <= 1 || d.src < last_src {
+            continue;
+        }
+        last_src = d.src;
+        out.push(d);
+    }
+    out
+}
+
+fn quantile(v: &mut [f64], q: f64) -> f64 {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v[((v.len() - 1) as f64 * q).round() as usize]
+}
+
+/// Share of the ticks the identity is evaluated on (the unread floor).
+const IFD_EVALUATED_FLOOR: f64 = 0.9;
+
+/// The paced lossy cell with an ack stall of `STALL_MS` from the
+/// `STALL_START`-th datagram of 1000 bytes or more (about 7 s in at 20 Mbit/s,
+/// past the boot ticks): longer than the sweep's 250 ms floor, far below the
+/// 6 s dead-path timeout, so no reset is expected.
+const STALL_START: u64 = 15_000;
+const STALL_MS: u64 = 700;
+
+fn ifd_cell(hint: &'static str, paths: u16, port: u16) -> ChildRun {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    run(&Scenario {
+        seed: SEED,
+        paths,
+        bytes: 50_000_000,
+        hint,
+        reliable: Some(true),
+        loss: 0.013,
+        jitter_ms: 4,
+        limit_s: 40,
+        port,
+        env: vec![("SIM_PACE_MBIT", "20".into()), ("SIM_BLACKOUT_DGRAM", format!("{STALL_START};1000;{}", STALL_MS as f64 / 1000.0))],
+    })
+}
+
+/// IFD-ID: `infl_i - ifd_i = m_rwz,i - m_swp,i`, exact, on every evaluated
+/// tick and path, with both masses non-zero in the run.
+fn assert_ifd_identity(r: &ChildRun, label: &str, paths: usize) {
+    // The row's gate echo: window ack merge on (the receiver sends no
+    // per-batch `Ack`: `net/receiver.rs` `suppress_legacy_ack`, so the arms of
+    // `control_msg.rs` `on_ack` that release without advancing E never run) and
+    // the 1:1 release off (the sweep keeps its default horizon).
+    let g = r.log.lines().find(|l| l.starts_with("[GATES]")).expect("no [GATES] echo line");
+    assert!(g.contains("RWM_ACK_MERGE=1"), "{label}: gate echo lacks RWM_ACK_MERGE=1: {g}");
+    assert!(g.contains("RWM_RELEASE_1TO1=0"), "{label}: gate echo lacks RWM_RELEASE_1TO1=0: {g}");
+
+    let all = diag_ticks(r);
+    assert!(all.iter().all(|d| d.paths.len() == paths && d.paths.iter().all(|p| p.ifd.is_some())), "{label}: a tick lacks the ifd= ledger tokens");
+    // Excluded: a path's ticks from the first one on which a path is inactive
+    // (`np_act < np`): the recovery reset writes the count directly, with no
+    // gauge, so the identity does not hold after it.
+    let reset_at = all.iter().position(|d| d.np_act < d.np);
+    let evaluated = &all[..reset_at.unwrap_or(all.len())];
+    let share = evaluated.len() as f64 / all.len().max(1) as f64;
+    println!("[IFD] {label}: ticks={} evaluated={} share={share:.3} reset_at={reset_at:?}", all.len(), evaluated.len());
+    assert!(all.len() >= 60 && share >= IFD_EVALUATED_FLOOR, "{label}: only {} of {} ticks evaluated (a path reset excluded the rest, or the cell is short)", evaluated.len(), all.len());
+
+    let mut bad = Vec::new();
+    for d in evaluated {
+        for (i, p) in d.paths.iter().enumerate() {
+            let lhs = p.infl - p.ifd.unwrap();
+            let rhs = p.rwz_mass as i64 - p.swp_mass as i64;
+            if lhs != rhs {
+                bad.push((d.t, i, p.infl, p.ifd.unwrap(), p.rwz_mass, p.swp_mass));
+            }
+        }
+    }
+    let both = evaluated.iter().filter(|d| d.paths.iter().any(|p| p.rwz_mass > 0 && p.swp_mass > 0)).count();
+    let last = evaluated.last().unwrap();
+    println!(
+        "[IFD] {label}: final rwz_mass={:?} swp_mass={:?} rwz_calls={:?} ticks_with_both_masses={both} violations={}",
+        last.paths.iter().map(|p| p.rwz_mass).collect::<Vec<_>>(),
+        last.paths.iter().map(|p| p.swp_mass).collect::<Vec<_>>(),
+        last.paths.iter().map(|p| p.rwz_calls).collect::<Vec<_>>(),
+        bad.len()
+    );
+    assert!(bad.is_empty(), "{label}: IFD-ID broken at {} ticks (t, path, infl, ifd, rwz_mass, swp_mass): {:?}", bad.len(), &bad[..bad.len().min(8)]);
+    assert!(last.paths.iter().any(|p| p.rwz_calls > 0), "{label}: no release ran (the ack arm did not execute)");
+    assert!(last.paths.iter().any(|p| p.rwz_mass > 0), "{label}: the release floor never bound (rwz mass 0): the identity's rwz term is unwitnessed");
+    assert!(last.paths.iter().any(|p| p.swp_mass > 0), "{label}: the sweep never released (swp mass 0): the identity's swp term is unwitnessed");
+    assert!(both >= 10, "{label}: only {both} ticks carry both masses non-zero");
+}
+
+#[test]
+fn ifd_identity_holds_every_tick_bulk() {
+    assert_ifd_identity(&ifd_cell("bulk", 1, 47_540), "ifd bulk N=1", 1);
+}
+
+#[test]
+fn ifd_identity_holds_every_tick_auto() {
+    assert_ifd_identity(&ifd_cell("auto", 1, 47_541), "ifd auto N=1", 1);
+}
+
+#[test]
+fn ifd_identity_holds_every_tick_at_two_paths() {
+    assert_ifd_identity(&ifd_cell("bulk", 2, 47_542), "ifd bulk N=2", 2);
+}
+
+/// Reported, not asserted: the per-tick ratio `infl / sout` (datagrams in
+/// flight over source symbols outstanding, one path) over t >= 5 s and the
+/// coded share of the sent symbols, Auto and Bulk, three seeds each.
+#[test]
+fn report_count_over_sout() {
+    for (hint, port0) in [("auto", 47_550u16), ("bulk", 47_560)] {
+        let (mut pooled, mut shares) = (Vec::new(), Vec::new());
+        for (k, seed) in [42u64, 43, 44].into_iter().enumerate() {
+            let r = {
+                let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+                run(&Scenario {
+                    seed,
+                    paths: 1,
+                    bytes: 50_000_000,
+                    hint,
+                    reliable: Some(true),
+                    loss: 0.013,
+                    jitter_ms: 4,
+                    limit_s: 40,
+                    port: port0 + k as u16,
+                    env: vec![("SIM_PACE_MBIT", "20".into())],
+                })
+            };
+            let v: Vec<DiagTick> = diag_ticks(&r).into_iter().filter(|d| d.t >= BOOT_S).collect();
+            let mut ratio: Vec<f64> = v.iter().filter(|d| d.paths[0].sout > 0).map(|d| d.infl as f64 / d.paths[0].sout as f64).collect();
+            let (a, b) = (v.first().unwrap(), v.last().unwrap());
+            let share = (b.cod - a.cod) as f64 / ((b.src - a.src) + (b.cod - a.cod)).max(1) as f64;
+            println!(
+                "[SOUT] {hint} seed={seed}: ticks={} infl/sout median={:.3} p10={:.3} p90={:.3} coded_share={share:.3}",
+                ratio.len(),
+                quantile(&mut ratio.clone(), 0.5),
+                quantile(&mut ratio.clone(), 0.1),
+                quantile(&mut ratio, 0.9)
+            );
+            pooled.extend(v.iter().filter(|d| d.paths[0].sout > 0).map(|d| d.infl as f64 / d.paths[0].sout as f64));
+            shares.push(share);
+        }
+        println!(
+            "[SOUT] {hint} pooled: ticks={} infl/sout median={:.3} p10={:.3} p90={:.3} coded_share mean={:.3}",
+            pooled.len(),
+            quantile(&mut pooled.clone(), 0.5),
+            quantile(&mut pooled.clone(), 0.1),
+            quantile(&mut pooled, 0.9),
+            shares.iter().sum::<f64>() / shares.len() as f64
+        );
+    }
+}
+
+/// `[LAT]` receiver line: (tot_p50, tot_p99) of path 0 in us, and delivered n.
+fn lat_totals(r: &ChildRun) -> Option<(u64, u64, u64)> {
+    let l = r.log.lines().rev().find(|l| l.starts_with("[LAT] site=receiver n=") && l.contains("tot_p50="))?;
+    let n = field(l, "n=")?.parse().ok()?;
+    let g = |k: &str| -> Option<u64> { l.split(' ').find_map(|w| w.strip_prefix(k)?.parse().ok()) };
+    Some((g("tot_p50=")?, g("tot_p99=")?, n))
+}
+
+/// Reported, not asserted (member 1's Realtime screen): the Realtime preset
+/// (rho < 1) on a c2-like leg (100 Mbit/s, 5 ms one way + U[0, 3), 1.3 %/50 %
+/// Gilbert-Elliott loss, about 2.5 %, data direction only), one path, unpaced
+/// source, seeds `RT_SEEDS` (default 1..=6). One `[RT]` line per seed; run it
+/// at two builds with the same seeds to compare. Fields: `atcwnd` the share of
+/// post-boot (t >= 5 s) ticks with `infl >= cwnd`; `pslot`, `cod` the
+/// proactive slots and coded symbols sent after boot; `lat_p50/p99` the
+/// delivered latency (`[LAT]` tot, ms); `good` the median `good=` of the
+/// post-boot ticks and `deliv_mbit` the delivered source bytes over virtual
+/// time (508-byte symbols).
+#[test]
+fn report_realtime_count_against_cwnd() {
+    let seeds: Vec<u64> = std::env::var("RT_SEEDS").map_or((1..=6).collect(), |s| s.split(',').map(|x| x.parse().unwrap()).collect());
+    for (k, seed) in seeds.into_iter().enumerate() {
+        let r = {
+            let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+            run(&Scenario {
+                seed,
+                paths: 1,
+                bytes: 100_000_000,
+                hint: "realtime",
+                reliable: None,
+                loss: 0.0,
+                jitter_ms: 3,
+                limit_s: 60,
+                port: 47_600 + 2 * k as u16,
+                env: vec![("SIM_LEG0", "100,5,3,0.0253,1250000,2".into()), ("SIM_WALL_S", "900".into())],
+            })
+        };
+        let all = diag_ticks(&r);
+        let v: Vec<&DiagTick> = all.iter().filter(|d| d.t >= BOOT_S).collect();
+        if v.len() < 2 {
+            println!("[RT] seed={seed} outcome={} virt_s={:.2} ticks={} (too few post-boot ticks)", r.outcome, r.virt_s, all.len());
+            continue;
+        }
+        let at = v.iter().filter(|d| d.infl >= d.cwnd).count() as f64 / v.len() as f64;
+        let (a, b) = (v[0], v[v.len() - 1]);
+        let mut good: Vec<f64> = v.iter().map(|d| d.good_mbit).collect();
+        let (p50, p99, n) = lat_totals(&r).map_or((0, 0, 0), |x| x);
+        println!(
+            "[RT] seed={seed} outcome={} virt_s={:.2} ticks={} atcwnd={at:.3} infl_med={:.0} cwnd_med={:.0} pslot={} cod={} src={} lat_p50_ms={:.1} lat_p99_ms={:.1} good_med_mbit={:.2} deliv_mbit={:.2}",
+            r.outcome,
+            r.virt_s,
+            v.len(),
+            quantile(&mut v.iter().map(|d| d.infl as f64).collect::<Vec<_>>(), 0.5),
+            quantile(&mut v.iter().map(|d| d.cwnd as f64).collect::<Vec<_>>(), 0.5),
+            b.pslot - a.pslot,
+            b.cod - a.cod,
+            b.src - a.src,
+            p50 as f64 / 1e3,
+            p99 as f64 / 1e3,
+            quantile(&mut good, 0.5),
+            n as f64 * 508.0 * 8.0 / 1e6 / r.virt_s.max(1e-9),
+        );
+    }
+}
