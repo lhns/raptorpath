@@ -774,6 +774,7 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
             serial,
             pre,
             route_obs: self.route_obs,
+            qwin_after: crate::gates::get().hoff_qwin_after,
         })
     }
 }
@@ -786,6 +787,8 @@ struct RouteProbe {
     route_obs: bool,
     /// Shared with the view and every clone of this controller.
     pre: Arc<parking_lot::Mutex<PreSwap>>,
+    /// `RWM_HOFF_QWIN_AFTER`: publish `qwin` after the inner `on_end_acks`.
+    qwin_after: bool,
 }
 
 impl RouteProbe {
@@ -810,6 +813,21 @@ impl RouteProbe {
     fn current(&self) -> bool {
         let c = self.view.current_ctrl.load(Relaxed);
         c == 0 || c == self.serial
+    }
+
+    /// Publish the inner controller's window to `hoff.qwin` (a law input) if it changed. The one store site:
+    /// `RWM_HOFF_QWIN_AFTER` moves the call, not the store. Stored only on change, so the gate's reader does not
+    /// miss on a line the driver rewrote per ack; the comparison reads the atomic, not a cached copy, because a
+    /// generation swap zeroes it (`begin_generation`) and the next ack end must store the window even when it
+    /// equals the last one stored.
+    fn store_qwin(&mut self) {
+        let h = &self.view.hoff;
+        if h.on {
+            let w = self.inner.window();
+            if h.qwin.load(Relaxed) != w {
+                h.qwin.store(w, Relaxed);
+            }
+        }
     }
 }
 
@@ -845,20 +863,14 @@ impl quinn::congestion::Controller for RouteProbe {
         app_limited: bool,
         largest_packet_num_acked: Option<u64>,
     ) {
-        let h = &self.view.hoff;
         if !self.current() {
             // A stale connection's acks must not write the leg's gauges.
             return self.inner.on_end_acks(now, in_flight, app_limited, largest_packet_num_acked);
         }
-        // Stored only on change, so the gate's reader does not miss on a line the driver rewrote per ack. The
-        // comparison reads the atomic, not a cached copy: a generation swap zeroes it (`begin_generation`), and the
-        // next ack end must store the window even when it equals the last one stored.
-        if h.on {
-            let w = self.inner.window();
-            if h.qwin.load(Relaxed) != w {
-                h.qwin.store(w, Relaxed);
-            }
+        if !self.qwin_after {
+            self.store_qwin();
         }
+        let h = &self.view.hoff;
         if h.gauge {
             h.qinfl.store(in_flight, Relaxed);
             h.end_acks.fetch_add(1, Relaxed);
@@ -867,7 +879,10 @@ impl quinn::congestion::Controller for RouteProbe {
             }
         }
         self.inner
-            .on_end_acks(now, in_flight, app_limited, largest_packet_num_acked)
+            .on_end_acks(now, in_flight, app_limited, largest_packet_num_acked);
+        if self.qwin_after {
+            self.store_qwin();
+        }
     }
 
     fn on_congestion_event(
@@ -901,6 +916,7 @@ impl quinn::congestion::Controller for RouteProbe {
             serial: self.serial,
             pre: self.pre.clone(),
             route_obs: self.route_obs,
+            qwin_after: self.qwin_after,
         })
     }
 
@@ -3149,6 +3165,58 @@ impl TxBatch {
 mod tests {
     use super::*;
     use crate::transport::ControlMessage;
+
+    /// A controller whose window moves to `next` inside `on_end_acks`.
+    struct StepCc {
+        w: u64,
+        next: u64,
+    }
+    impl quinn::congestion::Controller for StepCc {
+        fn on_congestion_event(&mut self, _: Instant, _: Instant, _: bool, _: u64) {}
+        fn on_mtu_update(&mut self, _: u16) {}
+        fn window(&self) -> u64 {
+            self.w
+        }
+        fn clone_box(&self) -> Box<dyn quinn::congestion::Controller> {
+            Box::new(StepCc { w: self.w, next: self.next })
+        }
+        fn initial_window(&self) -> u64 {
+            self.w
+        }
+        fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+            self
+        }
+        fn on_end_acks(&mut self, _: Instant, _: u64, _: bool, _: Option<u64>) {
+            self.w = self.next;
+        }
+    }
+
+    /// `qwin` after one `on_end_acks` that moves the window 10_000 -> 20_000:
+    /// the old window by default, the new one under `RWM_HOFF_QWIN_AFTER`.
+    fn qwin_after_one_end_acks(qwin_after: bool) -> u64 {
+        use quinn::congestion::Controller;
+        let view = PathView::with_hoff(0, "client", true);
+        let mut p = RouteProbe {
+            inner: Box::new(StepCc { w: 10_000, next: 20_000 }),
+            view: view.clone(),
+            serial: 0,
+            pre: Arc::new(parking_lot::Mutex::new(PreSwap::default())),
+            route_obs: false,
+            qwin_after,
+        };
+        p.on_end_acks(Instant::now(), 0, false, None);
+        view.hoff.qwin.load(Relaxed)
+    }
+
+    #[test]
+    fn qwin_is_published_before_the_inner_end_acks_by_default() {
+        assert_eq!(qwin_after_one_end_acks(false), 10_000);
+    }
+
+    #[test]
+    fn qwin_after_publishes_the_window_the_end_acks_just_set() {
+        assert_eq!(qwin_after_one_end_acks(true), 20_000);
+    }
 
     /// v10: the handshake carries the sender's REAL symbol size, through the
     /// wire, not the constant 1200 of v9 (ADR-0078). 512 is Realtime's.
