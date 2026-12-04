@@ -2905,15 +2905,18 @@ async fn run_window_sender(
         // of the two instruments is on.
         let (await_start_us, body_us) = if pol.diag_on || pol.walldiag_on || hg.on() {
             let t = now_us();
+            // Since the last resolution, by the loop's own stamp: the gate reads it whether or
+            // not `RWM_DIAG` is on (`[DIAG]` keeps a second stamp, which skips the request arm).
+            let wall_body = t.saturating_sub(wall_resolved_us);
             let body = if pol.diag_on {
                 let b = dg.wait_enter_await(t);
                 dg.hoff.iter_work(b);
                 b
             } else {
-                t.saturating_sub(wall_resolved_us)
+                wall_body
             };
             if hg.on() {
-                hg.iter_work(t, body);
+                hg.iter_work(t, wall_body);
             }
             (t, body)
         } else {
