@@ -2,7 +2,7 @@ use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use raptorpath::fec::{
-    RlcWindowDecoder,
+    UnifiedDecoder,
     RlcWindowEncoder, WindowDecoder,
     WindowEncoder, WireSymbol,
 };
@@ -173,7 +173,7 @@ fn bench_window_decode(c: &mut Criterion) {
                 &transmitted,
                 |b, syms| {
                     b.iter(|| {
-                        let mut decoder = RlcWindowDecoder::new(WINDOW_SYMBOL_SIZE);
+                        let mut decoder = UnifiedDecoder::new(WINDOW_SYMBOL_SIZE);
                         for sym in syms {
                             decoder.add_symbol(sym);
                         }
@@ -223,7 +223,7 @@ fn bench_cross_pipeline(c: &mut Criterion) {
                     let mut all: Vec<WireSymbol> = surviving;
                     all.extend(repairs);
 
-                    let mut decoder = RlcWindowDecoder::new(WINDOW_SYMBOL_SIZE);
+                    let mut decoder = UnifiedDecoder::new(WINDOW_SYMBOL_SIZE);
                     for sym in &all {
                         decoder.add_symbol(sym);
                     }
