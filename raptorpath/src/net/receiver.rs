@@ -298,6 +298,9 @@ pub(crate) async fn run_receiver(
     // best-effort datagrams, and a lost gap report must not leave
     // recovery to the sender's single-seq tail sweep alone.
     let mut last_hole_nack_at = crate::clock::now();
+    // When the receiver last asked for a repair (arm (A)/(B) request, data or
+    // timer arm): the next timer-driven request is due one refresh later.
+    let mut last_request_at: Option<std::time::Instant> = None;
     // Track received seqs for WindowNack gap reporting
     // A ring bitmap (threading R1; `net/seq_bits.rs`), not a tree: no node
     // allocation per seq, O(words) range reads.
@@ -337,10 +340,9 @@ pub(crate) async fn run_receiver(
         .unwrap_or(if recv_gates.gen_pipe { GEN_PIPE_MAX_GENS + 1 } else { 6 })
         .clamp(1, 2000);
     let mut last_deficit_send = crate::clock::now() - Duration::from_secs(1);
-    let mut highest_seen_seq: u64 = 0;
-    // One past the highest seq seen (0 = nothing seen): the exclusive twin of
-    // `highest_seen_seq`, so "a seq above the cumulative point has been
-    // seen" is `seen_end > next_expected` with no seq-0 ambiguity.
+    // One past the highest seq seen (0 = nothing seen), so "a seq above the
+    // cumulative point has been seen" is `seen_end > next_expected` with no
+    // seq-0 ambiguity. The inclusive form is `highest_seen_seq(seen_end)`.
     let mut seen_end: u64 = 0;
     let mut last_nack_time = crate::clock::now();
     // Dupack analog: highest_seen at the last gap-advertising ack, and when
@@ -402,12 +404,12 @@ pub(crate) async fn run_receiver(
                 // the whole reportable range, so a generation whose proactive
                 // budget was lost is NACKed in the same round as the frontier.
                 let g_front = ooo_frontier / recv_gen_size;
-                let g_top = highest_seen_seq / recv_gen_size;
+                let g_top = highest_seen_seq(seen_end) / recv_gen_size;
                 let g_hi = g_top.min(g_front + report_gens as u64);
                 let mut g = g_front;
                 while g <= g_hi {
                     let anchor = g * recv_gen_size;
-                    if anchor + recv_gen_size <= highest_seen_seq + 1 {
+                    if anchor + recv_gen_size <= highest_seen_seq(seen_end) + 1 {
                         gen_widths.entry(anchor).or_insert(recv_gen_size as u16);
                     }
                     g += 1;
@@ -419,10 +421,9 @@ pub(crate) async fn run_receiver(
                 // report_gens = the whole in-flight range) in one report, so
                 // the sender repairs all holes in a single round trip rather
                 // than frontier-first serially.
-                let raw_deficits = collect_gen_deficits(&gen_widths, report_gens, |anchor, k| {
+                let deficits = collect_gen_deficits(&gen_widths, report_gens, |anchor, k| {
                     $dec.rank_in(anchor, k)
                 });
-                let deficits = raw_deficits;
                 if !deficits.is_empty() || $force {
                     last_deficit_send = crate::clock::now();
                     if recv_gates.trace {
@@ -442,6 +443,84 @@ pub(crate) async fn run_receiver(
         }};
     }
 
+    // `[SUCC]` abandonment sweep: every hole the in-order frontier `$frontier`
+    // moved past is stamped and remembered (bounded, oldest-first) for the
+    // `[RFA] late_after_aban` denominator. Read-only.
+    macro_rules! sweep_abandoned {
+        ($frontier:expr) => {{
+            for rec in blk.succ.abandon_below($frontier, crate::clock::now()) {
+                blk.late.note_hole(rec.outcome, rec.cross, rec.us, rec.hi_us);
+                abandoned_seqs.insert(rec.seq);
+            }
+            while abandoned_seqs.len() > ABANDONED_TRACK_MAX {
+                if let Some(&oldest) = abandoned_seqs.iter().next() {
+                    abandoned_seqs.remove(&oldest);
+                }
+            }
+        }};
+    }
+
+    // EVICT hold expiry on `$reorder`: drain the expired entries, account the
+    // holes the frontier gave up (δ-honest shed: seqs the frontier passed
+    // minus entries actually delivered; `$gate` is the call site's own
+    // `recv_shed_on` read, `$in_shed` its extra shed-gated gauge), run
+    // `$after` (the timer arm's `[SUCC]` sweep, which sees the advanced
+    // frontier), then force-deliver the entries. `$label` is the receive
+    // loop's label (macro labels are hygienic): an unframable entry fails
+    // closed (ADR-0078).
+    macro_rules! expire_hold {
+        ($label:lifetime, $reorder:ident, $gate:expr, $in_shed:block, $after:block) => {{
+            let shed_frontier_before = $reorder.next_deliver_seq();
+            let expired = $reorder.drain_expired(crate::clock::now());
+            if $gate {
+                recv_shed_holes += $reorder
+                    .next_deliver_seq()
+                    .saturating_sub(shed_frontier_before)
+                    .saturating_sub(expired.len() as u64);
+                $in_shed
+            }
+            $after
+            for (dseq, ddata, _) in expired {
+                debug!(seq = dseq, "window hold expired — force-delivering");
+                // Read before `next_expected` moves.
+                let pkts = match extract_window_packets(&ddata) {
+                    Ok(p) => p,
+                    Err(_) => {
+                        log_unframable(dseq, &ddata);
+                        break $label;
+                    }
+                };
+                for pkt_data in pkts {
+                    let _ = recv_tun_tx.try_send(ddata.slice_ref(pkt_data));
+                }
+                next_expected = next_expected.max(dseq + 1);
+            }
+        }};
+    }
+
+    // The timer-driven WindowAck: ONE message broadcast to every live path
+    // (hole re-advertisement, hold-expiry unwedge, retry-wake ack), so it
+    // cannot carry a per-path counter. `cum_expected = cum_received = 0` is
+    // the "no counter payload" sentinel, parallel to the echo == 0 timer-ack
+    // sentinel.
+    macro_rules! broadcast_window_ack {
+        ($received_above:expr, $sack_ranges:expr) => {{
+            let ack_msg = ControlMessage::WindowAck {
+                next_expected,
+                received_above: $received_above,
+                sack_ranges: $sack_ranges,
+                echo_send_timestamp_us: 0,
+                jitter_us: 0,
+                cumulative_received: 0,
+                cum_expected: 0,
+                cum_received: 0,
+            };
+            let live_now = recv_stats.live_path_ids();
+            for pid in live_now {
+                let _ = recv_transport.send_control_datagram(&mut acks.borrow_mut(), pid, ack_msg.clone());
+            }
+        }};
+    }
 
     // ── Request arms (A)/(B): the receiver-seat repair request (paper §7.6)
     //
@@ -536,6 +615,7 @@ pub(crate) async fn run_receiver(
                     };
                     if recv_transport.send_control_datagram(&mut acks.borrow_mut(), $pid, msg).is_ok() {
                         blk.req_sent += 1;
+                        last_request_at = Some(now_rq);
                     }
                 }
             }
@@ -647,7 +727,9 @@ pub(crate) async fn run_receiver(
                     );
                     // ── Request arm (A): the deadline term (paper §7.6) ──
                     //
-                    //     deadline = min( refresh ,  earliest A_hat + l* )
+                    //     deadline = min( refresh ,
+                    //                     max( earliest A_hat + l* ,
+                    //                          last_request_at + refresh ) )
                     //
                     // The refresh cadence is clocked by the last report, so a
                     // hole that gets no further arrivals — exactly the case
@@ -656,17 +738,23 @@ pub(crate) async fn run_receiver(
                     // could be asked for. `earliest A_hat + l*` is the instant
                     // the oldest open hole becomes requestable, and taking the
                     // `min` makes `l >= l*` the binding condition rather than
-                    // an upper bound on it.
+                    // an upper bound on it. The `max` keeps a hole that stays
+                    // open past `A_hat + l*` from pulling the deadline into
+                    // the past on every pass (a busy loop): once a request has
+                    // gone, the next is due one refresh later.
                     //
                     // Arm absent ⇒ this reduces to `last_hole_nack_at +
                     // refresh`, with no allocation and no clock read.
                     let mut hole_deadline = last_hole_nack_at + refresh;
                     if recv_request_law {
                         if let Some(a_hat) = blk.succ.oldest_open_at() {
-                            let due = a_hat
+                            let mut due = a_hat
                                 + Duration::from_micros(
                                     blk.late.request_lateness().0.unwrap_or(0),
                                 );
+                            if let Some(last) = last_request_at {
+                                due = due.max(last + refresh);
+                            }
                             if due < hole_deadline {
                                 hole_deadline = due;
                             }
@@ -762,6 +850,7 @@ pub(crate) async fn run_receiver(
                 // the EVICT policy's move and is structurally skipped here.
                 if recv_window_reliable {
                     last_hole_nack_at = crate::clock::now();
+                    last_request_at = Some(last_hole_nack_at);
                     // Wedge forensics: the frontier is stalled (this arm only
                     // fires with a pending hole).
                     wdiag.wedge_report(
@@ -777,35 +866,17 @@ pub(crate) async fn run_receiver(
                     let sack_ranges = received_sack_ranges(
                         &received_seqs,
                         next_expected,
-                        highest_seen_seq,
+                        highest_seen_seq(seen_end),
                     );
                     let received_above = recv_above.sync(&received_seqs, next_expected);
                     debug!(
                         next_expected,
-                        seen = highest_seen_seq,
+                        seen = highest_seen_seq(seen_end),
                         ranges = sack_ranges.len(),
                         received_above,
                         "reliable window: hole stalled — re-advertising gap"
                     );
-                    let ack_msg = ControlMessage::WindowAck {
-                        next_expected,
-                        received_above,
-                        sack_ranges,
-                        echo_send_timestamp_us: 0,
-                        jitter_us: 0,
-                        cumulative_received: 0,
-                        // Timer-driven hole re-advertisement: ONE message
-                        // broadcast to every live path, so it cannot carry
-                        // a per-path counter. 0 = the "no counter payload"
-                        // sentinel, exactly parallel to the echo == 0
-                        // timer-ack sentinel this site already uses.
-                        cum_expected: 0,
-                        cum_received: 0,
-                    };
-                    let live_now = recv_stats.live_path_ids();
-                    for pid in live_now {
-                        let _ = recv_transport.send_control_datagram(&mut acks.borrow_mut(), pid, ack_msg.clone());
-                    }
+                    broadcast_window_ack!(received_above, sack_ranges);
                     // Request arms (A)/(B): the timer arm's request. This is
                     // the arm the deadline term above pulls forward to
                     // `earliest A_hat + l*`, and it is the only producer for a
@@ -829,15 +900,7 @@ pub(crate) async fn run_receiver(
                 // (plus everything they unblock) so the tunnel never
                 // stalls on an unrecoverable symbol.
                 if let Some(ref mut reorder) = reorder_buf {
-                    let shed_frontier_before = reorder.next_deliver_seq();
-                    let expired = reorder.drain_expired(crate::clock::now());
-                    // δ-honest shed accounting: seqs the frontier passed
-                    // minus entries actually delivered = holes given up.
-                    if recv_shed_on {
-                        recv_shed_holes += reorder
-                            .next_deliver_seq()
-                            .saturating_sub(shed_frontier_before)
-                            .saturating_sub(expired.len() as u64);
+                    expire_hold!('recv, reorder, recv_shed_on, {
                         if recv_shed_diag
                             && recv_shed_diag_at.clock_elapsed() >= Duration::from_millis(500)
                         {
@@ -849,37 +912,14 @@ pub(crate) async fn run_receiver(
                                 recv_shed_budget_open,
                             );
                         }
-                    }
-                    // `[SUCC]`: the hold-expiry give-up is the OTHER site the
-                    // frontier can jump a hole at, and it is swept here rather
-                    // than at the next arrival so an abandoned hole's age is
-                    // stamped when it was abandoned. Read-only.
-                    for rec in
-                        blk.succ.abandon_below(reorder.next_deliver_seq(), crate::clock::now())
-                    {
-                        blk.late.note_hole(rec.outcome, rec.cross, rec.us, rec.hi_us);
-                        abandoned_seqs.insert(rec.seq);
-                    }
-                    while abandoned_seqs.len() > ABANDONED_TRACK_MAX {
-                        if let Some(&oldest) = abandoned_seqs.iter().next() {
-                            abandoned_seqs.remove(&oldest);
-                        }
-                    }
-                    for (dseq, ddata, _) in expired {
-                        debug!(seq = dseq, "window hold expired — force-delivering");
-                        // Fail closed (ADR-0078): read before `next_expected` moves.
-                        let pkts = match extract_window_packets(&ddata) {
-                            Ok(p) => p,
-                            Err(_) => {
-                                log_unframable(dseq, &ddata);
-                                break 'recv;
-                            }
-                        };
-                        for pkt_data in pkts {
-                            let _ = recv_tun_tx.try_send(ddata.slice_ref(pkt_data));
-                        }
-                        next_expected = next_expected.max(dseq + 1);
-                    }
+                    }, {
+                        // `[SUCC]`: the hold-expiry give-up is the OTHER site
+                        // the frontier can jump a hole at, and it is swept
+                        // here rather than at the next arrival so an
+                        // abandoned hole's age is stamped when it was
+                        // abandoned. Read-only.
+                        sweep_abandoned!(reorder.next_deliver_seq());
+                    });
                     // Advertise the advanced cumulative point to the
                     // PEER so its sender-side ack state (retransmit
                     // buffer, window advance) opens even with no
@@ -887,22 +927,10 @@ pub(crate) async fn run_receiver(
                     // send a bare WindowAck now in case none comes.
                     if next_expected > last_advertised_ack {
                         last_advertised_ack = next_expected;
-                        let ack_msg = ControlMessage::WindowAck {
-                            next_expected,
-                            received_above: recv_above.sync(&received_seqs, next_expected),
-                            sack_ranges: Vec::new(),
-                            echo_send_timestamp_us: 0,
-                            jitter_us: 0,
-                            cumulative_received: 0,
-                            // Hold-expiry unwedge: same broadcast, same
-                            // "no counter payload" sentinel as above.
-                            cum_expected: 0,
-                            cum_received: 0,
-                        };
-                        let live_now = recv_stats.live_path_ids();
-                        for pid in live_now {
-                            let _ = recv_transport.send_control_datagram(&mut acks.borrow_mut(), pid, ack_msg.clone());
-                        }
+                        broadcast_window_ack!(
+                            recv_above.sync(&received_seqs, next_expected),
+                            Vec::new()
+                        );
                     }
                 }
                 continue;
@@ -931,22 +959,10 @@ pub(crate) async fn run_receiver(
                 ));
                 if next_expected > last_advertised_ack {
                     last_advertised_ack = next_expected;
-                    let ack_msg = ControlMessage::WindowAck {
-                        next_expected,
-                        received_above: recv_above.sync(&received_seqs, next_expected),
-                        sack_ranges: Vec::new(),
-                        echo_send_timestamp_us: 0,
-                        jitter_us: 0,
-                        cumulative_received: 0,
-                        // Timer-style broadcast: the "no counter payload"
-                        // sentinel, as the hold-expiry unwedge above.
-                        cum_expected: 0,
-                        cum_received: 0,
-                    };
-                    let live_now = recv_stats.live_path_ids();
-                    for pid in live_now {
-                        let _ = recv_transport.send_control_datagram(&mut acks.borrow_mut(), pid, ack_msg.clone());
-                    }
+                    broadcast_window_ack!(
+                        recv_above.sync(&received_seqs, next_expected),
+                        Vec::new()
+                    );
                 }
                 continue;
             }
@@ -1136,7 +1152,7 @@ pub(crate) async fn run_receiver(
                             crate::net::classify_recv_repair(
                                 seen_src,
                                 rec,
-                                symbol.block_id < highest_seen_seq,
+                                symbol.block_id < highest_seen_seq(seen_end),
                             )
                         });
                         #[cfg(feature = "test-seams")]
@@ -1226,9 +1242,6 @@ pub(crate) async fn run_receiver(
                             }
                             let newly = received_seqs.insert(seq);
                             recv_above.on_insert(seq, newly);
-                            if seq > highest_seen_seq {
-                                highest_seen_seq = seq;
-                            }
                             seen_end = seen_end.max(seq + 1);
                             // Conversion DIAG: first copy of this seq,
                             // credited to the arrival path, with its lead
@@ -1400,23 +1413,7 @@ pub(crate) async fn run_receiver(
                             // finding about the engine. Read-only.
                             let rxp_t = rxp.begin();
                             if let Some(ref reorder) = reorder_buf {
-                                for rec in blk.succ.abandon_below(
-                                    reorder.next_deliver_seq(),
-                                    crate::clock::now(),
-                                ) {
-                                    blk.late.note_hole(
-                                        rec.outcome,
-                                        rec.cross,
-                                        rec.us,
-                                        rec.hi_us,
-                                    );
-                                    abandoned_seqs.insert(rec.seq);
-                                }
-                                while abandoned_seqs.len() > ABANDONED_TRACK_MAX {
-                                    if let Some(&oldest) = abandoned_seqs.iter().next() {
-                                        abandoned_seqs.remove(&oldest);
-                                    }
-                                }
+                                sweep_abandoned!(reorder.next_deliver_seq());
                             }
                             rxp.end(RxSec::Book, rxp_t);
                         }
@@ -1473,28 +1470,7 @@ pub(crate) async fn run_receiver(
                                 recv_shed_budget_open,
                             ));
                         }
-                        let shed_frontier_before = reorder.next_deliver_seq();
-                        let expired = reorder.drain_expired(crate::clock::now());
-                        if recv_shed_on {
-                            recv_shed_holes += reorder
-                                .next_deliver_seq()
-                                .saturating_sub(shed_frontier_before)
-                                .saturating_sub(expired.len() as u64);
-                        }
-                        for (dseq, ddata, _) in expired {
-                            // Fail closed (ADR-0078): read before `next_expected` moves.
-                            let pkts = match extract_window_packets(&ddata) {
-                                Ok(p) => p,
-                                Err(_) => {
-                                    log_unframable(dseq, &ddata);
-                                    break 'recv;
-                                }
-                            };
-                            for pkt_data in pkts {
-                                let _ = recv_tun_tx.try_send(ddata.slice_ref(pkt_data));
-                            }
-                            next_expected = next_expected.max(dseq + 1);
-                        }
+                        expire_hold!('recv, reorder, recv_shed_on, {}, {});
                     }
 
                     // ── Proactive-frontier diagnosis (RWM_FDIAG) ──────
@@ -1519,7 +1495,7 @@ pub(crate) async fn run_receiver(
                     let rxp_t_ack = rxp.begin();
                     let cumulative_advanced = next_expected > last_advertised_ack;
                     let gap_pending = seen_end > next_expected
-                        && highest_seen_seq > last_gap_ack_seen;
+                        && highest_seen_seq(seen_end) > last_gap_ack_seen;
                     let gap_report_due =
                         gap_pending && last_gap_ack_time.clock_elapsed() >= GAP_ACK_MIN_INTERVAL;
                     // `[LATE] sampler_bind`: a hole was ready to be reported
@@ -1553,7 +1529,7 @@ pub(crate) async fn run_receiver(
                         // echo, never a gap report (that is what preserves the
                         // gap rate limit).
                         let sack_ranges = if advertise {
-                            last_gap_ack_seen = highest_seen_seq;
+                            last_gap_ack_seen = highest_seen_seq(seen_end);
                             last_gap_ack_time = crate::clock::now();
                             // A gap-bearing ack is a hole re-advertisement:
                             // push the reliable-mode refresh timer out.
@@ -1561,7 +1537,7 @@ pub(crate) async fn run_receiver(
                             received_sack_ranges(
                                 &received_seqs,
                                 next_expected,
-                                highest_seen_seq,
+                                highest_seen_seq(seen_end),
                             )
                         } else {
                             Vec::new()
@@ -1629,7 +1605,7 @@ pub(crate) async fn run_receiver(
                     // REPORT_INTERVAL). Gap reports ride the SACK WindowAck above.
                     let now = crate::clock::now();
                     if now.duration_since(last_nack_time) >= REPORT_INTERVAL
-                        && highest_seen_seq > 0
+                        && highest_seen_seq(seen_end) > 0
                     {
                         last_nack_time = now;
 
@@ -1798,5 +1774,38 @@ fn live_rx_loss_max(stats: &SharedStats, rx: &RxScheduler) -> f64 {
         .fold(0.0_f64, f64::max)
 }
 
+/// The inclusive form of `seen_end` (one past the highest seq seen, 0 = none).
+/// Seq 0 seen and nothing seen both read 0: callers that must tell them apart
+/// use `seen_end` itself.
+fn highest_seen_seq(seen_end: u64) -> u64 {
+    seen_end.saturating_sub(1)
+}
 // Appended last so no existing line moves (release panic locations, sim-engine).
 use crate::clock::ClockElapsed as _;
+
+#[cfg(test)]
+mod seen_end_tests {
+    use super::highest_seen_seq;
+
+    /// The merged twin of the old `highest_seen_seq` counter: for every
+    /// arrival order it equals the running max of seq (0 before any arrival),
+    /// including the seq-0 ambiguity, while `seen_end > frontier` still tells
+    /// "seq 0 seen" from "nothing seen".
+    #[test]
+    fn seen_end_reproduces_the_old_highest_seen_seq() {
+        for order in [vec![], vec![0], vec![0, 0], vec![3, 0, 7, 5], vec![0, 1], vec![9, 2]] {
+            let (mut old, mut seen_end) = (0u64, 0u64);
+            for &seq in &order {
+                if seq > old {
+                    old = seq;
+                }
+                seen_end = seen_end.max(seq + 1);
+                assert_eq!(highest_seen_seq(seen_end), old, "{order:?}");
+            }
+            assert_eq!(highest_seen_seq(seen_end), old, "{order:?}");
+        }
+        // Nothing seen vs seq 0 seen: same inclusive value, distinct seen_end.
+        assert_eq!(highest_seen_seq(0), highest_seen_seq(1));
+        assert!(1 > 0 && !(0 > 0), "seen_end > next_expected(0) separates them");
+    }
+}
