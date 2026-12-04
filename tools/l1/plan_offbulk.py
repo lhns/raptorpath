@@ -73,24 +73,56 @@ def cand_arm(reg):
 
 
 def arms(reg):
-    """(arm, ...) in table order: B first, the scored arm last. A batch's middle arm P is the stack minus its last member."""
+    """(arm, ...) in table order: B first, the scored arm last. A batch's middle arm P is the stack minus its last member. The registration's `Arms:` bullet sets the list (a batch run as B, C alone,
+    or B, P, C): the same harness runs two arms or three."""
+    if reg.get("arm_list"):
+        return tuple(reg["arm_list"])
     if is_batch(reg):
         return ("B", "P", "C")
     return ("B", "Z", "G") if reg.get("default_off") else ("B", "C")
 
 
+def has_mid(reg):
+    """True when the S-1 arm P runs (the MID seat, the STACK-1 commit, the S-1 comparisons)."""
+    return "P" in arms(reg)
+
+
+TWIN_ARMS = {"BT": "BASET", "CT": "CANDT"}       # stage E's test-seams twins (R2): the twin of B is BT on the BASET seat, of C is CT on CANDT. No MIDT: S-1 has no twin
+TWIN_OF = {"B": "BT", "C": "CT"}
+TWIN_SEAT_OF = {"BASET": "BASE", "CANDT": "CAND"}      # the seat whose commit a twin is built from (built --features test-seams)
+
+
 def seat_of(arm):
-    """The seat whose binary an arm runs: B = BASE (main), P = MID (S-1 of a batch), every other arm = CAND (the change, or the full stack S)."""
+    """The seat whose binary an arm runs: B = BASE (main), P = MID (S-1 of a batch), BT / CT the test-seams twins BASET / CANDT, every other arm = CAND (the change, or the full stack S)."""
+    if arm in TWIN_ARMS:
+        return TWIN_ARMS[arm]
     return {"B": "BASE", "P": "MID"}.get(arm, "CAND")
 
 
+def e_r2(reg):
+    """Stage E as the form's R2 (6 plain + 6 twin rows per arm that has a twin): the registration's `Stage E: R2` bullet."""
+    return bool(reg.get("e_r2"))
+
+
 def seats(reg):
-    """The binaries a session installs, in order."""
-    return ("BASE", "MID", "CAND") if is_batch(reg) else ("BASE", "CAND")
+    """The binaries a session installs, in order. A registration with stage E as R2 adds the twin seats BASET and CANDT."""
+    base = ("BASE", "MID", "CAND") if has_mid(reg) else ("BASE", "CAND")
+    return base + (("BASET", "CANDT") if e_r2(reg) else ())
 
 
 def stage_arms(reg, stage):
-    return arms(reg)
+    a = arms(reg)
+    if stage == "E" and e_r2(reg):
+        return a + tuple(TWIN_OF[x] for x in a if x in TWIN_OF)
+    return a
+
+
+E_R2_GROUPS = 6      # the form's R2: 6 plain + 6 twin rows per arm
+
+
+def stage_groups(reg, stage):
+    """Groups per cell of a stage: N_GROUPS, except stage E as R2 (E_R2_GROUPS, or fewer in the stub's fast mode)."""
+    return min(E_R2_GROUPS, N_GROUPS) if stage == "E" and e_r2(reg) else N_GROUPS
 
 
 def stages_of(reg):
@@ -134,7 +166,7 @@ def table_groups(stage, reg, confirm=False):
         if not cells or not a:
             raise ValueError("LD_OB_CONFIRM_CELL / LD_OB_CONFIRM_ARMS select no cell or no arm of stage " + stage)
     out = []
-    for g in range(N_GROUPS):
+    for g in range(stage_groups(reg, stage)):
         seed, rep = seeds[g % 2], g // 2 + 1
         for ci, cell in enumerate(cells):
             order = _rot(a, g + ci) if reg.get("order_seed") is None else random_order("ob-order", reg["order_seed"], stage, g, cell, a)
@@ -180,10 +212,15 @@ def arm_env(reg, arm):
 WIRE_CELL = C8      # the windowed clause is read at A c8 leg 0 (every c2 row has full = 0: nothing is evicted there)
 
 
+def fixes_of(reg):
+    """The inputs the registration fixes, as a list (`fixes_input` is a name, a list, or None)."""
+    fx = reg.get("fixes_input")
+    return [] if not fx else ([fx] if isinstance(fx, str) else list(fx))
+
+
 def wants_wire(reg):
     """The registration's windowed fed-vs-truth clause (a member `fixes T-window`) needs the driver's wire sampler."""
-    fx = reg.get("fixes_input")
-    return "T-window" in ([fx] if isinstance(fx, str) else (fx or []))
+    return "T-window" in fixes_of(reg)
 
 
 def wire_env(reg, stage, cell, arm):
@@ -195,7 +232,7 @@ def wire_env(reg, stage, cell, arm):
 
 def armspec(reg, stage, cell, arm):
     """`BYTES TIMEOUT HINT ENV...`, None for an unknown slot (a cell the stage does not run, an arm the registration does not have)."""
-    if stage not in STAGE_CELLS or cell not in STAGE_CELLS[stage] or arm not in arms(reg):
+    if stage not in STAGE_CELLS or cell not in STAGE_CELLS[stage] or arm not in stage_arms(reg, stage):
         return None
     b, t, h, env = cell_spec(stage)
     return b, t, h, list(env) + arm_env(reg, arm) + wire_env(reg, stage, cell, arm)
@@ -227,6 +264,16 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
         import offbulk_gauge as og
         if not og.ran(w.get("law"), law.get("ran", "present")):
             out.append(("VOID-INERT", "the law gauge did not run"))
+    wit = reg.get("witnesses") or ()
+    if "gate" in wit:      # the arm's gate state, read from the [GATES] / [HOFF] echo, on every row (an arm env token RWM_HOFF_GATE=1 means on, anything else off)
+        spec = armspec(reg, stage, cell, arm)
+        want = "on" if spec and "RWM_HOFF_GATE=1" in spec[3] else "off"
+        if w.get("gates") != [want]:
+            out.append(("VOID-WITNESS", "gate echo %s (want [%s]: the arm's gate state)" % (w.get("gates"), want)))
+    if "ack-merge" in wit and (w.get("ack_merge") != "1" or w.get("release_1to1") != "0"):      # the changed charge / release paths are defined under the shipped ack merge and the 1-to-1 release arm off
+        out.append(("VOID-WITNESS", "[GATES] RWM_ACK_MERGE=%s RWM_RELEASE_1TO1=%s (want 1 and 0)" % (w.get("ack_merge"), w.get("release_1to1"))))
+    if arm in TWIN_ARMS and not (w.get("acct") and w.get("acct_rx")):      # R2's twins: the [ACCT] (client) and [ACCT-RX] (server) lines must be in the row
+        out.append(("VOID-WITNESS", "twin row without its [ACCT] / [ACCT-RX] lines"))
     if STAGE_RHO1[stage] and not (w.get("wr_cli") and w.get("wr_srv")):
         out.append(("VOID-RHO", "window_reliable missing"))
     if not STAGE_RHO1[stage] and (w.get("wr_cli") or w.get("wr_srv")):
@@ -240,19 +287,22 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
 
 # ---- budget (section 7) ------------------------------------------------------------------------------------------------------------------------
 def rows_per_stage(reg, stage):
-    return N_GROUPS * len(STAGE_CELLS[stage]) * len(arms(reg))
+    return stage_groups(reg, stage) * len(STAGE_CELLS[stage]) * len(stage_arms(reg, stage))
 
 
 def budget(reg, stages=None):
     """-> dict(typical, worst, hard_offset, sessions [(label, worst_s, hard_offset_s)], over_cap). Section 7: the core session is G + the core stages (typical 11 470 s, registered worst 15 000 s,
     LD_HARD = launch + 4.5 h); the extensions run in a second session, a confirmation run in a further one; a default-off change takes two sessions."""
+    if reg.get("sessions"):      # the registered split: every session's worst case from its tables (C at the registration's cells, the registered replacement slots), the sum, the cap check
+        ss = [(f"{tok}: {','.join(st)}", *session_budget(reg, tok)) for tok, st in sorted(session_stages(reg).items())]
+        worst = sum(w for _, w, _ in ss)
+        return {"hard_offset": HARD_OFFSET_S, "sessions": ss, "typical": worst, "worst": worst, "over_cap": [lab for lab, w, _ in ss if w > CAP_S]}
     stages = stages or stages_of(reg)
     core = [s for s in stages if s in CORE]
     ext = [s for s in stages if s in EXT]
-    n_arms = len(arms(reg))
 
     def stage_s(s):
-        return N_GROUPS * len(STAGE_CELLS[s]) * n_arms * ROW_S[s]
+        return rows_per_stage(reg, s) * ROW_S[s]
     out = {"hard_offset": HARD_OFFSET_S, "sessions": []}
     if multi(reg):
         s1 = 2 * G_S + INSTALL_S + 1200
@@ -265,7 +315,7 @@ def budget(reg, stages=None):
         out["sessions"].append(("core: G and the core stages", out["worst"], HARD_OFFSET_S))
     ext_rows = [(s, stage_s(s)) for s in ext if s not in ("C", "T")]
     if "C" in ext:
-        ext_rows.append(("C", 36 * ROW_S["C"] * len(STAGE_CELLS["C"])))
+        ext_rows.append(("C", 36 * ROW_S["C"] * len(c_cells(reg))))      # the registration's C cells (c2 and c8 when it says so), not c2 alone
     if "T" in ext:
         ext_rows.append(("T", T_S))
     if ext_rows:
@@ -335,6 +385,19 @@ def parse_registration(text):
     reg["base_commit"], reg["cand_commit"], reg["engine_tree"] = m.group(1), n.group(1), (e.group(1) if e else None)
     s1 = re.search(r"STACK-1:\s*([0-9a-f]{40})", bm)
     reg["mid_commit"] = s1.group(1) if s1 else None
+    reg["arm_list"] = None      # `Arms: B, C` or `Arms: B, P, C`: the arms the harness runs (a batch with no S-1 arm needs no STACK-1); absent = the registration's default
+    if "arms" in b:
+        al = [x.strip() for x in b["arms"].partition(":")[2].split(",") if x.strip()]
+        if not al or al[0] != "B" or al[-1] != "C" or any(x not in ("B", "P", "C") for x in al) or len(set(al)) != len(al):
+            raise ValueError(f"Arms must be B, C or B, P, C (B first, the scored arm C last), got {b['arms']!r}")
+        reg["arm_list"] = al
+    reg["e_r2"] = "stage e" in b and b["stage e"].partition(":")[2].strip().lower().startswith("r2")      # stage E as the form's R2: 6 plain + 6 twin rows per arm with a twin (BASET, CANDT)
+    reg["witnesses"] = tuple(x.strip().lower() for x in b["row witnesses"].partition(":")[2].split(",") if x.strip()) if "row witnesses" in b else ()      # `gate` (the arm's gate state from the echo), `ack-merge` ([GATES] RWM_ACK_MERGE=1 and RWM_RELEASE_1TO1=0)
+    bad_w = [x for x in reg["witnesses"] if x not in ("gate", "ack-merge")]
+    if bad_w:
+        raise ValueError(f"Row witnesses: unknown {bad_w} (gate, ack-merge)")
+    reg["sessions"], reg["session_hard_h"], reg["session_repl"] = parse_sessions(b["sessions"]) if "sessions" in b else (None, {}, {})
+    reg["seat_strings"] = parse_seat_strings(b["seat strings"]) if "seat strings" in b else None
     reg["changed_law"] = (re.search(r"Changed law:\s*([^;]+)", b.get("changed law", "")) or [None, None])[1]
     g = b.get("law gauge", "")
     tok = re.search(r"token\s+([A-Za-z_][\w]*=?)", g)
@@ -348,7 +411,8 @@ def parse_registration(text):
         reg["law"] = None
     bd = b.get("bounds in the closure", "")
     body = bd.partition(":")[2].strip()
-    reg["bounds"] = [] if body.lower() in ("", "none", "-") else [((x.partition("=")[0].strip()), (x.partition("=")[2].strip() or None)) for x in body.split(",") if x.strip() and x.strip() != "BIND-UNREAD"]
+    reg["bounds"] = [] if body.lower() in ("", "none", "-") else [((x.partition("=")[0].strip()), (x.partition("=")[2].strip().partition("@")[0].strip() or None)) for x in body.split(",") if x.strip() and x.strip() != "BIND-UNREAD"]
+    reg["bound_owner"] = {} if body.lower() in ("", "none", "-") else {x.partition("=")[2].strip().partition("@")[0].strip().rstrip("="): x.partition("@")[2].strip() for x in body.split(",") if "@" in x}      # `swp@inflight-fix`: the member whose cell a PIN of this bound pins (a bound with no owner pins every member's)
     stg = b.get("stages", "")
     ext = re.search(r"extensions\s+([A-Z](?:\s*,\s*[A-Z])*)", stg)
     reg["extensions"] = [x.strip() for x in ext.group(1).split(",")] if ext else []
@@ -375,7 +439,7 @@ def parse_registration(text):
     reg["fixes_input"] = None if not fx or fx.group(1).strip().lower().startswith("no") else fx.group(1).strip().split()[0]
     reg["members"] = parse_members(b.get("batch members", ""))
     if is_batch(reg):
-        if not reg["mid_commit"]:
+        if not reg["mid_commit"] and has_mid(reg):
             raise ValueError("a batch needs `STACK-1: <40 hex>` (the stack minus its last member) in the BASE line")
         if reg["default_off"]:
             raise ValueError("a batch and a default-off arm in one registration: the arms of a batch are B, S-1 and S; register the default-off arm as its own guard")
@@ -385,7 +449,7 @@ def parse_registration(text):
         ro = {}
         for m in reg["members"]:
             ro.update(m.get("readouts") or {})
-        reg["readouts"] = dict(ro, **reg["readouts"])
+        reg["readouts"] = {**ro, **reg["readouts"]}      # tuple keys: dict(ro, **x) raises TypeError (a block-level `Decision readouts` line with cell items)
     reg["base_arm"], reg["cand_arm"] = "B", cand_arm(reg)
     reg["null"] = (b["null"].partition(":")[2].strip().lower() if "null" in b else "mc") or "mc"      # the family's permutation null: exact enumeration or Monte Carlo (the default of every older registration)
     if reg["null"] not in ("exact", "mc"):
@@ -410,6 +474,54 @@ def parse_registration(text):
             reg["seat_strings"] += [(ms.group(1), "need" if ms.group(2) == "needs" else "forbid", x.strip()) for x in ms.group(3).split(",") if x.strip()]
     reg["idle_witness"] = "idle witness" in b      # the `[RJ]` idle witness is read on the CAND seat's rows (offbulk_rj.py): reported, never a verdict
     return reg
+
+
+SESSION_STAGES_OK = set("ARPMLEC") | {"G", "GZ"}
+REPL_ROW_S = 600      # one replacement row's worst case (batch-1 registration section 9)
+
+
+def parse_sessions(text):
+    """`Sessions: 1 = G, GZ, E (replacements 3, hard 3.5); 2 = A, R, P, M (replacements 4); 3 = C, L (replacements 4)` -> ({token: [stages in run order]}, {token: LD_HARD hours}, {token: replacement slots}).
+    The registration's session split (batch 1: G, GZ and E in session 1, the core in 2, the extensions in 3); a token is `offbulk-<n>`; the hard offset defaults to 4.5 h, replacements to 0."""
+    stages, hard, repl = {}, {}, {}
+    for item in text.partition(":")[2].split(";"):
+        m = re.match(r"\s*(\d+)\s*=\s*([A-Z, ]+?)\s*(?:\((.*)\))?\s*$", item)
+        if not m:
+            raise ValueError(f"Sessions item not `<n> = <stages> [(replacements N, hard H)]`: {item!r}")
+        tok = "offbulk-" + m.group(1)
+        st = [x.strip() for x in m.group(2).split(",") if x.strip()]
+        bad = [x for x in st if x not in SESSION_STAGES_OK]
+        if bad or not st or tok in stages:
+            raise ValueError(f"Sessions {tok}: stage(s) {bad or st} unknown or repeated (known: A R P M L E C G GZ)")
+        stages[tok] = st
+        opts = m.group(3) or ""
+        h = re.search(r"hard\s+([\d.]+)", opts)
+        r = re.search(r"replacements\s+(\d+)", opts)
+        hard[tok] = float(h.group(1)) if h else 4.5
+        repl[tok] = int(r.group(1)) if r else 0
+    return stages, hard, repl
+
+
+def parse_seat_strings(text):
+    """`Seat strings: BASE forbid ifd=,rwz= | MID need ifd=,rwz= forbid ldm | CAND need ifd=,ldm` -> {seat: {"need": [...], "forbid": [...]}}: the registered identity strings of each seat
+    (a bare short token can match a binary by chance: use the literal the build holds, checked on the three commits). Overrides the strings derived from the members' gauge tokens."""
+    out = {}
+    for item in text.partition(":")[2].split("|"):
+        toks = item.split()
+        if not toks:
+            continue
+        seat, d, cur = toks[0], {"need": [], "forbid": []}, None
+        for t in toks[1:]:
+            if t in ("need", "forbid"):
+                cur = t
+            elif cur:
+                d[cur] += [x for x in t.split(",") if x]
+            else:
+                raise ValueError(f"Seat strings {seat}: `{t}` before need / forbid")
+        if seat not in ("BASE", "MID", "CAND", "BASET", "CANDT"):
+            raise ValueError(f"Seat strings: unknown seat {seat!r}")
+        out[seat] = d
+    return out
 
 
 def parse_members(text):
@@ -455,9 +567,12 @@ def parse_members(text):
             else:
                 cd["cells"] = [tuple(x.strip().split("/")) for x in m2.group(5).split(",")]
             conds.append(cd)
+        stt = re.search(r"(?:^|\s)stat\s+(median|max|last)\b", head)      # the row statistic of the gauge: median / max over the post-boot data-sender ticks (infl=), last = the last tick (cumulative tokens, the default)
+        via = re.search(r"ran-via\s+(charge-paths)\b", head)      # the "ran" witness is another reading (member 1: the retransmit path fired), not the gauge's own value
         out.append({"name": name.strip(), "arms": arms_on, "conds": conds, "fixes": fx, "readouts": ro,
                     "law": {"token": token, "key": key, "field": field, "ran": ran.group(1).strip() if ran else "present", "direction": dr.group(1) if dr else "none",
-                            "base_reading": "0" if arms_on and "B" not in arms_on and not bt else None, "base_token": bt.group(1) if bt else None, "arms": arms_on}})
+                            "base_reading": "0" if arms_on and "B" not in arms_on and not bt else None, "base_token": bt.group(1) if bt else None, "arms": arms_on,
+                            "stat": stt.group(1) if stt else "last", "ran_via": via.group(1) if via else None, "ran_key": (key + "~ran") if via else None}})
     return out
 
 
@@ -542,7 +657,7 @@ G_STAGES = ("G", "GZ")           # plan 41d's stage (hint=bulk): G = the CAND ar
 G_PLAN = "obG"                   # the battery plan id of those stages: plan 41d's code and tables, but its own machine-table entry (`new`, the shipped default); the battery runs it as 41d after the table (ADR-0086, as plans 54 / 64 do)
 MIN_STAGE_S = 1800               # plan 67's truncation rule: a stage with less than this before LD_HARD is not started
 MIN_REPL_S = 900
-SEAT_PIN = {"BASE": "LD_PIN_BASE", "MID": "LD_PIN_MID", "CAND": "LD_PIN_CAND"}
+SEAT_PIN = {"BASE": "LD_PIN_BASE", "MID": "LD_PIN_MID", "CAND": "LD_PIN_CAND", "BASET": "LD_PIN_BASET", "CANDT": "LD_PIN_CANDT"}
 
 
 def reg_from_env():
@@ -558,7 +673,9 @@ def session_stages(reg):
     core = [s for s in CORE]
     ext = [s for s in EXT if s in set(reg.get("extensions") or ())]
     ext = [s for s in ext if s != "T"]            # T has no battery yet (a table and a scorer only)
-    if multi(reg):
+    if reg.get("sessions"):      # the registration's own split (`Sessions:`); GZ needs the S-1 arm
+        out = {k: [x for x in v if x != "GZ" or has_mid(reg)] for k, v in reg["sessions"].items()}
+    elif multi(reg):
         out = {"offbulk-1": list(G_STAGES), "offbulk-2": core, "offbulk-3": ext}
     else:
         out = {"offbulk-1": ["G"] + core, "offbulk-2": ext}
@@ -575,6 +692,11 @@ def session_budget(reg, token):
     stages = session_stages(reg).get(token)
     if stages is None:
         raise KeyError(token)
+    if reg.get("sessions"):      # the registered split: installs + every stage's rows (the tables, C at the registration's cells) + the registered replacement slots
+        cost = INSTALL_S + reg["session_repl"].get(token, 0) * REPL_ROW_S
+        for s in stages:
+            cost += G_S if s in G_STAGES else (36 * ROW_S["C"] * len(c_cells(reg)) if s == "C" else rows_per_stage(reg, s) * ROW_S[s])
+        return cost, int(reg["session_hard_h"].get(token, 4.5) * 3600)
     if token == "offbulk-1" and multi(reg):
         return 2 * G_S + INSTALL_S + 1200, 3 * 3600
     if token == "offbulk-1":
@@ -606,8 +728,11 @@ def seats_of_stage(stage, reg=None):
     """The seats a stage runs. C is CAND only; a batch's core stages run all three; its stage G is 41d's (G: B against S) and GZ is B against S-1 (BASE and MID)."""
     if stage == "C":
         return ("CAND",)
-    if reg is not None and is_batch(reg):
-        return ("BASE", "MID") if stage.upper() == "GZ" else (("BASE", "CAND") if stage.upper() == "G" else ("BASE", "MID", "CAND"))
+    if reg is not None and e_r2(reg) and stage.upper() == "E":      # R2: the plain seats and the twins (BASET, CANDT; S-1 has no twin)
+        return seats(reg)
+    if reg is not None and (is_batch(reg) or reg.get("arm_list")):
+        mid = has_mid(reg)
+        return ("BASE", "MID") if stage.upper() == "GZ" else (("BASE", "CAND") if stage.upper() == "G" else (("BASE", "MID", "CAND") if mid else ("BASE", "CAND")))
     return ("BASE", "CAND")
 
 
@@ -619,8 +744,15 @@ def binary_string(token):
 
 def strings(reg, seat):
     """-> [("need"|"forbid", string)]: the strings the seat's binary must hold. Both seats print the registered gauge token (the gauge lands on main first, 6), so a stale BASE aborts ABORT-SEAT."""
+    if reg.get("seat_strings") and os.environ.get("LD_OB_AA") != "1":      # the registration's own identity strings per seat (a twin seat inherits its counterpart's, plus the twin markers)
+        ss = reg["seat_strings"]
+        twin = seat in TWIN_SEAT_OF
+        d = ss.get(seat) or ss.get(TWIN_SEAT_OF.get(seat, seat)) or {"need": [], "forbid": []}
+        need = ["RWM_STORE"] + list(d["need"]) + (["[ACCT-RX]"] if twin else [])
+        forbid = list(d["forbid"]) + ([] if twin or not e_r2(reg) else ["[ACCT-RX]"])
+        return [("need", x) for x in need] + [("forbid", x) for x in forbid]
     need = ["RWM_STORE"]
-    arm_of = {"BASE": "B", "MID": "P", "CAND": "C"}
+    arm_of = {"BASE": "B", "MID": "P", "CAND": "C", "BASET": "B", "CANDT": "C"}
     if os.environ.get("LD_OB_AA") == "1":      # the A/A runs the S build on EVERY seat: main and the S-1 build print no lfe / lfl, so every seat must hold every member's tokens
         arm_of = dict.fromkeys(arm_of, "C")
     for m in (reg.get("members") or [{"law": reg.get("law")}]):      # every member's gauge lands on main first (6): every seat prints every token, except a member that prints on some arms only (`on C`: the loss-feed member's tokens are absent on BASE and S-1)
@@ -643,14 +775,14 @@ def stage_table(stage_or_plan, reg, smoke=False, confirm=False):
     if smoke:
         if s == "C":
             return [(c_cells()[0], "def", a, "42", 1) for a in ("AM", "AP")]
-        return [((WIRE_CELL if (s == "A" and wants_wire(reg)) else STAGE_CELLS[s][0]), "def", a, "42", 1) for a in arms(reg)]
+        return [((WIRE_CELL if (s == "A" and wants_wire(reg)) else STAGE_CELLS[s][0]), "def", a, "42", 1) for a in stage_arms(reg, s)]
     if s == "C":
         return c_table(confirm)
     return table(s, reg, confirm)
 
 
 def slot_arms(reg, stage):
-    return C_ARMS if stage == "C" else arms(reg)
+    return C_ARMS if stage == "C" else stage_arms(reg, stage)
 
 
 def valid_slot(reg, plan, cell, arm):
@@ -719,7 +851,7 @@ def check_ledger(reg, plan, ledger):
 def cli_verbs(cmd, a):
     """The plan69.py-compatible verbs; the registration is LD_OB_REG. Returns an exit code, or None when `cmd` is not one of them."""
     verbs = ("plan", "count", "armspec", "seat", "strings", "pin", "pin-prefix", "stage-seats", "stages", "min-stage", "hard-offset", "seams", "replace", "check", "min-repl", "budget-token",
-             "stage-hint", "stage-plan", "stage-dir", "session-seats", "order", "order-line", "slot", "slots")
+             "stage-hint", "stage-plan", "stage-dir", "session-seats", "order", "order-line", "slot", "slots", "seat-features")
     if cmd not in verbs:
         return None
     if cmd == "seams":
@@ -782,8 +914,11 @@ def cli_verbs(cmd, a):
     if cmd == "pin":
         print(SEAT_PIN[a[0]])
         return 0
+    if cmd == "seat-features":      # the cargo features a seat is built with: the twins carry the test seams (their [ACCT] / [ACCT-RX] lines), every other seat a release build
+        print("test-seams" if a[0] in TWIN_SEAT_OF else "")
+        return 0
     if cmd == "pin-prefix":
-        print(({"BASE": reg["base_commit"], "MID": reg.get("mid_commit"), "CAND": reg["cand_commit"]}[a[0]] or "")[:8])
+        print(({"BASE": reg["base_commit"], "MID": reg.get("mid_commit"), "CAND": reg["cand_commit"], "BASET": reg["base_commit"], "CANDT": reg["cand_commit"]}[a[0]] or "")[:8])
         return 0
     if cmd == "stage-seats":
         print(*seats_of_stage(a[0], reg))
@@ -831,6 +966,15 @@ def cli_verbs(cmd, a):
     return None
 
 
+def _jsonable(x):
+    """The registration as json: tuple keys (a stage-cell readout, a member's `readouts`) become `A/c2-100`, tuples lists, sets sorted lists, at any depth (a plain `dict` dump raises TypeError on a tuple key)."""
+    if isinstance(x, dict):
+        return {("/".join(map(str, k)) if isinstance(k, tuple) else str(k)): _jsonable(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple, set, frozenset)):
+        return [_jsonable(v) for v in (sorted(x, key=str) if isinstance(x, (set, frozenset)) else x)]
+    return x
+
+
 def main(argv):
     if not argv:
         print(__doc__)
@@ -842,7 +986,7 @@ def main(argv):
     reg = parse_registration(open(argv[1], encoding="utf-8").read())
     a = argv[2:]
     if cmd == "parse":
-        print(json.dumps({k: (v if not isinstance(v, dict) else {str(kk): vv for kk, vv in v.items()}) for k, v in reg.items()}, sort_keys=True, indent=1))
+        print(json.dumps(_jsonable(reg), sort_keys=True, indent=1))
         return 0
     if cmd in ("plan", "count"):
         rows = table(a[0], reg, len(a) > 1 and a[1] == "confirm")

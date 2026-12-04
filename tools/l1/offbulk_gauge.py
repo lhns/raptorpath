@@ -116,6 +116,8 @@ def law_reads(base_rows, cand_rows, law, k, held=None, blind=False, pinned=False
     cond = law.get("ran", "present")
     bv = [rw.gauge_value(r, law) for r in base_rows]
     cv = [rw.gauge_value(r, law) for r in cand_rows]
+    rb = [rw.ran_value(r, law) for r in base_rows]      # the "ran" reading: the gauge itself, or its registered witness (`ran-via`)
+    rc = [rw.ran_value(r, law) for r in cand_rows]
     out = {"reads": None, "p": None, "n_base": len(bv), "n_cand": len(cv)}
     if held:
         out["reads"] = f"HELD-{held}"
@@ -123,7 +125,7 @@ def law_reads(base_rows, cand_rows, law, k, held=None, blind=False, pinned=False
         out["reads"] = "BLIND"
     elif pinned:
         out["reads"] = "PIN"
-    elif not cv or not all(ran(v, cond) for v in cv) or (not law.get("base_reading") and bv and not all(v is None for v in bv) and not all(ran(v, cond) for v in bv)):
+    elif not cv or not all(ran(v, cond) for v in rc) or (not law.get("base_reading") and bv and not all(v is None for v in rb) and not all(ran(v, cond) for v in rb)):
         out["reads"] = "BLIND"
     elif all(v is None for v in bv) and not law.get("base_reading"):
         out["reads"] = "ACTS-UNREAD"

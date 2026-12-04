@@ -19,6 +19,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import offbulk_b1 as b1  # noqa: E402
 import offbulk_gauge as og  # noqa: E402
 import plan_offbulk as po  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
@@ -35,7 +36,7 @@ WINDOW_SHARE = 0.90
 WINDOW_SEVERE = 0.75          # the windowed fed-vs-truth clause: the share of windows (2 s, >= 200 losses) with fed / truth in [0.8, 1.25] a CAND row must reach
 T_COUNT_BAND = (0.90, 1.10)
 GAUGE_CLAUSE = "law-gauge"
-PRECEDENCE = ("ABS-FAIL", "FAIL", "HOLD", "NO VERDICT", "NEEDS-MORE", "GUARD-BLIND", "TRADE", "PASS")
+PRECEDENCE = ("ABS-FAIL", "DEFECT-DIAGNOSE", "FAIL", "HOLD", "NO VERDICT", "NEEDS-MORE", "GUARD-BLIND", "TRADE", "PASS")
 
 
 class Result:
@@ -53,6 +54,8 @@ class Result:
         self.reported = {}         # a batch's S-1 vs B and S vs S-1 comparisons (reported, never decisive)
         self.attribution = False   # S-1 vs B already fails: the stack minus its last member is the first suspect
         self.blind_members = []
+        self.findings = []         # findings that are no verdict by themselves (the sweep-horizon floor), printed as GUARD-FINDING
+        self.copa = []             # the Copa cap's share of ticks per stage-cell and arm (GUARD-BIND copa-cap, reported)
 
 
 def _stage_cells(reg, stages):
@@ -88,7 +91,7 @@ def _status(r, law):
             continue
         if lw.get("cells") and (r.get("stage"), r.get("cell")) not in lw["cells"]:      # ... or at named stage-cells only (`ld<i>= field 1 > 0` at A/c8-100, where the quinn buffer evicts)
             continue
-        if r.get("status") == "LIVE" and not og.ran(rw.gauge_value(r, lw), lw.get("ran", "present")):
+        if r.get("status") == "LIVE" and not og.ran(rw.ran_value(r, lw), lw.get("ran", "present")):
             return "VOID-INERT"
     return r.get("status")
 
@@ -143,6 +146,10 @@ def _ratio(base, cand, clause, value=rw.clause_value):
     b = st.median([value(r, clause) for r in base])
     c = st.median([value(r, clause) for r in cand])
     return None if not b or c is None else c / b
+
+
+def fspan_(s):
+    return "-" if s is None else "%.3f..%.3f" % s
 
 
 def window_cell(shares):
@@ -207,12 +214,37 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     res.stage_cells = cells
     k = sum(1 for c in cells.values() if c["role"] == "scored")
     pins = dict(reg.get("pins") or {})
+    pins_m = {}      # {(stage, cell): {member name: True}}: a bound registered `@<member>` pins that member's cell only; an unowned bound pins the cell for everyone (key None)
+    owner = reg.get("bound_owner") or {}
     for key, c in cells.items():          # 4.2: the class of every bound of the closure at the stage-cell, from the CAND rows' bind fractions (row["bind"][<gauge>]); no gauge -> BIND-UNREAD
         for bound, gauge in reg.get("bounds") or []:
-            cls_ = og.bind_class([(r.get("bind") or {}).get(gauge.rstrip("=")) for r in c["cand"]]) if gauge else "BIND-UNREAD"
-            res.binds.append({"bound": bound, "stage": key[0], "cell": key[1], "class": cls_})
-            if cls_ == "PIN":
-                pins[key] = "PIN"
+            g_ = gauge.rstrip("=") if gauge else None
+            bx = [(r.get("bindx") or {}).get(g_) for r in c["cand"]] if g_ else []
+            if g_ and any("bindx" in r for r in c["cand"]):      # a cumulative bind gauge (rwz=, swp=): delta binds / delta calls per path and the mass (offbulk_b1), combined by cell_bind_class
+                cls_ = b1.cell_bind_class(bx)
+                pins_it = cls_ == "PIN"
+                ent = {"bound": bound, "stage": key[0], "cell": key[1], "class": cls_, "mass": b1.mass_of(bx), "calls": sum((b or {}).get("calls", 0) for b in bx)}
+                if g_ == "swp":      # the sweep-horizon floor: its own finding; a member-1 PIN only when the swept mass reaches the registered share of the released (rwz) mass
+                    f = b1.swp_finding(bx, [(r.get("bindx") or {}).get("rwz") for r in c["cand"]])
+                    pins_it = f["pins_member1"]
+                    ent.update(swept=f["swept"], released=f["released"], pin_by_mass=f["pins_member1"])
+                    if f["finding"]:
+                        res.findings.append({"finding": f["finding"], "bound": bound, "stage": key[0], "cell": key[1], "swept": f["swept"], "released": f["released"], "pins_member1": f["pins_member1"]})
+            else:
+                cls_ = og.bind_class([(r.get("bind") or {}).get(g_) for r in c["cand"]]) if gauge else "BIND-UNREAD"
+                pins_it = cls_ == "PIN"
+                ent = {"bound": bound, "stage": key[0], "cell": key[1], "class": cls_}
+            res.binds.append(ent)
+            if pins_it:
+                pins_m.setdefault(key, {})[owner.get(g_) if g_ else None] = True
+                if not owner.get(g_):
+                    pins[key] = "PIN"
+        arm_cc = {}      # the Copa cap's share of ticks per arm: reported, never a class, never a pin
+        for r in stages.get(key[0], []):
+            if r["cell"] == key[1] and r.get("copa_cap"):
+                arm_cc.setdefault(r["arm"], []).append(r["copa_cap"]["frac"])
+        for a_, v in sorted(arm_cc.items()):
+            res.copa.append({"stage": key[0], "cell": key[1], "arm": a_, "n": len(v), "min": min(v), "median": st.median(v), "max": max(v)})
     # ---- gauge witness per stage-cell -------------------------------------------------------------------------------------------------------------
     for key, c in cells.items():
         pinned = pins.get(key) == "PIN"
@@ -228,8 +260,9 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             def _ran(m, rows):
                 mlaws = [m["law"]] + [dict(cc, arms=m.get("arms")) for cc in m.get("conds") or []]
                 return [r for r in rows if _status(r, mlaws) != "VOID-INERT"]
+            pm = pins_m.get(key, {})      # a bound owned by another member does not pin this member's cell
             c["member_silent"] = {m["name"]: [sum(1 for r in c[a] if r not in _ran(m, c[a])) for a in ("base", "cand")] + [len(c["base"]), len(c["cand"])] for m in members}      # rows the member's gauge did not run on (labelled, not dropped): [base, cand, n base, n cand]
-            c["member_reads"] = {m["name"]: og.law_reads(_ran(m, c["base"]), _ran(m, c["cand"]), m["law"], k, held=c["held_node"], blind=_blind_m(m), pinned=pinned, identity=identity) for m in members}
+            c["member_reads"] = {m["name"]: og.law_reads(_ran(m, c["base"]), _ran(m, c["cand"]), m["law"], k, held=c["held_node"], blind=_blind_m(m), pinned=pinned or (None in pm) or (m["name"] in pm), identity=identity) for m in members}
     # ---- the family pools -------------------------------------------------------------------------------------------------------------------------
     value = _value_fn(reg)
     gclause = _gauge_clause(reg, identity)
@@ -310,24 +343,42 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             elif wc["verdict"] == "HOLD":
                 res.notes.append(f"T-window {key[0]}/{key[1]}: {wc['below']} of {wc['n']} rows below {WINDOW_SHARE}, not seen again in the confirmation run: reported, clears")
         if "T-count" in fixes_list and key[0] in ("A", "M", "R", "P") and key[1].startswith("c2"):
-            tcv = [r.get("tcount_ratio") for r in c["cand"]]
-            tcb = [r.get("tcount_infl_ratio", r.get("tcount_ratio")) for r in c["base"]]      # BASE prints another quantity (infl / sout): reported beside, never banded
-            have = [x for x in tcv if x is not None]
-            nun = len(tcv) - len(have)      # an UNREAD CAND row counts against the clause, within the same allowance as the windowed one
-            bad = any(not T_COUNT_BAND[0] <= x <= T_COUNT_BAND[1] for x in have) or not have or nun > -(-len(tcv) // 12)
-            res.abs_lines.append({"clause": "T-count", "stage": key[0], "cell": key[1], "base": (min([x for x in tcb if x is not None] or [None]), max([x for x in tcb if x is not None] or [None])),
-                                  "cand": (min(have), max(have)) if have else None, "band": T_COUNT_BAND, "verdict": "ABS-FAIL" if bad else "IN-BAND"})
-            if bad:
-                abs_fail.append(f"T-count {key[0]}/{key[1]}")
+            # T-count is REPORTED, never banded (no band registered yet): infl / sout on flat pairs (count > 100 at both ticks), the same quantity on every arm. A row with no flat pair is UNREAD
+            # (counted in the detail, never a pass); the cell reads UNREAD below MIN_READ_ROWS read rows on an arm. No verdict is drawn from it.
+            def _tc(rows):
+                v = [r.get("tcount_ratio") for r in rows]
+                have_ = [x for x in v if x is not None]
+                return (min(have_), max(have_)) if have_ else None, len(have_), len(v)
+            tb, nb_, nbt = _tc(c["base"])
+            tm_, nm_, nmt = _tc([r for r in stages[key[0]] if r["cell"] == key[1] and r["arm"] == "P" and r.get("status") == "LIVE"]) if "P" != ba and "P" != ca else (None, 0, 0)
+            tcnd, nc_, nct = _tc(c["cand"])
+            res.abs_lines.append({"clause": "T-count", "stage": key[0], "cell": key[1], "base": tb, "cand": tcnd, "band": None,
+                                  "verdict": "REPORTED" if min(nb_, nc_) >= b1.MIN_READ_ROWS else "UNREAD",
+                                  "detail": "read=%d/%d+%d/%d%s" % (nc_, nct, nb_, nbt, (" s1=%s read=%d/%d" % (fspan_(tm_), nm_, nmt)) if nmt else "")})
     cut_or_aborted = bool(flags.get("aborted") or flags.get("cut"))      # a stage that never ran, or was cut, is UNSCOREABLE / TRUNCATED, not an absent-cell ABS-FAIL
     if "T-window" in fixes_list and "A" in stages and not cut_or_aborted and ("A", po.WIRE_CELL) not in cells:      # a clause the change fixes whose cell has no rows is no pass: the witness is absent
         res.abs_lines.append({"clause": "T-window", "stage": "A", "cell": po.WIRE_CELL, "base": None, "cand": None, "band": (WINDOW_SHARE, 1.0), "verdict": "ABS-FAIL", "detail": "rows=0 (the cell has no rows)"})
         abs_fail.append(f"T-window A/{po.WIRE_CELL} (no rows)")
-    if "T-count" in fixes_list:
-        for s_ in ("A", "M", "R", "P"):
-            if (s_, po.C2) not in cells and s_ in stages and not cut_or_aborted:
-                res.abs_lines.append({"clause": "T-count", "stage": s_, "cell": po.C2, "base": None, "cand": None, "band": T_COUNT_BAND, "verdict": "ABS-FAIL"})
-                abs_fail.append(f"T-count {s_}/{po.C2} (no rows)")
+    # ---- IFD-ID (E15, exact): infl_i - ifd_i == m_rwz,i - m_swp,i on every post-boot tick and path of the arms that print ifd= (S-1 and S). ONE violating tick is a DEFECT-DIAGNOSE (a charge or release
+    # bypassed the ledger: diagnose, no confirmation run, no HOLD-CONFIRM); a cell with fewer than MIN_READ_ROWS read rows on an arm is UNREAD, never a pass.
+    defects, ifd_unread = [], []
+    if "IFD-ID" in fixes_list and not flags.get("_reported"):
+        for key in sorted(cells):
+            for arm_ in sorted({r["arm"] for r in stages[key[0]] if r["cell"] == key[1]} - {ba}):
+                rows_ = _final_rows([r for r in stages[key[0]] if r["cell"] == key[1] and r["arm"] == arm_])[0]
+                live_ = [r for r in rows_ if r.get("status") == "LIVE"]
+                read = [r for r in live_ if r.get("ifd_id") and not r["ifd_id"]["unread"]]
+                bad_ = [r for r in read if r["ifd_id"]["violations"] > 0]
+                if bad_:
+                    f_ = bad_[0]["ifd_id"]["first"]
+                    v_, why = "DEFECT-DIAGNOSE", "rows=%d violating ticks=%d first t=%s path=%s lhs=%s rhs=%s" % (len(bad_), sum(r["ifd_id"]["violations"] for r in bad_), f_[0], f_[1], f_[2], f_[3])
+                    defects.append(f"IFD-ID {key[0]}/{key[1]} arm {arm_}")
+                elif len(read) < b1.MIN_READ_ROWS:
+                    v_, why = "UNREAD", "read rows %d of %d live (< %d)%s" % (len(read), len(live_), b1.MIN_READ_ROWS, "; " + next((r["ifd_id"]["why"] for r in live_ if r.get("ifd_id") and r["ifd_id"]["unread"]), ""))
+                    ifd_unread.append(f"{key[0]}/{key[1]} arm {arm_}")
+                else:
+                    v_, why = "EXACT", "rows=%d ticks=%d excluded=%d" % (len(read), sum(r["ifd_id"]["scored"] for r in read), sum(r["ifd_id"]["excluded"] for r in read))
+                res.abs_lines.append({"clause": "IFD-ID", "stage": key[0], "cell": key[1], "base": None, "cand": None, "band": None, "verdict": v_, "detail": "arm=%s %s" % (arm_, why)})
     if fam["p"] <= P_FAMILY and not trade_ok and arg and arg[1] == "T-loss-not-worse" and _confirmed(confirm_state):
         abs_fail.append(f"family argmin T-loss-not-worse {fam['argmin_label']}")
     # ---- decision readouts (3.2): coded share and in-order delay, two-sided exact at 0.05 / k over the scored pools ----------------------------------
@@ -366,6 +417,10 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     fired = []
     if abs_fail:
         fired.append((1, "ABS-FAIL", "; ".join(abs_fail)))
+    if defects:
+        fired.append((1, "DEFECT-DIAGNOSE", "; ".join(defects)))
+    if ifd_unread and not flags.get("aborted") and not flags.get("cut"):      # an unread exact clause is no pass (a cut or aborted stage is UNSCOREABLE / TRUNCATED below)
+        fired.append((4, "NO VERDICT", "IFD-ID unread at " + "; ".join(ifd_unread)))
     fam_fail = fam["p"] <= P_FAMILY and not trade_ok and _confirmed(confirm_state)
     fail_name = "NOT-IDENTICAL" if identity else "FAIL"
     if fam_fail or flags.get("c_fail") or gauge_moved:
@@ -425,7 +480,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     res.k = k
     # ---- the reported comparisons of a batch (6.1): S-1 against B and S against S-1, the same statistic, never decisive ------------------------------------
     res.reported = {}
-    if batch and not flags.get("_reported"):
+    if batch and not flags.get("_reported") and po.has_mid(reg):
         for label, b_arm, c_arm in (("S-1 vs B", "B", "P"), ("S vs S-1", "P", "C")):
             present = members[:-1] if c_arm == "P" else members      # S-1 holds every member but the last: the absolute clauses a member fixes are read only where that member is in the stack
             fx = [f for m in present for f in (m.get("fixes") or [])]

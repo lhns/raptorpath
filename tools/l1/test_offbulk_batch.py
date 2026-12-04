@@ -127,7 +127,7 @@ res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=bad) + synth("c8-10
 check("the windowed clause (member 2's witness): a CAND row under 90 % of windows in band is ABS-FAIL; with no reading at all it fails too, never passes", res.verdict == "ABS-FAIL" and any(a["clause"] == "T-window" and a["verdict"] == "ABS-FAIL" for a in res.abs_lines)
       and run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK) + synth("c8-100", "BPC", law=LAW, extra={"B": {}, "P": {}, "C": {}})}).verdict == "ABS-FAIL")
 bad = dict(TC_OK, C={"tcount_ratio": 0.4, "twin_share": 0.97})
-check("member 1's T-count on S out of [0.90, 1.10] is ABS-FAIL", run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=bad)}).verdict == "ABS-FAIL")
+check("member 1's T-count on S out of [0.90, 1.10] is REPORTED only (no band yet): no ABS-FAIL from it", run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=bad)}).verdict != "ABS-FAIL")
 # absence on B and P is expected: a row on those arms without member 2's tokens is NOT VOID-INERT; a C row without them is
 no2 = synth("c2-100", "BPC", law=LAW, extra=TC_OK)
 res = run(stages={"A": no2})
@@ -269,9 +269,8 @@ except ValueError:
 check("base-token: BASE's own token for the member's quantity is registered and BASE's reading is NOT assumed zero; a cell-scoped `also` (ld > 0 at A/c8-100) parses", mm[0]["law"]["base_token"] == "p0:infl=" and mm[0]["law"]["base_reading"] is None
       and mm[1]["conds"][0]["cells"] == [("A", "c8-100")])
 import tcount  # noqa: E402
-tl = ["[DIAG] t=%.1fs sout=%d p0:infl=%d ifd=%d/%d" % (1 + 0.5 * i, 1000, 35, 1990, 2000) for i in range(6)]
-check("T-count: one quantity per label: the ifd reading (S) and the infl/sout reading (BASE's token) are separate fields, never one name", abs(tcount.read_tcount(tl)["ratio"] - 0.995) < 1e-9 and abs(tcount.read_tcount(tl, source="infl")["ratio"] - 0.035) < 1e-9
-      and tcount.read_tcount(tl, source="ifd")["source"] == "ifd")
+tl = ["[DIAG] t=%.1fs sout=%d p0:infl=%d/sinfl=0/bdp1(cap0) sout=%d ifd=%d" % (1 + 0.5 * i, 1000, 1990, 2000, 1990) for i in range(6)]
+check("T-count: ONE quantity on every arm, infl / sout (no ifd branch: ifd= is a signed n - E read by IFD-ID)", abs(tcount.read_tcount(tl)["ratio"] - 0.995) < 1e-9 and "source" not in tcount.read_tcount(tl))
 io_c = "[IOWN] phase=run side=client path=0 rt=main polls=1 drains=1 tx_batches=1 tx_dg=100000 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=0 ack_batches=1 ack_dg=0"
 io_s = "[IOWN] phase=run side=server path=0 rt=main polls=1 drains=1 tx_batches=0 tx_dg=0 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=97500 ack_batches=0 ack_dg=0"
 d0 = "[DIAG] t=9.0s dgq0[hand=100000 tx=100000 full=0 err=0 sp=1] dgev0=0"
@@ -346,7 +345,7 @@ check("a cell-scoped `also` (ld > 0 at A/c8-100): a C row at A c8 with ld = 0 vo
 res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK)}, no8=True)
 check("an absent clause cell is ABS-FAIL: the change fixes T-window and the stage has no A/c8 rows", res.verdict == "ABS-FAIL" and any(a["clause"] == "T-window" and "no rows" in a.get("detail", "") for a in res.abs_lines), (res.verdict, res.abs_lines[-2:]))
 res = run(stages={"R": synth("c2-100", "BPC", law=LAW, extra=TC_OK, stage="R")}, no8=True)
-check("an absent clause cell is not ABS-FAIL where stage A never ran (a --partial with R only): no T-window / T-count abs-fail line", not any(a_["verdict"] == "ABS-FAIL" for a_ in res.abs_lines if a_["clause"] in ("T-window", "T-count")), res.abs_lines)
+check("an absent clause cell is not ABS-FAIL where stage A never ran (a --partial with R only): no T-window / T-count abs-fail line (T-count is never an ABS-FAIL: reported only)", not any(a_["verdict"] == "ABS-FAIL" for a_ in res.abs_lines if a_["clause"] in ("T-window", "T-count")), res.abs_lines)
 res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK)}, no8=True, flags={"cut": True})
 check("... and a cut / aborted stage reads TRUNCATED / UNSCOREABLE, never the absent-cell ABS-FAIL (which would outrank it)", res.verdict == "TRUNCATED", res.verdict)
 res = run(stages={"A": synth("c2-100", "BPC", law=LAW, extra=TC_OK)}, no8=True, flags={"aborted": "a:ABORT-SMOKE"})
