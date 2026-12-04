@@ -517,7 +517,7 @@ impl Ctld {
     }
 
     #[inline]
-    pub(super) fn tick(&mut self, stats: &SharedStats, transport: &QuicTransport) {
+    pub(super) fn tick(&mut self, stats: &SharedStats, transport: &QuicTransport, reorder_refused: u64) {
         if self.on && self.last_report.clock_elapsed() >= Duration::from_secs(1) {
             self.last_report = crate::clock::now();
             let mut line = String::from("[CTLD]");
@@ -550,6 +550,9 @@ impl Ctld {
                 }
             }
             line.push_str(&format!(" undeliv={}", crate::net::undeliverable_symbols()));
+            // Symbols the reorder buffer's held-span bound kept out of the
+            // decoder (retransmitted later, never a stall); 0 on a healthy run.
+            line.push_str(&format!(" reorder_refused={reorder_refused}"));
             crate::readout!("{line}");
         }
     }

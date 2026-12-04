@@ -1130,6 +1130,18 @@ pub(crate) async fn run_receiver(
                         }
                     }
                     for symbol in &batch.symbols {
+                        // The reorder buffer's held-span bound, enforced
+                        // BEFORE the decoder sees the symbol: a refused one is
+                        // neither recorded nor acked (a decoder that has output
+                        // a seq never emits it again), so it reads as lost and
+                        // the sender's recovery re-sends it once the frontier
+                        // has advanced -- a retransmit, never a stall.
+                        if let Some(rb) = reorder_buf.as_mut() {
+                            if !rb.admits_through(wire_top_seq(symbol)) {
+                                rb.note_refused();
+                                continue;
+                            }
+                        }
                         // Conversion DIAG: a source arrival for a seq already
                         // received = a displacement-only delivery on this path
                         // (its goodput was already banked by the other copy).
@@ -1599,7 +1611,11 @@ pub(crate) async fn run_receiver(
                     rxp.end(RxSec::Ack, rxp_t_ack);
 
                     // `[CTLD]` (see `diag::Ctld`).
-                    ctld.tick(&recv_stats, &recv_transport);
+                    ctld.tick(
+                        &recv_stats,
+                        &recv_transport,
+                        reorder_buf.as_ref().map_or(0, |r| r.refused()),
+                    );
 
                     // Periodic FEC-controller feedback (rate-limited by
                     // REPORT_INTERVAL). Gap reports ride the SACK WindowAck above.
@@ -1777,11 +1793,46 @@ fn live_rx_loss_max(stats: &SharedStats, rx: &RxScheduler) -> f64 {
 /// The inclusive form of `seen_end` (one past the highest seq seen, 0 = none).
 /// Seq 0 seen and nothing seen both read 0: callers that must tell them apart
 /// use `seen_end` itself.
+/// The highest seq a wire symbol can put into the decoder's output: a source
+/// symbol's own seq, a repair's span end. An unparsable repair reads 0 (the
+/// decoder drops it).
+fn wire_top_seq(symbol: &crate::fec::WireSymbol) -> u64 {
+    if !symbol.is_repair {
+        return symbol.block_id;
+    }
+    RepairHeader::parse(&symbol.data)
+        .map_or(0, |h| h.anchor.saturating_add(h.width as u64).saturating_sub(1))
+}
+
 fn highest_seen_seq(seen_end: u64) -> u64 {
     seen_end.saturating_sub(1)
 }
 // Appended last so no existing line moves (release panic locations, sim-engine).
 use crate::clock::ClockElapsed as _;
+
+#[cfg(test)]
+mod wire_top_seq_tests {
+    use super::wire_top_seq;
+    use crate::fec::{FecBackend, WireSymbol};
+
+    fn sym(block_id: u64, is_repair: bool, data: &[u8]) -> WireSymbol {
+        WireSymbol {
+            block_id,
+            payload_id: 0,
+            is_repair,
+            data: bytes::Bytes::copy_from_slice(data),
+            backend: FecBackend::Rlc,
+        }
+    }
+
+    /// A source symbol reaches its own seq; a repair that does not parse
+    /// reads 0 (the decoder drops it, so nothing can be output above it).
+    #[test]
+    fn a_source_reaches_its_seq_and_a_short_repair_reads_zero() {
+        assert_eq!(wire_top_seq(&sym(77, false, b"x")), 77);
+        assert_eq!(wire_top_seq(&sym(77, true, b"short")), 0);
+    }
+}
 
 #[cfg(test)]
 mod seen_end_tests {

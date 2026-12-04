@@ -9,6 +9,9 @@
 mod sim_support;
 use sim_support::{run, Scenario};
 
+#[path = "common/gauge.rs"]
+mod gauge;
+
 #[test]
 fn child() {
     sim_support::child();
@@ -37,8 +40,7 @@ fn a_refused_symbol_is_resent_and_the_reliable_transfer_completes() {
         .log
         .lines()
         .filter(|l| l.starts_with("[CTLD]"))
-        .filter_map(|l| l.split(" reorder_refused=").nth(1))
-        .filter_map(|t| t.split_whitespace().next()?.parse::<u64>().ok())
+        .map(|l| gauge::u64_field(l, "reorder_refused="))
         .max()
         .expect("no [CTLD] line carries reorder_refused=");
     assert!(refused > 0, "the shrunk bound was never reached: the test holds nothing");
