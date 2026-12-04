@@ -199,7 +199,7 @@ impl Scheduler {
     ///
     /// The costs' own `Vec` becomes the probabilities, in place: the result is
     /// the only heap block of a placement.
-    fn probs_from_costs(mut costs: Vec<(PathId, f64)>, temperature: f64) -> Vec<(PathId, f64)> {
+    pub(super) fn probs_from_costs(mut costs: Vec<(PathId, f64)>, temperature: f64) -> Vec<(PathId, f64)> {
         if costs.is_empty() {
             return costs;
         }
