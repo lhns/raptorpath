@@ -19,7 +19,7 @@
 //! Decisions here are pure functions of their inputs (`PathIn` readings, the
 //! realized timer samples); the engine glue at the bottom reads the views.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use super::hoff::{hist_p99_s, loop_latency, PathIn};
@@ -416,7 +416,15 @@ pub(crate) struct HandoffGate {
     timer_wanted: bool,
     /// F1: paths whose `wanted` turned true at this turn's last look (the flush nudges them).
     nudges: Vec<u32>,
-    paths: HashMap<u32, PathGate>,
+    /// Per-path state in first-seen order (a handful of paths: a scan beats a hash).
+    paths: Vec<(u32, PathGate)>,
+    /// The scheduler's up-set at the last [`Self::sync_views`], sorted, and the transport's
+    /// path epoch then: the views are rebuilt only when either moves.
+    up: Vec<u32>,
+    views_epoch: u64,
+    /// The scheduler-wide spare, latched at `begin_turn` (the active set and every `spare_zero`
+    /// only change there): every active path is cut. Default false reads +∞ (cold start).
+    spare_cut: bool,
     /// Active paths of the last turn (the scheduler-wide spare's domain).
     active: Vec<u32>,
     tau_p: Roll,
@@ -435,7 +443,21 @@ pub(crate) struct HandoffGate {
     fixed: Option<Terms>,
 }
 
+/// Path `id`'s state, created on first sight. A free function so callers can keep
+/// other fields of the gate borrowed.
+fn slot(paths: &mut Vec<(u32, PathGate)>, id: u32) -> &mut PathGate {
+    let k = paths.iter().position(|(i, _)| *i == id).unwrap_or_else(|| {
+        paths.push((id, PathGate::default()));
+        paths.len() - 1
+    });
+    &mut paths[k].1
+}
+
 impl HandoffGate {
+    fn path(&self, id: u32) -> Option<&PathGate> {
+        self.paths.iter().find(|(i, _)| *i == id).map(|(_, p)| p)
+    }
+
     pub(crate) fn new(on: bool) -> Self {
         Self { on, gauges: true, ..Self::default() }
     }
@@ -477,7 +499,7 @@ impl HandoffGate {
 
     /// The owner's work and republish-wait histograms for path `id`.
     pub(crate) fn owner_hists(&mut self, id: u32, now_us: u64, work: &[u64], timer: &[u64]) {
-        let p = self.paths.entry(id).or_default();
+        let p = slot(&mut self.paths, id);
         p.owner = (p.tau_o.update(now_us, timer), p.l_o.update(now_us, work).unwrap_or(0.0));
     }
 
@@ -495,7 +517,7 @@ impl HandoffGate {
         if let Some(t) = self.fixed {
             return t;
         } #[cfg(feature = "test-seams")] if let Some(l) = crate::test_seams::hoff_l_s() { return Terms { tau_o: Some(l / 2.0), l_o: 0.0, tau_p: Some(l / 2.0), l_p: 0.0 }; } // one line: no panic Location below moves (release identity)
-        let o = self.paths.get(&id).map_or((None, 0.0), |p| p.owner);
+        let o = self.path(id).map_or((None, 0.0), |p| p.owner);
         Terms { tau_o: o.0, l_o: o.1, tau_p: self.shared.0, l_p: self.shared.1 }
     }
 
@@ -518,11 +540,11 @@ impl HandoffGate {
     pub(crate) fn begin_turn(&mut self, now_us: u64, waiting: bool, store_paused: bool, ins: &[(u32, PathIn)]) -> bool {
         self.refresh(now_us);
         if self.turn_open && !self.store_ended {
-            for p in self.paths.values_mut() {
+            for (_, p) in self.paths.iter_mut() {
                 p.spare_zero = p.refused;
             }
         }
-        for p in self.paths.values_mut() {
+        for (_, p) in self.paths.iter_mut() {
             p.refused = false;
         }
         self.turn_open = true;
@@ -537,7 +559,7 @@ impl HandoffGate {
             let l_s = terms.map_or(0.0, |t| t.l_s());
             let open = admits(i.backlog(), beta);
             let unarmed = self.timer_wanted && gauges;
-            let p = self.paths.entry(*id).or_default();
+            let p = slot(&mut self.paths, *id);
             if let Some(t) = terms {
                 p.tau_o_floor_turns += tau_o_at_floor(t.tau_o) as u64;
             }
@@ -566,6 +588,8 @@ impl HandoffGate {
             }
             any_open |= open;
         }
+        // Latch the scheduler-wide spare: the max over the active paths (+∞ when none).
+        self.spare_cut = !self.active.is_empty() && self.active.iter().all(|id| self.spare_of(*id) == 0.0);
         !store_paused && !any_open
     }
 
@@ -574,7 +598,7 @@ impl HandoffGate {
     pub(crate) fn end_turn(&mut self, ins: &[(u32, PathIn)]) {
         for (id, i) in ins {
             let beta = self.beta(*id, i);
-            let p = self.paths.entry(*id).or_default();
+            let p = slot(&mut self.paths, *id);
             if let Some(be) = beta {
                 let total = i.backlog() as f64 - be;
                 // Booked since the last turn that admitted: first sends and exempt datagrams staged
@@ -601,7 +625,7 @@ impl HandoffGate {
         self.nudges.clear();
         for (id, i) in ins {
             let beta = self.beta(*id, i);
-            let p = self.paths.entry(*id).or_default();
+            let p = slot(&mut self.paths, *id);
             let n = p.staged_begin.map_or(0, |s0| i.staged.saturating_sub(s0));
             let closed = !admits(i.backlog().saturating_add(n), beta);
             if closed && !p.wanted {
@@ -614,12 +638,12 @@ impl HandoffGate {
     /// Test seam: set path `id`'s look result directly (models of other look rules).
     #[cfg(test)]
     pub(crate) fn set_wanted(&mut self, id: u32, w: bool) {
-        self.paths.entry(id).or_default().wanted = w;
+        slot(&mut self.paths, id).wanted = w;
     }
 
     /// F1: whether path `id`'s last look found it closed.
     pub(crate) fn wanted(&self, id: u32) -> bool {
-        self.paths.get(&id).is_some_and(|p| p.wanted)
+        self.path(id).is_some_and(|p| p.wanted)
     }
 
     /// F1: the paths the last look turned wanted (empty unless F1 is on).
@@ -634,7 +658,7 @@ impl HandoffGate {
         for (id, i) in ins {
             let beta = self.beta(*id, i);
             let open = admits(i.backlog(), beta);
-            let p = self.paths.entry(*id).or_default();
+            let p = slot(&mut self.paths, *id);
             p.grant = Some(grant_of(open, beta));
             if !open && waiting {
                 p.refused = true;
@@ -661,7 +685,7 @@ impl HandoffGate {
     /// Whether the newest decision admitted path `id` (membership of [`Self::granted`],
     /// read per placement candidate with no allocation).
     pub(crate) fn is_granted(&self, id: u32) -> bool {
-        self.paths.get(&id).is_some_and(|p| matches!(p.grant, Some(Grant::Admit | Grant::Cold)))
+        self.path(id).is_some_and(|p| matches!(p.grant, Some(Grant::Admit | Grant::Cold)))
     }
 
     /// Whether the gate reads any path view yet (a decision over no view admits nothing and refuses nothing).
@@ -684,7 +708,7 @@ impl HandoffGate {
         for (id, i) in ins {
             let beta = self.beta(*id, i);
             let admitted = admits(i.backlog(), beta);
-            self.paths.entry(*id).or_default().grant = Some(grant_of(admitted, beta));
+            slot(&mut self.paths, *id).grant = Some(grant_of(admitted, beta));
             if admitted {
                 open.push(*id);
             }
@@ -711,14 +735,14 @@ impl HandoffGate {
     /// (An `fs_late` field, the old fresh-read comparison, is dropped: its only
     /// reading without a per-send view read is the one the decision already used.)
     pub(crate) fn stage_first_send(&mut self, path: u32) {
-        let grant = self.paths.get(&path).and_then(|p| p.grant);
+        let grant = self.path(path).and_then(|p| p.grant);
         let class = classify_first_send(grant, self.bypass);
-        for p in self.paths.values_mut() {
+        for (_, p) in self.paths.iter_mut() {
             if p.grant.is_some() {
                 p.grant = Some(Grant::Spent);
             }
         }
-        let p = self.paths.entry(path).or_default();
+        let p = slot(&mut self.paths, path);
         match class {
             FsClass::Gated => {}
             FsClass::Over => {
@@ -734,7 +758,7 @@ impl HandoffGate {
     /// A first send was placed on `path`.
     pub(crate) fn note_first_send(&mut self, path: u32) {
         let cut = self.gauges && self.spare_all() <= 0.0;
-        let p = self.paths.entry(path).or_default();
+        let p = slot(&mut self.paths, path);
         p.sends += 1;
         p.cut_sends += cut as u64;
     }
@@ -744,15 +768,12 @@ impl HandoffGate {
     /// spare_i: 0 if the last completed turn refused a first send on `id`,
     /// +∞ otherwise (and at cold start).
     pub(crate) fn spare_of(&self, id: u32) -> f64 {
-        if self.paths.get(&id).is_some_and(|p| p.spare_zero) { 0.0 } else { f64::INFINITY }
+        if self.path(id).is_some_and(|p| p.spare_zero) { 0.0 } else { f64::INFINITY }
     }
 
     /// The scheduler-wide spare: the max over the active paths.
     pub(crate) fn spare_all(&self) -> f64 {
-        if self.active.is_empty() {
-            return f64::INFINITY;
-        }
-        self.active.iter().map(|id| self.spare_of(*id)).fold(0.0, f64::max)
+        if self.spare_cut { 0.0 } else { f64::INFINITY }
     }
 
     // ── gauges ────────────────────────────────────────────────────────────
@@ -761,7 +782,7 @@ impl HandoffGate {
     pub(crate) fn take_row(&mut self, id: u32) -> Option<GateRow> {
         let terms = self.terms(id);
         let spare_zero = self.spare_of(id) == 0.0;
-        let p = self.paths.get_mut(&id)?;
+        let p = &mut self.paths.iter_mut().find(|(i, _)| *i == id)?.1;
         let row = GateRow {
             beta: p.last_beta,
             terms,
@@ -818,18 +839,25 @@ impl HandoffGate {
 
     // ── engine glue (views) ───────────────────────────────────────────────
 
-    fn sync_views(&mut self, sched: &crate::scheduler::Scheduler, transport: &Arc<crate::transport::QuicTransport>) -> Vec<u32> {
-        let ids = sched.active_ids();
-        // A path id can come back on a new connection (a new `PathView`): compare the
-        // views themselves, not only the ids, or a reconnected path reads a dead view.
-        let fresh: Vec<(u32, Arc<PathView>)> =
-            ids.iter().filter_map(|id| transport.view(*id).map(|v| (*id, v))).collect();
-        let same = fresh.len() == self.views.len()
-            && fresh.iter().zip(&self.views).all(|(a, b)| a.0 == b.0 && Arc::ptr_eq(&a.1, &b.1));
-        if !same {
-            self.views = fresh;
+    /// Rebuild the views when the scheduler's up-set or the transport's path epoch moved.
+    /// A path id can come back on a new connection (a new `PathView`); that is an add/remove
+    /// of the path, which bumps the epoch, so a reconnected path never reads a dead view.
+    /// The epoch is read before the lookups: a change racing them is seen next turn.
+    /// An unchanged turn allocates and clones nothing.
+    fn sync_views(&mut self, sched: &crate::scheduler::Scheduler, transport: &Arc<crate::transport::QuicTransport>) {
+        let epoch = transport.path_epoch();
+        let mut n = 0;
+        let mut same = epoch == self.views_epoch;
+        for (id, _) in sched.live_paths_iter() {
+            n += 1;
+            same = same && self.up.contains(&id);
         }
-        ids
+        if same && n == self.up.len() {
+            return;
+        }
+        self.views_epoch = epoch;
+        self.up = sched.active_ids();
+        self.views = self.up.iter().filter_map(|id| transport.view(*id).map(|v| (*id, v))).collect();
     }
 
     /// The decision's inputs alone, per view ([`super::hoff::HoffGauge::read_decision`]).
@@ -899,7 +927,7 @@ impl HandoffGate {
             // path's fresh view starts unwanted while the gate's entry may still read wanted.
             self.nudges.clear();
             for (id, v) in &self.views {
-                let w = self.paths.get(id).is_some_and(|p| p.wanted);
+                let w = self.path(*id).is_some_and(|p| p.wanted);
                 if v.hoff.wanted.load(Relaxed) != w {
                     v.hoff.wanted.store(w, Relaxed);
                     if w {
