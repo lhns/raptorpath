@@ -103,7 +103,7 @@ P69=0; case "$PLAN" in 69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc) P69=1 ;; esac
 OB=0; case "$PLAN" in obA|obR|obP|obM|obL|obE|obC) OB=1; P69=1 ;; esac      # the off-Bulk guard's stages (plan_offbulk.py, s_offbulk.py): the plan-69 row path with their own tables and parser
 P69PY=./plan69.py; P69SC=./s69_score.py; P69STR=./plan69.py
 [ "$OB" != 1 ] || { P69PY=./plan_offbulk.py; P69SC=./s_offbulk.py; }
-SK=0; case "$PLAN" in stG|stC|stA|stR|stP|stM|stL|stDB|stDR) SK=1; P69=1 ;; esac      # the stack promotion guard's stages (plan_stack.py, s_stack.py): the plan-69 row path with their own tables and parser
+SK=0; case "$PLAN" in stG|stC|stCs|stA|stR|stP|stM|stL|stDB|stDR) SK=1; P69=1 ;; esac      # the stack promotion guard's stages (plan_stack.py, s_stack.py): the plan-69 row path with their own tables and parser
 [ "$SK" != 1 ] || { P69PY=./plan_stack.py; P69SC=./s_stack.py; P69STR=./plan_stack.py; }
 [ "${LD_OB:-}" = 1 ] && [ -n "${LD_OB_REG:-}" ] && P69STR=./plan_offbulk.py      # the off-Bulk guard: its stages and its plan-41d stage G read the seat strings from the registration
 # status 69 (the hand-off gate, step 2): stages K / A / RT / L / P of session 69b (stages G1 / G2 are plan 41d with LD_WITNESS69); plan 69c (reg-bbrrs-alone.md): 69cz = G3's Z rows (run inside G3's own battery run, see run_one), 69cd = stage D, 69cc = stage C
