@@ -855,3 +855,41 @@ fn without_idle_restart_the_first_flight_after_a_gap_spans_the_gap() {
     assert_eq!(first, 600_000);
     assert_eq!(after, first, "the gap-spanning sample (12000 B / 180 ms) is under the max");
 }
+
+// ── bbrrs-probertt-nofull (C2): Startup's full-bandwidth test inside ProbeRtt ──
+
+/// A Startup leg kept open by app-limited rounds until its min filter expires, with two
+/// flat rounds already counted; then ProbeRtt's one clean round with unlimited ACK events.
+/// Returns the controller after ProbeRtt's exit event.
+fn startup_leg_through_probe_rtt(nofull: bool) -> H {
+    let mut h = H::with_cfg(|c| c.with_probe_rtt_nofull(nofull));
+    h.plant_at(sec(1), 10 * MS);
+    let te = h.drive_to_entry(sec(1), 10 * MS, 25 * MS, 10, true);
+    assert!(h.in_r() && !h.bbr.is_at_full_bandwidth, "entered ProbeRtt still in Startup");
+    let bw = h.bbr.max_bandwidth.get_estimate();
+    assert!(bw > 0, "non-vacuity: b-hat {bw}");
+    h.bbr.bw_at_last_round = 10 * bw; // no round counts as growth
+    h.bbr.round_wo_bw_gain = 2; // one more flat round would end Startup
+    h.event(te + 25 * MS, 25 * MS, 10, false, 0);
+    h.event(te + 50 * MS, 25 * MS, 10, false, 0);
+    assert!(!h.in_r(), "ProbeRtt's clean round is over");
+    h
+}
+
+#[test]
+fn probe_rtt_rounds_do_not_set_full_bandwidth_and_startup_resumes() {
+    let h = startup_leg_through_probe_rtt(true);
+    assert!(!h.bbr.is_at_full_bandwidth, "ProbeRtt's flat rounds set full bandwidth");
+    assert_eq!(h.bbr.round_wo_bw_gain, 2, "ProbeRtt's rounds were counted");
+    assert_eq!(h.bbr.mode, Mode::Startup, "ProbeRtt exit skipped Startup/Drain");
+}
+
+/// Bounds the defect the switch fixes: the same leg with it off ends Startup inside ProbeRtt
+/// and exits straight to ProbeBw, never draining.
+#[test]
+fn without_probe_rtt_nofull_flat_probe_rtt_rounds_end_startup() {
+    let h = startup_leg_through_probe_rtt(false);
+    assert!(h.bbr.is_at_full_bandwidth);
+    assert_eq!(h.bbr.round_wo_bw_gain, 3);
+    assert_eq!(h.bbr.mode, Mode::ProbeBw, "no Drain between Startup and ProbeBw");
+}
