@@ -56,7 +56,7 @@ fn estimator_reads_true_link_under_token_bucket_ack_clusters() {
     // Send phase: 2000 packets, 0.1 ms apart (≈ true link input rate).
     let mut send_t = t0;
     for _ in 0..2000 {
-        est.on_sent(send_t, pkt);
+        est.on_sent(send_t);
         send_t += Duration::from_micros(100);
     }
     // Ack phase: clusters of 10, cluster start lags send by ~RTprop,
@@ -110,7 +110,7 @@ fn estimator_rejects_sub_rtprop_intervals() {
     // One instantaneous burst of sends, acked 1 µs apart 100 µs later:
     // every sample spans ≪ RTprop.
     for i in 0..20 {
-        est.on_sent(t0 + Duration::from_micros(i), pkt);
+        est.on_sent(t0 + Duration::from_micros(i));
     }
     let mut ack_t = t0 + Duration::from_micros(100);
     for i in 0..20 {
@@ -140,7 +140,7 @@ fn app_limited_samples_are_raise_only() {
     // in-flow RTprop later at the same spacing (interval ≈ RTprop+).
     let mut send_t = t0;
     for _ in 0..300 {
-        est.on_sent(send_t, pkt);
+        est.on_sent(send_t);
         send_t += Duration::from_micros(100);
     }
     let mut sent_t = t0;
@@ -155,7 +155,7 @@ fn app_limited_samples_are_raise_only() {
     // App-limited dribble at 1/10th the rate: filter must not drop.
     let mut send_t = ack_t + MS;
     for _ in 0..50 {
-        est.on_sent(send_t, pkt);
+        est.on_sent(send_t);
         send_t += MS;
     }
     let mut sent_t = ack_t + MS;
@@ -760,7 +760,7 @@ fn an_app_limited_flight_acked_unflagged_cannot_lower_the_max() {
     let pkt: u64 = 1200;
     let mut send_t = t0;
     for _ in 0..300 {
-        est.on_sent(send_t, pkt);
+        est.on_sent(send_t);
         send_t += Duration::from_micros(100);
     }
     let mut sent_t = t0;
@@ -778,7 +778,7 @@ fn an_app_limited_flight_acked_unflagged_cannot_lower_the_max() {
     // 20 rounds later (the filter's window is 10).
     let mut send_t = ack_t + MS;
     for _ in 0..50 {
-        est.on_sent(send_t, pkt);
+        est.on_sent(send_t);
         send_t += MS;
     }
     let mut sent_t = ack_t + MS;

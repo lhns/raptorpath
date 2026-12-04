@@ -295,7 +295,6 @@ impl BbrRs {
     pub(super) fn rev_probe_rtt(&mut self, now: Instant, a_e: Instant, is_round_start: bool, in_flight: u64, app_limited: bool) {
         if self.rev_min_rtt_expired(now, app_limited) && self.mode != Mode::ProbeRtt {
             self.mode = Mode::ProbeRtt;
-            self.pacing_gain = 1.0;
             self.rs.probe_exit_at = None;
             self.rs.probe_started = Some(now);
             self.probe_rtt_entered_at = Some(a_e);
@@ -315,7 +314,7 @@ impl BbrRs {
                     if !self.is_at_full_bandwidth {
                         self.enter_startup_mode();
                     } else {
-                        self.enter_probe_bandwidth_mode(a_e);
+                        self.enter_probe_bandwidth_mode();
                     }
                 }
                 Some(_) => {}
@@ -330,7 +329,6 @@ impl BbrRs {
     pub(super) fn lx_probe_rtt(&mut self, a_e: Instant, in_flight: u64, expired: bool) {
         if expired && self.mode != Mode::ProbeRtt {
             self.mode = Mode::ProbeRtt;
-            self.pacing_gain = 1.0;
             self.rs.lx_done_at = None;
             self.rs.lx_round_done = false;
             self.probe_rtt_entered_at = Some(a_e);
@@ -361,7 +359,7 @@ impl BbrRs {
                     if !self.is_at_full_bandwidth {
                         self.enter_startup_mode();
                     } else {
-                        self.enter_probe_bandwidth_mode(a_e);
+                        self.enter_probe_bandwidth_mode();
                     }
                 }
             }
