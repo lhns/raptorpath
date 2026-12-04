@@ -1318,16 +1318,8 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                 stream_reply = Some(reply);
             }
         }
-        // One timer arm for both the shim's next release and the republish timer:
-        // the earlier of the two, reset only when it changes.
-        let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
-            (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
-            _ => None,
-        };
-        let want_dl = match (shim_dl, republish) {
-            (Some(s), Some((_, dl))) => Some(s.min(dl)),
-            (s, r) => s.or(r.map(|(_, dl)| dl)),
-        };
+        // One timer arm for both the shim's next release and the republish timer.
+        let want_dl = owner_timer_deadline(a.shim.as_ref(), shim_q.front().map(|&(rel, _)| rel), republish.map(|(_, dl)| dl));
         if let Some(d) = want_dl {
             if armed_dl != Some(d) {
                 shim_sleep.as_mut().reset(d);
@@ -1613,6 +1605,21 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
     drop(uni);
     publish(conn, &view, true, copa_wire);
     conn.close(b"path removed");
+}
+
+/// The owner's one sleep deadline: the earlier of the L0 shim's next release
+/// (`shim_front`, in shim µs) and the republish timer's `republish_dl`; `None`
+/// when neither is pending. Any further timer joins here.
+fn owner_timer_deadline(
+    shim: Option<&Arc<L0Netem>>,
+    shim_front: Option<u64>,
+    republish_dl: Option<tokio::time::Instant>,
+) -> Option<tokio::time::Instant> {
+    let shim_dl = match (shim, shim_front) {
+        (Some(shim), Some(rel)) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
+        _ => None,
+    };
+    [shim_dl, republish_dl].into_iter().flatten().min()
 }
 
 /// `reserve_owned` on an optional sender: `None` when absent or closed.
