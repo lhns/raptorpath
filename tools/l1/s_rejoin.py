@@ -196,14 +196,6 @@ def stalled(diag, onset):
 
 
 # ── one row ──
-def swap_required(stage, direction):
-    """The ends whose own dial or incoming gives them a rejoin to read (the sim's truth): both ends of O2 and O2s, the CLIENT of O1s s2c. The O1s c2s dead end (the server) needs no rejoin: its gen / swaps
-    stay 0 and the client prints no [RJ] line; that is a REPORT-only witness (rep_vals `no_rejoin_needed`), never a clause."""
-    if stage in ("o2", "o2s"):
-        return ("c", "s")
-    return ("c",) if direction == "s2c" else ()
-
-
 def named_ends(direction):
     return {"c2s": ("s",), "s2c": ("c",), "both": ("c", "s")}[direction]
 
@@ -212,7 +204,7 @@ def _end_view(parsed, off, start, leg, onset, restore):
     """One end's series on the rel axis and the leg's episode. DEATH = the end's `[RJ]` deaths on the leg above their pre-onset value. RETURN (`backed`, the [DIAG] line) = that end's [DIAG] `np_act`
     back to its pre-outage value (the mode over PRE_WINDOW_S before the onset) at or after the restore, after it had dropped below it (the quantity the sim reads as [LIVE] active; np_act also reads
     saturation, so it is scoped to this end's own series and the window after the onset). SWAP (`swap`, the [RJ] line) = gen / swaps above their pre-onset value after the death: reported, and a clause
-    only where the cell gives the end its own dial or an incoming (see swap_required)."""
+    only where the cell gives the end its own dial or an incoming (plan_rejoin.swap_ends)."""
     diag = [dict(d, rel=d["t"] + off - start) for d in parsed["diag"]] if off is not None else []
     rj = [dict(r, rel=r["t"] + off - start) for r in parsed["rj"]] if off is not None else []
     v = {"diag": diag, "rj": rj, "gap": _spacing(parsed["diag"]) or _spacing(parsed["rj"])}
@@ -493,7 +485,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         row["rep_vals"]["dwell_expected"] = f"H + delta_tick + 2 RTT = {H_S + 2 * rtt / 1000.0:.2f} + delta_tick, 0 <= delta_tick < {TICK_S:.0f}; server bounds [{H_S - 2 * TICK_S:.2f}, {H_S + 3 * TICK_S + 2 * rtt / 1000.0:.2f}]"
         put("dwell", ok, "; ".join(why) or "dwells " + ", ".join(f"{e} {rv[e]['dwell']:.2f}" for e in asked) + f" s (formula H + delta_tick + 2 RTT = {H_S + 2 * rtt / 1000.0:.2f} + delta_tick, 0 <= delta_tick < {TICK_S:.0f})")
     # the swap witness: required where the cell gives the end its own dial or an incoming; elsewhere the REPORT-only witness (`no rejoin needed` is the sim's truth for the O1s c2s dead end)
-    req = swap_required(stage, direction)
+    req = pr.swap_ends(stage, direction)
     why = []
     for e in req:
         lg = ends[e]["rj"][-1]["legs"].get(leg, {}) if ends[e]["rj"] else {}
@@ -506,7 +498,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     # deaths: an end expected to die (both ends of O2 / O2s: the sim kills both; the named end of O1s) has exactly 1 [RJ] death on the leg (a second is a REFUTED clause, an end with no [RJ] line
     # did not die); an end not expected to die (the O1s other end) has deaths 0 or no [RJ] line at all (absence is normal, never "never came back").
     why = []
-    expect = ("c", "s") if stage in ("o2", "o2s") else ends_n
+    expect = pr.death_ends(stage, direction)
     for e in "cs":
         rj = ends[e]["rj"]
         fin = rj[-1]["legs"].get(leg, {}).get("deaths", 0) if rj else 0

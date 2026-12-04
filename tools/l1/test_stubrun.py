@@ -3661,6 +3661,7 @@ def extra_binid(kind):
 # synthetic rows of stub_rows_rejoin.py (stubrun_gen.gen_rejoin). Not stubbed: the real perf hook (RWM_BLACKOUT -> blackout_inject.py) -- the stub driver replaces perf_rwm_c.sh, so the hook is covered by
 # test_blackout_inject.py (the extracted blocks executed) and here only by the env the battery hands the driver (STUB_DRVLOG8: RWM_BLACKOUT, RWM_PERF_RATE_MBIT, RWM_C_RELIABLE, the seat's binary).
 RJSTAGES = ("o2", "o2s", "o1s")
+NL = chr(10)
 RJPLAN = {"o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s"}
 RJROWS = {"o2": 30, "o2s": 12, "o1s": 18} if FULL else {"o2": 9, "o2s": 4, "o1s": 6}
 RJSMOKE = {"o2": 4, "o2s": 2, "o1s": 4}

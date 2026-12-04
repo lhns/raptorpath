@@ -83,6 +83,17 @@ H_S = 6.0                   # the death horizon (the paper's T_dead), s
 T_A_MS = 2000               # the dial's attempt period T_a, ms
 TICK_S = 2.0                # the report tick the clauses count in
 SCENARIO_ONE_WAY_MS = {"c2": 5, "c3": 20}      # lib.sh scenario_params (test_plan_rejoin pins it against lib.sh)
+# The per-cell end table (sim, seed 301): which end's [RJ] shows the death, and which ends carry a swap (gen / swaps >= 1) because they have their own dial or an incoming. O2 / O2s: both ends die and swap
+# (O2s c2s too: the client dies once the server's verdict ends the flow); O1s c2s: only the SERVER dies and it returns with NO swap (gen 0, swaps 0; the client prints no [RJ]); O1s s2c: the CLIENT dies and swaps,
+# the server swaps with deaths 0 (reported only).
+def death_ends(stage, direction):
+    return ("c", "s") if stage in ("o2", "o2s") else (("s",) if direction == "c2s" else ("c",))
+
+
+def swap_ends(stage, direction):
+    return ("c", "s") if stage in ("o2", "o2s") else (("c",) if direction == "s2c" else ())
+
+
 CELL_LEGS = {C8: ("c2", "c3"), C2: ("c2",)}
 CELL_MODE = {C8: "dual", C2: "single"}
 

@@ -174,5 +174,8 @@ for st in pr.STAGES:
         r = g.make_row(st, arm)
         row, _ = s.analyse(st, arm, "101", "1", r["rc"], r["drv"], r["cli"], r["srv"], r["blk"])
         check(f"stub generator: a clean {st} {arm} row is VALID under the plan's own spec", row["status"] == "VALID", row["void_why"])
+check("the end tables (sim seed 301): O2 / O2s both ends die and swap; O1s c2s only the server dies and nothing swaps; O1s s2c the client dies and swaps",
+      pr.death_ends("o2", "both") == ("c", "s") and pr.death_ends("o2s", "c2s") == ("c", "s") and pr.death_ends("o1s", "c2s") == ("s",) and pr.death_ends("o1s", "s2c") == ("c",)
+      and pr.swap_ends("o2", "both") == ("c", "s") and pr.swap_ends("o2s", "c2s") == ("c", "s") and pr.swap_ends("o1s", "c2s") == () and pr.swap_ends("o1s", "s2c") == ("c",))
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)
