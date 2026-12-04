@@ -39,30 +39,28 @@ fn a_hole_held_open_costs_at_most_one_timer_request_per_refresh() {
             ("SIM_WALL_S", "30".into()),
         ],
     });
-    let k_ev = |ev: &str| r.tseam(ev).into_iter().filter(|l| l.contains(&format!(" seq={K} "))).count();
-    println!(
-        "k: send={} fill={} pass={} outcome={} | {}",
-        k_ev("send"),
-        k_ev("fill"),
-        k_ev("pass"),
-        r.outcome,
-        r.log.lines().filter(|l| l.starts_with("[SUCC]")).last().unwrap_or("-")
-    );
-    for tag in ["[WEDGE]", "[RANK]", "[LATE]", "[ACCT-RX]"] {
-        println!("{}", r.log.lines().filter(|l| l.starts_with(tag)).last().unwrap_or("-"));
-    }
-    println!("{}", r.log.lines().filter(|l| l.starts_with("[DIAG]")).last().unwrap_or("-"));
-    // Executes: arm on, and the request path ran.
-    let req = gauge::require(&r.log, "[REQ] ", "no [REQ] line");
-    println!("{req}\n{}", r.log.lines().filter(|l| l.starts_with("[FCAUSE]")).collect::<Vec<_>>().join("\n"));
-    assert_eq!(gauge::field(req, "on="), "1", "{req}");
-    assert!(gauge::u64_field(req, "sent=") > 0, "no request was built: {req}");
+    // Both peers run a receiver and print `[REQ]`: the data receiver is the
+    // one that built requests.
+    let sent = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[REQ] "))
+        .inspect(|l| println!("{l}"))
+        .map(|l| {
+            assert_eq!(gauge::field(l, "on="), "1", "{l}");
+            gauge::u64_field(l, "sent=")
+        })
+        .max()
+        .expect("no [REQ] line");
+    println!("outcome={} sent={sent}", r.outcome);
+    assert!(sent > 0, "the data receiver built no request: the hole was never exposed");
     let refresh_min_ms = raptorpath::net::HOLE_NACK_REFRESH_MIN.as_millis() as u64;
     let bound = T_S * 1000 / refresh_min_ms + 2;
     let refreshes = r
         .log
         .lines()
         .filter(|l| l.starts_with("[FCAUSE] "))
+        .inspect(|l| println!("{l}"))
         .map(|l| gauge::u64_field(l, "gap_refresh="))
         .max()
         .expect("no [FCAUSE] line");
