@@ -5271,7 +5271,7 @@ fn q2_the_owner_routes_acks_to_the_sender_and_the_sender_takes_them() {
         io.contains("Ok(WireMessage::Control(cm))ifcrate::net::control_msg::is_tx_control(&cm)=>{inbound_tx.push((path,WireMessage::Control(cm)))}"),
         "the owner must route TX-direction control datagrams to its sender lane"
     );
-    assert!(io.contains(".sender_tx;matchtx.try_send(std::mem::take(&mutinbound_tx))"));
+    assert!(io.contains(".sender_tx;matchtx.try_send(std::mem::take(&mutself.tx))"));
     let m = p1_squashed_src("net/mod.rs");
     assert!(m.contains(".start_readers(msg_tx.clone(),ctrl_tx.clone(),sender_in_tx.clone())"));
     assert!(m.contains("tasks::run_control_fastpath(ctrl_rx,sender_in_tx.clone(),"));
