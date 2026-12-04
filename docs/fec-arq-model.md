@@ -5009,8 +5009,10 @@ non-negative; its bind fraction is the gauge `ldm`. No δ, ρ or hint enters;
 an empty log feeds the shipped pair bit for bit. Not applied: the per-batch
 `Ack` arm (a lost `Ack` loses its charge, so there is no frontier to
 release against) and `RWM_LOSS_SENT_TRUTH` (its `symbols_sent` is counted
-before quinn and misses the uncharged recovery sends); both feed the drops
-as loss and carry bounding tests.
+before quinn, so it includes the evicted datagrams); both feed the drops as
+loss. `ldm` counts nothing under the sent-truth arm. The sent-truth arm has
+a bounding test; the per-batch arm's is currently not exercised by the sim
+(see below).
 
 Why the laws need ε and not `(L + D)/E`: at a full drop-oldest queue every
 hand-off evicts one older datagram, so repair bought against `D` displaces
@@ -5020,8 +5022,10 @@ datagrams one for one instead of covering `D`, and feeding `D` closes a loop
 reactive repair the holes draw, and its proper reader is the hand-off
 reserve (Section 6.8). Gauges, under `RWM_DIAG`, per path:
 `ld<i>=<data drops>/<control drops>/<rejected>/<staged, never handed>`,
-`ldu<i>=<unreleased>`, `ldm<i>=<binds>/<acks with a release> c_m=<carry>`,
-`ldr<i>=<false drops found>`.
+`ldu<i>=<unreleased>`, `ldm<i>=<binds>/<acks>/<carry c_m>/<matched Σm>`
+(acks: those that released a drop or matched a carried one; a bind is
+counted once, on the ack that releases a drop the clamp cannot match),
+`ldr<i>=<net over-count at the latest drain>/<drain checks run>`.
 
 ### 11.4 Related work
 

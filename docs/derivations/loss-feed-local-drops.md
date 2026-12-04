@@ -411,8 +411,8 @@ S changes the release binary (`binid: expected-change`). It does not change the 
 - **Done in revision 3:** the paper edits, the drop log, the law and the gauges (§11). Test 3 (the RX residual bound) and the two-way cell are not built (§11).
 - **Gauges** (`[DIAG]`, observation only):
   - `ld<i>=<data drops>/<ctrl drops>/<rejected>/<stage drops>`;
-  - `ldu<i>=<|U|>` and `ldm<i>=<binds>/<acks> c_m=<n>`;
-  - `ldr<i>=<false drops found>`;
+  - `ldu<i>=<|U|>` and `ldm<i>=<binds>/<acks>/<c_m>/<matched>`;
+  - `ldr<i>=<net over-count>/<drain checks run>`;
   - with `dgq full=` and `dgev=` as cross-checks.
 - **Ledger.**
   - E06: DISHONEST-INPUT at c8 Auto on main (plan 69b B), not only on the no-copy arm. `fix_class`: match logged drops out of the estimator's pair at the acked frontier (S revision 2, §6), with the two default-off arms bounded.
@@ -448,7 +448,7 @@ S changes the release binary (`binid: expected-change`). It does not change the 
 
 **What the sim cannot show.** Revision 1's release (every drop at once) and S read the same at `[DIAG]` resolution in these cells: the drops are charged within one RTT (about 30 ms), under the 250 ms tick, and most evictions come in the start-up burst. So the windowed property is pinned by the unit falsifier above, and the sim cells assert the count and a one-sided time window (`CHARGE_LAG_S` = 150 ms, calibrated: a 50 Mbit/s-paced variant fell 29 losses short at 100 ms). The absolute eviction clause compares with quinn's accepted − transmitted on the last tick, less what that tick still counts as queued; exact equality is the stress test's.
 
-**Two-way cell: not built.** The sim's perf client has no reverse data path, so the client's `WindowAck` lane cannot be made to evict. Control lanes are covered on the drop log's quinn model by `the_replay_logs_exactly_what_quinn_evicts` (60-byte control datagrams mixed with data: control evictions counted in `ld<i>` field 2, never logged).
+**Two-way cell: not built.** The sim's perf client has no reverse data path, so the client's `WindowAck` lane cannot be made to evict. Control lanes are covered on the drop log's quinn model by `the_replay_logs_exactly_what_quinn_evicts` (a 60-byte control datagram after each data datagram: control evictions counted in `ld<i>` field 2, never logged) and, for control datagrams at the front of the queue and mixed sizes, by `a_small_transmitted_front_entry_does_not_hide_an_eviction` and `the_replay_is_exact_on_mixed_sizes_against_the_quinn_model`. The first test alone did not cover the front case: its control datagrams were never transmitted from the front.
 
 **Host micro-bench, revision 3b** (`drop_log::tests::ns_per_hand_off_with_quinn`, release, Docker on the host; 1 200-byte sends on a real quinn connection over loopback; per run 51 200 timed sends after 1 280 warm-up; 25 rounds, the arms rotating order, a fresh connection per run; median with p10-p90 of the per-round ns/send). Every 64 sends the loop does what the owner's full publish does: it reads `stats()` (untimed, every arm), the mirror is retired from it (timed), and the loop yields so quinn's driver transmits. `solo` is a current-thread runtime (the driver runs only at the yields), `contended` a 2-worker one (the driver runs concurrently). `never-full` is a 1 GiB queue (quinn never evicts; a 4 MiB queue evicts in the contended loop, which outruns loopback), `evicting` 64 KiB.
 
@@ -475,7 +475,7 @@ The host ran slower during the after run (solo `bare` 113 → 139 with identical
 - **Allocation: none per send.** `alloc_per_symbol` (the real engine over in-process loopback, one run each) reads 20.54 allocations and 12 739 B per source symbol on S against 20.34 and 12 682 on S−1 (8082d61a). That is +1 %, not one per send; one run each does not separate it from run-to-run spread.
 
 **Cuts** (3f8dc44c; each behaviour-neutral):
-- **No `stats()` on a synced full read.** After a hand-off that read quinn, the mirror holds quinn's queue. If the driver transmitted since, quinn holds at most `cap` (after any hand-off it holds at most `cap` plus the last datagram), so it reads full only when it holds exactly `cap`, which needs a front prefix of the mirror summing to `bytes − cap`. When none does, nothing was transmitted and no read is needed (`DropMirror::full_is_ambiguous`). The contended evicting cost fell from +278 to +127 ns.
+- **No `stats()` on a synced full read.** After a hand-off that read quinn, the mirror holds quinn's queue. If the driver transmitted a front prefix since, quinn holds `bytes` minus that prefix, and it reads full while that is still at least `cap`. So some transmit is consistent with the read only if the front entry fits in the overshoot: `front.len <= bytes − cap`. When it does not, nothing was transmitted and no read is needed (`DropMirror::full_is_ambiguous`). (The first form of this cut assumed quinn holds at most `cap` after any transmit and tested for a prefix summing to `bytes − cap` exactly; a small control datagram at the front, transmitted alone, leaves quinn above `cap` and the replay then evicted the wrong entries. Found in review; pinned by `a_small_transmitted_front_entry_does_not_hide_an_eviction` and `the_replay_is_exact_on_mixed_sizes_against_the_quinn_model`.) The contended evicting cost fell from +278 to +127 ns.
 - **`accepted` is owner-local**, not an atomic per send.
 - **The tag `Vec` shares the batch pool's lock**, so a data batch takes as many lock round trips as before the tags. The bench does not see this; it is per batch, not per send.
 - **Not cut:** the space read on a full queue (the law needs it: it is how the replay knows what the driver transmitted), and the mirror push. `VecDeque` is already a ring that stops allocating once warm.
@@ -488,9 +488,9 @@ The host ran slower during the after run (solo `bare` 113 → 139 with identical
 
 **Log tokens** (client `[DIAG] t=` line, after `dgev<i>=`, cumulative per path `i`, `RWM_DIAG` only):
 - `ld<i>=<evicted data>/<evicted control>/<rejected>/<staged, never handed>`;
-- `ldr<i>=<signed net over-count found at the latest drain>`;
+- `ldr<i>=<signed net over-count found at the latest drain>/<drain checks run>` (`0/0` is never checked, `0/n` is checked and exact);
 - `ldu<i>=<logged drops the acked frontier has not passed>`;
-- `ldm<i>=<clamp binds>/<acks with a drop>/<carry c_m>/<matched Σm>` (bind fraction = binds / acks);
+- `ldm<i>=<clamp binds>/<acks>/<carry c_m>/<matched Σm>` (acks: those that released a drop or matched a carried one; a bind is counted on an ack that releases a drop the clamp cannot match, once; bind fraction = binds / acks);
 - `lfe<i>=` and `lfl<i>=`: the estimator's cumulative fed expected and fed loss counts. A windowed fed-vs-truth reader differences them between ticks: fed rate = Δ`lfl` / Δ`lfe`.
 
 **Open.**

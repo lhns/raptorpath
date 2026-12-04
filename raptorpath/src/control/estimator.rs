@@ -551,9 +551,6 @@ impl LossEstimator {
         self.rx.jitter_us()
     }
 
-    /// Cumulative fed loss `1 - sum(received) / sum(sent)` over every
-    /// `record_counts` call (0.0 before the first): the feed's long-run
-    /// mean, read only by the `[DIAG]` `plc=` gauge.
     /// Σ `sent` fed to [`Self::record_batch`]: the denominator of
     /// [`Self::cumulative_loss`] (`[DIAG] lfe<i>=`, the fed expected).
     pub fn total_sent(&self) -> u64 {
@@ -567,6 +564,9 @@ impl LossEstimator {
         self.total_sent.saturating_sub(self.total_received)
     }
 
+    /// Cumulative fed loss `1 - sum(received) / sum(sent)` over every
+    /// `record_counts` call (0.0 before the first): the feed's long-run
+    /// mean, read only by the `[DIAG]` `plc=` gauge.
     pub fn cumulative_loss(&self) -> f64 {
         if self.total_sent == 0 {
             0.0

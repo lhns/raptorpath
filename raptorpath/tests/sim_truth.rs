@@ -466,7 +466,9 @@ fn law_cell(loss: f64, pace: Option<&str>, sndbuf: u64, port: u16) -> Law {
         .expect("a data-sender [DIAG] line");
     let ld = |l: &str| -> (u64, u64, i64, u64) {
         let ld0: Vec<u64> = field(l, "ld0=").expect("ld0=").split('/').map(|v| v.parse().unwrap()).collect();
-        let ldr: i64 = field(l, "ldr0=").and_then(|v| v.parse().ok()).expect("ldr0=");
+        // `ldr0=<over>/<drains>`: the net over-count at the latest drain, and
+        // the drain checks run (0/0 reads as never checked).
+        let ldr: i64 = field(l, "ldr0=").and_then(|v| v.split('/').next()?.parse().ok()).expect("ldr0=");
         let lfl: u64 = field(l, "lfl0=").and_then(|v| v.parse().ok()).expect("lfl0=");
         (ld0[0], ld0[1], ldr, lfl)
     };

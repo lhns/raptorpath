@@ -295,19 +295,12 @@ pub fn bound_summary() -> String {
 }
 
 /// `RWM_TEST_DGRAM_SNDBUF=<bytes>`: quinn's datagram send buffer on every
-/// endpoint of the process (both sim peers). The loss-feed red cell
+/// endpoint of the process (both sim peers), read once through
+/// `transport::quic::datagram_send_cap`, the one source for the endpoint config
+/// and every owner-side comparison. The loss-feed red cell
 /// (`tests/sim_truth.rs`, `loss_feed_excludes_local_drops`) shrinks it so that
 /// quinn's drop-oldest eviction runs on one path (ledger E06). Unset: the
-/// shipped `DATAGRAM_SEND_BUFFER` stands. The capacity the hand-off gate's
-/// discard accounting compares with is not moved (the gate is off there).
-pub fn dgram_send_buffer(t: &mut quinn::TransportConfig) {
-    if let Some(n) = dgram_send_buffer_override() {
-        t.datagram_send_buffer_size(n);
-    }
-}
-
-/// `RWM_TEST_DGRAM_SNDBUF`, read once (the owner's drop-log replay needs the
-/// same capacity quinn was configured with).
+/// shipped `DATAGRAM_SEND_BUFFER` stands.
 pub fn dgram_send_buffer_override() -> Option<usize> {
     static V: OnceLock<Option<usize>> = OnceLock::new();
     *V.get_or_init(|| std::env::var("RWM_TEST_DGRAM_SNDBUF").ok().and_then(|v| v.parse::<usize>().ok()))

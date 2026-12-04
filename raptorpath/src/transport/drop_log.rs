@@ -74,23 +74,22 @@ impl DropMirror {
 
     /// Resync from quinn's free space `sp > 0`, i.e. quinn holds exactly
     /// `cap − sp` bytes: retire front entries as transmitted until the mirror
-    /// holds that much. Returns `true` when the mirror holds less than quinn
-    /// (an uncancelled false drop; counted only at the next drain).
-    pub fn sync_space(&mut self, cap: usize, sp: usize) -> bool {
+    /// holds that much. (A mirror holding less than quinn is an uncancelled
+    /// false drop, counted only at the next drain.)
+    pub fn sync_space(&mut self, cap: usize, sp: usize) {
         let occ = cap.saturating_sub(sp);
         while self.bytes > occ {
             let (len, _) = self.q.pop_front().expect("bytes > 0 implies an entry");
             self.bytes -= len as usize;
             self.retired_tx += 1;
         }
-        self.bytes < occ
     }
 
     /// Resync from quinn's transmitted DATAGRAM count `tx` (monotone):
     /// retire `tx − retired` front entries (as many as the mirror holds).
-    /// Returns the shortfall; it is not a count of false drops (a false drop
-    /// can be cancelled by a later missed eviction) — `drained` is.
-    pub fn sync_tx(&mut self, tx: u64) -> u64 {
+    /// A shortfall is not a count of false drops (a false drop can be
+    /// cancelled by a later missed eviction) — `drained` is.
+    pub fn sync_tx(&mut self, tx: u64) {
         let n = tx.saturating_sub(self.retired_tx);
         let k = (n as usize).min(self.q.len());
         for _ in 0..k {
@@ -99,26 +98,19 @@ impl DropMirror {
         }
         self.retired_tx = self.retired_tx.max(tx);
         self.synced = false;
-        n - k as u64
     }
 
     /// quinn's queue reads full (space 0) and the mirror held quinn's queue
     /// after the last hand-off. Since then the driver transmitted some
-    /// `k ≥ 0` front entries. If `k ≥ 1`, quinn now holds at most `cap`
-    /// (after any hand-off it holds at most `cap` plus the last datagram),
-    /// so reading full means it holds exactly `cap`: some front prefix sums
-    /// to `bytes − cap`. When none does, `k = 0` and the mirror is quinn's
-    /// queue; only otherwise is the transmitted count needed.
+    /// `k ≥ 0` front entries. After a hand-off quinn holds `bytes` (the
+    /// mirror's), possibly above `cap` (the eviction runs at the NEXT
+    /// hand-off), and it reads full while it still holds `≥ cap`. So
+    /// transmitting a front prefix is consistent with the read iff that
+    /// prefix is at most `bytes − cap`; the smallest prefix is the front
+    /// entry. When even it exceeds the overshoot, `k = 0` and the mirror is
+    /// quinn's queue; only otherwise is the transmitted count needed.
     pub fn full_is_ambiguous(&self, cap: usize) -> bool {
-        let excess = self.bytes.saturating_sub(cap);
-        let mut sum = 0usize;
-        for &(len, _) in &self.q {
-            sum += len as usize;
-            if sum >= excess {
-                return sum == excess;
-            }
-        }
-        false
+        self.q.front().is_some_and(|&(len, _)| len as usize <= self.bytes.saturating_sub(cap))
     }
 
     /// quinn's own eviction loop, replayed: `while bytes > cap: pop_front`.
@@ -169,6 +161,9 @@ pub struct DropLog {
     /// `ldr`: the net over-count of logged evictions found at the latest
     /// drain (logged − (accepted − transmitted)); 0 when exact.
     pub race: std::sync::atomic::AtomicI64,
+    /// Drain checks run: the denominator of `ldr`, so a 0 reads as "checked
+    /// and exact" and not as "never checked".
+    pub drains: AtomicU64,
 }
 
 /// Why a datagram never reached the wire.
@@ -204,7 +199,8 @@ impl DropLog {
         }
     }
 
-    /// `[DIAG] ld<i>=<data>/<ctrl>/<rejected>/<staged> ldr<i>=<race>`.
+    /// `[DIAG] ld<i>=<data>/<ctrl>/<rejected>/<staged> ldr<i>=<race>/<drains>`
+    /// (`drains` is [`Self::drains`], read separately).
     pub fn counts(&self) -> (u64, u64, u64, u64, i64) {
         (
             self.data.load(Relaxed),
@@ -215,12 +211,18 @@ impl DropLog {
         )
     }
 
+    /// Drain checks run so far (see [`Self::on_drained`]).
+    pub fn drain_checks(&self) -> u64 {
+        self.drains.load(Relaxed)
+    }
+
     /// The drain check (see the module doc): call when quinn's queue reads
     /// empty, with its transmitted DATAGRAM count.
     pub fn on_drained(&self, m: &mut DropMirror, tx: u64) {
         let logged = self.data.load(Relaxed) + self.ctrl.load(Relaxed);
         let over = m.drained(tx, logged);
         self.race.store(over, Relaxed);
+        self.drains.fetch_add(1, Relaxed);
     }
 }
 
@@ -465,6 +467,18 @@ mod tests {
         let want: Vec<u64> = q.evicted.clone();
         assert_eq!(got, want);
         assert_eq!(log.counts().4, 0, "no race in a single-threaded replay");
+    }
+
+    /// `ldr` prints with the drain-check count, so a 0 is "checked, exact"
+    /// and not "never checked".
+    #[test]
+    fn the_drain_checks_are_counted() {
+        let mut m = DropMirror::default();
+        let log = DropLog::default();
+        assert_eq!((log.counts().4, log.drain_checks()), (0, 0));
+        log.on_drained(&mut m, 0);
+        log.on_drained(&mut m, 0);
+        assert_eq!((log.counts().4, log.drain_checks()), (0, 2));
     }
 
     /// A rejected hand-off logs its sequence once and queues nothing.

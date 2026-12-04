@@ -134,7 +134,7 @@ fn quinn_discards_are_read_space_before_tx() {
         p.find("quinn_discards_found(").expect("found"),
     );
     assert!(sp < st && st < f, "space, then tx, then the residue");
-    assert!(include_str!("../transport/quic.rs").matches("datagram_send_buffer_size(DATAGRAM_SEND_BUFFER)").count() == 2);
+    assert!(include_str!("../transport/quic.rs").matches("datagram_send_buffer_size(datagram_send_cap())").count() == 2);
 }
 
 // ── 2. no dial is read; the wiring is where the law says ───────────────────

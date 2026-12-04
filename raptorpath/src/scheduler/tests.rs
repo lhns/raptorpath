@@ -3459,3 +3459,20 @@ fn a_drop_below_the_first_seen_sequence_is_matched_against_a_later_loss() {
     assert_eq!(fe - fr, 0, "the carried drop absorbs the real loss of seq 6 (the bounded exception)");
     assert_eq!(path.local_drop_gauge().3, 0);
 }
+
+/// `ldm` counts a bind on the ack that releases a drop the clamp cannot
+/// match, once: a carried drop waiting through clean acks is not a bind per
+/// ack (the bind fraction would read 100 / 101).
+#[test]
+fn an_unmatched_drop_is_one_bind_not_one_per_clean_ack() {
+    let clock = Arc::new(MockClock::new());
+    let mut path = PathState::new(0, clock);
+    let (e, r) = path.ack_merge_counter_delta(1, 1);
+    path.local_drop_match(e, r, &mut vec![0]);
+    for k in 2..=101u64 {
+        let (e, r) = path.ack_merge_counter_delta(k, k);
+        assert_eq!(path.local_drop_match(e, r, &mut Vec::new()), (e, r));
+    }
+    let (_, acks, binds, carry, matched) = path.local_drop_gauge();
+    assert_eq!((acks, binds, carry, matched), (1, 1, 1, 0));
+}

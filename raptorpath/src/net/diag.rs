@@ -821,14 +821,15 @@ pub(crate) fn report(
                 }
                 // The local-drop law's gauges (paper §11.3), after `dgev`:
                 // `ld<i>=<evicted data>/<evicted ctrl>/<rejected>/<staged,
-                // never handed>`, `ldr<i>=` false drops found, `ldu<i>=`
+                // never handed>`, `ldr<i>=<net over-count at the latest drain>/<drain
+                // checks run>` (0/0 is never checked, 0/n is exact), `ldu<i>=`
                 // logged drops the acked frontier has not passed, `ldm<i>=
                 // <clamp binds>/<acks with a drop>/<carry>/<matched>`, and
                 // `lfe<i>=` / `lfl<i>=` the estimator's cumulative fed
                 // expected and fed loss counts (a windowed fed-vs-truth
                 // reader differences them between ticks).
-                if let Some((d, c, rj, st, race)) = transport.local_drop_counts(id) {
-                    ev.push_str(&format!(" ld{id}={d}/{c}/{rj}/{st} ldr{id}={race}"));
+                if let Some((d, c, rj, st, over, drains)) = transport.local_drop_counts(id) {
+                    ev.push_str(&format!(" ld{id}={d}/{c}/{rj}/{st} ldr{id}={over}/{drains}"));
                 }
                 if let Some(p) = scheduler.path(id) {
                     let (u, acks, binds, carry, matched) = p.local_drop_gauge();

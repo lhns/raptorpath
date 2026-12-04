@@ -642,11 +642,10 @@ fn on_window_ack(
                 // The release below and the delivery signal above keep
                 // `(d_expected, d_received)`. Not applied in the
                 // `RWM_LOSS_SENT_TRUTH` arm (bounded by
-                // `loss_feed_bound_sent_truth`); the log is still released
-                // there so it stays bounded.
+                // `loss_feed_bound_sent_truth`); the owner's log is drained and
+                // discarded there so it stays bounded, and `ldm` counts nothing.
                 let mut logged = Vec::new();
                 transport.drain_local_drops(path_id, &mut logged);
-                let (fe, fr) = path.local_drop_match(d_expected, d_received, &mut logged);
                 let (le, lr) = if crate::scheduler::loss_sent_truth_active() {
                     let sent = stats
                         .path_ref(path_id)
@@ -654,7 +653,7 @@ fn on_window_ack(
                         .unwrap_or(0);
                     path.sender_truth_loss_delta(sent, cum_received)
                 } else {
-                    (fe, fr)
+                    path.local_drop_match(d_expected, d_received, &mut logged)
                 };
                 if le > 0 {
                     path.estimator.record_batch(le, lr);

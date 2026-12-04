@@ -98,8 +98,9 @@ pub struct PathState {
     local_drops: std::collections::BinaryHeap<std::cmp::Reverse<u64>>,
     /// Released drops that met no missing slot yet (`c_m`).
     local_drop_carry: u64,
-    /// `ldm` gauge: acks with a drop to match, and those where the clamp
-    /// `m ≤ e − r` bound.
+    /// `ldm` gauge: acks that released a drop or matched a carried one, and
+    /// those that released a drop the clamp `m ≤ e − r` could not match
+    /// (a carried drop waiting on later acks is not a new bind).
     local_drop_acks: u64,
     local_drop_binds: u64,
     /// Drops matched out of the estimator's pair (Σm).
@@ -445,8 +446,10 @@ impl PathState {
         }
         let missing = e.saturating_sub(r) as u64;
         let m = d.min(missing);
-        self.local_drop_acks += 1;
-        if m < d {
+        if released > 0 || m > 0 {
+            self.local_drop_acks += 1;
+        }
+        if released > 0 && m < d {
             self.local_drop_binds += 1;
         }
         self.local_drop_carry = d - m;
@@ -460,8 +463,8 @@ impl PathState {
         self.ack_loss_credit.held()
     }
 
-    /// The local-drop gauges: `(unreleased, acks with a drop, clamp binds,
-    /// carry c_m, matched Σm)` (`[DIAG] ldu= ldm=`).
+    /// The local-drop gauges: `(unreleased, acks that released or matched a
+    /// drop, clamp binds, carry c_m, matched Σm)` (`[DIAG] ldu= ldm=`).
     pub fn local_drop_gauge(&self) -> (usize, u64, u64, u64, u64) {
         (
             self.local_drops.len(),

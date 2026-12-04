@@ -1724,7 +1724,7 @@ fn publish(conn: &OwnedConn, view: &PathView, full: bool, copa_wire: bool) {
             let h = &view.hoff;
             let found = crate::net::hoff_gate::quinn_discards_found(
                 space,
-                crate::transport::quic::DATAGRAM_SEND_BUFFER,
+                crate::transport::quic::datagram_send_cap(),
                 h.handed.load(Relaxed),
                 s.frame_tx.datagram,
                 h.quinn_discards.load(Relaxed),
@@ -1917,19 +1917,19 @@ impl TxBatch {
                         Err(mpsc::error::TrySendError::Full(cmd)) => {
                             c.fl_full.fetch_add(1, Relaxed);
                             let t0 = crate::clock::now();
-                            let r = s.io.tx.send(cmd).await.map_err(|e| Some(e.0));
+                            let r = s.io.tx.send(cmd).await.map_err(|e| e.0);
                             c.fl_full_ns.fetch_add(t0.clock_elapsed().as_nanos() as u64, Relaxed);
                             r
                         }
-                        Err(mpsc::error::TrySendError::Closed(cmd)) => Err(Some(cmd)),
+                        Err(mpsc::error::TrySendError::Closed(cmd)) => Err(cmd),
                     }
                 } else {
-                    s.io.tx.send(cmd).await.map_err(|e| Some(e.0))
+                    s.io.tx.send(cmd).await.map_err(|e| e.0)
                 };
                 if let Err(cmd) = res {
                     s.io.view.ctr.orphaned.fetch_add(n, Relaxed);
                     s.io.view.hoff.dropped.fetch_add(n, Relaxed);
-                    if let Some(IoCmd::Send { tags, .. }) = cmd {
+                    if let IoCmd::Send { tags, .. } = cmd {
                         s.io.view.drop_tags(&tags);
                     }
                 }
