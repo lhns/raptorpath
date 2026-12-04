@@ -57,6 +57,7 @@ use std::collections::{BTreeMap, VecDeque};
 #[cfg(debug_assertions)]
 use std::collections::BTreeSet;
 
+use super::eta::{opt, opt_f4};
 use super::seq_ring::SeqRing;
 use super::succ::{Hist, HoleOutcome, HoleRecord};
 
@@ -150,6 +151,9 @@ impl Pending {
         if seq < self.floor {
             return 1; // already delivered: dead on arrival, counted
         }
+        if self.ring.contains_key(&seq) {
+            return 0; // the other path's copy: the first record stands
+        }
         let mut lost = 0;
         if let (Some((lo, _)), Some(hi)) = (self.ring.first(), self.ring.last_key()) {
             if seq < lo {
@@ -169,9 +173,8 @@ impl Pending {
                 }
             }
         }
-        if self.ring.insert(seq, v).is_none() {
-            self.order.push_back(seq);
-        }
+        self.ring.insert(seq, v);
+        self.order.push_back(seq);
         while self.order.len() > PENDING_MAX {
             if let Some(old) = self.order.pop_front() {
                 if self.ring.remove(&old).is_some() {
@@ -385,7 +388,7 @@ impl LatGauge {
     /// The `[LAT]` line. Cumulative: the last line of a log is the reading.
     /// The whole per-path body renders `-` when the gauge has nothing.
     pub fn line(&self) -> String {
-        let q = |h: &Hist, p: f64| h.quantile(p).map_or_else(|| "-".to_string(), |v| v.to_string());
+        let q = |h: &Hist, p: f64| opt(h.quantile(p));
         let mut s = format!("[LAT] site=receiver n={} over={}", self.n_deliv, self.over);
         if self.paths.is_empty() {
             s.push_str(" -");
@@ -393,7 +396,7 @@ impl LatGauge {
         }
         for (id, p) in &self.paths {
             let tot = p.sum().max(1);
-            let sh = |h: &Hist| format!("{:.4}", h.sum_us() as f64 / tot as f64);
+            let sh = |h: &Hist| opt_f4(Some(h.sum_us() as f64 / tot as f64));
             let cls = |name: &str, h: &Hist| {
                 format!(
                     "{name}_n={} {name}_p50={} {name}_p95={} {name}_sum={}",
@@ -453,9 +456,11 @@ mod tests {
     impl RefPending {
         fn insert(&mut self, seq: u64, v: (u32, u64)) -> u64 {
             let mut lost = 0;
-            if self.map.insert(seq, v).is_none() {
-                self.order.push_back(seq);
+            if self.map.contains_key(&seq) {
+                return 0;
             }
+            self.map.insert(seq, v);
+            self.order.push_back(seq);
             while self.order.len() > PENDING_MAX {
                 if let Some(old) = self.order.pop_front() {
                     if self.map.remove(&old).is_some() {
