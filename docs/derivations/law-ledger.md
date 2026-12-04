@@ -94,10 +94,10 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 ## 2. Distribution
 
 <!-- BEGIN:dist -->
-- rows: 92
-- verdict tags (a row may carry several): OK 14, DIVERGENT 20, UNDERIVED 38, PINNED 7, DEGENERATE 15, DISHONEST-INPUT 28, MODE-SWITCH 16
+- rows: 93
+- verdict tags (a row may carry several): OK 14, DIVERGENT 20, UNDERIVED 39, PINNED 7, DEGENERATE 16, DISHONEST-INPUT 28, MODE-SWITCH 16
 - rows that are OK only: 14, of which not measured in regime (OK but unverified): 10 (D01, D02, D03, D04, D05, D06, R06, R08, C12, M03)
-- priorities: P0 8, P1 15, P2 29, P3 40
+- priorities: P0 8, P1 15, P2 30, P3 40
 <!-- END:dist -->
 
 ## 3. Summary, in fix order (every row is ranked; rows with fix class "none" come last)
@@ -197,6 +197,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [K14](#k14) | quinn BBR b-hat over-read on the VM (main's default controller) | DISHONEST-INPUT, DIVERGENT | P1 | 90 | - |
 | [K15](#k15) | hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1) | DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7) | P2 | 91 | K10, K12 |
 | [K16](#k16) | quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp) | DISHONEST-INPUT | P1 | 92 | - |
+| [K17](#k17) | bbr_rs Start-up window (the initial-window clause; quinn BBR carries the same clause) | DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED | P2 | 93 | - |
 <!-- END:summary -->
 
 ## 4. Fix order
@@ -1955,7 +1956,7 @@ a branch.
 - *6. clamp bind:* min_cwnd 4 mtu
 - *7. inputs honest?:* honest by construction in its clocks (send-interval sampler, own ack clock; qrt_us/qbw on [QCC]), but not in its rate on the VM (2026-12-03, see evidence)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DIVERGENT**: tied_min_rtt_samples_keep_the_filter_fresh_under_le_and_would_fire_probe_rtt_under_lt; paper §8.4 still prints <. 2026-12-03 (store-inputs-bbrrs.md §6.3, §7.2; binary cae42aff): rule 18 DEGENERATE-HELD on source-limited rows: b-hat held at the 0.14 Mbit/s source rate on 6/6 path-rows of 69b l (0.013-0.022 x C_q) and on 2/6 of 69b p (70 Mbit/s source), where it ratchets 1.05 -> 1.22 x C_q in 13 s because app-limited samples are admitted only when they raise it (on_ack :406-411). b-hat over-reads saturated links by 7-9 % and also at c1s with J = 0 (1.069 x C_q, p95 1.20, 12/12): mechanism (reviewer-derived, unchecked) is the ack span carrying a falling return delay or host ack-timing noise
+- *9. verdict:* **DIVERGENT**: tied_min_rtt_samples_keep_the_filter_fresh_under_le_and_would_fire_probe_rtt_under_lt; paper §8.4 still prints <. 2026-12-03 (store-inputs-bbrrs.md §6.3, §7.2; binary cae42aff): rule 18 DEGENERATE-HELD on source-limited rows: b-hat held at the 0.14 Mbit/s source rate on 6/6 path-rows of 69b l (0.013-0.022 x C_q) and on 2/6 of 69b p (70 Mbit/s source), where it ratchets 1.05 -> 1.22 x C_q in 13 s because app-limited samples are admitted only when they raise it (on_ack :406-411). b-hat over-reads saturated links by 7-9 % and also at c1s with J = 0 (1.069 x C_q, p95 1.20, 12/12): mechanism (reviewer-derived, unchecked) is the ack span carrying a falling return delay or host ack-timing noise. 2026-12-03 verdict (bbrrs-overread-cause.md §8): DEFECT as a rate input (rule 18). The per-flight sample is bounded only by the flight's own send rate, <= gain x b-hat. When the post-receiver delay falls across a sample by as much as the forward delay rose, the sample re-reads the sender's pacing rate and the windowed max keeps it. cc_sim, loss off, 50 us grid: +0.047-0.051 from return jitter alone, forward jitter none; stored arms add loss (+0.016) and a 1 ms grid (+0.028). Under an app-limited source the same samples are admitted raise-only and b-hat climbs (>= 0.03 in 4 of 8 seeds, not monotone). Every arm using the per-flight sampler shares it (bbrrs-vs-reference.md:292-295). VM: +0.09 at c2-type legs and +0.07 at c1s with J = 0, shares not separated, c1s unexplained (stall models null; stamp grid untested). No sender-side exact correction; k2min (-43-48 %) missed its rule. Not shown to be headroom in the sim; untested under loss. Consumers that read b-hat as a link rate (store inputs, the gate's beta) must not treat it as C.
 - *10. fix class, priority:* paper (the <= sign) and the §48b verdict; **P2**, rank 37
 - *flags:* measured partial, gauge yes
 
@@ -2083,6 +2084,27 @@ a branch.
 - *8. NO-MODE-SWITCH:* none
 - *9. verdict:* **DISHONEST-INPUT**: quinn-rttmin.md (qmin_qrt.py, qmin_qrt.out on docs/l1-raw/bbrrs69c/69c1/g3 and docs/l1-raw/hoff69/69b/k). Mechanism pinned in the simulator by quinn_bbr_min_rtt_under_reads_under_stale_stamps and bbr_rs_min_rtt_never_reads_below_the_path (cc_sim; not re-run here). Why the stamp is milliseconds old on the VM is inferred, not measured. 2026-12-03 (quinn-stamp-main.md, scripts in quinn-stamp-main/): on plan 69c2's 50 s rows (docs/l1-raw/bbrrs69c/69c2/c) quinn's minimum on the bbr_rs arm ends below 2 ms on 36 of 36 c1 path-rows, at 0 us on 22 (bbr_rs's own minimum never below 2.12 ms); on main's arm of the same session quinn BBR's ProbeRtt window equals init_cwnd (240 000 B, reached only when floor(0.75 b-hat m-hat) = 0) at the marks on 14 of 24 c1d and 4 of 12 c1s path-rows (rule-free count; all 57 such ticks at the 10 s grid phase) and latched (no later ProbeRtt reads another value): m-hat = 0 us, since the window after the latch stays <= 808 kB while the leg sends 49-108 MB/s, which excludes b-hat = 0 (stuck in Startup) and b-hat < 1.33 MB/s (unbounded ack height). No stored row carries the deep gauge (RWM_RTOBS=2, task qep-client-p<k>) beside [QCC]; at c8 the endpoint driver's longest poll is >= 2 ms on 27 of 114 path-rows, and of the 96 polls >= 1 ms 70 count no context switch (steal, clock granularity or uncharged irq/softirq; not verified) and 26 a preemption; at c1 only per-poll totals exist (9.9-11.5 ms/s off-CPU in polls), so the stamp age at c1 is still bounded only from below
 - *10. fix class, priority:* replace the reader, not the field: the substrate (K09) moves to bbr_rs's own event clock (K10); no engine law may adopt rtt.min() as an RTprop (E03's candidate list); a stamp-age gauge (event clock minus quinn's stamp per ACK event) is the direct measurement still owed; **P1**, rank 92
+- *flags:* measured yes, gauge partial
+
+#### K17
+
+**bbr_rs Start-up window (the initial-window clause; quinn BBR carries the same clause)** (bbr_rs (K10 candidate) wherever the sender is app- or store-limited in Start-up: the sim's c8 static stores, the VM's 69b L and P gate rows; quinn BBR shares the clause but its Start-up never stops growing (Q congestion/bbr/mod.rs:326))
+
+- *1. location:* transport/bbr_rs.rs:1665-1676 (Start-up cwnd), :1673 the clause, :890 acked_bytes (cumulative), :2248 K_MAX_INITIAL_CONGESTION_WINDOW = 200, :2074 the default window, 200 * BASE_DATAGRAM_SIZE
+- *2. formula (code):* 
+
+  ```text
+  in Start-up: W <- W + acked iff W < 2.885*b-hat*m-hat + excess_acked or acked_bytes < W_init ; W_init = 200 * 1 200 B = 240 000 B ; when the source is app-limited 2.885*b-hat*m-hat stays below W_init, so W holds at about 2*W_init until Start-up exits
+  ```
+
+- *3. paper:* none (§8.4 describes ProbeBw's window, not Start-up's)
+- *4. derivation:* the clause is v1's (Linux tcp_bbr.c bbr_set_cwnd: delivered < TCP_INIT_CWND = 10 packets); the 200-packet constant is quinn's, with no provenance (bbrrs-vs-reference.md §1.4 St1, St5)
+- *5. measured in regime?:* measured: cc_sim AL90 and AL50 (bbrrs-vs-reference.md §3.4 item 5): W 477 749-479 119 B on 32/32 full rows at both supply rates while b-hat differs 2x (T(2.885) 0.32-0.86 x W from per-run medians); VM plan 69b L gate arm 6/6 rows hold 60 s at 478 296-479 941 B (383-385 datagrams); 69b P gate arm 3 rows at 467-479 kB, 3 at 532-591 kB (the held window ratchets above 2*W_init on the VM)
+- *6. clamp bind:* the clause acts as the binding floor of the Start-up target on app-limited rows; no bind-fraction gauge (the share of Start-up ticks where the clause, not T(2.885), grows W is not printed)
+- *7. inputs honest?:* W_init is a constant; acked_bytes is honest
+- *8. NO-MODE-SWITCH:* none
+- *9. verdict:* **DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED**: 2026-12-03 (bbrrs-vs-reference.md §3.4 item 5; grid.log, an.py, vm.py in bbrrs-vs-reference/; stored rows docs/l1-raw/hoff69/69b/l and p diag-ld.tgz). Feeds K15: beta's R = 1.25*cwnd/srtt reads this held window (reg-gate-static-screen.md §2.6). The sim and L rows end 0.0-0.5 % below 2*W_init because acked_bytes is raised per packet (:890) before the event's window step reads it (:1673), so the crossing event is not added: the clause alone ends in [2*W_init - one ACK event, 2*W_init); only the T(2.885) term grows it beyond
+- *10. fix class, priority:* measurement first (bbrrs-vs-reference.md §3.6: one static-store c8 VM row, prediction held W >= 2*W_init minus one ACK event and ratcheting, falsified if it tracks 2.885*b-hat*m-hat); then the initial-window constant, a one-line candidate whose effect on start-up from cold must be shown first; **P2**, rank 93
 - *flags:* measured yes, gauge partial
 
 

@@ -1,0 +1,15 @@
+BUSY (link busy fraction per leg = netem Sent bytes * 8 / shaped rate / row seconds), median [min-max] over the arm's rows
+  69a G1   c2-100 B                    n=12  leg0 0.9971 [0.9946-0.9994]  goodput 90.14 Mbit/s
+  69a G1   c2-100 G (bbr_rs + gate)    n=12  leg0 0.9945 [0.9780-0.9966]  goodput 89.67 Mbit/s
+  69a G1   c8-100 B                    n=12  leg0 0.9230 [0.8837-0.9509]  leg1 0.8914 [0.8569-0.9129]  goodput 99.75 Mbit/s
+  69a G1   c8-100 G (bbr_rs + gate)    n=12  leg0 0.9933 [0.9891-0.9952]  leg1 0.9899 [0.9880-0.9913]  goodput 107.81 Mbit/s
+  69a G2   c2-100 B                    n=12  leg0 0.9985 [0.9962-0.9995]  goodput 90.26 Mbit/s
+  69a G2   c2-100 Z (arms off)         n=12  leg0 0.9979 [0.9951-0.9993]  goodput 90.18 Mbit/s
+  69a G2   c8-100 B                    n=12  leg0 0.9189 [0.8975-0.9355]  leg1 0.8950 [0.8759-0.9239]  goodput 99.38 Mbit/s
+  69a G2   c8-100 Z (arms off)         n=12  leg0 0.9323 [0.8916-0.9447]  leg1 0.9010 [0.8550-0.9236]  goodput 100.42 Mbit/s
+  69c1 G3  c2-100 B                    n=12  leg0 0.9980 [0.9947-0.9993]  goodput 90.18 Mbit/s
+  69c1 G3  c2-100 R4 (bbr_rs)          n=12  leg0 0.9944 [0.9834-0.9960]  goodput 89.92 Mbit/s
+  69c1 G3  c2-100 Z (arms off)         n=12  leg0 0.9987 [0.9939-0.9995]  goodput 90.25 Mbit/s
+  69c1 G3  c8-100 B                    n=12  leg0 0.9090 [0.8989-0.9312]  leg1 0.8915 [0.8792-0.9229]  goodput 98.26 Mbit/s
+  69c1 G3  c8-100 R4 (bbr_rs)          n=12  leg0 0.8821 [0.8678-0.8940]  leg1 0.8828 [0.8674-0.9011]  goodput 95.62 Mbit/s
+  69c1 G3  c8-100 Z (arms off)         n=12  leg0 0.9163 [0.8935-0.9321]  leg1 0.8900 [0.8662-0.9173]  goodput 98.73 Mbit/s

@@ -1,0 +1,77 @@
+== per cell and arm (medians over runs) ==
+cell arm n idling idle gpl bl bl90 mh mh10 floor su hold ash ash95 asw aob wbdp owd owd90 pr
+C2 full n=32 idling=1 idle=0.0018 gpl=0.9980 bl=1.0455 bl90=1.0621 mh=10.325 mh10=8.850 floor=4.0 su=0.000 hold=0 ash=0.1407 ash95=0.1706 asw=0.1407 aob=3.327 wbdp=2.516 owd=18.14 owd90=20.58 pr=3
+C2 ref n=32 idling=6 idle=0.0173 gpl=0.9825 bl=1.0560 bl90=1.0744 mh=7.150 mh10=6.425 floor=4.0 su=0.000 hold=0 ash=0.1904 ash95=0.2228 asw=0.1904 aob=3.214 wbdp=1.843 owd=11.24 owd90=13.06 pr=4
+C2 quinn n=32 idling=0 idle=0.0017 gpl=0.9980 bl=2.1096 bl90=2.1112 mh=9.275 mh10=9.275 floor=4.0 su=0.000 hold=0 ash=0.0766 ash95=0.0876 asw=0.0766 aob=1.537 wbdp=4.236 owd=35.36 owd90=36.40 pr=4
+C2 textbook n=32 idling=6 idle=0.0222 gpl=0.9776 bl=1.0567 bl90=1.0766 mh=7.375 mh10=6.400 floor=4.0 su=0.000 hold=0 ash=0.1764 ash95=0.2160 asw=0.1764 aob=3.143 wbdp=1.884 owd=11.95 owd90=17.24 pr=3
+C2 allrev n=4 idling=0 idle=0.0044 gpl=0.9953 bl=2.1088 bl90=2.1104 mh=7.850 mh10=7.850 floor=4.0 su=0.000 hold=0 ash=0.0867 ash95=0.0983 asw=0.0867 aob=1.490 wbdp=3.625 owd=29.31 owd90=30.33 pr=4
+C2L full n=32 idling=0 idle=0.0019 gpl=0.9978 bl=1.0623 bl90=1.0839 mh=10.275 mh10=8.975 floor=4.0 su=0.000 hold=0 ash=0.1384 ash95=0.1642 asw=0.1390 aob=3.252 wbdp=2.530 owd=17.62 owd90=20.05 pr=3
+C2L ref n=32 idling=12 idle=0.0178 gpl=0.9820 bl=1.0730 bl90=1.0998 mh=7.075 mh10=6.875 floor=4.0 su=0.000 hold=0 ash=0.1804 ash95=0.2086 asw=0.1825 aob=3.155 wbdp=1.870 owd=11.26 owd90=12.81 pr=4
+C2L quinn n=32 idling=0 idle=0.0019 gpl=0.9978 bl=2.1120 bl90=2.1120 mh=9.450 mh10=9.450 floor=4.0 su=0.000 hold=0 ash=0.0731 ash95=0.0854 asw=0.0731 aob=1.502 wbdp=4.317 owd=35.12 owd90=36.30 pr=4
+C2L textbook n=32 idling=17 idle=0.0317 gpl=0.9681 bl=1.0688 bl90=1.0964 mh=7.350 mh10=6.150 floor=4.0 su=0.000 hold=0 ash=0.1729 ash95=0.2197 asw=0.1740 aob=3.091 wbdp=1.900 owd=11.52 owd90=16.88 pr=3
+C2W full n=16 idling=3 idle=0.0022 gpl=0.9976 bl=1.0518 bl90=1.0720 mh=10.075 mh10=8.025 floor=2.0 su=0.000 hold=0 ash=0.1632 ash95=0.2038 asw=0.1632 aob=3.856 wbdp=2.517 owd=17.36 owd90=20.69 pr=3
+C2W ref n=16 idling=13 idle=0.1844 gpl=0.8156 bl=0.9405 bl90=1.0699 mh=5.625 mh10=5.325 floor=2.0 su=0.000 hold=0 ash=0.2679 ash95=0.3303 asw=0.2679 aob=4.109 wbdp=1.444 owd=9.54 owd90=11.26 pr=4
+C2W quinn n=16 idling=1 idle=0.0034 gpl=0.9964 bl=2.1088 bl90=2.1112 mh=9.400 mh10=9.400 floor=2.0 su=0.000 hold=0 ash=0.0862 ash95=0.1000 asw=0.0862 aob=1.738 wbdp=4.338 owd=35.61 owd90=36.77 pr=4
+C2W textbook n=16 idling=14 idle=0.1142 gpl=0.8857 bl=1.0463 bl90=1.0726 mh=6.700 mh10=5.350 floor=2.0 su=0.000 hold=0 ash=0.2107 ash95=0.3135 asw=0.2107 aob=3.838 wbdp=1.805 owd=10.50 owd90=17.20 pr=3
+C2J0 full n=16 idling=0 idle=0.0009 gpl=0.9988 bl=1.0019 bl90=1.0020 mh=10.200 mh10=10.200 floor=10.0 su=0.000 hold=0 ash=0.0166 ash95=0.0220 asw=0.0166 aob=0.344 wbdp=2.074 owd=15.58 owd90=15.77 pr=3
+C2J0 ref n=16 idling=0 idle=0.0077 gpl=0.9920 bl=1.0019 bl90=1.0020 mh=10.200 mh10=10.200 floor=10.0 su=0.000 hold=0 ash=0.0173 ash95=0.0220 asw=0.0173 aob=0.360 wbdp=2.075 owd=15.58 owd90=15.78 pr=4
+C2J0 quinn n=16 idling=0 idle=0.0051 gpl=0.9946 bl=1.0472 bl90=1.0472 mh=10.200 mh10=10.200 floor=10.0 su=0.000 hold=0 ash=0.0097 ash95=0.0097 asw=0.0097 aob=0.201 wbdp=2.157 owd=16.32 owd90=16.41 pr=4
+C2J0 textbook n=16 idling=0 idle=0.0207 gpl=0.9790 bl=1.0001 bl90=1.0020 mh=10.200 mh10=10.200 floor=10.0 su=0.000 hold=0 ash=0.0149 ash95=0.0204 asw=0.0149 aob=0.309 wbdp=2.085 owd=15.65 owd90=15.78 pr=3
+C2G1 full n=16 idling=0 idle=0.0019 gpl=0.9980 bl=1.0744 bl90=1.0901 mh=10.000 mh10=9.000 floor=4.0 su=0.000 hold=0 ash=0.2155 ash95=0.2382 asw=0.2155 aob=5.526 wbdp=2.754 owd=20.53 owd90=23.05 pr=3
+C2G1 ref n=16 idling=0 idle=0.0153 gpl=0.9847 bl=1.0917 bl90=1.1113 mh=8.000 mh10=7.000 floor=4.0 su=0.000 hold=0 ash=0.2570 ash95=0.2866 asw=0.2570 aob=5.408 wbdp=2.274 owd=15.36 owd90=17.55 pr=4
+C2G1 quinn n=16 idling=16 idle=0.0241 gpl=0.9758 bl=0.1053 bl90=0.1054 mh=7.000 mh10=7.000 floor=4.0 su=0.000 hold=0 ash=0.9999 ash95=1.0015 asw=55.2788 aob=138417.379 wbdp=24.652 owd=103.93 owd90=104.56 pr=4
+C2G1 textbook n=16 idling=0 idle=0.0212 gpl=0.9788 bl=1.0868 bl90=1.1112 mh=8.000 mh10=7.000 floor=4.0 su=0.000 hold=0 ash=0.2491 ash95=0.2844 asw=0.2491 aob=5.382 wbdp=2.311 owd=15.96 owd90=22.64 pr=3
+L1 full n=16 idling=0 idle=0.0050 gpl=0.9948 bl=1.0339 bl90=1.0450 mh=38.875 mh10=38.025 floor=30.0 su=0.000 hold=0 ash=0.1023 ash95=0.1117 asw=0.1023 aob=8.872 wbdp=2.241 owd=67.45 owd90=71.72 pr=3
+L1 ref n=16 idling=0 idle=0.0111 gpl=0.9887 bl=1.0370 bl90=1.0495 mh=36.000 mh10=35.675 floor=30.0 su=0.000 hold=0 ash=0.1091 ash95=0.1186 asw=0.1091 aob=8.777 wbdp=2.085 owd=60.81 owd90=63.66 pr=4
+L1 quinn n=16 idling=0 idle=0.0000 gpl=0.9998 bl=10.5520 bl90=10.5680 mh=40.425 mh10=40.425 floor=30.0 su=0.000 hold=0 ash=0.0074 ash95=0.0087 asw=0.0074 aob=0.595 wbdp=21.511 owd=522.45 owd90=523.65 pr=4
+L1 textbook n=16 idling=0 idle=0.0247 gpl=0.9751 bl=1.0362 bl90=1.0469 mh=37.925 mh10=35.675 floor=30.0 su=0.000 hold=0 ash=0.1038 ash95=0.1164 asw=0.1038 aob=8.633 wbdp=2.178 owd=64.44 owd90=68.94 pr=3
+L1L full n=16 idling=0 idle=0.0053 gpl=0.9945 bl=1.0543 bl90=1.0704 mh=39.200 mh10=36.700 floor=30.0 su=0.000 hold=0 ash=0.1003 ash95=0.1123 asw=0.1009 aob=8.683 wbdp=2.281 owd=65.73 owd90=71.05 pr=3
+L1L ref n=16 idling=0 idle=0.0121 gpl=0.9876 bl=1.0573 bl90=1.0734 mh=34.700 mh10=34.700 floor=30.0 su=0.000 hold=0 ash=0.1089 ash95=0.1195 asw=0.1094 aob=8.569 wbdp=2.054 owd=57.64 owd90=61.14 pr=4
+L1L quinn n=16 idling=0 idle=0.0000 gpl=0.9998 bl=10.5560 bl90=10.5680 mh=40.425 mh10=40.425 floor=30.0 su=0.000 hold=0 ash=0.0074 ash95=0.0083 asw=0.0074 aob=0.589 wbdp=21.511 owd=522.18 owd90=523.65 pr=4
+L1L textbook n=16 idling=0 idle=0.0250 gpl=0.9748 bl=1.0556 bl90=1.0746 mh=37.000 mh10=34.625 floor=30.0 su=0.000 hold=0 ash=0.1018 ash95=0.1155 asw=0.1026 aob=8.441 wbdp=2.170 owd=62.08 owd90=69.22 pr=3
+AL90 full n=16 idling=16 idle=0.1001 gpl=0.9000 bl=1.0336 bl90=1.0560 mh=9.600 mh10=8.075 floor=4.0 su=0.997 hold=16 ash=nan ash95=nan asw=nan aob=nan wbdp=3.833 owd=7.97 owd90=8.44 pr=3
+AL90 ref n=16 idling=16 idle=0.1001 gpl=0.9000 bl=0.9575 bl90=0.9575 mh=0.000 mh10=0.000 floor=4.0 su=1.000 hold=16 ash=nan ash95=nan asw=nan aob=nan wbdp=1529.441 owd=7.96 owd90=8.42 pr=0
+AL90 quinn n=16 idling=16 idle=0.1001 gpl=0.9000 bl=0.0000 bl90=0.0000 mh=0.000 mh10=0.000 floor=4.0 su=1.000 hold=16 ash=nan ash95=nan asw=nan aob=nan wbdp=1529.441 owd=7.96 owd90=8.42 pr=0
+AL90 textbook n=16 idling=16 idle=0.1024 gpl=0.8977 bl=1.0579 bl90=1.0632 mh=7.325 mh10=5.975 floor=4.0 su=0.273 hold=0 ash=0.1804 ash95=0.2240 asw=0.1804 aob=2.909 wbdp=1.882 owd=8.07 owd90=9.96 pr=3
+AL50 full n=16 idling=16 idle=0.5003 gpl=0.4996 bl=0.5321 bl90=0.9136 mh=9.400 mh10=8.700 floor=4.0 su=0.998 hold=16 ash=nan ash95=nan asw=nan aob=nan wbdp=3.833 owd=7.30 owd90=8.02 pr=2
+AL50 ref n=16 idling=16 idle=0.5003 gpl=0.4996 bl=0.5321 bl90=0.5321 mh=0.000 mh10=0.000 floor=4.0 su=1.000 hold=16 ash=nan ash95=nan asw=nan aob=nan wbdp=850.252 owd=7.30 owd90=8.02 pr=0
+AL50 quinn n=16 idling=16 idle=0.5003 gpl=0.4996 bl=0.0000 bl90=0.0000 mh=0.000 mh10=0.000 floor=4.0 su=1.000 hold=16 ash=nan ash95=nan asw=nan aob=nan wbdp=850.252 owd=7.30 owd90=8.02 pr=0
+AL50 textbook n=16 idling=16 idle=0.5003 gpl=0.4996 bl=1.0561 bl90=1.0604 mh=7.900 mh10=6.650 floor=4.0 su=0.730 hold=3 ash=0.1210 ash95=0.1533 asw=0.1210 aob=1.934 wbdp=3.833 owd=7.32 owd90=8.08 pr=2
+
+== wiring witness (C2: allrev vs quinn, same seed) ==
+seed 201: bl 2.1088 vs 2.1088 (0.000%); gpl 0.9952 vs 0.9952 (0.000%) ok
+seed 202: bl 2.1088 vs 2.1088 (0.000%); gpl 0.9947 vs 0.9947 (0.000%) ok
+seed 203: bl 2.1088 vs 2.1088 (0.000%); gpl 0.9967 vs 0.9967 (0.000%) ok
+seed 204: bl 2.1088 vs 2.1088 (0.000%); gpl 0.9954 vs 0.9954 (0.000%) ok
+WITNESS PASS
+
+== S1 c2 idle ==
+C2+C2L idling runs: full 1/64, ref 18/64, quinn 0, textbook 23
+C2W idling runs: full 3/16, ref 13, quinn 1, textbook 14
+decided on ['C2', 'C2L']: k_full 1, k_ref 18; ref W/BDP 1.861, owd ref 11.24 vs full 17.79 ms
+S1 ENVIRONMENT
+
+== S2 start-up held when app-limited ==
+AL90: holds full 16/16, ref 16/16, quinn 16, textbook 0; full qal witness ok
+AL50: holds full 16/16, ref 16/16, quinn 16, textbook 3; full qal witness ok
+S2 ENVIRONMENT ['ENVIRONMENT', 'ENVIRONMENT']
+
+== S3 b-hat over-read ==
+C2: o_full +0.0455, o_ref +0.0560, o_quinn +1.1096, o_textbook +0.0567
+C2J0: o_full +0.0019, o_ref +0.0019, o_textbook +0.0001
+C2G1 (reported): o_full +0.0744, o_ref +0.0917, o_quinn -0.8947, o_textbook +0.0868
+L1 (reported): o_full +0.0339, o_ref +0.0370, o_textbook +0.0362
+S3 CLEARED (window-law additions)
+
+== S4 ack-height share (gauge) ==
+C2 full=0.1407/0.1706 ref=0.1904/0.2228 quinn=0.0766/0.0876 textbook=0.1764/0.2160
+C2L full=0.1384/0.1642 ref=0.1804/0.2086 quinn=0.0731/0.0854 textbook=0.1729/0.2197
+C2W full=0.1632/0.2038 ref=0.2679/0.3303 quinn=0.0862/0.1000 textbook=0.2107/0.3135
+C2J0 full=0.0166/0.0220 ref=0.0173/0.0220 quinn=0.0097/0.0097 textbook=0.0149/0.0204
+C2G1 full=0.2155/0.2382 ref=0.2570/0.2866 quinn=0.9999/1.0015 textbook=0.2491/0.2844
+L1 full=0.1023/0.1117 ref=0.1091/0.1186 quinn=0.0074/0.0087 textbook=0.1038/0.1164
+L1L full=0.1003/0.1123 ref=0.1089/0.1195 quinn=0.0074/0.0083 textbook=0.1018/0.1155
+AL90 full=nan/nan ref=nan/nan quinn=nan/nan textbook=0.1804/0.2240
+AL50 full=nan/nan ref=nan/nan quinn=nan/nan textbook=0.1210/0.1533
+
+ROUTE inputs and store fixes (S1 ENVIRONMENT; S2 ENVIRONMENT; S3 CLEARED (window-law additions); witness PASS)
