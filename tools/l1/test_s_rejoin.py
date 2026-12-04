@@ -422,6 +422,11 @@ row, _ = run("o1s", "S-c2s")
 check("o1s c2s: the dead end (server) has deaths 1, gen 0, swaps 0 (no rejoin needed) and the client prints NO [RJ] line: VALID, PASS, no swap clause, `no_rejoin_needed` reported on the server",
       row["status"] == "VALID" and row["verdict"] == "PASS" and "swap" not in row["clauses"] and row["rep_vals"]["no_rejoin_needed"] == ["s"] and row["rep_vals"]["s"]["swaps"] == 0 and row["rep_vals"]["s"]["np_back"] is not None
       and row["rep_vals"]["c"]["gen"] is None and row["clauses"]["deaths"]["ok"] is True and row["clauses"]["return"]["ok"] is True, (row["status"], row["verdict"], row["clauses"], row["rep_vals"]))
+mr = g.make_row("o1s", "S-c2s")
+check("o1s c2s stub row at D = 8 s: blackout 20 -> 28 s (the stamp and the planned restore), the server's death verdict at 26.4 s (onset + H + 0.4), its return 0.4 s after 28 s, no swap, no client death",
+      mr["restore"] == 28.0 and "onset_s=20 dur_s=8" in mr["blk"] and mr["death"] == {"s": 26.4} and abs(mr["back"]["s"] - 28.4) < 1e-9 and "[RJ]" not in mr["cli"], (mr["restore"], mr["death"], mr["back"]))
+mr = g.make_row("o1s", "S-s2c")
+check("o1s s2c stub row stays at D = 12 s: blackout 20 -> 32 s", mr["restore"] == 32.0 and "onset_s=20 dur_s=12" in mr["blk"], mr["restore"])
 row, _ = run("o1s", "S-s2c")
 check("o1s s2c: the client dies and swaps (swap clause live and true), the server prints [RJ] with deaths 0 (not asked to die, swap reported only): PASS",
       row["verdict"] == "PASS" and row["clauses"]["swap"]["ok"] is True and row["clauses"]["deaths"]["ok"] is True and row["rep_vals"]["s"]["swaps"] == 1 and row["rep_vals"]["no_rejoin_needed"] == [], (row["clauses"], row["rep_vals"]["s"]))
