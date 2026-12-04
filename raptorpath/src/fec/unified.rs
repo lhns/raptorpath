@@ -72,9 +72,75 @@ use crate::net::seq_bits::SeqBits;
 pub use gf256::generate_window_coefficients;
 
 /// Repair header: 8 (window_start) + 2 (window_count) + 4 (coded_index).
-const REPAIR_HEADER_SIZE: usize = 14;
+pub(crate) const REPAIR_HEADER_SIZE: usize = 14;
 /// Filling-generation marker bit (see `generation.rs`).
-const FILL_FLAG: u32 = 0x8000_0000;
+pub(crate) const FILL_FLAG: u32 = 0x8000_0000;
+
+/// The fixed part of a repair's self-describing header. The one parser for
+/// it: the decoder and the receiver's generation-width learning both read it
+/// here.
+#[derive(Clone, Copy)]
+pub(crate) struct RepairHeader {
+    pub anchor: u64,
+    /// `window_count`: the matrix width on the wire (the full generation for a
+    /// filling-generation repair).
+    pub width: usize,
+    wire_index: u32,
+}
+
+impl RepairHeader {
+    /// `None` when `data` is shorter than [`REPAIR_HEADER_SIZE`].
+    pub(crate) fn parse(data: &[u8]) -> Option<Self> {
+        if data.len() < REPAIR_HEADER_SIZE {
+            return None;
+        }
+        Some(Self {
+            anchor: u64::from_le_bytes(data[0..8].try_into().unwrap()),
+            width: u16::from_le_bytes(data[8..10].try_into().unwrap()) as usize,
+            wire_index: u32::from_le_bytes(data[10..14].try_into().unwrap()),
+        })
+    }
+
+    /// Filling-generation repair: the sender summed only a prefix.
+    pub(crate) fn is_fill(&self) -> bool {
+        self.wire_index & FILL_FLAG != 0
+    }
+
+    /// `(repair_index, coded_width, header_end)`; `None` for a FILL_FLAG
+    /// repair too short to carry its coded width.
+    fn layout(&self, data: &[u8]) -> Option<(u32, usize, usize)> {
+        if !self.is_fill() {
+            return Some((self.wire_index, self.width, REPAIR_HEADER_SIZE));
+        }
+        let cw = u16::from_le_bytes(
+            data.get(REPAIR_HEADER_SIZE..REPAIR_HEADER_SIZE + 2)?.try_into().unwrap(),
+        ) as usize;
+        Some((self.wire_index & !FILL_FLAG, cw.min(self.width), REPAIR_HEADER_SIZE + 2))
+    }
+}
+
+/// Test-only GF work counter and fast-path switch (zero cost in production).
+#[cfg(test)]
+thread_local! {
+    static GF_WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static FAST_PATH_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+#[cfg(test)]
+fn gf_work() {
+    GF_WORK.with(|c| c.set(c.get() + 1));
+}
+#[cfg(not(test))]
+#[inline(always)]
+fn gf_work() {}
+#[cfg(test)]
+fn fast_path_off() -> bool {
+    FAST_PATH_OFF.with(|c| c.get())
+}
+#[cfg(not(test))]
+#[inline(always)]
+fn fast_path_off() -> bool {
+    false
+}
 
 /// One coded row of the global RREF system, dense over its interval span.
 struct URow {
@@ -242,6 +308,7 @@ impl UnifiedDecoder {
     /// contributed a new independent DoF (the honest `repairs_useful`
     /// signal, same semantics as the generation machine).
     fn assimilate(&mut self, initial: Vec<Item>) -> (bool, Vec<(u64, Bytes)>) {
+        gf_work();
         let mut out: Vec<(u64, Bytes)> = Vec::new();
         let mut work: VecDeque<Item> = initial.into();
         let mut first_eq_rank: Option<bool> = None;
@@ -281,9 +348,7 @@ impl UnifiedDecoder {
                         let row = self.rows.get_mut(&p).expect("collected above");
                         let f = row.coeff_at(s);
                         row.zero_at(s);
-                        // borrow: split the payload read from the row mutation
-                        let dref = d.clone();
-                        gf256::mul_acc_slice(f, &dref, &mut row.data);
+                        gf256::mul_acc_slice(f, &d, &mut row.data);
                         if row.nnz_capped2() == 1 {
                             let row = self.rows.remove(&p).expect("present");
                             let ls = row.lead().expect("unit");
@@ -411,9 +476,10 @@ impl UnifiedDecoder {
         }
         self.repairs_fed += 1;
 
-        let anchor = u64::from_le_bytes(symbol.data[0..8].try_into().unwrap());
-        let width = u16::from_le_bytes(symbol.data[8..10].try_into().unwrap()) as usize;
-        let wire_index = u32::from_le_bytes(symbol.data[10..14].try_into().unwrap());
+        let Some(hdr) = RepairHeader::parse(&symbol.data) else {
+            return vec![];
+        };
+        let (anchor, width) = (hdr.anchor, hdr.width);
         if width == 0 {
             return vec![];
         }
@@ -427,24 +493,20 @@ impl UnifiedDecoder {
         }
         // FILL_FLAG: sender summed only the prefix [anchor, anchor+cw); the
         // matrix width on the wire is the full generation (see generation.rs).
-        let (repair_index, coded_width, header_end) = if wire_index & FILL_FLAG != 0 {
-            if symbol.data.len() < REPAIR_HEADER_SIZE + 2 {
-                return vec![];
-            }
-            let cw = u16::from_le_bytes(
-                symbol.data[REPAIR_HEADER_SIZE..REPAIR_HEADER_SIZE + 2]
-                    .try_into()
-                    .unwrap(),
-            ) as usize;
-            (wire_index & !FILL_FLAG, cw.min(width), REPAIR_HEADER_SIZE + 2)
-        } else {
-            (wire_index, width, REPAIR_HEADER_SIZE)
+        let Some((repair_index, coded_width, header_end)) = hdr.layout(&symbol.data) else {
+            return vec![];
         };
         let coded = &symbol.data[header_end..];
-        // k = 0 fast path: fully-known span ⇒ redundant, zero GF work.
-        if self.recovered.range(anchor..anchor + width as u64).count() == width {
+        // k = 0 fast path: the coded prefix is fully known ⇒ the row reduces
+        // to zero, redundant, with zero GF work. Columns past `coded_width`
+        // carry a zero coefficient, so only the prefix can matter.
+        if !fast_path_off()
+            && self.recovered.range(anchor..anchor.saturating_add(coded_width as u64)).count()
+                == coded_width
+        {
             return vec![];
         }
+        gf_work();
         let mut coeffs = generate_window_coefficients(anchor, width as u16, repair_index);
         for c in coeffs.iter_mut().skip(coded_width) {
             *c = 0;
@@ -1103,5 +1165,164 @@ mod tests {
                 dec.diag_stats().unwrap_or_default(),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod fast_path_tests {
+    use super::super::rlc_window::RlcWindowEncoder;
+    use super::super::window_traits::{WindowDecoder as _, WindowEncoder};
+    use super::*;
+    use rand::prelude::*;
+    use rand_chacha::ChaCha8Rng;
+
+    /// Re-wrap a plain repair as a filling-generation one whose coded width is
+    /// `cw` (the layout `generation.rs` writes): FILL_FLAG on the index and the
+    /// width as two bytes after the header.
+    fn as_fill(r: &WireSymbol, cw: u16) -> WireSymbol {
+        let mut d = r.data.to_vec();
+        let idx = u32::from_le_bytes(d[10..14].try_into().unwrap()) | FILL_FLAG;
+        d[10..14].copy_from_slice(&idx.to_le_bytes());
+        d.splice(REPAIR_HEADER_SIZE..REPAIR_HEADER_SIZE, cw.to_le_bytes());
+        WireSymbol { data: d.into(), ..r.clone() }
+    }
+
+    #[test]
+    fn a_known_coded_prefix_is_redundant_with_zero_gf_work() {
+        let ss = 32u16;
+        let mut enc = RlcWindowEncoder::new(ss);
+        let mut dec = UnifiedDecoder::new(ss);
+        let syms: Vec<_> = (0..12u64).map(|i| enc.add_source(&vec![i as u8 + 1; 20])).collect();
+        // Sources 0..8 known; 8.. unknown.
+        for s in &syms[..8] {
+            dec.add_symbol(s);
+        }
+        let wide = enc.generate_repair_range(0, 12).unwrap();
+        let useful = dec.repairs_useful();
+        GF_WORK.with(|c| c.set(0));
+        // Coded prefix [0, 8) is all known: redundant, no GF work, even though
+        // the wire width (12) covers unknown columns.
+        let out = dec.add_symbol(&as_fill(&wide, 8));
+        assert!(out.is_empty());
+        assert_eq!(GF_WORK.with(|c| c.get()), 0, "the fast path did GF work");
+        assert_eq!(dec.repairs_useful(), useful);
+        // Control: a prefix reaching an unknown column does the work.
+        let wide2 = enc.generate_repair_range(0, 12).unwrap();
+        dec.add_symbol(&as_fill(&wide2, 9));
+        assert!(GF_WORK.with(|c| c.get()) > 0, "the slow path must register GF work");
+    }
+
+    /// Fast path on vs off, over random loss/reorder/duplication with fill and
+    /// plain repairs: identical per-call output, usefulness and retained state.
+    #[test]
+    fn the_prefix_fast_path_changes_no_output() {
+        for seed in 0..25u64 {
+            let mut rng = ChaCha8Rng::seed_from_u64(0xF457 ^ seed);
+            let ss = 40u16;
+            let mut enc = RlcWindowEncoder::new(ss);
+            let mut a = UnifiedDecoder::new(ss);
+            let mut b = UnifiedDecoder::new(ss);
+            let mut feed: Vec<WireSymbol> = Vec::new();
+            for i in 0..120u64 {
+                let mut p = vec![0u8; 30];
+                rng.fill(&mut p[..]);
+                feed.push(enc.add_source(&p));
+                if rng.gen::<f64>() < 0.5 && i > 6 {
+                    let w = 3 + (rng.gen::<u64>() % 9);
+                    let r = enc.generate_repair_range(i + 1 - w, w as u16).unwrap();
+                    let cw = (rng.gen::<u64>() % (w + 1)) as u16;
+                    feed.push(if rng.gen::<bool>() { as_fill(&r, cw) } else { r });
+                }
+            }
+            feed.retain(|_| rng.gen::<f64>() > 0.2);
+            for _ in 0..40 {
+                let (i, j) = (rng.gen_range(0..feed.len()), rng.gen_range(0..feed.len()));
+                feed.swap(i, j);
+            }
+            let dup: Vec<_> = feed.iter().filter(|_| rng.gen::<f64>() < 0.2).cloned().collect();
+            feed.extend(dup);
+            for (n, sym) in feed.iter().enumerate() {
+                FAST_PATH_OFF.with(|c| c.set(false));
+                let oa = a.add_symbol(sym);
+                FAST_PATH_OFF.with(|c| c.set(true));
+                let ob = b.add_symbol(sym);
+                assert_eq!(oa, ob, "seed {seed} call {n}");
+                assert_eq!(a.repairs_useful(), b.repairs_useful(), "seed {seed} call {n}");
+            }
+            FAST_PATH_OFF.with(|c| c.set(false));
+            assert_eq!(a.diag_stats(), b.diag_stats(), "seed {seed}: retained state");
+        }
+    }
+}
+
+/// `[RFA]` probe: the receiver reads "already recovered" from its own
+/// `received_seqs` instead of the decoder's `seq_probe`; the counters must not
+/// move on a recorded trace.
+#[cfg(test)]
+mod rfa_probe_tests {
+    use super::super::rlc_window::RlcWindowEncoder;
+    use super::super::window_traits::{WindowDecoder as _, WindowEncoder};
+    use super::*;
+    use crate::net::classify_recv_repair;
+    use rand::prelude::*;
+    use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn rfa_classes_are_equal_with_the_receivers_bitmap_read() {
+        let mut classes = [0u64; 4];
+        for seed in 0..25u64 {
+            let mut rng = ChaCha8Rng::seed_from_u64(0xCFA ^ seed);
+            let ss = 32u16;
+            let mut enc = RlcWindowEncoder::new(ss);
+            let mut dec = UnifiedDecoder::new(ss);
+            let mut received = SeqBits::new();
+            let mut feed: Vec<WireSymbol> = Vec::new();
+            for i in 0..300u64 {
+                let mut p = vec![0u8; 24];
+                rng.fill(&mut p[..]);
+                feed.push(enc.add_source(&p));
+                if rng.gen::<f64>() < 0.4 && i > 8 {
+                    let w = 3 + (rng.gen::<u64>() % 6);
+                    feed.push(enc.generate_repair_range(i + 1 - w, w as u16).unwrap());
+                }
+            }
+            feed.retain(|_| rng.gen::<f64>() > 0.2);
+            for _ in 0..60 {
+                let (i, j) = (rng.gen_range(0..feed.len()), rng.gen_range(0..feed.len()));
+                feed.swap(i, j);
+            }
+            let dup: Vec<_> = feed.iter().filter(|_| rng.gen::<f64>() < 0.2).cloned().collect();
+            feed.extend(dup);
+            let mut highest = 0u64;
+            for (n, sym) in feed.iter().enumerate() {
+                if !sym.is_repair {
+                    let (seen, rec_old, _) = dec.seq_probe(sym.block_id);
+                    let rec_new = received.contains(sym.block_id);
+                    let overdue = sym.block_id < highest;
+                    let old = classify_recv_repair(seen, rec_old, overdue);
+                    let new = classify_recv_repair(seen, rec_new, overdue);
+                    assert_eq!(old, new, "seed {seed} call {n} seq {}", sym.block_id);
+                    classes[old as usize] += 1;
+                }
+                for (seq, _) in dec.add_symbol(sym) {
+                    received.insert(seq);
+                    highest = highest.max(seq);
+                }
+                if !sym.is_repair {
+                    highest = highest.max(sym.block_id);
+                }
+                // The receiver prunes both at the same floor, every wait.
+                if n % 25 == 24 {
+                    let mut f = 0;
+                    while received.contains(f) {
+                        f += 1;
+                    }
+                    let floor = f.saturating_sub(40);
+                    received.prune_below(floor);
+                    dec.advance(floor);
+                }
+            }
+        }
+        assert!(classes.iter().all(|&c| c > 0), "every class must be exercised: {classes:?}");
     }
 }
