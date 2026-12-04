@@ -235,6 +235,7 @@ export STUB_TMP="$(cygpath -m "${LD_TMPD:?}" 2>/dev/null || echo "$LD_TMPD")"
 [ -n "${STUB_DRVLOG2:-}" ] && echo "$3 reliable=${RWM_C_RELIABLE-unset} unified=${RWM_UNIFIED-unset} gen=${RWM_GEN-unset}" >> "$STUB_DRVLOG2"      # plan 59: hint + the evicting-seat env (a separate log: drv.log's lines are compared whole)
 [ -n "${STUB_DRVLOG5:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG5"      # plan 64: hint, bytes, mode, timeout, reliability, the seat's binary dir
 [ -n "${STUB_DRVLOG7:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} pool=${RWM_STORE_PATH_POOL-unset} dump=${RWM_SUCC_DUMP-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bin=$(basename "$(dirname "${RWM_BIN:-?/?}")") cwd=$PWD" >> "$STUB_DRVLOG7"      # plan 67
+[ -n "${STUB_DRVLOG8:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} reliable=${RWM_C_RELIABLE-unset} blackout=${RWM_BLACKOUT-unset} diag=${RWM_DIAG-unset} bin=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG8"      # leg-rejoin guard: hint, bytes, mode, the row's env and the seat's binary dir
 python3 ./stubrun_gen.py "$@" || { echo "stub driver failed"; exit 1; }
 # The REAL perf script's F2 lines (the `--- F2 undeliv=.. unframable=..` witness), extracted from perf_rwm_c.real.sh and run on the stub's logs under the shell options the real script runs with: lib.sh turns on `set -e`
 # (perf_rwm_c.sh sources it), so a bare `grep` that finds nothing (exit 1) would kill the real script and make EVERY BASE row rc 1 (VOID-RC: the section 63 defect). The stub's exit status is that of these lines.
@@ -243,6 +244,7 @@ _F2="$(grep -E '^(_F2_TXT=|_F2_UND=|_F2_UNF=|echo "--- F2)' ./perf_rwm_c.real.sh
 bash -c "set -euo pipefail; $_F2; echo after-f2 >/dev/null"
 rc=$?
 [ -e "$STUB_TMP/stub-rc1" ] && { rm -f "$STUB_TMP/stub-rc1"; rc=1; }      # plan 64's dead BASE warm-up: the client died after the full timeout, the driver exits non-zero
+[ -e "$STUB_TMP/stub-rc127" ] && { rm -f "$STUB_TMP/stub-rc127"; rc=127; }      # plan rejoin-1 void-harness: the driver could not exec
 exit $rc
 '''
 CAND_SHA = "c" * 40
@@ -307,6 +309,15 @@ FAST_PATCHES = [
     ("place46_parse.py", "SCORED_REPS = (1, 2)", "SCORED_REPS = (1,)", 1),
     ("place46_parse.py", 'SEEDS46 = ("42", "7")', 'SEEDS46 = ("42",)', 1),
     ("place46_parse.py", "EXPECT_ROWS46 = 22 ", "EXPECT_ROWS46 = 8 ", 1),
+    ("plan_rejoin.py", "N_O2_S1 = 12  ", "N_O2_S1 = 3  ", 1),
+    ("plan_rejoin.py", "N_O2_S99 = 6  ", "N_O2_S99 = 2  ", 1),
+    ("plan_rejoin.py", "N_O2_B = 6  ", "N_O2_B = 2  ", 1),
+    ("plan_rejoin.py", "N_O2S = 6  ", "N_O2S = 2  ", 1),
+    ("plan_rejoin.py", "N_O1S_S = 6  ", "N_O1S_S = 2  ", 1),
+    ("plan_rejoin.py", "N_O1S_B = 3  ", "N_O1S_B = 1  ", 1),
+    ("plan_rejoin.py", "MIN_VALID_O2 = 10  ", "MIN_VALID_O2 = 3  ", 1),
+    ("plan_rejoin.py", "MIN_VALID_O2S = 5  ", "MIN_VALID_O2S = 2  ", 1),
+    ("plan_rejoin.py", "MIN_VALID_O1S = 5  ", "MIN_VALID_O1S = 2  ", 1),
 ]
 
 
@@ -3644,7 +3655,172 @@ def extra_binid(kind):
         shutil.rmtree(root, ignore_errors=True)
 
 
+
+# ── leg-rejoin guard (plan rejoin-1): loopdiag_run_all.sh -> loopdiag_rejoin.sh -> loopdiag_battery.sh (LD_PLAN = rjO2 | rjO2s | rjO1s) -> the REAL row parser, scorer and replacement rule (s_rejoin.py, plan_rejoin.py) on the
+# synthetic rows of stub_rows_rejoin.py (stubrun_gen.gen_rejoin). Not stubbed: the real perf hook (RWM_BLACKOUT -> blackout_inject.py) -- the stub driver replaces perf_rwm_c.sh, so the hook is covered by
+# test_blackout_inject.py (the extracted blocks executed) and here only by the env the battery hands the driver (STUB_DRVLOG8: RWM_BLACKOUT, RWM_PERF_RATE_MBIT, RWM_C_RELIABLE, the seat's binary).
+RJSTAGES = ("o2", "o2s", "o1s")
+RJPLAN = {"o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s"}
+RJROWS = {"o2": 24, "o2s": 12, "o1s": 18} if FULL else {"o2": 7, "o2s": 4, "o1s": 6}
+RJSMOKE = {"o2": 3, "o2s": 2, "o1s": 4}
+BIN_RJ_COMMON = "#!/bin/sh\n# stub engine binary of seat %s\n# RWM_STORE\n# RWM_PERF_RATE_MBIT offered-load pacing ACTIVE\n"
+RJ_ONLY = "# [RJ] unread_dropped rj_bytes (the rejoin readout)\n"
+
+
+def makerj(root, path):
+    sb = make_sandbox(root, "rejoin-1", None)
+    sd = os.path.join(sb["logs"], "seatbins")
+    os.makedirs(sd, exist_ok=True)
+    txt = {"B": BIN_RJ_COMMON % "B", "S": BIN_RJ_COMMON % "S" + RJ_ONLY}
+    if path == "seat-b-has-rj":
+        txt["B"] += RJ_ONLY
+    if path == "seat-s-no-rj":
+        txt["S"] = BIN_RJ_COMMON % "S" + "# [RJ] unread_dropped\n"
+    sb["bins"] = {}
+    for seat in "BS":
+        f = os.path.join(sd, seat + ".bin")
+        with open(f, "w", newline="\n") as fh:
+            fh.write(txt[seat])
+        os.chmod(f, 0o755)
+        sb["bins"][seat] = (f, hashlib.sha256(open(f, "rb").read()).hexdigest())
+    return sb
+
+
+def ledrj(stage_dir, name="ld.log"):
+    import json
+    p = os.path.join(stage_dir, name)
+    return [json.loads(ln[len("RJROW "):]) for ln in open(p, errors="replace") if ln.startswith("RJROW ")] if os.path.exists(p) else []
+
+
+def caseRJ(plan, path):
+    tag = "%s/%s" % (plan, path)
+    root = tempfile.mkdtemp(prefix="stubrun-")
+    try:
+        sb = makerj(root, path)
+        rehearse = path == "rehearse"
+        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log"}      # LD_TEST_SEAMS=1: the stub marker (fast mode shrinks the design; the seat shas need not be registered)
+        open(os.path.join(sb["logs"], "drv8.log"), "w").close()
+        for seat in "BS":
+            extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
+            if not rehearse:
+                extra["LD_BIN_SHA_" + seat] = sb["bins"][seat][1]
+        bad = {"void-no-outage": "nodeath@0:SR1", "void-short": "short@0:SR1", "void-stall": "stall@0:SR1", "void-harness": "rc127@0:SR1", "session-died": "died@0:SR1", "refuted": "lateback@0:SR1", "not-shown": "nodeath@0-6:SR1"}      # the counter is 0-based: @0 = the first SR1 invocation of the pass
+        if path in bad:
+            extra["STUB_BADRJ"] = bad[path]
+        if path == "truncated":
+            extra["STUB_TRUNC"] = "rjO2s"
+        if path == "abort-budget":
+            extra["LD_HARD"] = str(int(time.time()) + 1000)      # under every stage's minimum (1800 s): none starts
+            extra["LD_HARD_MIN_S"] = "1"
+        if path == "budget":
+            extra["LD_HARD_MIN_S"] = "99999999"
+        if path == "seam-without-marker":
+            del extra["LD_TEST_SEAMS"]
+        if path == "prebuilt-sha-mismatch":
+            extra["LD_BIN_SHA_S"] = "0" * 64
+        if path == "prebuilt-missing":
+            del extra["LD_BIN_PREBUILT_B"]
+        if path in ("full", "pin-mismatch") or path.startswith("void-") or path in ("refuted", "not-shown", "truncated", "abort-budget", "session-died"):
+            # the registered shas (plan_rejoin.PIN_SHA) filled in the sandbox's copy: the launch checks the given shas against them (pin-mismatch: S's registered sha is wrong)
+            pf = os.path.join(sb["repo"], "tools", "l1", "plan_rejoin.py")
+            txt = open(pf, newline="").read()
+            assert txt.count('PIN_SHA = {"B": "", "S": ""}') == 1
+            reg = {"B": sb["bins"]["B"][1], "S": ("1" * 64) if path == "pin-mismatch" else sb["bins"]["S"][1]}
+            with open(pf, "w", newline="") as fh:
+                fh.write(txt.replace('PIN_SHA = {"B": "", "S": ""}', 'PIN_SHA = {"B": "%s", "S": "%s"}' % (reg["B"], reg["S"])))
+        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
+        e = era(sb)
+        run_dir = os.path.join(sb["root"], "run")
+        failed = os.path.exists(os.path.join(run_dir, "FAILED-ALL"))
+        builds = [c for c in cargo if "|build " in c]
+        calls = [" ".join(ln.split()) for ln in open(os.path.join(sb["logs"], "drv8.log")).read().splitlines()]
+        sd = {st: os.path.join(run_dir, st) for st in RJSTAGES}
+        sc = {st: txt67(sd[st], "score.txt") for st in RJSTAGES}
+        refused = {
+            "budget": (3, "ABORT-BUDGET plan rejoin-1"), "seam-without-marker": (3, "ABORT-SEAM plan rejoin-1: test seam(s) active without LD_TEST_SEAMS=1"),
+            "prebuilt-sha-mismatch": (5, "ABORT-BUILD plan rejoin-1 seat S: installed"), "prebuilt-missing": (5, "ABORT-BUILD plan rejoin-1: LD_BIN_PREBUILT_B is unset"),
+            "pin-mismatch": (5, "ABORT-SEAT plan rejoin-1 seat S:"), "seat-b-has-rj": (5, "ABORT-SEAT plan rejoin-1 seat B: the binary carries"), "seat-s-no-rj": (5, "ABORT-SEAT plan rejoin-1 seat S: the binary has no 'rj_bytes'"),
+        }
+        if path in refused:
+            want_rc, want_in = refused[path]
+            none_measured = calls == [] and not any(f in ("ld.log", "smoke.log") for _, _, fs in os.walk(run_dir) for f in fs)
+            check(f"{tag}: refused with rc {want_rc} and '{want_in}', nothing measured, no build", rc == want_rc and want_in in (out + e) and none_measured and builds == [], (rc, tail(out + e, 6), calls[:2]))
+            EXECUTED.add((plan, path))
+            return
+        if rehearse:
+            am = txt67(run_dir, "AMENDMENT-REJOIN.txt")
+            check(f"{tag}: rc 0, LD-ALL-REHEARSAL-DONE; every stage's smoke passed (SMOKE-PASS) with one row per (stage, arm, cell) ({RJSMOKE}), no battery ledger, no build; AMENDMENT-REJOIN.txt records both seat shas, the budget and one draw per stage; BINSHA.txt has 2 lines",
+                  rc == 0 and "LD-ALL-REHEARSAL-DONE" in out and not failed and all(os.path.exists(os.path.join(sd[st], "SMOKE-PASS")) for st in RJSTAGES) and len(calls) == sum(RJSMOKE.values()) and builds == []
+                  and not any(os.path.exists(os.path.join(sd[st], "ld.log")) for st in RJSTAGES) and all(f"BINSHA {s} {sb['bins'][s][1]}" in am for s in "BS") and am.count("REJOIN-DRAW") == 3 and "REJOIN-BUDGET installs=" in am
+                  and len(txt67(run_dir, "BINSHA.txt").splitlines()) == 2, (rc, tail(out + e, 8), len(calls)))
+            want_calls = ["realtime 82500000 dual timeout=200 rate=6 reliable=unset blackout=0:c2s:20:40 diag=1 bin=bin-S", "realtime 82500000 dual timeout=200 rate=6 reliable=0 blackout=0:c2s:20:40 diag=1 bin=bin-S",
+                          "realtime 82500000 dual timeout=200 rate=6 reliable=unset blackout=0:c2s:20:40 diag=1 bin=bin-B", "realtime 56250000 dual timeout=200 rate=6 reliable=unset blackout=0:c2s:20:12 diag=1 bin=bin-S",
+                          "realtime 56250000 dual timeout=200 rate=6 reliable=unset blackout=0:c2s:20:12 diag=1 bin=bin-B", "auto 56250000 single timeout=200 rate=6 reliable=unset blackout=0:s2c:20:12 diag=1 bin=bin-S",
+                          "auto 56250000 single timeout=200 rate=6 reliable=unset blackout=0:c2s:20:12 diag=1 bin=bin-S", "auto 56250000 single timeout=200 rate=6 reliable=unset blackout=0:s2c:20:12 diag=1 bin=bin-B",
+                          "auto 56250000 single timeout=200 rate=6 reliable=unset blackout=0:c2s:20:12 diag=1 bin=bin-B"]
+            check(f"{tag}: the battery hands the driver each arm's registered row: bytes (110 s / 75 s at 6 Mbit), hint, mode, RWM_PERF_RATE_MBIT=6, RWM_C_RELIABLE=0 on SR99 only, RWM_BLACKOUT (leg:dir:onset:dur), the arm's seat binary (S rows bin-S, B rows bin-B)",
+                  sorted(calls) == sorted(want_calls), sorted(set(calls) ^ set(want_calls)))
+            EXECUTED.add((plan, path))
+            return
+        led = {st: ledrj(sd[st]) for st in RJSTAGES}
+        lg = {st: txt67(sd[st], "ld.log") for st in RJSTAGES}
+        sc_all = txt67(run_dir, "score.txt")
+        final = re.search(r"^REJOINFINAL (HOLDS|REFUTED|NOT SHOWN)", sc_all, re.M)
+        stage = {st: re.search(r"^REJOINSTAGE stage=%s (HOLDS|REFUTED|NOT SHOWN)" % st, sc[st], re.M) for st in RJSTAGES}
+        voids = {st: re.search(r"^REJOINVOIDS stage=%s (.*)$" % st, sc[st], re.M) for st in RJSTAGES}
+        if path == "abort-budget":
+            check(f"{tag}: LD_HARD under every stage's minimum: no stage starts (ABORT-BUDGET x3, NOT-STARTED markers, no row run), no score file, the session ends TRUNCATED-ALL (exit 7, 'LD-ALL-TRUNCATED'), REJOINFINAL reads NOT SHOWN with every stage UNREAD",
+                  rc == 7 and "LD-ALL-TRUNCATED" in out and e.count("ABORT-BUDGET stage") == 3 and all(os.path.exists(os.path.join(sd[st], "NOT-STARTED")) for st in RJSTAGES) and calls == [] and not failed
+                  and os.path.exists(os.path.join(run_dir, "TRUNCATED-ALL")) and "REJOINFINAL NOT SHOWN o2=UNREAD o2s=UNREAD o1s=UNREAD" in sc_all, (rc, tail(out + e, 6), sc_all[-200:]))
+            EXECUTED.add((plan, path))
+            return
+        done_ok = rc == 0 and "LD-ALL-DONE" in out and not failed and os.path.exists(os.path.join(run_dir, "DONE-ALL"))
+        counts = {st: len(led[st]) for st in RJSTAGES}
+        repl = {st: sum(1 for ln in lg[st].splitlines() if ln.startswith("REPLACE-RJ")) for st in RJSTAGES}
+        exp_rows = {st: RJROWS[st] + repl[st] for st in RJSTAGES}
+        if path == "truncated":
+            check(f"{tag}: the o2s battery is cut at LD_HARD (rc 124): LD-BATTERY-TRUNCATED in its ledger, the TRUNCATED marker, its stage reads NOT SHOWN (TRUNCATED) though every row passed, the other stages score normally, the session is TRUNCATED-ALL (exit 7), REJOINFINAL NOT SHOWN",
+                  rc == 7 and "LD-ALL-TRUNCATED" in out and "LD-BATTERY-TRUNCATED" in lg["o2s"] and os.path.exists(os.path.join(sd["o2s"], "TRUNCATED")) and "REJOINSTAGE stage=o2s NOT SHOWN -- TRUNCATED" in sc["o2s"]
+                  and stage["o2"] and stage["o2"].group(1) == "HOLDS" and stage["o1s"] and stage["o1s"].group(1) == "HOLDS" and not failed and final and final.group(1) == "NOT SHOWN", (rc, tail(out + e, 6), sc["o2s"][-300:]))
+            EXECUTED.add((plan, path))
+            return
+        check(f"{tag}: every stage ran its registered table ({RJROWS} rows plus the replacements) to the end and printed REJOINSTAGE / REJOINREPORT / REJOINVOIDS; each S row ran bin-S, each B row bin-B ({len(calls)} driver calls)",
+              done_ok and counts == exp_rows and all(stage[st] for st in RJSTAGES) and all(voids[st] for st in RJSTAGES) and len(calls) == sum(exp_rows.values())
+              and sum(1 for c in calls if "bin=bin-B" in c) == sum(1 for st in RJSTAGES for r in led[st] if r["seat"] == "B") and all(("bin=bin-S" in c) for c in calls if "reliable=0" in c), (rc, counts, exp_rows, tail(out + e, 6)))
+        void_tok = {"void-no-outage": "VOID-NO-OUTAGE", "void-short": "VOID-SHORT", "void-stall": "VOID-STALL", "void-harness": "VOID-HARNESS"}
+        if path == "full":
+            check(f"{tag}: clean rows: every row VALID, no replacement, REJOINSTAGE HOLDS for o2, o2s, o1s, REJOINFINAL HOLDS, the ledgers carry BLK-KEPT stamps and the score files list per-row clauses",
+                  all(r["status"] == "VALID" for st in RJSTAGES for r in led[st]) and sum(repl.values()) == 0 and all(stage[st].group(1) == "HOLDS" for st in RJSTAGES) and final and final.group(1) == "HOLDS"
+                  and all("BLK-KEPT" in lg[st] for st in RJSTAGES) and "REJOINCLAUSE stage=o2 arm=SR1" in sc["o2"], (final and final.group(0), [stage[st].group(1) for st in RJSTAGES]))
+        if path in void_tok:
+            tok = void_tok[path]
+            n_tok = sum(1 for r in led["o2"] if r["status"] == tok)
+            check(f"{tag}: the injected defect voids exactly one SR1 row as {tok} (the row parser's own reading, executed), the slot is re-run once (REPLACE-RJ, a second row for the slot), the replacement is VALID, the stage still HOLDS and the voids are counted in REJOINVOIDS ({tok}=1 slots_replaced=1)",
+                  n_tok == 1 and repl["o2"] == 1 and all(not any(r["status"] != "VALID" for r in led[st]) for st in ("o2s", "o1s")) and f"{tok}=1" in voids["o2"].group(1) and "slots_replaced=1" in voids["o2"].group(1)
+                  and stage["o2"].group(1) == "HOLDS" and final and final.group(1) == "HOLDS" and sum(1 for r in led["o2"] if r["status"] != "VALID") == 1, (n_tok, repl, voids["o2"] and voids["o2"].group(1), [r["status"] for r in led["o2"]]))
+            if path == "void-harness":
+                check(f"{tag}: a driver rc 127 (could not exec) leaves ABORT-RC in the ledger and the stops line (STOPS-REJOIN counts ABORT-RC=1, the ledger names rc=127), the battery goes on", "ABORT-RC" in lg["o2"] and "rc=127" in lg["o2"] and "ABORT-RC=1" in sc["o2"], sc["o2"][-300:])
+        if path == "session-died":
+            first = [r for r in led["o2"] if r["arm"] == "SR1"][0]
+            check(f"{tag}: SR1's first session dies after the blackout (rc 1, no summary, [RJ] death seen): the row is VALID (not void) and fails `complete`, the slot is NOT replaced, REJOINSTAGE o2 REFUTED with the trace, the other stages HOLD, REJOINFINAL REFUTED",
+                  first["status"] == "VALID" and first["verdict"] == "REFUTED" and "complete" in first["fails"] and repl["o2"] == 0 and all(r["status"] == "VALID" for st in RJSTAGES for r in led[st])
+                  and stage["o2"].group(1) == "REFUTED" and "REJOINTRACE stage=o2 arm=SR1" in sc["o2"] and "fails=complete" in sc["o2"] and stage["o2s"].group(1) == "HOLDS" and stage["o1s"].group(1) == "HOLDS"
+                  and final and final.group(1) == "REFUTED", (first["status"], first["fails"], repl, stage["o2"].group(1), final and final.group(0)))
+        if path == "refuted":
+            check(f"{tag}: SR1's first row returns 4.8 s after the restore (bound 2.52 s + sampling): REJOINSTAGE o2 REFUTED with the failed clause and the row's [RJ] trace (REJOINTRACE + RJTRACE lines), the other stages HOLD, REJOINFINAL REFUTED; a REFUTED verdict is not a failed session (rc 0)",
+                  stage["o2"].group(1) == "REFUTED" and "REJOINTRACE stage=o2 arm=SR1" in sc["o2"] and "RJTRACE SR1" in sc["o2"] and "fails=return" in sc["o2"] and stage["o2s"].group(1) == "HOLDS" and stage["o1s"].group(1) == "HOLDS"
+                  and final and final.group(1) == "REFUTED", (stage["o2"].group(1), final and final.group(0), sc["o2"][-400:]))
+        if path == "not-shown":
+            check(f"{tag}: every SR1 row is VOID-NO-OUTAGE (two slots re-run, the third not: the replacement cap): 0 valid of 3 -> REJOINSTAGE o2 NOT SHOWN, never HOLDS; REJOINFINAL NOT SHOWN",
+                  stage["o2"].group(1) == "NOT SHOWN" and "VOID-NO-OUTAGE=5" in voids["o2"].group(1) and repl["o2"] == 2 and final and final.group(1) == "NOT SHOWN" and stage["o2s"].group(1) == "HOLDS", (stage["o2"].group(1), voids["o2"].group(1), repl, final and final.group(0)))
+        EXECUTED.add((plan, path))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def case(plan, path):
+    if plan == "rejoin-1":
+        return caseRJ(plan, path)
     if plan in ALL67:
         return case67(plan, path)
     if plan == "63":
@@ -3870,7 +4046,7 @@ def want(name):
     return sel is None or name in sel
 
 
-all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "70a", "67pre", "67", "67g", "67x") for v in hp.HARNESS_PATHS[p]]
+all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "70a", "67pre", "67", "67g", "67x", "rejoin-1") for v in hp.HARNESS_PATHS[p]]
 phase1 = [(p, v) for p, v in all_cases if not v.startswith("prior-tests") and not (p == "64" and v in P64_AFTER) and not (p == "65" and v in P65_AFTER) and p not in ("67g", "67x")]
 phase2 = [(p, v) for p, v in all_cases if v.startswith("prior-tests") or (p == "64" and v in P64_AFTER) or (p == "65" and v in P65_AFTER) or p in ("67g", "67x")]      # plan 67's launches (67g, 67x) consume the rehearsal's binaries and tools result (REH67); plan 64's launch cases consume the rehearsal's binaries and tools result (REH64)
 t_all = time.time()
@@ -3999,6 +4175,6 @@ if not only:
     check("a changed byte in Cargo.lock, a Cargo.toml, vendor/ or the math / wasm sources each invalidates the suite reuse (ABORT-TESTS)", EXTRA_DONE == set(EXTRA_MISMATCH), set(EXTRA_MISMATCH) ^ EXTRA_DONE)
     check("ADR-0080's flake rule runs in run_suites: a flake outside quarantine.txt aborts (flake-not-quarantined), one on it is recorded and passes (flake-quarantined)", FLAKE_DONE == set(EXTRA_FLAKE), set(EXTRA_FLAKE) ^ FLAKE_DONE)
     check("HARNESS_PATHS covers exactly the candidate plans of run_all (41c, 41d, 46, 47, 48, 52, 53, 54, 54b, 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65) -- the plans LD_REHEARSE is defined for (LD_PRIOR_TESTS: all but 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65, whose reuse is the reference manifest or none)",
-          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "70a", "67pre", "67", "67g", "67x"})
+          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "70a", "67pre", "67", "67g", "67x", "rejoin-1"})
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
