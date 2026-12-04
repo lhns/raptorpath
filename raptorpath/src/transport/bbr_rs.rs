@@ -290,6 +290,8 @@ pub(crate) struct RsBandwidthEstimation {
     app_limited_until: Option<u64>,
     /// The latest acked packet's send-time stamp (read by the Startup full-bandwidth clause).
     last_ack_app_limited: bool,
+    /// The pipe was found empty at the end of an ACK event: the next send restarts it.
+    pipe_idle: bool,
     // DIAG counters (test/observability only — never gate control).
     samples_generated: u64,
     samples_rejected_interval: u64,
@@ -310,8 +312,11 @@ impl RsBandwidthEstimation {
     pub(crate) fn on_sent(&mut self, now: Instant) {
         // Pipe (re)start: nothing tracked in flight -> the send burst and
         // the delivery clock restart here (BBR: if packets_in_flight == 0,
-        // C.first_sent_time = C.delivered_time = P.time_sent).
-        if self.sent.is_empty() {
+        // C.first_sent_time = C.delivered_time = P.time_sent). The ring is
+        // never empty after the first ack (it keeps the last acked record),
+        // so a drained pipe is reported by `note_idle`.
+        let idle = std::mem::take(&mut self.pipe_idle);
+        if self.sent.is_empty() || idle {
             self.first_sent_time = Some(now);
             self.delivered_time = Some(now);
         }
@@ -417,6 +422,12 @@ impl RsBandwidthEstimation {
     /// Witness counters `(sends_marked, bubbles_opened, rejected_app_limited)`. Observation only.
     pub(crate) fn al_witness(&self) -> (u64, u64, u64) {
         (self.sends_marked, self.bubbles_opened, self.samples_rejected_app_limited)
+    }
+
+    /// The connection had nothing in flight at the end of an ACK event: the next
+    /// send restarts the pipe.
+    pub(crate) fn note_idle(&mut self) {
+        self.pipe_idle = true;
     }
 
     /// Whether the latest acked packet was sent app-limited.
@@ -1034,6 +1045,9 @@ impl BbrRs {
         if app_limited {
             self.max_bandwidth.mark_app_limited(in_flight);
         }
+        if self.config.idle_restart && in_flight == 0 {
+            self.max_bandwidth.note_idle();
+        }
         let bytes_acked = self.max_bandwidth.bytes_acked_this_window();
         if self.mode == Mode::ProbeRtt {
             self.probe_rtt_bytes += bytes_acked;
@@ -1338,6 +1352,10 @@ pub struct BbrRsConfig {
     /// installs its minimum (default 1). A diagnostic arm: one rule,
     /// parameterised by the count.
     probe_rtt_rounds: u32,
+    /// `RWM_BBRRS_IDLE_RESTART` (off): the delivery-rate sampler restarts its send
+    /// burst and delivery clock when the pipe drained (in-flight 0 at an ACK
+    /// event's end), as BBR does at `packets_in_flight == 0`. An experiment arm, not a dial.
+    idle_restart: bool,
     /// Test-only override of the ProbeRtt window factor f (mutation checks).
     #[cfg(test)]
     probe_rtt_gain: f32,
@@ -1348,6 +1366,9 @@ pub struct BbrRsConfig {
     #[cfg(test)]
     pub(crate) plant: Option<Arc<std::sync::Mutex<Option<Duration>>>>,
 }
+
+/// Name of the env var behind [`BbrRsConfig::idle_restart`].
+const IDLE_RESTART_ENV: &str = "RWM_BBRRS_IDLE_RESTART";
 
 /// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
 const PROBE_RTT_ROUNDS_ENV: &str = "RWM_BBR_PROBERTT_ROUNDS";
@@ -1363,6 +1384,7 @@ impl Default for BbrRsConfig {
             initial_window: K_MAX_INITIAL_CONGESTION_WINDOW * BASE_DATAGRAM_SIZE,
             clock: None,
             probe_rtt_rounds: resolve_probe_rtt_rounds(std::env::var(PROBE_RTT_ROUNDS_ENV).ok().as_deref()),
+            idle_restart: crate::config::env_flag(IDLE_RESTART_ENV, false),
             #[cfg(test)]
             probe_rtt_gain: K_PROBE_RTT_GAIN,
             #[cfg(test)]
@@ -1388,6 +1410,13 @@ impl BbrRsConfig {
         self
     }
 
+    /// `RWM_BBRRS_IDLE_RESTART` under test.
+    #[cfg(test)]
+    pub(crate) fn with_idle_restart(mut self, on: bool) -> Self {
+        self.idle_restart = on;
+        self
+    }
+
     /// The reversion switches under test.
     #[cfg(test)]
     pub(crate) fn with_rev(mut self, rev: Rev) -> Self {
@@ -1398,6 +1427,11 @@ impl BbrRsConfig {
     /// The ProbeRtt round count, for the construction echo.
     pub(crate) fn probe_rtt_rounds(&self) -> u32 {
         self.probe_rtt_rounds
+    }
+
+    /// `RWM_BBRRS_IDLE_RESTART`, for the construction echo.
+    pub(crate) fn idle_restart(&self) -> bool {
+        self.idle_restart
     }
 
     fn clk(&self) -> Instant {
