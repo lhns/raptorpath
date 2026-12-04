@@ -530,6 +530,7 @@ const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
     ("RWM_L0_NETEM", "L0 sim harness knob, no engine gate"),
     ("RWM_L0_SEED", "L0 sim harness knob, no engine gate"),
+    ("RWM_RATE_TSEND", "test-seams arm: its [SPAN] tsend= token is the echo (on only; the off arm reads the shipped law)"),
 ];
 
 #[cfg(test)]
