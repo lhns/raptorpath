@@ -763,3 +763,59 @@ impl Cadence {
         (holes, pivots, tail_holes)
     }
 }
+
+// ── [ACCT-RX] (debug builds and test-seams) ───────────────────────────────
+
+/// The receiver's delivered-frontier readout for the account tests: a task
+/// prints `[ACCT-RX] frontier=<n>` on change (50 ms poll) and once more,
+/// marked `final=1`, when the loop is gone. A no-op type in release builds
+/// without `test-seams`.
+#[cfg(any(debug_assertions, feature = "test-seams"))]
+pub(super) struct AcctRx(std::sync::Arc<std::sync::atomic::AtomicU64>);
+
+#[cfg(any(debug_assertions, feature = "test-seams"))]
+impl AcctRx {
+    pub(super) fn spawn() -> Self {
+        let a = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let t = a.clone();
+        tokio::spawn(async move {
+            let mut last = u64::MAX;
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let f = t.load(std::sync::atomic::Ordering::Relaxed);
+                let dead = std::sync::Arc::strong_count(&t) == 1;
+                if f != last || dead {
+                    crate::readout!("[ACCT-RX] frontier={}{}", f, if dead { " final=1" } else { "" });
+                    last = f;
+                }
+                if dead {
+                    break;
+                }
+            }
+        });
+        Self(a)
+    }
+
+    pub(super) fn store(&self, frontier: u64) {
+        self.0.store(frontier, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub(super) fn exit_line(&self, frontier: u64, holes_given_up: u64) {
+        crate::readout!("[ACCT-RX] frontier={} holes_given_up={} final=1", frontier, holes_given_up);
+    }
+}
+
+#[cfg(not(any(debug_assertions, feature = "test-seams")))]
+pub(super) struct AcctRx;
+
+#[cfg(not(any(debug_assertions, feature = "test-seams")))]
+impl AcctRx {
+    #[inline(always)]
+    pub(super) fn spawn() -> Self {
+        Self
+    }
+    #[inline(always)]
+    pub(super) fn store(&self, _frontier: u64) {}
+    #[inline(always)]
+    pub(super) fn exit_line(&self, _frontier: u64, _holes_given_up: u64) {}
+}
