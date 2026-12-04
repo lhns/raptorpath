@@ -1,11 +1,15 @@
 //! The `[HOFF]` gauge line: the hand-off reserve's quantities (paper §6.8,
-//! revision 4), REPORTED ONLY. No decision reads anything here; `gate=off`
-//! says so.
+//! revision 4), REPORTED ONLY. No decision reads anything here: the law (the
+//! readings `PathIn`, R, L, β) lives in `hoff_gate`, which this module calls
+//! to print the same quantities. `gate=off` prints a shadow of them from the
+//! gauge's own windows; with `RWM_HOFF_GATE` the line carries the gate's state
+//! instead (`gate=on`).
 //!
 //! It rides the `[DIAG]` cadence and gate (`RWM_DIAG`, one `report()` call per
 //! sender-loop iteration under `pol.diag_on`), so the shipped path pays
-//! nothing. The producer-side inputs (`HoffCounters` on the path view) are
-//! counted only when `RWM_DIAG` was on at construction.
+//! nothing. The gauge-only inputs (`HoffCounters` on the path view) are
+//! counted only when `RWM_DIAG` was on at construction; the law's inputs ride
+//! the gate arm.
 //!
 //! ```text
 //!   B_i  = staged_i − tx_i                  producer's datagrams handed to the owner minus quinn's DATAGRAM frames sent
@@ -18,8 +22,9 @@
 //! same p99 over a shorter span):
 //!   * τ̂_p: p99 of the producer's realized wait per `paused`-arm wake (the 1 ms
 //!     backpressure poll), floored at 1 ms; no sample = cold start = floor.
-//!   * τ̂_o: the owner's republish timer does not exist yet (it ships with the
-//!     gate commit): printed as `assumed`, 2 ms, floored at 1 ms.
+//!   * τ̂_o: gate off, the shadow assumes 2 ms (printed `assumed`, floored at 1 ms);
+//!     gate on, the p99 of the owner's republish-timer wait (`meas`; `floor`
+//!     before a sample).
 //!   * ℓ̂_p: p99 of the producer's loop-body time per iteration.
 //!   * ℓ̂_o: p99 of the owner's work in its data-drain arm plus the publish
 //!     (log2/2 histogram, bucket upper edge, so within 41 %); other arms are
@@ -62,36 +67,20 @@
 //!   * `owner_timer_wakes` = the owner's republish-timer wakes (0 with the gate off);
 //!     `owner_timer_idle` (gate on only) = those wakes after which the owner published nothing;
 //!     with `RWM_HOFF_GATE` the line prints `gate=on` and the gate's own β, τ̂_o
-//!     (`(meas)`), hand_bind and predicate instead of the shadow model's.
+//!     (`(meas)`), hand_bind and predicate instead of the shadow model's;
+//!     the line then ends with `tau_p_age` / `tau_o_age` (per path, `/`-joined): ms since the
+//!     held τ̂_p / τ̂_o p99 was last recomputed from a non-empty window.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+pub(crate) use super::hoff_gate::PathIn;
+use super::hoff_gate::{beta, hist_p99_s, loop_latency, TIMER_FLOOR_S};
+
 /// Samples kept per window (a turn beyond it still counts).
 const MAX_SAMPLES: usize = 1 << 15;
-/// Quinn's pacer refill gain (RFC 9002 §7.7).
-const PACER_GAIN: f64 = 1.25;
-/// The timer terms' cited period and floor (`poll_1ms`, `VIEW_REFRESH`), s.
-const TIMER_FLOOR_S: f64 = 0.001;
 /// τ̂_o until the owner's republish timer exists, s.
 const OWNER_TIMER_ASSUMED_S: f64 = 0.002;
-
-/// `R_i = 1.25·cwnd/srtt`, bytes/s. 0 for a path with no RTT yet.
-pub(crate) fn pacer_rate(cwnd_bytes: f64, srtt_s: f64) -> f64 {
-    if srtt_s > 0.0 { PACER_GAIN * cwnd_bytes / srtt_s } else { 0.0 }
-}
-
-/// `L = τ̂_o + ℓ̂_o + τ̂_p + ℓ̂_p` with both timer terms floored at their period;
-/// the flag says a timer term sat at its floor. Seconds.
-pub(crate) fn loop_latency(tau_o: f64, l_o: f64, tau_p: f64, l_p: f64) -> (f64, bool) {
-    let at_floor = tau_o <= TIMER_FLOOR_S || tau_p <= TIMER_FLOOR_S;
-    (tau_o.max(TIMER_FLOOR_S) + l_o + tau_p.max(TIMER_FLOOR_S) + l_p, at_floor)
-}
-
-/// `β = R·L/s`, datagrams. `None` without a datagram size.
-pub(crate) fn beta(r_bps: f64, l_s: f64, s_bytes: f64) -> Option<f64> {
-    (s_bytes > 0.0 && l_s.is_finite()).then(|| r_bps * l_s / s_bytes)
-}
 
 /// Nearest-rank quantile of an ascending slice (`q` in 0..=1).
 pub(crate) fn quantile<T: Copy + Default>(sorted: &[T], q: f64) -> T {
@@ -100,82 +89,6 @@ pub(crate) fn quantile<T: Copy + Default>(sorted: &[T], q: f64) -> T {
     }
     let i = ((sorted.len() as f64 * q).ceil() as usize).clamp(1, sorted.len()) - 1;
     sorted[i]
-}
-
-/// p99 (upper bucket edge, s) of the window delta of a cumulative histogram.
-pub(crate) fn hist_p99_s(now: &[u64], prev: &[u64]) -> f64 {
-    let d: Vec<u64> = now.iter().zip(prev).map(|(a, b)| a.saturating_sub(*b)).collect();
-    let tot: u64 = d.iter().sum();
-    if tot == 0 {
-        return 0.0;
-    }
-    let need = (tot as f64 * 0.99).ceil() as u64;
-    let mut acc = 0;
-    for (k, c) in d.iter().enumerate() {
-        acc += c;
-        if acc >= need {
-            return crate::transport::io_owner::WorkHist::upper_ns(k) / 1e9;
-        }
-    }
-    0.0
-}
-
-/// One path's raw readings at a turn (cumulative counters, as published).
-#[derive(Clone, Copy, Default, Debug)]
-pub(crate) struct PathIn {
-    pub staged: u64,
-    pub staged_bytes: u64,
-    /// quinn's DATAGRAM frames sent (the owner's snapshot).
-    pub tx: u64,
-    /// Datagrams quinn accepted (`RWM_DIAG` audit).
-    pub hand: u64,
-    /// The view's snapshot cwnd (used until the probe has published a window).
-    pub cwnd: u64,
-    /// The controller's `window()` as the probe last published it.
-    pub qwin: u64,
-    pub srtt_us: u64,
-    pub qinfl: u64,
-    /// Cumulative bytes quinn acked on this path (the probe's `on_ack`), reported only.
-    pub qacked: u64,
-    /// Bytes in flight read live: sent − acked − lost, published from `on_sent`, `on_ack` and
-    /// `on_congestion_event` (a gauge: no decision reads it).
-    pub qf: u64,
-    pub end_acks: u64,
-    pub app_limited_acks: u64,
-    pub polls: u64,
-    pub tx_batches: u64,
-    pub tx_dgrams: u64,
-    /// Datagrams the owner discarded before quinn (send errors, shim loss).
-    pub dropped: u64,
-    /// Datagrams quinn accepted and discarded without a tx (the owner's count).
-    pub quinn_discards: u64,
-    /// Datagrams the owner handed to quinn (`send_datagram` `Ok`).
-    pub handed: u64,
-    /// Datagrams staged by kind, cumulative: first, resend, repair, control.
-    pub kinds: [u64; 4],
-    /// The owner's longest drain-to-drain gap since the last take, µs. Zero in
-    /// a plain read; the gate's end-of-turn read fills it (it takes it).
-    pub own_gap_us: u64,
-}
-
-impl PathIn {
-    pub(crate) fn backlog(&self) -> u64 {
-        self.staged
-            .saturating_sub(self.tx.saturating_add(self.dropped).saturating_add(self.quinn_discards))
-    }
-    /// Staged datagrams the owner has not yet handed to quinn (or dropped).
-    pub(crate) fn pending(&self) -> u64 {
-        self.staged.saturating_sub(self.handed.saturating_add(self.dropped))
-    }
-    pub(crate) fn dgram_size(&self) -> f64 {
-        if self.staged > 0 { self.staged_bytes as f64 / self.staged as f64 } else { 0.0 }
-    }
-    pub(crate) fn window(&self) -> u64 {
-        if self.qwin > 0 { self.qwin } else { self.cwnd }
-    }
-    pub(crate) fn rate(&self) -> f64 {
-        pacer_rate(self.window() as f64, self.srtt_us as f64 / 1e6)
-    }
 }
 
 #[derive(Default)]
@@ -558,27 +471,6 @@ fn f2(v: f64) -> String {
 }
 
 impl HoffGauge {
-    /// The gate's decision reads only its inputs: `admits` and `beta_of` use the
-    /// backlog (staged, tx, dropped, quinn's discards), the datagram size (staged,
-    /// staged bytes), the window (`qwin`, else the snapshot's cwnd) and srtt. The rest of
-    /// [`Self::read`] (about 14 more atomics, most of them written by the owner and
-    /// quinn's driver) is gauge-only and left at zero.
-    pub(crate) fn read_decision(view: &crate::transport::io_owner::PathView) -> PathIn {
-        use std::sync::atomic::Ordering::Relaxed;
-        let h = &view.hoff;
-        PathIn {
-            staged: h.staged.load(Relaxed),
-            staged_bytes: h.staged_bytes.load(Relaxed),
-            tx: view.frame_stats().map_or(0, |(_, tx)| tx),
-            cwnd: view.path_stats().map_or(0, |p| p.0),
-            qwin: h.qwin.load(Relaxed),
-            srtt_us: view.rtt().map_or(0, |d| d.as_micros() as u64),
-            dropped: h.dropped.load(Relaxed),
-            quinn_discards: h.quinn_discards.load(Relaxed),
-            ..PathIn::default()
-        }
-    }
-
     /// Read one path view's raw counters.
     pub(crate) fn read(view: &crate::transport::io_owner::PathView) -> PathIn {
         use std::sync::atomic::Ordering::Relaxed;
@@ -611,6 +503,7 @@ impl HoffGauge {
 
 #[cfg(test)]
 mod tests {
+    use super::super::hoff_gate::pacer_rate;
     use super::*;
 
     const S: f64 = 1233.0;
