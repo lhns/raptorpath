@@ -18,6 +18,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import l1common as lc  # noqa: E402
+import offbulk_b1 as b1  # noqa: E402
 import offbulk_gauge as og  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
 import plan_offbulk as po  # noqa: E402
@@ -33,10 +34,11 @@ from threadp1_parse import inorder_delay_stats, last_tick_s  # noqa: E402
 LABELS = ("VOID-WITNESS", "VOID-INERT", "VOID-NOREPAIR", "VOID-NOREPAIR-RX", "VOID-RHO")
 INFRA, CRASH = s69.INFRA, s69.CRASH
 C2_ONLY = "c2-100"
+CUM_BINDS = ("rwz", "swp")      # the bounds whose bind gauge is a cumulative binds/calls/mass triple
 
 
 def _register():
-    for a in ("B", "C", "Z", "G", "P") + po.C_ARMS:
+    for a in ("B", "C", "Z", "G", "P") + tuple(po.TWIN_ARMS) + po.C_ARMS:
         pp.AFAM.setdefault(a, "CAND")      # place38_parse reads the gate family of an arm name (plan 69's s69_score._register does the same for its arms): the off-Bulk arms carry no gate arm
 
 
@@ -75,15 +77,27 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     r7 = s67.readings(cli, srv, samples=False)
     w["wr_cli"], w["wr_srv"], w["pace_echo"], w["pace_gate_cli"] = r7.get("wr_cli"), r7.get("wr_srv"), r7.get("pace_echo"), r7.get("pace_gate_cli")
     w["fill_coded"], w["rr_med"] = r7.get("fill_coded"), r7.get("rr_med")
+    w["ack_merge"], w["release_1to1"] = lc.gate_tok(cli, "RWM_ACK_MERGE"), lc.gate_tok(cli, "RWM_RELEASE_1TO1")      # [GATES]: the changed charge / release paths are defined under ack merge on and the 1-to-1 release off
+    if arm in po.TWIN_ARMS:      # R2's twins (stage E): the account lines the R2-HOLD readings come from
+        for k in ("acct", "acct_rx", "acct_U", "acct_label", "acct_identity", "acct_delivered"):
+            w[k] = r7.get(k)
     law = reg.get("law")
     members = reg.get("members") or []
     if members:      # a batch: every member's gauge on every row it prints on (6.1); w["law"] is the last member's, the one S adds over S-1
         def _val(spec):
             tok = spec.get("base_token") if (spec.get("base_token") and arm == "B") else spec["token"]      # BASE's own token for the same quantity (`p0:infl=`), not an assumed zero
+            if spec.get("stat") in ("median", "max"):      # the row statistic of a level gauge (`infl=`: the post-boot median, 5 s on): the last tick is the drained count at the row's end
+                return b1.row_stat(cli, tok, spec["stat"])
             return og.read_field(cli, tok, spec.get("field")) if "<i>" in tok or spec.get("field") else og.read_token(cli, tok)
         row["law"] = {}
         for m in members:
             row["law"][m["law"]["key"]] = _val(m["law"])
+            if m["law"].get("ran_via"):      # "ran" is another reading: the changed charge paths fired on the row (retransmits; the margin half has no token and is reported unread)
+                cw = b1.charge_witness(cli)
+                row["law"][m["law"]["ran_key"]] = cw["ran"]
+                row["charge_witness"] = cw
+            if m["law"].get("stat") == "median":
+                row["law"][m["law"]["key"] + "^max"] = b1.row_stat(cli, m["law"]["token"], "max")      # the row's maximum beside its median (reported)
             for c in m.get("conds") or []:
                 row["law"][c["key"]] = _val(c)
         w["law"] = row["law"][members[-1]["law"]["key"]]
@@ -103,12 +117,21 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         ws = offbulk_windows.wire_series(wire or [], 0)      # the sampler's own null check (the rehearsal reads it): samples, and the egress they saw
         row["wire_n"], row["wire_egress"] = len(ws), (ws[-1][1] - ws[0][1]) if ws else 0
         row["wire_ticks"] = sum(1 for x in (wire or []) if x.startswith("TICK "))
-    row["bind"] = {g.rstrip("="): og.bind_fraction(cli, g) for _, g in (reg.get("bounds") or []) if g}
+    row["bind"] = {g.rstrip("="): og.bind_fraction(cli, g) for _, g in (reg.get("bounds") or []) if g and g.rstrip("=") not in CUM_BINDS}
+    row["bindx"] = {}
+    for _, g in (reg.get("bounds") or []):      # a cumulative bind gauge (rwz=, swp=): delta binds / delta calls plus the mass, per path (offbulk_b1.cum_bind); row["bind"] holds the row's combined fraction
+        if g and g.rstrip("=") in CUM_BINDS:
+            cb = b1.cum_bind(cli, g.rstrip("="))
+            row["bindx"][g.rstrip("=")] = cb
+            row["bind"][g.rstrip("=")] = None if cb is None else cb["frac"]
+    if row["bindx"]:
+        row["copa_cap"] = b1.copa_cap(cli)      # reported as GUARD-BIND copa-cap, never a class
+    if "IFD-ID" in (po.fixes_of(reg) or ()) and arm != reg.get("base_arm", "B"):      # the arms that print ifd= (S-1 and S); B is not read
+        row["ifd_id"] = b1.ifd_id(cli)
     row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (truth_check: the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     if cell == C2_ONLY:
-        tcr = tcount.read_tcount(cli)      # ONE quantity per label: `tcount_ratio` is the fixed count over n - E (ifd=, the arms that print it); BASE's infl / sout is another quantity, its own field, never compared under one name
-        row["tcount_ratio"] = tcr["ratio"] if tcr["source"] == "ifd" else None
-        row["tcount_infl_ratio"] = tcount.read_tcount(cli, source="infl")["ratio"]
+        tcr = tcount.read_tcount(cli)      # one quantity on every arm: infl / sout on flat pairs (count > 100 at both ticks); reported, no band (no ifd branch)
+        row["tcount_ratio"], row["tcount_pairs"] = tcr["ratio"], tcr["pairs"]
     if stage in po.PACED:
         tok = [x.split("=", 1)[1] for x in (spec[3] if spec else []) if x.startswith("RWM_PERF_RATE_MBIT=")]
         w["pace_ok"] = bool(w["pace_echo"]) and bool(tok) and w["pace_gate_cli"] == tok[0]

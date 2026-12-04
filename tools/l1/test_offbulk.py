@@ -194,9 +194,9 @@ res = run(stages={"R": rt_c, "A": synth("c2-100", ARMS, law=GA)})
 check("T-complete: a CAND crash where every BASE row completes is ABS-FAIL", res.verdict == "ABS-FAIL" and any(a["clause"] == "T-complete" for a in res.abs_lines), (res.verdict, res.fired))
 tc_rows = synth("c2-100", ARMS, law=GA, extra={"C": {"tcount_ratio": 0.5}, "B": {"tcount_ratio": 0.02}})
 res = run(reg={"fixes_input": "T-count"}, stages={"A": tc_rows})
-check("T-count banded in the guard that fixes it: CAND out of [0.90, 1.10] is ABS-FAIL", res.verdict == "ABS-FAIL" and any(a["clause"] == "T-count" for a in res.abs_lines))
+check("T-count is REPORTED, never banded (batch 1: no band yet): a CAND reading of 0.5 is a GUARD-ABS line with verdict REPORTED / UNBANDED and no ABS-FAIL", res.verdict != "ABS-FAIL" and any(a["clause"] == "T-count" and a["band"] is None and a["verdict"] in ("REPORTED", "UNREAD") for a in res.abs_lines), (res.verdict, res.abs_lines))
 res = run(reg={"fixes_input": "T-count"}, stages={"A": synth("c2-100", ARMS, law=GA, extra={"C": {"tcount_ratio": 1.02}, "B": {"tcount_ratio": 0.02}})})
-check("... and in band it passes", res.verdict == "PASS", (res.verdict, res.fired))
+check("... in band or out, the verdict is the same", res.verdict == "PASS", (res.verdict, res.fired))
 
 # ---- held cells --------------------------------------------------------------------------------------------------------------------------------
 HELD = {"B": [1.8] * 12, "C": [1.8] * 12}

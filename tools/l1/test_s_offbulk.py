@@ -137,10 +137,10 @@ check("T: fewer than 5 transfers a seat is UNSCOREABLE; a refusal not as registe
 import tcount  # noqa: E402
 lines = open(os.path.join(FX, "diag_c2_excerpt.log")).read().splitlines()
 r = tcount.read_tcount(lines)
-check("T-count (BASE shape, no ifd=): infl / sout on flat-outstanding pairs, the median over the row", r["source"] == "infl/sout" and r["pairs"] >= 10 and 0.0 < r["ratio"] < 1.0, r)
-cand = ["[DIAG] t=%d.0s p0:infl=%d/sinfl=0/bdp1(cap0) sout=2000 khr=1.00 ifd=%d/%d rwz=0/0/m0" % (i, 1500 + i, 1990 + i % 3, 2000) for i in range(12)]
+check("T-count (BASE shape): infl / sout on flat pairs (count > 100 at both ticks), the median over the row", r["pairs"] >= 1 and 0.0 < r["ratio"] < 1.0, r)
+cand = ["[DIAG] t=%d.0s p0:infl=%d/sinfl=0/bdp1(cap0) sout=2000 khr=1.00 ifd=%d rwz=0/0/m0 swp=0/0/m0" % (i, 1990 + i % 3, 1990 + i % 3) for i in range(12)]
 r = tcount.read_tcount(cand)
-check("T-count (CAND shape, ifd=<I>/<n - E>): the gauge's own count over n - E, in [0.90, 1.10]", r["source"] == "ifd" and 0.99 < r["ratio"] < 1.01 and r["pairs"] == 11, r)
+check("T-count (S-1 / S shape): the same infl / sout on every arm, whatever `ifd=` prints (no ifd branch)", 0.99 < r["ratio"] < 1.01 and r["pairs"] == 11, r)
 moving = ["[DIAG] t=%d.0s p0:infl=100/sinfl=0/bdp1(cap0) sout=%d khr=1.00" % (i, 1000 + 100 * i) for i in range(6)]
 check("T-count: outstanding that moves by more than 20 between ticks, or sits at or under 100, reads None (no flat pair)", tcount.read_tcount(moving)["ratio"] is None and tcount.read_tcount(["[DIAG] t=1.0s p0:infl=5/sinfl=0/bdp1(cap0) sout=50", "[DIAG] t=2.0s p0:infl=5/sinfl=0/bdp1(cap0) sout=50"])["ratio"] is None)
 
