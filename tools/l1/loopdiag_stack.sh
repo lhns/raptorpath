@@ -244,7 +244,8 @@ for _st in "${SKSTAGES[@]}"; do
 done
 if [ "${#_args[@]}" -gt 0 ]; then
   _stopflag=(); [ "${#SKSTOPPED[@]}" = 0 ] || _stopflag=(--stops "${#SKSTOPPED[@]}")
-  if ! python3 ./stack_score.py score --label "$SKSESSION" ${_stopflag[@]+"${_stopflag[@]}"} --out "$RUN/score-stack.txt" "${_args[@]}" > "$RUN/score-stack.err" 2>&1; then
+  _shaenv=(); for _s in "${!SKSHA[@]}"; do _shaenv+=("LD_SHA_$_s=${SKSHA[$_s]}"); done      # the scorer compares each row's bin_sha with PIN_SHA (with LD_TEST_SEAMS=1, with these stub shas)
+  if ! env ${_shaenv[@]+"${_shaenv[@]}"} python3 ./stack_score.py score --label "$SKSESSION" ${_stopflag[@]+"${_stopflag[@]}"} --out "$RUN/score-stack.txt" "${_args[@]}" > "$RUN/score-stack.err" 2>&1; then
     era "ABORT-SCORE plan $PLAN: stack_score.py exited non-zero ($RUN/score-stack.err): a harness fault, not a verdict"; SKBAD+=("stack-score")
   else
     cat "$RUN/score-stack.txt" >> "$RUN/score.txt"
