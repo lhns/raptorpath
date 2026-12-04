@@ -35,7 +35,20 @@ fn a_refused_symbol_is_resent_and_the_reliable_transfer_completes() {
             ("SIM_WALL_S", "60".into()),
         ],
     });
-    assert_eq!(r.outcome, "client_ok", "a refused symbol stalled the reliable transfer");
+    let tail: Vec<&str> = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[CTLD]") || l.starts_with("[WEDGE]") || l.starts_with("[ACCT"))
+        .collect();
+    let n = tail.len().saturating_sub(12);
+    assert_eq!(
+        r.outcome,
+        "client_ok",
+        "a refused symbol stalled the reliable transfer:
+{}",
+        tail[n..].join("
+")
+    );
     let refused = r
         .log
         .lines()
