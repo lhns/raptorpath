@@ -297,6 +297,9 @@ pub(crate) async fn run_receiver(
     // best-effort datagrams, and a lost gap report must not leave
     // recovery to the sender's single-seq tail sweep alone.
     let mut last_hole_nack_at = crate::clock::now();
+    // When the receiver last asked for a repair (arm (A)/(B) request, data or
+    // timer arm): the next timer-driven request is due one refresh later.
+    let mut last_request_at: Option<std::time::Instant> = None;
     // Track received seqs for WindowNack gap reporting
     // A ring bitmap (threading R1; `net/seq_bits.rs`), not a tree: no node
     // allocation per seq, O(words) range reads.
@@ -618,6 +621,7 @@ pub(crate) async fn run_receiver(
                     };
                     if recv_transport.send_control_datagram(&mut acks.borrow_mut(), $pid, msg).is_ok() {
                         blk.req_sent += 1;
+                        last_request_at = Some(now_rq);
                     }
                 }
             }
@@ -744,7 +748,9 @@ pub(crate) async fn run_receiver(
                     );
                     // ── Request arm (A): the deadline term (paper §7.6) ──
                     //
-                    //     deadline = min( refresh ,  earliest A_hat + l* )
+                    //     deadline = min( refresh ,
+                    //                     max( earliest A_hat + l* ,
+                    //                          last_request_at + refresh ) )
                     //
                     // The refresh cadence is clocked by the last report, so a
                     // hole that gets no further arrivals — exactly the case
@@ -753,17 +759,23 @@ pub(crate) async fn run_receiver(
                     // could be asked for. `earliest A_hat + l*` is the instant
                     // the oldest open hole becomes requestable, and taking the
                     // `min` makes `l >= l*` the binding condition rather than
-                    // an upper bound on it.
+                    // an upper bound on it. The `max` keeps a hole that stays
+                    // open past `A_hat + l*` from pulling the deadline into
+                    // the past on every pass (a busy loop): once a request has
+                    // gone, the next is due one refresh later.
                     //
                     // Arm absent ⇒ this reduces to `last_hole_nack_at +
                     // refresh`, with no allocation and no clock read.
                     let mut hole_deadline = last_hole_nack_at + refresh;
                     if recv_request_law {
                         if let Some(a_hat) = blk.succ.oldest_open_at() {
-                            let due = a_hat
+                            let mut due = a_hat
                                 + Duration::from_micros(
                                     blk.late.request_lateness().0.unwrap_or(0),
                                 );
+                            if let Some(last) = last_request_at {
+                                due = due.max(last + refresh);
+                            }
                             if due < hole_deadline {
                                 hole_deadline = due;
                             }
@@ -859,6 +871,7 @@ pub(crate) async fn run_receiver(
                 // the EVICT policy's move and is structurally skipped here.
                 if recv_window_reliable {
                     last_hole_nack_at = crate::clock::now();
+                    last_request_at = Some(last_hole_nack_at);
                     // Wedge forensics: the frontier is stalled (this arm only
                     // fires with a pending hole). Once frozen > 1 s, name the
                     // blocker's receiver-side state once per second.
