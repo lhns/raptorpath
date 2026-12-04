@@ -184,13 +184,15 @@ pub(crate) fn poll_armed(tx_paused: bool, gate_paused: bool) -> bool {
 
 /// The latest p99 over the last second of samples, held through silence.
 #[derive(Default)]
-struct Roll {
+pub(crate) struct Roll {
     s: VecDeque<(u64, u32)>,
     held: Option<f64>,
+    /// Reused selection buffer (no allocation per refresh).
+    scratch: Vec<u32>,
 }
 
 impl Roll {
-    fn push(&mut self, now_us: u64, v_us: u64) {
+    pub(crate) fn push(&mut self, now_us: u64, v_us: u64) {
         if self.s.len() >= MAX_SAMPLES {
             self.s.pop_front();
         }
@@ -199,15 +201,18 @@ impl Roll {
 
     /// p99 (seconds), nearest rank. An empty window holds the last estimate
     /// (silence leaves timer latency unchanged); `None` before any sample.
-    fn p99_s(&mut self, now_us: u64) -> Option<f64> {
+    pub(crate) fn p99_s(&mut self, now_us: u64) -> Option<f64> {
         while self.s.front().is_some_and(|(t, _)| t + WINDOW_US < now_us) {
             self.s.pop_front();
         }
         if !self.s.is_empty() {
-            let mut v: Vec<u32> = self.s.iter().map(|(_, x)| *x).collect();
-            v.sort_unstable();
-            let i = ((v.len() as f64 * 0.99).ceil() as usize).clamp(1, v.len()) - 1;
-            self.held = Some(v[i] as f64 / 1e6);
+            self.scratch.clear();
+            self.scratch.extend(self.s.iter().map(|(_, x)| *x));
+            let n = self.scratch.len();
+            let i = ((n as f64 * 0.99).ceil() as usize).clamp(1, n) - 1;
+            // The i-th smallest, as a full sort would put it there: O(n), not O(n log n).
+            let (_, v, _) = self.scratch.select_nth_unstable(i);
+            self.held = Some(*v as f64 / 1e6);
         }
         self.held
     }

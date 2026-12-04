@@ -13,7 +13,7 @@ use super::emit_source::place_first_send_best;
 use super::hoff::{HoffGauge, PathIn};
 use super::hoff_gate::{
     admits, classify_first_send, owner_republishes, poll_armed, quinn_discards_found, r_eff, Bypass, FsClass, Grant,
-    HandoffGate, Terms,
+    HandoffGate, Roll, Terms,
 };
 use crate::transport::io_owner::{own_gap_us, SendKind};
 use crate::scheduler::{Scheduler, WallClock};
@@ -1589,6 +1589,84 @@ fn gate_cpu_host_bench() {
          send check+granted() {per_send_vec:.0} ns, check+is_granted {per_send_set:.0} ns; \
          producer staged+bytes adds with a writer on the line {shared:.1} ns, 128 B away {apart:.1} ns"
     );
+}
+
+/// The sort-based p99 `Roll::p99_s` replaced (nearest rank over the window's samples).
+fn p99_by_sort(samples: &[(u64, u32)], now_us: u64) -> Option<f64> {
+    let mut v: Vec<u32> = samples.iter().filter(|(t, _)| t + 1_000_000 >= now_us).map(|(_, x)| *x).collect();
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_unstable();
+    let i = ((v.len() as f64 * 0.99).ceil() as usize).clamp(1, v.len()) - 1;
+    Some(v[i] as f64 / 1e6)
+}
+
+/// A xorshift stream (no dependency, fixed seed).
+fn xorshift(s: &mut u64) -> u64 {
+    *s ^= *s << 13;
+    *s ^= *s >> 7;
+    *s ^= *s << 17;
+    *s
+}
+
+/// `Roll::p99_s` (selection) returns exactly the value the sort-based rule gave, over
+/// random sizes, duplicate-heavy and wide value ranges, window expiry and silence
+/// (an empty window holds the last estimate).
+#[test]
+fn roll_p99_equals_the_sort_based_value() {
+    let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+    for round in 0..300u64 {
+        let mut roll = Roll::default();
+        let mut all: Vec<(u64, u32)> = Vec::new();
+        let (mut now, mut held) = (0u64, None);
+        for _step in 0..6 {
+            let n = 1 + (xorshift(&mut rng) % 400) as usize;
+            let range = [3u64, 50, 5_000, u32::MAX as u64][(round % 4) as usize];
+            for _ in 0..n {
+                now += xorshift(&mut rng) % 4_000;
+                let v = xorshift(&mut rng) % range;
+                roll.push(now, v);
+                all.push((now, v as u32));
+            }
+            // a gap that sometimes empties the window
+            now += xorshift(&mut rng) % 1_600_000;
+            let got = roll.p99_s(now);
+            held = p99_by_sort(&all, now).or(held);
+            assert_eq!(got, held, "round {round} now {now} n {}", all.len());
+        }
+    }
+    assert_eq!(Roll::default().p99_s(5), None, "no sample yet");
+}
+
+/// Host ns of one refresh's p99 over a full window: the sort it replaced against the
+/// selection (run with `--ignored --nocapture`; asserts nothing).
+#[test]
+#[ignore]
+fn roll_p99_host_bench() {
+    let mut rng = 0x2545_F491_4F6C_DD1Du64;
+    for n in [256usize, 4096, 16_384] {
+        let mut roll = Roll::default();
+        let mut all: Vec<(u64, u32)> = Vec::new();
+        for k in 0..n as u64 {
+            let v = xorshift(&mut rng) % 20_000;
+            roll.push(k * 50, v);
+            all.push((k * 50, v as u32));
+        }
+        let now = n as u64 * 50;
+        let reps = 2000u32;
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            std::hint::black_box(p99_by_sort(std::hint::black_box(&all), now));
+        }
+        let sort_ns = t.elapsed().as_nanos() as f64 / reps as f64;
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            std::hint::black_box(roll.p99_s(std::hint::black_box(now)));
+        }
+        let sel_ns = t.elapsed().as_nanos() as f64 / reps as f64;
+        println!("ROLLP99-BENCH n={n} sort(old, with its per-call Vec) {sort_ns:.0} ns, select_nth {sel_ns:.0} ns");
+    }
 }
 
 // ── gate-cpu round 2: F2, the deadline follows the last publish ─────────────
