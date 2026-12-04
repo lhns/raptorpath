@@ -392,3 +392,24 @@ Settled by the coordinator in this draft: F1 reported, not scored (O1); the stac
 set v3 with absolute clauses on both arms (O2); A3–A7 cut (O3, O4);
 no F2 (O5); no separate calibration before this session: B′ at G and A c8, the randomised slot design and the exact
 null instead (O6); session 3 reported only (O7).
+
+## 10. Supplement (owner 2026-12-04)
+
+The record of sessions 1 and 2 (pin `98840493`, scored at `706e3a59`) reads NO VERDICT for one reason: the A2
+exposure witness at C c1s is NOT-EXPOSED, because the S row of seed 42, rep 4 shows `qrn < 2` on leg 0 (10 of 12
+completed S rows latched). The owner decided to re-run that group once and to flip the default if the pre-check below
+passes. This section is registered before the re-run and fixes how it is read.
+
+- **What runs.** Stage C, seed 42, rep 4 (the plan's group index 6): every row of that group's slot set, every arm
+  as in the original group, 4 rows (c1s B and S, c1d B and S, in the original group's arm order and binary slots).
+  Same pin `98840493`, the same prebuilt BASE and CAND (sha-checked against `plan_stack.PIN_SHA`), fresh installs, a
+  session of its own (token `stack-sup`, `LD_HARD` = launch + 1 h). It runs once.
+- **Read rule.** SUPPLEMENT-PASS iff the new S row at c1s in that group is LIVE and finishes, its R2b (the max over
+  active legs, as A2 reads it) is <= 0.25, and the exposure witness holds on that row exactly as `exposure_c` and §4
+  define it: `qrn_last >= 2` on every active leg.
+- **The session label is unchanged.** A1 and A2 for the session still count the original rows; the label stays
+  NO VERDICT. The new rows are reported, not merged into the ledgers.
+- **On SUPPLEMENT-PASS** the owner's decision applies: the default flips to `bbr_rs` plus the gate, recorded as an owner
+  decision on a NO VERDICT record plus this supplement.
+- **On anything else** (a void, a DNF, R2b > 0.25, `qrn < 2` on an active leg, a B row that does not finish) the
+  readings go back to the owner. There is no further re-run without the owner.
