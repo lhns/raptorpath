@@ -36,10 +36,15 @@ pub struct ReorderBuffer {
     /// delivered); memory stays bounded by that store's backpressure cap
     /// (un-acked in flight ≤ RELIABLE_STORE_MAX), not by this buffer.
     reliable: bool,
-    /// Furthest a held seq may sit above `next_deliver_seq`: the same window
-    /// the receiver's `received_seqs` ring admits (`seq_bits::MAX_SPAN`). A
-    /// seq at or past it is refused and counted, so the pending ring never
-    /// allocates O(gap) slots for a far-ahead seq.
+    /// Furthest a held seq may sit above `next_deliver_seq`:
+    /// `WIN_STORE_MAX` (`store_cap.rs`), the sender's outstanding-store
+    /// memory ceiling. The sender never has more than that many un-acked
+    /// symbols in flight (its store backpressures at the cap, which the
+    /// store law clamps to `[floor, WIN_STORE_MAX]`; the reliable fallback
+    /// cap is 1024), so a seq further above the frontier is not one this
+    /// receiver legitimately needs to hold. One bound for every hint, δ and
+    /// ρ; a seq at or past it is refused and counted, so the pending ring
+    /// holds at most `WIN_STORE_MAX` slots, never O(gap).
     max_span: u64,
     refused: u64,
 }
@@ -55,7 +60,7 @@ impl ReorderBuffer {
             timeout: Duration::from_millis(timeout_ms),
             max_buffered,
             reliable: false,
-            max_span: super::seq_bits::MAX_SPAN,
+            max_span: super::store_cap::WIN_STORE_MAX as u64,
             refused: 0,
         }
     }
@@ -72,7 +77,7 @@ impl ReorderBuffer {
             timeout: Duration::ZERO, // unused: expiry never gives up on a hole
             max_buffered: usize::MAX,
             reliable: true,
-            max_span: super::seq_bits::MAX_SPAN,
+            max_span: super::store_cap::WIN_STORE_MAX as u64,
             refused: 0,
         }
     }
@@ -128,8 +133,7 @@ impl ReorderBuffer {
             return vec![(seq, data, now)];
         }
         if seq - self.next_deliver_seq >= self.max_span {
-            // Beyond the window `received_seqs` also admits: not held (the
-            // sender's repair path owns it), counted.
+            // Beyond the sender's store ceiling: not held (the repair path owns it), counted.
             self.refused += 1;
             return Vec::new();
         }
@@ -294,11 +298,16 @@ mod tests {
 
     #[test]
     fn a_far_ahead_seq_is_refused_not_allocated() {
-        // The default window is the one `received_seqs` admits.
-        let mut rb = ReorderBuffer::new(100, 8);
-        assert!(rb.push(super::super::seq_bits::MAX_SPAN, Bytes::from_static(b"x")).is_empty());
+        // The default window is the sender's store ceiling.
+        let bound = super::super::store_cap::WIN_STORE_MAX as u64;
+        let mut rb = ReorderBuffer::new_reliable();
+        assert!(rb.push(bound - 1, Bytes::from_static(b"x")).is_empty());
+        assert_eq!((rb.refused(), rb.pending_count()), (0, 1));
+        let first = rb.pending.first().unwrap().0;
+        assert!(rb.pending.last_key().unwrap() - first < bound, "held span within the bound");
+        assert!(rb.push(bound, Bytes::from_static(b"x")).is_empty());
         assert!(rb.push(u64::MAX / 2, Bytes::from_static(b"x")).is_empty());
-        assert_eq!((rb.refused(), rb.pending_count()), (2, 0));
+        assert_eq!((rb.refused(), rb.pending_count()), (2, 1));
         // A small window shows the edge: the last admitted seq holds at most
         // `max_span` slots; the first refused one allocates nothing.
         let mut rb = ReorderBuffer::new_reliable();
