@@ -469,7 +469,8 @@ fn ifd_identity_holds_every_tick_at_two_paths() {
 /// coded share of the sent symbols, Auto and Bulk, three seeds each.
 #[test]
 fn report_count_over_sout() {
-    for (hint, port0) in [("auto", 47_550u16), ("bulk", 47_560)] {
+    // Link loss 1.3 % is the cell of the tests above; 5 % and 10 % raise the coded share.
+    for (hint, loss, port0) in [("auto", 0.013, 47_550u16), ("bulk", 0.013, 47_560), ("auto", 0.05, 47_570), ("auto", 0.10, 47_580), ("bulk", 0.10, 47_590)] {
         let (mut pooled, mut shares) = (Vec::new(), Vec::new());
         for (k, seed) in [42u64, 43, 44].into_iter().enumerate() {
             let r = {
@@ -480,7 +481,7 @@ fn report_count_over_sout() {
                     bytes: 50_000_000,
                     hint,
                     reliable: Some(true),
-                    loss: 0.013,
+                    loss,
                     jitter_ms: 4,
                     limit_s: 40,
                     port: port0 + k as u16,
@@ -492,7 +493,7 @@ fn report_count_over_sout() {
             let (a, b) = (v.first().unwrap(), v.last().unwrap());
             let share = (b.cod - a.cod) as f64 / ((b.src - a.src) + (b.cod - a.cod)).max(1) as f64;
             println!(
-                "[SOUT] {hint} seed={seed}: ticks={} infl/sout median={:.3} p10={:.3} p90={:.3} coded_share={share:.3}",
+                "[SOUT] {hint} loss={loss} seed={seed}: ticks={} infl/sout median={:.3} p10={:.3} p90={:.3} coded_share={share:.3}",
                 ratio.len(),
                 quantile(&mut ratio.clone(), 0.5),
                 quantile(&mut ratio.clone(), 0.1),
@@ -502,7 +503,7 @@ fn report_count_over_sout() {
             shares.push(share);
         }
         println!(
-            "[SOUT] {hint} pooled: ticks={} infl/sout median={:.3} p10={:.3} p90={:.3} coded_share mean={:.3}",
+            "[SOUT] {hint} loss={loss} pooled: ticks={} infl/sout median={:.3} p10={:.3} p90={:.3} coded_share mean={:.3}",
             pooled.len(),
             quantile(&mut pooled.clone(), 0.5),
             quantile(&mut pooled.clone(), 0.1),
