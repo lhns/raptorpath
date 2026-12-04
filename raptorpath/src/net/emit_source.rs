@@ -37,7 +37,7 @@ use super::seq_ring::SeqRing;
 use super::{
     BatchCounter,
     CopaFeed, create_window_encoder, now_pair, now_us, percap_charge, select_repair_path,
-    select_source_path, shed_deadline_us, window_source_paths_into,
+    select_source_path, shed_deadline_us,
 };
 use crate::control::{FecRateController, RepairRateCache, SendRateAnchor, TaperBudget};
 use crate::fec::{FecBackend, WindowEncoder, WireSymbol};
@@ -591,11 +591,10 @@ pub(crate) fn emit_source(
         // burst granularity; per-symbol (bit-identical) when OFF.
         // The refresh follows the burst bound in force (Law 0:
         // `emit_burst_bound`), see `net::emit_burst::taper_recompute_due`.
-        let taper_recompute = super::emit_burst::taper_recompute_due(
-            pol.emit_batch_on,
+        let taper_recompute = super::emit_burst::taper_recompute_for(
+            pol,
             st.taper_cache.is_some(),
             st.taper_cache_syms,
-            super::emit_burst::emit_burst_bound(pol.emit_burst),
             src_send_ts_us.saturating_sub(st.taper_cache_at_us),
             TAPER_CACHE_MAX_AGE_US,
         );
@@ -819,7 +818,10 @@ pub(crate) fn emit_source(
             // receiver's refresh, the tail sweep) or by decoding; no slot
             // copies a source symbol.
             let correction_kind = crate::monitor::stats::CorrectionKind::Coded;
-            let correction_sym = if let Some((a_star, delta)) = span_params {
+            // The seqs the symbol is generated over, `[lo, hi)`: the fate set
+            // of the placement below (RWM_FATE_SPAN reads it; off, the whole
+            // window is read as before).
+            let (correction_sym, fate_range) = if let Some((a_star, delta)) = span_params {
                 // Trailing solvable-span placement (paper §5.3): code
                 // over [max(ws, end−A*), end) with end = newest+1−Δ —
                 // every member has already landed when the repair does
@@ -832,18 +834,18 @@ pub(crate) fn emit_source(
                 let end = (we + 1).saturating_sub(delta);
                 let start = end.saturating_sub(a_star).max(ws);
                 if end > start {
-                    st.encoder
-                        .generate_repair_range(
-                            start,
-                            (end - start).min(u16::MAX as u64) as u16,
-                        )
-                        .unwrap_or_else(|| st.encoder.generate_repair())
+                    let len = (end - start).min(u16::MAX as u64) as u16;
+                    match st.encoder.generate_repair_range(start, len) {
+                        Some(sym) => (sym, (start, start + len as u64)),
+                        None => (st.encoder.generate_repair(), (ws, we + 1)),
+                    }
                 } else {
-                    st.encoder.generate_repair()
+                    (st.encoder.generate_repair(), (ws, we + 1))
                 }
             } else {
                 // Repair: a new FEC symbol over the leading window.
-                st.encoder.generate_repair()
+                let (ws, we) = st.encoder.window_span();
+                (st.encoder.generate_repair(), (ws, we + 1))
             };
 
             // Reliable multipath places the correction by the law with the
@@ -854,8 +856,10 @@ pub(crate) fn emit_source(
             let correction_path = {
                 let sched = &*ctx.scheduler;
                 if pol.reliable {
-                    window_source_paths_into(
-                        &*st.encoder,
+                    super::repair_fate_set_into(
+                        pol.fate_span,
+                        st.encoder.window_span(),
+                        fate_range,
                         &st.source_path_map,
                         &mut st.covered_scratch,
                     );
