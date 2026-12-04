@@ -32,6 +32,10 @@ pub(crate) struct WindowDelivery {
     /// order: `(seq, remaining packets)`. Only the packets NOT yet accepted
     /// are kept, so a symbol split by a Full is never re-delivered.
     held: VecDeque<(u64, VecDeque<Bytes>)>,
+    /// Sliding-window minimum of `held`'s seqs (non-decreasing; its front is
+    /// the lowest held seq). Push pops larger tails, leaving the head pops the
+    /// front when it is that seq, so `lowest_held` is O(1).
+    mins: VecDeque<u64>,
 }
 
 impl WindowDelivery {
@@ -39,35 +43,56 @@ impl WindowDelivery {
         Self {
             hold_on_full,
             held: VecDeque::new(),
+            mins: VecDeque::new(),
+        }
+    }
+
+    fn hold(&mut self, seq: u64, pkts: VecDeque<Bytes>) {
+        while self.mins.back().is_some_and(|&m| m > seq) {
+            self.mins.pop_back();
+        }
+        self.mins.push_back(seq);
+        self.held.push_back((seq, pkts));
+    }
+
+    fn release_head(&mut self) {
+        if let Some((seq, _)) = self.held.pop_front() {
+            if self.mins.front() == Some(&seq) {
+                self.mins.pop_front();
+            }
         }
     }
 
     /// Hand one symbol's packets (`seq`, in `extract_window_packets` order)
     /// to the consumer. While anything is held, the symbol queues behind it
     /// (never overtakes), then the queue is flushed from its head.
-    pub(crate) fn offer<P: AsRef<[u8]>>(
+    ///
+    /// Every packet MUST be a subslice of `base` (as `extract_window_packets`
+    /// yields them): it is handed on as a `slice_ref` of `base`, not copied.
+    pub(crate) fn offer<'a>(
         &mut self,
         tx: &mpsc::Sender<Bytes>,
         seq: u64,
-        packets: impl IntoIterator<Item = P>,
+        base: &Bytes,
+        packets: impl IntoIterator<Item = &'a [u8]>,
     ) -> Result<(), Closed> {
         let mut packets = packets.into_iter();
         if !self.held.is_empty() {
-            let pkts: VecDeque<Bytes> = packets.map(|p| Bytes::copy_from_slice(p.as_ref())).collect();
-            self.held.push_back((seq, pkts));
+            let pkts: VecDeque<Bytes> = packets.map(|p| base.slice_ref(p)).collect();
+            self.hold(seq, pkts);
             return self.flush(tx);
         }
-        // Common case: no queue is built, each packet is copied out once and
-        // handed straight to the channel.
+        // Common case: no queue is built, each packet is a view of the symbol
+        // and is handed straight to the channel.
         while let Some(p) = packets.next() {
-            match tx.try_send(Bytes::copy_from_slice(p.as_ref())) {
+            match tx.try_send(base.slice_ref(p)) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(pkt)) => {
                     if self.hold_on_full {
                         let mut pkts = VecDeque::new();
                         pkts.push_back(pkt);
-                        pkts.extend(packets.map(|p| Bytes::copy_from_slice(p.as_ref())));
-                        self.held.push_back((seq, pkts));
+                        pkts.extend(packets.map(|p| base.slice_ref(p)));
+                        self.hold(seq, pkts);
                         return Ok(());
                     }
                     warn!("TUN inject channel full, dropping packet");
@@ -92,7 +117,7 @@ impl WindowDelivery {
                     Err(mpsc::error::TrySendError::Closed(_)) => return Err(Closed),
                 }
             }
-            self.held.pop_front();
+            self.release_head();
         }
         Ok(())
     }
@@ -114,7 +139,7 @@ impl WindowDelivery {
 
     /// Lowest seq with a packet not yet accepted by the consumer channel.
     pub(crate) fn lowest_held(&self) -> Option<u64> {
-        self.held.iter().map(|(seq, _)| *seq).min()
+        self.mins.front().copied()
     }
 
     pub(crate) fn is_holding(&self) -> bool {
@@ -139,6 +164,27 @@ mod tests {
     /// Packets of `seq`: `n` of them, each tagged (seq, index).
     fn pkts(seq: u64, n: usize) -> Vec<Vec<u8>> {
         (0..n).map(|i| vec![seq as u8, i as u8]).collect()
+    }
+
+    /// Lay the packets out in one symbol buffer (as the receiver's datagram
+    /// is) and offer them as views of it.
+    fn off(
+        d: &mut WindowDelivery,
+        tx: &mpsc::Sender<Bytes>,
+        seq: u64,
+        packets: Vec<Vec<u8>>,
+    ) -> Result<(), Closed> {
+        let base = Bytes::from(packets.concat());
+        let mut at = 0;
+        let views: Vec<&[u8]> = packets
+            .iter()
+            .map(|p| {
+                let v = &base[at..at + p.len()];
+                at += p.len();
+                v
+            })
+            .collect();
+        d.offer(tx, seq, &base, views)
     }
 
     fn n_pkts(seq: u64) -> usize {
@@ -181,7 +227,7 @@ mod tests {
         let mut got = Vec::new();
         let mut acked: u64 = 0;
         for seq in 0..N {
-            d.offer(&tx, seq, pkts(seq, n_pkts(seq))).unwrap();
+            off(&mut d, &tx, seq, pkts(seq, n_pkts(seq))).unwrap();
             // The in-order reorder stage has released everything through seq.
             acked = acked.max(delivered_prefix(seq + 1, d.lowest_held()));
             assert_ack_covers(acked, got.len(), &tx, CAP);
@@ -218,13 +264,13 @@ mod tests {
         let (tx, mut rx) = mpsc::channel::<Bytes>(2);
         let mut d = WindowDelivery::new(true);
         let mut got = Vec::new();
-        d.offer(&tx, 7, pkts(7, 3)).unwrap();
+        off(&mut d, &tx, 7, pkts(7, 3)).unwrap();
         assert_eq!(d.lowest_held(), Some(7), "the 3rd packet of seq 7 is held");
         assert_eq!(delivered_prefix(8, d.lowest_held()), 7);
         // Consumer takes one: room for one packet.
         got.push(rx.try_recv().unwrap().to_vec());
         // seq 8 arrives: it must not overtake seq 7's held packet.
-        d.offer(&tx, 8, pkts(8, 1)).unwrap();
+        off(&mut d, &tx, 8, pkts(8, 1)).unwrap();
         assert_eq!(d.lowest_held(), Some(8));
         assert_eq!(delivered_prefix(9, d.lowest_held()), 8);
         drain(&mut rx, &mut got);
@@ -241,9 +287,9 @@ mod tests {
     fn reliable_unordered_ack_stops_below_lowest_held() {
         let (tx, mut rx) = mpsc::channel::<Bytes>(1);
         let mut d = WindowDelivery::new(true);
-        d.offer(&tx, 5, pkts(5, 1)).unwrap();
-        d.offer(&tx, 2, pkts(2, 1)).unwrap();
-        d.offer(&tx, 9, pkts(9, 1)).unwrap();
+        off(&mut d, &tx, 5, pkts(5, 1)).unwrap();
+        off(&mut d, &tx, 2, pkts(2, 1)).unwrap();
+        off(&mut d, &tx, 9, pkts(9, 1)).unwrap();
         assert_eq!(d.lowest_held(), Some(2));
         // Received prefix is 0..=9, but 2 and 9 are still held.
         assert_eq!(delivered_prefix(10, d.lowest_held()), 2);
@@ -263,7 +309,7 @@ mod tests {
     fn evict_full_channel_drops_and_never_holds() {
         let (tx, mut rx) = mpsc::channel::<Bytes>(1);
         let mut d = WindowDelivery::new(false);
-        d.offer(&tx, 3, pkts(3, 3)).unwrap();
+        off(&mut d, &tx, 3, pkts(3, 3)).unwrap();
         assert!(!d.is_holding());
         assert_eq!(d.lowest_held(), None);
         assert_eq!(delivered_prefix(4, d.lowest_held()), 4);
@@ -279,7 +325,7 @@ mod tests {
             let (tx, rx) = mpsc::channel::<Bytes>(1);
             drop(rx);
             let mut d = WindowDelivery::new(hold);
-            assert_eq!(d.offer(&tx, 0, pkts(0, 1)), Err(Closed));
+            assert_eq!(off(&mut d, &tx, 0, pkts(0, 1)), Err(Closed));
         }
     }
 
@@ -289,7 +335,7 @@ mod tests {
     async fn reserve_wake_releases_the_held_head() {
         let (tx, mut rx) = mpsc::channel::<Bytes>(1);
         let mut d = WindowDelivery::new(true);
-        d.offer(&tx, 0, pkts(0, 2)).unwrap();
+        off(&mut d, &tx, 0, pkts(0, 2)).unwrap();
         assert!(d.is_holding());
         let pending = tokio::time::timeout(std::time::Duration::from_millis(50), tx.reserve()).await;
         assert!(pending.is_err(), "no wake while the channel is full");
@@ -324,5 +370,68 @@ mod tests {
         assert_eq!(delivered_prefix(0, None), 0, "nothing delivered");
         assert_eq!(delivered_prefix(5, Some(0)), 0, "seq 0 held: nothing delivered");
         assert_eq!(delivered_prefix(1, None), 1, "seq 0 delivered");
+    }
+
+    /// The delivered packets are views into the symbol buffer, not copies:
+    /// on the direct path, on the held (Full) path and on the queued-behind
+    /// path.
+    #[test]
+    fn delivered_packets_point_into_the_symbol_buffer() {
+        let (tx, mut rx) = mpsc::channel::<Bytes>(1);
+        let mut d = WindowDelivery::new(true);
+        let base = Bytes::from(vec![9u8; 64]);
+        let (lo, hi) = (base.as_ptr() as usize, base.as_ptr() as usize + base.len());
+        let inside = |b: &Bytes| (lo..hi).contains(&(b.as_ptr() as usize));
+        // Packet 0 goes straight through, 1 and 2 are held behind a Full,
+        // seq 4 queues behind them.
+        d.offer(&tx, 3, &base, [&base[0..8], &base[8..16], &base[16..24]]).unwrap();
+        d.offer(&tx, 4, &base, [&base[24..32]]).unwrap();
+        let mut got = Vec::new();
+        for _ in 0..10 {
+            while let Ok(b) = rx.try_recv() {
+                got.push(b);
+            }
+            d.flush(&tx).unwrap();
+        }
+        while let Ok(b) = rx.try_recv() {
+            got.push(b);
+        }
+        assert_eq!(got.len(), 4);
+        for b in &got {
+            assert!(inside(b), "a delivered packet was copied out of the symbol buffer");
+        }
+    }
+
+    /// `lowest_held` (a tracked minimum) equals the scan it replaced under
+    /// random offer / consume / flush scripts with unordered seqs.
+    #[test]
+    fn lowest_held_equals_the_scan_under_random_scripts() {
+        let mut x = 0x2545_F491_4F6C_DD1Du64;
+        let mut rnd = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for _ in 0..200 {
+            let cap = 1 + (rnd() % 3) as usize;
+            let (tx, mut rx) = mpsc::channel::<Bytes>(cap);
+            let mut d = WindowDelivery::new(true);
+            for _ in 0..300 {
+                match rnd() % 4 {
+                    0 | 1 => {
+                        let seq = rnd() % 12;
+                        let n = 1 + (rnd() % 3) as usize;
+                        off(&mut d, &tx, seq, pkts(seq, n)).unwrap();
+                    }
+                    2 => {
+                        while rx.try_recv().is_ok() {}
+                    }
+                    _ => d.flush(&tx).unwrap(),
+                }
+                assert_eq!(d.lowest_held(), d.held.iter().map(|(s, _)| *s).min());
+                assert_eq!(d.is_holding(), d.lowest_held().is_some());
+            }
+        }
     }
 }
