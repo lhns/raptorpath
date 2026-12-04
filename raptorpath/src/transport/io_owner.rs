@@ -39,7 +39,7 @@ use std::collections::VecDeque;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::{self, Relaxed}};
 use std::sync::{Arc, OnceLock, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -1810,27 +1810,91 @@ enum Side {
     Incoming(Option<quinn::Incoming>),
 }
 
+/// One side future's wake flag: set by its waker, cleared when it is polled. A future is polled only while its
+/// flag is set (a newly created one starts set), so a pass woken by another arm does not re-poll the others.
+struct SideWake {
+    fired: AtomicBool,
+    parent: parking_lot::Mutex<Option<std::task::Waker>>,
+}
+
+impl std::task::Wake for SideWake {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.fired.store(true, Ordering::Release);
+        if let Some(w) = self.parent.lock().as_ref() {
+            w.wake_by_ref();
+        }
+    }
+}
+
+/// The side futures' slots in [`SideWakes`].
+const SIDE_UNI: usize = 0;
+const SIDE_REJOIN: usize = 1;
+const SIDE_ACCEPT: usize = 2;
+
+/// The three side futures' wake flags, kept across loop passes (the `select!` rebuilds `side_poll` each pass).
+/// Whoever installs a new future calls [`Self::arm`] for its slot.
+struct SideWakes([(Arc<SideWake>, std::task::Waker); 3]);
+
+impl SideWakes {
+    fn new() -> Self {
+        Self(std::array::from_fn(|_| {
+            let w = Arc::new(SideWake { fired: AtomicBool::new(true), parent: parking_lot::Mutex::new(None) });
+            (w.clone(), std::task::Waker::from(w))
+        }))
+    }
+
+    /// A new future in `slot`: it has not been polled, so it is due.
+    fn arm(&self, slot: usize) {
+        self.0[slot].0.fired.store(true, Ordering::Release);
+    }
+
+    /// Point every flag's wake-through at the task now polling the side arm.
+    fn set_parent(&self, parent: &std::task::Waker) {
+        for (w, _) in &self.0 {
+            let mut p = w.parent.lock();
+            if !p.as_ref().is_some_and(|q| q.will_wake(parent)) {
+                *p = Some(parent.clone());
+            }
+        }
+    }
+
+    /// Poll `f` if its flag is set; `Pending` (not polled) otherwise.
+    fn poll<F: Future + ?Sized>(&self, slot: usize, f: Pin<&mut F>) -> Poll<F::Output> {
+        let (w, waker) = &self.0[slot];
+        if !w.fired.swap(false, Ordering::AcqRel) {
+            return Poll::Pending;
+        }
+        f.poll(&mut std::task::Context::from_waker(waker))
+    }
+}
+
 /// The side arm's future: polls the current generation's uni read, then the pending rejoin, then the
-/// server's accept, in this fixed order and with no draw of its own (owner-loop §3.2). Before a second dialler
-/// exists only `uni` (and on the server a `Pending` accept) is there, so the arm is main's.
+/// server's accept, in this fixed order and with no draw of its own (owner-loop §3.2), each only when its own
+/// waker fired. Before a second dialler exists only `uni` (and on the server a `Pending` accept) is there, so
+/// the arm is main's.
 async fn side_poll(
     uni: &mut Option<BoxFut<'static, Result<Option<WireMessage>, ()>>>,
     rejoin: &mut Option<RejoinFut>,
     accept: &mut Option<AcceptFut<'_>>,
+    wakes: &SideWakes,
 ) -> Side {
     std::future::poll_fn(|cx| {
+        wakes.set_parent(cx.waker());
         if let Some(f) = uni.as_mut() {
-            if let Poll::Ready(r) = f.as_mut().poll(cx) {
+            if let Poll::Ready(r) = wakes.poll(SIDE_UNI, f.as_mut()) {
                 return Poll::Ready(Side::Uni(r));
             }
         }
         if let Some(f) = rejoin.as_mut() {
-            if let Poll::Ready(r) = f.as_mut().poll(cx) {
+            if let Poll::Ready(r) = wakes.poll(SIDE_REJOIN, f.as_mut()) {
                 return Poll::Ready(Side::Rejoin(r));
             }
         }
         if let Some(f) = accept.as_mut() {
-            if let Poll::Ready(r) = f.as_mut().poll(cx) {
+            if let Poll::Ready(r) = wakes.poll(SIDE_ACCEPT, f.as_mut()) {
                 return Poll::Ready(Side::Incoming(r));
             }
         }
@@ -2009,6 +2073,7 @@ async fn serve(
     let mut sleep_for_rejoin: Option<tokio::time::Instant> = None;
     // The server's `accept` (polled in the side arm; `Pending` with no side effect until a second dialler).
     let mut accept_fut: Option<AcceptFut<'_>> = a.is_server.then(|| Box::pin(ep.accept()) as AcceptFut<'_>);
+    let side_wakes = SideWakes::new();
     let rctx = RejoinCtx::of(&a);
     // How the owner ends the connection: `IoCmd::Close` is a path removal; the
     // command channel closing is the session's end (`leg-rejoin-owner-loop.md` §3.1).
@@ -2058,6 +2123,7 @@ async fn serve(
         if readers.is_some() && !uni_dead && uni.is_none() && ctrl_pending.is_none() {
             let c = conn.clone();
             uni = Some(Box::pin(async move { c.read_uni().await }));
+            side_wakes.arm(SIDE_UNI);
         }
         if stream_fut.is_none() {
             if let Some((data, reply)) = streams.pop_front() {
@@ -2118,6 +2184,7 @@ async fn serve(
                 // Whatever bytes the attempt's Initial costs: at least one padded datagram.
                 rj_count(a.is_server, path, RjKind::BytesTx, 1200);
                 rejoin = Some(Box::pin(client_rejoin(ep.clone(), dial_peer.expect("checked"), rctx.clone(), heard.clone())));
+                side_wakes.arm(SIDE_REJOIN);
             }
         }
         let rejoin_dl: Option<Instant> = if a.is_server {
@@ -2291,7 +2358,7 @@ async fn serve(
                     }
                 }
             }
-            p = reserve_owned(readers.as_ref().map(|r| r.sender_tx.clone())), if !inbound_tx.is_empty() => {
+            p = reserve_owned(readers.as_ref().map(|r| &r.sender_tx)), if !inbound_tx.is_empty() => {
                 if let Some(t) = ack_full_at.take() {
                     ctr.ack_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
                 }
@@ -2305,7 +2372,7 @@ async fn serve(
                     None => inbound_tx.clear(),
                 }
             }
-            p = reserve_owned(readers.as_ref().map(|r| r.msg_tx.clone())), if !inbound.is_empty() => {
+            p = reserve_owned(readers.as_ref().map(|r| &r.msg_tx)), if !inbound.is_empty() => {
                 if let Some(t) = rx_full_at.take() {
                     ctr.rx_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
                 }
@@ -2321,7 +2388,7 @@ async fn serve(
                     }
                 }
             }
-            side = side_poll(&mut uni, &mut rejoin, &mut accept_fut), if uni.is_some() || rejoin.is_some() || accept_fut.is_some() => {
+            side = side_poll(&mut uni, &mut rejoin, &mut accept_fut, &side_wakes), if uni.is_some() || rejoin.is_some() || accept_fut.is_some() => {
                 match side {
                     Side::Uni(r) => {
                         uni = None;
@@ -2335,6 +2402,7 @@ async fn serve(
                         // Re-arm the accept, then take the connection as the leg's one pending rejoin (a newer one
                         // displaces the older: its dialler has abandoned it and the slot would refuse its next try).
                         accept_fut = Some(Box::pin(ep.accept()));
+                        side_wakes.arm(SIDE_ACCEPT);
                         if let Some(incoming) = inc {
                             ctr.incomings.fetch_add(1, Relaxed);
                             rj_count(a.is_server, path, RjKind::Incomings, 1);
@@ -2347,6 +2415,7 @@ async fn serve(
                                 rejoin_start = crate::clock::now();
                                 heard = Arc::new(parking_lot::Mutex::new(rejoin_start));
                                 rejoin = Some(Box::pin(server_rejoin(incoming, rctx.clone(), heard.clone())));
+                                side_wakes.arm(SIDE_REJOIN);
                             }
                         } else {
                             accept_fut = None; // the endpoint closed
@@ -2419,7 +2488,7 @@ async fn serve(
                     }
                 }
             }
-            p = reserve_owned(readers.as_ref().map(|r| r.ctrl_tx.clone())), if ctrl_pending.is_some() => {
+            p = reserve_owned(readers.as_ref().map(|r| &r.ctrl_tx)), if ctrl_pending.is_some() => {
                 let m = ctrl_pending.take().expect("guarded");
                 if let Some(permit) = p {
                     permit.send(m);
@@ -2521,9 +2590,11 @@ async fn serve(
 }
 
 /// `reserve_owned` on an optional sender: `None` when absent or closed.
-async fn reserve_owned<T>(tx: Option<mpsc::Sender<T>>) -> Option<mpsc::OwnedPermit<T>> {
+/// Takes the sender by reference and clones it in the body, so the clone happens when the arm is polled, not on
+/// every loop pass that builds the (possibly guarded-off) future.
+async fn reserve_owned<T>(tx: Option<&mpsc::Sender<T>>) -> Option<mpsc::OwnedPermit<T>> {
     match tx {
-        Some(tx) => tx.reserve_owned().await.ok(),
+        Some(tx) => tx.clone().reserve_owned().await.ok(),
         None => std::future::pending().await,
     }
 }
@@ -3343,6 +3414,57 @@ mod close_code_tests {
         fill(vec![(0, v0)], &mut b, 1);
         assert_eq!(fills, 2);
         assert_eq!(b.cached_wire_rtt(1), None, "a removed path drops out at the new epoch");
+    }
+
+    /// The side arm polls a future only while its own waker has fired: an idle `uni` is not re-polled by a pass
+    /// another arm woke; its wake, or arming a new future, makes it due; wakes reach the task polling the arm.
+    #[test]
+    fn side_poll_polls_only_the_futures_whose_waker_fired() {
+        use std::sync::atomic::AtomicUsize;
+        struct Gate {
+            polls: Arc<AtomicUsize>,
+            open: Arc<AtomicBool>,
+            wake: Arc<parking_lot::Mutex<Option<std::task::Waker>>>,
+        }
+        impl Future for Gate {
+            type Output = Result<Option<WireMessage>, ()>;
+            fn poll(self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
+                self.polls.fetch_add(1, Relaxed);
+                if self.open.load(Relaxed) {
+                    Poll::Ready(Ok(None))
+                } else {
+                    *self.wake.lock() = Some(cx.waker().clone());
+                    Poll::Pending
+                }
+            }
+        }
+        let (polls, open, wake) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)), Arc::new(parking_lot::Mutex::new(None)));
+        let mk = || Box::pin(Gate { polls: polls.clone(), open: open.clone(), wake: wake.clone() }) as BoxFut<'static, _>;
+        let wakes = SideWakes::new();
+        let (mut uni, mut rejoin, mut accept) = (Some(mk()), None, None);
+        let mut pass = |uni: &mut Option<_>, rejoin: &mut Option<RejoinFut>, accept: &mut Option<AcceptFut<'_>>| {
+            let mut f = Box::pin(side_poll(uni, rejoin, accept, &wakes));
+            f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+        };
+        // A new future is due: polled once, Pending.
+        assert!(pass(&mut uni, &mut rejoin, &mut accept).is_pending());
+        assert_eq!(polls.load(Relaxed), 1);
+        // Nothing woke it: further passes do not poll it.
+        for _ in 0..3 {
+            assert!(pass(&mut uni, &mut rejoin, &mut accept).is_pending());
+        }
+        assert_eq!(polls.load(Relaxed), 1, "an unwoken future was polled");
+        // Its waker fires: it is polled again and resolves.
+        open.store(true, Relaxed);
+        wake.lock().take().expect("registered").wake();
+        assert!(matches!(pass(&mut uni, &mut rejoin, &mut accept), Poll::Ready(Side::Uni(Ok(None)))));
+        assert_eq!(polls.load(Relaxed), 2);
+        // A freshly armed future is due without any wake.
+        uni = Some(mk());
+        open.store(false, Relaxed);
+        wakes.arm(SIDE_UNI);
+        assert!(pass(&mut uni, &mut rejoin, &mut accept).is_pending());
+        assert_eq!(polls.load(Relaxed), 3);
     }
 
     /// The dead level has two writers and neither overwrites the other: the engine's `false` does not clear the
