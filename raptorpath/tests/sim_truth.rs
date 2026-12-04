@@ -131,11 +131,16 @@ fn ticks(r: &ChildRun) -> Vec<Tick> {
         (i, if i == 0 { 0 } else { level[i - 1] })
     };
     let mut out = Vec::new();
+    let mut last_src = 0u64;
     for l in r.log.lines().filter(|l| l.starts_with("[DIAG] t=")) {
         let src: u64 = field(l, "cum=").and_then(|c| c.split('/').next()?.parse().ok()).unwrap_or(0);
         if src <= 1 {
             continue; // the server's reply sender
         }
+        if src < last_src {
+            continue; // a fresh sender (its counters restarted): not the data sender's count
+        }
+        last_src = src;
         let t: f64 = field(l, "t=").and_then(|v| v.trim_end_matches('s').parse().ok()).expect("t=");
         let infl: u64 = field(l, "infl=").and_then(|v| v.parse().ok()).expect("infl=");
         let retx: u64 = field(l, "retx=").and_then(|v| v.parse().ok()).expect("retx=");
@@ -246,13 +251,19 @@ fn lossy_paced_count_covers_the_link_at_two_paths() {
 
 /// The count against the closed form `n_i - E_i` (paper 5.7), from both
 /// sides, with recovery witnessed (`retx > 0`, so the recovery senders ran).
-/// `I = n - E - T - S` with `T` the lost tail the receiver has not charged
-/// yet and `S` the swept-then-acked mass.
+/// `I = n - E - T - S`, `T` the lost tail the receiver has not charged yet and
+/// `S` the swept-then-acked mass, so `I - (n - E)` is at most 0 (above it is
+/// a release dropped) and not below `-(T + S)` (below it is a charge
+/// dropped). Measured on these cells: exactly 0 at every post-boot tick
+/// (`swp=` mass 0), so the slack is calibrated, not derived: 2 % of the
+/// closed form plus 2.
 fn count_matches_closed_form(v: &[&Tick], label: &str) {
     assert!(v.iter().map(|t| t.retx).max().unwrap_or(0) > 0, "{label}: retx = 0, the recovery senders did not run");
-    let d: Vec<i64> = v.iter().map(|t| t.infl as i64 - t.nme).collect();
-    let rel: Vec<f64> = v.iter().map(|t| (t.infl as i64 - t.nme) as f64 / t.nme.max(1) as f64).collect();
-    let (dmin, dmax) = (*d.iter().min().unwrap(), *d.iter().max().unwrap());
-    let (rmin, rmax) = (rel.iter().cloned().fold(f64::MAX, f64::min), rel.iter().cloned().fold(f64::MIN, f64::max));
-    println!("[TRUTH] {label}: I - (n - E) over {} ticks: min {dmin} max {dmax} (relative {rmin:.3} .. {rmax:.3})", v.len());
+    let slack = |t: &Tick| t.nme.max(0) / 50 + 2;
+    let over: Vec<_> = v.iter().filter(|t| t.infl as i64 - t.nme > 0).map(|t| (t.t, t.infl, t.nme)).collect();
+    let under: Vec<_> = v.iter().filter(|t| (t.infl as i64) < t.nme - slack(t)).map(|t| (t.t, t.infl, t.nme)).collect();
+    let (dmin, dmax) = v.iter().fold((i64::MAX, i64::MIN), |a, t| (a.0.min(t.infl as i64 - t.nme), a.1.max(t.infl as i64 - t.nme)));
+    println!("[TRUTH] {label}: I - (n - E) over {} ticks: min {dmin} max {dmax}", v.len());
+    assert!(over.is_empty(), "{label}: count above n - E at {} ticks (t, infl, n-E): {:?}", over.len(), &over[..over.len().min(5)]);
+    assert!(under.is_empty(), "{label}: count more than the slack below n - E at {} ticks (t, infl, n-E): {:?}", under.len(), &under[..under.len().min(5)]);
 }
