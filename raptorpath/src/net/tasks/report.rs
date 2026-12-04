@@ -37,6 +37,9 @@ pub(crate) async fn run_report(
 ) {
     // Legs whose dead level this task last told their owners (so the live edge is told once).
     let mut told_dead: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+    // The generation each leg's owner was last told the engine reads it live at. A swap moves the generation; the
+    // owner holds the engine's `dead` back until it hears this `false` (the engine's revive has landed).
+    let mut told_live_gen: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
     let mut interval = tokio::time::interval(REPORT_INTERVAL);
     // Local send-rate measurement state (per path): previous symbols_sent
     // counter and the last sample instant.
@@ -111,6 +114,7 @@ pub(crate) async fn run_report(
         // `told_dead` records only what the owner has been handed: a message that did not fit its command channel
         // is retried next tick, so an edge is never lost. A removed path leaves the set.
         told_dead.retain(|pid| ids.contains(pid));
+        told_live_gen.retain(|pid, _| ids.contains(pid));
         for &pid in &ids {
             // The generation first: a swap between the two reads then tags the level with the older one.
             let gen = report_transport.leg_generation(pid);
@@ -122,8 +126,13 @@ pub(crate) async fn run_report(
                 if (!told_dead.contains(&pid) || t_end.is_some()) && report_transport.leg_liveness(pid, true, gen) {
                     told_dead.insert(pid);
                 }
-            } else if told_dead.contains(&pid) && report_transport.leg_liveness(pid, false, gen) {
-                told_dead.remove(&pid);
+            } else {
+                // Live: once after a death, and once after each swap (the owner's revive-pending marker).
+                let new_gen = *told_live_gen.entry(pid).or_insert(gen) != gen;
+                if (told_dead.contains(&pid) || new_gen) && report_transport.leg_liveness(pid, false, gen) {
+                    told_dead.remove(&pid);
+                    told_live_gen.insert(pid, gen);
+                }
             }
         }
         if let Some(t_end) = t_end {

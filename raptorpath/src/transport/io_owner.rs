@@ -2009,10 +2009,17 @@ impl Rejoin {
 /// The leg's dead level as the owner holds it: the engine's level (`IoCmd::Liveness`) and the owner's own read
 /// of a death-class loss are separate inputs, so neither can overwrite the other. Dead is either; the engine's
 /// level clears with its own message, the owner's read only at the swap that replaces the lost generation.
+///
+/// A swap off a dead leg issues the engine's revive, which the engine processes later. A `dead` the report task
+/// read in between carries the new generation's tag but is the pre-revive reading: `revive_pending` ignores it
+/// until the engine's own `false` for the leg arrives (the report task sends one after every swap, as soon as it
+/// reads the leg active). A real death of the new connection still reaches the owner by its own read (`lost`),
+/// which does not pass through here.
 #[derive(Default)]
 struct LegLevel {
     engine_dead: bool,
     own_lost: bool,
+    revive_pending: bool,
     /// The combined level at the last `rise` call.
     seen: bool,
 }
@@ -2025,8 +2032,11 @@ impl LegLevel {
     /// The engine's level, tagged with the generation it was read at (`cur` is the owner's). A dead level older
     /// than the current generation describes a connection already replaced: ignored.
     fn engine(&mut self, dead: bool, tag: u64, cur: u64) {
-        if dead && tag < cur {
+        if dead && (tag < cur || self.revive_pending) {
             return;
+        }
+        if !dead {
+            self.revive_pending = false;
         }
         self.engine_dead = dead;
     }
@@ -2036,8 +2046,9 @@ impl LegLevel {
         self.own_lost = true;
     }
 
-    /// The swap: the new generation is live under both readings.
+    /// The swap: the new generation is live under both readings. Off a dead leg the engine's revive is pending.
     fn swap(&mut self) {
+        self.revive_pending |= self.dead();
         self.engine_dead = false;
         self.own_lost = false;
     }
@@ -3546,6 +3557,7 @@ mod close_code_tests {
         assert!(!l.dead() && !l.rise());
         l.engine(true, 0, 1);
         assert!(!l.dead() && !l.rise(), "a stale dead revived the swapped leg");
+        l.engine(false, 1, 1); // the engine's revive for the swap landed
         l.engine(true, 1, 1);
         assert!(l.dead() && l.rise());
         // The engine's `false` clears its own level.
