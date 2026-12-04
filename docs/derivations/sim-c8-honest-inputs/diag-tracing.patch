@@ -1,0 +1,30 @@
+# Diagnosis-only patch on b2193de6 (local branch diag-halving, deleted after this commit): engine tracing in the sim child.
+# Apply with: git apply diag-tracing.patch (on b2193de6). Used for §6.6's two traced rows; never merged.
+diff --git a/raptorpath/tests/sim_support/mod.rs b/raptorpath/tests/sim_support/mod.rs
+index 360e7209..f221a7ce 100644
+--- a/raptorpath/tests/sim_support/mod.rs
++++ b/raptorpath/tests/sim_support/mod.rs
+@@ -203,6 +203,23 @@ pub fn child() {
+ 
+     // Under the sim the rustls provider draws its randomness from the seed.
+     raptorpath::sim::install_rustls_provider(seed);
++    // DIAGNOSIS ONLY (branch diag-halving, never merged): engine tracing to stderr, stamped in virtual time.
++    if std::env::var_os("RUST_LOG").is_some() {
++        struct VT;
++        impl tracing_subscriber::fmt::time::FormatTime for VT {
++            fn format_time(&self, w: &mut tracing_subscriber::fmt::format::Writer<'_>) -> std::fmt::Result {
++                static T0: std::sync::OnceLock<tokio::time::Instant> = std::sync::OnceLock::new();
++                let t0 = *T0.get_or_init(tokio::time::Instant::now);
++                write!(w, "[VT] t={:.3}s", t0.elapsed().as_secs_f64())
++            }
++        }
++        let _ = tracing_subscriber::fmt()
++            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
++            .with_timer(VT)
++            .with_ansi(false)
++            .with_writer(std::io::stderr)
++            .try_init();
++    }
+     let wall0 = std::time::Instant::now();
+     // Runaway guard: a scenario that stops advancing virtual time would
+     // otherwise hang CI.

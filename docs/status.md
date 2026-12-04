@@ -333,6 +333,8 @@ and an unflagged lock-out reads as a cap effect.
 
 - **Plan 69, the hand-off gate's scored session (step 2):** registered in `docs/derivations/reg-handoff-gate.md` section 17 on branch `sender-queue-law` (2026-12-01, before any step-2 row). Session 69a scores plan 41d's guard (B = main, G = `bbr_rs` with the gate); 69b is reported only (in-session price against `bbr_rs` alone; Auto, Realtime, low-rate and paced stages). Predicted label: FAIL through c2 client CPU per GB. Plans 68 to 68v (reported only) are recorded in sections 7 to 16 of the same document.
 
+- **Plan 69c, our BBR alone against main:** registered in `docs/derivations/reg-bbrrs-alone.md` (on main 3cd079c8, two reviews, before any row). Two sessions on the plan-69 binaries: 69c1 (the scored guard G3 with a reported both-arms-off Z arm, and stage D, the diagnostics-off Realtime CPU check) and 69c2 (stage C, the 5 GB c1s/c1d collapse witness). Harness `harness69c` b93c019e (two reviews). Result section: in the same file once the sessions end. Plan 69's result: `reg-handoff-gate.md` section 18.
+
 ## Index of closed sections
 
 Each closed section lives in its own file under `docs/status/`; every `§N` cite resolves here. Split from `docs/status.md` at 2d3b2069 (`git log --follow` does not track the split). New pre-registrations get their own file.

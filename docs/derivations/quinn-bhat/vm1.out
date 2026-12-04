@@ -1,0 +1,9 @@
+c8-100@def-B-s42-r1/k t 49.7 of 50.2 qcwnd 5808 infl 0 tx/tick prev 0 this 0 next 0 prev qcwnd 2746483 wrtt 233
+c8-100@def-B-s42-r1/k t 49.9 of 50.2 qcwnd 5808 infl 0 tx/tick prev 0 this 0 next 1 prev qcwnd 5808 wrtt 233
+c8-100@def-B-s7-r1/k t 47.0 of 49.4 qcwnd 5808 infl 0 tx/tick prev 0 this 0 next 0 prev qcwnd 3944547 wrtt 160
+c8-100@def-B-s7-r1/k t 47.3 of 49.4 qcwnd 5808 infl 0 tx/tick prev 0 this 0 next 0 prev qcwnd 5808 wrtt 160
+c8-100@def-B-s7-r1/k t 47.6 of 49.4 qcwnd 5808 infl 0 tx/tick prev 0 this 0 next 0 prev qcwnd 5808 wrtt 160
+c8-100@def-B-s7-r1/k t 47.9 of 49.4 qcwnd 5808 infl 0 tx/tick prev 0 this 0 next 1 prev qcwnd 5808 wrtt 160
+c8-100@def-B-s7-r3/k t 45.4 of 49.2 qcwnd 8787 infl 0 tx/tick prev 87 this 19 next 33 prev qcwnd 2211381 wrtt 43
+leg-1 low ticks 7
+wrtt leg0 p10/p50/p90 68 105 138  leg1 112 296 965

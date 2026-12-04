@@ -61,6 +61,21 @@ the engine are not yet covered by any test.
   slots, so they cannot see a change to the repair path. A guard for an
   engine change carries off-Bulk stages with execution witnesses (roadmap
   node `meas-guard-bulk-blind`).
+- **VM guards are batched, not one per fix** (owner, 2026-12-02). VM time
+  is the bottleneck. Fixes that share an input (ledger `depends_on`) go
+  into one candidate; one session carries cumulative arms (main, the
+  stack without its last fix, the full stack), and only the full stack is
+  scored against main (the middle arm is reported, for attribution). Each
+  fix in a batch must show its own gauge acting and carries its own
+  registered prediction; the stages are the union of the batch's needs
+  (`docs/derivations/guard-offbulk.md`). Use the shorter routes where they
+  apply (gauge-only and identity variants, conditional stages, the sim
+  truth check as a screen before VM time). Never shorten rows or cut n to
+  save time: 4 s rows cannot show the collapse, and n = 3 reported a
+  1.2 % loss that n = 6 did not reproduce.
+- **Work runs in parallel by default.** Derivations, designs, simulator
+  rounds and host-side checks never wait behind a VM session or the engine
+  freeze; keep several workers going while the VM runs.
 - **The release binary stays byte-identical** unless a change means to
   alter it. `.github/workflows/binid.yml` compares the binary, `.text` and
   `.rodata` on every push touching sim, clock, seam, account or manifest

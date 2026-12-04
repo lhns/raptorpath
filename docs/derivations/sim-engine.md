@@ -64,6 +64,12 @@ On two or more paths, which path the first control datagrams take depends on `Ha
 
 The function set and event formats are the same. `s06-delete` does not call `on_shed_slot`/`on_denied_slot` (it deletes the slot-site branch); they stay for trees that still have it.
 
-## Phase 2
+## Phase 2 (implemented, branch `sim-engine-p2`)
 
-Gilbert–Elliott and Weibull links; a CPU or feed-rate model for senders without backpressure (free CPU makes the Realtime sender overdrive any link); porting flaky timing tests into the sim; the 3 unrouted `SystemTime` reads; a fixed key or Ed25519 under `sim` (ECDSA signature length is a residual risk, unseen in 60 Linux pairs); hash-order coverage at N > 2; sub-ms time.
+- **Burst loss.** `sim::Burst` (Gilbert-Elliott: P(G to B) = p, P(B to G) = q, loss in Bad, stationary p / (p + q), mean burst 1 / q; discrete Weibull bursts: geometric Good sojourns, B = ceil((ln U / ln theta)^(1/k)), capped at 10 000) and `sim::LossProc`, ported from `transport/l0_netem.rs` with the same draws. `LinkCfg.burst` replaces the Bernoulli `loss` when set; `None` keeps the old draws, so existing traces are unchanged. Tests: `tests/sim_models.rs`.
+- **CPU cost.** `SimNet::set_send_cost(cost)`: each send keeps its socket's CPU busy for `cost`; a socket a full 1 ms slot ahead returns `WouldBlock` and its poller wakes when it is free. An unpaced sender is then bounded by 1 / cost instead of running at infinite speed.
+- **Wall clock.** The 3 `SystemTime` reads (`monitor/stats.rs` twice, `task_obs::unix_us`) go through `clock::system_time()`: the pinned wall base plus virtual time under an active sim.
+- **Seeded under `sim`.** rustls's `SecureRandom` (`sim::SimRandom`, installed as the default provider by `sim::install_rustls_provider(seed)`), and the server config (`clock::server_config`, `sim::server_config`): seeded NEW_TOKEN key (`SimTokenKey`, 16-byte tag so token lengths are the real ones) and a token time source on virtual time.
+- **Still unseeded:** the key-exchange shares (X25519). They come from ring's own RNG, and ring's `SecureRandom` is sealed, so a seed cannot reach them without a custom key-exchange group. Content only, never a length; no compared trace changed.
+- **Ported timing test:** `tests/sim_account_clean_link.rs` (from the quarantined `account_rho_below_1.rs`). Seed 1 deterministically stalls (`virtual_limit` at 60 s): the known defect `rec-evict-blocker-unresolved`, so the test is `#[ignore]`d as its reproduction; the same-seed repeat test runs.
+- **Not done:** hash-order coverage at N > 2; sub-ms time; the `s06_reactive` T3 stall-budget tests (covered by `sim_lost_tail` and `sim_shed_reach`).

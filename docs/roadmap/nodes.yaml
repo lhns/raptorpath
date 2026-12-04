@@ -2856,7 +2856,7 @@ nodes:
   folded: []
   overview: true
   plain: Working out the formula for how much unconfirmed data the sender may hold, from the link and the delay dial, instead of a fixed number that is far too big.
-  notes: 'Owner decision 2026-11-14: before the lever-B guard. One derivation for the store law, its rate and delay inputs (E04, E03) and the gap horizon (C02); §54b is the c8 anchor (slope only, the knee is not bracketed). Fable reviews before code. Progress 2026-11-14..15: the R6.4/R6.5 amendments with §57a/§57b (store-law-rev6, merged); R6.7 (store-law-r67: candidate floor C, no recommendation); the §60 gauge session measures the queue-free floors, tests the target form at c8 and scores R6.7''s allowance shortfall at c2. Next derivation: R6.7''s allowance item; a large sweep only after it. Was titled ''Store-law derivation''. ledger: E03, E04, C02'
+  notes: 'Owner decision 2026-11-14: before the lever-B guard. One derivation for the store law, its rate and delay inputs (E04, E03) and the gap horizon (C02); §54b is the c8 anchor (slope only, the knee is not bracketed). Fable reviews before code. Progress 2026-11-14..15: the R6.4/R6.5 amendments with §57a/§57b (store-law-rev6, merged); R6.7 (store-law-r67: candidate floor C, no recommendation); the §60 gauge session measures the queue-free floors, tests the target form at c8 and scores R6.7''s allowance shortfall at c2. Next derivation: R6.7''s allowance item; a large sweep only after it. Was titled ''Store-law derivation''. ledger: E03, E04, C02 2026-12-03: 2026-12-03 c8-delay-law section 4.1 (Bulk): each store seq above the in-flight count costs about 3 ms of in-order delay at c8. At the law''s c8 landing there is no room: stored rows at pools 112-256 measure D 0.04-0.09 s (only the j = 0 bracket fits them) at a goodput price of -14 / -7 / -2.4 %. Gauges should read in-flight from counter deltas and the hole rate per leg.'
 - id: store-s56-sweep
   title: Store-pool sweep
   track: store
@@ -3723,7 +3723,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Open problem: on the hardest two-path test the in-flight data limit is stuck at its ceiling, because both of its inputs read far too high.'
-  notes: 'Plan 2026-11-13: the store law becomes its own track (items 8-9). Was titled ''Store cap pinned at its clamp''. 2026-12-01 ledger F01: PINNED(c8, c1s, c2 at every delta) and DISHONEST-INPUT, with the 48b readings (100 % c1s, 80-82 % c2, 71-72 % c8); per-leg Q8''s units mismatch (wire symbols against source seqs, a factor 1 + r: 1.03 Bulk, 1.22-1.32 Auto) is filed under it. Stays open: the cap is still pinned. ledger: F01'
+  notes: 'Plan 2026-11-13: the store law becomes its own track (items 8-9). Was titled ''Store cap pinned at its clamp''. 2026-12-01 ledger F01: PINNED(c8, c1s, c2 at every delta) and DISHONEST-INPUT, with the 48b readings (100 % c1s, 80-82 % c2, 71-72 % c8); per-leg Q8''s units mismatch (wire symbols against source seqs, a factor 1 + r: 1.03 Bulk, 1.22-1.32 Auto) is filed under it. Stays open: the cap is still pinned. ledger: F01 2026-12-03: 2026-12-03 (quinn-vm-overread): cap bind fractions by hint on stored main rows: c8 Bulk 0.76, Auto 0.71; c2 Bulk 0.70, Auto 0.55, Realtime 0.13 (ledger F01). The cap pins main''s occupancy and in-order delay on c2, so dip-driven effects there cannot show.'
 - id: place-marginal-cost
   title: Packets go to the cheapest path
   track: place
@@ -7807,7 +7807,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The scored real-network test of our own BBR controller alone (no hand-off gate) against main, with the window-collapse check on the same binary, so the owner can decide whether it becomes the default.'
-  notes: 'Registered 2026-12-01 in reg-handoff-gate.md 17.5 before any plan-69 row: plan 41d guard of R4 (bbr_rs, gate off) against B on the 69a binaries, rank-minp, PASS iff p > 0.05; the counters-only price read from G2 (Z/B); the collapse witness is section 48 R2b on c1s/c1d (CAND median <= 0.05, no row > 0.25), with B''s R2b as proof the collapse is present (else add the 5 GB c1s stage). Done when the guard is scored and its label, with R2b, goes to the owner (cc-user-bbrrs-promotion). Its own registration and rehearsal come first. 2026-12-01 from plan 69a''s c1s rows (post-hoc): our BBR with the gate read +7.5 % goodput over main at c1s, and the gate never closed there (hand_bind 0.000 on 12 of 12), so the gain is bbr_rs''s own; main''s 400 MB c1s rows end at about 4 s, before quinn''s first ProbeRtt, so the collapse readout reads 0 and cannot witness anything: this guard needs section 48''s 5 GB c1s stage for its collapse witness (as reg-handoff-gate 17.5 provides). Predicted: FAIL on c2 goodput (R4/B median about 0.989). 2026-12-01: predicted to FAIL on two clauses, not one: c2 goodput (about 1 %) and c8 in-order delay (every stored no-gate bbr_rs row sits above every main row, 6.0-6.6 s against 3.9-5.1 s; cause a hypothesis, cc-defect-bbrrs-c8-delay). The plan-48 ladder''s CONTROLLED-WITH-COST route needs wrtt p50 <= 0.7 x main''s on c8''s slow leg; no-gate bbr_rs MEETS it (82-88 ms against main''s 204-258, about 0.4 x; corrected the same day, the first note had the arms swapped). REGRESSION is still the likely outcome because c8 in-order delay counts in the rest-family p and is predicted to flag. Registration draft (session 69c on the plan-69 harness, guard + 5 GB c1s/c1d stage + per-packet bench, about 2.1 h): scratchpad bbrguard/registration.md. Stopping rule for optimization (Fable, to register before any row): per flagged clause, cause confirmed by a registered run, headroom = gap to the fixed-window oracle''s best at the allowed delay; stop when headroom is inside the twin spread (0.1-0.3 % goodput) or the cause lies outside the controller. 2026-12-02 correction after plan 69b: the guard''s stated prediction is stage K''s medians (17.5): c2 goodput 0.998, c8 goodput 0.987, c8 in-order delay 1.342, c8 cpu_cli 1.037. Predicted FAIL through c8 in-order delay (6 of 6 R4 rows above 6 of 6 B rows), with c8 client CPU likely; the c2-goodput route is withdrawn. The earlier ''c1s gain is bbr_rs''s own'' has no bbr_rs-alone row behind it (the gate-idle reading covers only t >= 2 s of 3.8 s rows): it is a hypothesis this guard tests. Add a diagnostics-off Realtime Z/B pair to this session (trigger: if it shows a cost, move that work behind the arm). 2026-12-02: Registration on main: docs/derivations/reg-bbrrs-alone.md (reg69c 4cbf3b65; two reviews): sessions 69c1 (G3 guard + reported Z arm + diagnostics-off Realtime stage D) and 69c2 (5 GB c1s/c1d collapse stage C), on the plan-69 binaries. Next: the harness changes (branch from harness69 1c225470), two reviews, a rehearsal.'
+  notes: 'Registered 2026-12-01 in reg-handoff-gate.md 17.5 before any plan-69 row: plan 41d guard of R4 (bbr_rs, gate off) against B on the 69a binaries, rank-minp, PASS iff p > 0.05; the counters-only price read from G2 (Z/B); the collapse witness is section 48 R2b on c1s/c1d (CAND median <= 0.05, no row > 0.25), with B''s R2b as proof the collapse is present (else add the 5 GB c1s stage). Done when the guard is scored and its label, with R2b, goes to the owner (cc-user-bbrrs-promotion). Its own registration and rehearsal come first. 2026-12-01 from plan 69a''s c1s rows (post-hoc): our BBR with the gate read +7.5 % goodput over main at c1s, and the gate never closed there (hand_bind 0.000 on 12 of 12), so the gain is bbr_rs''s own; main''s 400 MB c1s rows end at about 4 s, before quinn''s first ProbeRtt, so the collapse readout reads 0 and cannot witness anything: this guard needs section 48''s 5 GB c1s stage for its collapse witness (as reg-handoff-gate 17.5 provides). Predicted: FAIL on c2 goodput (R4/B median about 0.989). 2026-12-01: predicted to FAIL on two clauses, not one: c2 goodput (about 1 %) and c8 in-order delay (every stored no-gate bbr_rs row sits above every main row, 6.0-6.6 s against 3.9-5.1 s; cause a hypothesis, cc-defect-bbrrs-c8-delay). The plan-48 ladder''s CONTROLLED-WITH-COST route needs wrtt p50 <= 0.7 x main''s on c8''s slow leg; no-gate bbr_rs MEETS it (82-88 ms against main''s 204-258, about 0.4 x; corrected the same day, the first note had the arms swapped). REGRESSION is still the likely outcome because c8 in-order delay counts in the rest-family p and is predicted to flag. Registration draft (session 69c on the plan-69 harness, guard + 5 GB c1s/c1d stage + per-packet bench, about 2.1 h): scratchpad bbrguard/registration.md. Stopping rule for optimization (Fable, to register before any row): per flagged clause, cause confirmed by a registered run, headroom = gap to the fixed-window oracle''s best at the allowed delay; stop when headroom is inside the twin spread (0.1-0.3 % goodput) or the cause lies outside the controller. 2026-12-02 correction after plan 69b: the guard''s stated prediction is stage K''s medians (17.5): c2 goodput 0.998, c8 goodput 0.987, c8 in-order delay 1.342, c8 cpu_cli 1.037. Predicted FAIL through c8 in-order delay (6 of 6 R4 rows above 6 of 6 B rows), with c8 client CPU likely; the c2-goodput route is withdrawn. The earlier ''c1s gain is bbr_rs''s own'' has no bbr_rs-alone row behind it (the gate-idle reading covers only t >= 2 s of 3.8 s rows): it is a hypothesis this guard tests. Add a diagnostics-off Realtime Z/B pair to this session (trigger: if it shows a cost, move that work behind the arm). 2026-12-02: Registration on main: docs/derivations/reg-bbrrs-alone.md (reg69c 4cbf3b65; two reviews): sessions 69c1 (G3 guard + reported Z arm + diagnostics-off Realtime stage D) and 69c2 (5 GB c1s/c1d collapse stage C), on the plan-69 binaries. Next: the harness changes (branch from harness69 1c225470), two reviews, a rehearsal. 2026-12-02: 2026-12-02 69c1 ran clean (96/96 G3, 48/48 D; host = VM). G3 FAIL p 0.0017, non-CPU-led: c8 goodput 0.973 (p 0.0001, missed the 0.987 prediction), c8 in-order delay 1.430, c8 cpu_cli 1.030, c2 goodput 0.997 (p 0.005), c2 delay 1.017; c1s goodput +5.6 %. Ladder REGRESSION pending stage C (69c2 running, launched 11:29Z). D trigger UNRESOLVED (resolution 4.7 % / 10.4 %): owner note. Switched-off Z/B CPU 1.00-1.02, plan 69''s excess not reproduced. reg-bbrrs-alone section 14. 2026-12-02: 2026-12-02 69c2 done (48/48, host = VM): collapse witness MET: main collapsed on 6 of 24 c1 rows at 5 GB (c1s 3, two of them DNF; c1d 3), our BBR on none; c1s 5 GB goodput 1.144. Full ladder REGRESSION via c8 in-order delay (p_rest v2 0.0016; v1 0.117). Outcome to the owner (reg-bbrrs-alone section 15): the c8 clauses trace to the engine''s full store (outside the controller, diagnosed from stored rows, not a registered run). Fable result review running. 2026-12-02 result review corrections (section 15): the collapse count is 6 of 24, not 8 (commit c49161cf said 8); MET sits at the minimum count in both cells, c1d''s flagged rows cost at most about 10 % (669, 669, 754 against 746), and c1s exposure rests on 5 rows with qmin_us = 0. c1s goodput +5.6 % at 400 MB is solid; +14 % at 5 GB holds in direction only (B resolution 0.16; 1.12 against B''s non-collapsed rows); c1d 0.998 at 5 GB. The c8 delay cause is diagnosed, not confirmed; section 9.5 is not applied (conditional on the send-buffer cause, not supported); routing is the owner''s (pending item 13). R4/Z: c8 goodput 0.969, c8 delay 1.383, c8 cpu_cli 1.026, c2 goodput 0.996. Section 9.2''s defaults now G3''s R4 medians (wrtt 24.0 ms at c2, 24.0 / 87.5 on c8; send queue 1 780 at c2, 854 / 335 on c8).'
 
 - id: cc-user-bbrrs-promotion
   title: 'Owner call: make our BBR default'
@@ -8037,7 +8037,7 @@ nodes:
   folded: []
   overview: false
   plain: Making the paper and the code agree on how much repair data to send, with a test for every remaining difference.
-  notes: 'Law ledger: R07, R03, R04, R05 (ranks 20-22, 26, P2): owner calls on file, then the law fixes; they wait on the off-Bulk measurement. Done when: code and paper agree on P_fec (no 0 -> ½ step) and the W* budget, with a bounding test per remaining divergence. Was titled ''Rate-law reconciliation (W22, W*)''. Was titled ''Rate-law reconciliation''. ledger: R03, R04, R05, R07'
+  notes: 'Law ledger: R07, R03, R04, R05 (ranks 20-22, 26, P2): owner calls on file, then the law fixes; they wait on the off-Bulk measurement. Done when: code and paper agree on P_fec (no 0 -> ½ step) and the W* budget, with a bounding test per remaining divergence. Was titled ''Rate-law reconciliation (W22, W*)''. Was titled ''Rate-law reconciliation''. ledger: R03, R04, R05, R07 2026-12-04: 2026-12-04 R04 start-up: T-send (t_sym from the path''s windowed mean send rate over H = clamp(8 SRTT, 0.5 s, 10 s), paper 4.4) built on branch rate-startup-tsend baadfa83, compiled under test-seams only (release binary identical to main 9357557f). Sim screen (c2 cell, 3 seeds, registered first): 10 of 12 predictions held; the R04 cap now binds from 0.5 s instead of 3.5-4 s; Realtime start-up repair falls to its steady value; bbr_rs + gate Realtime goodput x1.020-1.034, main x1.011, Bulk on main bit-identical. Failed: H floor bind share without the gate; anchor term at its clamp on 1 of 6 ticks in 3 runs. Shipping needs a release build (binid expected-change) and an off-Bulk VM guard; R04 ledger verdict open. Cause note: cc-defect-gate-spare-turn-size.'
 - id: cc-bbrrs-promote
   title: Our own BBR made the default
   track: cc
@@ -8058,7 +8058,7 @@ nodes:
   folded: []
   overview: false
   plain: Making our BBR controller the default, recorded as a new architecture decision.
-  notes: 'Law ledger: K09 (rank 9, P1): replace quinn BBR as the default substrate. Done when: a new ADR supersedes ADR-0054''s default and the bbr_rs code, [QCC] gauges and cc_sim merge to main after a guard v2 PASS. Was titled ''bbr_rs promotion''. ledger: K09'
+  notes: 'Law ledger: K09 (rank 9, P1): replace quinn BBR as the default substrate. Done when: a new ADR supersedes ADR-0054''s default and the bbr_rs code, [QCC] gauges and cc_sim merge to main after a guard v2 PASS. Was titled ''bbr_rs promotion''. ledger: K09 2026-12-03: 2026-12-03: the remedy for quinn''s early-stamped minimum RTT on main (meas-defect-quinn-rttmin-below-prop, quinn-stamp-main: m-hat latched at 0 on about half of main''s long c1 path-rows) is our BBR''s own clocks; no product fix exists in quinn. ledger: K16'
 - id: cc-hybrid
   title: BBR/Copa hybrid build
   track: cc
@@ -8197,7 +8197,7 @@ nodes:
   title: Honest link-rate and delay measurements
   track: store
   kind: law
-  state: next
+  state: in-progress
   outcome: unrated
   evidence:
   - law ledger rows E04, E03
@@ -8211,12 +8211,12 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: no-cargo
-  start: ''
+  start: 2026-12-03
   end: ''
   folded: []
   overview: true
   plain: 'An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix.'
-  notes: 'Law ledger: E04, E03. Ranks 1-2, ships with F01 (store-engine-form-impl). OPEN RESEARCH PROBLEM. Seven failed attempts, all already in the tree: the send-interval sampler under-reads x0.1-0.5 (§23) and the quinn-rate and loop-time options fail (§24, both store-input-search); bbr_rs''s delivered rate is circular at c2 (§27, store-input-search); the derivation from committed ledgers NONE-CLOSES (§34, store-input-search); receiver dispersion is NOT-YET (§36, §40, store-engine-form); the netem-oracle L converges only at c2 (§43b, store-engine-form); the power-seeking law is not viable (§29, store-power-law). Untested candidates: for RTprop, quinn''s wire rtt.min() and bbr_rs''s m-hat; for the rate, bbr_rs''s b-hat or a law that needs no rate. The bbr_rs estimates come from the round-2 work, hence the edge to cc-bbrrs-r2. Fallback if no honest input is found: ship the law with the N·pool ceiling as a declared resource bound outside the law (FORMULA-FIRST provenance class), its bind fraction gauged and reported on every battery, and the inputs marked DISHONEST-INPUT in the ledger with the store law left open. Done when: a derivation in the paper names a link-rate source the store cap does not itself set (or a law that needs none) and an RTprop from a wire clock, each with a test that it reads the link at c8 within a stated bound; or, failing that, the fallback above is written into the paper and the ledger. Ships in one change and one battery with the store-law fix. Was titled ''Honest rate and delay inputs''. ledger: E03, E04, F01 2026-12-01 ledger wave inputs group (unreviewed): the store''s time law reads no rate estimator, so this node may close by its ''a law that needs none'' exit; the max-rate over-read is L x J_max / 1 ms (acks per 1 ms slice).'
+  notes: 'Law ledger: E04, E03. Ranks 1-2, ships with F01 (store-engine-form-impl). OPEN RESEARCH PROBLEM. Seven failed attempts, all already in the tree: the send-interval sampler under-reads x0.1-0.5 (§23) and the quinn-rate and loop-time options fail (§24, both store-input-search); bbr_rs''s delivered rate is circular at c2 (§27, store-input-search); the derivation from committed ledgers NONE-CLOSES (§34, store-input-search); receiver dispersion is NOT-YET (§36, §40, store-engine-form); the netem-oracle L converges only at c2 (§43b, store-engine-form); the power-seeking law is not viable (§29, store-power-law). Untested candidates: for RTprop, quinn''s wire rtt.min() and bbr_rs''s m-hat; for the rate, bbr_rs''s b-hat or a law that needs no rate. The bbr_rs estimates come from the round-2 work, hence the edge to cc-bbrrs-r2. Fallback if no honest input is found: ship the law with the N·pool ceiling as a declared resource bound outside the law (FORMULA-FIRST provenance class), its bind fraction gauged and reported on every battery, and the inputs marked DISHONEST-INPUT in the ledger with the store law left open. Done when: a derivation in the paper names a link-rate source the store cap does not itself set (or a law that needs none) and an RTprop from a wire clock, each with a test that it reads the link at c8 within a stated bound; or, failing that, the fallback above is written into the paper and the ledger. Ships in one change and one battery with the store-law fix. Was titled ''Honest rate and delay inputs''. ledger: E03, E04, F01 2026-12-01 ledger wave inputs group (unreviewed): the store''s time law reads no rate estimator, so this node may close by its ''a law that needs none'' exit; the max-rate over-read is L x J_max / 1 ms (acks per 1 ms slice). 2026-12-02: 2026-12-02 store-holding-time.md: quinn rtt.min() is a lifetime floor statistic (0.40-0.43 of the knee) and reads below propagation on 23 of 24 c1d path-rows (down to 0.00 ms); bbr_rs b-hat reads 1.01-1.06x the link on the VM but exists only under bbr_rs and was never read with the store binding near the knee. 2026-12-03: 2026-12-03 plan 70''s stage C (our BBR''s rate estimate under a binding store) was withdrawn before any row after review (vacuous witness, wrong interval floor, peak-hold under app-limit, closed-loop statistic dropped); redesign = a host bench first (reg-c8-store-place.md section 3.2). 2026-12-03: 2026-12-03 store-inputs-bbrrs (registered eca7372f, 236 bbr_rs path-rows on cae42aff, reviewed): no wire estimator is a store input. m-hat not adopted: within a row it spreads beyond q, rises with load and reads low for the law (the registered no-queue bound was mis-specified; verdict stands as registered). b-hat not adopted: over-reads 7-9 % (+7 % at J = 0 on c1s) and ratchets to 1.17-1.22 while app-limited. Fallback drafted (store-inputs-bbrrs.md section 8): cap = clamp(ceil(ask), 10, N*pool) as a declared resource bound with a gauged bind fraction, inputs DISHONEST-INPUT; the pool value (2048, no provenance) is the owner''s. Closes when the owner declares the pool and the section 6.1 text lands. A b-hat reopen goes through the host bench first. ledger: E03, E04'
 - id: rec-wire-clock-derivation
   title: Recovery-clock derivation (wire clock)
   track: rec
@@ -8725,7 +8725,7 @@ nodes:
   folded: []
   overview: false
   plain: Tests that fail when a function has no production caller, a passed parameter is ignored, or a config key does not reach the entry point that should read it.
-  notes: 'Plan S2. Done when red on proactive_rate, set_protocol_hint, enable_pi_feedback and the tunnel config leak. The config round trip builds on tunnel-inorder-guard. Built and triaged on static-audits 86b5208f: 69 uncalled pub fns (43 test-only, 22 dead, 4 unwired) and 12 ignored params (9 intended, 2 dead, 1 unwired); unwired list: ADR-0050 Phase 3 proactive_rate, ADR-0017 MTU sizing (repair_wire_overhead, min_mtu), Scheduler::on_loss (paper 8.1), set_protocol_hint (Auto detection documented, never built), enable_pi_feedback. Red on main''s tunnel leak with the fix removed. Waits for tunnel-inorder-guard and a release-binary hash check of the main.rs refactor 4bbb2f96. 2026-11-20: updated to main (93232f8a, CI green; sim.rs helpers allowlisted, audits.rs prints moved to readout!). Merges after a release-binary identity check against main. Was titled ''Unwired-code and config audits''. 2026-11-20: updated to main (35ba4fff, CI green; audit scanner fixed for inline test-seams gates). It changes the release binary because it carries the tunnel guard''s config refactor (resolve_perf, resolve_tunnel, reject_tunnel_object_modes), so it merges after VM batch 1 guard 1, or split into audits-only plus the config change. 2026-11-30: deferred until VM batch 1 guard 1 merged; that trigger has fired (batch 1 done, guard 1 merged), so it is queued now: merge after the release-binary identity check, or split into audits-only plus the config change.'
+  notes: 'Plan S2. Done when red on proactive_rate, set_protocol_hint, enable_pi_feedback and the tunnel config leak. The config round trip builds on tunnel-inorder-guard. Built and triaged on static-audits 86b5208f: 69 uncalled pub fns (43 test-only, 22 dead, 4 unwired) and 12 ignored params (9 intended, 2 dead, 1 unwired); unwired list: ADR-0050 Phase 3 proactive_rate, ADR-0017 MTU sizing (repair_wire_overhead, min_mtu), Scheduler::on_loss (paper 8.1), set_protocol_hint (Auto detection documented, never built), enable_pi_feedback. Red on main''s tunnel leak with the fix removed. Waits for tunnel-inorder-guard and a release-binary hash check of the main.rs refactor 4bbb2f96. 2026-11-20: updated to main (93232f8a, CI green; sim.rs helpers allowlisted, audits.rs prints moved to readout!). Merges after a release-binary identity check against main. Was titled ''Unwired-code and config audits''. 2026-11-20: updated to main (35ba4fff, CI green; audit scanner fixed for inline test-seams gates). It changes the release binary because it carries the tunnel guard''s config refactor (resolve_perf, resolve_tunnel, reject_tunnel_object_modes), so it merges after VM batch 1 guard 1, or split into audits-only plus the config change. 2026-11-30: deferred until VM batch 1 guard 1 merged; that trigger has fired (batch 1 done, guard 1 merged), so it is queued now: merge after the release-binary identity check, or split into audits-only plus the config change. 2026-12-02: 2026-12-02 static-audits-2 prepared on land-audits da95f124 (on top of simulator phase 2), ci 46934790890 green, but it CHANGES the release binary (main.rs resolution moved into config::resolve_tunnel / resolve_perf; binid: expected-change). Held: a binary-changing refactor needs proof of zero behaviour change (a guard or an identity variant) before merge. New audit findings parked in PENDING_TRIAGE (hoff_gate admit/open_live, sim set_send_cost/install_rustls_provider/witness, bbr_rs ack _now): human triage owed.'
 - id: infra-test-pinned-law-check
   title: Pinned-law check from logs
   track: infra
@@ -8977,7 +8977,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Run both ends of a transfer in one process on a virtual clock, so a stall or timeout test replays exactly and runs in a fraction of a second.'
-  notes: 'Plan S8, ADR-0082 (Accepted 2026-11-20, owner on Fable''s review). Phase 1 merged (squash of sim-engine c907d207): release binary byte-identical to main on Linux; same-seed traces identical on 1 and 2 paths; lost tail at rho < 1 stalls (known defect), rho = 1 recovers; 0.1-0.3 s per scenario. Phase 2 owed: Gilbert-Elliott and Weibull links, a CPU-cost model for senders with no backpressure, porting the flaky timing tests, the 3 SystemTime reads. Branches carrying their own test_seams.rs (s06-delete, wedge-diag) must switch to the main copy: s06-delete''s copy uses eprintln! and likely fails the no_eprintln gate; merging it also leaves a duplicate pub mod test_seams line that git merges silently. 2026-11-20: the seed-fixes-the-run claim is in doubt: tests/sim_shed_reach.rs saw the shed count change with the port, and a 30 MB scenario shed 17 on Windows and 0 on Linux. Diagnosed: (1) the port was hashed into the link RNG streams (sim.rs:214), fixed and merged with a red-first two-port test; (2) the OS is still an input: shutdown_signal (net/mod.rs:3838-3855) runs a select! over two signal listeners on unix and one on Windows, which shifts tokio''s per-thread RNG and so every later unbiased select! (proved by CI runs 44726235078 and 44727373869: with unix running the Windows body under sim, all 7 scenarios match across OSes and Linux reproduces the 17 sheds). Fixed and merged (sim-cross-os): shutdown_signal runs one body under sim on every OS; connection ids, reset key, initial dcid and certificate are seeded; a CI job compares 7 cells byte for byte on Linux and Windows (red control on the reverted change); release binary identical. Still unseeded: rustls randomness and the NEW_TOKEN key (content only, never a length), 3 diagnostic SystemTime reads; platform float differences not ruled out beyond the 7 cells. ADR-0082 scope: a seed fixes the run for a given tokio version, on Linux and Windows. Branches sim-cross-os, sim-engine archived 2026-11-27 as tags archive/<name> (work kept). 2026-12-01 phase 2 on branch sim-engine-p2 63779226: Gilbert-Elliott and Weibull links, a per-datagram CPU-cost model, the three SystemTime reads behind the clock seam, seeded rustls random and NEW_TOKEN key (the X25519 shares stay unseeded: ring''s SecureRandom is sealed). Docker (rust 1.100.1): every sim test passes (sim_models 12/12) except the ported rho < 1 clean-link test, which stalls deterministically at seed 1 (virtual_limit at 60 s): the stalled-blocker defect rec-evict-blocker-unresolved, kept as an ignored reproduction. The release binary is byte-identical to main''s (dbc66d2c, same image). Merges after the engine freeze (plan 69).'
+  notes: 'Plan S8, ADR-0082 (Accepted 2026-11-20, owner on Fable''s review). Phase 1 merged (squash of sim-engine c907d207): release binary byte-identical to main on Linux; same-seed traces identical on 1 and 2 paths; lost tail at rho < 1 stalls (known defect), rho = 1 recovers; 0.1-0.3 s per scenario. Phase 2 owed: Gilbert-Elliott and Weibull links, a CPU-cost model for senders with no backpressure, porting the flaky timing tests, the 3 SystemTime reads. Branches carrying their own test_seams.rs (s06-delete, wedge-diag) must switch to the main copy: s06-delete''s copy uses eprintln! and likely fails the no_eprintln gate; merging it also leaves a duplicate pub mod test_seams line that git merges silently. 2026-11-20: the seed-fixes-the-run claim is in doubt: tests/sim_shed_reach.rs saw the shed count change with the port, and a 30 MB scenario shed 17 on Windows and 0 on Linux. Diagnosed: (1) the port was hashed into the link RNG streams (sim.rs:214), fixed and merged with a red-first two-port test; (2) the OS is still an input: shutdown_signal (net/mod.rs:3838-3855) runs a select! over two signal listeners on unix and one on Windows, which shifts tokio''s per-thread RNG and so every later unbiased select! (proved by CI runs 44726235078 and 44727373869: with unix running the Windows body under sim, all 7 scenarios match across OSes and Linux reproduces the 17 sheds). Fixed and merged (sim-cross-os): shutdown_signal runs one body under sim on every OS; connection ids, reset key, initial dcid and certificate are seeded; a CI job compares 7 cells byte for byte on Linux and Windows (red control on the reverted change); release binary identical. Still unseeded: rustls randomness and the NEW_TOKEN key (content only, never a length), 3 diagnostic SystemTime reads; platform float differences not ruled out beyond the 7 cells. ADR-0082 scope: a seed fixes the run for a given tokio version, on Linux and Windows. Branches sim-cross-os, sim-engine archived 2026-11-27 as tags archive/<name> (work kept). 2026-12-01 phase 2 on branch sim-engine-p2 63779226: Gilbert-Elliott and Weibull links, a per-datagram CPU-cost model, the three SystemTime reads behind the clock seam, seeded rustls random and NEW_TOKEN key (the X25519 shares stay unseeded: ring''s SecureRandom is sealed). Docker (rust 1.100.1): every sim test passes (sim_models 12/12) except the ported rho < 1 clean-link test, which stalls deterministically at seed 1 (virtual_limit at 60 s): the stalled-blocker defect rec-evict-blocker-unresolved, kept as an ignored reproduction. The release binary is byte-identical to main''s (dbc66d2c, same image). Merges after the engine freeze (plan 69). 2026-12-02: 2026-12-02 phase 2 merged to main (land-sim 50c0ee4a): release binary byte-identical to main (sha 80366716..., .text and .rodata equal), ci 46911450672 and binid 46911450487 green; sim_models and sim_account_clean_link joined the CI sim list beside sim_truth.'
 - id: model-user-three-dials
   title: 'Owner call: three dials'
   track: model
@@ -10274,7 +10274,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The engine''s count of data in flight reads about 35 where about 2 000 datagrams are outstanding on the single c2 path, because two recovery senders do not charge it; two placement laws read it. Fix it.'
-  notes: 'From ledger E15 (2026-12-01): DISHONEST-INPUT, shown at c2 only; K04 and K05 depend on it. Cause not identified. Engine change: after the engine freeze (plan 69), red-first, with a gauge. 2026-12-01: diagnosis started (branch inflight-diag, docs/derivations/inflight-count.md: cause, formula, red-first test, gauge); the engine fix lands after the freeze. 2026-12-01 cause found and reviewed (branch inflight-diag ad0c65c4, docs/derivations/inflight-count.md): the SACK-gap retransmit (sender_phases.rs:1054) and the NACK repair margin (:1139) take a per-path sequence without charging in_flight (charged only under RWM_CHARGE_RECOVERY, off), while the ack arm releases every sequence the receiver counts, so the count sits on its floor (decay = recovery send rate, ratio 1.006 over 323 ticks). c2 is single-path. Fix: charge every sequence and delete the leak guard (report.rs:183-185, which would cut an honest count by a quarter); paper edits first (fec-arq-model.md:1327-1330, :2244, :3261, formula line); gauges ifd=, lgc=, swp=; guard needs off-Bulk and preset-continuity stages, binid expected-change. After the engine freeze. 2026-12-02: fix built on branch inflight-fix, not merged (needs its off-Bulk guard on the VM, docs/derivations/guard-offbulk.md): paper §5.7 states I_i = n_i - E_i - T_i first; one helper BatchCounter::next_charged takes every per-path sequence and charges it; RWM_CHARGE_RECOVERY retired; leak guard deleted; symbols_sent not moved (t_sym reader, owner call); gauges ifd=, rwz=, swp= (lgc= dropped with the guard). Docker: tests/sim_truth.rs lossy arm green (0 of 63 ticks below the link, count/link median 0.27 before, 2.68 after), clean arm unchanged (2.59); the two red tests pass. Owed: the execution witness I == n - E - T per ack (inflight-count.md §7). ledger: E15, K04, K05'
+  notes: 'From ledger E15 (2026-12-01): DISHONEST-INPUT, shown at c2 only; K04 and K05 depend on it. Cause not identified. Engine change: after the engine freeze (plan 69), red-first, with a gauge. 2026-12-01: diagnosis started (branch inflight-diag, docs/derivations/inflight-count.md: cause, formula, red-first test, gauge); the engine fix lands after the freeze. 2026-12-01 cause found and reviewed (branch inflight-diag ad0c65c4, docs/derivations/inflight-count.md): the SACK-gap retransmit (sender_phases.rs:1054) and the NACK repair margin (:1139) take a per-path sequence without charging in_flight (charged only under RWM_CHARGE_RECOVERY, off), while the ack arm releases every sequence the receiver counts, so the count sits on its floor (decay = recovery send rate, ratio 1.006 over 323 ticks). c2 is single-path. Fix: charge every sequence and delete the leak guard (report.rs:183-185, which would cut an honest count by a quarter); paper edits first (fec-arq-model.md:1327-1330, :2244, :3261, formula line); gauges ifd=, lgc=, swp=; guard needs off-Bulk and preset-continuity stages, binid expected-change. After the engine freeze. ledger: E15, K04, K05 2026-12-02: 2026-12-02 fix built on branch inflight-fix 8082d61a (paper first, then the fix with binid: expected-change; CI green): every per-path sequence charged via BatchCounter::next_charged (8 sites), the leak guard deleted, RWM_CHARGE_RECOVERY retired, gauges ifd=, rwz=, swp=. sim_truth lossy arm 62 of 63 ticks below the link -> 0 of 63 (count/link median 0.27 -> 2.68); mid-run ifd=60/60 (count equals n - E exactly), rwz floor never binds. New finding: swp= binds on every sweep in the sim (58 of 58: 4 srtt stays under the 250 ms floor, so the sweep horizon is a constant; needs a ledger verdict). Prediction to carry into the guard: charging recovery raised Copa''s cwnd (c8 +25 % in store_cap_sf_bench). Merge waits on its off-Bulk guard on the VM (harness infra-gate-offbulk-harness in progress).'
 - id: model-handoff-rev5
   title: Gate limit capped by the acknowledgement rate
   track: model
@@ -10321,7 +10321,7 @@ nodes:
   title: Gate costs CPU through a timer
   track: perf
   kind: mechanism
-  state: next
+  state: in-progress
   outcome: unrated
   evidence:
   - docs/derivations/reg-handoff-gate.md section 12 (branch sender-queue-law ff0cd203)
@@ -10336,7 +10336,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too.'
-  notes: 'Priced in reg-handoff-gate section 12 (within-session GATE against R4; plan 68 K cells +6.8/+7.0 % against BASE; the +11-14 % in section 11 was partly session drift). Producer view reads 32-38 % of the delta (about 1 us per first send, read twice at 9b3b30b3; the fs_over fix a47da148 removed one read). The rest: the owner republish timer arms on every publish that reads quinn tx short, including control datagrams, and its deadline never moves (io_owner.rs:1231-1240, :1490). Fixes: F1 arm the timer only while the gate is closed (changes tau_o samples, a law input: decision owed), F2 recompute the deadline from the last publish (needs an owner_timer_idle counter), F3 decision reads load 5 inputs instead of 22. Rejected: minimum batch. Blocks step 2 registration (the guard scores CPU). Plan 68v (2026-11-30): F3 saves about nothing (producer time unchanged); F2 fails its registered cost rule (empty wakes worth at most 0.9-1.4 s/GB against a 4-7 s/GB need) and is not built; F1 stays with the owner (it moves tau_o samples). The cost now goes into the scored test as measured.'
+  notes: 'Priced in reg-handoff-gate section 12 (within-session GATE against R4; plan 68 K cells +6.8/+7.0 % against BASE; the +11-14 % in section 11 was partly session drift). Producer view reads 32-38 % of the delta (about 1 us per first send, read twice at 9b3b30b3; the fs_over fix a47da148 removed one read). The rest: the owner republish timer arms on every publish that reads quinn tx short, including control datagrams, and its deadline never moves (io_owner.rs:1231-1240, :1490). Fixes: F1 arm the timer only while the gate is closed (changes tau_o samples, a law input: decision owed), F2 recompute the deadline from the last publish (needs an owner_timer_idle counter), F3 decision reads load 5 inputs instead of 22. Rejected: minimum batch. Blocks step 2 registration (the guard scores CPU). Plan 68v (2026-11-30): F3 saves about nothing (producer time unchanged); F2 fails its registered cost rule (empty wakes worth at most 0.9-1.4 s/GB against a 4-7 s/GB need) and is not built; F1 stays with the owner (it moves tau_o samples). The cost now goes into the scored test as measured. 2026-12-02: 2026-12-02 branch gate-cpu 57236644 (reg-handoff-gate section 19-19.5, paper 6.8): attributed in-session (c2 Bulk G/R4 +6.6 % client, +5.8 % server; server almost all owner-timer wakes; client at most 65 % timer, the rest the gate''s per-turn and per-send work; the doubled read was already gone). Built: gauge-only work behind RWM_DIAG, counter layout, is_granted; F1 (RWM_HOFF_TIMER_WANTED, look forecasts the next turn after the second review) and F2 (RWM_HOFF_TIMER_FOLLOW, deadline follows the last publish), both default off; gauges tau_o_floor_bind and unarmed_ref; sim_gate_identity in CI. Single-lock publish blocked: needs a patched quinn (owner, ADR). Predicted stack c2 client G/R4 about 1.054 (from 1.066), server about 1.00-1.01. About +5 % client remains in the productive wakes that reopen a closed gate: a design question for the owner rule, not a CPU fix. Open: F1 arms a turn late (a try_send nudge at the turn top). Next: its own off-Bulk guard with a Realtime rho = 1 stage.'
 - id: model-sender-queue-law
   title: Sender hand-off gate
   track: model
@@ -10464,7 +10464,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Decide which measured round trip each law needs (queue-free, smoothed, per path) and feed it from an estimator that measures it honestly; thirteen laws read the app-echo round trip today.'
-  notes: 'Derivation out 2026-12-01 (scratchpad ledger-plan clocks.md, independent review before the ledger). Done when the three clock rows read OK on main and every dependent row reads its declared clock. ledger: E01, E03, E11'
+  notes: 'Derivation out 2026-12-01 (docs/derivations/ledger-wave clocks.md, independent review before the ledger). Done when the three clock rows read OK on main and every dependent row reads its declared clock. ledger: E01, E03, E11'
 - id: store-fix-allowance-inputs
   title: Honest inputs for the store allowance
   track: store
@@ -10530,7 +10530,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Review the testing and review setup with Fable once the ledger derivations and their reviews are complete, and write an improvement plan so defects like a law reading its own queue, a count that never charges recovery, or a law pinned at its clamp are caught when the code lands, not months later.'
-  notes: 'Owner, 2026-12-01: ''i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier''. Inputs: the nine group reports and their reviews (scratchpad ledger-plan), today''s in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap. 2026-12-01 started: Fable planning the review (scratchpad validation-review/plan.md), then an independent review of the plan. Done 2026-12-01: the plan (root causes, 12 gates, what not to do) is on main, reviewed by two independent Fable reviewers plus a delta review; its 22 gate and defect nodes are on the roadmap (meas-gate-*, infra-gate-*, infra-defect-*, meas-defect-rules-by-hand). Owed to the owner: two CLAUDE.md corrections (the rho deny test landed; find_t_cut has no bounding test).'
+  notes: 'Owner, 2026-12-01: ''i really dont know why we only finding out about all these issues now. this means we hae serious gaps in our testing/validation setup ... when the analysis of all of these things is complete i want you to review the testing or revieweing setup with fable and do an improvement plan of it so we catch such serious issues much earlier''. Inputs: the nine group reports and their reviews (docs/derivations/ledger-wave), today''s in-flight, stale-backlog and bbr_rs findings, the ~35 ledger contradictions. Done when the plan is written, reviewed by an independent Fable reviewer, and its first gates are on the roadmap. 2026-12-01 started: Fable planning the review (scratchpad validation-review/plan.md), then an independent review of the plan. Done 2026-12-01: the plan (root causes, 12 gates, what not to do) is on main, reviewed by two independent Fable reviewers plus a delta review; its 22 gate and defect nodes are on the roadmap (meas-gate-*, infra-gate-*, infra-defect-*, meas-defect-rules-by-hand). Owed to the owner: two CLAUDE.md corrections (the rho deny test landed; find_t_cut has no bounding test).'
 - id: model-fix-srtt-sample-gain
   title: Smoothed round trip that actually smooths
   track: model
@@ -10552,7 +10552,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The smoothed round-trip time applies its 1/8 gain per sample at thousands of samples a second, so it remembers well under one round trip; make it smooth over round trips as RFC 6298 assumes.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/clocks.md, review-clocks); post-hoc numbers from stored logs; reviewed once, under revision. Red test against the RFC one-sample-per-round-trip sequence (not against the proposed form), plus step-down and outlier-after-idle cases. ledger: E01'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/clocks.md, review-clocks); post-hoc numbers from stored logs; reviewed once, under revision. Red test against the RFC one-sample-per-round-trip sequence (not against the proposed form), plus step-down and outlier-after-idle cases. ledger: E01'
 - id: cc-fix-copa-minrtt-loop
   title: Copa minimum delay that does not feed on its own queue
   track: cc
@@ -10574,7 +10574,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Copa''s minimum-delay filter sits inside the store''s own loop and grows or collapses; it needs a queue-free sample class, not only a better input.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/clocks.md, review-clocks); post-hoc numbers from stored logs; reviewed once, under revision. Whether an honest rate input fixes it is unproven; discriminating check: fit of the window minimum against the loop on static-cap rows. Missing test: route increase while the store is full. ledger: E03'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/clocks.md, review-clocks); post-hoc numbers from stored logs; reviewed once, under revision. Whether an honest rate input fixes it is unproven; discriminating check: fit of the window minimum against the loop on static-cap rows. Missing test: route increase while the store is full. ledger: E03'
 - id: cc-fix-copa-floor-ratchet
   title: Copa queue detector that sees a long queue
   track: cc
@@ -10595,7 +10595,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Copa''s queue floor is a quantile of its own signal, so a queue held for more than 10 s is never detected, and its window sits at the 10 000 clamp on most c2 ticks.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Red test queue_floor_has_no_dc_gain; bind gauges on MAX_CWND, MIN_CWND and the floor. Pick open: W3''s window estimate or the gate''s queue reading for Copa''s readers. ledger: K01'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Red test queue_floor_has_no_dc_gain; bind gauges on MAX_CWND, MIN_CWND and the floor. Pick open: W3''s window estimate or the gate''s queue reading for Copa''s readers. ledger: K01'
 - id: store-fix-holding-time
   title: Store limit from the right holding time
   track: store
@@ -10615,8 +10615,8 @@ nodes:
   end: ''
   folded: []
   overview: false
-  plain: 'The store limit''s shape (rate x time x (1+q)) reproduces the measured knees when fed the top of the queue-free loop; the shipped law feeds the queue-free floor, so it asks for about 0.55-0.62 of the knee. Fix the holding-time statistic.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01'
+  plain: The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms.
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01 2026-12-02: 2026-12-02 docs/derivations/store-holding-time.md: cap = clamp((1+q)*sum lambda_i*R_i, 10, N*pool). Against the stored static knees (plans 56, 60), even the oracle loop top lands c2 at its 0.95 point, c8 at 0.80 of the knee (goodput 0.91), c1s at 0.56; Little''s law says the time must be 1.12x (c2), 1.30-1.56x (c8) and 4.7x (c1s) the top. Missing terms: c8''s two-path coupling and c1s''s receiver term. The drained-round loop maximum is not available on main (quinn BBR''s ProbeRtt runs on the over-read window; app-limited quinn skips it). Next: derive the c8 coupling term. 2026-12-02: 2026-12-02 docs/derivations/store-coupling.md: c8''s extra store is placement''s spill queue on the fast leg (per-leg Little closes; placement''s softmax at T = 0.15 predicts the slow-leg share 0.73-1.14x). Root cause: placement''s water-filling term reads Copa''s cwnd (2 400-11 000 against a 248-symbol pipe), so it is ~0 and T alone splits the load (ledger K05, K06). A store form funding that queue lands c8 at 0.986 but only while K05 stays dishonest. Status: diagnosed from stored maps, one asymmetric cell, unreviewed. Funding the queue in the store is rejected (it would fit a law to a defect). An honest placement window is recommended, but input fix versus a placement-law change is not yet decidable (two mechanisms land within 2 % at c8). Review running; registered decider: c8 static maps across RWM_PLACE_T. 2026-12-02: 2026-12-02 Fable review: holding-time doc stands with corrections (section 27''s rate failure predates the app-limited fix and read pacing_rate; c2''s fit is partly the residual funded by q; c8''s 0.95 point to reconcile). Corrections running on store-holding-fix and store-coupling-fix. A post-fix re-run of the bbr_rs rate test is added to the c8 VM session. 2026-12-03: 2026-12-03 c8-delay-law section 4.1: at the c8 landing the store has no room above in-flight; measured D 0.04-0.09 s at a source-rate price of -14 to -2.4 % (pools 112-256); consistent with store-law.md section 4.4''s about 0.14 s at C 512-768 (rows read 0.089 and 0.166 s).'
 - id: rate-fix-pfec-engine-gap
   title: Repair success law against the engine's own outcomes
   track: rate
@@ -10637,7 +10637,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The repair success formula predicts certainty (1.000) where the engine closes fewer holes by repair (reviewed brackets: c2 about 0.43-0.77, c8 0.43-0.78 once reordering holes are excluded); the comparison is not yet the same event, so build a same-event readout first, then fix the law.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/R.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Next: rebase the P_fec oracle on main, run it against the five stored paced rows. ledger: R03'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/R.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Next: rebase the P_fec oracle on main, run it against the five stored paced rows. ledger: R03'
 - id: rate-fix-window-clamp
   title: Repair window law that responds to loss
   track: rate
@@ -10658,7 +10658,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The repair window law never responds to the loss estimate or its variance, and at c2 and c8 its output has no effect at all: a separate head-side cap of 200 sets the window (review: wsize 201 was the wrong witness).'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/R.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Reduction to one term: decide with Fable unless an accepted ADR reserves it. ledger: R07'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/R.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Reduction to one term: decide with Fable unless an accepted ADR reserves it. ledger: R07'
 - id: rate-fix-loss-estimator
   title: Loss estimator that reads bursty loss
   track: rate
@@ -10679,7 +10679,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The loss-rate estimator reads below the true loss on about 60 % of ticks because it treats each loss burst as a new regime; the registered per-datagram feed fix is wrong.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate: dispersion-tempered, needs a declared memory length. Must not ship before the saturation-term fix (R04). ledger: E07'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate: dispersion-tempered, needs a declared memory length. Must not ship before the saturation-term fix (R04). ledger: E07'
 - id: rate-fix-burst-variance
   title: Loss-burst variance as its sentence defines it
   track: rate
@@ -10700,7 +10700,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The burst-variance estimator computes 2g/(p+r) - 1 where the sentence needs g* + g(2/(p+r) - 2), an over-read of 1.05-1.28x.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Three host tests; readout rides rate-fix-rate-readout. ledger: E08'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/inputs.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Three host tests; readout rides rate-fix-rate-readout. ledger: E08'
 - id: rec-fix-recovery-timer
   title: Recovery timer that is a timeout, not a poll
   track: rec
@@ -10721,7 +10721,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The tail-sweep timer is capped at 100 ms below a 180-2 268 ms loop, so it expires 361-572 times a run as a poll.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/C.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate max(9/8 c, c + 4 v, g) per leg is the SRTT + k sigma family the paper records as failed; the review tests its narrow claim. ledger: C06'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/C.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Candidate max(9/8 c, c + 4 v, g) per leg is the SRTT + k sigma family the paper records as failed; the review tests its narrow claim. ledger: C06'
 - id: rec-fix-nack-budget
   title: NACK resend budget that scales with the rate
   track: rec
@@ -10743,7 +10743,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The NACK budget floor is an absolute 10 resends per 5 ms, which falls short above about 2 000 lost symbols a second; its gauges already show 2.9-12.5 % of gap reports dropped.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/C.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Delete only after the in-flight fix and once a gate reads the count. ledger: C09'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/C.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Delete only after the in-flight fix and once a gate reads the count. ledger: C09'
 - id: rec-fix-span-deadline-clock
   title: Span deadline from the path delay, not the queue
   track: rec
@@ -10765,7 +10765,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The span deadline reads a delay 15-27 times the path delay on saturated cells, and the span width is pinned at its maximum on every stored tick.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Waits on an honest path delay (cc-fix-copa-minrtt-loop). First step: move the inline span block into one pure function (no behaviour change). ledger: S01, S02, S03, E12'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Waits on an honest path delay (cc-fix-copa-minrtt-loop). First step: move the inline span block into one pure function (no behaviour change). ledger: S01, S02, S03, E12'
 - id: rec-defect-deadline-hold-mismatch
   title: Sender deadline and receiver hold disagree
   track: rec
@@ -10786,7 +10786,7 @@ nodes:
   folded: []
   overview: false
   plain: 'On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. The receiver hold needs a pick among three candidates on record (b(delta) SRTT, floor-hold H, three-knobs L6); ADR-0084 frozen. ledger: S05'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. The receiver hold needs a pick among three candidates on record (b(delta) SRTT, floor-hold H, three-knobs L6); ADR-0084 frozen. ledger: S05'
 - id: place-fix-load-term
   title: Placement load term that reads the real queue
   track: place
@@ -10808,7 +10808,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The placement cost''s load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn''s send queue divided by the rate, bounded and made visible by the hand-off gate.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Needs the in-flight fix, Copa''s readers and the gate. Red tests burden_is_monotone_in_loss, load_term_reads_the_staged_wait. ledger: K05, K04'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Needs the in-flight fix, Copa''s readers and the gate. Red tests burden_is_monotone_in_loss, load_term_reads_the_staged_wait. ledger: K05, K04 2026-12-03: 2026-12-03 place-load-law (merged; Fable-reviewed twice; simulator and host models only): the shipped load term prices each symbol''s arrival time, a user equilibrium that at c8 needs a fast-leg queue. A queue toll (Naor) was proposed as a candidate and rejected by a time-domain screen: gain times a loop-late input oscillates. The excess-over-window term on the in-flight count, scaled up, is a direction, not a candidate: its setpoint follows the window 1:1 (the honest window is owed, K01), batches of 64 remove the gain, and its gain has no provenance. Next: decide the target machine (with or without the hand-off gate), then derive the window''s provenance and a gain bounded by burst smoothness, paper sentence first; screen with per-symbol draws over a +-20 % window error. 2026-12-03: 2026-12-03 place-target-machine (merged, Fable-reviewed): target machine decided: the gate machine''s form, no gate-off-only link toll. The one-formula direction E = B/x-hat + Q + (1/2 + eps)w-hat is not a law: its backlog term cancels at gate saturation and is zero where the gate opens; its picks (rate input, Q against w-hat, which backlog counter, ref) wait on the paper derivation and on E15, K11 and K01. Not buildable. Placement already switches on the gate (emit_source.rs:340-344 hard filter at B >= beta): recorded mode-switch debt. Q is derived only if the static-store simulator screen (place-target-machine section 5.1) shows the gate machine keeps a spill.'
 - id: cc-fix-bbrrs-ack-height
   title: Gauge and provenance for our BBR's ack-height term
   track: cc
@@ -10829,7 +10829,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Our BBR''s ack-height term is 12-25 % of its window at the median (40-48 % at p95) with no gauge and no provenance beyond the port.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Also: the min-filter comparison is <= in Linux v4.9 and the draft, < in Linux master. Candidate cause in cc-defect-bbrrs-c2-goodput. ledger: K10'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Also: the min-filter comparison is <= in Linux v4.9 and the draft, < in Linux master. Candidate cause in cc-defect-bbrrs-c2-goodput. ledger: K10 2026-12-03: 2026-12-03 bbrrs-vs-reference gauge: the ack-height term is 0.141 of the window at the c2 median (p95 0.171), 0.163 at j/d 0.8, 0.216 at the 1 ms grid, 0.017 without jitter: it tracks jitter in cc_sim. ledger: K10'
 - id: perf-fix-send-buffer-bound
   title: Send buffer bound in step with the pooled store
   track: perf
@@ -10850,12 +10850,12 @@ nodes:
   folded: []
   overview: false
   plain: 'quinn''s datagram send buffer is 4 MiB per path while the store is pooled; at c8 our BBR reached 92 % of it.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Red test send_buffer_bound_scales_with_the_store (fails at N = 2). ledger: K11'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Red test send_buffer_bound_scales_with_the_store (fails at N = 2). ledger: K11'
 - id: model-delete-dead-laws
   title: Delete laws that no longer run
   track: model
   kind: simplification
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -10866,12 +10866,12 @@ nodes:
   lane: host-cargo
   queue_order: null
   order_reason: ''
-  start: ''
+  start: 2026-12-03
   end: ''
   folded: []
   overview: false
   plain: 'Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model''s cut-time function, four static store switches, the cross-path repair opt-in.'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/S, C, F, K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved).'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved). 2026-12-03: 2026-12-03 (dead-laws merged): C13 find_t_cut deleted with p_recovered_within, compute_buffer_max and the page glue (visualizer and model gates pass, no golden change; release .text identical, 4 .rodata bytes from a moved panic line). S06 confirmed already deleted by ADR-0079 (stale header reworded). F04 (four store env switches) and K08 (cross-path repair opt-in) are NOT dead: live opt-in arms with pinning tests; F04 waits on F01''s battery, K08 goes with the generation seat''s disposition. CLAUDE.md''s find_t_cut sentence is now stale (owner note). ledger: F04, K08'
 
 - id: model-ledger-corrections
   title: Correct the formula ledger against the code
@@ -10893,12 +10893,12 @@ nodes:
   folded: []
   overview: false
   plain: 'The derivation workers found about 35 places where the formula ledger disagrees with the code or the stored data (missing pinned tags, stale gauges, wrong dependencies, stale line numbers).'
-  notes: 'From the 2026-12-01 ledger derivation wave (scratchpad ledger-plan/all groups.md); post-hoc numbers from stored logs; Applied only after each group''s review; the ledger has one writer.'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/ (all groups)); post-hoc numbers from stored logs; Applied only after each group''s review; the ledger has one writer.'
 - id: rate-defect-loss-feed-local-drops
   title: Loss feed counts local send-buffer drops as wire loss
   track: rate
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -10909,12 +10909,12 @@ nodes:
   lane: no-cargo
   queue_order: null
   order_reason: ''
-  start: ''
+  start: 2026-12-02
   end: ''
   folded: []
   overview: false
   plain: 'At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn''s full send buffer look like wire loss to the receiver; the formula ledger marks this input OK.'
-  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer.'
+  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer. 2026-12-02: 2026-12-02 S built on branch lossfeed-build (head 2f473d83, CI green), stacked on inflight-fix 8082d61a; not merged (batch-1 guard first; merge by squash: early commits carry session lines; test_seams.rs append-conflict with main to resolve by keeping both). Red cell green unchanged (fed/truth 1.682 -> 1.001); 4 MiB control identical to S-1; logged evictions = quinn accepted - transmitted (873 = 873); fed losses 2 517 vs 2 572 wire at 2.5 %, 169 vs 181 with 324 drops at 0.5 %; live-driver stress exact, ldr 0. Revision 1 is pinned by a unit falsifier (the sim cannot separate it at tick resolution). Cost after cuts: +36 to +127 ns per send, predicted +0.03 to +0.11 s/GB client CPU (below the guard''s 5 % resolution). Open: per-batch Ack arm not exercised in the sim; two-way cell not built. Gauges ld/ldr/ldu/ldm/lfe/lfl (docs/derivations/loss-feed-local-drops.md section 11, on the branch). 2026-12-03: 2026-12-03 auto-store-identity section 6: on plan 69b stage a (c8 Auto) the send-buffer drops are 23-79 % of the store''s holes, and hand - tx there is the cumulative drop count, not a queue. Bulk 54b L2048 shows 7-21.5/s on 3 of 6 rows.'
 
 - id: model-ledger-derivation-wave
   title: Derive every open ledger law
@@ -10936,12 +10936,12 @@ nodes:
   folded: []
   overview: false
   plain: 'Derive or plan every law in the formula ledger that does not read OK, each with how its correctness is verified: a test failing on today''s code, anchor values, continuity through presets, a bind gauge per clamp, an execution witness.'
-  notes: '2026-12-01: 74 of 87 rows are not OK. Wave 1 out (scratchpad ledger-plan: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py. 2026-12-01 wave complete: all nine groups derived, independently reviewed (each reviewer reproduced numbers) and revised; files in scratchpad ledger-plan (clocks, inputs, F, R, S, C, K, M, G). Most rows are PLAN with a concrete next step and verification; first drafts carried material errors in every group (LESSONS.md). Ledger corrections go through model-ledger-corrections. 2026-12-02: the ledger-claims burn-down is empty (30 stale citations fixed: tests renamed, or declared owed as "owed (not in the tree): <name>, roadmap <node>", which ledger_check.py accepts while the node is open).'
+  notes: '2026-12-01: 74 of 87 rows are not OK. Wave 1 out (docs/derivations/ledger-wave: clocks, inputs, F, R, S, C); wave 2 K, M, G next. Each group gets an independent review that reproduces a number before anything reaches the ledger. A DERIVED return closes nothing: a row closes when it reads OK on main or its law is retired. Coverage check: tools/roadmap/ledger_cover.py. 2026-12-01 wave complete: all nine groups derived, independently reviewed (each reviewer reproduced numbers) and revised; files in docs/derivations/ledger-wave (clocks, inputs, F, R, S, C, K, M, G). Most rows are PLAN with a concrete next step and verification; first drafts carried material errors in every group (LESSONS.md). Ledger corrections go through model-ledger-corrections. 2026-12-02: the ledger-claims burn-down is empty (30 stale citations fixed: tests renamed, or declared owed as "owed (not in the tree): <name>, roadmap <node>", which ledger_check.py accepts while the node is open).'
 - id: cc-fix-bbrrs-loaded-floor
   title: Our BBR's window covers the loaded loop time
   track: cc
   kind: law
-  state: next
+  state: parked
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -10957,7 +10957,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Our BBR''s ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths.'
-  notes: 'Candidate (unreviewed, simulator only, branch bbrrs-std 31fdb070): W = min(2 b-hat max(m-hat, m_ld) + A, W + acked), m_ld = minimum loop time over the latest clean round at in-flight <= T(1) while backlogged (after Drain, then each ProbeRtt round); no new constant, no dial branch; reduces to v1 on a jitter-free path. Sim: min epoch fill 0.975 against 0.81 today, goodput equal to quinn''s (97.5 Mbit/s), collapse test still PASS, window 335 kB / owd +2.7 ms (quinn''s sim window 300-600 kB, in vivo 1.2-2 MB). Red test bbr_rs_c2_window_fills_the_link_with_a_jitter_floor_m_hat (0.785 today, 0.977 fixed). Owed first: the paper derivation (CLAUDE.md formula first), the independent review, bind gauges for m_ld > m-hat and A/W. Alternative untested: W = b-hat (m-hat + R_ld) + A. Lands after the engine freeze. ledger: K10 2026-12-01 independent review: the candidate does NOT stand as written (no derivation, code differs from its definition, fails at 32 seeds under loss: min 93.88 against quinn 96.65; collapse result inert; over-fills epoch 1). Pointer: Linux BBR v1/v3 and the draft have no loaded-loop term, only extra_acked (A), and ours is about 1 ms short of the jitter hole, so the fix may be A''s sizing. Next round: revert switches for A and its clock, a Linux-exact A, rev_drain, 32 seeds at three rates, a derivation first. 2026-12-01: candidates withdrawn after round 2 (none fills seed 2 and seed 23 without a standing queue or an over-read b-hat; Linux-exact extra_acked changes nothing). The jitter sweep (cc-defect-bbrrs-c2-goodput) bounds the regime to j/d >= 0.6. Next: derive a queue-immune loaded-loop estimate in the paper before any code. 2026-12-02 registered control and oracle runs (registration ca55c3de, code d100abf0 on branch bbrrs-std4, cc_sim, 5 760 runs): textbook BBR v1 with an honest rate sample idles exactly like bbr_rs (same onsets, 2-10x more starved epochs), so the hole is v1''s own law, not our port; a constant window W = k L 2(d+j) fills the link (min fill >= 0.98) in all 20 cells at k = 1.0-1.1 with about half of default''s one-way delay. So the three red tests can be met together: the gap is what the window estimates (a minimum m-hat where an upper bound on the loop is needed), not a priced trade. Target for any candidate: W about 1.1 x L x 2(d+j). Note: plan 69b stage K read c2 goodput R4/B 0.998 (6 + 6 rows, no epoch below 0.95 fill), so the in-vivo size of the c2 loss is now in doubt; the fix''s priority follows the BBR-alone guard.'
+  notes: 'Candidate (unreviewed, simulator only, branch bbrrs-std 31fdb070): W = min(2 b-hat max(m-hat, m_ld) + A, W + acked), m_ld = minimum loop time over the latest clean round at in-flight <= T(1) while backlogged (after Drain, then each ProbeRtt round); no new constant, no dial branch; reduces to v1 on a jitter-free path. Sim: min epoch fill 0.975 against 0.81 today, goodput equal to quinn''s (97.5 Mbit/s), collapse test still PASS, window 335 kB / owd +2.7 ms (quinn''s sim window 300-600 kB, in vivo 1.2-2 MB). Red test bbr_rs_c2_window_fills_the_link_with_a_jitter_floor_m_hat (0.785 today, 0.977 fixed). Owed first: the paper derivation (CLAUDE.md formula first), the independent review, bind gauges for m_ld > m-hat and A/W. Alternative untested: W = b-hat (m-hat + R_ld) + A. Lands after the engine freeze. ledger: K10 2026-12-01 independent review: the candidate does NOT stand as written (no derivation, code differs from its definition, fails at 32 seeds under loss: min 93.88 against quinn 96.65; collapse result inert; over-fills epoch 1). Pointer: Linux BBR v1/v3 and the draft have no loaded-loop term, only extra_acked (A), and ours is about 1 ms short of the jitter hole, so the fix may be A''s sizing. Next round: revert switches for A and its clock, a Linux-exact A, rev_drain, 32 seeds at three rates, a derivation first. 2026-12-01: candidates withdrawn after round 2 (none fills seed 2 and seed 23 without a standing queue or an over-read b-hat; Linux-exact extra_acked changes nothing). The jitter sweep (cc-defect-bbrrs-c2-goodput) bounds the regime to j/d >= 0.6. Next: derive a queue-immune loaded-loop estimate in the paper before any code. 2026-12-02 registered control and oracle runs (registration ca55c3de, code d100abf0 on branch bbrrs-std4, cc_sim, 5 760 runs): textbook BBR v1 with an honest rate sample idles exactly like bbr_rs (same onsets, 2-10x more starved epochs), so the hole is v1''s own law, not our port; a constant window W = k L 2(d+j) fills the link (min fill >= 0.98) in all 20 cells at k = 1.0-1.1 with about half of default''s one-way delay. So the three red tests can be met together: the gap is what the window estimates (a minimum m-hat where an upper bound on the loop is needed), not a priced trade. Target for any candidate: W about 1.1 x L x 2(d+j). Note: plan 69b stage K read c2 goodput R4/B 0.998 (6 + 6 rows, no epoch below 0.95 fill), so the in-vivo size of the c2 loss is now in doubt; the fix''s priority follows the BBR-alone guard. 2026-12-02: 2026-12-02 round 3 (branch bbrrs-std5 9d8b8807; registration 5ae694de, amendment 72b1adbc before the scored run; docs/derivations/bbrrs-upper-loop-registration.md): window W = b-hat * R-hat + A, R-hat the largest loop sample over the latest drained round. FAILS acceptance as registered: W reads 1.5014 x the oracle window in one row of 20 (bound 1.5; default reads 1.52 there), the excess being A, not R-hat. It passes everything else: min epoch fill 0.985 (default 0.303), min goodput 96.6 / 19.3 (oracle 96.4 / 19.2), delay 0.59-0.99 x default, all red tests green, collapse tests pass, no new constant. Not yet scored on jitter-free or low-jitter paths, where it runs about 1.08 BDP against default''s 2.1. Next: round 4, registered fresh (new seeds, jitter-free and c1-type cells, the A term derived), before any engine port. 2026-12-03: 2026-12-03 round 4 (branch bbrrs-std6 1ceb8f5f, registration 1ab29f0d, 13 248 simulator runs, Fable-reviewed): no candidate passes, scored as registered. The no-allowance window (W = b-hat R-hat) is refuted: b-hat and the window collapse on clean paths. The mirrored-loop window is dropped: its loop estimate over-reads up to 13 %. The repeat-allowance window reproduces round 3 on fresh seeds (fill >= 0.99 in all 20 jitter rows; default 0.25-0.83 in 10) but delivers 1.9-2.5 % less than default on clean lossy paths, and its margin there (A, 1-3 %) has no derivation. The window bound is a degenerate measurement (ledger verdict owed): it reduces to b-hat R-hat <= k L R_ref on a 10 % grid in mixed byte units, against an oracle that under-fills at k = 1.0. Parked, no round 5. Reopen only if the in-vivo c2 loss is material or promotion needs it, the paper derives the loss headroom and closed-loop margin, and the acceptance is shown satisfiable by the oracle and carries a stopping rule. 2026-12-03: 2026-12-03 merged to main (bbrrs-std6 c134ed05: section 7 corrected and section 8 rewritten per the review, raw log and readouts committed). Release binary byte-identical to main (Docker build: binary 80366716..., .text and .rodata equal) after restoring main''s get_target_cwnd expression for release builds.'
 
 - id: cc-defect-bbrrs-c8-delay
   title: Our BBR without the gate moves the slow leg's queue into quinn
@@ -10978,8 +10978,8 @@ nodes:
   end: ''
   folded: []
   overview: false
-  plain: 'At c8 our BBR without the gate reads 1.45 times the in-order delay of the standard BBR, because the slow leg''s queue moves from the network emulator into quinn''s send queue, and the slow leg''s tail and reorder waits grow.'
-  notes: '2026-12-01 (unreviewed, scratchpad bbrgp/bbr-c8 section): BASE slow-leg queue B1 about 0, window 1.6-2 MB; R4 B1 median 340-390, p90 1 000-1 200 datagrams; per-leg delivered delay about equal (leg 1 +5-15 %, leg 0 -40 %). The hand-off gate removes it (B1 about 16). Owed: a per-leg reorder-wait readout.'
+  plain: 'At c8 our BBR without the gate reads 1.35-1.45 times the in-order delay of the standard BBR. The slow leg''s queue does move into quinn''s send queue, but that adds about nothing. The extra delay is time spent waiting for lost packets, while both BBRs keep the sender''s store full: under the same full store ours holds more unrepaired holes, because its fast leg''s round trip is shorter. The hand-off gate avoids the full store and cuts the delay about 40 times.'
+  notes: '2026-12-01 (unreviewed, scratchpad bbrgp/bbr-c8 section): BASE slow-leg queue B1 about 0, window 1.6-2 MB; R4 B1 median 340-390, p90 1 000-1 200 datagrams; per-leg delivered delay about equal (leg 1 +5-15 %, leg 0 -40 %). The hand-off gate removes it (B1 about 16). Owed: a per-leg reorder-wait readout. 2026-12-02 diagnosis from stored logs (unregistered; branch c8delay, docs/derivations/bbrrs-c8-delay.md, script waits.py on 69b K and 68 K8): the per-path readout is built. D = Q* + W* + H on the slowest leg: R4 - B = +1 676 ms = queue +148 + wire -146 + hole wait +1 673 (68: +1 830 = +175 - 148 + 1 802). The queue move holds (Q1 24 to 202 ms, W1 243 to 86) but nets about 0: not supported as the cause. D is a standing out-of-order backlog in main too (B 4.8 s, G 0.13 s); on every B and R4 row the store cap is pinned 71-84 % of ticks and the SACK prefix is at its 64 ranges in 96-98 % of report intervals, on no G row. Store accounting C = sum r_x E_x + open holes: R4''s hole room is 1.42x B''s (68: 1.47x), the receiver''s [SUCC] open-hole count steps by the same amount (+552 vs +547), and D = kappa room/(r p) with kappa 1.11-1.25 gives R4/B 1.43 (measured 1.40) and 1.51 (1.47). Most of R4''s lower occupancy is leg 0 (wire -789 datagrams, quinn queue +113); shares are accounting, direction unproven. Routing under reg-bbrrs-alone 9.5 is the owner''s call: controller trigger (short fast-leg queue), engine amplifier (pinned store, hole resolution). [LAT] is censored at c8 (PENDING_MAX binds, 10-21 % coverage), so the 12-01 A_x reading does not stand. Remedy favoured: the gate (measured 0.11-0.15 s); slow-leg window and placement pricing: no fall predicted while pinned, size undetermined. G3 predicted: R4/B 1.35-1.50, flags. Owed: a registered C-sweep stage (settles direction); a defect node for the pinned store / SACK prefix / [LAT] bound on main. 2026-12-02: 2026-12-02 decomposed (docs/derivations/bbrrs-c8-delay.md): the queue does move into quinn but adds about 0 ms; R4 - B is +99.8 % hole wait under a full store in both arms (store-room model predicts R4/B 1.43 vs 1.40 measured). The gate is the only measured remedy (0.13 s). Earlier per-leg delivered delay readings stand withdrawn ([LAT] record bound). Prediction for 69c1 G3 recorded there before its rows are read: R4/B 1.35-1.50, flags. Shared cause filed as rec-defect-full-store-holes. 2026-12-02 result review: G3''s 1.430 is a replication of K, not a section 9.1 confirmation (same binaries and seeds, bands from K; 2 of 12 clauses missed, the absolute row ranges). H is a residual (D - E on the slower leg); what is measured is that the queue move nets about zero, and [SUCC] supports the rest (same-path hole p50 4.5 / 6.8 / 4.7 s for B / R4 / Z against D 4.3 / 6.2 / 4.5 s; holes detected 199k to 108k: the same losses living longer). The cross-path p90 rise is partly composition (same-path holes are 36-48 % of loss holes). Cause diagnosed, not confirmed; the store-cap sweep is owed (rec-defect-full-store-holes); section 9.5 is not applied; routing is the owner''s (pending item 13). 2026-12-03: 2026-12-03 plan 70a: reg-bbrrs-alone section 9.1''s confirmation is NOT met (ROOM-REFUTED); per section 10 no fix on the room step. Our BBR''s extra delay over main shrinks with the pool (2.00/1.41/0.86 s) and fits ~1.05 x the room difference / (r*p) + 0.1 s post hoc, so the room step is not shown wrong, only unconfirmed. 2026-12-03: 2026-12-03 c8-delay-law section 4.2 (post hoc; 70a''s ROOM-REFUTED stands): our BBR''s c8 excess at a pinned store decomposes as the in-flight difference over the hole rate (1.04/1.57/2.61 s from the same rows, 1.08/1.65/2.87 measured at pools 1024/1536/2048); a decomposition, not a prediction. Steady only at pool 1024; at 1536/2048 the gap shrinks through the run. Our BBR''s in-flight is controller-set (flat ~1 600), main''s is store-set through its slow leg. Routing to the store law waits on the draft''s discriminating clause S5. 2026-12-03: 2026-12-03 bbrrs-vs-reference: out of cc_sim''s reach (one path, no store). Per leg, full runs 2.5/2.2 BDP, quinn-plus-our-sampler 1.8-2.1, stock quinn 4.2 and 21.5 BDP; the smaller flight comes from the honest sampler, not the window-law additions. The lever is the store law and the hand-off gate. ledger: K10'
 - id: cc-defect-bbrrs-c2-goodput
   title: Our BBR loses about 1 % goodput at c2
   track: cc
@@ -11000,7 +11000,7 @@ nodes:
   folded: []
   overview: false
   plain: 'On stored side-by-side rows our own BBR without the gate delivers about 1.2 % less than the standard BBR at c2 Bulk, and the gate adds nothing on top; find why.'
-  notes: '2026-12-01, from plan 68/68r stage K (n = 3, not scored, before the idle-sender fix): R4/BASE goodput 0.988 (c2), 0.994 (c8), 0.988 (c2 Auto); CPU about equal (0.96-1.01); in-order delay equal at c2, 1.45x at c8. reg-handoff-gate 17.6 lists the c2 shortfall as not attributed. Diagnosis from stored controller logs and cc_sim only (no VM, no engine merge). 2026-12-01 diagnosis (unreviewed; scratchpad bbrgp/bbr-c2-goodput.md, simulator branch bbrrs-std 31fdb070): the shortfall is link idle (0.26-1.66 s per row against 0.02-0.10 on BASE), from 10 s min-filter epochs where m-hat reads the path''s jitter floor (4.8-5.1 ms on a 5 +- 3 ms path) while a backlogged flow''s loop is about 15 ms, so W = 2 b-hat m-hat + A falls below the BDP; about 70-80 % of the loss, ProbeRtt 10-20 %. n = 3 (68r/68s/68t re-read plan 68''s rows): all 3 R4 rows below all 3 BASE rows at K2 and A2. Reproduced in cc_sim (8 seeds). quinn''s BBR is not the target: at c2 its window is 8-13 x the BDP (bufferbloat). Fix: cc-fix-bbrrs-loaded-floor. Prediction for the BBR-alone guard on the plan-69 binaries (no fix): c2 goodput R4/B median 0.989, the guard FAILs on that clause. 2026-12-01 independent review: the diagnosis stands (about 70 % of link idle is the low-m-hat window; the rest is a sender shortfall BASE also has, hidden by its 110-135 ms standing queue). The guard prediction holds for 600 MB rows; the n = 12 median could land 0.979-0.996. 2026-12-01 registered jitter sweep (registration 14d8f42d, run e98a8ac2 on branch bbrrs-std3; cc_sim, 32 seeds, loss on/off, d 5 and 20 ms, 20 and 100 Mbit/s): SUPPORTED; the window hole is a jitter-to-delay effect starting exactly where the registered condition 2 m-hat + A/b-hat >= R_ld predicted in all four rows (idles from j/d >= 0.6, never at j/d <= 0.4). c2 (5 +- 3 ms) sits just past the onset; c8''s slow leg (j/d 0.25) and c1s (no jitter) below it. A grows with j at d = 20 ms (not constant as assumed). Two rounds of candidate fixes did not converge; the open design is a queue-immune loaded-loop estimate for the slack b-hat (R_ld - 2 m-hat)+, paper derivation first. 2026-12-02 plan 69b stage K (n = 6 + 6, interleaved, 69 binaries with the idle-sender fix): c2 goodput R4/B 0.998 (rank-sum p about 0.09), not the stored 0.988; the low-m-hat first epoch occurred on 1 of 6 rows (2 of 3 stored) and no epoch fell below 0.95 fill. So the mechanism was seen once at reduced size; the 1.2 % magnitude is not reproduced on these binaries (the stored rows predate the idle-sender fix, or n = 3 overstated the rate). By the stopping rule the remaining gap (0.19 %) is inside the twin spread; the c2 fix drops in priority.'
+  notes: '2026-12-01, from plan 68/68r stage K (n = 3, not scored, before the idle-sender fix): R4/BASE goodput 0.988 (c2), 0.994 (c8), 0.988 (c2 Auto); CPU about equal (0.96-1.01); in-order delay equal at c2, 1.45x at c8. reg-handoff-gate 17.6 lists the c2 shortfall as not attributed. Diagnosis from stored controller logs and cc_sim only (no VM, no engine merge). 2026-12-01 diagnosis (unreviewed; scratchpad bbrgp/bbr-c2-goodput.md, simulator branch bbrrs-std 31fdb070): the shortfall is link idle (0.26-1.66 s per row against 0.02-0.10 on BASE), from 10 s min-filter epochs where m-hat reads the path''s jitter floor (4.8-5.1 ms on a 5 +- 3 ms path) while a backlogged flow''s loop is about 15 ms, so W = 2 b-hat m-hat + A falls below the BDP; about 70-80 % of the loss, ProbeRtt 10-20 %. n = 3 (68r/68s/68t re-read plan 68''s rows): all 3 R4 rows below all 3 BASE rows at K2 and A2. Reproduced in cc_sim (8 seeds). quinn''s BBR is not the target: at c2 its window is 8-13 x the BDP (bufferbloat). Fix: cc-fix-bbrrs-loaded-floor. Prediction for the BBR-alone guard on the plan-69 binaries (no fix): c2 goodput R4/B median 0.989, the guard FAILs on that clause. 2026-12-01 independent review: the diagnosis stands (about 70 % of link idle is the low-m-hat window; the rest is a sender shortfall BASE also has, hidden by its 110-135 ms standing queue). The guard prediction holds for 600 MB rows; the n = 12 median could land 0.979-0.996. 2026-12-01 registered jitter sweep (registration 14d8f42d, run e98a8ac2 on branch bbrrs-std3; cc_sim, 32 seeds, loss on/off, d 5 and 20 ms, 20 and 100 Mbit/s): SUPPORTED; the window hole is a jitter-to-delay effect starting exactly where the registered condition 2 m-hat + A/b-hat >= R_ld predicted in all four rows (idles from j/d >= 0.6, never at j/d <= 0.4). c2 (5 +- 3 ms) sits just past the onset; c8''s slow leg (j/d 0.25) and c1s (no jitter) below it. A grows with j at d = 20 ms (not constant as assumed). Two rounds of candidate fixes did not converge; the open design is a queue-immune loaded-loop estimate for the slack b-hat (R_ld - 2 m-hat)+, paper derivation first. 2026-12-02 plan 69b stage K (n = 6 + 6, interleaved, 69 binaries with the idle-sender fix): c2 goodput R4/B 0.998 (rank-sum p about 0.09), not the stored 0.988; the low-m-hat first epoch occurred on 1 of 6 rows (2 of 3 stored) and no epoch fell below 0.95 fill. So the mechanism was seen once at reduced size; the 1.2 % magnitude is not reproduced on these binaries (the stored rows predate the idle-sender fix, or n = 3 overstated the rate). By the stopping rule the remaining gap (0.19 %) is inside the twin spread; the c2 fix drops in priority. 2026-12-03: 2026-12-03 bbrrs-vs-reference (cc_sim, 708 runs, scored as registered, reviewed): S1 NOT DECIDED (the scored ENVIRONMENT rests on one 1.88 s tail epoch). Post hoc: the idle appears when the honest sampler removes quinn''s 2.1x b-hat, and our window-law changes take most of it back: full beats quinn-plus-our-sampler on 32/32 seeds at C2 and C2L and splits with stock quinn, at +6.5 ms one-way delay. The -1.2 % does not reproduce at C2 (full 0.998 = quinn); at j/d 0.8 full 0.980 against quinn 0.996. On the VM at n = 12 (69c1) the c2 loss is 0.3 %. ledger: K10'
 
 - id: model-defect-stale-backlog-high-delta
   title: Stale backlog kept at a high delay price
@@ -11520,7 +11520,7 @@ nodes:
   folded: []
   overview: false
   plain: Each smoothed estimate states how many round trips it remembers, and a test drives a sudden change at the engine's real sample rate and checks how many round trips the estimate takes to follow.
-  notes: 'Plan gate 11 (root-cause row 3). Artifact CI inspects: a memory: field per estimator row of the ledger naming its test (checked by ledger_check.py). Done when a step-response test per estimator (smoothed round trip, loss EWMA, the min and max filters) runs at a stored row''s sample cadence and asserts the time to within 1 % of the new level in round trips against the declared memory; deterministic, so no noise band. Seed: the smoothed round trip remembers 7.5 samples at 1-80 kHz (ledger-plan clocks.md, ewma_anchor outputs); the test lands red as a defect test of model-fix-srtt-sample-gain, with the reference computed from RFC 6298''s two lines at one sample per round trip, not from the proposed form. Seed rows of the formula ledger (not cover for them): E01. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
+  notes: 'Plan gate 11 (root-cause row 3). Artifact CI inspects: a memory: field per estimator row of the ledger naming its test (checked by ledger_check.py). Done when a step-response test per estimator (smoothed round trip, loss EWMA, the min and max filters) runs at a stored row''s sample cadence and asserts the time to within 1 % of the new level in round trips against the declared memory; deterministic, so no noise band. Seed: the smoothed round trip remembers 7.5 samples at 1-80 kHz (docs/derivations/ledger-wave/clocks.md, ewma_anchor outputs); the test lands red as a defect test of model-fix-srtt-sample-gain, with the reference computed from RFC 6298''s two lines at one sample per round trip, not from the proposed form. Seed rows of the formula ledger (not cover for them): E01. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-law-liveness
   title: Every law runs and moves
   track: meas
@@ -11540,7 +11540,7 @@ nodes:
   folded: []
   overview: false
   plain: For every new set of test runs, a check that each formula actually ran, that its output moved, and that it was not stuck at a limit after start-up, naming which limit set the value.
-  notes: 'Plan gate 7. Done when the pinned-law check reads every archive on the manifest, takes bind shares on post-boot ticks only, names the binding bound per clamp, gives a row that never ran at any seat a NEVER-RUNS verdict, and the seat-coverage table fails on a default-path ledger row that is MISS in every seat. Classes use the spread over a cell''s rows: PIN when every row is at or above the ledger''s 0.5, moving when every row is below, MIXED otherwise (reported, not failed). Red fixtures: R07''s wsize 201, set by the head-side cap and not by the law''s own clip (ledger-plan R.md line 32); F01''s whole-run [SUMCAP] pin 0.74-0.98 at c8 against 0.97-1.00 on late ticks (F.md line 583). New gauges need engine bytes behind RWM_DIAG, after the freeze. Seed rows of the formula ledger (not cover for them): F01, R07. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
+  notes: 'Plan gate 7. Done when the pinned-law check reads every archive on the manifest, takes bind shares on post-boot ticks only, names the binding bound per clamp, gives a row that never ran at any seat a NEVER-RUNS verdict, and the seat-coverage table fails on a default-path ledger row that is MISS in every seat. Classes use the spread over a cell''s rows: PIN when every row is at or above the ledger''s 0.5, moving when every row is below, MIXED otherwise (reported, not failed). Red fixtures: R07''s wsize 201, set by the head-side cap and not by the law''s own clip (docs/derivations/ledger-wave/R.md line 32); F01''s whole-run [SUMCAP] pin 0.74-0.98 at c8 against 0.97-1.00 on late ticks (F.md line 583). New gauges need engine bytes behind RWM_DIAG, after the freeze. Seed rows of the formula ledger (not cover for them): F01, R07. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d)'
 - id: meas-gate-guard-absolute
   title: Merge check gets absolute clauses
   track: meas
@@ -11754,13 +11754,13 @@ nodes:
   folded: []
   overview: false
   plain: On the low-rate Realtime cell (about 36 datagrams a second) the loss the rate laws are fed reads 1.10-1.48 times the wire loss on every stored row, on main and on the gate build alike; the cause is not yet diagnosed.
-  notes: 'Found 2026-12-02 by the review of docs/derivations/guard-offbulk.md (scratchpad tloss.py on docs/l1-raw/hoff69 stage L: 12 of 12 rows, about 100 losses per row; B there is BASE-P). Distinct from rate-defect-loss-feed-local-drops (send-buffer evictions at c8 Auto). Diagnose from the stored L logs before the off-Bulk guard''s L stage can score its truth clause. ledger: E06'
+  notes: 'Found 2026-12-02 by the review of docs/derivations/guard-offbulk.md (scratchpad tloss.py on docs/l1-raw/hoff69 stage L: 12 of 12 rows, about 100 losses per row; B there is BASE-P). Distinct from rate-defect-loss-feed-local-drops (send-buffer evictions at c8 Auto). Diagnose from the stored L logs before the off-Bulk guard''s L stage can score its truth clause. ledger: E06 2026-12-02: ledger: E06. 2026-12-02 diagnosed (loss-feed-local-drops.md section 8, on lossfeed-build): not a feed defect. [TRUTH] counts every UDP datagram and 42-43 % at L are QUIC ACK-only packets; against the engine''s own datagrams the fed loss reads 0.973-0.994 on 12 of 12 rows (netem''s per-packet loss chain is sampled conditionally: an ACK-only packet exists only after a delivered datagram). Fix in the truth clause (data-datagram loss per leg), no engine change; the guard harness reads it that way.'
 
 - id: infra-gate-offbulk-harness
   title: Harness for the off-Bulk guard
   track: infra
   kind: instrument
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -11769,9 +11769,514 @@ nodes:
   - meas-guard-bulk-blind
   replaced_by: []
   lane: host-cargo
-  start: ''
+  start: 2026-12-02
   end: ''
   folded: []
   overview: false
   plain: 'Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law''s gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session.'
-  notes: 'From docs/derivations/guard-offbulk.md section 10 (merged 2026-12-02). Reuses harness69''s seats, stage tables, row witnesses, budget and host re-score; missing: family scorer, law-gauge witness, receiver-side repair void, truth_check.py and truth_owed.txt, in-flight count ratio, guard.txt writer, guard_stages.py with the ledger reads: field, plan_offbulk.py, the two-seat A/A calibration.'
+  notes: 'From docs/derivations/guard-offbulk.md section 10 (merged 2026-12-02). Reuses harness69''s seats, stage tables, row witnesses, budget and host re-score; missing: family scorer, law-gauge witness, receiver-side repair void, truth_check.py and truth_owed.txt, in-flight count ratio, guard.txt writer, guard_stages.py with the ledger reads: field, plan_offbulk.py, the two-seat A/A calibration. 2026-12-02: 2026-12-02 host-side tools built on branch harness-offbulk ae7a8287 (additive, tools/l1): truth_check.py + truth_owed.txt, the family scorer (offbulk_stats/rows/family.py; rank_minp equals place41b_score on vmb1 rows), offbulk_gauge.py, guard_stages.py + guard_reads.yaml, offbulk_guard.py (guard.txt writer and CI re-score), plan_offbulk.py (stages A R P M L E; C and T not yet), fixtures from stored rows. Dry runs held: S06 ABS-FAIL; plan 69 Z/B NOT-IDENTICAL; E15 closure -> stages A R P M E C. Doc number off: guard-offbulk.md 9.3''s ''A c2 + A c8 0.0706'' is the A c8 pool alone (two pools read 0.150). Still owed: VM battery wiring, stages C and T, the T-count reader, an independent review.'
+
+- id: rec-defect-full-store-holes
+  title: Main's c8 in-order delay sits at seconds under a pinned sender store
+  track: rec
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - store-defect-cap-constant
+  - store-fix-maxbw-minrtt
+  - store-fix-holding-time
+  replaced_by: []
+  lane: vm
+  start: 2026-12-02
+  end: ''
+  folded: []
+  overview: false
+  plain: At c8 Bulk, main and our BBR both run with the sender store at its cap on 71-84 % of ticks, the SACK report at its 64-range maximum in 96-98 % of reports, and lost-packet holes living 5-7 s; the in-order delay is a standing out-of-order backlog of 4-6 s, against 0.13 s with the hand-off gate. The latency log keeps only 16 384 records, so it misses exactly these waits.
+  notes: 'Found by docs/derivations/bbrrs-c8-delay.md (stored rows, unregistered). Open: a registered c8 Bulk run varying the store cap (B and R4 at each value) to settle whether free room draws holes in or holes keep the store full; a gauge splitting SACK ranges between losses and cross-leg gaps; raise or sample the [LAT] bound. Candidate cause: holes past the 64th received run go unreported until the frontier reaches them. 2026-12-02: 2026-12-02 sim study (branch fullstore 988cd7c8, docs/derivations/full-store-holes.md; variation registered 85037e62 before any arm): the 64-range SACK cap is not the lever (a datagram-size bound; repair reads only the lowest 20 gaps per report, MAX_NACK_GAPS = 20 with no provenance). The sim reproduces main''s c8 regime (store pinned, SACK at 64, kappa 1.18) at a smaller size. A smaller fixed store cap cut in-order delay several-fold and raised goodput (cap 700/1400/2800: D 0.16/0.56/3.28 s vs 1.2 s shipped, goodput +15-20 %); D rises 2.1 ms per datagram of room, matching 1/(rate*loss). Neither registered cause-and-effect branch held as written; the post-hoc reading is that the cap sizes the hole backlog. Wider gap visibility cuts delay but triples resends. Draft VM store-cap run in the doc''s section 4 (about 45 min, main binary, env arms); Fable review running before registration. Ledger: MAX_NACK_GAPS has no provenance (FORMULA-FIRST). 2026-12-02: 2026-12-02 Fable review of the sim study: stored VM rows already answer most of it (plans 54b/56, c8-100 Bulk 600 MB: shipped cap 3 559 D 4.44 s goodput 98.5; pool 1024 D 0.93 s goodput 107.0; gap cap 64 at the shipped store D 0.91 s goodput 107.9). The cap is pinned because the store law''s inputs are over-read (min_rtt latches on the queue-inflated echo RTT at t ~10 s; status items 8-9); smaller pools and lever B are workarounds by the owner''s ruling, so the fix is the store law: linked to store-defect-cap-constant, store-fix-maxbw-minrtt, store-fix-holding-time. New lead being derived: the drained-round loop maximum from our BBR''s window work as the store''s holding time (branch store-holding). The sim study''s doc is being corrected (fullstore). 2026-12-02: 2026-12-02 full-store study merged (squash of fullstore2, archived as tag archive/fullstore2): simulator reproduces the regime with main''s Gilbert-Elliott loss; fixed caps 700/1400/2800 give D 0.15/0.57/3.39 s; stored VM rows (plans 54b, 56) cited; shipped cap formula corrected to clamp((1+q)*sum max_bw*min_rtt, floor, N*pool); the leg drops in 6 of 44 sim rows are the sim''s per-datagram loss chain holding a probing sender in one loss run (not on the VM); liveness note: the engine never re-dials a leg whose QUIC connection idles out. Registration-ready diagnosis draft in section 4 feeds the c8 store and placement VM session. 2026-12-03: 2026-12-03 plan 70a (reg-c8-store-place.md section 12, rows docs/l1-raw/s70 on branch reg-c8-store-place; 36/36 rows, main''s release binary): ROOM-REFUTED (falsifiers F2 and F4; A1, A4, A5, A6 fail). Refuted: the registered accounting (F fixed across pools, our BBR''s F squeezed to main''s, one multiplicative kappa). Not a verdict: in-order delay falls monotonically with the pool for both controllers (main 4.42/2.86/0.83 s, ours 6.42/4.27/1.70 s at pools 2048/1536/1024; goodput 98.5/103/107 and 95.7/100/106), differences in the drain tail. Post hoc: delay is affine in own-row room (+0.53 s, not extending below pool 1024 on stored rows). Next: absorb into the store-law derivation (host re-read of 54b/56/69c1/70a with a plateau statistic, F split into wire and send-queue parts), no new VM run first. Stays in progress, Bulk only. 2026-12-03: 2026-12-03 plan 70a write-up merged to main after Fable review (section 12.2 corrected: our BBR''s in-flight occupancy stays flat across pools, so F4 fired on the failed squeeze assumption, not a delay floor; the 0.53 s term does not extend below pool 1024 on stored rows; 64-range SACK cap bind 0.97-0.98, 0.49 at main''s pool 1024). 2026-12-03: 2026-12-03 c8-delay-law (merged; host only, post hoc on 54b/56/69c1/70a Bulk rows, Fable-reviewed): in-order delay D = (O - F)/r_h + A at slope 1 on every big-room arm, both controllers, within -7 to +2 %. That slope is near an identity on the room axis and untested on the hole rate. Bulk out-of-sample rows replicate; the 12 pinned Auto rows of 69b fail (F exceeds the outstanding count, so the store identity has no solution), cause open. A is the repair loop''s clocks (round trips, retry spacing), not the gap horizon, SACK cap or report tick; bracketed, not closed (A off by -45 to +32 %, retry term realised 0.01-0.71 of model, rising with the pool). Found: waits.py F reads +4 % (0.1 s stamps on 250 ms ticks; 70a verdict unchanged, two 69c1 witness lines would read 23/24); r*p over-reads holes 1-3 %. A VM draft (vary loss by netem, 3 GB probe stage, off-Bulk stage) is in section 5, not registered.'
+
+- id: cc-defect-bbrrs-c8-goodput
+  title: Our BBR loses 2.7 % goodput at c8 against main
+  track: cc
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/derivations/bbrrs-69c1-c8.md
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - cc-vm-bbrrs-alone-guard
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-02
+  end: 2026-12-02
+  folded: []
+  overview: false
+  plain: In plan 69c1, our BBR alone moved 2.7 % less data at c8 than main (p 0.0001). Most of the lost time is the drain after the last new data, which starts with more open holes; the link to the full-store defect is inferred and its size did not replicate on stage K.
+  notes: 'Diagnosis running from 69c1''s stored rows (docs/derivations/bbrrs-69c1-c8.md, branch raw69c1): does the paused sender with a full store (rec-defect-full-store-holes) account for it, or the slow-leg window or resend share? 2026-12-02: 2026-12-02 diagnosed from 69c1''s rows (docs/derivations/bbrrs-69c1-c8.md): the drain after the last new symbol carries most of the lost time (measured, roughly 75-100 % given tick phase: t_src reads 44.400 on 10 of 12 B rows; R4 resends +555 more in it at the same rate); the source phase is unaffected (rate 0.997, same pause share). Inferred: it is the same hole excess as the c8 delay (rec-defect-full-store-holes), paid once at the end; the gate''s drain is 0.06 s. The +625 open holes is a source-phase time mean, not a count at drain start. Size does not replicate on K (dT_tail/dD_src 0.72 on G3 against 0.27 on K; K within-arm r -0.32 B, -0.60 R4, n = 6; B''s tail moved 0.86 s between K and G3 on the same binary). Inferred: the registered 0.987 rode on K''s low B draw. No fix round by reg-bbrrs-alone 9.3''s scope (no c8 oracle cell) and 9.6.'
+
+- id: meas-defect-quinn-rttmin-below-prop
+  title: Quinn minimum RTT stamped too early
+  track: meas
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/derivations/quinn-rttmin.md
+  - docs/derivations/quinn-rttmin/qmin_qrt.out
+  verdict_quote: the early term is quinn's per-poll receive stamp, latched by a lifetime minimum
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: quinn times an acknowledgement from a clock reading taken before the acknowledgement arrived, and keeps the smallest such sample forever, so its minimum round-trip time can read below the link's own delay, down to zero; main's default controller reads that value.
+  notes: 'Found by docs/derivations/store-holding-time.md (stored plan 69c rows). Unknown whether it is quinn''s per-path clock, ack-delay subtraction, or our reporting. Readers to find: any engine law reading rtt.min(). 2026-12-03: 2026-12-03 diagnosed (quinn-rttmin.md, Fable-reviewed): RTT sample = max(0, poll stamp - send stamp); the endpoint driver''s once-per-poll stamp is taken before the socket drain; the lifetime min latches early samples. Below the 2 ms floor on 23 of 24 c1d and 2 of 12 c1s path-rows (single-path too); our BBR''s own-clock minimum on the same rows never is (0 of 108). Measured on bbr_rs-arm rows; main inferred. Follow-ups: meas-quinn-stamp-age, meas-quinn-rttmin-main-effect.'
+
+- id: place-defect-spill-queue
+  title: At c8 placement queues the fast leg because both inputs of its load term are dishonest
+  track: place
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - model-defect-placement-blind
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement''s load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change.'
+  notes: 'From docs/derivations/store-coupling.md (stored static maps). Ledger K05 (window input), K06 (T underived). First steps: the registered T sweep (c8 static maps, RWM_PLACE_T 0.075/0.15/0.30, sim screen first; predictions in the doc''s section 4), then an honest-window arm (needs a build; shares the honest-rate input E04). 2026-12-02: 2026-12-02 Fable review of store-coupling.md: diagnosis stands for the gate-off machine with corrections; root cause is two dishonest inputs (in_flight 0.26-0.30 of sout= at c8, first c8 reading of ledger E15; cwnd at MAX_CWND 10 000 on 75-90 % of late ticks on pinned rows, a clamp without a bind gauge). With the logged window the share law gives 0.142-0.148 vs 0.148 measured, so the load term is small, not zero. Prior art: store-law.md R3.3, paper 5.7 Fixed point c8, K05 (recorded fix I/W -> B/beta under the hand-off gate), K06 (T 2-4x too hot; conflicts with the store-funding form). Under the hand-off gate the gate''s admission splits the load (share 0.164 vs softmax 0.007-0.009). Temperature sweep withdrawn (not self-consistent, no witness). Decider: simulator test sim-c8-honest-inputs (main vs inflight-fix at static stores, registered predictions). Related: place-fix-load-term, inflight-fix (rate-defect-inflight-count if present). 2026-12-02: 2026-12-02 simulator test round 1 (branch sim-c8-honest-inputs 1a570a54): the simulator reproduces the stored c8 map (share x0.86-1.07, W95 326 vs 334); 2x2 of honest window and the count fix. Decision UNSCOREABLE (a deciding cell void by a source stall; goodput control too noisy to resolve the effects). Refuted: the review''s fluid model (both inputs honest W95 329, not ~263; the fast leg still queues). Post hoc: the honest window alone moves the split most (x1.5 at W 320); source stalls of 2 s or more on 17 of 71 main rows against 0 of 72 with an honest window. Round 2 being registered (fresh seeds, stall void, share curve primary, a law-test arm charging only the excess over the pipe), Fable review before rows. 2026-12-03: 2026-12-03 simulator round 2 decided (sim-c8-honest-inputs sections 6-7, Fable review pending): honest inputs do NOT remove the c8 fast-leg queue (count fix leaves it; honest window removes part; both together leave it); an excess-over-pipe load term removes part (W95 -19.5 vs both-honest); hotter temperature does not. So placement''s law needs changing; the load-term form is one part, and something outside the inputs, load term and temperature holds the rest. 2026-12-03: Qualifier (Fable review): simulator only, c8 only; no arm reached r >= 0.7 and the hotter-temperature positive control failed, so ''the rest'' is the distance to the 272.8 reference, not shown reachable by any placement change. Post hoc: the honest window alone is partial while both fixes leave the queue, and the excess load term matches the honest window alone, so the count fix may cancel the window''s gain unless the load-term form changes with it. 2026-12-03: 2026-12-03 traced (place-load-law section 8): the fast leg holds a standing 4.7-7.3 ms link queue at 93-100 % utilisation; at a fixed store it is the store the pipes leave over. At softmax T 0.15 the slow leg carries 77-100 % of the rate deficit. State-blind share-raising is exhausted (a hotter T raises the share only by slowing the fast leg); feeding the slow leg only out of the fast leg''s queue is untested. Bursts: not shown either way. BBR''s gain cycle does not bind. 2026-12-03: 2026-12-03 place-target-machine: main as shipped at c8 gives the slow leg 0.150 of source placements against capacity 0.164-0.167, mostly composition (hand-off share 0.164-0.166; 65 % of non-source datagrams go to the slow leg against 24-28 % with the gate, cause not located; 7.9 % extra UDP datagrams on main''s slow leg, kind not identified). Main''s c8 cost is the pinned store and quinn''s window, not the split. The spill is real only at fixed stores of about 512 or less. Under the gate at saturation the shipped price is overruled by 5-7 nats (ledger verdict owed: K05 degenerate with the gate on; gauge owed: first sends placed with one leg open). The gate machine at fixed stores is unmeasured on the VM; next is the section 5.1 simulator screen (fidelity stage first: the simulator''s gate reserve is 2 ms against 7 ms on the VM). 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket). 2026-12-03: 2026-12-03 (gate static-store screen): the gate machine keeps the fast-leg spill at small stores (sim); the spill sits only below W about 448 (2 ms reserve) to 640 (VM reserve), not at the default store. The link-queue price still has work where a store law caps below that.'
+
+- id: rec-defect-leg-no-redial
+  title: A path whose connection idles out is never re-dialled
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back.
+  notes: 'Seen in the simulator (full-store study, docs/derivations/full-store-holes.md): 6 of 44 rows lost a leg after a long loss run; on the VM such runs are rare (stored rows show at most 4 affected ticks). Verdict needed: is re-dial in scope (owner liveness requirement) and what the paper says about path recovery. 2026-12-03: 2026-12-03 mechanism traced in the simulator: ProbeRtt''s minimum window + one loss run + a 6 s dead-path timeout kills a path, and nothing re-dials it (meas-defect-sim-store-halving). On the VM the loss chain steps per packet slot so the same run is rare, but the timeout and the no-redial are engine facts. 2026-12-03: Correction: the ProbeRtt in that chain is quinn''s stock BBR (main''s default), not ours. Verified in code: DEAD_PATH_TIMEOUT 6 s (net/mod.rs:500) on the report tick; reports and pings only on live paths; reactivation only on an arrival, so a path dead at both ends stays dead. Stored VM c8 rows reach the 4 x MTU window on 10 ticks in 5 rows but show no path marked inactive. 2026-12-03: 2026-12-03 leg-liveness.md (merged; Fable-reviewed three times): DEFECT, engine. The 6 s dead-path timeout has no provenance (ledger R10, UNDERIVED); one end''s death kills the other end''s view (it stops reports and pings); a dead leg returns only on quinn''s doubling PTO probes, and never after the 30 s idle close. Closed form calibrated on two round-2 death rows is consistent with round 2 (28-68 vs 40) and over-predicts round 1 (3 vs 6-15); it rests on quinn''s low ProbeRtt floor (bandwidth estimate about 10 Mbit/s on a ~98 Mbit/s leg). Fix designed: re-dial a dead leg every 2 s, one attempt at a time; any verified Handshake read revives; distinct close codes; client ends after the negotiated idle timeout (30 s default); server keeps one session per process; about 1 800 B/s per dead leg. ADR-0085 (session binding with exporter-bound proof) is Proposed. Build waits on: ADR-0085 accepted (and its version-bump sequencing against ADR-0084), the paper paragraph (section 8.8), and a design review of the path owner''s reconnect loop. 2026-12-03: 2026-12-03 (rejoin-prep merged): paper §5.12 leg liveness landed; ADR-0085 accepted with its own wire bump (v11 by merge order, independent of the frozen ADR-0084); owner reconnect loop designed in leg-rejoin-owner-loop.md (six build commits, Fable pass 4 edits applied); §8.2 stamp correction for initial paths. Qualified by cc-defect-quinn-bhat-low (branch quinn-bhat, under review): the 4-6 datagram ProbeRtt window that starts the sim''s death chain is a 1 ms simulator-clock artifact; VM ProbeRtt windows are 256-729 datagrams. No re-dial (F1-F3) still holds for real outages over 30 s. ledger: R10'
+
+- id: cc-defect-copa-cwnd-maxclamp
+  title: Copa's window sits at its ceiling on most c8 ticks
+  track: cc
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/derivations/copa-cwnd-maxclamp.md
+  - docs/derivations/copa-cwnd-maxclamp/bind.out
+  verdict_quote: 'PINNED(c2, c8): this law operates as the constant 10 000 on c8 leg 0 and c2 at Bulk and Auto'
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: On main's c8 runs Copa's per-path window sits at its fixed 10 000 ceiling on about half to nine tenths of the ticks, so every law that reads the window (placement's load term among them) reads a clamp, not a measurement.
+  notes: 'Measured 2026-12-02: fast-leg window at MAX_CWND on 75-90 % of late ticks on pinned c8 rows (store-coupling review; 69b k B, 69c g3 BASE and Z) and 52-65 % of leg-0 ticks on 69c1 rows (plan 70 prescore). The anchor BDP reads 16.7-19.8 k because btlbw is 13-16x the link (ledger E04). A clamp with no bind gauge; CLAUDE.md asks for a ledger verdict. Readers: placement''s load term (place-defect-spill-queue), the store law''s Copa branch. 2026-12-03: 2026-12-03 verdict (copa-cwnd-maxclamp.md, Fable-reviewed; ledger K01 PINNED(c2, c8)): MAX_CWND = 10 000 has no provenance; main LATE share at the ceiling c8 Bulk leg 0 0.86, c2 Bulk 0.86 (1.00 after its onset near 20.6 s), Auto 0.82-1.00; onset never before 10.3 s, when Copa''s min_rtt steps from about 11 ms to 116-191 ms. It binds because the anchor max_bw x min_rtt is inflated through both inputs (E03, E04). The floor or the ceiling sets the window on 0.92-1.00 of ticks on main c2 and c8 leg 0; Copa''s own update law on 0.00-0.08. Fix the inputs and drop the window from its readers (placement load term, saturation filter, leak guard), not the ceiling. ledger: K01'
+
+- id: meas-defect-sim-store-halving
+  title: The simulator's store cap halves on a 10 s grid in some rows
+  track: meas
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-03
+  end: ''
+  folded: []
+  overview: false
+  plain: 'In 40 simulator rows the fixed store cap dropped to half, mostly at 10k + 2.2 s; it voided cells in both placement rounds. Being diagnosed: likely one path going inactive.'
+  notes: 'Found by sim-c8-honest-inputs round 2 (section 6). Onsets at t = 10k + 2.2 s on 29 of 40; two seeds of one cell both at 52.2 s. Hypothesis: the lost-path class (rec-defect-leg-no-redial) halving the pooled cap. 2026-12-03: 2026-12-03 diagnosed (sim-c8-honest-inputs section 6.6, traced re-run): a lost path. Every 10 s our BBR''s ProbeRtt drops the path window to its 5 701 B minimum; a Gilbert-Elliott loss run then takes the few datagrams in flight; the PTO probes are all lost (the sim''s chain advances per datagram); the server''s 6 s DEAD_PATH_TIMEOUT marks the path dead, the client 4 s later, and the pooled store cap falls to one path''s pool. 11 of 40 halving rows follow this chain; 23 (incl. all hotter-temperature rows) are unexplained. 2026-12-03: Correction (Fable review): the rows ran quinn''s stock BBR, main''s default controller, not ours; the 10 s ProbeRtt timer is quinn''s (quinn-proto bbr/mod.rs). Why the window reads exactly 4 x MTU there is observed, not explained. The ''23 unexplained'' count used a fixed 6 000 B floor where the floor varies per row (5 701-7 602 B); being recounted. The chain is traced on 2 rows. VM sessions using the pooled store cap should carry the static-store witness. 2026-12-03: 2026-12-03 recount with per-row floors (sim-c8-honest-inputs section 6.6, merged): of 40 halving rows, 27 follow the exact chain (leg 0 at a 10 s ProbeRtt mark, onset 11.8-12.0 s later), 5 the same one report tick later, 3 leg 0 off the grid, 5 leg 1 (mechanism not shown); every halving row has a minimum-window entry before its onset. Trace excerpt and tracing patch committed.'
+
+- id: meas-defect-waits-f-bias
+  title: Delay scripts read in-flight 4 % high
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: waits.py stamps ticks to 0.1 s on 250 ms ticks, so its per-tick in-flight count reads 3.9-4.3 % high on every c8 row; scored room and kappa values carry it. Fix in a new reader, not in waits.py, whose outputs are pinned.
+  notes: 'Found by c8-delay-law (2026-12-03). Effect on past scores, not re-scored: 70a''s label unchanged; two 69c1 witness lines would read 23/24. 2026-12-03: 2026-12-03 its fix is carried by meas-reader-off-bulk; close both together.'
+
+- id: meas-defect-auto-store-identity
+  title: Auto c8 in-flight exceeds the store
+  track: meas
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/derivations/auto-store-identity.md
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: On the 12 pinned Auto rows of plan 69b, the round-trip occupancy reads 5 300-7 300 against about 4 086 outstanding, so the store identity has no solution and the delay law fails; the same binary at Bulk replicates. Find why.
+  notes: 'Found by the Fable review of c8-delay-law (2026-12-03). Cause not established; candidates: the reader under Auto''s repair traffic, or a different store regime. 2026-12-03: 2026-12-03 diagnosed (auto-store-identity.md, merged, Fable-reviewed): the reader. F counted coded FEC datagrams, which hold no store slot (1 730-3 180 seqs), and the hole rate missed quinn''s leg-0 send-buffer drops (77-986/s). Corrected, F_src <= O on 12/12 (margin >= 201) and the store identity is no longer contradicted (implied hole life -0.25 to +0.16 s of D), resting on an assumed source share of the drops; no independent hole-life reading. The hole-life model still over-predicts Auto by about 2 s, so the c8 delay law stays Bulk-only. The coded correction also moves the merged Bulk law: big-room residuals -0.41 to +0.03 s, no controller sign split; the VM draft''s S3 band fails on stored B69 and must be re-set before registration.'
+
+- id: cc-defect-bbrrs-bhat-overread
+  title: Our BBR's rate estimate over-reads under jitter
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Under delay jitter our BBR''s max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter.'
+  notes: 'Found by the round-4 review (2026-12-03, bbrrs-upper-loop-r4-registration section 8). Not a gate for cc-fix-bbrrs-loaded-floor. 2026-12-03: 2026-12-03: carries the open remedy for quinn''s VM over-read on main (cc-defect-quinn-bhat-vm-overread, measured): our BBR is the remedy track, and its own leg-0 over-read (+23-29 % at the sim''s 1 ms grid, quinn-bhat.md section 5.2) is part of this node. ledger: K14 2026-12-03: 2026-12-03 VM (store-inputs-bbrrs.md 6.3, 7.2): b-hat 1.09 x C_q on c2-type legs, 1.07 on the c3 leg, 1.07 at c1s with J = 0 (jitter alone does not explain it); ratchets to 1.17-1.22 while app-limited. Proposed mechanism (reviewer-derived, unchecked): the ack span carries a falling return delay or host ack-timing noise. Next: settle the sim unit (1.024 baseline), one cc_sim control with return jitter off and forward jitter on (predicted 1.000), then a K10 verdict. No cheap correction: an exact one needs a receiver clock. ledger: K10 2026-12-03: 2026-12-03 bbrrs-vs-reference S3: window-law additions cleared: +4.6 % full, +5.6 % quinn-plus-our-sampler at c2 jitter; about 0 without jitter; +7.4 % at the 1 ms grid. Cause test running (branch bbrrs-overread-cause). ledger: K10 2026-12-03: 2026-12-03 bbrrs-overread-cause (registered 80a8e028 and 70724857, reviewed): our BBR''s rate estimate over-reads. A per-flight sample is bounded only by the flight''s own send rate, so where the post-receiver delay falls across a sample as much as the forward delay rose, it re-reads the pacing rate, and the windowed max keeps it. In cc_sim, c2 with return jitter gives +0.047 (50 us grid, loss off); GE loss and a 1 ms grid add to it, +0.083 together, about the VM''s +0.09 on c2-type legs. Forward jitter, host stalls and a uniform poll grid do not over-read: c1 at J = 0 stays <= +0.0013 for grids up to 1 ms, so c1s''s +0.07 on the VM is unexplained; next is a stamp-to-wire gap arm in cc_sim. Under an app-limited source the same samples are admitted raise-only and b-hat climbs. No exact sender-side fix: the two-flight min removes 43-48 % but missed its rule. Ledger K10: DEFECT as a rate input. VM: gauge-only c2r10 and clean x 6 on the stack session (cc-vm-bbr-stack-session). ledger: K10 2026-12-03: 2026-12-03 bbrrs-stamp-gap (registered 61fb522d): stamp-to-wire gap ruled out in the sim (<= +0.0033 up to 2 ms, with sender stalls and app-limited); the gap moves m-hat and the queue instead (W/BDP 2.13 -> 2.71 at L = 2 ms). c1s''s remainder points at ACK-path batching (GRO, batched ACK polls); next: an ACK-batching arm in cc_sim. ledger: K10 2026-12-03: 2026-12-03 bbrrs-ack-batch (registered 5e86b26e): ACK-path batching ruled out in the sim (GRO-like bursts k <= 16, held receive polls <= 2 ms: saturated c1 <= +0.0021; c2 +0.008-0.010). The batching supplies the post-receiver fall, but the c1 sender has window to spare, so no forward rise pairs with it in a sample (no sample over C). Single sim mechanisms at J = 0 are exhausted; next: read the identity''s per-sample terms (sf, tf, post fall) on c1s on the VM, gauge-only, on the stack session. ledger: K10'
+
+- id: meas-void-source-collapse
+  title: Void class for late source collapses
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Simulator rounds void a row only when the source stops for 2 s; 43 of round 2''s 928 valid rows had the source rate collapse below half for 2 s or more with the store still full (most with the fast leg silent: the lost-path chain recovering inside the 6 s timer). Register a source-collapse void (2 s) with the next simulator round.'
+  notes: 'Post hoc re-read (place-load-law section 9.1): at 2 s or 6 s no round-2 decision line moves; at 1 s one line (D6 on the MW machine) becomes NOT DECIDED. Registered verdicts stand.'
+
+- id: meas-reader-off-bulk
+  title: Delay scripts correct off Bulk
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Fix the c8 delay scripts (reread.py, law.py, waits.py): in-flight from first placements plus retransmits with coded datagrams out, holes including send-buffer drops, sender backlog only where drops are flat, and the 4 % tick-stamp bias. Re-score the merged c8 delay numbers on the corrected reader and re-set the VM draft''s S3 band before registration.'
+  notes: From auto-store-identity (2026-12-03). Absorbs meas-defect-waits-f-bias.
+
+- id: rec-law-auto-hole-classes
+  title: Auto hole-life classes
+  track: rec
+  kind: law
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - perf-fix-send-buffer-bound
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Derive the hole-life model for Auto with coded-fill, drop-born and reorder hole classes (coded fills 35-46 % of fills, original-order share 0.47-0.59), formula in the paper first; then register a test of D = max(slow-leg delay, hole frontier) on rows not used so far. Waits on the send-buffer fix, since 23-79 % of today's Auto holes come from that defect.
+
+- id: place-sim-gate-static-store
+  title: 'Simulator screen: gate at fixed stores'
+  track: place
+  kind: research
+  state: done
+  outcome: mixed
+  evidence:
+  - docs/derivations/reg-gate-static-screen.md
+  - docs/derivations/reg-gate-static-screen/reg.out
+  verdict_quote: G7 KEEPS A SPILL, PARTLY REDUCED
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: Run the c8 simulator with main, our BBR alone, and our BBR plus the hand-off gate at fixed per-path pools (W up to 768 and a 2048 control), after a fidelity stage that matches the stored gated VM runs, to see whether the gate machine keeps a fast-leg spill queue at small stores.
+  notes: 'Spec in place-target-machine.md section 5.1 (2026-12-03). Register before running; source-collapse void 2 s. 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket). 2026-12-03: 2026-12-03 scored once as registered (reg-gate-static-screen.md section 12, Fable-reviewed, 743 rows one binary): gate at the VM''s reserve vs our BBR alone NOT SEPARATED at W 256-384 (paired per seed, within 0.3 Mbit/s); the gate machine keeps main''s spill at full size (prediction P7 refuted on one cell by a sign clause without a multiplicity guard; stated). At W <= 448 the gate never closes at the VM''s reserve (ledger K15, degenerate), so no gate-mechanism verdict there; the 2 ms reserve arm, where the gate acts, cuts the spill by about a quarter without removing it. No spill at the default store; the link-queue price matters only where a store law forces the cap below about 450-640. Simulator only; our BBR holds its start-up windows at static stores.'
+
+- id: cc-defect-quinn-bhat-low
+  title: Quinn BBR bandwidth estimate follows clock
+  track: cc
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/derivations/quinn-bhat.md
+  - raptorpath/src/transport/cc_sim.rs quinn_bhat_is_one_packet_per_clock_step
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: 'quinn estimates link speed from one packet over the time since the previous driver poll, so the estimate follows the clock: about 10 Mbit/s on the simulator''s 1 ms clock, several times too high on real machines. The tiny window that let the simulator lose its fast leg every 10 s exists only in the simulator; 474 VM rows show no leg death.'
+  notes: 'From leg-liveness (2026-12-03). Diagnosed in quinn-bhat.md (Fable-reviewed): b-hat <= s_max / poll gap, raise-only. Sim: b-hat 1 267 B/ms on every leg, ProbeRtt window 4-6 datagrams. VM: ProbeRtt windows 256-729 datagrams; 0 leg deaths in 474 stock-quinn c8 rows (about 13 expected at the sim''s rate). No product fix for the death chain (BbrConfig exposes only initial_window). The VM over-read is its own defect (cc-defect-quinn-bhat-vm-overread); the sim-arm policy is meas-sim-main-arm-bracket.'
+
+- id: store-defect-stalled-leg-holds-store
+  title: Stalled live leg holds the store
+  track: store
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped.'
+  notes: 'From leg-liveness section 4.5 (2026-12-03). 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket).'
+
+- id: rec-fix-leg-rejoin
+  title: Re-dial dead legs
+  track: rec
+  kind: mechanism
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rec-defect-leg-no-redial
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after its own declared idle timeout, with the tests of leg-liveness section 8.6 (T1-T14) and the six build commits of leg-rejoin-owner-loop.md.'
+  notes: 'Blocked on ADR-0085 acceptance (with its version-bump sequencing), the paper paragraph, and a reconnect-loop design review. 2026-12-03: 2026-12-03: unblocked. ADR-0085 accepted, paper §5.12 merged, owner loop designed (leg-rejoin-owner-loop.md). Build order: commits 1 (client idle-timeout option, T_end) and 3 (seams, [LIVE] with the n_live = 0 gauge) first, then 2, 4 (wire + its registered distributional criterion), 5, 6. Priority lowered: the sim''s frequent leg deaths are a clock artifact (cc-defect-quinn-bhat-low); the fix is for real outages over 30 s. 2026-12-03: 2026-12-03: rejoin-build 4ef93be2 (main merged, CI green): Fable''s 11 review items and the second-round changes done. Screen REFUTED by P4 alone (pooled dwell 6.25 s > 6 s): structural accept-first wait (server silent at its verdict, client runs out H then dials); extra H accepted this round, no wire signal; return time derived per side (leg-liveness.md 8.1, paper 5.12: dialler <= T_a + 2 RTT, acceptor H + tick + 2 RTT). P3 holds (main 5/12 events never return, candidate 0/12), P7 holds (+21.9 %), P8 0/14. Main-with-seams vs main 200/200 identical. Next: identity rerun on the merged head, VM netem blackout harness, rejoin VM guard registration (stages O2, O2s, O1s, T; arms B, padded-v10 X reported, S scored).'
+
+- id: cc-defect-quinn-bhat-vm-overread
+  title: Quinn BBR over-reads bandwidth on VM
+  track: cc
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/derivations/quinn-vm-overread.md
+  - docs/derivations/quinn-vm-overread/analyze.out
+  verdict_quote: 'Wire RTT, leg 0: an effect, by law and by rows.'
+  headline: ''
+  depends_on:
+  - cc-defect-quinn-bhat-low
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: On real machines quinn's bandwidth estimate is several times the link, set by a host-timing extreme, so main's fast-leg queue sits at a different level in every run (69-203 ms round trip on a 10 ms path); any result scored on main's round trip or in-order delay inherits that spread.
+  notes: 'quinn-bhat.md section 5.1: b-hat*m-hat 342-973 datagrams per row (>= 2.1x link unconditionally, >= 4.3x if m-hat <= 8 ms). Leg-0 wire RTT = qcwnd/C within 2 ms on 33 of 36 c8 rows (Spearman 1.00). Leg 1 dips 0.37-1.7 MB vs a 100 kB BDP, wire RTT p50 296 ms. Effect on goodput, delay and store unmeasured. Next: measure it from stored rows (same-seed reps'' spread in wire RTT and in-order delay against per-row b-hat*m-hat); remedy track is bbr_rs (K10), whose own leg-0 over-read is open. ledger: K14 2026-12-03: 2026-12-03 measured from 2 444 stored VM rows (quinn-vm-overread.md, Fable-reviewed): leg-0 wire RTT follows the per-row ProbeRtt dip at the window law''s slope (within-group 19.2 ms per 100 datagrams on c8, 20.9 on c2, against 20; measured over predicted median 1.05); no goodput cost and no attributable in-order effect, both only under the pinned store cap (F01, store-defect-cap-constant). No registered clause is at risk from the dip; twelve in-order clauses sit inside the total host spread. The over-read persists on main; remedy track cc-defect-bbrrs-bhat-overread. ledger: K14'
+
+- id: meas-sim-main-arm-bracket
+  title: Bracket sim main with bbr_rs
+  track: meas
+  kind: instrument
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-03
+  end: ''
+  folded: []
+  overview: false
+  plain: 'The simulator cannot model main''s controller honestly: on its 1 ms clock quinn''s bandwidth estimate is pinned at 10 Mbit/s. Each simulator round keeps main''s arm as the fidelity anchor, runs our BBR beside it, names artifact voids as such, uses a large-store control per arm, and claims only what holds in both (or goes to the VM).'
+  notes: 'Policy from quinn-bhat.md section 5.2 (Fable review): a finer clock would be a fitted knob (about 7-21 us), and bbr_rs is a different controller (window about 2x BDP vs the VM main''s 7-20x; its own leg-0 over-read +23-29 % at the 1 ms grid unexplained). Applies from the gate static-store screen on. ledger: K13'
+
+- id: meas-vm-bbrrs-static-store-stage
+  title: 'VM stage: our BBR at fixed stores'
+  track: meas
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - place-sim-gate-static-store
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A small VM stage running our BBR with and without the hand-off gate at fixed per-path pools, to see whether the VM also holds BBR's start-up windows when the store limits the legs at full rate, and whether the gate's admission bound ever closes there. Goes into the next batched VM session.
+  notes: 'From the gate static-store screen (Fable review): the VM holds start-up under app-limited sending (69b stage L 6/6, P 2/6 whole row), store-limited at full rate is unmeasured; the gate bound reads a pacer-ceiling R on the VM (69b P gate arm, c2). ledger: K15'
+
+- id: meas-quinn-stamp-age
+  title: Measure how stale quinn's stamp is
+  track: meas
+  kind: instrument
+  state: done
+  outcome: mixed
+  evidence:
+  - docs/derivations/quinn-stamp-main.md
+  verdict_quote: 'A. Stamp age: no stored row measures it at c1, and none carries quinn''s minimum beside the gauge.'
+  headline: ''
+  depends_on:
+  - meas-defect-quinn-rttmin-below-prop
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: Read how long quinn's endpoint driver spends inside one poll (the time that ages its receive stamp) from the existing task-observation line, before building any new gauge.
+  notes: 'quinn-rttmin.md section 6: RWM_RTOBS=2 [TASK] task=qep-p<k> carries max_poll_us, long_polls, asl_inv_us/asl_none_us (task_obs.rs:454-456), no new code. A new max(a_e - now) gauge would be an upper bound and changes the binary (batch with VM work). Same stamp drives quinn''s b-hat (K14). ledger: K16 2026-12-03: Stored deep-gauge rows bound stamp age at c8 only (endpoint polls >= 2 ms on 27 of 114 path-rows; class ''no switch counted''). c1 needs 6 c1d + 6 c1s bbr_rs rows with RWM_RTOBS=2 (quinn-stamp-main.md section A); not queued: quinn-BBR characterisation stops here.'
+
+- id: meas-quinn-rttmin-main-effect
+  title: Effect of the early stamp on main
+  track: meas
+  kind: research
+  state: done
+  outcome: successful
+  evidence:
+  - docs/derivations/quinn-stamp-main.md
+  verdict_quote: 'B. Effect on main: on main''s long c1 rows quinn''s m-hat reads 0 us on about half the path-rows.'
+  headline: ''
+  depends_on:
+  - meas-defect-quinn-rttmin-below-prop
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-03
+  end: 2026-12-03
+  folded: []
+  overview: false
+  plain: Screen stored long runs of main on single- and two-path cells for quinn's probe window at each 10 s mark, to see whether main's controller actually runs on the latched-low minimum round trip, before spending VM time.
+  notes: 'quinn-rttmin.md section 6: only ProbeRtt (0.75 b-hat m-hat, no ack-height term) exposes m-hat alone; K14''s over-read confounds b-hat. Adds c1d and a count over status section 47''s single c1s row (5 808 B at the marks). ledger: K16 2026-12-03: 69c2 5 GB main rows: quinn BBR''s ProbeRtt window is init_cwnd (m-hat = 0, latched) on 14/24 c1d (rule-free) and 4/12 c1s path-rows, 4 MTU on 2 + 2; the same session''s bbr_rs arm reads quinn''s minimum below 2 ms on 36/36. Goodput cost not measured. ledger: K16'
+
+- id: cc-defect-bbrrs-startup-window
+  title: Start-up window held at twice init
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence:
+  - docs/derivations/bbrrs-vs-reference.md
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input.
+  notes: 'bbrrs-vs-reference section 3.4 item 5 and 3.6 (reviewed): held W 477 749-479 119 B on every cc_sim app-limited row while b-hat differs 2x (rule 18); VM 69b L gate arm 6/6 hold 60 s at 383-385 datagrams; 69b P ratchets to 532-591 kB (K15''s beta_0 rows). The clause is v1''s own (tcp_bbr.c:542); the 200-packet constant is quinn''s. Next: the section 3.6 VM row (c8, static store W 320, n = 6, 60 s; prediction: held W >= 2 init minus one ACK event and ratcheting; falsified if it tracks 2.885 b-hat m-hat within 10 %), batched; then the constant as a one-line candidate shown from cold. Related: K15 (reg-gate-static-screen). ledger: K17'
+
+- id: cc-vm-bbr-stack-session
+  title: 'Scored VM session: BBR plus gate'
+  track: cc
+  kind: research
+  state: next
+  outcome: unrated
+  evidence:
+  - docs/derivations/bbr-scoring-audit.md
+  - docs/derivations/reg-bbr-stack-promotion.md
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - cc-bbrrs-r2
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The next scored real-network test of our BBR together with the hand-off gate against main, under a revised clause set that drops the measures that cannot judge (c2 throughput at the link ceiling, CPU across stages) and adds absolute checks (every run finishes, no window collapse, honest loss feed), with the gate's CPU fix reported.
+  notes: '2026-12-03 from bbr-scoring-audit (reviewed twice): G1 (bbr_rs + gate) failed on c2 goodput -0.52 % and CPU +3-9 % while cutting in-order delay 8-37x; G3 (bbr_rs alone) fails robustly on c8 in-order delay. Draft docs/derivations/reg-bbr-stack-promotion.md: S = bbr_rs + gate scored against B (rank-minp, clause set v3: wire overhead replaces c2 goodput, CPU a trade at stage G with S/B <= 1.12, A1/A2/A8 absolute on both arms); F1 reported; arms G: B, B'', Z, S, F1; core A, R, P, M: B, Z, S; C: B, S; CAND gate-cpu-up 84417565; three sessions 3.3 h, 4.4 h, 2.0 h. Predicted FAIL via Realtime c2 goodput (0.972) unless the owner names it a trade; stage G predicted TRADE. Owed before VM contact: clause set v3 status entry, pinned shas, harness pieces (section 8), Fable review of the registration, the offbulk-2 A/A read. Owner: default flip; CPU price (+12 % at Bulk for 8-37x lower in-order delay); Realtime -2.8 % for 117 -> 32 ms. 2026-12-03: 2026-12-03: stage R gains an R4 arm (12 rows) and start-up readings (source and acked at 2 s and 5 s, steady rate, whole-row coded share); Realtime goodput clause registered at 0.98 (item 17b''s store-law default), a miss is recorded as a named owner trade. Cause of the 69b Realtime loss: cc-defect-gate-spare-turn-size. 2026-12-04: Owner decision 2026-12-04 (asked: ''If the next scored VM test shows at most +12 % CPU per GB, Realtime throughput at least 0.95 of main, every run finishing and no collapse, may our BBR plus the gate become the default without asking you again?''; answer: ''Yes, at those lines''). Registered before any row. Order changed after the progress audit: the stack session runs before the seat calibration (every remedy the calibration could choose is already built into the stack harness); the calibration runs before the next fix batch. Session 3 reported only.'
+
+- id: cc-defect-gate-spare-turn-size
+  title: Gate spare test follows send size
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence:
+  - docs/derivations/gate-realtime-goodput.md
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - model-fix-hint-keyed-paths
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up.
+  notes: '2026-12-03 gate-realtime-goodput (Fable-reviewed; sim proof on gate-realtime-sim 3bad8648, doc bf9bd478 §11): the 2.8 % Realtime c2 goodput loss of bbr_rs + gate vs main is start-up repair (55.1 k vs 46.4 k repair/row, ~0.33 s of link), not the gate''s bound. spare_bind follows turn size at a fixed hint (Auto burst 1..64: 0.078..0.998; Realtime 0.006), held on seeds 42/7/1; the hint only selects turn size (use_packing = hint==Realtime, sender_policy.rs:681; emit_batch_on also keyed on rho, :740). D1 = a step at the preset (no-mode-switch violation; paper 6.8 predicted repair off at saturation for Auto and Realtime). Fix candidate W-pred (refusal held over L) is a behaviour change, not a fix: removes steady Realtime repair too (main sends 0.25/source), likely +17-20 % goodput for 32 -> ~41-56 ms in-order delay: owner trade, not built. Short transfers lose more (acked G/B 0.86-0.92 at 5-20 MB, 0.973 at 95 MB). D2: start-up saturation cap (R04) reads no-cap until 3.5 s (first report tick seeds prev, report.rs:73; EWMA from zero, estimator.rs:492); candidate T-send changes main on every arm, own guard. Sim rho<1 DNF = perf''s completion rule (perf.rs:300), not an engine defect. Outside: perf.rs:387 stamps lead-in end with wall time (sim nondeterminism only). CI bounding test spare_bind_follows_turn_size_not_hint on gate-realtime-sim. Ledger: S09.'

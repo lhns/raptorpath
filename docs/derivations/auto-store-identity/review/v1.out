@@ -1,0 +1,14 @@
+== Auto rows: Lbar - D under each F variant (drops in r_h in all three); room; floor
+row            D   | F_s(hand)+drops: room Lbar-D | F_s2(tx)+drops: room Lbar-D | F_s2, no drops: Lbar-D | F_src bound margin | evsrc share assumed: all-source / none-source Lbar-D
+B 42 1  D=1.445 |    -56 -0.489 fl=True  |     15 -0.246 fl=True  | -0.017 |   206 | -0.251 / -0.147 | Eo=0.448 mEr=0.699 room/rh=0.051 srcshare0=0.89
+B 42 2  D=1.019 |     55 +0.002 fl=True  |     79 +0.061 fl=True  | +0.611 |   249 | +0.027 / +0.255 | Eo=0.426 mEr=0.459 room/rh=0.194 srcshare0=0.89
+B 42 3  D=1.323 |    258 -0.175 fl=True  |    355 -0.054 fl=True  | +2.241 |   453 | -0.157 / +0.438 | Eo=0.409 mEr=0.419 room/rh=0.440 srcshare0=0.84
+B  7 1  D=1.246 |    479 +0.057 fl=False |    450 +0.025 fl=False | +2.621 |   602 | -0.089 / +0.546 | Eo=0.403 mEr=0.372 room/rh=0.496 srcshare0=0.83
+B  7 2  D=0.909 |    139 +0.186 fl=True  |    115 +0.141 fl=True  | +0.929 |   236 | +0.096 / +0.382 | Eo=0.433 mEr=0.399 room/rh=0.219 srcshare0=0.88
+B  7 3  D=1.209 |    562 +0.105 fl=False |    532 +0.076 fl=False | +3.062 |   697 | -0.056 / +0.633 | Eo=0.396 mEr=0.365 room/rh=0.523 srcshare0=0.82
+Z 42 1  D=1.737 |    307 -0.223 fl=True  |    305 -0.227 fl=True  | +1.829 |   498 | -0.335 / +0.308 | Eo=0.401 mEr=0.615 room/rh=0.494 srcshare0=0.86
+Z 42 2  D=1.122 |    217 +0.112 fl=True  |    176 +0.041 fl=True  | +1.212 |   399 | -0.023 / +0.365 | Eo=0.442 mEr=0.420 room/rh=0.300 srcshare0=0.86
+Z 42 3  D=1.244 |     64 -0.058 fl=True  |     14 -0.195 fl=True  | +0.224 |   201 | -0.225 / -0.038 | Eo=0.436 mEr=0.574 room/rh=0.039 srcshare0=0.89
+Z  7 1  D=1.038 |    226 +0.212 fl=False |    197 +0.160 fl=False | +1.277 |   411 | +0.098 / +0.482 | Eo=0.444 mEr=0.407 room/rh=0.348 srcshare0=0.87
+Z  7 2  D=1.179 |    434 +0.109 fl=False |    398 +0.072 fl=False | +2.865 |   710 | -0.051 / +0.602 | Eo=0.399 mEr=0.436 room/rh=0.415 srcshare0=0.82
+Z  7 3  D=1.100 |    338 +0.139 fl=False |    268 +0.043 fl=True  | +1.581 |   472 | -0.039 / +0.415 | Eo=0.428 mEr=0.347 room/rh=0.368 srcshare0=0.84

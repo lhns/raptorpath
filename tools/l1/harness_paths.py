@@ -33,6 +33,12 @@ Plans 60a / 60b (the store law's gauge session, status 60) are plan 59's single-
   nogo-rehearse          (60a) the stub starves c8 leg 0: the rehearsal's go/no-go reads NO-GO for c8 (a printed decision, the rehearsal still passes)
   rsign-abort            (60b) 60a's score (LD_SCORE60A) carries R-SIGN-c2 STOP: ABORT-RSIGN, rc 3, nothing run (60b's non-rehearsal launch reads the gate before any row)
   prebuilt               (60b) LD_BIN_PREBUILT = 60a's binary: no build, the sha still checked against LD_BIN_SHA_EXPECT
+Plan 70a (status 70, docs/derivations/reg-c8-store-place.md) is plan 59's single-seat shape on main's own binary with plan 60's STRICT suite rule (a reference-manifest MISS aborts, a rehearsal included): paths
+  rehearse               LD_REHEARSE=1 on a HIT: the 4 registered rows (P2048, RP2048, P1536, RP1024), REHEARSAL-PASS with every witness held and every readout non-null; no suites, no battery
+  reuse-hit              the manifest of the sandbox's own tree and the registered bin_sha: the whole session (36 rows at c8-100; fast mode: 2 groups) to LD-ALL-DONE, tools tests run, engine suites skipped
+  reuse-miss             one byte of the manifest changed: ABORT-SUITES plan 70a suite-reuse MISS, rc 5, no row measured
+  bin-sha-mismatch       LD_BIN_SHA_EXPECT differs from the built binary: ABORT-BIN-SHA, rc 5, no row measured
+  void-pool / void-fwdenv / void-legdrop / void-dnf / void-hoff / void-probertt   a scored slot's pool echo disagrees / the [FWDENV] line is missing / np_act=1 on 30 ticks / the row is a DNF / RWM_HOFF_GATE=1 / an RP row echoes RWM_BBR_PROBERTT_ROUNDS=3: VOID, re-run once at the END, the replacement LIVE
 Plan 64 (status 64, F2's merge guard; docs/derivations/f2-guard-registration.md) is plan 41d's stage G with the F2 row witnesses (LD_WITNESS64=1; LD_PLAN=64 is rewritten to 41d, as plan 54 is) followed by stage R (Realtime c2-100 at
 rho = 1, arms RB / RC, $RUN/rt64); LD_BASE_SHA is required. Its suite reuse is the reference manifest over the WIDER src_manifest() set (a MISS aborts, a rehearsal included), its binaries LD_BIN_PREBUILT_BASE / _CAND (sha-checked
 against LD_BIN_SHA_BASE / _CAND) and its tools tests LD_PRIOR_TOOLS (the rehearsal's run dir, on a byte-identical tools/l1). No prior-tests paths. Every path is a session (fast mode: stage G 16 rows + 3 smoke, stage R 4 rows + 2 smoke):
@@ -231,6 +237,7 @@ HARNESS_PATHS = {
     "59": ("rehearse", "full", "reuse-hit", "reuse-miss"),
     "60a": ("rehearse", "reuse-hit", "reuse-miss", "bin-sha-mismatch", "slaw-echo-void", "nogo-rehearse"),
     "60b": ("rehearse", "reuse-hit", "reuse-miss", "bin-sha-mismatch", "prebuilt", "rsign-abort"),
+    "70a": ("rehearse", "reuse-hit", "reuse-miss", "bin-sha-mismatch", "void-pool", "void-fwdenv", "void-legdrop", "void-dnf", "void-hoff", "void-probertt"),
     "65": ("rehearse", "full") + ('rehearse-rb-dead-once', 'rehearse-rb-dead-twice', 'replicated', 'unresolved-n', 'base-dead-redrawn', 'base-dead-twice', 'rc-rtfail', 'rho-one-end', 'score-sha-mismatch', 'prebuilt-missing', 'prebuilt-sha-mismatch'),
     "64": ("rehearse", "full", "cand-bulk-unframable", "cand-bulk-dnf-unframable", "cand-bulk-symsz-missing", "cand-bulk-ctld-send-only", "base-has-symsz", "completed-row-live", "base-rt-dead", "base-rt-dead-rc0", "rc-nodata-replaced", "rt-rho-one-end",
            "cand-rt-dnf-base-completes", "cand-rt-dnf-base-dnf", "cand-rt-ctld-send-only", "cand-rt-symsz-1200", "manifest-miss", "manifest-miss-cargo-toml-only", "rc-void-twice", "prebuilt-sha-mismatch", "tools-manifest-differs"),

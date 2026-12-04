@@ -1,0 +1,15 @@
+== c8-100@def-FW256rs-s205: client DIAG ticks at t >= 6 s with np_act=2: 173/173; client_ok: True
+  leg 0: b_hat at t >= 6 s: min 12708428 median 15314333 max 15871333 B/s = 1.02/1.23/1.27 x link; min qcwnd at t >= 6 s 465208 B (371 dgrams)
+    ProbeRtt ticks (t, the smaller qcwnd of the two ticks, m_hat us): []
+  leg 1: b_hat at t >= 6 s: min 1900458 median 1900458 max 1900458 B/s = 0.76/0.76/0.76 x link; min qcwnd at t >= 6 s 47036 B (38 dgrams)
+    ProbeRtt ticks (t, the smaller qcwnd of the two ticks, m_hat us): [(16.8, 47036, 33000), (28.2, 47036, 33000)]
+== c8-100@def-FWW256rs-s209: client DIAG ticks at t >= 6 s with np_act=2: 172/172; client_ok: True
+  leg 0: b_hat at t >= 6 s: min 13719888 median 15909562 max 15909562 B/s = 1.10/1.27/1.27 x link; min qcwnd at t >= 6 s 485116 B (387 dgrams)
+    ProbeRtt ticks (t, the smaller qcwnd of the two ticks, m_hat us): []
+  leg 1: b_hat at t >= 6 s: min 1301132 median 2425000 max 2456745 B/s = 0.52/0.97/0.98 x link; min qcwnd at t >= 6 s 477827 B (381 dgrams)
+    ProbeRtt ticks (t, the smaller qcwnd of the two ticks, m_hat us): []
+== c8-100@def-FWW256rs-s221: client DIAG ticks at t >= 6 s with np_act=2: 172/172; client_ok: True
+  leg 0: b_hat at t >= 6 s: min 11282318 median 15372333 max 16142125 B/s = 0.90/1.23/1.29 x link; min qcwnd at t >= 6 s 456416 B (364 dgrams)
+    ProbeRtt ticks (t, the smaller qcwnd of the two ticks, m_hat us): []
+  leg 1: b_hat at t >= 6 s: min 1671422 median 2450588 max 2605960 B/s = 0.67/0.98/1.04 x link; min qcwnd at t >= 6 s 60652 B (48 dgrams)
+    ProbeRtt ticks (t, the smaller qcwnd of the two ticks, m_hat us): [(15.0, 60652, 33000), (25.5, 62489, 34000), (43.8, 64497, 33000)]

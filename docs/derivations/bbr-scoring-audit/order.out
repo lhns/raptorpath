@@ -1,0 +1,173 @@
+G1 rows 96 keys-with-time []
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+  G1 c1s-400 BASE  n=12 cli med 15.86 first-half 15.99 second-half 15.66 ratio 0.980 | srv med 18.90 ratio 0.983
+  G1 c1s-400 CAND  n=12 cli med 16.40 first-half 16.40 second-half 16.38 ratio 0.998 | srv med 18.64 ratio 0.997
+  G1 c1d-400 BASE  n=12 cli med 22.41 first-half 22.41 second-half 22.86 ratio 1.020 | srv med 24.50 ratio 1.015
+  G1 c1d-400 CAND  n=12 cli med 23.20 first-half 22.92 second-half 23.31 ratio 1.017 | srv med 24.64 ratio 0.994
+  G1 c2-100 BASE  n=12 cli med 33.29 first-half 33.25 second-half 33.53 ratio 1.009 | srv med 37.43 ratio 1.019
+  G1 c2-100 CAND  n=12 cli med 35.99 first-half 35.95 second-half 36.08 ratio 1.003 | srv med 40.13 ratio 1.013
+  G1 c8-100 BASE  n=12 cli med 37.42 first-half 37.25 second-half 37.52 ratio 1.007 | srv med 51.10 ratio 1.061
+  G1 c8-100 CAND  n=12 cli med 40.68 first-half 40.62 second-half 40.97 ratio 1.008 | srv med 42.98 ratio 1.020
+G2 rows 96 keys-with-time []
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 2 BC
+    c8-100 2 BC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 2 CB
+    c8-100 2 CB
+  G2 c1s-400 BASE  n=12 cli med 15.61 first-half 15.69 second-half 15.60 ratio 0.994 | srv med 18.45 ratio 0.986
+  G2 c1s-400 CAND  n=12 cli med 15.86 first-half 15.88 second-half 15.84 ratio 0.998 | srv med 18.64 ratio 0.977
+  G2 c1d-400 BASE  n=12 cli med 21.81 first-half 21.79 second-half 21.81 ratio 1.001 | srv med 23.81 ratio 1.006
+  G2 c1d-400 CAND  n=12 cli med 21.96 first-half 21.94 second-half 22.10 ratio 1.007 | srv med 23.90 ratio 1.012
+  G2 c2-100 BASE  n=12 cli med 32.09 first-half 32.11 second-half 32.06 ratio 0.998 | srv med 35.50 ratio 1.020
+  G2 c2-100 CAND  n=12 cli med 32.93 first-half 33.75 second-half 32.72 ratio 0.969 | srv med 36.48 ratio 0.956
+  G2 c8-100 BASE  n=12 cli med 36.12 first-half 36.52 second-half 35.68 ratio 0.977 | srv med 48.17 ratio 0.998
+  G2 c8-100 CAND  n=12 cli med 36.58 first-half 36.97 second-half 36.26 ratio 0.981 | srv med 48.85 ratio 0.995
+G3 rows 120 keys-with-time []
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 3 BCZ
+    c8-100 3 BCZ
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 3 CBZ
+    c8-100 3 CBZ
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 3 ZBC
+    c8-100 3 ZBC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 3 ZCB
+    c8-100 3 ZCB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 3 BCZ
+    c8-100 3 BCZ
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 3 CBZ
+    c8-100 3 CBZ
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 3 ZBC
+    c8-100 3 ZBC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 3 ZCB
+    c8-100 3 ZCB
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 3 BCZ
+    c8-100 3 BCZ
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 3 CBZ
+    c8-100 3 CBZ
+    c1s-400 2 BC
+    c1d-400 2 BC
+    c2-100 3 ZBC
+    c8-100 3 ZBC
+    c1s-400 2 CB
+    c1d-400 2 CB
+    c2-100 3 ZCB
+    c8-100 3 ZCB
+  G3 c1s-400 BASE  n=12 cli med 16.00 first-half 15.97 second-half 16.00 ratio 1.002 | srv med 18.80 ratio 0.995
+  G3 c1s-400 CAND  n=12 cli med 15.95 first-half 16.09 second-half 15.92 ratio 0.990 | srv med 18.82 ratio 0.989
+  G3 c1d-400 BASE  n=12 cli med 22.06 first-half 22.30 second-half 22.00 ratio 0.987 | srv med 24.23 ratio 1.003
+  G3 c1d-400 CAND  n=12 cli med 22.43 first-half 22.49 second-half 22.34 ratio 0.993 | srv med 24.16 ratio 1.002
+  G3 c2-100 BASE  n=12 cli med 34.17 first-half 33.83 second-half 34.28 ratio 1.013 | srv med 38.96 ratio 1.027
+  G3 c2-100 CAND  n=12 cli med 34.08 first-half 34.23 second-half 33.88 ratio 0.990 | srv med 38.62 ratio 0.987
+  G3 c2-100 Z     n=12 cli med 34.38 first-half 34.13 second-half 34.68 ratio 1.016 | srv med 39.13 ratio 1.021
+  G3 c8-100 BASE  n=12 cli med 37.83 first-half 37.67 second-half 37.86 ratio 1.005 | srv med 50.35 ratio 1.001
+  G3 c8-100 CAND  n=12 cli med 38.98 first-half 38.79 second-half 38.98 ratio 1.005 | srv med 52.03 ratio 1.011
+  G3 c8-100 Z     n=12 cli med 38.00 first-half 37.14 second-half 38.24 ratio 1.030 | srv med 51.20 ratio 1.016

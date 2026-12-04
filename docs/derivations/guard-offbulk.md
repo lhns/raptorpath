@@ -341,6 +341,24 @@ A held cell runs and scores, with three rules:
 - **Env:** `RWM_GEN=0 RWM_DIAG=1`, plus 41d's `RWM_RTOBS=1 RWM_RDIAG=1` on every row. Every arm env is on the battery's `env -u` scrub list. `RWM_DELTA` is set on M and C only, and scrubbed elsewhere.
 - **Gauges land on main first.** A change that needs a new gauge puts it on main in its own commit, with its own Bulk guard or a release-binary identity (binid), before the law change's guard. BASE then prints the same token, and its cost is on both arms.
 
+### 6.1 Batched candidates (owner rule, 2026-12-02; CLAUDE.md "VM guards are batched")
+
+- **Membership.** Fixes that share an input (ledger `depends_on`, or the same counter or feed) form one candidate. A fix with no shared input waits for its own batch; it is never added only to fill a session.
+- **Stack and arms.** The members are stacked in a registered order, each on the previous. One session runs three arms on every cell of the union of the members' stages (`guard_stages.py` on each member, then the union):
+  - **B**, main at the stack's base;
+  - **S−1**, the stack without its last member (reported, for attribution);
+  - **S**, the full stack (scored).
+  Only S against B is scored, by §3 on the family the union fixes. S−1 against B and S against S−1 are reported with the same statistic and never decide. With more than two members, the reported arms are the cumulative prefixes, as far as §7's cap allows; the registration says which are dropped.
+- **Each member proves itself.** Each member names its own gauge (§4.3) and registers its own prediction before any row. A member whose gauge reads silent on S's rows makes the batch label GUARD-BLIND for that member: the batch cannot merge it, whatever S against B reads.
+- **Attribution.** A scored failure is read through S−1: if S−1 against B already fails the clause, the earlier members carry it. The registration states before any row how each clause is attributed.
+- **Budget.** Three arms cost as a default-off change (§7): two sessions, the 41d stage in the first.
+- **Batch 1:**
+  - **Members, in order:** (1) the in-flight count fix (`inflight-fix` 8082d61a, `model-fix-inflight-count`, ledger E15); (2) the loss feed without local drops (`lossfeed-build`, `rate-defect-loss-feed-local-drops`, ledger E06).
+  - **Shared input:** the per-path expected/received pair (E, R) and its charge: the in-flight count reads I = n − E − T, and fix S changes what the estimator reads from the same pair.
+  - **Order:** the in-flight fix first, since S is designed to commute with it only in the credit-first form (`loss-feed-local-drops.md`). `lossfeed-build` is rebased onto `inflight-fix` before the rehearsal, and S−1 = main + the in-flight fix.
+  - **Witnesses:** the in-flight ratio over flat-outstanding ticks (stage T) for (1); `ldm`, the drop count and the windowed fed-against-truth clause for (2).
+- **Not in batch 1:** `gate-cpu` (the gate's CPU cuts and F1) shares no input with it. It is its own candidate, the identity variant on the gate-off default plus F1 as a default-off arm.
+
 ## 7. Budget against the five-hour cap
 
 The figures are measured row times, plus registered allowances.

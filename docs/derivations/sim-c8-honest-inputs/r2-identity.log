@@ -1,0 +1,16 @@
+== rb0 (ref: 02cf9213)
+libraptorpath.rlib
+raptorpath
+raptorpath.d
+803667165f5c064c7b9f1d706dc38629fa419bb3fc3ef891d5afa2a2407eac77  /target/release/raptorpath
+exit 0
+== rb1 (ref: 3a94ad8e)
+libraptorpath.rlib
+raptorpath
+raptorpath.d
+803667165f5c064c7b9f1d706dc38629fa419bb3fc3ef891d5afa2a2407eac77  /target/release/raptorpath
+exit 0
+== tc (ref: 0caab882)
+    Finished `release` profile [optimized] target(s) in 8m 41s
+  Executable tests/sim_full_store.rs (/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5)
+exit 0

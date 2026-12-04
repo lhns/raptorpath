@@ -444,7 +444,7 @@ impl PathState {
     /// itself), it carries unit weight independent of the protocol hint.
     pub fn expected_delivery_load_at(&self, srtt: f64, wire: f64) -> f64 {
         let eps = self.estimator.loss_rate();
-        let cwnd = self.cwnd.max(1) as f64;
+        let cwnd = self.cwnd.max(1) as f64; #[cfg(feature = "test-seams")] let cwnd = crate::test_seams::place_window(self.id, cwnd); #[cfg(feature = "test-seams")] if let Some(e) = crate::test_seams::place_excess(self.id, self.in_flight as f64, cwnd, srtt, eps, wire) { return e; } // oracle-window and excess-load seams (sim-c8-honest-inputs.md)
         (self.in_flight as f64 / cwnd) * srtt + (0.5 + eps) * wire
     }
 

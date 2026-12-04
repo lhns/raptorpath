@@ -1,0 +1,49 @@
+# 68r_K8_(Bulk,_plan_68r_binary_42fc69b9): c8 rows by arm: QK8 n=3, GK8 n=3
+#   QK8: env ['RWM_HOFF_GATE=1 RWM_DIAG=1']; [HOFF] gate=on seen [True]; late ticks/row 153-157
+#   GK8: env ['RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1 RWM_DIAG=1']; [HOFF] gate=on seen [True]; late ticks/row 150-150
+# quinn datagram buffer fitted on full = 0 rows: sp + B*size median 4193590 B (range 4184636-4196453, n 12)
+
+| field | QK8 (n=3) | GK8 (n=3) |
+|---|---|---|
+| goodput Mbit/s (drv.out mean_mbps) | 104.9 [103.3, 106.4] | 107.8 [107.8, 108.0] |
+| in-order delay mean ms (scorer's form) | 1491 [1367, 1930] | 123 [116, 126] |
+| slow-leg share, source placements ([C8CONV-S] sp=, whole row) | 0.178 [0.172, 0.179] | 0.166 [0.162, 0.167] |
+| slow-leg share, engine hand-offs (dgq hand, late) | 0.173 [0.171, 0.174] | 0.170 [0.169, 0.170] |
+| slow-leg share, quinn transmits (dgq tx, late) | 0.173 [0.171, 0.174] | 0.170 [0.169, 0.170] |
+| slow-leg share, wire ([TRUTH] egress, whole row) | 0.180 [0.177, 0.180] | 0.169 [0.169, 0.170] |
+| leg 0 link utilisation (netem Sent bytes, WHOLE row incl. start-up and tail) | 0.962 [0.947, 0.978] | 0.993 [0.992, 0.995] |
+| leg 1 link utilisation (whole row) | 0.986 [0.975, 0.994] | 0.989 [0.988, 0.989] |
+| leg 0 rate, datagrams/s (dgq tx, late) | 9836 [9825, 9840] | 9819 [9794, 9829] |
+| leg 1 rate, datagrams/s | 2060 [2023, 2064] | 2007 [2005, 2008] |
+| leg 0 wire RTT ms (wpl_us) | 130.8 [94.5, 137.7] | 25.7 [25.2, 26.9] |
+| leg 0 wire queue ms (wpl - 12.7) | 118.1 [81.8, 125.0] | 13.0 [12.5, 14.2] |
+| leg 1 wire RTT ms | 907.0 [852.4, 1208.1] | 88.6 [85.6, 89.4] |
+| leg 1 wire queue ms (wpl - 42.5) | 864.5 [809.9, 1165.6] | 46.1 [43.1, 46.9] |
+| leg 0 sender wait ms (echo - wpl) | 6.9 [6.7, 7.1] | 7.8 [7.5, 7.9] |
+| leg 1 sender wait ms | 7.5 [6.5, 8.2] | 8.4 [8.3, 8.4] |
+| leg 0 B/x ms (quinn queue / rate) | 6.9 [6.7, 7.2] | 7.7 [7.2, 7.7] |
+| leg 1 B/x ms | 4.8 [3.0, 7.3] | 8.0 [7.5, 8.0] |
+| leg 0 TOTAL wait ms (echo srtt - 12.7) | 124.3 [88.3, 132.3] | 20.3 [20.3, 22.3] |
+| leg 1 TOTAL wait ms (echo srtt - 42.5) | 873.5 [824.5, 1166.5] | 54.5 [51.5, 54.5] |
+| store occupancy (win= numerator) | 3370 [3102, 4083] | 528 [512, 544] |
+| store cap (win= denominator) | 4096 [4096, 4096] | 3124 [2132, 3226] |
+| share of late ticks with store >= cap | 0.32 [0.22, 0.47] | 0.00 [0.00, 0.00] |
+| sout0 + sout1 (retained store, all symbols) | 8855 [7980, 11116] | 528 [512, 544] |
+| leg 0 in flight, datagrams (rate x wpl) | 1286 [929, 1355] | 251 [248, 265] |
+| leg 1 in flight, datagrams (rate x wpl) | 1872 [1756, 2444] | 178 [172, 179] |
+| leg 0 quinn in flight, datagrams ([HOFF] F= / wire size; CAND) | 1240 [882, 1313] | 238 [231, 247] |
+| leg 1 quinn in flight, datagrams | 2037 [1807, 2477] | 164 [163, 171] |
+| leg 0 (rate x wpl) / F | 1.04 [1.03, 1.05] | 1.07 [1.06, 1.07] |
+| leg 1 (rate x wpl) / F | 0.97 [0.92, 0.99] | 1.06 [1.05, 1.08] |
+| leg 0 quinn cwnd, datagrams | 1252 [904, 1327] | 251 [248, 260] |
+| leg 1 quinn cwnd, datagrams | 1834 [1826, 2859] | 170 [170, 177] |
+| leg 0 engine in_flight (E15) | 116 [66, 132] | 40 [39, 50] |
+| leg 1 engine in_flight (E15) | 1703 [1424, 1830] | 16 [12, 17] |
+| leg 0 quinn queue B = hand - tx (rows with full = 0) | 68 [66, 71] | 76 [71, 76] |
+| leg 1 quinn queue B | 10 [6, 15] | 16 [15, 16] |
+| leg 0 quinn free buffer bytes (sp=) | 4101287 [4098832, 4103728] | 4097687 [4097646, 4101340] |
+| leg 0 hand-offs into a full buffer (end of row) | 0 [0, 0] | 0 [0, 0] |
+| leg 0 beta (gate on) | 84.0 [83.8, 84.3] | 82.7 [80.8, 83.4] |
+| leg 1 beta (gate on) | 18.8 [18.7, 19.8] | 16.1 [16.0, 16.4] |
+| leg 0 hand_bind (gate on) | 0.45 [0.26, 0.71] | 0.73 [0.72, 0.73] |
+| leg 1 hand_bind (gate on) | 0.44 [0.17, 0.84] | 0.85 [0.85, 0.85] |

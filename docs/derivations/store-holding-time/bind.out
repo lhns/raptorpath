@@ -1,0 +1,23 @@
+(1) SHIPPED law, per-tick share of LATE [DIAG] ticks at the ceiling N*2048 / at the floor 10 (69c g3 BASE)
+  c2-100: rows 12 ticks 1836 ceiling 1.000 floor 0.000
+  c8-100: rows 12 ticks 1610 ceiling 0.878 floor 0.000
+  c1s-400: rows 12 ticks 151 ceiling 0.993 floor 0.000
+  c1d-400: rows 12 ticks 155 ceiling 0.000 floor 0.000
+
+(2) bbr_rs b̂ (QCC qbw) on 69c g3 CAND rows: b̂/link per path (p05/p50/p95), F1 ask with TOP, bind shares
+  c2-100: rows 12 ticks 1846 b̂/link p0:1.022/1.054/1.105 ask p05/p50/p95 171.475/176.866/185.545 ceiling 0.000 floor 0.000
+  c8-100: rows 12 ticks 1680 b̂/link p0:1.022/1.054/1.104 p1:1.014/1.038/1.071 ask p05/p50/p95 279.670/285.678/294.941 ceiling 0.000 floor 0.000
+  c1s-400: rows 12 ticks 139 b̂/link p0:0.981/1.012/1.119 ask p05/p50/p95 205.861/212.278/234.745 ceiling 0.000 floor 0.000
+  c1d-400: rows 12 ticks 150 b̂/link p0:0.669/0.997/1.060 p1:0.680/0.991/1.079 ask p05/p50/p95 315.074/414.467/443.428 ceiling 0.000 floor 0.000
+
+(3) F2 with TOP: per-tick ask from 1 s sliding per-path source counts on s56/s60 map rows
+  c2-100: rows 66 ticks 12450 ceiling 0.000 floor 0.000
+  c8-100: rows 73 ticks 12570 ceiling 0.000 floor 0.000
+  c1s-400: rows 67 ticks 13877 ceiling 0.000 floor 0.000
+
+(4) Was b̂ ever read under a binding store below the ceiling? bbr_rs rows (69c g3 CAND, 69b k R4 and G), t >= 1 s:
+    ticks with cap < N*2048 and O >= cap; b̂/link on the [QCC] lines that follow them; cap and t on those ticks
+  c2-100: rows 24 ticks 5039 binding share 0.088 cap p10/p50/p90 483/687/1206 t p50/p90 5.8/9.5 s b̂/link p50 1.056 (n 445)
+  c8-100: rows 24 ticks 4574 binding share 0.113 cap p10/p50/p90 1391/2132/3142 t p50/p90 5.8/9.5 s b̂/link p50 1.044 (n 1034)
+  c1s-400: rows 12 ticks 139 binding share 0
+  c1d-400: rows 12 ticks 150 binding share 0.060 cap p10/p50/p90 1376/1831/3069 t p50/p90 2.0/3.0 s b̂/link p50 0.990 (n 18)

@@ -1,0 +1,12 @@
+s42 r2: io 3706 ms, w0 111 ms, mbps 100.863, b_hat*m_hat first mark 519 dgrams, mean 594
+s42 r3: io 3935 ms, w0 152 ms, mbps 98.004, b_hat*m_hat first mark 735 dgrams, mean 735
+s42 r5: io 3999 ms, w0 97 ms, mbps 98.193, b_hat*m_hat first mark 276 dgrams, mean 422
+s7 r6: io 4090 ms, w0 177 ms, mbps 99.586, b_hat*m_hat first mark 1233 dgrams, mean 1233
+s42 r1: io 4150 ms, w0 132 ms, mbps 100.308, b_hat*m_hat first mark 620 dgrams, mean 635
+s7 r4: io 4253 ms, w0 127 ms, mbps 99.015, b_hat*m_hat first mark 611 dgrams, mean 611
+s42 r6: io 4424 ms, w0 92 ms, mbps 97.576, b_hat*m_hat first mark 333 dgrams, mean 409
+s7 r2: io 4563 ms, w0 114 ms, mbps 98.329, b_hat*m_hat first mark 545 dgrams, mean 545
+s7 r1: io 4704 ms, w0 95 ms, mbps 97.38, b_hat*m_hat first mark 450 dgrams, mean 450
+s42 r4: io 4716 ms, w0 113 ms, mbps 98.482, b_hat*m_hat first mark 537 dgrams, mean 537
+s7 r3: io 4777 ms, w0 103 ms, mbps 97.304, b_hat*m_hat first mark 488 dgrams, mean 488
+s7 r5: io 4848 ms, w0 134 ms, mbps 97.857, b_hat*m_hat first mark 624 dgrams, mean 684

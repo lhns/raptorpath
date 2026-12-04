@@ -1,0 +1,49 @@
+SENTINEL-WRITABLE /dev/shm/ld70r/run/all.out (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/DONE-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/FAILED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/TRUNCATED-ALL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/REHEARSAL-R2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/REHEARSAL-G2-VOID (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/all-era.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/TESTS.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/TESTS-OK (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/TESTS-FAIL (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/SMOKE-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/REHEARSAL-PASS (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/ABORT-SMOKE (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/BINSHA.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/smoke.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/smoke-check.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/ld.log (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/score.txt (probed as VMUSER, create+unlink)
+SENTINEL-WRITABLE /dev/shm/ld70r/run/parser-test.log (probed as VMUSER, create+unlink)
+SENTINEL-PROOF-COMPLETE 2026-12-02T23:30:51Z user=VMUSER dir=/dev/shm/ld70r/run launch=2026-12-02T23:30:51Z
+LD-ALL start plan=70a load=0.00 0.12 0.23 1/389 2603940 2026-12-02T23:30:51Z
+LD-ALL precondition met procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.96 avg60=0.84 avg300=0.23 total=5866144243 2026-12-02T23:30:59Z
+LD-ALL plan 70a budget: 4492s to LD_HARD (at least 3600s required: the worst case of the status) 2026-12-02T23:30:59Z
+LOCK-TAKEN /tmp/rwm-vm.lock (noclobber + flock fd 10)
+LOCK-TAKEN ~/rp.lock (noclobber + flock fd 11)
+LD-ALL locks held; cotenants cargo=0 rustc=0 load=0.00 0.12 0.23; io=full avg10=0.96 avg60=0.84 avg300=0.23 total=5866145644 2026-12-02T23:31:00Z
+LD-ALL plan 70a pre-flight: 4399980 KB free on /dev/shm (need 1048576) 2026-12-02T23:31:00Z
+LD-ALL parser test ok 2026-12-02T23:33:37Z
+LD-ALL built wall=423s 2026-12-02T23:40:40Z
+LD-ALL binary cae42aff33f376d247946e389d2a4fbd6d1ea25d9867b571bd0d8e29cb6e42ef 2026-12-02T23:40:40Z
+LD-ALL plan 70a bin_sha RECORDED (rehearsal): cae42aff33f376d247946e389d2a4fbd6d1ea25d9867b571bd0d8e29cb6e42ef -- register it as LD_BIN_SHA_EXPECT for the launch 2026-12-02T23:40:40Z
+LD-ALL suite-reuse HIT: engine suites skipped (raptorpath/src + raptorpath/tests byte-identical to the reference manifest ~/n70r/ld/src/tools/l1/ref70-manifest.sha256, 218 files) 2026-12-02T23:40:40Z
+LD-ALL test parsers rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-02T23:53:18Z
+LD-ALL test bashtests rc=0 passed=0 failed=0 ignored=0 binaries=0 2026-12-02T23:53:25Z
+LD-ALL suites done tfail=0 2026-12-02T23:53:25Z
+LD-ALL suites ok; before the guard procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.00 avg60=0.00 avg300=0.00 total=5867357568 2026-12-02T23:53:33Z
+LD-ALL stage rep70a (plan 70a) smoke; procs_running=[1,1,1,1,1,] cargo=0 rustc=0 io=full avg10=0.00 avg60=0.00 avg300=0.00 total=5867357626 2026-12-02T23:53:41Z
+ROW70 c8-100 P2048 s42 r1 status=LIVE dnf=0 problems=- D=4.479 Csrc=3692 F_rt=2560 room_rt=1150 kappa=1.192 pin_src=0.773 sack_atcap=0.980 sp_p50=4719 r_src=11438 p_loss=0.028 succ_open=1960 gp=96.814 cpu_cli=25.370 cpu_srv=35.380 sumcap_pin=0.743 rtp_min0=7.000 rtp_min1=36.000 rtp_med0=136 rtp_med1=42.000 reseed_t0=14.500 reseed_t1=10.800 t_src=44.400 completion=49.579 gp_src=108 drain_s=5.179 legdrop=0.000 scw_max0=0.741 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP2048 s42 r1 status=LIVE dnf=0 problems=- D=6.284 Csrc=3667 F_rt=1880 room_rt=1805 kappa=1.139 pin_src=0.706 sack_atcap=0.980 sp_p50=6816 r_src=11385 p_loss=0.029 succ_open=2468 gp=95.183 cpu_cli=25.370 cpu_srv=33.240 sumcap_pin=0.737 rtp_min0=8.000 rtp_min1=34.000 rtp_med0=65.000 rtp_med1=112 reseed_t0=10.300 reseed_t1=10.500 t_src=44.600 completion=50.429 gp_src=108 drain_s=5.829 legdrop=0.000 scw_max0=0.275 scw_max1=0.000 qal_stamps=787 qal_bubbles=187 qal_rej=4447
+ROW70 c8-100 P1536 s42 r1 status=LIVE dnf=0 problems=- D=2.301 Csrc=2793 F_rt=2271 room_rt=535 kappa=1.373 pin_src=0.710 sack_atcap=0.978 sp_p50=2359 r_src=11438 p_loss=0.028 succ_open=1045 gp=104 cpu_cli=24.150 cpu_srv=32.790 sumcap_pin=0.767 rtp_min0=8.000 rtp_min1=39.000 rtp_med0=137 rtp_med1=40.000 reseed_t0=10.800 reseed_t1=10.800 t_src=44.400 completion=45.978 gp_src=108 drain_s=1.578 legdrop=0.000 scw_max0=0.676 scw_max1=0.000 qal_stamps=- qal_bubbles=- qal_rej=-
+ROW70 c8-100 RP1024 s42 r1 status=LIVE dnf=0 problems=- D=1.870 Csrc=2028 F_rt=1633 room_rt=402 kappa=1.527 pin_src=0.734 sack_atcap=0.956 sp_p50=1704 r_src=11392 p_loss=0.029 succ_open=804 gp=106 cpu_cli=24.890 cpu_srv=30.810 sumcap_pin=0.979 rtp_min0=8.000 rtp_min1=36.000 rtp_med0=65.000 rtp_med1=126 reseed_t0=10.800 reseed_t1=10.800 t_src=44.600 completion=45.384 gp_src=108 drain_s=0.784 legdrop=0.000 scw_max0=0.590 scw_max1=0.000 qal_stamps=459 qal_bubbles=22.000 qal_rej=3775
+WITNESSES70 rows=4 every witness holds and every readout is non-null: yes
+REHEARSAL-PASS
+LD-ALL stage rep70a SMOKE-PASS 2026-12-02T23:57:09Z
+LD-ALL REHEARSAL-PASS stage rep70a (smoke only, no battery) 2026-12-02T23:57:09Z
+PERSISTED /dev/shm/ld70r/run -> ~/n70r/ld/run 2026-12-02T23:57:09Z
+LD-ALL-REHEARSAL-DONE
+LOCK-RELEASED /tmp/rwm-vm.lock
+LOCK-RELEASED ~/rp.lock
