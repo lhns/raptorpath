@@ -1,0 +1,13 @@
+test control::tsend::tests::cold_until_a_quarter_horizon ... FAILED
+test control::tsend::tests::holds_through_idle ... ok
+test control::tsend::tests::first_feed_only_seeds ... FAILED
+test control::tsend::tests::n1_and_n2_each_path_reads_its_own_rate ... FAILED
+test control::tsend::tests::mean_of_a_constant_feed_is_its_rate ... FAILED
+test control::fec_rate::tests::tsend_law_reads_one_over_xhat_and_is_identity_when_unfed ... FAILED
+thread 'control::tsend::tests::cold_until_a_quarter_horizon' (4840) panicked at raptorpath/src/control/tsend.rs:137:9:
+thread 'control::tsend::tests::first_feed_only_seeds' (4841) panicked at raptorpath/src/control/tsend.rs:166:9:
+thread 'control::tsend::tests::n1_and_n2_each_path_reads_its_own_rate' (4844) panicked at raptorpath/src/control/tsend.rs:183:9:
+thread 'control::tsend::tests::mean_of_a_constant_feed_is_its_rate' (4843) panicked at raptorpath/src/control/tsend.rs:119:9:
+thread 'control::fec_rate::tests::tsend_law_reads_one_over_xhat_and_is_identity_when_unfed' (4839) panicked at raptorpath/src/control/fec_rate/tests.rs:1547:5:
+test result: FAILED. 1 passed; 5 failed; 0 ignored; 0 measured; 762 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p raptorpath --lib`
