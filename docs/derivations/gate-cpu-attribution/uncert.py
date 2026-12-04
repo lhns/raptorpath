@@ -5,6 +5,7 @@ Usage:  python -I uncert.py rows.jsonl > uncert.out
 For the contrasts of the ranked table: resample each arm's rows with replacement
 (seed 1, 4000 draws) and report the 5th-95th percentile of the difference of medians
 per GB, for the client's CPU, its producer / quinn-call / rest split, the server's CPU,
+the [THR] thread CPU and worker busy time (unparked time) on both sides,
 and the price per owner-timer wake (rest over timer wakes, both per GB).
 """
 import json
@@ -19,7 +20,7 @@ PAIRS = [
     ('69c1_g3', 'BASE', 'CAND', 'c1s-400'), ('69c1_g3', 'BASE', 'CAND', 'c1d-400'),
     ('69c1_g3', 'BASE', 'Z', 'c2-100'), ('69c1_g3', 'Z', 'CAND', 'c2-100'), ('69c1_g3', 'Z', 'CAND', 'c8-100'), ('69a_g2', 'BASE', 'CAND', 'c2-100'),
     ('69b_k', 'R4', 'G', 'c2-100'), ('69b_k', 'B', 'R4', 'c2-100'), ('69b_k', 'B', 'R4', 'c8-100'),
-    ('69b_rt', 'B', 'G', 'c2-100'), ('69b_p', 'B', 'G', 'c2-100'),
+    ('69b_k', 'R4', 'G', 'c8-100'), ('69b_rt', 'B', 'G', 'c2-100'), ('69b_p', 'B', 'G', 'c2-100'),
 ]
 
 
@@ -33,6 +34,8 @@ def fields(r):
     out = dict(cli=cli, srv=srv, prod=prod, q=q)
     out['rest'] = None if None in (cli, prod, q) else cli - prod - q
     out['srest'] = None if g(r, 's_io_qcpu_s') is None else srv - g(r, 's_io_qcpu_s')
+    out['thr'], out['busy'] = g(r, 'c_thr_cpu_s'), g(r, 'c_rt_busy_s')
+    out['sthr'], out['sbusy'] = g(r, 's_thr_cpu_s'), g(r, 's_rt_busy_s')
     out['tw'] = g(r, 'c_owner_timer_wakes') or 0.0
     out['stw'] = g(r, 's_owner_timer_wakes') or 0.0
     return out
@@ -51,7 +54,7 @@ def main(path):
         O = [fields(r) for r in rows if (r['stage'], r['arm'], r['cell']) == (stage, oth, cell) and not r.get('dnf')]
         if not R or not O:
             continue
-        keys = ['cli', 'prod', 'q', 'rest', 'srv', 'srest']
+        keys = ['cli', 'prod', 'q', 'rest', 'srv', 'srest', 'thr', 'busy', 'sthr', 'sbusy']
         draws = {k: [] for k in keys + ['us_wake', 'us_swake']}
         for _ in range(4000):
             r = [rng.choice(R) for _ in R]

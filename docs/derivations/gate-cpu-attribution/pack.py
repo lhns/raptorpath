@@ -11,7 +11,8 @@ Packing, medians over an arm's rows (client side):
   park/GB   = worker park cycles per GB (unpark / 2), client and server
 
 Realtime check: every RT row of 69b `rt` and 69c1 `d`, least squares of cpu_cli/GB on
-GSO sends/GB within each arm and pooled, with the residual spread.
+GSO sends/GB within each arm, then one line fitted on the DIAG-on rows without the gate
+(B, Z, Bon, Zon) and every arm's median residual against it.
 """
 import json
 import statistics as st
@@ -80,11 +81,14 @@ def main(path):
         print(f'  {k[0]} {k[2]} n={len(pts)}: GSO k/GB median {m(p[0] for p in pts):.0f} [{min(p[0] for p in pts):.0f}, '
               f'{max(p[0] for p in pts):.0f}], cpu median {m(p[1] for p in pts):.1f}; '
               + ('-' if ft is None else f'slope {ft[1]*1e3:.1f} us per GSO send, r2 {ft[2]:.2f}, resid sd {ft[3]:.2f}'))
-    ft = fit([(p[0], p[1]) for p in pooled])
-    print(f'  pooled n={len(pooled)}: intercept {ft[0]:.1f} s/GB, slope {ft[1]*1e3:.1f} us per GSO send, r2 {ft[2]:.2f}, '
-          f'resid sd {ft[3]:.2f}')
+    # The line is fitted on DIAG-on rows of the arms without the gate (B, Z, Bon, Zon); G is read against it.
+    ref = [p for p in pooled if p[2][2] in ('B', 'Z', 'Bon', 'Zon')]
+    ft = fit([(p[0], p[1]) for p in ref])
+    print(f'  fit on DIAG-on non-G rows (B, Z of rt; Bon, Zon of d), n={len(ref)}: intercept {ft[0]:.1f} s/GB, '
+          f'slope {ft[1]*1e3:.1f} us per GSO send, r2 {ft[2]:.2f}, resid sd {ft[3]:.2f}; '
+          f'GSO range of those rows {min(p[0] for p in ref):.0f}-{max(p[0] for p in ref):.0f} k/GB')
     for arm_set, lab in ((('B', 'G', 'Z'), '69b_rt'), (('Bon', 'Zon', 'Boff', 'Zoff'), '69c1_d')):
-        print(f'  residual against the pooled line, {lab}: ' + ', '.join(
+        print(f'  median residual against that line, {lab}: ' + ', '.join(
             f'{a} {st.median(p[1] - (ft[0] + ft[1] * p[0]) for p in pooled if p[2][2] == a and p[2][0] == lab):+.1f}'
             for a in arm_set))
 

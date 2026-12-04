@@ -61,6 +61,6 @@ Realtime: cpu_cli/GB = a + b * (GSO sends k/GB), per arm and pooled
   69c1_d Bon n=12: GSO k/GB median 711 [424, 750], cpu median 133.0; slope 38.9 us per GSO send, r2 0.75, resid sd 2.54
   69c1_d Zoff n=12: GSO k/GB median 634 [403, 803], cpu median 125.8; slope 59.0 us per GSO send, r2 0.85, resid sd 3.10
   69c1_d Zon n=12: GSO k/GB median 684 [414, 765], cpu median 136.3; slope 40.5 us per GSO send, r2 0.67, resid sd 2.75
-  pooled n=84: intercept 106.3 s/GB, slope 39.7 us per GSO send, r2 0.56, resid sd 4.58
-  residual against the pooled line, 69b_rt: B -0.2, G +2.5, Z +4.5
-  residual against the pooled line, 69c1_d: Bon +0.9, Zon +1.9, Boff -5.0, Zoff -5.4
+  fit on DIAG-on non-G rows (B, Z of rt; Bon, Zon of d), n=48: intercept 102.5 s/GB, slope 48.8 us per GSO send, r2 0.78, resid sd 2.74; GSO range of those rows 414-765 k/GB
+  median residual against that line, 69b_rt: B -1.1, G +2.6, Z +1.9
+  median residual against that line, 69c1_d: Bon -1.5, Zon -0.9, Boff -6.0, Zoff -7.3

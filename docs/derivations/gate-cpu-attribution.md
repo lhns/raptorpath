@@ -27,14 +27,15 @@ Every row runs `RWM_DIAG=1` except 69c1 `d`'s off arms. Production runs it off, 
 1. **At c2 Bulk the whole price is the gate's; `bbr_rs` costs nothing measurable there.** G/B is +2.70 s/GB
    client (+8.1 %, 90 % interval [+2.06, +3.20]) and +2.71 s/GB server (+7.2 %). `bbr_rs` alone reads −0.09
    (G3) and −0.23 (K) client, and −0.31 [−0.89, +0.17] against Z on the same binary. Its controller bookkeeping
-   is +62 ns per packet (`bench69`: 166.5 against 104.7 ns), about 0.05 s/GB [rows].
+   is +62 ns per packet (`docs/l1-raw/bench69/bench.log`: 166.52 against 104.73 ns), about 0.05 s/GB [rows].
 2. **The largest item is the owner's republish timer: about 55 % of the client's price and all of the server's.**
    The client takes 49 k timer wakes per GB and the server 61 k. A client wake costs about 30 µs, a server wake
-   38–45 µs [rows, clean pairs]. Most of that is the thread wake itself, not the publish it runs:
-   - on the server the extra thread CPU is +2.31 s/GB, but time inside tasks rises only +0.43 s/GB (K, G/R4);
-   - the publish's three quinn calls cost about 6 µs of a client wake [rows].
-   - So an idle wake (34 % of client wakes, 64 % of server wakes, publishing nothing) costs nearly as much as a
-     productive one [inferred].
+   38–45 µs [rows, clean pairs].
+   - The publish's three quinn calls are about 6 µs of a client wake [rows].
+   - The rest is the park cycle and the owner's pass [inferred]. The `[THR]` split of thread CPU against unparked
+     time does not settle it (§4).
+   - So the price of an idle wake (34 % of client wakes, 64 % of server wakes, publishing nothing) lies between
+     §19.4's 10–30 µs and about 24 µs [inferred].
 3. **The rest of the client's price is the producer's gate work:** +0.81 s/GB at c2 (K, G/R4), about +3 µs per
    turn. Those are the per-send decision reads and checks, and 4 % more turns, since 35 % of bursts end at a closed
    gate [rows]. The candidate binary's `RWM_DIAG` counters add +0.2 to +0.8 s/GB on top (Z/B), with the arms off
@@ -48,8 +49,9 @@ Every row runs `RWM_DIAG=1` except 69c1 `d`'s off arms. Production runs it off, 
    - The "+11 %" is stage K's c8 G/B. Its run is 11 % shorter, so the cell is not clean.
 5. **Realtime is not a gate CPU problem, and its G/B 0.974 is not a gate saving.** At Realtime, client CPU tracks
    GSO sends row by row: about 40 µs per send pooled, r² 0.92 on 69b's B rows [rows].
-   - All 12 G rows sit at the low end, 389–409 k GSO sends per GB, while B ranges 416–686 k. G sits +2.5 s/GB
-     above the pooled line.
+   - All 12 G rows sit at the low end, 389–409 k GSO sends per GB, while B ranges 416–686 k. G sits +2.6 s/GB
+     above a line fitted on the DIAG-on rows without the gate, where B reads −1.1 [inferred: G lies just below that
+     line's range].
    - The gate's producer cost there is +2.1 µs per one-symbol turn × 2.1 M turns/GB = +4.1 s/GB.
    - What makes Realtime expensive for every arm is the one-symbol turn itself: 128 s/GB against 34 at Bulk. That is
      `gate-realtime-goodput.md`'s D1, a behaviour defect, not a cost fix.
@@ -105,17 +107,19 @@ stage with B, R4 and G side by side.
 
 | # | item | client s/GB | server s/GB | owner | basis | tag |
 |---|---|---|---|---|---|---|
-| 1 | **owner republish-timer wakes**: 49 k/GB client, 61 k/GB server; idle share 0.34 / 0.64. Client: about 1 worker park cycle per wake, +56 k owner polls/GB, +101 k quinn calls/GB (2.06 per wake, which is 3 per full publish × the 0.66 that publish). Server: 2.1–2.5 park cycles per wake. | **+1.45** (G1: rest +1.25 + quinn calls +0.20; K: +1.48, rest [+0.97, +1.72]) | **+2.3 to +2.7** (K +2.30, G1 +2.71 [+2.13, +3.68]) | gate | `price.out`: 29.5–30.2 µs per client wake, 38.1–44.5 µs per server wake (P: 47 client, 18 server). K server: thread CPU +2.31 but task busy only +0.43 s/GB | [rows]; per-wake cost [inferred] |
+| 1 | **owner republish-timer wakes** (an upper bound: the client's rest also carries +8.6 k drains and +8 k producer wakes per GB, and in G1 any counter cost outside the producer): 49 k/GB client, 61 k/GB server; idle share 0.34 / 0.64. Client: about 1 worker park cycle per wake, +56 k owner polls/GB, +101 k quinn calls/GB (2.06 per wake, which is 3 per full publish × the 0.66 that publish). Server: 2.1–2.5 park cycles per wake. | **≤ +1.45** (G1: rest +1.25 + quinn calls +0.20; K: ≤ +1.48, rest [+0.98, +1.71]) | **+2.3 to +2.7** (K +2.30, G1 +2.71 [+2.13, +3.68]) | gate | `price.out`: 29.5–30.2 µs per client wake, 38.1–44.5 µs per server wake (P: 47 client, 18 server) | [rows]; per-wake cost [inferred] |
 | 2 | **producer gate work**: decision read and `check` per first send (843 k/GB), turn top and end reads, 4.3 % more turns (35 % of bursts end at a closed gate, `eb_end` drained 45 k/GB against 0.01 k) | **+0.81** (K G/R4 [+0.36, +1.32]) | ≈ 0 (server producer busy 5–9 ms per row) | gate | producer per turn 83.2 against 80.3 µs (`gatecpu-k.out`); datagrams per hand-off 21.6 → 17.8 (`pack.out`) | [rows] |
+| 2b | **refusals do not spin**: the 1 ms backpressure poll a refusal sleeps on (`paused` wakes) moves +0.5 k/GB at c2 and +0.0 k at c8 (K, G/R4; G1 +0.5, −0.9), while the gate binds on 65 % of turns at c2 (`hand_bind` 0.652, G1 median) | ≈ 0 | ≈ 0 | gate | §12.2 found the same on plan 68 | [rows] |
 | 3 | **the candidate binary's `RWM_DIAG` counters** (`HoffCounters`, armed by `diag \|\| hoff_gate` [code: `io_owner.rs:447`]): per-datagram and per-packet adds, on the producer and the owner | +0.84 [+0.30, +1.57] (G2 Z/B); +0.22 [−0.15, +0.85] (G3 Z/B); producer part +0.35 in both | +0.98 (G2), +0.17 (G3) | instrument (in G1, not in K's G/R4) | Z/B; at Realtime c2, Zon/Bon +3.30 client | [rows] |
 | 4 | **`bbr_rs` at c2** | −0.09 [−0.61, +0.56] (G3); −0.23 (K); −0.31 [−0.89, +0.17] (against Z, same binary) | −0.33, −0.16 | `bbr_rs` | controller +62 ns/packet (`bench69`) ≈ 0.05 s/GB | [rows] |
 | 5 | **`bbr_rs` at c8**: +5 % turns, +18 % owner drains and hand-offs, datagrams per hand-off 18.0 → 15.4, GSO sends −3 % | +0.98 [+0.20, +1.67] (against Z); +1.14 (G3 against B); +1.40 (K) | +0.83 / +1.68 / +0.15 | `bbr_rs` (behaviour) | producer +0.36 to +0.96, owner polls +17 k/GB | [rows]; "behaviour, not bookkeeping" [inferred] |
 | 6 | **the gate at c8**: 80 k timer wakes/GB client, 76 k server; producer +0.70; datagrams per hand-off 15.7 → 13.2 | ≈ +2.1 (G1 +3.27 less `bbr_rs` +1.14; K G/R4 +2.86, unclean) | −8 (delay collapse) | gate | K's G run 5.6 s shorter | [rows]; split [inferred] |
 | 7 | **c1s and c1d** (G1 +0.54 [+0.35, +0.75], +0.79 [−0.16, +1.18]) | timer wakes 3.3 k and 11.4 k/GB (≈ 0.1–0.35 at 30 µs) + counters (Z/B +0.25, +0.15) + `bbr_rs` ≈ 0 (G3 −0.05, +0.36; 69c2 −0.41, −0.03) | ≈ 0 | mixed | about 0.1–0.2 s/GB unexplained, inside the spread | [rows] |
 
-**The 2.70 s/GB at G1 c2, summed:** timer wakes 1.45 + producer gate work about 0.9 (G1's +1.24 less the counters'
-+0.35) + counters 0.35–0.45 outside the producer + `bbr_rs` ≈ 0. The parts are medians, so the sum is approximate.
-The server's +2.71 is the timer wakes plus up to about 0.3 of counters.
+**The 2.70 s/GB at G1 c2, summed:** timer wakes ≤ 1.45 + producer gate work about 0.9 (G1's +1.24 less the
+counters' producer part, +0.35) + that counter part 0.35 + `bbr_rs` ≈ 0 = 2.70. Any counter cost outside the
+producer sits inside G1's 1.45; K's G/R4 (1.48) is free of it, since both arms count there. The parts are medians,
+so the sum is approximate. The server's +2.71 is the timer wakes plus up to about 0.3 of counters.
 
 **Other hints** (reported only; P and L run B on BASE-P, a different binary):
 
@@ -145,7 +149,7 @@ The server's +2.71 is the timer wakes plus up to about 0.3 of counters.
     (`sender_policy.rs:740`, `gate-realtime-goodput.md` §0 item 4). That is a hint and ρ branch, so the remedy is D1's
     continuous turn size, not a cost fix, and it is not proposed here.
   - Any per-turn gate cost is multiplied by 2.1 M at Realtime: +2.1 µs per turn = +4.1 s/GB [rows].
-- **Realtime check** (advisor's request; `pack.out`, 84 RT rows over two stages). Client CPU per GB tracks GSO sends
+- **Realtime check** (`pack.out`, 84 RT rows over two stages). Client CPU per GB tracks GSO sends
   per GB row by row:
   - B rows: 55 µs per GSO send, r² 0.92;
   - pooled: 40 µs, r² 0.56.
@@ -153,10 +157,13 @@ The server's +2.71 is the timer wakes plus up to about 0.3 of counters.
     [inferred].
   - 69b's B rows sit low on this axis (median 520 k against 672–711 k on 69c1 `d`'s B), so 69b's RT G/B compares G
     with a cheap draw of B.
-  - **G's 12 rows read 389–409 k, and G sits +2.5 s/GB above the pooled line** (B −0.2, Z +4.5, Bon +0.9, Boff
-    −5.0).
+  - Against a line fitted on the 48 DIAG-on rows without the gate (B and Z of `rt`, Bon and Zon of `d`; 48.8 µs per
+    GSO send, r² 0.78, range 414–765 k/GB), the median residuals are G +2.6, Z +1.9, B −1.1, Bon −1.5 and Zon −0.9
+    s/GB. The DIAG-off rows sit at −6.0 (Boff) and −7.3 (Zoff).
+  - **G's 12 rows read 389–409 k, just below the line's range,** so G's residual is a short extrapolation.
   - So at Realtime the gate's packing (bigger GSO batches) offsets its producer and wake costs. Net of packing, G
-    costs about +2 % [rows]. Nothing here says the gate saves CPU at Realtime.
+    costs about +1–3 % against B [inferred]. "Not a saving" stands on the interval alone: G/B −3.35 s/GB, 5–95 %
+    [−4.85, +1.05].
 
 ## 4. Why the wakes cost what they cost
 
@@ -166,18 +173,23 @@ The server's +2.71 is the timer wakes plus up to about 0.3 of counters.
   - The deadline is `last_full + VIEW_REFRESH` at arming and is not moved by later publishes. So a third of the
     client wakes, and two thirds of the server's, find a fresh publish and publish nothing (`:1489`, `owner_timer_idle`).
   - The server arms on its control datagrams (SACKs), though its producer stages almost no first sends.
-- **The cost is the wake, not the work** [rows, K c2]:
-  - Server: thread CPU +2.31 s/GB against task busy +0.43 s/GB, for 60 k wakes. That is about 7 µs inside tasks
-    and about 31 µs outside them per wake: parking, unparking, the timer driver, epoll. There are 2.1 park cycles
-    per server wake.
-  - Client: quinn calls +0.19 s/GB for 101 k extra calls, about 1.9 µs per call, so about 6 µs per full publish.
-    The rest of a ~30 µs wake is the park cycle and the owner's `select!` pass.
+- **What a wake's cost is made of is not settled by these rows.**
+  - Client [rows]: quinn calls +0.19 s/GB for 101 k extra calls, about 1.9 µs per call, so about 6 µs per full
+    publish. The rest of a ~30 µs wake is the park cycle and the owner's `select!` pass [inferred].
+  - Server: thread CPU against tokio's worker busy time. Busy time is unparked time, not CPU inside tasks.
+    - K (n = 6): +2.31 against +0.43 s/GB, interval for busy [−1.46, +1.99].
+    - G1 (n = 12): +2.69 [+2.14, +3.68] against +1.29 [+0.48, +2.46].
+    - P: +1.37 against +1.95.
+    - The client reads busy above CPU in every pair.
+    - So "the server's wake cost lies outside its tasks" holds on G1 for about half and on K for most. It does not
+      replicate on P. It is [inferred], server-only, and it does not price an idle wake.
+  - The server reads 2.1–2.5 park cycles per wake, the client about 1 (`price.out`) [rows].
 - **The price per wake depends on load** [rows]. About 30 µs at c2 Bulk, 47 µs on paced Auto (client), about 7 µs at
   36 dg/s (L). [inferred]: on a busy VM a wake displaces cache and contends with quinn's driver; on an idle one it
   only pays the futex round trip.
-- **So an idle wake is not cheap.** §19.4 on `gate-cpu-up` priced F2 at 10–30 µs per idle wake ("an idle wake skips
-  the publish"). These rows put an idle wake at about 24 µs on the client (30 less the publish's 6) and about 33–39 µs
-  on the server [inferred].
+- **The price of an idle wake.** §19.4 on `gate-cpu-up` priced it at 10–30 µs ("an idle wake skips the publish").
+  These rows bound it above by about 24 µs on the client (a ~30 µs wake less the publish's 6) and 33–39 µs on the
+  server [inferred]. They cannot price it from below: the idle share is 0.30–0.35 on every client row.
 
 ## 5. Fix candidates
 
@@ -216,7 +228,8 @@ Savings are for c2 Bulk unless named. "Under the guard" means `RWM_DIAG=1`; "pro
 | # | candidate | status | expected saving | verify before VM |
 |---|---|---|---|---|
 | L1 | **Stop the server's wakes: F1** (arm only while the producer's last look wants the timer, B + n ≥ β; `RWM_HOFF_TIMER_WANTED`) **or exempt control datagrams from the hold test** (the server arms on its SACKs) | F1 built default-off on `gate-cpu-up` with the §19.5 forecast; the control-datagram variant is new and needs its own paper line | server: nearly all of its 61 k wakes/GB × 38–45 µs ≈ **2.2–2.6 s/GB (−5.5 to −6.5 % server CPU)**. Client at c2 Bulk ≤ 0.05 (the last look is nearly always closed); on paced Auto and c1s, where the gate rarely closes, most of the client's wakes go (P: up to +2.75 s/GB) | F1's red-first model tests (`burst_model`, `f1_keeps_repair_at_beta_below_one_with_no_inbound_traffic`); sim wake counts and `tau_o_floor_bind` (§19.2–19.5); for the variant, a red-first test that a closed server gate still reopens without inbound data traffic |
-| L2 | **F2: the deadline follows the last publish** (`RWM_HOFF_TIMER_FOLLOW`) | built default-off on `gate-cpu-up` | client: 17 k idle wakes/GB × ~24 µs ≈ **0.35–0.45 s/GB (1.0–1.3 %)**, above §19.4's 0.17–0.5 central, since an idle wake is not cheap (§4). Server: 39 k × 33–39 µs ≈ 1.3–1.5 s/GB if L1 is not taken (overlaps L1) | `f2_removes_idle_wakes_and_keeps_the_staleness_bound` and the F2 virtual-time tests; sim `owner_timer_idle` = 0. Registered falsifier (§19.4): client `owner_timer_idle` = 0 and wakes 28–36 k/GB on F2 rows |
+| L2 | **F2: the deadline follows the last publish** (`RWM_HOFF_TIMER_FOLLOW`) | built default-off on `gate-cpu-up` | client: 17 k idle wakes/GB × 10–24 µs ≈ **0.17–0.42 s/GB (0.5–1.2 %)**, §19.4's range with the top cut by §4's bound. Server: 39 k × 10–39 µs ≈ 0.4–1.5 s/GB if L1 is not taken (overlaps L1) | `f2_removes_idle_wakes_and_keeps_the_staleness_bound` and the F2 virtual-time tests; sim `owner_timer_idle` = 0. Registered falsifier (§19.4): client `owner_timer_idle` = 0 and wakes 28–36 k/GB on F2 rows |
+| L2b | **Single-lock publish** (one connection lock for `datagram_send_buffer_space`, `stats` and `max_datagram_size`) | not built (§19.4: needs a patched quinn or reads `space` or the MTU less often, which is paper-first) | ≤ 0.13 s/GB client: the whole extra CPU in quinn calls is +0.19–0.20 s/GB (G1, K) [rows], which confirms §19.4's ceiling | none |
 | L3 | **The client's productive wakes** (about 32 k/GB × ~30 µs ≈ 1 s/GB): the reopen itself | design question (§19.4: the producer would need quinn's `tx`, which only the owner reads) | up to ≈ 1 s/GB | none yet |
 
 **Research, not a gate fix: the wake price on this VM.** Every arm pays 20–45 µs per worker park cycle at load
@@ -226,6 +239,9 @@ That would say whether the wake price, not the wake count, is the lever. It chan
 in-vivo scheduling, so a VM pair decides it.
 
 ## 6. Top three
+
+The top candidate by saving is a law-input change; the pure-cost set is worth about 1 point of the client's +8.1 %
+under `RWM_DIAG`.
 
 1. **L1, the server's republish wakes (F1 or the control-datagram exemption): about 2.2–2.6 s/GB server at c2
    Bulk, the whole server price.** It is law input: F1 is built default-off with its model tests, and the variant is
@@ -237,7 +253,7 @@ in-vivo scheduling, so a VM pair decides it.
    - Identity class: decision pins, `sim_gate_identity`, `sim_gate_tracedump`, and `gate_cpu_host_bench` plus a new
      `p99_s` bench.
    - Batch them into one candidate with a DIAG-off CPU pair, since P1 is invisible under DIAG.
-3. **L2, F2: the client's idle wakes, ≈ 0.35–0.45 s/GB client (and 1.3–1.5 server if L1 is not taken).** It is
+3. **L2, F2: the client's idle wakes, ≈ 0.17–0.42 s/GB client (and 0.4–1.5 server if L1 is not taken).** It is
    law input (τ̂_o's timing) and built default-off; it shares L1's guard.
 
 **What stays after all of them, at c2 Bulk client under DIAG:** about +1 s/GB of productive wakes (L3) and about

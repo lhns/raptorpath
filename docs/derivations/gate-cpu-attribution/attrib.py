@@ -66,6 +66,7 @@ COUNTERS = [
     ('c_wk_tun', 'tun wakes k', 1e-3),
     ('c_wk_paused', 'paused wakes k', 1e-3),
     ('c_eb_drained', 'bursts end drained k', 1e-3),
+    ('c_hand_bind0', 'hand_bind p0 (x1000)', None),
     ('s_thr_cpu_s', 'srv thread cpu s', 1),
     ('s_rt_busy_s', 'srv worker busy s', 1),
     ('s_io_polls', 'srv polls k', 1e-3),
@@ -83,6 +84,8 @@ def pergb(r, k, scale=1):
     v = r.get(k)
     if v is None or not r.get('bytes'):
         return None
+    if scale is None:  # a ratio, not a count: printed as is, x1000
+        return v * 1000
     return v / (r['bytes'] / 1e9) * scale
 
 
@@ -115,7 +118,7 @@ def main(path):
             print(f'{cell} n={len(R)}+{len(O)} wall {wall[0]:.1f}->{wall[1]:.1f}s  '
                   f'cpu_cli/GB {cc[0]:.2f}->{cc[1]:.2f} ({cc[1]-cc[0]:+.2f}, x{cc[1]/cc[0]:.3f})  '
                   f'cpu_srv/GB {cs[0]:.2f}->{cs[1]:.2f} ({cs[1]-cs[0]:+.2f}, x{cs[1]/cs[0]:.3f})')
-            dp = None
+            dp = dq = None
             parts = []
             for k, lab, sc in COUNTERS:
                 a, b = med(R, k, sc), med(O, k, sc)
