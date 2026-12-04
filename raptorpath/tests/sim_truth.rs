@@ -183,6 +183,9 @@ fn summary(v: &[&Tick], label: &str) -> usize {
     // fresh sender once the transfer is done (its counters restart).
     let t = v[v.len() / 2];
     println!("[TRUTH] {label}: mid tick t={}s infl={} link={} retx={} {}", t.t, t.infl, t.wire, t.retx, t.ledger);
+    for t in v.iter().rev().take(4).rev() {
+        println!("[TRUTH] {label}: tail t={}s infl={} link={} nme={} retx={}", t.t, t.infl, t.wire, t.nme, t.retx);
+    }
     for t in below.iter().take(5) {
         println!("[TRUTH] {label}: BELOW t={}s infl={} link={} nme={} retx={}", t.t, t.infl, t.wire, t.nme, t.retx);
     }
