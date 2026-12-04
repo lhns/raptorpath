@@ -1571,9 +1571,9 @@ fn quinn_bbr_with_the_per_flight_sampler_reads_the_link_on_a_1ms_grid() {
         }
         prev = q.mode;
     }
-    // The grid cap of stock quinn here is s / 1 ms = 0.105 x link. The gain-cycle RNG is
-    // clock::std_rng() (bbr_rs.rs:846), OS-seeded outside the sim; four runs gave the same minimum,
-    // 0.539 x link, so the lower bound is 0.5 (about 5 x the cap); median within 25 % of the link.
+    // The grid cap of stock quinn here is s / 1 ms = 0.105 x link. The run was once OS-seeded (the
+    // ProbeBw gain-cycle RNG, since removed); four runs gave the same minimum, 0.539 x link, so the
+    // lower bound is 0.5 (about 5 x the cap); median within 25 % of the link.
     assert!(lo as f64 >= 0.5 * link && hi as f64 <= 2.0 * link, "b-hat {lo}..{hi} not within [0.5, 2] x link {link}");
     assert!((med as f64 / link - 1.0).abs() <= 0.25, "median b-hat {med} not within 25 % of link {link}");
     assert!(!wr.is_empty(), "no ProbeRtt in 12 s: the window law did not execute");
