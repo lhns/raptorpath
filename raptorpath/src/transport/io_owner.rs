@@ -457,6 +457,10 @@ pub struct PathView {
 
 impl PathView {
     pub fn new(path: PathId, side: &'static str) -> Arc<Self> {
+        Self::with_hoff(path, side, crate::gates::get().diag || crate::gates::get().hoff_gate)
+    }
+
+    fn with_hoff(path: PathId, side: &'static str, hoff_on: bool) -> Arc<Self> {
         static SERIAL: AtomicU64 = AtomicU64::new(1);
         let v = Arc::new(Self {
             path,
@@ -476,7 +480,7 @@ impl PathView {
             qcc_reads: AtomicU64::new(0),
             qcc_ns_sum: AtomicU64::new(0),
             audit: DatagramQueueAudit::default(),
-            hoff: HoffCounters::new(crate::gates::get().diag || crate::gates::get().hoff_gate),
+            hoff: HoffCounters::new(hoff_on),
             app_read: AtomicU64::new(0),
             readers_started: AtomicBool::new(false),
             ctr: OwnerCounters::default(),
@@ -3402,6 +3406,44 @@ mod close_code_tests {
         h.qlost.store(2_000, Relaxed);
         v.begin_generation(2, 3);
         assert_eq!(h.qlost.load(Relaxed), 2_000);
+    }
+
+    /// A controller's sends before its swap (its handshake, the first sends) are not in the gauges while another
+    /// generation is current, but its acks and losses after the swap are: the new generation's flight `qf` must
+    /// start at what the connection really has in flight, and acked + lost must never exceed sent.
+    #[test]
+    fn a_new_generations_pre_swap_sends_are_in_its_flight() {
+        use quinn::congestion::{Controller, ControllerFactory};
+        let view = PathView::with_hoff(0, "client", true);
+        let h = &view.hoff;
+        let qf = || h.qsent.load(Relaxed).saturating_sub(h.qacked.load(Relaxed).saturating_add(h.qlost.load(Relaxed)));
+        let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone() });
+        let now = Instant::now();
+        // quinn-proto offers no public RttEstimator constructor; the congestion controller under test ignores it.
+        // SAFETY: every field (Durations, an Option<Duration>) is valid all-zero.
+        let rtt: quinn_proto::RttEstimator = unsafe { std::mem::zeroed() };
+        let mut first = fac.clone().build(now, 1200);
+        view.begin_generation(0, 1);
+        first.on_sent(now, 1200, 1);
+        let mut second = fac.clone().build(now, 1200);
+        // The new connection sends three packets before the swap; one of the old connection's is still in flight.
+        for pn in 1..=3 {
+            second.on_sent(now, 1200, pn);
+        }
+        assert_eq!(qf(), 1200, "pre-swap sends of the pending connection reached the live gauges");
+        view.begin_generation(1, 2);
+        assert_eq!(qf(), 3 * 1200, "the new generation starts with the flight it really has");
+        // Two acked and one lost after the swap: nothing in flight, and acked + lost never exceeded sent.
+        second.on_ack(now, now, 1200, false, &rtt);
+        second.on_ack(now, now, 1200, false, &rtt);
+        assert!(h.qacked.load(Relaxed) + h.qlost.load(Relaxed) <= h.qsent.load(Relaxed), "acked + lost above sent");
+        assert_eq!(qf(), 1200);
+        second.on_congestion_event(now, now, false, 1200);
+        assert_eq!(qf(), 0);
+        assert_eq!(h.qsent.load(Relaxed) - h.qacked.load(Relaxed) - h.qlost.load(Relaxed), 0, "the flight went negative");
+        // A send after the swap counts once.
+        second.on_sent(now, 1200, 4);
+        assert_eq!(qf(), 1200);
     }
 
     /// The wire-RTT mirror's view cache is read from the map once per path epoch, answers like the transport's
