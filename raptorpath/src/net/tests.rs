@@ -5945,7 +5945,8 @@ mod one_store_law_at_n1 {
         let mut sched = warm_one_path();
         let (cap, line, bdp) = refresh(&pol, &mut sched);
         assert_eq!(cap, main_chain(bdp), "the control arm is not main's chain");
-        assert!(line.contains(" eng=0/0 "), "[SUMCAP] must read eng=0 on the control: {line}");
+        // One refresh ran (ticked), the pooled seat never engaged.
+        assert!(line.contains(" eng=0/1 "), "[SUMCAP] must read eng=0/1 on the control: {line}");
     }
 
     /// The base commit's pooled seat, verbatim, as the oracle for the no-op
