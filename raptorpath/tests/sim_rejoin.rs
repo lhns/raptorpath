@@ -616,19 +616,30 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
 }
 
 // TEMP (task A readout): registration cells O1s (auto, N=1), O2s and O2 (realtime, rho=1, N=2); logs via RJ_DUMP.
+/// The return readout per registered VM-guard cell (rejoin registration, return basis): which ends die and which
+/// swap. O1s c2s has NO swap (the server dies once and flips back by revival; the client never dies); O1s s2c swaps
+/// at both ends (the client dies, the server swaps with deaths 0); O2s and O2 swap at both ends with one death each;
+/// leg 1 is untouched in every N = 2 cell. The VM reads the same facts from [DIAG] np_act and [RJ] deaths/gen/swaps.
 #[test]
-fn zz_reg_cells() {
-    for (name, paths, hint, rel, dir, d, port) in [
-        ("O1s-c2s", 1u16, "auto", true, "c2s", 12.0, 47_900u16),
-        ("O1s-s2c", 1, "auto", true, "s2c", 12.0, 47_910),
-        ("O2s", 2, "realtime", true, "c2s", 12.0, 47_920),
-        ("O2", 2, "realtime", true, "c2s", 40.0, 47_930),
-    ] {
+fn t_return_readout_basis_per_registered_cell() {
+    // (name, paths, hint, dir, D, port, [(side, leg, deaths, gen)])
+    type Want = (&'static str, u32, u64, u64);
+    let cells: [(&str, u16, &str, &str, f64, u16, Vec<Want>); 4] = [
+        ("O1s-c2s", 1, "auto", "c2s", 12.0, 47_900, vec![("s", 0, 1, 0), ("c", 0, 0, 0)]),
+        ("O1s-s2c", 1, "auto", "s2c", 12.0, 47_910, vec![("c", 0, 1, 1), ("s", 0, 0, 1)]),
+        ("O2s", 2, "realtime", "c2s", 12.0, 47_920, vec![("c", 0, 1, 1), ("s", 0, 1, 1), ("c", 1, 0, 0), ("s", 1, 0, 0)]),
+        ("O2", 2, "realtime", "c2s", 40.0, 47_930, vec![("c", 0, 1, 1), ("s", 0, 1, 1), ("c", 1, 0, 0), ("s", 1, 0, 0)]),
+    ];
+    for (name, paths, hint, dir, d, port, want) in cells {
         let mut c = Cell::new(paths, port).black(0, dir, T_B, d);
         c.hint = hint;
-        c.reliable = rel;
+        c.reliable = true;
         c.idle_s = if d > 30.0 { Some(120) } else { None };
         let r = c.run();
-        println!("[ZZ {name}] port={port} outcome={} virt_s={:.1}", r.outcome, r.virt_s);
+        assert_complete(&r);
+        for (side, leg, deaths, gen) in want {
+            let last = ticks(&r, side, leg).into_iter().last().unwrap_or_else(|| panic!("{name}: no [LIVE] line at {side} leg {leg}"));
+            assert_eq!((last.u("deaths"), last.u("gen")), (deaths, gen), "{name}: side {side} leg {leg} (deaths, gen)");
+        }
     }
 }
