@@ -615,6 +615,14 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
     assert!(judged >= 1, "no end held a lost generation: the outage did not execute as designed (changes: {:?})", changes(&r, "c"));
 }
 
+/// O1s c2s's blackout length, s. D must exceed H (the server's death verdict comes at t_b + 6.04 s) and leave the
+/// client's last arrival (t_b + 4.04 s, when the paused server goes quiet) younger than H at the first
+/// post-outage arrival (age = D - 4.04 s). D = 8 splits the two margins evenly (about 1.96 s each; no D gives
+/// both 2 s); D = 12 = 2H sat on a knife edge where the controller decided whether the client died, D = 10
+/// already failed at seed 302 under bbr_rs. Sweep: D 7, 8, 9 pass under the default, bbr_rs and bbr_rs + gate
+/// at seed 301, D = 8 also at seeds 302 and 303.
+const O1S_D: f64 = 8.0;
+
 /// The return readout per registered VM-guard cell (rejoin registration, return basis): which ends die and which
 /// swap. O1s c2s has NO swap (the server dies once and flips back by revival; the client never dies); O1s s2c swaps
 /// at both ends (the client dies, the server swaps with deaths 0); O2s and O2 swap at both ends with one death each;
@@ -624,7 +632,7 @@ fn t_return_readout_basis_per_registered_cell() {
     // (name, paths, hint, dir, D, port, [(side, leg, deaths, gen)])
     type Want = (&'static str, u32, u64, u64);
     let cells: [(&str, u16, &str, &str, f64, u16, Vec<Want>); 4] = [
-        ("O1s-c2s", 1, "auto", "c2s", 12.0, 47_900, vec![("s", 0, 1, 0), ("c", 0, 0, 0)]),
+        ("O1s-c2s", 1, "auto", "c2s", O1S_D, 47_900, vec![("s", 0, 1, 0), ("c", 0, 0, 0)]),
         ("O1s-s2c", 1, "auto", "s2c", 12.0, 47_910, vec![("c", 0, 1, 1), ("s", 0, 0, 1)]),
         ("O2s", 2, "realtime", "c2s", 12.0, 47_920, vec![("c", 0, 1, 1), ("s", 0, 1, 1), ("c", 1, 0, 0), ("s", 1, 0, 0)]),
         ("O2", 2, "realtime", "c2s", 40.0, 47_930, vec![("c", 0, 1, 1), ("s", 0, 1, 1), ("c", 1, 0, 0), ("s", 1, 0, 0)]),
@@ -640,5 +648,40 @@ fn t_return_readout_basis_per_registered_cell() {
             let last = ticks(&r, side, leg).into_iter().last().unwrap_or_else(|| panic!("{name}: no [LIVE] line at {side} leg {leg}"));
             assert_eq!((last.u("deaths"), last.u("gen")), (deaths, gen), "{name}: side {side} leg {leg} (deaths, gen)");
         }
+    }
+}
+
+/// O1s c2s is the same under every substrate controller: the server dies once and returns with no swap, the
+/// client never dies and its last-arrival age stays at least 1.5 s under H (here: 4.0 s of the 6 s).
+#[test]
+fn t_o1s_c2s_return_is_the_same_under_each_quic_controller() {
+    let t_e_ms = ((T_B + O1S_D) * 1000.0) as u64;
+    let variants: [(&str, &[(&'static str, &str)], u16); 3] = [
+        ("default", &[], 47_940),
+        ("bbr_rs", &[("RWM_QUIC_CC", "bbr_rs")], 47_941),
+        ("bbr_rs+gate", &[("RWM_QUIC_CC", "bbr_rs"), ("RWM_HOFF_GATE", "1")], 47_942),
+    ];
+    for (name, envs, port) in variants {
+        let mut c = Cell::new(1, port).black(0, "c2s", T_B, O1S_D);
+        c.hint = "auto";
+        for (k, v) in envs {
+            c = c.env(k, v);
+        }
+        let r = c.run();
+        assert_complete(&r);
+        for (side, deaths, gen) in [("s", 1, 0), ("c", 0, 0)] {
+            let t = ticks(&r, side, 0);
+            let last = t.last().unwrap_or_else(|| panic!("{name}: no [LIVE] line at {side}"));
+            assert_eq!((last.u("deaths"), last.u("gen"), last.u("swap_live")), (deaths, gen, 0), "{name}: side {side} (deaths, gen, swap_live)");
+        }
+        // The server's death verdict falls before the outage ends, and it is active again right after.
+        let s = ticks(&r, "s", 0);
+        let died = s.iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms")).expect("server never died");
+        assert!(died + 1_000 < t_e_ms, "{name}: server death at {died} ms is too close to the outage end {t_e_ms} ms");
+        assert!(back_at(&s, died).is_some_and(|b| b <= t_e_ms + 500), "{name}: server not back within 0.5 s of the outage end");
+        // The client's margin: its last-arrival age never gets within 1.5 s of H.
+        let max_age = ticks(&r, "c", 0).iter().filter(|l| l.u("v_ms") <= t_e_ms + 500).map(|l| l.u("age_ms")).max().unwrap();
+        println!("[O1S] {name}: client max age {max_age} ms, server died at {died} ms");
+        assert!(max_age + 1_500 <= 6_000, "{name}: client age reached {max_age} ms");
     }
 }
