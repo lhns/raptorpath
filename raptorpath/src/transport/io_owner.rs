@@ -1279,7 +1279,8 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
     let far = tokio::time::Instant::now() + Duration::from_secs(86_400);
     let shim_sleep = tokio::time::sleep_until(far);
     tokio::pin!(shim_sleep);
-    let mut shim_armed: Option<u64> = None;
+    // The deadline `shim_sleep` is set to (shim release or republish, whichever is earlier).
+    let mut armed_dl: Option<tokio::time::Instant> = None;
     // The view refresh is driven by activity only (no timer: an idle owner
     // never wakes for it), rate-limited by snapshot age.
     let mut last_full = crate::clock::now();
@@ -1300,7 +1301,6 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
     let mut republish: Option<(Instant, tokio::time::Instant)> = None;
     // The republish timer fired in this loop pass (for the idle-wake gauge).
     let mut timer_fired = false;
-    let mut sleep_for_republish: Option<tokio::time::Instant> = None;
     publish(conn, &view, true, copa_wire);
 
     loop {
@@ -1318,23 +1318,20 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                 stream_reply = Some(reply);
             }
         }
-        if let (Some(shim), Some(&(rel, _))) = (a.shim.as_ref(), shim_q.front()) {
-            if shim_armed != Some(rel) {
-                shim_sleep
-                    .as_mut()
-                    .reset(tokio::time::Instant::from_std(shim.deadline(rel)));
-                shim_armed = Some(rel);
-            }
-        }
-        if let Some((_, dl)) = republish {
-            let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
-                (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
-                _ => None,
-            };
-            let d = shim_dl.map_or(dl, |s| s.min(dl));
-            if sleep_for_republish != Some(d) {
+        // One timer arm for both the shim's next release and the republish timer:
+        // the earlier of the two, reset only when it changes.
+        let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
+            (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
+            _ => None,
+        };
+        let want_dl = match (shim_dl, republish) {
+            (Some(s), Some((_, dl))) => Some(s.min(dl)),
+            (s, r) => s.or(r.map(|(_, dl)| dl)),
+        };
+        if let Some(d) = want_dl {
+            if armed_dl != Some(d) {
                 shim_sleep.as_mut().reset(d);
-                sleep_for_republish = Some(d);
+                armed_dl = Some(d);
             }
         }
         let reading = readers.is_some() && !reader_dead && inbound.is_empty() && inbound_tx.is_empty();
@@ -1543,19 +1540,20 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                     let since = crate::net::hoff_gate::timer_wait_origin(timer_follow, t0, last_full);
                     view.hoff.timer_wait.record(since.clock_elapsed().as_nanos() as u64);
                 }
-                sleep_for_republish = None;
+                armed_dl = None;
                 if let Some(shim) = a.shim.as_ref() {
                     let now = shim.now_us();
                     while shim_q.front().is_some_and(|(rel, _)| *rel <= now) {
                         let (_, b) = shim_q.pop_front().expect("front");
                         let ok = conn.send_datagram(b).is_ok();
-                        if ok && view.hoff.on {
+                        if !ok {
+                            view.hoff.dropped.fetch_add(1, Relaxed); // quinn refused it
+                        } else if view.hoff.on {
                             view.hoff.handed.fetch_add(1, Relaxed);
                         }
                         shim.released(path, ok);
                     }
                 }
-                shim_armed = None;
                 dirty = true;
             }
         }
