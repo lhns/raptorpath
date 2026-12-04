@@ -63,6 +63,10 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
         let dnow = now_us();
         if dnow.saturating_sub(scs.dyn_cap_refresh_us) >= 5_000 {
             scs.dyn_cap_refresh_us = dnow;
+            // One tick per refresh: `eng=` counts engagements out of refreshes,
+            // `record` (the pooled seat) marks the engaged ones.
+            sumcap.tick();
+            dcap.tick();
             // `sf=` readout every ~2 s under RWM_DIAG — the saturation-filter
             // population at the refresh instants: how often the placement
             // filter would have emptied the Σ (the `active_paths()` trap,
