@@ -376,11 +376,11 @@ def decision(fcore=None, fg=None, dnf_c=False):
     return st
 
 
-cpu8 = {("A", c, "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for c in ("c2-100", "c8-100")}
+cpu8 = {(s, "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for s in ("A", "P")}      # A c8 is a veto pool with no CPU trade clause: CPU moves only where it is a trade
 lines = []
 a = ss.score_session(decision({**cpu8, ("R", "c2-100", "S"): {"mbps": 0.96}}, {(c, "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for c in GC}), n_perm=NP, owed={}, out=lines.append)
 check("PROMOTE yes: sessions 1 and 2 (G C A R P) read TRADE with CPU +8 % and Realtime goodput 0.96, every row finished, no collapse", a["promote"] and a["label"] == "TRADE" and any(x.startswith("PROMOTE yes") for x in lines),
-      (a["label"], a["promote_why"]))
+      (a["label"], a["promote_why"], a["parts"], [x for x in lines if "HOLD" in x or "FAIL" in x][:6]))
 a = ss.score_session(decision({("R", "c2-100", "S"): {"mbps": 0.93}}), n_perm=NP, owed={}, out=quiet)
 check("PROMOTE no: Realtime goodput 0.93 < 0.95", not a["promote"] and any("R/c2-100 goodput" in x for x in a["promote_why"]), a["promote_why"])
 a = ss.score_session(decision({("A", "c2-100", "S"): {"cpu_cli": 1.15}}), n_perm=NP, owed={}, out=quiet)
