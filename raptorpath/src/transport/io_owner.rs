@@ -529,6 +529,12 @@ impl PathView {
         (self.hoff.on, self.hoff.handed.load(Relaxed), self.frame_tx_dgram.load(Relaxed), self.hoff.quinn_discards.load(Relaxed))
     }
 
+    #[cfg(feature = "test-seams")]
+    pub fn q_probe(&self) -> (u64, u64, u64, u64, u64, u64, u64, u64) {
+        let h = &self.hoff;
+        (h.qsent.load(Relaxed), h.qacked.load(Relaxed), h.qlost.load(Relaxed), h.qinfl.load(Relaxed), h.qwin.load(Relaxed), self.cwnd.load(Relaxed), self.sent_packets.load(Relaxed), self.cong_events.load(Relaxed))
+    }
+
     /// Owner only: a new generation is current; its predecessor's loss record no longer describes the leg.
     fn begin_generation(&self, gen: u64, ctrl_serial: u64) {
         self.gen.store(gen, Relaxed);

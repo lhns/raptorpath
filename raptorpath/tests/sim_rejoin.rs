@@ -685,3 +685,17 @@ fn t_o1s_c2s_return_is_the_same_under_each_quic_controller() {
         assert!(max_age + 1_500 <= 6_000, "{name}: client age reached {max_age} ms");
     }
 }
+
+#[test]
+fn zz_bbr_probe() {
+    let ds: [(f64, u16); 2] = [(8.0, 48_100), (12.0, 48_200)];
+    for (d, base) in ds {
+        for (i, (name, envs)) in [("stock", vec![]), ("bbr_rs", vec![("RWM_QUIC_CC", "bbr_rs")])].into_iter().enumerate() {
+            let mut c = Cell::new(1, base + i as u16).black(0, "c2s", T_B, d);
+            c.hint = "auto";
+            for (k, v) in envs { c = c.env(k, v); }
+            let r = c.run();
+            println!("ZZRUN {name} D={d} outcome={}", r.outcome);
+        }
+    }
+}
