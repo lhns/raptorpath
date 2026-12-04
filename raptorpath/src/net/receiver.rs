@@ -36,26 +36,31 @@
 //!
 //! The receiver's locals stay locals: no other phase reads them, so a
 //! `ReceiverState` struct would add a `st.` prefix everywhere and buy nothing.
+//! The exception is the diagnostic gauges' counters and printing, which live
+//! in `receiver/diag.rs` as one struct per gauge.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bytes::Bytes;
 use dashmap::DashMap;
 use tracing::{debug, error, info, warn};
 
+mod diag;
+
+use self::diag::WIDLE_GAP_MIN_US;
 use super::control_msg::{RxControlCtx, handle_rx_control_message};
 use super::delivery::{WindowDelivery, delivered_prefix};
 use super::reorder::ReorderBuffer;
 use super::seq_bits::{ReceivedSeqs, SeqBits};
 use super::{
     SenderCmd,
-    GAP_ACK_MIN_INTERVAL, GEN_PIPE_MAX_GENS, LOOP_WAKE_US, PathBatchTracker, REPORT_INTERVAL,
+    GAP_ACK_MIN_INTERVAL, GEN_PIPE_MAX_GENS, PathBatchTracker, REPORT_INTERVAL,
     collect_gen_deficits, create_window_decoder, extract_window_packets, log_unframable,
     hole_nack_refresh, now_us, received_sack_ranges,
-    shed_armed, shed_recv_budget_ok, shed_recv_hold, stall_threshold_us, window_ack_emission,
+    shed_armed, shed_recv_budget_ok, shed_recv_hold, window_ack_emission,
 };
 use crate::fec::{FecBackend, WindowDecoder};
 use crate::monitor::stats::{SharedStats, TxPublished};
@@ -200,15 +205,12 @@ pub(crate) async fn run_receiver(
     // this gauge is therefore also emitted on the same 1 s cadence, last line
     // wins.
     let mut recv_qclk_echo = crate::net::QuantileClockGauge::new("receiver");
-    let mut qclk_report_at = crate::clock::now();
     // `[RACK]` / `[RFA]` fire accounting at the receiver site (paper §7.1).
     let mut recv_rack_echo = crate::net::RackClockGauge::new();
     // `[RFA]` is a PLAIN-WINDOW instrument (the same configuration scope the
     // sender's `fa=` has — `recv_nack_tx` is None under generation). The line
     // echoes which machine it measured so no row is ever read out of scope.
     recv_rack_echo.set_recv_generation(recv_window_generation);
-    // `[RFA]` cadence — see the readout site. Cumulative, 1 s, last line wins.
-    let mut rfa_report_at = crate::clock::now();
     // `[SUCC]`: the same-flow successor-arrival distribution — per hole,
     // detection → resolution, in three disjoint outcomes. See `net/succ.rs`
     // for the measurand, the origin event, and why it is detection rather
@@ -243,11 +245,6 @@ pub(crate) async fn run_receiver(
     // It enters `[LATE]` through the request bar and nowhere else.
     let recv_delta = crate::net::delta_price(recv_protocol_hint);
     let recv_late = crate::net::late::LateGauge::new(recv_delta);
-    // `[RANK]`: the highest seq seen at the previous readout. The span above
-    // it arrived within this interval and is legitimately still in flight
-    // rather than missing — the `tail_overcount` correction, reported and
-    // never silently subtracted.
-    let mut rank_prev_seen: u64 = 0;
     // `[LATE]`: the observed knee `H`. An arrival gap taken while the
     // frontier is frozen is the store-cap headroom running out — the
     // `[WIDLE]` measurand, read here ungated so `H` exists on every
@@ -286,7 +283,7 @@ pub(crate) async fn run_receiver(
         recv_request_law,
         recv_rank_feedback,
     );
-    let mut succ_report_at = crate::clock::now();
+    let mut cadence = diag::Cadence::new(recv_gates.diag || recv_gates.fdiag);
     let mut recv_shed_diag_at = crate::clock::now();
     // Unordered delivery: next in-order seq not yet received (the frontier).
     // Walks `received_seqs` to drive the cumulative WindowAck (retention
@@ -305,35 +302,10 @@ pub(crate) async fn run_receiver(
     // maintained incrementally (every WindowAck carries it, including one per
     // data message under the ack merge).
     let mut recv_above = crate::net::ReceivedAbove::new();
-    // Ack-merge control-datagram density gauge (RWM_DIAG only). `[CTLD]
-    // p<id> tx=<n> rx=<n>` = quinn's own `frame_tx.datagram` /
-    // `frame_rx.datagram` for the path, read at the receiver: a window-mode
-    // receiver sends nothing but control datagrams, so `tx` is the
-    // control-frame count. Frames, not packets: the ack-direction packet
-    // counters are dominated by quinn's own transport-level ACK cadence, and
-    // control datagrams ride coalesced inside those packets, so merging two
-    // datagram frames changes the frame count, not the packet count.
-    let mut ctld_last_report = crate::clock::now();
-    // Slow-path conversion gauges (RWM_DIAG only): the receiver-side view of
-    // conversion, per arrival path:
-    //  * first[p]  — seqs whose first copy this path delivered (source
-    //    arrival or repair-decode output) = the path's real conversion.
-    //  * dup[p]    — source arrivals for an already-received seq =
-    //    displacement-only deliveries (a cross-path retransmit or the
-    //    outrun original got there first).
-    //  * lead[p]   — Σ (seq − in-order frontier) at first-copy arrival, in
-    //    symbols (lead 0 = the stream was already waiting on this symbol).
-    //  * unb_n/ms[p] — frontier unblocks credited to this path: an arrival
-    //    that advanced the stalled (≥ 5 ms) in-order frontier, with the stall
-    //    time it ended.
-    let c8r_on = recv_gates.diag;
-    let mut c8r_first: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
-    let mut c8r_dup: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
-    let mut c8r_lead: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
-    let mut c8r_unb_n: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
-    let mut c8r_unb_ms: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
-    let mut c8r_last_adv = crate::clock::now();
-    let mut c8r_last_print = crate::clock::now();
+    // Ack-merge control-datagram density gauge `[CTLD]` (RWM_DIAG only).
+    let mut ctld = diag::Ctld::new(recv_diag_on);
+    // Slow-path conversion gauges (RWM_DIAG only): `[C8CONV-R]`.
+    let mut c8r = diag::C8r::new(recv_gates.diag);
     // Generation-deficit feedback, receiver arm (paper §5.8).
     // `gen_widths[anchor]` = the generation's K_g, learned from the wire
     // header (`window_count`) of any coded symbol for that anchor.
@@ -382,31 +354,7 @@ pub(crate) async fn run_receiver(
     // retransmit)? For each stall we record how long the frontier sat on p
     // and how p was resolved: DECODE (a repair solved it, no round trip) vs
     // SOURCE (a retransmitted source symbol arrived, a ~1-RTT ARQ round).
-    let fdiag_on = recv_gates.fdiag;
-    // Current frontier hole being tracked: (seq, stall_start, saw_buffered_
-    // equation_during_stall, source_arrived_for_it). None = not stalled.
-    let mut fdiag_hole: Option<(u64, Instant, bool, bool)> = None;
-    let mut fdiag_report_at = crate::clock::now();
-    // Aggregate resolution counts + stall time (µs), split by mechanism.
-    let mut fdiag_decode_n: u64 = 0;
-    let mut fdiag_source_n: u64 = 0;
-    let mut fdiag_decode_us: u64 = 0;
-    let mut fdiag_source_us: u64 = 0;
-    // Of the DECODE resolutions, how many had a buffered equation covering p
-    // already present when the stall began (present-but-waiting-for-rank)
-    // vs the covering repair only arrived mid-stall.
-    let mut fdiag_present_at_stall: u64 = 0;
-    // Raw decoder-call wall-time: `fdiag_addsym_us` accumulates the time
-    // spent inside `win_dec.add_symbol()` (GF(256) GE compute) across the
-    // whole transfer; `fdiag_addsym_n` is the call count. Compared against
-    // the per-hole resolution wall-time (fdiag_decode_us, which spans
-    // hole-armed → frontier-passes and includes symbol-arrival waiting), this
-    // separates compute from waiting-for-rank.
-    let mut fdiag_addsym_us: u64 = 0;
-    let mut fdiag_addsym_n: u64 = 0;
-    // Worst single add_symbol call in the current FDIAG report interval (a
-    // mean hides a per-arrival cost blowup).
-    let mut fdiag_addsym_max_us: u64 = 0;
+    let mut fdiag = diag::Fdiag::new(recv_gates.fdiag);
 
     // ── Receiver wedge forensics (RWM_DIAG) ──────────────────────────────
     // Names the mechanism when the in-order frontier freezes while the
@@ -421,41 +369,7 @@ pub(crate) async fn run_receiver(
     //     are eaten" from "retransmits never reach the receive loop";
     //   * quinn DATAGRAM frame rx/tx per path → whether the wire is
     //     delivering frames that then die before `read_datagram()`.
-    let wdiag_on = recv_gates.diag;
-    let mut wdiag_frontier_val: u64 = 0;
-    let mut wdiag_frontier_at = crate::clock::now();
-    let mut wdiag_last_report = crate::clock::now();
-    let mut wdiag_batches: u64 = 0; // Data batches processed (total)
-    let mut wdiag_syms: u64 = 0; // symbols fed (total)
-    let mut wdiag_batches_last: u64 = 0;
-    let mut wdiag_syms_last: u64 = 0;
-    // Receiver inter-arrival gap gauge (RWM_DIAG only): cumulative time in
-    // Data arrival gaps ≥ 3 ms. The wire-truth idle gauge: a loss burst
-    // pauses arrivals for ≪ 3 ms at these packet rates, so stall-class gaps
-    // here are genuine wire idle (sender/CC-caused), not loss shadows.
-    // Printed once per second as
-    // `[WIDLE] idle=<cum ms>/<n>/mx<max ms> arr=<cum Data messages>`; the
-    // counters are cumulative, so the last line is the run's total.
-    const WIDLE_GAP_MIN_US: u64 = 3_000;
-    let mut widle_last_arrival_us: u64 = 0;
-    let mut widle_us: u64 = 0;
-    let mut widle_n: u64 = 0;
-    let mut widle_max_us: u64 = 0;
-    let mut widle_arrivals: u64 = 0;
-    let mut widle_last_print_us: u64 = 0;
-    // The receiver twin of the derived stall gauge (`RWM_SIDLE_DERIVED`,
-    // DIAG-only). Same law (`stall_threshold_us`) over the Data-arrival
-    // event stream: the fixed 3 ms is 3 × an assumed nominal inter-arrival
-    // interval, and the measured one is what the law substitutes. `idle=` is
-    // printed unchanged; `idle2=` is added beside it. Recomputed once per 1 s
-    // print window from that window's own arrival count.
-    let widle_derived = crate::scheduler::sidle_derived_active();
-    let mut widle_evt_us: u64 = LOOP_WAKE_US;
-    let mut widle_thr_us: u64 = stall_threshold_us(LOOP_WAKE_US);
-    let mut widle_evt_n: u64 = 0;
-    let mut widle2_us: u64 = 0;
-    let mut widle2_n: u64 = 0;
-    let mut widle2_max_us: u64 = 0;
+    let mut wdiag = diag::Wdiag::new(recv_gates.diag);
 
     // Generation-deficit report (paper §5.8). Compute each frontier
     // generation's residual deficit from the decoder's current rank and send
@@ -623,20 +537,8 @@ pub(crate) async fn run_receiver(
             }
         }};
     }
-    // RWM_RDIAG state (see rdiag_probe above): idle time awaiting the
-    // select, message count, queue-depth samples over each ~500 ms window.
-    let rdiag_on = recv_gates.rdiag;
-    let mut rdiag_idle_us: u64 = 0;
-    let mut rdiag_msgs: u64 = 0;
-    let mut rdiag_qsum: u64 = 0;
-    let mut rdiag_qmax: usize = 0;
-    let mut rdiag_qn: u64 = 0;
-    let mut rdiag_last = crate::clock::now();
-    // Decoder-prune witness (paper §5.2 "Retained state"): prunes since the
-    // last [RDIAG] line, and the run's longest single prune. Measured only
-    // under RWM_RDIAG; never read by the prune itself.
-    let mut rdiag_prune_n: u64 = 0;
-    let mut rdiag_prune_max_us: u64 = 0;
+    // `[RDIAG]`: idle time, message count and queue depth per ~500 ms window.
+    let mut rdiag = diag::Rdiag::new(recv_gates.rdiag);
 
     // Threading R1 (`RWM_RTOBS=2`): the loop's per-section CPU and backlog.
     let rxp = crate::task_obs::RxProbe::new();
@@ -662,7 +564,7 @@ pub(crate) async fn run_receiver(
             // payloads.
             // RWM_RDIAG only: count and time the prune (measurement; the
             // prune itself never reads these).
-            let rdiag_prune_t = rdiag_on.then(Instant::now);
+            let rdiag_prune_t = rdiag.prune_start();
             let prune_before = decode_inert_floor(next_expected, recv_win_cap);
             // Sync the `received_above` counter first: the prune
             // removes only seqs below the cumulative point, which
@@ -670,10 +572,7 @@ pub(crate) async fn run_receiver(
             recv_above.sync(&received_seqs, next_expected);
             received_seqs.prune_below(prune_before);
             window_decoder.advance(prune_before);
-            if let Some(t0) = rdiag_prune_t {
-                rdiag_prune_n += 1;
-                rdiag_prune_max_us = rdiag_prune_max_us.max(t0.clock_elapsed().as_micros() as u64);
-            }
+            rdiag.prune_end(rdiag_prune_t);
         }
         // The staged control datagrams go to the owners before every wait
         // AND at least every INBOUND_BATCH_MAX processed messages: an ack is
@@ -804,7 +703,7 @@ pub(crate) async fn run_receiver(
 
         // ADR-0015: select between message arrival, in-order-hold expiry,
         // and shutdown signal
-        let rdiag_t0 = if rdiag_on && waiting { Some(crate::clock::now()) } else { None };
+        let rdiag_t0 = rdiag.wait_start(waiting);
         let (path_id, msg) = match queued.pop_front() {
             Some(m) => m,
             None => tokio::select! {
@@ -860,63 +759,18 @@ pub(crate) async fn run_receiver(
                 if recv_window_reliable {
                     last_hole_nack_at = crate::clock::now();
                     // Wedge forensics: the frontier is stalled (this arm only
-                    // fires with a pending hole). Once frozen > 1 s, name the
-                    // blocker's receiver-side state once per second.
-                    if wdiag_on {
-                        if next_expected != wdiag_frontier_val {
-                            wdiag_frontier_val = next_expected;
-                            wdiag_frontier_at = crate::clock::now();
-                        }
-                        let stall = wdiag_frontier_at.clock_elapsed();
-                        if stall >= Duration::from_secs(1)
-                            && wdiag_last_report.clock_elapsed() >= Duration::from_secs(1)
-                        {
-                            wdiag_last_report = crate::clock::now();
-                            let blocker = reorder_buf
-                                .as_ref()
-                                .map(|rb| rb.next_deliver_seq())
-                                .unwrap_or(ooo_frontier);
-                            let (b_seen, b_rec, b_out) = window_decoder.seq_probe(blocker);
-                            let pending = reorder_buf
-                                .as_ref()
-                                .map(|rb| rb.pending_count())
-                                .unwrap_or(0);
-                            let d_batches = wdiag_batches - wdiag_batches_last;
-                            let d_syms = wdiag_syms - wdiag_syms_last;
-                            wdiag_batches_last = wdiag_batches;
-                            wdiag_syms_last = wdiag_syms;
-                            let mut dg = String::new();
-                            let live_now = recv_stats.live_path_ids();
-                            for pid in live_now {
-                                if let Some((rx, tx)) =
-                                    recv_transport.datagram_frame_stats(pid)
-                                {
-                                    dg.push_str(&format!(
-                                        " p{pid}:dg_rx={rx}/dg_tx={tx}"
-                                    ));
-                                }
-                            }
-                            crate::readout!(
-                                "[WEDGE] stall={:.1}s frontier={} blocker={} \
-                                 seen_src={} recovered={} output={} in_rseqs={} \
-                                 pending={} highest_seen={} span={} \
-                                 batches/s={} syms/s={}{}",
-                                stall.as_secs_f64(),
-                                next_expected,
-                                blocker,
-                                b_seen,
-                                b_rec,
-                                b_out,
-                                received_seqs.contains(blocker),
-                                pending,
-                                highest_seen_seq,
-                                seen_end.saturating_sub(next_expected),
-                                d_batches,
-                                d_syms,
-                                dg,
-                            );
-                        }
-                    }
+                    // fires with a pending hole).
+                    wdiag.wedge_report(
+                        next_expected,
+                        reorder_buf.as_ref(),
+                        ooo_frontier,
+                        window_decoder.as_ref(),
+                        &received_seqs,
+                        highest_seen_seq,
+                        seen_end,
+                        &recv_stats,
+                        &recv_transport,
+                    );
                     let sack_ranges = received_sack_ranges(
                         &received_seqs,
                         next_expected,
@@ -1099,48 +953,7 @@ pub(crate) async fn run_receiver(
             }
         },
         };
-        if let Some(t0) = rdiag_t0 {
-            rdiag_idle_us += t0.clock_elapsed().as_micros() as u64;
-            // This wait's whole drain (the message in hand + the queued rest).
-            rdiag_msgs += 1 + queued.len() as u64;
-            // Queue depth (in owner batches) sampled once per wait.
-            {
-                if let Some(s) = rdiag_probe.upgrade() {
-                    let q = s.max_capacity().saturating_sub(s.capacity());
-                    rdiag_qsum += q as u64;
-                    rdiag_qmax = rdiag_qmax.max(q);
-                    rdiag_qn += 1;
-                }
-            }
-            let w = rdiag_last.clock_elapsed();
-            if w >= Duration::from_millis(500) {
-                let wall_us = w.as_micros() as u64;
-                let busy =
-                    100.0 * (1.0 - rdiag_idle_us as f64 / wall_us.max(1) as f64);
-                // Decoder retained state (paper §5.2): `recovered=` stays
-                // within 2·W_cap + one drain when the prune runs per drain.
-                let dec = window_decoder.diag_stats().unwrap_or_default();
-                crate::readout!(
-                    "[RDIAG] busy={:.0}% msgs={}/s q_avg={:.0} q_max={} cap={} dec[{}] wcap={} prune_n={} prune_max_us={}",
-                    busy,
-                    rdiag_msgs * 1_000_000 / wall_us.max(1),
-                    rdiag_qsum as f64 / rdiag_qn.max(1) as f64,
-                    rdiag_qmax,
-                    rdiag_probe.upgrade().map(|s| s.max_capacity()).unwrap_or(0),
-                    dec,
-                    recv_win_cap,
-                    rdiag_prune_n,
-                    rdiag_prune_max_us,
-                );
-                rdiag_prune_n = 0;
-                rdiag_idle_us = 0;
-                rdiag_msgs = 0;
-                rdiag_qsum = 0;
-                rdiag_qmax = 0;
-                rdiag_qn = 0;
-                rdiag_last = crate::clock::now();
-            }
-        }
+        rdiag.wait_end(rdiag_t0, queued.len(), &rdiag_probe, window_decoder.as_ref(), recv_win_cap);
         let rxp_is_data = matches!(msg, WireMessage::Data(_));
         let rxp_t_msg = rxp.begin();
         match msg {
@@ -1151,65 +964,7 @@ pub(crate) async fn run_receiver(
                 let batch_eta_rel_us = batch.eta_rel_us;
                 let batch_seq = batch.batch_seq;
                 let symbol_count = batch.symbols.len() as u32;
-                if wdiag_on {
-                    wdiag_batches += 1;
-                    wdiag_syms += symbol_count as u64;
-                    // `[WIDLE]` gauge (see decls).
-                    let wnow = now_us();
-                    widle_arrivals += 1;
-                    if widle_last_arrival_us > 0 {
-                        let gap = wnow.saturating_sub(widle_last_arrival_us);
-                        if gap >= WIDLE_GAP_MIN_US {
-                            widle_us += gap;
-                            widle_n += 1;
-                            widle_max_us = widle_max_us.max(gap);
-                        }
-                    }
-                    // The same gap against the derived threshold.
-                    if widle_derived {
-                        widle_evt_n += 1;
-                        if widle_last_arrival_us > 0 {
-                            let gap = wnow.saturating_sub(widle_last_arrival_us);
-                            if gap >= widle_thr_us {
-                                widle2_us += gap;
-                                widle2_n += 1;
-                                widle2_max_us = widle2_max_us.max(gap);
-                            }
-                        }
-                    }
-                    widle_last_arrival_us = wnow;
-                    if wnow.saturating_sub(widle_last_print_us) >= 1_000_000 {
-                        let wdt = wnow.saturating_sub(widle_last_print_us);
-                        widle_last_print_us = wnow;
-                        let w2 = if widle_derived {
-                            // Re-derive from this window's measured
-                            // arrival rate (see the decls).
-                            if widle_evt_n > 0 {
-                                widle_evt_us = wdt / widle_evt_n;
-                                widle_thr_us = stall_threshold_us(widle_evt_us);
-                            }
-                            widle_evt_n = 0;
-                            format!(
-                                " idle2={}ms/{}/mx{}ms evt={}us sthr={}us",
-                                widle2_us / 1000,
-                                widle2_n,
-                                widle2_max_us / 1000,
-                                widle_evt_us,
-                                widle_thr_us,
-                            )
-                        } else {
-                            String::new()
-                        };
-                        crate::readout!(
-                            "[WIDLE] idle={}ms/{}/mx{}ms arr={}{}",
-                            widle_us / 1000,
-                            widle_n,
-                            widle_max_us / 1000,
-                            widle_arrivals,
-                            w2,
-                        );
-                    }
-                }
+                wdiag.on_data_batch(symbol_count);
 
                 // Record arrival for RTCP-style jitter calculation, and the
                 // keepalive (received data = path is alive). Threading Q2:
@@ -1365,12 +1120,9 @@ pub(crate) async fn run_receiver(
                         // Conversion DIAG: a source arrival for a seq already
                         // received = a displacement-only delivery on this path
                         // (its goodput was already banked by the other copy).
-                        if c8r_on
-                            && !symbol.is_repair
-                            && received_seqs.contains(symbol.block_id)
-                        {
-                            *c8r_dup.entry(path_id).or_insert(0) += 1;
-                        }
+                        c8r.note_dup(path_id, || {
+                            !symbol.is_repair && received_seqs.contains(symbol.block_id)
+                        });
                         // `[RFA]`: the realized false-repair class, read before
                         // the symbol is fed (the probe is about the state this
                         // arrival is about to change). See the event-class
@@ -1389,17 +1141,7 @@ pub(crate) async fn run_receiver(
                         #[cfg(feature = "test-seams")]
                         crate::test_seams::on_recv(symbol.block_id, symbol.is_repair);
                         let rxp_t = rxp.begin();
-                        let recovered = if fdiag_on {
-                            let t_dec = crate::clock::now();
-                            let r = win_dec.add_symbol(symbol);
-                            let call_us = t_dec.clock_elapsed().as_micros() as u64;
-                            fdiag_addsym_us += call_us;
-                            fdiag_addsym_max_us = fdiag_addsym_max_us.max(call_us);
-                            fdiag_addsym_n += 1;
-                            r
-                        } else {
-                            win_dec.add_symbol(symbol)
-                        };
+                        let recovered = fdiag.add_symbol(&mut **win_dec, symbol);
                         rxp.end(RxSec::Decode, rxp_t);
                         if !recovered.is_empty() {
                             recovered_any = true;
@@ -1490,14 +1232,12 @@ pub(crate) async fn run_receiver(
                             // Conversion DIAG: first copy of this seq,
                             // credited to the arrival path, with its lead
                             // over the in-order frontier (symbols).
-                            if c8r_on {
+                            if c8r.on() {
                                 let frontier = reorder_buf
                                     .as_ref()
                                     .map(|r| r.next_deliver_seq())
                                     .unwrap_or(ooo_frontier);
-                                *c8r_first.entry(path_id).or_insert(0) += 1;
-                                *c8r_lead.entry(path_id).or_insert(0) +=
-                                    seq.saturating_sub(frontier);
+                                c8r.note_first(path_id, seq.saturating_sub(frontier));
                             }
 
                             // Unordered delivery (the H = 0 corner): hand each
@@ -1601,14 +1341,8 @@ pub(crate) async fn run_receiver(
                             // in-order frontier — if it had been stalled
                             // ≥ 5 ms, credit the unblock (and the stall it
                             // ended) to this path.
-                            if c8r_on && !deliverable.is_empty() {
-                                let gap = c8r_last_adv.clock_elapsed();
-                                if gap >= Duration::from_millis(5) {
-                                    *c8r_unb_n.entry(path_id).or_insert(0) += 1;
-                                    *c8r_unb_ms.entry(path_id).or_insert(0) +=
-                                        gap.as_millis() as u64;
-                                }
-                                c8r_last_adv = crate::clock::now();
+                            if !deliverable.is_empty() {
+                                c8r.note_advance(path_id);
                             }
 
                             let lat_now = crate::clock::now();
@@ -1687,39 +1421,8 @@ pub(crate) async fn run_receiver(
                         }
                     }
 
-                    // Conversion DIAG: the receiver-side conversion gauges,
-                    // cumulative, ~1/s (keys sorted for stable scraping).
-                    // fst/dup = first-copy vs displacement deliveries; lead =
-                    // mean first-copy frontier lead (symbols); unb = frontier
-                    // unblocks credited / stall ms ended.
-                    if c8r_on && c8r_last_print.clock_elapsed() >= Duration::from_secs(1) {
-                        c8r_last_print = crate::clock::now();
-                        let mut keys: Vec<u32> = c8r_first
-                            .keys()
-                            .chain(c8r_dup.keys())
-                            .chain(c8r_unb_n.keys())
-                            .copied()
-                            .collect();
-                        keys.sort_unstable();
-                        keys.dedup();
-                        if !keys.is_empty() {
-                            let mut s = String::new();
-                            for k in keys {
-                                let f = c8r_first.get(&k).copied().unwrap_or(0);
-                                s.push_str(&format!(
-                                    " p{}:fst={} dup={} lead={:.0} unb={}/{}ms",
-                                    k,
-                                    f,
-                                    c8r_dup.get(&k).copied().unwrap_or(0),
-                                    c8r_lead.get(&k).copied().unwrap_or(0) as f64
-                                        / f.max(1) as f64,
-                                    c8r_unb_n.get(&k).copied().unwrap_or(0),
-                                    c8r_unb_ms.get(&k).copied().unwrap_or(0),
-                                ));
-                            }
-                            crate::readout!("[C8CONV-R]{}", s);
-                        }
-                    }
+                    // Conversion DIAG: the receiver-side conversion gauges, ~1/s.
+                    c8r.tick();
 
                     // Generation-deficit feedback (paper §5.8, receiver arm):
                     // on decode progress, report each frontier generation's
@@ -1788,162 +1491,17 @@ pub(crate) async fn run_receiver(
                     }
 
                     // ── Proactive-frontier diagnosis (RWM_FDIAG) ──────
-                    if fdiag_on {
-                        // `f` = the first undelivered seq (v9 count form).
-                        let f = next_expected;
-                        // Resolve a tracked hole once the frontier passes it.
-                        if let Some((hp, t0, present, saw_src)) = fdiag_hole {
-                            if f > hp {
-                                let by_source = saw_src
-                                    || batch.symbols.iter().any(|s| {
-                                        !s.is_repair && s.block_id == hp
-                                    });
-                                let dt = t0.clock_elapsed().as_micros() as u64;
-                                if by_source {
-                                    fdiag_source_n += 1;
-                                    fdiag_source_us += dt;
-                                } else {
-                                    fdiag_decode_n += 1;
-                                    fdiag_decode_us += dt;
-                                    if present {
-                                        fdiag_present_at_stall += 1;
-                                    }
-                                }
-                                fdiag_hole = None;
-                            } else if batch.symbols.iter().any(|s| {
-                                !s.is_repair && s.block_id == hp
-                            }) {
-                                // Still stalled, but the hole's source
-                                // symbol (a retransmit) just arrived — mark
-                                // so the eventual resolution is ARQ, not
-                                // proactive decode.
-                                fdiag_hole = Some((hp, t0, present, true));
-                            }
-                        }
-                        // Arm a new hole when stalled with none tracked.
-                        if fdiag_hole.is_none() && seen_end > f {
-                            let (_h, buffered) =
-                                win_dec.frontier_probe(f, highest_seen_seq);
-                            fdiag_hole =
-                                Some((f, crate::clock::now(), buffered > 0, false));
-                        }
-                        // Periodic aggregate report (~500 ms).
-                        if fdiag_report_at.clock_elapsed() >= Duration::from_millis(500) {
-                            fdiag_report_at = crate::clock::now();
-                            let (holes, buffered) =
-                                win_dec.frontier_probe(f, highest_seen_seq);
-                            let dec_avg = if fdiag_decode_n > 0 {
-                                fdiag_decode_us / fdiag_decode_n
-                            } else {
-                                0
-                            };
-                            let src_avg = if fdiag_source_n > 0 {
-                                fdiag_source_us / fdiag_source_n
-                            } else {
-                                0
-                            };
-                            // Mean raw decode-call compute time (µs) and total
-                            // compute over the transfer — contrast with the
-                            // per-hole DECODE resolution wall-time above.
-                            let addsym_avg = if fdiag_addsym_n > 0 {
-                                fdiag_addsym_us / fdiag_addsym_n
-                            } else {
-                                0
-                            };
-                            crate::readout!(
-                                "[FDIAG] frontier={} seen={} gap={} probe_holes={} probe_buffered={} | DECODE n={} avg={}us present_at_stall={} | SOURCE n={} avg={}us | COMPUTE calls={} avg={}us max={}us total={}ms | rf={} ru={}{}",
-                                f, highest_seen_seq,
-                                seen_end.saturating_sub(f),
-                                holes, buffered,
-                                fdiag_decode_n, dec_avg, fdiag_present_at_stall,
-                                fdiag_source_n, src_avg,
-                                fdiag_addsym_n, addsym_avg,
-                                std::mem::take(&mut fdiag_addsym_max_us),
-                                fdiag_addsym_us / 1000,
-                                win_dec.repairs_fed(), win_dec.repairs_useful(),
-                                // Decoder-internal cost drivers (active rows
-                                // L, span, memory).
-                                win_dec
-                                    .diag_stats()
-                                    .map(|s| format!(" | {s}"))
-                                    .unwrap_or_default(),
-                            );
-                        }
-                    }
+                    fdiag.tick(next_expected, &batch.symbols, &**win_dec, highest_seen_seq, seen_end);
 
-                    // ── `[RFA]` periodic readout ──────────────────────────
-                    // The gauge's `Drop` is the authoritative emission, but
-                    // the L1 harnesses SIGKILL the server, so a receiver-site
-                    // `Drop` is not reachable there. Cumulative counters on a
-                    // 1 s cadence under the existing diagnosis gates, so the
-                    // last line is the reading whatever kills the process. A
-                    // run with no repair-class event stays silent.
-                    if (recv_gates.diag || fdiag_on)
-                        && recv_rack_echo.is_receiver_site()
-                        && rfa_report_at.clock_elapsed() >= Duration::from_secs(1)
-                    {
-                        rfa_report_at = crate::clock::now();
-                        crate::readout!("{}", recv_rack_echo.rfa_line());
-                    }
-
-                    // ── `[QCLK]` periodic readout ─────────────────────────
-                    // Same SIGKILL reason, same 1 s cadence, same gates, same
-                    // last-line-wins convention. A run that never evaluated a
-                    // recovery clock stays silent, so an absent line reads as
-                    // an unreached evaluation site and never as an unset gate.
-                    if (recv_gates.diag || fdiag_on)
-                        && recv_qclk_echo.evals() > 0
-                        && qclk_report_at.clock_elapsed() >= Duration::from_secs(1)
-                    {
-                        qclk_report_at = crate::clock::now();
-                        crate::readout!("{}", recv_qclk_echo.line());
-                    }
-
-                    // ── `[SUCC]` periodic readout ─────────────────────────
-                    // Same SIGKILL reason, same 1 s cadence, same gates, same
-                    // last-line-wins convention as `[RFA]` and `[QCLK]` above.
-                    // `is_receiver_site()` keeps a site that saw no arrival
-                    // silent, so an absent line reads as an unreached feed and
-                    // never as an unset gate.
-                    //
-                    // The block (`net/recv_block.rs`): `[SUCC]`, then `[ETA]` /
-                    // `[LAT]` / `[LATE]` beside it under its gate, `[REQ]`, and
-                    // `[RANK]` off a fresh `frontier_probe`. The block also
-                    // prints once more at the task's exit, marked `final=1`
-                    // (see the end of the loop), so a transfer shorter than
-                    // this cadence and the last partial second of a longer one
-                    // are not lost. The raw dump is flushed with it so no
-                    // recorded sample is left in a partial batch.
-                    if (recv_gates.diag || fdiag_on)
-                        && blk.succ.is_receiver_site()
-                        && succ_report_at.clock_elapsed() >= Duration::from_secs(1)
-                    {
-                        succ_report_at = crate::clock::now();
-                        // `[RANK]`: `frontier_probe` re-read unconditionally
-                        // (it is otherwise reachable only under `RWM_FDIAG`),
-                        // plus the tail correction: the span that arrived
-                        // since the previous readout is still in flight rather
-                        // than missing, and is reported beside the deficit
-                        // rather than subtracted from it.
-                        let probe = rank_probe(
-                            &**win_dec,
-                            next_expected,
-                            seen_end,
-                            &mut rank_prev_seen,
-                        );
-                        for l in blk.render_cadence(Some(probe)) {
-                            crate::readout!("{l}");
-                        }
-                        // `[RFA] rep_redundant`: repairs fed minus repairs that
-                        // recovered anything — the false measurand under coded
-                        // answers, where "the original arrived anyway" is
-                        // inexpressible and waste shows up as an equation that
-                        // added no rank. Read off the decoder at the readout so
-                        // the gauge holds no second copy.
-                        recv_rack_echo.set_rep_redundant(
-                            win_dec.repairs_fed().saturating_sub(win_dec.repairs_useful()),
-                        );
-                    }
+                    // ── `[RFA]` / `[QCLK]` / `[SUCC]`-block periodic readouts ──
+                    cadence.tick(
+                        &mut recv_rack_echo,
+                        &recv_qclk_echo,
+                        &mut blk,
+                        &**win_dec,
+                        next_expected,
+                        seen_end,
+                    );
 
                     // Send SACK-extended WindowAck to sender. Also send while
                     // the cumulative point is stalled on a hole but new
@@ -2057,48 +1615,8 @@ pub(crate) async fn run_receiver(
 
                     rxp.end(RxSec::Ack, rxp_t_ack);
 
-                    // Ack-merge control-datagram density gauge (see the
-                    // declaration of `ctld_last_report` for why frames and not
-                    // the qdisc packet counters). Cumulative per path, 1 Hz.
-                    if recv_diag_on
-                        && ctld_last_report.clock_elapsed() >= Duration::from_secs(1)
-                    {
-                        ctld_last_report = crate::clock::now();
-                        let mut line = String::from("[CTLD]");
-                        let live = recv_stats.live_path_ids();
-                        for &pid in &live {
-                            if let Some((rx, tx)) =
-                                recv_transport.datagram_frame_stats(pid)
-                            {
-                                line.push_str(&format!(" p{pid} tx={tx} rx={rx}"));
-                            }
-                        }
-                        // S10 local-drop token, appended after the pairs:
-                        // `dgrx<id>[fr=<quinn frame_rx> rd=<app read>
-                        // ev=<fr − rd>]` — datagrams quinn accepted but the
-                        // app never read (its incoming buffer dropped them,
-                        // plus what is still buffered). The tracker reads
-                        // them as loss; they are not wire loss.
-                        for &pid in &live {
-                            if let Some((fr, rd)) = recv_transport.datagram_rx_audit(pid) {
-                                line.push_str(&format!(
-                                    " dgrx{pid}[fr={fr} rd={rd} ev={}]",
-                                    fr.saturating_sub(rd)
-                                ));
-                            }
-                        }
-                        // Kernel receive-buffer drops on the path's endpoint
-                        // socket, cumulative: `rxdrop<id>=<sk_drops>` (unit:
-                        // skbs = GRO superpackets; transport/rcvbuf.rs). An
-                        // instrument only — not subtracted from the loss feed.
-                        for &pid in &live {
-                            if let Some(d) = recv_transport.rx_socket_drops(pid) {
-                                line.push_str(&format!(" rxdrop{pid}={d}"));
-                            }
-                        }
-                        line.push_str(&format!(" undeliv={}", super::undeliverable_symbols()));
-                        crate::readout!("{line}");
-                    }
+                    // `[CTLD]` (see `diag::Ctld`).
+                    ctld.tick(&recv_stats, &recv_transport);
 
                     // Periodic tasks (rate-limited by REPORT_INTERVAL)
                     // NACK sending replaced by SACK-extended WindowAck above.
@@ -2222,12 +1740,7 @@ pub(crate) async fn run_receiver(
         let mut b = std::mem::take(&mut *acks.borrow_mut());
         recv_transport.flush(&mut b).await;
     }
-    let probe = Some(rank_probe(
-        window_decoder.as_ref(),
-        next_expected,
-        seen_end,
-        &mut rank_prev_seen,
-    ));
+    let probe = Some(cadence.rank_probe(window_decoder.as_ref(), next_expected, seen_end));
     blk.flush_final(probe); #[cfg(any(debug_assertions, feature = "test-seams"))] { crate::readout!("[ACCT-RX] frontier={} holes_given_up={} final=1", next_expected, recv_shed_holes); }
 }
 
@@ -2274,37 +1787,6 @@ fn live_rx_loss_max(stats: &SharedStats, rx: &RxScheduler) -> f64 {
         .into_iter()
         .filter_map(|pid| rx.path(pid).map(|p| p.estimator.rx_loss_rate()))
         .fold(0.0_f64, f64::max)
-}
-
-/// `[RANK]`'s frontier reading `(holes, pivots, tail_overcount)` over the
-/// span `[next_expected, seen_end)`, with the tail correction: the span
-/// that arrived since the previous readout is still in flight rather than
-/// missing, and is reported beside the deficit rather than subtracted from
-/// it. Shared by the cadence readout and the exit flush so the two can never
-/// disagree on what a probe is. Advances `rank_prev_seen`.
-fn rank_probe(
-    win_dec: &dyn WindowDecoder,
-    next_expected: u64,
-    seen_end: u64,
-    rank_prev_seen: &mut u64,
-) -> (u64, u64, u64) {
-    // v9 exclusive forms: the span is `[next_expected, seen_end)`, empty when
-    // nothing above the cumulative point has been seen. `rank_prev_seen`
-    // keeps its inclusive "highest seen" meaning.
-    let highest_seen_seq = seen_end.saturating_sub(1);
-    if seen_end <= next_expected {
-        *rank_prev_seen = highest_seen_seq;
-        return (0, 0, 0);
-    }
-    let (holes, pivots) = win_dec.frontier_probe(next_expected, highest_seen_seq);
-    let tail_lo = rank_prev_seen.saturating_add(1).max(next_expected);
-    let tail_holes = if highest_seen_seq >= tail_lo {
-        win_dec.frontier_probe(tail_lo, highest_seen_seq).0
-    } else {
-        0
-    };
-    *rank_prev_seen = highest_seen_seq;
-    (holes, pivots, tail_holes)
 }
 
 // Appended last so no existing line moves (release panic locations, sim-engine).
