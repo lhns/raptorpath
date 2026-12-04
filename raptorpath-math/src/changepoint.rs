@@ -520,7 +520,7 @@ mod tests {
                 continue;
             }
             let st = &bocd.stats[r];
-            num += w * st.loss_quantile(conf);
+            num += w * st.loss_quantile(normal_quantile(conf));
             den += w;
             let (a, b) = (st.beta, st.alpha);
             let tot = a + b;
