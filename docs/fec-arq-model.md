@@ -860,6 +860,72 @@ The kernel `compute_r_star_with_z` carries absolute pins against the worked
 values of Section 4.2; the composed function carries continuity and
 ordinal tests and one loose band against the exact DP (Section 4.7).
 
+**t_sym, the send slot time (T-send, built default-off).** r_sat's two
+t_sym terms count wire slots of the path's send process: B̂ surviving
+repairs at a repair share r/(1+r) of the slots, and W source symbols
+diluted by (1+r). Sentence: *t_sym is the mean time one symbol occupies in
+path i's send process, read over the horizon the send-rate anchor already
+uses.* Shipped, t_sym = s / x̂ with x̂ the report task's send rate: the
+`symbols_sent` difference over the 2 s report tick, seeded on the first
+tick and folded into an α = 0.125 EWMA from zero. It is 0 until the second
+tick, and r_sat reads its no-cap value 1.0 until then (about 3.5 s on the
+VM's 0.25 s ticks), while the anchor term sits at its 0.5 cap on most
+start-up ticks (`docs/derivations/gate-realtime-goodput.md` §3.3, defect
+D2). T-send reads the same counter over the A* anchor's horizon:
+
+```text
+   t_sym  =  1 / x̂_send,i(t)
+
+   x̂_send,i(t)  =  Σ_{b ∈ B_i(t)} c_b  /  Σ_{b ∈ B_i(t)} Δt_b        once Σ Δt_b ≥ H/4
+   B_i(t)       =  path i's closed send buckets with close time in (t − H, t]
+   H            =  clamp( 8·SRTT , 0.5 s , 10 s )
+```
+
+| symbol | provenance |
+|---|---|
+| t_sym | s per symbol; the quantity r_sat's tail_rec and tail_svc multiply (this section) |
+| c_b | measured: path i's `symbols_sent` (source, repair and retransmissions: the counter the report feed differences), differenced at each ack of path i and summed per bucket |
+| Δt_b | measured: the bucket's span on the engine clock; bucket ≈ SRTT/2, clamp [5, 250] ms (`SendRateAnchor`, Section 5.3; declared) |
+| H | the A* anchor's window (Section 5.3): 8·SRTT declared, the clamp [0.5 s, 10 s] declared without provenance (Section 11.2); bind gauge `[SPAN] tsend=…/h…/s…` |
+| H/4 | declared: the anchor's mean warm gate (`SendRateAnchor::mean_rate`); a shorter mean is weighted by start-up bursts |
+| SRTT | E01, the loss estimator's smoothed RTT |
+| i | the path whose estimator the rate law reads (the worst-ε channel path) |
+
+* **Mean, not max.** tail_rec and tail_svc sum slot times over B̂ and W
+  symbols, which is the count times the mean slot time. The A* anchor's
+  statistic is the windowed max of the same buckets (a peak send rate); it
+  would read a shorter t_sym than the send process holds. T-send reuses
+  the anchor's horizon, bucket and clock-gap quarantine, not its statistic.
+* **Before warm and through idle.** Until Σ Δt_b ≥ H/4 the law reads the
+  shipped EWMA (0 at start-up: no cap, as today). After that x̂ holds its
+  last value whenever the window has no valid mean (an idle gap longer than
+  H, a clock-gap quarantine), as the report feed holds through idle (it
+  feeds only while sending), so a resume never returns to the no-cap value.
+* **Shape.** Units: Σc/ΣΔt is symbols per second, t_sym seconds per symbol,
+  and both r_sat terms are seconds. Monotone: t_sym falls as x̂ rises;
+  r_sat is non-increasing in t_sym (grid sweep, ε̂ = 0.1, σ² = 3, SRTT
+  20 ms, W = 128: 0.335, 0.300, 0.265, 0.225, 0.195 at t_sym = 1 µs, 10 µs,
+  0.1 ms, 1 ms, 10 ms). Where P_fec has reached 1 at the argmin (ε̂ ≤ 0.03,
+  W ≥ 16 at c2 SRTTs), t_sym factors out of both remaining terms and
+  r_sat = √(B̂/(c·(1−ε̂)·W)) on the grid whatever its value (0.18 at
+  W = 128, 0.51 at W = 16, for t_sym from 1 µs to 10 ms): there the reading
+  sets only whether the cap exists, not where it sits. N = 1: one meter,
+  as today one EWMA. N = 2: each path's meter counts only its own sends
+  and is fed on its own acks, so the law reads the worst-ε path's own
+  x̂ and a change of worst path reads a meter that was fed all along; a
+  path that has never sent reads the EWMA, as today. δ and ρ: no input, no
+  branch; H reads SRTT only.
+* **Readers that move and that do not.** Only the `t_sym` of the rate
+  inputs moves (r_sat, and the inner-feedback floor, weight 0 by default).
+  `t_symbols` (r_burst's T_rtt), `derive_window`, `effective_goodput`, the
+  `throughput_bps` stores, the PathReport field and the A* fallback with the
+  anchor off keep the EWMA: r_burst and W* keep the same cold start (open,
+  `docs/derivations/rate-startup-tsend.md` §6).
+* **Status.** Built behind `RWM_RATE_TSEND` (default off) and compiled only
+  with `test-seams`: the release binary is unchanged. Shipping it is a
+  `binid: expected-change` with its own off-Bulk guard (it changes main on
+  every arm).
+
 ### 4.5 The rate mix r(β)
 
 Bulk's contract is "late is fine" mid-stream: a loss recovered one RTT late
