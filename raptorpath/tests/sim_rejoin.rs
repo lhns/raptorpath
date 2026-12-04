@@ -614,3 +614,21 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
     // Rule 1: the lost state ran: at least one end held a lost generation for >= 1 s of ticks.
     assert!(judged >= 1, "no end held a lost generation: the outage did not execute as designed (changes: {:?})", changes(&r, "c"));
 }
+
+// TEMP (task A readout): registration cells O1s (auto, N=1), O2s and O2 (realtime, rho=1, N=2); logs via RJ_DUMP.
+#[test]
+fn zz_reg_cells() {
+    for (name, paths, hint, rel, dir, d, port) in [
+        ("O1s-c2s", 1u16, "auto", true, "c2s", 12.0, 47_900u16),
+        ("O1s-s2c", 1, "auto", true, "s2c", 12.0, 47_910),
+        ("O2s", 2, "realtime", true, "c2s", 12.0, 47_920),
+        ("O2", 2, "realtime", true, "c2s", 40.0, 47_930),
+    ] {
+        let mut c = Cell::new(paths, port).black(0, dir, T_B, d);
+        c.hint = hint;
+        c.reliable = rel;
+        c.idle_s = if d > 30.0 { Some(120) } else { None };
+        let r = c.run();
+        println!("[ZZ {name}] port={port} outcome={} virt_s={:.1}", r.outcome, r.virt_s);
+    }
+}
