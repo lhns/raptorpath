@@ -522,6 +522,11 @@ impl QuicTransport {
         self.paths.get(&path_id).map(|p| p.value().clone())
     }
 
+    /// Bumped on every path add/remove: a cached read of the path set revalidates against it.
+    pub(crate) fn path_epoch(&self) -> u64 {
+        self.epoch.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// The path's published view.
     pub(crate) fn view(&self, path_id: PathId) -> Option<Arc<PathView>> {
         self.paths.get(&path_id).map(|p| p.value().view.clone())
