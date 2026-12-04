@@ -1268,7 +1268,7 @@ fn gauge_only_work_is_wired_behind_diag() {
     let o = flat(include_str!("../transport/io_owner.rs"));
     // The byte counters count through `RouteProbe::count`, whose first line is the `gauge` gate.
     assert!(o.contains("leth=&self.view.hoff;if!h.gauge{return;}"));
-    for w in ["self.count(bytes,|p|&mutp.sent,|h|&h.qsent)", "self.count(bytes,|p|&mutp.acked,|h|&h.qacked)", "self.count(lost_bytes,|p|&mutp.lost,|h|&h.qlost)", "ifh.on{h.qwin.store(self.inner.window(),Relaxed);}ifh.gauge{h.qinfl.store("] {
+    for w in ["self.count(bytes,|p|&mutp.sent,|h|&h.qsent)", "self.count(bytes,|p|&mutp.acked,|h|&h.qacked)", "self.count(lost_bytes,|p|&mutp.lost,|h|&h.qlost)", "ifh.on{letw=self.inner.window();ifh.qwin.load(Relaxed)!=w{h.qwin.store(w,Relaxed);}}ifh.gauge{h.qinfl.store("] {
         assert!(o.contains(w), "{w}");
     }
     assert!(o.contains("ifview.hoff.gauge{view.hoff.timer_wakes.fetch_add(1,Relaxed);}"));
