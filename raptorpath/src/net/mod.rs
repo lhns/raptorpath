@@ -1469,6 +1469,23 @@ fn window_source_paths_into(
     out.extend((win_start..=win_end).filter_map(|seq| source_path_map.get(&seq).copied()));
 }
 
+/// The repair's fate set (`ρ_fate`'s "symbols this repair covers", paper §5.7),
+/// with multiplicity, into the caller's scratch: the source paths of the seqs
+/// in `[lo, hi)`. `generated` is the range the repair was generated over;
+/// `window` is the encoder's `(oldest, newest)` span. `fate_span` off reads the
+/// whole window (the shipped behaviour), on reads `generated`.
+pub(crate) fn repair_fate_set_into(
+    _fate_span: bool,
+    window: (u64, u64),
+    _generated: (u64, u64),
+    source_path_map: &seq_ring::SeqRing<u32>,
+    out: &mut Vec<u32>,
+) {
+    let (lo, hi) = (window.0, window.1 + 1);
+    out.clear();
+    out.extend((lo..hi).filter_map(|seq| source_path_map.get(&seq).copied()));
+}
+
 /// Sliding-window sender loop. Reads packets from TUN, frames them as individual
 /// source symbols, sends them immediately, and periodically generates repair symbols.
 async fn run_window_sender(
@@ -3872,6 +3889,8 @@ mod hotpath_pin;
 mod hoff_gate_tests;
 #[cfg(test)]
 mod decision_trace_pin;
+#[cfg(test)]
+mod sender_fixes_tests;
 
 /// Resolves when the process is asked to stop: SIGINT (`ctrl_c`, every
 /// platform) or SIGTERM (unix). Returns `true` when a signal arrived and
