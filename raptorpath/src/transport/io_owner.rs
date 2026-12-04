@@ -235,20 +235,23 @@ pub struct HoffCounters {
     pub timer_wakes: AtomicU64,
     /// Timer wakes that published nothing (`owner_timer_idle`, reported only).
     pub timer_idle: AtomicU64,
-    /// Datagrams the owner discarded before quinn (send errors, shim loss,
-    /// orphaned batches): netted out of B_i.
-    pub dropped: AtomicU64,
     /// Datagrams quinn accepted (`send_datagram` `Ok`), counted whenever `on`.
     pub handed: AtomicU64,
-    /// Datagrams quinn accepted and then discarded without a tx (drop-oldest
-    /// when its send buffer is full, oversize after an MTU shrink): netted out
-    /// of B_i, found by the owner when quinn's queue reads empty.
-    pub quinn_discards: AtomicU64,
     /// The owner's work per data-drain poll, ns (log-spaced histogram).
     pub work: WorkHist,
     /// The owner's realized wait on its republish timer, ns (hand-off gate).
     pub timer_wait: WorkHist,
     _p4: LinePad,
+    // ── written by the owner rarely, read by the producer's gate every look ──
+    // (apart from `handed`, which the owner bumps per datagram)
+    /// Datagrams the owner discarded before quinn (send errors, shim loss,
+    /// orphaned batches): netted out of B_i.
+    pub dropped: AtomicU64,
+    /// Datagrams quinn accepted and then discarded without a tx (drop-oldest
+    /// when its send buffer is full, oversize after an MTU shrink): netted out
+    /// of B_i, found by the owner when quinn's queue reads empty.
+    pub quinn_discards: AtomicU64,
+    _p4b: LinePad,
     /// The owner's longest interval between data drains, µs since the producer
     /// last took it (`swap(0)`); read through `crate::clock`. Written by both
     /// (gauge only), so on a line of its own.
@@ -846,8 +849,14 @@ impl quinn::congestion::Controller for RouteProbe {
             // A stale connection's acks must not write the leg's gauges.
             return self.inner.on_end_acks(now, in_flight, app_limited, largest_packet_num_acked);
         }
+        // Stored only on change, so the gate's reader does not miss on a line the driver rewrote per ack. The
+        // comparison reads the atomic, not a cached copy: a generation swap zeroes it (`begin_generation`), and the
+        // next ack end must store the window even when it equals the last one stored.
         if h.on {
-            h.qwin.store(self.inner.window(), Relaxed);
+            let w = self.inner.window();
+            if h.qwin.load(Relaxed) != w {
+                h.qwin.store(w, Relaxed);
+            }
         }
         if h.gauge {
             h.qinfl.store(in_flight, Relaxed);
@@ -3634,6 +3643,29 @@ mod close_code_tests {
         // A send after the swap counts once.
         second.on_sent(now, 1200, 4);
         assert_eq!(qf(), 1200);
+    }
+
+    /// `qwin` is stored only when the window changes, but a generation swap zeroes it: the next ack end must store
+    /// the window again even when it equals the one stored before the swap (merge note on bbr-gate-cleanup's
+    /// store-on-change: the skip compares against the atomic, never a cached copy the swap does not see).
+    #[test]
+    fn the_window_is_republished_after_a_swap_zeroes_it() {
+        use quinn::congestion::{Controller, ControllerFactory};
+        let view = PathView::with_hoff(0, "client", true);
+        let h = &view.hoff;
+        let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone(), route_obs: true });
+        let now = Instant::now();
+        let mut c = fac.clone().build(now, 1200);
+        view.begin_generation(0, 1);
+        c.on_end_acks(now, 0, false, None);
+        let w = c.window();
+        assert!(w > 0);
+        assert_eq!(h.qwin.load(Relaxed), w);
+        view.begin_generation(1, 1);
+        assert_eq!(h.qwin.load(Relaxed), 0, "the swap zeroes the window gauge");
+        c.on_end_acks(now, 0, false, None);
+        assert_eq!(c.window(), w, "the window itself did not move");
+        assert_eq!(h.qwin.load(Relaxed), w, "an unchanged window was not republished after the swap");
     }
 
     /// The wire-RTT mirror's view cache is read from the map once per path epoch, answers like the transport's
