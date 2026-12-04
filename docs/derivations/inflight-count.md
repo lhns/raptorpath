@@ -398,7 +398,7 @@ fn ledger_closes_at_one_symbol_per_batch_with_recovery() {
 
 All per-path `[DIAG]` fields, observation only, under `RWM_DIAG`.
 
-- **`ifd=<I_i>/<n_i − E_i>`**: the count beside §5's closed form. It needs read accessors for the `BatchCounter` slot and `ack_cum_expected`.
+- **`ifd=<n_i − E_i>`**: §5's closed form, to read beside `infl=<I_i>` (the count; the gauge does not repeat it). It needs read accessors for the `BatchCounter` slot and `ack_cum_expected`.
   - Predicted today at c2: about 35 against about 2 000.
   - After the charge fix with the leak guard kept: 64-99 % of the closed form (median 88 %), with the shortfall steady after the ramp.
   - After full fix A (guard deleted): equal, except for the lost tail and any swept-then-acked charges. A negative difference would show the latter.
