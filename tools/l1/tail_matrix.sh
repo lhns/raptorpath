@@ -225,12 +225,11 @@ if [[ -n "${RWM_TM_ARMS:-}" ]]; then
             #   tt     the three-term store cap; scoped to the reliable window's
             #          plain dynamic cap, so it must be inert here
             tt)      AENV="RWM_THREE_TERM=1 RWM_PLAIN_RS=1"; AFLAGS="" ;;
-            # `streaming`/`bulkstream` named the deleted streaming machine; on
-            # current binaries RWM_UNIFIED=0 + Realtime selects the legacy-RLC
-            # windowed machine, so these arms fail loudly instead of silently
-            # measuring a different machine (use `rlc` / `ship`).
+            # `streaming`/`bulkstream` named the deleted streaming machine; the
+            # arms fail loudly instead of silently measuring a different
+            # machine (use `rlc` / `ship`; both run the unified machine).
             streaming|bulkstream)
-                echo "ARM $arm was removed with the streaming machine (ADR-0064); RWM_UNIFIED=0 now = legacy-RLC. Use 'rlc' or 'ship'." >&2
+                echo "ARM $arm was removed with the streaming machine (ADR-0064). Use 'rlc' or 'ship' (both run the unified machine)." >&2
                 continue ;;
             bulkship)   AENV="";              AFLAGS=""; AHINT="bulk" ;;
             *) echo "unknown arm '$arm'" >&2; continue ;;

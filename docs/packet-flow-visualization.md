@@ -21,8 +21,8 @@ store release).
 There is ONE receive machine and ONE emission law, parameterized by the
 hint's declared latency price δ(hint) = 0.5/ζ (§4.1: Bulk 0.005 / Auto 0.5
 / Realtime 50). Realtime and Bulk are the two ends of a continuum, not two
-machines. (The legacy three-machine stack is the `RWM_UNIFIED=0` opt-out;
-the streaming two-layer code was deleted 2026-07-27 after its crown re-test.)
+machines. (The legacy three-machine stack's `RWM_UNIFIED=0` opt-out was removed from
+the release build; the streaming two-layer code was deleted 2026-07-27 after its crown re-test.)
 
 ```
   TUN packet (47–1400 bytes)
