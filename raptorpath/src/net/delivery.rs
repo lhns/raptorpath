@@ -372,6 +372,45 @@ mod tests {
         assert_eq!(delivered_prefix(1, None), 1, "seq 0 delivered");
     }
 
+    /// Retention bound of the `slice_ref` hand-off: a delivered packet pins
+    /// exactly one symbol buffer, which is per symbol and at most the peer
+    /// symbol size (`PEER_SYMBOL_SIZE_RANGE` ceiling, 1200 B) -- never a
+    /// datagram or GRO batch. Evidence for "per symbol": the wire parse
+    /// (`transport/protocol.rs` `parse_data_compact`) copies each symbol out of
+    /// the datagram (`Bytes::copy_from_slice`), and a decoded symbol is its own
+    /// `Bytes::from(Vec)` (`fec/unified.rs`). The buffer is freed when the last
+    /// packet view of it is dropped, and not before.
+    #[test]
+    fn a_delivered_packet_pins_one_symbol_buffer_of_at_most_the_symbol_size() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        struct Owner(Vec<u8>, std::sync::Arc<AtomicBool>);
+        impl AsRef<[u8]> for Owner {
+            fn as_ref(&self) -> &[u8] {
+                &self.0
+            }
+        }
+        impl Drop for Owner {
+            fn drop(&mut self) {
+                self.1.store(true, Ordering::SeqCst);
+            }
+        }
+        let ceiling = *crate::net::PEER_SYMBOL_SIZE_RANGE.end() as usize;
+        let freed = std::sync::Arc::new(AtomicBool::new(false));
+        let (tx, mut rx) = mpsc::channel::<Bytes>(8);
+        let mut d = WindowDelivery::new(true);
+        let base = Bytes::from_owner(Owner(vec![7u8; ceiling], freed.clone()));
+        assert!(base.len() <= ceiling);
+        d.offer(&tx, 0, &base, [&base[0..100], &base[100..200]]).unwrap();
+        drop(base);
+        let a = rx.try_recv().unwrap();
+        let b = rx.try_recv().unwrap();
+        assert!(!freed.load(Ordering::SeqCst), "the views keep the symbol buffer alive");
+        drop(a);
+        assert!(!freed.load(Ordering::SeqCst));
+        drop(b);
+        assert!(freed.load(Ordering::SeqCst), "freed with the last view, nothing else pinned");
+    }
+
     /// The delivered packets are views into the symbol buffer, not copies:
     /// on the direct path, on the held (Full) path and on the queued-behind
     /// path.

@@ -30,8 +30,7 @@
 //!   RWM_L0_HINT     protocol hint (default realtime)
 //!   RWM_L0_BACKEND  explicit fec_backend ("rlc" = the legacy-RLC arm;
 //!                   unset = shipped auto-selection: the unified RLC span
-//!                   machine; RWM_UNIFIED=0 = the legacy-RLC windowed
-//!                   machine)
+//!                   machine; RWM_UNIFIED=0 is refused at startup)
 //!   RWM_SL_RATE     messages per second (default 50)
 //!   RWM_SL_DUR     stream duration seconds (default 20)
 //!   RWM_SL_MSG      message size bytes (default 1200)
