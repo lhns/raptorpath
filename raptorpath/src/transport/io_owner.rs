@@ -2704,6 +2704,11 @@ pub struct TxBatch {
     /// The kind of the next data-lane datagram staged (`[HOFF]` witness only);
     /// consumed by `stage`, reset at `flush`.
     next_kind: SendKind,
+    /// Every path's published view, for the per-ack wire-RTT mirror; valid
+    /// for `views_epoch` (the transport's path epoch), `None` before the
+    /// first fill.
+    views: Vec<(PathId, Arc<PathView>)>,
+    views_epoch: Option<u64>,
 }
 
 struct Slot {
@@ -2716,6 +2721,24 @@ struct Slot {
 impl TxBatch {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Re-read the path views when the transport's path epoch moved.
+    pub(crate) fn refresh_views(
+        &mut self,
+        epoch: u64,
+        all: impl FnOnce() -> Vec<(PathId, Arc<PathView>)>,
+    ) {
+        if self.views_epoch != Some(epoch) {
+            self.views = all();
+            self.views_epoch = Some(epoch);
+        }
+    }
+
+    /// quinn's RTT for `path` from the cached views (`None`: no such path or
+    /// no publish yet — the same answer as `QuicTransport::wire_rtt`).
+    pub(crate) fn cached_wire_rtt(&self, path: PathId) -> Option<Duration> {
+        self.views.iter().find(|(p, _)| *p == path)?.1.rtt()
     }
 
     /// Label the next data-lane datagram staged (default: [`SendKind::Repair`]).
@@ -3292,6 +3315,34 @@ mod close_code_tests {
         h.qlost.store(2_000, Relaxed);
         v.begin_generation(2, 3);
         assert_eq!(h.qlost.load(Relaxed), 2_000);
+    }
+
+    /// The wire-RTT mirror's view cache is read from the map once per path epoch, answers like the transport's
+    /// own read (the view's RTT; `None` for an unknown path or before the first publish), and follows a change.
+    #[test]
+    fn the_view_cache_refills_only_when_the_epoch_moves() {
+        let v0 = PathView::new(0, "client", "main".into());
+        let v1 = PathView::new(1, "client", "main".into());
+        let mut b = TxBatch::new();
+        let mut fills = 0;
+        let mut fill = |views: Vec<(PathId, Arc<PathView>)>, b: &mut TxBatch, e: u64| {
+            b.refresh_views(e, || {
+                fills += 1;
+                views
+            });
+        };
+        fill(vec![(0, v0.clone()), (1, v1.clone())], &mut b, 0);
+        fill(vec![], &mut b, 0);
+        assert_eq!(fills, 1, "same epoch: no refill");
+        assert_eq!(b.cached_wire_rtt(0), None, "no publish yet");
+        v1.rtt_us.store(7_000, Relaxed);
+        v1.snap.store(true, Relaxed);
+        assert_eq!(b.cached_wire_rtt(1), v1.rtt());
+        assert_eq!(b.cached_wire_rtt(1), Some(Duration::from_micros(7_000)));
+        assert_eq!(b.cached_wire_rtt(9), None, "unknown path");
+        fill(vec![(0, v0)], &mut b, 1);
+        assert_eq!(fills, 2);
+        assert_eq!(b.cached_wire_rtt(1), None, "a removed path drops out at the new epoch");
     }
 
     /// The dead level has two writers and neither overwrites the other: the engine's `false` does not clear the

@@ -573,6 +573,17 @@ impl QuicTransport {
         self.view(path_id)?.rtt()
     }
 
+    /// Mirror every leg's wire RTT into `sched` (see
+    /// `Scheduler::mirror_wire_rtts`) through the producer's cached path
+    /// views: the map is read only when the path epoch moved, not per call.
+    pub(crate) fn mirror_wire_rtts(&self, out: &mut TxBatch, sched: &mut crate::scheduler::Scheduler) {
+        let epoch = self.epoch.load(std::sync::atomic::Ordering::Acquire);
+        out.refresh_views(epoch, || {
+            self.paths.iter().map(|e| (*e.key(), e.value().view.clone())).collect()
+        });
+        sched.mirror_wire_rtts(|id| out.cached_wire_rtt(id));
+    }
+
     /// Quinn-level DATAGRAM frame counters for `path_id`:
     /// `(datagram_frames_rx, datagram_frames_tx)` from `Connection::stats()`
     /// (the owner's published snapshot, ≤ `VIEW_REFRESH` old).
