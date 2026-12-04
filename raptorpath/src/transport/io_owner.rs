@@ -3432,6 +3432,18 @@ mod close_code_tests {
         assert_eq!(b.cached_wire_rtt(1), None, "a removed path drops out at the new epoch");
     }
 
+    /// The swap's fold into `hoff.qlost` (bytes, read only as the flight `qf`) is not wire loss: the `[DIAG]`
+    /// `qlost` column and the loss packet counters read `lost_packets`, which the swap leaves alone.
+    #[test]
+    fn the_swap_fold_does_not_touch_the_reported_loss_counters() {
+        let v = PathView::new(0, "client", "main".into());
+        v.lost_packets.store(17, Relaxed);
+        v.hoff.qsent.store(9_000, Relaxed);
+        v.begin_generation(1, 2);
+        assert_eq!(v.lost_packets.load(Relaxed), 17, "the swap changed the packets-lost reading");
+        assert_eq!(v.hoff.qlost.load(Relaxed), 9_000);
+    }
+
     /// The dead level has two writers and neither overwrites the other: the engine's `false` does not clear the
     /// owner's own read of a lost generation, a death is counted once on the combined edge however it was learnt,
     /// and an engine `dead` older than the current generation is ignored.
