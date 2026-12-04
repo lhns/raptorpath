@@ -187,6 +187,8 @@ pub(crate) fn poll_armed(tx_paused: bool, gate_paused: bool) -> bool {
 pub(crate) struct Roll {
     s: VecDeque<(u64, u32)>,
     held: Option<f64>,
+    /// When `held` was last recomputed (µs), for the age gauge.
+    held_at_us: u64,
     /// Reused selection buffer (no allocation per refresh).
     scratch: Vec<u32>,
 }
@@ -213,8 +215,14 @@ impl Roll {
             // The i-th smallest, as a full sort would put it there: O(n), not O(n log n).
             let (_, v, _) = self.scratch.select_nth_unstable(i);
             self.held = Some(*v as f64 / 1e6);
+            self.held_at_us = now_us;
         }
         self.held
+    }
+
+    /// Age of the held estimate, µs (`None` before any sample). Reported only.
+    fn held_age_us(&self, now_us: u64) -> Option<u64> {
+        self.held.map(|_| now_us.saturating_sub(self.held_at_us))
     }
 }
 
@@ -223,6 +231,8 @@ impl Roll {
 struct HistRoll {
     snaps: VecDeque<(u64, Vec<u64>)>,
     held: Option<f64>,
+    /// When `held` was last recomputed (µs), for the age gauge.
+    held_at_us: u64,
 }
 
 impl HistRoll {
@@ -241,11 +251,17 @@ impl HistRoll {
         let total: u64 = cur.iter().zip(base).map(|(a, b)| a.saturating_sub(*b)).sum();
         if total > 0 {
             self.held = Some(hist_p99_s(cur, base));
+            self.held_at_us = now_us;
         }
         if self.snaps.back().is_none_or(|(t, _)| t + REFRESH_US <= now_us) {
             self.snaps.push_back((now_us, cur.to_vec()));
         }
         self.held
+    }
+
+    /// Age of the held estimate, µs (`None` before any sample). Reported only.
+    fn held_age_us(&self, now_us: u64) -> Option<u64> {
+        self.held.map(|_| now_us.saturating_sub(self.held_at_us))
     }
 }
 
@@ -408,6 +424,8 @@ pub(crate) struct GateRow {
     /// F1 only: turns that began by refusing a first send on this path although its
     /// last look had left the owner's timer unarmed (β fell between looks).
     pub unarmed_ref: Option<u64>,
+    /// Age of the held τ̂_o on this path, µs (reported only; `None` before a sample).
+    pub tau_o_age_us: Option<u64>,
 }
 
 #[derive(Default)]
@@ -436,6 +454,8 @@ pub(crate) struct HandoffGate {
     l_p: Roll,
     shared: (Option<f64>, f64),
     last_refresh_us: u64,
+    /// The clock of the newest turn start (the age gauges' "now").
+    now_us: u64,
     refreshed: bool,
     /// The turn in progress ended because the store is full.
     store_ended: bool,
@@ -544,6 +564,7 @@ impl HandoffGate {
     /// a queued first send; `store_paused` = the store's pause holds this turn.
     pub(crate) fn begin_turn(&mut self, now_us: u64, waiting: bool, store_paused: bool, ins: &[(u32, PathIn)]) -> bool {
         self.refresh(now_us);
+        self.now_us = now_us;
         if self.turn_open && !self.store_ended {
             for (_, p) in self.paths.iter_mut() {
                 p.spare_zero = p.refused;
@@ -783,10 +804,16 @@ impl HandoffGate {
 
     // ── gauges ────────────────────────────────────────────────────────────
 
+    /// Age of the held τ̂_p, µs (reported only; `None` before a sample).
+    pub(crate) fn tau_p_age_us(&self) -> Option<u64> {
+        self.tau_p.held_age_us(self.now_us)
+    }
+
     /// The row of path `id`, and its window counters reset.
     pub(crate) fn take_row(&mut self, id: u32) -> Option<GateRow> {
         let terms = self.terms(id);
         let spare_zero = self.spare_of(id) == 0.0;
+        let now_us = self.now_us;
         let p = &mut self.paths.iter_mut().find(|(i, _)| *i == id)?.1;
         let row = GateRow {
             beta: p.last_beta,
@@ -819,6 +846,7 @@ impl HandoffGate {
             pend_max: p.pend_max,
             tau_o_floor_bind: p.tau_o_floor_turns as f64 / p.turns.max(1) as f64,
             unarmed_ref: self.timer_wanted.then_some(p.unarmed_ref),
+            tau_o_age_us: p.tau_o.held_age_us(now_us),
         };
         p.tau_o_floor_turns = 0;
         p.unarmed_ref = 0;
