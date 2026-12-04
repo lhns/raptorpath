@@ -38,6 +38,7 @@ struct Cfg {
     shed_all: bool,
     budget_frac: Option<f64>,
     dead_us: u64,
+    reorder_span: Option<u64>,
 }
 
 fn cfg() -> &'static Cfg {
@@ -60,8 +61,15 @@ fn cfg() -> &'static Cfg {
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .map_or(u64::MAX, |ms| ms * 1000);
-        Cfg { k, drop, budget_closed, shed_all, budget_frac, dead_us }
+        let reorder_span = std::env::var("RWM_TEST_TS_REORDER_SPAN").ok().and_then(|v| v.parse().ok());
+        Cfg { k, drop, budget_closed, shed_all, budget_frac, dead_us, reorder_span }
     })
+}
+
+/// The reorder buffer's held-span bound, overridden by
+/// `RWM_TEST_TS_REORDER_SPAN` (a sim shrinks it to reach the refusal).
+pub fn reorder_span(default: u64) -> u64 {
+    cfg().reorder_span.unwrap_or(default)
 }
 
 fn t_us() -> u64 {

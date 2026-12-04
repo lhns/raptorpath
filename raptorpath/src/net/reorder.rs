@@ -66,7 +66,7 @@ impl ReorderBuffer {
             timeout: Duration::from_millis(timeout_ms),
             max_buffered,
             reliable: false,
-            max_span: REORDER_MAX_SPAN,
+            max_span: Self::default_span(),
             refused: 0,
         }
     }
@@ -83,9 +83,30 @@ impl ReorderBuffer {
             timeout: Duration::ZERO, // unused: expiry never gives up on a hole
             max_buffered: usize::MAX,
             reliable: true,
-            max_span: REORDER_MAX_SPAN,
+            max_span: Self::default_span(),
             refused: 0,
         }
+    }
+
+    fn default_span() -> u64 {
+        #[cfg(feature = "test-seams")]
+        return crate::test_seams::reorder_span(REORDER_MAX_SPAN);
+        #[cfg(not(feature = "test-seams"))]
+        REORDER_MAX_SPAN
+    }
+
+    /// Whether a symbol whose highest seq is `top` may be fed to the decoder:
+    /// a symbol reaching `max_span` or more above the frontier is not fed at
+    /// all, so it is neither recorded nor acked and the sender's loss recovery
+    /// re-sends it once the frontier has advanced. Refusing after the decoder
+    /// had output the seq could never be undone (its dedup state keeps it).
+    pub fn admits_through(&self, top: u64) -> bool {
+        top < self.next_deliver_seq || top - self.next_deliver_seq < self.max_span
+    }
+
+    /// Count one symbol the caller declined to feed (see `admits_through`).
+    pub fn note_refused(&mut self) {
+        self.refused += 1;
     }
 
     /// Symbols refused for sitting `max_span` or more above the frontier.
