@@ -56,10 +56,10 @@ Per-symbol provenance is the paper's table. The choices the review asked to be s
 - **Degeneracy (a finding, not a fix).** Where P_fec has reached 1 at the argmin (ε̂ ≤ 0.03 with W ≥ 16 at c2's
   SRTTs), both remaining terms are t_sym times a function of r, so r_sat = √(B̂/(c(1−ε̂)W)) on the grid whatever
   t_sym is (0.255 at W = 64, 0.180 at W = 128, 0.125 at W = 256, for t_sym from 0.125× to 64× the c2 value). On the
-  c2 cell, t_sym's value is therefore degenerate in R04: only whether it is nonzero matters. D2 is a presence
-  defect, and mean against max cannot move r_sat there. CLAUDE.md (FORMULA-FIRST, MEASUREMENT DISCIPLINE 17/18) makes
-  a law degenerate over its operating range a defect finding needing a ledger verdict on R04; this branch does not
-  edit the ledger (§6).
+  c2 cell, t_sym's value would therefore be degenerate in R04: only whether it is nonzero would matter.
+  **Post hoc (§7.2), this does not hold in the engine:** on the sim's c2 cell `rsat` ranges 0.13–0.84 at W = 201,
+  so the live ε̂ and σ² are not always in the saturated regime the sweep assumed. The degeneracy is a hypothesis for
+  R04's ledger entry, not a finding; the paper text says so.
 - **N = 1 and N = 2:** per path, fed on the path's own acks; the law reads the worst-ε path's x̂ as it reads that
   path's EWMA today. Unit pins at N = 1 and N = 2 (§4).
 - **δ, ρ:** not inputs; no branch on either, on a hint or on N. H reads SRTT only.
@@ -144,8 +144,87 @@ own code on a paused clock. They do not stand in for the off-Bulk VM guard the d
 
 ## 6. Open
 
-- **Ledger verdict on R04 (not edited here).** t_sym is degenerate in r_sat at c2 (§2.1); after T-send, R04's
-  start-up value is set by ε̂, σ² and W alone. Also open: r_burst's T_rtt and `derive_window` keep the same cold
+- **R04's ledger entry (not edited here).** Whether t_sym's value matters to r_sat on live inputs is open (§2.1,
+  §7.2). Also open: r_burst's T_rtt and `derive_window` keep the same cold
   start (they read the EWMA; 0 until the first sample, then 8× low on the first sample), which this fix does not move.
 - **Shipping.** Compiling the switch into the release binary is a `binid: expected-change` and needs its own off-Bulk
   VM guard, batched with fixes that share its inputs (CLAUDE.md, process rules).
+
+## 7. Sim screen: results (2026-12-04)
+
+Rows ran at `ce1632fa` (the engine code is unchanged since; later commits touch tests, the L1 forwarding list and
+docs). Docker `rust:1-slim-bookworm`, release, `sim,test-seams`. Rows: `rate-startup-tsend/sim-screen.out`; scored as
+registered by `rate-startup-tsend/score.py` into `score.out`. All 36 runs ended `client_ok`. Tags: [sim] from the
+rows, [inferred] reasoning on them.
+
+| # | verdict | reading |
+|---|---|---|
+| P0 | held | switch off: `rsat` = 1.0 on every tick before 3.5 s in all 12 Realtime and Auto runs; first cap at 4.00 s everywhere |
+| P1a | held | switch on: first `rsat` < 1 on the 0.5 s tick in all 15 runs, `tsend=x` 9 900–22 800 sym/s there |
+| P1b | held | `rsat` < 1 on 0.944–1.000 of ticks to the end of sending |
+| P1c | **failed** | H's floor binds on 1.000 of ticks in `rt_g` and `au_g` but 0.00–0.89 in `rt_ng`, `au_ng`, `rt_main`: without the gate the queue lifts SRTT past 62.5 ms, so 8·SRTT > 0.5 s. The §2.2 premise (floor always binds at c2) is wrong for those arms; the clamp's bind fraction is arm-dependent, not degenerate |
+| P2a | held | `rt_g` cod/src[0, 5): 0.253 → 0.185, 0.263 → 0.186, 0.288 → 0.188 |
+| P2b | held | median reduction 0.077 (≥ 0.02) |
+| P2c | held | E = cod/src[0, 5) − cod/src[5, end): +0.067/+0.083/+0.098 → −0.002/+0.003/−0.006: start-up repair now sits at the steady value |
+| P2d | **failed** | the anchor term is bound at `cap` on 2 of 12 ticks in [0.5, 3.5) in 3 of 9 on-runs (`rt_g`/7, `rt_ng`/1, `rt_main`/7; 0.167 > 0.05); off, 0–6 of 12. Not read further: r_sat can sit above 0.5 at small W (§2.1, 0.51 at W = 16), which would let the 0.5 clamp bind [inferred] |
+| P2e | held | cod/src[0, 5) falls in every gate-off and main run (`rt_ng` −0.04, `rt_main` −0.03, `au_ng` −0.02) |
+| P2f | held | `au_g` unchanged (Δ ≤ 0.0002), `spare_bind` 0.994–1.000 both arms: T-send is invisible where the gate's predicate binds |
+| P3 | held | `bulk_main` bit-identical: same virt, cod/src and event count on all three seeds |
+| P4 | held | `rt_g` goodput ×1.0195, ×1.0269, ×1.0342 |
+
+- **Steady repair does not move** [sim]: cod/src[5, end) is within 0.006 between arms in every cell. T-send removes the
+  start-up excess only, as §6.3 of gate-realtime-goodput predicted for "D1 kept, T-send only".
+- **The owner's ratio** (reported, not predicted; the sim is not the VM) [sim]: `rt_g` against `rt_main`, 100 MB,
+  both switch off 0.998/0.994/0.986 (VM: 0.972); `rt_g` on against `rt_main` off 1.017/1.021/1.020; both on
+  1.006/1.011/1.008. T-send also raises main at Realtime (`rt_main` ×1.011, ×1.010, ×1.011) and `bbr_rs` gate-off
+  (×1.016, ×1.015, ×1.018), so it is not a gate-only fix: it changes main on every non-Bulk arm, as stated.
+- **Size against the VM** [inferred]: in the sim the switch-off start-up excess of `rt_g` (E ≈ +0.08) is smaller
+  than on the VM (cod/src 0–5 s about 0.30 against 0.26 steady); the sim's 2–3 % gain is a direction, not a VM
+  forecast. The VM guard (off-Bulk, CLAUDE.md) decides.
+- **Tick cadence (registration error).** §5 assumed 0.25 s `[SPAN]` ticks; they are 0.5 s apart (t = 0.0, 0.5,
+  1.0, …), so "by the 0.5 s tick" is the first tick after t = 0, [0.5, 3.5) holds 6 ticks and P2d's 0.167 is one tick
+  of six. The verdicts stand as scored.
+- **CI test** `tsend_caps_by_half_second` passes (10 MB, seed 42: off, no cap before 1 s; on, cap at 0.50 s with
+  x̂ = 22 446; cod/src 0.236 → 0.175).
+
+### 7.2 Post hoc reads of the dumps (after the rows; `rate-startup-tsend/posthoc.py`, `posthoc.out`)
+
+- **Law-level witness** [sim]: over [0.5, 3.5) the anchor term is bound at `sat` (R04's cap) on 4–6 of 6 ticks in
+  every Realtime on-run and on 0 of 6 in every off-run; the off-runs read `free` or `cap` there. Median `rr` falls
+  from 0.23–0.27 to 0.18–0.21 in `rt_g`. P2d's registered form failed, but the cap acts where it was meant to.
+- **The `cap` ticks with the switch on** [sim]: six ticks across `rt_g`, `rt_ng`, `rt_main` (t = 1.0–10.0 s) read
+  `a:mass/cap` with x̂ ≈ 22 600–23 000 and `rsat` 0.51–1.00: there r_sat itself sits at or above the 0.5 clamp, so
+  the clamp binds first. `rsat` = 1.0 with x̂ > 0 occurs once (`rt_g`/7, t = 2.5 s): the grid's top, which main also
+  reads on 4–8 % of VM ticks (ledger R04).
+- **The `rsat` = 1.0, x = 0 ticks** at the very end of 12 on-runs (t ≈ 8.6–9.4 s, `wsize=2`, `ack=1`) are the
+  receiver's ack sender, whose `[SPAN]` line precedes its `[DIAG]` and slips past the reader; that sender has no
+  window acks, so its meter is never fed. One tick per run enters P1b's denominator; no verdict moves.
+- **Degeneracy check** [sim]: at matched W = 201 in [4, 6] s, off (young EWMA t_sym) and on differ by up to 0.64 in
+  `rsat` on some ticks and match on others; the runs have diverged by then (different ε̂), so this neither confirms nor
+  refutes a t_sym effect, but the 0.13–0.84 range refutes "P_fec = 1 at the argmin on every tick" (§2.1).
+
+### 7.1 Identity of the off arm
+
+- Release binary, `cargo build --release --locked --bin raptorpath` from the crate dir (binid's command), Docker:
+  main `80f855f1` and this branch hash identically (§8). Nothing of T-send is compiled without `test-seams`, and every
+  edit to a release-compiled file sits on an existing line or after the file's last item.
+- `bulk_main` rows are bit-identical between arms (P3); the sim golden fingerprints (`sim_determinism`) pass.
+
+## 8. Verification
+
+- Release binary (`raptorpath/`, `cargo build --release --locked --bin raptorpath`, `CARGO_INCREMENTAL=0`, Docker
+  `rust:1-slim-bookworm`): main `80f855f1` and branch heads `ce1632fa` and `592b94b3` all
+  `9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5`. No `binid: expected-change` line: none is
+  intended.
+- Red: `rate-startup-tsend/red.log` (`d47bb06c`, `window_mean` stubbed): five of six new unit tests fail.
+- Green (`--lib --features test-seams`): every test passes except the two `rcvbuf` socket tests, which fail the same
+  way on main `80f855f1` in the same container (the container's socket buffer limit, not this change).
+  `decision_trace_pin` and `hotpath_pin` pass with no re-capture; the gate forwarding audit passes with
+  `RWM_RATE_TSEND` in `tools/l1/lib.sh` and its echo registered.
+- Sim, CI's command (`cargo test -p raptorpath --features sim,test-seams`, debug, `--cfg tokio_unstable`) at
+  `592b94b3`: `sim_determinism` 6 passed (golden fingerprints unchanged, no re-capture), `sim_rate_tsend` 3 passed
+  (5.5 s). `sim_rate_tsend` is added to CI's sim job; the unit tests need `test-seams`, which CI's lib jobs do not
+  enable.
+- **The switch is not live on the VM.** `tools/l1/lib.sh` forwards `RWM_RATE_TSEND` (the forwarding audit requires
+  it), but the release binary does not read it: a VM arm that sets it is the control until the switch is compiled
+  into release.
