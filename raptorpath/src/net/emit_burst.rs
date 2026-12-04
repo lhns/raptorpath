@@ -46,6 +46,26 @@ pub(crate) fn taper_recompute_due(
     !batching || !cached || cache_syms >= bound || age_us > max_age_us
 }
 
+/// [`taper_recompute_due`] for the sender's policy: `batching` is
+/// `emit_batch_on`, or on at every emission shape under `RWM_TAPER_CADENCE`.
+#[inline]
+pub(crate) fn taper_recompute_for(
+    pol: &super::sender_policy::SenderPolicy,
+    cached: bool,
+    cache_syms: usize,
+    age_us: u64,
+    max_age_us: u64,
+) -> bool {
+    taper_recompute_due(
+        pol.emit_batch_on,
+        cached,
+        cache_syms,
+        emit_burst_bound(pol.emit_burst),
+        age_us,
+        max_age_us,
+    )
+}
+
 /// Why a burst ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BurstEnd {
