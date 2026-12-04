@@ -264,6 +264,14 @@ impl H {
         Self::with_probe_rtt(1, K_PROBE_RTT_GAIN)
     }
 
+    fn with_cfg(f: impl FnOnce(BbrRsConfig) -> BbrRsConfig) -> Self {
+        let base = Instant::now();
+        let clock = Arc::new(AtomicU64::new(0));
+        let c = clock.clone();
+        let cfg = f(BbrRsConfig::with_clock(move || base + Duration::from_nanos(c.load(Ordering::Relaxed))));
+        Self { bbr: BbrRs::new(Arc::new(cfg), 1200), base, clock, pn: 0 }
+    }
+
     fn with_probe_rtt(rounds: u32, gain: f32) -> Self {
         let base = Instant::now();
         let clock = Arc::new(AtomicU64::new(0));
@@ -816,4 +824,34 @@ fn startup_does_not_exit_on_an_app_limited_round() {
     h.bbr.on_end_acks(h.at(t), 100 * 1200, false, Some(h.pn));
     assert_eq!(h.bbr.mode, Mode::Startup, "left Startup on a round whose packets were all sent app-limited");
     assert!(!h.bbr.is_at_full_bandwidth);
+}
+
+// ── bbrrs-idle-restart (C1): the sampler's pipe restart ──
+
+/// Two flights 180 ms apart on a drained pipe, both with a 10 ms loop time: 5 packets,
+/// then 10. Returns b-hat after each. The second flight reads 1.2 MB/s when its send
+/// burst and delivery clock restart at its first send; otherwise its sample spans the
+/// idle gap (a (gap + RTT) / RTT under-read) and the raise-only max filter never sees it.
+fn idle_gap_bhat(idle_restart: bool) -> (u64, u64) {
+    let mut h = H::with_cfg(|c| c.with_idle_restart(idle_restart));
+    h.event(20 * MS, 10 * MS, 5, false, 0);
+    let first = h.bbr.qcc().bw;
+    h.event(200 * MS, 10 * MS, 10, false, 0);
+    (first, h.bbr.qcc().bw)
+}
+
+#[test]
+fn idle_restart_reads_the_first_flight_after_an_idle_gap_at_its_own_rate() {
+    let (first, after) = idle_gap_bhat(true);
+    assert_eq!(first, 600_000, "5 x 1200 B over 10 ms");
+    assert_eq!(after, 1_200_000, "10 x 1200 B over 10 ms: the gap is not in the interval");
+}
+
+/// Bounds the defect the switch fixes: with it off the second flight's sample
+/// spans (gap + RTT) and b-hat does not move.
+#[test]
+fn without_idle_restart_the_first_flight_after_a_gap_spans_the_gap() {
+    let (first, after) = idle_gap_bhat(false);
+    assert_eq!(first, 600_000);
+    assert_eq!(after, first, "the gap-spanning sample (12000 B / 180 ms) is under the max");
 }
