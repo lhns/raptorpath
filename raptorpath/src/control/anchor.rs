@@ -569,7 +569,23 @@ impl SendRateAnchor {
     /// (now − H, now]. None during a clock-gap quarantine and until those buckets span
     /// H/4 (the `mean_rate` warm gate); the caller holds its last value.
     pub fn window_mean(&self, now: Instant, srtt: Duration) -> Option<f64> {
-        let _ = (now, srtt);
-        None // red stub
+        if self.in_quarantine(now) {
+            return None;
+        }
+        let h = window_s(srtt);
+        let cutoff = now.checked_sub(Duration::from_secs_f64(h));
+        let (mut c, mut d) = (0u64, 0.0f64);
+        for &(t, n, dt) in self.samples.iter() {
+            if cutoff.is_some_and(|k| t <= k) {
+                continue; // outside (now − H, now] (deque expiry is lazy)
+            }
+            c += n;
+            d += dt;
+        }
+        if d > 0.0 && d >= h / 4.0 {
+            Some(c as f64 / d)
+        } else {
+            None
+        }
     }
 }

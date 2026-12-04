@@ -144,6 +144,7 @@ mod tests {
         m.feed(t0, 0, SRTT);
         let (t, s) = run(&mut m, t0, 0, 10_000.0, Duration::from_millis(1), Duration::from_millis(600));
         let before = m.xhat();
+        assert!(before > 0.0, "warm before the idle gap");
         // 3 s with acks but no sends: every feed is skipped.
         let mut tt = t;
         for _ in 0..300 {
