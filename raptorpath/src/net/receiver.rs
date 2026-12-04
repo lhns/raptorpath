@@ -544,19 +544,22 @@ pub(crate) async fn run_receiver(
 
     // EVICT hold expiry on `$reorder`: drain the expired entries, account the
     // holes the frontier gave up (δ-honest shed: seqs the frontier passed
-    // minus entries actually delivered), run `$after` (the timer arm's gauge
-    // and `[SUCC]` sweep, which see the advanced frontier), then force-deliver
-    // the entries. `$label` is the receive loop's label (macro labels are
-    // hygienic): an unframable entry fails closed (ADR-0078).
+    // minus entries actually delivered; `$shed_on` is the call site's own
+    // `recv_shed_on` read, `$in_shed` its extra shed-gated gauge), run
+    // `$after` (the timer arm's `[SUCC]` sweep, which sees the advanced
+    // frontier), then force-deliver the entries. `$label` is the receive
+    // loop's label (macro labels are hygienic): an unframable entry fails
+    // closed (ADR-0078).
     macro_rules! expire_hold {
-        ($label:lifetime, $reorder:ident, $after:block) => {{
+        ($label:lifetime, $reorder:ident, $shed_on:expr, $in_shed:block, $after:block) => {{
             let shed_frontier_before = $reorder.next_deliver_seq();
             let expired = $reorder.drain_expired(crate::clock::now());
-            if recv_shed_on {
+            if $shed_on {
                 recv_shed_holes += $reorder
                     .next_deliver_seq()
                     .saturating_sub(shed_frontier_before)
                     .saturating_sub(expired.len() as u64);
+                $in_shed
             }
             $after
             for (dseq, ddata, _) in expired {
@@ -1040,9 +1043,8 @@ pub(crate) async fn run_receiver(
                 // (plus everything they unblock) so the tunnel never
                 // stalls on an unrecoverable symbol.
                 if let Some(ref mut reorder) = reorder_buf {
-                    expire_hold!('recv, reorder, {
-                        if recv_shed_on
-                            && recv_shed_diag
+                    expire_hold!('recv, reorder, recv_shed_on, {
+                        if recv_shed_diag
                             && recv_shed_diag_at.clock_elapsed() >= Duration::from_millis(500)
                         {
                             recv_shed_diag_at = crate::clock::now();
@@ -1053,6 +1055,7 @@ pub(crate) async fn run_receiver(
                                 recv_shed_budget_open,
                             );
                         }
+                    }, {
                         // `[SUCC]`: the hold-expiry give-up is the OTHER site
                         // the frontier can jump a hole at, and it is swept
                         // here rather than at the next arrival so an
@@ -1757,7 +1760,7 @@ pub(crate) async fn run_receiver(
                                 recv_shed_budget_open,
                             ));
                         }
-                        expire_hold!('recv, reorder, {});
+                        expire_hold!('recv, reorder, recv_shed_on, {}, {});
                     }
 
                     // ── Proactive-frontier diagnosis (RWM_FDIAG) ──────
