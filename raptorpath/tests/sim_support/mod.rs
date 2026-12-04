@@ -171,6 +171,7 @@ pub fn run(sc: &Scenario) -> ChildRun {
     let log = raw
         .lines()
         .filter(|l| !(l.contains("RCVBUF") || l.contains("finished in") || l.starts_with("[SIM] ") || l.starts_with("[SIMW] ") || l.starts_with("[SIMWD]")))
+        .map(host_independent)
         .collect::<Vec<_>>()
         .join("\n");
     let run = ChildRun {
@@ -338,6 +339,21 @@ pub fn child() {
         wall0.elapsed().as_secs_f64(),
         net.events.load(Relaxed)
     );
+}
+
+/// Drops the two diagnostic fields that read the host, not the seed, so the
+/// cross-OS log diff stays a determinism check once bbr_rs and the gate are the
+/// default (ADR-0086): `[QCC]`'s `qcns=` (the wall-clock cost of the controller
+/// read, ns) and `[CTLD]`'s `rxdrop<path>=` (the kernel socket drop counter,
+/// Linux only). Other lines pass untouched.
+fn host_independent(l: &str) -> String {
+    if !(l.contains(" qcns=") || l.contains(" rxdrop")) {
+        return l.to_string();
+    }
+    l.split_whitespace()
+        .filter(|t| !(t.starts_with("qcns=") || (t.starts_with("rxdrop") && t.contains('='))))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 // ── Paced source ─────────────────────────────────────────────────────────
