@@ -981,6 +981,162 @@ impl BbrRs {
         self.recovery_window = self.recovery_window.max(self.get_target_cwnd(1.0));
     }
 
+    /// v1 `bbr_update_min_rtt` on the event clock, plus the smoothed loop time.
+    /// Returns whether the min filter had expired before this event's refresh.
+    fn update_min_rtt(&mut self, a_e: Instant, r_e: Option<Duration>) -> bool {
+        #[cfg(test)]
+        {
+            self.rs.stamp_before = self.min_rtt_stamp;
+        }
+        let min_rtt_expired = self
+            .min_rtt_stamp
+            .is_some_and(|t| a_e.saturating_duration_since(t) > MIN_RTT_WINDOW);
+        if let Some(r_e) = r_e {
+            self.smoothed_loop = if self.smoothed_loop.is_zero() {
+                r_e
+            } else {
+                // 7/8 old + 1/8 new
+                (self.smoothed_loop * 7 + r_e) / 8
+            };
+            // In ProbeRtt the minimum is m̃ alone; m̂ stays the pre-expiry model
+            // the window is built on.
+            #[cfg(not(test))]
+            {
+                if self.mode != Mode::ProbeRtt && (self.min_rtt_stamp.is_none() || r_e <= self.min_rtt) {
+                    self.min_rtt = r_e;
+                    self.min_rtt_stamp = Some(a_e);
+                }
+            }
+            #[cfg(test)]
+            self.rev_min_update(a_e, r_e);
+        }
+
+        #[cfg(test)]
+        if self.min_rtt_stamp != self.rs.stamp_before {
+            // fill_evidence: R_u restarts with m-hat's stamp
+            self.rs.ru = Duration::ZERO;
+            self.rs.ev_restarts += 1;
+        }
+        min_rtt_expired
+    }
+
+    /// The event's delivery accounting and round clock. Returns
+    /// `(bytes acked in the event, excess acked, is_round_start)`.
+    fn update_round(
+        &mut self,
+        now: Instant,
+        a_e: Instant,
+        in_flight: u64,
+        app_limited: bool,
+        largest_packet_num_acked: Option<u64>,
+    ) -> (u64, u64, bool) {
+        if app_limited {
+            self.max_bandwidth.mark_app_limited(in_flight);
+        }
+        let bytes_acked = self.max_bandwidth.bytes_acked_this_window();
+        if self.mode == Mode::ProbeRtt {
+            self.probe_rtt_bytes += bytes_acked;
+        }
+        #[cfg(test)]
+        let agg_clock = if self.config.rev.aclock { now } else { a_e };
+        #[cfg(not(test))]
+        let agg_clock = {
+            let _ = now;
+            a_e
+        };
+        let excess_acked = self.ack_aggregation.update_ack_aggregation_bytes(
+            bytes_acked,
+            agg_clock,
+            self.round_count,
+            self.max_bandwidth.get_estimate(),
+        );
+        self.max_bandwidth.end_acks();
+        if let Some(largest_acked_packet) = largest_packet_num_acked {
+            self.max_acked_packet_number = largest_acked_packet;
+        }
+
+        let mut is_round_start = false;
+        if bytes_acked > 0 {
+            is_round_start =
+                self.max_acked_packet_number > self.current_round_trip_end_packet_number;
+            if is_round_start {
+                self.current_round_trip_end_packet_number = self.max_sent_packet_number;
+                self.round_count += 1;
+            }
+        }
+
+        #[cfg(test)]
+        {
+            if self.config.rev.a_linux {
+                self.linux_update(bytes_acked, a_e, is_round_start);
+            }
+            let al = app_limited || self.max_bandwidth.last_ack_app_limited();
+            self.evidence_round(a_e, is_round_start, bytes_acked, in_flight, al);
+        }
+        (bytes_acked, excess_acked, is_round_start)
+    }
+
+    /// The mode machine: recovery state, Startup's full-bandwidth test, Drain's
+    /// exit, ProbeRtt.
+    #[allow(clippy::too_many_arguments)]
+    fn update_model(
+        &mut self,
+        now: Instant,
+        a_e: Instant,
+        r_e: Option<Duration>,
+        in_flight: u64,
+        app_limited: bool,
+        is_round_start: bool,
+        min_rtt_expired: bool,
+    ) {
+        self.update_recovery_state(is_round_start);
+
+        if is_round_start && !self.is_at_full_bandwidth {
+            // an app-limited round, by quinn's ack-time bit or by its packets' send-time stamp
+            let round_app_limited = app_limited || self.max_bandwidth.last_ack_app_limited();
+            self.check_if_full_bw_reached(round_app_limited);
+        }
+
+        #[cfg(test)]
+        self.ld_update(r_e);
+        #[cfg(test)]
+        self.ub_round(r_e, in_flight);
+        self.maybe_exit_startup_or_drain(in_flight);
+
+        #[cfg(test)]
+        let rev_probertt = self.config.rev.probertt;
+        #[cfg(not(test))]
+        let rev_probertt = false;
+        #[cfg(test)]
+        let textbook = self.config.rev.textbook;
+        #[cfg(not(test))]
+        let textbook = false;
+        if textbook {
+            #[cfg(test)]
+            self.lx_probe_rtt(a_e, in_flight, min_rtt_expired);
+        } else if rev_probertt {
+            #[cfg(test)]
+            self.rev_probe_rtt(now, a_e, is_round_start, in_flight, app_limited);
+        } else {
+            self.maybe_enter_or_exit_probe_rtt(a_e, in_flight, min_rtt_expired, r_e);
+        }
+        #[cfg(not(test))]
+        let _ = now;
+        self.last_event_at = Some(a_e);
+    }
+
+    /// After the model is updated: the congestion window and the recovery window.
+    fn update_window(&mut self, bytes_acked: u64, excess_acked: u64, in_flight: u64) {
+        self.calculate_cwnd(bytes_acked, excess_acked);
+        self.calculate_recovery_window(bytes_acked, self.loss_state.lost_bytes, in_flight);
+
+        #[cfg(test)]
+        {
+            self.prev_in_flight_count = in_flight;
+        }
+        self.loss_state.reset();
+    }
+
     /// <https://datatracker.ietf.org/doc/html/draft-cardwell-iccrg-bbr-congestion-control#section-4.3.2.2>
     fn check_if_full_bw_reached(&mut self, app_limited: bool) {
         if app_limited {
@@ -1045,135 +1201,18 @@ impl Controller for BbrRs {
         }
         let event = self.event.take();
         let a_e = event.map_or_else(|| self.config.clk(), |e| e.a_e);
+        // r_e: the event's loop time, a_e - max s_k (`None` for an event with no ack callback).
+        let r_e = event.map(|e| a_e.saturating_duration_since(e.max_sent));
         #[cfg(test)]
-        {
-            self.rs.stamp_before = self.min_rtt_stamp;
-            if now != a_e {
-                self.rs.now_ne += 1;
-            }
+        if now != a_e {
+            self.rs.now_ne += 1;
         }
 
-        // v1 bbr_update_min_rtt on the event clock: r_e = a_e - max s_k.
-        let min_rtt_expired = self
-            .min_rtt_stamp
-            .is_some_and(|t| a_e.saturating_duration_since(t) > MIN_RTT_WINDOW);
-        if let Some(e) = event {
-            let r_e = a_e.saturating_duration_since(e.max_sent);
-            self.smoothed_loop = if self.smoothed_loop.is_zero() {
-                r_e
-            } else {
-                // 7/8 old + 1/8 new
-                (self.smoothed_loop * 7 + r_e) / 8
-            };
-            // In ProbeRtt the minimum is m̃ alone; m̂ stays the pre-expiry model
-            // the window is built on.
-            #[cfg(not(test))]
-            {
-                if self.mode != Mode::ProbeRtt && (self.min_rtt_stamp.is_none() || r_e <= self.min_rtt) {
-                    self.min_rtt = r_e;
-                    self.min_rtt_stamp = Some(a_e);
-                }
-            }
-            #[cfg(test)]
-            self.rev_min_update(a_e, r_e);
-        }
-
-        #[cfg(test)]
-        if self.min_rtt_stamp != self.rs.stamp_before {
-            // fill_evidence: R_u restarts with m-hat's stamp
-            self.rs.ru = Duration::ZERO;
-            self.rs.ev_restarts += 1;
-        }
-        if app_limited {
-            self.max_bandwidth.mark_app_limited(in_flight);
-        }
-        let bytes_acked = self.max_bandwidth.bytes_acked_this_window();
-        if self.mode == Mode::ProbeRtt {
-            self.probe_rtt_bytes += bytes_acked;
-        }
-        #[cfg(test)]
-        let agg_clock = if self.config.rev.aclock { now } else { a_e };
-        #[cfg(not(test))]
-        let agg_clock = a_e;
-        let excess_acked = self.ack_aggregation.update_ack_aggregation_bytes(
-            bytes_acked,
-            agg_clock,
-            self.round_count,
-            self.max_bandwidth.get_estimate(),
-        );
-        self.max_bandwidth.end_acks();
-        if let Some(largest_acked_packet) = largest_packet_num_acked {
-            self.max_acked_packet_number = largest_acked_packet;
-        }
-
-        let mut is_round_start = false;
-        if bytes_acked > 0 {
-            is_round_start =
-                self.max_acked_packet_number > self.current_round_trip_end_packet_number;
-            if is_round_start {
-                self.current_round_trip_end_packet_number = self.max_sent_packet_number;
-                self.round_count += 1;
-            }
-        }
-
-        #[cfg(test)]
-        {
-            if self.config.rev.a_linux {
-                self.linux_update(bytes_acked, a_e, is_round_start);
-            }
-            let al = app_limited || self.max_bandwidth.last_ack_app_limited();
-            self.evidence_round(a_e, is_round_start, bytes_acked, in_flight, al);
-        }
-
-        self.update_recovery_state(is_round_start);
-
-        if is_round_start && !self.is_at_full_bandwidth {
-            // an app-limited round, by quinn's ack-time bit or by its packets' send-time stamp
-            let round_app_limited = app_limited || self.max_bandwidth.last_ack_app_limited();
-            self.check_if_full_bw_reached(round_app_limited);
-        }
-
-        #[cfg(test)]
-        self.ld_update(event.map(|e| a_e.saturating_duration_since(e.max_sent)));
-        #[cfg(test)]
-        self.ub_round(event.map(|e| a_e.saturating_duration_since(e.max_sent)), in_flight);
-        self.maybe_exit_startup_or_drain(in_flight);
-
-        #[cfg(test)]
-        let rev_probertt = self.config.rev.probertt;
-        #[cfg(not(test))]
-        let rev_probertt = false;
-        #[cfg(test)]
-        let textbook = self.config.rev.textbook;
-        #[cfg(not(test))]
-        let textbook = false;
-        if textbook {
-            #[cfg(test)]
-            self.lx_probe_rtt(a_e, in_flight, min_rtt_expired);
-        } else if rev_probertt {
-            #[cfg(test)]
-            self.rev_probe_rtt(now, a_e, is_round_start, in_flight, app_limited);
-        } else {
-            self.maybe_enter_or_exit_probe_rtt(
-                a_e,
-                in_flight,
-                min_rtt_expired,
-                event.map(|e| a_e.saturating_duration_since(e.max_sent)),
-            );
-        }
-        #[cfg(not(test))]
-        let _ = now;
-        self.last_event_at = Some(a_e);
-
-        // After the model is updated, recalculate the congestion window.
-        self.calculate_cwnd(bytes_acked, excess_acked);
-        self.calculate_recovery_window(bytes_acked, self.loss_state.lost_bytes, in_flight);
-
-        #[cfg(test)]
-        {
-            self.prev_in_flight_count = in_flight;
-        }
-        self.loss_state.reset();
+        let min_rtt_expired = self.update_min_rtt(a_e, r_e);
+        let (bytes_acked, excess_acked, is_round_start) =
+            self.update_round(now, a_e, in_flight, app_limited, largest_packet_num_acked);
+        self.update_model(now, a_e, r_e, in_flight, app_limited, is_round_start, min_rtt_expired);
+        self.update_window(bytes_acked, excess_acked, in_flight);
     }
 
     fn on_congestion_event(
