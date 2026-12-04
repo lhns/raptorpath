@@ -98,4 +98,5 @@ for s in seeds:
     a, b, m0, m1 = g("rt_g", 0, s), g("rt_g", 1, s), g("rt_main", 0, s), g("rt_main", 1, s)
     if a and b and m0 and m1:
         w(f"- seed {s}: G off / main off {m0['virt'] / a['virt']:.4f}; G on / main off {m0['virt'] / b['virt']:.4f}; G on / main on {m1['virt'] / b['virt']:.4f}")
+sys.stdout.reconfigure(encoding="utf-8")
 print("\n".join(out))
