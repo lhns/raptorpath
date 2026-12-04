@@ -3395,16 +3395,16 @@ mod close_code_tests {
         let v0 = PathView::new(0, "client", "main".into());
         let v1 = PathView::new(1, "client", "main".into());
         let mut b = TxBatch::new();
-        let mut fills = 0;
-        let mut fill = |views: Vec<(PathId, Arc<PathView>)>, b: &mut TxBatch, e: u64| {
+        let fills = std::cell::Cell::new(0);
+        let fill = |views: Vec<(PathId, Arc<PathView>)>, b: &mut TxBatch, e: u64| {
             b.refresh_views(e, || {
-                fills += 1;
+                fills.set(fills.get() + 1);
                 views
             });
         };
         fill(vec![(0, v0.clone()), (1, v1.clone())], &mut b, 0);
         fill(vec![], &mut b, 0);
-        assert_eq!(fills, 1, "same epoch: no refill");
+        assert_eq!(fills.get(), 1, "same epoch: no refill");
         assert_eq!(b.cached_wire_rtt(0), None, "no publish yet");
         v1.rtt_us.store(7_000, Relaxed);
         v1.snap.store(true, Relaxed);
@@ -3412,7 +3412,7 @@ mod close_code_tests {
         assert_eq!(b.cached_wire_rtt(1), Some(Duration::from_micros(7_000)));
         assert_eq!(b.cached_wire_rtt(9), None, "unknown path");
         fill(vec![(0, v0)], &mut b, 1);
-        assert_eq!(fills, 2);
+        assert_eq!(fills.get(), 2);
         assert_eq!(b.cached_wire_rtt(1), None, "a removed path drops out at the new epoch");
     }
 
@@ -3442,7 +3442,7 @@ mod close_code_tests {
         let mk = || Box::pin(Gate { polls: polls.clone(), open: open.clone(), wake: wake.clone() }) as BoxFut<'static, _>;
         let wakes = SideWakes::new();
         let (mut uni, mut rejoin, mut accept) = (Some(mk()), None, None);
-        let mut pass = |uni: &mut Option<_>, rejoin: &mut Option<RejoinFut>, accept: &mut Option<AcceptFut<'_>>| {
+        let pass = |uni: &mut Option<_>, rejoin: &mut Option<RejoinFut>, accept: &mut Option<AcceptFut<'_>>| {
             let mut f = Box::pin(side_poll(uni, rejoin, accept, &wakes));
             f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
         };
