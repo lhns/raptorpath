@@ -1106,7 +1106,10 @@ impl BbrRs {
     ) {
         self.update_recovery_state(is_round_start);
 
-        if is_round_start && !self.is_at_full_bandwidth {
+        // Rounds inside ProbeRtt run at the ProbeRtt window: flat bandwidth there says
+        // nothing about the pipe (the app-limited mark is not affected).
+        let nofull = self.config.probe_rtt_nofull && self.mode == Mode::ProbeRtt;
+        if is_round_start && !self.is_at_full_bandwidth && !nofull {
             // an app-limited round, by quinn's ack-time bit or by its packets' send-time stamp
             let round_app_limited = app_limited || self.max_bandwidth.last_ack_app_limited();
             self.check_if_full_bw_reached(round_app_limited);
@@ -1356,6 +1359,10 @@ pub struct BbrRsConfig {
     /// burst and delivery clock when the pipe drained (in-flight 0 at an ACK
     /// event's end), as BBR does at `packets_in_flight == 0`. An experiment arm, not a dial.
     idle_restart: bool,
+    /// `RWM_BBRRS_PROBERTT_NOFULL` (off): Startup's full-bandwidth test does not
+    /// run on rounds taken inside ProbeRtt (their window is the ProbeRtt window,
+    /// so flat bandwidth there is not evidence of a full pipe). An experiment arm, not a dial.
+    probe_rtt_nofull: bool,
     /// Test-only override of the ProbeRtt window factor f (mutation checks).
     #[cfg(test)]
     probe_rtt_gain: f32,
@@ -1369,6 +1376,9 @@ pub struct BbrRsConfig {
 
 /// Name of the env var behind [`BbrRsConfig::idle_restart`].
 const IDLE_RESTART_ENV: &str = "RWM_BBRRS_IDLE_RESTART";
+
+/// Name of the env var behind [`BbrRsConfig::probe_rtt_nofull`].
+const PROBE_RTT_NOFULL_ENV: &str = "RWM_BBRRS_PROBERTT_NOFULL";
 
 /// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
 const PROBE_RTT_ROUNDS_ENV: &str = "RWM_BBR_PROBERTT_ROUNDS";
@@ -1385,6 +1395,7 @@ impl Default for BbrRsConfig {
             clock: None,
             probe_rtt_rounds: resolve_probe_rtt_rounds(std::env::var(PROBE_RTT_ROUNDS_ENV).ok().as_deref()),
             idle_restart: crate::config::env_flag(IDLE_RESTART_ENV, false),
+            probe_rtt_nofull: crate::config::env_flag(PROBE_RTT_NOFULL_ENV, false),
             #[cfg(test)]
             probe_rtt_gain: K_PROBE_RTT_GAIN,
             #[cfg(test)]
@@ -1417,6 +1428,13 @@ impl BbrRsConfig {
         self
     }
 
+    /// `RWM_BBRRS_PROBERTT_NOFULL` under test.
+    #[cfg(test)]
+    pub(crate) fn with_probe_rtt_nofull(mut self, on: bool) -> Self {
+        self.probe_rtt_nofull = on;
+        self
+    }
+
     /// The reversion switches under test.
     #[cfg(test)]
     pub(crate) fn with_rev(mut self, rev: Rev) -> Self {
@@ -1432,6 +1450,11 @@ impl BbrRsConfig {
     /// `RWM_BBRRS_IDLE_RESTART`, for the construction echo.
     pub(crate) fn idle_restart(&self) -> bool {
         self.idle_restart
+    }
+
+    /// `RWM_BBRRS_PROBERTT_NOFULL`, for the construction echo.
+    pub(crate) fn probe_rtt_nofull(&self) -> bool {
+        self.probe_rtt_nofull
     }
 
     fn clk(&self) -> Instant {
