@@ -46,8 +46,12 @@ fn a_hole_held_open_costs_at_most_one_timer_request_per_refresh() {
         k_ev("fill"),
         k_ev("pass"),
         r.outcome,
-        r.log.lines().filter(|l| l.starts_with("[SUCC]") || l.starts_with("[RFA]") || l.starts_with("[WEDGE]")).last().unwrap_or("-")
+        r.log.lines().filter(|l| l.starts_with("[SUCC]")).last().unwrap_or("-")
     );
+    for tag in ["[WEDGE]", "[RANK]", "[LATE]", "[ACCT-RX]"] {
+        println!("{}", r.log.lines().filter(|l| l.starts_with(tag)).last().unwrap_or("-"));
+    }
+    println!("{}", r.log.lines().filter(|l| l.starts_with("[DIAG]")).last().unwrap_or("-"));
     // Executes: arm on, and the request path ran.
     let req = gauge::require(&r.log, "[REQ] ", "no [REQ] line");
     println!("{req}\n{}", r.log.lines().filter(|l| l.starts_with("[FCAUSE]")).collect::<Vec<_>>().join("\n"));
