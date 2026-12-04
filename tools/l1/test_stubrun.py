@@ -4064,7 +4064,7 @@ def caseRJ(plan, path):
         voids = {st: re.search(r"^REJOINVOIDS stage=%s (.*)$" % st, sc[st], re.M) for st in RJSTAGES}
         if path == "scorer-fault":
             check(f"{tag}: the scorer raises in every stage: each stage dir carries ABORT-SCORE and an ABORT-SCORE line in score.txt, NO REJOINSTAGE label is printed (a fault is never a label), the era says ABORT-SCORE, and REJOINFINAL reads ABORT-SCORE (not HOLDS)",
-                  all(os.path.exists(os.path.join(sd[st], "ABORT-SCORE")) and "ABORT-SCORE" in sc[st] and "REJOINSTAGE" not in sc[st] for st in RJSTAGES) and "ABORT-SCORE stage" in e and not any(stage[st] for st in RJSTAGES) and "REJOINFINAL" in sc_all and "HOLDS" not in sc_all,
+                  all(os.path.exists(os.path.join(sd[st], "ABORT-SCORE")) and "ABORT-SCORE" in sc[st] and "REJOINSTAGE" not in sc[st] for st in RJSTAGES) and "ABORT-SCORE stage" in e and not any(stage[st] for st in RJSTAGES) and "REJOINFINAL" in sc_all and re.search(r"^REJOINFINAL UNKNOWN .*o2=ABORT-SCORE o2s=ABORT-SCORE o1s=ABORT-SCORE", sc_all, re.M) is not None,
                   (rc, [sc[st][-200:] for st in RJSTAGES], sc_all[-300:], tail(out + e, 6)))
             EXECUTED.add((plan, path))
             return
@@ -4100,11 +4100,11 @@ def caseRJ(plan, path):
                   and final and final.group(1) == want_f[path] and re.search(r"^REJOINFINAL \S+(?: \S+)? t=%s o2=HOLDS" % re.escape(want_t[path]), sc_all, re.M) is not None, (tstage and tstage.group(0), final and final.group(0), tl[-500:], sc["t"][-700:]))
             tcl = dict(re.findall(r"^REJOINCLAUSE stage=t (\S+?)=(\S+) ", sc["t"], re.M))
             exp_cl = {"full": {}, "t-s-bringup-fail": {"completes/auto": "FAIL", "completes/realtime": "FAIL", "pipe/auto": "UNREAD", "pipe/realtime": "UNREAD"}, "t-s-incomplete": {"completes/auto": "FAIL", "completes/realtime": "FAIL"}, "t-mixed-up": {"mixed/B-client-S-server": "FAIL", "mixed/S-client-B-server": "FAIL"},
-                      "t-s-refused": {"refused/auto": "FAIL", "refused/realtime": "FAIL"}, "t-no-refusal-text": {"mixed/B-client-S-server": "UNREAD", "mixed/S-client-B-server": "UNREAD"}, "t-both-bringup-fail": {"completes/auto": "UNREAD", "completes/realtime": "UNREAD"}}[path]
+                      "t-s-refused": {"refused/auto": "FAIL", "refused/realtime": "FAIL"}, "t-no-refusal-text": {"mixed/B-client-S-server": "UNREAD", "mixed/S-client-B-server": "UNREAD"}, "t-both-bringup-fail": {"completes/auto": "UNREAD", "completes/realtime": "UNREAD", "pipe/auto": "UNREAD", "pipe/realtime": "UNREAD"}}[path]
             check(f"{tag}: the clause that fails is the one the defect breaks (and only those): {exp_cl or 'none: every clause ok'}", {k: v for k, v in tcl.items() if v != "ok"} == exp_cl and len(tcl) == 8, (tcl, exp_cl))
             if path == "t-s-bringup-fail" or path == "t-both-bringup-fail":
                 check(f"{tag}: tun_bulk.sh's TUN-BRINGUP-FAIL is kept and read: ABORT-BRINGUP-T lines in T's score (S only for s-bringup-fail; every transfer invocation for both-bringup-fail)",
-                      sc["t"].count("ABORT-BRINGUP-T") == (2 if path == "t-s-bringup-fail" else 4) and "STOPS-REJOIN" in sc["t"] and "TUN-BRINGUP-FAIL=" in sc["t"], sc["t"][-500:])
+                      len(re.findall(r"^ABORT-BRINGUP-T seat=", sc["t"], re.M)) == (2 if path == "t-s-bringup-fail" else 4) and "STOPS-REJOIN" in sc["t"] and "TUN-BRINGUP-FAIL=" in sc["t"], sc["t"][-500:])
         void_tok = {"void-no-outage": "VOID-NO-OUTAGE", "void-short": "VOID-SHORT", "void-stall": "VOID-STALL", "void-harness": "VOID-HARNESS"}
         if path == "full":
             check(f"{tag}: clean rows: every row VALID, no replacement, REJOINSTAGE HOLDS for o2, o2s, o1s, REJOINFINAL HOLDS, the ledgers carry BLK-KEPT stamps and the score files list per-row clauses",
