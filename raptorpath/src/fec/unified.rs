@@ -1227,7 +1227,7 @@ mod fast_path_tests {
                 let mut p = vec![0u8; 30];
                 rng.fill(&mut p[..]);
                 feed.push(enc.add_source(&p));
-                if rng.gen::<f64>() < 0.5 && i > 6 {
+                if rng.gen::<f64>() < 0.5 && i > 12 {
                     let w = 3 + (rng.gen::<u64>() % 9);
                     let r = enc.generate_repair_range(i + 1 - w, w as u16).unwrap();
                     let cw = (rng.gen::<u64>() % (w + 1)) as u16;
