@@ -343,6 +343,62 @@ mod tests {
         assert_eq!((r, s, race), (0, 0, 0));
     }
 
+    /// A small control datagram at the front, transmitted alone: quinn then
+    /// still holds more than `cap`, so a full read after a synced hand-off
+    /// does not mean "exactly cap" and the transmitted count is needed (the
+    /// front entry fits in the overshoot, though no prefix sums to it).
+    #[test]
+    fn a_small_transmitted_front_entry_does_not_hide_an_eviction() {
+        let seq = [
+            (1200, 0, 0),
+            (60, NO_SEQ, 0),
+            (1200, 1, 0),
+            (1200, 2, 0),
+            (1200, 3, 0),
+            (60, NO_SEQ, 1),
+            (1200, 4, 0),
+            (1200, 5, 0),
+        ];
+        let (got, _log, q) = run(&seq, 2500);
+        let want: Vec<u64> = q.evicted.iter().copied().filter(|&t| t != NO_SEQ).collect();
+        assert_eq!(want, vec![0, 1, 2], "the vector must evict data 0, 1, 2");
+        assert_eq!(got, want);
+    }
+
+    /// Mixed sizes (control datagrams among data of several sizes), random
+    /// transmits between hand-offs, several capacities: the log is exactly
+    /// quinn's evicted data sequences and the drain check reads 0.
+    #[test]
+    fn the_replay_is_exact_on_mixed_sizes_against_the_quinn_model() {
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut rnd = move |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
+        for cap in [2500usize, 3000, 12_345, 65_536] {
+            for round in 0..20 {
+                let mut seq = Vec::new();
+                let mut s = 0u64;
+                for _ in 0..3000 {
+                    let tx = usize::from(rnd(2) == 0) * (1 + rnd(2) as usize);
+                    if rnd(10) < 3 {
+                        seq.push((60, NO_SEQ, tx));
+                    } else {
+                        seq.push(([1200usize, 1265, 600, 1279][rnd(4) as usize], s, tx));
+                        s += 1;
+                    }
+                }
+                let (got, log, q) = run(&seq, cap);
+                let want: Vec<u64> = q.evicted.iter().copied().filter(|&t| t != NO_SEQ).collect();
+                assert!(!want.is_empty(), "cap {cap} round {round}: the cell must evict");
+                assert_eq!(got, want, "cap {cap} round {round}");
+                assert_eq!(log.counts().4, 0);
+            }
+        }
+    }
+
     /// The same at a capacity no prefix of the queue can sum to: every full
     /// read after a synced hand-off skips the transmitted count (the
     /// unambiguous branch), and the log is still exactly quinn's evictions.
