@@ -819,3 +819,36 @@ impl AcctRx {
     #[inline(always)]
     pub(super) fn exit_line(&self, _frontier: u64, _holes_given_up: u64) {}
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A process-uptime-sized clock base: the print window must be measured
+    /// from the run start, not from zero.
+    const START: u64 = 5_000_000_000;
+
+    /// The first `[WIDLE]` window is one second long, not the process uptime:
+    /// no line at the first arrival, one a second after the start, and the
+    /// derived inter-arrival estimate is that window over its arrivals.
+    #[test]
+    fn widle_first_window_is_measured_from_the_run_start() {
+        let mut w = Widle::new(START, true);
+        assert_eq!(w.on_arrival(START + 1_000), None, "first arrival closes no window");
+        assert_eq!(w.on_arrival(START + 500_000), None);
+        let line = w.on_arrival(START + 1_000_500).expect("window closes after 1 s");
+        assert!(line.contains(" evt=333500us "), "evt = 1_000_500 us / 3 arrivals: {line}");
+    }
+
+    /// The printed line, byte for byte, with the derived gauge off.
+    #[test]
+    fn widle_line_text_is_pinned() {
+        let mut w = Widle::new(START, false);
+        assert_eq!(w.on_arrival(START + 1_000), None);
+        assert_eq!(w.on_arrival(START + 5_000), None);
+        assert_eq!(
+            w.on_arrival(START + 1_000_000).as_deref(),
+            Some("[WIDLE] idle=999ms/2/mx995ms arr=3"),
+        );
+    }
+}
