@@ -1,0 +1,40 @@
+# python b1_rows.py "diag-ld/*-B-*-c.log"   (69b stage a, diag-ld.tgz)
+c2-100@def-B-s42-r1-a1-c.log  rtt med 246 floor-proxy 0.03  infl5 med 114.5 ticks 232 nonzero 0.97  tcount all 0.063 flat 0.15 (76 pairs)  cwnd t_cap 11.5 at_cap 0.83 ramp_mean 460  full0 0
+c2-100@def-B-s42-r2-a1-c.log  rtt med 247 floor-proxy 0.12  infl5 med 135 ticks 233 nonzero 0.97  tcount all 0.071 flat 0.13 (88 pairs)  cwnd t_cap 20.5 at_cap 0.69 ramp_mean 356  full0 0
+c2-100@def-B-s42-r3-a1-c.log  rtt med 247 floor-proxy 0.04  infl5 med 156 ticks 231 nonzero 0.96  tcount all 0.078 flat 0.13 (94 pairs)  cwnd t_cap 20.3 at_cap 0.69 ramp_mean 483  full0 0
+c2-100@def-B-s7-r1-a1-c.log  rtt med 249 floor-proxy 0.02  infl5 med 133.5 ticks 232 nonzero 0.97  tcount all 0.066 flat 0.14 (93 pairs)  cwnd t_cap 19.6 at_cap 0.70 ramp_mean 802  full0 0
+c2-100@def-B-s7-r2-a1-c.log  rtt med 250 floor-proxy 0.02  infl5 med 139 ticks 233 nonzero 0.96  tcount all 0.068 flat 0.14 (94 pairs)  cwnd t_cap 20.6 at_cap 0.69 ramp_mean 572  full0 0
+c2-100@def-B-s7-r3-a1-c.log  rtt med 247 floor-proxy 0.02  infl5 med 138 ticks 233 nonzero 0.97  tcount all 0.068 flat 0.12 (79 pairs)  cwnd t_cap 13.3 at_cap 0.80 ramp_mean 592  full0 0
+c8-100@def-B-s42-r1-a1-c.log  rtt med 419 floor-proxy 0.01  infl5 med 2048.5 ticks 196 nonzero 0.99  tcount all 0.400 flat 0.57 (86 pairs)  cwnd t_cap 13.8 at_cap 0.76 ramp_mean 2041  full0 2642
+c8-100@def-B-s42-r2-a1-c.log  rtt med 382 floor-proxy 0.00  infl5 med 1100 ticks 195 nonzero 0.99  tcount all 0.110 flat 0.16 (61 pairs)  cwnd t_cap 12.5 at_cap 0.78 ramp_mean 2508  full0 15093
+c8-100@def-B-s42-r3-a1-c.log  rtt med 397 floor-proxy 0.01  infl5 med 1619.5 ticks 198 nonzero 0.98  tcount all 0.224 flat 0.45 (61 pairs)  cwnd t_cap 12.5 at_cap 0.58 ramp_mean 2072  full0 20875
+c8-100@def-B-s7-r1-a1-c.log  rtt med 376 floor-proxy 0.00  infl5 med 2032 ticks 195 nonzero 0.99  tcount all 0.254 flat 0.44 (45 pairs)  cwnd t_cap 13.0 at_cap 0.52 ramp_mean 2903  full0 24890
+c8-100@def-B-s7-r2-a1-c.log  rtt med 413 floor-proxy 0.01  infl5 med 877 ticks 198 nonzero 0.98  tcount all 0.159 flat 0.17 (74 pairs)  cwnd t_cap 24.3 at_cap 0.57 ramp_mean 1606  full0 19209
+c8-100@def-B-s7-r3-a1-c.log  rtt med 386 floor-proxy 0.01  infl5 med 1365 ticks 200 nonzero 0.99  tcount all 0.217 flat 0.44 (54 pairs)  cwnd t_cap 16.3 at_cap 0.44 ramp_mean 1676  full0 34011
+# python b1_rows.py "diag-ld/*-B-*-c.log"   (69b stage rt, diag-ld.tgz)
+c2-100@def-B-s42-r1-a1-c.log  rtt med 114 floor-proxy 0.17  infl5 med 339 ticks 27 nonzero 0.96  tcount all 0.148 flat 0.37 (21 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 1684  full0 0
+c2-100@def-B-s42-r2-a1-c.log  rtt med 96 floor-proxy 0.04  infl5 med 401 ticks 26 nonzero 1.00  tcount all 0.251 flat 0.47 (24 pairs)  cwnd t_cap 10.8 at_cap 0.07 ramp_mean 2098  full0 0
+c2-100@def-B-s42-r3-a1-c.log  rtt med 112 floor-proxy 0.07  infl5 med 276 ticks 27 nonzero 0.96  tcount all 0.170 flat 0.25 (22 pairs)  cwnd t_cap 11.3 at_cap 0.05 ramp_mean 1542  full0 0
+c2-100@def-B-s42-r4-a1-c.log  rtt med 111 floor-proxy 0.02  infl5 med 294 ticks 26 nonzero 0.96  tcount all 0.104 flat 0.27 (25 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 1606  full0 0
+c2-100@def-B-s42-r5-a1-c.log  rtt med 112 floor-proxy 0.04  infl5 med 345 ticks 26 nonzero 1.00  tcount all 0.109 flat 0.26 (20 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 1598  full0 0
+c2-100@def-B-s42-r6-a1-c.log  rtt med 107 floor-proxy 0.09  infl5 med 839 ticks 27 nonzero 1.00  tcount all 0.122 flat 0.55 (12 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 1801  full0 0
+c2-100@def-B-s7-r1-a1-c.log  rtt med 100 floor-proxy 0.09  infl5 med 252 ticks 27 nonzero 0.96  tcount all 0.127 flat 0.38 (15 pairs)  cwnd t_cap 10.5 at_cap 0.12 ramp_mean 1477  full0 0
+c2-100@def-B-s7-r2-a1-c.log  rtt med 104 floor-proxy 0.21  infl5 med 399.5 ticks 28 nonzero 1.00  tcount all 0.103 flat 0.47 (20 pairs)  cwnd t_cap 10.3 at_cap 0.16 ramp_mean 1658  full0 0
+c2-100@def-B-s7-r3-a1-c.log  rtt med 117 floor-proxy 0.02  infl5 med 343 ticks 27 nonzero 0.96  tcount all 0.334 flat 0.25 (19 pairs)  cwnd t_cap 10.5 at_cap 0.12 ramp_mean 2029  full0 0
+c2-100@def-B-s7-r4-a1-c.log  rtt med 114 floor-proxy 0.04  infl5 med 217 ticks 27 nonzero 0.96  tcount all 0.048 flat 0.56 (16 pairs)  cwnd t_cap 11.3 at_cap 0.05 ramp_mean 1837  full0 0
+c2-100@def-B-s7-r5-a1-c.log  rtt med 112 floor-proxy 0.13  infl5 med 513 ticks 27 nonzero 0.96  tcount all 0.188 flat 0.52 (16 pairs)  cwnd t_cap 11.5 at_cap 0.02 ramp_mean 1750  full0 0
+c2-100@def-B-s7-r6-a1-c.log  rtt med 110 floor-proxy 0.13  infl5 med 191 ticks 27 nonzero 0.96  tcount all 0.086 flat 0.41 (20 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 1390  full0 0
+# python b1_rows.py "diag-ld/*-B-*-c.log"   (69b stage p, diag-ld.tgz)
+c2-100@def-B-s42-r1-a1-c.log  rtt med 17 floor-proxy 1.00  infl5 med 38 ticks 220 nonzero 0.96  tcount all 0.279 flat 0.82 (1 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 492  full0 0
+c2-100@def-B-s42-r2-a1-c.log  rtt med 17 floor-proxy 1.00  infl5 med 30 ticks 220 nonzero 0.99  tcount all 0.221 flat - (0 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 416  full0 0
+c2-100@def-B-s42-r3-a1-c.log  rtt med 17 floor-proxy 1.00  infl5 med 33 ticks 221 nonzero 0.98  tcount all 0.246 flat - (0 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 669  full0 0
+c2-100@def-B-s7-r1-a1-c.log  rtt med 17 floor-proxy 1.00  infl5 med 31 ticks 220 nonzero 0.99  tcount all 0.228 flat 0.53 (1 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 577  full0 0
+c2-100@def-B-s7-r2-a1-c.log  rtt med 17 floor-proxy 0.99  infl5 med 29.5 ticks 220 nonzero 0.99  tcount all 0.216 flat 0.62 (3 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 522  full0 0
+c2-100@def-B-s7-r3-a1-c.log  rtt med 17 floor-proxy 0.98  infl5 med 34.5 ticks 220 nonzero 1.00  tcount all 0.250 flat - (0 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 668  full0 0
+# python b1_rows.py "diag-ld/*-B-*-c.log"   (69b stage l, diag-ld.tgz)
+c2-100@def-B-s42-r1-a1-c.log  rtt med 12 floor-proxy 1.00  infl5 med 0 ticks 216 nonzero 0.35  tcount all 1.000 flat - (0 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 158  full0 0
+c2-100@def-B-s42-r2-a1-c.log  rtt med 11 floor-proxy 1.00  infl5 med 0 ticks 216 nonzero 0.41  tcount all 1.000 flat - (0 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 111  full0 0
+c2-100@def-B-s42-r3-a1-c.log  rtt med 12 floor-proxy 1.00  infl5 med 0 ticks 216 nonzero 0.38  tcount all 1.000 flat - (0 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 102  full0 0
+c2-100@def-B-s7-r1-a1-c.log  rtt med 11 floor-proxy 1.00  infl5 med 0 ticks 215 nonzero 0.40  tcount all 1.000 flat - (0 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 188  full0 0
+c2-100@def-B-s7-r2-a1-c.log  rtt med 12 floor-proxy 1.00  infl5 med 0 ticks 216 nonzero 0.34  tcount all 1.000 flat - (0 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 148  full0 0
+c2-100@def-B-s7-r3-a1-c.log  rtt med 11 floor-proxy 1.00  infl5 med 0 ticks 216 nonzero 0.34  tcount all 1.000 flat - (0 pairs)  cwnd t_cap None at_cap 0.00 ramp_mean 188  full0 0

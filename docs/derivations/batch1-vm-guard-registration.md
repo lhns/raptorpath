@@ -2,7 +2,7 @@
 
 Roadmap nodes `model-fix-inflight-count` (ledger E15) and `rate-defect-loss-feed-local-drops` (ledger E06). Form: `guard-offbulk.md` (offbulk-v2), law variant, batched (§6.1). Pattern: `reg-bbr-stack-promotion.md` (branch `stack-session`) and `rejoin-vm-guard-registration.md` (branch `rejoin-build`).
 
-**Status: DRAFT, not registered.** Nothing here has touched the VM. The registration commit is the one that carries the owner's answers to §12 and the pins of §1; any change after the rehearsal is an amendment committed before session 1. Values computed in this draft from stored rows are post hoc and say so; the scripts that produced them are named where used.
+**Status: DRAFT, not registered.** Nothing here has touched the VM. The registration commit is the one that carries the owner's answers to §12 and the pins of §1; any change after the rehearsal is an amendment committed before session 1. Values computed in this draft from stored rows are post hoc. They come from `docs/l1-raw/hoff69/post/b1_rows.py` over plan 69b's B client logs, with its output beside it in `b1_rows.out`.
 
 **Corrections to the form's batch-1 paragraph (§6.1), which predate the builds:**
 - member 1 is `inflight-fix` at `0ab56178`, not `8082d61a` (the review fixes and the `ifd=` rework came after);
@@ -13,7 +13,7 @@ Roadmap nodes `model-fix-inflight-count` (ledger E15) and `rate-defect-loss-feed
 
 - **Arms.** B = main `60da0305`, S−1 = `inflight-fix` `0ab56178`, S = `lossfeed-build` `5e27c98c`. Only S against B is scored; S−1 against B and S against S−1 are reported with the same statistic and attribute (§4.4).
 - **Stages.** Core A (c2, c8), R, P, M; extensions L, E, C (c2 and c8), from the stage script; G (Bulk, 41d) for both S and S−1. Two stages added by this registration: **F**, a forced-eviction cell on test-seams twins, which keeps member 2 from being guard-blind if the stack stops evicting at A c8; and **H**, a reported gate-on cell. 12 rows per arm and cell, seeds 42 and 7, exact null, a randomised order fixed now (`order: randomised 7111`). No row is shortened and no n is cut.
-- **Member 1 (in-flight count).** Gauge: the count itself, `infl=`, printed by every arm. It is predicted up at A c2 (B 126–160 → S about 2 000) and M c2. New absolute clause **IFD-ID**, exact on every tick: `infl − ifd = rwz mass − swp mass`. T-count is banded [0.90, 1.10] on S−1 and S at c2. Rule-18 verdict registered up front: the sweep horizon is the constant 250 ms at P and L (PIN, no ACTS there). The node's "cwnd +25 % at c8" is unreadable on row medians, because Copa's 10 000 cap binds on 44–78 % of B's c8 ticks; it is read on the ramp instead, and reported.
+- **Member 1 (in-flight count).** Gauge: the count itself, `infl=`, printed by every arm. It is predicted up at A c2 (B 114–156 → S about 2 000) and M c2. New absolute clause **IFD-ID**, exact on every tick: `infl − ifd = rwz mass − swp mass`. T-count is banded [0.90, 1.10] on S−1 and S at c2. Rule-18 verdict registered up front: the sweep horizon is the constant 250 ms at P and L (PIN, no ACTS there). The node's "cwnd +25 % at c8" is unreadable on row medians, because Copa's 10 000 cap binds on 44–78 % of B's c8 ticks; it is read on the ramp instead, and reported.
 - **Member 2 (loss feed).** Gauge: leg-0 fed loss `plc=` (on every arm), S against **S−1**, down. Execution witness: `ld0` on S equals quinn's evictions (`dgq0 full=`, `dgev0=`, which are B's and S−1's readings of the same quantity). Its magnitudes are registered against S−1, not B. T-loss at A c8 is scored on S (§5.2's fixes-the-input exception). F carries the witness when A c8 shows no eviction on the stack. "Identical" at A c2, R, P, M and L is predicted for S against S−1 only.
 - **Gate.** Every scored row runs gate off, today's default. H (A c8, gate on, S−1 and S, 6 + 6) reports the loss feed's inertness there (main's gate rows had `full = 0` on 18 of 18) and bounds its per-send cost.
 - **Budget.** A rehearsal and three sessions, each inside its own `LD_HARD` and under the five-hour cap: session 1 (G, GZ, E) 10 260 s worst; session 2 (the core, three arms) 15 080 s; session 3 (C, F, L, H) 14 000 s.
@@ -47,12 +47,12 @@ Roadmap nodes `model-fix-inflight-count` (ledger E15) and `rate-defect-loss-feed
 
 - The `reads:` sets are the side file's (a stated interim, form §2.2). Gate 1's reviewer re-derives them for these 13 rows before registration.
 - `inflight-count.md` §6 says the fix owes "off-Bulk and preset-continuity stages". That is A, R, P, M and C here, and E through G01, which the node did not name.
-- **Stage T (tunnel): not required.** No closure row reads `tunnel`. The in-flight count has no reader in `cmd_run`'s own code: `git grep` on `inflight-fix` for `available()`, `spare_capacity` and `.in_flight` finds none in tunnel code. The tunnel shares the window sender, so A and R exercise the same count.
+- **Stage T (tunnel): not required.** No closure row reads `tunnel`. `inflight-count.md` §2 lists every reader of the count: `available()`, `spare_capacity()`, placement's load term and gauges. The only gate on it is `cwnd_full`, which runs under the brake and is off by default; none of these is tunnel code. The tunnel shares the window sender, so A and R exercise the same count.
 - **Stage F (this registration, member 2's witness):** c2, Auto, ρ = 1, 600 MB, `RWM_PERF_TIMEOUT_S=200`, unpaced, `RWM_TEST_DGRAM_SNDBUF=1048576`. Arms MIDT and CANDT, 12 + 12.
-  - Why 1 MiB: B's A c2 echo RTT is 246–250 ms over a 10 ms path (stored 69b rows, scratch script `rtt.py`). That is a standing queue of about 3 MB, so a 1 MiB quinn buffer evicts while 4 MiB does not, which is c8's regime on one path. The sim used 64 KiB at 40 Mbit/s.
+  - Why 1 MiB: the store's datagram reach at N = 1 is about 2.53 MB (`loss-feed-local-drops.md` §2, from K11). That is under 4 MiB, which is why c2 never evicts, and over 1 MiB. B's A c2 echo RTT, 246–250 ms over a 10 ms path (`b1_rows.out`), agrees: it means a standing queue of about 3 MB. So a 1 MiB quinn buffer puts one path in c8's regime. The sim used 64 KiB at 40 Mbit/s.
   - **Rehearsal rule:** the MIDT smoke row must show `dgq0 full=` > 0. If it does not, the size is 65 536 (the sim's) by an amendment before session 3, and the reading is recorded. No other size is tried.
   - F's binaries are twins, so F supplies member 2's witness only (§6.2). Its outcomes are reported and never enter the family.
-- **Stage H (this registration, reported):** A c8 with `RWM_HOFF_GATE=1` on arms S−1 and S, 6 + 6 (seeds 42 and 7, reps 1–3). It is read in §6.5 and never decides.
+- **Stage H (this registration, reported):** A c8 with `RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1` on arms S−1 and S, 6 + 6 (seeds 42 and 7, reps 1–3). That is plan 69's G arm (`plan69.ARM_ENV["G"]`), whose rows gave the 18-of-18 `full = 0` reading, and the default the stack session's PROMOTE rule would flip to. It is read in §6.5 and never decides.
 
 ## 3. Cells, n, rows, order
 
@@ -67,10 +67,10 @@ Roadmap nodes `model-fix-inflight-count` (ledger E15) and `rate-defect-loss-feed
 | C | §51 T1 on S only: Bulk, Auto, Realtime presets, P/1.02 v P·1.02, c2-100 and c8-100 | S | 6 v 6 per preset | 3 | FAIL at a preset iff p ≤ 0.05/3, confirmed |
 | F | §2 | MIDT, CANDT | 12 | 3 | member 2's witness |
 | L | c2-100, Realtime ρ = 1, LR (about 36 datagrams/s), 1 MB | B, S−1, S | 12 | 3 | held veto (§4.2) |
-| H | A c8 with the gate on | S−1, S | 6 | 3 | reported |
+| H | A c8 with `bbr_rs` and the gate on | S−1, S | 6 | 3 | reported |
 
 - **Order (fairness, fixed now).** Each group runs every arm once per cell, in the arm order `random.Random("ob-order:7111:<stage>:<g>:<cell>")`. Each arm runs a fresh sha-checked copy of its seat binary in the slot drawn by `random.Random("ob-slot:7111:<stage>:<g>")`, the stack session's design after the A/A seat check. The realised position counts are printed and not asserted. C keeps plan 51's rotation (one seat).
-- **Env.** `RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1` on every row of every arm. No arm env token outside F (`RWM_TEST_DGRAM_SNDBUF`), H (`RWM_HOFF_GATE=1`), M and C (`RWM_DELTA`). Everything else is on the scrub list.
+- **Env.** `RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1` on every row of every arm. No arm env token outside F (`RWM_TEST_DGRAM_SNDBUF`), H (`RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1`), M and C (`RWM_DELTA`). Everything else is on the scrub list.
 - **Gate off.** Every row outside H runs the hand-off gate off (main's default) and stock quinn CC. Witness: `[GATES]` shows the gate off and `[HOFF] gate=off` (form §4.1 seat strings).
 - **Confirmation:** seeds 43 and 8, the argmin pool alone, its own session (form §3.3).
 - **Never shortened.** Row sizes and n are the form's. F and H are new cells with their size set here, not cut down from a registered one.
@@ -97,8 +97,8 @@ Roadmap nodes `model-fix-inflight-count` (ledger E15) and `rate-defect-loss-feed
 |---|---|---|---|
 | A c2 | down | none | M1: during the ramp the honest count exceeds Copa's cwnd (B's cwnd reaches 10 000 only at 11.5–20.6 s of 63 s rows), so `spare` = 0 clamps proactive repair |
 | M c2 | down | none | as A c2 (no stored M row) |
-| R c2 | down | none | M1: R rows are about 11 s, all ramp. B's ramp-mean cwnd is 1 684–2 098 (two rows read) against `sout` about 2 020, so `spare` is about 0 |
-| P c2 | none | none | M1: cwnd about 820 against an honest count of about 140 gives `spare` about 5, far above the repair fraction |
+| R c2 | down | none | M1: R rows are about 11 s, all ramp. B's ramp-mean cwnd is 1 390–2 098 (12 rows) against `sout` about 2 020, so `spare` is about 0 |
+| P c2 | none | none | M1: cwnd never reaches the cap (ramp mean 416–669, about 820 after 10 s on the row read) against an honest count of about 140 gives `spare` about 5, far above the repair fraction |
 | A c8 | down | none | M2: ε̂ on leg 0 falls to the wire value, so proactive repair falls by up to S−1's fed/truth; M1's ramp clamp as at c2 |
 
 The delay direction is "none" everywhere. Neither derivation gives one: less proactive repair could raise it, and an honest feed could lower it. That leaves about 5 % `HOLD-UNPREDICTED` exposure from the delay readouts (form §4.5), and the owner-line exit applies.
@@ -125,8 +125,8 @@ A scored S-against-B failure, or an absolute clause, is attributed by the report
 ### 5.1 Gauge and ACTS
 
 - **Token `infl=`**: the top-level `[DIAG]` sum over paths of `PathState::in_flight`, the post-bound count every reader takes (`available()`, `spare_capacity()`, K05's load term). B, S−1 and S all print it, so B's reading is real and not an assumed zero.
-- **Row statistic:** the median over the data-sender's ticks with t ≥ 10 s (after Copa's ramp starts to bind). It is not the last tick, since a level gauge drains at the row's end.
-- **"Ran":** > 0 on some post-boot tick, on every arm.
+- **Row statistic:** the median over the data-sender's ticks with t ≥ 5 s (the harness's post-boot rule, `BOOT_S`). It is not the last tick, since a level gauge drains at the row's end. One rule fits every stage: R's rows are about 11 s and give 26–28 such ticks, and A's give about 230.
+- **"Ran":** the row's maximum over post-boot ticks > 0, on every arm. The median cannot serve: B's L rows read a median of 0, with the count non-zero on 34–41 % of ticks.
 - **Direction:** up, S against B.
 - **ACTS** per stage-cell: exact one-sided rank-sum at p ≤ 0.05/k1, with k1 = 5 (A c2, A c8, R, P, M: scored and not held). Predicted ACTS at **A c2 and M c2**. A c8 and R c2 are expected to move too but are not claimed. P is predicted PIN (§5.3).
 - `ifd=` is not the gauge. It is printed by S−1 and S only, as one signed value per path (`ifd=<n_i − E_i>` after `plx=` in each `p<i>:` block), and it is read by IFD-ID.
@@ -143,14 +143,19 @@ infl_i − ifd_i = m_rwz,i − m_swp,i
 - m_rwz,i is the mass the release floor discarded, `rwz=<binds>/<calls>/m<mass>` field 3. Each discard leaves the count above n − E by its size.
 - m_swp,i is the mass the expiry sweep released, `swp=<floor binds>/<sweeps>/m<mass>` field 3. A swept charge is released again when its ack arrives, so it leaves the count below n − E by its size.
 - **Why exact.** Every charge is one sequence, and every ack-arm release totals the `cum_expected` delta. The two masses record exactly what the floor and the sweep removed (`path.rs`: `rel_mass += n − in_flight`, `swp_mass += c.min(in_flight)`). Both sides are printed from one borrow of the path in one report call.
-- **Sim:** the difference read 0 on every post-boot tick of the three `sim_truth` cells (Bulk N = 1, Auto N = 1, Bulk N = 2), with both masses 0. Their 2 % + 2 slack was calibrated, not derived, and is not used here.
+- **Writers checked** (`git grep` on `lossfeed-build`, non-test code): the count changes only in
+  - `charge_in_flight` (from `next_charged`, plus `Scheduler::schedule`, which nothing calls);
+  - `release_in_flight` (every ack arm, including `Scheduler::ack`, `control_msg.rs` :567/:571/:671 on the WindowAck arm);
+  - the sweep in `expire_in_flight`;
+  - the path-recovery reset `path.in_flight = 0` (`scheduler/mod.rs:411`).
+- **Sim:** the difference read 0 on every post-boot tick of the three `sim_truth` cells (Bulk N = 1, Auto N = 1, Bulk N = 2), with both masses 0. Their 2 % + 2 slack was calibrated, not derived, and is not used here. **The mass terms have never been exercised:** no run has had a non-zero `rwz` or `swp` mass, so the identity's two correction terms are derived from the code and not yet witnessed. A host test that forces both (§12 item 7) is owed before registration.
 - **Exception:** ticks after a path-recovery reset (`path timed out` / `path recovered` on that path) are printed and not scored. The reset writes the count directly and has no gauge.
 - **Decision:** any scored tick off by ≠ 0 reads `ABS-FAIL` for member 1 (a single row: `HOLD-CONFIRM`, form §5.2). It names the charge or release that bypassed the ledger. All stages, all cells, c8 included: unlike T-count it needs no `sout`.
 
 **T-count (form §5.1, the fixed input).**
 - Reading: `infl/sout` on flat-outstanding tick pairs (consecutive lines with `sout` > 100 and |Δsout| ≤ 20), per-row median.
 - Band: [0.90, 1.10] on S−1 and S at A c2 and M c2.
-- B is printed, not banded: on 69b A c2 it reads 0.06–0.08 (median of all post-10 s ticks) and 0.12–0.15 on flat pairs (`tc.py`, the stored rows).
+- B is printed, not banded: on 69b A c2 it reads 0.06–0.08 (median of all post-10 s ticks) and 0.12–0.15 on flat pairs (`b1_rows.out`).
 - A row with no flat pair is `UNREAD` (never a pass). A cell with fewer than 10 read rows per arm is `UNREAD`.
 - P (B has 0–3 flat pairs a row), R (short rows) and L (no outstanding) print it `UNBANDED` when read.
 - The band is post hoc (form §5.1) and stays registered as the form set it. IFD-ID is the derived clause.
@@ -166,7 +171,7 @@ Bind fraction per row = Δ(field 1)/Δ(field 2) over post-boot ticks. These are 
 | bound | predicted class on S−1 and S | basis |
 |---|---|---|
 | `rwz` release floor | `moving` everywhere, fraction ≤ 0.01, mass about 0 | after the fix no release exceeds the count (`inflight-count.md` §8; sim 0) |
-| `swp` horizon floor | **PIN at P and L**; `moving` at A c2, A c8 and M; R not claimed | proxy: share of B's post-boot ticks with 4 × `rtt=` < 250 ms. P 0.98–1.00 (`rtt` 17 ms), L 1.00 (11 ms), R 0.02–0.21 (96–117 ms), A c2 0.02–0.12 (246–250 ms), A c8 0.00–0.01 (`rtt.py` on the 69b B rows). The proxy reads the estimator's `rtt=`, while the sweep reads `srtt()` (Copa's echo-fed srtt where set), so R may read PIN as the batch review expected |
+| `swp` horizon floor | **PIN at P and L**; `moving` at A c2, A c8 and M; R not claimed | proxy: share of B's data-sender lines (whole row, no time filter) with 4 × `rtt=` < 250 ms. P 0.98–1.00 (`rtt` 17 ms), L 1.00 (11–12 ms), R 0.02–0.21 (96–117 ms), A c2 0.02–0.12 (246–250 ms), A c8 0.00–0.01 (`b1_rows.out`). The proxy reads the estimator's `rtt=`, while the sweep reads `srtt()` (Copa's echo-fed srtt where set), so R may read PIN as the batch review expected |
 | `swp` mass | about 0 at every c2 cell; reported at c8 | horizon ≥ 250 ms against acks within one RTT |
 
 **Rule-18 verdict, registered now, for every stage-cell where `swp` reads PIN (predicted P and L):**
@@ -181,7 +186,7 @@ Bind fraction per row = Δ(field 1)/Δ(field 2) over post-boot ticks. These are 
 - Copa's cwnd cap (10 000 per path, K01; listed in E15's `clamp` field);
 - K04's `min(window_rate, spare)`.
 
-They are read and printed as `GUARD-BIND` lines and **do not class member 1's stage-cells PIN**: a cap on a reader's other input does not make the count constant. Under the stricter reading (every clamp in the closure classes the cell), A c2 and probably M c2 would read PIN through the Copa cap, since B binds it on 0.69–0.83 of post-1 s ticks at A c2 (`ramp.py`). Member 1 would then need R c2 or A c8 for ACTS. This choice is registered here so that the scorer cannot make it after the data.
+They are read and printed as `GUARD-BIND` lines and **do not class member 1's stage-cells PIN**: a cap on a reader's other input does not make the count constant. Under the stricter reading (every clamp in the closure classes the cell), A c2 and probably M c2 would read PIN through the Copa cap, since B binds it on 0.69–0.83 of post-1 s ticks at A c2 (`b1_rows.out`). Member 1 would then need R c2 or A c8 for ACTS. This choice is registered here so that the scorer cannot make it after the data.
 
 A Copa-cap PIN at a cell is reported as K04/K05's rule-18 finding: "K04's spare and K05's I/W read W = 10 000, a constant". It is a known K01 debt (`inflight-count.md` §9).
 
@@ -189,11 +194,12 @@ A Copa-cap PIN at a cell is reported as K04/K05's rule-18 finding: "K04's spare 
 
 | quantity | cell | B (stored 69b B rows, post hoc) | predicted S−1 and S |
 |---|---|---|---|
-| `infl` row median, t ≥ 10 s | A c2 | 126–160 | ≥ 1 800 (T-count ≥ 0.90 of `sout` 2 048): ACTS |
+| `infl` row median, t ≥ 5 s (sum over paths) | A c2 | 114–156 | ≥ 1 800 (T-count ≥ 0.90 of `sout` 2 048): ACTS |
 | | M c2 | no stored row | as A c2: ACTS |
-| | R c2 | 97–647 (`p0`) | up, toward `sout` about 2 020: not claimed |
-| | P c2 | 29–39 | about 100–140 (`sout` 136–140): PIN, so not an ACTS cell |
-| | A c8 | 641–1 838 on `p0` | up: not claimed (`sout` is the whole store there) |
+| | R c2 | 191–839 | up, toward `sout` about 2 020: not claimed |
+| | P c2 | 30–38 | about 100–140 (`sout` 136–140): PIN, so not an ACTS cell |
+| | L c2 | 0 (non-zero on 34–41 % of ticks) | held: no ACTS |
+| | A c8 | 877–2 049 | up: not claimed (`sout` is the whole store there) |
 | T-count | A c2, M c2 | 0.06–0.08 (all ticks) | [0.90, 1.10] |
 | IFD-ID | every cell | not printed | exact on every tick |
 | `rwz` fraction, mass | every cell | not printed | ≤ 0.01, about 0 |
@@ -240,7 +246,7 @@ A Copa-cap PIN at a cell is reported as K04/K05's rule-18 finding: "K04's spare 
 |---|---|---|---|
 | T-loss (form §5.1) | A c8, both legs, per row (leg 0 loses about 13 000 a row) | [0.90, 1.10] on **S**: the fixed input, scored on CAND (§5.2's exception) | B expected 1.20–3.22 on leg 0, S−1 out of band where it evicts; both printed |
 | windowed T-loss | A c8 leg 0, and F (single leg) | per 2 s window with ≥ 200 wire losses and ≤ 2 % non-data share: fed/truth in [0.8, 1.25] on ≥ 90 % of qualifying windows, per S row; a row with < 5 qualifying windows or < 50 % coverage is UNREAD (never a pass) | `offbulk_windows.py` and `wire_sample.sh` (on `stack-session`); fed = Δ`lfl0`/Δ`lfe0` on S. The thresholds are provisional until a calibration exists, and the clause scores S only |
-| T-loss elsewhere | every stage, both arms | form §5.2 four-case rule | A c2, R, P, M at 0.97–1.02 on the stored rows; L `UNREAD-LOWCOUNT` |
+| T-loss elsewhere | every stage, both arms | form §5.2 four-case rule | A c2, R and P at 0.97–1.02 on the stored rows (`ltruth-*.out`); M has no stored row; L `UNREAD-LOWCOUNT` |
 
 ### 6.4 Predictions (against S−1)
 
@@ -272,8 +278,8 @@ A Copa-cap PIN at a cell is reported as K04/K05's rule-18 finding: "K04's spare 
 |---|---|---|
 | seat sha and strings: BASE no `ifd=` and no `ld0`; MID `ifd=`, `rwz=`, `swp=` and no `ld`; CAND all of them plus `ld`, `ldm`, `ldr`, `lfe`, `lfl` | each | `VOID-SEAT` / `ABORT-SEAT` |
 | `[GATES]` gate off and `[HOFF] gate=off` (H: on) | all | `VOID-WITNESS` |
-| repair sent and used: `cod` > 0, `fill_coded` > 0; `rr_med` > 0 on B and S−1 only | off Bulk | `VOID-NOREPAIR`, `VOID-NOREPAIR-RX` |
-| member 1 ran: `infl` > 0 on some post-boot tick | all, off Bulk | `VOID-INERT` (member 1) |
+| repair sent and used: `cod` > 0, `rr_med` > 0, `fill_coded` > 0 | **B only** (form §4.1). On S−1 and S they are outcomes: member 1 predicts `spare` = 0 clamping proactive repair through the ramp, and all of an R row is ramp | `VOID-NOREPAIR`, `VOID-NOREPAIR-RX` |
+| member 1 ran: the row's post-boot maximum of `infl` > 0 | all, off Bulk | `VOID-INERT` (member 1) |
 | member 2 ran: §6.1 | S at A c8 and F | `VOID-INERT` (member 2), rows kept live for outcomes |
 | F's seam acted: `full0` > 0 | MIDT | BLIND for F (not void-and-replace: it is the cell's precondition) |
 | hint, ρ, pacer, `RWM_DELTA` echoes; clause fields non-null | all | as form |
@@ -335,20 +341,20 @@ Replacement cap: 4 slots per stage (41d). A CAND (S) crash is a finding, never r
 Base: branch `stack-session` (`706e3a59`), plus `harness-offbulk`'s `2fe6bf55` and `f74b0b9e` (the confirmation wiring), merged. Each item is marked by what was checked on that tree.
 
 1. **`plan_offbulk.parse_members`: tokens with a `:` and per-condition arms** (verified missing). The token regex rejects `p<i>:infl=`; member 1 uses top-level `infl=`, so that is optional. An `also` condition takes the member's arms, while member 2 needs `plc=` on every arm and `ld<i>=` on C only, so add `also ... on C`. Add `against P` (the member's reference arm, §6.1). Today `against` is silently ignored.
-2. **Row statistic per member** (verified missing): `read_token` takes the last tick. Add `stat median t>=10` for `infl=` (§5.1); keep the last tick for cumulative tokens (`plc=`, `ld`).
+2. **Row statistic per member** (verified missing): `read_token` takes the last tick. Add a post-boot median for `infl=` (t ≥ 5 s) and a post-boot maximum for its "ran" (§5.1); keep the last tick for cumulative tokens (`plc=`, `ld`).
 3. **Cumulative bind gauges** (verified wrong for these tokens): `offbulk_gauge.bind_fraction` counts ticks whose first number is > 0. For `rwz=` and `swp=` (`binds/calls/m<mass>`, per path in the `p<i>:` block) use Δ field 1 / Δ field 2 post-boot, plus the mass (field 3, `m` prefix). Print `GUARD-BIND` per bound, including the Copa cap's share of ticks at 10 000 per path (`scw=`), as reported.
 4. **IFD-ID reader** (verified missing): per tick and path, `p<i>:infl=` against `ifd=` (one signed value; `tcount.IFD_RE` expects `ifd=<I>/<n−E>` and matches nothing on these builds) and the two masses. Skip ticks after a path reset; exact equality; one `GUARD-ABS IFD-ID` line per cell.
 5. **T-count** (verified mismatched): make `tcount.py` read `infl/sout` on every arm, the form's quantity, and drop the `ifd` two-field branch. Band S−1 and S at A c2 and M c2.
 6. **Member 2's reference arm and eligible cells** (verified missing): `offbulk_family` reads each member's `law_reads` on `c["base"]` against `c["cand"]`. Member 2 needs P against C, k2 over {A c8, F} only, `BLIND-BY-DESIGN` elsewhere with no `VOID-INERT`, and the S−1 precondition of §6.1 (`full0` > 0 on ≥ 10 rows, fed/truth > 1.10 where `full0` ≥ 1 000).
 7. **Attribution table** (partly present: `res.attribution`, `GUARD-ATTRIBUTION`): add the four-row rule of §4.4 per clause, the absolute-clause owners and `M2-NOT-IDENTICAL` at the no-drop pools.
 8. **Stage F** (verified missing; `RWM_TEST_DGRAM_SNDBUF` is on `scrub_env.txt`): a table (c2, Auto, 600 MB, timeout 200), arms MIDT and CANDT, the env token forwarded on F's rows only (a per-stage scrub exception, with a stub case showing it reaches no other row), `RWM_WIRE_SAMPLE=1` on both arms, the rehearsal's `full0` > 0 check and its single registered fallback (65 536).
-9. **Stage H** (verified missing; no `HOFF_GATE` in the off-Bulk modules): A c8 with `RWM_HOFF_GATE=1` as an arm env on P and C, 6 groups, the `[GATES]`/`[HOFF] gate=on` witness, report only.
+9. **Stage H** (verified missing; no `HOFF_GATE` in the off-Bulk modules): A c8 with `RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1` as an arm env on P and C, 6 groups, the `[GATES]`/`[HOFF] gate=on` witness, report only.
 10. **Gate-off witness on every other row** (unverified in `s_offbulk`): `[GATES]` gate off, `[HOFF] gate=off`.
 11. **Stage E as the form's R2** (verified missing in `plan_offbulk`, which runs 12 plain rows per arm and no twins): 6 plain + 6 twin rows per arm for three arms, `[ACCT]`/`[ACCT-RX]` kept, R2-HOLD on S against B, the S−1 readings reported.
 12. **Twin seats** (verified missing: `seats()` knows BASE, MID, CAND): BASET, MIDT, CANDT pins, strings and installs, and the MIDT build recipe (MID plus the `ca119735` seam hunks).
 13. **Session split and budget** (verified different): on this block `session_stages` gives `offbulk-3` = L, E, C, and `budget` prints 8 180 s for it. That counts C at c2 only (it uses `STAGE_CELLS`, not the registration's `C cells`) and adds no replacements. Here session 1 = G, GZ, E; session 3 = C, F, L, H in that order, with budgets and start thresholds per §9.
 14. **Windowed clause at F** (present at A c8 only, `WIRE_CELL`): extend `wire_env` and the reader to F's single leg.
-15. **L as a held veto with three arms** (unverified): `UNREAD-LOWCOUNT` handling exists in `truth_check`; check that the batch path vetoes and reads no ACTS.
+15. **Exact null** (present: `offbulk_family` reads `reg["null"] = "exact"`; its three-arm batch path is unverified). **L as a held veto with three arms** (unverified): `UNREAD-LOWCOUNT` handling exists in `truth_check`; check that the batch path vetoes and reads no ACTS.
 16. **Seat strings** (present, `strings()`): MID must hold `ifd=`, `rwz=`, `swp=` and not `ldm`; CAND all; BASE none. The batch fixture's member line is stale (`ldm<i>= field 2`, `stages E`), so replace it with this registration's block.
 17. **Two parser bugs** (verified, §13.1): with a batch, a block-level `Decision readouts` line holding cell items crashes `parse_registration` (`dict(ro, **reg["readouts"])` with tuple keys), and the `parse` verb's JSON dump fails on the members' tuple-keyed readouts. This block puts its readouts on the members line to get past the first.
 18. **Stub cases:** member 2 silent at A c8 with F acting (no GUARD-BLIND), both silent (GUARD-BLIND names lossfeed), IFD-ID off by one (ABS-FAIL member 1), a `swp` PIN at P (P reads PIN, no ACTS), H evicting (reported only), F's seam inert (F BLIND).
@@ -357,11 +363,17 @@ Base: branch `stack-session` (`706e3a59`), plus `harness-offbulk`'s `2fe6bf55` a
 
 1. **Owner: trade bands at A c8 (proposed; none registered until set).** In-order delay S/B ≤ 1.25 and `cpu_cli/GB`, `cpu_srv/GB` S/B ≤ 1.12, source arm S in-stage. Goodput needs a lower band (S/B ≥ 0.95), which the parser does not take (§11 item 1 would extend it).
    - Why: member 2 moves c8 repair from proactive to reactive, and member 1 changes c8 placement. Without bands, a c8 regression reads FAIL, not TRADE.
-2. **Owner or coordinator: land member 1's gauges on main first** (§10). If yes, the gauge becomes `ifd=`-free `infl=` as now, and B's strings and CPU change. That is an amendment.
+2. **Owner or coordinator: land member 1's gauges on main first** (§10). If yes, B also prints `ifd=`, `rwz=` and `swp=`, so B's seat strings and DIAG CPU change. The gauge stays `infl=`. That is an amendment.
 3. **Gate 1's reviewer** re-derives the 13 `reads:` sets (§2).
 4. **Ledger:** E15's `clamp` field still reads "none on the count". It should list the release floor and the sweep floor with their gauges (`rwz=`, `swp=`), as `inflight-count.md`'s proposed row does. The rule-18 verdict of §5.3 lands there after the session.
 5. **Harness** §11, with its stubs, then the rehearsal on the registration commit.
 6. **Calibration:** cite the A/A session's result if it exists by the registration commit; else `CALIBRATION-OWED`.
+7. **IFD-ID's mass terms, a host test (owed before registration).** A `scheduler` unit test drives one `PathState` through:
+   - charges;
+   - a release larger than the count (the floor binds);
+   - a sweep past the horizon;
+   - the swept charges' late acks.
+   At every step it asserts `in_flight − (n − E) = m_rwz − m_swp` from `ledger_gauges()`. Without it, IFD-ID rests on reading the code.
 
 ## 13. Registration block (form §9.1; parsed by `plan_offbulk.py`)
 
