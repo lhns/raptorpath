@@ -272,6 +272,12 @@ pub(crate) struct SenderPolicy {
     /// `RWM_EMIT_BATCH` as configured; live at every path count (Law 0,
     /// `net::emit_burst`).
     pub emit_batch_on: bool,
+    /// `RWM_TAPER_CADENCE`: the taper-cache refresh keyed on count and age
+    /// alone (see `gates::RuntimeGates::taper_cadence`).
+    pub taper_cadence: bool,
+    /// `RWM_FATE_SPAN`: repair fate set over the generated range
+    /// (see `gates::RuntimeGates::fate_span`).
+    pub fate_span: bool,
     /// `RWM_EMIT_BURST` pacer-quantum burst size (symbols).
     pub emit_burst: usize,
     /// Realtime packing: accumulate small packets into packed symbols.
@@ -842,6 +848,8 @@ impl SenderPolicy {
             recov_sp,
             sidle_derived,
             emit_batch_on,
+            taper_cadence: gates.taper_cadence,
+            fate_span: gates.fate_span,
             emit_burst,
             use_packing,
             diag_on,
