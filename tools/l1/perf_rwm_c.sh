@@ -43,7 +43,7 @@ BYTES="${4:-1800000}"; RUNS="${5:-10}"; MODE="${6:-dual}"; PLACE_T="${7:-}"
 
 # Gate forwarding: one shared list in lib.sh, so every set RWM_* gate reaches
 # both endpoints explicitly (docs/measurement-discipline.md rule 15).
-TENV="$(rwm_forward_env)"
+TENV="$(rwm_forward_env) $(rwm_legacy_pin)"
 [[ -n "$PLACE_T" ]] && TENV="$TENV RWM_PLACE_T=$PLACE_T"
 
 # Name collision: the binary reads RWM_GEN as the generation size G (gates.rs,
@@ -58,7 +58,7 @@ TENV="$(rwm_forward_env)"
 GEN_GATE="${RWM_GEN:-1}"
 if [[ "${RWM_GEN:-}" == "0" || "${RWM_GEN:-}" == "1" ]]; then
     unset RWM_GEN
-    TENV="$(rwm_forward_env)"
+    TENV="$(rwm_forward_env) $(rwm_legacy_pin)"
     [[ -n "$PLACE_T" ]] && TENV="$TENV RWM_PLACE_T=$PLACE_T"
 fi
 

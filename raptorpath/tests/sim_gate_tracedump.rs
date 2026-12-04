@@ -8,6 +8,11 @@
 //!   `.trace` files byte for byte: with the gate's variants off, an
 //!   instrument-only change must leave every one identical (the 24-trace identity
 //!   of reg §19: `nogate_*` and `gate_*`, `RWM_DIAG` on and off, 6 scenarios).
+//!   ADR-0086: `nogate_*` pins the legacy default (`RWM_QUIC_CC=bbr RWM_HOFF_GATE=0`) and
+//!   `gate_*` the gate on quinn BBR, so both stay comparable with pre-flip trees;
+//!   `default_*` sets no gate or controller env and is the flipped default. Its
+//!   identity proof: `default_*` here against a pre-flip tree's `nogate_*` run with
+//!   `RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1` in the process environment (the child inherits it).
 //!   The same-tree half (DIAG on against off) is the CI test `sim_gate_identity`.
 //! * `GCID_SEEDS=1,2,…` (`seeds_gcid`): completion time per seed, gate alone
 //!   against F1 and F2, `RWM_DIAG` off.
@@ -68,11 +73,14 @@ fn write_gcid() {
     let Ok(base) = std::env::var("GCID_OUT") else { return };
     let base = std::path::PathBuf::from(base);
     let g = |d: &str, f1: &str| {
-        vec![("RWM_HOFF_GATE", "1".to_string()), ("RWM_DIAG", d.to_string()), ("RWM_HOFF_TIMER_WANTED", f1.to_string())]
+        vec![("RWM_HOFF_GATE", "1".to_string()), ("RWM_QUIC_CC", "bbr".to_string()), ("RWM_DIAG", d.to_string()), ("RWM_HOFF_TIMER_WANTED", f1.to_string())]
     };
+    let legacy = |d: &str| vec![("RWM_HOFF_GATE", "0".to_string()), ("RWM_QUIC_CC", "bbr".to_string()), ("RWM_DIAG", d.to_string())];
     let variants: Vec<(&str, Vec<(&'static str, String)>)> = vec![
-        ("nogate_diag", vec![("RWM_DIAG", "1".into())]),
-        ("nogate_off", vec![("RWM_DIAG", "0".into())]),
+        ("nogate_diag", legacy("1")),
+        ("nogate_off", legacy("0")),
+        ("default_diag", vec![("RWM_DIAG", "1".into())]),
+        ("default_off", vec![("RWM_DIAG", "0".into())]),
         ("gate_diag", g("1", "0")),
         ("gate_off", g("0", "0")),
         ("f1_diag", g("1", "1")),

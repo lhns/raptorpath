@@ -72,13 +72,13 @@ for attempt in 1 2 3; do
     bash ./topo.sh up "$CELL" --seed "$SEED" >/dev/null 2>&1 || true
     # shellcheck disable=SC2046
     ip netns exec "$NS_SRV" env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
-        $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --server --bind 10.77.0.2:7000 \
+        $(rwm_forward_env) $(rwm_legacy_pin) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --server --bind 10.77.0.2:7000 \
         --tun-name rpsrv0 --tun-addr 10.99.0.2/24 --protocol-hint "$HINT" \
         >$TB_TMP/tb-s.log 2>&1 &
     sleep 2
     # shellcheck disable=SC2046
     ip netns exec "$NS_CLI" env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
-        $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --peer 10.77.0.2:7000 --bind 10.77.0.1:0 \
+        $(rwm_forward_env) $(rwm_legacy_pin) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --peer 10.77.0.2:7000 --bind 10.77.0.1:0 \
         --tun-name rpcli0 --tun-addr 10.99.0.1/24 --protocol-hint "$HINT" \
         >$TB_TMP/tb-c.log 2>&1 &
     for i in $(seq 1 20); do
