@@ -2089,3 +2089,165 @@ mod rejoin_server_tests {
         tokio::time::timeout(Duration::from_secs(5), stuck.closed()).await.expect("the displaced connection is closed");
     }
 }
+
+/// Lost-leg behaviour on loopback: the peer's runtime is frozen after the handshake, so the client's datagram
+/// queue stays full and its generation ends by the idle timeout, with data quinn will never transmit.
+#[cfg(test)]
+mod lost_leg_tests {
+    use super::*;
+    use crate::transport::io_owner::{Lane, LossClass, TxBatch};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    struct Frozen {
+        client: QuicTransport,
+        _server: Arc<QuicTransport>,
+        _keep: Vec<mpsc::Receiver<crate::transport::io_owner::InboundBatch>>,
+        rt: Option<tokio::runtime::Runtime>,
+    }
+
+    impl Drop for Frozen {
+        fn drop(&mut self) {
+            if let Some(rt) = self.rt.take() {
+                rt.shutdown_background();
+            }
+        }
+    }
+
+    /// A connected pair whose server lives on its own one-thread runtime, blocked for 20 s right after the
+    /// handshake (its socket stays open and unanswered). The client's idle timeout is `idle`.
+    async fn frozen_pair(idle: Duration) -> Frozen {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let server = rt
+            .spawn(async move { QuicTransport::new(&[any], true, None, 1200).await.map(Arc::new) })
+            .await
+            .unwrap()
+            .unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, idle).await.unwrap();
+        let addr = SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port());
+        let srv = server.clone();
+        let accepted = rt.spawn(async move { srv.accept(0).await });
+        client.connect(0, addr).await.unwrap();
+        accepted.await.unwrap().unwrap();
+        let (tx, rx) = mpsc::channel(64);
+        let (ctrl_tx, ctrl_rx) = mpsc::channel(64);
+        let (sender_tx, sender_rx) = mpsc::channel(64);
+        std::mem::forget(ctrl_rx);
+        client.start_readers(tx, ctrl_tx, sender_tx).await;
+        rt.spawn(async { std::thread::sleep(Duration::from_secs(20)) });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        Frozen { client, _server: server, _keep: vec![rx, sender_rx], rt: Some(rt) }
+    }
+
+    /// Hand `n` 1000-byte datagrams to the path's owner (the window is 10 packets, so most stay queued in quinn).
+    async fn fill(t: &QuicTransport, n: usize) {
+        let mut out = TxBatch::new();
+        for _ in 0..n {
+            t.stage(&mut out, 0, Lane::Data, bytes::Bytes::from(vec![0u8; 1000])).unwrap();
+        }
+        t.flush(&mut out).await;
+    }
+
+    async fn until_lost(t: &QuicTransport) -> crate::transport::io_owner::LostKind {
+        let v = t.view(0).unwrap();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                if let Some(r) = v.conn_lost() {
+                    return r.kind;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the frozen peer never cost the client its generation")
+    }
+
+    /// Run `name` in a child process with the hand-off gate on (the gate is read once per process): the parent
+    /// returns `false` after asserting the child passed, the child returns `true`.
+    fn gate_child(name: &str) -> bool {
+        if std::env::var_os("RP_GATE_CHILD").is_some() {
+            return true;
+        }
+        let name = format!("{}::{name}", module_path!().split_once("::").expect("crate prefix").1);
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture", "--test-threads=1"])
+            .env("RWM_HOFF_GATE", "1")
+            .env("RP_GATE_CHILD", "1")
+            .output()
+            .unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success() && log.contains("1 passed"), "the gate-on child failed:\n{log}");
+        false
+    }
+
+    /// C1 (loopback half): a lost generation with datagrams quinn will never send stops the republish timer.
+    #[tokio::test]
+    async fn a_lost_generation_with_queued_datagrams_stops_the_republish_timer() {
+        if !gate_child("a_lost_generation_with_queued_datagrams_stops_the_republish_timer") {
+            return;
+        }
+        let f = frozen_pair(Duration::from_secs(1)).await;
+        fill(&f.client, 200).await;
+        let v = f.client.view(0).unwrap();
+        assert!(v.hoff.on, "the gate is off in the child");
+        let kind = until_lost(&f.client).await;
+        assert_eq!(kind.class(), LossClass::Death, "{kind:?}");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Rule 1: the state the republish rule reads is stuck (handed beyond what quinn transmitted).
+        let (_, tx) = v.frame_stats().unwrap();
+        let unsent = v.hoff.handed.load(Relaxed).saturating_sub(v.hoff.dropped.load(Relaxed) + v.hoff.quinn_discards.load(Relaxed)).saturating_sub(tx);
+        assert!(unsent > 0, "no datagram was left queued at the loss: the case did not execute");
+        let w0 = v.hoff.timer_wakes.load(Relaxed);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let moved = v.hoff.timer_wakes.load(Relaxed) - w0;
+        assert!(moved <= 1, "a lost generation woke the republish timer {moved} times in 500 ms ({unsent} datagrams unsent)");
+    }
+
+    /// C3 (loopback half): the peer is gone before the engine's H. The owner's own read of the loss is the leg's
+    /// first death; the engine's level that follows (`Liveness { dead: true }`) is the same death, counted once.
+    #[tokio::test]
+    async fn a_loss_before_the_engines_death_counts_one_death() {
+        let f = frozen_pair(Duration::from_secs(1)).await;
+        let kind = until_lost(&f.client).await;
+        assert_eq!(kind.class(), LossClass::Death, "{kind:?}");
+        let v = f.client.view(0).unwrap();
+        let wait = async {
+            while v.ctr.rj_deaths.load(Relaxed) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let _ = tokio::time::timeout(Duration::from_millis(500), wait).await;
+        assert!(f.client.leg_liveness(0, true));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(v.ctr.rj_deaths.load(Relaxed), 1);
+    }
+
+    /// C4: a failed `add_path` leaves no leg behind: the path id is gone and its address binds again.
+    #[tokio::test]
+    async fn a_failed_add_path_leaves_no_zombie_leg() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(1)).await.unwrap();
+        client.set_peer_symbol_size(1200);
+        // A peer that never answers: the connect fails when the handshake times out.
+        let blackhole = std::net::UdpSocket::bind(any).unwrap();
+        let bind = {
+            let s = std::net::UdpSocket::bind(any).unwrap();
+            s.local_addr().unwrap()
+        };
+        let r = client.add_path(1, bind, Some(blackhole.local_addr().unwrap())).await;
+        assert!(r.is_err(), "the connect to a silent peer succeeded");
+        assert!(client.view(1).is_none(), "the failed path's leg is still registered");
+        let rebound = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if std::net::UdpSocket::bind(bind).is_ok() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        assert!(rebound.is_ok(), "the failed path's owner still holds {bind}");
+    }
+}

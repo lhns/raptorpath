@@ -490,6 +490,12 @@ impl PathView {
         self.gen.load(Relaxed)
     }
 
+    /// The republish timer's wakes so far (`[LIVE]` `g_wakes`).
+    #[cfg(feature = "test-seams")]
+    pub fn gate_wakes(&self) -> u64 {
+        self.hoff.timer_wakes.load(Relaxed)
+    }
+
     /// The hand-off gate's balance inputs (`[LIVE]`, T14): (on, handed, transmitted, discarded), all cumulative
     /// across generations. `handed - transmitted - discarded` is what quinn still holds.
     #[cfg(feature = "test-seams")]
@@ -3205,5 +3211,29 @@ mod close_code_tests {
         assert_eq!((r.gen, r.kind), (1, LostKind::Closed(CloseCode::Replaced)));
         v.set_conn_lost(0, &E::Reset, &n);
         assert_eq!(v.conn_lost().unwrap().gen, 1, "an older generation never replaces a newer record");
+    }
+
+    /// The window and flight gauges describe one generation: the swap zeroes the window and the in-flight reading
+    /// and settles the bytes the old connection never saw acked or lost (sent - acked - lost) into `qlost`, so the
+    /// live flight `sent - acked - lost` restarts at zero while every cumulative counter stays monotone.
+    #[test]
+    fn the_window_and_flight_gauges_are_per_generation() {
+        let v = PathView::new(0, "client", "main".into());
+        let h = &v.hoff;
+        h.qsent.store(10_000, Relaxed);
+        h.qacked.store(6_000, Relaxed);
+        h.qlost.store(1_000, Relaxed);
+        h.qwin.store(48_000, Relaxed);
+        h.qinfl.store(3_000, Relaxed);
+        v.begin_generation(1, 2);
+        assert_eq!((h.qwin.load(Relaxed), h.qinfl.load(Relaxed)), (0, 0), "the old window or flight survived the swap");
+        let (s, a, l) = (h.qsent.load(Relaxed), h.qacked.load(Relaxed), h.qlost.load(Relaxed));
+        assert_eq!((s, a, l), (10_000, 6_000, 4_000), "the unsettled flight is lost with its connection");
+        assert_eq!(s - a - l, 0);
+        // A leg with nothing in flight, or counters read mid-update (acked + lost above sent), saturates to zero.
+        h.qacked.store(9_000, Relaxed);
+        h.qlost.store(2_000, Relaxed);
+        v.begin_generation(2, 3);
+        assert_eq!(h.qlost.load(Relaxed), 2_000);
     }
 }

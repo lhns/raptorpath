@@ -565,3 +565,33 @@ fn t14_an_outage_that_ends_between_the_two_deaths_swaps_onto_a_live_leg() {
     assert_eq!(dropped, 0, "datagrams of the replaced generation were dropped: drained {drained}, dropped {dropped}");
     println!("[T14] server drained={drained} unread_dropped={dropped}");
 }
+
+/// C1: with the hand-off gate on, a lost generation republishes nothing until the swap. Quinn never drains a lost
+/// connection's datagram queue, so the owner's "handed exceeds transmitted" rule stayed true and its republish
+/// timer re-armed every `VIEW_REFRESH` (about 1000 wakes/s per lost leg). A 14 s client-to-server outage at a 10 s
+/// idle timeout loses both ends' generation (the server idles out and closes; the client reads the close) and the
+/// leg swaps after the outage; the client's queue is stuck full meanwhile. Between the loss and the swap the wake
+/// counter moves by at most one (the timer armed before the loss).
+#[test]
+fn c1_a_lost_generation_stops_republishing_until_the_swap() {
+    let mut c = Cell::new(1, 47_670).black(0, "c2s", T_B, 14.0).env("RWM_HOFF_GATE", 1);
+    c.idle_s = Some(10);
+    let r = c.run();
+    let mut judged = 0;
+    for side in ["c", "s"] {
+        let t = ticks(&r, side, 0);
+        // The ticks of one lost generation: `close` set, `gen` unchanged.
+        let lost: Vec<&Live> = t.iter().filter(|l| l.0.get("close").is_some_and(|c| c != "none") && l.u("g_on") == 1).collect();
+        if lost.len() < 8 {
+            continue;
+        }
+        let (first, last) = (lost[0], lost[lost.len() - 1]);
+        assert_eq!(first.u("gen"), last.u("gen"), "{side}: the lost span crosses a swap");
+        let moved = last.u("g_wakes") - first.u("g_wakes");
+        println!("[C1] side={side} lost ticks={} span_ms={} wakes={moved} handed={} tx={}", lost.len(), last.u("v_ms") - first.u("v_ms"), last.u("g_handed"), last.u("g_tx"));
+        assert!(moved <= 1, "{side}: the republish timer woke {moved} times over a lost generation ({} ms)", last.u("v_ms") - first.u("v_ms"));
+        judged += 1;
+    }
+    // Rule 1: the mechanism ran: at least one end held a lost generation for >= 2 s.
+    assert!(judged >= 1, "no end held a lost generation: the outage did not execute as designed (changes: {:?})", changes(&r, "c"));
+}
