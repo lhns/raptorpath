@@ -38,7 +38,11 @@ fn scenario() -> ChildRun {
             ("RWM_TEST_TS_SHED_ALL", "1".into()),
             ("RWM_TEST_TS_BUDGET_FRAC", "0.05".into()),
         ],
-    })
+    }
+    // ADR-0086: D = 13 ms and the RTT ratio below were measured on the pre-flip
+    // default. Under bbr_rs plus the gate D is still frozen (27 ms) but the tail
+    // RTT stays at 58 ms, so the "RTT >= 20 D" witness fails.
+    .legacy_default())
 }
 
 fn tok(l: &str, k: &str) -> Option<String> {

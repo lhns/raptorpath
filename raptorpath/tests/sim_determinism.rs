@@ -116,8 +116,9 @@ fn jitter_reaches_the_rtt_variance() {
             .filter_map(|v| v.split('/').next()?.parse().ok())
             .collect()
     };
-    let on = run(&Scenario::basic(5, 1, 47_120));
-    let off = run(&Scenario { jitter_ms: 0, ..Scenario::basic(5, 1, 47_120) });
+    // ADR-0086: the sigma ratio was measured on the pre-flip default.
+    let on = run(&Scenario::basic(5, 1, 47_120).legacy_default());
+    let off = run(&Scenario { jitter_ms: 0, ..Scenario::basic(5, 1, 47_120) }.legacy_default());
     let (s_on, s_off) = (sigma(&on), sigma(&off));
     println!("sigma_us_mean jitter=4ms {s_on:?}, jitter=0 {s_off:?}");
     assert!(!s_on.is_empty(), "no [QCLK] line: the recovery clock never evaluated (witness missing)");

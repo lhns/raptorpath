@@ -55,6 +55,16 @@ impl Scenario {
             env: vec![],
         }
     }
+
+    /// The pre-ADR-0086 default (`RWM_QUIC_CC=bbr`, no hand-off gate). For the
+    /// scenarios whose pinned numbers were calibrated on it: the flipped
+    /// default (bbr_rs plus the gate) moves them, and the divergence each one
+    /// bounds is not about the controller. Each caller says which pin it is.
+    pub fn legacy_default(mut self) -> Self {
+        self.env.push(("RWM_QUIC_CC", "bbr".into()));
+        self.env.push(("RWM_HOFF_GATE", "0".into()));
+        self
+    }
 }
 
 pub struct ChildRun {

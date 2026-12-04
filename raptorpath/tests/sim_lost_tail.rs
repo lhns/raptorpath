@@ -34,7 +34,9 @@ fn lost_tail(reliable: bool, port: u16) -> ChildRun {
             ("RWM_TEST_TS_DROP", "dead".into()),
             ("RWM_TEST_TS_DEAD_MS", "1500".into()),
         ],
-    })
+    }
+    // ADR-0086: the stall's account thresholds were observed on the pre-flip default.
+    .legacy_default())
 }
 
 fn k_lines<'a>(r: &'a ChildRun, ev: &str) -> Vec<&'a str> {

@@ -35,7 +35,9 @@ fn pair(srv_hint: &str, port: u16) -> ChildRun {
         limit_s: 40,
         port,
         env: vec![("SIM_SRV_HINT", srv_hint.to_string())],
-    })
+    }
+    // ADR-0086: the matched control's frontier reaches src on the pre-flip default only.
+    .legacy_default())
 }
 
 /// The data sender's final `(src, cumulative ack)` from `[DIAG] cum=src/cod/ack`,
