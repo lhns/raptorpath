@@ -874,6 +874,12 @@ impl BbrRs {
     ) {
         let a_e = match &mut self.event {
             Some(e) => {
+                // quinn closes every ACK batch with `on_end_acks` at once; an event
+                // open for seconds missed its close and would carry a stale a_e.
+                debug_assert!(
+                    self.config.clk().saturating_duration_since(e.a_e) < Duration::from_secs(1),
+                    "ACK event left open: on_end_acks did not close it"
+                );
                 e.max_sent = e.max_sent.max(sent);
                 e.a_e
             }
