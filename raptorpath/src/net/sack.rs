@@ -392,8 +392,8 @@ pub fn store_released_for_gate(retained: usize, sack_released: usize, above_rele
 /// pruned only as a prefix (`split_off(&next_expected)` at the cumulative
 /// ack) and every reliable source seq enters it at send, so whenever `S` is
 /// non-empty its last key is the highest seq ever sent -- the `H` of the
-/// derivation. O(log n + |S ∩ [0, F)|); the second term is ~0 because the
-/// cumulative prune runs every loop iteration.
+/// derivation. O(1) on the hole-free ring, plus |S ∩ [0, F)|, which is ~0
+/// because the cumulative prune runs every loop iteration.
 pub fn store_gate_released<S: super::seq_ring::RetainedSeqs>(
     sent_store: &S,
     sack_released: usize,

@@ -57,7 +57,7 @@ pub(crate) fn taper_recompute_for(
     max_age_us: u64,
 ) -> bool {
     taper_recompute_due(
-        pol.emit_batch_on,
+        pol.emit_batch_on || pol.taper_cadence,
         cached,
         cache_syms,
         emit_burst_bound(pol.emit_burst),

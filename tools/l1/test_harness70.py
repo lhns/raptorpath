@@ -3,7 +3,7 @@
 docs/derivations/reg-c8-store-place.md; the end-to-end launch paths run in test_stubrun.py.
 
   1. the tables: 36 rows, the smoke 2, the rehearsal 4, the Williams square;
-  2. the per-arm run spec (exact env strings for every token), the RWM_PLACE_T / RWM_HOFF_GATE / RWM_BBR_PROBERTT_ROUNDS scrub;
+  2. the per-arm run spec (exact env strings for every token), the RWM_PLACE_T / RWM_HOFF_GATE / RWM_BBR_PROBERTT_ROUNDS (+ the default-off review arms) scrub;
   3. the row witnesses on synthetic logs (both ways), the replacement rule, the stopper arithmetic, the budgets;
   4. the scorer: every LABEL70A outcome and its precedence, A7 / A8, CONTROL-INPUT-B / -R4, the REDERIVED70 numbers, the succ_open table;
   5. the shell side: the plan is accepted, the wiring strings, no stage C left.
@@ -62,7 +62,11 @@ r = subprocess.run([sys.executable, os.path.join(HERE, "plan70.py"), "armspec", 
 check("plan70.py armspec prints 'BYTES TIMEOUT HINT ENV...'", r.stdout.split() == ["600000000", "150", "bulk", "RWM_QUIC_CC=bbr_rs", "RWM_STORE_PATH_POOL=1536"], r.stdout)
 check("battery: RWM_PLACE_T, RWM_HOFF_GATE and RWM_BBR_PROBERTT_ROUNDS are in the per-arm env -u scrub list (once each) and the env header echo",
       battery.count("-u RWM_HOFF_GATE") == 1 and battery.count("-u RWM_BBR_PROBERTT_ROUNDS") == 1 and "-u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in battery
-      and "RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS; plan=$PLAN" in battery)
+      and "RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS RWM_BBRRS_IDLE_RESTART RWM_BBRRS_PROBERTT_NOFULL RWM_HOFF_QWIN_AFTER RWM_FATE_SPAN RWM_TAPER_CADENCE; plan=$PLAN" in battery)
+_NEWARMS = ("RWM_BBRRS_IDLE_RESTART", "RWM_BBRRS_PROBERTT_NOFULL", "RWM_HOFF_QWIN_AFTER", "RWM_FATE_SPAN", "RWM_TAPER_CADENCE")
+check("battery: the default-off arms RWM_BBRRS_IDLE_RESTART, RWM_BBRRS_PROBERTT_NOFULL, RWM_HOFF_QWIN_AFTER, RWM_FATE_SPAN and RWM_TAPER_CADENCE are scrubbed per arm (once each) after RWM_BBR_PROBERTT_ROUNDS",
+      all(battery.count("-u " + n) == 1 for n in _NEWARMS)
+      and "-u RWM_BBR_PROBERTT_ROUNDS -u RWM_BBRRS_IDLE_RESTART -u RWM_BBRRS_PROBERTT_NOFULL -u RWM_HOFF_QWIN_AFTER -u RWM_FATE_SPAN -u RWM_TAPER_CADENCE" in battery)
 check("perf_rwm_c.sh prints [FWDENV] <TENV> right after the final TENV (the PFRAC addition)", perf.index('echo "[FWDENV] $TENV"') > perf.index('TENV="$TENV RWM_PFRAC=1"') and perf.count("[FWDENV]") == 1)
 
 
