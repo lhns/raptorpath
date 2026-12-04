@@ -194,7 +194,7 @@ pub struct LossEstimator {
     rtt_sampled: bool,
 
     /// Throughput estimation (bytes/sec EWMA)
-    ewma_throughput: f64,
+    ewma_throughput: f64, #[cfg(feature = "test-seams")] pub(crate) tsend: super::tsend::SendMeter, // T-send (paper §4.4)
 
     /// Burst loss detection
     consecutive_losses: u32,
@@ -284,7 +284,7 @@ impl LossEstimator {
             rtt_seed_from_sample: crate::gates::get().mstar_anchor,
             rtt_seeded: false,
             rtt_sampled: false,
-            ewma_throughput: 0.0,
+            ewma_throughput: 0.0, #[cfg(feature = "test-seams")] tsend: Default::default(),
             consecutive_losses: 0,
             burst_threshold: 3,
             in_burst: false,

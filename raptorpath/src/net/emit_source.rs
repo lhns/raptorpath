@@ -757,7 +757,7 @@ pub(crate) fn emit_source(
                     )
                 } else {
                     String::new()
-                };
+                }; #[cfg(feature = "test-seams")] let shg = format!("{shg}{}", crate::control::tsend::span_token(worst_eps_path(ctx.scheduler).map(|(_, e)| e)));
                 let (rsat, rlaw, pfec) = diag_r_sat(ctx.fec_controller, ctx.scheduler, st.encoder.window_size());
                 crate::readout!(
                     "[SPAN] t={:.1}s ack={} win=[{},{}] wsize={} a_star={:?} delta={:?} owed={:.2} rr={:.3} debt={:.2} retx_buf={}{}{}{}{} rsat={:.4} rlaw={} pfec={:.4}",
