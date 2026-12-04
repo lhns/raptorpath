@@ -39,6 +39,15 @@ fn a_hole_held_open_costs_at_most_one_timer_request_per_refresh() {
             ("SIM_WALL_S", "30".into()),
         ],
     });
+    let k_ev = |ev: &str| r.tseam(ev).into_iter().filter(|l| l.contains(&format!(" seq={K} "))).count();
+    println!(
+        "k: send={} fill={} pass={} outcome={} | {}",
+        k_ev("send"),
+        k_ev("fill"),
+        k_ev("pass"),
+        r.outcome,
+        r.log.lines().filter(|l| l.starts_with("[SUCC]") || l.starts_with("[RFA]") || l.starts_with("[WEDGE]")).last().unwrap_or("-")
+    );
     // Executes: arm on, and the request path ran.
     let req = gauge::require(&r.log, "[REQ] ", "no [REQ] line");
     println!("{req}\n{}", r.log.lines().filter(|l| l.starts_with("[FCAUSE]")).collect::<Vec<_>>().join("\n"));
