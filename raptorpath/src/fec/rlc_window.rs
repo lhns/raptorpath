@@ -11,11 +11,16 @@
 //!     [window_start(8 LE)][window_count(2 LE)][repair_index(4 LE)][coded_data]
 
 use bytes::Bytes;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::VecDeque;
+#[cfg(test)]
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::gf256;
 use super::traits::{FecBackend, WireSymbol};
-use super::window_traits::{WindowDecoder, WindowEncoder};
+use super::window_traits::WindowEncoder;
+#[cfg(test)]
+use super::window_traits::WindowDecoder;
+#[cfg(test)]
 use crate::net::seq_bits::SeqBits;
 
 pub use gf256::generate_window_coefficients;
@@ -235,6 +240,7 @@ impl WindowEncoder for RlcWindowEncoder {
 // ---------------------------------------------------------------------------
 
 /// A row in the incremental GE matrix. Each row is pivoted on a specific seq.
+#[cfg(test)]
 struct PivotRow {
     /// The pivot variable (seq) for this row — its coefficient is always 1.
     pivot_seq: u64,
@@ -245,6 +251,7 @@ struct PivotRow {
 }
 
 /// RLC sliding window decoder.
+#[cfg(test)]
 pub struct RlcWindowDecoder {
     symbol_size: u16,
     /// Recovered source symbols: seq → data
@@ -268,6 +275,7 @@ pub struct RlcWindowDecoder {
     repairs_useful: u64,
 }
 
+#[cfg(test)]
 impl RlcWindowDecoder {
     pub fn new(symbol_size: u16) -> Self {
         Self {
@@ -451,6 +459,7 @@ impl RlcWindowDecoder {
     }
 }
 
+#[cfg(test)]
 impl RlcWindowDecoder {
     /// Decode without the advance-floor guard; see `add_symbol`.
     fn add_symbol_inner(&mut self, symbol: &WireSymbol) -> Vec<(u64, Bytes)> {
@@ -538,6 +547,7 @@ impl RlcWindowDecoder {
     }
 }
 
+#[cfg(test)]
 impl WindowDecoder for RlcWindowDecoder {
     fn add_symbol(&mut self, symbol: &WireSymbol) -> Vec<(u64, Bytes)> {
         // Below the floor the dedup state is pruned, so the floor is the dedup:
