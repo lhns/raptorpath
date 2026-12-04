@@ -10,6 +10,9 @@
 //! (`hit >= 90 %` of the forwards) and that the allocations are bounded by
 //! the pool's capacity, not by the traffic (`miss <= 2 * INBOUND_POOL_MAX`).
 //!
+//! The transfer is 4 MB: on the legacy default 2 MB gave hundreds of forwards, on the ADR-0086 default (bbr_rs plus the
+//! gate) it gave 81, under the 100 the test needs to judge. 4 MB doubles the forwards.
+//!
 //! Red on main ce60079: the line has no `ibp_hit=` token.
 
 #[path = "common/loopback.rs"]
@@ -38,7 +41,7 @@ fn server_log(n: usize) -> String {
         &env,
         &["--protocol-hint", "bulk", "--window-reliable"],
     );
-    let client = loopback::run_perf_client(&srv.addrs, &env, &loopback::perf_args("bulk", "2000000", "1"));
+    let client = loopback::run_perf_client(&srv.addrs, &env, &loopback::perf_args("bulk", "4000000", "1"));
     assert!(client.contains("\"summary\""), "N={n}: the transfer did not complete:\n{client}");
     if cfg!(unix) {
         srv.stop_with("TERM", "[DIAG]")
