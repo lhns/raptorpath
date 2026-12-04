@@ -621,8 +621,7 @@ impl BbrRs {
     }
 
     /// Test seam: plant the min-RTT model `d`, fresh as of the controller's
-    /// clock. Pre-fix this sets `min_rtt` and the ProbeRtt stamp; post-fix it
-    /// seeds the windowed filter. Tests using it are identical on both trees.
+    /// clock (sets m̂ and the filter stamp).
     pub(crate) fn plant_min_rtt(&mut self, d: Duration) {
         self.min_rtt = d;
         self.min_rtt_stamp = Some(self.config.clk());

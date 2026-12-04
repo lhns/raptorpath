@@ -1,6 +1,6 @@
 //! Burst-robust BBR substrate congestion controller (`RWM_QUIC_CC=bbr_rs`).
 //!
-//! ADR-0054/0061. An experiment arm, not the default.
+//! ADR-0054/0061. Opt-in (`RWM_QUIC_CC=bbr_rs`); the shipped default is quinn's BBR.
 //!
 //! This is quinn-proto 0.11.14's `congestion::bbr` ported into the engine
 //! tree (quinn is Apache-2.0/MIT dual-licensed; the port keeps the upstream
@@ -32,10 +32,9 @@
 //! one propagation RTT cannot estimate the bottleneck — it is the
 //! ack-aggregation artefact itself) and app-limited samples admitted
 //! raise-only. The `Controller` trait hands `on_ack` the acked packet's
-//! send `Instant`, which keys the snapshot map (packets of one GSO batch
+//! send `Instant`, which keys the snapshot ring (packets of one GSO batch
 //! share the timestamp and therefore the snapshot — same send state by
 //! construction).
-
 //!
 //! Window law (status §48, paper §8.4 "The substrate's window law, fixed").
 //! Three defects of the port are fixed, each against v1 (`tcp_bbr.c`):
@@ -470,8 +469,9 @@ impl RsBandwidthEstimation {
 }
 
 // ---------------------------------------------------------------------------
-// The controller — verbatim port of quinn-proto bbr/mod.rs `Bbr` except the
-// `max_bandwidth` field type and its two call sites (on_sent / on_ack).
+// The controller — quinn-proto bbr/mod.rs `Bbr` with the module docs' changes:
+// the estimator, the ack clock and the window law. The ProbeBw gain cycle and
+// the pacing rate are dropped (quinn's pacer reads neither).
 // ---------------------------------------------------------------------------
 
 /// Burst-robust BBR congestion controller (see module docs).
@@ -538,7 +538,7 @@ pub struct BbrRs {
 }
 
 impl BbrRs {
-    /// Construct a state using the given `config` and current time `now`
+    /// Construct a state using the given `config` and path MTU
     pub fn new(config: Arc<BbrRsConfig>, current_mtu: u16) -> Self {
         let initial_window = config.initial_window;
         #[cfg_attr(not(test), allow(unused_mut))]
@@ -1323,9 +1323,9 @@ impl Debug for Clock {
     }
 }
 
-/// Configuration for the [`BbrRs`] congestion controller (mirrors upstream
-/// `BbrConfig`: `initial_window` is the only knob, same default; `clock` is
-/// the test seam, inert before the §48 fix).
+/// Configuration for the [`BbrRs`] congestion controller: upstream
+/// `BbrConfig`'s `initial_window` (same default), the ProbeRtt round count, and
+/// the ack `clock` (injectable for host tests).
 #[derive(Debug, Clone)]
 pub struct BbrRsConfig {
     initial_window: u64,
