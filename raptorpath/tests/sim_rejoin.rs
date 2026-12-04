@@ -686,7 +686,11 @@ fn zz_reg_cells_table() {
                 }
             } else if l.starts_with("[DIAG] ") {
                 let f = |k: &str| l.split(' ').find_map(|t| t.strip_prefix(k)).unwrap_or("?").to_string();
-                snaps.push((v_ms, f("cum="), f("retx="), f("np_act="), f("t=")));
+                let cum = f("cum=");
+                // The receiving end prints DIAG too (cum=1/0/1): keep the sender's lines (src > 100).
+                if cum.split('/').next().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0) > 100 {
+                    snaps.push((v_ms, cum, f("retx="), f("np_act="), f("t=")));
+                }
             }
         }
         for (label, at) in [("pre-death", death_ms), ("at-return", ret_ms), ("end", Some(u64::MAX))] {
