@@ -4808,6 +4808,9 @@ def case_ob(plan, path):
         if plan == "offbulk-1" and path in ("full", "tloss", "blind", "trade", "identity", "identical", "aa", "order-random"):
             cells = rd69(os.path.join(run_dir, "a", "ld.log"))
             check(f"{tag}: the battery ran obA's table (B and C rows on c2 and c8, the registered row env) and parsed it with s_offbulk.py (P69ROW lines)", len(re.findall(r"^P69ROW ", cells, re.M)) >= 4 * (10 if not FULL else 12) and "LD-PLAN69 plan=obA" in cells, cells[:400])
+            rws = [r for r in __import__("offbulk_rows").load_rows(os.path.join(run_dir, "a", "ld.log")) if r.get("status") == "LIVE"]
+            check(f"{tag}: row_of's batch-1 readings reach every live stage-A row through the real parser (T-count ratio, the cumulative bind and Copa gauges keyed on the row, none of them crashing on a stub log that prints no rwz= / swp=)",
+                  bool(rws) and all("tcount_ratio" in r and "bindx" in r and "copa_cap" in r for r in rws), [sorted(r) for r in rws[:1]])
         if path == "default-off":
             gl, zl = rd69(os.path.join(run_dir, "g", "ld.log")), rd69(os.path.join(run_dir, "gz", "ld.log"))
             check(f"{tag}: a default-off change runs stage G twice: the arm on (RWM_OBSTUB=1 on the CAND arm) and off (no arm env)", "RWM_OBSTUB=1" in gl and "RWM_OBSTUB" not in zl, (gl[:300],))
