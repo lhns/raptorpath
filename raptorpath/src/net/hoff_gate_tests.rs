@@ -1046,8 +1046,9 @@ fn the_probe_publishes_flight_counters_and_leaves_qwin_alone() {
     assert!(o.contains("h.qlost.fetch_add(lost_bytes,Relaxed)"));
     // The ACK cadence's store, and `begin_generation`'s reset to 0 at a swap (the old connection's window must not
     // outlive it; the gate reads cwnd while it is 0). Nothing else writes it.
-    assert_eq!(o.matches("h.qwin.store(").count(), 2, "qwin stays on the ACK cadence, plus the swap's reset");
-    assert!(o.contains("h.qwin.store(0,Relaxed)"));
+    let code = o.split("#[cfg(test)]").next().unwrap();
+    assert_eq!(code.matches("h.qwin.store(").count(), 2, "qwin stays on the ACK cadence, plus the swap's reset");
+    assert!(code.contains("h.qwin.store(0,Relaxed)"));
     let h = flat(include_str!("hoff.rs"));
     assert!(h.contains("qacked:h.qacked.load(Relaxed)"));
 }
