@@ -7,7 +7,7 @@ mod common;
 
 use common::*;
 use raptorpath::control::estimator::LossEstimator;
-use raptorpath::fec::{RlcWindowDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder};
+use raptorpath::fec::{UnifiedDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder};
 use raptorpath::net::reorder::ReorderBuffer;
 use raptorpath::scheduler::{Clock, MockClock, Scheduler};
 use std::collections::BTreeSet;
@@ -38,7 +38,7 @@ fn run_pipeline(
 ) -> PipelineRun {
     let symbol_size = 64u16;
     let mut encoder = RlcWindowEncoder::new(symbol_size);
-    let mut decoder = RlcWindowDecoder::new(symbol_size);
+    let mut decoder = UnifiedDecoder::new(symbol_size);
     let mut reorder_buf = ReorderBuffer::new(25, 500);
 
     let mut recovered = BTreeSet::new();
@@ -271,7 +271,7 @@ fn test_pipeline_multipath_failover() {
 
     let symbol_size = 64u16;
     let mut encoder = RlcWindowEncoder::new(symbol_size);
-    let mut decoder = RlcWindowDecoder::new(symbol_size);
+    let mut decoder = UnifiedDecoder::new(symbol_size);
 
     let mut wifi_channel = SimChannel::wifi(clock.clone(), 42);
     let mut lte_channel = SimChannel::lte(clock.clone(), 99);
