@@ -4970,6 +4970,7 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&mut super::control_msg::ControlCtx<'_>)
         copa_feed: None,
         mstar_anchor: true,
         out: &mut out,
+        wire_mirrored: false,
     };
     f(&mut ctx)
 }
