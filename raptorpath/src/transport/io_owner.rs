@@ -3436,7 +3436,7 @@ mod close_code_tests {
     /// `qlost` column and the loss packet counters read `lost_packets`, which the swap leaves alone.
     #[test]
     fn the_swap_fold_does_not_touch_the_reported_loss_counters() {
-        let v = PathView::new(0, "client", "main".into());
+        let v = PathView::new(0, "client");
         v.lost_packets.store(17, Relaxed);
         v.hoff.qsent.store(9_000, Relaxed);
         v.begin_generation(1, 2);
