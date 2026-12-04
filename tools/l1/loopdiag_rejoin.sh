@@ -1,5 +1,5 @@
 #!/bin/bash
-# Leg-rejoin guard, outage stages (docs/derivations/leg-rejoin-owner-loop.md 7.2; plan_rejoin.py, s_rejoin.py, blackout_inject.py, RWM_BLACKOUT in perf_rwm_c.sh): the SESSION ENVELOPE of LD_PLAN = rejoin-1.
+# Leg-rejoin guard, outage stages (docs/derivations/leg-rejoin-owner-loop.md 7.2; plan_rejoin.py, s_rejoin.py, blackout_inject.py, RWM_BLACKOUT in perf_rwm_c.sh): the SESSION ENVELOPE of LD_PLAN = rejoin-1 (stages O2, O2s, O1s) or rejoin-2 (stage T, then the same: the registered session B; stage T = tun_rj_battery.sh scored by s_rejoin_t.py: transfers on both seats and the mixed-version refusals).
 # SOURCED by loopdiag_run_all.sh (PRJ=1) after the locks, the launch precondition, the budget guard, the tools gates and the definitions of run_suites / reuse_prior_tools / tools_manifest; it never returns (every path exits).
 # Shaped as loopdiag_p67.sh, with two seats instead of seven and no source trees: both binaries are PREBUILT (nothing is built here, no engine suites run).
 #
@@ -17,7 +17,7 @@
 # Randomised order and slots: the plan table's sixth column is the group; the battery installs a fresh copy of each arm's seat binary into the group's slots (LD_SLOT_ROOT, plan_rejoin.py slots) before its first row.
 
 RJ_SEATS=($(python3 ./plan_rejoin.py session-seats))
-RJ_STAGES=($(python3 ./plan_rejoin.py stages rejoin-1))
+RJ_STAGES=($(python3 ./plan_rejoin.py stages "$PLAN"))
 rj_have() { # tool
   if [ "${LD_TEST_SEAMS:-}" = 1 ]; then case " ${STUB_MISSING_TOOLS:-} " in *" $1 "*) return 1 ;; esac; return 0; fi
   command -v "$1" > /dev/null 2>&1
@@ -31,7 +31,7 @@ rj_tools
 # a launch needs the rehearsal that registered it: its run dir (LD_REHEARSAL_RUN) holding every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt (with the shas this launch was given). The stub marker
 # LD_TEST_SEAMS=1 waives it unless the case asks for it (LD_REQUIRE_REHEARSAL=1) or hands a run dir.
 if [ "$REHEARSE" != 1 ] && { [ "${LD_TEST_SEAMS:-}" != 1 ] || [ "${LD_REQUIRE_REHEARSAL:-}" = 1 ] || [ -n "${LD_REHEARSAL_RUN:-}" ]; }; then
-  _rr="$(python3 ./plan_rejoin.py rehearsal-check "${LD_REHEARSAL_RUN:-}")" || fail_all "ABORT-REHEARSAL-RJ plan $PLAN: ${_rr#ABORT-REHEARSAL-RJ }; NOTHING WAS RUN"
+  _rr="$(python3 ./plan_rejoin.py rehearsal-check "${LD_REHEARSAL_RUN:-}" "$PLAN")" || fail_all "ABORT-REHEARSAL-RJ plan $PLAN: ${_rr#ABORT-REHEARSAL-RJ }; NOTHING WAS RUN"
 fi
 era "LD-ALL plan $PLAN seats: ${RJ_SEATS[*]} stages: ${RJ_STAGES[*]} (rehearsal=$REHEARSE)"
 
@@ -81,7 +81,7 @@ era "LD-ALL seat identity strings hold for ${RJ_SEATS[*]}"
 
 # ── 3. the tools tests (python and bash): a rehearsal always runs them and writes TOOLS-TESTS-OK + TOOLS-MANIFEST.sha256; a launch reuses them (LD_PRIOR_TOOLS) on a byte-identical tools/l1, else runs them ──
 SD="$RUN/suites"; mkdir -p "$SD"
-ENGINE_SUITES=0; ENGINE_WHY="(plan rejoin-1: no engine suites; both seats are prebuilt)"
+ENGINE_SUITES=0; ENGINE_WHY="(plan $PLAN: no engine suites; both seats are prebuilt)"
 if [ "$REHEARSE" != 1 ] && [ -n "${LD_PRIOR_TOOLS:-}" ] && reuse_prior_tools; then
   echo "ENGINE-SUITES-REUSED $ENGINE_WHY" > "$SD/TESTS.txt"; echo "TOOLS-TESTS-REUSED $PRIOR_TOOLS_DIR" >> "$SD/TESTS.txt"
 else
@@ -104,7 +104,8 @@ rj_realtc_check() {
 # ── 4. one stage ──
 # returns 0 = the stage ran to the end (its verdicts are in score.txt), 1 = it did not complete, 2 = the rehearsal's smoke passed, 6 = the block-1 rule (unused here), 7 = cut at LD_HARD (TRUNCATED), 8 = not started (ABORT-BUDGET).
 stagerj() { # name
-  local name="$1" bplan dir smk bto brc ok=0 T1 sbrc smrc smkto minst
+  local name="$1" bplan dir smk bto brc ok=0 T1 sbrc smrc smkto minst bat=loopdiag_battery.sh
+  [ "$name" != t ] || bat=tun_rj_battery.sh      # stage T is its own battery (the tunnel, no outage table); the scorer dispatch is s_rejoin.py's (plan rjT -> s_rejoin_t.py)
   bplan="$(python3 ./plan_rejoin.py stage-plan "$name")"
   dir="$RUN/$(python3 ./plan_rejoin.py stage-dir "$name")"
   mkdir -p "$dir"
@@ -117,7 +118,7 @@ stagerj() { # name
     # the smoke is bounded: min(smoke budget, the time left to LD_HARD); a timeout is ABORT-SMOKE with the reason (a hung smoke must not eat the session's budget)
     smkto=$(( LD_HARD - $(date +%s) )); [ "$smkto" -le 1800 ] || smkto=1800
     if [ "$smkto" -lt 1 ]; then touch "$dir/ABORT-SMOKE"; era "ABORT-SMOKE stage $name: no time left before LD_HARD"; return 1; fi
-    timeout "$smkto" sudo -n env "${SENV[@]}" LD_TAG=smoke LD_SMOKE=1 bash ./loopdiag_battery.sh
+    timeout "$smkto" sudo -n env "${SENV[@]}" LD_TAG=smoke LD_SMOKE=1 bash ./$bat
     sbrc=$?
     if [ "$sbrc" = "124" ]; then touch "$dir/ABORT-SMOKE"; era "ABORT-SMOKE stage $name: the smoke timed out after ${smkto}s"; return 1; fi
     python3 ./s_rejoin.py smoke "$bplan" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1
@@ -134,7 +135,7 @@ stagerj() { # name
   bto=$(( LD_HARD - $(date +%s) ))
   if [ "$bto" -lt "$minst" ]; then era "ABORT-BUDGET stage $name: ${bto}s left before LD_HARD (need $minst): not started"; touch "$dir/NOT-STARTED"; return 8; fi
   T1=$(date +%s)
-  timeout "$bto" sudo -n env "${SENV[@]}" LD_TAG=ld bash ./loopdiag_battery.sh
+  timeout "$bto" sudo -n env "${SENV[@]}" LD_TAG=ld bash ./$bat
   brc=$?
   era "LD-ALL stage $name battery rc=$brc wall=$(( $(date +%s) - T1 ))s"
   if [ "$brc" = "124" ]; then      # timeout's rc: the battery was killed at LD_HARD: the scorer reads the line and prints TRUNCATED / NOT SHOWN in place of HOLDS
@@ -147,7 +148,7 @@ stagerj() { # name
     touch "$dir/ABORT-SCORE"; era "ABORT-SCORE stage $name: $(grep -a '^ABORT-SCORE' "$dir/score.txt" | head -1 | cut -c1-300)"; return 1
   fi
   python3 ./s_rejoin.py stops "$bplan" "$dir/ld.log" >> "$dir/score.txt" 2>&1
-  [ "$brc" = "0" ] && python3 ./plan_rejoin.py check "$bplan" "$dir/ld.log" && ok=1
+  if [ "$name" = t ]; then [ "$brc" = "0" ] && ok=1; else [ "$brc" = "0" ] && python3 ./plan_rejoin.py check "$bplan" "$dir/ld.log" && ok=1; fi      # T has no row table to check against; its completeness is TRJDONE, read by the scorer
   era "LD-ALL stage $name end ok=$ok $(grep -aE '^REJOINSTAGE' "$dir/score.txt" | head -1 | cut -c1-200)"
   [ -e "$dir/TRUNCATED" ] && return 7      # cut at LD_HARD: scored (never HOLDS), not a failure
   [ "$ok" = "1" ] && touch "$dir/DONE" && return 0
@@ -164,10 +165,10 @@ if [ "$REHEARSE" = 1 ]; then
     fail_all "rehearsal: stage $_st smoke did not pass ($_st)"
   done
   {
-    echo "AMENDMENT-REJOIN plan rejoin-1 rehearsal $(date -u +%FT%TZ)"
+    echo "AMENDMENT-REJOIN plan $PLAN rehearsal $(date -u +%FT%TZ)"
     for _s in "${RJ_SEATS[@]}"; do echo "BINSHA $_s ${RJSHA[$_s]}"; done
-    python3 ./plan_rejoin.py budget-report
-    for _st in "${RJ_STAGES[@]}"; do python3 ./plan_rejoin.py draw "$_st" | grep '^REJOIN-DRAW'; done
+    python3 ./plan_rejoin.py budget-report "$PLAN"
+    for _st in "${RJ_STAGES[@]}"; do [ "$_st" = t ] || python3 ./plan_rejoin.py draw "$_st" | grep '^REJOIN-DRAW'; done
     echo "TOOLS-MANIFEST $(sha256sum "$SD/TOOLS-MANIFEST.sha256" 2>/dev/null | cut -d' ' -f1)"
   } > "$RUN/AMENDMENT-REJOIN.txt"
   cat "$RUN/AMENDMENT-REJOIN.txt"
@@ -178,11 +179,11 @@ for _st in "${RJ_STAGES[@]}"; do
   case "$_rc" in 0) ;; 7|8) RJ_CUT+=("$_st(rc=$_rc)") ;; *) RJ_BAD+=("$_st(rc=$_rc)") ;; esac
 done
 {
-  echo "LEG-REJOIN GUARD (plan rejoin-1): suites/TESTS.txt, one score.txt per stage"
+  echo "LEG-REJOIN GUARD (plan $PLAN): suites/TESTS.txt, one score.txt per stage"
   for _st in "${RJ_STAGES[@]}"; do
     echo "== $_st"; grep -aE '^(REJOINREPORT stage=[a-z0-9]+ plan|REJOINVOIDS|REJOINSTAGE|STOPS-REJOIN)' "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt" 2>/dev/null
   done
-  python3 ./s_rejoin.py final $(for _st in "${RJ_STAGES[@]}"; do echo "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt"; done)
+  python3 ./s_rejoin.py final "$PLAN" $(for _st in "${RJ_STAGES[@]}"; do echo "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt"; done)
 } > "$RUN/score.txt"
 era "LD-ALL end plan $PLAN stages=${RJ_STAGES[*]} not-ok=${RJ_BAD[*]:-none} cut-at-LD_HARD=${RJ_CUT[*]:-none} raptorpath=$(pgrep -xc raptorpath) netns=$(sudo -n ip netns list 2>/dev/null | grep -c '^rp-')"
 if [ "${#RJ_BAD[@]}" = 0 ] && [ "${#RJ_CUT[@]}" = 0 ]; then touch "$RUN/DONE-ALL"; persist; echo "LD-ALL-DONE"; exit 0; fi

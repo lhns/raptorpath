@@ -1269,6 +1269,9 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     if wire and ts:
         write_wire(ts)
     cli = out + [span59(j, False) for j in range(1, 41)]
+    if seat == "CAND" and ("rjidle" in bad or "rjactive" in bad):      # the leg-rejoin guard's idle witness (offbulk_rj.py): the candidate's cumulative [RJ] line, silent on BASE; rjactive = the machinery ran on a row that should not have needed it
+        d = 1 if "rjactive" in bad else 0
+        cli = cli + [f"[RJ] t=30.0s leg0=gen:{d},deaths:{d},attempts:{d},abandoned:0,rj_bytes:0,swaps:0,swap_live:0,incomings:0,drained:0,unread_dropped:0 refused=0"]
     srv = srv + ["[RFA] src_n=180000 dup_src=10 fill_src=900 fill_coded=50"]
     cli, srv = [ln for ln in cli if "[IOWN]" not in ln], [ln for ln in srv if "[IOWN]" not in ln]      # the fixture's own I/O owner counters do not match the rewritten truth
     if len(BDP[fam]) == 1:      # a single-path row: the engine's datagram loss (client sent 100 000, the server received 97 500: 0.025, the truth the T-loss clause scores on)

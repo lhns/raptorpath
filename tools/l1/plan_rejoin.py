@@ -3,7 +3,8 @@
 guard-offbulk.md 7). Seats, stage tables, draws, row specs, pins, the budget and the replacement rule. The row parser, void rules, clauses and verdicts are s_rejoin.py; the
 session envelope is loopdiag_rejoin.sh; the blackout is blackout_inject.py (RWM_BLACKOUT in perf_rwm_c.sh). No numpy here.
 
-Session (LD_PLAN):  rejoin-1   stages O2, O2s, O1s    LD_REHEARSE=1 with the token smokes every (stage, arm, cell) once and records the seats (AMENDMENT-REJOIN.txt, BINSHA.txt).
+Session (LD_PLAN):  rejoin-1   stages O2, O2s, O1s (the outage stages alone)    rejoin-2   stage T (the tunnel: transfers + the mixed-version refusals) then O2, O2s, O1s: the registered session B
+                    LD_REHEARSE=1 with the token smokes every (stage, arm, cell) once and records the seats (AMENDMENT-REJOIN.txt, BINSHA.txt).
 Battery plans:      rjO2 rjO2s rjO1s (one per stage; the battery's RJ row path reads this file through the RJ* variables).
 Seats:              B = main (v10, no `[RJ]` line), S = the candidate (v11, prints `[RJ]`). Both prebuilt (LD_BIN_PREBUILT_<seat> / LD_BIN_SHA_<seat>), installed on equal-length paths. The
                     padded control X rides the core stages, which are not this session. The registered shas are PIN_SHA below (empty until the registration fills them: a launch then
@@ -15,12 +16,13 @@ Draws:              `random.Random(f"{DRAW_SEED}/{stage}")`: per stage one list 
 
     plan_rejoin.py plan <rjO2|rjO2s|rjO1s> [smoke]       `cell store arm seed rep group` per line     count <plan> [smoke]
     plan_rejoin.py slot <plan> <group> <arm> | slots <plan> <group>     the arm's binary slot j (one number) / `arm j` per arm of the group (the battery installs slot-<j>/raptorpath)
-    plan_rejoin.py rehearsal-check <run dir>             rc 0 iff the rehearsal's run dir holds every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt and REALTC-PASS (a launch refuses otherwise: ABORT-REHEARSAL-RJ)
+    plan_rejoin.py rehearsal-check <run dir> [session]   rc 0 iff the rehearsal's run dir holds every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt and REALTC-PASS (a launch refuses otherwise: ABORT-REHEARSAL-RJ)
     plan_rejoin.py armspec <plan> <cell> <arm>           `BYTES TIMEOUT_S HINT BLACKOUT ENV...` (BLACKOUT = <leg>:<dir>:<onset_s>:<dur_s>, ENV = KEY=VALUE tokens); rc 1 on an unknown slot
     plan_rejoin.py seat <arm> | strings <seat> | pin-sha <seat> | stages <rejoin-1|all> | stage-seats <stage> | session-seats | stage-plan <stage> | stage-dir <stage>
     plan_rejoin.py spec <plan> <arm>                     `leg dir onset_s dur_s rho rtt_leg_ms` (what the scorer reads: the registered cell of the arm)
     plan_rejoin.py draw <stage|all>                      the realised seeds and orders, and `REJOIN-DRAW <stage> sha256=...` lines
-    plan_rejoin.py budget <rejoin-1|rejoin-1-rehearsal>  the worst-case seconds the session needs before LD_HARD (typical in `budget-report`)      hard-offset <session>
+    plan_rejoin.py budget <rejoin-1|rejoin-2[-rehearsal]>  the worst-case seconds the session needs before LD_HARD (typical in `budget-report [session]`)      hard-offset <session>      reachable <session>
+    plan_rejoin.py t-pairs [smoke]                       stage T's invocations (`seat S hint h`) and mixed pairs (`mixed <client> <server>`)
     plan_rejoin.py min-stage <stage>                     max(1800, the stage's WORST-case seconds + 600): a stage with less left before LD_HARD is not started (ABORT-BUDGET, rc 8)
     plan_rejoin.py replace <plan> <ledger> <cell> <arm> <seed> <rep>   battery helper: the reason, rc 0 iff the slot's one row is a void and the stage's cap is not used up
     plan_rejoin.py check <plan> <ledger>                 rc 0 iff the battery finished and the ledger holds a row for every slot (and no other)
@@ -46,10 +48,13 @@ C8, C2 = "c8-100", "c2-100"
 PIN_SHA = {"B": "", "S": ""}      # filled by the registration (the v10 main build, the v11 candidate); empty = unregistered: a launch refuses, LD_TEST_SEAMS=1 waives
 SEAT_ORDER = ("B", "S")
 STAGES = ("o2", "o2s", "o1s")
-SESSION = {SESSION_NAME: STAGES}
+T_STAGE, T_PLAN = "t", "rjT"      # the tunnel stage of session rejoin-2 (vm-batch-1-registration.md 3.3's T on seats B and S): not a table stage, its own battery (tun_rj_battery.sh) and scorer (s_rejoin_t.py)
+SESSION2_NAME = "rejoin-2"
+SESSION = {SESSION_NAME: STAGES, SESSION2_NAME: (T_STAGE,) + STAGES}      # rejoin-1 = the outage stages alone; rejoin-2 = stage T, then the same outage stages (the registered session B)
 STAGE_PLAN = {"o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s"}
-PLAN_STAGE = {v: k for k, v in STAGE_PLAN.items()}
-STAGE_DIR = {"o2": "o2", "o2s": "o2s", "o1s": "o1s"}
+PLAN_STAGE = {v: k for k, v in STAGE_PLAN.items()}      # the TABLE stages only: stage T has no table (T_PLAN is dispatched before this map is read)
+STAGE_PLAN[T_STAGE] = T_PLAN
+STAGE_DIR = {"o2": "o2", "o2s": "o2s", "o1s": "o1s", T_STAGE: T_STAGE}
 STAGE_CELL = {"o2": C8, "o2s": C8, "o1s": C2}
 STAGE_HINT = {"o2": "realtime", "o2s": "realtime", "o1s": "auto"}
 STAGE_ARMS = {"o2": ("SR1", "SR99", "BR1", "SG"), "o2s": ("S", "B"), "o1s": ("S-c2s", "S-s2c", "B-c2s", "B-s2c")}
@@ -293,6 +298,24 @@ def session_seats():
     return SEAT_ORDER
 
 
+# ── stage T (vm-batch-1-registration.md 3.3 on seats B and S; rejoin registration 3): the tunnel itself ──
+# Transfer rows: cell c2, hints auto and realtime, seats B and S, ONE tunnel bring-up per (seat, hint) with 5 transfers of 100 MB at seed 42 (tun_bulk.sh: kernel TCP inside the tunnel, `raptorpath run` on both ends).
+# Mixed-version rows: B as client against S as server and S as client against B as server, one tunnel attempt each (tun_bulk.sh with RWM_BIN_SRV): neither tunnel comes up and the refusal is read from the logs.
+T_CELL, T_HINTS, T_REPS, T_BYTES, T_SEED = C2, ("auto", "realtime"), 5, 100_000_000, 42
+T_SMOKE_HINTS, T_SMOKE_REPS = ("auto",), 1
+T_MIXED = (("B", "S"), ("S", "B"))      # (client seat, server seat)
+T_MIX_BYTES, T_MIX_REPS = 1_000_000, 1
+T_WORST_S = 1200                         # the registered stage-T seconds (guard-offbulk.md 7 T_S = 1200; vm-batch-1 3.3); the mixed bring-ups (3 attempts of ~25 s each) are inside it
+T_SMOKE_S = 420                          # one invocation per seat at auto (REPS 1) and the two mixed pairs: 2 x ~60 s + 2 x ~100 s, with the topology cycles
+# What a refusal reads as: the engine's own handshake text (protocol.rs Handshake::deserialize), `[RJ] ... refused=N` on the v11 end when printed. The version numbers are the two wire versions in play.
+T_REFUSAL_RE = r"protocol version mismatch: expected (10|11), got (10|11)"
+
+
+def t_pairs(smoke=False):
+    """[(seat, hint)] of the transfer invocations in run order (seats alternate inside each hint, B first), then the mixed pairs [(client, server)]."""
+    return [(s, h) for h in (T_SMOKE_HINTS if smoke else T_HINTS) for s in SEAT_ORDER], list(T_MIXED)
+
+
 # ── budget (guard-offbulk.md 7 shape) ──
 INSTALL_S = 260
 REPLACEMENT_S = 600
@@ -314,49 +337,84 @@ def stage_worst_s(stage):
     return stage_seconds(stage) + nb * (timeout_row_s() - row_s(stage))
 
 
-def typical_s():
-    return INSTALL_S + sum(stage_seconds(s) for s in STAGES) + REPLACEMENT_S
+def _stage_typical(stage):
+    return T_WORST_S if stage == T_STAGE else stage_seconds(stage)
 
 
-def worst_s():
-    return INSTALL_S + sum(stage_worst_s(s) for s in STAGES) + REPLACEMENT_S
+def _stage_worst(stage):
+    return T_WORST_S if stage == T_STAGE else stage_worst_s(stage)
 
 
-def rehearsal_s():
-    """One row per (stage, arm, cell), B rows at the timeout, the installs, the tools tests and the real-tc check."""
+def typical_s(session=SESSION_NAME):
+    return INSTALL_S + sum(_stage_typical(s) for s in SESSION[session]) + REPLACEMENT_S
+
+
+def worst_s(session=SESSION_NAME):
+    return INSTALL_S + sum(_stage_worst(s) for s in SESSION[session]) + REPLACEMENT_S
+
+
+def rehearsal_s(session=SESSION_NAME):
+    """One row per (stage, arm, cell), B rows at the timeout, the installs, the tools tests and the real-tc check; stage T one invocation per seat and the two mixed pairs."""
     t = INSTALL_S + TOOLS_TESTS_S + REAL_TC_CHECK_S
-    for s in STAGES:
+    for s in SESSION[session]:
+        if s == T_STAGE:
+            t += T_SMOKE_S
+            continue
         for _, _, a, _, _ in smoke_table(s):
             t += timeout_row_s() if arm_seat(a) == "B" else row_s(s)
     return t
 
 
-HARD_OFFSET_S = {SESSION_NAME: 3 * 3600, SESSION_NAME + "-rehearsal": 5400}
+# the owner's numbers: rejoin-1 launch + 3 h (as registered); rejoin-2 = rejoin-1's worst case 9 350 s + stage T's 1 200 s = 10 550 s, launch + 3 h 20 min (12 000 s: the same margin as rejoin-1's 1 450 s, under the 5 h cap by 1 h 40)
+HARD_OFFSET_S = {SESSION_NAME: 3 * 3600, SESSION_NAME + "-rehearsal": 5400, SESSION2_NAME: 12000, SESSION2_NAME + "-rehearsal": 5400}
+
+
+def split_token(token):
+    """`rejoin-2-rehearsal` -> ("rejoin-2", True)."""
+    reh = token.endswith("-rehearsal")
+    s = token[: -len("-rehearsal")] if reh else token
+    if s not in SESSION:
+        raise KeyError(f"unknown session {s}")
+    return s, reh
 
 
 def budget(token):
-    return rehearsal_s() if token.endswith("-rehearsal") else worst_s()
+    s, reh = split_token(token)
+    return rehearsal_s(s) if reh else worst_s(s)
 
 
 def min_stage_s(stage):
     """max(1800, the stage's WORST-case seconds (B rows at the row timeout) + 600): a stage never starts on its typical time (O2s typical 1080 / worst 1830, O1s 1620 / 2370)."""
-    return max(1800, stage_worst_s(stage) + REPLACEMENT_S)
+    return max(1800, _stage_worst(stage) + REPLACEMENT_S)
 
 
-def budget_report():
-    lines = [f"REJOIN-BUDGET installs={INSTALL_S} replacements={REPLACEMENT_S} typical={typical_s()} worst={worst_s()} rehearsal={rehearsal_s()} hard_offset={HARD_OFFSET_S[SESSION_NAME]}"]
-    for s in STAGES:
-        lines.append(f"REJOIN-BUDGET stage={s} rows={n_rows(s)} row_s={row_s(s)} data_s={DATA_S[s]} seconds={stage_seconds(s)} worst={stage_worst_s(s)} min_stage={min_stage_s(s)}")
+def reachable(session):
+    """-> [(stage, seconds left at its start in the worst case, its min-stage)]: every earlier stage at its worst case, the installs spent, the replacement allowance NOT yet spent. A stage whose min-stage exceeds what is left is not
+    startable in order (the session would read TRUNCATED on a design that cannot finish), which the registration's offset must prevent."""
+    left, out = HARD_OFFSET_S[session] - INSTALL_S, []
+    for s in SESSION[session]:
+        out.append((s, left, min_stage_s(s)))
+        left -= _stage_worst(s)
+    return out
+
+
+def budget_report(session=SESSION_NAME):
+    lines = [f"REJOIN-BUDGET installs={INSTALL_S} replacements={REPLACEMENT_S} typical={typical_s(session)} worst={worst_s(session)} rehearsal={rehearsal_s(session)} hard_offset={HARD_OFFSET_S[session]} session={session}"]
+    for s in SESSION[session]:
+        if s == T_STAGE:
+            lines.append(f"REJOIN-BUDGET stage={s} invocations={len(t_pairs()[0])} mixed={len(T_MIXED)} seconds={T_WORST_S} worst={T_WORST_S} min_stage={min_stage_s(s)}")
+        else:
+            lines.append(f"REJOIN-BUDGET stage={s} rows={n_rows(s)} row_s={row_s(s)} data_s={DATA_S[s]} seconds={stage_seconds(s)} worst={stage_worst_s(s)} min_stage={min_stage_s(s)}")
     lines.append(f"REJOIN-BUDGET order_seed={ORDER_SEED} draw_seed={DRAW_SEED}")
     return lines
 
 
-def rehearsal_check(run_dir):
-    """-> [problems] ([] = the rehearsal's run dir is complete): every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt and REALTC-PASS. A launch without them is ABORT-REHEARSAL-RJ."""
+def rehearsal_check(run_dir, session=SESSION_NAME):
+    """-> [problems] ([] = the rehearsal's run dir is complete): every stage's of the session REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt and REALTC-PASS. A launch without them is ABORT-REHEARSAL-RJ."""
     bad = []
     if not run_dir or not os.path.isdir(run_dir):
         return [f"no rehearsal run dir ({run_dir or 'LD_REHEARSAL_RUN unset'})"]
-    for s in STAGES:
+    for s in SESSION[session]:
         if not os.path.exists(os.path.join(run_dir, STAGE_DIR[s], "REHEARSAL-PASS")):
             bad.append(f"stage {s}: no REHEARSAL-PASS in {os.path.join(run_dir, STAGE_DIR[s])}")
     for f in ("AMENDMENT-REJOIN.txt", "BINSHA.txt"):
@@ -459,7 +517,7 @@ def main(argv):
             print(arm, j)
         return 0
     if cmd == "rehearsal-check":
-        bad = rehearsal_check(a[0] if a else "")
+        bad = rehearsal_check(a[0] if a else "", a[1] if len(a) > 1 else SESSION_NAME)
         shas = rehearsal_shas(a[0]) if a and not bad else {}
         for seat in SEAT_ORDER:
             given = os.environ.get(f"LD_BIN_SHA_{seat}", "")
@@ -502,7 +560,33 @@ def main(argv):
         print(budget(a[0]))
         return 0
     if cmd == "budget-report":
-        print("\n".join(budget_report()))
+        print("\n".join(budget_report(a[0] if a else SESSION_NAME)))
+        return 0
+    if cmd == "t-reps":
+        print(T_SMOKE_REPS if a and a[0] == "smoke" else T_REPS)
+        return 0
+    if cmd == "t-bytes":
+        print(T_MIX_BYTES if a and a[0] == "mixed" else T_BYTES)
+        return 0
+    if cmd == "t-seed":
+        print(T_SEED)
+        return 0
+    if cmd == "t-cell":
+        print(T_CELL)
+        return 0
+    if cmd == "t-refusal-re":
+        print(T_REFUSAL_RE)
+        return 0
+    if cmd == "reachable":      # `<stage> left=<s> min=<s> ok|SHORT` per stage in order: every stage startable in the worst case of the ones before it
+        for s, left, mn in reachable(a[0]):
+            print(f"{s} left={left} min={mn} {'ok' if left >= mn else 'SHORT'}")
+        return 0
+    if cmd == "t-pairs":      # `seat <S> hint <h>` per transfer invocation, then `mixed <client> <server>` per mixed pair
+        inv, mix = t_pairs(len(a) > 0 and a[0] == "smoke")
+        for s, h in inv:
+            print("seat", s, "hint", h)
+        for c, sv in mix:
+            print("mixed", c, sv)
         return 0
     if cmd == "hard-offset":
         print(HARD_OFFSET_S[a[0]])

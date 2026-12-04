@@ -103,6 +103,9 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         ws = offbulk_windows.wire_series(wire or [], 0)      # the sampler's own null check (the rehearsal reads it): samples, and the egress they saw
         row["wire_n"], row["wire_egress"] = len(ws), (ws[-1][1] - ws[0][1]) if ws else 0
         row["wire_ticks"] = sum(1 for x in (wire or []) if x.startswith("TICK "))
+    if reg.get("idle_witness"):      # the leg-rejoin guard's idle witness: what the `[RJ]` readout says at both ends of the row (reported by stage_report, never a verdict)
+        import offbulk_rj
+        row["rj"] = offbulk_rj.merge(offbulk_rj.read_rj(cli), offbulk_rj.read_rj(srv))
     row["bind"] = {g.rstrip("="): og.bind_fraction(cli, g) for _, g in (reg.get("bounds") or []) if g}
     row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (truth_check: the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     if cell == C2_ONLY:
@@ -170,6 +173,12 @@ def stage_report(plan_id, paths, out=print):
         for arm in sorted({r["arm"] for r in rows if r["cell"] == cell}):
             rs = [r for r in rows if r["cell"] == cell and r["arm"] == arm]
             out(f"OBCELL {stage}/{cell} arm={arm} rows={len(rs)} live={sum(1 for r in rs if r['status'] == 'LIVE')} statuses={sorted({r['status'] for r in rs})}")
+    if reg.get("idle_witness"):
+        for arm in sorted({r["arm"] for r in rows}):
+            rs = [r for r in rows if r["arm"] == arm and r.get("rj")]
+            seat = "CAND" if stage == "C" else po.seat_of(arm)
+            out(f"OBRJ stage={stage} arm={arm} seat={seat} rows={len(rs)} with_rj_lines={sum(1 for r in rs if r['rj']['lines'])} deaths={sum(r['rj']['deaths'] for r in rs)} attempts={sum(r['rj']['attempts'] for r in rs)} "
+                f"refused={sum(r['rj']['refused'] for r in rs)}" + (" (idle)" if rs and not any(r["rj"]["deaths"] or r["rj"]["attempts"] or r["rj"]["refused"] for r in rs) else ""))
     if stage == "C":
         import offbulk_c
         res = offbulk_c.score_c(rows)

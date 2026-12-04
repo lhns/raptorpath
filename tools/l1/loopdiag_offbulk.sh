@@ -275,7 +275,7 @@ done
 {
   echo "OFF-BULK GUARD (offbulk-v2, session $PLAN): suites/TESTS.txt, one score.txt per stage"
   for _st in "${OBSTAGES[@]}"; do
-    echo "== $_st"; grep -aE '^(OBREPORT|OBVOIDS|OBREAD|OBFAMILY|OBC|GATE-69G|GATE-41d|STOPS-OB|NO VERDICT|UNSCOREABLE)' "$RUN/$_st/score.txt" 2>/dev/null; ls "$RUN/$_st" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
+    echo "== $_st"; grep -aE '^(OBREPORT|OBVOIDS|OBREAD|OBFAMILY|OBC|OBRJ|GATE-69G|GATE-41d|STOPS-OB|NO VERDICT|UNSCOREABLE)' "$RUN/$_st/score.txt" 2>/dev/null; ls "$RUN/$_st" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
   done
 } > "$RUN/score.txt"
 # the session's own guard-session.txt, from the stages this session ran (the file of record is re-scored on the host from every pulled run dir); a scorer that dies is ABORT-SCORE, never a verdict

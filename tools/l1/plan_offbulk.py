@@ -373,6 +373,15 @@ def parse_registration(text):
     if gi not in ("yes", "no"):
         raise ValueError(f"gauges_in_family must be yes or no, got {gi!r}")
     reg["gauges_in_family"] = gi == "yes"
+    # `Seat strings: BASE forbids [RJ], rj_bytes; CAND needs [RJ], rj_bytes`: strings a seat's binary must / must not hold beyond the gauge tokens (the leg-rejoin guard: the candidate carries the `[RJ]` readout, main none)
+    reg["seat_strings"] = []
+    for item in (b["seat strings"].partition(":")[2].split(";") if "seat strings" in b else []):
+        ms = re.match(r"\s*(BASE|MID|CAND)\s+(needs|forbids)\s+(.+?)\s*$", item)
+        if item.strip() and not ms:
+            raise ValueError(f"seat strings item not `<BASE|MID|CAND> <needs|forbids> <s>[, <s>]`: {item!r}")
+        if ms:
+            reg["seat_strings"] += [(ms.group(1), "need" if ms.group(2) == "needs" else "forbid", x.strip()) for x in ms.group(3).split(",") if x.strip()]
+    reg["idle_witness"] = "idle witness" in b      # the `[RJ]` idle witness is read on the CAND seat's rows (offbulk_rj.py): reported, never a verdict
     return reg
 
 
@@ -589,7 +598,7 @@ def strings(reg, seat):
     for m in (reg.get("members") or [{"law": reg.get("law")}]):      # every member's gauge lands on main first (6): every seat prints every token, except a member that prints on some arms only (`on C`: the loss-feed member's tokens are absent on BASE and S-1)
         if m.get("law") and (not m.get("arms") or arm_of[seat] in m["arms"]):
             need.append(binary_string(m["law"]["token"]))
-    return [("need", x) for x in need]
+    return [("need", x) for x in need] + [(k, s) for sd, k, s in (reg.get("seat_strings") or []) if sd == seat]
 
 
 def seams():

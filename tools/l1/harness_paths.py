@@ -284,11 +284,12 @@ HARNESS_PATHS = {
     "69c2": ("rehearse", "full", "c-met", "c-notmet", "c-qrn", "b-crash", "r4-crash", "budget", "hard-far", "order-missing", "order-incomplete", "rehearsal-nopass", "threshold-c"),
     "rejoin-1": ("rehearse", "full", "void-no-outage", "void-short", "void-stall", "void-harness", "refuted", "session-died", "not-shown", "truncated", "abort-budget", "budget", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing",
                  "pin-mismatch", "seat-b-has-rj", "seat-s-no-rj", "no-rehearsal-run", "rehearsal-incomplete", "realtc-fail", "guard-blind", "early-crash", "scorer-fault"),
+    "rejoin-2": ("rehearse", "full", "budget", "rehearsal-incomplete", "t-s-bringup-fail", "t-s-incomplete", "t-mixed-up", "t-no-refusal-text", "t-s-refused", "t-both-bringup-fail", "scorer-fault"),
 }
 
 # The off-Bulk guard (guard-offbulk.md; loopdiag_offbulk.sh): its stub-run paths, kept apart from HARNESS_PATHS (test_harness_paths.py pins that table's plan set and path kinds). test_stubrun.py runs and checks both tables.
 OFFBULK_PATHS = {
-    "offbulk-1": ("rehearse", "order-random", "scrub-default-off", "scrub-default-off-mutant", "full", "tloss", "blind", "trade", "identity", "identical", "default-off", "budget", "hard-far", "pin-missing", "reg-missing", "seam-without-marker", "rehearsal-missing", "rehearsal-sha-mismatch", "seat-no-gauge", "aa", "aa-unflagged", "aa-mismatch"),
+    "offbulk-1": ("rehearse", "rejoin-a", "rejoin-a-active", "rejoin-a-seat-bad", "order-random", "scrub-default-off", "scrub-default-off-mutant", "full", "tloss", "blind", "trade", "identity", "identical", "default-off", "budget", "hard-far", "pin-missing", "reg-missing", "seam-without-marker", "rehearsal-missing", "rehearsal-sha-mismatch", "seat-no-gauge", "aa", "aa-unflagged", "aa-mismatch"),
     "offbulk-2": ("rehearse", "full", "order-missing", "order-sha-mismatch", "rehearse-batch", "batch", "batch-s1fail", "batch-blind-member", "rehearse-batch-windows", "rehearse-batch-nowire", "batch-windows", "batch-windows-bad", "aa-batch"),
 }
 
