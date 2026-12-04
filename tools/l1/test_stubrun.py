@@ -4948,6 +4948,8 @@ def case_stack(plan, path):
               [(st, os.listdir(os.path.join(run_dir, st))) for st in stages_all if os.path.isdir(os.path.join(run_dir, st))])
         sc = rd69(os.path.join(run_dir, "score.txt"))
         check(f"{tag}: the session's score.txt ends in a STACK-LABEL line, prints CALIBRATION-AFTER and the A3-A7 NOT-BUILT line", re.search(r"^STACK-LABEL \S", sc, re.M) is not None and "CALIBRATION-AFTER" in sc and "A3-A7 NOT-BUILT" in sc, sc[-500:])
+        if path == "full":
+            check(f"{tag}: a full session's ledgers pass the scorer's ledger read (every planned slot, LD-BATTERY-DONE, no unreplaced void, bin_sha of its seat): no LEDGER line", not re.search(r"^LEDGER ", sc, re.M), [x for x in sc.splitlines() if x.startswith("LEDGER ")][:5])
         lg = {st: ledger_rows(os.path.join(run_dir, st, "ld.log")) for st in stages_all}
         ng = 12 if FULL else int(groups)      # the seam's group count (the sandbox's plan_stack reads LD_STACK_GROUPS; this process's reads none)
         want_n = {st: ng * sum(len(pstack.cell_arms(st.upper(), c)) for c in pstack.STAGE_CELLS[st.upper()]) for st in stages_all}
