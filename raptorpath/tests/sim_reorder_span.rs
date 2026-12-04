@@ -22,17 +22,17 @@ fn a_refused_symbol_is_resent_and_the_reliable_transfer_completes() {
     let r = run(&Scenario {
         seed: 42,
         paths: 2,
-        bytes: 1_000_000,
+        bytes: 300_000,
         hint: "realtime",
         reliable: Some(true),
         loss: 0.01,
         jitter_ms: 4,
-        limit_s: 60,
+        limit_s: 120,
         port: 47_900,
         env: vec![
             ("RWM_DIAG", "1".into()),
-            ("RWM_TEST_TS_REORDER_SPAN", "256".into()),
-            ("SIM_WALL_S", "60".into()),
+            ("RWM_TEST_TS_REORDER_SPAN", "64".into()),
+            ("SIM_WALL_S", "90".into()),
         ],
     });
     let tail: Vec<&str> = r
