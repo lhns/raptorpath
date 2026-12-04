@@ -429,9 +429,13 @@ fn assert_ifd_identity(r: &ChildRun, label: &str, paths: usize) {
         }
     }
     let both = evaluated.iter().filter(|d| d.paths.iter().any(|p| p.rwz_mass > 0 && p.swp_mass > 0)).count();
+    // The masses can cancel (a swept charge is released again by its late ack
+    // and the floor discards it): the identity is only discriminating on ticks
+    // where the right side is not 0.
+    let off_zero = evaluated.iter().filter(|d| d.paths.iter().any(|p| p.rwz_mass != p.swp_mass)).count();
     let last = evaluated.last().unwrap();
     println!(
-        "[IFD] {label}: final rwz_mass={:?} swp_mass={:?} rwz_calls={:?} ticks_with_both_masses={both} violations={}",
+        "[IFD] {label}: final rwz_mass={:?} swp_mass={:?} rwz_calls={:?} ticks_with_both_masses={both} ticks_rhs_nonzero={off_zero} violations={}",
         last.paths.iter().map(|p| p.rwz_mass).collect::<Vec<_>>(),
         last.paths.iter().map(|p| p.swp_mass).collect::<Vec<_>>(),
         last.paths.iter().map(|p| p.rwz_calls).collect::<Vec<_>>(),
@@ -442,6 +446,7 @@ fn assert_ifd_identity(r: &ChildRun, label: &str, paths: usize) {
     assert!(last.paths.iter().any(|p| p.rwz_mass > 0), "{label}: the release floor never bound (rwz mass 0): the identity's rwz term is unwitnessed");
     assert!(last.paths.iter().any(|p| p.swp_mass > 0), "{label}: the sweep never released (swp mass 0): the identity's swp term is unwitnessed");
     assert!(both >= 10, "{label}: only {both} ticks carry both masses non-zero");
+    assert!(off_zero >= 3, "{label}: the right side is non-zero on only {off_zero} ticks: the identity is barely tested");
 }
 
 #[test]
