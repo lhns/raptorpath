@@ -130,25 +130,26 @@ pub(crate) fn apply_inputs(
     c: &InputCtx<'_>,
 ) -> u64 {
     let mut n = 0u64;
+    let mut ctx = ControlCtx {
+        scheduler: sched,
+        transport: c.transport,
+        stats: c.stats,
+        nack_tx: c.nack_tx,
+        peer_window_ack: Some(c.peer_window_ack),
+        sack_tx: c.sack_tx,
+        copa_feed: c.copa_feed,
+        mstar_anchor: c.mstar_anchor,
+        out,
+        wire_mirrored: false,
+    };
     for batch in batches.drain(..) {
+        // One wire-RTT mirror per drained batch (the first ack or report
+        // of it), not one per message.
+        ctx.wire_mirrored = false;
         for (pid, msg) in batch {
             if let WireMessage::Control(cm) = msg {
                 n += 1;
-                handle_control_message(
-                    pid,
-                    cm,
-                    &mut ControlCtx {
-                        scheduler: &mut *sched,
-                        transport: c.transport,
-                        stats: c.stats,
-                        nack_tx: c.nack_tx,
-                        peer_window_ack: Some(c.peer_window_ack),
-                        sack_tx: c.sack_tx,
-                        copa_feed: c.copa_feed,
-                        mstar_anchor: c.mstar_anchor,
-                        out: &mut *out,
-                    },
-                );
+                handle_control_message(pid, cm, &mut ctx);
             }
         }
     }

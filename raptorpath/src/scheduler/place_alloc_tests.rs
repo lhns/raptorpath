@@ -71,6 +71,27 @@ fn place_costs_allocates_exactly_its_result_vec() {
     assert_eq!(allocs_of_one_call(&two_leg()), 1, "exactly the result Vec");
 }
 
+/// The softmax reuses the costs' `Vec`: a placement's only heap block is its
+/// result, at both the plain and the restricted entry.
+#[test]
+fn place_probs_allocates_exactly_its_result_vec() {
+    let sched = two_leg();
+    let _ = sched.place_probs(false, &[]);
+    let a0 = allocs();
+    let probs = sched.place_probs(false, &[]);
+    let n = allocs() - a0;
+    assert_eq!(probs.len(), 2);
+    assert!((probs.iter().map(|(_, p)| p).sum::<f64>() - 1.0).abs() < 1e-12);
+    assert_eq!(n, 1, "the probabilities are the costs' Vec, not a second one");
+}
+
+/// T -> 0 still gives the argmin all the mass.
+#[test]
+fn probs_from_costs_at_zero_temperature_is_the_argmin() {
+    let p = Scheduler::probs_from_costs(vec![(0, 2.0), (1, 1.0), (2, 3.0)], 0.0);
+    assert_eq!(p, vec![(0, 0.0), (1, 1.0), (2, 0.0)]);
+}
+
 /// Median ns per `place_costs` call on a two-leg state.
 ///   cargo test --release -p raptorpath --lib place_costs_ns -- --ignored --nocapture
 #[test]

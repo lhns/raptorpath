@@ -663,10 +663,10 @@ pub(crate) fn emit_source(
                             (est.throughput() / pol.symbol_size.max(1) as f64).max(0.0)
                         };
                         let rtprop = est.rtt().as_secs_f64();
-                        // The δ dial's named points, once (see
+                        // The δ dial's named points, resolved once in the policy (see
                         // `net::delta_budget_b`): the three-term store law
                         // reads the same map.
-                        let b = super::delta_budget_b(pol.protocol_hint);
+                        let b = pol.delta_b;
                         let d = (b * rtprop).min(2.0 * rtprop);
                         let a_star = ((rate_sym * d).ceil() as u64)
                             .clamp(1, st.encoder.window_size() as u64);
@@ -792,16 +792,6 @@ pub(crate) fn emit_source(
         // repair rate. Applied after the spare cap on purpose — the arm
         // forces the bandwidth spend.
         let repair_rate = repair_rate.max(pol.repair_rate_floor);
-        // Generation coding: a small proactive overhead per generation so a
-        // generation carries K_G(1+r) coded symbols and decodes without
-        // waiting on a recovery round for the expected loss. Beyond this, the
-        // frontier retention keeps coding any still-short generation until it
-        // decodes. RWM_GEN_R overrides.
-        let repair_rate = if pol.generation {
-            repair_rate.max(pol.gen_repair_floor)
-        } else {
-            repair_rate
-        };
         st.repair_debt += repair_rate;
         st.taper_offset += 1;
 
@@ -817,7 +807,6 @@ pub(crate) fn emit_source(
             // window. A named hole is recovered reactively (NACK, the
             // receiver's refresh, the tail sweep) or by decoding; no slot
             // copies a source symbol.
-            let correction_kind = crate::monitor::stats::CorrectionKind::Coded;
             // The seqs the symbol is generated over, `[lo, hi)`: the fate set
             // of the placement below (RWM_FATE_SPAN reads it; off, the whole
             // window is read as before).
@@ -904,7 +893,7 @@ pub(crate) fn emit_source(
             if let Some(ps) = ctx.stats.path_ref(correction_path) {
                 ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
             }
-            ctx.stats.fec.record_correction(correction_kind, sent);
+            ctx.stats.fec.record_correction(crate::monitor::stats::CorrectionKind::Coded, sent);
         }
     }
 

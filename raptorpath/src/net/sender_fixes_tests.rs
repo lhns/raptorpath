@@ -44,6 +44,76 @@ fn taper_cadence_off_keeps_the_per_symbol_refresh_where_batching_is_off() {
     assert!(!on.emit_batch_on, "the switch does not touch the batching bit");
 }
 
+/// The packer's flush timer cost per turn, fresh `sleep` per turn (before)
+/// against the one persistent `Sleep` re-armed on a push (after), polled once
+/// each as the `select!` does.
+///   cargo test --release -p raptorpath --lib --features sim,test-seams timer_per_turn_ns -- --ignored --nocapture
+#[test]
+#[ignore = "host micro-measurement: run explicitly, release build"]
+fn timer_per_turn_ns() {
+    use std::future::Future;
+    use std::time::Duration;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+    rt.block_on(async {
+        const N: u32 = 300_000;
+        let poll_once = |f: std::pin::Pin<&mut tokio::time::Sleep>| {
+            std::future::poll_fn(move |cx| {
+                let mut f = f;
+                let _ = f.as_mut().poll(cx);
+                std::task::Poll::Ready(())
+            })
+        };
+        let t = std::time::Instant::now();
+        for _ in 0..N {
+            let s = tokio::time::sleep(Duration::from_millis(1));
+            tokio::pin!(s);
+            poll_once(s.as_mut()).await;
+        }
+        let fresh = t.elapsed().as_nanos() as f64 / N as f64;
+        let s = tokio::time::sleep(Duration::from_secs(86_400));
+        tokio::pin!(s);
+        let t = std::time::Instant::now();
+        for _ in 0..N {
+            // a turn without a push: no timer operation at all
+            std::hint::black_box(&s);
+        }
+        let idle = t.elapsed().as_nanos() as f64 / N as f64;
+        let t = std::time::Instant::now();
+        for _ in 0..N {
+            // a turn with a push: re-arm and poll
+            s.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(1));
+            poll_once(s.as_mut()).await;
+        }
+        let rearm = t.elapsed().as_nanos() as f64 / N as f64;
+        println!("TIMER_NS fresh_per_turn={fresh:.0} persistent_no_push={idle:.0} persistent_rearm={rearm:.0}");
+    });
+}
+
+/// The packer emits the buffer itself, zero-padded, and starts a fresh one;
+/// `pushes` moves on every push.
+#[test]
+fn packer_emit_is_the_padded_buffer_and_pushes_count() {
+    use super::framing::SymbolPacker;
+    use std::time::Duration;
+    let mut p = SymbolPacker::new(32, Duration::from_millis(1));
+    assert_eq!(p.pushes(), 0);
+    assert!(p.push(&[7u8; 10]).is_none());
+    assert_eq!(p.pushes(), 1);
+    assert!(p.push(&[9u8; 3]).is_none());
+    assert_eq!(p.pushes(), 2);
+    let sym = p.flush().expect("pending");
+    assert_eq!(sym.len(), 32);
+    assert_eq!(&sym[..2], &[10, 0]);
+    assert_eq!(&sym[2..12], &[7u8; 10]);
+    assert_eq!(&sym[12..14], &[3, 0]);
+    assert_eq!(&sym[14..17], &[9u8; 3]);
+    assert!(sym[17..].iter().all(|&b| b == 0), "the padding is the terminator");
+    assert!(!p.is_pending());
+    assert!(p.flush().is_none());
+    assert!(p.push(&[1u8; 4]).is_none());
+    assert_eq!(p.pushes(), 3);
+}
+
 fn ring(paths: &[(u64, u32)]) -> SeqRing<u32> {
     let mut r = SeqRing::new();
     for &(s, p) in paths {

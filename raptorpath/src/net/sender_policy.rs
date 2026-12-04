@@ -227,7 +227,6 @@ pub(crate) struct SenderPolicy {
     /// stays false on the plain seat.
     pub late_brake: bool,
     /// The δ dial's deadline budget b(δ) at this tunnel's named point
-    /// The δ dial's deadline budget b(δ) at this tunnel's named point
     /// (`net::delta_budget_b`) — a number on a dial, resolved once, read by
     /// the three-term law's stall term. The law is continuous and monotone
     /// in it.

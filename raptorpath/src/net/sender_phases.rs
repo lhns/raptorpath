@@ -686,28 +686,23 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
             // membership (`recovery_clock_paths`): a cwnd-saturated path
             // (available() == 0) must not collapse the law to the N = 1
             // bypass mid-transfer.
-            let ids = recovery_clock_paths(&sched);
+            // (Iterators over the one set: no per-gap-batch `Vec`s.)
             if pol.recov_mp_law || pol.recov_sp || pol.diag_on {
-                mp_n_paths = ids.len();
-                for id in &ids {
-                    if let Some(p) = sched.path(*id) {
-                        mp_clocks.insert(
-                            *id,
-                            (
-                                p.srtt().as_micros() as u64,
-                                p.estimator.rtt().as_micros() as u64,
-                            ),
-                        );
-                    }
+                mp_n_paths = recovery_clock_paths_iter(&sched).count();
+                for (id, p) in recovery_clock_paths_iter(&sched) {
+                    mp_clocks.insert(
+                        id,
+                        (
+                            p.srtt().as_micros() as u64,
+                            p.estimator.rtt().as_micros() as u64,
+                        ),
+                    );
                 }
             }
             // The pooled clock reads the same set.
-            let pooled: Vec<u64> = ids
-                .iter()
-                .filter_map(|id| sched.path(*id))
-                .map(|p| p.estimator.rtt().as_micros() as u64)
-                .collect();
-            pooled_recovery_srtt_us(&pooled)
+            pooled_recovery_srtt_iter(
+                recovery_clock_paths_iter(&sched).map(|(_, p)| p.estimator.rtt().as_micros() as u64),
+            )
         };
         // The per-seq retransmit cooldown, floored at the fixed floor.
         let retx_cooldown_us = retx_cooldown_us(srtt_us, NACK_RETX_COOLDOWN_FLOOR_US);

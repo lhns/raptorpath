@@ -41,8 +41,9 @@ impl BetaBinomialStats {
         self.beta += lost as f64;
     }
 
-    /// Loss rate quantile using normal approximation to the Beta posterior.
-    fn loss_quantile(&self, p: f64) -> f64 {
+    /// Loss rate quantile using normal approximation to the Beta posterior,
+    /// at the standard-normal quantile `z` of the confidence level.
+    fn loss_quantile(&self, z: f64) -> f64 {
         let a = self.beta; // losses = "successes" in this Beta
         let b = self.alpha; // receives = "failures" in this Beta
         let total = a + b;
@@ -52,7 +53,6 @@ impl BetaBinomialStats {
         let mean = a / total;
         let var = (a * b) / (total * total * (total + 1.0));
         let std = var.sqrt();
-        let z = normal_quantile(p);
         (mean + z * std).clamp(0.0, 1.0)
     }
 }
@@ -80,6 +80,13 @@ pub struct BayesianChangepoint {
     prior_beta: f64,
     /// Total updates processed
     updates: u64,
+    /// The last `predictive_quantile` as `(updates, confidence bits, value)`.
+    /// The posterior changes only in `update`, so a repeat query at the same
+    /// update count and confidence is the same number: callers on the ack path
+    /// ask once per ack, the posterior moves at the estimator's 10 ms cadence.
+    memo: std::cell::Cell<Option<(u64, u64, f64)>>,
+    /// How many times the quantile was computed rather than served from `memo`.
+    evals: std::cell::Cell<u64>,
 }
 
 impl BayesianChangepoint {
@@ -103,6 +110,8 @@ impl BayesianChangepoint {
             prior_alpha,
             prior_beta,
             updates: 0,
+            memo: std::cell::Cell::new(None),
+            evals: std::cell::Cell::new(0),
         }
     }
 
@@ -204,6 +213,13 @@ impl BayesianChangepoint {
         if self.updates == 0 {
             return 0.5; // no data yet — uninformative
         }
+        if let Some((u, c, v)) = self.memo.get() {
+            if u == self.updates && c == confidence.to_bits() {
+                return v;
+            }
+        }
+        self.evals.set(self.evals.get() + 1);
+        let z = normal_quantile(confidence);
 
         // Mixture of Beta posteriors weighted by run-length probabilities
         // For each run length, compute the quantile, then take weighted average
@@ -219,16 +235,23 @@ impl BayesianChangepoint {
             if w < 1e-300 {
                 continue;
             }
-            let q = self.stats[r].loss_quantile(confidence);
+            let q = self.stats[r].loss_quantile(z);
             weighted_quantile += w * q;
             total_weight += w;
         }
 
-        if total_weight > 1e-300 {
+        let v = if total_weight > 1e-300 {
             weighted_quantile / total_weight
         } else {
             0.5
-        }
+        };
+        self.memo.set(Some((self.updates, confidence.to_bits(), v)));
+        v
+    }
+
+    /// Quantile computations performed (memo misses). Test gauge.
+    pub fn quantile_evals(&self) -> u64 {
+        self.evals.get()
     }
 
     /// Point estimate: expected loss rate (mixture mean).
@@ -276,6 +299,82 @@ fn normal_quantile(p: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The memo and the hoisted z change nothing: the value is the
+    /// per-run-length recomputation, bit for bit, over varied posteriors.
+    #[test]
+    fn quantile_memo_and_hoisted_z_are_bit_identical() {
+        let mut bocd = BayesianChangepoint::default_fec();
+        let mut x: u64 = 0x9E3779B97F4A7C15;
+        for i in 0..120 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let lost = ((x >> 33) % 30) as u32;
+            bocd.update(100 - lost.min(99), lost);
+            for conf in [0.5, 0.9, 0.95, 0.999] {
+                let mut wq = 0.0;
+                let mut tw = 0.0;
+                for r in 0..=MAX_RUN_LENGTH {
+                    let w = bocd.run_probs[r];
+                    if w < 1e-300 {
+                        continue;
+                    }
+                    // the pre-memo form: the normal quantile inside every term
+                    let s = &bocd.stats[r];
+                    let (a, b) = (s.beta, s.alpha);
+                    let total = a + b;
+                    let q = if total < 2.0 {
+                        0.5
+                    } else {
+                        let var = (a * b) / (total * total * (total + 1.0));
+                        (a / total + normal_quantile(conf) * var.sqrt()).clamp(0.0, 1.0)
+                    };
+                    wq += w * q;
+                    tw += w;
+                }
+                let old = if tw > 1e-300 { wq / tw } else { 0.5 };
+                assert_eq!(bocd.predictive_quantile(conf).to_bits(), old.to_bits(), "i={i} conf={conf}");
+                assert_eq!(bocd.predictive_quantile(conf).to_bits(), old.to_bits(), "memo hit, i={i} conf={conf}");
+            }
+        }
+    }
+
+    /// N queries between two updates evaluate once.
+    #[test]
+    fn quantile_is_evaluated_once_per_update() {
+        let mut bocd = BayesianChangepoint::default_fec();
+        bocd.update(90, 10);
+        let base = bocd.quantile_evals();
+        for _ in 0..50 {
+            bocd.predictive_quantile(0.95);
+        }
+        assert_eq!(bocd.quantile_evals() - base, 1);
+        bocd.update(90, 10);
+        for _ in 0..50 {
+            bocd.predictive_quantile(0.95);
+        }
+        assert_eq!(bocd.quantile_evals() - base, 2);
+        bocd.predictive_quantile(0.9);
+        assert_eq!(bocd.quantile_evals() - base, 3, "another confidence is another value");
+    }
+
+    /// ns per `predictive_quantile` query with the posterior unchanged between
+    /// queries (the ack path: one query per ack, one update per 10 ms).
+    ///   cargo test --release -p raptorpath-math predictive_quantile_ns -- --ignored --nocapture
+    #[test]
+    #[ignore = "host micro-measurement: run explicitly, release build"]
+    fn predictive_quantile_ns() {
+        let mut bocd = BayesianChangepoint::default_fec();
+        for i in 0..300u32 {
+            bocd.update(95, i % 7);
+        }
+        const N: u32 = 200_000;
+        let t = std::time::Instant::now();
+        let mut s = 0.0;
+        for _ in 0..N {
+            s += std::hint::black_box(&bocd).predictive_quantile(0.95);
+        }
+        println!("PREDICTIVE_QUANTILE_NS {:.0} ({s})", t.elapsed().as_nanos() as f64 / N as f64);
+    }
 
     #[test]
     fn test_bocd_steady_state() {
