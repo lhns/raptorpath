@@ -228,3 +228,5 @@ rows, [inferred] reasoning on them.
 - **The switch is not live on the VM.** `tools/l1/lib.sh` forwards `RWM_RATE_TSEND` (the forwarding audit requires
   it), but the release binary does not read it: a VM arm that sets it is the control until the switch is compiled
   into release.
+- CI's other jobs at `592b94b3`: `--lib --release` (default features) passes except the same two container `rcvbuf`
+  tests; `--lib gates` 14 passed; `--test rho_deny_list` 2 passed.
