@@ -765,7 +765,7 @@ mod golden_text {
 
     #[test]
     fn lat_line_is_byte_stable() {
-        assert_eq!(LatGauge::default().line(), "GOLD_LAT_EMPTY");
+        assert_eq!(LatGauge::default().line(), "[LAT] site=receiver n=0 over=0 -");
         let mut g = LatGauge::default();
         for s in 0..6u64 {
             g.note_arrival(s, (s % 2) as u32, s * 100, s * 100 + 300 + s * 10);
@@ -775,7 +775,7 @@ mod golden_text {
         g.note_delivery(2, 900, Some(HoleRecord { seq: 2, outcome: HoleOutcome::Repair, cross: false, us: 800, hi_us: 800 }), false);
         g.note_delivery(3, 50, Some(HoleRecord { seq: 3, outcome: HoleOutcome::Original, cross: true, us: 40, hi_us: 40 }), false);
         g.note_delivery(9, 0, None, false);
-        assert_eq!(g.line(), "GOLD_LAT");
+        assert_eq!(g.line(), "[LAT] site=receiver n=5 over=3 p0:n=2 nowait=1 minrst=1 ax_n=2 ax_p50=0 ax_p90=20 ax_p95=20 ax_p99=20 ax_sum=20 rwxp_n=0 rwxp_p50=- rwxp_p95=- rwxp_sum=0 rwsp_n=0 rwsp_p50=- rwsp_p95=- rwsp_sum=0 rwrep_n=1 rwrep_p50=896 rwrep_p95=896 rwrep_sum=900 rep_n=1 rep_p50=768 rep_p95=768 rep_sum=800 tot_p50=0 tot_p95=896 tot_p99=896 sh_ax=0.0116 sh_rwxp=0.0000 sh_rwsp=0.0000 sh_rwrep=0.5233 sh_rep=0.4651 p1:n=2 nowait=0 minrst=1 ax_n=2 ax_p50=0 ax_p90=20 ax_p95=20 ax_p99=20 ax_sum=20 rwxp_n=1 rwxp_p50=48 rwxp_p95=48 rwxp_sum=50 rwsp_n=1 rwsp_p50=384 rwsp_p95=384 rwsp_sum=400 rwrep_n=0 rwrep_p50=- rwrep_p95=- rwrep_sum=0 rep_n=0 rep_p50=- rep_p95=- rep_sum=0 tot_p50=64 tot_p95=384 tot_p99=384 sh_ax=0.0426 sh_rwxp=0.1064 sh_rwsp=0.8511 sh_rwrep=0.0000 sh_rep=0.0000");
     }
 
     /// A duplicate arrival (the other path's copy) keeps the FIRST record:
