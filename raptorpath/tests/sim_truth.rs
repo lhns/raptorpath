@@ -539,7 +539,7 @@ fn inorder_delay_s(all: &[DiagTick], t_min: f64) -> Vec<f64> {
 /// evicting store and never completes), 20 s of source, seeds `RT_SEEDS` (default 1..=6). One `[RT]` line per seed; run it
 /// at two builds with the same seeds to compare. Fields: `atcwnd` the share of
 /// post-boot (t >= 5 s) ticks with `infl >= cwnd`; `pslot`, `cod` the
-/// proactive slots and coded symbols sent after boot; `lat_p50/p99` the
+/// proactive slots and coded symbols sent after boot; `inorder_p50/p99` the
 /// in-order delay (ms, from the `cum=` series, ticks of about 0.3 s: the
 /// p99 is the 99th percentile of about 65 ticks); `good` the median `good=` of
 /// the post-boot ticks and `ack_mbit` the in-order acked symbols (508 bytes)
