@@ -58,7 +58,9 @@ use crate::scheduler::PathId;
 /// Test seam (default 0 = off, no effect): the number of client-side
 /// `WindowStart` control datagrams the owner silently drops before
 /// `send_datagram`. Reproduces "the one-shot announce was lost" (status,
-/// Engine defect F2) in an in-process loopback. Set only by tests.
+/// Engine defect F2) in an in-process loopback. Set only by tests
+/// (`test-seams`; absent from the release binary).
+#[cfg(feature = "test-seams")]
 pub static TEST_DROP_WINDOW_START: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -77,6 +79,9 @@ pub static TEST_DROP_WINDOW_START: std::sync::atomic::AtomicU32 = std::sync::ato
 /// audit can see it. A full channel back-pressures the producer
 /// (`send().await`); it never drops.
 pub const IO_CHANNEL_DEPTH: usize = 8;
+
+/// The runtime the owners run on (`[IOWN] rt=`): the owner is a task on the main runtime.
+pub const OWNER_RT: &str = "main";
 
 /// Minimum age of the owner's full [`PathView`] snapshot (`stats()` +
 /// `max_datagram_size()`) before an owner poll that did I/O refreshes it.
@@ -305,6 +310,12 @@ pub struct OwnerCounters {
     pub rj_attempts: AtomicU64,
     pub rj_abandoned: AtomicU64,
     pub rj_bytes: AtomicU64,
+    /// Connections refused on this leg (a stranger's, a failed check) and the leg's end by PATH_REMOVED /
+    /// SESSION_END (no death, no attempt): read by the test-seams `[LIVE]` line.
+    pub rj_refused: AtomicU64,
+    pub rj_ended: AtomicU64,
+    /// Inbound datagrams that did not deserialize (dropped).
+    pub undecodable: AtomicU64,
     /// `recv_many` drains of the owner channel.
     pub drains: AtomicU64,
     /// Data-lane batches and their datagrams.
@@ -385,9 +396,6 @@ pub struct PathView {
     pub serial: u64,
     /// `client` / `server`.
     pub side: &'static str,
-    /// The runtime the owner runs on (`main`: the owner is a task on the
-    /// main runtime).
-    pub rt: String,
     /// quinn's RTT (µs), refreshed every owner poll under `RWM_COPA_WIRE` and
     /// with every full snapshot otherwise.
     rtt_us: AtomicU64,
@@ -446,13 +454,12 @@ pub struct PathView {
 }
 
 impl PathView {
-    pub fn new(path: PathId, side: &'static str, rt: String) -> Arc<Self> {
+    pub fn new(path: PathId, side: &'static str) -> Arc<Self> {
         static SERIAL: AtomicU64 = AtomicU64::new(1);
         let v = Arc::new(Self {
             path,
             serial: SERIAL.fetch_add(1, Relaxed),
             side,
-            rt,
             rtt_us: AtomicU64::new(0),
             max_dgram_p1: AtomicU64::new(0),
             snap: AtomicBool::new(false),
@@ -1495,20 +1502,53 @@ async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Resu
     let serial = a.view.ctrl_built.load(Relaxed);
     let raw = connecting.await?;
     let conn = OwnedConn::new(raw, a.path, a.view.clone());
-    // No token yet: a new session (zero proof). Otherwise the exporter-bound proof (ADR-0085).
-    let token = a.session.token();
-    let mut local = local_handshake(a.path, a.symbol_size);
-    if let Some(t) = &token {
-        local.rejoin_proof = session::proof(t, &conn.export_keying_material(Dir::ClientToServer, a.path)?);
-    }
-    let peer_hs = conn.perform_handshake(&local).await?;
-    if let Some(t) = client_check(token, a.path, &peer_hs, |d| conn.export_keying_material(d, a.path))? {
+    let (peer_hs, adopt) = client_handshake(&conn, a.path, a.symbol_size, a.session.token()).await?;
+    if let Some(t) = adopt {
         a.session.adopt(t);
     }
     info!(path_id = a.path, %peer, local_symbol_size = a.symbol_size,
         peer_symbol_size = peer_hs.symbol_size, "connected and handshake complete");
     let size = check_peer_symbol_size(peer_hs.symbol_size)?;
     first_generation(a, conn, serial, size)
+}
+
+/// The client's Handshake exchange on a dialled connection: no token yet is a new session (zero proof),
+/// otherwise the exporter-bound proof (ADR-0085); the server's reply is checked. Returns it and the token to
+/// adopt (a first reply's).
+async fn client_handshake(
+    conn: &OwnedConn,
+    path: PathId,
+    symbol_size: u16,
+    token: Option<session::Token>,
+) -> anyhow::Result<(Handshake, Option<session::Token>)> {
+    let mut local = local_handshake(path, symbol_size);
+    if let Some(t) = &token {
+        local.rejoin_proof = session::proof(t, &conn.export_keying_material(Dir::ClientToServer, path)?);
+    }
+    let reply = conn.perform_handshake(&local).await?;
+    let adopt = client_check(token, path, &reply, |d| conn.export_keying_material(d, path))?;
+    Ok((reply, adopt))
+}
+
+/// The server's reply to a peer's Handshake on `conn` (the first accept and a rejoin share it): `server_reply`
+/// with a failed exporter read counted as a bad proof. `established` receives the token a zero-proof Handshake
+/// created, for the caller to forget if the reply never leaves.
+fn reply_to(
+    ctx: &RejoinCtx,
+    conn: &OwnedConn,
+    peer: &Handshake,
+    established: &mut Option<session::Token>,
+) -> Result<Handshake, Refusal> {
+    let (reply, est) = server_reply(&ctx.session, ctx.path, peer, local_handshake(ctx.path, ctx.symbol_size), |d| {
+        conn.export_keying_material(d, peer.path_id)
+    })
+    .map_err(|e| match e {
+        HandshakeFail::Refused(r) => r,
+        // The exporter failing is a refusal of this connection too.
+        HandshakeFail::Failed(_) => Refusal::BadProof,
+    })?;
+    *established = est;
+    Ok(reply)
 }
 
 /// The first generation is the leg's current one: its controller is the route probe's, the session's symbol
@@ -1521,6 +1561,7 @@ fn first_generation(a: &OwnerArgs, conn: OwnedConn, serial: u64, size: u16) -> a
 }
 
 async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)> {
+    let ctx = RejoinCtx::of(a);
     loop {
         let incoming = ep.accept().await.ok_or_else(|| anyhow::anyhow!("endpoint closed"))?;
         // Every failure of a candidate connection is a refusal of that connection: counted, closed REFUSED
@@ -1528,39 +1569,18 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
         let raw = match tokio::time::timeout(QUIC_HANDSHAKE_DEADLINE, incoming).await {
             Ok(Ok(raw)) => raw,
             Ok(Err(e)) => {
-                a.session.count_refusal();
-                rj_count(a.is_server, a.path, RjKind::Refused, 1);
-                warn_refusal(&a.session, a.path, format_args!("QUIC handshake failed: {e}"));
+                refuse(&a.session, &a.view, a.path, format_args!("QUIC handshake failed: {e}"));
                 continue;
             }
             Err(_) => {
-                a.session.count_refusal();
-                rj_count(a.is_server, a.path, RjKind::Refused, 1);
-                warn_refusal(&a.session, a.path, format_args!("QUIC handshake not completed within {QUIC_HANDSHAKE_DEADLINE:?}"));
+                refuse(&a.session, &a.view, a.path, format_args!("QUIC handshake not completed within {QUIC_HANDSHAKE_DEADLINE:?}"));
                 continue;
             }
         };
         let serial = a.view.ctrl_built.load(Relaxed);
         let conn = OwnedConn::new(raw, a.path, a.view.clone());
         let mut established = None;
-        let res = conn
-            .accept_handshake(|peer| {
-                let (reply, est) = server_reply(
-                    &a.session,
-                    a.path,
-                    peer,
-                    local_handshake(a.path, a.symbol_size),
-                    |d| conn.export_keying_material(d, peer.path_id),
-                )
-                .map_err(|e| match e {
-                    HandshakeFail::Refused(r) => r,
-                    // The exporter failing is a refusal of this connection too.
-                    HandshakeFail::Failed(_) => Refusal::BadProof,
-                })?;
-                established = est;
-                Ok(reply)
-            })
-            .await;
+        let res = conn.accept_handshake(|peer| reply_to(&ctx, &conn, peer, &mut established)).await;
         match res {
             Ok(peer_hs) => {
                 a.session.record_name(a.path, peer_hs.path_id);
@@ -1570,22 +1590,28 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
                 if let Some(t) = established {
                     a.session.forget(&t);
                 }
-                a.session.count_refusal();
-                rj_count(a.is_server, a.path, RjKind::Refused, 1);
-                match fail {
-                    HandshakeFail::Refused(r) => warn_refusal(&a.session, a.path, format_args!("{r:?}")),
-                    HandshakeFail::Failed(e) => warn_refusal(&a.session, a.path, format_args!("{e:#}")),
-                }
+                refuse_handshake(&a.session, &a.view, a.path, &fail);
                 conn.close(CloseCode::Refused);
             }
         }
     }
 }
 
-/// One warning per power-of-two refusal, so a flood of strangers does not flood the log (D18).
-fn warn_refusal(session: &Session, path: PathId, why: std::fmt::Arguments<'_>) {
+/// A refused connection: counted (session and leg), with one warning per power-of-two refusal so a flood of
+/// strangers does not flood the log (D18).
+fn refuse(session: &Session, view: &PathView, path: PathId, why: std::fmt::Arguments<'_>) {
+    session.count_refusal();
+    view.ctr.rj_refused.fetch_add(1, Relaxed);
     if warn_pow2(session.refused()) {
         warn!(path_id = path, refused = session.refused(), "handshake refused: {why}");
+    }
+}
+
+/// [`refuse`] for a failed Handshake: a refusal names its reason, any other failure its error.
+fn refuse_handshake(session: &Session, view: &PathView, path: PathId, fail: &HandshakeFail) {
+    match fail {
+        HandshakeFail::Refused(r) => refuse(session, view, path, format_args!("{r:?}")),
+        HandshakeFail::Failed(e) => refuse(session, view, path, format_args!("{e:#}")),
     }
 }
 
@@ -1594,42 +1620,6 @@ fn accepted(conn: OwnedConn, a: &OwnerArgs, peer_hs: Handshake, serial: u64) -> 
         peer_symbol_size = peer_hs.symbol_size, "accepted with handshake");
     let size = check_peer_symbol_size(peer_hs.symbol_size)?;
     first_generation(a, conn, serial, size)
-}
-
-/// A rejoin counter for the `[LIVE]` readout (test-seams only; a no-op otherwise).
-#[derive(Clone, Copy)]
-enum RjKind {
-    Started,
-    Abandoned,
-    Completed,
-    Refused,
-    BytesTx,
-    SwapLive,
-    Incomings,
-    Ended,
-    Drained,
-    UnreadDropped,
-}
-
-#[allow(unused_variables)]
-fn rj_count(is_server: bool, path: PathId, what: RjKind, n: u64) {
-    #[cfg(feature = "test-seams")]
-    {
-        use crate::test_seams::Rj;
-        let k = match what {
-            RjKind::Started => Rj::Started,
-            RjKind::Abandoned => Rj::Abandoned,
-            RjKind::Completed => Rj::Completed,
-            RjKind::Refused => Rj::Refused,
-            RjKind::BytesTx => Rj::BytesTx,
-            RjKind::SwapLive => Rj::SwapLive,
-            RjKind::Incomings => Rj::Incomings,
-            RjKind::Ended => Rj::Ended,
-            RjKind::Drained => Rj::Drained,
-            RjKind::UnreadDropped => Rj::UnreadDropped,
-        };
-        crate::test_seams::rj_add(if is_server { "s" } else { "c" }, path, k, n);
-    }
 }
 
 struct Readers {
@@ -1709,7 +1699,6 @@ impl ConnGuard {
     fn count_bytes(&self, c: &OwnedConn) {
         let b = c.stats().udp_tx.bytes;
         self.view.ctr.rj_bytes.fetch_add(b, Relaxed);
-        rj_count(self.is_server, self.path, RjKind::BytesTx, b);
     }
 
     fn conn(&self) -> &OwnedConn {
@@ -1918,14 +1907,8 @@ async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) 
             if peer.symbol_size != ctx.session.size() {
                 return Err(Refusal::SizeMismatch);
             }
-            let (reply, _) = server_reply(&ctx.session, ctx.path, peer, local_handshake(ctx.path, ctx.symbol_size), |d| {
-                conn.export_keying_material(d, peer.path_id)
-            })
-            .map_err(|e| match e {
-                HandshakeFail::Refused(r) => r,
-                HandshakeFail::Failed(_) => Refusal::BadProof,
-            })?;
-            Ok(reply)
+            // A rejoin never establishes: the session exists.
+            reply_to(&ctx, conn, peer, &mut None)
         })
         .await;
     match res {
@@ -1936,12 +1919,7 @@ async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) 
         // Any failure of the candidate (a refusal, a garbled or missing Handshake, the read deadline) is a
         // refusal of that connection: counted, closed REFUSED; the leg is untouched.
         Err(fail) => {
-            ctx.session.count_refusal();
-            rj_count(ctx.is_server, ctx.path, RjKind::Refused, 1);
-            match fail {
-                HandshakeFail::Refused(r) => warn_refusal(&ctx.session, ctx.path, format_args!("{r:?}")),
-                HandshakeFail::Failed(e) => warn_refusal(&ctx.session, ctx.path, format_args!("{e:#}")),
-            }
+            refuse_handshake(&ctx.session, &ctx.view, ctx.path, &fail);
             conn.close(CloseCode::Refused);
             guard.release();
             Err(RejoinFail::Refused)
@@ -1966,15 +1944,85 @@ async fn client_rejoin(
     touch(&heard);
     let guard = ConnGuard::new(OwnedConn::new(raw, ctx.path, ctx.view.clone()), CloseCode::Abandoned, &ctx);
     let conn = guard.conn();
-    let mut local = local_handshake(ctx.path, ctx.symbol_size);
-    local.rejoin_proof = session::proof(&token, &conn.export_keying_material(Dir::ClientToServer, ctx.path).map_err(|e| lost(&e))?);
-    let reply = conn.perform_handshake(&local).await.map_err(|e| lost(&e))?;
-    client_check(Some(token), ctx.path, &reply, |d| conn.export_keying_material(d, ctx.path)).map_err(|e| lost(&e))?;
+    let (reply, _) = client_handshake(conn, ctx.path, ctx.symbol_size, Some(token)).await.map_err(|e| lost(&e))?;
     if reply.symbol_size != ctx.session.size() {
         return Err(lost(&"the server announces another symbol size"));
     }
     touch(&heard);
     Ok(Joined { conn: guard.release(), serial })
+}
+
+/// The leg's pending attempt (client) or rejoin (server): its future, when it started, the last packet it heard,
+/// and the dialler's clock that starts and releases it.
+struct Rejoin {
+    fut: Option<RejoinFut>,
+    start: Instant,
+    heard: Heard,
+    dialler: Dialler,
+}
+
+impl Rejoin {
+    fn new(now: Instant) -> Self {
+        Self { fut: None, start: now, heard: Arc::new(parking_lot::Mutex::new(now)), dialler: Dialler::new(now) }
+    }
+
+    /// A new attempt or rejoin starts at `now`: a fresh heard stamp, returned for the future to touch.
+    fn begin(&mut self, now: Instant) -> Heard {
+        self.start = now;
+        self.heard = Arc::new(parking_lot::Mutex::new(now));
+        self.heard.clone()
+    }
+
+    fn release_at(&self) -> Instant {
+        Dialler::release_at(self.start, *self.heard.lock())
+    }
+
+    /// The rejoin clock, once per owner pass. Counts a death the owner took, releases a pending attempt T_a after
+    /// the last packet heard, and (the dialling end) starts the next attempt when due. Returns the next wake the
+    /// clock needs, if any. Nothing here reads the clock before a death: it is touched only while the leg is dead
+    /// or a rejoin is pending (the release binary's polls are main's until then).
+    #[allow(clippy::too_many_arguments)]
+    fn tick(
+        &mut self,
+        a: &OwnerArgs,
+        level: &mut LegLevel,
+        ctr: &OwnerCounters,
+        ep: &Endpoint,
+        dial_peer: Option<SocketAddr>,
+        rctx: &RejoinCtx,
+        ended: bool,
+        wakes: &SideWakes,
+    ) -> Option<Instant> {
+        if level.rise() {
+            ctr.rj_deaths.fetch_add(1, Relaxed);
+        }
+        let dead = level.dead();
+        if !a.is_server && dead != self.dialler.dead {
+            self.dialler.set_dead(dead, crate::clock::now());
+        }
+        if dead || self.fut.is_some() {
+            let now_c = crate::clock::now();
+            if self.fut.is_some() && now_c >= self.release_at() {
+                // Released: T_a after the last packet heard (the attempt's connection, if it reached 1-RTT, closes ABANDONED).
+                self.fut = None;
+                ctr.rj_abandoned.fetch_add(1, Relaxed);
+            }
+            if !a.is_server && dial_peer.is_some() && self.dialler.start_due(now_c, self.fut.is_some(), ended) {
+                let heard = self.begin(now_c);
+                self.dialler.started(now_c);
+                ctr.rj_attempts.fetch_add(1, Relaxed);
+                // Whatever bytes the attempt's Initial costs: at least one padded datagram.
+                ctr.rj_bytes.fetch_add(1200, Relaxed);
+                self.fut = Some(Box::pin(client_rejoin(ep.clone(), dial_peer.expect("checked"), rctx.clone(), heard)));
+                wakes.arm(SIDE_REJOIN);
+            }
+        }
+        if a.is_server {
+            self.fut.is_some().then(|| self.release_at())
+        } else {
+            self.dialler.wake(self.fut.is_some().then(|| (self.start, *self.heard.lock())), ended || dial_peer.is_none())
+        }
+    }
 }
 
 /// The leg's dead level as the owner holds it: the engine's level (`IoCmd::Liveness`) and the owner's own read
@@ -2032,6 +2080,58 @@ fn note_lost(view: &PathView, level: &mut LegLevel, ended: &mut bool) {
     }
 }
 
+/// The swap onto a joined connection (owner-loop §4), after the caller dropped the old generation's streams and
+/// uni read: the old connection's received-unread datagrams are drained into the batches, its counters folded
+/// into the bases, it is closed REPLACED, and the new one is the current generation (published).
+#[allow(clippy::too_many_arguments)]
+async fn swap_generation(
+    a: &OwnerArgs,
+    view: &PathView,
+    j: Joined,
+    conn: &mut Arc<OwnedConn>,
+    gen: &mut u64,
+    bases: &mut Bases,
+    out: &mut Outbox,
+    level: &mut LegLevel,
+    copa_wire: bool,
+) {
+    let (path, ctr) = (a.path, &view.ctr);
+    // Its received-unread datagrams crossed the leg: valid arrivals, drained into the
+    // batches (those that do not fit are counted, never silently lost).
+    while let Some(Ok(d)) = poll_once(conn.read_datagram()).await {
+        if out.len() < INBOUND_BATCH_MAX {
+            out.push(view, a.dg_audit, path, d);
+            ctr.gen_drained.fetch_add(1, Relaxed);
+        } else {
+            ctr.gen_unread_dropped.fetch_add(1, Relaxed);
+        }
+    }
+    // Fold its counters into the bases; what it was handed and never sent is a discard.
+    let s = conn.stats();
+    bases.fold(&s);
+    if view.hoff.on {
+        let unsent = bases.unsent(view.hoff.handed.load(Relaxed), view.hoff.quinn_discards.load(Relaxed));
+        if unsent > 0 {
+            view.hoff.quinn_discards.fetch_add(unsent, Relaxed);
+        }
+    }
+    conn.close(CloseCode::Replaced);
+    *conn = Arc::new(j.conn);
+    *gen += 1;
+    view.begin_generation(*gen, j.serial);
+    // A verified Handshake read is an arrival; after a death it also wakes the sender.
+    a.session.stamp(path, crate::net::now_us());
+    if level.dead() {
+        a.session.revive(path);
+    } else {
+        ctr.swap_live.fetch_add(1, Relaxed);
+    }
+    level.swap();
+    ctr.swaps.fetch_add(1, Relaxed);
+    info!(path_id = path, gen = *gen, "rejoin: the leg is on a new connection");
+    publish(conn, view, bases, true, copa_wire);
+}
+
 /// The owner's steady state: one loop around one `select!`.
 async fn serve(
     mut a: OwnerArgs,
@@ -2065,11 +2165,8 @@ async fn serve(
     let mut gen_lost = false;
     let mut ended = false;
     let mut ended_reported = false;
-    // The client's pending attempt, or the server's pending rejoin; its start and its heard stamp.
-    let mut rejoin: Option<RejoinFut> = None;
-    let mut rejoin_start = crate::clock::now();
-    let mut heard: Heard = Arc::new(parking_lot::Mutex::new(rejoin_start));
-    let mut dialler = Dialler::new(rejoin_start);
+    // The client's pending attempt, or the server's pending rejoin, and the clock that starts and releases it.
+    let mut rj = Rejoin::new(crate::clock::now());
     let mut sleep_for_rejoin: Option<tokio::time::Instant> = None;
     // The server's `accept` (polled in the side arm; `Pending` with no side effect until a second dialler).
     let mut accept_fut: Option<AcceptFut<'_>> = a.is_server.then(|| Box::pin(ep.accept()) as AcceptFut<'_>);
@@ -2078,15 +2175,8 @@ async fn serve(
     // How the owner ends the connection: `IoCmd::Close` is a path removal; the
     // command channel closing is the session's end (`leg-rejoin-owner-loop.md` §3.1).
     let mut end_code = CloseCode::PathRemoved;
-    let mut inbound: InboundBatch = view.take_inbound();
-    // Threading Q2: the same poll's TX-direction control datagrams, for the
-    // sender.
-    let mut inbound_tx: InboundBatch = Vec::new();
+    let mut out = Outbox::new(&view);
     let mut ctrl_pending: Option<(PathId, WireMessage)> = None;
-    // The back-pressure witness's clocks (`RWM_RTOBS=2`): when the held
-    // inbound / ack batch first found its channel full.
-    let mut rx_full_at: Option<Instant> = None;
-    let mut ack_full_at: Option<Instant> = None;
     let mut uni: Option<BoxFut<'static, Result<Option<WireMessage>, ()>>> = None;
     let mut uni_dead = false;
     let mut streams: VecDeque<(Bytes, oneshot::Sender<anyhow::Result<()>>)> = VecDeque::new();
@@ -2157,41 +2247,7 @@ async fn serve(
         }
         // The rejoin clock shares the timer arm (owner-loop §3.3): armed only while a rejoin is pending or the
         // dialler waits to start one, so before a death the timer is main's.
-        // Nothing here reads the clock before a death: the rejoin clock is touched only while the leg is dead or a
-        // rejoin is pending (the release binary's polls are main's until then).
-        if level.rise() {
-            ctr.rj_deaths.fetch_add(1, Relaxed);
-        }
-        let dead = level.dead();
-        if !a.is_server && dead != dialler.dead {
-            dialler.set_dead(dead, crate::clock::now());
-        }
-        if dead || rejoin.is_some() {
-            let now_c = crate::clock::now();
-            if rejoin.is_some() && now_c >= Dialler::release_at(rejoin_start, *heard.lock()) {
-                // Released: T_a after the last packet heard (the attempt's connection, if it reached 1-RTT, closes ABANDONED).
-                rejoin = None;
-                ctr.rj_abandoned.fetch_add(1, Relaxed);
-                rj_count(a.is_server, path, RjKind::Abandoned, 1);
-            }
-            if !a.is_server && dial_peer.is_some() && dialler.start_due(now_c, rejoin.is_some(), ended) {
-                rejoin_start = now_c;
-                heard = Arc::new(parking_lot::Mutex::new(now_c));
-                dialler.started(now_c);
-                ctr.rj_attempts.fetch_add(1, Relaxed);
-                ctr.rj_bytes.fetch_add(1200, Relaxed);
-                rj_count(a.is_server, path, RjKind::Started, 1);
-                // Whatever bytes the attempt's Initial costs: at least one padded datagram.
-                rj_count(a.is_server, path, RjKind::BytesTx, 1200);
-                rejoin = Some(Box::pin(client_rejoin(ep.clone(), dial_peer.expect("checked"), rctx.clone(), heard.clone())));
-                side_wakes.arm(SIDE_REJOIN);
-            }
-        }
-        let rejoin_dl: Option<Instant> = if a.is_server {
-            rejoin.is_some().then(|| Dialler::release_at(rejoin_start, *heard.lock()))
-        } else {
-            dialler.wake(rejoin.is_some().then(|| (rejoin_start, *heard.lock())), ended || dial_peer.is_none())
-        };
+        let rejoin_dl = rj.tick(&a, &mut level, ctr, &ep, dial_peer, &rctx, ended, &side_wakes);
         if let Some(dl) = rejoin_dl {
             let dl = tokio::time::Instant::from_std(dl);
             let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
@@ -2207,7 +2263,7 @@ async fn serve(
             shim_armed = None;
             sleep_for_republish = None;
         }
-        let reading = readers.is_some() && !reader_dead && inbound.is_empty() && inbound_tx.is_empty();
+        let reading = readers.is_some() && !reader_dead && out.is_empty();
         let mut close = false;
         // `[HOFF]` ℓ̂_o: the data-drain arm's work (start stamp, real clock).
         let mut t_work: Option<Instant> = None;
@@ -2278,18 +2334,18 @@ async fn serve(
                     Ok(d) => {
                         let sec = section_begin(a.gauge);
                         let dsec = deep_begin(a.deep);
-                        push_inbound(&mut inbound, &mut inbound_tx, &view, a.dg_audit, path, d);
+                        out.push(&view, a.dg_audit, path, d);
                         // What quinn already buffered, in this poll, up to
                         // INBOUND_BATCH_MAX (the cap's binds are counted).
                         loop {
-                            if inbound.len() + inbound_tx.len() >= INBOUND_BATCH_MAX {
+                            if out.len() >= INBOUND_BATCH_MAX {
                                 ctr.rx_capped.fetch_add(1, Relaxed);
                                 break;
                             }
                             match poll_once(conn.read_datagram()).await {
-                                Some(Ok(d)) => push_inbound(&mut inbound, &mut inbound_tx, &view, a.dg_audit, path, d),
+                                Some(Ok(d)) => out.push(&view, a.dg_audit, path, d),
                                 Some(Err(e)) => {
-                                    error!(path_id = path, ?e, "datagram receive error");
+                                    info!(path_id = path, ?e, "datagram receive ended");
                                     view.set_conn_lost(gen, &e, &a.lost);
                                     gen_lost = true;
                                     note_lost(&view, &mut level, &mut ended);
@@ -2302,55 +2358,10 @@ async fn serve(
                         section_end(ctr, sec);
                         deep_end(&ctr.k_read, dsec);
                         dirty = true;
-                        // The sender's share first: an ack never waits behind
-                        // the receiver's channel.
-                        if !inbound_tx.is_empty() {
-                            let n = inbound_tx.len() as u64;
-                            let tx = &readers.as_ref().expect("reading implies readers").sender_tx;
-                            match tx.try_send(std::mem::take(&mut inbound_tx)) {
-                                Ok(()) => {
-                                    ctr.ack_batches.fetch_add(1, Relaxed);
-                                    ctr.ack_dgrams.fetch_add(n, Relaxed);
-                                }
-                                // Full: keep it; the reserve arm forwards it
-                                // (reads pause meanwhile).
-                                Err(mpsc::error::TrySendError::Full(b)) => {
-                                    inbound_tx = b;
-                                    if a.deep {
-                                        ctr.ack_full.fetch_add(1, Relaxed);
-                                        ack_full_at = Some(crate::clock::now());
-                                    }
-                                }
-                                Err(mpsc::error::TrySendError::Closed(_)) => {}
-                            }
-                        }
-                        if !inbound.is_empty() {
-                            let n = inbound.len() as u64;
-                            let tx = &readers.as_ref().expect("reading implies readers").msg_tx;
-                            let fresh = view.take_inbound();
-                            match tx.try_send(std::mem::replace(&mut inbound, fresh)) {
-                                Ok(()) => {
-                                    ctr.rx_batches.fetch_add(1, Relaxed);
-                                    ctr.rx_dgrams.fetch_add(n, Relaxed);
-                                }
-                                // Full: keep the batch; the reserve arm
-                                // forwards it (reads pause meanwhile, so
-                                // quinn's own bounded buffer holds the rest).
-                                Err(mpsc::error::TrySendError::Full(b)) => {
-                                    view.recycle_inbound(std::mem::replace(&mut inbound, b));
-                                    if a.deep {
-                                        ctr.rx_full.fetch_add(1, Relaxed);
-                                        rx_full_at = Some(crate::clock::now());
-                                    }
-                                }
-                                Err(mpsc::error::TrySendError::Closed(_)) => {
-                                    readers = None;
-                                }
-                            }
-                        }
+                        out.forward(&mut readers, &view, a.deep);
                     }
                     Err(e) => {
-                        error!(path_id = path, ?e, "datagram receive error");
+                        info!(path_id = path, ?e, "datagram receive ended");
                         view.set_conn_lost(gen, &e, &a.lost);
                         gen_lost = true;
                         note_lost(&view, &mut level, &mut ended);
@@ -2358,37 +2369,13 @@ async fn serve(
                     }
                 }
             }
-            p = reserve_owned(readers.as_ref().map(|r| &r.sender_tx)), if !inbound_tx.is_empty() => {
-                if let Some(t) = ack_full_at.take() {
-                    ctr.ack_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
-                }
-                match p {
-                    Some(permit) => {
-                        ctr.ack_batches.fetch_add(1, Relaxed);
-                        ctr.ack_dgrams.fetch_add(inbound_tx.len() as u64, Relaxed);
-                        permit.send(std::mem::take(&mut inbound_tx));
-                    }
-                    // The sender is gone (the tunnel is ending): drop them.
-                    None => inbound_tx.clear(),
-                }
+            p = reserve_owned(readers.as_ref().map(|r| &r.sender_tx)), if !out.tx.is_empty() => {
+                out.send_acks(p, &view);
             }
-            p = reserve_owned(readers.as_ref().map(|r| &r.msg_tx)), if !inbound.is_empty() => {
-                if let Some(t) = rx_full_at.take() {
-                    ctr.rx_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
-                }
-                match p {
-                    Some(permit) => {
-                        ctr.rx_batches.fetch_add(1, Relaxed);
-                        ctr.rx_dgrams.fetch_add(inbound.len() as u64, Relaxed);
-                        permit.send(std::mem::replace(&mut inbound, view.take_inbound()));
-                    }
-                    None => {
-                        inbound.clear();
-                        readers = None;
-                    }
-                }
+            p = reserve_owned(readers.as_ref().map(|r| &r.msg_tx)), if !out.rx.is_empty() => {
+                out.send_rx(p, &view, &mut readers);
             }
-            side = side_poll(&mut uni, &mut rejoin, &mut accept_fut, &side_wakes), if uni.is_some() || rejoin.is_some() || accept_fut.is_some() => {
+            side = side_poll(&mut uni, &mut rj.fut, &mut accept_fut, &side_wakes), if uni.is_some() || rj.fut.is_some() || accept_fut.is_some() => {
                 match side {
                     Side::Uni(r) => {
                         uni = None;
@@ -2405,16 +2392,14 @@ async fn serve(
                         side_wakes.arm(SIDE_ACCEPT);
                         if let Some(incoming) = inc {
                             ctr.incomings.fetch_add(1, Relaxed);
-                            rj_count(a.is_server, path, RjKind::Incomings, 1);
                             if ended {
                                 // The session has ended: nothing is accepted any more.
                                 a.session.count_refusal();
-                                rj_count(a.is_server, path, RjKind::Refused, 1);
+                                ctr.rj_refused.fetch_add(1, Relaxed);
                                 incoming.refuse();
                             } else {
-                                rejoin_start = crate::clock::now();
-                                heard = Arc::new(parking_lot::Mutex::new(rejoin_start));
-                                rejoin = Some(Box::pin(server_rejoin(incoming, rctx.clone(), heard.clone())));
+                                let heard = rj.begin(crate::clock::now());
+                                rj.fut = Some(Box::pin(server_rejoin(incoming, rctx.clone(), heard)));
                                 side_wakes.arm(SIDE_REJOIN);
                             }
                         } else {
@@ -2422,13 +2407,12 @@ async fn serve(
                         }
                     }
                     Side::Rejoin(r) => {
-                        rejoin = None;
+                        rj.fut = None;
                         match r {
                             Err(RejoinFail::Refused) => {}
                             Err(RejoinFail::Lost(why)) => {
                                 if !a.is_server {
                                     ctr.rj_abandoned.fetch_add(1, Relaxed);
-                                    rj_count(a.is_server, path, RjKind::Abandoned, 1);
                                 }
                                 debug!(path_id = path, %why, "pending rejoin ended")
                             }
@@ -2440,47 +2424,9 @@ async fn serve(
                                 if let Some(reply) = stream_reply.take() {
                                     let _ = reply.send(Err(anyhow::anyhow!("generation replaced")));
                                 }
-                                // Its received-unread datagrams crossed the leg: valid arrivals, drained into the
-                                // batches (those that do not fit are counted, never silently lost).
-                                while let Some(Ok(d)) = poll_once(conn.read_datagram()).await {
-                                    if inbound.len() + inbound_tx.len() < INBOUND_BATCH_MAX {
-                                        push_inbound(&mut inbound, &mut inbound_tx, &view, a.dg_audit, path, d);
-                                        ctr.gen_drained.fetch_add(1, Relaxed);
-                                        rj_count(a.is_server, path, RjKind::Drained, 1);
-                                    } else {
-                                        ctr.gen_unread_dropped.fetch_add(1, Relaxed);
-                                        rj_count(a.is_server, path, RjKind::UnreadDropped, 1);
-                                    }
-                                }
-                                // Fold its counters into the bases; what it was handed and never sent is a discard.
-                                let s = conn.stats();
-                                bases.fold(&s);
-                                if view.hoff.on {
-                                    let unsent =
-                                        bases.unsent(view.hoff.handed.load(Relaxed), view.hoff.quinn_discards.load(Relaxed));
-                                    if unsent > 0 {
-                                        view.hoff.quinn_discards.fetch_add(unsent, Relaxed);
-                                    }
-                                }
-                                conn.close(CloseCode::Replaced);
-                                conn = Arc::new(j.conn);
-                                gen += 1;
-                                view.begin_generation(gen, j.serial);
+                                swap_generation(&a, &view, j, &mut conn, &mut gen, &mut bases, &mut out, &mut level, copa_wire).await;
                                 reader_dead = false;
-                                // A verified Handshake read is an arrival; after a death it also wakes the sender.
-                                a.session.stamp(path, crate::net::now_us());
-                                if level.dead() {
-                                    a.session.revive(path);
-                                } else {
-                                    ctr.swap_live.fetch_add(1, Relaxed);
-                                    rj_count(a.is_server, path, RjKind::SwapLive, 1);
-                                }
-                                level.swap();
                                 gen_lost = false;
-                                ctr.swaps.fetch_add(1, Relaxed);
-                                rj_count(a.is_server, path, RjKind::Completed, 1);
-                                info!(path_id = path, gen, "rejoin: the leg is on a new connection");
-                                publish(&conn, &view, &bases, true, copa_wire);
                                 last_full = crate::clock::now();
                                 dirty = true;
                             }
@@ -2529,7 +2475,7 @@ async fn serve(
         if ended && !ended_reported {
             // PATH_REMOVED or SESSION_END read on the current generation: the leg ends, with no death and no attempt.
             ended_reported = true;
-            rj_count(a.is_server, path, RjKind::Ended, 1);
+            ctr.rj_ended.fetch_add(1, Relaxed);
             a.session.path_ended(path);
         }
         // Publish, on activity only: the per-ack RTT every poll (only its
@@ -2583,7 +2529,7 @@ async fn serve(
     drop(stream_fut);
     drop(uni);
     // Pending attempts close first (ABANDONED / REPLACED by their guards), then the current generation.
-    drop(rejoin);
+    drop(rj);
     publish(&conn, &view, &bases, true, copa_wire);
     conn.close(end_code);
     end_ack
@@ -2596,6 +2542,120 @@ async fn reserve_owned<T>(tx: Option<&mpsc::Sender<T>>) -> Option<mpsc::OwnedPer
     match tx {
         Some(tx) => tx.clone().reserve_owned().await.ok(),
         None => std::future::pending().await,
+    }
+}
+
+/// One poll's inbound datagrams, decoded and routed (Threading Q2): `rx` for the receiver, `tx` for the
+/// window sender (the TX-direction control input, the acks). A batch whose channel is full is held, and the
+/// reserve arms forward it; the `*_full_at` stamps (`RWM_RTOBS=2`) time how long it waited.
+struct Outbox {
+    rx: InboundBatch,
+    tx: InboundBatch,
+    rx_full_at: Option<Instant>,
+    ack_full_at: Option<Instant>,
+}
+
+impl Outbox {
+    fn new(view: &PathView) -> Self {
+        Self { rx: view.take_inbound(), tx: Vec::new(), rx_full_at: None, ack_full_at: None }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.rx.is_empty() && self.tx.is_empty()
+    }
+
+    fn len(&self) -> usize {
+        self.rx.len() + self.tx.len()
+    }
+
+    fn push(&mut self, view: &PathView, audit: bool, path: PathId, d: Bytes) {
+        push_inbound(&mut self.rx, &mut self.tx, view, audit, path, d);
+    }
+
+    /// Hand both batches to their channels without waiting: the sender's share first (an ack never waits behind
+    /// the receiver's channel). A full channel keeps its batch for the reserve arm (reads pause meanwhile, so
+    /// quinn's own bounded buffer holds the rest); a closed receiver channel ends the readers.
+    fn forward(&mut self, readers: &mut Option<Readers>, view: &PathView, deep: bool) {
+        let ctr = &view.ctr;
+        if !self.tx.is_empty() {
+            let n = self.tx.len() as u64;
+            let tx = &readers.as_ref().expect("reading implies readers").sender_tx;
+            match tx.try_send(std::mem::take(&mut self.tx)) {
+                Ok(()) => {
+                    ctr.ack_batches.fetch_add(1, Relaxed);
+                    ctr.ack_dgrams.fetch_add(n, Relaxed);
+                }
+                Err(mpsc::error::TrySendError::Full(b)) => {
+                    self.tx = b;
+                    if deep {
+                        ctr.ack_full.fetch_add(1, Relaxed);
+                        self.ack_full_at = Some(crate::clock::now());
+                    }
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => {}
+            }
+        }
+        if !self.rx.is_empty() {
+            let n = self.rx.len() as u64;
+            let tx = &readers.as_ref().expect("reading implies readers").msg_tx;
+            let fresh = view.take_inbound();
+            match tx.try_send(std::mem::replace(&mut self.rx, fresh)) {
+                Ok(()) => {
+                    ctr.rx_batches.fetch_add(1, Relaxed);
+                    ctr.rx_dgrams.fetch_add(n, Relaxed);
+                }
+                Err(mpsc::error::TrySendError::Full(b)) => {
+                    view.recycle_inbound(std::mem::replace(&mut self.rx, b));
+                    if deep {
+                        ctr.rx_full.fetch_add(1, Relaxed);
+                        self.rx_full_at = Some(crate::clock::now());
+                    }
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => {
+                    *readers = None;
+                }
+            }
+        }
+    }
+
+    /// The reserve arm for the held ack batch: send it, or drop it when the sender is gone (the tunnel is ending).
+    fn send_acks(&mut self, permit: Option<mpsc::OwnedPermit<InboundBatch>>, view: &PathView) {
+        let ctr = &view.ctr;
+        if let Some(t) = self.ack_full_at.take() {
+            ctr.ack_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
+        }
+        match permit {
+            Some(permit) => {
+                ctr.ack_batches.fetch_add(1, Relaxed);
+                ctr.ack_dgrams.fetch_add(self.tx.len() as u64, Relaxed);
+                permit.send(std::mem::take(&mut self.tx));
+            }
+            None => self.tx.clear(),
+        }
+    }
+
+    /// The reserve arm for the held receiver batch: send it, or drop it and end the readers.
+    fn send_rx(
+        &mut self,
+        permit: Option<mpsc::OwnedPermit<InboundBatch>>,
+        view: &PathView,
+        readers: &mut Option<Readers>,
+    ) {
+        let ctr = &view.ctr;
+        if let Some(t) = self.rx_full_at.take() {
+            ctr.rx_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
+        }
+        match permit {
+            Some(permit) => {
+                ctr.rx_batches.fetch_add(1, Relaxed);
+                ctr.rx_dgrams.fetch_add(self.rx.len() as u64, Relaxed);
+                permit.send(std::mem::replace(&mut self.rx, view.take_inbound()));
+            }
+            None => {
+                self.rx.clear();
+                *readers = None;
+            }
+        }
     }
 }
 
@@ -2618,12 +2678,23 @@ fn push_inbound(
             inbound_tx.push((path, WireMessage::Control(cm)))
         }
         Ok(msg) => inbound.push((path, msg)),
-        Err(e) => warn!(path_id = path, ?e, "failed to deserialize datagram"),
+        // Counted; one warning per power-of-two (D18: a hostile peer must not make the owner log per datagram).
+        Err(e) => {
+            if warn_pow2(view.ctr.undecodable.fetch_add(1, Relaxed) + 1) {
+                warn!(path_id = path, ?e, "failed to deserialize datagram");
+            }
+        }
     }
 }
 
 /// `TEST_DROP_WINDOW_START`: true (and the budget spent) when `b` is a
 /// `WindowStart` and the seam is armed. One relaxed load when unarmed.
+#[cfg(not(feature = "test-seams"))]
+fn test_drop_window_start(_: &Bytes) -> bool {
+    false
+}
+
+#[cfg(feature = "test-seams")]
 fn test_drop_window_start(b: &Bytes) -> bool {
     use std::sync::atomic::Ordering::Relaxed;
     if TEST_DROP_WINDOW_START.load(Relaxed) == 0 {
@@ -3033,7 +3104,7 @@ mod tests {
             async { cep.connect(addr, "raptorpath").unwrap().await.unwrap() },
             async { sep.accept().await.unwrap().await.unwrap() }
         );
-        let v = |role: &'static str| PathView::new(0, role, "main".to_string());
+        let v = |role: &'static str| PathView::new(0, role);
         (OwnedConn::new(c, 0, v("client")), OwnedConn::new(s, 0, v("server")), [sep, cep])
     }
 
@@ -3116,7 +3187,7 @@ mod tests {
     #[test]
     fn only_the_current_controllers_calls_reach_the_gauges() {
         use quinn::congestion::{Controller, ControllerFactory};
-        let view = PathView::new(0, "client", "main".to_string());
+        let view = PathView::new(0, "client");
         view.owner_thread.store(thread_token(), Relaxed);
         let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone() });
         let now = Instant::now();
@@ -3219,7 +3290,7 @@ mod tests {
     #[test]
     fn a_recycled_inbound_vec_is_reused_and_the_pool_is_bounded() {
         use std::sync::atomic::Ordering::Relaxed;
-        let view = PathView::new(7, "server", "main".to_string());
+        let view = PathView::new(7, "server");
         let mut v = view.take_inbound();
         assert!(v.capacity() >= INBOUND_BATCH_MAX && v.is_empty());
         assert_eq!((view.ctr.ib_hit.load(Relaxed), view.ctr.ib_miss.load(Relaxed)), (0, 1));
@@ -3239,13 +3310,25 @@ mod tests {
         assert_eq!(held, INBOUND_POOL_MAX, "the pool is bounded");
     }
 
+    /// An undecodable datagram is dropped and counted; its warning is rate-limited to the powers of two.
+    #[test]
+    fn undecodable_datagrams_are_counted() {
+        let view = PathView::new(0, "client");
+        let (mut rx, mut tx) = (InboundBatch::new(), InboundBatch::new());
+        for _ in 0..5 {
+            push_inbound(&mut rx, &mut tx, &view, false, 0, Bytes::from_static(b"not a raptorpath datagram"));
+        }
+        assert_eq!(view.ctr.undecodable.load(Relaxed), 5);
+        assert!(rx.is_empty() && tx.is_empty());
+    }
+
     /// Threading Q2 — the owner's inbound routing (`push_inbound`): one
     /// poll's TX-direction control datagrams (the client's acks, PathReport,
     /// Ping) go to the sender's lane, everything else to the receiver's, in
     /// arrival order within each lane. Absolute: exact lane contents.
     #[test]
     fn the_owner_routes_tx_control_to_the_sender_lane() {
-        let view = PathView::new(3, "client", "main".to_string());
+        let view = PathView::new(3, "client");
         let (mut rx, mut tx) = (InboundBatch::new(), InboundBatch::new());
         let wa = |n: u64| ControlMessage::WindowAck {
             next_expected: n,
@@ -3350,7 +3433,7 @@ mod close_code_tests {
     /// A generation's first error stands; a later generation replaces the record.
     #[test]
     fn the_loss_record_is_per_generation() {
-        let v = PathView::new(0, "client", "main".into());
+        let v = PathView::new(0, "client");
         let n = tokio::sync::Notify::new();
         assert!(v.conn_lost().is_none());
         v.set_conn_lost(0, &E::TimedOut, &n);
@@ -3369,7 +3452,7 @@ mod close_code_tests {
     /// live flight `sent - acked - lost` restarts at zero while every cumulative counter stays monotone.
     #[test]
     fn the_window_and_flight_gauges_are_per_generation() {
-        let v = PathView::new(0, "client", "main".into());
+        let v = PathView::new(0, "client");
         let h = &v.hoff;
         h.qsent.store(10_000, Relaxed);
         h.qacked.store(6_000, Relaxed);
@@ -3392,8 +3475,8 @@ mod close_code_tests {
     /// own read (the view's RTT; `None` for an unknown path or before the first publish), and follows a change.
     #[test]
     fn the_view_cache_refills_only_when_the_epoch_moves() {
-        let v0 = PathView::new(0, "client", "main".into());
-        let v1 = PathView::new(1, "client", "main".into());
+        let v0 = PathView::new(0, "client");
+        let v1 = PathView::new(1, "client");
         let mut b = TxBatch::new();
         let fills = std::cell::Cell::new(0);
         let fill = |views: Vec<(PathId, Arc<PathView>)>, b: &mut TxBatch, e: u64| {

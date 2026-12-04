@@ -1062,7 +1062,7 @@ fn the_probe_publishes_flight_counters_and_leaves_qwin_alone() {
 #[test]
 fn the_decision_read_loads_its_inputs_only_and_agrees_with_the_full_read() {
     use std::sync::atomic::Ordering::Relaxed;
-    let v = crate::transport::io_owner::PathView::new(0, "client", "main".to_string());
+    let v = crate::transport::io_owner::PathView::new(0, "client");
     let h = &v.hoff;
     h.staged.store(1100, Relaxed);
     h.staged_bytes.store(1100 * 1233, Relaxed);
@@ -1106,7 +1106,7 @@ fn per_decision_sites_use_the_lean_read_and_the_turn_sites_the_full_one() {
 #[test]
 #[ignore]
 fn ns_per_read_decision_against_full() {
-    let v = crate::transport::io_owner::PathView::new(0, "client", "main".to_string());
+    let v = crate::transport::io_owner::PathView::new(0, "client");
     let n = 2_000_000u32;
     let t = std::time::Instant::now();
     let mut s = 0u64;

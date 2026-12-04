@@ -390,7 +390,7 @@ impl QuicTransport {
     /// bound the path's endpoint there.
     async fn spawn_path(&self, path_id: PathId, bind_addr: SocketAddr) -> anyhow::Result<()> {
         let side = if self.is_server { "server" } else { "client" };
-        let view = PathView::new(path_id, side, "main".to_string());
+        let view = PathView::new(path_id, side);
         let mut cc = Self::cc_factory_for_path(
             self.cc_passthrough,
             &self.cc_windows,

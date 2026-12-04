@@ -509,7 +509,7 @@ pub fn place_t_summary() -> String {
 // * `deaths` / `revivals` count the `active` transitions seen at this tick (so a revival is read up
 //   to one tick late; both start at 0 and never reset).
 // * `att`, `abandoned`, `completed`, `refused`, `rj_tx`, `rj_rx`, `swap_live` are the rejoin
-//   counters (`rj_add`): 0 until the rejoin commits increment them. `gen` is the leg's connection
+//   counters (the owner's `OwnerCounters`): 0 until the rejoin commits increment them. `gen` is the leg's connection
 //   generation (0 until a swap exists).
 // * `nlive0` is the `max(n_live, 1)` bind gauge (paper §11.2, ledger R10): the number of ticks at
 //   which the store cap's `max(|live|, 1)` bound, i.e. no leg was live.
@@ -521,38 +521,38 @@ pub fn place_t_summary() -> String {
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-/// A rejoin counter (`[LIVE]`): incremented by the rejoin code, keyed by side and leg.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Rj {
-    Started,
-    Abandoned,
-    Completed,
-    Refused,
-    /// Client-to-server rejoin bytes (attempts' datagrams).
-    BytesTx,
-    /// Server-to-client rejoin bytes.
-    BytesRx,
-    /// A swap onto a leg the engine still held live (T14).
-    SwapLive,
-    /// `Incoming`s the owner's side arm saw after the first generation (0 on every row without a second
-    /// dialler: the identity witness of commit 5).
-    Incomings,
-    /// The leg's current generation ended by PATH_REMOVED or SESSION_END (no death, no attempt).
-    Ended,
-    /// Datagrams of a replaced generation read into the batches / counted as dropped at the swap (T14).
-    Drained,
-    UnreadDropped,
+/// A leg's rejoin counters (`[LIVE]`), read from the owner's [`OwnerCounters`] at each tick. The last reading
+/// is kept, so a leg whose owner is gone (removed) keeps its frozen line.
+#[derive(Default, Clone, Copy)]
+struct RjSnap {
+    started: u64,
+    abandoned: u64,
+    completed: u64,
+    refused: u64,
+    bytes_tx: u64,
+    swap_live: u64,
+    incomings: u64,
+    ended: u64,
+    drained: u64,
+    unread_dropped: u64,
 }
 
-static RJ: Mutex<BTreeMap<(&'static str, u32, Rj), u64>> = Mutex::new(BTreeMap::new());
-
-/// Add `n` to a rejoin counter of (`side`, `leg`); `side` is "c" or "s".
-pub fn rj_add(side: &'static str, leg: u32, what: Rj, n: u64) {
-    *RJ.lock().unwrap().entry((side, leg, what)).or_insert(0) += n;
-}
-
-fn rj_get(side: &'static str, leg: u32, what: Rj) -> u64 {
-    RJ.lock().unwrap().get(&(side, leg, what)).copied().unwrap_or(0)
+impl RjSnap {
+    fn read(c: &crate::transport::io_owner::OwnerCounters) -> Self {
+        use std::sync::atomic::Ordering::Relaxed;
+        Self {
+            started: c.rj_attempts.load(Relaxed),
+            abandoned: c.rj_abandoned.load(Relaxed),
+            completed: c.swaps.load(Relaxed),
+            refused: c.rj_refused.load(Relaxed),
+            bytes_tx: c.rj_bytes.load(Relaxed),
+            swap_live: c.swap_live.load(Relaxed),
+            incomings: c.incomings.load(Relaxed),
+            ended: c.rj_ended.load(Relaxed),
+            drained: c.gen_drained.load(Relaxed),
+            unread_dropped: c.gen_unread_dropped.load(Relaxed),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -560,6 +560,7 @@ struct LiveLeg {
     prev_active: Option<bool>,
     deaths: u64,
     revivals: u64,
+    rj: RjSnap,
 }
 
 #[derive(Default)]
@@ -608,11 +609,20 @@ pub(crate) fn live_tick(
     end.evicted_prev = evicted_total;
     // A leg that ended (PATH_REMOVED / SESSION_END) left the scheduler; it keeps its line, frozen, so a
     // readout can show the process outlived it.
-    let ended: Vec<u32> = end.legs.keys().copied().filter(|id| !ids.contains(id) && rj_get(side, *id, Rj::Ended) > 0).collect();
+    for (id, leg) in end.legs.iter_mut() {
+        if let Some(v) = transport.view(*id) {
+            leg.rj = RjSnap::read(&v.ctr);
+        }
+    }
+    let ended: Vec<u32> = end.legs.iter().filter(|(id, l)| !ids.contains(id) && l.rj.ended > 0).map(|(id, _)| *id).collect();
     for id in ids.iter().copied().chain(ended) {
         let p = sched.path(id);
         let (active, age_ms) = p.map_or((false, 0), |p| (p.active, now.saturating_duration_since(p.last_report).as_millis()));
         let leg = end.legs.entry(id).or_default();
+        if let Some(v) = transport.view(id) {
+            leg.rj = RjSnap::read(&v.ctr);
+        }
+        let rj = leg.rj;
         if p.is_some() {
             match leg.prev_active {
                 Some(true) if !active => leg.deaths += 1,
@@ -632,21 +642,21 @@ pub(crate) fn live_tick(
             age_ms,
             leg.deaths,
             leg.revivals,
-            rj_get(side, id, Rj::Started),
-            rj_get(side, id, Rj::Abandoned),
-            rj_get(side, id, Rj::Completed),
-            rj_get(side, id, Rj::Refused),
-            rj_get(side, id, Rj::BytesTx),
-            rj_get(side, id, Rj::BytesRx),
-            rj_get(side, id, Rj::SwapLive),
+            rj.started,
+            rj.abandoned,
+            rj.completed,
+            rj.refused,
+            rj.bytes_tx,
+            0,
+            rj.swap_live,
             transport.view(id).map_or(0, |v| v.generation()),
             end.nlive0,
             end.evicted_at_death,
-            rj_get(side, id, Rj::Incomings),
-            rj_get(side, id, Rj::Ended),
+            rj.incomings,
+            rj.ended,
             p.map_or(0, |p| p.in_flight),
-            rj_get(side, id, Rj::Drained),
-            rj_get(side, id, Rj::UnreadDropped),
+            rj.drained,
+            rj.unread_dropped,
             gate.0 as u8,
             gate.1,
             gate.2,

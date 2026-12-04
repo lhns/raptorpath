@@ -586,7 +586,7 @@ fn owner_samples() -> Vec<OwnerSample> {
             OwnerSample {
                 serial: v.serial,
                 path: v.path,
-                rt: v.rt.clone(),
+                rt: crate::transport::io_owner::OWNER_RT.into(),
                 polls: c.polls.load(Relaxed),
                 drains: c.drains.load(Relaxed),
                 tx_batches: c.tx_batches.load(Relaxed),
