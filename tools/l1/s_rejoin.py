@@ -15,12 +15,13 @@ Time axes. The client and the server print their own `[DIAG] t=` (the injector s
 
 Void rules (a void row is replaced under the stage's cap, never failed). One token each, first match wins, in this order:
     VOID-SHA         the row's binary sha is not its arm's seat pin
-    VOID-HARNESS     the driver exited non-zero, no summary and no dnf line, no / unreadable stamp file, an injector ABORT (not a TERM), no client [DIAG], no stamps for an end
-    VOID-SHORT       the transfer ended before onset + dur + 20 s: the return cannot be read
+    VOID-HARNESS     harness faults only: driver rc 127 (could not exec), no / unreadable stamp file, an injector ABORT (not a TERM), no [BLACKOUT] start stamp, no client [DIAG],
+                     too few [DIAGSEEN] stamps to map an end's axis. A driver rc != 0 or a missing summary is NOT a harness fault (see the clauses)
+    VOID-SHORT       the transfer COMPLETED (summary, no dnf, rc 0) before onset + dur + 20 s: the return cannot be read
     VOID-STALL       a source stall (`src=0`) of >= 2 s starting before the onset (after the first second)
-    VOID-NO-OUTAGE   a stamp missing or a tc call rc != 0; S: no `[RJ]` death on the leg within onset + H + 2 ticks at the end the direction names; both arms: fewer than 2 [DIAG] lines
+    VOID-NO-OUTAGE   a stamp missing or a tc call rc != 0; a TERM-forced restore on a row that completed; S: no `[RJ]` death on the leg within onset + H + 2 ticks at the end the direction names; both arms: fewer than 2 [DIAG] lines
                      with np_act < np at that end (or, noted, at the other end)
-Clauses, S rows only (any VALID S row violating one is REFUTED for the stage; B rows and the rho 0.99 rows are REPORTED with the same numbers):
+Clauses, S rows only (any VALID S row violating one is REFUTED for the stage; B rows and the rho 0.99 rows are REPORTED with the same numbers; a B row that died after the blackout is reported, never void for that):
     return    each end that saw the leg die (an end that never did is not asked, as sim_rejoin's assert_back_at) has it back (`[RJ]` gen or swaps above their value before the onset, and
               np_act = np again where it had dropped) within BACK_BOUND = T_a + 2 RTT_leg + 0.5 s of the restore, plus that end's own [RJ] sampling interval (measured)   [o2, o1s]
     repair    coded symbols (the second number of `cum=`) strictly increase on the client between its death verdict + 2 s and restore - 2 s                               [o2]
@@ -28,7 +29,9 @@ Clauses, S rows only (any VALID S row violating one is REFUTED for the stage; B 
     bytes     client rejoin bytes of the episode <= 3600 * ceil(d / 2 s) + 6000 B (P8); the server's are reported                                                          [o2]
     dwell     the server's dwell (its death verdict to its return) in [H - 2 ticks, H + 3 ticks + 2 RTT], the client's <= T_a + 2 RTT + 2 ticks; reported next to
               H + delta_tick + 2 RTT                                                                                                                                        [o2s]
-    complete  the session does not end: the summary line is present, no dnf, rc 0                                                                                           [o1s]
+    complete  the session survives and the transfer completes: summary line present, no dnf, rc 0. A session that dies after (or inside, TERM-forced restore) a blackout that
+              executed and whose named end(s) died as before (driver rc != 0 incl. 124, no summary, engine-ended, ended before onset + dur + 20 s without a completed summary)
+              fails this clause, and `return` too when the leg never came back: the stage reads REFUTED with the trace, it is not void                                        [every stage]
     refused   `refused` stays 0 in every [RJ] line of both ends                                                                                                             [every S row]
 """
 import json
@@ -246,10 +249,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
 
     if want_sha and sha and sha != want_sha:
         return void("VOID-SHA", f"row binary {sha[:16]} is not the {seat} seat's pin {want_sha[:16]}")
-    if rc != 0:
-        return void("VOID-HARNESS", f"driver rc {rc}")
-    if not completed and not dnf:
-        return void("VOID-HARNESS", "no summary and no dnf line (the warm-up did not finish)")
+    if rc == 127:
+        return void("VOID-HARNESS", "driver rc 127 (could not exec)")
     if not blk.strip():
         return void("VOID-HARNESS", "no blackout stamp file")
     if b["abort"] is not None and not b["abort"].startswith("terminated"):
@@ -274,7 +275,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     onset, restore = onset_p, onset_p + dur_p       # the planned times; the measured ones are reported (the injector's own clock)
     if t_on is not None and t_off is not None:
         onset, restore = t_on, t_off
-    if row_end < onset_p + dur_p + SHORT_MARGIN_S:
+    if completed and row_end < onset_p + dur_p + SHORT_MARGIN_S:
         return void("VOID-SHORT", f"the transfer ended at {row_end:.1f} s, before onset + dur + {SHORT_MARGIN_S:.0f} s = {onset_p + dur_p + SHORT_MARGIN_S:.0f} s")
     cv = _end_view(parsed_c, off_c, start, leg, onset)
     sv = _end_view(parsed_s, off_s, start, leg, onset)
@@ -285,8 +286,9 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     # VOID-NO-OUTAGE
     if len(b["on"]) != calls_want or len(b["off"]) != calls_want or any(d["rc"] != 0 for d in b["on"] + b["off"]):
         return void("VOID-NO-OUTAGE", f"blackout stamps: on {len(b['on'])} off {len(b['off'])} of {calls_want}, rcs {[d['rc'] for d in b['on'] + b['off']]}")
-    if b["forced"]:
-        return void("VOID-NO-OUTAGE", "the restore was forced by a TERM: the transfer ended inside the blackout")
+    if b["forced"] and completed:
+        return void("VOID-NO-OUTAGE", "the restore was forced by a TERM on a row that completed: the transfer ended inside the blackout")
+    row["died_in_blackout"] = bool(b["forced"] and not completed)
     horizon = onset + H_S + 2 * TICK_S
     row["np_end"] = {}
     for e in ends_n:
@@ -386,8 +388,9 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
                     ok = False
                     why.append(f"c: dwell {dw:.2f} s above {hi_b:.2f}")
         put("dwell", ok, "; ".join(why) or "dwells " + ", ".join(f"{e} {rv[e]['dwell']:.2f}" for e in asked) + f" s (formula H + delta_tick + 2 RTT = {H_S + 2 * rtt / 1000.0:.2f} + delta_tick, 0 <= delta_tick < {TICK_S:.0f})")
-    if stage == "o1s":
-        put("complete", completed, "summary present, no dnf, rc 0" if completed else f"the transfer did not complete (dnf={dnf})")
+    has_summ = '"summary"' in ANSI.sub("", (drv or "") + " " + (cli or ""))
+    put("complete", completed, "summary present, no dnf, rc 0" if completed else
+        f"the transfer did not complete (rc {rc}, dnf={dnf}, summary {'yes' if has_summ else 'no'}, ended at {row_end:.1f} s" + (", inside the blackout (TERM-forced restore)" if row["died_in_blackout"] else "") + ")")
     mx = max(ends["c"]["refused"], ends["s"]["refused"])
     put("refused", mx == 0, f"refused={mx} over both ends' [RJ] lines")
     row["fails"] = [k for k, v in cl.items() if not v["ok"]]

@@ -13,7 +13,7 @@ was not executed or an executed path is not listed, so this table cannot drift f
                          plans 48, 52, 53, 54 and 54b require LD_BASE_SHA; plan 52's BASE must carry the RWM_PLACE_WDIV echo)
 Plan rejoin-1 (the leg-rejoin guard's outage stages O2, O2s, O1s; plan_rejoin.py / s_rejoin.py / loopdiag_rejoin.sh) is plan 67's shape on TWO prebuilt seats (B = main, S = the candidate), no build, no engine suites, no
 prior-tests / reuse / historical-base paths. Its own path names: rehearse (smoke of every stage / arm / cell, AMENDMENT-REJOIN.txt), full (the launch: three stages, REJOINFINAL HOLDS), void-no-outage / void-short / void-stall /
-void-harness (one defect each: the void token, the one replacement, the stage still HOLDS), refuted (a clause violated on a valid scored row), not-shown (voids beyond the cap leave under the minimum of valid rows), truncated (a
+void-harness (one defect each: the void token, the one replacement, the stage still HOLDS), refuted (a clause violated on a valid scored row), session-died (the session dies after the blackout: REFUTED via `complete`, never void), not-shown (voids beyond the cap leave under the minimum of valid rows), truncated (a
 battery cut at LD_HARD: rc 124 from the timeout stub, TRUNCATED-ALL), abort-budget (no stage has its minimum before LD_HARD), budget (the launch guard), seam-without-marker, prebuilt-sha-mismatch, prebuilt-missing, pin-mismatch
 (the registered sha), seat-b-has-rj / seat-s-no-rj (the seat identity strings). VOID-SHA cannot be reached through the battery (it aborts ABORT-SHA first): test_s_rejoin.py covers it.
 Plan 41d (the merge guard v2, status 41d) is plan 48's shape: suites, then the one guard stage (c2 / c8 rows at 600 MB, score41d); LD_BASE_SHA is required. Plan 52's extra path
@@ -259,6 +259,6 @@ HARNESS_PATHS = {
     "67g": ("full", "g1-fail", "s1-no-gauge", "s2-taper-nonzero", "g2-taper-replaced", "g-block1-fail", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing", "budget"),
     "67x": ("full", "dump-twins", "s2-taper-nonzero", "s2-taper-cotenant", "s2-no-pslot", "s2-belowfloor-high", "a-under-min", "block1-fail", "r1-blind", "r1-b0-gauge", "r2-blind", "twin-no-final", "twin-under-min", "twin-worse", "twin-missing-field",
             "t-refusal-missing", "t-refusal-and-void", "t-bringup-fail", "b0-run-key-false", "g2-fail", "cut-pool", "truncated", "truncated-s06-fail", "truncated-candidate-crash", "a-crash-partial", "budget"),
-    "rejoin-1": ("rehearse", "full", "void-no-outage", "void-short", "void-stall", "void-harness", "refuted", "not-shown", "truncated", "abort-budget", "budget", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing",
+    "rejoin-1": ("rehearse", "full", "void-no-outage", "void-short", "void-stall", "void-harness", "refuted", "session-died", "not-shown", "truncated", "abort-budget", "budget", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing",
                  "pin-mismatch", "seat-b-has-rj", "seat-s-no-rj"),
 }

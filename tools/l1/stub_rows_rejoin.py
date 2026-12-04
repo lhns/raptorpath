@@ -8,7 +8,8 @@ A CLEAN row is the sim's shape (sim_rejoin.rs T3 / short outage): the end the di
 0.4-0.5 s after the restore, np_act drops while the leg is dead, coded symbols keep flowing, the store cap returns, the client's rejoin bytes are about 1.25 kB per attempt.
 The client prints every 0.2 s, the server every 2 s, on an axis 37.3 s ahead of the client's (the injector maps both onto transfer start).
 `defects` (each breaks exactly one thing): rcfail, nosummary, abort, nostamps, noserver, short, stall, nooutage_rc, nodeath, nonp, noback, lateback, norepair, caplow, bytes, refused, dwellshort, dwelllong,
-dnf, forced, bpr (B prints an [RJ] line), cap_other (the np witness only at the other end).
+dnf, forced, bpr (B prints an [RJ] line), cap_other (the np witness only at the other end), rc127 (the driver could not exec: a harness fault),
+died (the session dies 6 s after the restore: rc 1, no summary, the blackout executed and the end(s) died as before: a clause failure, not a void).
 """
 import statistics
 
@@ -55,7 +56,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
         back["s"] = (death["s"] + 14.0) if "s" in death else back["s"]
     if "nodeath" in d:
         death.pop(first, None)
-    end = row_end if row_end is not None else (45.0 if "short" in d else 112.0)
+    end = row_end if row_end is not None else (45.0 if "short" in d else (restore + 6.0 if "died" in d else 112.0))
     if "stall" in d:
         pass
     blk = []
@@ -140,15 +141,17 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
             '{"bytes":82500000,"dnf":0,"hint":"%s","max_s":%s,"mean_mbps":5.9,"mean_s":%s,"median_s":%s,"min_s":%s,"proto":"rp-native","runs":1,"stdev_s":0.0,"summary":true}')
     hint = pr.STAGE_HINT[stage]
     secs = round(end - 1.5, 3)
-    if "dnf" in d:
+    if "died" in d:
+        s_line = ""
+    elif "dnf" in d:
         s_line = summ % hint
         cli += ['{"dnf":true}', s_line]
     else:
         run_line = '{"bytes":82500000,"hint":"%s","mbps":5.9,"proto":"rp-native","run":1,"seconds":%s}' % (hint, secs)
         s_line = summ % (hint, secs, secs, secs, secs)
         cli += [run_line, s_line]
-    drv = [] if "nosummary" in d else [s_line]
+    drv = [] if ("nosummary" in d or "died" in d) else [s_line]
     if "nosummary" in d:
         cli = [ln for ln in cli if '"summary"' not in ln and '"seconds":' not in ln or "warmup" in ln]
-    return {"drv": "\n".join(drv) + "\n", "cli": "\n".join(cli) + "\n", "srv": "\n".join(srv) + "\n", "blk": "\n".join(blk) + "\n", "rc": 1 if "rcfail" in d else 0,
+    return {"drv": "\n".join(drv) + "\n", "cli": "\n".join(cli) + "\n", "srv": "\n".join(srv) + "\n", "blk": "\n".join(blk) + "\n", "rc": 127 if "rc127" in d else (1 if ("rcfail" in d or "died" in d) else 0),
             "onset": onset, "restore": restore, "death": death, "back": back}

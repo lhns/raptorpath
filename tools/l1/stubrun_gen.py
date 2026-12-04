@@ -1072,8 +1072,10 @@ def gen_rejoin(drv, plan):
     seat = m.group(1) if m else "S"
     stage, arm = arm_rj(plan, seat)
     d = defects_rj(arm)
-    if "rcfail" in d:
+    if "rcfail" in d or "died" in d:
         open(os.path.join(TMP, "stub-rc1"), "w").close()
+    if "rc127" in d:
+        open(os.path.join(TMP, "stub-rc127"), "w").close()
     r = rj.make_row(stage, arm, os.environ.get("SEED", "42"), d)
     drv = [ln for ln in drv if '"summary"' not in ln] + [ln for ln in r["drv"].splitlines() if ln]
     return r["cli"].splitlines(), r["srv"].splitlines(), drv, r["blk"]

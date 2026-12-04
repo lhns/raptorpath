@@ -244,6 +244,7 @@ _F2="$(grep -E '^(_F2_TXT=|_F2_UND=|_F2_UNF=|echo "--- F2)' ./perf_rwm_c.real.sh
 bash -c "set -euo pipefail; $_F2; echo after-f2 >/dev/null"
 rc=$?
 [ -e "$STUB_TMP/stub-rc1" ] && { rm -f "$STUB_TMP/stub-rc1"; rc=1; }      # plan 64's dead BASE warm-up: the client died after the full timeout, the driver exits non-zero
+[ -e "$STUB_TMP/stub-rc127" ] && { rm -f "$STUB_TMP/stub-rc127"; rc=127; }      # plan rejoin-1 void-harness: the driver could not exec
 exit $rc
 '''
 CAND_SHA = "c" * 40
@@ -3703,7 +3704,7 @@ def caseRJ(plan, path):
             extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
             if not rehearse:
                 extra["LD_BIN_SHA_" + seat] = sb["bins"][seat][1]
-        bad = {"void-no-outage": "nodeath@0:SR1", "void-short": "short@0:SR1", "void-stall": "stall@0:SR1", "void-harness": "rcfail@0:SR1", "refuted": "lateback@0:SR1", "not-shown": "nodeath@0-6:SR1"}      # the counter is 0-based: @0 = the first SR1 invocation of the pass
+        bad = {"void-no-outage": "nodeath@0:SR1", "void-short": "short@0:SR1", "void-stall": "stall@0:SR1", "void-harness": "rc127@0:SR1", "session-died": "died@0:SR1", "refuted": "lateback@0:SR1", "not-shown": "nodeath@0-6:SR1"}      # the counter is 0-based: @0 = the first SR1 invocation of the pass
         if path in bad:
             extra["STUB_BADRJ"] = bad[path]
         if path == "truncated":
@@ -3719,7 +3720,7 @@ def caseRJ(plan, path):
             extra["LD_BIN_SHA_S"] = "0" * 64
         if path == "prebuilt-missing":
             del extra["LD_BIN_PREBUILT_B"]
-        if path in ("full", "pin-mismatch") or path.startswith("void-") or path in ("refuted", "not-shown", "truncated", "abort-budget"):
+        if path in ("full", "pin-mismatch") or path.startswith("void-") or path in ("refuted", "not-shown", "truncated", "abort-budget", "session-died"):
             # the registered shas (plan_rejoin.PIN_SHA) filled in the sandbox's copy: the launch checks the given shas against them (pin-mismatch: S's registered sha is wrong)
             pf = os.path.join(sb["repo"], "tools", "l1", "plan_rejoin.py")
             txt = open(pf, newline="").read()
@@ -3798,7 +3799,13 @@ def caseRJ(plan, path):
                   n_tok == 1 and repl["o2"] == 1 and all(not any(r["status"] != "VALID" for r in led[st]) for st in ("o2s", "o1s")) and f"{tok}=1" in voids["o2"].group(1) and "slots_replaced=1" in voids["o2"].group(1)
                   and stage["o2"].group(1) == "HOLDS" and final and final.group(1) == "HOLDS" and sum(1 for r in led["o2"] if r["status"] != "VALID") == 1, (n_tok, repl, voids["o2"] and voids["o2"].group(1), [r["status"] for r in led["o2"]]))
             if path == "void-harness":
-                check(f"{tag}: a driver rc 1 leaves ABORT-RC in the ledger and the stops line (STOPS-REJOIN names ABORT-RC=1), the battery goes on", "ABORT-RC" in lg["o2"] and "ABORT-RC=1" in sc["o2"], sc["o2"][-300:])
+                check(f"{tag}: a driver rc 127 (could not exec) leaves ABORT-RC in the ledger and the stops line (STOPS-REJOIN counts ABORT-RC=1, the ledger names rc=127), the battery goes on", "ABORT-RC" in lg["o2"] and "rc=127" in lg["o2"] and "ABORT-RC=1" in sc["o2"], sc["o2"][-300:])
+        if path == "session-died":
+            first = [r for r in led["o2"] if r["arm"] == "SR1"][0]
+            check(f"{tag}: SR1's first session dies after the blackout (rc 1, no summary, [RJ] death seen): the row is VALID (not void) and fails `complete`, the slot is NOT replaced, REJOINSTAGE o2 REFUTED with the trace, the other stages HOLD, REJOINFINAL REFUTED",
+                  first["status"] == "VALID" and first["verdict"] == "REFUTED" and "complete" in first["fails"] and repl["o2"] == 0 and all(r["status"] == "VALID" for st in RJSTAGES for r in led[st])
+                  and stage["o2"].group(1) == "REFUTED" and "REJOINTRACE stage=o2 arm=SR1" in sc["o2"] and "fails=complete" in sc["o2"] and stage["o2s"].group(1) == "HOLDS" and stage["o1s"].group(1) == "HOLDS"
+                  and final and final.group(1) == "REFUTED", (first["status"], first["fails"], repl, stage["o2"].group(1), final and final.group(0)))
         if path == "refuted":
             check(f"{tag}: SR1's first row returns 4.8 s after the restore (bound 2.52 s + sampling): REJOINSTAGE o2 REFUTED with the failed clause and the row's [RJ] trace (REJOINTRACE + RJTRACE lines), the other stages HOLD, REJOINFINAL REFUTED; a REFUTED verdict is not a failed session (rc 0)",
                   stage["o2"].group(1) == "REFUTED" and "REJOINTRACE stage=o2 arm=SR1" in sc["o2"] and "RJTRACE SR1" in sc["o2"] and "fails=return" in sc["o2"] and stage["o2s"].group(1) == "HOLDS" and stage["o1s"].group(1) == "HOLDS"

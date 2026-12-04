@@ -48,10 +48,10 @@ CLEAN = [("o2", "SR1", "PASS"), ("o2", "SR99", "REPORT"), ("o2", "BR1", "REPORT"
 for stage, arm, want in CLEAN:
     row, tr = run(stage, arm)
     check(f"clean {stage} {arm}: VALID, {want}, no failed clause, no void token", row["status"] == "VALID" and row["verdict"] == want and not row["fails"], (row["status"], row["void_why"], row["verdict"], row["fails"], {k: v["detail"] for k, v in row["clauses"].items() if not v["ok"]}))
-want_clauses = {("o2", "SR1"): {"return", "repair", "cap", "bytes", "refused"}, ("o2", "SR99"): {"return", "repair", "bytes", "refused"}, ("o2s", "S"): {"dwell", "refused"}, ("o1s", "S-c2s"): {"return", "complete", "refused"}}
+want_clauses = {("o2", "SR1"): {"return", "repair", "cap", "bytes", "refused", "complete"}, ("o2", "SR99"): {"return", "repair", "bytes", "refused", "complete"}, ("o2s", "S"): {"dwell", "refused", "complete"}, ("o1s", "S-c2s"): {"return", "complete", "refused", "complete"}}
 for (stage, arm), want in want_clauses.items():
     row, _ = run(stage, arm)
-    check(f"clean {stage} {arm}: exactly the clauses {sorted(want)} are evaluated (the cap clause at rho 1 only, repair / cap / bytes at o2 only, dwell at o2s, complete at o1s)", set(row["clauses"]) == want, sorted(row["clauses"]))
+    check(f"clean {stage} {arm}: exactly the clauses {sorted(want)} are evaluated (the cap clause at rho 1 only, repair / cap / bytes at o2 only, dwell at o2s, complete on every stage)", set(row["clauses"]) == want, sorted(row["clauses"]))
 row, tr = run("o2", "SR1")
 check("S rows carry the [RJ] trace into the ledger (the lines where a counter changed, both ends)", any("side=c" in t for t in tr) and any("side=s" in t for t in tr) and all(t.startswith("RJTRACE SR1 s101 r1 ") for t in tr), tr[:2])
 row, tr = run("o2", "BR1")
@@ -60,8 +60,8 @@ check("B rows have no trace and report the np_act witness only (no [RJ] death)",
 # ── every VOID token fires on exactly its defect ──
 VOID_CASES = [
     ("VOID-SHA", "o2", "SR1", (), {"sha": "a" * 64, "want_sha": "b" * 64}),
-    ("VOID-HARNESS", "o2", "SR1", ("rcfail",), {}),
-    ("VOID-HARNESS", "o2", "SR1", ("nosummary",), {}),
+    ("VOID-HARNESS", "o2", "SR1", ("rc127",), {}),
+    ("VOID-HARNESS", "o1s", "B-c2s", ("rc127",), {}),
     ("VOID-HARNESS", "o2", "SR1", ("abort",), {}),
     ("VOID-HARNESS", "o2", "SR1", ("nostamps",), {}),
     ("VOID-HARNESS", "o2", "SR1", ("noserver",), {}),
@@ -85,8 +85,8 @@ for stage, arm, _ in CLEAN:
     row, _ = run(stage, arm, sha="a" * 64, want_sha="a" * 64)
     check(f"{stage} {arm}: a clean row with its pinned sha is not void", row["status"] == "VALID")
 # precedence: SHA > HARNESS > SHORT > STALL > NO-OUTAGE
-check("precedence: sha mismatch beats a driver failure", run("o2", "SR1", ("rcfail",), sha="a" * 64, want_sha="b" * 64)[0]["status"] == "VOID-SHA")
-check("precedence: a harness fault beats a short row", run("o2", "SR1", ("rcfail", "short"))[0]["status"] == "VOID-HARNESS")
+check("precedence: sha mismatch beats a driver failure", run("o2", "SR1", ("rc127",), sha="a" * 64, want_sha="b" * 64)[0]["status"] == "VOID-SHA")
+check("precedence: a harness fault beats a short row", run("o2", "SR1", ("rc127", "short"))[0]["status"] == "VOID-HARNESS")
 check("precedence: a short row (the client ended inside the blackout, the injector TERM'd) is VOID-SHORT, not NO-OUTAGE", run("o2", "SR1", ("short", "nodeath"))[0]["status"] == "VOID-SHORT")
 check("precedence: a stall beats a missing death", run("o2", "SR1", ("stall", "nodeath"))[0]["status"] == "VOID-STALL")
 row, _ = run("o2", "SR1", ("cap_other",))
@@ -106,6 +106,13 @@ CLAUSE_CASES = [
     ("o1s", "S-c2s", ("noback",), {"return"}, "the leg never comes back"),
     ("o1s", "S-s2c", ("lateback",), {"return"}, "late"),
     ("o1s", "S-c2s", ("dnf",), {"complete"}, "the transfer did not complete"),
+    ("o2", "SR1", ("dnf",), {"complete"}, "a DNF summary on o2 fails complete too"),
+    ("o2", "SR1", ("died",), {"complete"}, "the session dies 6 s after the restore (rc 1, no summary): REFUTED, not void"),
+    ("o2s", "S", ("died",), {"complete"}, "same on o2s"),
+    ("o1s", "S-s2c", ("died",), {"complete"}, "same on o1s"),
+    ("o2", "SR1", ("rcfail",), {"complete"}, "rc 1 with a summary line: the transfer did not complete"),
+    ("o2", "SR1", ("nosummary",), {"complete"}, "no summary line: the transfer did not complete"),
+    ("o2", "SR1", ("died", "noback"), {"complete", "return", "cap"}, "died and the leg never came back: return false as well"),
 ]
 for stage, arm, d, want, why in CLAUSE_CASES:
     row, tr = run(stage, arm, d)
@@ -116,6 +123,18 @@ for stage, arm, d in (("o2", "SR99", ("norepair",)), ("o2", "SR99", ("lateback",
     row, _ = run(stage, arm, d)
     check(f"{stage} {arm} {list(d)}: VALID and REPORT (rho 0.99 and B rows are never scored); the clause result is still listed for S", row["status"] == "VALID" and row["verdict"] == "REPORT"
           and (row["fails"] if arm == "SR99" else True), (row["verdict"], row["fails"]))
+# a session that dies after the blackout: S REFUTED (never void), B reported only (VALID, so the rehearsal smoke reads the stamps / np witness alone)
+for stage, arm in (("o2", "BR1"), ("o2s", "B"), ("o1s", "B-c2s")):
+    row, _ = run(stage, arm, ("died",))
+    check(f"{stage} {arm} died after the blackout: VALID and REPORT, completed=False, np witness read (not void)", row["status"] == "VALID" and row["verdict"] == "REPORT" and row["completed"] is False and row["np_end"] and row["rj_lines"] == {"c": 0, "s": 0}, (row["status"], row["void_why"]))
+row, _ = run("o2", "SR1", ("died",))
+check("a died S row names the death in the complete clause and still carries its [RJ] trace", "did not complete" in row["clauses"]["complete"]["detail"] and "rc 1" in row["clauses"]["complete"]["detail"] and row["rj_lines"]["c"] > 0)
+row, _ = run("o2", "SR1", ("died", "forced"))
+check("a TERM-forced restore on a row that did not complete is the session dying inside the blackout: VALID, REFUTED via complete", row["status"] == "VALID" and row["verdict"] == "REFUTED" and "complete" in row["fails"] and row["died_in_blackout"] is True and "inside the blackout" in row["clauses"]["complete"]["detail"], (row["status"], row["void_why"], row["fails"]))
+check("a TERM-forced restore on a row that completed is still VOID-NO-OUTAGE", run("o2", "SR1", ("forced",))[0]["status"] == "VOID-NO-OUTAGE")
+check("a died row before the death verdict (no [RJ] death inside onset + H + 2 ticks) is VOID-NO-OUTAGE, not a refutation", run("o2", "SR1", ("died", "nodeath"))[0]["status"] == "VOID-NO-OUTAGE")
+row, _ = run("o2", "SR1", ("short",))
+check("an S row that ENDS EARLY WITH a summary is VOID-SHORT (the return cannot be read)", row["status"] == "VOID-SHORT")
 row, _ = run("o2", "SR99", ("caplow",))
 check("the cap clause is not asserted at rho 0.99 (the ratio is reported)", "cap" not in row["clauses"] and row["rep_vals"]["cap_ratio"] is not None and row["rep_vals"]["cap_ratio"] < 0.95, (row["clauses"].keys(), row["rep_vals"].get("cap_ratio")))
 row, _ = run("o1s", "S-c2s")
@@ -154,6 +173,8 @@ check("one valid S row violating a bound: REFUTED, with the row's [RJ] trace (RE
 t = score_text("rjO2", ledger(ok_o2[:9] + [("o2", "SR1", ("nodeath",))] * 3 + ok_o2[12:]))
 check("3 void S rows leave 9 valid of 12 (minimum 10): NOT SHOWN, never HOLDS, and the voids are counted by token", "REJOINSTAGE stage=o2 NOT SHOWN" in t and "VOID-NO-OUTAGE=3" in t and "REJOINVOID stage=o2 arm=SR1" in t, t[-500:])
 t = score_text("rjO2", ledger(ok_o2[:9] + [("o2", "SR1", ("nodeath",))] * 3 + [("o2", "SR1", ("lateback",))] + ok_o2[13:]))
+t = score_text("rjO2", ledger([("o2", "SR1", ("died",))] + [("o2", "SR1", ())] * 6 + [("o2", "BR1", ("died",))] * 2))
+check("a stage whose S row died after the blackout reads REFUTED (the complete clause, with its trace), no void, the B row that died is reported only", "REJOINSTAGE stage=o2 REFUTED" in t and "fails=complete" in t and "VOID-HARNESS=0" in t and "VOID-SHORT=0" in t, t[-400:])
 check("a REFUTED row beats the shortfall (the 4.4 order: REFUTED, then NOT SHOWN, then HOLDS)", "REJOINSTAGE stage=o2 REFUTED" in t, t[-300:])
 t = score_text("rjO2", ledger(ok_o2).replace("LD-BATTERY-DONE", "LD-BATTERY-TRUNCATED at LD_HARD 0\nLD-BATTERY-DONE"))
 check("a battery cut at LD_HARD: a would-be HOLDS reads NOT SHOWN (TRUNCATED)", "REJOINSTAGE stage=o2 NOT SHOWN -- TRUNCATED" in t, t[-200:])
