@@ -590,7 +590,7 @@ impl Rdiag {
     /// Start of the wait-point prune, when timed.
     #[inline]
     pub(super) fn prune_start(&self) -> Option<Instant> {
-        self.on.then(Instant::now)
+        self.on.then(crate::clock::now)
     }
 
     #[inline]
