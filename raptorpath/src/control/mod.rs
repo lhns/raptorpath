@@ -15,3 +15,7 @@ pub use raptorpath_math::{changepoint, gilbert_elliott};
 pub use anchor::{SendRateAnchor, StallWitness};
 pub use estimator::{LossEstimator, RxEstimator};
 pub use fec_rate::{FecRateController, RateSnapshot, RepairRateCache, TaperBudget, TaperFunction};
+
+// T-send (paper §4.4): appended last so no existing line moves; test-seams only.
+#[cfg(feature = "test-seams")]
+pub mod tsend;

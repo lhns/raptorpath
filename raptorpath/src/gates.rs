@@ -232,7 +232,7 @@ pub struct RuntimeGates {
     /// default-off EXPERIMENT ARM, not a dial: nothing in the gate reads a
     /// hint, δ or ρ. Arms the `RouteProbe` window read, the owner's republish
     /// timer and the producer's gate-pause poll (`net::hoff_gate`).
-    pub hoff_gate: bool,
+    pub hoff_gate: bool, #[cfg(feature = "test-seams")] /** `RWM_RATE_TSEND` (off): R04's t_sym from the send counter over the A* horizon (paper §4.4). */ pub rate_tsend: bool,
     /// `RWM_ACKDIAG` (off): per-path ack-cadence gauge (`[ACKDIAG]`).
     pub ackdiag: bool,
     /// `RWM_RTT_DUMP` (off): raw RTT sample stream (`[RTTDUMP]`).
@@ -388,7 +388,7 @@ impl RuntimeGates {
             recv_request_law: env_flag("RWM_RECV_REQUEST_LAW", false),
             rank_feedback: env_flag("RWM_RANK_FEEDBACK", false),
             diag: env_flag("RWM_DIAG", false),
-            hoff_gate: env_flag("RWM_HOFF_GATE", false),
+            hoff_gate: env_flag("RWM_HOFF_GATE", false), #[cfg(feature = "test-seams")] rate_tsend: env_flag("RWM_RATE_TSEND", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
