@@ -2269,7 +2269,6 @@ async fn serve(
     let mut ended_reported = false;
     // The client's pending attempt, or the server's pending rejoin, and the clock that starts and releases it.
     let mut rj = Rejoin::new(crate::clock::now());
-    let mut sleep_for_rejoin: Option<tokio::time::Instant> = None;
     // The server's `accept` (polled in the side arm; `Pending` with no side effect until a second dialler).
     let mut accept_fut: Option<AcceptFut<'_>> = a.is_server.then(|| Box::pin(ep.accept()) as AcceptFut<'_>);
     let rctx = RejoinCtx::of(&a);
@@ -2289,7 +2288,8 @@ async fn serve(
     let far = tokio::time::Instant::now() + Duration::from_secs(86_400);
     let shim_sleep = tokio::time::sleep_until(far);
     tokio::pin!(shim_sleep);
-    let mut shim_armed: Option<u64> = None;
+    // The deadline `shim_sleep` is set to (shim release or republish, whichever is earlier).
+    let mut armed_dl: Option<tokio::time::Instant> = None;
     // The view refresh is driven by activity only (no timer: an idle owner
     // never wakes for it), rate-limited by snapshot age.
     let mut last_full = crate::clock::now();
@@ -2310,7 +2310,6 @@ async fn serve(
     let mut republish: Option<(Instant, tokio::time::Instant)> = None;
     // The republish timer fired in this loop pass (for the idle-wake gauge).
     let mut timer_fired = false;
-    let mut sleep_for_republish: Option<tokio::time::Instant> = None;
     publish(&conn, &view, &bases, true, copa_wire);
 
     loop {
@@ -2330,42 +2329,20 @@ async fn serve(
                 stream_reply = Some(reply);
             }
         }
-        if let (Some(shim), Some(&(rel, _))) = (a.shim.as_ref(), shim_q.front()) {
-            if shim_armed != Some(rel) {
-                shim_sleep
-                    .as_mut()
-                    .reset(tokio::time::Instant::from_std(shim.deadline(rel)));
-                shim_armed = Some(rel);
-            }
-        }
-        if let Some((_, dl)) = republish {
-            let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
-                (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
-                _ => None,
-            };
-            let d = shim_dl.map_or(dl, |s| s.min(dl));
-            if sleep_for_republish != Some(d) {
-                shim_sleep.as_mut().reset(d);
-                sleep_for_republish = Some(d);
-            }
-        }
-        // The rejoin clock shares the timer arm (owner-loop §3.3): armed only while a rejoin is pending or the
-        // dialler waits to start one, so before a death the timer is main's.
+        // One timer arm for the shim's next release, the republish timer and the rejoin clock (owner-loop
+        // §3.3): the earliest of the three, reset only when it changes. The rejoin clock is armed only while a
+        // rejoin is pending or the dialler waits to start one, so before a death the timer is main's.
         let rejoin_dl = rj.tick(&a, &mut level, ctr, &ep, dial_peer, &rctx, ended);
-        if let Some(dl) = rejoin_dl {
-            let dl = tokio::time::Instant::from_std(dl);
-            let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
-                (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
-                _ => None,
-            };
-            let d = [Some(dl), shim_dl, republish.map(|(_, r)| r)].into_iter().flatten().min().expect("one");
-            // Always after the shim's and the republish's own resets, so the earliest deadline wins.
-            shim_sleep.as_mut().reset(d);
-            sleep_for_rejoin = Some(d);
-        } else if sleep_for_rejoin.take().is_some() {
-            // The timer holds the rejoin's deadline: let the shim and the republish arm it afresh.
-            shim_armed = None;
-            sleep_for_republish = None;
+        let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
+            (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
+            _ => None,
+        };
+        let want_dl = [shim_dl, republish.map(|(_, dl)| dl), rejoin_dl.map(tokio::time::Instant::from_std)].into_iter().flatten().min();
+        if let Some(d) = want_dl {
+            if armed_dl != Some(d) {
+                shim_sleep.as_mut().reset(d);
+                armed_dl = Some(d);
+            }
         }
         let reading = readers.is_some() && !reader_dead && out.is_empty();
         let mut close = false;
@@ -2572,20 +2549,20 @@ async fn serve(
                     let since = crate::net::hoff_gate::timer_wait_origin(timer_follow, t0, last_full);
                     view.hoff.timer_wait.record(since.clock_elapsed().as_nanos() as u64);
                 }
-                sleep_for_republish = None;
-                sleep_for_rejoin = None;
+                armed_dl = None;
                 if let Some(shim) = a.shim.as_ref() {
                     let now = shim.now_us();
                     while shim_q.front().is_some_and(|(rel, _)| *rel <= now) {
                         let (_, b) = shim_q.pop_front().expect("front");
                         let ok = conn.send_datagram(b).is_ok();
-                        if ok && view.hoff.on {
+                        if !ok {
+                            view.hoff.dropped.fetch_add(1, Relaxed); // quinn refused it
+                        } else if view.hoff.on {
                             view.hoff.handed.fetch_add(1, Relaxed);
                         }
                         shim.released(path, ok);
                     }
                 }
-                shim_armed = None;
                 dirty = true;
             }
         }
