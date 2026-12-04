@@ -453,6 +453,18 @@ pub struct PathView {
     /// one whose connection is the current generation: only that controller's writes land (0 = any).
     ctrl_built: AtomicU64,
     current_ctrl: AtomicU64,
+    /// The pre-swap tallies of the controllers built so far (see [`PreSwap`]), pruned at each swap.
+    pre_swap: parking_lot::Mutex<Vec<(u64, Arc<parking_lot::Mutex<PreSwap>>)>>,
+}
+
+/// What a controller counted while its connection was not yet the current generation (its handshake and any
+/// send before the swap). The swap folds it into the gauges, so `qsent - qacked - qlost` starts at what the new
+/// connection really has in flight and the acks that follow never exceed what was counted as sent.
+#[derive(Default)]
+struct PreSwap {
+    sent: u64,
+    acked: u64,
+    lost: u64,
 }
 
 impl PathView {
@@ -493,6 +505,7 @@ impl PathView {
             gen: AtomicU64::new(0),
             ctrl_built: AtomicU64::new(0),
             current_ctrl: AtomicU64::new(0),
+            pre_swap: parking_lot::Mutex::new(Vec::new()),
         });
         registry().lock().push(Arc::downgrade(&v));
         v
@@ -519,7 +532,6 @@ impl PathView {
     /// Owner only: a new generation is current; its predecessor's loss record no longer describes the leg.
     fn begin_generation(&self, gen: u64, ctrl_serial: u64) {
         self.gen.store(gen, Relaxed);
-        self.current_ctrl.store(ctrl_serial, Relaxed);
         *self.conn_lost.lock() = None;
         // The window and flight gauges describe the old connection (the new one's first ack end rewrites them),
         // and what it never saw acked or lost is lost with it: the live flight sent - acked - lost restarts at 0.
@@ -528,6 +540,21 @@ impl PathView {
         h.qinfl.store(0, Relaxed);
         let open = h.qsent.load(Relaxed).saturating_sub(h.qacked.load(Relaxed)).saturating_sub(h.qlost.load(Relaxed));
         h.qlost.fetch_add(open, Relaxed);
+        // The new connection's own pre-swap traffic joins the gauges. Taking it and moving `current_ctrl` happen
+        // under the tally's lock, which a non-current controller's calls also hold: none is counted twice or lost.
+        let tally = {
+            let mut t = self.pre_swap.lock();
+            let mine = t.iter().find(|(s, _)| *s == ctrl_serial).map(|(_, p)| p.clone());
+            t.retain(|(s, _)| *s > ctrl_serial);
+            mine
+        };
+        let pre = tally.as_ref().map(|p| p.lock());
+        self.current_ctrl.store(ctrl_serial, Relaxed);
+        if let Some(p) = pre {
+            h.qsent.fetch_add(p.sent, Relaxed);
+            h.qacked.fetch_add(p.acked, Relaxed);
+            h.qlost.fetch_add(p.lost, Relaxed);
+        }
     }
 
     /// How the path's current connection generation was lost, `None` while it lives.
@@ -671,10 +698,13 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
         // the controller synchronously) and makes it current at the swap, so a pending or refused
         // connection never writes over the live generation's gauges.
         let serial = self.view.ctrl_built.fetch_add(1, Relaxed) + 1;
+        let pre = Arc::new(parking_lot::Mutex::new(PreSwap::default()));
+        self.view.pre_swap.lock().push((serial, pre.clone()));
         Box::new(RouteProbe {
             inner: self.inner.clone().build(now, current_mtu),
             view: self.view.clone(),
             serial,
+            pre,
         })
     }
 }
@@ -683,9 +713,28 @@ struct RouteProbe {
     inner: Box<dyn quinn::congestion::Controller>,
     view: Arc<PathView>,
     serial: u64,
+    /// Shared with the view and every clone of this controller.
+    pre: Arc<parking_lot::Mutex<PreSwap>>,
 }
 
 impl RouteProbe {
+    /// Count `n` bytes into the view's gauge `q` if this controller is current, else into its pre-swap tally
+    /// `pre`. The check is repeated under the tally's lock, which the swap holds while it moves the current serial.
+    fn count(&self, n: u64, pre: fn(&mut PreSwap) -> &mut u64, q: fn(&HoffCounters) -> &AtomicU64) {
+        let h = &self.view.hoff;
+        if !h.on {
+            return;
+        }
+        if !self.current() {
+            let mut p = self.pre.lock();
+            if !self.current() {
+                *pre(&mut p) += n;
+                return;
+            }
+        }
+        q(h).fetch_add(n, Relaxed);
+    }
+
     /// Whether this controller's connection is the leg's current generation (0: none chosen yet).
     fn current(&self) -> bool {
         let c = self.view.current_ctrl.load(Relaxed);
@@ -695,10 +744,7 @@ impl RouteProbe {
 
 impl quinn::congestion::Controller for RouteProbe {
     fn on_sent(&mut self, now: Instant, bytes: u64, last_packet_number: u64) {
-        let h = &self.view.hoff;
-        if h.on && self.current() {
-            h.qsent.fetch_add(bytes, Relaxed);
-        }
+        self.count(bytes, |p| &mut p.sent, |h| &h.qsent);
         if !self.current() {
         } else if self.view.owner_thread.load(Relaxed) == thread_token() {
             self.view.drv_on.fetch_add(1, Relaxed);
@@ -716,10 +762,7 @@ impl quinn::congestion::Controller for RouteProbe {
         app_limited: bool,
         rtt: &quinn_proto::RttEstimator,
     ) {
-        let h = &self.view.hoff;
-        if h.on && self.current() {
-            h.qacked.fetch_add(bytes, Relaxed);
-        }
+        self.count(bytes, |p| &mut p.acked, |h| &h.qacked);
         self.inner.on_ack(now, sent, bytes, app_limited, rtt)
     }
 
@@ -750,10 +793,7 @@ impl quinn::congestion::Controller for RouteProbe {
         is_persistent_congestion: bool,
         lost_bytes: u64,
     ) {
-        let h = &self.view.hoff;
-        if h.on && self.current() {
-            h.qlost.fetch_add(lost_bytes, Relaxed);
-        }
+        self.count(lost_bytes, |p| &mut p.lost, |h| &h.qlost);
         self.inner
             .on_congestion_event(now, sent, is_persistent_congestion, lost_bytes)
     }
@@ -771,7 +811,7 @@ impl quinn::congestion::Controller for RouteProbe {
     }
 
     fn clone_box(&self) -> Box<dyn quinn::congestion::Controller> {
-        Box::new(RouteProbe { inner: self.inner.clone_box(), view: self.view.clone(), serial: self.serial })
+        Box::new(RouteProbe { inner: self.inner.clone_box(), view: self.view.clone(), serial: self.serial, pre: self.pre.clone() })
     }
 
     fn initial_window(&self) -> u64 {
