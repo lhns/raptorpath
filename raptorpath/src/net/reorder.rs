@@ -8,6 +8,9 @@ use super::seq_ring::SeqRing;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+/// The held-span bound (see `ReorderBuffer::max_span`).
+const REORDER_MAX_SPAN: u64 = 2 * super::store_cap::WIN_STORE_MAX as u64;
+
 /// Reorder buffer that holds out-of-order recovered symbols and delivers them
 /// in sequence order. Expired entries are force-delivered after a timeout.
 pub struct ReorderBuffer {
@@ -37,14 +40,17 @@ pub struct ReorderBuffer {
     /// (un-acked in flight ≤ RELIABLE_STORE_MAX), not by this buffer.
     reliable: bool,
     /// Furthest a held seq may sit above `next_deliver_seq`:
-    /// `WIN_STORE_MAX` (`store_cap.rs`), the sender's outstanding-store
-    /// memory ceiling. The sender never has more than that many un-acked
-    /// symbols in flight (its store backpressures at the cap, which the
-    /// store law clamps to `[floor, WIN_STORE_MAX]`; the reliable fallback
-    /// cap is 1024), so a seq further above the frontier is not one this
-    /// receiver legitimately needs to hold. One bound for every hint, δ and
-    /// ρ; a seq at or past it is refused and counted, so the pending ring
-    /// holds at most `WIN_STORE_MAX` slots, never O(gap).
+    /// `2 * WIN_STORE_MAX` (`store_cap.rs`). `WIN_STORE_MAX` is the sender's
+    /// outstanding-store memory ceiling, so the un-acked span it can have in
+    /// flight; the receiver's span reaches it plus the in-flight overshoot
+    /// (measured 4299 against 4096 in the 2-path Realtime reliable gate
+    /// scenario, `sim_gate_identity`), and a bound AT the ceiling stalled
+    /// that scenario. The factor 2 is the one `decode_inert_floor` already
+    /// uses for the receiver's retention (`2 * recv_win_cap`). One bound for
+    /// every hint, δ and ρ. A seq at or past it is refused and counted, so
+    /// the pending ring holds at most `2 * WIN_STORE_MAX` slots (about
+    /// 330 KB), never O(gap). A refused symbol is not re-sent by the decoder:
+    /// the bound must stay above any legitimate span.
     max_span: u64,
     refused: u64,
 }
@@ -60,7 +66,7 @@ impl ReorderBuffer {
             timeout: Duration::from_millis(timeout_ms),
             max_buffered,
             reliable: false,
-            max_span: super::store_cap::WIN_STORE_MAX as u64,
+            max_span: REORDER_MAX_SPAN,
             refused: 0,
         }
     }
@@ -77,7 +83,7 @@ impl ReorderBuffer {
             timeout: Duration::ZERO, // unused: expiry never gives up on a hole
             max_buffered: usize::MAX,
             reliable: true,
-            max_span: super::store_cap::WIN_STORE_MAX as u64,
+            max_span: REORDER_MAX_SPAN,
             refused: 0,
         }
     }
@@ -298,8 +304,9 @@ mod tests {
 
     #[test]
     fn a_far_ahead_seq_is_refused_not_allocated() {
-        // The default window is the sender's store ceiling.
-        let bound = super::super::store_cap::WIN_STORE_MAX as u64;
+        // The default window is twice the sender's store ceiling.
+        let bound = REORDER_MAX_SPAN;
+        assert!(bound >= 4299, "covers the span the 2-path gate scenario reaches");
         let mut rb = ReorderBuffer::new_reliable();
         assert!(rb.push(bound - 1, Bytes::from_static(b"x")).is_empty());
         assert_eq!((rb.refused(), rb.pending_count()), (0, 1));
