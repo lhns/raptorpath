@@ -863,14 +863,14 @@ mod golden_text {
         s.add_place_wire(1, 4, 2, 1);
         s.on_ack_at(0, 1_000, 900, 200, Instant::now());
         s.on_ack_at(0, 2_000, 600, 200, Instant::now());
-        assert_eq!(s.line(), "GOLD_SENDER");
-        assert_eq!(SenderEta::default().line(), "GOLD_SENDER_EMPTY");
+        assert_eq!(s.line(), "[ETA] site=sender fhat_us=3000 n=3 zero=0.3333 place_n=10 cold_r=0.1000 cold_ge=0.2000 ref_fl=0.5000 w_cold=0.2500 w_n=4 w_calls=2 p0:n=2/2 drop=0 tau_us=200 e_p50=192 e_p90=288 e_p99=288 e_mx=300 late=0.5000 sig_us=-/n0 p1:n=0/1 drop=0 tau_us=0 e_p50=- e_p90=- e_p99=- e_mx=- late=- sig_us=-/n0");
+        assert_eq!(SenderEta::default().line(), "[ETA] site=sender fhat_us=0 n=0 zero=- place_n=0 cold_r=- cold_ge=- ref_fl=- w_cold=- w_n=0 w_calls=0");
         let mut r = RecvEta::default();
         r.observe(0, 100, 1_000, 500, 2_000, SrttSource::Echo);
         r.observe(0, 200, 1_900, 500, 2_000, SrttSource::Echo);
         r.observe(1, 300, 2_000, 0, 0, SrttSource::Wire);
-        assert_eq!(r.line(), "GOLD_RECV");
-        assert_eq!(RecvEta::default().line(), "GOLD_RECV_EMPTY");
+        assert_eq!(r.line(), "[ETA] site=receiver n=3 p0:n=2 bind=0.0000 tau_us=2000 srtt_src=echo l_p50=0 l_p90=768 l_p95=768 l_p99=768 l_mx=800 sig_us=-/n0 minrst=1 p1:n=0 bind=1.0000 tau_us=0 srtt_src=wire l_p50=- l_p90=- l_p95=- l_p99=- l_mx=- sig_us=-/n0 minrst=0");
+        assert_eq!(RecvEta::default().line(), "[ETA] site=receiver n=0");
     }
 }
 
