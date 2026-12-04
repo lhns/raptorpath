@@ -886,7 +886,7 @@ D2). T-send reads the same counter over the A* anchor's horizon:
 | t_sym | s per symbol; the quantity r_sat's tail_rec and tail_svc multiply (this section) |
 | c_b | measured: path i's `symbols_sent` (source, repair and retransmissions: the counter the report feed differences), differenced at each ack of path i and summed per bucket |
 | Δt_b | measured: the bucket's span on the engine clock; bucket ≈ SRTT/2, clamp [5, 250] ms (`SendRateAnchor`, Section 5.3; declared) |
-| H | the A* anchor's window (Section 5.3): 8·SRTT declared, the clamp [0.5 s, 10 s] declared without provenance (Section 11.2); bind gauge `[SPAN] tsend=…/h…/s…` |
+| H | the A* anchor's window (Section 5.3): 8·SRTT declared, the clamp [0.5 s, 10 s] declared without provenance; bind gauge `[SPAN] tsend=…/h…/s…` |
 | H/4 | declared: the anchor's mean warm gate (`SendRateAnchor::mean_rate`); a shorter mean is weighted by start-up bursts |
 | SRTT | E01, the loss estimator's smoothed RTT |
 | i | the path whose estimator the rate law reads (the worst-ε channel path) |
@@ -905,16 +905,22 @@ D2). T-send reads the same counter over the A* anchor's horizon:
   and both r_sat terms are seconds. Monotone: t_sym falls as x̂ rises;
   r_sat is non-increasing in t_sym (grid sweep, ε̂ = 0.1, σ² = 3, SRTT
   20 ms, W = 128: 0.335, 0.300, 0.265, 0.225, 0.195 at t_sym = 1 µs, 10 µs,
-  0.1 ms, 1 ms, 10 ms). Where P_fec has reached 1 at the argmin (ε̂ ≤ 0.03,
-  W ≥ 16 at c2 SRTTs), t_sym factors out of both remaining terms and
-  r_sat = √(B̂/(c·(1−ε̂)·W)) on the grid whatever its value (0.18 at
-  W = 128, 0.51 at W = 16, for t_sym from 1 µs to 10 ms): there the reading
-  sets only whether the cap exists, not where it sits. N = 1: one meter,
-  as today one EWMA. N = 2: each path's meter counts only its own sends
-  and is fed on its own acks, so the law reads the worst-ε path's own
-  x̂ and a change of worst path reads a meter that was fed all along; a
-  path that has never sent reads the EWMA, as today. δ and ρ: no input, no
-  branch; H reads SRTT only.
+  0.1 ms, 1 ms, 10 ms). Where P_fec has reached 1 at the argmin, t_sym
+  factors out of both remaining terms and r_sat = √(B̂/(c·(1−ε̂)·W)) on
+  the grid whatever its value; the sweep reaches that regime at ε̂ ≤ 0.03
+  with σ² = 3, but on the sim's c2 cell the engine's `rsat` ranges
+  0.13–0.84 at W = 201, so its live inputs are not always there and the
+  value of t_sym is not shown to be irrelevant. N = 1: one meter, as today
+  one EWMA. N = 2: each path's meter counts only its own sends and is fed
+  on that path's acks, so the law reads the worst-ε path's own x̂ and a
+  change of worst path reads a meter that was fed all along; a path that
+  has never sent reads the EWMA, as today (the meter is pinned at N = 2;
+  the wiring has no two-path witness yet). δ and ρ: no input, no branch;
+  H reads SRTT only.
+* **Warm time.** The mean is valid once closed buckets span H/4: about
+  SRTT + 125 ms while 8·SRTT ≤ 0.5 s, and about 3·SRTT beyond (at a
+  600 ms SRTT, about 2 s). Against the shipped two report ticks (4 s), it is
+  earlier at every SRTT below about 1.3 s.
 * **Readers that move and that do not.** Only the `t_sym` of the rate
   inputs moves (r_sat, and the inner-feedback floor, weight 0 by default).
   `t_symbols` (r_burst's T_rtt), `derive_window`, `effective_goodput`, the
