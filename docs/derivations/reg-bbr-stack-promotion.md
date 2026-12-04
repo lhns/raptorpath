@@ -21,7 +21,8 @@ runs in parallel. Any change after the rehearsal is an amendment, committed befo
   - the repair witness is per arm (§4);
   - `hand_bind` at P is a reading;
   - the §4 open points are settled;
-  - PASS-AFTER-CONFIRMATION counts for PROMOTE only after a registered confirmation run (§3.4). Decisions in this draft are the coordinator's, on Fable's review of `73c59c95`; values marked
+  - PASS-AFTER-CONFIRMATION counts for PROMOTE only after a registered confirmation run (§3.4).
+  - the scorer's pre-label reads are added (§4.1). Decisions in this draft are the coordinator's, on Fable's review of `73c59c95`; values marked
 **reviewer-declared** or **coordinator-declared** were set after the stored rows had been read and are post hoc. The
 drafter's own choices are labelled as such: wire overhead as G c2's free axis, the blind clauses reported, B′ as a
 fifth interleaved arm.
@@ -256,6 +257,23 @@ How it is read:
 - **The gate's ACTS** is the absolute `hand_bind` > 0 on S, with Z's in-session `gate=off` reading as the zero
   reference at G c2 and c8, A, R and M (at P `hand_bind` is reported). No cross-session reference (audit §0.1). A member whose gauge reads silent
   makes the label GUARD-BLIND for that member.
+
+### 4.1 Read by the scorer before any label (Fable's review of `1bb3b7ac`)
+
+Each of these reads NO VERDICT (A1 and A2 read ABS-FAIL), so PROMOTE is no:
+- **The ledger against the plan.** Every decision stage's ledger must print `LD-BATTERY-DONE`. Every slot of
+  `plan_stack.expect_slots` must have a row, and no slot may end in an unreplaced void. A cut or incomplete stage
+  reads NO VERDICT.
+- **A2's exposure witness at C.** Per cell, at least 3 of 12 completed S rows show a latched minimum (last
+  `qmin_us` ≤ 500 µs on an active leg), and every active leg of every row shows `qrn` ≥ 2. Otherwise A2 tested
+  nothing (NO VERDICT). The rule is `s69c_report`'s.
+- **STOP** is read from the rows (`stop69`, `fs_over` > 0 on an S or F1 row), not only from the envelope's flag.
+- **A held pool with fewer than 10 live S rows** (A c8) is unread: NO VERDICT.
+- **A1 and A2 read every S row run,** superseded and voided ones included: a DNF or a collapse later replaced still
+  counts. The scorer refuses two ledgers for one stage.
+- **A, R or P missing** reads NO VERDICT.
+- **`bin_sha`:** each row's `bin_sha` is compared with `plan_stack.PIN_SHA` on the host.
+- **Empty pools:** a pool with no rows in a seed reads NO VERDICT; the exact null never runs on it.
 
 ## 5. Reported beside the label
 
