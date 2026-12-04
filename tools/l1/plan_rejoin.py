@@ -15,7 +15,7 @@ Draws:              `random.Random(f"{DRAW_SEED}/{stage}")`: per stage one list 
 
     plan_rejoin.py plan <rjO2|rjO2s|rjO1s> [smoke]       `cell store arm seed rep group` per line     count <plan> [smoke]
     plan_rejoin.py slot <plan> <group> <arm> | slots <plan> <group>     the arm's binary slot j (one number) / `arm j` per arm of the group (the battery installs slot-<j>/raptorpath)
-    plan_rejoin.py rehearsal-check <run dir>             rc 0 iff the rehearsal's run dir holds every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt and BINSHA.txt (a launch refuses otherwise: ABORT-REHEARSAL-RJ)
+    plan_rejoin.py rehearsal-check <run dir>             rc 0 iff the rehearsal's run dir holds every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt and REALTC-PASS (a launch refuses otherwise: ABORT-REHEARSAL-RJ)
     plan_rejoin.py armspec <plan> <cell> <arm>           `BYTES TIMEOUT_S HINT BLACKOUT ENV...` (BLACKOUT = <leg>:<dir>:<onset_s>:<dur_s>, ENV = KEY=VALUE tokens); rc 1 on an unknown slot
     plan_rejoin.py seat <arm> | strings <seat> | pin-sha <seat> | stages <rejoin-1|all> | stage-seats <stage> | session-seats | stage-plan <stage> | stage-dir <stage>
     plan_rejoin.py spec <plan> <arm>                     `leg dir onset_s dur_s rho rtt_leg_ms` (what the scorer reads: the registered cell of the arm)
@@ -341,7 +341,7 @@ def budget_report():
 
 
 def rehearsal_check(run_dir):
-    """-> [problems] ([] = the rehearsal's run dir is complete): every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt and BINSHA.txt. A launch without them is ABORT-REHEARSAL-RJ."""
+    """-> [problems] ([] = the rehearsal's run dir is complete): every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt and REALTC-PASS. A launch without them is ABORT-REHEARSAL-RJ."""
     bad = []
     if not run_dir or not os.path.isdir(run_dir):
         return [f"no rehearsal run dir ({run_dir or 'LD_REHEARSAL_RUN unset'})"]
@@ -351,6 +351,8 @@ def rehearsal_check(run_dir):
     for f in ("AMENDMENT-REJOIN.txt", "BINSHA.txt"):
         if not os.path.exists(os.path.join(run_dir, f)):
             bad.append(f"no {f}")
+    if not (os.path.exists(os.path.join(run_dir, "REALTC-PASS")) or (os.environ.get("LD_TEST_SEAMS") == "1" and os.path.exists(os.path.join(run_dir, "REALTC-SKIPPED")))):
+        bad.append("no REALTC-PASS (the real-tc idle-namespace check did not pass; REALTC-SKIPPED counts only under the stub marker)")
     return bad
 
 

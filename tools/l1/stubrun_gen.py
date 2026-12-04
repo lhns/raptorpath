@@ -1045,7 +1045,7 @@ def gen67(cli, srv, drv, fam, nbytes, hint):
 def arm_rj(plan, seat):
     stage = {"rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s"}[plan]
     if stage == "o2":
-        return stage, ("BR1" if seat == "B" else ("SR99" if os.environ.get("RWM_C_RELIABLE") == "0" else "SR1"))
+        return stage, ("BR1" if seat == "B" else ("SR99" if os.environ.get("RWM_C_RELIABLE") == "0" else ("SG" if os.environ.get("RWM_HOFF_GATE") == "1" else "SR1")))
     if stage == "o2s":
         return stage, seat
     return stage, seat + "-" + os.environ["RWM_BLACKOUT"].split(":")[1]
@@ -1068,8 +1068,12 @@ def defects_rj(arm):
 
 def gen_rejoin(drv, plan):
     import stub_rows_rejoin as rj
-    m = re.search(r"bin-([BS])/", os.environ.get("RWM_BIN", ""))
-    seat = m.group(1) if m else "S"
+    # the seat of the binary the row ran: the stub binaries say it in their text (a randomised slot copy, <slot root>/slot-<j>/raptorpath, has no seat in its path)
+    try:
+        m = re.search(rb"stub engine binary of seat ([BS])", open(os.environ.get("RWM_BIN", ""), "rb").read())
+    except OSError:
+        m = None
+    seat = m.group(1).decode() if m else "S"
     stage, arm = arm_rj(plan, seat)
     d = defects_rj(arm)
     if "rcfail" in d or "died" in d:

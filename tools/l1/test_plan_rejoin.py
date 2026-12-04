@@ -150,7 +150,7 @@ check("check: a missing slot -> rc 1", cli("check", "rjO2", lp)[0] == 1)
 # ── the rehearsal's run dir (ABORT-REHEARSAL-RJ at a launch) ──
 rd = tempfile.mkdtemp()
 rc, out = cli("rehearsal-check", rd)
-check("rehearsal-check: an empty run dir names every missing piece (rc 1, ABORT-REHEARSAL-RJ)", rc == 1 and out.startswith("ABORT-REHEARSAL-RJ") and all(x in out for x in ("stage o2", "stage o2s", "stage o1s", "AMENDMENT-REJOIN.txt", "BINSHA.txt")), out)
+check("rehearsal-check: an empty run dir names every missing piece (rc 1, ABORT-REHEARSAL-RJ)", rc == 1 and out.startswith("ABORT-REHEARSAL-RJ") and all(x in out for x in ("stage o2", "stage o2s", "stage o1s", "AMENDMENT-REJOIN.txt", "BINSHA.txt", "REALTC-PASS")), out)
 check("rehearsal-check: no run dir given -> rc 1", cli("rehearsal-check", os.path.join(rd, "none"))[0] == 1 and cli("rehearsal-check", "")[0] == 1)
 for st in pr.STAGES:
     os.makedirs(os.path.join(rd, pr.STAGE_DIR[st]))
@@ -161,7 +161,12 @@ rc, out = cli("rehearsal-check", rd)
 check("rehearsal-check: one stage's REHEARSAL-PASS is not every stage's (rc 1, names the stages without it)", rc == 1 and "stage o2s" in out and "stage o1s" in out and "stage o2:" not in out, out)
 for st in ("o2s", "o1s"):
     open(os.path.join(rd, st, "REHEARSAL-PASS"), "w").close()
-check("rehearsal-check: every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt and BINSHA.txt -> REHEARSAL-OK, rc 0", cli("rehearsal-check", rd) == (0, "REHEARSAL-OK"))
+rc, out = cli("rehearsal-check", rd)
+check("rehearsal-check: without the real-tc idle-namespace check's REALTC-PASS the rehearsal is incomplete (rc 1); REALTC-SKIPPED counts only under the stub marker", rc == 1 and "REALTC-PASS" in out and cli("rehearsal-check", rd, env={"LD_TEST_SEAMS": "1"})[0] == 1, out)
+open(os.path.join(rd, "REALTC-SKIPPED"), "w").close()
+check("rehearsal-check: REALTC-SKIPPED (the stub's skip) is refused without the stub marker and accepted with it", cli("rehearsal-check", rd)[0] == 1 and cli("rehearsal-check", rd, env={"LD_TEST_SEAMS": "1"}) == (0, "REHEARSAL-OK"))
+open(os.path.join(rd, "REALTC-PASS"), "w").close()
+check("rehearsal-check: every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt and REALTC-PASS -> REHEARSAL-OK, rc 0", cli("rehearsal-check", rd) == (0, "REHEARSAL-OK"))
 check("rehearsal-check: a launch sha that is not the rehearsal's recorded one is refused (rc 1)", cli("rehearsal-check", rd, env={"LD_BIN_SHA_S": "c" * 64})[0] == 1 and cli("rehearsal-check", rd, env={"LD_BIN_SHA_S": "b" * 64, "LD_BIN_SHA_B": "a" * 64}) == (0, "REHEARSAL-OK"))
 # ── the generator's clean rows are the plan's rows (the stub's contract with the plan) ──
 for st in pr.STAGES:

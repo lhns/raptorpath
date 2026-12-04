@@ -408,7 +408,7 @@ io_full10() { awk '/^full/{for(i=1;i<=NF;i++) if($i ~ /^avg10=/){sub("avg10=",""
 ATTEMPT_OFF=0      # added to the attempt number in a row's per-row log names (plan 56's replacement run; 0 everywhere else)
 run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|BRS<n>|PWR|KNEE|WIRE; knee = the cell's knee n, KNEE only; plan 38: the 5th is the store, def|<n>)
   local cell="$1" arm="$2" seed="$3" rep="$4" knee="${5:-}" ca cb mode bytes t0 rc wall attempt sha
-  local cot_b=0 cot_a=0 cot=0 RBIN="$BIN" RWANT="$WANT" procs_b=-1 procs_a=-1
+  local cot_b=0 cot_a=0 cot=0 RBIN="$BIN" RWANT="$WANT" procs_b=-1 procs_a=-1 rowslot=""
   read -r ca cb mode bytes <<< "$(cell_spec "$cell")"
   [ -n "$ca" ] || { echo "UNKNOWN-CELL $cell" >> "$OUT"; return 0; }
   # Plan 43 sizes the cells itself (c2-100 is 600 MB and c1s-400 5 GB here); the cell names keep their scenario.
@@ -478,6 +478,11 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     prj_seat="$(python3 ./plan_rejoin.py seat "$arm")" || { echo "UNKNOWN-ARM $arm (plan $PLAN: no seat)" >> "$OUT"; return 0; }
     prj_bv="LD_BIN_$prj_seat"; prj_sv="LD_SHA_$prj_seat"
     RBIN="${!prj_bv:-}"; RWANT="${!prj_sv:-}"
+    if [ -n "${ROWGRP:-}" ]; then
+      # a randomised binary slot (plan_rejoin.py slot: the stack's design under ORDER_SEED): the row runs the group's fresh copy of its seat's binary (slots_installrj), which the sha check below pins to the seat's sha
+      rowslot="$(python3 ./plan_rejoin.py slot "$PLAN" "$ROWGRP" "$arm")" || { echo "UNKNOWN-SLOT $arm group $ROWGRP (plan $PLAN)" >> "$OUT"; return 0; }
+      RBIN="${LD_SLOT_ROOT:?LD_SLOT_ROOT (the slot root of a randomised order)}/slot-$rowslot/raptorpath"
+    fi
   fi
   if [ "$P63" = 1 ]; then
     # Plan 63: the row's bytes, timeout, hint and env from plan63.py armspec (plan 51e's spec for the arm without its seat prefix); C<arm> runs the CONTROL (BASE) binary, F<arm> the CAND.
@@ -1344,15 +1349,28 @@ run_slotrj() { # cell arm seed rep store
     ATTEMPT_OFF=0
   fi
 }
+slots_installrj() { # group: a FRESH copy of every arm's seat binary at <slot root>/slot-<j>/raptorpath (j = `plan_rejoin.py slots`), each sha-checked against its seat's pin, before the group's first row
+  local arm j seat bv sv dst
+  while read -r arm j; do
+    seat="$(python3 ./plan_rejoin.py seat "$arm")" || { _lb_say "ABORT-SLOT plan $PLAN group $1: no seat for arm $arm"; exit 5; }
+    bv="LD_BIN_$seat"; sv="LD_SHA_$seat"; dst="${LD_SLOT_ROOT:?LD_SLOT_ROOT}/slot-$j/raptorpath"
+    sudo -n mkdir -p "$LD_SLOT_ROOT/slot-$j" && sudo -n chmod 1777 "$LD_SLOT_ROOT" "$LD_SLOT_ROOT/slot-$j" && sudo -n install -m 0755 -o root -g root "${!bv}" "$dst" || { _lb_say "ABORT-SLOT plan $PLAN group $1: cannot install $arm's $seat binary at $dst"; exit 5; }
+    [ "$(sha256sum "$dst" | cut -d' ' -f1)" = "${!sv}" ] || { _lb_say "ABORT-SHA plan $PLAN group $1: the slot copy $dst does not hash to seat $seat's pin ${!sv}"; exit 5; }
+  done < <(python3 ./plan_rejoin.py slots "$PLAN" "$1")
+  echo "SLOTS group=$1 $(python3 ./plan_rejoin.py slots "$PLAN" "$1" | tr '\n' ' ')$(date -u +%T)" >> "$OUT"
+}
 planrj() { # smoke -> the whole table (0), or the smoke rows (1)
   local -a tbl
-  local line cell store arm seed rep
+  local line cell store arm seed rep grp prevgrp=""
   if [ "$1" = "1" ]; then mapfile -t tbl < <(python3 ./plan_rejoin.py plan "$PLAN" smoke); else mapfile -t tbl < <(python3 ./plan_rejoin.py plan "$PLAN"); fi
   [ "${#tbl[@]}" -gt 0 ] && [ "${#tbl[@]}" -eq "$(python3 ./plan_rejoin.py count "$PLAN" $([ "$1" = "1" ] && echo smoke))" ] || { echo "ABORT-PLANRJ table has ${#tbl[@]} rows (plan_rejoin.py count disagrees)" >> "$OUT"; exit 3; }
   for line in "${tbl[@]}"; do
-    read -r cell store arm seed rep <<< "$line"
+    read -r cell store arm seed rep grp <<< "$line"
+    ROWGRP="$grp"      # a sixth column (the group) is the randomised order: install the group's slots at its first row, run from them
+    if [ -n "$grp" ] && [ "$grp" != "$prevgrp" ]; then slots_installrj "$grp"; prevgrp="$grp"; fi
     if [ "$1" = "1" ]; then run_one "$cell" "$arm" "$seed" "$rep" "$store"; else run_slotrj "$cell" "$arm" "$seed" "$rep" "$store"; fi
   done
+  ROWGRP=""
   if [ "$1" != "1" ]; then
     echo "BLOCK-COMPLETE ${#tbl[@]} slots $(date -u +%FT%TZ)" >> "$OUT"
     BLOCK=1

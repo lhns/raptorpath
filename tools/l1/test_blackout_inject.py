@@ -236,6 +236,47 @@ if m and ms and shutil.which("bash"):
     cp, got = hook("x:c2s:20:40")
     check("a non-numeric leg is refused with exit 2", cp.returncode == 2 and got is None, (cp.returncode, cp.stderr[-300:]))
 
+# ── realtc-check: the rehearsal's real-tc idle-namespace check, against a fake topology that keeps a qdisc line in a state file ──
+rt_state, rt_log, rt_out = (os.path.join(td, n) for n in ("rt_state", "rt_topo.log", "rt_out.txt"))
+rt_topo = os.path.join(td, "rt_topo.sh")
+open(rt_topo, "w", newline="\n").write('''#!/bin/bash
+# fake topo_dual.sh: up / down / blackout keep a one-line qdisc in $RT_STATE (the probe is `cat $RT_STATE`)
+echo "$@" >> "$RT_LOG"
+base="qdisc netem 1: root refcnt 2 limit 1000 delay 5ms rate 100Mbit loss gemodel 1% 25%"
+case "$1" in
+  up) [ -z "$RT_UP_RC" ] || exit "$RT_UP_RC"; echo "$base" > "$RT_STATE" ;;
+  down) rm -f "$RT_STATE" ;;
+  blackout) if [ "$6" = on ]; then [ "$RT_STUCK" = "noloss" ] && exit 0; echo "qdisc netem 1: root refcnt 2 limit 1000 delay 5ms rate 100Mbit loss 100%" > "$RT_STATE"
+            else [ "$RT_STUCK" = "stuck" ] && exit 0; echo "$base" > "$RT_STATE"; fi ;;
+esac
+''')
+
+
+def realtc(env_extra=None, args=()):
+    for f in (rt_state, rt_log, rt_out):
+        if os.path.exists(f):
+            os.remove(f)
+    env = dict(os.environ, RT_STATE=rt_state, RT_LOG=rt_log, RT_UP_RC="", RT_STUCK="")
+    env.update(env_extra or {})
+    cp = subprocess.run([sys.executable, INJ, "realtc-check", "--out", rt_out, "--topo", rt_topo, "--probe", "cat " + rt_state, "--dur-s", "0.8", *args], capture_output=True, text=True, env=env, timeout=60)
+    return cp, (open(rt_log).read() if os.path.exists(rt_log) else "")
+
+
+cp, tl = realtc()
+check("realtc-check: a one-second-class blackout on the idle pair passes: topology up, one on and one off (rc 0), `loss 100%` seen mid-blackout, the line restored, topology down again",
+      cp.returncode == 0 and "[REALTC] PASS" in cp.stdout and tl.startswith("up c2 c3 --seed 1") and tl.count("blackout rp-cli cli0 c2 1 on") == 1 and tl.count("blackout rp-cli cli0 c2 1 off") == 1 and tl.strip().endswith("down") and not os.path.exists(rt_state)
+      and "[REALTC] PASS" in open(rt_out).read(), (cp.returncode, cp.stdout, cp.stderr[-300:], tl))
+cp, tl = realtc({"RT_STUCK": "noloss"})
+check("realtc-check: a blackout that never reaches the qdisc (no `loss 100%` mid-blackout) is [REALTC] FAIL, exit 3, naming it; the topology is still taken down", cp.returncode == 3 and "[REALTC] FAIL" in cp.stdout and "no `loss 100%`" in cp.stdout and tl.strip().endswith("down"), (cp.returncode, cp.stdout))
+cp, tl = realtc({"RT_STUCK": "stuck"})
+check("realtc-check: a restore that leaves the line at loss 100% is FAIL (not restored to its pre-blackout line)", cp.returncode == 3 and "not restored" in cp.stdout and tl.strip().endswith("down"), (cp.returncode, cp.stdout))
+cp, tl = realtc({"RT_UP_RC": "1"})
+check("realtc-check: a topology that does not come up is FAIL (exit 3) before any blackout", cp.returncode == 3 and "topology up" in cp.stdout and "blackout" not in tl, (cp.returncode, cp.stdout, tl))
+cp, tl = realtc({"RT_FAIL_NOTHING": "1"}, ("--probe", "false"))
+check("realtc-check: a probe that cannot read the qdisc is FAIL, never a pass", cp.returncode == 3 and "cannot be read" in cp.stdout, (cp.returncode, cp.stdout))
+src_inj = open(INJ).read()
+check("the real-tc check runs the injector as a child with the registered leg 0 / c2s direction and takes no live-row path (it never touches an engine or a log of a row)", 'a.ns_cli, "--ns-srv", a.ns_srv, "--leg", "0", "--dir", "c2s"' in src_inj and "raptorpath" not in src_inj)
+
 shutil.rmtree(td, ignore_errors=True)
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

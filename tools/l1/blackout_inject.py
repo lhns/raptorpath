@@ -19,12 +19,20 @@ Output (--out), one line each:
 `diag_t` is the injector's own estimate of the client's [DIAG] axis at the call. A SIGTERM (perf_rwm_c.sh stops the injector by PID when the client ended early)
 restores a switched direction first and stamps the `off` line with `forced=1` (the row's netem is never left at loss 100%) and writes `ABORT terminated`; a TERM after the restore only writes `done ... terminated=1`. Exit 0; 3 abort (no warm-up line, no
 base scenario); 4 any tc call returned non-zero (the restore is still attempted).
+
+`realtc-check` (the rehearsal's real-tc idle-namespace check, registration section 8; loopdiag_rejoin.sh rj_realtc_check): the part the stub cannot cover. Brings an IDLE namespace pair up
+(`topo_dual.sh up`, no engine), runs this injector once against the REAL `tc` for a one-second blackout of leg 0 client-to-server, and reads the live qdisc in the middle of the blackout (it must
+carry `loss 100%`) and after the restore (it must be back to the line it had before). Prints `[REALTC] PASS ...` or `[REALTC] FAIL <why>` (and the same into --out), exit 0 / 3, and always takes the
+topology down again.
+    blackout_inject.py realtc-check --out <file> [--scenario c2] [--seed 1] [--dur-s 1] [--topo ./topo_dual.sh] [--ns-cli rp-cli] [--dev cli0] [--no-topo] [--probe "<cmd with {ns} {dev}>"]
 """
 import argparse
+import os
 import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 DIAG_T = re.compile(r"\[DIAG\] t=([\d.]+)s ")
@@ -68,7 +76,79 @@ def _on_term(signum, frame):
     raise Terminated()
 
 
+def realtc_main(argv):
+    ap = argparse.ArgumentParser(prog="blackout_inject.py realtc-check")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--scenario", default="c2")
+    ap.add_argument("--scenario-b", default="c3")
+    ap.add_argument("--seed", default="1")
+    ap.add_argument("--dur-s", type=float, default=1.0)
+    ap.add_argument("--topo", default="./topo_dual.sh")
+    ap.add_argument("--ns-cli", default="rp-cli")
+    ap.add_argument("--ns-srv", default="rp-srv")
+    ap.add_argument("--dev", default="cli0")
+    ap.add_argument("--no-topo", action="store_true", help="the topology is already up (and is left up)")
+    ap.add_argument("--probe", default="ip netns exec {ns} tc qdisc show dev {dev}")
+    a = ap.parse_args(argv)
+    why = []
+    out = open(a.out, "w", buffering=1)
+
+    def say(s):
+        out.write(s + chr(10))
+        print(s)
+
+    probe_cmd = [x.format(ns=a.ns_cli, dev=a.dev) for x in a.probe.split()]
+
+    def qdisc():
+        r = sh(probe_cmd)
+        return (r.stdout or "") if r.returncode == 0 else None
+
+    up = False
+    td = tempfile.mkdtemp(prefix="rj-realtc-")
+    inj = None
+    try:
+        if not a.no_topo:
+            r = sh(["bash", a.topo, "up", a.scenario, a.scenario_b, "--seed", a.seed])
+            if r.returncode != 0:
+                say(f"[REALTC] FAIL topology up rc={r.returncode}: {(r.stderr or r.stdout or '')[-200:].strip()}")
+                return 3
+            up = True
+        before = qdisc()
+        if before is None:
+            say("[REALTC] FAIL the live qdisc cannot be read (the probe command failed)")
+            return 3
+        clog, blk = os.path.join(td, "cli.log"), os.path.join(td, "blk.txt")
+        with open(clog, "w") as fh:
+            fh.write('{"seconds":0.01,"warmup":true}' + chr(10))      # the warm-up line starts the injector's clock
+        onset = 0.3
+        inj = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--log", clog, "--out", blk, "--ns-cli", a.ns_cli, "--ns-srv", a.ns_srv, "--leg", "0", "--dir", "c2s",
+                                "--scenario", a.scenario, "--seed", a.seed, "--onset-s", str(onset), "--dur-s", str(a.dur_s), "--tail-s", "0.2", "--topo", a.topo], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        time.sleep(onset + a.dur_s / 2 + 0.25)
+        mid = qdisc()
+        rc = inj.wait(timeout=60)
+        inj = None
+        after = qdisc()
+        txt = open(blk).read() if os.path.exists(blk) else ""
+        if rc != 0:
+            why.append(f"the injector exited {rc}: {txt.strip()[-200:]}")
+        if len(re.findall(r"^\[BLACKOUT\] on .* rc=0 ", txt, re.M)) != 1 or len(re.findall(r"^\[BLACKOUT\] off .* rc=0 ", txt, re.M)) != 1:
+            why.append("the injector's on / off stamps are not one rc=0 each")
+        if mid is None or "loss 100%" not in mid:
+            why.append(f"no `loss 100%` on {a.dev} in the middle of the blackout: {(mid or 'unreadable').strip()[:160]}")
+        if after is None or "loss 100%" in after or after.split() != before.split():
+            why.append(f"{a.dev} was not restored to its pre-blackout line: before {before.strip()[:100]!r} after {(after or 'unreadable').strip()[:100]!r}")
+        say("[REALTC] " + ("PASS one-second blackout on the idle pair: on / off rc 0, `loss 100%` seen mid-blackout, the line restored" if not why else "FAIL " + "; ".join(why)))
+        return 0 if not why else 3
+    finally:
+        if inj is not None:
+            inj.terminate()
+        if up:
+            sh(["bash", a.topo, "down"])
+
+
 def main(argv):
+    if argv and argv[0] == "realtc-check":
+        return realtc_main(argv[1:])
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", required=True, help="the client log (transfer start = its warm-up line)")
     ap.add_argument("--srv-log", default="", help="the server log (its [DIAG] lines are stamped too)")
