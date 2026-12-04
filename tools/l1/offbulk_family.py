@@ -34,7 +34,6 @@ MAX_REPLACED = 4
 P_FAMILY = 0.05
 WINDOW_SHARE = 0.90
 WINDOW_SEVERE = 0.75          # the windowed fed-vs-truth clause: the share of windows (2 s, >= 200 losses) with fed / truth in [0.8, 1.25] a CAND row must reach
-T_COUNT_BAND = (0.90, 1.10)
 GAUGE_CLAUSE = "law-gauge"
 PRECEDENCE = ("ABS-FAIL", "DEFECT-DIAGNOSE", "FAIL", "HOLD", "NO VERDICT", "NEEDS-MORE", "GUARD-BLIND", "TRADE", "PASS")
 
