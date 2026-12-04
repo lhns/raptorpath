@@ -378,7 +378,7 @@ def decision(fcore=None, fg=None, dnf_c=False):
 
 cpu8 = {("A", c, "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for c in ("c2-100", "c8-100")}
 lines = []
-a = ss.score_session(decision(dict(cpu8, **{("R", "c2-100", "S"): {"mbps": 0.96}}), {(c, "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for c in GC}), n_perm=NP, owed={}, out=lines.append)
+a = ss.score_session(decision({**cpu8, ("R", "c2-100", "S"): {"mbps": 0.96}}, {(c, "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for c in GC}), n_perm=NP, owed={}, out=lines.append)
 check("PROMOTE yes: sessions 1 and 2 (G C A R P) read TRADE with CPU +8 % and Realtime goodput 0.96, every row finished, no collapse", a["promote"] and a["label"] == "TRADE" and any(x.startswith("PROMOTE yes") for x in lines),
       (a["label"], a["promote_why"]))
 a = ss.score_session(decision({("R", "c2-100", "S"): {"mbps": 0.93}}), n_perm=NP, owed={}, out=quiet)
