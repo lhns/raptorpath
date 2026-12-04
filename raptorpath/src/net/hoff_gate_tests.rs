@@ -734,7 +734,7 @@ fn send_kinds_and_their_labels_at_the_seams() {
     assert!(p.contains("st.tx.mark(crate::transport::io_owner::SendKind::Resend)"));
     assert!(m.contains("st.tx.mark(crate::transport::io_owner::SendKind::Resend)"));
     for b in ["Defer", "Timer", "Shutdown"] {
-        assert!(m.contains(&format!("set_bypass(Some(hoff_gate::Bypass::{b}))")), "{b} site is tagged");
+        assert!(m.contains(&format!("hoff_gate::Bypass::{b}")), "{b} site is tagged");
     }
     assert!(m.contains("hg.end_turn_live()"), "the turn ends with the sample");
     assert!(o.contains("own_gap_max_us.fetch_max(own_gap_us(last_drain,t),Relaxed)"), "the owner records its gap");
@@ -941,8 +941,13 @@ fn the_site_decides_and_emit_source_spends_that_decision() {
     assert!(!e.contains("open.contains(&id)"), "placement builds the granted set per send");
     assert!(m.contains("ifhg.on()&&!hg.check_live(tun.has_queued())"), "the burst loop decides before it reads");
     assert!(!m.contains("tun.has_queued()&&!hg.check_live"), "the burst-loop check is skipped on an empty-looking intake");
-    assert!(m.contains("let _ = hg.check_live(false); hg.set_bypass(Some(hoff_gate::Bypass::Timer))".replace(' ', "").as_str()));
-    assert_eq!(m.matches("let_=hg.check_live(false);hg.set_bypass(Some(hoff_gate::Bypass::Shutdown))").count(), 2);
+    // The tagged flushes decide, then tag: the bracket is one macro (`emit_flushed!`) over
+    // `begin_bypass` (check, then set the tag), at the timer flush and both shutdown flushes.
+    assert!(m.contains("ifhg.on(){hg.begin_bypass(false,$site);}emit_source($packed.into(),&mutst,&pol,&mutsctx!());ifhg.on(){hg.end_bypass();}"));
+    assert_eq!(m.matches("emit_flushed!(packed,hoff_gate::Bypass::Timer)").count(), 1);
+    assert_eq!(m.matches("emit_flushed!(packed,hoff_gate::Bypass::Shutdown)").count(), 2);
+    assert!(m.contains("hg.begin_bypass(true,hoff_gate::Bypass::Defer)"), "the deferred intake packet decides as a waiting first send");
+    assert!(flat(include_str!("hoff_gate.rs")).contains("let_=self.check_live(waiting);self.set_bypass(Some(site));"));
 }
 
 // ── window gauges: beta_max, the U witness, ack_bind (reported only) ────────

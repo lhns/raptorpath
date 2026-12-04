@@ -757,6 +757,19 @@ impl HandoffGate {
         self.bypass = b;
     }
 
+    /// A site stages a first send past the gate on purpose: decide as [`Self::check_live`]
+    /// (so the decision is the newest word), then tag the first sends staged from now on as
+    /// passing `site` until [`Self::end_bypass`].
+    pub(crate) fn begin_bypass(&mut self, waiting: bool, site: Bypass) {
+        let _ = self.check_live(waiting);
+        self.set_bypass(Some(site));
+    }
+
+    /// Clear the bypass tag.
+    pub(crate) fn end_bypass(&mut self) {
+        self.set_bypass(None);
+    }
+
     /// A first send is about to be staged on `path`, live: spend the newest decision's
     /// token and count how the send stands ([`Grant`]), then as
     /// [`Self::note_first_send`]. No view read: a re-read at staging time can be
