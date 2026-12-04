@@ -377,10 +377,10 @@ fn succ_is_observation_only() {
     // print this gauge and may not test it. `crossing_us`, `orig_frac` and
     // `quantile` are the three readers a law could plausibly be built on,
     // so they are the three whose call sites are pinned to `line()`.
-    let recv = include_str!("../receiver.rs");
+    let recv = [include_str!("../receiver.rs"), include_str!("../receiver/diag.rs")];
     for reader in ["crossing_us", "orig_frac", ".quantile("] {
         assert!(
-            !recv.contains(reader),
+            !recv.iter().any(|f| f.contains(reader)),
             "receiver.rs calls `{reader}` — the successor gauge's readings \
              have reached a decision site. NO LAW MAY READ THIS GAUGE; the \
              derivation it feeds is FORMULA-FIRST, in the paper, and not a \

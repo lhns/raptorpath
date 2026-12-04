@@ -37,7 +37,7 @@
 //!
 //! A process killed with SIGKILL runs no
 //! destructor and prints nothing. The exit flush covers a clean loop exit
-//! (channel closed, shutdown broadcast, the four TUN/decoder failure exits)
+//! (channel closed, shutdown broadcast, the seven `break 'recv` failure exits)
 //! and a dropped task; it cannot cover a harness that SIGKILLs the server —
 //! those still read the last cadence line.
 
