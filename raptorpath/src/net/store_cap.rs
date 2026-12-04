@@ -2,6 +2,7 @@
 //! three-term caps, the δ-cap setpoint, their `[CCAP]`/`[SUMCAP]`/`[DCAP]`
 //! gauges and the `sf=` saturation-filter gauge (paper §6).
 
+use super::eta::{mean, ratio};
 use super::*;
 
 /// Path-scaled outstanding-pool cap (env `RWM_STORE_PATHS`).
@@ -593,8 +594,12 @@ pub fn three_term_store_cap(
 /// bound" from "the brake was never armed" (`brake=0/0`). Split from its
 /// emission so an always-on pin asserts the string an L1 parser scrapes.
 pub fn ccap_report_line(brake_ticks: u64, brake_closed: u64) -> String {
-    let frac = if brake_ticks == 0 { 0.0 } else { brake_closed as f64 / brake_ticks as f64 };
-    format!("[CCAP] brake={}/{} brake_frac={:.4}", brake_closed, brake_ticks, frac)
+    format!(
+        "[CCAP] brake={}/{} brake_frac={:.4}",
+        brake_closed,
+        brake_ticks,
+        ratio(brake_closed, brake_ticks)
+    )
 }
 
 /// The `[SUMCAP]` line — the `×N` deletion's engagement echo (paper §6.1).
@@ -627,30 +632,15 @@ pub fn sumcap_report_line(
     ask_sum: f64,
     on: bool,
 ) -> String {
-    let frac = |n: u64, d: u64| if d == 0 { 0.0 } else { n as f64 / d as f64 };
-    let mean = |s: f64, d: u64| if d == 0 { 0.0 } else { s / d as f64 };
-    format!(
-        "[SUMCAP] on={} eng={}/{} chg={}/{} chg_frac={:.4} pin={:.4} floor={:.4} \
-         cap={:.1} ask={:.1}",
-        on as u8,
-        engaged,
-        refreshes,
-        differed,
-        engaged,
-        frac(differed, engaged),
-        frac(at_pin, engaged),
-        frac(at_floor, engaged),
-        mean(cap_sum, engaged),
-        mean(ask_sum, engaged),
+    cap_report_line(
+        "SUMCAP", refreshes, engaged, differed, at_pin, at_floor, cap_sum, ask_sum, on,
     )
 }
 
-/// The `[SUMCAP]` tally, fed at every pooled-law refresh on both arms.
-///
-/// It records the counterfactual as well as the realized value — at each
-/// refresh it computes what the other arm would have produced from the same
-/// inputs — so "did this gate change anything" is answerable from one run.
-pub(crate) struct SumCapGauge {
+/// The fields `[SUMCAP]` and `[DCAP]` share: same convention, one renderer.
+#[allow(clippy::too_many_arguments)]
+fn cap_report_line(
+    tag: &str,
     refreshes: u64,
     engaged: u64,
     differed: u64,
@@ -658,29 +648,49 @@ pub(crate) struct SumCapGauge {
     at_floor: u64,
     cap_sum: f64,
     ask_sum: f64,
-    /// `RWM_SUM_CAP` — which arm this run is, and whether the line is emitted.
     on: bool,
+) -> String {
+    format!(
+        "[{tag}] on={} eng={}/{} chg={}/{} chg_frac={:.4} pin={:.4} floor={:.4} \
+         cap={:.1} ask={:.1}",
+        on as u8,
+        engaged,
+        refreshes,
+        differed,
+        engaged,
+        ratio(differed, engaged),
+        ratio(at_pin, engaged),
+        ratio(at_floor, engaged),
+        mean(cap_sum, engaged),
+        mean(ask_sum, engaged),
+    )
+}
+
+/// The tally both cap gauges keep, fed at every pooled-law refresh on both
+/// arms. It records the counterfactual as well as the realized value — at each
+/// refresh it computes what the other arm would have produced from the same
+/// inputs — so "did this gate change anything" is answerable from one run.
+struct CapTally {
+    refreshes: u64,
+    engaged: u64,
+    differed: u64,
+    at_pin: u64,
+    at_floor: u64,
+    cap_sum: f64,
+    ask_sum: f64,
+    /// A [`CapTally::tick`] not yet matched by its [`CapTally::record`].
+    ticked: bool,
     /// The clamp bounds the law is evaluated with, held here so the
     /// counterfactual is bounded identically to the realized value (two
     /// multipliers under two different clamps is not an A/B of the
     /// multiplier).
     floor: usize,
     pool: usize,
-    /// The value-multiplier axis this run is on (`RWM_DELTA_CAP`) and the dial
-    /// point it reads, so the count-multiplier counterfactual is computed
-    /// under the same value multiplier — one axis varied at a time.
-    delta_cap: bool,
     b_hint: f64,
 }
 
-impl SumCapGauge {
-    pub(crate) fn new(
-        on: bool,
-        floor: usize,
-        pool: usize,
-        delta_cap: bool,
-        b_hint: f64,
-    ) -> Self {
+impl CapTally {
+    fn new(floor: usize, pool: usize, b_hint: f64) -> Self {
         Self {
             refreshes: 0,
             engaged: 0,
@@ -689,41 +699,32 @@ impl SumCapGauge {
             at_floor: 0,
             cap_sum: 0.0,
             ask_sum: 0.0,
-            on,
+            ticked: false,
             floor,
             pool,
-            delta_cap,
             b_hint,
         }
     }
 
-    /// Record one pooled-law refresh. Observation only.
-    pub(crate) fn tick(&mut self) {}
-
-    /// Record one pooled-law refresh. Observation only — nothing here is read
-    /// by any engine decision, and on the default arm the only cost is a
-    /// handful of flops.
-    pub(crate) fn record(&mut self, on: bool, n_live: usize, pipe_sum: f64, gain: f64, realized: usize) {
+    /// One refresh happened. A refresh that reaches the pooled law is then
+    /// [`CapTally::record`]ed; one that falls through (single-path or boot
+    /// branch) stays a refresh and is not an engagement.
+    fn tick(&mut self) {
         self.refreshes += 1;
+        self.ticked = true;
+    }
+
+    /// One engaged refresh. `ask` is the unclamped value the law asked for and
+    /// `other` the counterfactual arm's clamped value (it goes through
+    /// `pooled_store_cap`, so it cannot drift from what the engine
+    /// evaluates). A record with no tick before it is its own refresh.
+    fn record(&mut self, n_live: usize, realized: usize, ask: f64, other: Option<usize>) {
+        if !std::mem::take(&mut self.ticked) {
+            self.refreshes += 1;
+        }
         self.engaged += 1;
         self.cap_sum += realized as f64;
-        self.ask_sum +=
-            pooled_store_cap_unclamped(on, self.delta_cap, self.b_hint, n_live, pipe_sum, gain);
-        // The counterfactual: the same expression with the count multiplier
-        // flipped, under the same bounds and value multiplier. It goes
-        // through `pooled_store_cap`, so it cannot drift from what the engine
-        // evaluates.
-        let other = pooled_store_cap(
-            true,
-            !on,
-            self.delta_cap,
-            self.b_hint,
-            n_live,
-            pipe_sum,
-            gain,
-            self.floor,
-            self.pool,
-        );
+        self.ask_sum += ask;
         if other != Some(realized) {
             self.differed += 1;
         }
@@ -735,19 +736,55 @@ impl SumCapGauge {
             self.at_floor += 1;
         }
     }
+}
+
+/// The `[SUMCAP]` tally: the count multiplier is the axis under test.
+pub(crate) struct SumCapGauge {
+    t: CapTally,
+    /// `RWM_SUM_CAP` — which arm this run is, and whether the line is emitted.
+    on: bool,
+    /// The value-multiplier axis this run is on (`RWM_DELTA_CAP`), so the
+    /// count-multiplier counterfactual is computed under the same value
+    /// multiplier — one axis varied at a time.
+    delta_cap: bool,
+}
+
+impl SumCapGauge {
+    pub(crate) fn new(
+        on: bool,
+        floor: usize,
+        pool: usize,
+        delta_cap: bool,
+        b_hint: f64,
+    ) -> Self {
+        Self { t: CapTally::new(floor, pool, b_hint), on, delta_cap }
+    }
+
+    /// Mark one pooled-law refresh, engaged or not (see [`CapTally::tick`]).
+    pub(crate) fn tick(&mut self) {
+        self.t.tick();
+    }
+
+    /// Record one engaged pooled-law refresh. Observation only — nothing here
+    /// is read by any engine decision, and on the default arm the only cost
+    /// is a handful of flops.
+    pub(crate) fn record(&mut self, on: bool, n_live: usize, pipe_sum: f64, gain: f64, realized: usize) {
+        let t = &self.t;
+        let ask = pooled_store_cap_unclamped(on, self.delta_cap, t.b_hint, n_live, pipe_sum, gain);
+        // The counterfactual: the same expression with the count multiplier
+        // flipped, under the same bounds and value multiplier.
+        let other = pooled_store_cap(
+            true, !on, self.delta_cap, t.b_hint, n_live, pipe_sum, gain, t.floor, t.pool,
+        );
+        self.t.record(n_live, realized, ask, other);
+    }
 
     /// The `[SUMCAP]` line this gauge would emit right now. Split out so the
     /// format pins and the destructor share one renderer.
     pub(crate) fn sumcap_line(&self) -> String {
+        let t = &self.t;
         sumcap_report_line(
-            self.refreshes,
-            self.engaged,
-            self.differed,
-            self.at_pin,
-            self.at_floor,
-            self.cap_sum,
-            self.ask_sum,
-            self.on,
+            t.refreshes, t.engaged, t.differed, t.at_pin, t.at_floor, t.cap_sum, t.ask_sum, self.on,
         )
     }
 }
@@ -802,43 +839,22 @@ pub fn dcap_report_line(
     b_hint: f64,
     on: bool,
 ) -> String {
-    let frac = |n: u64, d: u64| if d == 0 { 0.0 } else { n as f64 / d as f64 };
-    let mean = |s: f64, d: u64| if d == 0 { 0.0 } else { s / d as f64 };
     format!(
-        "[DCAP] on={} eng={}/{} chg={}/{} chg_frac={:.4} pin={:.4} floor={:.4} \
-         cap={:.1} ask={:.1} q={:.6} b={:.4}",
-        on as u8,
-        engaged,
-        refreshes,
-        differed,
-        engaged,
-        frac(differed, engaged),
-        frac(at_pin, engaged),
-        frac(at_floor, engaged),
-        mean(cap_sum, engaged),
-        mean(ask_sum, engaged),
+        "{} q={:.6} b={:.4}",
+        cap_report_line("DCAP", refreshes, engaged, differed, at_pin, at_floor, cap_sum, ask_sum, on),
         q,
         b_hint,
     )
 }
 
-/// The `[DCAP]` tally, fed at every pooled-law refresh on BOTH arms.
+/// The `[DCAP]` tally: the value multiplier is the axis under test.
 pub(crate) struct DeltaCapGauge {
-    refreshes: u64,
-    engaged: u64,
-    differed: u64,
-    at_pin: u64,
-    at_floor: u64,
-    cap_sum: f64,
-    ask_sum: f64,
+    t: CapTally,
     /// `RWM_DELTA_CAP` — which arm this run is, and whether the line is emitted.
     on: bool,
-    /// The bounds and the count-multiplier axis, held so the counterfactual is
-    /// evaluated identically except for the one factor under test.
-    floor: usize,
-    pool: usize,
+    /// The count-multiplier axis, held so the counterfactual is evaluated
+    /// identically except for the one factor under test.
     sum_cap: bool,
-    b_hint: f64,
 }
 
 impl DeltaCapGauge {
@@ -849,75 +865,40 @@ impl DeltaCapGauge {
         sum_cap: bool,
         b_hint: f64,
     ) -> Self {
-        Self {
-            refreshes: 0,
-            engaged: 0,
-            differed: 0,
-            at_pin: 0,
-            at_floor: 0,
-            cap_sum: 0.0,
-            ask_sum: 0.0,
-            on,
-            floor,
-            pool,
-            sum_cap,
-            b_hint,
-        }
+        Self { t: CapTally::new(floor, pool, b_hint), on, sum_cap }
     }
 
-    /// Record one pooled-law refresh. Observation only.
-    pub(crate) fn tick(&mut self) {}
+    /// Mark one pooled-law refresh, engaged or not (see [`CapTally::tick`]).
+    pub(crate) fn tick(&mut self) {
+        self.t.tick();
+    }
 
-    /// Record one pooled-law refresh. Observation only.
+    /// Record one engaged pooled-law refresh. Observation only.
     pub(crate) fn record(&mut self, n_live: usize, pipe_sum: f64, gain: f64, realized: usize) {
-        self.refreshes += 1;
-        self.engaged += 1;
-        self.cap_sum += realized as f64;
-        self.ask_sum += pooled_store_cap_unclamped(
-            self.sum_cap,
-            self.on,
-            self.b_hint,
-            n_live,
-            pipe_sum,
-            gain,
-        );
+        let t = &self.t;
+        let ask =
+            pooled_store_cap_unclamped(self.sum_cap, self.on, t.b_hint, n_live, pipe_sum, gain);
         // The counterfactual: the same expression with the value multiplier
         // flipped, under the same bounds and the same count multiplier.
         let other = pooled_store_cap(
-            true,
-            self.sum_cap,
-            !self.on,
-            self.b_hint,
-            n_live,
-            pipe_sum,
-            gain,
-            self.floor,
-            self.pool,
+            true, self.sum_cap, !self.on, t.b_hint, n_live, pipe_sum, gain, t.floor, t.pool,
         );
-        if other != Some(realized) {
-            self.differed += 1;
-        }
-        let ceiling = n_live.saturating_mul(self.pool).max(self.floor);
-        if realized >= ceiling {
-            self.at_pin += 1;
-        }
-        if realized <= self.floor {
-            self.at_floor += 1;
-        }
+        self.t.record(n_live, realized, ask, other);
     }
 
     /// The `[DCAP]` line this gauge would emit right now.
     pub(crate) fn dcap_line(&self) -> String {
+        let t = &self.t;
         dcap_report_line(
-            self.refreshes,
-            self.engaged,
-            self.differed,
-            self.at_pin,
-            self.at_floor,
-            self.cap_sum,
-            self.ask_sum,
-            codel_setpoint_q(self.b_hint),
-            self.b_hint,
+            t.refreshes,
+            t.engaged,
+            t.differed,
+            t.at_pin,
+            t.at_floor,
+            t.cap_sum,
+            t.ask_sum,
+            codel_setpoint_q(t.b_hint),
+            t.b_hint,
             self.on,
         )
     }
@@ -974,19 +955,6 @@ pub fn store_cap_sf_gauge() -> (u64, u64, u64, u64, u64) {
         STORE_CAP_SF_SHORT.load(Ordering::Relaxed),
         STORE_CAP_SF_ZERO.load(Ordering::Relaxed),
     )
-}
-
-/// Zero the `sf=` gauge (component bench / test isolation).
-pub fn store_cap_sf_reset() {
-    for c in [
-        &STORE_CAP_SF_TICKS,
-        &STORE_CAP_SF_LIVE,
-        &STORE_CAP_SF_ACTIVE,
-        &STORE_CAP_SF_SHORT,
-        &STORE_CAP_SF_ZERO,
-    ] {
-        c.store(0, Ordering::Relaxed);
-    }
 }
 
 /// The retention/memory ceiling of the outstanding store — 4096 × ~1.2 KB
