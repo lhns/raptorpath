@@ -438,6 +438,7 @@ flowchart TB
 | Our BBR's rate estimate over-reads under jitter | ⚠ open | Under delay jitter our BBR's max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter. |
 | Start-up window held at twice init | ⚠ open | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. |
 | Scored VM session: BBR plus gate | ○ next | The next scored real-network test of our BBR together with the hand-off gate against main, under a revised clause set that drops the measures that cannot judge (c2 throughput at the link ceiling, CPU across stages) and adds absolute checks (every run finishes, no window collapse, honest loss feed), with the gate's CPU fix reported. |
+| Gate spare test follows send size | ⚠ open | The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -588,6 +589,7 @@ flowchart TB
 - `infra-gate-sim-truth-matrix`: Simulator truth checks, full set
 - `meas-gate-estimator-memory`: Estimator memory in round trips
 - `rec-fix-leg-rejoin`: Re-dial dead legs
+- `cc-defect-gate-spare-turn-size`: Gate spare test follows send size
 
 **no-cargo**
 
@@ -730,7 +732,7 @@ flowchart TB
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-03.
+Generated on 2026-12-04.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -1368,7 +1370,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 74 nodes (40 done, 4 in progress, 4 next, 4 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 28 nodes (11 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 42 nodes (18 done, 5 in progress, 7 next, 5 blocked, 3 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 43 nodes (18 done, 5 in progress, 8 next, 5 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 88 nodes (61 done, 4 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 69 nodes (34 done, 15 in progress, 7 next, 7 blocked, 5 parked, 1 abandoned)
