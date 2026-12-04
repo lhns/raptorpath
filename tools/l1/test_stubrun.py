@@ -4543,12 +4543,12 @@ COMMITOB_AA3 = dict(COMMITOB, MID=COMMITOB["BASE"], CAND=COMMITOB["BASE"])      
 
 
 def cm(path):
-    return COMMITOB_AA3 if path == "aa-batch" else (COMMITOB_AA if path in ("aa", "aa-unflagged") else COMMITOB)
+    return COMMITOB_AA3 if path in ("aa-batch", "confirm-aa") else (COMMITOB_AA if path in ("aa", "aa-unflagged") else COMMITOB)
 OB_PLANS = ("offbulk-1", "offbulk-2")
 
 
 def bin_text_ob(seat, defect=""):
-    seat = "BASE" if defect in ("aa", "aa-unflagged") else ("CAND" if defect == "aa-batch" else seat)      # A/A: every seat is one binary (a batch's carries the last member's string, ldm=, too)      # the A/A case: the CAND seat is BASE's binary, byte for byte
+    seat = "BASE" if defect in ("aa", "aa-unflagged") else ("CAND" if defect in ("aa-batch", "confirm-aa") else seat)      # A/A: every seat is one binary (a batch's carries the last member's string, ldm=, too)      # the A/A case: the CAND seat is BASE's binary, byte for byte
     need = ["RWM_STORE"] + (["ldu", "=", "ldm", "="] if seat == "CAND" else []) + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])      # the real binary holds a per-path token as pieces (" ldu{id}={u} ldm{id}=..): the stem `ldm` and a bare `=`, never `ldm<i>=`
     return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in need) + "exit 0\n"
 
@@ -4616,11 +4616,11 @@ def case_ob(plan, path):
     tag = "%s/%s" % (plan, path)
     root = tempfile.mkdtemp(prefix="stubrun-")
     try:
-        batch = path.startswith("batch") or path.startswith("rehearse-batch") or path == "aa-batch"
+        batch = path.startswith("batch") or path.startswith("rehearse-batch") or path in ("aa-batch", "confirm-aa")
         seats_ob = ("BASE", "MID", "CAND") if batch else ("BASE", "CAND")
-        reg_kw = {"variant": "identity"} if path in ("identity", "identical", "aa", "aa-unflagged", "aa-batch") else {}
+        reg_kw = {"variant": "identity"} if path in ("identity", "identical", "aa", "aa-unflagged", "aa-batch", "confirm-aa") else {}
         reg_kw["commits"] = cm(path)
-        if path.startswith("batch-windows") or path in ("rehearse-batch-windows", "rehearse-batch-nowire", "aa-batch"):
+        if path.startswith("batch-windows") or path in ("rehearse-batch-windows", "rehearse-batch-nowire", "aa-batch", "confirm-aa"):
             reg_kw["windows"] = True
         if batch:
             reg_kw["batch"] = True
@@ -4638,6 +4638,8 @@ def case_ob(plan, path):
         stages_all = {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["l", "e", "c"]}[plan]
         if batch:
             stages_all = ["a", "r", "p", "m"]      # a batch's second session is the core with three arms
+        if path == "confirm-aa":
+            stages_all = ["a"]      # the confirmation: the argmin stage alone
         if path == "aa":
             stages_all = ["a", "r", "p", "m"]      # no Bulk stage G: it compares BASE with main, which an unchanged build makes one binary
         if path == "default-off":
@@ -4646,7 +4648,7 @@ def case_ob(plan, path):
                  "LD_OB_REG": px(sb["reg"])}
         if batch:
             extra["LD_PIN_MID"] = cm(path)["MID"]
-        if path in ("aa", "aa-batch", "aa-mismatch"):
+        if path in ("aa", "aa-batch", "aa-mismatch", "confirm-aa"):
             extra["LD_OB_AA"] = "1"      # the explicit opt-in: both arms are one commit and one binary
         if not FULL:
             extra["LD_OB_GROUPS"] = "10"
@@ -4656,7 +4658,7 @@ def case_ob(plan, path):
             extra["STUB_DRVLOGOB"] = px(sb["logs"]) + "/drvob.log"
             if path.endswith("mutant"):
                 open(os.path.join(sb["repo"], "tools", "l1", "scrub_env.txt"), "w").write("# emptied"+chr(10))
-        bad = {"tloss": "lossout", "blind": "noeffect", "trade": "tradecpu", "identical": "noeffect", "aa": "noeffect", "aa-unflagged": "noeffect", "aa-batch": "noeffect,aa", "aa-mismatch": "noeffect", "batch-windows-bad": "wirebad", "rehearse-batch-nowire": "nowire", "batch-s1fail": "s1fail", "batch-blind-member": "blindmember"}
+        bad = {"tloss": "lossout", "blind": "noeffect", "trade": "tradecpu", "identical": "noeffect", "aa": "noeffect", "aa-unflagged": "noeffect", "aa-batch": "noeffect,aa", "confirm-aa": "noeffect,aa", "aa-mismatch": "noeffect", "batch-windows-bad": "wirebad", "rehearse-batch-nowire": "nowire", "batch-s1fail": "s1fail", "batch-blind-member": "blindmember"}
         if path in bad:
             extra["STUB_BAD_OB"] = bad[path]
         if not rehearse:
@@ -4677,13 +4679,15 @@ def case_ob(plan, path):
             extra.pop("LD_PIN_BASE")
         if path == "seam-without-marker":
             extra.pop("LD_TEST_SEAMS")
+        if path == "confirm-aa":      # the argmin pool alone: A c8, arms B and C, seeds 43 and 8, in its own session (offbulk-c)
+            extra.update({"LD_OB_CONFIRM_STAGE": "a", "LD_OB_CONFIRM_CELL": "c8-100", "LD_OB_CONFIRM_ARMS": "B,C"})
         if path == "reg-missing":
             extra.pop("LD_OB_REG")
         if path == "order-missing":
             extra.pop("LD_RUN_OB1", None)
         if path == "rehearsal-unset":
             extra.pop("LD_RUN_OBR", None)
-        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
+        rc, out, rows, cargo = run_launch(sb, "offbulk-c" if path == "confirm-aa" else plan, None, rehearse=rehearse, extra_env=extra)
         e = era(sb)
         run_dir = os.path.join(sb["root"], "run")
         failed = os.path.exists(os.path.join(run_dir, "FAILED-ALL"))
@@ -4757,7 +4761,18 @@ def case_ob(plan, path):
             ab = [x for x in gtxt.splitlines() if x.startswith("GUARD-ABS T-window")]
             check(f"{tag}: the sampler ran and the guard reads the windowed clause on its sidecar (not UNREAD): " + ("ABS-FAIL on the episode the average hides" if path.endswith("bad") else "IN-BAND"),
                   bool(wires) and len(ab) >= 1 and all(("ABS-FAIL" in x) == path.endswith("bad") for x in ab), (wires[:4], ab[:3], [x for x in gtxt.splitlines() if "T-window" in x][:3]))
-        if batch:
+        if path == "confirm-aa":
+            import json as _j
+            led = [_j.loads(ln[len("P69ROW "):]) for ln in rd69(os.path.join(run_dir, "a", "ld.log")).splitlines() if ln.startswith("P69ROW ")]
+            n_g = 12 if FULL else 10
+            check(f"{tag}: the confirmation session (offbulk-c) runs the argmin pool alone: A c8 only, arms B and C only, seeds 43 and 8, {2 * n_g} rows, in the session's one stage",
+                  len(led) == 2 * n_g and {r["cell"] for r in led} == {"c8-100"} and {r["arm"] for r in led} == {"B", "C"} and {str(r["seed"]) for r in led} == {"43", "8"} and not os.path.exists(os.path.join(run_dir, "r")),
+                  (len(led), {r["cell"] for r in led}, {r["arm"] for r in led}, {str(r["seed"]) for r in led}))
+            ordl = [x.split()[2] for x in rd69(os.path.join(run_dir, "confirm-order.txt")).splitlines()]
+            ledarms = [r["arm"] for r in led]
+            check(f"{tag}: the order is printed (confirm-order.txt, CONFIRM-ORDER in the era log) and each arm follows the other equally often inside a group (B,C / C,B alternating); the ledger ran in that order", len(ordl) == 2 * n_g and all(ordl[2 * g] != ordl[2 * g + 1] for g in range(n_g)) and sum(1 for g in range(n_g) if ordl[2 * g] == "B") == n_g // 2 and ledarms == ordl and "CONFIRM-ORDER" in e, (ordl, ledarms))
+            check(f"{tag}: it ends LD-ALL-DONE with the guard's partial record on those rows", "LD-ALL-DONE" in out and verdict is not None, (verdict, tail(out, 6)))
+        if batch and path != "confirm-aa":
             mem = [x for x in gtxt.splitlines() if x.startswith("GUARD-MEMBER")]
             rep = {x.split()[1]: x for x in gtxt.splitlines() if x.startswith("GUARD-REPORT")}
             want_b = {"batch": "PASS", "batch-s1fail": None, "batch-blind-member": "GUARD-BLIND", "batch-windows": "PASS", "batch-windows-bad": "ABS-FAIL", "aa-batch": "IDENTICAL"}[path]

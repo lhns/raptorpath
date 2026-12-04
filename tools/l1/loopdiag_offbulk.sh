@@ -24,11 +24,16 @@ python3 ./plan_offbulk.py parse "$LD_OB_REG" > /dev/null 2> "$RUN/reg-parse.err"
 if [ "$OBSESSION" = "offbulk-c" ]; then
   [ -n "${LD_OB_CONFIRM_STAGE:-}" ] || fail_all "ABORT-REG plan offbulk-c needs LD_OB_CONFIRM_STAGE (the argmin stage, one letter); NOTHING WAS RUN"
   export LD_OB_CONFIRM_STAGE
+  export LD_OB_CONFIRM=1      # plan_offbulk.py's tables become the confirmation's (seeds 43 and 8; LD_OB_CONFIRM_CELL and LD_OB_CONFIRM_ARMS narrow them to the argmin pool)
 fi
 if [ "$REHEARSE" = 1 ]; then OBSTAGES=($(python3 ./plan_offbulk.py stages all)); else OBSTAGES=($(python3 ./plan_offbulk.py stages "$OBSESSION")); fi
 [ "${#OBSTAGES[@]}" -gt 0 ] || fail_all "ABORT-REG plan $PLAN: the registration has no stage in this session (a plain change has no offbulk-3; a change with no extension has no offbulk-2); NOTHING WAS RUN"
 OBNEED=($(python3 ./plan_offbulk.py session-seats))      # BASE and CAND; a batched guard (6.1) adds MID, the stack minus its last member
 era "LD-ALL plan $PLAN seats: ${OBNEED[*]} stages: ${OBSTAGES[*]} reg=$LD_OB_REG"
+if [ "$OBSESSION" = "offbulk-c" ]; then      # the confirmation's run order, printed once: plan69's rotation by (group + cell index), which for two arms alternates B,C / C,B per group
+  python3 ./plan_offbulk.py plan "ob$(echo "$LD_OB_CONFIRM_STAGE" | tr a-z A-Z)" > "$RUN/confirm-order.txt" 2> "$RUN/confirm-order.err" || fail_all "ABORT-REG plan $PLAN: the confirmation table does not build ($RUN/confirm-order.err); NOTHING WAS RUN"
+  era "CONFIRM-ORDER rows=$(wc -l < "$RUN/confirm-order.txt") arms=$(awk '{printf "%s%s", (NR>1?" ":""), $3}' "$RUN/confirm-order.txt") (file $RUN/confirm-order.txt)"
+fi
 
 # ── 0. session order: the sessions after offbulk-1 run the binaries of offbulk-1 (by sha) ──
 declare -A OBRECSHA
@@ -170,6 +175,7 @@ stageob() { # dir name (g gz a r p m l e c)
   dir="$RUN/$name"; mkdir -p "$dir"
   seats="$(python3 ./plan_offbulk.py stage-seats "$up")"      # a batch's stage G runs BASE and CAND, GZ BASE and MID
   local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_SEATS69="$seats" LD_OB=1 LD_OB_REG="$LD_OB_REG" LD_OB_GROUPS="${LD_OB_GROUPS:-}")
+  [ "${LD_OB_CONFIRM:-}" != 1 ] || SENV+=(LD_OB_CONFIRM=1 LD_OB_CONFIRM_CELL="${LD_OB_CONFIRM_CELL:-}" LD_OB_CONFIRM_ARMS="${LD_OB_CONFIRM_ARMS:-}")
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}" LD_TEST_SEAMS=1)
   if [ "$bplan" = "41d" ]; then
     w=g2
