@@ -1019,7 +1019,7 @@ pub(crate) async fn run_receiver(
                             }
                         };
                         for pkt_data in pkts {
-                            let _ = recv_tun_tx.try_send(Bytes::copy_from_slice(pkt_data));
+                            let _ = recv_tun_tx.try_send(ddata.slice_ref(pkt_data));
                         }
                         next_expected = next_expected.max(dseq + 1);
                     }
@@ -1534,7 +1534,7 @@ pub(crate) async fn run_receiver(
                                     }
                                 };
                                 let rxp_t = rxp.begin();
-                                let offered = window_delivery.offer(&recv_tun_tx, seq, pkts);
+                                let offered = window_delivery.offer(&recv_tun_tx, seq, &sym_data, pkts);
                                 rxp.end(RxSec::Deliv, rxp_t);
                                 if offered.is_err() {
                                     error!("TUN inject channel closed");
@@ -1638,7 +1638,7 @@ pub(crate) async fn run_receiver(
                                 );
                                 rxp.end(RxSec::Book, rxp_t);
                                 let rxp_t = rxp.begin();
-                                let offered = window_delivery.offer(&recv_tun_tx, dseq, pkts);
+                                let offered = window_delivery.offer(&recv_tun_tx, dseq, &ddata, pkts);
                                 rxp.end(RxSec::Deliv, rxp_t);
                                 if offered.is_err() {
                                     error!("TUN inject channel closed");
@@ -1781,7 +1781,7 @@ pub(crate) async fn run_receiver(
                                 }
                             };
                             for pkt_data in pkts {
-                                let _ = recv_tun_tx.try_send(Bytes::copy_from_slice(pkt_data));
+                                let _ = recv_tun_tx.try_send(ddata.slice_ref(pkt_data));
                             }
                             next_expected = next_expected.max(dseq + 1);
                         }
