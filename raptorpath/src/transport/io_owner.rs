@@ -2333,16 +2333,13 @@ async fn serve(
         // The rejoin clock shares the timer arm (owner-loop §3.3): armed only while a rejoin is pending or the
         // dialler waits to start one, so before a death the timer is main's.
         let rejoin_dl = rj.tick(&a, &mut level, ctr, &ep, dial_peer, &rctx, ended);
-        // One timer arm for the shim's next release, the republish timer and the rejoin clock: the earliest of
-        // the three, reset only when it changes.
-        let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
-            (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
-            _ => None,
-        };
-        let want_dl = [rejoin_dl.map(tokio::time::Instant::from_std), shim_dl, republish.map(|(_, dl)| dl)]
-            .into_iter()
-            .flatten()
-            .min();
+        // One timer arm for the shim's next release, the republish timer and the rejoin clock.
+        let want_dl = owner_timer_deadline(
+            a.shim.as_ref(),
+            shim_q.front().map(|&(rel, _)| rel),
+            republish.map(|(_, dl)| dl),
+            rejoin_dl.map(tokio::time::Instant::from_std),
+        );
         if let Some(d) = want_dl {
             if armed_dl != Some(d) {
                 shim_sleep.as_mut().reset(d);
@@ -2636,6 +2633,23 @@ async fn serve(
     publish(&conn, &view, &bases, true, copa_wire);
     conn.close(end_code);
     end_ack
+}
+
+/// The owner's one sleep deadline: the earliest of the L0 shim's next release
+/// (`shim_front`, in shim µs), the republish timer's `republish_dl` and the
+/// rejoin clock's `rejoin_dl`; `None` when none is pending. Any further timer
+/// joins here.
+fn owner_timer_deadline(
+    shim: Option<&Arc<L0Netem>>,
+    shim_front: Option<u64>,
+    republish_dl: Option<tokio::time::Instant>,
+    rejoin_dl: Option<tokio::time::Instant>,
+) -> Option<tokio::time::Instant> {
+    let shim_dl = match (shim, shim_front) {
+        (Some(shim), Some(rel)) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
+        _ => None,
+    };
+    [rejoin_dl, shim_dl, republish_dl].into_iter().flatten().min()
 }
 
 /// `reserve_owned` on an optional sender: `None` when absent or closed.
@@ -3647,6 +3661,19 @@ mod close_code_tests {
         c.on_end_acks(now, 0, false, None);
         assert_eq!(c.window(), w, "the window itself did not move");
         assert_eq!(h.qwin.load(Relaxed), w, "an unchanged window was not republished after the swap");
+    }
+
+    /// The owner's one timer arm carries the rejoin clock too (merge note on bbr-gate-cleanup's deadline
+    /// consolidation): the earliest of rejoin, republish and shim wins, and none pending arms nothing.
+    #[test]
+    fn the_owner_deadline_includes_the_rejoin_clock() {
+        let t0 = tokio::time::Instant::now();
+        let (early, late) = (t0 + Duration::from_millis(5), t0 + Duration::from_millis(50));
+        assert_eq!(owner_timer_deadline(None, None, None, None), None);
+        assert_eq!(owner_timer_deadline(None, None, None, Some(late)), Some(late), "a rejoin alone arms the timer");
+        assert_eq!(owner_timer_deadline(None, None, Some(late), Some(early)), Some(early), "the earlier rejoin wins");
+        assert_eq!(owner_timer_deadline(None, None, Some(early), Some(late)), Some(early), "the earlier republish wins");
+        assert_eq!(owner_timer_deadline(None, Some(1), Some(late), None), Some(late), "no shim: its front is ignored");
     }
 
     /// The wire-RTT mirror's view cache is read from the map once per path epoch, answers like the transport's
