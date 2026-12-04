@@ -28,7 +28,7 @@ Draws:              `random.Random(f"{DRAW_SEED}/{stage}")`: per stage one list 
 
 Arms. O2 (c8, Realtime): SR1 = S at rho 1 (scored), SR99 = S at rho 0.99 (REPORTED ONLY: no scored clause; there is no B arm at rho 0.99), BR1 = B at rho 1 (reported), SG = S at rho 1 with the
 hand-off gate on (RWM_HOFF_GATE=1, reported; the gate-witness fields are read on it); one 40 s blackout of leg 0 client-to-server at 20 s. O2s (c8, Realtime,
-rho 1): S, B; the same with 12 s. O1s (c2-100 single leg, `auto`): S-c2s, S-s2c, B-c2s, B-s2c; 12 s. rho = 1 is the harness default (`--window-reliable` at both ends), rho = 0.99 is
+rho 1): S, B; the same with 12 s. O1s (c2-100 single leg, `auto`): S-c2s, S-s2c, B-c2s, B-s2c; 8 s c2s (at D = 12 = 2H the client's survival is controller-dependent), 12 s s2c. rho = 1 is the harness default (`--window-reliable` at both ends), rho = 0.99 is
 RWM_C_RELIABLE=0 (the Realtime preset's evicting seat).
 Pacing: RWM_PERF_RATE_MBIT = 6 offered load, the object sized to outlast onset + dur + 30 s (O2) / 75 s of data (O2s, O1s). Row seconds = data seconds + ROW_OVERHEAD_S (warm-up,
 topology, drain, the injector's tail). B rows may run to the row timeout (the leg stays dead on main), so the worst case prices every B row at TIMEOUT_S + ROW_OVERHEAD_S.
@@ -77,7 +77,7 @@ TIMEOUT_S = 200
 ROW_OVERHEAD_S = 15
 DATA_S = {"o2": 110, "o2s": 75, "o1s": 75}
 ONSET_S = 20
-DUR_S = {"o2": 40, "o2s": 12, "o1s": 12}
+DUR_S = {("o2", "c2s"): 40, ("o2s", "c2s"): 12, ("o1s", "c2s"): 8, ("o1s", "s2c"): 12}      # the ONE table: blackout seconds per (stage, direction)
 LEG = 0
 H_S = 6.0                   # the death horizon (the paper's T_dead), s
 T_A_MS = 2000               # the dial's attempt period T_a, ms
@@ -100,6 +100,18 @@ CELL_MODE = {C8: "dual", C2: "single"}
 
 def rtt_leg_ms(cell, leg=LEG):
     return 2 * SCENARIO_ONE_WAY_MS[CELL_LEGS[cell][leg]]
+
+
+def dur_s(stage, direction):
+    return DUR_S[(stage, direction)]
+
+
+def stage_dirs(stage):
+    return ("c2s", "s2c") if stage == "o1s" else ("c2s",)
+
+
+def max_dur_s(stage):
+    return max(dur_s(stage, d) for d in stage_dirs(stage))
 
 
 def bytes_for(stage):
@@ -149,8 +161,9 @@ def arm_dir(stage, arm):
 
 def spec_of(stage, arm):
     """(leg, dir, onset_s, dur_s, rho, rtt_leg_ms) of an arm: what the row was run with and what the scorer reads."""
-    onset, dur = float(ONSET_S), float(DUR_S[stage])
-    return (LEG, arm_dir(stage, arm), onset, dur, arm_rho(arm), rtt_leg_ms(STAGE_CELL[stage]))
+    d = arm_dir(stage, arm)
+    onset, dur = float(ONSET_S), float(dur_s(stage, d))
+    return (LEG, d, onset, dur, arm_rho(arm), rtt_leg_ms(STAGE_CELL[stage]))
 
 
 # ── draws: one netem seed per group (S and B paired); the arm order and the binary slot per group are the stack's randomised design under ORDER_SEED ──
