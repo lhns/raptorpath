@@ -299,16 +299,16 @@ pub(super) struct Widle {
 
 impl Widle {
     /// `start_us`: the run start on the `now_us` base the arrivals are
-    /// stamped with.
+    /// stamped with, so the first print window is one second, not the whole
+    /// process uptime.
     pub(super) fn new(start_us: u64, derived: bool) -> Self {
-        let _ = start_us;
         Self {
             last_arrival_us: 0,
             us: 0,
             n: 0,
             max_us: 0,
             arrivals: 0,
-            last_print_us: 0,
+            last_print_us: start_us,
             derived,
             evt_us: LOOP_WAKE_US,
             thr_us: stall_threshold_us(LOOP_WAKE_US),
