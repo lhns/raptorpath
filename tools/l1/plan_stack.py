@@ -77,6 +77,11 @@ OFF_BULK = ("A", "R", "P", "M", "L", "DR")
 PACED = ("P", "L")
 SEAT_PRESENCE = {"G": ("BASE", "BASE2", "CAND"), "A": ("BASE", "BASE2", "CAND")}
 PLAN_STAGE = {"st" + s: s for s in STAGES}
+# The owner's supplement (reg-bbr-stack-promotion.md section 10): ONE group of stage C re-run once, session token stack-sup, plan id stCs = stage C's table restricted to seed 42 rep 4 (its group index
+# and its binary slots are the original group's). It is not a session of the guard: it never enters `stages all`, the rehearsal or the budget table.
+SUPPLEMENT = {"stack-sup": ("C",)}
+SUP_PLAN, SUP_ROWS, SUP_HARD_OFFSET_S = "stCs", ("42", 4), 3600      # LD_HARD = launch + 1 h (owner, 2026-12-04)
+PLAN_STAGE[SUP_PLAN] = "C"
 STAGE_PLAN = {s: "st" + s for s in STAGES}
 
 
@@ -93,7 +98,7 @@ def session_seats():
 
 
 def stages(session):
-    return list(SESSION[session])
+    return list(SESSION.get(session) or SUPPLEMENT[session])
 
 
 def all_stages():
@@ -145,11 +150,17 @@ def smoke_table(stage):
     return [(cell, "def", arm, "42", 1) for cell in STAGE_CELLS[stage] for arm in cell_arms(stage, cell)]
 
 
+def plan_groups(plan_id):
+    """table_groups of the plan's stage; the supplement plan keeps only its one (seed, rep) group, every row of it."""
+    rows = table_groups(PLAN_STAGE[plan_id])
+    return [r for r in rows if (str(r[3]), r[4]) == SUP_ROWS] if plan_id == SUP_PLAN else rows
+
+
 def plan(plan_id, smoke=False):
     st = PLAN_STAGE.get(plan_id)
     if st is None:
         raise ValueError("unknown plan " + str(plan_id))
-    return smoke_table(st) if smoke else table(st)
+    return smoke_table(st) if smoke else [r[:5] for r in plan_groups(plan_id)]
 
 
 def count_rows(plan_id, smoke=False):
@@ -218,23 +229,25 @@ def n_rows(stage, groups=REGISTERED_GROUPS):
     return groups * sum(len(cell_arms(stage, c)) for c in STAGE_CELLS[stage])
 
 
-def stage_seconds(stage):
+def stage_seconds(stage, session=None):
+    if session in SUPPLEMENT:      # the supplement's 4 rows of stage C at ROW_S["C"] (the whole stage's fixed seconds do not apply)
+        return len(plan(SUP_PLAN)) * ROW_S[stage]
     return STAGE_FIXED_S.get(stage) or n_rows(stage) * ROW_S[stage]
 
 
-def stage_budget_s(stage):
+def stage_budget_s(stage, session=None):
     """The stage's worst case with its replacement allowance: the seconds it may consume."""
-    return stage_seconds(stage) + REPL_S
+    return stage_seconds(stage, session) + REPL_S
 
 
 def session_budget_s(session):
     return INSTALL_S + sum(stage_budget_s(s) for s in SESSION[session])
 
 
-def min_stage_s(stage):
+def min_stage_s(stage, session=None):
     """The seconds left before LD_HARD under which the stage is not started: the stage's own budgeted seconds plus one replacement allowance, never below plan 67's 1 800 s (plan69.STAGE_MIN_S is not inherited:
     its `c` is 11 200 s and would never start after G)."""
-    return int(max(MIN_STAGE_S, stage_budget_s(stage)))
+    return int(max(MIN_STAGE_S, stage_budget_s(stage, session)))
 
 
 def timeout_bound_s(stage):
@@ -251,6 +264,8 @@ def row_bound_s(session):
 def budget_token(token):
     if token.endswith("-rehearsal"):
         return REHEARSAL_S
+    if token in SUPPLEMENT:
+        return INSTALL_S + sum(stage_budget_s(s, token) for s in SUPPLEMENT[token])
     return session_budget_s(token)
 
 
@@ -328,7 +343,7 @@ def main(argv):
         if cmd == "count":
             print(len(rows))
         else:
-            for row in (rows if smoke else table_groups(PLAN_STAGE[a[0]])):
+            for row in (rows if smoke else plan_groups(a[0])):
                 print(" ".join(str(x) for x in (row + (0,) if smoke else row)))      # the sixth column is the group (the smoke rows are group 0): the battery installs the group's slots before its first row
         return 0
     if cmd in ("slot", "slots"):      # slot <stX> <group> <arm> -> j;  slots <stX> <group> -> an `<arm> <j>` line per arm of the stage
@@ -377,7 +392,7 @@ def main(argv):
         print(*session_seats())
         return 0
     if cmd == "stage-plan":
-        print(STAGE_PLAN[a[0].upper()])
+        print(SUP_PLAN if len(a) > 1 and a[1] in SUPPLEMENT else STAGE_PLAN[a[0].upper()])      # stage-plan <stage> [session]
         return 0
     if cmd == "stage-hint":
         print(STAGE_HINT[a[0].upper()])
@@ -386,13 +401,13 @@ def main(argv):
         print(stage_dir(a[0]))
         return 0
     if cmd == "min-stage":
-        print(min_stage_s(a[0].upper()))
+        print(min_stage_s(a[0].upper(), a[1] if len(a) > 1 else None))      # min-stage <stage> [session]
         return 0
     if cmd == "min-repl":
         print(MIN_REPL_S)
         return 0
     if cmd == "hard-offset":
-        print(HARD_OFFSET_S)
+        print(SUP_HARD_OFFSET_S if a and a[0] in SUPPLEMENT else HARD_OFFSET_S)
         return 0
     if cmd == "budget-token":
         print(budget_token(a[0]))

@@ -14,7 +14,7 @@
 # Abort classes: ABORT-SEAT, ABORT-BUILD, ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET, ABORT-SEAM, ABORT-REHEARSAL-SK, ABORT-SCORE.
 
 SKSESSION="$PLAN"
-case "$PLAN" in stack-1|stack-2|stack-3) ;; *) fail_all "ABORT-PLAN plan $PLAN is not a stack session (stack-1|stack-2|stack-3)" ;; esac
+case "$PLAN" in stack-1|stack-2|stack-3|stack-sup) ;; *) fail_all "ABORT-PLAN plan $PLAN is not a stack session (stack-1|stack-2|stack-3|stack-sup)" ;; esac
 if [ "$REHEARSE" = 1 ]; then SKSTAGES=($(python3 ./plan_stack.py stages all)); else SKSTAGES=($(python3 ./plan_stack.py stages "$SKSESSION")); fi
 [ "${#SKSTAGES[@]}" -gt 0 ] || fail_all "ABORT-PLAN plan $PLAN has no stage; NOTHING WAS RUN"
 SKNEED=()      # the seats this session's stages run, in registered order (BASE2 only where stages G and A run)
@@ -157,7 +157,7 @@ SKSTOPPED=()
 stagesk() { # name (g c a r p m l db dr)
   local name="$1" up bplan dir smk scr bto brc ok=0 s sbrc smrc T1 seats
   up="$(echo "$name" | tr a-z A-Z)"
-  bplan="$(python3 ./plan_stack.py stage-plan "$name")"
+  bplan="$(python3 ./plan_stack.py stage-plan "$name" "$SKSESSION")"
   dir="$RUN/$name"; mkdir -p "$dir"
   seats="$(python3 ./plan_stack.py stage-seats "$up")"
   local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_SEATS69="$seats" LD_SK=1 LD_BIN="${SKBIN[CAND]}" LD_SHA="${SKSHA[CAND]}" LD_PLAN="$bplan")
@@ -179,7 +179,7 @@ stagesk() { # name (g c a r p m l db dr)
     return 2
   fi
   bto=$(( LD_HARD - $(date +%s) ))
-  local minst; minst="$(python3 ./plan_stack.py min-stage "$up")"
+  local minst; minst="$(python3 ./plan_stack.py min-stage "$up" "$SKSESSION")"
   if [ "$bto" -lt "$minst" ]; then era "ABORT-BUDGET stage $name: ${bto}s left before LD_HARD (need $minst): not started"; touch "$dir/NOT-STARTED"; return 8; fi
   T1=$(date +%s)
   timeout "$bto" sudo -n env "${SENV[@]}" LD_TAG=ld bash ./loopdiag_battery.sh
@@ -242,7 +242,7 @@ for _st in "${SKSTAGES[@]}"; do
   [ -e "$RUN/$_st/ld.log" ] || continue
   case "$_st" in db|dr) ;; *) _args+=("$(echo "$_st" | tr a-z A-Z)=$RUN/$_st/ld.log") ;; esac
 done
-if [ "${#_args[@]}" -gt 0 ]; then
+if [ "${#_args[@]}" -gt 0 ] && [ "$SKSESSION" != stack-sup ]; then      # the supplement (section 10) is read on the host: its 4 rows are not a stage ledger
   _stopflag=(); [ "${#SKSTOPPED[@]}" = 0 ] || _stopflag=(--stops "${#SKSTOPPED[@]}")
   _shaenv=(); for _s in "${!SKSHA[@]}"; do _shaenv+=("LD_SHA_$_s=${SKSHA[$_s]}"); done      # the scorer compares each row's bin_sha with PIN_SHA (with LD_TEST_SEAMS=1, with these stub shas)
   if ! env ${_shaenv[@]+"${_shaenv[@]}"} python3 ./stack_score.py score --label "$SKSESSION" ${_stopflag[@]+"${_stopflag[@]}"} --out "$RUN/score-stack.txt" "${_args[@]}" > "$RUN/score-stack.err" 2>&1; then

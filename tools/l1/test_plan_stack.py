@@ -161,6 +161,17 @@ check("cli: count, stages, min-stage, hard-offset, budget-token, stage-plan, sta
 check("seams: none by default; a changed group count only with LD_TEST_SEAMS=1, and then it is listed", cli("seams")[1] == "" and cli("seams", env={"LD_STACK_GROUPS": "2"})[1] == "" and "N_GROUPS=2" in cli("seams", env={"LD_TEST_SEAMS": "1", "LD_STACK_GROUPS": "2"})[1]
       and cli("count", "stG", env={"LD_TEST_SEAMS": "1", "LD_STACK_GROUPS": "2"})[1] == "40")
 
+# ── the owner's supplement (section 10): stack-sup = stage C's seed 42 rep 4 group, once ──
+_orig = [r for r in ps.table_groups("C") if (r[3], r[4]) == ("42", 4)]
+_sup = ps.plan_groups("stCs")
+check("supplement: plan stCs is exactly the original group (seed 42 rep 4) of stage C: its 4 rows, group index and arm order unchanged, hence its binary slots",
+      _sup == _orig and len(_sup) == 4 and ps.count_rows("stCs") == 4 and {r[5] for r in _sup} == {6} and ps.expect_slots("stCs") == {(r[0], r[2], r[3], str(r[4])) for r in _orig}
+      and ps.slot_map("C", 6) == ps.slot_map(ps.PLAN_STAGE["stCs"], 6) and ps.count_rows("stC") == 48, (_sup, _orig))
+check("supplement: session stack-sup = stage C only, LD_HARD offset 1 h, budget 4 rows x 65 s + 600 s + 260 s = 1 120 s, start threshold 1 800 s; the stage-C and session budgets are unchanged",
+      ps.stages("stack-sup") == ["C"] and cli("hard-offset", "stack-sup")[1] == "3600" and cli("budget-token", "stack-sup")[1] == "1120" and cli("min-stage", "c", "stack-sup")[1] == "1800"
+      and cli("stage-plan", "c", "stack-sup")[1] == "stCs" and cli("stage-plan", "c")[1] == "stC" and cli("min-stage", "c")[1] == "3701" and "stack-sup" not in ps.SESSION
+      and cli("stages", "all")[1] == "g c a r p l m db dr" and cli("count", "stCs")[1] == "4")
+
 # ── replacements ──
 check("replaceable: a witness void of any arm; a crash of a BASE-seat row; never a crash of an S, F1 or Z row (an A1 finding)",
       ps.replaceable("VOID-WITNESS", "S") and ps.replaceable("VOID-INERT", "F1") and ps.replaceable("VOID-RC", "B") and ps.replaceable("NO_DATA", "B2") and ps.replaceable("VOID-RC", "Boff")
