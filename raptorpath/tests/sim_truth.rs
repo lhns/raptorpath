@@ -513,12 +513,23 @@ fn report_count_over_sout() {
     }
 }
 
-/// `[LAT]` receiver line: (tot_p50, tot_p99) of path 0 in us, and delivered n.
-fn lat_totals(r: &ChildRun) -> Option<(u64, u64, u64)> {
-    let l = r.log.lines().rev().find(|l| l.starts_with("[LAT] site=receiver n=") && l.contains("tot_p50="))?;
-    let n = field(l, "n=")?.parse().ok()?;
-    let g = |k: &str| -> Option<u64> { l.split(' ').find_map(|w| w.strip_prefix(k)?.parse().ok()) };
-    Some((g("tot_p50=")?, g("tot_p99=")?, n))
+/// The delivered in-order delay series on the data sender's ticks, as
+/// `tools/l1/threadp1_parse.py` `inorder_delay`: `delay(t) = t - t_src(ack(t))`,
+/// `ack` the third `cum=` field (the receiver's cumulative in-order ack), `t_src`
+/// the inverse of the cumulative source-sent curve (first `cum=` field) by linear
+/// interpolation between ticks. Ticks with `ack <= 0` or an ack beyond the sent
+/// curve are skipped; `t_min` keeps the post-boot ticks only.
+fn inorder_delay_s(all: &[DiagTick], t_min: f64) -> Vec<f64> {
+    let t_src = |a: u64| -> Option<f64> {
+        let i = all.partition_point(|d| d.src < a);
+        if i == 0 {
+            return Some(all[0].t);
+        }
+        let (p, q) = (&all[i - 1], all.get(i)?);
+        let f = if q.src > p.src { (a - p.src) as f64 / (q.src - p.src) as f64 } else { 0.0 };
+        Some(p.t + (q.t - p.t) * f)
+    };
+    all.iter().filter(|d| d.t >= t_min && d.ack > 0).filter_map(|d| Some((d.t - t_src(d.ack)?).max(0.0))).collect()
 }
 
 /// Reported, not asserted (member 1's Realtime screen): the Realtime preset
@@ -529,9 +540,10 @@ fn lat_totals(r: &ChildRun) -> Option<(u64, u64, u64)> {
 /// at two builds with the same seeds to compare. Fields: `atcwnd` the share of
 /// post-boot (t >= 5 s) ticks with `infl >= cwnd`; `pslot`, `cod` the
 /// proactive slots and coded symbols sent after boot; `lat_p50/p99` the
-/// delivered latency (`[LAT]` tot, ms); `good` the median `good=` of the
-/// post-boot ticks and `deliv_mbit` the delivered source bytes over virtual
-/// time (508-byte symbols).
+/// in-order delay (ms, from the `cum=` series, ticks of about 0.3 s: the
+/// p99 is the 99th percentile of about 65 ticks); `good` the median `good=` of
+/// the post-boot ticks and `ack_mbit` the in-order acked symbols (508 bytes)
+/// over the post-boot span.
 #[test]
 fn report_realtime_count_against_cwnd() {
     let seeds: Vec<u64> = std::env::var("RT_SEEDS").map_or((1..=6).collect(), |s| s.split(',').map(|x| x.parse().unwrap()).collect());
@@ -567,9 +579,10 @@ fn report_realtime_count_against_cwnd() {
         let at = v.iter().filter(|d| d.infl >= d.cwnd).count() as f64 / v.len() as f64;
         let (a, b) = (v[0], v[v.len() - 1]);
         let mut good: Vec<f64> = v.iter().map(|d| d.good_mbit).collect();
-        let (p50, p99, n) = lat_totals(&r).map_or((0, 0, 0), |x| x);
+        let mut dly = inorder_delay_s(&all, BOOT_S);
+        let ack_mbit = (b.ack - a.ack) as f64 * 508.0 * 8.0 / 1e6 / (b.t - a.t).max(1e-9);
         println!(
-            "[RT] seed={seed} outcome={} virt_s={:.2} ticks={} atcwnd={at:.3} infl_med={:.0} cwnd_med={:.0} pslot={} cod={} src={} lat_p50_ms={:.1} lat_p99_ms={:.1} good_med_mbit={:.2} deliv_mbit={:.2}",
+            "[RT] seed={seed} outcome={} virt_s={:.2} ticks={} atcwnd={at:.3} infl_med={:.0} cwnd_med={:.0} pslot={} cod={} src={} inorder_n={} inorder_p50_ms={:.1} inorder_p99_ms={:.1} good_med_mbit={:.2} ack_mbit={:.2}",
             r.outcome,
             r.virt_s,
             v.len(),
@@ -578,10 +591,11 @@ fn report_realtime_count_against_cwnd() {
             b.pslot - a.pslot,
             b.cod - a.cod,
             b.src - a.src,
-            p50 as f64 / 1e3,
-            p99 as f64 / 1e3,
+            dly.len(),
+            quantile(&mut dly.clone(), 0.5) * 1e3,
+            quantile(&mut dly, 0.99) * 1e3,
             quantile(&mut good, 0.5),
-            n as f64 * 508.0 * 8.0 / 1e6 / r.virt_s.max(1e-9),
+            ack_mbit,
         );
     }
 }
