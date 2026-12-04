@@ -297,9 +297,8 @@ Sources: 69a G1 and 69b's G arm (S on the older binary `cae42aff`), R4 where no 
   (69b), inside the 0.95 band.
   - Predicted: R c2 goodput is the argmin, and the core family reads **TRADE**, naming "Realtime goodput, owner
     2026-12-04".
-  - **Combined predicted label: TRADE.** Predicted **PROMOTE yes**: CPU is inside 1.12 at G1, the 69b off-Bulk CPU is
-    inside, and every stored S row completed. Thin spots: 69b K's c8 `cpu_cli` read 1.111, and S at 5 GB has never run
-    (A2 at C).
+  - **Combined predicted label: TRADE.** Predicted **PROMOTE yes**: every CPU trade clause is predicted inside 1.12 (above;
+    P client the closest), and every stored S row completed. Thin spot: S at 5 GB has never run (A2 at C).
   - G is predicted TRADE: the exact null reads 69a G1 family p 2.0·10⁻⁵ and the family minus the CPU clauses
     0.959, post hoc.
 - A1: every stored S row completed (G1, 69b). A2: R4 0 of 24 collapsed at 5 GB (69c2 C); S at 5 GB never ran.
