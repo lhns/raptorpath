@@ -615,7 +615,6 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
     assert!(judged >= 1, "no end held a lost generation: the outage did not execute as designed (changes: {:?})", changes(&r, "c"));
 }
 
-// TEMP (task A readout): registration cells O1s (auto, N=1), O2s and O2 (realtime, rho=1, N=2); logs via RJ_DUMP.
 /// The return readout per registered VM-guard cell (rejoin registration, return basis): which ends die and which
 /// swap. O1s c2s has NO swap (the server dies once and flips back by revival; the client never dies); O1s s2c swaps
 /// at both ends (the client dies, the server swaps with deaths 0); O2s and O2 swap at both ends with one death each;
