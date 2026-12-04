@@ -44,6 +44,16 @@ fn taper_cadence_off_keeps_the_per_symbol_refresh_where_batching_is_off() {
     assert!(!on.emit_batch_on, "the switch does not touch the batching bit");
 }
 
+/// Poll a `Sleep` once, as one `select!` pass does.
+async fn poll_once(mut s: std::pin::Pin<&mut tokio::time::Sleep>) {
+    use std::future::Future;
+    std::future::poll_fn(|cx| {
+        let _ = s.as_mut().poll(cx);
+        std::task::Poll::Ready(())
+    })
+    .await
+}
+
 /// The packer's flush timer cost per turn, fresh `sleep` per turn (before)
 /// against the one persistent `Sleep` re-armed on a push (after), polled once
 /// each as the `select!` does.
@@ -51,18 +61,10 @@ fn taper_cadence_off_keeps_the_per_symbol_refresh_where_batching_is_off() {
 #[test]
 #[ignore = "host micro-measurement: run explicitly, release build"]
 fn timer_per_turn_ns() {
-    use std::future::Future;
     use std::time::Duration;
     let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
     rt.block_on(async {
         const N: u32 = 300_000;
-        let poll_once = |f: std::pin::Pin<&mut tokio::time::Sleep>| {
-            std::future::poll_fn(move |cx| {
-                let mut f = f;
-                let _ = f.as_mut().poll(cx);
-                std::task::Poll::Ready(())
-            })
-        };
         let t = std::time::Instant::now();
         for _ in 0..N {
             let s = tokio::time::sleep(Duration::from_millis(1));
