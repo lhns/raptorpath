@@ -15,7 +15,7 @@ Plan rejoin-1 (the leg-rejoin guard's outage stages O2, O2s, O1s; plan_rejoin.py
 prior-tests / reuse / historical-base paths. Its own path names: rehearse (smoke of every stage / arm / cell, AMENDMENT-REJOIN.txt), full (the launch: three stages, REJOINFINAL HOLDS), void-no-outage / void-short / void-stall /
 void-harness (one defect each: the void token, the one replacement, the stage still HOLDS), refuted (a clause violated on a valid scored row), session-died (the session dies after the blackout: REFUTED via `complete`, never void), not-shown (voids beyond the cap leave under the minimum of valid rows), truncated (a
 battery cut at LD_HARD: rc 124 from the timeout stub, TRUNCATED-ALL), abort-budget (no stage has its minimum before LD_HARD), budget (the launch guard), seam-without-marker, prebuilt-sha-mismatch, prebuilt-missing, pin-mismatch
-(the registered sha), seat-b-has-rj / seat-s-no-rj (the seat identity strings). VOID-SHA cannot be reached through the battery (it aborts ABORT-SHA first): test_s_rejoin.py covers it.
+(the registered sha), seat-b-has-rj / seat-s-no-rj (the seat identity strings), no-rehearsal-run / rehearsal-incomplete (ABORT-REHEARSAL-RJ: a launch without the rehearsal run dir, or one lacking a stage's REHEARSAL-PASS), realtc-fail (the real-tc idle-namespace check failed: ABORT-RJSEAM before any smoke row; the check is skipped in stub mode), guard-blind (every SR1 row VOID-NO-OUTAGE with no [RJ] death: the stage reads GUARD-BLIND), early-crash (a session the engine ends before the death verdict window: REFUTED through `complete`, not void), scorer-fault (the scorer raises: ABORT-SCORE, no label). VOID-SHA cannot be reached through the battery (it aborts ABORT-SHA first): test_s_rejoin.py covers it.
 Plan 41d (the merge guard v2, status 41d) is plan 48's shape: suites, then the one guard stage (c2 / c8 rows at 600 MB, score41d); LD_BASE_SHA is required. Plan 52's extra path
 guard-v2 is its rehearsal with LD_GUARD_SET=v2 (the guard stage swapped for plan 41d's).
 Plan 52 (the c8 recovery levers) is plan 47's shape: suites, the guard (41c), then the reported block (rep52: smoke = the three RWM_PLACE_WDIV arms, then 30 rows).
@@ -260,5 +260,5 @@ HARNESS_PATHS = {
     "67x": ("full", "dump-twins", "s2-taper-nonzero", "s2-taper-cotenant", "s2-no-pslot", "s2-belowfloor-high", "a-under-min", "block1-fail", "r1-blind", "r1-b0-gauge", "r2-blind", "twin-no-final", "twin-under-min", "twin-worse", "twin-missing-field",
             "t-refusal-missing", "t-refusal-and-void", "t-bringup-fail", "b0-run-key-false", "g2-fail", "cut-pool", "truncated", "truncated-s06-fail", "truncated-candidate-crash", "a-crash-partial", "budget"),
     "rejoin-1": ("rehearse", "full", "void-no-outage", "void-short", "void-stall", "void-harness", "refuted", "session-died", "not-shown", "truncated", "abort-budget", "budget", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing",
-                 "pin-mismatch", "seat-b-has-rj", "seat-s-no-rj"),
+                 "pin-mismatch", "seat-b-has-rj", "seat-s-no-rj", "no-rehearsal-run", "rehearsal-incomplete", "realtc-fail", "guard-blind", "early-crash", "scorer-fault"),
 }

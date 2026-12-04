@@ -11,7 +11,10 @@
 # Test seams (plan_rejoin.py seams: LD_HARD_MIN_S, LD_ROW_BYTES, LD_BLOCK_ROW_S, the N_* constants): run_all aborts ABORT-SEAM before the locks unless LD_TEST_SEAMS=1.
 # Budget (plan_rejoin.py budget-report): a stage with under max(1800, its seconds + 600) before LD_HARD is not started (ABORT-BUDGET, NOT-STARTED, rc 8); a battery killed at LD_HARD reads TRUNCATED (rc 7), scored on the rows it has
 # (every HOLDS reads NOT SHOWN). Neither is a failure: the session ends TRUNCATED-ALL (exit 7) unless another stage failed.
-# Abort classes: ABORT-PREFLIGHT (a missing tool), ABORT-SEAT (a registered sha missing or an identity string fails), ABORT-BUILD (a missing prebuilt, a sha against its pin), ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET.
+# Abort classes: ABORT-PREFLIGHT (a missing tool), ABORT-SEAT (a registered sha missing or an identity string fails), ABORT-BUILD (a missing prebuilt, a sha against its pin), ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET,
+# ABORT-RJSEAM (the blackout seam did not execute: a smoke row without its on / off stamps or, on S, without the death, or the rehearsal's real-tc idle-namespace check failed; NOT the test-seam abort
+# ABORT-SEAM of run_all, which keeps its meaning), ABORT-REHEARSAL-RJ (a launch needs the rehearsal's run dir, LD_REHEARSAL_RUN, with every stage's REHEARSAL-PASS), ABORT-SCORE (the scorer faulted: no stage label).
+# Randomised order and slots: the plan table's sixth column is the group; the battery installs a fresh copy of each arm's seat binary into the group's slots (LD_SLOT_ROOT, plan_rejoin.py slots) before its first row.
 
 RJ_SEATS=($(python3 ./plan_rejoin.py session-seats))
 RJ_STAGES=($(python3 ./plan_rejoin.py stages rejoin-1))
@@ -25,6 +28,11 @@ rj_tools() {
   [ "${#miss[@]}" = 0 ] || fail_all "ABORT-PREFLIGHT plan $PLAN step tools: missing ${miss[*]}; NOTHING WAS RUN"
 }
 rj_tools
+# a launch needs the rehearsal that registered it: its run dir (LD_REHEARSAL_RUN) holding every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt (with the shas this launch was given). The stub marker
+# LD_TEST_SEAMS=1 waives it unless the case asks for it (LD_REQUIRE_REHEARSAL=1) or hands a run dir.
+if [ "$REHEARSE" != 1 ] && { [ "${LD_TEST_SEAMS:-}" != 1 ] || [ "${LD_REQUIRE_REHEARSAL:-}" = 1 ] || [ -n "${LD_REHEARSAL_RUN:-}" ]; }; then
+  _rr="$(python3 ./plan_rejoin.py rehearsal-check "${LD_REHEARSAL_RUN:-}")" || fail_all "ABORT-REHEARSAL-RJ plan $PLAN: ${_rr#ABORT-REHEARSAL-RJ }; NOTHING WAS RUN"
+fi
 era "LD-ALL plan $PLAN seats: ${RJ_SEATS[*]} stages: ${RJ_STAGES[*]} (rehearsal=$REHEARSE)"
 
 # ── 1. the binaries: prebuilt, installed onto the root-owned tmpfs tree (equal-length paths), sha-checked against the given pin and the registered one ──
@@ -81,6 +89,18 @@ else
 fi
 era "LD-ALL tools tests ok"
 
+# ── 3b. the rehearsal's real-tc idle-namespace check (registration section 8): the injector against the REAL tc once, a one-second blackout on an idle namespace pair: the part the stub cannot cover (netns, tc).
+# Stub mode skips it (no netns / tc there; LD_RJ_REALTC_STUB=fail makes the skip a failure so the abort path is exercised); on the VM a failure is ABORT-RJSEAM before any smoke row.
+rj_realtc_check() {
+  if [ "${LD_TEST_SEAMS:-}" = 1 ]; then
+    [ "${LD_RJ_REALTC_STUB:-ok}" != fail ] || fail_all "ABORT-RJSEAM plan $PLAN: the real-tc idle-namespace check failed (stub: LD_RJ_REALTC_STUB=fail); NOTHING WAS MEASURED"
+    era "LD-ALL real-tc idle-namespace check SKIPPED (stub mode: no netns / tc)"; touch "$RUN/REALTC-SKIPPED"; return 0
+  fi
+  sudo -n python3 ./blackout_inject.py realtc-check --out "$RUN/REALTC.txt" > "$RUN/realtc-check.out" 2>&1 \
+    || fail_all "ABORT-RJSEAM plan $PLAN: the real-tc idle-namespace check failed: $(tail -n 3 "$RUN/realtc-check.out" | tr '\n' ' '); NOTHING WAS MEASURED"
+  era "LD-ALL real-tc idle-namespace check passed: $(head -c 200 "$RUN/REALTC.txt")"; touch "$RUN/REALTC-PASS"
+}
+
 # ── 4. one stage ──
 # returns 0 = the stage ran to the end (its verdicts are in score.txt), 1 = it did not complete, 2 = the rehearsal's smoke passed, 6 = the block-1 rule (unused here), 7 = cut at LD_HARD (TRUNCATED), 8 = not started (ABORT-BUDGET).
 stagerj() { # name
@@ -88,7 +108,7 @@ stagerj() { # name
   bplan="$(python3 ./plan_rejoin.py stage-plan "$name")"
   dir="$RUN/$(python3 ./plan_rejoin.py stage-dir "$name")"
   mkdir -p "$dir"
-  local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_PLAN="$bplan" LD_SEATSRJ="${RJ_SEATS[*]}" LD_BIN="${RJBIN[S]}" LD_SHA="${RJSHA[S]}")
+  local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_PLAN="$bplan" LD_SEATSRJ="${RJ_SEATS[*]}" LD_BIN="${RJBIN[S]}" LD_SHA="${RJSHA[S]}" LD_SLOT_ROOT="$SHM/slots-$name")
   local _s
   for _s in "${RJ_SEATS[@]}"; do SENV+=("LD_BIN_$_s=${RJBIN[$_s]}" "LD_SHA_$_s=${RJSHA[$_s]}"); done
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_TEST_SEAMS=1 LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}")      # the test seams reach a battery only under the explicit stub marker
@@ -104,6 +124,7 @@ stagerj() { # name
     smrc=$?
     if [ "$sbrc" != "0" ] || [ "$smrc" != "0" ]; then
       cat "$dir/smoke-check.txt" 2>/dev/null; touch "$dir/ABORT-SMOKE"
+      if grep -aq '^ABORT-RJSEAM' "$dir/smoke-check.txt" 2>/dev/null; then touch "$dir/ABORT-RJSEAM"; era "ABORT-RJSEAM stage $name: $(grep -a '^ABORT-RJSEAM' "$dir/smoke-check.txt" | head -1 | cut -c1-300)"; fi
       era "ABORT-SMOKE stage $name (smoke-check.txt)"; return 1
     fi
     cat "$dir/smoke-check.txt"; touch "$dir/SMOKE-PASS" "$dir/REHEARSAL-PASS"; era "LD-ALL stage $name SMOKE-PASS (rehearsal: smoke only, no battery)"
@@ -119,7 +140,13 @@ stagerj() { # name
   if [ "$brc" = "124" ]; then      # timeout's rc: the battery was killed at LD_HARD: the scorer reads the line and prints TRUNCATED / NOT SHOWN in place of HOLDS
     { echo; echo "LD-BATTERY-TRUNCATED at LD_HARD $(date +%s)"; } >> "$dir/ld.log"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the battery hit LD_HARD (LD-BATTERY-TRUNCATED in $dir/ld.log)"
   fi
-  { python3 ./s_rejoin.py score "$bplan" "$dir/ld.log"; python3 ./s_rejoin.py stops "$bplan" "$dir/ld.log"; } > "$dir/score.txt" 2>&1
+  python3 ./s_rejoin.py score "$bplan" "$dir/ld.log" > "$dir/score.txt" 2>&1
+  _src=$?
+  if [ "$_src" != 0 ] || ! grep -aq '^REJOINSTAGE' "$dir/score.txt"; then      # a scorer fault is its own abort, never a label
+    grep -aq '^ABORT-SCORE' "$dir/score.txt" || echo "ABORT-SCORE stage=$name plan=$bplan scorer rc=$_src without a REJOINSTAGE line" >> "$dir/score.txt"
+    touch "$dir/ABORT-SCORE"; era "ABORT-SCORE stage $name: $(grep -a '^ABORT-SCORE' "$dir/score.txt" | head -1 | cut -c1-300)"; return 1
+  fi
+  python3 ./s_rejoin.py stops "$bplan" "$dir/ld.log" >> "$dir/score.txt" 2>&1
   [ "$brc" = "0" ] && python3 ./plan_rejoin.py check "$bplan" "$dir/ld.log" && ok=1
   era "LD-ALL stage $name end ok=$ok $(grep -aE '^REJOINSTAGE' "$dir/score.txt" | head -1 | cut -c1-200)"
   [ -e "$dir/TRUNCATED" ] && return 7      # cut at LD_HARD: scored (never HOLDS), not a failure
@@ -130,6 +157,7 @@ stagerj() { # name
 # ── 5. the session ──
 RJ_RC=(); RJ_BAD=(); RJ_CUT=()
 if [ "$REHEARSE" = 1 ]; then
+  rj_realtc_check
   for _st in "${RJ_STAGES[@]}"; do
     stagerj "$_st"; _rc=$?
     [ "$_rc" = "2" ] && continue
