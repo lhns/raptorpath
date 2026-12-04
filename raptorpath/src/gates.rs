@@ -228,11 +228,19 @@ pub struct RuntimeGates {
     // ── Instruments (ADR-0052; observation only) ──
     /// `RWM_DIAG` (off): the transport-ceiling / recovery-plane `[DIAG]`.
     pub diag: bool,
-    /// `RWM_HOFF_GATE` (off): the sender hand-off gate (paper §6.8) -- a
-    /// default-off EXPERIMENT ARM, not a dial: nothing in the gate reads a
+    /// `RWM_HOFF_GATE` (on; `=0` restores the legacy no-gate sender, ADR-0086): the
+    /// sender hand-off gate (paper §6.8), not a dial: nothing in the gate reads a
     /// hint, δ or ρ. Arms the `RouteProbe` window read, the owner's republish
     /// timer and the producer's gate-pause poll (`net::hoff_gate`).
     pub hoff_gate: bool,
+    /// `RWM_HOFF_TIMER_WANTED` (off): variant F1 of the gate (paper §6.8) -- the
+    /// owner arms its republish timer only while the producer's last look found
+    /// the path closed. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
+    pub hoff_timer_wanted: bool,
+    /// `RWM_HOFF_TIMER_FOLLOW` (off): variant F2 of the gate (paper §6.8) -- the
+    /// owner's republish deadline follows its last full publish, and τ̂_o is timed
+    /// from that publish. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
+    pub hoff_timer_follow: bool,
     /// `RWM_ACKDIAG` (off): per-path ack-cadence gauge (`[ACKDIAG]`).
     pub ackdiag: bool,
     /// `RWM_RTT_DUMP` (off): raw RTT sample stream (`[RTTDUMP]`).
@@ -285,7 +293,7 @@ pub struct RuntimeGates {
     pub rstar_tail: bool,
     /// `RWM_RS_TRACE`: the Copa rate-sample trace threshold (0 = off).
     pub rs_trace: f64,
-    /// `RWM_QUIC_CC`, raw (the substrate controller choice; parsed in quic.rs).
+    /// `RWM_QUIC_CC`, raw (the substrate controller choice; parsed in quic.rs; unset = bbr_rs, ADR-0086).
     pub quic_cc: Option<String>,
     /// `RWM_MTU_FLOOR`, raw (parsed in quic.rs).
     pub mtu_floor_raw: Option<String>,
@@ -388,7 +396,9 @@ impl RuntimeGates {
             recv_request_law: env_flag("RWM_RECV_REQUEST_LAW", false),
             rank_feedback: env_flag("RWM_RANK_FEEDBACK", false),
             diag: env_flag("RWM_DIAG", false),
-            hoff_gate: env_flag("RWM_HOFF_GATE", false),
+            hoff_gate: env_flag("RWM_HOFF_GATE", true),
+            hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
+            hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
@@ -464,7 +474,7 @@ impl RuntimeGates {
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
+             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
             b(self.unified), b(self.unified_shed), b(self.taper_r),
             b(self.astar_anchor), b(self.mstar_anchor),
             b(self.honest_anchor),
@@ -499,7 +509,7 @@ impl RuntimeGates {
             b(self.succ_dump), self.succ_dump_max,
             b(self.walldiag), b(self.cpuprof), b(self.rdiag),
             if self.rtobs_deep { "2" } else { b(self.rtobs) },
-            b(self.fdiag), b(self.trace), b(self.pfrac), b(self.hoff_gate),
+            b(self.fdiag), b(self.trace), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
         )

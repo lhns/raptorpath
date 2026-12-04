@@ -13,7 +13,7 @@ mod cc_sim;
 pub mod io_owner;
 mod l0_netem;
 mod protocol;
-mod quic;
+pub(crate) mod quic;
 mod rcvbuf;
 pub mod session;
 

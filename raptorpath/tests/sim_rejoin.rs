@@ -685,3 +685,54 @@ fn t_o1s_c2s_return_is_the_same_under_each_quic_controller() {
         assert!(max_age + 1_500 <= 6_000, "{name}: client age reached {max_age} ms");
     }
 }
+
+/// The new default (bbr_rs + the hand-off gate, ADR-0086) with leg rejoin: a long client-to-server outage at
+/// N = 1 no longer ends the session. Without rejoin the default died at about 20.4-30 s outages (the peer's
+/// 30 s idle timeout, with the window full of unacked data); the stock controller completed. The same cell as
+/// the O1s cells (hint auto, reliable, no env at all, seed 301) with D = 27 s and D = 22 s: the transfer
+/// completes, each end dies at most once (one outage is one death) and its generation is 1 after the swap, and
+/// the return is prompt: the first client-to-server datagram reaches the server within 0.5 s of the outage end
+/// (the trace, about 45 ms), the client (250 ms ticks) is active again within 0.5 s, and the server (its sender
+/// loop ticks every 2 s while idle, so its readout is coarse) within `BACK_MS`.
+#[test]
+fn t_outage_survival_at_n1_27s_and_22s_complete_under_the_default() {
+    for (d, port) in [(27.0, 47_950u16), (22.0, 47_951)] {
+        let mut c = Cell::new(1, port).black(0, "c2s", T_B, d);
+        c.hint = "auto";
+        c.reliable = true;
+        let r = c.run();
+        assert_complete(&r);
+        let t_e_ms = ((T_B + d) * 1000.0) as u64;
+        // The first c>s datagram delivered after t_e (trace: `<us> RX c>s ...`).
+        let first_rx_ms = r
+            .trace
+            .lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split(' ').collect();
+                (f.len() > 2 && f[1] == "RX" && f[2] == "c>s").then(|| f[0].parse::<u64>().ok()).flatten()
+            })
+            .map(|us| us / 1000)
+            .find(|&ms| ms >= t_e_ms)
+            .unwrap_or_else(|| panic!("D={d}: no c>s datagram after t_e"));
+        println!("[SURVIVE] D={d} first c>s arrival {} ms after t_e", first_rx_ms - t_e_ms);
+        assert!(first_rx_ms - t_e_ms <= 500, "D={d}: first c>s arrival {} ms after t_e", first_rx_ms - t_e_ms);
+        let mut died_ends = 0;
+        for (side, bound) in [("c", 500), ("s", BACK_MS)] {
+            let t = ticks(&r, side, 0);
+            let last = t.last().unwrap_or_else(|| panic!("D={d}: no [LIVE] line at {side}"));
+            let (deaths, gen, swaps) = (last.u("deaths"), last.u("gen"), last.u("swap_live"));
+            let back = back_at(&t, t_e_ms).map(|b| b.saturating_sub(t_e_ms));
+            println!("[SURVIVE] D={d} side={side} deaths={deaths} gen={gen} swap_live={swaps} back_after_t_e_ms={back:?}");
+            assert!(deaths <= 1, "D={d} side {side}: one outage counted {deaths} deaths:
+{:#?}", changes(&r, side));
+            if deaths == 1 {
+                died_ends += 1;
+                assert_eq!(gen, 1, "D={d} side {side}: generation after one death");
+                let back = back.unwrap_or_else(|| panic!("D={d} side {side}: the leg never came back after t_e = {t_e_ms} ms"));
+                assert!(back <= bound, "D={d} side {side}: leg back {back} ms after t_e, bound {bound} ms");
+            }
+        }
+        // Rule 1: the outage executed (at least one end saw the leg die).
+        assert!(died_ends >= 1, "D={d}: no end saw the leg die: the outage did not execute");
+    }
+}

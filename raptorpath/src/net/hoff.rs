@@ -393,7 +393,10 @@ impl HoffGauge {
         let mut outstanding = 0.0;
         let gate_on = gate.as_deref().is_some_and(|g| g.on());
         let wakes = gate.as_deref().map_or(0, |g| g.owner_timer_wakes());
-        let idle = if gate_on { format!(" owner_timer_idle={}", gate.as_deref().map_or(0, |g| g.owner_timer_idle())) } else { String::new() };
+        let mut idle = if gate_on { format!(" owner_timer_idle={}", gate.as_deref().map_or(0, |g| g.owner_timer_idle())) } else { String::new() };
+        if let Some(g) = gate.as_deref().filter(|g| g.on() && g.timer_wanted()) {
+            idle.push_str(&format!(" timer_wanted=1 owner_nudges={}", g.owner_nudges()));
+        }
         for id in ids {
             let st = self.paths.get_mut(&id).expect("id from keys");
             let (cur, prev) = (st.last, st.prev);
@@ -528,8 +531,9 @@ fn witness_fields(r: &super::hoff_gate::GateRow) -> String {
     });
     let ab = r.ack_bind.map_or("-".to_string(), |v| format!("{v:.3}"));
     format!(
-        " fs_over={} fs_over_cs={oc}/{os} fs_bypass={d}/{t}/{s}/{c} ex_max={ex} ex_n={xc}/{xr}/{xp} fs_n={} beta_max={bm} b_max={} u_over={} ack_bind={ab} beta_q={bq} own_gap_max={}us pend_max={}",
-        r.fs_over, r.fs_n, r.b_max, r.u_over, r.own_gap_max_us, r.pend_max
+        " fs_over={} fs_over_cs={oc}/{os} fs_bypass={d}/{t}/{s}/{c} ex_max={ex} ex_n={xc}/{xr}/{xp} fs_n={} beta_max={bm} b_max={} u_over={} ack_bind={ab} beta_q={bq} own_gap_max={}us pend_max={} tau_o_floor_bind={:.3}{}",
+        r.fs_over, r.fs_n, r.b_max, r.u_over, r.own_gap_max_us, r.pend_max, r.tau_o_floor_bind,
+        r.unarmed_ref.map_or(String::new(), |n| format!(" unarmed_ref={n}"))
     )
 }
 

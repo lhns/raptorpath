@@ -55,6 +55,16 @@ impl Scenario {
             env: vec![],
         }
     }
+
+    /// The pre-ADR-0086 default (`RWM_QUIC_CC=bbr`, no hand-off gate). For the
+    /// scenarios whose pinned numbers were calibrated on it: the flipped
+    /// default (bbr_rs plus the gate) moves them, and the divergence each one
+    /// bounds is not about the controller. Each caller says which pin it is.
+    pub fn legacy_default(mut self) -> Self {
+        self.env.push(("RWM_QUIC_CC", "bbr".into()));
+        self.env.push(("RWM_HOFF_GATE", "0".into()));
+        self
+    }
 }
 
 pub struct ChildRun {
@@ -195,6 +205,7 @@ pub fn run(sc: &Scenario) -> ChildRun {
     let log = raw
         .lines()
         .filter(|l| !(l.contains("RCVBUF") || l.contains("finished in") || l.starts_with("[SIM] ") || l.starts_with("[SIMW] ") || l.starts_with("[SIMWD]")))
+        .map(host_independent)
         .collect::<Vec<_>>()
         .join("\n");
     let run = ChildRun {
@@ -416,7 +427,7 @@ pub fn child() {
     println!("{}", raptorpath::gates::get().echo_line());
     // The transport controller the run read: the resolved gate value that
     // `transport/quic.rs` `quic_cc_mode` selects on (its own echo is an
-    // `info!` the sim child has no subscriber for). `-` = unset (quinn's BBR).
+    // `info!` the sim child has no subscriber for). `-` = unset (the bbr_rs default, ADR-0086).
     println!("[FSCC] quic_cc={}", raptorpath::gates::get().quic_cc.as_deref().unwrap_or("-"));
     let w =raptorpath::sim::witness();
     println!("[SIMW] rand_fills={} token_aead={}{wallchk}", w.rand_fills, w.token_aead);
@@ -425,6 +436,21 @@ pub fn child() {
         wall0.elapsed().as_secs_f64(),
         net.events.load(Relaxed)
     );
+}
+
+/// Drops the two diagnostic fields that read the host, not the seed, so the
+/// cross-OS log diff stays a determinism check once bbr_rs and the gate are the
+/// default (ADR-0086): `[QCC]`'s `qcns=` (the wall-clock cost of the controller
+/// read, ns) and `[CTLD]`'s `rxdrop<path>=` (the kernel socket drop counter,
+/// Linux only). Other lines pass untouched.
+fn host_independent(l: &str) -> String {
+    if !(l.contains(" qcns=") || l.contains(" rxdrop")) {
+        return l.to_string();
+    }
+    l.split_whitespace()
+        .filter(|t| !(t.starts_with("qcns=") || (t.starts_with("rxdrop") && t.contains('='))))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 // ── Paced source ─────────────────────────────────────────────────────────

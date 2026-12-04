@@ -763,7 +763,7 @@ fn hoff_line_prints_the_witness_fields_only_when_armed() {
         " ex_n=0/0/0 fs_n=0 ",
         " beta_q=53.83/53.83/53.83 ",
         " own_gap_max=7000us ",
-        " pend_max=1010]",
+        " pend_max=1010 tau_o_floor_bind=0.000]",
     ] {
         assert!(l.contains(f), "missing {f}: {l}");
     }
@@ -937,7 +937,8 @@ fn the_site_decides_and_emit_source_spends_that_decision() {
     let e = flat(include_str!("emit_source.rs"));
     let m = flat(include_str!("mod.rs"));
     assert!(!e.contains("open_live()"), "emit_source re-reads the views");
-    assert!(e.contains("hg.granted()"));
+    assert_eq!(e.matches("hg.is_granted(id)").count(), 2, "both placements spend the site's decision");
+    assert!(!e.contains("open.contains(&id)"), "placement builds the granted set per send");
     assert!(m.contains("ifhg.on()&&!hg.check_live(tun.has_queued())"), "the burst loop decides before it reads");
     assert!(!m.contains("tun.has_queued()&&!hg.check_live"), "the burst-loop check is skipped on an empty-looking intake");
     assert!(m.contains("let _ = hg.check_live(false); hg.set_bypass(Some(hoff_gate::Bypass::Timer))".replace(' ', "").as_str()));
@@ -1099,9 +1100,9 @@ fn the_decision_read_loads_its_inputs_only_and_agrees_with_the_full_read() {
 fn per_decision_sites_use_the_lean_read_and_the_turn_sites_the_full_one() {
     let g = flat(include_str!("hoff_gate.rs"));
     assert!(g.contains("fncheck_live(&mutself,waiting:bool)->bool{letins=self.read_decisions();"));
-    assert!(g.contains("fnopen_live(&mutself)->Vec<u32>{letins=self.read_decisions();"));
-    assert!(g.contains("letins=self.read_all();letparked=self.begin_turn(") || g.contains("letins=self.read_all();letpaused=self.begin_turn("));
-    assert!(g.contains("letmutins=self.read_all();for((_,i),(_,v))inins.iter_mut()"), "end_turn_live keeps the full read");
+    assert!(!g.contains("fnopen_live("), "the second per-send read is gone (placement spends the decision)");
+    assert!(g.contains("letins=ifself.gauges{self.read_all()}else{self.read_decisions()};letpaused=self.begin_turn("), "the turn top reads in full only for the gauges");
+    assert!(g.contains("letmutins=ifself.gauges{self.read_all()}else{self.read_decisions()};ifself.gauges{for((_,i),(_,v))inins.iter_mut()"), "end_turn_live keeps the full read under the gauges");
 }
 
 /// Host ns per read, for the record (run with `--ignored --nocapture`); asserts nothing.
@@ -1160,4 +1161,696 @@ fn the_owner_counts_idle_timer_wakes_through_the_rule() {
     let o = flat(include_str!("../transport/io_owner.rs"));
     assert!(o.contains("timer_wake_idle(timer_fired,full)"));
     assert!(o.contains("timer_idle.fetch_add(1,Relaxed)"));
+}
+
+// ── gate-cpu (a): the gauges ride RWM_DIAG, the law inputs ride the gate ────
+
+/// With the gate on and `RWM_DIAG` off the view counts what the law reads
+/// (staged, staged bytes) and not the `[HOFF]`-only kinds; `RWM_DIAG` counts both;
+/// neither switch counts nothing.
+#[test]
+fn hoff_counters_count_the_law_with_the_gate_and_the_gauges_with_diag_only() {
+    use crate::transport::io_owner::HoffCounters;
+    use std::sync::atomic::Ordering::Relaxed;
+    let gate_only = HoffCounters::new(true, false);
+    gate_only.count_stage(SendKind::First, 1233);
+    assert_eq!((gate_only.staged.load(Relaxed), gate_only.staged_bytes.load(Relaxed)), (1, 1233));
+    assert_eq!(gate_only.staged_kind[0].load(Relaxed), 0, "a gauge-only counter counted with RWM_DIAG off");
+    let diag = HoffCounters::new(false, true);
+    assert!(diag.on && diag.gauge, "RWM_DIAG implies the law counters");
+    diag.count_stage(SendKind::Resend, 500);
+    assert_eq!((diag.staged.load(Relaxed), diag.staged_kind[1].load(Relaxed)), (1, 1));
+    let off = HoffCounters::new(false, false);
+    off.count_stage(SendKind::First, 1233);
+    assert_eq!((off.staged.load(Relaxed), off.staged_kind[0].load(Relaxed)), (0, 0));
+}
+
+/// The writer groups never share a 128-byte block: the producer's staged count, the
+/// driver's flight counters and the owner's hand count sit on separate lines.
+#[test]
+fn hoff_counters_writer_groups_sit_on_separate_lines() {
+    use crate::transport::io_owner::HoffCounters;
+    let h = HoffCounters::new(true, true);
+    let base = &h as *const _ as usize;
+    let off = |p: *const std::sync::atomic::AtomicU64| p as usize - base;
+    let producer = [off(&h.staged), off(&h.staged_bytes), off(&h.staged_kind[3])];
+    let driver = [off(&h.qinfl), off(&h.qsent), off(&h.qacked), off(&h.qwin)];
+    let owner = [off(&h.timer_wakes), off(&h.handed), off(&h.quinn_discards)];
+    let far = |a: &[usize], b: &[usize]| a.iter().all(|x| b.iter().all(|y| x.abs_diff(*y) >= 128));
+    assert!(far(&producer, &driver) && far(&producer, &owner) && far(&driver, &owner), "{producer:?} {driver:?} {owner:?}");
+    let flags = &h.on as *const bool as usize - base;
+    assert!(producer.iter().chain(&driver).chain(&owner).all(|x| x.abs_diff(flags) >= 128), "the read-only flags share a line with a writer");
+}
+
+/// What `HoffGauge::read_decision` loads of a full reading (the decision's inputs).
+fn lean_of(i: &PathIn) -> PathIn {
+    PathIn {
+        staged: i.staged,
+        staged_bytes: i.staged_bytes,
+        tx: i.tx,
+        cwnd: i.cwnd,
+        qwin: i.qwin,
+        srtt_us: i.srtt_us,
+        dropped: i.dropped,
+        quinn_discards: i.quinn_discards,
+        ..PathIn::default()
+    }
+}
+
+/// Gauges off, the gate takes the same decisions as with them on (open/closed, the
+/// grants placement spends, the latched spare), over a two-leg run that closes,
+/// refuses, ends on a full store and reopens; and it keeps no window state.
+#[test]
+fn gate_decisions_are_identical_with_the_gauges_off() {
+    let mut on = lg();
+    let mut off = lg();
+    off.set_gauges(false);
+    for k in 1..=200u64 {
+        let b0 = (k * 7) % 70; // leg 0 β ≈ 53.8: open below, closed above
+        let b1 = (k * 3) % 20; // leg 1 β ≈ 12.3
+        let ins = [(0u32, pin(b0, 280_000, 22_000)), (1u32, pin(b1, 60_000, 22_000))];
+        let lean = ins.map(|(id, i)| (id, lean_of(&i)));
+        let (waiting, store) = (k % 5 != 0, k % 11 == 0);
+        assert_eq!(on.begin_turn(1000 * k, waiting, store, &ins), off.begin_turn(1000 * k, waiting, store, &lean), "turn {k}");
+        assert_eq!(on.check(waiting, &ins), off.check(waiting, &lean), "turn {k}");
+        assert_eq!(on.granted(), off.granted(), "turn {k}");
+        if let Some(&p) = on.granted().first() {
+            on.stage_first_send(p);
+            off.stage_first_send(p);
+        }
+        for id in [0u32, 1] {
+            assert_eq!(on.spare_of(id), off.spare_of(id), "turn {k} path {id}");
+        }
+        assert_eq!(on.spare_all(), off.spare_all(), "turn {k}");
+        on.end_turn(&ins);
+    }
+    let r = off.take_row(0).unwrap();
+    assert!(r.beta_max.is_none() && r.b_max == 0 && r.beta_q.is_none() && r.pend_max == 0, "{r:?}");
+    assert!(on.take_row(0).unwrap().beta_max.is_some());
+}
+
+/// The turn sites read the decision's inputs only, and skip the end-of-turn gauge read,
+/// when the gauges are off; the sender switches them with `RWM_DIAG`; the owner's and
+/// the probe's gauge-only writes ride `gauge`, the law's ride `on`.
+#[test]
+fn gauge_only_work_is_wired_behind_diag() {
+    let g = flat(include_str!("hoff_gate.rs"));
+    assert!(g.contains("letins=ifself.gauges{self.read_all()}else{self.read_decisions()};letpaused=self.begin_turn("));
+    assert!(g.contains("if!self.gauges&&!self.timer_wanted{return;//theendoftheturnreadsonlygaugesandF1'slastlook}"));
+    assert!(g.contains("letcut=self.gauges&&self.spare_all()<=0.0;"));
+    let m = flat(include_str!("mod.rs"));
+    assert!(m.contains("hg.set_gauges(pol.diag_on);"));
+    let o = flat(include_str!("../transport/io_owner.rs"));
+    // The byte counters count through `RouteProbe::count`, whose first line is the `gauge` gate.
+    assert!(o.contains("leth=&self.view.hoff;if!h.gauge{return;}"));
+    for w in ["self.count(bytes,|p|&mutp.sent,|h|&h.qsent)", "self.count(bytes,|p|&mutp.acked,|h|&h.qacked)", "self.count(lost_bytes,|p|&mutp.lost,|h|&h.qlost)", "ifh.on{h.qwin.store(self.inner.window(),Relaxed);}ifh.gauge{h.qinfl.store("] {
+        assert!(o.contains(w), "{w}");
+    }
+    assert!(o.contains("ifview.hoff.gauge{view.hoff.timer_wakes.fetch_add(1,Relaxed);}"));
+    assert!(o.contains("ifview.hoff.gauge&&crate::net::hoff_gate::timer_wake_idle(timer_fired,full)"));
+    assert!(o.contains("iflet(Some(t),true)=(t_work,view.hoff.gauge){"));
+    assert!(o.contains("ifself.route_obs&&self.current(){ifself.view.owner_thread.load(Relaxed)==thread_token()"));
+    assert!(o.contains("hoff:HoffCounters::new(gate,diag)"));
+    assert!(o.contains("Self::with_gates(path,side,crate::gates::get().hoff_gate,crate::gates::get().diag)"));
+    let q = flat(include_str!("../transport/quic.rs"));
+    assert!(q.contains("g.rtobs||g.diag||g.hoff_gate,g.rtobs||g.diag,symbol_size"), "the gate alone does not count the driver witness");
+}
+
+// ── gate-cpu (b): variant F1, the owner's timer only while the last look was closed ──
+
+/// The owner's arming rule under each variant: the default always lets the hand − tx
+/// test decide; F1 also needs `wanted`.
+#[test]
+fn f1_arms_the_owner_only_while_wanted() {
+    use super::hoff_gate::owner_armed;
+    assert!(owner_armed(false, false) && owner_armed(false, true), "default: the rule decides");
+    assert!(owner_armed(true, true) && !owner_armed(true, false), "F1: only while the last look was closed");
+    assert!(!owner_republishes(owner_armed(true, false), 1001, 0, 1000), "F1 with an open look: no timer");
+    assert!(owner_republishes(owner_armed(true, true), 1001, 0, 1000));
+}
+
+/// The last look: wanted follows B ≥ β at the look, and a nudge is queued on the
+/// false → true edge only.
+#[test]
+fn f1_last_look_tracks_closed_and_nudges_on_the_edge() {
+    let mut g = lg();
+    g.last_look(&[(0u32, pin(10, 280_000, 22_000)), (1u32, pin(60, 280_000, 22_000))]);
+    assert_eq!((g.wanted(0), g.wanted(1), g.nudges()), (false, true, &[1u32][..]), "β ≈ 53.8");
+    g.last_look(&[(0u32, pin(54, 280_000, 22_000)), (1u32, pin(70, 280_000, 22_000))]);
+    assert_eq!((g.wanted(0), g.wanted(1), g.nudges()), (true, true, &[0u32][..]), "path 1 stays wanted: no second nudge");
+    g.last_look(&[(0u32, pin(53, 280_000, 22_000)), (1u32, pin(0, 280_000, 22_000))]);
+    assert_eq!((g.wanted(0), g.wanted(1), g.nudges()), (false, false, &[][..]));
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Arm {
+    /// Today's owner: armed whenever it holds unsent data.
+    Always,
+    /// F1 as built: armed while the producer's last look of its turn was closed.
+    LastLook,
+    /// F1 as first drafted (reg-handoff-gate §12.3): armed after a refusal, cleared on an admit.
+    Refusal,
+}
+
+/// Owner and producer in virtual µs, no inbound traffic. One first send arrives every
+/// `gap` µs on one path (window `cwnd`, srtt `srtt_us`, L = 4.2 ms); quinn transmits
+/// each datagram 100 µs after the owner hands it. The owner publishes at a drain when
+/// its last publish is ≥ 1 ms old (before quinn has sent the drained datagram, so `tx`
+/// reads short), and arms its timer for `last_full + 1 ms` when the rule holds. The
+/// producer re-polls a closed gate every 2.2 ms. Returns (refusals, repairs at
+/// r_law = 0.25, owner timer wakes) over `n` sources.
+fn owner_model(arm: Arm, cwnd: u64, srtt_us: u64, gap: i64, n: u64) -> (u64, u64, u64) {
+    let mut g = HandoffGate::new(true);
+    g.fix_terms(Terms { tau_o: Some(0.002), l_o: 0.0, tau_p: Some(0.0022), l_p: 0.0 });
+    let (mut staged, mut handed) = (1000u64, 1000u64);
+    let mut sent_at: Vec<i64> = Vec::new();
+    let true_tx = |sent_at: &Vec<i64>, t: i64| 1000 + sent_at.iter().filter(|s| **s <= t).count() as u64;
+    let (mut view_tx, mut last_full) = (1000u64, -10_000i64);
+    let mut timer: Option<i64> = None;
+    let mut wanted = false;
+    let (mut refusals, mut repairs, mut wakes, mut debt) = (0u64, 0u64, 0u64, 0.0f64);
+    let read = |staged: u64, tx: u64| [(0u32, PathIn { staged, staged_bytes: staged * S, tx, cwnd, qwin: cwnd, srtt_us, ..Default::default() })];
+    let armed = |wanted: bool| super::hoff_gate::owner_armed(arm != Arm::Always, wanted);
+    // One owner poll at `t` (a drain, a nudge or a timer fire): publish if stale, then the rule.
+    macro_rules! owner_poll {
+        ($t:expr) => {{
+            let t: i64 = $t;
+            if t - last_full >= 1000 {
+                view_tx = true_tx(&sent_at, t);
+                last_full = t;
+            }
+            if timer.is_none() && owner_republishes(armed(wanted), handed, 0, view_tx) {
+                timer = Some((last_full + 1000).max(t));
+            }
+        }};
+    }
+    macro_rules! fire_until {
+        ($t:expr) => {{
+            while let Some(dl) = timer {
+                if dl > $t {
+                    break;
+                }
+                timer = None;
+                wakes += 1;
+                owner_poll!(dl);
+            }
+        }};
+    }
+    for k in 0..n {
+        let mut t = gap * (k as i64 + 1);
+        loop {
+            fire_until!(t);
+            let ins = read(staged, view_tx);
+            let paused = g.begin_turn(t as u64, true, false, &ins);
+            if !paused && g.check(true, &ins) {
+                break;
+            }
+            refusals += 1;
+            match arm {
+                Arm::Always => {}
+                Arm::LastLook => {
+                    g.last_look(&ins);
+                    wanted = g.wanted(0);
+                }
+                Arm::Refusal => wanted = true,
+            }
+            if arm != Arm::Always {
+                owner_poll!(t); // the nudge
+            }
+            t += 2200;
+        }
+        g.note_first_send(0);
+        debt += r_eff(0.25, g.spare_all());
+        while debt >= 1.0 {
+            debt -= 1.0;
+            repairs += 1;
+        }
+        staged += 1;
+        match arm {
+            Arm::Always => {}
+            Arm::LastLook => {
+                g.last_look(&read(staged, view_tx));
+                wanted = g.wanted(0);
+            }
+            Arm::Refusal => wanted = false, // admitted
+        }
+        handed += 1;
+        sent_at.push(t + 100);
+        owner_poll!(t); // the drain of this turn's flush
+    }
+    (refusals, repairs, wakes)
+}
+
+/// At a call rate (β ≈ 0.58: cwnd 13 563 B, srtt 100 ms, one source per 27 ms) every
+/// first send leaves B = 1 ≥ β with no refusal. Today's owner republishes once per
+/// datagram, so the next source finds B = 0: no refusal, all 250 repairs. F1 on the last
+/// look keeps that exactly. F1 armed only by a refusal lets every next source read the
+/// stale B, be refused, latch spare = 0 and lose its repair: the reason F1 reads the look.
+#[test]
+fn f1_keeps_repair_at_beta_below_one_with_no_inbound_traffic() {
+    let today = owner_model(Arm::Always, 13_563, 100_000, 27_000, 1000);
+    assert_eq!((today.0, today.1), (0, 250), "today: {today:?}");
+    assert!((990..=1000).contains(&today.2), "one wake per datagram: {today:?}");
+    let f1 = owner_model(Arm::LastLook, 13_563, 100_000, 27_000, 1000);
+    assert_eq!(f1, today, "F1 (last look) takes today's decisions and wakes");
+    let draft = owner_model(Arm::Refusal, 13_563, 100_000, 27_000, 1000);
+    assert!(draft.0 >= 990 && draft.1 <= 10, "the refusal-armed draft refuses and cuts repair: {draft:?}");
+}
+
+/// An open gate (β ≈ 53.8: c2 leg 1, B ≤ 1) never arms the owner under F1, where today's
+/// owner wakes once per datagram: the server's window sender and paths with headroom.
+#[test]
+fn f1_an_open_gate_never_wakes_the_owner() {
+    let today = owner_model(Arm::Always, 280_000, 22_000, 5_000, 1000);
+    let f1 = owner_model(Arm::LastLook, 280_000, 22_000, 5_000, 1000);
+    assert_eq!((today.0, today.1), (0, 250));
+    assert!(today.2 >= 990, "today wakes per datagram: {today:?}");
+    assert_eq!(f1, (0, 250, 0), "F1: same decisions, no wake");
+}
+
+/// A gate closed by a stale view reopens with no inbound traffic under F1 too: the
+/// producer's look wants the timer, the nudge arms it, and the reopen stays within
+/// the default rule's 2.2 ms (poll phase 0..1 ms, both timers 1 ms).
+#[test]
+fn f1_reopens_without_inbound_traffic_within_2_2_ms() {
+    for phase in [0, 250, 500, 750, 999] {
+        let t = reopen_us_f1(phase);
+        assert!(t.is_some_and(|t| t <= 2200), "poll phase {phase}: reopened at {t:?} µs");
+    }
+}
+
+/// `reopen_us` with F1's arming: the owner is armed only after a producer look found
+/// the path closed (the look's nudge wakes it at once).
+fn reopen_us_f1(poll_phase: i64) -> Option<i64> {
+    let mut g = lg();
+    let (staged, handed) = (1100u64, 1100u64);
+    let (mut view_tx, mut last_full, mut next_poll) = (1000u64, -500i64, poll_phase);
+    let mut wanted = false;
+    let mut t = 0i64;
+    while t < 100_000 {
+        let true_tx = if t >= 200 { 1100 } else { 1000 };
+        if t >= last_full + 1000 && owner_republishes(super::hoff_gate::owner_armed(true, wanted), handed, 0, view_tx) {
+            view_tx = true_tx;
+            last_full = t;
+        }
+        if t >= next_poll {
+            let i = PathIn { staged, staged_bytes: staged * S, tx: view_tx, cwnd: 280_000, qwin: 280_000, srtt_us: 22_000, ..Default::default() };
+            let paused = g.begin_turn(t as u64, true, false, &[(0, i)]);
+            if !paused {
+                return Some(t);
+            }
+            g.last_look(&[(0, i)]);
+            wanted = g.wanted(0);
+            next_poll = t + 1000;
+        }
+        t += 10;
+    }
+    None
+}
+
+/// Wiring: the arm, the sender's look and nudge, the owner's rule and the command.
+#[test]
+fn f1_is_wired_behind_its_arm() {
+    let gates = flat(include_str!("../gates.rs"));
+    assert!(gates.contains("hoff_timer_wanted:env_flag(\"RWM_HOFF_TIMER_WANTED\",false),"));
+    let p = flat(include_str!("sender_policy.rs"));
+    assert!(p.contains("hoff_timer_wanted:gates.hoff_timer_wanted,"));
+    let m = flat(include_str!("mod.rs"));
+    assert!(m.contains("hg.set_timer_wanted(pol.hoff_timer_wanted);"));
+    assert!(m.contains("hg.end_turn_live();//F1:waketheownerswhoserepublishtimerthisturn'slastlookwants.for&pinhg.nudges(){transport.nudge(&mutst.tx,p);}}transport.flush(&mutst.tx).await;"));
+    let g = flat(include_str!("hoff_gate.rs"));
+    assert!(g.contains("ifself.timer_wanted{self.last_look(&ins);"));
+    assert!(g.contains("ifv.hoff.wanted.load(Relaxed)!=w{v.hoff.wanted.store(w,Relaxed);ifw{self.nudges.push(*id);"), "the nudge follows the view's flag (a reconnected path's fresh view)");
+    assert!(g.contains("letmutins=ifself.gauges{self.read_all()}else{self.read_decisions()};"), "F1 alone reads the decision's inputs at the end");
+    let o = flat(include_str!("../transport/io_owner.rs"));
+    assert!(o.contains("lettimer_wanted=crate::gates::get().hoff_timer_wanted;"));
+    assert!(o.contains("crate::net::hoff_gate::owner_armed(timer_wanted,view.hoff.wanted.load(Relaxed))&&!gen_lost,"), "one composed arming condition: the F1 arm and a lost generation (C1)");
+    assert!(o.contains("IoCmd::Nudge=>dirty=true,"), "a nudge publishes a stale view before the timer arms");
+    assert!(o.contains("ifstd::mem::take(&muts.nudge)&&s.data.is_empty()&&s.ctrl.is_empty(){let_=s.io.tx.send(IoCmd::Nudge).await;}"));
+}
+
+// ── gate-cpu: host micro-bench (run with `--ignored --nocapture`; asserts nothing) ──
+
+/// Host ns for the gate's per-turn and per-send work with the gauges on and off,
+/// and for a producer counter add with a writer on the same cache line or not.
+/// A second thread stands in for quinn's driver and the owner, writing the
+/// view's counters the way they do in vivo. The figures price the gate-cpu items;
+/// they are not a VM measurement.
+#[test]
+#[ignore]
+fn gate_cpu_host_bench() {
+    use crate::transport::io_owner::PathView;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    let views: Vec<(u32, Arc<PathView>)> = (0..2u32).map(|id| (id, PathView::new(id, "client"))).collect();
+    for (_, v) in &views {
+        v.hoff.qwin.store(280_000, Relaxed);
+        v.hoff.staged.store(1000, Relaxed);
+        v.hoff.staged_bytes.store(1000 * S, Relaxed);
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let (views, stop) = (views.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let mut k = 0u64;
+            while !stop.load(Relaxed) {
+                for (_, v) in &views {
+                    let h = &v.hoff;
+                    h.qsent.fetch_add(1233, Relaxed);
+                    h.qacked.fetch_add(1233, Relaxed);
+                    h.handed.fetch_add(1, Relaxed);
+                    if k % 16 == 0 {
+                        h.qwin.store(280_000 + k % 1000, Relaxed);
+                        h.end_acks.fetch_add(1, Relaxed);
+                    }
+                }
+                k += 1;
+            }
+        })
+    };
+    let n = 400_000u64;
+    let time = |f: &mut dyn FnMut(u64)| {
+        let t = std::time::Instant::now();
+        for k in 0..n {
+            f(k);
+        }
+        t.elapsed().as_nanos() as f64 / n as f64
+    };
+    let mut turn = |gauges: bool| {
+        let mut g = lg();
+        g.set_gauges(gauges);
+        time(&mut |k| {
+            let ins: Vec<(u32, PathIn)> = views
+                .iter()
+                .map(|(id, v)| (*id, if gauges { HoffGauge::read(v) } else { HoffGauge::read_decision(v) }))
+                .collect();
+            std::hint::black_box(g.begin_turn(1000 * (k + 1), true, false, &ins));
+            if gauges {
+                let ins: Vec<(u32, PathIn)> = views.iter().map(|(id, v)| (*id, HoffGauge::read(v))).collect();
+                for (_, v) in &views {
+                    std::hint::black_box(v.hoff.own_gap_max_us.swap(0, Relaxed));
+                }
+                g.end_turn(&ins);
+            }
+        })
+    };
+    let (turn_on, turn_off) = (turn(true), turn(false));
+    let mut g = lg();
+    let ins: Vec<(u32, PathIn)> = views.iter().map(|(id, v)| (*id, HoffGauge::read_decision(v))).collect();
+    g.begin_turn(1000, true, false, &ins);
+    let per_send_vec = time(&mut |_| {
+        let ins: Vec<(u32, PathIn)> = views.iter().map(|(id, v)| (*id, HoffGauge::read_decision(v))).collect();
+        std::hint::black_box(g.check(true, &ins));
+        let open = g.granted();
+        std::hint::black_box([0u32, 1].iter().filter(|id| open.contains(id)).count());
+    });
+    let per_send_set = time(&mut |_| {
+        let ins: Vec<(u32, PathIn)> = views.iter().map(|(id, v)| (*id, HoffGauge::read_decision(v))).collect();
+        std::hint::black_box(g.check(true, &ins));
+        std::hint::black_box([0u32, 1].iter().filter(|id| g.is_granted(**id)).count());
+    });
+    stop.store(true, Relaxed);
+    writer.join().unwrap();
+    // False sharing: a producer add with a writer on the same 64-byte line, or 128 bytes away.
+    #[repr(C, align(128))]
+    struct Lines([AtomicU64; 32]);
+    let lines = Arc::new(Lines(std::array::from_fn(|_| AtomicU64::new(0))));
+    let mut add_with_writer_at = |j: usize| {
+        let stop = Arc::new(AtomicBool::new(false));
+        let w = {
+            let (lines, stop) = (lines.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Relaxed) {
+                    lines.0[j].fetch_add(1, Relaxed);
+                }
+            })
+        };
+        let ns = time(&mut |_| {
+            lines.0[0].fetch_add(1, Relaxed);
+            lines.0[1].fetch_add(1233, Relaxed);
+        });
+        stop.store(true, Relaxed);
+        w.join().unwrap();
+        ns
+    };
+    let (shared, apart) = (add_with_writer_at(3), add_with_writer_at(16));
+    println!(
+        "GATECPU-BENCH turn(2 paths) gauges on {turn_on:.0} ns, off {turn_off:.0} ns; \
+         send check+granted() {per_send_vec:.0} ns, check+is_granted {per_send_set:.0} ns; \
+         producer staged+bytes adds with a writer on the line {shared:.1} ns, 128 B away {apart:.1} ns"
+    );
+}
+
+// ── gate-cpu round 2: F2, the deadline follows the last publish ─────────────
+
+/// The owner's timer alone, in virtual µs, while it holds unsent data for the whole
+/// horizon. Activity (an inbound batch) reaches the owner every `act` µs (0: none)
+/// and publishes when the snapshot is ≥ 1 ms old; it is served before a timer due in
+/// the same µs. The timer fires `lat` µs after its deadline (tokio's ms wheel). Returns
+/// (wakes, idle wakes, τ̂_o samples, the largest view age at a fire or a decision read).
+fn owner_timer_model(follow: bool, act: i64, lat: i64, horizon: i64) -> (u64, u64, Vec<i64>, i64) {
+    use super::hoff_gate::{publish_rearms, timer_wait_origin};
+    let (mut last_full, mut armed): (i64, Option<(i64, i64)>) = (0, None);
+    let (mut wakes, mut idle, mut waits, mut age_max) = (0u64, 0u64, Vec::new(), 0i64);
+    // one owner poll at `t`: `dirty` = it did I/O; the timer branch sets `fired`
+    let mut poll = |t: i64, fired: Option<(i64, i64)>, last_full: &mut i64, armed: &mut Option<(i64, i64)>| {
+        if let Some((t0, _)) = fired {
+            wakes += 1;
+            waits.push(t - timer_wait_origin(follow, t0, *last_full));
+        }
+        let full = t - *last_full >= 1000;
+        if fired.is_some() && !full {
+            idle += 1;
+        }
+        if full {
+            *last_full = t;
+        }
+        if publish_rearms(follow, full) {
+            *armed = None;
+        }
+        if armed.is_none() && owner_republishes(true, 1, 0, 0) {
+            *armed = Some((t, *last_full + 1000));
+        }
+    };
+    poll(0, None, &mut last_full, &mut armed);
+    for t in 1..=horizon {
+        if act > 0 && t % act == 0 {
+            poll(t, None, &mut last_full, &mut armed);
+        }
+        if let Some((t0, dl)) = armed {
+            if t >= dl + lat {
+                age_max = age_max.max(t - last_full);
+                armed = None;
+                poll(t, Some((t0, dl)), &mut last_full, &mut armed);
+            }
+        }
+        age_max = age_max.max((t - last_full).min(1000 + lat));
+    }
+    (wakes, idle, waits, age_max)
+}
+
+/// Today's deadline is set at arming, so an activity publish that lands between the
+/// deadline and the late fire leaves a wake that publishes nothing (68v: about a third
+/// of wakes). F2 re-arms from every full publish: no idle wake, never fewer publishes,
+/// and the view is never older at a fire than today's bound (1 ms + the timer's lateness).
+#[test]
+fn f2_removes_idle_wakes_and_keeps_the_staleness_bound() {
+    for (act, lat) in [(700i64, 1000i64), (300, 2000), (1100, 1500), (250, 970)] {
+        let today = owner_timer_model(false, act, lat, 200_000);
+        let f2 = owner_timer_model(true, act, lat, 200_000);
+        assert!(today.1 > 0, "act {act} lat {lat}: the model shows today's idle wakes: {:?}", (today.0, today.1));
+        assert_eq!(f2.1, 0, "act {act} lat {lat}: F2 left idle wakes ({} of {})", f2.1, f2.0);
+        assert!(f2.0 + today.1 <= today.0, "act {act} lat {lat}: F2 wakes {} against today's {} less {} idle", f2.0, today.0, today.1);
+        assert!(f2.3 <= 1000 + lat && today.3 <= 1000 + lat, "act {act} lat {lat}: view age {} / {}", today.3, f2.3);
+        assert!(f2.2.iter().all(|w| *w >= 1000 + lat), "F2 times τ̂_o from the last publish: {:?}", &f2.2[..f2.2.len().min(5)]);
+    }
+}
+
+/// With no inbound traffic (the reopen case of §6.8) F2 is today's timer exactly:
+/// the same wakes and the same τ̂_o samples.
+#[test]
+fn f2_is_todays_timer_without_inbound_traffic() {
+    let today = owner_timer_model(false, 0, 1970, 100_000);
+    let f2 = owner_timer_model(true, 0, 1970, 100_000);
+    assert_eq!(today, f2);
+    assert!(today.0 > 30 && today.1 == 0 && today.2.iter().all(|w| *w == 2970), "{:?}", (today.0, today.1));
+}
+
+/// The rule's two pure parts.
+#[test]
+fn f2_rearms_on_a_full_publish_and_times_from_it() {
+    use super::hoff_gate::{publish_rearms, timer_wait_origin};
+    assert!(publish_rearms(true, true));
+    assert!(!publish_rearms(true, false) && !publish_rearms(false, true) && !publish_rearms(false, false));
+    assert_eq!((timer_wait_origin(false, 7, 3), timer_wait_origin(true, 7, 3)), (7, 3));
+}
+
+/// Wiring: the arm and the owner's two uses.
+#[test]
+fn f2_is_wired_behind_its_arm() {
+    let gates = flat(include_str!("../gates.rs"));
+    assert!(gates.contains("hoff_timer_follow:env_flag(\"RWM_HOFF_TIMER_FOLLOW\",false),"));
+    let o = flat(include_str!("../transport/io_owner.rs"));
+    assert!(o.contains("lettimer_follow=crate::gates::get().hoff_timer_follow;"));
+    assert!(o.contains("letsince=crate::net::hoff_gate::timer_wait_origin(timer_follow,t0,last_full);view.hoff.timer_wait.record(since.clock_elapsed()"));
+    assert!(o.contains("ifcrate::net::hoff_gate::publish_rearms(timer_follow,full){republish=None;"));
+}
+
+// ── gate-cpu round 2: bind gauges for τ̂_o's floor and F1's unarmed refusals ──
+
+/// `tau_o_floor_bind`: the share of turns whose τ̂_o sat at its 1 ms floor (no sample
+/// counts as the floor).
+#[test]
+fn tau_o_floor_bind_is_the_share_of_turns_at_the_floor() {
+    use super::hoff_gate::tau_o_at_floor;
+    assert!(tau_o_at_floor(None) && tau_o_at_floor(Some(0.001)) && !tau_o_at_floor(Some(0.00105)));
+    let ins = [(0u32, pin(10, 280_000, 22_000))];
+    let mut cold = HandoffGate::new(true);
+    cold.fix_terms(COLD);
+    let mut warm = lg();
+    for k in 1..=4u64 {
+        cold.begin_turn(1000 * k, true, false, &ins);
+        warm.begin_turn(1000 * k, true, false, &ins);
+    }
+    assert_eq!(cold.take_row(0).unwrap().tau_o_floor_bind, 1.0);
+    assert_eq!(warm.take_row(0).unwrap().tau_o_floor_bind, 0.0);
+    let mut g = lg();
+    g.begin_turn(1000, true, false, &ins);
+    let mut gauge = HoffGauge::new(0);
+    gauge.turn(1000, true, false, &ins);
+    let l = gauge.line_gated(300_000, 0, false, Some(&mut g));
+    assert!(l.contains(" tau_o_floor_bind=0.000") && !l.contains("unarmed_ref"), "{l}");
+}
+
+/// `unarmed_ref` (F1 only): a turn that begins refused on a path whose last look had
+/// found it open, so the owner's timer was not armed for it (β fell between looks).
+/// A refusal mid-turn, after the turn's own staging, is not one.
+#[test]
+fn unarmed_refusals_count_a_refusal_after_an_open_look() {
+    let mut g = lg();
+    g.set_timer_wanted(true);
+    let open = [(0u32, pin(40, 280_000, 22_000))]; // β ≈ 53.8: open
+    let shrunk = [(0u32, pin(40, 180_000, 22_000))]; // β ≈ 34.6: the same B is closed
+    g.begin_turn(1000, true, false, &open);
+    g.last_look(&open);
+    assert!(g.begin_turn(2000, true, false, &shrunk), "β fell: the turn is refused");
+    assert!(!g.check(true, &shrunk));
+    g.last_look(&shrunk);
+    assert!(g.begin_turn(3000, true, false, &shrunk), "refused again, now with the timer armed");
+    let r = g.take_row(0).unwrap();
+    assert_eq!(r.unarmed_ref, Some(1), "{r:?}");
+    let mut mid = lg();
+    mid.set_timer_wanted(true);
+    mid.begin_turn(1000, true, false, &open);
+    mid.last_look(&open);
+    assert!(!mid.begin_turn(2000, true, false, &open));
+    assert!(!mid.check(true, &[(0u32, pin(60, 280_000, 22_000))]), "the turn's own staging closes it");
+    assert_eq!(mid.take_row(0).unwrap().unarmed_ref, Some(0));
+    let mut off = lg();
+    off.begin_turn(1000, true, false, &shrunk);
+    assert_eq!(off.take_row(0).unwrap().unarmed_ref, None, "F1 off: not printed");
+}
+
+// ── F1 review (B1): bursts of first sends per turn ──────────────────────────
+
+/// The review's model (`owner_model` with `burst` first sends per turn, no inbound
+/// traffic): one producer, one path, β = R·L/s at L = 4.2 ms; quinn transmits each
+/// datagram 100 µs after the owner hands it; the owner publishes at a drain when its
+/// snapshot is ≥ 1 ms old, so that publish reads `tx` short by the batch it just handed.
+/// `look`: None = today's owner (armed while it holds unsent data); Some(false) = F1's
+/// first look (B ≥ β); Some(true) = F1 as built (B + n ≥ β, n = this turn's staging).
+/// Returns (refusals, repairs at r = 0.25, owner wakes).
+fn burst_model(look: Option<bool>, cwnd: u64, srtt_us: u64, gap: i64, burst: u64, turns: u64) -> (u64, u64, u64) {
+    let mut g = HandoffGate::new(true);
+    g.fix_terms(Terms { tau_o: Some(0.0021), l_o: 0.0, tau_p: Some(0.0021), l_p: 0.0 });
+    g.set_timer_wanted(look.is_some());
+    let (mut staged, mut handed) = (1000u64, 1000u64);
+    let mut sent_at: Vec<i64> = Vec::new();
+    let (mut view_tx, mut last_full, mut timer): (u64, i64, Option<i64>) = (1000, -10_000, None);
+    let (mut refusals, mut repairs, mut wakes, mut debt) = (0u64, 0u64, 0u64, 0.0f64);
+    let read = |staged: u64, tx: u64| [(0u32, PathIn { staged, staged_bytes: staged * S, tx, cwnd, qwin: cwnd, srtt_us, ..Default::default() })];
+    let mut t = 0i64;
+    for k in 0..turns {
+        t = t.max(gap * (k as i64 + 1));
+        let mut left = burst;
+        while left > 0 {
+            // the owner's timer, then the turn
+            while let Some(dl) = timer.filter(|dl| *dl <= t) {
+                timer = None;
+                wakes += 1;
+                let _ = dl;
+                if dl - last_full >= 1000 {
+                    view_tx = 1000 + sent_at.iter().filter(|s| **s <= dl).count() as u64;
+                    last_full = dl;
+                }
+                let armed = super::hoff_gate::owner_armed(look.is_some(), g.wanted(0));
+                if owner_republishes(armed, handed, 0, view_tx) {
+                    timer = Some((last_full + 1000).max(dl));
+                }
+            }
+            let mut n = 0u64;
+            let paused = g.begin_turn(t as u64, true, false, &read(staged, view_tx));
+            if !paused {
+                while left > 0 && g.check(true, &read(staged, view_tx)) {
+                    g.note_first_send(0);
+                    debt += r_eff(0.25, g.spare_all());
+                    while debt >= 1.0 {
+                        debt -= 1.0;
+                        repairs += 1;
+                    }
+                    staged += 1;
+                    left -= 1;
+                    n += 1;
+                }
+            }
+            if left > 0 {
+                refusals += 1;
+            }
+            match look {
+                Some(true) => g.last_look(&read(staged, view_tx)),
+                Some(false) => {
+                    // the first look's rule: B ≥ β, no forecast
+                    let i = read(staged, view_tx)[0].1;
+                    g.set_wanted(0, !admits(i.backlog(), g.beta(0, &i)));
+                }
+                None => {}
+            }
+            handed += n;
+            sent_at.extend(std::iter::repeat_n(t + 100, n as usize));
+            if t - last_full >= 1000 {
+                view_tx = 1000 + sent_at.iter().filter(|s| **s <= t).count() as u64;
+                last_full = t;
+            }
+            if timer.is_none() && owner_republishes(super::hoff_gate::owner_armed(look.is_some(), g.wanted(0)), handed, 0, view_tx) {
+                timer = Some((last_full + 1000).max(t));
+            }
+            if left > 0 {
+                t += 2200;
+            }
+        }
+    }
+    (refusals, repairs, wakes)
+}
+
+/// B1: with bursts the first look (B ≥ β) let the post-drain publish's short `tx`
+/// stand on an open path, and the next burst crossed β on a stale view: refusals and
+/// lost repair where today's owner has none. F1 as built (B + n ≥ β) takes today's
+/// decisions while the next turn stages no more than the last; wakes never rise.
+#[test]
+fn f1_bursts_take_todays_decisions_when_the_look_forecasts_the_next_turn() {
+    let today = burst_model(None, 280_000, 22_000, 5_000, 30, 500);
+    let first = burst_model(Some(false), 280_000, 22_000, 5_000, 30, 500);
+    assert!(first.0 > today.0 && first.1 < today.1, "the review's case (burst 30, β ≈ 53.8): today {today:?}, first look {first:?}");
+    for (cwnd, srtt, gap, burst) in [
+        (280_000u64, 22_000u64, 5_000i64, 1u64),
+        (280_000, 22_000, 5_000, 20),
+        (280_000, 22_000, 5_000, 30),
+        (280_000, 22_000, 5_000, 45),
+        (280_000, 22_000, 20_000, 45),
+        (13_563, 100_000, 27_000, 1),
+    ] {
+        let today = burst_model(None, cwnd, srtt, gap, burst, 400);
+        let f1 = burst_model(Some(true), cwnd, srtt, gap, burst, 400);
+        assert_eq!((f1.0, f1.1), (today.0, today.1), "cwnd {cwnd} burst {burst} gap {gap}: today {today:?}, F1 {f1:?}");
+        assert!(f1.2 <= today.2, "cwnd {cwnd} burst {burst}: wakes {} > {}", f1.2, today.2);
+    }
 }

@@ -29,25 +29,26 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 // ───────────────────────────────────────────────────────────────────────────
-// QUIC substrate congestion-controller override (env `RWM_QUIC_CC`, default
-// unset ⇒ quinn BBR; ADR-0054, paper §8.4).
+// QUIC substrate congestion-controller choice (env `RWM_QUIC_CC`, default
+// unset ⇒ in-tree bbr_rs, ADR-0086; ADR-0054, paper §8.4).
 //
 // Why: quinn gates every packet send — including the DATAGRAM frames that
 // carry all raptorpath wire symbols — on its own congestion window
 // (quinn-proto connection/mod.rs "blocked by congestion control"). A
 // loss-reactive Cubic window is a hard per-connection (= per-path) ceiling
 // underneath raptorpath's loss-tolerant FEC/CC design on a GE-lossy path,
-// so the default is BBR and Cubic is the explicit opt-out. BBR takes a
+// so the default is BBR (since ADR-0086 the in-tree bbr_rs) and Cubic is the
+// explicit opt-out. BBR takes a
 // 0.95–0.96 share against a competing Cubic flow — mildly aggressive,
 // within the deployed-BBRv1 envelope.
-//   RWM_QUIC_CC=bbr          quinn BBR (explicit; = the default)
+//   RWM_QUIC_CC=bbr          quinn BBR (the legacy default before ADR-0086)
 //   RWM_QUIC_CC=bbr_rs       in-tree burst-robust BBR (transport/bbr_rs.rs:
 //                            quinn's Bbr with the interval-guarded per-flight
-//                            rate sampler; ADR-0054/0061; an experiment arm)
+//                            rate sampler; ADR-0054/0061; the default)
 //   RWM_QUIC_CC=newreno
 //   RWM_QUIC_CC=cubic        quinn stock Cubic (the fairness arm)
 //   RWM_QUIC_CC=passthrough  our engine owns the window (see below)
-// Unrecognized values warn and keep the BBR default.
+// Unrecognized values warn and keep the bbr_rs default.
 // Applied to both client and server configs (each direction's sends are
 // governed by the sender-side controller of that connection).
 //
@@ -65,12 +66,12 @@ use tracing::{info, warn};
 // cwnd write; connections that never get a Copa feed (ack-only reverse
 // direction) simply keep that static window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum QuicCcMode {
-    /// Env unset/unrecognized/explicit `bbr`: quinn BBR — the shipped default.
+pub(crate) enum QuicCcMode {
+    /// Explicit `bbr`: quinn BBR — the legacy default (override).
     Bbr,
-    /// Explicit `bbr_rs`: the in-tree burst-robust BBR (one changed
-    /// mechanism vs quinn's: the bandwidth estimator — see
-    /// transport/bbr_rs.rs module docs).
+    /// Env unset/unrecognized/explicit `bbr_rs`: the in-tree burst-robust BBR
+    /// (one changed mechanism vs quinn's: the bandwidth estimator — see
+    /// transport/bbr_rs.rs module docs) — the shipped default.
     BbrRs,
     NewReno,
     /// Explicit `cubic`: quinn stock Cubic — the fairness arm.
@@ -79,8 +80,14 @@ enum QuicCcMode {
 }
 
 fn quic_cc_mode() -> QuicCcMode {
-    let Some(name) = crate::gates::get().quic_cc.clone() else {
-        return QuicCcMode::Bbr;
+    quic_cc_mode_of(crate::gates::get().quic_cc.as_deref())
+}
+
+/// The mode a raw `RWM_QUIC_CC` value selects; unset is the bbr_rs default
+/// (ADR-0086), `bbr` the legacy quinn controller.
+pub(crate) fn quic_cc_mode_of(raw: Option<&str>) -> QuicCcMode {
+    let Some(name) = raw else {
+        return QuicCcMode::BbrRs;
     };
     match name.trim().to_ascii_lowercase().as_str() {
         "bbr" => QuicCcMode::Bbr,
@@ -89,8 +96,8 @@ fn quic_cc_mode() -> QuicCcMode {
         "cubic" => QuicCcMode::Cubic,
         "passthrough" => QuicCcMode::Passthrough,
         other => {
-            warn!(%other, "RWM_QUIC_CC unrecognized — keeping the BBR default");
-            QuicCcMode::Bbr
+            warn!(%other, "RWM_QUIC_CC unrecognized — keeping the bbr_rs default");
+            QuicCcMode::BbrRs
         }
     }
 }
@@ -192,14 +199,14 @@ fn quic_cc_factory(
 ) -> Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>> {
     match quic_cc_mode() {
         QuicCcMode::Bbr => {
-            info!("quinn congestion controller: BBR (shipped default; RWM_QUIC_CC overrides)");
+            info!("quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)");
             Some(Arc::new(quinn::congestion::BbrConfig::default()))
         }
         QuicCcMode::BbrRs => {
             // Mechanism-liveness echo (docs/measurement-discipline.md rule
             // 1): the battery greps for "burst-robust BBR".
             info!(
-                "RWM_QUIC_CC=bbr_rs: burst-robust BBR (in-tree controller, \
+                "RWM_QUIC_CC=bbr_rs (default): burst-robust BBR (in-tree controller, \
                  interval-guarded per-flight rate sampler — ADR-0061 family)"
             );
             let cfg = super::bbr_rs::BbrRsConfig::default();
@@ -278,6 +285,9 @@ pub struct QuicTransport {
     /// The driver-routing probe (`RWM_RTOBS`, or a test): wrap each path's
     /// congestion controller to record which thread quinn's driver polls on.
     route_probe: bool,
+    /// The probe also counts the driver-thread witness (false when it is
+    /// installed for the hand-off gate's window read alone).
+    route_obs: bool,
     /// The lock-wait gauge's clock reads (`RWM_RTOBS`).
     gauge: bool,
     /// The local source-symbol size, announced in every path's handshake (v10).
@@ -326,7 +336,18 @@ impl QuicTransport {
         idle_timeout: Duration,
     ) -> anyhow::Result<Self> {
         let g = crate::gates::get();
-        Self::new_probed(bind_addrs, is_server, pin_cert_path, g.rtobs || g.diag || g.hoff_gate, symbol_size, idle_timeout).await
+        // The gate alone installs the probe for its window read (`qwin`); the
+        // driver-thread witness counts only under the instruments.
+        Self::new_with_probe(
+            bind_addrs,
+            is_server,
+            pin_cert_path,
+            g.rtobs || g.diag || g.hoff_gate,
+            g.rtobs || g.diag,
+            symbol_size,
+            idle_timeout,
+        )
+        .await
     }
 
     /// [`Self::new`] with an explicit routing-probe switch (a test arms it
@@ -336,6 +357,20 @@ impl QuicTransport {
         is_server: bool,
         pin_cert_path: Option<&Path>,
         route_probe: bool,
+        symbol_size: u16,
+        idle_timeout: Duration,
+    ) -> anyhow::Result<Self> {
+        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, route_probe, route_probe, symbol_size, idle_timeout).await
+    }
+
+    /// [`Self::new_probed`] with the driver-thread witness switched apart from
+    /// the probe itself (`route_obs` implies nothing unless `route_probe`).
+    async fn new_with_probe(
+        bind_addrs: &[SocketAddr],
+        is_server: bool,
+        pin_cert_path: Option<&Path>,
+        route_probe: bool,
+        route_obs: bool,
         symbol_size: u16,
         idle_timeout: Duration,
     ) -> anyhow::Result<Self> {
@@ -373,6 +408,7 @@ impl QuicTransport {
             rcvbuf_grants: DashMap::new(),
             rt: tokio::runtime::Handle::current(),
             route_probe,
+            route_obs,
             gauge: crate::gates::get().rtobs,
             symbol_size,
             idle_timeout,
@@ -400,7 +436,7 @@ impl QuicTransport {
         );
         if self.route_probe {
             cc = cc.map(|inner| {
-                Arc::new(io_owner::RouteProbeFactory { inner, view: view.clone() })
+                Arc::new(io_owner::RouteProbeFactory { inner, view: view.clone(), route_obs: self.route_obs })
                     as Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>
             });
         }
@@ -940,6 +976,12 @@ impl QuicTransport {
     fn stage(&self, out: &mut TxBatch, path_id: PathId, lane: Lane, b: bytes::Bytes) -> anyhow::Result<()> {
         let epoch = self.epoch.load(std::sync::atomic::Ordering::Acquire);
         out.stage(&|p| self.io(p), epoch, path_id, lane, b)
+    }
+
+    /// Variant F1: wake `path_id`'s owner at the producer's next flush.
+    pub(crate) fn nudge(&self, out: &mut TxBatch, path_id: PathId) {
+        let epoch = self.epoch.load(std::sync::atomic::Ordering::Acquire);
+        let _ = out.nudge(&|p| self.io(p), epoch, path_id);
     }
 
     /// Hand the producer's staged batches to their owners (one `IoCmd` per
@@ -2272,5 +2314,24 @@ mod lost_leg_tests {
         })
         .await;
         assert!(rebound.is_ok(), "the failed path's owner still holds {bind}");
+    }
+}
+
+#[cfg(test)]
+mod quic_cc_default_tests {
+    use super::{quic_cc_mode_of, QuicCcMode};
+
+    /// ADR-0086: unset selects bbr_rs; every named controller, `bbr` (the
+    /// legacy default) included, still selects itself. Absolute at the
+    /// default, no hint, δ or ρ in sight.
+    #[test]
+    fn unset_is_bbr_rs_and_every_override_survives() {
+        assert_eq!(quic_cc_mode_of(None), QuicCcMode::BbrRs);
+        assert_eq!(quic_cc_mode_of(Some("bbr_rs")), QuicCcMode::BbrRs);
+        assert_eq!(quic_cc_mode_of(Some(" BBR ")), QuicCcMode::Bbr);
+        assert_eq!(quic_cc_mode_of(Some("newreno")), QuicCcMode::NewReno);
+        assert_eq!(quic_cc_mode_of(Some("cubic")), QuicCcMode::Cubic);
+        assert_eq!(quic_cc_mode_of(Some("passthrough")), QuicCcMode::Passthrough);
+        assert_eq!(quic_cc_mode_of(Some("nonsense")), QuicCcMode::BbrRs, "unrecognized keeps the default");
     }
 }

@@ -48,7 +48,7 @@ check("battery: plans 51 / 51e accepted; both single-seat (P38 + PCAND, no P41);
       and '[ "$P51E" = 1 ] && INSTR_ENV=(RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=75)' in battery and '[ "$P51" = 1 ] && INSTR_ENV=(RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=200)' in battery)
 check("battery: the env scrub of section 4 (RWM_DELTA RWM_COPA_DELTA RWM_COPA_WIRE RWM_COMPLETION_EXPOSURE RWM_MIN_R RWM_CC_PACE and the pacing knob) is SCRUB_EXTRA, set for plans 51 / 51e ONLY, and rides before the arm env",
       "SCRUB_EXTRA=(-u RWM_DELTA -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_MIN_R -u RWM_CC_PACE -u RWM_PERF_RATE_MBIT)" in battery and '{ [ "$P51" = 1 ] || [ "$P51E" = 1 ] || [ "$P63" = 1 ] || [ "$P67" = 1 ]; } && SCRUB_EXTRA=' in battery
-      and battery.index('"${SCRUB_EXTRA[@]}" "${arm_env[@]}"') > battery.index("-u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM") and battery.count("SCRUB_EXTRA=(-u") == 1)
+      and battery.index('"${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"') > battery.index("-u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM") and battery.count("SCRUB_EXTRA=(-u") == 1)
 check("battery: every row's bytes / timeout / hint / env come from the one table (plan51.py / plan51e.py armspec), an unknown arm is refused, HINT is per row",
       "p51_py=plan51.py" in battery and '[ "$P51E" = 1 ] && p51_py=plan51e.py' in battery and 'python3 ./$p51_py armspec "$cell" "$arm"' in battery and 'read -r bytes p51_tmo HINT p51_arm_env' in battery
       and 'tmo_env=(RWM_PERF_TIMEOUT_S="$p51_tmo")' in battery and 'read -r -a arm_env <<< "$p51_arm_env"' in battery and "UNKNOWN-ARM $arm at $cell (plan $PLAN)" in battery)

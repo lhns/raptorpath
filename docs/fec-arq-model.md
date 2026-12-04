@@ -3253,7 +3253,7 @@ needs a per-path-account arm at the same geometry.
 
 ### 6.8 The hand-off reserve (built default-off)
 
-*Status: built behind the default-off arm `RWM_HOFF_GATE=1` (merged 2026-12-02 from `gate-step2` after plan 69's G2 guard passed, `docs/derivations/reg-handoff-gate.md` §17–18); not the default. Derivation: `docs/derivations/sender-queue-law.md`. Making it the default is the owner's call (plan 69 G1 failed on CPU and c2 goodput; §18).*
+*Status: the default with `bbr_rs` (ADR-0086; `RWM_HOFF_GATE=0` restores the legacy sender). Built behind the arm `RWM_HOFF_GATE=1` (merged 2026-12-02 from `gate-step2` after plan 69's G2 guard passed, `docs/derivations/reg-handoff-gate.md` §17–18); made the default by ADR-0086 after the stack session (`docs/derivations/reg-bbr-stack-promotion.md`). A generation-mode sender runs without it. Derivation: `docs/derivations/sender-queue-law.md`.*
 
 **The sentence.** Hand quinn no more than its pacer can send before the sender looks again. Everything else waits in the sender, where it can be shed by age, overtaken by a resend, and seen by placement and the repair clamp.
 
@@ -3297,7 +3297,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 | cwnd_i | quinn's congestion window, as the inner controller's `window()` (for `bbr_rs`, min(cwnd, w_rec)) | measured: an atomic the `RouteProbe` wrapper publishes, never `congestion_state()` |
 | srtt_i | quinn's smoothed RTT | measured: the owner's view |
 | τ̂_p | the producer's realized wait on its 1 ms backpressure poll | measured: the p99 over the last second of the paused-arm wait per wake (`[DIAG]` `wait[paused]` share × await time / Δ`wake[paused]`). On §48b it reads 1.75–2.4 ms p50 and 2.0–3.7 ms p99 (`handoff/q8_out.txt`), not 1 ms. The cited period `poll_1ms` is its floor and cold-start value; the floor gets a bind gauge |
-| τ̂_o | the owner's realized wait on its VIEW_REFRESH republish timer | measured, as for τ̂_p; floor and cold start `VIEW_REFRESH` = 1 ms. Plans 68v–69 read about 2.97 ms, the histogram bucket edge, so the reading carries the bucket quantisation (ledger K12); `reopen_i` gauges it |
+| τ̂_o | the owner's realized wait on its VIEW_REFRESH republish timer | measured, as for τ̂_p; floor and cold start `VIEW_REFRESH` = 1 ms. Plans 68v–69 read about 2.97 ms, the histogram bucket edge, so the reading carries the bucket quantisation (ledger K12); `reopen_i` gauges it. **Sample set:** the waits of the timers the owner arms. Under the default rule that is every wait while it holds unsent data; under variant F1 (below) only the waits armed while the producer's last look wanted the timer, so a path that never wants it keeps τ̂_o at its 1 ms floor |
 | ℓ̂_o, ℓ̂_p | the owner's work per poll and the producer's work per loop iteration | measured: p99 over the last second. §48b has only means for the owner (`[IOWN]` quinn-call time per poll, ≈ 10–20 µs at c2 and c8, ≈ 0.12 ms at c1s), so its p99 is a new gauge. The producer's p99 of `[DIAG]` busy_us/n is 96 µs at c2, 557 µs at c8 and 504 µs at c1s |
 | s_i | the path's datagram size | measured |
 | r_law | the rate law r(β(δ)) | Section 4, unchanged |
@@ -3311,6 +3311,35 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
   3. The paused producer's poll fires within τ̂_p and hands within ℓ̂_p.
 
   So a closed gate reopens within L_i with no inbound traffic and no command. Without the republish rule, a stale view survives until the next inbound datagram: about one RTT per batch with acks flowing, and indefinitely without them.
+- **Variant F1: republish only while the gate is closed** (default-off arm `RWM_HOFF_TIMER_WANTED`, needs `RWM_HOFF_GATE`; built on branch `gate-cpu`, no row run). The owner's rule becomes
+
+  ```text
+     owner:  while hand_i − tx_i > 0 at its last publish  AND  wanted_i,  republish every VIEW_REFRESH
+     wanted_i = (B_i + n_i ≥ β_i at the producer's last look of its turn: after the turn's staging, before its flush)
+     n_i      = the datagrams this turn staged on path i
+  ```
+
+  On the turn whose look turns the view's wanted_i true, the producer sends the owner one nudge on the existing command channel. The nudge counts as owner activity: a view at least VIEW_REFRESH old is published at once, and the timer arms from that publish. No `select!` branch is added.
+
+  | symbol | meaning | provenance |
+  |---|---|---|
+  | n_i | the turn's own staging on i, used as the forecast of the next turn's | the last completed turn, the same reading the spare predicate takes; no constant |
+  | B_i, β_i | as in the law | as in the law |
+
+  - **Why B + n and not B.** The owner publishes at the drain of a turn's batch, before quinn has sent it, so that publish reads `tx` short by up to the batch, n_i. On an open path nothing refreshes it until inbound traffic arrives; today's timer does, 1 ms later. The next turn then decides on B + (residue up to n_i) + its own staging. A look that tests B ≥ β alone (the first build) leaves that stale residue standing. The review's model (`burst_model`, β ≈ 53.8, no inbound) shows the cost: bursts of 30 first sends per turn give 250 refusals and −10 % repair where today's owner has none, and bursts of 45 give −33 % repair. Testing B + n ≥ β arms the timer whenever the next turn, staging as much, could cross β on the stale view. In the same model it takes today's decisions for bursts of 1, 20, 30 and 45 and at β < 1 (test `f1_bursts_take_todays_decisions_when_the_look_forecasts_the_next_turn`).
+  - **Its limit.** It is a forecast. A turn that stages more than the last one, or a β that falls between looks, can still cross β on a stale view and be refused where today's owner would not. `unarmed_ref` counts the turns that begin refused with the timer unarmed.
+  - **Why the last look and not a refusal.** A stale `tx` only over-reads B, so it errs closed. A look that admits and then stages can leave B ≥ β with no refusal yet: at a call rate (β < 1) every first send does. Arming only on a refusal would then let the next first send read the stale B, be refused, latch spare_i = 0 and lose its repair. That holds only with no inbound traffic between sources, since an ack refreshes the view too. Arming on the last look keeps the timer wherever the next look could find the path closed. The look is not the producer's last staging, though. After it the producer stages in its wake handlers (the timer flush) and at the next loop top (control replies from its inputs, the resend phase) before the next turn's decision. β can also fall between looks: it reads the live window and steps down at a ProbeRtt dip or a loss (reg-handoff-gate §9, §11). So a turn that ended open can begin closed with the timer unarmed. In the sim that is how almost every closure arms under F1 (`unarmed_ref` ≈ `owner_nudges`, reg §19.4). Such a turn is refused, as it would be today, and its own look arms the timer with a nudge one turn body later. The extra reopen delay is at most ℓ̂_p, which L already contains. What F1 adds is that `tx` is fresher today: today's owner keeps republishing while it holds unsent data, F1's only while the last look wanted it. A refusal that only a stale `tx` causes is F1's to own. `unarmed_ref` counts these turns but cannot tell the stale-`tx` ones apart; the guard's witness is refusals and `spare_bind` against the gate alone.
+  - **What it removes.** The wakes of an owner whose gate is open: the server's window sender, which stages almost no first sends and whose gate rarely closes (plan 69 stage K: 36 k server wakes per 600 MB row at c2, 65 % of them idle, against 94 closed turns of 1 844 over its 12 G rows), and client paths with headroom (c1s, paced Auto), where B + n stays below β. It removes nothing at β < 1: there one datagram fills the gate, every look wants the timer, and the client wakes once per datagram as today (§12.3's client predictions for the call-rate and headroom cells are superseded by this). On saturated Bulk paths the burst ends at a closed gate (27 k of 27.5 k bursts per c2 row end `drained`), so the last look is nearly always closed and F1 changes little there.
+  - **What it moves (two law inputs).** (1) τ̂_o's sample set, as in its provenance row: only waits armed by a wanting look are sampled, so a path that has not closed recently keeps the older estimate, and one that has never closed sits at the 1 ms floor; at its first closure β is then up to (L − L_floor)/L lower (−32 % on the plan-68 GK2 line, L 6.14 ms with τ̂_o 2.97 ms) until closed-time samples arrive. On a path that rarely wants the timer, τ̂_o's p99 is the largest of a handful of samples. Because the nudge publishes a stale view before arming, no sample starts from an old publish and fires at once with a near-zero wait. (2) The view's freshness on an open path: srtt and `tx` are refreshed only by activity publishes, so an open, idle path reads them older. Neither is a dial. The witnesses are `owner_timer_wakes`, `owner_nudges`, `tau_o_floor_bind` (the share of turns whose τ̂_o sits at its floor; `tau_floor_bind` counts τ̂_p's), `unarmed_ref` (turns that begin refused although the last look had left the timer unarmed: β fell, or another producer staged, between looks) and, off Bulk, refusals, `spare_bind` and coded share.
+- **Variant F2: the deadline follows the last publish** (default-off arm `RWM_HOFF_TIMER_FOLLOW`, needs `RWM_HOFF_GATE`; composes with F1; built on branch `gate-cpu`, no row run). Today the deadline is set once, at arming, to `last_full + VIEW_REFRESH`, and later publishes do not move it. F2:
+
+  ```text
+     owner:  on every full publish, drop the armed timer; the rule then re-arms it at  last_full + VIEW_REFRESH
+     τ̂_o sample  =  fire time − last_full        (today: fire time − arming time)
+  ```
+
+  - **Why it is the same bound.** The timer exists to keep the view no older than about VIEW_REFRESH plus the timer's lateness while the owner holds unsent data. A full publish resets that age to zero, so a deadline set from an older publish fires on a fresh view and publishes nothing. Plans 68v–69 count these as `owner_timer_idle`: 35 % of client wakes and 65 % of server wakes at c2 Bulk (plan 69 stage K). Moving the deadline removes them and never lets the view grow older at a fire than today's bound. Without inbound traffic no publish happens between arming and fire, and F2 is today's timer exactly (virtual-time tests `f2_*`).
+  - **What it moves: τ̂_o's sample.** The wait is timed from the last full publish, which is the staleness τ̂_o stands for in L. Timed from arming, a deadline that keeps moving would read the whole series of re-arms as one long wait. Each sample is then at least today's for the same fire, since the last publish is at or before the arming. The idle fires leave the sample set; a fire that comes early relative to its arming, at under VIEW_REFRESH, can no longer enter it. So τ̂_o reads the same or higher, and β with it (β ∝ L). On plans 68v–69 τ̂_o already sits at the 2.97 ms bucket edge (`model-defect-tau-o-quantized`), so the shift is expected to stay inside one bucket. Witnesses: `owner_timer_idle` = 0 (the mechanism), `owner_timer_wakes`, `tau_o`, `tau_o_floor_bind`.
 - **Why β_i is R_i·L_i.** That is what the pacer can release, at its refill rate, before the producer hands again. A full bucket can add up to its capacity (10–256 MTU) at once; `starve_i` gauges whether that ever empties the queue while the window is open.
 - **The 1.25 is not a gain of ours.** It is neither BBR's ProbeBw pacing gain nor a choice made here: it is quinn's pacer law, read through to the bound.
 - **R_i follows the window as it grows,** so the bound never throttles Startup or ProbeBw.
@@ -3378,7 +3407,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 - **Bind gauges:**
   - `hand_bind_i`: the share of producer turns that end with the gate closed, reported with the quantiles of β_i and B_i;
   - `spare_bind`: the share of first sends whose repair is cut by the predicate;
-  - `tau_floor_bind`: the share of reads where a timer term sits at its cited floor;
+  - `tau_floor_bind`: the share of reads where τ̂_p sits at its cited floor, and `tau_o_floor_bind` the share of turns where τ̂_o does (per path);
   - `store_pin`: the share of lines with n ≥ N·P.
 - **Premise gauges:**
   - `reopen_i`: from quinn's queue falling below β_i to the next hand-off, which must be ≤ L_i;
@@ -4037,9 +4066,9 @@ now an explicit policy surface, `RWM_QUIC_CC`:
 
 | setting | behaviour |
 |---|---|
-| `bbr` (default) | quinn's BBR under the engine: the bulk-throughput choice |
+| `bbr` | quinn's BBR under the engine: the legacy default before ADR-0086 |
 | `passthrough` | quinn's window reads a per-path value the engine writes, so Copa owns the rate; losses are recorded, never acted on |
-| `bbr_rs` | an in-tree BBR estimator (gated) |
+| `bbr_rs` (default) | an in-tree BBR estimator; the default since ADR-0086, together with the hand-off gate |
 | `cubic`, `newreno` | legacy loss-reactive arms |
 
 **Measured tradeoff.** On the consolidated substrate, Copa-sole

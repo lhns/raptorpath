@@ -6049,6 +6049,28 @@ mod paper_bounds {
         }
     }
 
+    /// ADR-0086 recorded condition: a generation-mode sender (`window_generation_coding`)
+    /// resolves with the hand-off gate OFF, whatever `RWM_HOFF_GATE` says, while the
+    /// controller default is bbr_rs. That pair (bbr_rs without the gate) is the measured-bad
+    /// one (over-reads loss at Realtime, reg-bbr-stack-promotion). This pins that the pair
+    /// exists, so a change to either half is made on purpose.
+    #[test]
+    fn generation_mode_runs_bbr_rs_without_the_gate() {
+        use crate::gates::RuntimeGates;
+        use crate::net::sender_policy::SenderPolicy;
+        use crate::transport::quic::{quic_cc_mode_of, QuicCcMode};
+        let mut g = RuntimeGates::resolve();
+        g.hoff_gate = true; // the default, ADR-0086
+        g.quic_cc = None;
+        assert_eq!(quic_cc_mode_of(g.quic_cc.as_deref()), QuicCcMode::BbrRs, "unset RWM_QUIC_CC is bbr_rs");
+        for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
+            let window = SenderPolicy::resolve(&g, 1200, hint, true, false, false, false);
+            let generation = SenderPolicy::resolve(&g, 1200, hint, true, false, true, false);
+            assert!(window.hoff_gate_on, "the window sender runs the gate at {hint:?}");
+            assert!(!generation.hoff_gate_on, "the generation sender runs bbr_rs without the gate at {hint:?}");
+        }
+    }
+
     /// Paper §11.3 row 8: the generation encoder's proactive repair floor r*
     /// is a constant prior (0.15 systematic / 0.20 coded), not the rate law,
     /// at every hint (so it is not on the δ dial either).

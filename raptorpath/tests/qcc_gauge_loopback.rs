@@ -3,8 +3,8 @@
 //!
 //! Under `RWM_QUIC_CC=bbr_rs` the sender's `[QCC]` line carries, per path,
 //! `qm=` in {S, D, B, R} and numeric `qrt_us=`, `qsr_us=`, `qbw=`, `qmin_us=`
-//! the read-cost `qcns=<last>/<reads>/<mean>` and the ProbeRtt counters `qrn=`, `qrus=`, `qrb=`, `qab=`, `qage_us=`; under the default
-//! substrate (quinn's BBR) there is no `[QCC]` line at all, while `[DIAG]` is
+//! the read-cost `qcns=<last>/<reads>/<mean>` and the ProbeRtt counters `qrn=`, `qrus=`, `qrb=`, `qab=`, `qage_us=`; under the legacy
+//! substrate (`RWM_QUIC_CC=bbr`, quinn's BBR) there is no `[QCC]` line at all, while `[DIAG]` is
 //! still printing, so an absent line cannot be an unset gate. The `[DIAG]`
 //! per-path format is pinned and untouched. Own test binary: the spawned
 //! pair gets its env explicitly.
@@ -47,7 +47,7 @@ fn blocks(line: &str) -> Vec<HashMap<String, String>> {
 }
 
 #[test]
-fn qcc_line_reads_bbr_rs_and_is_absent_under_the_default_substrate() {
+fn qcc_line_reads_bbr_rs_and_is_absent_under_quinn_bbr() {
     // ── bbr_rs: the line is there and reads the running controller ──
     let log = client_log(Some("bbr_rs"));
     assert!(log.contains("burst-robust BBR"), "the bbr_rs liveness echo is missing:\n{log}");
@@ -78,11 +78,16 @@ fn qcc_line_reads_bbr_rs_and_is_absent_under_the_default_substrate() {
     assert!(loaded, "no [QCC] line ever carried a bandwidth and a min-RTT model:\n{}", lines.join("\n"));
     println!("[qcc-loopback] {} [QCC] lines; modes seen: {modes}; last: {}", lines.len(), lines.last().unwrap());
 
-    // ── default substrate: no [QCC], [DIAG] still printing ──
+    // ── the default is bbr_rs (ADR-0086): unset reads like the explicit arm ──
     let log = client_log(None);
+    assert!(log.lines().any(|l| l.starts_with("[QCC] t=")), "no [QCC] line with RWM_QUIC_CC unset:
+{log}");
+
+    // ── legacy substrate: no [QCC], [DIAG] still printing ──
+    let log = client_log(Some("bbr"));
     assert!(log.contains("[DIAG] t="), "the control run printed no [DIAG]; the absence below would mean nothing");
     assert!(
         !log.lines().any(|l| l.starts_with("[QCC]")),
-        "a [QCC] line under the default substrate:\n{log}"
+        "a [QCC] line under quinn BBR:\n{log}"
     );
 }

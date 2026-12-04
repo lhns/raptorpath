@@ -100,6 +100,15 @@ P67=0; case "$PLAN" in 67a|67r|67p|67o|67d) P67=1 ;; esac      # status 67 (VM b
 # Leg-rejoin guard (plan_rejoin.py, s_rejoin.py, loopdiag_rejoin.sh): one stage per launch, LD_PLAN = rjO2 | rjO2s | rjO1s (RWM_BLACKOUT rows; two seats B / S, LD_SEATSRJ).
 PRJ=0; case "$PLAN" in rjO2|rjO2s|rjO1s) PRJ=1 ;; esac
 { [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$PRJ" = 1 ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
+# ADR-0086 machine table: which machine each plan's rows run. Unset RWM_QUIC_CC / RWM_HOFF_GATE mean bbr_rs plus the hand-off gate on a
+# flipped binary, so a plan says what it measured: every plan here predates the flip and is legacy (quinn BBR, no gate). The row env puts the
+# pins before the arm env, so an arm's own value (BRS / RP / CAND set RWM_QUIC_CC=bbr_rs) still wins. A plan not listed aborts: a new plan
+# must declare its machine before it runs. machine_witness.py VOIDs a row whose [GATES] / controller echo disagrees.
+case "$PLAN" in
+  67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65) MACHINE=legacy; MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) ;;
+  rjO2|rjO2s|rjO1s) MACHINE=new; MACHINE_ENV=(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1) ;;  # leg-rejoin guard rows run the flipped machine
+  *) echo "ABORT-PLAN LD_PLAN=$PLAN has no declared machine (MACHINE table, loopdiag_battery.sh)"; exit 3 ;;
+esac
 # Plans 43 and 43b share the oracle code path (P43=1).
 P43=0; { [ "$PLAN" = "43" ] || [ "$PLAN" = "43b" ]; } && P43=1
 # Plan 43b: the plan variables must be set (an amendment sets them); unset = nothing is run.
@@ -634,11 +643,10 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     cd "$PERFDIR" || { _lb_say "ABORT-BIN $name: no tools dir $PERFDIR"; exit 5; }      # plan 67: a pacer seat's own tools tree; every other row: $HERE (a no-op)
     env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
         -u RWM_RTOBS -u RWM_ACKDIAG -u RWM_LOOPDIAG -u RWM_IO_RT -u RWM_STORE_PATHS \
-        -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM -u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS \
+        -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM -u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS -u RWM_HOFF_TIMER_WANTED -u RWM_HOFF_TIMER_FOLLOW \
         -u RWM_ORACLE_L_DGPS -u RWM_ORACLE_HOLD -u RWM_ORACLE_DIAG -u RWM_ORACLE_GAIN -u RWM_ORACLE_BRAKE_OFFSET_US \
         -u RWM_EVENT -u RWM_EVENT_QDISC -u RWM_EVENT_ONSET_S -u RWM_EVENT_HOLD_S -u RWM_RTT_DUMP -u RWM_RTT_DUMP_MAX -u RWM_NETEM_WITNESS \
-        "${SCRUB_EXTRA[@]}" "${arm_env[@]}" "${evt_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" "${blk_env[@]}" \
-        SEED="$seed" RWM_GEN=0 RWM_DIAG=1 "${INSTR_ENV[@]}" "${tmo_env[@]}" \
+        "${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}" "${evt_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" "${blk_env[@]}" \n        SEED="$seed" RWM_GEN=0 RWM_DIAG=1 "${INSTR_ENV[@]}" "${tmo_env[@]}" \
         RWM_C_PIPELINE=window RWM_BIN="$RBIN" \
       bash perf_rwm_c.sh "$ca" "$cb" "$HINT" "$bytes" 1 "$mode" > "$TMPD/ld-drv.out" 2>&1
     rc=$?
@@ -701,6 +709,9 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
   else
     echo "LDROW-PARSE-FAIL $name s$seed rep=$rep (pcaps kept under $OUTDIR/pcap)" >> "$OUT"
   fi
+  # ADR-0086 common row witness: the [GATES] RWM_HOFF_GATE and the controller echo of both endpoints must be the declared machine's (plus the arm's own env).
+  # The ledger line is the VOID: a scorer drops the row it names.
+  python3 ./machine_witness.py check "$MACHINE" "$TMPD/rwm-c.log" "$TMPD/rwm-s.log" "${arm_env[@]}" >> "$OUT" 2>&1     || echo "VOID-MACHINE-ROW $name s$seed rep=$rep machine=$MACHINE" >> "$OUT"
   # Plan 62: the live qdisc of both legs, before and after this row's transfer, must read delay 20 ms with no jitter term (plan62.py netem; the first row's pre and the last row's post are two of these reads).
   # A harness fault stops the launch (ABORT-NETEM): nothing is scored, the launch is repaired and re-run.
   if [ "$P62" = 1 ] && ! python3 ./plan62.py netem "$TMPD/ld-drv.out" >> "$OUT" 2>&1; then
@@ -719,7 +730,7 @@ echo "=== binary $BIN sha256 $WANT" >> "$OUT"
 # Plan 67 (stages A / R1 / R2 / pool / dump, and stage G: plan 41d with LD_WITNESS67): the drop state rides IN the ledger (s67_score.py reads it, the environment is only its fallback), so a pulled ledger scores on the host exactly as on the VM
 if [ "$PRJ" = 1 ]; then echo "LD-PLANRJ plan=$PLAN seats=${LD_SEATSRJ:-}" >> "$OUT"; fi
 if [ "$P67" = 1 ] || [ -n "$W67" ]; then echo "LD-PLAN67 plan=$PLAN${W67:+ stage=$W67} drop_s2=${LD_DROP_S2:-0}" >> "$OUT"; fi
-echo "=== env RWM_GEN=0 RWM_DIAG=1 ${INSTR_ENV[*]} bulk window runs=1; every arm env -u RWM_EST_CADENCE RWM_POOL_ANCHOR RWM_EMIT_BATCH RWM_EMIT_BURST RWM_RTOBS RWM_ACKDIAG RWM_LOOPDIAG RWM_IO_RT RWM_STORE_PATHS RWM_PLAIN_RS RWM_STORE RWM_QUIC_CC RWM_STORE_LAW RWM_RDIAG RWM_PCAP_DIR RWM_UNIFIED RWM_UNIFIED_SHED RWM_C_RELIABLE RWM_SLAW RWM_THREE_TERM RWM_SUCC_DUMP RWM_SUCC_DUMP_MAX RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS; plan=$PLAN witness54=$W54 (plan 36: no ACKDIAG/LOOPDIAG; CAP<n> sets RWM_PCAP_DIR=<pcap dir>) (plan 34 adds RWM_RDIAG=1); S<n>/DEF<n> set RWM_STORE=<n>, BRS<n> sets RWM_QUIC_CC=bbr_rs RWM_STORE=<n>, PWR sets RWM_STORE_LAW=power, KNEE sets RWM_STORE=<cell knee>" >> "$OUT"
+echo "=== env RWM_GEN=0 RWM_DIAG=1 ${INSTR_ENV[*]} bulk window runs=1; machine=$MACHINE (${MACHINE_ENV[*]}; an arm's own value wins; ADR-0086); every arm env -u RWM_HOFF_TIMER_WANTED RWM_HOFF_TIMER_FOLLOW RWM_EST_CADENCE RWM_POOL_ANCHOR RWM_EMIT_BATCH RWM_EMIT_BURST RWM_RTOBS RWM_ACKDIAG RWM_LOOPDIAG RWM_IO_RT RWM_STORE_PATHS RWM_PLAIN_RS RWM_STORE RWM_QUIC_CC RWM_STORE_LAW RWM_RDIAG RWM_PCAP_DIR RWM_UNIFIED RWM_UNIFIED_SHED RWM_C_RELIABLE RWM_SLAW RWM_THREE_TERM RWM_SUCC_DUMP RWM_SUCC_DUMP_MAX RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS; plan=$PLAN witness54=$W54 (plan 36: no ACKDIAG/LOOPDIAG; CAP<n> sets RWM_PCAP_DIR=<pcap dir>) (plan 34 adds RWM_RDIAG=1); S<n>/DEF<n> set RWM_STORE=<n>, BRS<n> sets RWM_QUIC_CC=bbr_rs RWM_STORE=<n>, PWR sets RWM_STORE_LAW=power, KNEE sets RWM_STORE=<cell knee>" >> "$OUT"
 [ "${#SCRUB_EXTRA[@]}" -gt 0 ] && echo "=== scrub (plans 51 / 51e) ${SCRUB_EXTRA[*]}" >> "$OUT"
 lscpu | grep -E 'Model name|Flags|^CPU\(s\)' | head -3 >> "$OUT" || true
 

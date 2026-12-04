@@ -22,9 +22,9 @@ fn child() {
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Client (data sender) at Realtime's preset, server (data receiver) at `srv_hint`'s preset.
-fn pair(srv_hint: &str, port: u16) -> ChildRun {
+fn pair(srv_hint: &str, port: u16, legacy: bool) -> ChildRun {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    run(&Scenario {
+    let sc = Scenario {
         seed: 42,
         paths: 1,
         bytes: 6_000_000,
@@ -35,7 +35,8 @@ fn pair(srv_hint: &str, port: u16) -> ChildRun {
         limit_s: 40,
         port,
         env: vec![("SIM_SRV_HINT", srv_hint.to_string())],
-    })
+    };
+    run(&if legacy { sc.legacy_default() } else { sc })
 }
 
 /// The data sender's final `(src, cumulative ack)` from `[DIAG] cum=src/cod/ack`,
@@ -64,21 +65,42 @@ fn final_cum_ack(r: &ChildRun) -> (u64, u64) {
 #[test]
 #[ignore = "rec-mixed-rho-stall: a Realtime (rho < 1) sender against a Bulk (rho = 1) receiver stalls the frontier, because each end reads its own retention flag"]
 fn mixed_realtime_sender_bulk_receiver_ack_reaches_src() {
-    let r = pair("bulk", 47_600);
+    // ADR-0086: the stall is the legacy sender's (evict and shed against a never-pass receiver). On the default
+    // (bbr_rs plus the gate) the same pair completes (client_ok in about 1.7 s virtual, measured), so the
+    // known-defect pair stays on the legacy machine.
+    let r = pair("bulk", 47_600, true);
     let (src, ack) = final_cum_ack(&r);
     println!("mixed (realtime -> bulk): outcome={} virt_s={:.2} src={src} ack={ack}", r.outcome, r.virt_s);
     assert!(src > 0, "the data sender sent nothing");
     assert_eq!(ack, src, "the receiver frontier stopped short (outcome={})", r.outcome);
 }
 
-/// Control: the same sender against a matched Realtime receiver. Its
-/// frontier reaches the sender's src (its buffer gives up on holes), so the
-/// stall above is the mismatch, not the link.
+/// Control: the same sender against a matched Realtime receiver, on the default
+/// machine (ADR-0086). The matched pair completes: client_ok. `final_cum_ack` is
+/// NOT the assertion here: the default finishes in about 1.7 s virtual, before the
+/// sender's last 250 ms `[DIAG]` tick, so the last line it reads is mid-run
+/// (src 11851 of 12147, ack 11420 measured). Measured 2x2 of controller {bbr, bbr_rs}
+/// x gate {0, 1}, matched receiver, seed 42: only bbr_rs with the gate completes
+/// (client_ok, 1.66 s); the other three run to the 40 s limit with ack == src at the
+/// last tick (the legacy reading this test used to take). Back-pressure at intake
+/// means nothing is evicted, so the never-pass frontier has nothing to wait for.
 #[test]
-fn control_matched_realtime_ack_reaches_src() {
-    let r = pair("realtime", 47_610);
+fn control_matched_realtime_completes_on_the_default() {
+    let r = pair("realtime", 47_610, false);
     let (src, ack) = final_cum_ack(&r);
     println!("matched (realtime -> realtime): outcome={} virt_s={:.2} src={src} ack={ack}", r.outcome, r.virt_s);
+    assert!(src > 0, "the data sender sent nothing");
+    assert_eq!(r.outcome, "client_ok", "the matched pair did not complete (src={src} ack={ack})");
+    assert!(ack <= src, "the ack ({ack}) is past the source count ({src})");
+}
+
+/// The legacy machine's reading of the same control, kept for the comparison: it never
+/// completes (virtual limit) but its frontier reaches src at the last tick.
+#[test]
+fn control_matched_realtime_ack_reaches_src_on_legacy() {
+    let r = pair("realtime", 47_620, true);
+    let (src, ack) = final_cum_ack(&r);
+    println!("matched legacy (realtime -> realtime): outcome={} virt_s={:.2} src={src} ack={ack}", r.outcome, r.virt_s);
     assert!(src > 0, "the data sender sent nothing");
     assert_eq!(ack, src, "the matched receiver's frontier stopped short (outcome={})", r.outcome);
 }

@@ -40,6 +40,7 @@ Every script runs from this directory after the tarballs are extracted in place,
 | `minp_family.py` | independent review: rank-minp over clause families | `python -I post/minp_family.py 69a/g1/ld.log` (and `g2`) | `minp_family-g1.out`, `minp_family-g2.out` |
 | `stage69b.py` | independent review: own recompute of each 69b stage | `python -I post/stage69b.py 69b/k k` (and `a`, `rt`, `l`, `p`) | `stage69b-<s>.out` |
 | `iown.py` | independent review: `[IOWN]` loop counters, RT Z against B | `python -I post/iown.py 69b/rt B,Z` | `iown-rt.out` |
+| `gatecpu.py` | post-data, gate-cpu attribution (reg §19): stage K G against R4, producer time and owner-timer wakes | `python -I post/gatecpu.py 69b/k` | `gatecpu-k.out` |
 | `reads178.py` | written after a first look at the rows: §17.8's first table had no script when the rows were read | `python -I post/reads178.py 69b/l 69b/a` | `reads178.out` |
 
 **Script verdict lines that are not the reading of record** (§18 gives the reading):

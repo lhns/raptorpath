@@ -50,6 +50,8 @@ on_exit() {
 }
 trap on_exit EXIT
 
+# ADR-0086: env-unset RWM_QUIC_CC / RWM_HOFF_GATE now mean bbr_rs + the hand-off gate, so an arm that means the old machine says so:
+# the `legacy` arm below. `default` and every arm without those two names run the binary's own default.
 run_arm() { # hint size label armenv armflags -> one warm tunnel, REPS stream measurements
     local hint="$1" size="$2" label="${3:-$1}" armenv="${4:-}" armflags="${5:-}"
     echo "ARMENV $label ${size}B: hint=$hint env='${armenv:-<unset>}' flags='${armflags:-}' rate=$TM_RATE dur=$TM_DUR"
@@ -182,9 +184,10 @@ if [[ -n "${RWM_TM_ARMS:-}" ]]; then
             # the live members at this cell are the anchor pair).
             stack)   AENV="RWM_STORE_PATHS=1 RWM_RECOV_MP=1 RWM_MSTAR_ANCHOR=1 RWM_CLOCK_GAP=1"; AFLAGS="" ;;
             # The substrate-CC tail cell: the shipped machine under BBR
-            # (`default`, an alias for env-unset) vs Copa-sole passthrough
+            # (`default`, the binary's own default; `legacy` pins quinn BBR without the gate, ADR-0086) vs Copa-sole passthrough
             # (ADR-0062).
             default) AENV="";              AFLAGS="" ;;
+            legacy)  AENV="RWM_QUIC_CC=bbr RWM_HOFF_GATE=0"; AFLAGS="" ;;
             copa)    AENV="RWM_QUIC_CC=passthrough"; AFLAGS="" ;;
             # No-regression spots for single gates. Each changes a clock or a
             # path the tail cell is sensitive to, so the spot is a gate, not a

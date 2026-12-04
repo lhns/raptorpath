@@ -17,9 +17,10 @@ fn child() {
     sim_support::child();
 }
 
-fn lost_tail(reliable: bool, port: u16) -> ChildRun {
+/// `legacy`: the pre-ADR-0086 machine (quinn BBR, no hand-off gate); otherwise the default.
+fn lost_tail(reliable: bool, port: u16, legacy: bool) -> ChildRun {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    run(&Scenario {
+    let sc = Scenario {
         seed: 42,
         paths: 1,
         bytes: 6_000_000,
@@ -34,7 +35,8 @@ fn lost_tail(reliable: bool, port: u16) -> ChildRun {
             ("RWM_TEST_TS_DROP", "dead".into()),
             ("RWM_TEST_TS_DEAD_MS", "1500".into()),
         ],
-    })
+    };
+    run(&if legacy { sc.legacy_default() } else { sc })
 }
 
 fn k_lines<'a>(r: &'a ChildRun, ev: &str) -> Vec<&'a str> {
@@ -68,7 +70,7 @@ fn summary(r: &ChildRun) -> String {
 /// fill or a pass of k, as `control_lost_tail_recovers_at_rho_1` does).
 #[test]
 fn known_defect_lost_tail_strands_k_at_rho_below_1() {
-    let r = lost_tail(false, 47_200);
+    let r = lost_tail(false, 47_200, true);
     let s = summary(&r);
     println!("rho<1: {s}");
     // The account reads the same stall (ADR-0081). Observed (CI 44736010517, after the port rekey): S_sent=12147,
@@ -95,11 +97,26 @@ fn known_defect_lost_tail_strands_k_at_rho_below_1() {
     }
 }
 
+/// ADR-0086: the stall above is the LEGACY machine's, and so is its account (O_hwm 12146 against a
+/// store cap of 1024: the evicting sender takes in the whole object). On the default (bbr_rs plus the
+/// gate) the intake stays within the store cap: back-pressure where the legacy sender evicted. The
+/// stall itself is NOT fixed by the gate (O_strand 147, k never resent: measured), so the known-defect
+/// test stays legacy. Measured on the default: O_hwm 832, cap_at_hwm 1024.
+#[test]
+fn default_gate_keeps_intake_within_the_store_cap_at_rho_below_1() {
+    let r = lost_tail(false, 47_220, false);
+    let a = r.acct();
+    println!("rho<1 default account:{}", a.0);
+    assert!(a.u("clamp_evals") > 0, "the clamp site never ran:{}", a.0);
+    assert!(a.u("O_hwm") > 0, "no outstanding seq was ever counted:{}", a.0);
+    assert!(a.u("O_hwm") <= a.u("cap_at_hwm"), "intake exceeded the store cap on the default (the gate's bound):{}", a.0);
+}
+
 /// Control: the same lost tail at ρ = 1 (retain until acked) recovers: k is
 /// resent, filled, and the transfer completes.
 #[test]
 fn control_lost_tail_recovers_at_rho_1() {
-    let r = lost_tail(true, 47_210);
+    let r = lost_tail(true, 47_210, false);
     let s = summary(&r);
     println!("rho=1: {s}");
     let sends = k_lines(&r, "send");
@@ -115,7 +132,7 @@ fn control_lost_tail_recovers_at_rho_1() {
 #[test]
 #[ignore = "rec-evict-blocker-unresolved: at rho < 1 the lost tail is stranded (O_strand, inert sweeps, oldest_unchanged grow); H+E also exceeds the budget while the evicting seat has no source-rate bound"]
 fn account_is_clean_after_lost_tail_at_rho_below_1() {
-    let r = lost_tail(false, 47_200);
+    let r = lost_tail(false, 47_200, true);
     let a = r.acct();
     println!("rho<1 account:{}", a.0);
     assert!(a.violations().is_empty(), "account: {:?}\n{}", a.violations(), a.0);
@@ -126,7 +143,7 @@ fn account_is_clean_after_lost_tail_at_rho_below_1() {
 /// execution witness shows the gap clamp ran.
 #[test]
 fn control_account_is_clean_at_rho_1() {
-    let r = lost_tail(true, 47_210);
+    let r = lost_tail(true, 47_210, false);
     let a = r.acct();
     println!("rho=1 account:{}", a.0);
     assert_eq!(r.outcome, "client_ok", "transfer did not complete: {}", summary(&r));

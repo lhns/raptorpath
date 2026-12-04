@@ -63,6 +63,42 @@ check("plan70.py armspec prints 'BYTES TIMEOUT HINT ENV...'", r.stdout.split() =
 check("battery: RWM_PLACE_T, RWM_HOFF_GATE and RWM_BBR_PROBERTT_ROUNDS are in the per-arm env -u scrub list (once each) and the env header echo",
       battery.count("-u RWM_HOFF_GATE") == 1 and battery.count("-u RWM_BBR_PROBERTT_ROUNDS") == 1 and "-u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in battery
       and "RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS; plan=$PLAN" in battery)
+check("battery (ADR-0086): the timer variants are scrubbed too (command and header echo); the machine pins sit before the arm env, so an arm's own value wins",
+      "-u RWM_HOFF_TIMER_WANTED -u RWM_HOFF_TIMER_FOLLOW" in battery and "every arm env -u RWM_HOFF_TIMER_WANTED RWM_HOFF_TIMER_FOLLOW" in battery
+      and '"${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"' in battery and "machine=$MACHINE" in battery)
+_valid = re.search(r'case "\$PLAN" in (60a\|[^)]*?)\) ;;', battery)
+_mach = re.search(r'case "\$PLAN" in\s+(67a\|[^)]*?)\) MACHINE=legacy', battery)
+_grouped = {"67a", "67r", "67p", "67o", "67d", "62r0", "62a", "61a", "61b"}      # accepted by the P61 / P62 / P67 groups above the plan list
+check("battery (ADR-0086): the machine table lists exactly the plan ids the battery accepts (a plan not in it aborts ABORT-PLAN, fail closed)",
+      bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) and "has no declared machine" in battery,
+      (_valid.group(1) if _valid else None, _mach.group(1) if _mach else None))
+for _f in ("perf_rwm_c.sh", "lib.sh"):
+    check(f"{_f}: no global legacy pin (rwm_legacy_pin and RWM_NO_LEGACY_PIN are gone)", "rwm_legacy_pin" not in open(os.path.join(HERE, _f), encoding="utf-8").read() and "RWM_NO_LEGACY_PIN" not in open(os.path.join(HERE, _f), encoding="utf-8").read())
+_tm = open(os.path.join(HERE, "tail_matrix.sh"), encoding="utf-8").read()
+_tb = open(os.path.join(HERE, "tun_bulk.sh"), encoding="utf-8").read()
+check("tail_matrix.sh: an explicit `legacy` arm pins quinn BBR and no gate; `default` is the binary's own default (empty env)",
+      'legacy)  AENV="RWM_QUIC_CC=bbr RWM_HOFF_GATE=0"' in _tm and 'default) AENV="";' in _tm and "rwm_legacy_pin" not in _tm)
+check("tun_bulk.sh: machine argument default|legacy, legacy pins before the forwarded env, an unknown machine aborts",
+      'TB_MACHINE="${6:-default}"' in _tb and "ABORT-MACHINE" in _tb and _tb.count("$TB_MENV $(rwm_forward_env)") == 2 and "rwm_legacy_pin" not in _tb)
+import machine_witness as mw  # noqa: E402
+_G = lambda gate: f"[GATES] RWM_UNIFIED=1 RWM_DIAG=1 RWM_HOFF_GATE={gate} RWM_THREE_TERM=0"
+_STOCK, _BRS = "INFO quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default)", "INFO RWM_QUIC_CC=bbr_rs (default): burst-robust BBR (in-tree controller)"
+_ok = lambda m, g, cc, env=(): not mw.problems(m, [_G(g), cc], [_G(g), cc], env)
+check("machine witness: legacy = gate 0 and quinn's echo on both ends passes; gate 1, or bbr_rs's echo, or a missing echo VOIDs",
+      _ok("legacy", "0", _STOCK) and not _ok("legacy", "1", _STOCK) and not _ok("legacy", "0", _BRS) and not _ok("legacy", "0", "INFO nothing")
+      and "gate-cli=1 (want 0)" in mw.problems("legacy", [_G("1"), _STOCK], [_G("0"), _STOCK]))
+check("machine witness: an arm's own RWM_QUIC_CC / RWM_HOFF_GATE moves the expectation (BRS arms: bbr_rs's echo is the right one), the other half stays",
+      _ok("legacy", "0", _BRS, ["RWM_QUIC_CC=bbr_rs"]) and not _ok("legacy", "0", _STOCK, ["RWM_QUIC_CC=bbr_rs"])
+      and _ok("legacy", "1", _STOCK, ["RWM_HOFF_GATE=1"]) and not _ok("legacy", "0", _STOCK, ["RWM_HOFF_GATE=1"]))
+check("machine witness: new = bbr_rs and gate 1; a log from a build that predates the gate is legacy only; an unknown machine is a problem",
+      _ok("new", "1", _BRS) and not _ok("new", "0", _BRS) and not mw.problems("legacy", ["[GATES] RWM_DIAG=1", _STOCK], ["[GATES] RWM_DIAG=1", _STOCK])
+      and mw.problems("new", ["[GATES] RWM_DIAG=1", _BRS], ["[GATES] RWM_DIAG=1", _BRS]) and mw.problems("sideways", [], []) == ["unknown-machine-sideways"])
+import tempfile as _tf  # noqa: E402
+with _tf.TemporaryDirectory() as _d:
+    _c, _s = os.path.join(_d, "c.log"), os.path.join(_d, "s.log")
+    open(_c, "w").write(_G("1") + chr(10) + _STOCK + chr(10)); open(_s, "w").write(_G("0") + chr(10) + _STOCK + chr(10))
+    _r = subprocess.run([sys.executable, os.path.join(HERE, "machine_witness.py"), "check", "legacy", _c, _s], capture_output=True, text=True)
+check("machine_witness.py check: rc 1 and a VOID-MACHINE line on a gate-on client under the legacy machine", _r.returncode == 1 and _r.stdout.startswith("VOID-MACHINE gate-cli=1"), _r.stdout)
 check("perf_rwm_c.sh prints [FWDENV] <TENV> right after the final TENV (the PFRAC addition)", perf.index('echo "[FWDENV] $TENV"') > perf.index('TENV="$TENV RWM_PFRAC=1"') and perf.count("[FWDENV]") == 1)
 
 

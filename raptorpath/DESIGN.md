@@ -61,8 +61,9 @@ how much of the covered data the path already carried. There is no hard
 capacity cutoff; a saturated path's weight falls continuously. Each path keeps
 engine-side state (`PathState`, `scheduler/path.rs`, with a Copa-lite
 `CopaState`, `scheduler/copa.rs`) whose samples feed
-the anchors. The congestion controller under each QUIC connection is quinn BBR
-by default (`RWM_QUIC_CC`, ADR-0054).
+the anchors. The congestion controller under each QUIC connection is the
+in-tree `bbr_rs` by default, with the hand-off gate (`RWM_QUIC_CC=bbr` and
+`RWM_HOFF_GATE=0` restore quinn BBR, ADR-0054, ADR-0086).
 
 **Flow control.** Sent symbols live in a retention store until the cumulative
 ACK passes them. SACKed symbols release their store slot at once but keep their

@@ -116,13 +116,21 @@ fn jitter_reaches_the_rtt_variance() {
             .filter_map(|v| v.split('/').next()?.parse().ok())
             .collect()
     };
+    // The default machine (ADR-0086), absolute bounds. The link's jitter is uniform over 4 ms, whose
+    // standard deviation is 4 ms / sqrt(12) = 1155 us; the RTT estimator's sigma_us_mean should sit
+    // near it. Measured on the default, seeds 5, 6, 7: on 1133, 1522, 1048 us (0.91 to 1.32 of 1155).
+    // The legacy machine read 4.7 to 5.1 ms here (quinn BBR's queue adds its own variance), which is
+    // why the old ratio test no longer holds.
     let on = run(&Scenario::basic(5, 1, 47_120));
     let off = run(&Scenario { jitter_ms: 0, ..Scenario::basic(5, 1, 47_120) });
     let (s_on, s_off) = (sigma(&on), sigma(&off));
     println!("sigma_us_mean jitter=4ms {s_on:?}, jitter=0 {s_off:?}");
     assert!(!s_on.is_empty(), "no [QCLK] line: the recovery clock never evaluated (witness missing)");
-    // With jitter off the sigma is not exactly 0 either (queueing and
-    // retransmits at 1 % loss), so the witness is the ratio, not > 0.
+    // With jitter off the sigma is not exactly 0 either: queueing and retransmits at 1 % loss give
+    // 631 to 662 us on the default (seeds 5 to 7), so the off arm is bounded by that measurement
+    // (800 us = 1.2 times its largest), not derived.
     let max = |v: &[f64]| v.iter().cloned().fold(0.0, f64::max);
-    assert!(max(&s_on) > 2.0 * max(&s_off), "jitter does not move the RTT sigma: on {s_on:?}, off {s_off:?}");
+    let expect = 4_000.0 / 12f64.sqrt();
+    assert!(max(&s_on) > 0.67 * expect && max(&s_on) < 1.5 * expect, "on-arm sigma {s_on:?} is not within 0.67 to 1.5 of {expect:.0} us");
+    assert!(max(&s_off) < 800.0, "off-arm sigma {s_off:?} is above the 800 us bound (queueing alone gave 631 to 662)");
 }

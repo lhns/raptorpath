@@ -181,20 +181,41 @@ pub struct DatagramQueueAudit {
     pub space: AtomicU64,
 }
 
-/// The `[HOFF]` gauge's raw inputs on one path view (reported only).
+/// The `[HOFF]` gauge's raw inputs and the hand-off gate's law inputs on one
+/// path view.
 ///
-/// `staged`/`staged_bytes`: datagrams (and bytes) the producers handed to this
-/// path's owner, counted in [`TxBatch::stage`] only when `on`
-/// (`RWM_DIAG` or `RWM_HOFF_GATE` at construction), so B_i = `staged` − quinn's
-/// `tx` − `dropped` includes this turn's unflushed batch and the owner's channel. `qinfl`, `end_acks`, `app_limited_acks`: quinn's
-/// bytes in flight and the `app_limited` flag at each `on_end_acks`, published
-/// by the [`RouteProbe`] wrapper (never `congestion_state()`, which clones the
-/// controller).
+/// Two switches, fixed at construction. `on` (`RWM_DIAG` or `RWM_HOFF_GATE`)
+/// counts what the gate's law reads: `staged`/`staged_bytes` (counted in
+/// [`TxBatch::stage`], so B_i = `staged` − quinn's `tx` − `dropped` includes this
+/// turn's unflushed batch and the owner's channel), `qwin`, `handed`, `dropped`,
+/// `quinn_discards`, and the owner's `work` and `timer_wait` histograms (ℓ̂_o, τ̂_o).
+/// `gauge` (`RWM_DIAG` only) counts what only the `[HOFF]` line reads: the
+/// kinds, quinn's flight counters (`qsent`/`qacked`/`qlost`/`qinfl`, published by
+/// the [`RouteProbe`] wrapper, never `congestion_state()`, which clones the
+/// controller), the ack counts, the owner's timer-wake counts and drain gap.
+///
+/// **Layout.** The fields are grouped by the thread that writes them (the
+/// producer, quinn's driver through the probe, the owner), with a [`LinePad`]
+/// between groups, so a producer's per-datagram `staged` add never shares a
+/// cache line with the driver's per-packet `qsent` or the owner's `handed`.
+/// The layout moves no value and no decision.
 #[derive(Default)]
+#[repr(C)]
 pub struct HoffCounters {
+    _p0: LinePad,
+    /// Read-only after construction.
     pub on: bool,
+    pub gauge: bool,
+    _p1: LinePad,
+    // ── written by the producers (`TxBatch::stage`) ──
     pub staged: AtomicU64,
     pub staged_bytes: AtomicU64,
+    /// Datagrams staged by kind, counted in [`TxBatch::stage`] when `gauge`
+    /// (index = [`SendKind`] as usize): the `[HOFF]` witness for what the gate
+    /// admits (first sends) and what it exempts (resends, repair, control).
+    pub staged_kind: [AtomicU64; 4],
+    _p2: LinePad,
+    // ── written by quinn's driver (the `RouteProbe`) ──
     pub qinfl: AtomicU64,
     /// Cumulative bytes sent / acked / lost as the probe sees them (`on_sent`, `on_ack`,
     /// `on_congestion_event`): the live flight F = sent - acked - lost and the ack clock.
@@ -205,12 +226,10 @@ pub struct HoffCounters {
     pub end_acks: AtomicU64,
     pub app_limited_acks: AtomicU64,
     /// The inner controller's `window()` at the last `on_end_acks` (for
-    /// `bbr_rs`, min(cwnd, w_rec)).
+    /// `bbr_rs`, min(cwnd, w_rec)). A law input (R_i).
     pub qwin: AtomicU64,
-    /// The owner's work per data-drain poll, ns (log-spaced histogram).
-    pub work: WorkHist,
-    /// The owner's realized wait on its republish timer, ns (hand-off gate).
-    pub timer_wait: WorkHist,
+    _p3: LinePad,
+    // ── written by the owner ──
     /// Republish-timer wakes (the `owner_timer_wakes` gauge).
     pub timer_wakes: AtomicU64,
     /// Timer wakes that published nothing (`owner_timer_idle`, reported only).
@@ -224,14 +243,29 @@ pub struct HoffCounters {
     /// when its send buffer is full, oversize after an MTU shrink): netted out
     /// of B_i, found by the owner when quinn's queue reads empty.
     pub quinn_discards: AtomicU64,
-    /// Datagrams staged by kind, counted in [`TxBatch::stage`] when `on`
-    /// (index = [`SendKind`] as usize): the `[HOFF]` witness for what the gate
-    /// admits (first sends) and what it exempts (resends, repair, control).
-    pub staged_kind: [AtomicU64; 4],
+    /// The owner's work per data-drain poll, ns (log-spaced histogram).
+    pub work: WorkHist,
+    /// The owner's realized wait on its republish timer, ns (hand-off gate).
+    pub timer_wait: WorkHist,
+    _p4: LinePad,
     /// The owner's longest interval between data drains, µs since the producer
-    /// last took it (`swap(0)`); read through `crate::clock`.
+    /// last took it (`swap(0)`); read through `crate::clock`. Written by both
+    /// (gauge only), so on a line of its own.
     pub own_gap_max_us: AtomicU64,
+    _p5: LinePad,
+    // ── variant F1 (`RWM_HOFF_TIMER_WANTED`): written by the producer on edges ──
+    /// The producer's last look found this path closed (B ≥ β): the owner's
+    /// republish timer is wanted. Read by the owner once per poll under F1.
+    pub wanted: AtomicBool,
+    /// Nudges the producer sent on a false → true edge of `wanted` (gauge).
+    pub nudges: AtomicU64,
+    _p6: LinePad,
 }
+
+/// 128 bytes of padding: one cache line pair (adjacent-line prefetch on x86).
+#[derive(Default)]
+#[repr(C)]
+struct LinePad([u64; 16]);
 
 /// What a staged datagram is, for the `[HOFF]` witness counters (reported
 /// only; nothing decides on it).
@@ -285,8 +319,21 @@ impl WorkHist {
 }
 
 impl HoffCounters {
-    pub fn new(on: bool) -> Self {
-        Self { on, ..Self::default() }
+    /// `on`: the law inputs count (the gate or `RWM_DIAG`); `gauge`: the
+    /// `[HOFF]`-only counters count too (`RWM_DIAG`). `gauge` implies `on`.
+    pub fn new(on: bool, gauge: bool) -> Self {
+        Self { on: on || gauge, gauge, ..Self::default() }
+    }
+
+    /// One staged datagram of `bytes` and kind `kind` (see [`TxBatch::stage`]).
+    pub(crate) fn count_stage(&self, kind: SendKind, bytes: usize) {
+        if self.on {
+            self.staged.fetch_add(1, Relaxed);
+            self.staged_bytes.fetch_add(bytes as u64, Relaxed);
+            if self.gauge {
+                self.staged_kind[kind as usize].fetch_add(1, Relaxed);
+            }
+        }
     }
 }
 
@@ -469,10 +516,17 @@ struct PreSwap {
 
 impl PathView {
     pub fn new(path: PathId, side: &'static str) -> Arc<Self> {
-        Self::with_hoff(path, side, crate::gates::get().diag || crate::gates::get().hoff_gate)
+        Self::with_gates(path, side, crate::gates::get().hoff_gate, crate::gates::get().diag)
     }
 
-    fn with_hoff(path: PathId, side: &'static str, hoff_on: bool) -> Arc<Self> {
+    /// Test seam: both counter flags (the gate's window read and the `RWM_DIAG` gauges) follow `on`. Not
+    /// test-gated: the source-pin tests cut this file at its first test attribute.
+    #[allow(dead_code)]
+    fn with_hoff(path: PathId, side: &'static str, on: bool) -> Arc<Self> {
+        Self::with_gates(path, side, on, on)
+    }
+
+    fn with_gates(path: PathId, side: &'static str, gate: bool, diag: bool) -> Arc<Self> {
         static SERIAL: AtomicU64 = AtomicU64::new(1);
         let v = Arc::new(Self {
             path,
@@ -492,7 +546,7 @@ impl PathView {
             qcc_reads: AtomicU64::new(0),
             qcc_ns_sum: AtomicU64::new(0),
             audit: DatagramQueueAudit::default(),
-            hoff: HoffCounters::new(hoff_on),
+            hoff: HoffCounters::new(gate, diag),
             app_read: AtomicU64::new(0),
             readers_started: AtomicBool::new(false),
             ctr: OwnerCounters::default(),
@@ -686,6 +740,10 @@ pub fn live_views() -> Vec<Arc<PathView>> {
 pub(crate) struct RouteProbeFactory {
     pub inner: Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>,
     pub view: Arc<PathView>,
+    /// Count the driver-thread witness (`drv_on`/`drv_off`): `RWM_RTOBS`,
+    /// `RWM_DIAG` or a test. False when the probe is installed for the gate's
+    /// window read alone.
+    pub route_obs: bool,
 }
 
 impl quinn::congestion::ControllerFactory for RouteProbeFactory {
@@ -705,6 +763,7 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
             view: self.view.clone(),
             serial,
             pre,
+            route_obs: self.route_obs,
         })
     }
 }
@@ -713,6 +772,8 @@ struct RouteProbe {
     inner: Box<dyn quinn::congestion::Controller>,
     view: Arc<PathView>,
     serial: u64,
+    /// The driver-thread witness counts (`drv_on` / `drv_off`) only when set (the instruments).
+    route_obs: bool,
     /// Shared with the view and every clone of this controller.
     pre: Arc<parking_lot::Mutex<PreSwap>>,
 }
@@ -722,7 +783,7 @@ impl RouteProbe {
     /// `pre`. The check is repeated under the tally's lock, which the swap holds while it moves the current serial.
     fn count(&self, n: u64, pre: fn(&mut PreSwap) -> &mut u64, q: fn(&HoffCounters) -> &AtomicU64) {
         let h = &self.view.hoff;
-        if !h.on {
+        if !h.gauge {
             return;
         }
         if !self.current() {
@@ -745,11 +806,12 @@ impl RouteProbe {
 impl quinn::congestion::Controller for RouteProbe {
     fn on_sent(&mut self, now: Instant, bytes: u64, last_packet_number: u64) {
         self.count(bytes, |p| &mut p.sent, |h| &h.qsent);
-        if !self.current() {
-        } else if self.view.owner_thread.load(Relaxed) == thread_token() {
-            self.view.drv_on.fetch_add(1, Relaxed);
-        } else {
-            self.view.drv_off.fetch_add(1, Relaxed);
+        if self.route_obs && self.current() {
+            if self.view.owner_thread.load(Relaxed) == thread_token() {
+                self.view.drv_on.fetch_add(1, Relaxed);
+            } else {
+                self.view.drv_off.fetch_add(1, Relaxed);
+            }
         }
         self.inner.on_sent(now, bytes, last_packet_number)
     }
@@ -774,9 +836,15 @@ impl quinn::congestion::Controller for RouteProbe {
         largest_packet_num_acked: Option<u64>,
     ) {
         let h = &self.view.hoff;
-        if h.on && self.current() {
-            h.qinfl.store(in_flight, Relaxed);
+        if !self.current() {
+            // A stale connection's acks must not write the leg's gauges.
+            return self.inner.on_end_acks(now, in_flight, app_limited, largest_packet_num_acked);
+        }
+        if h.on {
             h.qwin.store(self.inner.window(), Relaxed);
+        }
+        if h.gauge {
+            h.qinfl.store(in_flight, Relaxed);
             h.end_acks.fetch_add(1, Relaxed);
             if app_limited {
                 h.app_limited_acks.fetch_add(1, Relaxed);
@@ -811,7 +879,13 @@ impl quinn::congestion::Controller for RouteProbe {
     }
 
     fn clone_box(&self) -> Box<dyn quinn::congestion::Controller> {
-        Box::new(RouteProbe { inner: self.inner.clone_box(), view: self.view.clone(), serial: self.serial, pre: self.pre.clone() })
+        Box::new(RouteProbe {
+            inner: self.inner.clone_box(),
+            view: self.view.clone(),
+            serial: self.serial,
+            pre: self.pre.clone(),
+            route_obs: self.route_obs,
+        })
     }
 
     fn initial_window(&self) -> u64 {
@@ -865,6 +939,9 @@ pub(crate) enum IoCmd {
     /// dead. The dialling end gets it every report tick while dead, the accepting end once at the death; both get
     /// one `false` when it is live again. The report task retries an edge the channel did not take.
     Liveness { dead: bool, gen: u64 },
+    /// Variant F1: the producer's look just turned `hoff.wanted` true. Carries
+    /// nothing; the owner's poll that drains it evaluates the republish rule.
+    Nudge,
 }
 
 /// A path's handle as the rest of the engine holds it: the owner's channel
@@ -1414,7 +1491,7 @@ async fn owner_body(mut a: OwnerArgs) {
             }
             IoCmd::Accept { reply } => (accept(&ep, &a).await, reply),
             IoCmd::Close | IoCmd::EndSession { .. } => return,
-            IoCmd::Liveness { .. } => continue,
+            IoCmd::Liveness { .. } | IoCmd::Nudge => continue,
             IoCmd::Stream { reply, .. } => {
                 let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", a.path)));
                 continue;
@@ -2193,6 +2270,10 @@ async fn serve(
     // change tokio's seeded start draw, and with it every sim trace, arm off
     // (`docs/derivations/sim-engine.md`).
     let hoff_gate = crate::gates::get().hoff_gate;
+    // Variant F1 (`RWM_HOFF_TIMER_WANTED`): arm only while the producer's last look was closed.
+    let timer_wanted = crate::gates::get().hoff_timer_wanted;
+    // Variant F2 (`RWM_HOFF_TIMER_FOLLOW`): a full publish re-arms the timer from itself.
+    let timer_follow = crate::gates::get().hoff_timer_follow;
     let mut republish: Option<(Instant, tokio::time::Instant)> = None;
     // The republish timer fired in this loop pass (for the idle-wake gauge).
     let mut timer_fired = false;
@@ -2265,7 +2346,7 @@ async fn serve(
                 }
                 ctr.drains.fetch_add(1, Relaxed);
                 t_work = view.hoff.on.then(crate::clock::now);
-                if let Some(t) = t_work {
+                if let (Some(t), true) = (t_work, view.hoff.gauge) {
                     // `[HOFF]` own_gap_max: the longest interval between drains.
                     view.hoff.own_gap_max_us.fetch_max(own_gap_us(last_drain, t), Relaxed);
                     last_drain = Some(t);
@@ -2314,6 +2395,11 @@ async fn serve(
                             close = true;
                         }
                         IoCmd::Liveness { dead: d, gen: tag } => level.engine(d, tag, gen),
+                        // F1: the rule below reads the new `wanted`. A nudge is
+                        // activity: a view ≥ VIEW_REFRESH old is published now, so the
+                        // timer arms from a fresh publish, not from a stale one that
+                        // would fire at once and record a near-zero τ̂_o sample.
+                        IoCmd::Nudge => dirty = true,
                     }
                 }
                 section_end(ctr, sec);
@@ -2438,9 +2524,12 @@ async fn serve(
                 if republish.is_some_and(|(_, dl)| tokio::time::Instant::now() >= dl) {
                     // The hand-off gate's republish timer (paper §6.8) fired: publish below.
                     let (t0, _) = republish.take().expect("checked");
-                    view.hoff.timer_wakes.fetch_add(1, Relaxed);
+                    if view.hoff.gauge {
+                        view.hoff.timer_wakes.fetch_add(1, Relaxed);
+                    }
                     timer_fired = true;
-                    view.hoff.timer_wait.record(t0.clock_elapsed().as_nanos() as u64);
+                    let since = crate::net::hoff_gate::timer_wait_origin(timer_follow, t0, last_full);
+                    view.hoff.timer_wait.record(since.clock_elapsed().as_nanos() as u64);
                 }
                 sleep_for_republish = None;
                 sleep_for_rejoin = None;
@@ -2477,7 +2566,7 @@ async fn serve(
         // what a fresh one would, up to quinn-internal packets.
         let now = crate::clock::now();
         let full = dirty && now.duration_since(last_full) >= VIEW_REFRESH;
-        if crate::net::hoff_gate::timer_wake_idle(timer_fired, full) {
+        if view.hoff.gauge && crate::net::hoff_gate::timer_wake_idle(timer_fired, full) {
             view.hoff.timer_idle.fetch_add(1, Relaxed);
         }
         timer_fired = false;
@@ -2495,10 +2584,13 @@ async fn serve(
             last_full = now;
             dirty = false;
         }
+        if crate::net::hoff_gate::publish_rearms(timer_follow, full) {
+            republish = None; // F2: re-armed below from this publish, if still wanted
+        }
         if hoff_gate
             && republish.is_none()
             && crate::net::hoff_gate::owner_republishes(
-                !gen_lost,
+                crate::net::hoff_gate::owner_armed(timer_wanted, view.hoff.wanted.load(Relaxed)) && !gen_lost,
                 ctr.tx_dgrams.load(Relaxed) + ctr.ctrl_dgrams.load(Relaxed),
                 view.hoff.dropped.load(Relaxed) + view.hoff.quinn_discards.load(Relaxed),
                 view.frame_tx_dgram.load(Relaxed),
@@ -2846,6 +2938,8 @@ struct Slot {
     io: PathIo,
     data: Vec<Bytes>,
     ctrl: Vec<Bytes>,
+    /// F1: send the owner an [`IoCmd::Nudge`] at the flush if nothing else goes.
+    nudge: bool,
 }
 
 impl TxBatch {
@@ -2887,20 +2981,7 @@ impl TxBatch {
         lane: Lane,
         b: Bytes,
     ) -> anyhow::Result<()> {
-        if epoch != self.epoch {
-            self.revalidate(lookup, epoch);
-        }
-        let i = match self.slots.iter().position(|s| s.path == path) {
-            Some(i) => i,
-            None => {
-                let io = lookup(path)
-                    .ok_or_else(|| anyhow::anyhow!("no connection on path {path}"))?;
-                let data = io.view.take_vec();
-                let ctrl = io.view.take_vec();
-                self.slots.push(Slot { path, io, data, ctrl });
-                self.slots.len() - 1
-            }
-        };
+        let i = self.slot(lookup, epoch, path)?;
         let s = &mut self.slots[i];
         if let Some(max) = s.io.view.max_datagram_size() {
             if b.len() > max {
@@ -2913,20 +2994,42 @@ impl TxBatch {
         }
         // `[HOFF]` / the hand-off gate: B_i counts a datagram from its staging, so
         // it includes this turn's unflushed batch.
-        let h = &s.io.view.hoff;
-        if h.on {
-            let kind = match lane {
-                Lane::Ctrl => SendKind::Ctrl,
-                Lane::Data => std::mem::take(&mut self.next_kind),
-            };
-            h.staged.fetch_add(1, Relaxed);
-            h.staged_bytes.fetch_add(b.len() as u64, Relaxed);
-            h.staged_kind[kind as usize].fetch_add(1, Relaxed);
-        }
+        let kind = match lane {
+            Lane::Ctrl => SendKind::Ctrl,
+            Lane::Data => std::mem::take(&mut self.next_kind),
+        };
+        s.io.view.hoff.count_stage(kind, b.len());
         match lane {
             Lane::Data => s.data.push(b),
             Lane::Ctrl => s.ctrl.push(b),
         }
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// The slot of `path`, created on first use.
+    fn slot(&mut self, lookup: &dyn Fn(PathId) -> Option<PathIo>, epoch: u64, path: PathId) -> anyhow::Result<usize> {
+        if epoch != self.epoch {
+            self.revalidate(lookup, epoch);
+        }
+        Ok(match self.slots.iter().position(|s| s.path == path) {
+            Some(i) => i,
+            None => {
+                let io = lookup(path).ok_or_else(|| anyhow::anyhow!("no connection on path {path}"))?;
+                let data = io.view.take_vec();
+                let ctrl = io.view.take_vec();
+                self.slots.push(Slot { path, io, data, ctrl, nudge: false });
+                self.slots.len() - 1
+            }
+        })
+    }
+
+    /// Variant F1: wake `path`'s owner at this flush. A batch for the path is
+    /// nudge enough (the owner evaluates its rule after every drain); with none
+    /// staged, the flush sends one [`IoCmd::Nudge`].
+    pub(crate) fn nudge(&mut self, lookup: &dyn Fn(PathId) -> Option<PathIo>, epoch: u64, path: PathId) -> anyhow::Result<()> {
+        let i = self.slot(lookup, epoch, path)?;
+        self.slots[i].nudge = true;
         self.dirty = true;
         Ok(())
     }
@@ -2959,6 +3062,9 @@ impl TxBatch {
         }
         self.dirty = false;
         for s in &mut self.slots {
+            if std::mem::take(&mut s.nudge) && s.data.is_empty() && s.ctrl.is_empty() {
+                let _ = s.io.tx.send(IoCmd::Nudge).await;
+            }
             for lane in [Lane::Data, Lane::Ctrl] {
                 let v = match lane {
                     Lane::Data => &mut s.data,
@@ -3177,7 +3283,7 @@ mod tests {
         use quinn::congestion::{Controller, ControllerFactory};
         let view = PathView::new(0, "client");
         view.owner_thread.store(thread_token(), Relaxed);
-        let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone() });
+        let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone(), route_obs: true });
         let now = Instant::now();
         let mut first = fac.clone().build(now, 1200);
         assert_eq!(view.ctrl_built.load(Relaxed), 1);
@@ -3468,7 +3574,7 @@ mod close_code_tests {
         let view = PathView::with_hoff(0, "client", true);
         let h = &view.hoff;
         let qf = || h.qsent.load(Relaxed).saturating_sub(h.qacked.load(Relaxed).saturating_add(h.qlost.load(Relaxed)));
-        let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone() });
+        let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone(), route_obs: true });
         let now = Instant::now();
         // quinn-proto offers no public RttEstimator constructor; the congestion controller under test ignores it.
         // SAFETY: every field (Durations, an Option<Duration>) is valid all-zero.

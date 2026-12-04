@@ -30,8 +30,9 @@ stack, the most recent verdicts and the open debts. In short:
 - Bulk and Auto run the same window pipeline with retain-until-acked
   retention (ρ = 1). The block pipeline was removed (ADR-0069); naming a
   block-only codec or block option is a startup error.
-- The QUIC congestion controller underneath is quinn BBR (`RWM_QUIC_CC`
-  overrides it).
+- The QUIC congestion controller underneath is the in-tree burst-robust BBR
+  (`bbr_rs`), run with the sender hand-off gate (ADR-0086). `RWM_QUIC_CC=bbr`
+  and `RWM_HOFF_GATE=0` restore the legacy quinn BBR without the gate.
 - Experiment arms and instruments are `RWM_*` environment gates, resolved once
   at start (`src/gates.rs`) and echoed with their effective values on the
   `[GATES]` line. Most are off by default. Booleans take `1/0`, `true/false`,

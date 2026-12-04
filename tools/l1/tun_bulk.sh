@@ -3,7 +3,7 @@
 # cold TCP object transfers through it (transfer_bench.py `server`/`client`,
 # a fresh TCP connection per rep, completion including a 1-byte app ack).
 #
-#   sudo env RWM_BIN=<bin> SEED=<seed> bash tun_bulk.sh <cell> <hint> <bytes> <reps> [label]
+#   sudo env RWM_BIN=<bin> SEED=<seed> bash tun_bulk.sh <cell> <hint> <bytes> <reps> [label] [default|legacy]
 #
 # The tunnel is brought up exactly as `tail_matrix.sh` `run_arm` does it
 # (topo.sh `up <cell>`, `raptorpath run` on both ends, TUN 10.99.0.1/.2, a
@@ -34,6 +34,10 @@ BIN="${RWM_BIN:?RWM_BIN}"
 CELL="${1:?cell}"; HINT="${2:?hint}"; BYTES="${3:?bytes}"; REPS="${4:?reps}"
 LABEL="${5:-$HINT}"
 SEED="${SEED:-42}"
+# Machine (ADR-0086): `default` runs the binary's own default (bbr_rs plus the gate on a flipped binary); `legacy` pins quinn BBR without the
+# gate. The pin comes before the forwarded env, so an exported RWM_QUIC_CC / RWM_HOFF_GATE still wins.
+TB_MACHINE="${6:-default}"
+case "$TB_MACHINE" in default) TB_MENV="" ;; legacy) TB_MENV="RWM_QUIC_CC=bbr RWM_HOFF_GATE=0" ;; *) echo "ABORT-MACHINE $TB_MACHINE (default|legacy)"; exit 3 ;; esac
 TB_TMO="${RWM_TB_TIMEOUT_S:-90}"
 # Plan 67 stage T (tun67_battery.sh) seams, all off by default: TB_CONFIG = a TOML file both endpoints load (`--config`), TB_RUST_LOG = RUST_LOG for both endpoints (the `resolved configuration` line is info level),
 # TB_TMPD = where the endpoint logs go (default /tmp).
@@ -72,13 +76,13 @@ for attempt in 1 2 3; do
     bash ./topo.sh up "$CELL" --seed "$SEED" >/dev/null 2>&1 || true
     # shellcheck disable=SC2046
     ip netns exec "$NS_SRV" env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
-        $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --server --bind 10.77.0.2:7000 \
+        $TB_MENV $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --server --bind 10.77.0.2:7000 \
         --tun-name rpsrv0 --tun-addr 10.99.0.2/24 --protocol-hint "$HINT" \
         >$TB_TMP/tb-s.log 2>&1 &
     sleep 2
     # shellcheck disable=SC2046
     ip netns exec "$NS_CLI" env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
-        $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --peer 10.77.0.2:7000 --bind 10.77.0.1:0 \
+        $TB_MENV $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --peer 10.77.0.2:7000 --bind 10.77.0.1:0 \
         --tun-name rpcli0 --tun-addr 10.99.0.1/24 --protocol-hint "$HINT" \
         >$TB_TMP/tb-c.log 2>&1 &
     for i in $(seq 1 20); do
