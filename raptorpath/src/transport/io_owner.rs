@@ -226,20 +226,23 @@ pub struct HoffCounters {
     pub timer_wakes: AtomicU64,
     /// Timer wakes that published nothing (`owner_timer_idle`, reported only).
     pub timer_idle: AtomicU64,
-    /// Datagrams the owner discarded before quinn (send errors, shim loss,
-    /// orphaned batches): netted out of B_i.
-    pub dropped: AtomicU64,
     /// Datagrams quinn accepted (`send_datagram` `Ok`), counted whenever `on`.
     pub handed: AtomicU64,
-    /// Datagrams quinn accepted and then discarded without a tx (drop-oldest
-    /// when its send buffer is full, oversize after an MTU shrink): netted out
-    /// of B_i, found by the owner when quinn's queue reads empty.
-    pub quinn_discards: AtomicU64,
     /// The owner's work per data-drain poll, ns (log-spaced histogram).
     pub work: WorkHist,
     /// The owner's realized wait on its republish timer, ns (hand-off gate).
     pub timer_wait: WorkHist,
     _p4: LinePad,
+    // ── written by the owner rarely, read by the producer's gate every look ──
+    // (apart from `handed`, which the owner bumps per datagram)
+    /// Datagrams the owner discarded before quinn (send errors, shim loss,
+    /// orphaned batches): netted out of B_i.
+    pub dropped: AtomicU64,
+    /// Datagrams quinn accepted and then discarded without a tx (drop-oldest
+    /// when its send buffer is full, oversize after an MTU shrink): netted out
+    /// of B_i, found by the owner when quinn's queue reads empty.
+    pub quinn_discards: AtomicU64,
+    _p4b: LinePad,
     /// The owner's longest interval between data drains, µs since the producer
     /// last took it (`swap(0)`); read through `crate::clock`. Written by both
     /// (gauge only), so on a line of its own.
@@ -645,6 +648,7 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
             inner: self.inner.clone().build(now, current_mtu),
             view: self.view.clone(),
             route_obs: self.route_obs,
+            last_qwin: 0,
         })
     }
 }
@@ -653,6 +657,9 @@ struct RouteProbe {
     inner: Box<dyn quinn::congestion::Controller>,
     view: Arc<PathView>,
     route_obs: bool,
+    /// The last window stored to `hoff.qwin`: the atomic is written only on change,
+    /// so the gate's reader does not miss on a line the driver rewrote per ack.
+    last_qwin: u64,
 }
 
 impl quinn::congestion::Controller for RouteProbe {
@@ -695,7 +702,11 @@ impl quinn::congestion::Controller for RouteProbe {
     ) {
         let h = &self.view.hoff;
         if h.on {
-            h.qwin.store(self.inner.window(), Relaxed);
+            let w = self.inner.window();
+            if w != self.last_qwin {
+                h.qwin.store(w, Relaxed);
+                self.last_qwin = w;
+            }
         }
         if h.gauge {
             h.qinfl.store(in_flight, Relaxed);
@@ -736,7 +747,7 @@ impl quinn::congestion::Controller for RouteProbe {
     }
 
     fn clone_box(&self) -> Box<dyn quinn::congestion::Controller> {
-        Box::new(RouteProbe { inner: self.inner.clone_box(), view: self.view.clone(), route_obs: self.route_obs })
+        Box::new(RouteProbe { inner: self.inner.clone_box(), view: self.view.clone(), route_obs: self.route_obs, last_qwin: self.last_qwin })
     }
 
     fn initial_window(&self) -> u64 {

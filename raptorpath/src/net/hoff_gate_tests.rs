@@ -1260,7 +1260,7 @@ fn gauge_only_work_is_wired_behind_diag() {
     let m = flat(include_str!("mod.rs"));
     assert!(m.contains("hg.set_gauges(pol.diag_on);"));
     let o = flat(include_str!("../transport/io_owner.rs"));
-    for w in ["ifh.gauge{h.qsent.fetch_add(", "ifh.gauge{h.qacked.fetch_add(", "ifh.gauge{h.qlost.fetch_add(", "ifh.on{h.qwin.store(self.inner.window(),Relaxed);}ifh.gauge{h.qinfl.store("] {
+    for w in ["ifh.gauge{h.qsent.fetch_add(", "ifh.gauge{h.qacked.fetch_add(", "ifh.gauge{h.qlost.fetch_add(", "ifh.on{letw=self.inner.window();ifw!=self.last_qwin{h.qwin.store(w,Relaxed);self.last_qwin=w;}}ifh.gauge{h.qinfl.store("] {
         assert!(o.contains(w), "{w}");
     }
     assert!(o.contains("ifview.hoff.gauge{view.hoff.timer_wakes.fetch_add(1,Relaxed);}"));
