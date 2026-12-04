@@ -221,6 +221,8 @@ How it is read:
 - It reads the session-1 and session-2 stages only (G, C, A, R, P), never session 3.
 - `stack_score.py` prints `PROMOTE yes` or `PROMOTE no (<reasons>)` beside `STACK-LABEL`.
 - A HOLD-CONFIRM, FAIL, ABS-FAIL, NO VERDICT or GUARD-BLIND label is no PROMOTE.
+- **Auto-promotion is for a complete record only.** NO VERDICT (an incomplete record, §4.1) is not a FAIL: the
+  default does not flip, and the session goes to the owner with its readings.
 - **PASS-AFTER-CONFIRMATION** counts for PROMOTE only if a confirmation run was run as registered and read PASS.
   - `stack_score.py` takes the confirmation result as input: `--confirm <stage>=<ledger>` for the family's argmin
     pool, and `--confirm-abs <stage>/<cell>=seen|clear` for a single A8 row.
@@ -260,10 +262,11 @@ How it is read:
 
 ### 4.1 Read by the scorer before any label (Fable's review of `1bb3b7ac`)
 
-Each of these reads NO VERDICT (A1 and A2 read ABS-FAIL), so PROMOTE is no:
+Each of these reads NO VERDICT (A1 and A2 read ABS-FAIL), so PROMOTE is no. NO VERDICT means the record is incomplete,
+not that the stack failed: the session goes to the owner with its readings (§3.4).
 - **The ledger against the plan.** Every decision stage's ledger must print `LD-BATTERY-DONE`. Every slot of
   `plan_stack.expect_slots` must have a row, and no slot may end in an unreplaced void. A cut or incomplete stage
-  reads NO VERDICT.
+  reads NO VERDICT: a single unreplaced void at A, R or P is enough.
 - **A2's exposure witness at C.** Per cell, at least 3 of 12 completed S rows show a latched minimum (last
   `qmin_us` ≤ 500 µs on an active leg), and every active leg of every row shows `qrn` ≥ 2. Otherwise A2 tested
   nothing (NO VERDICT). The rule is `s69c_report`'s.
