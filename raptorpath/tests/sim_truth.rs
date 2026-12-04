@@ -523,7 +523,7 @@ fn lat_totals(r: &ChildRun) -> Option<(u64, u64, u64)> {
 
 /// Reported, not asserted (member 1's Realtime screen): the Realtime preset
 /// (rho < 1) on a c2-like leg (100 Mbit/s, 5 ms one way + U[0, 3), 1.3 %/50 %
-/// Gilbert-Elliott loss, about 2.5 %, data direction only), one path, unpaced
+/// Gilbert-Elliott loss, about 2.5 %, data direction only), one path,
 /// source paced at `RT_PACE` Mbit/s (default 80; an unpaced object overflows the
 /// evicting store and never completes), 20 s of source, seeds `RT_SEEDS` (default 1..=6). One `[RT]` line per seed; run it
 /// at two builds with the same seeds to compare. Fields: `atcwnd` the share of
