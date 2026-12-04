@@ -542,6 +542,41 @@ pub(crate) async fn run_receiver(
         }};
     }
 
+    // EVICT hold expiry on `$reorder`: drain the expired entries, account the
+    // holes the frontier gave up (δ-honest shed: seqs the frontier passed
+    // minus entries actually delivered), run `$after` (the timer arm's gauge
+    // and `[SUCC]` sweep, which see the advanced frontier), then force-deliver
+    // the entries. `$label` is the receive loop's label (macro labels are
+    // hygienic): an unframable entry fails closed (ADR-0078).
+    macro_rules! expire_hold {
+        ($label:lifetime, $reorder:ident, $after:block) => {{
+            let shed_frontier_before = $reorder.next_deliver_seq();
+            let expired = $reorder.drain_expired(crate::clock::now());
+            if recv_shed_on {
+                recv_shed_holes += $reorder
+                    .next_deliver_seq()
+                    .saturating_sub(shed_frontier_before)
+                    .saturating_sub(expired.len() as u64);
+            }
+            $after
+            for (dseq, ddata, _) in expired {
+                debug!(seq = dseq, "window hold expired — force-delivering");
+                // Read before `next_expected` moves.
+                let pkts = match extract_window_packets(&ddata) {
+                    Ok(p) => p,
+                    Err(_) => {
+                        log_unframable(dseq, &ddata);
+                        break $label;
+                    }
+                };
+                for pkt_data in pkts {
+                    let _ = recv_tun_tx.try_send(Bytes::copy_from_slice(pkt_data));
+                }
+                next_expected = next_expected.max(dseq + 1);
+            }
+        }};
+    }
+
     // The timer-driven WindowAck: ONE message broadcast to every live path
     // (hole re-advertisement, hold-expiry unwedge, retry-wake ack), so it
     // cannot carry a per-path counter. `cum_expected = cum_received = 0` is
@@ -1005,16 +1040,9 @@ pub(crate) async fn run_receiver(
                 // (plus everything they unblock) so the tunnel never
                 // stalls on an unrecoverable symbol.
                 if let Some(ref mut reorder) = reorder_buf {
-                    let shed_frontier_before = reorder.next_deliver_seq();
-                    let expired = reorder.drain_expired(crate::clock::now());
-                    // δ-honest shed accounting: seqs the frontier passed
-                    // minus entries actually delivered = holes given up.
-                    if recv_shed_on {
-                        recv_shed_holes += reorder
-                            .next_deliver_seq()
-                            .saturating_sub(shed_frontier_before)
-                            .saturating_sub(expired.len() as u64);
-                        if recv_shed_diag
+                    expire_hold!('recv, reorder, {
+                        if recv_shed_on
+                            && recv_shed_diag
                             && recv_shed_diag_at.clock_elapsed() >= Duration::from_millis(500)
                         {
                             recv_shed_diag_at = crate::clock::now();
@@ -1025,27 +1053,13 @@ pub(crate) async fn run_receiver(
                                 recv_shed_budget_open,
                             );
                         }
-                    }
-                    // `[SUCC]`: the hold-expiry give-up is the OTHER site the
-                    // frontier can jump a hole at, and it is swept here rather
-                    // than at the next arrival so an abandoned hole's age is
-                    // stamped when it was abandoned. Read-only.
-                    sweep_abandoned!(reorder.next_deliver_seq());
-                    for (dseq, ddata, _) in expired {
-                        debug!(seq = dseq, "window hold expired — force-delivering");
-                        // Fail closed (ADR-0078): read before `next_expected` moves.
-                        let pkts = match extract_window_packets(&ddata) {
-                            Ok(p) => p,
-                            Err(_) => {
-                                log_unframable(dseq, &ddata);
-                                break 'recv;
-                            }
-                        };
-                        for pkt_data in pkts {
-                            let _ = recv_tun_tx.try_send(Bytes::copy_from_slice(pkt_data));
-                        }
-                        next_expected = next_expected.max(dseq + 1);
-                    }
+                        // `[SUCC]`: the hold-expiry give-up is the OTHER site
+                        // the frontier can jump a hole at, and it is swept
+                        // here rather than at the next arrival so an
+                        // abandoned hole's age is stamped when it was
+                        // abandoned. Read-only.
+                        sweep_abandoned!(reorder.next_deliver_seq());
+                    });
                     // Advertise the advanced cumulative point to the
                     // PEER so its sender-side ack state (retransmit
                     // buffer, window advance) opens even with no
@@ -1743,28 +1757,7 @@ pub(crate) async fn run_receiver(
                                 recv_shed_budget_open,
                             ));
                         }
-                        let shed_frontier_before = reorder.next_deliver_seq();
-                        let expired = reorder.drain_expired(crate::clock::now());
-                        if recv_shed_on {
-                            recv_shed_holes += reorder
-                                .next_deliver_seq()
-                                .saturating_sub(shed_frontier_before)
-                                .saturating_sub(expired.len() as u64);
-                        }
-                        for (dseq, ddata, _) in expired {
-                            // Fail closed (ADR-0078): read before `next_expected` moves.
-                            let pkts = match extract_window_packets(&ddata) {
-                                Ok(p) => p,
-                                Err(_) => {
-                                    log_unframable(dseq, &ddata);
-                                    break 'recv;
-                                }
-                            };
-                            for pkt_data in pkts {
-                                let _ = recv_tun_tx.try_send(Bytes::copy_from_slice(pkt_data));
-                            }
-                            next_expected = next_expected.max(dseq + 1);
-                        }
+                        expire_hold!('recv, reorder, {});
                     }
 
                     // ── Proactive-frontier diagnosis (RWM_FDIAG) ──────
