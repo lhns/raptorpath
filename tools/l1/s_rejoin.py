@@ -56,7 +56,10 @@ PRE_WINDOW_S = 10.0    # the pre-outage median of the store cap
 AXIS_TOL_S = 0.15
 TRACE_CAP = 150
 LEG_FIELDS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap_live", "incomings", "drained", "unread_dropped")
-VOIDS = ("VOID-SHA", "VOID-HARNESS", "VOID-SHORT", "VOID-STALL", "VOID-NO-OUTAGE")
+VOIDS = ("VOID-SHA", "VOID-HARNESS", "VOID-SHORT", "VOID-STALL", "VOID-NO-OUTAGE", "VOID-WITNESS")
+LABELS = ("REFUTED", "GUARD-BLIND", "NOT SHOWN", "HOLDS")      # the stage labels this scorer prints; any other name on a REJOINSTAGE line is UNKNOWN to the aggregator, never HOLDS
+ARM_GATE_KEYS = ("RWM_HOFF_GATE",)                                # the [GATES] tokens an arm's own env sets: compared against the arm's expectation, left out of the cross-arm comparison
+MIN_RFA_SAMPLES = 2                                               # distinct [RFA] samples at the receiver that make the receiver-side repair witness live
 MIN_VALID = {"o2": lambda: pr.MIN_VALID_O2, "o2s": lambda: pr.MIN_VALID_O2S, "o1s": lambda: pr.MIN_VALID_O1S}
 
 _NUM = r"([\d.]+)"
@@ -257,8 +260,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     seat = pr.arm_seat(arm)
     leg, direction, onset_p, dur_p, rho, rtt = pr.spec_of(stage, arm)
     row = {"stage": stage, "arm": arm, "seat": seat, "seed": str(seed), "rep": str(rep), "cell": pr.STAGE_CELL[stage], "rho": rho, "dir": direction, "leg": leg,
-           "onset_p": onset_p, "dur_p": dur_p, "rc": rc, "bin_sha": (sha or "")[:16], "status": "VALID", "void_why": "", "scored": seat == "S" and rho == "1",
-           "verdict": "REPORT", "fails": [], "clauses": {}, "rep_vals": {}}
+           "onset_p": onset_p, "dur_p": dur_p, "rc": rc, "bin_sha": (sha or "")[:16], "status": "VALID", "void_why": "", "scored": pr.arm_scored(stage, arm),
+           "verdict": "REPORT", "fails": [], "unknown": [], "clauses": {}, "rep_vals": {}}
     parsed_c, parsed_s = parse_log(cli), parse_log(srv)
     b = parse_blk(blk)
     completed, dnf, secs = complete_of(drv, cli, rc)
@@ -282,10 +285,23 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         return void("VOID-HARNESS", "no [BLACKOUT] start stamp")
     if not parsed_c["diag"]:
         return void("VOID-HARNESS", "no [DIAG] line in the client log")
+    # the [GATES] witness (the stack's VOID-WITNESS rule): both ends echo the gate the arm's env sets (RWM_HOFF_GATE=1 on the gate arm, 0 elsewhere: a leaked shell env reaches the row as a void)
+    want_gate = "1" if pr.arm_gate(arm) else "0"
+    for e, pl in (("client", parsed_c), ("server", parsed_s)):
+        if pl["gates"] is None:
+            return void("VOID-WITNESS", f"no [GATES] line in the {e} log")
+        if pl["gates"].get("RWM_HOFF_GATE") != want_gate:
+            return void("VOID-WITNESS", f"[GATES] RWM_HOFF_GATE={pl['gates'].get('RWM_HOFF_GATE')} at the {e} end on {arm} (want {want_gate})")
+    row["gates"] = {e: {k: v for k, v in pl["gates"].items() if k not in ARM_GATE_KEYS} for e, pl in (("c", parsed_c), ("s", parsed_s))}
     off_c, off_s = offset(b["seen"]), offset(b["seen_s"])
-    if off_c is None or off_s is None:
-        return void("VOID-HARNESS", f"too few [DIAG] stamps to map an end's axis (client {len(b['seen'])}, server {len(b['seen_s'])})")
+    if off_c is None:
+        return void("VOID-HARNESS", f"too few [DIAG] stamps to map the client's axis ({len(b['seen'])})")
     start = b["start"]
+    # a session the engine ended before the death verdict window (the client's log stops before onset + H + 2 ticks, no completed summary) has no server axis to read: its verdict is the session's, below
+    horizon_p = onset_p + H_S + 2 * TICK_S + AXIS_TOL_S
+    early = (not complete_of(drv, cli, rc)[0]) and parsed_c["diag"][-1]["t"] + off_c - start < horizon_p
+    if off_s is None and not early:
+        return void("VOID-HARNESS", f"too few [DIAG] stamps to map an end's axis (client {len(b['seen'])}, server {len(b['seen_s'])})")
     ends_n = named_ends(direction)
     mid = lambda d: (d["before"] + d["after"]) / 2 - start  # noqa: E731
     calls_want = 2 if direction == "both" else 1
@@ -306,6 +322,16 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     st = stalled(cv["diag"], onset)
     if st is not None:
         return void("VOID-STALL", f"source stall src=0 from {st:.1f} s (before the {onset:.1f} s onset)")
+    if early:
+        # The engine ended the session before the death verdict window with a harness-valid injector (stamped start, no injector ABORT, a mapped client axis): that is the engine's doing, not a missing outage.
+        # S: REFUTED through `complete` (the registration's died-session rule, here before the onset or before onset + H); B: reported, never a void or a verdict.
+        row["early_end"] = True
+        if seat == "S":
+            row["clauses"]["complete"] = {"ok": False, "detail": f"the engine ended the session at {row_end:.1f} s (rc {rc}, dnf={dnf}, no completed summary), before the death verdict window onset + H + 2 ticks = "
+                                          f"{onset + H_S + 2 * TICK_S:.1f} s: the outage's effect was never read"}
+            row["fails"] = ["complete"]
+            row["verdict"] = "REFUTED" if row["scored"] else "REPORT"
+        return row, trace
     # VOID-NO-OUTAGE
     if len(b["on"]) != calls_want or len(b["off"]) != calls_want or any(d["rc"] != 0 for d in b["on"] + b["off"]):
         return void("VOID-NO-OUTAGE", f"blackout stamps: on {len(b['on'])} off {len(b['off'])} of {calls_want}, rcs {[d['rc'] for d in b['on'] + b['off']]}")
@@ -336,6 +362,11 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
                  "dwell": round(v["backed"]["rel"] - v["died"]["rel"], 2) if (v["backed"] and v["died"]) else None}
         rb = v["backed"]["legs"][leg]["rj_bytes"] if v["backed"] else (v["rj"][-1]["legs"].get(leg, {}).get("rj_bytes") if v["rj"] else None)
         rv[e]["rj_bytes"] = rb
+    if pr.arm_gate(arm):
+        # the gate witnesses (REPORT only; the stack's gate rows read the same fields): [HOFF] gate=on, hand_bind, fs_over (a STOP on the stack), the bbr_rs echo
+        hs = [parsed_c["hoff"], parsed_s["hoff"]]
+        rv["gate"] = {"gate_on": any(h["gate_on"] for h in hs), "hand_bind": max(h["hand_bind"] for h in hs), "fs_over": max(h["fs_over"] for h in hs), "hoff_lines": sum(h["lines"] for h in hs),
+                      "bbr_rs_echo": parsed_c["bbr_rs"] or parsed_s["bbr_rs"], "gates_tok": [parsed_c["gates"].get("RWM_HOFF_GATE"), parsed_s["gates"].get("RWM_HOFF_GATE")]}
     if seat != "S":
         return row, trace
     cl = row["clauses"]
@@ -343,7 +374,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     row["back_bound"] = round(bound, 3)
 
     def put(name, ok, detail):
-        cl[name] = {"ok": bool(ok), "detail": detail}
+        """ok True / False; None = the clause's witness was not live (the row cannot say): UNKNOWN, never a pass, and it makes a stage GUARD-BLIND when too few rows read it live."""
+        cl[name] = {"ok": None if ok is None else bool(ok), "detail": detail}
 
     asked = [e for e in "cs" if ends[e]["died"] is not None]
     if stage in ("o2", "o1s"):
@@ -373,6 +405,21 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
             win = [d for d in ends["c"]["diag"] if lo <= d["rel"] <= hi]
             ok = len(win) >= 2 and win[-1]["cum_b"] > win[0]["cum_b"]
             put("repair", ok, f"coded symbols {win[0]['cum_b'] if win else '-'} -> {win[-1]['cum_b'] if win else '-'} over {lo:.1f}..{hi:.1f} s ({len(win)} lines)")
+            # the receiver-side witness (measurement-discipline rule 6): the sender's coded symbols say repair was EMITTED; the receiving end's [RFA] rep_n (repair symbols that arrived) must rise over the
+            # same window, else the clause measured wire load only. fill_coded (seqs rebuilt from coded repair) is read beside it, reported. Fewer than MIN_RFA_SAMPLES [RFA] samples: not live (UNKNOWN).
+            rx = "s" if direction == "c2s" else "c"
+            offx = off_s if rx == "s" else off_c
+            smp = [dict(r, rel=r["t"] + offx - start) for r in (parsed_s if rx == "s" else parsed_c)["rfa"]] if offx is not None else []
+            before = [r for r in smp if r["rel"] <= lo]
+            a0 = before[-1] if before else (smp[0] if smp else None)
+            a1 = [r for r in smp if r["rel"] <= hi][-1:] or [None]
+            a1 = a1[0]
+            if a0 is None or a1 is None or a1["rel"] <= a0["rel"]:
+                put("repair_rx", None, f"no receiver-side witness: {len(smp)} [RFA] sample(s) at the {rx} end, fewer than {MIN_RFA_SAMPLES} distinct ones over {lo:.1f}..{hi:.1f} s")
+            else:
+                d_rep, d_fill = a1["rep_n"] - a0["rep_n"], a1.get("fill_coded", 0) - a0.get("fill_coded", 0)
+                row["rep_vals"]["rx"] = {"end": rx, "rep_n": d_rep, "fill_coded": d_fill, "samples": len(smp)}
+                put("repair_rx", d_rep > 0, f"receiver ({rx} end) repair symbols arrived {a0['rep_n']} -> {a1['rep_n']} (+{d_rep}), fill_coded +{d_fill}, over {a0['rel']:.1f}..{a1['rel']:.1f} s ({len(smp)} [RFA] samples)")
         pre = [d["cap"] for d in ends["c"]["diag"] if onset - PRE_WINDOW_S <= d["rel"] < onset]
         cb = ends["c"]["backed"]
         if pre and cb is not None:
@@ -380,8 +427,18 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
             post = [d for d in ends["c"]["diag"] if cb["rel"] <= d["rel"] <= cb["rel"] + 2 * TICK_S]
             best = max([d["cap"] for d in post], default=0)
             row["rep_vals"]["cap_ratio"] = round(best / med, 3) if med else None
+            # the witness that the cap MOVED: its minimum between the onset and the client's return fell below CAP_FRAC x the pre-outage median. A cap that never left [95 %, ...] makes
+            # "back to >= 95 %" true by construction (a pinned cap): the clause is then GUARD-BLIND (UNKNOWN), never HOLDS.
+            during = [d["cap"] for d in ends["c"]["diag"] if onset <= d["rel"] <= cb["rel"]]
+            low = min(during) if during else None
+            row["rep_vals"]["cap_min_ratio"] = round(low / med, 3) if (low is not None and med) else None
             if rho == "1":
-                put("cap", bool(post) and med > 0 and best >= CAP_FRAC * med, f"cap {best} vs pre-outage median {med:g}: {best / med:.2f} (>= {CAP_FRAC}) within {2 * TICK_S:.0f} s of the return" if med else "pre-outage median 0")
+                if not (post and med > 0):
+                    put("cap", False, "pre-outage median 0" if not med else "no cap line within 2 ticks of the client's return")
+                elif low is None or low >= CAP_FRAC * med:
+                    put("cap", None, f"the cap never moved: minimum {low} over the outage vs pre-outage median {med:g} (>= {CAP_FRAC} x median throughout): the recovery reading is vacuous (pinned cap)")
+                else:
+                    put("cap", best >= CAP_FRAC * med, f"cap {best} vs pre-outage median {med:g}: {best / med:.2f} (>= {CAP_FRAC}) within {2 * TICK_S:.0f} s of the return; it moved to {low} ({low / med:.2f}) during the outage")
         elif rho == "1":
             put("cap", False, "no pre-outage cap or no client return to read the cap against")
         cdw = ends["c"]
@@ -411,13 +468,42 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
                     ok = False
                     why.append(f"c: dwell {dw:.2f} s above {hi_b:.2f}")
         put("dwell", ok, "; ".join(why) or "dwells " + ", ".join(f"{e} {rv[e]['dwell']:.2f}" for e in asked) + f" s (formula H + delta_tick + 2 RTT = {H_S + 2 * rtt / 1000.0:.2f} + delta_tick, 0 <= delta_tick < {TICK_S:.0f})")
+    # deaths: the named end's [RJ] deaths on the named leg is exactly 1 (a second death is a finding), and an end that saw the death at all saw it once.
+    why = []
+    for e in "cs":
+        rj = ends[e]["rj"]
+        if not rj:
+            continue
+        fin = rj[-1]["legs"].get(leg, {}).get("deaths", 0)
+        if (e in ends_n and fin != 1) or fin > 1:
+            why.append(f"{e}: {fin} deaths on leg {leg} (want exactly 1{' at a named end' if e in ends_n else ', at most 1'})")
+    put("deaths", not why, "; ".join(why) or "deaths on leg %d: " % leg + ", ".join(f"{e} {ends[e]['rj'][-1]['legs'].get(leg, {}).get('deaths', 0)}" for e in "cs" if ends[e]["rj"]))
+    # leg 1 untouched: every other leg of a two-leg cell shows deaths 0 and no generation / swap change over the row, at each end that prints [RJ]
+    others = [i for i in range(len(pr.CELL_LEGS[pr.STAGE_CELL[stage]])) if i != leg]
+    if others:
+        why, blind = [], []
+        for e in "cs":
+            rj = ends[e]["rj"]
+            if not rj:
+                continue
+            for i in others:
+                seen = [r["legs"][i] for r in rj if i in r["legs"]]
+                if not seen:
+                    blind.append(f"{e}: no leg {i} in the [RJ] lines")
+                    continue
+                if any(x["deaths"] > 0 for x in seen):
+                    why.append(f"{e}: a death on leg {i} (deaths {max(x['deaths'] for x in seen)})")
+                if any(x["gen"] != seen[0]["gen"] or x["swaps"] != seen[0]["swaps"] for x in seen):
+                    why.append(f"{e}: leg {i} generation / swaps changed ({seen[0]['gen']}/{seen[0]['swaps']} -> {seen[-1]['gen']}/{seen[-1]['swaps']})")
+        put("leg1", False if why else (None if blind else True), "; ".join(why) or "; ".join(blind) or f"leg(s) {others}: deaths 0 and gen / swaps unchanged at every end that prints [RJ]")
     has_summ = '"summary"' in ANSI.sub("", (drv or "") + " " + (cli or ""))
     put("complete", completed, "summary present, no dnf, rc 0" if completed else
         f"the transfer did not complete (rc {rc}, dnf={dnf}, summary {'yes' if has_summ else 'no'}, ended at {row_end:.1f} s" + (", inside the blackout (TERM-forced restore)" if row["died_in_blackout"] else "") + ")")
     mx = max(ends["c"]["refused"], ends["s"]["refused"])
     put("refused", mx == 0, f"refused={mx} over both ends' [RJ] lines")
-    row["fails"] = [k for k, v in cl.items() if not v["ok"]]
-    row["verdict"] = ("REFUTED" if row["fails"] else "PASS") if row["scored"] else "REPORT"
+    row["fails"] = [k for k, v in cl.items() if v["ok"] is False]
+    row["unknown"] = [k for k, v in cl.items() if v["ok"] is None]
+    row["verdict"] = ("REFUTED" if row["fails"] else ("UNKNOWN" if row["unknown"] else "PASS")) if row["scored"] else "REPORT"
     return row, trace
 
 
@@ -451,17 +537,94 @@ def _arm_groups(stage, rows):
     return {a: [r for r in rows if r["arm"] == a] for a in pr.STAGE_ARMS[stage]}
 
 
+def _modal(items):
+    """The most common value of a list of JSON-able items; a tie keeps the first seen."""
+    cnt = {}
+    for x in items:
+        k = json.dumps(x, sort_keys=True)
+        cnt[k] = cnt.get(k, 0) + 1
+    best = max(cnt.values())
+    return json.loads(next(k for k in cnt if cnt[k] == best))
+
+
+def gates_diff(rows):
+    """The [GATES] comparison between arms (B, S, SR99, SG, X rows alike). Each row stores its two ends' [GATES] tokens without the arm's own gate key (RWM_HOFF_GATE is checked per row against the
+    arm's expectation: VOID-WITNESS). The stage reference is, per end, the most common token set over the valid rows; a row whose tokens differ from it ran a different configuration than its
+    siblings (a leaked shell env, a drifted default). -> {(arm, seed, rep): ["c KEY=val (ref val)", ...]}."""
+    valid = [r for r in rows if r["status"] == "VALID" and r.get("gates")]
+    out = {}
+    for e in "cs":
+        if not valid:
+            break
+        ref = _modal([r["gates"][e] for r in valid])
+        for r in valid:
+            g = r["gates"][e]
+            d = [f"{e} {k}={g.get(k)} (ref {ref.get(k)})" for k in sorted(set(g) | set(ref)) if g.get(k) != ref.get(k)]
+            if d:
+                out.setdefault((r["arm"], r["seed"], r["rep"]), []).extend(d)
+    return out
+
+
 def stage_label(stage, rows):
-    """-> (label, reasons). The 4.4 order inside the stage: REFUTED if any valid scored S row violates a clause, NOT SHOWN if a scored arm lacks its minimum of valid rows, else HOLDS."""
-    scored_arms = {"o2": ("SR1",), "o2s": ("S",), "o1s": ("S-c2s", "S-s2c")}[stage]
+    """-> (label, reasons). The 4.4 order inside the stage: REFUTED if any valid scored S row violates a clause; GUARD-BLIND if a clause's witness was not live (UNKNOWN) on enough valid scored rows
+    that the clause cannot be read, or if the named leg never died on a scored row and no scored row is valid (the stage's S rows are VOID-NO-OUTAGE for it); NOT SHOWN if a scored arm lacks its minimum of valid rows; else HOLDS."""
+    scored_arms = pr.SCORED_ARMS[stage]
     g = _arm_groups(stage, rows)
     ref = [f"{a} s{r['seed']} r{r['rep']}: {','.join(r['fails'])}" for a in scored_arms for r in g[a] if r["status"] == "VALID" and r["verdict"] == "REFUTED"]
     if ref:
         return "REFUTED", ref
-    short = [f"{a} {sum(1 for r in g[a] if r['status'] == 'VALID')} valid of {len(g[a])} (minimum {MIN_VALID[stage]()})" for a in scored_arms if sum(1 for r in g[a] if r["status"] == "VALID") < MIN_VALID[stage]()]
+    need = MIN_VALID[stage]()
+    blind = []
+    for a in scored_arms:
+        val = [r for r in g[a] if r["status"] == "VALID"]
+        nodeath = [r for r in g[a] if r["status"] == "VOID-NO-OUTAGE" and r["void_why"].startswith("no [RJ] death")]
+        if not val and nodeath:
+            blind.append(f"{a}: the named leg never died on {len(nodeath)} row(s) and no row is valid: the guard did not see its target")
+        for k in sorted({k for r in val for k in r["clauses"]}):
+            live = sum(1 for r in val if r["clauses"].get(k, {}).get("ok") is not None)
+            unk = sum(1 for r in val if r["clauses"].get(k, {}).get("ok") is None and k in r["clauses"])
+            if unk and live < need:
+                blind.append(f"{a}: clause {k} witness live on {live} of {len(val)} valid rows (minimum {need}); {unk} UNKNOWN: " + next(r["clauses"][k]["detail"] for r in val if r["clauses"].get(k, {}).get("ok") is None and k in r["clauses"]))
+    if blind:
+        return "GUARD-BLIND", blind
+    short = [f"{a} {sum(1 for r in g[a] if r['status'] == 'VALID')} valid of {len(g[a])} (minimum {need})" for a in scored_arms if sum(1 for r in g[a] if r["status"] == "VALID") < need]
     if short:
         return "NOT SHOWN", short
     return "HOLDS", []
+
+
+def exact_sign_flip_p(deltas):
+    """The exact one-sided null of a paired comparison (replaces a Monte Carlo draw; the stack's exact-null rule): S and B of a seed-paired group are exchangeable under the null, so each pair's
+    difference keeps or flips its sign with probability 1/2. -> P(sum of the randomly signed differences >= the observed sum), every one of the 2^n sign patterns enumerated (n = the non-zero
+    differences; zeros add nothing). 1.0 for no non-zero pair."""
+    d = [x for x in deltas if x != 0]
+    if not d:
+        return 1.0
+    obs = sum(d)
+    n, hit = len(d), 0
+    for mask in range(1 << n):
+        tot = sum(x if (mask >> i) & 1 else -x for i, x in enumerate(d))
+        if tot >= obs - 1e-12:
+            hit += 1
+    return hit / (1 << n)
+
+
+PAIR_METRICS = {"completed": lambda r: 1 if r.get("completed") else 0,
+                "returned": lambda r: 1 if any((r["rep_vals"].get(e) or {}).get("back") is not None for e in "cs") else 0}
+PAIRS = {"o2": (("SR1", "BR1"),), "o2s": (("S", "B"),), "o1s": (("S-c2s", "B-c2s"), ("S-s2c", "B-s2c"))}
+
+
+def pair_rows(stage, rows):
+    """REPORTED paired readings (never a verdict): per S / B pair of arms, the groups (the seed) where both have a valid row; per metric the per-pair differences S - B and the exact one-sided p."""
+    out = []
+    for sa, ba in PAIRS[stage]:
+        sv = {r["seed"]: r for r in rows if r["arm"] == sa and r["status"] == "VALID"}
+        bv = {r["seed"]: r for r in rows if r["arm"] == ba and r["status"] == "VALID"}
+        seeds = sorted(set(sv) & set(bv))
+        for m, f in PAIR_METRICS.items():
+            d = [f(sv[s]) - f(bv[s]) for s in seeds]
+            out.append((sa, ba, m, len(seeds), d, exact_sign_flip_p(d)))
+    return out
 
 
 def _fmt(r):
@@ -471,6 +634,10 @@ def _fmt(r):
         x = v.get(e)
         if x:
             parts.append(f"{e}[died={x['died']} back={x['back']} lag={x['back_lag']} dwell={x['dwell']} np_drop={x['np_drop_lines']} rj_bytes={x['rj_bytes']}]")
+    if v.get("rx"):
+        parts.append("rx[" + " ".join(f"{k}={x}" for k, x in v["rx"].items()) + "]")
+    if v.get("gate"):
+        parts.append("gate[" + " ".join(f"{k}={x}" for k, x in v["gate"].items()) + "]")
     return " ".join(parts)
 
 
@@ -480,17 +647,26 @@ def score(plan_id, ledger, out=sys.stdout):
     rows = rows_of(ledger)
     w = lambda s: print(s, file=out)  # noqa: E731
     cut = "LD-BATTERY-TRUNCATED" in t
+    gd = gates_diff(rows)
+    for r in rows:      # a row whose [GATES] differ from its siblings' is void (post hoc: the battery replaced nothing for it)
+        k = (r["arm"], r["seed"], r["rep"])
+        if r["status"] == "VALID" and k in gd:
+            r["status"], r["verdict"], r["void_why"] = "VOID-WITNESS", "VOID", "[GATES] differs from the stage reference: " + "; ".join(gd[k][:6])
     w(f"REJOINREPORT stage={stage} plan={plan_id} rows={len(rows)} truncated={int(cut)}")
     g = _arm_groups(stage, rows)
     for a, rs in g.items():
         val = [r for r in rs if r["status"] == "VALID"]
-        w(f"REJOINREPORT stage={stage} arm={a} rho={pr.arm_rho(a)} scored={int(pr.arm_seat(a) == 'S' and pr.arm_rho(a) == '1')} rows={len(rs)} valid={len(val)} void={len(rs) - len(val)} "
-          f"pass={sum(1 for r in val if r['verdict'] == 'PASS')} refuted={sum(1 for r in val if r['verdict'] == 'REFUTED')} completed={sum(1 for r in val if r.get('completed'))}")
+        w(f"REJOINREPORT stage={stage} arm={a} rho={pr.arm_rho(a)} scored={int(pr.arm_scored(stage, a))} rows={len(rs)} valid={len(val)} void={len(rs) - len(val)} "
+          f"pass={sum(1 for r in val if r['verdict'] == 'PASS')} refuted={sum(1 for r in val if r['verdict'] == 'REFUTED')} unknown={sum(1 for r in val if r['verdict'] == 'UNKNOWN')} "
+          f"completed={sum(1 for r in val if r.get('completed'))}")
+    w(f"REJOINGATES stage={stage} rows_compared={sum(1 for r in rows if r.get('gates'))} differing={len(gd)}" + "".join(f" {a}/s{s}/r{rp}" for a, s, rp in sorted(gd)))
     for r in rows:
-        w(f"REJOINROW stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} status={r['status']} verdict={r['verdict']} fails={','.join(r['fails']) or '-'} "
+        w(f"REJOINROW stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} status={r['status']} verdict={r['verdict']} fails={','.join(r['fails']) or '-'} unknown={','.join(r.get('unknown', [])) or '-'} "
           f"{('why=' + r['void_why']) if r['void_why'] else _fmt(r)}")
         for k, c in r["clauses"].items():
-            w(f"REJOINCLAUSE stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} {k}={'ok' if c['ok'] else 'FAIL'} {c['detail']}")
+            w(f"REJOINCLAUSE stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} {k}={'ok' if c['ok'] else ('UNKNOWN' if c['ok'] is None else 'FAIL')} {c['detail']}")
+    for sa, ba, m, n, d, p in pair_rows(stage, rows):
+        w(f"REJOINPAIR stage={stage} {sa}-{ba} metric={m} reported=1 pairs={n} diffs={','.join(str(x) for x in d) or '-'} p_exact={p:.6f}")
     cnt = {k: sum(1 for r in rows if r["status"] == k) for k in VOIDS}
     w("REJOINVOIDS stage=%s %s slots_replaced=%d" % (stage, " ".join(f"{k}={v}" for k, v in cnt.items()), sum(1 for v in plan_slots(rows).values() if len(v) > 1)))
     for r in rows:
@@ -515,10 +691,13 @@ def plan_slots(rows):
     return d
 
 
+SEAM_VOIDS = ("blackout stamps", "no [RJ] death", "np_act < np", "the restore was forced")      # the void_why prefixes of a blackout that did not execute / did not reach the engine
+
+
 def smoke(plan_id, path, out=sys.stdout):
     stage = pr.PLAN_STAGE[plan_id]
     rows = rows_of(path)
-    bad = []
+    bad, seam = [], []
     for cell, _, arm, seed, _rep in pr.smoke_table(stage):
         rs = [r for r in rows if r["arm"] == arm and r["cell"] == cell]
         if not rs:
@@ -527,6 +706,8 @@ def smoke(plan_id, path, out=sys.stdout):
         r = rs[-1]
         if r["status"] != "VALID":
             bad.append(f"{arm}: {r['status']} ({r['void_why']})")
+            if r["status"] == "VOID-NO-OUTAGE" and r["void_why"].startswith(SEAM_VOIDS):
+                seam.append(f"{arm}: {r['void_why']}")
             continue
         if r["seat"] == "S":
             ends = named_ends(r["dir"])
@@ -535,6 +716,8 @@ def smoke(plan_id, path, out=sys.stdout):
         elif r["rj_lines"]["c"] or r["rj_lines"]["s"]:
             bad.append(f"{arm}: B printed [RJ] lines ({r['rj_lines']}): it is not main's build")
     if bad:
+        if seam:      # the blackout seam did not execute on a smoke row (no on / off stamps, or no death on S): the rejoin harness's own abort class
+            print("ABORT-RJSEAM the blackout seam did not execute: " + "; ".join(seam), file=out)
         print("SMOKE-FAIL " + "; ".join(bad), file=out)
         return 1
     print(f"SMOKE-PASS plan {plan_id}: {len(pr.smoke_table(stage))} rows valid, the blackout executed on each, [RJ] on the S rows and none on the B rows", file=out)
@@ -544,7 +727,7 @@ def smoke(plan_id, path, out=sys.stdout):
 def stops(plan_id, ledger, out=sys.stdout):
     t = open(ledger, errors="replace").read() if os.path.exists(ledger) else ""
     marks = []
-    for pat in ("ABORT-RC", "ABORT-SHA", "ABORT-BIN", "ABORT-SEAT", "LDROW-PARSE-FAIL", "UNKNOWN-ARM", "LD-BATTERY-TRUNCATED", "REPLACE-RJ"):
+    for pat in ("ABORT-RC", "ABORT-SHA", "ABORT-BIN", "ABORT-SEAT", "ABORT-SLOT", "LDROW-PARSE-FAIL", "UNKNOWN-ARM", "UNKNOWN-SLOT", "LD-BATTERY-TRUNCATED", "REPLACE-RJ"):
         n = len(re.findall(r"^" + pat, t, re.M))
         if n:
             marks.append(f"{pat}={n}")
@@ -554,19 +737,37 @@ def stops(plan_id, ledger, out=sys.stdout):
     capped = [f"{a} s{s} r{rp}" for (c, a, s, rp), v in plan_slots(rows).items() if all(x["status"] != "VALID" for x in v)]
     if capped:
         marks.append("slots-without-a-valid-row=" + ",".join(capped))
+    fso = [f"{r['arm']} s{r['seed']} r{rp}" for r in rows for rp in [r["rep"]] if (r["rep_vals"].get("gate") or {}).get("fs_over", 0) > 0]
+    if fso:
+        marks.append("gate-fs_over>0=" + ",".join(fso))      # a STOP on the stack's gate rows; here the gate arm is reported, so it is named, not scored
     print("STOPS-REJOIN " + (" ".join(marks) if marks else "none"), file=out)
     return 0
 
 
 def final(paths, out=sys.stdout):
+    """The session's label from the stage score files: REFUTED if any stage is; else UNKNOWN if any stage's label is not one this scorer prints (a name the aggregator does not know is never HOLDS) or a
+    scorer fault (ABORT-SCORE); else NOT SHOWN if a stage is unread; else GUARD-BLIND, NOT SHOWN, HOLDS in that order."""
     labels = {}
     for p in paths:
         for ln in _read(p).splitlines():      # a stage that never started (ABORT-BUDGET) has no score file: it reads UNREAD, never HOLDS
-            m = re.match(r"REJOINSTAGE stage=(\S+) (REFUTED|NOT SHOWN|HOLDS)", ln)
+            m = re.match(r"REJOINSTAGE stage=(\S+) (.+?)(?: -- .*)?$", ln)
             if m:
-                labels[m.group(1)] = m.group(2)
+                labels[m.group(1)] = m.group(2).strip()
+            m = re.match(r"ABORT-SCORE stage=(\S+)", ln)
+            if m:
+                labels[m.group(1)] = "ABORT-SCORE"
     want = set(pr.STAGES)
-    lab = "REFUTED" if "REFUTED" in labels.values() else ("NOT SHOWN" if (set(labels) != want or "NOT SHOWN" in labels.values()) else "HOLDS")
+    vals = list(labels.values())
+    if "REFUTED" in vals:
+        lab = "REFUTED"
+    elif any(v not in LABELS for v in vals):
+        lab = "UNKNOWN"
+    elif set(labels) != want or "NOT SHOWN" in vals:
+        lab = "NOT SHOWN" if "GUARD-BLIND" not in vals else "GUARD-BLIND"
+    elif "GUARD-BLIND" in vals:
+        lab = "GUARD-BLIND"
+    else:
+        lab = "HOLDS"
     print(f"REJOINFINAL {lab} " + " ".join(f"{s}={labels.get(s, 'UNREAD')}" for s in pr.STAGES), file=out)
     return 0
 
@@ -602,7 +803,11 @@ def main(argv):
     if cmd == "smoke":
         return smoke(a[0], a[1])
     if cmd == "score":
-        return score(a[0], a[1])
+        try:
+            return score(a[0], a[1])
+        except Exception as e:      # a scorer fault is its own abort (ABORT-SCORE), never a label: the aggregator reads the line as UNKNOWN
+            print(f"ABORT-SCORE stage={pr.PLAN_STAGE.get(a[0], a[0])} plan={a[0]} {type(e).__name__}: {e}")
+            return 4
     if cmd == "stops":
         return stops(a[0], a[1])
     if cmd == "final":

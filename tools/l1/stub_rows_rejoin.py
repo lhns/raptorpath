@@ -9,7 +9,12 @@ A CLEAN row is the sim's shape (sim_rejoin.rs T3 / short outage): the end the di
 The client prints every 0.2 s, the server every 2 s, on an axis 37.3 s ahead of the client's (the injector maps both onto transfer start).
 `defects` (each breaks exactly one thing): rcfail, nosummary, abort, nostamps, noserver, short, stall, nooutage_rc, nodeath, nonp, noback, lateback, norepair, caplow, bytes, refused, dwellshort, dwelllong,
 dnf, forced, bpr (B prints an [RJ] line), cap_other (the np witness only at the other end), rc127 (the driver could not exec: a harness fault),
-died (the session dies 6 s after the restore: rc 1, no summary, the blackout executed and the end(s) died as before: a clause failure, not a void).
+died (the session dies 6 s after the restore: rc 1, no summary, the blackout executed and the end(s) died as before: a clause failure, not a void),
+early / early2 (the engine ends the session at 15 s, before the onset / at 28 s, after the onset but before the death verdict window: rc 1, no summary, the injector TERMed),
+norx (repair is emitted but the receiver's repair-symbol count is flat over the window), nofa (no [RFA] line: the receiver witness is not live), capfixed (the store cap never moves), death2 (a second death
+on the leg), leg1death (a death and a generation change on leg 1), gateleak (a non-gate arm's [GATES] echoes RWM_HOFF_GATE=1), nogates (no [GATES] line), gatesdiff (the client's [GATES] differs from the other rows' in a token the arm's env does not set),
+fsover (the gate arm's [HOFF] reads fs_over > 0).
+Every row prints a [GATES] line on both ends (RWM_HOFF_GATE=1 on the gate arm SG, 0 elsewhere), the gate arm prints [HOFF] gate=on lines, and the server (the receiver of a c2s transfer) prints [RFA].
 """
 import statistics
 
@@ -24,11 +29,24 @@ def _diag(t, ln, cap, src, cum_b, np_, npa):
             f"sidle=0ms/0/mx0ms cwnd=20 infl=0 np={np_} np_act={npa} rtt=10.0ms bdp100=100sym sweeps=0 retx=0 gapdrop=0 nbud=10 xattr=0/0")
 
 
-def _rj(t, leg0, refused):
+def _rj(t, leg0, refused, leg1=None):
     def one(i, d):
         return f" leg{i}=" + ",".join(f"{k}:{d[k]}" for k in LEG_KEYS)
     zero = dict.fromkeys(LEG_KEYS, 0)
-    return f"[RJ] t={t:.1f}s" + one(0, leg0) + one(1, zero) + f" refused={refused}"
+    return f"[RJ] t={t:.1f}s" + one(0, leg0) + one(1, leg1 or zero) + f" refused={refused}"
+
+
+def _gates(gate, extra=""):
+    return f"[GATES] RWM_STORE=1 RWM_DIAG=1 RWM_HOFF_GATE={gate} RWM_PERF_RATE_MBIT=6 RWM_PERF_BURST=0{extra}"
+
+
+def _hoff(t, hand_bind=0.12, fs_over=0):
+    return f"[HOFF] t={t:.1f}s gate=on owner_timer_wakes=0 probe_acks=3 p0[B=1/2/3 n=10 dgq=0 hand_bind={hand_bind:.2f} spare_i=0] fs_over={fs_over}"
+
+
+def _rfa(rep_n, fill_coded):
+    return (f"[RFA] gen=1 fires=3 false=0 false_frac=0.0000 fill_coded={fill_coded} fill_src=1 dup_src=0 preempt_src=0 src_n=1000 rep_n={rep_n} "
+            f"nu_recv=0.00300 fa_class=0.0100 rep_redundant=0 late_after_aban=0")
 
 
 def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction=None, rho="1", row_end=None, np_total=None):
@@ -56,11 +74,17 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
         back["s"] = (death["s"] + 14.0) if "s" in death else back["s"]
     if "nodeath" in d:
         death.pop(first, None)
-    end = row_end if row_end is not None else (45.0 if "short" in d else (restore + 6.0 if "died" in d else 112.0))
+    end = row_end if row_end is not None else (15.0 if "early" in d else (28.0 if "early2" in d else (45.0 if "short" in d else (restore + 6.0 if "died" in d else 112.0))))
     if "stall" in d:
         pass
     blk = []
-    cli, srv = ['{"seconds":0.01,"warmup":true}'], []
+    gate = "1" if arm == "SG" else "0"
+    cli_gate = "1" if "gateleak" in d else gate
+    cli = ['{"seconds":0.01,"warmup":true}']
+    srv = []
+    if "nogates" not in d:
+        cli.insert(0, _gates(cli_gate).replace("RWM_STORE=1", "RWM_STORE=0") if "gatesdiff" in d else _gates(cli_gate))
+        srv.append(_gates(gate))
     ends = {"c": [], "s": []}
     cli_t = [round(CLI_DT * k, 3) for k in range(1, int(end / CLI_DT) + 1)]
     srv_t = [round(SRV_DT * k + 1.0, 3) for k in range(0, int(end / SRV_DT))]
@@ -82,9 +106,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
                 sat = False
             npa = (np_ - 1 if np_ > 1 else 0) if sat else np_
             cap = 800
-            if onset <= tk and (dead or (dead_t is not None and tk < dead_t)) and tk >= onset + 1.0:
+            if "capfixed" not in d and onset <= tk and (dead or (dead_t is not None and tk < dead_t)) and tk >= onset + 1.0:
                 cap = 400
-            if came and "caplow" in d:
+            if came and "caplow" in d and "capfixed" not in d:
                 cap = 500 if tk < back_t + 30 else 800
             src = 700.0
             if "stall" in d and 4.0 <= tk <= 7.0:
@@ -102,16 +126,29 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
             att = 0 if "bytes_" in d else int(max(0.0, ((back_t if (back_t and tk >= back_t) else tk) - dead_t) / pr.T_A_MS * 1000.0))
             bts = 1250 * att * (65 if "bytes" in d else 1)
             leg0 = dict.fromkeys(LEG_KEYS, 0)
-            leg0.update(gen=1 if came else 0, deaths=1, attempts=att, rj_bytes=bts, swaps=1 if came else 0, swap_live=1 if came else 0)
-            cli.append(_rj(tk, leg0, 1 if "refused" in d else 0))
+            leg0.update(gen=1 if came else 0, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, attempts=att, rj_bytes=bts, swaps=1 if came else 0, swap_live=1 if came else 0)
+            leg1 = None
+            if "leg1death" in d and tk > death.get(first, 0) + 1.0:
+                leg1 = dict.fromkeys(LEG_KEYS, 0)
+                leg1.update(deaths=1, gen=1)
+            cli.append(_rj(tk, leg0, 1 if "refused" in d else 0, leg1))
         elif seat == "B" and "bpr" in d and tk > 50:
             cli.append(_rj(tk, dict.fromkeys(LEG_KEYS, 0), 0))
+        if gate == "1" and int(round(tk * 5)) % 10 == 0:
+            cli.append(_hoff(tk, fs_over=3 if "fsover" in d else 0))
     # server log
+    rx_n = rx_fc = 0
     for tk, cap, src, cum_b, npa, dead, came, dead_t, back_t in ends["s"]:
         srv.append(_diag(tk + SRV_AXIS, 100, 1000, 0.0, 0, np_, npa))
+        if direction == "c2s" and "nofa" not in d:      # the receiver of a c2s transfer: [RFA] counters (repair symbols that arrived, seqs rebuilt from coded repair), rising unless norx
+            flat = "norx" in d and death.get("c") is not None and death["c"] - 2.0 <= tk <= restore + 1.0
+            if not flat:
+                rx_n += 40
+                rx_fc += 5
+            srv.append(_rfa(rx_n, rx_fc))
         if seat == "S" and dead_t is not None and tk >= dead_t:
             leg0 = dict.fromkeys(LEG_KEYS, 0)
-            leg0.update(gen=1 if came else 0, deaths=1, rj_bytes=400 if came else 0, swaps=1 if came else 0, swap_live=1 if came else 0, incomings=1 if came else 0)
+            leg0.update(gen=1 if came else 0, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, rj_bytes=400 if came else 0, swaps=1 if came else 0, swap_live=1 if came else 0, incomings=1 if came else 0)
             srv.append(_rj(tk + SRV_AXIS, leg0, 0))
     # the injector's stamps
     calls = [("c2s", "cli%d" % leg)] if direction == "c2s" else [("s2c", "srv%d" % leg)] if direction == "s2c" else [("c2s", "cli%d" % leg), ("s2c", "srv%d" % leg)]
@@ -129,7 +166,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
                 continue
             rc = 1 if ("nooutage_rc" in d and mode == "on") else 0
             blk.append(f"[BLACKOUT] {mode} dir={dr} dev={dev} wall_before={W0 + t0 - 0.02:.3f} wall_after={W0 + t0 + 0.02:.3f} rc={rc} diag_t={t0:.2f}" + (" forced=1" if ("forced" in d and mode == "off") else ""))
-    if "short" in d:
+    if "short" in d or "early" in d or "early2" in d:
         blk.append(f"[BLACKOUT] ABORT terminated wall={W0 + end:.3f}")
     else:
         blk.append(f"[BLACKOUT] done wall={W0 + end:.3f}")
@@ -141,7 +178,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
             '{"bytes":82500000,"dnf":0,"hint":"%s","max_s":%s,"mean_mbps":5.9,"mean_s":%s,"median_s":%s,"min_s":%s,"proto":"rp-native","runs":1,"stdev_s":0.0,"summary":true}')
     hint = pr.STAGE_HINT[stage]
     secs = round(end - 1.5, 3)
-    if "died" in d:
+    if "died" in d or "early" in d or "early2" in d:
         s_line = ""
     elif "dnf" in d:
         s_line = summ % hint
@@ -150,8 +187,8 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
         run_line = '{"bytes":82500000,"hint":"%s","mbps":5.9,"proto":"rp-native","run":1,"seconds":%s}' % (hint, secs)
         s_line = summ % (hint, secs, secs, secs, secs)
         cli += [run_line, s_line]
-    drv = [] if ("nosummary" in d or "died" in d) else [s_line]
+    drv = [] if ("nosummary" in d or "died" in d or "early" in d or "early2" in d) else [s_line]
     if "nosummary" in d:
         cli = [ln for ln in cli if '"summary"' not in ln and '"seconds":' not in ln or "warmup" in ln]
-    return {"drv": "\n".join(drv) + "\n", "cli": "\n".join(cli) + "\n", "srv": "\n".join(srv) + "\n", "blk": "\n".join(blk) + "\n", "rc": 127 if "rc127" in d else (1 if ("rcfail" in d or "died" in d) else 0),
+    return {"drv": "\n".join(drv) + "\n", "cli": "\n".join(cli) + "\n", "srv": "\n".join(srv) + "\n", "blk": "\n".join(blk) + "\n", "rc": 127 if "rc127" in d else (1 if ("rcfail" in d or "died" in d or "early" in d or "early2" in d) else 0),
             "onset": onset, "restore": restore, "death": death, "back": back}
