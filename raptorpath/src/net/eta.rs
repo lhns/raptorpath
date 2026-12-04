@@ -563,6 +563,8 @@ struct RecvPathEta {
     n: u64,
     /// Arrivals carrying the 0 "no prediction" sentinel.
     zero_n: u64,
+    // TODO: a never-expiring running min drifts under clock skew between the
+    // peers; it is a law input (same as lat.rs `min_gap`), so left as is.
     /// The running min of `d = (t_arr − send_ts) − eta_rel`. `None` until the
     /// first predicted arrival. Carries the (constant, unknown) clock offset,
     /// which is why only `d − min` is ever printed.

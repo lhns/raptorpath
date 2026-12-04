@@ -107,6 +107,8 @@ struct PathLat {
     nowait: u64,
     /// Every delivery attributed to this path.
     deliv: u64,
+    // TODO: never-expiring running min drifts under clock skew (law input, same
+    // as eta.rs); left as is.
     /// The running min of `t_arr − send_ts`, µs (with its constant, unknown
     /// clock offset — which is why only the difference from it is printed).
     min_gap: Option<i64>,
