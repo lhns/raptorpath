@@ -769,7 +769,6 @@ pub(crate) async fn run_receiver(
                         ooo_frontier,
                         window_decoder.as_ref(),
                         &received_seqs,
-                        highest_seen_seq,
                         seen_end,
                         &recv_stats,
                         &recv_transport,
@@ -1494,7 +1493,7 @@ pub(crate) async fn run_receiver(
                     }
 
                     // ── Proactive-frontier diagnosis (RWM_FDIAG) ──────
-                    fdiag.tick(next_expected, &batch.symbols, &**win_dec, highest_seen_seq, seen_end);
+                    fdiag.tick(next_expected, &batch.symbols, &**win_dec, seen_end);
 
                     // ── `[RFA]` / `[QCLK]` / `[SUCC]`-block periodic readouts ──
                     cadence.tick(

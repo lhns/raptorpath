@@ -202,12 +202,13 @@ impl Fdiag {
         f: u64,
         batch_symbols: &[WireSymbol],
         win_dec: &dyn WindowDecoder,
-        highest_seen_seq: u64,
         seen_end: u64,
     ) {
         if !self.on {
             return;
         }
+        // The highest seq seen, inclusive (`seen_end` is its exclusive twin).
+        let highest_seen_seq = seen_end.saturating_sub(1);
         // Resolve a tracked hole once the frontier passes it.
         if let Some((hp, t0, present, saw_src)) = self.hole {
             if f > hp {
@@ -443,7 +444,6 @@ impl Wdiag {
         ooo_frontier: u64,
         dec: &dyn WindowDecoder,
         received_seqs: &SeqBits,
-        highest_seen_seq: u64,
         seen_end: u64,
         stats: &SharedStats,
         transport: &QuicTransport,
@@ -460,6 +460,7 @@ impl Wdiag {
             && self.last_report.clock_elapsed() >= Duration::from_secs(1)
         {
             self.last_report = crate::clock::now();
+            let highest_seen_seq = seen_end.saturating_sub(1);
             let blocker = reorder.map(|rb| rb.next_deliver_seq()).unwrap_or(ooo_frontier);
             let (b_seen, b_rec, b_out) = dec.seq_probe(blocker);
             let pending = reorder.map(|rb| rb.pending_count()).unwrap_or(0);
