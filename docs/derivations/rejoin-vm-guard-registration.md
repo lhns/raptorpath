@@ -104,7 +104,7 @@ Session A is the form's measured 15 000 s (guard-offbulk section 7 with two arms
 - **Build items before the rehearsal:** the X build (section 1), the re-merge of main if it has moved (section 11), the stack-session harness port (launchable plans for sessions A and B).
 - **Status:** DRAFT for review; not registered, not frozen. No VM contact has occurred. Open for review: whether the cap clause at rho = 1 should carry a tolerance wider than 95 % given the sim's 5 % cap noise; whether O1s should add the Realtime row as reported (it stalls on main as well).
 
-## 10. Amendments, prepared as text, applied after the stack verdict (not part of the registration until chosen)
+## 10. Amendments (the stack verdict is in: the supplement passed and the default flips to `bbr_rs` plus the gate once `github/default-flip` merges after its review fixes; **the FLIP amendment is the one to apply**, after main is re-merged; the no-flip text is kept for the record)
 
 **Flip (the BBR-RS controller and the hand-off gate become the default; `RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1` is the no-env behaviour):**
 - `B` = main after the flip; `S` = `rejoin-build` re-merged on that main (new `S_SHA`; the io_owner.rs merge is 11 conflict hunks, one on the C1 line, where `!gen_lost` and the gate's `owner_armed(timer_wanted, ...)` must compose as ONE condition); `X` is rebuilt on the new main if kept. All arms run with no environment (the new default). The SG arm's `GATE_ENV` becomes the legacy gate-off arm `RWM_HOFF_GATE=0`, still reported at O2 (6 rows).
