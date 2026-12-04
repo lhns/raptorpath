@@ -1,0 +1,83 @@
+rows 24
+tick dt: [(0.3, 3358), (0.2, 3250)]
+
+=== A: rule-free: path-rows with any qcwnd==240000 tick at t>=9.6 s; phase of those ticks
+{'c1d': 14, 'c1s': 4} of {'c1d': 24, 'c1s': 12}
+   c1d-400@def-B-s42-r1-a1-c.log leg 0 init ticks at [50.1]
+   c1d-400@def-B-s42-r3-a1-c.log leg 0 init ticks at [40.1, 50.1]
+   c1d-400@def-B-s42-r4-a1-c.log leg 1 init ticks at [30.1, 40.1, 50.2]
+   c1d-400@def-B-s42-r5-a1-c.log leg 0 init ticks at [20.0, 30.1, 40.2, 50.2]
+   c1d-400@def-B-s42-r6-a1-c.log leg 1 init ticks at [20.1, 30.1, 40.1, 50.2]
+   c1d-400@def-B-s7-r1-a1-c.log leg 0 init ticks at [20.1, 30.1, 40.1, 50.1]
+   c1d-400@def-B-s7-r1-a1-c.log leg 1 init ticks at [30.1, 40.1, 50.1]
+   c1d-400@def-B-s7-r2-a1-c.log leg 0 init ticks at [20.1, 30.1, 40.1, 50.2]
+   c1d-400@def-B-s7-r2-a1-c.log leg 1 init ticks at [20.1, 30.1, 40.1, 50.2]
+   c1d-400@def-B-s7-r3-a1-c.log leg 0 init ticks at [20.1, 40.1, 50.1]
+   c1d-400@def-B-s7-r3-a1-c.log leg 1 init ticks at [10.0, 20.1, 30.1, 40.1, 50.1]
+   c1d-400@def-B-s7-r4-a1-c.log leg 0 init ticks at [20.1, 30.1, 40.1, 50.1]
+   c1d-400@def-B-s7-r5-a1-c.log leg 0 init ticks at [50.2]
+   c1d-400@def-B-s7-r6-a1-c.log leg 1 init ticks at [40.1]
+   c1s-400@def-B-s42-r3-a1-c.log leg 0 init ticks at [30.2, 50.1]
+   c1s-400@def-B-s42-r6-a1-c.log leg 0 init ticks at [20.1, 30.2, 40.0, 50.1]
+   c1s-400@def-B-s7-r1-a1-c.log leg 0 init ticks at [20.2, 30.0, 40.1, 50.2]
+   c1s-400@def-B-s7-r2-a1-c.log leg 0 init ticks at [20.2, 30.3, 40.3, 50.2]
+
+=== B: init path-rows: off-ProbeRtt qcwnd after first 240000 tick (excluding ticks within 0.6 s of an init tick); leg send rate; wpl
+   c1d-400@def-B-s42-r1-a1-c.log leg 0: first init 50.1; n_off 11; q min 327260 p10 355620 med 430218 p90 552516 max 562730; <240000: 0; pre-latch med 452724 (n 192); sent 38808 pkt/s (~49 MB/s); min wpl_us<=t0 2298; qce 187
+   c1d-400@def-B-s42-r3-a1-c.log leg 0: first init 40.1; n_off 50; q min 353391 p10 390726 med 465783 p90 582106 max 706187; <240000: 0; pre-latch med 489396 (n 152); sent 40961 pkt/s (~52 MB/s); min wpl_us<=t0 2262; qce 205
+   c1d-400@def-B-s42-r4-a1-c.log leg 1: first init 30.1; n_off 106; q min 273623 p10 348043 med 463585 p90 596587 max 807964; <240000: 0; pre-latch med 539611 (n 112); sent 44269 pkt/s (~56 MB/s); min wpl_us<=t0 2297; qce 170
+   c1d-400@def-B-s42-r5-a1-c.log leg 0: first init 20.0; n_off 113; q min 227517 p10 315222 med 422296 p90 559323 max 719831; <240000: 1; pre-latch med 408609 (n 72); sent 53234 pkt/s (~68 MB/s); min wpl_us<=t0 2339; qce 189
+   c1d-400@def-B-s42-r6-a1-c.log leg 1: first init 20.1; n_off 114; q min 276796 p10 303070 med 378176 p90 490919 max 792322; <240000: 0; pre-latch med 426753 (n 72); sent 38929 pkt/s (~50 MB/s); min wpl_us<=t0 2293; qce 151
+   c1d-400@def-B-s7-r1-a1-c.log leg 0: first init 20.1; n_off 117; q min 91713 p10 335715 med 436551 p90 582698 max 718611; <240000: 2; pre-latch med 450782 (n 72); sent 42858 pkt/s (~55 MB/s); min wpl_us<=t0 2329; qce 181
+   c1d-400@def-B-s7-r1-a1-c.log leg 1: first init 30.1; n_off 82; q min 208344 p10 339780 med 409551 p90 511198 max 694380; <240000: 1; pre-latch med 293323 (n 112); sent 38202 pkt/s (~49 MB/s); min wpl_us<=t0 2339; qce 153
+   c1d-400@def-B-s7-r2-a1-c.log leg 0: first init 20.1; n_off 114; q min 42636 p10 311743 med 391950 p90 492337 max 616445; <240000: 3; pre-latch med 556618 (n 72); sent 40171 pkt/s (~51 MB/s); min wpl_us<=t0 2278; qce 184
+   c1d-400@def-B-s7-r2-a1-c.log leg 1: first init 20.1; n_off 114; q min 175713 p10 326526 med 419860 p90 523475 max 682932; <240000: 1; pre-latch med 707539 (n 72); sent 42254 pkt/s (~54 MB/s); min wpl_us<=t0 2305; qce 166
+   c1d-400@def-B-s7-r3-a1-c.log leg 0: first init 20.1; n_off 126; q min 54007 p10 310418 med 410544 p90 516666 max 721396; <240000: 4; pre-latch med 422480 (n 72); sent 39089 pkt/s (~50 MB/s); min wpl_us<=t0 2308; qce 199
+   c1d-400@def-B-s7-r3-a1-c.log leg 1: first init 10.0; n_off 156; q min 277746 p10 337890 med 447336 p90 581872 max 706243; <240000: 0; pre-latch med 473741 (n 32); sent 40448 pkt/s (~51 MB/s); min wpl_us<=t0 2281; qce 179
+   c1d-400@def-B-s7-r4-a1-c.log leg 0: first init 20.1; n_off 114; q min 133328 p10 302926 med 380574 p90 479018 max 626151; <240000: 2; pre-latch med 417066 (n 72); sent 51354 pkt/s (~65 MB/s); min wpl_us<=t0 2332; qce 184
+   c1d-400@def-B-s7-r5-a1-c.log leg 0: first init 50.2; n_off 23; q min 346971 p10 353141 med 412287 p90 534333 max 659113; <240000: 0; pre-latch med 444239 (n 192); sent 53281 pkt/s (~68 MB/s); min wpl_us<=t0 2320; qce 213
+   c1d-400@def-B-s7-r6-a1-c.log leg 1: first init 40.1; n_off 35; q min 280925 p10 290182 med 352950 p90 440800 max 512461; <240000: 0; pre-latch med 408028 (n 152); sent 46130 pkt/s (~59 MB/s); min wpl_us<=t0 2045; qce 142
+   c1s-400@def-B-s42-r3-a1-c.log leg 0: first init 30.2; n_off 101; q min 222682 p10 334209 med 412497 p90 525364 max 687514; <240000: 1; pre-latch med 503507 (n 112); sent 74313 pkt/s (~95 MB/s); min wpl_us<=t0 2216; qce 284
+   c1s-400@def-B-s42-r6-a1-c.log leg 0: first init 20.1; n_off 104; q min 281295 p10 327293 med 401240 p90 549897 max 673698; <240000: 0; pre-latch med 622826 (n 72); sent 85028 pkt/s (~108 MB/s); min wpl_us<=t0 2314; qce 235
+   c1s-400@def-B-s7-r1-a1-c.log leg 0: first init 20.2; n_off 124; q min 307545 p10 359834 med 440480 p90 545180 max 783096; <240000: 0; pre-latch med 666235 (n 72); sent 76532 pkt/s (~97 MB/s); min wpl_us<=t0 2359; qce 291
+   c1s-400@def-B-s7-r2-a1-c.log leg 0: first init 20.2; n_off 139; q min 251578 p10 374711 med 464523 p90 579246 max 727832; <240000: 0; pre-latch med 484461 (n 72); sent 71315 pkt/s (~91 MB/s); min wpl_us<=t0 2438; qce 312
+
+=== C: min wpl_us (quinn srtt, >= rtt.min) per path-row, over the first 10 s and whole row
+  min wpl_us by t<=10s: min/med/max 2045 2345 2489 ; n<=2240: 1 of 36 ; n<2000: 0
+  min wpl_us whole row: min/med/max 2045 2298 2427 ; n<2000: 0 ; n==0: 0
+    ('c1d-400@def-B-s42-r1-a1-c.log', 0, 2298, 2298)
+    ('c1d-400@def-B-s42-r1-a1-c.log', 1, 2371, 2308)
+    ('c1d-400@def-B-s42-r2-a1-c.log', 0, 2347, 2272)
+    ('c1d-400@def-B-s42-r2-a1-c.log', 1, 2393, 2306)
+    ('c1d-400@def-B-s42-r3-a1-c.log', 0, 2406, 2262)
+    ('c1d-400@def-B-s42-r3-a1-c.log', 1, 2376, 2285)
+    ('c1d-400@def-B-s42-r4-a1-c.log', 0, 2295, 2295)
+    ('c1d-400@def-B-s42-r4-a1-c.log', 1, 2297, 2297)
+    ('c1d-400@def-B-s42-r5-a1-c.log', 0, 2339, 2339)
+    ('c1d-400@def-B-s42-r5-a1-c.log', 1, 2277, 2249)
+    ('c1d-400@def-B-s42-r6-a1-c.log', 0, 2362, 2323)
+    ('c1d-400@def-B-s42-r6-a1-c.log', 1, 2293, 2293)
+    ('c1d-400@def-B-s7-r1-a1-c.log', 0, 2329, 2329)
+    ('c1d-400@def-B-s7-r1-a1-c.log', 1, 2339, 2339)
+    ('c1d-400@def-B-s7-r2-a1-c.log', 0, 2278, 2278)
+    ('c1d-400@def-B-s7-r2-a1-c.log', 1, 2305, 2305)
+    ('c1d-400@def-B-s7-r3-a1-c.log', 0, 2308, 2308)
+    ('c1d-400@def-B-s7-r3-a1-c.log', 1, 2281, 2281)
+    ('c1d-400@def-B-s7-r4-a1-c.log', 0, 2333, 2312)
+    ('c1d-400@def-B-s7-r4-a1-c.log', 1, 2379, 2301)
+    ('c1d-400@def-B-s7-r5-a1-c.log', 0, 2369, 2320)
+    ('c1d-400@def-B-s7-r5-a1-c.log', 1, 2368, 2311)
+    ('c1d-400@def-B-s7-r6-a1-c.log', 0, 2329, 2226)
+    ('c1d-400@def-B-s7-r6-a1-c.log', 1, 2045, 2045)
+    ('c1s-400@def-B-s42-r1-a1-c.log', 0, 2489, 2282)
+    ('c1s-400@def-B-s42-r2-a1-c.log', 0, 2411, 2271)
+    ('c1s-400@def-B-s42-r3-a1-c.log', 0, 2482, 2216)
+    ('c1s-400@def-B-s42-r4-a1-c.log', 0, 2297, 2252)
+    ('c1s-400@def-B-s42-r5-a1-c.log', 0, 2424, 2284)
+    ('c1s-400@def-B-s42-r6-a1-c.log', 0, 2314, 2313)
+    ('c1s-400@def-B-s7-r1-a1-c.log', 0, 2393, 2359)
+    ('c1s-400@def-B-s7-r2-a1-c.log', 0, 2438, 2427)
+    ('c1s-400@def-B-s7-r3-a1-c.log', 0, 2360, 2290)
+    ('c1s-400@def-B-s7-r4-a1-c.log', 0, 2478, 2311)
+    ('c1s-400@def-B-s7-r5-a1-c.log', 0, 2345, 2207)
+    ('c1s-400@def-B-s7-r6-a1-c.log', 0, 2343, 2343)

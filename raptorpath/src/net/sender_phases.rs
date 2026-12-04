@@ -1050,8 +1050,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     }
                 };
                 debug!(seq, nack_path, "SACK-gap retransmit");
-                // Charged to in_flight with its sequence (ledger E15). It
-                // cannot deadlock recovery: this site reads neither
+                // Charged to in_flight with its sequence (`next_charged`
+                // above; ledger E15). It cannot deadlock recovery: this site reads neither
                 // `available()` nor `cwnd_full`; it is budgeted by
                 // `cached_nack_budget`. `symbols_sent` is not incremented
                 // here (nor at the margin below): it feeds t_sym's send-rate

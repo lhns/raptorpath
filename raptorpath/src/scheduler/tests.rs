@@ -684,6 +684,40 @@ fn test_in_flight_expiry_releases_stranded_budget() {
     );
 }
 
+/// BOUND on the sweep's under-read (paper §5.7, condition 2 of the closed
+/// form: "no charge is swept by time and then also released by its ack").
+/// When it fails, a charge the sweep already released is released again by
+/// its late ack and takes a slot another datagram paid for. Pinned as it is
+/// today: the count then reads exactly the swept mass below the closed form
+/// `charged − released`, no more (ledger E15; `swp=` gauges the mass).
+#[test]
+fn a_swept_then_acked_charge_under_reads_by_exactly_the_swept_mass_bound() {
+    let clock = Arc::new(MockClock::new());
+    let mut sched = Scheduler::new(clock.clone());
+    sched.add_path(0);
+    let path = sched.path_mut(0).unwrap();
+    for _ in 0..4 {
+        path.record_rtt_sample(millis(10)); // srtt 10 ms: the 250 ms floor sets the horizon
+    }
+    let (n, m) = (30u32, 50u32);
+    path.charge_in_flight(n);
+    clock.advance(millis(300)); // past the horizon: the first charge is swept
+    let path = sched.path_mut(0).unwrap();
+    path.charge_in_flight(m); // fresh: survives the sweep
+    path.expire_in_flight();
+    assert_eq!(path.in_flight, m, "the sweep released the old charge only");
+    // The first charge's ack arrives late and releases it again.
+    path.release_in_flight(n);
+    let closed_form = u64::from(n + m) - u64::from(n); // charged − released
+    let swept = path.ledger_gauges().swp_mass;
+    assert_eq!(swept, u64::from(n), "the sweep's gauge reads the swept mass");
+    assert_eq!(
+        closed_form - u64::from(path.in_flight),
+        swept,
+        "the count under-reads the closed form by exactly the swept mass"
+    );
+}
+
 #[test]
 fn test_c2_loop_cwnd_grows_past_200_within_5s() {
     // Full C2 loop at the scheduler level (100 Mbit / 10ms RTT / Bulk),

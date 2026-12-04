@@ -46,7 +46,7 @@ impl std::ops::Deref for PathStatsRef<'_> {
 
 impl SharedStats {
     pub fn new() -> Self {
-        let now = std::time::SystemTime::now()
+        let now = crate::clock::system_time()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_micros() as u64;
@@ -129,7 +129,7 @@ impl SharedStats {
 
     /// Take a serializable snapshot of all stats.
     pub fn snapshot(&self) -> StatsSnapshot {
-        let now = std::time::SystemTime::now()
+        let now = crate::clock::system_time()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_micros() as u64;

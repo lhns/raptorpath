@@ -1,0 +1,15 @@
+# release binaries built from raptorpath/ (as binid.yml), cargo build --release --locked --bin raptorpath, fresh target volume each
+## base 1d3b4cd8 vs head bd1b985e (the shadow restructure)
+A 9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5  base-1d3b4cd8
+B 9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5  head-bd1b985e
+.text: size 5687884/5687884 sha ff245fbec327/ff245fbec327 differing bytes 0
+.rodata: size 504512/504512 sha 7551d5fab38d/7551d5fab38d differing bytes 0
+.data.rel.ro: size 150720/150720 sha 79449c3d9285/79449c3d9285 differing bytes 0
+## base 1d3b4cd8 vs 12843cec (the inline harness; what b018a658's binid line declared)
+A 9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5  base-1d3b4cd8
+B 20596a3e42b1e86a2019f23f43467dcae97fe1d6d8920888c5c5f4057e4e65c4  old-12843cec
+.text: size 5687884/5687884 sha ff245fbec327/ff245fbec327 differing bytes 0
+.rodata: size 504512/504512 sha 7551d5fab38d/7551d5fab38d differing bytes 0
+.data.rel.ro: size 150720/150720 sha 79449c3d9285/8a32ca7c8051 differing bytes 3
+  .data.rel.ro+0x11cb8: u32 258 -> 262; the Location's path len 34 (raptorpath/src/transport/bbr_rs.rs), column 42
+  .data.rel.ro+0x11cd0: u32 252 -> 256; the Location's path len 34 (raptorpath/src/transport/bbr_rs.rs), column 24

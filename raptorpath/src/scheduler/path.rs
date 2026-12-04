@@ -112,8 +112,8 @@ pub struct PathState {
     release_recv_cursor: u64,
     /// `RWM_RELEASE_1TO1` (default off, resolved once at construction): the
     /// lost-symbol release is the charge log's own RFC 9002 time-threshold
-    /// sweep, and the contaminated `expected - received` term at the ack arms
-    /// is not applied. See [`release_1to1_active`] and
+    /// sweep, and the `expected - received` term at the ack arms is not
+    /// applied. See [`release_1to1_active`] and
     /// [`Self::expire_in_flight`].
     release_1to1: bool,
     /// Injectable clock
@@ -532,7 +532,7 @@ impl PathState {
     /// itself), it carries unit weight independent of the protocol hint.
     pub fn expected_delivery_load_at(&self, srtt: f64, wire: f64) -> f64 {
         let eps = self.estimator.loss_rate();
-        let cwnd = self.cwnd.max(1) as f64;
+        let cwnd = self.cwnd.max(1) as f64; #[cfg(feature = "test-seams")] let cwnd = crate::test_seams::place_window(self.id, cwnd); #[cfg(feature = "test-seams")] if let Some(e) = crate::test_seams::place_excess(self.id, self.in_flight as f64, cwnd, srtt, eps, wire) { return e; } // oracle-window and excess-load seams (sim-c8-honest-inputs.md)
         (self.in_flight as f64 / cwnd) * srtt + (0.5 + eps) * wire
     }
 
@@ -1190,18 +1190,18 @@ impl PathState {
 
     // --- in_flight budget accounting ---
     //
-    // in_flight is a budget gauge (symbols committed: interleaver + pacing
-    // carry + wire), charged exactly once per symbol at schedule time and
-    // released by ACK feedback. ACKs are best-effort datagrams: a lost ACK
-    // strands its release forever, and stranded budget compounds until the
-    // TUN gate jams (it cycled at the former leak guard's cadence instead
-    // of the RTT).
-    // The FIFO charge log makes releases
-    // robust: budget older than max(4×SRTT, 250ms) is delivered-or-lost
-    // either way (RFC 9002-style time-threshold, at gauge granularity) and
-    // expires. Pacing (cwnd/SRTT tokens) remains the actual rate limiter,
-    // so an early expiry can only let the encoder run ahead, never the
-    // wire.
+    // in_flight is a budget gauge: the datagrams of this path sent and not
+    // yet acknowledged or declared lost. Every per-path sequence is charged
+    // once, where it is taken (`BatchCounter::next_charged`: source,
+    // correction and recovery sends alike), and released by the receiver's
+    // counter delta at the ack arms. ACKs are best-effort datagrams: a lost
+    // ACK strands its release, and stranded budget compounds until the
+    // gate jams.
+    // The FIFO charge log makes releases robust: budget older than
+    // max(4×SRTT, 250ms) is delivered-or-lost either way (RFC 9002-style
+    // time-threshold, at gauge granularity) and expires. Pacing (cwnd/SRTT
+    // tokens) remains the actual rate limiter, so an early expiry can only
+    // let the encoder run ahead, never the wire.
 
     /// Charge `n` symbols against the in_flight budget (at schedule time).
     pub fn charge_in_flight(&mut self, n: u32) {
@@ -1256,8 +1256,8 @@ impl PathState {
     ///
     /// Default horizon: `max(4 x SRTT, 250 ms)`, roughly a decade past the
     /// scale at which a symbol's fate is decided, which makes this a backstop
-    /// and leaves the operative release to the contaminated
-    /// `expected - received` term at the ack arms.
+    /// and leaves the operative release to the `expected - received` term at
+    /// the ack arms (the per-path ack delta).
     ///
     /// `RWM_RELEASE_1TO1` horizon: RFC 9002 §6.1.2's kTimeThreshold,
     /// `9/8 x SRTT`, floored at the same kGranularity analog the recovery

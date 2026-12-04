@@ -1,0 +1,5 @@
+bin=/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5
+FWW256 s209 rc=0
+FW256 s205 rc=0
+FWW256 s221 rc=0
+exit 0

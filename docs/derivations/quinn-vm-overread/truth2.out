@@ -1,0 +1,38 @@
+c8-100 97
+ distinct srv0 seeds 97 of 97 ; cli0 seeds Counter({'42': 49, '7': 48})
+  X_bar 328-450: drop frac med 0.0245 (min 0.0243 max 0.0257); excess skbs med -61 max +41; gso med 6.39; skbs med 68501
+  X_bar 456-519: drop frac med 0.0251 (min 0.0244 max 0.0257); excess skbs med -15 max +41; gso med 6.29; skbs med 69911
+  X_bar 524-646: drop frac med 0.0252 (min 0.0244 max 0.0256); excess skbs med -13 max +29; gso med 6.24; skbs med 70717
+  X_bar 646-2196: drop frac med 0.0252 (min 0.0244 max 0.0255); excess skbs med -10 max +11; gso med 6.12; skbs med 72428
+  top rows by X:
+    X 871 w0 177 q0/C0 180 drop 1869 of 73521 skbs = 0.0254 excess +6 gso 6.05 seed 7 hoff69/69a/g2/diag-ld CAND r2
+    X 882 w0 178 q0/C0 183 drop 1869 of 73516 skbs = 0.0254 excess +6 gso 6.07 seed 7 hoff69/69a/g1/diag-ld BASE r3
+    X 891 w0 154 q0/C0 169 drop 1692 of 69075 skbs = 0.0245 excess -58 gso 6.44 seed 42 hoff69/69b/k/diag-ld B r3
+    X 919 w0 204 q0/C0 202 drop 2377 of 97034 skbs = 0.0245 excess -82 gso 5.47 seed 42 hoff69/69b/a/diag-ld B r1
+    X 923 w0 189 q0/C0 191 drop 1841 of 72946 skbs = 0.0252 excess -8 gso 6.09 seed 7 hoff69/69a/g2/diag-ld CAND r6
+    X 939 w0 190 q0/C0 195 drop 1701 of 69576 skbs = 0.0244 excess -62 gso 6.37 seed 42 s70/run70a P2048 r3
+    X 1047 w0 211 q0/C0 216 drop 1793 of 73038 skbs = 0.0245 excess -58 gso 6.1 seed 42 hoff69/69a/g2/diag-ld BASE r2
+    X 1055 w0 185 q0/C0 217 drop 1931 of 76006 skbs = 0.0254 excess +5 gso 5.93 seed 7 hoff69/69a/g2/diag-ld BASE r5
+    X 1233 w0 177 q0/C0 254 drop 1946 of 76492 skbs = 0.0254 excess +8 gso 5.94 seed 7 bbrrs69c/69c1/g3/diag-ld BASE r6
+    X 2196 w0 213 q0/C0 446 drop 1950 of 76557 skbs = 0.0255 excess +10 gso 5.98 seed 7 hoff69/69a/g1/diag-ld BASE r2
+  seed 42: drop frac min 0.0243 med 0.0244 max 0.0246 n 49
+  seed 7: drop frac min 0.0251 med 0.0253 max 0.0257 n 48
+c2-100 78
+ distinct srv0 seeds 78 of 78 ; cli0 seeds Counter({'42': 39, '7': 39})
+  X_bar 344-479: drop frac med 0.0247 (min 0.0245 max 0.0255); excess skbs med -56 max +13; gso med 6.21; skbs med 84760
+  X_bar 493-607: drop frac med 0.0246 (min 0.0245 max 0.0262); excess skbs med -60 max +112; gso med 6.18; skbs med 85304
+  X_bar 607-702: drop frac med 0.0254 (min 0.0245 max 0.0261); excess skbs med +7 max +106; gso med 6.16; skbs med 85444
+  X_bar 712-1741: drop frac med 0.0249 (min 0.0245 max 0.0262); excess skbs med -63 max +107; gso med 6.12; skbs med 89438
+  top rows by X:
+    X 870 w0 204 q0/C0 204 drop 3241 of 131486 skbs = 0.0246 excess -91 gso 4.72 seed 42 hoff69/69b/a/diag-ld B r3
+    X 882 w0 198 q0/C0 204 drop 2254 of 91773 skbs = 0.0246 excess -72 gso 5.85 seed 42 hoff69/69a/g2/diag-ld CAND r5
+    X 894 w0 169 q0/C0 169 drop 2177 of 85438 skbs = 0.0255 excess +12 gso 6.17 seed 7 hoff69/69a/g2/diag-ld BASE r5
+    X 899 w0 202 q0/C0 201 drop 2110 of 86020 skbs = 0.0245 excess -70 gso 6.13 seed 42 hoff69/69a/g1/diag-ld BASE r6
+    X 933 w0 192 q0/C0 195 drop 2114 of 86035 skbs = 0.0246 excess -66 gso 6.13 seed 42 hoff69/69a/g1/diag-ld BASE r3
+    X 977 w0 207 q0/C0 206 drop 3280 of 132900 skbs = 0.0247 excess -88 gso 4.68 seed 42 hoff69/69b/a/diag-ld B r1
+    X 1026 w0 205 q0/C0 213 drop 2412 of 94438 skbs = 0.0255 excess +19 gso 5.73 seed 7 hoff69/69a/g1/diag-ld BASE r5
+    X 1039 w0 216 q0/C0 215 drop 3454 of 132163 skbs = 0.0261 excess +105 gso 4.74 seed 7 hoff69/69b/a/diag-ld B r2
+    X 1078 w0 233 q0/C0 232 drop 3349 of 134647 skbs = 0.0249 excess -63 gso 4.63 seed 42 hoff69/69b/a/diag-ld Z r2
+    X 1741 w0 205 q0/C0 361 drop 2192 of 89438 skbs = 0.0245 excess -74 gso 6.1 seed 42 hoff69/69a/g2/diag-ld BASE r1
+  seed 42: drop frac min 0.0245 med 0.0246 max 0.0249 n 39
+  seed 7: drop frac min 0.0254 med 0.0254 max 0.0262 n 39

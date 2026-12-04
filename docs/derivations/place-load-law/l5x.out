@@ -1,0 +1,41 @@
+model control 1.041
+
+(1) out-of-sample: FW (shipped form, oracle window). Measured cells (cells4.out) gp/ctl 0.890 0.929 0.941 0.951, S 0.063 0.077 0.085 0.092 at W 256 288 304 320; traced FW W304 s201: fast link queue 72, util 0.992, S 0.105
+shipped W256                           | gp/ctl 0.901 | share placed 0.068 (time-mean P 0.079) | P sd 0.037 released-share sd 0.036 | util 1.000 0.384 | fast q 38.2 slow q 0.3
+shipped W288                           | gp/ctl 0.922 | share placed 0.089 (time-mean P 0.101) | P sd 0.046 released-share sd 0.044 | util 1.000 0.514 | fast q 58.4 slow q 0.8
+shipped W304                           | gp/ctl 0.933 | share placed 0.100 (time-mean P 0.111) | P sd 0.047 released-share sd 0.047 | util 1.000 0.581 | fast q 68.2 slow q 1.1
+shipped W320                           | gp/ctl 0.943 | share placed 0.109 (time-mean P 0.121) | P sd 0.052 released-share sd 0.050 | util 1.000 0.643 | fast q 78.1 slow q 1.6
+
+(2) FWX baseline and excess xk: placement-weighted share
+excess x1 W288                         | gp/ctl 0.921 | share placed 0.088 (time-mean P 0.110) | P sd 0.043 released-share sd 0.043 | util 1.000 0.508 | fast q 59.4 slow q 0.4
+excess x1 W304                         | gp/ctl 0.940 | share placed 0.106 (time-mean P 0.130) | P sd 0.064 released-share sd 0.061 | util 1.000 0.624 | fast q 63.7 slow q 1.7
+excess x2 W288                         | gp/ctl 0.940 | share placed 0.107 (time-mean P 0.159) | P sd 0.059 released-share sd 0.048 | util 1.000 0.628 | fast q 48.0 slow q 1.0
+excess x2 W304                         | gp/ctl 0.962 | share placed 0.127 (time-mean P 0.183) | P sd 0.066 released-share sd 0.052 | util 1.000 0.761 | fast q 50.9 slow q 2.5
+excess x4 W288                         | gp/ctl 0.959 | share placed 0.125 (time-mean P 0.240) | P sd 0.073 released-share sd 0.046 | util 1.000 0.746 | fast q 36.7 slow q 1.8
+excess x4 W304                         | gp/ctl 0.982 | share placed 0.145 (time-mean P 0.270) | P sd 0.074 released-share sd 0.043 | util 1.000 0.888 | fast q 38.4 slow q 3.4
+excess x8 W288                         | gp/ctl 0.974 | share placed 0.138 (time-mean P 0.331) | P sd 0.091 released-share sd 0.043 | util 1.000 0.838 | fast q 27.4 slow q 2.9
+excess x8 W304                         | gp/ctl 0.995 | share placed 0.156 (time-mean P 0.356) | P sd 0.090 released-share sd 0.041 | util 1.000 0.969 | fast q 28.6 slow q 5.9
+
+(3) same form, lagged input: excess xk reading the count count_lag ms late
+excess x1 count 17 ms late W304        | gp/ctl 0.922 | share placed 0.103 (time-mean P 0.111) | P sd 0.160 released-share sd 0.119 | util 0.986 0.588 | fast q 54.7 slow q 15.3
+excess x1 count 34 ms late W304        | gp/ctl 0.879 | share placed 0.110 (time-mean P 0.115) | P sd 0.190 released-share sd 0.134 | util 0.932 0.602 | fast q 51.2 slow q 25.8
+excess x4 count 17 ms late W304        | gp/ctl 0.773 | share placed 0.169 (time-mean P 0.138) | P sd 0.275 released-share sd 0.205 | util 0.765 0.815 | fast q 21.2 slow q 63.3
+excess x4 count 34 ms late W304        | gp/ctl 0.680 | share placed 0.182 (time-mean P 0.220) | P sd 0.380 released-share sd 0.348 | util 0.662 0.772 | fast q 26.4 slow q 77.0
+excess x8 count 17 ms late W304        | gp/ctl 0.721 | share placed 0.195 (time-mean P 0.142) | P sd 0.293 released-share sd 0.238 | util 0.691 0.874 | fast q 14.1 slow q 76.6
+excess x8 count 34 ms late W304        | gp/ctl 0.661 | share placed 0.196 (time-mean P 0.234) | P sd 0.389 released-share sd 0.351 | util 0.633 0.806 | fast q 20.5 slow q 84.1
+
+(4) same form, un-lagged input: linear k*q and toll reading the present wait
+lin k=1 present wait W304              | gp/ctl 0.942 | share placed 0.109 (time-mean P 0.115) | P sd 0.029 released-share sd 0.036 | util 1.000 0.639 | fast q 63.8 slow q 0.5
+lin k=1 lagged w (doc) W304            | gp/ctl 0.917 | share placed 0.086 (time-mean P 0.091) | P sd 0.109 released-share sd 0.099 | util 0.998 0.490 | fast q 70.5 slow q 6.1
+lin k=2.5 present wait W304            | gp/ctl 0.980 | share placed 0.143 (time-mean P 0.157) | P sd 0.034 released-share sd 0.025 | util 1.000 0.874 | fast q 42.2 slow q 1.3
+lin k=2.5 lagged w (doc) W304          | gp/ctl 0.840 | share placed 0.100 (time-mean P 0.098) | P sd 0.208 released-share sd 0.168 | util 0.901 0.523 | fast q 59.8 slow q 28.9
+lin k=10 present wait W304             | gp/ctl 1.000 | share placed 0.160 (time-mean P 0.182) | P sd 0.082 released-share sd 0.036 | util 1.000 0.999 | fast q 25.4 slow q 6.6
+lin k=10 lagged w (doc) W304           | gp/ctl 0.765 | share placed 0.115 (time-mean P 0.142) | P sd 0.301 released-share sd 0.281 | util 0.805 0.554 | fast q 52.7 slow q 47.8
+toll k=0 present wait W304             | gp/ctl 0.999 | share placed 0.161 (time-mean P 0.215) | P sd 0.103 released-share sd 0.043 | util 0.999 1.000 | fast q 19.1 slow q 12.8
+toll k=0 lagged w (doc) W304           | gp/ctl 0.906 | share placed 0.139 (time-mean P 0.130) | P sd 0.212 released-share sd 0.135 | util 0.929 0.785 | fast q 24.9 slow q 36.7
+
+(5) estimates one sample per 26 ACKs (engine: per ack batch)
+excessx k=1 est_every 26 W304          | gp/ctl 0.941 | share placed 0.108 (time-mean P 0.134) | P sd 0.022 released-share sd 0.030 | util 1.000 0.634 | fast q 64.2 slow q 0.4
+excessx k=4 est_every 26 W304          | gp/ctl 0.983 | share placed 0.146 (time-mean P 0.279) | P sd 0.068 released-share sd 0.036 | util 1.000 0.896 | fast q 38.4 slow q 2.7
+lin k=1 est_every 26 W304              | gp/ctl 0.924 | share placed 0.091 (time-mean P 0.094) | P sd 0.082 released-share sd 0.084 | util 1.000 0.526 | fast q 70.0 slow q 3.8
+toll k=0 est_every 26 W304             | gp/ctl 0.873 | share placed 0.132 (time-mean P 0.122) | P sd 0.209 released-share sd 0.141 | util 0.901 0.722 | fast q 29.0 slow q 42.4

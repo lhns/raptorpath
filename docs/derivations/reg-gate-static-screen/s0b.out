@@ -1,0 +1,189 @@
+== G W320 n=6 stalls=[] capw=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  goodput Mbit/s     med 105.3 [96.3, 105.7]  per seed 7:105.3 11:105.2 42:105.7 501:96.3 502:105.7 503:105.2
+  source share       med 0.1145 [0.1084, 0.1189]  per seed 7:0.1118 11:0.1090 42:0.1171 501:0.1182 502:0.1189 503:0.1084
+  leg-1 exit s       med 45.2 [45.2, 45.3]  per seed 7:45.2 11:45.2 42:45.2 501:45.2 502:45.3 503:45.2
+  leg-1 qm=S share   med 1.00 [0.98, 1.00]  per seed 7:1.00 11:1.00 42:0.98 501:1.00 502:0.99 503:1.00
+  post-exit src/s    -
+  LATE src/s         med 11168 [11121, 11202]  per seed 7:11156 11:11152 42:11190 501:11180 502:11202 503:11121
+  L ms               med 2.05 [2.05, 2.05]
+  beta 0             med 53.2 [51.5, 57.7]
+  beta 1             med 20.1 [19.8, 20.2]
+  B 0                med 0 [0, 0]
+  B 1                med 0 [0, 0]
+  sender wait 0 ms   med 0.7 [0.3, 0.8]
+  sender wait 1 ms   med 1.3 [1.1, 1.6]
+  echo 0 ms          med 22.0 [22.0, 23.0]
+  echo 1 ms          med 51.0 [50.0, 52.0]
+  wire 0 ms          med 21.5 [21.2, 22.2]
+  wire 1 ms          med 49.7 [49.2, 50.5]
+  hand_bind 0        med 0.09 [0.07, 0.10]
+  hand_bind 1        med 0.04 [0.03, 0.04]
+  starve 0           med 0.608 [0.583, 0.611]
+  starve 1           med 0.732 [0.720, 0.746]
+  quinn cwnd 0 dgr   med 441 [408, 462]
+  quinn cwnd 1 dgr   med 383 [379, 384]
+  occupancy          med 320 [320, 320]
+  cap                med 320 [320, 320]
+  at cap             med 0.95 [0.93, 0.96]
+== G W512 n=6 stalls=[] capw=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  goodput Mbit/s     med 111.0 [101.2, 111.4]  per seed 7:111.2 11:111.4 42:106.4 501:101.2 502:111.4 503:110.8
+  source share       med 0.1542 [0.1482, 0.1832]  per seed 7:0.1502 11:0.1557 42:0.1832 501:0.1528 502:0.1614 503:0.1482
+  leg-1 exit s       med 42.9 [42.8, 44.8]  per seed 7:43.0 11:42.8 42:44.8 501:42.8 502:42.8 503:43.0
+  leg-1 qm=S share   med 0.99 [0.98, 0.99]  per seed 7:0.99 11:0.99 42:0.98 501:0.99 502:0.99 503:0.99
+  post-exit src/s    -
+  LATE src/s         med 11825 [11260, 11875]  per seed 7:11797 11:11875 42:11260 501:11852 502:11853 503:11751
+  L ms               med 2.05 [2.05, 2.05]
+  beta 0             med 42.5 [32.2, 49.5]
+  beta 1             med 13.7 [7.4, 14.9]
+  B 0                med 0 [0, 2]
+  B 1                med 0 [0, 0]
+  sender wait 0 ms   med 0.8 [0.3, 1.5]
+  sender wait 1 ms   med 1.8 [1.5, 2.4]
+  echo 0 ms          med 33.0 [20.0, 35.0]
+  echo 1 ms          med 77.0 [70.0, 136.0]
+  wire 0 ms          med 32.9 [18.7, 33.5]
+  wire 1 ms          med 75.0 [67.4, 134.1]
+  hand_bind 0        med 0.15 [0.11, 0.28]
+  hand_bind 1        med 0.10 [0.08, 0.27]
+  starve 0           med 0.609 [0.322, 0.640]
+  starve 1           med 0.701 [0.597, 0.724]
+  quinn cwnd 0 dgr   med 544 [233, 654]
+  quinn cwnd 1 dgr   med 383 [379, 399]
+  occupancy          med 512 [512, 512]
+  cap                med 512 [512, 512]
+  at cap             med 0.81 [0.64, 0.89]
+== G7 W320 n=6 stalls=[] capw=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  goodput Mbit/s     med 103.1 [94.8, 103.9]  per seed 7:103.9 11:103.0 42:103.0 501:94.8 502:103.7 503:103.1
+  source share       med 0.0845 [0.0763, 0.0856]  per seed 7:0.0856 11:0.0763 42:0.0850 501:0.0849 502:0.0840 503:0.0792
+  leg-1 exit s       med 46.1 [46.0, 46.2]  per seed 7:46.0 11:46.2 42:46.2 501:46.0 502:46.0 503:46.2
+  leg-1 qm=S share   med 1.00 [0.98, 1.00]  per seed 7:0.98 11:1.00 42:1.00 501:0.99 502:1.00 503:0.99
+  post-exit src/s    -
+  LATE src/s         med 10949 [10901, 11002]  per seed 7:11002 11:10904 42:10904 501:10993 502:11002 503:10901
+  L ms               med 7.20 [7.20, 7.20]
+  beta 0             med 183.3 [167.0, 205.8]
+  beta 1             med 75.8 [74.9, 76.7]
+  B 0                med 0 [0, 0]
+  B 1                med 0 [0, 0]
+  sender wait 0 ms   med 0.7 [0.5, 0.9]
+  sender wait 1 ms   med 1.5 [1.2, 1.5]
+  echo 0 ms          med 24.0 [24.0, 25.0]
+  echo 1 ms          med 47.0 [47.0, 48.0]
+  wire 0 ms          med 23.6 [23.4, 23.9]
+  wire 1 ms          med 46.0 [45.7, 46.5]
+  hand_bind 0        med 0.00 [0.00, 0.00]
+  hand_bind 1        med 0.00 [0.00, 0.00]
+  starve 0           med 0.607 [0.593, 0.617]
+  starve 1           med 0.696 [0.695, 0.700]
+  quinn cwnd 0 dgr   med 480 [400, 556]
+  quinn cwnd 1 dgr   med 380 [378, 382]
+  occupancy          med 320 [320, 320]
+  cap                med 320 [320, 320]
+  at cap             med 1.00 [0.99, 1.00]
+== G7 W512 n=6 stalls=[] capw=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  goodput Mbit/s     med 109.6 [101.1, 111.5]  per seed 7:109.2 11:110.0 42:111.5 501:101.1 502:111.3 503:109.1
+  source share       med 0.1514 [0.1282, 0.1676]  per seed 7:0.1282 11:0.1443 42:0.1585 501:0.1676 502:0.1593 503:0.1305
+  leg-1 exit s       med 43.1 [11.0, 43.8]  per seed 7:43.8 11:43.2 42:11.0 501:43.0 502:43.0 503:43.8
+  leg-1 qm=S share   med 0.99 [0.11, 1.00]  per seed 7:1.00 11:0.99 42:0.11 501:0.99 502:0.98 503:0.99
+  post-exit src/s    med 11862 [11862, 11862]  per seed 7:- 11:- 42:11862 501:- 502:- 503:-
+  LATE src/s         med 11761 [11576, 11883]  per seed 7:11576 11:11664 42:11883 501:11864 502:11857 503:11604
+  L ms               med 7.20 [7.20, 7.20]
+  beta 0             med 105.4 [98.4, 171.3]
+  beta 1             med 48.3 [23.2, 62.9]
+  B 0                med 32 [0, 65]
+  B 1                med 0 [0, 2]
+  sender wait 0 ms   med 4.4 [1.0, 6.7]
+  sender wait 1 ms   med 2.9 [1.7, 4.0]
+  echo 0 ms          med 33.5 [31.0, 37.0]
+  echo 1 ms          med 75.0 [61.0, 88.0]
+  wire 0 ms          med 30.0 [24.7, 36.1]
+  wire 1 ms          med 72.6 [59.9, 84.5]
+  hand_bind 0        med 0.05 [0.00, 0.14]
+  hand_bind 1        med 0.01 [0.00, 0.11]
+  starve 0           med 0.251 [0.028, 0.661]
+  starve 1           med 0.685 [0.391, 0.690]
+  quinn cwnd 0 dgr   med 384 [276, 701]
+  quinn cwnd 1 dgr   med 383 [191, 429]
+  occupancy          med 512 [512, 512]
+  cap                med 512 [512, 512]
+  at cap             med 0.93 [0.85, 1.00]
+== G7 Wdyn n=6 stalls=[] capw=[None, None, None, None, None, None]
+  goodput Mbit/s     med 111.4 [101.2, 111.7]  per seed 7:111.5 11:111.3 42:111.4 501:101.2 502:111.4 503:111.7
+  source share       med 0.1646 [0.1594, 0.1667]  per seed 7:0.1594 11:0.1648 42:0.1652 501:0.1667 502:0.1635 503:0.1643
+  leg-1 exit s       med 0.8 [0.5, 0.8]  per seed 7:0.8 11:0.8 42:0.8 501:0.5 502:0.5 503:0.8
+  leg-1 qm=S share   med 0.11 [0.11, 0.12]  per seed 7:0.12 11:0.11 42:0.11 501:0.11 502:0.11 503:0.11
+  post-exit src/s    med 11849 [11826, 11866]  per seed 7:11843 11:11826 42:11866 501:11840 502:11856 503:11866
+  LATE src/s         med 11873 [11854, 11887]  per seed 7:11867 11:11854 42:11887 501:11863 502:11879 503:11887
+  L ms               med 7.20 [7.20, 7.20]
+  beta 0             med 97.4 [97.1, 97.9]
+  beta 1             med 19.5 [19.5, 19.8]
+  B 0                med 89 [87, 90]
+  B 1                med 20 [19, 20]
+  sender wait 0 ms   med 9.0 [8.7, 9.3]
+  sender wait 1 ms   med 10.1 [9.8, 10.4]
+  echo 0 ms          med 35.0 [34.0, 36.0]
+  echo 1 ms          med 100.2 [97.5, 102.5]
+  wire 0 ms          med 26.3 [24.1, 27.3]
+  wire 1 ms          med 89.5 [86.9, 91.6]
+  hand_bind 0        med 0.73 [0.73, 0.73]
+  hand_bind 1        med 0.84 [0.84, 0.85]
+  starve 0           med 0.000 [0.000, 0.000]
+  starve 1           med 0.000 [0.000, 0.000]
+  quinn cwnd 0 dgr   med 279 [259, 290]
+  quinn cwnd 1 dgr   med 193 [189, 196]
+  occupancy          med 573 [558, 584]
+  cap                med 2858 [2431, 4096]
+  at cap             med 0.00 [0.00, 0.00]
+== R W320 n=6 stalls=[] capw=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  goodput Mbit/s     med 103.2 [94.8, 104.1]  per seed 7:104.0 11:102.6 42:103.0 501:94.8 502:104.1 503:103.3
+  source share       med 0.0826 [0.0694, 0.0879]  per seed 7:0.0847 11:0.0694 42:0.0763 501:0.0836 502:0.0879 503:0.0817
+  leg-1 exit s       med 46.1 [45.8, 46.5]  per seed 7:46.0 11:46.5 42:46.2 501:46.0 502:45.8 503:46.2
+  leg-1 qm=S share   med 1.00 [0.99, 1.00]  per seed 7:1.00 11:0.99 42:1.00 501:1.00 502:1.00 503:1.00
+  post-exit src/s    -
+  LATE src/s         med 10957 [10850, 11066]  per seed 7:11021 11:10850 42:10869 501:10994 502:11066 503:10919
+  L ms               med 3.00 [3.00, 3.00]
+  beta 0             med 77.1 [72.8, 87.7]
+  beta 1             med 31.6 [31.5, 31.8]
+  B 0                med 12 [6, 15]
+  B 1                med 2 [1, 2]
+  sender wait 0 ms   med 0.5 [0.4, 0.9]
+  sender wait 1 ms   med 1.6 [1.4, 1.7]
+  echo 0 ms          med 24.0 [24.0, 25.0]
+  echo 1 ms          med 47.5 [47.0, 48.0]
+  wire 0 ms          med 23.5 [23.1, 24.3]
+  wire 1 ms          med 45.9 [45.7, 46.4]
+  hand_bind 0        med 0.03 [0.02, 0.04]
+  hand_bind 1        med 0.00 [0.00, 0.00]
+  starve 0           med 0.422 [0.414, 0.427]
+  starve 1           med 0.410 [0.402, 0.418]
+  quinn cwnd 0 dgr   med 482 [462, 563]
+  quinn cwnd 1 dgr   med 381 [376, 383]
+  occupancy          med 320 [320, 320]
+  cap                med 320 [320, 320]
+  at cap             med 1.00 [1.00, 1.00]
+== R W512 n=6 stalls=[] capw=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+  goodput Mbit/s     med 108.9 [98.9, 109.4]  per seed 7:109.0 11:108.7 42:108.3 501:98.9 502:109.4 503:109.2
+  source share       med 0.1242 [0.1218, 0.1300]  per seed 7:0.1247 11:0.1225 42:0.1218 501:0.1237 502:0.1300 503:0.1278
+  leg-1 exit s       med 43.9 [36.2, 44.0]  per seed 7:43.8 11:44.0 42:44.0 501:44.0 502:36.2 503:43.8
+  leg-1 qm=S share   med 0.99 [0.82, 1.00]  per seed 7:0.99 11:0.99 42:1.00 501:0.99 502:0.82 503:1.00
+  post-exit src/s    med 11555 [11555, 11555]  per seed 7:- 11:- 42:- 501:- 502:11555 503:-
+  LATE src/s         med 11538 [11497, 11591]  per seed 7:11534 11:11541 42:11507 501:11497 502:11591 503:11585
+  L ms               med 3.00 [3.00, 3.00]
+  beta 0             med 42.3 [40.6, 59.0]
+  beta 1             med 27.0 [24.0, 28.4]
+  B 0                med 114 [11, 157]
+  B 1                med 2 [1, 3]
+  sender wait 0 ms   med 10.6 [1.4, 15.8]
+  sender wait 1 ms   med 1.2 [1.1, 2.3]
+  echo 0 ms          med 39.0 [36.0, 40.0]
+  echo 1 ms          med 54.5 [52.0, 61.0]
+  wire 0 ms          med 27.0 [23.9, 34.5]
+  wire 1 ms          med 53.9 [51.6, 60.5]
+  hand_bind 0        med 0.95 [0.14, 0.98]
+  hand_bind 1        med 0.02 [0.01, 0.05]
+  starve 0           med 0.009 [0.000, 0.474]
+  starve 1           med 0.472 [0.465, 0.477]
+  quinn cwnd 0 dgr   med 286 [258, 547]
+  quinn cwnd 1 dgr   med 383 [380, 384]
+  occupancy          med 512 [512, 512]
+  cap                med 512 [512, 512]
+  at cap             med 1.00 [1.00, 1.00]

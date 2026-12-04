@@ -55,18 +55,28 @@ struct Tick {
     retx: u64,
     /// Fewest datagrams on the link within the tick's window.
     wire: u64,
+    /// The closed form's count `n_i − E_i` (`ifd=`, summed over the sender's
+    /// paths), to read against `infl`.
+    nme: i64,
     /// The in-flight ledger gauges of path 0 (`ifd=`, `rwz=`, `swp=`), as
     /// printed; a readout, not asserted.
     ledger: String,
 }
 
 fn cell(loss: f64, port: u16) -> (Vec<Tick>, usize) {
+    cell_at(loss, port, "bulk", 1)
+}
+
+/// The paced cell at a hint and a path count. At N = 2 the sim trace does not
+/// tell the paths apart, so `wire` is the datagrams on both links and `infl`
+/// and `nme` sum over the paths.
+fn cell_at(loss: f64, port: u16, hint: &'static str, paths: u16) -> (Vec<Tick>, usize) {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let r = run(&Scenario {
         seed: SEED,
-        paths: 1,
+        paths,
         bytes: 50_000_000,
-        hint: "bulk",
+        hint,
         reliable: Some(true),
         loss,
         jitter_ms: 4,
@@ -139,7 +149,8 @@ fn ticks(r: &ChildRun) -> Vec<Tick> {
             .map(|k| field(l, k).map_or(format!("{k}-"), |v| format!("{k}{v}")))
             .collect::<Vec<_>>()
             .join(" ");
-        out.push(Tick { t, infl, retx, wire, ledger });
+        let nme: i64 = l.split(' ').filter_map(|w| w.strip_prefix("ifd=")?.parse::<i64>().ok()).sum();
+        out.push(Tick { t, infl, retx, wire, nme, ledger });
     }
     out
 }
@@ -199,6 +210,45 @@ fn lossy_paced_count_covers_the_link() {
     assert!(lost > 100, "lossy arm: the link dropped only {lost} datagrams, loss was not exercised");
     let below = summary(&v, "lossy");
     assert_eq!(below, 0, "lossy arm: in-flight count below the datagrams on the simulated link on {below} of {} post-boot ticks", v.len());
+    count_matches_closed_form(&v, "lossy");
+}
+
+/// The same cell off Bulk (Auto, rho = 1): a Bulk row sends no repair slots,
+/// so it cannot see a recovery send that is not charged.
+#[test]
+fn lossy_paced_count_covers_the_link_off_bulk() {
+    let (t, lost) = cell_at(0.013, 47_531, "auto", 1);
+    let v = late(&t, "lossy auto");
+    assert!(lost > 100, "lossy auto: the link dropped only {lost} datagrams");
+    let below = summary(&v, "lossy auto");
+    assert_eq!(below, 0, "lossy auto: count below the link on {below} of {} ticks", v.len());
+    count_matches_closed_form(&v, "lossy auto");
+}
+
+/// N = 2: the sum of the two paths' counts against the datagrams on both
+/// links (the trace does not tell the paths apart), and against the sum of
+/// their closed forms.
+#[test]
+fn lossy_paced_count_covers_the_link_at_two_paths() {
+    let (t, lost) = cell_at(0.013, 47_532, "bulk", 2);
+    let v = late(&t, "lossy N=2");
+    assert!(lost > 100, "lossy N=2: the link dropped only {lost} datagrams");
+    let below = summary(&v, "lossy N=2");
+    assert_eq!(below, 0, "lossy N=2: count below the link on {below} of {} ticks", v.len());
+    count_matches_closed_form(&v, "lossy N=2");
+}
+
+/// The count against the closed form `n_i - E_i` (paper 5.7), from both
+/// sides, with recovery witnessed (`retx > 0`, so the recovery senders ran).
+/// `I = n - E - T - S` with `T` the lost tail the receiver has not charged
+/// yet and `S` the swept-then-acked mass.
+fn count_matches_closed_form(v: &[&Tick], label: &str) {
+    assert!(v.last().map_or(0, |t| t.retx) > 0, "{label}: retx = 0, the recovery senders did not run");
+    let d: Vec<i64> = v.iter().map(|t| t.infl as i64 - t.nme).collect();
+    let rel: Vec<f64> = v.iter().map(|t| (t.infl as i64 - t.nme) as f64 / t.nme.max(1) as f64).collect();
+    let (dmin, dmax) = (*d.iter().min().unwrap(), *d.iter().max().unwrap());
+    let (rmin, rmax) = (rel.iter().cloned().fold(f64::MAX, f64::min), rel.iter().cloned().fold(f64::MIN, f64::max));
+    println!("[TRUTH] {label}: I - (n - E) over {} ticks: min {dmin} max {dmax} (relative {rmin:.3} .. {rmax:.3})", v.len());
 }
 
 // ── Loss feed against local drops (ledger E06, node rate-defect-loss-feed-local-drops) ──

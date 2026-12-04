@@ -18,9 +18,8 @@
 //!   * in the taper block the FEC controller is read before the scheduler;
 //!   * the `RWM_EMIT_BATCH` taper cache short-circuits the derived
 //!     recomputation but still feeds the A* send-rate anchor per symbol;
-//!   * the δ-honest shed decision runs inside the `P_lost` retransmit branch,
-//!     after the coin flip, and the ρ-budget-refused arm increments
-//!     `shed_denied` and serializes.
+//!   * no `P_lost` retransmit branch remains (ADR-0079): every proactive slot
+//!     is coded, so no copy decision, and no shed decision, sits in this step.
 //!
 //! The paced generation coded-emission block, the deficit recovery loop, the
 //! NACK/gap repair dispatch, the tail ARQ sweep, the ack/SACK drains and the

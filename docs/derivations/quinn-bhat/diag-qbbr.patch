@@ -1,0 +1,37 @@
+# Diagnosis-only patch on main 96d327cf (local branch quinn-bhat-diag, 515e6e18, deleted after this commit): stock BBR state per DIAG tick.
+# Apply with: git apply diag-qbbr.patch (on 96d327cf). Set RWM_DIAG_QBBR=1 in FS_ENV; the lines are [QBBR]. Never merged.
+diff --git a/raptorpath/src/transport/io_owner.rs b/raptorpath/src/transport/io_owner.rs
+index 60ab03e3..cd392858 100644
+--- a/raptorpath/src/transport/io_owner.rs
++++ b/raptorpath/src/transport/io_owner.rs
+@@ -839,7 +839,14 @@ impl OwnedConn {
+     /// so it is called only for a pending DIAG request (`publish`).
+     fn congestion_qcc(&self) -> Option<super::bbr_rs::Qcc> {
+         self.enter("congestion_state");
+-        super::bbr_rs::qcc_of(self.raw.congestion_state())
++        let c = self.raw.congestion_state();
++        // DIAGNOSIS ONLY (quinn-bhat, never merged): stock BBR's whole state per DIAG tick.
++        if std::env::var_os("RWM_DIAG_QBBR").is_some() {
++            if let Ok(b) = c.clone_box().into_any().downcast::<quinn_proto::congestion::Bbr>() {
++                crate::readout!("[QBBR] t_us={} path={} {:?}", crate::net::now_us(), self.path, b);
++            }
++        }
++        super::bbr_rs::qcc_of(c)
+     }
+ 
+     fn max_datagram_size(&self) -> Option<usize> {
+diff --git a/raptorpath/src/transport/quic.rs b/raptorpath/src/transport/quic.rs
+index b414c8d3..922e135e 100644
+--- a/raptorpath/src/transport/quic.rs
++++ b/raptorpath/src/transport/quic.rs
+@@ -542,6 +542,10 @@ impl QuicTransport {
+     /// before the owner's first read, which the call itself requests.
+     pub(crate) fn qcc_gauge(&self, path_id: PathId) -> Option<(super::bbr_rs::Qcc, u64, u64, u64)> {
+         if quic_cc_mode() != QuicCcMode::BbrRs {
++            // DIAGNOSIS ONLY (quinn-bhat, never merged): request the owner's read so it prints [QBBR].
++            if std::env::var_os("RWM_DIAG_QBBR").is_some() {
++                let _ = self.view(path_id)?.qcc_request();
++            }
+             return None;
+         }
+         self.view(path_id)?.qcc_request()

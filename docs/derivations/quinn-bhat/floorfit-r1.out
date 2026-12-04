@@ -1,0 +1,12 @@
+leg 0: rows with mark dips 283, dips 845, exactly solved 724 (85.7%), with >1 s in range 92
+  m (ms) of the kept solution: [(6, 243), (7, 320), (8, 134), (9, 23), (20, 1), (28, 3)]
+  s (B) of the kept solution, top: [(1267, 422), (1263, 54), (1262, 42), (1266, 34), (1261, 30), (1285, 19), (1250, 18), (1280, 17), (1260, 13), (1286, 9)]
+  rows whose dips share one s: 109/283
+  dip values, top: [(6651, 190), (5701, 158), (7602, 71), (6620, 21), (6646, 19), (7578, 19), (8437, 18), (6630, 18)]
+  in the band s 1261-1267 B, m 6-9 ms: 587/845 (69.5%); null rate for uniform integers in [5000, 9000]: 0.64%
+leg 1: rows with mark dips 282, dips 886, exactly solved 710 (80.1%), with >1 s in range 160
+  m (ms) of the kept solution: [(6, 4), (14, 2), (15, 1), (17, 1), (21, 1), (24, 1), (32, 165), (33, 257), (34, 170), (35, 51), (36, 36), (37, 7), (38, 8), (40, 1), (44, 1), (46, 1), (48, 1), (56, 1), (60, 1)]
+  s (B) of the kept solution, top: [(1266, 234), (1265, 143), (1267, 81), (1271, 41), (1274, 23), (1272, 22), (1256, 19), (1252, 16), (1258, 14), (1262, 10)]
+  rows whose dips share one s: 56/282
+  dip values, top: [(31333, 90), (32283, 66), (31308, 61), (30384, 57), (32257, 35), (30360, 32), (32308, 24), (31358, 24)]
+  in the band s 1265-1267 B, m 32-38 ms: 458/886 (51.7%); null rate for uniform integers in [28000, 36000]: 0.26%

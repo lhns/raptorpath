@@ -1,0 +1,8 @@
+warning: `raptorpath` (lib) generated 20 warnings (run `cargo fix --lib -p raptorpath` to apply 6 suggestions)
+    Finished `release` profile [optimized] target(s) in 13.56s
+  Executable tests/sim_full_store.rs (/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5)
+bin=/target/release/build/raptorpath/50505c02dd27f6d5/out/sim_full_store-50505c02dd27f6d5 copy=/out/bin-fidmain sha256=8ee682f6ab1da788f56c04babcf4bb14f8ad7256d99f73123dd5f677a055b8d7
+arm=fidmain ws=160 224 256 320 384 512 768 2048 seeds=42 7 11 xenv=
+first_row_start=2026-12-02T20:33:38Z
+all_done=2026-12-02T20:37:48Z
+exit 0
