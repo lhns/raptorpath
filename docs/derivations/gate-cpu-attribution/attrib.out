@@ -1,0 +1,373 @@
+## G1: bbr_rs+gate vs main  [69a_g1: CAND against BASE]
+c1d-400 n=12+12 wall 4.1->4.1s  cpu_cli/GB 22.41->23.20 (+0.79, x1.035)  cpu_srv/GB 24.50->24.64 (+0.14, x1.006)
+    producer s 8.27->8.62 (+0.34);  quinn-call s 1.18->1.17 (-0.01);  thread cpu s 22.20->22.99 (+0.79);  worker busy s 26.20->28.41 (+2.21)
+    turns k 21.50->20.06 (-1.44);  owner polls k 60.64->72.92 (+12.28);  owner drains k 22.24->23.21 (+0.97);  tx batches k 28.71->28.45 (-0.25)
+    ack batches k 38.65->38.33 (-0.32);  acks recv k 851.22->851.88 (+0.65);  quinn calls k 2627.21->2656.47 (+29.27);  GSO sends k 117.97->119.34 (+1.38)
+    egress dg k 872.90->873.42 (+0.53);  unparks k 398.98->407.87 (+8.89);  timer wakes k -->11.37 (-);  idle wakes k -->8.38 (-)
+    ack wakes k 6.02->5.25 (-0.77);  tun wakes k 13.94->13.62 (-0.32);  paused wakes k 0.27->0.11 (-0.16);  bursts end drained k 0.01->0.01 (+0.00)
+    srv thread cpu s 24.27->24.45 (+0.18);  srv worker busy s 29.62->31.42 (+1.80);  srv polls k 70.25->84.50 (+14.26);  srv drains k 28.05->29.68 (+1.63)
+    srv quinn-call s 1.68->1.72 (+0.04);  srv rx batches k 42.09->42.86 (+0.77);  srv ctrl batches k 39.80->41.11 (+1.30);  srv unparks k 443.54->436.48 (-7.06)
+    srv timer wakes k -->11.89 (-);  srv idle wakes k -->9.03 (-)
+    SPLIT client d=+0.79 s/GB: producer +0.34, quinn calls -0.01, rest +0.46
+c1s-400 n=12+12 wall 4.1->3.8s  cpu_cli/GB 15.86->16.40 (+0.54, x1.034)  cpu_srv/GB 18.90->18.64 (-0.26, x0.986)
+    producer s 5.91->5.97 (+0.07);  quinn-call s 0.70->0.70 (+0.00);  thread cpu s 15.62->16.20 (+0.57);  worker busy s 22.49->22.98 (+0.49)
+    turns k 17.61->16.61 (-1.00);  owner polls k 34.10->37.46 (+3.36);  owner drains k 5.59->5.55 (-0.04);  tx batches k 14.46->14.16 (-0.30)
+    ack batches k 28.45->28.32 (-0.13);  acks recv k 846.39->846.30 (-0.09);  quinn calls k 2559.19->2567.06 (+7.87);  GSO sends k 89.07->88.67 (-0.40)
+    egress dg k 849.32->848.89 (-0.43);  unparks k 344.07->353.12 (+9.04);  timer wakes k -->3.28 (-);  idle wakes k -->2.41 (-)
+    ack wakes k 2.64->2.26 (-0.38);  tun wakes k 13.96->13.51 (-0.45);  paused wakes k 1.12->0.84 (-0.28);  bursts end drained k 0.01->0.01 (+0.00)
+    srv thread cpu s 18.75->18.45 (-0.30);  srv worker busy s 23.78->23.55 (-0.24);  srv polls k 54.57->58.85 (+4.28);  srv drains k 19.89->18.84 (-1.05)
+    srv quinn-call s 1.62->1.57 (-0.05);  srv rx batches k 34.63->34.10 (-0.53);  srv ctrl batches k 31.30->31.17 (-0.13);  srv unparks k 395.93->400.10 (+4.17)
+    srv timer wakes k -->5.70 (-);  srv idle wakes k -->5.02 (-)
+    SPLIT client d=+0.54 s/GB: producer +0.07, quinn calls +0.00, rest +0.47
+c2-100 n=12+12 wall 53.3->53.5s  cpu_cli/GB 33.29->35.99 (+2.70, x1.081)  cpu_srv/GB 37.43->40.13 (+2.71, x1.072)
+    producer s 8.93->10.17 (+1.24);  quinn-call s 1.29->1.49 (+0.20);  thread cpu s 33.18->35.87 (+2.69);  worker busy s 30.60->33.75 (+3.15)
+    turns k 130.13->133.44 (+3.31);  owner polls k 119.29->172.66 (+53.37);  owner drains k 41.43->49.38 (+7.96);  tx batches k 41.75->49.90 (+8.15)
+    ack batches k 77.43->73.54 (-3.89);  acks recv k 850.69->852.80 (+2.11);  quinn calls k 2803.75->2944.33 (+140.57);  GSO sends k 142.62->136.94 (-5.68)
+    egress dg k 879.08->875.23 (-3.85);  unparks k 919.70->1020.38 (+100.68);  timer wakes k -->49.36 (-);  idle wakes k -->16.56 (-)
+    ack wakes k 70.75->65.41 (-5.35);  tun wakes k 38.59->46.23 (+7.64);  paused wakes k 20.24->20.76 (+0.52);  bursts end drained k 0.01->45.79 (+45.79)
+    srv thread cpu s 37.33->40.03 (+2.69);  srv worker busy s 33.41->34.71 (+1.29);  srv polls k 248.07->307.06 (+59.00);  srv drains k 121.89->121.28 (-0.61)
+    srv quinn-call s 2.17->2.20 (+0.02);  srv rx batches k 125.76->124.74 (-1.01);  srv ctrl batches k 123.76->123.64 (-0.12);  srv unparks k 1133.58->1437.23 (+303.65)
+    srv timer wakes k -->60.85 (-);  srv idle wakes k -->39.21 (-)
+    SPLIT client d=+2.70 s/GB: producer +1.24, quinn calls +0.20, rest +1.25
+c8-100 n=12+12 wall 48.1->44.5s  cpu_cli/GB 37.42->40.68 (+3.27, x1.087)  cpu_srv/GB 51.10->42.98 (-8.12, x0.841)
+    producer s 10.77->11.86 (+1.09);  quinn-call s 1.45->1.78 (+0.33);  thread cpu s 37.27->40.58 (+3.32);  worker busy s 34.99->38.42 (+3.43)
+    turns k 117.64->143.32 (+25.68);  owner polls k 135.40->242.24 (+106.84);  owner drains k 45.20->67.11 (+21.91);  tx batches k 46.77->67.50 (+20.72)
+    ack batches k 89.84->93.19 (+3.35);  acks recv k 850.18->849.48 (-0.71);  quinn calls k 2860.64->3110.87 (+250.23);  GSO sends k 160.56->149.33 (-11.23)
+    egress dg k 890.65->875.68 (-14.97);  unparks k 988.54->1131.05 (+142.51);  timer wakes k -->81.16 (-);  idle wakes k -->23.54 (-)
+    ack wakes k 79.02->77.93 (-1.10);  tun wakes k 24.48->49.68 (+25.20);  paused wakes k 12.87->11.95 (-0.91);  bursts end drained k 0.01->49.34 (+49.34)
+    srv thread cpu s 50.99->42.86 (-8.13);  srv worker busy s 47.36->38.91 (-8.46);  srv polls k 252.92->348.53 (+95.61);  srv drains k 122.36->132.94 (+10.59)
+    srv quinn-call s 3.09->2.46 (-0.63);  srv rx batches k 130.06->137.05 (+6.99);  srv ctrl batches k 125.42->135.11 (+9.69);  srv unparks k 1340.28->1359.59 (+19.30)
+    srv timer wakes k -->78.39 (-);  srv idle wakes k -->40.55 (-)
+    SPLIT client d=+3.27 s/GB: producer +1.09, quinn calls +0.33, rest +1.85
+
+## G3: bbr_rs alone vs main  [69c1_g3: CAND against BASE]
+c1d-400 n=12+12 wall 4.2->4.0s  cpu_cli/GB 22.06->22.43 (+0.36, x1.016)  cpu_srv/GB 24.23->24.16 (-0.06, x0.997)
+    producer s 8.00->8.03 (+0.03);  quinn-call s 1.16->1.18 (+0.03);  thread cpu s 21.85->22.19 (+0.34);  worker busy s 26.38->26.50 (+0.12)
+    turns k 20.48->21.41 (+0.93);  owner polls k 59.79->61.26 (+1.47);  owner drains k 21.38->22.97 (+1.59);  tx batches k 28.36->29.05 (+0.69)
+    ack batches k 38.43->38.46 (+0.03);  acks recv k 851.18->851.04 (-0.14);  quinn calls k 2625.19->2642.14 (+16.95);  GSO sends k 117.89->119.34 (+1.44)
+    egress dg k 873.00->874.07 (+1.06);  unparks k 384.07->400.89 (+16.82);  timer wakes k -->0.00 (-);  ack wakes k 5.55->5.79 (+0.24)
+    tun wakes k 13.62->13.85 (+0.23);  paused wakes k 0.24->0.15 (-0.08);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 23.98->23.95 (-0.03)
+    srv worker busy s 29.41->29.69 (+0.29);  srv polls k 68.93->72.14 (+3.21);  srv drains k 27.79->29.63 (+1.84);  srv quinn-call s 1.68->1.71 (+0.03)
+    srv rx batches k 41.04->42.42 (+1.38);  srv ctrl batches k 39.69->40.62 (+0.93);  srv unparks k 433.25->441.03 (+7.78);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+0.36 s/GB: producer +0.03, quinn calls +0.03, rest +0.31
+c1s-400 n=12+12 wall 4.0->3.8s  cpu_cli/GB 16.00->15.95 (-0.05, x0.997)  cpu_srv/GB 18.80->18.82 (+0.02, x1.001)
+    producer s 5.34->5.58 (+0.24);  quinn-call s 0.70->0.72 (+0.01);  thread cpu s 15.79->15.79 (+0.00);  worker busy s 22.07->22.40 (+0.34)
+    turns k 17.77->17.44 (-0.33);  owner polls k 34.52->34.16 (-0.36);  owner drains k 5.97->5.76 (-0.21);  tx batches k 14.56->14.33 (-0.23)
+    ack batches k 28.50->28.38 (-0.12);  acks recv k 846.36->846.37 (+0.01);  quinn calls k 2560.34->2563.74 (+3.40);  GSO sends k 89.24->88.82 (-0.42)
+    egress dg k 849.54->848.90 (-0.64);  unparks k 352.59->358.00 (+5.41);  timer wakes k -->0.00 (-);  ack wakes k 2.82->2.56 (-0.26)
+    tun wakes k 14.03->13.79 (-0.24);  paused wakes k 1.13->0.92 (-0.21);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 18.64->18.66 (+0.03)
+    srv worker busy s 23.20->23.61 (+0.41);  srv polls k 56.87->54.46 (-2.40);  srv drains k 20.94->19.69 (-1.25);  srv quinn-call s 1.57->1.59 (+0.02)
+    srv rx batches k 35.89->34.74 (-1.15);  srv ctrl batches k 32.31->31.50 (-0.81);  srv unparks k 404.31->412.76 (+8.46);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=-0.05 s/GB: producer +0.24, quinn calls +0.01, rest -0.30
+c2-100 n=12+12 wall 53.2->53.4s  cpu_cli/GB 34.17->34.08 (-0.09, x0.997)  cpu_srv/GB 38.96->38.62 (-0.33, x0.991)
+    producer s 9.24->9.46 (+0.22);  quinn-call s 1.31->1.33 (+0.01);  thread cpu s 34.06->33.95 (-0.11);  worker busy s 31.52->31.31 (-0.21)
+    turns k 128.63->128.48 (-0.15);  owner polls k 117.64->117.48 (-0.16);  owner drains k 41.32->40.77 (-0.55);  tx batches k 41.66->41.10 (-0.56)
+    ack batches k 76.02->75.79 (-0.24);  acks recv k 850.43->850.29 (-0.14);  quinn calls k 2800.93->2844.96 (+44.03);  GSO sends k 141.00->135.67 (-5.32)
+    egress dg k 878.15->872.89 (-5.26);  unparks k 921.74->914.69 (-7.05);  timer wakes k -->0.00 (-);  ack wakes k 68.98->69.07 (+0.10)
+    tun wakes k 38.58->38.09 (-0.50);  paused wakes k 20.07->20.33 (+0.26);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 38.87->38.54 (-0.32)
+    srv worker busy s 34.70->34.55 (-0.15);  srv polls k 243.90->244.62 (+0.72);  srv drains k 119.59->120.15 (+0.56);  srv quinn-call s 2.26->2.27 (+0.01)
+    srv rx batches k 123.97->124.19 (+0.22);  srv ctrl batches k 121.62->122.09 (+0.47);  srv unparks k 1197.30->1217.05 (+19.75);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=-0.09 s/GB: producer +0.22, quinn calls +0.01, rest -0.33
+c8-100 n=12+12 wall 48.8->50.2s  cpu_cli/GB 37.83->38.98 (+1.14, x1.030)  cpu_srv/GB 50.35->52.03 (+1.68, x1.033)
+    producer s 10.70->11.37 (+0.67);  quinn-call s 1.48->1.61 (+0.12);  thread cpu s 37.68->38.78 (+1.10);  worker busy s 35.38->36.48 (+1.10)
+    turns k 118.20->124.12 (+5.92);  owner polls k 138.55->154.10 (+15.54);  owner drains k 46.36->55.61 (+9.26);  tx batches k 47.84->56.96 (+9.12)
+    ack batches k 90.83->97.83 (+7.00);  acks recv k 850.12->851.01 (+0.88);  quinn calls k 2864.06->2966.02 (+101.96);  GSO sends k 161.77->152.77 (-9.00)
+    egress dg k 890.53->878.24 (-12.29);  unparks k 983.39->996.91 (+13.51);  timer wakes k -->0.00 (-);  ack wakes k 79.37->85.47 (+6.10)
+    tun wakes k 24.32->24.94 (+0.62);  paused wakes k 12.87->12.07 (-0.80);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 50.26->51.93 (+1.68)
+    srv worker busy s 46.47->48.01 (+1.54);  srv polls k 256.81->267.99 (+11.18);  srv drains k 124.57->130.57 (+6.00);  srv quinn-call s 3.05->3.25 (+0.21)
+    srv rx batches k 131.75->136.71 (+4.97);  srv ctrl batches k 127.30->133.16 (+5.86);  srv unparks k 1341.70->1426.88 (+85.18);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+1.14 s/GB: producer +0.67, quinn calls +0.12, rest +0.35
+
+## G3: arms off vs main  [69c1_g3: Z against BASE]
+c2-100 n=12+12 wall 53.2->53.2s  cpu_cli/GB 34.17->34.38 (+0.22, x1.006)  cpu_srv/GB 38.96->39.13 (+0.17, x1.004)
+    producer s 9.24->9.60 (+0.35);  quinn-call s 1.31->1.34 (+0.03);  thread cpu s 34.06->34.27 (+0.21);  worker busy s 31.52->32.07 (+0.56)
+    turns k 128.63->127.59 (-1.04);  owner polls k 117.64->116.76 (-0.88);  owner drains k 41.32->40.96 (-0.36);  tx batches k 41.66->41.39 (-0.27)
+    ack batches k 76.02->75.68 (-0.35);  acks recv k 850.43->850.62 (+0.19);  quinn calls k 2800.93->2844.18 (+43.25);  GSO sends k 141.00->141.05 (+0.05)
+    egress dg k 878.15->878.02 (-0.13);  unparks k 921.74->917.02 (-4.72);  timer wakes k -->0.00 (-);  ack wakes k 68.98->68.81 (-0.17)
+    tun wakes k 38.58->38.27 (-0.31);  paused wakes k 20.07->20.03 (-0.04);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 38.87->39.00 (+0.13)
+    srv worker busy s 34.70->35.20 (+0.49);  srv polls k 243.90->243.03 (-0.87);  srv drains k 119.59->119.06 (-0.54);  srv quinn-call s 2.26->2.31 (+0.05)
+    srv rx batches k 123.97->123.70 (-0.27);  srv ctrl batches k 121.62->121.33 (-0.29);  srv unparks k 1197.30->1198.67 (+1.38);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+0.22 s/GB: producer +0.35, quinn calls +0.03, rest -0.17
+c8-100 n=12+12 wall 48.8->48.6s  cpu_cli/GB 37.83->38.00 (+0.17, x1.004)  cpu_srv/GB 50.35->51.20 (+0.85, x1.017)
+    producer s 10.70->11.01 (+0.31);  quinn-call s 1.48->1.55 (+0.07);  thread cpu s 37.68->37.83 (+0.14);  worker busy s 35.38->35.51 (+0.12)
+    turns k 118.20->117.86 (-0.35);  owner polls k 138.55->137.50 (-1.06);  owner drains k 46.36->46.93 (+0.57);  tx batches k 47.84->48.61 (+0.77)
+    ack batches k 90.83->89.97 (-0.86);  acks recv k 850.12->850.36 (+0.24);  quinn calls k 2864.06->2928.40 (+64.34);  GSO sends k 161.77->160.11 (-1.66)
+    egress dg k 890.53->889.65 (-0.88);  unparks k 983.39->973.45 (-9.94);  timer wakes k -->0.00 (-);  ack wakes k 79.37->79.20 (-0.17)
+    tun wakes k 24.32->24.13 (-0.19);  paused wakes k 12.87->12.57 (-0.29);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 50.26->51.10 (+0.84)
+    srv worker busy s 46.47->47.72 (+1.25);  srv polls k 256.81->254.44 (-2.38);  srv drains k 124.57->123.52 (-1.05);  srv quinn-call s 3.05->3.01 (-0.04)
+    srv rx batches k 131.75->130.46 (-1.29);  srv ctrl batches k 127.30->126.12 (-1.18);  srv unparks k 1341.70->1329.32 (-12.38);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+0.17 s/GB: producer +0.31, quinn calls +0.07, rest -0.22
+
+## G3: bbr_rs alone vs arms off (same binary)  [69c1_g3: CAND against Z]
+c2-100 n=12+12 wall 53.2->53.4s  cpu_cli/GB 34.38->34.08 (-0.31, x0.991)  cpu_srv/GB 39.13->38.62 (-0.51, x0.987)
+    producer s 9.60->9.46 (-0.13);  quinn-call s 1.34->1.33 (-0.02);  thread cpu s 34.27->33.95 (-0.32);  worker busy s 32.07->31.31 (-0.77)
+    turns k 127.59->128.48 (+0.88);  owner polls k 116.76->117.48 (+0.72);  owner drains k 40.96->40.77 (-0.19);  tx batches k 41.39->41.10 (-0.29)
+    ack batches k 75.68->75.79 (+0.11);  acks recv k 850.62->850.29 (-0.33);  quinn calls k 2844.18->2844.96 (+0.78);  GSO sends k 141.05->135.67 (-5.38)
+    egress dg k 878.02->872.89 (-5.13);  unparks k 917.02->914.69 (-2.34);  timer wakes k 0.00->0.00 (+0.00);  ack wakes k 68.81->69.07 (+0.27)
+    tun wakes k 38.27->38.09 (-0.19);  paused wakes k 20.03->20.33 (+0.31);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 39.00->38.54 (-0.46)
+    srv worker busy s 35.20->34.55 (-0.65);  srv polls k 243.03->244.62 (+1.60);  srv drains k 119.06->120.15 (+1.10);  srv quinn-call s 2.31->2.27 (-0.04)
+    srv rx batches k 123.70->124.19 (+0.49);  srv ctrl batches k 121.33->122.09 (+0.76);  srv unparks k 1198.67->1217.05 (+18.37);  srv timer wakes k 0.00->0.00 (+0.00)
+    SPLIT client d=-0.31 s/GB: producer -0.13, quinn calls -0.02, rest -0.16
+c8-100 n=12+12 wall 48.6->50.2s  cpu_cli/GB 38.00->38.98 (+0.98, x1.026)  cpu_srv/GB 51.20->52.03 (+0.83, x1.016)
+    producer s 11.01->11.37 (+0.36);  quinn-call s 1.55->1.61 (+0.06);  thread cpu s 37.83->38.78 (+0.96);  worker busy s 35.51->36.48 (+0.98)
+    turns k 117.86->124.12 (+6.26);  owner polls k 137.50->154.10 (+16.60);  owner drains k 46.93->55.61 (+8.68);  tx batches k 48.61->56.96 (+8.35)
+    ack batches k 89.97->97.83 (+7.86);  acks recv k 850.36->851.01 (+0.64);  quinn calls k 2928.40->2966.02 (+37.62);  GSO sends k 160.11->152.77 (-7.34)
+    egress dg k 889.65->878.24 (-11.41);  unparks k 973.45->996.91 (+23.46);  timer wakes k 0.00->0.00 (+0.00);  ack wakes k 79.20->85.47 (+6.27)
+    tun wakes k 24.13->24.94 (+0.81);  paused wakes k 12.57->12.07 (-0.51);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 51.10->51.93 (+0.83)
+    srv worker busy s 47.72->48.01 (+0.29);  srv polls k 254.44->267.99 (+13.56);  srv drains k 123.52->130.57 (+7.05);  srv quinn-call s 3.01->3.25 (+0.24)
+    srv rx batches k 130.46->136.71 (+6.26);  srv ctrl batches k 126.12->133.16 (+7.04);  srv unparks k 1329.32->1426.88 (+97.57);  srv timer wakes k 0.00->0.00 (+0.00)
+    SPLIT client d=+0.98 s/GB: producer +0.36, quinn calls +0.06, rest +0.56
+
+## G2: arms off vs main  [69a_g2: CAND against BASE]
+c1d-400 n=12+12 wall 4.0->4.1s  cpu_cli/GB 21.81->21.96 (+0.15, x1.007)  cpu_srv/GB 23.81->23.90 (+0.09, x1.004)
+    producer s 7.60->7.83 (+0.23);  quinn-call s 1.13->1.17 (+0.04);  thread cpu s 21.60->21.67 (+0.07);  worker busy s 25.42->26.12 (+0.70)
+    turns k 21.05->21.48 (+0.44);  owner polls k 60.89->61.24 (+0.35);  owner drains k 22.14->22.79 (+0.65);  tx batches k 28.40->28.73 (+0.34)
+    ack batches k 38.39->38.64 (+0.25);  acks recv k 850.99->851.30 (+0.30);  quinn calls k 2625.12->2642.46 (+17.34);  GSO sends k 117.75->118.57 (+0.82)
+    egress dg k 872.67->874.02 (+1.35);  unparks k 403.06->392.17 (-10.89);  timer wakes k -->0.00 (-);  ack wakes k 5.83->5.99 (+0.16)
+    tun wakes k 13.84->13.80 (-0.04);  paused wakes k 0.22->0.23 (+0.01);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 23.62->23.70 (+0.08)
+    srv worker busy s 28.46->28.89 (+0.43);  srv polls k 70.91->72.24 (+1.34);  srv drains k 28.41->29.50 (+1.09);  srv quinn-call s 1.63->1.64 (+0.00)
+    srv rx batches k 42.59->42.66 (+0.07);  srv ctrl batches k 40.13->40.85 (+0.72);  srv unparks k 441.78->439.58 (-2.21);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+0.15 s/GB: producer +0.23, quinn calls +0.04, rest -0.12
+c1s-400 n=12+12 wall 4.0->3.9s  cpu_cli/GB 15.61->15.86 (+0.25, x1.016)  cpu_srv/GB 18.45->18.64 (+0.19, x1.010)
+    producer s 4.98->5.13 (+0.15);  quinn-call s 0.69->0.71 (+0.02);  thread cpu s 15.40->15.64 (+0.24);  worker busy s 21.52->21.70 (+0.19)
+    turns k 18.80->18.27 (-0.54);  owner polls k 35.40->34.80 (-0.60);  owner drains k 6.33->6.06 (-0.27);  tx batches k 14.90->14.64 (-0.26)
+    ack batches k 29.01->28.79 (-0.22);  acks recv k 846.33->846.36 (+0.03);  quinn calls k 2561.61->2565.48 (+3.87);  GSO sends k 89.78->89.15 (-0.63)
+    egress dg k 849.34->849.18 (-0.16);  unparks k 362.76->369.26 (+6.50);  timer wakes k -->0.00 (-);  ack wakes k 3.26->3.00 (-0.26)
+    tun wakes k 14.35->14.03 (-0.32);  paused wakes k 1.15->1.06 (-0.09);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 18.27->18.47 (+0.20)
+    srv worker busy s 22.76->23.05 (+0.29);  srv polls k 59.63->58.03 (-1.60);  srv drains k 22.23->21.25 (-0.98);  srv quinn-call s 1.51->1.55 (+0.04)
+    srv rx batches k 37.35->36.65 (-0.70);  srv ctrl batches k 33.48->32.70 (-0.78);  srv unparks k 422.25->414.30 (-7.95);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+0.25 s/GB: producer +0.15, quinn calls +0.02, rest +0.08
+c2-100 n=12+12 wall 53.2->53.2s  cpu_cli/GB 32.09->32.93 (+0.84, x1.026)  cpu_srv/GB 35.50->36.48 (+0.98, x1.028)
+    producer s 8.53->8.89 (+0.36);  quinn-call s 1.26->1.31 (+0.05);  thread cpu s 31.99->32.80 (+0.81);  worker busy s 29.12->29.89 (+0.77)
+    turns k 132.33->131.64 (-0.69);  owner polls k 120.97->120.30 (-0.67);  owner drains k 41.77->41.32 (-0.45);  tx batches k 42.04->41.55 (-0.49)
+    ack batches k 78.84->78.43 (-0.41);  acks recv k 850.43->850.48 (+0.06);  quinn calls k 2805.16->2848.33 (+43.16);  GSO sends k 142.91->142.62 (-0.28)
+    egress dg k 878.55->878.06 (-0.49);  unparks k 918.00->929.62 (+11.62);  timer wakes k -->0.00 (-);  ack wakes k 72.49->71.65 (-0.84)
+    tun wakes k 38.96->38.48 (-0.48);  paused wakes k 20.18->20.28 (+0.11);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 35.41->36.40 (+0.99)
+    srv worker busy s 31.43->32.33 (+0.90);  srv polls k 249.31->249.55 (+0.24);  srv drains k 122.68->122.53 (-0.15);  srv quinn-call s 2.10->2.17 (+0.07)
+    srv rx batches k 126.18->126.40 (+0.22);  srv ctrl batches k 124.37->124.50 (+0.13);  srv unparks k 1099.06->1153.63 (+54.57);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+0.84 s/GB: producer +0.36, quinn calls +0.05, rest +0.44
+c8-100 n=12+12 wall 48.3->47.8s  cpu_cli/GB 36.12->36.58 (+0.47, x1.013)  cpu_srv/GB 48.17->48.85 (+0.68, x1.014)
+    producer s 10.08->10.26 (+0.18);  quinn-call s 1.43->1.49 (+0.06);  thread cpu s 35.95->36.43 (+0.48);  worker busy s 33.09->33.62 (+0.53)
+    turns k 121.47->120.22 (-1.25);  owner polls k 141.28->139.55 (-1.73);  owner drains k 46.63->46.07 (-0.56);  tx batches k 48.22->47.42 (-0.79)
+    ack batches k 93.71->92.68 (-1.03);  acks recv k 850.38->850.26 (-0.12);  quinn calls k 2868.49->2929.91 (+61.42);  GSO sends k 164.00->162.28 (-1.72)
+    egress dg k 892.52->891.63 (-0.90);  unparks k 982.88->984.49 (+1.61);  timer wakes k -->0.00 (-);  ack wakes k 83.12->82.26 (-0.86)
+    tun wakes k 24.59->24.76 (+0.18);  paused wakes k 12.74->12.69 (-0.05);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 48.06->48.74 (+0.68)
+    srv worker busy s 44.03->44.76 (+0.73);  srv polls k 261.72->257.25 (-4.47);  srv drains k 127.49->125.33 (-2.16);  srv quinn-call s 2.84->2.91 (+0.06)
+    srv rx batches k 133.73->131.43 (-2.30);  srv ctrl batches k 129.87->127.64 (-2.23);  srv unparks k 1344.65->1331.84 (-12.81);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+0.47 s/GB: producer +0.18, quinn calls +0.06, rest +0.23
+
+## C: bbr_rs alone vs main, 5 GB  [69c2_c: R4 against B]
+c1d-400 n=12+12 wall 53.6->53.7s  cpu_cli/GB 21.89->21.86 (-0.03, x0.999)  cpu_srv/GB 23.26->23.08 (-0.18, x0.992)
+    producer s 9.22->9.32 (+0.10);  quinn-call s 1.15->1.16 (+0.01);  thread cpu s 21.87->21.83 (-0.03);  worker busy s 29.56->30.35 (+0.80)
+    turns k 18.41->18.26 (-0.15);  owner polls k 51.95->51.46 (-0.50);  owner drains k 16.75->16.89 (+0.14);  tx batches k 26.98->27.59 (+0.61)
+    ack batches k 35.05->34.56 (-0.49);  acks recv k 850.31->851.33 (+1.03);  quinn calls k 2610.42->2622.66 (+12.24);  GSO sends k 109.74->110.30 (+0.56)
+    egress dg k 868.07->868.81 (+0.74);  unparks k 297.24->281.85 (-15.39);  timer wakes k -->0.00 (-);  ack wakes k 3.87->3.70 (-0.17)
+    tun wakes k 13.44->13.44 (-0.00);  paused wakes k 0.16->0.17 (+0.01);  bursts end drained k 0.00->0.00 (+0.00);  srv thread cpu s 23.24->23.06 (-0.18)
+    srv worker busy s 31.55->32.28 (+0.73);  srv polls k 59.35->57.45 (-1.90);  srv drains k 21.77->20.71 (-1.06);  srv quinn-call s 1.58->1.57 (-0.00)
+    srv rx batches k 37.51->36.64 (-0.87);  srv ctrl batches k 36.72->36.31 (-0.42);  srv unparks k 329.24->309.62 (-19.62);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=-0.03 s/GB: producer +0.10, quinn calls +0.01, rest -0.14
+c1s-400 n=10+12 wall 58.6->51.2s  cpu_cli/GB 15.79->15.39 (-0.41, x0.974)  cpu_srv/GB 18.34->17.94 (-0.40, x0.978)
+    producer s 6.04->6.98 (+0.94);  quinn-call s 0.72->0.72 (+0.00);  thread cpu s 15.77->15.37 (-0.40);  worker busy s 23.52->24.10 (+0.58)
+    turns k 18.57->15.95 (-2.62);  owner polls k 34.59->31.96 (-2.64);  owner drains k 5.92->4.29 (-1.63);  tx batches k 14.58->13.70 (-0.88)
+    ack batches k 28.64->27.64 (-1.01);  acks recv k 846.42->846.45 (+0.03);  quinn calls k 2560.57->2558.66 (-1.92);  GSO sends k 87.88->87.77 (-0.11)
+    egress dg k 848.25->848.86 (+0.61);  unparks k 317.45->277.92 (-39.53);  timer wakes k -->0.00 (-);  ack wakes k 2.96->1.53 (-1.43)
+    tun wakes k 14.45->13.54 (-0.91);  paused wakes k 1.23->0.84 (-0.39);  bursts end drained k 0.00->0.00 (+0.00);  srv thread cpu s 18.33->17.93 (-0.40)
+    srv worker busy s 23.98->24.29 (+0.31);  srv polls k 53.90->48.76 (-5.14);  srv drains k 19.20->16.40 (-2.80);  srv quinn-call s 1.50->1.50 (+0.00)
+    srv rx batches k 34.67->32.33 (-2.34);  srv ctrl batches k 31.81->29.87 (-1.94);  srv unparks k 341.27->305.86 (-35.41);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=-0.41 s/GB: producer +0.94, quinn calls +0.00, rest -1.34
+
+## K: bbr_rs alone vs main  [69b_k: R4 against B]
+c2-100 n=6+6 wall 53.4->53.5s  cpu_cli/GB 34.74->34.51 (-0.23, x0.993)  cpu_srv/GB 40.03->39.87 (-0.16, x0.996)
+    producer s 9.83->10.01 (+0.19);  quinn-call s 1.35->1.33 (-0.02);  thread cpu s 34.62->34.38 (-0.23);  worker busy s 33.54->33.25 (-0.29)
+    turns k 125.47->124.76 (-0.71);  owner polls k 114.51->113.66 (-0.86);  owner drains k 40.16->39.95 (-0.21);  tx batches k 40.74->40.46 (-0.28)
+    ack batches k 74.08->73.43 (-0.65);  acks recv k 850.59->850.48 (-0.11);  quinn calls k 2795.78->2839.73 (+43.94);  GSO sends k 139.44->134.60 (-4.84)
+    egress dg k 877.89->872.54 (-5.34);  unparks k 878.47->869.95 (-8.52);  timer wakes k -->0.00 (-);  ack wakes k 66.90->66.31 (-0.60)
+    tun wakes k 37.65->37.35 (-0.30);  paused wakes k 19.97->20.06 (+0.09);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 39.92->39.77 (-0.16)
+    srv worker busy s 37.75->37.73 (-0.02);  srv polls k 238.24->238.43 (+0.19);  srv drains k 116.72->116.70 (-0.02);  srv quinn-call s 2.34->2.34 (+0.01)
+    srv rx batches k 121.05->121.34 (+0.29);  srv ctrl batches k 118.94->119.01 (+0.07);  srv unparks k 1176.93->1190.76 (+13.83);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=-0.23 s/GB: producer +0.19, quinn calls -0.02, rest -0.40
+c8-100 n=6+6 wall 49.5->50.2s  cpu_cli/GB 38.28->39.67 (+1.40, x1.037)  cpu_srv/GB 53.58->53.73 (+0.15, x1.003)
+    producer s 11.44->12.40 (+0.96);  quinn-call s 1.51->1.63 (+0.12);  thread cpu s 38.12->39.48 (+1.35);  worker busy s 37.54->40.50 (+2.96)
+    turns k 113.81->116.82 (+3.01);  owner polls k 134.98->145.31 (+10.33);  owner drains k 46.37->53.42 (+7.05);  tx batches k 48.57->55.79 (+7.22)
+    ack batches k 87.70->91.36 (+3.67);  acks recv k 850.38->850.87 (+0.49);  quinn calls k 2862.19->2948.90 (+86.71);  GSO sends k 158.16->148.79 (-9.37)
+    egress dg k 889.38->878.03 (-11.35);  unparks k 921.75->923.47 (+1.72);  timer wakes k -->0.00 (-);  ack wakes k 76.27->78.79 (+2.53)
+    tun wakes k 23.69->24.60 (+0.91);  paused wakes k 12.72->11.88 (-0.84);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 53.49->53.61 (+0.12)
+    srv worker busy s 51.89->53.68 (+1.78);  srv polls k 249.31->254.96 (+5.65);  srv drains k 120.41->123.73 (+3.32);  srv quinn-call s 3.18->3.55 (+0.37)
+    srv rx batches k 128.39->130.72 (+2.33);  srv ctrl batches k 123.60->126.63 (+3.03);  srv unparks k 1326.74->1320.12 (-6.62);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+1.40 s/GB: producer +0.96, quinn calls +0.12, rest +0.32
+
+## K: gate (G vs bbr_rs alone)  [69b_k: G against R4]
+c2-100 n=6+6 wall 53.5->53.5s  cpu_cli/GB 34.51->36.80 (+2.29, x1.066)  cpu_srv/GB 39.87->42.17 (+2.30, x1.058)
+    producer s 10.01->10.82 (+0.81);  quinn-call s 1.33->1.53 (+0.19);  thread cpu s 34.38->36.69 (+2.31);  worker busy s 33.25->36.17 (+2.92)
+    turns k 124.76->130.07 (+5.32);  owner polls k 113.66->169.28 (+55.62);  owner drains k 39.95->48.55 (+8.61);  tx batches k 40.46->49.20 (+8.74)
+    ack batches k 73.43->71.17 (-2.26);  acks recv k 850.48->852.60 (+2.12);  quinn calls k 2839.73->2940.67 (+100.95);  GSO sends k 134.60->134.73 (+0.13)
+    egress dg k 872.54->874.65 (+2.11);  unparks k 869.95->966.11 (+96.16);  timer wakes k 0.00->49.10 (+49.10);  idle wakes k -->16.98 (-)
+    ack wakes k 66.31->62.62 (-3.69);  tun wakes k 37.35->45.47 (+8.12);  paused wakes k 20.06->20.59 (+0.53);  bursts end drained k 0.01->45.11 (+45.10)
+    srv thread cpu s 39.77->42.08 (+2.31);  srv worker busy s 37.73->38.15 (+0.43);  srv polls k 238.43->299.43 (+61.00);  srv drains k 116.70->117.60 (+0.90)
+    srv quinn-call s 2.34->2.29 (-0.06);  srv rx batches k 121.34->121.18 (-0.16);  srv ctrl batches k 119.01->120.00 (+0.99);  srv unparks k 1190.76->1447.66 (+256.90)
+    srv timer wakes k 0.00->60.37 (+60.37);  srv idle wakes k -->39.06 (-)
+    SPLIT client d=+2.29 s/GB: producer +0.81, quinn calls +0.19, rest +1.29
+c8-100 n=6+6 wall 50.2->44.6s  cpu_cli/GB 39.67->42.53 (+2.86, x1.072)  cpu_srv/GB 53.73->45.70 (-8.03, x0.850)
+    producer s 12.40->13.10 (+0.70);  quinn-call s 1.63->1.83 (+0.20);  thread cpu s 39.48->42.38 (+2.91);  worker busy s 40.50->42.53 (+2.03)
+    turns k 116.82->136.87 (+20.05);  owner polls k 145.31->235.03 (+89.72);  owner drains k 53.42->65.64 (+12.22);  tx batches k 55.79->66.24 (+10.46)
+    ack batches k 91.36->88.33 (-3.03);  acks recv k 850.87->849.38 (-1.50);  quinn calls k 2948.90->3099.15 (+150.25);  GSO sends k 148.79->146.58 (-2.21)
+    egress dg k 878.03->875.14 (-2.89);  unparks k 923.47->1041.32 (+117.85);  timer wakes k 0.00->80.42 (+80.42);  idle wakes k -->24.17 (-)
+    ack wakes k 78.79->72.93 (-5.86);  tun wakes k 24.60->48.36 (+23.76);  paused wakes k 11.88->11.90 (+0.01);  bursts end drained k 0.01->47.91 (+47.91)
+    srv thread cpu s 53.61->45.60 (-8.01);  srv worker busy s 53.68->43.89 (-9.79);  srv polls k 254.96->335.65 (+80.69);  srv drains k 123.73->127.24 (+3.52)
+    srv quinn-call s 3.55->2.60 (-0.94);  srv rx batches k 130.72->131.61 (+0.89);  srv ctrl batches k 126.63->129.49 (+2.86);  srv unparks k 1320.12->1316.18 (-3.94)
+    srv timer wakes k 0.00->76.33 (+76.33);  srv idle wakes k -->39.79 (-)
+    SPLIT client d=+2.86 s/GB: producer +0.70, quinn calls +0.20, rest +1.96
+
+## K: bbr_rs+gate vs main  [69b_k: G against B]
+c2-100 n=6+6 wall 53.4->53.5s  cpu_cli/GB 34.74->36.80 (+2.06, x1.059)  cpu_srv/GB 40.03->42.17 (+2.14, x1.054)
+    producer s 9.83->10.82 (+1.00);  quinn-call s 1.35->1.53 (+0.18);  thread cpu s 34.62->36.69 (+2.07);  worker busy s 33.54->36.17 (+2.64)
+    turns k 125.47->130.07 (+4.60);  owner polls k 114.51->169.28 (+54.76);  owner drains k 40.16->48.55 (+8.40);  tx batches k 40.74->49.20 (+8.46)
+    ack batches k 74.08->71.17 (-2.91);  acks recv k 850.59->852.60 (+2.02);  quinn calls k 2795.78->2940.67 (+144.89);  GSO sends k 139.44->134.73 (-4.71)
+    egress dg k 877.89->874.65 (-3.24);  unparks k 878.47->966.11 (+87.65);  timer wakes k -->49.10 (-);  idle wakes k -->16.98 (-)
+    ack wakes k 66.90->62.62 (-4.28);  tun wakes k 37.65->45.47 (+7.82);  paused wakes k 19.97->20.59 (+0.62);  bursts end drained k 0.01->45.11 (+45.10)
+    srv thread cpu s 39.92->42.08 (+2.15);  srv worker busy s 37.75->38.15 (+0.40);  srv polls k 238.24->299.43 (+61.19);  srv drains k 116.72->117.60 (+0.88)
+    srv quinn-call s 2.34->2.29 (-0.05);  srv rx batches k 121.05->121.18 (+0.13);  srv ctrl batches k 118.94->120.00 (+1.05);  srv unparks k 1176.93->1447.66 (+270.74)
+    srv timer wakes k -->60.37 (-);  srv idle wakes k -->39.06 (-)
+    SPLIT client d=+2.06 s/GB: producer +1.00, quinn calls +0.18, rest +0.89
+c8-100 n=6+6 wall 49.5->44.6s  cpu_cli/GB 38.28->42.53 (+4.26, x1.111)  cpu_srv/GB 53.58->45.70 (-7.88, x0.853)
+    producer s 11.44->13.10 (+1.66);  quinn-call s 1.51->1.83 (+0.32);  thread cpu s 38.12->42.38 (+4.26);  worker busy s 37.54->42.53 (+4.99)
+    turns k 113.81->136.87 (+23.06);  owner polls k 134.98->235.03 (+100.05);  owner drains k 46.37->65.64 (+19.27);  tx batches k 48.57->66.24 (+17.68)
+    ack batches k 87.70->88.33 (+0.64);  acks recv k 850.38->849.38 (-1.00);  quinn calls k 2862.19->3099.15 (+236.96);  GSO sends k 158.16->146.58 (-11.58)
+    egress dg k 889.38->875.14 (-14.24);  unparks k 921.75->1041.32 (+119.57);  timer wakes k -->80.42 (-);  idle wakes k -->24.17 (-)
+    ack wakes k 76.27->72.93 (-3.34);  tun wakes k 23.69->48.36 (+24.67);  paused wakes k 12.72->11.90 (-0.83);  bursts end drained k 0.01->47.91 (+47.91)
+    srv thread cpu s 53.49->45.60 (-7.89);  srv worker busy s 51.89->43.89 (-8.00);  srv polls k 249.31->335.65 (+86.34);  srv drains k 120.41->127.24 (+6.84)
+    srv quinn-call s 3.18->2.60 (-0.58);  srv rx batches k 128.39->131.61 (+3.22);  srv ctrl batches k 123.60->129.49 (+5.89);  srv unparks k 1326.74->1316.18 (-10.56)
+    srv timer wakes k -->76.33 (-);  srv idle wakes k -->39.79 (-)
+    SPLIT client d=+4.26 s/GB: producer +1.66, quinn calls +0.32, rest +2.28
+
+## A (Auto): bbr_rs+gate vs main  [69b_a: G against B]
+c2-100 n=6+6 wall 63.1->53.7s  cpu_cli/GB 55.58->38.30 (-17.28, x0.689)  cpu_srv/GB 55.81->43.61 (-12.20, x0.781)
+    producer s 22.23->11.54 (-10.69);  quinn-call s 1.73->1.57 (-0.16);  thread cpu s 55.46->38.17 (-17.29);  worker busy s 56.78->38.62 (-18.16)
+    turns k 157.24->127.55 (-29.70);  owner polls k 156.27->166.76 (+10.49);  owner drains k 64.67->47.83 (-16.84);  tx batches k 65.68->48.56 (-17.12)
+    ack batches k 91.18->69.60 (-21.58);  acks recv k 1005.67->853.80 (-151.87);  quinn calls k 3336.73->2940.41 (-396.32);  GSO sends k 218.91->135.21 (-83.71)
+    egress dg k 1036.71->876.49 (-160.22);  unparks k 1311.47->949.92 (-361.55);  timer wakes k -->48.93 (-);  idle wakes k -->17.15 (-)
+    ack wakes k 74.91->60.81 (-14.10);  tun wakes k 62.44->44.95 (-17.50);  paused wakes k 18.56->20.56 (+2.00);  bursts end drained k 0.01->44.51 (+44.50)
+    srv thread cpu s 55.70->43.50 (-12.20);  srv worker busy s 56.33->40.19 (-16.14);  srv polls k 347.50->295.15 (-52.36);  srv drains k 169.38->115.65 (-53.73)
+    srv quinn-call s 3.15->2.35 (-0.80);  srv rx batches k 177.80->119.55 (-58.26);  srv ctrl batches k 174.20->118.31 (-55.89);  srv unparks k 1595.32->1409.48 (-185.84)
+    srv timer wakes k -->59.68 (-);  srv idle wakes k -->38.87 (-)
+    SPLIT client d=-17.28 s/GB: producer -10.69, quinn calls -0.16, rest -6.42
+c8-100 n=6+6 wall 54.2->44.8s  cpu_cli/GB 60.28->43.27 (-17.02, x0.718)  cpu_srv/GB 66.51->47.50 (-19.01, x0.714)
+    producer s 25.85->14.21 (-11.63);  quinn-call s 1.90->1.88 (-0.02);  thread cpu s 60.13->43.12 (-17.01);  worker busy s 63.78->46.69 (-17.09)
+    turns k 122.28->133.09 (+10.81);  owner polls k 167.88->231.96 (+64.07);  owner drains k 60.38->65.02 (+4.65);  tx batches k 61.57->65.73 (+4.16)
+    ack batches k 105.47->85.36 (-20.12);  acks recv k 1031.90->853.27 (-178.63);  quinn calls k 3541.48->3109.85 (-431.63);  GSO sends k 217.37->147.57 (-69.80)
+    egress dg k 1072.05->879.26 (-192.78);  unparks k 1330.47->1014.59 (-315.89);  timer wakes k -->80.63 (-);  idle wakes k -->24.63 (-)
+    ack wakes k 77.69->69.39 (-8.30);  tun wakes k 29.51->47.84 (+18.32);  paused wakes k 11.75->11.88 (+0.14);  bursts end drained k 0.01->47.34 (+47.33)
+    srv thread cpu s 66.41->47.39 (-19.02);  srv worker busy s 70.74->49.45 (-21.29);  srv polls k 329.57->329.53 (-0.04);  srv drains k 155.28->124.01 (-31.27)
+    srv quinn-call s 3.66->2.69 (-0.97);  srv rx batches k 172.84->129.06 (-43.77);  srv ctrl batches k 160.92->126.59 (-34.33);  srv unparks k 1493.87->1314.16 (-179.71)
+    srv timer wakes k -->75.99 (-);  srv idle wakes k -->39.74 (-)
+    SPLIT client d=-17.02 s/GB: producer -11.63, quinn calls -0.02, rest -5.36
+
+## A (Auto): arms off vs main  [69b_a: Z against B]
+c2-100 n=6+6 wall 63.1->63.0s  cpu_cli/GB 55.58->55.13 (-0.45, x0.992)  cpu_srv/GB 55.81->55.62 (-0.19, x0.997)
+    producer s 22.23->21.77 (-0.47);  quinn-call s 1.73->1.77 (+0.03);  thread cpu s 55.46->55.02 (-0.44);  worker busy s 56.78->54.32 (-2.46)
+    turns k 157.24->161.56 (+4.32);  owner polls k 156.27->160.73 (+4.46);  owner drains k 64.67->66.24 (+1.57);  tx batches k 65.68->67.08 (+1.40)
+    ack batches k 91.18->93.93 (+2.75);  acks recv k 1005.67->1004.21 (-1.45);  quinn calls k 3336.73->3397.41 (+60.68);  GSO sends k 218.91->220.20 (+1.29)
+    egress dg k 1036.71->1036.41 (-0.30);  unparks k 1311.47->1351.21 (+39.74);  timer wakes k -->0.00 (-);  ack wakes k 74.91->77.74 (+2.83)
+    tun wakes k 62.44->63.88 (+1.43);  paused wakes k 18.56->18.53 (-0.04);  bursts end drained k 0.01->0.01 (+0.00);  srv thread cpu s 55.70->55.49 (-0.21)
+    srv worker busy s 56.33->53.63 (-2.69);  srv polls k 347.50->358.31 (+10.80);  srv drains k 169.38->175.82 (+6.44);  srv quinn-call s 3.15->3.19 (+0.04)
+    srv rx batches k 177.80->182.17 (+4.36);  srv ctrl batches k 174.20->179.34 (+5.15);  srv unparks k 1595.32->1617.51 (+22.19);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=-0.45 s/GB: producer -0.47, quinn calls +0.03, rest -0.02
+c8-100 n=6+6 wall 54.2->54.8s  cpu_cli/GB 60.28->60.50 (+0.22, x1.004)  cpu_srv/GB 66.51->70.21 (+3.70, x1.056)
+    producer s 25.85->26.25 (+0.40);  quinn-call s 1.90->1.91 (+0.01);  thread cpu s 60.13->60.33 (+0.20);  worker busy s 63.78->62.85 (-0.93)
+    turns k 122.28->122.20 (-0.08);  owner polls k 167.88->167.44 (-0.44);  owner drains k 60.38->60.62 (+0.24);  tx batches k 61.57->61.61 (+0.04)
+    ack batches k 105.47->106.01 (+0.54);  acks recv k 1031.90->1036.40 (+4.50);  quinn calls k 3541.48->3653.09 (+111.62);  GSO sends k 217.37->220.04 (+2.67)
+    egress dg k 1072.05->1080.77 (+8.73);  unparks k 1330.47->1357.41 (+26.94);  timer wakes k -->0.00 (-);  ack wakes k 77.69->77.34 (-0.34)
+    tun wakes k 29.51->29.18 (-0.33);  paused wakes k 11.75->12.80 (+1.05);  bursts end drained k 0.01->0.00 (-0.00);  srv thread cpu s 66.41->70.09 (+3.68)
+    srv worker busy s 70.74->72.68 (+1.94);  srv polls k 329.57->328.78 (-0.80);  srv drains k 155.28->152.19 (-3.10);  srv quinn-call s 3.66->3.65 (-0.01)
+    srv rx batches k 172.84->173.74 (+0.90);  srv ctrl batches k 160.92->159.37 (-1.55);  srv unparks k 1493.87->1481.53 (-12.34);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+0.22 s/GB: producer +0.40, quinn calls +0.01, rest -0.19
+
+## RT: bbr_rs+gate vs main  [69b_rt: G against B]
+c2-100 n=12+12 wall 11.6->11.9s  cpu_cli/GB 128.20->124.85 (-3.35, x0.974)  cpu_srv/GB 98.80->94.00 (-4.80, x0.951)
+    producer s 53.66->57.81 (+4.14);  quinn-call s 5.74->5.66 (-0.07);  thread cpu s 127.40->124.25 (-3.15);  worker busy s 135.50->127.66 (-7.84)
+    turns k 2120.45->2108.44 (-12.01);  owner polls k 780.12->923.06 (+142.94);  owner drains k 620.09->698.05 (+77.96);  tx batches k 2028.67->2027.18 (-1.49)
+    ack batches k 157.17->147.25 (-9.92);  acks recv k 2460.51->2544.12 (+83.61);  quinn calls k 8456.39->8927.24 (+470.85);  GSO sends k 520.42->400.98 (-119.44)
+    egress dg k 1437.86->1369.63 (-68.23);  unparks k 3603.76->3397.52 (-206.24);  timer wakes k -->76.95 (-);  idle wakes k -->51.06 (-)
+    ack wakes k 97.50->87.56 (-9.94);  tun wakes k 2018.93->2006.97 (-11.96);  paused wakes k 0.91->1.16 (+0.24);  bursts end drained k 0.00->0.00 (+0.00)
+    srv thread cpu s 98.25->93.35 (-4.90);  srv worker busy s 101.52->92.34 (-9.17);  srv polls k 668.75->688.05 (+19.30);  srv drains k 321.62->289.24 (-32.38)
+    srv quinn-call s 5.90->5.51 (-0.38);  srv rx batches k 346.73->310.62 (-36.11);  srv ctrl batches k 335.48->301.73 (-33.75);  srv unparks k 3066.74->3138.02 (+71.28)
+    srv timer wakes k -->87.66 (-);  srv idle wakes k -->68.28 (-)
+    SPLIT client d=-3.35 s/GB: producer +4.14, quinn calls -0.07, rest -7.42
+
+## RT: arms off vs main  [69b_rt: Z against B]
+c2-100 n=12+12 wall 11.6->11.5s  cpu_cli/GB 128.20->138.40 (+10.20, x1.080)  cpu_srv/GB 98.80->112.65 (+13.85, x1.140)
+    producer s 53.66->51.99 (-1.67);  quinn-call s 5.74->6.09 (+0.36);  thread cpu s 127.40->137.75 (+10.35);  worker busy s 135.50->145.53 (+10.03)
+    turns k 2120.45->2147.33 (+26.88);  owner polls k 780.12->873.05 (+92.93);  owner drains k 620.09->689.01 (+68.92);  tx batches k 2028.67->2028.33 (-0.35)
+    ack batches k 157.17->185.56 (+28.39);  acks recv k 2460.51->2444.76 (-15.75);  quinn calls k 8456.39->8591.09 (+134.70);  GSO sends k 520.42->706.00 (+185.59)
+    egress dg k 1437.86->1547.45 (+109.59);  unparks k 3603.76->4267.10 (+663.34);  timer wakes k -->0.00 (-);  ack wakes k 97.50->123.47 (+25.97)
+    tun wakes k 2018.93->2022.45 (+3.52);  paused wakes k 0.91->0.49 (-0.42);  bursts end drained k 0.00->0.00 (+0.00);  srv thread cpu s 98.25->112.15 (+13.90)
+    srv worker busy s 101.52->112.88 (+11.36);  srv polls k 668.75->877.96 (+209.22);  srv drains k 321.62->424.23 (+102.61);  srv quinn-call s 5.90->6.62 (+0.72)
+    srv rx batches k 346.73->453.12 (+106.39);  srv ctrl batches k 335.48->440.99 (+105.50);  srv unparks k 3066.74->3954.14 (+887.40);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+10.20 s/GB: producer -1.67, quinn calls +0.36, rest +11.52
+
+## L (Realtime, light; B = BASE-P): bbr_rs+gate  [69b_l: G against B]
+c2-100 n=6+6 wall 60.0->60.0s  cpu_cli/GB 1996.18->2075.84 (+79.66, x1.040)  cpu_srv/GB 1536.96->1494.79 (-42.17, x0.973)
+    producer s 265.51->321.72 (+56.21);  quinn-call s 54.18->63.40 (+9.22);  thread cpu s 1958.69->2038.35 (+79.66);  worker busy s 1495.73->1519.16 (+23.43)
+    turns k 6157.69->6158.16 (+0.47);  owner polls k 4377.53->6471.64 (+2094.11);  owner drains k 2164.40->2163.46 (-0.94);  tx batches k 2075.84->2074.43 (-1.41)
+    ack batches k 2008.83->2007.42 (-1.41);  acks recv k 2061.31->2058.97 (-2.34);  quinn calls k 19152.52->31782.31 (+12629.80);  GSO sends k 3784.77->3773.05 (-11.71)
+    egress dg k 3788.52->3776.80 (-11.71);  unparks k 59485.12->67456.70 (+7971.58);  timer wakes k -->2090.36 (-);  idle wakes k -->3.28 (-)
+    ack wakes k 2038.82->2043.50 (+4.69);  tun wakes k 2023.82->2023.35 (-0.47);  paused wakes k 0.00->0.00 (+0.00);  bursts end drained k 0.00->0.00 (+0.00)
+    srv thread cpu s 1513.53->1461.99 (-51.54);  srv worker busy s 1027.61->969.50 (-58.10);  srv polls k 4322.71->6360.12 (+2037.41);  srv drains k 2104.89->2103.95 (-0.94)
+    srv quinn-call s 37.70->44.83 (+7.13);  srv rx batches k 2041.63->2040.22 (-1.41);  srv ctrl batches k 2044.44->2043.50 (-0.94);  srv unparks k 57809.92->61878.65 (+4068.73)
+    srv timer wakes k -->2036.01 (-);  srv idle wakes k -->0.94 (-)
+    SPLIT client d=+79.66 s/GB: producer +56.21, quinn calls +9.22, rest +14.23
+
+## P (Auto paced; B = BASE-P): bbr_rs+gate  [69b_p: G against B]
+c2-100 n=6+6 wall 60.0->60.0s  cpu_cli/GB 54.08->58.55 (+4.48, x1.083)  cpu_srv/GB 59.58->60.95 (+1.37, x1.023)
+    producer s 19.12->20.72 (+1.60);  quinn-call s 2.02->2.14 (+0.12);  thread cpu s 53.96->58.42 (+4.46);  worker busy s 55.01->59.54 (+4.53)
+    turns k 181.26->173.85 (-7.40);  owner polls k 204.29->261.76 (+57.47);  owner drains k 107.73->105.57 (-2.16);  tx batches k 109.24->107.65 (-1.60)
+    ack batches k 96.40->94.69 (-1.70);  acks recv k 1003.09->1001.41 (-1.67);  quinn calls k 3413.17->3540.46 (+127.28);  GSO sends k 275.62->273.45 (-2.17)
+    egress dg k 1082.07->1080.60 (-1.46);  unparks k 1317.26->1445.71 (+128.46);  timer wakes k -->60.86 (-);  idle wakes k -->24.21 (-)
+    ack wakes k 73.95->67.49 (-6.46);  tun wakes k 105.87->104.34 (-1.53);  paused wakes k 0.01->0.46 (+0.45);  bursts end drained k 105.83->104.29 (-1.54)
+    srv thread cpu s 59.47->60.84 (+1.37);  srv worker busy s 55.30->57.25 (+1.95);  srv polls k 395.64->459.46 (+63.82);  srv drains k 195.28->188.13 (-7.15)
+    srv quinn-call s 3.16->3.20 (+0.04);  srv rx batches k 200.11->194.23 (-5.89);  srv ctrl batches k 198.61->192.53 (-6.08);  srv unparks k 1919.36->2073.80 (+154.43)
+    srv timer wakes k -->77.01 (-);  srv idle wakes k -->51.85 (-)
+    SPLIT client d=+4.48 s/GB: producer +1.60, quinn calls +0.12, rest +2.75
+
+## D (RT): main, DIAG on vs off  [69c1_d: Bon against Boff]
+c2-100 n=12+12 wall 11.6->11.6s  cpu_cli/GB 127.70->133.00 (+5.30, x1.042)  cpu_srv/GB 104.60->112.55 (+7.95, x1.076)
+    producer s -->48.11 (-);  quinn-call s -->5.91 (-);  thread cpu s -->132.40 (-);  worker busy s -->136.16 (-)
+    turns k -->2150.39 (-);  owner polls k -->878.01 (-);  owner drains k -->685.29 (-);  tx batches k -->2028.16 (-)
+    ack batches k -->192.35 (-);  acks recv k -->2464.35 (-);  quinn calls k -->8560.81 (-);  GSO sends k 671.68->710.65 (+38.98)
+    egress dg k 1522.06->1548.02 (+25.96);  unparks k -->4362.50 (-);  ack wakes k -->133.15 (-);  tun wakes k -->2021.47 (-)
+    paused wakes k -->0.57 (-);  bursts end drained k -->0.00 (-);  srv thread cpu s -->112.00 (-);  srv worker busy s -->107.87 (-)
+    srv polls k -->907.94 (-);  srv drains k -->440.75 (-);  srv quinn-call s -->6.43 (-);  srv rx batches k -->466.81 (-)
+    srv ctrl batches k -->455.72 (-);  srv unparks k -->4087.81 (-)
+
+## D (RT): arms off, DIAG on vs off  [69c1_d: Zon against Zoff]
+c2-100 n=12+12 wall 11.6->11.6s  cpu_cli/GB 125.80->136.30 (+10.50, x1.083)  cpu_srv/GB 99.50->110.85 (+11.35, x1.114)
+    producer s -->50.28 (-);  quinn-call s -->6.07 (-);  thread cpu s -->135.65 (-);  worker busy s -->137.94 (-)
+    turns k -->2145.76 (-);  owner polls k -->889.60 (-);  owner drains k -->702.13 (-);  tx batches k -->2028.13 (-)
+    ack batches k -->182.73 (-);  acks recv k -->2457.70 (-);  quinn calls k -->8605.53 (-);  GSO sends k 633.57->683.81 (+50.24)
+    egress dg k 1494.46->1523.92 (+29.46);  unparks k -->4306.66 (-);  timer wakes k -->0.00 (-);  ack wakes k -->125.00 (-)
+    tun wakes k -->2017.66 (-);  paused wakes k -->0.58 (-);  bursts end drained k -->0.00 (-);  srv thread cpu s -->110.35 (-)
+    srv worker busy s -->109.22 (-);  srv polls k -->850.69 (-);  srv drains k -->411.59 (-);  srv quinn-call s -->6.50 (-)
+    srv rx batches k -->438.71 (-);  srv ctrl batches k -->427.01 (-);  srv unparks k -->3846.07 (-);  srv timer wakes k -->0.00 (-)
+
+## D (RT): arms off vs main, DIAG on  [69c1_d: Zon against Bon]
+c2-100 n=12+12 wall 11.6->11.6s  cpu_cli/GB 133.00->136.30 (+3.30, x1.025)  cpu_srv/GB 112.55->110.85 (-1.70, x0.985)
+    producer s 48.11->50.28 (+2.16);  quinn-call s 5.91->6.07 (+0.15);  thread cpu s 132.40->135.65 (+3.25);  worker busy s 136.16->137.94 (+1.78)
+    turns k 2150.39->2145.76 (-4.63);  owner polls k 878.01->889.60 (+11.59);  owner drains k 685.29->702.13 (+16.84);  tx batches k 2028.16->2028.13 (-0.03)
+    ack batches k 192.35->182.73 (-9.62);  acks recv k 2464.35->2457.70 (-6.64);  quinn calls k 8560.81->8605.53 (+44.73);  GSO sends k 710.65->683.81 (-26.85)
+    egress dg k 1548.02->1523.92 (-24.10);  unparks k 4362.50->4306.66 (-55.84);  timer wakes k -->0.00 (-);  ack wakes k 133.15->125.00 (-8.15)
+    tun wakes k 2021.47->2017.66 (-3.81);  paused wakes k 0.57->0.58 (+0.01);  bursts end drained k 0.00->0.00 (+0.00);  srv thread cpu s 112.00->110.35 (-1.65)
+    srv worker busy s 107.87->109.22 (+1.35);  srv polls k 907.94->850.69 (-57.25);  srv drains k 440.75->411.59 (-29.16);  srv quinn-call s 6.43->6.50 (+0.07)
+    srv rx batches k 466.81->438.71 (-28.10);  srv ctrl batches k 455.72->427.01 (-28.71);  srv unparks k 4087.81->3846.07 (-241.74);  srv timer wakes k -->0.00 (-)
+    SPLIT client d=+3.30 s/GB: producer +2.16, quinn calls +0.15, rest +0.98
+
+## D (RT): arms off vs main, DIAG off  [69c1_d: Zoff against Boff]
+c2-100 n=12+12 wall 11.6->11.6s  cpu_cli/GB 127.70->125.80 (-1.90, x0.985)  cpu_srv/GB 104.60->99.50 (-5.10, x0.951)
+    GSO sends k 671.68->633.57 (-38.11);  egress dg k 1522.06->1494.46 (-27.60)
+
+## 68v A/A-ish: GK2 vs twin TK2 (same binary class)  [68v: GK2 against TK2]
+c2-100 n=3+3 wall 53.6->53.5s  cpu_cli/GB 33.90->34.22 (+0.32, x1.009)  cpu_srv/GB 37.15->37.07 (-0.08, x0.998)
+    producer s 9.82->9.94 (+0.12);  turns k 136.94->136.33 (-0.60);  GSO sends k 139.12->137.51 (-1.61);  egress dg k 875.40->874.35 (-1.05)
+    timer wakes k 49.19->49.23 (+0.05);  idle wakes k 15.85->15.97 (+0.12);  ack wakes k 68.02->67.54 (-0.48);  tun wakes k 46.60->46.29 (-0.30)
+    paused wakes k 20.87->20.75 (-0.12);  bursts end drained k 46.19->45.94 (-0.24);  srv timer wakes k 60.70->60.64 (-0.05);  srv idle wakes k 38.17->37.61 (-0.55)
+    SPLIT client d=+0.32 s/GB: producer +0.12, quinn calls +0.15, rest +0.04
+
