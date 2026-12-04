@@ -1200,11 +1200,18 @@ fn hoff_counters_writer_groups_sit_on_separate_lines() {
     let off = |p: *const std::sync::atomic::AtomicU64| p as usize - base;
     let producer = [off(&h.staged), off(&h.staged_bytes), off(&h.staged_kind[3])];
     let driver = [off(&h.qinfl), off(&h.qsent), off(&h.qacked), off(&h.qwin)];
-    let owner = [off(&h.timer_wakes), off(&h.handed), off(&h.quinn_discards)];
-    let far = |a: &[usize], b: &[usize]| a.iter().all(|x| b.iter().all(|y| x.abs_diff(*y) >= 128));
-    assert!(far(&producer, &driver) && far(&producer, &owner) && far(&driver, &owner), "{producer:?} {driver:?} {owner:?}");
+    let owner = [off(&h.timer_wakes), off(&h.handed)];
+    // The gate's reads (dropped, quinn_discards) are not on the owner's per-datagram `handed` line.
+    let reads = [off(&h.dropped), off(&h.quinn_discards)];
+    let blk = |a: &[usize]| a.iter().map(|x| x / 128).collect::<std::collections::BTreeSet<_>>();
+    let groups = [blk(&producer), blk(&driver), blk(&owner), blk(&reads)];
+    for (i, a) in groups.iter().enumerate() {
+        for b in &groups[i + 1..] {
+            assert!(a.is_disjoint(b), "{producer:?} {driver:?} {owner:?} {reads:?}");
+        }
+    }
     let flags = &h.on as *const bool as usize - base;
-    assert!(producer.iter().chain(&driver).chain(&owner).all(|x| x.abs_diff(flags) >= 128), "the read-only flags share a line with a writer");
+    assert!(producer.iter().chain(&driver).chain(&owner).chain(&reads).all(|x| x / 128 != flags / 128), "the read-only flags share a line with a writer");
 }
 
 /// What `HoffGauge::read_decision` loads of a full reading (the decision's inputs).
