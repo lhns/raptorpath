@@ -599,10 +599,12 @@ pub enum WireMessage {
 
 impl WireMessage {
     pub fn serialize(&self) -> Result<Vec<u8>, bincode::Error> {
-        let mut data = Vec::new();
+        // One exact-size allocation, serialized in place (no intermediate Vec).
+        let body = bincode::serialized_size(self)? as usize;
+        let mut data = Vec::with_capacity(WIRE_MAGIC.len() + 4 + body);
         data.extend_from_slice(&WIRE_MAGIC);
         data.extend_from_slice(&PROTOCOL_VERSION.to_be_bytes());
-        data.extend(bincode::serialize(self)?);
+        bincode::serialize_into(&mut data, self)?;
         Ok(data)
     }
 
@@ -938,6 +940,38 @@ mod tests {
             let mut d = WireMessage::Control(ControlMessage::Shutdown).serialize().unwrap();
             d[4..8].copy_from_slice(&old.to_be_bytes());
             assert!(WireMessage::deserialize(&d).is_err(), "v{old} control must be refused");
+        }
+    }
+
+    /// `serialize` (one sized allocation, `serialize_into`) emits exactly the bytes of the original
+    /// (`bincode::serialize` into a header-prefixed Vec), with no spare capacity.
+    #[test]
+    fn serialize_bytes_equal_the_two_pass_encoding() {
+        fn legacy(m: &WireMessage) -> Vec<u8> {
+            let mut data = Vec::new();
+            data.extend_from_slice(&WIRE_MAGIC);
+            data.extend_from_slice(&PROTOCOL_VERSION.to_be_bytes());
+            data.extend(bincode::serialize(m).unwrap());
+            data
+        }
+        let batch = SymbolBatch::new(
+            vec![sym(5, 9, false, FecBackend::Rlc, 1200), sym(5, 10, true, FecBackend::RaptorQ, 3)],
+            123_456,
+            (77, 3),
+            2,
+        )
+        .with_eta(900);
+        let msgs = [
+            WireMessage::Data(batch),
+            WireMessage::Control(ControlMessage::Shutdown),
+            WireMessage::Control(ControlMessage::WindowStart { backend: FecBackend::Rlc }),
+            WireMessage::Control(ControlMessage::RepairRequest { spans: vec![(1, 2, 3), (u64::MAX, 7, 9)], cause: 4 }),
+            WireMessage::Control(ControlMessage::GenerationDeficit { deficits: vec![(0, 3), (64, 1)] }),
+        ];
+        for m in &msgs {
+            let (new, old) = (m.serialize().unwrap(), legacy(m));
+            assert_eq!(new, old, "{m:?}");
+            assert_eq!(new.capacity(), new.len(), "the size pass is exact");
         }
     }
 
