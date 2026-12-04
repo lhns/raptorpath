@@ -241,6 +241,10 @@ pub struct RuntimeGates {
     /// owner's republish deadline follows its last full publish, and τ̂_o is timed
     /// from that publish. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
     pub hoff_timer_follow: bool,
+    /// `RWM_HOFF_QWIN_AFTER` (off): the probe publishes `qwin` after the inner
+    /// controller's `on_end_acks`, so the gate reads the window that call just set
+    /// (off: the one from before it, one ack batch stale). An experiment arm.
+    pub hoff_qwin_after: bool,
     /// `RWM_ACKDIAG` (off): per-path ack-cadence gauge (`[ACKDIAG]`).
     pub ackdiag: bool,
     /// `RWM_RTT_DUMP` (off): raw RTT sample stream (`[RTTDUMP]`).
@@ -410,6 +414,7 @@ impl RuntimeGates {
             hoff_gate: env_flag("RWM_HOFF_GATE", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
             hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
+            hoff_qwin_after: env_flag("RWM_HOFF_QWIN_AFTER", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
@@ -485,7 +490,7 @@ impl RuntimeGates {
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
+             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_HOFF_QWIN_AFTER={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
             b(self.unified), b(self.unified_shed), b(self.taper_r),
             b(self.astar_anchor), b(self.mstar_anchor),
             b(self.honest_anchor),
@@ -520,7 +525,7 @@ impl RuntimeGates {
             b(self.succ_dump), self.succ_dump_max,
             b(self.walldiag), b(self.cpuprof), b(self.rdiag),
             if self.rtobs_deep { "2" } else { b(self.rtobs) },
-            b(self.fdiag), b(self.trace), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow),
+            b(self.fdiag), b(self.trace), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow), b(self.hoff_qwin_after),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
         )

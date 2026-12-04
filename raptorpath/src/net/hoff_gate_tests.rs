@@ -1267,14 +1267,14 @@ fn gauge_only_work_is_wired_behind_diag() {
     let m = flat(include_str!("mod.rs"));
     assert!(m.contains("hg.set_gauges(pol.diag_on);"));
     let o = flat(include_str!("../transport/io_owner.rs"));
-    for w in ["ifh.gauge{h.qsent.fetch_add(", "ifh.gauge{h.qacked.fetch_add(", "ifh.gauge{h.qlost.fetch_add(", "ifh.on{letw=self.inner.window();ifw!=self.last_qwin{h.qwin.store(w,Relaxed);self.last_qwin=w;}}ifh.gauge{h.qinfl.store("] {
+    for w in ["ifh.gauge{h.qsent.fetch_add(", "ifh.gauge{h.qacked.fetch_add(", "ifh.gauge{h.qlost.fetch_add(", "if!self.qwin_after{self.store_qwin();}leth=&self.view.hoff;ifh.gauge{h.qinfl.store("] {
         assert!(o.contains(w), "{w}");
     }
     assert!(o.contains("ifview.hoff.gauge{view.hoff.timer_wakes.fetch_add(1,Relaxed);}"));
     assert!(o.contains("ifview.hoff.gauge&&crate::net::hoff_gate::timer_wake_idle(timer_fired,full)"));
     assert!(o.contains("iflet(Some(t),true)=(t_work,view.hoff.gauge){"));
     assert!(o.contains("ifself.route_obs{ifself.view.owner_thread.load(Relaxed)==thread_token()"));
-    assert!(o.contains("hoff:HoffCounters::new(crate::gates::get().hoff_gate,crate::gates::get().diag)"));
+    assert!(o.contains("lethoff=HoffCounters::new(crate::gates::get().hoff_gate,crate::gates::get().diag);"));
     let q = flat(include_str!("../transport/quic.rs"));
     assert!(q.contains("g.rtobs||g.diag||g.hoff_gate,g.rtobs||g.diag,symbol_size"), "the gate alone does not count the driver witness");
 }
