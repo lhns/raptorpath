@@ -642,3 +642,59 @@ fn t_return_readout_basis_per_registered_cell() {
         }
     }
 }
+
+// TEMP (gate-on readout basis): the four registered cells with the process env as given; prints a table.
+#[test]
+fn zz_reg_cells_table() {
+    let tag = format!("cc={} gate={}", std::env::var("RWM_QUIC_CC").unwrap_or_default(), std::env::var("RWM_HOFF_GATE").unwrap_or_default());
+    for (name, paths, hint, dir, d, port) in [
+        ("O1s-c2s", 1u16, "auto", "c2s", 12.0, 47_940u16),
+        ("O1s-s2c", 1, "auto", "s2c", 12.0, 47_950),
+        ("O2s", 2, "realtime", "c2s", 12.0, 47_960),
+        ("O2", 2, "realtime", "c2s", 40.0, 47_970),
+    ] {
+        let mut c = Cell::new(paths, port).black(0, dir, T_B, d);
+        c.hint = hint;
+        c.reliable = true;
+        c.idle_s = if d > 30.0 { Some(120) } else { None };
+        let r = c.run();
+        println!("[ZZ {name}] {tag} outcome={} virt_s={:.1}", r.outcome, r.virt_s);
+        let mut death_ms: Option<u64> = None;
+        let mut ret_ms: Option<u64> = None;
+        for (side, leg) in [("c", 0u32), ("s", 0), ("c", 1), ("s", 1)] {
+            if leg >= paths as u32 {
+                continue;
+            }
+            let t = ticks(&r, side, leg);
+            let Some(last) = t.last() else { continue };
+            let dth = t.iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms"));
+            let ret = dth.and_then(|d0| t.iter().find(|l| l.u("v_ms") > d0 && l.u("active") == 1).map(|l| l.u("v_ms")));
+            println!("[ZZ {name}] {tag} end={side} leg={leg} deaths={} gen={} revivals={} swap_live={} death_ms={dth:?} return_ms={ret:?} dwell_ms={:?}", last.u("deaths"), last.u("gen"), last.u("revivals"), last.u("swap_live"), dth.zip(ret).map(|(a, b)| b - a));
+            if side == "c" && leg == 0 {
+                death_ms = dth;
+                ret_ms = ret;
+            }
+        }
+        // Sender [DIAG] cumulative counters (cum=src/cod/ack, retx, np_act) just before the death and at the return,
+        // stamped with the last [LIVE] v_ms seen in log order.
+        let mut v_ms = 0u64;
+        let mut snaps: Vec<(u64, String, String, String, String)> = vec![];
+        for l in r.log.lines() {
+            if let Some(rest) = l.strip_prefix("[LIVE] ") {
+                if let Some(v) = rest.split(' ').find_map(|t| t.strip_prefix("v_ms=")) {
+                    v_ms = v.parse().unwrap_or(v_ms);
+                }
+            } else if l.starts_with("[DIAG] ") {
+                let f = |k: &str| l.split(' ').find_map(|t| t.strip_prefix(k)).unwrap_or("?").to_string();
+                snaps.push((v_ms, f("cum="), f("retx="), f("np_act="), f("t=")));
+            }
+        }
+        for (label, at) in [("pre-death", death_ms), ("at-return", ret_ms), ("end", Some(u64::MAX))] {
+            let Some(at) = at else { continue };
+            let s = if label == "pre-death" { snaps.iter().rev().find(|s| s.0 < at) } else { snaps.iter().find(|s| s.0 >= at).or(snaps.last()) };
+            if let Some(s) = s {
+                println!("[ZZ {name}] {tag} diag@{label} v_ms={} t={} cum(src/cod/ack)={} retx={} np_act={}", s.0, s.4, s.1, s.2, s.3);
+            }
+        }
+    }
+}
