@@ -524,7 +524,8 @@ fn lat_totals(r: &ChildRun) -> Option<(u64, u64, u64)> {
 /// Reported, not asserted (member 1's Realtime screen): the Realtime preset
 /// (rho < 1) on a c2-like leg (100 Mbit/s, 5 ms one way + U[0, 3), 1.3 %/50 %
 /// Gilbert-Elliott loss, about 2.5 %, data direction only), one path, unpaced
-/// source, seeds `RT_SEEDS` (default 1..=6). One `[RT]` line per seed; run it
+/// source paced at `RT_PACE` Mbit/s (default 80; an unpaced object overflows the
+/// evicting store and never completes), 20 s of source, seeds `RT_SEEDS` (default 1..=6). One `[RT]` line per seed; run it
 /// at two builds with the same seeds to compare. Fields: `atcwnd` the share of
 /// post-boot (t >= 5 s) ticks with `infl >= cwnd`; `pslot`, `cod` the
 /// proactive slots and coded symbols sent after boot; `lat_p50/p99` the
@@ -534,20 +535,21 @@ fn lat_totals(r: &ChildRun) -> Option<(u64, u64, u64)> {
 #[test]
 fn report_realtime_count_against_cwnd() {
     let seeds: Vec<u64> = std::env::var("RT_SEEDS").map_or((1..=6).collect(), |s| s.split(',').map(|x| x.parse().unwrap()).collect());
+    let pace: f64 = std::env::var("RT_PACE").ok().and_then(|v| v.parse().ok()).unwrap_or(80.0);
     for (k, seed) in seeds.into_iter().enumerate() {
         let r = {
             let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
             run(&Scenario {
                 seed,
                 paths: 1,
-                bytes: std::env::var("RT_BYTES").ok().and_then(|v| v.parse().ok()).unwrap_or(100_000_000),
+                bytes: (pace * 1e6 / 8.0 * 20.0) as usize,
                 hint: "realtime",
                 reliable: std::env::var("RT_RELIABLE").ok().and_then(|v| v.parse().ok()),
                 loss: 0.0,
                 jitter_ms: 3,
-                limit_s: 60,
+                limit_s: 26,
                 port: 47_600 + 2 * k as u16,
-                env: vec![("SIM_LEG0", "100,5,3,0.0253,1250000,2".into()), ("SIM_WALL_S", "900".into())],
+                env: vec![("SIM_LEG0", "100,5,3,0.0253,1250000,2".into()), ("SIM_PACE_MBIT", pace.to_string()), ("SIM_WALL_S", "1800".into())],
             })
         };
         let all = diag_ticks(&r);
