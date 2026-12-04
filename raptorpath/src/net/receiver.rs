@@ -19,9 +19,10 @@
 //!
 //! Ordering constraints:
 //!   * the `rdiag` idle stopwatch brackets exactly the `select!`;
-//!   * both fatal exits (the two TUN-inject failures on the window delivery
-//!     paths) `break 'recv` out of the loop, so they fall through the one
-//!     exit-flush site at the loop's end and then the function ends.
+//!   * every way out of the loop (the channel closing, the shutdown
+//!     broadcast, and the seven `break 'recv` exits: an unframable symbol or a
+//!     closed TUN-inject channel on a window delivery path) falls through the
+//!     one exit-flush site at the loop's end, and then the function ends.
 //!
 //! Exit flush: the `[SUCC]`/`[ETA]`/`[LAT]`/`[LATE]`/`[REQ]`/`[RANK]` gauges
 //! live in one `RecvDiagBlock` (`net/recv_block.rs`) whose destructor prints
@@ -1574,12 +1575,11 @@ pub(crate) async fn run_receiver(
                             sack_ranges,
                             echo_send_timestamp_us: batch_send_ts,
                             jitter_us: jitter,
-                            // In OOO / generation mode carry the total count
-                            // of decoded source symbols across all generations
-                            // (out of order) — the peer's total decode progress
-                            // `d`. received_seqs holds every delivered seq
-                            // (decode-on-total), so its length is d. In-order
-                            // modes keep the per-path received count. A
+                            // Unordered delivery carries `received_seqs.len()`:
+                            // the received seqs still held, which undercounts
+                            // the total decode progress once the decode-inert
+                            // prune has dropped the old ones. In-order modes
+                            // carry the per-path received symbol count. A
                             // wire-format/debug-trace datum; no sender-side
                             // flow control consumes it.
                             cumulative_received: if recv_window_ooo {
@@ -1621,8 +1621,8 @@ pub(crate) async fn run_receiver(
                     // `[CTLD]` (see `diag::Ctld`).
                     ctld.tick(&recv_stats, &recv_transport);
 
-                    // Periodic tasks (rate-limited by REPORT_INTERVAL)
-                    // NACK sending replaced by SACK-extended WindowAck above.
+                    // Periodic FEC-controller feedback (rate-limited by
+                    // REPORT_INTERVAL). Gap reports ride the SACK WindowAck above.
                     let now = crate::clock::now();
                     if now.duration_since(last_nack_time) >= REPORT_INTERVAL
                         && highest_seen_seq > 0
@@ -1729,8 +1729,9 @@ pub(crate) async fn run_receiver(
 
     // ── The exit flush ────────────────────────────────────────────────────
     // Every way out of the loop lands here: the channel closing, the shutdown
-    // broadcast, and the two failure exits (`break 'recv` above: the two
-    // TUN-inject closures) — they all end the task at this one site, and nothing runs after it. The block
+    // broadcast, and the seven failure exits (`break 'recv` above: unframable
+    // symbols and closed TUN-inject channels) — they all end the task at this
+    // one site, and nothing runs after it. The block
     // prints once more, marked `final=1`, off a fresh `[RANK]` probe while the
     // decoder is still in scope. A task whose future is dropped instead
     // (runtime teardown) never reaches this line; `RecvDiagBlock`'s destructor
