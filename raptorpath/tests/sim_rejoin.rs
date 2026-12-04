@@ -267,6 +267,22 @@ fn t7_server_to_client_outage_returns_within_the_attempt_bound() {
     assert_back_at(&r, 0, t_e, &["c"]);
 }
 
+/// One outage is one death at each end that saw it: the dead read the report task takes while the engine's revive
+/// for the swap is still pending must not count again (`LegLevel::revive_pending`). The race itself is timing
+/// (the report tick against the sender's revive command), so this pins the outcome over a whole outage, not the
+/// interleaving; the interleaving is pinned by the `LegLevel` unit test.
+#[test]
+fn t_one_outage_is_one_death_per_side() {
+    let (r, t_e) = one_leg_outage("c2s", 47_830);
+    assert_complete(&r);
+    assert_back(&r, 0, t_e);
+    for side in ["c", "s"] {
+        let last = ticks(&r, side, 0).into_iter().last().expect("a [LIVE] line");
+        assert_eq!(last.u("deaths"), 1, "side {side}: one outage counted {} deaths:
+{:#?}", last.u("deaths"), changes(&r, side));
+    }
+}
+
 /// The leg's death verdict and its return, in `[LIVE]` ms, at `side`: the first tick with `deaths >= 1` and the
 /// first later tick with the leg active again.
 fn dwell_ms(r: &ChildRun, side: &str, leg: u32) -> Option<(u64, u64)> {
