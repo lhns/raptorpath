@@ -753,16 +753,16 @@ mod golden_text {
 
     #[test]
     fn late_and_rank_lines_are_byte_stable() {
-        assert_eq!(LateGauge::default().line(false), "GOLD_LATE_EMPTY");
+        assert_eq!(LateGauge::default().line(false), "[LATE] n=0 lo_p50=- lo_p90=- lo_p99=- hi_p50=- hi_p90=- hi_p99=- orig=0 rep=0 aban=0 xp_n=0 sp_n=0 xp_frac=- d_us=- d_n=0 knee_us=- knee_n=0 rho_heal0=- s_tot=- lstar_us=- w=1.00 delta=0.50000 bar=0.5000 knee_bind=0.0000 sampler_bind=0.0000 reports=1 rtx=0");
         let mut g = LateGauge::default();
         g.note_hole(HoleOutcome::Original, false, 1_000, 4_000);
         g.note_hole(HoleOutcome::Repair, true, 8_000, 9_000);
         g.note_hole(HoleOutcome::Retransmit, false, 500, 700);
         g.note_knee(20_000);
         g.note_source_resolution(5_000);
-        assert_eq!(g.line(true), "GOLD_LATE");
+        assert_eq!(g.line(true), "[LATE] n=3 lo_p50=960 lo_p90=7680 lo_p99=7680 hi_p50=3840 hi_p90=8192 hi_p99=8192 orig=2 rep=1 aban=0 xp_n=1 sp_n=2 xp_frac=0.3333 d_us=5000 d_n=1 knee_us=18432 knee_n=1 rho_heal0=0.3333 s_tot=1.0000 lstar_us=0 w=1.00 delta=0.50000 bar=0.5000 knee_bind=0.0000 sampler_bind=1.0000 reports=1 rtx=1");
         let mut r = RankGauge::default();
         r.note(5, 2, 1);
-        assert_eq!(r.line(), "GOLD_RANK");
+        assert_eq!(r.line(), "[RANK] holes=5 pivots=2 deficit=3 tail_overcount=1 max_deficit=3 empty=0 reports=1");
     }
 }
