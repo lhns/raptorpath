@@ -6,14 +6,17 @@ scored this way: `bbr-scoring-audit.md`.
 
 **How it is scored, in one paragraph.** S is scored against main by the off-Bulk form's rank-minp, under a clause set
 v3 that repairs the two scoring defects the audit measured: c2 goodput is replaced by a free axis (rule 16), and CPU is
-named as a trade with a band instead of a hidden fail. Realtime goodput is a named owner trade at S/B ≥ 0.98.
+named as a trade with a band instead of a hidden fail. Realtime goodput is a named owner trade at S/B ≥ 0.95.
+**The owner's PROMOTE rule (2026-12-04, §3.4) decides the default flip.**
 Absolute clauses A1, A2 and A8 are scored on both arms. The permutation null is enumerated exactly. **Sessions 1 and
-2 decide; session 3 is reported only.** **Promotion, the default flip and every price below stay the owner's call**
-(§9).
+2 decide; session 3 is reported only.** **The default flip follows the owner's PROMOTE rule (§3.4, set 2026-12-04); any other price stays the owner's
+call** (§9).
 
 **Status: frozen for the rehearsal (2026-12-03).** The commit carrying this text is the registration commit, before
 any scored row (measurement discipline, pre-registration protocol item 1). The rehearsal runs on it; a Fable review
-runs in parallel. Any change after the rehearsal is an amendment, committed before session 1. Decisions in this draft are the coordinator's, on Fable's review of `73c59c95`; values marked
+runs in parallel. Any change after the rehearsal is an amendment, committed before session 1.
+**Amended 2026-12-04, before any row (no rehearsal or scored row existed):** the owner set Realtime goodput S/B ≥ 0.95,
+confirmed the ≤ 1.12 CPU band and set the PROMOTE rule (§3.4). Decisions in this draft are the coordinator's, on Fable's review of `73c59c95`; values marked
 **reviewer-declared** or **coordinator-declared** were set after the stored rows had been read and are post hoc. The
 drafter's own choices are labelled as such: wire overhead as G c2's free axis, the blind clauses reported, B′ as a
 fifth interleaved arm.
@@ -133,13 +136,14 @@ the form's §3.2 family:
 | P c2 | wire overhead, CPU, `inorder_delay_mean` (form §3.2) | CPU named as trade |
 | A c8, L (held) | the form's veto pools, with T-loss not worse | unchanged |
 
-- **Realtime c2 goodput is a named owner trade, "Realtime goodput, owner item 17b"**: a lower band, S/B median
-  ≥ 0.98. The provenance is item 17b's store-law default, 0.98. The source arm is S, in the same stage.
+- **Realtime c2 goodput is a named owner trade, "Realtime goodput, owner 2026-12-04"**: a lower band, S/B median
+  ≥ 0.95. **The owner set 0.95 on 2026-12-04, before any row.** It replaced 0.98, which was item 17b's store-law
+  default. The source arm is S, in the same stage.
   - It stays the 100 MB goodput clause. It is not switched to the datagram-count wire overhead, which would hide the
     loss.
   - Inside the band, a core family that fails only through it reads TRADE with the trade's name.
-  - Below 0.98 the family's own rule stands (HOLD-CONFIRM, then FAIL once confirmed), with the line `named owner trade:
-    Realtime goodput below 0.98`.
+  - Below 0.95 the family's own rule stands (HOLD-CONFIRM, then FAIL once confirmed), with the line `named owner trade:
+    Realtime goodput below 0.95`.
   - If it fails, the Realtime outcome is recorded as that named owner trade.
   - 69b read G/B 0.972 at rank-sum p < 0.0001 (`reg-handoff-gate.md` §18.1).
 - **Stage R readings, reported on every arm** (Realtime goodput diagnosis):
@@ -184,6 +188,33 @@ the form's §3.2 family:
 A3–A7 (b̂ against the link, busy, the in-order bound's decomposition, queue, CPU per GB as a requirement) are cut from
 this session: they are not built. The CPU price is read through §3.1's trade band. In-order delay stays a scored
 clause against B. An in-order requirement still waits for a paper derivation.
+
+### 3.4 The owner's PROMOTE rule (owner decision, 2026-12-04, before any row)
+
+The owner answered yes to: "If the next scored VM test shows at most +12 % CPU per GB, Realtime throughput at least
+0.95 of main, every run finishing and no collapse, may our BBR plus the gate become the default without asking you
+again?"
+
+**PROMOTE** holds iff every one of these is true:
+- sessions 1 and 2 read **PASS or TRADE**;
+- every S/B CPU-per-GB median **wherever CPU is a trade clause** in sessions 1 and 2 is **≤ 1.12**. That is G's
+  v3 trade clauses (`cpu_cli/GB` and `cpu_srv/GB` at all four cells, except c1s `cpu_srv/GB`, which is reported
+  only) and both CPU clauses at A, R and P c2. A c8 and C carry no CPU trade clause;
+- R c2 goodput S/B is **≥ 0.95**;
+- **every S row finishes** (A1);
+- **no S row collapses** (A2).
+
+Then **the default flips to `bbr_rs` + gate without a further owner question**.
+
+How it is read:
+- **A CPU reading above 1.12 at any of these clauses means no auto-promotion.** It is reported to the owner.
+- **EDGE readings:** a reading within the identical-seat shift of the cap (EDGE: `cpu_cli` 0.023, `cpu_srv` 0.06)
+  counts as within the band only if its point estimate is ≤ 1.12. The scorer prints `PROMOTE-EDGE` for it.
+- **Session 3** runs after session 2 and is reported only (L, M, DB, DR: the diagnostics-off CPU price). It never
+  enters PROMOTE; the scorer prints a `SESSION-3 reported only` line.
+- It reads the session-1 and session-2 stages only (G, C, A, R, P), never session 3.
+- `stack_score.py` prints `PROMOTE yes` or `PROMOTE no (<reasons>)` beside `STACK-LABEL`.
+- A HOLD-CONFIRM, FAIL, ABS-FAIL, NO VERDICT or GUARD-BLIND label is no PROMOTE.
 
 ## 4. Execution witnesses (row voids; form §4.1)
 
@@ -263,10 +294,12 @@ Sources: 69a G1 and 69b's G arm (S on the older binary `cae42aff`), R4 where no 
   RT's Z/B read +8 % / +14 % in 69b under DIAG and 1.025 / 0.985 in 69c1 D, so Z/B at R is the one CPU reading
   that may exceed 1.12 (it scores in the identity variant, not the stack's trade).
 - Core: A goodput G/B 1.175 (c2) and 1.208 (c8); RT in-order delay G/B 0.274; **RT goodput G/B 0.972 at p < 0.0001**
-  (69b), below the 0.98 band.
-  - Predicted: R c2 goodput is the argmin, so the core family reads **HOLD-CONFIRM, then FAIL**, with the named owner
-    trade line.
-  - **Combined predicted label: FAIL (core),** recorded as the named owner trade "Realtime goodput below 0.98".
+  (69b), inside the 0.95 band.
+  - Predicted: R c2 goodput is the argmin, and the core family reads **TRADE**, naming "Realtime goodput, owner
+    2026-12-04".
+  - **Combined predicted label: TRADE.** Predicted **PROMOTE yes**: CPU is inside 1.12 at G1, the 69b off-Bulk CPU is
+    inside, and every stored S row completed. Thin spots: 69b K's c8 `cpu_cli` read 1.111, and S at 5 GB has never run
+    (A2 at C).
   - G is predicted TRADE: the exact null reads 69a G1 family p 2.0·10⁻⁵ and the family minus the CPU clauses
     0.959, post hoc.
 - A1: every stored S row completed (G1, 69b). A2: R4 0 of 24 collapsed at 5 GB (69c2 C); S at 5 GB never ran.
@@ -308,13 +341,14 @@ Sources: 69a G1 and 69b's G arm (S on the older binary `cae42aff`), R4 where no 
 5. A Fable review, in parallel with the rehearsal (coordinator's order).
 6. A pointer in `docs/status.md` (§41e records v3; a pointer to this registration is still owed at registration). The roadmap moves with the result, in the coordinator's push.
 
-## 9. Owner (listed, not decided here)
+## 9. Owner
 
-- **The default flip** of `bbr_rs` + gate, whatever the label reads.
+- **The default flip** of `bbr_rs` + gate: **decided by the owner on 2026-12-04 through the PROMOTE rule (§3.4).** It
+  flips without a further question when PROMOTE reads yes; otherwise it goes back to the owner.
 - **The CPU price:** up to +12 % CPU per GB at Bulk (the trade band) for 8–37 × lower in-order delay at Bulk.
-- **Realtime goodput:** −2.8 % (G/B 0.972) for in-order delay 117 → 32 ms. It is registered as the named owner
-  trade at 0.98 (item 17b's store-law default); Fable would accept ≥ 0.95. If it fails, the owner decides the price.
-- **The ≤ 1.12 CPU band** (coordinator-declared from S06's server flag; the owner may override).
+- **Realtime goodput:** −2.8 % (G/B 0.972) for in-order delay 117 → 32 ms. **Owner, 2026-12-04:** S/B ≥ 0.95,
+  registered as the named owner trade. It replaced item 17b's 0.98.
+- **The ≤ 1.12 CPU band:** confirmed by the owner's 2026-12-04 answer (at most +12 % CPU per GB).
 - Pending items 2, 12, 13, 16 and 17b, unchanged.
 
 Settled by the coordinator in this draft: F1 reported, not scored (O1); the stack scored against main under clause

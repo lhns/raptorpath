@@ -344,26 +344,66 @@ a = ss.score_session(st4, n_perm=NP, owed={}, out=lines.append)
 check("an R4 with half the goodput changes no verdict (reported, never scored) and is printed R4/B", a["core"]["verdict"] == "PASS" and any(x.startswith("REPORTED R4/B R/c2-100 goodput") and "ratio=0.5" in x for x in lines), a["core"]["verdict"])
 
 # the named owner trade: R c2 goodput S/B >= 0.98 (a lower band, goodput is higher-is-better)
-check("the core trade list carries R c2 goodput with the lower band 0.98 and its owner name", ss.REALTIME_GOODPUT in ss.CORE_TRADE and ss.REALTIME_GOODPUT[3] == 0.98 and ss.REALTIME_GOODPUT[5] == "Realtime goodput, owner item 17b")
-stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.985}})
+check("the core trade list carries R c2 goodput with the lower band 0.95 (the owner, 2026-12-04) and its owner name", ss.REALTIME_GOODPUT in ss.CORE_TRADE and ss.REALTIME_GOODPUT[3] == 0.95 and ss.REALTIME_GOODPUT[5] == "Realtime goodput, owner 2026-12-04")
+stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.96}})
 lines = []
 a = ss.score_session(stages, n_perm=NP, owed={}, out=lines.append)
 fm = a["core"]["res"].family
-check("R c2 goodput S/B 0.985 (inside the 0.98 band) is the only failure: the family fails, minus the trade it reads clean, the label is TRADE and names 'Realtime goodput, owner item 17b'",
-      a["core"]["verdict"] == "TRADE" and fm["trade_ok"] and fm["trade_names"] == ["Realtime goodput, owner item 17b"] and any(x.startswith("CORE-TRADE-NAMED Realtime goodput, owner item 17b") for x in lines)
+check("R c2 goodput S/B 0.96 (inside the 0.95 band) is the only failure: the family fails, minus the trade it reads clean, the label is TRADE and names 'Realtime goodput, owner 2026-12-04'",
+      a["core"]["verdict"] == "TRADE" and fm["trade_ok"] and fm["trade_names"] == ["Realtime goodput, owner 2026-12-04"] and any(x.startswith("CORE-TRADE-NAMED Realtime goodput, owner 2026-12-04") for x in lines)
       and not any(x.startswith("named owner trade:") for x in lines), (a["core"]["verdict"], fm.get("p"), fm.get("p_minus_trade"), fm.get("trade"), [x for x in lines if "TRADE" in x]))
-stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.97}})
+stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.93}})
 lines = []
 a = ss.score_session(stages, n_perm=NP, owed={}, out=lines.append)
 fm = a["core"]["res"].family
-check("R c2 goodput S/B 0.97 (below 0.98) is not a trade: the family's own rule stands (HOLD-CONFIRM, FAIL once confirmed) and the line 'named owner trade: Realtime goodput below 0.98' is printed",
-      a["core"]["verdict"] in ("HOLD-CONFIRM", "FAIL") and not fm["trade_ok"] and any(x.startswith("named owner trade: Realtime goodput below 0.98") for x in lines) and not any(x.startswith("CORE-TRADE-NAMED") for x in lines), (a["core"]["verdict"], [x for x in lines if "owner" in x]))
-stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.985}, ("A", "c2-100", "S"): {"cpu_cli": 1.30}})
+check("R c2 goodput S/B 0.93 (below 0.95) is not a trade: the family's own rule stands (HOLD-CONFIRM, FAIL once confirmed) and the line 'named owner trade: Realtime goodput below 0.95' is printed",
+      a["core"]["verdict"] in ("HOLD-CONFIRM", "FAIL") and not fm["trade_ok"] and any(x.startswith("named owner trade: Realtime goodput below 0.95") for x in lines) and not any(x.startswith("CORE-TRADE-NAMED") for x in lines), (a["core"]["verdict"], [x for x in lines if "owner" in x]))
+stages = core_ledger({("R", "c2-100", "S"): {"mbps": 0.96}, ("A", "c2-100", "S"): {"cpu_cli": 1.30}})
 a = ss.score_session(stages, n_perm=NP, owed={}, out=quiet)
 check("goodput inside the band plus a failure that is no trade (client CPU +30 % at A c2, outside 1.12): not TRADE", a["core"]["verdict"] != "TRADE" and not a["core"]["res"].family["trade_ok"], a["core"]["verdict"])
 stages = core_ledger({("A", "c2-100", "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08}, ("R", "c2-100", "S"): {"mbps": 0.99}})
 a = ss.score_session(stages, n_perm=NP, owed={}, out=quiet)
 check("goodput S/B 0.99 and CPU +8 %: every trade ratio inside its band, the label TRADE", a["core"]["verdict"] == "TRADE", a["core"]["verdict"])
+
+# ── the owner's PROMOTE rule (2026-12-04) ──
+def decision(fcore=None, fg=None, dnf_c=False):
+    st = core_ledger(fcore)
+    st.pop("M")
+    st["G"] = ledger("G", GC, ("B", "S"), f=fg or {})
+    st["C"] = ledger("C", ("c1s-400", "c1d-400"), ("B", "S"))
+    if dnf_c:
+        [r for r in st["C"] if r["arm"] == "S"][0]["dnf"] = True
+    return st
+
+
+cpu8 = {("A", c, "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for c in ("c2-100", "c8-100")}
+lines = []
+a = ss.score_session(decision(dict(cpu8, **{("R", "c2-100", "S"): {"mbps": 0.96}}), {(c, "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for c in GC}), n_perm=NP, owed={}, out=lines.append)
+check("PROMOTE yes: sessions 1 and 2 (G C A R P) read TRADE with CPU +8 % and Realtime goodput 0.96, every row finished, no collapse", a["promote"] and a["label"] == "TRADE" and any(x.startswith("PROMOTE yes") for x in lines),
+      (a["label"], a["promote_why"]))
+a = ss.score_session(decision({("R", "c2-100", "S"): {"mbps": 0.93}}), n_perm=NP, owed={}, out=quiet)
+check("PROMOTE no: Realtime goodput 0.93 < 0.95", not a["promote"] and any("R/c2-100 goodput" in x for x in a["promote_why"]), a["promote_why"])
+a = ss.score_session(decision({("A", "c2-100", "S"): {"cpu_cli": 1.15}}), n_perm=NP, owed={}, out=quiet)
+check("PROMOTE no: client CPU +15 % at A c2 (> 1.12)", not a["promote"] and any("A/c2-100 cpu_cli/GB" in x for x in a["promote_why"]), a["promote_why"])
+a = ss.score_session(decision(dnf_c=True), n_perm=NP, owed={}, out=quiet)
+check("PROMOTE no: an S row that does not finish (a DNF at C)", not a["promote"] and any("S does not finish" in x for x in a["promote_why"]), a["promote_why"])
+st = decision()
+st["M"] = core_ledger()["M"]
+a = ss.score_session(st, n_perm=NP, owed={}, out=quiet)
+check("PROMOTE no when a session-3 stage is mixed in (the decision reads sessions 1 and 2 only), and no when a decision stage is missing",
+      not a["promote"] and any("session-3" in x for x in a["promote_why"]) and not ss.score_session({"G": decision()["G"]}, n_perm=NP, owed={}, out=quiet)["promote"], a["promote_why"])
+
+check("the CPU clauses PROMOTE reads: G's v3 trade clauses (no c1s cpu_srv) and A / R / P c2, both CPU clauses; never M, never A c8",
+      set(ss.promote_cpu_clauses({"G": decision()["G"]})) == {("G", c, k) for c in GC for k in ("cpu_cli/GB", "cpu_srv/GB") if (c, k) != ("c1s-400", "cpu_srv/GB")}
+      | {(s, "c2-100", k) for s in "ARP" for k in ("cpu_cli/GB", "cpu_srv/GB")}, ss.promote_cpu_clauses({"G": decision()["G"]}))
+lines = []
+a = ss.score_session(decision({("A", "c2-100", "S"): {"cpu_cli": 1.13}}), n_perm=NP, owed={}, out=lines.append)
+check("EDGE above the cap: client CPU 1.13 at A c2 is within the identical-seat shift (0.023) of 1.12, but its point estimate is above: no PROMOTE",
+      not a["promote"] and any(x.startswith("PROMOTE-EDGE A/c2-100 cpu_cli/GB") and "outside" in x for x in lines), a["promote_why"])
+lines = []
+a = ss.score_session(decision({("A", "c2-100", "S"): {"cpu_cli": 1.11}}), n_perm=NP, owed={}, out=lines.append)
+check("EDGE below the cap: client CPU 1.11 at A c2 counts inside on its point estimate; the session-3 reporting line is printed",
+      not any("cpu_cli" in x for x in a["promote_why"]) and any(x.startswith("PROMOTE-EDGE A/c2-100 cpu_cli/GB") and "inside" in x for x in lines) and any(x.startswith("SESSION-3 reported only") for x in lines), a["promote_why"])
 
 print("FAILS", fails)
 sys.exit(1 if fails else 0)

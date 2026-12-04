@@ -23,8 +23,14 @@ HELD_CELLS = ("A/c8-100", "L/c2-100")          # form 5.3 as the registration li
 TRADE_BAND = 1.12
 TRADE_SOURCE = "S06 server CPU flag (coordinator-declared band)"
 CORE_TRADE = [(s, "c2-100", c, TRADE_BAND, TRADE_SOURCE) for s in CORE_STAGES for c in ("cpu_cli/GB", "cpu_srv/GB")]
-# the named owner trade (lower band, goodput is higher-is-better): at R c2 the S/B goodput median may fall to 0.98 (item 17b's store-law default); the source arm is S, same stage. Outside it the family's own rule stands (a failure)
-REALTIME_GOODPUT = ("R", "c2-100", "goodput", 0.98, "item 17b store-law default 0.98 (source arm S, stage R)", "Realtime goodput, owner item 17b")
+# the named owner trade (lower band, goodput is higher-is-better): at R c2 the S/B goodput median may fall to 0.95, set by the owner on 2026-12-04 before any row (it replaced 0.98, item 17b's
+# store-law default); the source arm is S, same stage. Outside it the family's own rule stands (a failure)
+REALTIME_GOODPUT = ("R", "c2-100", "goodput", 0.95, "owner decision 2026-12-04, before rows (replaced item 17b's 0.98; source arm S, stage R)", "Realtime goodput, owner 2026-12-04")
+# The owner's PROMOTE rule (2026-12-04): sessions 1 and 2 read PASS or TRADE inside these bands, every S row finishes and no S row collapses -> the default flips to bbr_rs + gate without a
+# further owner question. The decision reads the session-1 and session-2 stages only.
+PROMOTE_STAGES = ("G", "C", "A", "R", "P")
+PROMOTE_CPU_MAX = TRADE_BAND
+PROMOTE_RT_GOODPUT_MIN = 0.95
 CORE_TRADE = CORE_TRADE + [REALTIME_GOODPUT]
 R2B_MEDIAN, R2B_ROW = 0.05, 0.25
 A2_CELLS = {("G", "c2-100"), ("G", "c8-100"), ("C", "c1s-400"), ("C", "c1d-400")}
@@ -88,6 +94,7 @@ def absolute(stages, owed=None, out=print):
     """A1 / A2 / A8 at every stage and cell given. -> dict(verdict ABS-FAIL | HOLD-CONFIRM | PASS | NO VERDICT, fail [...], held {"<stage>/<cell>": reading}, lines)."""
     owed = owed if owed is not None else tc.load_owed(OWED)
     fails, held, confirm, any_ = [], {}, [], False
+    s_bad = []      # S's own A1 / A2 failures, whatever B reads (the PROMOTE rule: every S row finishes, no S row collapses)
     for s in ("G", "C") + CORE_STAGES + ("L",):
         rows = final_rows(stages.get(s) or [])
         for cell in sorted({r["cell"] for r in rows}):
@@ -98,6 +105,8 @@ def absolute(stages, owed=None, out=print):
             for name, (bp, bd), (sp_, sd) in checks:
                 any_ = True
                 case = four_case(bp, sp_)
+                if not sp_:
+                    s_bad.append(f"{name} {cls}")
                 out(f"ABS {name} {cls} B={'pass' if bp else 'FAIL'} ({bd}) S={'pass' if sp_ else 'FAIL'} ({sd}) -> {case}")
                 if case == "ABS-FAIL":
                     fails.append(f"{name} {cls}")
@@ -124,7 +133,59 @@ def absolute(stages, owed=None, out=print):
     for cls, why in sorted(held.items()):
         out(f"ABS-HELD {cls} ({why}): the cell vetoes and never supplies ACTS")
     v = "ABS-FAIL" if fails else ("HOLD-CONFIRM" if confirm else ("PASS" if any_ else "NO VERDICT"))
-    return {"verdict": v, "fail": fails, "held": held, "confirm": confirm}
+    return {"verdict": v, "fail": fails, "held": held, "confirm": confirm, "s_bad": s_bad}
+
+
+def promote_cpu_clauses(stages):
+    """Every (stage, cell, clause) of sessions 1 and 2 where CPU is a trade clause: G's v3 trade clauses (all four cells; c1s cpu_srv is reported only, so not one) and the core trade at
+    A / R / P c2 (C carries no CPU clause)."""
+    v3 = pb.GUARD_SETS["v3"]
+    out = []
+    for cell in sorted({r["cell"] for r in stages.get("G") or []}):
+        out += [("G", cell, cl) for cl in v3["trade"] if cl not in v3["reported"].get(cell, ())]
+    out += [(s, c, cl) for s, c, cl, *_ in CORE_TRADE if s in PROMOTE_STAGES and cl in v3["trade"]]
+    return out
+
+
+def promote(stages, label, ab, out=print):
+    """The owner's PROMOTE rule (2026-12-04). yes iff: stages G C A R P all given and no session-3 stage (M, L) mixed in; the label PASS or TRADE; S finishes every row and never collapses (its own
+    A1 / A2 readings); every S/B CPU-per-GB median of a CPU trade clause (promote_cpu_clauses) at most 1.12 on its point estimate (an EDGE reading, within the identical-seat shift of
+    the cap, is inside only if the point estimate is <= 1.12); R c2 goodput S/B at least 0.95. -> (yes, [reasons for no])"""
+    import offbulk_stats as ost
+    why = []
+    miss = [s for s in PROMOTE_STAGES if not stages.get(s)]
+    if miss:
+        why.append("stages missing: " + ",".join(miss))
+    extra = [s for s in ("M", "L") if stages.get(s)]
+    if extra:
+        why.append("session-3 stages given (" + ",".join(extra) + "): the decision reads sessions 1 and 2 only")
+    if label not in ("PASS", "TRADE"):
+        why.append(f"label {label}")
+    if ab.get("s_bad"):
+        why.append("S does not finish or collapses: " + ", ".join(ab["s_bad"]))
+
+    def ratio(rows, cell, clause):
+        b = [x for x in (rw.clause_value(r, clause) for r in rw.live(rows, "B", cell)) if x is not None]
+        s = [x for x in (rw.clause_value(r, clause) for r in rw.live(rows, "S", cell)) if x is not None]
+        return None if not b or not s or not ost.median(b) else ost.median(s) / ost.median(b)
+    v3 = pb.GUARD_SETS["v3"]
+    for st, cell, cl in promote_cpu_clauses(stages):
+        x = ratio(final_rows(stages.get(st) or []), cell, cl)
+        reading = pb.trade_reading(x, cl, PROMOTE_CPU_MAX, v3["trade_res"])
+        if x is not None and reading == "EDGE":       # within the identical-seat shift of the cap: inside only if the point estimate is <= 1.12
+            out(f"PROMOTE-EDGE {st}/{cell} {cl} S/B {_fmt(x)}: within the identical-seat shift of {PROMOTE_CPU_MAX}, counted {'inside' if x <= PROMOTE_CPU_MAX else 'outside'} on its point estimate")
+        if x is None or x > PROMOTE_CPU_MAX:
+            why.append(f"{st}/{cell} {cl} S/B {_fmt(x)} (max {PROMOTE_CPU_MAX}): CPU above the band, report to the owner")
+    rt = final_rows(stages.get("R") or [])
+    x = ratio(rt, "c2-100", "goodput") if rt else None
+    if x is None or x < PROMOTE_RT_GOODPUT_MIN:
+        why.append(f"R/c2-100 goodput S/B {_fmt(x)} (min {PROMOTE_RT_GOODPUT_MIN})")
+    if why:
+        out("PROMOTE no (owner rule 2026-12-04): " + "; ".join(why))
+    else:
+        out("PROMOTE yes (owner rule 2026-12-04): sessions 1 and 2 read " + label + ", CPU per GB within +12 %, Realtime goodput at least 0.95 of main, every S row finished, no collapse: "
+            "the default flips to bbr_rs + gate without a further owner question")
+    return (not why), why
 
 
 # ── stage G ──
@@ -327,8 +388,10 @@ def score_session(stages, n_perm=pb.N_PERM, owed=None, out=print, stops=0):
     label = combine(parts)
     out("CALIBRATION-AFTER: not a precondition here (fresh install per group into a random slot, randomised order, exact null, B2 vs B in session at G and A c8); the seat calibration runs before the next batch")
     out("A3-A7 NOT-BUILT: the requirement readings are not computed by this scorer")
+    prom, prom_why = promote(stages, label, ab, out)
+    out("SESSION-3 reported only: runs after session 2 (L M DB DR, the diagnostics-off CPU price); it never enters PROMOTE")
     out(f"STACK-LABEL {label}")
-    return {"label": label, "parts": parts, "absolute": ab, "core": c}
+    return {"label": label, "parts": parts, "absolute": ab, "core": c, "promote": prom, "promote_why": prom_why}
 
 
 def main(argv):
