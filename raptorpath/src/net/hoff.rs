@@ -392,6 +392,8 @@ impl HoffGauge {
         let mut out = String::new();
         let mut outstanding = 0.0;
         let gate_on = gate.as_deref().is_some_and(|g| g.on());
+        let tau_p_age = gate.as_deref().filter(|g| g.on()).map(|g| g.tau_p_age_us());
+        let mut tau_o_ages: Vec<String> = Vec::new();
         let wakes = gate.as_deref().map_or(0, |g| g.owner_timer_wakes());
         let mut idle = if gate_on { format!(" owner_timer_idle={}", gate.as_deref().map_or(0, |g| g.owner_timer_idle())) } else { String::new() };
         if let Some(g) = gate.as_deref().filter(|g| g.on() && g.timer_wanted()) {
@@ -421,6 +423,7 @@ impl HoffGauge {
             // The gate's real state replaces the shadow model's when armed.
             let row = gate.as_deref_mut().and_then(|g| g.take_row(id));
             let extra = row.as_ref().map_or(String::new(), witness_fields);
+            tau_o_ages.extend(row.as_ref().map(|r| age_ms(r.tau_o_age_us)));
             let (tau_o_v, tau_o_tag, l_o_v, tau_p_v, l_p_v, l_v, beta_v, hand_bind_v, spare_i_v, spare_bind_v) = match row {
                 Some(r) => (
                     r.terms.tau_o.unwrap_or(TIMER_FLOOR_S),
@@ -494,8 +497,10 @@ impl HoffGauge {
         }
         let ratio = if outstanding > 0.0 { engine_infl as f64 / outstanding } else { f64::NAN };
         let probe_acks: u64 = self.paths.values().map(|p| p.last.end_acks).sum();
+        // Gate on only: the age of the held τ̂_p and, per path in id order, of the held τ̂_o.
+        let ages = tau_p_age.map_or(String::new(), |a| format!(" tau_p_age={} tau_o_age={}", age_ms(a), tau_o_ages.join("/")));
         let l = format!(
-            "[HOFF] t={:.1}s gate={} owner_timer_wakes={}{} probe_acks={} tau_floor_bind={:.2}{} infl_vs_out={}/{:.0}/x{} store_pin={:.2}",
+            "[HOFF] t={:.1}s gate={} owner_timer_wakes={}{} probe_acks={} tau_floor_bind={:.2}{} infl_vs_out={}/{:.0}/x{} store_pin={:.2}{ages}",
             now_us.saturating_sub(self.start_us) as f64 / 1e6,
             if gate_on { "on" } else { "off" },
             wakes,
@@ -535,6 +540,11 @@ fn witness_fields(r: &super::hoff_gate::GateRow) -> String {
         r.fs_over, r.fs_n, r.b_max, r.u_over, r.own_gap_max_us, r.pend_max, r.tau_o_floor_bind,
         r.unarmed_ref.map_or(String::new(), |n| format!(" unarmed_ref={n}"))
     )
+}
+
+/// An age in µs as ms; `-` before a first sample.
+fn age_ms(us: Option<u64>) -> String {
+    us.map_or("-".into(), |u| format!("{:.1}", u as f64 / 1e3))
 }
 
 fn ms(s: f64) -> String {
