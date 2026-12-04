@@ -3514,4 +3514,38 @@ mod close_code_tests {
         l.engine(true, 1, 1);
         assert!(l.rise(), "a new engine death after a recovery is a new death");
     }
+
+    /// A swap off a dead leg issues the engine's revive, which the engine processes later: until its own `false`
+    /// arrives, a `dead` tagged with the new generation is the pre-revive reading, not a second death.
+    #[test]
+    fn a_dead_read_before_the_engines_revive_lands_is_not_a_second_death() {
+        let mut l = LegLevel::default();
+        l.engine(true, 0, 0);
+        assert!(l.rise(), "the death");
+        l.swap();
+        assert!(!l.dead() && !l.rise());
+        // The report task read the new generation while the engine's `active` was still false.
+        l.engine(true, 1, 1);
+        assert!(!l.dead() && !l.rise(), "the pre-revive dead counted as a second death");
+        // The engine revived: its `false`; a death after that is a new one, counted once.
+        l.engine(false, 1, 1);
+        assert!(!l.dead() && !l.rise());
+        l.engine(true, 1, 1);
+        assert!(l.dead() && l.rise());
+        assert!(!l.rise());
+        // A swap off a live leg issues no revive: the engine's first death of the generation counts at once.
+        l.engine(false, 1, 1);
+        l.rise();
+        l.swap();
+        l.engine(true, 2, 2);
+        assert!(l.dead() && l.rise());
+        // The owner's own read of a lost generation also issues a revive at the swap.
+        l.swap();
+        assert!(!l.rise());
+        l.lost();
+        assert!(l.rise());
+        l.swap();
+        l.engine(true, 3, 3);
+        assert!(!l.dead(), "the revive after an own-read death is pending too");
+    }
 }
