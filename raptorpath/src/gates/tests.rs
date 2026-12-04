@@ -461,7 +461,7 @@ fn every_gate_accessor_reads_the_one_resolution() {
     assert_eq!(crate::scheduler::sidle_derived_active(), g.sidle_derived);
     assert_eq!(crate::control::estimator::est_cadence_active(), g.est_cadence);
     assert_eq!(crate::transport::wire_compact_active(), g.wire_compact);
-    assert_eq!(crate::net::unified_active(), g.unified);
+    assert!(g.unified, "RWM_UNIFIED=0 is refused at resolve: the gate is always on");
     assert_eq!(delta_override(), g.delta);
     assert_eq!(crate::net::ackdiag::window_us(), g.ackdiag_window_us);
     assert_eq!(crate::net::rttdump::dump_max(), g.rtt_dump_max);
@@ -474,4 +474,12 @@ fn every_gate_accessor_reads_the_one_resolution() {
     // is the pinned default line.
     assert_eq!(g.echo_line(), RuntimeGates::resolve().echo_line());
     assert_eq!(g.echo_line(), PINNED_DEFAULT_GATES_ECHO);
+}
+
+/// `RWM_UNIFIED=0` named the legacy decoders, removed from the release build:
+/// it is a loud startup error, not a silent no-op.
+#[test]
+#[should_panic(expected = "RWM_UNIFIED=0 was removed")]
+fn rwm_unified_zero_is_refused_loudly() {
+    super::require_unified(false);
 }

@@ -558,7 +558,7 @@ fn run_fec(paths: &[GateChannel], seed: u64, cfg: &FecConfig) -> Outcome {
     // P6 rides P4a's flag: χ only matters under the Bulk glide.
     let chi_active = cfg.hint == ProtocolHint::Bulk && cfg.bulk_arq_delta;
     let mut encoder = RlcWindowEncoder::new(SYMBOL_SIZE);
-    let mut decoder = RlcWindowDecoder::new(SYMBOL_SIZE);
+    let mut decoder = UnifiedDecoder::new(SYMBOL_SIZE);
     let max_delay = paths.iter().map(|c| c.one_way_ms + c.jitter_ms).max().unwrap();
     let mut reorder = ReorderBuffer::new(2 * max_delay + 10, 4000);
 

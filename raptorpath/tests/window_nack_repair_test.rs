@@ -3,7 +3,7 @@
 //! Verifies that targeted repair symbols generated from NACK gap ranges
 //! can recover lost source symbols at the decoder.
 
-use raptorpath::fec::{RlcWindowDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder};
+use raptorpath::fec::{UnifiedDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder};
 
 /// Create an encoder/decoder pair, encode N source symbols, drop some,
 /// generate targeted repairs from gap ranges, and verify decoder recovery.
@@ -11,7 +11,7 @@ use raptorpath::fec::{RlcWindowDecoder, RlcWindowEncoder, WindowDecoder, WindowE
 fn test_nack_targeted_repair_recovers_gaps() {
     let symbol_size = 64u16;
     let mut encoder = RlcWindowEncoder::new(symbol_size);
-    let mut decoder = RlcWindowDecoder::new(symbol_size);
+    let mut decoder = UnifiedDecoder::new(symbol_size);
 
     let n = 20;
     let mut wire_symbols = Vec::new();

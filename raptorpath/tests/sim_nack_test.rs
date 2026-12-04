@@ -6,7 +6,7 @@
 mod common;
 
 use common::*;
-use raptorpath::fec::{RlcWindowDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder};
+use raptorpath::fec::{UnifiedDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder};
 use raptorpath::net::{compute_gap_ranges, MAX_NACK_GAPS};
 use raptorpath::scheduler::MockClock;
 use std::collections::BTreeSet;
@@ -75,7 +75,7 @@ fn test_nack_repair_recovers_with_rlc_window() {
 
     let symbol_size = 64u16;
     let mut encoder = RlcWindowEncoder::new(symbol_size);
-    let mut decoder = RlcWindowDecoder::new(symbol_size);
+    let mut decoder = UnifiedDecoder::new(symbol_size);
 
     let num_symbols = 30;
     let mut wire_symbols = Vec::new();

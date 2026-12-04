@@ -31,13 +31,19 @@
 //! anchor arrive (decode-on-K), delivering its sources out-of-order — no
 //! decoder change is needed.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::BTreeSet;
 
+#[cfg(test)]
 use bytes::Bytes;
 
 use super::gf256;
 use super::traits::{FecBackend, WireSymbol};
-use super::window_traits::{WindowDecoder, WindowEncoder};
+use super::window_traits::WindowEncoder;
+#[cfg(test)]
+use super::window_traits::WindowDecoder;
+#[cfg(test)]
 use crate::net::seq_bits::SeqBits;
 
 pub use gf256::generate_window_coefficients;
@@ -715,10 +721,12 @@ impl GenerationEncoder {
 /// a single SIMD `mul_acc_slice` eliminate both in one call.  After
 /// normalization the pivot column holds 1 and, by the RREF invariant, every
 /// other pivot column (and every `known` column) holds 0.
+#[cfg(test)]
 type GenRow = Vec<u8>;
 
 /// State of one generation's decode, keyed by `(anchor, width)` — see
 /// `GenerationDecoder::gens`.
+#[cfg(test)]
 enum GenSlot {
     /// Still accumulating independent degrees of freedom.
     Solving {
@@ -748,6 +756,7 @@ enum GenSlot {
 
 /// Sparse-aware per-generation RLC decoder.  Drop-in `WindowDecoder` used in
 /// generation mode in place of the sparse `RlcWindowDecoder`.
+#[cfg(test)]
 pub struct GenerationDecoder {
     symbol_size: usize,
     /// `(anchor, width)` → decode state.  Keying by both anchor and width (not
@@ -785,6 +794,7 @@ pub struct GenerationDecoder {
     repairs_useful: u64,
 }
 
+#[cfg(test)]
 impl GenerationDecoder {
     /// Test accessor: `[recovered min, seen repair min, smallest end
     /// (anchor + width) of any generation, smallest Solving anchor]`.
@@ -1070,6 +1080,7 @@ impl GenerationDecoder {
 /// Scale a byte slice in place by a GF(256) scalar. Scalar path is used only for
 /// the O(width) per-pivot normalization, negligible against the O(width²)
 /// elimination that runs on the SIMD kernel.
+#[cfg(test)]
 #[inline]
 fn scale_inplace(coeff: u8, buf: &mut [u8]) {
     if coeff == 1 {
@@ -1080,6 +1091,7 @@ fn scale_inplace(coeff: u8, buf: &mut [u8]) {
     }
 }
 
+#[cfg(test)]
 impl GenerationDecoder {
     /// Decode without the advance-floor guard; see `add_symbol`.
     fn add_symbol_inner(&mut self, symbol: &WireSymbol) -> Vec<(u64, Bytes)> {
@@ -1180,6 +1192,7 @@ impl GenerationDecoder {
     }
 }
 
+#[cfg(test)]
 impl WindowDecoder for GenerationDecoder {
     fn add_symbol(&mut self, symbol: &WireSymbol) -> Vec<(u64, Bytes)> {
         // Below the floor the dedup state is pruned, so the floor is the dedup:
@@ -1308,8 +1321,11 @@ impl WindowDecoder for GenerationDecoder {
 /// (see `generation/reference.rs`). Never constructed by the engine.
 #[doc(hidden)]
 #[allow(dead_code)] // frozen byte-exact copy: kept whole, unused helpers included
+#[cfg(test)]
 pub mod reference;
 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod decode_bench;

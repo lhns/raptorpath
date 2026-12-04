@@ -1,6 +1,6 @@
 use criterion::{criterion_group, criterion_main, Criterion, BenchmarkId};
 use raptorpath::fec::{
-    RlcWindowDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder, WireSymbol,
+    UnifiedDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder, WireSymbol,
 };
 
 // ---------------------------------------------------------------------------
@@ -45,7 +45,7 @@ fn bench_window_decode_no_loss(c: &mut Criterion) {
 
     group.bench_with_input(BenchmarkId::from_parameter("rlc"), &rlc_syms, |b, syms| {
         b.iter(|| {
-            let mut decoder = RlcWindowDecoder::new(WINDOW_SYMBOL_SIZE);
+            let mut decoder = UnifiedDecoder::new(WINDOW_SYMBOL_SIZE);
             for sym in syms {
                 decoder.add_symbol(sym);
             }
@@ -81,7 +81,7 @@ fn bench_window_decode_with_loss(c: &mut Criterion) {
         &rlc_transmitted,
         |b, syms| {
             b.iter(|| {
-                let mut decoder = RlcWindowDecoder::new(WINDOW_SYMBOL_SIZE);
+                let mut decoder = UnifiedDecoder::new(WINDOW_SYMBOL_SIZE);
                 for sym in syms {
                     decoder.add_symbol(sym);
                 }

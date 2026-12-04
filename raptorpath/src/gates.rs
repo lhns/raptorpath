@@ -92,7 +92,7 @@ pub fn get() -> &'static RuntimeGates {
 #[derive(Debug, Clone)]
 pub struct RuntimeGates {
     // ── The unified machine (ADR-0064) ──
-    /// `RWM_UNIFIED` (on, shipped): the unified span machine; `=0` + Realtime = legacy RLC.
+    /// `RWM_UNIFIED` (always on): the unified span machine; `=0` is refused (the legacy decoders were removed).
     pub unified: bool,
     /// `RWM_UNIFIED_SHED` (on, shipped): δ-honest EVICT shedding within 1 − ρ (paper §5.6).
     pub unified_shed: bool,
@@ -318,10 +318,21 @@ pub struct RuntimeGates {
     pub succ_dump_max: u64,
 }
 
+/// `RWM_UNIFIED=0` selected the legacy-RLC / generation decoders, which are no
+/// longer in the release build: refuse it loudly rather than ignore it.
+fn require_unified(on: bool) {
+    if !on {
+        panic!(
+            "RWM_UNIFIED=0 was removed: the legacy RlcWindowDecoder / GenerationDecoder \n             arms are no longer in the release build; the unified decoder is the only \n             receive machine. Unset RWM_UNIFIED."
+        );
+    }
+}
+
 impl RuntimeGates {
     /// Read the whole gate surface from the environment.
     pub fn resolve() -> Self {
         let unified = crate::config::env_flag("RWM_UNIFIED", true);
+        require_unified(unified);
         let gen_rate: f64 = env_parse::<f64>("RWM_GEN_RATE").unwrap_or(9000.0);
         // The gates that print their own liveness echo at resolve time, in
         // the order the echoes have always come out.

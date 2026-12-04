@@ -11,7 +11,7 @@
 
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use raptorpath::fec::{RlcWindowDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder, WireSymbol};
+use raptorpath::fec::{UnifiedDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder, WireSymbol};
 use std::collections::BTreeSet;
 
 const NUM_TRIALS: u64 = 10;
@@ -128,7 +128,7 @@ fn window_recovery_rlc(scenario: &Scenario) -> f64 {
         let mut rng = ChaCha8Rng::seed_from_u64(seed);
         let (surviving, dropped) = scenario.channel.apply(&sources, &mut rng);
 
-        let mut decoder = RlcWindowDecoder::new(SYMBOL_SIZE);
+        let mut decoder = UnifiedDecoder::new(SYMBOL_SIZE);
         let mut recovered_seqs = BTreeSet::new();
 
         for sym in &surviving {

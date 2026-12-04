@@ -18,7 +18,7 @@ use rand_chacha::ChaCha8Rng;
 use raptorpath::control::estimator::LossEstimator;
 use raptorpath::control::fec_rate::{p_lost, FecRateController, ProtocolHint};
 use raptorpath::control::gilbert_elliott::GilbertElliottEstimator;
-use raptorpath::fec::{FecBackend, RlcWindowDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder, WireSymbol};
+use raptorpath::fec::{FecBackend, UnifiedDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder, WireSymbol};
 use raptorpath::net::reorder::ReorderBuffer;
 use raptorpath::scheduler::{Clock, MockClock};
 use raptorpath_math::compute_r_star_exact;
