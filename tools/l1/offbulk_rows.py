@@ -100,6 +100,11 @@ def law_key(law):
     return law.get("key") or law["token"].rstrip("=")
 
 
+def ran_value(row, law):
+    """The value a member's "ran" condition reads: its own gauge, or, when the registration says `ran-via <witness>`, the witness stored under law["ran_key"] (member 1: the changed charge paths fired)."""
+    return gauge_value(row, {"key": law["ran_key"]}) if law.get("ran_key") else gauge_value(row, law)
+
+
 def gauge_value(row, token):
     """A law gauge's value on a row: row["law"][key] (the parser's reading of the [DIAG] token; `token` may be a law dict, then its key), else the scorer's own field of that name (w69 / w67), else None."""
     tok = law_key(token) if isinstance(token, dict) else token.rstrip("=")
