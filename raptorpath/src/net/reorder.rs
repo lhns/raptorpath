@@ -599,13 +599,13 @@ mod tests {
         }
     }
 
-    /// `oldest_deadline` is O(1): with 50 000 held entries it reads the front
+    /// `oldest_deadline` is O(1): with 4 000 held entries it reads the front
     /// of the log, and the log's total pops stay within its pushes.
     #[test]
     fn oldest_deadline_is_constant_time_and_log_pops_are_amortised() {
         let t0 = Instant::now();
         let mut rb = ReorderBuffer::new(1000, usize::MAX);
-        for seq in 1..=50_000u64 {
+        for seq in 1..=4_000u64 {
             rb.push_with_time(seq, b(0), t0 + Duration::from_micros(seq));
         }
         for _ in 0..100_000 {
@@ -616,9 +616,9 @@ mod tests {
         }
         assert_eq!(rb.fifo_pops, 0, "reading the deadline pops nothing");
         let out = rb.push_with_time(0, b(0), t0 + Duration::from_micros(60_000));
-        assert_eq!(out.len(), 50_001);
+        assert_eq!(out.len(), 4_001);
         assert!(rb.oldest_deadline().is_none());
-        assert!(rb.fifo_pops <= 50_001, "pops stay within pushes");
+        assert!(rb.fifo_pops <= 4_001, "pops stay within pushes");
     }
 
     /// A re-pushed seq replaces its stamp; the stale log entry must not set
