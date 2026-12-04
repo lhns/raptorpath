@@ -183,6 +183,9 @@ fn summary(v: &[&Tick], label: &str) -> usize {
     // fresh sender once the transfer is done (its counters restart).
     let t = v[v.len() / 2];
     println!("[TRUTH] {label}: mid tick t={}s infl={} link={} retx={} {}", t.t, t.infl, t.wire, t.retx, t.ledger);
+    for t in below.iter().take(5) {
+        println!("[TRUTH] {label}: BELOW t={}s infl={} link={} nme={} retx={}", t.t, t.infl, t.wire, t.nme, t.retx);
+    }
     below.len()
 }
 
@@ -243,7 +246,7 @@ fn lossy_paced_count_covers_the_link_at_two_paths() {
 /// `I = n - E - T - S` with `T` the lost tail the receiver has not charged
 /// yet and `S` the swept-then-acked mass.
 fn count_matches_closed_form(v: &[&Tick], label: &str) {
-    assert!(v.last().map_or(0, |t| t.retx) > 0, "{label}: retx = 0, the recovery senders did not run");
+    assert!(v.iter().map(|t| t.retx).max().unwrap_or(0) > 0, "{label}: retx = 0, the recovery senders did not run");
     let d: Vec<i64> = v.iter().map(|t| t.infl as i64 - t.nme).collect();
     let rel: Vec<f64> = v.iter().map(|t| (t.infl as i64 - t.nme) as f64 / t.nme.max(1) as f64).collect();
     let (dmin, dmax) = (*d.iter().min().unwrap(), *d.iter().max().unwrap());
