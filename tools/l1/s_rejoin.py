@@ -68,6 +68,11 @@ RE_NP = re.compile(r"\bnp=(\d+)\b")
 RE_NPA = re.compile(r"\bnp_act=(\d+)\b")
 RE_LEG = re.compile(r"\bleg(\d+)=(\S+)")
 RE_REFUSED = re.compile(r"\brefused=(\d+)")
+RE_RFA = re.compile(r"\b(rep_n|fill_coded|src_n)=(\d+)")
+RE_HAND_BIND = re.compile(r"\bhand_bind=([\d.]+)")
+RE_FS_OVER = re.compile(r"\bfs_over=(\d+)")
+RE_KV = re.compile(r"(RWM_\w+)=(\S+)")
+BBR_RS_ECHO = "burst-robust BBR"
 
 
 # ── log parsing ──
@@ -83,15 +88,33 @@ def _last_segment(items):
 
 
 def parse_log(text):
-    """-> dict(diag=[...], rj=[...], rj_raw=[...]): the [DIAG] and [RJ] lines of one end's log, each segment's last run."""
-    diag, rj, raw = [], [], []
+    """-> dict(diag, rj, rj_raw, rfa, gates, hoff, bbr_rs): the [DIAG] and [RJ] lines of one end's log, each segment's last run. `rfa` = the receiver's cumulative [RFA] counters (rep_n repair symbols
+    that arrived, fill_coded seqs rebuilt from coded repair), each stamped with the t of the [DIAG] line printed before it (the line has no clock of its own); `gates` = the last [GATES] line's
+    RWM_ tokens (None if none); `hoff` = the gate witnesses (any `gate=on`, max hand_bind, max fs_over); `bbr_rs` = the controller echo was printed."""
+    diag, rj, raw, rfa, gates, bbr = [], [], [], [], None, False
+    hoff = {"gate_on": False, "hand_bind": 0.0, "fs_over": 0, "lines": 0}
+    last_t = None
     for ln in ANSI.sub("", text or "").splitlines():
+        if "[RFA]" in ln:
+            kv = {k: int(v) for k, v in RE_RFA.findall(ln)}
+            if "rep_n" in kv and last_t is not None:
+                rfa.append(dict(kv, t=last_t))
+        elif "[GATES]" in ln:
+            gates = dict(RE_KV.findall(ln))
+        elif "[HOFF] t=" in ln:
+            hoff["lines"] += 1
+            hoff["gate_on"] |= " gate=on" in ln
+            hoff["hand_bind"] = max([hoff["hand_bind"]] + [float(x) for x in RE_HAND_BIND.findall(ln)])
+            hoff["fs_over"] = max([hoff["fs_over"]] + [int(x) for x in RE_FS_OVER.findall(ln)])
+        elif BBR_RS_ECHO in ln:
+            bbr = True
         if "[DIAG] t=" in ln:
             m = RE_T.search(ln)
             w, c, s, n, na = RE_WIN.search(ln), RE_CUM.search(ln), RE_SRC.search(ln), RE_NP.search(ln), RE_NPA.search(ln)
             if m and w and c and n and na:
                 diag.append({"t": float(m.group(1)), "len": int(w.group(1)), "cap": int(w.group(2)), "src": float(s.group(1)) if s else None,
                              "cum_b": int(c.group(2)), "np": int(n.group(1)), "np_act": int(na.group(1))})
+                last_t = float(m.group(1))
         elif "[RJ] t=" in ln:
             m = RE_T.search(ln)
             if not m:
@@ -104,7 +127,7 @@ def parse_log(text):
             rj.append({"t": float(m.group(1)), "legs": legs, "refused": int(rf.group(1)) if rf else 0})
             raw.append(ln.strip())
     seg = _last_segment(rj)
-    return {"diag": _last_segment(diag), "rj": seg, "rj_raw": raw[len(rj) - len(seg):]}
+    return {"diag": _last_segment(diag), "rj": seg, "rj_raw": raw[len(rj) - len(seg):], "rfa": _last_segment(rfa), "gates": gates, "hoff": hoff, "bbr_rs": bbr}
 
 
 def parse_blk(text):
