@@ -27,8 +27,8 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 // ───────────────────────────────────────────────────────────────────────────
-// QUIC substrate congestion-controller override (env `RWM_QUIC_CC`, default
-// unset ⇒ quinn BBR; ADR-0054, paper §8.4).
+// QUIC substrate congestion-controller choice (env `RWM_QUIC_CC`, default
+// unset ⇒ in-tree bbr_rs, ADR-0086; ADR-0054, paper §8.4).
 //
 // Why: quinn gates every packet send — including the DATAGRAM frames that
 // carry all raptorpath wire symbols — on its own congestion window
@@ -38,14 +38,14 @@ use tracing::{info, warn};
 // so the default is BBR and Cubic is the explicit opt-out. BBR takes a
 // 0.95–0.96 share against a competing Cubic flow — mildly aggressive,
 // within the deployed-BBRv1 envelope.
-//   RWM_QUIC_CC=bbr          quinn BBR (explicit; = the default)
+//   RWM_QUIC_CC=bbr          quinn BBR (the legacy default before ADR-0086)
 //   RWM_QUIC_CC=bbr_rs       in-tree burst-robust BBR (transport/bbr_rs.rs:
 //                            quinn's Bbr with the interval-guarded per-flight
-//                            rate sampler; ADR-0054/0061; an experiment arm)
+//                            rate sampler; ADR-0054/0061; the default)
 //   RWM_QUIC_CC=newreno
 //   RWM_QUIC_CC=cubic        quinn stock Cubic (the fairness arm)
 //   RWM_QUIC_CC=passthrough  our engine owns the window (see below)
-// Unrecognized values warn and keep the BBR default.
+// Unrecognized values warn and keep the bbr_rs default.
 // Applied to both client and server configs (each direction's sends are
 // governed by the sender-side controller of that connection).
 //
@@ -64,11 +64,11 @@ use tracing::{info, warn};
 // direction) simply keep that static window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum QuicCcMode {
-    /// Env unset/unrecognized/explicit `bbr`: quinn BBR — the shipped default.
+    /// Explicit `bbr`: quinn BBR — the legacy default (override).
     Bbr,
-    /// Explicit `bbr_rs`: the in-tree burst-robust BBR (one changed
-    /// mechanism vs quinn's: the bandwidth estimator — see
-    /// transport/bbr_rs.rs module docs).
+    /// Env unset/unrecognized/explicit `bbr_rs`: the in-tree burst-robust BBR
+    /// (one changed mechanism vs quinn's: the bandwidth estimator — see
+    /// transport/bbr_rs.rs module docs) — the shipped default.
     BbrRs,
     NewReno,
     /// Explicit `cubic`: quinn stock Cubic — the fairness arm.
@@ -77,8 +77,14 @@ enum QuicCcMode {
 }
 
 fn quic_cc_mode() -> QuicCcMode {
-    let Some(name) = crate::gates::get().quic_cc.clone() else {
-        return QuicCcMode::Bbr;
+    quic_cc_mode_of(crate::gates::get().quic_cc.as_deref())
+}
+
+/// The mode a raw `RWM_QUIC_CC` value selects; unset is the bbr_rs default
+/// (ADR-0086), `bbr` the legacy quinn controller.
+fn quic_cc_mode_of(raw: Option<&str>) -> QuicCcMode {
+    let Some(name) = raw else {
+        return QuicCcMode::BbrRs;
     };
     match name.trim().to_ascii_lowercase().as_str() {
         "bbr" => QuicCcMode::Bbr,
@@ -87,8 +93,8 @@ fn quic_cc_mode() -> QuicCcMode {
         "cubic" => QuicCcMode::Cubic,
         "passthrough" => QuicCcMode::Passthrough,
         other => {
-            warn!(%other, "RWM_QUIC_CC unrecognized — keeping the BBR default");
-            QuicCcMode::Bbr
+            warn!(%other, "RWM_QUIC_CC unrecognized — keeping the bbr_rs default");
+            QuicCcMode::BbrRs
         }
     }
 }
@@ -190,14 +196,14 @@ fn quic_cc_factory(
 ) -> Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>> {
     match quic_cc_mode() {
         QuicCcMode::Bbr => {
-            info!("quinn congestion controller: BBR (shipped default; RWM_QUIC_CC overrides)");
+            info!("quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)");
             Some(Arc::new(quinn::congestion::BbrConfig::default()))
         }
         QuicCcMode::BbrRs => {
             // Mechanism-liveness echo (docs/measurement-discipline.md rule
             // 1): the battery greps for "burst-robust BBR".
             info!(
-                "RWM_QUIC_CC=bbr_rs: burst-robust BBR (in-tree controller, \
+                "RWM_QUIC_CC=bbr_rs (default): burst-robust BBR (in-tree controller, \
                  interval-guarded per-flight rate sampler — ADR-0061 family)"
             );
             let cfg = super::bbr_rs::BbrRsConfig::default();
@@ -1535,5 +1541,24 @@ mod owner_runtime_tests {
         assert!(identity_ok(3, Some(3)));
         assert!(!identity_ok(3, None), "outside any owner task");
         assert!(!identity_ok(3, Some(4)), "inside another path's owner");
+    }
+}
+
+#[cfg(test)]
+mod quic_cc_default_tests {
+    use super::{quic_cc_mode_of, QuicCcMode};
+
+    /// ADR-0086: unset selects bbr_rs; every named controller, `bbr` (the
+    /// legacy default) included, still selects itself. Absolute at the
+    /// default, no hint, δ or ρ in sight.
+    #[test]
+    fn unset_is_bbr_rs_and_every_override_survives() {
+        assert_eq!(quic_cc_mode_of(None), QuicCcMode::BbrRs);
+        assert_eq!(quic_cc_mode_of(Some("bbr_rs")), QuicCcMode::BbrRs);
+        assert_eq!(quic_cc_mode_of(Some(" BBR ")), QuicCcMode::Bbr);
+        assert_eq!(quic_cc_mode_of(Some("newreno")), QuicCcMode::NewReno);
+        assert_eq!(quic_cc_mode_of(Some("cubic")), QuicCcMode::Cubic);
+        assert_eq!(quic_cc_mode_of(Some("passthrough")), QuicCcMode::Passthrough);
+        assert_eq!(quic_cc_mode_of(Some("nonsense")), QuicCcMode::BbrRs, "unrecognized keeps the default");
     }
 }

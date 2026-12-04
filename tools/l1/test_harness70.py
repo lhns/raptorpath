@@ -63,6 +63,9 @@ check("plan70.py armspec prints 'BYTES TIMEOUT HINT ENV...'", r.stdout.split() =
 check("battery: RWM_PLACE_T, RWM_HOFF_GATE and RWM_BBR_PROBERTT_ROUNDS are in the per-arm env -u scrub list (once each) and the env header echo",
       battery.count("-u RWM_HOFF_GATE") == 1 and battery.count("-u RWM_BBR_PROBERTT_ROUNDS") == 1 and "-u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in battery
       and "RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS; plan=$PLAN" in battery)
+check("battery (ADR-0086): every arm env pins the legacy RWM_QUIC_CC=bbr RWM_HOFF_GATE=0 before the arm env, except plan 64's binary-alone arms",
+      "LEGACY_PIN=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0)" in battery and '[ "$P64" = 1 ] && LEGACY_PIN=()' in battery
+      and '"${SCRUB_EXTRA[@]}" "${LEGACY_PIN[@]}" "${arm_env[@]}"' in battery)
 check("perf_rwm_c.sh prints [FWDENV] <TENV> right after the final TENV (the PFRAC addition)", perf.index('echo "[FWDENV] $TENV"') > perf.index('TENV="$TENV RWM_PFRAC=1"') and perf.count("[FWDENV]") == 1)
 
 

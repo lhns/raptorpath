@@ -228,18 +228,18 @@ pub struct RuntimeGates {
     // ── Instruments (ADR-0052; observation only) ──
     /// `RWM_DIAG` (off): the transport-ceiling / recovery-plane `[DIAG]`.
     pub diag: bool,
-    /// `RWM_HOFF_GATE` (off): the sender hand-off gate (paper §6.8) -- a
-    /// default-off EXPERIMENT ARM, not a dial: nothing in the gate reads a
+    /// `RWM_HOFF_GATE` (on; `=0` restores the legacy no-gate sender, ADR-0086): the
+    /// sender hand-off gate (paper §6.8), not a dial: nothing in the gate reads a
     /// hint, δ or ρ. Arms the `RouteProbe` window read, the owner's republish
     /// timer and the producer's gate-pause poll (`net::hoff_gate`).
     pub hoff_gate: bool,
     /// `RWM_HOFF_TIMER_WANTED` (off): variant F1 of the gate (paper §6.8) -- the
     /// owner arms its republish timer only while the producer's last look found
-    /// the path closed. An experiment arm, not a dial; inert without `RWM_HOFF_GATE`.
+    /// the path closed. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
     pub hoff_timer_wanted: bool,
     /// `RWM_HOFF_TIMER_FOLLOW` (off): variant F2 of the gate (paper §6.8) -- the
     /// owner's republish deadline follows its last full publish, and τ̂_o is timed
-    /// from that publish. An experiment arm, not a dial; inert without `RWM_HOFF_GATE`.
+    /// from that publish. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
     pub hoff_timer_follow: bool,
     /// `RWM_ACKDIAG` (off): per-path ack-cadence gauge (`[ACKDIAG]`).
     pub ackdiag: bool,
@@ -293,7 +293,7 @@ pub struct RuntimeGates {
     pub rstar_tail: bool,
     /// `RWM_RS_TRACE`: the Copa rate-sample trace threshold (0 = off).
     pub rs_trace: f64,
-    /// `RWM_QUIC_CC`, raw (the substrate controller choice; parsed in quic.rs).
+    /// `RWM_QUIC_CC`, raw (the substrate controller choice; parsed in quic.rs; unset = bbr_rs, ADR-0086).
     pub quic_cc: Option<String>,
     /// `RWM_MTU_FLOOR`, raw (parsed in quic.rs).
     pub mtu_floor_raw: Option<String>,
@@ -396,7 +396,7 @@ impl RuntimeGates {
             recv_request_law: env_flag("RWM_RECV_REQUEST_LAW", false),
             rank_feedback: env_flag("RWM_RANK_FEEDBACK", false),
             diag: env_flag("RWM_DIAG", false),
-            hoff_gate: env_flag("RWM_HOFF_GATE", false),
+            hoff_gate: env_flag("RWM_HOFF_GATE", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
             hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),

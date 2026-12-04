@@ -319,7 +319,7 @@ pub fn child() {
     println!("{}", raptorpath::gates::get().echo_line());
     // The transport controller the run read: the resolved gate value that
     // `transport/quic.rs` `quic_cc_mode` selects on (its own echo is an
-    // `info!` the sim child has no subscriber for). `-` = unset (quinn's BBR).
+    // `info!` the sim child has no subscriber for). `-` = unset (the bbr_rs default, ADR-0086).
     println!("[FSCC] quic_cc={}", raptorpath::gates::get().quic_cc.as_deref().unwrap_or("-"));
     let w =raptorpath::sim::witness();
     println!("[SIMW] rand_fills={} token_aead={}{wallchk}", w.rand_fills, w.token_aead);
