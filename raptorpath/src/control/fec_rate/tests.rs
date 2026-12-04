@@ -1528,7 +1528,7 @@ fn tsend_law_reads_one_over_xhat_and_is_identity_when_unfed() {
     }
     let shipped = ctrl.rate_snapshot(&est, 64);
     assert_eq!(shipped.inputs.t_sym, 508.0 / est.throughput(), "unfed meter: t_sym from the EWMA");
-    // Warm the meter at 24 600 sym/s (100 Mbit/s of 508 B symbols) on a fresh estimator.
+    // Warm the meter at 24 800 sym/s (about 100 Mbit/s of 508 B symbols) on a fresh estimator.
     let mut est = LossEstimator::new();
     for _ in 0..100 {
         est.record_batch(100, 97);
@@ -1539,12 +1539,12 @@ fn tsend_law_reads_one_over_xhat_and_is_identity_when_unfed() {
     est.tsend.feed(t0, 0, srtt);
     let mut sent = 0u64;
     for i in 1..=600u64 {
-        sent += if i % 5 == 0 { 24 } else { 25 }; // 24.6 per ms
+        sent += if i % 5 == 0 { 24 } else { 25 }; // 124 per 5 ms: 24 800 sym/s
         est.tsend.feed(t0 + Duration::from_millis(i), sent, srtt);
     }
     assert_eq!(est.throughput(), 0.0, "the report EWMA is still cold");
     let x = est.tsend.xhat();
-    assert!((x - 24_600.0).abs() <= 125.0, "x̂ {x}");
+    assert!((x - 24_800.0).abs() <= 124.0, "x̂ {x}");
     let snap = ctrl.rate_snapshot(&est, 64);
     assert_eq!(snap.inputs.t_sym, 508.0 / (x * 508.0), "t_sym = s/(x̂·s)");
     assert!((snap.inputs.t_sym - 1.0 / x).abs() <= 1e-15);
