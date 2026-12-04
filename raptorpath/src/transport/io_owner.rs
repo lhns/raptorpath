@@ -188,7 +188,7 @@ pub struct DatagramQueueAudit {
 ///
 /// **Layout.** The fields are grouped by the thread that writes them (the
 /// producer, quinn's driver through the probe, the owner), with a [`LinePad`]
-/// between groups, so a producer's per-datagram `staged` add never shares a
+/// (an alignment marker) between groups, so a producer's per-datagram `staged` add never shares a
 /// cache line with the driver's per-packet `qsent` or the owner's `handed`.
 /// The layout moves no value and no decision.
 #[derive(Default)]
@@ -257,10 +257,11 @@ pub struct HoffCounters {
     _p6: LinePad,
 }
 
-/// 128 bytes of padding: one cache line pair (adjacent-line prefetch on x86).
+/// Zero-size marker: the field after it starts on a 128-byte boundary (one cache
+/// line pair, adjacent-line prefetch on x86), and the struct size rounds up to it.
 #[derive(Default)]
-#[repr(C)]
-struct LinePad([u64; 16]);
+#[repr(align(128))]
+struct LinePad([u8; 0]);
 
 /// What a staged datagram is, for the `[HOFF]` witness counters (reported
 /// only; nothing decides on it).
