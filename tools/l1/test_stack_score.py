@@ -371,6 +371,8 @@ def decision(fcore=None, fg=None, dnf_c=False):
     st.pop("M")
     st["G"] = ledger("G", GC, ("B", "S"), f=fg or {})
     st["C"] = ledger("C", ("c1s-400", "c1d-400"), ("B", "S"))
+    for r in st["C"]:      # the A2 exposure witness: a latched minimum and ProbeRtt on every S row (stage C)
+        r["b48"] = {"r2b": 0.0, "legs": [{"active_n": 5}], "qcc": [{"qmin_us_last": 300, "qrn_last": 3}]}
     if dnf_c:
         [r for r in st["C"] if r["arm"] == "S"][0]["dnf"] = True
     return st
@@ -416,6 +418,87 @@ one = loss(ratio_s_out=True, ns=1)
 check("A8, one S row out of band: no confirmation -> HOLD-CONFIRM; confirmation clear -> PASS; seen again -> ABS-FAIL",
       ss.absolute({"G": one}, owed={}, out=quiet)["verdict"] == "HOLD-CONFIRM" and ss.absolute({"G": one}, owed={}, out=quiet, confirm={"abs": {"G/c2-100": False}})["verdict"] == "PASS"
       and ss.absolute({"G": one}, owed={}, out=quiet, confirm={"abs": {"G/c2-100": True}})["verdict"] == "ABS-FAIL")
+
+# ── before scoring (Fable's review of 1bb3b7ac): mut.py's mutations, each reads NO VERDICT / no PROMOTE where the scorer used to read TRADE and PROMOTE yes ──
+import copy  # noqa: E402
+import plan_stack as ps  # noqa: E402
+
+
+def base_dec():
+    return decision({**cpu8, ("R", "c2-100", "S"): {"mbps": 0.96}}, {(c, "S"): {"cpu_cli": 1.08, "cpu_srv": 1.08} for c in GC})
+
+
+def sess(st, **kw):
+    lines = []
+    a = ss.score_session(st, n_perm=NP, owed={}, out=lines.append, **kw)
+    return a, lines
+
+
+a, _ = sess(base_dec())
+check("M0 control: the base decision ledger reads TRADE, PROMOTE yes", a["label"] == "TRADE" and a["promote"], (a["label"], a["promote_why"], a["parts"]))
+# 4 / 6: the ledger against the plan
+full = [{"cell": c, "arm": ar, "seed": sd, "rep": int(rp), "status": "LIVE"} for c, ar, sd, rp in ps.expect_slots("stP")]
+check("ledger_check: a full P ledger with LD-BATTERY-DONE has no problem", ss.ledger_check("P", full, "LD-BATTERY-DONE tag=ld") == [], ss.ledger_check("P", full, "LD-BATTERY-DONE"))
+cut = [r for r in full if r["rep"] <= 5]
+pr = ss.ledger_check("P", cut, "")
+check("M4 ledger_check: P cut at 10 groups and no LD-BATTERY-DONE -> both named", any(x.startswith("cut:") for x in pr) and any("LD-BATTERY-DONE" in x for x in pr), pr)
+vd = copy.deepcopy(full)
+vd[0]["status"] = "VOID-WITNESS"
+check("ledger_check: a slot ending in an unreplaced void is incomplete", any(x.startswith("incomplete:") for x in ss.ledger_check("P", vd, "LD-BATTERY-DONE")), ss.ledger_check("P", vd, "LD-BATTERY-DONE"))
+a, _ = sess(base_dec(), ledger_problems={"P": pr})
+check("M4: a cut decision stage -> NO VERDICT, PROMOTE no", a["label"] == "NO VERDICT" and not a["promote"], (a["label"], a["promote_why"]))
+# 5: the A2 exposure witness at C
+st = base_dec()
+for r in st["C"]:
+    r["b48"] = {"r2b": 0.0, "qcc": [{"qrn_last": 0, "qmin_us_last": 90000}]}
+a, lines = sess(st)
+check("M9: C's S rows never exposed (qmin 90 ms, qrn 0) -> EXPOSURE NOT-EXPOSED, NO VERDICT, PROMOTE no", a["label"] == "NO VERDICT" and not a["promote"] and any(x.startswith("EXPOSURE C/") and "NOT-EXPOSED" in x for x in lines), (a["label"], a["parts"]))
+# 7: STOP read from the rows
+st = base_dec()
+[r for r in st["G"] if r["arm"] == "S" and r["cell"] == "c2-100"][0]["stop69"] = ["fs_over=7"]
+a, lines = sess(st)
+check("M3: an S row with stop69 (fs_over) and no --stops -> the STOP is read from the rows, PASS withheld, PROMOTE no", a["label"] == "NO VERDICT" and not a["promote"] and any(x.startswith("STOP read from the rows") for x in lines), (a["label"], a["parts"]))
+# 8: an unread held pool
+st = base_dec()
+for r in st["A"]:
+    if r["arm"] == "S" and r["cell"] == "c8-100" and r["rep"] <= 2:
+        r["status"] = "VOID-INERT"
+a, lines = sess(st)
+check("M5c: A c8 with 8 live S rows (< 10) -> HELD-UNREAD, NO VERDICT, PROMOTE no", a["label"] == "NO VERDICT" and not a["promote"] and any(x.startswith("HELD-UNREAD A/c8-100") for x in lines), (a["label"], a["parts"]))
+# 9: A1 / A2 over every S row run
+st = base_dec()
+x = [r for r in st["G"] if r["arm"] == "S" and r["cell"] == "c8-100"][0]
+v = copy.deepcopy(x)
+v["dnf"] = True
+st["G"].insert(0, v)
+a, _ = sess(st)
+check("M6: an S DNF superseded by a later row in the same slot -> A1 ABS-FAIL, PROMOTE no", a["label"] == "ABS-FAIL" and not a["promote"] and "A1 G/c8-100" in a["absolute"]["fail"], (a["label"], a["absolute"]["fail"]))
+st = base_dec()
+x = [r for r in st["C"] if r["arm"] == "S" and r["cell"] == "c1s-400"][0]
+v = copy.deepcopy(x)
+v["status"] = "VOID-WITNESS"
+v["b48"] = dict(v["b48"], r2b=0.6)
+st["C"].insert(st["C"].index(x), v)
+a, _ = sess(st)
+check("M2: a collapsed S row (R2b 0.6) voided by a witness, then replaced -> A2 still reads it: ABS-FAIL, PROMOTE no", a["label"] == "ABS-FAIL" and not a["promote"] and "A2 C/c1s-400" in a["absolute"]["fail"], (a["label"], a["absolute"]["fail"]))
+# 10: P or R missing
+for miss in ("P", "R"):
+    st = base_dec()
+    st.pop(miss)
+    a, _ = sess(st)
+    check(f"M7: {miss} missing -> STACK-LABEL NO VERDICT, PROMOTE no", a["label"] == "NO VERDICT" and not a["promote"], (a["label"], a["parts"]))
+# lower: the exact null on an empty pool
+try:
+    pb.exact_minp([{"key": "x", "groups": {"42": []}, "k": {"42": 0}, "true": [], "clauses": [("goodput", "one")], "scores": {"goodput": []}}])
+    ok = False
+except pb.EmptyPool:
+    ok = True
+except Exception:      # noqa: BLE001
+    ok = False
+check("exact_minp on an empty pool raises EmptyPool (the scorer reads NO VERDICT), never IndexError", ok)
+# lower: bin_sha against PIN_SHA
+check("sha_check: a row whose bin_sha is not its seat's PIN_SHA is named; a matching one is not",
+      ss.sha_check([{"cell": "c2-100", "arm": "S", "seed": "42", "rep": 1, "bin_sha": ps.PIN_SHA["CAND"]}]) == [] and len(ss.sha_check([{"cell": "c2-100", "arm": "B", "seed": "42", "rep": 1, "bin_sha": ps.PIN_SHA["CAND"]}])) == 1)
 
 print("FAILS", fails)
 sys.exit(1 if fails else 0)

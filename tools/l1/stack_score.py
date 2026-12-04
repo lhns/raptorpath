@@ -14,6 +14,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import offbulk_family as fam  # noqa: E402
+import plan_stack as ps  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
 import place41b_score as pb  # noqa: E402
 import truth_check as tc  # noqa: E402
@@ -33,6 +34,9 @@ PROMOTE_CPU_MAX = TRADE_BAND
 PROMOTE_RT_GOODPUT_MIN = 0.95
 CORE_TRADE = CORE_TRADE + [REALTIME_GOODPUT]
 R2B_MEDIAN, R2B_ROW = 0.05, 0.25
+QMIN_LATCH_US, N_LATCH, QRN_MIN = 500, 3, 2          # the A2 exposure witness at C (s69c_report's section 5): a latched minimum on >= 3 completed S rows, ProbeRtt (qrn >= 2) on every active leg of every one
+DECISION_STAGES = ("G", "C", "A", "R", "P")          # sessions 1 and 2
+HELD_MIN_LIVE = 10                                   # a held pool with fewer live S rows is unread: NO VERDICT
 A2_CELLS = {("G", "c2-100"), ("G", "c8-100"), ("C", "c1s-400"), ("C", "c1d-400")}
 A8_STAGES = ("G", "C")          # the Bulk stages; the core's T-loss is offbulk_family's (stage cells A R P M L)
 CRASH = rw.CRASH
@@ -71,9 +75,10 @@ def a1_arm(rows, arm, cell):
     return (bool(rs) and not bad), (",".join(bad) or ("no rows" if not rs else "all complete"))
 
 
-def a2_arm(rows, arm, cell):
-    """A2: R2b per row (the max over active legs): the cell median <= 0.05 and no row > 0.25. An unread LIVE row fails (a collapse cannot be excluded on it). -> (pass, detail)."""
-    rs = [r for r in rows if r["cell"] == cell and r["arm"] == arm and r.get("status") == "LIVE" and not r.get("dnf")]
+def a2_arm(rows, arm, cell, every_run=False):
+    """A2: R2b per row (the max over active legs): the cell median <= 0.05 and no row > 0.25. An unread LIVE row fails (a collapse cannot be excluded on it). every_run: also every superseded or
+    voided row that carries an R2b reading (S's rows: a collapse on a row later replaced still counts). -> (pass, detail)."""
+    rs = [r for r in rows if r["cell"] == cell and r["arm"] == arm and not r.get("dnf") and (r.get("status") == "LIVE" or (every_run and (r.get("b48") or {}).get("r2b") is not None))]
     vals = [(r.get("b48") or {}).get("r2b") for r in rs]
     have = [v for v in vals if v is not None]
     if not rs or len(have) < len(rs):
@@ -97,12 +102,13 @@ def absolute(stages, owed=None, out=print, confirm=None):
     fails, held, confirm, any_ = [], {}, [], False
     s_bad = []      # S's own A1 / A2 failures, whatever B reads (the PROMOTE rule: every S row finishes, no S row collapses)
     for s in ("G", "C") + CORE_STAGES + ("L",):
-        rows = final_rows(stages.get(s) or [])
+        every = stages.get(s) or []      # every row run, superseded ones too: S's A1 / A2 read them all (a DNF or a collapse later replaced still counts)
+        rows = final_rows(every)
         for cell in sorted({r["cell"] for r in rows}):
             cls = f"{s}/{cell}"
-            checks = [("A1", a1_arm(rows, "B", cell), a1_arm(rows, "S", cell))]
+            checks = [("A1", a1_arm(rows, "B", cell), a1_arm(every, "S", cell))]
             if (s, cell) in A2_CELLS:
-                checks.append(("A2", a2_arm(rows, "B", cell), a2_arm(rows, "S", cell)))
+                checks.append(("A2", a2_arm(rows, "B", cell), a2_arm(every, "S", cell, every_run=True)))
             for name, (bp, bd), (sp_, sd) in checks:
                 any_ = True
                 case = four_case(bp, sp_)
@@ -141,6 +147,65 @@ def absolute(stages, owed=None, out=print, confirm=None):
         out(f"ABS-HELD {cls} ({why}): the cell vetoes and never supplies ACTS")
     v = "ABS-FAIL" if fails else ("HOLD-CONFIRM" if confirm else ("PASS" if any_ else "NO VERDICT"))
     return {"verdict": v, "fail": fails, "held": held, "confirm": confirm, "s_bad": s_bad}
+
+
+def exposure_c(rows, out=print):
+    """A2's exposure witness at C, per cell: the completed live S rows; a latched minimum (last qmin_us <= 500 us on an active leg) on >= 3 of them and ProbeRtt (qrn_last >= 2) on every
+    active leg of every one. Unexposed, A2 at C tested nothing: NO VERDICT. -> {cell: (ok, detail)}"""
+    res = {}
+    for cell in sorted({r["cell"] for r in rows}):
+        done = [r for r in final_rows(rows) if r["cell"] == cell and r["arm"] == "S" and r.get("status") == "LIVE" and not r.get("dnf")]
+        latched, short = 0, []
+        for r in done:
+            b = r.get("b48") or {}
+            qc = b.get("qcc") or []
+            legs = b.get("legs")
+            act = [i for i, lg in enumerate(legs) if (lg.get("active_n") or 0) > 0] if legs is not None else list(range(len(qc)))
+            if any(i < len(qc) and isinstance(qc[i].get("qmin_us_last"), (int, float)) and qc[i]["qmin_us_last"] <= QMIN_LATCH_US for i in act):
+                latched += 1
+            bad = [i for i in act if not (i < len(qc) and isinstance(qc[i].get("qrn_last"), (int, float)) and qc[i]["qrn_last"] >= QRN_MIN)]
+            if bad or not act:
+                short.append(f"s{r['seed']}r{r['rep']} legs {bad or 'none active'}")
+        ok = len(done) >= 12 and latched >= N_LATCH and not short
+        det = f"latched minimum on {latched} of {len(done)} completed S rows (need >= {N_LATCH} of 12); qrn < {QRN_MIN}: {short[:4] or 'none'}"
+        out(f"EXPOSURE C/{cell} {'OK' if ok else 'NOT-EXPOSED'}: {det}")
+        res[cell] = (ok, det)
+    return res
+
+
+def ledger_check(stage, rows, text):
+    """One decision stage's ledger against its plan: LD-BATTERY-DONE printed, every plan_stack.expect_slots slot has a row, no slot's last row an unreplaced void, no row outside the plan. -> [problems]."""
+    probs = []
+    if "LD-BATTERY-DONE" not in text:
+        probs.append("no LD-BATTERY-DONE (the battery did not finish)")
+    exp = ps.expect_slots(ps.STAGE_PLAN[stage])
+    got = {_slot(r) for r in rows}
+    miss = sorted(exp - got)
+    if miss:
+        probs.append(f"cut: {len(miss)} of {len(exp)} slots without a row ({miss[:3]})")
+    unrep = [_slot(r) for r in final_rows(rows) if str(r.get("status", "")).startswith("VOID")]
+    if unrep:
+        probs.append(f"incomplete: {len(unrep)} slot(s) end in an unreplaced void ({unrep[:3]})")
+    alien = sorted(got - exp)
+    if alien:
+        probs.append(f"{len(alien)} row(s) outside the plan ({alien[:3]})")
+    return probs
+
+
+def sha_check(rows):
+    """Each row's bin_sha against plan_stack.PIN_SHA of its arm's seat (on the host, beside the battery's own check). -> [problems]."""
+    bad = []
+    for r in rows:
+        seat = ps.ARM_SEAT.get(r["arm"], "")
+        want = os.environ.get(f"LD_SHA_{seat}") if os.environ.get("LD_TEST_SEAMS") == "1" and os.environ.get(f"LD_SHA_{seat}") else ps.PIN_SHA.get(seat)      # the stub seats (a test seam)
+        if r.get("bin_sha") != want:
+            bad.append(f"{_slot(r)} bin_sha {str(r.get('bin_sha'))[:12]} (want {str(want)[:12]})")
+    return bad
+
+
+def stops_of(stages):
+    """Stages whose S / F1 rows carry a STOP (stop69, fs_over > 0), read from the rows."""
+    return sorted(s for s, rows in stages.items() if any(r.get("stop69") and r.get("arm") in ("S", "F1") for r in rows))
 
 
 def promote_cpu_clauses(stages):
@@ -199,7 +264,11 @@ def promote(stages, label, ab, out=print):
 def stage_g(rows, n_perm, out=print):
     rows = final_rows(rows)
     buf = []
-    res = pb.score_v3(rows, "B", "S", pb.GUARD_DESIGN, out=buf.append, n_perm=n_perm)
+    try:
+        res = pb.score_v3(rows, "B", "S", pb.GUARD_DESIGN, out=buf.append, n_perm=n_perm)
+    except pb.EmptyPool as e:
+        out(f"G-V3 NO VERDICT ({e})")
+        return {"label": "NO VERDICT", "p": None}
     for ln in buf:
         out("G " + ln)
     out(f"G-V3 {res['label']} p={_g(res['p'])} n_clauses={res['n_clauses']} unread={len(res['unread'])}")
@@ -280,7 +349,11 @@ def core(stages, held_cells, n_perm, owed, out=print, confirm=None):
     st = {s: final_rows(stages[s]) for s in CORE_STAGES + ("L",) if stages.get(s)}
     if not any(s in st for s in CORE_STAGES):
         return None
-    res = fam.score_guard(core_reg("S"), st, owed=owed, n_perm=n_perm, flags={"held_cells": sorted(held_cells)}, confirm=confirm)
+    try:
+        res = fam.score_guard(core_reg("S"), st, owed=owed, n_perm=n_perm, flags={"held_cells": sorted(held_cells)}, confirm=confirm)
+    except pb.EmptyPool as e:
+        out(f"CORE NO VERDICT ({e})")
+        return {"verdict": "NO VERDICT", "res": None, "identity": None, "dropped": [], "b2": None}
     strip = lambda lab: "+".join(x for x in lab.split("+") if x != "HOLD-UNPREDICTED")      # noqa: E731
     fired = [(o, strip(lab), d) for o, lab, d in res.fired_detail if strip(lab)]
     dropped = [lab for _, lab, _ in res.fired_detail if "HOLD-UNPREDICTED" in lab]
@@ -356,7 +429,7 @@ def combine(parts):
     return min(labs, key=PRECEDENCE.index) if labs else "NO VERDICT"
 
 
-def score_session(stages, n_perm=pb.N_PERM, owed=None, out=print, stops=0, confirm=None):
+def score_session(stages, n_perm=pb.N_PERM, owed=None, out=print, stops=0, confirm=None, ledger_problems=None):
     """confirm: the registered confirmation run's result, offbulk_family's form ({"rows": {stage: rows}} re-scores the core family's argmin pool; {"p": p}; {"abs": {"<stage>/<cell>": seen}}
     for a single out-of-band T-loss row). None: no confirmation was run, so a family p <= 0.05 or a single A8 row reads HOLD-CONFIRM (never PASS, and PROMOTE no)."""
     owed = owed if owed is not None else tc.load_owed(OWED)
@@ -379,9 +452,34 @@ def score_session(stages, n_perm=pb.N_PERM, owed=None, out=print, stops=0, confi
         parts.append(("core", "NO VERDICT"))
     else:
         parts.append(("core", c["verdict"]))
+    if c is not None:
+        for s in ("A", "R", "P"):
+            if not stages.get(s):
+                out(f"{s}: no rows: the core is scored without a decision stage")
+                parts.append((f"stage {s}", "NO VERDICT"))
+    for hc in HELD_CELLS:
+        hs, hcell = hc.split("/")
+        if stages.get(hs):
+            n_live = len([r for r in final_rows(stages[hs]) if r["cell"] == hcell and r["arm"] == "S" and r.get("status") == "LIVE"])
+            if n_live < HELD_MIN_LIVE:
+                out(f"HELD-UNREAD {hc}: {n_live} live S rows (< {HELD_MIN_LIVE}): the veto pool is unread")
+                parts.append((f"held {hc}", "NO VERDICT"))
     if not stages.get("C"):
         out("C: no rows (stage C is part of stack-1)")
         parts.append(("C", "NO VERDICT"))
+    else:
+        for cell, (ok, _) in exposure_c(stages["C"], out).items():
+            if not ok:
+                parts.append((f"A2 exposure C/{cell}", "NO VERDICT"))
+    for s, probs in sorted((ledger_problems or {}).items()):
+        for p in probs:
+            out(f"LEDGER {s}: {p}")
+        if probs:
+            parts.append((f"ledger {s}", "NO VERDICT"))
+    row_stops = stops_of(stages)
+    if row_stops:
+        out(f"STOP read from the rows: stages {row_stops} (stop69 on an S / F1 row)")
+    stops = max(stops, len(row_stops))
     if stops:
         out(f"STOP: {stops} stage(s) carry a STOP label (fs_over > 0 on an S / F1 row): PASS is withheld")
         parts.append(("STOP", "NO VERDICT"))
@@ -408,7 +506,7 @@ def main(argv):
     if not argv or argv[0] != "score":
         print(__doc__)
         return 2
-    label, outp, n_perm, stages, stops, confirm = None, None, pb.N_PERM, {}, 0, None
+    label, outp, n_perm, stages, stops, confirm, lprob = None, None, pb.N_PERM, {}, 0, None, {}
     it = iter(argv[1:])
     for a in it:
         if a == "--label":
@@ -429,11 +527,17 @@ def main(argv):
             confirm.setdefault("abs", {})[k] = v == "seen"
         else:
             s, _, p = a.partition("=")
-            stages[s] = [r for q in p.split(",") if q for r in rw.load_rows(q)]
+            if s in stages or "," in p:
+                sys.stderr.write(f"stack_score: one ledger per stage (got a second for {s}: {p}); refused\n")
+                return 2
+            stages[s] = rw.load_rows(p)
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            lprob[s] = (ledger_check(s, stages[s], text) if s in ps.STAGE_PLAN else []) + sha_check(stages[s])
     lines = []
     if label:
         lines.append(f"STACK-SESSION {label}")
-    score_session(stages, n_perm=n_perm, out=lines.append, stops=stops, confirm=confirm)
+    score_session(stages, n_perm=n_perm, out=lines.append, stops=stops, confirm=confirm, ledger_problems=lprob)
     text = "\n".join(lines) + "\n"
     if outp:
         with open(outp, "w", encoding="utf-8", newline="\n") as fh:

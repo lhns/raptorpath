@@ -272,6 +272,10 @@ def rank_scores(pool):
 EXACT_MAX = 2000000             # the most within-seed labellings of one pool the exact null enumerates (12 + 12 at 6 + 6 per seed is 853 776)
 
 
+class EmptyPool(ValueError):
+    """A pool with no rows in a seed (or no seed at all): the exact null has no labelling to enumerate; the caller reads NO VERDICT."""
+
+
 def exact_minp(specs, tol=1e-12):
     """The exact permutation null of the stratified rank-sum min-p: every within-seed labelling of every pool, no draws. Both rank_minp (offbulk_stats) and statistic_rank call it with the SAME
     score vectors as their Monte Carlo paths (midranks, signs, DNF worst rank, neutral fills); only the null changes. specs: [dict(key, groups {seed: [row idx]}, k {seed: cand rows of the seed},
@@ -285,6 +289,8 @@ def exact_minp(specs, tol=1e-12):
     p_true, S_true, null_mean, pools_out, n_total = {}, {}, {}, [], 0
     for sp in specs:
         seeds = sorted(sp["groups"])
+        if sp["clauses"] and (not seeds or any(not sp["groups"][s] for s in seeds)):
+            raise EmptyPool(f"empty pool {sp['key']!r}: no rows in seed(s) {[s for s in seeds if not sp['groups'][s]] or 'any'}")
         n_lab = 1
         for s in seeds:
             n_lab *= comb(len(sp["groups"][s]), sp["k"][s])
