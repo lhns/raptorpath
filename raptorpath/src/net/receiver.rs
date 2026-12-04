@@ -544,17 +544,17 @@ pub(crate) async fn run_receiver(
 
     // EVICT hold expiry on `$reorder`: drain the expired entries, account the
     // holes the frontier gave up (δ-honest shed: seqs the frontier passed
-    // minus entries actually delivered; `$shed_on` is the call site's own
+    // minus entries actually delivered; `$gate` is the call site's own
     // `recv_shed_on` read, `$in_shed` its extra shed-gated gauge), run
     // `$after` (the timer arm's `[SUCC]` sweep, which sees the advanced
     // frontier), then force-deliver the entries. `$label` is the receive
     // loop's label (macro labels are hygienic): an unframable entry fails
     // closed (ADR-0078).
     macro_rules! expire_hold {
-        ($label:lifetime, $reorder:ident, $shed_on:expr, $in_shed:block, $after:block) => {{
+        ($label:lifetime, $reorder:ident, $gate:expr, $in_shed:block, $after:block) => {{
             let shed_frontier_before = $reorder.next_deliver_seq();
             let expired = $reorder.drain_expired(crate::clock::now());
-            if $shed_on {
+            if $gate {
                 recv_shed_holes += $reorder
                     .next_deliver_seq()
                     .saturating_sub(shed_frontier_before)
