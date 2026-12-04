@@ -48,9 +48,9 @@ CLEAN = [("o2", "SR1", "PASS"), ("o2", "SR99", "REPORT"), ("o2", "BR1", "REPORT"
 for stage, arm, want in CLEAN:
     row, tr = run(stage, arm)
     check(f"clean {stage} {arm}: VALID, {want}, no failed clause, no void token", row["status"] == "VALID" and row["verdict"] == want and not row["fails"], (row["status"], row["void_why"], row["verdict"], row["fails"], {k: v["detail"] for k, v in row["clauses"].items() if not v["ok"]}))
-want_clauses = {("o2", "SR1"): {"return", "repair", "repair_rx", "cap", "bytes", "deaths", "leg1", "refused", "complete"}, ("o2", "SR99"): {"return", "repair", "repair_rx", "bytes", "deaths", "leg1", "refused", "complete"},
-                ("o2", "SG"): {"return", "repair", "repair_rx", "cap", "bytes", "deaths", "leg1", "refused", "complete"}, ("o2s", "S"): {"dwell", "deaths", "leg1", "refused", "complete"},
-                ("o1s", "S-c2s"): {"return", "deaths", "complete", "refused"}}      # o1s is a single-leg cell: no leg 1 to leave untouched
+want_clauses = {("o2", "SR1"): {"return", "repair", "repair_rx", "cap", "bytes", "deaths", "leg1", "refused", "complete", "swap"}, ("o2", "SR99"): {"return", "repair", "repair_rx", "bytes", "deaths", "leg1", "refused", "complete", "swap"},
+                ("o2", "SG"): {"return", "repair", "repair_rx", "cap", "bytes", "deaths", "leg1", "refused", "complete", "swap"}, ("o2s", "S"): {"dwell", "deaths", "leg1", "refused", "complete", "swap"},
+                ("o1s", "S-c2s"): {"return", "deaths", "complete", "refused"}, ("o1s", "S-s2c"): {"return", "deaths", "complete", "refused", "swap"}}      # o1s is a single-leg cell: no leg 1 to leave untouched
 for (stage, arm), want in want_clauses.items():
     row, _ = run(stage, arm)
     check(f"clean {stage} {arm}: exactly the clauses {sorted(want)} are evaluated (the cap clause at rho 1 only, repair / cap / bytes at o2 only, dwell at o2s, complete on every stage)", set(row["clauses"]) == want, sorted(row["clauses"]))
@@ -98,7 +98,7 @@ check("the np_act witness at the OTHER end is accepted and noted (np_end), not a
 
 # ── every absolute clause fails on a row built to violate just it ──
 CLAUSE_CASES = [
-    ("o2", "SR1", ("noback",), {"return", "cap"}, "the leg never comes back (the cap has nothing to be read against)"),
+    ("o2", "SR1", ("noback",), {"return", "cap", "swap"}, "the leg never comes back (the cap has nothing to be read against; no swap either)"),
     ("o2", "SR1", ("lateback",), {"return"}, "back 4.8 s after the restore, past the 2.5 s bound"),
     ("o2", "SR1", ("norepair",), {"repair"}, "coded symbols flat between the client's death + 2 s and restore - 2 s"),
     ("o2", "SR1", ("caplow",), {"cap"}, "the cap stays at 500 of 800"),
@@ -116,7 +116,7 @@ CLAUSE_CASES = [
     ("o1s", "S-s2c", ("died",), {"complete"}, "same on o1s"),
     ("o2", "SR1", ("rcfail",), {"complete"}, "rc 1 with a summary line: the transfer did not complete"),
     ("o2", "SR1", ("nosummary",), {"complete"}, "no summary line: the transfer did not complete"),
-    ("o2", "SR1", ("died", "noback"), {"complete", "return", "cap"}, "died and the leg never came back: return false as well"),
+    ("o2", "SR1", ("died", "noback"), {"complete", "return", "cap", "swap"}, "died and the leg never came back: return false as well"),
 ]
 for stage, arm, d, want, why in CLAUSE_CASES:
     row, tr = run(stage, arm, d)
@@ -414,8 +414,32 @@ def paired_ledger(stage, s_arm, b_arm, n, b_kw):
 
 
 t = score_text("rjO2s", paired_ledger("o2s", "S", "B", 6, ("noback",)))
-pl = [x for x in t.splitlines() if x.startswith("REJOINPAIR") and "metric=returned" in x]
-check("REJOINPAIR (reported, never a verdict): S returned and B did not on 6 of 6 seed-paired groups: diffs 1 x 6, p_exact = 1/64; the stage label is untouched", len(pl) == 1 and "pairs=6" in pl[0] and "reported=1" in pl[0] and "p_exact=0.015625" in pl[0] and "REJOINSTAGE stage=o2s HOLDS" in t, pl)
+pl = [x for x in t.splitlines() if x.startswith("REJOINPAIR") and "metric=swapped" in x]
+check("REJOINPAIR (reported, never a verdict): S swapped (an [RJ] generation / swap) and B did not on 6 of 6 seed-paired groups: diffs 1 x 6, p_exact = 1/64; the stage label is untouched", len(pl) == 1 and "pairs=6" in pl[0] and "reported=1" in pl[0] and "p_exact=0.015625" in pl[0] and "REJOINSTAGE stage=o2s HOLDS" in t, pl)
+
+# ── the return readout basis (coordinator decision, sim seed 301): return = the end's own [DIAG] np_act back to its pre-outage value; death = [RJ] deaths == 1; swap only where the cell gives a dial / incoming ──
+row, _ = run("o1s", "S-c2s")
+check("o1s c2s: the dead end (server) has deaths 1, gen 0, swaps 0 (no rejoin needed) and the client prints NO [RJ] line: VALID, PASS, no swap clause, `no_rejoin_needed` reported on the server",
+      row["status"] == "VALID" and row["verdict"] == "PASS" and "swap" not in row["clauses"] and row["rep_vals"]["no_rejoin_needed"] == ["s"] and row["rep_vals"]["s"]["swaps"] == 0 and row["rep_vals"]["s"]["np_back"] is not None
+      and row["rep_vals"]["c"]["gen"] is None and row["clauses"]["deaths"]["ok"] is True and row["clauses"]["return"]["ok"] is True, (row["status"], row["verdict"], row["clauses"], row["rep_vals"]))
+row, _ = run("o1s", "S-s2c")
+check("o1s s2c: the client dies and swaps (swap clause live and true), the server prints [RJ] with deaths 0 (not asked to die, swap reported only): PASS",
+      row["verdict"] == "PASS" and row["clauses"]["swap"]["ok"] is True and row["clauses"]["deaths"]["ok"] is True and row["rep_vals"]["s"]["swaps"] == 1 and row["rep_vals"]["no_rejoin_needed"] == [], (row["clauses"], row["rep_vals"]["s"]))
+row, _ = run("o1s", "S-s2c", ("norj_other",))
+check("o1s s2c: the server with NO [RJ] line at all is normal (absence of an end not expected to die): still PASS", row["verdict"] == "PASS" and row["clauses"]["deaths"]["ok"] is True, row["clauses"])
+row, _ = run("o1s", "S-s2c", ("otherdeath",))
+check("o1s s2c: a death at the end not expected to die is a REFUTED `deaths` finding", row["verdict"] == "REFUTED" and "deaths" in row["fails"], (row["fails"], row["clauses"]["deaths"]))
+row, _ = run("o1s", "S-s2c", ("noswap",))
+check("o1s s2c: the client died but never swapped (gen 0, swaps 0): REFUTED through `swap` alone (it returned by np_act)", row["verdict"] == "REFUTED" and row["fails"] == ["swap"], (row["fails"], row["clauses"]))
+row, _ = run("o2", "SR1", ("noswap",))
+check("o2: a client without its swap is REFUTED through `swap` (the dial's own end), the return clause (np_act) still true", row["fails"] == ["swap"] and row["clauses"]["return"]["ok"] is True, (row["fails"], row["clauses"]))
+row, _ = run("o2", "SR1", ("cap_other",))
+check("the return of an end whose own np_act never read the drop (< 2 lines) is UNKNOWN (not true, not false): the verdict reads UNKNOWN, never PASS", row["clauses"]["return"]["ok"] is None and row["verdict"] == "UNKNOWN", (row["verdict"], row["clauses"]["return"]))
+row, _ = run("o2s", "S")
+check("o2s: the report carries the dwell expectation as the FORMULA (H + delta_tick + 2 RTT), not a constant, and the sim's 8.0 s server dwell shape is inside the bounds",
+      "H + delta_tick + 2 RTT" in row["rep_vals"]["dwell_expected"] and "6.4" not in row["rep_vals"]["dwell_expected"] and row["clauses"]["dwell"]["ok"] is True, row["rep_vals"].get("dwell_expected"))
+check("the return reads np_act, not [RJ]: a row whose [RJ] swaps but whose np_act stays down is REFUTED `return` (noback shape) and the lag is the np_act line's",
+      run("o2", "SR1", ("noback",))[0]["rep_vals"]["s"]["np_back"] is not None and "return" in run("o2", "SR1", ("noback",))[0]["fails"])
 
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

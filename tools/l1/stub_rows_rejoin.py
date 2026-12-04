@@ -7,7 +7,7 @@
 A CLEAN row is the sim's shape (sim_rejoin.rs T3 / short outage): the end the direction names dies at onset + H + 0.4 s, the other end (two-leg stages) H later, the leg is back
 0.4-0.5 s after the restore, np_act drops while the leg is dead, coded symbols keep flowing, the store cap returns, the client's rejoin bytes are about 1.25 kB per attempt.
 The client prints every 0.2 s, the server every 2 s, on an axis 37.3 s ahead of the client's (the injector maps both onto transfer start).
-`defects` (each breaks exactly one thing): rcfail, nosummary, abort, nostamps, noserver, short, stall, nooutage_rc, nodeath, nonp, noback, lateback, norepair, caplow, bytes, refused, dwellshort, dwelllong,
+`defects` (each breaks exactly one thing): noswap (no rejoin swap at the client), otherdeath (the O1s s2c server, not expected to die, shows a death), norj_other, rcfail, nosummary, abort, nostamps, noserver, short, stall, nooutage_rc, nodeath, nonp, noback, lateback, norepair, caplow, bytes, refused, dwellshort, dwelllong,
 dnf, forced, bpr (B prints an [RJ] line), cap_other (the np witness only at the other end), rc127 (the driver could not exec: a harness fault),
 died (the session dies 6 s after the restore: rc 1, no summary, the blackout executed and the end(s) died as before: a clause failure, not a void),
 early / early2 (the engine ends the session at 15 s, before the onset / at 28 s, after the onset but before the death verdict window: rc 1, no summary, the injector TERMed),
@@ -56,12 +56,17 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
     leg, dir_, on_p, dur_p, _rho, rtt = pr.spec_of(stage, arm)
     direction = direction or dir_
     dur = dur_p if dur is None else dur
+    if "dwellshort" in d:        # the blackout ends within 0.5 s of the server's death verdict: its np_act returns almost at once after the verdict (below H - 2 ticks)
+        dur = pr.H_S + 0.3
     restore = onset + dur
     nleg = len(pr.CELL_LEGS[pr.STAGE_CELL[stage]])
     np_ = np_total or nleg
     first = "s" if direction == "c2s" else "c"           # the end the direction names dies first
     other = "c" if first == "s" else "s"
     two_end = stage in ("o2", "o2s")
+    no_swap_end = {"s"} if (stage == "o1s" and direction == "c2s") else set()      # the sim's truth: the O1s c2s dead end (server) returns with NO swap (gen 0, swaps 0), and the client prints no [RJ] at all
+    if "noswap" in d:
+        no_swap_end = no_swap_end | {"c"}
     death = {first: onset + pr.H_S + 0.4}
     if two_end:
         death[other] = death[first] + pr.H_S
@@ -99,7 +104,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
             back_t = back[e] if (dead_t is not None and "noback" not in d) else None
             dead = dead_t is not None and tk >= dead_t and (back_t is None or tk < back_t)
             came = back_t is not None and tk >= back_t
-            sat = (onset + 2.0 <= tk < (back_t + 0.2 if back_t is not None else restore + 30.0))
+            sat = (onset + 2.0 <= tk < ((restore if "dwellshort" in d else back_t + 0.2) if back_t is not None else restore + 30.0))
             if "nonp" in d:
                 sat = False
             if "cap_other" in d and e == first:
@@ -126,7 +131,8 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
             att = 0 if "bytes_" in d else int(max(0.0, ((back_t if (back_t and tk >= back_t) else tk) - dead_t) / pr.T_A_MS * 1000.0))
             bts = 1250 * att * (65 if "bytes" in d else 1)
             leg0 = dict.fromkeys(LEG_KEYS, 0)
-            leg0.update(gen=1 if came else 0, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, attempts=att, rj_bytes=bts, swaps=1 if came else 0, swap_live=1 if came else 0)
+            sw = 1 if (came and "c" not in no_swap_end) else 0
+            leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, attempts=att, rj_bytes=bts, swaps=sw, swap_live=sw)
             leg1 = None
             if "leg1death" in d and tk > death.get(first, 0) + 1.0:
                 leg1 = dict.fromkeys(LEG_KEYS, 0)
@@ -148,7 +154,13 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
             srv.append(_rfa(rx_n, rx_fc))
         if seat == "S" and dead_t is not None and tk >= dead_t:
             leg0 = dict.fromkeys(LEG_KEYS, 0)
-            leg0.update(gen=1 if came else 0, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, rj_bytes=400 if came else 0, swaps=1 if came else 0, swap_live=1 if came else 0, incomings=1 if came else 0)
+            sw = 1 if (came and "s" not in no_swap_end) else 0
+            leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, rj_bytes=400 if came else 0, swaps=sw, swap_live=sw, incomings=1 if came else 0)
+            srv.append(_rj(tk + SRV_AXIS, leg0, 0))
+        elif seat == "S" and stage == "o1s" and direction == "s2c" and tk >= restore + 0.5 and "norj_other" not in d:
+            # the O1s s2c server: swaps with deaths 0 (incomings), the optional report-only line
+            leg0 = dict.fromkeys(LEG_KEYS, 0)
+            leg0.update(gen=1, swaps=1, incomings=4, deaths=1 if "otherdeath" in d else 0)
             srv.append(_rj(tk + SRV_AXIS, leg0, 0))
     # the injector's stamps
     calls = [("c2s", "cli%d" % leg)] if direction == "c2s" else [("s2c", "srv%d" % leg)] if direction == "s2c" else [("c2s", "cli%d" % leg), ("s2c", "srv%d" % leg)]

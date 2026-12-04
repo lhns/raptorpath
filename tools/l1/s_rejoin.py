@@ -22,8 +22,11 @@ Void rules (a void row is replaced under the stage's cap, never failed). One tok
     VOID-NO-OUTAGE   a stamp missing or a tc call rc != 0; a TERM-forced restore on a row that completed; S: no `[RJ]` death on the leg within onset + H + 2 ticks at the end the direction names; both arms: fewer than 2 [DIAG] lines
                      with np_act < np at that end (or, noted, at the other end)
 Clauses, S rows only (any VALID S row violating one is REFUTED for the stage; B rows and the rho 0.99 rows are REPORTED with the same numbers; a B row that died after the blackout is reported, never void for that):
-    return    each end that saw the leg die (an end that never did is not asked, as sim_rejoin's assert_back_at) has it back (`[RJ]` gen or swaps above their value before the onset, and
-              np_act = np again where it had dropped) within BACK_BOUND = T_a + 2 RTT_leg + 0.5 s of the restore, plus that end's own [RJ] sampling interval (measured)   [o2, o1s]
+    return    each end that saw the leg die (an end that never did is not asked, as sim_rejoin's assert_back_at) has it back: THAT END'S [DIAG] np_act (read at the end itself, from the onset on) is
+              back to its pre-outage value (the sim's [LIVE] active), at or after the restore, within BACK_BOUND = T_a + 2 RTT_leg + 0.5 s of the restore, plus that end's own [RJ] sampling interval (measured)   [o2, o1s]
+    swap      gen and swaps >= 1 at the ends whose own dial or incoming gives them a rejoin (O2, O2s: both ends; O1s s2c: the client). The O1s c2s dead end (server) needs none: its gen / swaps 0 and
+              a client with no [RJ] line at all are valid, reported as `no_rejoin_needed` (REPORT-only)                                                                    [o2, o2s, o1s]
+    deaths    the end(s) the direction names have [RJ] deaths == 1 on the leg (two is a REFUTED clause); an end not expected to die has deaths 0 or no [RJ] line at all (absence is normal)
     repair    coded symbols (the second number of `cum=`) strictly increase on the client between its death verdict + 2 s and restore - 2 s                               [o2]
     cap       the client's store cap (`win=len/cap`) is >= 95 % of its pre-outage median within one tick + one tick of the client's return (reported at rho 0.99)       [o2, rho 1]
     bytes     client rejoin bytes of the episode <= 3600 * ceil(d / 2 s) + 6000 B (P8); the server's are reported                                                          [o2]
@@ -193,34 +196,50 @@ def stalled(diag, onset):
 
 
 # ── one row ──
+def swap_required(stage, direction):
+    """The ends whose own dial or incoming gives them a rejoin to read (the sim's truth): both ends of O2 and O2s, the CLIENT of O1s s2c. The O1s c2s dead end (the server) needs no rejoin: its gen / swaps
+    stay 0 and the client prints no [RJ] line; that is a REPORT-only witness (rep_vals `no_rejoin_needed`), never a clause."""
+    if stage in ("o2", "o2s"):
+        return ("c", "s")
+    return ("c",) if direction == "s2c" else ()
+
+
 def named_ends(direction):
     return {"c2s": ("s",), "s2c": ("c",), "both": ("c", "s")}[direction]
 
 
-def _end_view(parsed, off, start, leg, onset):
-    """One end's series on the rel axis and the leg's episode: death / back verdict times (rel), bytes, np_act drops."""
+def _end_view(parsed, off, start, leg, onset, restore):
+    """One end's series on the rel axis and the leg's episode. DEATH = the end's `[RJ]` deaths on the leg above their pre-onset value. RETURN (`backed`, the [DIAG] line) = that end's [DIAG] `np_act`
+    back to its pre-outage value (the mode over PRE_WINDOW_S before the onset) at or after the restore, after it had dropped below it (the quantity the sim reads as [LIVE] active; np_act also reads
+    saturation, so it is scoped to this end's own series and the window after the onset). SWAP (`swap`, the [RJ] line) = gen / swaps above their pre-onset value after the death: reported, and a clause
+    only where the cell gives the end its own dial or an incoming (see swap_required)."""
     diag = [dict(d, rel=d["t"] + off - start) for d in parsed["diag"]] if off is not None else []
     rj = [dict(r, rel=r["t"] + off - start) for r in parsed["rj"]] if off is not None else []
-    v = {"diag": diag, "rj": rj, "gap": _spacing(parsed["rj"]) or _spacing(parsed["diag"])}
+    v = {"diag": diag, "rj": rj, "gap": _spacing(parsed["diag"]) or _spacing(parsed["rj"])}
     pre = _before(rj, onset)
     base = pre["legs"].get(leg, dict.fromkeys(LEG_FIELDS, 0)) if pre else dict.fromkeys(LEG_FIELDS, 0)
     v["base"] = base
-    died = backed = None
+    died = swap = None
     for r in rj:
         lg = r["legs"].get(leg)
         if lg is None or r["rel"] < onset - AXIS_TOL_S:
             continue
         if died is None and lg["deaths"] > base["deaths"]:
             died = r
-        if died is not None and backed is None and r["rel"] >= died["rel"] and (lg["gen"] > base["gen"] or lg["swaps"] > base["swaps"]):
-            backed = r
-    v["died"], v["backed"] = died, backed
+        if died is not None and swap is None and r["rel"] >= died["rel"] and (lg["gen"] > base["gen"] or lg["swaps"] > base["swaps"]):
+            swap = r
+    v["died"], v["swap"] = died, swap
     v["np_drop"] = [d for d in diag if d["rel"] >= onset - AXIS_TOL_S and d["np_act"] < d["np"]]
-    if backed is not None:
-        later = [d for d in diag if d["rel"] >= backed["rel"] and d["np_act"] >= d["np"]]
-        v["np_back"] = later[0]["rel"] if later else None
-    else:
-        v["np_back"] = None
+    pre_act = [d["np_act"] for d in diag if onset - PRE_WINDOW_S <= d["rel"] < onset]
+    base_act = max(statistics.multimode(pre_act)) if pre_act else None
+    v["base_act"] = base_act
+    drops = [d for d in diag if base_act is not None and d["rel"] >= onset - AXIS_TOL_S and d["np_act"] < base_act]
+    v["act_drops"] = len(drops)
+    back = None
+    if drops:
+        back = next((d for d in diag if d["rel"] >= max(restore, drops[0]["rel"]) and d["rel"] > drops[0]["rel"] and d["np_act"] >= base_act), None)
+    v["backed"] = back
+    v["np_back"] = back["rel"] if back else None
     v["refused"] = max([r["refused"] for r in rj] or [0])
     return v
 
@@ -316,8 +335,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         onset, restore = t_on, t_off
     if completed and row_end < onset_p + dur_p + SHORT_MARGIN_S:
         return void("VOID-SHORT", f"the transfer ended at {row_end:.1f} s, before onset + dur + {SHORT_MARGIN_S:.0f} s = {onset_p + dur_p + SHORT_MARGIN_S:.0f} s")
-    cv = _end_view(parsed_c, off_c, start, leg, onset)
-    sv = _end_view(parsed_s, off_s, start, leg, onset)
+    cv = _end_view(parsed_c, off_c, start, leg, onset, restore)
+    sv = _end_view(parsed_s, off_s, start, leg, onset, restore)
     ends = {"c": cv, "s": sv}
     st = stalled(cv["diag"], onset)
     if st is not None:
@@ -358,10 +377,14 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         v = ends[e]
         rv[e] = {"died": round(v["died"]["rel"], 2) if v["died"] else None, "back": round(v["backed"]["rel"], 2) if v["backed"] else None,
                  "np_drop_lines": len(v["np_drop"]), "np_back": round(v["np_back"], 2) if v["np_back"] else None, "gap": round(v["gap"], 2),
+                 "act_drops": v["act_drops"], "base_act": v["base_act"],
+                 "swap": round(v["swap"]["rel"], 2) if v["swap"] else None,
                  "back_lag": round(v["backed"]["rel"] - restore, 2) if v["backed"] else None,
                  "dwell": round(v["backed"]["rel"] - v["died"]["rel"], 2) if (v["backed"] and v["died"]) else None}
-        rb = v["backed"]["legs"][leg]["rj_bytes"] if v["backed"] else (v["rj"][-1]["legs"].get(leg, {}).get("rj_bytes") if v["rj"] else None)
-        rv[e]["rj_bytes"] = rb
+        upto = [r for r in v["rj"] if v["backed"] is None or r["rel"] <= v["backed"]["rel"] + v["gap"]] or v["rj"]
+        rv[e]["rj_bytes"] = upto[-1]["legs"].get(leg, {}).get("rj_bytes") if upto else None
+        rv[e]["gen"] = upto[-1]["legs"].get(leg, {}).get("gen") if upto else None
+        rv[e]["swaps"] = upto[-1]["legs"].get(leg, {}).get("swaps") if upto else None
     if pr.arm_gate(arm):
         # the gate witnesses (REPORT only; the stack's gate rows read the same fields): [HOFF] gate=on, hand_bind, fs_over (a STOP on the stack), the bbr_rs echo
         hs = [parsed_c["hoff"], parsed_s["hoff"]]
@@ -379,23 +402,23 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
 
     asked = [e for e in "cs" if ends[e]["died"] is not None]
     if stage in ("o2", "o1s"):
-        why, ok = [], True
+        # the return is the end's own np_act back to its pre-outage value: an end whose np_act never read the drop (fewer than NP_MIN_LINES lines below it) cannot say (UNKNOWN)
+        why, ok, blind = [], True, []
         for e in asked:
             v = ends[e]
             lim = bound + v["gap"]
+            if v["act_drops"] < NP_MIN_LINES:
+                blind.append(f"{e}: np_act read below its pre-outage value {v['base_act']} on {v['act_drops']} line(s), fewer than {NP_MIN_LINES}: the return cannot be read")
+                continue
             if v["backed"] is None:
                 ok = False
-                why.append(f"{e}: leg {leg} never came back (died {v['died']['rel']:.1f} s)")
+                why.append(f"{e}: np_act never back to {v['base_act']} (died {v['died']['rel']:.1f} s)")
                 continue
             lag = v["backed"]["rel"] - restore
             if lag > lim:
                 ok = False
-                why.append(f"{e}: back {lag:.2f} s after the restore, bound {bound:.2f} + sampling {v['gap']:.2f}")
-            if len(v["np_drop"]) >= NP_MIN_LINES:
-                if v["np_back"] is None or v["np_back"] - restore > lim:
-                    ok = False
-                    why.append(f"{e}: np_act not back to np within the bound (np_back {v['np_back']})")
-        put("return", ok, "; ".join(why) or f"asked {''.join(asked)}, back within {bound:.2f} s (+ sampling) of the restore " + ", ".join(f"{e} {rv[e]['back_lag']:.2f}" for e in asked))
+                why.append(f"{e}: np_act back {lag:.2f} s after the restore, bound {bound:.2f} + sampling {v['gap']:.2f}")
+        put("return", False if not ok else (None if blind else True), "; ".join(why) or "; ".join(blind) or f"asked {''.join(asked)}, np_act back within {bound:.2f} s (+ sampling) of the restore " + ", ".join(f"{e} {rv[e]['back_lag']:.2f}" for e in asked))
     if stage == "o2":
         cd = ends["c"]["died"]
         if cd is None:
@@ -467,17 +490,31 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
                 if dw > hi_b:
                     ok = False
                     why.append(f"c: dwell {dw:.2f} s above {hi_b:.2f}")
+        row["rep_vals"]["dwell_expected"] = f"H + delta_tick + 2 RTT = {H_S + 2 * rtt / 1000.0:.2f} + delta_tick, 0 <= delta_tick < {TICK_S:.0f}; server bounds [{H_S - 2 * TICK_S:.2f}, {H_S + 3 * TICK_S + 2 * rtt / 1000.0:.2f}]"
         put("dwell", ok, "; ".join(why) or "dwells " + ", ".join(f"{e} {rv[e]['dwell']:.2f}" for e in asked) + f" s (formula H + delta_tick + 2 RTT = {H_S + 2 * rtt / 1000.0:.2f} + delta_tick, 0 <= delta_tick < {TICK_S:.0f})")
-    # deaths: the named end's [RJ] deaths on the named leg is exactly 1 (a second death is a finding), and an end that saw the death at all saw it once.
+    # the swap witness: required where the cell gives the end its own dial or an incoming; elsewhere the REPORT-only witness (`no rejoin needed` is the sim's truth for the O1s c2s dead end)
+    req = swap_required(stage, direction)
     why = []
+    for e in req:
+        lg = ends[e]["rj"][-1]["legs"].get(leg, {}) if ends[e]["rj"] else {}
+        if not (lg.get("gen", 0) >= 1 and lg.get("swaps", 0) >= 1):
+            why.append(f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')} (no [RJ] line)" if not ends[e]["rj"] else f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')}, want both >= 1")
+    if req:
+        put("swap", not why, "; ".join(why) or "swap on " + "/".join(req) + ": gen and swaps >= 1")
+    row["rep_vals"]["swap_report"] = {e: (ends[e]["rj"][-1]["legs"].get(leg, {}).get("gen"), ends[e]["rj"][-1]["legs"].get(leg, {}).get("swaps")) if ends[e]["rj"] else None for e in "cs"}
+    row["rep_vals"]["no_rejoin_needed"] = [e for e in "cs" if e not in req and ends[e]["died"] is not None and ends[e]["swap"] is None]
+    # deaths: an end expected to die (both ends of O2 / O2s: the sim kills both; the named end of O1s) has exactly 1 [RJ] death on the leg (a second is a REFUTED clause, an end with no [RJ] line
+    # did not die); an end not expected to die (the O1s other end) has deaths 0 or no [RJ] line at all (absence is normal, never "never came back").
+    why = []
+    expect = ("c", "s") if stage in ("o2", "o2s") else ends_n
     for e in "cs":
         rj = ends[e]["rj"]
-        if not rj:
-            continue
-        fin = rj[-1]["legs"].get(leg, {}).get("deaths", 0)
-        if (e in ends_n and fin != 1) or fin > 1:
-            why.append(f"{e}: {fin} deaths on leg {leg} (want exactly 1{' at a named end' if e in ends_n else ', at most 1'})")
-    put("deaths", not why, "; ".join(why) or "deaths on leg %d: " % leg + ", ".join(f"{e} {ends[e]['rj'][-1]['legs'].get(leg, {}).get('deaths', 0)}" for e in "cs" if ends[e]["rj"]))
+        fin = rj[-1]["legs"].get(leg, {}).get("deaths", 0) if rj else 0
+        if e in expect and fin != 1:
+            why.append(f"{e}: {fin} deaths on leg {leg} (want exactly 1)" + ("" if rj else ", no [RJ] line"))
+        elif e not in expect and fin != 0:
+            why.append(f"{e}: {fin} deaths on leg {leg} at an end not expected to die (want 0)")
+    put("deaths", not why, "; ".join(why) or "deaths on leg %d: " % leg + ", ".join(f"{e} {ends[e]['rj'][-1]['legs'].get(leg, {}).get('deaths', 0) if ends[e]['rj'] else 'no [RJ]'}" for e in "cs"))
     # leg 1 untouched: every other leg of a two-leg cell shows deaths 0 and no generation / swap change over the row, at each end that prints [RJ]
     others = [i for i in range(len(pr.CELL_LEGS[pr.STAGE_CELL[stage]])) if i != leg]
     if others:
@@ -610,7 +647,8 @@ def exact_sign_flip_p(deltas):
 
 
 PAIR_METRICS = {"completed": lambda r: 1 if r.get("completed") else 0,
-                "returned": lambda r: 1 if any((r["rep_vals"].get(e) or {}).get("back") is not None for e in "cs") else 0}
+                "returned": lambda r: 1 if any((r["rep_vals"].get(e) or {}).get("back") is not None for e in "cs") else 0,
+                "swapped": lambda r: 1 if any((r["rep_vals"].get(e) or {}).get("swap") is not None for e in "cs") else 0}
 PAIRS = {"o2": (("SR1", "BR1"),), "o2s": (("S", "B"),), "o1s": (("S-c2s", "B-c2s"), ("S-s2c", "B-s2c"))}
 
 
@@ -633,7 +671,11 @@ def _fmt(r):
     for e in "cs":
         x = v.get(e)
         if x:
-            parts.append(f"{e}[died={x['died']} back={x['back']} lag={x['back_lag']} dwell={x['dwell']} np_drop={x['np_drop_lines']} rj_bytes={x['rj_bytes']}]")
+            parts.append(f"{e}[died={x['died']} np_back={x['np_back']} lag={x['back_lag']} dwell={x['dwell']} np_drop={x['np_drop_lines']} swap={x['swap']} gen={x['gen']} swaps={x['swaps']} rj_bytes={x['rj_bytes']}]")
+    if v.get("dwell_expected"):
+        parts.append("dwell_expected[" + v["dwell_expected"] + "]")
+    if v.get("no_rejoin_needed"):
+        parts.append("no_rejoin_needed=" + "".join(v["no_rejoin_needed"]))
     if v.get("rx"):
         parts.append("rx[" + " ".join(f"{k}={x}" for k, x in v["rx"].items()) + "]")
     if v.get("gate"):

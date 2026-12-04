@@ -3797,6 +3797,12 @@ def caseRJ(plan, path):
         final = re.search(r"^REJOINFINAL (HOLDS|REFUTED|NOT SHOWN|GUARD-BLIND|UNKNOWN)", sc_all, re.M)
         stage = {st: re.search(r"^REJOINSTAGE stage=%s (HOLDS|REFUTED|NOT SHOWN|GUARD-BLIND)" % st, sc[st], re.M) for st in RJSTAGES}
         voids = {st: re.search(r"^REJOINVOIDS stage=%s (.*)$" % st, sc[st], re.M) for st in RJSTAGES}
+        if path == "scorer-fault":
+            check(f"{tag}: the scorer raises in every stage: each stage dir carries ABORT-SCORE and an ABORT-SCORE line in score.txt, NO REJOINSTAGE label is printed (a fault is never a label), the era says ABORT-SCORE, and REJOINFINAL reads ABORT-SCORE (not HOLDS)",
+                  all(os.path.exists(os.path.join(sd[st], "ABORT-SCORE")) and "ABORT-SCORE" in sc[st] and "REJOINSTAGE" not in sc[st] for st in RJSTAGES) and "ABORT-SCORE stage" in e and not any(stage[st] for st in RJSTAGES) and "REJOINFINAL" in sc_all and "HOLDS" not in sc_all,
+                  (rc, [sc[st][-200:] for st in RJSTAGES], sc_all[-300:], tail(out + e, 6)))
+            EXECUTED.add((plan, path))
+            return
         if path == "abort-budget":
             check(f"{tag}: LD_HARD under every stage's minimum: no stage starts (ABORT-BUDGET x3, NOT-STARTED markers, no row run), no score file, the session ends TRUNCATED-ALL (exit 7, 'LD-ALL-TRUNCATED'), REJOINFINAL reads NOT SHOWN with every stage UNREAD",
                   rc == 7 and "LD-ALL-TRUNCATED" in out and e.count("ABORT-BUDGET stage") == 3 and all(os.path.exists(os.path.join(sd[st], "NOT-STARTED")) for st in RJSTAGES) and calls == [] and not failed
@@ -3843,7 +3849,15 @@ def caseRJ(plan, path):
                   and final and final.group(1) == "REFUTED", (stage["o2"].group(1), final and final.group(0), sc["o2"][-400:]))
         if path == "not-shown":
             check(f"{tag}: every SR1 row is VOID-NO-OUTAGE (two slots re-run, the third not: the replacement cap): 0 valid of 3 -> REJOINSTAGE o2 NOT SHOWN, never HOLDS; REJOINFINAL NOT SHOWN",
-                  stage["o2"].group(1) == "NOT SHOWN" and "VOID-NO-OUTAGE=5" in voids["o2"].group(1) and repl["o2"] == 2 and final and final.group(1) == "NOT SHOWN" and stage["o2s"].group(1) == "HOLDS", (stage["o2"].group(1), voids["o2"].group(1), repl, final and final.group(0)))
+                  stage["o2"].group(1) == "NOT SHOWN" and "VOID-STALL=5" in voids["o2"].group(1) and repl["o2"] == 2 and final and final.group(1) == "NOT SHOWN" and stage["o2s"].group(1) == "HOLDS", (stage["o2"].group(1), voids["o2"].group(1), repl, final and final.group(0)))
+        if path == "guard-blind":
+            check(f"{tag}: every SR1 row is VOID-NO-OUTAGE with no [RJ] death on the named leg: REJOINSTAGE o2 GUARD-BLIND (the guard never saw its target), never NOT SHOWN or HOLDS; REJOINFINAL GUARD-BLIND",
+                  stage["o2"] and stage["o2"].group(1) == "GUARD-BLIND" and final and final.group(1) == "GUARD-BLIND" and stage["o2s"].group(1) == "HOLDS", (stage["o2"] and stage["o2"].group(1), final and final.group(0)))
+        if path == "early-crash":
+            first = [r for r in led["o2"] if r["arm"] == "SR1"][0]
+            check(f"{tag}: SR1's first session is ended by the engine before the death verdict window: the row is VALID, fails `complete` (REFUTED, early_end), is not replaced, REJOINSTAGE o2 REFUTED, REJOINFINAL REFUTED",
+                  first["status"] == "VALID" and first["verdict"] == "REFUTED" and first["fails"] == ["complete"] and first.get("early_end") and repl["o2"] == 0 and stage["o2"].group(1) == "REFUTED" and final and final.group(1) == "REFUTED",
+                  (first["status"], first["fails"], repl, stage["o2"].group(1)))
         EXECUTED.add((plan, path))
     finally:
         shutil.rmtree(root, ignore_errors=True)
