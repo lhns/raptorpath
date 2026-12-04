@@ -203,6 +203,7 @@ struct SendRing {
 }
 
 impl SendRing {
+    #[cfg(test)]
     fn len(&self) -> usize {
         self.buf.len()
     }
