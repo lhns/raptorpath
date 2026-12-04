@@ -10,7 +10,9 @@ instead of per-plan constants. It reuses plan69's table machinery (the rotated i
     plan_offbulk.py seat <registration.md> <arm>       BASE | CAND
     plan_offbulk.py budget <registration.md> [<stages>]   the section 7 seconds: typical, registered worst case, LD_HARD offset, sessions
 
-Arms: B = BASE (main at the merge base), C = CAND; with a default-off arm: B, Z (CAND, arm off) and G (CAND, arm on). 12 groups per cell (12 + 12), seeds 42 and 7; the confirmation run 43 and 8."""
+Arms: B = BASE (main at the merge base), C = CAND; with a default-off arm: B, Z (CAND, arm off) and G (CAND, arm on). 12 groups per cell (12 + 12), seeds 42 and 7; the confirmation run 43 and 8.
+Batch-1 registration options (all absent in older registrations, which parse and plan as before): `Arms: B, C` | `B, P, C`; `Stage E: R2` (6 plain + 6 twin rows per arm with a twin, seats BASET and CANDT, arms BT / CT);
+`Row witnesses: gate, ack-merge`; `Sessions: 1 = G, GZ, E (replacements 3, hard 3.5); 2 = ...`; `Seat strings: BASE forbid a,b | MID need c forbid d | ...`; a bound's owner `swp@<member>`; member keywords `stat`, `ran-via`."""
 import json
 import os
 import random
@@ -529,6 +531,8 @@ def parse_members(text):
     -> [{name, law, arms, conds, fixes, readouts}] in stack order; [] when the bullet is absent (a single change).
       token   the gauge as the engine prints it: `ifd=`, or a per-path multi-field token written with `<i>` (`ldm<i>=`, read by offbulk_gauge.read_field on the data-sender [DIAG] line); `field N` is the 1-based
               `/` field the law reads (the row key is `ldm<i>[2]`). `direction` is the registered direction of S against B.
+      stat    the row statistic of the gauge: `median` / `max` over the post-boot data-sender ticks (`infl=`, the top-level sum over paths; offbulk_b1.row_stat), `last` (default) the last tick (cumulative tokens)
+      ran-via a registered witness the "ran" condition reads instead of the gauge's value: `charge-paths` (the retransmit path fired on the row; the margin half has no token and is reported unread)
       on      the arms that print it (a member's tokens are absent on BASE and S-1 rows when the member is the stack's last: `on C`); a row of another arm is not checked and the comparison reads BASE's value as 0
               (the registration names BASE's reading of the same quantity, 4.1). Default: every arm (the gauge landed on main first).
       also    a further condition the gauge must hold on the arms it is `on`, at the named stages (`stages <letters>`) or stage-cells (`cells A/c8-100[,..]`) only. The loss-feed member's `ld<i>= field 1 ran > 0 cells A/c8-100`: evictions happen where the quinn buffer fills (c8), NOT at stage E (E is the store's eviction, a different thing)."""
@@ -679,6 +683,8 @@ def session_stages(reg):
         out = {"offbulk-1": list(G_STAGES), "offbulk-2": core, "offbulk-3": ext}
     else:
         out = {"offbulk-1": ["G"] + core, "offbulk-2": ext}
+    if is_batch(reg) and not has_mid(reg):      # no S-1 arm: no GZ stage (B against S-1)
+        out = {k: [x for x in v if x != "GZ"] for k, v in out.items()}
     if os.environ.get("LD_OB_AA") == "1":      # the A/A calibration (both arms one binary): the Bulk stage G compares BASE with main and refuses equal binaries, and the question is not asked of an unchanged build
         only = [x for x in os.environ.get("LD_OB_AA_STAGES", "").replace(",", "").upper()]      # the calibration asks one question (the windowed clause at A c8): LD_OB_AA_STAGES=A runs A alone
         out = {k: [s for s in v if s not in G_STAGES and (not only or s in only)] for k, v in out.items()}      # G and GZ both: neither asks anything of an unchanged build
