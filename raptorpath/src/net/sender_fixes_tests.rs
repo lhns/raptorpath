@@ -25,7 +25,7 @@ fn policy(hint: ProtocolHint, taper_cadence: bool) -> SenderPolicy {
 fn taper_cadence_refreshes_on_count_and_age_at_every_shape() {
     for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
         let on = policy(hint, true);
-        assert!(!taper_recompute_for(&on, false, 0, 0, 50_000), "{hint:?}: a cold cache misses");
+        assert!(taper_recompute_for(&on, false, 0, 0, 50_000), "{hint:?}: a cold cache misses");
         assert!(!taper_recompute_for(&on, true, 1, 100, 50_000), "{hint:?}: warm, inside bound and age");
         assert!(!taper_recompute_for(&on, true, 63, 49_999, 50_000), "{hint:?}: last symbol of the bound");
         assert!(taper_recompute_for(&on, true, 64, 100, 50_000), "{hint:?}: the bound refreshes");
