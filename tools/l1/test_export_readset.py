@@ -53,6 +53,10 @@ OPTIONAL_UNSHIPPED = {
     "docs/l1-raw/s63/rep63-diag-ld.tgz": "test_harness64.py: `if os.path.exists` guarded",
     "docs/l1-raw/s64/s64-session.tgz": "test_harness64.py: `if os.path.exists` guarded",
     "docs/l1-raw/s65/s65-session.tgz": "test_s51.py: `if os.path.exists` guarded",
+    "docs/l1-raw/hoff69/69a/g2/host-score.txt": "s69c_report.py: cited in a comment and a printed note as a reference, never read",
+    "docs/l1-raw/hoff69/69b/rt/ld.log": "155 KB; cited in a test_plan69c.py comment (its numbers are inlined) and read only by the host-side fixture generator mk_offbulk_fixtures.py, whose output ships",
+    "docs/l1-raw/hoff69/post/ltruth.py": "truth_check.py: named as the reference reader in a docstring; the file is not in this tree (branch lossfeed-design)",
+    "docs/l1-raw/hoff69/post/stage69b.py": "s69c_report.py: named in a docstring (ranksum_p reference); not in this tree",
 }
 
 
