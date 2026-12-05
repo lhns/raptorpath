@@ -66,7 +66,7 @@ check("battery: RWM_PLACE_T, RWM_HOFF_GATE and RWM_BBR_PROBERTT_ROUNDS are in th
 check("battery (ADR-0086): the timer variants are scrubbed too (command and header echo); the machine pins sit before the arm env, so an arm's own value wins",
       "-u RWM_HOFF_TIMER_WANTED -u RWM_HOFF_TIMER_FOLLOW" in battery and "every arm env -u RWM_HOFF_TIMER_WANTED RWM_HOFF_TIMER_FOLLOW" in battery
       and '"${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"' in battery and "machine=$MACHINE" in battery)
-_valid = re.search(r'case "\$PLAN" in obG[|](60a\|[^)]*?)\) ;;', battery)      # obG is accepted ahead of the list: it is plan 41d's stage under its own machine-table id
+_valid = re.search(r'case "\$PLAN" in (60a\|[^)]*?)\) ;;', battery)      # obG (plan 41d's off-Bulk stage under its own machine-table id) is accepted by the group stopper above the list, like the P61 / P62 / P67 groups
 _mach = re.search(r'case "\$PLAN" in\s+(67a\|[^)]*?)\) MACHINE=legacy', battery)
 _grouped = {"67a", "67r", "67p", "67o", "67d", "62r0", "62a", "61a", "61b",      # accepted by the P61 / P62 / P67 groups above the plan list
             "69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc", "stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"}      # and by the plan-69 / stack groups (all legacy: they predate the flip)
