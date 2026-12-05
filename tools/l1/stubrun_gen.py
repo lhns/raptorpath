@@ -986,9 +986,10 @@ def add69(rl, seat, fam, paced=False):
         if not os.path.exists(marker):
             open(marker, "w").close()
             gate = False
-    if os.environ.get("RWM_QUIC_CC") is None and not os.environ.get("RWM_HOFF_GATE") and "gateonz" in bad:
+    z_arm = os.environ.get("RWM_QUIC_CC") in (None, "bbr") and os.environ.get("RWM_HOFF_GATE") in (None, "", "0")      # the Z arm: no controller or gate of its own (the declared legacy machine pins bbr / 0, ADR-0086)
+    if z_arm and "gateonz" in bad:
         gate = True
-    if os.environ.get("RWM_QUIC_CC") is None and not os.environ.get("RWM_HOFF_GATE") and "gateonzonce" in bad:      # plan 69c: only the FIRST Z invocation of the session prints gate=on (its replacement is right: a void, not a stop)
+    if z_arm and "gateonzonce" in bad:      # plan 69c: only the FIRST Z invocation of the session prints gate=on (its replacement is right: a void, not a stop)
         marker = os.path.join(TMP, "gateonzonce-%s" % os.environ.get("LD_WITNESS69", ""))
         if not os.path.exists(marker):
             open(marker, "w").close()

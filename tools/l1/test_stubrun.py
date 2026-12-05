@@ -2915,7 +2915,7 @@ def expect_calls68(rows):
         e = dict(x.split("=", 1) for x in plan68.arm_env(cell, arm))
         ca, cb, mode = sp3.CELL_SPEC[cell][:3]
         out.append([ca, cb, plan68.arm_hint(arm), str(plan68.arm_bytes(cell, arm)), mode, "timeout=%d" % plan68.arm_timeout(cell, arm), "rate=" + e.get("RWM_PERF_RATE_MBIT", "unset"),
-                    "burst=" + e.get("RWM_PERF_BURST", "unset"), "reliable=" + e.get("RWM_C_RELIABLE", "unset"), "diag=" + e["RWM_DIAG"], "qcc=" + e.get("RWM_QUIC_CC", "unset"), "hoff=" + e.get("RWM_HOFF_GATE", "unset"),
+                    "burst=" + e.get("RWM_PERF_BURST", "unset"), "reliable=" + e.get("RWM_C_RELIABLE", "unset"), "diag=" + e["RWM_DIAG"], "qcc=" + e.get("RWM_QUIC_CC", "bbr"), "hoff=" + e.get("RWM_HOFF_GATE", "0"),
                     "bindir=" + ("bin-base" if plan68.seat_of(arm) == "BASE" else "bin")])
     return out
 
@@ -2989,7 +2989,7 @@ def case68(plan, path):
             if plan == "68u":
                 check(f"{tag}: the rehearsal ran the four smoke rows (XW2, YW2, RW2, GW2) on their seats with their own env (the BASE seat runs bbr_rs without and with the gate, the CAND seat likewise; every row carries RWM_PERF_BURST=20/33+126000 and no rate), no battery, REHEARSAL-PASS persisted",
                       len(rows) == 4 and not os.path.exists(os.path.join(stage, "ld.log")) and os.path.exists(os.path.join(stage, "REHEARSAL-PASS")) and calls == expect_calls68(smoke_rows)
-                      and [c[-3:] for c in calls] == [["qcc=bbr_rs", "hoff=unset", "bindir=bin-base"], ["qcc=bbr_rs", "hoff=1", "bindir=bin-base"], ["qcc=bbr_rs", "hoff=unset", "bindir=bin"], ["qcc=bbr_rs", "hoff=1", "bindir=bin"]]
+                      and [c[-3:] for c in calls] == [["qcc=bbr_rs", "hoff=0", "bindir=bin-base"], ["qcc=bbr_rs", "hoff=1", "bindir=bin-base"], ["qcc=bbr_rs", "hoff=0", "bindir=bin"], ["qcc=bbr_rs", "hoff=1", "bindir=bin"]]
                       and all(c[6:8] == ["rate=unset", "burst=20/33+126000"] for c in calls), (len(rows), calls[:4]))
             else:
                 check(f"{tag}: the rehearsal ran the three smoke rows (YK2, GK2, TK2): GATE on the BASE seat, GATE and its twin on the CAND seat, no battery, REHEARSAL-PASS persisted",
@@ -3012,7 +3012,7 @@ def case68(plan, path):
         if rehearse and plan == "68r":
             check(f"{tag}: the rehearsal ran the six smoke rows (GK2, QK2, BLR, GLR, BPC, GPC) on their seats with their own env (Q: the gate, quinn's own BBR; the paced rows carry the pacing rate), no battery, REHEARSAL-PASS persisted",
                   len(rows) == 6 and not os.path.exists(os.path.join(stage, "ld.log")) and os.path.exists(os.path.join(stage, "REHEARSAL-PASS")) and calls == expect_calls68(smoke_rows)
-                  and [c[-3:] for c in calls][:2] == [["qcc=bbr_rs", "hoff=1", "bindir=bin"], ["qcc=unset", "hoff=1", "bindir=bin"]] and calls[2][-1] == "bindir=bin-base" and calls[2][6] != "rate=unset", (len(rows), calls[:3]))
+                  and [c[-3:] for c in calls][:2] == [["qcc=bbr_rs", "hoff=1", "bindir=bin"], ["qcc=bbr", "hoff=1", "bindir=bin"]] and calls[2][-1] == "bindir=bin-base" and calls[2][6] != "rate=unset", (len(rows), calls[:3]))
             ldr = led56(stage, "smoke.log")
             check(f"{tag}: the six smoke rows carry their t68 and [HOFF] lines and none is VOID-RC / WITNESS-FAIL", len(ldr) == 6 and all(r.get("t68") and not r.get("t68_error") and r["t68"]["hoff"]["n_lines"] > 0 for r in ldr)
                   and all(r["status"] == "LIVE" for r in ldr), [(r["arm"], r["status"], r["problems"]) for r in ldr])
@@ -3021,7 +3021,7 @@ def case68(plan, path):
         if rehearse:
             check(f"{tag}: the rehearsal ran one row per arm (B, R, G on K2: bindir bin-base, bin, bin; R4 with RWM_QUIC_CC and no gate, GATE with both), no battery (no ld.log), REHEARSAL-PASS persisted",
                   len(rows) == 3 and not os.path.exists(os.path.join(stage, "ld.log")) and os.path.exists(os.path.join(stage, "REHEARSAL-PASS")) and calls == expect_calls68(smoke_rows)
-                  and [c[-3:] for c in calls] == [["qcc=unset", "hoff=unset", "bindir=bin-base"], ["qcc=bbr_rs", "hoff=unset", "bindir=bin"], ["qcc=bbr_rs", "hoff=1", "bindir=bin"]], (len(rows), calls[:3]))
+                  and [c[-3:] for c in calls] == [["qcc=bbr", "hoff=0", "bindir=bin-base"], ["qcc=bbr_rs", "hoff=0", "bindir=bin"], ["qcc=bbr_rs", "hoff=1", "bindir=bin"]], (len(rows), calls[:3]))
             ldr = led56(stage, "smoke.log")
             check(f"{tag}: the three smoke rows carry their t68 and [HOFF] lines and none is VOID-RC / WITNESS-FAIL", len(ldr) == 3 and all(r.get("t68") and not r.get("t68_error") and r["t68"]["hoff"]["n_lines"] > 0 for r in ldr)
                   and all(r["status"] == "LIVE" for r in ldr), [(r["arm"], r["status"], r["problems"]) for r in ldr])
@@ -4316,7 +4316,9 @@ def case69(plan, path):
             txt = open(bt, newline="", encoding="utf-8").read()
             assert txt.count("-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS") == 1
             with open(bt, "w", newline="", encoding="utf-8") as fh:
-                fh.write(txt.replace("-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS", "-u RWM_BBR_PROBERTT_ROUNDS"))
+                # the machine pin (ADR-0086: this plan is `legacy`, RWM_HOFF_GATE=0 after the scrub) would hide the leak too: the mutant drops both
+                assert txt.count("MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0)") == 2
+                fh.write(txt.replace("-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS", "-u RWM_BBR_PROBERTT_ROUNDS").replace("MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0)", "MACHINE_ENV=()"))
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse or path in ("scrub", "scrub-mutant"), extra_env=extra)
         e = era(sb)
         run_dir = os.path.join(sb["root"], "run")
@@ -4383,9 +4385,9 @@ def case69(plan, path):
             led2 = led56(os.path.join(run_dir, "g2"), "smoke.log")
             if path == "scrub":
                 check(f"{tag}: with RWM_HOFF_GATE injected into the battery's environment (the launch env leaking the arm) every BASE (B) row's driver env still has no gate, the G rows have it, the smoke passes",
-                      rc == 0 and b_hoff == {"hoff=unset"} and {c[-2] for c in g1calls if c[-1] == "bindir=bin-CAND"} == {"hoff=1"} and "SMOKE-PASS" in smoke_text(os.path.join(run_dir, "g1")), (rc, g1calls[:4], tail(e, 4)))
+                      rc == 0 and b_hoff == {"hoff=0"} and {c[-2] for c in g1calls if c[-1] == "bindir=bin-CAND"} == {"hoff=1"} and "SMOKE-PASS" in smoke_text(os.path.join(run_dir, "g1")), (rc, g1calls[:4], tail(e, 4)))
             else:
-                check(f"{tag}: red: with `-u RWM_HOFF_GATE` removed from the battery the same injection reaches the B rows (driver env hoff=1) and turns the gate on in the Z row of G2 (the CAND binary with no arm env: void, gate=on on Z), so the rehearsal fails",
+                check(f"{tag}: red: with `-u RWM_HOFF_GATE` and the legacy machine pin removed from the battery the same injection reaches the B rows (driver env hoff=1) and turns the gate on in the Z row of G2 (the CAND binary with no arm env: void, gate=on on Z), so the rehearsal fails",
                       rc == 5 and b_hoff == {"hoff=1"} and any(r["arm"] == "CAND" and any("gate=on on Z" in x for x in r["problems"]) for r in led2) and "ABORT-SMOKE" in e, (rc, g1calls[:4], [(r["arm"], r["problems"]) for r in led][:3]))
             EXECUTED.add((plan, path))
             return
@@ -4445,8 +4447,8 @@ def case69(plan, path):
                 n_b = sum(len(plan69.smoke_table(st)) for st in plan69.stages("69b"))
                 check(f"{tag}: the rehearsal ran a BASE row and a CAND row on each of c1s, c1d, c2, c8 (G1, G on the CAND seat with bbr_rs and the gate) and a BASE and a CAND row on c2 (G2: Z, no arm env), no battery, every smoke check SMOKE-PASS with all 22 clause fields non-null",
                       len(rows) == n_rows + n_b and all("SMOKE-PASS" in smoke_text(os.path.join(run_dir, st)) for st in stages) and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in stages)
-                      and [c[-3:] for c in calls[:8]] == [["qcc=unset", "hoff=unset", "bindir=bin-BASE"], ["qcc=bbr_rs", "hoff=1", "bindir=bin-CAND"]] * 4
-                      and [c[-3:] for c in calls[8:10]] == [["qcc=unset", "hoff=unset", "bindir=bin-BASE"], ["qcc=unset", "hoff=unset", "bindir=bin-CAND"]], (len(rows), calls[:3], calls[8:]))
+                      and [c[-3:] for c in calls[:8]] == [["qcc=bbr", "hoff=0", "bindir=bin-BASE"], ["qcc=bbr_rs", "hoff=1", "bindir=bin-CAND"]] * 4
+                      and [c[-3:] for c in calls[8:10]] == [["qcc=bbr", "hoff=0", "bindir=bin-BASE"], ["qcc=bbr", "hoff=0", "bindir=bin-CAND"]], (len(rows), calls[:3], calls[8:]))
                 led = ledger("g1", "smoke.log") + ledger("g2", "smoke.log")
                 import s69_score
                 check(f"{tag}: every smoke row is LIVE, carries its witness readings (gate=on only on the G rows, no [QCC] block on Z) and none of the cell's clause fields is null (22 over the four cells in G1)",
@@ -4458,7 +4460,7 @@ def case69(plan, path):
                 check(f"{tag}: the rehearsal ran the smoke of every stage (one row per arm: K B/G/R4, A and RT B/G/Z, L and P B/G with B on BASE-P) on its seat with its own env, no battery, every smoke SMOKE-PASS",
                       len(rows) == 10 + sum(len(t) for _, t in smk) and all("SMOKE-PASS" in smoke_text(os.path.join(run_dir, st)) for st in stages) and not any(os.path.exists(os.path.join(run_dir, st, "ld.log")) for st in stages)
                       and [c[-1] for c in calls[10:]] == ["bindir=bin-%s" % plan69.seat_of(plan69.STAGE_PLAN[st], a) for st, t in smk for _, _, a, _, _ in t]
-                      and [c[-2] for c in calls[10:]] == ["hoff=1" if a == "G" else "hoff=unset" for st, t in smk for _, _, a, _, _ in t], (len(rows), calls[:6]))
+                      and [c[-2] for c in calls[10:]] == ["hoff=1" if a == "G" else "hoff=0" for st, t in smk for _, _, a, _, _ in t], (len(rows), calls[:6]))
             EXECUTED.add((plan, path))
             return
         # ── a launch ──
@@ -4497,7 +4499,7 @@ def case69(plan, path):
                   {st: len(rows_by[st]) for st in stages})
             calls_exp = [x for st in stages for x in exp[st]]
             check(f"{tag}: the driver saw every slot in order with the arm's own env and seat binary (B: neither controller override nor gate; G: both; R4: bbr_rs only; Z: neither, on the CAND binary; B on BASE-P in L and P)",
-                  [c[-3:] for c in calls] == [["qcc=bbr_rs" if a in ("G", "R4") else "qcc=unset", "hoff=1" if a == "G" else "hoff=unset",
+                  [c[-3:] for c in calls] == [["qcc=bbr_rs" if a in ("G", "R4") else "qcc=bbr", "hoff=1" if a == "G" else "hoff=0",
                                                                                                                                           "bindir=bin-%s" % plan69.seat_of(plan69.STAGE_PLAN[st], a)] for st in stages for _, _, a, _, _ in exp[st]], len(calls))
             reports = {st: score(st) for st in stages}
             check(f"{tag}: every stage's report is REPORTED-ONLY (a REPORT69 line, READ69 / RATIO69 lines, no PASS / FAIL / VERDICT token), K prints the G/R4 and R4/B ratios and their TOL69 lines, A and RT the Z-against-B TOL69 lines",
@@ -4713,10 +4715,10 @@ def case69c(plan, path):
                 hoff = {c["hoff"] for c in calls9}
                 if path == "scrub":
                     check(f"{tag}: with the twelve controller knobs and RWM_HOFF_GATE injected into the battery's environment (a launch env leaking an arm) no driver call of G3, Z, D or C sees any of them, the smoke passes",
-                          rc == 0 and leaked == {"0"} and hoff == {"unset"} and len(calls9) == n_calls and "LD-ALL-REHEARSAL-DONE" in out, (rc, leaked, hoff, len(calls9), n_calls, tail(e, 4)))
+                          rc == 0 and leaked == {"0"} and hoff == {"0"} and len(calls9) == n_calls and "LD-ALL-REHEARSAL-DONE" in out, (rc, leaked, hoff, len(calls9), n_calls, tail(e, 4)))
                 else:
                     check(f"{tag}: red: with the 69c scrub line disabled the same injection reaches every row (12 leaked knobs per driver call, the gate is still scrubbed): this test would catch a scrub that did not run",
-                          leaked == {"12"} and len(calls9) == n_calls and hoff == {"unset"}, (rc, leaked, hoff, len(calls9)))
+                          leaked == {"12"} and len(calls9) == n_calls and hoff == {"0"}, (rc, leaked, hoff, len(calls9)))
                 EXECUTED.add((plan, path))
                 return
             # "rehearse"
@@ -4728,7 +4730,7 @@ def case69c(plan, path):
             want, want_bytes = [], []
             for st, c_, a_ in exp_env:
                 kind = plan69.ARM_KIND.get({"BASE": "B", "CAND": "R4"}.get(a_, a_), a_)
-                want.append(["qcc=bbr_rs" if kind == "R4" else "qcc=unset", "hoff=unset", "bindir=bin-BASE" if kind == "B" else "bindir=bin-CAND"])
+                want.append(["qcc=bbr_rs" if kind == "R4" else "qcc=bbr", "hoff=0", "bindir=bin-BASE" if kind == "B" else "bindir=bin-CAND"])
                 want_bytes.append({"d": "100000000", "c": "5000000000"}.get(st) or ("600000000" if c_ in ("c2-100", "c8-100") else "400000000"))
             check(f"{tag}: the driver saw every smoke row in order (G3: B on BASE, R4 = bbr_rs alone and Z with no env on CAND, never the gate; D and C likewise) at its size: 400 / 600 MB, D 100 MB Realtime, C 5 GB",
                   [c[-3:] for c in calls] == want and [c[3] for c in calls] == want_bytes, (len(calls), n_calls, [c[-3:] for c in calls][:3], want[:3]))
@@ -4798,7 +4800,7 @@ def case69c(plan, path):
             check(f"{tag}: G3's ledger holds exactly its table's slots in the registered order (plan 41d's rows with the Z rows interleaved as P69ROWs of plan 69cz, none in the P38ROW pools), both stages end DONE, the session ends DONE",
                   seq[0] == exp["g3"] and not any(json.loads(ln[7:])["arm"] == "Z" for ln in ordered if ln.startswith("P38ROW ")) and all(json.loads(ln[7:])["plan"] == "69cz" for ln in ordered if ln.startswith("P69ROW "))
                   and os.path.exists(os.path.join(run_dir, "g3", "DONE")) and seq[1] == exp["d"] and os.path.exists(os.path.join(run_dir, "d", "DONE")) and rc == 0 and "LD-ALL-DONE" in out, (rc, len(seq[0]), len(exp["g3"]), tail(e, 6)))
-            want = [["qcc=bbr_rs" if a_ == "CAND" else "qcc=unset", "hoff=unset", "bindir=bin-BASE" if a_ == "BASE" else "bindir=bin-CAND"] for _, a_, _, _ in exp["g3"]]
+            want = [["qcc=bbr_rs" if a_ == "CAND" else "qcc=bbr", "hoff=0", "bindir=bin-BASE" if a_ == "BASE" else "bindir=bin-CAND"] for _, a_, _, _ in exp["g3"]]
             check(f"{tag}: the driver saw every G3 slot with the arm's own env and seat binary (B: neither controller override nor gate, on BASE; R4: bbr_rs alone; Z: neither, on CAND's binary) and never RWM_HOFF_GATE",
                   [c[-3:] for c in calls[:len(want)]] == want, (calls[:3], want[:3]))
             sg = score("g3")
@@ -4822,7 +4824,7 @@ def case69c(plan, path):
         if path == "full":
             check(f"{tag}: C's ledger holds exactly its table's slots in the registered order (c1s then c1d per group, the pair B, R4 / R4, B), every row LIVE on its seat's binary at 5 GB, the stage ends DONE; the clean stub reads WITNESS69C UNREAD (B shows no collapse, no latched minimum), never MET",
                   seq == exp and all(r["status"] == "LIVE" and r["bytes"] == 5000000000 for r in rows_c) and os.path.exists(os.path.join(run_dir, "c", "DONE")) and rc == 0 and w_line and w_line.group(1) == "UNREAD" and "WITNESS69C-CELL c1s-400 UNREAD" in sc_ and "POWER69C" in sc_
-                  and "R2B69C c1d-400 R4:" in sc_ and [c[-3:] for c in calls] == [["qcc=bbr_rs" if a_ == "R4" else "qcc=unset", "hoff=unset", "bindir=bin-BASE" if a_ == "B" else "bindir=bin-CAND"] for _, a_, _, _ in exp], (rc, len(seq), len(exp), sc_[-600:], tail(e, 5)))
+                  and "R2B69C c1d-400 R4:" in sc_ and [c[-3:] for c in calls] == [["qcc=bbr_rs" if a_ == "R4" else "qcc=bbr", "hoff=0", "bindir=bin-BASE" if a_ == "B" else "bindir=bin-CAND"] for _, a_, _, _ in exp], (rc, len(seq), len(exp), sc_[-600:], tail(e, 5)))
         elif path in ("c-met", "c-notmet", "c-qrn"):
             want_ = {"c-met": "MET", "c-notmet": "NOT MET", "c-qrn": "UNREAD"}[path]
             why = {"c-met": "B collapses on every row (R2b above 0.25), R4 never does, R4's last qmin_us is 300 us and qrn 3 on every row: MET at both cells",
