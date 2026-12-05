@@ -115,6 +115,10 @@ check("min-stage = max(1800, the stage's WORST-case seconds + 600), not the typi
 check("min-stage covers the stage's worst case plus the replacement allowance for every stage (the review's defect: a stage could start on its typical time and run out)", all(pr.min_stage_s(x) > pr.stage_worst_s(x) for x in pr.STAGES))
 rc, out = cli("budget-report")
 check("budget-report lists the session, every stage and the order seed", out.count("REJOIN-BUDGET") == 6 and "worst=10787" in out and "hard_offset=12000" in out and "stage=o1v rows=9 row_s=132" in out and "order_seed=7081" in out)
+rc2, out2 = cli("budget-report", "rejoin-2")
+check("session rejoin-2 = stage T then the four outage stages: budget 11987 (rejoin-1's 10787 + T's 1200), hard offset 13200 (the rule's value; rejoin-1 stays 12000), rehearsal 3192, every stage reachable in order, the report lists t and o1v",
+      cli("stages", "rejoin-2") == (0, "t o2 o2s o1s o1v") and cli("budget", "rejoin-2") == (0, "11987") and cli("hard-offset", "rejoin-2") == (0, "13200") == (0, str(pr.offset_rule_s(pr.worst_s("rejoin-2")))) and cli("hard-offset", "rejoin-1") == (0, "12000")
+      and cli("budget", "rejoin-2-rehearsal") == (0, "3192") and "hard_offset=13200 session=rejoin-2" in out2 and "stage=t " in out2 and "stage=o1v rows=9" in out2 and all("ok" in ln for ln in cli("reachable", "rejoin-2")[1].splitlines()), out2)
 # ── seams ──
 check("seams: none at the registered design; an env seam or a shrunk constant is named", cli("seams") == (0, "") and "LD_ROW_BYTES" in cli("seams", env={"LD_ROW_BYTES": "1"})[1])
 check("N_O2_SG is registered and a shrunk value is a seam", pr.REGISTERED["N_O2_SG"] == 6)

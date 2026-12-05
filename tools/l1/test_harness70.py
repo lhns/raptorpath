@@ -68,10 +68,15 @@ check("battery (ADR-0086): the timer variants are scrubbed too (command and head
       and '"${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"' in battery and "machine=$MACHINE" in battery)
 _valid = re.search(r'case "\$PLAN" in (60a\|[^)]*?)\) ;;', battery)
 _mach = re.search(r'case "\$PLAN" in\s+(67a\|[^)]*?)\) MACHINE=legacy', battery)
-_grouped = {"67a", "67r", "67p", "67o", "67d", "62r0", "62a", "61a", "61b"}      # accepted by the P61 / P62 / P67 groups above the plan list
+_grouped = {"67a", "67r", "67p", "67o", "67d", "62r0", "62a", "61a", "61b",      # accepted by the P61 / P62 / P67 groups above the plan list
+            "69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc", "stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"}      # and by the plan-69 / stack groups (all legacy: they predate the flip)
+_new = re.search(r'(rjO2\|[^)]*?)\) MACHINE=new', battery)
 check("battery (ADR-0086): the machine table lists exactly the plan ids the battery accepts (a plan not in it aborts ABORT-PLAN, fail closed)",
-      bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) and "has no declared machine" in battery,
+      bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) | {"41d"} and "has no declared machine" in battery,
       (_valid.group(1) if _valid else None, _mach.group(1) if _mach else None))
+check("battery (ADR-0086): the rejoin and off-Bulk stage plans are the `new` machine (bbr_rs + gate, the flipped default), and plan 41d is `new` only inside the off-Bulk guard (LD_OB=1: its stage G), legacy everywhere else",
+      bool(_new) and set(_new.group(1).split("|")) == {"rjO2", "rjO2s", "rjO1s", "rjO1v", "obA", "obR", "obP", "obM", "obL", "obE", "obC"}
+      and re.search(r'41d\) if \[ "\$\{LD_OB:-\}" = 1 \]; then MACHINE=new; MACHINE_ENV=\(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1\); else MACHINE=legacy; MACHINE_ENV=\(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0\); fi', battery) is not None, _new and _new.group(1))
 for _f in ("perf_rwm_c.sh", "lib.sh"):
     check(f"{_f}: no global legacy pin (rwm_legacy_pin and RWM_NO_LEGACY_PIN are gone)", "rwm_legacy_pin" not in open(os.path.join(HERE, _f), encoding="utf-8").read() and "RWM_NO_LEGACY_PIN" not in open(os.path.join(HERE, _f), encoding="utf-8").read())
 _tm = open(os.path.join(HERE, "tail_matrix.sh"), encoding="utf-8").read()
@@ -259,13 +264,13 @@ check("no stage C left: scorer and table module carry none of its names", not re
 
 # ═══ 5. the shell side ═══
 check("battery: plan 70a is accepted, rides P38 + PCAND, instrument env RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150, KEEP_PAT keeps [FWDENV], bytes/timeout/hint/env from plan70.py armspec",
-      "|43b|70a|46|48|52|53|54b|63|64|65) ;;" in battery and 'P70=1; P38=1; PCAND=1' in battery and "INSTR_ENV=(RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150)" in battery and "./plan70.py armspec" in battery and "FWDENV" in battery)
+      "|68v|70a|46|48|52|53|54b|63|64|65) ;;" in battery and 'P70=1; P38=1; PCAND=1' in battery and "INSTR_ENV=(RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150)" in battery and "./plan70.py armspec" in battery and "FWDENV" in battery)
 b70 = battery.split("# ── plan 70a (status 70)")[1].split("# ── plans 61a")[0]
 check("battery: the table-size asserts (36 / 4 / 2), the group stopper, the TRUNCATED-70a line and the end-of-session replacement are wired; no stage argument, no stage C",
       '"${#tbl[@]}" -eq 36' in b70 and '"${#tbl[@]}" -eq 4 ]' in b70 and '"${#tbl[@]}" -eq 2 ]' in b70 and "plan70.py groupok" in b70 and 'TRUNCATED-70a groups=$g/$ng' in b70 and "plan70.py voided" in b70 and "ATTEMPT_OFF=10" in b70
       and "stage70 C" not in b70 and "stage=C" not in b70 and "BRS" not in b70 and "c2-100" not in b70 and "stage70 ||" in b70)
 check("run_all: 70a accepted (ABORT-PLAN list, rehearsal list), rides P46 + P57 and NOT P60, the ref70 manifest default with ABORT-SUITES on a MISS, the sha rule (recorded at rehearsal, required at launch), LD_BIN_PREBUILT, the budget from plan70.py",
-      "|70a|63|64|65)" in runall and "|65|67|70a) ;;" in runall and 'P70=1; P46=1; P57=1' in runall and "P60=1" not in runall.split("P70=0;")[1].split("\n")[0] and "ref70-manifest.sha256" in runall
+      "|70a|63|64|65)" in runall and "|69c2|70a) ;;" in runall and 'P70=1; P46=1; P57=1' in runall and "P60=1" not in runall.split("P70=0;")[1].split("\n")[0] and "ref70-manifest.sha256" in runall
       and "ABORT-SUITES plan 70a suite-reuse MISS" in runall and "ABORT-BIN-SHA plan 70a" in runall and "plan70.py budget" in runall and 'elif [ "$P70" = 1 ] && [ -n "${LD_BIN_PREBUILT:-}" ]; then' in runall)
 check("run_all: stage A only in the texts (smoke = 2 rows, 70a 7 500 s, 4 rehearsal rows), no BRS64 / stage C / LABEL70C",
       "7 500 s" in runall and "smoke = 2 rows (RP1536, P1536 at c8-100)" in runall and "the 4 rehearsal rows" in runall and "12 800" not in runall and "LABEL70C" not in runall and "BRS64" not in runall and "stage C (c2-100" not in runall)

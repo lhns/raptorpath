@@ -128,6 +128,7 @@ TCPD_PIDS=()   # capture PIDs (RWM_PCAP_DIR; empty otherwise)
 cleanup() {
     # A capture still running (early exit) is stopped by PID, never by pattern.
     for _tp in "${TCPD_PIDS[@]}"; do kill -TERM "$_tp" 2>/dev/null || true; done
+    [[ -n "${WIRE_PID:-}" ]] && { kill -TERM "$WIRE_PID" 2>/dev/null || true; }      # the windowed-truth sampler (an early exit must not leave it reading a namespace the teardown below deletes)
     # TERM + 3 s grace + KILL (lib.sh): the receiver's `final=1` exit flush
     # rides on the graceful path, and the server log is read AFTER this.
     stop_raptorpath
@@ -374,6 +375,13 @@ if [[ -n "${RWM_EVENT:-}" ]]; then
         ${RWM_EVENT_QDISC:+--qdisc-out /tmp/rwm-evtq.txt} > /tmp/rwm-evt.err 2>&1 &
     EVT_PID=$!
 fi
+# Off-bulk guard 6.1: the windowed-truth sampler (wire_sample.sh: read-only tc counters of the data legs, one WIRE line per leg every RWM_WIRE_SAMPLE_S seconds, default 0.5). Unset: nothing runs and nothing is written.
+WIRE_PID=""
+rm -f /tmp/rwm-wire.txt
+if [[ "${RWM_WIRE_SAMPLE:-0}" != "0" ]]; then
+    WIRE_TICK_LOG=/tmp/rwm-c.log bash ./wire_sample.sh "$NS_CLI" /tmp/rwm-wire.txt "${RWM_WIRE_SAMPLE_S:-0.5}" "${CLI_LEGS[@]}" > /tmp/rwm-wire.err 2>&1 &
+    WIRE_PID=$!
+fi
 # BLACKOUT-BEGIN
 # Leg-rejoin guard (docs/derivations/leg-rejoin-owner-loop.md 7.2; blackout_inject.py, topo_dual.sh blackout): RWM_BLACKOUT=<leg>:<dir>:<onset_s>:<dur_s>, dir = c2s | s2c | both,
 # switches that leg's client egress (c2s) / server egress (s2c) to loss 100% at transfer start + onset_s for dur_s and restores it. The injector also stamps the server log's
@@ -404,6 +412,7 @@ timeout 700 ip netns exec "$NS_CLI" /usr/bin/time -v -o /tmp/rwm-cli-time env $T
 # command in between overwrites it.
 CLI_PIPE=("${PIPESTATUS[@]}")
 CLI_RC="${CLI_PIPE[0]}"
+if [[ -n "$WIRE_PID" ]]; then kill -TERM "$WIRE_PID" 2>/dev/null || true; wait "$WIRE_PID" 2>/dev/null || true; fi
 if [[ -n "$EVT_PID" ]]; then
     # The injector ends itself a few seconds after the restore; a client that died early leaves it waiting, so stop it by PID.
     _w=0

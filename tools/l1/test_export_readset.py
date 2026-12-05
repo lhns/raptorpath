@@ -29,6 +29,8 @@ REQUIRED = [
     "docs/l1-raw/bbr48b/diag-ld-full.tgz",          # test_tail52.py, tail52_score.py
     "docs/l1-raw/s52/guard-ld.log",                 # test_guard_v2.py
     "docs/l1-raw/bbr48b/run/bbr48/ld.log",          # test_guard_v2.py
+    "docs/l1-raw/hoff69/69a/g1/ld.log",             # test_guard_v3.py (v2 reproduces G1's registered p; v3 read on the same rows)
+    "docs/l1-raw/bbrrs69c/69c1/g3/ld.log",          # test_guard_v3.py (v2 reproduces G3's registered p)
 ]
 # literals whose reads skip (or print UNAVAILABLE) when the file is absent: too big to ship, the checks run on the host
 OPTIONAL_UNSHIPPED = {

@@ -41,7 +41,11 @@ def diag48(t, legs, dgq):
 
 
 def qcc(t, blocks):
-    return f"[QCC] t={t:.1f}s" + "".join(f" p{i}:qm={m} qrt_us={rt} qsr_us={sr} qbw=104000000 qmin_us={rt - 100} qcns=900/{10 + t:.0f}/880" for i, (m, rt, sr) in enumerate(blocks))
+    # round 2's line (real shape, docs/l1-raw/hoff69/69b/k): after qcns a padded `qrn=<ProbeRtt rounds> qrus= qrb= qab= qage_us=` run; STUB_QMIN overrides qmin_us (plan 69c's latched-minimum witness), STUB_QRN qrn
+    qmin = os.environ.get("STUB_QMIN")
+    qrn = os.environ.get("STUB_QRN", "3")
+    return f"[QCC] t={t:.1f}s" + "".join(f" p{i}:qm={m} qrt_us={rt} qsr_us={sr} qbw=104000000 qmin_us={qmin if qmin else rt - 100} qcns=900/{10 + t:.0f}/880              qrn={qrn} qrus=1000 qrb=1 qab=1 qage_us=1"
+                                         for i, (m, rt, sr) in enumerate(blocks))
 
 
 def run_lines(fam, cand, n=100):
@@ -879,6 +883,168 @@ def gen63(cli, srv, drv, nbytes, fam, hint):
     return cli, srv, drv
 
 
+# ── plan 68 (s68_report.row_metrics): the hand-off gate's step 1. A row is 200 [DIAG] ticks (50 s) with the seat's controller echo (BASE: stock BBR; R4 / GATE: bbr_rs + [QCC]), [GATES] RWM_HOFF_GATE echoed on both ends as
+# the engine does, and one `[HOFF]` line per tick in the engine's format (hoff.rs) plus an UNKNOWN extra field (`qdisc=fq`, top level and inside every path block: the parser must ignore it). KNOWN TRUTH: GATE binds
+# (gate=on, hand_bind 0.62 over n = 400 turns, so 248 first-send refusals per window and path, B p95 52 under beta 53.8, batch 8); R4 and BASE print gate=off with hand_bind 0.10. STUB_BAD68 (comma list):
+# gateoff (the GATE arm's rows print gate=off and never bind: the execution witness fails), nohoff (no [HOFF] line on any row). ──
+BAD68 = {"gateoff", "nohoff"}
+
+
+# the gate's witness fields (hoff.rs `witness_fields`), printed with the arm on: nothing leaks past the bound, the exempt traffic and the owner are quiet
+WIT68 = " fs_over=0 fs_over_cs=0/0 fs_bypass=0/0/0/0 ex_max=3/3/0 ex_n=2/0/1 fs_n=400 beta_max=56.0/280000/22.00/4.17/15.91 b_max=30 u_over=0 ack_bind=0.500 beta_q=50.1/53.8/56.0 own_gap_max=900us pend_max=3"
+
+
+def hoff68(k, nleg, gate, bound, paced=False, idle=False):
+    t = 0.25 * k
+    paths = ""
+    for i in range(nleg):
+        hb = 0.62 if bound else 0.10
+        paths += (f" p{i}[B={'1/1/1' if paced else '30/52/56'} n=400 dgq=20 F=45 win=60 R=11500 tau_o=2.00ms({'meas' if gate else 'assumed'}) tau_p=1.00ms l_o=0.30ms l_p=0.20ms L=3.50ms beta=53.8 hand_bind={hb:.3f} "
+                  f"spare_i={'0' if bound else 'inf'} spare_bind={0.55 if bound and not paced else 0.0:.3f} reopen=0.500/3.000ms/4 starve=0.010 app_limited=0.050 batch=8.00 g_batch=1.20ms phat=1.05ms "
+                  f"fifo_wait_resend=2.50ms/3 qdisc=fq{WIT68 if gate else ''}]")
+    return (f"[HOFF] t={t:.1f}s gate={'on' if gate else 'off'} owner_timer_wakes={4 * k if gate else 0}{(' owner_timer_idle=%d' % (3 * k)) if idle else ''} probe_acks={50 * k} tau_floor_bind=0.40 qdisc=fq{paths} "
+            f"infl_vs_out=900/880/x1.02 store_pin=0.10")
+
+
+def gen68(cli, srv, drv, nbytes, fam, hint, base, hoff=True, cum=False):
+    bad = set(x for x in os.environ.get("STUB_BAD68", "").split(",") if x)
+    gate_env = os.environ.get("RWM_HOFF_GATE") == "1"
+    gate = gate_env and "gateoff" not in bad
+    brs = os.environ.get("RWM_QUIC_CC") == "bbr_rs"
+    nleg = len(BDP[fam])
+    rl = run_lines(fam, brs, n=200)
+    plan_ = os.environ.get("LD_PLAN", "")
+    if plan_ in ("68u", "68v") and not (plan_ == "68u" and base):      # the per-packet app-limited witness: 68u's BASE seat (bb7133f5) has no qal=; the others print it (marked sends only on the bursty W rows)
+        burst = bool(os.environ.get("RWM_PERF_BURST"))
+        rl = [re.sub(r"(qcns=\d+/\d+/\d+)", r"\1" + (" qal=800/3/7" if burst else " qal=0/0/0"), ln) if ln.startswith("[QCC]") else ln for ln in rl]      # qal= ends every path block, as in the engine's token
+    if cum:      # plan 69: the sender's cum= counters (cod > 0) on every [DIAG] tick, so the repair witness reads
+        k = 0
+        for i, ln in enumerate(rl):
+            if ln.startswith("[DIAG]"):
+                k += 1
+                ex = extras52(k, n_src=180)
+                rl[i] = ln + (ex.replace("/5/", "/0/") if "norepair" in bad69() else ex)
+    if hoff and "nohoff" not in bad:
+        k = 0
+        for i, ln in enumerate(rl):
+            if ln.startswith("[DIAG]"):
+                k += 1
+                rl[i] = ln + "\n" + hoff68(k, nleg, gate, gate, paced=bool(os.environ.get("RWM_PERF_RATE_MBIT") or os.environ.get("RWM_PERF_BURST")), idle=(plan_ == "68v" and not base))
+        rl = "\n".join(rl).split("\n")
+    echo = f" RWM_HOFF_GATE={'1' if gate_env else '0'}" + (f" RWM_PERF_RATE_MBIT={os.environ['RWM_PERF_RATE_MBIT']}" if os.environ.get("RWM_PERF_RATE_MBIT") else "")
+    cli = [ln + echo if "[GATES]" in ln else ln for ln in cli] + rl + (["INFO perf offered-load pacing ACTIVE (RWM_PERF_RATE_MBIT=%s)" % os.environ["RWM_PERF_RATE_MBIT"]] if os.environ.get("RWM_PERF_RATE_MBIT") else []) + (["INFO perf offered-load pacing ACTIVE (RWM_PERF_BURST=%s)" % os.environ["RWM_PERF_BURST"]] if os.environ.get("RWM_PERF_BURST") else [])
+    srv = [ln + echo if "[GATES]" in ln else ln for ln in srv]
+    cli = [ln.replace("hint=bulk", f"hint={hint}") if "[PIPE]" in ln else ln for ln in cli]      # the carrier hint echo (Auto cells)
+    srv = [ln.replace("hint=bulk", f"hint={hint}") if "[PIPE]" in ln else ln for ln in srv]
+    secs = 55.0
+    drv = [ln.replace("hint=bulk", f"hint={hint}") if "--- RWM-C perf" in ln else ln for ln in drv]
+    drv = [ln for ln in drv if '"summary"' not in ln] + [summary54(secs, int(nbytes))]
+    cli = [ln for ln in cli if '"summary"' not in ln and '"run":' not in ln] + ['{"bytes":%s,"hint":"%s","mbps":%.3f,"proto":"rp-native","run":1,"seconds":%s}' % (nbytes, hint, int(nbytes) * 8 / secs / 1e6, secs), summary54(secs, int(nbytes))]
+    return cli, srv, drv
+
+
+# ── plan 69 (s69_score): the hand-off gate, step 2. The seat is read from RWM_BIN (.../bin-<SEAT>/raptorpath): BASE and BASEP print no [HOFF]; CAND rows (G, R4, Z) print one per tick, gate=on only under RWM_HOFF_GATE=1. The controller echo follows
+# RWM_QUIC_CC (bbr_rs: burst-robust BBR + [QCC]; unset: quinn's BBR, no [QCC]). STUB_BAD69 (comma list of defect[@arm]): nogate (the G rows print gate=off), noecho (G rows echo quinn's BBR), inert (hand_bind 0 on G),
+# fsover (fs_over=3 on G), norepair (cod 0 on every row), gateonz (the Z rows print gate=on), nullcpu (no CPU line: a null clause field), nogateonce (the first G row of a stage prints gate=off, its replacement gate=on), nogatekey (every invocation of the first G row's seed / cell key lacks gate=on). ──
+def bad69():
+    return set(x.split("@")[0] for x in os.environ.get("STUB_BAD69", "").split(",") if x)
+
+
+def binpath():
+    """RWM_BIN, or for a binary run from a randomised slot (<slot root>/slot-<j>/raptorpath: no seat in the path) the bin-<SEAT>/raptorpath path its own text names (the stubs' `stack seat <SEAT>` / `off-Bulk seat <SEAT>` line)."""
+    p = os.environ.get("RWM_BIN", "")
+    if re.search(r"bin-\w+/raptorpath", p.replace("\\", "/")):
+        return p
+    try:
+        with open(p, errors="replace") as fh:
+            m = re.search(r"(?:stack|off-Bulk) seat (\w+)", fh.read(400))
+        return "/bin-%s/raptorpath" % m.group(1) if m else p
+    except OSError:
+        return p
+
+
+def seat69():
+    m = re.search(r"bin-(\w+)/raptorpath", binpath().replace("\\", "/"))
+    return m.group(1) if m else None
+
+
+def add69(rl, seat, fam, paced=False):
+    """The [HOFF] lines of a CAND-seat row, per [DIAG] tick, in plan 68's generator with plan 69's defects applied."""
+    bad = bad69()
+    if seat != "CAND":
+        return rl
+    gate = os.environ.get("RWM_HOFF_GATE") == "1" and "nogate" not in bad
+    if gate and "nogatekey" in bad:      # every invocation of the FIRST G row's key (seed, cell): its replacement lacks gate=on too (a stop, section 17.4)
+        marker = os.path.join(TMP, "nogatekey-%s-%s" % (os.environ.get("LD_PLAN", ""), os.environ.get("LD_WITNESS69", "")))
+        key = "%s/%s" % (os.environ.get("SEED", ""), fam)
+        if not os.path.exists(marker):
+            open(marker, "w").write(key)
+        if open(marker).read() == key:
+            gate = False
+    if gate and "nogateonce" in bad:      # only the FIRST G row of the stage prints gate=off (its replacement is right: a void, not a stop)
+        marker = os.path.join(TMP, "nogateonce-%s-%s" % (os.environ.get("LD_PLAN", ""), os.environ.get("LD_WITNESS69", "")))
+        if not os.path.exists(marker):
+            open(marker, "w").close()
+            gate = False
+    if os.environ.get("RWM_QUIC_CC") is None and not os.environ.get("RWM_HOFF_GATE") and "gateonz" in bad:
+        gate = True
+    if os.environ.get("RWM_QUIC_CC") is None and not os.environ.get("RWM_HOFF_GATE") and "gateonzonce" in bad:      # plan 69c: only the FIRST Z invocation of the session prints gate=on (its replacement is right: a void, not a stop)
+        marker = os.path.join(TMP, "gateonzonce-%s" % os.environ.get("LD_WITNESS69", ""))
+        if not os.path.exists(marker):
+            open(marker, "w").close()
+            gate = True
+    nleg = len(BDP[fam])
+    out, k = [], 0
+    for ln in rl:
+        out.append(ln)
+        if ln.startswith("[DIAG]"):
+            k += 1
+            h = hoff68(k, nleg, gate, gate, paced=paced)
+            if gate and "inert" in bad:
+                h = re.sub(r"hand_bind=[0-9.]+", "hand_bind=0.000", h)
+            if gate and "fsover" in bad:
+                h = h.replace("fs_over=0", "fs_over=3")
+            out.append(h)
+    return out
+
+
+def collapse69(cli):
+    """Plan 69c (stage C): the row's [DIAG] lines read as a collapsed window (qcwnd far under 0.5 x BDP while hand - tx = 300 datagrams), so R2b = 1.0 on the leg."""
+    cli = [re.sub(r"qcwnd=\d+", "qcwnd=20000", ln) if ln.startswith("[DIAG]") else ln for ln in cli]
+    return [re.sub(r"(dgq\d\[hand=)(\d+) tx=(\d+)", lambda m: "%s%s tx=%d" % (m.group(1), m.group(2), max(0, int(m.group(2)) - 300)), ln) if ln.startswith("[DIAG]") else ln for ln in cli]
+
+
+def diags69(cli, srv):
+    """Plan 69c stage D: the [GATES] echo of RWM_DIAG / RWM_RDIAG / RWM_RTOBS follows the env the driver received; a row without RWM_DIAG prints no [DIAG] and no [HOFF] line (the engine's own rule)."""
+    def gates(lines):
+        out = []
+        for ln in lines:
+            if "[GATES]" in ln:
+                for k in ("RWM_DIAG", "RWM_RDIAG", "RWM_RTOBS"):
+                    ln = re.sub(r"\b%s=\S+" % k, "%s=%s" % (k, "1" if os.environ.get(k) == "1" else "0"), ln)
+            out.append(ln)
+        return out
+    cli, srv = gates(cli), gates(srv)
+    if os.environ.get("RWM_DIAG") != "1":
+        cli = [ln for ln in cli if not ln.startswith(("[DIAG]", "[HOFF]"))]
+        srv = [ln for ln in srv if not ln.startswith(("[DIAG]", "[HOFF]"))]
+    return cli, srv
+
+
+def gen69b(cli, srv, drv, nbytes, fam, hint):
+    seat = seat69()
+    bad = bad69()
+    cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, hint, False, hoff=False, cum=True)
+    if seat == "CAND" and os.environ.get("RWM_QUIC_CC") == "bbr_rs" and os.environ.get("RWM_HOFF_GATE") == "1" and "noecho" in bad:
+        cli = [ln.replace(BRS_ECHO, STOCK_ECHO) for ln in cli]
+    cli = add69(cli, seat, fam, paced=bool(os.environ.get("RWM_PERF_RATE_MBIT")))
+    if ("bcollapse" in bad and seat == "BASE") or ("r4collapse" in bad and seat == "CAND" and os.environ.get("RWM_QUIC_CC") == "bbr_rs"):
+        cli = collapse69(cli)
+    if os.environ.get("LD_PLAN") == "69cd" and "diagon" not in bad:      # the stage-D switch (diagon: the defect, the switch does nothing)
+        cli, srv = diags69(cli, srv)
+    return cli, srv, drv
+
+
 # ── plan 51 (s51_score.row_metrics): the delta sweep's rows. A row is a 220-tick [DIAG] series (55 s), a [SPAN] line every 0.5 s whose rr follows the rate-mix weight (beta = 1: 0.000; beta = 0: 0.2), the sender's
 # emission-batching echo, [GATES] RWM_DELTA on both ends, source symbols matching the carrier's symbol size, a summary whose rate varies with the pid. STUB_BAD51 (comma list): deltaonce (the FIRST scored slot echoes
 # RWM_DELTA wrongly on the client end; its replacement is right), nobatch (no batching echo), overdrive (dgev / hand 0.1 and infl >= cwnd), shortonce (the FIRST scored slot is a 10 s row), hbrr (rr > 0 at beta = 1),
@@ -1039,6 +1205,140 @@ def gen67(cli, srv, drv, fam, nbytes, hint):
     return cli + c, srv + s_, drv + d
 
 
+# ── the off-Bulk guard (plan_offbulk.py, s_offbulk.py; the plans obA obR obP obM obL obE obC): plan 69b's generator plus the readings the off-Bulk witnesses and the family read: the registered law gauge `ifd=<I>/<D>` on
+# every [DIAG] (BASE I = 35, CAND I = 1990, D = 2000: it moves), [SPAN] lines (rr > 0) and a receiver [RFA] line (BASE's repair is sent AND used), the engine's `window_reliable` echo per RWM_C_RELIABLE, RWM_DELTA
+# echoed in [GATES], and the wire truth: 100 000 datagrams a leg, 2 500 lost (loss 0.025), the sender's fed loss plc= 0.025. STUB_BAD_OB (comma list): noeffect (CAND prints I = 35: the gauge does not move),
+# s1fail (a batch: the MID seat, S-1, and CAND both regress client and server CPU x 1.3), blindmember (a batch: the last member's gauge ldm= does not move on S),
+# lossout (CAND's fed loss is 1.5 x the truth: T-loss out of band, BASE in band), cpu (CAND's client and server CPU x 1.3 on every stage), tradecpu (CAND's client CPU x 1.2 at stage A c2 only). ──
+def badob():
+    return set(x for x in os.environ.get("STUB_BAD_OB", "").split(",") if x)
+
+
+WIRE_E0 = 1764669600.0      # the stub engine's start epoch (2025-12-02T10:00:00Z); WIRE samples are on the same clock
+WIRE_PERIOD = 0.53
+WIRE_RATE, WIRE_LOSS = 5000, 0.05      # datagrams per second on the leg, the wire's loss rate
+
+
+def wire_stamp(t):
+    import datetime
+    return datetime.datetime.fromtimestamp(WIRE_E0 + t, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
+
+
+def write_wire(ts):
+    """The driver's sidecar for the sampled S-arm row: one WIRE line per leg per 0.5 s over the row's [DIAG] span (STUB_BAD_OB `nowire`: the sampler wrote nothing)."""
+    if "nowire" in badob():
+        return
+    t0, t1 = min(ts), max(ts)
+    n = int((t1 - t0) / WIRE_PERIOD) + 3      # a real sampler period (0.53 s), not the ticks' 0.5 s
+    with open(os.path.join(TMP, "rwm-wire.txt"), "w", newline="\n") as fh:
+        for i in range(n):
+            tt = t0 - WIRE_PERIOD + WIRE_PERIOD * i
+            eg = int(WIRE_RATE * max(tt, 0.0))
+            fh.write("WIRE epoch=%.3f leg=0 egress=%d lost=%d\n" % (WIRE_E0 + tt, eg, int(WIRE_LOSS * eg)))
+            lt = [x for x in ts if x <= tt]
+            if lt:      # what wire_sample.sh writes beside each sample: the wall clock and the latest [DIAG] t= the client log held
+                fh.write("TICK epoch=%.3f t=%.1f\n" % (WIRE_E0 + tt, max(lt)))
+
+
+def gen_ob(cli, srv, drv, nbytes, fam, hint):
+    seat = seat69()
+    bad = badob()
+    plan = os.environ.get("LD_PLAN", "")
+    cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, hint, False, hoff=False, cum=True)
+    ifd = 35 if (seat == "BASE" or "noeffect" in bad) else 1990
+    ldm = 0 if "blindmember" in bad else 50      # a batch's last member's gauge ldm: printed on S rows only (`on C`: absent on BASE and S-1), unless `blindmember` (it reads 0 on S rows: the law did not execute)
+    out, k = [], 0
+    wire = os.environ.get("RWM_WIRE_SAMPLE") == "1"      # the windowed clause's rows (A c8, every arm: the sampler is the same load on all of them): the loss-feed counters on every [DIAG] line, ISO stamps on them, and the driver's WIRE sidecar
+    ts = [float(m.group(1)) for ln in cli if ln.startswith("[DIAG]") for m in [re.match(r"\[DIAG\] t=([\d.]+)", ln)] if m]
+    t0_, t1_ = (min(ts), max(ts)) if ts else (0.0, 1.0)
+    for ln in cli:
+        if ln.startswith("[DIAG]"):
+            k += 1
+            ln = ln + f" ifd={ifd}/2000" + (f" ldm0={ldm}/{ldm}/{ldm}/{ldm} ldm1={ldm}/{ldm}/{ldm}/{ldm}" if (seat == "CAND" or "aa" in bad) else "")      # `aa`: every seat is one binary, so every seat prints every token
+            if wire:
+                tt = float(re.match(r"\[DIAG\] t=([\d.]+)", ln).group(1))
+                bad_ep = "wirebad" in bad and t0_ + (t1_ - t0_) / 3 <= tt < t0_ + 2 * (t1_ - t0_) / 3      # wirebad: the feed reads 2x the truth through the middle third of the row (a loss episode the average hides)
+                lfe = int(WIRE_RATE * tt)
+                lfl = int(WIRE_LOSS * lfe * (2.0 if bad_ep else 1.0))
+                ln = re.sub(r"dgq0\[hand=\d+", "dgq0[hand=%d" % int(lfe * 0.995), ln) + f" lfe0={lfe} lfl0={lfl}"      # the engine handed 99.5 % of what the wire carried (0.5 % ACK / control: hand != egress, inside the 2 % dilution bound)
+                out.append(ln)      # bare, as the engine prints it: the sidecar's TICK lines carry the clock alignment
+                continue
+            out.append(ln)
+            continue
+        out.append(ln)
+    if wire and ts:
+        write_wire(ts)
+    cli = out + [span59(j, False) for j in range(1, 41)]
+    if seat == "CAND" and ("rjidle" in bad or "rjactive" in bad):      # the leg-rejoin guard's idle witness (offbulk_rj.py): the candidate's cumulative [RJ] line, silent on BASE; rjactive = the machinery ran on a row that should not have needed it
+        d = 1 if "rjactive" in bad else 0
+        cli = cli + [f"[RJ] t=30.0s leg0=gen:{d},deaths:{d},attempts:{d},abandoned:0,rj_bytes:0,swaps:0,swap_live:0,incomings:0,drained:0,unread_dropped:0 refused=0"]
+    srv = srv + ["[RFA] src_n=180000 dup_src=10 fill_src=900 fill_coded=50"]
+    cli, srv = [ln for ln in cli if "[IOWN]" not in ln], [ln for ln in srv if "[IOWN]" not in ln]      # the fixture's own I/O owner counters do not match the rewritten truth
+    if len(BDP[fam]) == 1:      # a single-path row: the engine's datagram loss (client sent 100 000, the server received 97 500: 0.025, the truth the T-loss clause scores on)
+        cli = cli + ["[IOWN] phase=run side=client path=0 rt=main polls=1 drains=1 tx_batches=1 tx_dg=100000 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=0 ack_batches=1 ack_dg=0"]
+        srv = srv + ["[IOWN] phase=run side=server path=0 rt=main polls=1 drains=1 tx_batches=0 tx_dg=0 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=97500 ack_batches=0 ack_dg=0"]
+    reliable = os.environ.get("RWM_C_RELIABLE", "1") != "0"
+    fix = lambda lines: [re.sub(r"window_reliable: (true|false)", "window_reliable: " + ("true" if reliable else "false"), ln) if "perf configuration" in ln else ln for ln in lines]      # noqa: E731
+    cli, srv = fix(cli), fix(srv)
+    delta = os.environ.get("RWM_DELTA")
+    if delta:
+        setd = lambda lines: [(re.sub(r"RWM_DELTA=\S+", "RWM_DELTA=" + delta, ln) if "RWM_DELTA=" in ln else ln + " RWM_DELTA=" + delta) if "[GATES]" in ln else ln for ln in lines]      # noqa: E731
+        cli, srv = setd(cli), setd(srv)
+    mult = 1.5 if (seat == "CAND" and "lossout" in bad) else 1.0
+    cli = [re.sub(r"plc=[\d.]+", lambda m: "plc=%.4f" % (0.025 * mult), ln) if ln.startswith("[DIAG]") else ln for ln in cli]
+    drv = [re.sub(r"egress_dgrams=\d+", "egress_dgrams=100000", re.sub(r"netem_sent_dgrams=\d+", "netem_sent_dgrams=100000", re.sub(r"lost=\d+ loss=[\d.]+", "lost=2500 loss=0.025000", ln))) if "[TRUTH]" in ln else ln for ln in drv]
+    cm = 1.0
+    if (seat == "CAND" and "cpu" in bad) or (seat in ("MID", "CAND") and "s1fail" in bad):      # s1fail: S-1 (and so S) regresses CPU: attribution lands on the stack minus its last member
+        cm = 1.3
+    cc = 1.2 if (seat == "CAND" and "tradecpu" in bad and plan == "obA" and fam == "c2") else cm
+    drv = [re.sub(r"CPUSRV=([\d.]+)s CPUCLI=([\d.]+)s", lambda m: "CPUSRV=%.2fs CPUCLI=%.2fs" % (float(m.group(1)) * cm, float(m.group(2)) * cc), ln) if "CPUSRV=" in ln else ln for ln in drv]
+    return cli, srv, drv
+
+
+# ── the stack session (plan_stack.py / s_stack.py): gen_ob's rows plus the [HOFF] lines of both seats (BASE and BASE2 print gate=off, CAND gate=on only under RWM_HOFF_GATE=1; the timer fields only under RWM_HOFF_TIMER_WANTED=1) and
+# the CAND-only `RWM_HOFF_TIMER_WANTED=<env or 0>` token in [GATES]. STUB_BAD_STACK (comma list): noecho (S / F1 rows echo quinn's BBR), inert (hand_bind 0 on S / F1 rows), notimer (F1 rows print RWM_HOFF_TIMER_WANTED=0),
+# leaktimer (S rows print RWM_HOFF_TIMER_WANTED=1: the shell's env reached them), fsover (fs_over=3 on S), nooffecho (a diagnostics-off row loses its controller echo: the stage-D smoke must abort). ──
+def badstack():
+    return set(x for x in os.environ.get("STUB_BAD_STACK", "").split(",") if x)
+
+
+def gen_stack(cli, srv, drv, nbytes, fam, hint):
+    seat, bad = seat69(), badstack()
+    cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, hint)
+    brs = os.environ.get("RWM_QUIC_CC") == "bbr_rs"
+    gate = os.environ.get("RWM_HOFF_GATE") == "1" and seat == "CAND"
+    timer = os.environ.get("RWM_HOFF_TIMER_WANTED") == "1" and seat == "CAND"
+    tok = "1" if timer else "0"
+    if "notimer" in bad and timer:
+        tok = "0"
+    if "leaktimer" in bad and brs and not timer:
+        tok = "1"
+    if seat == "CAND":
+        cli = [ln + " RWM_HOFF_TIMER_WANTED=" + tok if "[GATES]" in ln else ln for ln in cli]
+        srv = [ln + " RWM_HOFF_TIMER_WANTED=" + tok if "[GATES]" in ln else ln for ln in srv]
+    nleg = len(BDP[fam])
+    out, k = [], 0
+    for ln in cli:
+        out.append(ln)
+        if ln.startswith("[DIAG]"):
+            k += 1
+            h = hoff68(k, nleg, gate, gate, paced=bool(os.environ.get("RWM_PERF_RATE_MBIT")))
+            if gate and "inert" in bad:
+                h = re.sub(r"hand_bind=[0-9.]+", "hand_bind=0.000", h)
+            if gate and "fsover" in bad:
+                h = h.replace("fs_over=0", "fs_over=3")
+            if timer:
+                h = h.replace(" probe_acks=", f" timer_wanted=1 owner_nudges={2 * k} probe_acks=", 1)
+            out.append(h)
+    cli = out
+    if brs and "noecho" in bad:
+        cli = [ln.replace(BRS_ECHO, STOCK_ECHO) for ln in cli]
+    cli, srv = diags69(cli, srv)      # a row without RWM_DIAG=1 (stage D) prints no [DIAG] / [HOFF] and its [GATES] diagnostics tokens read 0
+    if "nooffecho" in bad and os.environ.get("RWM_DIAG") != "1":
+        cli = [ln for ln in cli if BRS_ECHO not in ln and STOCK_ECHO not in ln]
+    return cli, srv, drv
+
+
 # Leg-rejoin guard (plan_rejoin.py / s_rejoin.py): the rows the real perf hook leaves with RWM_BLACKOUT (stub_rows_rejoin.make_row: the client / server [DIAG] and [RJ] lines, the injector's stamp file, the summary).
 # STUB_BADRJ = `<defect>@<lo>[-<hi>][:<arm>],...` injects one of stub_rows_rejoin's defects into the lo-th..hi-th invocation of that arm in this battery pass (LD_TAG; the replacement run is the next invocation of the
 # same pass, so `nodeath@1:SR1` voids the second SR1 row (the counter is 0-based) and its replacement is clean). The arm may be stage-qualified (`diedin@0-9:o1v/B`): the o1v arms S and B share their names with O2s's. The rc-1 defect leaves the driver's non-zero exit through the stub-rc1 marker (as plan 64's dead warm-up).
@@ -1089,7 +1389,7 @@ def main(argv):
     ca, cb, _hint, nbytes, _n, mode = argv[:6]
     fam = {"c1": "c1d" if mode == "dual" else "c1s", "c2": "c8" if cb == "c3" else "c2", "c3": "c3", "c3j0": "c3"}[ca]
     plan = os.environ.get("LD_PLAN", "")
-    base = "bin-base" in os.environ.get("RWM_BIN", "")
+    base = bool(re.search(r"bin-base", binpath(), re.I))      # bin-base (plans 41d ..) and plan 69's bin-BASE / bin-BASEP
     cand = not base
     drv, cli, srv = (lc.read(os.path.join(PD, FIX["dual" if mode == "dual" else "single"] + x)) for x in ("drv.out", "c.log", "s.log"))
     cli = [ln for ln in cli if "[DIAG] t=" not in ln and "[ETA] site=sender" not in ln and STOCK_ECHO not in ln and BRS_ECHO not in ln]
@@ -1125,7 +1425,7 @@ def main(argv):
         if os.environ.get("STUB_SHORT_ONCE") == "1" and base and os.environ.get("SEED") == "7" and not os.path.exists(marker):
             open(marker, "w").close()
             n_ticks = 40
-        rl = run_lines(fam, False, n=n_ticks)
+        rl = run_lines(fam, os.environ.get("RWM_QUIC_CC") == "bbr_rs", n=n_ticks)      # plan 69 G1: the CAND arm runs bbr_rs at the 600 MB cells (no other 41d CAND arm sets RWM_QUIC_CC)
         k = 0
         for i, ln in enumerate(rl):
             if ln.startswith("[DIAG]"):
@@ -1304,14 +1604,36 @@ def main(argv):
         cli, srv, drv = gen51e(cli, srv, drv, nbytes, fam, _hint)
     elif plan == "63":
         cli, srv, drv = gen63(cli, srv, drv, nbytes, fam, _hint)
+    elif plan in ("69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc"):
+        cli, srv, drv = gen69b(cli, srv, drv, nbytes, fam, _hint)
+    elif plan in ("obA", "obR", "obP", "obM", "obL", "obE", "obC"):      # the off-Bulk guard
+        cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, _hint)
+    elif plan in ("stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"):      # the stack session
+        cli, srv, drv = gen_stack(cli, srv, drv, nbytes, fam, _hint)
+    elif plan in ("68", "68r", "68s", "68t", "68u", "68v"):
+        cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, _hint, base)
     elif plan == "51":
         cli, srv, drv = gen51(cli, srv, drv, nbytes, fam, _hint)
     else:
         cli = cli + run_lines(fam, cand and os.environ.get("RWM_QUIC_CC") == "bbr_rs")
+    if plan == "41d" and os.environ.get("LD_WITNESS69") in ("g1", "g2", "g3"):
+        cli = add69(cli, seat69(), fam)      # plan 69 = plan 41d + the gate's [HOFF] lines on the CAND seat's rows (G3: the R4 rows print gate=off, and Z rows are run as plan 69cz by the battery: the same lines)
+        if seat69() == "CAND" and os.environ.get("RWM_QUIC_CC") == "bbr_rs" and "noecho" in bad69():
+            cli = [ln.replace(BRS_ECHO, STOCK_ECHO) for ln in cli]
     if plan == "41d" and os.environ.get("LD_WITNESS64") == "1":
         cli, srv, drv = gen64g(cli, srv, drv, nbytes, cand)         # plan 64's stage G = plan 41d + the F2 row witnesses
     if plan == "41d" and os.environ.get("LD_WITNESS54") == "1":
         cli = cli + witness54(cand)         # plan 54 = plan 41d + the three witnesses: the stub carries what a post-law (CAND) / pre-law (BASE) build prints
+    if "nullcpu" in bad69() and plan in ("41d", "69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc", "stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"):      # plan 69: a row whose CPU readout is missing (a null clause field)
+        drv = [ln for ln in drv if "CPU:" not in ln]
+    if plan == "69cc" and bad69() & {"bcrash", "r4crash"}:      # plan 69c stage C: the FIRST B row (bcrash) or R4 row (r4crash) of the stage dies (the driver exits 1: VOID-RC); the marker keeps a replacement alive
+        arm_ = "B" if seat69() == "BASE" else "R4"
+        marker = os.path.join(TMP, "crash69c-%s" % arm_)
+        if ("bcrash" in bad69() and arm_ == "B" or "r4crash" in bad69() and arm_ == "R4") and not os.path.exists(marker):
+            open(marker, "w").close()
+            open(os.path.join(TMP, "stub-rc1"), "w").close()
+    if "nullcpuoff" in bad69() and plan == "69cd" and os.environ.get("RWM_DIAG") != "1":      # plan 69c stage D: a diagnostics-off row whose CPU readout is missing
+        drv = [ln for ln in drv if "CPU:" not in ln]
     sys.stdout.write("\n".join(drv) + "\n")            # the driver's stdout: the battery redirects it to /tmp/ld-drv.out
     for name, lines in (("rwm-c.log", cli), ("rwm-s.log", srv)):
         path = os.path.join(TMP, name)

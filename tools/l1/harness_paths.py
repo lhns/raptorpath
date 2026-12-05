@@ -224,6 +224,19 @@ Plan 67x (the stages off Bulk, the tunnel and the pool block):
   g2-fail                LD_G2_FAIL67=1 (so LD_DROP_S2=1): the S2 arms, R2, the pool block and the dump twins are dropped; A1, A1-R and T still run; R1's ledger carries `LD-PLAN67 ... drop_s2=1` and the pulled ledger re-scored on the host with LD_DROP_S2 unset reads A1-R PASS (not INCOMPLETE)
   cut-pool               LD_CUT67=pool: ABORT-CUT (only the dump twins may be cut)
   budget                 less than the registered worst case before LD_HARD: ABORT-BUDGET
+Plan 68 (status 68, the hand-off gate's step 1; docs/derivations/reg-handoff-gate.md section 3; plan68.py / s68_report.py, reported only) is plan 63's two-seat shape: the BASE seat (LD_BIN_CONTROL, pinned LD_BIN_SHA_CONTROL) runs the B arms, the
+CAND seat (the hand-off-gate tree, pinned LD_BIN_SHA_CAND) runs R4 (RWM_QUIC_CC=bbr_rs) and GATE (the same plus RWM_HOFF_GATE=1). Five cells are built (K2, K8, A2, and LR / PC since the pacer is restored: 45 rows), BU is UNBUILT, no engine suites. Paths:
+  rehearse               LD_REHEARSE=1: both builds / binaries (shas RECORDED), the preflight, the three smoke rows B / R / G on K2, the smoke check; no battery
+  full                   the pins registered: the smoke, then the 45 executed slots (registered order, one row each), the report (ROW68, RATIO68, the stop rules, the first-send-refusal witness) and the slot check
+  cand-sha-missing       a launch without LD_BIN_SHA_CAND: ABORT-BIN-SHA, rc 3, nothing run
+  base-sha-missing       a launch without LD_BIN_SHA_CONTROL (the BASE binary's pin): ABORT-BIN-SHA, rc 3, nothing run
+  base-no-hoff           the BASE binary carries no [HOFF] gauge: ABORT-SEAT, rc 5, no row measured
+  (plan 68u, the bbr_rs-fix table of plan68.py: 36 rows, reported only: W1 / W2 / W4 at BASE R4 / BASE GATE / CAND R4 / CAND GATE; the BASE seat (LD_BIN_CONTROL = the 68t build) runs bbr_rs and gate arms too; `rehearse` runs its 4 smoke rows, `full` the 36 slots)
+  (plan 68v, the CPU table of plan68.py: 27 rows, reported only: K2 / K8 / A2 at GATE on BASE (the fix), GATE on CAND and the CAND twin; `rehearse` runs its 3 smoke rows, `full` the 27 slots)
+  (plan 68t, the third rerun table of plan68.py: 54 rows, reported only: GATE on K2 / K8 / A2, the BW cell at three frame sizes (RWM_PERF_BURST=<k>/33+<lead>, B / R4 / GATE) and PC at 75 and 80 Mbit/s; both seats must carry the burst knob with the lead-in; `rehearse` runs its 6 smoke rows, `full` the 54 slots)
+  (plan 68s, the second rerun table of plan68.py: 30 rows, GATE on K2 / K8 / A2, B / R4 / GATE on the bursty cell BU (the perf client's RWM_PERF_BURST=10/33, both seats' binaries must carry the knob) and on PH (paced headroom at 85 %), plus T, the GATE twin of PH; `rehearse` runs its 6 smoke rows, `full` the 30 slots)
+  (plan 68r, the rerun table of plan68.py: the same seats and wiring with 36 rows, GATE and Q (the gate alone) on K2 / K8 / A2 and B / R4 / GATE on LR / PC; the BASE seat is the pacer-carrying BASE binary: `rehearse` runs its 6 smoke rows, `full` the 36 slots)
+  gate-inert             (STUB_BAD68=gateoff) the GATE rows print gate=off and never bind: STOP68 gate-not-on and first-send-refusals-zero in the report; the rows are not voided
 Plans 24..43b, 41, 41b are earlier sessions and are not covered here."""
 
 HARNESS_PATHS = {
@@ -259,6 +272,39 @@ HARNESS_PATHS = {
     "67g": ("full", "g1-fail", "s1-no-gauge", "s2-taper-nonzero", "g2-taper-replaced", "g-block1-fail", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing", "budget"),
     "67x": ("full", "dump-twins", "s2-taper-nonzero", "s2-taper-cotenant", "s2-no-pslot", "s2-belowfloor-high", "a-under-min", "block1-fail", "r1-blind", "r1-b0-gauge", "r2-blind", "twin-no-final", "twin-under-min", "twin-worse", "twin-missing-field",
             "t-refusal-missing", "t-refusal-and-void", "t-bringup-fail", "b0-run-key-false", "g2-fail", "cut-pool", "truncated", "truncated-s06-fail", "truncated-candidate-crash", "a-crash-partial", "budget"),
+    "68": ("rehearse", "full", "cand-sha-missing", "base-sha-missing", "base-no-hoff", "gate-inert"),
+    "68r": ("rehearse", "full"),
+    "68s": ("rehearse", "full"),
+    "68t": ("rehearse", "full"),
+    "68u": ("rehearse", "full"),
+    "68v": ("rehearse", "full"),
+    "69a": ("rehearse", "full", "nogate", "noecho", "inert", "fsover", "smoke-null", "scrub", "scrub-mutant", "seat-base-has-gate", "seat-cand-no-hoff", "pin-missing", "budget", "seam-without-marker", "base-not-prebuilt", "hard-far", "rehearsal-unset", "rehearsal-missing", "rehearsal-sha-mismatch", "nogate-once", "score-crash", "rehearsal-prebuilt", "rehearsal-amend-mismatch", "rehearsal-commit-prefix", "pin-prefix", "nogate-key", "stops-dies", "append-fails", "replacement-crash", "rehearsal-failed", "rehearsal-nopass"),
+    "69b": ("rehearse", "full", "nogate", "noecho", "inert", "norepair", "gateonz", "fsover", "smoke-null", "order-missing", "order-incomplete", "order-sha-mismatch", "base-not-prebuilt", "budget", "hard-far", "rehearsal-unset", "rehearsal-missing", "rehearsal-sha-mismatch", "nogate-once", "rehearsal-prebuilt", "rehearsal-amend-mismatch", "rehearsal-commit-prefix", "rehearsal-failed", "rehearsal-nopass"),
+    "69c1": ("rehearse", "full", "scrub", "scrub-mutant", "diag-mutant", "smoke-null-d", "z-void-once", "z-stop", "budget", "hard-far", "seat-sha-mismatch", "run69a-missing", "pin-missing", "rehearsal-nopass", "rehearsal-session-only", "threshold-g3"),
+    "69c2": ("rehearse", "full", "c-met", "c-notmet", "c-qrn", "b-crash", "r4-crash", "budget", "hard-far", "order-missing", "order-incomplete", "rehearsal-nopass", "threshold-c"),
     "rejoin-1": ("rehearse", "full", "void-no-outage", "void-short", "void-stall", "void-harness", "refuted", "session-died", "not-shown", "truncated", "abort-budget", "budget", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing",
                  "pin-mismatch", "seat-b-has-rj", "seat-s-no-rj", "no-rehearsal-run", "rehearsal-incomplete", "realtc-fail", "guard-blind", "early-crash", "scorer-fault", "o1v-base-dies", "o1v-refuted"),
+    "rejoin-2": ("rehearse", "full", "budget", "rehearsal-incomplete", "t-s-bringup-fail", "t-s-incomplete", "t-mixed-up", "t-no-refusal-text", "t-s-refused", "t-both-bringup-fail", "scorer-fault"),
+}
+
+# The off-Bulk guard (guard-offbulk.md; loopdiag_offbulk.sh): its stub-run paths, kept apart from HARNESS_PATHS (test_harness_paths.py pins that table's plan set and path kinds). test_stubrun.py runs and checks both tables.
+OFFBULK_PATHS = {
+    "offbulk-1": ("rehearse", "rejoin-a", "rejoin-a-active", "rejoin-a-seat-bad", "order-random", "scrub-default-off", "scrub-default-off-mutant", "full", "tloss", "blind", "trade", "identity", "identical", "default-off", "budget", "hard-far", "pin-missing", "reg-missing", "seam-without-marker", "rehearsal-missing", "rehearsal-sha-mismatch", "seat-no-gauge", "aa", "aa-unflagged", "aa-mismatch"),
+    "offbulk-2": ("rehearse", "full", "order-missing", "order-sha-mismatch", "rehearse-batch", "batch", "batch-s1fail", "batch-blind-member", "rehearse-batch-windows", "rehearse-batch-nowire", "batch-windows", "batch-windows-bad", "aa-batch"),
+}
+
+# The stack promotion guard (reg-bbr-stack-promotion.md; loopdiag_stack.sh): kept apart from HARNESS_PATHS and OFFBULK_PATHS (their plan sets are pinned). Plan -> path names, every one executed by test_stubrun.py.
+#   rehearse             LD_REHEARSE=1 with any session token: BASE and CAND built from their pinned trees, BASE2 a second install of BASE's binary, every stage of all three sessions smoked (no battery), the seats recorded
+#   rehearse-nooffecho   (stack-3 token) a diagnostics-off row without the controller echo: stage D's smoke fails, ABORT-SMOKE, FAILED-ALL
+#   full                 the launch shape: the rehearsal's binaries installed by sha (BASE2 BASE's second install), no build, every stage to DONE, the session score ending in STACK-LABEL
+#   bad-echo / bad-inert / bad-notimer   an S / F1 row without the bbr_rs echo (VOID-WITNESS) / with hand_bind 0 at G c2 (VOID-INERT) / an F1 row without the timer in [GATES] (VOID-WITNESS), each replaced once
+#   bad-fsover           fs_over > 0 on an S row: a STOP label, the stage still DONE
+#   scrub                RWM_HOFF_TIMER_WANTED and _FOLLOW exported in the launch env reach F1 rows only      scrub-red   the same, with S rows printing the timer (a leak the scrub missed): VOID-WITNESS
+#   base-eq-cand / base2-differs   BASE == CAND is ABORT-BUILD (the duplicate-sha abort); a BASE2 that is not BASE's binary is ABORT-SEAT; BASE / BASE2 equal is the one named exception (every `full`)
+#   cand-lacks-timer / base-has-timer   the seat strings: CAND without the timer strings, BASE with them: ABORT-SEAT
+#   budget / hard-far / seam-without-marker / rehearsal-unset   the launch refusals (ABORT-BUDGET, ABORT-BUDGET on a LD_HARD past the registered offset, ABORT-SEAM, ABORT-REHEARSAL-SK)      pin-missing   a rehearsal without LD_PIN_BASE: ABORT-SEAT, nothing built
+STACK_PATHS = {
+    "stack-1": ("rehearse", "full", "bad-echo", "bad-inert", "bad-notimer", "bad-fsover", "scrub", "scrub-red", "base-eq-cand", "base2-differs", "cand-lacks-timer", "base-has-timer", "budget", "hard-far", "seam-without-marker", "pin-missing", "rehearsal-unset"),
+    "stack-2": ("full",),
+    "stack-3": ("full", "rehearse-nooffecho"),
 }

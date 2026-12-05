@@ -5,12 +5,19 @@ the ones the row's env asks for (the plan's declared machine, then the arm's own
   machine_witness.py check <machine> <cli.log> <srv.log> [NAME=VALUE ...]     rc 0 ok, 1 VOID (the problems on stdout)
 
 Machines: legacy = quinn BBR, no hand-off gate; new = bbr_rs, gate on."""
+import os
 import re
 import sys
 
 MACHINES = {"legacy": {"RWM_QUIC_CC": "bbr", "RWM_HOFF_GATE": "0"}, "new": {"RWM_QUIC_CC": "bbr_rs", "RWM_HOFF_GATE": "1"}}
 STOCK = "quinn congestion controller: BBR"      # transport/quic.rs, QuicCcMode::Bbr
 BRS = "burst-robust BBR"                         # transport/quic.rs, QuicCcMode::BbrRs
+
+
+def declared():
+    """The machine the battery declared for the row being parsed (LD_MACHINE, exported by loopdiag_battery.sh from its MACHINE table); unset = legacy, the
+    expectation every scorer had before the table. An unknown name is returned as it is: problems() reports it."""
+    return os.environ.get("LD_MACHINE") or "legacy"
 
 
 def expected(machine, arm_env):

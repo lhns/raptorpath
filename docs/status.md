@@ -888,6 +888,67 @@ The rehearsal's values are not read. The plan-53 harness gets a stub-run test be
 
 **§48b addendum (reported; nothing changes retroactively).** `bbr_rs` raised c8 in-order delay by 46 %. It is frontier lag while the source is still sending, not the drained tail: B′, over the source phase only, reads the same. §48b's Result spoke of delivered delay at c2 only (the app-echo A_x ≈ 206 ms in both arms). §48d must register in-order delay as a readout and carry this as a known cost.
 
+## 41e. Clause set v3 (COORDINATOR-DECLARED, post hoc; the owner may override): wire overhead in place of c2 goodput, the CPU clauses a trade at stage G, the blind clauses reported — instrument change, no VM
+
+**Status: coordinator-declared (2026-12-03), not owner-accepted.** It was written after every stored row through plan 70a had been read (69a G1 and 69c1 G3 included), so every threshold below is post hoc. It is scored first in the stack sessions (`docs/derivations/reg-bbr-stack-promotion.md` §3, roadmap `cc-vm-bbr-stack-session`). v1 and v2 are unchanged and stay selectable; §41d still governs every registration that names v2.
+
+**Why** (`docs/derivations/bbr-scoring-audit.md`):
+- **c2 goodput breaks rule 16** (`measurement-discipline.md` 16, audit §2.2). Main keeps the c2 link 99.7–99.9 % busy, so goodput there can only read noise or a regression of under 0.5 %. 69a G1 failed v2 with c2 goodput at 0.995 (rank p 0.0001) while the link stayed full.
+- **CPU per GB cannot be compared across stages or sessions** (audit §0.1). In one session it is a price, not a defect: G1's family p 0.0009 is carried by CPU clauses (c1s `cpu_cli/GB` 1.034, c2 and c8 `cpu_cli/GB` 1.08–1.09).
+- **Four clauses cannot judge** (audit §1.4): their stored B rows do not resolve a change of the size they would score. These are c1s `cpu_srv/GB`, c1d goodput, c2 `lag_E_srv` and c8 `lag_E_cli`.
+
+**Change (rank-minp, one-sided and PASS iff p > 0.05 are unchanged; v2's row sizes and VOID-SHORT rule are kept). The null is enumerated exactly (`method="exact"`, 853 776 labellings per 12 + 12 pool), not drawn: the A/A diagnosis found Monte Carlo noise deciding borderline labels (aa5 0.0323 at N_PERM 10 000 against 0.0489 exact). v1 and v2 keep Monte Carlo as registered.**
+1. **c2: wire overhead replaces goodput.** Wire overhead = the harness's `[TRUTH]` egress datagrams summed over the cell's legs, divided by the sender's source datagrams (`src`). One-sided, higher is worse. It is a free axis at the link ceiling: the form's choice at P (`guard-offbulk.md` §3.2), not a coordinator decision. c2 goodput is reported.
+   - Dry run on G1's c2 rows: B median 1.038–1.039 (rows 1.035–1.074), the stack 1.035–1.036. It is the same reading as the off-Bulk P clause (`offbulk_rows.wire_overhead`, pinned equal on G1's rows).
+   - A LIVE completed row without a value on any scored clause (wire overhead included) is NO VERDICT, never a neutral rank fill. So is a slot with no live row: `score_v3` takes the 41d design (12 + 12 per cell) as a mandatory argument.
+2. **The CPU clauses are trade clauses at stage G** (form §3.4 extended to G). Every scored `cpu_cli/GB` and `cpu_srv/GB` has the band **CAND/BASE median ≤ 1.12** per cell. The band comes from S06's registered server CPU flag (+12 %, `vm-batch-1-registration.md`, VM batch 1).
+   - **TRADE** iff the family reads p ≤ 0.05, the family minus the CPU clauses reads p > 0.05, and every CPU ratio is inside the band. A TRADE goes to the owner and never merges without the owner's word.
+   - A CPU ratio outside the band is FAIL. So is a failing non-CPU clause.
+   - **Resolution:** identical seats shift c8 `cpu_cli/GB` by up to 2.3 % and `cpu_srv/GB` by up to 6 % (aa5 / aa7). Each ratio is printed `RESOLVED` or `EDGE` (within that distance of 1.12); EDGE does not change the label.
+3. **The blind clauses are reported, not scored:** c1s `cpu_srv/GB`, c1d goodput, c2 `lag_E_srv` and c8 `lag_E_cli`.
+   - Each is printed with its median ratio and its own unadjusted one-sided p, and decides nothing.
+   - c1s `cpu_srv/GB` is therefore no trade clause either.
+   - The blind set is the drafter's proposal, adopted here.
+4. **The family is 18 clauses:**
+
+   | cell | clauses |
+   |---|---|
+   | c1s | goodput, `cpu_cli/GB`, `lag_E_cli`, `lag_E_srv` |
+   | c1d | `cpu_cli/GB`, `cpu_srv/GB`, `lag_E_cli`, `lag_E_srv` |
+   | c2 | wire overhead, `cpu_cli/GB`, `cpu_srv/GB`, `lag_E_cli`, `inorder_delay_mean` |
+   | c8 | goodput, `cpu_cli/GB`, `cpu_srv/GB`, `lag_E_srv`, `inorder_delay_mean` |
+
+   v2's rank-minp of the same rows is printed beside it for continuity and decides nothing.
+5. **No confirmation run at G.** The form's confirmation run applies to its own family; 41d keeps its own rule, with no confirmation (form §3.3), and so does v3.
+6. **Realtime c2 goodput stays a family clause** of the off-Bulk core (form §3.2): v3 changes stage G only. Whether 69b's price (G/B 0.972) is accepted is an owner item.
+7. **Absolute clauses A1, A2 and A8 are scored on both arms,** whatever p reads:
+   - **A1:** every row completes, with no DNF and no crash;
+   - **A2:** no R2b collapse; per cell, median ≤ 0.05 and no row > 0.25 at C and at G c2, c8;
+   - **A8:** an honest loss feed, T-loss in [0.90, 1.10].
+
+   They decide by form §5.2's rule, applied to A1 and A2 as to A8:
+   - S fails where B passes: `ABS-FAIL`;
+   - B fails where S passes: a finding on main, and the cell is held (it vetoes, never supplies ACTS), with S's own reading beside it;
+   - both fail: a defect finding on both, and the cell is held under a node.
+
+   A1/A2/A8 are clauses of the stack scorer, not of `score_v3`. Within the rank-minp a DNF row still takes the worst rank on every clause of its cell.
+
+**Dry run on the stored ledgers** (post hoc, never a registered label; `tools/l1/test_guard_v3.py` §D):
+
+| ledger | v2 (registered) | v3 family p (argmin) | minus the CPU clauses | CPU ratios | v3 label |
+|---|---|---|---|---|---|
+| 69a G1 (the stack on its older binary) | 0.0009 FAIL | 2.0·10⁻⁵ (c1s `cpu_cli/GB`) | 0.959 | 0.84–1.087 | TRADE |
+| 69c1 G3 (`bbr_rs` alone) | 0.0017 FAIL | 1.8·10⁻⁵ (c8 goodput; c8 in-order delay also at the exact floor 1/853 776) | 1.2·10⁻⁵ | 0.99–1.03 | FAIL |
+
+- Reported on G1: c2 goodput 0.995 (unadjusted p 0.0001; the rule-16 reading that failed v2) and c2 wire overhead 0.996 (p 1.0).
+- v3 does not clear `bbr_rs` alone: G3 still fails on c8 goodput and in-order delay, as the audit found at every margin.
+
+**Implementation (branch `stack-session`):**
+- In `tools/l1/place41b_score.py`, `GUARD_SETS["v3"]` and `score_v3` (labels PASS, TRADE, FAIL and NO VERDICT).
+- The 41d report path refuses v3.
+- `test_guard_v3.py` fails first on the missing set.
+- v1 and v2 are byte-identical: the stored G1 and G3 host scores re-printed under v2 match before and after, and v2 reproduces 0.0009 and 0.0017.
+
 ## 58. Engine suites for F1 and Linux release-binary identity for the model-crate moves (no battery) — pre-registration (before any VM contact)
 
 **Why.**

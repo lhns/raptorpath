@@ -50,6 +50,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plan_rejoin as pr  # noqa: E402
+import s_rejoin_t as srt  # noqa: E402
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 H_S, TICK_S, T_A_S = pr.H_S, pr.TICK_S, pr.T_A_MS / 1000.0
@@ -687,6 +688,8 @@ def _fmt(r):
 
 
 def score(plan_id, ledger, out=sys.stdout):
+    if plan_id == pr.T_PLAN:
+        return srt.score(ledger, out)
     stage = pr.PLAN_STAGE[plan_id]
     t = open(ledger, errors="replace").read()
     rows = rows_of(ledger)
@@ -748,6 +751,8 @@ SEAM_VOIDS = ("blackout stamps", "no [RJ] death", "np_act < np", "the restore wa
 
 
 def smoke(plan_id, path, out=sys.stdout):
+    if plan_id == pr.T_PLAN:
+        return srt.smoke(path, out)
     stage = pr.PLAN_STAGE[plan_id]
     rows = rows_of(path)
     bad, seam = [], []
@@ -778,6 +783,8 @@ def smoke(plan_id, path, out=sys.stdout):
 
 
 def stops(plan_id, ledger, out=sys.stdout):
+    if plan_id == pr.T_PLAN:
+        return srt.stops(ledger, out)
     t = open(ledger, errors="replace").read() if os.path.exists(ledger) else ""
     marks = []
     for pat in ("ABORT-RC", "ABORT-SHA", "ABORT-BIN", "ABORT-SEAT", "ABORT-SLOT", "LDROW-PARSE-FAIL", "UNKNOWN-ARM", "UNKNOWN-SLOT", "LD-BATTERY-TRUNCATED", "REPLACE-RJ"):
@@ -797,7 +804,7 @@ def stops(plan_id, ledger, out=sys.stdout):
     return 0
 
 
-def final(paths, out=sys.stdout):
+def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
     """The session's label from the stage score files: REFUTED if any stage is; else UNKNOWN if any stage's label is not one this scorer prints (a name the aggregator does not know is never HOLDS) or a
     scorer fault (ABORT-SCORE); else NOT SHOWN if a stage is unread; else GUARD-BLIND, NOT SHOWN, HOLDS in that order."""
     labels = {}
@@ -809,7 +816,7 @@ def final(paths, out=sys.stdout):
             m = re.match(r"ABORT-SCORE stage=(\S+)", ln)
             if m:
                 labels[m.group(1)] = "ABORT-SCORE"
-    want = set(pr.STAGES)
+    want = set(pr.SESSION[session])
     vals = list(labels.values())
     if "REFUTED" in vals:
         lab = "REFUTED"
@@ -821,7 +828,7 @@ def final(paths, out=sys.stdout):
         lab = "GUARD-BLIND"
     else:
         lab = "HOLDS"
-    print(f"REJOINFINAL {lab} " + " ".join(f"{s}={labels.get(s, 'UNREAD')}" for s in pr.STAGES), file=out)
+    print(f"REJOINFINAL {lab} " + " ".join(f"{s}={labels.get(s, 'UNREAD')}" for s in pr.SESSION[session]), file=out)
     return 0
 
 
@@ -864,6 +871,8 @@ def main(argv):
     if cmd == "stops":
         return stops(a[0], a[1])
     if cmd == "final":
+        if a and a[0] in pr.SESSION:      # `final <session> <score files>`: the session whose stages are expected; without it rejoin-1's
+            return final(a[1:], session=a[0])
         return final(a)
     print(f"unknown command {cmd}")
     return 2
