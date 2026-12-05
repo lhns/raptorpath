@@ -4344,7 +4344,7 @@ def case69(plan, path):
             assert txt.count("-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS") == 1
             with open(bt, "w", newline="", encoding="utf-8") as fh:
                 # the machine pin (ADR-0086: this plan is `legacy`, RWM_HOFF_GATE=0 after the scrub) would hide the leak too: the mutant drops both
-                assert txt.count("MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0)") == 2
+                assert txt.count("MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0)") == 1
                 fh.write(txt.replace("-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS", "-u RWM_BBR_PROBERTT_ROUNDS").replace("MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0)", "MACHINE_ENV=()"))
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse or path in ("scrub", "scrub-mutant"), extra_env=extra)
         e = era(sb)
