@@ -3973,7 +3973,7 @@ def caseRJ(plan, path):
         if path.startswith("t-"):
             extra["STUB_TRJ"] = path[2:]
         bad = {"void-no-outage": "nodeath@0:SR1", "void-short": "short@0:SR1", "void-stall": "stall@0:SR1", "void-harness": "rc127@0:SR1", "session-died": "died@0:SR1", "refuted": "lateback@0:SR1", "not-shown": "stall@0-6:SR1",
-               "guard-blind": "nodeath@0-6:SR1", "early-crash": "early@0:SR1",
+               "guard-blind": "nodeath@0-6:SR1", "early-crash": "early@0:SR1", "void-machine": "gateleak@0:SR1",
                "o1v-base-dies": "diedin@0-9:o1v/B", "o1v-refuted": "noback@0:o1v/S"}      # o1v-base-dies: every o1v B session dies inside the blackout (the flip's expected BASE death); o1v-refuted: the first o1v S row's legs never come back;       # the counter is 0-based: @0 = the first SR1 invocation of the pass
         if path in bad:
             extra["STUB_BADRJ"] = bad[path]
@@ -4021,6 +4021,14 @@ def caseRJ(plan, path):
             assert stxt.count(k) == 1
             with open(sf, "w", newline="") as fh:
                 fh.write(stxt.replace(k, '    raise RuntimeError("stub scorer fault")' + NL + k))
+        if extra.get("LD_REHEARSAL_RUN") and path == "full":
+            sdr = os.path.join(root, "rehearsal-run", "suites")
+            os.makedirs(sdr, exist_ok=True)
+            man = subprocess.run([BASH, "-c", "cd \"$1\" && find tools/l1 -type f ! -name '*.pyc' ! -path '*/__pycache__/*' | LC_ALL=C sort | xargs -r sha256sum | sed -E 's/^([0-9a-f]{64}) [ *]/\1  /'", "x", px(sb["repo"])], capture_output=True, text=True).stdout
+            open(os.path.join(sdr, "TOOLS-MANIFEST.sha256"), "w", newline="
+").write(man)
+            open(os.path.join(sdr, "TESTS.txt"), "w").write("TEST parsers rc=0" + NL)
+            open(os.path.join(sdr, "TOOLS-TESTS-OK"), "w").close()
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
         e = era(sb)
         run_dir = os.path.join(sb["root"], "run")
@@ -4057,7 +4065,7 @@ def caseRJ(plan, path):
                 for cell, _s, arm, _sd, _rp, grp in prj.smoke_table_groups(st):
                     spec = prj.armspec(RJPLAN[st], cell, arm)
                     want_calls.append(f"{spec[2]} {spec[0]} {prj.CELL_MODE[cell]} timeout={spec[1]} rate=6 reliable={'0' if arm == 'SR99' else 'unset'} blackout={spec[3]} diag=1 bin=slot-{prj.slot_map(st, grp)[arm]} seat={prj.arm_seat(arm)} " + ("gate=0 cc=bbr" if arm == "SG" else "DEFAULT"))
-            check(f"{tag}: the battery hands the driver each arm's registered row: bytes (110 s / 75 s at 6 Mbit), hint, mode, RWM_PERF_RATE_MBIT=6, RWM_C_RELIABLE=0 on SR99 only, RWM_BLACKOUT (leg:dir:onset:dur), RWM_HOFF_GATE=0 on SG only (the machine pin 1 on every other row), the arm's seat binary run from the group's randomised slot (slot-j of plan_rejoin.slot_map, the seat read off the binary's text)",
+            check(f"{tag}: the battery hands the driver each arm's registered row: bytes (110 s / 75 s at 6 Mbit), hint, mode, RWM_PERF_RATE_MBIT=6, RWM_C_RELIABLE=0 on SR99 only, RWM_BLACKOUT (leg:dir:onset:dur), RWM_QUIC_CC=bbr RWM_HOFF_GATE=0 on SG only (the real legacy override, after any machine pin; every other row runs the shipped default), the arm's seat binary run from the group's randomised slot (slot-j of plan_rejoin.slot_map, the seat read off the binary's text)",
                   sorted(calls) == sorted(want_calls), sorted(set(calls) ^ set(want_calls)))
             if plan == "rejoin-2":
                 tsm = txt67(sd["t"], "smoke.log")
@@ -4121,8 +4129,10 @@ def caseRJ(plan, path):
             if path == "t-s-bringup-fail" or path == "t-both-bringup-fail":
                 check(f"{tag}: tun_bulk.sh's TUN-BRINGUP-FAIL is kept and read: ABORT-BRINGUP-T lines in T's score (S only for s-bringup-fail; every transfer invocation for both-bringup-fail)",
                       len(re.findall(r"^ABORT-BRINGUP-T seat=", sc["t"], re.M)) == (2 if path == "t-s-bringup-fail" else 4) and "STOPS-REJOIN" in sc["t"] and "TUN-BRINGUP-FAIL=" in sc["t"], sc["t"][-500:])
-        void_tok = {"void-no-outage": "VOID-NO-OUTAGE", "void-short": "VOID-SHORT", "void-stall": "VOID-STALL", "void-harness": "VOID-HARNESS"}
+        void_tok = {"void-no-outage": "VOID-NO-OUTAGE", "void-short": "VOID-SHORT", "void-stall": "VOID-STALL", "void-harness": "VOID-HARNESS", "void-machine": "VOID-MACHINE-ROW"}
         if path == "full":
+            check(f"{tag}: the launch reuses the rehearsal's tools-test record with no LD_PRIOR_TOOLS (the envelope defaults it to LD_REHEARSAL_RUN; tools/l1 is byte-identical, no tracked pin changed): TOOLS-TESTS-REUSED, no tools test run again",
+                  "TOOLS-TESTS-REUSED" in e and "TEST parsers" not in txt67(os.path.join(run_dir, "suites"), "TESTS.txt"), (e[-400:], txt67(os.path.join(run_dir, "suites"), "TESTS.txt")[-300:]))
             check(f"{tag}: clean rows: every row VALID, no replacement, REJOINSTAGE HOLDS for o2, o2s, o1s, o1v, REJOINFINAL HOLDS, the ledgers carry BLK-KEPT stamps and the score files list per-row clauses",
                   all(r["status"] == "VALID" for st in RJSTAGES for r in led[st]) and sum(repl.values()) == 0 and all(stage[st].group(1) == "HOLDS" for st in RJSTAGES) and final and final.group(1) == "HOLDS"
                   and all("BLK-KEPT" in lg[st] for st in RJSTAGES) and "REJOINCLAUSE stage=o2 arm=SR1" in sc["o2"], (final and final.group(0), [stage[st].group(1) for st in RJSTAGES]))
@@ -4132,6 +4142,9 @@ def caseRJ(plan, path):
             check(f"{tag}: the injected defect voids exactly one SR1 row as {tok} (the row parser's own reading, executed), the slot is re-run once (REPLACE-RJ, a second row for the slot), the replacement is VALID, the stage still HOLDS and the voids are counted in REJOINVOIDS ({tok}=1 slots_replaced=1)",
                   n_tok == 1 and repl["o2"] == 1 and all(not any(r["status"] != "VALID" for r in led[st]) for st in ("o2s", "o1s")) and f"{tok}=1" in voids["o2"].group(1) and "slots_replaced=1" in voids["o2"].group(1)
                   and stage["o2"].group(1) == "HOLDS" and final and final.group(1) == "HOLDS" and sum(1 for r in led["o2"] if r["status"] != "VALID") == 1, (n_tok, repl, voids["o2"] and voids["o2"].group(1), [r["status"] for r in led["o2"]]))
+            if path == "void-machine":
+                check(f"{tag}: the row whose client echoed gate 0 (a leaked env) is voided by the machine witness (the row parser's own reading AND the battery's `VOID-MACHINE-ROW` ledger line), its slot is replaced once and the replacement is VALID: the witness is wired end to end",
+                      "VOID-MACHINE-ROW SR1" in lg["o2"] and "REPLACE-RJ" in lg["o2"] and "VOID-MACHINE-ROW=1" in voids["o2"].group(1), (lg["o2"][-600:], voids["o2"] and voids["o2"].group(1)))
             if path == "void-harness":
                 check(f"{tag}: a driver rc 127 (could not exec) leaves ABORT-RC in the ledger and the stops line (STOPS-REJOIN counts ABORT-RC=1, the ledger names rc=127), the battery goes on", "ABORT-RC" in lg["o2"] and "rc=127" in lg["o2"] and "ABORT-RC=1" in sc["o2"], sc["o2"][-300:])
         if path == "o1v-base-dies":

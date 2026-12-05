@@ -82,6 +82,9 @@ era "LD-ALL seat identity strings hold for ${RJ_SEATS[*]}"
 
 # ── 3. the tools tests (python and bash): a rehearsal always runs them and writes TOOLS-TESTS-OK + TOOLS-MANIFEST.sha256; a launch reuses them (LD_PRIOR_TOOLS) on a byte-identical tools/l1, else runs them ──
 SD="$RUN/suites"; mkdir -p "$SD"
+# a launch reuses the rehearsal's tools-test record (its run dir is LD_REHEARSAL_RUN) when tools/l1 is byte-identical to the rehearsal's tree: no tracked file changes between them (the registered shas live in BINSHA.txt, not in plan_rejoin.py), so the
+# +600 s re-run never happens; LD_PRIOR_TOOLS overrides the default
+[ "$REHEARSE" = 1 ] || [ -n "${LD_PRIOR_TOOLS:-}" ] || LD_PRIOR_TOOLS="${LD_REHEARSAL_RUN:-}"
 ENGINE_SUITES=0; ENGINE_WHY="(plan $PLAN: no engine suites; both seats are prebuilt)"
 if [ "$REHEARSE" != 1 ] && [ -n "${LD_PRIOR_TOOLS:-}" ] && reuse_prior_tools; then
   echo "ENGINE-SUITES-REUSED $ENGINE_WHY" > "$SD/TESTS.txt"; echo "TOOLS-TESTS-REUSED $PRIOR_TOOLS_DIR" >> "$SD/TESTS.txt"

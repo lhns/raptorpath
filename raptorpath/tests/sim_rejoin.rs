@@ -753,7 +753,7 @@ fn t_o1s_c2s_return_is_the_same_under_each_quic_controller() {
 /// O1s c2s (D = 8 s) over the outage's onset phase against the server's 2 s report tick (the death check runs
 /// in that task, so the server's death-to-t_e margin is anywhere in (0, 2] s; the earlier "1.96 s" was one
 /// phase): T_B 20.0 .. 21.75 in 0.25 s steps, seed 301, the default machine. Every phase completes, the server
-/// dies once (gen 0, no swap), the client never dies, the server is back within `BACK_MS` of t_e. Prints per
+/// dies once (gen 0: the rejoin swap would show as gen 1; `swap_live` counts swaps onto a still-live leg, T14's case, and is 0 here), the client never dies, the server is back within `BACK_MS` of t_e. Prints per
 /// phase the server's margin (t_e - its death tick, ms) and the client's (H - its max age up to t_e + 0.5 s).
 #[test]
 fn t_o1s_c2s_onset_phase_sweep_keeps_both_margins() {
@@ -786,14 +786,14 @@ fn t_o1s_c2s_onset_phase_sweep_keeps_both_margins() {
     println!("[O1S-SWEEP] server margin ms min {} max {}; client margin ms min {} max {}", srv_m.iter().min().unwrap(), srv_m.iter().max().unwrap(), cli_m.iter().min().unwrap(), cli_m.iter().max().unwrap());
 }
 
-/// The knife edge of the same cell: the server's death check runs on its 2 s report tick and needs the leg silent for H
-/// from its last arrival (t_b + 0.04 s), so the verdict falls in [t_b + 6.04, t_b + 8) = 1.96 s of every 2 s tick
-/// period: for a tick phase within 0.04 s of the start of that window the server's tick misses it and the leg is
-/// back before the verdict (no server death on the row). Printed only: the outcome at phases just after `T_B` = 20.0
-/// (where the verdict tick sits at 26.036 s, margin 1.964 s).
+/// The knife edge of the same cell, printed (no phase shows a missing death): the server's death check runs on its 2 s
+/// report tick and reads the leg dead from the first tick at or after t_b + H, so the verdict tick is the one tick of
+/// the 2 s grid inside [t_b + 6, t_b + 8) = [t_b + H, t_e): it exists for every phase and its margin to t_e runs from
+/// 2 s down to the limit of 0 just after the tick moves to the next grid point. Fine steps around the jump (the verdict
+/// tick moves from 26.036 s to 28.036 s between T_B 20.03 and 20.04) measure how small the margin gets.
 #[test]
 fn t_o1s_c2s_onset_phase_knife_edge_is_measured() {
-    for (i, t_b) in [20.01, 20.02, 20.03, 20.04, 20.05, 20.1].into_iter().enumerate() {
+    for (i, t_b) in [20.01, 20.03, 20.032, 20.034, 20.036, 20.038, 20.04, 20.1].into_iter().enumerate() {
         let t_e_ms = ((t_b + O1S_D) * 1000.0).round() as u64;
         let mut c = Cell::new(1, 48_320 + i as u16).black(0, "c2s", t_b, O1S_D);
         c.hint = "auto";
@@ -828,7 +828,7 @@ fn t_o2_with_the_default_idle_timeout_loses_the_generation_and_returns() {
         let closed = t.iter().find(|l| l.0.get("close").is_some_and(|c| c != "none")).map(|l| (l.u("v_ms"), l.0["close"].clone()));
         println!("[O2-30S] side={side} deaths={} gen={} swap_live={} back_after_t_e_ms={back:?} first_close={closed:?}", last.u("deaths"), last.u("gen"), last.u("swap_live"));
         lost += closed.is_some() as u32;
-        // `swap_live` is the live-swap gauge (0 again once the swap is done): printed above, not asserted.
+        // `swap_live` counts swaps onto a leg that is already live (T14's case): it stays 0 on a rejoin swap, so `gen` carries the swap here; printed above, not asserted.
         assert_eq!((last.u("deaths"), last.u("gen")), (1, 1), "side {side} (deaths, gen):\n{:#?}", changes(&r, side));
         let back = back.unwrap_or_else(|| panic!("side {side}: leg 0 never came back after t_e = {t_e_ms} ms"));
         assert!(back <= bound, "side {side}: leg 0 back {back} ms after t_e, bound {bound} ms");

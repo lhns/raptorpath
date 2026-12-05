@@ -1346,7 +1346,7 @@ def gen_stack(cli, srv, drv, nbytes, fam, hint):
 def arm_rj(plan, seat):
     stage = {"rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s", "rjO1v": "o1v"}[plan]
     if stage == "o2":
-        return stage, ("BR1" if seat == "B" else ("SR99" if os.environ.get("RWM_C_RELIABLE") == "0" else ("SG" if os.environ.get("RWM_HOFF_GATE") == "0" else "SR1")))      # the flip: every row's machine pin is RWM_HOFF_GATE=1; SG's own env (the legacy gate-off arm) wins with 0
+        return stage, ("BR1" if seat == "B" else ("SR99" if os.environ.get("RWM_C_RELIABLE") == "0" else ("SG" if os.environ.get("RWM_HOFF_GATE") == "0" else "SR1")))      # every row runs the shipped default (pinned gate 1 or unset); SG's own env (the legacy override RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) wins with 0
     if stage in ("o2s", "o1v"):
         return stage, seat
     return stage, seat + "-" + os.environ["RWM_BLACKOUT"].split(":")[1]
