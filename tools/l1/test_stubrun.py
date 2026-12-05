@@ -4127,7 +4127,7 @@ def caseRJ(plan, path):
             check(f"{tag}: the clause that fails is the one the defect breaks (and only those): {exp_cl or 'none: every clause ok'}", {k: v for k, v in tcl.items() if v != "ok"} == exp_cl and len(tcl) == (4 if path == "t-machine-leak" else 10), (tcl, exp_cl))
             if path == "t-machine-leak":
                 check(f"{tag}: the voided machine is named in T's score (REJOINVOIDS VOID-MACHINE-ROW=2, the S end and the observed values)", "REJOINVOIDS stage=t VOID-MACHINE-ROW=2" in sc["t"] and "RWM_HOFF_GATE=0 at the server end (want 1)" in sc["t"], sc["t"][-700:])
-            else:
+            elif "bringup-fail" not in path:        # a failed bring-up prints no machine read: its invocations are the ABORT-BRINGUP-T lines below
                 check(f"{tag}: every invocation's TRJMACH line reads the default machine (gate 1, bbr_rs) at both ends of all four invocations", len(re.findall(r"^TRJMACH seat=\S+ hint=\S+ cli_gate=1 srv_gate=1 cli_cc=bbr_rs srv_cc=bbr_rs$", tl, re.M)) == 4 and "machine/auto=ok" in sc["t"], tl[-600:])
             if path == "t-s-bringup-fail" or path == "t-both-bringup-fail":
                 check(f"{tag}: tun_bulk.sh's TUN-BRINGUP-FAIL is kept and read: ABORT-BRINGUP-T lines in T's score (S only for s-bringup-fail; every transfer invocation for both-bringup-fail)",
