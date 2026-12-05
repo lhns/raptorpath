@@ -113,6 +113,6 @@ check("the budget and session tables name stage T: rejoin-2 = t then o2 o2s o1s 
 check("rejoin-2's worst case (12527 s = rejoin-1's 11327 + stage T's 1200) fits its hard offset 14400 s (the rule: + 1200 s reserve, rounded up to 1200 s) with the registered margin; rejoin-1 is 11327 s / 13200 s",
       pr.worst_s("rejoin-2") == 12527 == pr.worst_s("rejoin-1") + pr.T_WORST_S and pr.worst_s("rejoin-1") == 11327 and pr.HARD_OFFSET_S["rejoin-2"] == 14400 == pr.offset_rule_s(pr.worst_s("rejoin-2")) and pr.HARD_OFFSET_S["rejoin-1"] == 13200
       and pr.HARD_OFFSET_S["rejoin-2"] - pr.worst_s("rejoin-2") >= pr.HARD_RESERVE_S and pr.HARD_OFFSET_S["rejoin-2"] < pr.SESSION_CAP_S)
-check("rejoin-2's typical / rehearsal seconds: 10238 / 5082 (rejoin-1's 9038 / 4662 + stage T's 1200 / 420); the rehearsal stays inside its 5400 s offset", pr.typical_s("rejoin-2") == 10238 and pr.rehearsal_s("rejoin-2") == 5082 and pr.rehearsal_s("rejoin-1") == 4662 and pr.rehearsal_s("rejoin-2") <= pr.HARD_OFFSET_S["rejoin-2-rehearsal"])
+check("rejoin-2's typical / rehearsal seconds: 10238 / 5082 (rejoin-1's 9038 / 4662 + stage T's 1200 / 420); the rehearsal stays inside its 7200 s offset (rule: 5082 + 1200 rounded up)", pr.typical_s("rejoin-2") == 10238 and pr.rehearsal_s("rejoin-2") == 5082 and pr.rehearsal_s("rejoin-1") == 4662 and pr.rehearsal_s("rejoin-2") <= pr.HARD_OFFSET_S["rejoin-2-rehearsal"])
 print("ALL OK" if not FAILS else f"FAILED {FAILS}")
 sys.exit(1 if FAILS else 0)

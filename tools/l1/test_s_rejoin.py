@@ -299,7 +299,7 @@ cp = subprocess.run([sys.executable, os.path.join(HERE, "s_rejoin.py"), "row", "
                     env=dict(env, LD_BLK=os.path.join(td, "noblk")), capture_output=True, text=True)
 check("CLI row: missing log files never crash the parser (VOID-HARNESS)", cp.returncode == 0 and json.loads(cp.stdout.splitlines()[0][6:])["status"] == "VOID-HARNESS", cp.stderr[-300:])
 
-# ═══ harness v2 (review of the registration): rho 0.99 reported only, the receiver-side repair witness, the cap-moved witness, deaths / leg 1, an early crash, the verdict names, [GATES], the exact null, the gate arm ═══
+# ═══ harness v2 (review of the registration): rho 0.99 reported only, the receiver-side repair witness, the cap readings (reported only, Amendment 2), deaths / leg 1, an early crash, the verdict names, [GATES], the exact null, the gate arm ═══
 import itertools
 
 # ── 1. rho 0.99 is REPORTED only: no scored clause, no B arm at rho 0.99, one table says which arms score ──

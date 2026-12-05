@@ -153,7 +153,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
         ends[e] = lines
     # client log
     for tk, cap, src, cum_b, npa, dead, came, dead_t, back_t in ends["c"]:
-        # the outage leg's estimate is reset on its revive (est=n from the death verdict until 1 s after the return; `estlate` 6 s, `noest` never again)
+        # a synthetic shape (the R2 VM rows read est=Y on every line): est=n from the death verdict until 1 s after the return; `estlate` 6 s, `noest` never again
         est_y = not (dead_t is not None and tk >= dead_t and ("noest" in d or tk < (back_t if back_t is not None else 1e9) + (6.0 if "estlate" in d else 1.0)))
         bump = 40 if ("capbreak" in d and came and npa == np_) else 0
         cli.append(_diag(tk, min(cap, 790), cap, src, cum_b, np_, npa, _terms(cap, np_, leg, npa < np_, est_y, bump)))

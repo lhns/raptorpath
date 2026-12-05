@@ -401,7 +401,7 @@ def rehearsal_s(session=SESSION_NAME):
 HARD_RESERVE_S = 1200      # the hard offset's reserve over the worst case: 20 min (a slow install or a late replacement before LD_HARD cuts a stage)
 HARD_QUANTUM_S = 1200      # and the offset is a whole number of 20 min (rejoin-1 13 200 s = 3 h 40 min: worst 11 327 + 1 200 rounded up; rejoin-2 14 400 s = 4 h: worst 12 527 + 1 200 rounded up)
 SESSION_CAP_S = 5 * 3600   # the VM session cap the offset must stay under
-HARD_OFFSET_S = {SESSION_NAME: 13200, SESSION_NAME + "-rehearsal": 5400, SESSION2_NAME: 14400, SESSION2_NAME + "-rehearsal": 5400}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case
+HARD_OFFSET_S = {SESSION_NAME: 13200, SESSION_NAME + "-rehearsal": 6000, SESSION2_NAME: 14400, SESSION2_NAME + "-rehearsal": 7200}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsals' too: 4662 -> 6000, 5082 -> 7200)
 
 
 def offset_rule_s(worst):
