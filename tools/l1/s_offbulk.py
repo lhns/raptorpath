@@ -51,6 +51,13 @@ def _hint(stage, arm):
     return po.STAGE_HINT[stage]
 
 
+def cc_problems(cc):
+    """The controller echo: the off-Bulk stages carry no controller arm, so it is the declared machine's (quinn's BBR on legacy, bbr_rs on new; ADR-0086). An unknown machine matches no echo."""
+    mach = mw.declared()
+    want_cc = mw.MACHINES.get(mach, {}).get("RWM_QUIC_CC")
+    return [] if cc == want_cc else [("VOID-WITNESS", f"cc-echo={cc} (want {want_cc} on the {mach} machine: the off-Bulk stages carry no controller arm)")]
+
+
 def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=None, wire=None):
     reg = po.reg_from_env()
     stage = po.STAGE_OF_PLAN[plan_id]
@@ -128,11 +135,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     else:
         probs = po.witness_problems(stage, cell, arm, w, reg)
         # a batch's member gauges are read per member by the scorer (offbulk_family): a silent member leaves the rows live for the others and reads GUARD-BLIND, never VOID-INERT here
-    cc = w.get("cc")
-    mach = mw.declared()      # the off-Bulk stages carry no controller arm: the echo is the declared machine's (quinn's BBR on legacy, bbr_rs on new; ADR-0086)
-    want_cc = mw.MACHINES.get(mach, {}).get("RWM_QUIC_CC")
-    if cc != want_cc:
-        probs.append(("VOID-WITNESS", f"cc-echo={cc} (want {want_cc} on the {mach} machine: the off-Bulk stages carry no controller arm)"))
+    probs.extend(cc_problems(w.get("cc")))
     row["w69"], row["stop69"] = w, []
     row["void69"] = sorted({lab for lab, _ in probs})
     sha_p = s69.sha_problems(seat, sha)

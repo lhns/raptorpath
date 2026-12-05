@@ -278,5 +278,27 @@ check("run_all: the smoke / score / check calls (s70_score.py smoke70 70a|70r, s
       "s70_score.py smoke70" in runall and "s70_score.py score70" in runall and "plan70.py check" in runall and "70a) stage rep70a 70a" in runall and "test_harness70.py" in runall
       and all(runall.count(f) >= 1 for f in ("plan70.py s70_score.py test_harness70.py ref70-manifest.sha256",)) and "plan70.py s70_score.py test_harness70.py" in battery)
 check("the 70 preflight tokens are checked with grep -aF (no regex on [SUMCAP])", 'grep -aqF -- "$_tok"' in battery and '"[SUMCAP]"' in battery and "RWM_SLAW" not in battery.split("Plan 70: main's binary")[1].split("fi\n")[0])
+# the scorers' controller / gate echo is the DECLARED machine's (LD_MACHINE, exported by the battery's machine table): legacy keeps quinn's BBR, new wants bbr_rs, and a mismatch for the declared machine is still a VOID-WITNESS
+import s69_score as _s69  # noqa: E402
+import s_offbulk as _sob  # noqa: E402
+_w = lambda cc, gates: {"cc": cc, "gates": gates, "qcc_block": cc == "bbr_rs", "hoff_lines": len(gates), "fs_over": 0, "hand_bind": 0.2, "cod": 1}      # noqa: E731
+def _with_machine(m, fn):
+    old = os.environ.pop("LD_MACHINE", None)
+    if m is not None:
+        os.environ["LD_MACHINE"] = m
+    try:
+        return fn()
+    finally:
+        os.environ.pop("LD_MACHINE", None)
+        if old is not None:
+            os.environ["LD_MACHINE"] = old
+_cc = lambda m, cc: bool(_with_machine(m, lambda: _sob.cc_problems(cc)))      # noqa: E731
+_wp = lambda m, kind, cc, gates: [x[1] for x in _with_machine(m, lambda: _s69.witness_problems(kind, "c2-100", _w(cc, gates), "g2"))]      # noqa: E731
+check("off-Bulk scorer cc echo: unset / legacy want quinn's BBR (a bbr_rs echo voids), new wants bbr_rs (a stock echo voids), an unknown machine matches nothing",
+      not _cc(None, "bbr") and _cc(None, "bbr_rs") and not _cc("legacy", "bbr") and _cc("legacy", "bbr_rs") and not _cc("new", "bbr_rs") and _cc("new", "bbr") and _cc("nonsense", "bbr") and _cc("nonsense", "bbr_rs"))
+check("plan-69 witness of the plain arms (B, Z): legacy / unset = quinn's BBR with no gate=on (unchanged: a bbr_rs echo or gate=on voids); new = bbr_rs with the gate on allowed, a stock echo voids",
+      not _wp(None, "B", "bbr", []) and not _wp(None, "Z", "bbr", []) and _wp(None, "B", "bbr_rs", []) and _wp(None, "B", "bbr", ["on"])
+      and not _wp("new", "B", "bbr_rs", ["on"]) and not _wp("new", "Z", "bbr_rs", ["on"]) and _wp("new", "B", "bbr", []) and _wp("new", "Z", "bbr", ["on"])
+      and not _wp("new", "G", "bbr_rs", ["on"]) and _wp("new", "G", "bbr_rs", []))
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
