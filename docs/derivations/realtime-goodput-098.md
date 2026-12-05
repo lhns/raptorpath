@@ -428,3 +428,135 @@ seeds 42, 7, 1 (frames 42, 7). Readings are `read.py`; frames use the window reg
 - **F lines** are reported and do not block, unless F2 fails.
 - **G2 is the owner's line**, measured against the same binary's legacy. If G1 holds and G2 fails, the screen reads
   "meets 0.98 against today's legacy binary only" and goes back to the coordinator.
+
+## 8. A′: one machine that keeps Realtime's delay and frames (derivation; registered, not run)
+
+**Status.** Derivation and screen registration only. Not built and not run, pending review.
+
+### 8.1 Why a burst size cannot do it
+
+- **The delay C1 lost went with repair, not with the loop hold.** §6.1: under C1, S's repair fell from 0.178 to 0.009
+  and its in-order delay rose from 33 to 59 ms. R4 keeps 0.166 repair, but with no gate its queue sits in quinn, and
+  it reads 66 ms. Losses that proactive repair used to cover now wait for a resend round.
+- **The clamp's bind is a function of turn size.** At a fixed hint (Auto, gate-realtime-goodput §11) it reads 0.078
+  at 1 symbol, 0.151 at 2, 0.291 at 4, 0.535 at 8 and 0.852 at 16.
+  - F03's τ_b(δ) at c2 Realtime is 32–66 symbols (`burst-bound.md` §3.3), the same order as 64. It needs an honest
+    RTprop (E03), which no estimator provides yet.
+  - Any turn size that makes the spare test bind removes saturated-link repair, and any that keeps the repair leaves
+    the test open.
+  - "The spare test binds" and "repair survives on a full path" are the same quantity read twice, so no turn size
+    gives both.
+- **What A′ changes instead.** It keeps C1's turn size, so the predicate reads the path the same way at every hint.
+  It lets δ price how much of the predicate's cut the path takes. Repair that displaces source on a full path buys
+  in-order delay, and δ is the price of delay.
+
+### 8.2 Proposed paper text (§6.8, the repair clamp; replaces "r_eff = min(r_law, spare)")
+
+**The sentence.** *On a path that refuses first sends, repair displaces source one for one. The latency dial says
+how much of that displacement the stream buys: none where delay is cheap, all of it where delay is dearest.*
+
+```text
+r_eff  =  φ(δ) · r_law  +  (1 − φ(δ)) · min(r_law , spare)
+φ(δ)   =  clamp( ½ · log10(δ / δ_Auto) , 0 , 1 )   =   clamp( −log2 b(δ) , 0 , 1 )
+```
+
+Both terms are always computed. Equivalently, r_eff = r_law − (1 − φ)·max(0, r_law − spare): the predicate's cut,
+weighted.
+
+| symbol | provenance |
+|---|---|
+| r_law | the shipped rate law r(β) = (1 − β)·r_anchor + β·r_late, with T-send's t_sym (§7) for R04 |
+| spare | §6.8's predicate, unchanged (0 iff the last completed turn refused a waiting first send on the path, max over active paths), read at C1's turn size (§2.1) |
+| δ_Auto = 0.5 | the dial's declared anchor (`raptorpath-math` `DELTA_AUTO`, paper §5.4) |
+| b(δ) | shipped: `span_horizon_b`, clamp(2^(−½·log10(δ/δ_Auto)), ½, 2) (paper §5.4) |
+| φ(δ) | **declared shape**, a composition of the shipped b(δ) with no new constant (`hint-keyed-continuous.md` §0). It is 0 at Auto and below, 1 at δ = 50 and above, and log-linear between |
+| why log-linear | δ is a price spanning four decades, and every shipped dial function is log-linear in δ between its anchors: bulkness `bulkness_of_delta`, the span horizon b(δ), and the scheduler weights `w_bw = ½ − ¼·log10(δ/δ_Auto)`. φ's anchors are the named points, and its shape between them is declared, not derived, like β(δ) itself. §8.4's sensitivity line tests that no verdict rests on it |
+
+**Shape.**
+- Units: r_eff and r_law are repair per source and φ is dimensionless, so the expression is a convex combination of
+  two rates and lies in [min(r_law, spare), r_law].
+- Monotone: non-decreasing in φ, hence in δ. Continuous in δ (a clamp of a continuous function), with no step at any
+  preset.
+- At the named points:
+  - Auto (φ = 0) and Bulk (φ = 0): r_eff = min(r_law, spare), byte-for-byte today's clamp.
+  - Realtime (φ = 1): r_eff = r_law, so the predicate never cuts.
+- It reads no hint, ρ or N. The predicate still aggregates over paths as §6.8 says.
+- §6.8's line "c2 saturated: 0" becomes "c2 saturated: (φ(δ))·r_law".
+
+**Seams.** Both §6.8 seams read r_eff only:
+- the taper grant (`emit_source.rs`, `r_eff` after the cache);
+- the proactive-slot loop's guard `!(spare_all() <= 0)`, which becomes `r_eff > 0`.
+
+The guard otherwise cuts at Realtime what the formula keeps.
+
+**Composition with the rest of the stack.**
+- **C1 (batching at every δ)** stays. Without it the predicate's reading still steps by hint at an interior δ: Auto at
+  `RWM_DELTA = 5` takes 64-symbol turns, a Realtime-hint stream at δ = 5 takes one-symbol turns, and both weight the
+  cut by 0.5.
+- **T-send (§7)** is needed, because at φ = 1 the clamp no longer hides the law's start-up over-ask (D2). A′'s
+  Realtime goodput is therefore T-send's: if §7's G2 fails, A′'s does too.
+- A′ buys the retirement of D1 (one predicate at every hint) without C1's delay and frame price.
+
+**Gauges.**
+- **New: `cut_share`** = Σ(r_law − r_eff) / Σ r_law over the tick's first sends, per path, on `[HOFF]`: the share of
+  the law's repair the clamp removed.
+- `spare_bind` keeps its meaning: the share of first sends with spare = 0, the predicate's reading, not its effect.
+
+| | `spare_bind` | `cut_share` |
+|---|---|---|
+| Realtime saturated (c2) | ≥ 0.8 | ≈ 0 |
+| Auto saturated | ≈ 0.99 | ≈ 0.99 |
+| headroom (paced 70 %) | 0 | 0 |
+| δ = 5 saturated | ≈ 0.97 | ≈ 0.5 × 0.97 |
+
+**The clamp-always-binds rule.**
+- At Auto and Bulk the clamp still binds near 1.0 on saturated cells. That is §6's open ledger item, unchanged.
+- At Realtime the predicate binds and cuts nothing, which `cut_share` shows. The law's shape then stays visible
+  through `rr` on `[SPAN]`.
+
+### 8.3 Predicted
+
+| cell (c2, saturated) | goodput against today's S | coded share | in-order delay | frames |
+|---|---|---|---|---|
+| Realtime | T-send's g_S (§7) | about today's steady repair (0.25 cod/src), start-up at the steady value | within 5 % of today's S | repair kept (φ = 1) |
+| Auto, Bulk | identical to T-send-only | as today | as today | as today |
+| headroom | as today | as today | as today | — |
+
+### 8.4 Screen registration (fresh; not run)
+
+**Binaries.**
+- **A′ build:** `rt098-tsend` + C1 (`c1.diff`) + the weighted clamp and its guard. T-send on by `RWM_RATE_TSEND=1` in
+  every arm, and `cut_share` on `[HOFF]`.
+- **Sensitivity seam:** `RWM_PHI_SHAPE=quad` (test-seams only) selects φ_alt(δ) = φ(δ)², a second monotone shape with
+  the same anchors (convex, 0.25 against 0.5 at δ = 5).
+- **Base:** the same binary with every A′ piece off (today's default).
+- **Reference:** the `rt098-tsend` arm (T-send alone).
+
+**Cells.**
+- §3's set on seeds 42, 7, 1 (frames 42, 7).
+- Interior points, 100 MB each:
+  - `r_s_d5`: Realtime hint, `RWM_DELTA=5`;
+  - `x_auto_d5`: Auto hint, `RWM_DELTA=5`;
+  - `r_s_d5q` and `x_auto_d5q`: the same two cells with `RWM_PHI_SHAPE=quad`.
+
+| # | reading | line |
+|---|---|---|
+| E1 | `eb_bursts` at `r_s` | > 0 (C1 executes) |
+| E2 | `spare_bind` at `r_s` | ≥ 0.8 (the predicate reads the full path) |
+| E3 | `cut_share` at `r_s` / `a_s` | ≤ 0.02 / ≥ 0.9 (the weight executes at both anchors) |
+| G1, G2 | as §7 (0.9664·g_S and 0.9664·g_S/g_leg, g against base) | ≥ 0.98 |
+| D1 | in-order delay `r_s`, A′ / base | ≤ 1.05 |
+| F1 | frame cod/src `f*_s` / `f*_r4` (A′) | ≥ 0.9 |
+| F2 | frame delay `f*_s`, A′ / base | ≤ 1.10 |
+| C1x | ±2 % at Realtime and Auto | goodput within 2 %; coded share within max(2 %, 0.002 absolute); `spare_bind` within 0.05; `cut_share` within 0.02 |
+| C2x | `x_auto_d50` against `r_s` and `x_auto_d5` against `r_s_d5` | `spare_bind` within 0.10 and `cut_share` within 0.05 (one clamp at one dial point; goodput not compared: P6) |
+| I1 | Auto, Auto ±2 %, Bulk: A′ against the T-send-only arm | bit-identical (φ = 0 there) |
+| H1 | `p70_s` | `cut_share` ≤ 0.02, coded share within 10 % of base |
+| S1 | shape at the presets: every preset cell under `quad` against log-linear | bit-identical (the anchors are equal) |
+| S2 | shape at δ = 5: for each shape, goodput, coded share and in-order delay at `r_s_d5` lie between the same reading at δ = 0.5 and δ = 50 (Realtime hint), within 2 % slack; and `cut_share(d5)` = (1 − φ_shape(5))·`cut_share`(δ = 0.5) within 0.10 | holds for both shapes |
+
+**Decision rule.**
+- **A′ goes to a VM batch** if every line holds.
+- **S1 or S2 failing** means a verdict hinges on the declared shape, and the shape goes back to the paper.
+- **G2 failing** with the rest holding means A′ is the right machine and T-send is not enough goodput, which is
+  reported with T-send's own G2.
