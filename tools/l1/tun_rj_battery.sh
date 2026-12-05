@@ -10,6 +10,8 @@
 # Ledger lines (the scorer s_rejoin_t.py reads them; tun_bulk.sh's own lines TUNARM / TUNSHA / TUNMTU / TUNPIPE / TUNCAD / TUNREP / TUNARM-DONE / TUN-BRINGUP-FAIL follow their header verbatim):
 #   TRJSEAT seat=<B|S> hint=<h>                   before each transfer invocation          TRJEND seat=.. hint=.. rc=<n>      after it
 #   TRJRJ seat=.. hint=.. cli=<n|-> srv=<n|->     the `[RJ]` refused= of the LAST [RJ] line of each end's log (`-`: no [RJ] line)
+#   TRJMACH seat=.. hint=.. cli_gate=<0|1|-> srv_gate=.. cli_cc=<bbr_rs|bbr|both|-> srv_cc=..    the machine each end ran: [GATES] RWM_HOFF_GATE and the controller echo (rows run the shipped default, tun_bulk.sh machine `default`: the
+#                                                 scorer voids (VOID-MACHINE-ROW) an invocation that is not the `new` machine: gate 1, bbr_rs; plan id rjT in the battery's machine table)
 #   TRJMIX cli=<seat> srv=<seat>                  before each mixed attempt
 #   TRJMIXREAD cli=.. srv=.. up=<0|1> reps=<n> mismatch_cli=<n> mismatch_srv=<n> text=<first mismatch line, spaces as _ | -> rj_cli=<n|-> rj_srv=<n|->
 #   TRJDONE, then LD-BATTERY-DONE
@@ -59,6 +61,14 @@ rj_refused() { # log -> the refused= of the last [RJ] line, or `-`
   echo "${l:--}"
 }
 
+rj_machine() { # log -> `<gate|-> <bbr_rs|bbr|both|->`: the [GATES] RWM_HOFF_GATE of the last [GATES] line and the controller echo(es) the log carries
+  local g b s cc
+  g="$(strip_ansi < "$1" 2>/dev/null | grep -a '\[GATES\]' | tail -n 1 | grep -ao 'RWM_HOFF_GATE=[A-Za-z0-9]*' | tail -n 1 | cut -d= -f2)"
+  b="$(strip_ansi < "$1" 2>/dev/null | grep -ac 'burst-robust BBR')"; s="$(strip_ansi < "$1" 2>/dev/null | grep -ac 'quinn congestion controller: BBR')"
+  cc=-; [ "${b:-0}" -gt 0 ] && cc=bbr_rs; [ "${s:-0}" -gt 0 ] && { [ "$cc" = - ] && cc=bbr || cc=both; }
+  echo "${g:--} $cc"
+}
+
 echo "=== TUN-RJ BATTERY tag=$TAG smoke=$SMOKE reps=$TREPS $(date -u +%FT%TZ)" >> "$OUT"
 echo "=== binary B ${LD_BIN_B} sha256 ${LD_SHA_B}" >> "$OUT"
 echo "=== binary S ${LD_BIN_S} sha256 ${LD_SHA_S}" >> "$OUT"
@@ -72,6 +82,8 @@ while read -r _k seat _h hint; do
   env RWM_BIN="${!_bv}" SEED="$TSEED" TB_CONFIG="$DEFAULT_TOML" TB_RUST_LOG=info TB_TMPD="$TMPD" RWM_DIAG=1 bash ./tun_bulk.sh "$(python3 ./plan_rejoin.py t-cell)" "$hint" "$TBYTES" "$TREPS" "$seat-$hint" < /dev/null >> "$OUT" 2>&1
   echo "TRJEND seat=$seat hint=$hint rc=$? $(date -u +%T)" >> "$OUT"
   echo "TRJRJ seat=$seat hint=$hint cli=$(rj_refused "$TMPD/tb-c.log") srv=$(rj_refused "$TMPD/tb-s.log")" >> "$OUT"
+  _mc="$(rj_machine "$TMPD/tb-c.log")"; _ms="$(rj_machine "$TMPD/tb-s.log")"
+  echo "TRJMACH seat=$seat hint=$hint cli_gate=${_mc%% *} srv_gate=${_ms%% *} cli_cc=${_mc##* } srv_cc=${_ms##* }" >> "$OUT"
   cp "$TMPD/tb-c.log" "$DDIR/$seat-$hint-tb-c.log" 2>/dev/null || true
   cp "$TMPD/tb-s.log" "$DDIR/$seat-$hint-tb-s.log" 2>/dev/null || true
 done < <(python3 ./plan_rejoin.py t-pairs $([ "$SMOKE" = "1" ] && echo smoke))

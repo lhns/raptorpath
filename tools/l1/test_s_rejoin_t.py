@@ -18,7 +18,7 @@ def check(name, ok, detail=""):
     FAILS += 0 if ok else 1
 
 
-def inv(seat, hint, reps=5, done=5, fail=False, rj="-", pipe=None):
+def inv(seat, hint, reps=5, done=5, fail=False, rj="-", pipe=None, mach=("1", "1", "bbr_rs", "bbr_rs")):
     ln = [f"TRJSEAT seat={seat} hint={hint}", f"TUNARM label={seat}-{hint} cell=c2 hint={hint} bytes=1 reps={reps}", "TUNSHA " + "a" * 64]
     if fail:
         ln += ["TUN-BRINGUP-FAIL label=x", "TUNARM-DONE label=x reps=0"]
@@ -28,6 +28,8 @@ def inv(seat, hint, reps=5, done=5, fail=False, rj="-", pipe=None):
         ln += [f"TUNREP label=x rep={r} rc=0 " + '{"bytes": 1, "mbps": 9.0}' if r <= done else f'TUNREP label=x rep={r} rc=1 {{"nodata": true}}' for r in range(1, reps + 1)]
         ln += [f"TUNARM-DONE label=x reps={done}"]
     ln += [f"TRJEND seat={seat} hint={hint} rc=0", f"TRJRJ seat={seat} hint={hint} cli={rj} srv=-"]
+    if mach:
+        ln += [f"TRJMACH seat={seat} hint={hint} cli_gate={mach[0]} srv_gate={mach[1]} cli_cc={mach[2]} srv_cc={mach[3]}"]
     return ln
 
 
@@ -60,7 +62,7 @@ def replace(lines, old, new):
 
 
 rc, lab, s = label(good())
-check("a clean ledger HOLDS (4 invocations x5 reps, both mixed pairs refused with the text)", rc == 0 and lab == "HOLDS" and s.count("REJOINCLAUSE") == 8, (lab, s[-400:]))
+check("a clean ledger HOLDS (4 invocations x5 reps, both mixed pairs refused with the text)", rc == 0 and lab == "HOLDS" and s.count("REJOINCLAUSE") == 10, (lab, s[-400:]))
 g = good()
 i = g.index("TRJSEAT seat=S hint=auto")
 g2 = [x for x in g]
@@ -91,6 +93,21 @@ g5[a:a + len(inv("B", "auto"))] = inv("B", "auto", fail=True)
 b = g5.index("TRJSEAT seat=S hint=auto")
 g5[b:b + len(inv("S", "auto"))] = inv("S", "auto", fail=True)
 check("neither seat bringing the tunnel up is NOT SHOWN (no transfer read)", label(g5)[1] == "NOT SHOWN")
+# the machine witness: every invocation ran the shipped default (gate 1, bbr_rs at both ends); a disagreement is VOID-MACHINE-ROW (the hint reads NOT SHOWN, nothing else of it is taken)
+rc, lab, s_ = label(good())
+check("a clean ledger reads machine/auto and machine/realtime ok (the default machine at both ends of every invocation)", "REJOINCLAUSE stage=t machine/auto=ok" in s_ and "machine/realtime=ok" in s_ and "VOID-MACHINE-ROW=0" in s_, s_[-400:])
+for what, kw in (("a gate echo of 0 on S's client", {"mach": ("0", "1", "bbr_rs", "bbr_rs")}), ("a gate echo of 0 on S's server", {"mach": ("1", "0", "bbr_rs", "bbr_rs")}),
+                 ("stock BBR on S's server", {"mach": ("1", "1", "bbr_rs", "bbr")}), ("both controllers echoed", {"mach": ("1", "1", "both", "bbr_rs")}), ("no [GATES] read (`-`)", {"mach": ("-", "1", "bbr_rs", "bbr_rs")}), ("no TRJMACH line", {"mach": None})):
+    gm = good()
+    k = gm.index("TRJSEAT seat=S hint=auto")
+    gm[k:k + len(inv("S", "auto"))] = inv("S", "auto", **kw)
+    rc, lab, s_ = label(gm)
+    check(f"{what}: VOID-MACHINE-ROW, the hint auto reads NOT SHOWN (never HOLDS, not REFUTED), its completes / pipe / refused clauses are not taken", lab == "NOT SHOWN" and "machine/auto=UNREAD VOID-MACHINE-ROW: S:" in s_ and "completes/auto" not in s_ and "REJOINVOIDS stage=t VOID-MACHINE-ROW=1" in s_, (lab, s_[-500:]))
+gm = good()
+k = gm.index("TRJSEAT seat=B hint=realtime")
+gm[k:k + len(inv("B", "realtime"))] = inv("B", "realtime", mach=("0", "0", "bbr", "bbr"))
+rc, lab, s_ = label(gm)
+check("the B seat's invocation is read too: a legacy B (gate 0, stock BBR) voids the hint (B: ...)", lab == "NOT SHOWN" and "machine/realtime=UNREAD VOID-MACHINE-ROW: B:" in s_, s_[-400:])
 check("the budget and session tables name stage T: rejoin-2 = t then o2 o2s o1s o1v, every stage reachable in order within its hard offset", pr.stages("rejoin-2") == ["t", "o2", "o2s", "o1s", "o1v"] and all(left >= mn for _, left, mn in pr.reachable("rejoin-2")), pr.reachable("rejoin-2"))
 check("rejoin-2's worst case (11987 s = rejoin-1's 10787 + stage T's 1200) fits its hard offset 13200 s (the rule: + 1200 s reserve, rounded up to 1200 s) with the registered margin; rejoin-1 is 10787 s / 12000 s",
       pr.worst_s("rejoin-2") == 11987 == pr.worst_s("rejoin-1") + pr.T_WORST_S and pr.worst_s("rejoin-1") == 10787 and pr.HARD_OFFSET_S["rejoin-2"] == 13200 == pr.offset_rule_s(pr.worst_s("rejoin-2")) and pr.HARD_OFFSET_S["rejoin-1"] == 12000

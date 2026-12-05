@@ -6,12 +6,13 @@
 #   LD_PLAN=rejoin-1 LD_REHEARSE=1   the rehearsal: install the seats (shas RECORDED, or checked when LD_BIN_SHA_<SEAT> is given), the seat identity checks, the tools tests, and one smoke row per (stage, arm, cell). No scored row.
 #                                    Ends LD-ALL-REHEARSAL-DONE with $RUN/AMENDMENT-REJOIN.txt and $RUN/BINSHA.txt for the registration (the shas, the budget, the draws).
 #   LD_PLAN=rejoin-1                 the launch: stages O2, O2s, O1s, O1v in that order (plan_rejoin.py stages), each one battery (LD_PLAN = rjO2 | rjO2s | rjO1s | rjO1v), scored by s_rejoin.py, then REJOINFINAL.
-# Seats (plan_rejoin.py): B = main (v10, prints no `[RJ]`), S = the candidate (v11, prints `[RJ]`). Binaries: LD_BIN_PREBUILT_<SEAT> (a path) and LD_BIN_SHA_<SEAT> (its sha) for every seat; a launch needs both and a REGISTERED
-# sha (plan_rejoin.py pin-sha, filled by the registration) that equals the given one; LD_TEST_SEAMS=1 (the stub marker, as in the seat calibration) waives a missing registered sha. The padded control X rides the core stages, not this session.
+# Seats (plan_rejoin.py): B = main (v10, prints no `[RJ]`), S = the candidate (v11, prints `[RJ]`). Binaries: LD_BIN_PREBUILT_<SEAT> (a path) and LD_BIN_SHA_<SEAT> (its sha) for every seat; a launch needs both and the REHEARSAL'S
+# recorded sha (BINSHA.txt of LD_REHEARSAL_RUN, compared by plan_rejoin.py rehearsal-check: the registered sha is recorded there, so no tracked file changes between the rehearsal and the launch and the tools tests are
+# reused, not re-run); plan_rejoin.py pin-sha stays empty (a test hook: a given sha is compared to it when non-empty); LD_TEST_SEAMS=1 (the stub marker) waives the rehearsal when no run dir is handed. The padded control X rides the core stages, not this session.
 # Test seams (plan_rejoin.py seams: LD_HARD_MIN_S, LD_ROW_BYTES, LD_BLOCK_ROW_S, the N_* constants): run_all aborts ABORT-SEAM before the locks unless LD_TEST_SEAMS=1.
 # Budget (plan_rejoin.py budget-report): a stage with under max(1800, its seconds + 600) before LD_HARD is not started (ABORT-BUDGET, NOT-STARTED, rc 8); a battery killed at LD_HARD reads TRUNCATED (rc 7), scored on the rows it has
 # (every HOLDS reads NOT SHOWN). Neither is a failure: the session ends TRUNCATED-ALL (exit 7) unless another stage failed.
-# Abort classes: ABORT-PREFLIGHT (a missing tool), ABORT-SEAT (a registered sha missing or an identity string fails), ABORT-BUILD (a missing prebuilt, a sha against its pin), ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET,
+# Abort classes: ABORT-PREFLIGHT (a missing tool), ABORT-SEAT (a given sha is not the registered one, or an identity string fails), ABORT-BUILD (a missing prebuilt, a sha against its pin), ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET,
 # ABORT-RJSEAM (the blackout seam did not execute: a smoke row without its on / off stamps or, on S, without the death, or the rehearsal's real-tc idle-namespace check failed; NOT the test-seam abort
 # ABORT-SEAM of run_all, which keeps its meaning), ABORT-REHEARSAL-RJ (a launch needs the rehearsal's run dir, LD_REHEARSAL_RUN, with every stage's REHEARSAL-PASS), ABORT-SCORE (the scorer faulted: no stage label).
 # Randomised order and slots: the plan table's sixth column is the group; the battery installs a fresh copy of each arm's seat binary into the group's slots (LD_SLOT_ROOT, plan_rejoin.py slots) before its first row.
@@ -50,7 +51,7 @@ for _s in "${RJ_SEATS[@]}"; do
   [ -f "${!_pre}" ] && [ -x "${!_pre}" ] || fail_all "ABORT-BUILD plan $PLAN: $_pre=${!_pre} is not an executable file; NOTHING WAS RUN"
   if [ "$REHEARSE" != 1 ]; then
     [ -n "${!_pin:-}" ] || fail_all "ABORT-BUILD plan $PLAN: $_pre needs $_pin (the registration's pin); NOTHING WAS RUN"
-    [ -n "$_reg" ] || [ "${LD_TEST_SEAMS:-}" = 1 ] || fail_all "ABORT-SEAT plan $PLAN seat $_s: no registered sha (plan_rejoin.py PIN_SHA is empty: the registration has not filled it); NOTHING WAS RUN"
+    # the registered sha is the rehearsal's (BINSHA.txt, compared above by rehearsal-check with the given $_pin); an unregistered launch has no LD_REHEARSAL_RUN and aborted there (ABORT-REHEARSAL-RJ)
   fi
   [ -z "$_reg" ] || [ -z "${!_pin:-}" ] || [ "$_reg" = "${!_pin}" ] || fail_all "ABORT-SEAT plan $PLAN seat $_s: $_pin ${!_pin} is not the registered sha $_reg; NOTHING WAS RUN"
   sudo -n install -m 0755 -o root -g root "${!_pre}" "$_out" || fail_all "ABORT-BUILD plan $PLAN seat $_s: copy"
@@ -81,6 +82,9 @@ era "LD-ALL seat identity strings hold for ${RJ_SEATS[*]}"
 
 # ── 3. the tools tests (python and bash): a rehearsal always runs them and writes TOOLS-TESTS-OK + TOOLS-MANIFEST.sha256; a launch reuses them (LD_PRIOR_TOOLS) on a byte-identical tools/l1, else runs them ──
 SD="$RUN/suites"; mkdir -p "$SD"
+# a launch reuses the rehearsal's tools-test record (its run dir is LD_REHEARSAL_RUN) when tools/l1 is byte-identical to the rehearsal's tree: no tracked file changes between them (the registered shas live in BINSHA.txt, not in plan_rejoin.py), so the
+# +600 s re-run never happens; LD_PRIOR_TOOLS overrides the default
+[ "$REHEARSE" = 1 ] || [ -n "${LD_PRIOR_TOOLS:-}" ] || LD_PRIOR_TOOLS="${LD_REHEARSAL_RUN:-}"
 ENGINE_SUITES=0; ENGINE_WHY="(plan $PLAN: no engine suites; both seats are prebuilt)"
 if [ "$REHEARSE" != 1 ] && [ -n "${LD_PRIOR_TOOLS:-}" ] && reuse_prior_tools; then
   echo "ENGINE-SUITES-REUSED $ENGINE_WHY" > "$SD/TESTS.txt"; echo "TOOLS-TESTS-REUSED $PRIOR_TOOLS_DIR" >> "$SD/TESTS.txt"
