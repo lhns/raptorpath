@@ -22,6 +22,16 @@ TMP = os.environ.get("STUB_TMP") or "/tmp"          # the bash /tmp (cygpath -m 
 PD = os.path.join(RAW, "thread-pd", "battery")
 FIX = {"single": "diag-smoke/c1s-400-MAIN-s42-r1-a1-", "dual": "diag-tpd/c1d-400-MAIN-s42-r1-a1-"}
 STOCK_ECHO, BRS_ECHO = "quinn congestion controller: BBR", "burst-robust BBR"      # = bbr48_score.STOCK_ECHO / BRS_ECHO (test_stubrun asserts it); not imported: that import chain costs ~1 s a row
+def eff_cc():
+    """The stub engine is the flipped build (ADR-0086): an unset RWM_QUIC_CC is its shipped default, bbr_rs. The `legacy` plans pin bbr explicitly, so only a `new` plan's rows (no pin) reach the default."""
+    return os.environ.get("RWM_QUIC_CC") or "bbr_rs"
+
+
+def eff_gate():
+    """An unset RWM_HOFF_GATE is the flipped default, 1 (see eff_cc)."""
+    return os.environ.get("RWM_HOFF_GATE") or "1"
+
+
 BDP = {"c1s": [250000], "c1d": [250000, 250000], "c2": [125000], "c8": [125000, 100000], "c3": [100000]}
 STOCK = "\x1b[2m2026-11-12T10:00:00Z\x1b[0m INFO quinn congestion controller: BBR (shipped default; RWM_QUIC_CC overrides)"
 BRS = "\x1b[2m2026-11-12T10:00:00Z\x1b[0m INFO RWM_QUIC_CC=bbr_rs: burst-robust BBR (in-tree controller, interval-guarded per-flight rate sampler)"
@@ -908,9 +918,9 @@ def hoff68(k, nleg, gate, bound, paced=False, idle=False):
 
 def gen68(cli, srv, drv, nbytes, fam, hint, base, hoff=True, cum=False):
     bad = set(x for x in os.environ.get("STUB_BAD68", "").split(",") if x)
-    gate_env = os.environ.get("RWM_HOFF_GATE") == "1"
+    gate_env = eff_gate() == "1"
     gate = gate_env and "gateoff" not in bad
-    brs = os.environ.get("RWM_QUIC_CC") == "bbr_rs"
+    brs = eff_cc() == "bbr_rs"
     nleg = len(BDP[fam])
     rl = run_lines(fam, brs, n=200)
     plan_ = os.environ.get("LD_PLAN", "")
@@ -971,9 +981,9 @@ def seat69():
 def add69(rl, seat, fam, paced=False):
     """The [HOFF] lines of a CAND-seat row, per [DIAG] tick, in plan 68's generator with plan 69's defects applied."""
     bad = bad69()
-    if seat != "CAND":
+    if seat != "CAND" and not (os.environ.get("LD_OB") == "1" and eff_gate() == "1"):      # BASE and BASEP print no [HOFF] (main has no gate), except the off-Bulk guard's stage G: its BASE is the flipped default, which has the gate
         return rl
-    gate = os.environ.get("RWM_HOFF_GATE") == "1" and "nogate" not in bad
+    gate = eff_gate() == "1" and "nogate" not in bad
     if gate and "nogatekey" in bad:      # every invocation of the FIRST G row's key (seed, cell): its replacement lacks gate=on too (a stop, section 17.4)
         marker = os.path.join(TMP, "nogatekey-%s-%s" % (os.environ.get("LD_PLAN", ""), os.environ.get("LD_WITNESS69", "")))
         key = "%s/%s" % (os.environ.get("SEED", ""), fam)
@@ -986,7 +996,7 @@ def add69(rl, seat, fam, paced=False):
         if not os.path.exists(marker):
             open(marker, "w").close()
             gate = False
-    z_arm = os.environ.get("RWM_QUIC_CC") in (None, "bbr") and os.environ.get("RWM_HOFF_GATE") in (None, "", "0")      # the Z arm: no controller or gate of its own (the declared legacy machine pins bbr / 0, ADR-0086)
+    z_arm = eff_cc() == "bbr" and eff_gate() == "0"      # the Z arm: no controller or gate of its own (the declared legacy machine pins bbr / 0, ADR-0086)
     if z_arm and "gateonz" in bad:
         gate = True
     if z_arm and "gateonzonce" in bad:      # plan 69c: only the FIRST Z invocation of the session prints gate=on (its replacement is right: a void, not a stop)
@@ -1210,7 +1220,7 @@ def gen67(cli, srv, drv, fam, nbytes, hint):
 # every [DIAG] (BASE I = 35, CAND I = 1990, D = 2000: it moves), [SPAN] lines (rr > 0) and a receiver [RFA] line (BASE's repair is sent AND used), the engine's `window_reliable` echo per RWM_C_RELIABLE, RWM_DELTA
 # echoed in [GATES], and the wire truth: 100 000 datagrams a leg, 2 500 lost (loss 0.025), the sender's fed loss plc= 0.025. STUB_BAD_OB (comma list): noeffect (CAND prints I = 35: the gauge does not move),
 # s1fail (a batch: the MID seat, S-1, and CAND both regress client and server CPU x 1.3), blindmember (a batch: the last member's gauge ldm= does not move on S),
-# lossout (CAND's fed loss is 1.5 x the truth: T-loss out of band, BASE in band), cpu (CAND's client and server CPU x 1.3 on every stage), tradecpu (CAND's client CPU x 1.2 at stage A c2 only). ──
+# lossout (CAND's fed loss is 1.5 x the truth: T-loss out of band, BASE in band), fsover (CAND's [HOFF] reads fs_over=3: the STOP row), cpu (CAND's client and server CPU x 1.3 on every stage), tradecpu (CAND's client CPU x 1.2 at stage A c2 only). ──
 def badob():
     return set(x for x in os.environ.get("STUB_BAD_OB", "").split(",") if x)
 
@@ -1241,11 +1251,27 @@ def write_wire(ts):
                 fh.write("TICK epoch=%.3f t=%.1f\n" % (WIRE_E0 + tt, max(lt)))
 
 
+def machine_echo(cli, srv):
+    """The row's machine echo at both ends (what machine_witness.py reads): the controller echo of the effective RWM_QUIC_CC and the [GATES] RWM_HOFF_GATE token, added where the fixture's logs lack them."""
+    brs = eff_cc() == "bbr_rs"
+    echo, other = (BRS, STOCK_ECHO) if brs else (STOCK, BRS_ECHO)
+
+    def fix(lines):
+        out = [ln for ln in lines if other not in ln]      # the fixture's server log carries quinn's echo: the effective controller's is the only one
+        if not any((BRS_ECHO if brs else STOCK_ECHO) in ln for ln in out):
+            out.append(echo)
+        return [ln + " RWM_HOFF_GATE=" + eff_gate() if "[GATES]" in ln and "RWM_HOFF_GATE=" not in ln else ln for ln in out]
+    return fix(cli), fix(srv)
+
+
 def gen_ob(cli, srv, drv, nbytes, fam, hint):
     seat = seat69()
     bad = badob()
     plan = os.environ.get("LD_PLAN", "")
-    cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, hint, False, hoff=False, cum=True)
+    newm = plan.startswith("ob")      # the off-Bulk guard's stage plans run the flipped machine unpinned (a stack plan reaches this generator too, and adds its own [HOFF] lines)
+    cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, hint, False, hoff=newm, cum=True)
+    if newm:
+        cli, srv = machine_echo(cli, srv)
     ifd = 35 if (seat == "BASE" or "noeffect" in bad) else 1990
     ldm = 0 if "blindmember" in bad else 50      # a batch's last member's gauge ldm: printed on S rows only (`on C`: absent on BASE and S-1), unless `blindmember` (it reads 0 on S rows: the law did not execute)
     out, k = [], 0
@@ -1285,6 +1311,8 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     if delta:
         setd = lambda lines: [(re.sub(r"RWM_DELTA=\S+", "RWM_DELTA=" + delta, ln) if "RWM_DELTA=" in ln else ln + " RWM_DELTA=" + delta) if "[GATES]" in ln else ln for ln in lines]      # noqa: E731
         cli, srv = setd(cli), setd(srv)
+    if newm and seat == "CAND" and "fsover" in bad:      # the gate leaked its bound on a CAND row (fs_over > 0): a STOP row, not a void
+        cli = [ln.replace("fs_over=0", "fs_over=3") if ln.startswith("[HOFF]") else ln for ln in cli]
     mult = 1.5 if (seat == "CAND" and "lossout" in bad) else 1.0
     cli = [re.sub(r"plc=[\d.]+", lambda m: "plc=%.4f" % (0.025 * mult), ln) if ln.startswith("[DIAG]") else ln for ln in cli]
     drv = [re.sub(r"egress_dgrams=\d+", "egress_dgrams=100000", re.sub(r"netem_sent_dgrams=\d+", "netem_sent_dgrams=100000", re.sub(r"lost=\d+ loss=[\d.]+", "lost=2500 loss=0.025000", ln))) if "[TRUTH]" in ln else ln for ln in drv]
@@ -1426,7 +1454,7 @@ def main(argv):
         if os.environ.get("STUB_SHORT_ONCE") == "1" and base and os.environ.get("SEED") == "7" and not os.path.exists(marker):
             open(marker, "w").close()
             n_ticks = 40
-        rl = run_lines(fam, os.environ.get("RWM_QUIC_CC") == "bbr_rs", n=n_ticks)      # plan 69 G1: the CAND arm runs bbr_rs at the 600 MB cells (no other 41d CAND arm sets RWM_QUIC_CC)
+        rl = run_lines(fam, eff_cc() == "bbr_rs", n=n_ticks)      # plan 69 G1: the CAND arm runs bbr_rs at the 600 MB cells (no other 41d CAND arm sets RWM_QUIC_CC)
         k = 0
         for i, ln in enumerate(rl):
             if ln.startswith("[DIAG]"):
@@ -1617,9 +1645,11 @@ def main(argv):
         cli, srv, drv = gen51(cli, srv, drv, nbytes, fam, _hint)
     else:
         cli = cli + run_lines(fam, cand and os.environ.get("RWM_QUIC_CC") == "bbr_rs")
+    if plan == "41d" and os.environ.get("LD_OB") == "1":      # the off-Bulk guard's stage G (obG, the flipped machine): the controller echo and the [GATES] gate token at BOTH ends, as the engine prints them
+        cli, srv = machine_echo(cli, srv)
     if plan == "41d" and os.environ.get("LD_WITNESS69") in ("g1", "g2", "g3"):
         cli = add69(cli, seat69(), fam)      # plan 69 = plan 41d + the gate's [HOFF] lines on the CAND seat's rows (G3: the R4 rows print gate=off, and Z rows are run as plan 69cz by the battery: the same lines)
-        if seat69() == "CAND" and os.environ.get("RWM_QUIC_CC") == "bbr_rs" and "noecho" in bad69():
+        if seat69() == "CAND" and eff_cc() == "bbr_rs" and "noecho" in bad69():
             cli = [ln.replace(BRS_ECHO, STOCK_ECHO) for ln in cli]
     if plan == "41d" and os.environ.get("LD_WITNESS64") == "1":
         cli, srv, drv = gen64g(cli, srv, drv, nbytes, cand)         # plan 64's stage G = plan 41d + the F2 row witnesses

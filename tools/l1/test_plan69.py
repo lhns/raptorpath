@@ -3,6 +3,7 @@
 in test_stubrun.py executes it). The registration is reg-handoff-gate.md section 17."""
 import json
 import os
+os.environ.setdefault("LD_MACHINE", "legacy")      # no default in the scorer (ABORT-MACHINE): these tests are the legacy machine unless a check sets another
 import re
 import sys
 import tempfile

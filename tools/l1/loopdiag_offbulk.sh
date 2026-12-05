@@ -163,6 +163,13 @@ era "LD-ALL tools tests ok"
 # ── 5. one stage ──
 OB_EXIT_NONPASS=7
 OBSTAGE_FAULT=0
+OBSTOPPED=()
+# Every plan of this guard is the `new` machine (ADR-0086; stage G is its own id, obG): the ledger header the battery writes must say so before anything is scored. A header without it, or none, is ABORT-MACHINE.
+machine_ok() { # <ledger> <stage dir> <stage name>
+  [ -s "$1" ] || return 0
+  grep -aq 'machine=new ' "$1" && return 0
+  touch "$2/ABORT-MACHINE"; era "ABORT-MACHINE stage $3: the ledger header of $1 does not say machine=new (the plan id's table entry is not the flipped machine): a harness fault, the stage is not DONE"; return 1
+}
 stageob() { # dir name (g gz a r p m l e c)
   local name="$1" up bplan dir smk scr bto brc ok=0 w="" s sbrc smrc T1 seats hint
   up="$(echo "$name" | tr a-z A-Z)"
@@ -171,10 +178,10 @@ stageob() { # dir name (g gz a r p m l e c)
   seats="$(python3 ./plan_offbulk.py stage-seats "$up")"      # a batch's stage G runs BASE and CAND, GZ BASE and MID
   local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_SEATS69="$seats" LD_OB=1 LD_OB_REG="$LD_OB_REG" LD_OB_GROUPS="${LD_OB_GROUPS:-}")
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}" LD_TEST_SEAMS=1)
-  if [ "$bplan" = "41d" ]; then
+  if [ "$bplan" = "obG" ]; then
     w=g2
     local armbin=CAND; [ "$name" != "gz" ] || [ -z "${OBBIN[MID]:-}" ] || armbin=MID      # a batch's stage GZ is B against S-1 (the MID seat); G is B against S
-    SENV+=(LD_BIN="${OBBIN[$armbin]}" LD_SHA="${OBSHA[$armbin]}" LD_BIN_BASE="${OBBIN[BASE]}" LD_SHA_BASE="${OBSHA[BASE]}" LD_BASE_SHA="${OBPIN[BASE]:-}" LD_PLAN=41d LD_WITNESS69=g2)
+    SENV+=(LD_BIN="${OBBIN[$armbin]}" LD_SHA="${OBSHA[$armbin]}" LD_BIN_BASE="${OBBIN[BASE]}" LD_SHA_BASE="${OBSHA[BASE]}" LD_BASE_SHA="${OBPIN[BASE]:-}" LD_PLAN=obG LD_WITNESS69=g2)      # obG: plan 41d's stage under the flipped default, its own plan id and machine-table entry (the battery runs it as 41d)
     [ "$name" != "g" ] || SENV+=(LD_OB_ARM_ENV="$(python3 -c "import plan_offbulk as po; r=po.reg_from_env(); print(r['default_off'] or '')")")
     for s in $seats; do SENV+=("LD_BIN_$s=${OBBIN[$s]}" "LD_SHA_$s=${OBSHA[$s]}"); done
     smk=(smokeg g2); scr=(scoreg g2)
@@ -194,6 +201,7 @@ stageob() { # dir name (g gz a r p m l e c)
     if [ "$sbrc" = "124" ]; then touch "$dir/ABORT-SMOKE"; era "ABORT-SMOKE stage $name: the smoke timed out after ${smkto}s"; return 1; fi
     if [ -n "$w" ]; then python3 ./s69_score.py "${smk[@]}" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; else python3 ./s_offbulk.py "${smk[@]}" "$dir/smoke.log" > "$dir/smoke-check.txt" 2>&1; fi
     smrc=$?
+    machine_ok "$dir/smoke.log" "$dir" "$name" || return 1
     if [ "$sbrc" != "0" ] || [ "$smrc" != "0" ]; then cat "$dir/smoke-check.txt" 2>/dev/null; touch "$dir/ABORT-SMOKE"; era "ABORT-SMOKE stage $name (smoke-check.txt)"; return 1; fi
     cat "$dir/smoke-check.txt"; touch "$dir/SMOKE-PASS" "$dir/REHEARSAL-PASS"; era "LD-ALL stage $name SMOKE-PASS (rehearsal: smoke only, no battery)"
     return 2
@@ -206,6 +214,7 @@ stageob() { # dir name (g gz a r p m l e c)
   brc=$?
   era "LD-ALL stage $name battery rc=$brc wall=$(( $(date +%s) - T1 ))s"
   local fault=0
+  machine_ok "$dir/ld.log" "$dir" "$name" || fault=1
   sidecar_write() { printf '%s\n' "$2" >> "$1" || { era "ABORT-SCORE stage $name: cannot write $1: a harness fault"; fault=1; return 1; }; }
   if [ "$brc" = "124" ]; then
     sidecar_write "$dir/truncated-ob.txt" "LD-BATTERY-TRUNCATED at LD_HARD $(date +%s)"; touch "$dir/TRUNCATED"; era "TRUNCATED stage $name: the battery hit LD_HARD"
@@ -229,7 +238,6 @@ stageob() { # dir name (g gz a r p m l e c)
       else era "TRUNCATED stage $name: ${bto}s left before LD_HARD for the replacement run: the voided slots stay unreplaced"; touch "$dir/TRUNCATED"; fi
     fi
   fi
-  sidecar_write "$dir/stops-ob.txt" "STOPS-OB count=0 rows=none"
   local scrc=0
   if [ -n "$w" ]; then
     LD_BASE_SHA="${OBPIN[BASE]:-}" python3 ./s69_score.py "${scr[@]}" "$dir/ld.log" "$dir/repl.log" > "$dir/score.txt" 2>&1; scrc=$?
@@ -238,6 +246,16 @@ stageob() { # dir name (g gz a r p m l e c)
     python3 ./s_offbulk.py "${scr[@]}" "$dir/ld.log" > "$dir/score.txt" 2>&1; scrc=$?
   fi
   [ "$scrc" = 0 ] || { era "ABORT-SCORE stage $name: the scorer exited $scrc ($dir/score.txt): a harness fault, not a verdict"; fault=1; }
+  # the stop record: fs_over > 0 on a gate-on row (any stage; a voided original counts) is a STOP LABEL, not a failure: the stage ran its table and is scored, PASS is withheld (offbulk_guard flag `stops`)
+  local stopsl
+  if [ -n "$w" ]; then stopsl="$(python3 ./s69_score.py stops g "$dir/ld.log" $([ -e "$dir/repl.log" ] && echo "$dir/repl.log") 2>/dev/null | sed 's/^STOPS69 /STOPS-OB /')"
+  else stopsl="$(python3 ./s_offbulk.py stops "$dir/ld.log" $([ -e "$dir/repl.log" ] && echo "$dir/repl.log") 2>/dev/null)"; fi
+  case "$stopsl" in
+    "STOPS-OB count=0 "*) sidecar_write "$dir/stops-ob.txt" "$stopsl" ;;
+    "STOPS-OB count="*) sidecar_write "$dir/stops-ob.txt" "$stopsl"; touch "$dir/STOP"; OBSTOPPED+=("$name"); era "STOP stage $name: $stopsl (a label: the stage ran its full table and is scored; PASS is withheld)" ;;
+    *) era "ABORT-SCORE stage $name: the stop reader failed (no STOPS-OB line): a harness fault, not a stop"; fault=1 ;;
+  esac
+  [ -z "$w" ] || { printf '%s\n' "$stopsl" >> "$dir/score.txt"; python3 ./s_offbulk.py g1r16 "$dir/ld.log" $([ -e "$dir/repl.log" ] && echo "$dir/repl.log") >> "$dir/score.txt" 2>&1 || era "ABORT-SCORE stage $name: the G1 rule-16 reading failed: a harness fault"; }      # a stage G's s69 score carries STOPS69 (and the label in its GATE-69G class); the s_offbulk stage report already prints its own STOPS-OB line
   if [ -n "$w" ]; then
     local nrows; nrows=$(grep -ac '^P38ROW ' "$dir/ld.log")
     [ "$brc" = "0" ] && [ "$fault" = 0 ] && [ "$nrows" = "$G_ROWSOB" ] && ok=1
@@ -273,10 +291,11 @@ for _st in "${OBSTAGES[@]}"; do
   case "$_rc" in 0) ;; 7|8) OBCUT+=("$_st(rc=$_rc)") ;; *) OBBAD+=("$_st(rc=$_rc)") ;; esac
 done
 {
-  echo "OFF-BULK GUARD (offbulk-v2, session $PLAN): suites/TESTS.txt, one score.txt per stage"
+  echo "OFF-BULK GUARD (offbulk-v2, session $PLAN, $(python3 ./plan_offbulk.py order-line)): suites/TESTS.txt, one score.txt per stage"
   for _st in "${OBSTAGES[@]}"; do
-    echo "== $_st"; grep -aE '^(OBREPORT|OBVOIDS|OBREAD|OBFAMILY|OBC|OBRJ|GATE-69G|GATE-41d|STOPS-OB|NO VERDICT|UNSCOREABLE)' "$RUN/$_st/score.txt" 2>/dev/null; ls "$RUN/$_st" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
+    echo "== $_st"; grep -aE '^(OBREPORT|OBVOIDS|OBREAD|OBFAMILY|OBC|OBRJ|GATE-69G|GATE-41d|OBG1-RULE16|STOPS-OB|NO VERDICT|UNSCOREABLE)' "$RUN/$_st/score.txt" 2>/dev/null; ls "$RUN/$_st" 2>/dev/null | grep -a '^FAILED-' | sed 's/^/MARKER /'
   done
+  [ "${#OBSTOPPED[@]}" = 0 ] || echo "SESSION-STOPS-OB stages=${OBSTOPPED[*]} (a label: every stage ran its full table; PASS is withheld on them)"
 } > "$RUN/score.txt"
 # the session's own guard-session.txt, from the stages this session ran (the file of record is re-scored on the host from every pulled run dir); a scorer that dies is ABORT-SCORE, never a verdict
 _args=()
@@ -290,6 +309,6 @@ if [ "${#_args[@]}" -gt 0 ] && ! python3 ./offbulk_guard.py score "$LD_OB_REG" "
   era "ABORT-SCORE plan $PLAN: offbulk_guard.py exited non-zero ($RUN/guard-session.err): a harness fault, not a verdict"; OBBAD+=("guard-session")
 fi
 era "LD-ALL end plan $PLAN stages=${OBSTAGES[*]} not-ok=${OBBAD[*]:-none} cut-at-LD_HARD=${OBCUT[*]:-none} raptorpath=$(pgrep -xc raptorpath) netns=$(sudo -n ip netns list 2>/dev/null | grep -c '^rp-')"
-if [ "${#OBBAD[@]}" = 0 ] && [ "${#OBCUT[@]}" = 0 ]; then touch "$RUN/DONE-ALL"; persist; echo "LD-ALL-DONE"; exit 0; fi
+if [ "${#OBBAD[@]}" = 0 ] && [ "${#OBCUT[@]}" = 0 ]; then touch "$RUN/DONE-ALL"; [ "${#OBSTOPPED[@]}" = 0 ] || touch "$RUN/STOPPED-ALL"; persist; echo "LD-ALL-DONE"; exit 0; fi
 if [ "${#OBBAD[@]}" = 0 ]; then era "LD-ALL TRUNCATED: plan $PLAN cut at LD_HARD: ${OBCUT[*]} (verdicts read TRUNCATED; not a pass, not a failure)"; touch "$RUN/TRUNCATED-ALL"; persist; echo "LD-ALL-TRUNCATED"; exit $OB_EXIT_NONPASS; fi
 fail_all "plan $PLAN: stages not run to the end: ${OBBAD[*]}${OBCUT[*]:+; cut at LD_HARD: ${OBCUT[*]}}"

@@ -24,5 +24,7 @@ check("RWM_HOFF_TIMER_WANTED (gate-cpu F1; a later F2 arm under the same prefix 
 check("the shared-code arms (RWM_LOSS_SENT_TRUTH, RWM_ACK_MERGE, RWM_RELEASE_1TO1, RWM_CHARGE_RECOVERY) are listed and every RWM_TEST_ knob is covered by one prefix", {"RWM_LOSS_SENT_TRUTH", "RWM_ACK_MERGE", "RWM_RELEASE_1TO1", "RWM_CHARGE_RECOVERY"} <= names and "RWM_TEST_" in prefixes)
 bt = open(os.path.join(HERE, "loopdiag_battery.sh"), encoding="utf-8", newline="").read()
 check("the battery reads scrub_env.txt, aborts if it is missing, and passes the list before the arm env on every row", "scrub_env.txt" in bt and "ABORT-SCRUB" in bt and '"${SCRUB_DEFAULT_OFF[@]}" "${diag_scrub[@]}" "${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"' in bt)      # test_plan69c pins `"${diag_scrub[@]}" "${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"` contiguous (the machine pins, ADR-0086, sit after the scrub and before the arm env), so the list goes before diag_scrub
+check("the battery's per-row scrub unsets RWM_QUIC_CC and RWM_HOFF_GATE (before the machine pins), so a `new` plan's unpinned row runs the shipped default whatever the launch shell holds (the stub run scrub-default-off injects both)",
+      "-u RWM_QUIC_CC" in bt and "-u RWM_HOFF_GATE" in bt and bt.index("-u RWM_HOFF_GATE") < bt.index('"${MACHINE_ENV[@]}" "${arm_env[@]}"'))
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

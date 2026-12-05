@@ -8,7 +8,7 @@ and the section 4.4 precedence table. The row parser and the batteries are plan_
 reg (the registration, plan_offbulk.parse_registration): variant law | identity, base_arm, cand_arm (the arm names of the ledger rows), law {token, ran, direction, base_reading} (None for an identity
 change without a gauge), trade [(stage, cell, clause, band_hi, source)], readouts {(stage, cell): {"coded_share": up|down|none, "inorder_delay": up|down|none}}, fixes_input (a T-count or a class
 "<stage>/<cell>" the change fixes), pins {(stage, cell): "PIN"} from the bind gauges.
-stages: {stage letter: the stage's rows, every cell, every arm}. owed: truth_check.load_owed. flags: facts other scorers supply (c_fail, r2_hold, cut, aborted, replaced_over_cap, held_cells: "<stage>/<cell>" classes forced to the veto role).
+stages: {stage letter: the stage's rows, every cell, every arm}. owed: truth_check.load_owed. flags: facts other scorers supply (c_fail, r2_hold, cut, aborted, stops, replaced_over_cap, held_cells: "<stage>/<cell>" classes forced to the veto role).
 confirm: None (the confirmation run is pending) | {"p": p} | {"rows": {stage: rows}} (the argmin pool re-scored on a fresh run) | {"abs": {"<stage>/<cell>": bool}} (a single out-of-band T-loss row seen again).
 A stage the registration does not list is not scored; E and C are not family pools (R2-HOLD and T1 are `flags`).
 Registration options (plan_offbulk.parse_registration; every default is today's behaviour): reg["null"] "mc" | "exact" (the family's permutation null: n_perm draws, or every within-seed labelling);
@@ -382,6 +382,8 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     holds += list(flags.get("holds") or [])
     if holds:
         fired.append((3, sorted(set(holds))[0] if len(set(holds)) == 1 else "+".join(sorted(set(holds))), "; ".join(sorted(set(holds)))))
+    if flags.get("stops"):      # fs_over > 0 on a gate-on row (the gate leaked its bound): a label, PASS / IDENTICAL is withheld; a FAIL or ABS-FAIL above it stands
+        fired.append((4, "NO VERDICT", "STOP: fs_over > 0 on stage(s) " + str(flags["stops"]) + " (PASS withheld)"))
     if flags.get("aborted"):
         fired.append((4, "UNSCOREABLE", "abort token " + str(flags["aborted"])))
     elif flags.get("c_cells_mismatch"):

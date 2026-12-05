@@ -104,6 +104,8 @@ def witness_problems(kind, cell, w, stage, row=None, diags=None):
             out.append(("VOID-WITNESS", "fs-over-unreadable on G"))
     elif "on" in w["gates"] and not (plain_gate and kind in ("B", "Z")):      # the [GATES] echo of the declared machine's gate is machine_witness.py's, per row, in the battery
         out.append(("VOID-WITNESS", f"gate=on on {kind}"))
+    elif plain_gate and kind in ("B", "Z") and w["fs_over"] is None and not (row or {}).get("dnf"):      # the flipped machine: every row's fs_over is a STOP reading (stop_of), so it must be readable
+        out.append(("VOID-WITNESS", f"fs-over-unreadable on {kind} (a gate-on row prints [HOFF])"))
     if kind == "Z" and w["qcc_block"] and not plain_brs:
         out.append(("VOID-WITNESS", "qcc-bbr_rs-block-on-Z"))
     if kind == "G" and cell in LONG_CELLS and stage in ("g1", "a") and not (w["hand_bind"] or 0) > 0:
@@ -139,11 +141,12 @@ def witness_problems(kind, cell, w, stage, row=None, diags=None):
 
 
 def stop_of(kind, w):
-    """-> the STOP / fault readings of a G row (never a void): fs_over > 0, no gate=on."""
+    """-> the STOP / fault readings of a G row (never a void): fs_over > 0, no gate=on. On the flipped machine (LD_MACHINE=new: every row has the gate on) fs_over > 0 is a STOP on every kind of row (B, Z, G), not only G."""
     s = []
-    if kind == "G":
+    if kind == "G" or mw.MACHINES.get(mw.declared(), {}).get("RWM_HOFF_GATE") == "1":
         if (w.get("fs_over") or 0) > 0:
             s.append(f"fs_over={w['fs_over']}")
+    if kind == "G":
         if (w.get("hoff_lines") or 0) > 0 and w.get("gates") != ["on"]:      # a row with no [HOFF] output at all (a crash, NO_DATA) takes 41d's crash path, not a STOP
             s.append("HARNESS-FAULT gate=on missing")
     return s
@@ -161,6 +164,9 @@ def g_row(row, arm, cli, srv, drv, sha, sha_cand, sha_base, which):
     kind = g_kind(which, arm)
     w = reading(cli, srv, drv, row, row.get("bytes"), row["cell"], arm)
     probs = witness_problems(kind, row["cell"], w, which, row)
+    if mw.declared() == "new":      # the flipped machine (the off-Bulk guard's stage G, plan id obG): the row reads its own [GATES] gate token and controller echo at BOTH ends against it (the CAND arm's own env on top); the legacy sessions' rows are witnessed by the battery alone
+        arm_env = os.environ.get("LD_OB_ARM_ENV", "").split() if arm == "CAND" else []
+        probs += [("VOID-MACHINE-ROW", t) for t in mw.problems("new", cli, srv, arm_env)]
     w["kind"], w["which"] = kind, which
     if which == "g3":      # the ladder reads R2b and wrtt off G3's c2 / c8 rows (reg-bbrrs-alone.md section 4): a READING, never a void (row_readouts' diag-span problem would void the 4 s c1 rows)
         try:

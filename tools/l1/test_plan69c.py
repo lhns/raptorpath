@@ -3,6 +3,7 @@
 test_stubrun.py execute the envelope, the battery and the parsers end to end. Every behaviour change of the 69c harness has a case here that fails on harness69 `1c225470`."""
 import json
 import os
+os.environ.setdefault("LD_MACHINE", "legacy")      # no default in the scorer (ABORT-MACHINE): these tests are the legacy machine unless a check sets another
 import random
 import re
 import sys
