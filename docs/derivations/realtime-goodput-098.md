@@ -358,3 +358,73 @@ The frame phase is frame-shaped in every row (source per tick 0.97–1.02 × the
   above β lose their repair and up to 66 % more delay.
 - That is the owner's trade between continuity with Auto and Realtime's delay. It is not a defect of C1.
 - T-send (§2.2) would reach about 0.98 without the delay price but leaves the step.
+
+## 7. B: T-send on the flipped default (owner 2026-12-05: B first, then A′)
+
+The owner's order: C1 is not re-scored. Its screen stands as §6 read it, with C1x failed as registered. B (T-send,
+§2.2) goes first; A′ (a turn size that keeps delay and frames) follows, derivation first.
+
+### 7.1 The law (paper first)
+
+The formula and its provenance are paper §4.4, "t_sym, the send slot time". The text is on branch
+`rate-startup-tsend` and is ported unchanged with the code.
+
+```text
+t_sym = 1 / x̂_send,i(t)
+x̂_send,i(t) = Σ_{b ∈ B_i(t)} c_b / Σ_{b ∈ B_i(t)} Δt_b      once Σ Δt_b ≥ H/4
+H = clamp(8·SRTT, 0.5 s, 10 s)
+```
+
+| symbol | provenance (paper §4.4, `rate-startup-tsend.md` §2) |
+|---|---|
+| c_b, Δt_b | measured: path i's `symbols_sent` differenced at each window ack, engine clock |
+| B_i(t) | the A* anchor's bucket set over (t − H, t] (`SendRateAnchor`, paper §5.3), clock-gap quarantine included |
+| H | the A* anchor's horizon (cited §5.3); the 0.5 s and 10 s bounds are that anchor's |
+| H/4 | the anchor's own minimum-coverage rule |
+| mean, not max | r_sat's terms sum slot times, so they need the mean slot time (definitional) |
+
+- It reads no hint, δ, ρ or N. The ported diff (`rt098-tsend`) contains no hint or dial comparison; the only hint is
+  a unit test's constructor argument.
+- Only `RateInputs.t_sym` moves (R04's r_sat and the inner-feedback floor, weight 0 by default).
+- Cold and idle behaviour is the shipped EWMA until the first valid mean; after it, the last valid x̂.
+
+**Port.** The seven `rate-startup-tsend` commits were cherry-picked onto `rejoin-on-flip` (`3adabc4d`), with two
+conflicts:
+- `gates.rs`: the flip's gate fields, plus the test-seams `rate_tsend` field on the `hoff_gate` line, as on the
+  source branch.
+- `ci.yml`: the flip's sim test list, plus `sim_rate_tsend`.
+
+`RWM_RATE_TSEND` stays test-seams only for the screen (default off), and the screen's test file is added
+(`sim_rt098.rs`).
+
+### 7.2 Screen registration (written before any T-send row on this base)
+
+**Binary.** `rt098-tsend` (port + `sim_rt098.rs`); one build. Base = the same binary with `RWM_RATE_TSEND` unset;
+candidate = `RWM_RATE_TSEND=1` in the runner's environment, which every child inherits. Cells are §3's, all of them,
+seeds 42, 7, 1 (frames 42, 7). Readings are `read.py`; frames use the window registered here, after the lead-in
+(`frames_posthoc.py`), because the idle-gap rule failed on fast lead-ins (§6.3).
+
+**Prediction from the source branch's screen** (base `80f855f1`):
+- bbr_rs + gate Realtime goodput ×1.020 (seed 42); the legacy machine ×1.011.
+- So G1 ≈ 0.986 and G2 ≈ 0.975: **G2 is predicted to fail**.
+
+| # | reading | line |
+|---|---|---|
+| E1 | first `[SPAN]` tick with `rsat` < 1 at `r_s` | ≤ 1.0 s on the candidate; ≥ 3.5 s on the base (executes) |
+| G1 | 0.9664 · g_S, with g_S = virt(base `r_s`) / virt(cand `r_s`) | ≥ 0.98 |
+| G2 | 0.9664 · g_S / g_leg (g_leg the same on `r_leg`: T-send moves every arm) | ≥ 0.98 |
+| G3 | cod/src 0–2 s at `r_s` | ≤ 0.20 (base 0.24–0.33): the start-up repair falls |
+| D1 | in-order delay at `r_s`, cand / base | ≤ 1.05 (the delay stays within the base S's) |
+| F2 | frame-window in-order delay `f*_s`, cand / base | ≤ 1.10 |
+| F1 | frame-window cod/src `f*_s` / `f*_r4` on the candidate | ≥ 0.9 |
+| C1x | ±2 %: `r_s_d49`, `r_s_d51` against `r_s`; `a_s_d049`, `a_s_d051` against `a_s` (candidate) | goodput within 2 %; coded share within max(2 % relative, 0.002 absolute); `spare_bind` within 0.05 |
+| C2x | `x_auto_d50` against `r_s`, `spare_bind` | reported (T-send does not touch the step: expected 0.997 against 0.006) |
+| I1 | Auto, Auto ±2 %, Bulk (S): cand against base | stated movement: identical, or goodput within 0.5 % and coded share within 0.002 absolute (the clamp binds there, so R04's cap is not read) |
+| H1 | `p70_s` | coded share within 10 % of base, or lower; goodput within 1 % |
+| R1 | `rho_nl_s` | reported |
+
+**Decision rule.**
+- **Passes** if E1, G1, G2, G3, D1, C1x, I1 and H1 hold. A pass goes to a default-on build.
+- **F lines** are reported and do not block, unless F2 fails.
+- **G2 is the owner's line**, measured against the same binary's legacy. If G1 holds and G2 fails, the screen reads
+  "meets 0.98 against today's legacy binary only" and goes back to the coordinator.

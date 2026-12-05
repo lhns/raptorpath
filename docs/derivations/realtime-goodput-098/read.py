@@ -26,6 +26,7 @@ def fnum(s, key):
 
 def parse(path):
     diag, hoff, prev, data, eb = [], [], 0, True, None
+    span = []  # (t, rsat) of the data sender's [SPAN] lines (T-send screen, section 7)
     for ln in open(path, encoding="utf-8", errors="replace"):
         if ln.startswith("[DIAG]"):
             m = re.search(r" cum=(\d+)/(\d+)/(\d+)", ln)
@@ -40,12 +41,17 @@ def parse(path):
                 e = re.search(r" eb_bursts=(\d+) eb_syms=(\d+) eb_depth=([0-9.]+)", ln)
                 if e:
                     eb = (int(e.group(1)), int(e.group(2)), float(e.group(3)))
+        elif ln.startswith("[SPAN]") and data:
+            m = re.search(r" rsat=([0-9.]+)", ln)
+            if m:
+                span.append((float(T_RE.search(ln).group(1)), float(m.group(1))))
         elif ln.startswith("[HOFF]") and data:
             i = ln.find(" p0[")
             if i < 0:
                 continue
             p = ln[i:]
             hoff.append((float(T_RE.search(ln).group(1)), fnum(p, "hand_bind"), fnum(p, "spare_bind"), fnum(p, "n"), fnum(p, "beta")))
+    parse.span = span
     return diag, hoff, eb
 
 
@@ -111,6 +117,7 @@ def row(diag, hoff, eb, frames):
         "beta": med([x[4] for x in h]),
         "eb_bursts": eb[0] if eb else 0,
         "eb_depth": eb[2] if eb else 0.0,
+        "first_cap": next((t for t, v in getattr(parse, "span", []) if v < 1.0), float("nan")),
     }
     if frames:
         f0 = frame_window(diag)
