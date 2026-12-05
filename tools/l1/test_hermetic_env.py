@@ -60,10 +60,10 @@ prebuilt_rj = {"LD_BIN_PREBUILT_B": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_
 common = {"LD_MACHINE": "new", "LD_PRIOR_TOOLS": dirs["tools"]}
 ENVS = {
     "R1 core rehearsal": dict(common, LD_PLAN="offbulk-1", LD_REHEARSE="1", LD_OB_REG=fix_e, LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 7200)),
-    "R2 rejoin-2 rehearsal": dict(common, LD_PLAN="rejoin-2", LD_REHEARSE="1", LD_HARD=str(now + 5400), **prebuilt_rj),
+    "R2 rejoin-2 rehearsal": dict(common, LD_PLAN="rejoin-2", LD_REHEARSE="1", LD_HARD=str(now + 7200), **prebuilt_rj),
     "A session": dict(common, LD_PLAN="offbulk-1", LD_OB_REG=fix_a, LD_RUN_OBR=dirs["R1"], LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 16200), **prebuilt_ob),
     "E session": dict(common, LD_PLAN="offbulk-2", LD_OB_REG=fix_e, LD_RUN_OBR=dirs["R1"], LD_RUN_OB1=dirs["RA"], LD_HARD=str(now + 16200), **prebuilt_ob),
-    "B session": dict(common, LD_PLAN="rejoin-2", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 13200), **prebuilt_rj),
+    "B session": dict(common, LD_PLAN="rejoin-2", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 14400), **prebuilt_rj),
 }
 # the parser-test steps of loopdiag_run_all.sh: PRJ (rejoin) and P69 with OB=1 (off-Bulk), as it runs them (the python ones; the .sh ones are pinned by the static check above)
 RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_t.py", "test_blackout_inject.py"]
