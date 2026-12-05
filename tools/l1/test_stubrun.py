@@ -3957,6 +3957,10 @@ def ledrj(stage_dir, name="ld.log"):
     return [json.loads(ln[len("RJROW "):]) for ln in open(p, errors="replace") if ln.startswith("RJROW ")] if os.path.exists(p) else []
 
 
+# the tools manifest the envelope compares (loopdiag_run_all.sh tools_manifest): sha256 of every tools/l1 file, sorted
+MANIFEST_SH = r"""cd "$1" && find tools/l1 -type f ! -name '*.pyc' ! -path '*/__pycache__/*' | LC_ALL=C sort | xargs -r sha256sum | sed -E 's/^([0-9a-f]{64}) [ *]/\1  /'"""
+
+
 def caseRJ(plan, path):
     tag = "%s/%s" % (plan, path)
     root = tempfile.mkdtemp(prefix="stubrun-")
@@ -4024,9 +4028,8 @@ def caseRJ(plan, path):
         if extra.get("LD_REHEARSAL_RUN") and path == "full":
             sdr = os.path.join(root, "rehearsal-run", "suites")
             os.makedirs(sdr, exist_ok=True)
-            man = subprocess.run([BASH, "-c", "cd \"$1\" && find tools/l1 -type f ! -name '*.pyc' ! -path '*/__pycache__/*' | LC_ALL=C sort | xargs -r sha256sum | sed -E 's/^([0-9a-f]{64}) [ *]/\1  /'", "x", px(sb["repo"])], capture_output=True, text=True).stdout
-            open(os.path.join(sdr, "TOOLS-MANIFEST.sha256"), "w", newline="
-").write(man)
+            man = subprocess.run([BASH, "-c", MANIFEST_SH, "x", px(sb["repo"])], capture_output=True, text=True).stdout
+            open(os.path.join(sdr, "TOOLS-MANIFEST.sha256"), "w", newline="\n").write(man)
             open(os.path.join(sdr, "TESTS.txt"), "w").write("TEST parsers rc=0" + NL)
             open(os.path.join(sdr, "TOOLS-TESTS-OK"), "w").close()
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
