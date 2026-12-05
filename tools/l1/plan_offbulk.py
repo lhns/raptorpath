@@ -300,7 +300,7 @@ def parse_registration(text):
     d = v.get("default-off arm", "no").strip()
     reg["default_off"] = None if d.lower() in ("no", "none", "-", "") else d
     bm = b["base"]
-    m = re.search(r"BASE:\s*main\s+([0-9a-f]{40})", bm)
+    m = re.search(r"BASE:\s*(?:main|default-flip)\s+([0-9a-f]{40})", bm)
     n = re.search(r"CAND:\s*([0-9a-f]{40})", bm)
     e = re.search(r"engine tree:\s*([0-9a-f]{64}|\S+)", bm)
     if not m or not n:
