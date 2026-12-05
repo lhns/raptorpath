@@ -14,7 +14,30 @@ session's score text; [code] `rejoin-on-flip` source; [sim] the sim rows of §5;
 
 ## 0. Answer
 
-(Written after the screen; see §6.)
+1. **Mechanism.** The whole 3.4 % is the repair share. The gate lets the law's start-up repair through at Realtime
+   because the Realtime producer turn is one symbol: batching is switched off by a hint equality
+   (`¬use_packing`), and the gate's repair clamp latches per turn. The clamp therefore binds 0.016 at Realtime and
+   0.990 at Auto on the same link (§1). The sim reproduces both the mechanism and the step (§6.1).
+2. **Chosen formula: C1, batching at every δ** (§2.1). It drops `¬use_packing` from `emit_batch_on`, with b = 64.
+   Nothing in it reads δ, ρ or the hint.
+3. **Screen (§6), scored as registered.**
+   - **Hold:** the executes lines E1–E3, the goodput lines G1–G4 (predicted VM S′/B **1.14–1.16**), the cross-carrier
+     line C2x, identity I1, headroom H1.
+   - **Fails as registered:** C1x, on one reading. The candidate's coded share at δ = 51 reads +4.7 % relative on the
+     median: 0.0092 against 0.0088, an absolute 0.0004 on a share that is now near 0. Goodput is within 0.02 %.
+     Seeds 1 and 7 are bit-identical to the preset.
+   - **Not readable:** the base validity witness D0 fails narrowly (legacy/S delay 1.98 against the registered 2), so
+     the delay lines are directions only.
+   - **Post hoc:** the frame window's registered rule finds no gap on the candidate; read post hoc, F1 and F2 fail.
+4. **Directions the owner must see before any VM time.**
+   - On the saturated Realtime cell, the sim's in-order delay rises from 33 to 59 ms. That is 0.87 of `bbr_rs`
+     alone, so most of the gate's delay gain is gone in the sim.
+   - Realtime frames above β lose most of their repair (0.15–0.55 of R4's), and their delay rises 18–66 %.
+   - That is §6.8's "bursts with headroom" limit, now reaching Realtime as predicted.
+5. **Recommendation.** By its registered decision rule C1 does not go to the VM: C1x failed. The C1x failure is not
+   a mode step; it is a relative tolerance on a near-zero share. Whether to re-register that line with an absolute
+   floor is the coordinator's call. The delay and frame directions are the owner's call (§4). **C1 is not built.**
+   The goodput target alone is met by a wide margin, and only through the delay trade.
 
 ## 1. Mechanism
 
@@ -56,7 +79,10 @@ session's score text; [code] `rejoin-on-flip` source; [sim] the sim rows of §5;
 
 ### 1.2 The sim baseline (rows read before the registration, mechanism only)
 
-(Filled from the base rows `r_leg`, `r_r4`, `r_s`, seeds 42, 7, 1; §5.1.)
+Read before the registration, mechanism only: base rows `r_leg`, `r_r4`, `r_s`, seeds 42, 7, 1 (§6.1, base columns). S sends
+0.24–0.33 repair per source in 0–2 s against R4's 0.13–0.14. S is 3.6–6.3 k source symbols behind R4 at 2 s, with
+`spare_bind` 0.005 at 5 220 turns per tick, and its whole-row coded share is 0.176–0.188 against 0.159–0.167. The sim's
+legacy machine starts with R4's repair but not with R4's source (36.5 k at 2 s), as the registration notes.
 
 ## 2. Candidates
 
@@ -214,3 +240,121 @@ the doc returns to §1.
 
 **What the paused clock cannot show** (as `gate-realtime-goodput.md` §9): the VM's refusal statistics, L's value,
 host CPU. In-order delay is read in virtual time, which holds link and recovery delay but no host time.
+
+## 4. VM batch (if C1 is released for it)
+
+The screen does not release C1 by its own rule (§6.3). Two things must happen first: the coordinator decides on C1x,
+and the owner sees the delay and frame directions. If both release it, this is the batch.
+- **Candidate.** `rejoin-on-flip` + C1, release build. The commit line is `binid: expected-change Realtime emission
+  batches (emit_batch_on drops ¬use_packing)`. The binary changes only in the window sender's emission block and in
+  `SenderPolicy::resolve`.
+- **Arms.** B (legacy override on main), S (main's default), S′ (the candidate's default) and B′ (the candidate's
+  legacy). B′ is needed because C1 moves the legacy machine at Realtime too.
+- **Stage R.** c2-100, Realtime, ρ = 1, 100 MB, n = 12, all four arms. Scored: S′/B goodput ≥ 0.98 (the owner's
+  line). In-order delay of S′ is a named owner trade, reported against S and B; CPU is reported.
+- **Stage L** (off-Bulk, headroom). Realtime at about 36 datagrams/s, S and S′. Identity is expected (bursts of one);
+  the witness is `eb_depth` ≈ 1.
+- **Frames** (off-Bulk). Realtime bursty W cells (68t/68u lead-in then frames), S and S′. Reported: frame repair
+  and frame-window delay (the §6.8 limit; sim direction §6.2).
+- **Stage A identity variant.** Auto c2, S against S′: same decisions expected (I1 held in the sim).
+- **Gauge (the row witness).** On every S′ Realtime row, `[DIAG]` `eb_bursts` > 0 with `eb_depth` ≥ 2, and `[HOFF]`
+  `spare_bind` ≥ 0.8 (sending-phase median). A row without both is VOID-WITNESS. S rows read `eb_bursts` = 0.
+- **Predictions** (registered here; sim-translated in §6). Stage R:
+  - S′/B goodput 1.10–1.22 (sim translation 1.14–1.16);
+  - coded share ≤ 0.03;
+  - `spare_bind` ≥ 0.9, turns per tick ≤ 0.2 × S's;
+  - in-order delay up from 29.7 to 40–70 ms (sim direction ×1.8);
+  - client CPU per GB down.
+- **Owed with it.** A ledger verdict on the spare clamp binding near 1.0 on every saturated off-Bulk cell
+  (MEASUREMENT DISCIPLINE 17/18). The re-pin of `sim_gate_turn_size::spare_bind_follows_turn_size_not_hint`:
+  Realtime `spare_bind` ≥ 0.80 and within 0.10 of Auto at 64; Auto one-symbol (`RWM_EMIT_BATCH=0`) stays ≤ 0.10.
+
+## 5. Roadmap sentences (for `docs/roadmap/nodes.yaml`; not edited here)
+
+- `cc-defect-gate-spare-turn-size`, note 2026-12-05: "Design `realtime-goodput-098.md` (branch `rt098-design`).
+  Mechanism from the stack rows: the 3.4 % is start-up repair the gate lets through at Realtime, because the
+  Realtime turn is one symbol (batching keyed on the hint), so the repair clamp binds 0.016 against Auto's 0.990.
+  The cost splits as `bbr_rs` 0.8 % and gate 2.6 %. Fix C1, batching at every δ (`emit_batch_on` drops
+  `¬use_packing`, b = 64), was screened in the sim (registered first, seeds 42/7/1).
+  - Held: executes (spare_bind 0.97, 5 220 → 630 turns per tick), goodput (predicted VM S′/B 1.14–1.16), one clamp
+    at the Realtime dial point, Bulk and Auto identical, headroom.
+  - Failed as registered: the ±2 % line on a near-zero coded share (+4.7 % relative, 0.0004 absolute).
+  - Delay not readable (validity witness 1.98 against 2); direction: saturated Realtime delay 33 → 59 ms, and frames
+    above β lose their repair (§6.8 limit).
+  - Not built; the coordinator decides on the ±2 % line, the owner on the delay trade."
+- State stays `next`. Outcome: unrated until the owner's call.
+- New node `cc-gate-batch-every-delta-vm` (depends on `cc-defect-gate-spare-turn-size` and the owner's delay call):
+  "VM batch for C1 on the flipped default. Stage R with B, S, S′, B′; L, frames and the Auto identity variant. The
+  witness on Realtime rows is `eb_bursts` > 0 and `spare_bind` ≥ 0.8. `binid: expected-change`. A ledger verdict is
+  owed on the spare clamp binding near 1.0 off Bulk."
+- New node `cc-gate-frames-beta-bucket`: "§6.8's 'bursts with headroom' limit reaches Realtime under C1. In the sim,
+  frames of 200/400 chunks keep 0.15–0.55 of their repair and their delay rises 18–66 %. The fix belongs to β (the
+  bucket term §6.8 left open), not to the turn size."
+- Ledger S09: "batching half designed as C1 (`realtime-goodput-098.md` §2.1); ρ conjunct and packing half
+  unchanged."
+
+## 6. Screen results (2026-12-05, scored as registered)
+
+Rows: base `6c93de75`, candidate `2a2ea338` (pushed as `rt098-screen-base` and `rt098-c1-proto`), Docker,
+`--cfg tokio_unstable`. Every row ended `client_ok`, and no child failed. All rows are in
+`realtime-goodput-098/screen-rows.out` (`read.py`). The frames post hoc reading is in `frames-posthoc.out`
+(`frames_posthoc.py`).
+
+### 6.1 The R cells (medians over seeds 42, 7, 1)
+
+| cell | binary | virt s | coded share | cod/src 0–2 s | source at 2 s | at 5 s | in-order ms | `spare_bind` | turns/tick | `eb_depth` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `r_leg` | base | 10.84 | 0.155 | 0.117 | 36 480 | 92 560 | 65.7 | – | 5 242 | 0 |
+| `r_r4` | base | 10.70 | 0.166 | 0.137 | 40 070 | 95 800 | 67.5 | – | 5 234 | 0 |
+| `r_s` | base | 10.97 | 0.178 | 0.281 | 35 440 | 90 450 | 33.2 | 0.006 | 5 219 | 0 |
+| `r_leg` | cand | 10.87 | 0.159 | 0.114 | 36 340 | 92 040 | 68.3 | – | 647 | 25.9 |
+| `r_r4` | cand | 10.72 | 0.165 | 0.126 | 40 620 | 95 530 | 66.2 | – | 647 | 25.9 |
+| `r_s` | cand | **9.18** | **0.009** | 0.011 | 44 140 | 111 200 | **58.9** | **0.967** | **630** | 31.0 |
+
+### 6.2 Frames (post hoc window: after the lead-in, `frames-posthoc.out`)
+
+| cell | frame cod/src base | cand | S/R4 cand | frame in-order ms base | cand |
+|---|---|---|---|---|---|
+| k = 200, seed 42 / 7 | S 0.281 / 0.258, R4 0.271 / 0.265 | S 0.143 / 0.038, R4 0.259 / 0.249 | 0.55 / 0.15 | S 17.7 / 18.0 | S 20.9 / 21.3 |
+| k = 400, seed 42 / 7 | S 0.196 / 0.195, R4 0.210 / 0.196 | S 0.054 / 0.023, R4 0.202 / 0.202 | 0.27 / 0.11 | S 18.4 / 18.4 | S 30.6 / 28.3 |
+
+The frame phase is frame-shaped in every row (source per tick 0.97–1.02 × the offered 7.58·k).
+
+### 6.3 Lines
+
+| # | reading | result | verdict |
+|---|---|---|---|
+| E1 | `eb_bursts`, `eb_depth` at `r_s` | cand 6 311–6 565, depth 30.6–31.8; base 0 | **holds** |
+| E2 | turns per tick, cand/base | 630 / 5 219 = 0.12 | **holds** |
+| E3 | `spare_bind` at `r_s` | 0.965–0.970 (base 0.005–0.006) | **holds** |
+| G1 | 0.9664 · g_S | g_S 1.179 / 1.196 / 1.196 (seeds 42 / 7 / 1) → 1.139–1.156 | **holds** |
+| G2 | 0.9664 · g_S / g_leg | g_leg 0.997 / 0.999 / 0.996 → 1.142–1.161 | **holds** |
+| G3 | useful-share ratio | 1.203 / 1.206 / 1.218 | **holds** |
+| G4 | coded share ≤ 0.05 | 0.0086–0.0107 | **holds** |
+| D0 | base delay `r_leg`, `r_r4` ≥ 2 × `r_s` | legacy 1.98 (median; seeds 1.98 / 2.25 / 1.96), R4 2.03 | **fails**: every D line is not readable in the sim |
+| D1 | cand `r_s` delay ≤ 0.6 × base `r_r4` | 58.9 / 67.5 = 0.87; ×1.77 against base S | not readable; direction against |
+| C1x | ±2 %, goodput and coded share within 2 %, `spare_bind` within 0.05 | base: all within 1.4 % and 0.001. Cand δ 49: within 0.3 % (seed 7 −5.6 % on coded share, 1 of 3). **Cand δ 51: coded share median +4.7 % (0.0092 against 0.0088; seed 42 alone moves, seeds 1 and 7 bit-identical)**, goodput +0.01 %. Auto ±2 %: within 1.8 % | **fails** (cand δ 51 coded share) |
+| C2x | `x_auto_d50` against `r_s`, `spare_bind` | base 0.997 against 0.006 (fails, the step); cand 0.997 against 0.967 | **holds** on the candidate |
+| I1 | Auto, Auto ±2 %, Bulk identical | every row bit-identical (virt, cum totals); `x_auto_d50` and `rho_nl_s` too | **holds** |
+| H1 | `p70_s`: `spare_bind` ≤ 0.05, coded share within 10 % | `spare_bind` 0; coded share −2.2 / −2.5 / −4.1 %; turns 4 737 → 589 | **holds** |
+| F1 | frame cod/src S/R4 ≥ 0.9 | registered window: setup not met on the candidate (no idle gap; source 1.3–1.9 × offered). Post hoc window: 0.55 / 0.15 (k 200), 0.27 / 0.11 (k 400); base 1.04 / 0.97, 0.93 / 0.99 | **not met** as registered; post hoc **fails** |
+| F2 | frame delay cand/base ≤ 1.10 | post hoc 1.18 / 1.18 (k 200), 1.66 / 1.54 (k 400) | post hoc **fails** (D0 caveat) |
+| R1 | `rho_nl_s` | bit-identical on both binaries: 6 080 turns per tick, `spare_bind` 0.005 | reported: the ρ step remains |
+
+**Decision rule:** C1x failed, so C1 does not go to the VM as registered.
+
+- **Why the C1x failure is not a step** [inferred]. The candidate has no δ term in the changed code. Seeds 1 and 7 at
+  δ = 51 are bit-identical to the preset. The seed-42 move is 0.0004 absolute: a δ-priced law input diverged one
+  trajectory, on a share the clamp now holds near 0. The base's ±2 % moves are of the same absolute size (0.002–0.003
+  on 0.18).
+- **The registration's flaw.** A relative tolerance on a quantity the fix drives to about 0. An absolute floor
+  (e.g. 0.002) would have held.
+- **Coordinator's call.** Re-register C1x with that floor and re-score, or keep the failure.
+
+**What the screen says about the trade** (directions; the delay readings are not validated by D0):
+- C1 meets the goodput target by a wide margin (predicted 1.14–1.16) by taking repair to about 0 on a saturated
+  Realtime link, exactly as at Auto.
+- The price is in-order delay. In the sim the saturated cell goes 33 → 59 ms, close to `bbr_rs` alone, and frames
+  above β lose their repair and up to 66 % more delay.
+- That is the owner's trade between continuity with Auto and Realtime's delay. It is not a defect of C1.
+- T-send (§2.2) would reach about 0.98 without the delay price but leaves the step.
