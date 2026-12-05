@@ -66,17 +66,21 @@ check("battery: RWM_PLACE_T, RWM_HOFF_GATE and RWM_BBR_PROBERTT_ROUNDS are in th
 check("battery (ADR-0086): the timer variants are scrubbed too (command and header echo); the machine pins sit before the arm env, so an arm's own value wins",
       "-u RWM_HOFF_TIMER_WANTED -u RWM_HOFF_TIMER_FOLLOW" in battery and "every arm env -u RWM_HOFF_TIMER_WANTED RWM_HOFF_TIMER_FOLLOW" in battery
       and '"${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"' in battery and "machine=$MACHINE" in battery)
-_valid = re.search(r'case "\$PLAN" in (60a\|[^)]*?)\) ;;', battery)
+_valid = re.search(r'case "\$PLAN" in (60a\|[^)]*?)\) ;;', battery)      # obG (plan 41d's off-Bulk stage under its own machine-table id) is accepted by the group stopper above the list, like the P61 / P62 / P67 groups
 _mach = re.search(r'case "\$PLAN" in\s+(67a\|[^)]*?)\) MACHINE=legacy', battery)
 _grouped = {"67a", "67r", "67p", "67o", "67d", "62r0", "62a", "61a", "61b",      # accepted by the P61 / P62 / P67 groups above the plan list
             "69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc", "stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"}      # and by the plan-69 / stack groups (all legacy: they predate the flip)
+_tbl = battery.split("case " + chr(34) + "$PLAN" + chr(34) + " in" + chr(10) + "  67a|")[1].split("esac")[0]      # the machine table body
 _new = re.search(r'(rjO2\|[^)]*?)\) MACHINE=new', battery)
 check("battery (ADR-0086): the machine table lists exactly the plan ids the battery accepts (a plan not in it aborts ABORT-PLAN, fail closed)",
-      bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) | {"41d"} and "has no declared machine" in battery,
+      bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) and "has no declared machine" in battery,
       (_valid.group(1) if _valid else None, _mach.group(1) if _mach else None))
-check("battery (ADR-0086): the rejoin and off-Bulk stage plans are the `new` machine (bbr_rs + gate, the flipped default), and plan 41d is `new` only inside the off-Bulk guard (LD_OB=1: its stage G), legacy everywhere else",
-      bool(_new) and set(_new.group(1).split("|")) == {"rjO2", "rjO2s", "rjO1s", "rjO1v", "obA", "obR", "obP", "obM", "obL", "obE", "obC"}
-      and re.search(r'41d\) if \[ "\$\{LD_OB:-\}" = 1 \]; then MACHINE=new; MACHINE_ENV=\(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1\); else MACHINE=legacy; MACHINE_ENV=\(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0\); fi', battery) is not None, _new and _new.group(1))
+check("battery (ADR-0086): the rejoin (stage T included: rjT) and off-Bulk stage plans (stage G is its own id obG) are the `new` machine with NO pin (MACHINE_ENV empty: the rows run the shipped default, the scrub unsets RWM_QUIC_CC / RWM_HOFF_GATE); plan 41d is legacy whatever the session env (no table entry reads one)",
+      bool(_new) and set(_new.group(1).split("|")) == {"rjO2", "rjO2s", "rjO1s", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obL", "obE", "obC", "obG"}
+      and re.search(r'[)] MACHINE=new; MACHINE_ENV=[(][)] ;;', battery) is not None and "41d" in _mach.group(1).split("|") and "RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1" not in _tbl
+      and "LD_OB:-}" not in _tbl and '[ "$PLAN" = "obG" ] && { PLAN=41d; LD_OB=1; export LD_PLAN=41d LD_OB; }' in battery and battery.index('case "$PLAN" in' + chr(10) + '  67a|') < battery.index('[ "$PLAN" = "obG" ] && { PLAN=41d;'), _new and _new.group(1))
+check("battery: the scrub still unsets RWM_QUIC_CC and RWM_HOFF_GATE on every row before the (empty, for `new`) machine pins and the arm env, so a shell value cannot reach a `new` row",
+      "-u RWM_QUIC_CC" in battery and "-u RWM_HOFF_GATE" in battery and battery.index("-u RWM_HOFF_GATE") < battery.index('"${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"') and "no pin: the shipped default" in battery)
 for _f in ("perf_rwm_c.sh", "lib.sh"):
     check(f"{_f}: no global legacy pin (rwm_legacy_pin and RWM_NO_LEGACY_PIN are gone)", "rwm_legacy_pin" not in open(os.path.join(HERE, _f), encoding="utf-8").read() and "RWM_NO_LEGACY_PIN" not in open(os.path.join(HERE, _f), encoding="utf-8").read())
 _tm = open(os.path.join(HERE, "tail_matrix.sh"), encoding="utf-8").read()
@@ -292,12 +296,23 @@ def _with_machine(m, fn):
         os.environ.pop("LD_MACHINE", None)
         if old is not None:
             os.environ["LD_MACHINE"] = old
-_cc = lambda m, cc: bool(_with_machine(m, lambda: _sob.cc_problems(cc)))      # noqa: E731
+def _cc(m, cc):      # the off-Bulk scorer's machine witness on a row whose two endpoints echo `cc` (gate token as the declared machine's own); an unset LD_MACHINE aborts
+    gate = {"bbr_rs": "1", "bbr": "0"}[cc]
+    echo = {"bbr_rs": _BRS, "bbr": _STOCK}[cc]
+    return bool(_with_machine(m, lambda: _sob.machine_problems([_G(gate), echo], [_G(gate), echo], [])))
+
+
+def _aborts(fn):
+    try:
+        fn()
+    except SystemExit as e:
+        return e.code == 3
+    return False
 _wp = lambda m, kind, cc, gates: [x[1] for x in _with_machine(m, lambda: _s69.witness_problems(kind, "c2-100", _w(cc, gates), "g2"))]      # noqa: E731
-check("off-Bulk scorer cc echo: unset / legacy want quinn's BBR (a bbr_rs echo voids), new wants bbr_rs (a stock echo voids), an unknown machine matches nothing",
-      not _cc(None, "bbr") and _cc(None, "bbr_rs") and not _cc("legacy", "bbr") and _cc("legacy", "bbr_rs") and not _cc("new", "bbr_rs") and _cc("new", "bbr") and _cc("nonsense", "bbr") and _cc("nonsense", "bbr_rs"))
-check("plan-69 witness of the plain arms (B, Z): legacy / unset = quinn's BBR with no gate=on (unchanged: a bbr_rs echo or gate=on voids); new = bbr_rs with the gate on allowed, a stock echo voids",
-      not _wp(None, "B", "bbr", []) and not _wp(None, "Z", "bbr", []) and _wp(None, "B", "bbr_rs", []) and _wp(None, "B", "bbr", ["on"])
+check("off-Bulk scorer machine witness: legacy wants quinn's BBR with gate 0 (a bbr_rs echo voids), new wants bbr_rs with gate 1 (a stock echo voids), an unknown machine matches nothing, an UNSET machine aborts (ABORT-MACHINE rc 3: no default)",
+      _aborts(lambda: _cc(None, "bbr")) and not _cc("legacy", "bbr") and _cc("legacy", "bbr_rs") and not _cc("new", "bbr_rs") and _cc("new", "bbr") and _cc("nonsense", "bbr") and _cc("nonsense", "bbr_rs"))
+check("plan-69 witness of the plain arms (B, Z): legacy = quinn's BBR with no gate=on (a bbr_rs echo or gate=on voids; unset aborts, no default); new = bbr_rs with the gate on allowed, a stock echo voids",
+      _aborts(lambda: _wp(None, "B", "bbr", [])) and not _wp("legacy", "B", "bbr", []) and not _wp("legacy", "Z", "bbr", []) and _wp("legacy", "B", "bbr_rs", []) and _wp("legacy", "B", "bbr", ["on"])
       and not _wp("new", "B", "bbr_rs", ["on"]) and not _wp("new", "Z", "bbr_rs", ["on"]) and _wp("new", "B", "bbr", []) and _wp("new", "Z", "bbr", ["on"])
       and not _wp("new", "G", "bbr_rs", ["on"]) and _wp("new", "G", "bbr_rs", []))
 print("FAILED %d" % fails if fails else "ALL OK")

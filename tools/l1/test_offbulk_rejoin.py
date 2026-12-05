@@ -33,5 +33,10 @@ line = "[RJ] t=9.0s leg0=gen:1,deaths:2,attempts:3,abandoned:0,rj_bytes:0,swaps:
 check("the witness reads the LAST [RJ] line, summing the legs; no line reads idle by absence", rj.read_rj(["x", "[RJ] t=1s leg0=gen:0,deaths:0,attempts:0 refused=0", line]) == {"lines": 2, "deaths": 3, "attempts": 4, "refused": 4}
       and rj.read_rj(["[DIAG] t=1"]) == {"lines": 0, "deaths": 0, "attempts": 0, "refused": 0})
 check("the two ends of a row merge by sum", rj.merge(rj.read_rj([line]), rj.read_rj([])) == {"lines": 1, "deaths": 3, "attempts": 4, "refused": 4})
+_a = open(os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_reg.md"), encoding="utf-8").read().splitlines()
+_e = open(os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_e_reg.md"), encoding="utf-8").read().splitlines()
+_regE = po.parse_registration(chr(10).join(_e))
+check("the stage-E fixture (the guard's own session offbulk-2) is the session-A registration with only the comment, the Stages line (extensions E) and the Budget line changed: same seats, seed, null, seat strings",
+      len(_a) == len(_e) and [i for i, (x, y) in enumerate(zip(_a, _e)) if x != y] == [0, 8, 17] and _regE["extensions"] == ["E"] and {k: _regE[k] for k in ("variant", "order_seed", "null", "seat_strings", "base_commit", "cand_commit")} == {k: reg[k] for k in ("variant", "order_seed", "null", "seat_strings", "base_commit", "cand_commit")}, [i for i, (x, y) in enumerate(zip(_a, _e)) if x != y])
 print("ALL OK" if not FAILS else f"FAILED {FAILS}")
 sys.exit(1 if FAILS else 0)

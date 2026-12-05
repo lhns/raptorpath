@@ -73,7 +73,7 @@ check("armspec: obA 600 MB, obM carries RWM_DELTA=0.05, obC the nudged delta (AM
 check("an unknown slot is refused (rc 1 and UNKNOWN-ARM): a C arm on obA, a c8 cell on obR", run(["armspec", "obA", "c2-100", "AM"], R1)[0] == 1 and run(["armspec", "obR", "c8-100", "B"], R1)[0] == 1)
 check("seat: B is BASE, C CAND; every stage C arm is CAND", run(["seat", "obA", "B"], R1)[1] == "BASE" and run(["seat", "obA", "C"], R1)[1] == "CAND" and run(["seat", "obC", "AM"], R1)[1] == "CAND" and run(["stage-seats", "C"], R1)[1] == "CAND" and run(["stage-seats", "A"], R1)[1] == "BASE CAND")
 check("strings: both seats must hold RWM_STORE and the registered gauge token (the gauge lands on main first)", run(["strings", "BASE"], R1)[1].splitlines() == ["need RWM_STORE", "need ifd="] and run(["strings", "CAND"], R1)[1].splitlines() == ["need RWM_STORE", "need ifd="])
-check("stage-plan and hint: G stages are plan 41d at bulk, the rest obX at their hint", run(["stage-plan", "g"], R1)[1] == "41d" and run(["stage-plan", "gz"], R1)[1] == "41d" and run(["stage-plan", "m"], R1)[1] == "obM" and run(["stage-hint", "g"], R1)[1] == "bulk" and run(["stage-hint", "r"], R1)[1] == "realtime")
+check("stage-plan and hint: G stages are plan obG (41d's stage under the flipped default: its own machine-table id) at bulk, the rest obX at their hint", run(["stage-plan", "g"], R1)[1] == "obG" and run(["stage-plan", "gz"], R1)[1] == "obG" and run(["stage-plan", "m"], R1)[1] == "obM" and run(["stage-hint", "g"], R1)[1] == "bulk" and run(["stage-hint", "r"], R1)[1] == "realtime")
 # seams
 rc, out, _ = run(["seams"], R1, {"LD_TEST_SEAMS": "1", "LD_OB_GROUPS": "2"})
 check("seams: a changed group count is a seam (the envelope aborts ABORT-SEAM without LD_TEST_SEAMS=1), and none is silent by default", "N_GROUPS=2" in out and run(["seams"], R1)[1] == "" and run(["seams"], R1, {"LD_OB_GROUPS": "2"})[1] == "")
@@ -159,6 +159,6 @@ check("smoke: a void row fails the rehearsal (ABORT-SMOKE)", s_offbulk.smoke("ob
 sc = []
 open(sm, "w", newline="\n").write("".join("P69ROW " + json.dumps(r) + "\n" for r in good_rows))
 s_offbulk.stage_report("obA", [sm], sc.append)
-check("the stage report prints rows, voids, the cells' readings and a zero stop record", any(x.startswith("OBREPORT stage=A") for x in sc) and any(x.startswith("OBCELL A/c2-100") for x in sc) and sc[-1] == "STOPS-OB count=0 rows=none", sc)
+check("the stage report prints rows, voids, the cells' readings and a zero stop record", any(x.startswith("OBREPORT stage=A") for x in sc) and any(x.startswith("OBCELL A/c2-100") for x in sc) and sc[-1] == "STOPS-OB count=0 rows=none" and any(x.startswith("OBORDER order=") for x in sc), sc)
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

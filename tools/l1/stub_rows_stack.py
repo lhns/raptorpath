@@ -21,6 +21,7 @@ def stub_row(plan_id, cell, arm, seed="42", rep=1, extra_env=None, bad=None):
     tmp = tempfile.mkdtemp(prefix="stk-")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("RWM_", "STUB_BAD"))}
     env.update({"STUB_TMP": tmp, "LD_PLAN": plan_id, "SEED": str(seed), "RWM_BIN": f"/x/bin-{ps.seat_of(plan_id, arm)}/raptorpath", "LD_TEST_SEAMS": "0"})
+    env.update({"RWM_QUIC_CC": "bbr", "RWM_HOFF_GATE": "0"})      # the stack plans are the `legacy` machine (ADR-0086): the battery pins it under the arm env, as the stub engine's flipped default would otherwise answer
     for tok in spec[3]:
         if tok.startswith("LD_"):
             if tok == ps.DIAGS_OFF:

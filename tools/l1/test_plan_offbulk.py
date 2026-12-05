@@ -99,7 +99,7 @@ check("an unknown arm or cell reads None; seats: B is BASE, every other arm CAND
 
 # ---- the row witnesses (4.1) -----------------------------------------------------------------------------------------------------------------------
 ok_w = {"cod": 5, "rr_med": 0.2, "fill_coded": 100, "law": 3, "wr_cli": True, "wr_srv": True, "pace_ok": True, "delta_echo": "0.05"}
-wp = lambda stage, arm, **kw: [lab for lab, _ in po.witness_problems(stage, "c2-100", arm, dict(ok_w, **kw), reg)]      # noqa: E731
+wp = lambda stage, arm, **kw: [lab for lab, _ in po.witness_problems(stage, "c2-100", arm, dict(ok_w, **kw), reg, "legacy")]      # noqa: E731      (the machine is explicit: no default; test_offbulk_machine.py covers `new`)
 check("a good BASE row at M has no void", wp("M", "B") == [])
 check("VOID-NOREPAIR on BASE only: cod 0 voids B, never C (CAND's repair is an outcome)", wp("A", "B", cod=0) == ["VOID-NOREPAIR"] and wp("A", "C", cod=0, rr_med=0, fill_coded=0) == [])
 check("VOID-NOREPAIR-RX on BASE only (rule 6: the receiver used it)", wp("A", "B", fill_coded=0) == ["VOID-NOREPAIR-RX"] and wp("A", "C", fill_coded=0) == [])

@@ -8,7 +8,7 @@ busy, so the clause reads WIRE OVERHEAD instead of goodput: `[TRUTH]` egress dat
     c2_clause(s_rows, b_rows, link_mbit, bound, ...)      -> {"axis", "ratio", "ok", "detail"}; ok True / False / None (None = not readable: unknown, never a pass)
 
 A row is a dict {"goodput_mbit": float, "egress": [dgrams per leg...], "src": source datagrams}. `bound` is the registered S/B bound for the active axis (goodput: a lower bound, the ratio must be >= bound; wire
-overhead: an upper bound, the ratio must be <= bound); it is an argument, never a default here, because the registration owns it. Pure functions, no I/O."""
+overhead: an upper bound, the ratio must be <= bound); it is an argument, never a default here, because the registration owns it. `bound=None` (not registered yet) reads the ratio and leaves `ok` None: a reading, never a pass. Pure functions, no I/O."""
 import statistics
 
 HEADROOM_MIN = 0.05      # measurement-discipline rule 16
@@ -41,10 +41,10 @@ def c2_clause(s_rows, b_rows, link_mbit, bound):
         if s is None or b is None or b == 0:
             return {"axis": "wire_overhead", "ratio": None, "ok": None, "detail": f"headroom {hr:.3f} < {HEADROOM_MIN}: wire overhead needs [TRUTH] egress and src on both arms"}
         ratio = s / b
-        return {"axis": "wire_overhead", "ratio": ratio, "ok": ratio <= bound,
+        return {"axis": "wire_overhead", "ratio": ratio, "ok": None if bound is None else ratio <= bound,
                 "detail": f"headroom {hr:.3f} < {HEADROOM_MIN} (rule 16): no throughput clause; wire overhead S/B {ratio:.3f} (S {s:.3f}, B {b:.3f}) <= {bound}"}
     s = _med(s_rows, lambda r: r.get("goodput_mbit"))
     if s is None:
         return {"axis": "goodput", "ratio": None, "ok": None, "detail": "no S goodput"}
     ratio = s / b_gp
-    return {"axis": "goodput", "ratio": ratio, "ok": ratio >= bound, "detail": f"headroom {hr:.3f} >= {HEADROOM_MIN}: goodput S/B {ratio:.3f} >= {bound}"}
+    return {"axis": "goodput", "ratio": ratio, "ok": None if bound is None else ratio >= bound, "detail": f"headroom {hr:.3f} >= {HEADROOM_MIN}: goodput S/B {ratio:.3f} >= {bound}"}

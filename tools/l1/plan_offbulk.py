@@ -47,6 +47,13 @@ T_S, D_S, REHEARSAL_S = 1200, 720, 4500      # REHEARSAL_S: the registered rehea
 DEFAULT_OFF_EXTRA_S = 7070
 
 
+def order_line(reg):
+    """The session's arm-order draw, for headers: `order=randomised <seed> (...) null=<exact|mc>`, or the cyclic rotation."""
+    od = ("order=randomised %d (arm order per block and binary slot per group drawn from this seed; keys ob-order / ob-slot)" % reg["order_seed"] if reg.get("order_seed") is not None
+          else "order=cyclic rotation")
+    return od + " null=%s" % reg.get("null", "mc")
+
+
 def is_batch(reg):
     """A batched guard (guard-offbulk.md 6.1): a stack of two or more members runs as three arms on every cell of the union of the members' stages: B (main), P = S-1 (the stack minus its last member, reported),
     C = S (the full stack, scored). The same N-arm machinery as the default-off case (B, Z, G): `multi` is either."""
@@ -186,13 +193,25 @@ def armspec(reg, stage, cell, arm):
     return b, t, h, list(env) + arm_env(reg, arm) + wire_env(reg, stage, cell, arm)
 
 
-def witness_problems(stage, cell, arm, w, reg):
+def gate_row(machine, arm_env=()):
+    """True when the row's machine has the hand-off gate on (the declared machine's pin, then the arm's own RWM_HOFF_GATE on top): the machine whose rows send and use repair with rr_med 0 (reg-bbr-stack-promotion.md
+    section 243-245: in 69b stage A 12 of 12 gate rows read rr_med 0.000 with cod and fill_coded > 0). An unknown machine reads as not gate-on, so the stricter rr_med witness applies."""
+    import machine_witness as mw
+    if machine not in mw.MACHINES:
+        return False
+    return mw.expected(machine, arm_env)["RWM_HOFF_GATE"] == "1"
+
+
+def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
     """The row witnesses of 4.1 as [(void label, text)]. `w`: cod, rr_med, fill_coded (BASE's repair was sent and used: BASE only, CAND's repair is an outcome), law (the gauge reading), wr_cli / wr_srv
-    (window_reliable: true), pace_ok (the pacer echo with the stage's token), delta_echo."""
+    (window_reliable: true), pace_ok (the pacer echo with the stage's token), delta_echo. `machine` (legacy | new, the plan's declared one; no default) and the arm's env pick BASE's repair witness: a gate-off row
+    must read rr_med > 0 (the [SPAN] rr= median), a gate-on row (the flipped machine) reads cod > 0 and fill_coded > 0 only, as s_stack.py does for its gate arms."""
     out = []
     if arm == "B":
-        if not (w.get("cod") or 0) > 0 or not (w.get("rr_med") or 0) > 0:
+        if not (w.get("cod") or 0) > 0:
             out.append(("VOID-NOREPAIR", "BASE sent no repair: not a repair regime"))
+        elif not gate_row(machine, arm_env) and not (w.get("rr_med") or 0) > 0:
+            out.append(("VOID-NOREPAIR", "BASE sent no repair: not a repair regime (rr_med 0 on a gate-off row)"))
         if not (w.get("fill_coded") or 0) > 0:
             out.append(("VOID-NOREPAIR-RX", "BASE's repair was not used at the receiver (rule 6)"))
     law = reg.get("law")
@@ -512,6 +531,7 @@ def score_t(transfers, refusals=None):
 # ---- sessions, seats, budgets (section 7), the plan69.py verbs ------------------------------------------------------------------------------------------------------
 STAGE_OF_PLAN = {"ob" + s: s for s in "ARPMLEC"}
 G_STAGES = ("G", "GZ")           # plan 41d's stage (hint=bulk): G = the CAND arm as registered (arm on for a default-off change), GZ = the arm off (default-off only)
+G_PLAN = "obG"                   # the battery plan id of those stages: plan 41d's code and tables, but its own machine-table entry (`new`, the shipped default); the battery runs it as 41d after the table (ADR-0086, as plans 54 / 64 do)
 MIN_STAGE_S = 1800               # plan 67's truncation rule: a stage with less than this before LD_HARD is not started
 MIN_REPL_S = 900
 SEAT_PIN = {"BASE": "LD_PIN_BASE", "MID": "LD_PIN_MID", "CAND": "LD_PIN_CAND"}
@@ -643,7 +663,7 @@ def armspec_of(reg, plan, cell, arm):
     return armspec(reg, s, cell, arm)
 
 
-REPLACEABLE = ("VOID-WITNESS", "VOID-INERT", "VOID-NOREPAIR", "VOID-NOREPAIR-RX", "VOID-RHO", "CONTAMINATED", "VOID-COTENANT", "VOID-ONDISK", "VOID-SHORT", "NO_DATA")
+REPLACEABLE = ("VOID-MACHINE-ROW", "VOID-WITNESS", "VOID-INERT", "VOID-NOREPAIR", "VOID-NOREPAIR-RX", "VOID-RHO", "CONTAMINATED", "VOID-COTENANT", "VOID-ONDISK", "VOID-SHORT", "NO_DATA")
 
 
 def replaceable(status, arm):
@@ -690,7 +710,7 @@ def check_ledger(reg, plan, ledger):
 def cli_verbs(cmd, a):
     """The plan69.py-compatible verbs; the registration is LD_OB_REG. Returns an exit code, or None when `cmd` is not one of them."""
     verbs = ("plan", "count", "armspec", "seat", "strings", "pin", "pin-prefix", "stage-seats", "stages", "min-stage", "hard-offset", "seams", "replace", "check", "min-repl", "budget-token",
-             "stage-hint", "stage-plan", "stage-dir", "session-seats", "order", "slot", "slots")
+             "stage-hint", "stage-plan", "stage-dir", "session-seats", "order", "order-line", "slot", "slots")
     if cmd not in verbs:
         return None
     if cmd == "seams":
@@ -715,6 +735,9 @@ def cli_verbs(cmd, a):
                 rows = table_groups(stg, reg)
             for row in rows:
                 print(" ".join(str(x) for x in (row + (0,) if grouped and smoke else row)))
+        return 0
+    if cmd == "order-line":
+        print(order_line(reg))
         return 0
     if cmd == "order":
         if reg.get("order_seed") is not None:
@@ -770,7 +793,7 @@ def cli_verbs(cmd, a):
         print(*[stage_dir(s) for s in session_stages(reg).get(tok, [])])
         return 0
     if cmd == "stage-plan":
-        print("41d" if a[0].upper() in G_STAGES else plan_of_stage(a[0].upper()))
+        print(G_PLAN if a[0].upper() in G_STAGES else plan_of_stage(a[0].upper()))
         return 0
     if cmd == "stage-hint":
         print("bulk" if a[0].upper() in G_STAGES else STAGE_HINT[a[0].upper()])
