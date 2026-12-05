@@ -630,3 +630,49 @@ The guard otherwise cuts at Realtime what the formula keeps.
 - **S1 or S2 failing** means a verdict hinges on the declared shape, and the shape goes back to the paper.
 - **G2 failing** with the rest holding means A′ is the right machine and T-send is not enough goodput, which is
   reported with T-send's own G2.
+
+### 8.5 A′ is parked (coordinator, 2026-12-05, after Fable's review)
+
+**Review:** `scratchpad/rvaprime/notes.md`, against `6881dd75`. **Verdict:** revise; the simpler path wins. A′ was
+never built or run. The findings:
+
+- **The seams are wrong.** §8.2 names two seams, but the code clamps by spare in four more places, all inside the
+  taper cache:
+  - `emit_source.rs:625` reads spare;
+  - `:631` takes `window_rate.min(spare)`;
+  - `:638–642` calls `taper_budget.accrue(…, spare)`, which applies `.min(spare)` at `fec_rate.rs:764`;
+  - `:649` takes `density.min(spare)`;
+  - `:689` reads the clamped rate for the shed budget.
+
+  Under C1 the cache refreshes once per 64 symbols or 50 ms, with `spare_bind` 0.97. So the value the post-cache
+  seam calls r_law is already cut. A build of §8.2 as written keeps Realtime repair near 0, and `cut_share`, measured
+  after the cut, would read 0: a gauge blind to its mechanism.
+  - Paper §6.8 names its own seams as "emit_source cadence, fec_rate taper grant" (`fec-arq-model.md:3284`), and
+    §8.2 lists neither.
+  - The stateful `accrue` bank also needs a stated form.
+- **φ is undetermined.**
+  - It has no derivation from the paper's utility U = log x − δ·log d.
+  - The `hint-keyed-continuous.md` text cited as its provenance names φ only so that alternatives can be written
+    down, and recommends nothing with it.
+  - §8 reverses §1.1 item 6 and paper §6.8's "c2 saturated: 0" without retracting either.
+  - φ's own clamp binds at every named point; the interior is reached only by `RWM_DELTA`.
+  - A keep-or-cut comparison under U would be a threshold on δ, which the invariant forbids. The derived form must be
+    an interior optimum over r, that is, a term of r_law.
+- **The screen is broken.**
+  - I1 fails a correct build: `a_s_d051` has φ = 0.0043, not 0.
+  - S1 holds by construction (0² = 0, 1² = 1). S2's betweenness holds for any monotone φ, so the line constrains
+    nothing in the interior.
+  - The base was ambiguous (T-send on in every arm, against today's default), and A′'s own line g(A′)/g(T-send) was
+    missing.
+  - D0's failure was dropped silently, and ρ < 1 had no line. The default Realtime is ρ < 1, where the `reliable`
+    conjunct keeps one-symbol turns, so A′ there is T-send alone.
+- **No goodput beyond T-send's.** At φ = 1 the steady Realtime repair stays (S after 5 s is 0.984 of B), so A′'s
+  Realtime goodput is T-send's by construction. C1 + φ buys only the retirement of D1.
+
+**Decision.**
+- Ship T-send alone if the fresh-seed confirmation (§7.4) passes.
+- D1, the hint-keyed turn size, stays recorded debt, bounded by
+  `sim_gate_turn_size::spare_bind_follows_turn_size_not_hint`.
+- Follow-up (roadmap): derive saturated-path repair inside r_law from U = log x − δ·log d, which is paper §6.8's open
+  δ seat. Fable's rough break-even is δ ≈ 0.3. That figure is a check for the derivation, not a finding: it uses
+  delay readings that D0 left unreadable, Realtime-hint rows, and an unread definition of d.
