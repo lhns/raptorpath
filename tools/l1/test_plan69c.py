@@ -80,7 +80,7 @@ check("plan 69c's extra env -u scrub: the twelve knobs of the registration, for 
       and "-u RWM_QUIC_CC" in bat and "-u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in bat and bat.index("-u RWM_HOFF_GATE") < bat.index('"${arm_env[@]}" "${evt_env[@]}"'))
 check("the per-arm diagnostics switch: a diagnostics-off row drops RWM_DIAG (-u, placed with the scrub: GNU env takes options only before the first NAME=VALUE), RWM_RTOBS and RWM_RDIAG and keeps RWM_GEN=0 and the timeout; every other row's env is the old line (RWM_DIAG=1 from diag_env)",
       'diag_env=(RWM_DIAG=1); diag_scrub=(); instr_env=("${INSTR_ENV[@]}")' in bat and 'diag_env=(); diag_scrub=(-u RWM_DIAG); instr_env=()' in bat and 'RWM_RTOBS=*|RWM_RDIAG=*) ;;' in bat
-      and '"${diag_scrub[@]}" "${SCRUB_EXTRA[@]}" "${arm_env[@]}"' in bat and 'RWM_GEN=0 "${diag_env[@]}" "${instr_env[@]}" "${tmo_env[@]}"' in bat and 'LD_DIAGS=off' in bat)
+      and '"${diag_scrub[@]}" "${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"' in bat and 'RWM_GEN=0 "${diag_env[@]}" "${instr_env[@]}" "${tmo_env[@]}"' in bat and 'LD_DIAGS=off' in bat)
 check("G3's Z rows run inside G3's battery run as rows of plan 69cz (the P69 branch, the CAND seat's binary, the s69_score parser, P69ROW in the same ledger), never through place38_parse's pools",
       'if [ "$W69" = "g3" ] && [ "$arm" = "Z" ]; then local PLAN=69cz P69=1; fi' in bat and 'python3 ./plan69.py plan 41d g3' in bat)
 
