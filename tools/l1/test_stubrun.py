@@ -4415,7 +4415,7 @@ def case69(plan, path):
                       rc == 0 and b_hoff == {"hoff=0"} and {c[-2] for c in g1calls if c[-1] == "bindir=bin-CAND"} == {"hoff=1"} and "SMOKE-PASS" in smoke_text(os.path.join(run_dir, "g1")), (rc, g1calls[:4], tail(e, 4)))
             else:
                 check(f"{tag}: red: with `-u RWM_HOFF_GATE` and the legacy machine pin removed from the battery the same injection reaches the B rows (driver env hoff=1) and turns the gate on in the Z row of G2 (the CAND binary with no arm env: void, gate=on on Z), so the rehearsal fails",
-                      rc == 5 and b_hoff == {"hoff=1"} and any(r["arm"] == "CAND" and any("gate=on on Z" in x for x in r["problems"]) for r in led2) and "ABORT-SMOKE" in e, (rc, g1calls[:4], [(r["arm"], r["problems"]) for r in led][:3]))
+                      rc == 5 and b_hoff == {"hoff=1"} and "ABORT-SMOKE" in e and (any(r["arm"] == "CAND" and any("gate=on on Z" in x for x in r["problems"]) for r in led2) or "VOID-WITNESS: cc-echo=bbr_rs on B" in smoke_text(os.path.join(run_dir, "g1"))), (rc, g1calls[:4], [(r["arm"], r["problems"]) for r in led][:3]))      # since ADR-0086 the scorer-side echo void catches the leak already at G1's smoke (the B rows echo bbr_rs), before G2's Z row
             EXECUTED.add((plan, path))
             return
         if plan == "69a" and path in ("stops-dies", "append-fails", "replacement-crash"):
