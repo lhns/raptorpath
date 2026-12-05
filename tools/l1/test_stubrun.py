@@ -3977,7 +3977,7 @@ def caseRJ(plan, path):
         if path.startswith("t-"):
             extra["STUB_TRJ"] = path[2:]
         bad = {"void-no-outage": "nodeath@0:SR1", "void-short": "short@0:SR1", "void-stall": "stall@0:SR1", "void-harness": "rc127@0:SR1", "session-died": "died@0:SR1", "refuted": "lateback@0:SR1", "not-shown": "stall@0-6:SR1",
-               "guard-blind": "nodeath@0-6:SR1", "early-crash": "early@0:SR1", "void-machine": "gateleak@0:SR1",
+               "guard-blind": "nodeath@0-20:SR1", "early-crash": "early@0:SR1", "void-machine": "gateleak@0:SR1",
                "o1v-base-dies": "diedin@0-9:o1v/B", "o1v-refuted": "noback@0:o1v/S"}      # o1v-base-dies: every o1v B session dies inside the blackout (the flip's expected BASE death); o1v-refuted: the first o1v S row's legs never come back;       # the counter is 0-based: @0 = the first SR1 invocation of the pass
         if path in bad:
             extra["STUB_BADRJ"] = bad[path]
