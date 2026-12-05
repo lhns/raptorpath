@@ -786,6 +786,27 @@ fn t_o1s_c2s_onset_phase_sweep_keeps_both_margins() {
     println!("[O1S-SWEEP] server margin ms min {} max {}; client margin ms min {} max {}", srv_m.iter().min().unwrap(), srv_m.iter().max().unwrap(), cli_m.iter().min().unwrap(), cli_m.iter().max().unwrap());
 }
 
+/// The knife edge of the same cell: the server's death check runs on its 2 s report tick and needs the leg silent for H
+/// from its last arrival (t_b + 0.04 s), so the verdict falls in [t_b + 6.04, t_b + 8) = 1.96 s of every 2 s tick
+/// period: for a tick phase within 0.04 s of the start of that window the server's tick misses it and the leg is
+/// back before the verdict (no server death on the row). Printed only: the outcome at phases just after `T_B` = 20.0
+/// (where the verdict tick sits at 26.036 s, margin 1.964 s).
+#[test]
+fn t_o1s_c2s_onset_phase_knife_edge_is_measured() {
+    for (i, t_b) in [20.01, 20.02, 20.03, 20.04, 20.05, 20.1].into_iter().enumerate() {
+        let t_e_ms = ((t_b + O1S_D) * 1000.0).round() as u64;
+        let mut c = Cell::new(1, 48_320 + i as u16).black(0, "c2s", t_b, O1S_D);
+        c.hint = "auto";
+        c.seed = Some(301);
+        let r = c.run();
+        assert_complete(&r);
+        let s = ticks(&r, "s", 0);
+        let last = s.last().unwrap();
+        let died = s.iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms") as i64);
+        println!("[O1S-EDGE] T_B={t_b}: server deaths={} gen={} died at {died:?} ms, t_e {t_e_ms} ms, margin {:?} ms", last.u("deaths"), last.u("gen"), died.map(|d| t_e_ms as i64 - d));
+    }
+}
+
 /// O2 at the VM's idle timeout: c8, realtime, rho = 1, leg 0 c2s outage at 20 s for D = 40 s with NO `idle_s`
 /// (the 30 s default), so the generation is lost at both ends (the VM row runs this; the sim's other O2 rows run
 /// idle 120 s). The registration's O2 clauses: complete; both ends die exactly once and swap onto generation 1,
@@ -807,7 +828,8 @@ fn t_o2_with_the_default_idle_timeout_loses_the_generation_and_returns() {
         let closed = t.iter().find(|l| l.0.get("close").is_some_and(|c| c != "none")).map(|l| (l.u("v_ms"), l.0["close"].clone()));
         println!("[O2-30S] side={side} deaths={} gen={} swap_live={} back_after_t_e_ms={back:?} first_close={closed:?}", last.u("deaths"), last.u("gen"), last.u("swap_live"));
         lost += closed.is_some() as u32;
-        assert_eq!((last.u("deaths"), last.u("gen"), last.u("swap_live")), (1, 1, 1), "side {side} (deaths, gen, swap_live):\n{:#?}", changes(&r, side));
+        // `swap_live` is the live-swap gauge (0 again once the swap is done): printed above, not asserted.
+        assert_eq!((last.u("deaths"), last.u("gen")), (1, 1), "side {side} (deaths, gen):\n{:#?}", changes(&r, side));
         let back = back.unwrap_or_else(|| panic!("side {side}: leg 0 never came back after t_e = {t_e_ms} ms"));
         assert!(back <= bound, "side {side}: leg 0 back {back} ms after t_e, bound {bound} ms");
         let l1 = ticks(&r, side, 1).into_iter().last().unwrap_or_else(|| panic!("no [LIVE] line at {side} leg 1"));
