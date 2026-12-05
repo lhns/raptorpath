@@ -632,5 +632,19 @@ for st_, arms_ in (("o2", ("SR1", "SR99", "BR1", "SG")), ("o2s", ("S", "B")), ("
         fh.write(ledger([(st_, a_, ()) for a_ in arms_]))
     check(f"smoke {st_}: clean stub rows pass with every scored clause HOLDS", s.smoke(pr.STAGE_PLAN[st_], fh.name, buf) == 0, buf.getvalue())
 
+# ── the gate witness at the sending end: no [HOFF] line, or none reading gate=on, on a non-SG arm is VOID-WITNESS (a stop must not hide behind a missing line) ──
+def strip_hoff(t):
+    return chr(10).join(ln for ln in t.splitlines() if not ln.startswith("[HOFF]"))
+for st_, arm_ in (("o2", "SR1"), ("o2", "SR99"), ("o2", "B"), ("o2s", "S"), ("o1v", "S"), ("o1s", "S-s2c")):
+    mr_ = g.make_row(st_, arm_, "101", ())
+    row_, _ = s.analyse(st_, arm_, "101", "1", mr_["rc"], mr_["drv"], strip_hoff(mr_["cli"]), mr_["srv"], mr_["blk"])
+    check(f"{st_} {arm_}: every [HOFF] line stripped from the client log is VOID-WITNESS (the gate witnesses are unreadable)", row_["status"] == "VOID-WITNESS" and "[HOFF]" in (row_["void_why"] or ""), (row_["status"], row_["void_why"]))
+    gate_off_ = mr_["cli"].replace(" gate=on", " gate=off")
+    row2_, _ = s.analyse(st_, arm_, "101", "1", mr_["rc"], mr_["drv"], gate_off_, mr_["srv"], mr_["blk"])
+    check(f"{st_} {arm_}: [HOFF] lines that never read gate=on are VOID-WITNESS", row2_["status"] == "VOID-WITNESS", (row2_["status"], row2_["void_why"]))
+mr_ = g.make_row("o2", "SG", "101", ())
+row_, _ = s.analyse("o2", "SG", "101", "1", mr_["rc"], mr_["drv"], strip_hoff(mr_["cli"]), mr_["srv"], mr_["blk"])
+check("o2 SG (the legacy override, gate off): no [HOFF] line is expected and is not a void", row_["status"] != "VOID-WITNESS", (row_["status"], row_["void_why"]))
+
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

@@ -330,6 +330,10 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
             miss.append(f"controller echo {cc} at the {e} end on {arm} (want {want_cc})")
     if miss:
         return void("VOID-MACHINE-ROW", "; ".join(miss))
+    # the gate witness at the sending end (the client sends the data): on every arm that runs the gate (all but SG) the [HOFF] lines must exist and read gate=on, else the fs_over / hand_bind stop would hide behind a
+    # missing line (registration section 6: unreadable voids the row)
+    if not pr.arm_gate(arm) and (not parsed_c["hoff"]["lines"] or not parsed_c["hoff"]["gate_on"]):
+        return void("VOID-WITNESS", f"no [HOFF] gate=on line at the sending (client) end on {arm}: the gate witnesses (hand_bind, fs_over) are unreadable")
     row["gates"] = {e: {k: v for k, v in pl["gates"].items() if k not in ARM_GATE_KEYS} for e, pl in (("c", parsed_c), ("s", parsed_s))}
     off_c, off_s = offset(b["seen"]), offset(b["seen_s"])
     if off_c is None:
