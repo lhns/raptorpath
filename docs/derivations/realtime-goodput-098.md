@@ -429,6 +429,47 @@ seeds 42, 7, 1 (frames 42, 7). Readings are `read.py`; frames use the window reg
 - **G2 is the owner's line**, measured against the same binary's legacy. If G1 holds and G2 fails, the screen reads
   "meets 0.98 against today's legacy binary only" and goes back to the coordinator.
 
+### 7.3 Screen results (2026-12-05, scored as registered)
+
+Binary `rt098-tsend` `2131f761`, one build. All 88 rows ended `client_ok`. Rows: `realtime-goodput-098/tsend-rows.out`
+(`read.py`); frames: `tsend-frames.out` (`frames_posthoc.py`, the window registered in §7.2). Values are per seed,
+42 / 7 / 1.
+
+| # | reading | result | verdict |
+|---|---|---|---|
+| E1 | first `rsat` < 1 at `r_s` | cand 0.5 / 0.5 / 0.5 s; base 4.0 / 4.0 / 4.0 s | **holds** |
+| G1 | 0.9664 · g_S | g_S 1.022 / 1.035 / 1.035 → 0.987 / 1.000 / 1.000 (median 1.000) | **holds** |
+| G2 | 0.9664 · g_S / g_leg | g_leg 1.011 / 1.010 / 1.011 → **0.977** / 0.990 / 0.989 (median 0.989) | **holds** (median and 2 of 3) |
+| G3 | cod/src 0–2 s at `r_s` | 0.179 / 0.186 / 0.191 (base 0.244 / 0.281 / 0.327) | **holds** |
+| D1 | delay `r_s`, cand / base | 0.992 / 1.004 / 0.976 (32.8–33.0 ms) | **holds** |
+| F1 | frame cod/src S/R4 (cand) | k 200: 0.951 / 0.963; k 400: 0.954 / 0.928 | **holds** |
+| F2 | frame delay `f*_s`, cand / base | k 200: 1.086 / 0.955; k 400: 0.899 / **1.141** | **fails** (k 400, seed 7) |
+| C1x | ±2 % (cand) | goodput within 0.5 %; coded share within 0.0015 absolute | **holds** |
+| C2x | `x_auto_d50` against `r_s`, `spare_bind` | 0.996 against 0.005 | reported: the D1 step is untouched, as predicted |
+| I1 | Auto, Auto ±2 %, Bulk | Bulk bit-identical; Auto goodput within 0.3 %, coded share within 0.0002 | **holds** (stated movement) |
+| H1 | `p70_s`: coded share within 10 % or lower; goodput within 1 % | coded share −29 / −31 / −33 % (lower); goodput **+1.5** / +0.3 / **+1.7 %** | **fails** (goodput outside ±1 % on 2 of 3 seeds) |
+| R1 | `rho_nl_s` | bit-identical on both arms | reported |
+
+**Verdict: T-send does not pass as registered.** Two lines fail.
+
+- **H1:** the goodput line was two-sided, and the paced cell finished up to 1.7 % faster.
+- **F2:** one frame row read 1.14 against the 1.10 line.
+  - The other three frame rows read 0.90–1.09.
+  - The frame cells carry the wall-clock frame-origin nondeterminism (`perf.rs:387`). On the base the same cells moved
+    15.1–20.7 ms between seeds.
+
+Both failures are in the direction of gain or noise, not loss. They are failures as registered and are not
+re-scored.
+
+**What it says about the target** (direction, not a verdict):
+
+- T-send brings the predicted Realtime goodput to 0.989 of the same binary's legacy (median) and 1.000 of today's
+  legacy, with the delay unchanged (33 ms) and the frames' repair kept.
+- Seed 42 reads 0.977.
+- The 0.98 is met on the median with a margin of about one seed's spread.
+- It does not touch the D1 step (`spare_bind` 0.005 at Realtime against 0.996 at δ = 50 under the Auto hint).
+- Not built default-on, per the decision rule.
+
 ## 8. A′: one machine that keeps Realtime's delay and frames (derivation; registered, not run)
 
 **Status.** Derivation and screen registration only. Not built and not run, pending review.
