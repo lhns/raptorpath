@@ -4175,7 +4175,7 @@ def caseRJ(plan, path):
                   and final and final.group(1) == "REFUTED", (stage["o2"].group(1), final and final.group(0), sc["o2"][-400:]))
         if path == "not-shown":
             check(f"{tag}: every SR1 row is VOID-NO-OUTAGE (two slots re-run, the third not: the replacement cap): 0 valid of 3 -> REJOINSTAGE o2 NOT SHOWN, never HOLDS; REJOINFINAL NOT SHOWN",
-                  stage["o2"].group(1) == "NOT SHOWN" and "VOID-STALL=5" in voids["o2"].group(1) and repl["o2"] == 2 and final and final.group(1) == "NOT SHOWN" and stage["o2s"].group(1) == "HOLDS", (stage["o2"].group(1), voids["o2"].group(1), repl, final and final.group(0)))
+                  stage["o2"].group(1) == "NOT SHOWN" and "VOID-STALL=7" in voids["o2"].group(1) and repl["o2"] == 2 and final and final.group(1) == "NOT SHOWN" and stage["o2s"].group(1) == "HOLDS", (stage["o2"].group(1), voids["o2"].group(1), repl, final and final.group(0)))
         if path == "guard-blind":
             check(f"{tag}: every SR1 row is VOID-NO-OUTAGE with no [RJ] death on the named leg: REJOINSTAGE o2 GUARD-BLIND (the guard never saw its target), never NOT SHOWN or HOLDS; REJOINFINAL GUARD-BLIND",
                   stage["o2"] and stage["o2"].group(1) == "GUARD-BLIND" and final and final.group(1) == "GUARD-BLIND" and stage["o2s"].group(1) == "HOLDS", (stage["o2"] and stage["o2"].group(1), final and final.group(0)))
