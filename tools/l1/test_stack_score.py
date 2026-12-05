@@ -3,6 +3,7 @@
 under form 5.2's four-case rule (four cases each); the core family with held cells; the combination precedence; GUARD-BLIND; a partial session reads NO VERDICT; the witness mutants of the parser.
 
 Run: python3 test_stack_score.py   (a few stub-driver rows are generated in a temp dir)"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import copy
 import os
 import random

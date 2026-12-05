@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for g1_rule16.py (the rule-16 G1 c2 clause). Run: python3 test_g1_rule16.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import sys
 
 import g1_rule16 as g

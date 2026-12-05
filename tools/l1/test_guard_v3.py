@@ -8,6 +8,7 @@ clauses reported, the CPU trade rule at stage G (band S/B <= 1.12), v1 and v2 un
   D  the stored ledgers: v2 reproduces the registered labels (G1 0.0009, G3 0.0017); v3 read on the same rows (post hoc, never a registered label)
 
 Run: python3 test_guard_v3.py   (D scores two real ledgers at 10 000 relabellings)"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import random
 import sys

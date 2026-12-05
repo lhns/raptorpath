@@ -22,6 +22,7 @@ prebuilt binaries and the tools-test reuse (phase 2).
 
 Every path in harness_paths.HARNESS_PATHS runs; the table must equal what ran. Not stubbable: the VM itself (netns, tc, tcpdump, a real cargo
 build, systemd), so those lines of the scripts are covered by the stubs' contract only."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import hashlib
 import os
 import re

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Plan stack (plan_stack.py): tables and row counts, arms and their env, seats and strings, pins, the budget arithmetic (a pure function; each session's worst case under LD_HARD and the 5 h cap; every stage starts after the
 previous worst case), the replacement rule, the CLI. The envelope (loopdiag_stack.sh) is exercised by test_stubrun.py's stack cases."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import subprocess
 import sys

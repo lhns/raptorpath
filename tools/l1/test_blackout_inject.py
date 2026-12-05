@@ -3,6 +3,7 @@
 script that records its argv, the real topo_dual.sh against a stubbed `ip`, an ABORT row (no warm-up line), a row whose tc call returns non-zero, a SIGTERM before and
 after the restore, and the perf_rwm_c.sh hook (its RWM_BLACKOUT block extracted and executed, as stubrun's PERF_STUB executes the F2 lines).
 Run: python3 test_blackout_inject.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import shutil

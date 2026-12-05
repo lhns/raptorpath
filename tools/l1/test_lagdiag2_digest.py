@@ -2,6 +2,7 @@
 """Tests of lagdiag2_digest.py on synthetic fixtures (tiny fake logs in a temp
 dir). Every outcome branch of A and B, the parsing of the round-2 tokens, the
 witnesses and the precedence between B's branches."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import contextlib
 import io
 import os

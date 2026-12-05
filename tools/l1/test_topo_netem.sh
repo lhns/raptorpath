@@ -1,4 +1,5 @@
 #!/bin/bash
+for _v in $(compgen -e | grep -E '^(LD_BIN_SHA_|LD_BIN_PREBUILT_|LD_PIN_|LD_RUN_|LD_REHEARS|LD_HARD$|LD_PLAN$|LD_OB_REG$|LD_PRIOR_TOOLS$|LD_MACHINE$)'); do unset "$_v"; done  # Amendment 1: no launch env leaks into a test (hermetic.py is the python twin)
 # Status section 46: the netem builder is byte-for-byte what `shape` issued before the refactor, and `reshape` re-issues that same
 # full line with only the delay changed, via `tc qdisc change` (never add / replace, never the truth counter).
 # Runs offline: `ip` is a stub that records its argv, one line per call.

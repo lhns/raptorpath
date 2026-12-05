@@ -8,6 +8,7 @@ from `src/runtime_obs.rs`, `net/diag.rs` and `net/receiver.rs`; the `[LAG]` line
 from `l1common.py`'s documented shape (with `min_us`). The scorer is checked
 on hand-built rows whose verdict is known in advance (absolute checks).
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

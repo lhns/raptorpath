@@ -21,6 +21,7 @@ discovers its own scrape bugs hours into a run. The `final=1` cases exercise
 the exit-flush rule: both formats must parse, and the counts a flush
 completes must not be double-counted by a scraper that counts lines.
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import subprocess

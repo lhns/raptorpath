@@ -3,6 +3,7 @@
 family with exact relabellings, T1 / T2, the DNF rule, the wording rule, the d80 bootstrap, the row readouts and the not-overdriven smoke witness) on synthetic ledgers in the REAL block / seed layout
 (s51-design.md section 6 item 4). The launch paths run in test_stubrun.py; the shell wiring is test_harness51.py.
 Run: python3 test_s51.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import math
 import os

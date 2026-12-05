@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Plan 69's tables, seats, budgets, row witnesses (each void with a positive and a negative case), the null-clause smoke check, the stop reading, the report and the scrub of RWM_HOFF_GATE (static: the stub run
 in test_stubrun.py executes it). The registration is reg-handoff-gate.md section 17."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 os.environ.setdefault("LD_MACHINE", "legacy")      # no default in the scorer (ABORT-MACHINE): these tests are the legacy machine unless a check sets another

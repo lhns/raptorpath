@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The off-Bulk guard's battery wiring in python (plan_offbulk.py's plan69-style verbs, sessions and budgets, stage C's table and T1 scorer, stage T's table and scorer, the T-count reader, s_offbulk's
 smoke / report on stored-shape rows). The shell side (loopdiag_offbulk.sh and its hooks) is exercised by test_stubrun.py's plan `offbulk-*` cases."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import random

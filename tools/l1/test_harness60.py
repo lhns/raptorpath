@@ -8,6 +8,7 @@ docs/derivations/s60-registration.md; the scorer's own tests are test_s60.py and
   3. the row witnesses on synthetic logs (RWM_SLAW / RWM_DIAG echo on both ends, the pool echo, the seat's sha) and the replacement rule (echo VOID once, floor-pool DNF once, never twice);
   4. the shell side: plan accepted, scrub list, per-row hint, the table-size asserts, the registered-bin_sha check, the MISS abort, the budget, the stage's scorer calls.
 Run: python3 test_harness60.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import re

@@ -9,6 +9,7 @@ docs/derivations/s62-registration.md (section 8); the scorer's own tests are tes
   5. lib.sh's c3j0 scenario and the cell's registration in the row parser;
   6. the engine-diff witness: the engine crates and ref60-manifest.sha256 equal 1ecee59d's (needs git and the commit: skipped in an archive).
 Run: python3 test_harness62.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import shutil

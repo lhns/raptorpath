@@ -8,6 +8,7 @@ reads an l1-raw file the export drops fails on the VM (batch 1's rehearsal: test
 A new test that reads a ledger adds its file to .gitattributes AND (if it cannot skip) to REQUIRED.
 Needs a git repo (the host); in an extracted archive it checks that the REQUIRED files exist.
 Run: python3 test_export_readset.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import subprocess

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the exact permutation null (rank_minp / statistic_rank method="exact"): brute force on small pools, agreement with Monte Carlo, the feasibility limit,
 and the frozen default (Monte Carlo) value. Run: python3 test_exact_null.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import itertools
 import math
 import os

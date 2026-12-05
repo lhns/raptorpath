@@ -5,6 +5,7 @@
   2. the row readouts: the gate token, the refusal count (sum of hand_bind x n), the B-over-beta excess, the QCC counters;
   3. the report's stop rules, each fed a row that must fire it and a row that must not (the rule's EXECUTION, not only its text), and the no-label contract: no PASS / FAIL / VERDICT line is ever printed.
 Run: python3 test_s68.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import io
 import re
 import os

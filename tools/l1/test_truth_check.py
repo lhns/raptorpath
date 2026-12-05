@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """truth_check.py: the T-loss clause per row and leg, the loss-count floor, UNREAD-LOWCOUNT, the class rules of 5.2 / 5.3, and truth_owed.txt (shrink-only). Pins read the stored rows of
 VM batch 1's sa (S2 at c8: 1.26-2.12 on leg 0 on 12 of 12 rows) and plan 69b (B at c8: 1.20-3.22 on leg 0; L: 101-104 lost per row)."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import copy
 import os
 import sys

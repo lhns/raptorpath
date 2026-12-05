@@ -2,6 +2,7 @@
 """Tests for the status 47 harness: the promoted `[ETA]` line and gate (no w_mv, no RWM_PLACE_WIRE), the qcwnd-below-BDP witness, the guard on
 the merge candidate (plan 41c: BASE n = 12 against CAND n = 12 at c1s, c1d, c2, c8 default), and the combined merge-candidate session (plan 47).
 Run: python3 test_harness47.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import random

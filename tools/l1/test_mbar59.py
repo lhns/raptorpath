@@ -8,6 +8,7 @@ Layers:
      last minus first would be wrong), the per-tick range, cod/src, the [SPAN] medians (an early line and a None line must not move them), the shed counts, the LATE cut and the warm-up cut;
   3. the evicting-seat liveness witnesses, the replacement rule, the smoke criteria and a whole report.
 Run: python3 test_mbar59.py (the VM runs it under `tst parsers`). The end-to-end path through loopdiag_run_all.sh (plan 59) runs in test_stubrun.py."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import re

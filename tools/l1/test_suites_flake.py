@@ -2,6 +2,7 @@
 """suites_run.sh tst() under ADR-0080: a failure that passes the solo re-run is FLAKE-FAILURE and
 fails the suite (rc 1); with the test on raptorpath/tests/quarantine.txt it is QUARANTINED (rc 0).
 tst() is extracted from the real script and run under bash against a stub cargo."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import shutil

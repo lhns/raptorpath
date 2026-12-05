@@ -8,6 +8,7 @@ the end-to-end launch paths run in test_stubrun.py (case63), the F2 helpers' own
   4. the shell side: plan accepted, two seats, the pins (LD_BIN_SHA_CAND required on a launch, the CONTROL pin default), the budget, ABORT classes, the env contract, the perf script's `--- F2` line;
   5. the engine-diff witness against a271e0bb (needs git and the commit: skipped in an archive).
 Run: python3 test_harness63.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import shutil

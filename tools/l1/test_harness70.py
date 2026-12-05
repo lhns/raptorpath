@@ -8,6 +8,7 @@ docs/derivations/reg-c8-store-place.md; the end-to-end launch paths run in test_
   4. the scorer: every LABEL70A outcome and its precedence, A7 / A8, CONTROL-INPUT-B / -R4, the REDERIVED70 numbers, the succ_open table;
   5. the shell side: the plan is accepted, the wiring strings, no stage C left.
 Run: python3 test_harness70.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import sys

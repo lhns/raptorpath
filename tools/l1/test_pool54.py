@@ -6,6 +6,7 @@ synthetic [DIAG] lines with known answers for every definition of docs/derivatio
 and the rehearsal criteria, each with its red case first, the falsifiers (a DNF counted, not dropped), the plan table and the shell side. Run: python3 test_pool54.py
 
 The end-to-end path through loopdiag_run_all.sh (plans 54 and 54b) runs in test_stubrun.py."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import io
 import json
 import os

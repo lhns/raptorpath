@@ -2,6 +2,7 @@
 """The off-Bulk guard's three dry runs (docs/derivations/guard-offbulk.md section 9), read from compact extracts of the stored rows
 (fixtures/offbulk/, PROVENANCE.txt): S06 (VM batch 1 guard 2) must read ABS-FAIL, plan 69's Z against B (identity variant) must read
 NOT-IDENTICAL, and the E15 closure must require stages A, M, C and E (guard_stages.py)."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

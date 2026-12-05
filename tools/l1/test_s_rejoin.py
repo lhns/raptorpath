@@ -2,6 +2,7 @@
 """Tests for s_rejoin.py on synthetic rows (stub_rows_rejoin.py): the parser, every VOID token firing on exactly its defect and not on a clean row, every absolute clause passing on a
 clean S row and failing on a row built to violate just it, the B-row and rho 0.99 'reported' path, the void precedence, NOT SHOWN under the minimum, the stage / final labels, the
 smoke and stops verbs, and the `row` CLI the battery calls. Run: python3 test_s_rejoin.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import io
 import json
 import os

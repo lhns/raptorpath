@@ -18,6 +18,7 @@ battery whose parser has never been run against a line it will actually meet
 discovers its own scrape bugs hours into a run. Every assertion below is a
 claim about a number the report will read.
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import shutil

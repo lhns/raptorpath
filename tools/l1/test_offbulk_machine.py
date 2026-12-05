@@ -7,6 +7,7 @@
   * fs_over > 0 is a STOP row on every gate-on row (status unchanged, a voided original too); an unreadable fs_over on a gate-on row is a VOID-WITNESS.
   * the stage report prints the order draw, hand_bind and the real stop record; the offbulk-2 fixture (stage E at rho < 1) is its own session.
 Rows come from the stub generator (stubrun_gen.py, the real row parsers read them), so the mutants are defects of a row that otherwise scores LIVE."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import subprocess

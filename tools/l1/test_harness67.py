@@ -6,6 +6,7 @@ The registration is docs/derivations/vm-batch-1-registration.md; the scorer's cl
   2. the stage tables (counts, arms per cell, the registered interleave, seeds and reps, the S2 drop), the row specs, the block-1 size, the session stage lists and the switches
   3. the shell side (plan selectable, rehearsal list, the envelope's aborts, the tools-diff witness, the manifest coverage of tools/ci/flake_rule.py, the battery's per-seat binaries, the T driver's 16 commands)
 Run: python3 test_harness67.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import shutil

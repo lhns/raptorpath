@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Session A of the leg-rejoin guard on the off-Bulk family: the registration fixture parses (identity variant, randomised order, exact null, seat strings, idle witness), the seat strings reach plan_offbulk.strings,
 and the `[RJ]` idle witness reads the engine's line (offbulk_rj.py)."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

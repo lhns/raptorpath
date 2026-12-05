@@ -8,6 +8,7 @@ scorer, v1 staying bit-identical, and the reproduction of the dry run on the com
   F  the harness copies of the sizes agree
 
 Run: python3 test_guard_v2.py   (E scores the real ledgers at 10 000 relabellings: about a minute each)"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import contextlib
 import io
 import json

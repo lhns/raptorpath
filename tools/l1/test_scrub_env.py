@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """scrub_env.txt (default-off arms and test knobs no row may inherit): the file's grammar, the entries named so far, and that the battery reads it and puts it before the arm env. The stub runs
 (offbulk-1/scrub-default-off and its mutant) execute it."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import sys

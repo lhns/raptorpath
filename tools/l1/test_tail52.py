@@ -2,6 +2,7 @@
 """Tests for the status 52 harness (plan 52, tools/l1/tail52_score.py + the place38_parse plan-52 parts): the readout parsers on synthetic and committed logs,
 the DRY RUN that reproduces the committed §48b c8 numbers from docs/l1-raw/bbr48b/diag-ld-full.tgz, the arm witnesses (red first: a missing / foreign
 RWM_PLACE_WDIV token voids the row), the plan table, the smoke / check / score commands, and the shell side.  Run: python3 test_tail52.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import io
 import json
 import os

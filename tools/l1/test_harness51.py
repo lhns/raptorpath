@@ -7,6 +7,7 @@ test_s51e.py; the end-to-end launch paths run in test_stubrun.py. docs/derivatio
   3. run_all: gates (LD_BASE_SHA pin, LD_CELL, the registered bin_sha, the strict manifest, no suites), the dial pins, the budgets, the stage's scorer calls, the CRLF guards, LD_HARD / LD_CELL / LD_ONLY through `sudo -n env`;
   4. the perf header echoes the pacing rate (lib.sh's RWM_FORWARD belongs to the engine branch's commit A and is not touched here).
 Run: python3 test_harness51.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import sys

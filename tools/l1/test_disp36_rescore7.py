@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Absolute checks for the §36 amendment-7 re-score (byte-floored trains)."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import disp36 as D
 from disp36_rescore7 import estimate, bw_median
 

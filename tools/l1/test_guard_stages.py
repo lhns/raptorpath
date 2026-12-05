@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """guard_stages.py (guard-offbulk.md section 2.2): the closure over the ledger's depends_on readers to depth 2, the `reads:` mapping (ledger field first, side file otherwise), the stage rule and the
 GUARD-STAGES line. The E15 case itself is test_offbulk_dry.py; this file pins the rule's edges on a small synthetic ledger and on the E15 snapshot."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import subprocess
 import sys

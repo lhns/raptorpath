@@ -2,6 +2,7 @@
 """Registration options of the off-Bulk family scorer (stack-session work): `null: exact | mc` (the permutation null of the family), `gauges_in_family: yes` (the law / identity gauge as a family clause,
 under the confirmation rule instead of the immediate NOT-IDENTICAL), `order: randomised <seed>` (parsed here, built in plan_offbulk / loopdiag_offbulk.sh). Defaults leave today's output unchanged.
 Run: python3 test_offbulk_options.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import random
 import sys

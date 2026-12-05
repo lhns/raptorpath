@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The off-Bulk guard's scorer (offbulk_stats, offbulk_gauge, offbulk_family, offbulk_guard; guard-offbulk.md sections 3-5, 8): the statistics against the existing scorers and the stored numbers
 the form quotes, each verdict of the 4.4 precedence table with a case that fires it, and the guard.txt lines. Synthetic rows are deterministic; the stored rows are fixtures/offbulk."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import hashlib
 import json
 import os

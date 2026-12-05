@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """harness_paths.HARNESS_PATHS: the table of launch paths per candidate plan. Its shape and its tie to the scripts are asserted here; that every entry
 is EXECUTED is asserted by test_stubrun.py (it runs each entry and compares the executed set with this table)."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import sys

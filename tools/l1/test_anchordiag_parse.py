@@ -6,6 +6,7 @@ the arm-specific lines ([ACKDIAG], [RSTRACE-LEGACY], [RSTRACE], echoes, gate
 values, [SUMCAP]) are synthetic and follow the Rust format strings
 (src/net/ackdiag.rs, src/scheduler/copa.rs, src/gates.rs echo_line).
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import sys

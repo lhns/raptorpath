@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of s_rejoin_t.py (stage T of the leg-rejoin guard) on synthetic ledgers: the stage label follows from the clauses, a violated clause REFUTES, an unread one reads NOT SHOWN, a cut ledger is never HOLDS."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import io
 import os
 import sys

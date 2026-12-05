@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for plan_rejoin.py: tables and row counts, seats and strings, the draw's stability, row specs, the budget arithmetic, the one-way table against lib.sh, the seams and the CLI.
 Run: python3 test_plan_rejoin.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import re

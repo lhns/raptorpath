@@ -9,6 +9,7 @@
   5. the shell side: plan accepted, the two seats, the per-arm scrub of the gate, the budget, the pacer preflight;
   6. the rerun table 68r: 36 rows (GATE and the gate-alone arm Q on K2 / K8 / A2, B / R4 / GATE on LR / PC), interleaved, its smoke, the Q arm's env, the wiring of LD_PLAN=68r.
 Run: python3 test_harness68.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

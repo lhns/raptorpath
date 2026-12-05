@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """s_stack.py's row witnesses (registration section 4): the repair witness per arm and hand_bind at P as a reading."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

@@ -1,4 +1,5 @@
 #!/bin/bash
+for _v in $(compgen -e | grep -E '^(LD_BIN_SHA_|LD_BIN_PREBUILT_|LD_PIN_|LD_RUN_|LD_REHEARS|LD_HARD$|LD_PLAN$|LD_OB_REG$|LD_PRIOR_TOOLS$|LD_MACHINE$)'); do unset "$_v"; done  # Amendment 1: no launch env leaks into a test (hermetic.py is the python twin)
 # wire_sample.sh offline: the WIRE line on a real tc capture (the same one test_topo.sh pins truth_compute on), an unreadable counter writes nothing, a non-rp namespace is refused.
 cd "$(dirname "$0")" || exit 1
 FAIL=0

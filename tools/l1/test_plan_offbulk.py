@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """plan_offbulk.py (guard-offbulk.md sections 2, 6, 7, 9.1, 10.1): the registration block parser, the stage / arm tables (12 + 12 per cell, rotated interleave, seeds), the cell specs, the row witnesses
 and the budget arithmetic of section 7. The tables reuse plan69's rotation, so the same machinery is pinned against plan69.table."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import subprocess
 import sys

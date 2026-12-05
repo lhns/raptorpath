@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The batched guard (guard-offbulk.md 6.1): N-seat tables (B, S-1, S with a member list; the default-off three-arm case is the same machinery), per-member witnesses and predictions, the reported S-1 vs B and
 S vs S-1 comparisons with attribution, the per-path multi-field token reader (data-sender line, absence on BASE / S-1 rows expected) and the windowed fed-vs-truth reader (clock alignment, 2 s windows, >= 200 losses)."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import random
 import sys
