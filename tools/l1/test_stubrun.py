@@ -5076,7 +5076,7 @@ def case_ob(plan, path):
         bs_ = open(os.path.join(run_dir, "BINSHA.txt")).read()
         if rehearse:
             check(f"{tag}: the rehearsal BUILDS every seat ({' '.join(seats_ob)}: {len(seats_ob)} builds, no engine suite), records their shas, saves the binaries (binsob) and writes AMENDMENT-OB.txt",
-                  len(builds) == len(seats_ob) and tests == [] and all(sha_ob(s_) in bs_ and os.path.exists(os.path.join(run_dir, "binsob", s_ + "-raptorpath")) for s_ in seats_ob) and os.path.exists(os.path.join(run_dir, "AMENDMENT-OB.txt")), (builds, tail(e, 8)))
+                  len(builds) == len(seats_ob) and tests == [] and all(sha_ob(s_, path) in bs_ and os.path.exists(os.path.join(run_dir, "binsob", s_ + "-raptorpath")) for s_ in seats_ob) and os.path.exists(os.path.join(run_dir, "AMENDMENT-OB.txt")), (builds, tail(e, 8)))
             want_st = {"offbulk-1": ["g", "a", "r", "p", "m", "e", "c"], "offbulk-2": ["g", "a", "r", "p", "m", "e", "c"]}[plan]      # `all`: every stage of every session of the registration (L is not in this registration's rehearsal when listed below)
             want_st = [s for s in ("g", "gz", "a", "r", "p", "m", "l", "e", "c") if s in [x for x in subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "plan_offbulk.py"), "stages", "all"], capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=sb["reg"])).stdout.split()]]
             smk_ok = all("SMOKE-PASS" in rd69(os.path.join(run_dir, st, "smoke-check.txt")) and os.path.exists(os.path.join(run_dir, st, "REHEARSAL-PASS")) for st in want_st)
