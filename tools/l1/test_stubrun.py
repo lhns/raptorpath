@@ -4147,7 +4147,7 @@ def caseRJ(plan, path):
                   and stage["o2"].group(1) == "HOLDS" and final and final.group(1) == "HOLDS" and sum(1 for r in led["o2"] if r["status"] != "VALID") == 1, (n_tok, repl, voids["o2"] and voids["o2"].group(1), [r["status"] for r in led["o2"]]))
             if path == "void-machine":
                 check(f"{tag}: the row whose client echoed gate 0 (a leaked env) is voided by the machine witness (the row parser's own reading AND the battery's `VOID-MACHINE-ROW` ledger line), its slot is replaced once and the replacement is VALID: the witness is wired end to end",
-                      "VOID-MACHINE-ROW SR1" in lg["o2"] and "REPLACE-RJ" in lg["o2"] and "VOID-MACHINE-ROW=1" in voids["o2"].group(1), (lg["o2"][-600:], voids["o2"] and voids["o2"].group(1)))
+                      "VOID-MACHINE-ROW" in lg["o2"] and "REPLACE-RJ" in lg["o2"] and "VOID-MACHINE-ROW=1" in voids["o2"].group(1) and "slots_replaced=1" in voids["o2"].group(1), (lg["o2"][-600:], voids["o2"] and voids["o2"].group(1)))
             if path == "void-harness":
                 check(f"{tag}: a driver rc 127 (could not exec) leaves ABORT-RC in the ledger and the stops line (STOPS-REJOIN counts ABORT-RC=1, the ledger names rc=127), the battery goes on", "ABORT-RC" in lg["o2"] and "rc=127" in lg["o2"] and "ABORT-RC=1" in sc["o2"], sc["o2"][-300:])
         if path == "o1v-base-dies":
