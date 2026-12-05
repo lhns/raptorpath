@@ -110,9 +110,9 @@ gm[k:k + len(inv("B", "realtime"))] = inv("B", "realtime", mach=("0", "0", "bbr"
 rc, lab, s_ = label(gm)
 check("the B seat's invocation is read too: a legacy B (gate 0, stock BBR) voids the hint (B: ...)", lab == "NOT SHOWN" and "machine/realtime=UNREAD VOID-MACHINE-ROW: B:" in s_, s_[-400:])
 check("the budget and session tables name stage T: rejoin-2 = t then o2 o2s o1s o1v, every stage reachable in order within its hard offset", pr.stages("rejoin-2") == ["t", "o2", "o2s", "o1s", "o1v"] and all(left >= mn for _, left, mn in pr.reachable("rejoin-2")), pr.reachable("rejoin-2"))
-check("rejoin-2's worst case (11987 s = rejoin-1's 10787 + stage T's 1200) fits its hard offset 13200 s (the rule: + 1200 s reserve, rounded up to 1200 s) with the registered margin; rejoin-1 is 10787 s / 12000 s",
-      pr.worst_s("rejoin-2") == 11987 == pr.worst_s("rejoin-1") + pr.T_WORST_S and pr.worst_s("rejoin-1") == 10787 and pr.HARD_OFFSET_S["rejoin-2"] == 13200 == pr.offset_rule_s(pr.worst_s("rejoin-2")) and pr.HARD_OFFSET_S["rejoin-1"] == 12000
+check("rejoin-2's worst case (12527 s = rejoin-1's 11327 + stage T's 1200) fits its hard offset 14400 s (the rule: + 1200 s reserve, rounded up to 1200 s) with the registered margin; rejoin-1 is 11327 s / 13200 s",
+      pr.worst_s("rejoin-2") == 12527 == pr.worst_s("rejoin-1") + pr.T_WORST_S and pr.worst_s("rejoin-1") == 11327 and pr.HARD_OFFSET_S["rejoin-2"] == 14400 == pr.offset_rule_s(pr.worst_s("rejoin-2")) and pr.HARD_OFFSET_S["rejoin-1"] == 13200
       and pr.HARD_OFFSET_S["rejoin-2"] - pr.worst_s("rejoin-2") >= pr.HARD_RESERVE_S and pr.HARD_OFFSET_S["rejoin-2"] < pr.SESSION_CAP_S)
-check("rejoin-2's typical / rehearsal seconds: 9698 / 3192 (rejoin-1's 8498 / 2772 + stage T's 1200 / 420); the rehearsal stays inside its 5400 s offset", pr.typical_s("rejoin-2") == 9698 and pr.rehearsal_s("rejoin-2") == 3192 and pr.rehearsal_s("rejoin-1") == 2772 and pr.rehearsal_s("rejoin-2") <= pr.HARD_OFFSET_S["rejoin-2-rehearsal"])
+check("rejoin-2's typical / rehearsal seconds: 10238 / 5082 (rejoin-1's 9038 / 4662 + stage T's 1200 / 420); the rehearsal stays inside its 5400 s offset", pr.typical_s("rejoin-2") == 10238 and pr.rehearsal_s("rejoin-2") == 5082 and pr.rehearsal_s("rejoin-1") == 4662 and pr.rehearsal_s("rejoin-2") <= pr.HARD_OFFSET_S["rejoin-2-rehearsal"])
 print("ALL OK" if not FAILS else f"FAILED {FAILS}")
 sys.exit(1 if FAILS else 0)

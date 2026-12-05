@@ -11,7 +11,7 @@ The client prints every 0.2 s, the server every 2 s, on an axis 37.3 s ahead of 
 dnf, forced, bpr (B prints an [RJ] line), cap_other (the np witness only at the other end), rc127 (the driver could not exec: a harness fault),
 died (the session dies 6 s after the restore: rc 1, no summary, the blackout executed and the end(s) died as before: a clause failure, not a void),
 early / early2 (the engine ends the session at 15 s, before the onset / at 28 s, after the onset but before the death verdict window: rc 1, no summary, the injector TERMed),
-norx (repair is emitted but the receiver's repair-symbol count is flat over the window), nofa (no [RFA] line: the receiver witness is not live), capfixed (the store cap never moves), death2 (a second death
+capbreak (the client's per-leg `bdp` terms stop adding up to the cap after the return: the structural identity misses), estlate (the outage leg's est=Y comes 6 s after the return), noest (never again), norx (repair is emitted but the receiver's repair-symbol count is flat over the window), nofa (no [RFA] line: the receiver witness is not live), capfixed (the store cap never moves), death2 (a second death
 on the leg), leg1death (a death and a generation change on leg 1), gateleak (the client's [GATES] echoes the other arm's RWM_HOFF_GATE value: a leaked env), ccleak (the client's controller echo is the other arm's), srvgateleak (the server's [GATES] gate echoes the other arm's value), npfull (the np line is printed at every end on every tick: np_act = np, the dead leg never reads), nogates (no [GATES] line), gatesdiff (the client's [GATES] differs from the other rows' in a token the arm's env does not set),
 fsover (a gate-on arm's [HOFF] reads fs_over > 0), diedin (the session dies INSIDE the blackout, 25 s after the onset: rc 1, no summary, the injector's restore forced by the TERM: the B arm of o1v, the engine's
 expected death without rejoin).
@@ -26,9 +26,25 @@ CLI_DT, SRV_DT = 0.2, 2.0
 LEG_KEYS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap_live", "incomings", "drained", "unread_dropped")
 
 
-def _diag(t, ln, cap, src, cum_b, np_, npa):
+def _diag(t, ln, cap, src, cum_b, np_, npa, terms=""):
     return (f"[DIAG] t={t:.1f}s win={ln}/{cap} paused=0% good=5.8Mbit ackrate_ewma=0sym/s eff_pace=0sym/s src={src:.0f}sym/s cod=10sym/s cum={cum_b + 1000}/{cum_b}/{cum_b + 1000} "
-            f"sidle=0ms/0/mx0ms cwnd=20 infl=0 np={np_} np_act={npa} rtt=10.0ms bdp100=100sym sweeps=0 retx=0 gapdrop=0 nbud=10 xattr=0/0")
+            f"sidle=0ms/0/mx0ms cwnd=20 infl=0 np={np_} np_act={npa} rtt=10.0ms bdp100=100sym sweeps=0 retx=0 gapdrop=0 nbud=10 xattr=0/0" + terms)
+
+
+def _terms(cap, np_, leg, dead_phase, est_y, bump=0):
+    """The client's per-leg `p<i>:infl=../bdp<a_i>(cap0) .. est=Y|n` terms of a real [DIAG] line (diag.rs), consistent with the store law: cap = 1.05 * (sum of the live legs' bdp terms); the outage leg's term is a
+    dead decoy (50) and left out of the sum while the leg is dead. `bump` breaks the identity on the legs that count (the capbreak defect)."""
+    live = [i for i in range(np_) if not (dead_phase and i == leg)]
+    tot = cap / 1.05
+    share = {i: round(tot) for i in live}
+    if len(live) == 2:
+        share = {live[0]: round(0.4 * tot), live[1]: round(tot) - round(0.4 * tot)}
+    out = ""
+    for i in range(np_):
+        b = share.get(i, 50) + (bump if i in live else 0)
+        e = "Y" if (i != leg or est_y) else "n"
+        out += f" p{i}:infl=1/sinfl=0/bdp{b}(cap0) sout=0 khr=1.00 btlbw=1000 est={e} pl=0.0000"
+    return out
 
 
 def _rj(t, leg0, refused, leg1=None):
@@ -137,7 +153,10 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
         ends[e] = lines
     # client log
     for tk, cap, src, cum_b, npa, dead, came, dead_t, back_t in ends["c"]:
-        cli.append(_diag(tk, min(cap, 790), cap, src, cum_b, np_, npa))
+        # the outage leg's estimate is reset on its revive (est=n from the death verdict until 1 s after the return; `estlate` 6 s, `noest` never again)
+        est_y = not (dead_t is not None and tk >= dead_t and ("noest" in d or tk < (back_t if back_t is not None else 1e9) + (6.0 if "estlate" in d else 1.0)))
+        bump = 40 if ("capbreak" in d and came and npa == np_) else 0
+        cli.append(_diag(tk, min(cap, 790), cap, src, cum_b, np_, npa, _terms(cap, np_, leg, npa < np_, est_y, bump)))
         if seat == "S" and dead_t is not None and tk >= dead_t:
             att = 0 if "bytes_" in d else int(max(0.0, ((back_t if (back_t and tk >= back_t) else tk) - dead_t) / pr.T_A_MS * 1000.0))
             bts = 1250 * att * (65 if "bytes" in d else 1)

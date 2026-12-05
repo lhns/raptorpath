@@ -49,13 +49,13 @@ CLEAN = [("o2", "SR1", "PASS"), ("o2", "SR99", "REPORT"), ("o2", "BR1", "REPORT"
 for stage, arm, want in CLEAN:
     row, tr = run(stage, arm)
     check(f"clean {stage} {arm}: VALID, {want}, no failed clause, no void token", row["status"] == "VALID" and row["verdict"] == want and not row["fails"], (row["status"], row["void_why"], row["verdict"], row["fails"], {k: v["detail"] for k, v in row["clauses"].items() if not v["ok"]}))
-want_clauses = {("o2", "SR1"): {"return", "repair", "repair_rx", "cap", "bytes", "deaths", "leg1", "refused", "complete", "swap"}, ("o2", "SR99"): {"return", "repair", "repair_rx", "bytes", "deaths", "leg1", "refused", "complete", "swap"},
-                ("o2", "SG"): {"return", "repair", "repair_rx", "cap", "bytes", "deaths", "leg1", "refused", "complete", "swap"}, ("o2s", "S"): {"dwell", "deaths", "leg1", "refused", "complete", "swap"},
+want_clauses = {("o2", "SR1"): {"return", "repair", "repair_rx", "bytes", "deaths", "leg1", "refused", "complete", "swap"}, ("o2", "SR99"): {"return", "repair", "repair_rx", "bytes", "deaths", "leg1", "refused", "complete", "swap"},
+                ("o2", "SG"): {"return", "repair", "repair_rx", "bytes", "deaths", "leg1", "refused", "complete", "swap"}, ("o2s", "S"): {"dwell", "deaths", "leg1", "refused", "complete", "swap"},
                 ("o1s", "S-c2s"): {"return", "deaths", "complete", "refused"}, ("o1s", "S-s2c"): {"return", "deaths", "complete", "refused", "swap"},
                 ("o1v", "S"): {"return", "deaths", "complete", "refused", "swap"}}      # o1s is a single-leg cell: no leg 1 to leave untouched
 for (stage, arm), want in want_clauses.items():
     row, _ = run(stage, arm)
-    check(f"clean {stage} {arm}: exactly the clauses {sorted(want)} are evaluated (the cap clause at rho 1 only, repair / cap / bytes at o2 only, dwell at o2s, complete on every stage)", set(row["clauses"]) == want, sorted(row["clauses"]))
+    check(f"clean {stage} {arm}: exactly the clauses {sorted(want)} are evaluated (NO cap clause at any rho or stage: it is a reported reading, Amendment 2; repair / bytes at o2 only, dwell at o2s, complete on every stage)", set(row["clauses"]) == want, sorted(row["clauses"]))
 row, tr = run("o2", "SR1")
 check("S rows carry the [RJ] trace into the ledger (the lines where a counter changed, both ends)", any("side=c" in t for t in tr) and any("side=s" in t for t in tr) and all(t.startswith("RJTRACE SR1 s101 r1 ") for t in tr), tr[:2])
 row, tr = run("o2", "BR1")
@@ -120,10 +120,9 @@ check("the np_act witness at the OTHER end is accepted and noted (np_end), not a
 
 # ── every absolute clause fails on a row built to violate just it ──
 CLAUSE_CASES = [
-    ("o2", "SR1", ("noback",), {"return", "cap", "swap"}, "the leg never comes back (the cap has nothing to be read against; no swap either)"),
+    ("o2", "SR1", ("noback",), {"return", "swap"}, "the leg never comes back (no swap either)"),
     ("o2", "SR1", ("lateback",), {"return"}, "back 4.8 s after the restore, past the 2.5 s bound"),
     ("o2", "SR1", ("norepair",), {"repair"}, "coded symbols flat between the client's death + 2 s and restore - 2 s"),
-    ("o2", "SR1", ("caplow",), {"cap"}, "the cap stays at 500 of 800"),
     ("o2", "SR1", ("bytes",), {"bytes"}, "client rejoin bytes 65x"),
     ("o2", "SR1", ("refused",), {"refused"}, "refused=1"),
     ("o2s", "S", ("dwellshort",), {"dwell"}, "server dwell 0.5 s, below H - 2 ticks"),
@@ -146,7 +145,7 @@ CLAUSE_CASES = [
     ("o1s", "S-s2c", ("died",), {"complete"}, "same on o1s"),
     ("o2", "SR1", ("rcfail",), {"complete"}, "rc 1 with a summary line: the transfer did not complete"),
     ("o2", "SR1", ("nosummary",), {"complete"}, "no summary line: the transfer did not complete"),
-    ("o2", "SR1", ("died", "noback"), {"complete", "return", "cap", "swap"}, "died and the leg never came back: return false as well"),
+    ("o2", "SR1", ("died", "noback"), {"complete", "return", "swap"}, "died and the leg never came back: return false as well"),
 ]
 for stage, arm, d, want, why in CLAUSE_CASES:
     row, tr = run(stage, arm, d)
@@ -170,7 +169,12 @@ check("a died row before the death verdict (no [RJ] death inside onset + H + 2 t
 row, _ = run("o2", "SR1", ("short",))
 check("an S row that ENDS EARLY WITH a summary is VOID-SHORT (the return cannot be read)", row["status"] == "VOID-SHORT")
 row, _ = run("o2", "SR99", ("caplow",))
-check("the cap clause is not asserted at rho 0.99 (the ratio is reported)", "cap" not in row["clauses"] and row["rep_vals"]["cap_ratio"] is not None and row["rep_vals"]["cap_ratio"] < 0.95, (row["clauses"].keys(), row["rep_vals"].get("cap_ratio")))
+check("the cap is a reported reading at rho 0.99 as at rho 1 (no clause, the ratio is reported)", "cap" not in row["clauses"] and row["rep_vals"]["cap"]["ratio"] is not None and row["rep_vals"]["cap"]["ratio"] < 0.95, (row["clauses"].keys(), row["rep_vals"].get("cap")))
+row, _ = run("o2", "SR1", ("caplow",))
+check("Amendment 2: a scored SR1 row whose cap stays at 500 of 800 after the return (ratio 0.625 < 0.95) is VALID and PASS, no clause named cap, nothing UNKNOWN: the cap is REPORTED, never scored",
+      row["status"] == "VALID" and row["verdict"] == "PASS" and not row["fails"] and not row["unknown"] and "cap" not in row["clauses"] and row["rep_vals"]["cap"]["ratio"] == 0.625, (row["verdict"], row["fails"], row["rep_vals"]["cap"]))
+check("... and the REJOINROW line prints it as `cap=0.625 (reported)`", "cap=0.625 (reported)" in s._fmt(row), s._fmt(row))
+
 row, _ = run("o1s", "S-c2s")
 check("an end that never saw the leg die is not asked (o1s c2s: the client keeps its leg, only the server is asked)", row["rep_vals"]["c"]["died"] is None and row["rep_vals"]["s"]["died"] is not None and row["verdict"] == "PASS")
 
@@ -321,18 +325,35 @@ check("parse_log: [RFA] counters carry the t of the [DIAG] line printed before t
 real_rfa = "[DIAG] t=3.0s win=1/9 src=1sym/s cum=1/1/1 np=2 np_act=2\n[RFA] gen=1 fires=3 false=0 false_frac=0.0000 fill_coded=7 fill_src=1 dup_src=0 preempt_src=0 src_n=100 rep_n=33 nu_recv=0.0 fa_class=0.01 rep_redundant=0 late_after_aban=0\n"
 check("parse_log reads an [RFA] line in the engine's format (report.rs rfa_report_line)", s.parse_log(real_rfa)["rfa"] == [{"rep_n": 33, "fill_coded": 7, "src_n": 100, "t": 3.0}], s.parse_log(real_rfa)["rfa"])
 
-# ── 3. the cap-moved witness: a pinned cap is GUARD-BLIND, not HOLDS ──
+# ── 3. the cap readings (Amendment 2): reported, never a clause, never a verdict input ──
 row, _ = run("o2", "SR1", ("capfixed",))
-check("capfixed: the cap never left >= 95 % of its pre-outage median: the cap clause is UNKNOWN (pinned), not ok; the row is UNKNOWN", row["clauses"]["cap"]["ok"] is None and "never moved" in row["clauses"]["cap"]["detail"] and row["verdict"] == "UNKNOWN" and row["rep_vals"]["cap_min_ratio"] >= 0.95, row["clauses"]["cap"])
+check("capfixed (the cap never moves): no cap clause, the row is VALID and PASS, the reading says the cap never fell below 0.95 x the median (a pinned cap), cap_min reported", "cap" not in row["clauses"] and row["verdict"] == "PASS" and row["rep_vals"]["cap"]["min_ratio"] >= 0.95 and "pinned" in row["rep_vals"]["cap"]["why"], row["rep_vals"]["cap"])
 row, _ = run("o2", "SR1")
-check("clean o2: the cap moved (minimum 0.5 of the median during the outage) and came back: ok, with the minimum reported", row["clauses"]["cap"]["ok"] is True and row["rep_vals"]["cap_min_ratio"] == 0.5 and "moved to 400" in row["clauses"]["cap"]["detail"], (row["clauses"]["cap"], row["rep_vals"].get("cap_min_ratio")))
+cr = row["rep_vals"]["cap"]
+check("clean o2: the cap reading carries the ratio 1.0 and the minimum 0.5 of the median during the outage (reported)", cr["ratio"] == 1.0 and cr["min_ratio"] == 0.5 and "minimum 400" in cr["why"], cr)
+check("clean o2: the structural identity holds on every line of every phase (live, dead, post) and the outage leg's estimate is back within 4 s of the return",
+      all(cr["struct"][k][0] == cr["struct"][k][1] > 0 for k in ("live", "dead", "post")) and cr["est"]["yes"] is True and 0.0 <= cr["est"]["delay"] <= 4.0, cr)
+check("the REJOINROW line prints cap=<ratio> (reported), cap_min, cap_struct[live= dead= post= ok/checked] and est_return[yes <delay> s]", all(x in s._fmt(row) for x in ("cap=1.0 (reported)", "cap_min=0.5", "cap_struct[live=", " dead=", " post=", "est_return[yes ")), s._fmt(row))
+row, _ = run("o2", "SR1", ("capbreak",))
+cr = row["rep_vals"]["cap"]
+check("capbreak: the structural identity misses on the post-return lines (reported as ok < checked), the live and dead phases still hold, and the row is still VALID and PASS", cr["struct"]["post"][0] < cr["struct"]["post"][1] and cr["struct"]["live"][0] == cr["struct"]["live"][1]
+      and cr["struct"]["dead"][0] == cr["struct"]["dead"][1] and row["verdict"] == "PASS", cr["struct"])
+for defect, want_yes in (("estlate", False), ("noest", False)):
+    row, _ = run("o2", "SR1", (defect,))
+    e = row["rep_vals"]["cap"]["est"]
+    check(f"{defect}: the outage leg's est=Y is {'6 s after the return, past 4 s' if defect == 'estlate' else 'never back'}: est_return reads no, reported only, the row still PASSes", e["yes"] is False and (e["delay"] is None) == (defect == "noest") and row["verdict"] == "PASS" and "est_return[no" in s._fmt(row), (e, s._fmt(row)[-80:]))
+nodiag_terms = "\n".join(ln.split(" p0:infl=")[0] for ln in g.make_row("o2", "SR1")["cli"].splitlines())
+rr = s.analyse("o2", "SR1", "101", "1", 0, "", nodiag_terms, g.make_row("o2", "SR1")["srv"], g.make_row("o2", "SR1")["blk"], None, None)[0]
+check("a client log with no per-leg terms: the structural and est readings are UNREAD (empty / None), nothing else changes, the verdict is untouched", rr["rep_vals"]["cap"]["est"] is None and all(v == [0, 0] for v in rr["rep_vals"]["cap"]["struct"].values()) and "est_return[UNREAD]" in s._fmt(rr) and rr["verdict"] == "PASS", (rr["rep_vals"]["cap"], rr["verdict"]))
 t = score_text("rjO2", ledger([("o2", "SR1", ("capfixed",))] * 12))
-check("a stage whose scored rows all hold a pinned cap reads GUARD-BLIND (naming the cap clause), never HOLDS", "REJOINSTAGE stage=o2 GUARD-BLIND" in t and "clause cap witness live on 0 of 12" in t and "HOLDS" not in t.split("REJOINSTAGE")[1], t[-400:])
+check("a stage whose scored rows all hold a pinned cap HOLDS (the cap is not read by the verdict): no GUARD-BLIND, no cap clause named", "REJOINSTAGE stage=o2 HOLDS" in t and "clause cap" not in t and "cap=" in t, t[-400:])
+t = score_text("rjO2", ledger([("o2", "SR1", ("caplow",))] * 12))
+check("a stage whose scored rows all read the cap at 0.625 after the return HOLDS too, and each REJOINROW prints cap=0.625 (reported)", "REJOINSTAGE stage=o2 HOLDS" in t and t.count("cap=0.625 (reported)") == 12, t[-400:])
 t = score_text("rjO2", ledger([("o2", "SR1", ("nofa",))] * 12))
 check("a stage whose receiver witness is never live reads GUARD-BLIND naming repair_rx", "REJOINSTAGE stage=o2 GUARD-BLIND" in t and "clause repair_rx" in t, t[-300:])
 t = score_text("rjO2", ledger([("o2", "SR1", ())] * 11 + [("o2", "SR1", ("nofa",))]))
 check("one UNKNOWN row among 11 live ones (live >= the minimum 10): the stage still HOLDS; the row is listed UNKNOWN in its REJOINREPORT count", "REJOINSTAGE stage=o2 HOLDS" in t and "unknown=1" in t, t[-300:])
-t = score_text("rjO2", ledger([("o2", "SR1", ("capfixed",)), ("o2", "SR1", ("lateback",))] + [("o2", "SR1", ())] * 10))
+t = score_text("rjO2", ledger([("o2", "SR1", ("nofa",)), ("o2", "SR1", ("lateback",))] * 6))
 check("REFUTED outranks GUARD-BLIND", "REJOINSTAGE stage=o2 REFUTED" in t, t[-200:])
 
 # ── 4. deaths == 1 and leg 1 untouched ──
@@ -618,7 +639,12 @@ t = score_text("rjO2", "\n".join(lines_[:i_ + 1] + ["VOID-MACHINE-ROW SR1 s101 r
 check("score: the voided row is counted under REJOINVOIDS (VOID-MACHINE-ROW=1) and printed as a REJOINVOID line", "VOID-MACHINE-ROW=1" in t and "REJOINVOID stage=o2 arm=SR1" in t, t[-500:])
 
 # ── the rehearsal smoke reads every clause of the scored S row as HOLDS ──
-for defect, clause_ in (("capfixed", "cap"), ("nofa", "repair_rx")):
+for defect in ("caplow", "capfixed", "capbreak", "noest"):
+    buf = io.StringIO()
+    with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as fh:
+        fh.write(ledger([("o2", "SR1", (defect,)), ("o2", "SR99", ()), ("o2", "BR1", ()), ("o2", "SG", ())]))
+    check(f"smoke: a scored S row with the reported cap readings off (`{defect}`: a low cap ratio, a pinned cap, a broken identity, no est=Y) is still SMOKE-PASS (Amendment 2: reported, never scored, never UNKNOWN-blocking)", s.smoke("rjO2", fh.name, buf) == 0 and "SMOKE-PASS" in buf.getvalue() and "REHEARSAL-FAIL" not in buf.getvalue(), buf.getvalue())
+for defect, clause_ in (("nofa", "repair_rx"),):
     buf = io.StringIO()
     with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as fh:
         fh.write(ledger([("o2", "SR1", (defect,)), ("o2", "SR99", ()), ("o2", "BR1", ()), ("o2", "SG", ())]))

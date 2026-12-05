@@ -36,7 +36,7 @@ O1v (c2-100 single leg, `auto`, the flip's outage-survival stage): S, B; ONE 27 
 back off, and the peer's 30 s idle timeout kills a session with no rejoin (B dies about 20-30 s after the outage start); with rejoin both ends die (H = 6 s) and swap and the transfer completes. B's death is a REPORTED
 reading (BASE-DEATH), never a clause or a void. The row's seconds carry the outage (a stalled source slips by up to D: OUTAGE_SLIP_S).
 Pacing: RWM_PERF_RATE_MBIT = 6 offered load, the object sized to outlast onset + dur + 30 s (O2) / 75 s of data (O2s, O1s) / 90 s (O1v: onset + 27 + 30 = 77 s). Row seconds = data seconds + ROW_OVERHEAD_S (warm-up,
-topology, drain, the injector's tail). B rows may run to the row timeout (the leg stays dead on main), so the worst case prices every B row at TIMEOUT_S + ROW_OVERHEAD_S.
+topology, drain, the injector's tail). B rows may run to the row timeout (the leg stays dead on main), so the worst case prices every B row at TIMEOUT_S + ROW_OVERHEAD_S; SR99 (never completes) is priced there in the typical case too.
 """
 import hashlib
 import os
@@ -346,7 +346,7 @@ def t_pairs(smoke=False):
 # ── budget (guard-offbulk.md 7 shape) ──
 INSTALL_S = 260
 REPLACEMENT_S = 600
-TOOLS_TESTS_S = 600
+TOOLS_TESTS_S = 2400      # the tools tests' wall in the R2 rehearsal: 2 318 s (parsers rc=0 wall=2318s), 2 324 s by the clock; R1b 2 327 s
 REAL_TC_CHECK_S = 60      # the rehearsal's real-tc idle-namespace check (a 1 s blackout on an idle pair, loopdiag_rejoin.sh rj_realtc_check): topology up and down included
 
 
@@ -354,14 +354,20 @@ def n_rows(stage, smoke=False):
     return len(smoke_table(stage)) if smoke else len(table(stage))
 
 
+def timeout_arm(arm):
+    """SR99 (rho 0.99, a reported S arm) never completes: the receiver abandons seqs inside the outage and the perf client waits to the row timeout (203 s wall in the R2 rehearsal against SR1's 113 s).
+    It is priced at the timeout in the typical and the worst case alike; B rows only in the worst case (they run to the timeout only where the leg stays dead on main)."""
+    return arm == "SR99"
+
+
 def stage_seconds(stage):
-    return n_rows(stage) * row_s(stage)
+    """Typical: S and B rows nominal, SR99 rows at the row timeout."""
+    return sum(timeout_row_s() if timeout_arm(a) else row_s(stage) for _, _, a, _, _ in table(stage))
 
 
 def stage_worst_s(stage):
-    """The stage's worst case: S rows nominal, every B row at the row timeout (the leg stays dead on main)."""
-    nb = sum(1 for _, _, a, _, _ in table(stage) if arm_seat(a) == "B")
-    return stage_seconds(stage) + nb * (timeout_row_s() - row_s(stage))
+    """The stage's worst case: S rows nominal, every B row and SR99 row at the row timeout (the leg stays dead on main)."""
+    return sum(timeout_row_s() if (timeout_arm(a) or arm_seat(a) == "B") else row_s(stage) for _, _, a, _, _ in table(stage))
 
 
 def _stage_typical(stage):
@@ -388,14 +394,14 @@ def rehearsal_s(session=SESSION_NAME):
             t += T_SMOKE_S
             continue
         for _, _, a, _, _ in smoke_table(s):
-            t += timeout_row_s() if arm_seat(a) == "B" else row_s(s)
+            t += timeout_row_s() if (timeout_arm(a) or arm_seat(a) == "B") else row_s(s)
     return t
 
 
 HARD_RESERVE_S = 1200      # the hard offset's reserve over the worst case: 20 min (a slow install or a late replacement before LD_HARD cuts a stage)
-HARD_QUANTUM_S = 1200      # and the offset is a whole number of 20 min (rejoin-1 12 000 s = 3 h 20 min; rejoin-2 13 200 s = 3 h 40 min: worst 11 987 + 1 200 rounded up)
+HARD_QUANTUM_S = 1200      # and the offset is a whole number of 20 min (rejoin-1 13 200 s = 3 h 40 min: worst 11 327 + 1 200 rounded up; rejoin-2 14 400 s = 4 h: worst 12 527 + 1 200 rounded up)
 SESSION_CAP_S = 5 * 3600   # the VM session cap the offset must stay under
-HARD_OFFSET_S = {SESSION_NAME: 12000, SESSION_NAME + "-rehearsal": 5400, SESSION2_NAME: 13200, SESSION2_NAME + "-rehearsal": 5400}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case
+HARD_OFFSET_S = {SESSION_NAME: 13200, SESSION_NAME + "-rehearsal": 5400, SESSION2_NAME: 14400, SESSION2_NAME + "-rehearsal": 5400}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case
 
 
 def offset_rule_s(worst):
@@ -418,7 +424,7 @@ def budget(token):
 
 
 def min_stage_s(stage):
-    """max(1800, the stage's WORST-case seconds (B rows at the row timeout) + 600): a stage never starts on its typical time (O2s typical 1080 / worst 1830, O1s 1620 / 2370, O1v 1188 / 1437 -> 2037)."""
+    """max(1800, the stage's WORST-case seconds (B and SR99 rows at the row timeout) + 600): a stage never starts on its typical time (O2 typical 4290 / worst 4830, O2s 1080 / 1830, O1s 1620 / 2370, O1v 1188 / 1437 -> 2037)."""
     return max(1800, _stage_worst(stage) + REPLACEMENT_S)
 
 

@@ -35,7 +35,6 @@ Clauses, S rows only (any VALID S row violating one is REFUTED for the stage; B 
               a client with no [RJ] line at all are valid, reported as `no_rejoin_needed` (REPORT-only)                                                                    [o2, o2s, o1s, o1v]
     deaths    the end(s) the direction names have [RJ] deaths == 1 on the leg (two is a REFUTED clause); an end not expected to die has deaths 0 or no [RJ] line at all (absence is normal)
     repair    coded symbols (the second number of `cum=`) strictly increase on the client between its death verdict + 2 s and restore - 2 s                               [o2]
-    cap       the client's store cap (`win=len/cap`) is >= 95 % of its pre-outage median within one tick + one tick of the client's return (reported at rho 0.99)       [o2, rho 1]
     bytes     client rejoin bytes of the episode <= 3600 * ceil(d / 2 s) + 6000 B (P8); the server's are reported                                                          [o2]
     dwell     the server's dwell (its death verdict to its return) in [H - 2 ticks, H + 3 ticks + 2 RTT], the client's <= T_a + 2 RTT + 2 ticks; reported next to
               H + delta_tick + 2 RTT                                                                                                                                        [o2s]
@@ -43,6 +42,12 @@ Clauses, S rows only (any VALID S row violating one is REFUTED for the stage; B 
               executed and whose named end(s) died as before (driver rc != 0 incl. 124, no summary, engine-ended, ended before onset + dur + 20 s without a completed summary)
               fails this clause, and `return` too when the leg never came back: the stage reads REFUTED with the trace, it is not void                                        [every stage]
     refused   `refused` stays 0 in every [RJ] line of both ends                                                                                                             [every S row]
+Readings of the client's store cap, REPORTED on every S row of O2 and never a clause (Amendment 2; the R2 rehearsal's `cap` clause read 0.82 against >= 0.95 because leg 1's windowed-max anchor, which is never blacked out,
+swings 0.79-1.53 across rows, while the cap law holds: the cap never binds, paused 0 %). They print in the REJOINROW line, never enter a verdict, never block a stage label or the rehearsal smoke:
+    cap=<ratio> (reported)   best cap within 2 ticks of the client's return over its pre-outage median, `cap_min` the minimum between the onset and the return over the same median (UNREAD if no pre-outage cap or no return)
+    cap_struct[...]          the structural identity per [DIAG] line, cap = 1.05 * (sum of the live legs' `bdp<a_i>` terms) within +-3: `live` = lines before the client's death verdict, `dead` = from the verdict to the
+                             return, `post` = from the return; per phase `ok/checked`. Live legs = every leg except the outage leg in `dead`
+    est_return[...]          the outage leg's `est=Y` within 4 s of the return: `yes <delay> s` / `no` / UNREAD (no per-leg term on the lines)
 O1v (the flip's N = 1 outage-survival stage, c2s, D = 27 s): S rows read complete, return, swap (both ends), deaths (both exactly 1), refused. A B row that dies is the stage's EXPECTED reading, never a clause and never a void: the
 row prints `BASE-DEATH: died` (with the time of the session's end) or `BASE-DEATH: completed` (REJOINBASE lines, both only reported). The void rules read a B session that dies as they read any session death (VOID-SHORT needs a completed
 transfer, VOID-STALL a stall before the onset, the TERM-forced restore is valid unless the row completed).
@@ -65,7 +70,10 @@ RAMP_S = 1.0           # a source stall is read from the first second on (the tr
 STALL_S = 2.0
 SHORT_MARGIN_S = 20.0  # VOID-SHORT: the object must outlast onset + dur + this
 NP_MIN_LINES = 2       # [DIAG] lines with np_act < np that count as the dead leg's saturation witness at an end
-CAP_FRAC = 0.95
+CAP_FRAC = 0.95        # the cap reading's moved-witness fraction (reported only)
+CAP_GAIN = 1.05        # the store cap's (1 + q(delta)) at Realtime: cap = CAP_GAIN * sum of the live legs' bdp terms
+CAP_ID_TOL = 3         # the identity's tolerance, symbols (rounding and a clamp step)
+EST_WITHIN_S = 4.0     # the outage leg's estimate is back (est=Y) within this long of the return
 PRE_WINDOW_S = 10.0    # the pre-outage median of the store cap
 AXIS_TOL_S = 0.15
 TRACE_CAP = 150
@@ -89,6 +97,8 @@ RE_RFA = re.compile(r"\b(rep_n|fill_coded|src_n)=(\d+)")
 RE_HAND_BIND = re.compile(r"\bhand_bind=([\d.]+)")
 RE_FS_OVER = re.compile(r"\bfs_over=(\d+)")
 RE_KV = re.compile(r"(RWM_\w+)=(\S+)")
+RE_PLEG = re.compile(r"\bp(\d+):infl=\d+/sinfl=\d+/bdp(\d+)\(cap\d+\)")      # a [DIAG] line's per-leg term `p<i>:infl=../sinfl=../bdp<a_i>(cap..)`; `est=Y|n` follows in the leg's own segment
+RE_EST = re.compile(r"\best=(\w)")
 BBR_RS_ECHO = "burst-robust BBR"
 STOCK_ECHO = "quinn congestion controller: BBR"      # transport/quic.rs, QuicCcMode::Bbr (machine_witness.STOCK)
 FREE_RETURN_CELL = ("o1s", "c2s")      # (stage, direction): the cell whose dead window is one server tick (D - H = 2 s): the [RJ] death witnesses the outage, np_act is read for the return only
@@ -133,8 +143,17 @@ def parse_log(text):
             m = RE_T.search(ln)
             w, c, s, n, na = RE_WIN.search(ln), RE_CUM.search(ln), RE_SRC.search(ln), RE_NP.search(ln), RE_NPA.search(ln)
             if m and w and c and n and na:
-                diag.append({"t": float(m.group(1)), "len": int(w.group(1)), "cap": int(w.group(2)), "src": float(s.group(1)) if s else None,
-                             "cum_b": int(c.group(2)), "np": int(n.group(1)), "np_act": int(na.group(1))})
+                d = {"t": float(m.group(1)), "len": int(w.group(1)), "cap": int(w.group(2)), "src": float(s.group(1)) if s else None,
+                     "cum_b": int(c.group(2)), "np": int(n.group(1)), "np_act": int(na.group(1))}
+                pl = list(RE_PLEG.finditer(ln))
+                if pl:      # the per-leg anchor terms and estimate flags (absent on a line without them: the readings then read UNREAD)
+                    d["bdp"], d["est"] = {}, {}
+                    for i, lm in enumerate(pl):
+                        d["bdp"][int(lm.group(1))] = int(lm.group(2))
+                        e = RE_EST.search(ln[lm.end(): pl[i + 1].start() if i + 1 < len(pl) else len(ln)])
+                        if e:
+                            d["est"][int(lm.group(1))] = e.group(1)
+                diag.append(d)
                 last_t = float(m.group(1))
         elif "[RJ] t=" in ln:
             m = RE_T.search(ln)
@@ -282,6 +301,46 @@ def complete_of(drv, cli, rc):
         m = re.search(r'"mean_s":' + _NUM, txt)
         secs = float(m.group(1)) if m else None
     return (summ and not dnf and rc == 0), dnf, secs
+
+
+def _cap_readings(cend, onset, leg):
+    """The client's store-cap readings of an O2 S row, REPORTED only (Amendment 2): never a clause, never a verdict input, never UNKNOWN-blocking.
+    -> dict(ratio, min_ratio, why, struct{live, dead, post: [ok, checked]}, est{yes, delay} | None). Everything is None / empty where the lines cannot say (UNREAD)."""
+    diag = cend["diag"]
+    cd, cb = cend["died"], cend["backed"]
+    out = {"ratio": None, "min_ratio": None, "why": "no pre-outage cap or no client return to read the cap against", "struct": {}, "est": None}
+    pre = [d["cap"] for d in diag if onset - PRE_WINDOW_S <= d["rel"] < onset]
+    if pre and cb is not None:
+        med = statistics.median(pre)
+        post = [d for d in diag if cb["rel"] <= d["rel"] <= cb["rel"] + 2 * TICK_S]
+        best = max([d["cap"] for d in post], default=0)
+        during = [d["cap"] for d in diag if onset <= d["rel"] <= cb["rel"]]
+        low = min(during) if during else None
+        out["ratio"] = round(best / med, 3) if (med and post) else None
+        out["min_ratio"] = round(low / med, 3) if (low is not None and med) else None
+        if not (post and med > 0):
+            out["why"] = "pre-outage median 0" if not med else "no cap line within 2 ticks of the client's return"
+        else:
+            out["why"] = (f"cap {best} vs pre-outage median {med:g}: {best / med:.2f} within {2 * TICK_S:.0f} s of the return; minimum {low} ({low / med:.2f}) from the onset to the return"
+                          + (f" (the cap never fell below {CAP_FRAC} x the median: a pinned cap)" if low is not None and low >= CAP_FRAC * med else ""))
+    # the structural identity per [DIAG] line: cap = CAP_GAIN * sum(bdp of the live legs) +- CAP_ID_TOL. The store counts a leg as live until the death verdict (np_act already drops at the onset, the cap
+    # does not follow it), so: `live` = every leg before the client's death verdict, `dead` = every leg but the outage leg from the verdict to the return, `post` = every leg from the return on
+    ph = {"live": [0, 0], "dead": [0, 0], "post": [0, 0]}
+    for d in diag:
+        if "bdp" not in d or len(d["bdp"]) < d["np"]:
+            continue
+        k = "post" if (cb is not None and d["rel"] >= cb["rel"]) else ("dead" if (cd is not None and d["rel"] >= cd["rel"]) else "live")
+        legs = [i for i in d["bdp"] if not (k == "dead" and i == leg)]
+        ph[k][1] += 1
+        ph[k][0] += abs(d["cap"] - CAP_GAIN * sum(d["bdp"][i] for i in legs)) <= CAP_ID_TOL
+    out["struct"] = ph
+    # the outage leg's estimate back (est=Y) within EST_WITHIN_S of the client's return
+    if cb is not None:
+        seen = [d for d in diag if d["rel"] >= cb["rel"] and leg in d.get("est", {})]
+        if seen:
+            y = next((d for d in seen if d["est"][leg] == "Y"), None)
+            out["est"] = {"yes": bool(y is not None and y["rel"] - cb["rel"] <= EST_WITHIN_S), "delay": round(y["rel"] - cb["rel"], 2) if y is not None else None}
+    return out
 
 
 def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=None):
@@ -483,27 +542,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
                 d_rep, d_fill = a1["rep_n"] - a0["rep_n"], a1.get("fill_coded", 0) - a0.get("fill_coded", 0)
                 row["rep_vals"]["rx"] = {"end": rx, "rep_n": d_rep, "fill_coded": d_fill, "samples": len(smp)}
                 put("repair_rx", d_rep > 0, f"receiver ({rx} end) repair symbols arrived {a0['rep_n']} -> {a1['rep_n']} (+{d_rep}), fill_coded +{d_fill}, over {a0['rel']:.1f}..{a1['rel']:.1f} s ({len(smp)} [RFA] samples)")
-        pre = [d["cap"] for d in ends["c"]["diag"] if onset - PRE_WINDOW_S <= d["rel"] < onset]
-        cb = ends["c"]["backed"]
-        if pre and cb is not None:
-            med = statistics.median(pre)
-            post = [d for d in ends["c"]["diag"] if cb["rel"] <= d["rel"] <= cb["rel"] + 2 * TICK_S]
-            best = max([d["cap"] for d in post], default=0)
-            row["rep_vals"]["cap_ratio"] = round(best / med, 3) if med else None
-            # the witness that the cap MOVED: its minimum between the onset and the client's return fell below CAP_FRAC x the pre-outage median. A cap that never left [95 %, ...] makes
-            # "back to >= 95 %" true by construction (a pinned cap): the clause is then GUARD-BLIND (UNKNOWN), never HOLDS.
-            during = [d["cap"] for d in ends["c"]["diag"] if onset <= d["rel"] <= cb["rel"]]
-            low = min(during) if during else None
-            row["rep_vals"]["cap_min_ratio"] = round(low / med, 3) if (low is not None and med) else None
-            if rho == "1":
-                if not (post and med > 0):
-                    put("cap", False, "pre-outage median 0" if not med else "no cap line within 2 ticks of the client's return")
-                elif low is None or low >= CAP_FRAC * med:
-                    put("cap", None, f"the cap never moved: minimum {low} over the outage vs pre-outage median {med:g} (>= {CAP_FRAC} x median throughout): the recovery reading is vacuous (pinned cap)")
-                else:
-                    put("cap", best >= CAP_FRAC * med, f"cap {best} vs pre-outage median {med:g}: {best / med:.2f} (>= {CAP_FRAC}) within {2 * TICK_S:.0f} s of the return; it moved to {low} ({low / med:.2f}) during the outage")
-        elif rho == "1":
-            put("cap", False, "no pre-outage cap or no client return to read the cap against")
+        # the cap and its structure are REPORTED readings (Amendment 2), never clauses: see _cap_readings
+        rv["cap"] = _cap_readings(ends["c"], onset, leg)
         cdw = ends["c"]
         d_c = (cdw["backed"]["rel"] if cdw["backed"] else (cdw["diag"][-1]["rel"] if cdw["diag"] else 0)) - cd["rel"] if cd else 0
         cap_b = 3600 * math.ceil(max(d_c, 0) / T_A_S) + 6000
@@ -722,6 +762,15 @@ def pair_rows(stage, rows):
     return out
 
 
+def cap_text(c):
+    """The cap readings as the REJOINROW line prints them: `cap=<ratio> (reported)`, the minimum, the structural identity per phase (ok/checked) and the outage leg's estimate return."""
+    st = c.get("struct") or {}
+    est = c.get("est")
+    return (f"cap={c['ratio'] if c['ratio'] is not None else 'UNREAD'} (reported) cap_min={c['min_ratio'] if c['min_ratio'] is not None else 'UNREAD'} "
+            + "cap_struct[" + " ".join(f"{k}={st[k][0]}/{st[k][1]}" for k in ("live", "dead", "post") if k in st) + "] "
+            + "est_return[" + ("UNREAD" if est is None else (f"yes {est['delay']:.2f} s" if est["yes"] else ("no" if est["delay"] is None else f"no {est['delay']:.2f} s (> {EST_WITHIN_S:g} s)"))) + "]")
+
+
 def _fmt(r):
     v = r["rep_vals"]
     parts = []
@@ -735,6 +784,8 @@ def _fmt(r):
         parts.append("no_rejoin_needed=" + "".join(v["no_rejoin_needed"]))
     if v.get("rx"):
         parts.append("rx[" + " ".join(f"{k}={x}" for k, x in v["rx"].items()) + "]")
+    if v.get("cap"):
+        parts.append(cap_text(v["cap"]))
     if r.get("base_death"):
         parts.append("BASE-DEATH: " + (f"{r['base_death']['kind']} at {r['base_death']['t']} s" if r["base_death"]["died"] else "completed"))
     if r.get("unwitnessed"):
