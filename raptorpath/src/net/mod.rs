@@ -3282,33 +3282,21 @@ async fn run_window_sender(
                 }
             };
 
-            if pol.use_packing {
-                // Pack multiple small packets into one symbol
-                if let Some(packed) = packer.push(&pkt) {
-                    emit_source(
-                    packed.into(),
-                    &mut st,
-                    &pol,
-                    &mut sctx!(),
-                );
-                }
-                if hg.on() {
-                    hg.set_bypass(None);
-                }
-            } else {
-                // Legacy: one packet per symbol (padded)
-                let framed = framing::frame_window_packet(&pkt, symbol_size);
+            {
                 // [EMIT-BURST-BEGIN] (source pin: no path-count read here)
                 let eb_gauge = pol.diag_on && pol.emit_batch_on;
                 if eb_gauge {
                     dg.eb.begin();
                 }
-                emit_source(
-                    framed.into(),
-                    &mut st,
-                    &pol,
-                    &mut sctx!(),
-                );
+                // rt098 C1 (prototype): the packed and the padded emission share the burst.
+                if pol.use_packing {
+                    if let Some(packed) = packer.push(&pkt) {
+                        emit_source(packed.into(), &mut st, &pol, &mut sctx!());
+                    }
+                } else {
+                    let framed = framing::frame_window_packet(&pkt, symbol_size);
+                    emit_source(framed.into(), &mut st, &pol, &mut sctx!());
+                }
                 if eb_gauge {
                     dg.eb.on_symbol(st.last_source_path);
                 }
@@ -3364,14 +3352,15 @@ async fn run_window_sender(
                                 if let Some(f) = completion_feed.as_ref() {
                                     f.consume(pkt.len() as u64);
                                 }
-                                let framed =
-                                    framing::frame_window_packet(&pkt, symbol_size);
-                                emit_source(
-                    framed.into(),
-                    &mut st,
-                    &pol,
-                    &mut sctx!(),
-                );
+                                if pol.use_packing {
+                                    if let Some(packed) = packer.push(&pkt) {
+                                        emit_source(packed.into(), &mut st, &pol, &mut sctx!());
+                                    }
+                                } else {
+                                    let framed =
+                                        framing::frame_window_packet(&pkt, symbol_size);
+                                    emit_source(framed.into(), &mut st, &pol, &mut sctx!());
+                                }
                                 if eb_gauge {
                                     dg.eb.on_symbol(st.last_source_path);
                                 }

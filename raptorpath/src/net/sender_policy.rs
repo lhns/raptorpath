@@ -740,7 +740,7 @@ impl SenderPolicy {
         // cache carries a 50 ms staleness bound (`TAPER_CACHE_MAX_AGE_US`, an
         // open constant, paper §11.2) so a low-rate bulk-hint tunnel never runs
         // the span/shed law on second-old anchors.
-        let emit_batch_on = gates.emit_batch && reliable && !coded_wire && !use_packing;
+        let emit_batch_on = gates.emit_batch && reliable && !coded_wire; // rt098 C1: no `!use_packing`
         let emit_burst: usize = gates.emit_burst;
         // Generation-mode in-flight cap (`RWM_INFL_CAP`): bound the unacked
         // symbols to ~BDP instead of store_max = G·(M+1), which is decoupled
