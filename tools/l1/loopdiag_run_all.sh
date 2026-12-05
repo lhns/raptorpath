@@ -152,7 +152,7 @@ if [ "$P67" = 1 ] && [ "${LD_TEST_SEAMS:-}" != 1 ]; then
   P67_SEAMS="$(python3 ./plan67.py seams "$(sed -n 's/^G_ROWS67=\([0-9][0-9]*\).*/\1/p' "$HERE/loopdiag_p67.sh" | head -n 1)")"
   [ -z "$P67_SEAMS" ] || { echo "ABORT-SEAM plan $PLAN: test seam(s) active without LD_TEST_SEAMS=1: $P67_SEAMS; NOTHING WAS RUN"; exit 3; }
 fi
-# Leg-rejoin guard (LD_PLAN=rejoin-1: the outage stages O2, O2s, O1s of docs/derivations/leg-rejoin-owner-loop.md 7.2; loopdiag_rejoin.sh is the session envelope, sourced below; plan_rejoin.py, s_rejoin.py, blackout_inject.py).
+# Leg-rejoin guard (LD_PLAN=rejoin-1: the outage stages O2, O2s, O1s, O1v of docs/derivations/leg-rejoin-owner-loop.md 7.2; loopdiag_rejoin.sh is the session envelope, sourced below; plan_rejoin.py, s_rejoin.py, blackout_inject.py).
 # P46 here only for the shared machinery (the root-owned tmpfs tree, LD_HARD, the launch precondition), as plan 67; two prebuilt seats B (main) / S (the candidate), no build here, no engine suites.
 # LD_REHEARSE=1 smokes every (stage, arm, cell) once and records AMENDMENT-REJOIN.txt / BINSHA.txt. Test seams (plan_rejoin.py seams) are refused without LD_TEST_SEAMS=1, before anything else.
 PRJ=0; [ "$PLAN" = "rejoin-1" ] && PRJ=1
@@ -416,7 +416,7 @@ if [ "$P57" = 1 ]; then
 fi
 if [ "$PRJ" = 1 ]; then
   # Leg-rejoin guard: refuse with less than the session's worst case before LD_HARD (plan_rejoin.py budget: rejoin-1 = installs + every row, each B row at the row timeout, + the replacement allowance;
-  # rejoin-1-rehearsal = one row per (stage, arm, cell) + installs + tools tests). LD_HARD = launch + 3 h (plan_rejoin.py hard-offset rejoin-1), rehearsal + 1.5 h; LD_HARD_MIN_S is a test seam.
+  # rejoin-1-rehearsal = one row per (stage, arm, cell) + installs + tools tests). LD_HARD = launch + plan_rejoin.py hard-offset rejoin-1 (12000 s = 3 h 20 min: worst case + 20 min, rounded up to 20 min), rehearsal + 1.5 h; LD_HARD_MIN_S is a test seam.
   PRJ_TOKEN=rejoin-1; [ "$REHEARSE" != 1 ] || PRJ_TOKEN=rejoin-1-rehearsal
   PRJ_NEED="$(python3 ./plan_rejoin.py budget "$PRJ_TOKEN")"
   PRJ_LEFT=$(( LD_HARD - $(date +%s) ))

@@ -44,13 +44,14 @@ two = "[DIAG] t=5.0s win=1/1 src=1sym/s cum=1/1/1 np=1 np_act=1\n[DIAG] t=0.2s w
 check("parse_log keeps the LAST monotonic segment (a process that printed a warm-up axis and then the timed run's)", [d["t"] for d in s.parse_log(two)["diag"]] == [0.2, 0.4])
 
 # ── clean rows: every stage and arm VALID; S rows PASS (scored) or REPORT (rho 0.99) ──
-CLEAN = [("o2", "SR1", "PASS"), ("o2", "SR99", "REPORT"), ("o2", "BR1", "REPORT"), ("o2", "SG", "REPORT"), ("o2s", "S", "PASS"), ("o2s", "B", "REPORT"), ("o1s", "S-c2s", "PASS"), ("o1s", "S-s2c", "PASS"), ("o1s", "B-c2s", "REPORT"), ("o1s", "B-s2c", "REPORT")]
+CLEAN = [("o2", "SR1", "PASS"), ("o2", "SR99", "REPORT"), ("o2", "BR1", "REPORT"), ("o2", "SG", "REPORT"), ("o2s", "S", "PASS"), ("o2s", "B", "REPORT"), ("o1s", "S-c2s", "PASS"), ("o1s", "S-s2c", "PASS"), ("o1s", "B-c2s", "REPORT"), ("o1s", "B-s2c", "REPORT"), ("o1v", "S", "PASS"), ("o1v", "B", "REPORT")]
 for stage, arm, want in CLEAN:
     row, tr = run(stage, arm)
     check(f"clean {stage} {arm}: VALID, {want}, no failed clause, no void token", row["status"] == "VALID" and row["verdict"] == want and not row["fails"], (row["status"], row["void_why"], row["verdict"], row["fails"], {k: v["detail"] for k, v in row["clauses"].items() if not v["ok"]}))
 want_clauses = {("o2", "SR1"): {"return", "repair", "repair_rx", "cap", "bytes", "deaths", "leg1", "refused", "complete", "swap"}, ("o2", "SR99"): {"return", "repair", "repair_rx", "bytes", "deaths", "leg1", "refused", "complete", "swap"},
                 ("o2", "SG"): {"return", "repair", "repair_rx", "cap", "bytes", "deaths", "leg1", "refused", "complete", "swap"}, ("o2s", "S"): {"dwell", "deaths", "leg1", "refused", "complete", "swap"},
-                ("o1s", "S-c2s"): {"return", "deaths", "complete", "refused"}, ("o1s", "S-s2c"): {"return", "deaths", "complete", "refused", "swap"}}      # o1s is a single-leg cell: no leg 1 to leave untouched
+                ("o1s", "S-c2s"): {"return", "deaths", "complete", "refused"}, ("o1s", "S-s2c"): {"return", "deaths", "complete", "refused", "swap"},
+                ("o1v", "S"): {"return", "deaths", "complete", "refused", "swap"}}      # o1s is a single-leg cell: no leg 1 to leave untouched
 for (stage, arm), want in want_clauses.items():
     row, _ = run(stage, arm)
     check(f"clean {stage} {arm}: exactly the clauses {sorted(want)} are evaluated (the cap clause at rho 1 only, repair / cap / bytes at o2 only, dwell at o2s, complete on every stage)", set(row["clauses"]) == want, sorted(row["clauses"]))
@@ -77,6 +78,10 @@ VOID_CASES = [
     ("VOID-SHORT", "o2s", "S", ("short",), {}),
     ("VOID-NO-OUTAGE", "o1s", "S-s2c", ("nodeath",), {}),
     ("VOID-NO-OUTAGE", "o1s", "B-c2s", ("nooutage_rc",), {}),
+    ("VOID-NO-OUTAGE", "o1v", "S", ("nodeath",), {}),
+    ("VOID-SHORT", "o1v", "S", ("short",), {}),
+    ("VOID-STALL", "o1v", "B", ("stall",), {}),
+    ("VOID-HARNESS", "o1v", "B", ("rc127",), {}),
     ("VOID-WITNESS", "o2", "SR1", ("nogates",), {}),
     ("VOID-WITNESS", "o2s", "B", ("gateleak",), {}),
 ]
@@ -110,6 +115,14 @@ CLAUSE_CASES = [
     ("o1s", "S-c2s", ("noback",), {"return"}, "the leg never comes back"),
     ("o1s", "S-s2c", ("lateback",), {"return"}, "late"),
     ("o1s", "S-c2s", ("dnf",), {"complete"}, "the transfer did not complete"),
+    ("o1v", "S", ("noback",), {"return", "swap"}, "o1v: neither end's leg comes back (no swap either)"),
+    ("o1v", "S", ("lateback",), {"return"}, "o1v: back 4.8 / 5.0 s after the restore"),
+    ("o1v", "S", ("noswap",), {"swap"}, "o1v: the client died and returned but never swapped"),
+    ("o1v", "S", ("death2",), {"deaths"}, "o1v: a second death at each end"),
+    ("o1v", "S", ("refused",), {"refused"}, "o1v: refused=1"),
+    ("o1v", "S", ("dnf",), {"complete"}, "o1v: the transfer did not complete"),
+    ("o1v", "S", ("died",), {"complete"}, "o1v: the session dies 6 s after the restore: REFUTED, not void"),
+    ("o1v", "S", ("diedin",), {"complete", "return", "swap"}, "o1v: the session dies INSIDE the blackout (TERM-forced restore): REFUTED, never void"),
     ("o2", "SR1", ("dnf",), {"complete"}, "a DNF summary on o2 fails complete too"),
     ("o2", "SR1", ("died",), {"complete"}, "the session dies 6 s after the restore (rc 1, no summary): REFUTED, not void"),
     ("o2s", "S", ("died",), {"complete"}, "same on o2s"),
@@ -128,7 +141,7 @@ for stage, arm, d in (("o2", "SR99", ("norepair",)), ("o2", "SR99", ("lateback",
     check(f"{stage} {arm} {list(d)}: VALID and REPORT (rho 0.99 and B rows are never scored); the clause result is still listed for S", row["status"] == "VALID" and row["verdict"] == "REPORT"
           and (row["fails"] if arm == "SR99" else True), (row["verdict"], row["fails"]))
 # a session that dies after the blackout: S REFUTED (never void), B reported only (VALID, so the rehearsal smoke reads the stamps / np witness alone)
-for stage, arm in (("o2", "BR1"), ("o2s", "B"), ("o1s", "B-c2s")):
+for stage, arm in (("o2", "BR1"), ("o2s", "B"), ("o1s", "B-c2s"), ("o1v", "B")):
     row, _ = run(stage, arm, ("died",))
     check(f"{stage} {arm} died after the blackout: VALID and REPORT, completed=False, np witness read (not void)", row["status"] == "VALID" and row["verdict"] == "REPORT" and row["completed"] is False and row["np_end"] and row["rj_lines"] == {"c": 0, "s": 0}, (row["status"], row["void_why"]))
 row, _ = run("o2", "SR1", ("died",))
@@ -213,7 +226,7 @@ def final_of(labels):
     return buf.getvalue()
 
 
-check("final: all HOLDS -> HOLDS", final_of([("o2", "HOLDS"), ("o2s", "HOLDS"), ("o1s", "HOLDS")]).startswith("REJOINFINAL HOLDS"))
+check("final: all HOLDS -> HOLDS (every stage of pr.STAGES, o1v included)", final_of([("o2", "HOLDS"), ("o2s", "HOLDS"), ("o1s", "HOLDS"), ("o1v", "HOLDS")]).startswith("REJOINFINAL HOLDS") and final_of([("o2", "HOLDS"), ("o2s", "HOLDS"), ("o1s", "HOLDS")]).startswith("REJOINFINAL NOT SHOWN") and "o1v=UNREAD" in final_of([("o2", "HOLDS"), ("o2s", "HOLDS"), ("o1s", "HOLDS")]))
 check("final: one REFUTED -> REFUTED", final_of([("o2", "HOLDS"), ("o2s", "REFUTED"), ("o1s", "NOT SHOWN")]).startswith("REJOINFINAL REFUTED"))
 check("final: no REFUTED, one NOT SHOWN -> NOT SHOWN", final_of([("o2", "HOLDS"), ("o2s", "NOT SHOWN"), ("o1s", "HOLDS")]).startswith("REJOINFINAL NOT SHOWN"))
 check("final: a stage that was never scored (cut, ABORT-BUDGET) -> NOT SHOWN, listed UNREAD", "NOT SHOWN" in final_of([("o2", "HOLDS"), ("o2s", "HOLDS")]) and "o1s=UNREAD" in final_of([("o2", "HOLDS"), ("o2s", "HOLDS")]))
@@ -269,8 +282,8 @@ check("CLI row: missing log files never crash the parser (VOID-HARNESS)", cp.ret
 import itertools
 
 # ── 1. rho 0.99 is REPORTED only: no scored clause, no B arm at rho 0.99, one table says which arms score ──
-check("scored arms are one table (plan_rejoin.SCORED_ARMS): SR1, S, S-c2s, S-s2c; SR99, BR1, SG and every B arm are reported",
-      pr.SCORED_ARMS == {"o2": ("SR1",), "o2s": ("S",), "o1s": ("S-c2s", "S-s2c")} and [pr.arm_scored("o2", a) for a in pr.STAGE_ARMS["o2"]] == [True, False, False, False])
+check("scored arms are one table (plan_rejoin.SCORED_ARMS): SR1, S, S-c2s, S-s2c, S (o1v); SR99, BR1, SG and every B arm are reported",
+      pr.SCORED_ARMS == {"o2": ("SR1",), "o2s": ("S",), "o1s": ("S-c2s", "S-s2c"), "o1v": ("S",)} and [pr.arm_scored("o2", a) for a in pr.STAGE_ARMS["o2"]] == [True, False, False, False])
 check("no B arm exists at rho 0.99 (every arm at rho 0.99 is an S arm, and none is scored)", all(pr.arm_seat(a) == "S" and not pr.arm_scored(st, a) for st in pr.STAGES for a in pr.STAGE_ARMS[st] if pr.arm_rho(a) != "1") and not any(a.startswith("B") and "99" in a for st in pr.STAGES for a in pr.STAGE_ARMS[st]))
 row, _ = run("o2", "SR99", ("lateback", "norepair", "caplow", "death2", "leg1death", "norx"))
 check("an SR99 row violating every clause is REPORT (never REFUTED), its clauses are still listed with their numbers", row["verdict"] == "REPORT" and row["scored"] is False and len(row["fails"]) >= 5 and not row["unknown"], (row["verdict"], row["fails"]))
@@ -359,7 +372,9 @@ check("ABORT-SEAM is not a verdict or abort name of this scorer (it means the te
 
 # ── 7. [GATES]: per row (VOID-WITNESS) and between arms ──
 row, _ = run("o2", "SG")
-check("the gate arm echoes RWM_HOFF_GATE=1 at both ends; a non-gate arm that echoes it (a leaked env) is VOID-WITNESS", row["status"] == "VALID" and run("o2", "SR1", ("gateleak",))[0]["status"] == "VOID-WITNESS" and "RWM_HOFF_GATE=1" in run("o2", "SR1", ("gateleak",))[0]["void_why"])
+check("the flip: every arm echoes the default RWM_HOFF_GATE=1 at both ends, the legacy arm SG echoes 0; an arm whose client echoes the other arm's value (a leaked env, either way) is VOID-WITNESS naming both values",
+      row["status"] == "VALID" and row["rep_vals"]["gate"]["gates_tok"] == ["0", "0"] and run("o2", "SR1")[0]["rep_vals"]["gate"]["gates_tok"] == ["1", "1"] and run("o2", "SR1", ("gateleak",))[0]["status"] == "VOID-WITNESS"
+      and "RWM_HOFF_GATE=0" in run("o2", "SR1", ("gateleak",))[0]["void_why"] and "want 1" in run("o2", "SR1", ("gateleak",))[0]["void_why"] and run("o2", "SG", ("gateleak",))[0]["status"] == "VOID-WITNESS" and "want 0" in run("o2", "SG", ("gateleak",))[0]["void_why"])
 row, _ = run("o2", "SR1")
 check("a row stores both ends' [GATES] tokens without the arm's own gate key (for the cross-arm comparison)", set(row["gates"]) == {"c", "s"} and "RWM_HOFF_GATE" not in row["gates"]["c"] and row["gates"]["c"]["RWM_PERF_RATE_MBIT"] == "6")
 rows_g = [run("o2", a, d_, seed=str(101 + i), rep=str(i + 1))[0] for i, (a, d_) in enumerate([("SR1", ()), ("SR1", ()), ("BR1", ()), ("SG", ()), ("SR1", ("gatesdiff",))])]
@@ -370,20 +385,24 @@ check("score: the differing row is voided post hoc as VOID-WITNESS naming the ke
 t = score_text("rjO2", ledger([("o2", "SR1", ())] * 12 + [("o2", "SG", ())] * 6 + [("o2", "BR1", ())] * 6))
 check("score: the arms' [GATES] agree (the gate arm differs only in its own key): REJOINGATES differing=0", "REJOINGATES stage=o2 rows_compared=24 differing=0" in t, [x for x in t.splitlines() if "REJOINGATES" in x])
 
-# ── 8. the gate arm: REPORT-only witness fields, absent on the gate-off arms ──
+# ── 8. the gate witnesses (REPORT only), read on every row now that the gate is the default; the legacy gate-off arm SG reads gate_on False ──
+row, _ = run("o2", "SR1")
+gw = row["rep_vals"]["gate"]
+check("every default arm reads the gate witnesses ([HOFF] gate=on, hand_bind, fs_over, bbr_rs echo, the [GATES] tokens) and keeps its verdict and clauses", gw["gate_on"] is True and gw["hand_bind"] == 0.12 and gw["fs_over"] == 0 and gw["bbr_rs_echo"] is False and gw["gates_tok"] == ["1", "1"]
+      and row["verdict"] == "PASS" and all("gate" in run(st, a)[0]["rep_vals"] for st, a in (("o2", "BR1"), ("o2s", "S"), ("o1s", "S-c2s"), ("o1v", "S"), ("o1v", "B"))), gw)
 row, _ = run("o2", "SG")
 gw = row["rep_vals"]["gate"]
-check("gate arm SG: REPORT verdict, the gate witnesses are read ([HOFF] gate=on, hand_bind, fs_over, bbr_rs echo, the [GATES] tokens) and the clauses are the same ones the S arms read", row["verdict"] == "REPORT" and gw["gate_on"] is True and gw["hand_bind"] == 0.12 and gw["fs_over"] == 0 and gw["bbr_rs_echo"] is False and gw["gates_tok"] == ["1", "1"]
+check("legacy gate-off arm SG: REPORT verdict, [GATES] echoes 0 at both ends, no [HOFF] gate=on line is read (gate_on False, hoff_lines 0), the clauses are the same ones the S arms read", row["verdict"] == "REPORT" and gw["gate_on"] is False and gw["hoff_lines"] == 0 and gw["gates_tok"] == ["0", "0"]
       and set(row["clauses"]) == set(run("o2", "SR1")[0]["clauses"]), gw)
-check("gate-off arms carry no gate fields (identical to before)", all("gate" not in run("o2", a)[0]["rep_vals"] for a in ("SR1", "SR99", "BR1")) and "gate" not in run("o2s", "S")[0]["rep_vals"])
-row, _ = run("o2", "SG", ("fsover",))
-check("fs_over > 0 on the gate arm is read (3) and named in the stops line, not scored (REPORT)", row["rep_vals"]["gate"]["fs_over"] == 3 and row["verdict"] == "REPORT", row["rep_vals"]["gate"])
+row, _ = run("o2", "SR1", ("fsover",))
+check("fs_over > 0 on a default arm is read (3) and named in the stops line, not scored (the row keeps its PASS)", row["rep_vals"]["gate"]["fs_over"] == 3 and row["verdict"] == "PASS", row["rep_vals"]["gate"])
 buf = io.StringIO()
 with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as fh:
-    fh.write(ledger([("o2", "SG", ("fsover",))]))
+    fh.write(ledger([("o2", "SR1", ("fsover",))]))
 s.stops("rjO2", fh.name, buf)
-check("stops names gate-fs_over>0 for the row", "gate-fs_over>0=SG s101 r1" in buf.getvalue(), buf.getvalue())
-check("the gate arm's env is the plan's: RWM_HOFF_GATE=1 on SG only", [("RWM_HOFF_GATE=1" in pr.armspec("rjO2", "c8-100", a)[4]) for a in pr.STAGE_ARMS["o2"]] == [False, False, False, True])
+check("stops names gate-fs_over>0 for the row", "gate-fs_over>0=SR1 s101 r1" in buf.getvalue(), buf.getvalue())
+check("the arms' env is the plan's: RWM_HOFF_GATE=0 (the legacy arm) on SG only, no gate or controller env on any other arm", [("RWM_HOFF_GATE=0" in pr.armspec("rjO2", "c8-100", a)[4]) for a in pr.STAGE_ARMS["o2"]] == [False, False, False, True]
+      and not any("RWM_HOFF_GATE=1" in x or "RWM_QUIC_CC" in x for p, c in (("rjO2", "c8-100"), ("rjO2s", "c8-100"), ("rjO1s", "c2-100"), ("rjO1v", "c2-100")) for a in pr.STAGE_ARMS[pr.PLAN_STAGE[p]] for x in pr.armspec(p, c, a)[4]))
 
 # ── 9. the exact null of a paired comparison (replaces a Monte Carlo draw) ──
 def brute(ds):
@@ -445,6 +464,51 @@ check("o2s: the report carries the dwell expectation as the FORMULA (H + delta_t
       "H + delta_tick + 2 RTT" in row["rep_vals"]["dwell_expected"] and "6.4" not in row["rep_vals"]["dwell_expected"] and row["clauses"]["dwell"]["ok"] is True, row["rep_vals"].get("dwell_expected"))
 check("the return reads np_act, not [RJ]: a row whose [RJ] swaps but whose np_act stays down is REFUTED `return` (noback shape) and the lag is the np_act line's",
       run("o2", "SR1", ("noback",))[0]["rep_vals"]["s"]["np_back"] is not None and "return" in run("o2", "SR1", ("noback",))[0]["fails"])
+
+# ═══ O1v: the flip's N = 1 outage-survival stage (c2s, D = 27 s): both ends die and swap; the B arm's death is a reported reading ═══
+mr = g.make_row("o1v", "S")
+check("o1v stub row: blackout 20 -> 47 s (onset_s=20 dur_s=27), the server's death verdict at 26.4 s (onset + H + 0.4), the client's H later (32.4 s), both back within 0.5 s of the restore",
+      mr["restore"] == 47.0 and "onset_s=20 dur_s=27" in mr["blk"] and mr["death"] == {"s": 26.4, "c": 32.4} and abs(mr["back"]["s"] - 47.4) < 1e-9 and abs(mr["back"]["c"] - 47.5) < 1e-9, (mr["restore"], mr["death"], mr["back"]))
+row, tr = run("o1v", "S")
+check("o1v S clean: VALID, PASS; BOTH ends died exactly once (the sim: client deaths 1 gen 1, server deaths 1 gen 1) and swapped (gen, swaps >= 1), both returned by np_act within the bound, complete; no no_rejoin_needed",
+      row["status"] == "VALID" and row["verdict"] == "PASS" and row["rep_vals"]["c"]["died"] is not None and row["rep_vals"]["s"]["died"] is not None and row["rep_vals"]["c"]["gen"] == 1 and row["rep_vals"]["s"]["gen"] == 1 and row["rep_vals"]["c"]["swaps"] == 1
+      and row["rep_vals"]["s"]["swaps"] == 1 and row["clauses"]["swap"]["ok"] is True and row["clauses"]["return"]["ok"] is True and row["clauses"]["deaths"]["ok"] is True and "c 1, s 1" in row["clauses"]["deaths"]["detail"]
+      and row["rep_vals"]["no_rejoin_needed"] == [] and "base_death" not in row and any("side=c" in x for x in tr) and any("side=s" in x for x in tr), (row["clauses"], row["rep_vals"]))
+# the B arm: its session death is a REPORTED reading
+for dd, died, why in ((("diedin",), True, "dies inside the blackout (TERM-forced restore, 25 s after the onset)"), (("died",), True, "dies 6 s after the restore"), ((), False, "completes")):
+    # (a B row that hangs to the driver's timeout, rc 124, is read below)
+    row, tr = run("o1v", "B", dd)
+    bd = row.get("base_death")
+    check(f"o1v B that {why}: VALID (never VOID-SHORT / VOID-STALL / any void), REPORT, base_death.died={died}" + (", the time of the end recorded" if died else ""),
+          row["status"] == "VALID" and row["verdict"] == "REPORT" and not row["fails"] and row["completed"] is (not died) and bd is not None and bd["died"] is died and ((bd["t"] is not None and bd["after_onset"] is not None) if died else bd["t"] is None), (row["status"], row["void_why"], bd))
+r_to = g.make_row("o1v", "B", "101", ("diedin",), row_end=190.0)
+row_to, _ = s.analyse("o1v", "B", "101", "1", 124, r_to["drv"], r_to["cli"], r_to["srv"], r_to["blk"])
+check("o1v B that hangs to the driver's timeout (rc 124, no summary): VALID, REPORT, kind=timeout (not `died`), counted apart in REJOINBASE", row_to["status"] == "VALID" and row_to["base_death"]["kind"] == "timeout" and row_to["base_death"]["rc"] == 124 and row_to["verdict"] == "REPORT", (row_to["status"], row_to["void_why"], row_to["base_death"]))
+check("o1v B death kinds: completed / died (rc 1, with in_blackout) are told apart; the row carries rc and dnf", run("o1v", "B")[0]["base_death"]["kind"] == "completed" and run("o1v", "B", ("diedin",))[0]["base_death"]["kind"] == "died" and run("o1v", "B", ("diedin",))[0]["base_death"]["in_blackout"] is True
+      and run("o1v", "B", ("died",))[0]["base_death"]["in_blackout"] is False and run("o1v", "B", ("diedin",))[0]["base_death"]["rc"] == 1)
+row, _ = run("o1v", "B", ("diedin",))
+check("o1v B death: the time is the session's end on the transfer axis (about 45 s = 25 s after the onset) and the row has no [RJ] line", abs(row["base_death"]["t"] - 45.0) < 0.5 and abs(row["base_death"]["after_onset"] - 25.0) < 0.5 and row["rj_lines"] == {"c": 0, "s": 0} and row["died_in_blackout"] is True, row["base_death"])
+check("a B death with a TERM-forced restore on a row that COMPLETED is still the scorer's VOID-NO-OUTAGE fault (only a dying session is a reading)", run("o1v", "B", ("forced",))[0]["status"] == "VOID-NO-OUTAGE")
+check("the base_death reading exists on o1v B rows only (no other stage or seat carries it)", all("base_death" not in run(st, a, dd)[0] for st, a, dd in (("o1s", "B-c2s", ("diedin",)), ("o2", "BR1", ()), ("o2s", "B", ("died",)), ("o1v", "S", ()), ("o1v", "S", ("diedin",)))))
+okv = [("o1v", "S", ())] * 6
+t = score_text("rjO1v", ledger(okv + [("o1v", "B", ("diedin",))] * 2 + [("o1v", "B", ())]))
+check("o1v: 6 clean S + B rows that die (x2) / complete (x1): REJOINSTAGE HOLDS (the B deaths are readings, no verdict input, no void), REJOINBASE prints `BASE-DEATH: died at ...` per dead B row, `BASE-DEATH: completed` for the other and the counts",
+      "REJOINSTAGE stage=o1v HOLDS" in t and sum(1 for x in t.splitlines() if x.startswith("REJOINBASE") and "BASE-DEATH: died at" in x) == 2 and sum(1 for x in t.splitlines() if x.startswith("REJOINBASE") and "BASE-DEATH: completed" in x) == 1 and "REJOINBASE stage=o1v reported=1 rows=3 died=2 timeout=0 completed=1" in t and "inside the blackout; t = the client's last [DIAG]" in t and "rc 1, dnf=0" in t and "VOID-SHORT=0" in t and "VOID-STALL=0" in t and "VOID-NO-OUTAGE=0" in t
+      and "slots_replaced=0" in t and "arm=B s" in t, t[-1500:])
+t = score_text("rjO1v", ledger(okv[:5] + [("o1v", "S", ("noback",))] + [("o1v", "B", ("diedin",))] * 3))
+check("o1v: one S row that does not return -> REFUTED (return, swap) with the row's [RJ] trace; the B deaths stay readings", "REJOINSTAGE stage=o1v REFUTED" in t and "REJOINTRACE stage=o1v arm=S" in t and "fails=return,swap" in t and "BASE-DEATH: died at" in t and "BASE-DEATH: died at" not in "".join(x for x in t.splitlines() if x.startswith("REJOINSTAGE")), t[-900:])
+t = score_text("rjO1v", ledger(okv[:4] + [("o1v", "S", ("short",)), ("o1v", "S", ("short",))] + [("o1v", "B", ())] * 3))
+check("o1v: 4 valid of 6 S rows (minimum 5): NOT SHOWN, VOID-SHORT=2", "REJOINSTAGE stage=o1v NOT SHOWN" in t and "VOID-SHORT=2" in t, t[-500:])
+t = score_text("rjO1v", ledger([("o1v", "S", ())] * 6))
+check("o1v with no B rows: HOLDS and no REJOINBASE line", "REJOINSTAGE stage=o1v HOLDS" in t and "REJOINBASE" not in t)
+t = score_text("rjO1v", paired_ledger("o1v", "S", "B", 3, ("diedin",)))
+pl = [x for x in t.splitlines() if x.startswith("REJOINPAIR") and "metric=completed" in x]
+check("o1v REJOINPAIR (reported): S completed, B did not on 3 of 3 seed-paired groups: p_exact = 1/8; the label is untouched", len(pl) == 1 and "pairs=3" in pl[0] and "reported=1" in pl[0] and "p_exact=0.125" in pl[0], pl)
+buf = io.StringIO()
+with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as fh:
+    fh.write(ledger([("o1v", "S", ()), ("o1v", "B", ("diedin",))]))
+check("smoke o1v: S (the [RJ] line at the server, the end the direction names) and a B row that DIES are both VALID: SMOKE-PASS (a dying B session is not a smoke failure)", s.smoke("rjO1v", fh.name, buf) == 0 and "SMOKE-PASS" in buf.getvalue(), buf.getvalue())
+check("o1v: every stage of pr.STAGES has a MIN_VALID entry, a PAIRS entry, a stage plan and clean stub rows", all(st in s.MIN_VALID and st in s.PAIRS and st in pr.STAGE_PLAN for st in pr.STAGES) and s.MIN_VALID["o1v"]() == 5)
 
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

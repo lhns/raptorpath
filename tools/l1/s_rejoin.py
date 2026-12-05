@@ -2,7 +2,7 @@
 """The leg-rejoin guard's outage stages: the row parser, the void rules, the absolute per-row clauses and the stage verdicts
 (docs/derivations/leg-rejoin-owner-loop.md 7.2; leg-liveness.md 8.1 "Return time per side", 8.6 "Scoring"; tables and budget in plan_rejoin.py).
 
-    s_rejoin.py row <cell> <arm> <seed> <rep> <rc> <wall> <drv> <cli-log> <srv-log> <cot> <sha>    the battery's row call: prints `RJROW <json>` and `RJTRACE ...` lines (LD_PLAN = rjO2 | rjO2s | rjO1s,
+    s_rejoin.py row <cell> <arm> <seed> <rep> <rc> <wall> <drv> <cli-log> <srv-log> <cot> <sha>    the battery's row call: prints `RJROW <json>` and `RJTRACE ...` lines (LD_PLAN = rjO2 | rjO2s | rjO1s | rjO1v,
                                                                                                      LD_BLK = the injector's stamp file, LD_SHA_<seat> = the arm's pinned sha). The ledger is self-sufficient:
                                                                                                      the row line carries every clause input and the [RJ] trace follows it.
     s_rejoin.py smoke <plan> <smoke.log>      the rehearsal's check: every (arm, cell) has a VALID row, the S rows show `[RJ]` and the B rows none, the blackout executed. rc 0 / 1
@@ -23,9 +23,9 @@ Void rules (a void row is replaced under the stage's cap, never failed). One tok
                      with np_act < np at that end (or, noted, at the other end)
 Clauses, S rows only (any VALID S row violating one is REFUTED for the stage; B rows and the rho 0.99 rows are REPORTED with the same numbers; a B row that died after the blackout is reported, never void for that):
     return    each end that saw the leg die (an end that never did is not asked, as sim_rejoin's assert_back_at) has it back: THAT END'S [DIAG] np_act (read at the end itself, from the onset on) is
-              back to its pre-outage value (the sim's [LIVE] active), at or after the restore, within BACK_BOUND = T_a + 2 RTT_leg + 0.5 s of the restore, plus that end's own [RJ] sampling interval (measured)   [o2, o1s]
-    swap      gen and swaps >= 1 at the ends whose own dial or incoming gives them a rejoin (O2, O2s: both ends; O1s s2c: the client). The O1s c2s dead end (server) needs none: its gen / swaps 0 and
-              a client with no [RJ] line at all are valid, reported as `no_rejoin_needed` (REPORT-only)                                                                    [o2, o2s, o1s]
+              back to its pre-outage value (the sim's [LIVE] active), at or after the restore, within BACK_BOUND = T_a + 2 RTT_leg + 0.5 s of the restore, plus that end's own [RJ] sampling interval (measured)   [o2, o1s, o1v]
+    swap      gen and swaps >= 1 at the ends whose own dial or incoming gives them a rejoin (O2, O2s, O1v: both ends; O1s s2c: the client). The O1s c2s dead end (server) needs none: its gen / swaps 0 and
+              a client with no [RJ] line at all are valid, reported as `no_rejoin_needed` (REPORT-only)                                                                    [o2, o2s, o1s, o1v]
     deaths    the end(s) the direction names have [RJ] deaths == 1 on the leg (two is a REFUTED clause); an end not expected to die has deaths 0 or no [RJ] line at all (absence is normal)
     repair    coded symbols (the second number of `cum=`) strictly increase on the client between its death verdict + 2 s and restore - 2 s                               [o2]
     cap       the client's store cap (`win=len/cap`) is >= 95 % of its pre-outage median within one tick + one tick of the client's return (reported at rho 0.99)       [o2, rho 1]
@@ -36,6 +36,9 @@ Clauses, S rows only (any VALID S row violating one is REFUTED for the stage; B 
               executed and whose named end(s) died as before (driver rc != 0 incl. 124, no summary, engine-ended, ended before onset + dur + 20 s without a completed summary)
               fails this clause, and `return` too when the leg never came back: the stage reads REFUTED with the trace, it is not void                                        [every stage]
     refused   `refused` stays 0 in every [RJ] line of both ends                                                                                                             [every S row]
+O1v (the flip's N = 1 outage-survival stage, c2s, D = 27 s): S rows read complete, return, swap (both ends), deaths (both exactly 1), refused. A B row that dies is the stage's EXPECTED reading, never a clause and never a void: the
+row prints `BASE-DEATH: died` (with the time of the session's end) or `BASE-DEATH: completed` (REJOINBASE lines, both only reported). The void rules read a B session that dies as they read any session death (VOID-SHORT needs a completed
+transfer, VOID-STALL a stall before the onset, the TERM-forced restore is valid unless the row completed).
 """
 import json
 import math
@@ -61,9 +64,9 @@ TRACE_CAP = 150
 LEG_FIELDS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap_live", "incomings", "drained", "unread_dropped")
 VOIDS = ("VOID-SHA", "VOID-HARNESS", "VOID-SHORT", "VOID-STALL", "VOID-NO-OUTAGE", "VOID-WITNESS")
 LABELS = ("REFUTED", "GUARD-BLIND", "NOT SHOWN", "HOLDS")      # the stage labels this scorer prints; any other name on a REJOINSTAGE line is UNKNOWN to the aggregator, never HOLDS
-ARM_GATE_KEYS = ("RWM_HOFF_GATE",)                                # the [GATES] tokens an arm's own env sets: compared against the arm's expectation, left out of the cross-arm comparison
+ARM_GATE_KEYS = ("RWM_HOFF_GATE",)                                # the [GATES] tokens an arm's own env sets (SG: the legacy gate-off arm): compared against the arm's expectation, left out of the cross-arm comparison
 MIN_RFA_SAMPLES = 2                                               # distinct [RFA] samples at the receiver that make the receiver-side repair witness live
-MIN_VALID = {"o2": lambda: pr.MIN_VALID_O2, "o2s": lambda: pr.MIN_VALID_O2S, "o1s": lambda: pr.MIN_VALID_O1S}
+MIN_VALID = {"o2": lambda: pr.MIN_VALID_O2, "o2s": lambda: pr.MIN_VALID_O2S, "o1s": lambda: pr.MIN_VALID_O1S, "o1v": lambda: pr.MIN_VALID_O1V}
 
 _NUM = r"([\d.]+)"
 RE_T = re.compile(r"t=" + _NUM + r"s")
@@ -296,8 +299,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         return void("VOID-HARNESS", "no [BLACKOUT] start stamp")
     if not parsed_c["diag"]:
         return void("VOID-HARNESS", "no [DIAG] line in the client log")
-    # the [GATES] witness (the stack's VOID-WITNESS rule): both ends echo the gate the arm's env sets (RWM_HOFF_GATE=1 on the gate arm, 0 elsewhere: a leaked shell env reaches the row as a void)
-    want_gate = "1" if pr.arm_gate(arm) else "0"
+    # the [GATES] witness (the stack's VOID-WITNESS rule): both ends echo the gate the arm's env sets (the flipped default 1 on every arm, 0 on the legacy gate-off arm SG: a leaked shell env reaches the row as a void)
+    want_gate = pr.GATE_ARM if pr.arm_gate(arm) else pr.GATE_DEFAULT
     for e, pl in (("client", parsed_c), ("server", parsed_s)):
         if pl["gates"] is None:
             return void("VOID-WITNESS", f"no [GATES] line in the {e} log")
@@ -321,6 +324,12 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     c_last = parsed_c["diag"][-1]["t"] + off_c - start
     row_end = secs if (secs is not None and not dnf) else c_last
     row["row_end"] = round(row_end, 2)
+    if stage == "o1v" and seat == "B":
+        # the BASE (no rejoin) session at N = 1 is EXPECTED to die about 20-30 s after the outage starts (the peer's idle timeout): a reading, printed per row, never a clause, a void or a verdict input
+        # kind: completed | died (the session ended on its own: rc != 0 or no summary) | timeout (driver rc 124: the row hung to the row timeout). t = the client's last [DIAG] on the transfer axis (the end of the session as the
+        # client's log saw it; the engine's `peer lost` line is not read), after_onset = t - the planned onset.
+        kind = "completed" if completed else ("timeout" if rc == 124 else "died")
+        row["base_death"] = {"kind": kind, "died": not completed, "t": None if completed else round(row_end, 2), "after_onset": None if completed else round(row_end - onset_p, 2), "rc": rc, "dnf": bool(dnf), "in_blackout": bool(b["forced"] and not completed)}
     row["t_on"], row["t_off"] = (round(t_on, 2) if t_on is not None else None), (round(t_off, 2) if t_off is not None else None)
     onset, restore = onset_p, onset_p + dur_p       # the planned times; the measured ones are reported (the injector's own clock)
     if t_on is not None and t_off is not None:
@@ -377,11 +386,11 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         rv[e]["rj_bytes"] = upto[-1]["legs"].get(leg, {}).get("rj_bytes") if upto else None
         rv[e]["gen"] = upto[-1]["legs"].get(leg, {}).get("gen") if upto else None
         rv[e]["swaps"] = upto[-1]["legs"].get(leg, {}).get("swaps") if upto else None
-    if pr.arm_gate(arm):
-        # the gate witnesses (REPORT only; the stack's gate rows read the same fields): [HOFF] gate=on, hand_bind, fs_over (a STOP on the stack), the bbr_rs echo
-        hs = [parsed_c["hoff"], parsed_s["hoff"]]
-        rv["gate"] = {"gate_on": any(h["gate_on"] for h in hs), "hand_bind": max(h["hand_bind"] for h in hs), "fs_over": max(h["fs_over"] for h in hs), "hoff_lines": sum(h["lines"] for h in hs),
-                      "bbr_rs_echo": parsed_c["bbr_rs"] or parsed_s["bbr_rs"], "gates_tok": [parsed_c["gates"].get("RWM_HOFF_GATE"), parsed_s["gates"].get("RWM_HOFF_GATE")]}
+    # the gate witnesses (REPORT only; the stack's gate rows read the same fields) on EVERY row: the gate is the flipped default, so [HOFF] gate=on, hand_bind, fs_over (a STOP on the stack) and the bbr_rs echo are read
+    # on each arm; the legacy gate-off arm SG reads gate_on False and no [HOFF] lines
+    hs = [parsed_c["hoff"], parsed_s["hoff"]]
+    rv["gate"] = {"gate_on": any(h["gate_on"] for h in hs), "hand_bind": max(h["hand_bind"] for h in hs), "fs_over": max(h["fs_over"] for h in hs), "hoff_lines": sum(h["lines"] for h in hs),
+                  "bbr_rs_echo": parsed_c["bbr_rs"] or parsed_s["bbr_rs"], "gates_tok": [parsed_c["gates"].get("RWM_HOFF_GATE"), parsed_s["gates"].get("RWM_HOFF_GATE")]}
     if seat != "S":
         return row, trace
     cl = row["clauses"]
@@ -393,7 +402,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         cl[name] = {"ok": None if ok is None else bool(ok), "detail": detail}
 
     asked = [e for e in "cs" if ends[e]["died"] is not None]
-    if stage in ("o2", "o1s"):
+    if stage in ("o2", "o1s", "o1v"):
         # the return is the end's own np_act back to its pre-outage value: an end whose np_act never read the drop (fewer than NP_MIN_LINES lines below it) cannot say (UNKNOWN)
         why, ok, blind = [], True, []
         for e in asked:
@@ -641,7 +650,7 @@ def exact_sign_flip_p(deltas):
 PAIR_METRICS = {"completed": lambda r: 1 if r.get("completed") else 0,
                 "returned": lambda r: 1 if any((r["rep_vals"].get(e) or {}).get("back") is not None for e in "cs") else 0,
                 "swapped": lambda r: 1 if any((r["rep_vals"].get(e) or {}).get("swap") is not None for e in "cs") else 0}
-PAIRS = {"o2": (("SR1", "BR1"),), "o2s": (("S", "B"),), "o1s": (("S-c2s", "B-c2s"), ("S-s2c", "B-s2c"))}
+PAIRS = {"o2": (("SR1", "BR1"),), "o2s": (("S", "B"),), "o1s": (("S-c2s", "B-c2s"), ("S-s2c", "B-s2c")), "o1v": (("S", "B"),)}
 
 
 def pair_rows(stage, rows):
@@ -670,6 +679,8 @@ def _fmt(r):
         parts.append("no_rejoin_needed=" + "".join(v["no_rejoin_needed"]))
     if v.get("rx"):
         parts.append("rx[" + " ".join(f"{k}={x}" for k, x in v["rx"].items()) + "]")
+    if r.get("base_death"):
+        parts.append("BASE-DEATH: " + (f"{r['base_death']['kind']} at {r['base_death']['t']} s" if r["base_death"]["died"] else "completed"))
     if v.get("gate"):
         parts.append("gate[" + " ".join(f"{k}={x}" for k, x in v["gate"].items()) + "]")
     return " ".join(parts)
@@ -699,6 +710,14 @@ def score(plan_id, ledger, out=sys.stdout):
           f"{('why=' + r['void_why']) if r['void_why'] else _fmt(r)}")
         for k, c in r["clauses"].items():
             w(f"REJOINCLAUSE stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} {k}={'ok' if c['ok'] else ('UNKNOWN' if c['ok'] is None else 'FAIL')} {c['detail']}")
+    for r in rows:
+        if r.get("base_death") and r["status"] == "VALID":
+            bd = r["base_death"]
+            w(f"REJOINBASE stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} reported=1 " + (f"BASE-DEATH: {bd['kind']} at {bd['t']:.1f} s ({bd['after_onset']:.1f} s after the onset; rc {bd['rc']}, dnf={int(bd['dnf'])}, "
+              f"{'inside the blackout' if bd['in_blackout'] else 'after the restore'}; t = the client's last [DIAG])" if bd["died"] else f"BASE-DEATH: completed (rc {bd['rc']})"))
+    if any(r.get("base_death") and r["status"] == "VALID" for r in rows):
+        bds = [r["base_death"] for r in rows if r.get("base_death") and r["status"] == "VALID"]
+        w(f"REJOINBASE stage={stage} reported=1 rows={len(bds)} died={sum(1 for b in bds if b['kind'] == 'died')} timeout={sum(1 for b in bds if b['kind'] == 'timeout')} completed={sum(1 for b in bds if b['kind'] == 'completed')}")
     for sa, ba, m, n, d, p in pair_rows(stage, rows):
         w(f"REJOINPAIR stage={stage} {sa}-{ba} metric={m} reported=1 pairs={n} diffs={','.join(str(x) for x in d) or '-'} p_exact={p:.6f}")
     cnt = {k: sum(1 for r in rows if r["status"] == k) for k in VOIDS}

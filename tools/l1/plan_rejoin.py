@@ -3,8 +3,8 @@
 guard-offbulk.md 7). Seats, stage tables, draws, row specs, pins, the budget and the replacement rule. The row parser, void rules, clauses and verdicts are s_rejoin.py; the
 session envelope is loopdiag_rejoin.sh; the blackout is blackout_inject.py (RWM_BLACKOUT in perf_rwm_c.sh). No numpy here.
 
-Session (LD_PLAN):  rejoin-1   stages O2, O2s, O1s    LD_REHEARSE=1 with the token smokes every (stage, arm, cell) once and records the seats (AMENDMENT-REJOIN.txt, BINSHA.txt).
-Battery plans:      rjO2 rjO2s rjO1s (one per stage; the battery's RJ row path reads this file through the RJ* variables).
+Session (LD_PLAN):  rejoin-1   stages O2, O2s, O1s, O1v    LD_REHEARSE=1 with the token smokes every (stage, arm, cell) once and records the seats (AMENDMENT-REJOIN.txt, BINSHA.txt).
+Battery plans:      rjO2 rjO2s rjO1s rjO1v (one per stage; the battery's RJ row path reads this file through the RJ* variables).
 Seats:              B = main (v10, no `[RJ]` line), S = the candidate (v11, prints `[RJ]`). Both prebuilt (LD_BIN_PREBUILT_<seat> / LD_BIN_SHA_<seat>), installed on equal-length paths. The
                     padded control X rides the core stages, which are not this session. The registered shas are PIN_SHA below (empty until the registration fills them: a launch then
                     refuses, LD_TEST_SEAMS=1 waives it as in the seat calibration).
@@ -13,7 +13,7 @@ Draws:              `random.Random(f"{DRAW_SEED}/{stage}")`: per stage one list 
                     `random.Random("rejoin-order:<ORDER_SEED>:<stage>:<g>")`'s shuffle of the group's registered arms, and each arm of the group runs a FRESH copy of its seat's binary in slot j of
                     `random.Random("rejoin-slot:<ORDER_SEED>:<stage>:<g>")`'s shuffle (a bijection per group). Both are pure functions of the seed. The tables are always drawn in full; a seam only slices them.
 
-    plan_rejoin.py plan <rjO2|rjO2s|rjO1s> [smoke]       `cell store arm seed rep group` per line     count <plan> [smoke]
+    plan_rejoin.py plan <rjO2|rjO2s|rjO1s|rjO1v> [smoke]       `cell store arm seed rep group` per line     count <plan> [smoke]
     plan_rejoin.py slot <plan> <group> <arm> | slots <plan> <group>     the arm's binary slot j (one number) / `arm j` per arm of the group (the battery installs slot-<j>/raptorpath)
     plan_rejoin.py rehearsal-check <run dir>             rc 0 iff the rehearsal's run dir holds every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt and REALTC-PASS (a launch refuses otherwise: ABORT-REHEARSAL-RJ)
     plan_rejoin.py armspec <plan> <cell> <arm>           `BYTES TIMEOUT_S HINT BLACKOUT ENV...` (BLACKOUT = <leg>:<dir>:<onset_s>:<dur_s>, ENV = KEY=VALUE tokens); rc 1 on an unknown slot
@@ -27,10 +27,13 @@ Draws:              `random.Random(f"{DRAW_SEED}/{stage}")`: per stage one list 
     plan_rejoin.py seams                                 the test seams that differ from the registered design (the envelope aborts ABORT-SEAM on any unless LD_TEST_SEAMS=1)
 
 Arms. O2 (c8, Realtime): SR1 = S at rho 1 (scored), SR99 = S at rho 0.99 (REPORTED ONLY: no scored clause; there is no B arm at rho 0.99), BR1 = B at rho 1 (reported), SG = S at rho 1 with the
-hand-off gate on (RWM_HOFF_GATE=1, reported; the gate-witness fields are read on it); one 40 s blackout of leg 0 client-to-server at 20 s. O2s (c8, Realtime,
+hand-off gate OFF (RWM_HOFF_GATE=0, the legacy arm, reported; the flip makes the gate the default, so every other arm runs it on with no env); one 40 s blackout of leg 0 client-to-server at 20 s. O2s (c8, Realtime,
 rho 1): S, B; the same with 12 s. O1s (c2-100 single leg, `auto`): S-c2s, S-s2c, B-c2s, B-s2c; 8 s c2s (at D = 12 = 2H the client's survival is controller-dependent), 12 s s2c. rho = 1 is the harness default (`--window-reliable` at both ends), rho = 0.99 is
 RWM_C_RELIABLE=0 (the Realtime preset's evicting seat).
-Pacing: RWM_PERF_RATE_MBIT = 6 offered load, the object sized to outlast onset + dur + 30 s (O2) / 75 s of data (O2s, O1s). Row seconds = data seconds + ROW_OVERHEAD_S (warm-up,
+O1v (c2-100 single leg, `auto`, the flip's outage-survival stage): S, B; ONE 27 s c2s blackout at N = 1. Under the flip (bbr_rs + the hand-off gate by default) the sender's honest window fills during a one-way outage, PTO probes
+back off, and the peer's 30 s idle timeout kills a session with no rejoin (B dies about 20-30 s after the outage start); with rejoin both ends die (H = 6 s) and swap and the transfer completes. B's death is a REPORTED
+reading (BASE-DEATH), never a clause or a void. The row's seconds carry the outage (a stalled source slips by up to D: OUTAGE_SLIP_S).
+Pacing: RWM_PERF_RATE_MBIT = 6 offered load, the object sized to outlast onset + dur + 30 s (O2) / 75 s of data (O2s, O1s) / 90 s (O1v: onset + 27 + 30 = 77 s). Row seconds = data seconds + ROW_OVERHEAD_S (warm-up,
 topology, drain, the injector's tail). B rows may run to the row timeout (the leg stays dead on main), so the worst case prices every B row at TIMEOUT_S + ROW_OVERHEAD_S.
 """
 import hashlib
@@ -45,39 +48,45 @@ SESSION_NAME = "rejoin-1"
 C8, C2 = "c8-100", "c2-100"
 PIN_SHA = {"B": "", "S": ""}      # filled by the registration (the v10 main build, the v11 candidate); empty = unregistered: a launch refuses, LD_TEST_SEAMS=1 waives
 SEAT_ORDER = ("B", "S")
-STAGES = ("o2", "o2s", "o1s")
+STAGES = ("o2", "o2s", "o1s", "o1v")
 SESSION = {SESSION_NAME: STAGES}
-STAGE_PLAN = {"o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s"}
+STAGE_PLAN = {"o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s", "o1v": "rjO1v"}
 PLAN_STAGE = {v: k for k, v in STAGE_PLAN.items()}
-STAGE_DIR = {"o2": "o2", "o2s": "o2s", "o1s": "o1s"}
-STAGE_CELL = {"o2": C8, "o2s": C8, "o1s": C2}
-STAGE_HINT = {"o2": "realtime", "o2s": "realtime", "o1s": "auto"}
-STAGE_ARMS = {"o2": ("SR1", "SR99", "BR1", "SG"), "o2s": ("S", "B"), "o1s": ("S-c2s", "S-s2c", "B-c2s", "B-s2c")}
+STAGE_DIR = {"o2": "o2", "o2s": "o2s", "o1s": "o1s", "o1v": "o1v"}
+STAGE_CELL = {"o2": C8, "o2s": C8, "o1s": C2, "o1v": C2}
+STAGE_HINT = {"o2": "realtime", "o2s": "realtime", "o1s": "auto", "o1v": "auto"}
+STAGE_ARMS = {"o2": ("SR1", "SR99", "BR1", "SG"), "o2s": ("S", "B"), "o1s": ("S-c2s", "S-s2c", "B-c2s", "B-s2c"), "o1v": ("S", "B")}
 
 # ── the registered design (two-space constants: test_stubrun's fast mode shrinks them by source edit; `seams` reports a difference) ──
 N_O2_S1 = 12      # S at rho 1 (scored)
 N_O2_S99 = 6      # S at rho 0.99 (reported)
 N_O2_B = 6        # B at rho 1 (reported)
-N_O2_SG = 6       # S at rho 1 with the gate on (reported)
+N_O2_SG = 6       # S at rho 1 with the gate off, the legacy arm (reported)
 N_O2S = 6         # S and B each
 N_O1S_S = 6       # S per direction
 N_O1S_B = 3       # B per direction
+N_O1V_S = 6       # S (c2s only)
+N_O1V_B = 3       # B (c2s only)
 MIN_VALID_O2 = 10      # valid S rows at rho 1 below this: O2 reads NOT SHOWN (the 4.4 rule: a minimum of valid rows per stage)
 MIN_VALID_O2S = 5      # valid S rows of O2s
 MIN_VALID_O1S = 5      # per direction
+MIN_VALID_O1V = 5      # valid S rows of O1v
 MAX_REPLACED = 2       # voided slots re-run once per stage (6 rows over the session = the 600 s replacement allowance)
-REGISTERED = {"N_O2_S1": 12, "N_O2_S99": 6, "N_O2_B": 6, "N_O2_SG": 6, "N_O2S": 6, "N_O1S_S": 6, "N_O1S_B": 3, "MIN_VALID_O2": 10, "MIN_VALID_O2S": 5, "MIN_VALID_O1S": 5, "ORDER_SEED": 7081}
-SCORED_ARMS = {"o2": ("SR1",), "o2s": ("S",), "o1s": ("S-c2s", "S-s2c")}      # the ONLY scored arms; every other arm (SR99, BR1, SG, every B arm) is reported with the same numbers
-GATE_ENV = "RWM_HOFF_GATE=1"      # the gate arm SG's env; flipped to RWM_HOFF_GATE=0 (the legacy arm) in the amendment if the gate becomes the default
+REGISTERED = {"N_O2_S1": 12, "N_O2_S99": 6, "N_O2_B": 6, "N_O2_SG": 6, "N_O2S": 6, "N_O1S_S": 6, "N_O1S_B": 3, "N_O1V_S": 6, "N_O1V_B": 3, "MIN_VALID_O2": 10, "MIN_VALID_O2S": 5, "MIN_VALID_O1S": 5, "MIN_VALID_O1V": 5, "ORDER_SEED": 7081}
+SCORED_ARMS = {"o2": ("SR1",), "o2s": ("S",), "o1s": ("S-c2s", "S-s2c"), "o1v": ("S",)}      # the ONLY scored arms; every other arm (SR99, BR1, SG, every B arm) is reported with the same numbers
+GATE_ENV = "RWM_HOFF_GATE=0"      # the arm SG's env: the LEGACY gate-off arm (the flip amendment: the gate is the default, so every other arm runs it on with no env)
+GATE_DEFAULT = "1"                # what every other arm's [GATES] line echoes for RWM_HOFF_GATE (the flipped default)
+GATE_ARM = GATE_ENV.split("=", 1)[1]      # what SG's [GATES] line echoes
 SEAM_ENV = ("LD_HARD_MIN_S", "LD_ROW_BYTES", "LD_BLOCK_ROW_S", "LD_DEVSHM", "LD_PROCFS", "LD_LOCK_VM", "LD_LOCK_RP", "LD_TMPD")
 
 # ── the blackout and the rows ──
 PACE_MBIT = 6
 TIMEOUT_S = 200
 ROW_OVERHEAD_S = 15
-DATA_S = {"o2": 110, "o2s": 75, "o1s": 75}
+DATA_S = {"o2": 110, "o2s": 75, "o1s": 75, "o1v": 90}
+OUTAGE_SLIP_S = {"o1v": 27}      # row seconds the outage adds when priced: a 27 s c2s blackout may stall a back-pressured source for its whole length (the other stages sit inside ROW_OVERHEAD_S)
 ONSET_S = 20
-DUR_S = {("o2", "c2s"): 40, ("o2s", "c2s"): 12, ("o1s", "c2s"): 8, ("o1s", "s2c"): 12}      # the ONE table: blackout seconds per (stage, direction)
+DUR_S = {("o2", "c2s"): 40, ("o2s", "c2s"): 12, ("o1s", "c2s"): 8, ("o1s", "s2c"): 12, ("o1v", "c2s"): 27.0}      # the ONE table: blackout seconds per (stage, direction)
 LEG = 0
 H_S = 6.0                   # the death horizon (the paper's T_dead), s
 T_A_MS = 2000               # the dial's attempt period T_a, ms
@@ -85,13 +94,13 @@ TICK_S = 2.0                # the report tick the clauses count in
 SCENARIO_ONE_WAY_MS = {"c2": 5, "c3": 20}      # lib.sh scenario_params (test_plan_rejoin pins it against lib.sh)
 # The per-cell end table (sim, seed 301): which end's [RJ] shows the death, and which ends carry a swap (gen / swaps >= 1) because they have their own dial or an incoming. O2 / O2s: both ends die and swap
 # (O2s c2s too: the client dies once the server's verdict ends the flow); O1s c2s: only the SERVER dies and it returns with NO swap (gen 0, swaps 0; the client prints no [RJ]); O1s s2c: the CLIENT dies and swaps,
-# the server swaps with deaths 0 (reported only).
+# the server swaps with deaths 0 (reported only); O1v (c2s, D = 27 s): the client's liveness expires too, so BOTH ends die and swap (sim_rejoin t_outage_survival_at_n1_27s_and_22s_complete_under_the_default: deaths 1, gen 1 at each end).
 def death_ends(stage, direction):
-    return ("c", "s") if stage in ("o2", "o2s") else (("s",) if direction == "c2s" else ("c",))
+    return ("c", "s") if stage in ("o2", "o2s", "o1v") else (("s",) if direction == "c2s" else ("c",))
 
 
 def swap_ends(stage, direction):
-    return ("c", "s") if stage in ("o2", "o2s") else (("c",) if direction == "s2c" else ())
+    return ("c", "s") if stage in ("o2", "o2s", "o1v") else (("c",) if direction == "s2c" else ())
 
 
 CELL_LEGS = {C8: ("c2", "c3"), C2: ("c2",)}
@@ -119,7 +128,7 @@ def bytes_for(stage):
 
 
 def row_s(stage):
-    return DATA_S[stage] + ROW_OVERHEAD_S
+    return DATA_S[stage] + OUTAGE_SLIP_S.get(stage, 0) + ROW_OVERHEAD_S
 
 
 def timeout_row_s():
@@ -140,7 +149,7 @@ def arm_scored(stage, arm):
 
 
 def arm_env(stage, arm):
-    """The arm's env tokens (KEY=VALUE): the pacer, RWM_C_RELIABLE=0 at rho 0.99, the gate on the gate arm."""
+    """The arm's env tokens (KEY=VALUE): the pacer, RWM_C_RELIABLE=0 at rho 0.99, RWM_HOFF_GATE=0 on the legacy gate-off arm SG. No other arm sets a controller or gate env (the flipped default)."""
     env = [f"RWM_PERF_RATE_MBIT={PACE_MBIT}"]
     if arm_rho(arm) != "1":
         env.append("RWM_C_RELIABLE=0")
@@ -156,7 +165,7 @@ def arm_gate(arm):
 def arm_dir(stage, arm):
     if stage == "o1s":
         return arm.split("-", 1)[1]
-    return "c2s"
+    return "c2s"      # o2, o2s, o1v
 
 
 def spec_of(stage, arm):
@@ -177,6 +186,8 @@ def _groups(stage):
         return [[a for a, n in (("SR1", N_O2_S1), ("SR99", N_O2_S99), ("BR1", N_O2_B), ("SG", N_O2_SG)) if g < n] for g in range(max(N_O2_S1, N_O2_S99, N_O2_B, N_O2_SG))]
     if stage == "o2s":
         return [["S", "B"] for _ in range(N_O2S)]
+    if stage == "o1v":
+        return [[a for a, k in (("S", N_O1V_S), ("B", N_O1V_B)) if g < k] for g in range(max(N_O1V_S, N_O1V_B))]
     n = max(N_O1S_S, N_O1S_B)
     return [[a for a, k in (("S-c2s", N_O1S_S), ("S-s2c", N_O1S_S), ("B-c2s", N_O1S_B), ("B-s2c", N_O1S_B)) if g < k] for g in range(n)]
 
@@ -184,7 +195,8 @@ def _groups(stage):
 def registered_groups(stage):
     """The REGISTERED group compositions (never the shrunk constants): what the seeds, orders and slots are drawn from, so a fast mode slices the same draw."""
     return {"o2": [["SR1", "SR99", "BR1", "SG"] if g < 6 else ["SR1"] for g in range(12)], "o2s": [["S", "B"]] * 6,
-            "o1s": [["S-c2s", "S-s2c", "B-c2s", "B-s2c"] if g < 3 else ["S-c2s", "S-s2c"] for g in range(6)]}[stage]
+            "o1s": [["S-c2s", "S-s2c", "B-c2s", "B-s2c"] if g < 3 else ["S-c2s", "S-s2c"] for g in range(6)],
+            "o1v": [["S", "B"] if g < 3 else ["S"] for g in range(6)]}[stage]
 
 
 def random_order(stage, g, arms):
@@ -344,7 +356,15 @@ def rehearsal_s():
     return t
 
 
-HARD_OFFSET_S = {SESSION_NAME: 3 * 3600, SESSION_NAME + "-rehearsal": 5400}
+HARD_RESERVE_S = 1200      # the hard offset's reserve over the worst case: 20 min (a slow install or a late replacement before LD_HARD cuts a stage)
+HARD_QUANTUM_S = 1200      # and the offset is a whole number of 20 min (3 h 20 min = 12 000 s here; the old 10 800 s was 9 350 + 1 200 rounded up, the stage-T session's 12 000 s was 10 550 + 1 200)
+SESSION_CAP_S = 5 * 3600   # the VM session cap the offset must stay under
+HARD_OFFSET_S = {SESSION_NAME: 12000, SESSION_NAME + "-rehearsal": 5400}      # a constant (a fast mode's shrunk rows must not move it); test_plan_rejoin asserts it equals offset_rule_s() of the registered worst case
+
+
+def offset_rule_s(worst):
+    """The rule behind HARD_OFFSET_S[rejoin-1]: the worst case plus HARD_RESERVE_S, rounded UP to a multiple of HARD_QUANTUM_S (inferred from 9 350 -> 10 800 and 10 550 -> 12 000; a harness number the owner confirms)."""
+    return -(-(worst + HARD_RESERVE_S) // HARD_QUANTUM_S) * HARD_QUANTUM_S
 
 
 def budget(token):
@@ -352,7 +372,7 @@ def budget(token):
 
 
 def min_stage_s(stage):
-    """max(1800, the stage's WORST-case seconds (B rows at the row timeout) + 600): a stage never starts on its typical time (O2s typical 1080 / worst 1830, O1s 1620 / 2370)."""
+    """max(1800, the stage's WORST-case seconds (B rows at the row timeout) + 600): a stage never starts on its typical time (O2s typical 1080 / worst 1830, O1s 1620 / 2370, O1v 1053 / 1347 -> 1947)."""
     return max(1800, stage_worst_s(stage) + REPLACEMENT_S)
 
 

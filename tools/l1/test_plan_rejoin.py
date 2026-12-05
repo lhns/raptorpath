@@ -30,22 +30,22 @@ def cli(*a, env=None):
 
 
 # ── stages, tables, counts ──
-check("stages: o2 o2s o1s; the stage plans rjO2 / rjO2s / rjO1s", cli("stages", "rejoin-1") == (0, "o2 o2s o1s") and [cli("stage-plan", x)[1] for x in pr.STAGES] == ["rjO2", "rjO2s", "rjO1s"])
-check("row counts: O2 30 (12 S rho 1 + 6 S rho 0.99 + 6 B + 6 S gate on), O2s 12, O1s 18 (S 6 + B 3 per direction)", [pr.count_rows(p) for p in ("rjO2", "rjO2s", "rjO1s")] == [30, 12, 18], [pr.count_rows(p) for p in ("rjO2", "rjO2s", "rjO1s")])
-for p, want in (("rjO2", {"SR1": 12, "SR99": 6, "BR1": 6, "SG": 6}), ("rjO2s", {"S": 6, "B": 6}), ("rjO1s", {"S-c2s": 6, "S-s2c": 6, "B-c2s": 3, "B-s2c": 3})):
+check("stages: o2 o2s o1s o1v; the stage plans rjO2 / rjO2s / rjO1s / rjO1v", cli("stages", "rejoin-1") == (0, "o2 o2s o1s o1v") and [cli("stage-plan", x)[1] for x in pr.STAGES] == ["rjO2", "rjO2s", "rjO1s", "rjO1v"])
+check("row counts: O2 30 (12 S rho 1 + 6 S rho 0.99 + 6 B + 6 S gate off), O2s 12, O1s 18 (S 6 + B 3 per direction), O1v 9 (S 6 + B 3)", [pr.count_rows(p) for p in ("rjO2", "rjO2s", "rjO1s", "rjO1v")] == [30, 12, 18, 9], [pr.count_rows(p) for p in ("rjO2", "rjO2s", "rjO1s", "rjO1v")])
+for p, want in (("rjO2", {"SR1": 12, "SR99": 6, "BR1": 6, "SG": 6}), ("rjO2s", {"S": 6, "B": 6}), ("rjO1s", {"S-c2s": 6, "S-s2c": 6, "B-c2s": 3, "B-s2c": 3}), ("rjO1v", {"S": 6, "B": 3})):
     got = {}
     for _, _, a, _, _ in pr.plan(p):
         got[a] = got.get(a, 0) + 1
     check(f"{p}: per-arm counts {want}", got == want, got)
-check("smoke tables: one row per (stage, arm, cell): 4 + 2 + 4", [pr.count_rows(p, True) for p in ("rjO2", "rjO2s", "rjO1s")] == [4, 2, 4])
-check("every row of a group shares the group's netem seed (S and B paired), reps are 1..n", all(len({sd for _, _, _, sd, rp in pr.plan(p) if rp == k}) == 1 for p in ("rjO2", "rjO2s", "rjO1s") for k in range(1, 7)))
+check("smoke tables: one row per (stage, arm, cell): 4 + 2 + 4 + 2", [pr.count_rows(p, True) for p in ("rjO2", "rjO2s", "rjO1s", "rjO1v")] == [4, 2, 4, 2])
+check("every row of a group shares the group's netem seed (S and B paired), reps are 1..n", all(len({sd for _, _, _, sd, rp in pr.plan(p) if rp == k}) == 1 for p in ("rjO2", "rjO2s", "rjO1s", "rjO1v") for k in range(1, 7)))
 # ── draws ──
 for st in pr.STAGES:
     check(f"draw {st}: stable across calls and processes (fixed seed), seeds distinct per group", pr.draw_text(st) == pr.draw_text(st) and cli("draw", st)[1].count("seed=") == len(pr.draw(st))
           and len({sd for _, sd, _ in pr.draw(st)}) == len(pr.draw(st)))
 check("draw: the arm order is randomised per group (not the same order in every group)", len({tuple(o) for _, _, o in pr.draw("o2")}) > 1 and len({tuple(o) for _, _, o in pr.draw("o2s")}) > 1)
 check("the paired netem seeds stay: the registered draw's seeds are unchanged by the order seed (pinned values of the draw before the order seed existed)",
-      {st: [sd for _, sd, _ in pr.draw(st)] for st in pr.STAGES} == {"o2": ["276", "427", "134", "567", "872", "982", "399", "745", "364", "269", "240", "443"], "o2s": ["296", "620", "557", "227", "675", "471"], "o1s": ["406", "574", "488", "742", "578", "180"]})
+      {st: [sd for _, sd, _ in pr.draw(st)] for st in pr.STAGES} == {"o2": ["276", "427", "134", "567", "872", "982", "399", "745", "364", "269", "240", "443"], "o2s": ["296", "620", "557", "227", "675", "471"], "o1s": ["406", "574", "488", "742", "578", "180"], "o1v": ["191", "875", "665", "390", "399", "710"]})
 # ── the randomised order and slots: pure functions of the registered ORDER_SEED (the stack's design: plan_offbulk.random_order / slot_permutation) ──
 import random
 check("ORDER_SEED is registered (7081) and named in REGISTERED, the budget report header and the draw text's pins", pr.ORDER_SEED == 7081 and pr.REGISTERED["ORDER_SEED"] == 7081 and "order_seed=7081" in cli("budget-report")[1])
@@ -83,10 +83,12 @@ check("a shrunk table (fast mode) is a slice of the registered draw: same seeds,
 check("armspec o2 SR1: 82.5 MB at 6 Mbit (110 s of data), timeout 200, realtime, blackout 0:c2s:20:40, pacing env, no reliable override",
       cli("armspec", "rjO2", "c8-100", "SR1") == (0, "82500000 200 realtime 0:c2s:20:40 RWM_PERF_RATE_MBIT=6"), cli("armspec", "rjO2", "c8-100", "SR1"))
 check("armspec o2 SR99: rho 0.99 is RWM_C_RELIABLE=0", cli("armspec", "rjO2", "c8-100", "SR99")[1].endswith("RWM_PERF_RATE_MBIT=6 RWM_C_RELIABLE=0"))
-check("armspec o2 SG: the gate arm (RWM_HOFF_GATE=1), S seat, rho 1, reported", cli("armspec", "rjO2", "c8-100", "SG") == (0, "82500000 200 realtime 0:c2s:20:40 RWM_PERF_RATE_MBIT=6 RWM_HOFF_GATE=1") and pr.arm_seat("SG") == "S" and pr.arm_rho("SG") == "1" and not pr.arm_scored("o2", "SG") and pr.arm_gate("SG") and not pr.arm_gate("SR1"))
+check("armspec o2 SG: the legacy gate-off arm (RWM_HOFF_GATE=0; the flip makes the gate the default), S seat, rho 1, reported", cli("armspec", "rjO2", "c8-100", "SG") == (0, "82500000 200 realtime 0:c2s:20:40 RWM_PERF_RATE_MBIT=6 RWM_HOFF_GATE=0") and pr.GATE_ENV == "RWM_HOFF_GATE=0" and pr.GATE_DEFAULT == "1" and pr.GATE_ARM == "0" and pr.arm_seat("SG") == "S" and pr.arm_rho("SG") == "1" and not pr.arm_scored("o2", "SG") and pr.arm_gate("SG") and not pr.arm_gate("SR1"))
+check("GATE_ENV flip: SG is the only arm that sets a gate env; no arm sets a controller env (every arm runs the flipped default with no env)", [a for st in pr.STAGES for a in pr.STAGE_ARMS[st] if any(x.startswith("RWM_HOFF_GATE") for x in pr.arm_env(st, a))] == ["SG"] and not any(x.startswith("RWM_QUIC_CC") for st in pr.STAGES for a in pr.STAGE_ARMS[st] for x in pr.arm_env(st, a)))
 check("armspec o2s S: 56.25 MB (75 s), 12 s blackout", cli("armspec", "rjO2s", "c8-100", "S") == (0, "56250000 200 realtime 0:c2s:20:12 RWM_PERF_RATE_MBIT=6"))
 check("armspec o1s: auto hint, the direction per arm", cli("armspec", "rjO1s", "c2-100", "S-s2c")[1] == "56250000 200 auto 0:s2c:20:12 RWM_PERF_RATE_MBIT=6" and cli("armspec", "rjO1s", "c2-100", "B-c2s")[1].split()[3] == "0:c2s:20:8" and cli("armspec", "rjO1s", "c2-100", "S-c2s")[1] == "56250000 200 auto 0:c2s:20:8 RWM_PERF_RATE_MBIT=6")
-check("duration table: O2 40 s, O2s 12 s, O1s c2s 8 s, O1s s2c 12 s (D = 12 = 2H is a knife edge for the c2s client); spec_of reads it; every row-length floor onset + D + 20 s fits the data seconds", pr.DUR_S == {("o2", "c2s"): 40, ("o2s", "c2s"): 12, ("o1s", "c2s"): 8, ("o1s", "s2c"): 12} and pr.spec_of("o1s", "S-c2s")[3] == 8.0 and pr.spec_of("o1s", "B-s2c")[3] == 12.0 and all(pr.DATA_S[x] >= pr.ONSET_S + pr.max_dur_s(x) + 20 for x in pr.STAGES))
+check("armspec o1v: auto hint, 67.5 MB (90 s at 6 Mbit), ONE 27 s c2s blackout at 20 s, the pacer env only (no controller or gate env), arms S and B", cli("armspec", "rjO1v", "c2-100", "S") == (0, "67500000 200 auto 0:c2s:20:27 RWM_PERF_RATE_MBIT=6") and cli("armspec", "rjO1v", "c2-100", "B")[1].split()[3] == "0:c2s:20:27" and pr.STAGE_ARMS["o1v"] == ("S", "B") and pr.SCORED_ARMS["o1v"] == ("S",))
+check("duration table: O2 40 s, O2s 12 s, O1s c2s 8 s, O1s s2c 12 s (D = 12 = 2H is a knife edge for the c2s client), O1v c2s 27 s; spec_of reads it; every row-length floor onset + D + 20 s fits the data seconds", pr.DUR_S == {("o2", "c2s"): 40, ("o2s", "c2s"): 12, ("o1s", "c2s"): 8, ("o1s", "s2c"): 12, ("o1v", "c2s"): 27.0} and pr.spec_of("o1s", "S-c2s")[3] == 8.0 and pr.spec_of("o1s", "B-s2c")[3] == 12.0 and all(pr.DATA_S[x] >= pr.ONSET_S + pr.max_dur_s(x) + 20 for x in pr.STAGES))
 check("armspec: an unknown arm or cell is rc 1 with UNKNOWN-ARM", cli("armspec", "rjO2", "c8-100", "S")[0] == 1 and "UNKNOWN-ARM" in cli("armspec", "rjO2", "c2-100", "SR1")[1])
 check("every stage's data seconds cover onset + dur + 30 s (the object outlasts the blackout, so VOID-SHORT is a fault not a design)", all(pr.DATA_S[x] >= pr.ONSET_S + pr.dur_s(x, d) + 30 for x in pr.STAGES for d in pr.stage_dirs(x)) and pr.DATA_S["o2"] >= 110 and pr.DATA_S["o2s"] >= 75)
 check("spec: the leg, direction, onset, dur, rho, RTT the scorer reads", pr.spec_of("o2", "SR99") == (0, "c2s", 20.0, 40.0, "0.99", 10) and pr.spec_of("o1s", "B-s2c")[1] == "s2c")
@@ -102,15 +104,17 @@ check("strings: both seats need the pacer; S needs the [RJ] readout's strings, B
 check("pin-sha: empty until the registration fills it (a launch then refuses unless LD_TEST_SEAMS=1)", cli("pin-sha", "S") == (0, "") and cli("pin-sha", "B") == (0, ""))
 # ── budget ──
 inst, rep = 260, 600
-check("budget: typical = installs 260 + sum(rows x row seconds) + replacements 600 = 7310", pr.typical_s() == 260 + (30 * 125 + 12 * 90 + 18 * 90) + 600 == 7310, pr.typical_s())
-bs = sum(1 for p in ("rjO2", "rjO2s", "rjO1s") for _, _, a, _, _ in pr.plan(p) if pr.arm_seat(a) == "B")
-check("budget: worst prices every B row at the row timeout (215 s); 6 + 6 + 6 = 18 B rows", bs == 18 and pr.worst_s() == pr.typical_s() + 6 * (215 - 125) + 6 * (215 - 90) + 6 * (215 - 90), (bs, pr.worst_s()))
-check("budget: worst case 9350 s fits inside LD_HARD = launch + 3 h (10800 s) with the rehearsal's own ledger", pr.worst_s() == 9350 <= pr.HARD_OFFSET_S["rejoin-1"] and cli("hard-offset", "rejoin-1") == (0, "10800") and cli("budget", "rejoin-1") == (0, str(pr.worst_s())))
-check("budget: the rehearsal = installs 260 + tools tests 600 + the real-tc check 60 + one row per (stage, arm, cell), 4 B rows at 215 s and 6 S rows at their row seconds (125 x3, 90 x3) = 2425, inside its 5400 s offset", pr.rehearsal_s() == 2425 and pr.rehearsal_s() <= pr.HARD_OFFSET_S["rejoin-1-rehearsal"], pr.rehearsal_s())
-check("min-stage = max(1800, the stage's WORST-case seconds + 600), not the typical: o2 4890 (worst 4290), o2s 2430 (worst 1830 > the old 1800), o1s 2970 (worst 2370 > the old 2220)", [cli("min-stage", x)[1] for x in pr.STAGES] == ["4890", "2430", "2970"] and all(pr.min_stage_s(x) >= pr.stage_worst_s(x) + 600 for x in pr.STAGES), [cli("min-stage", x)[1] for x in pr.STAGES])
+check("budget: typical = installs 260 + sum(rows x row seconds) + replacements 600; the three older stages alone are 7310, O1v adds 9 rows x 132 s (90 s of data + the 27 s outage priced as a slip + 15 s overhead) = 1188: 8498", pr.typical_s() == 260 + (30 * 125 + 12 * 90 + 18 * 90 + 9 * 132) + 600 == 8498 and pr.typical_s() - pr.stage_seconds("o1v") == 7310 and pr.row_s("o1v") == 90 + 27 + 15 and pr.row_s("o1s") == 90, pr.typical_s())
+bs = sum(1 for p in ("rjO2", "rjO2s", "rjO1s", "rjO1v") for _, _, a, _, _ in pr.plan(p) if pr.arm_seat(a) == "B")
+check("budget: worst prices every B row at the row timeout (215 s); 6 + 6 + 6 + 3 = 21 B rows", bs == 21 and pr.worst_s() == pr.typical_s() + 6 * (215 - 125) + 6 * (215 - 90) + 6 * (215 - 90) + 3 * (215 - 132), (bs, pr.worst_s()))
+check("budget: O1v stage worst = 9 rows x 132 + 3 B rows x (215 - 132) = 1437, min-stage max(1800, 1437 + 600) = 2037; session worst 10787 = the older stages' 9350 + 1437", pr.stage_worst_s("o1v") == 1188 + 3 * 83 == 1437 and cli("min-stage", "o1v") == (0, "2037") and pr.worst_s() == 10787 == 9350 + 1437)
+check("budget: the hard offset is the worst case + 1200 s rounded UP to a whole 1200 s (the rule that gave 10800 for 9350 and 12000 for the stage-T session's 10550): 12000 s = 3 h 20 min for 10787, under the 5 h session cap; the rehearsal's stays 5400", pr.HARD_OFFSET_S["rejoin-1"] == 12000 == pr.offset_rule_s(pr.worst_s()) and pr.HARD_OFFSET_S["rejoin-1"] < pr.SESSION_CAP_S and pr.worst_s() <= pr.HARD_OFFSET_S["rejoin-1"] - pr.HARD_RESERVE_S
+      and [pr.offset_rule_s(w) for w in (9350, 10550)] == [10800, 12000] and cli("hard-offset", "rejoin-1") == (0, "12000") and cli("hard-offset", "rejoin-1-rehearsal") == (0, "5400") and cli("budget", "rejoin-1") == (0, str(pr.worst_s())))
+check("budget: the rehearsal = installs 260 + tools tests 600 + the real-tc check 60 + one row per (stage, arm, cell), 5 B rows at 215 s and 7 S rows at their row seconds (125 x3, 90 x3, 132) = 2772, inside its 5400 s offset", pr.rehearsal_s() == 2772 and pr.rehearsal_s() <= pr.HARD_OFFSET_S["rejoin-1-rehearsal"], pr.rehearsal_s())
+check("min-stage = max(1800, the stage's WORST-case seconds + 600), not the typical: o2 4890 (worst 4290), o2s 2430 (worst 1830 > the old 1800), o1s 2970 (worst 2370 > the old 2220), o1v 2037 (worst 1437)", [cli("min-stage", x)[1] for x in pr.STAGES] == ["4890", "2430", "2970", "2037"] and all(pr.min_stage_s(x) >= pr.stage_worst_s(x) + 600 for x in pr.STAGES), [cli("min-stage", x)[1] for x in pr.STAGES])
 check("min-stage covers the stage's worst case plus the replacement allowance for every stage (the review's defect: a stage could start on its typical time and run out)", all(pr.min_stage_s(x) > pr.stage_worst_s(x) for x in pr.STAGES))
 rc, out = cli("budget-report")
-check("budget-report lists the session, every stage and the order seed", out.count("REJOIN-BUDGET") == 5 and "worst=9350" in out and "order_seed=7081" in out)
+check("budget-report lists the session, every stage and the order seed", out.count("REJOIN-BUDGET") == 6 and "worst=10787" in out and "hard_offset=12000" in out and "stage=o1v rows=9 row_s=132" in out and "order_seed=7081" in out)
 # ── seams ──
 check("seams: none at the registered design; an env seam or a shrunk constant is named", cli("seams") == (0, "") and "LD_ROW_BYTES" in cli("seams", env={"LD_ROW_BYTES": "1"})[1])
 check("N_O2_SG is registered and a shrunk value is a seam", pr.REGISTERED["N_O2_SG"] == 6)
@@ -151,7 +155,7 @@ check("check: a missing slot -> rc 1", cli("check", "rjO2", lp)[0] == 1)
 # ── the rehearsal's run dir (ABORT-REHEARSAL-RJ at a launch) ──
 rd = tempfile.mkdtemp()
 rc, out = cli("rehearsal-check", rd)
-check("rehearsal-check: an empty run dir names every missing piece (rc 1, ABORT-REHEARSAL-RJ)", rc == 1 and out.startswith("ABORT-REHEARSAL-RJ") and all(x in out for x in ("stage o2", "stage o2s", "stage o1s", "AMENDMENT-REJOIN.txt", "BINSHA.txt", "REALTC-PASS")), out)
+check("rehearsal-check: an empty run dir names every missing piece (rc 1, ABORT-REHEARSAL-RJ)", rc == 1 and out.startswith("ABORT-REHEARSAL-RJ") and all(x in out for x in ("stage o2", "stage o2s", "stage o1s", "stage o1v", "AMENDMENT-REJOIN.txt", "BINSHA.txt", "REALTC-PASS")), out)
 check("rehearsal-check: no run dir given -> rc 1", cli("rehearsal-check", os.path.join(rd, "none"))[0] == 1 and cli("rehearsal-check", "")[0] == 1)
 for st in pr.STAGES:
     os.makedirs(os.path.join(rd, pr.STAGE_DIR[st]))
@@ -159,8 +163,8 @@ open(os.path.join(rd, "o2", "REHEARSAL-PASS"), "w").close()
 open(os.path.join(rd, "AMENDMENT-REJOIN.txt"), "w").write("x")
 open(os.path.join(rd, "BINSHA.txt"), "w").write("a" * 64 + "  /dev/shm/x/B/raptorpath  seat=B" + chr(10) + "b" * 64 + "  /dev/shm/x/S/raptorpath  seat=S" + chr(10))
 rc, out = cli("rehearsal-check", rd)
-check("rehearsal-check: one stage's REHEARSAL-PASS is not every stage's (rc 1, names the stages without it)", rc == 1 and "stage o2s" in out and "stage o1s" in out and "stage o2:" not in out, out)
-for st in ("o2s", "o1s"):
+check("rehearsal-check: one stage's REHEARSAL-PASS is not every stage's (rc 1, names the stages without it)", rc == 1 and "stage o2s" in out and "stage o1s" in out and "stage o1v" in out and "stage o2:" not in out, out)
+for st in ("o2s", "o1s", "o1v"):
     open(os.path.join(rd, st, "REHEARSAL-PASS"), "w").close()
 rc, out = cli("rehearsal-check", rd)
 check("rehearsal-check: without the real-tc idle-namespace check's REALTC-PASS the rehearsal is incomplete (rc 1); REALTC-SKIPPED counts only under the stub marker", rc == 1 and "REALTC-PASS" in out and cli("rehearsal-check", rd, env={"LD_TEST_SEAMS": "1"})[0] == 1, out)
@@ -178,5 +182,7 @@ for st in pr.STAGES:
 check("the end tables (sim seed 301): O2 / O2s both ends die and swap; O1s c2s only the server dies and nothing swaps; O1s s2c the client dies and swaps",
       pr.death_ends("o2", "both") == ("c", "s") and pr.death_ends("o2s", "c2s") == ("c", "s") and pr.death_ends("o1s", "c2s") == ("s",) and pr.death_ends("o1s", "s2c") == ("c",)
       and pr.swap_ends("o2", "both") == ("c", "s") and pr.swap_ends("o2s", "c2s") == ("c", "s") and pr.swap_ends("o1s", "c2s") == () and pr.swap_ends("o1s", "s2c") == ("c",))
+check("the O1v end table (sim: N = 1 c2s D = 27, client deaths 1 gen 1, server deaths 1 gen 1): both ends die and swap", pr.death_ends("o1v", "c2s") == ("c", "s") and pr.swap_ends("o1v", "c2s") == ("c", "s"))
+check("O1v draws its own slot: its own netem-seed list and arm order under the registered ORDER_SEED (the other stages' draws are unchanged: pinned above); groups 0-2 carry S and B, 3-5 S only; registered in REGISTERED", [len(a) for a in pr.registered_groups("o1v")] == [2, 2, 2, 1, 1, 1] and pr.REGISTERED["N_O1V_S"] == 6 and pr.REGISTERED["N_O1V_B"] == 3 and pr.REGISTERED["MIN_VALID_O1V"] == 5 and pr.draw("o1v") != pr.draw("o1s")[:6])
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

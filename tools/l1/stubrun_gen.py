@@ -1041,24 +1041,24 @@ def gen67(cli, srv, drv, fam, nbytes, hint):
 
 # Leg-rejoin guard (plan_rejoin.py / s_rejoin.py): the rows the real perf hook leaves with RWM_BLACKOUT (stub_rows_rejoin.make_row: the client / server [DIAG] and [RJ] lines, the injector's stamp file, the summary).
 # STUB_BADRJ = `<defect>@<lo>[-<hi>][:<arm>],...` injects one of stub_rows_rejoin's defects into the lo-th..hi-th invocation of that arm in this battery pass (LD_TAG; the replacement run is the next invocation of the
-# same pass, so `nodeath@1:SR1` voids the second SR1 row (the counter is 0-based) and its replacement is clean). The rc-1 defect leaves the driver's non-zero exit through the stub-rc1 marker (as plan 64's dead warm-up).
+# same pass, so `nodeath@1:SR1` voids the second SR1 row (the counter is 0-based) and its replacement is clean). The arm may be stage-qualified (`diedin@0-9:o1v/B`): the o1v arms S and B share their names with O2s's. The rc-1 defect leaves the driver's non-zero exit through the stub-rc1 marker (as plan 64's dead warm-up).
 def arm_rj(plan, seat):
-    stage = {"rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s"}[plan]
+    stage = {"rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s", "rjO1v": "o1v"}[plan]
     if stage == "o2":
-        return stage, ("BR1" if seat == "B" else ("SR99" if os.environ.get("RWM_C_RELIABLE") == "0" else ("SG" if os.environ.get("RWM_HOFF_GATE") == "1" else "SR1")))
-    if stage == "o2s":
+        return stage, ("BR1" if seat == "B" else ("SR99" if os.environ.get("RWM_C_RELIABLE") == "0" else ("SG" if os.environ.get("RWM_HOFF_GATE") == "0" else "SR1")))      # the flip: every row's machine pin is RWM_HOFF_GATE=1; SG's own env (the legacy gate-off arm) wins with 0
+    if stage in ("o2s", "o1v"):
         return stage, seat
     return stage, seat + "-" + os.environ["RWM_BLACKOUT"].split(":")[1]
 
 
-def defects_rj(arm):
+def defects_rj(arm, stage=""):
     tag = os.environ.get("LD_TAG", "ld")
-    n = count67(f"rj-{tag}-{arm}")
+    n = count67(f"rj-{tag}-{stage}-{arm}")
     out = []
     for spec in [x for x in os.environ.get("STUB_BADRJ", "").split(",") if x]:
         body, _, armf = spec.partition(":")
         name, _, rng = body.partition("@")
-        if armf and armf != arm:
+        if armf and armf not in (arm, f"{stage}/{arm}"):
             continue
         lo, _, hi = rng.partition("-")
         if not rng or int(lo) <= n <= int(hi or lo):
@@ -1075,8 +1075,8 @@ def gen_rejoin(drv, plan):
         m = None
     seat = m.group(1).decode() if m else "S"
     stage, arm = arm_rj(plan, seat)
-    d = defects_rj(arm)
-    if "rcfail" in d or "died" in d:
+    d = defects_rj(arm, stage)
+    if "rcfail" in d or "died" in d or "diedin" in d:
         open(os.path.join(TMP, "stub-rc1"), "w").close()
     if "rc127" in d:
         open(os.path.join(TMP, "stub-rc127"), "w").close()
@@ -1101,7 +1101,7 @@ def main(argv):
                  for i, e in enumerate(egress)]
     evt = evtq = blk = None
     is67 = plan in ("67a", "67r", "67p", "67o", "67d") or (plan == "41d" and os.environ.get("LD_WITNESS67") in ("g1", "g2"))
-    if plan in ("rjO2", "rjO2s", "rjO1s"):
+    if plan in ("rjO2", "rjO2s", "rjO1s", "rjO1v"):
         cli, srv, drv, blk = gen_rejoin(drv, plan)
     elif is67:
         cli, srv, drv = gen67(cli, srv, drv, fam, nbytes, _hint)

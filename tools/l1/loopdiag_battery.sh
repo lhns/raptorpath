@@ -97,8 +97,8 @@ TMPD="${LD_TMPD:-/tmp}"
 P61=0; case "$PLAN" in 61a|61b) P61=1 ;; esac      # status 61 (the c3 sweep): single-seat like plan 60, its own tables (plan61.py)
 P62=0; case "$PLAN" in 62r0|62a) P62=1 ;; esac      # status 62 (c3 at jitter 0): plan 61's shape, its own tables (plan62.py)
 P67=0; case "$PLAN" in 67a|67r|67p|67o|67d) P67=1 ;; esac      # status 67 (VM batch 1): stages A / R1 / R2 / the pool block / the dump twins (stage G is plan 41d with LD_WITNESS67, stage T is tun67_battery.sh)
-# Leg-rejoin guard (plan_rejoin.py, s_rejoin.py, loopdiag_rejoin.sh): one stage per launch, LD_PLAN = rjO2 | rjO2s | rjO1s (RWM_BLACKOUT rows; two seats B / S, LD_SEATSRJ).
-PRJ=0; case "$PLAN" in rjO2|rjO2s|rjO1s) PRJ=1 ;; esac
+# Leg-rejoin guard (plan_rejoin.py, s_rejoin.py, loopdiag_rejoin.sh): one stage per launch, LD_PLAN = rjO2 | rjO2s | rjO1s | rjO1v (RWM_BLACKOUT rows; two seats B / S, LD_SEATSRJ).
+PRJ=0; case "$PLAN" in rjO2|rjO2s|rjO1s|rjO1v) PRJ=1 ;; esac
 { [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$PRJ" = 1 ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
 # ADR-0086 machine table: which machine each plan's rows run. Unset RWM_QUIC_CC / RWM_HOFF_GATE mean bbr_rs plus the hand-off gate on a
 # flipped binary, so a plan says what it measured: every plan here predates the flip and is legacy (quinn BBR, no gate). The row env puts the
@@ -106,7 +106,7 @@ PRJ=0; case "$PLAN" in rjO2|rjO2s|rjO1s) PRJ=1 ;; esac
 # must declare its machine before it runs. machine_witness.py VOIDs a row whose [GATES] / controller echo disagrees.
 case "$PLAN" in
   67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65) MACHINE=legacy; MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) ;;
-  rjO2|rjO2s|rjO1s) MACHINE=new; MACHINE_ENV=(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1) ;;  # leg-rejoin guard rows run the flipped machine
+  rjO2|rjO2s|rjO1s|rjO1v) MACHINE=new; MACHINE_ENV=(RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1) ;;  # leg-rejoin guard rows run the flipped machine
   *) echo "ABORT-PLAN LD_PLAN=$PLAN has no declared machine (MACHINE table, loopdiag_battery.sh)"; exit 3 ;;
 esac
 # Plans 43 and 43b share the oracle code path (P43=1).
@@ -646,7 +646,8 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
         -u RWM_PLAIN_RS -u RWM_STORE -u RWM_QUIC_CC -u RWM_STORE_LAW -u RWM_RDIAG -u RWM_PCAP_DIR -u RWM_PLACE_WIRE -u RWM_TEST_PLACE_HOLD -u RWM_PLACE_WDIV -u RWM_PLACE_WDIV_DERIVED -u RWM_RECOV_SNAPVER -u RWM_STORE_PATH_POOL -u RWM_SUCC_DUMP -u RWM_SUCC_DUMP_MAX -u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE -u RWM_SLAW -u RWM_THREE_TERM -u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS -u RWM_HOFF_TIMER_WANTED -u RWM_HOFF_TIMER_FOLLOW \
         -u RWM_ORACLE_L_DGPS -u RWM_ORACLE_HOLD -u RWM_ORACLE_DIAG -u RWM_ORACLE_GAIN -u RWM_ORACLE_BRAKE_OFFSET_US \
         -u RWM_EVENT -u RWM_EVENT_QDISC -u RWM_EVENT_ONSET_S -u RWM_EVENT_HOLD_S -u RWM_RTT_DUMP -u RWM_RTT_DUMP_MAX -u RWM_NETEM_WITNESS \
-        "${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}" "${evt_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" "${blk_env[@]}" \n        SEED="$seed" RWM_GEN=0 RWM_DIAG=1 "${INSTR_ENV[@]}" "${tmo_env[@]}" \
+        "${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}" "${evt_env[@]}" "${RDIAG_ENV[@]}" "${cap_env[@]}" "${blk_env[@]}" \
+        SEED="$seed" RWM_GEN=0 RWM_DIAG=1 "${INSTR_ENV[@]}" "${tmo_env[@]}" \
         RWM_C_PIPELINE=window RWM_BIN="$RBIN" \
       bash perf_rwm_c.sh "$ca" "$cb" "$HINT" "$bytes" 1 "$mode" > "$TMPD/ld-drv.out" 2>&1
     rc=$?
@@ -1347,7 +1348,7 @@ plan67() { # smoke -> the whole table (0), or the smoke rows (1)
     BLOCK=1
   fi
 }
-# ── leg-rejoin guard: one stage per battery launch (LD_PLAN = rjO2 | rjO2s | rjO1s); the table, the row specs and the replacement cap are plan_rejoin.py's ──
+# ── leg-rejoin guard: one stage per battery launch (LD_PLAN = rjO2 | rjO2s | rjO1s | rjO1v); the table, the row specs and the replacement cap are plan_rejoin.py's ──
 # A slot voided (VOID-SHA / HARNESS / SHORT / STALL / NO-OUTAGE) is re-run ONCE (plan_rejoin.py replace decides from the ledger: at most MAX_REPLACED slots per stage); the void row stays in the ledger.
 run_slotrj() { # cell arm seed rep store
   local why

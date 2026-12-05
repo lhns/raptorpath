@@ -5,7 +5,7 @@
 #
 #   LD_PLAN=rejoin-1 LD_REHEARSE=1   the rehearsal: install the seats (shas RECORDED, or checked when LD_BIN_SHA_<SEAT> is given), the seat identity checks, the tools tests, and one smoke row per (stage, arm, cell). No scored row.
 #                                    Ends LD-ALL-REHEARSAL-DONE with $RUN/AMENDMENT-REJOIN.txt and $RUN/BINSHA.txt for the registration (the shas, the budget, the draws).
-#   LD_PLAN=rejoin-1                 the launch: stages O2, O2s, O1s in that order (plan_rejoin.py stages), each one battery (LD_PLAN = rjO2 | rjO2s | rjO1s), scored by s_rejoin.py, then REJOINFINAL.
+#   LD_PLAN=rejoin-1                 the launch: stages O2, O2s, O1s, O1v in that order (plan_rejoin.py stages), each one battery (LD_PLAN = rjO2 | rjO2s | rjO1s | rjO1v), scored by s_rejoin.py, then REJOINFINAL.
 # Seats (plan_rejoin.py): B = main (v10, prints no `[RJ]`), S = the candidate (v11, prints `[RJ]`). Binaries: LD_BIN_PREBUILT_<SEAT> (a path) and LD_BIN_SHA_<SEAT> (its sha) for every seat; a launch needs both and a REGISTERED
 # sha (plan_rejoin.py pin-sha, filled by the registration) that equals the given one; LD_TEST_SEAMS=1 (the stub marker, as in the seat calibration) waives a missing registered sha. The padded control X rides the core stages, not this session.
 # Test seams (plan_rejoin.py seams: LD_HARD_MIN_S, LD_ROW_BYTES, LD_BLOCK_ROW_S, the N_* constants): run_all aborts ABORT-SEAM before the locks unless LD_TEST_SEAMS=1.
