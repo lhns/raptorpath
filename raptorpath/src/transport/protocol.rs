@@ -302,6 +302,9 @@ pub struct Handshake {
     pub max_block_size: u32,
     pub symbol_size: u16,
     pub path_id: u32,
+    /// CONTROL ARM ONLY (registered in owner-loop §5.2): 48 zero bytes, the size of v11's token and proof.
+    pub pad_a: [u8; 16],
+    pub pad_b: [u8; 32],
 }
 
 impl Handshake {
@@ -902,7 +905,7 @@ mod tests {
     /// instead of mis-parsing traffic.
     #[test]
     fn handshake_refuses_an_old_peer_at_v10() {
-        let hs = Handshake { version: PROTOCOL_VERSION, max_block_size: 64, symbol_size: 1200, path_id: 0 };
+        let hs = Handshake { version: PROTOCOL_VERSION, max_block_size: 64, symbol_size: 1200, path_id: 0, pad_a: [0; 16], pad_b: [0; 32] };
         let good = hs.serialize().unwrap();
         assert_eq!(u32::from_be_bytes(good[4..8].try_into().unwrap()), 10);
         assert!(Handshake::deserialize(&good).is_ok());

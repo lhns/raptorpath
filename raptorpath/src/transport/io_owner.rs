@@ -1018,7 +1018,7 @@ impl OwnedConn {
 /// Our handshake. `symbol_size` is the sender's REAL source-symbol size (v10;
 /// through v9 a constant 1200), so a peer can tell which size our symbols have.
 fn local_handshake(path_id: PathId, symbol_size: u16) -> Handshake {
-    Handshake { version: PROTOCOL_VERSION, max_block_size: 64 * 1024, symbol_size, path_id }
+    Handshake { version: PROTOCOL_VERSION, max_block_size: 64 * 1024, symbol_size, path_id, pad_a: [0; 16], pad_b: [0; 32] }
 }
 
 // ───────────────────────────────────────────────────────────────────────────
