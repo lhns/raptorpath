@@ -470,6 +470,35 @@ re-scored.
 - It does not touch the D1 step (`spare_bind` 0.005 at Realtime against 0.996 at δ = 50 under the Auto hint).
 - Not built default-on, per the decision rule.
 
+### 7.4 Confirmation screen on fresh seeds (registered before any run)
+
+The same binary (`rt098-tsend` `2131f761`), the same cells and readings as §7.2, on **fresh seeds 11, 13, 17**.
+- Frames also run on 11, 13 and 17. The coordinator named 11/13; 17 is added so that F2's rule below (2 of 3) applies
+  to the frame cells as to every other line.
+- Seeds 42, 7 and 1 are not reused.
+
+Two lines change. The reasons are stated, not tuned to §7.3's readings.
+- **H1 becomes one-sided.** At `p70_s`, goodput ≥ −1 % against the base, and the coded share is not higher than the
+  base's. The line guards against harm at headroom, and a gain is not harm. **The two-sided form in §7.2 was a design
+  error.**
+- **F2 uses the rule every other line uses.** For each k, the frame-window delay cand/base must be ≤ 1.10 on the
+  median over seeds and on at least 2 of 3 seeds. In §7.2, frames alone required every seed.
+  - The frame delay is nondeterministic run to run: the frame clock's origin is a wall-time stamp (`perf.rs:387`).
+  - The base frame cells spread 15.1–20.7 ms between seeds (§7.3).
+
+Every other line, the verdict rule and the decision rule are §7.2's, unchanged:
+- **E1:** first `rsat` < 1 within 1.0 s.
+- **G1 and G2:** ≥ 0.98, with G2 against the same binary's legacy.
+- **G3:** start-up repair per source (cod/src, 0–2 s) ≤ 0.20.
+- **D1:** in-order delay ≤ 1.05.
+- **F1:** frame cod/src at least 0.9 of R4's.
+- **C1x:** ±2 %, with the absolute floor for near-zero shares.
+- **I1:** stated movement.
+- **R1:** reported.
+
+**A pass leads to the default-on build** (binid line, witness gauge, CI green) and a VM-batch proposal. A fail is
+reported, and the work stops.
+
 ## 8. A′: one machine that keeps Realtime's delay and frames (derivation; registered, not run)
 
 **Status.** Derivation and screen registration only. Not built and not run, pending review.
