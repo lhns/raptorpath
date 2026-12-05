@@ -83,8 +83,10 @@ check("a shrunk table (fast mode) is a slice of the registered draw: same seeds,
 check("armspec o2 SR1: 82.5 MB at 6 Mbit (110 s of data), timeout 200, realtime, blackout 0:c2s:20:40, pacing env, no reliable override",
       cli("armspec", "rjO2", "c8-100", "SR1") == (0, "82500000 200 realtime 0:c2s:20:40 RWM_PERF_RATE_MBIT=6"), cli("armspec", "rjO2", "c8-100", "SR1"))
 check("armspec o2 SR99: rho 0.99 is RWM_C_RELIABLE=0", cli("armspec", "rjO2", "c8-100", "SR99")[1].endswith("RWM_PERF_RATE_MBIT=6 RWM_C_RELIABLE=0"))
-check("armspec o2 SG: the legacy gate-off arm (RWM_HOFF_GATE=0; the flip makes the gate the default), S seat, rho 1, reported", cli("armspec", "rjO2", "c8-100", "SG") == (0, "82500000 200 realtime 0:c2s:20:40 RWM_PERF_RATE_MBIT=6 RWM_HOFF_GATE=0") and pr.GATE_ENV == "RWM_HOFF_GATE=0" and pr.GATE_DEFAULT == "1" and pr.GATE_ARM == "0" and pr.arm_seat("SG") == "S" and pr.arm_rho("SG") == "1" and not pr.arm_scored("o2", "SG") and pr.arm_gate("SG") and not pr.arm_gate("SR1"))
-check("GATE_ENV flip: SG is the only arm that sets a gate env; no arm sets a controller env (every arm runs the flipped default with no env)", [a for st in pr.STAGES for a in pr.STAGE_ARMS[st] if any(x.startswith("RWM_HOFF_GATE") for x in pr.arm_env(st, a))] == ["SG"] and not any(x.startswith("RWM_QUIC_CC") for st in pr.STAGES for a in pr.STAGE_ARMS[st] for x in pr.arm_env(st, a)))
+check("armspec o2 SG: the real legacy override (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0: stock BBR, gate off; the flip makes bbr_rs + the gate the default), S seat, rho 1, reported", cli("armspec", "rjO2", "c8-100", "SG") == (0, "82500000 200 realtime 0:c2s:20:40 RWM_PERF_RATE_MBIT=6 RWM_QUIC_CC=bbr RWM_HOFF_GATE=0") and pr.GATE_ENV == "RWM_QUIC_CC=bbr RWM_HOFF_GATE=0" and pr.CC_ARM == "bbr" and pr.CC_DEFAULT == "bbr_rs" and pr.GATE_DEFAULT == "1" and pr.GATE_ARM == "0" and pr.arm_seat("SG") == "S" and pr.arm_rho("SG") == "1" and not pr.arm_scored("o2", "SG") and pr.arm_gate("SG") and not pr.arm_gate("SR1"))
+check("GATE_ENV flip: SG is the only arm that sets a gate AND a controller env (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0, the gate after the controller); every other arm runs the shipped default with no env",
+      [a for st in pr.STAGES for a in pr.STAGE_ARMS[st] if any(x.startswith("RWM_HOFF_GATE") for x in pr.arm_env(st, a))] == ["SG"] and [a for st in pr.STAGES for a in pr.STAGE_ARMS[st] if any(x.startswith("RWM_QUIC_CC") for x in pr.arm_env(st, a))] == ["SG"]
+      and pr.arm_env("o2", "SG")[-2:] == ["RWM_QUIC_CC=bbr", "RWM_HOFF_GATE=0"])
 check("armspec o2s S: 56.25 MB (75 s), 12 s blackout", cli("armspec", "rjO2s", "c8-100", "S") == (0, "56250000 200 realtime 0:c2s:20:12 RWM_PERF_RATE_MBIT=6"))
 check("armspec o1s: auto hint, the direction per arm", cli("armspec", "rjO1s", "c2-100", "S-s2c")[1] == "56250000 200 auto 0:s2c:20:12 RWM_PERF_RATE_MBIT=6" and cli("armspec", "rjO1s", "c2-100", "B-c2s")[1].split()[3] == "0:c2s:20:8" and cli("armspec", "rjO1s", "c2-100", "S-c2s")[1] == "56250000 200 auto 0:c2s:20:8 RWM_PERF_RATE_MBIT=6")
 check("armspec o1v: auto hint, 67.5 MB (90 s at 6 Mbit), ONE 27 s c2s blackout at 20 s, the pacer env only (no controller or gate env), arms S and B", cli("armspec", "rjO1v", "c2-100", "S") == (0, "67500000 200 auto 0:c2s:20:27 RWM_PERF_RATE_MBIT=6") and cli("armspec", "rjO1v", "c2-100", "B")[1].split()[3] == "0:c2s:20:27" and pr.STAGE_ARMS["o1v"] == ("S", "B") and pr.SCORED_ARMS["o1v"] == ("S",))
@@ -101,7 +103,7 @@ check("the leg-0 RTT of c8 is 10 ms (c2 one-way 5 ms x 2), and the return bound 
 check("seats: B then S; arm -> seat", cli("session-seats") == (0, "B S") and [pr.arm_seat(a) for a in ("SR1", "BR1", "S-c2s", "B-s2c")] == ["S", "B", "S", "B"] and cli("seat", "SR99")[1] == "S")
 sS, sB = pr.strings("S"), pr.strings("B")
 check("strings: both seats need the pacer; S needs the [RJ] readout's strings, B forbids them", ("need", "RWM_PERF_RATE_MBIT") in sS and ("need", "RWM_PERF_RATE_MBIT") in sB and ("need", "unread_dropped") in sS and ("forbid", "unread_dropped") in sB and ("forbid", "rj_bytes") in sB)
-check("pin-sha: empty until the registration fills it (a launch then refuses unless LD_TEST_SEAMS=1)", cli("pin-sha", "S") == (0, "") and cli("pin-sha", "B") == (0, ""))
+check("pin-sha: EMPTY in the tracked tree by design (the registered shas are the rehearsal's BINSHA.txt, compared by rehearsal-check; a tracked pin would change the tools manifest after the rehearsal and re-run the tools tests at launch, +600 s)", cli("pin-sha", "S") == (0, "") and cli("pin-sha", "B") == (0, ""))
 # ── budget ──
 inst, rep = 260, 600
 check("budget: typical = installs 260 + sum(rows x row seconds) + replacements 600; the three older stages alone are 7310, O1v adds 9 rows x 132 s (90 s of data + the 27 s outage priced as a slip + 15 s overhead) = 1188: 8498", pr.typical_s() == 260 + (30 * 125 + 12 * 90 + 18 * 90 + 9 * 132) + 600 == 8498 and pr.typical_s() - pr.stage_seconds("o1v") == 7310 and pr.row_s("o1v") == 90 + 27 + 15 and pr.row_s("o1s") == 90, pr.typical_s())
@@ -114,11 +116,12 @@ check("budget: the rehearsal = installs 260 + tools tests 600 + the real-tc chec
 check("min-stage = max(1800, the stage's WORST-case seconds + 600), not the typical: o2 4890 (worst 4290), o2s 2430 (worst 1830 > the old 1800), o1s 2970 (worst 2370 > the old 2220), o1v 2037 (worst 1437)", [cli("min-stage", x)[1] for x in pr.STAGES] == ["4890", "2430", "2970", "2037"] and all(pr.min_stage_s(x) >= pr.stage_worst_s(x) + 600 for x in pr.STAGES), [cli("min-stage", x)[1] for x in pr.STAGES])
 check("min-stage covers the stage's worst case plus the replacement allowance for every stage (the review's defect: a stage could start on its typical time and run out)", all(pr.min_stage_s(x) > pr.stage_worst_s(x) for x in pr.STAGES))
 rc, out = cli("budget-report")
-check("budget-report lists the session, every stage and the order seed", out.count("REJOIN-BUDGET") == 6 and "worst=10787" in out and "hard_offset=12000" in out and "stage=o1v rows=9 row_s=132" in out and "order_seed=7081" in out)
+check("budget-report lists the session, every stage, the order seed and the rehearsal's parts", out.count("REJOIN-BUDGET") == 7 and "rehearsal_parts" in out and "tools_rerun_at_launch=0 reserve=1213" in out and "worst=10787" in out and "hard_offset=12000" in out and "stage=o1v rows=9 row_s=132" in out and "order_seed=7081" in out)
 rc2, out2 = cli("budget-report", "rejoin-2")
 check("session rejoin-2 = stage T then the four outage stages: budget 11987 (rejoin-1's 10787 + T's 1200), hard offset 13200 (the rule's value; rejoin-1 stays 12000), rehearsal 3192, every stage reachable in order, the report lists t and o1v",
       cli("stages", "rejoin-2") == (0, "t o2 o2s o1s o1v") and cli("budget", "rejoin-2") == (0, "11987") and cli("hard-offset", "rejoin-2") == (0, "13200") == (0, str(pr.offset_rule_s(pr.worst_s("rejoin-2")))) and cli("hard-offset", "rejoin-1") == (0, "12000")
-      and cli("budget", "rejoin-2-rehearsal") == (0, "3192") and "hard_offset=13200 session=rejoin-2" in out2 and "stage=t " in out2 and "stage=o1v rows=9" in out2 and all("ok" in ln for ln in cli("reachable", "rejoin-2")[1].splitlines()), out2)
+      and cli("budget", "rejoin-2-rehearsal") == (0, "3192") and "hard_offset=13200 session=rejoin-2" in out2 and "rehearsal=3192" in out2 and "stage_t=420" in out2 and "installs=260 tools_tests=600 real_tc=60 stage_t=420 smoke_rows=1852 rehearsal=3192" in out2
+      and "every stage REHEARSAL-PASS incl. T" in out2 and "tools_rerun_at_launch=0 reserve=1213" in out2 and "stage=t " in out2 and "stage=o1v rows=9" in out2 and all("ok" in ln for ln in cli("reachable", "rejoin-2")[1].splitlines()), out2)
 # ── seams ──
 check("seams: none at the registered design; an env seam or a shrunk constant is named", cli("seams") == (0, "") and "LD_ROW_BYTES" in cli("seams", env={"LD_ROW_BYTES": "1"})[1])
 check("N_O2_SG is registered and a shrunk value is a seam", pr.REGISTERED["N_O2_SG"] == 6)
@@ -139,6 +142,8 @@ sd0 = pr.plan("rjO2")[0]
 open(lp, "w").write(ledger([("c8-100", sd0[2], sd0[3], sd0[4], "VOID-STALL")]))
 rc, out = cli("replace", "rjO2", lp, "c8-100", sd0[2], sd0[3], str(sd0[4]))
 check("replace: a slot whose one row is a void is re-run (rc 0, the reason is the token)", rc == 0 and out == "void-stall", (rc, out))
+open(lp, "w").write(ledger([("c8-100", sd0[2], sd0[3], sd0[4], "VOID-MACHINE-ROW")]))
+check("replace: a VOID-MACHINE-ROW row (the machine witness) is re-run like any void, the reason is its token", cli("replace", "rjO2", lp, "c8-100", sd0[2], sd0[3], str(sd0[4])) == (0, "void-machine-row"))
 open(lp, "w").write(ledger([("c8-100", sd0[2], sd0[3], sd0[4], "VALID")]))
 check("replace: a valid row is never re-run", cli("replace", "rjO2", lp, "c8-100", sd0[2], sd0[3], str(sd0[4]))[0] == 1)
 open(lp, "w").write(ledger([("c8-100", sd0[2], sd0[3], sd0[4], "VOID-STALL"), ("c8-100", sd0[2], sd0[3], sd0[4], "VOID-STALL")]))
@@ -164,7 +169,8 @@ check("rehearsal-check: no run dir given -> rc 1", cli("rehearsal-check", os.pat
 for st in pr.STAGES:
     os.makedirs(os.path.join(rd, pr.STAGE_DIR[st]))
 open(os.path.join(rd, "o2", "REHEARSAL-PASS"), "w").close()
-open(os.path.join(rd, "AMENDMENT-REJOIN.txt"), "w").write("x")
+AM = "AMENDMENT-REJOIN stub" + chr(10) + "".join(pr.draw_text(st) + f"REJOIN-DRAW {st} sha256={pr.draw_sha(st)}" + chr(10) for st in pr.STAGES)
+open(os.path.join(rd, "AMENDMENT-REJOIN.txt"), "w").write(AM)
 open(os.path.join(rd, "BINSHA.txt"), "w").write("a" * 64 + "  /dev/shm/x/B/raptorpath  seat=B" + chr(10) + "b" * 64 + "  /dev/shm/x/S/raptorpath  seat=S" + chr(10))
 rc, out = cli("rehearsal-check", rd)
 check("rehearsal-check: one stage's REHEARSAL-PASS is not every stage's (rc 1, names the stages without it)", rc == 1 and "stage o2s" in out and "stage o1s" in out and "stage o1v" in out and "stage o2:" not in out, out)
@@ -176,7 +182,22 @@ open(os.path.join(rd, "REALTC-SKIPPED"), "w").close()
 check("rehearsal-check: REALTC-SKIPPED (the stub's skip) is refused without the stub marker and accepted with it", cli("rehearsal-check", rd)[0] == 1 and cli("rehearsal-check", rd, env={"LD_TEST_SEAMS": "1"}) == (0, "REHEARSAL-OK"))
 open(os.path.join(rd, "REALTC-PASS"), "w").close()
 check("rehearsal-check: every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt and REALTC-PASS -> REHEARSAL-OK, rc 0", cli("rehearsal-check", rd) == (0, "REHEARSAL-OK"))
-check("rehearsal-check: a launch sha that is not the rehearsal's recorded one is refused (rc 1)", cli("rehearsal-check", rd, env={"LD_BIN_SHA_S": "c" * 64})[0] == 1 and cli("rehearsal-check", rd, env={"LD_BIN_SHA_S": "b" * 64, "LD_BIN_SHA_B": "a" * 64}) == (0, "REHEARSAL-OK"))
+open(os.path.join(rd, "AMENDMENT-REJOIN.txt"), "w").write(AM.replace(f"REJOIN-DRAW o1s sha256={pr.draw_sha('o1s')}", "REJOIN-DRAW o1s sha256=" + "0" * 64))
+rc, out = cli("rehearsal-check", rd)
+check("rehearsal-check: a launch whose draw is not the rehearsal's (REJOIN-DRAW sha, e.g. another DRAW_SEED) is refused naming the stage", rc == 1 and "stage o1s: the launch's draw" in out and "stage o2:" not in out, out)
+open(os.path.join(rd, "AMENDMENT-REJOIN.txt"), "w").write(AM.replace(f"REJOIN-DRAW o2 sha256={pr.draw_sha('o2')}", ""))
+check("rehearsal-check: an amendment with no REJOIN-DRAW line for a stage is refused (none recorded)", "stage o2: the launch's draw" in cli("rehearsal-check", rd)[1] and "none recorded" in cli("rehearsal-check", rd)[1])
+open(os.path.join(rd, "AMENDMENT-REJOIN.txt"), "w").write(AM)
+check("DRAW_SEED is registered (20261205) and named in REGISTERED; a changed value is a seam and moves every stage's draw sha", pr.DRAW_SEED == 20261205 == pr.REGISTERED["DRAW_SEED"] and "draw_seed=20261205" in cli("budget-report")[1])
+sh0 = {st: pr.draw_sha(st) for st in pr.STAGES}
+pr.DRAW_SEED = 1
+check("a different DRAW_SEED is a seam and every stage's draw sha differs from the registered one", any(x.startswith("DRAW_SEED=1") for x in pr.seams()) and all(pr.draw_sha(st) != sh0[st] for st in pr.STAGES))
+pr.DRAW_SEED = 20261205
+check("rehearsal-check: a BINSHA.txt without a seat's sha is refused", (open(os.path.join(rd, "BINSHA.txt"), "w").write("a" * 64 + "  /dev/shm/x/B/raptorpath  seat=B" + chr(10)), cli("rehearsal-check", rd)[0])[1] == 1)
+open(os.path.join(rd, "BINSHA.txt"), "w").write("a" * 64 + "  /dev/shm/x/B/raptorpath  seat=B" + chr(10) + "b" * 64 + "  /dev/shm/x/S/raptorpath  seat=S" + chr(10))
+check("rehearsal-check: a launch sha that is not the rehearsal's recorded one is refused (rc 1, text: not the registered one)", cli("rehearsal-check", rd, env={"LD_BIN_SHA_S": "c" * 64})[0] == 1 and "is not the registered one (the rehearsal's BINSHA.txt)" in cli("rehearsal-check", rd, env={"LD_BIN_SHA_S": "c" * 64})[1] and cli("rehearsal-check", rd, env={"LD_BIN_SHA_S": "b" * 64, "LD_BIN_SHA_B": "a" * 64}) == (0, "REHEARSAL-OK"))
+rc, out = cli("rehearsal-check", rd, "rejoin-2")
+check("rehearsal-check rejoin-2: the session wants stage T's REHEARSAL-PASS too (rc 1, names stage t) and then accepts", rc == 1 and "stage t: no REHEARSAL-PASS" in out and (os.makedirs(os.path.join(rd, "t")), open(os.path.join(rd, "t", "REHEARSAL-PASS"), "w").close(), cli("rehearsal-check", rd, "rejoin-2"))[2] == (0, "REHEARSAL-OK"), out)
 # ── the generator's clean rows are the plan's rows (the stub's contract with the plan) ──
 for st in pr.STAGES:
     for arm in pr.STAGE_ARMS[st]:

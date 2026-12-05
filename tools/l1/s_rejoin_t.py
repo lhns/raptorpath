@@ -11,6 +11,8 @@ Two claims, scored separately (a stage is HOLDS iff both hold and every read was
              an invocation neither seat could bring up, or one whose TUNPIPE is unread, is NOT SHOWN (no transfer read).
   mixed      B client / S server and S client / B server: neither tunnel comes up and no transfer completes (a mixed pair that carries a transfer REFUTES); the refusal is READ: the engine's handshake text
              (plan_rejoin.T_REFUSAL_RE) in either end's log, or `[RJ] refused` >= 1 on the S end. A pair that did not come up with no refusal text anywhere is NOT SHOWN (the failure is unattributed).
+  machine    per (hint): both seats' invocations ran the shipped default, the `new` machine: [GATES] RWM_HOFF_GATE=1 and the burst-robust controller echo at BOTH ends (the battery's TRJMACH line; stage T has no replacement
+             rule, so a disagreeing invocation is VOID-MACHINE-ROW: its hint's other reads are not taken and the hint reads NOT SHOWN). A missing TRJMACH line is the same void.
 A ledger without TRJDONE (the battery was cut) reads NOT SHOWN (TRUNCATED). Reads that this scorer cannot make from a real v11 binary are listed in its report as `UNVERIFIED-READ`: the `[RJ]` readout under `run` mode and the exact
 refusal text on a live pair were established from the engine's source and the host stubs only (no VM contact)."""
 import os
@@ -34,7 +36,7 @@ def parse(text):
     for ln in text.splitlines():
         if ln.startswith("TRJSEAT "):
             k = _kv(ln)
-            cur = inv.setdefault((k["seat"], k["hint"]), {"sha": None, "pipe": None, "reps": {}, "bringup_fail": False, "rj_cli": None, "rj_srv": None, "ended": False})
+            cur = inv.setdefault((k["seat"], k["hint"]), {"sha": None, "pipe": None, "reps": {}, "bringup_fail": False, "rj_cli": None, "rj_srv": None, "ended": False, "mach": None})
         elif cur is not None and ln.startswith("TUNSHA "):
             cur["sha"] = ln.split()[1]
         elif cur is not None and ln.startswith("TUNPIPE "):
@@ -52,6 +54,9 @@ def parse(text):
             k = _kv(ln)
             cur["rj_cli"], cur["rj_srv"] = k.get("cli"), k.get("srv")
             cur = None
+        elif ln.startswith("TRJMACH "):
+            k = _kv(ln)
+            inv.setdefault((k["seat"], k["hint"]), {"sha": None, "pipe": None, "reps": {}, "bringup_fail": False, "rj_cli": None, "rj_srv": None, "ended": False, "mach": None})["mach"] = k
         elif ln.startswith("TRJMIXREAD "):
             mix.append(_kv(ln))
         elif ln.startswith("TRJDONE"):
@@ -63,6 +68,20 @@ def _num(x):
     return int(x) if x not in (None, "", "-") and str(x).lstrip("-").isdigit() else None
 
 
+def machine_problems(inv):
+    """-> [problems] of one invocation's machine reading: the `new` machine = gate 1 and the burst-robust echo at both ends (the shipped default; stage T sets no env)."""
+    m = inv["mach"]
+    if m is None:
+        return ["no TRJMACH line (the machine was not read)"]
+    out = []
+    for e in ("cli", "srv"):
+        if m.get(f"{e}_gate") != pr.GATE_DEFAULT:
+            out.append(f"[GATES] RWM_HOFF_GATE={m.get(f'{e}_gate')} at the {'client' if e == 'cli' else 'server'} end (want {pr.GATE_DEFAULT})")
+        if m.get(f"{e}_cc") != pr.CC_DEFAULT:
+            out.append(f"controller echo {m.get(f'{e}_cc')} at the {'client' if e == 'cli' else 'server'} end (want {pr.CC_DEFAULT})")
+    return out
+
+
 def _clauses(p, smoke=False):
     """-> [(name, 'ok' | 'FAIL' | 'UNREAD', detail)] in a fixed order; the stage label follows from them."""
     out = []
@@ -72,6 +91,11 @@ def _clauses(p, smoke=False):
         if b is None or s is None:
             out.append((f"transfers/{h}", "UNREAD", "an invocation is missing from the ledger"))
             continue
+        prob = [f"{seat}: {x}" for seat, inv in (("B", b), ("S", s)) for x in machine_problems(inv) if not inv["bringup_fail"]]
+        if prob:
+            out.append((f"machine/{h}", "UNREAD", "VOID-MACHINE-ROW: " + "; ".join(prob)))
+            continue
+        out.append((f"machine/{h}", "ok", f"both seats ran the default machine: [GATES] RWM_HOFF_GATE={pr.GATE_DEFAULT}, controller {pr.CC_DEFAULT}, at both ends"))
         b_done = {r for r, ok in b["reps"].items() if ok}
         s_done = {r for r, ok in s["reps"].items() if ok}
         if b["bringup_fail"] and s["bringup_fail"]:
@@ -146,7 +170,8 @@ def score(path, out=sys.stdout):
     for (seat, hint), v in sorted(p["inv"].items()):
         if v["bringup_fail"]:
             w(f"ABORT-BRINGUP-T seat={seat} hint={hint} (tun_bulk.sh could not bring the tunnel up in 3 attempts: no transfer clause is read for this invocation)")
-    w("REJOINVOIDS stage=t none slots_replaced=0 (stage T has no replacement rule: a failed read is NOT SHOWN, a violated clause REFUTED)")
+    nv = sum(1 for n, v, d in cl if n.startswith("machine/") and v != "ok")
+    w(f"REJOINVOIDS stage=t VOID-MACHINE-ROW={nv} slots_replaced=0 (stage T has no replacement rule: a failed read is NOT SHOWN, a violated clause REFUTED, a machine disagreement VOID-MACHINE-ROW)")
     w("REJOINREPORT stage=t UNVERIFIED-READ `[RJ]` under `raptorpath run` and the live refusal text were established from source and host stubs only; the rehearsal's mixed rows are their first sight")
     label, why = label_of(cl, p["done"])
     w(f"REJOINSTAGE stage=t {label}" + (" -- " + "; ".join(why) if why else ""))

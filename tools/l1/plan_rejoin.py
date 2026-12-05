@@ -7,8 +7,8 @@ Session (LD_PLAN):  rejoin-1   stages O2, O2s, O1s, O1v (the outage stages alone
                     LD_REHEARSE=1 with the token smokes every (stage, arm, cell) once and records the seats (AMENDMENT-REJOIN.txt, BINSHA.txt).
 Battery plans:      rjO2 rjO2s rjO1s rjO1v (one per stage; the battery's RJ row path reads this file through the RJ* variables).
 Seats:              B = main (v10, no `[RJ]` line), S = the candidate (v11, prints `[RJ]`). Both prebuilt (LD_BIN_PREBUILT_<seat> / LD_BIN_SHA_<seat>), installed on equal-length paths. The
-                    padded control X rides the core stages, which are not this session. The registered shas are PIN_SHA below (empty until the registration fills them: a launch then
-                    refuses, LD_TEST_SEAMS=1 waives it as in the seat calibration).
+                    padded control X rides the core stages, which are not this session. The registered shas are the REHEARSAL'S: it records them in BINSHA.txt and a launch compares the shas it is given with that file (rehearsal-check). PIN_SHA stays empty
+                    (a tracked pin would change the tools manifest at launch and cost a tools-test re-run: +600 s); it is only a test-seam hook, see below.
 Draws:              `random.Random(f"{DRAW_SEED}/{stage}")`: per stage one list of netem seeds (one per group, the group's rows share the seed: S and B are paired). Order and slots are the
                     stack's randomised design (plan_offbulk.random_order / slot_permutation, copied here), seeded by the registered ORDER_SEED: the arm order of group g is
                     `random.Random("rejoin-order:<ORDER_SEED>:<stage>:<g>")`'s shuffle of the group's registered arms, and each arm of the group runs a FRESH copy of its seat's binary in slot j of
@@ -29,7 +29,7 @@ Draws:              `random.Random(f"{DRAW_SEED}/{stage}")`: per stage one list 
     plan_rejoin.py seams                                 the test seams that differ from the registered design (the envelope aborts ABORT-SEAM on any unless LD_TEST_SEAMS=1)
 
 Arms. O2 (c8, Realtime): SR1 = S at rho 1 (scored), SR99 = S at rho 0.99 (REPORTED ONLY: no scored clause; there is no B arm at rho 0.99), BR1 = B at rho 1 (reported), SG = S at rho 1 with the
-hand-off gate OFF (RWM_HOFF_GATE=0, the legacy arm, reported; the flip makes the gate the default, so every other arm runs it on with no env); one 40 s blackout of leg 0 client-to-server at 20 s. O2s (c8, Realtime,
+legacy override (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0: stock BBR, gate off; reported; the flip makes bbr_rs + the gate the shipped default, so every other arm runs it with no env); one 40 s blackout of leg 0 client-to-server at 20 s. O2s (c8, Realtime,
 rho 1): S, B; the same with 12 s. O1s (c2-100 single leg, `auto`): S-c2s, S-s2c, B-c2s, B-s2c; 8 s c2s (at D = 12 = 2H the client's survival is controller-dependent), 12 s s2c. rho = 1 is the harness default (`--window-reliable` at both ends), rho = 0.99 is
 RWM_C_RELIABLE=0 (the Realtime preset's evicting seat).
 O1v (c2-100 single leg, `auto`, the flip's outage-survival stage): S, B; ONE 27 s c2s blackout at N = 1. Under the flip (bbr_rs + the hand-off gate by default) the sender's honest window fills during a one-way outage, PTO probes
@@ -48,7 +48,7 @@ sys.path.insert(0, HERE)
 
 SESSION_NAME = "rejoin-1"
 C8, C2 = "c8-100", "c2-100"
-PIN_SHA = {"B": "", "S": ""}      # filled by the registration (the v10 main build, the v11 candidate); empty = unregistered: a launch refuses, LD_TEST_SEAMS=1 waives
+PIN_SHA = {"B": "", "S": ""}      # stays EMPTY in the tracked tree (ADR-less decision, coordinator 2026-12-05): the registered shas live in the rehearsal's BINSHA.txt, which a launch compares to its LD_BIN_SHA_<seat> (rehearsal_check); filling this would change the tools manifest after the rehearsal and re-run the tools tests at launch (+600 s, not in worst_s). Non-empty only in a test (the envelope still compares a given sha to it)
 SEAT_ORDER = ("B", "S")
 STAGES = ("o2", "o2s", "o1s", "o1v")
 T_STAGE, T_PLAN = "t", "rjT"      # the tunnel stage of session rejoin-2 (vm-batch-1-registration.md 3.3's T on seats B and S): not a table stage, its own battery (tun_rj_battery.sh) and scorer (s_rejoin_t.py)
@@ -77,11 +77,13 @@ MIN_VALID_O2S = 5      # valid S rows of O2s
 MIN_VALID_O1S = 5      # per direction
 MIN_VALID_O1V = 5      # valid S rows of O1v
 MAX_REPLACED = 2       # voided slots re-run once per stage (6 rows over the session = the 600 s replacement allowance)
-REGISTERED = {"N_O2_S1": 12, "N_O2_S99": 6, "N_O2_B": 6, "N_O2_SG": 6, "N_O2S": 6, "N_O1S_S": 6, "N_O1S_B": 3, "N_O1V_S": 6, "N_O1V_B": 3, "MIN_VALID_O2": 10, "MIN_VALID_O2S": 5, "MIN_VALID_O1S": 5, "MIN_VALID_O1V": 5, "ORDER_SEED": 7081}
+REGISTERED = {"N_O2_S1": 12, "N_O2_S99": 6, "N_O2_B": 6, "N_O2_SG": 6, "N_O2S": 6, "N_O1S_S": 6, "N_O1S_B": 3, "N_O1V_S": 6, "N_O1V_B": 3, "MIN_VALID_O2": 10, "MIN_VALID_O2S": 5, "MIN_VALID_O1S": 5, "MIN_VALID_O1V": 5, "ORDER_SEED": 7081, "DRAW_SEED": 20261205}
 SCORED_ARMS = {"o2": ("SR1",), "o2s": ("S",), "o1s": ("S-c2s", "S-s2c"), "o1v": ("S",)}      # the ONLY scored arms; every other arm (SR99, BR1, SG, every B arm) is reported with the same numbers
-GATE_ENV = "RWM_HOFF_GATE=0"      # the arm SG's env: the LEGACY gate-off arm (the flip amendment: the gate is the default, so every other arm runs it on with no env)
+GATE_ENV = "RWM_QUIC_CC=bbr RWM_HOFF_GATE=0"      # the arm SG's env: the REAL legacy override (stock BBR, gate off); every other arm runs the shipped default (bbr_rs + the gate) with no env
 GATE_DEFAULT = "1"                # what every other arm's [GATES] line echoes for RWM_HOFF_GATE (the flipped default)
-GATE_ARM = GATE_ENV.split("=", 1)[1]      # what SG's [GATES] line echoes
+GATE_ARM = "0"                    # what SG's [GATES] line echoes
+CC_DEFAULT = "bbr_rs"             # the controller every other arm echoes ("burst-robust BBR")
+CC_ARM = "bbr"                    # SG's: quinn's stock BBR ("quinn congestion controller: BBR")
 SEAM_ENV = ("LD_HARD_MIN_S", "LD_ROW_BYTES", "LD_BLOCK_ROW_S", "LD_DEVSHM", "LD_PROCFS", "LD_LOCK_VM", "LD_LOCK_RP", "LD_TMPD")
 
 # ── the blackout and the rows ──
@@ -154,12 +156,12 @@ def arm_scored(stage, arm):
 
 
 def arm_env(stage, arm):
-    """The arm's env tokens (KEY=VALUE): the pacer, RWM_C_RELIABLE=0 at rho 0.99, RWM_HOFF_GATE=0 on the legacy gate-off arm SG. No other arm sets a controller or gate env (the flipped default)."""
+    """The arm's env tokens (KEY=VALUE): the pacer, RWM_C_RELIABLE=0 at rho 0.99, RWM_QUIC_CC=bbr RWM_HOFF_GATE=0 on the legacy-override arm SG. No other arm sets a controller or gate env (the flipped default)."""
     env = [f"RWM_PERF_RATE_MBIT={PACE_MBIT}"]
     if arm_rho(arm) != "1":
         env.append("RWM_C_RELIABLE=0")
     if arm == "SG":
-        env.append(GATE_ENV)
+        env.extend(GATE_ENV.split())
     return env
 
 
@@ -438,6 +440,9 @@ def budget_report(session=SESSION_NAME):
         else:
             lines.append(f"REJOIN-BUDGET stage={s} rows={n_rows(s)} row_s={row_s(s)} data_s={DATA_S[s]} seconds={stage_seconds(s)} worst={stage_worst_s(s)} min_stage={min_stage_s(s)}")
     lines.append(f"REJOIN-BUDGET order_seed={ORDER_SEED} draw_seed={DRAW_SEED}")
+    lines.append(f"REJOIN-BUDGET rehearsal_parts installs={INSTALL_S} tools_tests={TOOLS_TESTS_S} real_tc={REAL_TC_CHECK_S} stage_t={T_SMOKE_S if T_STAGE in SESSION[session] else 0} "
+                 f"smoke_rows={rehearsal_s(session) - INSTALL_S - TOOLS_TESTS_S - REAL_TC_CHECK_S - (T_SMOKE_S if T_STAGE in SESSION[session] else 0)} rehearsal={rehearsal_s(session)} "
+                 f"needs={'every stage REHEARSAL-PASS incl. T' if T_STAGE in SESSION[session] else 'every stage REHEARSAL-PASS'} tools_rerun_at_launch=0 reserve={HARD_OFFSET_S[session] - worst_s(session)}")
     return lines
 
 
@@ -454,7 +459,21 @@ def rehearsal_check(run_dir, session=SESSION_NAME):
             bad.append(f"no {f}")
     if not (os.path.exists(os.path.join(run_dir, "REALTC-PASS")) or (os.environ.get("LD_TEST_SEAMS") == "1" and os.path.exists(os.path.join(run_dir, "REALTC-SKIPPED")))):
         bad.append("no REALTC-PASS (the real-tc idle-namespace check did not pass; REALTC-SKIPPED counts only under the stub marker)")
+    for s in SESSION[session]:      # the draws are registered by the rehearsal (AMENDMENT-REJOIN.txt REJOIN-DRAW lines): a launch whose draw differs (DRAW_SEED, ORDER_SEED, the tables) is not the registered one
+        if s == T_STAGE:
+            continue
+        want = f"REJOIN-DRAW {s} sha256={draw_sha(s)}"
+        if os.path.exists(os.path.join(run_dir, "AMENDMENT-REJOIN.txt")) and want not in rehearsal_draws(run_dir):
+            bad.append(f"stage {s}: the launch's draw ({want}) is not the rehearsal's ({'; '.join(x for x in rehearsal_draws(run_dir) if x.split()[1] == s) or 'none recorded'})")
     return bad
+
+
+def rehearsal_draws(run_dir):
+    """The `REJOIN-DRAW <stage> sha256=...` lines of the rehearsal's AMENDMENT-REJOIN.txt."""
+    try:
+        return [ln.strip() for ln in open(os.path.join(run_dir, "AMENDMENT-REJOIN.txt"), errors="replace") if ln.startswith("REJOIN-DRAW ")]
+    except OSError:
+        return []
 
 
 def rehearsal_shas(run_dir):
@@ -553,8 +572,10 @@ def main(argv):
         shas = rehearsal_shas(a[0]) if a and not bad else {}
         for seat in SEAT_ORDER:
             given = os.environ.get(f"LD_BIN_SHA_{seat}", "")
-            if shas and given and shas.get(seat) != given:
-                bad.append(f"seat {seat}: the launch's sha {given[:16]} is not the rehearsal's {str(shas.get(seat))[:16]}")
+            if a and not bad and not shas.get(seat):
+                bad.append(f"seat {seat}: BINSHA.txt holds no sha for it")
+            elif shas and given and shas.get(seat) != given:
+                bad.append(f"seat {seat}: the launch's sha {given[:16]} is not the registered one (the rehearsal's BINSHA.txt) {str(shas.get(seat))[:16]}")
         print("REHEARSAL-OK" if not bad else "ABORT-REHEARSAL-RJ " + "; ".join(bad))
         return 0 if not bad else 1
     if cmd == "seat":

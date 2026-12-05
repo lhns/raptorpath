@@ -12,10 +12,11 @@ dnf, forced, bpr (B prints an [RJ] line), cap_other (the np witness only at the 
 died (the session dies 6 s after the restore: rc 1, no summary, the blackout executed and the end(s) died as before: a clause failure, not a void),
 early / early2 (the engine ends the session at 15 s, before the onset / at 28 s, after the onset but before the death verdict window: rc 1, no summary, the injector TERMed),
 norx (repair is emitted but the receiver's repair-symbol count is flat over the window), nofa (no [RFA] line: the receiver witness is not live), capfixed (the store cap never moves), death2 (a second death
-on the leg), leg1death (a death and a generation change on leg 1), gateleak (the client's [GATES] echoes the other arm's RWM_HOFF_GATE value: a leaked env), nogates (no [GATES] line), gatesdiff (the client's [GATES] differs from the other rows' in a token the arm's env does not set),
+on the leg), leg1death (a death and a generation change on leg 1), gateleak (the client's [GATES] echoes the other arm's RWM_HOFF_GATE value: a leaked env), ccleak (the client's controller echo is the other arm's), srvgateleak (the server's [GATES] gate echoes the other arm's value), npfull (the np line is printed at every end on every tick: np_act = np, the dead leg never reads), nogates (no [GATES] line), gatesdiff (the client's [GATES] differs from the other rows' in a token the arm's env does not set),
 fsover (a gate-on arm's [HOFF] reads fs_over > 0), diedin (the session dies INSIDE the blackout, 25 s after the onset: rc 1, no summary, the injector's restore forced by the TERM: the B arm of o1v, the engine's
 expected death without rejoin).
-Every row prints a [GATES] line on both ends (RWM_HOFF_GATE=0 on the legacy gate-off arm SG, the flipped default 1 elsewhere), the gate-on arms print [HOFF] gate=on lines, and the server (the receiver of a c2s transfer) prints [RFA].
+Every row prints a [GATES] line and the controller echo on both ends (RWM_HOFF_GATE=0 and quinn's stock BBR on the legacy override SG, the shipped default, gate 1 and burst-robust BBR, elsewhere), the gate-on arms print [HOFF] gate=on lines, and the server (the receiver of a c2s transfer) prints [RFA].
+np_act is below np only while the end's own leg is dead (an end that never dies keeps np_act): at O1s c2s (D = 8 s) the server, which prints every 2 s, shows ONE low line (the death tick) and the client none, as in the sim logs (rvoutage c2s8-*.log).
 """
 import statistics
 
@@ -39,6 +40,10 @@ def _rj(t, leg0, refused, leg1=None):
 
 def _gates(gate, extra=""):
     return f"[GATES] RWM_STORE=1 RWM_DIAG=1 RWM_HOFF_GATE={gate} RWM_PERF_RATE_MBIT=6 RWM_PERF_BURST=0{extra}"
+
+
+STOCK_LINE = "[2m2026-11-12T10:00:00Z[0m INFO quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)"
+BRS_LINE = "[2m2026-11-12T10:00:00Z[0m INFO RWM_QUIC_CC=bbr_rs (default): burst-robust BBR (in-tree controller)"
 
 
 def _hoff(t, hand_bind=0.12, fs_over=0):
@@ -88,9 +93,13 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
     cli_gate = ("1" if gate == "0" else "0") if "gateleak" in d else gate
     cli = ['{"seconds":0.01,"warmup":true}']
     srv = []
+    cc_line = STOCK_LINE if arm == "SG" else BRS_LINE
+    other_cc = BRS_LINE if arm == "SG" else STOCK_LINE
+    cli.insert(0, other_cc if "ccleak" in d else cc_line)
+    srv.append(cc_line)
     if "nogates" not in d:
         cli.insert(0, _gates(cli_gate).replace("RWM_STORE=1", "RWM_STORE=0") if "gatesdiff" in d else _gates(cli_gate))
-        srv.append(_gates(gate))
+        srv.insert(0, _gates(("1" if gate == "0" else "0") if "srvgateleak" in d else gate))
     ends = {"c": [], "s": []}
     cli_t = [round(CLI_DT * k, 3) for k in range(1, int(end / CLI_DT) + 1)]
     srv_t = [round(SRV_DT * k + 1.0, 3) for k in range(0, int(end / SRV_DT))]
@@ -105,7 +114,8 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
             back_t = back[e] if (dead_t is not None and "noback" not in d) else None
             dead = dead_t is not None and tk >= dead_t and (back_t is None or tk < back_t)
             came = back_t is not None and tk >= back_t
-            sat = (onset + 2.0 <= tk < ((restore if "dwellshort" in d else back_t + 0.2) if back_t is not None else restore + 30.0))
+            # np_act reads below np only while THIS end's leg is dead (its death verdict to its return): the sim's shape. An end that never dies keeps np_act (O1s c2s: the client none, the server one line, the death tick).
+            sat = dead_t is not None and ((onset + 2.0) if "dwellshort" in d else dead_t) <= tk < ((restore if "dwellshort" in d else back_t + 0.2) if back_t is not None else restore + 30.0)
             if "nonp" in d:
                 sat = False
             if "cap_other" in d and e == first:
