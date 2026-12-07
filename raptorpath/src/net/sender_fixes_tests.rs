@@ -154,3 +154,49 @@ fn fate_span_equals_the_window_when_the_repair_covers_the_window() {
     repair_fate_set_into(false, (3, 8), (3, 9), &m, &mut b);
     assert_eq!(a, b);
 }
+
+// ── batch-2 gauges: execution witnesses (`fsp=`, `tpc=`), printed only with the switch on ──
+
+fn fresh_state() -> super::emit_source::SenderState {
+    super::emit_source::SenderState::new(crate::fec::FecBackend::default(), 1200, 384, 2, false, false, 0.0, 0, 0)
+}
+
+/// `tpc` counts the calls the switch changed: at the packed shape (batching off) a warm cache inside the
+/// bound is a hit with the switch and a recompute without it; a cold cache is a recompute either way.
+#[test]
+fn tpc_counts_the_calls_the_switch_changed() {
+    use super::emit_burst::taper_cadence_moved;
+    let on = policy(ProtocolHint::Realtime, true);
+    assert!(!on.emit_batch_on);
+    assert!(taper_cadence_moved(&on, true, 1, 100, 50_000), "warm cache: switch off recomputes, on hits");
+    assert!(!taper_cadence_moved(&on, false, 0, 0, 50_000), "cold cache: both recompute");
+    let bulk = policy(ProtocolHint::Bulk, true);
+    assert!(bulk.emit_batch_on);
+    assert!(!taper_cadence_moved(&bulk, true, 1, 100, 50_000), "batching already on: the switch changes nothing");
+    let mut st = fresh_state();
+    st.note_taper_cadence(true);
+    st.note_taper_cadence(false);
+    assert_eq!((st.tpc_moved, st.tpc_calls), (1, 2));
+}
+
+/// `fsp` counts the repairs whose generated range is not the whole window.
+#[test]
+fn fsp_counts_the_repairs_generated_over_less_than_the_window() {
+    let mut st = fresh_state();
+    st.note_fate_span((3, 8), (3, 9));
+    assert_eq!((st.fsp_moved, st.fsp_repairs), (0, 1), "the repair covers the window");
+    st.note_fate_span((0, 9), (5, 10));
+    assert_eq!((st.fsp_moved, st.fsp_repairs), (1, 2));
+}
+
+/// Each token prints only with its own switch on; with both off the line gains nothing.
+#[test]
+fn switch_witness_tokens_print_only_with_the_switch_on() {
+    let mut st = fresh_state();
+    st.note_fate_span((0, 9), (5, 10));
+    st.note_taper_cadence(true);
+    assert_eq!(st.switch_witness_token(false, false), "");
+    assert_eq!(st.switch_witness_token(true, false), " fsp=1/1");
+    assert_eq!(st.switch_witness_token(false, true), " tpc=1/1");
+    assert_eq!(st.switch_witness_token(true, true), " fsp=1/1 tpc=1/1");
+}
