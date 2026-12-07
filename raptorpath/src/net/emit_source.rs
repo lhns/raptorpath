@@ -154,6 +154,13 @@ pub(crate) struct SenderState {
     pub taper_cache: Option<(f64, Option<(u64, u64)>, Duration)>,
     pub taper_cache_syms: usize,
     pub taper_cache_at_us: u64,
+    /// Switch witnesses (gauges; no decision reads them), counted only with the switch on:
+    /// `RWM_TAPER_CADENCE` (calls the switch changed / all calls), `RWM_FATE_SPAN` (repairs whose generated
+    /// range differs from the window / all repairs that reached the fate set).
+    pub tpc_moved: u64,
+    pub tpc_calls: u64,
+    pub fsp_moved: u64,
+    pub fsp_repairs: u64,
     /// Stage 1c: the cadenced repair rate every window-path reader shares
     /// (see [`RepairRateCache`] and [`cadenced_repair_rate`]).
     pub rate_cache: RepairRateCache,
@@ -201,6 +208,30 @@ pub(crate) struct SenderState {
 }
 
 impl SenderState {
+    /// One `taper_recompute_for` call under `RWM_TAPER_CADENCE`: `moved` when the switch changed its answer.
+    pub(crate) fn note_taper_cadence(&mut self, moved: bool) {
+        self.tpc_calls += 1;
+        self.tpc_moved += moved as u64;
+    }
+
+    /// One repair that reached the fate set under `RWM_FATE_SPAN`: `moved` when the generated range is not the window.
+    pub(crate) fn note_fate_span(&mut self, window: (u64, u64), generated: (u64, u64)) {
+        self.fsp_repairs += 1;
+        self.fsp_moved += (generated != (window.0, window.1 + 1)) as u64;
+    }
+
+    /// The sender `[DIAG]` witness tokens of the two switches, each only with its switch on (` fsp=`, ` tpc=`).
+    pub(crate) fn switch_witness_token(&self, fate_span: bool, taper_cadence: bool) -> String {
+        let mut t = String::new();
+        if fate_span {
+            t.push_str(&format!(" fsp={}/{}", self.fsp_moved, self.fsp_repairs));
+        }
+        if taper_cadence {
+            t.push_str(&format!(" tpc={}/{}", self.tpc_moved, self.tpc_calls));
+        }
+        t
+    }
+
     /// Build the sender's mutable state. Every initializer is pure (empty
     /// collections, zeroed counters, and the startup-pinned encoder); the two
     /// wall-clock stamps are passed in so the caller controls when in setup
@@ -256,6 +287,10 @@ impl SenderState {
             taper_cache: None,
             taper_cache_syms: 0,
             taper_cache_at_us: 0,
+            tpc_moved: 0,
+            tpc_calls: 0,
+            fsp_moved: 0,
+            fsp_repairs: 0,
             rate_cache: RepairRateCache::default(),
             shed_seqs: BTreeSet::new(),
             shed_total: 0, #[cfg(any(debug_assertions, feature = "test-seams"))] acct: Default::default(),
@@ -598,6 +633,16 @@ pub(crate) fn emit_source(
             src_send_ts_us.saturating_sub(st.taper_cache_at_us),
             TAPER_CACHE_MAX_AGE_US,
         );
+        if pol.taper_cadence {
+            let moved = super::emit_burst::taper_cadence_moved(
+                pol,
+                st.taper_cache.is_some(),
+                st.taper_cache_syms,
+                src_send_ts_us.saturating_sub(st.taper_cache_at_us),
+                TAPER_CACHE_MAX_AGE_US,
+            );
+            st.note_taper_cadence(moved);
+        }
         let (repair_rate, span_params) = if !taper_recompute {
             let (rr, span, rtt) = st.taper_cache.unwrap();
             st.taper_cache_syms += 1;
@@ -845,6 +890,9 @@ pub(crate) fn emit_source(
             let correction_path = {
                 let sched = &*ctx.scheduler;
                 if pol.reliable {
+                    if pol.fate_span {
+                        st.note_fate_span(st.encoder.window_span(), fate_range);
+                    }
                     super::repair_fate_set_into(
                         pol.fate_span,
                         st.encoder.window_span(),
