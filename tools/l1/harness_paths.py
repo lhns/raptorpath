@@ -20,9 +20,10 @@ seats (B = accbe909, M = rejoin-fix2, S = rejoin-fix3, the candidate), no build,
   early-crash              the engine ends the session before the death verdict window: REFUTED via `complete`      guard-blind   the named leg never dies on any S row: GUARD-BLIND
   not-shown                voids beyond the cap leave under the minimum of valid rows      truncated   a battery cut at LD_HARD: rc 124 from the timeout stub, TRUNCATED-ALL
   o1v-base-dies / o1v-refuted / o1v-revival   the flip's N = 1 stage: every B session dies inside the blackout (a reading), an S row whose legs never return (REFUTED), S rows that return by revival (gen 0, `swap` holds: via=revival)
-  r-refuted                every stage R S row at 0.7 x its goodput: stage R REFUTED, TSENDFINAL REFUTED, L2 FAILS on S, M holds: rejoin=MERGE-AS-FIX2 tsend=NO-MERGE      r-void-witness   a late T-send law on one S row: VOID-WITNESS, replaced, stage R still HOLDS
+  r-refuted                every stage R S row at 0.7 x its goodput: stage R REFUTED, TSENDFINAL REFUTED, L2 FAILS on S, M holds: rejoin=MERGE tsend=NO-MERGE      r-void-witness   a late T-send law on one S row: VOID-WITNESS, replaced, stage R still HOLDS
   fix-witness-live         one S row of O2 holds two rejoin candidates AFTER the restore (cands:2): the RJFIX witness reads LIVE (reported, no label moves)
-  o2s-client-never-died    the O2s S rows' client never dies: deaths and swap are not asked of it, the stage HOLDS      merge-as-fix2   S's CPU 1.4 x BL (L1 FAILS on S), M holds: MERGE-RULE rejoin=MERGE-AS-FIX2 tsend=NO-MERGE
+  o2s-client-never-died    the O2s S rows' client never dies: deaths and swap are not asked of it, the stage HOLDS      s-cpu-high   S's CPU 1.4 x BL (PROMOTION-S L1 FAILS), M holds: MERGE-RULE rejoin=MERGE tsend=NO-MERGE
+  m-cpu-high               M's CPU 1.4 x BL (the rejoin leg L1 FAILS): rejoin=NO-MERGE tsend=ASK        tsend-only-fails   an S-only outage clause failure (the first SR1 row returns late): arm=S REFUTED, arm=M HOLDS: rejoin=MERGE tsend=NO-MERGE
   capfix-live              the o1v B rows read fs_over > 0, every S row 0: CAPFIX o1v LIVE
   t-s-bringup-fail / t-s-incomplete / t-mixed-up / t-no-refusal-text / t-s-refused / t-both-bringup-fail / t-machine-leak   stage T's clauses on the stub tun_bulk.sh (STUB_TRJ): each breaks exactly its own clause
   scorer-fault             the scorers raise: ABORT-SCORE per stage, no label, REJOINFINAL UNKNOWN, MERGE-RULE ASK
@@ -298,7 +299,7 @@ HARNESS_PATHS = {
     "69c2": ("rehearse", "full", "c-met", "c-notmet", "c-qrn", "b-crash", "r4-crash", "budget", "hard-far", "order-missing", "order-incomplete", "rehearsal-nopass", "threshold-c"),
     "rejoin-3": ("rehearse", "full", "void-no-outage", "void-short", "void-stall", "void-harness", "void-machine", "refuted", "session-died", "not-shown", "truncated", "abort-budget", "budget", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing",
                  "pin-mismatch", "draw-mismatch", "seat-b-has-rj", "seat-s-no-rj", "seat-m-has-tsend", "seat-s-no-tsend", "no-rehearsal-run", "rehearsal-incomplete", "realtc-fail", "guard-blind", "early-crash", "scorer-fault", "o1v-base-dies", "o1v-refuted", "o1v-revival",
-                 "r-refuted", "r-void-witness", "fix-witness-live", "o2s-client-never-died", "merge-as-fix2", "capfix-live", "t-s-bringup-fail", "t-s-incomplete", "t-mixed-up", "t-no-refusal-text", "t-s-refused", "t-both-bringup-fail", "t-machine-leak"),
+                 "r-refuted", "r-void-witness", "fix-witness-live", "o2s-client-never-died", "s-cpu-high", "m-cpu-high", "tsend-only-fails", "capfix-live", "t-s-bringup-fail", "t-s-incomplete", "t-mixed-up", "t-no-refusal-text", "t-s-refused", "t-both-bringup-fail", "t-machine-leak"),
 }
 
 # The off-Bulk guard (guard-offbulk.md; loopdiag_offbulk.sh): its stub-run paths, kept apart from HARNESS_PATHS (test_harness_paths.py pins that table's plan set and path kinds). test_stubrun.py runs and checks both tables.

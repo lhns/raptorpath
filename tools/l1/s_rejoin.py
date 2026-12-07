@@ -30,7 +30,7 @@ Void rules (a void row is replaced under the stage's cap, never failed). One tok
     VOID-NO-OUTAGE   a stamp missing or a tc call rc != 0; a TERM-forced restore on a row that completed; S: no `[RJ]` death on the leg within onset + H + 2 ticks at the end the direction names; both arms: fewer than 2 [DIAG] lines
                      with np_act < np at that end (or, noted, at the other end), EXCEPT at O1s c2s (D = 8 s, one server tick of dead window): there the S rows' `[RJ]` death alone witnesses the outage and
                      the B rows are `unwitnessed` (reported, never void: B prints no [RJ] and the np line is at most one)
-Clauses, S rows only (any VALID scored S row violating one is REFUTED for the stage; M rows and B rows are REPORTED with the same numbers, M like S for every [RJ]-based reading; a B row that died after the blackout is reported, never void for that):
+Clauses, scored M and S rows alike (any VALID scored row violating one is REFUTED for ITS SEAT's label: each outage stage prints `REJOINSTAGE stage=<s> arm=M <label>` (the rejoin decision) and `arm=S <label>` (T-send's outage reading); B rows are REPORTED with the same numbers; a B row that died after the blackout is reported, never void for that):
     return    each end that saw the leg die (an end that never did is not asked, as sim_rejoin's assert_back_at) has it back: THAT END'S [DIAG] np_act (read at the end itself, from the onset on) is
               back to its pre-outage value (the sim's [LIVE] active), at or after the restore, within BACK_BOUND = T_a + 2 RTT_leg + 0.5 s of the restore, plus that end's own [RJ] sampling interval (measured)   [o2, o1s, o1v]
               At O1s c2s the dead window is one server tick, so the server's np_act may read below its pre-outage value on one line or none: there `return` = the first server [DIAG] at or after the restore that
@@ -808,20 +808,18 @@ def rjfix_line(stage, rows, seat="S"):
 
 def capfix_line(stage, rows):
     """`CAPFIX stage=<s> witness=LIVE|GUARD-BLIND ...` (REPORTED, never a clause): the store-cap fix (the cap must not jump to store_boot_cap when the last live path dies) is exercised where the client's only path dies (N = 1: O1s s2c, O1v).
-    LIVE iff at least one B row whose client dies reads fs_over > 0 (the unfixed fallback burst) while every seat-S row of the stage reads fs_over 0. At the two-leg stages the client's last path never dies: GUARD-BLIND by construction."""
+    LIVE iff at least one B row whose client dies reads fs_over > 0 (the unfixed fallback burst) while every M row and every S row of the stage reads fs_over 0. At the two-leg stages the client's last path never dies: GUARD-BLIND by construction."""
     if stage not in ("o1s", "o1v"):
-        return f"CAPFIX stage={stage} witness=GUARD-BLIND b_rows=0/0 b_fs_over=0 s_rows=0 s_fs_over=0 (N = 2: the client keeps a live path)"
+        return f"CAPFIX stage={stage} witness=GUARD-BLIND b_rows=0 b_fs_over=0 m_rows=0 m_fs_over=0 s_rows=0 s_fs_over=0 (N = 2: the client keeps a live path)"
     brows = [r for r in rows if r.get("seat") == "B" and (r.get("rep_vals") or {}).get("capfix")]
+    mrows = [r for r in rows if r.get("seat") == "M"]
     srows = [r for r in rows if r.get("seat") == "S"]
     bpos = [r for r in brows if _fs_over(r) > 0]
+    mpos = [r for r in mrows if _fs_over(r) > 0]
     spos = [r for r in srows if _fs_over(r) > 0]
-    live = bool(bpos) and bool(srows) and not spos
-    return f"CAPFIX stage={stage} witness={'LIVE' if live else 'GUARD-BLIND'} b_rows={len(brows)} b_fs_over={len(bpos)} s_rows={len(srows)} s_fs_over={len(spos)}"
-
-
-def m_refuted_lines(stage, rows):
-    """`M-REFUTED stage=<s> arm=.. s<seed> r<rep> fails=..` per VALID M row that fails a clause (the middle arm's evidence feeds the merge rule: it is not a label of the stage)."""
-    return [f"M-REFUTED stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} fails={','.join(r['fails'])}" for r in rows if r.get("seat") == "M" and r["status"] == "VALID" and r["fails"]]
+    live = bool(bpos) and bool(srows) and bool(mrows) and not spos and not mpos
+    return (f"CAPFIX stage={stage} witness={'LIVE' if live else 'GUARD-BLIND'} b_rows={len(brows)} b_fs_over={len(bpos)} m_rows={len(mrows)} m_fs_over={len(mpos)} "
+            f"s_rows={len(srows)} s_fs_over={len(spos)}")
 
 
 def tsend_echo_line(stage, rows):
@@ -833,10 +831,10 @@ def tsend_echo_line(stage, rows):
     return f"TSEND-ECHO stage={stage} " + " ".join(out) + " expected=S:all,M:none,B:none"
 
 
-def stage_label(stage, rows):
+def stage_label(stage, rows, seat="S"):
     """-> (label, reasons). The 4.4 order inside the stage: REFUTED if any valid scored S row violates a clause; GUARD-BLIND if a clause's witness was not live (UNKNOWN) on enough valid scored rows
     that the clause cannot be read, or if the named leg never died on a scored row and no scored row is valid (the stage's S rows are VOID-NO-OUTAGE for it); NOT SHOWN if a scored arm lacks its minimum of valid rows; else HOLDS."""
-    scored_arms = pr.SCORED_ARMS[stage]
+    scored_arms = pr.scored_arms(stage, seat)      # one label per SEAT: M's scored arms are the rejoin decision, S's are T-send's outage reading
     g = _arm_groups(stage, rows)
     ref = [f"{a} s{r['seed']} r{r['rep']}: {','.join(r['fails'])}" for a in scored_arms for r in g[a] if r["status"] == "VALID" and r["verdict"] == "REFUTED"]
     if ref:
@@ -858,8 +856,8 @@ def stage_label(stage, rows):
     short = [f"{a} {sum(1 for r in g[a] if r['status'] == 'VALID')} valid of {len(g[a])} (minimum {need})" for a in scored_arms if sum(1 for r in g[a] if r["status"] == "VALID") < need]
     if short:
         return "NOT SHOWN", short
-    stop = fs_over_rows(rows)
-    if stop:      # a STOP on any seat-S row run, a void included: PASS is withheld (the stack's rule restricted to the candidate's seat; M and B are only reported)
+    stop = fs_over_rows(rows, (seat,))
+    if stop:      # a STOP on any row of the label's own seat, a void included: PASS is withheld (the stack's rule; a seat's own rows stop its own label, B is only reported)
         return "NOT SHOWN", ["STOP: fs_over > 0 on " + ", ".join(stop) + " (the gate leaked past its cap): HOLDS is withheld"]
     return "HOLDS", []
 
@@ -883,7 +881,7 @@ def exact_sign_flip_p(deltas):
 PAIR_METRICS = {"completed": lambda r: 1 if r.get("completed") else 0,
                 "returned": lambda r: 1 if any((r["rep_vals"].get(e) or {}).get("back") is not None for e in "cs") else 0,
                 "swapped": lambda r: 1 if any((r["rep_vals"].get(e) or {}).get("swap") is not None for e in "cs") else 0}
-PAIRS = {"o2": (("SR1", "BR1"), ("SR1", "MR1")), "o2s": (("S", "B"), ("S", "M")), "o1s": (("S-c2s", "B-c2s"), ("S-s2c", "B-s2c"), ("S-c2s", "M-c2s"), ("S-s2c", "M-s2c")), "o1v": (("S", "B"), ("S", "M"))}
+PAIRS = {"o2": (("SR1", "BR1"), ("MR1", "BR1"), ("SR1", "MR1")), "o2s": (("S", "B"), ("M", "B"), ("S", "M")), "o1s": (("S-c2s", "B-c2s"), ("S-s2c", "B-s2c"), ("M-c2s", "B-c2s"), ("M-s2c", "B-s2c"), ("S-c2s", "M-c2s"), ("S-s2c", "M-s2c")), "o1v": (("S", "B"), ("M", "B"), ("S", "M"))}
 
 
 def pair_rows(stage, rows):
@@ -989,17 +987,20 @@ def score(plan_id, ledger, out=sys.stdout):
             w(f"REJOINTRACE stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} fails={','.join(r['fails'])} ({len(r['trace'])} lines)")
             for ln in r["trace"]:
                 w(ln)
-    label, why = stage_label(stage, rows)
-    if cut and label == "HOLDS":
-        label, why = "NOT SHOWN", ["TRUNCATED at LD_HARD"]
+    labels = {}
+    for sd_ in ("M", "S"):      # two labels per outage stage: M's is the rejoin decision, S's is T-send's outage reading, each over that seat's scored arms
+        lab_, why_ = stage_label(stage, rows, sd_)
+        if cut and lab_ == "HOLDS":
+            lab_, why_ = "NOT SHOWN", ["TRUNCATED at LD_HARD"]
+        labels[sd_] = (lab_, why_)
     w(rjfix_line(stage, rows, "S"))      # reported, never part of the label: whether the rejoin fix's displacement race was ever exercised (cands >= 2 on a valid S row)
     w(rjfix_line(stage, rows, "M"))
     w(capfix_line(stage, rows))
-    for ln in m_refuted_lines(stage, rows):
-        w(ln)
     w(fsover_report(stage, rows))
     w(tsend_echo_line(stage, rows))
-    w(f"REJOINSTAGE stage={stage} {label}" + (" -- " + "; ".join(why) if why else ""))
+    for sd_ in ("M", "S"):
+        lab_, why_ = labels[sd_]
+        w(f"REJOINSTAGE stage={stage} arm={sd_} {lab_}" + (" -- " + "; ".join(why_) if why_ else ""))
     return 0
 
 
@@ -1098,14 +1099,13 @@ def _num(x):
 
 
 def _legs(rs, texts, arm_re, who):
-    """-> {L1..L4: (HOLDS | FAILS | UNKNOWN, detail)} for ONE arm (`S` or `M`): L1 client CPU per GB against BL, L2 Realtime goodput against BL, L3 every valid row of the arm completes (stage T's transfers for S, stage R's rows,
-    the outage stages' `complete`; SR99 never counts), L4 no valid stage R row of the arm below COLLAPSE_FRAC x BL's median goodput."""
+    """-> {L1..L4: (HOLDS | FAILS | UNKNOWN, detail)} for ONE arm (`S` or `M`): L1 client CPU per GB against BL, L2 Realtime goodput against BL, L3 every valid row of the arm completes (stage T's transfers, which run on S, count for
+    both arms; stage R's rows; the outage stages' `complete`), L4 no valid stage R row of the arm below COLLAPSE_FRAC x BL's median goodput."""
     out = {}
     pre = who.lower()
     cpu = rs.get("cpu", {})
     x = _num(cpu.get(f"{pre}_over_bl"))
-    other = f"S/M={cpu.get('s_over_m', 'NA')} reported" if who == "S" else f"S/M={cpu.get('s_over_m', 'NA')} reported"
-    out["L1"] = ("UNKNOWN" if x is None else ("HOLDS" if x <= CPU_BOUND else "FAILS"), f"client CPU per GB median {who}/BL={cpu.get(pre + '_over_bl', 'NA')} (bound {CPU_BOUND}), {other}")
+    out["L1"] = ("UNKNOWN" if x is None else ("HOLDS" if x <= CPU_BOUND else "FAILS"), f"client CPU per GB median {who}/BL={cpu.get(pre + '_over_bl', 'NA')} (bound {CPU_BOUND}), S/M={cpu.get('s_over_m', 'NA')} reported")
     gp = rs.get("goodput" if who == "S" else "goodput_m", {})
     r = _num(gp.get("ratio"))
     out["L2"] = ("UNKNOWN" if r is None else ("HOLDS" if r >= GOODPUT_BOUND else "FAILS"), f"Realtime goodput median {who}/BL={gp.get('ratio', 'NA')} (bound {GOODPUT_BOUND}) over {gp.get('pairs', 0)} pairs")
@@ -1121,109 +1121,107 @@ def _legs(rs, texts, arm_re, who):
             continue
         cl = []
         for tx in texts:
-            if st == pr.T_STAGE:
-                if who == "S":      # every S transfer finished: reps_done a/b with a == b on each S invocation (the relative `completes` clause would pass a rep both seats lost); M never runs stage T
-                    cl += [("S transfers", "ok" if (a_ == b_ and int(b_) > 0) else "FAIL") for a_, b_ in re.findall(r"^REJOINROW stage=t seat=S hint=\S+ reps_done=(\d+)/(\d+) ", tx, re.M)]
+            if st == pr.T_STAGE:      # every S transfer finished (stage T runs seats B and S): reps_done a/b with a == b on each S invocation (the relative `completes` clause would pass a rep both seats lost)
+                cl += [("S transfers", "ok" if (a_ == b_ and int(b_) > 0) else "FAIL") for a_, b_ in re.findall(r"^REJOINROW stage=t seat=S hint=\S+ reps_done=(\d+)/(\d+) ", tx, re.M)]
             else:      # the VALID rows of the arm only: a row voided post hoc keeps its clauses in the score file
                 valid = set(re.findall(r"^REJOINROW stage=%s arm=(\S+) s(\S+) r(\S+) status=VALID " % st, tx, re.M))
-                cl += [(a_, v_) for a_, sd_, rp_, v_ in re.findall(r"^REJOINCLAUSE stage=%s arm=(%s\S*) s(\S+) r(\S+) complete=(ok|FAIL|UNKNOWN) " % (st, arm_re), tx, re.M) if (a_, sd_, rp_) in valid and a_ != "SR99"]
+                cl += [(a_, v_) for a_, sd_, rp_, v_ in re.findall(r"^REJOINCLAUSE stage=%s arm=(%s\S*) s(\S+) r(\S+) complete=(ok|FAIL|UNKNOWN) " % (st, arm_re), tx, re.M) if (a_, sd_, rp_) in valid]
         if not cl:
-            if not (st == pr.T_STAGE and who == "M"):
-                unread.append(st)
+            unread.append(st)
         for wh, v in cl:
             if v == "FAIL":
                 bad.append(f"{st}: {wh} did not complete")
             elif v != "ok":
                 unread.append(f"{st}:{wh}")
-    out["L3"] = ("FAILS" if bad else ("UNKNOWN" if unread else "HOLDS"), ("; ".join(bad) or ("unread: " + ",".join(sorted(set(unread))) if unread else f"every valid {who} row completed (T transfers, R without dnf, outage `complete`; SR99 excluded)")))
+    out["L3"] = ("FAILS" if bad else ("UNKNOWN" if unread else "HOLDS"), ("; ".join(bad) or ("unread: " + ",".join(sorted(set(unread))) if unread else f"every valid {who} row completed (T's S transfers, R without dnf, outage `complete`)")))
     l4 = rs.get("l4", {})
     col, fl = _num(l4.get("collapse" if who == "S" else "m_collapse")), _num(l4.get("floor"))
     out["L4"] = ("UNKNOWN" if col is None or fl is None else ("HOLDS" if col == 0 else "FAILS"), f"valid {who} rows of stage R below {COLLAPSE_FRAC} x BL's median goodput ({l4.get('floor', 'NA')} Mbit/s): {l4.get('collapse' if who == 'S' else 'm_collapse', 'NA')}")
     return out
 
 
-def promotion(texts, labels):
-    """-> (legs_S, legs_M, rejoin, tsend, why). legs_S / legs_M are the four promotion legs read on the arm S (rejoin-fix3 with T-send) and on the arm M (rejoin-fix2), each against BL (the old main machine).
-    MERGE-RULE: rejoin=NO-MERGE if any rejoin stage is REFUTED or any valid M outage row fails a clause (`M-REFUTED`: the evidence is S's stage clauses AND M's outage clauses); else, if L1-L4 hold on S and stage R is not REFUTED,
-    rejoin=MERGE (tsend=MERGE if stage R HOLDS, else ASK); else (an L fails on S, or R is REFUTED) the same four legs are read on M: all hold -> rejoin=MERGE-AS-FIX2 with tsend=NO-MERGE, any fails -> NO-MERGE,
-    any UNKNOWN in the deciding set -> ASK. A stage label this scorer does not print (a scorer fault) is ASK."""
+def _aggregate(labels):
+    """The session label of a list of stage labels (None = unread): REFUTED if any is; else UNKNOWN if any is not one this scorer prints (a name the aggregator does not know is never HOLDS) or a scorer fault; else NOT SHOWN if a stage
+    is unread or reads NOT SHOWN (GUARD-BLIND outranks it); else GUARD-BLIND, else HOLDS."""
+    vals = [x for x in labels if x is not None]
+    if "REFUTED" in vals:
+        return "REFUTED"
+    if any(v not in LABELS for v in vals):
+        return "UNKNOWN"
+    if len(vals) != len(labels) or "NOT SHOWN" in vals:
+        return "NOT SHOWN" if "GUARD-BLIND" not in vals else "GUARD-BLIND"
+    return "GUARD-BLIND" if "GUARD-BLIND" in vals else "HOLDS"
+
+
+def promotion(texts, rejoin_label, tsend_label, r_label):
+    """-> (legs_M, legs_S, rejoin, tsend, why). The REJOIN legs L1-L4 are read on the arm M (rejoin-fix2: the rejoin decision), T-send's on the arm S, each against BL (the old main machine).
+    rejoin = NO-MERGE if REJOINFINAL is REFUTED or a leg on M fails; ASK if REJOINFINAL is a label this scorer does not print or a leg on M is UNKNOWN; else MERGE.
+    tsend = NO-MERGE if TSENDFINAL or stage R is REFUTED or a leg on S fails; MERGE iff rejoin is MERGE, TSENDFINAL is not REFUTED, stage R HOLDS and every leg on S holds; else ASK."""
     rs = {}
     for tx in texts:
         for ln in tx.splitlines():
             m = re.match(r"RSTAGE (\w+) (.*)$", ln)
             if m:
                 rs[m.group(1)] = _kv(m.group(2))
-    ls, lm = _legs(rs, texts, "S", "S"), _legs(rs, texts, "M", "M")
-    stages = [s for s in pr.SESSION[pr.SESSION_NAME] if s != pr.R_STAGE]
-    rejoin_labels = [labels.get(s) for s in stages]
-    rl = labels.get(pr.R_STAGE)
-    m_ref = [ln for tx in texts for ln in tx.splitlines() if ln.startswith("M-REFUTED stage=")]
-    vs, vm = [v for v, _ in ls.values()], [v for v, _ in lm.values()]
-    why = ""
-    if any(x == "REFUTED" for x in rejoin_labels) or m_ref:
-        rj, why = "NO-MERGE", ("a rejoin stage is REFUTED" if any(x == "REFUTED" for x in rejoin_labels) else f"{len(m_ref)} valid M outage row(s) fail a clause (M-REFUTED)")
-        ts = "NO-MERGE" if rl == "REFUTED" else "ASK"
-    elif any(x is not None and x not in LABELS for x in rejoin_labels) or (rl is not None and rl not in LABELS):
-        rj, ts, why = "ASK", "ASK", "a stage label this scorer does not print (a scorer fault)"
-    elif "FAILS" not in vs and rl != "REFUTED":
-        if "UNKNOWN" in vs:
-            rj, ts, why = "ASK", "ASK", "an L reading on S could not be made"
-        else:
-            rj, ts, why = "MERGE", ("MERGE" if rl == "HOLDS" else "ASK"), "L1-L4 hold on S and stage R is not REFUTED"
-    elif "FAILS" in vm:
-        rj, ts, why = "NO-MERGE", ("NO-MERGE" if rl == "REFUTED" else "ASK"), "an L fails on S (or stage R is REFUTED) and an L fails on M too"
-    elif "UNKNOWN" in vm:
-        rj, ts, why = "ASK", "ASK", "an L reading on M could not be made"
+    lm, ls = _legs(rs, texts, "M", "M"), _legs(rs, texts, "S", "S")
+    vm, vs = [v for v, _ in lm.values()], [v for v, _ in ls.values()]
+    if rejoin_label == "REFUTED" or "FAILS" in vm:
+        rj, why = "NO-MERGE", ("REJOINFINAL is REFUTED" if rejoin_label == "REFUTED" else "a rejoin leg fails on M")
+    elif rejoin_label == "UNKNOWN" or "UNKNOWN" in vm:
+        rj, why = "ASK", ("a stage label this scorer does not print (a scorer fault)" if rejoin_label == "UNKNOWN" else "a leg on M could not be read")
     else:
-        rj, ts, why = "MERGE-AS-FIX2", "NO-MERGE", "an L fails on S (or stage R is REFUTED) and L1-L4 hold on M: the rejoin fix without T-send"
-    return ls, lm, rj, ts, why
+        rj, why = "MERGE", "no REJOINFINAL REFUTED and L1-L4 hold on M"
+    if tsend_label == "REFUTED" or r_label == "REFUTED" or "FAILS" in vs:
+        ts = "NO-MERGE"
+    elif rj == "MERGE" and r_label == "HOLDS" and "UNKNOWN" not in vs and tsend_label in LABELS:
+        ts = "MERGE"
+    else:
+        ts = "ASK"
+    return lm, ls, rj, ts, why
 
 
 def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
-    """The session's label from the stage score files: over the five REJOIN stages (T and the four outage stages; stage R is the T-send claim, below): REFUTED if any stage is; else UNKNOWN if any stage's label is not one this scorer
-    prints (a name the aggregator does not know is never HOLDS) or a scorer fault (ABORT-SCORE); else NOT SHOWN if a stage is unread; else GUARD-BLIND, NOT SHOWN, HOLDS in that order. Then TSENDFINAL (stage R's label), RJFIX-SUMMARY and
-    CAPFIX-SUMMARY (the per-stage fix witnesses), the PROMOTION legs L1-L4 on S and on M and the MERGE-RULE (rejoin, tsend)."""
+    """The session lines from the stage score files. Each outage stage prints two labels (`arm=M`: the rejoin decision, `arm=S`: T-send's outage reading); a stage line without `arm=` at an outage stage is the old format and reads
+    UNKNOWN. REJOINFINAL = stage T + the M labels of the four outage stages; TSENDFINAL = stage R + the S labels. Then RJFIX-SUMMARY / CAPFIX-SUMMARY, the PROMOTION legs L1-L4 on M (PROMOTION) and on S (PROMOTION-S) and the MERGE-RULE."""
     texts = _stage_texts(paths)
-    labels, fixw, capw = {}, {}, {}
+    lab, fixw, capw = {}, {}, {}
     for tx in texts:
         for ln in tx.splitlines():      # a stage that never started (ABORT-BUDGET) has no score file: it reads UNREAD, never HOLDS
-            m = re.match(r"REJOINSTAGE stage=(\S+) (.+?)(?: -- .*)?$", ln)
+            m = re.match(r"REJOINSTAGE stage=(\S+) (?:arm=(\S+) )?(.+?)(?: -- .*)?$", ln)
             if m:
-                labels[m.group(1)] = m.group(2).strip()
+                st, arm, lb = m.group(1), m.group(2), m.group(3).strip()
+                if st in (pr.T_STAGE, pr.R_STAGE):
+                    lab[(st, None)] = lb
+                else:
+                    lab[(st, arm if arm in ("M", "S") else "?")] = lb if arm in ("M", "S") else "UNKNOWN"
             m = re.match(r"ABORT-SCORE stage=(\S+)", ln)
             if m:
-                labels[m.group(1)] = "ABORT-SCORE"
-            m = re.match(r"RJFIX stage=(\S+) witness=(\S+)", ln)
+                for a_ in (None, "M", "S"):
+                    lab[(m.group(1), a_)] = "ABORT-SCORE"
+            m = re.match(r"RJFIX(-M)? stage=(\S+) witness=(\S+)", ln)
             if m:
-                fixw[m.group(1)] = m.group(2)
+                fixw[(m.group(2), "M" if m.group(1) else "S")] = m.group(3)
             m = re.match(r"CAPFIX stage=(\S+) witness=(\S+)", ln)
             if m:
                 capw[m.group(1)] = m.group(2)
-    stages = [s for s in pr.SESSION[session] if s != pr.R_STAGE]
-    want = set(stages)
-    mine = {s: labels[s] for s in stages if s in labels}
-    vals = list(mine.values())
-    if "REFUTED" in vals:
-        lab = "REFUTED"
-    elif any(v not in LABELS for v in vals):
-        lab = "UNKNOWN"
-    elif set(mine) != want or "NOT SHOWN" in vals:
-        lab = "NOT SHOWN" if "GUARD-BLIND" not in vals else "GUARD-BLIND"
-    elif "GUARD-BLIND" in vals:
-        lab = "GUARD-BLIND"
-    else:
-        lab = "HOLDS"
-    print(f"REJOINFINAL {lab} " + " ".join(f"{s}={labels.get(s, 'UNREAD')}" for s in stages), file=out)
-    rl = labels.get(pr.R_STAGE)
-    tl = "NOT SHOWN" if rl is None else (rl if rl in LABELS else "UNKNOWN")
-    print(f"TSENDFINAL {tl} r={rl or 'UNREAD'}", file=out)
-    print("RJFIX-SUMMARY " + " ".join(f"{s}={fixw.get(s, 'UNREAD')}" for s in stages if s != pr.T_STAGE), file=out)
-    print("CAPFIX-SUMMARY " + " ".join(f"{s}={capw.get(s, 'UNREAD')}" for s in stages if s != pr.T_STAGE), file=out)
-    ls, lm, rj, ts, why = promotion(texts, labels)
+    outage = [s for s in pr.SESSION[session] if s not in (pr.T_STAGE, pr.R_STAGE)]
+
+    def seat_label(st, seat):
+        return "UNKNOWN" if ((st, "?") in lab and (st, seat) not in lab) else lab.get((st, seat))
+
+    m_labels = [lab.get((pr.T_STAGE, None))] + [seat_label(s, "M") for s in outage]
+    s_labels = [lab.get((pr.R_STAGE, None))] + [seat_label(s, "S") for s in outage]
+    rj_lab, ts_lab = _aggregate(m_labels), _aggregate(s_labels)
+    print(f"REJOINFINAL {rj_lab} t={m_labels[0] or 'UNREAD'} " + " ".join(f"{s}={m_labels[1 + i] or 'UNREAD'}" for i, s in enumerate(outage)), file=out)
+    print(f"TSENDFINAL {ts_lab} r={s_labels[0] or 'UNREAD'} " + " ".join(f"{s}={s_labels[1 + i] or 'UNREAD'}" for i, s in enumerate(outage)), file=out)
+    for seat in ("M", "S"):
+        print(f"RJFIX-SUMMARY seat={seat} " + " ".join(f"{s}={fixw.get((s, seat), 'UNREAD')}" for s in outage), file=out)
+    print("CAPFIX-SUMMARY " + " ".join(f"{s}={capw.get(s, 'UNREAD')}" for s in outage), file=out)
+    lm, ls, rj, ts, why = promotion(texts, rj_lab, ts_lab, lab.get((pr.R_STAGE, None)))
     for k in ("L1", "L2", "L3", "L4"):
-        print(f"PROMOTION L{k[1]} {ls[k][0]} {ls[k][1]}", file=out)
+        print(f"PROMOTION L{k[1]} {lm[k][0]} {lm[k][1]}", file=out)
     for k in ("L1", "L2", "L3", "L4"):
-        print(f"PROMOTION-M L{k[1]} {lm[k][0]} {lm[k][1]}", file=out)
+        print(f"PROMOTION-S L{k[1]} {ls[k][0]} {ls[k][1]}", file=out)
     print(f"MERGE-RULE rejoin={rj} tsend={ts} ({why})", file=out)
     return 0
 
