@@ -1313,6 +1313,8 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
         cli, srv = setd(cli), setd(srv)
     if newm and seat == "CAND" and "fsover" in bad:      # the gate leaked its bound on a CAND row (fs_over > 0): a STOP row, not a void
         cli = [ln.replace("fs_over=0", "fs_over=3") if ln.startswith("[HOFF]") else ln for ln in cli]
+    if os.environ.get("STUB_B2") == "1":
+        cli, srv = gen_b2(cli, srv, plan, seat, bad, nbytes)
     mult = 1.5 if (seat == "CAND" and "lossout" in bad) else 1.0
     cli = [re.sub(r"plc=[\d.]+", lambda m: "plc=%.4f" % (0.025 * mult), ln) if ln.startswith("[DIAG]") else ln for ln in cli]
     drv = [re.sub(r"egress_dgrams=\d+", "egress_dgrams=100000", re.sub(r"netem_sent_dgrams=\d+", "netem_sent_dgrams=100000", re.sub(r"lost=\d+ loss=[\d.]+", "lost=2500 loss=0.025000", ln))) if "[TRUTH]" in ln else ln for ln in drv]
@@ -1322,6 +1324,48 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     cc = 1.2 if (seat == "CAND" and "tradecpu" in bad and plan == "obA" and fam == "c2") else cm
     drv = [re.sub(r"CPUSRV=([\d.]+)s CPUCLI=([\d.]+)s", lambda m: "CPUSRV=%.2fs CPUCLI=%.2fs" % (float(m.group(1)) * cm, float(m.group(2)) * cc), ln) if "CPUSRV=" in ln else ln for ln in drv]
     return cli, srv, drv
+
+
+# ── batch 2 (the draft registration of 2026-12-07; STUB_B2=1): what the new builds print on top of gen_ob's rows. Every arm prints the T-send gauge on its [SPAN] lines (rsat and ` tsend=x<x>`), except B0
+# (RWM_RATE_TSEND=0); an S-1 / S row prints the switch counters of the switches its env turned on (qidr / qnfs on [QCC], qwa on [HOFF], fsp / tpc on [DIAG]) and S prints reorder_refused on the server's [CTLD];
+# a stage-D row prints no [DIAG] / [HOFF]; a stage-TF row's server prints the receiver [LAT] lines of the frame phase; an E row's sender has sent the whole object. STUB_BAD_OB additions: notsend (B prints no
+# tsend token), tsendleak (B0 prints one), blindqwa (qwa reads 0), refused (reorder_refused 3 on S). ──
+def gen_b2(cli, srv, plan, seat, bad, nbytes):
+    env = os.environ
+    tsend0 = env.get("RWM_RATE_TSEND") == "0"
+    on = lambda k: env.get(k) == "1"      # noqa: E731
+    k_ = [0]
+    out = []
+    for ln in cli:
+        if ln.startswith("[SPAN]"):
+            ln += " rsat=0.900"
+            if (not tsend0 and not ("notsend" in bad and seat == "BASE")) or ("tsendleak" in bad and tsend0):
+                ln += " tsend=x120/h30/s80"
+        elif ln.startswith("[QCC]") and (on("RWM_BBRRS_IDLE_RESTART") or on("RWM_BBRRS_PROBERTT_NOFULL")):
+            k_[0] += 1
+            ln += " qidr=%d qnfs=0" % k_[0]
+        elif ln.startswith("[HOFF]") and on("RWM_HOFF_QWIN_AFTER"):
+            k_[0] += 1
+            ln += " qwa=%d/%d" % (0 if "blindqwa" in bad else k_[0], 100 + k_[0])
+        elif ln.startswith("[DIAG]"):
+            k_[0] += 1
+            if on("RWM_FATE_SPAN"):
+                ln += " fsp=%d/%d" % (k_[0], 10 + k_[0])
+            if on("RWM_TAPER_CADENCE"):
+                ln += " tpc=%d/%d" % (k_[0], 10 + k_[0])
+        out.append(ln)
+    cli = out
+    if plan == "obE":      # the contract's end: the sender has sent the whole object (its last [DIAG] cum= source count)
+        last = max((i for i, ln in enumerate(cli) if ln.startswith("[DIAG]")), default=None)
+        if last is not None:
+            cli[last] = re.sub(r"cum=\d+/", "cum=%d/" % (int(nbytes) // 494 + 10), cli[last], count=1)
+    if plan == "obTF":      # the receiver's per-symbol frame wait: the lead-in ends at n = 71 000, the frame phase delivers 40 000 symbols; B and B0 read alike
+        srv = srv + ["[LAT] site=receiver n=71000 ax_n=71000 ax_sum=142000000 rwxp_sum=71000000 rwsp_sum=0 rwrep_sum=0", "[LAT] site=receiver n=111000 ax_n=111000 ax_sum=222000000 rwxp_sum=111000000 rwsp_sum=0 rwrep_sum=0"]
+    if seat == "CAND":
+        srv = srv + ["[CTLD] t=%d.0s ctl=1 reorder_refused=%d" % (t, 3 if "refused" in bad else 0) for t in (5, 10)]
+    if plan == "obD":
+        cli, srv = diags69(cli, srv)
+    return cli, srv
 
 
 # ── the stack session (plan_stack.py / s_stack.py): gen_ob's rows plus the [HOFF] lines of both seats (BASE and BASE2 print gate=off, CAND gate=on only under RWM_HOFF_GATE=1; the timer fields only under RWM_HOFF_TIMER_WANTED=1) and
@@ -1645,7 +1689,7 @@ def main(argv):
         cli, srv, drv = gen63(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc"):
         cli, srv, drv = gen69b(cli, srv, drv, nbytes, fam, _hint)
-    elif plan in ("obA", "obR", "obP", "obM", "obL", "obE", "obC"):      # the off-Bulk guard
+    elif plan in ("obA", "obR", "obP", "obM", "obL", "obE", "obC", "obD", "obTF", "obTH"):      # the off-Bulk guard
         cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"):      # the stack session
         cli, srv, drv = gen_stack(cli, srv, drv, nbytes, fam, _hint)
