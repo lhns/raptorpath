@@ -93,7 +93,7 @@ Shape check:
 | (a) RTpropᵢ | measured, **dishonest** (E03: a 10 s minimum of a loop that never drains) |
 | q(δ) | cited: RFC 8289 §3.2, 5–10 % of RTT; the affine map onto b(δ) is declared |
 | floor 10 | resource bound, derived (max of anchor samples × cadence and RFC 6928 IW); gauge `[SUMCAP] floor=` |
-| knee 2048 per path | resource bound; its value is a stale static sweep (2026-07-14). **No current provenance** |
+| knee 2048 per path | resource bound; its value is a stale static sweep (2026-07-14). ~~**No current provenance**~~ *(2026-12-07: declared by the owner, paper Section 6.1: `5cace520`, c7, N = 2, 1024 → 103, 2048 → 123, 4096 → 141, 8192 → 144 Mbit/s; good to a factor of two, stale, N ≥ 3 open (`store-pool-n3`); not a memory limit. E03, E04 stay DISHONEST-INPUT, the store law stays open)* |
 | boot 128 | **none** ("a fit to one cell", §11.2); no gauge |
 | (b) T̂ᵢ, T̂minᵢ, wᵢ | measured by a 250 ms window sampler. **No engine source on main** (`slaw-gauge` only) |
 | (b) F̂ᵢ, Φᵢ | F̂: candidate C (median of the K lowest-store window minima), not adopted; E13, E14 convicted. The ½ in Φ: derived from symmetric shaping, **untested** off it |
