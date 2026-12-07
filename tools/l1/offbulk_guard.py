@@ -19,6 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import guard_stages as gs  # noqa: E402
+import offbulk_b2 as b2  # noqa: E402
 import offbulk_family as fam  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
 import plan_offbulk as po  # noqa: E402
@@ -67,6 +68,38 @@ def _base_repair(rows):
     return "ok"
 
 
+def b2_lines(reg, res, stages):
+    """Batch 2's lines (draft 3, 6, 7), all after the family's: a blind switch member (`GUARD-BLIND-<member>`), the identity member's reading (M7) and its `reorder_refused` findings, the T-send witness count, stage E on plain
+    rows (E report, T-complete, R2 pairs), the TF / TH / D reports and the B0 identity variant at A c2 and E. Reported readings never enter the family."""
+    L = []
+    for m in res.members:
+        if m.get("identity"):
+            continue
+        if res.member_cells.get(m["name"], {}).get("blind"):
+            cells_ = next((x.get("cells") for x in reg["members"] if x["name"] == m["name"]), None)
+            L.append("GUARD-BLIND-%s %s" % (m["name"], "cells=none (blind by construction: no cell is predicted to act; no row is voided)" if not cells_ else "no listed cell reads field 1 > 0 on every live S row: %s" % ",".join("%s:%s" % kv for kv in sorted(m["reads"].items()) if isinstance(kv[1], tuple) or True)))
+    for nm, im in sorted(res.identity.items()):
+        L.append("GUARD-IDENTITY %s verdict=%s against=%s threshold=%s moved=%s reads=%d" % (nm, im["verdict"], im["against"], fp(im["threshold"], 5), ",".join(im["moved"]) or "none", len(im["reads"])))
+        for pool, clause, p in im["reads"]:
+            L.append("GUARD-IDENTITY-READ %s %s %s p2=%s" % (nm, pool, clause, fp(p, 5)))
+        for r_ in im["refused"]:
+            L.append("GUARD-FINDING reorder_refused>0 stage=%s cell=%s seed=%s rep=%s n=%s (the bound bound on the VM: read with this row)" % r_)
+    ts = [r for rows in stages.values() for r in rows if r.get("arm") in ("B", "B0") and r.get("stage") not in ("D", "C")]
+    if ts:
+        L.append("GUARD-TSEND-ECHO B=%d/%d B0=%d/%d (rows with a ` tsend=` token / live rows; expected B all, B0 none)" % (
+            sum(1 for r in ts if r["arm"] == "B" and r.get("status") == "LIVE" and (r.get("tsend_any") or r.get("tsend"))), sum(1 for r in ts if r["arm"] == "B" and r.get("status") == "LIVE"),
+            sum(1 for r in ts if r["arm"] == "B0" and r.get("status") == "LIVE" and (r.get("tsend_any") or r.get("tsend"))), sum(1 for r in ts if r["arm"] == "B0" and r.get("status") == "LIVE")))
+    if stages.get("E"):
+        L += b2.e_report(stages["E"])["lines"]
+    for s_, f in (("TF", b2.tf_report), ("TH", b2.th_report), ("D", b2.d_report)):
+        if stages.get(s_):
+            L += f(stages[s_])
+    for s_, c_ in (("A", "c2-100"), ("E", "c2-100")):
+        if any(r["arm"] == "B0" and r.get("stage") == s_ and r.get("cell") == c_ for r in stages.get(s_, [])):
+            L += b2.b0_identity_report(stages[s_], s_, c_)
+    return L
+
+
 def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_line=None, calibration=None, n_per_arm=po.N_GROUPS, aa=False, partial=False, r2=None):
     """The guard.txt lines (a list, no newlines) for a scored guard. `registration_ref` = `<docs path>@<commit>`; `g_stage` = the Bulk 41d stage's {"live": "<n>/<N>", "verdict", "p"}; `stages_line` = guard_stages'
     GUARD-STAGES line; `calibration` = the path of the two-seat session's record, else OWED."""
@@ -86,10 +119,12 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
                     arm, i_, r.get("seed"), r.get("rep"), fp(r.get("twin_share")), fp(r.get("twin_share_wrtt")), r.get("twin_nq", "-"), r.get("twin_nw", "-"), r.get("twin_ndil", "-"),
                     fp(r.get("twin_lag")), r.get("twin_rtt", "-"), r.get("twin_wrtt", "-"), fp(r.get("twin_period")), (r.get("twin_unread") or "-").replace(" ", "_")))
     L.append(f"GUARD-SEAT BASE commit={reg['base_commit']} bin_sha={_bin_sha(allrows, ba) or '-'}")
+    if reg.get("kcpu_arm"):      # batch 2's CPU seat (stage D's K arm)
+        L.append(f"GUARD-SEAT KCPU commit={reg.get('kcpu_commit') or '-'} bin_sha={_bin_sha(allrows, 'K') or '-'}")
     if po.is_batch(reg) and po.has_mid(reg):      # 6.1: the stack minus its last member is a seat of its own (arm P)
-        L.append(f"GUARD-SEAT MID commit={reg['mid_commit']} bin_sha={_bin_sha(allrows, 'P') or '-'}")
-    L.append(f"GUARD-SEAT CAND commit={reg['cand_commit']} bin_sha={_bin_sha(allrows, ca) or '-'} engine_tree={reg.get('engine_tree') or '-'}")
-    L.append(stages_line or "GUARD-STAGES required=%s closure=- depth=%d script=%s" % (",".join(list(po.CORE) + [s for s in po.EXT if s in (reg.get("extensions") or ())]), gs.DEPTH, gs.blob_sha()))
+        L.append(f"GUARD-SEAT MID commit={reg['mid_commit'] or '-'} bin_sha={_bin_sha(allrows, 'P') or '-'}")
+    L.append(f"GUARD-SEAT CAND commit={reg['cand_commit'] or '-'} bin_sha={_bin_sha(allrows, ca) or '-'} engine_tree={reg.get('engine_tree') or '-'}")
+    L.append(stages_line or "GUARD-STAGES required=%s closure=- depth=%d script=%s" % (",".join(po.stages_of(reg)), gs.DEPTH, gs.blob_sha()))
     if g_stage:
         L.append("GUARD-STAGE G hint=bulk live=%s verdict=%s p=%s" % (g_stage["live"], g_stage["verdict"], g_stage.get("p", "-")))
     law = reg.get("law")
@@ -123,6 +158,7 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
     for m in res.members:      # per member (6.1): the gauge's reading at every stage-cell, S against B in the member's registered direction, and the stage-cells where it ACTS
         L.append("GUARD-MEMBER %s token=%s predicted=%s acts=%s reads=%s" % (m["name"], m["token"].rstrip("="), m["direction"], ",".join(m["acts"]) or "none",
                                                                           ";".join("%s:%s:%s" % (k, v[0], fp(v[1])) for k, v in sorted(m["reads"].items()))) + ("".join(" silent=%s:B%d/%d,S%d/%d" % (k, s[0], s[2], s[1], s[3]) for k, s in sorted((m.get("silent") or {}).items()))))
+    L += b2_lines(reg, res, stages) if reg.get("b2") else []
     for label, d in sorted(res.reported.items()):      # S-1 against B and S against S-1: the same statistic, reported, never decisive
         L.append("GUARD-REPORT %s family_p=%s clauses=%d argmin=%s verdict=%s" % (label.replace(" ", "_"), fp(d["p"]), d["clauses"], d["argmin"] or "-", d["verdict"]))
     if po.is_batch(reg) and po.has_mid(reg):
@@ -143,7 +179,7 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
             "UNREAD" if med is None else ("OUT-OF-BAND" if not tc.BAND[0] <= med <= tc.BAND[1] else "IN-BAND")))
     if partial:      # a session's own file: the stages it ran, not the record; its verdict line carries another name so nothing reads it as the guard's PASS
         L.append("GUARD-PARTIAL session=1 stages=%s (the record's verdict is the host re-score of every pulled run dir)" % ",".join(sorted(stages)))
-    L.append(("GUARD-VERDICT-PARTIAL" if partial else "GUARD-VERDICT") + " %s default_off=%s cand=%s base=%s%s" % (res.verdict, "yes" if reg.get("default_off") else "no", reg["cand_commit"], reg["base_commit"],
+    L.append(("GUARD-VERDICT-PARTIAL" if partial else "GUARD-VERDICT") + " %s default_off=%s cand=%s base=%s%s" % (res.verdict, "yes" if reg.get("default_off") else "no", reg["cand_commit"] or "-", reg["base_commit"],
                                                                                                " batch=%d" % len(reg["members"]) if po.is_batch(reg) else ""))
     return L
 
@@ -217,6 +253,13 @@ def main(argv):
             elif conf_c <= 0.05:
                 flags["c_fail"] = True
     for rundir in rundirs:
+        am = os.path.join(rundir, "AMENDMENT-OB.txt")
+        if os.path.exists(am):      # a seat the registration pins at the rehearsal (`CAND: (tip, at the rehearsal)`): its commit is the rehearsal's record
+            for ln_ in open(am, encoding="utf-8", errors="replace"):
+                m_ = re.match(r"BINSHA (\w+) \S+ commit=([0-9a-f]{8,40})", ln_)
+                key_ = {"KCPU": "kcpu_commit", "MID": "mid_commit", "CAND": "cand_commit"}.get(m_.group(1)) if m_ else None
+                if key_ and not reg.get(key_):
+                    reg[key_] = m_.group(2)
         for sd in sorted(glob.glob(os.path.join(rundir, "*", ""))):
             nm = os.path.basename(os.path.dirname(sd))
             ab = [m for m in sorted(os.listdir(sd)) if m.startswith("ABORT-")]
@@ -232,14 +275,14 @@ def main(argv):
     if ledger:
         sline = gs.stages_line(gs.stage_rule(ledger, os.path.join(HERE, "guard_reads.yaml"), start=reg["ledger_rows"]))
     if not partial:      # GUARD-STAGES required= is enforced: a required stage with no rows is no pass (UNSCOREABLE), whatever the scored stages say
-        req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.CORE) + [s for s in po.EXT if s in (reg.get("extensions") or ())])
+        req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.CORE) + [s for s in po.EXT if s in (reg.get("extensions") or ())]) + [s for s in po.EXTRA if s in (reg.get("extra_stages") or ())]
         have = set(stages) | ({"C"} if c_rows is not None else set())
         miss = [s for s in req if s and s != "T" and s not in have]
         arms_ = po.arms(reg)
         for s in req:      # rows per stage-cell and arm (the registered N), not the presence of the stage key: a stage with one cell or one arm missing is not a pass
             if s in have and s != "C" and s != "T":
                 for cell in po.STAGE_CELLS[s]:
-                    for a_ in po.stage_arms(reg, s):      # stage E as R2 adds the twin arms (BT, CT) and runs 6 groups
+                    for a_ in po.cell_arms(reg, s, cell):      # stage E as R2 adds the twin arms (BT, CT) and runs 6 groups; batch 2's B0 only at its cells
                         n_ = sum(1 for r in stages[s] if r.get("cell") == cell and r.get("arm") == a_)
                         if n_ < po.stage_groups(reg, s):
                             miss.append(f"{s}/{cell}/{a_}({n_}<{po.stage_groups(reg, s)})")
@@ -268,6 +311,14 @@ def main(argv):
             flags["r2_hold"] = True
         elif r2["verdict"] == "UNSCOREABLE":
             flags["holds"] = list(flags.get("holds") or []) + ["HOLD-R2"]
+    if reg.get("b2") and stages.get("E") and not po.e_r2(reg):      # stage E on plain rows (draft 7): R2-HOLD (UNSCOREABLE holds, as a twin R2 does), T-complete as an absolute clause
+        e_ = b2.e_report(stages["E"])
+        if e_["r2"]["verdict"] == "FIRED":
+            flags["r2_hold"] = True
+        elif e_["r2"]["verdict"] == "UNSCOREABLE":
+            flags["holds"] = list(flags.get("holds") or []) + ["HOLD-R2"]
+        if e_["t_complete_fail"]:
+            flags["abs_fails"] = list(flags.get("abs_fails") or []) + ["T-complete E/c2-100"]
     res = fam.score_guard(reg, stages, owed=owed, confirm=confirm or None, flags=flags)
     lines = guard_lines(reg, res, stages, registration_ref=regpath, g_stage=g_stage, stages_line=sline, aa=bool(flags.get("aa")), partial=partial, r2=r2)
     if check:      # the CI re-score: the committed guard.txt must equal what the scorer writes from the committed run directory, byte for byte

@@ -24,6 +24,7 @@ sys.path.insert(0, HERE)
 import l1common as lc  # noqa: E402
 import machine_witness as mw  # noqa: E402
 import offbulk_b1 as b1  # noqa: E402
+import offbulk_b2 as b2  # noqa: E402
 import offbulk_gauge as og  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
 import plan_offbulk as po  # noqa: E402
@@ -43,7 +44,7 @@ CUM_BINDS = ("rwz", "swp")      # the bounds whose bind gauge is a cumulative bi
 
 
 def _register():
-    for a in ("B", "C", "Z", "G", "P") + tuple(po.TWIN_ARMS) + po.C_ARMS:
+    for a in ("B", "C", "Z", "G", "P", "B0", "K") + tuple(po.TWIN_ARMS) + po.C_ARMS:
         pp.AFAM.setdefault(a, "CAND")      # place38_parse reads the gate family of an arm name (plan 69's s69_score._register does the same for its arms): the off-Bulk arms carry no gate arm
 
 
@@ -71,7 +72,9 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     seat = "CAND" if stage == "C" else po.seat_of(arm)
     hint = _hint(stage, arm)
     sp.ARM_SPEC[arm] = ("window", "Rlc", hint, "ACTIVE")
-    row = pp.make_row(cell, arm, seed, rep, rc, wall, drv, cli, srv, int(cot or 0), sha, "def")
+    tcell = po.topo_cell(cell)      # TF's f200 / f400 are labels of a burst source on the c2-100 topology: the shared parsers read the topology
+    row = pp.make_row(tcell, arm, seed, rep, rc, wall, drv, cli, srv, int(cot or 0), sha, "def")
+    row["cell"] = cell
     row["plan69"], row["plan"], row["stage"], row["seat"] = True, plan_id, stage, seat
     if os.environ.get("LD_ROW_SLOT", "").isdigit():      # `order: randomised`: the binary slot the row ran from (absent keys otherwise: the cyclic form's rows are unchanged)
         row["slot"], row["bin_path"] = int(os.environ["LD_ROW_SLOT"]), os.environ.get("LD_ROW_BIN") or None
@@ -87,7 +90,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     row["inorder_mean"] = stt["mean"] * 1e3 if stt else None
     row["inorder_p95"] = stt["p95"] * 1e3 if stt else None
     row["tick_span_s"] = last_tick_s(cli)
-    w = s69.reading(cli, srv, drv, row, row["bytes"], cell, arm)
+    w = s69.reading(cli, srv, drv, row, row["bytes"], tcell, arm)
     r7 = s67.readings(cli, srv, samples=False)
     w["wr_cli"], w["wr_srv"], w["pace_echo"], w["pace_gate_cli"] = r7.get("wr_cli"), r7.get("wr_srv"), r7.get("pace_echo"), r7.get("pace_gate_cli")
     w["fill_coded"], w["rr_med"] = r7.get("fill_coded"), r7.get("rr_med")
@@ -100,6 +103,8 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     if members:      # a batch: every member's gauge on every row it prints on (6.1); w["law"] is the last member's, the one S adds over S-1
         def _val(spec):
             tok = spec.get("base_token") if (spec.get("base_token") and arm == "B") else spec["token"]      # BASE's own token for the same quantity (`p0:infl=`), not an assumed zero
+            if b2.is_member_token(spec["token"]):      # batch 2's counters: one print format table (offbulk_b2.MEMBER_TOKENS), the line and the side it is on
+                return b2.read_member_token(spec["token"], cli, srv, spec.get("field"))
             if spec.get("stat") in ("median", "max"):      # the row statistic of a level gauge (`infl=`: the post-boot median, 5 s on): the last tick is the drained count at the row's end
                 return b1.row_stat(cli, tok, spec["stat"])
             return og.read_field(cli, tok, spec.get("field")) if "<i>" in tok or spec.get("field") else og.read_token(cli, tok)
@@ -143,13 +148,13 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
             row["bind"][g.rstrip("=")] = None if cb is None else cb["frac"]
     if row["bindx"]:
         row["copa_cap"] = b1.copa_cap(cli)      # reported as GUARD-BIND copa-cap, never a class
-    if "IFD-ID" in (po.fixes_of(reg) or ()) and arm != reg.get("base_arm", "B"):      # the arms that print ifd= (S-1 and S); B is not read
+    if "IFD-ID" in (po.fixes_of(reg) or ()) and arm != reg.get("base_arm", "B") and po.seat_of(arm) not in ("BASE", "KCPU"):      # the arms that print ifd= (S-1 and S); B is not read
         row["ifd_id"] = b1.ifd_id(cli)
     row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (truth_check: the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     if cell == C2_ONLY:
         tcr = tcount.read_tcount(cli)      # one quantity on every arm: infl / sout on flat pairs (count > 100 at both ticks); reported, no band (no ifd branch)
         row["tcount_ratio"], row["tcount_pairs"] = tcr["ratio"], tcr["pairs"]
-    if stage in po.PACED:
+    if stage in po.PACED or stage == "TH":
         tok = [x.split("=", 1)[1] for x in (spec[3] if spec else []) if x.startswith("RWM_PERF_RATE_MBIT=")]
         w["pace_ok"] = bool(w["pace_echo"]) and bool(tok) and w["pace_gate_cli"] == tok[0]
     else:
@@ -166,8 +171,16 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         # a batch's member gauges are read per member by the scorer (offbulk_family): a silent member leaves the rows live for the others and reads GUARD-BLIND, never VOID-INERT here
     probs.extend(machine_problems(cli, srv, arm_env))
     gate_machine = po.gate_row(mach, arm_env)
-    if gate_machine and not row.get("dnf") and w.get("fs_over") is None:
+    if gate_machine and not row.get("dnf") and w.get("fs_over") is None and stage != "D":      # D prints no [HOFF]
         probs.append(("VOID-WITNESS", f"fs-over-unreadable on a gate-on row (no [HOFF] line at either end) on {arm}"))
+    if reg.get("b2") and stage not in ("D", "C"):      # draft 6.1: T-send's witness on every B and B0 row (D prints no [SPAN]; C runs S alone)
+        probs.extend(b2.tsend_problems(arm, cli, srv))
+    row.update(b2.row_fields(stage, arm, cli, srv))
+    row["tsend"] = b2.has_tsend(cli, srv)      # the ` tsend=` gauge token on any line of either log (GUARD-TSEND-ECHO)
+    if stage == "E":      # the rho < 1 contract's end: such a row is live, DNF by design (offbulk_b2.e_report, offbulk_rows.is_bad); a crash keeps its status
+        ec = b2.e_contract(cli, srv, row["bytes"])
+        row["e_end"] = ec
+        row["e_design"] = bool(ec["end"]) and row["status"] not in CRASH and rc in (0, "0", None)
     row["w69"], row["stop69"] = w, ([f"fs_over={w['fs_over']}"] if gate_machine and (w.get("fs_over") or 0) > 0 else [])
     row["void69"] = sorted({lab for lab, _ in probs})
     sha_p = s69.sha_problems(seat, sha)
@@ -285,7 +298,7 @@ def smoke(plan_id, path, out=print):
         crit("at least one smoke row at A c8 READS the windowed clause (share not None: >= 5 qualifying windows, ~10 s of engine time, hand != egress tolerated inside the 2 % bound): a sampler whose rows are all UNREAD would make every real row UNREAD",
              [] if any(r.get("twin_share") is not None for r in wrows) else [f"{r['cell']} {r['arm']}: share None ({r.get('twin_unread')})" for r in wrows] or ["no smoke row at the wire cell"])
     crit("bin_sha matches the row's seat", [f"{r['cell']} {r['arm']}: {x}" for r in rs for x in r.get("problems") or [] if x.startswith("bin-sha")])
-    crit("every family clause field is non-null on every smoke row", [f"{r['cell']} {r['arm']}: null {c}" for r in rs for c in (rw.PACED_CLAUSES if r.get("stage") in po.PACED else rw.SCORED_CLAUSES) if not r.get("dnf") and rw.clause_value(r, c) is None])
+    crit("every family clause field is non-null on every smoke row", [f"{r['cell']} {r['arm']}: null {c}" for r in rs for c in po.smoke_clauses(r.get("stage")) if not r.get("dnf") and not r.get("e_design") and rw.clause_value(r, c) is None])
     if bad:
         out("SMOKE-FAIL " + "; ".join(bad))
         return 1
