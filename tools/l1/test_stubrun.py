@@ -3928,7 +3928,7 @@ RJSTAGES = ("r", "o2", "o2s", "o1s", "o1v")      # the table stages (batteries);
 RJOUT = RJSTAGES[1:]
 NL = chr(10)
 RJPLAN = {"r": "rjR", "o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s", "o1v": "rjO1v"}
-RJROWS = {"r": 48, "o2": 24, "o2s": 18, "o1s": 24, "o1v": 12} if FULL else {"r": 12, "o2": 6, "o2s": 6, "o1s": 8, "o1v": 5}
+RJROWS = {"r": 48, "o2": 24, "o2s": 18, "o1s": 24, "o1v": 12} if FULL else {"r": 12, "o2": 6, "o2s": 6, "o1s": 8, "o1v": 6}
 RJSMOKE = {"r": 4, "o2": 3, "o2s": 3, "o1s": 6, "o1v": 3}
 BIN_RJ_COMMON = "#!/bin/sh\n# stub engine binary of seat %s\n# RWM_STORE\n# RWM_PERF_RATE_MBIT offered-load pacing ACTIVE\n"
 RJ_ONLY = "# [RJ] unread_dropped rj_bytes displaced: (the rejoin readout)\n"
@@ -4156,6 +4156,10 @@ def caseRJ(plan, path):
             check(f"{tag}: the session lines: TSENDFINAL HOLDS r=HOLDS, RJFIX-SUMMARY (GUARD-BLIND on every clean outage stage), PROMOTION L1-L4 HOLD, MERGE-RULE rejoin=MERGE tsend=MERGE; the per-stage FSOVER-REPORT / TSEND-ECHO / RJFIX lines are in the stage score files",
                   "TSENDFINAL HOLDS r=HOLDS" in sc_all and "RJFIX-SUMMARY o2=GUARD-BLIND o2s=GUARD-BLIND o1s=GUARD-BLIND o1v=GUARD-BLIND" in sc_all and all(f"PROMOTION L{k} HOLDS" in sc_all for k in (1, 2, 3, 4)) and "MERGE-RULE rejoin=MERGE tsend=MERGE" in sc_all
                   and all(x in sc[st] for st in RJOUT for x in ("RJFIX stage=" + st, "FSOVER-REPORT stage=" + st, "TSEND-ECHO stage=" + st)) and "RSTAGE goodput" in sc["r"], sc_all[-900:])
+            import plan_rejoin as prj2      # the jitter is a function of (stage, arm, rep), not of the fast mode's counts: the blackout every outage row was driven with is armspec's for ITS rep (a battery call that dropped the rep would give every row rep 1's)
+            want_blk = sorted(prj2.armspec(RJPLAN[st], r["cell"], r["arm"], r["seed"], r["rep"])[3] for st in RJOUT for r in led[st])
+            got_blk = sorted(re.search(r"blackout=(\S+)", c).group(1) for c in calls if "timeout=200" in c)
+            check(f"{tag}: every outage row ran its own rep's jittered blackout (the sorted blackout= fields of the driver calls equal armspec(plan, cell, arm, seed, rep)[3] over the ledger rows; {len(set(got_blk))} distinct)", want_blk == got_blk and len(set(got_blk)) > len(RJOUT), (want_blk[:3], got_blk[:3]))
             check(f"{tag}: stage R's rows carry no RWM_BLACKOUT and no stamp file (VALID rows without one), the legacy arms BL and SL ran the legacy machine, M and S the default; the S rows carry the T-send gauge, M and BL none",
                   all(r["status"] == "VALID" for r in led["r"]) and all(r["rho"] == "1" and r["cell"] == "c2-100" for r in led["r"]) and {r["arm"] for r in led["r"]} == {"BL", "M", "S", "SL"} and all(r["tsend"] == (r["seat"] == "S") for r in led["r"])
                   and sum(1 for c in calls if "timeout=150" in c) == RJROWS["r"] and all("blackout=unset" in c and "rate=unset" in c for c in calls if "timeout=150" in c),

@@ -748,7 +748,7 @@ def outage_text(stage, spec):
 
 CLEAN_N = {"o2": [("o2", "SR1", ())] * 12 + [("o2", "MR1", ())] * 6 + [("o2", "BR1", ())] * 6, "o2s": [("o2s", a_, ()) for a_ in ("S", "M", "B") for _ in range(6)],
            "o1s": [("o1s", a_, ()) for a_ in ("S-c2s", "S-s2c") for _ in range(6)] + [("o1s", a_, ()) for a_ in ("M-c2s", "M-s2c", "B-c2s", "B-s2c") for _ in range(3)], "o1v": [("o1v", "S", ())] * 6 + [("o1v", "M", ())] * 3 + [("o1v", "B", ())] * 3}
-T_OK = "REJOINSTAGE stage=t HOLDS\n" + "".join(f"REJOINCLAUSE stage=t completes/{h}=ok S completed 5 of 5 (B 5)\n" for h in ("auto", "realtime"))
+T_OK = "REJOINSTAGE stage=t HOLDS" + chr(10) + "".join(f"REJOINROW stage=t seat=S hint={h} reps_done=5/5 bringup_fail=0" + chr(10) + f"REJOINCLAUSE stage=t completes/{h}=ok S completed 5 of 5 (B 5)" + chr(10) for h in ("auto", "realtime"))
 
 
 def r_text(s_good=None, s_cpu=None, s_defects=(), n=12):
@@ -818,5 +818,14 @@ check("RJFIX-SUMMARY reads each stage's S witness (o2 LIVE here, the rest GUARD-
 pcli = subprocess.run([sys.executable, os.path.join(HERE, "s_rejoin.py"), "final", "rejoin-3"] + [os.path.join(d, "sess-" + st + ".txt") for st in ("t", "r", "o2", "o2s", "o1s", "o1v")], capture_output=True, text=True)
 check("the final CLI: `s_rejoin.py final rejoin-3 <score files>` prints REJOINFINAL, TSENDFINAL, RJFIX-SUMMARY, four PROMOTION lines and the MERGE-RULE", pcli.returncode == 0 and [x.split()[0] for x in pcli.stdout.splitlines()] == ["REJOINFINAL", "TSENDFINAL", "RJFIX-SUMMARY", "PROMOTION", "PROMOTION", "PROMOTION", "PROMOTION", "MERGE-RULE"], pcli.stdout)
 
+# ── L3 reads the S transfers themselves (stage T) and the VALID S rows only ──
+T_ROWS = "REJOINSTAGE stage=t HOLDS" + chr(10) + "".join(f"REJOINROW stage=t seat={sd_} hint={h_} reps_done=4/5 bringup_fail=0" + chr(10) + f"REJOINCLAUSE stage=t completes/{h_}=ok S completed 4 of 5 (B 4)" + chr(10) for h_ in ("auto", "realtime") for sd_ in ("B", "S"))
+check("L3 (stage T): an S invocation that finished 4 of 5 transfers FAILS L3 although the relative `completes` clause reads ok (B lost the same rep)", "PROMOTION L3 FAILS" in session(R_OK, over={"t": T_ROWS}) and "S transfers" in session(R_OK, over={"t": T_ROWS}))
+check("L3 (stage T): 5 of 5 holds; 0 of 0 (no tunnel) fails", "PROMOTION L3 HOLDS" in session(R_OK, over={"t": T_ROWS.replace("4/5", "5/5")}) and "PROMOTION L3 FAILS" in session(R_OK, over={"t": T_ROWS.replace("4/5", "0/0")}))
+o2_txt = outage_text("o2", CLEAN_N["o2"])
+voided = o2_txt.replace("arm=SR1 s101 r1 status=VALID", "arm=SR1 s101 r1 status=VOID-WITNESS", 1)
+voided_bad = voided.replace("REJOINCLAUSE stage=o2 arm=SR1 s101 r1 complete=ok", "REJOINCLAUSE stage=o2 arm=SR1 s101 r1 complete=FAIL", 1)
+check("L3 (outage stages): a REJOINCLAUSE complete FAIL on a row that is not VALID in the same score file (a post hoc void keeps its clauses) is skipped; on a VALID row it counts",
+      "arm=SR1 s101 r1 status=VOID-WITNESS" in voided_bad and "PROMOTION L3 HOLDS" in session(R_OK, over={"o2": voided_bad}) and "PROMOTION L3 FAILS" in session(R_OK, over={"o2": o2_txt.replace("REJOINCLAUSE stage=o2 arm=SR1 s101 r1 complete=ok", "REJOINCLAUSE stage=o2 arm=SR1 s101 r1 complete=FAIL", 1)}))
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

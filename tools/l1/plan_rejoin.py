@@ -445,6 +445,7 @@ def rehearsal_s(session=SESSION_NAME):
     return t
 
 
+MIN_STAGE_RESERVE_S = 600   # the replacement allowance a stage keeps on top of its worst case before it may start (was REPLACEMENT_S when that was 600; it is its own number now)
 HARD_RESERVE_S = 1200      # the hard offset's reserve over the worst case: 20 min (a slow install or a late replacement before LD_HARD cuts a stage)
 HARD_QUANTUM_S = 1200      # and the offset is a whole number of 20 min (rejoin-3 16 800 s = 4 h 40 min: worst 14 781 + 1 200 rounded up)
 SESSION_CAP_S = 5 * 3600   # the VM session cap the offset must stay under
@@ -472,7 +473,7 @@ def budget(token):
 
 def min_stage_s(stage):
     """max(1800, the stage's WORST-case seconds (outage-stage B rows at the row timeout) + 600): a stage never starts on its typical time."""
-    return max(1800, _stage_worst(stage) + 600)
+    return max(1800, _stage_worst(stage) + MIN_STAGE_RESERVE_S)
 
 
 def reachable(session):
@@ -600,7 +601,10 @@ def main(argv):
                 print(f"{c} {s} {ar} {sd} {rp} {gr}")
         return 0
     if cmd == "armspec":
-        spec = armspec(a[0], a[1], a[2], a[3] if len(a) > 3 else None, a[4] if len(a) > 4 else 1)
+        if len(a) < 5:      # the row's seed and rep are part of the call: without the rep every row would silently get rep 1's jitter
+            print("usage: armspec <plan> <cell> <arm> <seed> <rep>")
+            return 2
+        spec = armspec(a[0], a[1], a[2], a[3], a[4])
         if spec is None:
             print(f"UNKNOWN-ARM {a[2]} at {a[1]} (plan {a[0]})")
             return 1

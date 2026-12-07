@@ -1040,10 +1040,11 @@ def promotion(texts, labels):
             continue
         cl = []
         for tx in texts:
-            if st == pr.T_STAGE:
-                cl += re.findall(r"^REJOINCLAUSE stage=t (completes/\S+?)=(ok|FAIL|UNREAD) ", tx, re.M)
-            else:
-                cl += [(m[0], m[1]) for m in re.findall(r"^REJOINCLAUSE stage=%s arm=(S\S*) s\S+ r\S+ complete=(ok|FAIL|UNKNOWN) " % st, tx, re.M)]
+            if st == pr.T_STAGE:      # every S transfer finished: reps_done a/b with a == b on each S invocation (the relative `completes` clause would pass a rep both seats lost)
+                cl += [("S transfers", "ok" if (a_ == b_ and int(b_) > 0) else "FAIL") for a_, b_ in re.findall(r"^REJOINROW stage=t seat=S hint=\S+ reps_done=(\d+)/(\d+) ", tx, re.M)]
+            else:      # the VALID S rows only: a row voided post hoc keeps its clauses in the score file
+                valid = set(re.findall(r"^REJOINROW stage=%s arm=(\S+) s(\S+) r(\S+) status=VALID " % st, tx, re.M))
+                cl += [(a_, v_) for a_, sd_, rp_, v_ in re.findall(r"^REJOINCLAUSE stage=%s arm=(S\S*) s(\S+) r(\S+) complete=(ok|FAIL|UNKNOWN) " % st, tx, re.M) if (a_, sd_, rp_) in valid]
         if not cl:
             unread.append(st)
         for who, v in cl:
