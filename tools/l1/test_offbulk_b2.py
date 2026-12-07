@@ -44,9 +44,9 @@ check("seven members in stack order, each with its token, field, ran condition a
       and [ms[n]["law"]["token"] for n in ms] == ["qidr=", "qnfs=", "qwa=", "fsp=", "tpc=", "infl=", "reorder_refused="] and [ms[n]["law"]["field"] for n in ms] == [None, None, 1, 1, 1, None, None]
       and ms["idle-restart"]["law"]["ran"] == "> 0" and ms["inflight-fix"]["law"]["direction"] == "up",
       [(n, m["law"]["token"], m["law"]["field"], m["law"]["ran"]) for n, m in ms.items()])
-check("cells: idle-restart P, E, TF f200 / f400, TH; probertt-nofull NONE (blind by design); qwin-after A R M P; fate-span A R M; taper-cadence R E TF TH; the in-flight fix reads every cell", ms["idle-restart"]["cells"] == [("P", "c2-100"), ("E", "c2-100"), ("TF", "f200"), ("TF", "f400"), ("TH", "c2-100")]
-      and ms["probertt-nofull"]["cells"] == [] and ms["qwin-after"]["cells"] == [("A", "c2-100"), ("R", "c2-100"), ("M", "c2-100"), ("P", "c2-100")] and ms["fate-span"]["cells"] == [("A", "c2-100"), ("R", "c2-100"), ("M", "c2-100")]
-      and ms["taper-cadence"]["cells"] == [("R", "c2-100"), ("E", "c2-100"), ("TF", "f200"), ("TF", "f400"), ("TH", "c2-100")] and ms["inflight-fix"]["cells"] is None)
+check("cells: idle-restart A R P E; probertt-nofull A c2 and M; qwin-after A R M P; fate-span A R M; taper-cadence R E; the in-flight fix reads every cell", ms["idle-restart"]["cells"] == [("A", "c2-100"), ("R", "c2-100"), ("P", "c2-100"), ("E", "c2-100")]
+      and ms["probertt-nofull"]["cells"] == [("A", "c2-100"), ("M", "c2-100")] and ms["qwin-after"]["cells"] == [("A", "c2-100"), ("R", "c2-100"), ("M", "c2-100"), ("P", "c2-100")] and ms["fate-span"]["cells"] == [("A", "c2-100"), ("R", "c2-100"), ("M", "c2-100")]
+      and ms["taper-cadence"]["cells"] == [("R", "c2-100"), ("E", "c2-100")] and ms["inflight-fix"]["cells"] is None)
 check("span-bound is an identity member against P (no ACTS); the fixes are T-count (member) and IFD-ID (the Absolute clauses line)", ms["span-bound"]["identity"] and ms["span-bound"]["against"] == "P" and not ms["idle-restart"]["identity"]
       and reg["fixes_input"] == ["T-count", "IFD-ID"] and reg["bounds"] == [("release-floor", "rwz"), ("sweep-horizon-floor", "swp")], (reg["fixes_input"], reg["bounds"]))
 check("order randomised 7212, exact null, seeds from the form, the registered sessions 1 = G A R, 2 = P M E, 3 = C D TF TH with replacements 4 / 3 / 4 and hard 4.25 / 3.5 / 3.5 h",
@@ -178,10 +178,10 @@ def score(stages, **fl):
 # the switch counters ride the S rows of TF / TH / E too; those stages' rows are not family pools, the member reads them by its listed cells
 res = score(stage_rows())
 acts = {m["name"]: m["acts"] for m in res.members}
-check("ACTS by listed cell: field 1 > 0 on every live S row at at least one listed cell (idle-restart P and E; qwin-after A R M P; fate-span A R M; taper-cadence R and E); no B comparison. TF and TH run B and B0 only (BASE seat, switches off): their listed cells read NOROWS",
-      acts["idle-restart"] == ["P/c2-100", "E/c2-100"] and res.member_cells["idle-restart"]["reads"]["TF/f200"] == "NOROWS" and res.member_cells["idle-restart"]["reads"]["TH/c2-100"] == "NOROWS" and set(acts["qwin-after"]) == {"A/c2-100", "R/c2-100", "M/c2-100", "P/c2-100"} and set(acts["fate-span"]) == {"A/c2-100", "R/c2-100", "M/c2-100"}
+check("ACTS by listed cell: field 1 > 0 on every live S row at at least one listed cell (idle-restart A R P E; qwin-after A R M P; fate-span A R M; taper-cadence R and E); no B comparison. TF and TH run B and B0 only (BASE seat, switches off): their listed cells read NOROWS",
+      acts["idle-restart"] == ["A/c2-100", "R/c2-100", "P/c2-100", "E/c2-100"] and set(acts["qwin-after"]) == {"A/c2-100", "R/c2-100", "M/c2-100", "P/c2-100"} and set(acts["fate-span"]) == {"A/c2-100", "R/c2-100", "M/c2-100"}
       and set(acts["taper-cadence"]) >= {"R/c2-100", "E/c2-100"}, acts)
-check("a member with `cells none` reads GUARD-BLIND by construction (its counter prints, no cell is predicted to act, no row is voided): probertt-nofull; the batch label is GUARD-BLIND", res.blind_members == ["probertt-nofull"] and res.verdict == "GUARD-BLIND"
+check("a member whose counter reads 0 at every listed cell (the stub rows print qnfs=0) reads GUARD-BLIND, no row voided: probertt-nofull; the batch label is GUARD-BLIND", res.blind_members == ["probertt-nofull"] and res.verdict == "GUARD-BLIND"
       and any(x[1] == "GUARD-BLIND" for x in res.fired), (res.blind_members, res.verdict, res.fired))
 silent = stage_rows(sw={"qwa[1]": 0})
 r2_ = score(silent)
@@ -210,7 +210,7 @@ ref = stage_rows(sw={"reorder_refused": 4})
 check("reorder_refused > 0 on any S row is printed as a finding (and is no verdict by itself)", len(score(ref).identity["span-bound"]["refused"]) > 0)
 L = gd.guard_lines(dict(reg, base_arm="B", cand_arm="C"), res, stage_rows())
 txt = "\n".join(L)
-check("the guard file carries the blind member, the identity reading, the E / TF / TH / D reports, the T-send count and the B0 identity variant at A c2 and E", "GUARD-BLIND-probertt-nofull cells=none" in txt and "GUARD-IDENTITY span-bound verdict=IDENTICAL" in txt
+check("the guard file carries the blind member, the identity reading, the E / TF / TH / D reports, the T-send count and the B0 identity variant at A c2 and E", "GUARD-BLIND-probertt-nofull" in txt and "GUARD-IDENTITY span-bound verdict=IDENTICAL" in txt
       and "GUARD-E arm=C" in txt and "GUARD-TF f200" in txt and "GUARD-TH goodput" in txt and "GUARD-D cpu_cli/GB" in txt and "GUARD-TSEND-ECHO" in txt and "GUARD-B0 A/c2-100 goodput" in txt and "GUARD-B0 E/c2-100" in txt
       and "GUARD-MEMBER idle-restart token=qidr" in txt and "GUARD-STAGES required=A,R,P,M,E,C,D,TF,TH" in txt, [x for x in L if "GUARD-STAGES" in x])
 

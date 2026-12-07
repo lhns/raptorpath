@@ -5552,9 +5552,9 @@ def case_ob_b2(plan, path):
             mem = {x.split()[1]: x for x in lines if x.startswith("GUARD-MEMBER")}
             vp = (re.search(r"^GUARD-VERDICT-PARTIAL (.*?) default_off", gtxt, re.M) or [0, ""])[1]
             ifd_l = [x for x in lines if x.startswith("GUARD-ABS IFD-ID")]
-            check(f"{tag}: the switch members ACT at their listed cells that this session ran (qwin-after and fate-span at A c2 and R, taper-cadence at R), by field 1 > 0 on every live S row; probertt-nofull (cells none) is GUARD-BLIND by construction and printed; the stub rows print no ifd= / rwz= / swp=, so IFD-ID reads UNREAD on S-1 and S "
+            check(f"{tag}: the switch members ACT at their listed cells that this session ran (qwin-after and fate-span at A c2 and R, taper-cadence at R), by field 1 > 0 on every live S row; probertt-nofull (stub qnfs=0 at its cells) is GUARD-BLIND and printed; the stub rows print no ifd= / rwz= / swp=, so IFD-ID reads UNREAD on S-1 and S "
                   f"(never on B0, which runs the BASE build) and the label is {vp!r}",
-                  "acts=A/c2-100,R/c2-100" in mem.get("qwin-after", "") and "acts=A/c2-100,R/c2-100" in mem.get("fate-span", "") and "acts=R/c2-100" in mem.get("taper-cadence", "") and "GUARD-BLIND-probertt-nofull cells=none" in gtxt
+                  "acts=A/c2-100,R/c2-100" in mem.get("qwin-after", "") and "acts=A/c2-100,R/c2-100" in mem.get("fate-span", "") and "acts=R/c2-100" in mem.get("taper-cadence", "") and "GUARD-BLIND-probertt-nofull" in gtxt
                   and vp in ("GUARD-BLIND", "NO VERDICT") and ifd_l and all("verdict=UNREAD" in x and (" arm=P " in x or " arm=C " in x) for x in ifd_l), (mem, vp, ifd_l[:3]))
             check(f"{tag}: the identity member reads S against S-1 (IDENTICAL on equal rows, no reorder_refused finding), the B0 identity variant at A c2 is printed two-sided with no goodput finding, stage G's S arm ran the switches",
                   "GUARD-IDENTITY span-bound verdict=IDENTICAL against=P" in gtxt and "GUARD-FINDING reorder_refused" not in gtxt and "GUARD-B0 A/c2-100 goodput" in gtxt and "FINDING (goodput" not in gtxt, [x for x in lines if "IDENTITY" in x or "B0" in x][:5])
