@@ -101,7 +101,7 @@ P61=0; case "$PLAN" in 61a|61b) P61=1 ;; esac      # status 61 (the c3 sweep): s
 P62=0; case "$PLAN" in 62r0|62a) P62=1 ;; esac      # status 62 (c3 at jitter 0): plan 61's shape, its own tables (plan62.py)
 P67=0; case "$PLAN" in 67a|67r|67p|67o|67d) P67=1 ;; esac      # status 67 (VM batch 1): stages A / R1 / R2 / the pool block / the dump twins (stage G is plan 41d with LD_WITNESS67, stage T is tun67_battery.sh)
 P69=0; case "$PLAN" in 69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc) P69=1 ;; esac
-OB=0; case "$PLAN" in obA|obR|obP|obM|obL|obE|obC) OB=1; P69=1 ;; esac      # the off-Bulk guard's stages (plan_offbulk.py, s_offbulk.py): the plan-69 row path with their own tables and parser
+OB=0; case "$PLAN" in obA|obR|obP|obM|obL|obE|obC|obD|obTF|obTH) OB=1; P69=1 ;; esac      # the off-Bulk guard's stages (plan_offbulk.py, s_offbulk.py): the plan-69 row path with their own tables and parser
 P69PY=./plan69.py; P69SC=./s69_score.py; P69STR=./plan69.py
 [ "$OB" != 1 ] || { P69PY=./plan_offbulk.py; P69SC=./s_offbulk.py; }
 SK=0; case "$PLAN" in stG|stC|stA|stR|stP|stM|stL|stDB|stDR) SK=1; P69=1 ;; esac      # the stack promotion guard's stages (plan_stack.py, s_stack.py): the plan-69 row path with their own tables and parser
@@ -119,7 +119,7 @@ PRJ=0; case "$PLAN" in rjR|rjO2|rjO2s|rjO1s|rjO1v) PRJ=1 ;; esac
 # A plan not listed aborts: a new plan must declare its machine before it runs. rjT is the leg-rejoin stage T (tun_rj_battery.sh, not a battery plan): listed so its plan id names its machine.
 case "$PLAN" in
   67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|51|51e|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|70a|46|48|52|53|54b|63|64|65|68|68r|68s|68t|68u|68v|69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR) MACHINE=legacy; MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) ;;
-  rjR|rjO2|rjO2s|rjO1s|rjO1v|rjT|obA|obR|obP|obM|obL|obE|obC|obG) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*; rjR's BL / SL arms carry their own legacy pair) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
+  rjR|rjO2|rjO2s|rjO1s|rjO1v|rjT|obA|obR|obP|obM|obL|obE|obC|obD|obTF|obTH|obG) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*; rjR's BL / SL arms carry their own legacy pair) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
   *) echo "ABORT-PLAN LD_PLAN=$PLAN has no declared machine (MACHINE table, loopdiag_battery.sh)"; exit 3 ;;
 esac
 # obG is plan 41d's stage (hint=bulk, LD_WITNESS69=g2) run by the off-Bulk envelope: everything below sees plan 41d (as plans 54 and 64 do), the machine above was chosen by the id. LD_PLAN is re-exported as 41d for the row driver.
@@ -472,6 +472,7 @@ cell_spec() { # cell -> "scenA scenB mode bytes"
   case "$1" in
     c1s-400) echo "c1 c1 single 400000000" ;;
     c2-100)  echo "c2 c2 single 100000000" ;;
+    f200|f400) echo "c2 c2 single 100000000" ;;      # batch 2 stage TF: c2-100 with a burst source (the row's bytes and RWM_PERF_BURST come from plan_offbulk.py armspec)
     c3j0-25) echo "c3j0 c3j0 single 25000000" ;;   # status 62: c3's line with the jitter removed (lib.sh scenario c3j0); every row's bytes come from plan62.py
     c3-25)   echo "c3 c3 single 25000000" ;;      # status 61: 20 Mbit/s, 20 ms one way, 5 ms jitter, GE 2 % / 40 % (stage3_parse.CELL_SPEC has it); every row's bytes come from plan61.py
     c1d-400) echo "c1 c1 dual 400000000" ;;

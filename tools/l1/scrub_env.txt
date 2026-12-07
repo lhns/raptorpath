@@ -12,3 +12,5 @@ name RWM_ACK_MERGE
 name RWM_RELEASE_1TO1
 name RWM_CHARGE_RECOVERY
 prefix RWM_TEST_
+# T-send is default-ON since rejoin-fix3: RWM_RATE_TSEND=0 is the B0 arm's own env (batch 2), so no launch shell may hold it for any other row (the five batch-2 switches are in the battery's per-row `env -u` line)
+name RWM_RATE_TSEND
