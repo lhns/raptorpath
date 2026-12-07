@@ -129,7 +129,8 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
                     ((pol.store_bdp_gain * cwnd_sum).ceil() as usize)
                         .clamp(pol.store_cap_floor, pol.store_max)
                 } else {
-                    pol.store_boot_cap.min(pol.store_max)
+                    // No live path: held (paper §6.1, "No live path").
+                    scs.dyn_store_cap
                 };
             } else {
                 // The three-term limit (`RWM_THREE_TERM`): the law's inputs
@@ -209,7 +210,10 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
                 } else if bdp > 0.0 {
                     ((pol.store_bdp_gain * bdp).ceil() as usize).clamp(pol.store_cap_floor, pol.store_max)
                 } else {
-                    pol.store_boot_cap.min(pol.store_max)
+                    // No term in the Σ (no live path, or every live anchor cold): the cap holds its last
+                    // value; the boot value is the initial condition only (paper §6.1, "No live path").
+                    // Falling back to it stepped the cap at the last leg's death.
+                    scs.dyn_store_cap
                 };
             }
             // `[3T]` readout — the three-term law's mechanism-liveness echo
