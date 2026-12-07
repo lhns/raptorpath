@@ -35,7 +35,7 @@ TF_CELLS = ("f200", "f400")                      # batch 2's frame cells (draft 
 TF_BURST = {"f200": 200, "f400": 400}
 TF_LEAD, TF_FRAME_B = 70000, 182                 # the lead-in in symbols, and the frame's worth: bytes = (70000 + k * 182) * 494
 STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "TF": TF_CELLS, "TH": (C2,)}
-STAGE_HINT = {"A": "auto", "R": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "realtime", "TF": "realtime", "TH": "realtime"}
+STAGE_HINT = {"A": "auto", "R": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "auto", "TF": "realtime", "TH": "realtime"}
 STAGE_DELTA = {"M": "0.05"}                      # beta = 0.5 on the Auto carrier (2.1); C takes plan 51's nudges
 STAGE_RHO1 = {"A": True, "R": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True}
 STAGE_PACE = {"P": "PC", "L": "LR", "E": "PM"}   # plan 68's cell codes (P, L); E is plan 51e's PM (35 Mbit/s, evicting)
@@ -48,7 +48,7 @@ SEEDS_CONFIRM = ("43", "8")
 E_RATE_MBIT, E_BYTES, E_TIMEOUT = "35", 262_500_000, 75       # block E's PM shape (plan51e.py), VM batch 1 R2
 MAX_REPLACED = plan69.MAX_REPLACED
 # section 7: seconds per piece
-ROW_S = {"A": 80, "R": 30, "P": 75, "M": 80, "L": 75, "E": 65, "C": 80, "D": 30, "TF": 40, "TH": 40}      # D / TF / TH: batch 2 (draft 8; TF and TH are not measured on the VM, the rehearsal reads them)
+ROW_S = {"A": 80, "R": 30, "P": 75, "M": 80, "L": 75, "E": 65, "C": 80, "D": 80, "TF": 40, "TH": 40}      # D / TF / TH: batch 2 (draft 8; TF and TH are not measured on the VM, the rehearsal reads them)
 INSTALL_S, G_S, REPL_S = 260, 2930, 3000
 CORE_WORST_S, HARD_OFFSET_S = 15000, int(4.5 * 3600)
 CAP_S = 5 * 3600
@@ -230,8 +230,8 @@ def cell_spec(stage):
         return plan69.cell_spec("p" if stage == "P" else "l")
     if stage == "E":
         return E_BYTES, E_TIMEOUT, hint, ["RWM_C_RELIABLE=0", "RWM_PERF_RATE_MBIT=" + E_RATE_MBIT]
-    if stage == "D":      # M0's CPU stage: the R cell with the diagnostics off (the battery's own LD_DIAGS=off token: no RWM_DIAG, RWM_RDIAG, RWM_RTOBS; plan 69c's stage D)
-        return plan69.BYTES_RT, plan69.TIMEOUT_RT, hint, [plan69.DIAGS_OFF]
+    if stage == "D":      # M0's CPU stage (coordinator's change of 2026-12-07: K = B in decisions only on the Auto cell): the A c2 cell (c2-100, Auto, rho = 1, 600 MB, 200 s) with the diagnostics off (the battery's own LD_DIAGS=off token: no RWM_DIAG, RWM_RDIAG, RWM_RTOBS; plan 69c's stage D)
+        return plan69.BYTES_BIG, plan69.TIMEOUT_BIG, hint, [plan69.DIAGS_OFF]
     if stage == "TH":      # T-send's headroom: the R cell paced to 70 Mbit/s
         return plan69.BYTES_RT, plan69.TIMEOUT_RT, hint, ["RWM_PERF_RATE_MBIT=70"]
     if stage == "TF":      # T-send's frames: lead-in plus k frames of 182 symbols, bursts of k / 33 ms (`RWM_PERF_BURST=<k>/33+70000`)
