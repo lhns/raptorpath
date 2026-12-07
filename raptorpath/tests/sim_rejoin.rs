@@ -1021,6 +1021,19 @@ fn vm2_sweep_o2s_duration() {
     }
 }
 
+/// Sweep 7: O2s at the registered fixed D = 12 s over the onset (the registration jitters the onset, not D):
+/// seed 301 at onsets 20.00 .. 21.95 in 0.05 s steps, seed 302 at 0.10 s steps. Basis for the O2s readings at every phase.
+#[test]
+#[ignore = "VM guard registration measurement"]
+fn vm2_sweep_o2s_onset() {
+    for i in 0..40u16 {
+        vm2_run("O2s-onset", 2, 49_800 + i, "realtime", "c2s", 20.0 + 0.05 * i as f64, 12.0, 301);
+    }
+    for i in 0..20u16 {
+        vm2_run("O2s-onset", 2, 49_850 + i, "realtime", "c2s", 20.0 + 0.10 * i as f64, 12.0, 302);
+    }
+}
+
 /// Sweep 6: O1v (N = 1 auto, c2s), D 25 .. 27 in 0.25 s steps, idle 30 s default (`idle30_margin` = 30 s - max age).
 #[test]
 #[ignore = "VM guard registration measurement"]
