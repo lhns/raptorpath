@@ -2165,13 +2165,6 @@ async fn run_window_sender(
     let tail_sleep = tokio::time::sleep_until(tokio::time::Instant::now() + Duration::from_secs(86_400));
     tokio::pin!(tail_sleep);
     let mut tail_sleep_us: Option<u64> = None;
-    // The packer's flush timer, the same pattern: ONE `Sleep` for the life of
-    // the loop, re-armed only when a push moved the packer's deadline. A fresh
-    // `tokio::time::sleep` per turn registered and deregistered a timer-wheel
-    // entry on every turn the packer held a symbol (at Realtime, every turn).
-    let packer_sleep = tokio::time::sleep_until(tokio::time::Instant::now() + Duration::from_secs(86_400));
-    tokio::pin!(packer_sleep);
-    let mut packer_sleep_key: Option<u64> = None;
     // The shutdown broadcast's `recv()` future, built once: a fresh one per
     // turn took the channel's tail lock to queue a waiter and again to unlink.
     let shutdown_fut = shutdown_rx.recv();
@@ -2306,12 +2299,6 @@ async fn run_window_sender(
         txp.sec(TxSec::Pre);
         // Determine if packer has pending data for flush timer
         let packer_pending = pol.use_packing && packer.is_pending();
-        if packer_pending && packer_sleep_key != Some(packer.pushes()) {
-            packer_sleep
-                .as_mut()
-                .reset(tokio::time::Instant::now() + packer.time_until_flush());
-            packer_sleep_key = Some(packer.pushes());
-        }
 
         // Retention backpressure: when the sent-data store is full of
         // un-acked symbols, stop reading the TUN — the inner flow sees the
@@ -3124,7 +3111,9 @@ async fn run_window_sender(
                 info!("window sender shut down gracefully");
                 return;
             }
-            _ = &mut packer_sleep, if packer_pending => {
+            // A fresh per-turn sleep, as before the CPU work: a persistent `Sleep` re-armed only on a push
+            // moved Realtime decisions in the sim (batch2-registration.md section 2.1), so it is not in this batch.
+            _ = tokio::time::sleep(packer.time_until_flush()), if packer_pending => {
                 wait_arm = 7;
                 txp.sec(TxSec::ArmPack);
                 // Flush timeout expired — emit partial packed symbol
