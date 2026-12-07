@@ -12,6 +12,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import offbulk_b1 as b1  # noqa: E402
 import offbulk_family as fam  # noqa: E402
 import offbulk_gauge as og  # noqa: E402
@@ -372,6 +373,7 @@ check("the same harness scores two arms (B, C): both members read, no S-1 compar
 reg_row = reg_text("- Row witnesses: gate, ack-merge"+chr(10), members="Batch members: inflight-fix: token infl= stat median ran-via charge-paths ran > 0 direction up fixes T-count fixes IFD-ID | lossfeed: token plc= ran present direction down", ext="E").replace("- null: exact"+chr(10), "")
 open(rp, "w", newline="\n").write(reg_row)
 os.environ["LD_OB_REG"] = rp
+os.environ["LD_MACHINE"] = "new"
 import s_offbulk as so  # noqa: E402
 gates = "[GATES] RWM_ACK_MERGE=1 RWM_RELEASE_1TO1=0"
 cli = [tick(1.0, [P(0, 9999)])] + [tick(5.0 + k, [P(0, 2000 + k, ifd=2000 + k, rwz=(0, 20 * k, 0), swp=(k, 5 * k, 0), scw=10000)], retx=3 * k) for k in range(20)] + [gates]
