@@ -94,9 +94,11 @@ The draws (seeds, orders, slots, onsets) are printed by `plan_rejoin.py draw all
 
 At each end the clause holds if (gen ≥ 1 and swaps ≥ 1) **or** (gen 0, deaths 1, and that end's `return` holds: its `np_act` back to the pre-outage value within the bound). The row reports `via=swap|revival`. Basis: session B's S s399 r5 returned at +0.07 / +0.08 s on the old generation, complete; return by revival is what R1 already registers as normal at O1s c2s. The `return` clause and its bound are unchanged, so a revival that is late still fails.
 
-### 6.3b O2s: a client that never died is valid
+### 6.3b O2s and O1s s2c: a client that never died, and swap or revival at every end
 
-At D = 12 s the client's death verdict lands within a tick of the restore: on the VM in session B at t_e − 0.057 to −0.088 s (6 of 6 rows, onset 20.00), and in the sim the verdict moves from 30.123 s to 32.123 s as the onset passes about 20.1 s (`vm2_sweep_o2_onset`). With the onset jittered some rows will put the restore before the client's verdict, and the client then never dies. **That is a correct build's outcome and is registered as valid:** at O2s the client may have `deaths 0` (no `[RJ]` death) with its leg active after the restore; `swap` and `deaths` are then not asked of the client, and its dwell is reported `-`. The server still dies exactly once and returns by swap or by revival (gen 0, deaths 1, `return` holds), as at O1v. A client that dies twice still fails. D stays 12 s. In the sim at fixed D = 12 the client still died in every phase (`vm2_sweep_o2s_onset`, 6.7), down to a verdict 23 ms after the restore, because the first post-restore arrival takes longer than that; the VM's timing is not the sim's (6.4), so the rule covers the case the sim does not show.
+At D = 12 s the client's death verdict lands within a tick of the restore: on the VM in session B at t_e − 0.057 to −0.088 s (6 of 6 rows, onset 20.00), and in the sim the verdict moves from 30.123 s to 32.123 s as the onset passes about 20.1 s (`vm2_sweep_o2_onset`). With the onset jittered some rows will put the restore before the client's verdict, and the client then never dies. **That is a correct build's outcome and is registered as valid:** at O2s the client may have `deaths 0` (no `[RJ]` death) with its leg active after the restore; `swap` and `deaths` are then not asked of the client, and its dwell is reported `-`. The server still dies exactly once. A client that dies twice still fails.
+
+**Swap or revival per end wherever the old generation can outlive the outage:** both ends at O2s and the client at O1s s2c, as at O1v (6.3). Revival = gen 0, deaths 1, and that end's `return` holding within the bound. Mechanism: the dialler starts an attempt only while the leg is dead (`io_owner.rs:1885`), and the engine's live-again level goes out on the next report tick (`net/tasks/report.rs:129-135`); if the old connection recovers before the next attempt starts and no attempt has landed, the end stays on generation 0. Seen on the VM in session B: O1v S s399 (leg back at +0.077 s, gen 0 at both ends, complete), and O2s, where the client's old leg recovered before the swap in 3 of 6 rows (+0.073, +0.237, +0.63 s); those rows swapped only because the attempt started at the death had its 1 s retransmit land at +0.93 s. Under the onset jitter that retransmit can fall before the restore and be lost, so revival becomes common at O2s (Fable's estimate from the round-3 draws: at least one S row more often than not). The sim never shows it (all 60 O2s onset runs swap). Scorer test: session B's O2s S s557 r3 with the swap removed from both ends' `[RJ]` lines reads VALID PASS, via revival at both ends, on S and on S′ (it read REFUTED on `swap` under round 3). D stays 12 s. In the sim at fixed D = 12 the client still died in every phase (`vm2_sweep_o2s_onset`, 6.7), down to a verdict 23 ms after the restore, because the first post-restore arrival takes longer than that; the VM's timing is not the sim's (6.4), so the rule covers the case the sim does not show.
 
 ### 6.4 O1s s2c: D stays at 12 s and the server may die once
 
@@ -153,7 +155,7 @@ No arm lacks both fixes except B, which also lacks rejoin; the guard cannot sepa
 
 ## 7. Clauses unchanged
 
-R1 §5's clauses and §6's witnesses apply on every valid row of a scored seat (S and S′), with the changes above: `complete`, `return`, `dwell`, `swap` (O1v as 6.3, O2s as 6.3b), `deaths` (O2s as 6.3b, O1s s2c as 6.4), `return` (the O1s s2c server end as 6.4), `leg1`, `repair` + `repair_rx`, `bytes`, `refused`; `cap` stays a reported reading (R1 §10b). Void rules and their cap of 2 replaced slots per stage as R1 §4.
+R1 §5's clauses and §6's witnesses apply on every valid row of a scored seat (S and S′), with the changes above: `complete`, `return`, `dwell`, `swap` (swap or revival at O1v, O2s and the O1s s2c client: 6.3, 6.3b), `deaths` (O2s as 6.3b, O1s s2c as 6.4), `return` (the O1s s2c server end as 6.4), `leg1`, `repair` + `repair_rx`, `bytes`, `refused`; `cap` stays a reported reading (R1 §10b). Void rules and their cap of 2 replaced slots per stage as R1 §4.
 
 ## 8. Labels and the merge rule
 
@@ -169,7 +171,8 @@ R1 §5's clauses and §6's witnesses apply on every valid row of a scored seat (
 - **`MERGE-RULE`:**
   - rejoin = NO-MERGE if REJOINFINAL is REFUTED or an S line fails; MERGE if nothing is REFUTED and all S lines hold; ASK on an UNKNOWN in that set.
   - tsend = MERGE iff rejoin is MERGE, TSENDFINAL is not REFUTED, stage R HOLDS and all S′ lines hold; NO-MERGE if TSENDFINAL or R is REFUTED or an S′ line fails; else ASK.
-  - So a clause that fails only on S′ blocks T-send and leaves rejoin (`rejoin-fix2`) to merge on S's evidence.
+  - **Stage T runs on B and S′ only.** Where stage T is the only REFUTED input to REJOINFINAL, or the only failing part of L3 on S, rejoin reads **ASK**, not NO-MERGE: a T-send-only failure there cannot be told from a rejoin one.
+  - So a clause that fails only on S′ elsewhere blocks T-send and leaves rejoin (`rejoin-fix2`) to merge on S's evidence.
 
 ## 9. Not in this session (owed, named)
 

@@ -509,7 +509,9 @@ check("o1s s2c: the server with NO [RJ] line at all is normal (absence of an end
 row, _ = run("o1s", "S-s2c", ("otherdeath",))
 check("o1s s2c: one server death is allowed (registration 2, 6.4: S2C_SERVER_DEATHS_MAX = 1); the 0 case is checked with the constant below", "deaths" not in row["fails"], (row["fails"], row["clauses"]["deaths"]))
 row, _ = run("o1s", "S-s2c", ("noswap",))
-check("o1s s2c: the client died but never swapped (gen 0, swaps 0): REFUTED through `swap` alone (it returned by np_act)", row["verdict"] == "REFUTED" and row["fails"] == ["swap"], (row["fails"], row["clauses"]))
+check("o1s s2c: the client died once and came back on gen 0 (swaps 0) with its return holding: `swap` passes via revival (registration 2, 6.3b)", row["verdict"] == "PASS" and row["rep_vals"]["swap_via"] == {"c": "revival"}, (row["fails"], row["clauses"]))
+row, _ = run("o1s", "S-s2c", ("noswap", "noback"))
+check("o1s s2c: a client on gen 0 whose return does NOT hold fails `swap` (no revival without the return)", "swap" in row["fails"], (row["fails"], row["clauses"].get("swap")))
 row, _ = run("o2", "SR1", ("noswap",))
 check("o2: a client without its swap is REFUTED through `swap` (the dial's own end), the return clause (np_act) still true", row["fails"] == ["swap"] and row["clauses"]["return"]["ok"] is True, (row["fails"], row["clauses"]))
 row, _ = run("o2", "SR1", ("cap_other",))
@@ -869,6 +871,13 @@ check("the final CLI: `s_rejoin.py final rejoin-3 <score files>` prints REJOINFI
 T_ROWS = "REJOINSTAGE stage=t HOLDS" + chr(10) + "".join(f"REJOINROW stage=t seat={sd_} hint={h_} reps_done=4/5 bringup_fail=0" + chr(10) + f"REJOINCLAUSE stage=t completes/{h_}=ok S completed 4 of 5 (B 4)" + chr(10) for h_ in ("auto", "realtime") for sd_ in ("B", "S"))
 check("L3 (stage T, which runs on S): an S invocation that finished 4 of 5 transfers FAILS L3 on BOTH lines (rejoin and T-send) although the relative `completes` clause reads ok (B lost the same rep)", "PROMOTION L3 FAILS" in session(R_OK, over={"t": T_ROWS}) and "PROMOTION-S L3 FAILS" in session(R_OK, over={"t": T_ROWS}) and "S transfers" in session(R_OK, over={"t": T_ROWS}))
 check("L3 (stage T): 5 of 5 holds; 0 of 0 (no tunnel) fails", "PROMOTION L3 HOLDS" in session(R_OK, over={"t": T_ROWS.replace("4/5", "5/5")}) and "PROMOTION L3 FAILS" in session(R_OK, over={"t": T_ROWS.replace("4/5", "0/0")}))
+# ── stage T runs on B and S only: where it is the ONLY REFUTED input or the only failing part of L3 on M, rejoin reads ASK, not NO-MERGE ──
+_st = session(R_OK, over={"t": T_ROWS})
+check("stage T the only failing part of L3 on M (an S invocation 4 of 5): rejoin=ASK, not NO-MERGE (a T-send-only failure cannot be told apart); tsend=NO-MERGE (L3 fails on S)", "PROMOTION L3 FAILS" in _st and "MERGE-RULE rejoin=ASK tsend=NO-MERGE" in _st, [x for x in _st.splitlines() if x.startswith(("PROMOTION L3", "MERGE"))])
+_tr = session(R_OK, over={"t": T_OK.replace("REJOINSTAGE stage=t HOLDS", "REJOINSTAGE stage=t REFUTED")})
+check("stage T REFUTED and nothing else: REJOINFINAL REFUTED, rejoin=ASK (stage T is the only REFUTED input)", _tr.startswith("REJOINFINAL REFUTED t=REFUTED") and "MERGE-RULE rejoin=ASK" in _tr, _tr.splitlines()[0] + " | " + [x for x in _tr.splitlines() if x.startswith("MERGE")][0])
+_tm = session(R_OK, over={"t": T_OK.replace("REJOINSTAGE stage=t HOLDS", "REJOINSTAGE stage=t REFUTED"), "o2": o2_m_bad})
+check("stage T REFUTED together with an M outage stage REFUTED: rejoin=NO-MERGE (T is not the only REFUTED input)", "MERGE-RULE rejoin=NO-MERGE" in _tm, [x for x in _tm.splitlines() if x.startswith("MERGE")])
 o2_txt = outage_text("o2", CLEAN_N["o2"])
 for arm_, line_ in (("SR1", "PROMOTION-S L3"), ("MR1", "PROMOTION L3")):
     sr_ = re.search(r"REJOINROW stage=o2 arm=%s (s%sd+ r%sd+) status=VALID" % (arm_, chr(92), chr(92)), o2_txt).group(1)
@@ -906,6 +915,27 @@ check("... and without the per-end rule the same row reads return UNKNOWN (the r
 check("the real row's phase (the injector's restore stamp minus the engine's death-verdict line, mod T_a) is 0.118 s, the value rvB/tl.py printed from the same logs (the [RJ]-print basis read 1.95)", abs(row_b["phase"] - 0.118) < 0.002, row_b["phase"])
 rb2 = "sB_o2_SR1_s872_r5"
 check("session B's real SR1 s872 r5: phase 0.074 s (tl.py: phase(te-last_start)=0.074)", s.phase_from_stamps(fxr(rb2 + "-c.log.gz"), s.parse_blk(fxr(rb2 + "-blk.txt"))) == 0.074)
+# ── O2s swap or revival at the client too: session B's real S s557 r3 (client died te - 0.066 s, old leg recovered +0.073 s, swap +0.965 s by the pending attempt) with the swap removed from both ends' [RJ] lines ──
+import re as _re  # noqa: E402
+
+
+def _noswap(txt):
+    return chr(10).join(_re.sub(r"swaps:1,", "swaps:0,", _re.sub(r"leg0=gen:1,", "leg0=gen:0,", ln)) if ln.startswith("[RJ]") else ln for ln in txt.splitlines())
+
+
+r5 = "sB_o2s_S_s557_r3"
+for _arm in ("S", "M"):
+    _asrun, _ = s.analyse("o2s", _arm, "557", "3", 0, fxr(r5 + "-drv.out"), fxr(r5 + "-c.log.gz"), fxr(r5 + "-s.log.gz"), fxr(r5 + "-blk.txt"))
+    _rev, _ = s.analyse("o2s", _arm, "557", "3", 0, fxr(r5 + "-drv.out"), _noswap(fxr(r5 + "-c.log.gz")), _noswap(fxr(r5 + "-s.log.gz")), fxr(r5 + "-blk.txt"))
+    check(f"session B's real O2s s557 r3 on arm {_arm}: as run (both ends swapped) PASS; with the swap removed (both ends back by revival: gen 0, deaths 1, return holding) still VALID PASS, via revival at both ends",
+          _asrun["status"] == "VALID" and _asrun["verdict"] == "PASS" and _rev["status"] == "VALID" and _rev["verdict"] == "PASS" and _rev["rep_vals"]["swap_via"] == {"c": "revival", "s": "revival"},
+          (_asrun["verdict"], _asrun["fails"], _rev["status"], _rev["verdict"], _rev["fails"], _rev["rep_vals"].get("swap_via"), _rev["clauses"].get("swap")))
+_re_ends = s.REVIVAL_ENDS
+s.REVIVAL_ENDS = {("o1v", "c"), ("o1v", "s"), ("o2s", "s")}
+_old, _ = s.analyse("o2s", "M", "557", "3", 0, fxr(r5 + "-drv.out"), _noswap(fxr(r5 + "-c.log.gz")), _noswap(fxr(r5 + "-s.log.gz")), fxr(r5 + "-blk.txt"))
+s.REVIVAL_ENDS = _re_ends
+check("... and under round 3's rule (revival at the O2s server only) the same row read REFUTED on `swap` at the client: the per-end rule is what accepts it; the O1s s2c client is in the set too",
+      _old["verdict"] == "REFUTED" and "swap" in _old["fails"] and ("o1s", "c") in s.REVIVAL_ENDS and ("o2s", "c") in s.REVIVAL_ENDS, (_old["verdict"], _old["fails"]))
 pr.jitter = _jit
 mr_d = g.make_row("o1s", "S-s2c", "101", ("s2cdeath",), onset=20.0)
 row_d, _ = s.analyse("o1s", "S-s2c", "101", "1", mr_d["rc"], mr_d["drv"], mr_d["cli"], mr_d["srv"], mr_d["blk"])
@@ -930,8 +960,8 @@ check("O2s server never died: VOID-NO-OUTAGE (no [RJ] death at the end the direc
 row, _ = run("o2s", "S", ("cnodie", "nodeath"))
 check("O2s with neither end dying: still VOID-NO-OUTAGE (the client's absence of a death is not a witness of the outage)", row["status"] == "VOID-NO-OUTAGE")
 row, _ = run("o2s", "S", ("revive",))
-check("O2s: the server returns by revival (gen 0, swaps 0, deaths 1, its return holding) is accepted at the server end only: the client (died once, gen 0) still fails `swap`; the failing clause names the client, not the server",
-      row["rep_vals"]["swap_via"].get("s") == "revival" and row["fails"] == ["swap"] and row["clauses"]["swap"]["detail"].startswith("c: "), (row["fails"], row["clauses"].get("swap"), row["rep_vals"]["swap_via"]))
+check("O2s: both ends back by revival (gen 0, swaps 0, deaths 1, each end's return holding): `swap` passes via revival at both ends (registration 2, 6.3b)",
+      row["rep_vals"]["swap_via"] == {"c": "revival", "s": "revival"} and "swap" not in row["fails"], (row["fails"], row["clauses"].get("swap"), row["rep_vals"]["swap_via"]))
 row, _ = run("o2s", "S", ("revive", "cnodie"))
 check("O2s: client never died AND the server revives: PASS (swap_via s: revival), no `return` clause is put at o2s (only the revival reads the server's return)", row["verdict"] == "PASS" and row["rep_vals"]["swap_via"] == {"s": "revival"} and "return" not in row["clauses"], (row["fails"], row["clauses"].keys()))
 row, _ = run("o2s", "S", ("revive", "cnodie", "noback"))

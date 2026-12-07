@@ -87,6 +87,9 @@ TRACE_CAP = 150
 LEG_FIELDS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap_live", "incomings", "drained", "unread_dropped", "cands", "displaced")
 OPT_LEG_FIELDS = ("cands", "displaced")      # the rejoin-fix gauges: absent on a seat that does not print them (B has no [RJ] at all; a build before rejoin-fix2 lacks them), read as None, never 0
 RJ_SEATS = ("M", "S")                        # the seats that print `[RJ]`: every [RJ]-based reading (death witness, voids, clauses) treats M like S; only S's scored arms decide a label
+# (stage, end) where `swap` also passes by revival (gen 0, deaths 1, the end's return holding): wherever the old generation can outlive the outage, because the dialler starts attempts only while the leg is dead
+# (io_owner.rs:1885) and the old connection may recover before an attempt lands. O1v both ends, O2s both ends, the O1s s2c client (the only end O1s asks a swap of; O1s c2s asks none).
+REVIVAL_ENDS = {("o1v", "c"), ("o1v", "s"), ("o2s", "c"), ("o2s", "s"), ("o1s", "c")}
 S2C_SERVER_DEATHS_MAX = 1                    # O1s s2c: the server may die once (registration 2, 6.4: on the VM the server's death falls near onset + 10-12 s and the client's near onset + 8 s, so no D keeps the client dying and the server alive; a server that dies must still return in the bound)
 SECOND_TICK_S = 2.0                          # the server's report tick: the `phase=` reading's modulus
 VOIDS = ("VOID-SHA", "VOID-HARNESS", "VOID-MACHINE-ROW", "VOID-SHORT", "VOID-STALL", "VOID-NO-OUTAGE", "VOID-WITNESS")
@@ -655,10 +658,10 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         lg = ends[e]["rj"][-1]["legs"].get(leg, {}) if ends[e]["rj"] else {}
         if lg.get("gen", 0) >= 1 and lg.get("swaps", 0) >= 1:
             via[e] = "swap"
-        elif (stage == "o1v" or (stage == "o2s" and e == "s")) and lg.get("gen", 0) == 0 and lg.get("deaths", 0) == 1 and ret_end.get(e) is True:
-            via[e] = "revival"      # the old connection came back before a rejoin landed: gen 0, one death, the end's return reading holds (the registration's O1v swap-or-revival)
+        elif (stage, e) in REVIVAL_ENDS and lg.get("gen", 0) == 0 and lg.get("deaths", 0) == 1 and ret_end.get(e) is True:
+            via[e] = "revival"      # the old connection came back before a rejoin landed: gen 0, one death, the end's return reading holds (registration 2, 6.3 / 6.3b: swap or revival)
         else:
-            why.append(f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')} (no [RJ] line)" if not ends[e]["rj"] else f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')}, want both >= 1" + (" or a revival (gen 0, deaths 1, the return holding)" if (stage == "o1v" or (stage == "o2s" and e == "s")) else ""))
+            why.append(f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')} (no [RJ] line)" if not ends[e]["rj"] else f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')}, want both >= 1" + (" or a revival (gen 0, deaths 1, the return holding)" if (stage, e) in REVIVAL_ENDS else ""))
     row["rep_vals"]["swap_via"] = via
     if req:
         put("swap", not why, "; ".join(why) or "swap on " + "/".join(req) + ": " + ", ".join(f"{e} via {via[e]}" for e in req))
@@ -1153,9 +1156,10 @@ def _aggregate(labels):
     return "GUARD-BLIND" if "GUARD-BLIND" in vals else "HOLDS"
 
 
-def promotion(texts, rejoin_label, tsend_label, r_label):
+def promotion(texts, rejoin_label, tsend_label, r_label, t_only_refuted=False):
     """-> (legs_M, legs_S, rejoin, tsend, why). The REJOIN legs L1-L4 are read on the arm M (rejoin-fix2: the rejoin decision), T-send's on the arm S, each against BL (the old main machine).
-    rejoin = NO-MERGE if REJOINFINAL is REFUTED or a leg on M fails; ASK if REJOINFINAL is a label this scorer does not print or a leg on M is UNKNOWN; else MERGE.
+    rejoin = NO-MERGE if REJOINFINAL is REFUTED or a leg on M fails; ASK if REJOINFINAL is a label this scorer does not print or a leg on M is UNKNOWN; else MERGE. Stage T runs on B and S only, so where stage T is the
+    ONLY REFUTED input to REJOINFINAL (`t_only_refuted`) or the only failing part of L3 on M, a T-send-only failure must not block rejoin-fix2: rejoin = ASK there (unless another input says NO-MERGE).
     tsend = NO-MERGE if TSENDFINAL or stage R is REFUTED or a leg on S fails; MERGE iff rejoin is MERGE, TSENDFINAL is not REFUTED, stage R HOLDS and every leg on S holds; else ASK."""
     rs = {}
     for tx in texts:
@@ -1164,9 +1168,14 @@ def promotion(texts, rejoin_label, tsend_label, r_label):
             if m:
                 rs[m.group(1)] = _kv(m.group(2))
     lm, ls = _legs(rs, texts, "M", "M"), _legs(rs, texts, "S", "S")
-    vm, vs = [v for v, _ in lm.values()], [v for v, _ in ls.values()]
-    if rejoin_label == "REFUTED" or "FAILS" in vm:
-        rj, why = "NO-MERGE", ("REJOINFINAL is REFUTED" if rejoin_label == "REFUTED" else "a rejoin leg fails on M")
+    vs = [v for v, _ in ls.values()]
+    l3_t_only = lm["L3"][0] == "FAILS" and all(p_.startswith(f"{pr.T_STAGE}: ") for p_ in lm["L3"][1].split("; "))
+    vm_hard = [v for k, (v, _) in lm.items() if not (k == "L3" and l3_t_only)]
+    vm = [v for v, _ in lm.values()]
+    if (rejoin_label == "REFUTED" and not t_only_refuted) or "FAILS" in vm_hard:
+        rj, why = "NO-MERGE", ("REJOINFINAL is REFUTED" if rejoin_label == "REFUTED" and not t_only_refuted else "a rejoin leg fails on M")
+    elif t_only_refuted or l3_t_only:
+        rj, why = "ASK", "stage T (run on B and S' only) is the only " + ("REFUTED input to REJOINFINAL" if t_only_refuted else "failing part of L3 on M") + ": a T-send-only failure cannot be told from a rejoin one"
     elif rejoin_label == "UNKNOWN" or "UNKNOWN" in vm:
         rj, why = "ASK", ("a stage label this scorer does not print (a scorer fault)" if rejoin_label == "UNKNOWN" else "a leg on M could not be read")
     else:
@@ -1217,7 +1226,8 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
     for seat in ("M", "S"):
         print(f"RJFIX-SUMMARY seat={seat} " + " ".join(f"{s}={fixw.get((s, seat), 'UNREAD')}" for s in outage), file=out)
     print("CAPFIX-SUMMARY " + " ".join(f"{s}={capw.get(s, 'UNREAD')}" for s in outage), file=out)
-    lm, ls, rj, ts, why = promotion(texts, rj_lab, ts_lab, lab.get((pr.R_STAGE, None)))
+    t_only = rj_lab == "REFUTED" and m_labels[0] == "REFUTED" and "REFUTED" not in m_labels[1:]
+    lm, ls, rj, ts, why = promotion(texts, rj_lab, ts_lab, lab.get((pr.R_STAGE, None)), t_only)
     for k in ("L1", "L2", "L3", "L4"):
         print(f"PROMOTION L{k[1]} {lm[k][0]} {lm[k][1]}", file=out)
     for k in ("L1", "L2", "L3", "L4"):
