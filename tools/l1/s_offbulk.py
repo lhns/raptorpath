@@ -161,7 +161,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         w["pace_ok"] = True
     if stage == "TF":      # the burst source's echo (plan 68's witness): `offered-load pacing ACTIVE` and the row's own RWM_PERF_BURST token on a line of either log
         btok = [x.split("=", 1)[1] for x in (spec[3] if spec else []) if x.startswith("RWM_PERF_BURST=")]
-        w["burst_echo"] = bool(w.get("pace_echo")) and bool(btok) and any("RWM_PERF_BURST=" + btok[0] in ln for ln in list(cli) + list(srv))
+        w["burst_echo"] = bool(btok) and any("offered-load pacing ACTIVE" in ln and "RWM_PERF_BURST=" + btok[0] in ln for ln in list(cli) + list(srv))      # perf.rs: `offered-load pacing ACTIVE (RWM_PERF_BURST=<k>/33+<lead>)`
     if stage in po.STAGE_DELTA:
         w["delta_echo"] = lc.gate_tok(cli, "RWM_DELTA")
     if stage == "C":

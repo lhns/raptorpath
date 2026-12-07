@@ -77,7 +77,7 @@ check("battery (ADR-0086): the machine table lists exactly the plan ids the batt
       bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) and "has no declared machine" in battery,
       (_valid.group(1) if _valid else None, _mach.group(1) if _mach else None))
 check("battery (ADR-0086): the rejoin (stage T included: rjT) and off-Bulk stage plans (stage G is its own id obG) are the `new` machine with NO pin (MACHINE_ENV empty: the rows run the shipped default, the scrub unsets RWM_QUIC_CC / RWM_HOFF_GATE); plan 41d is legacy whatever the session env (no table entry reads one)",
-      bool(_new) and set(_new.group(1).split("|")) == {"rjR", "rjO2", "rjO2s", "rjO1s", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obL", "obE", "obC", "obG"}
+      bool(_new) and set(_new.group(1).split("|")) == {"rjR", "rjO2", "rjO2s", "rjO1s", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obL", "obE", "obC", "obD", "obTF", "obTH", "obG"}
       and re.search(r'[)] MACHINE=new; MACHINE_ENV=[(][)] ;;', battery) is not None and "41d" in _mach.group(1).split("|") and "RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1" not in _tbl
       and "LD_OB:-}" not in _tbl and '[ "$PLAN" = "obG" ] && { PLAN=41d; LD_OB=1; export LD_PLAN=41d LD_OB; }' in battery and battery.index('case "$PLAN" in' + chr(10) + '  67a|') < battery.index('[ "$PLAN" = "obG" ] && { PLAN=41d;'), _new and _new.group(1))
 check("battery: the scrub still unsets RWM_QUIC_CC and RWM_HOFF_GATE on every row before the (empty, for `new`) machine pins and the arm env, so a shell value cannot reach a `new` row",
