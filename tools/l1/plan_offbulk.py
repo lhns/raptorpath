@@ -353,6 +353,8 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
         out.append(("VOID-RHO", "window_reliable present on an evicting stage"))
     if (stage in STAGE_PACE or stage == "TH") and not w.get("pace_ok"):
         out.append(("VOID-WITNESS", "pacer echo"))
+    if stage == "TF" and not w.get("burst_echo"):
+        out.append(("VOID-WITNESS", "burst echo (offered-load pacing ACTIVE and the row's RWM_PERF_BURST token)"))
     if stage in STAGE_DELTA and w.get("delta_echo") != STAGE_DELTA[stage]:
         out.append(("VOID-WITNESS", "RWM_DELTA echo %s (want %s)" % (w.get("delta_echo"), STAGE_DELTA[stage])))
     return out

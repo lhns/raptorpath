@@ -126,6 +126,15 @@ check("T-send witness: B passes with x > 0 by 0.6 s and rsat < 1 by 1.1 s; a lat
       b2.tsend_problems("B", SP_OK, []) == [] and [x[0] for x in b2.tsend_problems("B", SP_LATE, [])] == ["VOID-WITNESS", "VOID-WITNESS"] and len(b2.tsend_problems("B", SP_ZERO, [])) == 1 and len(b2.tsend_problems("B", SP_NOTS, [])) == 1
       and b2.tsend_problems("B0", SP_NOTS, []) == [] and [x[0] for x in b2.tsend_problems("B0", SP_OK, [])] == ["VOID-WITNESS"] and b2.tsend_problems("B0", SP_NOTS, SP_OK) != [] and b2.tsend_problems("C", SP_OK, []) == [])
 
+W_OK = {"cod": 1, "rr_med": 1, "fill_coded": 1, "wr_cli": True, "wr_srv": True, "pace_ok": True, "burst_echo": True, "gates": ["on"], "ack_merge": "1", "release_1to1": "0"}
+check("TF's burst witness: the pacing echo and the row's own RWM_PERF_BURST token (plan 68's rule); a TF row without it is VOID-WITNESS",
+      po.witness_problems("TF", "f200", "B", W_OK, reg, "new") == [] and [x[0] for x in po.witness_problems("TF", "f200", "B", dict(W_OK, burst_echo=False), reg, "new")] == ["VOID-WITNESS"])
+GT_OFF = {"cli": {"RWM_DIAG": "0", "RWM_RDIAG": "0", "RWM_RTOBS": "0"}, "srv": {"RWM_DIAG": "0", "RWM_RDIAG": "0", "RWM_RTOBS": "0"}}
+D_OK = {"gate_tok": GT_OFF, "n_diag": 0, "n_hoff": 0, "wr_cli": True, "wr_srv": True}
+check("stage D's row witness (s_stack's rule): diagnostics off in [GATES] on both ends and no [DIAG] / [HOFF] line; no repair, gauge or T-send witness is read on it (a diagnostics-off B row has no cod)",
+      po.witness_problems("D", "c2-100", "B", D_OK, reg, "new") == [] and po.witness_problems("D", "c2-100", "K", D_OK, reg, "new") == []
+      and len(po.witness_problems("D", "c2-100", "B", dict(D_OK, n_diag=3), reg, "new")) == 1 and len(po.witness_problems("D", "c2-100", "K", dict(D_OK, gate_tok={"cli": dict(GT_OFF["cli"], RWM_DIAG="1"), "srv": GT_OFF["srv"]}), reg, "new")) == 1)
+
 # ---- rows -------------------------------------------------------------------------------------------------------------------------------------------------------------
 IFD_OK = {"unread": False, "violations": 0, "scored": 20, "excluded": 0, "first": None, "why": ""}
 
