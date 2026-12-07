@@ -72,12 +72,12 @@ _mach = re.search(r'case "\$PLAN" in\s+(67a\|[^)]*?)\) MACHINE=legacy', battery)
 _grouped = {"67a", "67r", "67p", "67o", "67d", "62r0", "62a", "61a", "61b",      # accepted by the P61 / P62 / P67 groups above the plan list
             "69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc", "stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"}      # and by the plan-69 / stack groups (all legacy: they predate the flip)
 _tbl = battery.split("case " + chr(34) + "$PLAN" + chr(34) + " in" + chr(10) + "  67a|")[1].split("esac")[0]      # the machine table body
-_new = re.search(r'(rjO2\|[^)]*?)\) MACHINE=new', battery)
+_new = re.search(r'(rjR\|rjO2\|[^)]*?)\) MACHINE=new', battery)
 check("battery (ADR-0086): the machine table lists exactly the plan ids the battery accepts (a plan not in it aborts ABORT-PLAN, fail closed)",
       bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) and "has no declared machine" in battery,
       (_valid.group(1) if _valid else None, _mach.group(1) if _mach else None))
 check("battery (ADR-0086): the rejoin (stage T included: rjT) and off-Bulk stage plans (stage G is its own id obG) are the `new` machine with NO pin (MACHINE_ENV empty: the rows run the shipped default, the scrub unsets RWM_QUIC_CC / RWM_HOFF_GATE); plan 41d is legacy whatever the session env (no table entry reads one)",
-      bool(_new) and set(_new.group(1).split("|")) == {"rjO2", "rjO2s", "rjO1s", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obL", "obE", "obC", "obG"}
+      bool(_new) and set(_new.group(1).split("|")) == {"rjR", "rjO2", "rjO2s", "rjO1s", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obL", "obE", "obC", "obG"}
       and re.search(r'[)] MACHINE=new; MACHINE_ENV=[(][)] ;;', battery) is not None and "41d" in _mach.group(1).split("|") and "RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1" not in _tbl
       and "LD_OB:-}" not in _tbl and '[ "$PLAN" = "obG" ] && { PLAN=41d; LD_OB=1; export LD_PLAN=41d LD_OB; }' in battery and battery.index('case "$PLAN" in' + chr(10) + '  67a|') < battery.index('[ "$PLAN" = "obG" ] && { PLAN=41d;'), _new and _new.group(1))
 check("battery: the scrub still unsets RWM_QUIC_CC and RWM_HOFF_GATE on every row before the (empty, for `new`) machine pins and the arm env, so a shell value cannot reach a `new` row",

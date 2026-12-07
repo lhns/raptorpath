@@ -1372,9 +1372,12 @@ def gen_stack(cli, srv, drv, nbytes, fam, hint):
 # STUB_BADRJ = `<defect>@<lo>[-<hi>][:<arm>],...` injects one of stub_rows_rejoin's defects into the lo-th..hi-th invocation of that arm in this battery pass (LD_TAG; the replacement run is the next invocation of the
 # same pass, so `nodeath@1:SR1` voids the second SR1 row (the counter is 0-based) and its replacement is clean). The arm may be stage-qualified (`diedin@0-9:o1v/B`): the o1v arms S and B share their names with O2s's. The rc-1 defect leaves the driver's non-zero exit through the stub-rc1 marker (as plan 64's dead warm-up).
 def arm_rj(plan, seat):
-    stage = {"rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s", "rjO1v": "o1v"}[plan]
+    stage = {"rjR": "r", "rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s", "rjO1v": "o1v"}[plan]
+    if stage == "r":
+        legacy = os.environ.get("RWM_HOFF_GATE") == "0"      # stage R's BL / SL carry the legacy override (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0); M and S run the shipped default (pinned gate 1 or unset)
+        return stage, {"B": "BL", "M": "M", "S": "SL" if legacy else "S"}[seat]
     if stage == "o2":
-        return stage, ("BR1" if seat == "B" else ("SR99" if os.environ.get("RWM_C_RELIABLE") == "0" else ("SG" if os.environ.get("RWM_HOFF_GATE") == "0" else "SR1")))      # every row runs the shipped default (pinned gate 1 or unset); SG's own env (the legacy override RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) wins with 0
+        return stage, {"B": "BR1", "M": "MR1", "S": "SR1"}[seat]      # every outage row runs the shipped default (pinned gate 1 or unset)
     if stage in ("o2s", "o1v"):
         return stage, seat
     return stage, seat + "-" + os.environ["RWM_BLACKOUT"].split(":")[1]
@@ -1399,7 +1402,7 @@ def gen_rejoin(drv, plan):
     import stub_rows_rejoin as rj
     # the seat of the binary the row ran: the stub binaries say it in their text (a randomised slot copy, <slot root>/slot-<j>/raptorpath, has no seat in its path)
     try:
-        m = re.search(rb"stub engine binary of seat ([BS])", open(os.environ.get("RWM_BIN", ""), "rb").read())
+        m = re.search(rb"stub engine binary of seat ([BMS])", open(os.environ.get("RWM_BIN", ""), "rb").read())
     except OSError:
         m = None
     seat = m.group(1).decode() if m else "S"
@@ -1409,7 +1412,14 @@ def gen_rejoin(drv, plan):
         open(os.path.join(TMP, "stub-rc1"), "w").close()
     if "rc127" in d:
         open(os.path.join(TMP, "stub-rc127"), "w").close()
-    r = rj.make_row(stage, arm, os.environ.get("SEED", "42"), d)
+    if stage == "r":      # stage R: no blackout, no stamp file; the goodput rows of the stack's shape
+        r = rj.make_row_r(arm, os.environ.get("SEED", "42"), d)
+        if r["rc"] == 1:
+            open(os.path.join(TMP, "stub-rc1"), "w").close()      # a DNF row: the driver's non-zero exit
+        drv = [ln for ln in drv if '"summary"' not in ln] + [ln for ln in r["drv"].splitlines() if ln]
+        return r["cli"].splitlines(), r["srv"].splitlines(), drv, None
+    on, du = (float(x) for x in os.environ["RWM_BLACKOUT"].split(":")[2:4])      # the row's own jittered onset and duration, as the battery handed them to the driver
+    r = rj.make_row(stage, arm, os.environ.get("SEED", "42"), d, onset=on, dur=du)
     drv = [ln for ln in drv if '"summary"' not in ln] + [ln for ln in r["drv"].splitlines() if ln]
     return r["cli"].splitlines(), r["srv"].splitlines(), drv, r["blk"]
 
@@ -1430,7 +1440,7 @@ def main(argv):
                  for i, e in enumerate(egress)]
     evt = evtq = blk = None
     is67 = plan in ("67a", "67r", "67p", "67o", "67d") or (plan == "41d" and os.environ.get("LD_WITNESS67") in ("g1", "g2"))
-    if plan in ("rjO2", "rjO2s", "rjO1s", "rjO1v"):
+    if plan in ("rjR", "rjO2", "rjO2s", "rjO1s", "rjO1v"):
         cli, srv, drv, blk = gen_rejoin(drv, plan)
     elif is67:
         cli, srv, drv = gen67(cli, srv, drv, fam, nbytes, _hint)

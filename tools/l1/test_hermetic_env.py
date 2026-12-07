@@ -51,22 +51,22 @@ tmp = tempfile.mkdtemp(prefix="hermetic-")
 dirs = {k: os.path.join(tmp, k) for k in ("R1", "R2", "RA", "tools")}
 for d in dirs.values():
     os.makedirs(d)
-open(os.path.join(dirs["R2"], "BINSHA.txt"), "w").write(f"{'a' * 64}  /dev/shm/x/B/raptorpath  seat=B\n{'b' * 64}  /dev/shm/x/S/raptorpath  seat=S\n")   # a stub's, NOT the real shas
+open(os.path.join(dirs["R2"], "BINSHA.txt"), "w").write(f"{'a' * 64}  /dev/shm/x/B/raptorpath  seat=B\n{'c' * 64}  /dev/shm/x/M/raptorpath  seat=M\n{'b' * 64}  /dev/shm/x/S/raptorpath  seat=S\n")   # a stub's, NOT the real shas
 now = int(time.time())
 fix_a = os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_reg.md")
 fix_e = os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_e_reg.md")
 prebuilt_ob = {"LD_BIN_PREBUILT_BASE": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_BASE": BASE_SHA, "LD_BIN_PREBUILT_CAND": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_CAND": CAND_SHA}
-prebuilt_rj = {"LD_BIN_PREBUILT_B": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_B": BASE_SHA, "LD_BIN_PREBUILT_S": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_S": CAND_SHA}
+prebuilt_rj = {"LD_BIN_PREBUILT_M": dirs["R1"] + "/binsob/MID-raptorpath", "LD_BIN_SHA_M": "d" * 64, "LD_BIN_PREBUILT_B": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_B": BASE_SHA, "LD_BIN_PREBUILT_S": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_S": CAND_SHA}
 common = {"LD_MACHINE": "new", "LD_PRIOR_TOOLS": dirs["tools"]}
 ENVS = {
     "R1 core rehearsal": dict(common, LD_PLAN="offbulk-1", LD_REHEARSE="1", LD_OB_REG=fix_e, LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 7200)),
-    "R2 rejoin-2 rehearsal": dict(common, LD_PLAN="rejoin-2", LD_REHEARSE="1", LD_HARD=str(now + 7200), **prebuilt_rj),
+    "R2 rejoin-3 rehearsal": dict(common, LD_PLAN="rejoin-3", LD_REHEARSE="1", LD_HARD=str(now + 7200), **prebuilt_rj),
     "A session": dict(common, LD_PLAN="offbulk-1", LD_OB_REG=fix_a, LD_RUN_OBR=dirs["R1"], LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 16200), **prebuilt_ob),
     "E session": dict(common, LD_PLAN="offbulk-2", LD_OB_REG=fix_e, LD_RUN_OBR=dirs["R1"], LD_RUN_OB1=dirs["RA"], LD_HARD=str(now + 16200), **prebuilt_ob),
-    "B session": dict(common, LD_PLAN="rejoin-2", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 14400), **prebuilt_rj),
+    "B session": dict(common, LD_PLAN="rejoin-3", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 16800), **prebuilt_rj),
 }
 # the parser-test steps of loopdiag_run_all.sh: PRJ (rejoin) and P69 with OB=1 (off-Bulk), as it runs them (the python ones; the .sh ones are pinned by the static check above)
-RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_t.py", "test_blackout_inject.py"]
+RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_r.py", "test_s_rejoin_t.py", "test_blackout_inject.py"]
 OB_TESTS = ("test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py "
             "test_exact_null.py test_offbulk_options.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py "
             "test_offbulk_rejoin.py test_scrub_env.py").split()

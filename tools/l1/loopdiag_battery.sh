@@ -85,7 +85,7 @@ crlf_guard plan69.py s69_score.py s69_report.py test_plan69.py loopdiag_p69.sh
 crlf_guard scrub_env.txt plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_stats.py offbulk_rows.py offbulk_gauge.py offbulk_guard.py offbulk_c.py truth_check.py guard_stages.py tcount.py wire_sample.sh offbulk_windows.py      # the off-Bulk guard
 crlf_guard lib.sh lib_battery.sh loopdiag_battery.sh loopdiag_parse.py anchordiag_parse.py stage3_parse.py \
     storelaw_parse.py disp36.py disp40.py place38_parse.py place41b_score.py bbr48_score.py test_bbr48_parse.py tail52_score.py test_tail52.py snap53_score.py test_snap53.py pool54_score.py test_pool54.py pool56_score.py test_pool56.py pool57_score.py test_pool57.py mbar59_score.py test_mbar59.py plan60.py s60_score.py test_s60.py plan61.py s61_score.py test_s61.py test_harness61.py plan62.py s62_score.py test_s62.py test_harness62.py place43_parse.py place46_parse.py event_inject.py test_guard_v2.py perf_rwm_c.sh topo.sh topo_dual.sh l1common.py plan64.py rt64_score.py framing64.py s65_score.py plan51e.py s51e_score.py plan51.py s51_score.py test_s51e.py test_s51.py plan63.py test_harness63.py test_harness51.py plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py tun67_battery.sh loopdiag_p67.sh repeat67_run.sh binid67_run.sh lockcheck67.sh plan70.py s70_score.py test_harness70.py
-crlf_guard plan_rejoin.py s_rejoin.py stub_rows_rejoin.py test_plan_rejoin.py test_s_rejoin.py blackout_inject.py test_blackout_inject.py loopdiag_rejoin.sh      # leg-rejoin guard
+crlf_guard plan_rejoin.py s_rejoin.py s_rejoin_r.py test_s_rejoin_r.py stub_rows_rejoin.py test_plan_rejoin.py test_s_rejoin.py blackout_inject.py test_blackout_inject.py loopdiag_rejoin.sh      # leg-rejoin guard
 
 BIN="${LD_BIN:?LD_BIN}"
 WANT="${LD_SHA:?LD_SHA}"
@@ -109,17 +109,17 @@ SK=0; case "$PLAN" in stG|stC|stA|stR|stP|stM|stL|stDB|stDR) SK=1; P69=1 ;; esac
 [ "${LD_OB:-}" = 1 ] && [ -n "${LD_OB_REG:-}" ] && P69STR=./plan_offbulk.py      # the off-Bulk guard: its stages and its plan-41d stage G read the seat strings from the registration
 # status 69 (the hand-off gate, step 2): stages K / A / RT / L / P of session 69b (stages G1 / G2 are plan 41d with LD_WITNESS69); plan 69c (reg-bbrrs-alone.md): 69cz = G3's Z rows (run inside G3's own battery run, see run_one), 69cd = stage D, 69cc = stage C
 P69C=0; case "$PLAN" in 69cz|69cd|69cc) P69C=1 ;; esac      # plan 69c's own battery plans (G3 is plan 41d with LD_WITNESS69=g3: P69C is set below)
-# Leg-rejoin guard (plan_rejoin.py, s_rejoin.py, loopdiag_rejoin.sh): one stage per launch, LD_PLAN = rjO2 | rjO2s | rjO1s | rjO1v (RWM_BLACKOUT rows; two seats B / S, LD_SEATSRJ).
-PRJ=0; case "$PLAN" in rjO2|rjO2s|rjO1s|rjO1v) PRJ=1 ;; esac
+# Leg-rejoin guard (plan_rejoin.py, s_rejoin.py, s_rejoin_r.py, loopdiag_rejoin.sh): one stage per launch, LD_PLAN = rjR | rjO2 | rjO2s | rjO1s | rjO1v (rjO*: RWM_BLACKOUT rows; rjR: Realtime goodput rows, no blackout; three seats B / M / S, LD_SEATSRJ).
+PRJ=0; case "$PLAN" in rjR|rjO2|rjO2s|rjO1s|rjO1v) PRJ=1 ;; esac
 { [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ] || [ "$PRJ" = 1 ] || [ "$PLAN" = "obG" ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|70a|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR|68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
 # ADR-0086 machine table: which machine each plan's rows run, by PLAN ID ONLY (no session env selects an entry: the stage-G use of 41d inside the off-Bulk guard is its own id, obG). A `legacy` plan pins quinn BBR and no
 # gate (every plan that predates the flip: the stack, plan-68/69 plans too). A `new` plan pins NOTHING: its rows run the shipped default (bbr_rs + the hand-off gate), the scrub below unsets RWM_QUIC_CC / RWM_HOFF_GATE so
 # a shell value cannot reach it, and machine_witness.py proves from the row's [GATES] / controller echo that the row ran the flipped machine; the scorers read the same echo and void a row that disagrees.
-# The pins sit before the arm env, so an arm's own value (BRS / RP / CAND set RWM_QUIC_CC=bbr_rs; the rejoin SG arm sets the legacy pair at a `new` plan) still wins and the witness expects that arm value.
+# The pins sit before the arm env, so an arm's own value (BRS / RP / CAND set RWM_QUIC_CC=bbr_rs; the rejoin stage R's BL / SL arms set the legacy pair at a `new` plan) still wins and the witness expects that arm value.
 # A plan not listed aborts: a new plan must declare its machine before it runs. rjT is the leg-rejoin stage T (tun_rj_battery.sh, not a battery plan): listed so its plan id names its machine.
 case "$PLAN" in
   67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|51|51e|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|70a|46|48|52|53|54b|63|64|65|68|68r|68s|68t|68u|68v|69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR) MACHINE=legacy; MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) ;;
-  rjO2|rjO2s|rjO1s|rjO1v|rjT|obA|obR|obP|obM|obL|obE|obC|obG) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
+  rjR|rjO2|rjO2s|rjO1s|rjO1v|rjT|obA|obR|obP|obM|obL|obE|obC|obG) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*; rjR's BL / SL arms carry their own legacy pair) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
   *) echo "ABORT-PLAN LD_PLAN=$PLAN has no declared machine (MACHINE table, loopdiag_battery.sh)"; exit 3 ;;
 esac
 # obG is plan 41d's stage (hint=bulk, LD_WITNESS69=g2) run by the off-Bulk envelope: everything below sees plan 41d (as plans 54 and 64 do), the machine above was chosen by the id. LD_PLAN is re-exported as 41d for the row driver.
@@ -237,7 +237,7 @@ fi
 [ "$P69C" = 1 ] && SCRUB_EXTRA+=(-u RWM_CC_PACE -u RWM_DELTA -u RWM_MIN_R -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_CC_PACE_HR -u RWM_COPA_FEED -u RWM_COPA_COMPETE -u RWM_INFL_CAP -u RWM_INFL_BDP -u RWM_REACT_CAP)
 [ "$P68" = 1 ] && SCRUB_EXTRA+=(-u RWM_PERF_BURST)      # plan 68: no row inherits a burst source (the BU arms set it) (RWM_QUIC_CC and RWM_HOFF_GATE are scrubbed for every plan below, so R4 leaves the gate unset whatever the shell holds)
 # Leg-rejoin guard: plan 67's scrub plus RWM_BLACKOUT (the row's own, blk_env in run_one, is the only one that reaches perf_rwm_c.sh). Its own line: the plan 51 / 63 / 67 line above is string-pinned.
-[ "$PRJ" = 1 ] && SCRUB_EXTRA+=(-u RWM_DELTA -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_MIN_R -u RWM_CC_PACE -u RWM_PERF_RATE_MBIT -u RWM_BLACKOUT)
+[ "$PRJ" = 1 ] && SCRUB_EXTRA+=(-u RWM_DELTA -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_MIN_R -u RWM_CC_PACE -u RWM_PERF_RATE_MBIT -u RWM_BLACKOUT -u RWM_RATE_TSEND)
 # Plan 54 (the guard) is plan 41d unchanged; LD_WITNESS54=1 (run_all carries it for LD_PLAN=54) adds the row witnesses in the parser and the [SNAPV] preflight below.
 W54="${LD_WITNESS54:-0}"; [ "$W54" = 1 ] && [ "$PLAN" != "41d" ] && { echo "ABORT-PLAN LD_WITNESS54=1 is defined for the plan-41d stage only, not $PLAN"; exit 3; }
 BIN_BASE=""; WANT_BASE=""
@@ -394,8 +394,8 @@ if [ "$P69" = 1 ] || [ -n "$W69" ]; then
   done
 fi
 if [ "$PRJ" = 1 ]; then
-  # Leg-rejoin guard: every seat this stage runs (LD_SEATSRJ = B S), before any row: the file, its sha against the pin the envelope checked, and the strings that identify it (plan_rejoin.py strings:
-  # S carries the `[RJ]` readout, B (main) must not).
+  # Leg-rejoin guard: every seat this stage runs (LD_SEATSRJ = B M S), before any row: the file, its sha against the pin the envelope checked, and the strings that identify it (plan_rejoin.py strings:
+  # M and S carry the `[RJ]` readout, B must not; only S carries the T-send gauge).
   for _seat in ${LD_SEATSRJ:?LD_SEATSRJ (the seats this stage runs)}; do
     _bv="LD_BIN_$_seat"; _sv="LD_SHA_$_seat"
     [ -n "${!_bv:-}" ] && [ -n "${!_sv:-}" ] || { _lb_say "ABORT-SHA plan $PLAN seat $_seat: $_bv / $_sv unset"; exit 5; }
@@ -572,9 +572,10 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
   if [ "$PRJ" = 1 ]; then
     # Leg-rejoin guard: bytes / timeout / hint / blackout / env from plan_rejoin.py armspec (the ONE table), the binary of the arm's seat. The blackout reaches perf_rwm_c.sh as RWM_BLACKOUT.
     local prj_spec prj_tmo prj_seat prj_bv prj_sv
-    prj_spec="$(python3 ./plan_rejoin.py armspec "$PLAN" "$cell" "$arm")" || { echo "UNKNOWN-ARM $arm at $cell (plan $PLAN)" >> "$OUT"; return 0; }
+    prj_spec="$(python3 ./plan_rejoin.py armspec "$PLAN" "$cell" "$arm" "$seed" "$rep")" || { echo "UNKNOWN-ARM $arm at $cell (plan $PLAN)" >> "$OUT"; return 0; }
     read -r bytes prj_tmo HINT prj_blk prj_arm_env <<< "$prj_spec"
-    rowbytes="$bytes"; tmo_env=(RWM_PERF_TIMEOUT_S="$prj_tmo"); blk_env=(RWM_BLACKOUT="$prj_blk")
+    rowbytes="$bytes"; tmo_env=(RWM_PERF_TIMEOUT_S="$prj_tmo"); blk_env=()
+    [ "$prj_blk" = "-" ] || blk_env=(RWM_BLACKOUT="$prj_blk")      # stage R has no blackout ("-"): no RWM_BLACKOUT reaches perf_rwm_c.sh, no injector runs, no stamp file is read
     prj_seat="$(python3 ./plan_rejoin.py seat "$arm")" || { echo "UNKNOWN-ARM $arm (plan $PLAN: no seat)" >> "$OUT"; return 0; }
     prj_bv="LD_BIN_$prj_seat"; prj_sv="LD_SHA_$prj_seat"
     RBIN="${!prj_bv:-}"; RWANT="${!prj_sv:-}"
@@ -627,7 +628,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     for _tk in "${arm_env[@]}"; do if [ "$_tk" = "LD_DIAGS=off" ]; then diag_off=1; else _ae+=("$_tk"); fi; done
     arm_env=("${_ae[@]}")
   elif [ "$PRJ" = 1 ]; then
-    read -r -a arm_env <<< "$prj_arm_env"      # plan_rejoin.py armspec: RWM_PERF_RATE_MBIT=6 (offered load), RWM_C_RELIABLE=0 on the rho 0.99 arm
+    read -r -a arm_env <<< "$prj_arm_env"      # plan_rejoin.py armspec: RWM_PERF_RATE_MBIT=6 (offered load) at the outage stages, none at stage R; RWM_QUIC_CC=bbr RWM_HOFF_GATE=0 on stage R's legacy arms BL / SL
   elif [ "$P67" = 1 ]; then
     read -r -a arm_env <<< "$p67_arm_env"      # plan67.py armspec: RWM_STORE_PATH_POOL=<pool> (the pool block), RWM_SUCC_DUMP=1 (the dump twins), plan 51e's PM env (R2: RWM_SLAW first, RWM_C_RELIABLE=0, RWM_PERF_RATE_MBIT=35)
   elif [ "$P51" = 1 ] || [ "$P51E" = 1 ] || [ "$P63" = 1 ]; then
@@ -1473,7 +1474,7 @@ plan67() { # smoke -> the whole table (0), or the smoke rows (1)
     BLOCK=1
   fi
 }
-# ── leg-rejoin guard: one stage per battery launch (LD_PLAN = rjO2 | rjO2s | rjO1s | rjO1v); the table, the row specs and the replacement cap are plan_rejoin.py's ──
+# ── leg-rejoin guard: one stage per battery launch (LD_PLAN = rjR | rjO2 | rjO2s | rjO1s | rjO1v); the table, the row specs and the replacement cap are plan_rejoin.py's ──
 # A slot voided (VOID-SHA / HARNESS / SHORT / STALL / NO-OUTAGE) is re-run ONCE (plan_rejoin.py replace decides from the ledger: at most MAX_REPLACED slots per stage); the void row stays in the ledger.
 run_slotrj() { # cell arm seed rep store
   local why

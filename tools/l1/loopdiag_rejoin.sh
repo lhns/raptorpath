@@ -1,16 +1,16 @@
 #!/bin/bash
-# Leg-rejoin guard, outage stages (docs/derivations/leg-rejoin-owner-loop.md 7.2; plan_rejoin.py, s_rejoin.py, blackout_inject.py, RWM_BLACKOUT in perf_rwm_c.sh): the SESSION ENVELOPE of LD_PLAN = rejoin-1 (stages O2, O2s, O1s, O1v) or rejoin-2 (stage T, then the same: the registered session B; stage T = tun_rj_battery.sh scored by s_rejoin_t.py: transfers on both seats and the mixed-version refusals).
+# Leg-rejoin guard (docs/derivations/rejoin-vm-guard-registration-2.md; plan_rejoin.py, s_rejoin.py, s_rejoin_r.py, s_rejoin_t.py, blackout_inject.py, RWM_BLACKOUT in perf_rwm_c.sh): the SESSION ENVELOPE of LD_PLAN = rejoin-3 (stage T, stage R, then the outage stages O2, O2s, O1s, O1v; stage T = tun_rj_battery.sh scored by s_rejoin_t.py: transfers on seats B and S and the mixed-version refusals; stage R = the Realtime goodput rows of loopdiag_battery.sh, scored by s_rejoin_r.py).
 # SOURCED by loopdiag_run_all.sh (PRJ=1) after the locks, the launch precondition, the budget guard, the tools gates and the definitions of run_suites / reuse_prior_tools / tools_manifest; it never returns (every path exits).
-# Shaped as loopdiag_p67.sh, with two seats instead of seven and no source trees: both binaries are PREBUILT (nothing is built here, no engine suites run).
+# Shaped as loopdiag_p67.sh, with three seats instead of seven and no source trees: every binary is PREBUILT (nothing is built here, no engine suites run).
 #
-#   LD_PLAN=rejoin-1 LD_REHEARSE=1   the rehearsal: install the seats (shas RECORDED, or checked when LD_BIN_SHA_<SEAT> is given), the seat identity checks, the tools tests, and one smoke row per (stage, arm, cell). No scored row.
+#   LD_PLAN=rejoin-3 LD_REHEARSE=1   the rehearsal: install the seats (shas RECORDED, or checked when LD_BIN_SHA_<SEAT> is given), the seat identity checks, the tools tests, and one smoke row per (stage, arm, cell). No scored row.
 #                                    Ends LD-ALL-REHEARSAL-DONE with $RUN/AMENDMENT-REJOIN.txt and $RUN/BINSHA.txt for the registration (the shas, the budget, the draws).
-#   LD_PLAN=rejoin-1                 the launch: stages O2, O2s, O1s, O1v in that order (plan_rejoin.py stages), each one battery (LD_PLAN = rjO2 | rjO2s | rjO1s | rjO1v), scored by s_rejoin.py, then REJOINFINAL.
-# Seats (plan_rejoin.py): B = main (v10, prints no `[RJ]`), S = the candidate (v11, prints `[RJ]`). Binaries: LD_BIN_PREBUILT_<SEAT> (a path) and LD_BIN_SHA_<SEAT> (its sha) for every seat; a launch needs both and the REHEARSAL'S
+#   LD_PLAN=rejoin-3                 the launch: stages T, R, O2, O2s, O1s, O1v in that order (plan_rejoin.py stages), each one battery (LD_PLAN = rjT | rjR | rjO2 | rjO2s | rjO1s | rjO1v), scored by s_rejoin.py, then the session lines (REJOINFINAL, TSENDFINAL, PROMOTION, MERGE-RULE).
+# Seats (plan_rejoin.py): B = accbe909 (prints no `[RJ]`), M = rejoin-fix2 (`[RJ]` with cands / displaced, reported only), S = rejoin-fix3, the candidate (`[RJ]` and the T-send gauge); stage T runs B and S only. Binaries: LD_BIN_PREBUILT_<SEAT> (a path) and LD_BIN_SHA_<SEAT> (its sha) for every seat; a launch needs both and the REHEARSAL'S
 # recorded sha (BINSHA.txt of LD_REHEARSAL_RUN, compared by plan_rejoin.py rehearsal-check: the registered sha is recorded there, so no tracked file changes between the rehearsal and the launch and the tools tests are
 # reused, not re-run); plan_rejoin.py pin-sha stays empty (a test hook: a given sha is compared to it when non-empty); LD_TEST_SEAMS=1 (the stub marker) waives the rehearsal when no run dir is handed. The padded control X rides the core stages, not this session.
 # Test seams (plan_rejoin.py seams: LD_HARD_MIN_S, LD_ROW_BYTES, LD_BLOCK_ROW_S, the N_* constants): run_all aborts ABORT-SEAM before the locks unless LD_TEST_SEAMS=1.
-# Budget (plan_rejoin.py budget-report): a stage with under max(1800, its seconds + 600) before LD_HARD is not started (ABORT-BUDGET, NOT-STARTED, rc 8); a battery killed at LD_HARD reads TRUNCATED (rc 7), scored on the rows it has
+# Budget (plan_rejoin.py budget-report): a stage with under max(1800, its worst-case seconds + 600) before LD_HARD is not started (ABORT-BUDGET, NOT-STARTED, rc 8); a battery killed at LD_HARD reads TRUNCATED (rc 7), scored on the rows it has
 # (every HOLDS reads NOT SHOWN). Neither is a failure: the session ends TRUNCATED-ALL (exit 7) unless another stage failed.
 # Abort classes: ABORT-PREFLIGHT (a missing tool), ABORT-SEAT (a given sha is not the registered one, or an identity string fails), ABORT-BUILD (a missing prebuilt, a sha against its pin), ABORT-TESTS, ABORT-SMOKE, ABORT-BUDGET,
 # ABORT-RJSEAM (the blackout seam did not execute: a smoke row without its on / off stamps or, on S, without the death, or the rehearsal's real-tc idle-namespace check failed; NOT the test-seam abort
@@ -66,10 +66,15 @@ for _s in "${RJ_SEATS[@]}"; do
   fi
 done
 era "LD-ALL seats installed wall=$(( $(date +%s) - T0 ))s"
-[ "${RJSHA[B]}" != "${RJSHA[S]}" ] || fail_all "ABORT-BUILD plan $PLAN: the seats B and S are the same binary (${RJSHA[B]})"
-[ "${#RJBIN[B]}" = "${#RJBIN[S]}" ] || fail_all "ABORT-BUILD plan $PLAN: the seats' install paths differ in length (${RJBIN[B]} / ${RJBIN[S]})"
+for _a in "${RJ_SEATS[@]}"; do
+  for _b in "${RJ_SEATS[@]}"; do
+    [[ "$_a" < "$_b" ]] || continue
+    [ "${RJSHA[$_a]}" != "${RJSHA[$_b]}" ] || fail_all "ABORT-BUILD plan $PLAN: the seats $_a and $_b are the same binary (${RJSHA[$_a]})"
+    [ "${#RJBIN[$_a]}" = "${#RJBIN[$_b]}" ] || fail_all "ABORT-BUILD plan $PLAN: the seats' install paths differ in length (${RJBIN[$_a]} / ${RJBIN[$_b]})"
+  done
+done
 
-# ── 2. the seat identity: the strings each binary must and must not hold (ABORT-SEAT, before any row, a rehearsal included): both carry the pacer, S the `[RJ]` readout, B none ──
+# ── 2. the seat identity: the strings each binary must and must not hold (ABORT-SEAT, before any row, a rehearsal included): every seat carries the pacer, M and S the `[RJ]` readout (with displaced:), B none, only S the T-send gauge ──
 for _s in "${RJ_SEATS[@]}"; do
   while read -r _kind _str; do
     case "$_kind" in
@@ -113,7 +118,7 @@ stagerj() { # name
   bplan="$(python3 ./plan_rejoin.py stage-plan "$name")"
   dir="$RUN/$(python3 ./plan_rejoin.py stage-dir "$name")"
   mkdir -p "$dir"
-  local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_PLAN="$bplan" LD_SEATSRJ="${RJ_SEATS[*]}" LD_BIN="${RJBIN[S]}" LD_SHA="${RJSHA[S]}" LD_SLOT_ROOT="$SHM/slots-$name")
+  local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_PLAN="$bplan" LD_SEATSRJ="$(python3 ./plan_rejoin.py stage-seats "$name")" LD_BIN="${RJBIN[S]}" LD_SHA="${RJSHA[S]}" LD_SLOT_ROOT="$SHM/slots-$name")
   local _s
   for _s in "${RJ_SEATS[@]}"; do SENV+=("LD_BIN_$_s=${RJBIN[$_s]}" "LD_SHA_$_s=${RJSHA[$_s]}"); done
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_TEST_SEAMS=1 LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}")      # the test seams reach a battery only under the explicit stub marker
@@ -185,7 +190,7 @@ done
 {
   echo "LEG-REJOIN GUARD (plan $PLAN): suites/TESTS.txt, one score.txt per stage"
   for _st in "${RJ_STAGES[@]}"; do
-    echo "== $_st"; grep -aE '^(REJOINREPORT stage=[a-z0-9]+ plan|REJOINVOIDS|REJOINSTAGE|STOPS-REJOIN)' "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt" 2>/dev/null
+    echo "== $_st"; grep -aE '^(REJOINREPORT stage=[a-z0-9]+ plan|REJOINVOIDS|REJOINSTAGE|STOPS-REJOIN|RJFIX|FSOVER-REPORT|TSEND-ECHO|RRATIO|RSTAGE)' "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt" 2>/dev/null
   done
   python3 ./s_rejoin.py final "$PLAN" $(for _st in "${RJ_STAGES[@]}"; do echo "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt"; done)
 } > "$RUN/score.txt"
