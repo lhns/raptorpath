@@ -1659,23 +1659,6 @@ async fn client_handshake(
     Ok((reply, adopt))
 }
 
-/// Test seam: the client's rejoin Handshake (the exporter-bound proof, `client_handshake`) on a QUIC connection
-/// the test dialled itself, so a test can hold a rejoin between its QUIC handshake and its proof.
-#[cfg(test)]
-pub(crate) async fn test_rejoin_handshake(
-    raw: quinn::Connection,
-    path: PathId,
-    symbol_size: u16,
-    token: session::Token,
-) -> anyhow::Result<()> {
-    OWNER
-        .scope(path, async move {
-            let conn = OwnedConn::new(raw, path, PathView::new(path, "client"));
-            client_handshake(&conn, path, symbol_size, Some(token)).await.map(|_| ())
-        })
-        .await
-}
-
 /// The server's reply to a peer's Handshake on `conn` (the first accept and a rejoin share it): `server_reply`
 /// with a failed exporter read counted as a bad proof. `established` receives the token a zero-proof Handshake
 /// created, for the caller to forget if the reply never leaves.
@@ -3755,5 +3738,28 @@ mod close_code_tests {
         l.swap();
         l.engine(true, 3, 3);
         assert!(!l.dead(), "the revive after an own-read death is pending too");
+    }
+}
+
+/// Test seams that need the owner's private items. At the end of the file: the source pins read the file up to
+/// its first `#[cfg(test)]`.
+#[cfg(test)]
+pub(crate) mod test_seam {
+    use super::*;
+
+    /// Test seam: the client's rejoin Handshake (the exporter-bound proof, `client_handshake`) on a QUIC connection
+    /// the test dialled itself, so a test can hold a rejoin between its QUIC handshake and its proof.
+    pub(crate) async fn test_rejoin_handshake(
+        raw: quinn::Connection,
+        path: PathId,
+        symbol_size: u16,
+        token: session::Token,
+    ) -> anyhow::Result<()> {
+        OWNER
+            .scope(path, async move {
+                let conn = OwnedConn::new(raw, path, PathView::new(path, "client"));
+                client_handshake(&conn, path, symbol_size, Some(token)).await.map(|_| ())
+            })
+            .await
     }
 }

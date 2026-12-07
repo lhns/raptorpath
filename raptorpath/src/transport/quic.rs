@@ -2181,7 +2181,7 @@ mod rejoin_server_tests {
         let junk = ep_junk.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the junk QUIC handshake");
         until("the junk Incoming", || v.ctr.incomings.load(Relaxed) == 2).await;
         let token = client.session.token().expect("the client holds the session");
-        let r = crate::transport::io_owner::test_rejoin_handshake(real.clone(), 0, 1200, token).await;
+        let r = crate::transport::io_owner::test_seam::test_rejoin_handshake(real.clone(), 0, 1200, token).await;
         assert!(r.is_ok(), "the real rejoin was displaced by an unverified Incoming: {r:?}");
         until("the swap", || v.generation() == 1).await;
         assert_eq!(v.ctr.swaps.load(Relaxed), 1);
