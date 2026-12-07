@@ -187,7 +187,7 @@ gantt
     Latency-dial setting pinned the store c… :store_defect_delta_nan, 2026-11-14, 2026-11-14
     In-flight limit stuck at its ceiling :active, store_defect_cap_constant, 2026-11-13, 2026-12-07
     Owner calls on who sets latency :store_user_u1u3, 2026-11-16, 2026-11-17
-    Honest link-rate and delay measurements :active, store_fix_maxbw_minrtt, 2026-12-03, 2026-12-07
+    Honest link-rate and delay measurements :store_fix_maxbw_minrtt, 2026-12-03, 2026-12-07
     Three-term cap as latency control :store_latency_lever, 2026-08-10, 2026-08-10
     SF latency feedback :store_sf_latency_feedback, 2026-08-12, 2026-08-12
     Queue fix premise refuted :store_queue_fix_premise, 2026-08-12, 2026-08-12
