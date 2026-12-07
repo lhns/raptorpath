@@ -261,7 +261,7 @@ for bad in ("- Sessions: 1 = G, X\n", "- Sessions: 1 = A; 1 = R\n", "- Sessions:
 def wit(arm, reg=reg3, **kw):
     w = {"cod": 1, "rr_med": 1, "fill_coded": 1, "wr_cli": True, "wr_srv": True, "pace_ok": True, "gates": ["off"], "ack_merge": "1", "release_1to1": "0", "law": 1, "acct": {"x": 1}, "acct_rx": {"x": 1}}
     w.update(kw)
-    return po.witness_problems("A", "c2-100", arm, w, reg)
+    return po.witness_problems("A", "c2-100", arm, w, reg, "new")
 
 
 check("gate witness (10): the arm's gate state is read from the echo on every row (gate off on every arm here): an echo of on, or none, is VOID-WITNESS",
@@ -274,9 +274,9 @@ check("... an arm whose env sets RWM_HOFF_GATE=1 expects the echo ON (green on, 
 po.arm_env = _orig
 check("ack-merge witness: [GATES] RWM_ACK_MERGE=1 and RWM_RELEASE_1TO1=0 on every arm; anything else, or absent, is VOID-WITNESS",
       bool(wit("B", ack_merge="0")) and bool(wit("C", release_1to1="1")) and bool(wit("P", ack_merge=None)) and not wit("C"))
-w_tw = po.witness_problems("E", "c2-100", "CT", {"gates": ["off"], "ack_merge": "1", "release_1to1": "0", "wr_cli": False, "wr_srv": False, "pace_ok": True, "cod": 1, "acct": None, "acct_rx": {"x": 1}}, reg3)
+w_tw = po.witness_problems("E", "c2-100", "CT", {"gates": ["off"], "ack_merge": "1", "release_1to1": "0", "wr_cli": False, "wr_srv": False, "pace_ok": True, "cod": 1, "acct": None, "acct_rx": {"x": 1}}, reg3, "new")
 check("a twin row without its [ACCT] / [ACCT-RX] lines is VOID-WITNESS", any("ACCT" in t for _, t in w_tw), w_tw)
-check("an old registration carries none of these witnesses (its rows are judged as before)", po.witness_problems("A", "c2-100", "C", {"cod": 1, "rr_med": 1, "fill_coded": 1, "wr_cli": True, "wr_srv": True, "pace_ok": True, "law": 1}, o) == [])
+check("an old registration carries none of these witnesses (its rows are judged as before)", po.witness_problems("A", "c2-100", "C", {"cod": 1, "rr_med": 1, "fill_coded": 1, "wr_cli": True, "wr_srv": True, "pace_ok": True, "law": 1}, o, "new") == [])
 
 # ---- 17. parser bugs ----------------------------------------------------------------------------------------------------------------------------------
 regd = po.parse_registration(reg_text("- Decision readouts: P/c2-100 coded_share=none inorder_delay=none; M/c2-100 coded_share=down inorder_delay=none\n"))
