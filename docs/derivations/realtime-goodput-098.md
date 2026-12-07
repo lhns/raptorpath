@@ -602,6 +602,47 @@ symbols. That window is symbol-indexed, so it is identical in both arms.
   - The tick-sampled reading is kept as a reported row, not a decision line.
   - The other lines are §7.4's, unchanged.
 
+### 7.7 Fresh screen on seeds 19 / 23 / 29 (2026-12-07, scored as registered in §7.4 and §7.6)
+
+**Run:** binary `rt098-tsend` `2131f761`, one build; all cells, frames included. All 96 rows ended `client_ok`.
+
+**Files:**
+- rows: `tsend-fresh-rows.out` (`read.py`);
+- lines: `score_tsend.py`;
+- F2: `tsend-fresh-lat.out` (`frames_lat.py`, now printing §7.6's witnesses);
+- F1 and the reported tick reading: `tsend-fresh-frames.out`.
+
+Values are per seed, 19 / 23 / 29.
+
+| # | reading | result | verdict |
+|---|---|---|---|
+| E1 | first `rsat` < 1 at `r_s` | cand 0.5 / 0.5 / 0.5 s; base 4.0 / 4.0 / 4.0 s | **holds** |
+| G1 | 0.9664 · g_S | g_S 1.027 / 1.023 / 1.034 → 0.993 / 0.989 / 0.999 (median 0.993) | **holds** |
+| G2 | 0.9664 · g_S / g_leg | g_leg 1.012 / 1.015 / 1.009 → 0.981 / **0.974** / 0.990 (median 0.981) | **holds** (median and 2 of 3) |
+| G3 | cod/src 0–2 s at `r_s` | 0.187 / 0.193 / 0.203 (base 0.275 / 0.281 / 0.327) | **holds** (median 0.193; 2 of 3 ≤ 0.20) |
+| D1 | delay `r_s`, cand / base | 0.990 / 0.983 / 0.957 | **holds** |
+| F1 | frame cod/src S/R4 (cand) | k 200: 0.957 / 0.911 / 0.939; k 400: 0.967 / 0.992 / 0.933 | **holds** |
+| F2 (§7.6) | per-symbol frame wait (A_x + R), cand / base | k 200: 1.000 / 1.001 / 0.986; k 400: 0.994 / 1.017 / 0.998; witnesses valid on every `f*_s` row | **holds** |
+| C1x | ±2 % (cand) | goodput within 0.42 %; coded share within 0.0011 absolute; `spare_bind` within 0.007 | **holds** |
+| C2x | `x_auto_d50` against `r_s`, `spare_bind` | 0.994–0.998 against 0.005–0.006 | reported: the D1 step is untouched |
+| I1 | Auto, Auto ±2 %, Bulk | identical apart from `first_cap` on 10 of 12; `a_s` and `a_s_d051` seed 23: goodput −0.04 %, coded share +0.0001 | **holds** (stated movement) |
+| H1 | `p70_s`, one-sided | goodput +2.0 / +0.3 / +2.3 %; coded share 0.239 → 0.155, 0.226 → 0.155, 0.243 → 0.159 | **holds** |
+| R1 | `rho_nl_s` | identical apart from `first_cap` | reported |
+
+Reported rows, not decision lines:
+- **F2's old tick reading** (`f*_s`, cand / base) is k 200: 1.061 / 1.000 / 0.823; k 400: 1.037 / 1.140 / 0.906. This is
+  the same spread §7.6 explains.
+- **One r4 frame row is invalid.** At `f400_r4` seed 23 the candidate's window started at n = 72 649 (> 72 000), so
+  its §7.6 witness fails. That row reads 0.994, and R4 rows carry no decision line.
+
+**Verdict: T-send passes.** By the decision rule it goes to a default-on build.
+
+**The margin on the owner's line is thin.** G2's median is 0.981, with one seed at 0.974. Over the 11 seeds of
+§7.3, §7.5 and §7.7, the G2 median sits at 0.981–0.989 and the low seed at 0.974–0.977.
+- The VM batch, not this sim, decides 0.98.
+- On the VM, a G2 under 0.98 means T-send alone does not carry the target. The next step is then the open δ seat
+  (§8.5), not a re-tune.
+
 ## 8. A′: one machine that keeps Realtime's delay and frames (derivation; registered, not run)
 
 **Status.** Derivation and screen registration only. Not built and not run, pending review.

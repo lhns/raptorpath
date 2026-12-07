@@ -20,7 +20,8 @@ for spec in sys.argv[1:]:
         rat = []
         for sd in seeds.split(','):
             r = {arm: lat(os.path.join(d, arm, 'dump', f'{cell}-{sd}.log')) for arm in ('base', 'cand')}
-            (ab, rb, n0, n1), (ac, rc, _, _) = r['base'], r['cand']
+            (ab, rb, n0, n1), (ac, rc, m0, m1) = r['base'], r['cand']
+            wit = 70000 <= n0 <= 72000 and 70000 <= m0 <= 72000 and abs((m1 - m0) / (n1 - n0) - 1) <= 0.01
             rat.append((ac + rc) / (ab + rb))
-            print(f'LAT {os.path.basename(d)} {cell}-{sd} syms {n0}..{n1}  base A_x={ab:.2f} R={rb:.2f} ms  cand A_x={ac:.2f} R={rc:.2f} ms  (A_x+R) cand/base={rat[-1]:.3f}')
-        print(f'LAT {os.path.basename(d)} {cell} median cand/base={st.median(rat):.3f}')
+            print(f'LAT {os.path.basename(d)} {cell}-{sd} syms {n0}..{n1}  base A_x={ab:.2f} R={rb:.2f} ms  cand A_x={ac:.2f} R={rc:.2f} ms  (A_x+R) cand/base={rat[-1]:.3f} witness={"ok" if wit else "INVALID"}')
+        print(f'LAT {os.path.basename(d)} {cell} median cand/base={st.median(rat):.3f} seeds<=1.10: {sum(x <= 1.10 for x in rat)}/{len(rat)}')
