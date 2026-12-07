@@ -900,3 +900,132 @@ fn t_outage_survival_at_n1_27s_and_22s_complete_under_the_default() {
         }
     }
 }
+
+// ── VM guard registration sweeps (measurement only: prints `[VM2-SWEEP]`, asserts only that [LIVE] ran) ──
+
+/// One `[VM2-SWEEP]` line for a finished run: per side and leg the final deaths/gen/swap_live/att, the first tick with
+/// deaths >= 1 (the death verdict, v_ms), the back delay after `t_e`, the max `age_ms` up to `t_e` + 2.5 s with its
+/// margin to H = 6000 ms, the dwell (back minus verdict), and the client's attempt phase and `att` increments in
+/// [t_e - 4 s, t_e + 4 s]. The `[LIVE]` line has no swap counter (`gen` carries the swap) and `att` is the attempts counter.
+fn vm2_line(cell: &str, r: &ChildRun, t_b: f64, d: f64, t_e_ms: u64, legs: u32) {
+    let mut s = format!("[VM2-SWEEP] {cell} T_B={t_b} D={d} outcome={} client_ok={} virt_s={:.1}", r.outcome, r.outcome == "client_ok", r.virt_s);
+    let mut any = false;
+    for leg in 0..legs {
+        for side in ["c", "s"] {
+            let t = ticks(r, side, leg);
+            let Some(last) = t.last() else { continue };
+            any = true;
+            let died = t.iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms"));
+            let back = back_at(&t, t_e_ms).map(|b| b as i64 - t_e_ms as i64);
+            let dwell = match (died, back_at(&t, t_e_ms)) {
+                (Some(d), Some(b)) => Some(b as i64 - d as i64),
+                _ => None,
+            };
+            let max_age = t.iter().filter(|l| l.u("v_ms") <= t_e_ms + 2_500).map(|l| l.u("age_ms")).max().unwrap_or(0);
+            s += &format!(
+                " | {side}{leg}: deaths={} gen={} swap_live={} att={} died={died:?} t_e-died={:?} back_after_t_e={back:?} dwell={dwell:?} max_age={max_age} margin_H={} idle30_margin={}",
+                last.u("deaths"),
+                last.u("gen"),
+                last.u("swap_live"),
+                last.u("att"),
+                died.map(|d| t_e_ms as i64 - d as i64),
+                6_000 - max_age as i64,
+                30_000 - max_age as i64
+            );
+            if side == "c" && leg == 0 {
+                if let Some(d) = died {
+                    s += &format!(" att_phase_mod2000={}", (t_e_ms as i64 - d as i64).rem_euclid(2_000));
+                }
+                let mut incs = Vec::new();
+                let mut prev = None;
+                for l in &t {
+                    let a = l.u("att");
+                    if prev.is_some_and(|p| a > p) && l.u("v_ms") + 4_000 >= t_e_ms && l.u("v_ms") <= t_e_ms + 4_000 {
+                        incs.push(l.u("v_ms") as i64 - t_e_ms as i64);
+                    }
+                    prev = Some(a);
+                }
+                s += &format!(" att_incs_rel_t_e={incs:?}");
+            }
+        }
+    }
+    println!("{s}");
+    assert!(any, "{cell}: no [LIVE] line");
+}
+
+fn vm2_list(var: &str, dflt: &[f64]) -> Vec<f64> {
+    std::env::var(var).ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_else(|| dflt.to_vec())
+}
+
+fn vm2_run(cell: &str, paths: u16, port: u16, hint: &'static str, dir: &str, t_b: f64, d: f64, seed: u64) {
+    let mut c = Cell::new(paths, port).black(0, dir, t_b, d);
+    c.hint = hint;
+    c.reliable = true;
+    c.seed = Some(seed);
+    let r = c.run();
+    vm2_line(cell, &r, t_b, d, ((t_b + d) * 1000.0).round() as u64, paths as u32);
+}
+
+/// Sweep 1: O1s s2c, N = 1 auto, D x onset phase, seed 301.
+#[test]
+#[ignore = "VM guard registration measurement"]
+fn vm2_sweep_o1s_s2c_duration() {
+    let ds = vm2_list("VM2_D_LIST", &[7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0, 11.0, 12.0]);
+    let tbs = vm2_list("VM2_TB_LIST", &[20.0, 20.5, 21.0, 21.5]);
+    for (i, d) in ds.iter().enumerate() {
+        for (j, t_b) in tbs.iter().enumerate() {
+            vm2_run("O1s-s2c", 1, 49_000 + (i * 10 + j) as u16, "auto", "s2c", *t_b, *d, 301);
+        }
+    }
+}
+
+/// Sweep 2: the same cell at seeds 302 and 303 for the D values in `VM2_D_LIST`.
+#[test]
+#[ignore = "VM guard registration measurement"]
+fn vm2_sweep_o1s_s2c_seeds() {
+    let ds = vm2_list("VM2_D_LIST", &[8.5, 9.0]);
+    let tbs = vm2_list("VM2_TB_LIST", &[20.0, 20.5, 21.0, 21.5]);
+    for (i, d) in ds.iter().enumerate() {
+        for (k, seed) in [302u64, 303].into_iter().enumerate() {
+            for (j, t_b) in tbs.iter().enumerate() {
+                vm2_run(&format!("O1s-s2c-seed{seed}"), 1, 49_200 + (i * 20 + k * 10 + j) as u16, "auto", "s2c", *t_b, *d, seed);
+            }
+        }
+    }
+}
+
+/// Sweep 3: O2 (N = 2 realtime, c2s on leg 0), D 40 .. 42 in 0.25 s steps, idle 30 s default.
+#[test]
+#[ignore = "VM guard registration measurement"]
+fn vm2_sweep_o2_duration() {
+    for i in 0..9u16 {
+        vm2_run("O2", 2, 49_400 + i, "realtime", "c2s", 20.0, 40.0 + 0.25 * i as f64, 301);
+    }
+}
+
+/// Sweep 4: O2 at D = 40, onset 20.0 .. 21.75 in 0.25 s steps: does onset jitter move the restore against the attempt grid.
+#[test]
+#[ignore = "VM guard registration measurement"]
+fn vm2_sweep_o2_onset() {
+    for i in 0..8u16 {
+        vm2_run("O2-onset", 2, 49_500 + i, "realtime", "c2s", 20.0 + 0.25 * i as f64, 40.0, 301);
+    }
+}
+
+/// Sweep 5: O2s (N = 2 realtime, c2s on leg 0), D 12 .. 14 in 0.25 s steps.
+#[test]
+#[ignore = "VM guard registration measurement"]
+fn vm2_sweep_o2s_duration() {
+    for i in 0..9u16 {
+        vm2_run("O2s", 2, 49_600 + i, "realtime", "c2s", 20.0, 12.0 + 0.25 * i as f64, 301);
+    }
+}
+
+/// Sweep 6: O1v (N = 1 auto, c2s), D 25 .. 27 in 0.25 s steps, idle 30 s default (`idle30_margin` = 30 s - max age).
+#[test]
+#[ignore = "VM guard registration measurement"]
+fn vm2_sweep_o1v_duration() {
+    for i in 0..9u16 {
+        vm2_run("O1v", 1, 49_700 + i, "auto", "c2s", 20.0, 25.0 + 0.25 * i as f64, 301);
+    }
+}
