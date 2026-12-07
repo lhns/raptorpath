@@ -12280,3 +12280,23 @@ nodes:
   overview: false
   plain: The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up.
   notes: '2026-12-03 gate-realtime-goodput (Fable-reviewed; sim proof on gate-realtime-sim 3bad8648, doc bf9bd478 §11): the 2.8 % Realtime c2 goodput loss of bbr_rs + gate vs main is start-up repair (55.1 k vs 46.4 k repair/row, ~0.33 s of link), not the gate''s bound. spare_bind follows turn size at a fixed hint (Auto burst 1..64: 0.078..0.998; Realtime 0.006), held on seeds 42/7/1; the hint only selects turn size (use_packing = hint==Realtime, sender_policy.rs:681; emit_batch_on also keyed on rho, :740). D1 = a step at the preset (no-mode-switch violation; paper 6.8 predicted repair off at saturation for Auto and Realtime). Fix candidate W-pred (refusal held over L) is a behaviour change, not a fix: removes steady Realtime repair too (main sends 0.25/source), likely +17-20 % goodput for 32 -> ~41-56 ms in-order delay: owner trade, not built. Short transfers lose more (acked G/B 0.86-0.92 at 5-20 MB, 0.973 at 95 MB). D2: start-up saturation cap (R04) reads no-cap until 3.5 s (first report tick seeds prev, report.rs:73; EWMA from zero, estimator.rs:492); candidate T-send changes main on every arm, own guard. Sim rho<1 DNF = perf''s completion rule (perf.rs:300), not an engine defect. Outside: perf.rs:387 stamps lead-in end with wall time (sim nondeterminism only). CI bounding test spare_bind_follows_turn_size_not_hint on gate-realtime-sim. Ledger: S09. 2026-12-05: Realtime 0.98 (doc realtime-goodput-098.md, branch rt098-design): mechanism = start-up repair let through because the Realtime turn is one symbol, so the spare clamp binds 0.016 vs Auto 0.990. Owner chose T-send first, then a redesign. C1 (batching at every delta) gave +14 % goodput but delay 33 -> 59 ms and worse frames, and failed one registered line: not shipped. A-prime (delta-weighted clamp) parked after Fable review (wrong seams, phi underived, adds no goodput beyond T-send). T-send screen (seeds 42/7/1): goodput 0.989 of legacy, delay and frames kept, failed two lines (two-sided H1, one F2 row) as registered; confirmation screen on fresh seeds 11/13/17 with corrected lines running. Follow-up: derive saturated-path repair inside r_law from U = log x - delta*log d (paper 6.8''s open delta seat; Fable''s rough break-even delta ~ 0.3, a check, not a finding). 2026-12-07: T-send: first two screens failed as registered (H1 two-sided; F2 tick-sampled frame delay shown to be sampling noise, per-symbol [LAT] wait unchanged 0.98-1.05). Fresh screen on seeds 19/23/29 with F2 on per-symbol wait passes every line (G2 median 0.981, low 0.974). Built default-on: rt098-tsend 39ec1943, CI green, binid expected-change. VM batch designed (realtime-goodput-098.md 7.8): rides with the rejoin re-run; the VM decides 0.98.'
+
+- id: store-pool-n3
+  title: Store pool at three paths
+  track: store
+  kind: research
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - store-fix-maxbw-minrtt
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The 2048-symbols-per-path store ceiling was only ever measured with two paths; check whether it still holds with three and four paths.
+  notes: 'Owner (2026-12-07): ''maybe it doesnt hold anymore with more than 2 paths though''. The ceiling is N x 2048, from one July sweep at c7 (N = 2). Measure goodput and in-order delay against the pool (1024, 2048, 4096 per path) at N = 3 and N = 4 on the current default, off-Bulk stages included, with the cap''s bind fraction gauged. Also cite the 20-gap report horizon (store-law.md:1529), which already puts the old-hole edge below N x 2048 at c8. Batch with the next store-law VM session.'

@@ -405,6 +405,7 @@ flowchart TB
 | Honest inputs for the store allowance | ○ next | The store allowance and its two echo-based inputs (the lifetime minimum and the boot brake) ship together with the store law and have no derivation yet. |
 | Store limit from the right holding time | ○ next | The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms. |
 | Stalled live leg holds the store | ⚠ open | During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped. |
+| Store pool at three paths | ⛔ blocked | The 2048-symbols-per-path store ceiling was only ever measured with two paths; check whether it still holds with three and four paths. |
 | Packets go to the cheapest path | ✔ done · successful | One continuous rule decides which path carries each packet, the one where adding it costs least, instead of equal striping or switching between load regimes. |
 | Spreading retransmissions across paths | ⏳ waiting | A wiring change that lets retransmissions be spread across paths differently has been built but never fully measured. |
 | Slow-leg repair arrives too late | ⚠ open | On the dual-path c8 cell the reliable placement law sends about 68 % of corrections to the slow leg, whose delay then grows past the receiver horizon (2 x W_cap), so about 40 k repair symbols with S06, or 90 k source copies on the old path, arrive too late to use. |
@@ -1367,7 +1368,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 74 nodes (31 done, 8 in progress, 7 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
-- [store - store law](roadmap/tracks/store.md): 74 nodes (40 done, 4 in progress, 4 next, 4 blocked, 22 abandoned)
+- [store - store law](roadmap/tracks/store.md): 75 nodes (40 done, 4 in progress, 4 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 28 nodes (11 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 43 nodes (19 done, 5 in progress, 7 next, 5 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
