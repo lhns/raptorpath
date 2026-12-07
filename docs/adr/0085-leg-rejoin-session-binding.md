@@ -145,3 +145,26 @@ scope narrowed.
 - **Handshake bytes and the first-generation accept.** The accept is serial and bounds each candidate: 2 s for the
   Handshake read (`HANDSHAKE_READ_DEADLINE` = T_a) and 5 s for the QUIC handshake (`QUIC_HANDSHAKE_DEADLINE`), so a
   silent or stalled peer delays the next candidate by at most that.
+
+## Amendment 2 (2026-12-07): a bounded candidate set replaces the one pending slot
+
+Supersedes decision 5's "one pending rejoin per leg; a newer connection displaces the pending one". The rejoin VM
+guard (session B, `docs/derivations/rejoin-vm-guard-registration.md`) refuted the return clause on 6 of 18 rows,
+each 2 s (one T_a) late. The dialler releases attempt k and starts k+1 in the same tick; dropping k sends quinn's
+client CONNECTION_CLOSE in a padded 1 200 B Initial, and the server takes any such Initial with an unknown DCID as a
+new `Incoming` before reading a frame. On the multi-thread runtime k's close can reach the server after k+1's
+Initial, displace the real attempt, and the client reads it as lost and waits T_a. "The newest is the client's"
+does not hold: an `Incoming` proves nothing until its Handshake is read.
+
+- **The server holds up to `REJOIN_CANDIDATES_MAX` = 4 candidates per leg**, each on its own clock (released
+  `T_a` after its last packet, on a failed proof, or on its own end). They are polled in the side arm's rejoin slot,
+  oldest first, in the arm's fixed order. The first to pass both proofs swaps in; the others are closed with the
+  swap.
+- **An unverified `Incoming` never cancels a candidate below the bound.** At the bound the oldest gives way and is
+  counted. The bound is a resource bound: two of the honest dialler's attempts in flight, each at most two
+  `Incoming`s without a proof (its Initial, and its release's close-only Initial).
+- **Gauges** (`[RJ]`, per leg): `cands`, the most candidates held at once (≥ 2 is the witness that the race
+  happened and the real attempt was held), and `displaced`, the bound's bind count.
+- **"A dead leg can be kept dead"** (Consequences) now takes `REJOIN_CANDIDATES_MAX` Initials per handshake time,
+  not one; the per-leg cost is at most four handshaking connections.
+- The client is unchanged: one attempt at a time, released and restarted on the same clock.

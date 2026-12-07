@@ -104,7 +104,8 @@ counted, as on main today after a loss) until a swap or a close.
 One arm polls, in this fixed order, whichever of these exist:
 
 1. `uni`: the current generation's uni-stream read (as today);
-2. `rejoin`: the client's pending attempt, or the server's pending rejoin;
+2. `rejoin`: the client's pending attempt, or the server's pending rejoin candidates, oldest first (at most
+   `REJOIN_CANDIDATES_MAX`, ADR-0085 Amendment 2);
 3. `accept`: the server's `ep.accept()`.
 
 The arm's future is a `poll_fn` that polls the three in this order (or a `select! { biased; … }`): never a
@@ -180,9 +181,11 @@ unchanged before a death:
 
 ### 3.5 The server: accept and the pending slot
 
-- **An `Incoming` arrives** (the side arm's `accept`): if a rejoin is pending, it is displaced (`Incoming`:
-  `refuse()`; `Connecting` or `Connection`: dropped or closed REPLACED). The new one becomes pending with
-  `s_p = now`. The slot is one per leg, and the newest wins (ADR-0085 item 5).
+- **An `Incoming` arrives** (the side arm's `accept`): it becomes a candidate with its own `s_p = now`, beside
+  any pending ones (ADR-0085 Amendment 2, which supersedes "one slot per leg, the newest wins": an `Incoming` proves
+  nothing yet, and a released attempt's close-only Initial displaced the real attempt on the VM). At
+  `REJOIN_CANDIDATES_MAX` the oldest gives way (`Connecting` or `Connection`: dropped or closed REPLACED), counted
+  as `[RJ]` `displaced`. The first candidate to pass the proof check swaps in; the others are closed with the swap.
 - **The pending future:**
   - `incoming.accept()`, then the `Connecting` (1-RTT keys, early data refused at TLS);
   - wrap in `OwnedConn`;
@@ -197,8 +200,8 @@ unchanged before a death:
 - **A zero proof** is a new session. It is accepted only by the first-generation accept while the
   transport's session key is empty (the server draws the token there and returns it once). In the side arm a
   zero proof is always refused, so the server keeps one session per process (T13).
-- **The slot is released** at `max(s_p, r_p) + T_a` (r_p advanced as in §3.4), on completion, on a failed
-  proof, or by displacement.
+- **Each candidate is released** at `max(s_p, r_p) + T_a` (its own r_p, advanced as in §3.4), on completion, on a
+  failed proof, at the bound, or by another candidate's swap.
 
 ### 3.5.1 A leg's name (implementation reading of ADR-0085 decision 5, 2026-12-03)
 

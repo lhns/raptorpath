@@ -863,7 +863,8 @@ impl QuicTransport {
 
     /// The `[RJ]` readout's body, or `None` while no leg has seen a rejoin event (a death, a second generation, an
     /// `Incoming` after the first, a refusal): per leg `gen`, `deaths`, `attempts`, `abandoned`, `rj_bytes`, `swaps`, `swap_live`, `incomings`, `drained`,
-    /// `unread_dropped`, then the process's `refused`.
+    /// `unread_dropped`, `cands` (the most rejoin candidates held at once), `displaced` (candidates given up at the
+    /// bound), then the process's `refused`.
     pub fn rejoin_readout(&self) -> Option<String> {
         use std::sync::atomic::Ordering::Relaxed;
         let mut ids: Vec<PathId> = self.paths.iter().map(|p| *p.key()).collect();
@@ -879,7 +880,7 @@ impl QuicTransport {
             // case the readout is for.
             any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0;
             s.push_str(&format!(
-                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{}",
+                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{}",
                 c.rj_deaths.load(Relaxed),
                 c.rj_attempts.load(Relaxed),
                 c.rj_abandoned.load(Relaxed),
@@ -889,6 +890,8 @@ impl QuicTransport {
                 c.incomings.load(Relaxed),
                 c.gen_drained.load(Relaxed),
                 c.gen_unread_dropped.load(Relaxed),
+                c.rj_cands_max.load(Relaxed),
+                c.rj_displaced.load(Relaxed),
             ));
         }
         any.then(|| format!("{s} refused={refused}"))
@@ -2070,7 +2073,8 @@ mod session_binding_tests {
 }
 
 /// The server's side of rejoin (ADR-0085; owner-loop §3.2, §3.5, §4): a verified second connection becomes the
-/// leg's current generation, a stranger is refused, and a newer pending connection displaces an older one.
+/// leg's current generation, a stranger is refused, and pending candidates are held side by side (bounded) until
+/// one proves the session.
 /// The "rejoining client" is a second transport that holds the client's session, since the client's own
 /// attempts are the next commit.
 #[cfg(test)]
@@ -2138,20 +2142,22 @@ mod rejoin_server_tests {
         assert_eq!(v.ctr.swaps.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
 
-    /// One pending rejoin per leg: a connection that has not sent its Handshake is displaced by the next one,
-    /// which then swaps in.
+    /// A connection that never sends its Handshake does not hold the leg: the next one is held beside it, proves
+    /// the session and swaps in, and the silent one is closed with the swap.
     #[tokio::test]
-    async fn a_newer_pending_connection_displaces_an_older_one() {
+    async fn a_silent_pending_connection_is_closed_at_the_next_ones_swap() {
         let (server, client, _keep) = pair().await;
         let v = server.view(0).unwrap();
-        // A QUIC connection that never sends its Handshake holds the slot.
+        // A QUIC connection that never sends its Handshake: a candidate that never proves anything.
         let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
         ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
         let stuck = ep.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the QUIC handshake completes");
         let d = dialler(&client).await;
         d.connect(0, server_addr(&server)).await.expect("the newer rejoin verifies");
         until("the swap", || v.generation() == 1).await;
-        tokio::time::timeout(Duration::from_secs(5), stuck.closed()).await.expect("the displaced connection is closed");
+        tokio::time::timeout(Duration::from_secs(5), stuck.closed()).await.expect("the silent connection is closed");
+        use std::sync::atomic::Ordering::Relaxed;
+        assert_eq!((v.ctr.rj_cands_max.load(Relaxed), v.ctr.rj_displaced.load(Relaxed)), (2, 0), "held, not displaced");
     }
 
     fn raw_client() -> quinn::Endpoint {
@@ -2181,6 +2187,34 @@ mod rejoin_server_tests {
         assert_eq!(v.ctr.swaps.load(Relaxed), 1);
         tokio::time::timeout(Duration::from_secs(5), junk.closed()).await.expect("the other candidate is closed at the swap");
         assert!(real.close_reason().is_none(), "the swapped-in connection stays open");
+        assert_eq!((v.ctr.rj_cands_max.load(Relaxed), v.ctr.rj_displaced.load(Relaxed)), (2, 0), "the gauges");
+        let line = server.rejoin_readout().expect("a swap prints the readout");
+        assert!(line.contains(",cands:2,displaced:0 "), "{line}");
+    }
+
+    /// The bound and its bind gauge: `REJOIN_CANDIDATES_MAX` silent candidates fill the leg; one more Incoming
+    /// (the real rejoin) displaces the oldest, is held, proves the session and swaps in.
+    #[tokio::test]
+    async fn at_the_candidate_bound_the_oldest_gives_way() {
+        use crate::transport::io_owner::REJOIN_CANDIDATES_MAX as K;
+        use std::sync::atomic::Ordering::Relaxed;
+        let (server, client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        let mut silent = vec![];
+        for k in 1..=K {
+            let ep = raw_client();
+            let c = ep.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the QUIC handshake");
+            until("the Incoming", || v.ctr.incomings.load(Relaxed) == k as u64).await;
+            silent.push((ep, c));
+        }
+        assert_eq!((v.ctr.rj_cands_max.load(Relaxed), v.ctr.rj_displaced.load(Relaxed)), (K as u64, 0));
+        let d = dialler(&client).await;
+        d.connect(0, server_addr(&server)).await.expect("the rejoin past the bound verifies");
+        until("the swap", || v.generation() == 1).await;
+        assert_eq!((v.ctr.rj_cands_max.load(Relaxed), v.ctr.rj_displaced.load(Relaxed)), (K as u64, 1), "one gave way");
+        for (_, c) in &silent {
+            tokio::time::timeout(Duration::from_secs(5), c.closed()).await.expect("every silent candidate is closed");
+        }
     }
 }
 

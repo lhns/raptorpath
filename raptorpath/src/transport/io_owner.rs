@@ -31,8 +31,9 @@
 //! **One task per loop (rule 1).** The owner is one loop around one
 //! `select!`; the uni-stream read, the control-stream write and, while a
 //! generation swap is pending, the rejoin attempt and the server's accept are
-//! each ONE pending future slot in it (cold), not a sub-executor. The side
-//! slots share one arm (`side_poll`).
+//! each ONE pending future slot in it (cold), not a sub-executor; the server's
+//! rejoin candidates are a short bounded list polled in a fixed order
+//! (`REJOIN_CANDIDATES_MAX`). The side slots share one arm (`side_poll`).
 //!
 //! **The P2a lesson** (status §12 addendum): never multiplex loops into one
 //! task, never charge the coop budget per message.
@@ -363,6 +364,11 @@ pub struct OwnerCounters {
     /// SESSION_END (no death, no attempt): read by the test-seams `[LIVE]` line.
     pub rj_refused: AtomicU64,
     pub rj_ended: AtomicU64,
+    /// `[RJ]` `cands`: the most rejoin candidates this leg held at once (the witness that a second Incoming
+    /// arrived while one was pending, and was held, not displaced); `displaced`: candidates given up at the bound
+    /// `REJOIN_CANDIDATES_MAX` (its bind gauge).
+    pub rj_cands_max: AtomicU64,
+    pub rj_displaced: AtomicU64,
     /// Inbound datagrams that did not deserialize (dropped).
     pub undecodable: AtomicU64,
     /// `recv_many` drains of the owner channel.
@@ -1799,6 +1805,14 @@ fn warn_pow2(n: u64) -> bool {
 /// (paper §5.12; declared by the coordinator under the owner's delegation).
 pub const REJOIN_T_A: Duration = Duration::from_secs(2);
 
+/// The most rejoin candidates one leg's server holds at once. A resource bound, not a law term: each candidate is
+/// one quinn connection in its handshake, released T_a after its last packet. The honest dialler has one attempt
+/// pending and starts the next in the tick that releases the last, so two of its attempts can be in flight at the
+/// server, and each can reach it as two `Incoming`s with no proof yet (its Initial, and, if that Initial had not
+/// arrived, the padded close-only Initial of its release): 2 × 2 = 4. An unverified `Incoming` never cancels a
+/// candidate below the bound; at the bound the oldest gives way (`[RJ]` `displaced`).
+pub const REJOIN_CANDIDATES_MAX: usize = 4;
+
 /// A rejoin connection that completed both proofs and waits to become the current generation.
 struct Joined {
     conn: OwnedConn,
@@ -1935,17 +1949,18 @@ type AcceptFut<'a> = BoxFut<'a, Option<quinn::Incoming>>;
 /// What the side arm resolved with.
 enum Side {
     Uni(Result<Option<WireMessage>, ()>),
-    Rejoin(Result<Joined, RejoinFail>),
+    /// The candidate at this index (of `Rejoin::pend`) resolved.
+    Rejoin(usize, Result<Joined, RejoinFail>),
     Incoming(Option<quinn::Incoming>),
 }
 
-/// The side arm's future: polls the current generation's uni read, then the pending rejoin, then the
-/// server's accept, in this fixed order and with no draw of its own (owner-loop §3.2). Before a second dialler
+/// The side arm's future: polls the current generation's uni read, then the pending rejoin candidates oldest
+/// first, then the server's accept, in this fixed order and with no draw of its own (owner-loop §3.2). Before a second dialler
 /// exists only `uni` (and on the server a `Pending` accept) is there, so the arm is main's. (Polling each
 /// future per pass, not per waker: the engine bans hand-rolled wakers, `q2_one_task_per_loop_no_multiplexer`.)
 async fn side_poll(
     uni: &mut Option<BoxFut<'static, Result<Option<WireMessage>, ()>>>,
-    rejoin: &mut Option<RejoinFut>,
+    rejoin: &mut VecDeque<Pending>,
     accept: &mut Option<AcceptFut<'_>>,
 ) -> Side {
     std::future::poll_fn(|cx| {
@@ -1954,9 +1969,9 @@ async fn side_poll(
                 return Poll::Ready(Side::Uni(r));
             }
         }
-        if let Some(f) = rejoin.as_mut() {
-            if let Poll::Ready(r) = f.as_mut().poll(cx) {
-                return Poll::Ready(Side::Rejoin(r));
+        for (i, p) in rejoin.iter_mut().enumerate() {
+            if let Poll::Ready(r) = p.fut.as_mut().poll(cx) {
+                return Poll::Ready(Side::Rejoin(i, r));
             }
         }
         if let Some(f) = accept.as_mut() {
@@ -2029,29 +2044,36 @@ async fn client_rejoin(
     Ok(Joined { conn: guard.release(), serial })
 }
 
-/// The leg's pending attempt (client) or rejoin (server): its future, when it started, the last packet it heard,
-/// and the dialler's clock that starts and releases it.
-struct Rejoin {
-    fut: Option<RejoinFut>,
+/// One pending attempt (client) or rejoin candidate (server): its future, when it started, the last packet it heard.
+struct Pending {
+    fut: RejoinFut,
     start: Instant,
     heard: Heard,
+}
+
+impl Pending {
+    fn release_at(&self) -> Instant {
+        Dialler::release_at(self.start, *self.heard.lock())
+    }
+}
+
+/// The leg's pending attempt (the client's, one at a time) or rejoin candidates (the server's, at most
+/// `REJOIN_CANDIDATES_MAX`, oldest first), each on its own clock, and the dialler's clock that starts attempts.
+struct Rejoin {
+    pend: VecDeque<Pending>,
     dialler: Dialler,
 }
 
 impl Rejoin {
     fn new(now: Instant) -> Self {
-        Self { fut: None, start: now, heard: Arc::new(parking_lot::Mutex::new(now)), dialler: Dialler::new(now) }
+        Self { pend: VecDeque::new(), dialler: Dialler::new(now) }
     }
 
-    /// A new attempt or rejoin starts at `now`: a fresh heard stamp, returned for the future to touch.
-    fn begin(&mut self, now: Instant) -> Heard {
-        self.start = now;
-        self.heard = Arc::new(parking_lot::Mutex::new(now));
-        self.heard.clone()
-    }
-
-    fn release_at(&self) -> Instant {
-        Dialler::release_at(self.start, *self.heard.lock())
+    /// A new attempt or candidate starts at `now`, with a fresh heard stamp of its own for its future to touch.
+    fn push(&mut self, now: Instant, ctr: &OwnerCounters, fut: impl FnOnce(Heard) -> RejoinFut) {
+        let heard = Arc::new(parking_lot::Mutex::new(now));
+        self.pend.push_back(Pending { fut: fut(heard.clone()), start: now, heard });
+        ctr.rj_cands_max.fetch_max(self.pend.len() as u64, Relaxed);
     }
 
     /// The rejoin clock, once per owner pass. Counts a death the owner took, releases a pending attempt T_a after
@@ -2076,26 +2098,29 @@ impl Rejoin {
         if !a.is_server && dead != self.dialler.dead {
             self.dialler.set_dead(dead, crate::clock::now());
         }
-        if dead || self.fut.is_some() {
+        if dead || !self.pend.is_empty() {
             let now_c = crate::clock::now();
-            if self.fut.is_some() && now_c >= self.release_at() {
-                // Released: T_a after the last packet heard (the attempt's connection, if it reached 1-RTT, closes ABANDONED).
-                self.fut = None;
-                ctr.rj_abandoned.fetch_add(1, Relaxed);
+            // Released: T_a after the last packet each one heard (an attempt's connection, if it reached 1-RTT,
+            // closes ABANDONED; a server candidate's, REPLACED).
+            let before = self.pend.len();
+            self.pend.retain(|p| now_c < p.release_at());
+            let released = (before - self.pend.len()) as u64;
+            if released > 0 {
+                ctr.rj_abandoned.fetch_add(released, Relaxed);
             }
-            if !a.is_server && dial_peer.is_some() && self.dialler.start_due(now_c, self.fut.is_some(), ended) {
-                let heard = self.begin(now_c);
+            if !a.is_server && dial_peer.is_some() && self.dialler.start_due(now_c, !self.pend.is_empty(), ended) {
                 self.dialler.started(now_c);
                 ctr.rj_attempts.fetch_add(1, Relaxed);
                 // Whatever bytes the attempt's Initial costs: at least one padded datagram.
                 ctr.rj_bytes.fetch_add(1200, Relaxed);
-                self.fut = Some(Box::pin(client_rejoin(ep.clone(), dial_peer.expect("checked"), rctx.clone(), heard)));
+                let peer = dial_peer.expect("checked");
+                self.push(now_c, ctr, |heard| Box::pin(client_rejoin(ep.clone(), peer, rctx.clone(), heard)));
             }
         }
         if a.is_server {
-            self.fut.is_some().then(|| self.release_at())
+            self.pend.iter().map(Pending::release_at).min()
         } else {
-            self.dialler.wake(self.fut.is_some().then(|| (self.start, *self.heard.lock())), ended || dial_peer.is_none())
+            self.dialler.wake(self.pend.front().map(|p| (p.start, *p.heard.lock())), ended || dial_peer.is_none())
         }
     }
 }
@@ -2468,7 +2493,7 @@ async fn serve(
             p = reserve_owned(readers.as_ref().map(|r| &r.msg_tx)), if !out.rx.is_empty() => {
                 out.send_rx(p, &view, &mut readers);
             }
-            side = side_poll(&mut uni, &mut rj.fut, &mut accept_fut), if uni.is_some() || rj.fut.is_some() || accept_fut.is_some() => {
+            side = side_poll(&mut uni, &mut rj.pend, &mut accept_fut), if uni.is_some() || !rj.pend.is_empty() || accept_fut.is_some() => {
                 match side {
                     Side::Uni(r) => {
                         uni = None;
@@ -2479,8 +2504,9 @@ async fn serve(
                         }
                     }
                     Side::Incoming(inc) => {
-                        // Re-arm the accept, then take the connection as the leg's one pending rejoin (a newer one
-                        // displaces the older: its dialler has abandoned it and the slot would refuse its next try).
+                        // Re-arm the accept, then take the connection as a rejoin candidate next to any pending
+                        // ones: an Incoming proves nothing yet (a released attempt's close-only Initial is one), so
+                        // it never cancels a candidate below the bound; the first to pass both proofs swaps in.
                         accept_fut = Some(Box::pin(ep.accept()));
                         if let Some(incoming) = inc {
                             ctr.incomings.fetch_add(1, Relaxed);
@@ -2490,15 +2516,20 @@ async fn serve(
                                 ctr.rj_refused.fetch_add(1, Relaxed);
                                 incoming.refuse();
                             } else {
-                                let heard = rj.begin(crate::clock::now());
-                                rj.fut = Some(Box::pin(server_rejoin(incoming, rctx.clone(), heard)));
+                                if rj.pend.len() >= REJOIN_CANDIDATES_MAX {
+                                    // At the bound the oldest gives way (its guard closes it REPLACED).
+                                    rj.pend.pop_front();
+                                    ctr.rj_displaced.fetch_add(1, Relaxed);
+                                }
+                                let rctx = rctx.clone();
+                                rj.push(crate::clock::now(), ctr, |heard| Box::pin(server_rejoin(incoming, rctx, heard)));
                             }
                         } else {
                             accept_fut = None; // the endpoint closed
                         }
                     }
-                    Side::Rejoin(r) => {
-                        rj.fut = None;
+                    Side::Rejoin(i, r) => {
+                        rj.pend.remove(i);
                         match r {
                             Err(RejoinFail::Refused) => {}
                             Err(RejoinFail::Lost(why)) => {
@@ -2508,6 +2539,8 @@ async fn serve(
                                 debug!(path_id = path, %why, "pending rejoin ended")
                             }
                             Ok(j) => {
+                                // The other candidates are closed with the swap (their guards close REPLACED).
+                                rj.pend.clear();
                                 // The swap (owner-loop §4). Streams and the uni read belong to the old generation.
                                 uni = None;
                                 uni_dead = false;
