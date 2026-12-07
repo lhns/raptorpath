@@ -399,7 +399,7 @@ def parse_registration(text):
     if bad_w:
         raise ValueError(f"Row witnesses: unknown {bad_w} (gate, ack-merge)")
     reg["sessions"], reg["session_hard_h"], reg["session_repl"] = parse_sessions(b["sessions"]) if "sessions" in b else (None, {}, {})
-    reg["seat_strings"] = parse_seat_strings(b["seat strings"]) if "seat strings" in b else None
+    reg["seat_strings"] = parse_seat_strings(b["seat strings"]) if "seat strings" in b else []
     reg["changed_law"] = (re.search(r"Changed law:\s*([^;]+)", b.get("changed law", "")) or [None, None])[1]
     g = b.get("law gauge", "")
     tok = re.search(r"token\s+([A-Za-z_][\w]*=?)", g)
@@ -466,14 +466,6 @@ def parse_registration(text):
     if gi not in ("yes", "no"):
         raise ValueError(f"gauges_in_family must be yes or no, got {gi!r}")
     reg["gauges_in_family"] = gi == "yes"
-    # `Seat strings: BASE forbids [RJ], rj_bytes; CAND needs [RJ], rj_bytes`: strings a seat's binary must / must not hold beyond the gauge tokens (the leg-rejoin guard: the candidate carries the `[RJ]` readout, main none)
-    reg["seat_strings"] = []
-    for item in (b["seat strings"].partition(":")[2].split(";") if "seat strings" in b else []):
-        ms = re.match(r"\s*(BASE|MID|CAND)\s+(needs|forbids)\s+(.+?)\s*$", item)
-        if item.strip() and not ms:
-            raise ValueError(f"seat strings item not `<BASE|MID|CAND> <needs|forbids> <s>[, <s>]`: {item!r}")
-        if ms:
-            reg["seat_strings"] += [(ms.group(1), "need" if ms.group(2) == "needs" else "forbid", x.strip()) for x in ms.group(3).split(",") if x.strip()]
     reg["idle_witness"] = "idle witness" in b      # the `[RJ]` idle witness is read on the CAND seat's rows (offbulk_rj.py): reported, never a verdict
     return reg
 
@@ -504,25 +496,23 @@ def parse_sessions(text):
     return stages, hard, repl
 
 
+SEAT_NAMES = ("BASE", "KCPU", "MID", "CAND", "BASET", "CANDT")
+
+
 def parse_seat_strings(text):
-    """`Seat strings: BASE forbid ifd=,rwz= | MID need ifd=,rwz= forbid ldm | CAND need ifd=,ldm` -> {seat: {"need": [...], "forbid": [...]}}: the registered identity strings of each seat
-    (a bare short token can match a binary by chance: use the literal the build holds, checked on the three commits). Overrides the strings derived from the members' gauge tokens."""
-    out = {}
-    for item in text.partition(":")[2].split("|"):
-        toks = item.split()
-        if not toks:
+    """`Seat strings: BASE forbid ifd=,rwz= | MID need ifd=,rwz= forbid ldm | CAND need ifd=,ldm` (items split on `|` or `;`, need / needs / forbid / forbids, strings split on commas) ->
+    [(seat, "need" | "forbid", string)]: the registered identity strings of each seat beyond RWM_STORE (a bare short token can match a binary by chance: use the literal the build holds, checked on the
+    commits). They replace the strings derived from the members' gauge tokens."""
+    out = []
+    for item in re.split(r"[|;]", text.partition(":")[2]):
+        if not item.strip():
             continue
-        seat, d, cur = toks[0], {"need": [], "forbid": []}, None
-        for t in toks[1:]:
-            if t in ("need", "forbid"):
-                cur = t
-            elif cur:
-                d[cur] += [x for x in t.split(",") if x]
-            else:
-                raise ValueError(f"Seat strings {seat}: `{t}` before need / forbid")
-        if seat not in ("BASE", "MID", "CAND", "BASET", "CANDT"):
-            raise ValueError(f"Seat strings: unknown seat {seat!r}")
-        out[seat] = d
+        parts = re.split(r"\b(needs?|forbids?)\b", item.strip())
+        seat = parts[0].strip()
+        if seat not in SEAT_NAMES or len(parts) < 3:
+            raise ValueError(f"seat strings item not `<{'|'.join(SEAT_NAMES)}> <need|forbid> <s>[, <s>]`: {item!r}")
+        for kind, body in zip(parts[1::2], parts[2::2]):
+            out += [(seat, "need" if kind.startswith("need") else "forbid", x.strip()) for x in body.split(",") if x.strip()]
     return out
 
 
@@ -751,12 +741,9 @@ def binary_string(token):
 def strings(reg, seat):
     """-> [("need"|"forbid", string)]: the strings the seat's binary must hold. Both seats print the registered gauge token (the gauge lands on main first, 6), so a stale BASE aborts ABORT-SEAT."""
     if reg.get("seat_strings") and os.environ.get("LD_OB_AA") != "1":      # the registration's own identity strings per seat (a twin seat inherits its counterpart's, plus the twin markers)
-        ss = reg["seat_strings"]
         twin = seat in TWIN_SEAT_OF
-        d = ss.get(seat) or ss.get(TWIN_SEAT_OF.get(seat, seat)) or {"need": [], "forbid": []}
-        need = ["RWM_STORE"] + list(d["need"]) + (["[ACCT-RX]"] if twin else [])
-        forbid = list(d["forbid"]) + ([] if twin or not e_r2(reg) else ["[ACCT-RX]"])
-        return [("need", x) for x in need] + [("forbid", x) for x in forbid]
+        own = [(k, x) for sd, k, x in reg["seat_strings"] if sd == TWIN_SEAT_OF.get(seat, seat)]
+        return [("need", "RWM_STORE")] + [(k, x) for k, x in own if k == "need"] + ([("need", "[ACCT-RX]")] if twin else []) + [(k, x) for k, x in own if k == "forbid"] + ([("forbid", "[ACCT-RX]")] if not twin and e_r2(reg) else [])
     need = ["RWM_STORE"]
     arm_of = {"BASE": "B", "MID": "P", "CAND": "C", "BASET": "B", "CANDT": "C"}
     if os.environ.get("LD_OB_AA") == "1":      # the A/A runs the S build on EVERY seat: main and the S-1 build print no lfe / lfl, so every seat must hold every member's tokens
@@ -764,7 +751,7 @@ def strings(reg, seat):
     for m in (reg.get("members") or [{"law": reg.get("law")}]):      # every member's gauge lands on main first (6): every seat prints every token, except a member that prints on some arms only (`on C`: the loss-feed member's tokens are absent on BASE and S-1)
         if m.get("law") and (not m.get("arms") or arm_of[seat] in m["arms"]):
             need.append(binary_string(m["law"]["token"]))
-    return [("need", x) for x in need] + [(k, s) for sd, k, s in (reg.get("seat_strings") or []) if sd == seat]
+    return [("need", x) for x in need]
 
 
 def seams():
