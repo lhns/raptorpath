@@ -86,7 +86,7 @@ TRACE_CAP = 150
 LEG_FIELDS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap_live", "incomings", "drained", "unread_dropped", "cands", "displaced")
 OPT_LEG_FIELDS = ("cands", "displaced")      # the rejoin-fix gauges: absent on a seat that does not print them (B has no [RJ] at all; a build before rejoin-fix2 lacks them), read as None, never 0
 RJ_SEATS = ("M", "S")                        # the seats that print `[RJ]`: every [RJ]-based reading (death witness, voids, clauses) treats M like S; only S's scored arms decide a label
-S2C_SERVER_DEATHS_MAX = 0                    # O1s s2c: the server (not the dying end) may show this many deaths on the leg (the registered clause is 0; set to 1 only by an amendment after the sim sweep)
+S2C_SERVER_DEATHS_MAX = 1                    # O1s s2c: the server may die once (registration 2, 6.4: on the VM the server's death falls near onset + 10-12 s and the client's near onset + 8 s, so no D keeps the client dying and the server alive; a server that dies must still return in the bound)
 SECOND_TICK_S = 2.0                          # the server's report tick: the `phase=` reading's modulus
 VOIDS = ("VOID-SHA", "VOID-HARNESS", "VOID-MACHINE-ROW", "VOID-SHORT", "VOID-STALL", "VOID-NO-OUTAGE", "VOID-WITNESS")
 LABELS = ("REFUTED", "GUARD-BLIND", "NOT SHOWN", "HOLDS")      # the stage labels this scorer prints; any other name on a REJOINSTAGE line is UNKNOWN to the aggregator, never HOLDS

@@ -489,7 +489,7 @@ mr = g.make_row("o1s", "S-c2s")
 check("o1s c2s stub row at D = 8 s: the stamp and the planned restore at onset + 8, the server's death verdict at onset + 6.4 s, its return 0.4 s after the restore, no swap, no client death",
       abs(mr["restore"] - mr["onset"] - 8.0) < 1e-9 and f"onset_s={mr['onset']:g} dur_s=8" in mr["blk"] and list(mr["death"]) == ["s"] and abs(mr["death"]["s"] - mr["onset"] - 6.4) < 1e-9 and abs(mr["back"]["s"] - mr["restore"] - 0.4) < 1e-9 and "[RJ]" not in mr["cli"], (mr["restore"], mr["death"], mr["back"]))
 mr = g.make_row("o1s", "S-s2c")
-check("o1s s2c stub row: the blackout lasts 10 s from the jittered onset", abs(mr["restore"] - mr["onset"] - 10.0) < 1e-9 and f"onset_s={mr['onset']:g} dur_s={mr['restore'] - mr['onset']:g}" in mr["blk"], (mr["onset"], mr["restore"]))
+check("o1s s2c stub row: the blackout lasts 12 s from the jittered onset", abs(mr["restore"] - mr["onset"] - 12.0) < 1e-9 and f"onset_s={mr['onset']:g} dur_s={mr['restore'] - mr['onset']:g}" in mr["blk"], (mr["onset"], mr["restore"]))
 row, _ = run("o1s", "S-s2c")
 check("o1s s2c: the client dies and swaps (swap clause live and true), the server prints [RJ] with deaths 0 (not asked to die, swap reported only): PASS",
       row["verdict"] == "PASS" and row["clauses"]["swap"]["ok"] is True and row["clauses"]["deaths"]["ok"] is True and row["rep_vals"]["s"]["swaps"] == 1 and row["rep_vals"]["no_rejoin_needed"] == [], (row["clauses"], row["rep_vals"]["s"]))
@@ -723,11 +723,13 @@ check("phase is `-` where the client did not die (o1s c2s: the client keeps its 
 check("a void row also prints onset= and dur=", "onset=" in [x for x in score_text("rjO2", ledger([("o2", "SR1", ("nodeath",))])).splitlines() if x.startswith("REJOINROW")][0])
 check("the o1s c2s dur is exactly 8 s on every rep (the knife-edge cell: only the onset moves its phase against the server's 2 s tick)", all(run("o1s", "S-c2s", rep=str(k))[0]["dur_p"] == 8.0 for k in range(1, 7)) and len({run("o1s", "S-c2s", rep=str(k))[0]["onset_p"] for k in range(1, 7)}) == 6)
 # ── S2C_SERVER_DEATHS_MAX drives the o1s s2c server clause ──
-check("S2C_SERVER_DEATHS_MAX is the one constant of the s2c server's death clause (registered 0: a death there fails `deaths`)", s.S2C_SERVER_DEATHS_MAX == 0 and "deaths" in run("o1s", "S-s2c", ("otherdeath",))[0]["fails"])
+check("S2C_SERVER_DEATHS_MAX is the one constant of the s2c server's death clause (registered 1: one server death passes `deaths`)", s.S2C_SERVER_DEATHS_MAX == 1 and "deaths" not in run("o1s", "S-s2c", ("otherdeath",))[0]["fails"])
+s.S2C_SERVER_DEATHS_MAX = 0
+row_0, _ = run("o1s", "S-s2c", ("otherdeath",))
 s.S2C_SERVER_DEATHS_MAX = 1
 row_1, _ = run("o1s", "S-s2c", ("otherdeath",))
 row_c, _ = run("o1s", "S-c2s", ("death2",))
-s.S2C_SERVER_DEATHS_MAX = 0
+check("at 0 the same row fails `deaths`", "deaths" in row_0["fails"], row_0["fails"])
 check("with the constant at 1 the s2c server may show one death (deaths passes) and nothing else moves: the c2s client's extra death still fails", row_1["clauses"]["deaths"]["ok"] is True and "deaths" not in row_1["fails"] and "deaths" in row_c["fails"], (row_1["fails"], row_c["fails"]))
 # ── the T-send echo (reported) and the fs_over report ──
 t = score_text("rjO2", ledger([("o2", "SR1", ())] * 12 + [("o2", "MR1", ())] * 6 + [("o2", "BR1", ())] * 6))

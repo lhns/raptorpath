@@ -35,7 +35,7 @@ Jitter:             an outage row's onset and duration are seeded per row, deter
 Arms. R (c2-100, Realtime, rho 1, 100 MB, no pacing, no blackout, timeout 150 s): BL = seat B with the legacy override (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0: stock BBR, gate off; the scored denominator), M = seat M, S = seat S (scored),
 SL = seat S with the legacy override (the registration's B'); M and S run the shipped default (bbr_rs + the gate) with no env. O2 (c8, Realtime, rho 1): SR1 (scored), MR1, BR1; one blackout of leg 0 client-to-server (onset 20 s + jitter,
 40 s). O2s (c8, Realtime, rho 1): S, M, B; 12 s. O1s (c2-100 single leg, `auto`): S-c2s, S-s2c, M-c2s, M-s2c, B-c2s, B-s2c; c2s 8 s (the knife-edge cell: the onset jitter alone moves its phase against the
-server's 2 s tick), s2c 10 s. O1v (c2-100 single leg, `auto`, the flip's outage-survival stage): S, M, B; c2s 27 s at N = 1. Every other arm than BL / SL
+server's 2 s tick), s2c 12 s (server deaths <= 1). O1v (c2-100 single leg, `auto`, the flip's outage-survival stage): S, M, B; c2s 27 s at N = 1. Every other arm than BL / SL
 runs the flipped default (bbr_rs + the gate) with no controller or gate env. M and B rows are reported with the same numbers as the scored S rows; B's death at O1v is a REPORTED reading (BASE-DEATH), never a clause or a void.
 Pacing: RWM_PERF_RATE_MBIT = 6 offered load at the outage stages, the object sized to outlast onset + dur + 30 s (O2) / 75 s of data (O2s, O1s) / 90 s (O1v). Row seconds = data seconds + ROW_OVERHEAD_S (warm-up,
 topology, drain, the injector's tail) + JITTER_SLIP_S. B rows may run to the row timeout (the leg stays dead on main), so the worst case prices every outage-stage B row at TIMEOUT_S + ROW_OVERHEAD_S. Stage R rows take R_ROW_S.
@@ -108,7 +108,7 @@ OUTAGE_SLIP_S = {"o1v": 27}      # row seconds the outage adds when priced: a 27
 ONSET_S = 20
 ONSET_JITTER_S = 2.0
 # the ONE table: blackout duration seconds per (stage, direction) = D_LO + uniform(0, D_SPAN). The sim sweep set every D_SPAN to 0: the onset jitter alone spreads the restore phase against the attempt grid; the machinery stays so a span can be put back.
-D_LO = {("o2", "c2s"): 40.0, ("o2s", "c2s"): 12.0, ("o1s", "c2s"): 8.0, ("o1s", "s2c"): 10.0, ("o1v", "c2s"): 27.0}
+D_LO = {("o2", "c2s"): 40.0, ("o2s", "c2s"): 12.0, ("o1s", "c2s"): 8.0, ("o1s", "s2c"): 12.0, ("o1v", "c2s"): 27.0}
 D_SPAN = {("o2", "c2s"): 0.0, ("o2s", "c2s"): 0.0, ("o1s", "c2s"): 0.0, ("o1s", "s2c"): 0.0, ("o1v", "c2s"): 0.0}
 LEG = 0
 H_S = 6.0                   # the death horizon (the paper's T_dead), s

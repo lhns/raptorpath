@@ -90,9 +90,9 @@ pr.N_O2_S1, pr.N_O2_M, pr.N_O2_B = old
 full = pr.draw("o2")
 check("a shrunk table (fast mode) is a slice of the registered draw: same seeds, same relative order", [x[1] for x in shrunk] == [x[1] for x in full[:3]] and all([a for a in full[i][2] if a in shrunk[i][2]] == shrunk[i][2] for i in range(3)))
 # ── the jitter: seeded per row, deterministic in (stage, arm, rep) ──
-RANGES = {("o2", "c2s"): (40, 40), ("o2s", "c2s"): (12, 12), ("o1s", "c2s"): (8, 8), ("o1s", "s2c"): (10, 10), ("o1v", "c2s"): (27, 27)}
-check("jitter: the duration table D_LO / D_SPAN (the ONE table): o2 40, o2s 12, o1s c2s 8, o1s s2c 10, o1v 27, every span 0 (the sim sweep: only the onset jitter moves); the onset 20 + 2",
-      pr.D_LO == {("o2", "c2s"): 40.0, ("o2s", "c2s"): 12.0, ("o1s", "c2s"): 8.0, ("o1s", "s2c"): 10.0, ("o1v", "c2s"): 27.0} and all(v == 0.0 for v in pr.D_SPAN.values()) and len(pr.D_SPAN) == 5
+RANGES = {("o2", "c2s"): (40, 40), ("o2s", "c2s"): (12, 12), ("o1s", "c2s"): (8, 8), ("o1s", "s2c"): (12, 12), ("o1v", "c2s"): (27, 27)}
+check("jitter: the duration table D_LO / D_SPAN (the ONE table): o2 40, o2s 12, o1s c2s 8, o1s s2c 12, o1v 27, every span 0 (the sim sweep: only the onset jitter moves); the onset 20 + 2",
+      pr.D_LO == {("o2", "c2s"): 40.0, ("o2s", "c2s"): 12.0, ("o1s", "c2s"): 8.0, ("o1s", "s2c"): 12.0, ("o1v", "c2s"): 27.0} and all(v == 0.0 for v in pr.D_SPAN.values()) and len(pr.D_SPAN) == 5
       and pr.ONSET_S == 20 and pr.ONSET_JITTER_S == 2.0)
 ok_rng = ok_round = ok_exact = True
 for st in pr.OUTAGE_STAGES:
@@ -135,7 +135,7 @@ check("armspec CLI: seed and rep are required (rc 2 without them: a battery call
 check("armspec o2 MR1 and BR1: the same row with the other seat; M and B rows have the pacer env only", cli("armspec", "rjO2", "c8-100", "MR1", "366", "1")[1].endswith("RWM_PERF_RATE_MBIT=6") and cli("armspec", "rjO2", "c8-100", "BR1", "366", "1")[1].split()[3] == blk("o2", "BR1", 1)
       and pr.arm_seat("MR1") == "M" and pr.arm_seat("BR1") == "B" and cli("armspec", "rjO2", "c8-100", "SR99", "1", "1")[0] == 1 and cli("armspec", "rjO2", "c8-100", "SG", "1", "1")[0] == 1)
 check("armspec o2s S: 56.25 MB (75 s), 12 s blackout at the jittered onset", cli("armspec", "rjO2s", "c8-100", "S", "304", "1") == (0, "56250000 200 realtime " + blk("o2s", "S", 1) + " RWM_PERF_RATE_MBIT=6"))
-check("armspec o1s: auto hint, the direction per arm; c2s is 8 s, s2c 10 s",
+check("armspec o1s: auto hint, the direction per arm; c2s is 8 s, s2c 12 s",
       cli("armspec", "rjO1s", "c2-100", "S-s2c", "715", "2")[1] == "56250000 200 auto " + blk("o1s", "S-s2c", 2) + " RWM_PERF_RATE_MBIT=6" and cli("armspec", "rjO1s", "c2-100", "B-c2s", "715", "2")[1].split()[3].endswith(":8") and cli("armspec", "rjO1s", "c2-100", "M-c2s", "715", "1")[1].split()[3].startswith("0:c2s:2"))
 check("armspec o1v: auto hint, 67.5 MB (90 s at 6 Mbit), ONE c2s blackout 27 s at the jittered onset, the pacer env only (no controller or gate env), arms S, M and B",
       cli("armspec", "rjO1v", "c2-100", "S", "859", "1") == (0, "67500000 200 auto " + blk("o1v", "S", 1) + " RWM_PERF_RATE_MBIT=6") and pr.STAGE_ARMS["o1v"] == ("S", "M", "B") and pr.SCORED_ARMS["o1v"] == ("S",) and pr.jitter("o1v", "S", 1)[1] == 27.0)
