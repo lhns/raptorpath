@@ -1211,13 +1211,15 @@ mod wait_attribution_tests {
         );
     }
 
-    /// The loop body builds no `Sleep` and no broadcast `recv()` per turn: the
-    /// packer's flush timer and the shutdown receive are persistent futures
-    /// (each fresh one registered and deregistered a waiter every turn).
+    /// The loop body builds no broadcast `recv()` per turn: the shutdown receive
+    /// is a persistent future. The packer's flush timer is the one per-turn
+    /// `sleep` (a persistent one moved Realtime decisions; batch2-registration.md
+    /// section 2.1).
     #[test]
     fn the_loop_body_constructs_no_sleep_or_recv_future() {
         let body = sender_loop_source();
-        assert_eq!(body.matches("tokio::time::sleep(").count(), 0);
+        assert_eq!(body.matches("tokio::time::sleep(").count(), 1);
+        assert_eq!(body.matches("tokio::time::sleep(packer.time_until_flush())").count(), 1);
         assert_eq!(body.matches("shutdown_rx.recv()").count(), 0);
     }
 
