@@ -5990,6 +5990,99 @@ mod one_store_law_at_n1 {
         }
         assert!(checked > 1000);
     }
+
+    /// `warm_one_path`'s feed on paths `0..n`, each warm.
+    fn warm_paths(n: u32) -> Scheduler {
+        let clock = Arc::new(crate::scheduler::MockClock::new());
+        let mut sched = Scheduler::new(clock.clone());
+        for id in 0..n {
+            sched.add_path(id);
+            sched.path_mut(id).unwrap().record_rtt_sample(Duration::from_millis(2));
+        }
+        let step = Duration::from_micros(41);
+        for seq in 0..4000u64 {
+            for id in 0..n {
+                let p = sched.path_mut(id).unwrap();
+                p.on_src_sent(seq, false);
+                if seq >= 72 {
+                    p.on_src_delivered_seq(seq - 72);
+                }
+            }
+            clock.advance(step);
+        }
+        for id in 0..n {
+            assert!(sched.path(id).unwrap().copa_bdp_anchor().is_some(), "path {id}: anchor must be warm");
+        }
+        sched
+    }
+
+    /// The sender's refresh on ONE state kept across calls (the loop's), past the 5 ms throttle each time.
+    fn refresh_kept(scs: &mut StoreCapState, pol: &SenderPolicy, sched: &mut Scheduler) -> usize {
+        while crate::net::now_us() < 5_000 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        scs.dyn_cap_refresh_us = 0;
+        let gates = RuntimeGates::resolve();
+        let mut sumcap = SumCapGauge::new(
+            pol.sum_cap, pol.store_cap_floor, pol.store_path_pool, pol.delta_cap, pol.delta_b);
+        let mut dcap = DeltaCapGauge::new(
+            pol.delta_cap, pol.store_cap_floor, pol.store_path_pool, pol.sum_cap, pol.delta_b);
+        let copa_feed: Option<Arc<CopaFeed>> = None;
+        crate::net::sender_phases::refresh_store_cap(
+            scs,
+            crate::net::sender_phases::StoreCapCtx {
+                pol,
+                gates: &gates,
+                scheduler: sched,
+                copa_feed: &copa_feed,
+                sumcap: &mut sumcap,
+                dcap: &mut dcap,
+            },
+        );
+        assert_ne!(scs.dyn_cap_refresh_us, 0, "the refresh did not run");
+        scs.dyn_store_cap
+    }
+
+    /// The rejoin VM guard's N = 1 step (session B, item 5): when the last live leg died the cap fell back to
+    /// the boot value (128), above the live cap, and the hand-off gate spent its grant on the difference. Paper
+    /// §6.1 (no live path): with no term in Σ the cap holds its last value; the boot value is the initial
+    /// condition only. Absolute values at N = 1 and N = 2 on the shipped seat, at every preset.
+    #[test]
+    fn with_no_live_path_the_cap_holds_its_last_value() {
+        for (hint, q) in presets() {
+            let pol = policy(hint, true);
+            let law = |sum: f64| ((1.0 + q) * sum).ceil() as usize;
+            // N = 1: the leg live, then dead.
+            let mut sched = warm_paths(1);
+            let mut scs = StoreCapState::new(&pol);
+            assert_eq!(scs.dyn_store_cap, pol.store_boot_cap.min(pol.store_max), "{hint:?}: the initial condition");
+            let a0 = store_cap_pool_inputs(&sched);
+            let live = refresh_kept(&mut scs, &pol, &mut sched);
+            assert_eq!(live, law(a0), "{hint:?} N = 1: the law");
+            assert!(live > pol.store_cap_floor && live != pol.store_boot_cap, "{hint:?}: the test needs a cap off the floor and off the boot value ({live})");
+            sched.path_mut(0).unwrap().active = false;
+            assert_eq!(store_cap_pool_inputs(&sched), 0.0);
+            assert_eq!(refresh_kept(&mut scs, &pol, &mut sched), live, "{hint:?} N = 1 -> 0: the cap steps at the last leg's death");
+            // A live path with a cold anchor adds no term: still held.
+            sched.add_path(7);
+            assert_eq!(refresh_kept(&mut scs, &pol, &mut sched), live, "{hint:?}: a cold live path");
+            // The leg revives: the law again.
+            sched.path_mut(0).unwrap().active = true;
+            assert_eq!(refresh_kept(&mut scs, &pol, &mut sched), law(a0), "{hint:?}: revived");
+
+            // N = 2: both live, one, none.
+            let mut sched = warm_paths(2);
+            let mut scs = StoreCapState::new(&pol);
+            let sum = store_cap_pool_inputs(&sched);
+            let a0 = sched.path(0).unwrap().copa_bdp_anchor().unwrap();
+            assert_eq!(refresh_kept(&mut scs, &pol, &mut sched), law(sum), "{hint:?} N = 2: the law");
+            sched.path_mut(1).unwrap().active = false;
+            let one = refresh_kept(&mut scs, &pol, &mut sched);
+            assert_eq!(one, law(a0), "{hint:?} N = 2 -> 1: the law at the remaining leg");
+            sched.path_mut(0).unwrap().active = false;
+            assert_eq!(refresh_kept(&mut scs, &pol, &mut sched), one, "{hint:?} N = 1 -> 0 after N = 2: held");
+        }
+    }
 }
 
 // ── Paper-vs-engine divergence bounds (reconciliation W3.7) ──────────────

@@ -2153,6 +2153,35 @@ mod rejoin_server_tests {
         until("the swap", || v.generation() == 1).await;
         tokio::time::timeout(Duration::from_secs(5), stuck.closed()).await.expect("the displaced connection is closed");
     }
+
+    fn raw_client() -> quinn::Endpoint {
+        let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep
+    }
+
+    /// The rejoin VM guard's displacement (session B, 6 of 18 returns 2 s late): an Incoming that cannot prove
+    /// anything yet (there a released attempt's padded close-only Initial) arrives while a real rejoin is between
+    /// its QUIC handshake and its proof. It must not displace the real one: the real rejoin proves the session and
+    /// swaps in, and the other candidate is closed with the swap.
+    #[tokio::test]
+    async fn an_unverified_incoming_does_not_displace_a_pending_rejoin() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (server, client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        let (ep_real, ep_junk) = (raw_client(), raw_client());
+        let real = ep_real.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the real QUIC handshake");
+        until("the real Incoming", || v.ctr.incomings.load(Relaxed) == 1).await;
+        let junk = ep_junk.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the junk QUIC handshake");
+        until("the junk Incoming", || v.ctr.incomings.load(Relaxed) == 2).await;
+        let token = client.session.token().expect("the client holds the session");
+        let r = crate::transport::io_owner::test_rejoin_handshake(real.clone(), 0, 1200, token).await;
+        assert!(r.is_ok(), "the real rejoin was displaced by an unverified Incoming: {r:?}");
+        until("the swap", || v.generation() == 1).await;
+        assert_eq!(v.ctr.swaps.load(Relaxed), 1);
+        tokio::time::timeout(Duration::from_secs(5), junk.closed()).await.expect("the other candidate is closed at the swap");
+        assert!(real.close_reason().is_none(), "the swapped-in connection stays open");
+    }
 }
 
 /// Lost-leg behaviour on loopback: the peer's runtime is frozen after the handshake, so the client's datagram
