@@ -496,7 +496,7 @@ check("o1s s2c: the client dies and swaps (swap clause live and true), the serve
 row, _ = run("o1s", "S-s2c", ("norj_other",))
 check("o1s s2c: the server with NO [RJ] line at all is normal (absence of an end not expected to die): still PASS", row["verdict"] == "PASS" and row["clauses"]["deaths"]["ok"] is True, row["clauses"])
 row, _ = run("o1s", "S-s2c", ("otherdeath",))
-check("o1s s2c: a death at the end not expected to die is a REFUTED `deaths` finding", row["verdict"] == "REFUTED" and "deaths" in row["fails"], (row["fails"], row["clauses"]["deaths"]))
+check("o1s s2c: one server death is allowed (registration 2, 6.4: S2C_SERVER_DEATHS_MAX = 1); the 0 case is checked with the constant below", "deaths" not in row["fails"], (row["fails"], row["clauses"]["deaths"]))
 row, _ = run("o1s", "S-s2c", ("noswap",))
 check("o1s s2c: the client died but never swapped (gen 0, swaps 0): REFUTED through `swap` alone (it returned by np_act)", row["verdict"] == "REFUTED" and row["fails"] == ["swap"], (row["fails"], row["clauses"]))
 row, _ = run("o2", "SR1", ("noswap",))

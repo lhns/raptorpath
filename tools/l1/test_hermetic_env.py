@@ -60,7 +60,7 @@ prebuilt_rj = {"LD_BIN_PREBUILT_M": dirs["R1"] + "/binsob/MID-raptorpath", "LD_B
 common = {"LD_MACHINE": "new", "LD_PRIOR_TOOLS": dirs["tools"]}
 ENVS = {
     "R1 core rehearsal": dict(common, LD_PLAN="offbulk-1", LD_REHEARSE="1", LD_OB_REG=fix_e, LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 7200)),
-    "R2 rejoin-3 rehearsal": dict(common, LD_PLAN="rejoin-3", LD_REHEARSE="1", LD_HARD=str(now + 7200), **prebuilt_rj),
+    "R2 rejoin-3 rehearsal": dict(common, LD_PLAN="rejoin-3", LD_REHEARSE="1", LD_HARD=str(now + 8400), **prebuilt_rj),
     "A session": dict(common, LD_PLAN="offbulk-1", LD_OB_REG=fix_a, LD_RUN_OBR=dirs["R1"], LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 16200), **prebuilt_ob),
     "E session": dict(common, LD_PLAN="offbulk-2", LD_OB_REG=fix_e, LD_RUN_OBR=dirs["R1"], LD_RUN_OB1=dirs["RA"], LD_HARD=str(now + 16200), **prebuilt_ob),
     "B session": dict(common, LD_PLAN="rejoin-3", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 16800), **prebuilt_rj),

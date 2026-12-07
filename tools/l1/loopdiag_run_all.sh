@@ -453,7 +453,7 @@ if [ "$P57" = 1 ]; then
 fi
 if [ "$PRJ" = 1 ]; then
   # Leg-rejoin guard: refuse with less than the session's worst case before LD_HARD (plan_rejoin.py budget: rejoin-3 = installs + every row, each outage-stage B row at the row timeout, + the replacement allowance;
-  # rejoin-3-rehearsal = one row per (stage, arm, cell) + installs + tools tests). LD_HARD = launch + the registered offset (plan_rejoin.py hard-offset <session>: rejoin-3 launch + 16800 s = 4 h 40 min), rehearsal + 2 h; LD_HARD_MIN_S is a test seam.
+  # rejoin-3-rehearsal = one row per (stage, arm, cell) + installs + tools tests). LD_HARD = launch + the registered offset (plan_rejoin.py hard-offset <session>: rejoin-3 launch + 16800 s = 4 h 40 min), rehearsal + 8400 s = 2 h 20 min; LD_HARD_MIN_S is a test seam.
   PRJ_TOKEN="$PLAN"; [ "$REHEARSE" != 1 ] || PRJ_TOKEN="$PLAN-rehearsal"
   PRJ_NEED="$(python3 ./plan_rejoin.py budget "$PRJ_TOKEN")"
   PRJ_LEFT=$(( LD_HARD - $(date +%s) ))

@@ -393,7 +393,7 @@ def t_pairs(smoke=False):
 # ── budget (guard-offbulk.md 7 shape) ──
 INSTALL_S = 260
 REPLACEMENT_S = 1000      # two replaced slots in each of the five table stages (10 rows, ~100 s each)
-TOOLS_TESTS_S = 2400      # the tools tests' wall in the R2 rehearsal: 2 318 s (parsers rc=0 wall=2318s), 2 324 s by the clock; R1b 2 327 s
+TOOLS_TESTS_S = 3600      # R2 measured 2 318 s (parsers rc=0 wall=2318s; R1b 2 327 s) on the old tree; rejoin-3 adds a seat, stage R's scorer and its tests, and CI's wall rose 16.7 -> 28.4 min: priced at +50 %, unmeasured on the VM
 REAL_TC_CHECK_S = 60      # the rehearsal's real-tc idle-namespace check (a 1 s blackout on an idle pair, loopdiag_rejoin.sh rj_realtc_check): topology up and down included
 
 
@@ -449,7 +449,7 @@ MIN_STAGE_RESERVE_S = 600   # the replacement allowance a stage keeps on top of 
 HARD_RESERVE_S = 1200      # the hard offset's reserve over the worst case: 20 min (a slow install or a late replacement before LD_HARD cuts a stage)
 HARD_QUANTUM_S = 1200      # and the offset is a whole number of 20 min (rejoin-3 16 800 s = 4 h 40 min: worst 14 781 + 1 200 rounded up)
 SESSION_CAP_S = 5 * 3600   # the VM session cap the offset must stay under
-HARD_OFFSET_S = {SESSION_NAME: 16800, SESSION_NAME + "-rehearsal": 7200}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 5429 -> 7200)
+HARD_OFFSET_S = {SESSION_NAME: 16800, SESSION_NAME + "-rehearsal": 8400}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 6609 -> 8400)
 
 
 def offset_rule_s(worst):
