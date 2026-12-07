@@ -2632,6 +2632,15 @@ N·(1 + q)·a, and the ceiling is linear too); non-decreasing in every bwᵢ
 and RTpropᵢ; continuous and increasing in δ's b through q; no ρ input. No term
 needs two paths: at N = 1 the sum has one term and the ceiling is 1·knee.
 
+*The ceiling is declared (owner, 2026-12-07; derivation `docs/derivations/store-inputs-bbrrs.md` §8).* No honest link-rate or wire-time input exists for the ask (ledger E03, E04: Copa's `max_bw` and `min_rtt` read 7–24× the link and 7–19× the propagation delay under the sender's own queue; the wire controller's m̂ and b̂ are not store inputs, §5.4 of that note). The store law is therefore left open (F01 UNDERIVED) and the code ships this form, with the ceiling a declared resource bound outside the law:
+
+```text
+  cap  =  clamp( ⌈ask⌉ ,  10 ,  N · pool ) ,   ask = (1 + q(δ))·Σᵢ bwᵢ·RTpropᵢ ,   pool = 2 048 symbols per path
+  cap  =  128 (boot) before any anchor exists
+```
+
+Shape as above: order 1 in N, non-decreasing in every input. Provenance of `pool` (`RWM_STORE_PATH_POOL`): *measured*, one static sweep, commit `5cace520` (2026-07-14), c7 at N = 2, goodput by the cap's per-path pool: 1 024 → 103, 2 048 → 123, 4 096 → 141, 8 192 → 144 Mbit/s. "2 048 per path" is 4 096 ÷ 2, good to a factor of two, from July's engine and therefore stale. It is not a memory limit (about 2.5 MB retained per path at 1.2 kB). Scope: measured at N = 2 only; whether the per-path value holds at N ≥ 3 is open (roadmap node `store-pool-n3`). Known limit: at 1 Gbit × 100 ms (BDP about 10 417 symbols) the ceiling would cap goodput below about 197 Mbit/s; this is computed, with no row behind it. While the inputs are dishonest the ceiling binds on 74–100 % of ticks at c2 and c8 (F01), so a result taken where `pin=` exceeds 0.5 is a result about the bound, not the law (MEASUREMENT DISCIPLINE 18). The bind fraction, the share of LATE ticks with cap = N·pool (`[SUMCAP] pin=`), is gauged and reported on every battery. E03 and E04 stay DISHONEST-INPUT in the ledger.
+
 *Where ρ enters (derived, not shipped; status §23).* "ρ decides what the
 store retains, not how much may be outstanding" is wrong under SACK-clocked
 release (Section 6.3): a delivered symbol leaves the gate count at its SACK,
@@ -2732,7 +2741,7 @@ recorded §18 verdict is not relabelled.
 | b(δ) | ½ … 2 | derived (Section 5.4) |
 | affine shape of q(b) | — | declared mapping between two cited endpoints and two dial endpoints, no free parameter; a log-linear map (Auto 7.07 %) is equally free of constants |
 | floor | 10 | resource bound (bootstrap), derived: max(ANCHOR_MIN_SAMPLES·cadence, RFC 6928 IW); gauge `[SUMCAP] floor=` |
-| knee | 2048 per path | resource bound, not a law term: retained payload per live path (≈ 2.5 MB at 1.2 kB); value measured but stale (`RWM_STORE_PATH_POOL`, the 2026-07-14 static sweep); gauge `[SUMCAP] pin=` |
+| knee | 2048 per path | resource bound, not a law term: a throughput knee, not a memory limit (retained payload at that value is ≈ 2.5 MB per path at 1.2 kB, far below any memory bound); declared by the owner 2026-12-07, measured at N = 2 only (N ≥ 3 open, `store-pool-n3`), stale (`RWM_STORE_PATH_POOL`, the 2026-07-14 static sweep, `5cace520`, Section 6.1); gauge `[SUMCAP] pin=` |
 
 **One path is not a case.** The `n_live < 2` guard in `pooled_store_cap`
 (removed; ADR-0072) was not part of any derivation. It entered as the A/B
@@ -4906,7 +4915,7 @@ decide it.
 | reactive repair margin `ceil(retx·ε̂)` | `serve_gaps` (`net/sender_phases.rs`) | a step, not a law: at least one repair per gap report that fires any retransmit; coded over the leading window (`generate_repair()`), the superseded leading-window form (Section 10); derived form: the ledger's insurance r(β) per live copy, 0 at Bulk (Section 4.13) | `preempt_src` and `fill_coded` under a ledger arm (Section 4.13; status §39 verdict, not run) |
 | debt reduction `repair_debt −= nacked·r` | `serve_gaps` | a proxy for "the reactive plane covers these"; no derivation; subsumed by the ledger's a_c (Section 4.13) | as the margin row |
 | generation repair floor `RWM_GEN_R` 0.15 systematic / 0.20 coded | `sender_policy.rs`, `GenerationEncoder` | a constant prior where r(β) is the derived one; the seat's deficit loop is already the ledger's a-posteriori term (Sections 5.8, 4.13) | none yet: the seat is not in the default machine |
-| knee = 2048 per path | pooled cap ceiling, `N·knee` at every N | a resource bound outside the law (retained payload per live path), value measured but stale; inert at c7/c8 under the δ-cap; predicted to bind at c1s at N = 1 (7/15 windows at the r1 anchor trajectory) because the c1 anchor over-reads ×7–9 | `[SUMCAP] pin=` at c1s; the anchor over-read (`btlbw`/delivered) beside it |
+| knee = 2048 per path | pooled cap ceiling, `N·knee` at every N | a resource bound outside the law, declared 2026-12-07 (Section 6.1: one static sweep, `5cace520`, N = 2 only, stale); not a memory limit. It binds on 74–100 % of ticks at c2 and c8 while the inputs are dishonest (`store-inputs-bbrrs.md` §6; ledger F01), so it is not inert there; predicted to bind at c1s at N = 1 (7/15 windows at the r1 anchor trajectory) because the c1 anchor over-reads ×7–9 | `[SUMCAP] pin=` at c1s; the anchor over-read (`btlbw`/delivered) beside it |
 | `queue_target_mult` 1.08 / 1.125 / 1.25 | Copa legacy branch | a declared corner: not affine in log δ | a CoDel-derived per-δ setpoint |
 | receiver hold `(4·SRTT).clamp(60, 300) ms` | `shed_recv_hold` fallback (the expiry only; the floor pass uses H_hold, Section 5.1) | three constants | a bind gauge (60 ms predicted to bind at c2, 300 ms at c3) |
 | floor-hold memory W = 10 s | H_hold's windowed max (Section 5.1) | borrowed from the path-property window (`copa.rs` `window_duration`), not derived for a max-lateness filter; record horizon W at 1 ms resolution, a resource bound | `fh_age_us` (age of the sample setting H) and `fl_trunc`; toy sweep W ∈ {1, 10, 60 s} |
