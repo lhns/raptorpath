@@ -5482,7 +5482,7 @@ B2_HARD = {"offbulk-1": 15000, "offbulk-2": 12000, "offbulk-3": 12000}      # a 
 
 def reg_text_b2(commits):
     t = open(os.path.join(HERE, "fixtures", "offbulk", "batch2_reg.md"), encoding="utf-8").read()
-    return t.replace("b45bf970ed0c02b06e2d93d60ad66ae0741b4c02", commits["BASE"])
+    return t.replace("b45bf970ed0c02b06e2d93d60ad66ae0741b4c02", commits["BASE"]).replace("1b64848c747e36ba8e0204219d9379d2b0684aba", commits["KCPU"]).replace("cebdd6adf60732c84b32b59c6cbf9f0789965bfb", commits["MID"])      # the block's pins are the registered shas; the stub's seats carry their own
 
 
 def case_ob_b2(plan, path):
