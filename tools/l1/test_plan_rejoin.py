@@ -280,7 +280,7 @@ for st in pr.OUTAGE_STAGES:
         check(f"stub generator: a clean {st} {arm} row is VALID under the plan's own spec (the row's jittered onset and duration)", row["status"] == "VALID", row["void_why"])
 check("the end tables (sim seed 301): O2 / O2s both ends die and swap; O1s c2s only the server dies and nothing swaps; O1s s2c the client dies and swaps",
       pr.death_ends("o2", "both") == ("c", "s") and pr.death_ends("o2s", "c2s") == ("c", "s") and pr.death_ends("o1s", "c2s") == ("s",) and pr.death_ends("o1s", "s2c") == ("c",)
-      and pr.swap_ends("o2", "both") == ("c", "s") and pr.swap_ends("o2s", "c2s") == ("c", "s") and pr.swap_ends("o1s", "c2s") == () and pr.swap_ends("o1s", "s2c") == ("c",))
+      and pr.swap_ends("o2", "both") == ("c", "s") and pr.swap_ends("o2s", "c2s") == ("c", "s") and pr.swap_ends("o1s", "c2s") == ("c",) and pr.swap_ends("o1s", "s2c") == ("c",))
 check("the O1v end table (sim: N = 1 c2s, client deaths 1 gen 1, server deaths 1 gen 1): both ends die and swap (or revive: the scorer's clause)", pr.death_ends("o1v", "c2s") == ("c", "s") and pr.swap_ends("o1v", "c2s") == ("c", "s"))
 check("O1v draws its own slot: its own netem-seed list and arm order under the registered ORDER_SEED; groups 0-2 carry S, M and B, 3-5 S and M; registered in REGISTERED", [len(a) for a in pr.registered_groups("o1v")] == [3, 3, 3, 2, 2, 2] and pr.REGISTERED["N_O1V_S"] == 6 and pr.REGISTERED["N_O1V_B"] == 3
       and pr.REGISTERED["N_O1V_M"] == 6 and pr.REGISTERED["MIN_VALID_O1V"] == 5 and pr.draw("o1v") != pr.draw("o1s")[:6])

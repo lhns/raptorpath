@@ -129,7 +129,9 @@ def death_ends(stage, direction):
 
 
 def swap_ends(stage, direction):
-    return ("c", "s") if stage in ("o2", "o2s", "o1v") else (("c",) if direction == "s2c" else ())
+    """The ends asked a swap (or a revival where the scorer accepts one). O1s c2s (amendment 1): the client, asked ONLY if it died (the scorer drops it otherwise): its verdict falls in
+    (t_e + 2 s, t_e + 6 s] when the old connection has not revived first, and then it dials."""
+    return ("c", "s") if stage in ("o2", "o2s", "o1v") else ("c",)
 
 
 CELL_LEGS = {C8: ("c2", "c3"), C2: ("c2",)}

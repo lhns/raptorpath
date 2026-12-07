@@ -609,11 +609,13 @@ row = o1s("S-c2s", doctor(mr, srv_low=0))
 check("O1s c2s S row with ZERO server low lines and the [RJ] death: VALID (the death alone witnesses the outage), return HOLDS", row["status"] == "VALID" and row["verdict"] == "PASS" and row["clauses"]["return"]["ok"] is True, (row["status"], row["void_why"], row["clauses"]["return"]))
 row = o1s("S-c2s", doctor(mr, srv_low=1, cli_low=(27.0, 30.0)))
 check("O1s c2s S row with a saturated client (low lines at the end that never died): VALID, return HOLDS (the server reads it), the client is not asked", row["status"] == "VALID" and row["verdict"] == "PASS" and row["clauses"]["return"]["ok"] is True, (row["status"], row["clauses"]["return"]))
-check("O1s c2s: the return detail states the resolution (the server's cadence)", "np_act back within" in row["clauses"]["return"]["detail"] and "s" in row["clauses"]["return"]["detail"])
+check("O1s c2s: the return detail states each end's bound and the sampling (the server's cadence)", "np_act back: s " in row["clauses"]["return"]["detail"] and "(bound 8.52 + " in row["clauses"]["return"]["detail"], row["clauses"]["return"]["detail"])
 row = o1s("S-c2s", g.make_row("o1s", "S-c2s", defects=("noback",)))
 check("O1s c2s S row whose server never comes back: still REFUTED through return (the relaxed witness does not hide a dead leg)", row["status"] == "VALID" and "return" in row["fails"], (row["status"], row["fails"]))
 row = o1s("S-c2s", g.make_row("o1s", "S-c2s", defects=("lateback",)))
-check("O1s c2s S row that returns late: REFUTED through return", row["status"] == "VALID" and "return" in row["fails"], (row["status"], row["fails"]))
+check("O1s c2s S row whose server returns 5 s after the restore: PASS under amendment 1 (inside H + T_back_bound = 8.52 s + sampling)", row["status"] == "VALID" and "return" not in row["fails"], (row["status"], row["fails"]))
+row = o1s("S-c2s", g.make_row("o1s", "S-c2s", defects=("dwelllong",)))
+check("O1s c2s S row whose server returns about 12 s after the restore: REFUTED through return (beyond 8.52 s + sampling)", row["status"] == "VALID" and "return" in row["fails"], (row["status"], row["fails"], row["clauses"].get("return")))
 row = o1s("S-c2s", g.make_row("o1s", "S-c2s", defects=("nodeath",)))
 check("O1s c2s S row with no [RJ] death at the server: VOID-NO-OUTAGE naming the death (the witness)", row["status"] == "VOID-NO-OUTAGE" and "no [RJ] death" in row["void_why"], (row["status"], row["void_why"]))
 mrb = g.make_row("o1s", "B-c2s")
@@ -865,7 +867,7 @@ check("an outage stage line without arm= (the old format) reads UNKNOWN, never H
 t_o2 = outage_text("o2", [("o2", "SR1", ("cands2",))] * 3 + [("o2", "SR1", ())] * 9 + [("o2", "MR1", ("cands2",))] * 2 + [("o2", "MR1", ())] * 10 + [("o2", "BR1", ())] * 6)
 check("RJFIX-SUMMARY reads each stage's witness per seat (o2: S LIVE and M LIVE here, the rest GUARD-BLIND)", "RJFIX-SUMMARY seat=S o2=LIVE o2s=GUARD-BLIND o1s=GUARD-BLIND o1v=GUARD-BLIND" in session(R_OK, over={"o2": t_o2}) and "RJFIX-SUMMARY seat=M o2=LIVE o2s=GUARD-BLIND" in session(R_OK, over={"o2": t_o2}))
 pcli = subprocess.run([sys.executable, os.path.join(HERE, "s_rejoin.py"), "final", "rejoin-3"] + [os.path.join(d, "sess-" + st + ".txt") for st in ("t", "r", "o2", "o2s", "o1s", "o1v")], capture_output=True, text=True)
-check("the final CLI: `s_rejoin.py final rejoin-3 <score files>` prints REJOINFINAL, TSENDFINAL, two RJFIX-SUMMARY, CAPFIX-SUMMARY, four PROMOTION lines (M), four PROMOTION-S lines and the MERGE-RULE", pcli.returncode == 0 and [x.split()[0] for x in pcli.stdout.splitlines()] == ["REJOINFINAL", "TSENDFINAL", "RJFIX-SUMMARY", "RJFIX-SUMMARY", "CAPFIX-SUMMARY"] + ["PROMOTION"] * 4 + ["PROMOTION-S"] * 4 + ["MERGE-RULE"], pcli.stdout)
+check("the final CLI: `s_rejoin.py final rejoin-3 <score files>` prints REJOINFINAL, TSENDFINAL, two RJFIX-SUMMARY, CAPFIX-SUMMARY, four PROMOTION lines (M), four PROMOTION-S lines and the MERGE-RULE", pcli.returncode == 0 and [x.split()[0] for x in pcli.stdout.splitlines()] == ["REJOINFINAL", "TSENDFINAL", "RJFIX-SUMMARY", "RJFIX-SUMMARY", "CAPFIX-SUMMARY"] + ["PROMOTION"] * 4 + ["PROMOTION-S"] * 4 + ["ROUTE-SUMMARY", "MERGE-RULE"], pcli.stdout)
 
 # ── L3 reads the S transfers themselves (stage T) and the VALID rows of the arm only ──
 T_ROWS = "REJOINSTAGE stage=t HOLDS" + chr(10) + "".join(f"REJOINROW stage=t seat={sd_} hint={h_} reps_done=4/5 bringup_fail=0" + chr(10) + f"REJOINCLAUSE stage=t completes/{h_}=ok S completed 4 of 5 (B 4)" + chr(10) for h_ in ("auto", "realtime") for sd_ in ("B", "S"))
@@ -936,6 +938,37 @@ _old, _ = s.analyse("o2s", "M", "557", "3", 0, fxr(r5 + "-drv.out"), _noswap(fxr
 s.REVIVAL_ENDS = _re_ends
 check("... and under round 3's rule (revival at the O2s server only) the same row read REFUTED on `swap` at the client: the per-end rule is what accepts it; the O1s s2c client is in the set too",
       _old["verdict"] == "REFUTED" and "swap" in _old["fails"] and ("o1s", "c") in s.REVIVAL_ENDS and ("o2s", "c") in s.REVIVAL_ENDS, (_old["verdict"], _old["fails"]))
+# ── amendment 1 (O1s c2s): the rehearsal rj3r's real rows S-c2s and M-c2s s715 (onset 20.54): S' came back by client swap (client verdict +5.31 s, swap in 31 ms, server back read 7.32 s),
+#    M by revival (+2.11 s). Under the amendment both PASS; the client's return is read from its own death, not from the first [DIAG] after the restore ──
+_jo = pr.jitter
+pr.jitter = lambda stage, arm, rep: (20.54, 8.0)
+for _a, _route in (("S", "client-swap"), ("M", "revival")):
+    _n = f"r3r_o1s_{_a}-c2s_s715_r1"
+    _row, _ = s.analyse("o1s", f"{_a}-c2s", "715", "1", 0, fxr(_n + "-drv.out"), fxr(_n + "-c.log.gz"), fxr(_n + "-s.log.gz"), fxr(_n + "-blk.txt"))
+    check(f"rj3r's real O1s c2s s715 on {_a}: VALID PASS by {_route} (amendment 1: server within H + T_back_bound, a client that died after the restore read from its own death)",
+          _row["status"] == "VALID" and _row["verdict"] == "PASS" and _row["rep_vals"]["route"] == _route, (_row["status"], _row["void_why"], _row["verdict"], _row["fails"], _row["rep_vals"].get("route"), _row["clauses"]))
+_n = "r3r_o1s_S-c2s_s715_r1"
+_row, _ = s.analyse("o1s", "S-c2s", "715", "1", 0, fxr(_n + "-drv.out"), fxr(_n + "-c.log.gz"), fxr(_n + "-s.log.gz"), fxr(_n + "-blk.txt"))
+check("... S's client return is read from its own death verdict (back 31 ms-ish after it, not the vacuous first [DIAG] after the restore) and the swap is asked of the client because it died", "c " in _row["clauses"]["return"]["detail"] and "after its own death verdict" in _row["clauses"]["return"]["detail"] and _row["clauses"]["swap"]["ok"] is True, _row["clauses"])
+_hs = s.O1S_C2S_SERVER_EXTRA_S
+s.O1S_C2S_SERVER_EXTRA_S = 0.0
+_row0, _ = s.analyse("o1s", "S-c2s", "715", "1", 0, fxr(_n + "-drv.out"), fxr(_n + "-c.log.gz"), fxr(_n + "-s.log.gz"), fxr(_n + "-blk.txt"))
+s.O1S_C2S_SERVER_EXTRA_S = _hs
+check("... and with the server bound back at T_back_bound alone (H removed) the same row fails `return` at the server (7.32 s): the H term is what admits it", "return" in _row0["fails"] and "s: np_act back" in _row0["clauses"]["return"]["detail"], _row0["clauses"]["return"])
+_ca = s.O1S_C2S_CLIENT_DEATH_AFTER_S
+s.O1S_C2S_CLIENT_DEATH_AFTER_S = 6.0
+_row6, _ = s.analyse("o1s", "S-c2s", "715", "1", 0, fxr(_n + "-drv.out"), fxr(_n + "-c.log.gz"), fxr(_n + "-s.log.gz"), fxr(_n + "-blk.txt"))
+s.O1S_C2S_CLIENT_DEATH_AFTER_S = _ca
+check("... a client death earlier than the allowed window fails `deaths` (shown by moving the window past this row's +5.31 s death)", "deaths" in _row6["fails"], _row6["clauses"]["deaths"])
+pr.jitter = _jo
+_sd, _ = run("o1s", "S-c2s", ("c2sdial",))
+check("stub O1s c2s by client swap (client dies 5.3 s after the restore, swaps): PASS, route client-swap", _sd["verdict"] == "PASS" and _sd["rep_vals"]["route"] == "client-swap", (_sd["status"], _sd["fails"], _sd["clauses"]))
+_se, _ = run("o1s", "S-c2s", ("c2sdial", "c2searly"))
+check("stub O1s c2s with the client's death 1.2 s after the restore (before t_e + 2 s): `deaths` fails", "deaths" in _se["fails"], (_se["status"], _se["fails"], _se["clauses"].get("deaths")))
+_sn, _ = run("o1s", "S-c2s", ("c2sdial", "noswap", "noback"))
+check("stub O1s c2s: a client that died and neither swapped nor came back fails (swap or return)", _sn["verdict"] == "REFUTED", (_sn["fails"],))
+_rows = [{"status": "VALID", "seat": "M", "rep_vals": {"route": x}} for x in ("client-swap", "client-swap", "revival")]
+check("route tripwire: 2 of 3 valid M rows by client swap reads ASK; 1 of 3 reads OK", s.route_line("o1s", _rows, "M").endswith("reading=ASK") and s.route_line("o1s", _rows[1:2] + _rows[2:] * 2, "M").endswith("reading=OK"), s.route_line("o1s", _rows, "M"))
 pr.jitter = _jit
 mr_d = g.make_row("o1s", "S-s2c", "101", ("s2cdeath",), onset=20.0)
 row_d, _ = s.analyse("o1s", "S-s2c", "101", "1", mr_d["rc"], mr_d["drv"], mr_d["cli"], mr_d["srv"], mr_d["blk"])
@@ -997,7 +1030,7 @@ for stage_, arms_ in (("o2", ("SR1", "MR1")), ("o2s", ("S", "M")), ("o1s", ("S-c
     for arm_ in arms_:
         buf = io.StringIO()
         with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as fh:
-            fh.write(ledger([(stage_, a_, ((("nofa",) if stage_ == "o2" else ("dwelllong",) if stage_ == "o2s" else ("lateback",)) if a_ == arm_ else ())) for a_ in pr.STAGE_ARMS[stage_]]))
+            fh.write(ledger([(stage_, a_, ((("nofa",) if stage_ == "o2" else ("dwelllong",) if (stage_ == "o2s" or arm_.endswith("-c2s")) else ("lateback",)) if a_ == arm_ else ())) for a_ in pr.STAGE_ARMS[stage_]]))
         ok_ = s.smoke(pr.STAGE_PLAN[stage_], fh.name, buf) == 1 and f"REHEARSAL-FAIL {arm_} clause" in buf.getvalue()
         check(f"smoke {stage_}: every clause must HOLD on the scored {pr.arm_seat(arm_)} smoke row {arm_} (a clause that cannot be read or fails is REHEARSAL-FAIL naming it)", ok_, buf.getvalue()[-300:])
 # ── CAPFIX needs every M and S row at 0 ──

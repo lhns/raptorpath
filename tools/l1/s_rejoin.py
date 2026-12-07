@@ -34,11 +34,13 @@ Clauses, scored M and S rows alike (any VALID scored row violating one is REFUTE
     return    each end that saw the leg die (an end that never did is not asked, as sim_rejoin's assert_back_at) has it back: THAT END'S [DIAG] np_act (read at the end itself, from the onset on) is
               back to its pre-outage value (the sim's [LIVE] active), at or after the restore, within BACK_BOUND = T_a + 2 RTT_leg + 0.5 s of the restore, plus that end's own [RJ] sampling interval (measured)   [o2, o1s, o1v]
               At O1s c2s the dead window is one server tick, so the server's np_act may read below its pre-outage value on one line or none: there `return` = the first server [DIAG] at or after the restore that
-              reads np_act at its pre-outage value, within the same bound plus the server's cadence (2 s: the resolution of this reading is 2 s, not the sim's 0.25 s [LIVE] tick)
-    swap      gen and swaps >= 1 at the ends whose own dial or incoming gives them a rejoin (O2, O2s, O1v: both ends; O1s s2c: the client). The O1s c2s dead end (server) needs none: its gen / swaps 0 and
-              a client with no [RJ] line at all are valid, reported as `no_rejoin_needed` (REPORT-only). At O1v an end also holds by REVIVAL: gen 0, deaths 1 and its `return` reading holding (the old
-              connection came back before a rejoin landed); the row reports `via=swap|revival` per end                                                                    [o2, o2s, o1s, o1v]
-    deaths    the end(s) the direction names have [RJ] deaths == 1 on the leg (two is a REFUTED clause); an end not expected to die has deaths 0 or no [RJ] line at all (absence is normal)
+              reads np_act at its pre-outage value, within H + BACK_BOUND (8.52 s; amendment 1: the old connection returns on a PTO rung, else the client dials after its own H of heartbeat silence; one bound,
+              no branch on the route) plus the server's cadence (2 s). An end that died AFTER the restore (the O1s c2s client) is read from its own death verdict: back within BACK_BOUND + sampling of it
+    swap      gen and swaps >= 1 at the ends whose own dial or incoming gives them a rejoin (O2, O2s, O1v: both ends; O1s s2c: the client; O1s c2s: the client, ONLY if it died, amendment 1). The O1s c2s server
+              needs none. An end also holds by REVIVAL (gen 0, deaths 1, its `return` holding) wherever the old generation can outlive the outage (REVIVAL_ENDS: O1v and O2s both ends, the O1s client);
+              the row reports `via=swap|revival` per end, and at O1s c2s `route=revival|client-swap` (ROUTE line per seat: more than half by client swap reads ASK)                                                                    [o2, o2s, o1s, o1v]
+    deaths    the end(s) the direction names have [RJ] deaths == 1 on the leg (two is a REFUTED clause); an end not expected to die has deaths 0 or no [RJ] line at all (absence is normal); O1s s2c
+              server <= 1; O1s c2s client <= 1, and a client death only later than t_e + 2 s (amendment 1: earlier, the server's heartbeats still reached it)
     repair    coded symbols (the second number of `cum=`) strictly increase on the client between its death verdict + 2 s and restore - 2 s                               [o2]
     bytes     client rejoin bytes of the episode <= 3600 * ceil(d / 2 s) + 6000 B (P8); the server's are reported                                                          [o2]
     dwell     the server's dwell (its death verdict to its return) in [H - 2 ticks, H + 3 ticks + 2 RTT], the client's <= T_a + 2 RTT + 2 ticks; reported next to
@@ -89,6 +91,8 @@ OPT_LEG_FIELDS = ("cands", "displaced")      # the rejoin-fix gauges: absent on 
 RJ_SEATS = ("M", "S")                        # the seats that print `[RJ]`: every [RJ]-based reading (death witness, voids, clauses) treats M like S; only S's scored arms decide a label
 # (stage, end) where `swap` also passes by revival (gen 0, deaths 1, the end's return holding): wherever the old generation can outlive the outage, because the dialler starts attempts only while the leg is dead
 # (io_owner.rs:1885) and the old connection may recover before an attempt lands. O1v both ends, O2s both ends, the O1s s2c client (the only end O1s asks a swap of; O1s c2s asks none).
+O1S_C2S_SERVER_EXTRA_S = H_S      # amendment 1: the O1s c2s server's return bound is H + T_back_bound (the client may need its own H of heartbeat silence before it dials)
+O1S_C2S_CLIENT_DEATH_AFTER_S = 2.0      # amendment 1: at O1s c2s the client hears the server's last heartbeat at the server's verdict - TICK, so its own verdict falls in (t_e + 2 s, t_e + 6 s] at D = 8
 REVIVAL_ENDS = {("o1v", "c"), ("o1v", "s"), ("o2s", "c"), ("o2s", "s"), ("o1s", "c")}
 S2C_SERVER_DEATHS_MAX = 1                    # O1s s2c: the server may die once (registration 2, 6.4: on the VM the server's death falls near onset + 10-12 s and the client's near onset + 8 s, so no D keeps the client dying and the server alive; a server that dies must still return in the bound)
 SECOND_TICK_S = 2.0                          # the server's report tick: the `phase=` reading's modulus
@@ -307,8 +311,9 @@ def _end_view(parsed, off, start, leg, onset, restore, free=False):
     drops = [d for d in diag if base_act is not None and d["rel"] >= onset - AXIS_TOL_S and d["np_act"] < base_act]
     v["act_drops"] = len(drops)
     back = None
-    if free and base_act is not None:
-        back = next((d for d in diag if d["rel"] >= restore and d["np_act"] >= base_act), None)
+    if free and base_act is not None:      # from the later of the restore and the end's own death verdict (an end that died AFTER the restore is read from its death, never from a [DIAG] line before it)
+        from_t = max(restore, died["rel"]) if died is not None else restore
+        back = next((d for d in diag if d["rel"] >= from_t and d["np_act"] >= base_act), None)
     elif drops:
         back = next((d for d in diag if d["rel"] >= max(restore, drops[0]["rel"]) and d["rel"] > drops[0]["rel"] and d["np_act"] >= base_act), None)
     v["backed"] = back
@@ -562,7 +567,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     if stage in ("o2", "o1s", "o1v", "o2s"):
         # the return is the end's own np_act back to its pre-outage value: an end whose np_act never read the drop (fewer than NP_MIN_LINES lines below it) cannot say (UNKNOWN). At o2s it is read only for the
         # server's revival (no `return` clause is put there)
-        why, ok, blind = [], True, []
+        why, ok, blind, okd = [], True, [], []
         for e in asked:
             v = ends[e]
             lim = bound + v["gap"]
@@ -577,14 +582,21 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
                 ok = False
                 why.append(f"{e}: np_act never back to {v['base_act']} (died {v['died']['rel']:.1f} s)")
                 continue
-            lag = v["backed"]["rel"] - restore
+            ref, ref_name, b_e = restore, "the restore", bound
+            if free and e == "s":      # O1s c2s server (amendment 1): back within H + T_back_bound of the restore, by revival or by a client swap: one bound, no branch on the route
+                b_e = O1S_C2S_SERVER_EXTRA_S + bound
+            elif v["died"] is not None and v["died"]["rel"] > restore:      # an end that died after the restore (the O1s c2s client): read from its own death verdict
+                ref, ref_name = v["died"]["rel"], "its own death verdict"
+            lim = b_e + v["gap"]
+            lag = v["backed"]["rel"] - ref
             if lag > lim:
                 ok = False
-                why.append(f"{e}: np_act back {lag:.2f} s after the restore, bound {bound:.2f} + sampling {v['gap']:.2f}")
+                why.append(f"{e}: np_act back {lag:.2f} s after {ref_name}, bound {b_e:.2f} + sampling {v['gap']:.2f}")
             else:
                 ret_end[e] = True
+                okd.append(f"{e} {lag:.2f} s after {ref_name} (bound {b_e:.2f} + {v['gap']:.2f})")
         if stage != "o2s":
-            put("return", False if not ok else (None if blind else True), "; ".join(why) or "; ".join(blind) or f"asked {''.join(asked)}, np_act back within {bound:.2f} s (+ sampling) of the restore " + ", ".join(f"{e} {rv[e]['back_lag']:.2f}" for e in asked))
+            put("return", False if not ok else (None if blind else True), "; ".join(why) or "; ".join(blind) or f"asked {''.join(asked)}, np_act back: " + ", ".join(okd))
     if stage == "o2":
         cd = ends["c"]["died"]
         if cd is None:
@@ -652,6 +664,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         if c_alive:
             req = tuple(e for e in req if e != "c")
             expect = tuple(e for e in expect if e != "c")
+    if (stage, direction) == FREE_RETURN_CELL:      # O1s c2s (amendment 1): the client is asked a swap (or revival) only if it died; route reported per row
+        req = tuple(e for e in req if ends[e]["died"] is not None)
     row["rep_vals"]["client_never_died"] = c_alive
     why, via = [], {}
     for e in req:
@@ -663,6 +677,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         else:
             why.append(f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')} (no [RJ] line)" if not ends[e]["rj"] else f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')}, want both >= 1" + (" or a revival (gen 0, deaths 1, the return holding)" if (stage, e) in REVIVAL_ENDS else ""))
     row["rep_vals"]["swap_via"] = via
+    if (stage, direction) == FREE_RETURN_CELL:
+        row["rep_vals"]["route"] = "client-swap" if via.get("c") == "swap" else ("revival" if ends["c"]["died"] is None or via.get("c") == "revival" else "none")
     if req:
         put("swap", not why, "; ".join(why) or "swap on " + "/".join(req) + ": " + ", ".join(f"{e} via {via[e]}" for e in req))
     row["rep_vals"]["swap_report"] = {e: (ends[e]["rj"][-1]["legs"].get(leg, {}).get("gen"), ends[e]["rj"][-1]["legs"].get(leg, {}).get("swaps")) if ends[e]["rj"] else None for e in "cs"}
@@ -675,6 +691,12 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         fin = rj[-1]["legs"].get(leg, {}).get("deaths", 0) if rj else 0
         if e in expect and fin != 1:
             why.append(f"{e}: {fin} deaths on leg {leg} (want exactly 1)" + ("" if rj else ", no [RJ] line"))
+        elif (stage, direction, e) == ("o1s", "c2s", "c") and fin >= 1:      # amendment 1: the client may die once, only later than t_e + 2 s (earlier = it died while the server's heartbeats still reached it)
+            dt = ends["c"]["died"]["rel"] - restore if ends["c"]["died"] is not None else None
+            if fin > 1:
+                why.append(f"c: {fin} deaths on leg {leg} (at most 1 at O1s c2s)")
+            elif dt is not None and dt <= O1S_C2S_CLIENT_DEATH_AFTER_S - AXIS_TOL_S:
+                why.append(f"c: died {dt:.2f} s after the restore, before t_e + {O1S_C2S_CLIENT_DEATH_AFTER_S:g} s")
         elif e not in expect and fin > (S2C_SERVER_DEATHS_MAX if (stage, direction, e) == ("o1s", "s2c", "s") else 0):
             why.append(f"{e}: {fin} deaths on leg {leg} at an end not expected to die (want {S2C_SERVER_DEATHS_MAX if (stage, direction, e) == ('o1s', 's2c', 's') else 0})")
     put("deaths", not why, "; ".join(why) or "deaths on leg %d: " % leg + ", ".join(f"{e} {ends[e]['rj'][-1]['legs'].get(leg, {}).get('deaths', 0) if ends[e]['rj'] else 'no [RJ]'}" for e in "cs"))
@@ -807,6 +829,19 @@ def rjfix_line(stage, rows, seat="S"):
     at = ",".join(str(r["cands2_at"]) for r in post)
     return (f"RJFIX{'' if seat == 'S' else '-' + seat} stage={stage} witness={'LIVE' if post else 'GUARD-BLIND'} cands_max={max(read) if read else '-'} rows_cands_ge2={len(post)}/{len(val)} "
             f"cands2_at={at or '-'} displaced_sum={disp}")
+
+
+ROUTE_TRIPWIRE_FRAC = 0.5      # amendment 1: more than this fraction of a seat's valid O1s c2s rows returning by client swap reads ASK (the cell no longer separates a 2.5 s revival from an 8.5 s client swap)
+
+
+def route_line(stage, rows, seat):
+    """O1s c2s (amendment 1, REPORTED): per seat, how its valid c2s rows came back: `revival` (the old connection, the client never died or revived) or `client-swap` (the client died after its H of
+    heartbeat silence and dialled). More than ROUTE_TRIPWIRE_FRAC of the rows by client swap reads ASK (a build that broke the old connection's revival would pass the 8.52 s bound by that route)."""
+    val = [r for r in rows if r["status"] == "VALID" and r.get("seat") == seat and (r.get("rep_vals") or {}).get("route") is not None]
+    cs = sum(1 for r in val if r["rep_vals"]["route"] == "client-swap")
+    rv = sum(1 for r in val if r["rep_vals"]["route"] == "revival")
+    reading = "ASK" if val and cs > ROUTE_TRIPWIRE_FRAC * len(val) else "OK"
+    return f"ROUTE stage={stage} seat={seat} revival={rv} client_swap={cs} of={len(val)} reading={reading}"
 
 
 def capfix_line(stage, rows):
@@ -999,6 +1034,9 @@ def score(plan_id, ledger, out=sys.stdout):
     w(rjfix_line(stage, rows, "S"))      # reported, never part of the label: whether the rejoin fix's displacement race was ever exercised (cands >= 2 on a valid S row)
     w(rjfix_line(stage, rows, "M"))
     w(capfix_line(stage, rows))
+    if stage == FREE_RETURN_CELL[0]:
+        for sd_ in ("M", "S"):
+            w(route_line(stage, rows, sd_))
     w(fsover_report(stage, rows))
     w(tsend_echo_line(stage, rows))
     for sd_ in ("M", "S"):
@@ -1193,7 +1231,7 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
     """The session lines from the stage score files. Each outage stage prints two labels (`arm=M`: the rejoin decision, `arm=S`: T-send's outage reading); a stage line without `arm=` at an outage stage is the old format and reads
     UNKNOWN. REJOINFINAL = stage T + the M labels of the four outage stages; TSENDFINAL = stage R + the S labels. Then RJFIX-SUMMARY / CAPFIX-SUMMARY, the PROMOTION legs L1-L4 on M (PROMOTION) and on S (PROMOTION-S) and the MERGE-RULE."""
     texts = _stage_texts(paths)
-    lab, fixw, capw = {}, {}, {}
+    lab, fixw, capw, routew = {}, {}, {}, {}
     for tx in texts:
         for ln in tx.splitlines():      # a stage that never started (ABORT-BUDGET) has no score file: it reads UNREAD, never HOLDS
             m = re.match(r"REJOINSTAGE stage=(\S+) (?:arm=(\S+) )?(.+?)(?: -- .*)?$", ln)
@@ -1210,6 +1248,9 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
             m = re.match(r"RJFIX(-M)? stage=(\S+) witness=(\S+)", ln)
             if m:
                 fixw[(m.group(2), "M" if m.group(1) else "S")] = m.group(3)
+            m = re.match(r"ROUTE stage=(\S+) seat=(\S+) .* reading=(\S+)", ln)
+            if m:
+                routew[m.group(2)] = m.group(3)
             m = re.match(r"CAPFIX stage=(\S+) witness=(\S+)", ln)
             if m:
                 capw[m.group(1)] = m.group(2)
@@ -1228,10 +1269,15 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
     print("CAPFIX-SUMMARY " + " ".join(f"{s}={capw.get(s, 'UNREAD')}" for s in outage), file=out)
     t_only = rj_lab == "REFUTED" and m_labels[0] == "REFUTED" and "REFUTED" not in m_labels[1:]
     lm, ls, rj, ts, why = promotion(texts, rj_lab, ts_lab, lab.get((pr.R_STAGE, None)), t_only)
+    if routew.get("M") == "ASK" and rj == "MERGE":      # amendment 1's tripwire: most of M's O1s c2s rows came back by client swap, not revival
+        rj, why = "ASK", "O1s c2s route tripwire on M: more than half of its rows returned by client swap"
+    if (routew.get("S") == "ASK" or rj != "MERGE") and ts == "MERGE":
+        ts = "ASK"
     for k in ("L1", "L2", "L3", "L4"):
         print(f"PROMOTION L{k[1]} {lm[k][0]} {lm[k][1]}", file=out)
     for k in ("L1", "L2", "L3", "L4"):
         print(f"PROMOTION-S L{k[1]} {ls[k][0]} {ls[k][1]}", file=out)
+    print("ROUTE-SUMMARY " + " ".join(f"seat={sd_}:{routew.get(sd_, 'UNREAD')}" for sd_ in ("M", "S")), file=out)
     print(f"MERGE-RULE rejoin={rj} tsend={ts} ({why})", file=out)
     return 0
 

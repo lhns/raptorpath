@@ -116,6 +116,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
         death.pop(first, None)
     if "cnodie" in d:      # O2s on the VM: the restore precedes the client's verdict, the client never dies (no [RJ] death, np_act never drops)
         death.pop("c", None)
+    if "c2sdial" in d and stage == "o1s" and direction == "c2s":      # amendment 1 (rehearsal rj3r S' s715): the old connection misses its PTO rung, the client dies after its own H of silence
+        death["c"] = restore + (1.2 if "c2searly" in d else 5.3)      # (or too early: c2searly) and dials; both ends back by the client's swap 31 ms later, the server's read on its 2 s cadence
+        back = {"c": death["c"] + 0.05, "s": death["c"] + 0.05}
     if "s2cdeath" in d and stage == "o1s" and direction == "s2c":      # O1s s2c at D = 12: the server dies too (4 s after the client's verdict), once, and returns after the restore
         death["s"] = death["c"] + 4.0
     end = row_end if row_end is not None else (15.0 if "early" in d else (28.0 if "early2" in d else (45.0 if "short" in d else (restore + 6.0 if "died" in d else (onset + 25.0 if "diedin" in d else 112.0)))))
