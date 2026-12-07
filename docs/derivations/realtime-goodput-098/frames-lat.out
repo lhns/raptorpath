@@ -1,0 +1,28 @@
+LAT out-rt098ts f200_s-42 syms 70002..106401  base A_x=4.55 R=0.27 ms  cand A_x=4.53 R=0.32 ms  (A_x+R) cand/base=1.006
+LAT out-rt098ts f200_s-7 syms 70002..106401  base A_x=4.70 R=0.17 ms  cand A_x=4.63 R=0.25 ms  (A_x+R) cand/base=1.000
+LAT out-rt098ts f200_s median cand/base=1.003
+LAT out-rt098ts f400_s-42 syms 70002..142801  base A_x=6.49 R=0.23 ms  cand A_x=6.53 R=0.24 ms  (A_x+R) cand/base=1.008
+LAT out-rt098ts f400_s-7 syms 70002..142801  base A_x=6.66 R=0.22 ms  cand A_x=6.48 R=0.27 ms  (A_x+R) cand/base=0.981
+LAT out-rt098ts f400_s median cand/base=0.994
+LAT out-rt098ts f200_r4-42 syms 70002..106401  base A_x=9.15 R=0.18 ms  cand A_x=9.42 R=0.16 ms  (A_x+R) cand/base=1.026
+LAT out-rt098ts f200_r4-7 syms 70002..106401  base A_x=9.44 R=0.23 ms  cand A_x=9.39 R=0.16 ms  (A_x+R) cand/base=0.987
+LAT out-rt098ts f200_r4 median cand/base=1.007
+LAT out-rt098ts f400_r4-42 syms 70002..142801  base A_x=13.07 R=0.19 ms  cand A_x=13.12 R=0.21 ms  (A_x+R) cand/base=1.005
+LAT out-rt098ts f400_r4-7 syms 70002..142801  base A_x=13.09 R=0.22 ms  cand A_x=13.04 R=0.22 ms  (A_x+R) cand/base=0.996
+LAT out-rt098ts f400_r4 median cand/base=1.001
+LAT out-rt098ts2 f200_s-11 syms 70002..106401  base A_x=4.53 R=0.26 ms  cand A_x=4.51 R=0.22 ms  (A_x+R) cand/base=0.986
+LAT out-rt098ts2 f200_s-13 syms 70002..106401  base A_x=4.55 R=0.19 ms  cand A_x=4.52 R=0.16 ms  (A_x+R) cand/base=0.988
+LAT out-rt098ts2 f200_s-17 syms 70002..106401  base A_x=4.52 R=0.19 ms  cand A_x=4.53 R=0.25 ms  (A_x+R) cand/base=1.015
+LAT out-rt098ts2 f200_s median cand/base=0.988
+LAT out-rt098ts2 f400_s-11 syms 70002..142801  base A_x=6.49 R=0.28 ms  cand A_x=6.55 R=0.29 ms  (A_x+R) cand/base=1.011
+LAT out-rt098ts2 f400_s-13 syms 70002..142801  base A_x=6.32 R=0.16 ms  cand A_x=6.31 R=0.19 ms  (A_x+R) cand/base=1.004
+LAT out-rt098ts2 f400_s-17 syms 70002..142801  base A_x=6.37 R=0.18 ms  cand A_x=6.58 R=0.28 ms  (A_x+R) cand/base=1.046
+LAT out-rt098ts2 f400_s median cand/base=1.011
+LAT out-rt098ts2 f200_r4-11 syms 70002..106401  base A_x=9.61 R=0.12 ms  cand A_x=9.60 R=0.18 ms  (A_x+R) cand/base=1.006
+LAT out-rt098ts2 f200_r4-13 syms 70002..106401  base A_x=9.49 R=0.27 ms  cand A_x=9.79 R=0.25 ms  (A_x+R) cand/base=1.028
+LAT out-rt098ts2 f200_r4-17 syms 70002..106401  base A_x=9.48 R=0.20 ms  cand A_x=9.65 R=0.17 ms  (A_x+R) cand/base=1.014
+LAT out-rt098ts2 f200_r4 median cand/base=1.014
+LAT out-rt098ts2 f400_r4-11 syms 70002..142801  base A_x=13.02 R=0.22 ms  cand A_x=13.16 R=0.20 ms  (A_x+R) cand/base=1.010
+LAT out-rt098ts2 f400_r4-13 syms 70002..142801  base A_x=13.17 R=0.16 ms  cand A_x=13.00 R=0.19 ms  (A_x+R) cand/base=0.990
+LAT out-rt098ts2 f400_r4-17 syms 70002..142801  base A_x=13.23 R=0.16 ms  cand A_x=13.14 R=0.14 ms  (A_x+R) cand/base=0.992
+LAT out-rt098ts2 f400_r4 median cand/base=0.992

@@ -534,6 +534,74 @@ rule, T-send is not built default-on.
 - k = 200 is unaffected.
 - G2's margin is thin: 0.984 on the median, with one seed at 0.974. This matches §7.3 (0.989, seed 42 at 0.977).
 
+### 7.6 Diagnostic: the cause of the k = 400 frame-delay rise (read, not a screen)
+
+**Question:** does the k = 400 frame-delay rise in §7.3 and §7.5 come from the window shift (an artefact of the read)
+or from T-send's rate law? This section reads the existing dumps of both screens (seeds 42/7 and 11/13/17); nothing
+new was run.
+
+**Scripts:**
+- `frames_wall.py` gives F2's own reading on the common wall-clock window, with per-tick noise (`frames-wall.out`).
+- `frames_lat.py` gives the receiver's per-symbol wait over the frame phase (`frames-lat.out`).
+
+**1. The same wall-clock window does not remove the rise.**
+- Method: F2's reading recomputed on the intersection of both arms' frame phases, with identical t0 and t1 for both.
+- Results at k = 400: 0.876 / 1.075 (seeds 42 / 7) and 1.217 / 1.070 / 0.991 (seeds 11 / 13 / 17).
+- The registered window read 0.898 / 1.145 and 1.157 / 1.144 / 1.025.
+- So the window shift is not the cause.
+
+**2. F2's reading is too coarse for a 1.10 line.**
+- What it measures: in-order delay sampled once per data-sender tick (every 0.25 s), as t − t_src(ack), with t_src
+  interpolated on the 0.25 s cumulative source curve.
+- Sample size: a 5.5 s frame phase gives 22–24 samples.
+- Each sample lands at an arbitrary phase of the 33 ms frame sawtooth. The per-tick values run from 6 to 47 ms, with
+  a standard deviation of 6–13 ms.
+- So each arm's mean carries a standard error of 1.3–2.7 ms on about 18 ms, which is 8–15 %. The cand/base ratio
+  therefore has a standard error of about 0.12–0.2.
+- Against that noise:
+  - a 1.10 line fails by chance on a no-change build;
+  - the pooled k = 400 ratio over the five seeds (1.07) is about one standard error from 1.
+
+**3. The receiver's per-symbol wait shows no rise.**
+
+The engine's `[LAT]` gauge (`net/lat.rs`) is cumulative over every delivered source symbol. Its two components:
+- A_x: sender store dwell, plus wire queue, plus propagation, above the path floor;
+- R: reorder and repair wait.
+
+Differencing its lines from the first line with n ≥ 70 000 to the end gives the mean wait over exactly the frame
+symbols. That window is symbol-indexed, so it is identical in both arms.
+
+| cell | cand / base, (A_x + R) per symbol | seeds |
+|---|---|---|
+| `f400_s` | 1.008 / 0.981; 1.011 / 1.004 / 1.046 | 42 / 7; 11 / 13 / 17 |
+| `f200_s` | 1.006 / 1.000; 0.986 / 0.988 / 1.015 | 42 / 7; 11 / 13 / 17 |
+| `f400_r4` | 1.005 / 0.996; 1.010 / 0.990 / 0.992 | 42 / 7; 11 / 13 / 17 |
+| `f200_r4` | 1.026 / 0.987; 1.006 / 1.028 / 1.014 | 42 / 7; 11 / 13 / 17 |
+
+- At `f400_s`, A_x is 6.31–6.66 ms on both arms and R is 0.16–0.29 ms.
+- The queue and in-flight that T-send's start-up cap could have changed are what A_x measures, and A_x does not move.
+
+**Answer.**
+- **The rise is an artefact of the read**, but of its sampling, not of the window shift.
+- **It does not come from the rate law.** No term needs a fix, so no fix sketch is given.
+- **T-send stays failed as registered.** §7.3 and §7.5 stand; this section re-scores nothing.
+
+**4. Re-registered F2, for a fresh run on new seeds (written here, not run).**
+- **Reading.** Per-symbol frame wait, computed with `frames_lat.py`: the receiver's `[LAT]` (A_x + R), differenced
+  from the first `[LAT]` line with n ≥ 70 000 to the last line of the object.
+  - The window is fixed by symbol index (the frame symbols 70 000 to the end), not by wall clock or sender ticks, so
+    both arms read the same frames.
+  - A fixed wall-clock window cannot do that, because the frame clock starts at `lead_end` (`perf.rs`, the lead-in's
+    last feed), which moves with the lead-in's speed.
+- **Witnesses**, both required, otherwise the row is invalid:
+  - in both arms, the window's first line has 70 000 ≤ n ≤ 72 000;
+  - the window's delivered-symbol counts are equal within 1 %.
+- **Line.** cand / base ≤ 1.10 on the median and on at least 2 of 3 seeds, at k = 200 and at k = 400.
+  - The readings above spread 0.98–1.05, so the line has headroom of about 2 standard deviations.
+- **Seeds and status.** Fresh seeds 19 / 23 / 29, for frames and all cells, if T-send is screened again.
+  - The tick-sampled reading is kept as a reported row, not a decision line.
+  - The other lines are §7.4's, unchanged.
+
 ## 8. A′: one machine that keeps Realtime's delay and frames (derivation; registered, not run)
 
 **Status.** Derivation and screen registration only. Not built and not run, pending review.
