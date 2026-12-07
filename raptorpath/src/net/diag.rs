@@ -1190,9 +1190,9 @@ mod wait_attribution_tests {
         // inside the scraped region is one arm.
         // The 1 ms polls are `sleep_until` one shared pre-`select!` deadline
         // (one clock read per iteration, net/mod.rs).
-        // The packer's flush timer and the shutdown `recv()` are persistent
-        // futures, polled by `&mut`.
-        let arms = body.matches("_ = &mut packer_sleep").count()
+        // The shutdown `recv()` is a persistent future, polled by `&mut`; the
+        // packer's flush timer is a per-turn `sleep`.
+        let arms = body.matches("tokio::time::sleep(packer").count()
             + body.matches("tokio::time::sleep_until(poll_1ms)").count()
             + body.matches("tun.read_packet()").count()
             + body.matches("nack_rx.recv()").count()
