@@ -9,6 +9,8 @@
 #   LD_REHEARSE=1 (any token) BUILDS BASE and CAND (pins LD_PIN_BASE / LD_PIN_CAND), records the shas ($RUN/BINSHA.txt, AMENDMENT-OB.txt), saves the binaries ($RUN/binsob), runs the tools tests and the smoke of
 #                 EVERY stage of EVERY session of the registration (`plan_offbulk.py stages all`), no battery. A launch INSTALLS the rehearsal's binaries by sha (LD_BIN_PREBUILT_<SEAT> + LD_BIN_SHA_<SEAT>) and builds nothing;
 #                 LD_RUN_OBR names the rehearsal's run dir (ABORT-REHEARSAL-OB), LD_RUN_OB1 offbulk-1's run dir for the sessions after it (ABORT-ORDER; its binaries must be equal by sha).
+# Batch 2 (the registration with `registration stages D, TF, TH` and `KCPU:`): offbulk-1 = G A R, offbulk-2 = P M E, offbulk-3 = C D TF TH (plan_offbulk.py sessions / budget-table); seats BASE KCPU MID CAND (pins LD_PIN_<SEAT>); a stage's seats are those of its arms
+# (D: BASE KCPU, TF and TH: BASE); stage G's S arm and stage C carry the registration's `Arm env` (plan_offbulk.g_arm_env / armspec_of); a stage starts with max(1 800, its worst case + 600) s before LD_HARD (plan_offbulk.py min-stage).
 # Budgets (section 7): offbulk-1 core worst case 15 000 s, LD_HARD = launch + 4.5 h; a default-off offbulk-1 7 320 s (+ 3 h) and offbulk-2 15 080 s (+ 4.5 h); the rehearsal 4 500 s. A stage with under 1800 s left is not
 # started (ABORT-BUDGET, rc 8), a cut stage is scored at the n it reached and reads no PASS (TRUNCATED, rc 7), a replacement run needs 900 s. The form has no STOP label (nothing to leak): a stop sidecar reads count=0.
 # Replacement: a precondition-witness void is re-run ONCE inside the battery (plan_offbulk.py replace: at most 4 slots per stage; a CAND crash is a finding and never replaced); stage G uses 41d's own rule.
@@ -188,7 +190,7 @@ stageob() { # dir name (g gz a r p m l e c)
     w=g2
     local armbin=CAND; [ "$name" != "gz" ] || [ -z "${OBBIN[MID]:-}" ] || armbin=MID      # a batch's stage GZ is B against S-1 (the MID seat); G is B against S
     SENV+=(LD_BIN="${OBBIN[$armbin]}" LD_SHA="${OBSHA[$armbin]}" LD_BIN_BASE="${OBBIN[BASE]}" LD_SHA_BASE="${OBSHA[BASE]}" LD_BASE_SHA="${OBPIN[BASE]:-}" LD_PLAN=obG LD_WITNESS69=g2)      # obG: plan 41d's stage under the flipped default, its own plan id and machine-table entry (the battery runs it as 41d)
-    [ "$name" != "g" ] || SENV+=(LD_OB_ARM_ENV="$(python3 -c "import plan_offbulk as po; r=po.reg_from_env(); print(r['default_off'] or '')")")
+    [ "$name" != "g" ] || SENV+=(LD_OB_ARM_ENV="$(python3 -c "import plan_offbulk as po; print(po.g_arm_env(po.reg_from_env()))")")      # a default-off change's token, else batch 2's five switches (the Bulk stage runs S as every other stage does)
     for s in $seats; do SENV+=("LD_BIN_$s=${OBBIN[$s]}" "LD_SHA_$s=${OBSHA[$s]}"); done
     smk=(smokeg g2); scr=(scoreg g2)
   else
