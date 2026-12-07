@@ -1361,8 +1361,6 @@ def gen_b2(cli, srv, plan, seat, bad, nbytes):
             cli[last] = re.sub(r"cum=\d+/", "cum=%d/" % (int(nbytes) // 494 + 10), cli[last], count=1)
     if plan == "obTF":      # the receiver's per-symbol frame wait: the lead-in ends at n = 71 000, the frame phase delivers 40 000 symbols; B and B0 read alike
         srv = [ln for ln in srv if not ln.startswith("[LAT] site=receiver")] + ["[LAT] site=receiver n=71000 ax_n=71000 ax_sum=142000000 rwxp_sum=71000000 rwsp_sum=0 rwrep_sum=0", "[LAT] site=receiver n=111000 ax_n=111000 ax_sum=222000000 rwxp_sum=111000000 rwsp_sum=0 rwrep_sum=0"]
-    if seat == "CAND":
-        srv = srv + ["[CTLD] t=%d.0s ctl=1 reorder_refused=%d" % (t, 3 if "refused" in bad else 0) for t in (5, 10)]
     if plan == "obD":
         cli, srv = diags69(cli, srv)
     return cli, srv

@@ -35,23 +35,23 @@ SWITCHES = ["RWM_BBRRS_IDLE_RESTART=1", "RWM_BBRRS_PROBERTT_NOFULL=1", "RWM_HOFF
 
 # ---- 1. the block parses, every field -------------------------------------------------------------------------------------------------------------------------
 check("BASE pinned (`rejoin-fix3 <sha>`), KCPU / STACK-1 / CAND / engine tree pinned at the rehearsal (no commit yet, no crash)", reg["base_commit"] == "b45bf970ed0c02b06e2d93d60ad66ae0741b4c02"
-      and reg["kcpu_commit"] is None and reg["mid_commit"] is None and reg["cand_commit"] is None and reg["engine_tree"] is None and reg["kcpu_arm"] and po.has_mid(reg))
+      and reg["kcpu_commit"] == "1b64848c747e36ba8e0204219d9379d2b0684aba" and reg["mid_commit"] == "cebdd6adf60732c84b32b59c6cbf9f0789965bfb" and reg["cand_commit"] is None and reg["engine_tree"] is None and reg["kcpu_arm"] and po.has_mid(reg))
 check("Arm env: P and C the five switches =1, B0 RWM_RATE_TSEND=0 on BASE, K none on KCPU", reg["arm_env"] == {"P": SWITCHES, "C": SWITCHES, "B0": ["RWM_RATE_TSEND=0"], "K": []} and reg["arm_seat"] == {"B0": "BASE", "K": "KCPU"})
 check("Stages: core A R P M, extensions E C, C cells c2 and c8, registration stages D (K v B), TF and TH (B v B0), B0 at A c2-100 and E", reg["extensions"] == ["E", "C"] and reg["c_cells"] == ("c2-100", "c8-100")
       and reg["extra_stages"] == ["D", "TF", "TH"] and reg["stage_arms"] == {"D": ("B", "K"), "TF": ("B", "B0"), "TH": ("B", "B0")} and reg["b0_at"] == [("A", "c2-100"), ("E", None)] and reg["b2"])
 ms = {m["name"]: m for m in reg["members"]}
-check("seven members in stack order, each with its token, field, ran condition and predicted cells", list(ms) == ["idle-restart", "probertt-nofull", "qwin-after", "fate-span", "taper-cadence", "inflight-fix", "span-bound"]
-      and [ms[n]["law"]["token"] for n in ms] == ["qidr=", "qnfs=", "qwa=", "fsp=", "tpc=", "infl=", "reorder_refused="] and [ms[n]["law"]["field"] for n in ms] == [None, None, 1, 1, 1, None, None]
+check("six members in stack order (the span bound is gone), each with its token, field, ran condition and predicted cells", list(ms) == ["idle-restart", "probertt-nofull", "qwin-after", "fate-span", "taper-cadence", "inflight-fix"]
+      and [ms[n]["law"]["token"] for n in ms] == ["qidr=", "qnfs=", "qwa=", "fsp=", "tpc=", "infl="] and [ms[n]["law"]["field"] for n in ms] == [None, None, 1, 1, 1, None]
       and ms["idle-restart"]["law"]["ran"] == "> 0" and ms["inflight-fix"]["law"]["direction"] == "up",
       [(n, m["law"]["token"], m["law"]["field"], m["law"]["ran"]) for n, m in ms.items()])
 check("cells: idle-restart A R P E; probertt-nofull A c2 and M; qwin-after A R M P; fate-span A R M; taper-cadence R E; the in-flight fix reads every cell", ms["idle-restart"]["cells"] == [("A", "c2-100"), ("R", "c2-100"), ("P", "c2-100"), ("E", "c2-100")]
       and ms["probertt-nofull"]["cells"] == [("A", "c2-100"), ("M", "c2-100")] and ms["qwin-after"]["cells"] == [("A", "c2-100"), ("R", "c2-100"), ("M", "c2-100"), ("P", "c2-100")] and ms["fate-span"]["cells"] == [("A", "c2-100"), ("R", "c2-100"), ("M", "c2-100")]
       and ms["taper-cadence"]["cells"] == [("R", "c2-100"), ("E", "c2-100")] and ms["inflight-fix"]["cells"] is None)
-check("span-bound is an identity member against P (no ACTS); the fixes are T-count (member) and IFD-ID (the Absolute clauses line)", ms["span-bound"]["identity"] and ms["span-bound"]["against"] == "P" and not ms["idle-restart"]["identity"]
+check("no identity member in revision 2; the fixes are T-count (member) and IFD-ID (the Absolute clauses line)", not any(m["identity"] for m in ms.values()) and "span-bound" not in ms
       and reg["fixes_input"] == ["T-count", "IFD-ID"] and reg["bounds"] == [("release-floor", "rwz"), ("sweep-horizon-floor", "swp")], (reg["fixes_input"], reg["bounds"]))
-check("order randomised 7212, exact null, seeds from the form, the registered sessions 1 = G A R, 2 = P M E, 3 = C D TF TH with replacements 4 / 3 / 4 and hard 4.25 / 3.5 / 3.5 h",
+check("order randomised 7212, exact null, seeds from the form, the registered sessions 1 = G A R, 2 = P M E, 3 = C D TF TH with replacements 4 / 3 / 4 and hard 4.25 / 3.5 / 3.75 h",
       reg["order_seed"] == 7212 and reg["null"] == "exact" and reg["sessions"] == {"offbulk-1": ["G", "A", "R"], "offbulk-2": ["P", "M", "E"], "offbulk-3": ["C", "D", "TF", "TH"]}
-      and reg["session_repl"] == {"offbulk-1": 4, "offbulk-2": 3, "offbulk-3": 4} and reg["session_hard_h"] == {"offbulk-1": 4.25, "offbulk-2": 3.5, "offbulk-3": 3.5})
+      and reg["session_repl"] == {"offbulk-1": 4, "offbulk-2": 3, "offbulk-3": 4} and reg["session_hard_h"] == {"offbulk-1": 4.25, "offbulk-2": 3.5, "offbulk-3": 3.75})
 check("the two batch-1 parser bugs (section 11 item 17) are gone: a block-level `Decision readouts` line with cell items beside the members parses, and the parse verb's json dump takes the tuple-keyed readouts",
       (lambda r: r["readouts"].get(("A", "c2-100")) == {"coded_share": "up"} and bool(json.dumps(po._jsonable(r))))(po.parse_registration(TXT.replace("- Decision readouts: per member (section 5.3)", "- Decision readouts: A/c2-100 coded_share=up"))))
 rc = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "parse", REGP], capture_output=True, text=True)
@@ -97,14 +97,14 @@ check("no launch shell reaches a B row: RWM_RATE_TSEND is in scrub_env.txt (ever
       "RWM_RATE_TSEND" in names and all(("-u " + x.split("=")[0]) in _row_env_u for x in SWITCHES) and '[ "$PRJ" = 1 ] && SCRUB_EXTRA+=(-u RWM_DELTA -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_MIN_R -u RWM_CC_PACE -u RWM_PERF_RATE_MBIT -u RWM_BLACKOUT -u RWM_RATE_TSEND)' in bt)
 
 # ---- 5. budget, sessions, thresholds ---------------------------------------------------------------------------------------------------------------------------
-check("worst cases 13 390 / 10 760 / 11 780 s and LD_HARD offsets 4.25 / 3.5 / 3.5 h (the draft's section 8 table)", [po.session_budget(reg, t) for t in ("offbulk-1", "offbulk-2", "offbulk-3")] == [(13390, 15300), (10760, 12600), (11780, 12600)])
+check("worst cases 13 390 / 10 760 / 11 780 s and LD_HARD offsets 4.25 / 3.5 / 3.75 h (the draft's section 8 table)", [po.session_budget(reg, t) for t in ("offbulk-1", "offbulk-2", "offbulk-3")] == [(13390, 15300), (10760, 12600), (11780, 13500)])
 check("the rehearsal's figure is 5 400 + 3 940 s", reg["rehearsal_s"] == 9340)
 check("start thresholds max(1 800, stage worst + 600): C 6 360 s, E 3 720 s, A 7 320 s; TF and TH 1 800 s (they are the session's last stages: a late session cuts TH first, then TF)", po.min_stage_s(reg, "C") == 6360 and po.min_stage_s(reg, "E") == 3720
       and po.min_stage_s(reg, "A") == 7320 and po.min_stage_s(reg, "D") == 2520 and po.min_stage_s(reg, "TH") == po.min_stage_s(reg, "TF") == 1800 and po.session_stages(reg)["offbulk-3"][-2:] == ["TF", "TH"])
 env = dict(os.environ, LD_OB_REG=REGP)
 bt_ = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget-table"], capture_output=True, text=True, env=env)
 check("`budget-table` prints the draft's table: one line per session with its worst case and offset", bt_.returncode == 0 and "worst 13390 s" in bt_.stdout and "worst 10760 s" in bt_.stdout and "worst 11780 s" in bt_.stdout
-      and "launch + 4.25 h" in bt_.stdout and bt_.stdout.count("launch + 3.5 h") == 2 and "rehearsal: 9340 s" in bt_.stdout, bt_.stdout[-500:] + bt_.stderr[-200:])
+      and "launch + 4.25 h" in bt_.stdout and bt_.stdout.count("launch + 3.5 h") == 1 and "launch + 3.75 h" in bt_.stdout and "rehearsal: 9340 s" in bt_.stdout, bt_.stdout[-500:] + bt_.stderr[-200:])
 check("min-stage and budget-token verbs read the registration", subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "min-stage", "C"], capture_output=True, text=True, env=env).stdout.strip() == "6360"
       and subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget-token", "offbulk-1"], capture_output=True, text=True, env=env).stdout.strip() == "13390" and subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget-token", "offbulk-3"], capture_output=True, text=True, env=env).stdout.strip() == "11780")
 
@@ -196,21 +196,10 @@ for r in one["P"]:
 check("one acting cell is enough (P), every live S row of it must act", "qwin-after" not in score(one).blind_members)
 one["P"][11 + 24]["law"]["qwa[1]"] = 0      # one silent S row at the only acting cell
 check("a single silent live S row at the only acting cell reads blind", score(one).member_cells["qwin-after"]["reads"]["P/c2-100"] == "SILENT" and "qwin-after" in score(one).blind_members)
-im = res.identity["span-bound"]
-check("the identity member: S against S-1 (P) two-sided on every family clause plus coded share in A c2, A c8, R, P, M, E at p <= 0.05/6; identical rows read IDENTICAL, no refusal finding", im["verdict"] == "IDENTICAL" and im["against"] == "P"
-      and abs(im["threshold"] - 0.05 / 6) < 1e-12 and not im["refused"] and any(p[0] == "E/c2-100" for p in im["reads"]) and {p[0] for p in im["reads"]} == {"A/c2-100", "A/c8-100", "R/c2-100", "P/c2-100", "M/c2-100", "E/c2-100"})
-mv = stage_rows(extra_shift={"C": {"shift": 1.5}})
-for r in mv["E"]:
-    if r["arm"] == "C":
-        r["cpu_cli"] *= 1.5
-r3 = score(mv)
-check("a move of S against S-1 reads M7-NOT-IDENTICAL whatever S against B reads (here S is worse than P on cpu, so B-vs-S fails too: the label is on the line, precedence 2)", r3.identity["span-bound"]["verdict"] == "M7-NOT-IDENTICAL"
-      and any(lab == "M7-NOT-IDENTICAL" for _, lab in r3.fired), (r3.identity["span-bound"]["moved"], r3.fired))
-ref = stage_rows(sw={"reorder_refused": 4})
-check("reorder_refused > 0 on any S row is printed as a finding (and is no verdict by itself)", len(score(ref).identity["span-bound"]["refused"]) > 0)
+check("no identity member runs for batch 2 (no span-bound member in the registration)", res.identity == {})
 L = gd.guard_lines(dict(reg, base_arm="B", cand_arm="C"), res, stage_rows())
 txt = "\n".join(L)
-check("the guard file carries the blind member, the identity reading, the E / TF / TH / D reports, the T-send count and the B0 identity variant at A c2 and E", "GUARD-BLIND-probertt-nofull" in txt and "GUARD-IDENTITY span-bound verdict=IDENTICAL" in txt
+check("the guard file carries the blind member, the identity reading, the E / TF / TH / D reports, the T-send count and the B0 identity variant at A c2 and E", "GUARD-BLIND-probertt-nofull" in txt and "GUARD-IDENTITY" not in txt and "reorder_refused" not in txt
       and "GUARD-E arm=C" in txt and "GUARD-TF f200" in txt and "GUARD-TH goodput" in txt and "GUARD-D cpu_cli/GB" in txt and "GUARD-TSEND-ECHO" in txt and "GUARD-B0 A/c2-100 goodput" in txt and "GUARD-B0 E/c2-100" in txt
       and "GUARD-MEMBER idle-restart token=qidr" in txt and "GUARD-STAGES required=A,R,P,M,E,C,D,TF,TH" in txt, [x for x in L if "GUARD-STAGES" in x])
 
@@ -261,19 +250,42 @@ check("a DNF-by-design E row is live, never worst-ranked, and carries no goodput
       and rw.clause_value(erows[0], "cpu_cli/GB") is not None and rw.clause_value(erows[0], "cpu_cli/GB") > rw.clause_value(dict(erows[0], e_design=False, dnf=False), "cpu_cli/GB") and rw.clause_value(erows[0], "coded_share") is not None)
 check("a DNF row that is not by design stays a DNF (worst-ranked), and a crashed E row is still a crash (VOID-RC and NO_DATA are bad whatever the flag says)", rw.is_bad(erow("C", 0, design=False)) and rw.is_bad(erow("C", 0, status="VOID-RC")) and rw.is_bad(erow("C", 1, status="NO_DATA")))
 er = b2.e_report(erows)
-check("E report: per arm live / by design / crash and the delivered fraction; no crash; R2-HOLD on plain rows reads UNSCOREABLE with the reason (a release build prints no [ACCT]) and holds; T-complete holds",
-      any(l.startswith("GUARD-E arm=C rows=12 live=12 by_design=12 crash=0 delivered_fraction=0.9700") for l in er["lines"]) and er["r2"]["verdict"] == "UNSCOREABLE" and "release build" in er["r2"]["why"] and not er["t_complete_fail"]
-      and sum(1 for l in er["lines"] if l.startswith("GUARD-R2")) == 3, er["lines"][-4:])
+check("E report without R2: per arm live / by design / crash and the delivered fraction, the pairs S against B and B against B0, no R2 reading",
+      any(l.startswith("GUARD-E arm=C rows=12 live=12 by_design=12 crash=0 delivered_fraction=0.9700") for l in er["lines"]) and er["r2"] is None and not er["t_complete_fail"]
+      and sum(1 for l in er["lines"] if l.startswith("GUARD-E-PAIR")) == 2 and not any("GUARD-R2" in l for l in er["lines"]), er["lines"][-4:])
 ea = [erow(a, i, acct=(10 + (3 * i if a == "C" else 0), 5)) for a in ("B", "P", "C", "B0") for i in range(12)]
-check("R2-HOLD with account lines: S against B FIRED when S's unresolved blockers U are worse (p <= 0.05), CLEAR when equal; S against S-1 and B against B0 are reported beside", b2.e_report(ea)["r2"]["verdict"] == "FIRED"
-      and b2.e_report([erow(a, i, acct=(10 + i, 5)) for a in ("B", "P", "C", "B0") for i in range(12)])["r2"]["verdict"] == "CLEAR")
+check("R2 stays available for twin builds (with_r2): S against B FIRED when S's unresolved blockers U are worse, CLEAR when equal", b2.e_report(ea, with_r2=True)["r2"]["verdict"] == "FIRED"
+      and b2.e_report([erow(a, i, acct=(10 + i, 5)) for a in ("B", "P", "C", "B0") for i in range(12)], with_r2=True)["r2"]["verdict"] == "CLEAR")
 tcf = b2.e_report([r for r in erows if r["arm"] != "C"] + [erow("C", i, design=False) for i in range(12)])
 check("T-complete at E: an S row that did not reach the contract's end where every B row did is an ABS-FAIL; a crashed S row is a crash, never replaced", tcf["t_complete_fail"] and any("ABS-FAIL" in l for l in tcf["lines"])
       and not b2.e_report([r for r in erows if r["arm"] != "C"] + [erow("C", i, status="VOID-RC") for i in range(12)])["t_complete_fail"] is False)
 res_e = score(dict(stage_rows(), E=erows), abs_fails=["T-complete E/c2-100"] if tcf["t_complete_fail"] else [])
-check("an E stage of by-design rows scores: the guard still reads the family pools (E is not one), the batch label is the blind member's, and the R2 hold is read by offbulk_guard", res_e.verdict in ("GUARD-BLIND", "HOLD-R2", "ABS-FAIL"))
+check("an E stage of by-design rows scores: the guard still reads the family pools (E is not one), the batch label is the blind member's, and no R2 hold exists", res_e.verdict in ("GUARD-BLIND", "ABS-FAIL"))
 check("the smoke's null-field witness skips a by-design E row; D asks for the two CPU clauses; TF, TH and E ask for none of the family's", po.smoke_clauses("D") == ("cpu_cli/GB", "cpu_srv/GB") and po.smoke_clauses("E") == () and po.smoke_clauses("TF") == ()
       and po.smoke_clauses("A") == rw.SCORED_CLAUSES and po.smoke_clauses("P") == rw.PACED_CLAUSES)
+
+# ---- 11. the in-flight fix's A c8 no-harm bands (revision 2, decision 4) ---------------------------------------------------------------------------------------------
+def c8rows(shift=None, legs=True):
+    out = []
+    for a in ("B", "P", "C"):
+        for i in range(12):
+            r = mk("A", "c8-100", a, i, law={})
+            for k, f in (shift or {}).items() if a == "C" else ():
+                r[k] = r[k] * f
+            if legs:
+                r["truth_egress_p0"], r["truth_egress_p1"] = 400000, 200000
+            out.append(r)
+    return out
+
+
+m6 = b2.m6_bands({"A": c8rows()})
+check("M6 bands at A c8, S / S-1 medians: goodput >= 0.97, coded share <= 1.10, in-order delay <= 1.25, cpu_cli/GB <= 1.05; equal rows read ok, with S / B and each leg's share of the sent datagrams reported",
+      m6["harm"] == [] and sum(1 for x in m6["lines"] if x.startswith("GUARD-M6-BAND") and "verdict=ok" in x) == 4 and sum(1 for x in m6["lines"] if x.startswith("GUARD-M6-LEGS")) == 3 and "p0=0.667" in m6["lines"][-1], m6["lines"])
+for key, f, clause in (("mbps", 0.9, "goodput"), ("coded_share", 1.2, "coded_share"), ("inorder_mean", 1.4, "inorder_delay_mean"), ("cpu_cli", 1.2, "cpu_cli/GB")):
+    mh = b2.m6_bands({"A": c8rows({key: f})})
+    check(f"M6-HARM-{clause}: S / S-1 outside its band reads M6-HARM-{clause} and the guard holds it for the owner", mh["harm"] == [clause] and any(("M6-HARM-" + clause) in x for x in mh["lines"]), mh["lines"][:4])
+check("a stage-A row set without A c8 live rows reads UNREAD, no harm", b2.m6_bands({"A": []})["harm"] == [] and "UNREAD" in b2.m6_bands({"A": []})["lines"][0])
+check("IFD-ID is read on S alone in batch 2 (S-1 prints no ifd=): prints_ifd", po.prints_ifd(reg, "C") and not po.prints_ifd(reg, "P") and not po.prints_ifd(reg, "B0") and not po.prints_ifd(reg, "K") and not po.prints_ifd(reg, "B"))
 
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

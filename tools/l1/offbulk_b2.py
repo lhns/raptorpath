@@ -300,12 +300,13 @@ def is_design_row(row):
     return bool(row.get("e_design"))
 
 
-def e_report(rows, ref="B", test="C", extra=(("C", "P"), ("B0", "B"))):
-    """Stage E as the form's R2 on plain rows (draft 7): per arm the live / design / crash counts, the delivered fraction and cpu per delivered GB (reported), T-complete (every S row reaches the contract's end wherever every
-    B row does: a failure is an ABS-FAIL), and R2-HOLD S against B plus the reported pairs S against S-1 and B against B0. R2-HOLD reads the unresolved blockers U and oldest_unchanged_max from an [ACCT] line: a RELEASE build
-    prints none (net/mod.rs compiles `account` for debug and test-seams builds only), so with plain rows R2-HOLD reads UNSCOREABLE. -> dict(lines, t_complete_fail bool, r2 {verdict, p, n, why})."""
+def e_report(rows, ref="B", test="C", pairs=(("C", "B"), ("B0", "B")), with_r2=False):
+    """Stage E on plain rows (revision 2, decision 10: no R2): per arm the live / design / crash counts, the delivered fraction and cpu per delivered GB (reported), the pairs S against B and B against B0 (cpu per GB ratios), and
+    T-complete (every S row reaches the contract's end wherever every B row does: a failure is an ABS-FAIL). `with_r2` reads R2-HOLD on [ACCT] lines as well (twin builds only; a release build prints none).
+    -> dict(lines, t_complete_fail bool, r2 {verdict, p, n, why})."""
     lines, arms = [], sorted({r["arm"] for r in rows})
     by = {a: [r for r in rows if r["arm"] == a] for a in arms}
+    cpu_of = {}
     for a in arms:
         rs = by[a]
         live = [r for r in rs if r.get("status") == "LIVE"]
@@ -314,17 +315,59 @@ def e_report(rows, ref="B", test="C", extra=(("C", "P"), ("B0", "B"))):
         dv = [(r.get("w69") or {}).get("acct_delivered") for r in live]
         dv = [x for x in dv if x is not None]
         cpu = {c: _med([rw.clause_value(r, c) for r in live]) for c in ("cpu_cli/GB", "cpu_srv/GB")}
+        cpu_of[a] = cpu
         lines.append("GUARD-E arm=%s rows=%d live=%d by_design=%d crash=%d delivered_fraction=%s cpu_cli/GB=%s cpu_srv/GB=%s (reported)" % (
             a, len(rs), len(live), len(des), len(crash), "UNREAD" if not dv else "%.4f" % _med(dv), "-" if cpu["cpu_cli/GB"] is None else "%.3f" % cpu["cpu_cli/GB"], "-" if cpu["cpu_srv/GB"] is None else "%.3f" % cpu["cpu_srv/GB"]))
     bb, ss = by.get(ref, []), by.get(test, [])
     tc_fail = bool(bb) and all(r.get("status") == "LIVE" and is_design_row(r) for r in bb) and any(not (r.get("status") == "LIVE" and is_design_row(r)) for r in ss)
     if tc_fail:
         lines.append("GUARD-ABS T-complete stage=E cell=c2-100 base=- cand=- band=UNBANDED verdict=ABS-FAIL (an S row did not reach the contract's end where every B row did)")
-    for a_, b_ in (("C", "B"),) + tuple(extra):
+    for a_, b_ in pairs:
         if a_ in by and b_ in by:
-            r2 = score_r2_arms(rows, b_, a_)
-            lines.append("GUARD-R2 %s_vs_%s verdict=%s rows=%s p=%s%s" % (a_, b_, r2["verdict"], ",".join("%s:%d" % kv for kv in sorted(r2["n"].items())), ",".join("%s:%.5f" % kv for kv in sorted(r2["p"].items())) or "-", (" why=" + r2["why"].replace(" ", "_")) if r2["why"] else ""))
-    return {"lines": lines, "t_complete_fail": tc_fail, "r2": score_r2_arms(rows, ref, test) if ref in by and test in by else {"verdict": "UNSCOREABLE", "p": {}, "n": {}, "why": "no S or B rows"}}
+            rat = lambda c: "-" if not cpu_of[b_][c] or cpu_of[a_][c] is None else "%.4f" % (cpu_of[a_][c] / cpu_of[b_][c])      # noqa: E731
+            lines.append("GUARD-E-PAIR %s_over_%s cpu_cli/GB=%s cpu_srv/GB=%s (reported)" % (a_, b_, rat("cpu_cli/GB"), rat("cpu_srv/GB")))
+            if with_r2:
+                r2 = score_r2_arms(rows, b_, a_)
+                lines.append("GUARD-R2 %s_vs_%s verdict=%s rows=%s p=%s%s" % (a_, b_, r2["verdict"], ",".join("%s:%d" % kv for kv in sorted(r2["n"].items())), ",".join("%s:%.5f" % kv for kv in sorted(r2["p"].items())) or "-", (" why=" + r2["why"].replace(" ", "_")) if r2["why"] else ""))
+    r2 = score_r2_arms(rows, ref, test) if with_r2 and ref in by and test in by else None
+    return {"lines": lines, "t_complete_fail": tc_fail, "r2": r2}
+
+
+# ---- the in-flight fix at A c8 (revision 2, decision 4): no-harm bands, reported, never family clauses --------------------------------------------------------------------------------
+M6_BANDS = (("goodput", ">=", 0.97), ("coded_share", "<=", 1.10), ("inorder_delay_mean", "<=", 1.25), ("cpu_cli/GB", "<=", 1.05))      # medians S / S-1
+M6_CELL = ("A", "c8-100")
+
+
+def m6_bands(stages, cand="C", ref="P"):
+    """S against S-1 (the in-flight fix alone, both with the switches on) at A c8: the medians' ratios against the registered no-harm bands; outside reads `M6-HARM-<clause>` (a hold for the owner). Also S against B, and each leg's
+    share of the sent datagrams (truth_egress_p<i>) per arm where the rows carry them. -> dict(lines, harm [clause])."""
+    rows = [r for r in stages.get(M6_CELL[0], []) if r.get("cell") == M6_CELL[1] and r.get("status") == "LIVE"]
+    by = lambda a: [r for r in rows if r["arm"] == a]      # noqa: E731
+    out, harm = [], []
+    if not by(cand) or not by(ref):
+        return {"lines": ["GUARD-M6-BAND UNREAD (no live S or S-1 rows at A/c8-100)"], "harm": []}
+    for clause, op, lim in M6_BANDS:
+        mc, mr = _med([rw.clause_value(r, clause) for r in by(cand) if not r.get("dnf")]), _med([rw.clause_value(r, clause) for r in by(ref) if not r.get("dnf")])
+        mb = _med([rw.clause_value(r, clause) for r in by("B") if not r.get("dnf")])
+        if mc is None or not mr:
+            out.append("GUARD-M6-BAND %s UNREAD" % clause)
+            continue
+        ratio = mc / mr
+        bad = ratio < lim if op == ">=" else ratio > lim
+        if bad:
+            harm.append(clause)
+        out.append("GUARD-M6-BAND %s S_over_S-1=%.4f band=%s%.2f S_over_B=%s verdict=%s (reported, not a family clause)" % (clause, ratio, op, lim, "-" if not mb else "%.4f" % (mc / mb), ("M6-HARM-" + clause) if bad else "ok"))
+    for a in ("B", ref, cand):
+        legs = {}
+        for r in by(a):
+            eg = [(k, v) for k, v in r.items() if k.startswith("truth_egress_p") and v is not None]
+            tot = sum(v for _, v in eg)
+            if tot:
+                for k, v in eg:
+                    legs.setdefault(k[len("truth_egress_"):], []).append(v / tot)
+        if legs:
+            out.append("GUARD-M6-LEGS arm=%s %s (median share of sent datagrams per leg, reported)" % (a, " ".join("%s=%.3f" % (k, _med(v)) for k, v in sorted(legs.items()))))
+    return {"lines": out, "harm": harm}
 
 
 def score_r2_arms(rows, ref, test, min_rows=6):

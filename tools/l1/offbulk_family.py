@@ -367,7 +367,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     defects, ifd_unread = [], []
     if "IFD-ID" in fixes_list and not flags.get("_reported"):
         for key in sorted(cells):
-            for arm_ in sorted(a_ for a_ in {r["arm"] for r in stages[key[0]] if r["cell"] == key[1]} - {ba} if po.seat_of(a_) not in ("BASE", "KCPU")):      # the arms that print ifd= (S-1, S): B0 and K run the BASE and KCPU builds
+            for arm_ in sorted(a_ for a_ in {r["arm"] for r in stages[key[0]] if r["cell"] == key[1]} - {ba} if po.prints_ifd(reg, a_)):      # the arms that print ifd= (S-1, S): B0 and K run the BASE and KCPU builds
                 rows_ = _final_rows([r for r in stages[key[0]] if r["cell"] == key[1] and r["arm"] == arm_])[0]
                 live_ = [r for r in rows_ if r.get("status") == "LIVE"]
                 read = [r for r in live_ if r.get("ifd_id") and not r["ifd_id"]["unread"]]

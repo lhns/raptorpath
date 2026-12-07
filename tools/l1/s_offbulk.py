@@ -148,7 +148,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
             row["bind"][g.rstrip("=")] = None if cb is None else cb["frac"]
     if row["bindx"]:
         row["copa_cap"] = b1.copa_cap(cli)      # reported as GUARD-BIND copa-cap, never a class
-    if "IFD-ID" in (po.fixes_of(reg) or ()) and arm != reg.get("base_arm", "B") and po.seat_of(arm) not in ("BASE", "KCPU"):      # the arms that print ifd= (S-1 and S); B is not read
+    if "IFD-ID" in (po.fixes_of(reg) or ()) and arm != reg.get("base_arm", "B") and po.prints_ifd(reg, arm):      # the arms that print ifd= (S-1 and S); B is not read
         row["ifd_id"] = b1.ifd_id(cli)
     row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (truth_check: the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     if cell == C2_ONLY:

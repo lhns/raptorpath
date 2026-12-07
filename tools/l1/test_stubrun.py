@@ -4938,7 +4938,7 @@ COMMITOB_AA3 = dict(COMMITOB, MID=COMMITOB["BASE"], CAND=COMMITOB["BASE"])      
 def cm(path):
     return COMMITOB_AA3 if path in ("aa-batch", "confirm-aa") else (COMMITOB_AA if path in ("aa", "aa-unflagged") else COMMITOB)
 OB_PLANS = ("offbulk-1", "offbulk-2", "offbulk-3")
-B2_BIN = {"BASE": ["RWM_STORE", "tsend=x"], "KCPU": ["RWM_STORE", "RWM_FATE_SPAN", "qidr="], "MID": ["RWM_STORE", "ifd=", "RWM_FATE_SPAN", "qidr="], "CAND": ["RWM_STORE", "ifd=", "RWM_FATE_SPAN", "qidr=", "reorder_refused="]}      # draft 1.3's seat strings
+B2_BIN = {"BASE": ["RWM_STORE", "tsend=x"], "KCPU": ["RWM_STORE", "RWM_FATE_SPAN"], "MID": ["RWM_STORE", "RWM_FATE_SPAN", "qidr="], "CAND": ["RWM_STORE", "ifd=", "RWM_FATE_SPAN", "qidr="]}      # draft 1.3's seat strings
 
 
 def bin_text_ob(seat, defect=""):
@@ -5552,17 +5552,18 @@ def case_ob_b2(plan, path):
             mem = {x.split()[1]: x for x in lines if x.startswith("GUARD-MEMBER")}
             vp = (re.search(r"^GUARD-VERDICT-PARTIAL (.*?) default_off", gtxt, re.M) or [0, ""])[1]
             ifd_l = [x for x in lines if x.startswith("GUARD-ABS IFD-ID")]
-            check(f"{tag}: the switch members ACT at their listed cells that this session ran (qwin-after and fate-span at A c2 and R, taper-cadence at R), by field 1 > 0 on every live S row; probertt-nofull (stub qnfs=0 at its cells) is GUARD-BLIND and printed; the stub rows print no ifd= / rwz= / swp=, so IFD-ID reads UNREAD on S-1 and S "
-                  f"(never on B0, which runs the BASE build) and the label is {vp!r}",
-                  "acts=A/c2-100,R/c2-100" in mem.get("qwin-after", "") and "acts=A/c2-100,R/c2-100" in mem.get("fate-span", "") and "acts=R/c2-100" in mem.get("taper-cadence", "") and "GUARD-BLIND-probertt-nofull" in gtxt
-                  and vp in ("GUARD-BLIND", "NO VERDICT") and ifd_l and all("verdict=UNREAD" in x and (" arm=P " in x or " arm=C " in x) for x in ifd_l), (mem, vp, ifd_l[:3]))
-            check(f"{tag}: the identity member reads S against S-1 (IDENTICAL on equal rows, no reorder_refused finding), the B0 identity variant at A c2 is printed two-sided with no goodput finding, stage G's S arm ran the switches",
-                  "GUARD-IDENTITY span-bound verdict=IDENTICAL against=P" in gtxt and "GUARD-FINDING reorder_refused" not in gtxt and "GUARD-B0 A/c2-100 goodput" in gtxt and "FINDING (goodput" not in gtxt, [x for x in lines if "IDENTITY" in x or "B0" in x][:5])
+            check(f"{tag}: the switch members ACT at their listed cells that this session ran (idle-restart, qwin-after and fate-span at A c2 and R, taper-cadence at R), by field 1 > 0 on every live S row; probertt-nofull (qnfs = 0 on the stub) is GUARD-BLIND; the stub rows print no ifd= / rwz= / swp=, so IFD-ID reads UNREAD on S alone "
+                  f"(S-1 prints no ifd=, B0 runs the BASE build) and the label is {vp!r}",
+                  "acts=A/c2-100,R/c2-100" in mem.get("idle-restart", "") and "acts=A/c2-100,R/c2-100" in mem.get("qwin-after", "") and "acts=A/c2-100,R/c2-100" in mem.get("fate-span", "") and "acts=R/c2-100" in mem.get("taper-cadence", "") and "GUARD-BLIND-probertt-nofull" in gtxt
+                  and vp in ("GUARD-BLIND", "NO VERDICT") and ifd_l and all("verdict=UNREAD" in x and " arm=C " in x for x in ifd_l), (mem, vp, ifd_l[:3]))
+            m6 = [x for x in lines if x.startswith("GUARD-M6-BAND")]
+            check(f"{tag}: no span-bound member: no identity line and no reorder_refused anywhere; the B0 identity variant at A c2 is printed two-sided with no goodput finding; the in-flight fix's A c8 bands (S / S-1 goodput, coded share, delay, cpu) are printed, inside their bands on equal rows",
+                  "GUARD-IDENTITY" not in gtxt and "reorder_refused" not in gtxt and "GUARD-B0 A/c2-100 goodput" in gtxt and "FINDING (goodput" not in gtxt and len(m6) == 4 and all("verdict=ok" in x for x in m6) and "M6-HARM" not in gtxt, (m6, [x for x in lines if "IDENTITY" in x][:3]))
         elif plan == "offbulk-2":
             er = [x for x in lines if x.startswith("GUARD-E ")]
-            check(f"{tag}: stage E on plain rows: every arm's rows are live and DNF by design (B, P, C, B0: 10 each, no crash), no goodput or delay clause, delivered fraction unread; R2-HOLD reads UNSCOREABLE (a release build prints no [ACCT]) and holds the guard",
-                  len(er) == 4 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-R2 C_vs_B verdict=UNSCOREABLE" in gtxt and "GUARD-R2 B0_vs_B" in gtxt and (re.search(r"^GUARD-VERDICT-PARTIAL (\S+)", gtxt, re.M) or [0, 0])[1] in ("HOLD-R2", "GUARD-BLIND"), (er, gtxt[-500:]))
-            check(f"{tag}: the identity member's pools include E (cpu per GB and coded share), S against S-1 two-sided", "GUARD-IDENTITY-READ span-bound E/c2-100 cpu_cli/GB" in gtxt and "GUARD-IDENTITY span-bound verdict=IDENTICAL" in gtxt, [x for x in lines if "IDENTITY" in x][:4])
+            vp2 = (re.search(r"^GUARD-VERDICT-PARTIAL (\S+)", gtxt, re.M) or [0, ""])[1]
+            check(f"{tag}: stage E on plain rows reports without R2: every arm's rows are live and DNF by design (B, P, C, B0: 10 each, no crash), delivered fraction unread, cpu per GB per arm, the pairs S against B and B against B0; no R2 line and no HOLD-R2",
+                  len(er) == 4 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-E-PAIR C_over_B" in gtxt and "GUARD-E-PAIR B0_over_B" in gtxt and "GUARD-R2" not in gtxt and "HOLD-R2" not in gtxt and "UNSCOREABLE" not in vp2, (er, gtxt[-500:]))
         else:
             check(f"{tag}: D reads K against B (cpu per GB, the FIRED rule, reported), TF the frame wait B / B0 at both cells, TH coded share and goodput B / B0; none of them is a family pool", any(x.startswith("GUARD-D cpu_cli/GB K_over_B=") and "trigger=" in x for x in lines)
                   and sum(1 for x in lines if x.startswith("GUARD-TF f")) == 2 and any("wait_B_over_B0=1.000" in x for x in lines if x.startswith("GUARD-TF f200")) and sum(1 for x in lines if x.startswith("GUARD-TH ")) == 2

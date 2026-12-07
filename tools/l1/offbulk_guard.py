@@ -91,6 +91,8 @@ def b2_lines(reg, res, stages):
             sum(1 for r in ts if r["arm"] == "B0" and r.get("status") == "LIVE" and (r.get("tsend_any") or r.get("tsend"))), sum(1 for r in ts if r["arm"] == "B0" and r.get("status") == "LIVE")))
     if stages.get("E"):
         L += b2.e_report(stages["E"])["lines"]
+    if stages.get(b2.M6_CELL[0]) and any(m["name"] == "inflight-fix" for m in reg.get("members") or ()):
+        L += b2.m6_bands(stages)["lines"]
     for s_, f in (("TF", b2.tf_report), ("TH", b2.th_report), ("D", b2.d_report)):
         if stages.get(s_):
             L += f(stages[s_])
@@ -311,12 +313,10 @@ def main(argv):
             flags["r2_hold"] = True
         elif r2["verdict"] == "UNSCOREABLE":
             flags["holds"] = list(flags.get("holds") or []) + ["HOLD-R2"]
-    if reg.get("b2") and stages.get("E") and not po.e_r2(reg):      # stage E on plain rows (draft 7): R2-HOLD (UNSCOREABLE holds, as a twin R2 does), T-complete as an absolute clause
+    if reg.get("b2") and stages.get(b2.M6_CELL[0]) and any(m["name"] == "inflight-fix" for m in reg.get("members") or ()) and b2.m6_bands(stages)["harm"]:      # a no-harm band outside: M6-HARM-<clause> holds the in-flight fix for the owner
+        flags["holds"] = list(flags.get("holds") or []) + ["HOLD-M6-HARM"]
+    if reg.get("b2") and stages.get("E") and not po.e_r2(reg):      # stage E on plain rows (revision 2, decision 10: no R2): T-complete as an absolute clause
         e_ = b2.e_report(stages["E"])
-        if e_["r2"]["verdict"] == "FIRED":
-            flags["r2_hold"] = True
-        elif e_["r2"]["verdict"] == "UNSCOREABLE":
-            flags["holds"] = list(flags.get("holds") or []) + ["HOLD-R2"]
         if e_["t_complete_fail"]:
             flags["abs_fails"] = list(flags.get("abs_fails") or []) + ["T-complete E/c2-100"]
     res = fam.score_guard(reg, stages, owed=owed, confirm=confirm or None, flags=flags)
