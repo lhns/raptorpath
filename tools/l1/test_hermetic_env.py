@@ -56,7 +56,8 @@ now = int(time.time())
 fix_a = os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_reg.md")
 fix_e = os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_e_reg.md")
 prebuilt_ob = {"LD_BIN_PREBUILT_BASE": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_BASE": BASE_SHA, "LD_BIN_PREBUILT_CAND": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_CAND": CAND_SHA}
-prebuilt_rj = {"LD_BIN_PREBUILT_M": dirs["R1"] + "/binsob/MID-raptorpath", "LD_BIN_SHA_M": "d" * 64, "LD_BIN_PREBUILT_B": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_B": BASE_SHA, "LD_BIN_PREBUILT_S": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_S": CAND_SHA}
+RJ_B_SHA, RJ_M_SHA, RJ_S_SHA = BASE_SHA, "648c900d99dd6eec608067808a1ea6b2d214beba4dcf66bd986fffc5ec11fc02", "4d7bfbed689f57a250b09471a2122ffdceb009aa0f4971431283cfe13d5e7dc5"      # rejoin-3 seats B / M / S (the built VM binaries; B is c83829e6...)
+prebuilt_rj = {"LD_BIN_PREBUILT_M": dirs["R1"] + "/binsob/MID-raptorpath", "LD_BIN_SHA_M": RJ_M_SHA, "LD_BIN_PREBUILT_B": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_B": RJ_B_SHA, "LD_BIN_PREBUILT_S": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_S": RJ_S_SHA}
 common = {"LD_MACHINE": "new", "LD_PRIOR_TOOLS": dirs["tools"]}
 ENVS = {
     "R1 core rehearsal": dict(common, LD_PLAN="offbulk-1", LD_REHEARSE="1", LD_OB_REG=fix_e, LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 7200)),
