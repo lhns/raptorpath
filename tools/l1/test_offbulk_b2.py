@@ -79,7 +79,7 @@ sp = lambda s, c, a: po.armspec(reg, s, c, a)      # noqa: E731
 check("A: P and C carry the five switches (after the cell's env), B none, B0 RWM_RATE_TSEND=0 at c2 only (at c8 B0 is no arm); R, P, M, E likewise; K none",
       sp("A", "c2-100", "P")[3] == SWITCHES and sp("A", "c2-100", "C")[3] == SWITCHES and sp("A", "c2-100", "B")[3] == [] and sp("A", "c2-100", "B0")[3] == ["RWM_RATE_TSEND=0"] and sp("A", "c8-100", "B0") is None
       and sp("M", "c2-100", "C")[3] == ["RWM_DELTA=0.05"] + SWITCHES and sp("E", "c2-100", "B0")[3][-1] == "RWM_RATE_TSEND=0" and sp("D", "c2-100", "K")[3] == [po.plan69.DIAGS_OFF])
-check("D is the R cell (Realtime, 100 MB, 150 s) with the diagnostics off on both arms (the battery token LD_DIAGS=off: no RWM_DIAG, RWM_RDIAG, RWM_RTOBS); TH the R cell paced to 70 Mbit/s", sp("D", "c2-100", "B")[:3] == (100000000, 150, "realtime")
+check("D is the A c2 cell (Auto, 600 MB, 200 s) with the diagnostics off on both arms (the battery token LD_DIAGS=off: no RWM_DIAG, RWM_RDIAG, RWM_RTOBS); TH the R cell paced to 70 Mbit/s", sp("D", "c2-100", "B")[:3] == (600000000, 200, "auto")
       and sp("D", "c2-100", "B")[3] == ["LD_DIAGS=off"] and sp("TH", "c2-100", "B0") == (100000000, 150, "realtime", ["RWM_PERF_RATE_MBIT=70", "RWM_RATE_TSEND=0"]))
 check("TF: bytes (70000 + k * 182) * 494 with RWM_PERF_BURST=k/33+70000 at k 200 and 400", sp("TF", "f200", "B")[:2] == ((70000 + 200 * 182) * 494, 150) and sp("TF", "f200", "B")[3] == ["RWM_PERF_BURST=200/33+70000"]
       and sp("TF", "f400", "B0")[0] == (70000 + 400 * 182) * 494 and sp("TF", "f400", "B0")[3] == ["RWM_PERF_BURST=400/33+70000", "RWM_RATE_TSEND=0"] and sp("TF", "f200", "P") is None)
@@ -97,16 +97,16 @@ check("no launch shell reaches a B row: RWM_RATE_TSEND is in scrub_env.txt (ever
       "RWM_RATE_TSEND" in names and all(("-u " + x.split("=")[0]) in _row_env_u for x in SWITCHES) and '[ "$PRJ" = 1 ] && SCRUB_EXTRA+=(-u RWM_DELTA -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_MIN_R -u RWM_CC_PACE -u RWM_PERF_RATE_MBIT -u RWM_BLACKOUT -u RWM_RATE_TSEND)' in bt)
 
 # ---- 5. budget, sessions, thresholds ---------------------------------------------------------------------------------------------------------------------------
-check("worst cases 13 390 / 10 760 / 10 580 s and LD_HARD offsets 4.25 / 3.5 / 3.5 h (the draft's section 8 table)", [po.session_budget(reg, t) for t in ("offbulk-1", "offbulk-2", "offbulk-3")] == [(13390, 15300), (10760, 12600), (10580, 12600)])
+check("worst cases 13 390 / 10 760 / 11 780 s and LD_HARD offsets 4.25 / 3.5 / 3.5 h (the draft's section 8 table)", [po.session_budget(reg, t) for t in ("offbulk-1", "offbulk-2", "offbulk-3")] == [(13390, 15300), (10760, 12600), (11780, 12600)])
 check("the rehearsal's figure is 5 400 + 3 940 s", reg["rehearsal_s"] == 9340)
 check("start thresholds max(1 800, stage worst + 600): C 6 360 s, E 3 720 s, A 7 320 s; TF and TH 1 800 s (they are the session's last stages: a late session cuts TH first, then TF)", po.min_stage_s(reg, "C") == 6360 and po.min_stage_s(reg, "E") == 3720
-      and po.min_stage_s(reg, "A") == 7320 and po.min_stage_s(reg, "TH") == po.min_stage_s(reg, "TF") == 1800 and po.session_stages(reg)["offbulk-3"][-2:] == ["TF", "TH"])
+      and po.min_stage_s(reg, "A") == 7320 and po.min_stage_s(reg, "D") == 2520 and po.min_stage_s(reg, "TH") == po.min_stage_s(reg, "TF") == 1800 and po.session_stages(reg)["offbulk-3"][-2:] == ["TF", "TH"])
 env = dict(os.environ, LD_OB_REG=REGP)
 bt_ = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget-table"], capture_output=True, text=True, env=env)
-check("`budget-table` prints the draft's table: one line per session with its worst case and offset", bt_.returncode == 0 and "worst 13390 s" in bt_.stdout and "worst 10760 s" in bt_.stdout and "worst 10580 s" in bt_.stdout
+check("`budget-table` prints the draft's table: one line per session with its worst case and offset", bt_.returncode == 0 and "worst 13390 s" in bt_.stdout and "worst 10760 s" in bt_.stdout and "worst 11780 s" in bt_.stdout
       and "launch + 4.25 h" in bt_.stdout and bt_.stdout.count("launch + 3.5 h") == 2 and "rehearsal: 9340 s" in bt_.stdout, bt_.stdout[-500:] + bt_.stderr[-200:])
 check("min-stage and budget-token verbs read the registration", subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "min-stage", "C"], capture_output=True, text=True, env=env).stdout.strip() == "6360"
-      and subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget-token", "offbulk-1"], capture_output=True, text=True, env=env).stdout.strip() == "13390")
+      and subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget-token", "offbulk-1"], capture_output=True, text=True, env=env).stdout.strip() == "13390" and subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget-token", "offbulk-3"], capture_output=True, text=True, env=env).stdout.strip() == "11780")
 
 # ---- 6. the member tokens ---------------------------------------------------------------------------------------------------------------------------------------
 CLI = ["[QCC] t=4.0s p0:qm=S qrt_us=1 qidr=0 qnfs=0 p1:qm=S qrt_us=1 qidr=0 qnfs=0", "[QCC] t=5.0s p0:qm=B qrt_us=1 qidr=3 qnfs=1 p1:qm=B qrt_us=1 qidr=2 qnfs=0",
