@@ -499,6 +499,41 @@ Every other line, the verdict rule and the decision rule are §7.2's, unchanged:
 **A pass leads to the default-on build** (binid line, witness gauge, CI green) and a VM-batch proposal. A fail is
 reported, and the work stops.
 
+### 7.5 Confirmation results (2026-12-07, scored as registered in §7.4)
+
+**Run:** binary `rt098-tsend` `2131f761`, one build. All 96 rows ended `client_ok`.
+- Rows: `realtime-goodput-098/tsend-confirm-rows.out` (`read.py`).
+- Frames: `tsend-confirm-frames.out` (`frames_posthoc.py`).
+- Values are per seed, 11 / 13 / 17.
+
+| # | reading | result | verdict |
+|---|---|---|---|
+| E1 | first `rsat` < 1 at `r_s` | cand 0.5 / 0.5 / 0.5 s; base 4.0 / 4.0 / 4.0 s | **holds** |
+| G1 | 0.9664 · g_S | g_S 1.021 / 1.025 / 1.031 → 0.987 / 0.990 / 0.996 (median 0.990) | **holds** |
+| G2 | 0.9664 · g_S / g_leg | g_leg 1.003 / 1.017 / 1.013 → 0.984 / **0.974** / 0.984 (median 0.984) | **holds** (median and 2 of 3) |
+| G3 | cod/src 0–2 s at `r_s` | 0.173 / 0.193 / 0.189 (base 0.229 / 0.276 / 0.313) | **holds** |
+| D1 | delay `r_s`, cand / base | 1.019 / 1.006 / 0.966 (32.2–34.8 ms) | **holds** |
+| F1 | frame cod/src S/R4 (cand) | k 200: 0.962 / 1.050 / 0.965; k 400: 0.959 / 0.954 / 0.949 | **holds** |
+| F2 | frame delay `f*_s`, cand / base | k 200: 0.923 / 1.049 / 0.987 (median 0.987); k 400: **1.156 / 1.145** / 1.025 (median **1.145**) | **fails** (k 400: median and 2 of 3 above 1.10) |
+| C1x | ±2 % (cand) | goodput within 0.15 %; coded share within 0.0006 absolute; `spare_bind` within 0.003 | **holds** |
+| C2x | `x_auto_d50` against `r_s`, `spare_bind` | 0.995 / 1.000 / 1.000 against 0.005 | reported: the D1 step is untouched |
+| I1 | Auto, Auto ±2 %, Bulk | identical rows apart from the `first_cap` gauge (4 → 0.5 s) on 11 of 12; `a_s_d049` seed 13 goodput +0.02 %, coded share −0.0001 | **holds** (stated movement) |
+| H1 | `p70_s` (one-sided): goodput ≥ −1 %, coded share not higher | goodput +0.8 / −0.03 / +1.8 %; coded share 0.192 → 0.146, 0.221 → 0.158, 0.236 → 0.155 | **holds** |
+| R1 | `rho_nl_s` | identical apart from `first_cap` | reported |
+
+**Verdict: T-send fails the confirmation screen on F2 (k = 400).** Every other decision line holds. Per the decision
+rule, T-send is not built default-on.
+
+**Reading (direction, not a re-score):**
+- The k = 400 frame delay rose on 4 of the 5 frame rows across both screens: 0.899, 1.141, 1.156, 1.145, 1.025.
+  - So the k = 400 frame delay looks like a cost of T-send, not the wall-clock noise §7.4 allowed for: the base spread
+    between seeds is 17.3–19.7 ms here, while the candidate reads 19.8–20.7 ms.
+  - The candidate's frame window also starts 0.3–0.9 s earlier, because the faster lead-in reaches the 72 000-symbol
+    mark sooner.
+  - Whether that window shift, rather than the law, carries the rise is not settled by these rows.
+- k = 200 is unaffected.
+- G2's margin is thin: 0.984 on the median, with one seed at 0.974. This matches §7.3 (0.989, seed 42 at 0.977).
+
 ## 8. A′: one machine that keeps Realtime's delay and frames (derivation; registered, not run)
 
 **Status.** Derivation and screen registration only. Not built and not run, pending review.
