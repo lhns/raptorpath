@@ -2739,6 +2739,35 @@ recorded §18 verdict is not relabelled.
 | floor | 10 | resource bound (bootstrap), derived: max(ANCHOR_MIN_SAMPLES·cadence, RFC 6928 IW); gauge `[SUMCAP] floor=` |
 | knee | 2048 per path | resource bound, not a law term: retained payload per live path (≈ 2.5 MB at 1.2 kB); value measured but stale (`RWM_STORE_PATH_POOL`, the 2026-07-14 static sweep); gauge `[SUMCAP] pin=` |
 
+**No live path: the cap holds.** The law has no term while no live path
+has a warm anchor: at boot, and from the moment the last live leg dies (at
+N = 1, the end's own death verdict) until a leg is live again. Over its
+whole run the sender's cap is one rule, in both seats (the Σ-anchor seat and
+the Copa-sole Σ cwnd seat):
+
+```text
+   cap(t)  =  law(t)      while  Σᵢ bwᵢ·RTpropᵢ > 0        (the law above, N ≥ 1)
+   cap(t)  =  cap(t⁻)     otherwise                         (held)
+   cap(0)  =  boot                                          (initial condition only)
+```
+
+- cap(t⁻): the cap's own last value; declared, no constant. Nothing is
+  sent while no leg is live, so the held value only decides what the first
+  refresh after a revival (a rejoin swap, an engine revive) starts from.
+- boot: `RWM_STORE_BOOT` = 128, unprovenanced (Section 6.2); it is the value
+  before the first anchor and is never re-entered.
+
+Shape: no step in time at a death; no input but the law's and the cap's own
+last value; no path count. The predecessor fell back to the boot value at
+every refresh with an empty Σ (Section 6.2's cliff), so the cap jumped from
+the live value to 128 at the client's death verdict at N = 1 (43 → 128 and
+68 → 128 on the VM), and the hand-off gate's grant was spent on the
+difference: `fs_over` counted on every N = 1 client-death row of the rejoin
+VM guard (`docs/derivations/rejoin-vm-guard-registration.md`, session B),
+never at N = 2. A behaviour step selected by the live-path count reaching 0
+is the mode switch Section 5.10 forbids. Pinned at N = 1 and N = 2
+(`with_no_live_path_the_cap_holds_its_last_value`).
+
 **One path is not a case.** The `n_live < 2` guard in `pooled_store_cap`
 (removed; ADR-0072) was not part of any derivation. It entered as the A/B
 hygiene of the path-scaled pool (its N = 1 clause, "N = 1 keeps the
@@ -3123,7 +3152,8 @@ falling back to a boot cap of 128 symbols (`RWM_STORE_BOOT`) until the
 anchor has samples. gain = 2.0 ("one BDP of pipe plus one of recovery
 runway") and the 1024 ceiling (`RELIABLE_STORE_MAX`) are unprovenanced, and
 the boot cap is a cliff: when the anchor set comes back empty the cap drops
-to 128 for that refresh (×6.5 at c1). The ceiling binds: 1024 in every
+to 128 for that refresh (×6.5 at c1). Both seats now hold the last value
+instead (Section 6.1, "No live path"). The ceiling binds: 1024 in every
 post-warm-up window of every c1s run (status §16, finding 3) and in 17 of
 18 sc2 reps of the ladder battery, so every single-path goodput on record
 was measured through a constant (rule 18). The named successor, a δ-priced
