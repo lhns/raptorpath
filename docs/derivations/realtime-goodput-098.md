@@ -643,6 +643,67 @@ Reported rows, not decision lines:
 - On the VM, a G2 under 0.98 means T-send alone does not carry the target. The next step is then the open δ seat
   (§8.5), not a re-tune.
 
+### 7.8 VM batch proposal for T-send default-on (registered before any VM row)
+
+**Candidate.** `rt098-tsend` `39ec1943`: `rejoin-on-flip` (`3adabc4d`) + T-send default-on, release build.
+- Commit line: `binid: expected-change T-send default-on: the send meter, its feed and R04's t_sym read now compile
+  into the release binary`.
+- What changes in the binary:
+  - the send meter (`control/tsend.rs`) and its feed in the two ack stats blocks (`net/control_msg.rs`);
+  - the t_sym read in `FecRateController::rate_snapshot` (`fec_rate.rs:508`);
+  - the `[SPAN] tsend=` token.
+
+**Batching.** T-send shares no input with the rejoin fix, which is already in its base. If the rejoin guard is still
+open when VM time is booked, the two ride one session as cumulative arms: main, then main + rejoin, then main + rejoin
++ T-send. Only the full stack is scored against main; the middle arm is reported for attribution.
+
+**Arms.**
+
+| arm | build | setting |
+|---|---|---|
+| B | main | legacy override (`RWM_QUIC_CC=bbr`, `RWM_HOFF_GATE=0`) |
+| S | main | default |
+| S′ | candidate | default |
+| B′ | candidate | legacy override |
+
+B′ is needed because T-send moves the legacy machine too (sim g_leg 1.003–1.017).
+
+**Stages.**
+- **Stage R** (the owner's line): c2-100, Realtime, ρ = 1, 100 MB, n = 12, all four arms.
+  - Scored: S′/B goodput ≥ 0.98.
+  - Reported: S′/B′, the same-binary legacy (§7.2's G2 reading); in-order delay of S′ against S; client CPU.
+- **Stage F** (off-Bulk, frames): Realtime bursty W cells (lead-in then frames), S and S′, n = 6.
+  - Reported: frame repair (cod/src over the frame phase).
+  - Reported: per-symbol frame wait from the receiver's `[LAT]` over the symbol-indexed frame window, with §7.6's
+    witnesses. This is F2 as re-registered; the tick-sampled reading is not used.
+- **Stage H** (off-Bulk, headroom): Realtime paced at about 70 % of the link, S and S′, n = 6.
+  - Reported: coded share and goodput (sim H1: coded share −30 %, goodput 0 to +2 %).
+- **Stage A identity variant**: Auto c2, S against S′.
+  - Same decisions are expected; the only difference should be the `first_cap` gauge (sim I1).
+  - Any goodput move beyond 0.5 % is reported as a finding.
+- **ρ < 1** (the default Realtime contract): one c2 Realtime cell with `reliable=false`, S and S′.
+  - Reported: R1, identical in the sim apart from `first_cap`.
+
+**Witness, per row.**
+- **Every S′ and B′ row:** the first data-sender `[SPAN]` with `tsend=x<x̂>` > 0 comes at or before the 0.5 s tick,
+  and the first `rsat` < 1 within 1.0 s. A row without both is VOID-WITNESS.
+- **S and B rows:** no `tsend=` token, and the first `rsat` < 1 at ≥ 3.5 s (D2 as measured).
+
+**Predictions** (from §7.3, §7.5 and §7.7, over 11 seeds):
+- Stage R:
+  - S′/B = 0.9664 · g_S with g_S 1.021–1.035, giving 0.987–1.000;
+  - S′/B′ 0.974–0.990, median about 0.984;
+  - S′ start-up cod/src (0–2 s) about 0.19, against S's 0.23–0.33;
+  - in-order delay within 5 % of S.
+- Stage F: frame wait within 5 % of S's.
+- Stage A: identical decisions.
+
+**Decision.**
+- The owner's line is S′/B ≥ 0.98 on the median and on at least 2 of 3 (here: two-thirds of the n = 12 rows).
+- If S′/B holds and S′/B′ is under 0.98, the result reads "meets 0.98 against today's legacy binary only" and goes
+  back to the owner (§7.2 rule).
+- A miss on S′/B means T-send alone does not carry the target. The next step is the open δ seat (§8.5).
+
 ## 8. A′: one machine that keeps Realtime's delay and frames (derivation; registered, not run)
 
 **Status.** Derivation and screen registration only. Not built and not run, pending review.
