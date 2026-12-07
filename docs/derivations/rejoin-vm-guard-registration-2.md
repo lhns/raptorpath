@@ -15,44 +15,43 @@ Session B of registration 1 read `REJOINFINAL REFUTED t=HOLDS o2=REFUTED o2s=HOL
 
 ## 2. Binaries, seats and arms
 
-Cumulative arms (`CLAUDE.md`: main, the stack without its last fix, the full stack; only the full stack is scored):
+Cumulative arms (`CLAUDE.md`: main, the stack without its last fix, the full stack). Departure from "only the full stack is scored", made so that a failure of the last fix alone cannot block the fixes under it: **S is scored for the rejoin decision and S′ for T-send's**, each at full n at every outage stage.
 
 | registration name | harness seat | commit | what it is | role |
 |---|---|---|---|---|
 | **B** | `B` | `accbe909aa9820ae9366d287c2c62941aeb38636` (`default-flip`) | the flipped default without rejoin (v10, no `[RJ]`) | base; reported at the outage stages; with the legacy override it is stage R's scored denominator |
-| **S** | `M` | `a151e9a83ebaa45e2a37b5bcd453cb2bb2572155` (`rejoin-fix2`) | B + rejoin + the fixes of section 1 (v11, `[RJ]` with `cands`/`displaced`) | the middle arm: reported, for attribution |
-| **S′** | `S` | `ae4ec93dd29f027ce7dd816309dfdf0098f5df5b` (`rejoin-fix3`) | S + T-send default-on (`rt098-tsend` `39ec1943`, merged without conflict) | the candidate: **scored** |
+| **S** | `M` | `a151e9a83ebaa45e2a37b5bcd453cb2bb2572155` (`rejoin-fix2`) | B + rejoin + the fixes of section 1 (v11, `[RJ]` with `cands`/`displaced`) | **scored for rejoin** (outage stages, full n) |
+| **S′** | `S` | `ae4ec93dd29f027ce7dd816309dfdf0098f5df5b` (`rejoin-fix3`) | S + T-send default-on (`rt098-tsend` `39ec1943`, merged without conflict) | **scored for T-send** (outage stages at full n, stage R, stage T) |
 
-The harness keeps the letter `S` for the scored seat (so stage T, the smoke rule "every clause HOLDS on the S row" and the scorers keep their meaning) and calls the middle arm `M`. In this file S and S′ are the registration's names; `M` and `S` are the harness's.
+The harness keeps the letter `S` for S′ (so stage T and the scorers keep their seat names) and calls rejoin-fix2 `M`. In this file S and S′ are the registration's names; `M` and `S` are the harness's.
 
 - **Release builds (Docker, `rust:1-slim-bookworm`, `cargo build --release --locked --bin raptorpath`):** B `476c471fcc7549d9d2b9159448ce2857480703c7822855f4139d37ff358390c0`; S `163eb859ab8fc4f0979eceb659fc1254a34ed3a459d1b5ccb4d6ceda54bf1a21`; S′ `456f0ff7e86304b8d6d2704fbac881e758d9270a6f112e6fce0e2480d14d6b10` (each from a fresh target volume; S and S′ reproduced in a second fresh volume). Recipe: empty `RUSTFLAGS` (the release build never sets `tokio_unstable`; only the sim tests do), `cargo build --release --locked --bin raptorpath` in the crate directory, as `binid.yml` builds. The S sha `fe2ff48a…` quoted in the hand-over does not reproduce from `a151e9a8` with this recipe; its build recipe is not recorded, so it is not used. Caution for host builds: a Docker target volume reused across commits can skip the rebuild (archived sources carry commit-time mtimes older than the cached artefact: `ae4ec93d` built on `a151e9a8`'s volume finished in 3.5 s with `a151e9a8`'s sha); the shas above are from fresh volumes. These are host references; the VM builds with its own toolchain (registration 1's VM sha for B was `c83829e6…`, not the Docker one), so the **registered shas are the VM rehearsal's `BINSHA.txt`**, as in R1 §9 (`PIN_SHA` stays empty).
 - **CI:** S′ `ae4ec93d`: ci run 47736617576 and binid run 47736617571 green (the binid opt-out line is in the merge commit and in `39ec1943`). S `a151e9a8`: ci run 47733384608 green.
 - **Seat identity (ABORT-SEAT before any row):** the pacer strings on all three; the `[RJ]` readout (`unread_dropped`, `rj_bytes`, `displaced:`) on S and S′, forbidden on B; the T-send token (` tsend=x`) on S′, forbidden on B and S. The three shas must be pairwise distinct.
 - **Arm environments.** Every arm runs the shipped default with no env (`bbr_rs` plus the hand-off gate), except stage R's two legacy arms, which carry the legacy override `RWM_QUIC_CC=bbr RWM_HOFF_GATE=0` (the SG mechanism of R1: the scorer expects that echo on those arms and the default echo on every other, `VOID-MACHINE-ROW` otherwise). The battery scrubs `RWM_RATE_TSEND` with the other strays.
 
-**Owner-delegated decision (recorded by the coordinator, 2026-12-07): sessions A and E of registration 1 are not re-run.** Basis: on rows without a death S behaves as the candidate A and E measured. Host identity, re-verified with a fresh target volume per commit: **`17c10fbe` (the candidate A and E measured) against S `a151e9a8`, `sim_full_store` rows c8-100, W256 and W304, seeds 301..325: Bulk 50/50, Auto 50/50, Realtime 50/50 raw `c.log` byte-identical** (evidence `scratchpad/idre`; sim binaries `511a8aaf…` and `b0fc8af7…` differ, as do the `tokio_unstable` release builds `0f137faa…` and `42d1e913…`, so two distinct builds produced the same traces). An earlier run of the same comparison had tested `f9a080a0` (the commit before the test-seam move) and read the same. Limit: every Realtime row ends at `virtual_limit` in both arms, so the Realtime identity covers the limit-truncated trace, not a completed transfer. The two engine changes act only when a leg is dead (the candidate set) or no live anchor is warm (the store cap). **The A and E evidence therefore transfers to S (seat `M`) only, not to S′.** T-send changes rows without a death; its VM evidence in this session is stage R, stage T and the paced outage rows. There is no Bulk row and no ρ < 1 row of S′ (SR99 is reported, outage-bearing and excluded from L3): **an accepted gap**, recorded with §7.8's unrun reported stages F, H, A identity and ρ < 1 (section 9).
+**Owner-delegated decision (recorded by the coordinator, 2026-12-07): sessions A and E of registration 1 are not re-run.** Basis: on rows without a death S behaves as the candidate A and E measured. Host identity, re-verified with a fresh target volume per commit: **`17c10fbe` (the candidate A and E measured) against S `a151e9a8`, `sim_full_store` rows c8-100, W256 and W304, seeds 301..325: Bulk 50/50, Auto 50/50, Realtime 50/50 raw `c.log` byte-identical** (evidence `scratchpad/idre`; sim binaries `511a8aaf…` and `b0fc8af7…` differ, as do the `tokio_unstable` release builds `0f137faa…` and `42d1e913…`, so two distinct builds produced the same traces). An earlier run of the same comparison had tested `f9a080a0` (the commit before the test-seam move) and read the same. Limit: every Realtime row ends at `virtual_limit` in both arms, so the Realtime identity covers the limit-truncated trace, not a completed transfer. The two engine changes act only when a leg is dead (the candidate set) or no live anchor is warm (the store cap). **The A and E evidence therefore transfers to S (seat `M`) only, not to S′.** T-send changes rows without a death; its VM evidence in this session is stage R, stage T and the paced outage rows. There is no Bulk row and no ρ < 1 row of S′: **an accepted gap**, recorded with §7.8's unrun reported stages F, H, A identity and ρ < 1 (section 9).
 
 ## 3. Sessions and budget
 
-Two VM sessions, each under the 5 h cap: the rehearsal (which also builds the three binaries) and the scored session. Session token `rejoin-3`; stage order **T, R, O2, O2s, O1s, O1v**. Budget from the harness's `budget` verb (`plan_rejoin.py budget-report rejoin-3`), measured costs where they exist: tools tests measured 2 318-2 327 s (R2, R1b) on the old tree and priced here at **3 940 s** (2 314 s × 1.70, the growth of CI's wall on the branch from 16.7 to 28.4 min, assumed to be the tools tests' growth); unmeasured on the VM, and the launch reuses the rehearsal's run, so only the rehearsal carries it; B rows at the 200 s timeout + 15 s in the worst case, stage R rows 30 s (plan 64's measured `12 RC rows 360`, the stack registration's `R: 30`), stage T 1 200 s (vm-batch-1 3.3).
+Two VM sessions, each under the 5 h cap: the rehearsal and the scored session. The three seats are already built on the VM (section 10), so neither session builds. Session token `rejoin-3`; stage order **T, R, O2, O2s, O1s, O1v**. Budget from the harness's `budget` verb (`plan_rejoin.py budget-report rejoin-3`), measured costs where they exist: tools tests measured 2 318-2 327 s (R2, R1b) on the old tree and priced here at **3 940 s** (2 314 s × 1.70, the growth of CI's wall on the branch from 16.7 to 28.4 min, assumed to be the tools tests' growth); unmeasured on the VM, and the launch reuses the rehearsal's run, so only the rehearsal carries it; B rows at the 200 s timeout + 15 s in the worst case, stage R rows 30 s (plan 64's measured `12 RC rows 360`, the stack registration's `R: 30`), stage T 1 200 s (vm-batch-1 3.3).
 
 | piece | rows | per row (s) | typical | worst | basis |
 |---|---|---|---|---|---|
 | installs | | | 260 | 260 | R1 §7 |
 | T (seats B and S′, two refusal rows) | 20 + 16 commands | | 1 200 | 1 200 | vm-batch-1 3.3 |
 | R (BL, S, S′, B′ × 12) | 48 | 30 | 1 440 | 1 440 | plan 64 / stack R |
-| O2 (S′ 12, SR99 6, S 6, B 6) | 30 | 127 (SR99 215; B worst 215) | 4 338 | 4 866 | 110 s data + 15 + 2 s onset-jitter slip; SR99 at the timeout (R1 §10b) |
+| O2 (S′ 12, S 12, B 6) | 30 | 127 (B worst 215) | 3 810 | 4 338 | 110 s data + 15 + 2 s onset-jitter slip |
 | O2s (S′ 6, S 6, B 6) | 18 | 92 | 1 656 | 2 394 | 75 s data + 15 + 2 |
-| O1s (S′ 6 + 6, S 3 + 3, B 3 + 3) | 24 | 92 | 2 208 | 2 946 | as O2s |
-| O1v (S′ 6, S 3, B 3) | 12 | 134 | 1 608 | 1 851 | 90 s data + 27 s slip + 15 + 2 |
+| O1s (S′ 6 + 6, S 6 + 6, B 3 + 3) | 30 | 92 | 2 760 | 3 498 | as O2s |
+| O1v (S′ 6, S 6, B 3) | 15 | 134 | 2 010 | 2 253 | 90 s data + 27 s slip + 15 + 2 |
 | replacements | | | 600 | 600 | R1's allowance |
-| **session** | 152 | | **13 310 (3.70 h)** | **15 557 (4.32 h)** | `LD_HARD` = launch + **16 800 s** (worst + 1 200, rounded up to 1 200; 4.67 h; reserve 1 243 s) |
-| rehearsal: installs, tools tests 3 940, real-`tc` check 60, stage T smoke 420, one smoke row per (stage, arm) 2 484 | | | | **7 164** | `LD_HARD` = launch + 8 400 s |
-| VM release builds of B, S, S′ (before the rehearsal, same VM session) | | | | about 1 800 (not measured on the VM; Docker: 5-10 min each) | |
+| **session** | 161 | | **13 736 (3.82 h)** | **15 983 (4.44 h)** | `LD_HARD` = launch + **17 400 s** (worst + 1 200, rounded up to 600; 4.83 h; reserve 1 417 s; 600 s under the cap) |
+| rehearsal: installs, tools tests 3 940, real-`tc` check 60, stage T smoke 420, one smoke row per (stage, arm) 2 269 | | | | **6 949** | `LD_HARD` = launch + 8 400 s |
 
-Every stage is reachable in the worst case of the ones before it (`plan_rejoin.py reachable rejoin-3`). A stage with less than max(1 800, its worst + 600) s before `LD_HARD` is not started (`ABORT-BUDGET`); a cut stage reads `TRUNCATED` (R1 §2). Reachability at the worst case (seconds left / min-stage): T 16 540 / 1 800, R 15 340 / 2 040, O2 13 900 / 5 466, O2s 9 034 / 2 994, O1s 6 640 / 3 546, O1v 3 694 / 2 451. Draw shas (prefixes, jitter keyed per group): r `d3a05685`, o2 `518a9bed`, o2s `f949bbc8`, o1s `d36ba37c`, o1v `17d5e0ee`. **Measured walls** (session B, Fable's `rvreg2/walls.py`): O2 113 s per row, O2s 78, O1s 77.5, O1v 92.5 (B rows completed, none at the timeout), T 279 s; stage R 15.4 s per row (session A, 24 rows). At those prices the session runs about 8 400 s plus SR99's 1 218 s (2.7 h); the table above is the worst case, which sets `LD_HARD`.
+Every stage is reachable in the worst case of the ones before it (`plan_rejoin.py reachable rejoin-3`). A stage with less than max(1 800, its worst + 600) s before `LD_HARD` is not started (`ABORT-BUDGET`); a cut stage reads `TRUNCATED` (R1 §2). Reachability at the worst case (seconds left / min-stage): T 17 140 / 1 800, R 15 940 / 2 040, O2 14 500 / 4 938, O2s 10 162 / 2 994, O1s 7 768 / 4 098, O1v 4 270 / 2 853. Draw shas (prefixes, jitter keyed per group; full values in `plan_rejoin.py draw all`): r `d3a05685`, o2 `091e0dd4`, o2s `f949bbc8`, o1s `4edc161f`, o1v `a1906380`. **Measured walls** (session B, Fable's `rvreg2/walls.py`): O2 113 s per row, O2s 78, O1s 77.5, O1v 92.5 (B rows completed, none at the timeout), T 279 s; stage R 15.4 s per row (session A, 24 rows). At those prices the session runs about 9 300 s (2.6 h); the table above is the worst case, which sets `LD_HARD`.
 
-**Arms against registration 1.** O2's SR99 (S′ at ρ 0.99, `RWM_C_RELIABLE=0`, 6 rows in groups 0-5) is kept as a reported arm, priced at the 200 s timeout in the typical and the worst case as R1 did; it is never scored and is excluded from L3 (it ends at ρ = 0.99 abandonment by design, R1 §10b). SG (the legacy override at O2) is dropped: session B showed the late returns are the same on stock BBR with the gate off (NOTES item 1), and the fix changes candidate handling at the server, which the controller does not reach. No scored n changed and no row was shortened.
+**Arms against registration 1.** O2's SR99 (ρ 0.99) and SG (legacy override) reported arms are dropped. With S at full n beside S′ the session needs their 1 290 + 774 s to stay under the 5 h cap. Session B answered their questions: SR99's rejoin worked (its DNF is ρ = 0.99 abandonment, R1 §10b), and SG showed the late returns are the same on stock BBR with the gate off (NOTES item 1). The fix changes candidate handling at the server, which neither the controller nor ρ reaches. No scored n changed and no row was shortened.
 
 ## 4. Stage R: T-send's scored line (§7.8)
 
@@ -66,21 +65,21 @@ Every stage is reachable in the worst case of the ones before it (`plan_rejoin.p
 
 ## 5. Stage T
 
-As R1 §3 (vm-batch-1 3.3), on seats B and S′: transfer rows c2, hints auto and realtime, 5 × 100 MB per (seat, hint), seed 42; the two mixed-version pairs B↔S′ must be refused. S never enters stage T: its handshake is S′'s.
+As R1 §3 (vm-batch-1 3.3), on seats B and S′: transfer rows c2, hints auto and realtime, 5 × 100 MB per (seat, hint), seed 42; the two mixed-version pairs B↔S′ must be refused. S never enters stage T: S and S′ share the handshake and the wire version (T-send touches neither), so stage T on S′ stands for both and feeds the rejoin label.
 
 ## 6. The outage stages
 
 ### 6.1 Arms, n, draws
 
-| stage | cell, blackout | S′ (scored) | S (reported) | B (reported) | valid S′ rows needed |
+| stage | cell, blackout | S (scored: rejoin) | S′ (scored: T-send) | B (reported) | valid rows needed per scored arm |
 |---|---|---|---|---|---|
-| O2 | c8, realtime, ρ = 1; leg 0 c2s; D = 40 s | 12 (+ 6 SR99 at ρ 0.99, reported) | 6 | 6 | 10 |
+| O2 | c8, realtime, ρ = 1; leg 0 c2s; D = 40 s | 12 | 12 | 6 | 10 |
 | O2s | c8, realtime, ρ = 1; leg 0 c2s; D = 12 s | 6 | 6 | 6 | 5 |
-| O1s c2s | c2-100 single leg, auto; leg 0 c2s; D = 8 s fixed | 6 | 3 | 3 | 5 |
-| O1s s2c | the same, leg 0 s2c; D = 12 s (6.4: server deaths ≤ 1) | 6 | 3 | 3 | 5 |
-| O1v | c2-100 single leg, auto; leg 0 c2s; D = 27 s | 6 | 3 | 3 | 5 |
+| O1s c2s | c2-100 single leg, auto; leg 0 c2s; D = 8 s fixed | 6 | 6 | 3 | 5 |
+| O1s s2c | the same, leg 0 s2c; D = 12 s (6.4: server deaths ≤ 1) | 6 | 6 | 3 | 5 |
+| O1v | c2-100 single leg, auto; leg 0 c2s; D = 27 s | 6 | 6 | 3 | 5 |
 
-Fresh seeds: `DRAW_SEED = 20261207`, `ORDER_SEED = 7082`. Groups carry S′ with S and B paired on one netem seed where both run (groups 0-5 at O2, 0-2 at O1s and O1v, all at O2s). S rows read every `[RJ]`-based witness as S′ rows do (they are a rejoin seat) and are never scored.
+Fresh seeds: `DRAW_SEED = 20261207`, `ORDER_SEED = 7082`. Every group carries S and S′ on one netem seed and one onset, with B where it runs (groups 0-5 at O2, 0-2 at O1s and O1v, all at O2s). Each outage stage has **two labels**, one per scored seat, computed by the same clauses over that seat's rows: S's decides rejoin, S′'s feeds T-send. A seat's `fs_over` stop and its smoke row (every clause HOLDS) are its own.
 
 ### 6.2 Phase: the onset is jittered per row
 
@@ -124,19 +123,19 @@ No D satisfies both, so the fallback applies. **D stays 12 s**, and the client k
 
 ### 6.5 The fixes' own gauges
 
-**Rejoin fix (`RJFIX`).** Per outage stage, over the valid S′ rows: `cands ≥ 2` on leg 0 at either end, **counted only when the first `[RJ]` line showing it is at or after the restore**, on at least one row; else the stage reads GUARD-BLIND for the fix. Each row prints the time (`cands2_at=`). The restore condition is there because a second candidate during the blackout is not the race the fix is for: in session B the server took Incomings during an s2c blackout (S-s2c s742: incomings 1 at 30.0 s, 2 at 32.0 s, 3 at 33.1 s), and those show arrivals, not two candidates held across the restore. `RJFIX` is a reported witness line, not a clause and not part of the stage label: the fix acts only when a stale Incoming arrives while a candidate is pending, which cannot be forced. `displaced` (the bound binding) is reported, predicted 0. The same is reported over S rows.
+**Rejoin fix (`RJFIX`).** Per outage stage and per scored seat (S and S′, both carry the fix), over that seat's valid rows: `cands ≥ 2` on leg 0 at either end, **counted only when the first `[RJ]` line showing it is at or after the restore**, on at least one row; else the stage reads GUARD-BLIND for the fix. Each row prints the time (`cands2_at=`). The restore condition is there because a second candidate during the blackout is not the race the fix is for: in session B the server took Incomings during an s2c blackout (S-s2c s742: incomings 1 at 30.0 s, 2 at 32.0 s, 3 at 33.1 s), and those show arrivals, not two candidates held across the restore. `RJFIX` is a reported witness line, not a clause and not part of the stage label: the fix acts only when a stale Incoming arrives while a candidate is pending, which cannot be forced. `displaced` (the bound binding) is reported, predicted 0. 
 
 Expected: LIVE possible at O2, O1v and O1s s2c; GUARD-BLIND expected at O1s c2s (no attempt: the client never dies) and likely at O2s (the first attempt is the one that succeeds, NOTES item 1). A stage with the fix GUARD-BLIND still reads its clauses; a late return is caught by `return` either way. **If `RJFIX` reads GUARD-BLIND at every stage, the VM did not test the candidate fix**: the session then shows the fixed engine returning in the bound, not that the fix removed the race, and the label says so.
 
-**Store-cap fix (`CAPFIX`).** Per outage stage: LIVE only if at least one B row where the client dies at N = 1 (O1s s2c, O1v) reads `fs_over > 0` while every S′ row of the stage reads 0; else GUARD-BLIND. Each row also reports the client's store cap on the last `[DIAG]` line before and the first after its death verdict (B is expected to jump to 128, S and S′ to hold).
+**Store-cap fix (`CAPFIX`).** Per outage stage: LIVE only if at least one B row where the client dies at N = 1 (O1s s2c, O1v) reads `fs_over > 0` while every S and S′ row of the stage reads 0; else GUARD-BLIND (printed per seat). Each row also reports the client's store cap on the last `[DIAG]` line before and the first after its death verdict (B is expected to jump to 128, S and S′ to hold).
 
 No arm lacks both fixes except B, which also lacks rejoin; the guard cannot separate the candidate-set fix from the rest of rejoin on the VM beyond these two witnesses.
 
-### 6.6 `fs_over`: a stop on S′ rows, a registered reading on B
+### 6.6 `fs_over`: a stop on the scored seats' rows, a registered reading on B
 
 - **Prediction:** `fs_over = 0` on every S′ and S row of every stage, the N = 1 rows (O1s s2c, O1v) included, because the cap holds its last value when no path is live.
-- **Stop (kept):** `fs_over > 0` on any S′ row of any stage withholds HOLDS (NOT SHOWN), as R1 §6.
-- **B and S rows:** reported per row and per stage (`FSOVER-REPORT`), never a stop. Expected on B: `fs_over > 0` on the rows where the client dies at N = 1 (O1s s2c, O1v), as in session B (B s191: 68 → 128 = fs_over 59 + bypass 1); 0 elsewhere. A non-zero S row is a finding against the store-cap fix.
+- **Stop (kept):** `fs_over > 0` on any row of a scored seat (S or S′) withholds HOLDS (NOT SHOWN) from that seat's label at that stage, as R1 §6.
+- **B rows:** reported per row and per stage (`FSOVER-REPORT`), never a stop. Expected on B: `fs_over > 0` on the rows where the client dies at N = 1 (O1s s2c, O1v), as in session B (B s191: 68 → 128 = fs_over 59 + bypass 1); 0 elsewhere.
 
 ### 6.7 Other readings and predictions
 
@@ -154,25 +153,23 @@ No arm lacks both fixes except B, which also lacks rejoin; the guard cannot sepa
 
 ## 7. Clauses unchanged
 
-R1 §5's clauses and §6's witnesses apply on every valid S′ row, with the changes above: `complete`, `return`, `dwell`, `swap` (O1v as 6.3, O2s as 6.3b), `deaths` (O2s as 6.3b, O1s s2c as 6.4), `return` (the O1s s2c server end as 6.4), `leg1`, `repair` + `repair_rx`, `bytes`, `refused`; `cap` stays a reported reading (R1 §10b). Void rules and their cap of 2 replaced slots per stage as R1 §4.
+R1 §5's clauses and §6's witnesses apply on every valid row of a scored seat (S and S′), with the changes above: `complete`, `return`, `dwell`, `swap` (O1v as 6.3, O2s as 6.3b), `deaths` (O2s as 6.3b, O1s s2c as 6.4), `return` (the O1s s2c server end as 6.4), `leg1`, `repair` + `repair_rx`, `bytes`, `refused`; `cap` stays a reported reading (R1 §10b). Void rules and their cap of 2 replaced slots per stage as R1 §4.
 
 ## 8. Labels and the merge rule
 
-- **REJOINFINAL** over T, O2, O2s, O1s, O1v: REFUTED if any stage is, else UNKNOWN for an unknown label, else NOT SHOWN / GUARD-BLIND, else HOLDS (R1 §2).
-- **TSENDFINAL** over R (section 4).
+- **REJOINFINAL** (the rejoin and flip decision) over stage T and **S's** labels at O2, O2s, O1s, O1v: REFUTED if any is, else UNKNOWN for an unknown label, else NOT SHOWN / GUARD-BLIND, else HOLDS (R1 §2).
+- **TSENDFINAL** over stage R (section 4) and **S′'s** outage labels: an S′ outage stage REFUTED makes it REFUTED. S′ against S is reported per stage (the pair report).
 - **The owner's merge rule (quoted, 2026-12-05, R1 §10a):** "Merge unless refuted": merge unless any clause reads REFUTED, provided the four promotion lines hold; NOT SHOWN, UNKNOWN, GUARD-BLIND and a CPU-only NOT-IDENTICAL within 12 % do not block, and are recorded as open items.
-- **The four promotion lines (the owner's lines of 2026-12-04), read per arm.** On S′ (deciding), against BL, the old main machine, as the owner gave them:
-  - L1 CPU: stage R median client CPU per GB, S′/BL ≤ 1.12 (S′/S printed beside it);
-  - L2 Realtime throughput: stage R median goodput S′/BL ≥ 0.95;
-  - L3 every run finishing: every valid S′ row of every stage completes (T transfers, R rows, the outage `complete` clause; SR99 excluded);
-  - L4 no collapse: no valid S′ row of stage R below 0.5 × BL's median goodput.
-  The same four lines are computed on S (seat `M`: M/BL CPU, M/BL goodput, every valid M row completes, M collapse) and printed. A line that cannot be read is UNKNOWN (`ASK`).
-- **Rejoin evidence** is the S′ rows' clauses **and** the valid S rows' outage clauses: a clause failure on a valid S row of an outage stage is printed `M-REFUTED` and blocks the rejoin merge like a REFUTED stage (S carries the rejoin and the fixes without T-send, so its failures are rejoin failures).
+- **The four promotion lines (the owner's lines of 2026-12-04), against BL, the old main machine, read per candidate:**
+  - L1 CPU: stage R median client CPU per GB ≤ 1.12 × BL's;
+  - L2 Realtime throughput: stage R median goodput ≥ 0.95 × BL's;
+  - L3 every run finishing: every valid row of the candidate's seat completes (R rows, the outage `complete` clause; stage T's S′ transfers for both, since T runs on S′);
+  - L4 no collapse: no valid stage R row below 0.5 × BL's median goodput.
+  Read on S for rejoin and on S′ for T-send (S′/S printed beside). A line that cannot be read is UNKNOWN.
 - **`MERGE-RULE`:**
-  - rejoin = NO-MERGE if any rejoin stage is REFUTED or any valid S outage row fails a clause;
-  - else, if L1-L4 hold on S′ and stage R is not REFUTED: rejoin = MERGE (the full stack); tsend = MERGE if R HOLDS, else ASK;
-  - else (an L line fails on S′, or R is REFUTED): read L1-L4 on S: all hold, rejoin = **MERGE-AS-FIX2** (rejoin without T-send) and tsend = NO-MERGE; any fails, rejoin = NO-MERGE;
-  - an UNKNOWN in the deciding set gives ASK.
+  - rejoin = NO-MERGE if REJOINFINAL is REFUTED or an S line fails; MERGE if nothing is REFUTED and all S lines hold; ASK on an UNKNOWN in that set.
+  - tsend = MERGE iff rejoin is MERGE, TSENDFINAL is not REFUTED, stage R HOLDS and all S′ lines hold; NO-MERGE if TSENDFINAL or R is REFUTED or an S′ line fails; else ASK.
+  - So a clause that fails only on S′ blocks T-send and leaves rejoin (`rejoin-fix2`) to merge on S's evidence.
 
 ## 9. Not in this session (owed, named)
 
@@ -184,6 +181,7 @@ R1 §5's clauses and §6's witnesses apply on every valid S′ row, with the cha
 
 ## 10. Harness, launch and pins
 
-- **Files** (`tools/l1` on `rejoin-fix3`; round-2 commit `7e6fae2e`, O2s onset sweep `bca737f0`; session-B fixture rows for the O1s s2c server-return test in `tools/l1/fixtures/rejoin/`): `plan_rejoin.py` (session `rejoin-3`, three seats, stage R, jitter, budget), `s_rejoin.py` (the clause changes, `RJFIX`, `FSOVER-REPORT`, `TSEND-ECHO`, `final` with `TSENDFINAL`, `PROMOTION`, `PROMOTION-M`, `M-REFUTED`, `RJFIX`/`CAPFIX` summaries and `MERGE-RULE`), new `s_rejoin_r.py` (stage R), `stub_rows_rejoin.py`, `loopdiag_rejoin.sh`, the PRJ paths of `loopdiag_battery.sh` and `loopdiag_run_all.sh`, tests (`test_plan_rejoin.py`, `test_s_rejoin.py`, new `test_s_rejoin_r.py`, the `rejoin-3/*` cases of `test_stubrun.py`, `test_hermetic_env.py`), `harness_paths.py`. Commits `d0148c89`, `ec336cab`, `394c8d7e`, `f11c76a4`; the sim sweeps (`#[ignore]` tests `vm2_sweep_*` in `raptorpath/tests/sim_rejoin.rs`, test code only) `e584906e`, raw output `scratchpad/vm2sweep/sweep.txt`. Stub path: the 44 `rejoin-3/*` cases of `test_stubrun.py` pass in Docker (`STUBRUN_FULL=1`).
-- **Launch sequence (VM worker):** (1) build B, S and S′ from the three commits of section 2 in three clean checkouts, each with its own fresh target directory and `RUSTFLAGS` unset: `cd raptorpath && cargo build --release --locked --bin raptorpath`; check `git rev-parse HEAD` in each and that the three shas differ; (2) rehearsal `LD_PLAN=rejoin-3 LD_REHEARSE=1 LD_BIN_PREBUILT_{B,M,S}=… LD_HARD=$(( $(date +%s) + 8400 ))`: records `BINSHA.txt`, `AMENDMENT-REJOIN.txt` (the draws) and `REALTC-PASS`, smokes every (stage, arm); (3) session `LD_PLAN=rejoin-3 LD_REHEARSAL_RUN=<rehearsal dir> LD_BIN_PREBUILT_{B,M,S}=<same files> LD_BIN_SHA_{B,M,S}=<BINSHA.txt> LD_HARD=$(( $(date +%s) + 16800 ))`. No `RWM_*` env on any launch.
-- **Pins to fill at the rehearsal:** the three VM shas, the tools-manifest hash, the realised draws. Nothing else changes after the freeze.
+- **Files** (`tools/l1` on `rejoin-fix3`; round-2 commit `7e6fae2e`, round 3 (S scored at full n, two labels per stage) `83c5fb73` and `9a796f64`, O2s onset sweep `bca737f0`; session-B fixture rows for the O1s s2c server-return test in `tools/l1/fixtures/rejoin/`): `plan_rejoin.py` (session `rejoin-3`, three seats, stage R, jitter, budget), `s_rejoin.py` (the clause changes, `RJFIX`, `FSOVER-REPORT`, `TSEND-ECHO`, `final` with `TSENDFINAL`, `PROMOTION`, `PROMOTION-M`, `M-REFUTED`, `RJFIX`/`CAPFIX` summaries and `MERGE-RULE`), new `s_rejoin_r.py` (stage R), `stub_rows_rejoin.py`, `loopdiag_rejoin.sh`, the PRJ paths of `loopdiag_battery.sh` and `loopdiag_run_all.sh`, tests (`test_plan_rejoin.py`, `test_s_rejoin.py`, new `test_s_rejoin_r.py`, the `rejoin-3/*` cases of `test_stubrun.py`, `test_hermetic_env.py`), `harness_paths.py`. Commits `d0148c89`, `ec336cab`, `394c8d7e`, `f11c76a4`; the sim sweeps (`#[ignore]` tests `vm2_sweep_*` in `raptorpath/tests/sim_rejoin.rs`, test code only) `e584906e`, raw output `scratchpad/vm2sweep/sweep.txt`. Stub path: the 46 `rejoin-3/*` cases of `test_stubrun.py` pass in Docker (`STUBRUN_FULL=1`).
+- **VM seats (built, each in a clean target dir under `~/rj3seats`, installed as prebuilt seats from `~/rj3seats/bins/<B|M|S>-raptorpath`):** B `accbe909` → `c83829e6a836164e154cf5562932e5a77bd20046aa3ef7282f35d089b024ffda` (reproduces R1b's); M (S) `a151e9a8` → `648c900d99dd6eec608067808a1ea6b2d214beba4dcf66bd986fffc5ec11fc02`; S (S′) `ae4ec93d` → `4d7bfbed689f57a250b09471a2122ffdceb009aa0f4971431283cfe13d5e7dc5`. The rehearsal records them in `BINSHA.txt`; a mismatch is `ABORT-SEAT` / `ABORT-BUILD`.
+- **Launch sequence (VM worker):** (1) check the three files' sha256 against the values above; (2) rehearsal `LD_PLAN=rejoin-3 LD_REHEARSE=1 LD_BIN_PREBUILT_{B,M,S}=~/rj3seats/bins/{B,M,S}-raptorpath LD_BIN_SHA_{B,M,S}=<the shas above> LD_HARD=$(( $(date +%s) + 8400 ))`: records `BINSHA.txt`, `AMENDMENT-REJOIN.txt` (the draws) and `REALTC-PASS`, smokes every (stage, arm); (3) session `LD_PLAN=rejoin-3 LD_REHEARSAL_RUN=<rehearsal dir> LD_BIN_PREBUILT_{B,M,S}=<same files> LD_BIN_SHA_{B,M,S}=<BINSHA.txt> LD_HARD=$(( $(date +%s) + 17400 ))`. No `RWM_*` env on any launch.
+- **Pins to fill at the rehearsal:** the tools-manifest hash and the realised draws (the three VM shas are given above). Nothing else changes after the freeze.
