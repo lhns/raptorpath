@@ -555,3 +555,36 @@ mod tests {
 
 // Appended last so no existing line moves (release panic locations, sim-engine).
 use crate::clock::ClockElapsed as _;
+
+// T-send (paper §4.4, `control/tsend.rs`): appended last so no existing line moves
+// (release panic locations).
+impl SendRateAnchor {
+    /// The anchor's horizon H = clamp(8·SRTT, 0.5 s, 10 s), seconds.
+    pub fn horizon_s(srtt: Duration) -> f64 {
+        window_s(srtt)
+    }
+
+    /// The windowed MEAN send rate Σ count / Σ Δt (symbols/s) over the buckets closed in
+    /// (now − H, now]. None during a clock-gap quarantine and until those buckets span
+    /// H/4 (the `mean_rate` warm gate); the caller holds its last value.
+    pub fn window_mean(&self, now: Instant, srtt: Duration) -> Option<f64> {
+        if self.in_quarantine(now) {
+            return None;
+        }
+        let h = window_s(srtt);
+        let cutoff = now.checked_sub(Duration::from_secs_f64(h));
+        let (mut c, mut d) = (0u64, 0.0f64);
+        for &(t, n, dt) in self.samples.iter() {
+            if cutoff.is_some_and(|k| t <= k) {
+                continue; // outside (now − H, now] (deque expiry is lazy)
+            }
+            c += n;
+            d += dt;
+        }
+        if d > 0.0 && d >= h / 4.0 {
+            Some(c as f64 / d)
+        } else {
+            None
+        }
+    }
+}

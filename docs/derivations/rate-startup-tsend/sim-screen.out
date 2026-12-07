@@ -1,0 +1,72 @@
+# sim_rate_tsend tsend_screen at ce1632fa (Docker rust:1-slim-bookworm, release, sim+test-seams); RTS and [SIM] lines
+RTS rt_g       tsend=0 seed=42 client_ok virt=10.866s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.667 h_floor=0.000 cap_bound=0.000 cs02=0.2547 cs05=0.2530 cs5e=0.1856 cs_all=0.2160 src2=36130 src5=91094 spare_bind=0.005 end=10.80s
+[SIM] seed=42 outcome=client_ok virt_s=10.658000 wall_s=17.071 events=299679
+RTS rt_g       tsend=1 seed=42 client_ok virt=10.658s first_cap=0.50s x_first=22446 nocap<3.5=false cap_share=1.000 h_floor=1.000 cap_bound=0.000 cs02=0.1822 cs05=0.1845 cs5e=0.1868 cs_all=0.1857 src2=38245 src5=96192 spare_bind=0.005 end=10.50s
+[SIM] seed=7 outcome=client_ok virt_s=10.883000 wall_s=17.320 events=307310
+RTS rt_g       tsend=0 seed=7 client_ok virt=10.883s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.667 h_floor=0.000 cap_bound=0.000 cs02=0.2863 cs05=0.2632 cs5e=0.1800 cs_all=0.2174 src2=35245 src5=90338 spare_bind=0.006 end=10.80s
+[SIM] seed=7 outcome=client_ok virt_s=10.598000 wall_s=17.337 events=299604
+RTS rt_g       tsend=1 seed=7 client_ok virt=10.598s first_cap=0.50s x_first=22423 nocap<3.5=false cap_share=0.950 h_floor=1.000 cap_bound=0.167 cs02=0.1852 cs05=0.1860 cs5e=0.1834 cs_all=0.1847 src2=38208 src5=96094 spare_bind=0.005 end=10.50s
+[SIM] seed=1 outcome=client_ok virt_s=11.004000 wall_s=16.747 events=310753
+RTS rt_g       tsend=0 seed=1 client_ok virt=11.004s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.667 h_floor=0.000 cap_bound=0.167 cs02=0.3303 cs05=0.2878 cs5e=0.1900 cs_all=0.2336 src2=34294 src5=88827 spare_bind=0.006 end=10.80s
+[SIM] seed=1 outcome=client_ok virt_s=10.640000 wall_s=15.544 events=300755
+RTS rt_g       tsend=1 seed=1 client_ok virt=10.640s first_cap=0.50s x_first=22813 nocap<3.5=false cap_share=1.000 h_floor=1.000 cap_bound=0.000 cs02=0.1941 cs05=0.1881 cs5e=0.1941 cs_all=0.1913 src2=38103 src5=96125 spare_bind=0.006 end=10.50s
+[SIM] seed=42 outcome=client_ok virt_s=10.742000 wall_s=16.291 events=301443
+RTS rt_ng      tsend=0 seed=42 client_ok virt=10.742s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.667 h_floor=0.000 cap_bound=0.167 cs02=0.1390 cs05=0.2031 cs5e=0.1952 cs_all=0.1990 src2=40074 src5=95047 spare_bind=1.000 end=10.50s
+[SIM] seed=42 outcome=client_ok virt_s=10.578000 wall_s=16.480 events=296868
+RTS rt_ng      tsend=1 seed=42 client_ok virt=10.578s first_cap=0.50s x_first=22662 nocap<3.5=false cap_share=1.000 h_floor=0.550 cap_bound=0.000 cs02=0.1196 cs05=0.1612 cs5e=0.1997 cs_all=0.1809 src2=40728 src5=98485 spare_bind=1.000 end=10.50s
+[SIM] seed=7 outcome=client_ok virt_s=10.708000 wall_s=19.163 events=302049
+RTS rt_ng      tsend=0 seed=7 client_ok virt=10.708s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.667 h_floor=0.000 cap_bound=0.500 cs02=0.1368 cs05=0.2008 cs5e=0.1890 cs_all=0.1946 src2=40050 src5=95150 spare_bind=1.000 end=10.50s
+[SIM] seed=7 outcome=client_ok virt_s=10.546000 wall_s=16.253 events=297266
+RTS rt_ng      tsend=1 seed=7 client_ok virt=10.546s first_cap=0.50s x_first=22577 nocap<3.5=false cap_share=1.000 h_floor=0.150 cap_bound=0.000 cs02=0.1173 cs05=0.1614 cs5e=0.1919 cs_all=0.1768 src2=40918 src5=98567 spare_bind=1.000 end=10.20s
+[SIM] seed=1 outcome=client_ok virt_s=10.759000 wall_s=19.384 events=302012
+RTS rt_ng      tsend=0 seed=1 client_ok virt=10.759s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.667 h_floor=0.000 cap_bound=0.167 cs02=0.1373 cs05=0.2053 cs5e=0.2015 cs_all=0.2033 src2=40328 src5=95104 spare_bind=1.000 end=10.50s
+[SIM] seed=1 outcome=client_ok virt_s=10.570000 wall_s=20.788 events=296952
+RTS rt_ng      tsend=1 seed=1 client_ok virt=10.570s first_cap=0.50s x_first=22697 nocap<3.5=false cap_share=1.000 h_floor=0.250 cap_bound=0.167 cs02=0.1151 cs05=0.1595 cs5e=0.2020 cs_all=0.1813 src2=41071 src5=98739 spare_bind=1.000 end=10.50s
+[SIM] seed=42 outcome=client_ok virt_s=8.695000 wall_s=9.759 events=208384
+RTS au_g       tsend=0 seed=42 client_ok virt=8.695s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.588 h_floor=0.000 cap_bound=0.000 cs02=0.0120 cs05=0.0121 cs5e=0.0116 cs_all=0.0119 src2=19615 src5=49106 spare_bind=0.994 end=8.50s
+[SIM] seed=42 outcome=client_ok virt_s=8.695000 wall_s=7.987 events=208384
+RTS au_g       tsend=1 seed=42 client_ok virt=8.695s first_cap=0.50s x_first=9938 nocap<3.5=false cap_share=1.000 h_floor=1.000 cap_bound=0.000 cs02=0.0120 cs05=0.0121 cs5e=0.0116 cs_all=0.0119 src2=19615 src5=49106 spare_bind=0.994 end=8.50s
+[SIM] seed=7 outcome=client_ok virt_s=8.703000 wall_s=7.877 events=208924
+RTS au_g       tsend=0 seed=7 client_ok virt=8.703s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.588 h_floor=0.000 cap_bound=0.000 cs02=0.0122 cs05=0.0123 cs5e=0.0115 cs_all=0.0120 src2=19569 src5=49054 spare_bind=1.000 end=8.50s
+[SIM] seed=7 outcome=client_ok virt_s=8.704000 wall_s=8.354 events=208948
+RTS au_g       tsend=1 seed=7 client_ok virt=8.704s first_cap=0.50s x_first=10321 nocap<3.5=false cap_share=1.000 h_floor=1.000 cap_bound=0.000 cs02=0.0122 cs05=0.0123 cs5e=0.0117 cs_all=0.0120 src2=19569 src5=49073 spare_bind=0.996 end=8.50s
+[SIM] seed=1 outcome=client_ok virt_s=8.707000 wall_s=7.947 events=208992
+RTS au_g       tsend=0 seed=1 client_ok virt=8.707s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.588 h_floor=0.000 cap_bound=0.000 cs02=0.0123 cs05=0.0123 cs5e=0.0131 cs_all=0.0126 src2=19558 src5=49059 spare_bind=1.000 end=8.50s
+[SIM] seed=1 outcome=client_ok virt_s=8.734000 wall_s=7.999 events=209133
+RTS au_g       tsend=1 seed=1 client_ok virt=8.734s first_cap=0.50s x_first=10312 nocap<3.5=false cap_share=1.000 h_floor=1.000 cap_bound=0.000 cs02=0.0122 cs05=0.0125 cs5e=0.0133 cs_all=0.0128 src2=19560 src5=49042 spare_bind=1.000 end=8.50s
+[SIM] seed=42 outcome=client_ok virt_s=9.529000 wall_s=9.274 events=228161
+RTS au_ng      tsend=0 seed=42 client_ok virt=9.529s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.611 h_floor=0.000 cap_bound=0.000 cs02=0.1076 cs05=0.1227 cs5e=0.1205 cs_all=0.1217 src2=18397 src5=45060 spare_bind=1.000 end=9.20s
+[SIM] seed=42 outcome=client_ok virt_s=9.446000 wall_s=9.076 events=226074
+RTS au_ng      tsend=1 seed=42 client_ok virt=9.446s first_cap=0.50s x_first=10561 nocap<3.5=false cap_share=0.944 h_floor=0.889 cap_bound=0.000 cs02=0.0891 cs05=0.1032 cs5e=0.1205 cs_all=0.1111 src2=18598 src5=45717 spare_bind=1.000 end=9.20s
+[SIM] seed=7 outcome=client_ok virt_s=9.453000 wall_s=9.580 events=226232
+RTS au_ng      tsend=0 seed=7 client_ok virt=9.453s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.611 h_floor=0.000 cap_bound=0.000 cs02=0.1001 cs05=0.1142 cs5e=0.1090 cs_all=0.1118 src2=18479 src5=45461 spare_bind=1.000 end=9.20s
+[SIM] seed=7 outcome=client_ok virt_s=9.393000 wall_s=11.388 events=224852
+RTS au_ng      tsend=1 seed=7 client_ok virt=9.393s first_cap=0.50s x_first=10469 nocap<3.5=false cap_share=1.000 h_floor=0.278 cap_bound=0.000 cs02=0.0847 cs05=0.1017 cs5e=0.1090 cs_all=0.1050 src2=18715 src5=45878 spare_bind=1.000 end=9.20s
+[SIM] seed=1 outcome=client_ok virt_s=9.556000 wall_s=11.121 events=228619
+RTS au_ng      tsend=0 seed=1 client_ok virt=9.556s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.579 h_floor=0.000 cap_bound=0.000 cs02=0.0967 cs05=0.1271 cs5e=0.1228 cs_all=0.1251 src2=18625 src5=44925 spare_bind=1.000 end=9.50s
+[SIM] seed=1 outcome=client_ok virt_s=9.439000 wall_s=10.810 events=225976
+RTS au_ng      tsend=1 seed=1 client_ok virt=9.439s first_cap=0.50s x_first=10640 nocap<3.5=false cap_share=1.000 h_floor=0.000 cap_bound=0.000 cs02=0.0824 cs05=0.1031 cs5e=0.1195 cs_all=0.1105 src2=18828 src5=45807 spare_bind=1.000 end=9.20s
+[SIM] seed=42 outcome=client_ok virt_s=10.842000 wall_s=20.100 events=330870
+RTS rt_main    tsend=0 seed=42 client_ok virt=10.842s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.667 h_floor=0.000 cap_bound=0.000 cs02=0.1171 cs05=0.1829 cs5e=0.1845 cs_all=0.1838 src2=36476 src5=92562 spare_bind=0.000 end=10.80s
+[SIM] seed=42 outcome=client_ok virt_s=10.725000 wall_s=17.830 events=328171
+RTS rt_main    tsend=1 seed=42 client_ok virt=10.725s first_cap=0.50s x_first=12832 nocap<3.5=false cap_share=1.000 h_floor=0.095 cap_bound=0.000 cs02=0.0956 cs05=0.1518 cs5e=0.1901 cs_all=0.1721 src2=37195 src5=94889 spare_bind=0.000 end=10.50s
+[SIM] seed=7 outcome=client_ok virt_s=10.820000 wall_s=18.865 events=329621
+RTS rt_main    tsend=0 seed=7 client_ok virt=10.820s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.667 h_floor=0.000 cap_bound=0.000 cs02=0.0957 cs05=0.1780 cs5e=0.1859 cs_all=0.1823 src2=37177 src5=92712 spare_bind=0.000 end=10.80s
+[SIM] seed=7 outcome=client_ok virt_s=10.713000 wall_s=24.314 events=328044
+RTS rt_main    tsend=1 seed=7 client_ok virt=10.713s first_cap=0.50s x_first=11963 nocap<3.5=false cap_share=1.000 h_floor=0.333 cap_bound=0.167 cs02=0.1070 cs05=0.1532 cs5e=0.1847 cs_all=0.1699 src2=36450 src5=94559 spare_bind=0.000 end=10.50s
+[SIM] seed=1 outcome=client_ok virt_s=10.848000 wall_s=21.390 events=331422
+RTS rt_main    tsend=0 seed=1 client_ok virt=10.848s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.667 h_floor=0.000 cap_bound=0.333 cs02=0.1336 cs05=0.1924 cs5e=0.1855 cs_all=0.1886 src2=36009 src5=91906 spare_bind=0.000 end=10.80s
+[SIM] seed=1 outcome=client_ok virt_s=10.728000 wall_s=21.446 events=328847
+RTS rt_main    tsend=1 seed=1 client_ok virt=10.728s first_cap=0.50s x_first=12788 nocap<3.5=false cap_share=1.000 h_floor=0.381 cap_bound=0.000 cs02=0.1134 cs05=0.1576 cs5e=0.1901 cs_all=0.1748 src2=36679 src5=94487 spare_bind=0.000 end=10.50s
+[SIM] seed=42 outcome=client_ok virt_s=8.876000 wall_s=12.124 events=215367
+RTS bulk_main  tsend=0 seed=42 client_ok virt=8.876s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.556 h_floor=0.000 cap_bound=0.000 cs02=0.0105 cs05=0.0113 cs5e=0.0107 cs_all=0.0110 src2=17950 src5=47479 spare_bind=0.000 end=8.80s
+[SIM] seed=42 outcome=client_ok virt_s=8.876000 wall_s=11.259 events=215367
+RTS bulk_main  tsend=1 seed=42 client_ok virt=8.876s first_cap=0.50s x_first=6183 nocap<3.5=false cap_share=0.944 h_floor=0.889 cap_bound=0.000 cs02=0.0105 cs05=0.0113 cs5e=0.0107 cs_all=0.0110 src2=17950 src5=47479 spare_bind=0.000 end=8.80s
+[SIM] seed=7 outcome=client_ok virt_s=8.926000 wall_s=8.751 events=215524
+RTS bulk_main  tsend=0 seed=7 client_ok virt=8.926s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.588 h_floor=0.000 cap_bound=0.000 cs02=0.0110 cs05=0.0115 cs5e=0.0109 cs_all=0.0112 src2=17841 src5=47406 spare_bind=0.000 end=8.80s
+[SIM] seed=7 outcome=client_ok virt_s=8.926000 wall_s=7.570 events=215524
+RTS bulk_main  tsend=1 seed=7 client_ok virt=8.926s first_cap=0.50s x_first=6025 nocap<3.5=false cap_share=1.000 h_floor=1.000 cap_bound=0.000 cs02=0.0110 cs05=0.0115 cs5e=0.0109 cs_all=0.0112 src2=17841 src5=47406 spare_bind=0.000 end=8.80s
+[SIM] seed=1 outcome=client_ok virt_s=8.881000 wall_s=7.972 events=215823
+RTS bulk_main  tsend=0 seed=1 client_ok virt=8.881s first_cap=4.00s x_first=NaN nocap<3.5=true cap_share=0.556 h_floor=0.000 cap_bound=0.000 cs02=0.0105 cs05=0.0112 cs5e=0.0126 cs_all=0.0118 src2=18063 src5=47612 spare_bind=0.000 end=8.80s
+[SIM] seed=1 outcome=client_ok virt_s=8.881000 wall_s=9.706 events=215823
+RTS bulk_main  tsend=1 seed=1 client_ok virt=8.881s first_cap=0.50s x_first=6420 nocap<3.5=false cap_share=0.944 h_floor=0.111 cap_bound=0.000 cs02=0.0105 cs05=0.0112 cs5e=0.0126 cs_all=0.0118 src2=18063 src5=47612 spare_bind=0.000 end=8.80s
