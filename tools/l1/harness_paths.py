@@ -303,8 +303,9 @@ HARNESS_PATHS = {
 
 # The off-Bulk guard (guard-offbulk.md; loopdiag_offbulk.sh): its stub-run paths, kept apart from HARNESS_PATHS (test_harness_paths.py pins that table's plan set and path kinds). test_stubrun.py runs and checks both tables.
 OFFBULK_PATHS = {
-    "offbulk-1": ("rehearse", "rejoin-a", "rejoin-a-active", "rejoin-a-fsover", "rejoin-a-seat-bad", "order-random", "scrub-default-off", "scrub-default-off-mutant", "full", "tloss", "blind", "trade", "identity", "identical", "default-off", "budget", "hard-far", "pin-missing", "reg-missing", "seam-without-marker", "rehearsal-missing", "rehearsal-sha-mismatch", "seat-no-gauge", "aa", "aa-unflagged", "aa-mismatch"),
-    "offbulk-2": ("rehearse", "full", "rehearse-rejoin-a", "rejoin-a", "order-missing", "order-sha-mismatch", "rehearse-batch", "batch", "batch-s1fail", "batch-blind-member", "rehearse-batch-windows", "rehearse-batch-nowire", "batch-windows", "batch-windows-bad", "aa-batch", "confirm-aa"),
+    "offbulk-1": ("rehearse", "rejoin-a", "rejoin-a-active", "rejoin-a-fsover", "rejoin-a-seat-bad", "order-random", "scrub-default-off", "scrub-default-off-mutant", "full", "tloss", "blind", "trade", "identity", "identical", "default-off", "budget", "hard-far", "pin-missing", "reg-missing", "seam-without-marker", "rehearsal-missing", "rehearsal-sha-mismatch", "seat-no-gauge", "aa", "aa-unflagged", "aa-mismatch", "b2-rehearse", "b2-rehearse-red", "b2-full"),
+    "offbulk-2": ("rehearse", "full", "rehearse-rejoin-a", "rejoin-a", "order-missing", "order-sha-mismatch", "rehearse-batch", "batch", "batch-s1fail", "batch-blind-member", "rehearse-batch-windows", "rehearse-batch-nowire", "batch-windows", "batch-windows-bad", "aa-batch", "confirm-aa", "b2-full"),
+    "offbulk-3": ("b2-full",),
 }
 
 # The stack promotion guard (reg-bbr-stack-promotion.md; loopdiag_stack.sh): kept apart from HARNESS_PATHS and OFFBULK_PATHS (their plan sets are pinned). Plan -> path names, every one executed by test_stubrun.py.
