@@ -341,6 +341,7 @@ FAST_PATCHES = [
     ("place46_parse.py", "EXPECT_ROWS46 = 22 ", "EXPECT_ROWS46 = 8 ", 1),
     ("plan_rejoin.py", "N_R = 12  ", "N_R = 3  ", 1),
     ("plan_rejoin.py", "N_O2_S1 = 12  ", "N_O2_S1 = 3  ", 1),
+    ("plan_rejoin.py", "N_O2_S99 = 6  ", "N_O2_S99 = 2  ", 1),
     ("plan_rejoin.py", "N_O2_M = 6  ", "N_O2_M = 2  ", 1),
     ("plan_rejoin.py", "N_O2_B = 6  ", "N_O2_B = 1  ", 1),
     ("plan_rejoin.py", "N_O2S = 6  ", "N_O2S = 2  ", 1),
@@ -3928,8 +3929,8 @@ RJSTAGES = ("r", "o2", "o2s", "o1s", "o1v")      # the table stages (batteries);
 RJOUT = RJSTAGES[1:]
 NL = chr(10)
 RJPLAN = {"r": "rjR", "o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s", "o1v": "rjO1v"}
-RJROWS = {"r": 48, "o2": 24, "o2s": 18, "o1s": 24, "o1v": 12} if FULL else {"r": 12, "o2": 6, "o2s": 6, "o1s": 8, "o1v": 6}
-RJSMOKE = {"r": 4, "o2": 3, "o2s": 3, "o1s": 6, "o1v": 3}
+RJROWS = {"r": 48, "o2": 30, "o2s": 18, "o1s": 24, "o1v": 12} if FULL else {"r": 12, "o2": 8, "o2s": 6, "o1s": 8, "o1v": 6}
+RJSMOKE = {"r": 4, "o2": 4, "o2s": 3, "o1s": 6, "o1v": 3}
 BIN_RJ_COMMON = "#!/bin/sh\n# stub engine binary of seat %s\n# RWM_STORE\n# RWM_PERF_RATE_MBIT offered-load pacing ACTIVE\n"
 RJ_ONLY = "# [RJ] unread_dropped rj_bytes displaced: (the rejoin readout)\n"
 TSEND_ONLY = "# [SPAN] tsend=x (the T-send gauge)\n"
@@ -3988,7 +3989,8 @@ def caseRJ(plan, path):
         bad = {"void-no-outage": "nodeath@0:SR1", "void-short": "short@0:SR1", "void-stall": "stall@0:SR1", "void-harness": "rc127@0:SR1", "session-died": "died@0:SR1", "refuted": "lateback@0:SR1", "not-shown": "stall@0-6:SR1",
                "guard-blind": "nodeath@0-20:SR1", "early-crash": "early@0:SR1", "void-machine": "gateleak@0:SR1",
                "o1v-base-dies": "diedin@0-9:o1v/B", "o1v-refuted": "noback@0:o1v/S", "o1v-revival": "revive@0-9:o1v/S",
-               "r-refuted": "rslow@0-11:r/S", "r-void-witness": "latersat@0:r/S", "fix-witness-live": "cands2@0:SR1"}      # o1v-base-dies: every o1v B session dies inside the blackout (the flip's expected BASE death); o1v-refuted: the first o1v S row's legs never come back; the counter is 0-based: @0 = the first SR1 invocation of the pass
+               "r-refuted": "rslow@0-11:r/S", "r-void-witness": "latersat@0:r/S", "fix-witness-live": "cands2@0:SR1",
+               "o2s-client-never-died": "cnodie@0-9:o2s/S", "merge-as-fix2": "cpuhigh@0-11:r/S", "capfix-live": "fsover@0-9:o1v/B"}      # o1v-base-dies: every o1v B session dies inside the blackout (the flip's expected BASE death); o1v-refuted: the first o1v S row's legs never come back; the counter is 0-based: @0 = the first SR1 invocation of the pass
         if path in bad:
             extra["STUB_BADRJ"] = bad[path]
         if path == "truncated":
@@ -4009,7 +4011,7 @@ def caseRJ(plan, path):
         if path == "no-rehearsal-run":
             extra["LD_REQUIRE_REHEARSAL"] = "1"
         if path in ("full", "refuted", "session-died", "not-shown", "guard-blind", "early-crash", "scorer-fault", "truncated", "abort-budget", "rehearsal-incomplete", "o1v-base-dies", "o1v-refuted", "o1v-revival", "pin-mismatch", "draw-mismatch",
-                    "r-refuted", "r-void-witness", "fix-witness-live") or path.startswith(("void-", "t-")):
+                    "r-refuted", "r-void-witness", "fix-witness-live", "o2s-client-never-died", "merge-as-fix2", "capfix-live") or path.startswith(("void-", "t-")):
             # the rehearsal's run dir a launch needs (ABORT-REHEARSAL-RJ otherwise): every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt with the seat shas, the stub's REALTC-SKIPPED
             rd = os.path.join(root, "rehearsal-run")
             for st in STG:
@@ -4081,7 +4083,7 @@ def caseRJ(plan, path):
                     spec = prj.armspec(RJPLAN[st], cell, arm, _sd, _rp)
                     rate = "unset" if st == "r" else "6"
                     blk = "unset" if spec[3] == "-" else spec[3]
-                    want_calls.append(f"{spec[2]} {spec[0]} {prj.CELL_MODE[cell]} timeout={spec[1]} rate={rate} reliable=unset blackout={blk} diag=1 bin=slot-{prj.slot_map(st, grp)[arm]} seat={prj.arm_seat(arm)} " + ("gate=0 cc=bbr" if prj.arm_gate(arm) else "DEFAULT"))
+                    want_calls.append(f"{spec[2]} {spec[0]} {prj.CELL_MODE[cell]} timeout={spec[1]} rate={rate} reliable={'0' if arm == 'SR99' else 'unset'} blackout={blk} diag=1 bin=slot-{prj.slot_map(st, grp)[arm]} seat={prj.arm_seat(arm)} " + ("gate=0 cc=bbr" if prj.arm_gate(arm) else "DEFAULT"))
             check(f"{tag}: the battery hands the driver each arm's registered row: bytes (100 MB at stage R, 110 s / 75 s / 90 s at 6 Mbit), hint, mode, timeout (150 s at stage R), RWM_PERF_RATE_MBIT=6 at the outage stages and NONE at stage R, RWM_BLACKOUT (leg:dir:onset:dur, the row's jittered pair) at the outage stages and NONE at stage R, RWM_QUIC_CC=bbr RWM_HOFF_GATE=0 on stage R's BL / SL only (every other row runs the shipped default), the arm's seat binary run from the group's randomised slot (slot-j of plan_rejoin.slot_map, the seat read off the binary's text)",
                   sorted(calls) == sorted(want_calls), sorted(set(calls) ^ set(want_calls)))
             tsm = txt67(sd["t"], "smoke.log")
@@ -4154,7 +4156,7 @@ def caseRJ(plan, path):
                   all(r["status"] == "VALID" for st in RJSTAGES for r in led[st]) and sum(repl.values()) == 0 and all(stage[st].group(1) == "HOLDS" for st in RJSTAGES) and final and final.group(1) == "HOLDS"
                   and all("BLK-KEPT" in lg[st] for st in RJOUT) and "BLK-KEPT" not in lg["r"] and "REJOINCLAUSE stage=o2 arm=SR1" in sc["o2"] and "REJOINCLAUSE stage=r goodput_median=ok" in sc["r"], (final and final.group(0), [stage[st].group(1) for st in RJSTAGES]))
             check(f"{tag}: the session lines: TSENDFINAL HOLDS r=HOLDS, RJFIX-SUMMARY (GUARD-BLIND on every clean outage stage), PROMOTION L1-L4 HOLD, MERGE-RULE rejoin=MERGE tsend=MERGE; the per-stage FSOVER-REPORT / TSEND-ECHO / RJFIX lines are in the stage score files",
-                  "TSENDFINAL HOLDS r=HOLDS" in sc_all and "RJFIX-SUMMARY o2=GUARD-BLIND o2s=GUARD-BLIND o1s=GUARD-BLIND o1v=GUARD-BLIND" in sc_all and all(f"PROMOTION L{k} HOLDS" in sc_all for k in (1, 2, 3, 4)) and "MERGE-RULE rejoin=MERGE tsend=MERGE" in sc_all
+                  "TSENDFINAL HOLDS r=HOLDS" in sc_all and "RJFIX-SUMMARY o2=GUARD-BLIND o2s=GUARD-BLIND o1s=GUARD-BLIND o1v=GUARD-BLIND" in sc_all and "CAPFIX-SUMMARY o2=GUARD-BLIND o2s=GUARD-BLIND o1s=GUARD-BLIND o1v=GUARD-BLIND" in sc_all and all(f"PROMOTION L{k} HOLDS" in sc_all and f"PROMOTION-M L{k} HOLDS" in sc_all for k in (1, 2, 3, 4)) and "MERGE-RULE rejoin=MERGE tsend=MERGE" in sc_all
                   and all(x in sc[st] for st in RJOUT for x in ("RJFIX stage=" + st, "FSOVER-REPORT stage=" + st, "TSEND-ECHO stage=" + st)) and "RSTAGE goodput" in sc["r"], sc_all[-900:])
             import plan_rejoin as prj2      # the jitter is a function of (stage, arm, rep), not of the fast mode's counts: the blackout every outage row was driven with is armspec's for ITS rep (a battery call that dropped the rep would give every row rep 1's)
             want_blk = sorted(prj2.armspec(RJPLAN[st], r["cell"], r["arm"], r["seed"], r["rep"])[3] for st in RJOUT for r in led[st])
@@ -4180,13 +4182,23 @@ def caseRJ(plan, path):
                   sum(1 for r in led["r"] if r["status"] == "VOID-WITNESS") == 1 and repl["r"] == 1 and "VOID-WITNESS=1" in voids["r"].group(1) and "slots_replaced=1" in voids["r"].group(1) and stage["r"].group(1) == "HOLDS" and final and final.group(1) == "HOLDS"
                   and all(sum(1 for r in led[st] if r["status"] != "VALID") == 0 for st in RJOUT), (voids["r"] and voids["r"].group(1), [r["status"] for r in led["r"]]))
         if path == "r-refuted":
-            check(f"{tag}: every stage R S row runs at 0.7 x its goodput: REJOINSTAGE r REFUTED (both goodput clauses named), the outage stages HOLD, REJOINFINAL HOLDS (stage R is the T-send claim, not a rejoin stage), TSENDFINAL REFUTED, PROMOTION L2 FAILS, MERGE-RULE rejoin=NO-MERGE tsend=NO-MERGE; a REFUTED verdict is not a failed session (rc 0)",
+            check(f"{tag}: every stage R S row runs at 0.7 x its goodput: REJOINSTAGE r REFUTED (both goodput clauses named), the outage stages HOLD, REJOINFINAL HOLDS (stage R is the T-send claim, not a rejoin stage), TSENDFINAL REFUTED, PROMOTION L2 FAILS on S while PROMOTION-M holds, MERGE-RULE rejoin=MERGE-AS-FIX2 tsend=NO-MERGE; a REFUTED verdict is not a failed session (rc 0)",
                   stage["r"].group(1) == "REFUTED" and "goodput_median=FAIL" in sc["r"] and "goodput_paired=FAIL" in sc["r"] and all(stage[st].group(1) == "HOLDS" for st in RJOUT) and final and final.group(1) == "HOLDS" and "TSENDFINAL REFUTED r=REFUTED" in sc_all and "PROMOTION L2 FAILS" in sc_all
-                  and "MERGE-RULE rejoin=NO-MERGE tsend=NO-MERGE" in sc_all and done_ok, (stage["r"].group(1), sc_all[-700:]))
+                  and "MERGE-RULE rejoin=MERGE-AS-FIX2 tsend=NO-MERGE" in sc_all and done_ok, (stage["r"].group(1), sc_all[-700:]))
         if path == "fix-witness-live":
             check(f"{tag}: the first SR1 row's client [RJ] shows cands:2 (a second rejoin candidate): the o2 RJFIX witness reads LIVE with cands_max=2 and the row counted, RJFIX-SUMMARY o2=LIVE (the other stages GUARD-BLIND), the label and the MERGE-RULE are untouched (reported, not a clause)",
-                  re.search(r"^RJFIX stage=o2 witness=LIVE cands_max=2 rows_cands_ge2=1/\d+ displaced_sum=0$", sc["o2"], re.M) is not None and "RJFIX-SUMMARY o2=LIVE o2s=GUARD-BLIND o1s=GUARD-BLIND o1v=GUARD-BLIND" in sc_all and stage["o2"].group(1) == "HOLDS" and final and final.group(1) == "HOLDS"
+                  re.search(r"^RJFIX stage=o2 witness=LIVE cands_max=2 rows_cands_ge2=1/\d+ cands2_at=[\d.]+ displaced_sum=0$", sc["o2"], re.M) is not None and "RJFIX-SUMMARY o2=LIVE o2s=GUARD-BLIND o1s=GUARD-BLIND o1v=GUARD-BLIND" in sc_all and stage["o2"].group(1) == "HOLDS" and final and final.group(1) == "HOLDS"
                   and "MERGE-RULE rejoin=MERGE tsend=MERGE" in sc_all and all(f"stage={st} witness=GUARD-BLIND" in sc[st] for st in ("o2s", "o1s", "o1v")), (sc["o2"][-500:], sc_all[-500:]))
+        if path == "o2s-client-never-died":
+            ro = [r for r in led["o2s"] if r["arm"] == "S"]
+            check(f"{tag}: every o2s S row's client never dies (no [RJ] death, np_act never drops): the rows are VALID, `deaths` and `swap` are not asked of the client, the stage HOLDS (the server dies once and swaps), the REJOINROW lines say `c[never died`, REJOINFINAL HOLDS",
+                  ro and all(r["status"] == "VALID" and r["verdict"] == "PASS" and r["rep_vals"]["client_never_died"] is True for r in ro) and stage["o2s"].group(1) == "HOLDS" and "c[never died" in sc["o2s"] and final and final.group(1) == "HOLDS", (stage["o2s"].group(1), sc["o2s"][-500:]))
+        if path == "merge-as-fix2":
+            check(f"{tag}: S's client CPU is 1.4 x BL's in every stage R group (L1 FAILS on S), stage R still HOLDS, M holds every leg: MERGE-RULE rejoin=MERGE-AS-FIX2 tsend=NO-MERGE, REJOINFINAL HOLDS",
+                  stage["r"].group(1) == "HOLDS" and "PROMOTION L1 FAILS" in sc_all and "PROMOTION-M L1 HOLDS" in sc_all and "MERGE-RULE rejoin=MERGE-AS-FIX2 tsend=NO-MERGE" in sc_all and final and final.group(1) == "HOLDS", sc_all[-900:])
+        if path == "capfix-live":
+            check(f"{tag}: the o1v B rows (whose client dies at N = 1) read fs_over > 0 while every S row reads 0: CAPFIX o1v LIVE and CAPFIX-SUMMARY o1v=LIVE; the B rows' fs_over is only reported, the stage HOLDS, the merge rule is untouched",
+                  re.search(r"^CAPFIX stage=o1v witness=LIVE b_rows=\d+ b_fs_over=\d+ ", sc["o1v"], re.M) is not None and "CAPFIX-SUMMARY o2=GUARD-BLIND o2s=GUARD-BLIND o1s=GUARD-BLIND o1v=LIVE" in sc_all and stage["o1v"].group(1) == "HOLDS" and "MERGE-RULE rejoin=MERGE tsend=MERGE" in sc_all, (sc["o1v"][-500:], sc_all[-500:]))
         if path == "o1v-revival":
             check(f"{tag}: every o1v S row returns by revival (gen 0, swaps 0, deaths 1, the return holding at both ends): the stage HOLDS (the old swap clause would have REFUTED it), the REJOINROW lines say via=c:revival,s:revival, REJOINFINAL HOLDS",
                   stage["o1v"].group(1) == "HOLDS" and "via=c:revival,s:revival" in sc["o1v"] and final and final.group(1) == "HOLDS" and all(r["status"] == "VALID" for r in led["o1v"]), (stage["o1v"].group(1), sc["o1v"][-500:]))

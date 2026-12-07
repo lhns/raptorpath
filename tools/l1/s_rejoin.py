@@ -61,6 +61,7 @@ import json
 import math
 import os
 import re
+import datetime
 import statistics
 import sys
 
@@ -111,6 +112,7 @@ RE_PLEG = re.compile(r"\bp(\d+):infl=\d+/sinfl=\d+/bdp(\d+)\(cap\d+\)")      # a
 RE_EST = re.compile(r"\best=(\w)")
 BBR_RS_ECHO = "burst-robust BBR"
 STOCK_ECHO = "quinn congestion controller: BBR"      # transport/quic.rs, QuicCcMode::Bbr (machine_witness.STOCK)
+FREE_RETURN_SERVER = ("o1s", "s2c")      # (stage, direction): the server end alone is read with the free return when it dies (witnessed by its own [RJ] death)
 FREE_RETURN_CELL = ("o1s", "c2s")      # (stage, direction): the cell whose dead window is one server tick (D - H = 2 s): the [RJ] death witnesses the outage, np_act is read for the return only
 
 
@@ -203,6 +205,35 @@ def parse_blk(text):
         except (KeyError, ValueError):
             e["abort"] = e["abort"] or "unreadable-stamp"
     return e
+
+
+RE_LOGT = re.compile(r"(\d{4}-\d\d-\d\dT[\d:.]+)Z\s+(\w+) (\S+): (.*)")      # an engine log line: `<UTC time>Z  LEVEL target: message`
+
+
+def _log_wall(s):
+    """The wall clock (epoch seconds) of an engine log timestamp (UTC, 6 fractional digits)."""
+    d, _, f = s.partition(".")
+    return datetime.datetime.strptime(d, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc).timestamp() + (float("0." + f) if f else 0.0)
+
+
+def client_timeout_wall(cli, after_wall):
+    """The wall time of the first `path timed out` line (the engine's own death verdict) in the client log at or after `after_wall`, else None. Store-cap lines are not verdicts."""
+    for ln in ANSI.sub("", cli or "").splitlines():
+        m = RE_LOGT.match(ln.strip())
+        if m and "timed out" in m.group(4) and "store-cap" not in m.group(4):
+            w = _log_wall(m.group(1))
+            if w >= after_wall:
+                return w
+    return None
+
+
+def phase_from_stamps(cli, b):
+    """Where the restore falls on the client's attempt grid: (the injector's restore wall - the engine's own death-verdict wall) mod T_a, the time from the last attempt start before the restore (rvB/tl.py's
+    `phase(te-last_start)`). It reads the engine's log line and the injector's stamp, not the lagging [RJ] print (up to 0.2 s late on the client, a whole 2 s tick on the server). None where either is missing."""
+    if not b["on"] or not b["off"]:
+        return None
+    d = client_timeout_wall(cli, b["on"][0]["before"] - 1.0)
+    return None if d is None else round((b["off"][0]["after"] - d) % T_A_S, 3)
 
 
 def offset(stamps):
@@ -435,8 +466,9 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     if completed and row_end < onset_p + dur_p + SHORT_MARGIN_S:
         return void("VOID-SHORT", f"the transfer ended at {row_end:.1f} s, before onset + dur + {SHORT_MARGIN_S:.0f} s = {onset_p + dur_p + SHORT_MARGIN_S:.0f} s")
     free = (stage, direction) == FREE_RETURN_CELL
+    free_s = free or (stage, direction) == FREE_RETURN_SERVER      # the O1s s2c server: its own [RJ] death witnesses its outage, its return is read on the server's 2 s cadence (the cell-wide `free` flag stays off: the client is read normally)
     cv = _end_view(parsed_c, off_c, start, leg, onset, restore, free)
-    sv = _end_view(parsed_s, off_s, start, leg, onset, restore, free)
+    sv = _end_view(parsed_s, off_s, start, leg, onset, restore, free_s)
     ends = {"c": cv, "s": sv}
     st = stalled(cv["diag"], onset)
     if st is not None:
@@ -495,7 +527,18 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         ds = [r["legs"][leg].get("displaced") for r in v["rj"] if leg in r["legs"] and r["legs"][leg].get("displaced") is not None]
         rv[e]["cands"], rv[e]["displaced"] = (max(cs) if cs else None), (ds[-1] if ds else None)      # the most candidates held at once / the candidates given up: None where the build prints neither
     cdied = ends["c"]["died"]
-    row["phase"] = round((restore - cdied["rel"]) % SECOND_TICK_S, 2) if cdied else None      # where the restore falls against the server's 2 s report tick, from the client's death verdict
+    row["phase"] = phase_from_stamps(cli, b)      # where the restore falls on the client's attempt grid: the injector's restore stamp minus the engine's own death-verdict line, modulo T_a (not the lagging [RJ] print)
+    # the rejoin fix's race witness: the first [RJ] line (either end, leg 0) that shows two candidates at once counts ONLY if it comes at or after the restore (a second candidate during the blackout is the blackout's own incomings)
+    c2 = [x for x in (next((r["rel"] for r in ends[e]["rj"] if (r["legs"].get(leg, {}).get("cands") or 0) >= 2), None) for e in "cs") if x is not None]
+    row["cands2_at"] = round(min(c2), 2) if c2 else None
+    row["cands2_post"] = bool(c2) and min(c2) >= restore
+    # the store-cap fix's reading (N = 1: the client's last live path dies): the client's [DIAG] cap on the last line before and the first line after its death verdict (S / M: the [RJ] verdict; B: the first np_act < np line)
+    if stage == "o1v" or (stage, direction) == ("o1s", "s2c"):
+        mk = ends["c"]["died"]["rel"] if ends["c"]["died"] else (ends["c"]["np_drop"][0]["rel"] if ends["c"]["np_drop"] else None)
+        if mk is not None:
+            bef = [d for d in ends["c"]["diag"] if d["rel"] < mk]
+            aft = [d for d in ends["c"]["diag"] if d["rel"] >= mk]
+            rv["capfix"] = {"at": round(mk, 2), "cap_before": bef[-1]["cap"] if bef else None, "cap_after": aft[0]["cap"] if aft else None}
     # the gate witnesses (REPORT only; the stack's gate rows read the same fields) on EVERY row: the gate is the flipped default, so [HOFF] gate=on, hand_bind, fs_over (a STOP on the stack) and the bbr_rs echo are read
     # on each arm; the legacy gate-off arm SG reads gate_on False and no [HOFF] lines
     hs = [parsed_c["hoff"], parsed_s["hoff"]]
@@ -513,13 +556,14 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         cl[name] = {"ok": None if ok is None else bool(ok), "detail": detail}
 
     asked = [e for e in "cs" if ends[e]["died"] is not None]
-    if stage in ("o2", "o1s", "o1v"):
-        # the return is the end's own np_act back to its pre-outage value: an end whose np_act never read the drop (fewer than NP_MIN_LINES lines below it) cannot say (UNKNOWN)
+    if stage in ("o2", "o1s", "o1v", "o2s"):
+        # the return is the end's own np_act back to its pre-outage value: an end whose np_act never read the drop (fewer than NP_MIN_LINES lines below it) cannot say (UNKNOWN). At o2s it is read only for the
+        # server's revival (no `return` clause is put there)
         why, ok, blind = [], True, []
         for e in asked:
             v = ends[e]
             lim = bound + v["gap"]
-            if free:      # the one-tick dead window: no np_act line count is asked (the [RJ] death is the witness); the pre-outage value must be known
+            if free or (e == "s" and free_s):      # the one-tick dead window: no np_act line count is asked (the [RJ] death is the witness); the pre-outage value must be known
                 if v["base_act"] is None:
                     blind.append(f"{e}: no pre-outage [DIAG] line to read np_act's pre-outage value from: the return cannot be read")
                     continue
@@ -536,7 +580,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
                 why.append(f"{e}: np_act back {lag:.2f} s after the restore, bound {bound:.2f} + sampling {v['gap']:.2f}")
             else:
                 ret_end[e] = True
-        put("return", False if not ok else (None if blind else True), "; ".join(why) or "; ".join(blind) or f"asked {''.join(asked)}, np_act back within {bound:.2f} s (+ sampling) of the restore " + ", ".join(f"{e} {rv[e]['back_lag']:.2f}" for e in asked))
+        if stage != "o2s":
+            put("return", False if not ok else (None if blind else True), "; ".join(why) or "; ".join(blind) or f"asked {''.join(asked)}, np_act back within {bound:.2f} s (+ sampling) of the restore " + ", ".join(f"{e} {rv[e]['back_lag']:.2f}" for e in asked))
     if stage == "o2":
         cd = ends["c"]["died"]
         if cd is None:
@@ -593,15 +638,27 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         put("dwell", ok, "; ".join(why) or "dwells " + ", ".join(f"{e} {rv[e]['dwell']:.2f}" for e in asked) + f" s (formula H + delta_tick + 2 RTT = {H_S + 2 * rtt / 1000.0:.2f} + delta_tick, 0 <= delta_tick < {TICK_S:.0f})")
     # the swap witness: required where the cell gives the end its own dial or an incoming; elsewhere the REPORT-only witness (`no rejoin needed` is the sim's truth for the O1s c2s dead end)
     req = pr.swap_ends(stage, direction)
+    expect = pr.death_ends(stage, direction)
+    # O2s: the client may never die (the sim's 4 s lag between the server's verdict and the client's is not reproduced on the VM: the restore can precede the client's verdict) and its leg then lives through the
+    # outage: deaths 0, its leg active at the end of the log. Neither `swap` nor `deaths` is asked of it, its dwell is reported `-`
+    c_alive = False
+    if stage == "o2s":
+        crj, cdg = ends["c"]["rj"], ends["c"]["diag"]
+        cdeaths = crj[-1]["legs"].get(leg, {}).get("deaths", 0) if crj else 0
+        c_alive = ends["c"]["died"] is None and cdeaths == 0 and bool(cdg) and ends["c"]["base_act"] is not None and cdg[-1]["np_act"] >= ends["c"]["base_act"]
+        if c_alive:
+            req = tuple(e for e in req if e != "c")
+            expect = tuple(e for e in expect if e != "c")
+    row["rep_vals"]["client_never_died"] = c_alive
     why, via = [], {}
     for e in req:
         lg = ends[e]["rj"][-1]["legs"].get(leg, {}) if ends[e]["rj"] else {}
         if lg.get("gen", 0) >= 1 and lg.get("swaps", 0) >= 1:
             via[e] = "swap"
-        elif stage == "o1v" and lg.get("gen", 0) == 0 and lg.get("deaths", 0) == 1 and ret_end.get(e) is True:
+        elif (stage == "o1v" or (stage == "o2s" and e == "s")) and lg.get("gen", 0) == 0 and lg.get("deaths", 0) == 1 and ret_end.get(e) is True:
             via[e] = "revival"      # the old connection came back before a rejoin landed: gen 0, one death, the end's return reading holds (the registration's O1v swap-or-revival)
         else:
-            why.append(f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')} (no [RJ] line)" if not ends[e]["rj"] else f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')}, want both >= 1" + (" or a revival (gen 0, deaths 1, the return holding)" if stage == "o1v" else ""))
+            why.append(f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')} (no [RJ] line)" if not ends[e]["rj"] else f"{e}: gen {lg.get('gen')} swaps {lg.get('swaps')}, want both >= 1" + (" or a revival (gen 0, deaths 1, the return holding)" if (stage == "o1v" or (stage == "o2s" and e == "s")) else ""))
     row["rep_vals"]["swap_via"] = via
     if req:
         put("swap", not why, "; ".join(why) or "swap on " + "/".join(req) + ": " + ", ".join(f"{e} via {via[e]}" for e in req))
@@ -610,7 +667,6 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     # deaths: an end expected to die (both ends of O2 / O2s: the sim kills both; the named end of O1s) has exactly 1 [RJ] death on the leg (a second is a REFUTED clause, an end with no [RJ] line
     # did not die); an end not expected to die (the O1s other end) has deaths 0 or no [RJ] line at all (absence is normal, never "never came back").
     why = []
-    expect = pr.death_ends(stage, direction)
     for e in "cs":
         rj = ends[e]["rj"]
         fin = rj[-1]["legs"].get(leg, {}).get("deaths", 0) if rj else 0
@@ -744,8 +800,28 @@ def rjfix_line(stage, rows, seat="S"):
         per_row.append(max(cs) if cs else None)
         disp += sum((rv.get(e) or {}).get("displaced") or 0 for e in "cs")
     read = [c for c in per_row if c is not None]
-    ge2 = sum(1 for c in read if c >= 2)
-    return f"RJFIX{'' if seat == 'S' else '-' + seat} stage={stage} witness={'LIVE' if ge2 else 'GUARD-BLIND'} cands_max={max(read) if read else '-'} rows_cands_ge2={ge2}/{len(val)} displaced_sum={disp}"
+    post = [r for r in val if r.get("cands2_post")]      # a row counts only if its first two-candidate [RJ] line is at or after the restore
+    at = ",".join(str(r["cands2_at"]) for r in post)
+    return (f"RJFIX{'' if seat == 'S' else '-' + seat} stage={stage} witness={'LIVE' if post else 'GUARD-BLIND'} cands_max={max(read) if read else '-'} rows_cands_ge2={len(post)}/{len(val)} "
+            f"cands2_at={at or '-'} displaced_sum={disp}")
+
+
+def capfix_line(stage, rows):
+    """`CAPFIX stage=<s> witness=LIVE|GUARD-BLIND ...` (REPORTED, never a clause): the store-cap fix (the cap must not jump to store_boot_cap when the last live path dies) is exercised where the client's only path dies (N = 1: O1s s2c, O1v).
+    LIVE iff at least one B row whose client dies reads fs_over > 0 (the unfixed fallback burst) while every seat-S row of the stage reads fs_over 0. At the two-leg stages the client's last path never dies: GUARD-BLIND by construction."""
+    if stage not in ("o1s", "o1v"):
+        return f"CAPFIX stage={stage} witness=GUARD-BLIND b_rows=0/0 b_fs_over=0 s_rows=0 s_fs_over=0 (N = 2: the client keeps a live path)"
+    brows = [r for r in rows if r.get("seat") == "B" and (r.get("rep_vals") or {}).get("capfix")]
+    srows = [r for r in rows if r.get("seat") == "S"]
+    bpos = [r for r in brows if _fs_over(r) > 0]
+    spos = [r for r in srows if _fs_over(r) > 0]
+    live = bool(bpos) and bool(srows) and not spos
+    return f"CAPFIX stage={stage} witness={'LIVE' if live else 'GUARD-BLIND'} b_rows={len(brows)} b_fs_over={len(bpos)} s_rows={len(srows)} s_fs_over={len(spos)}"
+
+
+def m_refuted_lines(stage, rows):
+    """`M-REFUTED stage=<s> arm=.. s<seed> r<rep> fails=..` per VALID M row that fails a clause (the middle arm's evidence feeds the merge rule: it is not a label of the stage)."""
+    return [f"M-REFUTED stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} fails={','.join(r['fails'])}" for r in rows if r.get("seat") == "M" and r["status"] == "VALID" and r["fails"]]
 
 
 def tsend_echo_line(stage, rows):
@@ -838,7 +914,12 @@ def _fmt(r):
     for e in "cs":
         x = v.get(e)
         if x:
-            parts.append(f"{e}[died={x['died']} np_back={x['np_back']} lag={x['back_lag']} dwell={x['dwell']} np_drop={x['np_drop_lines']} swap={x['swap']} gen={x['gen']} swaps={x['swaps']} rj_bytes={x['rj_bytes']} cands={x.get('cands')} displaced={x.get('displaced')}]")
+            parts.append(f"{e}[died={x['died']} np_back={x['np_back']} lag={x['back_lag']} dwell={x['dwell'] if x['dwell'] is not None else '-'} np_drop={x['np_drop_lines']} swap={x['swap']} gen={x['gen']} swaps={x['swaps']} rj_bytes={x['rj_bytes']} cands={x.get('cands')} displaced={x.get('displaced')}]")
+    if v.get("client_never_died"):
+        parts.append("c[never died: deaths 0, leg live; swap and deaths not asked, dwell -]")
+    if v.get("capfix"):
+        cf = v["capfix"]
+        parts.append(f"capfix[at={cf['at']} cap_before={cf['cap_before']} cap_after={cf['cap_after']}]")
     if v.get("swap_via"):
         parts.append("via=" + ",".join(f"{e}:{x}" for e, x in sorted(v["swap_via"].items())))
     if v.get("dwell_expected"):
@@ -884,7 +965,7 @@ def score(plan_id, ledger, out=sys.stdout):
     for r in rows:
         gw = r.get("gate_w") or {}
         w(f"REJOINROW stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} status={r['status']} verdict={r['verdict']} fails={','.join(r['fails']) or '-'} unknown={','.join(r.get('unknown', [])) or '-'} "
-          f"onset={r.get('onset_p')} dur={r.get('dur_p')} phase={r['phase'] if r.get('phase') is not None else '-'} "
+          f"onset={r.get('onset_p')} dur={r.get('dur_p')} phase={r['phase'] if r.get('phase') is not None else '-'} cands2_at={r['cands2_at'] if r.get('cands2_at') is not None else '-'} "
           f"hand_bind={gw.get('hand_bind', '-')} fs_over={gw.get('fs_over', '-')} {('why=' + r['void_why']) if r['void_why'] else _fmt(r)}")
         for k, c in r["clauses"].items():
             w(f"REJOINCLAUSE stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} {k}={'ok' if c['ok'] else ('UNKNOWN' if c['ok'] is None else 'FAIL')} {c['detail']}")
@@ -913,6 +994,9 @@ def score(plan_id, ledger, out=sys.stdout):
         label, why = "NOT SHOWN", ["TRUNCATED at LD_HARD"]
     w(rjfix_line(stage, rows, "S"))      # reported, never part of the label: whether the rejoin fix's displacement race was ever exercised (cands >= 2 on a valid S row)
     w(rjfix_line(stage, rows, "M"))
+    w(capfix_line(stage, rows))
+    for ln in m_refuted_lines(stage, rows):
+        w(ln)
     w(fsover_report(stage, rows))
     w(tsend_echo_line(stage, rows))
     w(f"REJOINSTAGE stage={stage} {label}" + (" -- " + "; ".join(why) if why else ""))
@@ -993,9 +1077,9 @@ def stops(plan_id, ledger, out=sys.stdout):
     return 0
 
 
-CPU_BOUND = 1.12            # L1: stage R's median client CPU per GB, S over M, at most this
-GOODPUT_BOUND = 0.95        # L2: stage R's median goodput, S over BL, at least this
-COLLAPSE_FRAC = 0.5         # L4: no valid S row of stage R below this fraction of BL's median goodput
+CPU_BOUND = 1.12            # L1: stage R's median client CPU per GB, the arm over BL (the old main machine), at most this
+GOODPUT_BOUND = 0.95        # L2: stage R's median goodput, the arm over BL, at least this
+COLLAPSE_FRAC = 0.5         # L4: no valid row of the arm in stage R below this fraction of BL's median goodput
 
 
 def _stage_texts(paths):
@@ -1013,69 +1097,94 @@ def _num(x):
         return None
 
 
+def _legs(rs, texts, arm_re, who):
+    """-> {L1..L4: (HOLDS | FAILS | UNKNOWN, detail)} for ONE arm (`S` or `M`): L1 client CPU per GB against BL, L2 Realtime goodput against BL, L3 every valid row of the arm completes (stage T's transfers for S, stage R's rows,
+    the outage stages' `complete`; SR99 never counts), L4 no valid stage R row of the arm below COLLAPSE_FRAC x BL's median goodput."""
+    out = {}
+    pre = who.lower()
+    cpu = rs.get("cpu", {})
+    x = _num(cpu.get(f"{pre}_over_bl"))
+    other = f"S/M={cpu.get('s_over_m', 'NA')} reported" if who == "S" else f"S/M={cpu.get('s_over_m', 'NA')} reported"
+    out["L1"] = ("UNKNOWN" if x is None else ("HOLDS" if x <= CPU_BOUND else "FAILS"), f"client CPU per GB median {who}/BL={cpu.get(pre + '_over_bl', 'NA')} (bound {CPU_BOUND}), {other}")
+    gp = rs.get("goodput" if who == "S" else "goodput_m", {})
+    r = _num(gp.get("ratio"))
+    out["L2"] = ("UNKNOWN" if r is None else ("HOLDS" if r >= GOODPUT_BOUND else "FAILS"), f"Realtime goodput median {who}/BL={gp.get('ratio', 'NA')} (bound {GOODPUT_BOUND}) over {gp.get('pairs', 0)} pairs")
+    bad, unread = [], []
+    for st in pr.SESSION[pr.SESSION_NAME]:
+        if st == pr.R_STAGE:
+            l3 = rs.get("l3", {})
+            nv, ni = _num(l3.get(pre + "_valid")), _num(l3.get(pre + "_incomplete"))
+            if nv is None or nv < 1:
+                unread.append(st)
+            elif ni:
+                bad.append(f"{st}: {int(ni)} of {int(nv)} valid {who} rows did not complete")
+            continue
+        cl = []
+        for tx in texts:
+            if st == pr.T_STAGE:
+                if who == "S":      # every S transfer finished: reps_done a/b with a == b on each S invocation (the relative `completes` clause would pass a rep both seats lost); M never runs stage T
+                    cl += [("S transfers", "ok" if (a_ == b_ and int(b_) > 0) else "FAIL") for a_, b_ in re.findall(r"^REJOINROW stage=t seat=S hint=\S+ reps_done=(\d+)/(\d+) ", tx, re.M)]
+            else:      # the VALID rows of the arm only: a row voided post hoc keeps its clauses in the score file
+                valid = set(re.findall(r"^REJOINROW stage=%s arm=(\S+) s(\S+) r(\S+) status=VALID " % st, tx, re.M))
+                cl += [(a_, v_) for a_, sd_, rp_, v_ in re.findall(r"^REJOINCLAUSE stage=%s arm=(%s\S*) s(\S+) r(\S+) complete=(ok|FAIL|UNKNOWN) " % (st, arm_re), tx, re.M) if (a_, sd_, rp_) in valid and a_ != "SR99"]
+        if not cl:
+            if not (st == pr.T_STAGE and who == "M"):
+                unread.append(st)
+        for wh, v in cl:
+            if v == "FAIL":
+                bad.append(f"{st}: {wh} did not complete")
+            elif v != "ok":
+                unread.append(f"{st}:{wh}")
+    out["L3"] = ("FAILS" if bad else ("UNKNOWN" if unread else "HOLDS"), ("; ".join(bad) or ("unread: " + ",".join(sorted(set(unread))) if unread else f"every valid {who} row completed (T transfers, R without dnf, outage `complete`; SR99 excluded)")))
+    l4 = rs.get("l4", {})
+    col, fl = _num(l4.get("collapse" if who == "S" else "m_collapse")), _num(l4.get("floor"))
+    out["L4"] = ("UNKNOWN" if col is None or fl is None else ("HOLDS" if col == 0 else "FAILS"), f"valid {who} rows of stage R below {COLLAPSE_FRAC} x BL's median goodput ({l4.get('floor', 'NA')} Mbit/s): {l4.get('collapse' if who == 'S' else 'm_collapse', 'NA')}")
+    return out
+
+
 def promotion(texts, labels):
-    """-> ({L1..L4: (HOLDS | FAILS | UNKNOWN, detail)}, merge-rule words). The four promotion legs read stage R's RSTAGE lines (s_rejoin_r.py) and, for L3, every stage's S rows' `complete`."""
+    """-> (legs_S, legs_M, rejoin, tsend, why). legs_S / legs_M are the four promotion legs read on the arm S (rejoin-fix3 with T-send) and on the arm M (rejoin-fix2), each against BL (the old main machine).
+    MERGE-RULE: rejoin=NO-MERGE if any rejoin stage is REFUTED or any valid M outage row fails a clause (`M-REFUTED`: the evidence is S's stage clauses AND M's outage clauses); else, if L1-L4 hold on S and stage R is not REFUTED,
+    rejoin=MERGE (tsend=MERGE if stage R HOLDS, else ASK); else (an L fails on S, or R is REFUTED) the same four legs are read on M: all hold -> rejoin=MERGE-AS-FIX2 with tsend=NO-MERGE, any fails -> NO-MERGE,
+    any UNKNOWN in the deciding set -> ASK. A stage label this scorer does not print (a scorer fault) is ASK."""
     rs = {}
     for tx in texts:
         for ln in tx.splitlines():
             m = re.match(r"RSTAGE (\w+) (.*)$", ln)
             if m:
                 rs[m.group(1)] = _kv(m.group(2))
-    out = {}
-    cpu = rs.get("cpu", {})
-    som, sbl = _num(cpu.get("s_over_m")), _num(cpu.get("s_over_bl"))
-    out["L1"] = ("UNKNOWN" if som is None else ("HOLDS" if som <= CPU_BOUND else "FAILS"), f"client CPU per GB median S/M={cpu.get('s_over_m', 'NA')} (bound {CPU_BOUND}), S/BL={cpu.get('s_over_bl', 'NA')} reported")
-    gp = rs.get("goodput", {})
-    r = _num(gp.get("ratio"))
-    out["L2"] = ("UNKNOWN" if r is None else ("HOLDS" if r >= GOODPUT_BOUND else "FAILS"), f"Realtime goodput median S/BL={gp.get('ratio', 'NA')} (bound {GOODPUT_BOUND}) over {gp.get('pairs', 0)} pairs")
-    bad, unread = [], []
-    for st in pr.SESSION[pr.SESSION_NAME]:
-        if st == pr.R_STAGE:
-            l3 = rs.get("l3", {})
-            nv, ni = _num(l3.get("s_valid")), _num(l3.get("s_incomplete"))
-            if nv is None or nv < 1:
-                unread.append(st)
-            elif ni:
-                bad.append(f"{st}: {int(ni)} of {int(nv)} valid S rows did not complete")
-            continue
-        cl = []
-        for tx in texts:
-            if st == pr.T_STAGE:      # every S transfer finished: reps_done a/b with a == b on each S invocation (the relative `completes` clause would pass a rep both seats lost)
-                cl += [("S transfers", "ok" if (a_ == b_ and int(b_) > 0) else "FAIL") for a_, b_ in re.findall(r"^REJOINROW stage=t seat=S hint=\S+ reps_done=(\d+)/(\d+) ", tx, re.M)]
-            else:      # the VALID S rows only: a row voided post hoc keeps its clauses in the score file
-                valid = set(re.findall(r"^REJOINROW stage=%s arm=(\S+) s(\S+) r(\S+) status=VALID " % st, tx, re.M))
-                cl += [(a_, v_) for a_, sd_, rp_, v_ in re.findall(r"^REJOINCLAUSE stage=%s arm=(S\S*) s(\S+) r(\S+) complete=(ok|FAIL|UNKNOWN) " % st, tx, re.M) if (a_, sd_, rp_) in valid]
-        if not cl:
-            unread.append(st)
-        for who, v in cl:
-            if v == "FAIL":
-                bad.append(f"{st}: {who} did not complete")
-            elif v != "ok":
-                unread.append(f"{st}:{who}")
-    out["L3"] = ("FAILS" if bad else ("UNKNOWN" if unread else "HOLDS"), ("; ".join(bad) or ("unread: " + ",".join(sorted(set(unread))) if unread else "every valid S row completed (T transfers, R without dnf, outage `complete`)")))
-    l4 = rs.get("l4", {})
-    col, fl = _num(l4.get("collapse")), _num(l4.get("floor"))
-    out["L4"] = ("UNKNOWN" if col is None or fl is None else ("HOLDS" if col == 0 else "FAILS"), f"valid S rows of stage R below {COLLAPSE_FRAC} x BL's median goodput ({l4.get('floor', 'NA')} Mbit/s): {l4.get('collapse', 'NA')}")
-    rejoin_labels = [labels.get(s) for s in pr.SESSION[pr.SESSION_NAME] if s not in (pr.R_STAGE,)]
-    refuted = any(x == "REFUTED" for x in rejoin_labels)
-    lv = [v for v, _ in out.values()]
-    if refuted or "FAILS" in lv:
-        rj = "NO-MERGE"
-    elif "UNKNOWN" in lv or any(x is not None and x not in LABELS for x in rejoin_labels):
-        rj = "ASK"      # an L reading that could not be made, or a stage whose label is not one this scorer prints (a scorer fault): the owner decides
-    else:
-        rj = "MERGE"
+    ls, lm = _legs(rs, texts, "S", "S"), _legs(rs, texts, "M", "M")
+    stages = [s for s in pr.SESSION[pr.SESSION_NAME] if s != pr.R_STAGE]
+    rejoin_labels = [labels.get(s) for s in stages]
     rl = labels.get(pr.R_STAGE)
-    ts = "MERGE" if (rj == "MERGE" and rl == "HOLDS") else ("NO-MERGE" if rl == "REFUTED" else "ASK")
-    return out, rj, ts
+    m_ref = [ln for tx in texts for ln in tx.splitlines() if ln.startswith("M-REFUTED stage=")]
+    vs, vm = [v for v, _ in ls.values()], [v for v, _ in lm.values()]
+    why = ""
+    if any(x == "REFUTED" for x in rejoin_labels) or m_ref:
+        rj, why = "NO-MERGE", ("a rejoin stage is REFUTED" if any(x == "REFUTED" for x in rejoin_labels) else f"{len(m_ref)} valid M outage row(s) fail a clause (M-REFUTED)")
+        ts = "NO-MERGE" if rl == "REFUTED" else "ASK"
+    elif any(x is not None and x not in LABELS for x in rejoin_labels) or (rl is not None and rl not in LABELS):
+        rj, ts, why = "ASK", "ASK", "a stage label this scorer does not print (a scorer fault)"
+    elif "FAILS" not in vs and rl != "REFUTED":
+        if "UNKNOWN" in vs:
+            rj, ts, why = "ASK", "ASK", "an L reading on S could not be made"
+        else:
+            rj, ts, why = "MERGE", ("MERGE" if rl == "HOLDS" else "ASK"), "L1-L4 hold on S and stage R is not REFUTED"
+    elif "FAILS" in vm:
+        rj, ts, why = "NO-MERGE", ("NO-MERGE" if rl == "REFUTED" else "ASK"), "an L fails on S (or stage R is REFUTED) and an L fails on M too"
+    elif "UNKNOWN" in vm:
+        rj, ts, why = "ASK", "ASK", "an L reading on M could not be made"
+    else:
+        rj, ts, why = "MERGE-AS-FIX2", "NO-MERGE", "an L fails on S (or stage R is REFUTED) and L1-L4 hold on M: the rejoin fix without T-send"
+    return ls, lm, rj, ts, why
 
 
 def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
     """The session's label from the stage score files: over the five REJOIN stages (T and the four outage stages; stage R is the T-send claim, below): REFUTED if any stage is; else UNKNOWN if any stage's label is not one this scorer
-    prints (a name the aggregator does not know is never HOLDS) or a scorer fault (ABORT-SCORE); else NOT SHOWN if a stage is unread; else GUARD-BLIND, NOT SHOWN, HOLDS in that order. Then TSENDFINAL (stage R's label), RJFIX-SUMMARY (the
-    per-stage rejoin-fix witnesses), the PROMOTION legs L1-L4 and the MERGE-RULE (rejoin, tsend)."""
+    prints (a name the aggregator does not know is never HOLDS) or a scorer fault (ABORT-SCORE); else NOT SHOWN if a stage is unread; else GUARD-BLIND, NOT SHOWN, HOLDS in that order. Then TSENDFINAL (stage R's label), RJFIX-SUMMARY and
+    CAPFIX-SUMMARY (the per-stage fix witnesses), the PROMOTION legs L1-L4 on S and on M and the MERGE-RULE (rejoin, tsend)."""
     texts = _stage_texts(paths)
-    labels, fixw = {}, {}
+    labels, fixw, capw = {}, {}, {}
     for tx in texts:
         for ln in tx.splitlines():      # a stage that never started (ABORT-BUDGET) has no score file: it reads UNREAD, never HOLDS
             m = re.match(r"REJOINSTAGE stage=(\S+) (.+?)(?: -- .*)?$", ln)
@@ -1087,6 +1196,9 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
             m = re.match(r"RJFIX stage=(\S+) witness=(\S+)", ln)
             if m:
                 fixw[m.group(1)] = m.group(2)
+            m = re.match(r"CAPFIX stage=(\S+) witness=(\S+)", ln)
+            if m:
+                capw[m.group(1)] = m.group(2)
     stages = [s for s in pr.SESSION[session] if s != pr.R_STAGE]
     want = set(stages)
     mine = {s: labels[s] for s in stages if s in labels}
@@ -1106,10 +1218,13 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
     tl = "NOT SHOWN" if rl is None else (rl if rl in LABELS else "UNKNOWN")
     print(f"TSENDFINAL {tl} r={rl or 'UNREAD'}", file=out)
     print("RJFIX-SUMMARY " + " ".join(f"{s}={fixw.get(s, 'UNREAD')}" for s in stages if s != pr.T_STAGE), file=out)
-    legs, rj, ts = promotion(texts, labels)
+    print("CAPFIX-SUMMARY " + " ".join(f"{s}={capw.get(s, 'UNREAD')}" for s in stages if s != pr.T_STAGE), file=out)
+    ls, lm, rj, ts, why = promotion(texts, labels)
     for k in ("L1", "L2", "L3", "L4"):
-        print(f"PROMOTION {k} {legs[k][0]} {legs[k][1]}", file=out)
-    print(f"MERGE-RULE rejoin={rj} tsend={ts}", file=out)
+        print(f"PROMOTION L{k[1]} {ls[k][0]} {ls[k][1]}", file=out)
+    for k in ("L1", "L2", "L3", "L4"):
+        print(f"PROMOTION-M L{k[1]} {lm[k][0]} {lm[k][1]}", file=out)
+    print(f"MERGE-RULE rejoin={rj} tsend={ts} ({why})", file=out)
     return 0
 
 

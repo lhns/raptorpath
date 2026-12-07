@@ -112,7 +112,7 @@ check("the B seat's invocation is read too: a legacy B (gate 0, stock BBR) voids
 check("the budget and session tables name stage T: rejoin-3 = t, r, then o2 o2s o1s o1v, every stage reachable in order within its hard offset", pr.stages("rejoin-3") == ["t", "r", "o2", "o2s", "o1s", "o1v"] and all(left >= mn for _, left, mn in pr.reachable("rejoin-3")), pr.reachable("rejoin-3"))
 check("stage T runs seats B and S only: M never enters it (the pairs, the mixed pairs and the stage's seats)", pr.T_SEATS == ("B", "S") and pr.stage_seats("t") == ("B", "S") and pr.stage_seats("o2") == ("B", "M", "S")
       and all(s in ("B", "S") for s, _ in pr.t_pairs()[0]) and all(c in ("B", "S") and s in ("B", "S") for c, s in pr.t_pairs()[1]) and pr.t_pairs(True)[0] == [("B", "auto"), ("S", "auto")])
-check("rejoin-3's worst case (14667 s) includes stage T's 1200 and fits its hard offset 16800 s (the rule: + 1200 s reserve, rounded up to 1200 s) under the 5 h cap",
-      pr.worst_s("rejoin-3") == 14667 and pr.T_WORST_S == 1200 and pr.HARD_OFFSET_S["rejoin-3"] == 16800 == pr.offset_rule_s(pr.worst_s("rejoin-3")) and pr.HARD_OFFSET_S["rejoin-3"] - pr.worst_s("rejoin-3") >= pr.HARD_RESERVE_S and pr.HARD_OFFSET_S["rejoin-3"] < pr.SESSION_CAP_S)
+check("rejoin-3's worst case (15557 s) includes stage T's 1200 and fits its hard offset 16800 s (the rule: + 1200 s reserve, rounded up to 1200 s) under the 5 h cap",
+      pr.worst_s("rejoin-3") == 15557 and pr.T_WORST_S == 1200 and pr.HARD_OFFSET_S["rejoin-3"] == 16800 == pr.offset_rule_s(pr.worst_s("rejoin-3")) and pr.HARD_OFFSET_S["rejoin-3"] - pr.worst_s("rejoin-3") >= pr.HARD_RESERVE_S and pr.HARD_OFFSET_S["rejoin-3"] < pr.SESSION_CAP_S)
 print("ALL OK" if not FAILS else f"FAILED {FAILS}")
 sys.exit(1 if FAILS else 0)

@@ -263,13 +263,17 @@ def score(ledger, out=sys.stdout):
     cm = {a: _med([r.get("cpu_gb") for r in by.values() if r["arm"] == a]) for a in ARMS}
     som = (cm["S"] / cm["M"]) if (cm["S"] is not None and cm["M"]) else None
     sbl = (cm["S"] / cm["BL"]) if (cm["S"] is not None and cm["BL"]) else None
+    mbl = (cm["M"] / cm["BL"]) if (cm["M"] is not None and cm["BL"]) else None
+    pm = pair_stats(by, "M", "BL")
     w(f"RSTAGE goodput med_s={_f(st['med_a'])} med_bl={_f(st['med_b'])} ratio={_f(st['ratio'], 4)} pairs={n} ge={st['ge']} need={st['need']}")
-    w(f"RSTAGE cpu med_s={_f(cm['S'], 2)} med_m={_f(cm['M'], 2)} med_bl={_f(cm['BL'], 2)} med_sl={_f(cm['SL'], 2)} s_over_m={_f(som, 4)} s_over_bl={_f(sbl, 4)}")
+    w(f"RSTAGE cpu med_s={_f(cm['S'], 2)} med_m={_f(cm['M'], 2)} med_bl={_f(cm['BL'], 2)} med_sl={_f(cm['SL'], 2)} s_over_m={_f(som, 4)} s_over_bl={_f(sbl, 4)} m_over_bl={_f(mbl, 4)}")
     sv = [r for r in by.values() if r["arm"] == "S"]
-    w(f"RSTAGE l3 s_valid={len(sv)} s_incomplete={sum(1 for r in sv if not r.get('completed'))}")
+    w(f"RSTAGE goodput_m med_m={_f(pm['med_a'])} med_bl={_f(pm['med_b'])} ratio={_f(pm['ratio'], 4)} pairs={pm['pairs']}")
+    mv = [r for r in by.values() if r["arm"] == "M"]
+    w(f"RSTAGE l3 s_valid={len(sv)} s_incomplete={sum(1 for r in sv if not r.get('completed'))} m_valid={len(mv)} m_incomplete={sum(1 for r in mv if not r.get('completed'))}")
     blm = _med([r["goodput"] for r in by.values() if r["arm"] == "BL"])
     floor = COLLAPSE_FRAC * blm if blm is not None else None
-    w(f"RSTAGE l4 collapse={'NA' if floor is None else sum(1 for r in sv if r['goodput'] < floor)} floor={_f(floor)}")
+    w(f"RSTAGE l4 collapse={'NA' if floor is None else sum(1 for r in sv if r['goodput'] < floor)} m_collapse={'NA' if floor is None else sum(1 for r in mv if r['goodput'] < floor)} floor={_f(floor)}")
     w(sj.fsover_report("r", rows))
     w(f"REJOINSTAGE stage=r {label}" + (" -- " + "; ".join(why) if why else ""))
     return 0
