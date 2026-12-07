@@ -4,7 +4,18 @@ Form: `guard-offbulk.md` (offbulk-v2), law variant, batched (§6.1, CLAUDE.md "V
 
 **Status: DRAFT, not registered.** Nothing here has touched the VM. Values from stored rows are post hoc; the sim screen of §5.2 was committed before its rows. The registration commit carries the owner's answers to §11 and the pins of §1.
 
-## 0. Short answer
+## Revision 2 (coordinator's decisions, 2026-12-07)
+
+This revision supersedes the first draft where they disagree. The engine stack is now branch **`batch2-stack2`** (pushed beside `batch2-stack`, which is kept unchanged as the record of the first draft).
+- **Segment D is dropped** (decision 0). The span bound wedges a ρ < 1 transfer after an outage (finding in §13). It returns only with a fix and a ρ < 1 outage completion test. The members are now seven: M0 to M6; the in-flight fix is the last member.
+- **`98812e89` is split** (decision 0b): the Realtime change is its persistent packer `Sleep`, not the merged per-batch wire mirror. With the packer timer restored to a per-turn sleep and everything else of `98812e89` kept, Realtime rows are identical to segment A (§2.1, row B′). The persistent `Sleep` leaves this batch (commit `1b64848c`); it is a candidate for its own default-off switch later.
+- **Arms:** B; **S−1 = segment B′ plus the gauges** (`b2s2-mid`); **S = S−1 plus the in-flight fix** (`b2s2-engine`). S against S−1 now isolates the in-flight fix; S−1 against B carries segments A, B′ and the gauges with the five switches on.
+- **The in-flight fix stays in** (decision 4): at N = 1 no reader acts (`atcwnd` 0, the repair cap reads the gate's spare); at N = 2 (A c8) its effect is a reported reading with no-harm bands (§5.3).
+- **Stage E reports without R2** (decision 10): `[ACCT]` exists only in test-seams builds, so E's U and `oldest_unchanged_max` are not read on these release rows; E reports delivered fraction and CPU per delivered GB, S against B and B against B0.
+- **No rebase yet** (decision 9). The base moves when the rejoin session merges; §1.2 gives the mechanical move.
+- Decisions 1-3 and 5-8 stand as drafted in §11.
+
+## 0. Short answer (first draft)
 
 - **Base.** B = `rejoin-fix3` `b45bf970` (the flip, the rejoin fix, T-send default-on): main after the rejoin merge. If the rejoin session fails, the base is `rejoin-fix2` and the stack moves by `git rebase --onto github/rejoin-fix2 github/rejoin-fix3 batch2-stack` (§1.2); T-send's stages then leave this batch.
 - **Stack** (`batch2-stack`, linear, in this order): A cleanup (zero-behaviour), B the five default-off switches with the sender CPU work, C the in-flight count fix, D the receiver's reorder span bound, then G the switch gauges (printed only with the switch on) and two test fixes. Host trace identity per segment is §2.
@@ -24,7 +35,8 @@ Form: `guard-offbulk.md` (offbulk-v2), law variant, batched (§6.1, CLAUDE.md "V
 | A | `bbr-gate-cleanup` `bea723ca` without its three switch commits (bbr_rs splits and deletions, the gate's code moves, io_owner's line layout, one timer deadline); then `recv-cleanup` `fc186666` up to `2b7d867d` (receiver refactors, the shared repair-header parser, eta/lat books, the request arm (A) timer, which is default-off), first-parent, its four sub-branch merges applied as one commit each | 30 | zero behaviour |
 | B | the switches `RWM_BBRRS_IDLE_RESTART`, `RWM_BBRRS_PROBERTT_NOFULL`, `RWM_HOFF_QWIN_AFTER` (`bbr-gate-cleanup`), then `sender-fixes` `7cbad7eb`'s six commits (`RWM_FATE_SPAN`, `RWM_TAPER_CADENCE`, and the CPU work: the BOCD quantile memo, the persistent packer and shutdown futures, the per-batch wire-RTT mirror, placement's reused softmax buffer) | 9 | zero behaviour with every switch off |
 | C | `inflight-fix` `0ab56178` and its host tests `inflight-host` `3e0c7ea6`, merges skipped (roadmap hunks dropped; the coordinator edits `nodes.yaml`) | 24 | behaviour change (E15) |
-| D | `recv-cleanup`'s reorder span bound: `e65689b8` to `fc186666` (refuse a seq beyond the received window, the bound 2·`WIN_STORE_MAX` checked before the decoder, `reorder_refused=` on `[CTLD]`) | 8 | behaviour change only beyond the bound; **wedges ρ < 1 after an outage (§2.2)** |
+| ~~D~~ | `recv-cleanup`'s reorder span bound: `e65689b8` to `fc186666`. **Dropped in revision 2** (§13) | 8 | wedges ρ < 1 after an outage (§2.2) |
+| B′ (revision 2) | segment B plus `1b64848c`: the packer flush timer back to a per-turn sleep | 1 | zero behaviour with every switch off (§2.1) |
 | G and fixes | the registration's first commit; one gauge-only commit (an execution-witness counter per switch, printed only while that switch is on, §3); the rejoin base's test fixes (`sim_reorder_span` sized to 1 MB so it reads a `[CTLD]` tick; `test_plan69` reads the new scrub header) | 3 | zero behaviour in both switch states (§2.1 tip row) |
 
 **Deviation from the requested order, stated:** `98812e89` carries both the two sender switch bodies and the sender CPU items in one commit, so the sender CPU work sits in segment B, not A. No arm sees the difference: every seat is a segment tip, and A and B are both zero-behaviour with the switches off.
@@ -45,9 +57,9 @@ Form: `guard-offbulk.md` (offbulk-v2), law variant, batched (§6.1, CLAUDE.md "V
 | seat | build | arms |
 |---|---|---|
 | **BASE** | main after the rejoin merge (today `b45bf970`; pinned at the merge) | B; B0 (`RWM_RATE_TSEND=0`) |
-| **KCPU** | `batch2-stack` at segment B's tip (`4c1e8e43`) | K (stage D only, every switch off) |
-| **MID** | segment C's tip (`611549cc`) plus the gauge commit cherry-picked (a rehearsal build, `batch2-mid`), so S−1 prints the switch counters too | S−1 |
-| **CAND** | the tip (`17e34ecb` today) | S |
+| **KCPU** | `batch2-stack2` at segment B′ (`b2s2-segB`, `1b64848c`) | K (stage D only, every switch off) |
+| **MID** | `batch2-stack2` at B′ plus the gauges (`b2s2-mid`, `cebdd6ad`) | S−1 |
+| **CAND** | `batch2-stack2` with the in-flight fix (`b2s2-engine`, `202f0d38`; the tools and docs commits after it change no engine byte) | S |
 
 - **Arm env.** S−1 and S set `RWM_BBRRS_IDLE_RESTART=1 RWM_BBRRS_PROBERTT_NOFULL=1 RWM_HOFF_QWIN_AFTER=1 RWM_FATE_SPAN=1 RWM_TAPER_CADENCE=1` on every row. B0 sets `RWM_RATE_TSEND=0`. B and K set none. Every row also runs the form's `RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1` (stage D: `RWM_DIAG=0`, §6). All six names are scrubbed (`env -u`) before the arm env on every row.
 - **Machine.** Every arm runs the shipped default (`bbr_rs` plus the hand-off gate; the battery's `new` machine with no pin). No arm sets a CC or gate token.
@@ -96,7 +108,7 @@ Each member names its own gauge and registers its prediction here (form §6.1). 
 | M4 | `RWM_FATE_SPAN` | `fsp=<differ>/<repairs>` on `[DIAG]` | field 1 > 0 | A, R, M (repair slots sent) | none claimed: placement's fate term reads the generated range |
 | M5 | `RWM_TAPER_CADENCE` | `tpc=<differ>/<calls>` on `[DIAG]` | field 1 > 0 | R, E (`emit_batch_on` is false at Realtime, `use_packing`, and at ρ < 1) | none; it retires a hint-keyed refresh (`use_packing`), so its continuity is read at C's Realtime preset |
 | M6 | the in-flight count (C) | `infl=` (every arm), T-count, IFD-ID (`ifd=`, `rwz=`, `swp=` on S−1 and S) | post-boot max of `infl=` > 0 | §5.3, from the screen of §5.2 | §5.3 |
-| M7 | the reorder span bound (D) | `reorder_refused=` on `[CTLD]` (S only) | printed | none: identity member | `reorder_refused=` = 0 on every S row; S = S−1 two-sided at every pool (§4.3). **Refuted on the host for outage rows** (§2.2: 69 134 refusals and a wedge on `sim_rejoin` row 47710); holds on the no-outage `sim_full_store` rows |
+| ~~M7~~ (dropped, §13) | the reorder span bound (D) | `reorder_refused=` on `[CTLD]` (S only) | printed | none: identity member | `reorder_refused=` = 0 on every S row; S = S−1 two-sided at every pool (§4.3). **Refuted on the host for outage rows** (§2.2: 69 134 refusals and a wedge on `sim_rejoin` row 47710); holds on the no-outage `sim_full_store` rows |
 
 - **Gauge commit (segment G).** The five counters print only while their switch is on, so B, K and every switch-off identity row print nothing new (the §2 identity holds by construction, re-checked on the tip). Each counts where the switch changed the path: M1 the drained-pipe restarts it performed (`bbr_rs.rs`, `note_idle` from the switch's branch); M2 the round starts whose full-bandwidth test it skipped inside ProbeRtt; M3 the ack ends where the inner `on_end_acks` moved the window (the stale publish the old order made); M4 the repairs whose generated range differs from the window span; M5 the refresh decisions that differ from the switch-off rule.
 - **Switches-on sim check** (the tip binary, the five switches set, c8-like W256 seeds 301-302 per hint; `scratchpad/b2id/run-tipon-*`): all five tokens print in real logs. Bulk / Auto / Realtime, last values: `qidr` 0-6 / 0-6 / 20-38 per path; `qnfs` 2-7 / 2-6 / 0; `qwa` 394-395/23 018-23 116, 387-402/24 185-24 433, 6 512-6 864/101 723-102 191; `fsp` 0/0 (no repair at Bulk), 28 003-31 001 / 28 003-31 001 at Auto (every repair: the generated range always differs from the window span), 0/0 at Realtime ρ < 1 (the count sits in the reliable branch); `tpc` 0 of about 506 000 calls at Bulk and Auto, 1 195 594-1 195 597 of 1 214 575 at Realtime. The predicted cells follow these readings; R is ρ = 1 Realtime, so `fsp` and `tpc` are both expected there.
@@ -133,8 +145,8 @@ Required stages (hand closure, form §2.2 interim; gate 1's reviewer re-derives 
 
 ### 4.3 Attribution and the identity member
 
-- A scored S-against-B failure, or an absolute clause, is read through S−1 at the same clause (one-sided, p ≤ 0.05): S−1 against B reads it, S against S−1 does not → segments A to C; S against S−1 reads it, S−1 against B does not → M7; both → both, named; neither → an interaction, all held.
-- **M7 (identity).** At A c2, A c8, R, P, M and E, S against S−1 two-sided on every family clause plus coded share, each at p ≤ 0.05/6. A move reads `M7-NOT-IDENTICAL`, which holds M7 whatever S against B reads. `reorder_refused=` > 0 on any S row is a finding (the bound bound on the VM) and is read with that row.
+- A scored S-against-B failure, or an absolute clause, is read through S−1 at the same clause (one-sided, p ≤ 0.05): S−1 against B reads it, S against S−1 does not → segments A, B′ and the switches (M0-M5, not separable); S against S−1 reads it, S−1 against B does not → M6 (the in-flight fix); both → both, named; neither → an interaction, all held.
+- **M7 is dropped** (revision 2, §13).
 ## 5. Member M6: the in-flight count (E15)
 
 ### 5.1 The changed law
@@ -181,6 +193,8 @@ Builds: K′ `sim_truth` binary `5ab0e866…` (segment B tip `4c1e8e43` with seg
 - **T-count is reported, not banded.** The sim reads infl/sout above 1.10 once link loss passes a few percent (the count holds recovery and repair sends that `sout` does not), and the VM's c2 leg loses about 2.5 % in runs. Banding [0.90, 1.10] would test the band, not the fix. Reported on every arm at A c2 and M c2 with B's reading beside it.
 - **Outcomes at N = 1 (A c2, R, P, M, E): none.** Coded share and in-order delay: predicted none (the screen's R1, I4, I5).
 - **A c8 (N = 2, held veto):** the load term reads the honest count, so placement moves. Host evidence (§2.1's rows, segment C against B, c8-like two legs, 50 rows per hint): the `cum=` series differ on every Bulk and Auto row; the last tick's time C/B has median 1.002 (Bulk, range 0.984-1.018) and 1.004 (Auto, 0.984-1.026); acked C/B 1.000 (0.995-1.006); Auto coded share 0.0553 → 0.0539. Realtime rows end at `virtual_limit` with identical final `cum=`. Predicted at A c8: no outcome move beyond the family's noise; coded share down slightly (reported).
+- **A c8 readings and no-harm bands (revision 2, decision 4).** Reported, S against S−1 (the in-flight fix alone, both with the switches on) and S against B: goodput, in-order delay, coded share, `cpu_cli/GB`, and each leg's share of sent datagrams (placement, from the `p<i>:` blocks). **No-harm bands** on the medians, S/S−1: goodput ≥ 0.97 (the sim's completion time spread ±2.6 %), coded share ≤ 1.10, in-order delay ≤ 1.25 (c8 delay spread, form §3.1 reason 2), `cpu_cli/GB` ≤ 1.05. A band outside reads `M6-HARM-<clause>`, which holds M6 for the owner; inside, the reading is reported. They are reported bands, not family clauses: A c8 stays a held veto pool for S against B.
+- **At N = 1** no reader of the count acts on the new default (`atcwnd` = 0 in the screen; the repair cap reads the gate's spare). M6's N = 1 cells carry its gauge and IFD-ID only.
 - **Consequence for the batch:** M6 merges on its gauge, IFD-ID and no regression; it supplies no outcome ACTS. That is the open question Fable raised, now answered by the screen: on the new default the fix is a correctness fix of a gauge whose decision readers are bypassed at N = 1 (§11).
 ## 6. T-send's owed stages and the CPU stage
 
@@ -206,6 +220,9 @@ T-send is in B already (default-on in `rejoin-fix3`), so its question here is th
 - **Prediction.** `cpu_cli/GB` K/B ≤ 1.00 (direction down, magnitude not claimed: the host benches measure per-call costs, not their share of a row); `cpu_srv/GB` K/B in [0.97, 1.03] (the receiver refactors claim no cost change).
 - K's decisions equal B's at Auto by §2.1 (apart from the sim-only seed draw), so D's rows are an identity-variant pair: a goodput move beyond 0.5 % at D is a finding against §2.
 ## 7. Stage E's scorer (the gap `rejoin-vm-guard-registration-2.md` §9 left owed)
+
+**Revision 2: E reports without R2** (decision 10; point 2 below is not run). E's rows are read live by points 1, 3, 4 and 5.
+
 
 - **The gap.** E is not in `offbulk_family.FAMILY_STAGES`, by the form (§2.2: E's test is R2-HOLD; delivered fraction and CPU are reported; in-order delay is undefined at ρ < 1). Its rows end by the ρ < 1 contract, not by `client_ok`, so `goodput` and `inorder_delay_mean` are null and `offbulk_rows.is_bad` reads every E row as a DNF: worst rank in any pool, and a `VOID-WITNESS` from the non-null-fields witness.
 - **The fix (harness, §10 item 6).**
@@ -272,14 +289,16 @@ Built on batch 1's harness draft (`batch1-harness`'s seven commits, cherry-picke
 - TF and TH row times are estimates until the rehearsal.
 - The host identity is a sim trace identity on one cell family (c8-like, two legs, W256/W304) plus the `sim_rejoin` suite, not on every VM cell.
 - **CI on the rejoin base** found the span bound's own sim test (`sim_reorder_span`) unable to read its gauge: at 300 kB the transfer completes in 0.35 s virtual on the flipped default, before any `[CTLD]` tick. Sized to 1 MB it passes, but with the bound shrunk to 64 it takes 71 s virtual, and 3 MB stalls past 120 s: the same mechanism as decision 0, at ρ = 1 under a shrunk bound.
+**Revision 2 resolutions:** 0 drop D (§13); 0b split `98812e89` (done: the persistent packer `Sleep` leaves the batch, §2.1 row B′); 4 the in-flight fix stays, with A c8 bands (§5.3); 9 no rebase until the rejoin session merges; 10 E without R2. Decisions 1-3 and 5-8 stand as written: the batch follows CLAUDE.md's batching rule (1); the in-flight fix is now the last member (2); M2 may read `GUARD-BLIND` on the VM and then merges on its unit test (3); KCPU stays for stage D (5); the counters print only with their switch on (6); A c8 stays held (7); no trade bands (8).
+
 ## 12. Registration block (form §9.1; parsed by `plan_offbulk.py`)
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
-- Variant: law; change: batch-2 (stack, switches on in S-1 and S); fixes: model-fix-inflight-count, bbr-gate-cleanup, sender-fixes, recv-cleanup; ledger rows: E15; default-off arm: no
-- BASE: rejoin-fix3 b45bf970ed0c02b06e2d93d60ad66ae0741b4c02 (main after the rejoin merge; pinned at the merge); KCPU: 4c1e8e438cb1ee7042bf72cd3ad9030ffadb16e4 (segment B tip); STACK-1: c9244e165240ea2d8056344d7c1843f88c6dea9a (batch2-mid: segment C tip plus the gauges); CAND: (the tip at the rehearsal; 17e34ecb today); engine tree: (at the rehearsal)
+- Variant: law; change: batch-2 (batch2-stack2, switches on in S-1 and S); fixes: model-fix-inflight-count, bbr-gate-cleanup, sender-fixes, recv-cleanup (refactors only); ledger rows: E15; default-off arm: no
+- BASE: rejoin-fix3 b45bf970ed0c02b06e2d93d60ad66ae0741b4c02 (main after the rejoin merge; pinned at the merge); KCPU: 1b64848c747e36ba8e0204219d9379d2b0684aba (b2s2-segB: segment B prime); STACK-1: cebdd6adf60732c84b32b59c6cbf9f0789965bfb (b2s2-mid: B prime plus the gauges); CAND: (the engine tip at the rehearsal; b2s2-engine 202f0d38 today); engine tree: (at the rehearsal)
 - Arm env: P RWM_BBRRS_IDLE_RESTART=1 RWM_BBRRS_PROBERTT_NOFULL=1 RWM_HOFF_QWIN_AFTER=1 RWM_FATE_SPAN=1 RWM_TAPER_CADENCE=1 | C RWM_BBRRS_IDLE_RESTART=1 RWM_BBRRS_PROBERTT_NOFULL=1 RWM_HOFF_QWIN_AFTER=1 RWM_FATE_SPAN=1 RWM_TAPER_CADENCE=1 | B0 RWM_RATE_TSEND=0 on BASE | K none on KCPU
-- Changed law: scheduler/path.rs::PathState::charge_in_flight via net/mod.rs::BatchCounter::next_charged (paper 5.7); net/receiver.rs reorder span bound (2 * WIN_STORE_MAX, before the decoder)
-- Batch members: idle-restart: token qidr= ran > 0 cells A/c2-100, R/c2-100, P/c2-100, E/c2-100 | probertt-nofull: token qnfs= ran > 0 cells A/c2-100, M/c2-100 | qwin-after: token qwa= field 1 ran > 0 cells A/c2-100, R/c2-100, M/c2-100, P/c2-100 | fate-span: token fsp= field 1 ran > 0 cells A/c2-100, R/c2-100, M/c2-100 | taper-cadence: token tpc= field 1 ran > 0 cells R/c2-100, E/c2-100 | inflight-fix: token infl= ran > 0 direction up fixes T-count (section 5.3) | span-bound: token reorder_refused= identity against P
+- Changed law: scheduler/path.rs::PathState::charge_in_flight via net/mod.rs::BatchCounter::next_charged (paper 5.7)
+- Batch members: idle-restart: token qidr= ran > 0 cells A/c2-100, R/c2-100, P/c2-100, E/c2-100 | probertt-nofull: token qnfs= ran > 0 cells A/c2-100, M/c2-100 | qwin-after: token qwa= field 1 ran > 0 cells A/c2-100, R/c2-100, M/c2-100, P/c2-100 | fate-span: token fsp= field 1 ran > 0 cells A/c2-100, R/c2-100, M/c2-100 | taper-cadence: token tpc= field 1 ran > 0 cells R/c2-100, E/c2-100 | inflight-fix: token infl= ran > 0 direction up fixes T-count (section 5.3)
 - Bounds in the closure: release-floor=rwz, sweep-horizon-floor=swp
 - Stages: core A, R, P, M; extensions E, C; C cells c2-100, c8-100; registration stages D (CPU, K v B, A c2 cell, diagnostics off), TF (frames, B v B0), TH (headroom, B v B0); B0 at A c2-100 and E
 - Headroom (rule 16): section 8 of batch 1 (A c2 24 %, A c8 26 %, R c2 31 %; M read in session; P, L paced), to be re-read on B's session-1 rows (the default moved)
@@ -289,7 +308,17 @@ Built on batch 1's harness draft (`batch1-harness`'s seven commits, cherry-picke
 - Predictions: sections 3, 5.3, 6
 - Budget: sessions R, 1, 2, 3 as section 8
 - Sessions: 1 = G, A, R (replacements 4, hard 4.25); 2 = P, M, E (replacements 3, hard 3.5); 3 = C, D, TF, TH (replacements 4, hard 3.75)
-- Seat strings: BASE need tsend=x forbid ifd=,reorder_refused=,RWM_FATE_SPAN | KCPU need RWM_FATE_SPAN forbid qidr=,ifd=,reorder_refused= | MID need ifd=,qidr= forbid reorder_refused= | CAND need ifd=,qidr=,reorder_refused=
+- Seat strings: BASE need tsend=x forbid ifd=,reorder_refused=,RWM_FATE_SPAN | KCPU need RWM_FATE_SPAN forbid qidr=,ifd=,reorder_refused= | MID need qidr= forbid ifd=,reorder_refused= | CAND need ifd=,qidr= forbid reorder_refused=
 - Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
 - null: exact
 - order: randomised 7212
+
+## 13. Finding: the reorder span bound wedges a ρ < 1 transfer after an outage (segment D, dropped)
+
+- **Where.** `sim_rejoin` row 47710, `t7_at_realtime_server_to_client_outage_returns_within_the_attempt_bound`: N = 1, Realtime, ρ < 1, 2 % loss, a 40 s server-to-client outage. Segment D (`db568f70`) against segment C (`611549cc`), host sim, switches off.
+- **What.** After the leg returns, the receiver's `[CTLD]` `reorder_refused=` climbs to **69 134** and the in-order ack (`cum=` third field) stops at **30 558** for the rest of the 500 s run; segment C reaches **151 823** (the whole object) by 118 s. The sender's `[SHED-R]` reads `holes=573 frontier=30558` to the end. The test passes because it asserts the leg's return and the repair slots after it, not completion.
+- **The refusing site.** `net/receiver.rs` (segment D, the data path's per-symbol loop): `if !rb.admits_through(wire_top_seq(symbol)) { rb.note_refused(); continue; }`, where `ReorderBuffer::admits_through(top)` is `top < next_deliver_seq || top - next_deliver_seq < max_span` and `max_span` = 2 · `WIN_STORE_MAX` = 8 192 (`net/reorder.rs`, `REORDER_MAX_SPAN`).
+- **Hypothesis.** The refused symbol is neither recorded nor acked, and the design relies on the sender re-sending it once the frontier advances. At ρ < 1 the sender has already evicted it, so nothing re-sends it. Every later symbol also sits more than 8 192 above the stuck frontier, so it is refused too and the reorder buffer holds nothing. The EVICT hold expiry (`drain_expired`) advances the frontier only over buffered entries, so it never moves it: the wedge sustains itself. Not yet confirmed by a trace of `next_deliver_seq` and the buffer's fill.
+- **Also seen.** `sim_reorder_span` (ρ = 1, the bound shrunk to 64 by the test seam) takes 71 s virtual for 1 MB and stalls past 120 s at 3 MB, so the "a retransmit, never a stall" claim fails under a small bound at ρ = 1 as well.
+- **Condition to return.** A fix (at ρ < 1 a refused symbol counts as abandoned, or the bound advances the frontier past what it refuses), with a ρ < 1 outage test on row 47710's cell that asserts completion, then §2's identity again.
+- **Roadmap sentence** (for the coordinator's `nodes.yaml` edit): "The reorder span bound (recv-cleanup segment D) wedges a ρ < 1 transfer after a 40 s outage: on sim_rejoin row 47710 it refuses 69 134 symbols and the in-order ack stops at 30 558 of 151 823; dropped from VM batch 2, it returns with a fix and a ρ < 1 outage completion test."
