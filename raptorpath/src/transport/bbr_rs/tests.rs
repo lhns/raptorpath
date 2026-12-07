@@ -893,3 +893,35 @@ fn without_probe_rtt_nofull_flat_probe_rtt_rounds_end_startup() {
     assert_eq!(h.bbr.round_wo_bw_gain, 3);
     assert_eq!(h.bbr.mode, Mode::ProbeBw, "no Drain between Startup and ProbeBw");
 }
+
+// ── batch-2 gauges: the switches' execution witnesses (`qidr=`, `qnfs=`) ──
+
+/// `qidr` counts the `note_idle` calls the switch made (both events here end on a drained pipe), the
+/// token carries it, and with the switch off neither the field nor the token does.
+#[test]
+fn qidr_counts_the_idle_restarts_and_prints_only_with_the_switch_on() {
+    let run = |on: bool| {
+        let mut h = H::with_cfg(|c| c.with_idle_restart(on));
+        h.event(20 * MS, 10 * MS, 5, false, 0);
+        h.event(200 * MS, 10 * MS, 10, false, 0);
+        h.bbr.qcc()
+    };
+    let on = run(true);
+    assert_eq!(on.qidr, Some(2));
+    assert!(on.token(0, 0, 0, 0).ends_with(" qidr=2"), "{}", on.token(0, 0, 0, 0));
+    let off = run(false);
+    assert_eq!((off.qidr, off.qnfs), (None, None));
+    assert!(!off.token(0, 0, 0, 0).contains("qidr"));
+}
+
+/// `qnfs` counts the round starts inside ProbeRtt whose full-bandwidth test the switch skipped.
+#[test]
+fn qnfs_counts_the_skipped_full_bandwidth_tests_and_prints_only_with_the_switch_on() {
+    let on = startup_leg_through_probe_rtt(true).bbr.qcc();
+    assert!(on.qnfs.is_some_and(|n| n >= 1), "{on:?}");
+    assert!(on.token(0, 0, 0, 0).contains(&format!(" qnfs={}", on.qnfs.unwrap())));
+    assert_eq!(on.qidr, None);
+    let off = startup_leg_through_probe_rtt(false).bbr.qcc();
+    assert_eq!(off.qnfs, None);
+    assert!(!off.token(0, 0, 0, 0).contains("qnfs"));
+}
