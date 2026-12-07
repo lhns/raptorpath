@@ -52,6 +52,11 @@ This revision supersedes the first draft where they disagree. The engine stack i
 
 `git rebase --onto github/rejoin-fix2 github/rejoin-fix3 batch2-stack`. A dry run (branch `b2-rf2-dry`, not compiled) rebased the 72 engine commits with one conflict, `ci.yml`'s sim list (T-send's `sim_rate_tsend` absent there). T-send's stages (TF, TH, the B0 arm) then leave this registration, and B's pin becomes `rejoin-fix2`. That is an amendment before the rehearsal.
 
+**Revision 2: the base move, prepared (decision 9; not done).** `batch2-stack2` is engine commits `b45bf970..b2s2-engine` (`202f0d38`) followed by tools and docs commits only. Dry runs on 2026-12-07 (`git rebase --onto <base> b45bf970`, not compiled):
+- onto `github/rejoin-fix3` (`1e53fcf4`, five commits past `b45bf970`, tools and docs only): the whole branch rebases with **no conflict**;
+- onto `github/rejoin-fix2` (`a151e9a8`): the engine commits rebase with **no conflict**; the tools commits conflict in `loopdiag_run_all.sh` (the CRLF guard list names `s_rejoin_r.py`, which exists only on `rejoin-fix3`), and `offbulk_b2.py`'s T-send witness imports `s_rejoin_r`. On that base T-send's stages and the B0 arm leave the batch (above), so the move is: rebase the engine part, drop B0, TF and TH from §12, and re-pick the harness with the T-send witness removed.
+After either move: re-pin BASE, re-run §2.1's B′ and tip rows against the new base (one build each, fresh volumes), CI.
+
 ### 1.3 Seats
 
 | seat | build | arms |
