@@ -22,7 +22,7 @@ fn a_refused_symbol_is_resent_and_the_reliable_transfer_completes() {
     let r = run(&Scenario {
         seed: 42,
         paths: 2,
-        bytes: 300_000,
+        bytes: 1_000_000,
         hint: "realtime",
         reliable: Some(true),
         loss: 0.01,

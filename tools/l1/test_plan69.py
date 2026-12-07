@@ -70,7 +70,7 @@ check("a stage with under its start threshold left (1800 s; plan 69c: G3 7000, D
 
 # ── the scrub ──
 bat = rd("loopdiag_battery.sh")
-check("RWM_HOFF_GATE is in the battery's unconditional `env -u` list and in the ledger's env header line", "-u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in bat and "RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS; plan=$PLAN" in bat)      # main's layout (plan 70a): the gate scrub sits at the end of the unconditional list
+check("RWM_HOFF_GATE is in the battery's unconditional `env -u` list and in the ledger's env header line", "-u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in bat and "RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS RWM_BBRRS_IDLE_RESTART RWM_BBRRS_PROBERTT_NOFULL RWM_HOFF_QWIN_AFTER RWM_FATE_SPAN RWM_TAPER_CADENCE; plan=$PLAN" in bat)      # main's layout (plan 70a): the gate scrub sits at the end of the unconditional list
 check("the scrub precedes the arm env on the command line (a G row's own RWM_HOFF_GATE=1 is set after it)", bat.index("-u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS") < bat.index('"${arm_env[@]}" "${evt_env[@]}"'))
 
 
