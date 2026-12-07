@@ -5557,8 +5557,8 @@ def case_ob_b2(plan, path):
                   "acts=A/c2-100,R/c2-100" in mem.get("idle-restart", "") and "acts=A/c2-100,R/c2-100" in mem.get("qwin-after", "") and "acts=A/c2-100,R/c2-100" in mem.get("fate-span", "") and "acts=R/c2-100" in mem.get("taper-cadence", "") and "GUARD-BLIND-probertt-nofull" in gtxt
                   and vp in ("GUARD-BLIND", "NO VERDICT") and ifd_l and all("verdict=UNREAD" in x and " arm=C " in x for x in ifd_l), (mem, vp, ifd_l[:3]))
             m6 = [x for x in lines if x.startswith("GUARD-M6-BAND")]
-            check(f"{tag}: no span-bound member: no identity line and no reorder_refused anywhere; the B0 identity variant at A c2 is printed two-sided with no goodput finding; the in-flight fix's A c8 bands (S / S-1 goodput, coded share, delay, cpu) are printed, inside their bands on equal rows",
-                  "GUARD-IDENTITY" not in gtxt and "reorder_refused" not in gtxt and "GUARD-B0 A/c2-100 goodput" in gtxt and "FINDING (goodput" not in gtxt and len(m6) == 4 and all("verdict=ok" in x for x in m6) and "M6-HARM" not in gtxt, (m6, [x for x in lines if "IDENTITY" in x][:3]))
+            check(f"{tag}: no span-bound member: no identity line and no reorder_refused anywhere; the B0 identity variant at A c2 is printed two-sided with no goodput finding; the in-flight fix's A c8 bands (S / S-1 goodput, coded share, delay, cpu) are printed, inside their bands on equal rows (coded share is unread on the stub rows)",
+                  "GUARD-IDENTITY" not in gtxt and "reorder_refused" not in gtxt and "GUARD-B0 A/c2-100 goodput" in gtxt and "FINDING (goodput" not in gtxt and len(m6) == 4 and sum("verdict=ok" in x for x in m6) == 3 and any("coded_share UNREAD" in x for x in m6) and "M6-HARM" not in gtxt, (m6, [x for x in lines if "IDENTITY" in x][:3]))
         elif plan == "offbulk-2":
             er = [x for x in lines if x.startswith("GUARD-E ")]
             vp2 = (re.search(r"^GUARD-VERDICT-PARTIAL (\S+)", gtxt, re.M) or [0, ""])[1]
