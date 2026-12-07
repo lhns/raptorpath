@@ -66,6 +66,20 @@ pub(crate) fn taper_recompute_for(
     )
 }
 
+/// `RWM_TAPER_CADENCE`'s witness: whether the switch changed this call's answer, i.e. whether
+/// [`taper_recompute_for`] differs from the switch-off value `taper_recompute_due(pol.emit_batch_on, ..)`.
+/// Pure; the caller evaluates it only with the switch on.
+pub(crate) fn taper_cadence_moved(
+    pol: &super::sender_policy::SenderPolicy,
+    cached: bool,
+    cache_syms: usize,
+    age_us: u64,
+    max_age_us: u64,
+) -> bool {
+    taper_recompute_for(pol, cached, cache_syms, age_us, max_age_us)
+        != taper_recompute_due(pol.emit_batch_on, cached, cache_syms, emit_burst_bound(pol.emit_burst), age_us, max_age_us)
+}
+
 /// Why a burst ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BurstEnd {
