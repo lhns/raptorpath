@@ -20,6 +20,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import offbulk_b1 as b1  # noqa: E402
+import offbulk_b2 as b2  # noqa: E402
 import offbulk_gauge as og  # noqa: E402
 import plan_offbulk as po  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
@@ -55,6 +56,8 @@ class Result:
         self.blind_members = []
         self.findings = []         # findings that are no verdict by themselves (the sweep-horizon floor), printed as GUARD-FINDING
         self.copa = []             # the Copa cap's share of ticks per stage-cell and arm (GUARD-BIND copa-cap, reported)
+        self.member_cells = {}     # batch 2: member name -> cells_acts() (ACTS by its listed cells, no B comparison)
+        self.identity = {}         # batch 2: identity member name -> identity_member() (S against its `against` arm, two-sided)
 
 
 def _stage_cells(reg, stages):
@@ -354,6 +357,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             res.abs_lines.append({"clause": "T-count", "stage": key[0], "cell": key[1], "base": tb, "cand": tcnd, "band": None,
                                   "verdict": "REPORTED" if min(nb_, nc_) >= b1.MIN_READ_ROWS else "UNREAD",
                                   "detail": "read=%d/%d+%d/%d%s" % (nc_, nct, nb_, nbt, (" s1=%s read=%d/%d" % (fspan_(tm_), nm_, nmt)) if nmt else "")})
+    abs_fail += list(flags.get("abs_fails") or [])
     cut_or_aborted = bool(flags.get("aborted") or flags.get("cut"))      # a stage that never ran, or was cut, is UNSCOREABLE / TRUNCATED, not an absent-cell ABS-FAIL
     if "T-window" in fixes_list and "A" in stages and not cut_or_aborted and ("A", po.WIRE_CELL) not in cells:      # a clause the change fixes whose cell has no rows is no pass: the witness is absent
         res.abs_lines.append({"clause": "T-window", "stage": "A", "cell": po.WIRE_CELL, "base": None, "cand": None, "band": (WINDOW_SHARE, 1.0), "verdict": "ABS-FAIL", "detail": "rows=0 (the cell has no rows)"})
@@ -363,7 +367,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     defects, ifd_unread = [], []
     if "IFD-ID" in fixes_list and not flags.get("_reported"):
         for key in sorted(cells):
-            for arm_ in sorted({r["arm"] for r in stages[key[0]] if r["cell"] == key[1]} - {ba}):
+            for arm_ in sorted(a_ for a_ in {r["arm"] for r in stages[key[0]] if r["cell"] == key[1]} - {ba} if po.seat_of(a_) not in ("BASE", "KCPU")):      # the arms that print ifd= (S-1, S): B0 and K run the BASE and KCPU builds
                 rows_ = _final_rows([r for r in stages[key[0]] if r["cell"] == key[1] and r["arm"] == arm_])[0]
                 live_ = [r for r in rows_ if r.get("status") == "LIVE"]
                 read = [r for r in live_ if r.get("ifd_id") and not r["ifd_id"]["unread"]]
@@ -412,6 +416,12 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
                 held_moved = held_moved or (g["p"] is not None and g["p"] <= og.P_ACTS / max(k, 1))
                 c["held_p"] = g["p"]
     short = [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if c["short"]]
+    if batch and not identity:      # batch 2 (draft 3): a switch member's ACTS is its counter's field 1 > 0 on every live S row at at least one LISTED cell (no B comparison); the span-bound member is an identity member, read S against S-1
+        for m in members:
+            if m.get("cells") is not None:
+                res.member_cells[m["name"]] = b2.cells_acts(m, stages, ca)
+            if m.get("identity"):
+                res.identity[m["name"]] = b2.identity_member(m, stages, cand_arm=ca)
     # ---- the precedence table (4.4) -------------------------------------------------------------------------------------------------------------
     fired = []
     if abs_fail:
@@ -424,6 +434,9 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     fail_name = "NOT-IDENTICAL" if identity else "FAIL"
     if fam_fail or flags.get("c_fail") or gauge_moved:
         fired.append((2, fail_name, "family p=%.4f argmin %s confirm=%s" % (fam["p"], fam["argmin_label"], confirm_state) if fam_fail else ("C fails at a preset" if flags.get("c_fail") else "gauge moved " + ",".join(gauge_moved))))
+    for nm_, im_ in sorted(res.identity.items()):
+        if im_["verdict"] == "M7-NOT-IDENTICAL":
+            fired.append((2, "M7-NOT-IDENTICAL", f"{nm_}: S against {im_['against']} moved at " + ",".join(im_["moved"])))
     holds = []
     if fam["p"] <= P_FAMILY and not trade_ok and confirm_state == "pending":
         holds.append("HOLD-CONFIRM")
@@ -452,10 +465,13 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         fired.append((4, "UNSCOREABLE", "fewer than %d live rows per arm in scored pool(s) %s" % (MIN_LIVE, ",".join(short))))
     blind_members = []
     if batch and not identity:
-        blind_members = [m["name"] for m in members if not any(c["member_reads"][m["name"]]["reads"] == "ACTS" and c["role"] == "scored" for c in cells.values())]
+        blind_members = [m["name"] for m in members if not m.get("identity") and (res.member_cells[m["name"]]["blind"] if m["name"] in res.member_cells
+                                                                                  else not any(c["member_reads"][m["name"]]["reads"] == "ACTS" and c["role"] == "scored" for c in cells.values()))]
         res.members = [{"name": m["name"], "direction": m["law"]["direction"], "token": m["law"]["token"],
-                        "reads": {f"{k_[0]}/{k_[1]}": (c["member_reads"][m["name"]]["reads"], c["member_reads"][m["name"]]["p"]) for k_, c in cells.items()},
-                        "acts": [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if c["member_reads"][m["name"]]["reads"] == "ACTS" and c["role"] == "scored"],
+                        "reads": ({k_: (v_, None) for k_, v_ in res.member_cells[m["name"]]["reads"].items()} if m["name"] in res.member_cells else
+                                  {f"{k_[0]}/{k_[1]}": (c["member_reads"][m["name"]]["reads"], c["member_reads"][m["name"]]["p"]) for k_, c in cells.items()}),
+                        "acts": (res.member_cells[m["name"]]["acts"] if m["name"] in res.member_cells else [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if c["member_reads"][m["name"]]["reads"] == "ACTS" and c["role"] == "scored"]),
+                        "identity": bool(m.get("identity")), "cells_rule": m["name"] in res.member_cells,
                         "silent": {f"{k_[0]}/{k_[1]}": c["member_silent"][m["name"]] for k_, c in cells.items() if c["member_silent"][m["name"]][0] or c["member_silent"][m["name"]][1]}} for m in members]
     if batch and not identity and blind_members:
         fired.append((6, "GUARD-BLIND", "member(s) with no ACTS stage-cell: " + ",".join(blind_members)))

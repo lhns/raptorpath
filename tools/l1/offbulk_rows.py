@@ -37,9 +37,12 @@ def crashed(rows, arm, cell=None):
     return [r for r in rows if r["arm"] == arm and (cell is None or r["cell"] == cell) and r.get("status") in CRASH]
 
 
+DESIGN_NULL = ("goodput", "inorder_delay_mean")      # a DNF-by-design row (stage E at rho < 1: the contract's end, not client_ok) has no goodput and no delay: those clauses do not exist for it
+
+
 def is_bad(row):
-    """A DNF or a crash: the worst rank on every clause."""
-    return bool(row.get("dnf")) or row.get("status") in CRASH
+    """A DNF or a crash: the worst rank on every clause. A DNF-by-design E row (`e_design`) is neither: it is live and never worst-ranked (it carries no goodput or delay clause, clause_value)."""
+    return (bool(row.get("dnf")) and not row.get("e_design")) or row.get("status") in CRASH
 
 
 def _w(row):
@@ -73,7 +76,9 @@ def t_loss_not_worse(row):
 
 def clause_value(row, clause):
     """One row's value of a family clause; None when the row has none (a DNF row is handled by the pool as the worst rank)."""
-    if row.get("dnf"):
+    if row.get("dnf") and not row.get("e_design"):
+        return None
+    if row.get("e_design") and clause in DESIGN_NULL:
         return None
     w = _w(row)
     if clause == "goodput":
@@ -83,6 +88,8 @@ def clause_value(row, clause):
         if w.get(k + "_gb") is not None:
             return w[k + "_gb"]
         b = row.get("bytes")
+        if b and row.get("e_design") and w.get("acct_delivered"):      # per DELIVERED GB (draft 7.3) where the account line gives the delivered fraction
+            b = b * w["acct_delivered"]
         return None if row.get(k) is None or not b else row[k] / (b / 1e9)
     if clause == "inorder_delay_mean":
         return w.get("inorder_mean_ms") if w.get("inorder_mean_ms") is not None else row.get("inorder_mean")
