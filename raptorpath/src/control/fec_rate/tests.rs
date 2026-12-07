@@ -1509,7 +1509,6 @@ fn test_snapshot_p_fec_is_the_normal_p_fec_at_the_laws_rate() {
 /// T-send (paper §4.4): with the meter warm and the report EWMA still 0, the snapshot's
 /// t_sym is s/(x̂·s) and the cap exists (r_sat < 1) and is the one the gauge prints; with the
 /// meter unfed the snapshot is the shipped one, bit for bit.
-#[cfg(feature = "test-seams")]
 #[test]
 fn tsend_law_reads_one_over_xhat_and_is_identity_when_unfed() {
     use std::time::{Duration, Instant};

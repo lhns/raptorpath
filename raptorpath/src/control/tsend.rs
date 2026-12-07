@@ -5,9 +5,9 @@
 //! t_sym = 1 / x̂,   x̂ = Σ c_b / Σ Δt_b over path i's buckets closed in (t − H, t],   H = clamp(8·SRTT, 0.5 s, 10 s)
 //! ```
 //!
-//! instead of the 2 s report tick's EWMA. `RWM_RATE_TSEND` (default off) gates only the feed:
-//! an unfed meter reads 0 and the rate law falls back to the EWMA, so the off arm is the
-//! shipped law. Compiled with `test-seams` only, so the release binary is unchanged.
+//! instead of the 2 s report tick's EWMA. `RWM_RATE_TSEND` (default on) gates only the feed:
+//! an unfed meter reads 0 and the rate law falls back to the EWMA, so `=0` restores the
+//! report-EWMA t_sym. Default-on after the realtime-goodput-098 screens (§7.3–7.7).
 
 use std::time::{Duration, Instant};
 
@@ -69,8 +69,8 @@ impl SendMeter {
     }
 }
 
-/// The feed site's call (`net/control_msg.rs`, the ADR-0013 stats blocks): a no-op unless
-/// `RWM_RATE_TSEND` is set.
+/// The feed site's call (`net/control_msg.rs`, the ADR-0013 stats blocks): a no-op at
+/// `RWM_RATE_TSEND=0`.
 pub fn feed(est: &mut LossEstimator, sent_total: u64) {
     if crate::gates::get().rate_tsend {
         let srtt = est.rtt();
@@ -78,8 +78,7 @@ pub fn feed(est: &mut LossEstimator, sent_total: u64) {
     }
 }
 
-/// The `[SPAN]` token for the worst-ε path the law reads; empty with the switch off, so the
-/// off arm's log is unchanged.
+/// The `[SPAN]` token for the worst-ε path the law reads; empty at `RWM_RATE_TSEND=0`.
 pub fn span_token(est: Option<&LossEstimator>) -> String {
     match est {
         Some(e) if crate::gates::get().rate_tsend => e.tsend.token(),

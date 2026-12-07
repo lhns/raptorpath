@@ -1,7 +1,7 @@
 //! T-send's sim screen (`docs/derivations/rate-startup-tsend.md` §5, registered before any row).
 //!
 //! R04's cap reads t_sym from the 2 s report tick's EWMA, so `rsat` reads 1.0 ("no cap") until
-//! about 3.5 s (defect D2, `gate-realtime-goodput.md` §3.3). `RWM_RATE_TSEND=1` reads t_sym from
+//! about 3.5 s (defect D2, `gate-realtime-goodput.md` §3.3). `RWM_RATE_TSEND` (default on; `=0` is the off arm) reads t_sym from
 //! the path's send counter over the A* anchor's horizon (paper §4.4).
 //!
 //! * `tsend_screen` (`RTS_SIM=1`, a measurement, otherwise a no-op): the c2 cells of §5, each with
@@ -32,8 +32,10 @@ fn cell(seed: u64, hint: &'static str, bbr: bool, gate: bool, tsend: bool, bytes
     if gate {
         env.push(("RWM_HOFF_GATE", "1".into()));
     }
-    if tsend {
-        env.push(("RWM_RATE_TSEND", "1".into()));
+    // T-send is the default: the on arm leaves the env unset, so the executes test below
+    // witnesses the default itself; the off arm sets `=0`.
+    if !tsend {
+        env.push(("RWM_RATE_TSEND", "0".into()));
     }
     Scenario { seed, paths: 1, bytes, hint, reliable: Some(true), loss: 0.0, jitter_ms: 0, limit_s: 120, port, env }
 }
@@ -240,8 +242,8 @@ fn tsend_caps_by_half_second() {
     assert_eq!(on.outcome, "client_ok");
     let (xo, xn) = (read(&off), read(&on));
     println!("{}\n{}", line("ci", false, 42, &xo), line("ci", true, 42, &xn));
-    assert!(xo.first_cap.is_nan() || xo.first_cap >= 1.0, "switch off: the cap must be absent before 1 s (D2): {xo:?}");
-    assert!(xo.x_first.is_nan(), "switch off: no tsend token: {xo:?}");
-    assert!(xn.first_cap <= 0.5 + 1e-9, "switch on: the cap must exist by the 0.5 s tick: {xn:?}");
-    assert!(xn.x_first > 0.0, "switch on: the meter must read on that tick (executes witness): {xn:?}");
+    assert!(xo.first_cap.is_nan() || xo.first_cap >= 1.0, "RWM_RATE_TSEND=0: the cap must be absent before 1 s (D2): {xo:?}");
+    assert!(xo.x_first.is_nan(), "RWM_RATE_TSEND=0: no tsend token: {xo:?}");
+    assert!(xn.first_cap <= 0.5 + 1e-9, "default (env unset): the cap must exist by the 0.5 s tick: {xn:?}");
+    assert!(xn.x_first > 0.0, "default (env unset): the meter must read on that tick (executes witness of the default): {xn:?}");
 }

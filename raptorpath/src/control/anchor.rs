@@ -557,8 +557,7 @@ mod tests {
 use crate::clock::ClockElapsed as _;
 
 // T-send (paper §4.4, `control/tsend.rs`): appended last so no existing line moves
-// (release panic locations); compiled with `test-seams` only.
-#[cfg(feature = "test-seams")]
+// (release panic locations).
 impl SendRateAnchor {
     /// The anchor's horizon H = clamp(8·SRTT, 0.5 s, 10 s), seconds.
     pub fn horizon_s(srtt: Duration) -> f64 {

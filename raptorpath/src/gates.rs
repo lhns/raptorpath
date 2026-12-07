@@ -232,7 +232,7 @@ pub struct RuntimeGates {
     /// sender hand-off gate (paper §6.8), not a dial: nothing in the gate reads a
     /// hint, δ or ρ. Arms the `RouteProbe` window read, the owner's republish
     /// timer and the producer's gate-pause poll (`net::hoff_gate`).
-    pub hoff_gate: bool, #[cfg(feature = "test-seams")] /** `RWM_RATE_TSEND` (off): R04's t_sym from the send counter over the A* horizon (paper §4.4). */ pub rate_tsend: bool,
+    pub hoff_gate: bool, /** `RWM_RATE_TSEND` (on; `=0` restores the report-EWMA t_sym): R04's t_sym from the send counter over the A* horizon (paper §4.4). */ pub rate_tsend: bool,
     /// `RWM_HOFF_TIMER_WANTED` (off): variant F1 of the gate (paper §6.8) -- the
     /// owner arms its republish timer only while the producer's last look found
     /// the path closed. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
@@ -396,7 +396,7 @@ impl RuntimeGates {
             recv_request_law: env_flag("RWM_RECV_REQUEST_LAW", false),
             rank_feedback: env_flag("RWM_RANK_FEEDBACK", false),
             diag: env_flag("RWM_DIAG", false),
-            hoff_gate: env_flag("RWM_HOFF_GATE", true), #[cfg(feature = "test-seams")] rate_tsend: env_flag("RWM_RATE_TSEND", false),
+            hoff_gate: env_flag("RWM_HOFF_GATE", true), rate_tsend: env_flag("RWM_RATE_TSEND", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
             hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
@@ -540,7 +540,7 @@ const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
     ("RWM_L0_NETEM", "L0 sim harness knob, no engine gate"),
     ("RWM_L0_SEED", "L0 sim harness knob, no engine gate"),
-    ("RWM_RATE_TSEND", "test-seams arm: its [SPAN] tsend= token is the echo (on only; the off arm reads the shipped law)"),
+    ("RWM_RATE_TSEND", "own echo: the [SPAN] tsend= token (printed while on, the default; absent at =0)"),
 ];
 
 #[cfg(test)]
