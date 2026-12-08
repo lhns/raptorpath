@@ -57,6 +57,7 @@ use std::collections::{BTreeMap, VecDeque};
 #[cfg(debug_assertions)]
 use std::collections::BTreeSet;
 
+use super::eta::{opt, opt_f4};
 use super::seq_ring::SeqRing;
 use super::succ::{Hist, HoleOutcome, HoleRecord};
 
@@ -106,6 +107,8 @@ struct PathLat {
     nowait: u64,
     /// Every delivery attributed to this path.
     deliv: u64,
+    // TODO: never-expiring running min drifts under clock skew (law input, same
+    // as eta.rs); left as is.
     /// The running min of `t_arr − send_ts`, µs (with its constant, unknown
     /// clock offset — which is why only the difference from it is printed).
     min_gap: Option<i64>,
@@ -150,6 +153,9 @@ impl Pending {
         if seq < self.floor {
             return 1; // already delivered: dead on arrival, counted
         }
+        if self.ring.contains_key(&seq) {
+            return 0; // the other path's copy: the first record stands
+        }
         let mut lost = 0;
         if let (Some((lo, _)), Some(hi)) = (self.ring.first(), self.ring.last_key()) {
             if seq < lo {
@@ -169,9 +175,8 @@ impl Pending {
                 }
             }
         }
-        if self.ring.insert(seq, v).is_none() {
-            self.order.push_back(seq);
-        }
+        self.ring.insert(seq, v);
+        self.order.push_back(seq);
         while self.order.len() > PENDING_MAX {
             if let Some(old) = self.order.pop_front() {
                 if self.ring.remove(&old).is_some() {
@@ -385,7 +390,7 @@ impl LatGauge {
     /// The `[LAT]` line. Cumulative: the last line of a log is the reading.
     /// The whole per-path body renders `-` when the gauge has nothing.
     pub fn line(&self) -> String {
-        let q = |h: &Hist, p: f64| h.quantile(p).map_or_else(|| "-".to_string(), |v| v.to_string());
+        let q = |h: &Hist, p: f64| opt(h.quantile(p));
         let mut s = format!("[LAT] site=receiver n={} over={}", self.n_deliv, self.over);
         if self.paths.is_empty() {
             s.push_str(" -");
@@ -393,7 +398,7 @@ impl LatGauge {
         }
         for (id, p) in &self.paths {
             let tot = p.sum().max(1);
-            let sh = |h: &Hist| format!("{:.4}", h.sum_us() as f64 / tot as f64);
+            let sh = |h: &Hist| opt_f4(Some(h.sum_us() as f64 / tot as f64));
             let cls = |name: &str, h: &Hist| {
                 format!(
                     "{name}_n={} {name}_p50={} {name}_p95={} {name}_sum={}",
@@ -453,9 +458,11 @@ mod tests {
     impl RefPending {
         fn insert(&mut self, seq: u64, v: (u32, u64)) -> u64 {
             let mut lost = 0;
-            if self.map.insert(seq, v).is_none() {
-                self.order.push_back(seq);
+            if self.map.contains_key(&seq) {
+                return 0;
             }
+            self.map.insert(seq, v);
+            self.order.push_back(seq);
             while self.order.len() > PENDING_MAX {
                 if let Some(old) = self.order.pop_front() {
                     if self.map.remove(&old).is_some() {
@@ -751,5 +758,42 @@ mod tests {
         deliver(&mut g, 5, true); // expiry carried the frontier past 5 unseen
         assert_eq!(g.n_deliv(), 2);
         deliver(&mut g, 5, true);
+    }
+}
+
+#[cfg(test)]
+mod golden_text {
+    use super::*;
+
+    #[test]
+    fn lat_line_is_byte_stable() {
+        assert_eq!(LatGauge::default().line(), "[LAT] site=receiver n=0 over=0 -");
+        let mut g = LatGauge::default();
+        for s in 0..6u64 {
+            g.note_arrival(s, (s % 2) as u32, s * 100, s * 100 + 300 + s * 10);
+        }
+        g.note_delivery(0, 0, None, false);
+        g.note_delivery(1, 400, None, false);
+        g.note_delivery(2, 900, Some(HoleRecord { seq: 2, outcome: HoleOutcome::Repair, cross: false, us: 800, hi_us: 800 }), false);
+        g.note_delivery(3, 50, Some(HoleRecord { seq: 3, outcome: HoleOutcome::Original, cross: true, us: 40, hi_us: 40 }), false);
+        g.note_delivery(9, 0, None, false);
+        assert_eq!(g.line(), "[LAT] site=receiver n=5 over=3 p0:n=2 nowait=1 minrst=1 ax_n=2 ax_p50=0 ax_p90=20 ax_p95=20 ax_p99=20 ax_sum=20 rwxp_n=0 rwxp_p50=- rwxp_p95=- rwxp_sum=0 rwsp_n=0 rwsp_p50=- rwsp_p95=- rwsp_sum=0 rwrep_n=1 rwrep_p50=896 rwrep_p95=896 rwrep_sum=900 rep_n=1 rep_p50=768 rep_p95=768 rep_sum=800 tot_p50=0 tot_p95=896 tot_p99=896 sh_ax=0.0116 sh_rwxp=0.0000 sh_rwsp=0.0000 sh_rwrep=0.5233 sh_rep=0.4651 p1:n=2 nowait=0 minrst=1 ax_n=2 ax_p50=0 ax_p90=20 ax_p95=20 ax_p99=20 ax_sum=20 rwxp_n=1 rwxp_p50=48 rwxp_p95=48 rwxp_sum=50 rwsp_n=1 rwsp_p50=384 rwsp_p95=384 rwsp_sum=400 rwrep_n=0 rwrep_p50=- rwrep_p95=- rwrep_sum=0 rep_n=0 rep_p50=- rep_p95=- rep_sum=0 tot_p50=64 tot_p95=384 tot_p99=384 sh_ax=0.0426 sh_rwxp=0.1064 sh_rwsp=0.8511 sh_rwrep=0.0000 sh_rep=0.0000");
+    }
+
+    /// A duplicate arrival (the other path's copy) keeps the FIRST record:
+    /// its path and `A_x` are the ones the delivery is credited to.
+    #[test]
+    fn a_duplicate_arrival_keeps_the_first_copy() {
+        let mut p = Pending::default();
+        assert_eq!(p.insert(7, (1, 10)), 0);
+        assert_eq!(p.insert(7, (2, 99)), 0);
+        assert_eq!(p.take(7), Some((1, 10)));
+        let mut g = LatGauge::default();
+        g.note_arrival(5, 0, 0, 100);
+        g.note_arrival(5, 1, 0, 900);
+        g.note_delivery(5, 0, None, false);
+        let l = g.line();
+        assert!(l.contains(" p0:n=1 "), "{l}");
+        assert!(!l.contains(" p1:n=1 "), "{l}");
     }
 }

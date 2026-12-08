@@ -20,7 +20,7 @@ use raptorpath::control::estimator::LossEstimator;
 use raptorpath::control::fec_rate::{FecRateController, ProtocolHint};
 use raptorpath::fec::{
     FecBackend,
-    RlcWindowDecoder, RlcWindowEncoder, WindowDecoder,
+    UnifiedDecoder, RlcWindowEncoder, WindowDecoder,
     WindowEncoder, WireSymbol,
 };
 use raptorpath::net::reorder::ReorderBuffer;
@@ -102,7 +102,7 @@ impl BackendChoice {
         _estimator: &LossEstimator,
     ) -> Box<dyn WindowDecoder> {
         match self {
-            Self::Rlc => Box::new(RlcWindowDecoder::new(symbol_size)),
+            Self::Rlc => Box::new(UnifiedDecoder::new(symbol_size)),
             _ => unreachable!("{:?} is not a window backend", self),
         }
     }

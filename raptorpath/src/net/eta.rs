@@ -67,7 +67,7 @@
 //! (a path whose correction rate is `∞`, pinned at the 10.0 literal; a path
 //! with no burst-model estimate yet).
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use super::succ::Hist;
@@ -171,18 +171,33 @@ impl Tlag {
     }
 }
 
+// The gauge-line formatting helpers every `[ETA]`/`[LATE]`/`[LAT]`/`[SUMCAP]`
+// line shares. The printed text is scraped by `tools/l1`: changing any of
+// these changes a parser input (see the golden-text tests).
+
 /// `-`-iff-none rendering for an optional µs reading.
-fn opt(v: Option<u64>) -> String {
+pub(crate) fn opt(v: Option<u64>) -> String {
     v.map_or_else(|| "-".to_string(), |x| x.to_string())
 }
 
-/// `-`-iff-none rendering for an optional fraction.
-fn optf(n: u64, d: u64) -> String {
-    if d == 0 {
-        "-".to_string()
-    } else {
-        format!("{:.4}", n as f64 / d as f64)
-    }
+/// `-`-iff-none rendering for a fraction `n / d` (4 decimals).
+pub(crate) fn optf(n: u64, d: u64) -> String {
+    opt_f4((d != 0).then(|| n as f64 / d as f64))
+}
+
+/// `-`-iff-none rendering for an optional fraction (4 decimals).
+pub(crate) fn opt_f4(v: Option<f64>) -> String {
+    v.map_or_else(|| "-".to_string(), |f| format!("{f:.4}"))
+}
+
+/// `n / d`, 0 when `d = 0` — for the lines that print a number, not `-`.
+pub(crate) fn ratio(n: u64, d: u64) -> f64 {
+    if d == 0 { 0.0 } else { n as f64 / d as f64 }
+}
+
+/// `s / d`, 0 when `d = 0`.
+pub(crate) fn mean(s: f64, d: u64) -> f64 {
+    if d == 0 { 0.0 } else { s / d as f64 }
 }
 
 // ── The sender side ──────────────────────────────────────────────────────
@@ -194,12 +209,70 @@ fn optf(n: u64, d: u64) -> String {
 /// when the bound is what is limiting the match rate rather than the loss.
 const SEND_BOOK_MAX: usize = 8192;
 
+/// One path's outstanding `send_ts → eta_rel` records: a deque sorted by
+/// `send_ts`. [`SEND_BOOK_MAX`] bounds the count of distinct keys ever pushed
+/// and not yet evicted, acked ones included (`ord` is the push ordinal), so
+/// the eviction schedule is the FIFO the hash-map-plus-queue book had.
+#[derive(Default)]
+struct SendBook {
+    q: VecDeque<SendRec>,
+    /// Distinct keys pushed so far, and how many of the oldest are evicted.
+    pushed: u64,
+    evicted: u64,
+}
+
+struct SendRec {
+    ts: u64,
+    eta: u32,
+    ord: u64,
+}
+
+impl SendBook {
+    /// Record `ts → eta` (a repeat of a held key overwrites its value).
+    /// Returns how many outstanding records the bound evicted.
+    fn insert(&mut self, ts: u64, eta: u32) -> u64 {
+        // In-order stamps append: the common case is one comparison.
+        let at = match self.q.back() {
+            Some(b) if b.ts < ts => self.q.len(),
+            None => 0,
+            Some(_) => match self.q.binary_search_by_key(&ts, |r| r.ts) {
+                Ok(i) => {
+                    self.q[i].eta = eta;
+                    return 0;
+                }
+                Err(i) => i,
+            },
+        };
+        self.q.insert(at, SendRec { ts, eta, ord: self.pushed });
+        self.pushed += 1;
+        let mut dropped = 0;
+        while self.pushed - self.evicted > SEND_BOOK_MAX as u64 {
+            self.evicted += 1;
+            while self.q.front().is_some_and(|r| r.ord < self.evicted) {
+                self.q.pop_front();
+                dropped += 1;
+            }
+        }
+        dropped
+    }
+
+    fn remove(&mut self, ts: u64) -> Option<u32> {
+        let i = self.q.binary_search_by_key(&ts, |r| r.ts).ok()?;
+        self.q.remove(i).map(|r| r.eta)
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.q.len()
+    }
+}
+
 #[derive(Default)]
 struct PathEta {
-    /// `send_ts → eta_rel_us` for batches this path stamped, plus the FIFO
-    /// that bounds it.
-    book: HashMap<u64, u32>,
-    order: VecDeque<u64>,
+    /// `send_ts → eta_rel_us` for batches this path stamped, one sorted run
+    /// (send timestamps are non-decreasing, so a stamp appends and an ack
+    /// binary-searches; no hashing per symbol).
+    book: SendBook,
     dropped: u64,
     /// Batches stamped on this path.
     stamped: u64,
@@ -271,16 +344,7 @@ impl SenderEta {
         self.frontier_eta_us = self.frontier_eta_us.max(send_ts_us.saturating_add(eta_rel_us));
         let p = self.paths.entry(path_id).or_default();
         p.stamped += 1;
-        if p.book.insert(send_ts_us, eta_rel_us.min(u32::MAX as u64) as u32).is_none() {
-            p.order.push_back(send_ts_us);
-        }
-        while p.order.len() > SEND_BOOK_MAX {
-            if let Some(old) = p.order.pop_front() {
-                if p.book.remove(&old).is_some() {
-                    p.dropped += 1;
-                }
-            }
-        }
+        p.dropped += p.book.insert(send_ts_us, eta_rel_us.min(u32::MAX as u64) as u32);
     }
 
     /// The ack. `echo_send_ts_us` is the ack's echoed sender timestamp,
@@ -314,7 +378,7 @@ impl SenderEta {
             return;
         };
         p.tau_us = rtprop_us;
-        let Some(eta_rel) = p.book.remove(&echo_send_ts_us) else {
+        let Some(eta_rel) = p.book.remove(echo_send_ts_us) else {
             return;
         };
         if eta_rel == 0 {
@@ -499,6 +563,8 @@ struct RecvPathEta {
     n: u64,
     /// Arrivals carrying the 0 "no prediction" sentinel.
     zero_n: u64,
+    // TODO: a never-expiring running min drifts under clock skew between the
+    // peers; it is a law input (same as lat.rs `min_gap`), so left as is.
     /// The running min of `d = (t_arr − send_ts) − eta_rel`. `None` until the
     /// first predicted arrival. Carries the (constant, unknown) clock offset,
     /// which is why only `d − min` is ever printed.
@@ -780,5 +846,117 @@ mod tests {
         let el = e.line();
         assert!(el.contains("p3:n=0 bind=1.0000 tau_us=0 srtt_src=wire"), "{el}");
         assert!(el.contains("l_p50=- l_p90=- l_p95=- l_p99=- l_mx=- sig_us=-/n0"), "{el}");
+    }
+}
+
+/// Golden text: the printed lines are scraped by `tools/l1`, so the shared
+/// formatting helpers must leave them byte-identical.
+#[cfg(test)]
+mod golden_text {
+    use super::*;
+
+    #[test]
+    fn eta_lines_are_byte_stable() {
+        let mut s = SenderEta::default();
+        s.stamp(0, 1_000, 500);
+        s.stamp(0, 2_000, 700);
+        s.stamp(1, 3_000, 0);
+        s.add_place_bind(1, 2, 10);
+        s.add_place_wire(1, 4, 2, 1);
+        s.on_ack_at(0, 1_000, 900, 200, Instant::now());
+        s.on_ack_at(0, 2_000, 600, 200, Instant::now());
+        assert_eq!(s.line(), "[ETA] site=sender fhat_us=3000 n=3 zero=0.3333 place_n=10 cold_r=0.1000 cold_ge=0.2000 ref_fl=0.5000 w_cold=0.2500 w_n=4 w_calls=2 p0:n=2/2 drop=0 tau_us=200 e_p50=192 e_p90=288 e_p99=288 e_mx=300 late=0.5000 sig_us=-/n0 p1:n=0/1 drop=0 tau_us=0 e_p50=- e_p90=- e_p99=- e_mx=- late=- sig_us=-/n0");
+        assert_eq!(SenderEta::default().line(), "[ETA] site=sender fhat_us=0 n=0 zero=- place_n=0 cold_r=- cold_ge=- ref_fl=- w_cold=- w_n=0 w_calls=0");
+        let mut r = RecvEta::default();
+        r.observe(0, 100, 1_000, 500, 2_000, SrttSource::Echo);
+        r.observe(0, 200, 1_900, 500, 2_000, SrttSource::Echo);
+        r.observe(1, 300, 2_000, 0, 0, SrttSource::Wire);
+        assert_eq!(r.line(), "[ETA] site=receiver n=3 p0:n=2 bind=0.0000 tau_us=2000 srtt_src=echo l_p50=0 l_p90=768 l_p95=768 l_p99=768 l_mx=800 sig_us=-/n0 minrst=1 p1:n=0 bind=1.0000 tau_us=0 srtt_src=wire l_p50=- l_p90=- l_p95=- l_p99=- l_mx=- sig_us=-/n0 minrst=0");
+        assert_eq!(RecvEta::default().line(), "[ETA] site=receiver n=0");
+    }
+}
+
+#[cfg(test)]
+mod send_book_tests {
+    use super::*;
+    use rand_chacha::rand_core::{RngCore, SeedableRng};
+    use rand_chacha::ChaCha8Rng;
+    use std::collections::HashMap;
+
+    /// The book this deque replaced (`HashMap` + eviction FIFO), kept as the
+    /// reference the sorted deque is differenced against.
+    #[derive(Default)]
+    struct RefBook {
+        book: HashMap<u64, u32>,
+        order: VecDeque<u64>,
+    }
+
+    impl RefBook {
+        fn insert(&mut self, ts: u64, eta: u32) -> u64 {
+            let mut dropped = 0;
+            if self.book.insert(ts, eta).is_none() {
+                self.order.push_back(ts);
+            }
+            while self.order.len() > SEND_BOOK_MAX {
+                if let Some(old) = self.order.pop_front() {
+                    if self.book.remove(&old).is_some() {
+                        dropped += 1;
+                    }
+                }
+            }
+            dropped
+        }
+    }
+
+    /// Random scripts of non-decreasing stamps (repeats included), acks that
+    /// lag by a random amount (some for keys never stamped, some twice) and
+    /// long enough for the bound to bind: every ack answer and every eviction
+    /// count equals the old book's, and the live count stays under the bound.
+    #[test]
+    fn the_sorted_deque_matches_the_hash_book_it_replaced() {
+        for seed in 0..10u64 {
+            let mut rng = ChaCha8Rng::seed_from_u64(seed);
+            let (mut new, mut old) = (SendBook::default(), RefBook::default());
+            let (mut dn, mut dr) = (0u64, 0u64);
+            let mut ts = 1_000u64;
+            let mut sent: Vec<u64> = Vec::new();
+            for step in 0..60_000u32 {
+                if rng.next_u32() % 5 != 0 {
+                    ts += (rng.next_u32() % 3) as u64;
+                    let eta = rng.next_u32() % 1000;
+                    dn += new.insert(ts, eta);
+                    dr += old.insert(ts, eta);
+                    sent.push(ts);
+                } else if !sent.is_empty() {
+                    // Mostly near the oldest outstanding, sometimes anywhere.
+                    let n = sent.len();
+                    let back = if rng.next_u32() % 4 == 0 {
+                        (rng.next_u32() as usize) % n
+                    } else {
+                        (n - 1).min(((rng.next_u32() % 9000) as usize).min(n - 1))
+                    };
+                    let key = if rng.next_u32() % 50 == 0 { ts + 77 } else { sent[n - 1 - back] };
+                    assert_eq!(new.remove(key), old.book.remove(&key), "seed {seed} step {step}");
+                }
+                assert!(new.len() <= SEND_BOOK_MAX, "seed {seed} step {step}: book over its bound");
+            }
+            assert_eq!(dn, dr, "seed {seed}: evictions");
+            assert!(dn > 0, "seed {seed}: the bound must have bound");
+            assert_eq!(new.len(), old.book.len(), "seed {seed}: records held");
+        }
+    }
+
+    /// An out-of-order stamp is found by its key and acks out of order too.
+    #[test]
+    fn an_out_of_order_stamp_is_still_matched() {
+        let mut b = SendBook::default();
+        for t in [10u64, 30, 20, 40, 25] {
+            assert_eq!(b.insert(t, t as u32), 0);
+        }
+        for t in [25u64, 10, 40, 20, 30] {
+            assert_eq!(b.remove(t), Some(t as u32));
+            assert_eq!(b.remove(t), None);
+        }
+        assert_eq!(b.len(), 0);
     }
 }

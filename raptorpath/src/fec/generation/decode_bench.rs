@@ -6,18 +6,18 @@
 //! `#[ignore]` — measurement instrument, not a CI gate.
 //!
 //! ```text
-//! cargo test --test gen_decode_bench --release -- --ignored --nocapture
+//! cargo test --lib --release decode_bench -- --ignored --nocapture
 //! ```
 //!
 //! Env knobs:
-//!   RWM_B_GENS  generations per scenario (default 30)
-//!   RWM_B_G     generation size G (default 384)
-//!   RWM_B_S     symbol size S (default 1200 = bulk profile)
-//!   RWM_B_EPS   iid loss rate on the wire stream (default 0.026 ≈ c2)
-//!   RWM_B_R     proactive overhead r (default 0.03)
-//!   RWM_B_LATE  fraction of surviving sources arriving AFTER the repairs
+//!   GENB_GENS  generations per scenario (default 30)
+//!   GENB_G     generation size G (default 384)
+//!   GENB_S     symbol size S (default 1200 = bulk profile)
+//!   GENB_EPS   iid loss rate on the wire stream (default 0.026 ≈ c2)
+//!   GENB_R     proactive overhead r (default 0.03)
+//!   GENB_LATE  fraction of surviving sources arriving AFTER the repairs
 //!               (reorder/lateness → the late-injection path; default 0.10)
-//!   RWM_B_IMPL  new | ref | both (default both)
+//!   GENB_IMPL  new | ref | both (default both)
 //!
 //! Buckets (decode-side attribution):
 //!   src      source symbol, its generation has NO matrix yet (unit delivery)
@@ -27,8 +27,8 @@
 
 use std::time::Instant;
 
-use raptorpath::fec::reference::RefGenerationDecoder;
-use raptorpath::fec::{GenerationDecoder, GenerationEncoder, WindowDecoder, WindowEncoder, WireSymbol};
+use crate::fec::reference::RefGenerationDecoder;
+use crate::fec::{GenerationDecoder, GenerationEncoder, WindowDecoder, WindowEncoder, WireSymbol};
 
 fn env_usize(name: &str, default: usize) -> usize {
     std::env::var(name).ok().and_then(|s| s.parse().ok()).unwrap_or(default)
@@ -262,7 +262,7 @@ fn scenario<D: WindowDecoder>(name: &str, impl_name: &str, dec: &mut D, trace: &
     );
     let symps = delivered as f64 / (total_us as f64 / 1e6);
     let mbps = symps * s as f64 * 8.0 / 1e6;
-    eprintln!(
+    println!(
         "{name:<22} {impl_name:<4} decode {total_ms:>8.1} ms  {symps:>9.0} sym/s ({mbps:>7.1} Mbit/s @S={s})  \
          wire src={ns} rep={nr}",
         total_ms = total_us as f64 / 1e3,
@@ -272,7 +272,7 @@ fn scenario<D: WindowDecoder>(name: &str, impl_name: &str, dec: &mut D, trace: &
     let names = ["src", "src+mat", "rep0", "rep"];
     for (i, bu) in b.iter().enumerate() {
         if bu.n > 0 {
-            eprintln!(
+            println!(
                 "    {:<8} n={:>6}  total {:>9.1} ms  mean {:>8.1} us",
                 names[i],
                 bu.n,
@@ -286,15 +286,15 @@ fn scenario<D: WindowDecoder>(name: &str, impl_name: &str, dec: &mut D, trace: &
 #[test]
 #[ignore = "measurement instrument (decode-CPU ceiling JOB 1), not a CI gate"]
 fn gen_decode_bench() {
-    let n_gens = env_usize("RWM_B_GENS", 30);
-    let g = env_usize("RWM_B_G", 384);
-    let s = env_usize("RWM_B_S", 1200);
-    let eps = env_f64("RWM_B_EPS", 0.026);
-    let r = env_f64("RWM_B_R", 0.03);
-    let late = env_f64("RWM_B_LATE", 0.10);
-    let which = std::env::var("RWM_B_IMPL").unwrap_or_else(|_| "both".into());
+    let n_gens = env_usize("GENB_GENS", 30);
+    let g = env_usize("GENB_G", 384);
+    let s = env_usize("GENB_S", 1200);
+    let eps = env_f64("GENB_EPS", 0.026);
+    let r = env_f64("GENB_R", 0.03);
+    let late = env_f64("GENB_LATE", 0.10);
+    let which = std::env::var("GENB_IMPL").unwrap_or_else(|_| "both".into());
 
-    eprintln!(
+    println!(
         "--- gen_decode_bench: gens={n_gens} G={g} S={s} eps={eps} r={r} late={late} impl={which}"
     );
 
@@ -315,7 +315,7 @@ fn gen_decode_bench() {
         }
         let dt = t.elapsed().as_secs_f64();
         let gbs = (iters * fused) as f64 / dt / 1e9;
-        eprintln!(
+        println!(
             "kernel mul_acc_slice   len={fused}  {gbs:.2} GB/s  ({:.2} us/row)",
             dt / iters as f64 * 1e6
         );
@@ -336,7 +336,7 @@ fn gen_decode_bench() {
         ("sys fill eps", &tr_fill),
         ("coded-only eps", &tr_coded),
     ] {
-        eprintln!(
+        println!(
             "[encoder] {name:<16} coded={:>6}  enc {:>8.1} ms  ({:>6.1} us/coded sym; {:.0} coded sym/s)",
             tr.enc_coded,
             tr.enc_wall_us as f64 / 1e3,

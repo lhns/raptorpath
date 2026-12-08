@@ -318,8 +318,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         Some("streaming") => anyhow::bail!(
             "fec_backend 'streaming' was removed: the streaming two-layer machine \
              was retired in favour of the unified span machine (ADR-0064). \
-             Realtime rides the unified RLC span machine (default); RWM_UNIFIED=0 selects the \
-             legacy-RLC windowed machine. Available: rlc"
+             Realtime rides the unified RLC span machine (RWM_UNIFIED=0 was removed). Available: rlc"
         ),
         Some(other) => anyhow::bail!("unknown fec_backend '{other}'. Available: rlc"),
     };

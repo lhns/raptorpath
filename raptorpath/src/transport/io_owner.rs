@@ -197,7 +197,7 @@ pub struct DatagramQueueAudit {
 ///
 /// **Layout.** The fields are grouped by the thread that writes them (the
 /// producer, quinn's driver through the probe, the owner), with a [`LinePad`]
-/// between groups, so a producer's per-datagram `staged` add never shares a
+/// (an alignment marker) between groups, so a producer's per-datagram `staged` add never shares a
 /// cache line with the driver's per-packet `qsent` or the owner's `handed`.
 /// The layout moves no value and no decision.
 #[derive(Default)]
@@ -235,20 +235,23 @@ pub struct HoffCounters {
     pub timer_wakes: AtomicU64,
     /// Timer wakes that published nothing (`owner_timer_idle`, reported only).
     pub timer_idle: AtomicU64,
-    /// Datagrams the owner discarded before quinn (send errors, shim loss,
-    /// orphaned batches): netted out of B_i.
-    pub dropped: AtomicU64,
     /// Datagrams quinn accepted (`send_datagram` `Ok`), counted whenever `on`.
     pub handed: AtomicU64,
-    /// Datagrams quinn accepted and then discarded without a tx (drop-oldest
-    /// when its send buffer is full, oversize after an MTU shrink): netted out
-    /// of B_i, found by the owner when quinn's queue reads empty.
-    pub quinn_discards: AtomicU64,
     /// The owner's work per data-drain poll, ns (log-spaced histogram).
     pub work: WorkHist,
     /// The owner's realized wait on its republish timer, ns (hand-off gate).
     pub timer_wait: WorkHist,
     _p4: LinePad,
+    // ── written by the owner rarely, read by the producer's gate every look ──
+    // (apart from `handed`, which the owner bumps per datagram)
+    /// Datagrams the owner discarded before quinn (send errors, shim loss,
+    /// orphaned batches): netted out of B_i.
+    pub dropped: AtomicU64,
+    /// Datagrams quinn accepted and then discarded without a tx (drop-oldest
+    /// when its send buffer is full, oversize after an MTU shrink): netted out
+    /// of B_i, found by the owner when quinn's queue reads empty.
+    pub quinn_discards: AtomicU64,
+    _p4b: LinePad,
     /// The owner's longest interval between data drains, µs since the producer
     /// last took it (`swap(0)`); read through `crate::clock`. Written by both
     /// (gauge only), so on a line of its own.
@@ -263,10 +266,11 @@ pub struct HoffCounters {
     _p6: LinePad,
 }
 
-/// 128 bytes of padding: one cache line pair (adjacent-line prefetch on x86).
+/// Zero-size marker: the field after it starts on a 128-byte boundary (one cache
+/// line pair, adjacent-line prefetch on x86), and the struct size rounds up to it.
 #[derive(Default)]
-#[repr(C)]
-struct LinePad([u64; 16]);
+#[repr(align(128))]
+struct LinePad([u8; 0]);
 
 /// What a staged datagram is, for the `[HOFF]` witness counters (reported
 /// only; nothing decides on it).
@@ -846,8 +850,13 @@ impl quinn::congestion::Controller for RouteProbe {
             // A stale connection's acks must not write the leg's gauges.
             return self.inner.on_end_acks(now, in_flight, app_limited, largest_packet_num_acked);
         }
+        // The window is stored only on change, compared with the atomic itself: a swap resets it to 0 and
+        // the next ack end republishes, and the gate's reader does not miss on a line rewritten per ack.
         if h.on {
-            h.qwin.store(self.inner.window(), Relaxed);
+            let w = self.inner.window();
+            if h.qwin.load(Relaxed) != w {
+                h.qwin.store(w, Relaxed);
+            }
         }
         if h.gauge {
             h.qinfl.store(in_flight, Relaxed);
@@ -2261,7 +2270,6 @@ async fn serve(
     let mut ended_reported = false;
     // The client's pending attempt, or the server's pending rejoin, and the clock that starts and releases it.
     let mut rj = Rejoin::new(crate::clock::now());
-    let mut sleep_for_rejoin: Option<tokio::time::Instant> = None;
     // The server's `accept` (polled in the side arm; `Pending` with no side effect until a second dialler).
     let mut accept_fut: Option<AcceptFut<'_>> = a.is_server.then(|| Box::pin(ep.accept()) as AcceptFut<'_>);
     let rctx = RejoinCtx::of(&a);
@@ -2281,7 +2289,8 @@ async fn serve(
     let far = tokio::time::Instant::now() + Duration::from_secs(86_400);
     let shim_sleep = tokio::time::sleep_until(far);
     tokio::pin!(shim_sleep);
-    let mut shim_armed: Option<u64> = None;
+    // The deadline `shim_sleep` is set to (shim release or republish, whichever is earlier).
+    let mut armed_dl: Option<tokio::time::Instant> = None;
     // The view refresh is driven by activity only (no timer: an idle owner
     // never wakes for it), rate-limited by snapshot age.
     let mut last_full = crate::clock::now();
@@ -2302,7 +2311,6 @@ async fn serve(
     let mut republish: Option<(Instant, tokio::time::Instant)> = None;
     // The republish timer fired in this loop pass (for the idle-wake gauge).
     let mut timer_fired = false;
-    let mut sleep_for_republish: Option<tokio::time::Instant> = None;
     publish(&conn, &view, &bases, true, copa_wire);
 
     loop {
@@ -2322,42 +2330,16 @@ async fn serve(
                 stream_reply = Some(reply);
             }
         }
-        if let (Some(shim), Some(&(rel, _))) = (a.shim.as_ref(), shim_q.front()) {
-            if shim_armed != Some(rel) {
-                shim_sleep
-                    .as_mut()
-                    .reset(tokio::time::Instant::from_std(shim.deadline(rel)));
-                shim_armed = Some(rel);
-            }
-        }
-        if let Some((_, dl)) = republish {
-            let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
-                (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
-                _ => None,
-            };
-            let d = shim_dl.map_or(dl, |s| s.min(dl));
-            if sleep_for_republish != Some(d) {
+        // One timer arm for the shim's next release, the republish timer and the rejoin clock (owner-loop
+        // §3.3); the rejoin clock is armed only while a rejoin is pending or the dialler waits to start one,
+        // so before a death the timer is main's.
+        let rejoin_dl = rj.tick(&a, &mut level, ctr, &ep, dial_peer, &rctx, ended).map(tokio::time::Instant::from_std);
+        let want_dl = owner_timer_deadline(a.shim.as_ref(), shim_q.front().map(|&(rel, _)| rel), republish.map(|(_, dl)| dl), rejoin_dl);
+        if let Some(d) = want_dl {
+            if armed_dl != Some(d) {
                 shim_sleep.as_mut().reset(d);
-                sleep_for_republish = Some(d);
+                armed_dl = Some(d);
             }
-        }
-        // The rejoin clock shares the timer arm (owner-loop §3.3): armed only while a rejoin is pending or the
-        // dialler waits to start one, so before a death the timer is main's.
-        let rejoin_dl = rj.tick(&a, &mut level, ctr, &ep, dial_peer, &rctx, ended);
-        if let Some(dl) = rejoin_dl {
-            let dl = tokio::time::Instant::from_std(dl);
-            let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
-                (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
-                _ => None,
-            };
-            let d = [Some(dl), shim_dl, republish.map(|(_, r)| r)].into_iter().flatten().min().expect("one");
-            // Always after the shim's and the republish's own resets, so the earliest deadline wins.
-            shim_sleep.as_mut().reset(d);
-            sleep_for_rejoin = Some(d);
-        } else if sleep_for_rejoin.take().is_some() {
-            // The timer holds the rejoin's deadline: let the shim and the republish arm it afresh.
-            shim_armed = None;
-            sleep_for_republish = None;
         }
         let reading = readers.is_some() && !reader_dead && out.is_empty();
         let mut close = false;
@@ -2564,20 +2546,20 @@ async fn serve(
                     let since = crate::net::hoff_gate::timer_wait_origin(timer_follow, t0, last_full);
                     view.hoff.timer_wait.record(since.clock_elapsed().as_nanos() as u64);
                 }
-                sleep_for_republish = None;
-                sleep_for_rejoin = None;
+                armed_dl = None;
                 if let Some(shim) = a.shim.as_ref() {
                     let now = shim.now_us();
                     while shim_q.front().is_some_and(|(rel, _)| *rel <= now) {
                         let (_, b) = shim_q.pop_front().expect("front");
                         let ok = conn.send_datagram(b).is_ok();
-                        if ok && view.hoff.on {
+                        if !ok {
+                            view.hoff.dropped.fetch_add(1, Relaxed); // quinn refused it
+                        } else if view.hoff.on {
                             view.hoff.handed.fetch_add(1, Relaxed);
                         }
                         shim.released(path, ok);
                     }
                 }
-                shim_armed = None;
                 dirty = true;
             }
         }
@@ -2646,6 +2628,22 @@ async fn serve(
     publish(&conn, &view, &bases, true, copa_wire);
     conn.close(end_code);
     end_ack
+}
+
+/// The owner's one sleep deadline: the earliest of the L0 shim's next release
+/// (`shim_front`, in shim µs), the republish timer's `republish_dl` and the rejoin
+/// clock's `rejoin_dl`; `None` when none is pending. Any further timer joins here.
+fn owner_timer_deadline(
+    shim: Option<&Arc<L0Netem>>,
+    shim_front: Option<u64>,
+    republish_dl: Option<tokio::time::Instant>,
+    rejoin_dl: Option<tokio::time::Instant>,
+) -> Option<tokio::time::Instant> {
+    let shim_dl = match (shim, shim_front) {
+        (Some(shim), Some(rel)) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
+        _ => None,
+    };
+    [shim_dl, republish_dl, rejoin_dl].into_iter().flatten().min()
 }
 
 /// `reserve_owned` on an optional sender: `None` when absent or closed.

@@ -7,6 +7,8 @@
 //! (`prune_per_drain_loopback.rs`).
 
 const SRC: &str = include_str!("../src/net/receiver.rs");
+// The `[RDIAG]` line is printed from the receiver's diag module.
+const DIAG: &str = include_str!("../src/net/receiver/diag.rs");
 
 #[test]
 fn the_decoder_prune_runs_at_the_wait_point_not_in_the_report_block() {
@@ -48,6 +50,6 @@ fn the_decoder_prune_runs_at_the_wait_point_not_in_the_report_block() {
 #[test]
 fn rdiag_carries_the_decoder_state_witness() {
     for key in ["dec[{", "wcap=", "prune_n=", "prune_max_us="] {
-        assert!(SRC.contains(key), "the [RDIAG] line must carry `{key}`");
+        assert!(DIAG.contains(key), "the [RDIAG] line must carry `{key}`");
     }
 }
