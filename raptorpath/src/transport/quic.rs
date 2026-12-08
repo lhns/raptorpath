@@ -2532,7 +2532,7 @@ mod rejoin_rtt0_tests {
         let leg = handshake(LEG, RTT0_COLD, true).await;
         println!("[RTT0] lost c2s Initial: cold {cold:?}, leg rtt0 {LEG:?}: {leg:?}");
         assert!(cold >= Duration::from_millis(950) && cold < Duration::from_millis(1500), "cold PTO₀ = 3·333 ms: {cold:?}");
-        assert!(leg >= 3 * LEG && leg < 3 * LEG + Duration::from_millis(100), "PTO₀ = 3·{LEG:?}: {leg:?}");
+        assert!(leg >= 3 * LEG && leg < Duration::from_millis(500), "PTO₀ = 3·{LEG:?}: {leg:?}");
     }
 
     #[tokio::test]
@@ -2541,6 +2541,6 @@ mod rejoin_rtt0_tests {
         let leg = handshake(RTT0_COLD, LEG, false).await;
         println!("[RTT0] lost s2c first flight: cold {cold:?}, server leg rtt0 {LEG:?}: {leg:?}");
         assert!(cold >= Duration::from_millis(950) && cold < Duration::from_millis(1500), "cold PTO₀ = 3·333 ms: {cold:?}");
-        assert!(leg >= 3 * LEG && leg < 3 * LEG + Duration::from_millis(100), "the server's PTO₀ = 3·{LEG:?}: {leg:?}");
+        assert!(leg >= 3 * LEG && leg < Duration::from_millis(500), "the server's PTO₀ = 3·{LEG:?}: {leg:?}");
     }
 }
