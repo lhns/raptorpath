@@ -656,6 +656,6 @@ mod tests {
         assert!(l.contains("tau_floor_bind=1.00"), "{l}"); // cold start: floor
         assert!(!l.contains("gate=on"), "{l}");
         // fifo wait: B = 6, s = 1233, R = 15 909 091 → 0.465 ms
-        assert!(l.contains(" fifo_wait_resend=0.465ms/1]"), "{l}");
+        assert!(l.contains(" fifo_wait_resend=0.465ms/1 kc="), "{l}");
     }
 }
