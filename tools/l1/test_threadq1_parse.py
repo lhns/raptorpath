@@ -10,6 +10,7 @@ transcribed from `src/runtime_obs.rs`'s renderers (its unit test
 the `[TOPO]` line from `transport/quic.rs`. The scorer is checked on
 hand-built rows whose verdict is known in advance (absolute checks).
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

@@ -6,6 +6,7 @@ give the base line shapes; the [LOOPDIAG] and [ACKDIAG] lines are synthetic and
 follow the Rust format strings (src/net/loopdiag.rs `format_line`,
 src/net/ackdiag.rs, src/gates.rs echo_line).
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import math
 import os

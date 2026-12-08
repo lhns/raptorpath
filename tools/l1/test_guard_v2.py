@@ -8,6 +8,7 @@ scorer, v1 staying bit-identical, and the reproduction of the dry run on the com
   F  the harness copies of the sizes agree
 
 Run: python3 test_guard_v2.py   (E scores the real ledgers at 10 000 relabellings: about a minute each)"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import contextlib
 import io
 import json
@@ -59,7 +60,7 @@ splice = {"floor": ("c1s-400", "c1d-400"), "inorder": ("c2-100", "c8-100")}
 check("a clause set is data: a dict {floor: cells, inorder: cells} is accepted (the dry run's splice keeps the floor at c1 only)",
       names("c1d-400", splice) == V1["c1d-400"] and names("c2-100", splice) == V2["c2-100"] and names("c8-100", {"floor": None, "inorder": ()}) == V1["c8-100"])
 try:
-    g.clause_defs("c8-100", "v3")
+    g.clause_defs("c8-100", "v9")
     check("an unknown version name raises KeyError", False)
 except KeyError:
     check("an unknown version name raises KeyError", True)

@@ -46,17 +46,38 @@ CELLS_GUARD = [("c1s-400", "def"), ("c1d-400", "def"), ("c2-100", "def"), ("c8-1
 LONG_CELLS = ("c2-100", "c8-100")
 MIN_TICK_S = 30.0                # v2: a long-cell row whose last [DIAG] tick is earlier than this is VOID (re-run), never neutral-rank filled
 GUARD_SETS = {"v1": {"floor": None, "inorder": ()}, "v2": {"floor": (), "inorder": LONG_CELLS}}
+# Status 41e: clause set v3 (docs/derivations/reg-bbr-stack-promotion.md section 3.1; bbr-scoring-audit.md sections 1.4 and 2.2). v2's clauses with three changes:
+#   "wire"      the cells where wire overhead (egress datagrams per source datagram, a free axis) replaces goodput: c2, where main keeps the link 99.7-99.9 % busy
+#               (measurement-discipline rule 16: under 5 % headroom no throughput clause, the same for no-regression clauses);
+#   "reported"  clauses printed beside the label and never scored: c2 goodput (rule 16) and the four clauses the stored B rows cannot resolve (audit 1.4);
+#   "trade"     the CPU clauses are trade clauses (form section 3.4) with an upper band on the CAND/BASE median ("trade_band", coordinator-declared from S06's
+#               registered server CPU flag). TRADE iff the family fails, the family minus the trade clauses reads p > 0.05 and every trade ratio is inside the band.
+# Stage G has no confirmation run (the form keeps 41d's own rule, section 3.3). Read through score_v3, never through the 41d report path.
+GUARD_SETS["v3"] = {"floor": (), "inorder": LONG_CELLS, "wire": ("c2-100",),
+                    "reported": {"c1s-400": ("cpu_srv/GB",), "c1d-400": ("goodput",), "c2-100": ("goodput", "lag_E_srv"), "c8-100": ("lag_E_cli",)},
+                    "trade": ("cpu_cli/GB", "cpu_srv/GB"), "trade_band": 1.12,
+                    # the measurement's resolution at the band: the largest shift of an identical-seat pair's CPU medians at c8 (the aa5 / aa7 A/A sessions: client ~2.3 %, server ~6 %). A trade ratio within `res` of the
+                    # band is an EDGE reading (the owner reads it; the label never changes), outside it RESOLVED.
+                    "trade_res": {"cpu_cli/GB": 0.023, "cpu_srv/GB": 0.06}}
+
+
+def trade_reading(ratio, clause, band, res):
+    """RESOLVED when the CAND/BASE median ratio is farther than the clause's resolution from the band, EDGE when within it, UNREAD when the ratio is missing (res: GUARD_SETS[..]["trade_res"])."""
+    if ratio is None:
+        return "UNREAD"
+    r = (res or {}).get(clause)
+    return "RESOLVED" if r is not None and abs(ratio - band) > r else "EDGE"
 
 
 def clause_set_of(clause_set):
     return GUARD_SETS[clause_set] if isinstance(clause_set, str) else clause_set
 
 
-def clause_defs(cell, clause_set="v1"):
-    """[(name, row key, worse sign)]: sign +1 = higher is worse."""
-    cs = clause_set_of(clause_set)
+def _all_defs(cell, cs):
     d = [("goodput", "mbps", -1), ("cpu_cli/GB", "cpu_cli", 1), ("cpu_srv/GB", "cpu_srv", 1),
          ("lag_E_cli", "cli_lag_E", 1), ("lag_E_srv", "srv_lag_E", 1)]
+    if cell in cs.get("wire", ()):
+        d.insert(1, ("wire_overhead", "wire_overhead", 1))
     if cs["floor"] is None or cell in cs["floor"]:
         d += [(f"rtp_floor_p{i}", f"rtp_floor_p{i}", 1) for i in range(sp.N_LEGS[cell])]
     if cell in cs["inorder"]:
@@ -64,7 +85,40 @@ def clause_defs(cell, clause_set="v1"):
     return d
 
 
+def clause_defs(cell, clause_set="v1"):
+    """[(name, row key, worse sign)]: sign +1 = higher is worse. The scored clauses of the set at the cell."""
+    cs = clause_set_of(clause_set)
+    rep = (cs.get("reported") or {}).get(cell, ())
+    return [x for x in _all_defs(cell, cs) if x[0] not in rep]
+
+
+def reported_defs(cell, clause_set="v1"):
+    """The set's reported-only clauses at the cell (v3: rule 16 and the blind clauses), [] for v1 / v2."""
+    cs = clause_set_of(clause_set)
+    rep = (cs.get("reported") or {}).get(cell, ())
+    return [x for x in _all_defs(cell, cs) if x[0] in rep]
+
+
+def trade_defs(clause_set="v1"):
+    """{cell: [trade clause names]} over the guard cells: the set's trade clauses that it scores there ({} without a trade rule)."""
+    cs = clause_set_of(clause_set)
+    if not cs.get("trade"):
+        return {}
+    return {c: [n for n, _, _ in clause_defs(c, cs) if n in cs["trade"]] for c, _ in CELLS_GUARD}
+
+
+def wire_overhead(r, cell):
+    """The harness's [TRUTH] egress datagrams summed over the cell's legs, per source datagram the sender counted (`src`): a free axis at the link ceiling."""
+    eg = [r.get(f"truth_egress_p{i}") for i in range(sp.N_LEGS[cell])]
+    src = r.get("src")
+    if any(e is None for e in eg) or not src:
+        return None
+    return sum(eg) / src
+
+
 def value(r, cell, key):
+    if key == "wire_overhead":
+        return None if r.get("dnf") else wire_overhead(r, cell)
     if r.get("dnf") or r.get(key) is None:
         return None
     if key in ("cpu_cli", "cpu_srv"):
@@ -215,49 +269,148 @@ def rank_scores(pool):
     return sc
 
 
-def statistic_rank(rows, ref_arm, test_arm, n_perm=N_PERM, seed=RNG_SEED, cells=None, exclude=(), design=None, clause_set="v1", extra_defs=()):
+EXACT_MAX = 2000000             # the most within-seed labellings of one pool the exact null enumerates (12 + 12 at 6 + 6 per seed is 853 776)
+
+
+class EmptyPool(ValueError):
+    """A pool with no rows in a seed (or no seed at all): the exact null has no labelling to enumerate; the caller reads NO VERDICT."""
+
+
+def exact_minp(specs, tol=1e-12):
+    """The exact permutation null of the stratified rank-sum min-p: every within-seed labelling of every pool, no draws. Both rank_minp (offbulk_stats) and statistic_rank call it with the SAME
+    score vectors as their Monte Carlo paths (midranks, signs, DNF worst rank, neutral fills); only the null changes. specs: [dict(key, groups {seed: [row idx]}, k {seed: cand rows of the seed},
+    true [cand idx], clauses [(name, "one"|"two")], scores {name: [score per row]})]. A clause's p over a pool's labellings is the share with S >= S_true (one-sided: the cand WORSE) or
+    min(1, 2 min(share >=, share <=)) (two-sided); a labelling's pool statistic is the min over its clauses; F_pool(t) is the share of its labellings with min-p <= t; the pools are relabelled
+    independently, so the family p = 1 - prod(1 - F_pool(T_true)). Pure python (the VM's python may lack numpy): per-seed sum lists, no outer-product array.
+    -> dict(p, T_true, p_true {(key, clause): p}, argmin, n_perm (the labellings, summed over pools), n_clauses, S_true, S_null_mean)"""
+    import bisect
+    import itertools
+    from math import comb
+    p_true, S_true, null_mean, pools_out, n_total = {}, {}, {}, [], 0
+    for sp in specs:
+        seeds = sorted(sp["groups"])
+        if sp["clauses"] and (not seeds or any(not sp["groups"][s] for s in seeds)):
+            raise EmptyPool(f"empty pool {sp['key']!r}: no rows in seed(s) {[s for s in seeds if not sp['groups'][s]] or 'any'}")
+        n_lab = 1
+        for s in seeds:
+            n_lab *= comb(len(sp["groups"][s]), sp["k"][s])
+        if n_lab > EXACT_MAX:
+            raise ValueError(f"exact null infeasible for pool {sp['key']!r}: {n_lab} labellings exceed {EXACT_MAX}")
+        cl = sp["clauses"]
+        if not cl:
+            continue
+        n_total += n_lab
+        nc = len(cl)
+        sc2 = {n: [int(round(2 * x)) for x in sp["scores"][n]] for n, _ in cl}      # midranks and neutral fills are half-integers: doubled, the sums are exact integers
+        per_seed = []                                  # per seed: the vector of the nc clause sums (doubled) of every combination
+        for s in seeds:
+            idx = sp["groups"][s]
+            per_seed.append([tuple(sum(sc2[n][idx[i]] for i in c) for n, _ in cl) for c in itertools.combinations(range(len(idx)), sp["k"][s])])
+        pk = []                                        # the marginal null of each clause: the convolution of the seeds' sum counts
+        for j, (n, sd) in enumerate(cl):
+            dist = {0: 1}
+            for vecs in per_seed:
+                cnt = {}
+                for v in vecs:
+                    cnt[v[j]] = cnt.get(v[j], 0) + 1
+                nd = {}
+                for a, ca in dist.items():
+                    for b, cb in cnt.items():
+                        nd[a + b] = nd.get(a + b, 0) + ca * cb
+                dist = nd
+            vals = sorted(dist)
+            cum, run = {}, 0
+            for v in vals:
+                run += dist[v]
+                cum[v] = run
+            ge = {v: (n_lab - cum[v] + dist[v]) / n_lab for v in vals}
+            pk.append(ge if sd == "one" else {v: min(1.0, 2 * min(ge[v], cum[v] / n_lab)) for v in vals})
+            st_ = sum(sc2[n][i] for i in sp["true"])
+            p_true[(sp["key"], n)] = pk[j][st_]
+            S_true[(sp["key"], n)] = st_ / 2
+            null_mean[(sp["key"], n)] = sum(v * c for v, c in dist.items()) / n_lab / 2
+        order = sorted(range(len(per_seed)), key=lambda i: -len(per_seed[i]))      # the joint null: the min over clauses of each labelling's p (the largest seed outermost)
+        first = per_seed[order[0]]
+        rest = [tuple([0] * nc)]
+        for i in order[1:]:
+            rest = [tuple(a + b for a, b in zip(r, v)) for r in rest for v in per_seed[i]]
+        counts = {}
+        rng_nc = range(nc)
+        for v1 in first:
+            for vr in rest:
+                m = 2.0
+                for j in rng_nc:
+                    p = pk[j][v1[j] + vr[j]]
+                    if p < m:
+                        m = p
+                counts[m] = counts.get(m, 0) + 1
+        ms = sorted(counts)
+        cum, run = [], 0
+        for m in ms:
+            run += counts[m]
+            cum.append(run)
+        pools_out.append((ms, cum, n_lab))
+    if not p_true:
+        return {"p": 1.0, "T_true": 1.0, "p_true": {}, "argmin": None, "n_perm": 0, "n_clauses": 0, "S_true": {}, "S_null_mean": {}}
+    T_true = min(p_true.values())
+    q = 1.0
+    for ms, cum, n_lab in pools_out:
+        i = bisect.bisect_right(ms, T_true + tol)
+        q *= 1.0 - (cum[i - 1] / n_lab if i else 0.0)
+    return {"p": 1.0 - q, "T_true": T_true, "p_true": p_true, "argmin": min(p_true, key=lambda k: p_true[k]), "n_perm": n_total, "n_clauses": len(p_true), "S_true": S_true, "S_null_mean": null_mean}
+
+
+def statistic_rank(rows, ref_arm, test_arm, n_perm=N_PERM, seed=RNG_SEED, cells=None, exclude=(), design=None, clause_set="v1", extra_defs=(), method="mc"):
     """The stratified rank-sum min-p guard (status 47 candidate). Per clause: the worse-side rank sum of the tested rows, ranks taken
     within seed. The clause statistics share the SAME joint relabellings as `statistic` (same RNG stream, same draws); each clause's
     permutation p is the share of labellings (the draws plus the true one) with a rank sum >= the labelling's own (ties extreme); the
     labelling's score is the MIN of its clause p-values over every clause of every cell; the gate p is the share of labellings whose
-    min-p <= the true min-p. -> dict(p, T_true (the true min-p), p_true {(cell, clause): p}, S_true, argmin, n_perm)"""
+    min-p <= the true min-p. method="exact" replaces the draws by every within-seed labelling (exact_minp: the same scores, the exact null; n_perm and seed are ignored and the result's n_perm
+    is the labelling count). -> dict(p, T_true (the true min-p), p_true {(cell, clause): p}, S_true, argmin, n_perm)"""
     import bisect
+    if method not in ("mc", "exact"):
+        raise ValueError(f"unknown null method {method!r} (mc | exact)")
     pools = [Pool(rows, cell, ref_arm, test_arm, exclude, with_crash=True, clause_set=clause_set, extra_defs=extra_defs) for cell, _ in (cells or CELLS)]
     sc = {p.cell: rank_scores(p) for p in pools}
     keys = [(p.cell, n) for p in pools for n, _, _ in p.defs]
-    S = {k: [] for k in keys}
-    rng = random.Random(seed)
-    for _ in range(n_perm):
+    if method == "exact":
+        ex = exact_minp([{"key": p.cell, "groups": p.groups, "k": p.k, "true": p.true, "clauses": [(n, "one") for n, _, _ in p.defs], "scores": sc[p.cell]} for p in pools])
+        p_fam, T_true, p_true, S_true, arg, S_null_mean, n_perm = ex["p"], ex["T_true"], ex["p_true"], ex["S_true"], ex["argmin"], ex["S_null_mean"], ex["n_perm"]
+    else:
+        S = {k: [] for k in keys}
+        rng = random.Random(seed)
+        for _ in range(n_perm):
+            for p in pools:
+                sel = p.draw(rng)
+                for n, _, _ in p.defs:
+                    v = sc[p.cell][n]
+                    S[(p.cell, n)].append(sum(v[i] for i in sel))
+        S_true = {}
         for p in pools:
-            sel = p.draw(rng)
             for n, _, _ in p.defs:
                 v = sc[p.cell][n]
-                S[(p.cell, n)].append(sum(v[i] for i in sel))
-    S_true = {}
-    for p in pools:
-        for n, _, _ in p.defs:
-            v = sc[p.cell][n]
-            S_true[(p.cell, n)] = sum(v[i] for i in p.true)
-    N1 = n_perm + 1
-    pk = {}                                            # per clause: value -> p (share of the N+1 labellings with S >= value)
-    for k in keys:
-        allv = sorted(S[k] + [S_true[k]])
-        pk[k] = {v: (N1 - bisect.bisect_left(allv, v)) / N1 for v in set(allv)}
-    p_true = {k: pk[k][S_true[k]] for k in keys}
-    T_true = min(p_true.values())
-    hits = 1                                           # the true labelling itself
-    for i in range(n_perm):
-        if min(pk[k][S[k][i]] for k in keys) <= T_true + 1e-12:
-            hits += 1
-    arg = min(keys, key=lambda k: p_true[k])
+                S_true[(p.cell, n)] = sum(v[i] for i in p.true)
+        N1 = n_perm + 1
+        pk = {}                                            # per clause: value -> p (share of the N+1 labellings with S >= value)
+        for k in keys:
+            allv = sorted(S[k] + [S_true[k]])
+            pk[k] = {v: (N1 - bisect.bisect_left(allv, v)) / N1 for v in set(allv)}
+        p_true = {k: pk[k][S_true[k]] for k in keys}
+        T_true = min(p_true.values())
+        hits = 1                                           # the true labelling itself
+        for i in range(n_perm):
+            if min(pk[k][S[k][i]] for k in keys) <= T_true + 1e-12:
+                hits += 1
+        arg = min(keys, key=lambda k: p_true[k])
+        p_fam, S_null_mean = hits / N1, {k: sum(S[k]) / n_perm for k in keys}
     incomplete = []
     for cell, (nb, nc) in (design or {}).items():
         pl = next((p for p in pools if p.cell == cell), None)
         for arm, want, got in ((ref_arm, nb, len(pl.ref_rows) if pl else 0), (test_arm, nc, len(pl.test_rows) if pl else 0)):
             if got < want:
                 incomplete.append((cell, arm, want, got))
-    return {"pools": pools, "p": hits / N1, "T_true": T_true, "p_true": p_true, "S_true": S_true, "argmin": arg, "n_perm": n_perm,
-            "S_null_mean": {k: sum(S[k]) / n_perm for k in keys},
+    return {"pools": pools, "p": p_fam, "T_true": T_true, "p_true": p_true, "S_true": S_true, "argmin": arg, "n_perm": n_perm,
+            "S_null_mean": S_null_mean,
             "neutral": {(p.cell, n): p.neutral[n] for p in pools for n in p.neutral},
             "bad": {p.cell: sum(p.bad) for p in pools},
             "bad_rows": [(p.cell, r["arm"], r["seed"], r["rep"], p.bad_why[i]) for p in pools for i, r in enumerate(p.rows) if p.bad[i]],
@@ -414,6 +567,8 @@ def report_guard(rows, out, design, no_verdict_reason=None, clause_set="v1"):
     its own title and gate name, GATE-41d."""
     if not design or set(design) != {c for c, _ in CELLS_GUARD}:
         raise ValueError(f"the guard's design= is mandatory and must name every guard cell {[c for c, _ in CELLS_GUARD]}, got {design!r}")
+    if clause_set_of(clause_set).get("trade") or clause_set_of(clause_set).get("reported"):
+        raise ValueError("clause set v3 (trade and reported clauses) is read through score_v3, not the 41d report")
     v2 = clause_set != "v1"
     return report(rows, out, cells=CELLS_GUARD, test_arm="CAND", with_wire=False, method="rank-minp", design=design,
                   title="§41d GUARD v2 ON THE MERGE CANDIDATE" if v2 else "§41c GUARD ON THE MERGE CANDIDATE", gate_name="GATE-41d" if v2 else "GATE-41c",
@@ -433,6 +588,95 @@ def long_row_problems(rows, clause_set="v1", cells=None):
             if r["cell"] == cell and r["status"] == "LIVE" and not r.get("dnf") and (r.get("inorder_mean") is None or (r.get("tick_span_s") or 0.0) < MIN_TICK_S):
                 out.append(f"{cell} {r['arm']} s{r['seed']} r{r['rep']} (last tick {r.get('tick_span_s')}, in-order mean {r.get('inorder_mean')})")
     return out
+
+
+def unread_rows(rows, clause_set, cells=None):
+    """LIVE completed rows with no value on a scored clause (a neutral rank fill otherwise): the in-order delay rule of long_row_problems, plus every other
+    clause the set scores whose value is None (v3's wire overhead: a row without its [TRUTH] egress or src). [] when every live row reads every clause."""
+    out = list(long_row_problems(rows, clause_set, cells))
+    for cell in (cells or [c for c, _ in CELLS_GUARD]):
+        for n, k, _ in clause_defs(cell, clause_set):
+            if n == "inorder_delay_mean":
+                continue
+            for r in rows:
+                if r["cell"] == cell and r["status"] == "LIVE" and not r.get("dnf") and value(r, cell, k) is None:
+                    out.append(f"{cell} {r['arm']} s{r['seed']} r{r['rep']} ({n} unread)")
+    return out
+
+
+def score_v3(rows, ref_arm, test_arm, design, out=print, n_perm=N_PERM, seed=RNG_SEED, clause_set="v3", method="exact"):
+    """Stage G under clause set v3 (status 41e): rank-minp over the scored clauses (one-sided, test worse), the trade rule on the CPU clauses, the reported
+    clauses beside, and v2's rank-minp of the same rows for continuity (decides nothing). -> dict(label PASS | TRADE | FAIL | NO VERDICT, p, argmin, n_clauses,
+    p_minus_trade, argmin_minus_trade, trade_ratios {(cell, clause): test/ref median}, outside_band [..], reported {(cell, clause): {ratio, p}}, p_v2, unread).
+    method "exact" (v3's registered null; n_perm and seed then do not enter) enumerates every within-seed labelling for the family, the family minus the trade clauses and the reported clauses; "mc"
+    draws n_perm of them (the synthetic tests). The v2 continuity line stays Monte Carlo (the registered v2 reading)."""
+    if not design or set(design) != {c for c, _ in CELLS_GUARD}:
+        raise ValueError(f"score_v3's design is mandatory and must name every guard cell {[c for c, _ in CELLS_GUARD]}, got {design!r}")
+    cs = clause_set_of(clause_set)
+    cells = CELLS_GUARD
+    res = statistic_rank(rows, ref_arm, test_arm, n_perm=n_perm, seed=seed, cells=cells, design=design, clause_set=clause_set, method=method)
+    med_of = lambda arm, cell, k: med([value(r, cell, k) for r in live(rows, cell, arm)])  # noqa: E731
+    keyof = {(c, n): k for c, _ in cells for n, k, _ in clause_defs(c, clause_set) + reported_defs(c, clause_set)}
+
+    def ratio(cell, name):
+        b, c = med_of(ref_arm, cell, keyof[(cell, name)]), med_of(test_arm, cell, keyof[(cell, name)])
+        return None if not b or c is None else c / b
+    o = {"p": res["p"], "argmin": res["argmin"], "p_true": dict(res["p_true"]), "bad_rows": res["bad_rows"], "n_clauses": len(res["p_true"]), "p_minus_trade": None, "argmin_minus_trade": None, "outside_band": [], "trade_ratios": {}}
+    band = cs.get("trade_band")
+    for cell, names in trade_defs(clause_set).items():
+        for n in names:
+            o["trade_ratios"][(cell, n)] = ratio(cell, n)
+    o["unread"] = unread_rows(rows, clause_set)
+    o["trade_reading"] = {k: trade_reading(x, k[1], band, cs.get("trade_res")) for k, x in o["trade_ratios"].items()}
+    null = f"the EXACT null over all {res['n_perm']} within-seed labellings" if method == "exact" else f"N_PERM={n_perm} RNG seed {seed}"
+    o["method"] = method
+    fp = (lambda x: f"{x:.4f}") if method == "mc" else (lambda x: f"{x:.4f}" if x >= 1e-3 else f"{x:.2e}")      # the exact null resolves p far below 1e-4
+    out(f"CLAUSE SET v3 (status 41e) ON STAGE G: {test_arm} against {ref_arm}, rank-minp, one-sided, {null}, {o['n_clauses']} scored clauses, PASS iff p > {P_PASS}; "
+        f"trade clauses {', '.join(cs.get('trade') or ())} with band {test_arm}/{ref_arm} median <= {band}")
+    out("LIVE ROWS " + "  ".join(f"{c} {a}={len(live(rows, c, a))}" for c, _ in cells for a in (ref_arm, test_arm)))
+    for k, p in res["p_true"].items():
+        r_ = ratio(*k)
+        out(f"  CLAUSE {k[0]} {k[1]:<18} {test_arm}/{ref_arm} {('%.4f' % r_) if r_ is not None else '-':>7}  p={fp(p)}" + ("  (trade)" if k[1] in (cs.get("trade") or ()) else ""))
+    out("  worst-ranked rows (DNF or crash: the worst rank on every clause of the cell): " + (", ".join(f"{c} {a} s{sd} r{rp} {w}" for c, a, sd, rp, w in res["bad_rows"]) or "none"))
+    if res["incomplete"]:
+        out("  INCOMPLETE DESIGN (fewer live rows than the design): " + ", ".join(f"{c} {a} {got}/{want}" for c, a, want, got in res["incomplete"]))
+    if o["trade_ratios"]:
+        out("  TRADE-RESOLUTION (identical-seat c8 shifts, aa5 / aa7: " + ", ".join(f"{n} {v}" for n, v in (cs.get("trade_res") or {}).items()) + f"; RESOLVED iff |ratio - {band}| > res, else EDGE, within the measurement's resolution of the band; the label is unchanged): "
+            + ", ".join(f"{c} {n} {x:.4f} {o['trade_reading'][(c, n)]}" if x is not None else f"{c} {n} - UNREAD" for (c, n), x in o["trade_ratios"].items()))
+    out(f"  min-p (true) = {fp(res['T_true'])} at {res['argmin'][0]} {res['argmin'][1]};  family p = {fp(res['p'])}")
+    if res["p"] > P_PASS:
+        label = "PASS"
+    else:
+        rest = statistic_rank(rows, ref_arm, test_arm, n_perm=n_perm, seed=seed, cells=cells, exclude=tuple(cs.get("trade") or ()), design=design, clause_set=clause_set, method=method) if cs.get("trade") else None
+        if rest is None:
+            label = "FAIL"
+        else:
+            o["p_minus_trade"], o["argmin_minus_trade"] = rest["p"], rest["argmin"]
+            o["outside_band"] = [f"{c} {n}" for (c, n), x in o["trade_ratios"].items() if x is None or x > band]
+            out(f"  TRADE RULE: the family minus the trade clauses p = {fp(rest['p'])} (argmin {rest['argmin'][0]} {rest['argmin'][1]}); trade ratios "
+                + ", ".join(f"{c} {n} {x:.4f}" if x is not None else f"{c} {n} -" for (c, n), x in o["trade_ratios"].items())
+                + ("; outside the band: " + ", ".join(o["outside_band"]) if o["outside_band"] else "; every ratio inside the band"))
+            label = "TRADE" if rest["p"] > P_PASS and not o["outside_band"] else "FAIL"
+    if res["incomplete"] or o["unread"]:
+        if o["unread"]:
+            out("  UNREAD (a live row without a scored clause's value would be a neutral rank fill): " + "; ".join(o["unread"]))
+        label = "NO VERDICT"
+    o["label"] = label
+    # reported clauses: each its own unadjusted one-sided p (the same statistic on that clause alone), never in the family
+    o["reported"] = {}
+    for cell, _ in cells:
+        for n, k, sg in reported_defs(cell, clause_set):
+            one = {"floor": (), "inorder": (), "reported": {}}
+            rr = statistic_rank(rows, ref_arm, test_arm, n_perm=n_perm, seed=seed, cells=[(cell, "def")], clause_set=one, exclude=[x for x, _, _ in clause_defs(cell, one)], extra_defs=[(n, k, sg)], method=method)
+            o["reported"][(cell, n)] = {"ratio": ratio(cell, n), "p": rr["p_true"][(cell, n)]}
+            r_ = o["reported"][(cell, n)]["ratio"]
+            out(f"  REPORTED {cell} {n} {test_arm}/{ref_arm} {('%.4f' % r_) if r_ is not None else '-'} unadjusted p={fp(rr['p_true'][(cell, n)])} (decides nothing)")
+    v2 = statistic_rank(rows, ref_arm, test_arm, n_perm=n_perm, seed=seed, cells=cells, clause_set="v2")
+    o["p_v2"] = v2["p"]
+    out(f"  V2-CONTINUITY the v2 rank-minp of the same rows: p = {v2['p']:.4f} (argmin {v2['argmin'][0]} {v2['argmin'][1]}; decides nothing)")
+    out(f"GATE-V3 {label} (p={fp(res['p'])}" + (f"; minus trade p={fp(o['p_minus_trade'])}" if o["p_minus_trade"] is not None else "") + ")"
+        + ("  -> the owner: a TRADE never merges without the owner's word" if label == "TRADE" else ""))
+    return o
 
 
 def reported_only_lines(rows, out, clause_set="v1", cells=None, arms=("BASE", "CAND")):

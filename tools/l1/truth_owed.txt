@@ -1,0 +1,7 @@
+# Absolute loss-feed clause (guard-offbulk.md section 5.2): the classes whose fed loss over wire truth is out of [0.90, 1.10] on BASE (main) and owed a fix.
+# One line per class: OWED <stage>/<cell> | node=<open roadmap node> date=<YYYY-MM-DD, when it was listed> | <reading>
+# The list shrinks and never grows: remove a line when its node lands. A new class needs a ledger finding and an owner decision, never an edit here
+# (test_truth_check.py pins the maximum set).
+OWED A/c8-100 | node=rate-defect-loss-feed-local-drops date=2026-12-02 | main reads fed/truth 1.20-3.22 on leg 0 on 6 of 6 rows (plan 69b B, post/evict-a.out; ledger E06)
+# L/c2-100 left this list (2026-12-02, design review of rate-defect-loss-feed-low-rate): its over-read (1.10-1.48) was the truth INSTRUMENT, [TRUTH] over every UDP packet incl. QUIC ACK-only ones; on the engine's datagram
+# loss (truth_check.py, iown_fields) fed/truth reads 0.973-0.994 on 12 of 12 rows. L can still read UNREAD-LOWCOUNT (about 76 data datagrams lost a row, 13+ rows an arm for the 1 000 floor): a count, not a defect.

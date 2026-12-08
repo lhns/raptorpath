@@ -8,6 +8,7 @@ reads an l1-raw file the export drops fails on the VM (batch 1's rehearsal: test
 A new test that reads a ledger adds its file to .gitattributes AND (if it cannot skip) to REQUIRED.
 Needs a git repo (the host); in an extracted archive it checks that the REQUIRED files exist.
 Run: python3 test_export_readset.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import subprocess
@@ -29,6 +30,8 @@ REQUIRED = [
     "docs/l1-raw/bbr48b/diag-ld-full.tgz",          # test_tail52.py, tail52_score.py
     "docs/l1-raw/s52/guard-ld.log",                 # test_guard_v2.py
     "docs/l1-raw/bbr48b/run/bbr48/ld.log",          # test_guard_v2.py
+    "docs/l1-raw/hoff69/69a/g1/ld.log",             # test_guard_v3.py (v2 reproduces G1's registered p; v3 read on the same rows)
+    "docs/l1-raw/bbrrs69c/69c1/g3/ld.log",          # test_guard_v3.py (v2 reproduces G3's registered p)
 ]
 # literals whose reads skip (or print UNAVAILABLE) when the file is absent: too big to ship, the checks run on the host
 OPTIONAL_UNSHIPPED = {
@@ -51,6 +54,10 @@ OPTIONAL_UNSHIPPED = {
     "docs/l1-raw/s63/rep63-diag-ld.tgz": "test_harness64.py: `if os.path.exists` guarded",
     "docs/l1-raw/s64/s64-session.tgz": "test_harness64.py: `if os.path.exists` guarded",
     "docs/l1-raw/s65/s65-session.tgz": "test_s51.py: `if os.path.exists` guarded",
+    "docs/l1-raw/hoff69/69a/g2/host-score.txt": "s69c_report.py: cited in a comment and a printed note as a reference, never read",
+    "docs/l1-raw/hoff69/69b/rt/ld.log": "155 KB; cited in a test_plan69c.py comment (its numbers are inlined) and read only by the host-side fixture generator mk_offbulk_fixtures.py, whose output ships",
+    "docs/l1-raw/hoff69/post/ltruth.py": "truth_check.py: named as the reference reader in a docstring; the file is not in this tree (branch lossfeed-design)",
+    "docs/l1-raw/hoff69/post/stage69b.py": "s69c_report.py: named in a docstring (ranksum_p reference); not in this tree",
 }
 
 

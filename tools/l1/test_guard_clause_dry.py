@@ -2,6 +2,7 @@
 """Tests for the dry-run guard-clause candidates in threadp1_parse.py (docs/derivations/guard-clause-dry.md): (A) rtp_floor_source_phase,
 (B) inorder_delay / inorder_delay_stats, and (C) rtp_floor left unchanged.  Fixture lines carry only the tokens the parsers read.
 Run: python3 test_guard_clause_dry.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

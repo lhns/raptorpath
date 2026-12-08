@@ -3,6 +3,7 @@
 the same (cell, arm, seed, rep); the replacement takes the slot; at most 4 replacements per session, beyond that NO VERDICT; DNF and crash rows are
 never replaced (they take the worst rank). Also the c2 / c8 parse path of plan 41c and the default seed of resolution41c.
 Run: python3 test_replace47.py   (no multiprocessing is used here)"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import subprocess
