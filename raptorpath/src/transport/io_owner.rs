@@ -993,6 +993,7 @@ pub fn identity_counts() -> (u64, u64) {
 impl Drop for PathView {
     fn drop(&mut self) {
         ID_CHECKS_RETIRED.fetch_add(self.ctr.qcalls.load(Relaxed), Relaxed);
+        crate::runtime_obs::retire_owner(self);
     }
 }
 
