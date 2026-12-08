@@ -25,6 +25,10 @@ fn child() {
 
 const C2: &str = "100,5,3,0.0253,1500000,2";
 const C2_NL: &str = "100,5,3,0,1500000";
+/// c2 with deeper loss: GE 5 %, mean run 2.
+const C2_DEEP: &str = "100,5,3,0.05,1500000,2";
+/// c2 with a slower resend round: 40 ms one way.
+const C2_SLOW: &str = "100,40,3,0.0253,1500000,2";
 const MB: usize = 1_000_000;
 pub const FLOORS: [&str; 6] = ["0", "0.05", "0.1", "0.2", "0.3", "0.4"];
 
@@ -44,6 +48,27 @@ fn cells() -> Vec<(String, &'static str, usize, Vec<(&'static str, String)>)> {
         // Headroom: fed at 70 Mbit/s.
         v.push((format!("head_rt_f{f}"), "realtime", 30 * MB, fl(&[("RWM_PERF_RATE_MBIT", "70")])));
         v.push((format!("head_a1_f{f}"), "auto", 30 * MB, fl(&[("RWM_EMIT_BATCH", "0"), ("RWM_PERF_RATE_MBIT", "70")])));
+    }
+    // Step 1b (§7): the carrier difference. The size and the δ apart, one-symbol turns everywhere.
+    for f in ["0", "0.1", "0.2", "0.3", "0.4"] {
+        let fl = |extra: &[(&'static str, &str)]| {
+            let mut e: Vec<(&'static str, String)> = vec![("RWM_MIN_R", f.to_string())];
+            e.extend(extra.iter().map(|(k, v)| (*k, v.to_string())));
+            e
+        };
+        // 1200 B at δ = 50 (Auto hint, the Realtime price), 512 B at δ = 0.5 (Realtime hint, the Auto price).
+        v.push((format!("car_a1d50_f{f}"), "auto", 40 * MB, fl(&[("RWM_EMIT_BATCH", "0"), ("RWM_DELTA", "50")])));
+        v.push((format!("car_rtd05_f{f}"), "realtime", 40 * MB, fl(&[("RWM_DELTA", "0.5")])));
+        // The two original carriers again, with traces (wire bytes per datagram).
+        v.push((format!("car_a1_f{f}"), "auto", 40 * MB, fl(&[("RWM_EMIT_BATCH", "0")])));
+        v.push((format!("car_rt_f{f}"), "realtime", 40 * MB, fl(&[])));
+        // Step 2a (§8): cells where losses can reach the in-order delay. Deeper loss (GE 5 %, run 2) and a
+        // slower resend round (40 ms one way), full and with headroom (fed at 50 Mbit/s), Realtime hint.
+        v.push((format!("dl_rt_f{f}"), "realtime", 30 * MB, fl(&[("SIM_LEG0", C2_DEEP)])));
+        v.push((format!("dl_hrt_f{f}"), "realtime", 20 * MB, fl(&[("SIM_LEG0", C2_DEEP), ("RWM_PERF_RATE_MBIT", "50")])));
+        v.push((format!("sr_rt_f{f}"), "realtime", 30 * MB, fl(&[("SIM_LEG0", C2_SLOW)])));
+        v.push((format!("sr_hrt_f{f}"), "realtime", 20 * MB, fl(&[("SIM_LEG0", C2_SLOW), ("RWM_PERF_RATE_MBIT", "50")])));
+        v.push((format!("dl_ha1_f{f}"), "auto", 20 * MB, fl(&[("RWM_EMIT_BATCH", "0"), ("SIM_LEG0", C2_DEEP), ("RWM_PERF_RATE_MBIT", "50")])));
     }
     v
 }
@@ -79,6 +104,10 @@ fn full_price_sweep() {
             match std::panic::catch_unwind(|| run(&sc)) {
                 Ok(r) => {
                     let _ = std::fs::write(std::path::Path::new(&dump).join(format!("{name}-{seed}.log")), &r.log);
+                    // The socket trace (wire bytes per datagram), for the step 1b cells.
+                    if name.starts_with("car_") {
+                        let _ = std::fs::write(std::path::Path::new(&dump).join(format!("{name}-{seed}.trace")), &r.trace);
+                    }
                     println!("RT098 {name} seed={seed} {} virt={:.3}s wall={:.1}s", r.outcome, r.virt_s, r.wall_s);
                 }
                 Err(_) => println!("RT098 {name} seed={seed} CHILD FAILED"),

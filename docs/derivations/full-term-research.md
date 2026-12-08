@@ -115,3 +115,38 @@ Build `6dc7e23e` (main's engine), Docker, 60 rows, every row `client_ok`. Rates 
   these cells extra repair buys no in-order delay in the sim; step 2 needs a cell where losses reach the in-order
   delay (a deeper loss or a slower resend round) before d(r) can be fitted.
 - Raw: `scratchpad/dk5/out-fp1/` (not committed); reader `full-term-research/d_read.py`.
+
+## 7. Step 1b: the carrier difference in D (registered before any row, 2026-12-08)
+
+D at Auto (1200 B) is 0.74–0.77 and at Realtime (512 B) 1.12–1.13 on the lossy c2 link (§6). Three candidates, each
+with its own observable; the cells separate the symbol size from the δ price, with one-symbol turns everywhere:
+
+| candidate | what it predicts |
+|---|---|
+| H1 the sender's rate moves with repair (fewer holes and resends open the flow control, or the controller reads loss differently) | the client's wire rate (UDP bytes/s, from the socket trace) changes with r_f; D follows δ or the machine, not the size |
+| H2 per-datagram cost differs between source and repair (QUIC packs two 512 B datagram frames per UDP packet at Realtime: a repair frame that does not pair costs a whole packet) | the wire bytes/s stay pinned at the link while the packet count and the packet-size modes move with r_f; D follows the size (512 B), not δ |
+| H3 repair displaces resends as well as source | the resend rate (`[DIAG] retx=`) falls with r_f; D < 1 where resends are many |
+
+Cells (`sim_full_price.rs`, `car_*`, seeds 42 and 7, r_f ∈ {0, 0.1, 0.2, 0.3, 0.4}, traces kept): the two
+original carriers again (`car_a1`, `car_rt`), and the crossed pair `car_a1d50` (Auto hint, 1200 B, δ = 50) and
+`car_rtd05` (Realtime hint, 512 B, δ = 0.5). Reader `full-term-research/carrier_read.py`, D by the endpoint estimator
+(r_f 0.1 → 0.4, where the floor binds; §6 shows the registered least-squares form is noise-limited below the law's
+own rate).
+
+**Lines.** D follows the size if |D(car_a1d50) − D(car_a1)| ≤ 0.1 and |D(car_rtd05) − D(car_rt)| ≤ 0.1 (and follows δ if
+the crossed cells swap). H2 holds if the wire Mbit/s moves by ≤ 2 % across the sweep in the full cells while the
+packets/s or the size modes move; H1 if the wire rate moves by > 2 %; H3 if the resend rate falls by > 30 % from
+r_f 0.1 to 0.4. More than one can hold.
+
+## 8. Step 2a: a cell where repair moves the in-order delay (registered before any row)
+
+On c2 the in-order delay does not move with repair (§6). Candidates for a cell where it should: deeper loss (GE 5 %,
+mean run 2) and a slower resend round (40 ms one way), each full and with headroom (fed at 50 Mbit/s), Realtime hint
+(`dl_rt`, `dl_hrt`, `sr_rt`, `sr_hrt`) and the Auto hint with one-symbol turns at deep loss with headroom (`dl_ha1`),
+r_f ∈ {0, 0.1, 0.2, 0.3, 0.4}, seeds 42 and 7.
+
+**Prediction.** With headroom, repair is free and recovers losses before a resend round, so the in-order delay falls
+with the realised repair: at r_f = 0.3 at least 10 % below r_f = 0 in `dl_hrt` and `sr_hrt`. Full cells are reported (repair
+also displaces source there). A cell that moves becomes step 2's d(r) cell; if none moves, the sim cannot fit d(r) on
+these links and step 2 needs a VM cell or a different reading (the delay witness D0 of `realtime-goodput-098.md` §6.3
+failed on this cell family, so sim delays are directions until a witness holds).
