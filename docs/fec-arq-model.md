@@ -2658,7 +2658,10 @@ The client gives up when no leg has had an arrival for T_end":
    T_back        ≤  T_a + 2·RTT_i + λ_s   valid while RTT_i < T_a and the leg is loss-free after the outage; λ_s the lag until the sender applies the stamp
    d_dial        ≤  T_a + 2·RTT_i                  dead dwell at the dialling end, from its verdict to its revival (T_back; the median is 2 attempts)
    d_accept      ≈  H + δ_tick + 2·RTT_i           dead dwell at the accepting end when it died first: the dialler's own verdict comes H after the acceptor went silent, 0 ≤ δ_tick < T_rep the phase of the two report ticks
-   B_dead        =  1 200 B · (1 + 2·⌊log₂(T_a/PTO₀ + 1)⌋) / T_a  =  1 800 B/s     client bytes per dead-leg second, long run
+   rtt0_i        =  clamp(srtt_i, g, R₀)          the rejoin handshake's initial RTT, at both ends: an attempt's dial and a candidate's accept
+   PTO₀,i        =  3·rtt0_i                       the handshake's first probe timeout, before any RTT sample on the new connection
+   T_hs(n)       =  2·RTT_i + PTO₀,i·(2^n − 1)      an attempt's QUIC handshake plus Handshake exchange with n lost handshake rounds (n = 0: the loss-free T_back term)
+   B_dead        =  1 200 B · (2 + 2·⌊log₂(T_a/PTO₀,i + 1)⌋) / T_a     client bytes per dead-leg second, long run: 2 400 B/s at rtt0 = R₀, 12 000 B/s at rtt0 = g
 ```
 
 | symbol | provenance |
@@ -2675,12 +2678,23 @@ The client gives up when no leg has had an arrival for T_end":
 | T_end | **declared**: the client's own `quic_idle_timeout` (`QUIC_IDLE_TIMEOUT`, 30 s by default; a config option is owed). Only the client reads it. Quinn closes a connection at the negotiated minimum of both ends' values (RFC 9000 §10.1), which equals T_end when both ends keep the default |
 | λ_s | the sender applies the stamp at its next loop; after a death a revive command wakes it (`leg-rejoin-owner-loop.md` §3.8), so λ_s is one sender iteration, not a report tick |
 | RTT_i | measured; 2·RTT_i is the QUIC handshake plus the raptorpath Handshake exchange |
-| PTO₀ ≈ 1.0 s | quinn: initial RTT 333 ms, rttvar 333/2, PTO = 333 + 4·166.5 ms, then doubling, 2 probes per PTO (RFC 9002 §6.2) |
+| PTO₀,i = 3·rtt0_i | quinn-proto 0.11 `RttEstimator::new`: before the first sample rtt = rtt0 and rttvar = rtt0/2, so `pto_base` = rtt0 + 4·rtt0/2; Initial and Handshake spaces add no ack delay; then doubling, 2 probes per PTO (RFC 9002 §6.2). At rtt0 = R₀ it is the 1.0 s the rejoin VM guard measured (39 of 41 attempts whose Initial left in the blackout completed 1.02–1.17 s after their start) |
+| srtt_i | measured: leg i's smoothed RTT as published by its owner (`PathView::rtt`, quinn's `rtt.get()` of the current generation), **latched at that end's death verdict** (the last pre-outage value), at each end its own. A candidate or attempt that starts with no latch (no death verdict since the current generation began) reads the published value at its start. The value at the attempt's start or the `Incoming`'s arrival is not used, because the old generation is still open after the outage. Its first ACKs after the restore carry samples of the whole stall: the stored rejoin VM rows `rj4` s950, s214 and s476 show the server's old-generation RTT at 288, 559 and 586 ms at the swap, against 11-12 ms before. A candidate that read that value would clamp at R₀ and lose the change. None before the first publish: then rtt0 = R₀ |
+| k = 1 (no margin factor) | cited: RFC 9002 §6.2.2, "resumed connections over the same network MAY use the previous connection's final smoothed RTT value as the resumed connection's initial RTT". The margin is the PTO's own: a probe is spurious only if the path's RTT after the outage exceeds 3·srtt_i, and a spurious probe costs two padded datagrams, while an overestimate costs a whole PTO per lost round |
+| g = 1 ms | cited: RFC 9002 §6.1.2 kGranularity (quinn's `TIMER_GRANULARITY`). Its cost is B_dead at the floor, 9 probe rounds per attempt, reported against the bound above. Bind gauge: `[RJ]` `rtt0_lo` |
+| R₀ = 333 ms | cited: RFC 9002 §6.2.2 kInitialRtt (quinn's default `initial_rtt`). Declared as the ceiling so that no rejoin probes later than the cold start did (a standing queue at the death can inflate srtt_i). Bind gauges: `[RJ]` `rtt0_hi` (srtt_i ≥ R₀) and `rtt0_cold` (no srtt_i) |
+| n | measured per attempt: the lost handshake rounds. Witness `[RJ]` `hs_us` (the last attempt's or candidate's QUIC handshake, start to established) and `hs_rtt0` |
 | 1 200 B | RFC 9000 §14.1: a client Initial is padded to ≥ 1 200 B |
+| 2 + 2·⌊…⌋ | per dead attempt: its Initial, two probes per PTO round j with PTO₀·(2^j − 1) < T_a (quinn-proto 0.11 `on_loss_detection_timeout`), and the padded close-only Initial quinn sends when the attempt is dropped at its release (`implicit_close`). Measured: `[RJ]` `hs_tx`; `sim_rejoin` T9 at rtt0 = 11.2 ms, 35 released attempts × 12 datagrams × 1 200 B exactly (formula: 12). The close was missing from this line before 2026-12-08, so the earlier 1 800 B/s was 2 400 B/s |
 | token, proof | ADR-0085: HMAC-SHA256 keyed by the session's token over the new connection's TLS exporter |
 
-The rules read per-leg liveness, connection state and declared constants
-only: no δ, no ρ, no hint and no path count. At N = 1 the only leg can die
+The rules read per-leg liveness, connection state, the leg's measured RTT
+and declared constants only: no δ, no ρ, no hint and no path count.
+The rejoin handshake's timers come from the leg it rejoins (derivation
+`leg-rejoin-owner-loop.md` §3.9): on quinn's cold start one and two lost
+rounds cost 1 s and 3 s, so a burst right after the restore takes a rejoin
+past T_back (the rejoin VM guard's row s534: 2.96 s); with rtt0 = srtt they
+cost 3·srtt and 9·srtt. At N = 1 the only leg can die
 and is attempted like any other; no `if N == 1` is needed.
 Liveness and attempts are separate predicates: no signal goes from the
 transport to the scheduler, so a lost generation keeps receiving placement

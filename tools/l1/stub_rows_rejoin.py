@@ -18,6 +18,9 @@ expected death without rejoin),
 cands2 (an S or M row's client [RJ] shows cands:2 on leg 0: the rejoin-fix gauge saw a second candidate), revive (both ends return on the OLD generation: gen 0, swaps 0, deaths 1: the O1v revival),
 cnodie (O2s: the client never dies; its leg lives through the outage), s2cdeath (O1s s2c: the server dies once too), cands2pre (the second candidate shows DURING the blackout: not counted), cands2 shows it
 after the restore, tsendleak (an M / B row prints a ` tsend=` token), notsend (an S row prints none), fsover applies to any gate-on arm.
+Session rejoin-5 (plan_rejoin.HS_SESSION): at o1v both seats print `[RJ]` (B is main, which rejoins), the restore's phase on the client's attempt grid is the model's (onset - 18.89) mod 2, a row recovers on its seat's own ladder
+(M: the candidate's rtt0 12 ms, with the handshake gauges and the `rejoin QUIC handshake` log line; B: BASE's 0.333 s, no gauges) 0.03 s after the rung that lands.
+The injector's neighbour pin is stamped on those rows too (`[NEIGHPIN]` at the start, one `[NEIGH] ... state=PERMANENT` per end at the restore); defects neighstale (the client's entry STALE), neighfailed (the server's FAILED), neighmissing (no `[NEIGH]` line).
 Seats: B prints no `[RJ]`; M and S print `[RJ]` with cands / displaced; S's client [SPAN] lines carry the T-send gauge (` tsend=x<x>/h<ms>/s<ms>`). Stage R rows come from make_row_r (below).
 Every row prints a [GATES] line and the controller echo on both ends (RWM_HOFF_GATE=0 and quinn's stock BBR on the legacy override SG, the shipped default, gate 1 and burst-robust BBR, elsewhere), the gate-on arms print [HOFF] gate=on lines, and the server (the receiver of a c2s transfer) prints [RFA].
 np_act is below np only while the end's own leg is dead (an end that never dies keeps np_act): at O1s c2s (D = 8 s) the server, which prints every 2 s, shows ONE low line (the death tick) and the client none, as in the sim logs (rvoutage c2s8-*.log).
@@ -31,6 +34,15 @@ CLI_DT, SRV_DT = 0.2, 2.0
 LEG_KEYS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap_live", "incomings", "drained", "unread_dropped")
 OPT_KEYS = ("cands", "displaced")      # the rejoin-fix gauges: printed by the M and S seats only (a B build has no `[RJ]` at all)
 RJ_SEATS = ("M", "S")
+HS_KEYS = ("hs_rtt0", "hs_us", "hs_max_us", "rtt0_lo", "rtt0_hi", "rtt0_cold", "hs_tx")      # session rejoin-5: the candidate's handshake gauges (printed by seat M only)
+HS_R0_US = 12000      # the stub candidate's leg srtt (the rtt0 it starts the handshake with)
+HS_LAG_S = 0.08       # the swapping attempt's real start lags its grid tick by this much (the owner's wake latency): both ladders run from the real start (ph_real = grid phase - lag, negative for a restore that precedes it)
+HS_SETTLE_S = 0.03                     # the stub's handshake time after the rung that lands (a row's e = ret_c - W reads this)
+
+
+def pr_dgrams(r0_us):
+    import s_rejoin
+    return s_rejoin.hs_dgrams(r0_us)
 
 
 def _diag(t, ln, cap, src, cum_b, np_, npa, terms=""):
@@ -56,7 +68,7 @@ def _terms(cap, np_, leg, dead_phase, est_y, bump=0):
 
 def _rj(t, leg0, refused, leg1=None):
     """One `[RJ]` line. The cands / displaced fields are printed only when leg 0 carries them (the M and S seats; a B build has neither, and the scorer reads their absence as None)."""
-    keys = LEG_KEYS + (OPT_KEYS if "cands" in leg0 else ())
+    keys = LEG_KEYS + (OPT_KEYS if "cands" in leg0 else ()) + (HS_KEYS if "hs_rtt0" in leg0 else ())
 
     def one(i, d):
         return f" leg{i}=" + ",".join(f"{k}:{d.get(k, 0)}" for k in keys)
@@ -85,6 +97,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
     import plan_rejoin as pr
     d = set(defects)
     seat = pr.arm_seat(arm)
+    RJ_SEATS = ("M", "S", "B") if pr.HS_SESSION else ("M", "S")      # the seats that print `[RJ]` in the active session (rejoin-5: main rejoins)
+    hs = pr.HS_SESSION and stage == "o1v" and seat in ("M", "B")      # rejoin-5's rows recover on their seat's own ladder
+    r0 = HS_R0_US / 1e6 if seat == "M" else pr.R0_BASE
     leg, dir_, on_p, dur_p, _rho, rtt = pr.spec_of(stage, arm, rep)
     onset = on_p if onset is None else onset      # the row's own jittered onset and duration (plan_rejoin.jitter) unless a test sets them
     direction = direction or dir_
@@ -112,6 +127,13 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
         back["s"] = death["s"] + 0.5 if "s" in death else back["s"]
     if "dwelllong" in d:
         back["s"] = (death["s"] + 14.0) if "s" in death else back["s"]
+    if hs:      # the restore falls (onset - 18.89) mod 2 into the client's attempt (the registered model); the client's wait is its seat's ladder at that phase, then the handshake
+        ph_t = (onset - pr.HS_PH_ORIGIN) % pr.T_A_S
+        death["c"] = restore - ph_t - 14.0
+        ph_real = ph_t + 0.02 - HS_LAG_S      # the injector's restore stamp is 0.02 s after the planned one
+        wait = pr.hs_wait(ph_real, r0)
+        hs_us = round((ph_real + wait + HS_SETTLE_S) * 1e6)      # the engine's handshake time: from the attempt's real start to the rung that landed, plus the handshake
+        back = {"c": restore + 0.02 + wait + HS_SETTLE_S, "s": restore + 0.02 + wait + HS_SETTLE_S - 0.01}
     if "nodeath" in d:
         death.pop(first, None)
     if "cnodie" in d:      # O2s on the VM: the restore precedes the client's verdict, the client never dies (no [RJ] death, np_act never drops)
@@ -183,6 +205,8 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
             leg0 = dict.fromkeys(LEG_KEYS, 0)
             sw = 1 if (came and "c" not in no_swap_end) else 0
             leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, attempts=att, rj_bytes=bts, swaps=sw, swap_live=sw, cands=2 if (("cands2" in d and came) or "cands2pre" in d) else 1, displaced=0)
+            if hs and seat == "M":
+                leg0.update(hs_rtt0=HS_R0_US, hs_us=hs_us if sw else 0, hs_max_us=hs_us if sw else 0, rtt0_lo=0, rtt0_hi=0, rtt0_cold=0, hs_tx=att * pr_dgrams(HS_R0_US) * 1200)
             leg1 = None
             if "leg1death" in d and tk > death.get(first, 0) + 1.0:
                 leg1 = dict.fromkeys(LEG_KEYS, 0)
@@ -193,7 +217,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
         if gate == pr.GATE_DEFAULT and int(round(tk * 5)) % 10 == 0:
             cli.append(_hoff(tk, fs_over=3 if "fsover" in d else 0))
         if int(round(tk * 5)) % 25 == 0:      # a [SPAN] line every 5 s: the T-send gauge only on the S seat
-            cli.append(_span(tk, 1.0, tsend=(seat == "S" and "notsend" not in d) or ("tsendleak" in d and seat != "S")))
+            cli.append(_span(tk, 1.0, tsend=(seat == "S" and "notsend" not in d) or ("tsendleak" in d and seat != "S") or (pr.HS_SESSION and seat in ("M", "B"))))
     # server log
     rx_n = rx_fc = 0
     for tk, cap, src, cum_b, npa, dead, came, dead_t, back_t in ends["s"]:
@@ -208,6 +232,8 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
             leg0 = dict.fromkeys(LEG_KEYS, 0)
             sw = 1 if (came and "s" not in no_swap_end) else 0
             leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, rj_bytes=400 if came else 0, swaps=sw, swap_live=sw, incomings=1 if came else 0, cands=1, displaced=0)
+            if hs and seat == "M":
+                leg0.update(hs_rtt0=HS_R0_US, hs_us=hs_us if sw else 0, hs_max_us=hs_us if sw else 0, rtt0_lo=0, rtt0_hi=0, rtt0_cold=0, hs_tx=0)
             srv.append(_rj(tk + SRV_AXIS, leg0, 0))
         elif seat in RJ_SEATS and stage == "o1s" and direction == "s2c" and tk >= restore + 0.5 and "norj_other" not in d:
             # the O1s s2c server: swaps with deaths 0 (incomings), the optional report-only line
@@ -217,6 +243,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
     # the injector's stamps
     calls = [("c2s", "cli%d" % leg)] if direction == "c2s" else [("s2c", "srv%d" % leg)] if direction == "s2c" else [("c2s", "cli%d" % leg), ("s2c", "srv%d" % leg)]
     blk.append(f"[BLACKOUT] start wall={W0:.3f} leg={leg} dir={direction} onset_s={onset:g} dur_s={dur:g}")
+    peers = (("cli", f"cli{leg}", f"10.{77 + leg}.0.2", "6e:00:00:00:00:02"), ("srv", f"srv{leg}", f"10.{77 + leg}.0.1", "6e:00:00:00:00:01"))      # the stub pair's addresses (topo_dual.sh's: client .1, server .2)
+    if hs:      # rejoin-5: the injector pins the leg's neighbour entries (--neigh-pin) and prints the witness at the restore
+        blk += [f"[NEIGHPIN] ns={tag} dev={dev} peer={pip} lladdr={mac} rc=0" for tag, dev, pip, mac in peers]
     for tk, *_ in ends["c"]:
         blk.append(f"[DIAGSEEN] t={tk:.1f} wall={W0 + tk + 0.01:.3f}")
     if "noserver" not in d:
@@ -232,6 +261,10 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
                 continue
             rc = 1 if ("nooutage_rc" in d and mode == "on") else 0
             blk.append(f"[BLACKOUT] {mode} dir={dr} dev={dev} wall_before={W0 + t0 - 0.02:.3f} wall_after={W0 + t0 + 0.02:.3f} rc={rc} diag_t={t0:.2f}" + (" forced=1" if (("forced" in d or "diedin" in d) and mode == "off") else ""))
+        if hs and mode == "off" and "neighmissing" not in d:      # the [NEIGH] witness at the restore, one line per end (defects: neighstale = the client's entry STALE, neighfailed = the server's FAILED, neighmissing = no line)
+            for tag, dev, pip, mac in peers:
+                st = "STALE" if (tag == "cli" and "neighstale" in d) else "FAILED" if (tag == "srv" and "neighfailed" in d) else "PERMANENT"
+                blk.append(f"[NEIGH] ns={tag} dev={dev} peer={pip} state={st} lladdr={mac if st != 'FAILED' else '-'}")
     if "short" in d or "early" in d or "early2" in d or "diedin" in d:
         blk.append(f"[BLACKOUT] ABORT terminated wall={W0 + end:.3f}")
     else:
@@ -244,6 +277,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
         cli.append(datetime.datetime.fromtimestamp(W0 + death["c"], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ") + "  WARN raptorpath::scheduler: path timed out \u2014 marking inactive path_id=0")
     for e, lg in (("c", cli), ("s", srv)):      # the engine's own recovery line at each end that came back (registration 3 reads the return from it)
         if death.get(e) is not None and back.get(e) is not None and "noback" not in d:
+            if hs and seat == "M":      # the candidate's one INFO line per completed rejoin handshake (io_owner.rs established(): the message, then the fields)
+                lg.append(datetime.datetime.fromtimestamp(W0 + back[e] - 0.001, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+                          + f"  INFO raptorpath::transport::io_owner: rejoin QUIC handshake path=0 server={'true' if e == 's' else 'false'} hs_us={hs_us} rtt0_us={HS_R0_US}")
             lg.append(datetime.datetime.fromtimestamp(W0 + back[e], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ") + "  INFO raptorpath::scheduler: path recovered — marking active path_id=0")
     summ = ('{"bytes":82500000,"dnf":1,"hint":"%s","proto":"rp-native","runs":1,"summary":true}' if "dnf" in d else
             '{"bytes":82500000,"dnf":0,"hint":"%s","max_s":%s,"mean_mbps":5.9,"mean_s":%s,"median_s":%s,"min_s":%s,"proto":"rp-native","runs":1,"stdev_s":0.0,"summary":true}')
