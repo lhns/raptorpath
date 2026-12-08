@@ -2029,16 +2029,14 @@ mod tests {
     }
 
     /// `(moved, ends)` of the `qwa` witness after one `on_end_acks` that moves the window.
-    fn qwa_after_one_end_acks(qwin_after: bool, gauge: bool, current: bool) -> (u64, u64) {
+    fn qwa_after_one_end_acks(qwin_after: bool, gauge: bool) -> (u64, u64) {
         use quinn::congestion::Controller;
-        let view = PathView::with_hoff(0, "client", gauge);
-        view.current_ctrl.store(if current { 7 } else { 8 }, Relaxed);
+        let view = PathView::with_hoff(0, "client", "main".to_string(), HoffCounters::new(true, gauge));
         let mut p = RouteProbe {
             inner: Box::new(StepCc { w: 10_000, next: 20_000 }),
             view: view.clone(),
-            serial: 7,
-            pre: Arc::new(parking_lot::Mutex::new(PreSwap::default())),
             route_obs: false,
+            last_qwin: 0,
             qwin_after,
         };
         p.on_end_acks(Instant::now(), 0, false, None);
@@ -2047,11 +2045,10 @@ mod tests {
 
     #[test]
     fn qwa_counts_the_publishes_the_old_order_would_have_made_stale() {
-        assert_eq!(qwa_after_one_end_acks(true, true, true), (1, 1));
-        // Off, no gauge, or a stale controller: nothing counts.
-        assert_eq!(qwa_after_one_end_acks(false, true, true), (0, 0));
-        assert_eq!(qwa_after_one_end_acks(true, false, true), (0, 0));
-        assert_eq!(qwa_after_one_end_acks(true, true, false), (0, 0));
+        assert_eq!(qwa_after_one_end_acks(true, true), (1, 1));
+        // Off, or no gauge: nothing counts.
+        assert_eq!(qwa_after_one_end_acks(false, true), (0, 0));
+        assert_eq!(qwa_after_one_end_acks(true, false), (0, 0));
     }
 
     /// v10: the handshake carries the sender's REAL symbol size, through the
