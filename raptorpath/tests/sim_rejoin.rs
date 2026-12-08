@@ -275,6 +275,34 @@ fn t1(port: u16, legacy: bool) {
     let (r, t_e) = one_leg_outage_on("c2s", port, legacy);
     assert_complete(&r);
     assert_back(&r, 0, t_e);
+    assert_rtt0_from_the_leg(&r);
+}
+
+/// Every leg token of every `[RJ]` line, as key -> value (`leg0=gen:1,deaths:1,...`).
+fn rj_tokens(r: &ChildRun) -> Vec<std::collections::BTreeMap<String, u64>> {
+    r.log
+        .lines()
+        .filter(|l| l.starts_with("[RJ] "))
+        .flat_map(|l| l.split(' ').filter_map(|t| t.split_once('=')).filter(|(k, _)| k.starts_with("leg")).map(|(_, v)| v.to_string()).collect::<Vec<_>>())
+        .map(|v| v.split(',').filter_map(|kv| kv.split_once(':')).map(|(k, n)| (k.to_string(), n.parse().unwrap_or(0))).collect())
+        .collect()
+}
+
+/// The rejoin handshake took its initial RTT from the leg at both ends (`leg-rejoin-owner-loop.md` §3.9): the
+/// dialling end's attempt and the accepting end's candidate each report an rtt0 inside c8 leg 0's RTT range
+/// (2 x 2 ms delay plus up to 2 x 6 ms jitter and its queue), never quinn's cold 333 ms, and no clamp bound.
+fn assert_rtt0_from_the_leg(r: &ChildRun) {
+    let toks = rj_tokens(r);
+    type Tok = std::collections::BTreeMap<String, u64>;
+    let ends: [(&str, fn(&Tok) -> bool); 2] =
+        [("client", |t| t["attempts"] >= 1), ("server", |t| t["attempts"] == 0 && t["incomings"] >= 1)];
+    for (end, is_end) in ends {
+        let done: Vec<_> = toks.iter().filter(|t| t.get("hs_us").is_some_and(|&u| u > 0) && is_end(t)).collect();
+        let last = done.last().unwrap_or_else(|| panic!("no completed rejoin handshake at the {end} in [RJ]: {toks:?}"));
+        println!("[RTT0] {end} hs_rtt0={} hs_us={} hs_max_us={}", last["hs_rtt0"], last["hs_us"], last["hs_max_us"]);
+        assert!((4_000..=40_000).contains(&last["hs_rtt0"]), "{end}: rtt0 {} us is not leg 0's RTT: {last:?}", last["hs_rtt0"]);
+        assert_eq!((last["rtt0_lo"], last["rtt0_hi"], last["rtt0_cold"]), (0, 0, 0), "{end}: the clamp bound: {last:?}");
+    }
 }
 
 /// T1 on the legacy machine (the registration's legacy override still has to return within the bound).
@@ -517,8 +545,22 @@ fn cap_series(r: &ChildRun) -> Vec<(u64, u64)> {
     out
 }
 
+/// The datagrams a dead attempt sends before its release at T_a (paper §5.12 B_dead): its Initial, two probes per
+/// PTO round j at PTO₀·(2^j − 1) < T_a with PTO₀ = 3·rtt0, and the padded close-only Initial at its release.
+fn dead_attempt_dgrams(rtt0_us: u64) -> u64 {
+    let (pto0, t_a) = (3 * rtt0_us, T_A_MS * 1000);
+    let rounds = (1..).take_while(|j| pto0 * ((1u64 << j) - 1) < t_a).count() as u64;
+    2 + 2 * rounds
+}
+
+/// The dialling end's last `[RJ]` token for leg 0 (the one with attempts).
+fn client_rj(r: &ChildRun) -> std::collections::BTreeMap<String, u64> {
+    rj_tokens(r).into_iter().filter(|t| t.get("attempts").is_some_and(|&a| a >= 1)).last().expect("no [RJ] token with attempts")
+}
+
 /// T4's attempt half: attempts on leg 0 are at most ceil((t_e - t_death)/T_a) + 1, none on leg 1, and the
-/// client's rejoin bytes stay within 3 600 B per attempt period plus one completed handshake.
+/// client's handshake bytes (`[RJ]` `hs_tx`) stay within B_dead's datagrams per attempt at the leg's rtt0 (each at
+/// most the 1 350 B MTU floor) plus one completed handshake.
 #[test]
 fn t4_attempt_half_attempts_and_bytes_are_bounded() {
     let r = Cell::new(2, 47_610).black(0, "c2s", T_B, 20.0).run();
@@ -532,12 +574,18 @@ fn t4_attempt_half_attempts_and_bytes_are_bounded() {
     assert!(last.u("att") >= 1, "no attempt on the dead leg: {last:?}");
     assert!(last.u("att") <= max_att, "{} attempts, bound {max_att}", last.u("att"));
     assert_eq!(ticks(&r, "c", 1).last().unwrap().u("att"), 0, "attempts on the live leg");
-    let bound = 3_600 * ((t_e - death_ms) / T_A_MS + 1 + 1) + 6_000;
-    assert!(last.u("rj_tx") <= bound, "client rejoin bytes {} > {bound}", last.u("rj_tx"));
+    let k = client_rj(&r);
+    let d = dead_attempt_dgrams(k["hs_rtt0"]);
+    let hs_tx = k.get("hs_tx").copied().unwrap_or(0);
+    let bound = k["attempts"] * d * 1_350 + 6_000;
+    println!("[T4] attempts={} hs_rtt0={} d={d} hs_tx={hs_tx} bound={bound}", k["attempts"], k["hs_rtt0"]);
+    assert!(hs_tx >= 1_200, "no handshake byte counted for {} attempts: {k:?}", k["attempts"]);
+    assert!(hs_tx <= bound, "client handshake bytes {hs_tx} > {bound}: {k:?}");
 }
 
 /// T9: leg 0's RTT is 2.5 s (above T_a) from the outage's end: every attempt is abandoned with nothing
-/// heard, one pending at a time, at most 1 800 B/s, and the session lives on leg 1.
+/// heard, one pending at a time, and the session lives on leg 1. B_dead, both ways: every released attempt sent
+/// its `dead_attempt_dgrams` padded datagrams (≥ 1 200 B each), the pending one at most as many (≤ 1 350 B each).
 #[test]
 fn t9_rtt_above_the_attempt_period_keeps_the_leg_dead() {
     let r = Cell::new(2, 47_620).black(0, "c2s", T_B, 40.0).env("SIM_DELAY0", format!("{};1250", T_B + 40.0)).run();
@@ -548,8 +596,12 @@ fn t9_rtt_above_the_attempt_period_keeps_the_leg_dead() {
     assert_eq!(last.u("completed"), 0, "{last:?}");
     assert!(last.u("abandoned") + 1 >= last.u("att"), "more than one attempt pending: {last:?}");
     assert_eq!(last.u("revivals"), 0, "{last:?}");
-    let secs = last.u("v_ms") / 1000;
-    assert!(last.u("rj_tx") <= 1_800 * secs, "rejoin bytes {} over {secs} s", last.u("rj_tx"));
+    let k = client_rj(&r);
+    let d = dead_attempt_dgrams(k["hs_rtt0"]);
+    let hs_tx = k.get("hs_tx").copied().unwrap_or(0);
+    let (lo, hi) = (k["abandoned"] * d * 1_200, k["attempts"] * d * 1_350);
+    println!("[T9] attempts={} abandoned={} hs_rtt0={} d={d} hs_tx={hs_tx} per_attempt={:.2} dgrams of 1200 B", k["attempts"], k["abandoned"], k["hs_rtt0"], hs_tx as f64 / 1_200.0 / k["attempts"].max(1) as f64);
+    assert!(hs_tx >= lo && hs_tx <= hi, "client handshake bytes {hs_tx} outside B_dead's [{lo}, {hi}]: {k:?}");
 }
 
 /// T10 (the zero-proof stranger; the wrong and replayed proofs are the unit and loopback tests of the server decision): a second client dials
@@ -658,10 +710,15 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
         // The ticks of the first lost generation: `close` set and `gen` as at the first such tick.
         let Some(g0) = t.iter().find(|l| l.0.get("close").is_some_and(|c| c != "none")).map(|l| l.u("gen")) else { continue };
         let lost: Vec<&Live> = t.iter().filter(|l| l.u("gen") == g0 && l.0.get("close").is_some_and(|c| c != "none") && l.u("g_on") == 1).collect();
-        if lost.len() < 4 {
+        // Judged on at least 1 s of lost ticks (the server ticks every 2 s). The row has no swap: the client ends
+        // at T_end (10 s after its last arrival, the 34 s tick). The server's fourth lost tick (36 s) came only from
+        // the end flush waiting out the pending attempt's closing period, 3·PTO at quinn's cold rtt0 (about 3 s,
+        // capped by END_FLUSH_CAP); with the leg's rtt0 (`leg-rejoin-owner-loop.md` §3.9) that period is about
+        // 0.1 s, the process exits at 34 s, and the server holds 3 lost ticks (30-34 s).
+        let (Some(&first), Some(&last)) = (lost.first(), lost.last()) else { continue };
+        if last.u("v_ms") - first.u("v_ms") < 1_000 {
             continue;
         }
-        let (first, last) = (lost[0], lost[lost.len() - 1]);
         let moved = last.u("g_wakes") - first.u("g_wakes");
         let unsent = last.u("g_handed").saturating_sub(last.u("g_tx") + last.u("g_disc"));
         println!("[C1] side={side} gen={g0} lost ticks={} span_ms={} wakes={moved} unsent={unsent}", lost.len(), last.u("v_ms") - first.u("v_ms"));

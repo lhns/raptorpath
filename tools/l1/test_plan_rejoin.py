@@ -35,7 +35,7 @@ def cli(*a, env=None):
 
 # ── stages, tables, counts ──
 check("session rejoin-3: stages t r o2 o2s o1s o1v in that order; the table stages and their plans rjR / rjO2 / rjO2s / rjO1s / rjO1v; the old session names are gone (rejoin-4, registration 3, is selected by RJ_SESSION: test_s_rejoin_reg3.py)", cli("stages", "rejoin-3") == (0, "t r o2 o2s o1s o1v") and [cli("stage-plan", x)[1] for x in pr.STAGES] == list(TABLE_PLANS)
-      and cli("stage-plan", "t") == (0, "rjT") and list(pr.SESSION) == ["rejoin-3", "rejoin-4"] and cli("stages", "all") == (0, "r o2 o2s o1s o1v"))
+      and cli("stage-plan", "t") == (0, "rjT") and list(pr.SESSION) == ["rejoin-3", "rejoin-4", "rejoin-5"] and cli("stages", "all") == (0, "r o2 o2s o1s o1v"))
 check("row counts: R 48 (12 groups x BL, M, S, SL), O2 30 (12 S + 12 M + 6 B), O2s 18 (6 each), O1s 30 (S 6, M 6, B 3 per direction), O1v 15 (S 6 + M 6 + B 3); M is scored at full n like S; SR99 and SG are dropped", [pr.count_rows(p) for p in TABLE_PLANS] == [48, 30, 18, 30, 15], [pr.count_rows(p) for p in TABLE_PLANS])
 for p, want in (("rjR", {"BL": 12, "M": 12, "S": 12, "SL": 12}), ("rjO2", {"SR1": 12, "MR1": 12, "BR1": 6}), ("rjO2s", {"S": 6, "M": 6, "B": 6}), ("rjO1s", {"S-c2s": 6, "S-s2c": 6, "M-c2s": 6, "M-s2c": 6, "B-c2s": 3, "B-s2c": 3}), ("rjO1v", {"S": 6, "M": 6, "B": 3})):
     got = {}
@@ -180,7 +180,7 @@ check("budget: worst prices every OUTAGE-stage B row at the row timeout (215 s; 
       bs == 21 and pr.worst_s() == 15983 == 260 + 1200 + 1440 + 4338 + 2394 + 3498 + 2253 + 600 and [pr.stage_worst_s(x) for x in pr.STAGES] == [1440, 4338, 2394, 3498, 2253], (bs, pr.worst_s()))
 check("budget: min-stage = max(1800, the stage's WORST seconds + 600): r 2040, o2 4938, o2s 2994, o1s 4098, o1v 2853, t 1800", [cli("min-stage", x)[1] for x in ("t",) + pr.STAGES] == ["1800", "2040", "4938", "2994", "4098", "2853"] and all(pr.min_stage_s(x) >= pr.stage_worst_s(x) + 600 for x in pr.STAGES))
 check("budget: the hard offset is the worst case + 1200 s rounded UP to a whole 600 s: 17400 s = 4 h 50 min for 15983 (reserve 1417 s), 600 s under the 5 h session cap; the rehearsal's follows the same rule: 8400",
-      pr.HARD_QUANTUM_S == 600 and pr.HARD_RESERVE_S == 1200 and pr.HARD_OFFSET_S == {"rejoin-3": 17400, "rejoin-3-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400} and pr.HARD_OFFSET_S["rejoin-3"] == pr.offset_rule_s(pr.worst_s()) and pr.SESSION_CAP_S - pr.HARD_OFFSET_S["rejoin-3"] == 600 and pr.worst_s() <= pr.HARD_OFFSET_S["rejoin-3"] - pr.HARD_RESERVE_S
+      pr.HARD_QUANTUM_S == 600 and pr.HARD_RESERVE_S == 1200 and pr.HARD_OFFSET_S == {"rejoin-3": 17400, "rejoin-3-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400, "rejoin-5": 5400, "rejoin-5-rehearsal": 6000} and pr.HARD_OFFSET_S["rejoin-3"] == pr.offset_rule_s(pr.worst_s()) and pr.SESSION_CAP_S - pr.HARD_OFFSET_S["rejoin-3"] == 600 and pr.worst_s() <= pr.HARD_OFFSET_S["rejoin-3"] - pr.HARD_RESERVE_S
       and [pr.offset_rule_s(w) for w in (9350, 10550, 15983)] == [10800, 12000, 17400] and cli("hard-offset", "rejoin-3") == (0, "17400") and cli("hard-offset", "rejoin-3-rehearsal") == (0, "8400") == (0, str(pr.offset_rule_s(pr.rehearsal_s()))) and cli("budget", "rejoin-3") == (0, str(pr.worst_s())))
 check("budget: the tools tests are priced at 3940 s = 2314 s measured (R2 rehearsal) x 1.70 (CI's wall growth, an assumption)", pr.TOOLS_TESTS_S == 3940 and abs(3940 - 2314 * 1.70) < 10)
 check("budget: the rehearsal = installs 260 + tools tests 3940 + the real-tc check 60 + stage T's smoke 420 + one row per (stage, arm, cell) (R 4 x 30, the outage B rows at 215) = 6949, inside its 8400 s offset",
@@ -284,5 +284,11 @@ check("the end tables (sim seed 301): O2 / O2s both ends die and swap; O1s c2s o
 check("the O1v end table (sim: N = 1 c2s, client deaths 1 gen 1, server deaths 1 gen 1): both ends die and swap (or revive: the scorer's clause)", pr.death_ends("o1v", "c2s") == ("c", "s") and pr.swap_ends("o1v", "c2s") == ("c", "s"))
 check("O1v draws its own slot: its own netem-seed list and arm order under the registered ORDER_SEED; groups 0-2 carry S, M and B, 3-5 S and M; registered in REGISTERED", [len(a) for a in pr.registered_groups("o1v")] == [3, 3, 3, 2, 2, 2] and pr.REGISTERED["N_O1V_S"] == 6 and pr.REGISTERED["N_O1V_B"] == 3
       and pr.REGISTERED["N_O1V_M"] == 6 and pr.REGISTERED["MIN_VALID_O1V"] == 5 and pr.draw("o1v") != pr.draw("o1s")[:6])
+E5 = {"RJ_SESSION": "rejoin-5"}
+check("session rejoin-5 through the CLI (RJ_SESSION): session-name, stages o1v, seats B M, the budget 4076 / 4588 s (the tools tests priced at 4000 s) with the hard offsets 5400 s and 6000 s (the rehearsal), the registered draw sha and the 12 groups of M and B",
+      cli("session-name", env=E5) == (0, "rejoin-5") and cli("stages", "rejoin-5", env=E5) == (0, "o1v") and cli("session-seats", env=E5) == (0, "B M") and cli("budget", "rejoin-5", env=E5) == (0, "4076") and cli("budget", "rejoin-5-rehearsal", env=E5) == (0, "4588")
+      and cli("hard-offset", "rejoin-5") == (0, "5400") and cli("hard-offset", "rejoin-5-rehearsal") == (0, "6000") and cli("count", "rjO1v", env=E5) == (0, "24")
+      and cli("draw", "o1v", env=E5)[1].endswith("REJOIN-DRAW o1v sha256=a37280f5af8fc8d43ffd01cee5c2e8598943a58479d97b689695fd7d5fd1f832") and cli("seams", env=E5) == (0, ""), cli("budget", "rejoin-5", env=E5))
+check("rejoin-3 stays the default without RJ_SESSION (draw sha a1906380) and rejoin-4 under it (18936cce)", cli("draw", "o1v")[1].endswith("a190638092e6d84cb651c5a0b17d6749d784a4ac8ab23ca944b9a1beb268920c") and cli("draw", "o1v", env={"RJ_SESSION": "rejoin-4"})[1].split("sha256=")[1].startswith("18936cce"))
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

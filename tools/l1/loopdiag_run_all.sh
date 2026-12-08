@@ -139,6 +139,7 @@ crlf_guard plan69.py s69_score.py s69_report.py s69c_report.py test_plan69.py lo
 crlf_guard plan_stack.py s_stack.py stack_score.py stub_rows_stack.py loopdiag_stack.sh test_plan_stack.py test_stack_score.py test_guard_v3.py test_exact_null.py test_offbulk_options.py
 crlf_guard offbulk_rj.py test_offbulk_rejoin.py plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_stats.py offbulk_rows.py offbulk_gauge.py offbulk_guard.py offbulk_c.py offbulk_b1.py test_offbulk_b1.py offbulk_b2.py test_offbulk_b2.py truth_check.py guard_stages.py tcount.py wire_sample.sh offbulk_windows.py loopdiag_offbulk.sh test_wire_sample.sh test_offbulk_batch.py test_scrub_env.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py      # the off-Bulk guard (guard-offbulk.md)
 crlf_guard plan_rejoin.py s_rejoin.py s_rejoin_r.py s_rejoin_t.py test_s_rejoin_r.py test_s_rejoin_t.py tun_rj_battery.sh stub_rows_rejoin.py test_plan_rejoin.py test_s_rejoin.py blackout_inject.py test_blackout_inject.py loopdiag_rejoin.sh      # leg-rejoin guard
+crlf_guard plan_brake_dial.py s_brake_dial.py stub_rows_brake_dial.py test_plan_brake_dial.py test_s_brake_dial.py loopdiag_brake_dial.sh      # brake-dial guard
 ROOT="${LD_ROOT:?LD_ROOT}"
 PLAN="${LD_PLAN:-24}"
 # Plan 54 (status 54, the snapshot-order law's guard) IS plan 41d, unchanged, plus three row-level liveness witnesses (pool54_score.guard_witness): from here on PLAN is 41d and
@@ -170,9 +171,12 @@ fi
 # Leg-rejoin guard (LD_PLAN=rejoin-3: stages T, R, O2, O2s, O1s, O1v in that order, docs/derivations/rejoin-vm-guard-registration-2.md; loopdiag_rejoin.sh is the session envelope, sourced below; plan_rejoin.py, s_rejoin.py, s_rejoin_r.py, s_rejoin_t.py, blackout_inject.py).
 # P46 here only for the shared machinery (the root-owned tmpfs tree, LD_HARD, the launch precondition), as plan 67; three prebuilt seats B (accbe909) / M (rejoin-fix2) / S (rejoin-fix3, the candidate), no build here, no engine suites.
 # LD_REHEARSE=1 smokes every (stage, arm, cell) once and records AMENDMENT-REJOIN.txt / BINSHA.txt. Test seams (plan_rejoin.py seams) are refused without LD_TEST_SEAMS=1, before anything else.
-PRJ=0; case "$PLAN" in rejoin-3|rejoin-4) PRJ=1; export RJ_SESSION="$PLAN" ;; esac      # rejoin-4 = registration 3 (O1v alone on M): plan_rejoin.py reads its design from RJ_SESSION
+PRJ=0; case "$PLAN" in rejoin-3|rejoin-4|rejoin-5) PRJ=1; export RJ_SESSION="$PLAN" ;; esac      # rejoin-4 = registration 3 (O1v alone on M), rejoin-5 = the rejoin-handshake rtt0 change (O1v alone, M against B): plan_rejoin.py reads its design from RJ_SESSION
+# Brake-dial guard (LD_PLAN=brake-dial-1: stages IA, IR, MA, MR, Irho; docs/derivations/reg-brake-dial.md; loopdiag_brake_dial.sh is the session envelope, plan_brake_dial.py / s_brake_dial.py its tables and scorer): the rejoin guard's shape
+# (PRJ = 1 carries every shared gate below: P46 machinery, no CAND tree, the tools tests), three prebuilt seats B / P / S. PRJPY is the plan module the PRJ gates below read.
+PBD=0; PRJPY=./plan_rejoin.py; case "$PLAN" in brake-dial-1) PBD=1; PRJ=1; PRJPY=./plan_brake_dial.py ;; esac
 if [ "$PRJ" = 1 ] && [ "${LD_TEST_SEAMS:-}" != 1 ]; then
-  PRJ_SEAMS="$(python3 ./plan_rejoin.py seams)"
+  PRJ_SEAMS="$(python3 "$PRJPY" seams)"
   [ -z "$PRJ_SEAMS" ] || { echo "ABORT-SEAM plan $PLAN: test seam(s) active without LD_TEST_SEAMS=1: $PRJ_SEAMS; NOTHING WAS RUN"; exit 3; }
 fi
 case "$PLAN" in
@@ -206,6 +210,7 @@ case "$PLAN" in
   69a|69b|69c1|69c2) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # unused: loopdiag_p69.sh runs its own stages (s69_score.py / plan69.py)
   rejoin-3) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;
   rejoin-4) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # unused: loopdiag_rejoin.sh runs its own stages (stage T tun_rj_battery.sh / s_rejoin_t.py, stage R and the outage stages loopdiag_battery.sh / s_rejoin.py / s_rejoin_r.py)
+  rejoin-5) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # as rejoin-4
   67|67g|67x|67pre) P_SMOKE=smoke67; P_SCORE=score67; P_CHECK=check67 ;;      # unused: loopdiag_p67.sh runs its own stages (s67_score.py / plan67.py)
   61a) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: the stage below calls s61_score.py / plan61.py directly
   61b) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: as 61a
@@ -219,9 +224,10 @@ case "$PLAN" in
   68v) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;
   68r) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;        # unused: the stage below calls s68_report.py / plan68.py directly
   51e) P_SMOKE=smoke51e; P_SCORE=score51e; P_CHECK=check51e ;;     # unused: the stage below calls s51e_score.py / plan51e.py directly
+  brake-dial-1) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # unused: loopdiag_brake_dial.sh runs its own stages (loopdiag_battery.sh / s_brake_dial.py / plan_brake_dial.py)
   stack-1|stack-2|stack-3) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # the stack guard (reg-bbr-stack-promotion.md): unused, loopdiag_stack.sh runs its own stages (s_stack.py / plan_stack.py)
   offbulk-1|offbulk-2|offbulk-3|offbulk-c) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # the off-Bulk guard (guard-offbulk.md): unused, loopdiag_offbulk.sh runs its own stages (s_offbulk.py / plan_offbulk.py)
-  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|rejoin-3|rejoin-4|69a|69b|69c1|69c2|stack-1|stack-2|stack-3|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|70a|63|64|65)"; exit 3 ;;
+  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|rejoin-3|rejoin-4|rejoin-5|69a|69b|69c1|69c2|stack-1|stack-2|stack-3|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|70a|63|64|65)"; exit 3 ;;
 esac
 # Test seams (test_stubrun.py runs this script end to end against stubs); on the VM none is set and the defaults are the real paths.
 DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOCK_VM:-/tmp/rwm-vm.lock}"; LOCK_RP="${LD_LOCK_RP:-$HOME/rp.lock}"
@@ -229,11 +235,13 @@ DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOC
 # binary pins, smoke rows), then stop: REHEARSAL-PASS / LD-ALL-REHEARSAL-DONE. No suites (unless LD_PRIOR_TESTS names a run to verify) and no battery.
 REHEARSE="${LD_REHEARSE:-0}"
 OB_REH=0; if { [ "$OB" = 1 ] || [ "$SK" = 1 ]; } && [ "$REHEARSE" = 1 ]; then OB_REH=1; REHEARSE=0; fi      # the off-Bulk guard is rehearsable through its own envelope (loopdiag_offbulk.sh): the plan-list guard below does not apply to it, and REHEARSE is restored after it
+PBD_REH=0; if [ "$PBD" = 1 ] && [ "$REHEARSE" = 1 ]; then PBD_REH=1; REHEARSE=0; fi      # the brake-dial guard is rehearsable through its own envelope (loopdiag_brake_dial.sh) like the off-Bulk one: the plan-list guard below does not apply; REHEARSE is restored after it
 [ "$PLAN" = "62r0" ] && REHEARSE=1      # status 62: the rehearsal IS plan 62r0 (its rows are its smoke; no battery follows it); plan 62a has no rehearsal mode
-if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ] && [ "$PLAN" != "rejoin-3" ] && [ "$PLAN" != "rejoin-4" ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
+if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ] && [ "$PLAN" != "rejoin-3" ] && [ "$PLAN" != "rejoin-4" ] && [ "$PLAN" != "rejoin-5" ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
   case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|69a|69b|69c1|69c2|70a) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|69a|69b|69c1|69c2|70a only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
 fi
 [ "$OB_REH" != 1 ] || REHEARSE=1      # (see OB_REH above)
+[ "$PBD_REH" != 1 ] || REHEARSE=1      # (see PBD_REH above)
 # The guard's clause-set version (status 41d). Plan 41d IS the v2 guard (stage `guard 41d`: c2 / c8 rows at 600 MB, timeout 200, score41d). The session plans 47 and 52 run
 # their guard stage as plan 41c (clause set v1) unless LD_GUARD_SET=v2, which swaps it for plan 41d's stage. Every other plan keeps v1 and refuses the variable.
 GUARD_PLAN=41c
@@ -456,7 +464,7 @@ if [ "$PRJ" = 1 ]; then
   # Leg-rejoin guard: refuse with less than the session's worst case before LD_HARD (plan_rejoin.py budget: rejoin-3 = installs + every row, each outage-stage B row at the row timeout, + the replacement allowance;
   # rejoin-3-rehearsal = one row per (stage, arm, cell) + installs + tools tests). LD_HARD = launch + the registered offset (plan_rejoin.py hard-offset <session>: rejoin-3 launch + 16800 s = 4 h 40 min), rehearsal + 8400 s = 2 h 20 min; LD_HARD_MIN_S is a test seam.
   PRJ_TOKEN="$PLAN"; [ "$REHEARSE" != 1 ] || PRJ_TOKEN="$PLAN-rehearsal"
-  PRJ_NEED="$(python3 ./plan_rejoin.py budget "$PRJ_TOKEN")"
+  PRJ_NEED="$(python3 "$PRJPY" budget "$PRJ_TOKEN")"
   PRJ_LEFT=$(( LD_HARD - $(date +%s) ))
   era "LD-ALL plan $PLAN budget: ${PRJ_LEFT}s to LD_HARD (at least ${LD_HARD_MIN_S:-$PRJ_NEED}s required: the worst case of the plan)"
   [ "$PRJ_LEFT" -ge "${LD_HARD_MIN_S:-$PRJ_NEED}" ] || { era "ABORT-BUDGET plan $PLAN: ${PRJ_LEFT}s before LD_HARD, need at least ${LD_HARD_MIN_S:-$PRJ_NEED}s; NOTHING WAS RUN"; exit 3; }
@@ -559,7 +567,12 @@ if [ "$P41D" = 1 ] || [ "$GUARD_PLAN" = "41d" ]; then      # the v2 guard's own 
     python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
 fi
-if [ "$PRJ" = 1 ]; then      # leg-rejoin guard: the plan's tables, the scorer and its fixtures, the injector's tests
+if [ "$PBD" = 1 ]; then      # brake-dial guard: the plan's tables, the scorer and its stub rows
+  for t in test_plan_brake_dial.py test_s_brake_dial.py; do
+    python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
+  done
+fi
+if [ "$PRJ" = 1 ] && [ "$PBD" != 1 ]; then      # leg-rejoin guard: the plan's tables, the scorer and its fixtures, the injector's tests
   for t in test_plan_rejoin.py test_s_rejoin.py test_s_rejoin_r.py test_s_rejoin_t.py test_blackout_inject.py; do
     python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
@@ -666,7 +679,7 @@ if [ "$P69" = 1 ]; then
 elif [ "$P67" = 1 ]; then
   era "LD-ALL plan $PLAN: the seats are built / installed by loopdiag_p67.sh (no shipped tree, no BASE tree here)"
 elif [ "$PRJ" = 1 ]; then
-  era "LD-ALL plan $PLAN: the seats are installed by loopdiag_rejoin.sh (no shipped tree, no BASE tree here)"
+  era "LD-ALL plan $PLAN: the seats are installed by loopdiag_$([ "$PBD" = 1 ] && echo brake_dial || echo rejoin).sh (no shipped tree, no BASE tree here)"
 elif [ "$P65" = 1 ]; then
   # Plan 65: no build, no cargo, no SRC / BASE_SRC checks. The two pinned binaries of status 64 are installed (as root, onto the tmpfs tree) and sha-checked against their registered pins before any row.
   T0=$(date +%s)
@@ -1128,7 +1141,9 @@ framing_bench() {
 [ "$SK" != 1 ] || source "$HERE/loopdiag_stack.sh"      # the stack promotion guard (reg-bbr-stack-promotion.md): its envelope exits too
 [ "$OB" != 1 ] || source "$HERE/loopdiag_offbulk.sh"      # the off-Bulk guard (guard-offbulk.md): its envelope exits too
 # Leg-rejoin guard (rejoin-3): the session envelope (seats, pins, identity, the stages, the verdicts); it exits, it never falls through to the plans below.
-[ "$PRJ" != 1 ] || source "$HERE/loopdiag_rejoin.sh"
+[ "$PRJ" != 1 ] || [ "$PBD" = 1 ] || source "$HERE/loopdiag_rejoin.sh"
+# Brake-dial guard (brake-dial-1): its own session envelope (seats B / P / S, the stages, the decision); it exits too.
+[ "$PBD" != 1 ] || source "$HERE/loopdiag_brake_dial.sh"
 # Plans 46 / 41c with LD_P46_SUITES=1 (status 49): after run_suites is defined (it was called above its definition before).
 if [ "$P46" = 1 ] && [ "$P65" != 1 ] && [ "$PLAN" != "47" ] && [ "$PLAN" != "48" ] && [ "$PLAN" != "52" ] && [ "$PLAN" != "53" ] && [ "$PLAN" != "54b" ] && [ "$PLAN" != "56" ] && [ "$P57" != 1 ] && [ "$PLAN" != "41d" ] && { [ "${LD_P46_SUITES:-0}" = "1" ] || [ -n "${LD_PRIOR_TESTS:-}" ]; }; then
   suites_stage

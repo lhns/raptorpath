@@ -297,6 +297,7 @@ HARNESS_PATHS = {
     "69b": ("rehearse", "full", "nogate", "noecho", "inert", "norepair", "gateonz", "fsover", "smoke-null", "order-missing", "order-incomplete", "order-sha-mismatch", "base-not-prebuilt", "budget", "hard-far", "rehearsal-unset", "rehearsal-missing", "rehearsal-sha-mismatch", "nogate-once", "rehearsal-prebuilt", "rehearsal-amend-mismatch", "rehearsal-commit-prefix", "rehearsal-failed", "rehearsal-nopass"),
     "69c1": ("rehearse", "full", "scrub", "scrub-mutant", "diag-mutant", "smoke-null-d", "z-void-once", "z-stop", "budget", "hard-far", "seat-sha-mismatch", "run69a-missing", "pin-missing", "rehearsal-nopass", "rehearsal-session-only", "threshold-g3"),
     "69c2": ("rehearse", "full", "c-met", "c-notmet", "c-qrn", "b-crash", "r4-crash", "budget", "hard-far", "order-missing", "order-incomplete", "rehearsal-nopass", "threshold-c"),
+    "rejoin-5": ("rehearse", "full"),      # the rejoin-handshake rtt0 change: O1v alone, M (candidate) against B (main, which rejoins), HSPRED beside the owner's lines (RJ_SESSION=rejoin-5)
     "rejoin-4": ("rehearse", "full", "died"),      # registration 3: O1v alone on seats B and M (RJ_SESSION=rejoin-4)
     "rejoin-3": ("rehearse", "full", "void-no-outage", "void-short", "void-stall", "void-harness", "void-machine", "refuted", "session-died", "not-shown", "truncated", "abort-budget", "budget", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing",
                  "pin-mismatch", "draw-mismatch", "seat-b-has-rj", "seat-s-no-rj", "seat-m-has-tsend", "seat-s-no-tsend", "no-rehearsal-run", "rehearsal-incomplete", "realtc-fail", "guard-blind", "early-crash", "scorer-fault", "o1v-base-dies", "o1v-refuted", "o1v-revival",
@@ -323,4 +324,19 @@ STACK_PATHS = {
     "stack-1": ("rehearse", "full", "bad-echo", "bad-inert", "bad-notimer", "bad-fsover", "scrub", "scrub-red", "base-eq-cand", "base2-differs", "cand-lacks-timer", "base-has-timer", "budget", "hard-far", "seam-without-marker", "pin-missing", "rehearsal-unset"),
     "stack-2": ("full",),
     "stack-3": ("full", "rehearse-nooffecho"),
+}
+
+# The brake-dial guard (reg-brake-dial.md; loopdiag_brake_dial.sh): kept apart from the pinned tables, every path executed by test_stubrun.py (plan brake-dial-1 = stages IA, IR, MA, MR, Irho).
+#   rehearse             LD_REHEARSE=1: seats B / P / S installed (P = B's artefact), every stage smoked once per arm, AMENDMENT-BD.txt (shas, budget, draws) and BINSHA.txt written, no battery
+#   full                 the launch: every stage to DONE on the rehearsal's shas, BD-DECISION MERGE-OK; each row's env reaches the driver (RWM_DELTA=5 at MA / MR only, RWM_C_RELIABLE=0 at Irho only)
+#   void-witness         an S row without the echo: VOID-WITNESS, replaced once, the stage still HOLDS      void-seat   a B row that prints the echo: VOID-SEAT, replaced once
+#   wrong-echo           an S row with other echo values: IA HARD-FAIL, the decision STOP (never replaced)      hard-fail   S goodput 10 % under B at IA: HARD-FAIL, STOP
+#   finding              MA's S goodput out of band with the witness holding: a BDFINDING, the decision stays MERGE-OK      not-shown   every Irho S row void: NOT SHOWN, STOP
+#   witness-bind         every MA S row with spare_bind outside its band [0.35, 0.70]: MA WITNESS-FAIL, the decision STOP (a witness, not a finding)
+#   abort-budget         LD_HARD under every stage's minimum: no stage starts, TRUNCATED-ALL (exit 7), STOP
+#   budget / seam-without-marker / no-rehearsal-run / pin-mismatch / draw-mismatch / prebuilt-missing   the launch refusals      p-not-b   P is not B's binary: ABORT-SEAT
+#   seat-b-has-echo / seat-s-no-echo   the seat strings: B carrying the candidate's echo string, S without it: ABORT-SEAT
+BRAKEDIAL_PATHS = {
+    "brake-dial-1": ("rehearse", "full", "void-witness", "void-seat", "wrong-echo", "hard-fail", "finding", "witness-bind", "not-shown", "abort-budget", "budget", "seam-without-marker", "no-rehearsal-run", "pin-mismatch", "draw-mismatch",
+                     "prebuilt-missing", "p-not-b", "seat-b-has-echo", "seat-s-no-echo"),
 }
