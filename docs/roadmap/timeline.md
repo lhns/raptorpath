@@ -224,7 +224,7 @@ gantt
     Switch to BBR congestion control :cc_bbr_default, 2026-07-13, 2026-07-21
     bbr_rs first version :cc_bbrrs_v1, 2026-08-07, 2026-08-07
     Copa-BBR fusion :cc_adr68_fusion, 2026-07-22, 2026-12-08
-    Default BBR sending window collapses :active, cc_quinn_bbr_collapse, 2026-11-10, 2026-12-08
+    Default BBR sending window collapses :cc_quinn_bbr_collapse, 2026-11-10, 2026-12-08
     bbr_rs host gate :cc_s48_host_gate, 2026-11-10, 2026-11-11
     Our own BBR against the default :cc_bbrrs_r1, 2026-11-10, 2026-11-12
     Owner call - continue bbr_rs :cc_user_continue_bbrrs, 2026-11-12, 2026-11-12

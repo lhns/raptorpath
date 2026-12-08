@@ -4274,10 +4274,11 @@ nodes:
   title: Default BBR sending window collapses
   track: cc
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
   - status §47
+  - ADR-0086; merge fc41ffd0
   verdict_quote: the collapse is a latched-low min_rtt (W = 2·b̂·m̂); quinn's startup growth is unbounded, so the store is the only brake; led to §48
   headline: ''
   depends_on:
@@ -4286,11 +4287,11 @@ nodes:
   qualified_by: []
   lane: no-cargo
   start: '2026-11-10'
-  end: ''
+  end: 2026-12-08
   folded: []
   overview: true
   plain: 'Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample.'
-  notes: 'Still live: quinn BBR is main''s default controller (status §1), and bbr_rs, the fix, is not promoted. Dates: status-section end dates are the section file''s last edit, not the verdict date. Was titled ''Quinn BBR window collapse''.'
+  notes: 'Still live: quinn BBR is main''s default controller (status §1), and bbr_rs, the fix, is not promoted. Dates: status-section end dates are the section file''s last edit, not the verdict date. Was titled ''Quinn BBR window collapse''. 2026-12-08: 2026-12-08: verdict: the old default''s collapse is real (quinn BBR) and is why the default flipped; quinn BBR remains only as the legacy override. Not fixed in quinn.'
 - id: cc-s48-host-gate
   title: bbr_rs host gate
   track: cc
@@ -12256,7 +12257,7 @@ nodes:
   track: cc
   kind: research
   state: done
-  outcome: unrated
+  outcome: successful
   evidence:
   - docs/derivations/bbr-scoring-audit.md
   - docs/derivations/reg-bbr-stack-promotion.md

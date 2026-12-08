@@ -19,7 +19,7 @@ flowchart TB
     cc_bbr_default["✔ Switch to BBR<br/>congestion control"]
     cc_adr68_fusion["⏸ Copa-BBR fusion"]
     cc_bbrrs_v1["✔ bbr_rs first version"]
-    cc_quinn_bbr_collapse>"⚠ Default BBR sending<br/>window collapses"]
+    cc_quinn_bbr_collapse>"✔ Default BBR sending<br/>window collapses"]
     cc_s48_host_gate["✔ bbr_rs host gate"]
     cc_bbrrs_r1["✔ Our own BBR against<br/>the default"]
     cc_user_continue_bbrrs{{"✔ Owner call: continue<br/>bbr_rs"}}
@@ -149,14 +149,14 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class cc_cubic_substrate,cc_aimd_v1,cc_copa_sole_substrate,cc_s48d_session dead
-    class cc_early_delay_cc,cc_bbrrs_v1,cc_s48_host_gate,cc_bbrrs_r2,cc_vm_68u_app_limited,cc_vm_bbr_stack_session unrated
-    class cc_copa_lite,cc_copa_wire_signal,cc_bbr_default,cc_defect_bbrrs_app_limited,cc_defect_copa_cwnd_maxclamp,cc_defect_quinn_bhat_low,cc_defect_quinn_bhat_vm_overread,cc_defect_bbrrs_c8_goodput,cc_bbrrs_promote succ
+    class cc_early_delay_cc,cc_bbrrs_v1,cc_s48_host_gate,cc_bbrrs_r2,cc_vm_68u_app_limited unrated
+    class cc_copa_lite,cc_copa_wire_signal,cc_bbr_default,cc_quinn_bbr_collapse,cc_defect_bbrrs_app_limited,cc_defect_copa_cwnd_maxclamp,cc_defect_quinn_bhat_low,cc_defect_quinn_bhat_vm_overread,cc_vm_bbr_stack_session,cc_defect_bbrrs_c8_goodput,cc_bbrrs_promote succ
     class cc_btlbw_recovery mixed
     class cc_adr68_fusion,cc_hybrid,cc_fix_bbrrs_loaded_floor parked
-    class cc_quinn_bbr_collapse,cc_defect_copa_minrtt,cc_defect_bbrrs_c2_goodput,cc_defect_bbrrs_c8_delay,cc_defect_bbrrs_bhat_overread,cc_defect_bbrrs_startup_window,cc_defect_gate_spare_turn_size finding
     class cc_bbrrs_r1 bad
     class cc_user_continue_bbrrs,cc_user_pacing_s3,cc_user_adr68_direction,cc_user_bbrrs_promotion decided
     class cc_pacing_audit,cc_pacing_seam waiting
+    class cc_defect_copa_minrtt,cc_defect_bbrrs_c2_goodput,cc_defect_bbrrs_c8_delay,cc_defect_bbrrs_bhat_overread,cc_defect_bbrrs_startup_window,cc_defect_gate_spare_turn_size finding
     class cc_pacing_seam_reading,cc_copa_consumers,cc_fix_copa_minrtt_loop blocked
     class cc_vm_bbrrs_alone_guard,cc_fix_copa_floor_ratchet,cc_fix_bbrrs_ack_height,cc_law_resend_silent_leg next
 ```
@@ -175,7 +175,7 @@ flowchart TB
 | `cc-bbr-default` | Switch to BBR congestion control | mechanism | vm | done | successful | 2026-07-13 | 2026-07-21 |  |  | cc-quinn-bbr-collapse | plain 17.5 → plain+BBR 74.5 pooled, ×4.3 | ADR-0054 |
 | `cc-bbrrs-v1` | bbr_rs first version | mechanism | vm | done | unrated | 2026-08-07 | 2026-08-07 |  |  |  |  | branch fix/shal8-anchor |
 | `cc-adr68-fusion` | Copa-BBR fusion | research | no-cargo | parked | unrated | 2026-07-22 |  | cc-bbr-default, cc-copa-wire-signal |  |  |  | ADR-0068 |
-| `cc-quinn-bbr-collapse` | Default BBR sending window collapses | defect-verdict | no-cargo | in-progress | unrated | 2026-11-10 |  | store-engine-form |  |  |  | status §47 |
+| `cc-quinn-bbr-collapse` | Default BBR sending window collapses | defect-verdict | no-cargo | done | unrated | 2026-11-10 | 2026-12-08 | store-engine-form |  |  |  | status §47; ADR-0086; merge fc41ffd0 |
 | `cc-s48-host-gate` | bbr_rs host gate | research | host-cargo | done | unrated | 2026-11-10 | 2026-11-11 | cc-quinn-bbr-collapse, cc-bbrrs-v1 |  |  |  | status §48; commit d7142623; branch bbrfix48-impl |
 | `cc-bbrrs-r1` | Our own BBR against the default | mechanism | vm | done | bad | 2026-11-10 | 2026-11-12 | cc-s48-host-gate, meas-guard-41c |  | meas-guard-v2 | wire RTT at c2 112.4 → 21.8 ms | status §48b; branch bbr48cand; branch bbrfix48b; branch harness48 |
 | `cc-user-continue-bbrrs` | Owner call: continue bbr_rs | user-decision | user | done | n/a | 2026-11-12 | 2026-11-12 | cc-bbrrs-r1 |  |  |  | status commit 1425acbd (nm.txt); plan W1 §48b RESULT |
@@ -208,7 +208,7 @@ flowchart TB
 | `cc-defect-quinn-bhat-low` | Quinn BBR bandwidth estimate follows clock | defect-verdict | no-cargo | done | unrated | 2026-12-03 | 2026-12-03 |  |  |  |  | docs/derivations/quinn-bhat.md; raptorpath/src/transport/cc_sim.rs quinn_bhat_is_one_packet_per_clock_step |
 | `cc-defect-quinn-bhat-vm-overread` | Quinn BBR over-reads bandwidth on VM | defect-verdict | no-cargo | done | unrated | 2026-12-03 | 2026-12-03 | cc-defect-quinn-bhat-low |  |  |  | docs/derivations/quinn-vm-overread.md; docs/derivations/quinn-vm-overread/analyze.out |
 | `cc-defect-bbrrs-startup-window` | Start-up window held at twice init | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  | docs/derivations/bbrrs-vs-reference.md |
-| `cc-vm-bbr-stack-session` | Scored VM session: BBR plus gate | research | vm | done | unrated | 2026-12-07 | 2026-12-07 | cc-bbrrs-r2 |  |  |  | docs/derivations/bbr-scoring-audit.md; docs/derivations/reg-bbr-stack-promotion.md |
+| `cc-vm-bbr-stack-session` | Scored VM session: BBR plus gate | research | vm | done | successful | 2026-12-07 | 2026-12-07 | cc-bbrrs-r2 |  |  |  | docs/derivations/bbr-scoring-audit.md; docs/derivations/reg-bbr-stack-promotion.md |
 | `cc-defect-gate-spare-turn-size` | Gate spare test follows send size | defect-verdict | host-cargo | next | unrated |  |  | rate-hint-inventory |  |  |  | docs/derivations/gate-realtime-goodput.md |
 | `cc-law-resend-silent-leg` | Resend rate into silent leg | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
@@ -224,7 +224,7 @@ flowchart TB
 | `cc-bbr-default` | Switch to BBR congestion control | Accepted (BBR default; Cubic retained as explicit opt-out) | plain 17.5 → plain+BBR 74.5 pooled, ×4.3 | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. | Start 2026-07-13 (the substrate ceiling was named in 0d9f26e7); ADR date is the migration. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date. Was titled 'BBR as substrate default'. |  |  |  |  |
 | `cc-bbrrs-v1` | bbr_rs first version |  |  | Built the first version of our own BBR controller and tested it at 21 to 22 Mbit; it failed its target twice, nothing was switched on and the default stayed unchanged. | fix/shal8-anchor merge (2026-08-07). git log 2eb88de3 (not a raw record): "bbr_rs falsified x2 at 21-22 Mbit (gate >=70, NO FLIP, default unchanged)". The raw record has no verdict. Folded Ship The Wins 2 (shal8 anchor): pre-registration c319ef91, RESULTS 2eb88de3 (STRUCTURAL BOUND, NO FLIP). |  |  |  |  |
 | `cc-adr68-fusion` | Copa-BBR fusion | Proposed (prerequisite battery complete — see the measured-baseline addendum; no build scheduled) |  | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. | Owner asked for a fusion ADR 2026-07-21 (an improved Copa would be best); prerequisite battery (adversarial cells) complete; plan W2 future track. Folds paper §11.1 open question 12. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date. Folded the Adversarial cells B1 commits (2026-08 audit; mapped outcome there: unrated). 2026-11-30: the Copa/BBR fusion ADR amendment (branch adr68-amend, unmerged) has waited for the owner since 2026-11-27. |  |  |  |  |
-| `cc-quinn-bbr-collapse` | Default BBR sending window collapses | the collapse is a latched-low min_rtt (W = 2·b̂·m̂); quinn's startup growth is unbounded, so the store is the only brake; led to §48 |  | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. | Still live: quinn BBR is main's default controller (status §1), and bbr_rs, the fix, is not promoted. Dates: status-section end dates are the section file's last edit, not the verdict date. Was titled 'Quinn BBR window collapse'. |  |  |  |  |
+| `cc-quinn-bbr-collapse` | Default BBR sending window collapses | the collapse is a latched-low min_rtt (W = 2·b̂·m̂); quinn's startup growth is unbounded, so the store is the only brake; led to §48 |  | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. | Still live: quinn BBR is main's default controller (status §1), and bbr_rs, the fix, is not promoted. Dates: status-section end dates are the section file's last edit, not the verdict date. Was titled 'Quinn BBR window collapse'. 2026-12-08: 2026-12-08: verdict: the old default's collapse is real (quinn BBR) and is why the default flipped; quinn BBR remains only as the legacy override. Not fixed in quinn. |  |  |  |  |
 | `cc-s48-host-gate` | bbr_rs host gate | `STOP-NOT-REPRODUCED` as registered (50 µs misdrives quinn's sampler); on 10 µs quinn collapses (share 0.81) and `bbr_rs` holds the pipe at every phase, post hoc |  |  | Split 2026-11-16 from 'Fixed bbr_rs versus quinn BBR': cc_sim red/green tests of quinn's BBR against the fixed bbr_rs, no VM. |  |  |  |  |
 | `cc-bbrrs-r1` | Our own BBR against the default | VERDICT48 REGRESSION by the ladder; the collapse is gone, the cost is c8 CPU and 1.5–2.6 % goodput at c2/c8 | wire RTT at c2 112.4 → 21.8 ms | Our own fixed BBR controller stopped the default controller's window collapse but cost a little throughput and CPU, so it was not adopted; a later check also found it delayed delivery. | §48b VERDICT48 REGRESSION: collapse controlled, cost c8 CPU and 1.5-2.6 % goodput. Code at archive/bbr-rs. The §48 host gate is its own node (cc-s48-host-gate). Builds on the in-tree bbr_rs first written for the shal8 cell on 2026-08-07 (git 51bc04bd). Was titled 'Fixed bbr_rs versus quinn BBR'. |  |  |  |  |
 | `cc-user-continue-bbrrs` | Owner call: continue bbr_rs |  |  |  | No raw record. nm.txt 1425acbd: "status §48b: user decision - continue bbr_rs (delta-free fixes first, then delta on the store law; same ladder)". |  |  |  |  |
