@@ -919,7 +919,8 @@ impl QuicTransport {
     }
 
     /// The engine's exit (owner-loop §3.8): every leg's owner closes its pending attempt first, then its
-    /// connection, with SESSION_END, and flushes its endpoint (`wait_idle`, capped at `END_FLUSH_CAP`). Waits for
+    /// connection, with SESSION_END, and flushes its endpoint (`wait_idle`, capped at `END_FLUSH_CAP`; skipped on a
+    /// dead leg or a closed generation, which have no frame for a reader). Waits for
     /// each owner's ack that the flush is done, at most `END_ALL_WAIT` in all, so the CLOSE frames leave before
     /// the process does.
     pub async fn end_all(&self) {

@@ -984,7 +984,8 @@ pub(crate) enum IoCmd {
     Close,
     /// The engine is ending the session: close every pending attempt, then the generation, with SESSION_END.
     /// `ack` fires after the endpoint's flush (`wait_idle`, capped at [`END_FLUSH_CAP`]), so the sender knows the
-    /// CLOSE frames have left (a dropped `ack` also means the owner is gone).
+    /// CLOSE frames have left (a dropped `ack` also means the owner is gone). A dead leg, or a generation already
+    /// closed, acks without the flush (see `owner_body`).
     EndSession { ack: oneshot::Sender<()> },
     /// The engine's level for this leg (ADR-0085, owner-loop §3.8): `dead` while the scheduler holds it
     /// dead. The dialling end gets it every report tick while dead, the accepting end once at the death; both get
@@ -1028,6 +1029,7 @@ pub fn identity_counts() -> (u64, u64) {
 impl Drop for PathView {
     fn drop(&mut self) {
         ID_CHECKS_RETIRED.fetch_add(self.ctr.qcalls.load(Relaxed), Relaxed);
+        crate::runtime_obs::retire_owner(self);
     }
 }
 
@@ -1252,6 +1254,12 @@ impl OwnedConn {
     fn max_datagram_size(&self) -> Option<usize> {
         self.enter("max_datagram_size");
         self.raw.max_datagram_size()
+    }
+
+    /// quinn already holds the connection closed (lost, or closed by either end).
+    fn is_closed(&self) -> bool {
+        self.enter("close_reason");
+        self.raw.close_reason().is_some()
     }
 
     fn close(&self, code: CloseCode) {
@@ -1665,9 +1673,16 @@ async fn owner_body(mut a: OwnerArgs) {
             }
         }
     };
-    let ack = serve(a, conn, ep.clone(), dial_peer, early_readers).await;
-    // Let the CLOSE frames leave (SESSION_END must reach the peer), but never hold the exit past the cap.
-    let _ = tokio::time::timeout(END_FLUSH_CAP, ep.wait_idle()).await;
+    let (ack, flush) = serve(a, conn, ep.clone(), dial_peer, early_readers).await;
+    // Let the CLOSE frames leave (SESSION_END must reach the peer), but never hold the exit past the cap. Only
+    // on a live leg whose generation is still open. A closed generation sends no frame. On a dead leg nothing
+    // has arrived for H, so the closing period's one job (answering the peer's packets with the close again)
+    // cannot act, and `wait_idle` waits on the rejoin attempts' closing periods instead: their closes are best
+    // effort (ADR-0085 item 5), and on a dead peer one is always closing (3·PTO₀ ≈ 3 s > T_a), so the wait
+    // always hit the cap. Keyed on the level, not on quinn's idle timeout, which races T_end's tick (both 30 s).
+    if flush {
+        let _ = tokio::time::timeout(END_FLUSH_CAP, ep.wait_idle()).await;
+    }
     drop(ep);
     if let Some(ack) = ack {
         let _ = ack.send(());
@@ -2466,7 +2481,7 @@ async fn serve(
     ep: Endpoint,
     dial_peer: Option<SocketAddr>,
     early_readers: Option<Readers>,
-) -> Option<oneshot::Sender<()>> {
+) -> (Option<oneshot::Sender<()>>, bool) {
     let path = a.path;
     let view = a.view.clone();
     let ctr = &view.ctr;
@@ -2850,8 +2865,10 @@ async fn serve(
     // Pending attempts close first (ABANDONED / REPLACED by their guards), then the current generation.
     drop(rj);
     publish(&conn, &view, &bases, true, copa_wire);
+    // Whether the close below sends a frame worth flushing: a live leg whose generation is still open.
+    let flush = !level.dead() && !conn.is_closed();
     conn.close(end_code);
-    end_ack
+    (end_ack, flush)
 }
 
 /// The owner's one sleep deadline: the earliest of the L0 shim's next release

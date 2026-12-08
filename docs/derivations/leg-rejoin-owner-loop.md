@@ -738,5 +738,7 @@ Rides the next batched VM session (CLAUDE.md: guards are batched; n is never cut
 - **Q6. REPLACED on the current generation** is a death, by the general rule: every loss or close of the current
   generation other than PATH_REMOVED and SESSION_END (§3.6).
 - **Q7. The flush:** accepted, with pending attempts closed first and the wait capped at 3·PTO₀ (§3.8).
+  Amended 2026-12-08 (nightly `dead_peer_fail_fast`, 35.0 s): an owner whose leg is dead or whose generation is
+  already closed skips the wait. On a dead peer it only ever waited on the attempts' closing periods and hit the cap.
 - **Q8. The server stays up.** SESSION_END at the server ends every leg as PATH_REMOVED does (no death, no
   rejoin accepted); the process stays, and keeps draining and refusing `Incoming`s (§3.6, §3.8; T11).
