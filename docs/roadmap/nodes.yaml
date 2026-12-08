@@ -7190,11 +7190,13 @@ nodes:
   depends_on:
   - rate-hint-inventory
   - cc-defect-gate-spare-turn-size
+  - rate-hint-packing
   - rate-hint-dup-send
   - rate-hint-config-branch
   - rate-hint-symbol-size
   - rate-hint-queue-target
   - rate-hint-rho-default
+  - rate-hint-shed-hold-half
   replaced_by: []
   qualified_by: []
   lane: host-cargo
@@ -12481,7 +12483,7 @@ nodes:
   folded: []
   overview: false
   plain: Find every place where behaviour depends on the preset name, and lock the list so it can only shrink.
-  notes: 'Owner 2026-12-08: remove hint-keyed behaviour, it skews measurements. Three sources: a source sweep of every read of the hint and of each bit derived from it (engine, -math, -core, -wasm, visualizer); the existing records (paper debt table, law ledger, hint-keyed-continuous.md); a behaviour test: set delta and rho explicitly to one preset''s values and run under each hint; traces must be byte-identical (fails today; the differing fields are the sites). Deliverables: the inventory, a shrink-only deny-list test whose rows each name a child node, and the behaviour test (ignored until the last child lands). Worker running (turn-size debt brief, step 1).'
+  notes: 'Owner 2026-12-08: remove hint-keyed behaviour, it skews measurements. Three sources: a source sweep of every read of the hint and of each bit derived from it (engine, -math, -core, -wasm, visualizer); the existing records (paper debt table, law ledger, hint-keyed-continuous.md); a behaviour test: set delta and rho explicitly to one preset''s values and run under each hint; traces must be byte-identical (fails today; the differing fields are the sites). Deliverables: the inventory, a shrink-only deny-list test whose rows each name a child node, and the behaviour test (ignored until the last child lands). Worker running (turn-size debt brief, step 1). 2026-12-08: 2026-12-08 preliminary inventory (branch hint-deny-list 629fec82): hint_deny_list.rs in CI gates, debt (delete + slide) 25 sites, preset + law 17, shrink-only; sim_hint_identity.rs (ignored). The behaviour test at equal delta and rho already shows: Bulk vs Auto hint differ in cwnd (Copa queue_mult K01 acting under bbr_rs + gate); Realtime vs others differ in symbol size (chunks 2539 vs 6073) and coded symbols (x10); at rho < 1 Bulk and Auto DNF where the Realtime hint completes 3 MB in 0.85 s at the same delta. math and core clean; wasm maps hints to delta only (one ''fixed'' model arm).'
 
 - id: rate-hint-dup-send
   title: Remove Realtime duplicate send
@@ -12582,3 +12584,62 @@ nodes:
   overview: false
   plain: 'The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table.'
   notes: 'config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of ''the hint is read in one place''. ledger: S09'
+
+- id: rate-hint-packing
+  title: Packing at every delay setting
+  track: rate
+  kind: mechanism
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rate-hint-inventory
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Only Realtime packs small packets together; pack at every setting, with the hold time from the delay dial.
+  notes: 'sender_policy.rs:684 use_packing = hint == Realtime, plus 5 reads in net/mod.rs run_window_sender (packer echo, packer_pending, the packed send, 2 loop branches). Packing exists because symbols are zero-padded to the symbol size (framing.rs); one packet size (owner) makes packing MORE needed, so step 3 carries packing at every delta: emit-on-full plus the tau_h hold (hint-keyed-continuous.md 4.3). Slide exit; presets unchanged as a hard line. ledger: S09'
+
+- id: rate-hint-shed-hold-half
+  title: Receiver hold from the dial
+  track: rate
+  kind: law
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rate-hint-inventory
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead.
+  notes: 'Ledger: the receiver shed hold is SRTT/2 on the evicting seat, ''1/2 is a Realtime constant rather than b(delta)''. Not hint-read in code; reached through the rho bit (counted by rho_deny_list). Slide to b(delta) x SRTT.'
+
+- id: rec-resend-same-rules
+  title: Resends follow original rules
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not.
+  notes: 'OWNER requirement 2026-12-08: ''if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?'' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, ''wire order != seq order''), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first.'

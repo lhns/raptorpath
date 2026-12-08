@@ -364,6 +364,7 @@ flowchart TB
 | Rejoin handshake from leg RTT | ⛔ blocked | Make the reconnect handshake use the path's measured round-trip time, so a lost handshake packet costs about one round trip instead of one to three seconds. |
 | Reorder bound wedges partial delivery | ⚠ open | The receiver's proposed reorder limit stalls a partial-delivery transfer for good after a long outage. |
 | One-way outage liveness gap | ○ next | After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up. |
+| Resends follow original rules | ⚠ open | A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -397,6 +398,8 @@ flowchart TB
 | One symbol size at every delta | ⛔ blocked | The source symbol size changes with the preset; use one size for every setting. |
 | Queue target from the dial | ⛔ blocked | A per-preset table of queue targets; replace it with one formula of the delay setting. |
 | Preset table for the rho default | ⛔ blocked | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. |
+| Packing at every delay setting | ⛔ blocked | Only Realtime packs small packets together; pack at every setting, with the hold time from the delay dial. |
+| Receiver hold from the dial | ⛔ blocked | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. |
 | In-flight limit: derived factor replaces doubling | ✔ done · very-successful ⚠ | Replaced a hand-picked doubling factor in the in-flight data limit with one derived from the latency dial, cutting queueing delay at equal throughput. |
 | One in-flight limit, any path count | ✔ done · successful ⚠ | Made one in-flight data limit rule apply to any number of paths, removing a special case for single-path links. |
 | Self-tuning in-flight limit | ✖ dead end | Tried a self-tuning in-flight limit that hunts for the best throughput-to-delay balance; its measurements were too noisy to work. |
@@ -603,6 +606,7 @@ flowchart TB
 - `rec-defect-reorder-span-wedge`: Reorder bound wedges partial delivery
 - `place-defect-auto-leg-dark`: Auto stalls when a leg darkens
 - `rate-hint-inventory`: Count every hint-keyed site
+- `rec-resend-same-rules`: Resends follow original rules
 
 **no-cargo**
 
@@ -1387,8 +1391,8 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 77 nodes (32 done, 7 in progress, 9 next, 8 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 53 nodes (25 done, 4 in progress, 11 next, 9 blocked, 1 parked, 3 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 78 nodes (32 done, 7 in progress, 10 next, 8 blocked, 7 parked, 14 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 55 nodes (25 done, 4 in progress, 11 next, 11 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 44 nodes (21 done, 5 in progress, 8 next, 3 blocked, 3 parked, 4 abandoned)
