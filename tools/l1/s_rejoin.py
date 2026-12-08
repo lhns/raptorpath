@@ -1092,7 +1092,7 @@ def tsend_echo_line(stage, rows):
     for s in "SMB":
         val = [r for r in rows if r["status"] == "VALID" and r.get("seat") == s]
         out.append(f"{s}={sum(1 for r in val if r.get('tsend'))}/{len(val)}")
-    return f"TSEND-ECHO stage={stage} " + " ".join(out) + " expected=S:all,M:none,B:none"
+    return f"TSEND-ECHO stage={stage} " + " ".join(out) + (" expected=M:all,B:all" if pr.HS_SESSION else " expected=S:all,M:none,B:none")      # rejoin-5: both seats are main-based and carry T-send
 
 
 def stage_label(stage, rows, seat="S"):

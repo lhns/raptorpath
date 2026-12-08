@@ -3945,8 +3945,8 @@ def makerj(root, path, plan="rejoin-3"):
     os.makedirs(sd, exist_ok=True)
     txt = {"B": BIN_RJ_COMMON % "B", "M": BIN_RJ_COMMON % "M" + RJ_ONLY, "S": BIN_RJ_COMMON % "S" + RJ_ONLY + TSEND_ONLY}
     if plan == "rejoin-5":      # B is main, which rejoins (the `[RJ]` readout, no handshake gauge); M is the candidate (the readout and the handshake gauge and log line)
-        txt["B"] += RJ_ONLY
-        txt["M"] += HS_ONLY
+        txt["B"] += RJ_ONLY + TSEND_ONLY
+        txt["M"] += HS_ONLY + TSEND_ONLY
     if path == "seat-b-has-rj":
         txt["B"] += RJ_ONLY
     if path == "seat-s-no-rj":

@@ -105,6 +105,9 @@ check("rejoin-5 budget: B rows priced like M rows (no BASE-DEATH timeout): worst
       and pr.HARD_OFFSET_S["rejoin-5-rehearsal"] == pr.offset_rule_s(3888) == 5400 and pr.reachable("rejoin-5") == [("o1v", 5140, 3816)] and pr.budget("rejoin-5") == 4076, (pr.worst_s("rejoin-5"), pr.rehearsal_s("rejoin-5")))
 check("seat strings: M needs the candidate's gauge and log line, B (main, which rejoins) needs the `[RJ]` readout and forbids them", ("need", "hs_rtt0:") in pr.strings("M") and ("forbid", "hs_rtt0:") in pr.strings("B") and ("need", "unread_dropped") in pr.strings("B")
       and ("forbid", "rejoin QUIC handshake") in pr.strings("B"))
+check("seat strings table, rejoin-5: B needs the pacer, the `[RJ]` readout and T-send and forbids the handshake strings; M needs all of them (both seats are main-based)",
+      all(("need", x) in pr.strings("B") for x in pr.NEED_COMMON + pr.RJ_STRINGS + (pr.TSEND_STRING,)) and all(("forbid", x) in pr.strings("B") for x in pr.HS_STRINGS)
+      and all(("need", x) in pr.strings("M") for x in pr.NEED_COMMON + pr.RJ_STRINGS + (pr.TSEND_STRING,) + pr.HS_STRINGS) and not any(k == "forbid" for k, _ in pr.strings("M")), (pr.strings("B"), pr.strings("M")))
 pr.activate("rejoin-4")
 check("rejoin-4 is byte-identical in behaviour: draw sha 18936cce, B rows still priced at the timeout (worst 3758 s), no handshake readings, no hs strings", pr.draw_sha("o1v").startswith("18936cce") and pr.worst_s("rejoin-4") == 3758 and not pr.HS_SESSION and pr.BASE_DIES
       and ("forbid", "hs_rtt0:") not in pr.strings("M") and ("forbid", "unread_dropped") in pr.strings("B"))
