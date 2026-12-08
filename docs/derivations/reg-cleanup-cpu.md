@@ -26,7 +26,7 @@ One change per session (CLAUDE.md, 2026-12-08). Form: `guard-offbulk.md` (offbul
 
 ## 2. Host identity on main
 
-Recipe as `reg-cleanup-a.md` §2. `vm-cleanup` (`8d61bb96` binary, segment A plus this change) against `vm-cleanup-a` (`ebbc7e99`): Bulk **10 / 10**, Auto **10 / 10**, Realtime **18 / 18** identical (rows read so far; seeds 301-325 running). The persistent packer `Sleep` of `98812e89` moved Realtime decisions and is out of this change (`batch2-registration.md` §2.1).
+Recipe as `reg-cleanup-a.md` §2. `vm-cleanup` (`8d61bb96` binary, segment A plus this change) against `vm-cleanup-a` (`ebbc7e99`): Bulk **10 / 10**, Auto **10 / 10**, Realtime **50 / 50** identical. The persistent packer `Sleep` of `98812e89` moved Realtime decisions and is out of this change (`batch2-registration.md` §2.1).
 
 ## 3. Clauses and predictions
 
