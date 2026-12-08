@@ -80,3 +80,38 @@ per second. Per cell and seed, D = −(slope of source rate against repair rate)
 - **Decision:** D near 1 on a full path and near 0 with headroom confirms the displacement premise of paper §6.8
   (and §3.3), and step 2 (a smooth d(r)) follows. D far from 1 on a full path sends the premise back to the paper
   before any price is derived.
+
+## 6. Step 1 results (2026-12-08, scored as registered)
+
+Build `6dc7e23e` (main's engine), Docker, 60 rows, every row `client_ok`. Rates over the sending phase, symbols/s.
+
+| cell | seed | D, least squares r_f ≤ 0.3 (registered) | D, all floors | D, endpoints r_f 0.1 → 0.4 | src + cod over the sweep |
+|---|---|---|---|---|---|
+| `fullnl_a1` (full, loss-free) | 42 / 7 | **1.033 / 1.025** | 1.083 / 1.077 | 1.06 / 1.06 | 9 560–10 390 (constant: full) |
+| `full_a1` (full, lossy, Auto, 1200 B) | 42 / 7 | **0.669 / 0.878** | 0.756 / 0.773 | 0.74 / 0.77 | 9 690–10 250 |
+| `full_rt` (full, lossy, Realtime, 512 B) | 42 / 7 | **0.678 / 0.963** | 0.993 / 1.137 | 1.12 / 1.13 | 22 010–23 480 |
+| `head_a1` (70 Mbit/s feed) | 42 / 7 | **0.000 / 0.000** | 0.000 / 0.000 | 0 | source fixed at the feed (7 712); the sum rises with r_f |
+| `head_rt` (70 Mbit/s feed) | 42 / 7 | **0.000 / 0.000** | 0.495 / 0.468 | (0.4 fills the link) | source fixed at 18 450 until r_f = 0.4 |
+
+- **Lines.** Headroom: D = 0 on every row (holds). Full: the loss-free cell holds (1.03, 1.03); the lossy cells hold on one
+  seed of two each (full_a1 0.878, full_rt 0.963) and miss on seed 42 (0.67, 0.68). As registered the line holds in
+  the loss-free cell and is mixed on the lossy link.
+- **Why the registered estimator is noisy on the lossy link** [inferred from the rows]: below the law's own rate
+  (about 0.10 at Auto, 0.19 at Realtime) the floor adds no repair, so the r_f ≤ 0.1 points move the source rate by
+  noise with the repair rate fixed, and the slope is fitted mostly to that noise. The endpoint estimator (r_f 0.1 →
+  0.4, where the floor binds) is stable across seeds: **0.74–0.77 at Auto, 1.12–1.13 at Realtime, 1.06 loss-free.**
+- **What this says about the premise.** On a full path repair displaces source; with headroom it displaces nothing.
+  The ratio is near 1 on a clean link but not exactly 1 on the lossy one, and it differs by carrier: a repair symbol
+  costs about three quarters of a source symbol at Auto (1200 B) and about 1.1 at Realtime (512 B). The total
+  (source + repair) rate is not constant there: at Auto it rises 3–5 % with the floor, at Realtime it falls about
+  2 % above r_f = 0.2. So "one for one" is an approximation within about ±25 % on c2; a derived price should carry D
+  as a measured input, not assume 1. The carrier difference is unexplained (candidates: how the controller reads
+  loss masked by repair, and per-datagram overhead at 512 B); it is the next measurement before step 2.
+- **The full-reading witness is not available on main** (`full_share` is a gauge on `brake-dial`, not merged); the
+  rows show fullness directly instead: in the full cells the sum is pinned near capacity while the source falls,
+  in the headroom cells the source stays at the feed.
+- **d(r), first look (direction only).** In-order delay does not move with the repair rate in any cell: 27–35 ms in the
+  full cells and 15–17 ms with headroom across r_f 0 → 0.3, until r_f = 0.4 fills the headroom cell (32 ms). On
+  these cells extra repair buys no in-order delay in the sim; step 2 needs a cell where losses reach the in-order
+  delay (a deeper loss or a slower resend round) before d(r) can be fitted.
+- Raw: `scratchpad/dk5/out-fp1/` (not committed); reader `full-term-research/d_read.py`.
