@@ -20,7 +20,7 @@ Session rj3 (R2 + Amendment 1) read every stage HOLDS on seat M except O1v: `REJ
 | **M** | `M` | `a151e9a8` (`rejoin-fix2`) | `648c900d99dd6eec608067808a1ea6b2d214beba4dcf66bd986fffc5ec11fc02` (`~/rj3seats/bins/M-raptorpath`) | **scored** |
 | **B** | `B` | main (`12c2f850`; engine of `accbe909`) | `c83829e6a836164e154cf5562932e5a77bd20046aa3ef7282f35d089b024ffda` (`~/rj3seats/bins/B-raptorpath`) | reported (BASE-DEATH) |
 
-- **The branch that merges is `rejoin-reg3`** = `rejoin-main` (`4634a918`, rejoin-fix2 + main) + this registration's docs and `tools/l1`. `tools/l1` was taken from `1e53fcf4` (the only `tools` changes on that branch since `a151e9a8`; main has none there), and `docs/derivations/rejoin-vm-guard-registration-2.md` with it. The T-send engine commits of `rejoin-fix3` do not come along: `git diff a151e9a8 rejoin-reg3 -- raptorpath raptorpath-math raptorpath-core raptorpath-wasm Cargo.lock` is empty. The other build inputs too: `git diff a151e9a8 rejoin-reg3 -- . ':!docs' ':!tools' ':!.github' ':!CLAUDE.md'` is empty. So the seat sha above is this branch's binary; nothing is rebuilt.
+- **The branch that merges is `rejoin-reg3`** = `rejoin-main` (`4634a918`, rejoin-fix2 + main) + this registration's docs and `tools/l1`. `tools/l1` was taken from `1e53fcf4` (the only `tools` changes on that branch since `a151e9a8`; main has none there), except `lib.sh`'s `RWM_RATE_TSEND` forward entry: T-send's knob, which this engine does not read, so its forwarding audit fails on it. `docs/derivations/rejoin-vm-guard-registration-2.md` came with it. The T-send engine commits of `rejoin-fix3` do not come along: `git diff a151e9a8 rejoin-reg3 -- raptorpath raptorpath-math raptorpath-core raptorpath-wasm Cargo.lock` is empty. The other build inputs too: `git diff a151e9a8 rejoin-reg3 -- . ':!docs' ':!tools' ':!.github' ':!CLAUDE.md'` is empty. So the seat sha above is this branch's binary; nothing is rebuilt.
 - **B = main:** `git diff accbe909 12c2f850 -- . ':!docs' ':!tools' ':!.github' ':!CLAUDE.md'` is empty, so main's binary is the B seat of rj3.
 - **The other stages carry over from rj3 by the identical seat sha.** Stage T, O2, O2s and O1s read HOLDS on M in rj3 (`rjres/rj3/score.txt`), and the promotion lines read on M: L1 HOLDS (client CPU per GB M/BL 0.9105, bound 1.12), L2 HOLDS (Realtime goodput M/BL 0.9643, bound 0.95), L3 HOLDS, L4 HOLDS (0 rows below 0.5 × BL). The binary under test is byte-identical, and the owner's lines change only O1v's return reading (the other stages' return clauses held under R2's stricter per-row reading), so they are not re-run (precedent: R2 §2 carried sessions A and E). Stage T ran on seat S′ in rj3 (R2 §5: S and S′ share the handshake and the wire version, so T on S′ stands for both).
 - **T-send is out.** It is its own question (stage R refuted in rj3) and is not on this branch.
@@ -120,7 +120,7 @@ Other files:
 - `loopdiag_run_all.sh`: accepts `rejoin-4` and exports `RJ_SESSION`.
 - `loopdiag_rejoin.sh`: hands it to every battery and refuses a launch whose `LD_PLAN` is not the active session. The lead seat is the last session seat (S in rejoin-3, M here).
 - `hermetic.py`: scrubs `RJ_SESSION`, so the tools tests run the default.
-- Tests: `test_s_rejoin_reg3.py`, `test_netem_ge.py`.
+- Tests: `test_s_rejoin_reg3.py`, `test_netem_ge.py`, and the stub-run cases `rejoin-4/rehearse`, `rejoin-4/full` and `rejoin-4/died` (`test_stubrun.py`, `harness_paths.py`).
 
 ## 9. Budget and launch
 
