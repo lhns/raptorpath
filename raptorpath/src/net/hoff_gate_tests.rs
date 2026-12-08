@@ -763,7 +763,7 @@ fn hoff_line_prints_the_witness_fields_only_when_armed() {
         " ex_n=0/0/0 fs_n=0 ",
         " beta_q=53.83/53.83/53.83 ",
         " own_gap_max=7000us ",
-        " pend_max=1010 tau_o_floor_bind=0.000 full_share=1.000 full_time=0.000]",
+        " pend_max=1010 tau_o_floor_bind=0.000 full_share=1.000 full_time=0.000 cut=-]",
     ] {
         assert!(l.contains(f), "missing {f}: {l}");
     }

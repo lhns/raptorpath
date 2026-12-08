@@ -2030,6 +2030,15 @@ async fn run_window_sender(
         );
     }
 
+    // Mechanism-liveness echo of the dial's turn, packer hold and brake weights
+    // (paper §6.8, "The turn and the brake from the dial").
+    info!(
+        turn = pol.emit_burst,
+        pack_hold_us = pol.pack_hold_us,
+        brake_beta = pol.brake_beta,
+        brake_g = pol.brake_g,
+        "turn and brake from the dial (RWM_BRAKE_SHAPE selects the brake shape in test-seams builds)"
+    );
     // Slow-path conversion diagnosis gauges (RWM_DIAG only — behavior-inert).
     // The cumulative per-path maps live in `DiagState` (net/diag.rs) with
     // their documentation; `c8c_src_placed`, which the emission step writes,

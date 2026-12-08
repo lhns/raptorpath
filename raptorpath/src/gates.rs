@@ -549,6 +549,7 @@ const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_L0_NETEM", "L0 sim harness knob, no engine gate"),
     ("RWM_L0_SEED", "L0 sim harness knob, no engine gate"),
     ("RWM_RATE_TSEND", "own echo: the [SPAN] tsend= token (printed while on, the default; absent at =0)"),
+    ("RWM_BRAKE_SHAPE", "own echo: 'turn and brake from the dial: … (RWM_BRAKE_SHAPE …)' (net/mod.rs, test-seams builds read it)"),
 ];
 
 #[cfg(test)]
