@@ -1,0 +1,211 @@
+# VM registration: the rejoin handshake's initial RTT from the leg (one change, O1v)
+
+Status: **DRAFT**, 2026-12-08. Not frozen; no row has run. Session token `rejoin-5`.
+
+One change under test (`CLAUDE.md`, "One change per VM session"): the rejoin handshake starts from the leg's own RTT instead of quinn's cold start. BASE = main, CAND = `rejoin-hs-main`. The session scores the owner's rejoin lines on CAND, plus the one quantity this change should move. Everything else is reported.
+
+## 1. The change and its law
+
+Derivation: paper §5.12 (`docs/fec-arq-model.md`) and `docs/derivations/leg-rejoin-owner-loop.md` §3.9.
+
+```text
+   rtt0_i   =  clamp(srtt_i, 1 ms, 333 ms)        at both ends: the attempt's dial, the candidate's accept
+   PTO₀,i   =  3·rtt0_i                           the first probe timeout before any RTT sample
+   L(rtt0)  =  { 3·rtt0·(2^j − 1) : j ≥ 1 } ∩ [0, T_a)     the client's Initial probe times after an attempt's start (T_a = 2 s)
+```
+
+A lost first-flight round costs PTO₀·2^(n−1) more, so 3·srtt instead of 1 s. On BASE, L = {0.999 s}: an attempt whose Initial is lost probes once, at 1 s, and is released at T_a. On CAND at srtt = 12 ms, L = {0.036, 0.108, 0.252, 0.540, 1.116} s.
+
+`git diff github/main rejoin-hs-main -- raptorpath/src` holds only this change: `io_owner.rs` (rtt0, the per-attempt configs, the gauges, `HsTxSocket`) and `quic.rs` (the `[RJ]` fields). Its `+`/`−` lines are identical to `4634a918..01469035`, the branch as reviewed before the rebase.
+
+## 2. Why the prediction is not "early-drop rows only"
+
+The brief's class was "the handshake falls on rows whose seed's early drops hit it, unchanged elsewhere". The stored rejoin-4 rows show that this class is too narrow. On 5 of the 12 rejoin-4 M rows (binary 648c900d, main's rejoin), the attempt that swapped was **pending at the restore**: its Initial had left in the blackout. It completed on its 1 s probe, whatever the seed. Phase plus return was 1.03 to 1.10 s on s214, s476, s817 and s197, three of which have no early drop. The change moves that probe to the next point of L(rtt0). So the return changes on every row whose restore falls before the attempt's last probe, with no loss after the restore. Depending on the phase, it can be shorter or slightly longer.
+
+The seed class is also a poor predictor of a lost round. On rejoin-4, s476 (drop at skb 20) and s197 (skb 7) lost no round. s774 (no drop in 60) lost one (1.05 s). Only s215 (skb 12) fits. Which skb the handshake meets is not settled (§3.9: the off-call and first-rx counts differ by 7 to 8 skbs, and the ARP-queue candidate is open).
+
+So the registered prediction is **per row, a formula in the row's own phase and `hs_rtt0`**. The seed's drop indices and class are registered and reported, but they decide nothing.
+
+## 3. The reading, per row (both arms, from the logs)
+
+- t_e: the restore (the injector's `[BLACKOUT] off` `wall_after`).
+- d: the client's death verdict (its `path timed out` log line).
+- ph = (t_e − d) mod T_a: where the restore falls on the client's attempt grid (`phase_from_stamps`).
+- ret_c: the client's logged return, i.e. its first `path recovered` line minus t_e.
+
+Predicted reading at n = 0 (no round lost after the restore):
+
+```text
+   W(ph, rtt0)  =  min{ x ∈ L(rtt0) ∪ {T_a} : x ≥ ph } − ph          wait from the restore to the next client send that can complete a handshake
+   ret_c        ≈  W(ph, rtt0) + c,     c ∈ [−0.05, 0.15] s            c: the clean handshake and proof exchange plus wake latency
+   e_cand = ret_c − W(ph, hs_rtt0_c)        e_base = ret_c − W(ph, 0.333 s)
+```
+
+The T_a term is the next attempt, which starts on the grid and sends its Initial at once. Provenance:
+- L and T_a: the law (§1).
+- `hs_rtt0`: measured, from the client's final `[RJ]` token on the CAND row.
+- The band for c: measured on BASE. The 9 rejoin-4 M rows with no lost round read c = 0.029 to 0.121 s (section 7). The band adds 0.03 s above and 0.05 s below.
+
+`n_obs` is reported, never deciding. It counts the ladder points passed beyond the n = 0 point (with the next attempt's ladder appended at T_a).
+
+**Discrimination.** In the window ph ∈ [0.05, 0.50] at srtt = 12 ms, the two ladders differ by at least 0.46 s. BASE waits 1 − ph ≥ 0.50 s, and CAND waits at most 0.54 s − ph (its rung 45·rtt0). At other srtt, a row whose ph falls just above a rung near 0.4 s waits for the next rung at about 0.85 s, and then separates by as little as 0.15 s. Example: srtt = 9.1 ms, rungs at 0.41 and 0.85 s. Over a spread of phases the median separation stays large.
+
+Outside the window the ladders coincide or nearly do. For ph > 1.116 s both arms wait for the next attempt. For ph between 0.54 and 1.0 s they differ by 0.116 s at 12 ms. That is why the session puts most rows in the window, and why HSPRED checks the separation from the rows' own inputs before it reads any outcome (5.2).
+
+## 4. Stage O1v, the draw
+
+- **Cell:** as registration 3 (c2-100 single leg, hint `auto`, ρ = 1, 6 Mbit/s, 90 s of data; blackout of leg 0 c2s, D = 27 s).
+- **Arms:** every group runs CAND (`M`, scored) and BASE (`B`, reported) on one netem seed and one onset. That makes 12 groups and 24 rows, with at least 10 valid CAND rows.
+- **Fresh draws, new rule:** registration 3's rule (the date and its day digit) would repeat today's 20261208 / 8082. So `DRAW_SEED = 202612085` and `ORDER_SEED = 8085` (the date and the session number), set before any pattern was computed.
+  - The seed generator is `random.Random("202612085/o1v").sample(range(100, 1000), 900)`, walked in order.
+  - The 18 seeds of every earlier O1v draw (rejoin-3, rejoin-4) are excluded.
+  - Groups 0 to 7 take the first 8 **clean** seeds (no modelled drop in skbs 1 to 20 after the restore, `netem_ge.py`). Groups 8 to 11 take the first 4 **early** seeds (a drop in skbs 1 to 20).
+- **Onsets (the phase is set through the onset):** the restore's phase on the stored rejoin-4 rows is ph = (onset − 18.89) mod 2 within ±0.03 s, on all 12 rows. So groups 0 to 7 draw onset = 21.00 + 0.30·u, which puts ph at about 0.11 to 0.41 s, in the window. Groups 8 to 11 draw onset = 20.00 + 2.0·u, any phase, as registration 3. u comes from `Random("rejoin5-onset:202612085:o1v:<rep>")` and is shared by both arms of a group.
+  - The phase is the engine's (the client's death tick).
+  - The change does not touch the death path: `leg-rejoin-owner-loop.md` §5.1 states identity up to the first death.
+  - The window is read from each row's realised ph, not from its group. A missed onset only costs window rows.
+
+| group | seed | class | arms (run order) | onset (s) | drops in skbs 1-60 after the restore | ph_pred (s) | W_cand12 (s) | W_base (s) |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 450 | clean | M, B | 21.27 | none | 0.380 | 0.160 | 0.619 |
+| 1 | 482 | clean | B, M | 21.05 | 45-48 | 0.160 | 0.092 | 0.839 |
+| 2 | 513 | clean | M, B | 21.15 | 45, 46 | 0.260 | 0.280 | 0.739 |
+| 3 | 281 | clean | M, B | 21.02 | none | 0.130 | 0.122 | 0.869 |
+| 4 | 948 | clean | B, M | 21.22 | none | 0.330 | 0.210 | 0.669 |
+| 5 | 957 | clean | M, B | 21.16 | 60 | 0.270 | 0.270 | 0.729 |
+| 6 | 261 | clean | M, B | 21.08 | none | 0.190 | 0.062 | 0.809 |
+| 7 | 458 | clean | B, M | 21.01 | 56, 57 | 0.120 | 0.132 | 0.879 |
+| 8 | 856 | early | M, B | 21.63 | 12, 17 | 0.740 | 0.376 | 0.259 |
+| 9 | 452 | early | M, B | 21.70 | 9, 10 | 0.810 | 0.306 | 0.189 |
+| 10 | 477 | early | B, M | 21.48 | 4, 5 | 0.590 | 0.526 | 0.409 |
+| 11 | 871 | early | M, B | 20.99 | 17-22 | 0.100 | 0.008 | 0.899 |
+
+Predicted at 12 ms: nine window rows (groups 0-7 and 11). Their median W_base − W_cand is 0.75 s, so `sep` is well above 0.25. Their median W_cand is 0.13 s, so CAND's median window return is about 0.2 s against BASE's about 0.85 s. Groups 8-10 sit at ph 0.59-0.81, where CAND waits for its 1.116 s rung and BASE for its 0.999 s rung: CAND is predicted about 0.12 s slower there. That is the "can rise" case of section 2, and it is reported, not scored.
+
+`REJOIN-DRAW o1v sha256=a37280f5af8fc8d43ffd01cee5c2e8598943a58479d97b689695fd7d5fd1f832` (`RJ_SESSION=rejoin-5 python3 tools/l1/plan_rejoin.py draw o1v`). In the table:
+- `ph_pred` is (onset − 18.89) mod 2.
+- `W_cand12` is W at rtt0 = 12 ms.
+- `W_base` is W at 333 ms.
+
+The row's own ph and `hs_rtt0` replace them when it is scored.
+
+## 5. Scoring
+
+### 5.1 The owner's rejoin lines (CAND, HARD per run; unchanged from registration 3 §2, §5.1, §5.2)
+
+These are `complete`; `deaths` (at most 1 per end); `lost` (no attempt lost or displaced after the restore, read literally, any cause, with the ε = 0.1 s band reading UNKNOWN); `return` (per row ≤ 4.5 s); and the median logged return over the valid CAND rows ≤ 2.52 s. The labels are as registration 3 §7: REFUTED, GUARD-BLIND, NOT SHOWN, REFUTED on the median, else HOLDS (`REJOINSTAGE stage=o1v arm=M`). The `fs_over` stop stays on CAND. BASE rows read the same clauses, reported only.
+
+The stratified onset does not weaken these lines. Each one is per run, and the median return over the window rows is predicted lower on CAND, not higher.
+
+### 5.2 The change's prediction (`HSPRED`, CAND)
+
+Read on every valid CAND row:
+- **witness:** at both ends the final `[RJ]` leg-0 token reads 1 000 ≤ `hs_rtt0` < 333 000 µs, `rtt0_cold` = 0 and `rtt0_hi` = 0. The end's log also has at least one `rejoin QUIC handshake` line. The `rtt0_lo` bind fraction is reported per end.
+- **`hs_tx`** (client, B_dead's upper side, as `sim_rejoin` T4): `hs_tx ≤ attempts · d(hs_rtt0) · 1 350 + 6 000` with `d = 2 + 2·#{j ≥ 1 : 3·rtt0·(2^j − 1) < T_a}` (12 datagrams at 12 ms). The lower side `hs_tx ≥ abandoned · d · 1 200` (T9) and `hs_tx > 0` are reported.
+
+`HSPRED` is the first of these that applies:
+1. **REFUTED:** a valid CAND row fails `witness` or `hs_tx`.
+2. **NOT SHOWN:** `witness` or `hs_tx` is UNKNOWN on a valid CAND row, or fewer than 10 valid CAND rows.
+3. **NOT SHOWN:** fewer than 6 window rows (valid CAND rows with 0.05 ≤ ph ≤ 0.50).
+4. **NOT SHOWN:** median over the window rows of (W_base − W_cand) < 0.25 s. The two ladders do not separate at these rows' phase and `hs_rtt0`, so the rows cannot tell the arms apart. This is read from the inputs only, before any outcome.
+5. **HOLDS** iff median over the window rows of e_cand ∈ [−0.05, 0.15] s. CAND's returns then follow its own ladder, and with step 4 passed, not BASE's.
+6. Else **REFUTED**: the registered prediction failed, either because CAND follows the cold ladder (e_cand about −(W_base − W_cand)) or because neither ladder explains it.
+
+Reported:
+- per row: `HSROW` with ph, rtt0, W_cand, W_base, ret_c, e_cand, e_base, n_obs, class, burst; on CAND rows also the gauges and `sw_lag`. `sw_lag` is the `rejoin QUIC handshake` line's stamp minus `hs_us`, against the grid start of the swapping attempt. It shows that the gauge's handshake is the swapping attempt.
+- the BASE control `HSBASE`: median e_base over BASE's window rows, predicted in [−0.05, 0.15].
+
+### 5.3 Predictions (registered)
+
+- **CAND window rows:** at srtt about 12 ms, ph 0.11 to 0.41 s, and n = 0, ret_c = W_cand + c is about 0.05 to 0.40 s. The median e_cand is about 0.05 s and the median e_base is about −0.6 s.
+- **BASE window rows:** ret_c = 1 − ph + c is about 0.6 to 0.95 s.
+- **Rows with a lost round:** a lost round costs CAND the gap to its next rung (0.29 s or 0.58 s at 12 ms; past 1.116 s, the next attempt). It costs BASE the rest of the attempt (2 − ph).
+- **Paired seeds:** both arms of a group meet the same seed. Rows whose seed drops early are expected to lose a round on both arms, but that is not shown (section 2).
+- **Witness:** `hs_rtt0` equals the leg's pre-outage srtt, 10 to 30 ms at c2 (sim c8 leg 0: 10.5 to 11.7 ms), on every CAND row at both ends. `rtt0_lo`, `rtt0_hi` and `rtt0_cold` read 0.
+- **`hs_tx`** per CAND row is about attempts × 12 × 1 200 B, about 100 to 130 kB for 7 to 9 attempts.
+- **Owner lines:** every CAND row passes them. The median return falls from rejoin-4's 0.85 s (BASE binary) to about 0.3 to 0.5 s, because 8 of 12 rows sit in the window.
+
+## 6. Labels and the merge rule
+
+`REJOINFINAL` is CAND's owner-lines label (5.1). `HSPRED` is the change's label (5.2). `MERGE-RULE rejoin-hs` is:
+- MERGE iff both read HOLDS;
+- NO-MERGE iff either reads REFUTED;
+- else ASK.
+
+No promotion line is carried or re-run. The change acts only from a leg's first death (`leg-rejoin-owner-loop.md` §5.1). Before that the binary differs only by the `HsTxSocket` delegation on every send, which is one first-byte test per segment (open point 3).
+
+## 7. The replay (blocking; `tools/l1/test_s_rejoin_reg_hs.py`, run by CI)
+
+The rejoin-5 scorer runs on the 12 stored rejoin-4 M rows. Their logs are scrubbed to the lines it reads (`tools/l1/fixtures/rejoin/rj4_o1v_M_*`). They are scored as **BASE** rows. They are binary 648c900d (rejoin-fix2), whose rejoin is main's, so the replay checks the scorer and the BASE ladder, not main's binary (main adds T-send, which this cell does not run).
+
+| row (rejoin-4 M, read as BASE) | ph (s) | ret_c (s) | W_base (s) | e_base (s) | reading |
+|---|---|---|---|---|---|
+| s997 r1 | 1.115 | 0.922 | 0.885 | 0.037 | n = 0 (next attempt) |
+| s214 r2 | 0.754 | 0.344 | 0.245 | 0.099 | n = 0 (1 s probe) |
+| s950 r3 | 0.497 | 0.184 | 0.502 | **−0.318** | off-model: returns 0.32 s before BASE's only rung |
+| s415 r4 | 1.460 | 0.591 | 0.540 | 0.051 | n = 0 |
+| s476 r5 | 0.826 | 0.247 | 0.173 | 0.074 | n = 0 (drop at skb 20 did not hit) |
+| s234 r6 | 1.985 | 0.044 | 0.015 | 0.029 | n = 0 |
+| s193 r7 | 1.168 | 0.866 | 0.832 | 0.034 | n = 0 |
+| s817 r8 | 0.075 | 0.971 | 0.924 | 0.047 | n = 0 (1 s probe) |
+| s581 r9 | 1.198 | 0.923 | 0.802 | 0.121 | n = 0 |
+| s215 r10 | 0.203 | 1.840 | 0.796 | **1.044** | n_obs 1: the 1 s probe lost (drop at skb 12), the next attempt swapped |
+| s774 r11 | 1.538 | 1.516 | 0.462 | **1.054** | n_obs 1, with no modelled drop in 60 skbs |
+| s197 r12 | 0.199 | 0.831 | 0.800 | 0.031 | n = 0 (drop at skb 7 did not hit) |
+
+9 of 12 rows read e_base in [−0.05, 0.15]. `HSBASE window=4 m_base=0.039` (s950, s817, s215, s197). The owner lines pass on every row, and `REJOINSTAGE arm=M` over them HOLDS (median 0.849 s), as rejoin-4 read.
+
+Also checked:
+- The same rows scored as CAND read `witness` UNKNOWN and HSPRED NOT SHOWN, so a build without the gauge cannot pass.
+- s817 with the CAND gauge fields injected reads `witness` ok and `hs_tx` ok. It reads FAIL with `hs_rtt0` 333 000, with `rtt0_cold` 1, with no INFO line, and with `hs_tx` above the law.
+- The `[RJ]` format string of `quic.rs` parses.
+- The HSPRED branches and `final` (MERGE / NO-MERGE / ASK) are exercised on constructed rows.
+- The draw pin holds.
+- The stub run `rejoin-5/full` reads REJOINFINAL HOLDS, HSPRED HOLDS and MERGE.
+
+## 8. Build, seats, budget and launch
+
+| seat | harness seat | commit | release binary sha256 (fresh volume) | `.text` / `.rodata` sha256 | role |
+|---|---|---|---|---|---|
+| **CAND** | `M` | `rejoin-hs-main` (engine of `d28657a0`) | `6827b82b1179af5486f53ea935fd12ba2434ca5e3bb93e8e5c180ca7ca8a85d8` | `c8e0082f…` / `69082fba…` | **scored** |
+| **BASE** | `B` | main `7e65b2f3` (also `7a168b01`, which changed only `docs/roadmap`) | `456f0ff7e86304b8d6d2704fbac881e758d9270a6f112e6fce0e2480d14d6b10` | `ece35597…` / `5122f03d…` | reported |
+
+**Builds.** Each binary was built in its own new Docker volume, so nothing was reused from an earlier target dir. The image was `rust:1-slim-bookworm` with rustc 1.100.1 (20ddd0171 2026-11-25). Each was built from `git archive` of its commit, with `cargo build --release --locked --bin raptorpath` in `raptorpath/`, as `binid.yml` does. The registration's docs and `tools/l1` commits on `rejoin-hs-main` change no build input: `git diff d28657a0 rejoin-hs-main -- . ':!docs' ':!tools'` is empty. So the CAND sha is the branch tip's binary.
+
+**CI.** Run 48052031811 on `d28657a0` passed every job: model, gates, defects, lib-release, math-core, sim, sim-cross-os ×2 and compare, tools, and visualizer. `binid.yml` did not trigger, because its paths are not touched. The branch's engine commits carry `binid: expected-change` lines.
+
+**Reaching the VM.** Both seats are new on the VM. Copy the two files (`scratchpad/rj5seats/{M,B}-raptorpath`) to `~/rj5seats/bins/` and check their sha256 against this table before the rehearsal. They are prebuilt (`LD_BIN_PREBUILT_{B,M}`), as registration 3's seats were, so the VM builds nothing.
+
+**Seat strings** (the envelope's install check):
+- Both seats need the pacer, the `[RJ]` readout and T-send's `tsend=x`, because main carries T-send.
+- CAND needs `hs_rtt0:` and `rejoin QUIC handshake`; BASE must not contain them.
+- Checked on the two built files with `grep -c -a`: both contain `tsend=x`, and only CAND contains the two handshake strings.
+
+**Budget** (`RJ_SESSION=rejoin-5 python3 tools/l1/plan_rejoin.py budget-report rejoin-5`):
+
+| piece | rows | seconds |
+|---|---|---|
+| installs | | 260 |
+| O1v: CAND 12, BASE 12, at 134 s per row (both rejoin builds; no BASE timeout case) | 24 | 3 216 |
+| replacements | | 600 |
+| **session**, typical = worst | 24 | **4 076 (1.13 h)**; `LD_HARD` = launch + **5 400 s** |
+| **rehearsal**: installs 260, tools tests 3 300, real-tc check 60, one smoke row per seat (2 × 134) | 2 | **3 888 (1.08 h)**; `LD_HARD` = launch + **5 400 s** |
+
+Total VM time is 2.2 h at the worst case, and 3.0 h at both hard caps, under the 5 h budget. At rejoin-4's measured 92.5 s per O1v row, the session runs about 2 500 s.
+
+**Reuse of stored runs.** The replay (section 7) re-scores the stored rejoin-4 rows in CI and in the rehearsal's tools tests, so no BASE row is spent on checking the scorer. The rehearsal's tools tests are not reused, because the tools manifest changed with this session.
+
+**Launch (VM worker)** follows registration 3 §9 with token `rejoin-5`:
+1. Seat shas as above.
+2. Rehearsal: `LD_PLAN=rejoin-5 LD_REHEARSE=1 LD_BIN_PREBUILT_B=~/rj5seats/bins/B-raptorpath LD_BIN_PREBUILT_M=~/rj5seats/bins/M-raptorpath LD_BIN_SHA_B=456f0ff7… LD_BIN_SHA_M=6827b82b… LD_HARD=$(( $(date +%s) + 5400 ))`. Its draw sha must be `a37280f5…`.
+3. The session: `LD_REHEARSAL_RUN=<rehearsal dir>`, the same seats and shas, and `LD_HARD` +5 400 s.
+
+No `RWM_*` env. The rehearsal's CAND smoke row must read every owner line, `witness` and `hs_tx` ok.
+
+## 9. Open points
+
+1. **O2 is not registered.** `lib.sh` runs c8's legs on their own GE parameters, and `netem_ge.py` is pinned only to c2's. The owner-lines scorer has also never run at O2. O2 could carry the hard lines and the witness but not a registered phase or seed prediction, so it costs 24 rows (about 45 min) for reported readings only. Left out. Add it if the owner wants the two-leg case read.
+2. **s950 and s774 do not fit the ladders** (section 7). s950 returned 0.68 s after its pending attempt's grid start, where BASE has no probe. Its residual is −0.32 s, and the cause is not shown: the grid start, read from the death line, may be early. s774 lost one round with no modelled drop in 60 skbs. HSPRED uses medians over at least 6 window rows, so one such row per arm cannot flip the label. Two or more off-model rows in the window could.
+3. **The cost on the hot path is not measured on the VM.** `HsTxSocket` adds a delegating socket and a first-byte test on every send at every row (§3.9). No CPU line is registered here, because it is not what this change should move. If one is wanted, the host ns bench or rejoin-3's L1 (client CPU per GB) is the place for it.
+4. **The window rows are not a random sample of the phase.** This is deliberate: the change acts only there. The owner's per-run lines still see every row, and 4 groups run at any phase.
+5. **n is read from each row, not predicted.** The skb-to-packet mapping after the restore is not settled (§3.9), so the seed class is only reported.
