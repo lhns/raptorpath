@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Batch 2's readers and reports for the off-Bulk guard (docs/derivations/batch2-vm-guard-registration.md, the draft's sections 3, 6, 7): the member tokens the switch commits print, the T-send row witness,
+"""Batch 2's readers and reports for the off-Bulk guard (docs/derivations/batch2-registration.md, the draft's sections 3, 6, 7): the member tokens the switch commits print, the T-send row witness,
 the frame-wait reader of stage TF, the stage reports of TF, TH, D and the B0 identity variant, the cells-based ACTS rule of the switch members, the span-bound identity member (M7), and stage E as R2
 on plain rows. Everything here is read from a row (row_of's fields) or from the stage's rows; nothing here scores the S-against-B family (offbulk_family does) and nothing here enters it.
 
