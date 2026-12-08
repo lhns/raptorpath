@@ -13,7 +13,7 @@ use super::emit_source::place_first_send_best;
 use super::hoff::{HoffGauge, PathIn};
 use super::hoff_gate::{
     admits, classify_first_send, owner_republishes, poll_armed, quinn_discards_found, r_eff, Bypass, FsClass, Grant,
-    HandoffGate, Terms,
+    HandoffGate, Roll, Terms,
 };
 use crate::transport::io_owner::{own_gap_us, SendKind};
 use crate::scheduler::{Scheduler, WallClock};
@@ -730,11 +730,11 @@ fn send_kinds_and_their_labels_at_the_seams() {
     let e = flat(include_str!("emit_source.rs"));
     let p = flat(include_str!("sender_phases.rs"));
     let o = flat(include_str!("../transport/io_owner.rs"));
-    assert!(e.contains("st.tx.mark(crate::transport::io_owner::SendKind::First)") && e.contains("note_first_send_live(source_path)"));
+    assert!(e.contains("st.tx.mark(crate::transport::io_owner::SendKind::First)") && e.contains("stage_first_send(source_path)"));
     assert!(p.contains("st.tx.mark(crate::transport::io_owner::SendKind::Resend)"));
     assert!(m.contains("st.tx.mark(crate::transport::io_owner::SendKind::Resend)"));
     for b in ["Defer", "Timer", "Shutdown"] {
-        assert!(m.contains(&format!("set_bypass(Some(hoff_gate::Bypass::{b}))")), "{b} site is tagged");
+        assert!(m.contains(&format!("hoff_gate::Bypass::{b}")), "{b} site is tagged");
     }
     assert!(m.contains("hg.end_turn_live()"), "the turn ends with the sample");
     assert!(o.contains("own_gap_max_us.fetch_max(own_gap_us(last_drain,t),Relaxed)"), "the owner records its gap");
@@ -941,8 +941,13 @@ fn the_site_decides_and_emit_source_spends_that_decision() {
     assert!(!e.contains("open.contains(&id)"), "placement builds the granted set per send");
     assert!(m.contains("ifhg.on()&&!hg.check_live(tun.has_queued())"), "the burst loop decides before it reads");
     assert!(!m.contains("tun.has_queued()&&!hg.check_live"), "the burst-loop check is skipped on an empty-looking intake");
-    assert!(m.contains("let _ = hg.check_live(false); hg.set_bypass(Some(hoff_gate::Bypass::Timer))".replace(' ', "").as_str()));
-    assert_eq!(m.matches("let_=hg.check_live(false);hg.set_bypass(Some(hoff_gate::Bypass::Shutdown))").count(), 2);
+    // The tagged flushes decide, then tag: the bracket is one macro (`emit_flushed!`) over
+    // `begin_bypass` (check, then set the tag), at the timer flush and both shutdown flushes.
+    assert!(m.contains("ifhg.on(){hg.begin_bypass(false,$site);}emit_source($packed.into(),&mutst,&pol,&mutsctx!());ifhg.on(){hg.end_bypass();}"));
+    assert_eq!(m.matches("emit_flushed!(packed,hoff_gate::Bypass::Timer)").count(), 1);
+    assert_eq!(m.matches("emit_flushed!(packed,hoff_gate::Bypass::Shutdown)").count(), 2);
+    assert!(m.contains("hg.begin_bypass(true,hoff_gate::Bypass::Defer)"), "the deferred intake packet decides as a waiting first send");
+    assert!(flat(include_str!("hoff_gate.rs")).contains("let_=self.check_live(waiting);self.set_bypass(Some(site));"));
 }
 
 // ── window gauges: beta_max, the U witness, ack_bind (reported only) ────────
@@ -1195,11 +1200,18 @@ fn hoff_counters_writer_groups_sit_on_separate_lines() {
     let off = |p: *const std::sync::atomic::AtomicU64| p as usize - base;
     let producer = [off(&h.staged), off(&h.staged_bytes), off(&h.staged_kind[3])];
     let driver = [off(&h.qinfl), off(&h.qsent), off(&h.qacked), off(&h.qwin)];
-    let owner = [off(&h.timer_wakes), off(&h.handed), off(&h.quinn_discards)];
-    let far = |a: &[usize], b: &[usize]| a.iter().all(|x| b.iter().all(|y| x.abs_diff(*y) >= 128));
-    assert!(far(&producer, &driver) && far(&producer, &owner) && far(&driver, &owner), "{producer:?} {driver:?} {owner:?}");
+    let owner = [off(&h.timer_wakes), off(&h.handed)];
+    // The gate's reads (dropped, quinn_discards) are not on the owner's per-datagram `handed` line.
+    let reads = [off(&h.dropped), off(&h.quinn_discards)];
+    let blk = |a: &[usize]| a.iter().map(|x| x / 128).collect::<std::collections::BTreeSet<_>>();
+    let groups = [blk(&producer), blk(&driver), blk(&owner), blk(&reads)];
+    for (i, a) in groups.iter().enumerate() {
+        for b in &groups[i + 1..] {
+            assert!(a.is_disjoint(b), "{producer:?} {driver:?} {owner:?} {reads:?}");
+        }
+    }
     let flags = &h.on as *const bool as usize - base;
-    assert!(producer.iter().chain(&driver).chain(&owner).all(|x| x.abs_diff(flags) >= 128), "the read-only flags share a line with a writer");
+    assert!(producer.iter().chain(&driver).chain(&owner).chain(&reads).all(|x| x / 128 != flags / 128), "the read-only flags share a line with a writer");
 }
 
 /// What `HoffGauge::read_decision` loads of a full reading (the decision's inputs).
@@ -1263,7 +1275,7 @@ fn gauge_only_work_is_wired_behind_diag() {
     let o = flat(include_str!("../transport/io_owner.rs"));
     // The byte counters count through `RouteProbe::count`, whose first line is the `gauge` gate.
     assert!(o.contains("leth=&self.view.hoff;if!h.gauge{return;}"));
-    for w in ["self.count(bytes,|p|&mutp.sent,|h|&h.qsent)", "self.count(bytes,|p|&mutp.acked,|h|&h.qacked)", "self.count(lost_bytes,|p|&mutp.lost,|h|&h.qlost)", "ifh.on{h.qwin.store(self.inner.window(),Relaxed);}ifh.gauge{h.qinfl.store("] {
+    for w in ["self.count(bytes,|p|&mutp.sent,|h|&h.qsent)", "self.count(bytes,|p|&mutp.acked,|h|&h.qacked)", "self.count(lost_bytes,|p|&mutp.lost,|h|&h.qlost)", "ifh.on{letw=self.inner.window();ifh.qwin.load(Relaxed)!=w{h.qwin.store(w,Relaxed);}}ifh.gauge{h.qinfl.store("] {
         assert!(o.contains(w), "{w}");
     }
     assert!(o.contains("ifview.hoff.gauge{view.hoff.timer_wakes.fetch_add(1,Relaxed);}"));
@@ -1600,6 +1612,84 @@ fn gate_cpu_host_bench() {
     );
 }
 
+/// The sort-based p99 `Roll::p99_s` replaced (nearest rank over the window's samples).
+fn p99_by_sort(samples: &[(u64, u32)], now_us: u64) -> Option<f64> {
+    let mut v: Vec<u32> = samples.iter().filter(|(t, _)| t + 1_000_000 >= now_us).map(|(_, x)| *x).collect();
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_unstable();
+    let i = ((v.len() as f64 * 0.99).ceil() as usize).clamp(1, v.len()) - 1;
+    Some(v[i] as f64 / 1e6)
+}
+
+/// A xorshift stream (no dependency, fixed seed).
+fn xorshift(s: &mut u64) -> u64 {
+    *s ^= *s << 13;
+    *s ^= *s >> 7;
+    *s ^= *s << 17;
+    *s
+}
+
+/// `Roll::p99_s` (selection) returns exactly the value the sort-based rule gave, over
+/// random sizes, duplicate-heavy and wide value ranges, window expiry and silence
+/// (an empty window holds the last estimate).
+#[test]
+fn roll_p99_equals_the_sort_based_value() {
+    let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+    for round in 0..300u64 {
+        let mut roll = Roll::default();
+        let mut all: Vec<(u64, u32)> = Vec::new();
+        let (mut now, mut held) = (0u64, None);
+        for _step in 0..6 {
+            let n = 1 + (xorshift(&mut rng) % 400) as usize;
+            let range = [3u64, 50, 5_000, u32::MAX as u64][(round % 4) as usize];
+            for _ in 0..n {
+                now += xorshift(&mut rng) % 4_000;
+                let v = xorshift(&mut rng) % range;
+                roll.push(now, v);
+                all.push((now, v as u32));
+            }
+            // a gap that sometimes empties the window
+            now += xorshift(&mut rng) % 1_600_000;
+            let got = roll.p99_s(now);
+            held = p99_by_sort(&all, now).or(held);
+            assert_eq!(got, held, "round {round} now {now} n {}", all.len());
+        }
+    }
+    assert_eq!(Roll::default().p99_s(5), None, "no sample yet");
+}
+
+/// Host ns of one refresh's p99 over a full window: the sort it replaced against the
+/// selection (run with `--ignored --nocapture`; asserts nothing).
+#[test]
+#[ignore]
+fn roll_p99_host_bench() {
+    let mut rng = 0x2545_F491_4F6C_DD1Du64;
+    for n in [256usize, 4096, 16_384] {
+        let mut roll = Roll::default();
+        let mut all: Vec<(u64, u32)> = Vec::new();
+        for k in 0..n as u64 {
+            let v = xorshift(&mut rng) % 20_000;
+            roll.push(k * 50, v);
+            all.push((k * 50, v as u32));
+        }
+        let now = n as u64 * 50;
+        let reps = 2000u32;
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            std::hint::black_box(p99_by_sort(std::hint::black_box(&all), now));
+        }
+        let sort_ns = t.elapsed().as_nanos() as f64 / reps as f64;
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            std::hint::black_box(roll.p99_s(std::hint::black_box(now)));
+        }
+        let sel_ns = t.elapsed().as_nanos() as f64 / reps as f64;
+        println!("ROLLP99-BENCH n={n} sort(old, with its per-call Vec) {sort_ns:.0} ns, select_nth {sel_ns:.0} ns");
+    }
+}
+
 // ── gate-cpu round 2: F2, the deadline follows the last publish ─────────────
 
 /// The owner's timer alone, in virtual µs, while it holds unsent data for the whole
@@ -1719,6 +1809,29 @@ fn tau_o_floor_bind_is_the_share_of_turns_at_the_floor() {
     gauge.turn(1000, true, false, &ins);
     let l = gauge.line_gated(300_000, 0, false, Some(&mut g));
     assert!(l.contains(" tau_o_floor_bind=0.000") && !l.contains("unarmed_ref"), "{l}");
+}
+
+/// `tau_p_age` / `tau_o_age`: how long ago the held p99 was last recomputed (a window with
+/// samples), printed at the end of the gate-on line; `-` before a sample; absent gate off.
+/// Reported only: the held value itself is unchanged by it.
+#[test]
+fn held_term_ages_are_reported_at_the_end_of_the_line() {
+    let ins = [(0u32, pin(10, 280_000, 22_000))];
+    let mut g = HandoffGate::new(true);
+    g.begin_turn(1_000, true, false, &ins);
+    assert_eq!(g.tau_p_age_us(), None, "no sample yet");
+    g.paused_wait(2_000, 2_000);
+    g.begin_turn(30_000, true, false, &ins); // refresh: the window holds the sample
+    assert_eq!(g.tau_p_age_us(), Some(0));
+    g.begin_turn(1_500_000, true, false, &ins); // the sample expired: held through silence, ageing
+    assert_eq!(g.tau_p_age_us(), Some(1_470_000));
+    let mut gauge = HoffGauge::new(0);
+    gauge.turn(1_500_000, true, false, &ins);
+    let l = gauge.line_gated(1_600_000, 0, false, Some(&mut g));
+    assert!(l.ends_with(" tau_p_age=1470.0 tau_o_age=-"), "{l}");
+    let mut off = HoffGauge::new(0);
+    off.turn(1_000, true, false, &ins);
+    assert!(!off.line_gated(300_000, 0, false, None).contains("_age="));
 }
 
 /// `unarmed_ref` (F1 only): a turn that begins refused on a path whose last look had
