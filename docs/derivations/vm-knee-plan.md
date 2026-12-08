@@ -14,11 +14,11 @@ and §13's Auto finding (direction only in the sim, because the sim's delay witn
 
 ## 2. Seat and builds
 
-- **One seat, T:** branch `fixa-delay-check` (merged with brake-dial-frozen; the commit is recorded here when known), built release with
+- **One seat, T:** branch `fixa-delay-check` (merged with brake-dial-frozen: commit `c2191e49`, which is brake-dial-frozen (main `7258b32d`) plus a one-line test fix), built release with
   `--features test-seams` (**required**: the three research seams are compiled out without it, a capped row would
   then run uncapped, and the harness refuses the build: the seat strings `RWM_TEST_R_CAP`, `RWM_TEST_TURN`,
   `RWM_TEST_NO_BRAKE` and `kc=` must be in the binary, the rehearsal's capped smoke rows must honour their caps, and a
-  row without `kc=` / `kb=` is VOID-SEAT). The binary's sha is recorded at the rehearsal (`BINSHA.txt`; `PIN_SHA`
+  row without `kc=` / `kb=` is VOID-SEAT). The reference build (`cargo build --release -p raptorpath --features test-seams` on `rust:1-slim-bookworm`) has sha256 `b3bdda8bdeaf59b0e4d7561a1ffd2252e2ad9a91633d585c8e1e696228a5c92e`; it is a reference only. The binary's sha is recorded at the rehearsal (`BINSHA.txt`; `PIN_SHA`
   stays empty in the tracked tree) and a launch compares the sha it is given with that file. That is `brake-dial` plus three research seams (`RWM_TEST_TURN`, `RWM_TEST_NO_BRAKE`,
   `RWM_TEST_R_CAP`) and the per-kind bytes gauge (`[HOFF] kc= kb=`). It is a measurement binary, never a candidate.
 - Only `RWM_TEST_R_CAP` and `RWM_EMIT_BATCH=0` are used. No main seat is needed: every comparison is within T
