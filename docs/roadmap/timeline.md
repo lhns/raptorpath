@@ -386,7 +386,7 @@ gantt
     Network library queue unmanaged :model_defect_quinn_queue, 2026-11-26, 2026-12-01
     Placement blind to the send queue :model_defect_placement_blind, 2026-11-26, 2026-12-01
     Hand-off latency read in coarse steps :model_defect_tau_o_quantized, 2026-11-27, 2026-12-08
-    Honest in-flight count :active, model_fix_inflight_count, 2026-12-01, 2026-12-08
+    Honest in-flight count :model_fix_inflight_count, 2026-12-01, 2026-12-08
     Gate limit capped by the acknowledgemen… :model_handoff_rev5, 2026-11-27, 2026-12-08
     Sender hand-off gate :active, model_sender_queue_law, 2026-11-26, 2026-12-08
     Three application knobs (lifetime T, de… :active, model_three_knobs, 2026-11-23, 2026-12-08
