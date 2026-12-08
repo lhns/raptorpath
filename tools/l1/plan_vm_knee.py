@@ -5,7 +5,7 @@ Shaped on plan_brake_dial.py (same ledger, same battery path: loopdiag_battery.s
 
 Session (LD_PLAN):  vm-knee-1   stages KR, AD, KA in that order (the Realtime knee first, the Auto direction second). LD_REHEARSE=1 smokes every (stage, arm) once and records the seat (AMENDMENT-KN.txt, BINSHA.txt).
 Battery plans:      knKR knAD knKA (one per stage); every stage is cell c2-100, rho = 1 (the harness default --window-reliable), RWM_DELTA unset.
-Seat:               ONE seat, T = the measurement binary: branch fixa-delay-check (5ed7404d: brake-dial plus the research seams RWM_TEST_TURN, RWM_TEST_NO_BRAKE, RWM_TEST_R_CAP and the per-kind bytes gauge
+Seat:               ONE seat, T = the measurement binary: branch fixa-delay-check (merged with brake-dial-frozen: brake-dial plus the research seams RWM_TEST_TURN, RWM_TEST_NO_BRAKE, RWM_TEST_R_CAP and the per-kind bytes gauge
                     `[HOFF] kc= kb=`), built release WITH `--features test-seams` (the research seams are compiled out otherwise). It is a measurement binary, never a candidate. Prebuilt (LD_BIN_PREBUILT_T /
                     LD_BIN_SHA_T); every arm is a fresh copy of T in its slot. PIN_SHA stays EMPTY in the tracked tree (rejoin's convention): the rehearsal records the sha in BINSHA.txt and a launch compares the sha it is
                     given with that file (rehearsal-check). The rehearsal also checks that a capped row honours its cap (the witness of a build with the seams in it).

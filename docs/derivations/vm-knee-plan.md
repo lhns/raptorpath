@@ -14,7 +14,7 @@ and §13's Auto finding (direction only in the sim, because the sim's delay witn
 
 ## 2. Seat and builds
 
-- **One seat, T:** branch `fixa-delay-check` (`5ed7404d` or its successor), built release with
+- **One seat, T:** branch `fixa-delay-check` (merged with brake-dial-frozen; the commit is recorded here when known), built release with
   `--features test-seams` (**required**: the three research seams are compiled out without it, a capped row would
   then run uncapped, and the harness refuses the build: the seat strings `RWM_TEST_R_CAP`, `RWM_TEST_TURN`,
   `RWM_TEST_NO_BRAKE` and `kc=` must be in the binary, the rehearsal's capped smoke rows must honour their caps, and a

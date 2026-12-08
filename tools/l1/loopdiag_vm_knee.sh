@@ -8,7 +8,7 @@
 #                                     is VALID only if its witnesses hold, so a capped arm that honours its cap (the research seams are in the binary) is proved here. Ends LD-ALL-REHEARSAL-DONE with $RUN/AMENDMENT-KN.txt
 #                                     and $RUN/BINSHA.txt (the sha, the budget, the draws): T's sha is recorded at the rehearsal.
 #   LD_PLAN=vm-knee-1                 the launch: stages KR, AD, KA (plan_vm_knee.py stages), each one battery, read by s_vm_knee.py, then `s_vm_knee.py final` (KN-FINAL per stage, the reported lines).
-# Seat (plan_vm_knee.py): T = the measurement binary: branch fixa-delay-check (5ed7404d, brake-dial plus the research seams RWM_TEST_TURN / RWM_TEST_NO_BRAKE / RWM_TEST_R_CAP and the per-kind bytes gauge `[HOFF] kc= kb=`), built
+# Seat (plan_vm_knee.py): T = the measurement binary: branch fixa-delay-check (merged with brake-dial-frozen; brake-dial plus the research seams RWM_TEST_TURN / RWM_TEST_NO_BRAKE / RWM_TEST_R_CAP and the per-kind bytes gauge `[HOFF] kc= kb=`), built
 # release WITH `--features test-seams` (the seams are compiled out otherwise). Binary: LD_BIN_PREBUILT_T (a path) and LD_BIN_SHA_T (its sha); a launch needs both and the REHEARSAL'S recorded sha (BINSHA.txt of LD_REHEARSAL_RUN,
 # compared by plan_vm_knee.py rehearsal-check), so no tracked file changes between the rehearsal and the launch and the tools tests are reused (LD_PRIOR_TOOLS defaults to the rehearsal's run dir). plan_vm_knee.py pin-sha stays
 # empty (a test hook: a given sha is compared to it when non-empty). LD_TEST_SEAMS=1 (the stub marker) waives the rehearsal when no run dir is handed.
