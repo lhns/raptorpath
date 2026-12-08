@@ -39,8 +39,10 @@ today's latch at today's turn size, and any new term weighs zero at both. (Coord
     `x.min(spare)` with spare ∈ {+∞, 0}, bit for bit for finite x ≥ 0.
 - **No hint, one machine.** `use_packing` is deleted. The ρ conjunct of `emit_batch_on` stays (ρ debt, ADR-0084
   C5): at ρ < 1 turns are one symbol at every δ.
-- **The seams** (the A′ review's list), each through the one clamp `x ↦ x.min(x·k)` when the gate is on (the gate-off
-  arm keeps its Copa-cwnd `min(·, spare)`):
+- **The seams** (the A′ review's list). The fractional cut is applied once, at seam 5; seams 1–3 see only its whole
+  part, `x.min(x·k_whole)` with k_whole = 0 iff k = 0 (fix of 2026-12-08: applying the fractional k at every seam
+  compounded it, §8). At both named points k ∈ {0, 1}, so every seam is today's `min(·, spare)`; the gate-off arm
+  keeps its Copa-cwnd `min(·, spare)`:
   1. the cadenced rate before the taper (`flat_rate`);
   2. the taper bank's grant: `grant = clamp(min(owed, max(desire, rate))).min(1)`; the bank is fed the clamped
      rate, so it is one bank fed r·k, and a cut grant leaves `owed` banked as today;

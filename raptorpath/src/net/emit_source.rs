@@ -632,8 +632,14 @@ pub(crate) fn emit_source(
             // Gate on: the brake's kept share; off: the Copa-cwnd spare, as min(·, spare).
             let gate_on = ctx.hg.on();
             let spare = if gate_on { f64::INFINITY } else { sched.spare_capacity() };
+            // The fractional cut is applied ONCE, at the post-cache seam below. The
+            // seams in here see only its all-or-nothing part (k = 0, a fully cut turn),
+            // which is today's min(·, spare) at both named points (k ∈ {0, 1}). Applying
+            // a fractional k here as well would compound it (k at the rate, again at the
+            // bank's grant, again after the cache: k³).
+            let k_whole = if brake_k <= 0.0 { 0.0 } else { 1.0 };
             let clamp = |x: f64| -> f64 {
-                if gate_on { super::emit_burst::brake_cut(x, brake_k) } else { x.min(spare.max(0.0)) }
+                if gate_on { super::emit_burst::brake_cut(x, k_whole) } else { x.min(spare.max(0.0)) }
             };
             let path_estimator = super::worst_eps_estimator(&sched);
             match path_estimator {

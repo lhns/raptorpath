@@ -3619,11 +3619,12 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 |---|---|
 | b(δ) | shipped: `span_horizon_b` (Section 5.4) |
 | B = 64 | declared: `RWM_EMIT_BURST`, the shipped quantum |
+| log-linear n_turn, τ_pack | **interpolations, not derivations**: n_turn = round(64^(1 − φ)) and τ_pack = φ·1 ms join two existing numbers (64 and 1 symbols; 0 and 1 ms) along φ, the dial's log-δ position. No law sets the turn or the hold between the named points; the log-linear path is chosen like every shipped dial function's, and a derived turn size (F03's τ_b) would replace it |
 | 1 ms | declared, no derivation: today's Realtime packer timeout, kept so the named point does not move |
 | β | declared: the lowest-order polynomial that is 0 at both named points; β = 0 is candidate S0 |
 | g | declared shape: S1 log-linear, S2 squared; the owner chooses from the sim table |
 
-*Shape.* At φ = 0 and φ = 1, β = 0 and c = L, so the brake is today's latch at today's turn (64 at Auto, 1 at Realtime) and each seam computes today's min(·, spare) exactly. Between the named points n_turn falls from 64 to 1 and the latch's bind falls with it (0.998 at 64 to 0.006 at 1 on c2); S1 and S2 add the turn-free reading with weight β·g. The brake applies at every repair seam and to the taper bank's grant through one clamp x ↦ x·(1 − c); it reads no hint and no ρ. Symbol size stays hint-keyed (512 B at Realtime), so between the named points the two carriers still differ by it.
+*Shape.* At φ = 0 and φ = 1, β = 0 and c = L, so the brake is today's latch at today's turn (64 at Auto, 1 at Realtime) and each seam computes today's min(·, spare) exactly. Between the named points n_turn falls from 64 to 1 and the latch's bind falls with it (0.998 at 64 to 0.006 at 1 on c2); S1 and S2 add the turn-free reading with weight β·g. The fractional cut is applied once, at the emission seam (r·(1 − c)); the seams before the rate cache and the taper bank's grant see only its whole part (cut to 0 when c = 1), which is today's min(·, spare) at both named points. It reads no hint and no ρ. Symbol size stays hint-keyed (512 B at Realtime), so between the named points the two carriers still differ by it.
 
 **Open: the δ seat.** The law keeps δ out of the hand-off. Where δ sits for the queue that now waits in the sender is open. The candidates are the three-knob intake's wait limit, and a δ-priced brake below the controller's window (Section 6.1's q(δ), W1.2's candidate A).
 
