@@ -52,8 +52,9 @@ Engine enforcement: `raptorpath/tests/rho_deny_list.rs` (CI `gates` job)
 fails on any comparison on ρ that selects a branch in engine code (ADR-0084
 Amendment 1). The only exceptions are Amendment 3's `rho1-debt-exception`
 rows, pinned by name; everything else is recorded debt with pinned
-ceilings, so the list can shrink and never grow. Hint and δ comparisons in
-the engine are not yet covered by any test.
+ceilings, so the list can shrink and never grow. `raptorpath/tests/hint_deny_list.rs`
+(CI `gates` job) pins every hint and δ site in engine code by name,
+shrink-only.
 
 ## Process rules (pointers; the detail lives where linked)
 
