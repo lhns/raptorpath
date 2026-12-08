@@ -26,7 +26,7 @@ One change per session (CLAUDE.md, 2026-12-08). Form: `guard-offbulk.md` (offbul
 
 ## 2. Host identity on main
 
-Recipe as `batch2-registration.md` §2 (the `idre` recipe): the fixed `sim_full_store` harness, `sim_rejoin` with `RJ_DUMP`, and the ρ < 1 files with the `sim_support` dump hook (host only, not committed), all built `--release --features sim,test-seams` with `RUSTFLAGS="--cfg tokio_unstable"`, **one fresh Docker target volume per commit** (removed after the copy). Main `d7fb6f6d` against `cpu-main` engine tip `c1d9f17e`, no switch set. Binary shas (`sim_full_store` / `sim_rejoin`): main `d9647847` / `8be53e85`, `cpu-main` `f9e82368` / `a990c0a1`.
+Recipe as `batch2-registration.md` §2 (the `idre` recipe): the fixed `sim_full_store` harness, `sim_rejoin` with `RJ_DUMP`, and the ρ < 1 files with the `sim_support` dump hook (host only, not committed), all built `--release --features sim,test-seams` with `RUSTFLAGS="--cfg tokio_unstable"`, **one fresh Docker target volume per commit** (removed after the copy; both commits built from one script, `scratchpad/cpuid`, host only). Main `d7fb6f6d` against `cpu-main` engine tip `c1d9f17e`, no switch set. Binary shas (`sim_full_store` / `sim_rejoin`): main `d9647847` / `8be53e85`, `cpu-main` `f9e82368` / `a990c0a1`.
 
 | comparison (`cpu-main` v main) | identical | reading |
 |---|---|---|
@@ -34,7 +34,7 @@ Recipe as `batch2-registration.md` §2 (the `idre` recipe): the fixed `sim_full_
 | `sim_full_store` Auto | **50 / 50** | the same |
 | `sim_full_store` Realtime | **50 / 50** | the same (every Realtime row ends `virtual_limit` on both trees, as in `batch2-registration.md` §2.1) |
 | `sim_rejoin`, all 33 tests, 60 row dumps | **60 / 60** | identical once the `[GATES]` switch echo is removed (below) |
-| ρ < 1: `sim_cross_os` (14 scenario logs and traces), `sim_mixed_rho` (9 scenario logs and traces) | **23 / 23** | the same reading |
+| ρ < 1 cells, `sim_cross_os` and `sim_mixed_rho` (all tests pass on both): 9 scenario dumps (child log and packet trace) and the 14 `SIM_XOS_OUT` traces | **9 / 9** and **14 / 14** | the same reading |
 
 - The one difference in the rejoin and ρ < 1 dumps is the `[GATES]` line, which on `cpu-main` echoes the switches at 0 (`RWM_FATE_SPAN=0 RWM_TAPER_CADENCE=0 RWM_HOFF_QWIN_AFTER=0`; a gauge that main does not know). With those tokens removed from that one line, every file is byte-identical. The `sim_full_store` client logs carry no `[GATES]` line and are identical raw.
 - The main seed-stream shift of the cleanup is already in main (`reg-cleanup-a.md` §2), so no probe is needed.
