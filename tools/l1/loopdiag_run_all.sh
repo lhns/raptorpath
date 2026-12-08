@@ -230,7 +230,7 @@ DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOC
 REHEARSE="${LD_REHEARSE:-0}"
 OB_REH=0; if { [ "$OB" = 1 ] || [ "$SK" = 1 ]; } && [ "$REHEARSE" = 1 ]; then OB_REH=1; REHEARSE=0; fi      # the off-Bulk guard is rehearsable through its own envelope (loopdiag_offbulk.sh): the plan-list guard below does not apply to it, and REHEARSE is restored after it
 [ "$PLAN" = "62r0" ] && REHEARSE=1      # status 62: the rehearsal IS plan 62r0 (its rows are its smoke; no battery follows it); plan 62a has no rehearsal mode
-if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ] && [ "$PRJ" != 1 ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
+if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ] && [ "$PLAN" != "rejoin-3" ] && [ "$PLAN" != "rejoin-4" ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
   case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|69a|69b|69c1|69c2|70a) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|69a|69b|69c1|69c2|70a only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
 fi
 [ "$OB_REH" != 1 ] || REHEARSE=1      # (see OB_REH above)
