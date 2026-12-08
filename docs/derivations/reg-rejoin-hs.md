@@ -243,12 +243,12 @@ The rejoin-5 scorer runs on the 18 stored O1v M rows of this cell: rejoin-4's 12
 - `test_blackout_inject.py` took 106 s;
 - `test_hermetic_env.py` took 1 195 s, against its 1 800 s per-file limit (open point 6).
 
-The nightly stub run (dispatched, run 48105135997) passed `rejoin-5/full` (24 rows, REJOINFINAL HOLDS, HSPRED HOLDS, MERGE) and `rejoin-4/full`. Its other results:
-- 18 `rejoin-3` abort cases failed on a check this round added. It demanded at least one blackout row where an abort runs none. The check is fixed in `e6fdf3d8`.
-- Plans 56, 57a, 57b and 59 failed on "two builds".
-- The nightly suites failed to compile `sim_rate_tsend` (T-send's test target, on main since `367c406b`, has no `required-features`).
+The nightly stub run on the tip (run 48111575806, after the vacuous-check fix `e6fdf3d8`) has no `rejoin-*` failure. It passed:
+- `rejoin-5/rehearse`: the pin switch reached the driver on both smoke rows;
+- `rejoin-5/full`: 24 rows, REJOINFINAL HOLDS, HSPRED HOLDS, MERGE;
+- `rejoin-4` and `rejoin-3`: the switch reached no row of theirs, even with a leaked `LD_NEIGH_PIN=1`.
 
-Neither of the last two touches this branch's files (open point 9).
+Its remaining failures (plans 56, 57a, 57b and 59, "two builds") and the nightly suites' compile failure (`sim_rate_tsend`) are the same on main: nightly run 48110920085, dispatched on `56515cb3`, fails the same set (open point 9).
 
 **Reaching the VM.** Both seats are new. Copy `scratchpad/rj5seats2/{M,B}-raptorpath` to `~/rj5seats2/bins/` and check them against this table. They are prebuilt (`LD_BIN_PREBUILT_{B,M}`).
 
@@ -284,10 +284,10 @@ No `RWM_*` env. The rehearsal's CAND smoke row must read every owner line and `w
 3. **The cost on the hot path is not measured on the VM.** `HsTxSocket` adds a delegating socket and a first-byte test on every send at every row (§3.9). No CPU line is registered here, because it is not what this change should move. If one is wanted, the host ns bench or rejoin-3's L1 (client CPU per GB) is the place for it.
 4. **The window rows are not a random sample of the phase.** This is deliberate: the change acts only there. The owner's per-run lines still see every row, and 4 groups run at any phase.
 5. **n is read from each row, not predicted.** The skb-to-packet mapping after the restore is not settled (§3.9), so the seed class is only reported.
-6. **The tools-test wall.** `test_hermetic_env.py` now runs two more rejoin-5 envs and the new replay in each. It read 1 140 s and 1 464 s on CI, against an 1 800 s per-file timeout. The next envs added to it will need the timeout raised or the file split.
+6. **The tools-test wall.** `test_hermetic_env.py` now runs two more rejoin-5 envs and the new replay in each. It read 1 140, 1 464 and 1 195 s on CI (the last on `ed97027d`), against an 1 800 s per-file timeout. The next envs added to it will need the timeout raised or the file split.
 7. **The witness on a refused Incoming:** closed. The server is asked only when `cands` ≥ 1.
+8. **The phase origin 18.89 s** was fitted on binaries without the in-flight fix. Compare the rehearsal's two smoke rows' ph with `ph_pred` before the launch. A shift only moves rows in or out of the window (NOT SHOWN, never REFUTED).
 9. **Nightly failures outside this change.**
    - `raptorpath/tests/sim_rate_tsend.rs` (main, T-send) has no `[[test]] required-features = ["sim", "test-seams"]` entry, so the nightly suites' `cargo test` without features fails to compile it.
    - The stub-run plans 56, 57a, 57b and 59 fail on "two builds (CAND tree, BASE tree)".
-   - A nightly on main (run 48110920085) was dispatched to confirm the baseline.
-8. **The phase origin 18.89 s** was fitted on binaries without the in-flight fix. Compare the rehearsal's two smoke rows' ph with `ph_pred` before the launch. A shift only moves rows in or out of the window (NOT SHOWN, never REFUTED).
+   - Both fail the same way on main (nightly run 48110920085 on `56515cb3`). They belong to main, not to this branch.
