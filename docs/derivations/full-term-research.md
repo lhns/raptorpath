@@ -286,3 +286,42 @@ Reader `full-term-research/knee_read.py`.
 - **Decision:** lines 1 and 2 holding make the knee a model (step 2 then writes r* into the paper as a candidate law,
   continuous in δ by construction where log d is smooth); line 1 failing sends the model back (W or T_arq is not the
   right input).
+
+## 13. Step 2b results (2026-12-08, scored as registered)
+
+Build `5ed7404d` (`fixa-delay-check`: `brake-dial` + research seams and the per-kind bytes gauge), 220 rows, all
+`client_ok`. Full output: `full-term-research/knee.out`. Realised repair r is cod/src per source (the law's unit).
+
+| cell | W, SRTT | knee predicted [r₅₀, r₉₀] | knee fitted | shape within 25 % | r_law (today) | r* (derived) |
+|---|---|---|---|---|---|---|
+| Realtime, saturated | 201, 31.9 ms | [0.026, 0.051] | 0.043 **in** | 8 / 10 | 0.187 | **0.102** |
+| Auto (1-symbol turns), saturated | 201, 30.6 ms | [0.026, 0.051] | 0.025 **in** | 7 / 10 | 0.099 | 0.075 |
+| Realtime, 70 Mbit/s | 150, 15.9 ms | [0.026, 0.055] | 0.033 **in** | 7 / 10 | 0.179 | 0.113 |
+| Auto (1-symbol turns), 70 Mbit/s | 117, 15.4 ms | [0.026, 0.059] | 0.030 **in** | 5 / 10 | 0.103 | 0.086 |
+
+- **Line 1 (knee position) holds in 4 of 4 cells:** the knee sits where the shipped P_fec, fed with the link's loss
+  and burst variance and the measured window, puts it.
+- **Line 2 (shape) fails narrowly:** 27 of 40 points (68 %) against 70 %. Above the knee the model matches
+  (±5 %); below it the model over-predicts the delay by up to 60 % (77 ms against 48–54 ms saturated): not every
+  window FEC fails to clear waits a full 1.5·SRTT resend round. T_arq is the model's weak term.
+- **Line 3 (H2):** a repair datagram is 13–14 bytes larger than a first send (1 237 against 1 224 B at 1200 B,
+  +1.1 %; 549 against 536 B at 512 B, +2.5 %). The first clause holds; the second fails: +2.5 % explains about 0.03
+  of D's 0.31 excess at 512 B. The rest is unexplained. A candidate is datagram pairing: two 536 B frames fit one UDP
+  packet (the 1 100 B mode) and two 549 B repair frames may not. That needs a per-packet composition reading.
+
+**The derived rate at Realtime (saturated c2), against today.** r* = 0.102 against the law's 0.187 (coded share
+about 0.09 against 0.155).
+- Goodput, predicted from D: G(r*) = 74.33 × (1 + 1.12·0.187)/(1 + 1.12·0.102) = **80.7 Mbit/s, +8.5 %**.
+- Goodput, measured at the nearest caps: 80.6 at r = 0.083 and 79.1 at r = 0.108. At r* that interpolates to about
+  79.5, so the prediction is about 1.5 % high.
+- In-order delay at r*: about 33–34 ms against 29.4 ms (direction only). r* sits just above the knee, as the
+  derivation puts it.
+
+**A finding for the owner (direction only, sim delay).** The same derivation at the Auto price (δ = 0.5) gives r* ≈
+0.075 on a full path. Today's Auto cuts saturated repair to about 0.012 (the latch at 64-symbol turns).
+- In this sim, repair near the knee at Auto would trade about 5 % goodput for about a third less in-order delay
+  (47 → 31–32 ms).
+- U = log x − 0.5·log d prefers that trade: Δlog x ≈ −0.05, −0.5·Δlog d ≈ +0.20.
+- So a derived price would move the Auto preset too. Paper §6.8's "c2 saturated: 0" is then not U-optimal on this
+  cell, if the sim's delays hold on the VM. The sim's delay witness (D0) failed on this cell family, so this is a
+  direction to check on the VM before any law change, not a result.
