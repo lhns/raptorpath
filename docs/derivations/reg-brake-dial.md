@@ -46,7 +46,8 @@ rule with the prefixes `bd-order` / `bd-slot`; the draw's sha is recorded at the
 ## 3. The HARD line: the named points do not move
 
 The sim shows it by construction and by byte-identical traces (30 cells, both ρ, N = 1 and 2, with diagnostics off and
-on the legacy machine). On the VM the inputs are not reproducible, so the line is read in two parts, both must hold:
+on the legacy machine). On the VM the inputs are not reproducible, so the line is read in two parts, both must hold
+(the third item is the row rules they stand on):
 
 1. **Same parameters, every S row (witness, deterministic).** The sender's echo `turn from the dial: …` reads
    `turn=64 pack_hold_us=0` on every IA row and `turn=1 pack_hold_us=1000` on every IR and Iρ row (the `info!` line of
@@ -145,6 +146,9 @@ Built (all under `tools/l1`, shaped on the rejoin guard; the battery runs the st
 - The Iρ row time: priced at its per-row bound (150 s timeout + 15 s overhead = 165 s); the rehearsal's smoke rows
   print their measured `RUNTIME`, to be read before freezing.
 
-Owed: the end-to-end stub run of the envelope (`test_stubrun.py` has no brake-dial path yet; the envelope is checked
-statically and by `bash -n`); the Iρ DNF row time measured in the rehearsal; the BASE and CAND shas recorded
-(`BINSHA.txt`) and binid on the CAND commit; CI green on every job.
+The envelope is executed end to end by `test_stubrun.py` (nightly; plan `brake-dial-1`, 18 paths in
+`harness_paths.BRAKEDIAL_PATHS`: rehearsal, a clean launch, each void, a wrong echo, a HARD-FAIL, a finding, NOT SHOWN, the
+budget and seat refusals; fast mode, 3 groups per stage, all green).
+
+Owed: the Iρ DNF row time measured in the rehearsal; the BASE and CAND shas recorded (`BINSHA.txt`) and binid on the CAND
+commit; CI green on every job.
