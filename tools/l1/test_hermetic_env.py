@@ -67,13 +67,15 @@ ENVS = {
     "B session": dict(common, LD_PLAN="rejoin-3", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 16800), **prebuilt_rj),
     "rejoin-4 rehearsal": dict(common, LD_PLAN="rejoin-4", RJ_SESSION="rejoin-4", LD_REHEARSE="1", LD_HARD=str(now + 5400), **prebuilt_rj),      # registration 3: run_all exports RJ_SESSION
     "rejoin-4 session": dict(common, LD_PLAN="rejoin-4", RJ_SESSION="rejoin-4", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 5400), **prebuilt_rj),
+    "rejoin-5 rehearsal": dict(common, LD_PLAN="rejoin-5", RJ_SESSION="rejoin-5", LD_REHEARSE="1", LD_HARD=str(now + 5400), **prebuilt_rj),      # the rejoin-handshake rtt0 session: as rejoin-4
+    "rejoin-5 session": dict(common, LD_PLAN="rejoin-5", RJ_SESSION="rejoin-5", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 5400), **prebuilt_rj),
     "brake-dial rehearsal": dict(common, LD_PLAN="brake-dial-1", LD_REHEARSE="1", LD_HARD=str(now + 6000), **prebuilt_rj),      # reg-brake-dial.md: seats B / P / S (the launch variables are what matters here)
     "brake-dial session": dict(common, LD_PLAN="brake-dial-1", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 15600), **prebuilt_rj),
     "vm-knee rehearsal": dict(common, LD_PLAN="vm-knee-1", LD_REHEARSE="1", LD_HARD=str(now + 5400), **prebuilt_rj),      # vm-knee-plan.md: one seat T (the launch variables are what matters here)
     "vm-knee session": dict(common, LD_PLAN="vm-knee-1", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 6000), **prebuilt_rj),
 }
 # the parser-test steps of loopdiag_run_all.sh: PRJ (rejoin) and P69 with OB=1 (off-Bulk), as it runs them (the python ones; the .sh ones are pinned by the static check above)
-RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_r.py", "test_s_rejoin_t.py", "test_blackout_inject.py", "test_s_rejoin_reg3.py", "test_netem_ge.py"]
+RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_r.py", "test_s_rejoin_t.py", "test_blackout_inject.py", "test_s_rejoin_reg3.py", "test_s_rejoin_reg_hs.py", "test_netem_ge.py"]
 BD_TESTS = ["test_plan_brake_dial.py", "test_s_brake_dial.py"]      # the brake-dial guard (PBD) runs these two
 KN_TESTS = ["test_plan_vm_knee.py", "test_s_vm_knee.py"]      # the vm-knee session (PKN) runs these two
 OB_TESTS = ("test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py "

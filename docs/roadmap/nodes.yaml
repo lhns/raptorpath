@@ -12338,21 +12338,22 @@ nodes:
   title: Rejoin handshake from leg RTT
   track: rec
   kind: mechanism
-  state: blocked
-  outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  state: done
+  outcome: successful
+  evidence:
+  - VM session rejoin-5 (tag rejoin-hs-frozen; rjres rj5)
+  verdict_quote: MERGE-RULE rejoin-hs=MERGE
   headline: ''
   depends_on:
   - rec-fix-leg-rejoin
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-08
+  end: 2026-12-08
   folded: []
   overview: false
   plain: Make the reconnect handshake use the path's measured round-trip time, so a lost handshake packet costs about one round trip instead of one to three seconds.
-  notes: 'From the s534 diagnosis: the rejoin dial uses quinn''s initial_rtt 333 ms (PTO 1 s, then 2 s) although the leg''s RTT is known. Paper formula first; red test; [RJ] gauge hs_rtt0 and handshake duration; binid expected-change; its own VM session after rejoin merges. Prediction must account for the netem restart (gain only on seeds whose early drops hit the handshake). Branch rejoin-hs-rtt (worker). 2026-12-08: 2026-12-08: rejoin-hs-rtt 01469035 (on rejoin-main, CI green, release sha d08dd2bd): rtt0 = clamp(srtt, 1 ms, 333 ms) at both ends; a lost handshake round costs 3 x rtt0 instead of 1 s (loopback 40 ms against 1.03 s). Dead-attempt bytes gauged as [RJ] hs_tx at the endpoint socket; they match the corrected law exactly (d = 2 + 2 floor(log2(T_a/(3 rtt0) + 1)) datagrams per dead attempt, including the close-only Initial): B_dead 2 400 B/s at the cold start, 12 000 B/s at the 1 ms floor, accepted by the coordinator. Rows without an outage byte-identical 11/11. VM session after the rejoin merge, then rebase onto main.'
+  notes: 'From the s534 diagnosis: the rejoin dial uses quinn''s initial_rtt 333 ms (PTO 1 s, then 2 s) although the leg''s RTT is known. Paper formula first; red test; [RJ] gauge hs_rtt0 and handshake duration; binid expected-change; its own VM session after rejoin merges. Prediction must account for the netem restart (gain only on seeds whose early drops hit the handshake). Branch rejoin-hs-rtt (worker). 2026-12-08: 2026-12-08: rejoin-hs-rtt 01469035 (on rejoin-main, CI green, release sha d08dd2bd): rtt0 = clamp(srtt, 1 ms, 333 ms) at both ends; a lost handshake round costs 3 x rtt0 instead of 1 s (loopback 40 ms against 1.03 s). Dead-attempt bytes gauged as [RJ] hs_tx at the endpoint socket; they match the corrected law exactly (d = 2 + 2 floor(log2(T_a/(3 rtt0) + 1)) datagrams per dead attempt, including the close-only Initial): B_dead 2 400 B/s at the cold start, 12 000 B/s at the 1 ms floor, accepted by the coordinator. Rows without an outage byte-identical 11/11. VM session after the rejoin merge, then rebase onto main. 2026-12-08: 2026-12-08: rejoin-5 HOLDS: all 12 CAND rows meet the owner''s rejoin lines; median return 0.50 s earlier than BASE over the 9 window groups (all positive); hs_rtt0 about 12.6 ms, no ceiling bind. The death-verdict latch is backed by its unit test (the pinned rig does not provoke an inflated sample). The test rig now pins neighbour entries (netem 100 % loss drops ARP); earlier outage sessions ran unpinned.'
 
 - id: rec-defect-reorder-span-wedge
   title: Reorder bound wedges partial delivery

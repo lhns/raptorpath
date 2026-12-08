@@ -1,20 +1,25 @@
-# The turn from the dial (S0): single-change VM registration (DRAFT, not frozen)
+# The turn from the dial (S0): single-change VM registration (FROZEN)
 
-**Status:** draft, 2026-12-08, written before any VM row. Harness built (§7); the bands of §4 and the floors of §3 are
-signed off by the coordinator (2026-12-08). Not frozen: the pins and CI of §7 come first. One change in one session
+**Status:** frozen 2026-12-09, before any VM row (tag `brake-dial-frozen`). Harness built (§7); the bands of §4 and
+the floors of §3 are signed off by the coordinator (2026-12-08). CI green on every job on `b3b7d496` (run 48169167136).
+Owed at the rehearsal (§7): the binary shas (`BINSHA.txt`) and the Iρ row time read from the smoke rows. One change in one session
 (CLAUDE.md: VM guards batched; this candidate has no batch partner with a shared input).
 Design and sim: `turn-brake-dial.md`; paper §6.8, "The turn from the dial".
+Main's engine moved (the rejoin handshake: `transport/io_owner.rs`, `quic.rs`) after the sim proof was made, so the sim proof was
+re-run on the new main: base `049beec3` (main `7258b32d` + `sim_preset_identity.rs`, local) against CAND `b3b7d496`, all 30
+cells byte-identical (Bulk, Auto, Realtime at their own δ; ρ = 1 and ρ < 1; N = 1 and 2; lossy and saturated c2;
+`RWM_DIAG=0`; the legacy machine). Witness: `spare_bind` 1.000 (Auto c2), 0.006 / 0.011 (Realtime c2, N = 1 / 2).
 
 ## 1. Candidate, base, arms
 
-- **CAND:** branch `brake-dial` at `ac97977cc2363c2d928a82344b7183a59759b833`, release build in Docker. Its engine diff
-  against main is `raptorpath/src/net/{emit_burst.rs, hoff.rs, hoff_gate.rs, hoff_gate_tests.rs, mod.rs,
+- **CAND:** the merge commit `fe94e23bbaec8861ea2304292b1b3b4df4cc4367` on branch `brake-dial-reg` (`brake-dial` merged with main `7258b32d`), release build
+  in Docker; its engine is `brake-dial`'s (`ac97977c`) on the new main. Its engine diff against main is `raptorpath/src/net/{emit_burst.rs, hoff.rs, hoff_gate.rs, hoff_gate_tests.rs, mod.rs,
   sender_policy.rs}`: the turn and the hold from the dial, and the full-reading gauge (no decision reads it). Commit line:
   `binid: expected-change the producer turn and the packer hold read the dial; named points unchanged by
   construction`. What changes: `use_packing` is deleted; the producer turn is n_turn = round(64^(1 − φ)) and the
   packer hold τ_pack = φ·1 ms, φ = clamp(−log2 b(δ), 0, 1); the full reading (`[HOFF] full_share=`) is a gauge.
   The repair clamp is unchanged.
-- **BASE:** main at `ea8a0dcecdaa91d487d0aa21ee4a612a46f20214`, release build; the binary shas are recorded at the
+- **BASE:** main at `7258b32deff08b6355c3fac3fa15135af4959569` (the rejoin handshake merged), release build; the binary shas are recorded at the
   rehearsal (`BINSHA.txt`, the rejoin convention: `PIN_SHA` stays empty in the tracked tree and a launch compares the
   shas it is given with the rehearsal's). **B′** a second install of the same artefact (seat P, arm `Bp`; the
   same-binary A/A, which sets the identity band; the envelope aborts unless P is B's sha and S differs from both).

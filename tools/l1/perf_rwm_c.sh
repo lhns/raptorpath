@@ -393,9 +393,12 @@ if [[ -n "${RWM_BLACKOUT:-}" ]]; then
     case "$_bldir" in c2s|s2c|both) ;; *) echo "RWM_BLACKOUT=$RWM_BLACKOUT: want <leg>:<c2s|s2c|both>:<onset_s>:<dur_s>" >&2; exit 2 ;; esac
     [[ "$_blleg" =~ ^[0-9]+$ && "$_blon" =~ ^[0-9.]+$ && "$_bldur" =~ ^[0-9.]+$ ]] || { echo "RWM_BLACKOUT=$RWM_BLACKOUT: leg, onset_s and dur_s must be numbers" >&2; exit 2; }
     _blscen="$SCENA"; [[ "$_blleg" == "1" ]] && _blscen="$SCENB"
+    # session rejoin-5 only (loopdiag_rejoin.sh sets LD_NEIGH_PIN=1 for it, the battery hands it to the row): the leg's neighbour entries are made static and witnessed at the restore (blackout_inject.py --neigh-pin)
+    _blneigh=""; [[ "${LD_NEIGH_PIN:-0}" == "1" ]] && _blneigh="--neigh-pin"
+    # shellcheck disable=SC2086
     python3 ./blackout_inject.py --log /tmp/rwm-c.log --srv-log /tmp/rwm-s.log --out /tmp/rwm-blk.txt --ns-cli "$NS_CLI" --ns-srv "$NS_SRV" \
         --leg "$_blleg" --dir "$_bldir" --scenario "$_blscen" --seed "$(leg_seed "${SEED:-42}" "$_blleg")" \
-        --onset-s "$_blon" --dur-s "$_bldur" --tail-s 2 > /tmp/rwm-blk.err 2>&1 &
+        --onset-s "$_blon" --dur-s "$_bldur" --tail-s 2 $_blneigh > /tmp/rwm-blk.err 2>&1 &
     BLK_PID=$!
 fi
 # BLACKOUT-END

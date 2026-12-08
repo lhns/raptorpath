@@ -248,6 +248,7 @@ fi
 [ "$P68" = 1 ] && SCRUB_EXTRA+=(-u RWM_PERF_BURST)      # plan 68: no row inherits a burst source (the BU arms set it) (RWM_QUIC_CC and RWM_HOFF_GATE are scrubbed for every plan below, so R4 leaves the gate unset whatever the shell holds)
 # Leg-rejoin guard: plan 67's scrub plus RWM_BLACKOUT (the row's own, blk_env in run_one, is the only one that reaches perf_rwm_c.sh). Its own line: the plan 51 / 63 / 67 line above is string-pinned.
 [ "$PRJ" = 1 ] && SCRUB_EXTRA+=(-u RWM_DELTA -u RWM_COPA_DELTA -u RWM_COPA_WIRE -u RWM_COMPLETION_EXPOSURE -u RWM_MIN_R -u RWM_CC_PACE -u RWM_PERF_RATE_MBIT -u RWM_BLACKOUT -u RWM_RATE_TSEND)
+[ "$PRJ" = 1 ] && SCRUB_EXTRA+=(-u LD_NEIGH_PIN)      # the rejoin-5 neighbour pin reaches a row only through blk_env (run_one)
 # Plan 54 (the guard) is plan 41d unchanged; LD_WITNESS54=1 (run_all carries it for LD_PLAN=54) adds the row witnesses in the parser and the [SNAPV] preflight below.
 W54="${LD_WITNESS54:-0}"; [ "$W54" = 1 ] && [ "$PLAN" != "41d" ] && { echo "ABORT-PLAN LD_WITNESS54=1 is defined for the plan-41d stage only, not $PLAN"; exit 3; }
 BIN_BASE=""; WANT_BASE=""
@@ -587,6 +588,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
     read -r bytes prj_tmo HINT prj_blk prj_arm_env <<< "$prj_spec"
     rowbytes="$bytes"; tmo_env=(RWM_PERF_TIMEOUT_S="$prj_tmo"); blk_env=()
     [ "$prj_blk" = "-" ] || blk_env=(RWM_BLACKOUT="$prj_blk")      # stage R has no blackout ("-"): no RWM_BLACKOUT reaches perf_rwm_c.sh, no injector runs, no stamp file is read
+    [ "$prj_blk" = "-" ] || [ "${LD_NEIGH_PIN:-0}" != 1 ] || [ "${RJ_SESSION:-}" != rejoin-5 ] || blk_env+=(LD_NEIGH_PIN=1)      # rejoin-5 neighbour pin (blackout_inject.py --neigh-pin): the session's own switch only, on a blackout row only (the scrub line above removes any other)
     prj_seat="$(python3 "$RJPY" seat "$arm")" || { echo "UNKNOWN-ARM $arm (plan $PLAN: no seat)" >> "$OUT"; return 0; }
     prj_bv="LD_BIN_$prj_seat"; prj_sv="LD_SHA_$prj_seat"
     RBIN="${!prj_bv:-}"; RWANT="${!prj_sv:-}"

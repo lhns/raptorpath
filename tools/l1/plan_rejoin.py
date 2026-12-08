@@ -59,7 +59,7 @@ R_STAGE, R_PLAN = "r", "rjR"
 OUTAGE_STAGES = ("o2", "o2s", "o1s", "o1v")
 STAGES = (R_STAGE,) + OUTAGE_STAGES      # the TABLE stages (draws, plans, batteries); stage T has no table
 T_STAGE, T_PLAN = "t", "rjT"      # the tunnel stage (vm-batch-1-registration.md 3.3's T on seats B and S): not a table stage, its own battery (tun_rj_battery.sh) and scorer (s_rejoin_t.py)
-SESSION = {SESSION_NAME: (T_STAGE, R_STAGE) + OUTAGE_STAGES, "rejoin-4": ("o1v",)}      # the session's stage order (rejoin-4: registration 3, O1v alone on M under the owner's lines; activate() below)
+SESSION = {SESSION_NAME: (T_STAGE, R_STAGE) + OUTAGE_STAGES, "rejoin-4": ("o1v",), "rejoin-5": ("o1v",)}      # the session's stage order (rejoin-4: registration 3, O1v alone on M under the owner's lines; rejoin-5: the rejoin-handshake rtt0 change, O1v alone, M against B; activate() below)
 STAGE_PLAN = {"r": R_PLAN, "o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s", "o1v": "rjO1v"}
 PLAN_STAGE = {v: k for k, v in STAGE_PLAN.items()}      # the TABLE stages only: stage T has no table (T_PLAN is dispatched before this map is read)
 STAGE_PLAN[T_STAGE] = T_PLAN
@@ -159,6 +159,10 @@ def jitter(stage, arm, rep):
     """-> (onset_s, dur_s) of the row of (stage, arm, rep), rounded to 0.01 s: ONSET_S + uniform(0, ONSET_JITTER_S) and D_LO + uniform(0, D_SPAN) from seeded generators, a pure function of (DRAW_SEED, stage, arm, rep)
     (the replacement of a slot is the same row slot, so it gets the same ones; the netem seed is not part of it)."""
     d = arm_dir(stage, arm)
+    if HS_SESSION and stage == "o1v":      # rejoin-5: the onset is drawn on the attempt grid's phase (see HS_ONSET), D fixed
+        u = random.Random(f"rejoin5-onset:{DRAW_SEED}:o1v:{rep}").random()
+        lo, span = HS_ONSET[0] if int(rep) <= HS_CLEAN_N else HS_ONSET[1]
+        return round(lo + span * u, 2), round(D_LO[(stage, d)] + D_SPAN[(stage, d)], 2)
     key = f"{stage}:{d}" if stage == "o1s" else stage      # the phase belongs to the group: every arm of (stage, rep) gets the same onset (o1s: per direction, its two directions are two rows of a group)
     u_on = random.Random(f"rejoin3-onset:{DRAW_SEED}:{key}:{rep}").uniform(0, ONSET_JITTER_S)
     u_d = random.Random(f"rejoin3-dur:{DRAW_SEED}:{key}:{rep}").uniform(0, D_SPAN[(stage, d)])
@@ -269,10 +273,61 @@ def slot_map(stage, g):
 def draw(stage):
     """-> [(group g, seed str, [arms in run order])]. The seeds are drawn from random.Random(f"{DRAW_SEED}/{stage}") and the orders from the ORDER_SEED, both over the REGISTERED groups, so a fast mode slices the same draw."""
     full = registered_groups(stage)
-    rng = random.Random(f"{DRAW_SEED}/{stage}")
-    seeds = rng.sample(range(100, 1000), len(full))
+    seeds = hs_seeds() if (HS_SESSION and stage == "o1v") else random.Random(f"{DRAW_SEED}/{stage}").sample(range(100, 1000), len(full))
     reg = _groups(stage)
     return [(g, str(seeds[g]), [a for a in random_order(stage, g, full[g]) if a in reg[g]]) for g in range(len(reg))]
+
+
+HS_PH_ORIGIN = 18.89      # rejoin-5: on the stored rejoin-4 rows the restore's phase on the client's attempt grid is (onset - 18.89) mod T_a, within +-0.03 s
+HS_ONSET = ((21.00, 0.30), (20.00, 2.0))      # (onset base, span) of the clean groups / the early groups: onsets 21.00-21.30 put the phase in about 0.11-0.41 s, where the two ladders differ most
+HS_CLEAN_N = 8      # groups 0-7 take clean netem seeds (no drop among the first 20 skbs after the restore), groups 8-11 early ones
+R0_BASE = 0.333      # quinn's initial_rtt: BASE's rtt0
+T_A_S = T_A_MS / 1000.0
+
+
+def hs_ladder(r0):
+    """The client's Initial probe ladder in seconds after an attempt's start: PTO0 = 3 r0, doubling: 3 r0 (2^j - 1) for j = 1, 2, ... while below T_a (BASE r0 = 0.333: [0.999])."""
+    out, j = [], 1
+    while 3 * r0 * (2 ** j - 1) < T_A_S:
+        out.append(3 * r0 * (2 ** j - 1))
+        j += 1
+    return out
+
+
+def hs_wait(ph, r0):
+    """W(ph, r0): the wait from the restore to the completion of the attempt pending at it, which started ph before: its first rung at or after ph, else the next attempt (started at T_a) completes at once.
+    The attempt's own start (0) counts too: a negative ph (the attempt started after the restore) waits -ph, its Initial goes at once."""
+    return min(x for x in [0.0] + hs_ladder(r0) + [T_A_S] if x >= ph) - ph
+
+
+def hs_ph_pred(onset):
+    return round((onset - HS_PH_ORIGIN) % T_A_S, 3)
+
+
+_PRIOR = {}
+
+
+def prior_o1v_seeds():
+    """The O1v seeds rejoin-3's and rejoin-4's draws used (computed from those sessions' draws; the active session is restored)."""
+    if not _PRIOR:
+        cur = SESSION_NAME
+        for sess in ("rejoin-3", "rejoin-4"):
+            activate(sess)
+            _PRIOR[sess] = {int(sd) for _, sd, _ in draw("o1v")}
+        activate(cur)
+    return set().union(*_PRIOR.values())
+
+
+def hs_seeds():
+    """rejoin-5's group seeds: the first 8 clean, then the first 4 early seeds of random.Random(f"{DRAW_SEED}/o1v").sample(range(100, 1000), 900), prior sessions' seeds excluded."""
+    import netem_ge
+    prior = prior_o1v_seeds()
+    clean, early = [], []
+    for sd in random.Random(f"{DRAW_SEED}/o1v").sample(range(100, 1000), 900):
+        if sd in prior:
+            continue
+        (clean if netem_ge.drops(sd, NETEM_EARLY_K) == [] else early).append(sd)
+    return [str(x) for x in clean[:HS_CLEAN_N] + early[:len(registered_groups("o1v")) - HS_CLEAN_N]]
 
 
 NETEM_EARLY_K = 20      # registration 3, section 4: the skbs after the restore that the rejoin's handshake can meet (reported: `burst=` per row)
@@ -292,9 +347,15 @@ def jitter_text(stage, g, order):
     return ",".join(f"{a}:{jitter(stage, a, g + 1)[0]:.2f}/{jitter(stage, a, g + 1)[1]:.2f}" for a in order)
 
 
+def hs_text(g, sd):
+    """rejoin-5's draw text per group: the class, the netem pattern after the restore, the predicted phase and the two ladders' waits at it (W_cand12 at r0 = 12 ms)."""
+    ph = hs_ph_pred(jitter("o1v", "M", g + 1)[0])
+    return f" class={'clean' if g < HS_CLEAN_N else 'early'} netem_after_restore[{NETEM_PRINT_N}]={','.join(map(str, netem_early(sd))) or '-'} ph_pred={ph:.3f} W_cand12={hs_wait(ph, 0.012):.3f} W_base={hs_wait(ph, R0_BASE):.3f}"
+
+
 def draw_text(stage):
     early = (lambda sd: f" netem_after_restore[{NETEM_PRINT_N}]={','.join(map(str, netem_early(sd))) or '-'}") if (OWNER_LINES and stage != R_STAGE) else (lambda sd: "")      # rejoin-4 only: the rejoin-3 draw text (and its sha) is unchanged
-    return "".join(f"{stage} g{g} seed={sd} order={','.join(order)} slots={','.join(f'{a}:{j}' for a, j in sorted(slot_map(stage, g).items(), key=lambda x: x[1]))} jitter={jitter_text(stage, g, order)}{early(sd)}\n" for g, sd, order in draw(stage))
+    return "".join(f"{stage} g{g} seed={sd} order={','.join(order)} slots={','.join(f'{a}:{j}' for a, j in sorted(slot_map(stage, g).items(), key=lambda x: x[1]))} jitter={jitter_text(stage, g, order)}{hs_text(g, sd) if (HS_SESSION and stage == 'o1v') else early(sd)}\n" for g, sd, order in draw(stage))
 
 
 def draw_sha(stage):
@@ -371,10 +432,15 @@ SEAT_HAS_RJ = {"B": False, "M": True, "S": True}
 SEAT_HAS_TSEND = {"B": False, "M": False, "S": True}
 
 
+HS_STRINGS = ("hs_rtt0:", "rejoin QUIC handshake")      # rejoin-5: the candidate's [RJ] gauge and log line; BASE (main) holds neither
+
+
 def strings(seat):
     out = [("need", s) for s in NEED_COMMON]
-    out += [("need" if SEAT_HAS_RJ[seat] else "forbid", s) for s in RJ_STRINGS]
-    out += [("need" if SEAT_HAS_TSEND[seat] else "forbid", TSEND_STRING)]
+    out += [("need" if (SEAT_HAS_RJ[seat] or (HS_SESSION and seat == "B")) else "forbid", s) for s in RJ_STRINGS]
+    if HS_SESSION:
+        out += [("need" if seat == "M" else "forbid", s) for s in HS_STRINGS]
+    out += [("need" if (SEAT_HAS_TSEND[seat] or HS_SESSION) else "forbid", TSEND_STRING)]      # rejoin-5: both seats are main-based and carry T-send
     return out
 
 
@@ -427,7 +493,7 @@ def n_rows(stage, smoke=False):
 
 def _row_cost(stage, arm, worst):
     """One row's seconds: row_s, except an outage-stage B row in the worst case (the leg stays dead on main: it runs to the row timeout). Stage R rows are R_ROW_S in both."""
-    if worst and stage != R_STAGE and arm_seat(arm) == "B":
+    if worst and stage != R_STAGE and arm_seat(arm) == "B" and BASE_DIES:
         return timeout_row_s()
     return row_s(stage)
 
@@ -473,7 +539,7 @@ MIN_STAGE_RESERVE_S = 600   # the replacement allowance a stage keeps on top of 
 HARD_RESERVE_S = 1200      # the hard offset's reserve over the worst case: 20 min (a slow install or a late replacement before LD_HARD cuts a stage)
 HARD_QUANTUM_S = 600       # and the offset is a whole number of 10 min (rejoin-3 17 400 s = 4 h 50 min: worst 15 983 + 1 200 rounded up; under the 5 h cap by 600 s)
 SESSION_CAP_S = 5 * 3600   # the VM session cap the offset must stay under
-HARD_OFFSET_S = {SESSION_NAME: 17400, SESSION_NAME + "-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 7164 -> 8400)
+HARD_OFFSET_S = {SESSION_NAME: 17400, SESSION_NAME + "-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400, "rejoin-5": 5400, "rejoin-5-rehearsal": 6000}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 7164 -> 8400)
 
 
 def offset_rule_s(worst):
@@ -574,7 +640,12 @@ OWNER_LINES = False      # rejoin-4: the owner's rejoin lines of 2026-12-08 deci
 REJOIN4 = {      # registration 3 (docs/derivations/rejoin-vm-guard-registration-3.md): O1v alone, seat M scored at n = 12, B reported on groups 0-5, fresh draws
     "SESSION_NAME": "rejoin-4", "SEAT_ORDER": ("B", "M"), "N_O1V_S": 0, "N_O1V_M": 12, "N_O1V_B": 6, "MIN_VALID_O1V": 10, "DRAW_SEED": 20261208, "ORDER_SEED": 8082,
     "O1V_GROUPS": [["M", "B"] if g < 6 else ["M"] for g in range(12)], "TOOLS_TESTS_S": 3300, "OWNER_LINES": True}
-_SESSION_KEYS = tuple(REJOIN4) + ("STAGE_ARMS", "SCORED_ARMS", "REGISTERED")
+BASE_DIES = True      # rejoin-3 / rejoin-4: main has no rejoin, a B row may run to the row timeout (priced so); rejoin-5: main rejoins
+HS_SESSION = False      # rejoin-5: the rejoin-handshake rtt0 change (leg-rejoin-owner-loop.md 3.9): its draw, onsets, budget and the scorer's handshake readings
+REJOIN5 = {      # session rejoin-5: O1v alone, M = CAND (rtt0 handshake) scored at n = 12 against B = BASE (main, which rejoins) reported at n = 12; every group carries both arms
+    "SESSION_NAME": "rejoin-5", "SEAT_ORDER": ("B", "M"), "N_O1V_S": 0, "N_O1V_M": 12, "N_O1V_B": 12, "MIN_VALID_O1V": 10, "DRAW_SEED": 202612085, "ORDER_SEED": 8085,
+    "O1V_GROUPS": [["M", "B"] for g in range(12)], "TOOLS_TESTS_S": 4000, "OWNER_LINES": True, "BASE_DIES": False, "HS_SESSION": True}
+_SESSION_KEYS = tuple(REJOIN4) + ("STAGE_ARMS", "SCORED_ARMS", "REGISTERED", "BASE_DIES", "HS_SESSION")
 _BASE = {}
 
 
@@ -588,13 +659,13 @@ def activate(session):
         g[k] = copy.deepcopy(v)
     if session == "rejoin-3":
         return
-    if session != "rejoin-4":
+    if session not in ("rejoin-4", "rejoin-5"):
         raise KeyError(f"unknown session {session}")
-    for k, v in REJOIN4.items():
+    for k, v in (REJOIN4 if session == "rejoin-4" else REJOIN5).items():
         g[k] = copy.deepcopy(v)
     g["STAGE_ARMS"] = dict(g["STAGE_ARMS"], o1v=("M", "B"))
     g["SCORED_ARMS"] = dict(g["SCORED_ARMS"], o1v=("M",))
-    g["REGISTERED"] = dict(g["REGISTERED"], N_O1V_S=0, N_O1V_M=12, N_O1V_B=6, MIN_VALID_O1V=10, DRAW_SEED=20261208, ORDER_SEED=8082)
+    g["REGISTERED"] = dict(g["REGISTERED"], N_O1V_S=0, N_O1V_M=12, N_O1V_B=g["N_O1V_B"], MIN_VALID_O1V=10, DRAW_SEED=g["DRAW_SEED"], ORDER_SEED=g["ORDER_SEED"])
 
 
 activate(os.environ.get("RJ_SESSION") or "rejoin-3")

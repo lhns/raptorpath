@@ -457,6 +457,10 @@ budget β. That law does not work: B_att(L)/L is a sawtooth in L (quinn's PTO st
 solutions (four at β = 1 200 B/s), T_a = 3 s gives 2 000 B/s, not 1 200, and L_i = max(T_a, …) made T_a depend on
 itself. The period is declared, and the byte rate is reported against the bound it implies.
 
+*Superseded in part (2026-12-08, `leg-rejoin-owner-loop.md` §3.9, paper §5.12): an abandoned attempt also sends a
+padded close-only Initial at its release, so the cold-start cost was 4 datagrams per attempt, 2 400 B/s; and PTO₀
+now comes from the leg (3·rtt0), so B_dead = 1 200 B·(2 + 2·⌊log₂(T_a/PTO₀ + 1)⌋)/T_a, measured by `[RJ]` `hs_tx`.*
+
 **What it costs.** An attempt that hears nothing sends an Initial at 0 and two at quinn's first PTO (about 1.0 s),
 then is abandoned at 2 s: 3 600 B per 2 s. So B_dead = 1 800 B/s on any leg: 14.4 kbit/s, 0.014 % of the 100 Mbit/s leg 0. The
 server's replies to an unvalidated address are bounded by quinn's anti-amplification at 3× the bytes received:
