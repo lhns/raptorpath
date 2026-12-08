@@ -121,7 +121,8 @@ pub(crate) struct InputCtx<'a> {
     pub mstar_anchor: bool,
 }
 
-/// Apply drained input batches (in order) to the TX half. Returns the
+/// Apply drained input batches (in order) to the TX half; replies (the Pong a
+/// Ping answers) are staged in `out` for the caller to flush. Returns the
 /// number of control messages handled. The batches' `Vec`s are left empty.
 pub(crate) fn apply_inputs(
     batches: &mut Vec<InboundBatch>,

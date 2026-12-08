@@ -161,13 +161,16 @@ fn check(name: &str, got: &str, want: &str) {
 }
 
 /// RLC sliding window (the shipped window sender's encoder).
+///
+/// Both digests were re-captured at wire v11 (ADR-0085): they hash `WireMessage::serialize()`, whose header
+/// carries `PROTOCOL_VERSION`, so the bump moves them and nothing else (the encoder output is unchanged).
 #[test]
 fn pin_rlc_window_source_and_repair_wire_bytes() {
     let mut enc = RlcWindowEncoder::new(T);
     check(
         "rlc",
         &digest(&mut enc),
-        "01b78985f1fbc580081d2fd704dce8573c9b6796867f38775ccdacf500e8d324",
+        "bc0cb7e3ebc86974d8b7976131943e1c9c9b8886986801515977dc071522f8a5",
     );
 }
 
@@ -178,7 +181,7 @@ fn pin_systematic_generation_source_and_repair_wire_bytes() {
     check(
         "gen_systematic",
         &digest(&mut enc),
-        "e245944cc65dd888e1e6847b67a26292bf91c376c171305017addb1f6e207e93",
+        "8e210ee841d0c9221f3cfdbbc5043834fc6c54d32730493e6e928d08e4e4f00c",
     );
 }
 

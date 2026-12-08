@@ -189,9 +189,10 @@ impl Scheduler {
     }
 
     /// Mirror quinn's packet-timed RTT into every leg (the placement base,
-    /// paper §5.7). `read` is the caller's transport read per leg id; a leg
-    /// it has no sample for is left as is. Called at every ack batch and path
-    /// report, so a leg that carries nothing is refreshed by traffic on the
+    /// paper §5.7). `read` is the caller's transport read per leg id (served
+    /// from the producer's cached path views, `QuicTransport::mirror_wire_rtts`);
+    /// a leg it has no sample for is left as is. Called at every ack batch and
+    /// path report, so a leg that carries nothing is refreshed by traffic on the
     /// others. Allocation-free: legs are independent, so map order is moot.
     pub fn mirror_wire_rtts(&mut self, mut read: impl FnMut(PathId) -> Option<Duration>) {
         for (id, p) in self.paths.iter_mut() {
@@ -412,6 +413,12 @@ impl Scheduler {
                 path.in_flight_log.clear();
             }
         }
+    }
+
+    /// Time since the latest arrival on any path, live or dead (`None`: no path).
+    pub fn silence(&self) -> Option<Duration> {
+        let now = self.clock.now();
+        self.paths.values().map(|p| now.saturating_duration_since(p.last_report)).min()
     }
 
     /// Check all paths for staleness and deactivate dead ones.

@@ -6,7 +6,7 @@ hermetically; a test that wants one of these passes it explicitly to its own sub
 import os
 
 PREFIXES = ("LD_BIN_SHA_", "LD_BIN_PREBUILT_", "LD_PIN_", "LD_RUN_", "LD_REHEARS")
-NAMES = ("LD_HARD", "LD_PLAN", "LD_OB_REG", "LD_PRIOR_TOOLS", "LD_MACHINE")
+NAMES = ("LD_HARD", "LD_PLAN", "LD_OB_REG", "LD_PRIOR_TOOLS", "LD_MACHINE", "RJ_SESSION")
 
 
 def scrub(environ=None):

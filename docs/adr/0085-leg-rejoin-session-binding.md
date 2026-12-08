@@ -120,3 +120,51 @@ v12; the status pointers in accepted ADRs are added at merge time, and the owner
 - Accepted ADRs are not edited for this. If rejoin merges as v11, the texts that give v11 to ADR-0084 (its
   decision 4 and Consequences, ADR-0010's status lines, ADR-0078's status line, the paper's "wire v11" mentions of
   `WindowFloor`) are owed a pointer in that merge's documentation, as an amendment or status note, not a rewrite.
+
+## Amendment 1 (2026-12-03, factual correction; decision unchanged)
+
+Found in review of the build (`rejoin-build`, `a07fafc5`); no decision above changes. Three statements need their
+scope narrowed.
+
+- **"A stranger cannot touch a live leg" holds for state, not for CPU.** The server's owner polls `accept` on the
+  live leg's own task (`io_owner.rs` side arm), so every Initial that reaches the leg's UDP port is processed there:
+  quinn-proto runs the first packet (header decode, the Initial's keys, the TLS ClientHello parse and the handshake
+  flight, `endpoint.rs` `handle`/`accept`) on the owner's thread before any proof is read, and a displaced or
+  refused connection lingers about 3 x PTO while it drains. Retry is not used (deferred, as recorded), so replies go
+  to unvalidated sources, up to 3 x the bytes received (RFC 9000 anti-amplification). What a stranger cannot do is
+  change the leg's connection, counters, store or liveness: that needs a proof of the session token bound to its own
+  TLS exporter. A flood of Initials can still cost the owner CPU, and its side arm has no per-source rate limit.
+  Retry (address validation before any state) stays the recorded mitigation; the build counts the refusals
+  (`refused_handshakes`, `[RJ] refused=`) so the exposure is visible.
+- **SESSION_END is per owner, not per session.** Each owner closes its own connection with code 2 when its command
+  channel closes or the engine's exit sends `IoCmd::EndSession`; the peer's owner classes it as Ended. The build's
+  `session_end()` treats ONE leg reading SESSION_END as the session's end (the peer says it is over), and all legs
+  having read an end (PATH_REMOVED or SESSION_END) likewise; a mixed state in which some legs were removed by
+  PATH_REMOVED and one is dead waits for T_end, since nothing then says the session is over. An engine that exits
+  by a task failure now also ends its legs with SESSION_END (it used to skip the flush).
+- **Handshake bytes and the first-generation accept.** The accept is serial and bounds each candidate: 2 s for the
+  Handshake read (`HANDSHAKE_READ_DEADLINE` = T_a) and 5 s for the QUIC handshake (`QUIC_HANDSHAKE_DEADLINE`), so a
+  silent or stalled peer delays the next candidate by at most that.
+
+## Amendment 2 (2026-12-07): a bounded candidate set replaces the one pending slot
+
+Supersedes decision 5's "one pending rejoin per leg; a newer connection displaces the pending one". The rejoin VM
+guard (session B, `docs/derivations/rejoin-vm-guard-registration.md`) refuted the return clause on 6 of 18 rows,
+each 2 s (one T_a) late. The dialler releases attempt k and starts k+1 in the same tick; dropping k sends quinn's
+client CONNECTION_CLOSE in a padded 1 200 B Initial, and the server takes any such Initial with an unknown DCID as a
+new `Incoming` before reading a frame. On the multi-thread runtime k's close can reach the server after k+1's
+Initial, displace the real attempt, and the client reads it as lost and waits T_a. "The newest is the client's"
+does not hold: an `Incoming` proves nothing until its Handshake is read.
+
+- **The server holds up to `REJOIN_CANDIDATES_MAX` = 4 candidates per leg**, each on its own clock (released
+  `T_a` after its last packet, on a failed proof, or on its own end). They are polled in the side arm's rejoin slot,
+  oldest first, in the arm's fixed order. The first to pass both proofs swaps in; the others are closed with the
+  swap.
+- **An unverified `Incoming` never cancels a candidate below the bound.** At the bound the oldest gives way and is
+  counted. The bound is a resource bound: two of the honest dialler's attempts in flight, each at most two
+  `Incoming`s without a proof (its Initial, and its release's close-only Initial).
+- **Gauges** (`[RJ]`, per leg): `cands`, the most candidates held at once (≥ 2 is the witness that the race
+  happened and the real attempt was held), and `displaced`, the bound's bind count.
+- **"A dead leg can be kept dead"** (Consequences) now takes `REJOIN_CANDIDATES_MAX` Initials per handshake time,
+  not one; the per-leg cost is at most four handshaking connections.
+- The client is unchanged: one attempt at a time, released and restarted on the same clock.

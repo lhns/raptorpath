@@ -69,6 +69,8 @@ fn test_handshake_roundtrip() {
         max_block_size: 64 * 1024,
         symbol_size: 1200,
         path_id: 0,
+        session_token: [0; 16],
+        rejoin_proof: [0; 32],
     };
     let data = hs.serialize().unwrap();
     let decoded = Handshake::deserialize(&data).unwrap();
@@ -86,6 +88,8 @@ fn test_handshake_wrong_magic() {
         max_block_size: 64 * 1024,
         symbol_size: 1200,
         path_id: 0,
+        session_token: [0; 16],
+        rejoin_proof: [0; 32],
     };
     let mut data = hs.serialize().unwrap();
     data[0] = b'Z';
@@ -99,6 +103,8 @@ fn test_handshake_wrong_version() {
         max_block_size: 64 * 1024,
         symbol_size: 1200,
         path_id: 0,
+        session_token: [0; 16],
+        rejoin_proof: [0; 32],
     };
     let mut data = hs.serialize().unwrap();
     let bad: u32 = 255;

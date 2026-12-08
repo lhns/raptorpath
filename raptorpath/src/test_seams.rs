@@ -496,6 +496,176 @@ pub fn place_t_summary() -> String {
     format!("[PTSEAM] t={}", crate::scheduler::place::place_temperature())
 }
 
+// ── `[LIVE]`: per-leg liveness readout (leg rejoin, docs/derivations/leg-rejoin-owner-loop.md §6, §7 commit 3) ──
+//
+// One line per leg every 250 ms of sender time (the `[DIAG]` tick), at both ends, printed from
+// `net::diag::report` (so it needs `RWM_DIAG`):
+//
+// `[LIVE] side=<c|s> v_ms=<virtual ms since the sim network was installed> leg=<i> active=<0|1>
+//  age_ms=<since the leg's last arrival> deaths=<n> revivals=<n> att=<started> abandoned=<n> completed=<n>
+//  refused=<n> rj_tx=<B> rj_rx=<B> swap_live=<n> gen=<g> close=<last close of the current generation|none>
+//  n_live=<live legs> nlive0=<ticks with n_live = 0> evicted_at_death=<n>`
+//
+// * `deaths` / `revivals` count the `active` transitions seen at this tick (so a revival is read up
+//   to one tick late; both start at 0 and never reset).
+// * `att`, `abandoned`, `completed`, `refused`, `rj_tx`, `rj_rx`, `swap_live` are the rejoin
+//   counters (the owner's `OwnerCounters`): 0 until the rejoin commits increment them. `gen` is the leg's connection
+//   generation (0 until a swap exists).
+// * `nlive0` is the `max(n_live, 1)` bind gauge (paper §11.2, ledger R10): the number of ticks at
+//   which the store cap's `max(|live|, 1)` bound, i.e. no leg was live.
+// * `evicted_at_death` is the growth of the sender's account `E` (seqs that left the coding window
+//   before their ack) over ticks at which some leg was dead: a death evicts nothing at ρ = 1.
+//
+// The readout only reads: no draw, no timer, no command, so a run prints the same `[DIAG]` with and
+// without it.
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+/// A leg's rejoin counters (`[LIVE]`), read from the owner's [`OwnerCounters`] at each tick. The last reading
+/// is kept, so a leg whose owner is gone (removed) keeps its frozen line.
+#[derive(Default, Clone, Copy)]
+struct RjSnap {
+    started: u64,
+    abandoned: u64,
+    completed: u64,
+    refused: u64,
+    bytes_tx: u64,
+    swap_live: u64,
+    incomings: u64,
+    ended: u64,
+    drained: u64,
+    unread_dropped: u64,
+}
+
+impl RjSnap {
+    fn read(c: &crate::transport::io_owner::OwnerCounters) -> Self {
+        use std::sync::atomic::Ordering::Relaxed;
+        Self {
+            started: c.rj_attempts.load(Relaxed),
+            abandoned: c.rj_abandoned.load(Relaxed),
+            completed: c.swaps.load(Relaxed),
+            refused: c.rj_refused.load(Relaxed),
+            bytes_tx: c.rj_bytes.load(Relaxed),
+            swap_live: c.swap_live.load(Relaxed),
+            incomings: c.incomings.load(Relaxed),
+            ended: c.rj_ended.load(Relaxed),
+            drained: c.gen_drained.load(Relaxed),
+            unread_dropped: c.gen_unread_dropped.load(Relaxed),
+        }
+    }
+}
+
+#[derive(Default)]
+struct LiveLeg {
+    prev_active: Option<bool>,
+    deaths: u64,
+    revivals: u64,
+    rj: RjSnap,
+}
+
+#[derive(Default)]
+struct LiveEnd {
+    side: &'static str,
+    legs: BTreeMap<u32, LiveLeg>,
+    nlive0: u64,
+    evicted_prev: u64,
+    evicted_at_death: u64,
+}
+
+/// Per engine instance (keyed by its `SharedStats` address): the side and the tick state.
+static ENDS: Mutex<BTreeMap<usize, LiveEnd>> = Mutex::new(BTreeMap::new());
+
+/// Tag one engine's stats with its side, at startup.
+pub fn live_register(stats: &std::sync::Arc<crate::monitor::stats::SharedStats>, is_server: bool) {
+    let e = LiveEnd { side: if is_server { "s" } else { "c" }, ..Default::default() };
+    ENDS.lock().unwrap().insert(std::sync::Arc::as_ptr(stats) as usize, e);
+}
+
+/// One `[LIVE]` tick of one engine: a line per leg. `evicted_total` is the sender's account `E`.
+pub(crate) fn live_tick(
+    stats: &std::sync::Arc<crate::monitor::stats::SharedStats>,
+    sched: &crate::scheduler::Scheduler,
+    transport: &crate::transport::QuicTransport,
+    evicted_total: u64,
+) {
+    let mut ends = ENDS.lock().unwrap();
+    let Some(end) = ends.get_mut(&(std::sync::Arc::as_ptr(stats) as usize)) else { return };
+    let side = end.side;
+    #[cfg(feature = "sim")]
+    let v_ms = crate::sim::virt_us().unwrap_or(0) / 1000;
+    #[cfg(not(feature = "sim"))]
+    let v_ms = t_us() / 1000;
+    let now = crate::clock::now();
+    let mut ids = sched.all_path_ids();
+    ids.sort_unstable();
+    let n_live = sched.live_paths().len();
+    if n_live == 0 {
+        end.nlive0 += 1;
+    }
+    let any_dead = ids.iter().any(|id| sched.path(*id).is_some_and(|p| !p.active));
+    if any_dead {
+        end.evicted_at_death += evicted_total.saturating_sub(end.evicted_prev);
+    }
+    end.evicted_prev = evicted_total;
+    // A leg that ended (PATH_REMOVED / SESSION_END) left the scheduler; it keeps its line, frozen, so a
+    // readout can show the process outlived it.
+    for (id, leg) in end.legs.iter_mut() {
+        if let Some(v) = transport.view(*id) {
+            leg.rj = RjSnap::read(&v.ctr);
+        }
+    }
+    let ended: Vec<u32> = end.legs.iter().filter(|(id, l)| !ids.contains(id) && l.rj.ended > 0).map(|(id, _)| *id).collect();
+    for id in ids.iter().copied().chain(ended) {
+        let p = sched.path(id);
+        let (active, age_ms) = p.map_or((false, 0), |p| (p.active, now.saturating_duration_since(p.last_report).as_millis()));
+        let leg = end.legs.entry(id).or_default();
+        if let Some(v) = transport.view(id) {
+            leg.rj = RjSnap::read(&v.ctr);
+        }
+        let rj = leg.rj;
+        if p.is_some() {
+            match leg.prev_active {
+                Some(true) if !active => leg.deaths += 1,
+                Some(false) if active => leg.revivals += 1,
+                _ => {}
+            }
+            leg.prev_active = Some(active);
+        }
+        let close = transport
+            .view(id)
+            .and_then(|v| v.conn_lost().map(|r| r.kind.name()))
+            .unwrap_or_else(|| "none".into());
+        let gate = transport.view(id).map_or((false, 0, 0, 0), |v| v.gate_counts());
+        crate::readout!(
+            "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen={} close={close} n_live={n_live} nlive0={} evicted_at_death={} incomings={} ended={} infl={} drained={} unread_dropped={} g_on={} g_handed={} g_tx={} g_disc={} g_wakes={}",
+            active as u8,
+            age_ms,
+            leg.deaths,
+            leg.revivals,
+            rj.started,
+            rj.abandoned,
+            rj.completed,
+            rj.refused,
+            rj.bytes_tx,
+            0,
+            rj.swap_live,
+            transport.view(id).map_or(0, |v| v.generation()),
+            end.nlive0,
+            end.evicted_at_death,
+            rj.incomings,
+            rj.ended,
+            p.map_or(0, |p| p.in_flight),
+            rj.drained,
+            rj.unread_dropped,
+            gate.0 as u8,
+            gate.1,
+            gate.2,
+            gate.3,
+            transport.view(id).map_or(0, |v| v.gate_wakes()),
+        );
+    }
+}
+
 /// `RWM_TEST_HOFF_L_MS=<ms>` (≥ 2): the hand-off gate's reserve L pinned at
 /// this value, split evenly over the two timer terms (ℓ = 0). The simulator's
 /// timers fire on time, so its measured L is the 2 ms floor sum against the

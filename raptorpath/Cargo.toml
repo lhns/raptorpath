@@ -29,6 +29,9 @@ quinn-proto = "0.11"
 # client stays dual-stack exactly as `quinn::Endpoint::client` made it.
 socket2 = "0.6"
 rustls = { version = "0.23", features = ["ring"] }
+# HMAC-SHA256 and its constant-time verify for the rejoin proof (ADR-0085). Already in the tree through
+# rustls (0.17.14); the direct use is new.
+ring = "0.17"
 
 # TUN interface
 tun = { version = "0.7", features = ["async"] }
@@ -95,11 +98,19 @@ name = "fec_realworld_bench"
 harness = false
 
 [[test]]
+name = "f2_peer_symbol_size"
+required-features = ["test-seams"]
+
+[[test]]
 name = "f2_unframable_closes"
 required-features = ["test-seams"]
 
 [[test]]
 name = "f2_realtime_packed"
+required-features = ["test-seams"]
+
+[[test]]
+name = "f2_window_start_lost"
 required-features = ["test-seams"]
 
 [[test]]
@@ -144,6 +155,18 @@ required-features = ["sim", "test-seams"]
 
 [[test]]
 name = "sim_account_clean_link"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_idle_timeout"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_rejoin"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_rt_identity"
 required-features = ["sim", "test-seams"]
 
 [[test]]

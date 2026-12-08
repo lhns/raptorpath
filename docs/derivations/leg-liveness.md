@@ -121,6 +121,7 @@ Three engine facts follow from the code, independently of any link model:
   peer's arrivals on i stop, so the peer marks i dead H + (0–2) s later even if its own direction works. In s209
   the server marks leg 0 dead at 48.1 s because client-to-server is silent, and the client follows at 52.1 s
   although server-to-client delivers every packet.
+  *Observation (sim, rejoin-build, 2026-12-05): at an outage D = 2H the client's survival depends on what the congestion controller sends into the dead direction.* O1s c2s, N = 1, `auto`, blackout 20 s + D, seed 301: the server dies at 26.04 s and stops its reports (F1), the client's last arrival is at 24.04 s, so the client's liveness runs out at its first check after 30.04 s, about 32.0 s, which is exactly t_e at D = 12 = 2H. With stock BBR quinn keeps sending c2s datagrams into the dead window (about 38 per second), the first one after the blackout reaches the server at 32.002 s and the answer lands before the client's check (margin about 40 ms): only the server dies, with no swap. With `RWM_QUIC_CC=bbr_rs` (with or without the hand-off gate: the gate alone changes nothing) the c2s tx counter freezes from about 29 s, the server hears nothing at 32.0, and the client declares the leg dead and swaps. The freeze is the congestion window filling: with no acks from the dead direction quinn's bytes in flight reach `bbr_rs`'s model-sized window (479 KB, against 16.8 MB stock), and quinn holds ack-eliciting sends at `in_flight + bytes >= window` (quinn-proto `connection/mod.rs:596-611`; PTO probes bypass). Nothing collapses (bandwidth estimate constant, window back at 479 KB within 0.5 s of `t_e`, transmit counters equal to stock within about 1 % after 1 s). The earlier reading "flight 0" was a stale gauge (`hoff.qinfl` is written only on an ack end). The same cell at D = 8 s gives the same outcome under all three env variants and seeds 301-303 (server dies once at 26.04 s, active again within 0.03 s of t_e, no swap; the client's last-arrival age is 4.02 s at its first post-outage arrival, margin 1.98 s to H; server margin 1.96 s from its death verdict to t_e); D = 10 already fails under bbr_rs on 3 of 3 seeds (the server swaps), D = 12 and 14 fail with both ends swapping. The VM guard's O1s c2s cell is therefore D = 8 s (`rejoin-vm-guard-registration.md` section 5).
 - **(F2) A dead leg has no application traffic.** Revival needs an arrival, so it rides only on what quinn still
   sends: PTO probes at t₁·(2ʲ − 1) after the stall (RFC 9002 §6.2.1; quinn-proto `connection/mod.rs:1807`,
   backoff 2^pto_count). While the window is full of lost packets, everything else is blocked:
@@ -493,6 +494,24 @@ t_e + T_a (or hears its retried Initial sooner), and the next starts by t_e + T_
 RTT < T_a, the QUIC handshake completes, and each end reads the other's Handshake within 2·RTT. That read is an
 arrival (§8.2), so both ends are live by t_e + T_a + 2·RTT. At c8 that is 2.02 s.
 
+**Return time per side (accept-first).** The leg's two ends do not die together. The end that dies first stops
+sending on the leg (a dead leg gets no placement), so the other end's last arrival is the first end's verdict
+time and its own verdict follows H later (plus the phase of its report tick). Only the client dials, so:
+
+```
+d_dial    ≤  T_a + 2·RTT_i                      the client: its verdict to its revival (T_back), median 2 attempts
+d_accept  ≈  H + δ_tick + 2·RTT_i               the server, when it died first: its verdict to the client's first completed attempt
+          0 ≤ δ_tick < T_rep                    the phase between the two ends' report ticks
+```
+
+At c8 (RTT 87 ms) d_accept ≈ 6.2 s and d_dial ≈ 1.75-4 s. A pooled median over both ends' deaths is a mixture of the
+two clusters and is not a prediction of either; a screen reads the two sides separately. The measured sim rows
+agree: every client death is 6.02 s after the server's death on the same leg. The extra H is accepted for this round
+(decision, 2026-12-03: no wire signal tells the dialler earlier); the owner may buy it down later with a
+SESSION-token-bound "I am dead" datagram, which is a wire change and not this round's. The `[LIVE]` cadence is 2 s
+(it samples a leg's death and revival to the tick), so a dwell read from it carries up to one tick of quantization at
+each end.
+
 **In the sim chain** an attempt of T_a = 2 s is s = 3 chain steps (the three Initials). The first step into a
 running run is always lost, so P(dead after k attempts) = (1 − q)^(3k − 1): a median of 2 attempts (4 s).
 
@@ -604,6 +623,19 @@ Leg 0 throughout is the c8 leg 0 shape with no GE loss (t₁ = 47 ms); assertion
 | T11 | 2, 1 | N = 2: the client removes leg 0 through the path API mid-transfer. N = 1: the transfer ends normally | N = 2: the server ends leg 0 at once (PATH_REMOVED), with no death and no attempt; leg 1 carries on. N = 1: the client ends at the SESSION_END close, not T_end later; the server ends every leg (no death), stays up and refuses a later zero-proof client; no attempt | guards against re-dialling a removed leg or a finished session |
 | T13 | 1 | the client process is killed mid-transfer; a new client (zero token) is started 5 s later, and another at the killed client's last arrival + T_end + 2 s | both are refused (REFUSED) and exit: the server keeps one session per process, as today. Nothing re-dials on a fresh client's behalf | pins today's behaviour: the server never hands its session to an unauthenticated client |
 
+**Correction, 2026-12-03 (commit 3 sim, `raptorpath/tests/sim_rejoin.rs`): which rows are red on main.**
+- The table's "red on main" for T1, T2, T7 and T8 (N = 1) does not hold. On main the engine keeps sending
+  on a sole dead leg, so the first datagram after the outage is an arrival: for outages of 30 to 50 s the leg is
+  back 20 to 67 ms after the outage ends (client about 67 ms, server about 20 ms), not at quinn's next PTO.
+  T1, T2, T7 and T8 are therefore green guards, to keep passing once rejoin lands. They are not defect tests.
+- The N = 1 red rows are T1b (the clean end at T_end) and T11 (the normal end is not a death at the server).
+- At N = 2 the dead leg gets nothing (the scheduler sends only on the live leg) and never returns on main:
+  T3 is red, as designed.
+- T7 (server to client): the server never dies, because it keeps hearing the client's acks on the leg. Only the
+  client dies and returns, so T7 asserts the client's side alone.
+- T3's "cap back at W one tick after the return" is written but unproven: the leg never returns on main, so the
+  test is red at the earlier assertion.
+
 **What a death does to the store (T4's one outcome).**
 - A death clears `active` and the stats flag, nothing else (`scheduler/mod.rs:419–430`,
   `net/tasks/report.rs:161–166`).
@@ -651,7 +683,7 @@ comparisons in the engine have no test (CLAUDE.md); this design adds none.
 | P1 | candidate rows byte-identical to main up to the first death; rows with no death identical throughout | — | 200 / 200 | witness: any failure aborts |
 | P2 | rows with a death; also seeds with ≥ 1 death row (seeds are the independent unit) | **6–19 rows**: the low side is the calibrated closed form (0.028–0.069 per row → 6–14), the high side round 2's rate on this cell (FW, W 256–304: 5 of 52 rows → 19 per 200). Seeds 3–15 of 50 | the same rows (identical up to the death) | main outside 6–19: the calibration is REFUTED at this cell. Round 1 says it may over-predict, so a low count is the registered risk. |
 | P3 | share of deaths that never return, counting deaths with ≥ 30 s of row left (the rest censored); seeds reported | 0.50–0.71 per death (round 2: 0.65) | ≤ 0.10 | one-sided 95 % Clopper–Pearson bounds, n = deaths. Candidate HOLDS if its upper bound < 0.50 (it separates from main's band; 0 of 6 gives 0.39); REFUTED if its lower bound > 0.10; else NOT SHOWN. Main REFUTES the closed form if its upper bound < 0.50 or its lower bound > 0.71. Deaths of one seed share a loss stream, so these bounds are too narrow; the seed counts are reported beside them, and a main refutation carried by one seed is read as NOT SHOWN. At these counts "≤ 0.10" itself cannot be shown (0 of 10 still allows 0.26). n < 5 deaths: NOT SHOWN. |
-| P4 | median dead dwell (death to revival) | ≥ 12 s or censored | ≤ 4 s (2 attempts, §8.1) | REFUTED above 6 s; ≥ 5 deaths, else NOT SHOWN |
+| P4 | median dead dwell (death to revival) | ≥ 12 s or censored | ≤ 4 s (2 attempts, §8.1) | REFUTED above 6 s; ≥ 5 deaths, else NOT SHOWN. **Read per side from 2026-12-03** (§8.1 "Return time per side"): the registered 4 s is the dialling end's `d_dial`; the accepting end's is `H + δ_tick + 2·RTT` ≈ 6.2 s. The pooled median above was registered before that derivation and is scored as registered (REFUTED), with the per-side numbers beside it |
 | P5, P6 | scenario rows T1–T3, T7, T8 (c8): revival after t_e | late (next PTO) or never | ≤ 2.3 s | REFUTED on any row above; ≥ 3 rows, else NOT SHOWN |
 | P7 | harm: LATE goodput, paired by (W, seed), on death rows | — | ≥ main's in at least half the pairs, median paired change ≥ −5 % | REFUTED otherwise; ≥ 5 pairs, else NOT SHOWN |
 | P8 | rejoin bytes per dead-leg episode (dwell d, from death to revival or row end), c8 rows (L = T_a) | — | client→server ≤ 3 600 B · ⌈d/T_a⌉ + 6 000 B per completed rejoin (long run 1 800 B/s) and ≥ 1 200 B per attempt started (read from the sim trace for attempts that never reach 1-RTT); server→client before the address is validated ≤ 3× the client bytes received (anti-amplification), and reported in full | REFUTED if the client bound is exceeded on any row; the server's total is reported |

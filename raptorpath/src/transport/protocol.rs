@@ -98,11 +98,14 @@ fn bincode_options() -> impl Options {
 ///       variant keeps its place, so no later control tag is renumbered.
 ///   (c) `Handshake.symbol_size` is the sender's real symbol size (512 at
 ///       Realtime, 1200 at Bulk and Auto). Through v9 it was a constant 1200.
+/// v11: `Handshake` gains `session_token` (16 B) and `rejoin_proof` (32 B)
+///   (ADR-0085: session binding for leg rejoin); TLS early data is off. Only the
+///   Handshake layout changes; every other message is v10's.
 /// Both `Handshake::deserialize` and `WireMessage::deserialize` hard-refuse a
 /// version mismatch, so mixed versions fail cleanly at handshake instead of
 /// silently mis-parsing control traffic. (The compact DATA frame carries no
 /// version: a peer only ever sends it after a successful handshake.)
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 /// Magic bytes for wire format identification.
 pub const WIRE_MAGIC: [u8; 4] = *b"RPTQ";
 
@@ -296,12 +299,32 @@ fn parse_data_compact(data: &[u8]) -> Result<WireMessage, bincode::Error> {
 }
 
 /// Handshake message exchanged on connection.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// **v11 (ADR-0085):** `session_token` and `rejoin_proof` (48 B). The server's reply to a new session
+/// carries the token (once, never again, never logged); every other Handshake carries
+/// `rejoin_proof = HMAC(token, exporter)` and a zero token. An all-zero `rejoin_proof` means "new session".
+/// `Debug` redacts both.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Handshake {
     pub version: u32,
     pub max_block_size: u32,
     pub symbol_size: u16,
     pub path_id: u32,
+    pub session_token: [u8; 16],
+    pub rejoin_proof: [u8; 32],
+}
+
+impl std::fmt::Debug for Handshake {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Handshake")
+            .field("version", &self.version)
+            .field("max_block_size", &self.max_block_size)
+            .field("symbol_size", &self.symbol_size)
+            .field("path_id", &self.path_id)
+            .field("session_token", &if self.session_token == [0; 16] { "none" } else { "<redacted>" })
+            .field("rejoin_proof", &if self.rejoin_proof == [0; 32] { "none" } else { "<redacted>" })
+            .finish()
+    }
 }
 
 impl Handshake {
@@ -576,10 +599,12 @@ pub enum WireMessage {
 
 impl WireMessage {
     pub fn serialize(&self) -> Result<Vec<u8>, bincode::Error> {
-        let mut data = Vec::new();
+        // One exact-size allocation, serialized in place (no intermediate Vec).
+        let body = bincode::serialized_size(self)? as usize;
+        let mut data = Vec::with_capacity(WIRE_MAGIC.len() + 4 + body);
         data.extend_from_slice(&WIRE_MAGIC);
         data.extend_from_slice(&PROTOCOL_VERSION.to_be_bytes());
-        data.extend(bincode::serialize(self)?);
+        bincode::serialize_into(&mut data, self)?;
         Ok(data)
     }
 
@@ -811,8 +836,8 @@ mod tests {
     /// The version itself: pinned here and in the handshake test below so
     /// moving it is a deliberate two-line edit, never a silent bump.
     #[test]
-    fn protocol_version_is_ten() {
-        assert_eq!(PROTOCOL_VERSION, 10, "the wire version moved without its pin");
+    fn protocol_version_is_eleven() {
+        assert_eq!(PROTOCOL_VERSION, 11, "the wire version moved without its pin");
     }
 
     /// **The compact layout, byte by byte.** The v9 `path_seq` varint sits
@@ -896,17 +921,17 @@ mod tests {
         );
     }
 
-    /// The handshake refuses a mismatch, pinned at v10 -- so a v9 peer (whose
-    /// Realtime symbols are BE-packed and whose `WindowStart` carries the
-    /// `packed` flag) and a v8 peer fail cleanly and loudly at the handshake
+    /// The handshake refuses a mismatch, pinned at v11 -- so a v10 peer (whose
+    /// Handshake has no token or proof, ADR-0085), a v9 peer (BE-packed Realtime
+    /// symbols) and a v8 peer fail cleanly and loudly at the handshake
     /// instead of mis-parsing traffic.
     #[test]
-    fn handshake_refuses_an_old_peer_at_v10() {
-        let hs = Handshake { version: PROTOCOL_VERSION, max_block_size: 64, symbol_size: 1200, path_id: 0 };
+    fn handshake_refuses_an_old_peer_at_v11() {
+        let hs = test_handshake();
         let good = hs.serialize().unwrap();
-        assert_eq!(u32::from_be_bytes(good[4..8].try_into().unwrap()), 10);
+        assert_eq!(u32::from_be_bytes(good[4..8].try_into().unwrap()), 11);
         assert!(Handshake::deserialize(&good).is_ok());
-        for old in [9u32, 8] {
+        for old in [10u32, 9, 8] {
             let mut stale = good.clone();
             stale[4..8].copy_from_slice(&old.to_be_bytes());
             let e = Handshake::deserialize(&stale).unwrap_err().to_string();
@@ -916,6 +941,98 @@ mod tests {
             d[4..8].copy_from_slice(&old.to_be_bytes());
             assert!(WireMessage::deserialize(&d).is_err(), "v{old} control must be refused");
         }
+    }
+
+    /// `serialize` (one sized allocation, `serialize_into`) emits exactly the bytes of the original
+    /// (`bincode::serialize` into a header-prefixed Vec), with no spare capacity.
+    #[test]
+    fn serialize_bytes_equal_the_two_pass_encoding() {
+        fn legacy(m: &WireMessage) -> Vec<u8> {
+            let mut data = Vec::new();
+            data.extend_from_slice(&WIRE_MAGIC);
+            data.extend_from_slice(&PROTOCOL_VERSION.to_be_bytes());
+            data.extend(bincode::serialize(m).unwrap());
+            data
+        }
+        let batch = SymbolBatch::new(
+            vec![sym(5, 9, false, FecBackend::Rlc, 1200), sym(5, 10, true, FecBackend::RaptorQ, 3)],
+            123_456,
+            (77, 3),
+            2,
+        )
+        .with_eta(900);
+        let msgs = [
+            WireMessage::Data(batch),
+            WireMessage::Control(ControlMessage::Shutdown),
+            WireMessage::Control(ControlMessage::WindowStart { backend: FecBackend::Rlc }),
+            WireMessage::Control(ControlMessage::RepairRequest { spans: vec![(1, 2, 3), (u64::MAX, 7, 9)], cause: 4 }),
+            WireMessage::Control(ControlMessage::GenerationDeficit { deficits: vec![(0, 3), (64, 1)] }),
+        ];
+        for m in &msgs {
+            let (new, old) = (m.serialize().unwrap(), legacy(m));
+            assert_eq!(new, old, "{m:?}");
+            assert_eq!(new.capacity(), new.len(), "the size pass is exact");
+        }
+    }
+
+    fn test_handshake() -> Handshake {
+        Handshake {
+            version: PROTOCOL_VERSION,
+            max_block_size: 64,
+            symbol_size: 1200,
+            path_id: 0,
+            session_token: [0; 16],
+            rejoin_proof: [0; 32],
+        }
+    }
+
+    /// **The v11 Handshake, byte by byte** (golden): magic, version, then bincode fixint fields in
+    /// declaration order, the token and the proof as bare arrays (no length prefix): 8 + 14 + 48 B.
+    /// A v10 Handshake is the first 22 bytes. Re-captured for the v11 layout (ADR-0085).
+    #[test]
+    fn handshake_golden_bytes_v11() {
+        let hs = Handshake {
+            version: PROTOCOL_VERSION,
+            max_block_size: 65536,
+            symbol_size: 1200,
+            path_id: 3,
+            session_token: core::array::from_fn(|i| 0xA0 + i as u8),
+            rejoin_proof: core::array::from_fn(|i| 0x10 + i as u8),
+        };
+        let bytes = hs.serialize().unwrap();
+        let mut want: Vec<u8> = Vec::new();
+        want.extend_from_slice(b"RPTQ");
+        want.extend_from_slice(&11u32.to_be_bytes());
+        want.extend_from_slice(&11u32.to_le_bytes()); // body `version` (bincode fixint, little-endian)
+        want.extend_from_slice(&65536u32.to_le_bytes());
+        want.extend_from_slice(&1200u16.to_le_bytes());
+        want.extend_from_slice(&3u32.to_le_bytes());
+        want.extend((0..16u8).map(|i| 0xA0 + i));
+        want.extend((0..32u8).map(|i| 0x10 + i));
+        assert_eq!(bytes, want);
+        assert_eq!(bytes.len(), 8 + 14 + 48);
+        let back = Handshake::deserialize(&bytes).unwrap();
+        assert_eq!(back.session_token, hs.session_token);
+        assert_eq!(back.rejoin_proof, hs.rejoin_proof);
+        assert_eq!(back.path_id, 3);
+    }
+
+    /// A truncated v11 Handshake (a v10 body under a v11 header) is refused, never mis-read.
+    #[test]
+    fn handshake_without_token_and_proof_is_refused() {
+        let good = test_handshake().serialize().unwrap();
+        assert!(Handshake::deserialize(&good[..good.len() - 48]).is_err());
+    }
+
+    /// `Debug` never prints the token or the proof (ADR-0085: the token is never logged).
+    #[test]
+    fn handshake_debug_redacts_the_secrets() {
+        let mut hs = test_handshake();
+        hs.session_token = [0xAB; 16];
+        hs.rejoin_proof = [0xCD; 32];
+        let s = format!("{hs:?}");
+        assert!(!s.contains("171") && !s.to_lowercase().contains("ab") && !s.contains("205"), "{s}");
+        assert!(s.contains("redacted"));
     }
 
     /// **v10 `WindowStart { backend }` round-trips, and its body is the

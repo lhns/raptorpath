@@ -1042,10 +1042,16 @@ fn hoff_line_prints_the_window_gauges_only_when_armed() {
 #[test]
 fn the_probe_publishes_flight_counters_and_leaves_qwin_alone() {
     let o = flat(include_str!("../transport/io_owner.rs"));
-    assert!(o.contains("h.qacked.fetch_add(bytes,Relaxed)"));
-    assert!(o.contains("h.qsent.fetch_add(bytes,Relaxed)"));
-    assert!(o.contains("h.qlost.fetch_add(lost_bytes,Relaxed)"));
-    assert_eq!(o.matches("h.qwin.store(").count(), 1, "qwin stays on the ACK cadence");
+    // Each call counts through `RouteProbe::count` into the gauge (current controller) or its pre-swap tally.
+    assert!(o.contains("self.count(bytes,|p|&mutp.acked,|h|&h.qacked)"));
+    assert!(o.contains("self.count(bytes,|p|&mutp.sent,|h|&h.qsent)"));
+    assert!(o.contains("self.count(lost_bytes,|p|&mutp.lost,|h|&h.qlost)"));
+    assert!(o.contains("q(h).fetch_add(n,Relaxed)"));
+    // The ACK cadence's store, and `begin_generation`'s reset to 0 at a swap (the old connection's window must not
+    // outlive it; the gate reads cwnd while it is 0). Nothing else writes it.
+    let code = o.split("#[cfg(test)]").next().unwrap();
+    assert_eq!(code.matches("h.qwin.store(").count(), 2, "qwin stays on the ACK cadence, plus the swap's reset");
+    assert!(code.contains("h.qwin.store(0,Relaxed)"));
     let h = flat(include_str!("hoff.rs"));
     assert!(h.contains("qacked:h.qacked.load(Relaxed)"));
 }
@@ -1059,7 +1065,7 @@ fn the_probe_publishes_flight_counters_and_leaves_qwin_alone() {
 #[test]
 fn the_decision_read_loads_its_inputs_only_and_agrees_with_the_full_read() {
     use std::sync::atomic::Ordering::Relaxed;
-    let v = crate::transport::io_owner::PathView::new(0, "client", "main".to_string());
+    let v = crate::transport::io_owner::PathView::new(0, "client");
     let h = &v.hoff;
     h.staged.store(1100, Relaxed);
     h.staged_bytes.store(1100 * 1233, Relaxed);
@@ -1103,7 +1109,7 @@ fn per_decision_sites_use_the_lean_read_and_the_turn_sites_the_full_one() {
 #[test]
 #[ignore]
 fn ns_per_read_decision_against_full() {
-    let v = crate::transport::io_owner::PathView::new(0, "client", "main".to_string());
+    let v = crate::transport::io_owner::PathView::new(0, "client");
     let n = 2_000_000u32;
     let t = std::time::Instant::now();
     let mut s = 0u64;
@@ -1255,14 +1261,17 @@ fn gauge_only_work_is_wired_behind_diag() {
     let m = flat(include_str!("mod.rs"));
     assert!(m.contains("hg.set_gauges(pol.diag_on);"));
     let o = flat(include_str!("../transport/io_owner.rs"));
-    for w in ["ifh.gauge{h.qsent.fetch_add(", "ifh.gauge{h.qacked.fetch_add(", "ifh.gauge{h.qlost.fetch_add(", "ifh.on{h.qwin.store(self.inner.window(),Relaxed);}ifh.gauge{h.qinfl.store("] {
+    // The byte counters count through `RouteProbe::count`, whose first line is the `gauge` gate.
+    assert!(o.contains("leth=&self.view.hoff;if!h.gauge{return;}"));
+    for w in ["self.count(bytes,|p|&mutp.sent,|h|&h.qsent)", "self.count(bytes,|p|&mutp.acked,|h|&h.qacked)", "self.count(lost_bytes,|p|&mutp.lost,|h|&h.qlost)", "ifh.on{h.qwin.store(self.inner.window(),Relaxed);}ifh.gauge{h.qinfl.store("] {
         assert!(o.contains(w), "{w}");
     }
     assert!(o.contains("ifview.hoff.gauge{view.hoff.timer_wakes.fetch_add(1,Relaxed);}"));
     assert!(o.contains("ifview.hoff.gauge&&crate::net::hoff_gate::timer_wake_idle(timer_fired,full)"));
     assert!(o.contains("iflet(Some(t),true)=(t_work,view.hoff.gauge){"));
-    assert!(o.contains("ifself.route_obs{ifself.view.owner_thread.load(Relaxed)==thread_token()"));
-    assert!(o.contains("hoff:HoffCounters::new(crate::gates::get().hoff_gate,crate::gates::get().diag)"));
+    assert!(o.contains("ifself.route_obs&&self.current(){ifself.view.owner_thread.load(Relaxed)==thread_token()"));
+    assert!(o.contains("hoff:HoffCounters::new(gate,diag)"));
+    assert!(o.contains("Self::with_gates(path,side,crate::gates::get().hoff_gate,crate::gates::get().diag)"));
     let q = flat(include_str!("../transport/quic.rs"));
     assert!(q.contains("g.rtobs||g.diag||g.hoff_gate,g.rtobs||g.diag,symbol_size"), "the gate alone does not count the driver witness");
 }
@@ -1475,7 +1484,7 @@ fn f1_is_wired_behind_its_arm() {
     assert!(g.contains("letmutins=ifself.gauges{self.read_all()}else{self.read_decisions()};"), "F1 alone reads the decision's inputs at the end");
     let o = flat(include_str!("../transport/io_owner.rs"));
     assert!(o.contains("lettimer_wanted=crate::gates::get().hoff_timer_wanted;"));
-    assert!(o.contains("crate::net::hoff_gate::owner_armed(timer_wanted,view.hoff.wanted.load(Relaxed)),"));
+    assert!(o.contains("crate::net::hoff_gate::owner_armed(timer_wanted,view.hoff.wanted.load(Relaxed))&&!gen_lost,"), "one composed arming condition: the F1 arm and a lost generation (C1)");
     assert!(o.contains("IoCmd::Nudge=>dirty=true,"), "a nudge publishes a stale view before the timer arms");
     assert!(o.contains("ifstd::mem::take(&muts.nudge)&&s.data.is_empty()&&s.ctrl.is_empty(){let_=s.io.tx.send(IoCmd::Nudge).await;}"));
 }
@@ -1492,7 +1501,7 @@ fn f1_is_wired_behind_its_arm() {
 fn gate_cpu_host_bench() {
     use crate::transport::io_owner::PathView;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-    let views: Vec<(u32, Arc<PathView>)> = (0..2u32).map(|id| (id, PathView::new(id, "client", "main".to_string()))).collect();
+    let views: Vec<(u32, Arc<PathView>)> = (0..2u32).map(|id| (id, PathView::new(id, "client"))).collect();
     for (_, v) in &views {
         v.hoff.qwin.store(280_000, Relaxed);
         v.hoff.staged.store(1000, Relaxed);

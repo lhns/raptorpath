@@ -185,7 +185,23 @@ pub fn system_time() -> std::time::SystemTime {
     std::time::SystemTime::now()
 }
 
-/// The server config for one certificate: quinn `with_single_cert`, or under
+/// The server's TLS config: TLS 1.3 only, no client auth, and early data OFF
+/// (`max_early_data_size = 0`, ADR-0085 decision 4). quinn's own default accepts 0-RTT (`u32::MAX`); a
+/// Handshake is read only after the QUIC handshake completes with 1-RTT keys.
+pub fn server_tls(
+    provider: std::sync::Arc<rustls::crypto::CryptoProvider>,
+    cert_chain: Vec<rustls::pki_types::CertificateDer<'static>>,
+    key: rustls::pki_types::PrivateKeyDer<'static>,
+) -> Result<rustls::ServerConfig, rustls::Error> {
+    let mut tls = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_no_client_auth()
+        .with_single_cert(cert_chain, key)?;
+    tls.max_early_data_size = 0;
+    Ok(tls)
+}
+
+/// The server config for one certificate: the ring provider with early data off, or under
 /// an active simulation the seeded one (`sim::server_config`: seeded rustls
 /// random, seeded NEW_TOKEN key, virtual token time).
 #[inline(always)]
@@ -197,5 +213,22 @@ pub fn server_config(
     if sim_active() {
         return crate::sim::server_config(cert_chain, key);
     }
-    quinn::ServerConfig::with_single_cert(cert_chain, key)
+    let tls = server_tls(std::sync::Arc::new(rustls::crypto::ring::default_provider()), cert_chain, key)?;
+    let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)
+        .map_err(|e| rustls::Error::General(e.to_string()))?;
+    Ok(quinn::ServerConfig::with_crypto(std::sync::Arc::new(crypto)))
+}
+
+/// A session token (ADR-0085 decision 1): 128 bits from the OS CSPRNG, or under an active simulation
+/// its own seeded stream (`sim::session_token`), so no shared stream is drawn from.
+#[inline(always)]
+pub fn session_token() -> [u8; 16] {
+    #[cfg(feature = "sim")]
+    if sim_active() {
+        return crate::sim::session_token();
+    }
+    use ring::rand::SecureRandom;
+    let mut t = [0u8; 16];
+    ring::rand::SystemRandom::new().fill(&mut t).expect("OS CSPRNG");
+    t
 }

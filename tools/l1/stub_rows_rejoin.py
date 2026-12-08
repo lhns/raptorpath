@@ -116,6 +116,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
         death.pop(first, None)
     if "cnodie" in d:      # O2s on the VM: the restore precedes the client's verdict, the client never dies (no [RJ] death, np_act never drops)
         death.pop("c", None)
+    if "c2sdial" in d and stage == "o1s" and direction == "c2s":      # amendment 1 (rehearsal rj3r S' s715): the old connection misses its PTO rung, the client dies after its own H of silence
+        death["c"] = restore + (1.2 if "c2searly" in d else 5.3)      # (or too early: c2searly) and dials; both ends back by the client's swap 31 ms later, the server's read on its 2 s cadence
+        back = {"c": death["c"] + 0.05, "s": death["c"] + 0.05}
     if "s2cdeath" in d and stage == "o1s" and direction == "s2c":      # O1s s2c at D = 12: the server dies too (4 s after the client's verdict), once, and returns after the restore
         death["s"] = death["c"] + 4.0
     end = row_end if row_end is not None else (15.0 if "early" in d else (28.0 if "early2" in d else (45.0 if "short" in d else (restore + 6.0 if "died" in d else (onset + 25.0 if "diedin" in d else 112.0)))))
@@ -239,6 +242,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
         blk = []
     if "c" in death:      # the engine's own death-verdict line (the scorer's phase reads it with the injector's restore stamp)
         cli.append(datetime.datetime.fromtimestamp(W0 + death["c"], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ") + "  WARN raptorpath::scheduler: path timed out \u2014 marking inactive path_id=0")
+    for e, lg in (("c", cli), ("s", srv)):      # the engine's own recovery line at each end that came back (registration 3 reads the return from it)
+        if death.get(e) is not None and back.get(e) is not None and "noback" not in d:
+            lg.append(datetime.datetime.fromtimestamp(W0 + back[e], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ") + "  INFO raptorpath::scheduler: path recovered — marking active path_id=0")
     summ = ('{"bytes":82500000,"dnf":1,"hint":"%s","proto":"rp-native","runs":1,"summary":true}' if "dnf" in d else
             '{"bytes":82500000,"dnf":0,"hint":"%s","max_s":%s,"mean_mbps":5.9,"mean_s":%s,"median_s":%s,"min_s":%s,"proto":"rp-native","runs":1,"stdev_s":0.0,"summary":true}')
     hint = pr.STAGE_HINT[stage]

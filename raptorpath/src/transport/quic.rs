@@ -2,7 +2,8 @@
 //!
 //! Each path gets its own QUIC connection. We use:
 //! - DATAGRAM frames for symbol data (unreliable, low overhead)
-//! - A bidirectional stream for control messages (reliable)
+//! - A bidirectional stream for the handshake, and one unidirectional stream
+//!   per reliable control message
 //!
 //! TLS modes:
 //! - Default: self-signed cert, skip verification (dev/testing)
@@ -13,6 +14,7 @@ use super::io_owner::{
 };
 use super::l0_netem::L0Netem;
 use super::rcvbuf::{self, RcvbufGrant};
+use super::session::Session;
 use super::protocol::{ControlMessage, SymbolBatch, WireMessage};
 use crate::scheduler::PathId;
 use dashmap::DashMap;
@@ -225,9 +227,11 @@ fn quic_cc_factory(
     }
 }
 
-/// How long a QUIC connection may be silent before quinn closes it. This is
-/// quinn 0.11's default (30 s), made explicit so the dead-peer fail-fast
-/// bound can cite it; no behaviour change.
+/// The default `quic_idle_timeout`: how long a QUIC connection may be silent
+/// before quinn closes it. quinn 0.11's own default (30 s), explicit so the
+/// dead-peer fail-fast bound can cite it. Each end sets its own from the
+/// `quic_idle_timeout` config option; quinn closes at the minimum of the two
+/// (RFC 9000 §10.1), and the client's own value is T_end (ADR-0085 item 8).
 pub const QUIC_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// quinn's datagram send buffer, bytes. The I/O owner compares
@@ -288,13 +292,23 @@ pub struct QuicTransport {
     gauge: bool,
     /// The local source-symbol size, announced in every path's handshake (v10).
     symbol_size: u16,
+    /// This end's declared QUIC idle timeout (`quic_idle_timeout`), set on
+    /// every endpoint's transport config; on the client it is T_end.
+    idle_timeout: Duration,
     /// The size the peer's initial paths announced (0 until
     /// [`Self::set_peer_symbol_size`]); a path added at runtime must match it.
     peer_symbol_size: std::sync::atomic::AtomicU16,
-    /// Notified by any owner whose connection is lost (see
-    /// [`QuicTransport::all_connections_lost`]).
+    /// Notified by any owner whose connection is lost and by `end_session` (see
+    /// [`QuicTransport::session_end`]).
     lost: Arc<tokio::sync::Notify>,
+    /// Why the session ended, when the report tick says so (T_end).
+    end_reason: Arc<parking_lot::Mutex<Option<String>>>,
+    /// The session token and the refusal count (ADR-0085), shared by every path's owner.
+    session: Arc<Session>,
 }
+
+/// The longest `end_all` waits for every owner's flush: the owners' own cap plus a margin.
+const END_ALL_WAIT: Duration = Duration::from_millis(io_owner::END_FLUSH_CAP.as_millis() as u64 + 500);
 
 impl QuicTransport {
     /// Create a new transport with endpoints bound to the given addresses.
@@ -310,11 +324,30 @@ impl QuicTransport {
         pin_cert_path: Option<&Path>,
         symbol_size: u16,
     ) -> anyhow::Result<Self> {
+        Self::with_idle_timeout(bind_addrs, is_server, pin_cert_path, symbol_size, QUIC_IDLE_TIMEOUT).await
+    }
+
+    /// [`Self::new`] with this end's declared QUIC idle timeout.
+    pub async fn with_idle_timeout(
+        bind_addrs: &[SocketAddr],
+        is_server: bool,
+        pin_cert_path: Option<&Path>,
+        symbol_size: u16,
+        idle_timeout: Duration,
+    ) -> anyhow::Result<Self> {
         let g = crate::gates::get();
         // The gate alone installs the probe for its window read (`qwin`); the
         // driver-thread witness counts only under the instruments.
-        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, g.rtobs || g.diag || g.hoff_gate, g.rtobs || g.diag, symbol_size)
-            .await
+        Self::new_with_probe(
+            bind_addrs,
+            is_server,
+            pin_cert_path,
+            g.rtobs || g.diag || g.hoff_gate,
+            g.rtobs || g.diag,
+            symbol_size,
+            idle_timeout,
+        )
+        .await
     }
 
     /// [`Self::new`] with an explicit routing-probe switch (a test arms it
@@ -325,8 +358,9 @@ impl QuicTransport {
         pin_cert_path: Option<&Path>,
         route_probe: bool,
         symbol_size: u16,
+        idle_timeout: Duration,
     ) -> anyhow::Result<Self> {
-        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, route_probe, route_probe, symbol_size).await
+        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, route_probe, route_probe, symbol_size, idle_timeout).await
     }
 
     /// [`Self::new_probed`] with the driver-thread witness switched apart from
@@ -338,6 +372,7 @@ impl QuicTransport {
         route_probe: bool,
         route_obs: bool,
         symbol_size: u16,
+        idle_timeout: Duration,
     ) -> anyhow::Result<Self> {
         let pinned_cert_hash = pin_cert_path
             .map(|p| load_pinned_cert_hash(p))
@@ -376,8 +411,11 @@ impl QuicTransport {
             route_obs,
             gauge: crate::gates::get().rtobs,
             symbol_size,
+            idle_timeout,
             peer_symbol_size: std::sync::atomic::AtomicU16::new(0),
             lost: Arc::new(tokio::sync::Notify::new()),
+            end_reason: Arc::new(parking_lot::Mutex::new(None)),
+            session: Arc::new(Session::default()),
         };
         for (i, addr) in bind_addrs.iter().enumerate() {
             t.spawn_path(i as PathId, *addr).await?;
@@ -389,7 +427,7 @@ impl QuicTransport {
     /// bound the path's endpoint there.
     async fn spawn_path(&self, path_id: PathId, bind_addr: SocketAddr) -> anyhow::Result<()> {
         let side = if self.is_server { "server" } else { "client" };
-        let view = PathView::new(path_id, side, "main".to_string());
+        let view = PathView::new(path_id, side);
         let mut cc = Self::cc_factory_for_path(
             self.cc_passthrough,
             &self.cc_windows,
@@ -403,7 +441,7 @@ impl QuicTransport {
             });
         }
         let (server_config, client_config) = if self.is_server {
-            let (server_config, cert_der) = Self::generate_self_signed_config(cc)?;
+            let (server_config, cert_der) = Self::generate_self_signed_config(cc, self.idle_timeout)?;
             // Log the server cert fingerprint so the user can pin it on the client
             let fingerprint = sha256_fingerprint(&cert_der[0]);
             info!(addr = %bind_addr, path_id, fingerprint = %hex::encode(fingerprint),
@@ -411,7 +449,7 @@ impl QuicTransport {
             (Some(server_config), None)
         } else {
             info!(addr = %bind_addr, path_id, "client endpoint bound");
-            (None, Some(Self::make_client_config(self.pinned_cert_hash, cc)))
+            (None, Some(Self::make_client_config(self.pinned_cert_hash, cc, self.idle_timeout)))
         };
         let (tx, cmd_rx) = mpsc::channel(io_owner::IO_CHANNEL_DEPTH);
         let (bound_tx, bound_rx) = tokio::sync::oneshot::channel();
@@ -430,6 +468,7 @@ impl QuicTransport {
             deep: crate::task_obs::deep(),
             lost: self.lost.clone(),
             symbol_size: self.symbol_size,
+            session: self.session.clone(),
         };
         let side = if self.is_server { "server" } else { "client" };
         self.rt
@@ -442,6 +481,40 @@ impl QuicTransport {
         self.rcvbuf_grants.insert(path_id, grant);
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
         Ok(())
+    }
+
+    /// The engine's side of a verified rejoin (ADR-0085 item 6): `stamp(path, wall_us)` records the verified
+    /// Handshake read as an arrival; `revive(path)` wakes the sender after a death. Stamps taken before the
+    /// call (the initial paths') are replayed.
+    pub(crate) fn set_engine_hooks(
+        &self,
+        stamp: Arc<dyn Fn(u32, u64) + Send + Sync>,
+        revive: Arc<dyn Fn(u32) + Send + Sync>,
+        ended: Arc<dyn Fn(u32) + Send + Sync>,
+    ) {
+        self.session.set_hooks(stamp, revive, ended);
+    }
+
+    /// Hold the session `other` holds. For tests that stand several servers in for one: a runtime path's proof
+    /// verifies only at a server that has the session (ADR-0085), and one server announces one symbol size.
+    #[cfg(any(test, feature = "test-seams"))]
+    #[doc(hidden)]
+    pub fn use_session_of(&self, other: &QuicTransport) {
+        if let Some(t) = other.session.token() {
+            let _ = self.session.establish(t);
+        }
+    }
+
+    /// Connections this end refused as a SERVER (a stranger's, ADR-0085): zero proof while a session exists, a
+    /// bad proof, a malformed or missing Handshake. Zero on a client (a client's own refusals are connect errors).
+    pub fn refused_handshakes(&self) -> u64 {
+        self.session.refused()
+    }
+
+    /// This end's declared QUIC idle timeout. On the client it is T_end, the
+    /// silence after which the session ends (ADR-0085 item 8).
+    pub fn idle_timeout(&self) -> Duration {
+        self.idle_timeout
     }
 
     /// The path's owner handle (a cold lookup: producers cache it).
@@ -535,6 +608,17 @@ impl QuicTransport {
     /// owner poll under `RWM_COPA_WIRE`, every `VIEW_REFRESH` otherwise).
     pub fn wire_rtt(&self, path_id: PathId) -> Option<std::time::Duration> {
         self.view(path_id)?.rtt()
+    }
+
+    /// Mirror every leg's wire RTT into `sched` (see
+    /// `Scheduler::mirror_wire_rtts`) through the producer's cached path
+    /// views: the map is read only when the path epoch moved, not per call.
+    pub(crate) fn mirror_wire_rtts(&self, out: &mut TxBatch, sched: &mut crate::scheduler::Scheduler) {
+        let epoch = self.epoch.load(std::sync::atomic::Ordering::Acquire);
+        out.refresh_views(epoch, || {
+            self.paths.iter().map(|e| (*e.key(), e.value().view.clone())).collect()
+        });
+        sched.mirror_wire_rtts(|id| out.cached_wire_rtt(id));
     }
 
     /// Quinn-level DATAGRAM frame counters for `path_id`:
@@ -695,10 +779,14 @@ impl QuicTransport {
             anyhow::bail!("path {path_id}: no peer symbol size is stored yet (the initial paths are not reconciled)");
         }
         self.spawn_path(path_id, bind_addr).await?;
-        let size = if let Some(peer) = peer_addr {
-            self.connect(path_id, peer).await?
-        } else {
-            self.accept(path_id).await?
+        // A failed connect or accept leaves a spawned owner and a registered leg: remove them, so the id and the
+        // address are free again.
+        let size = match if let Some(peer) = peer_addr { self.connect(path_id, peer).await } else { self.accept(path_id).await } {
+            Ok(size) => size,
+            Err(e) => {
+                self.remove_path(path_id);
+                return Err(e);
+            }
         };
         // ... and refuse a path that announces another.
         if size != established {
@@ -710,24 +798,32 @@ impl QuicTransport {
         Ok(())
     }
 
-    /// Resolves once every current path's QUIC connection is lost (quinn
-    /// closed it: idle timeout, reset, peer close), with each path's reason.
-    /// One lost path while another lives is NOT lost: multipath must outlive
-    /// a single path's death. Paths removed by `remove_path` do not count;
-    /// a transport with no path is never "lost".
-    pub async fn all_connections_lost(&self) -> String {
+    /// Resolves when the session is over (the dialling end; ADR-0085 item 8, owner-loop §3.8): the report tick
+    /// found no arrival on any leg for T_end (`end_session`), or every current leg's current generation ended
+    /// by PATH_REMOVED or SESSION_END. It replaces `all_connections_lost`: every leg's QUIC connection dying
+    /// is a death, no longer an end, since the dialler is still trying until T_end. Paths removed by
+    /// `remove_path` do not count; a transport with no path never ends.
+    pub async fn session_end(&self) -> String {
         loop {
-            // Enable before checking, so a loss between the check and the
-            // await still wakes us.
+            // Enable before checking, so an event between the check and the await still wakes us.
             let notified = self.lost.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
+            if let Some(r) = self.end_reason.lock().clone() {
+                return r;
+            }
             let mut reasons = Vec::new();
             let mut all = !self.paths.is_empty();
             for p in self.paths.iter() {
                 match p.value().view.conn_lost() {
-                    Some(r) => reasons.push(format!("path {}: {r}", p.key())),
-                    None => {
+                    // SESSION_END is sent by each of the peer's owners but says the peer's session is over: one
+                    // leg reading it ends ours, whatever state the other legs are in (a dead leg would otherwise
+                    // keep dialling until T_end). PATH_REMOVED is per leg: all legs must have read an end.
+                    Some(r) if r.kind == io_owner::LostKind::Closed(io_owner::CloseCode::SessionEnd) => {
+                        return format!("path {}: {}", p.key(), r.reason);
+                    }
+                    Some(r) if r.kind.class() == io_owner::LossClass::Ended => reasons.push(format!("path {}: {}", p.key(), r.reason)),
+                    _ => {
                         all = false;
                         break;
                     }
@@ -739,6 +835,93 @@ impl QuicTransport {
             }
             notified.await;
         }
+    }
+
+    /// End the session with `reason` (the first call wins): T_end, from the report tick.
+    pub fn end_session(&self, reason: String) {
+        let mut r = self.end_reason.lock();
+        if r.is_none() {
+            *r = Some(reason);
+            drop(r);
+            self.lost.notify_waiters();
+        }
+    }
+
+    /// The engine's level for a leg, to its owner (`IoCmd::Liveness`): sent to the dialling end every report tick while the leg is
+    /// dead and to the accepting end once at the death, and to both once when it is live again. Never blocks. Returns whether the owner's channel took it: the caller
+    /// records an edge as told only then, and retries on the next tick otherwise.
+    /// `gen` is the leg's generation ([`Self::leg_generation`]) read BEFORE the engine's level it tags, so a swap
+    /// between the two reads leaves the tag older, never newer; the owner drops a `dead` older than its generation.
+    pub fn leg_liveness(&self, path_id: PathId, dead: bool, gen: u64) -> bool {
+        self.paths.get(&path_id).is_some_and(|p| p.tx.try_send(IoCmd::Liveness { dead, gen }).is_ok())
+    }
+
+    /// The connection generation `path_id`'s owner serves (0 until its first swap).
+    pub fn leg_generation(&self, path_id: PathId) -> u64 {
+        self.view(path_id).map_or(0, |v| v.generation())
+    }
+
+    /// The `[RJ]` readout's body, or `None` while no leg has seen a rejoin event (a death, a second generation, an
+    /// `Incoming` after the first, a refusal): per leg `gen`, `deaths`, `attempts`, `abandoned`, `rj_bytes`, `swaps`, `swap_live`, `incomings`, `drained`,
+    /// `unread_dropped`, `cands` (the most rejoin candidates held at once), `displaced` (candidates given up at the
+    /// bound), then the process's `refused`.
+    pub fn rejoin_readout(&self) -> Option<String> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut ids: Vec<PathId> = self.paths.iter().map(|p| *p.key()).collect();
+        ids.sort_unstable();
+        let refused = self.refused_handshakes();
+        let mut any = refused > 0;
+        let mut s = String::new();
+        for id in ids {
+            let Some(p) = self.paths.get(&id) else { continue };
+            let (v, c) = (&p.view, &p.view.ctr);
+            let g = v.generation();
+            // Printed from the first death, even if every attempt fails: a leg that never comes back is the
+            // case the readout is for.
+            any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0;
+            s.push_str(&format!(
+                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{}",
+                c.rj_deaths.load(Relaxed),
+                c.rj_attempts.load(Relaxed),
+                c.rj_abandoned.load(Relaxed),
+                c.rj_bytes.load(Relaxed),
+                c.swaps.load(Relaxed),
+                c.swap_live.load(Relaxed),
+                c.incomings.load(Relaxed),
+                c.gen_drained.load(Relaxed),
+                c.gen_unread_dropped.load(Relaxed),
+                c.rj_cands_max.load(Relaxed),
+                c.rj_displaced.load(Relaxed),
+            ));
+        }
+        any.then(|| format!("{s} refused={refused}"))
+    }
+
+    /// The engine's exit (owner-loop §3.8): every leg's owner closes its pending attempt first, then its
+    /// connection, with SESSION_END, and flushes its endpoint (`wait_idle`, capped at `END_FLUSH_CAP`). Waits for
+    /// each owner's ack that the flush is done, at most `END_ALL_WAIT` in all, so the CLOSE frames leave before
+    /// the process does.
+    pub async fn end_all(&self) {
+        let mut sends = Vec::new();
+        for p in self.paths.iter() {
+            let (ack, done) = tokio::sync::oneshot::channel();
+            sends.push((p.value().tx.clone(), ack, done));
+        }
+        // A full command channel waits for room (inside the same END_ALL_WAIT bound): the owner is saturated,
+        // not gone, and the command must reach it or the peer reads a death after H instead of the end.
+        let all = async {
+            // Every owner gets its command first so the flushes run side by side, then the acks are collected.
+            let mut acks = Vec::new();
+            for (tx, ack, done) in sends {
+                if tx.send(IoCmd::EndSession { ack }).await.is_ok() {
+                    acks.push(done);
+                }
+            }
+            for d in acks {
+                let _ = d.await; // a dropped ack: the owner is gone
+            }
+        };
+        let _ = tokio::time::timeout(END_ALL_WAIT, all).await;
     }
 
     /// Remove a path at runtime: its owner closes the connection and ends.
@@ -985,6 +1168,7 @@ impl QuicTransport {
 
     pub(super) fn generate_self_signed_config(
         cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
+        idle_timeout: Duration,
     ) -> anyhow::Result<(ServerConfig, Vec<CertificateDer<'static>>)> {
         let cert = crate::clock::self_signed(vec!["raptorpath".into()])?;
         let cert_der = CertificateDer::from(cert.cert);
@@ -999,7 +1183,7 @@ impl QuicTransport {
         let transport = Arc::get_mut(&mut server_config.transport).unwrap();
         transport.max_concurrent_bidi_streams(100u32.into());
         transport.max_concurrent_uni_streams(100u32.into());
-        transport.max_idle_timeout(Some(QUIC_IDLE_TIMEOUT.try_into().expect("idle timeout fits a VarInt")));
+        transport.max_idle_timeout(Some(idle_timeout.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
         transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
         Self::apply_mtu_floor(transport);
@@ -1015,6 +1199,7 @@ impl QuicTransport {
     pub(super) fn make_client_config(
         pinned_hash: Option<[u8; 32]>,
         cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
+        idle_timeout: Duration,
     ) -> ClientConfig {
         let verifier: Arc<dyn rustls::client::danger::ServerCertVerifier> = match pinned_hash {
             Some(hash) => Arc::new(PinnedCertVerifier { expected_hash: hash }),
@@ -1043,16 +1228,25 @@ impl QuicTransport {
                 .expect("rustls config should be valid"),
         ));
 
+        config.transport_config(Arc::new(Self::client_transport_config(cc, idle_timeout)));
+        crate::clock::client_config(config)
+    }
+
+    /// The client's quinn transport config (split out so a test can read it:
+    /// `ClientConfig` does not expose its transport).
+    pub(super) fn client_transport_config(
+        cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
+        idle_timeout: Duration,
+    ) -> quinn::TransportConfig {
         let mut transport = quinn::TransportConfig::default();
-        transport.max_idle_timeout(Some(QUIC_IDLE_TIMEOUT.try_into().expect("idle timeout fits a VarInt")));
+        transport.max_idle_timeout(Some(idle_timeout.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
         transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
         Self::apply_mtu_floor(&mut transport);
         if let Some(cc) = cc {
             transport.congestion_controller_factory(cc);
         }
-        config.transport_config(Arc::new(transport));
-        crate::clock::client_config(config)
+        transport
     }
 }
 
@@ -1542,6 +1736,647 @@ mod owner_runtime_tests {
         assert!(identity_ok(3, Some(3)));
         assert!(!identity_ok(3, None), "outside any owner task");
         assert!(!identity_ok(3, Some(4)), "inside another path's owner");
+    }
+}
+
+#[cfg(test)]
+mod idle_timeout_tests {
+    use super::*;
+
+    fn idle_ms(debug: &str) -> String {
+        let i = debug.find("max_idle_timeout: ").expect("max_idle_timeout in the transport config's Debug");
+        debug[i..].split(',').next().unwrap().to_string()
+    }
+
+    /// The default reaches both ends' quinn `TransportConfig`: 30 s, today's value.
+    #[test]
+    fn the_default_idle_timeout_reaches_both_transport_configs() {
+        assert_eq!(QUIC_IDLE_TIMEOUT, Duration::from_secs(30));
+        let (server, _) = QuicTransport::generate_self_signed_config(None, QUIC_IDLE_TIMEOUT).unwrap();
+        let client = QuicTransport::client_transport_config(None, QUIC_IDLE_TIMEOUT);
+        assert_eq!(idle_ms(&format!("{:?}", server.transport)), "max_idle_timeout: Some(30000)");
+        assert_eq!(idle_ms(&format!("{client:?}")), "max_idle_timeout: Some(30000)");
+    }
+
+    /// A declared value reaches both, and is not clamped back to 30 s.
+    #[test]
+    fn a_declared_idle_timeout_reaches_both_transport_configs() {
+        let d = Duration::from_secs(120);
+        let (server, _) = QuicTransport::generate_self_signed_config(None, d).unwrap();
+        let client = QuicTransport::client_transport_config(None, d);
+        assert_eq!(idle_ms(&format!("{:?}", server.transport)), "max_idle_timeout: Some(120000)");
+        assert_eq!(idle_ms(&format!("{client:?}")), "max_idle_timeout: Some(120000)");
+    }
+
+    /// `QuicTransport::new` keeps the default; `with_idle_timeout` records the
+    /// declared value, which is what the client reads as T_end.
+    #[tokio::test]
+    async fn the_transport_carries_its_declared_idle_timeout() {
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let t = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        assert_eq!(t.idle_timeout(), QUIC_IDLE_TIMEOUT);
+        let t = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(120)).await.unwrap();
+        assert_eq!(t.idle_timeout(), Duration::from_secs(120));
+    }
+}
+
+#[cfg(test)]
+mod close_code_loopback_tests {
+    use super::*;
+    use crate::transport::io_owner::{CloseCode, LossClass, LostKind};
+
+    /// A connected client/server pair on loopback with both readers started (the owner reads the
+    /// close only while its readers run). Returns both transports and the readers' channel ends.
+    pub(super) async fn pair() -> (QuicTransport, QuicTransport, Vec<mpsc::Receiver<super::super::io_owner::InboundBatch>>) {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let server = QuicTransport::new(&[any], true, None, 1200).await.unwrap();
+        let client = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let addr = SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port());
+        let (c, s) = tokio::join!(client.connect(0, addr), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let mut keep = vec![];
+        for t in [&server, &client] {
+            let (tx, rx) = mpsc::channel(64);
+            let (ctrl_tx, ctrl_rx) = mpsc::channel(64);
+            let (sender_tx, sender_rx) = mpsc::channel(64);
+            std::mem::forget(ctrl_rx);
+            t.start_readers(tx, ctrl_tx, sender_tx).await;
+            keep.push(rx);
+            keep.push(sender_rx);
+        }
+        (server, client, keep)
+    }
+
+    pub(super) async fn peer_loss(t: &QuicTransport) -> LostKind {
+        let v = t.view(0).unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(r) = v.conn_lost() {
+                    return r.kind;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the peer's close was never observed")
+    }
+
+    /// `remove_path` reaches the peer as PATH_REMOVED, which ends the leg (no death).
+    #[tokio::test]
+    async fn remove_path_reaches_the_peer_as_path_removed() {
+        let (server, client, _keep) = pair().await;
+        client.remove_path(0);
+        let k = peer_loss(&server).await;
+        assert_eq!(k, LostKind::Closed(CloseCode::PathRemoved));
+        assert_eq!(k.class(), LossClass::Ended);
+    }
+
+    /// The end of a session (every producer handle gone: the transport dropped) reaches the peer as
+    /// SESSION_END.
+    #[tokio::test]
+    async fn the_end_of_a_session_reaches_the_peer_as_session_end() {
+        let (server, client, _keep) = pair().await;
+        drop(client);
+        let k = peer_loss(&server).await;
+        assert_eq!(k, LostKind::Closed(CloseCode::SessionEnd));
+        assert_eq!(k.class(), LossClass::Ended);
+    }
+
+    /// The peer's engine exit reaches our `session_end()` as a reason naming SESSION_END, without waiting for T_end.
+    #[tokio::test]
+    async fn a_session_end_close_ends_the_other_sides_session_at_once() {
+        let (server, client, _keep) = pair().await;
+        server.end_all().await;
+        let reason = tokio::time::timeout(Duration::from_secs(5), client.session_end()).await.expect("session_end resolves");
+        assert!(reason.contains("session end (code 2)"), "{reason}");
+    }
+
+    /// `end_all` returns only after each owner's flush: the peer's close is SESSION_END and arrives within a
+    /// bounded time of the call returning (the owner's `wait_idle` ran before the ack), with the transport still
+    /// alive (the commands, not the drop, ended the session).
+    #[tokio::test]
+    async fn end_all_acks_after_the_flush_and_the_peer_reads_session_end() {
+        let (server, client, _keep) = pair().await;
+        let t0 = std::time::Instant::now();
+        client.end_all().await;
+        let held = t0.elapsed();
+        assert!(held < END_ALL_WAIT, "end_all held past its bound: {held:?}");
+        // The ack follows the owner's `wait_idle` (the closing period). Measured over five loopback runs on a
+        // loaded host: 84-170 ms. An `end_all` that returned at once (the old fire-and-forget: one channel send)
+        // takes microseconds, so 20 ms separates them with a 4x margin to the fastest wait.
+        assert!(held >= Duration::from_millis(20), "end_all returned without waiting for the flush: {held:?}");
+        let k = peer_loss(&server).await;
+        assert_eq!(k, LostKind::Closed(CloseCode::SessionEnd));
+        assert_eq!(k.class(), LossClass::Ended);
+    }
+}
+
+/// ADR-0085: the session token, the proof on later paths, refusals and early data.
+#[cfg(test)]
+mod session_binding_tests {
+    use super::*;
+
+    async fn two_path_pair() -> (QuicTransport, QuicTransport, Vec<SocketAddr>) {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let server = QuicTransport::new(&[any, any], true, None, 1200).await.unwrap();
+        let client = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        let addrs = (0..2)
+            .map(|i| SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(i).unwrap().port()))
+            .collect();
+        (server, client, addrs)
+    }
+
+    /// The first path returns the token once; the second initial path carries a proof (not the token)
+    /// and is accepted under the same session. The two ends hold the same token.
+    #[tokio::test]
+    async fn the_second_initial_path_joins_the_session_by_proof() {
+        let (server, client, addrs) = two_path_pair().await;
+        assert!(client.session.token().is_none() && server.session.token().is_none());
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let token = client.session.token().expect("the client adopted the token");
+        assert_eq!(server.session.token(), Some(token));
+        let (c, s) = tokio::join!(client.connect(1, addrs[1]), server.accept(1));
+        c.unwrap();
+        s.unwrap();
+        assert_eq!(server.refused_handshakes(), 0);
+    }
+
+    /// A second client that dials the second leg with a zero proof (a new session) or a wrong token is
+    /// refused (REFUSED, counted) while the server keeps waiting; the real client's connect then lands.
+    #[tokio::test]
+    async fn a_stranger_on_the_second_leg_is_refused_and_the_real_client_still_joins() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        // Zero proof (a new session, to a server that has one).
+        let zero = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        let wrong = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        // A client that holds a token, just not this session's.
+        wrong.session.adopt([0x5a; 16]);
+        let stranger_runs = async {
+            let e0 = zero.connect(1, addrs[1]).await.expect_err("a zero proof must be refused");
+            let e1 = wrong.connect(1, addrs[1]).await.expect_err("a wrong proof must be refused");
+            (e0.to_string(), e1.to_string())
+        };
+        let (errs, acc, real) = tokio::join!(stranger_runs, server.accept(1), async {
+            // The real client dials after the strangers have been refused.
+            while server.refused_handshakes() < 2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            client.connect(1, addrs[1]).await
+        });
+        acc.unwrap();
+        real.unwrap();
+        assert_eq!(server.refused_handshakes(), 2, "{errs:?}");
+    }
+
+    /// A raw QUIC client (no Handshake logic) to a server leg: what a stranger or a broken peer does.
+    async fn raw_peer(addr: SocketAddr) -> quinn::Connection {
+        let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        let c = ep.connect(addr, "raptorpath").unwrap().await.expect("the QUIC handshake completes");
+        std::mem::forget(ep); // the connection's endpoint lives as long as the test process
+        c
+    }
+
+    async fn sees_refused(c: &quinn::Connection) {
+        let e = tokio::time::timeout(Duration::from_secs(5), c.closed()).await.expect("the server closes it");
+        match e {
+            quinn::ConnectionError::ApplicationClosed(ac) => {
+                assert_eq!(u64::from(ac.error_code), u64::from(io_owner::CloseCode::Refused.code()), "{ac:?}")
+            }
+            other => panic!("expected an application close REFUSED, got {other:?}"),
+        }
+    }
+
+    /// Everything a broken or hostile peer can do at the Handshake is a refusal of that connection (counted,
+    /// closed REFUSED), never an error out of `accept`: a silent peer (deadline), garbage, an oversized length,
+    /// a v10 Handshake. The real client then still joins.
+    #[tokio::test]
+    async fn a_broken_peer_is_refused_counted_and_the_accept_goes_on() {
+        use crate::transport::protocol::Handshake;
+        let (server, client, addrs) = two_path_pair().await;
+        let srv = Arc::new(server);
+        let acc = { let s = srv.clone(); tokio::spawn(async move { s.accept(0).await }) };
+        // 1. Silent: a QUIC connection that opens no stream.
+        let silent = raw_peer(addrs[0]).await;
+        // 2. Garbage Handshake bytes.
+        let garbage = raw_peer(addrs[0]).await;
+        {
+            let (mut tx, _rx) = garbage.open_bi().await.unwrap();
+            let body = [0xAB; 11];
+            tx.write_all(&(body.len() as u32).to_be_bytes()).await.unwrap();
+            tx.write_all(&body).await.unwrap();
+            tx.finish().unwrap();
+        }
+        sees_refused(&garbage).await;
+        // 3. An oversized length.
+        let big = raw_peer(addrs[0]).await;
+        {
+            let (mut tx, _rx) = big.open_bi().await.unwrap();
+            tx.write_all(&1_000_000u32.to_be_bytes()).await.unwrap();
+            tx.write_all(&[0u8]).await.unwrap();
+        }
+        sees_refused(&big).await;
+        // 4. A v10 peer: a well-formed Handshake with the previous version.
+        let old = raw_peer(addrs[0]).await;
+        {
+            let (mut tx, _rx) = old.open_bi().await.unwrap();
+            let hs = Handshake {
+                version: 10,
+                max_block_size: 64 * 1024,
+                symbol_size: 1200,
+                path_id: 0,
+                session_token: [0; 16],
+                rejoin_proof: [0; 32],
+            };
+            let mut data = hs.serialize().unwrap();
+            data[4..8].copy_from_slice(&10u32.to_be_bytes());
+            tx.write_all(&(data.len() as u32).to_be_bytes()).await.unwrap();
+            tx.write_all(&data).await.unwrap();
+            tx.finish().unwrap();
+        }
+        sees_refused(&old).await;
+        // The accept is serial: the silent peer held it until the handshake-read deadline, then the rest followed.
+        sees_refused(&silent).await;
+        assert_eq!(srv.refused_handshakes(), 4);
+        assert!(!acc.is_finished(), "the accept is still waiting");
+        // The real client joins.
+        client.connect(0, addrs[0]).await.unwrap();
+        acc.await.unwrap().unwrap();
+        assert_eq!(srv.refused_handshakes(), 4);
+    }
+
+    /// A stalled Initial (the first flight arrives, nothing follows) must not hold the serial accept for quinn's
+    /// idle timeout: the real client behind it joins within the QUIC handshake deadline, and the stall is a
+    /// counted refusal.
+    #[tokio::test]
+    async fn a_stalled_initial_is_dropped_at_the_deadline_and_the_real_client_still_joins() {
+        let (server, client, addrs) = two_path_pair().await;
+        let srv = Arc::new(server);
+        let acc = { let s = srv.clone(); tokio::spawn(async move { s.accept(0).await }) };
+        // A proxy that forwards only the first datagram of a client (its Initial) to the server and drops the rest.
+        let proxy = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let paddr = proxy.local_addr().unwrap();
+        let out = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let target = addrs[0];
+        tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            let mut first = true;
+            loop {
+                let Ok((n, _)) = proxy.recv_from(&mut buf).await else { break };
+                if first {
+                    first = false;
+                    let _ = out.send_to(&buf[..n], target).await;
+                }
+            }
+        });
+        let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        let _stalled = tokio::spawn(async move {
+            let _ = ep.connect(paddr, "raptorpath").unwrap().await;
+        });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let t0 = std::time::Instant::now();
+        // The real client dials while the stalled candidate holds the accept; it is served once the deadline drops it.
+        client.connect(0, addrs[0]).await.unwrap();
+        acc.await.unwrap().unwrap();
+        let waited = t0.elapsed();
+        assert!(waited < io_owner::QUIC_HANDSHAKE_DEADLINE + Duration::from_secs(4), "the stalled Initial held the accept for {waited:?}");
+        assert_eq!(srv.refused_handshakes(), 1, "the stalled candidate is one counted refusal");
+    }
+
+    /// Early data is off at the TLS layer (ADR-0085 decision 4): the shared server TLS builder, which the
+    /// real and the sim server configs both use, sets `max_early_data_size = 0` (quinn's default is `u32::MAX`).
+    #[test]
+    fn early_data_is_off() {
+        let ck = rcgen::generate_simple_self_signed(vec!["raptorpath".into()]).unwrap();
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(ck.key_pair.serialize_der());
+        let tls = crate::clock::server_tls(
+            Arc::new(rustls::crypto::ring::default_provider()),
+            vec![ck.cert.der().clone()],
+            key.into(),
+        )
+        .unwrap();
+        assert_eq!(tls.max_early_data_size, 0);
+        // And the real server config builds through it.
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(ck.key_pair.serialize_der());
+        crate::clock::server_config(vec![ck.cert.der().clone()], key.into()).unwrap();
+    }
+}
+
+/// The server's side of rejoin (ADR-0085; owner-loop §3.2, §3.5, §4): a verified second connection becomes the
+/// leg's current generation, a stranger is refused, and pending candidates are held side by side (bounded) until
+/// one proves the session.
+/// The "rejoining client" is a second transport that holds the client's session, since the client's own
+/// attempts are the next commit.
+#[cfg(test)]
+mod rejoin_server_tests {
+    use super::close_code_loopback_tests::{pair, peer_loss};
+    use super::*;
+    use crate::transport::io_owner::{CloseCode, LossClass, LostKind};
+
+    async fn until(what: &str, mut f: impl FnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !f() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+    }
+
+    fn server_addr(server: &QuicTransport) -> SocketAddr {
+        SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port())
+    }
+
+    async fn dialler(client: &QuicTransport) -> QuicTransport {
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let t = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        t.use_session_of(client);
+        t
+    }
+
+    /// A proof-bearing second connection on leg 0 replaces the first: the server's generation is 1, its loss
+    /// record is clear, counters did not go backwards, and the old connection's peer reads REPLACED (a death).
+    #[tokio::test]
+    async fn a_verified_second_connection_becomes_the_current_generation() {
+        let (server, client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        let before = v.frame_stats();
+        assert_eq!(v.generation(), 0);
+        let d = dialler(&client).await;
+        d.connect(0, server_addr(&server)).await.expect("the rejoin handshake verifies");
+        until("the swap", || v.generation() == 1).await;
+        assert!(v.conn_lost().is_none(), "the new generation is not lost");
+        let k = peer_loss(&client).await;
+        assert_eq!(k, LostKind::Closed(CloseCode::Replaced));
+        assert_eq!(k.class(), LossClass::Death, "a close of the current generation other than PATH_REMOVED / SESSION_END");
+        use std::sync::atomic::Ordering::Relaxed;
+        assert_eq!(v.ctr.swaps.load(Relaxed), 1);
+        assert_eq!(v.ctr.swap_live.load(Relaxed), 1, "no liveness level was dead: a swap onto a live leg");
+        assert_eq!(server.refused_handshakes(), 0);
+        if let (Some((rx0, tx0)), Some((rx1, tx1))) = (before, v.frame_stats()) {
+            assert!(rx1 >= rx0 && tx1 >= tx0, "published counters stay monotone across the swap");
+        }
+    }
+
+    /// A zero-proof stranger (a second client) is refused and counted; the leg's generation, loss record and
+    /// connection are untouched (T10's half at loopback).
+    #[tokio::test]
+    async fn a_stranger_leaves_the_current_generation_untouched() {
+        let (server, _client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let stranger = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        assert!(stranger.connect(0, server_addr(&server)).await.is_err());
+        until("the refusal", || server.refused_handshakes() == 1).await;
+        assert_eq!((v.generation(), v.conn_lost().is_none()), (0, true));
+        assert_eq!(v.ctr.swaps.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    /// A connection that never sends its Handshake does not hold the leg: the next one is held beside it, proves
+    /// the session and swaps in, and the silent one is closed with the swap.
+    #[tokio::test]
+    async fn a_silent_pending_connection_is_closed_at_the_next_ones_swap() {
+        let (server, client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        // A QUIC connection that never sends its Handshake: a candidate that never proves anything.
+        let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        let stuck = ep.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the QUIC handshake completes");
+        let d = dialler(&client).await;
+        d.connect(0, server_addr(&server)).await.expect("the newer rejoin verifies");
+        until("the swap", || v.generation() == 1).await;
+        tokio::time::timeout(Duration::from_secs(5), stuck.closed()).await.expect("the silent connection is closed");
+        use std::sync::atomic::Ordering::Relaxed;
+        assert_eq!((v.ctr.rj_cands_max.load(Relaxed), v.ctr.rj_displaced.load(Relaxed)), (2, 0), "held, not displaced");
+    }
+
+    fn raw_client() -> quinn::Endpoint {
+        let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep
+    }
+
+    /// The rejoin VM guard's displacement (session B, 6 of 18 returns 2 s late): an Incoming that cannot prove
+    /// anything yet (there a released attempt's padded close-only Initial) arrives while a real rejoin is between
+    /// its QUIC handshake and its proof. It must not displace the real one: the real rejoin proves the session and
+    /// swaps in, and the other candidate is closed with the swap.
+    #[tokio::test]
+    async fn an_unverified_incoming_does_not_displace_a_pending_rejoin() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (server, client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        let (ep_real, ep_junk) = (raw_client(), raw_client());
+        let real = ep_real.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the real QUIC handshake");
+        until("the real Incoming", || v.ctr.incomings.load(Relaxed) == 1).await;
+        let junk = ep_junk.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the junk QUIC handshake");
+        until("the junk Incoming", || v.ctr.incomings.load(Relaxed) == 2).await;
+        let token = client.session.token().expect("the client holds the session");
+        let r = crate::transport::io_owner::test_seam::test_rejoin_handshake(real.clone(), 0, 1200, token).await;
+        assert!(r.is_ok(), "the real rejoin was displaced by an unverified Incoming: {r:?}");
+        until("the swap", || v.generation() == 1).await;
+        assert_eq!(v.ctr.swaps.load(Relaxed), 1);
+        tokio::time::timeout(Duration::from_secs(5), junk.closed()).await.expect("the other candidate is closed at the swap");
+        assert!(real.close_reason().is_none(), "the swapped-in connection stays open");
+        assert_eq!((v.ctr.rj_cands_max.load(Relaxed), v.ctr.rj_displaced.load(Relaxed)), (2, 0), "the gauges");
+        let line = server.rejoin_readout().expect("a swap prints the readout");
+        assert!(line.contains(",cands:2,displaced:0 "), "{line}");
+    }
+
+    /// The bound and its bind gauge: `REJOIN_CANDIDATES_MAX` silent candidates fill the leg; one more Incoming
+    /// (the real rejoin) displaces the oldest, is held, proves the session and swaps in.
+    #[tokio::test]
+    async fn at_the_candidate_bound_the_oldest_gives_way() {
+        use crate::transport::io_owner::REJOIN_CANDIDATES_MAX as K;
+        use std::sync::atomic::Ordering::Relaxed;
+        let (server, client, _keep) = pair().await;
+        let v = server.view(0).unwrap();
+        let mut silent = vec![];
+        for k in 1..=K {
+            let ep = raw_client();
+            let c = ep.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the QUIC handshake");
+            until("the Incoming", || v.ctr.incomings.load(Relaxed) == k as u64).await;
+            silent.push((ep, c));
+        }
+        assert_eq!((v.ctr.rj_cands_max.load(Relaxed), v.ctr.rj_displaced.load(Relaxed)), (K as u64, 0));
+        let d = dialler(&client).await;
+        d.connect(0, server_addr(&server)).await.expect("the rejoin past the bound verifies");
+        until("the swap", || v.generation() == 1).await;
+        assert_eq!((v.ctr.rj_cands_max.load(Relaxed), v.ctr.rj_displaced.load(Relaxed)), (K as u64, 1), "one gave way");
+        for (_, c) in &silent {
+            tokio::time::timeout(Duration::from_secs(5), c.closed()).await.expect("every silent candidate is closed");
+        }
+    }
+}
+
+/// Lost-leg behaviour on loopback: the peer's runtime is frozen after the handshake, so the client's datagram
+/// queue stays full and its generation ends by the idle timeout, with data quinn will never transmit.
+#[cfg(test)]
+mod lost_leg_tests {
+    use super::*;
+    use crate::transport::io_owner::{Lane, LossClass, TxBatch};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    struct Frozen {
+        client: QuicTransport,
+        _server: Arc<QuicTransport>,
+        _keep: Vec<mpsc::Receiver<crate::transport::io_owner::InboundBatch>>,
+        rt: Option<tokio::runtime::Runtime>,
+    }
+
+    impl Drop for Frozen {
+        fn drop(&mut self) {
+            if let Some(rt) = self.rt.take() {
+                rt.shutdown_background();
+            }
+        }
+    }
+
+    /// A connected pair whose server lives on its own one-thread runtime, blocked for 20 s right after the
+    /// handshake (its socket stays open and unanswered). The client's idle timeout is `idle`.
+    async fn frozen_pair(idle: Duration) -> Frozen {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let server = rt
+            .spawn(async move { QuicTransport::new(&[any], true, None, 1200).await.map(Arc::new) })
+            .await
+            .unwrap()
+            .unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, idle).await.unwrap();
+        let addr = SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port());
+        let srv = server.clone();
+        let accepted = rt.spawn(async move { srv.accept(0).await });
+        client.connect(0, addr).await.unwrap();
+        accepted.await.unwrap().unwrap();
+        let (tx, rx) = mpsc::channel(64);
+        let (ctrl_tx, ctrl_rx) = mpsc::channel(64);
+        let (sender_tx, sender_rx) = mpsc::channel(64);
+        std::mem::forget(ctrl_rx);
+        client.start_readers(tx, ctrl_tx, sender_tx).await;
+        rt.spawn(async { std::thread::sleep(Duration::from_secs(20)) });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        Frozen { client, _server: server, _keep: vec![rx, sender_rx], rt: Some(rt) }
+    }
+
+    /// Hand `n` 1000-byte datagrams to the path's owner (the window is 10 packets, so most stay queued in quinn).
+    async fn fill(t: &QuicTransport, n: usize) {
+        let mut out = TxBatch::new();
+        for _ in 0..n {
+            t.stage(&mut out, 0, Lane::Data, bytes::Bytes::from(vec![0u8; 1000])).unwrap();
+        }
+        t.flush(&mut out).await;
+    }
+
+    async fn until_lost(t: &QuicTransport) -> crate::transport::io_owner::LostKind {
+        let v = t.view(0).unwrap();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                if let Some(r) = v.conn_lost() {
+                    return r.kind;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the frozen peer never cost the client its generation")
+    }
+
+    /// Run `name` in a child process with the hand-off gate on (the gate is read once per process): the parent
+    /// returns `false` after asserting the child passed, the child returns `true`.
+    fn gate_child(name: &str) -> bool {
+        if std::env::var_os("RP_GATE_CHILD").is_some() {
+            return true;
+        }
+        let name = format!("{}::{name}", module_path!().split_once("::").expect("crate prefix").1);
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture", "--test-threads=1"])
+            .env("RWM_HOFF_GATE", "1")
+            .env("RP_GATE_CHILD", "1")
+            .output()
+            .unwrap();
+        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success() && log.contains("1 passed"), "the gate-on child failed:\n{log}");
+        false
+    }
+
+    /// C1 (loopback half): a lost generation with datagrams quinn will never send stops the republish timer.
+    #[tokio::test]
+    async fn a_lost_generation_with_queued_datagrams_stops_the_republish_timer() {
+        if !gate_child("a_lost_generation_with_queued_datagrams_stops_the_republish_timer") {
+            return;
+        }
+        let f = frozen_pair(Duration::from_secs(1)).await;
+        fill(&f.client, 3500).await;
+        let v = f.client.view(0).unwrap();
+        assert!(v.hoff.on, "the gate is off in the child");
+        let kind = until_lost(&f.client).await;
+        assert_eq!(kind.class(), LossClass::Death, "{kind:?}");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // Rule 1: the state the republish rule reads is stuck (handed beyond what quinn transmitted).
+        let (_, tx) = v.frame_stats().unwrap();
+        let unsent = v.hoff.handed.load(Relaxed).saturating_sub(v.hoff.dropped.load(Relaxed) + v.hoff.quinn_discards.load(Relaxed)).saturating_sub(tx);
+        assert!(unsent > 0, "no datagram was left queued at the loss: the case did not execute");
+        let w0 = v.hoff.timer_wakes.load(Relaxed);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let moved = v.hoff.timer_wakes.load(Relaxed) - w0;
+        assert!(moved <= 1, "a lost generation woke the republish timer {moved} times in 500 ms ({unsent} datagrams unsent)");
+    }
+
+    /// C3 (loopback half): the peer is gone before the engine's H. The owner's own read of the loss is the leg's
+    /// first death; the engine's level that follows (`Liveness { dead: true }`) is the same death, counted once.
+    #[tokio::test]
+    async fn a_loss_before_the_engines_death_counts_one_death() {
+        let f = frozen_pair(Duration::from_secs(1)).await;
+        let kind = until_lost(&f.client).await;
+        assert_eq!(kind.class(), LossClass::Death, "{kind:?}");
+        let v = f.client.view(0).unwrap();
+        let wait = async {
+            while v.ctr.rj_deaths.load(Relaxed) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let _ = tokio::time::timeout(Duration::from_millis(500), wait).await;
+        assert!(f.client.leg_liveness(0, true, f.client.leg_generation(0)));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(v.ctr.rj_deaths.load(Relaxed), 1);
+    }
+
+    /// C4: a failed `add_path` leaves no leg behind: the path id is gone and its address binds again.
+    #[tokio::test]
+    async fn a_failed_add_path_leaves_no_zombie_leg() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(1)).await.unwrap();
+        client.set_peer_symbol_size(1200);
+        // A peer that never answers: the connect fails when the handshake times out.
+        let blackhole = std::net::UdpSocket::bind(any).unwrap();
+        let bind = {
+            let s = std::net::UdpSocket::bind(any).unwrap();
+            s.local_addr().unwrap()
+        };
+        let r = client.add_path(1, bind, Some(blackhole.local_addr().unwrap())).await;
+        assert!(r.is_err(), "the connect to a silent peer succeeded");
+        assert!(client.view(1).is_none(), "the failed path's leg is still registered");
+        let rebound = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if std::net::UdpSocket::bind(bind).is_ok() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        assert!(rebound.is_ok(), "the failed path's owner still holds {bind}");
     }
 }
 

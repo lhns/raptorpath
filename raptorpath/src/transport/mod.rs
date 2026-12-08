@@ -15,6 +15,7 @@ mod l0_netem;
 mod protocol;
 pub(crate) mod quic;
 mod rcvbuf;
+pub mod session;
 
 pub use protocol::{
     serialize_data_compact, serialize_symbol_compact_in, wire_compact_active, ControlMessage, Handshake, SymbolBatch,

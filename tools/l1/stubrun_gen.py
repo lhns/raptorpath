@@ -1420,7 +1420,7 @@ def arm_rj(plan, seat):
         legacy = os.environ.get("RWM_HOFF_GATE") == "0"      # stage R's BL / SL carry the legacy override (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0); M and S run the shipped default (pinned gate 1 or unset)
         return stage, {"B": "BL", "M": "M", "S": "SL" if legacy else "S"}[seat]
     if stage == "o2":
-        return stage, {"B": "BR1", "M": "MR1", "S": "SR99" if os.environ.get("RWM_C_RELIABLE") == "0" else "SR1"}[seat]      # SR99: S at rho 0.99 (RWM_C_RELIABLE=0)      # every outage row runs the shipped default (pinned gate 1 or unset)
+        return stage, {"B": "BR1", "M": "MR1", "S": "SR1"}[seat]      # every outage row runs the shipped default (pinned gate 1 or unset)
     if stage in ("o2s", "o1v"):
         return stage, seat
     return stage, seat + "-" + os.environ["RWM_BLACKOUT"].split(":")[1]

@@ -30,8 +30,16 @@ pub(crate) async fn run_report(
     report_sender: mpsc::Sender<SenderCmd>,
     report_stats: Arc<SharedStats>,
     report_symbol_size: u16,
+    // T_end on the dialling end (its `quic_idle_timeout`): the session ends when no arrival came on any leg for
+    // this long. `None` on the server, which outlives its client.
+    t_end: Option<Duration>,
     mut report_shutdown_rx: tokio::sync::broadcast::Receiver<()>,
 ) {
+    // Legs whose dead level this task last told their owners (so the live edge is told once).
+    let mut told_dead: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+    // The generation each leg's owner was last told the engine reads it live at. A swap moves the generation; the
+    // owner holds the engine's `dead` back until it hears this `false` (the engine's revive has landed).
+    let mut told_live_gen: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
     let mut interval = tokio::time::interval(REPORT_INTERVAL);
     // Local send-rate measurement state (per path): previous symbols_sent
     // counter and the last sample instant.
@@ -102,6 +110,38 @@ pub(crate) async fn run_report(
             Err(_) => break,
         };
 
+        // The engine's level per leg, for the owners' dialler (ADR-0085 item 6): nothing is sent before a leg dies.
+        // `told_dead` records only what the owner has been handed: a message that did not fit its command channel
+        // is retried next tick, so an edge is never lost. A removed path leaves the set.
+        told_dead.retain(|pid| ids.contains(pid));
+        told_live_gen.retain(|pid, _| ids.contains(pid));
+        for &pid in &ids {
+            // The generation first: a swap between the two reads then tags the level with the older one.
+            let gen = report_transport.leg_generation(pid);
+            let dead = report_stats.path(pid).is_some_and(|ps| !ps.active.load(Ordering::Relaxed));
+            if dead {
+                // The dialling end needs the level every tick (its attempts run while dead, and a dropped message
+                // must cost at most one tick); the accepting end only needs the edge (swap_live vs Revive), and a
+                // message per tick would wake its owner loop for nothing and move its timing.
+                if (!told_dead.contains(&pid) || t_end.is_some()) && report_transport.leg_liveness(pid, true, gen) {
+                    told_dead.insert(pid);
+                }
+            } else {
+                // Live: once after a death, and once after each swap (the owner's revive-pending marker).
+                let new_gen = *told_live_gen.entry(pid).or_insert(gen) != gen;
+                if (told_dead.contains(&pid) || new_gen) && report_transport.leg_liveness(pid, false, gen) {
+                    told_dead.remove(&pid);
+                    told_live_gen.insert(pid, gen);
+                }
+            }
+        }
+        if let Some(t_end) = t_end {
+            let silence = Duration::from_micros(report_stats.silence_us.load(Ordering::Relaxed));
+            if silence >= t_end {
+                report_transport.end_session(format!("no arrival for T_end ({} s)", t_end.as_secs()));
+            }
+        }
+
         for (pid, report) in reports {
             // Liveness must not share fate with the data flood: under
             // load the datagram queue is saturated by symbol batches and
@@ -158,6 +198,10 @@ pub(crate) fn report_tick_tx(
 
     // Check for dead paths, on the freshest arrival evidence.
     sched.sync_rx(stats);
+    // The dialler's T_end clock reads this (`run_report`).
+    if let Some(s) = sched.silence() {
+        stats.silence_us.store(s.as_micros() as u64, Ordering::Relaxed);
+    }
     let deactivated = sched.check_dead_paths(DEAD_PATH_TIMEOUT);
     for pid in &deactivated {
         if let Some(ps) = stats.path(*pid) {

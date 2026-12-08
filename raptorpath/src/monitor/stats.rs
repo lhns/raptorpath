@@ -17,6 +17,9 @@ pub struct SharedStats {
     pub fec: FecStats,
     pub blocks: BlockStats,
     pub uptime_start_us: AtomicU64,
+    /// Microseconds since the latest arrival on ANY path (live or dead), as the sender's scheduler last read
+    /// it at the report tick: the dialler's T_end clock (ADR-0085 item 8). 0 until the first tick.
+    pub silence_us: AtomicU64,
 }
 
 /// Path ids `0..STATS_DENSE_PATHS` get a lock-free slot in [`SharedStats`].
@@ -57,6 +60,7 @@ impl SharedStats {
             fec: FecStats::default(),
             blocks: BlockStats::default(),
             uptime_start_us: AtomicU64::new(now),
+            silence_us: AtomicU64::new(0),
         }
     }
 

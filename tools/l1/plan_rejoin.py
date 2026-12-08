@@ -23,6 +23,7 @@ Jitter:             an outage row's onset and duration are seeded per (stage, re
     plan_rejoin.py slot <plan> <group> <arm> | slots <plan> <group>     the arm's binary slot j (one number) / `arm j` per arm of the group (the battery installs slot-<j>/raptorpath)
     plan_rejoin.py rehearsal-check <run dir> [session]   rc 0 iff the rehearsal's run dir holds every stage's REHEARSAL-PASS, AMENDMENT-REJOIN.txt, BINSHA.txt (all three seats) and REALTC-PASS (a launch refuses otherwise: ABORT-REHEARSAL-RJ)
     plan_rejoin.py armspec <plan> <cell> <arm> <seed> <rep>   `BYTES TIMEOUT_S HINT BLACKOUT ENV...` (BLACKOUT = <leg>:<dir>:<onset_s>:<dur_s>, `-` at stage R; ENV = KEY=VALUE tokens); rc 1 on an unknown slot
+    plan_rejoin.py session-name                          the active session (RJ_SESSION=rejoin-4 selects registration 3's design, activate(); unset = rejoin-3)
     plan_rejoin.py seat <arm> | strings <seat> | pin-sha <seat> | stages <rejoin-3|all> | stage-seats <stage> | session-seats | stage-plan <stage> | stage-dir <stage>
     plan_rejoin.py spec <plan> <arm> [rep]               `leg dir onset_s dur_s rho rtt_leg_ms` (what the scorer reads: the registered cell of the arm, the row's jittered onset and duration)
     plan_rejoin.py draw <stage|all>                      the realised seeds, orders and jitter, and `REJOIN-DRAW <stage> sha256=...` lines
@@ -34,10 +35,10 @@ Jitter:             an outage row's onset and duration are seeded per (stage, re
     plan_rejoin.py seams                                 the test seams that differ from the registered design (the envelope aborts ABORT-SEAM on any unless LD_TEST_SEAMS=1)
 
 Arms. R (c2-100, Realtime, rho 1, 100 MB, no pacing, no blackout, timeout 150 s): BL = seat B with the legacy override (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0: stock BBR, gate off; the scored denominator), M = seat M, S = seat S (scored),
-SL = seat S with the legacy override (the registration's B'); M and S run the shipped default (bbr_rs + the gate) with no env. O2 (c8, Realtime, rho 1): SR1 (scored), MR1, BR1; one blackout of leg 0 client-to-server (onset 20 s + jitter,
+SL = seat S with the legacy override (the registration's B'); M and S run the shipped default (bbr_rs + the gate) with no env. O2 (c8, Realtime, rho 1): SR1 and MR1 (both scored: S is T-send's outage reading, M the rejoin decision), BR1 (reported); one blackout of leg 0 client-to-server (onset 20 s + jitter,
 40 s). O2s (c8, Realtime, rho 1): S, M, B; 12 s. O1s (c2-100 single leg, `auto`): S-c2s, S-s2c, M-c2s, M-s2c, B-c2s, B-s2c; c2s 8 s (the knife-edge cell: the onset jitter alone moves its phase against the
 server's 2 s tick), s2c 12 s (server deaths <= 1). O1v (c2-100 single leg, `auto`, the flip's outage-survival stage): S, M, B; c2s 27 s at N = 1. Every other arm than BL / SL
-runs the flipped default (bbr_rs + the gate) with no controller or gate env. M and B rows are reported with the same numbers as the scored S rows; B's death at O1v is a REPORTED reading (BASE-DEATH), never a clause or a void.
+runs the flipped default (bbr_rs + the gate) with no controller or gate env. M is SCORED at every outage stage at full n like S (each seat has its own label: `REJOINSTAGE stage=<s> arm=M|S`); B rows are reported with the same numbers; B's death at O1v is a REPORTED reading (BASE-DEATH), never a clause or a void.
 Pacing: RWM_PERF_RATE_MBIT = 6 offered load at the outage stages, the object sized to outlast onset + dur + 30 s (O2) / 75 s of data (O2s, O1s) / 90 s (O1v). Row seconds = data seconds + ROW_OVERHEAD_S (warm-up,
 topology, drain, the injector's tail) + JITTER_SLIP_S. B rows may run to the row timeout (the leg stays dead on main), so the worst case prices every outage-stage B row at TIMEOUT_S + ROW_OVERHEAD_S. Stage R rows take R_ROW_S.
 """
@@ -58,27 +59,26 @@ R_STAGE, R_PLAN = "r", "rjR"
 OUTAGE_STAGES = ("o2", "o2s", "o1s", "o1v")
 STAGES = (R_STAGE,) + OUTAGE_STAGES      # the TABLE stages (draws, plans, batteries); stage T has no table
 T_STAGE, T_PLAN = "t", "rjT"      # the tunnel stage (vm-batch-1-registration.md 3.3's T on seats B and S): not a table stage, its own battery (tun_rj_battery.sh) and scorer (s_rejoin_t.py)
-SESSION = {SESSION_NAME: (T_STAGE, R_STAGE) + OUTAGE_STAGES}      # the session's stage order
+SESSION = {SESSION_NAME: (T_STAGE, R_STAGE) + OUTAGE_STAGES, "rejoin-4": ("o1v",)}      # the session's stage order (rejoin-4: registration 3, O1v alone on M under the owner's lines; activate() below)
 STAGE_PLAN = {"r": R_PLAN, "o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s", "o1v": "rjO1v"}
 PLAN_STAGE = {v: k for k, v in STAGE_PLAN.items()}      # the TABLE stages only: stage T has no table (T_PLAN is dispatched before this map is read)
 STAGE_PLAN[T_STAGE] = T_PLAN
 STAGE_DIR = {"r": "r", "o2": "o2", "o2s": "o2s", "o1s": "o1s", "o1v": "o1v", T_STAGE: T_STAGE}
 STAGE_CELL = {"r": C2, "o2": C8, "o2s": C8, "o1s": C2, "o1v": C2}
 STAGE_HINT = {"r": "realtime", "o2": "realtime", "o2s": "realtime", "o1s": "auto", "o1v": "auto"}
-STAGE_ARMS = {"r": ("BL", "M", "S", "SL"), "o2": ("SR1", "SR99", "MR1", "BR1"), "o2s": ("S", "M", "B"), "o1s": ("S-c2s", "S-s2c", "M-c2s", "M-s2c", "B-c2s", "B-s2c"), "o1v": ("S", "M", "B")}      # group 0's arms (the registered groups below are slices)
+STAGE_ARMS = {"r": ("BL", "M", "S", "SL"), "o2": ("SR1", "MR1", "BR1"), "o2s": ("S", "M", "B"), "o1s": ("S-c2s", "S-s2c", "M-c2s", "M-s2c", "B-c2s", "B-s2c"), "o1v": ("S", "M", "B")}      # group 0's arms (the registered groups below are slices)
 
 # ── the registered design (two-space constants: test_stubrun's fast mode shrinks them by source edit; `seams` reports a difference) ──
 N_R = 12          # stage R groups (each carries all four arms)
 N_O2_S1 = 12      # S at rho 1 (scored)
-N_O2_S99 = 6      # S at rho 0.99 (reported only, never scored; priced at the row timeout: it never completes)
-N_O2_M = 6        # M at rho 1 (reported)
+N_O2_M = 12       # M at rho 1 (scored: the rejoin decision, full n like S)
 N_O2_B = 6        # B at rho 1 (reported)
 N_O2S = 6         # S, M and B each
 N_O1S_S = 6       # S per direction
-N_O1S_M = 3       # M per direction
+N_O1S_M = 6       # M per direction (scored, full n like S)
 N_O1S_B = 3       # B per direction
 N_O1V_S = 6       # S (c2s only)
-N_O1V_M = 3       # M (c2s only)
+N_O1V_M = 6       # M (c2s only; scored, full n like S)
 N_O1V_B = 3       # B (c2s only)
 MIN_VALID_R = 10       # valid (S, BL) pairs of stage R below this: R reads NOT SHOWN, and REFUTED needs at least this many
 MIN_VALID_O2 = 10      # valid S rows at rho 1 below this: O2 reads NOT SHOWN (the 4.4 rule: a minimum of valid rows per stage)
@@ -86,9 +86,14 @@ MIN_VALID_O2S = 5      # valid S rows of O2s
 MIN_VALID_O1S = 5      # per direction
 MIN_VALID_O1V = 5      # valid S rows of O1v
 MAX_REPLACED = 2       # voided slots re-run once per stage (10 rows over the five table stages = the 1000 s replacement allowance)
-REGISTERED = {"N_R": 12, "N_O2_S1": 12, "N_O2_S99": 6, "N_O2_M": 6, "N_O2_B": 6, "N_O2S": 6, "N_O1S_S": 6, "N_O1S_M": 3, "N_O1S_B": 3, "N_O1V_S": 6, "N_O1V_M": 3, "N_O1V_B": 3, "MIN_VALID_R": 10, "MIN_VALID_O2": 10, "MIN_VALID_O2S": 5,
+REGISTERED = {"N_R": 12, "N_O2_S1": 12, "N_O2_M": 12, "N_O2_B": 6, "N_O2S": 6, "N_O1S_S": 6, "N_O1S_M": 6, "N_O1S_B": 3, "N_O1V_S": 6, "N_O1V_M": 6, "N_O1V_B": 3, "MIN_VALID_R": 10, "MIN_VALID_O2": 10, "MIN_VALID_O2S": 5,
               "MIN_VALID_O1S": 5, "MIN_VALID_O1V": 5, "ORDER_SEED": 7082, "DRAW_SEED": 20261207}
-SCORED_ARMS = {"r": ("S",), "o2": ("SR1",), "o2s": ("S",), "o1s": ("S-c2s", "S-s2c"), "o1v": ("S",)}      # the ONLY scored arms (stage R's verdict is stage-level, s_rejoin_r.py: S against the BL denominator); every other arm is reported with the same numbers
+SCORED_ARMS = {"r": ("S",), "o2": ("SR1", "MR1"), "o2s": ("S", "M"), "o1s": ("S-c2s", "S-s2c", "M-c2s", "M-s2c"), "o1v": ("S", "M")}      # the scored arms (stage R's verdict is stage-level, s_rejoin_r.py: S against the BL denominator). At the outage stages each SEAT's scored arms give one label: M's is the rejoin decision, S's is T-send's outage reading; B arms are reported with the same numbers
+
+
+def scored_arms(stage, seat):
+    """The scored arms of one seat at a stage: what that seat's REJOINSTAGE label is computed over."""
+    return tuple(a for a in SCORED_ARMS[stage] if arm_seat(a) == seat)
 GATE_ENV = "RWM_QUIC_CC=bbr RWM_HOFF_GATE=0"      # the legacy arms' env (stage R: BL and SL): the REAL legacy override (stock BBR, gate off); every other arm runs the shipped default (bbr_rs + the gate) with no env
 LEGACY_ARMS = ("BL", "SL")
 GATE_DEFAULT = "1"                # what every other arm's [GATES] line echoes for RWM_HOFF_GATE (the flipped default)
@@ -125,7 +130,9 @@ def death_ends(stage, direction):
 
 
 def swap_ends(stage, direction):
-    return ("c", "s") if stage in ("o2", "o2s", "o1v") else (("c",) if direction == "s2c" else ())
+    """The ends asked a swap (or a revival where the scorer accepts one). O1s c2s (amendment 1): the client, asked ONLY if it died (the scorer drops it otherwise): its verdict falls in
+    (t_e + 2 s, t_e + 6 s] when the old connection has not revived first, and then it dials."""
+    return ("c", "s") if stage in ("o2", "o2s", "o1v") else ("c",)
 
 
 CELL_LEGS = {C8: ("c2", "c3"), C2: ("c2",)}
@@ -177,7 +184,7 @@ def arm_seat(arm):
 
 
 def arm_rho(arm):
-    return "0.99" if arm == "SR99" else "1"      # rho 1 is the harness default (`--window-reliable`); SR99 is S at the Realtime preset's evicting seat (RWM_C_RELIABLE=0), reported only
+    return "1"      # rho 1 everywhere (the harness default `--window-reliable`); the rho 0.99 arm of the first registration is dropped
 
 
 def arm_scored(stage, arm):
@@ -189,8 +196,6 @@ def arm_env(stage, arm):
     """The arm's env tokens (KEY=VALUE): the pacer at the outage stages (none at stage R: it runs unpaced), and the legacy override (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) on the stage R arms BL and SL. No other arm sets a
     controller or gate env (the flipped default)."""
     env = [] if stage == R_STAGE else [f"RWM_PERF_RATE_MBIT={PACE_MBIT}"]
-    if arm_rho(arm) != "1":
-        env.append("RWM_C_RELIABLE=0")
     if arm_gate(arm):
         env.extend(GATE_ENV.split())
     return env
@@ -223,7 +228,7 @@ def _groups(stage):
     if stage == "r":
         return [list(STAGE_ARMS["r"]) for _ in range(N_R)]
     if stage == "o2":
-        return [[a for a, n in (("SR1", N_O2_S1), ("SR99", N_O2_S99), ("MR1", N_O2_M), ("BR1", N_O2_B)) if g < n] for g in range(max(N_O2_S1, N_O2_S99, N_O2_M, N_O2_B))]
+        return [[a for a, n in (("SR1", N_O2_S1), ("MR1", N_O2_M), ("BR1", N_O2_B)) if g < n] for g in range(max(N_O2_S1, N_O2_M, N_O2_B))]
     if stage == "o2s":
         return [list(STAGE_ARMS["o2s"]) for _ in range(N_O2S)]
     if stage == "o1v":
@@ -234,9 +239,12 @@ def _groups(stage):
 
 def registered_groups(stage):
     """The REGISTERED group compositions (never the shrunk constants): what the seeds, orders and slots are drawn from, so a fast mode slices the same draw."""
-    return {"r": [["BL", "M", "S", "SL"]] * 12, "o2": [["SR1", "SR99", "MR1", "BR1"] if g < 6 else ["SR1"] for g in range(12)], "o2s": [["S", "M", "B"]] * 6,
-            "o1s": [["S-c2s", "S-s2c", "M-c2s", "M-s2c", "B-c2s", "B-s2c"] if g < 3 else ["S-c2s", "S-s2c"] for g in range(6)],
-            "o1v": [["S", "M", "B"] if g < 3 else ["S"] for g in range(6)]}[stage]
+    return {"r": [["BL", "M", "S", "SL"]] * 12, "o2": [["SR1", "MR1", "BR1"] if g < 6 else ["SR1", "MR1"] for g in range(12)], "o2s": [["S", "M", "B"]] * 6,
+            "o1s": [["S-c2s", "S-s2c", "M-c2s", "M-s2c", "B-c2s", "B-s2c"] if g < 3 else ["S-c2s", "S-s2c", "M-c2s", "M-s2c"] for g in range(6)],
+            "o1v": O1V_GROUPS}[stage]
+
+
+O1V_GROUPS = [["S", "M", "B"] if g < 3 else ["S", "M"] for g in range(6)]      # the registered O1v groups (rejoin-4 replaces them: activate())
 
 
 def random_order(stage, g, arms):
@@ -267,6 +275,16 @@ def draw(stage):
     return [(g, str(seeds[g]), [a for a in random_order(stage, g, full[g]) if a in reg[g]]) for g in range(len(reg))]
 
 
+NETEM_EARLY_K = 20      # registration 3, section 4: the skbs after the restore that the rejoin's handshake can meet (reported: `burst=` per row)
+NETEM_PRINT_N = 60      # the draw text prints the seed's drop indices among this many skbs after the restore (any window can be read from it)
+
+
+def netem_early(seed, n=None):
+    """The c2s link's drop indices among the first n skbs after the restore (netem re-seeds on the restore's `tc qdisc change`: netem_ge.py)."""
+    import netem_ge
+    return netem_ge.drops(int(seed), NETEM_PRINT_N if n is None else n)
+
+
 def jitter_text(stage, g, order):
     """The group's jitter as the draw text prints it: `arm:onset/dur` per arm in run order (rep = g + 1); stage R has no blackout."""
     if stage == R_STAGE:
@@ -275,7 +293,8 @@ def jitter_text(stage, g, order):
 
 
 def draw_text(stage):
-    return "".join(f"{stage} g{g} seed={sd} order={','.join(order)} slots={','.join(f'{a}:{j}' for a, j in sorted(slot_map(stage, g).items(), key=lambda x: x[1]))} jitter={jitter_text(stage, g, order)}\n" for g, sd, order in draw(stage))
+    early = (lambda sd: f" netem_after_restore[{NETEM_PRINT_N}]={','.join(map(str, netem_early(sd))) or '-'}") if (OWNER_LINES and stage != R_STAGE) else (lambda sd: "")      # rejoin-4 only: the rejoin-3 draw text (and its sha) is unchanged
+    return "".join(f"{stage} g{g} seed={sd} order={','.join(order)} slots={','.join(f'{a}:{j}' for a, j in sorted(slot_map(stage, g).items(), key=lambda x: x[1]))} jitter={jitter_text(stage, g, order)}{early(sd)}\n" for g, sd, order in draw(stage))
 
 
 def draw_sha(stage):
@@ -406,14 +425,9 @@ def n_rows(stage, smoke=False):
     return len(smoke_table(stage)) if smoke else len(table(stage))
 
 
-def timeout_arm(arm):
-    """SR99 (rho 0.99, a reported S arm) never completes: the receiver abandons seqs inside the outage and the perf client waits to the row timeout. It is priced at the timeout in the typical and the worst case alike."""
-    return arm == "SR99"
-
-
 def _row_cost(stage, arm, worst):
-    """One row's seconds: row_s, except an outage-stage B row in the worst case (the leg stays dead on main: it runs to the row timeout) and SR99 in both. Stage R rows are R_ROW_S in both."""
-    if timeout_arm(arm) or (worst and stage != R_STAGE and arm_seat(arm) == "B"):
+    """One row's seconds: row_s, except an outage-stage B row in the worst case (the leg stays dead on main: it runs to the row timeout). Stage R rows are R_ROW_S in both."""
+    if worst and stage != R_STAGE and arm_seat(arm) == "B":
         return timeout_row_s()
     return row_s(stage)
 
@@ -457,9 +471,9 @@ def rehearsal_s(session=SESSION_NAME):
 
 MIN_STAGE_RESERVE_S = 600   # the replacement allowance a stage keeps on top of its worst case before it may start (was REPLACEMENT_S when that was 600; it is its own number now)
 HARD_RESERVE_S = 1200      # the hard offset's reserve over the worst case: 20 min (a slow install or a late replacement before LD_HARD cuts a stage)
-HARD_QUANTUM_S = 1200      # and the offset is a whole number of 20 min (rejoin-3 16 800 s = 4 h 40 min: worst 15 557 + 1 200 rounded up)
+HARD_QUANTUM_S = 600       # and the offset is a whole number of 10 min (rejoin-3 17 400 s = 4 h 50 min: worst 15 983 + 1 200 rounded up; under the 5 h cap by 600 s)
 SESSION_CAP_S = 5 * 3600   # the VM session cap the offset must stay under
-HARD_OFFSET_S = {SESSION_NAME: 16800, SESSION_NAME + "-rehearsal": 8400}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 7164 -> 8400)
+HARD_OFFSET_S = {SESSION_NAME: 17400, SESSION_NAME + "-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 7164 -> 8400)
 
 
 def offset_rule_s(worst):
@@ -473,6 +487,8 @@ def split_token(token):
     s = token[: -len("-rehearsal")] if reh else token
     if s not in SESSION:
         raise KeyError(f"unknown session {s}")
+    if s != SESSION_NAME:      # the tables are the ACTIVE session's (activate): pricing another session with them would be wrong
+        raise KeyError(f"session {s} is not the active one ({SESSION_NAME}): set RJ_SESSION={s}")
     return s, reh
 
 
@@ -551,6 +567,37 @@ def rehearsal_shas(run_dir):
     except OSError:
         pass
     return out
+
+
+# ── the session: rejoin-3 (registration 2) by default; rejoin-4 (registration 3) when RJ_SESSION=rejoin-4 (the envelope exports it for LD_PLAN=rejoin-4 and hands it to every battery) ──
+OWNER_LINES = False      # rejoin-4: the owner's rejoin lines of 2026-12-08 decide O1v (s_rejoin.py: per-row hard clauses, the stage's median return from the logged recovery stamp)
+REJOIN4 = {      # registration 3 (docs/derivations/rejoin-vm-guard-registration-3.md): O1v alone, seat M scored at n = 12, B reported on groups 0-5, fresh draws
+    "SESSION_NAME": "rejoin-4", "SEAT_ORDER": ("B", "M"), "N_O1V_S": 0, "N_O1V_M": 12, "N_O1V_B": 6, "MIN_VALID_O1V": 10, "DRAW_SEED": 20261208, "ORDER_SEED": 8082,
+    "O1V_GROUPS": [["M", "B"] if g < 6 else ["M"] for g in range(12)], "TOOLS_TESTS_S": 3300, "OWNER_LINES": True}
+_SESSION_KEYS = tuple(REJOIN4) + ("STAGE_ARMS", "SCORED_ARMS", "REGISTERED")
+_BASE = {}
+
+
+def activate(session):
+    """Set the module's registered design to `session`'s (rejoin-3 = the defaults above; rejoin-4 = REJOIN4). Idempotent; any other session name is an error."""
+    import copy
+    g = globals()
+    if not _BASE:
+        _BASE.update({k: copy.deepcopy(g[k]) for k in _SESSION_KEYS})
+    for k, v in _BASE.items():
+        g[k] = copy.deepcopy(v)
+    if session == "rejoin-3":
+        return
+    if session != "rejoin-4":
+        raise KeyError(f"unknown session {session}")
+    for k, v in REJOIN4.items():
+        g[k] = copy.deepcopy(v)
+    g["STAGE_ARMS"] = dict(g["STAGE_ARMS"], o1v=("M", "B"))
+    g["SCORED_ARMS"] = dict(g["SCORED_ARMS"], o1v=("M",))
+    g["REGISTERED"] = dict(g["REGISTERED"], N_O1V_S=0, N_O1V_M=12, N_O1V_B=6, MIN_VALID_O1V=10, DRAW_SEED=20261208, ORDER_SEED=8082)
+
+
+activate(os.environ.get("RJ_SESSION") or "rejoin-3")
 
 
 # ── seams ──
@@ -661,6 +708,9 @@ def main(argv):
         for s in (STAGES if a[0] == "all" else (a[0],)):
             sys.stdout.write(draw_text(s))
             print(f"REJOIN-DRAW {s} sha256={draw_sha(s)}")
+        return 0
+    if cmd == "session-name":      # the active session (RJ_SESSION, default rejoin-3): the envelope refuses a launch whose LD_PLAN differs
+        print(SESSION_NAME)
         return 0
     if cmd == "stages":
         print(*stages(a[0]))

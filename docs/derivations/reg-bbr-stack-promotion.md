@@ -1,4 +1,4 @@
-# Our BBR stack against main and against requirements: draft registration (2026-12-03, DRAFT, not registered)
+# Our BBR stack against main and against requirements: registration (drafted 2026-12-03, registered 2026-12-04, before any row)
 
 Roadmap nodes `cc-user-bbrrs-promotion` (owner call) and `perf-handoff-gate-cpu`. This drafts the next batched VM
 sessions for **the stack** `bbr_rs` + the hand-off gate (arm S), with gate-cpu's F1 reported beside it. Why it is
@@ -6,24 +6,51 @@ scored this way: `bbr-scoring-audit.md`.
 
 **How it is scored, in one paragraph.** S is scored against main by the off-Bulk form's rank-minp, under a clause set
 v3 that repairs the two scoring defects the audit measured: c2 goodput is replaced by a free axis (rule 16), and CPU is
-named as a trade with a band instead of a hidden fail. Absolute clauses A1, A2 and A8 are scored on both arms. The
-requirement readings A3–A7 are reported with their predictions; they never decide the label. **Promotion, the
-default flip and every price below stay the owner's call** (§9).
+named as a trade with a band instead of a hidden fail. Realtime goodput is a named owner trade at S/B ≥ 0.95.
+**The owner's PROMOTE rule (2026-12-04, §3.4) decides the default flip.**
+Absolute clauses A1, A2 and A8 are scored on both arms. The permutation null is enumerated exactly. **Sessions 1 and
+2 decide; session 3 is reported only.** **The default flip follows the owner's PROMOTE rule (§3.4, set 2026-12-04); any other price stays the owner's
+call** (§9).
 
-**Status: draft.** It is not a registration and no VM contact follows it. It becomes one after the owed work of §8,
-including the clause set v3 status entry, and its own commit before any row (measurement discipline, pre-registration
-protocol item 1). Decisions in this draft are the coordinator's, on Fable's review of `73c59c95`; values marked
+**Status: frozen for the rehearsal (2026-12-03).** The commit carrying this text is the registration commit, before
+any scored row (measurement discipline, pre-registration protocol item 1). The rehearsal runs on it; a Fable review
+runs in parallel. Any change after the rehearsal is an amendment, committed before session 1.
+**Amended 2026-12-04, before any row (no rehearsal or scored row existed):**
+- The owner set Realtime goodput S/B ≥ 0.95, confirmed the ≤ 1.12 CPU band and set the PROMOTE rule (§3.4).
+- On Fable's review of `1bb3b7ac`:
+  - the repair witness is per arm (§4);
+  - `hand_bind` at P is a reading;
+  - the §4 open points are settled;
+  - PASS-AFTER-CONFIRMATION counts for PROMOTE only after a registered confirmation run (§3.4).
+  - the scorer's pre-label reads are added (§4.1). Decisions in this draft are the coordinator's, on Fable's review of `73c59c95`; values marked
 **reviewer-declared** or **coordinator-declared** were set after the stored rows had been read and are post hoc. The
 drafter's own choices are labelled as such: wire overhead as G c2's free axis, the blind clauses reported, B′ as a
-fifth interleaved arm, the 5-arm rotation, and P before M in session 2.
+fifth interleaved arm.
+
+**Why the seat calibration is not a precondition.** The A/A seat check (`aa-calibration-result.md`) found two
+things. Identical seats differ at c8 by up to about 2.3 % client CPU, 6 % server CPU and 0.5–0.8 % goodput (slot- or
+install-bound, unidentified). Monte Carlo noise decides borderline labels (aa5: 0.0323 at N_PERM 10 000 against
+0.0489 exact). Every remedy in that check's decision table is built into this session:
+- a fresh install of each arm's binary per group, into a randomly assigned slot;
+- a randomised per-group arm order;
+- the exact null;
+- a same-binary arm in the decision sessions (B′ at G and at A c8).
+
+So the calibration cannot change this design. It runs before the next batch.
 
 **Rows read when the thresholds were written.** No new row exists. Every stored row through plan 70a had been read,
 including 69a G1 and 69b's G arm (S on an older binary).
 
 ## 1. Seats, members, arms
 
-**CAND binary: `gate-cpu-up`** (`84417565`, `gate-cpu` merged with main `1d3b4cd8`), brought up to main again at
-registration.
+**CAND binary: `gate-cpu-up`** (`84417565`, `gate-cpu` merged with main `1d3b4cd8`). **Pinned** (harness
+`plan_stack.PIN_SHA`, branch `stack-session`): release binary sha256 `ab8a051c…dfd5ee7`, built in Docker (rustc
+1.100.1). Main moved 16 commits since `1d3b4cd8`, and its only engine change is `transport/cc_sim.rs`
+(`#[cfg(test)]`). Main builds the identical binary at `1d3b4cd8` and at `48b687e8` (`9357557f…434071b5`), so
+`gate-cpu-up` was not re-merged: a merge would change no engine byte. The `cpuprof_reachability` share failure seen
+once under heavy load (enc share 1.565 at 0.25 cores) passed 6 of 6 in Docker on `84417565`. That share is wall time
+inside the seam over process CPU (`net/cpuprof.rs` §1), so contention inflates it, and `gate-cpu` touches neither
+the gauge nor its seams. It is a load artefact, not a gauge defect.
 - It builds:
   - (a) the gate's gauges behind `RWM_DIAG`, with the writer-grouped counter layout;
   - (c) `is_granted`;
@@ -33,23 +60,27 @@ registration.
   identity variant, so `gate-cpu` can merge default-off from the same session.
 - No VM guard has run on it.
 
-**BASE.** Main at the CAND's merge base, built by the rehearsal and pinned by sha. Main now carries the perf client's
+**BASE.** Main at the CAND's merge base, pinned by sha: `9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5`
+(the same binary at `1d3b4cd8` and `48b687e8`). The launch installs it and B′'s seat (BASE2) from that one artefact.
+The envelope refuses BASE2 ≠ BASE and still refuses BASE = CAND. Main now carries the perf client's
 pacer knob (`RWM_PERF_RATE_MBIT`, `gates.rs`), so no BASE-P seat is needed at P and L (69b's P and L ran BASE-P
-`3d4d1455`). **B′**: a second install of the same BASE binary as its own seat, on stage G only (§2).
+`3d4d1455`). **B′**: a second install of the same BASE binary as its own seat (BASE2), at stage G and at A c8 (§2).
 
 **Arms.**
 
 | arm | env on its seat | role |
 |---|---|---|
 | B | BASE, none (quinn's BBR) | reference |
-| B′ | BASE second seat, none | stage G only: the same-binary A/A on the 41d cells (reported, never decides) |
+| B′ | BASE second seat, none | stage G and A c8: the same-binary A/A in session (reported, never decides) |
 | Z | CAND, none | identity variant against B (the `gate-cpu` default-off merge); reported for the stack |
 | **S** | CAND, `RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1` | **scored** against B |
 | F1 | CAND, S's env + `RWM_HOFF_TIMER_WANTED=1` | **reported** against S (gate-cpu is its own candidate; `reg-handoff-gate.md` §19.5: F1 "is not a default candidate") |
+| R4 | CAND, `RWM_QUIC_CC=bbr_rs` (gate off) | stage R only, **reported**: no Realtime R4 row exists on current binaries (Realtime goodput diagnosis, `gate-realtime-goodput`) |
 
 - **Batching rule** (CLAUDE.md; `guard-offbulk.md` §6.1): the stack's members are `bbr_rs` and the gate. The middle
-  arm (`bbr_rs` alone, R4) is not run: 69c1 G3, 69c2 C and 69b K measured it on this binary family, and the form
-  allows a dropped prefix that the registration names. Only S is scored against main.
+  arm (`bbr_rs` alone, R4) is not run at Bulk or Auto: 69c1 G3, 69c2 C and 69b K measured it on this binary family,
+  and the form allows a dropped prefix that the registration names. It runs at R only, reported. Only S is scored
+  against main.
 
 ## 2. Stages, cells, arms
 
@@ -57,17 +88,31 @@ pacer knob (`RWM_PERF_RATE_MBIT`, `gates.rs`), so no BASE-P seat is needed at P 
 |---|---|---|---|---|
 | G | c1s-400, c1d-400 (400 MB); c2-100, c8-100 (600 MB) | Bulk, ρ = 1 (plan 41d) | B, B′, Z, S, F1 | 1 |
 | C | c1s-400, c1d-400 | Bulk, ρ = 1, 5 GB | B, S | 1 |
-| A | c2-100, c8-100 | Auto, ρ = 1, 600 MB | B, Z, S | 2 |
-| R | c2-100 | Realtime, ρ = 1, 100 MB | B, Z, S | 2 |
+| A | c2-100, c8-100 | Auto, ρ = 1, 600 MB | c2: B, Z, S; c8: B, B′, Z, S | 2 |
+| R | c2-100 | Realtime, ρ = 1, 100 MB | B, Z, S, R4 | 2 |
 | P | c2-100 | Auto, paced to 70 Mbit/s, ρ = 1 | B, Z, S, F1 | 2 |
-| M | c2-100 | Auto carrier, `RWM_DELTA=0.05` (β = 0.5), ρ = 1, 600 MB | B, Z, S | 2 |
-| L (extension, held) | c2-100 | Realtime ρ = 1, about 36 datagrams/s | B, S | 3 |
-| D (diagnostics off) | c2-100 Bulk 600 MB; c2-100 Realtime 100 MB | `RWM_DIAG`, `RWM_RDIAG`, `RWM_RTOBS` unset | B-off, S-off, F1-off | 3 |
+| L (extension, held) | c2-100 | Realtime ρ = 1, about 36 datagrams/s | B, S | 3 (reported) |
+| M | c2-100 | Auto carrier, `RWM_DELTA=0.05` (β = 0.5), ρ = 1, 600 MB | B, Z, S | 3 (reported) |
+| D (diagnostics off) | c2-100 Bulk 600 MB; c2-100 Realtime 100 MB | `RWM_DIAG`, `RWM_RDIAG`, `RWM_RTOBS` unset | B-off, S-off, F1-off | 3 (reported) |
 
-- **n and order.** 12 + 12 per arm and cell, seeds 42 and 7, six groups each; `plan69.table`'s rotation (group g runs
-  every arm once per cell, order rotated by g + cell index). With 3 or 4 arms, 12 groups give every arm every position
-  equally often. With G's 5 arms each arm takes each position 2 or 3 times per cell; the imbalance is stated, not
-  corrected. Stage C uses `pair_table` (B, S on even groups, S, B on odd). Confirmation seeds 43 and 8.
+- **Session 3 is reported only and is not part of the decision.** The label is computed from the session-1 and
+  session-2 ledgers alone (`stack_score.py score G=… C=… A=… R=… P=…`); session 3's score text is printed beside it.
+  M moved there because B′ at A c8 (+12 rows, 960 s) would have put session 2 at 16 940 s, over `LD_HARD` (16 200 s).
+  M's rows therefore inform the owner but do not enter the core family.
+
+- **n and order.** 12 + 12 per arm and cell (A c8 and R: 4 arms; G: 5), seeds 42 and 7, six groups each. Group g
+  runs every arm once per cell. **The run order is the randomised per-group slot design** (the coordinator's change
+  after the A/A seat check; it replaces both `plan69.table`'s cyclic rotation and the Williams rotation drafted
+  earlier).
+  - **Arm order** of block (stage, g, cell): `random.Random("stack-order:7071:<stage>:<g>:<cell>")` shuffles the
+    stage's arms. The registered seed is `ORDER_SEED = 7071` (`plan_stack.py`).
+  - **Binary slot:** before each group, the battery installs a fresh, sha-checked copy of every arm's seat binary
+    into slot j of the session's tmpfs tree. j is the arm's place in `random.Random("stack-slot:7071:<stage>:<g>")`'s
+    shuffle, a bijection per (stage, group). Each row runs from its slot and records it.
+  - **Balance** is randomised, not constructed: the realised position and carry-over counts are printed per stage and
+    cell (`test_plan_stack.py`) and are not asserted.
+  - Existing plans' tables are untouched and pinned by hash.
+  - Confirmation seeds 43 and 8.
 - **Off-Bulk stages carry execution witnesses (§4).** CLAUDE.md: no engine merge on a Bulk-only guard.
 - **Held cells** (form §5.3): A c8 (E06) and L. They veto and never supply ACTS.
 - **F1 rows.** At G, P and D, where F1's ACTS gauge (owner timer wakes per GB) and its CPU price can be read in the
@@ -83,29 +128,46 @@ pacer knob (`RWM_PERF_RATE_MBIT`, `gates.rs`), so no BASE-P seat is needed at P 
 
 ### 3.1 The family: rank-minp, S against B, clause set v3
 
-`place41b_score.statistic_rank` / the off-Bulk family scorer, stratified within seed, N_PERM 10 000, RNG seed 4141,
-one-sided (S worse). **Clause set v3 needs its own status entry before any row** (§8), with these changes to v2 and
+`place41b_score.statistic_rank` / the off-Bulk family scorer, stratified within seed, one-sided (S worse), with the
+**exact null**: every within-seed labelling is enumerated (853 776 per 12 + 12 pool). Monte Carlo (N_PERM 10 000)
+stays the default of every older plan. Family p = 1 − Π(1 − F_pool(T)) over independently relabelled pools. **Clause set v3 needs its own status entry before any row** (§8), with these changes to v2 and
 the form's §3.2 family:
 
 | pool | clauses | change |
 |---|---|---|
 | G c1s, c1d | v2's goodput, `cpu_cli/GB`, `cpu_srv/GB`, `lag_E_cli`, `lag_E_srv` | CPU named as trade (below). **Proposal (mine, not a coordinator decision):** report the blind clauses (audit §1.4: c1d goodput, c1s `cpu_srv`) instead of scoring them |
-| G c2 | **wire overhead** (`[TRUTH]` egress datagrams per delivered source datagram) in place of goodput; CPU; `inorder_delay_mean`; `lag_E_cli`, `lag_E_srv` | **rule 16**: main is 99.7–99.9 % busy at c2 (audit §2.2). Wire overhead is my choice of free axis (the form's choice at P); the coordinator decided only "a free axis". Dry run on stored rows [rows]: B 1.038–1.039 (cell medians, rows 1.035–1.074), G 1.035–1.036, R4 1.032; not pinned, and the stack reads lower (G/B ≈ 0.996). Proposal: `lag_E_srv` (blind) reported |
+| G c2 | **wire overhead** (`[TRUTH]` egress datagrams over all legs per source datagram the sender counted, `src`; the same reading as `offbulk_rows.wire_overhead`) in place of goodput; CPU; `inorder_delay_mean`; `lag_E_cli`, `lag_E_srv` | **rule 16**: main is 99.7–99.9 % busy at c2 (audit §2.2). Wire overhead is my choice of free axis (the form's choice at P); the coordinator decided only "a free axis". Dry run on stored rows [rows]: B 1.038–1.039 (cell medians, rows 1.035–1.074), G 1.035–1.036, R4 1.032; not pinned, and the stack reads lower (G/B ≈ 0.996). Proposal: `lag_E_srv` (blind) reported |
 | G c8 | goodput (8–11 % headroom); CPU; `inorder_delay_mean`; `lag_E_cli`, `lag_E_srv` | proposal: `lag_E_cli` (blind) reported |
 | A c2, R c2, M c2 | goodput, CPU, `inorder_delay_mean` (form §3.2) | CPU named as trade |
 | P c2 | wire overhead, CPU, `inorder_delay_mean` (form §3.2) | CPU named as trade |
 | A c8, L (held) | the form's veto pools, with T-loss not worse | unchanged |
 
-- **Realtime c2 goodput is a family clause** (form §3.2). 69b read G/B 0.972 at rank-sum p < 0.0001
-  (`reg-handoff-gate.md` §18.1). Whether that price is accepted is an owner item (§9); this draft does not name it a
-  trade.
+- **Realtime c2 goodput is a named owner trade, "Realtime goodput, owner 2026-12-04"**: a lower band, S/B median
+  ≥ 0.95. **The owner set 0.95 on 2026-12-04, before any row.** It replaced 0.98, which was item 17b's store-law
+  default. The source arm is S, in the same stage.
+  - It stays the 100 MB goodput clause. It is not switched to the datagram-count wire overhead, which would hide the
+    loss.
+  - Inside the band, a core family that fails only through it reads TRADE with the trade's name.
+  - Below 0.95 the family's own rule stands (HOLD-CONFIRM, then FAIL once confirmed), with the line `named owner trade:
+    Realtime goodput below 0.95`.
+  - If it fails, the Realtime outcome is recorded as that named owner trade.
+  - 69b read G/B 0.972 at rank-sum p < 0.0001 (`reg-handoff-gate.md` §18.1).
+- **Stage R readings, reported on every arm** (Realtime goodput diagnosis):
+  - source symbols sent and acked at 2 s and at 5 s;
+  - the steady source rate over 5–11 s;
+  - the whole-row coded share, start-up included. The older coded share reads t ≥ 5 s only (`stage69b.py`
+    lines 77–81) and missed the start-up repair.
 - **Trade clauses (form §3.4), extended to stage G:** every `cpu_cli/GB` and `cpu_srv/GB` clause of S, band
   **S/B median ≤ 1.12** per cell and end. Provenance: S06's registered server CPU flag (+12 %, VM batch 1) as the
   band, **coordinator-declared; the owner may override**. The source arm that exercises the mechanism is S itself in
   the same stage (never a cross-stage reference: audit §0.1).
+  - **Resolution:** identical seats shift c8 `cpu_cli/GB` by up to 2.3 % and `cpu_srv/GB` by up to 6 % (aa5 / aa7).
+  - Each trade ratio is printed `RESOLVED` when it lies farther than that from 1.12, and `EDGE` when within it.
+    `place41b_score.GUARD_SETS["v3"]["trade_res"]` holds the values.
+  - EDGE does not change the label. The owner reads it.
 - **Label** (form §4.4 and §3.3): PASS; TRADE (family minus the CPU clauses p > 0.05, each CPU ratio inside ≤ 1.12;
-  goes to the owner); HOLD-CONFIRM then FAIL or PASS-AFTER-CONFIRMATION; ABS-FAIL (§3.2); GUARD-BLIND;
-  `CALIBRATION-OWED` printed until the two-seat A/A is read.
+  goes to the owner); HOLD-CONFIRM then FAIL or PASS-AFTER-CONFIRMATION; ABS-FAIL (§3.2); GUARD-BLIND.
+  - The scorer prints `CALIBRATION-AFTER`: the calibration is not a precondition (see the top of this draft).
 - **How G and the core combine.** G's v3 family and the core family are separate tests, each at 0.05 (form §3.3:
   "41d, this family and C each fail at 0.05"). The stack's label is the worse of the two, in the form's precedence
   (§4.4): FAIL or ABS-FAIL if either reads it; TRADE if either reads TRADE and neither fails; PASS only if both pass.
@@ -127,82 +189,132 @@ the form's §3.2 family:
 - Predicted at C: B fails A2 again (69c2: B collapsed on 6 of 24 rows, 2 DNFs, the latched-minimum defect of
   `quinn-stamp-main.md`), S meets it, so C reads held with S's A2 PASS beside it.
 
-### 3.3 Requirement readings: reported with predictions, never deciding
+### 3.3 Requirement readings: cut
 
-| id | requirement | reading | reference line printed beside it | provenance |
-|---|---|---|---|---|
-| A3 | the estimator reads the link | b̂ per leg in C_q units (`store-inputs-bbrrs.md` §3: C_q = (R/8)·U/W, quinn's bytes), raw b̂/(R/8) beside it | none: attributed to the open defect `cc-defect-bbrrs-bhat-overread` (store-inputs: OVER-READ on 18 of 18 c2 Bulk path-rows, b̂/C_q p50 1.089) | not scored: a known defect with its own node |
-| A4 | the link is used | busy per leg (netem `Sent` × 8 / shaped rate / row seconds), with goodput and goodput/busy beside it | **X = 0.95 per row** at G c2, c8, A, R, M | rule 16's 5 % headroom (`measurement-discipline.md` 16). **Reviewer-declared, post hoc**: the stored stack's lowest rows read 0.974–0.978 |
-| A5 | bounded in-order delay | `inorder_delay_mean` with its decomposition (D, E, W, R_top; `a5_alt.py`) | none until the paper derives the bound (§3.4) | formula-first (CLAUDE.md): no bound ships without its derivation in the paper |
-| A6 | bounded queue | per leg, the row median of `wrtt` and of quinn's send queue B = `dgq` hand − tx | **S's cell median ≤ the highest stored R4 row median per leg**: `wrtt` c2 28 ms, c8 26 and 95 ms. Off Bulk reported | `reg-bbrrs-alone.md` §9.2's registered default ("no more queue than R4 holds today"); the quantifier is **reviewer-declared, post hoc** (a per-row test against R4's own median fails by construction). The host queue is covered by the gate's `fs_over` STOP (§4). W/R_top is logged as a finding: 1.5–1.8 for the stack at Bulk, so the stack holds 0.5–0.8 R_top of wire queue |
-| A7 | CPU per GB | S/B per cell and end, in-session (the trade band of §3.1); diagnostics-off S/B at D | ≤ 1.12 (as §3.1) | no absolute budget: CPU cannot be compared across stages or sessions (audit §0.1) |
+A3–A7 (b̂ against the link, busy, the in-order bound's decomposition, queue, CPU per GB as a requirement) are cut from
+this session: they are not built. The CPU price is read through §3.1's trade band. In-order delay stays a scored
+clause against B. An in-order requirement still waits for a paper derivation.
 
-### 3.4 Why A5 is reported only (Fable's decomposition, `a5_alt.out` [rows])
+### 3.4 The owner's PROMOTE rule (owner decision, 2026-12-04, before any row)
 
-The first draft's bound, D ≤ (1 + b(δ))·(1 + q(δ))·R_top, failed the stored stack wherever b < 2 and at c1. The
-decomposition shows why the formula, not the stack, is the suspect:
-- **The stack's loop is about 2 × R_top at every δ** (E/R_top 1.97–2.16 at Bulk and Auto, 1.70 at Realtime), while
-  the bound's multiplier shrinks with b: 3.3 × R_top at Bulk, 2.13 at Auto, 1.575 at Realtime. A bound below the
-  loop the sender actually runs cannot be met by any controller that keeps a queue.
-- **q(δ) is the store's standing-queue term** (paper §6.1, the store cap's (1 + q)·Σ bw·RTprop), not a delivery-delay
-  term. Using it as one is a composition the paper does not make.
-- **The recovery deadline uses `est.rtt()`** (paper §5.3: D = min(b·RTT, 2·RTT), RTT = est.rtt(); the sender's D
-  uses the loss estimator's smoothed RTT), which is the loaded RTT, not R_top.
-- **The host term** from §6.8's hand-off law is about 8 ms at c2, but the wire queue (W − R_top: 8 ms at c2, 40 ms on
-  c8's slow leg) dominates it.
-- D − E for the stack is 3–31 ms (0.12–0.47 × E). **The coordinator rules out scoring D − E ≤ b·E** here as well:
-  it too would be a bound without a paper derivation.
+The owner answered yes to: "If the next scored VM test shows at most +12 % CPU per GB, Realtime throughput at least
+0.95 of main, every run finishing and no collapse, may our BBR plus the gate become the default without asking you
+again?"
 
-So A5 is printed, the in-order delay clause stays scored against B, and an in-order requirement waits for a paper
-derivation (owed, §8).
+**PROMOTE** holds iff every one of these is true:
+- sessions 1 and 2 read **PASS or TRADE**;
+- every S/B CPU-per-GB median **wherever CPU is a trade clause** in sessions 1 and 2 is **≤ 1.12**. That is G's
+  v3 trade clauses (`cpu_cli/GB` and `cpu_srv/GB` at all four cells, except c1s `cpu_srv/GB`, which is reported
+  only) and both CPU clauses at A, R and P c2. A c8 and C carry no CPU trade clause;
+- R c2 goodput S/B is **≥ 0.95**;
+- **every S row finishes** (A1);
+- **no S row collapses** (A2).
+
+Then **the default flips to `bbr_rs` + gate without a further owner question**.
+
+How it is read:
+- **A CPU reading above 1.12 at any of these clauses means no auto-promotion.** It is reported to the owner.
+- **EDGE readings:** a reading within the identical-seat shift of the cap (EDGE: `cpu_cli` 0.023, `cpu_srv` 0.06)
+  counts as within the band only if its point estimate is ≤ 1.12. The scorer prints `PROMOTE-EDGE` for it.
+- **Session 3** runs after session 2 and is reported only (L, M, DB, DR: the diagnostics-off CPU price). It never
+  enters PROMOTE; the scorer prints a `SESSION-3 reported only` line.
+- It reads the session-1 and session-2 stages only (G, C, A, R, P), never session 3.
+- `stack_score.py` prints `PROMOTE yes` or `PROMOTE no (<reasons>)` beside `STACK-LABEL`.
+- A HOLD-CONFIRM, FAIL, ABS-FAIL, NO VERDICT or GUARD-BLIND label is no PROMOTE.
+- **Auto-promotion is for a complete record only.** NO VERDICT (an incomplete record, §4.1) is not a FAIL: the
+  default does not flip, and the session goes to the owner with its readings.
+- **PASS-AFTER-CONFIRMATION** counts for PROMOTE only if a confirmation run was run as registered and read PASS.
+  - `stack_score.py` takes the confirmation result as input: `--confirm <stage>=<ledger>` for the family's argmin
+    pool, and `--confirm-abs <stage>/<cell>=seen|clear` for a single A8 row.
+  - With no confirmation given, a family p ≤ 0.05 or a single out-of-band A8 row reads HOLD-CONFIRM: no PROMOTE.
 
 ## 4. Execution witnesses (row voids; form §4.1)
 
 | member | witness on every S row (F1 rows too) | void |
 |---|---|---|
 | `bbr_rs` | client echo `burst-robust BBR`; with DIAG, a `[QCC]` line with `qbw` on every active leg; `qrn` ≥ 2 per leg on rows ≥ 20 s | `VOID-WITNESS` |
-| gate | `[GATES]` `RWM_HOFF_GATE=1`; with DIAG, `[HOFF]` `gate=on` and `hand_bind` > 0 at G c2 and c8, A, R and M | `VOID-WITNESS`; `VOID-INERT`. `fs_over` > 0 is a STOP |
-| F1 | `[GATES]` `RWM_HOFF_TIMER_WANTED=1`; with DIAG, server `owner_timer_wakes` per GB (its ACTS gauge, F1 against S, exact one-sided rank-sum at 0.05/k over G c2, G c8 and P) | `VOID-WITNESS` |
+| gate | `[GATES]` `RWM_HOFF_GATE=1`; with DIAG, `[HOFF]` `gate=on` and `hand_bind` > 0 at G c2 and c8, A, R and M (at P `hand_bind` is a reading: 69b P rows read 0.0011–0.0139, the gate nearly idle there) | `VOID-WITNESS`; `VOID-INERT`. `fs_over` > 0 is a STOP |
+| F1 | `[GATES]` `RWM_HOFF_TIMER_WANTED=1`; with DIAG, `owner_timer_wakes` per GB of the end that prints `[HOFF]` (the server's if it prints, else the sender's; the stored rows print it on the sender) (its ACTS gauge, F1 against S, exact one-sided rank-sum at 0.05/k over G c2, G c8 and P) | `VOID-WITNESS` |
 | B, B′, Z | stock echo `quinn congestion controller: BBR`; no gate token; Z prints `[HOFF]` `gate=off` (69c1 G3 Z rows) | `VOID-WITNESS` |
-| off Bulk, every arm | repair sent and used (`cod` > 0, rr > 0, `fill_coded` > 0) | `VOID-NOREPAIR`, `VOID-NOREPAIR-RX` |
+| off Bulk, every arm | repair sent and used: `cod` > 0 and `fill_coded` > 0 on every arm; `rr_med` > 0 on B, B′ and Z only | `VOID-NOREPAIR`, `VOID-NOREPAIR-RX` |
 | every row | seat sha; hint and ρ echoes; pacer echo at P and L; `RWM_DELTA` echo at M; every clause field non-null | as form §4.1 |
 
+- **Settled (registration, 2026-12-04):**
+  - **The repair statistic:** `rr_med` is the median of the `rr=` field over the row's `[SPAN]` lines (the repair
+    rate). The gate holds it at 0 on rows that still send and use repair: in 69b stage A, 12 of 12 gate rows read
+    `rr_med` 0.000 with `cod` 2 715–7 000 and `fill_coded` 835–4 161. So `rr_med` > 0 is required on B, B′ and Z only.
+    `cod` > 0 and `fill_coded` > 0 stay on every arm. Re-read on the stored 69b rows, this voids 0 gate rows at A
+    (12 before) and 0 at R (1 before), and B and Z are unchanged.
+  - **Where the F1 gauge is read:** the `[HOFF]` timer fields (`timer_wanted=1`, `owner_timer_wakes`) are read from the
+    end that prints `[HOFF]`: the server's if it prints them, else the sender's (the perf client, where the stored rows
+    print them). The table above says the same.
+  - **B rows:** BASE prints `[HOFF] gate=off` under DIAG (main carries the gate). This is expected, not a void: "no gate
+    token" means no `gate=on` and no `RWM_HOFF_GATE=1`.
+  - **The repair witness** is checked on every arm off Bulk, as this table says (`rr_med` on B, B′ and Z only). The
+    form's §4.1 checks it on BASE only.
+  - **Stage-D rows are exempt** from the repair, tick-span and in-order witnesses: diagnostics are off.
+  - **A8:** one S row out of band reads HOLD-CONFIRM until a registered confirmation run reads it again. Seen
+    again, it is ABS-FAIL; not seen, it clears. Two or more rows read ABS-FAIL at once (form §5.2's single-row rule).
+    A8 is read at G and C.
 - **The gate's ACTS** is the absolute `hand_bind` > 0 on S, with Z's in-session `gate=off` reading as the zero
-  reference at G c2 and c8, A, R, P and M. No cross-session reference (audit §0.1). A member whose gauge reads silent
+  reference at G c2 and c8, A, R and M (at P `hand_bind` is reported). No cross-session reference (audit §0.1). A member whose gauge reads silent
   makes the label GUARD-BLIND for that member.
+
+### 4.1 Read by the scorer before any label (Fable's review of `1bb3b7ac`)
+
+Each of these reads NO VERDICT (A1 and A2 read ABS-FAIL), so PROMOTE is no. NO VERDICT means the record is incomplete,
+not that the stack failed: the session goes to the owner with its readings (§3.4).
+- **The ledger against the plan.** Every decision stage's ledger must print `LD-BATTERY-DONE`. Every slot of
+  `plan_stack.expect_slots` must have a row, and no slot may end in an unreplaced void. A cut or incomplete stage
+  reads NO VERDICT: a single unreplaced void at A, R or P is enough.
+- **A2's exposure witness at C.** Per cell, at least 3 of 12 completed S rows show a latched minimum (last
+  `qmin_us` ≤ 500 µs on an active leg), and every active leg of every row shows `qrn` ≥ 2. Otherwise A2 tested
+  nothing (NO VERDICT). The rule is `s69c_report`'s.
+- **STOP** is read from the rows (`stop69`, `fs_over` > 0 on an S or F1 row), not only from the envelope's flag.
+- **A held pool with fewer than 10 live S rows** (A c8) is unread: NO VERDICT.
+- **A1 and A2 read every S row run,** superseded and voided ones included: a DNF or a collapse later replaced still
+  counts. The scorer refuses two ledgers for one stage.
+- **A, R or P missing** reads NO VERDICT.
+- **`bin_sha`:** each row's `bin_sha` is compared with `plan_stack.PIN_SHA` on the host.
+- **Empty pools:** a pool with no rows in a seed reads NO VERDICT; the exact null never runs on it.
 
 ## 5. Reported beside the label
 
 - S/B, Z/B, F1/S, B′/B medians and rank-sum p per clause;
-- **B′ against B on stage G**: the 41d cells' first same-binary interleaved A/A (clause set v2 and v3). Read with the
-  off-Bulk two-seat A/A (`offbulk-2`, running) when that lands;
+- **B′ against B on stage G**: the 41d cells' first same-binary interleaved A/A (clause set v2 and v3);
 - Z against B as the identity variant (form §3.5, two-sided) for the `gate-cpu` default-off merge;
-- A3–A7 on every arm, with §7's predictions;
+- B′ against B at A c8 (the off-Bulk A-stage clauses, exact null);
+- R4 against B and S against R4 at stage R, and the stage-R readings of §3.1;
 - the v2 rank-minp of S against B on stage G (the old statistic, for continuity).
 
-## 6. Budget (form §7 row times; verified against `plan69` tables)
+## 6. Budget (form §7 row times; computed by `plan_stack.py`)
 
 | session | piece | rows | per row (s) | seconds | basis |
 |---|---|---|---|---|---|
 | 1 | installs, parser test | | | 260 | plan 69a / 69b |
-| 1 | G, 5 arms × 4 cells × 12 | 240 | 30.5 | 7 325 | 41d: 2 930 s per 96 rows (form §7). B′ is 48 of these rows, 1 465 s; the coordinator budgeted it at 2 930 s (a 41d stage), which this layout leaves as margin |
+| 1 | G, 5 arms × 4 cells × 12 | 240 | 30.5 | 7 325 | 41d: 2 930 s per 96 rows (form §7) |
 | 1 | C, 2 arms × 2 cells × 12 at 5 GB | 48 | 65 | 3 101 | 69c2 C: 3 101 s for exactly this layout |
-| 1 | replacements, 2 stages | | | 1 200 | plan 69's allowance, 600 s per stage |
-| | **session 1, worst case** | 288 | | **11 886 (3.3 h)**; `LD_HARD` = launch + 4.5 h | |
-| 2 | A, 3 arms × 2 cells × 12 | 72 | 80 | 5 760 | form §7 (69b A read 59) |
-| 2 | R, 3 arms × 12 | 36 | 30 | 1 080 | form §7 (69b RT read 15) |
+| 1 | replacements, 2 stages | | | 1 200 | 600 s per stage |
+| | **session 1 (decides), worst case** | 288 | | **11 886 (3.3 h)**; `LD_HARD` = launch + 4.5 h | |
+| 2 | A, c2 3 arms + c8 4 arms, × 12 | 84 | 80 | 6 720 | form §7 (69b A read 59) |
+| 2 | R, 4 arms × 12 | 48 | 30 | 1 440 | form §7 (69b RT read 15); R4 adds 360 s |
 | 2 | P, 4 arms × 12 | 48 | 75 | 3 600 | form §7 (69b P read 64) |
-| 2 | M, 3 arms × 12 | 36 | 80 | 2 880 | form §7, as A |
-| 2 | installs; replacements, 4 stages | | | 260 + 2 400 | form §7 |
-| | **session 2, worst case** | 192 | | **15 980 (4.4 h)**; `LD_HARD` = launch + 4.5 h (16 200), under the 5 h cap. Typical from measured row times ≈ 12 600 | the form's default-off session 2 (15 080) plus F1's 12 P rows (900) |
+| 2 | installs; replacements, 3 stages | | | 260 + 1 800 | |
+| | **session 2 (decides), worst case** | 180 | | **13 820 (3.8 h)**; `LD_HARD` = launch + 4.5 h | |
 | 3 | L, 2 arms × 12 | 24 | 75 | 1 800 | form §7 (69b L read 63) |
-| 3 | D, 3 arms × 2 cells × 12 | 72 | 30 RT, 60 Bulk | 1 080 + 2 160 | form §7's stage-D figure for RT; c2 Bulk 600 MB rows [inferred from 41d's c2 rows, timeout 200 s] |
-| 3 | installs; replacements, 3 stages | | | 260 + 1 800 | |
-| | **session 3, worst case** | 96 | | **7 100 (2.0 h)** | |
+| 3 | M, 3 arms × 12 | 36 | 80 | 2 880 | form §7, as A |
+| 3 | D, 3 arms × 2 cells × 12 | 72 | 30 RT, 60 Bulk | 1 080 + 2 160 | c2 Bulk 600 MB inferred from 41d's c2 rows |
+| 3 | installs; replacements, 4 stages | | | 260 + 2 400 | |
+| | **session 3 (reported), worst case** | 132 | | **10 580 (2.9 h)** | |
 | (4) | confirmation of the argmin pool, if HOLD-CONFIRM | 24 | 80 | ≈ 2 200 | form §3.3 |
 
-- Session 2's worst case leaves 220 s under `LD_HARD`. Plan 67's truncation rule applies (no stage started with under
-  1 800 s left; a cut stage reads no PASS). Run P before M so the stage with F1's rows is not the one cut.
+- **Stage start thresholds** (seconds left; the stage's budget + 600, never below 1 800):
+  G 7 925, C 3 701, A 7 320, R 2 040, P 4 200, L 2 400, M 3 480, DB 2 760, DR 1 800.
+  - `plan69.STAGE_MIN_S["c"]` (11 200 s) is not inherited: after G, C would never start.
+- **The budget is in measured row times, not row bounds** (the form's §7 convention). At the battery's per-row bound
+  (215 s × rows) the sessions would read 61 920 / 38 700 / 28 380 s. 69c2 registered its C at the row bound (10 320 s),
+  so this draft's C (3 101 s, measured) departs from that.
+- Plan 67's truncation rule applies: no stage starts with under 1 800 s left, and a cut stage reads no PASS.
 - Plus the rehearsal, about 4 500 s, in its own session. Never shorten rows or cut n (CLAUDE.md).
 
 ## 7. Predictions (registered with the clauses; from stored rows, post hoc for this draft)
@@ -220,55 +332,63 @@ Sources: 69a G1 and 69b's G arm (S on the older binary `cae42aff`), R4 where no 
   RT's Z/B read +8 % / +14 % in 69b under DIAG and 1.025 / 0.985 in 69c1 D, so Z/B at R is the one CPU reading
   that may exceed 1.12 (it scores in the identity variant, not the stack's trade).
 - Core: A goodput G/B 1.175 (c2) and 1.208 (c8); RT in-order delay G/B 0.274; **RT goodput G/B 0.972 at p < 0.0001**
-  (69b). Predicted: R c2 goodput is the argmin, so the core family reads **HOLD-CONFIRM, then FAIL** unless the owner
-  names it a trade before registration (§9). **Combined predicted label: FAIL** (core), or TRADE if the owner names
-  Realtime goodput a trade.
+  (69b), inside the 0.95 band.
+  - Predicted: R c2 goodput is the argmin, and the core family reads **TRADE**, naming "Realtime goodput, owner
+    2026-12-04".
+  - **Combined predicted label: TRADE.** Predicted **PROMOTE yes**: every CPU trade clause is predicted inside 1.12 (above;
+    P client the closest), and every stored S row completed. Thin spot: S at 5 GB has never run (A2 at C).
+  - G is predicted TRADE: the exact null reads 69a G1 family p 2.0·10⁻⁵ and the family minus the CPU clauses
+    0.959, post hoc.
 - A1: every stored S row completed (G1, 69b). A2: R4 0 of 24 collapsed at 5 GB (69c2 C); S at 5 GB never ran.
   A8: S read 0.99–1.01 at A c8, B 1.20–3.22, so A c8 stays held.
 
-**Requirement readings (§3.3).**
-
-| reading | Bulk c2 | Bulk c8 | Auto c2 / c8 | Realtime c2 | P / L | c1 (R4, 5 GB) |
-|---|---|---|---|---|---|---|
-| A3 raw b̂/(R/8) | 1.047–1.061 | 1.048–1.063 / 1.033–1.040 | 1.052–1.059 / 1.053–1.059, 1.032–1.040 | 1.025–1.053 | pacer-bound | 1.02–1.05 c1s; 0.94–1.00 c1d |
-| A4 busy (X 0.95) | 0.978–0.997 | 0.989–0.995 / 0.988–0.991 | 0.990–0.996 / 0.987–0.995 | 0.974–0.995 | pacer-bound | receiver-bound (0.38–0.90), not read |
-| A5 D, ms (B) | 41–49 (323–360) | 109–145 (3 101–5 189) | 46–56 (270–291) / 114–141 (1 035–2 639) | 27–37 (110–124) | 19–21 / 9–12 (B the same) | 18–21 c1s, 28–41 c1d |
-| A6 `wrtt` cell median (limit) | 24 (28) | 24–25 (26) / 90–92 (95) | 26 / 24, 91 (reported) | 20 (reported) | 16 / 10 | not read |
-| W/R_top | 1.50–1.53 | 1.80–1.83 (slow leg) | 1.59 / 1.82 | 1.28 | 1.00 / 0.62 | – |
-
-- Predicted: **A4 met** on every row at the scored cells (lowest stored 0.974). **A6 met** at c2 and c8 against the
-  stored-R4-maximum quantifier (c8 slow leg 90–92 against 95: thin). Main reads A4 below 0.95 on c8 rows (0.86–0.95)
-  and its `wrtt` medians are 3–5.5 × the stack's.
 - **F1 against S** (`reg-handoff-gate.md` §19.3–19.4 on `gate-cpu`): server `owner_timer_wakes` from about 60 k/GB to
   under 3 k/GB; c2 Bulk `cpu_srv/GB` F1/S about 0.95; client F1/S about 1.00 (client wakes stay at 35–55 k/GB);
   c1s `cpu_cli/GB` F1/B about 1.00–1.01.
-- **B′ against B:** family p > 0.05 expected (one draw); CPU ratios within 0.98–1.02 (the within-stage spread of
-  `order.out`).
+- **B′ against B** (G and A c8): family p > 0.05 expected (one draw). CPU ratios are within the identical-seat shifts
+  (c8 `cpu_cli` up to 2.3 %, `cpu_srv` up to 6 %); with fresh randomised slots, smaller is expected.
 
 ## 8. Owed before VM contact
 
 1. **Clause set v3 status entry** (§3.1): wire overhead at G c2, CPU trade clauses at G, blind clauses reported, the
    ≤ 1.12 band. Registered before any row; it changes a registered statistic.
+   - **Done (branch `stack-session`):** `docs/status.md` §41e, and `place41b_score.score_v3` with `test_guard_v3.py`.
+   - v2 still reproduces G1 0.0009 and G3 0.0017, and the stored host scores re-print byte-identically.
+   - Post hoc: G1 reads TRADE under v3, and G3 still FAILs.
 2. `gate-cpu-up` brought to main at registration, with its tests and `sim_gate_identity`; BASE and CAND shas pinned
    in the rehearsal; B′ installed as its own seat from the same artefact.
-3. **Harness** (on `harness69c` and `harness-offbulk`; form §10's missing pieces): the arm tables (B′, Z, S, F1),
-   v3's wire overhead at G, the trade rule at G, A3–A7 as row fields (C_q, busy, R_top, per-leg `wrtt` and B), D's
-   diagnostics-off arms and echo checks, `RWM_HOFF_TIMER_WANTED` and `RWM_HOFF_TIMER_FOLLOW` on the `env -u` scrub
-   list (§19.3, owed).
-4. **A paper derivation of an in-order bound** before A5 can be scored (§3.4). Not required for this session.
-5. Two independent harness reviews and a Fable review of the registration.
-6. A pointer in `docs/status.md`. The roadmap moves with the result, in the coordinator's push.
+   - **Done:** shas pinned (§1), and B′ installed as seat BASE2 with a named duplicate-sha exception.
+   - **Not re-merged:** binary-identical (§1). Its tests ran on the merge (CI and binid green).
+3. **Harness.** **Built (branch `stack-session`).**
+   - **Built:**
+     - `plan_stack.py`, `s_stack.py`, `stack_score.py` and the `loopdiag_stack.sh` envelope, with sessions
+       `stack-1` (G, C), `stack-2` (A, R, P) and `stack-3` (L, M, DB, DR) and the rehearsal;
+     - the arm tables, B′ at G and A c8, R4 at R, the seat strings and the stage-D echo smoke;
+     - the randomised per-group order and slot installs;
+     - the exact null;
+     - v3 at G, and the off-Bulk core with A c8 and L held;
+     - the CPU trade with its resolution print, and the named Realtime goodput trade;
+     - A1, A2 and A8 under the §5.2 four-case rule;
+     - the stage-R readings;
+     - `RWM_HOFF_TIMER_WANTED` / `_FOLLOW` scrubbed;
+     - stub cases.
+   - **Cut, not built:** A3–A7 (§3.3).
+4. **A paper derivation of an in-order bound** before an in-order requirement can be scored. Not required for this
+   session.
+5. A Fable review, in parallel with the rehearsal (coordinator's order).
+6. A pointer in `docs/status.md` (§41e records v3; a pointer to this registration is still owed at registration). The roadmap moves with the result, in the coordinator's push.
 
-## 9. Owner (listed, not decided here)
+## 9. Owner
 
-- **The default flip** of `bbr_rs` + gate, whatever the label reads.
+- **The default flip** of `bbr_rs` + gate: **decided by the owner on 2026-12-04 through the PROMOTE rule (§3.4).** It
+  flips without a further question when PROMOTE reads yes; otherwise it goes back to the owner.
 - **The CPU price:** up to +12 % CPU per GB at Bulk (the trade band) for 8–37 × lower in-order delay at Bulk.
-- **Realtime goodput:** −2.8 % (G/B 0.972) for in-order delay 117 → 32 ms. Pending-decisions item 17b's point is
-  0.98; Fable would accept ≥ 0.95. Naming it a trade with a band must happen before registration.
-- **The ≤ 1.12 CPU band** (coordinator-declared from S06's server flag; the owner may override).
-- **A4's X = 0.95 and A6's quantifier** (reviewer-declared, post hoc).
+- **Realtime goodput:** −2.8 % (G/B 0.972) for in-order delay 117 → 32 ms. **Owner, 2026-12-04:** S/B ≥ 0.95,
+  registered as the named owner trade. It replaced item 17b's 0.98.
+- **The ≤ 1.12 CPU band:** confirmed by the owner's 2026-12-04 answer (at most +12 % CPU per GB).
 - Pending items 2, 12, 13, 16 and 17b, unchanged.
 
 Settled by the coordinator in this draft: F1 reported, not scored (O1); the stack scored against main under clause
-set v3 with absolute clauses on both arms (O2); the queue bound is the registered §9.2 default (O3); A5 reported (O4);
-no F2 (O5); no separate A/A before this session, B′ on stage G instead and the off-Bulk A/A read when it lands (O6).
+set v3 with absolute clauses on both arms (O2); A3–A7 cut (O3, O4);
+no F2 (O5); no separate calibration before this session: B′ at G and A c8, the randomised slot design and the exact
+null instead (O6); session 3 reported only (O7).

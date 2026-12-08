@@ -2510,8 +2510,10 @@ With one stream the construction reduces to the present machine.
 ### 5.12 Leg liveness
 
 *Status: the death rule is on main; rejoin (attempts, the verified-Handshake
-arrival, close kinds and the client's session end) is designed, not built
-(ADR-0085, Proposed; derivation `docs/derivations/leg-liveness.md` §8).*
+arrival, close kinds and the client's session end) is built on branch
+`rejoin-build`, not merged and not yet guarded on the VM (ADR-0085, Accepted;
+derivation `docs/derivations/leg-liveness.md` §8, build record
+`docs/derivations/leg-rejoin-owner-loop.md`).*
 
 "Leg i is live while its last arrival is younger than H; only live legs get
 placement and count in the store's ceiling. A leg is attempted when it is
@@ -2534,11 +2536,14 @@ The client gives up when no leg has had an arrival for T_end":
    a_i           ←  max(a_i, t_read)      at a Handshake read on leg i whose proof verifies
    end_client    ⇔  t − maxᵢ aᵢ(t) > T_end     checked on the report tick: fires within T_end + T_rep of the last arrival
    T_back        ≤  T_a + 2·RTT_i + λ_s   valid while RTT_i < T_a and the leg is loss-free after the outage; λ_s the lag until the sender applies the stamp
+   d_dial        ≤  T_a + 2·RTT_i                  dead dwell at the dialling end, from its verdict to its revival (T_back; the median is 2 attempts)
+   d_accept      ≈  H + δ_tick + 2·RTT_i           dead dwell at the accepting end when it died first: the dialler's own verdict comes H after the acceptor went silent, 0 ≤ δ_tick < T_rep the phase of the two report ticks
    B_dead        =  1 200 B · (1 + 2·⌊log₂(T_a/PTO₀ + 1)⌋) / T_a  =  1 800 B/s     client bytes per dead-leg second, long run
 ```
 
 | symbol | provenance |
 |---|---|
+| d_dial, d_accept | derived (`leg-liveness.md` §8.1, "Return time per side"): the accepting end goes silent at its own verdict, the dialling end's verdict follows H later, and the accepting end returns when the first attempt after that verdict completes. Decision (2026-12-03): the extra H is accepted for this round, no wire signal; the two are separate predictions, never pooled |
 | a_i | measured: the latest arrival on leg i, any data or control message (`Scheduler::touch_path_at`). Not only a `PathReport`: data arrivals touch too |
 | H = 6 s | **none** (`DEAD_PATH_TIMEOUT`; ledger R10, UNDERIVED; Section 11.2) |
 | T_rep = 2 s | `REPORT_INTERVAL`, "RTCP-style": cited by analogy, not derived |
@@ -2742,6 +2747,35 @@ recorded §18 verdict is not relabelled.
 | affine shape of q(b) | — | declared mapping between two cited endpoints and two dial endpoints, no free parameter; a log-linear map (Auto 7.07 %) is equally free of constants |
 | floor | 10 | resource bound (bootstrap), derived: max(ANCHOR_MIN_SAMPLES·cadence, RFC 6928 IW); gauge `[SUMCAP] floor=` |
 | knee | 2048 per path | resource bound, not a law term: a throughput knee, not a memory limit (retained payload at that value is ≈ 2.5 MB per path at 1.2 kB, far below any memory bound); declared by the owner 2026-12-07, measured at N = 2 only (N ≥ 3 open, `store-pool-n3`), stale (`RWM_STORE_PATH_POOL`, the 2026-07-14 static sweep, `5cace520`, Section 6.1); gauge `[SUMCAP] pin=` |
+
+**No live path: the cap holds.** The law has no term while no live path
+has a warm anchor: at boot, and from the moment the last live leg dies (at
+N = 1, the end's own death verdict) until a leg is live again. Over its
+whole run the sender's cap is one rule, in both seats (the Σ-anchor seat and
+the Copa-sole Σ cwnd seat):
+
+```text
+   cap(t)  =  law(t)      while  Σᵢ bwᵢ·RTpropᵢ > 0        (the law above, N ≥ 1)
+   cap(t)  =  cap(t⁻)     otherwise                         (held)
+   cap(0)  =  boot                                          (initial condition only)
+```
+
+- cap(t⁻): the cap's own last value; declared, no constant. Nothing is
+  sent while no leg is live, so the held value only decides what the first
+  refresh after a revival (a rejoin swap, an engine revive) starts from.
+- boot: `RWM_STORE_BOOT` = 128, unprovenanced (Section 6.2); it is the value
+  before the first anchor and is never re-entered.
+
+Shape: no step in time at a death; no input but the law's and the cap's own
+last value; no path count. The predecessor fell back to the boot value at
+every refresh with an empty Σ (Section 6.2's cliff), so the cap jumped from
+the live value to 128 at the client's death verdict at N = 1 (43 → 128 and
+68 → 128 on the VM), and the hand-off gate's grant was spent on the
+difference: `fs_over` counted on every N = 1 client-death row of the rejoin
+VM guard (`docs/derivations/rejoin-vm-guard-registration.md`, session B),
+never at N = 2. A behaviour step selected by the live-path count reaching 0
+is the mode switch Section 5.10 forbids. Pinned at N = 1 and N = 2
+(`with_no_live_path_the_cap_holds_its_last_value`).
 
 **One path is not a case.** The `n_live < 2` guard in `pooled_store_cap`
 (removed; ADR-0072) was not part of any derivation. It entered as the A/B
@@ -3127,7 +3161,8 @@ falling back to a boot cap of 128 symbols (`RWM_STORE_BOOT`) until the
 anchor has samples. gain = 2.0 ("one BDP of pipe plus one of recovery
 runway") and the 1024 ceiling (`RELIABLE_STORE_MAX`) are unprovenanced, and
 the boot cap is a cliff: when the anchor set comes back empty the cap drops
-to 128 for that refresh (×6.5 at c1). The ceiling binds: 1024 in every
+to 128 for that refresh (×6.5 at c1). Both seats now hold the last value
+instead (Section 6.1, "No live path"). The ceiling binds: 1024 in every
 post-warm-up window of every c1s run (status §16, finding 3) and in 17 of
 18 sc2 reps of the ladder battery, so every single-path goodput on record
 was measured through a constant (rule 18). The named successor, a δ-priced
@@ -5000,7 +5035,7 @@ decide it.
 | C11: receiver shed hold arm | the hold `b(δ)·SRTT` within the receiver's budget at every ρ | `recv_shed_on` is armed below ρ = 1 only, with `SRTT/2` (the row "receiver shed hold"). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G11). Bounded by `rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
 | C12: receiver hole timer | the refresh at every ρ, the expiry inside C9's budget | at ρ = 1 the timer re-advertises the gap at `hole_nack_refresh`; below it the same timer is the hold expiry (give-up). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G12). Bounded by `rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
 | source bound | the intake pause at every ρ: `pause ⇔ O ≥ cap ∨ cwnd_full` (Section 6.1; ADR-0084 decision 3, engine change pending) | `tx_paused = reliable && (store_len ≥ cap ∨ cwnd_full)` (`net/mod.rs:2477`, `run_window_sender`): the pooled cap, and with it the live-leg count N, reaches the source only at ρ = 1; below it the source has no outstanding bound. A ρ-selected branch counted in `rho_deny_list.rs`'s pinned ceiling for `run_window_sender`. So a dead leg's store cost (Section 5.12) is stated at ρ = 1 only |
-| leg rejoin | a dead leg is attempted every T_a and revived by a verified Handshake read; the client ends after T_end with no arrival (Section 5.12; ADR-0085, Proposed) | not built: a path's owner holds one connection for life (`transport/io_owner.rs` `owner_body`), so a leg dead past quinn's 30 s idle close never returns, and the client ends when every connection is lost (`all_connections_lost`). Tests owed with the build: `leg-liveness.md` §8.6 T1–T13 |
+| leg rejoin | a dead leg is attempted every T_a and revived by a verified Handshake read; the client ends after T_end with no arrival (Section 5.12; ADR-0085, Accepted) | built on branch `rejoin-build` (not yet merged to main): the owner serves one connection per generation, the dialling end attempts every T_a (2 s), the accepting end swaps a verified rejoin onto the leg, and the client ends T_end after its last arrival (`session_end`). Not yet guarded on the VM; tests `sim_rejoin` T1-T14 (`leg-liveness.md` §8.6) on Bulk; the off-Bulk and P1-P8 evidence is in `leg-rejoin-owner-loop.md` §5.2 and §7 |
 | verdict floor | every verdict reaches the receiver (`WindowFloor`, Section 5.1) | not on main (wire v10): a shed or an eviction sends nothing, so a lost tail with nothing above it stalls the frontier (roadmap `rec-evict-blocker-unresolved`) |
 | visualizer Bulk tail target | — | the wasm model interpolates to 0.05 at Bulk where the engine's t_tail is 10⁻³, and guards its rate mix with `if bulkness > 0` |
 | reactive retransmit trigger in the wasm model | the NACK path: a named hole resent on packet- or time-threshold ripeness, once per SRTT (Section 7.1) | the model (`raptorpath-wasm/src/lib.rs`, slot priority 1) resends an oracle-lost symbol after one path `rtt_ticks` with probability P_lost of its original-send age. It never draws on the repair debt, so the model's proactive slots are already coded only. Bounded by `model_retransmit_is_reactive_and_bounded` (T4 of `docs/derivations/s06-delete-plan.md`, which lands with this row): ≤ 1 retransmit per lost symbol per `rtt_ticks`, and none of a recovered symbol. After the deletion P_lost's readers are this trigger, the visualizer's `p_lost` export, `raptorpath-math`'s bit pin, formula tests and `p_lost_combined`, and the test harnesses (`tests/common/gate_harness.rs`, `tests/gate_suite.rs`); no engine decision reads it |

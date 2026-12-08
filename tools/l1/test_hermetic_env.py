@@ -56,7 +56,8 @@ now = int(time.time())
 fix_a = os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_reg.md")
 fix_e = os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_e_reg.md")
 prebuilt_ob = {"LD_BIN_PREBUILT_BASE": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_BASE": BASE_SHA, "LD_BIN_PREBUILT_CAND": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_CAND": CAND_SHA}
-prebuilt_rj = {"LD_BIN_PREBUILT_M": dirs["R1"] + "/binsob/MID-raptorpath", "LD_BIN_SHA_M": "d" * 64, "LD_BIN_PREBUILT_B": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_B": BASE_SHA, "LD_BIN_PREBUILT_S": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_S": CAND_SHA}
+RJ_B_SHA, RJ_M_SHA, RJ_S_SHA = BASE_SHA, "648c900d99dd6eec608067808a1ea6b2d214beba4dcf66bd986fffc5ec11fc02", "4d7bfbed689f57a250b09471a2122ffdceb009aa0f4971431283cfe13d5e7dc5"      # rejoin-3 seats B / M / S (the built VM binaries; B is c83829e6...)
+prebuilt_rj = {"LD_BIN_PREBUILT_M": dirs["R1"] + "/binsob/MID-raptorpath", "LD_BIN_SHA_M": RJ_M_SHA, "LD_BIN_PREBUILT_B": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_B": RJ_B_SHA, "LD_BIN_PREBUILT_S": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_S": RJ_S_SHA}
 common = {"LD_MACHINE": "new", "LD_PRIOR_TOOLS": dirs["tools"]}
 ENVS = {
     "R1 core rehearsal": dict(common, LD_PLAN="offbulk-1", LD_REHEARSE="1", LD_OB_REG=fix_e, LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 7200)),
@@ -64,9 +65,11 @@ ENVS = {
     "A session": dict(common, LD_PLAN="offbulk-1", LD_OB_REG=fix_a, LD_RUN_OBR=dirs["R1"], LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 16200), **prebuilt_ob),
     "E session": dict(common, LD_PLAN="offbulk-2", LD_OB_REG=fix_e, LD_RUN_OBR=dirs["R1"], LD_RUN_OB1=dirs["RA"], LD_HARD=str(now + 16200), **prebuilt_ob),
     "B session": dict(common, LD_PLAN="rejoin-3", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 16800), **prebuilt_rj),
+    "rejoin-4 rehearsal": dict(common, LD_PLAN="rejoin-4", RJ_SESSION="rejoin-4", LD_REHEARSE="1", LD_HARD=str(now + 5400), **prebuilt_rj),      # registration 3: run_all exports RJ_SESSION
+    "rejoin-4 session": dict(common, LD_PLAN="rejoin-4", RJ_SESSION="rejoin-4", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 5400), **prebuilt_rj),
 }
 # the parser-test steps of loopdiag_run_all.sh: PRJ (rejoin) and P69 with OB=1 (off-Bulk), as it runs them (the python ones; the .sh ones are pinned by the static check above)
-RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_r.py", "test_s_rejoin_t.py", "test_blackout_inject.py"]
+RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_r.py", "test_s_rejoin_t.py", "test_blackout_inject.py", "test_s_rejoin_reg3.py", "test_netem_ge.py"]
 OB_TESTS = ("test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py "
             "test_exact_null.py test_offbulk_options.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py "
             "test_offbulk_rejoin.py test_scrub_env.py").split()

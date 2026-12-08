@@ -168,6 +168,35 @@ pub struct Blackout {
     pub dur: Duration,
 }
 
+/// Which direction of one leg a [`LegBlackout`] cuts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlackDir {
+    ClientToServer,
+    ServerToClient,
+    Both,
+}
+
+/// Drop every datagram of one leg, in the given direction(s), from virtual
+/// time `start` (since [`SimNet::install`]) for `dur`. Time-keyed, unlike
+/// [`Blackout`], which counts datagrams (the leg-rejoin screen's outages,
+/// `docs/derivations/leg-liveness.md` §8.6).
+#[derive(Clone, Debug)]
+pub struct LegBlackout {
+    pub server: SocketAddr,
+    pub dir: BlackDir,
+    pub start: Duration,
+    pub dur: Duration,
+}
+
+/// From virtual time `at`, one leg's one-way delay is `one_way` in both
+/// directions (T9: an RTT above the attempt period T_a).
+#[derive(Clone, Debug)]
+struct LegDelayAt {
+    server: SocketAddr,
+    at: Duration,
+    one_way: Duration,
+}
+
 pub struct SimNet {
     t0: Instant,
     seed: u64,
@@ -200,6 +229,10 @@ struct NetState {
     per_server: BTreeMap<SocketAddr, (LinkCfg, LinkCfg)>,
     dirs: BTreeMap<(SocketAddr, SocketAddr), Dir>,
     blackout: Option<Blackout>,
+    /// Per-leg, per-direction, time-keyed blackouts (empty: none).
+    leg_blackouts: Vec<LegBlackout>,
+    /// Per-leg one-way delay overrides from a time on (empty: none).
+    leg_delays: Vec<LegDelayAt>,
     /// Sender CPU per datagram (zero: free).
     send_cost: Duration,
 }
@@ -261,6 +294,8 @@ impl SimNet {
                 per_server: BTreeMap::new(),
                 dirs: BTreeMap::new(),
                 blackout,
+                leg_blackouts: Vec::new(),
+                leg_delays: Vec::new(),
                 send_cost: Duration::ZERO,
             }),
             trace: Mutex::new(Vec::new()),
@@ -275,6 +310,18 @@ impl SimNet {
     /// Call before the first datagram of that path is sent.
     pub fn set_server_link(&self, server: SocketAddr, c2s: LinkCfg, s2c: LinkCfg) {
         self.st.lock().unwrap().per_server.insert(server, (c2s, s2c));
+    }
+
+    /// Cut leg `server` in `dir` from virtual time `start` (since install) for `dur`.
+    /// May be called any time before the blackout starts; several may overlap.
+    pub fn add_leg_blackout(&self, server: SocketAddr, dir: BlackDir, start: Duration, dur: Duration) {
+        self.st.lock().unwrap().leg_blackouts.push(LegBlackout { server, dir, start, dur });
+    }
+
+    /// From virtual time `at` (since install), leg `server`'s one-way delay is
+    /// `one_way` in both directions. The link stays FIFO.
+    pub fn set_leg_delay_at(&self, server: SocketAddr, at: Duration, one_way: Duration) {
+        self.st.lock().unwrap().leg_delays.push(LegDelayAt { server, at, one_way });
     }
 
     /// CPU cost per datagram sent, per socket: each send makes the socket
@@ -322,6 +369,20 @@ impl SimNet {
         let base = self.seed ^ (key(&src) << 16) ^ key(&dst);
         let blackout = st.blackout.clone();
         let dq = st.socks.get(&dst).cloned();
+        // The leg seams: read before `dirs` is borrowed; both are no-ops when unset.
+        let leg = if to_server { dst } else { src };
+        let el = now.saturating_duration_since(self.t0);
+        let leg_cut = st.leg_blackouts.iter().any(|b| {
+            b.server == leg
+                && match b.dir {
+                    BlackDir::ClientToServer => to_server,
+                    BlackDir::ServerToClient => !to_server,
+                    BlackDir::Both => true,
+                }
+                && el >= b.start
+                && el < b.start + b.dur
+        });
+        let leg_delay = st.leg_delays.iter().filter(|r| r.server == leg && el >= r.at).last().map(|r| r.one_way);
         let d = st.dirs.entry((src, dst)).or_insert_with(|| Dir {
             loss: LossProc::new(cfg.loss, cfg.burst),
             cfg,
@@ -333,6 +394,9 @@ impl SimNet {
             big: 0,
             black_until: None,
         });
+        if let Some(ow) = leg_delay {
+            d.cfg.delay = ow;
+        }
         d.ord += 1;
         let ord = d.ord;
         let tag = if to_server { "c>s" } else { "s>c" };
@@ -352,7 +416,7 @@ impl SimNet {
         // depends only on the datagram count, not on the other's outcomes.
         let lost = d.loss.next_lost(&mut d.loss_rng);
         let jit = jitter_us(d.cfg.jitter, &mut d.jitter_rng);
-        let fate = if d.black_until.is_some_and(|u| now < u) {
+        let fate = if d.black_until.is_some_and(|u| now < u) || leg_cut {
             "drop_black"
         } else if lost {
             "drop_loss"
@@ -391,6 +455,22 @@ pub fn net() -> Option<Arc<SimNet>> {
     NET.lock().unwrap().clone()
 }
 
+/// Virtual µs since the network was installed (the clock the leg seams and
+/// the trace use), `None` without a network. The `[LIVE]` readout stamps it.
+pub fn virt_us() -> Option<u64> {
+    net().map(|n| n.us(Instant::now()))
+}
+
+/// A second client in the same process (the harness's stranger) would draw the real client's seeded
+/// connection ids and initial destination id: its Initial would then be routed to the real client's live
+/// connection and never reach `Endpoint::accept`. `set_stream_salt(n)` moves the streams of every endpoint
+/// and client config built afterwards; 0 (the default) is the unsalted run, so no existing trace moves.
+static STREAM_SALT: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_stream_salt(salt: u64) {
+    STREAM_SALT.store(salt, Relaxed);
+}
+
 /// `crate::clock::endpoint_config` under `sim`: with a network installed,
 /// put the endpoint on it and seed quinn's RNG from the scenario seed.
 pub(crate) fn endpoint_config(
@@ -400,7 +480,7 @@ pub(crate) fn endpoint_config(
 ) -> quinn::EndpointConfig {
     let Some(net) = net() else { return quinn::EndpointConfig::default() };
     *runtime = Arc::new(SimRuntime(runtime.clone()));
-    let mut s = net.seed ^ ((path_id as u64) << 8) ^ if role == "server" { 0x5a } else { 0xa5 };
+    let mut s = net.seed ^ ((path_id as u64) << 8) ^ if role == "server" { 0x5a } else { 0xa5 } ^ splitmix_mix(STREAM_SALT.load(Relaxed));
     // quinn's default reset key and connection-id generator draw from the OS
     // RNG; under the sim both come from the endpoint's seed stream.
     let mut cfg = quinn::EndpointConfig::new(Arc::new(SimHmac(next_u64(&mut s))));
@@ -419,7 +499,7 @@ pub(crate) fn endpoint_config(
 /// the scenario seed instead of the OS RNG.
 pub(crate) fn client_config(mut config: quinn::ClientConfig) -> quinn::ClientConfig {
     if let Some(net) = net() {
-        let state = Arc::new(AtomicU64::new(splitmix_mix(net.seed ^ 0x1D_C1D0)));
+        let state = Arc::new(AtomicU64::new(splitmix_mix(net.seed ^ 0x1D_C1D0 ^ splitmix_mix(STREAM_SALT.load(Relaxed)))));
         config.initial_dst_cid_provider(Arc::new(move || {
             let mut b = [0u8; 24];
             for c in b.chunks_mut(8) {
@@ -721,6 +801,20 @@ impl rustls::crypto::SecureRandom for SimRandom {
     }
 }
 
+static TOKEN_DRAWS: AtomicU64 = AtomicU64::new(0);
+
+/// The session token (ADR-0085) from its own stream, keyed by the scenario seed and the draw count, so the
+/// draw moves no other stream (`clock::session_token`). NOT secure.
+pub fn session_token() -> [u8; 16] {
+    let seed = net().map_or(0, |n| n.seed);
+    let n = TOKEN_DRAWS.fetch_add(1, Relaxed);
+    let base = splitmix_mix(seed ^ 0x5e55_1017_70c3_0000) ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut t = [0u8; 16];
+    t[..8].copy_from_slice(&splitmix_mix(base).to_le_bytes());
+    t[8..].copy_from_slice(&splitmix_mix(base ^ 0xA5A5_A5A5_A5A5_A5A5).to_le_bytes());
+    t
+}
+
 static PROVIDER: std::sync::OnceLock<Arc<rustls::crypto::CryptoProvider>> = std::sync::OnceLock::new();
 
 /// Install the ring provider with [`SimRandom`] as the process default
@@ -805,14 +899,14 @@ pub(crate) fn server_config(
     key: rustls::pki_types::PrivateKeyDer<'static>,
 ) -> Result<quinn::ServerConfig, rustls::Error> {
     let (Some(provider), Some(net)) = (PROVIDER.get(), net()) else {
-        return quinn::ServerConfig::with_single_cert(cert_chain, key);
+        // No simulation: the shared server TLS (early data off) on the ring provider, as `clock::server_config`.
+        let tls = crate::clock::server_tls(Arc::new(rustls::crypto::ring::default_provider()), cert_chain, key)?;
+        let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)
+            .map_err(|e| rustls::Error::General(e.to_string()))?;
+        return Ok(quinn::ServerConfig::with_crypto(Arc::new(crypto)));
     };
-    // As quinn QuicServerConfig::new: TLS 1.3 only, early data size u32::MAX.
-    let mut inner = rustls::ServerConfig::builder_with_provider(provider.clone())
-        .with_protocol_versions(&[&rustls::version::TLS13])?
-        .with_no_client_auth()
-        .with_single_cert(cert_chain, key)?;
-    inner.max_early_data_size = u32::MAX;
+    // As quinn QuicServerConfig::new: TLS 1.3 only; early data off (ADR-0085, `clock::server_tls`).
+    let inner = crate::clock::server_tls(provider.clone(), cert_chain, key)?;
     let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(inner)
         .map_err(|e| rustls::Error::General(e.to_string()))?;
     let mut cfg = quinn::ServerConfig::new(Arc::new(crypto), Arc::new(SimTokenKey::new(net.seed)));

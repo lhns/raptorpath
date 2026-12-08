@@ -487,7 +487,7 @@ pub(crate) fn report(
         }
     }
     let ddt = dnow.saturating_sub(dg.diag_last_us);
-    if ddt >= 250_000 {
+    if ddt >= 250_000 { #[cfg(feature = "test-seams")] crate::test_seams::live_tick(stats, &*scheduler, &**transport, st.acct.evicted);
         let ack_now = window_ack_seq.load(Ordering::Relaxed);
         let src_now = stats.fec.total_source_symbols.load(Ordering::Relaxed);
         let cod_now = stats.fec.total_repair_symbols.load(Ordering::Relaxed);
@@ -1000,6 +1000,14 @@ pub(crate) fn report(
                     s
                 );
             }
+        }
+        // ── `[RJ]` leg-rejoin readout (release-visible; ADR-0085) ──
+        // Per leg: connection generation, swaps (and those onto a leg the engine held live), the owner's
+        // Incomings after the first generation, drained / dropped unread datagrams of replaced generations, and
+        // the process's refused handshakes. Silent until the first rejoin event, so a run that never saw one
+        // prints nothing and every earlier line is main's.
+        if let Some(line) = transport.rejoin_readout() {
+            crate::readout!("[RJ] t={:.1}s{}", dnow.saturating_sub(dg.diag_start_us) as f64 / 1e6, line);
         }
         // ── `[ETA]` sender readout ────────────────────────────────
         // The prediction the placement law made, and what came back. Same

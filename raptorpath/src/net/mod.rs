@@ -109,6 +109,9 @@ pub struct PeerConfig {
     pub dns: Option<IpAddr>,
     /// Optional path to a pinned TLS certificate for server verification
     pub pin_cert: Option<std::path::PathBuf>,
+    /// This end's QUIC idle timeout (`quic_idle_timeout`, default 30 s); the
+    /// client's own value is T_end.
+    pub quic_idle_timeout: std::time::Duration,
     /// The FEC backend. Must be streaming-native (`FecBackend::Rlc`): the
     /// block-only codecs went with the block pipeline (ADR-0069), and
     /// naming one is a startup error (`pipeline_backend`).
@@ -737,11 +740,12 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     }
 
     // Create QUIC transport
-    let transport = QuicTransport::new(
+    let transport = QuicTransport::with_idle_timeout(
         &config.bind_addrs,
         config.is_server,
         config.pin_cert.as_deref(),
         symbol_size,
+        config.quic_idle_timeout,
     ).await?;
 
     // Set up paths with protocol-hint-derived scheduling weights
@@ -794,7 +798,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         ctrl
     };
     // ADR-0013: shared monitoring stats
-    let stats = Arc::new(SharedStats::new());
+    let stats = Arc::new(SharedStats::new()); #[cfg(feature = "test-seams")] crate::test_seams::live_register(&stats, config.is_server);
     for (i, _) in config.bind_addrs.iter().enumerate() {
         stats.add_path(i as u32);
     }
@@ -908,6 +912,32 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
 
     // Sender task: TUN → frame → encode → schedule → send
     let transport_arc = Arc::new(transport);
+    // The owner's verified Handshake reads are arrivals, and a revived leg wakes the sender (ADR-0085 item 6).
+    {
+        let st = stats.clone();
+        let rv = sender_cmd_tx.clone();
+        let ended_tx = sender_cmd_tx.clone();
+        transport_arc.set_engine_hooks(
+            Arc::new(move |p, us| {
+                if let Some(ps) = st.path_ref(p) {
+                    ps.xdir.rx_seen_us.fetch_max(us, Ordering::Relaxed);
+                }
+            }),
+            Arc::new(move |p| {
+                let _ = rv.try_send(SenderCmd::Revive(p));
+            }),
+            // A leg ended by PATH_REMOVED or SESSION_END is dropped from the scheduler: no death, no attempt.
+            // Reliable: a full channel falls back to a task that waits for room, as `remove_path` does.
+            Arc::new(move |p| {
+                if let Err(mpsc::error::TrySendError::Full(cmd)) = ended_tx.try_send(SenderCmd::RemovePath(p)) {
+                    let tx = ended_tx.clone();
+                    tokio::spawn(async move {
+                        let _ = tx.send(cmd).await;
+                    });
+                }
+            }),
+        );
+    }
     // Threading Q2: the scheduler's TX half publishes its first view (SRTT,
     // RTprop, liveness) before any task runs, so the receiver never reads an
     // unpublished path.
@@ -1323,6 +1353,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
 
     // RTCP-style periodic report + keepalive task
     let report_transport = transport_arc.clone();
+    let t_end = (!config.is_server).then(|| report_transport.idle_timeout());
     let report_sender = sender_cmd_tx.clone();
     let report_stats = stats.clone();
     let report_symbol_size = symbol_size;
@@ -1332,6 +1363,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         report_sender,
         report_stats,
         report_symbol_size,
+        t_end,
         report_shutdown_rx,
     )));
 
@@ -1356,17 +1388,23 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // by signal, and its exit flush runs then).
     let lost_transport = transport_arc.clone();
     let mut peer_lost = None;
+    // A failed task ends the tunnel too, but through the same close below: SESSION_END on every leg, then the
+    // route and DNS cleanup, before the error is returned.
+    let mut exit: anyhow::Result<()> = Ok(());
     tokio::select! {
-        reason = lost_transport.all_connections_lost(), if !config.is_server => {
-            error!(%reason, "every path's QUIC connection is lost — the peer is gone; shutting down tunnel");
-            peer_lost = Some(anyhow::anyhow!("peer lost: every path's QUIC connection closed ({reason})"));
+        reason = lost_transport.session_end(), if !config.is_server => {
+            error!(%reason, "the session is over — the peer is gone or ended it; shutting down tunnel");
+            peer_lost = Some(anyhow::anyhow!("peer lost: {reason}"));
         }
-        r = sender_handle => { log_task_exit("sender", &r); r?; }
-        r = receiver_handle => { log_task_exit("receiver", &r); r?; }
-        r = report_handle => { log_task_exit("path-report", &r); r?; }
-        r = cmd_handle => { log_task_exit("path-cmd", &r); r?; }
-        r = ctrl_handle => { log_task_exit("control-fastpath", &r); r?; }
+        r = sender_handle => { log_task_exit("sender", &r); exit = r.map_err(Into::into); }
+        r = receiver_handle => { log_task_exit("receiver", &r); exit = r.map_err(Into::into); }
+        r = report_handle => { log_task_exit("path-report", &r); exit = r.map_err(Into::into); }
+        r = cmd_handle => { log_task_exit("path-cmd", &r); exit = r.map_err(Into::into); }
+        r = ctrl_handle => { log_task_exit("control-fastpath", &r); exit = r.map_err(Into::into); }
     }
+
+    // The session ends: SESSION_END on every leg, flushed, so a peer reads an end and not a death.
+    transport_arc.end_all().await;
 
     // Clean up routes and DNS on shutdown
     for route in &managed_routes {
@@ -1376,7 +1414,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         routing::revert_dns(dns).await;
     }
 
-    peer_lost.map_or(Ok(()), Err)
+    peer_lost.map_or(exit, Err)
 }
 
 /// Log why a top-level tunnel task exited. main()'s select! treats any task

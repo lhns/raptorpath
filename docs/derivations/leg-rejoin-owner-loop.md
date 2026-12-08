@@ -1,7 +1,7 @@
 # leg-rejoin-owner-loop: the path owner's per-connection lifetime (design; 2026-12-03)
 
 Roadmap node `rec-defect-leg-no-redial`. The rule is `leg-liveness.md` §8 and paper §5.12; identity and close
-codes are ADR-0085 (Proposed). This document is the "short design review of the path owner's reconnect loop"
+codes are ADR-0085 (Accepted). Built on branch `rejoin-build` (commits 1-6, 2026-12-03; §7). This document is the "short design review of the path owner's reconnect loop"
 that §8.9 owes: how the owner holds one connection per *generation* instead of one for life. No engine code.
 File:line references are to main at `75e1ea18`.
 
@@ -104,7 +104,8 @@ counted, as on main today after a loss) until a swap or a close.
 One arm polls, in this fixed order, whichever of these exist:
 
 1. `uni`: the current generation's uni-stream read (as today);
-2. `rejoin`: the client's pending attempt, or the server's pending rejoin;
+2. `rejoin`: the client's pending attempt, or the server's pending rejoin candidates, oldest first (at most
+   `REJOIN_CANDIDATES_MAX`, ADR-0085 Amendment 2);
 3. `accept`: the server's `ep.accept()`.
 
 The arm's future is a `poll_fn` that polls the three in this order (or a `select! { biased; … }`): never a
@@ -160,8 +161,12 @@ unchanged before a death:
   - each read progress on the Handshake stream;
   - once a `Connection` exists, a rise in `stats().udp_rx.datagrams` seen when the deadline fires, which
     re-arms the deadline instead of abandoning.
-  - This is conservative: it can only abandon later than the rule, never earlier. The bound T_back is unchanged,
-    since an attempt that hears packets is, by the rule, kept.
+  - As built, `heard` is touched at two points only (`client_rejoin`: the QUIC connection resolving, and the
+    Handshake round trip completing); there is no per-read touch and no `stats().udp_rx` re-arm. An attempt is therefore
+    released at `max(start, heard) + T_a`, which is EARLIER than the "last packet heard" rule when packets were heard
+    that the owner cannot see (quinn gives a `Connecting` no statistics). The bound T_back is unchanged (an attempt that
+    completes is kept), but the rule's stated conservatism does not hold: a slow handshake whose packets arrive can be
+    abandoned at T_a after its last seen step. T9 (RTT above T_a keeps the leg dead) is that case by design.
 - **abandon** at the deadline with nothing newer heard:
   - holding a `Connection`: close it with ABANDONED;
   - holding a `Connecting`: drop it. quinn closes it implicitly with code 0 (read in quinn 0.11.9:
@@ -176,9 +181,11 @@ unchanged before a death:
 
 ### 3.5 The server: accept and the pending slot
 
-- **An `Incoming` arrives** (the side arm's `accept`): if a rejoin is pending, it is displaced (`Incoming`:
-  `refuse()`; `Connecting` or `Connection`: dropped or closed REPLACED). The new one becomes pending with
-  `s_p = now`. The slot is one per leg, and the newest wins (ADR-0085 item 5).
+- **An `Incoming` arrives** (the side arm's `accept`): it becomes a candidate with its own `s_p = now`, beside
+  any pending ones (ADR-0085 Amendment 2, which supersedes "one slot per leg, the newest wins": an `Incoming` proves
+  nothing yet, and a released attempt's close-only Initial displaced the real attempt on the VM). At
+  `REJOIN_CANDIDATES_MAX` the oldest gives way (`Connecting` or `Connection`: dropped or closed REPLACED), counted
+  as `[RJ]` `displaced`. The first candidate to pass the proof check swaps in; the others are closed with the swap.
 - **The pending future:**
   - `incoming.accept()`, then the `Connecting` (1-RTT keys, early data refused at TLS);
   - wrap in `OwnedConn`;
@@ -193,8 +200,25 @@ unchanged before a death:
 - **A zero proof** is a new session. It is accepted only by the first-generation accept while the
   transport's session key is empty (the server draws the token there and returns it once). In the side arm a
   zero proof is always refused, so the server keeps one session per process (T13).
-- **The slot is released** at `max(s_p, r_p) + T_a` (r_p advanced as in §3.4), on completion, on a failed
-  proof, or by displacement.
+- **Each candidate is released** at `max(s_p, r_p) + T_a` (its own r_p, advanced as in §3.4), on completion, on a
+  failed proof, at the bound, or by another candidate's swap.
+
+### 3.5.1 A leg's name (implementation reading of ADR-0085 decision 5, 2026-12-03)
+
+Each end numbers its legs from its own counter, and the numbers drift apart after a failed `add_path`
+(`net/mod.rs`, `path_cmd.rs`), so the server's index for a leg is not its client's. The ADR's "this leg's
+`path_id`" is therefore read as the leg's NAME: the `path_id` the CLIENT announces in its Handshake.
+- A new session (zero proof) is checked for no name. It is admitted only while the server has no session.
+- At a leg's first join the server records the announced `path_id` as that leg's name (`Session::record_name`).
+  The second initial legs join by proof alone, with no name recorded yet.
+- A rejoin arrives at the leg's own endpoint (the dialler uses the leg's address) and must announce the
+  recorded name (`Refusal::PathMismatch` otherwise) and carry a proof that verifies.
+- The exporter context carries the NAME on both ends (the server reads it from the Handshake, never from its own
+  index), so the proof's context is unchanged on the wire: direction byte, then the client's `path_id`.
+- The server's reply echoes the announced name; the client refuses a reply for another leg.
+- The client also refuses a first reply with a zero token and a later reply that carries a token.
+A hostile client cannot name another leg's slot: the proof binds the connection, the token and the name, and the
+endpoint is the leg's. The ADR's text is not edited.
 
 ### 3.6 Close codes and how a loss is classed
 
@@ -235,9 +259,9 @@ ignored. A close on a superseded generation is never read, because the owner hol
 
 | signal | from → to | route | sent |
 |---|---|---|---|
-| `Liveness { dead }` | the sender's dead-path state → owner i | `SenderCmd::ReportTick`'s reply gains the set of legs not live (the scheduler's `!active` paths, which `check_dead_paths`, `report.rs:161`, has just updated). The report task keeps the previous set and calls `transport.leg_liveness(i, dead)`: `try_send(IoCmd::Liveness)`. On a full channel it is dropped, with no forwarder: the level repeats on the next tick (a lost `dead: false` costs at most one extra attempt, since a completed rejoin clears the level at the owner) | `dead: true` on every tick while i is dead; `dead: false` once, when i leaves the set. Nothing is sent while every leg is live |
-| the verified-read stamp | owner i → the scheduler | the owner `fetch_max`es `hs_seen_us`, an `Arc<AtomicU64>` it creates in `PathView` and shares into the stats path entry at `stats.add_path` (`net/mod.rs:799`, `path_cmd.rs:48`); `sync_rx` treats `max(rx_seen_us, hs_seen_us)` as the path's seen stamp, with its existing mark. While the owner's level is dead, it also sends `SenderCmd::Revive(i)` on a sender-command handle the transport receives after the sender is built (`try_send`; dropped on full, as the receiver's) | at each verified Handshake read; the Revive only after a death |
-| `PathEnded(i)` | owner i → the path-command task | a `PathCommand::Ended { path_id }` on the existing channel; handled as `Remove` (`transport.remove_path` plus `SenderCmd::RemovePath`) | on a PATH_REMOVED close of the current generation |
+| `Liveness { dead }` | the sender's dead-path state → owner i | `SenderCmd::ReportTick`'s reply gains the set of legs not live (the scheduler's `!active` paths, which `check_dead_paths`, `report.rs:161`, has just updated). The report task keeps the previous set and calls `transport.leg_liveness(i, dead)`: `try_send(IoCmd::Liveness)`. `leg_liveness` returns whether the channel took the message; the report task records an edge as told only then, so a message that did not fit is retried on the next tick (a lost `dead: false` costs at most one extra attempt, since a completed rejoin clears the level at the owner), and a removed path leaves the set | the dialling end (client): `dead: true` on every tick while i is dead; the accepting end (server): `dead: true` once, at the death (a level per tick woke its owner for nothing and moved its timing, §7.1); both: `dead: false` once, when i leaves the set. Nothing is sent while every leg is live |
+| the verified-read stamp | owner i → the scheduler | as built: `Session::stamp` `fetch_max`es the stats path's own `xdir.rx_seen_us` through the engine hook `set_engine_hooks` (`net/mod.rs`), so `sync_rx` needs no change (there is no `hs_seen_us`). While the owner's level is dead, it also sends `SenderCmd::Revive(i)` on a sender-command handle the transport receives after the sender is built (`try_send`; dropped on full, as the receiver's) | at each verified Handshake read; the Revive only after a death |
+| `PathEnded(i)` | owner i → the path-command task | as built: the engine hook `ended` sends `SenderCmd::RemovePath(i)` straight to the sender (no `PathCommand::Ended`); it is reliable (a full channel falls back to a task that waits for room). The transport side needs no remove: the leg's `LostKind` class Ended is what `session_end()` reads | on a PATH_REMOVED close of the current generation |
 | session end | report task (client) or owner (SESSION_END read) → the tunnel | a `SessionEnd` notify with a reason in the transport; `session_end()` replaces `all_connections_lost()` (`net/mod.rs:1360`), client only, as today. The client reads `t − maxᵢ aᵢ > T_end` at each report tick from a `max_last_arrival` the sender returns in the same reply, or ends on a SESSION_END read. The server never ends: a SESSION_END read ends every leg (each owner as on PATH_REMOVED, reported as `PathEnded`), and the process stays up | when it fires |
 
 T_end is the client's own declared `quic_idle_timeout` (decided, §8 Q2). It is read at the report tick, so the
@@ -358,6 +382,125 @@ Any failure of (a) aborts. A failure of (b) or (c) is diagnosed before the loop 
 6) are then checked for byte identity against a base that already carries those bytes. That is why the wire
 lands first (§8 Q4).
 
+**Registered for commit 4 (2026-12-03), before any row is run.** The criterion above is fixed as follows. No
+row has been run; the VM is not used.
+- **Base and candidate:** main at `a2119b65` (v10) against commit 4 (v11), two binaries, rows paired by seed.
+  A row whose binary sha is not its arm's is void.
+- **Identity row set:**
+  - Bulk: the c8 sim cell as round 2 (`rows.sh`), static store, arm FW (`RWM_TEST_PLACE_WIN=152.6,95.4`) at
+    W in {256, 272, 288, 304}, seeds 301-350 (200 pairs).
+  - Realtime (rho = 0.99, a named point): the same cells and seeds. Each row carries the execution witness that
+    leg 1 sends repair slots (`[LIVE]` and `[DIAG]`), since Bulk rows send none and cannot see a repair-path
+    change (CLAUDE.md: no engine merge on a Bulk-only guard). A row without the witness is void.
+- **Pass iff, over each of the two sets separately** (a failure in either fails the commit):
+  - (a) every row completes with exact bytes (a failure aborts);
+  - (b) at least 90 % of pairs print client `[DIAG]` byte-identical to the base (predicted at most 5 %
+    divergent: four handshake packets per row, each moving at most 40 us on the slowest c8 leg against a 1 ms slot,
+    plus the changed TLS ticket bytes with early data off);
+  - (c) paired LATE goodput: the median change within +-1 %, and no pair below -5 %.
+- **What a failure means:** (a) aborts the loop commits. (b) or (c) is diagnosed (which handshake packet moved
+  which slot) before commit 5 builds on it. Commit 5 and 6 are then checked for byte identity against commit 4.
+- **Not part of the criterion:** the sim cross-OS traces are re-written by this commit (the Handshake bytes
+  moved), and the Linux and Windows traces must still agree with each other.
+
+**Result for commit 4 (2026-12-03; sim, Docker, 20 cores).** Base: `a2119b65` (v10) with the harness patch
+(`FS_HINT`); candidate: commit 4 with its follow-up (the follow-up alone is byte-identical to commit 4 on all 400
+rows: Bulk 200/200, Realtime 200/200 after one void below). Rows: the registered sets, 4 W x seeds 301-350 per
+hint, `rows.sh`, 18 in parallel. Binary shas per arm are constant over the rows (candidate `5708d6c3`, base
+`56df3be9`, commit 4 `1a82f282`).
+
+| clause | Bulk | Realtime (rho = 0.99) |
+|---|---|---|
+| (a) every row completes with exact bytes | **FAILS as written, on the base too.** Candidate 194/200 `client_ok`; the 6 others hit the 120 s limit, 5 of them also in the base, 1 only in the candidate (W 256, s 308: it differs from its base at the first tick, so a slot shift put it on a path with a leg death). These are the leg-death rows the rejoin targets (round 2's incidence, 5 of 52). | **Cannot be met by this harness on either arm:** every row ends at the 120 s limit (the lost-tail stall at rho < 1, `sim_lost_tail_paced`), 200/200 in the candidate and in the base. Read as paired: identical outcome in 199/200; the 200th (candidate `engine_delivery_channel_closed` at 30 s) was a port clash of the sim's real socket (9 datagrams, 12 events), and its re-run is byte-identical to commit 4's row, so it is void. |
+| (b) at least 90 % byte-identical client `[DIAG]` | **FAILS: 115/200 = 57.5 %.** | **FAILS: 0/200 byte-identical.** |
+| (c) paired LATE goodput, median within +-1 %, no pair below -5 % | median 0.000 %; **4 pairs below -5 % (worst -67.5 %, a row that died and ran to the limit)**: FAILS the second half | the rows never reach a LATE phase with a source; delivered symbols at the last client tick: median 0.000 %, min 0.00 %, n = 199 |
+| witness: leg 1 repair path executes | not applicable (Bulk sends no repair slots) | 128/200 rows in both arms (`[DIAG] p1:a/b` with b > 0) |
+
+Diagnosis (which packet moved which slot). The first trace difference in every divergent row is one packet: the
+client's Handshake (the third client datagram, `ord=3`) is 167 B in the base and 216 B in the candidate (+49 B: 48 B
+of token and proof plus one length byte); the server's reply grows alike. The sim serializes at the link rate, so
+the arrival moves by 3.9 us on the 100 Mbit leg and 20 us on the 20 Mbit leg, and in the rows where that crosses a
+1 ms slot boundary the trace diverges from the next ack on (`src=`, `cum=`, `gapdrop=` differ in the first tick).
+Separately, `qcwnd` (quinn's own leg window, a gauge) is +50 B on the ticks of the 59 Bulk rows that differ only in
+it: the extra handshake bytes are acked in slow start. With `qcwnd` masked, 174/200 (87 %) of Bulk and 183/200 (91.5 %) of
+Realtime rows are identical; the divergent rest (26 and 17 rows) differ from their first tick. So the divergence
+rate is 13 % (Bulk) against the registered estimate of at most 5 %: the estimate counted four packets at 40 us
+against a 1 ms slot and used the upper bound of the shift; it did not count the `qcwnd` gauge, and the slot
+crossing is likelier than 4 % because both legs' timers share the 1 ms grid.
+
+Verdict: the registered criterion FAILS at (a) on Bulk (the base fails it too), at (b) on both sets and at (c) on
+Bulk. The diagnosis above is the wire's +49 B on one packet per leg; no behaviour other than that packet's
+arrival slot is involved (5 of the 6 Bulk limit rows are the base's too; the sixth is the slot-shifted row above). The loop commits (5 and 6) are checked for byte identity against this commit, not against `a2119b65`.
+
+#### Amendment to the commit-4 criterion (2026-12-03, after Fable's review of `a07fafc5`)
+
+The registered text said "any failure of (a) aborts the loop commits". (a) failed on Bulk, and the build went on to
+commits 5 and 6 on the strength of the diagnosis alone: the abort was overridden by the builder, which the registered
+text did not allow, and that is recorded here as a process fault, not as a pass. The criterion itself was
+mis-specified in three places:
+- **(a)** was written as "every row completes", but the base does not: 5 of the 6 Bulk limit rows are the base's
+  own (and every Realtime row stalls on both arms, §5.2 above). (a) can only be read as paired (the candidate
+  completes every row the base completes), and was never meant to catch a harness limit.
+- **(c)** is a minimum over 200 pairs with no noise floor: with 13 up, 13 down and 174 ties in the commit-4 pairs
+  the extremes are the stalled rows' timing, not a systematic loss. The paired goodput read of Fable's check, and
+  ours on the same rows (`goodsign.py`): commit 4 against the base, median +0.000 %, mean -0.26 % (Fable; -0.61 %
+  by this script's window), 3 pairs below and 3 above +-5 %, sign test p = 0.23 (ours: 13 up, 13 down, p = 1.0).
+- **(b)**'s `qcwnd` mask was chosen after the fact (once the diagnosis named `qcwnd` as the first moved field), so
+  the 87 % / 92 % are descriptive, not a pass.
+
+Goodput of the loop commits, the same read: commit 6 against the base median +0.000 %, mean +8.0 %, 23 up, 14
+down, 163 ties, p = 0.19; commit 6 against commit 5 (the rows that differ are the 14 stalled ones, the rejoin
+acting): 13 up, 1 down, mean +9.5 %, p = 0.002.
+
+**Registered, before the run: the padded-v10 control arm.** The diagnosis (the Handshake packet is 48 B larger and
+moves arrival slots) predicts that a v10 binary whose only change is that size is indistinguishable from commit 4 on
+the identity rows. The control tests exactly that.
+- **Arm:** `a2119b65` with `Handshake` gaining 48 zero bytes (`pad_a: [u8; 16]`, `pad_b: [u8; 32]`: v11's token and
+  proof, no logic) and TLS early data off in the sim server config (`max_early_data_size = 0`); nothing else: no
+  token, no proof, no exporter, no `ring`, version still 10. Branch `ctl-pad` (26dcb401: the padding commit f3998268 plus the `FS_HINT` harness lines of the rejoin build, test code only).
+- **Compared with:** commit 4 with its follow-up (`CB` / `CR`, the rows already run), the same 200 Bulk and 200
+  Realtime rho = 0.99 seeds and cells.
+- **Prediction:** the client `[DIAG]` logs are byte-identical on at least 190 of 200 rows in each set, ties
+  included (the void setup failures, if any, are re-run), and `virt_s` and the outcome are equal on every
+  identical row. Anything lower means the +48 B Handshake is not the whole difference between v10 and v11 (the
+  candidates: the exporter's TLS key schedule use, the `ring` dependency's effect on the handshake flight, the
+  token's RNG stream, the version number itself), and the diagnosis is wrong or incomplete.
+- A byte-identical result closes the §5.2 question: commit 4's difference from the base is its Handshake size and
+  nothing else, so commit 4 is the base for the loop commits; a miss reopens it before anything is built further.
+
+**Result of the padded-v10 control arm (2026-12-03; arm binaries `ctl-pad` 26dcb401; rows `dk5/out-ctl`, scratchpad).**
+The prediction HOLDS, in full. Against commit 4 with its follow-up (`CB`/`CR`):
+- Bulk: **200/200** client `[DIAG]` logs byte-identical (also with `qcwnd` masked: 200/200), `virt_s` and outcome equal on all.
+- Realtime rho = 0.99: **199/200**, the one pair being the setup-void row W304 s345 (an empty log on commit 4's side
+  since the first run; every other row identical); the repair-slot witness is 128/200 on both arms.
+- Against the base (`BB`): the control reproduces commit 4's own difference exactly: 57.5 % raw identical, 87.0 % with
+  `qcwnd` masked (commit 4 vs base: 57.5 % / 87 %). So the whole of commit 4's distance from `a2119b65` is the Handshake's
+  48 B on the wire (and early data off, which the arm carries too); the token, the proof, the exporter, `ring`, the
+  version number and the RNG stream contribute no byte-visible difference. Commit 4 is the base for the loop commits
+  (as §5.2 already used it), and the registered criterion's failure is closed as a mis-specified criterion, not a
+  behavioural regression.
+
+#### Result for commits 5 and 6 (checked against commit 4, 2026-12-03, Docker sim, 50 seeds x W 256/272/288/304)
+
+| arm | commit 5 vs commit 4 | commit 6 vs commit 5 |
+|---|---|---|
+| Bulk | 200/200 byte-identical `-c.log` | 186/200 identical; the 14 others are stalled rows (good = 0, paused 100 %) whose first difference comes 4.5-8 s after the stall begins, i.e. at the first death, where the rejoin acts |
+| Realtime rho = 0.99 | 198/200 (the 2 others are setup port clashes with an empty log, void; the re-run of one is identical) | 200/200 after the re-run of the void row |
+
+No `incomings=` above 0 in any row (nothing reaches the accept before a death). The rows that differ are the ones
+the criterion expects to differ: identity holds to the first death, not past it. `sim_rejoin` (17 tests, T1b, T3,
+T4, T9, T11, T14 un-ignored), the sim job's tests and `sim_cross_os` pass on Linux; the lib tests fail only on the
+two rcvbuf tests that also fail on the base (container sockets).
+
+Release binaries, built in Docker (rust:1-slim-bookworm) as the binid job does (crate dir, `--release --locked --bin raptorpath`) but with `RUSTFLAGS=--cfg tokio_unstable` set, so they identify these commits against each other only, not against CI's binid hashes:
+
+| commit | binary | `.text` | `.rodata` |
+|---|---|---|---|
+| 5 (9e5336f3) | `11ffb435416acdbf83a654ae72079b170a0907758b5c12e56d2b0f3c2f206d3e` | `6e7b86c3be3159a634a10e33f61d728c4dc1473171c045eeef0d372b5238291b` | `8942755535699e65f87b532a0039cf7025983ebecdb24245af80f2e63c0aa3a4` |
+| 6 (b7fcc4ce) | `77d18587aaf529f9d0dc1c7c7ac0c6dbd6a5d395721d1e751f3f9a86fe09fefb` | `1471a95a945875ecd245bd227d4eec96525ad9d62e3d41ac1c5860357f5e5abe` | `b65b8f40893badace7038e83fc5e18537c6de2dca838bced91e4a2227e174759` |
+
+Both differ from commit 4 and from each other, as the `binid: expected-change` lines say. The repair-slot witness (the leg-1 repair path executes) on the Realtime rho = 0.99 rows is 127/200 for commit 6 and for commit 5 (the same rows; 128/200 on commit 4's set, whose extra row is a void setup failure here).
+
 ### 5.3 The stamp at session start (corrects `leg-liveness.md` §8.2)
 
 §8.2 says the first Handshake's stamp is a no-op because the path's clock is seeded after the Handshake. That
@@ -404,6 +547,13 @@ Only cfg-gated code (the seams and `[LIVE]`, under `test-seams`/`sim`) leaves th
 - `[LIVE]` (commit 3) carries the `max(n_live, 1)` bind gauge: report ticks with n_live = 0 (paper §11.2,
   ledger R10).
 
+**Correction, 2026-12-03 (commit 3):** the test table in `leg-liveness.md` §8.6 is corrected the same way. On main at
+N = 1 the engine keeps sending on a sole dead leg, so the leg returns 20 to 67 ms after a 30 to 50 s outage;
+T1, T2, T7 and T8 are green guards and the N = 1 red rows are T1b and T11. At N = 2 the dead leg gets nothing and
+never returns (T3 red). In T7 the server never dies (the client's acks keep arriving); only the client does.
+Commit 6's list "T1, T2, T7, T8 turn green" in §7 therefore reads "stay green"; T1b, T3, T4's attempt half, T9,
+T10, T11, T13 and T14 are the ones that turn.
+
 ## 7. The build, commit by commit
 
 Each commit is red-first where it adds behaviour. Each runs the existing suite plus its own tests. The binid
@@ -423,6 +573,52 @@ workflow runs on commits that touch `clock.rs`, `sim.rs`, `test_seams.rs`, `net/
 After commit 6: the screen (`leg-liveness.md` §8.6, P1–P8, host sim). Each merge updates
 `docs/roadmap/nodes.yaml` and the ledger row R10 in the same push. Paper §5.12 and §11.3's "leg rejoin" row
 change from "designed, not built" to the state after the merge.
+
+## 7.1 Result of the P1-P8 screen (host sim; registered in `leg-liveness.md` 8.6; scored with `p18b.py`, which counts leg events)
+
+Arms: main with seams (MS, `dba6d56a`: 200 rows; the first run left 13 empty `all.log` and 6 unfinished, so W288 s301-318 and W272 s350 were re-run) and the candidate (GB: the head of 2026-12-03 with the edge-only server liveness, 200 rows, Bulk, c8, W 256/272/288/304, seeds 301-350). A death is counted as a **leg event**: the two ends' episodes on one leg overlap and are one event (24 end-episodes are 12 events on main, 29 are 15 on the candidate).
+
+| P | registered | main with seams | candidate | reading |
+|---|---|---|---|---|
+| abort check | main with seams identical to main | 200/200 raw-identical to the base (BB) | | clear |
+| P1 | candidate identical to main up to the first death | the wire grew by 48 B (ADR-0085 5.2), so identity against main is replaced by the padded-v10 control arm: Bulk 200/200 identical to commit 4, Realtime 199/200 (the void W304 s345) | candidate against commit 5: Bulk 186/200 (the 14 are the death rows), Realtime 198/200 (the 2 are setup-failure rows) | holds in the control-arm form |
+| P2 | main 6-19 rows with a death, seeds 3-15 of 50 | 12 rows, 8 seeds | 14 rows, 10 seeds | main inside both: the calibration is not refuted at this cell |
+| P3 | candidate share of never-returning deaths with >= 30 s left, upper CP < 0.50 | 5 of 12 events never return (0.42, CP 0.18-0.68, 4 seeds): the closed form is not refuted (neither bound leaves 0.50-0.71) | 0 of 12 (CP 0.00-0.22, 0 seeds) | **HOLDS** |
+| P4 | median dwell <= 4 s, REFUTED above 6 s | per event 16.5 s (7 returned, 5 censored); per end client 10.5 s, server 16.5 s | per event 8.00 s (15 of 15 returned); per end client 1.75 s (14), server 8.00 s (15); pooled over both ends 6.25 s | **REFUTED by its own rule** (pooled 6.25 s > 6 s) |
+| P5, P6 | revival within 2.3 s of t_e at T1, T2, T3, T7, T8, seeds 301-305 | T3 (N = 2) never returns in 5 of 5; T1, T2, T7, T8 (N = 1) return in 7-70 ms, as the candidate (the "late or never" prediction for main is wrong at N = 1: the sole dead leg keeps sending, leg-liveness 8.6) | 25 of 25 rows within the bound: T1, T2, T7, T8 at 7-70 ms, T3 client 173-180 ms, T3 server 2 099-2 120 ms | **HOLDS** (>= 3 rows) |
+| P7 | goodput >= main in half the death-row pairs, median >= -5 % | | 14 pairs, 12 at or above (0.86), median paired change +21.9 % | **HOLDS** |
+| P8 | client rejoin bytes <= 3 600 B per T_a + 6 000 B per completed rejoin, per episode; server reported | | 14 client episodes, 0 over the bound, 0 under 1 200 B per attempt; client bytes 78 254, server bytes 23 058 over 15 episodes (ratio 0.29) | **HOLDS** (client); server reported |
+
+**Overall: REFUTED, by P4 alone.** Every other scored prediction holds. P4's miss is structural, not noise: every client death on these rows comes 6.02 s after the server's death on the same leg, because the server goes silent at its own verdict and the client then runs out its H before it dials. The accepting end's dwell is therefore H + one tick + the attempt's 2 RTT, not the registered 4 s. Decision (coordinator, 2026-12-03): the extra H is accepted for this round (no wire signal), and the per-side return time is derived in `leg-liveness.md` 8.1 ("Return time per side") and the paper 5.12; it is the prediction from now on. The pooled 6.25 s is a mixture of the two ends (client 1.75 s, server about 6.4-8 s) and is not a prediction of either. The server figure is partly the 2 s `[LIVE]` cadence (the per-leg-event median is 8.0 s here, about 7.3 s on Fable's count of the first run).
+
+The derived server figure was then sim-checked on a cell built for it (`t_short_outage_at_n2_the_accepting_end_returns_h_after_its_death`: N = 2, c2s D = 12 s): server verdict at 26.1 s, back at 32.5 s, dwell 6.4 s = H + 0.4 s; the client's dwell is 2.0 s. At N = 1 (`t_short_outage_at_n1_returns_and_completes`, c2s and s2c, D = 12 s, default T_end) the leg is back 18 ms and 67 ms after t_e and the transfer completes.
+
+Goodput of the candidate against the base (BB) over all 200 rows: median 0.000 %, 163 ties, 24 up, 13 down (sign test p = 0.099). Against commit 5 (EB) 13 up, 0 down, which is the rejoin working. Realtime identity (GR) against commit 5 (ER): 198/200 raw-identical and client-`[DIAG]` byte-identical, repair witness 128/200 against 127/200.
+
+Identity re-run on the merged head `4ef93be2` (github/main merged in; arms HB and HR, 200 rows each): Bulk against commit 5 (EB) 186/200 raw-identical (the same 186 as before the merge; the 14 are the death rows; the 6 rows that stall in EB complete in HB), Realtime against commit 5 (ER) 199/200. The merge of main's 104 commits changed no sim behaviour of the rejoin build. The padded-v10 control arm and commit 4 are both pre-merge builds and are not re-run: their identity (Bulk 200/200, Realtime 199/200) does not depend on what the merge brought in. `end_all`'s measured flush wait over five loopback runs is 84-170 ms (a fire-and-forget returns in microseconds), so its test's floor is 20 ms.
+
+Commit 6 against 5 (the W256 s328 finding): the row has no client death or attempt yet finishes 63.5 s -> 74.2 s. The first differing line is at the server's first death (about 18 s), where commit 6 sent `IoCmd::Liveness` to the server's owner on every report tick while dead and commit 5 sent nothing; at that line the server's `cmd` wake counter reads 3 against 2. The accepting end now gets the edge only, and the row finishes 63.549 s, identical to commit 5's. That the per-tick level caused the +10.7 s is the working explanation, not an established mechanism: even with the edge-only fix the client `[DIAG]` still differs from commit 5 from t = 18.0 s (the one extra command the edge itself costs), and the two then reconverge to the same finish time. The rows that stalled in EB (`virtual_limit`) complete in 59-81 s in GB.
+
+## 7.2 The VM guard for the merge (draft; no VM contact, nothing registered)
+
+Rides the next batched VM session (CLAUDE.md: guards are batched; n is never cut and rows never shortened). Form: `guard-offbulk.md`, identity variant (3.5, every clause two-sided) on the core stages, plus the Bulk stage G1 (plan 41d), stage T, and three outage stages that are new for this change. The VM carries 0 natural leg deaths in 474 stock-quinn c8 rows, so the outage stages use a **time-keyed blackout** (netem, the VM counterpart of `SimNet::add_leg_blackout`). That harness does not exist yet: it is a build item of the registration, rehearsed on the host before any VM time.
+
+**Arms (cumulative, the 6.1 rule).** B = main at the merge base, X = the padded-v10 control (main + 49 B of Handshake padding + early data off: the sim's ctl-pad, `ctl-pad` 26dcb401), S = the candidate. Only S against B is scored. X is reported as the middle arm: a `NOT-IDENTICAL` of S against B is read against X, and if S and X are `IDENTICAL` the cause is the +48 B Handshake (ADR-0085 5.2), not the rejoin, so attribution costs no second session.
+
+**Readout.** The release-visible `[RJ]` line (`net/diag.rs`, silent until the first rejoin event) now carries, per leg, `gen`, `deaths`, `attempts`, `abandoned`, `rj_bytes`, `swaps`, `swap_live`, `incomings`, `drained`, `unread_dropped`, and the process's `refused`. It prints from the first death even if every attempt fails (a leg that never returns is the case it is for). The two clock reads per owner poll run only while the leg is dead or a rejoin is pending, so a row without a death runs main's polls.
+
+| stage | cell and arms | n, row | what it reads | prediction (to be registered with the session) |
+|---|---|---|---|---|
+| **core A, R, P, M** | the four cells of `guard-offbulk.md` 2.1, B / X / S, off-Bulk | the guard's 12 + 12 per cell | the repair path, the rate law's anchor term and the blend, rejoin present and idle | `IDENTICAL` two-sided. No death occurs, so `[RJ]` stays silent and `deaths = 0` on every S row; the +48 B Handshake is the only wire difference |
+| **G1** | plan 41d, unchanged (`vm-batch-1-registration.md` 3.1) | as registered | Bulk did not regress | G1 PASS (a Bulk-only guard cannot see the repair path; it is the check beside the others) |
+| **T** | `tun_bulk.sh`, c2, `auto` and `realtime`, REPS = 5 x 100 MB, B and S, plus two refusal rows | as registered | v11 against v11 completes with `refused = 0` on both ends; a v10 client against a v11 server is refused | two separate claims: (1) every S transfer completes wherever B's does, `refused = 0` on both ends of every S invocation; (2) the mixed-version row **is** refused: the v11 side's `refused >= 1` and the v10 side's connection is closed REFUSED, no transfer |
+| **O2** (N = 2 outage) | c8, c2s blackout on leg 0 at t_b = 20 s after the row's first byte, D = 40 s, `realtime` rho = 1 (scored) and rho = 0.99 (reported), B and S | n = 12 per arm; row >= t_b + D + 30 s of tail = 90 s, so the object is sized to outlast that on the slower arm and `RWM_PERF_TIMEOUT_S >= 200` | the leg's return, repair slots on the surviving leg while it is dead, the store cap, the rejoin bytes | S: both ends back within T_back = T_a + 2 RTT + one tick of t_e (about 2.3 s at c8 leg 0, measured 0.2 s client / 2.1 s server); coded symbols sent after the client's death verdict + 2 s and before t_e - 2 s > 0; **at rho = 1 only**, the cap back to its pre-outage level one tick after the return (reported, not predicted, at rho < 1, where the dead leg's store is a different quantity); client rejoin bytes within the P8 bound, server bytes reported. B: the leg stays dead or returns at quinn's PTO |
+| **O2s** (N = 2 accept-first) | as O2 with D = 12 s (H < D < T_end) | n = 6 per arm; row >= 70 s | the per-side return times of leg-liveness 8.1 | server dwell = H + delta_tick + 2 RTT (6.4 s on the sim), client dwell <= T_a + 2 RTT (2.0 s on the sim); reported against the formula, not pooled |
+| **O1s** (N = 1 short outage) | one leg, c2s then s2c, D = 12 s, default T_end, `auto` Bulk (completion) | n = 6 per direction; row >= 70 s | the single-leg case: H < D < T_end | the session does not end, the transfer completes, the leg is back within T_back of t_e (18 ms and 67 ms on the sim); `nlive0` (the `max(n_live, 1)` bind) is a sim readout, not on the VM. Realtime at N = 1 does not complete on main either (`rec-evict-blocker-unresolved`), so completion is asserted at Bulk only |
+
+**Void rules (outage stages; a row is void, not failed).** (a) the blackout did not execute: no `deaths >= 1` in `[RJ]` at the end the direction names within t_b + H + 2 ticks; (b) the object finished before t_b + D + 20 s, so the return cannot be read; (c) a source stall `src = 0` for >= 2 s before t_b (the seed-101 class); (d) the binary's sha is not its arm's; (e) the harness lost the tunnel or the netem switch. A void row is replaced under the guard's replacement cap.
+
+**Scoring.** The outage predictions are absolute per-row clauses, not a rank-sum: S HOLDS a stage iff every valid S row satisfies them; one valid row that violates a bound is REFUTED and shown with its `[RJ]` trace. The core stages and G1 are scored as the identity variant and the registered G1 rule. The stage set's verdict follows 4.4 (REFUTED if any stage is, otherwise NOT SHOWN if a stage lacks its minimum of valid rows, otherwise HOLDS).
 
 ## 8. Questions, as decided (coordinator, 2026-12-03, after Fable's review of `0d566a09`)
 

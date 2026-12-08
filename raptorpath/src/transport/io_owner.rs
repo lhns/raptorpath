@@ -29,8 +29,11 @@
 //! nothing.
 //!
 //! **One task per loop (rule 1).** The owner is one loop around one
-//! `select!`; the uni-stream read and the control-stream write are each ONE
-//! pending future slot in it (cold: every 2 s), not a sub-executor.
+//! `select!`; the uni-stream read, the control-stream write and, while a
+//! generation swap is pending, the rejoin attempt and the server's accept are
+//! each ONE pending future slot in it (cold), not a sub-executor; the server's
+//! rejoin candidates are a short bounded list polled in a fixed order
+//! (`REJOIN_CANDIDATES_MAX`). The side slots share one arm (`side_poll`).
 //!
 //! **The P2a lesson** (status §12 addendum): never multiplex loops into one
 //! task, never charge the coop budget per message.
@@ -52,12 +55,15 @@ use tracing::{debug, error, info, warn};
 use super::l0_netem::L0Netem;
 use super::protocol::{Handshake, WireMessage, PROTOCOL_VERSION};
 use super::rcvbuf::{self, RcvbufGrant};
+use super::session::{self, exporter_context, Dir, Session, EXPORTER_LABEL};
 use crate::scheduler::PathId;
 
 /// Test seam (default 0 = off, no effect): the number of client-side
 /// `WindowStart` control datagrams the owner silently drops before
 /// `send_datagram`. Reproduces "the one-shot announce was lost" (status,
-/// Engine defect F2) in an in-process loopback. Set only by tests.
+/// Engine defect F2) in an in-process loopback. Set only by tests
+/// (`test-seams`; absent from the release binary).
+#[cfg(feature = "test-seams")]
 pub static TEST_DROP_WINDOW_START: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -76,6 +82,9 @@ pub static TEST_DROP_WINDOW_START: std::sync::atomic::AtomicU32 = std::sync::ato
 /// audit can see it. A full channel back-pressures the producer
 /// (`send().await`); it never drops.
 pub const IO_CHANNEL_DEPTH: usize = 8;
+
+/// The runtime the owners run on (`[IOWN] rt=`): the owner is a task on the main runtime.
+pub const OWNER_RT: &str = "main";
 
 /// Minimum age of the owner's full [`PathView`] snapshot (`stats()` +
 /// `max_datagram_size()`) before an owner poll that did I/O refreshes it.
@@ -336,6 +345,32 @@ impl HoffCounters {
 pub struct OwnerCounters {
     /// Owner loop iterations (one `select!` resolution each).
     pub polls: AtomicU64,
+    /// Rejoin (ADR-0085): `Incoming`s the side arm saw after the first generation (0 on every row without a
+    /// second dialler: the identity witness), swaps, swaps onto a leg the engine held live, the old
+    /// generation's received-unread datagrams drained into the inbound batches / dropped for want of room.
+    pub incomings: AtomicU64,
+    pub swaps: AtomicU64,
+    pub swap_live: AtomicU64,
+    pub gen_drained: AtomicU64,
+    pub gen_unread_dropped: AtomicU64,
+    /// Release-visible rejoin readout (`[RJ]`): dead levels the owner took (a leg's death, as the engine told
+    /// it), attempts started and abandoned (the dialling end), and the datagram bytes this end sent on rejoin
+    /// connections (the sim's `rj_tx`: connection `udp_tx` plus 1 200 B per attempt started).
+    pub rj_deaths: AtomicU64,
+    pub rj_attempts: AtomicU64,
+    pub rj_abandoned: AtomicU64,
+    pub rj_bytes: AtomicU64,
+    /// Connections refused on this leg (a stranger's, a failed check) and the leg's end by PATH_REMOVED /
+    /// SESSION_END (no death, no attempt): read by the test-seams `[LIVE]` line.
+    pub rj_refused: AtomicU64,
+    pub rj_ended: AtomicU64,
+    /// `[RJ]` `cands`: the most rejoin candidates this leg held at once (the witness that a second Incoming
+    /// arrived while one was pending, and was held, not displaced); `displaced`: candidates given up at the bound
+    /// `REJOIN_CANDIDATES_MAX` (its bind gauge).
+    pub rj_cands_max: AtomicU64,
+    pub rj_displaced: AtomicU64,
+    /// Inbound datagrams that did not deserialize (dropped).
+    pub undecodable: AtomicU64,
     /// `recv_many` drains of the owner channel.
     pub drains: AtomicU64,
     /// Data-lane batches and their datagrams.
@@ -416,9 +451,6 @@ pub struct PathView {
     pub serial: u64,
     /// `client` / `server`.
     pub side: &'static str,
-    /// The runtime the owner runs on (`main`: the owner is a task on the
-    /// main runtime).
-    pub rt: String,
     /// quinn's RTT (µs), refreshed every owner poll under `RWM_COPA_WIRE` and
     /// with every full snapshot otherwise.
     rtt_us: AtomicU64,
@@ -463,20 +495,49 @@ pub struct PathView {
     /// so the owner's next poll fills a warm `Vec` instead of growing a new
     /// one from zero capacity. Bounded: see [`INBOUND_POOL_MAX`].
     inbound_pool: parking_lot::Mutex<Vec<InboundBatch>>,
-    /// The path's QUIC connection is terminally lost (quinn's
-    /// `ConnectionError`, Display). Set once, by the owner, the first time
-    /// `read_datagram` fails; never cleared.
-    conn_lost: std::sync::OnceLock<String>,
+    /// The loss record of the path's current connection generation: how it
+    /// was lost (`LostKind`), why (quinn's `ConnectionError`, Display), and
+    /// which generation. Set by the owner the first time `read_datagram`
+    /// fails on a generation; a record of a later generation replaces it.
+    conn_lost: parking_lot::Mutex<Option<LostRecord>>,
+    /// The connection generation the owner serves (0 until the first swap).
+    gen: AtomicU64,
+    /// Controllers built so far on this leg's endpoint (the route probe's serials), and the serial of the
+    /// one whose connection is the current generation: only that controller's writes land (0 = any).
+    ctrl_built: AtomicU64,
+    current_ctrl: AtomicU64,
+    /// The pre-swap tallies of the controllers built so far (see [`PreSwap`]), pruned at each swap.
+    pre_swap: parking_lot::Mutex<Vec<(u64, Arc<parking_lot::Mutex<PreSwap>>)>>,
+}
+
+/// What a controller counted while its connection was not yet the current generation (its handshake and any
+/// send before the swap). The swap folds it into the gauges, so `qsent - qacked - qlost` starts at what the new
+/// connection really has in flight and the acks that follow never exceed what was counted as sent.
+#[derive(Default)]
+struct PreSwap {
+    sent: u64,
+    acked: u64,
+    lost: u64,
 }
 
 impl PathView {
-    pub fn new(path: PathId, side: &'static str, rt: String) -> Arc<Self> {
+    pub fn new(path: PathId, side: &'static str) -> Arc<Self> {
+        Self::with_gates(path, side, crate::gates::get().hoff_gate, crate::gates::get().diag)
+    }
+
+    /// Test seam: both counter flags (the gate's window read and the `RWM_DIAG` gauges) follow `on`. Not
+    /// test-gated: the source-pin tests cut this file at its first test attribute.
+    #[allow(dead_code)]
+    fn with_hoff(path: PathId, side: &'static str, on: bool) -> Arc<Self> {
+        Self::with_gates(path, side, on, on)
+    }
+
+    fn with_gates(path: PathId, side: &'static str, gate: bool, diag: bool) -> Arc<Self> {
         static SERIAL: AtomicU64 = AtomicU64::new(1);
         let v = Arc::new(Self {
             path,
             serial: SERIAL.fetch_add(1, Relaxed),
             side,
-            rt,
             rtt_us: AtomicU64::new(0),
             max_dgram_p1: AtomicU64::new(0),
             snap: AtomicBool::new(false),
@@ -491,7 +552,7 @@ impl PathView {
             qcc_reads: AtomicU64::new(0),
             qcc_ns_sum: AtomicU64::new(0),
             audit: DatagramQueueAudit::default(),
-            hoff: HoffCounters::new(crate::gates::get().hoff_gate, crate::gates::get().diag),
+            hoff: HoffCounters::new(gate, diag),
             app_read: AtomicU64::new(0),
             readers_started: AtomicBool::new(false),
             ctr: OwnerCounters::default(),
@@ -500,21 +561,77 @@ impl PathView {
             drv_off: AtomicU64::new(0),
             pool: parking_lot::Mutex::new(Vec::new()),
             inbound_pool: parking_lot::Mutex::new(Vec::new()),
-            conn_lost: std::sync::OnceLock::new(),
+            conn_lost: parking_lot::Mutex::new(None),
+            gen: AtomicU64::new(0),
+            ctrl_built: AtomicU64::new(0),
+            current_ctrl: AtomicU64::new(0),
+            pre_swap: parking_lot::Mutex::new(Vec::new()),
         });
         registry().lock().push(Arc::downgrade(&v));
         v
     }
 
-    /// Why the path's QUIC connection is lost, `None` while it lives.
-    pub fn conn_lost(&self) -> Option<&str> {
-        self.conn_lost.get().map(String::as_str)
+    /// The connection generation this leg's owner serves.
+    pub fn generation(&self) -> u64 {
+        self.gen.load(Relaxed)
     }
 
-    /// Owner only: record the terminal connection error and wake
-    /// `QuicTransport::all_connections_lost`.
-    fn set_conn_lost(&self, e: &quinn::ConnectionError, lost: &tokio::sync::Notify) {
-        let _ = self.conn_lost.set(e.to_string());
+    /// The republish timer's wakes so far (`[LIVE]` `g_wakes`).
+    #[cfg(feature = "test-seams")]
+    pub fn gate_wakes(&self) -> u64 {
+        self.hoff.timer_wakes.load(Relaxed)
+    }
+
+    /// The hand-off gate's balance inputs (`[LIVE]`, T14): (on, handed, transmitted, discarded), all cumulative
+    /// across generations. `handed - transmitted - discarded` is what quinn still holds.
+    #[cfg(feature = "test-seams")]
+    pub fn gate_counts(&self) -> (bool, u64, u64, u64) {
+        (self.hoff.on, self.hoff.handed.load(Relaxed), self.frame_tx_dgram.load(Relaxed), self.hoff.quinn_discards.load(Relaxed))
+    }
+
+    /// Owner only: a new generation is current; its predecessor's loss record no longer describes the leg.
+    fn begin_generation(&self, gen: u64, ctrl_serial: u64) {
+        self.gen.store(gen, Relaxed);
+        *self.conn_lost.lock() = None;
+        // The window and flight gauges describe the old connection (the new one's first ack end rewrites them),
+        // and what it never saw acked or lost is lost with it: the live flight sent - acked - lost restarts at 0.
+        let h = &self.hoff;
+        h.qwin.store(0, Relaxed);
+        h.qinfl.store(0, Relaxed);
+        let open = h.qsent.load(Relaxed).saturating_sub(h.qacked.load(Relaxed)).saturating_sub(h.qlost.load(Relaxed));
+        h.qlost.fetch_add(open, Relaxed);
+        // The new connection's own pre-swap traffic joins the gauges. Taking it and moving `current_ctrl` happen
+        // under the tally's lock, which a non-current controller's calls also hold: none is counted twice or lost.
+        let tally = {
+            let mut t = self.pre_swap.lock();
+            let mine = t.iter().find(|(s, _)| *s == ctrl_serial).map(|(_, p)| p.clone());
+            t.retain(|(s, _)| *s > ctrl_serial);
+            mine
+        };
+        let pre = tally.as_ref().map(|p| p.lock());
+        self.current_ctrl.store(ctrl_serial, Relaxed);
+        if let Some(p) = pre {
+            h.qsent.fetch_add(p.sent, Relaxed);
+            h.qacked.fetch_add(p.acked, Relaxed);
+            h.qlost.fetch_add(p.lost, Relaxed);
+        }
+    }
+
+    /// How the path's current connection generation was lost, `None` while it lives.
+    pub fn conn_lost(&self) -> Option<LostRecord> {
+        self.conn_lost.lock().clone()
+    }
+
+    /// Owner only: record the terminal error of generation `gen` and wake
+    /// `QuicTransport::session_end`. The first error of a generation
+    /// stands; a later generation's replaces the record.
+    fn set_conn_lost(&self, gen: u64, e: &quinn::ConnectionError, lost: &tokio::sync::Notify) {
+        {
+            let mut rec = self.conn_lost.lock();
+            if rec.as_ref().is_none_or(|r| r.gen < gen) {
+                *rec = Some(LostRecord { gen, kind: LostKind::classify(e), reason: e.to_string() });
+            }
+        }
         lost.notify_waiters();
     }
 
@@ -641,9 +758,17 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
         now: Instant,
         current_mtu: u16,
     ) -> Box<dyn quinn::congestion::Controller> {
+        // The serial of this controller: the owner reads it right after `connect` / `accept` (both build
+        // the controller synchronously) and makes it current at the swap, so a pending or refused
+        // connection never writes over the live generation's gauges.
+        let serial = self.view.ctrl_built.fetch_add(1, Relaxed) + 1;
+        let pre = Arc::new(parking_lot::Mutex::new(PreSwap::default()));
+        self.view.pre_swap.lock().push((serial, pre.clone()));
         Box::new(RouteProbe {
             inner: self.inner.clone().build(now, current_mtu),
             view: self.view.clone(),
+            serial,
+            pre,
             route_obs: self.route_obs,
         })
     }
@@ -652,16 +777,42 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
 struct RouteProbe {
     inner: Box<dyn quinn::congestion::Controller>,
     view: Arc<PathView>,
+    serial: u64,
+    /// The driver-thread witness counts (`drv_on` / `drv_off`) only when set (the instruments).
     route_obs: bool,
+    /// Shared with the view and every clone of this controller.
+    pre: Arc<parking_lot::Mutex<PreSwap>>,
+}
+
+impl RouteProbe {
+    /// Count `n` bytes into the view's gauge `q` if this controller is current, else into its pre-swap tally
+    /// `pre`. The check is repeated under the tally's lock, which the swap holds while it moves the current serial.
+    fn count(&self, n: u64, pre: fn(&mut PreSwap) -> &mut u64, q: fn(&HoffCounters) -> &AtomicU64) {
+        let h = &self.view.hoff;
+        if !h.gauge {
+            return;
+        }
+        if !self.current() {
+            let mut p = self.pre.lock();
+            if !self.current() {
+                *pre(&mut p) += n;
+                return;
+            }
+        }
+        q(h).fetch_add(n, Relaxed);
+    }
+
+    /// Whether this controller's connection is the leg's current generation (0: none chosen yet).
+    fn current(&self) -> bool {
+        let c = self.view.current_ctrl.load(Relaxed);
+        c == 0 || c == self.serial
+    }
 }
 
 impl quinn::congestion::Controller for RouteProbe {
     fn on_sent(&mut self, now: Instant, bytes: u64, last_packet_number: u64) {
-        let h = &self.view.hoff;
-        if h.gauge {
-            h.qsent.fetch_add(bytes, Relaxed);
-        }
-        if self.route_obs {
+        self.count(bytes, |p| &mut p.sent, |h| &h.qsent);
+        if self.route_obs && self.current() {
             if self.view.owner_thread.load(Relaxed) == thread_token() {
                 self.view.drv_on.fetch_add(1, Relaxed);
             } else {
@@ -679,10 +830,7 @@ impl quinn::congestion::Controller for RouteProbe {
         app_limited: bool,
         rtt: &quinn_proto::RttEstimator,
     ) {
-        let h = &self.view.hoff;
-        if h.gauge {
-            h.qacked.fetch_add(bytes, Relaxed);
-        }
+        self.count(bytes, |p| &mut p.acked, |h| &h.qacked);
         self.inner.on_ack(now, sent, bytes, app_limited, rtt)
     }
 
@@ -694,6 +842,10 @@ impl quinn::congestion::Controller for RouteProbe {
         largest_packet_num_acked: Option<u64>,
     ) {
         let h = &self.view.hoff;
+        if !self.current() {
+            // A stale connection's acks must not write the leg's gauges.
+            return self.inner.on_end_acks(now, in_flight, app_limited, largest_packet_num_acked);
+        }
         if h.on {
             h.qwin.store(self.inner.window(), Relaxed);
         }
@@ -715,10 +867,7 @@ impl quinn::congestion::Controller for RouteProbe {
         is_persistent_congestion: bool,
         lost_bytes: u64,
     ) {
-        let h = &self.view.hoff;
-        if h.gauge {
-            h.qlost.fetch_add(lost_bytes, Relaxed);
-        }
+        self.count(lost_bytes, |p| &mut p.lost, |h| &h.qlost);
         self.inner
             .on_congestion_event(now, sent, is_persistent_congestion, lost_bytes)
     }
@@ -736,7 +885,13 @@ impl quinn::congestion::Controller for RouteProbe {
     }
 
     fn clone_box(&self) -> Box<dyn quinn::congestion::Controller> {
-        Box::new(RouteProbe { inner: self.inner.clone_box(), view: self.view.clone(), route_obs: self.route_obs })
+        Box::new(RouteProbe {
+            inner: self.inner.clone_box(),
+            view: self.view.clone(),
+            serial: self.serial,
+            pre: self.pre.clone(),
+            route_obs: self.route_obs,
+        })
     }
 
     fn initial_window(&self) -> u64 {
@@ -782,6 +937,14 @@ pub(crate) enum IoCmd {
     Accept { reply: oneshot::Sender<anyhow::Result<u16>> },
     /// Close the connection and end the owner.
     Close,
+    /// The engine is ending the session: close every pending attempt, then the generation, with SESSION_END.
+    /// `ack` fires after the endpoint's flush (`wait_idle`, capped at [`END_FLUSH_CAP`]), so the sender knows the
+    /// CLOSE frames have left (a dropped `ack` also means the owner is gone).
+    EndSession { ack: oneshot::Sender<()> },
+    /// The engine's level for this leg (ADR-0085, owner-loop §3.8): `dead` while the scheduler holds it
+    /// dead. The dialling end gets it every report tick while dead, the accepting end once at the death; both get
+    /// one `false` when it is live again. The report task retries an edge the channel did not take.
+    Liveness { dead: bool, gen: u64 },
     /// Variant F1: the producer's look just turned `hoff.wanted` true. Carries
     /// nothing; the owner's poll that drains it evaluates the republish rule.
     Nudge,
@@ -832,6 +995,145 @@ pub fn first_identity_violation() -> Option<String> {
 /// task of `path` (`owner` = the task-local path, `None` outside any owner).
 pub(crate) fn identity_ok(path: PathId, owner: Option<PathId>) -> bool {
     owner == Some(path)
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Close codes and the loss record (ADR-0085 item 7)
+
+/// The application close codes (`leg-rejoin-owner-loop.md` §3.6). Code 0 is
+/// quinn's implicit close, a dropped connection, and is not in the enum: it
+/// reads as [`LostKind::App`]`(0)`. Distinct codes are wire-compatible with a
+/// peer that reads none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseCode {
+    /// `IoCmd::Close` from `remove_path`: the leg ends, no death, no attempt.
+    PathRemoved = 1,
+    /// The session ends (the owner's command channel closing): every leg ends.
+    SessionEnd = 2,
+    /// A superseded generation, or a displaced pending rejoin.
+    Replaced = 3,
+    /// A rejoin whose checks failed.
+    Refused = 4,
+    /// A rejoin attempt the dialler abandoned after it reached 1-RTT.
+    Abandoned = 5,
+}
+
+impl CloseCode {
+    pub const fn code(self) -> u32 {
+        self as u32
+    }
+
+    /// The human-readable reason carried beside the code (quinn logs it).
+    const fn reason(self) -> &'static [u8] {
+        match self {
+            CloseCode::PathRemoved => b"path removed",
+            CloseCode::SessionEnd => b"session end",
+            CloseCode::Replaced => b"replaced",
+            CloseCode::Refused => b"refused",
+            CloseCode::Abandoned => b"abandoned",
+        }
+    }
+
+    pub fn from_code(code: u64) -> Option<CloseCode> {
+        Some(match code {
+            1 => CloseCode::PathRemoved,
+            2 => CloseCode::SessionEnd,
+            3 => CloseCode::Replaced,
+            4 => CloseCode::Refused,
+            5 => CloseCode::Abandoned,
+            _ => return None,
+        })
+    }
+}
+
+/// How a connection generation was lost, as its owner reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LostKind {
+    /// The peer's application close with one of our codes.
+    Closed(CloseCode),
+    /// The peer's application close with any other code; 0 is quinn's
+    /// implicit close of a dropped connection.
+    App(u64),
+    /// A transport-level close the peer's stack sent.
+    ConnectionClosed,
+    TransportError,
+    VersionMismatch,
+    Reset,
+    TimedOut,
+    CidsExhausted,
+    /// This end's own close.
+    LocallyClosed,
+}
+
+/// What a loss means for the leg (`leg-rejoin-owner-loop.md` §3.6, "one rule").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LossClass {
+    /// The leg is dead and its dialler starts rejoin attempts.
+    Death,
+    /// A deliberate close (PATH_REMOVED, SESSION_END): the leg ends, no death, no attempt.
+    Ended,
+    /// This end's own close: not read.
+    Ignored,
+}
+
+impl LostKind {
+    /// Exhaustive on purpose: a new quinn variant must be classified here.
+    pub fn classify(e: &quinn::ConnectionError) -> LostKind {
+        use quinn::ConnectionError as E;
+        match e {
+            E::ApplicationClosed(c) => {
+                let code: u64 = c.error_code.into();
+                CloseCode::from_code(code).map_or(LostKind::App(code), LostKind::Closed)
+            }
+            E::ConnectionClosed(_) => LostKind::ConnectionClosed,
+            E::TransportError(_) => LostKind::TransportError,
+            E::VersionMismatch => LostKind::VersionMismatch,
+            E::Reset => LostKind::Reset,
+            E::TimedOut => LostKind::TimedOut,
+            E::CidsExhausted => LostKind::CidsExhausted,
+            E::LocallyClosed => LostKind::LocallyClosed,
+        }
+    }
+
+    /// Every loss or close of the current generation other than PATH_REMOVED
+    /// and SESSION_END is a death; `LocallyClosed` is ignored.
+    pub fn class(&self) -> LossClass {
+        match self {
+            LostKind::Closed(CloseCode::PathRemoved | CloseCode::SessionEnd) => LossClass::Ended,
+            LostKind::LocallyClosed => LossClass::Ignored,
+            _ => LossClass::Death,
+        }
+    }
+
+    /// A short token for the `[LIVE]` readout.
+    pub fn name(&self) -> String {
+        match self {
+            LostKind::Closed(CloseCode::PathRemoved) => "PATH_REMOVED".into(),
+            LostKind::Closed(CloseCode::SessionEnd) => "SESSION_END".into(),
+            LostKind::Closed(CloseCode::Replaced) => "REPLACED".into(),
+            LostKind::Closed(CloseCode::Refused) => "REFUSED".into(),
+            LostKind::Closed(CloseCode::Abandoned) => "ABANDONED".into(),
+            LostKind::App(0) => "IMPLICIT".into(),
+            LostKind::App(c) => format!("APP_{c}"),
+            LostKind::ConnectionClosed => "CONNECTION_CLOSED".into(),
+            LostKind::TransportError => "TRANSPORT_ERROR".into(),
+            LostKind::VersionMismatch => "VERSION_MISMATCH".into(),
+            LostKind::Reset => "RESET".into(),
+            LostKind::TimedOut => "TIMED_OUT".into(),
+            LostKind::CidsExhausted => "CIDS_EXHAUSTED".into(),
+            LostKind::LocallyClosed => "LOCALLY_CLOSED".into(),
+        }
+    }
+}
+
+/// The loss of one connection generation of a path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LostRecord {
+    /// The generation (0 until the rejoin commits add more).
+    pub gen: u64,
+    pub kind: LostKind,
+    /// quinn's `ConnectionError`, Display.
+    pub reason: String,
 }
 
 /// The connection, reachable only through this wrapper. Every method checks
@@ -907,9 +1209,9 @@ impl OwnedConn {
         self.raw.max_datagram_size()
     }
 
-    fn close(&self, reason: &[u8]) {
+    fn close(&self, code: CloseCode) {
         self.enter("close");
-        self.raw.close(0u32.into(), reason);
+        self.raw.close(code.code().into(), code.reason());
     }
 
     fn remote_address(&self) -> SocketAddr {
@@ -962,6 +1264,18 @@ impl OwnedConn {
         Ok(())
     }
 
+    /// The 32-byte TLS exporter of this connection for `dir` and the leg's NAME: the path id the CLIENT
+    /// announces (ADR-0085 decision 2; owner-loop §3.5.1). Each end numbers its own legs, so the server takes the
+    /// name from the Handshake, never from its own index.
+    fn export_keying_material(&self, dir: Dir, name: u32) -> anyhow::Result<[u8; 32]> {
+        self.enter("export_keying_material");
+        let mut out = [0u8; 32];
+        self.raw
+            .export_keying_material(&mut out, EXPORTER_LABEL, &exporter_context(dir, name))
+            .map_err(|_| anyhow::anyhow!("path {name}: the TLS exporter is unavailable"))?;
+        Ok(out)
+    }
+
     /// ADR-0010 handshake, client side. Returns the peer's handshake.
     async fn perform_handshake(&self, local: &Handshake) -> anyhow::Result<Handshake> {
         self.enter("open_bi");
@@ -988,23 +1302,33 @@ impl OwnedConn {
         Ok(peer)
     }
 
-    /// ADR-0010 handshake, server side. Returns the peer's handshake.
-    async fn accept_handshake(&self, local: &Handshake) -> anyhow::Result<Handshake> {
+    /// ADR-0010 handshake, server side. `reply` sees the peer's Handshake and builds ours, or refuses (nothing
+    /// is written then). Returns the peer's handshake.
+    async fn accept_handshake(
+        &self,
+        reply: impl FnOnce(&Handshake) -> Result<Handshake, Refusal>,
+    ) -> Result<Handshake, HandshakeFail> {
         self.enter("accept_bi");
-        let (mut send, mut recv) = self.raw.accept_bi().await?;
-        let mut len_buf = [0u8; 4];
-        recv.read_exact(&mut len_buf).await?;
-        let len = u32::from_be_bytes(len_buf) as usize;
-        if len > 10_000 {
-            anyhow::bail!("handshake too large: {len} bytes");
-        }
-        let mut buf = vec![0u8; len];
-        recv.read_exact(&mut buf).await?;
-        let peer = Handshake::deserialize(&buf)?;
-        let data = local.serialize()?;
-        send.write_all(&(data.len() as u32).to_be_bytes()).await?;
-        send.write_all(&data).await?;
-        send.finish()?;
+        // A peer that opens no stream, or sends half a Handshake, holds nothing for longer than the deadline.
+        let (mut send, peer) = tokio::time::timeout(HANDSHAKE_READ_DEADLINE, async {
+            let (send, mut recv) = self.raw.accept_bi().await.map_err(anyhow::Error::from)?;
+            let mut len_buf = [0u8; 4];
+            recv.read_exact(&mut len_buf).await.map_err(anyhow::Error::from)?;
+            let len = u32::from_be_bytes(len_buf) as usize;
+            if len > 10_000 {
+                return Err(anyhow::anyhow!("handshake too large: {len} bytes"));
+            }
+            let mut buf = vec![0u8; len];
+            recv.read_exact(&mut buf).await?;
+            Ok((send, Handshake::deserialize(&buf)?))
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("no Handshake within {HANDSHAKE_READ_DEADLINE:?}"))??;
+        let local = reply(&peer)?;
+        let data = local.serialize().map_err(anyhow::Error::from)?;
+        send.write_all(&(data.len() as u32).to_be_bytes()).await.map_err(anyhow::Error::from)?;
+        send.write_all(&data).await.map_err(anyhow::Error::from)?;
+        send.finish().map_err(anyhow::Error::from)?;
         info!(
             local_version = local.version,
             peer_version = peer.version,
@@ -1015,10 +1339,29 @@ impl OwnedConn {
     }
 }
 
+/// The longest the server waits for a connection's Handshake once the QUIC handshake is done (T_a, the
+/// rejoin attempt period, ADR-0085): a silent or garbled peer is refused and the accept goes on.
+pub(crate) const HANDSHAKE_READ_DEADLINE: Duration = REJOIN_T_A;
+
+/// The longest an owner waits for its endpoint's CLOSE frames to leave at the session's end (`wait_idle`).
+pub(crate) const END_FLUSH_CAP: Duration = Duration::from_secs(3);
+
+/// How long the first-generation accept waits for one candidate's QUIC handshake to complete (a stalled Initial
+/// would otherwise hold the serial accept for quinn's idle timeout). A resource bound, not a law: several
+/// Initial retransmissions fit, and a real client that misses it dials again.
+pub(crate) const QUIC_HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
+
 /// Our handshake. `symbol_size` is the sender's REAL source-symbol size (v10;
 /// through v9 a constant 1200), so a peer can tell which size our symbols have.
 fn local_handshake(path_id: PathId, symbol_size: u16) -> Handshake {
-    Handshake { version: PROTOCOL_VERSION, max_block_size: 64 * 1024, symbol_size, path_id }
+    Handshake {
+        version: PROTOCOL_VERSION,
+        max_block_size: 64 * 1024,
+        symbol_size,
+        path_id,
+        session_token: [0; 16],
+        rejoin_proof: [0; 32],
+    }
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -1110,6 +1453,8 @@ pub(crate) struct OwnerArgs {
     pub lost: Arc<tokio::sync::Notify>,
     /// The local source-symbol size, announced in the handshake (v10).
     pub symbol_size: u16,
+    /// The session token and refusal count, shared by every path's owner (ADR-0085).
+    pub session: Arc<Session>,
 }
 
 /// The owner task. Spawned on the main runtime; the identity task-local is
@@ -1142,13 +1487,17 @@ async fn owner_body(mut a: OwnerArgs) {
     // 2. Set up the connection, here: quinn spawns its ConnectionDriver on
     //    this runtime.
     let mut early_readers: Option<Readers> = None;
+    let mut dial_peer: Option<SocketAddr> = None;
     let conn = loop {
         let Some(cmd) = a.cmd_rx.recv().await else { return };
         let (res, reply) = match cmd {
-            IoCmd::Connect { peer, reply } => (connect(&ep, &a, peer).await, reply),
+            IoCmd::Connect { peer, reply } => {
+                dial_peer = Some(peer);
+                (connect(&ep, &a, peer).await, reply)
+            }
             IoCmd::Accept { reply } => (accept(&ep, &a).await, reply),
-            IoCmd::Close => return,
-            IoCmd::Nudge => continue,
+            IoCmd::Close | IoCmd::EndSession { .. } => return,
+            IoCmd::Liveness { .. } | IoCmd::Nudge => continue,
             IoCmd::Stream { reply, .. } => {
                 let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", a.path)));
                 continue;
@@ -1173,9 +1522,13 @@ async fn owner_body(mut a: OwnerArgs) {
             }
         }
     };
-    serve(a, &conn, early_readers).await;
-    drop(conn);
+    let ack = serve(a, conn, ep.clone(), dial_peer, early_readers).await;
+    // Let the CLOSE frames leave (SESSION_END must reach the peer), but never hold the exit past the cap.
+    let _ = tokio::time::timeout(END_FLUSH_CAP, ep.wait_idle()).await;
     drop(ep);
+    if let Some(ack) = ack {
+        let _ = ack.send(());
+    }
 }
 
 /// A peer whose handshake announces a size outside the range this build
@@ -1184,25 +1537,218 @@ fn check_peer_symbol_size(size: u16) -> anyhow::Result<u16> {
     crate::net::reconcile_peer_symbol_size(&[size])
 }
 
+/// Why the server's handshake did not complete: a refusal (the connection is closed REFUSED and counted;
+/// the accept loop goes on) or any other failure (as before: the accept fails).
+enum HandshakeFail {
+    Refused(Refusal),
+    Failed(anyhow::Error),
+}
+
+impl From<anyhow::Error> for HandshakeFail {
+    fn from(e: anyhow::Error) -> Self {
+        HandshakeFail::Failed(e)
+    }
+}
+
+impl From<Refusal> for HandshakeFail {
+    fn from(r: Refusal) -> Self {
+        HandshakeFail::Refused(r)
+    }
+}
+
+/// What the server's check of a Handshake refused (ADR-0085 decision 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    /// A zero proof, but the server already holds its one session (a new client never replaces it).
+    SessionExists,
+    /// A proof, but there is no session to check it against.
+    NoSession,
+    /// The Handshake's `path_id` is not this leg's.
+    PathMismatch,
+    /// The proof does not verify against this connection's exporter.
+    BadProof,
+    /// The Handshake announces another symbol size than the session's.
+    SizeMismatch,
+}
+
+/// The server's decision on a peer's Handshake (ADR-0085 decisions 2, 3, 5), pure but for the session and
+/// the exporter. Returns the reply and the token it established, if any (to undo if the reply never leaves).
+/// ONE rule for every accept, keyed on the proof field: a zero proof is a new session, admitted only while
+/// the server has none; any other proof must verify. `leg` is this server leg's own index; the leg's NAME is
+/// the client's announced `path_id` (owner-loop §3.5.1): once recorded, a proof must carry it. `exporter(dir)`
+/// is the connection's exporter under the peer's announced name.
+fn server_reply(
+    session: &Session,
+    leg: u32,
+    peer: &Handshake,
+    local: Handshake,
+    exporter: impl Fn(Dir) -> anyhow::Result<[u8; 32]>,
+) -> Result<(Handshake, Option<session::Token>), HandshakeFail> {
+    // The reply echoes the name, so the client can check it was answered for the leg it dialled.
+    let local = Handshake { path_id: peer.path_id, ..local };
+    if peer.rejoin_proof == [0; session::PROOF_LEN] {
+        let token = session.establish_with(session::fresh_token).map_err(|()| Refusal::SessionExists)?;
+        return Ok((Handshake { session_token: token, ..local }, Some(token)));
+    }
+    let token = session.token().ok_or(Refusal::NoSession)?;
+    if session.name_of(leg).is_some_and(|n| n != peer.path_id) {
+        return Err(Refusal::PathMismatch.into());
+    }
+    if !session::verify(&token, &exporter(Dir::ClientToServer)?, &peer.rejoin_proof) {
+        return Err(Refusal::BadProof.into());
+    }
+    let mine = session::proof(&token, &exporter(Dir::ServerToClient)?);
+    Ok((Handshake { rejoin_proof: mine, ..local }, None))
+}
+
+/// What the client checks of the server's reply (ADR-0085 decision 3): pure, so each branch is a unit test.
+/// Returns the token to adopt (a first reply) or `None` (a later one).
+fn client_check(
+    token: Option<session::Token>,
+    path: u32,
+    reply: &Handshake,
+    exporter: impl Fn(Dir) -> anyhow::Result<[u8; 32]>,
+) -> anyhow::Result<Option<session::Token>> {
+    anyhow::ensure!(reply.path_id == path, "path {path}: the server answered for leg {}", reply.path_id);
+    match token {
+        None => {
+            anyhow::ensure!(reply.session_token != [0; session::TOKEN_LEN], "path {path}: the server returned no session token");
+            Ok(Some(reply.session_token))
+        }
+        Some(t) => {
+            anyhow::ensure!(reply.session_token == [0; session::TOKEN_LEN], "path {path}: the server sent a token on a rejoin");
+            anyhow::ensure!(
+                session::verify(&t, &exporter(Dir::ServerToClient)?, &reply.rejoin_proof),
+                "path {path}: the server's proof does not verify"
+            );
+            Ok(None)
+        }
+    }
+}
+
 async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Result<(OwnedConn, u16)> {
-    let raw = ep.connect(peer, "raptorpath")?.await?;
+    let connecting = ep.connect(peer, "raptorpath")?;
+    let serial = a.view.ctrl_built.load(Relaxed);
+    let raw = connecting.await?;
     let conn = OwnedConn::new(raw, a.path, a.view.clone());
-    let peer_hs = conn.perform_handshake(&local_handshake(a.path, a.symbol_size)).await?;
+    let (peer_hs, adopt) = client_handshake(&conn, a.path, a.symbol_size, a.session.token()).await?;
+    if let Some(t) = adopt {
+        a.session.adopt(t);
+    }
     info!(path_id = a.path, %peer, local_symbol_size = a.symbol_size,
         peer_symbol_size = peer_hs.symbol_size, "connected and handshake complete");
     let size = check_peer_symbol_size(peer_hs.symbol_size)?;
+    first_generation(a, conn, serial, size)
+}
+
+/// The client's Handshake exchange on a dialled connection: no token yet is a new session (zero proof),
+/// otherwise the exporter-bound proof (ADR-0085); the server's reply is checked. Returns it and the token to
+/// adopt (a first reply's).
+async fn client_handshake(
+    conn: &OwnedConn,
+    path: PathId,
+    symbol_size: u16,
+    token: Option<session::Token>,
+) -> anyhow::Result<(Handshake, Option<session::Token>)> {
+    let mut local = local_handshake(path, symbol_size);
+    if let Some(t) = &token {
+        local.rejoin_proof = session::proof(t, &conn.export_keying_material(Dir::ClientToServer, path)?);
+    }
+    let reply = conn.perform_handshake(&local).await?;
+    let adopt = client_check(token, path, &reply, |d| conn.export_keying_material(d, path))?;
+    Ok((reply, adopt))
+}
+
+/// The server's reply to a peer's Handshake on `conn` (the first accept and a rejoin share it): `server_reply`
+/// with a failed exporter read counted as a bad proof. `established` receives the token a zero-proof Handshake
+/// created, for the caller to forget if the reply never leaves.
+fn reply_to(
+    ctx: &RejoinCtx,
+    conn: &OwnedConn,
+    peer: &Handshake,
+    established: &mut Option<session::Token>,
+) -> Result<Handshake, Refusal> {
+    let (reply, est) = server_reply(&ctx.session, ctx.path, peer, local_handshake(ctx.path, ctx.symbol_size), |d| {
+        conn.export_keying_material(d, peer.path_id)
+    })
+    .map_err(|e| match e {
+        HandshakeFail::Refused(r) => r,
+        // The exporter failing is a refusal of this connection too.
+        HandshakeFail::Failed(_) => Refusal::BadProof,
+    })?;
+    *established = est;
+    Ok(reply)
+}
+
+/// The first generation is the leg's current one: its controller is the route probe's, the session's symbol
+/// size is established, and the verified Handshake read is an arrival (ADR-0085 item 6).
+fn first_generation(a: &OwnerArgs, conn: OwnedConn, serial: u64, size: u16) -> anyhow::Result<(OwnedConn, u16)> {
+    a.view.current_ctrl.store(serial, Relaxed);
+    a.session.set_size(size);
+    a.session.stamp(a.path, crate::net::now_us());
     Ok((conn, size))
 }
 
 async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)> {
-    let incoming = ep.accept().await.ok_or_else(|| anyhow::anyhow!("endpoint closed"))?;
-    let raw = incoming.await?;
-    let conn = OwnedConn::new(raw, a.path, a.view.clone());
-    let peer_hs = conn.accept_handshake(&local_handshake(a.path, a.symbol_size)).await?;
+    let ctx = RejoinCtx::of(a);
+    loop {
+        let incoming = ep.accept().await.ok_or_else(|| anyhow::anyhow!("endpoint closed"))?;
+        // Every failure of a candidate connection is a refusal of that connection: counted, closed REFUSED
+        // where one exists, and the accept goes on. Only a closed endpoint ends it.
+        let raw = match tokio::time::timeout(QUIC_HANDSHAKE_DEADLINE, incoming).await {
+            Ok(Ok(raw)) => raw,
+            Ok(Err(e)) => {
+                refuse(&a.session, &a.view, a.path, format_args!("QUIC handshake failed: {e}"));
+                continue;
+            }
+            Err(_) => {
+                refuse(&a.session, &a.view, a.path, format_args!("QUIC handshake not completed within {QUIC_HANDSHAKE_DEADLINE:?}"));
+                continue;
+            }
+        };
+        let serial = a.view.ctrl_built.load(Relaxed);
+        let conn = OwnedConn::new(raw, a.path, a.view.clone());
+        let mut established = None;
+        let res = conn.accept_handshake(|peer| reply_to(&ctx, &conn, peer, &mut established)).await;
+        match res {
+            Ok(peer_hs) => {
+                a.session.record_name(a.path, peer_hs.path_id);
+                return accepted(conn, a, peer_hs, serial);
+            }
+            Err(fail) => {
+                if let Some(t) = established {
+                    a.session.forget(&t);
+                }
+                refuse_handshake(&a.session, &a.view, a.path, &fail);
+                conn.close(CloseCode::Refused);
+            }
+        }
+    }
+}
+
+/// A refused connection: counted (session and leg), with one warning per power-of-two refusal so a flood of
+/// strangers does not flood the log (D18).
+fn refuse(session: &Session, view: &PathView, path: PathId, why: std::fmt::Arguments<'_>) {
+    session.count_refusal();
+    view.ctr.rj_refused.fetch_add(1, Relaxed);
+    if warn_pow2(session.refused()) {
+        warn!(path_id = path, refused = session.refused(), "handshake refused: {why}");
+    }
+}
+
+/// [`refuse`] for a failed Handshake: a refusal names its reason, any other failure its error.
+fn refuse_handshake(session: &Session, view: &PathView, path: PathId, fail: &HandshakeFail) {
+    match fail {
+        HandshakeFail::Refused(r) => refuse(session, view, path, format_args!("{r:?}")),
+        HandshakeFail::Failed(e) => refuse(session, view, path, format_args!("{e:#}")),
+    }
+}
+
+fn accepted(conn: OwnedConn, a: &OwnerArgs, peer_hs: Handshake, serial: u64) -> anyhow::Result<(OwnedConn, u16)> {
     info!(path_id = a.path, remote = %conn.remote_address(), local_symbol_size = a.symbol_size,
         peer_symbol_size = peer_hs.symbol_size, "accepted with handshake");
     let size = check_peer_symbol_size(peer_hs.symbol_size)?;
-    Ok((conn, size))
+    first_generation(a, conn, serial, size)
 }
 
 struct Readers {
@@ -1235,11 +1781,463 @@ fn warn_pow2(n: u64) -> bool {
     n.is_power_of_two()
 }
 
+// ───────────────────────────────────────────────────────────────────────────
+// Rejoin (ADR-0085; docs/derivations/leg-rejoin-owner-loop.md)
+
+/// T_a: the attempt period and the longest an attempt or a pending rejoin is kept without hearing a packet
+/// (paper §5.12; declared by the coordinator under the owner's delegation).
+pub const REJOIN_T_A: Duration = Duration::from_secs(2);
+
+/// The most rejoin candidates one leg's server holds at once. A resource bound, not a law term: each candidate is
+/// one quinn connection in its handshake, released T_a after its last packet. The honest dialler has one attempt
+/// pending and starts the next in the tick that releases the last, so two of its attempts can be in flight at the
+/// server, and each can reach it as two `Incoming`s with no proof yet (its Initial, and, if that Initial had not
+/// arrived, the padded close-only Initial of its release): 2 × 2 = 4. An unverified `Incoming` never cancels a
+/// candidate below the bound; at the bound the oldest gives way (`[RJ]` `displaced`).
+pub const REJOIN_CANDIDATES_MAX: usize = 4;
+
+/// A rejoin connection that completed both proofs and waits to become the current generation.
+struct Joined {
+    conn: OwnedConn,
+    /// The route-probe serial of its congestion controller.
+    serial: u64,
+}
+
+enum RejoinFail {
+    /// A failed check at the server: the connection was closed REFUSED.
+    Refused,
+    /// Any other end of the attempt or pending rejoin (a close, a timeout, a bad proof at the client).
+    Lost(String),
+}
+
+/// The last packet heard on a pending attempt or rejoin (r_j / r_p, owner-loop §3.4): read by the owner's
+/// deadline, written by the future at each step it can see.
+type Heard = Arc<parking_lot::Mutex<Instant>>;
+
+fn touch(h: &Heard) {
+    *h.lock() = crate::clock::now();
+}
+
+/// A rejoin connection that is not (yet) a generation: if its future is dropped (abandoned at the deadline,
+/// displaced, or the session ends) it is closed with `code`, and its datagram bytes are counted (`rj_tx`).
+struct ConnGuard {
+    conn: Option<OwnedConn>,
+    code: CloseCode,
+    is_server: bool,
+    path: PathId,
+    view: Arc<PathView>,
+}
+
+impl ConnGuard {
+    fn new(conn: OwnedConn, code: CloseCode, ctx: &RejoinCtx) -> Self {
+        Self { conn: Some(conn), code, is_server: ctx.is_server, path: ctx.path, view: ctx.view.clone() }
+    }
+
+    fn count_bytes(&self, c: &OwnedConn) {
+        let b = c.stats().udp_tx.bytes;
+        self.view.ctr.rj_bytes.fetch_add(b, Relaxed);
+    }
+
+    fn conn(&self) -> &OwnedConn {
+        self.conn.as_ref().expect("held until released")
+    }
+
+    /// The connection becomes a generation: nothing to close, and its handshake bytes are counted.
+    fn release(mut self) -> OwnedConn {
+        let c = self.conn.take().expect("held until released");
+        self.count_bytes(&c);
+        c
+    }
+}
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        if let Some(c) = self.conn.take() {
+            self.count_bytes(&c);
+            c.close(self.code);
+        }
+    }
+}
+
+/// The dialler's clock (owner-loop §3.4, pure so it is a unit test): attempts start every `T_a` while the leg is
+/// dead, one at a time, the first at the death; an attempt is released `T_a` after the last packet heard.
+#[derive(Clone, Copy, Debug)]
+struct Dialler {
+    dead: bool,
+    next: Instant,
+}
+
+impl Dialler {
+    fn new(now: Instant) -> Self {
+        Self { dead: false, next: now }
+    }
+
+    /// The engine's level or the owner's own read of a death-class loss. The edge to dead starts the schedule.
+    fn set_dead(&mut self, dead: bool, now: Instant) {
+        if dead && !self.dead {
+            self.next = now;
+        }
+        self.dead = dead;
+    }
+
+    /// Whether an attempt starts now: dead, none pending, the session not ended, and the period elapsed.
+    fn start_due(&self, now: Instant, pending: bool, ended: bool) -> bool {
+        self.dead && !pending && !ended && now >= self.next
+    }
+
+    fn started(&mut self, now: Instant) {
+        self.next = now + REJOIN_T_A;
+    }
+
+    /// When the pending attempt or rejoin (started at `start`, last packet heard at `heard`) is released.
+    fn release_at(start: Instant, heard: Instant) -> Instant {
+        start.max(heard) + REJOIN_T_A
+    }
+
+    /// The owner's next wake for the rejoin clock: the pending release, or the next start while dead.
+    fn wake(&self, pending: Option<(Instant, Instant)>, ended: bool) -> Option<Instant> {
+        match pending {
+            Some((start, heard)) => Some(Self::release_at(start, heard)),
+            None if self.dead && !ended => Some(self.next),
+            None => None,
+        }
+    }
+}
+
+/// What the rejoin futures need of the owner.
+#[derive(Clone)]
+struct RejoinCtx {
+    path: PathId,
+    is_server: bool,
+    symbol_size: u16,
+    view: Arc<PathView>,
+    session: Arc<Session>,
+}
+
+impl RejoinCtx {
+    fn of(a: &OwnerArgs) -> Self {
+        Self {
+            path: a.path,
+            is_server: a.is_server,
+            symbol_size: a.symbol_size,
+            view: a.view.clone(),
+            session: a.session.clone(),
+        }
+    }
+}
+
+type RejoinFut = BoxFut<'static, Result<Joined, RejoinFail>>;
+type AcceptFut<'a> = BoxFut<'a, Option<quinn::Incoming>>;
+
+/// What the side arm resolved with.
+enum Side {
+    Uni(Result<Option<WireMessage>, ()>),
+    /// The candidate at this index (of `Rejoin::pend`) resolved.
+    Rejoin(usize, Result<Joined, RejoinFail>),
+    Incoming(Option<quinn::Incoming>),
+}
+
+/// The side arm's future: polls the current generation's uni read, then the pending rejoin candidates oldest
+/// first, then the server's accept, in this fixed order and with no draw of its own (owner-loop §3.2). Before a second dialler
+/// exists only `uni` (and on the server a `Pending` accept) is there, so the arm is main's. (Polling each
+/// future per pass, not per waker: the engine bans hand-rolled wakers, `q2_one_task_per_loop_no_multiplexer`.)
+async fn side_poll(
+    uni: &mut Option<BoxFut<'static, Result<Option<WireMessage>, ()>>>,
+    rejoin: &mut VecDeque<Pending>,
+    accept: &mut Option<AcceptFut<'_>>,
+) -> Side {
+    std::future::poll_fn(|cx| {
+        if let Some(f) = uni.as_mut() {
+            if let Poll::Ready(r) = f.as_mut().poll(cx) {
+                return Poll::Ready(Side::Uni(r));
+            }
+        }
+        for (i, p) in rejoin.iter_mut().enumerate() {
+            if let Poll::Ready(r) = p.fut.as_mut().poll(cx) {
+                return Poll::Ready(Side::Rejoin(i, r));
+            }
+        }
+        if let Some(f) = accept.as_mut() {
+            if let Poll::Ready(r) = f.as_mut().poll(cx) {
+                return Poll::Ready(Side::Incoming(r));
+            }
+        }
+        Poll::Pending
+    })
+    .await
+}
+
+/// The server's pending rejoin: take the `Incoming`, run the QUIC handshake, read the client's Handshake and
+/// verify it (version, `path_id`, symbol size, proof: `server_reply`), write ours. A failed check closes
+/// REFUSED and counts it; the current generation and the leg's liveness are untouched.
+async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) -> Result<Joined, RejoinFail> {
+    let connecting = incoming.accept().map_err(|e| RejoinFail::Lost(e.to_string()))?;
+    let serial = ctx.view.ctrl_built.load(Relaxed);
+    let raw = connecting.await.map_err(|e| RejoinFail::Lost(e.to_string()))?;
+    touch(&heard);
+    let guard = ConnGuard::new(OwnedConn::new(raw, ctx.path, ctx.view.clone()), CloseCode::Replaced, &ctx);
+    let conn = guard.conn();
+    let res = conn
+        .accept_handshake(|peer| {
+            if peer.symbol_size != ctx.session.size() {
+                return Err(Refusal::SizeMismatch);
+            }
+            // A rejoin never establishes: the session exists.
+            reply_to(&ctx, conn, peer, &mut None)
+        })
+        .await;
+    match res {
+        Ok(_) => {
+            touch(&heard);
+            Ok(Joined { conn: guard.release(), serial })
+        }
+        // Any failure of the candidate (a refusal, a garbled or missing Handshake, the read deadline) is a
+        // refusal of that connection: counted, closed REFUSED; the leg is untouched.
+        Err(fail) => {
+            refuse_handshake(&ctx.session, &ctx.view, ctx.path, &fail);
+            conn.close(CloseCode::Refused);
+            guard.release();
+            Err(RejoinFail::Refused)
+        }
+    }
+}
+
+/// The client's attempt: dial the leg's server address on the leg's own endpoint, prove the session
+/// (exporter-bound, the commit-4 rule), check the server's proof and the symbol size. The connection is a
+/// candidate only: until the swap the leg's current generation is untouched.
+async fn client_rejoin(
+    ep: Endpoint,
+    peer: SocketAddr,
+    ctx: RejoinCtx,
+    heard: Heard,
+) -> Result<Joined, RejoinFail> {
+    let lost = |e: &dyn std::fmt::Display| RejoinFail::Lost(e.to_string());
+    let token = ctx.session.token().ok_or_else(|| lost(&"no session token"))?;
+    let connecting = ep.connect(peer, "raptorpath").map_err(|e| lost(&e))?;
+    let serial = ctx.view.ctrl_built.load(Relaxed);
+    let raw = connecting.await.map_err(|e| lost(&e))?;
+    touch(&heard);
+    let guard = ConnGuard::new(OwnedConn::new(raw, ctx.path, ctx.view.clone()), CloseCode::Abandoned, &ctx);
+    let conn = guard.conn();
+    let (reply, _) = client_handshake(conn, ctx.path, ctx.symbol_size, Some(token)).await.map_err(|e| lost(&e))?;
+    if reply.symbol_size != ctx.session.size() {
+        return Err(lost(&"the server announces another symbol size"));
+    }
+    touch(&heard);
+    Ok(Joined { conn: guard.release(), serial })
+}
+
+/// One pending attempt (client) or rejoin candidate (server): its future, when it started, the last packet it heard.
+struct Pending {
+    fut: RejoinFut,
+    start: Instant,
+    heard: Heard,
+}
+
+impl Pending {
+    fn release_at(&self) -> Instant {
+        Dialler::release_at(self.start, *self.heard.lock())
+    }
+}
+
+/// The leg's pending attempt (the client's, one at a time) or rejoin candidates (the server's, at most
+/// `REJOIN_CANDIDATES_MAX`, oldest first), each on its own clock, and the dialler's clock that starts attempts.
+struct Rejoin {
+    pend: VecDeque<Pending>,
+    dialler: Dialler,
+}
+
+impl Rejoin {
+    fn new(now: Instant) -> Self {
+        Self { pend: VecDeque::new(), dialler: Dialler::new(now) }
+    }
+
+    /// A new attempt or candidate starts at `now`, with a fresh heard stamp of its own for its future to touch.
+    fn push(&mut self, now: Instant, ctr: &OwnerCounters, fut: impl FnOnce(Heard) -> RejoinFut) {
+        let heard = Arc::new(parking_lot::Mutex::new(now));
+        self.pend.push_back(Pending { fut: fut(heard.clone()), start: now, heard });
+        ctr.rj_cands_max.fetch_max(self.pend.len() as u64, Relaxed);
+    }
+
+    /// The rejoin clock, once per owner pass. Counts a death the owner took, releases a pending attempt T_a after
+    /// the last packet heard, and (the dialling end) starts the next attempt when due. Returns the next wake the
+    /// clock needs, if any. Nothing here reads the clock before a death: it is touched only while the leg is dead
+    /// or a rejoin is pending (the release binary's polls are main's until then).
+    #[allow(clippy::too_many_arguments)]
+    fn tick(
+        &mut self,
+        a: &OwnerArgs,
+        level: &mut LegLevel,
+        ctr: &OwnerCounters,
+        ep: &Endpoint,
+        dial_peer: Option<SocketAddr>,
+        rctx: &RejoinCtx,
+        ended: bool,
+    ) -> Option<Instant> {
+        if level.rise() {
+            ctr.rj_deaths.fetch_add(1, Relaxed);
+        }
+        let dead = level.dead();
+        if !a.is_server && dead != self.dialler.dead {
+            self.dialler.set_dead(dead, crate::clock::now());
+        }
+        if dead || !self.pend.is_empty() {
+            let now_c = crate::clock::now();
+            // Released: T_a after the last packet each one heard (an attempt's connection, if it reached 1-RTT,
+            // closes ABANDONED; a server candidate's, REPLACED).
+            let before = self.pend.len();
+            self.pend.retain(|p| now_c < p.release_at());
+            let released = (before - self.pend.len()) as u64;
+            if released > 0 {
+                ctr.rj_abandoned.fetch_add(released, Relaxed);
+            }
+            if !a.is_server && dial_peer.is_some() && self.dialler.start_due(now_c, !self.pend.is_empty(), ended) {
+                self.dialler.started(now_c);
+                ctr.rj_attempts.fetch_add(1, Relaxed);
+                // Whatever bytes the attempt's Initial costs: at least one padded datagram.
+                ctr.rj_bytes.fetch_add(1200, Relaxed);
+                let peer = dial_peer.expect("checked");
+                self.push(now_c, ctr, |heard| Box::pin(client_rejoin(ep.clone(), peer, rctx.clone(), heard)));
+            }
+        }
+        if a.is_server {
+            self.pend.iter().map(Pending::release_at).min()
+        } else {
+            self.dialler.wake(self.pend.front().map(|p| (p.start, *p.heard.lock())), ended || dial_peer.is_none())
+        }
+    }
+}
+
+/// The leg's dead level as the owner holds it: the engine's level (`IoCmd::Liveness`) and the owner's own read
+/// of a death-class loss are separate inputs, so neither can overwrite the other. Dead is either; the engine's
+/// level clears with its own message, the owner's read only at the swap that replaces the lost generation.
+///
+/// A swap off a dead leg issues the engine's revive, which the engine processes later. A `dead` the report task
+/// read in between carries the new generation's tag but is the pre-revive reading: `revive_pending` ignores it
+/// until the engine's own `false` for the leg arrives (the report task sends one after every swap, as soon as it
+/// reads the leg active). A real death of the new connection still reaches the owner by its own read (`lost`),
+/// which does not pass through here.
+#[derive(Default)]
+struct LegLevel {
+    engine_dead: bool,
+    own_lost: bool,
+    revive_pending: bool,
+    /// The combined level at the last `rise` call.
+    seen: bool,
+}
+
+impl LegLevel {
+    fn dead(&self) -> bool {
+        self.engine_dead || self.own_lost
+    }
+
+    /// The engine's level, tagged with the generation it was read at (`cur` is the owner's). A dead level older
+    /// than the current generation describes a connection already replaced: ignored.
+    fn engine(&mut self, dead: bool, tag: u64, cur: u64) {
+        if dead && (tag < cur || self.revive_pending) {
+            return;
+        }
+        if !dead {
+            self.revive_pending = false;
+        }
+        self.engine_dead = dead;
+    }
+
+    /// The owner read a death-class loss of its own generation.
+    fn lost(&mut self) {
+        self.own_lost = true;
+    }
+
+    /// The swap: the new generation is live under both readings. Off a dead leg the engine's revive is pending.
+    fn swap(&mut self) {
+        self.revive_pending |= self.dead();
+        self.engine_dead = false;
+        self.own_lost = false;
+    }
+
+    /// Whether the combined level rose since the last call: a death, counted once however it was learnt.
+    fn rise(&mut self) -> bool {
+        let d = self.dead();
+        let rose = d && !self.seen;
+        self.seen = d;
+        rose
+    }
+}
+
+/// The owner's reading of its own generation's loss: a death-class loss makes the leg dead (its dialler
+/// starts attempts); PATH_REMOVED and SESSION_END end it.
+fn note_lost(view: &PathView, level: &mut LegLevel, ended: &mut bool) {
+    match view.conn_lost().map(|r| r.kind.class()) {
+        Some(LossClass::Death) => level.lost(),
+        Some(LossClass::Ended) => *ended = true,
+        _ => {}
+    }
+}
+
+/// The swap onto a joined connection (owner-loop §4), after the caller dropped the old generation's streams and
+/// uni read: the old connection's received-unread datagrams are drained into the batches, its counters folded
+/// into the bases, it is closed REPLACED, and the new one is the current generation (published).
+#[allow(clippy::too_many_arguments)]
+async fn swap_generation(
+    a: &OwnerArgs,
+    view: &PathView,
+    j: Joined,
+    conn: &mut Arc<OwnedConn>,
+    gen: &mut u64,
+    bases: &mut Bases,
+    out: &mut Outbox,
+    level: &mut LegLevel,
+    copa_wire: bool,
+) {
+    let (path, ctr) = (a.path, &view.ctr);
+    // Its received-unread datagrams crossed the leg: valid arrivals, drained into the
+    // batches (those that do not fit are counted, never silently lost).
+    while let Some(Ok(d)) = poll_once(conn.read_datagram()).await {
+        if out.len() < INBOUND_BATCH_MAX {
+            out.push(view, a.dg_audit, path, d);
+            ctr.gen_drained.fetch_add(1, Relaxed);
+        } else {
+            ctr.gen_unread_dropped.fetch_add(1, Relaxed);
+        }
+    }
+    // Fold its counters into the bases; what it was handed and never sent is a discard.
+    let s = conn.stats();
+    bases.fold(&s);
+    if view.hoff.on {
+        let unsent = bases.unsent(view.hoff.handed.load(Relaxed), view.hoff.quinn_discards.load(Relaxed));
+        if unsent > 0 {
+            view.hoff.quinn_discards.fetch_add(unsent, Relaxed);
+        }
+    }
+    conn.close(CloseCode::Replaced);
+    *conn = Arc::new(j.conn);
+    *gen += 1;
+    view.begin_generation(*gen, j.serial);
+    // A verified Handshake read is an arrival; after a death it also wakes the sender.
+    a.session.stamp(path, crate::net::now_us());
+    if level.dead() {
+        a.session.revive(path);
+    } else {
+        ctr.swap_live.fetch_add(1, Relaxed);
+    }
+    level.swap();
+    ctr.swaps.fetch_add(1, Relaxed);
+    info!(path_id = path, gen = *gen, "rejoin: the leg is on a new connection");
+    publish(conn, view, bases, true, copa_wire);
+}
+
 /// The owner's steady state: one loop around one `select!`.
-async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers>) {
+async fn serve(
+    mut a: OwnerArgs,
+    first: OwnedConn,
+    ep: Endpoint,
+    dial_peer: Option<SocketAddr>,
+    early_readers: Option<Readers>,
+) -> Option<oneshot::Sender<()>> {
     let path = a.path;
     let view = a.view.clone();
     let ctr = &view.ctr;
+    let mut end_ack: Option<oneshot::Sender<()>> = None;
     let copa_wire = crate::scheduler::copa_wire_active();
     let mut cmds: Vec<IoCmd> = Vec::with_capacity(IO_CHANNEL_DEPTH);
     let mut readers: Option<Readers> = None;
@@ -1248,19 +2246,34 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
         readers = Some(r);
     }
     let mut reader_dead = false;
-    let mut inbound: InboundBatch = view.take_inbound();
-    // Threading Q2: the same poll's TX-direction control datagrams, for the
-    // sender.
-    let mut inbound_tx: InboundBatch = Vec::new();
+    // The connection generation this owner serves (0 until the first swap), and the counters of the earlier
+    // ones. The futures that read the connection own an `Arc`, so a swap drops them and replaces `conn`.
+    let mut conn: Arc<OwnedConn> = Arc::new(first);
+    let mut gen = 0u64;
+    let mut bases = Bases::default();
+    // Rejoin state (owner-loop §3.1): the leg is dead by the engine's level or by this owner's own read of a
+    // death-class loss (`LegLevel`); `ended` a PATH_REMOVED / SESSION_END read (no death, no attempt, no accept).
+    let mut level = LegLevel::default();
+    // The current generation's connection is lost: quinn never drains its datagram queue, so the republish rule
+    // must not read that queue as unsent data.
+    let mut gen_lost = false;
+    let mut ended = false;
+    let mut ended_reported = false;
+    // The client's pending attempt, or the server's pending rejoin, and the clock that starts and releases it.
+    let mut rj = Rejoin::new(crate::clock::now());
+    let mut sleep_for_rejoin: Option<tokio::time::Instant> = None;
+    // The server's `accept` (polled in the side arm; `Pending` with no side effect until a second dialler).
+    let mut accept_fut: Option<AcceptFut<'_>> = a.is_server.then(|| Box::pin(ep.accept()) as AcceptFut<'_>);
+    let rctx = RejoinCtx::of(&a);
+    // How the owner ends the connection: `IoCmd::Close` is a path removal; the
+    // command channel closing is the session's end (`leg-rejoin-owner-loop.md` §3.1).
+    let mut end_code = CloseCode::PathRemoved;
+    let mut out = Outbox::new(&view);
     let mut ctrl_pending: Option<(PathId, WireMessage)> = None;
-    // The back-pressure witness's clocks (`RWM_RTOBS=2`): when the held
-    // inbound / ack batch first found its channel full.
-    let mut rx_full_at: Option<Instant> = None;
-    let mut ack_full_at: Option<Instant> = None;
-    let mut uni: Option<BoxFut<'_, Result<Option<WireMessage>, ()>>> = None;
+    let mut uni: Option<BoxFut<'static, Result<Option<WireMessage>, ()>>> = None;
     let mut uni_dead = false;
     let mut streams: VecDeque<(Bytes, oneshot::Sender<anyhow::Result<()>>)> = VecDeque::new();
-    let mut stream_fut: Option<BoxFut<'_, anyhow::Result<()>>> = None;
+    let mut stream_fut: Option<BoxFut<'static, anyhow::Result<()>>> = None;
     let mut stream_reply: Option<oneshot::Sender<anyhow::Result<()>>> = None;
     // The L0 shim's per-path FIFO release queue (release µs on the shim's
     // clock, datagram) — it lives here so its delayed sends are the owner's.
@@ -1290,17 +2303,19 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
     // The republish timer fired in this loop pass (for the idle-wake gauge).
     let mut timer_fired = false;
     let mut sleep_for_republish: Option<tokio::time::Instant> = None;
-    publish(conn, &view, true, copa_wire);
+    publish(&conn, &view, &bases, true, copa_wire);
 
     loop {
         view.owner_thread.store(thread_token(), Relaxed);
         if readers.is_some() && !uni_dead && uni.is_none() && ctrl_pending.is_none() {
-            uni = Some(Box::pin(conn.read_uni()));
+            let c = conn.clone();
+            uni = Some(Box::pin(async move { c.read_uni().await }));
         }
         if stream_fut.is_none() {
             if let Some((data, reply)) = streams.pop_front() {
+                let c = conn.clone();
                 stream_fut = Some(Box::pin(async move {
-                    tokio::time::timeout(CONTROL_SEND_TIMEOUT, conn.write_uni(data))
+                    tokio::time::timeout(CONTROL_SEND_TIMEOUT, c.write_uni(data))
                         .await
                         .map_err(|_| anyhow::anyhow!("control stream send timed out (stream credit?)"))?
                 }));
@@ -1326,13 +2341,32 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                 sleep_for_republish = Some(d);
             }
         }
-        let reading = readers.is_some() && !reader_dead && inbound.is_empty() && inbound_tx.is_empty();
+        // The rejoin clock shares the timer arm (owner-loop §3.3): armed only while a rejoin is pending or the
+        // dialler waits to start one, so before a death the timer is main's.
+        let rejoin_dl = rj.tick(&a, &mut level, ctr, &ep, dial_peer, &rctx, ended);
+        if let Some(dl) = rejoin_dl {
+            let dl = tokio::time::Instant::from_std(dl);
+            let shim_dl = match (a.shim.as_ref(), shim_q.front()) {
+                (Some(shim), Some(&(rel, _))) => Some(tokio::time::Instant::from_std(shim.deadline(rel))),
+                _ => None,
+            };
+            let d = [Some(dl), shim_dl, republish.map(|(_, r)| r)].into_iter().flatten().min().expect("one");
+            // Always after the shim's and the republish's own resets, so the earliest deadline wins.
+            shim_sleep.as_mut().reset(d);
+            sleep_for_rejoin = Some(d);
+        } else if sleep_for_rejoin.take().is_some() {
+            // The timer holds the rejoin's deadline: let the shim and the republish arm it afresh.
+            shim_armed = None;
+            sleep_for_republish = None;
+        }
+        let reading = readers.is_some() && !reader_dead && out.is_empty();
         let mut close = false;
         // `[HOFF]` ℓ̂_o: the data-drain arm's work (start stamp, real clock).
         let mut t_work: Option<Instant> = None;
         tokio::select! {
             n = a.cmd_rx.recv_many(&mut cmds, IO_CHANNEL_DEPTH) => {
                 if n == 0 {
+                    end_code = CloseCode::SessionEnd;
                     break; // every producer handle is gone
                 }
                 ctr.drains.fetch_add(1, Relaxed);
@@ -1365,7 +2399,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                                 if lane == Lane::Ctrl && !a.is_server && test_drop_window_start(&b) {
                                     continue;
                                 }
-                                send_one(conn, &a, &mut shim_q, b);
+                                send_one(&conn, &a, &mut shim_q, b);
                             }
                             view.recycle(dgrams);
                             dirty = true;
@@ -1380,6 +2414,12 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                             let _ = reply.send(Err(anyhow::anyhow!("path {path} is already connected")));
                         }
                         IoCmd::Close => close = true,
+                        IoCmd::EndSession { ack } => {
+                            end_code = CloseCode::SessionEnd;
+                            end_ack = Some(ack);
+                            close = true;
+                        }
+                        IoCmd::Liveness { dead: d, gen: tag } => level.engine(d, tag, gen),
                         // F1: the rule below reads the new `wanted`. A nudge is
                         // activity: a view ≥ VIEW_REFRESH old is published now, so the
                         // timer arms from a fresh publish, not from a stale one that
@@ -1395,19 +2435,21 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                     Ok(d) => {
                         let sec = section_begin(a.gauge);
                         let dsec = deep_begin(a.deep);
-                        push_inbound(&mut inbound, &mut inbound_tx, &view, a.dg_audit, path, d);
+                        out.push(&view, a.dg_audit, path, d);
                         // What quinn already buffered, in this poll, up to
                         // INBOUND_BATCH_MAX (the cap's binds are counted).
                         loop {
-                            if inbound.len() + inbound_tx.len() >= INBOUND_BATCH_MAX {
+                            if out.len() >= INBOUND_BATCH_MAX {
                                 ctr.rx_capped.fetch_add(1, Relaxed);
                                 break;
                             }
                             match poll_once(conn.read_datagram()).await {
-                                Some(Ok(d)) => push_inbound(&mut inbound, &mut inbound_tx, &view, a.dg_audit, path, d),
+                                Some(Ok(d)) => out.push(&view, a.dg_audit, path, d),
                                 Some(Err(e)) => {
-                                    error!(path_id = path, ?e, "datagram receive error");
-                                    view.set_conn_lost(&e, &a.lost);
+                                    info!(path_id = path, ?e, "datagram receive ended");
+                                    view.set_conn_lost(gen, &e, &a.lost);
+                                    gen_lost = true;
+                                    note_lost(&view, &mut level, &mut ended);
                                     reader_dead = true;
                                     break;
                                 }
@@ -1417,99 +2459,89 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                         section_end(ctr, sec);
                         deep_end(&ctr.k_read, dsec);
                         dirty = true;
-                        // The sender's share first: an ack never waits behind
-                        // the receiver's channel.
-                        if !inbound_tx.is_empty() {
-                            let n = inbound_tx.len() as u64;
-                            let tx = &readers.as_ref().expect("reading implies readers").sender_tx;
-                            match tx.try_send(std::mem::take(&mut inbound_tx)) {
-                                Ok(()) => {
-                                    ctr.ack_batches.fetch_add(1, Relaxed);
-                                    ctr.ack_dgrams.fetch_add(n, Relaxed);
-                                }
-                                // Full: keep it; the reserve arm forwards it
-                                // (reads pause meanwhile).
-                                Err(mpsc::error::TrySendError::Full(b)) => {
-                                    inbound_tx = b;
-                                    if a.deep {
-                                        ctr.ack_full.fetch_add(1, Relaxed);
-                                        ack_full_at = Some(crate::clock::now());
-                                    }
-                                }
-                                Err(mpsc::error::TrySendError::Closed(_)) => {}
-                            }
-                        }
-                        if !inbound.is_empty() {
-                            let n = inbound.len() as u64;
-                            let tx = &readers.as_ref().expect("reading implies readers").msg_tx;
-                            let fresh = view.take_inbound();
-                            match tx.try_send(std::mem::replace(&mut inbound, fresh)) {
-                                Ok(()) => {
-                                    ctr.rx_batches.fetch_add(1, Relaxed);
-                                    ctr.rx_dgrams.fetch_add(n, Relaxed);
-                                }
-                                // Full: keep the batch; the reserve arm
-                                // forwards it (reads pause meanwhile, so
-                                // quinn's own bounded buffer holds the rest).
-                                Err(mpsc::error::TrySendError::Full(b)) => {
-                                    view.recycle_inbound(std::mem::replace(&mut inbound, b));
-                                    if a.deep {
-                                        ctr.rx_full.fetch_add(1, Relaxed);
-                                        rx_full_at = Some(crate::clock::now());
-                                    }
-                                }
-                                Err(mpsc::error::TrySendError::Closed(_)) => {
-                                    readers = None;
-                                }
-                            }
-                        }
+                        out.forward(&mut readers, &view, a.deep);
                     }
                     Err(e) => {
-                        error!(path_id = path, ?e, "datagram receive error");
-                        view.set_conn_lost(&e, &a.lost);
+                        info!(path_id = path, ?e, "datagram receive ended");
+                        view.set_conn_lost(gen, &e, &a.lost);
+                        gen_lost = true;
+                        note_lost(&view, &mut level, &mut ended);
                         reader_dead = true;
                     }
                 }
             }
-            p = reserve_owned(readers.as_ref().map(|r| r.sender_tx.clone())), if !inbound_tx.is_empty() => {
-                if let Some(t) = ack_full_at.take() {
-                    ctr.ack_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
-                }
-                match p {
-                    Some(permit) => {
-                        ctr.ack_batches.fetch_add(1, Relaxed);
-                        ctr.ack_dgrams.fetch_add(inbound_tx.len() as u64, Relaxed);
-                        permit.send(std::mem::take(&mut inbound_tx));
+            p = reserve_owned(readers.as_ref().map(|r| &r.sender_tx)), if !out.tx.is_empty() => {
+                out.send_acks(p, &view);
+            }
+            p = reserve_owned(readers.as_ref().map(|r| &r.msg_tx)), if !out.rx.is_empty() => {
+                out.send_rx(p, &view, &mut readers);
+            }
+            side = side_poll(&mut uni, &mut rj.pend, &mut accept_fut), if uni.is_some() || !rj.pend.is_empty() || accept_fut.is_some() => {
+                match side {
+                    Side::Uni(r) => {
+                        uni = None;
+                        match r {
+                            Ok(Some(m)) => ctrl_pending = Some((path, m)),
+                            Ok(None) => {}
+                            Err(()) => uni_dead = true,
+                        }
                     }
-                    // The sender is gone (the tunnel is ending): drop them.
-                    None => inbound_tx.clear(),
+                    Side::Incoming(inc) => {
+                        // Re-arm the accept, then take the connection as a rejoin candidate next to any pending
+                        // ones: an Incoming proves nothing yet (a released attempt's close-only Initial is one), so
+                        // it never cancels a candidate below the bound; the first to pass both proofs swaps in.
+                        accept_fut = Some(Box::pin(ep.accept()));
+                        if let Some(incoming) = inc {
+                            ctr.incomings.fetch_add(1, Relaxed);
+                            if ended {
+                                // The session has ended: nothing is accepted any more.
+                                a.session.count_refusal();
+                                ctr.rj_refused.fetch_add(1, Relaxed);
+                                incoming.refuse();
+                            } else {
+                                if rj.pend.len() >= REJOIN_CANDIDATES_MAX {
+                                    // At the bound the oldest gives way (its guard closes it REPLACED).
+                                    rj.pend.pop_front();
+                                    ctr.rj_displaced.fetch_add(1, Relaxed);
+                                }
+                                let rctx = rctx.clone();
+                                rj.push(crate::clock::now(), ctr, |heard| Box::pin(server_rejoin(incoming, rctx, heard)));
+                            }
+                        } else {
+                            accept_fut = None; // the endpoint closed
+                        }
+                    }
+                    Side::Rejoin(i, r) => {
+                        rj.pend.remove(i);
+                        match r {
+                            Err(RejoinFail::Refused) => {}
+                            Err(RejoinFail::Lost(why)) => {
+                                if !a.is_server {
+                                    ctr.rj_abandoned.fetch_add(1, Relaxed);
+                                }
+                                debug!(path_id = path, %why, "pending rejoin ended")
+                            }
+                            Ok(j) => {
+                                // The other candidates are closed with the swap (their guards close REPLACED).
+                                rj.pend.clear();
+                                // The swap (owner-loop §4). Streams and the uni read belong to the old generation.
+                                uni = None;
+                                uni_dead = false;
+                                stream_fut = None;
+                                if let Some(reply) = stream_reply.take() {
+                                    let _ = reply.send(Err(anyhow::anyhow!("generation replaced")));
+                                }
+                                swap_generation(&a, &view, j, &mut conn, &mut gen, &mut bases, &mut out, &mut level, copa_wire).await;
+                                reader_dead = false;
+                                gen_lost = false;
+                                last_full = crate::clock::now();
+                                dirty = true;
+                            }
+                        }
+                    }
                 }
             }
-            p = reserve_owned(readers.as_ref().map(|r| r.msg_tx.clone())), if !inbound.is_empty() => {
-                if let Some(t) = rx_full_at.take() {
-                    ctr.rx_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
-                }
-                match p {
-                    Some(permit) => {
-                        ctr.rx_batches.fetch_add(1, Relaxed);
-                        ctr.rx_dgrams.fetch_add(inbound.len() as u64, Relaxed);
-                        permit.send(std::mem::replace(&mut inbound, view.take_inbound()));
-                    }
-                    None => {
-                        inbound.clear();
-                        readers = None;
-                    }
-                }
-            }
-            r = async { uni.as_mut().expect("guarded").await }, if uni.is_some() => {
-                uni = None;
-                match r {
-                    Ok(Some(m)) => ctrl_pending = Some((path, m)),
-                    Ok(None) => {}
-                    Err(()) => uni_dead = true,
-                }
-            }
-            p = reserve_owned(readers.as_ref().map(|r| r.ctrl_tx.clone())), if ctrl_pending.is_some() => {
+            p = reserve_owned(readers.as_ref().map(|r| &r.ctrl_tx)), if ctrl_pending.is_some() => {
                 let m = ctrl_pending.take().expect("guarded");
                 if let Some(permit) = p {
                     permit.send(m);
@@ -1521,7 +2553,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                     let _ = reply.send(r);
                 }
             }
-            _ = &mut shim_sleep, if !shim_q.is_empty() || republish.is_some() => {
+            _ = &mut shim_sleep, if !shim_q.is_empty() || republish.is_some() || rejoin_dl.is_some() => {
                 if republish.is_some_and(|(_, dl)| tokio::time::Instant::now() >= dl) {
                     // The hand-off gate's republish timer (paper §6.8) fired: publish below.
                     let (t0, _) = republish.take().expect("checked");
@@ -1533,6 +2565,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
                     view.hoff.timer_wait.record(since.clock_elapsed().as_nanos() as u64);
                 }
                 sleep_for_republish = None;
+                sleep_for_rejoin = None;
                 if let Some(shim) = a.shim.as_ref() {
                     let now = shim.now_us();
                     while shim_q.front().is_some_and(|(rel, _)| *rel <= now) {
@@ -1549,6 +2582,12 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
             }
         }
         ctr.polls.fetch_add(1, Relaxed);
+        if ended && !ended_reported {
+            // PATH_REMOVED or SESSION_END read on the current generation: the leg ends, with no death and no attempt.
+            ended_reported = true;
+            ctr.rj_ended.fetch_add(1, Relaxed);
+            a.session.path_ended(path);
+        }
         // Publish, on activity only: the per-ack RTT every poll (only its
         // consumer's gate), the full snapshot when this poll did I/O and the
         // last one is ≥ VIEW_REFRESH old. No timer: an idle owner never wakes
@@ -1567,7 +2606,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
         if full || copa_wire {
             let sec = section_begin(a.gauge && full);
             let dsec = deep_begin(a.deep && full);
-            publish(conn, &view, full, copa_wire);
+            publish(&conn, &view, &bases, full, copa_wire);
             section_end(ctr, sec);
             deep_end(&ctr.k_pub, dsec);
         }
@@ -1584,7 +2623,7 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
         if hoff_gate
             && republish.is_none()
             && crate::net::hoff_gate::owner_republishes(
-                crate::net::hoff_gate::owner_armed(timer_wanted, view.hoff.wanted.load(Relaxed)),
+                crate::net::hoff_gate::owner_armed(timer_wanted, view.hoff.wanted.load(Relaxed)) && !gen_lost,
                 ctr.tx_dgrams.load(Relaxed) + ctr.ctrl_dgrams.load(Relaxed),
                 view.hoff.dropped.load(Relaxed) + view.hoff.quinn_discards.load(Relaxed),
                 view.frame_tx_dgram.load(Relaxed),
@@ -1602,15 +2641,134 @@ async fn serve(mut a: OwnerArgs, conn: &OwnedConn, early_readers: Option<Readers
     }
     drop(stream_fut);
     drop(uni);
-    publish(conn, &view, true, copa_wire);
-    conn.close(b"path removed");
+    // Pending attempts close first (ABANDONED / REPLACED by their guards), then the current generation.
+    drop(rj);
+    publish(&conn, &view, &bases, true, copa_wire);
+    conn.close(end_code);
+    end_ack
 }
 
 /// `reserve_owned` on an optional sender: `None` when absent or closed.
-async fn reserve_owned<T>(tx: Option<mpsc::Sender<T>>) -> Option<mpsc::OwnedPermit<T>> {
+/// Takes the sender by reference and clones it in the body, so the clone happens when the arm is polled, not on
+/// every loop pass that builds the (possibly guarded-off) future.
+async fn reserve_owned<T>(tx: Option<&mpsc::Sender<T>>) -> Option<mpsc::OwnedPermit<T>> {
     match tx {
-        Some(tx) => tx.reserve_owned().await.ok(),
+        Some(tx) => tx.clone().reserve_owned().await.ok(),
         None => std::future::pending().await,
+    }
+}
+
+/// One poll's inbound datagrams, decoded and routed (Threading Q2): `rx` for the receiver, `tx` for the
+/// window sender (the TX-direction control input, the acks). A batch whose channel is full is held, and the
+/// reserve arms forward it; the `*_full_at` stamps (`RWM_RTOBS=2`) time how long it waited.
+struct Outbox {
+    rx: InboundBatch,
+    tx: InboundBatch,
+    rx_full_at: Option<Instant>,
+    ack_full_at: Option<Instant>,
+}
+
+impl Outbox {
+    fn new(view: &PathView) -> Self {
+        Self { rx: view.take_inbound(), tx: Vec::new(), rx_full_at: None, ack_full_at: None }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.rx.is_empty() && self.tx.is_empty()
+    }
+
+    fn len(&self) -> usize {
+        self.rx.len() + self.tx.len()
+    }
+
+    fn push(&mut self, view: &PathView, audit: bool, path: PathId, d: Bytes) {
+        push_inbound(&mut self.rx, &mut self.tx, view, audit, path, d);
+    }
+
+    /// Hand both batches to their channels without waiting: the sender's share first (an ack never waits behind
+    /// the receiver's channel). A full channel keeps its batch for the reserve arm (reads pause meanwhile, so
+    /// quinn's own bounded buffer holds the rest); a closed receiver channel ends the readers.
+    fn forward(&mut self, readers: &mut Option<Readers>, view: &PathView, deep: bool) {
+        let ctr = &view.ctr;
+        if !self.tx.is_empty() {
+            let n = self.tx.len() as u64;
+            let tx = &readers.as_ref().expect("reading implies readers").sender_tx;
+            match tx.try_send(std::mem::take(&mut self.tx)) {
+                Ok(()) => {
+                    ctr.ack_batches.fetch_add(1, Relaxed);
+                    ctr.ack_dgrams.fetch_add(n, Relaxed);
+                }
+                Err(mpsc::error::TrySendError::Full(b)) => {
+                    self.tx = b;
+                    if deep {
+                        ctr.ack_full.fetch_add(1, Relaxed);
+                        self.ack_full_at = Some(crate::clock::now());
+                    }
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => {}
+            }
+        }
+        if !self.rx.is_empty() {
+            let n = self.rx.len() as u64;
+            let tx = &readers.as_ref().expect("reading implies readers").msg_tx;
+            let fresh = view.take_inbound();
+            match tx.try_send(std::mem::replace(&mut self.rx, fresh)) {
+                Ok(()) => {
+                    ctr.rx_batches.fetch_add(1, Relaxed);
+                    ctr.rx_dgrams.fetch_add(n, Relaxed);
+                }
+                Err(mpsc::error::TrySendError::Full(b)) => {
+                    view.recycle_inbound(std::mem::replace(&mut self.rx, b));
+                    if deep {
+                        ctr.rx_full.fetch_add(1, Relaxed);
+                        self.rx_full_at = Some(crate::clock::now());
+                    }
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => {
+                    *readers = None;
+                }
+            }
+        }
+    }
+
+    /// The reserve arm for the held ack batch: send it, or drop it when the sender is gone (the tunnel is ending).
+    fn send_acks(&mut self, permit: Option<mpsc::OwnedPermit<InboundBatch>>, view: &PathView) {
+        let ctr = &view.ctr;
+        if let Some(t) = self.ack_full_at.take() {
+            ctr.ack_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
+        }
+        match permit {
+            Some(permit) => {
+                ctr.ack_batches.fetch_add(1, Relaxed);
+                ctr.ack_dgrams.fetch_add(self.tx.len() as u64, Relaxed);
+                permit.send(std::mem::take(&mut self.tx));
+            }
+            None => self.tx.clear(),
+        }
+    }
+
+    /// The reserve arm for the held receiver batch: send it, or drop it and end the readers.
+    fn send_rx(
+        &mut self,
+        permit: Option<mpsc::OwnedPermit<InboundBatch>>,
+        view: &PathView,
+        readers: &mut Option<Readers>,
+    ) {
+        let ctr = &view.ctr;
+        if let Some(t) = self.rx_full_at.take() {
+            ctr.rx_full_ns.fetch_add(t.clock_elapsed().as_nanos() as u64, Relaxed);
+        }
+        match permit {
+            Some(permit) => {
+                ctr.rx_batches.fetch_add(1, Relaxed);
+                ctr.rx_dgrams.fetch_add(self.rx.len() as u64, Relaxed);
+                permit.send(std::mem::replace(&mut self.rx, view.take_inbound()));
+            }
+            None => {
+                self.rx.clear();
+                *readers = None;
+            }
+        }
     }
 }
 
@@ -1633,12 +2791,23 @@ fn push_inbound(
             inbound_tx.push((path, WireMessage::Control(cm)))
         }
         Ok(msg) => inbound.push((path, msg)),
-        Err(e) => warn!(path_id = path, ?e, "failed to deserialize datagram"),
+        // Counted; one warning per power-of-two (D18: a hostile peer must not make the owner log per datagram).
+        Err(e) => {
+            if warn_pow2(view.ctr.undecodable.fetch_add(1, Relaxed) + 1) {
+                warn!(path_id = path, ?e, "failed to deserialize datagram");
+            }
+        }
     }
 }
 
 /// `TEST_DROP_WINDOW_START`: true (and the budget spent) when `b` is a
 /// `WindowStart` and the seam is armed. One relaxed load when unarmed.
+#[cfg(not(feature = "test-seams"))]
+fn test_drop_window_start(_: &Bytes) -> bool {
+    false
+}
+
+#[cfg(feature = "test-seams")]
 fn test_drop_window_start(b: &Bytes) -> bool {
     use std::sync::atomic::Ordering::Relaxed;
     if TEST_DROP_WINDOW_START.load(Relaxed) == 0 {
@@ -1697,9 +2866,38 @@ fn send_one(conn: &OwnedConn, a: &OwnerArgs, shim_q: &mut VecDeque<(u64, Bytes)>
     }
 }
 
+/// The counters of the leg's earlier connection generations (ADR-0085, owner-loop §4.3): quinn's restart at 0 on
+/// a new connection, so the view publishes `base + current` and every reader that takes a delta stays monotone.
+/// All 0 until the first swap, so every published value is main's until then.
+#[derive(Default, Clone, Copy)]
+struct Bases {
+    frame_rx: u64,
+    frame_tx: u64,
+    cong_events: u64,
+    lost_packets: u64,
+    sent_packets: u64,
+}
+
+impl Bases {
+    /// Fold a finished generation's quinn counters in (its stats restart at 0 on the next connection).
+    fn fold(&mut self, s: &quinn::ConnectionStats) {
+        self.frame_rx += s.frame_rx.datagram;
+        self.frame_tx += s.frame_tx.datagram;
+        self.cong_events += s.path.congestion_events;
+        self.lost_packets += s.path.lost_packets;
+        self.sent_packets += s.path.sent_packets;
+    }
+
+    /// What the finished generation was handed and never sent (gate balance: handed = tx + discards): called
+    /// after `fold`, so `frame_tx` already holds that generation's transmissions.
+    fn unsent(&self, handed: u64, discards: u64) -> u64 {
+        handed.saturating_sub(self.frame_tx).saturating_sub(discards)
+    }
+}
+
 /// Publish the view: RTT (every call under `RWM_COPA_WIRE`), and the full
 /// snapshot when `full`.
-fn publish(conn: &OwnedConn, view: &PathView, full: bool, copa_wire: bool) {
+fn publish(conn: &OwnedConn, view: &PathView, bases: &Bases, full: bool, copa_wire: bool) {
     if full {
         // Space BEFORE tx, no hand between: an empty quinn queue then means
         // every handed datagram is either in `tx` or was discarded.
@@ -1711,7 +2909,7 @@ fn publish(conn: &OwnedConn, view: &PathView, full: bool, copa_wire: bool) {
                 space,
                 crate::transport::quic::DATAGRAM_SEND_BUFFER,
                 h.handed.load(Relaxed),
-                s.frame_tx.datagram,
+                bases.frame_tx + s.frame_tx.datagram,
                 h.quinn_discards.load(Relaxed),
             );
             if found > 0 {
@@ -1719,12 +2917,12 @@ fn publish(conn: &OwnedConn, view: &PathView, full: bool, copa_wire: bool) {
             }
         }
         view.rtt_us.store(s.path.rtt.as_micros() as u64, Relaxed);
-        view.frame_rx_dgram.store(s.frame_rx.datagram, Relaxed);
-        view.frame_tx_dgram.store(s.frame_tx.datagram, Relaxed);
+        view.frame_rx_dgram.store(bases.frame_rx + s.frame_rx.datagram, Relaxed);
+        view.frame_tx_dgram.store(bases.frame_tx + s.frame_tx.datagram, Relaxed);
         view.cwnd.store(s.path.cwnd, Relaxed);
-        view.cong_events.store(s.path.congestion_events, Relaxed);
-        view.lost_packets.store(s.path.lost_packets, Relaxed);
-        view.sent_packets.store(s.path.sent_packets, Relaxed);
+        view.cong_events.store(bases.cong_events + s.path.congestion_events, Relaxed);
+        view.lost_packets.store(bases.lost_packets + s.path.lost_packets, Relaxed);
+        view.sent_packets.store(bases.sent_packets + s.path.sent_packets, Relaxed);
         let m = conn.max_datagram_size().map_or(0, |m| m as u64 + 1);
         view.max_dgram_p1.store(m, Relaxed);
         view.snap.store(true, Relaxed);
@@ -1761,6 +2959,11 @@ pub struct TxBatch {
     /// The kind of the next data-lane datagram staged (`[HOFF]` witness only);
     /// consumed by `stage`, reset at `flush`.
     next_kind: SendKind,
+    /// Every path's published view, for the per-ack wire-RTT mirror; valid
+    /// for `views_epoch` (the transport's path epoch), `None` before the
+    /// first fill.
+    views: Vec<(PathId, Arc<PathView>)>,
+    views_epoch: Option<u64>,
 }
 
 struct Slot {
@@ -1775,6 +2978,24 @@ struct Slot {
 impl TxBatch {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Re-read the path views when the transport's path epoch moved.
+    pub(crate) fn refresh_views(
+        &mut self,
+        epoch: u64,
+        all: impl FnOnce() -> Vec<(PathId, Arc<PathView>)>,
+    ) {
+        if self.views_epoch != Some(epoch) {
+            self.views = all();
+            self.views_epoch = Some(epoch);
+        }
+    }
+
+    /// quinn's RTT for `path` from the cached views (`None`: no such path or
+    /// no publish yet — the same answer as `QuicTransport::wire_rtt`).
+    pub(crate) fn cached_wire_rtt(&self, path: PathId) -> Option<Duration> {
+        self.views.iter().find(|(p, _)| *p == path)?.1.rtt()
     }
 
     /// Label the next data-lane datagram staged (default: [`SendKind::Repair`]).
@@ -1937,6 +3158,254 @@ mod tests {
         }
     }
 
+    /// A fake exporter: the same 32 bytes for a (connection, direction) pair on both ends of one connection.
+    fn fake_exporter(conn: u8) -> impl Fn(Dir) -> anyhow::Result<[u8; 32]> {
+        move |d| Ok([conn ^ (d as u8) << 4; 32])
+    }
+
+    fn client_hs(path: u32, proof: [u8; 32]) -> Handshake {
+        Handshake { rejoin_proof: proof, ..local_handshake(path, 1200) }
+    }
+
+    fn reply_of(
+        s: &Session,
+        path: u32,
+        peer: &Handshake,
+        conn: u8,
+    ) -> Result<(Handshake, Option<session::Token>), Refusal> {
+        server_reply(s, path, peer, local_handshake(path, 1200), fake_exporter(conn)).map_err(|e| match e {
+            HandshakeFail::Refused(r) => r,
+            HandshakeFail::Failed(e) => panic!("unexpected failure: {e}"),
+        })
+    }
+
+    /// The server's check, every branch: a zero proof is a new session only while it has none (and returns
+    /// the token once, with no proof); a proof must verify against THIS connection's exporter and this leg.
+    #[test]
+    fn server_reply_decides_by_the_proof_field() {
+        let s = Session::default();
+        // 1. First zero proof: a new session; the token comes back, the proof does not.
+        let (r, est) = reply_of(&s, 0, &client_hs(0, [0; 32]), 1).unwrap();
+        let token = est.expect("established");
+        assert_eq!(r.session_token, token);
+        assert_eq!(r.rejoin_proof, [0; 32]);
+        assert_eq!(s.token(), Some(token));
+        // 2. A second zero proof while a session exists: refused (one session per process).
+        assert_eq!(reply_of(&s, 1, &client_hs(1, [0; 32]), 2).unwrap_err(), Refusal::SessionExists);
+        // 3. The right proof on its own connection: accepted; the reply carries the server's proof and no token.
+        let good = session::proof(&token, &fake_exporter(2)(Dir::ClientToServer).unwrap());
+        let (r, est) = reply_of(&s, 1, &client_hs(1, good), 2).unwrap();
+        assert!(est.is_none());
+        assert_eq!(r.session_token, [0; 16], "the token is sent once");
+        assert_eq!(r.rejoin_proof, session::proof(&token, &fake_exporter(2)(Dir::ServerToClient).unwrap()));
+        // 4. The same proof replayed on another connection (another exporter): refused.
+        assert_eq!(reply_of(&s, 1, &client_hs(1, good), 3).unwrap_err(), Refusal::BadProof);
+        // 5. A proof for another direction (the server's own, echoed back): refused.
+        let echoed = session::proof(&token, &fake_exporter(2)(Dir::ServerToClient).unwrap());
+        assert_eq!(reply_of(&s, 1, &client_hs(1, echoed), 2).unwrap_err(), Refusal::BadProof);
+        // 6. A proof under another token: refused.
+        let other = session::proof(&[9; 16], &fake_exporter(2)(Dir::ClientToServer).unwrap());
+        assert_eq!(reply_of(&s, 1, &client_hs(1, other), 2).unwrap_err(), Refusal::BadProof);
+        // 7. The right proof under another name than the leg's recorded one: refused before the proof is read.
+        s.record_name(0, 7);
+        assert_eq!(reply_of(&s, 0, &client_hs(1, good), 2).unwrap_err(), Refusal::PathMismatch);
+        // 7b. A leg with no recorded name takes the client's, whatever the server's own index: the reply echoes it.
+        let (r, _) = reply_of(&s, 5, &client_hs(1, good), 2).unwrap();
+        assert_eq!(r.path_id, 1);
+        // 8. A proof with no session at all: refused.
+        let empty = Session::default();
+        assert_eq!(reply_of(&empty, 1, &client_hs(1, good), 2).unwrap_err(), Refusal::NoSession);
+    }
+
+    /// Both ends of one real QUIC connection on loopback (and their endpoints, which must outlive them).
+    async fn real_conns() -> (OwnedConn, OwnedConn, [Endpoint; 2]) {
+        use crate::transport::quic::QuicTransport;
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let (sc, _) = QuicTransport::generate_self_signed_config(None, Duration::from_secs(30)).unwrap();
+        let sep = Endpoint::server(sc, any).unwrap();
+        let mut cep = Endpoint::client(any).unwrap();
+        cep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        let addr = sep.local_addr().unwrap();
+        let (c, s) = tokio::join!(
+            async { cep.connect(addr, "raptorpath").unwrap().await.unwrap() },
+            async { sep.accept().await.unwrap().await.unwrap() }
+        );
+        let v = |role: &'static str| PathView::new(0, role);
+        (OwnedConn::new(c, 0, v("client")), OwnedConn::new(s, 0, v("server")), [sep, cep])
+    }
+
+    /// The real TLS exporter (not a fake): the two ends of ONE connection agree, per direction and name; two
+    /// connections, two directions and two names all differ. A constant or a mis-keyed exporter fails this.
+    #[tokio::test]
+    async fn real_exporters_agree_across_ends_and_differ_per_connection_direction_and_name() {
+        OWNER.scope(0, async {
+            let (c1, s1, _e1) = real_conns().await;
+            let (c2, s2, _e2) = real_conns().await;
+            let (up, down) = (Dir::ClientToServer, Dir::ServerToClient);
+            for name in [0u32, 3] {
+                for d in [up, down] {
+                    let a = c1.export_keying_material(d, name).unwrap();
+                    assert_eq!(a, s1.export_keying_material(d, name).unwrap(), "ends agree ({d:?}, {name})");
+                    assert_ne!(a, [0; 32]);
+                    assert_eq!(a, c1.export_keying_material(d, name).unwrap(), "deterministic");
+                }
+            }
+            let base = c1.export_keying_material(up, 3).unwrap();
+            assert_ne!(base, c1.export_keying_material(down, 3).unwrap(), "direction");
+            assert_ne!(base, c1.export_keying_material(up, 4).unwrap(), "name");
+            assert_ne!(base, c2.export_keying_material(up, 3).unwrap(), "connection");
+            assert_eq!(c2.export_keying_material(up, 3).unwrap(), s2.export_keying_material(up, 3).unwrap());
+        })
+        .await;
+    }
+
+    /// The decision on real connections: a proof made on connection A verifies at A's server end and is
+    /// refused (BadProof) at B's; the server's proof likewise verifies only at its own client, and the client
+    /// refuses a missing, wrong, replayed or token-carrying reply and one that answers for another leg.
+    #[tokio::test]
+    async fn a_proof_captured_on_one_connection_is_refused_on_another() {
+        OWNER.scope(0, async {
+            let (ca, sa, _ea) = real_conns().await;
+            let (cb, sb, _eb) = real_conns().await;
+            let token: session::Token = [0x42; 16];
+            let s = Session::default();
+            s.establish(token).unwrap();
+            let name = 3;
+            let hs = |c: &OwnedConn| Handshake {
+                rejoin_proof: session::proof(&token, &c.export_keying_material(Dir::ClientToServer, name).unwrap()),
+                ..local_handshake(name, 1200)
+            };
+            let decide = |peer: &Handshake, srv: &OwnedConn| {
+                server_reply(&s, 0, peer, local_handshake(0, 1200), |d| srv.export_keying_material(d, peer.path_id))
+            };
+            let a = hs(&ca);
+            let (reply, est) = decide(&a, &sa).ok().expect("A's proof verifies at A's server end");
+            assert!(est.is_none());
+            assert_eq!(reply.path_id, name, "the reply names the leg as the client did");
+            assert!(matches!(decide(&a, &sb), Err(HandshakeFail::Refused(Refusal::BadProof))), "replayed on B");
+            assert!(matches!(decide(&hs(&cb), &sb), Ok(_)), "B's own proof verifies at B");
+            // The client's side of the reply.
+            let exa = |d| ca.export_keying_material(d, name);
+            let exb = |d| cb.export_keying_material(d, name);
+            assert_eq!(client_check(Some(token), name, &reply, &exa).unwrap(), None, "the right reply on its connection");
+            let e = client_check(Some(token), name, &reply, &exb).unwrap_err().to_string();
+            assert!(e.contains("does not verify"), "A's reply replayed to B's client: {e}");
+            let missing = Handshake { rejoin_proof: [0; 32], ..reply.clone() };
+            assert!(client_check(Some(token), name, &missing, &exa).unwrap_err().to_string().contains("does not verify"));
+            let wrong_token = Handshake { session_token: [1; 16], ..reply.clone() };
+            assert!(client_check(Some(token), name, &wrong_token, &exa).unwrap_err().to_string().contains("token on a rejoin"));
+            let other_leg = Handshake { path_id: name + 1, ..reply.clone() };
+            assert!(client_check(Some(token), name, &other_leg, &exa).unwrap_err().to_string().contains("answered for leg"));
+            // A first reply: the token is adopted; a zero token is refused.
+            let first = Handshake { session_token: token, rejoin_proof: [0; 32], ..reply.clone() };
+            assert_eq!(client_check(None, name, &first, &exa).unwrap(), Some(token));
+            let zero = Handshake { session_token: [0; 16], ..first };
+            assert!(client_check(None, name, &zero, &exa).unwrap_err().to_string().contains("no session token"));
+        })
+        .await;
+    }
+
+    /// T6, the owner's half (a fake clock: plain `Instant` arithmetic): attempts start at the death and then every
+    /// T_a, one at a time, none on a live or ended leg, and an attempt is released T_a after the last packet heard.
+    /// The route-probe tag (owner-loop §4.1): two controllers built on one view (a pending or refused connection
+    /// next to the live one); only the current serial's calls land in the view's gauges, and `begin_generation`
+    /// moves the current serial at the swap.
+    #[test]
+    fn only_the_current_controllers_calls_reach_the_gauges() {
+        use quinn::congestion::{Controller, ControllerFactory};
+        let view = PathView::new(0, "client");
+        view.owner_thread.store(thread_token(), Relaxed);
+        let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone(), route_obs: true });
+        let now = Instant::now();
+        let mut first = fac.clone().build(now, 1200);
+        assert_eq!(view.ctrl_built.load(Relaxed), 1);
+        // Before any choice every controller counts (the first generation's own, built before it is current).
+        first.on_sent(now, 1200, 1);
+        assert_eq!(view.drv_on.load(Relaxed), 1);
+        // The first generation becomes current; a second connection (a rejoin attempt) builds its controller.
+        view.begin_generation(0, 1);
+        let mut second = fac.clone().build(now, 1200);
+        assert_eq!(view.ctrl_built.load(Relaxed), 2);
+        second.on_sent(now, 1200, 1);
+        assert_eq!(view.drv_on.load(Relaxed), 1, "a pending connection wrote into the live generation's gauge");
+        first.on_sent(now, 1200, 2);
+        assert_eq!(view.drv_on.load(Relaxed), 2);
+        // The swap makes the second current: the first is now silent.
+        view.begin_generation(1, 2);
+        first.on_sent(now, 1200, 3);
+        second.on_sent(now, 1200, 2);
+        assert_eq!(view.drv_on.load(Relaxed), 3, "only the new current writes after the swap");
+    }
+
+    #[test]
+    fn counter_bases_keep_every_published_counter_monotone_and_the_gate_balance_closes_across_swaps() {
+        let stats = |tx: u64, rx: u64, lost: u64| {
+            let mut s = quinn::ConnectionStats::default();
+            s.frame_tx.datagram = tx;
+            s.frame_rx.datagram = rx;
+            s.path.lost_packets = lost;
+            s
+        };
+        let cap = crate::transport::quic::DATAGRAM_SEND_BUFFER;
+        let mut b = Bases::default();
+        let (mut handed, mut discards) = (0u64, 0u64);
+        let (mut last_tx, mut last_rx, mut last_lost) = (0, 0, 0);
+        // Three generations: what each sends, receives and loses, and the datagrams quinn discarded (the ground
+        // truth, fixed here and never derived from the balance asserted below). Each is handed `tx + dropped`.
+        for (tx, rx, lost, dropped) in [(100u64, 80u64, 3u64, 20u64), (55, 40, 1, 5), (30, 10, 0, 0)] {
+            handed += tx + dropped;
+            // Mid-generation the view publishes `base + current`: never below the last published value.
+            let (pub_tx, pub_rx, pub_lost) = (b.frame_tx + tx, b.frame_rx + rx, b.lost_packets + lost);
+            assert!(pub_tx >= last_tx && pub_rx >= last_rx && pub_lost >= last_lost, "a counter fell at a swap");
+            (last_tx, last_rx, last_lost) = (pub_tx, pub_rx, pub_lost);
+            // Quinn's queue empty (space = capacity): the discards found are exactly the ones that happened.
+            let found = crate::net::hoff_gate::quinn_discards_found(cap, cap, handed, b.frame_tx + tx, discards);
+            assert_eq!(found, dropped, "the found-on-empty read missed or invented discards");
+            discards += found;
+            assert_eq!(handed, b.frame_tx + tx + discards, "the gate's handed = tx + discards balance does not close");
+            // The swap.
+            b.fold(&stats(tx, rx, lost));
+            assert_eq!(b.unsent(handed, discards), 0, "found-on-empty already counted the unsent datagrams");
+        }
+        assert_eq!(discards, 25, "the discards over three generations");
+        // Without the found-on-empty read (the old connection is closed, its queue gone), the swap books the
+        // unsent datagrams itself, so the base the next generation reads (`B_i`) does not collapse to 0.
+        let mut b2 = Bases::default();
+        b2.fold(&stats(100, 80, 3));
+        assert_eq!(b2.unsent(120, 5), 15);
+        assert_eq!(b2.frame_tx, 100, "B_i is base + current, not reset");
+    }
+
+    #[test]
+    fn the_dialler_starts_at_the_death_then_every_t_a_one_at_a_time() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut d = Dialler::new(t0);
+        assert!(!d.start_due(at(0), false, false), "a live leg dials nothing");
+        assert_eq!(d.wake(None, false), None, "and holds no timer");
+        d.set_dead(true, at(1_000));
+        assert!(d.start_due(at(1_000), false, false), "the first attempt starts at the death");
+        assert!(!d.start_due(at(1_000), true, false), "one at a time");
+        assert!(!d.start_due(at(1_000), false, true), "an ended leg never dials");
+        d.started(at(1_000));
+        assert!(!d.start_due(at(2_999), false, false));
+        assert!(d.start_due(at(3_000), false, false), "the next one T_a after the last start");
+        assert_eq!(d.wake(None, false), Some(at(3_000)));
+        d.set_dead(true, at(2_000));
+        assert_eq!(d.wake(None, false), Some(at(3_000)), "a repeated dead level is not a new death");
+        // Released T_a after the last packet heard, never before the start's own T_a.
+        assert_eq!(Dialler::release_at(at(1_000), at(1_000)), at(3_000));
+        assert_eq!(Dialler::release_at(at(1_000), at(2_500)), at(4_500), "a packet heard at 2.5 s extends it");
+        assert_eq!(d.wake(Some((at(1_000), at(2_500))), false), Some(at(4_500)), "pending: the release, not the next start");
+        // The leg is live again (revived by the engine or by the swap): no timer; a later death starts afresh.
+        d.set_dead(false, at(5_000));
+        assert_eq!(d.wake(None, false), None);
+        assert!(!d.start_due(at(9_000), false, false));
+        d.set_dead(true, at(10_000));
+        assert!(d.start_due(at(10_000), false, false));
+    }
+
     fn wire(m: ControlMessage) -> Bytes {
         Bytes::from(WireMessage::Control(m).serialize().expect("serializes"))
     }
@@ -1948,7 +3417,7 @@ mod tests {
     #[test]
     fn a_recycled_inbound_vec_is_reused_and_the_pool_is_bounded() {
         use std::sync::atomic::Ordering::Relaxed;
-        let view = PathView::new(7, "server", "main".to_string());
+        let view = PathView::new(7, "server");
         let mut v = view.take_inbound();
         assert!(v.capacity() >= INBOUND_BATCH_MAX && v.is_empty());
         assert_eq!((view.ctr.ib_hit.load(Relaxed), view.ctr.ib_miss.load(Relaxed)), (0, 1));
@@ -1968,13 +3437,25 @@ mod tests {
         assert_eq!(held, INBOUND_POOL_MAX, "the pool is bounded");
     }
 
+    /// An undecodable datagram is dropped and counted; its warning is rate-limited to the powers of two.
+    #[test]
+    fn undecodable_datagrams_are_counted() {
+        let view = PathView::new(0, "client");
+        let (mut rx, mut tx) = (InboundBatch::new(), InboundBatch::new());
+        for _ in 0..5 {
+            push_inbound(&mut rx, &mut tx, &view, false, 0, Bytes::from_static(b"not a raptorpath datagram"));
+        }
+        assert_eq!(view.ctr.undecodable.load(Relaxed), 5);
+        assert!(rx.is_empty() && tx.is_empty());
+    }
+
     /// Threading Q2 — the owner's inbound routing (`push_inbound`): one
     /// poll's TX-direction control datagrams (the client's acks, PathReport,
     /// Ping) go to the sender's lane, everything else to the receiver's, in
     /// arrival order within each lane. Absolute: exact lane contents.
     #[test]
     fn the_owner_routes_tx_control_to_the_sender_lane() {
-        let view = PathView::new(3, "client", "main".to_string());
+        let view = PathView::new(3, "client");
         let (mut rx, mut tx) = (InboundBatch::new(), InboundBatch::new());
         let wa = |n: u64| ControlMessage::WindowAck {
             next_expected: n,
@@ -2018,3 +3499,267 @@ mod tests {
 
 // Appended last so no existing line moves (release panic locations, sim-engine).
 use crate::clock::ClockElapsed as _;
+
+#[cfg(test)]
+mod close_code_tests {
+    use super::*;
+    use quinn::ConnectionError as E;
+    use quinn_proto::{ApplicationClose, ConnectionClose, TransportError, TransportErrorCode, VarInt};
+
+    fn app(code: u64) -> E {
+        E::ApplicationClosed(ApplicationClose { error_code: VarInt::from_u64(code).unwrap(), reason: Bytes::new() })
+    }
+
+    /// The close-code table of `leg-rejoin-owner-loop.md` §3.6, row by row: the codes, and the
+    /// class of every `ConnectionError` variant a peer's close or a loss can produce.
+    #[test]
+    fn the_close_code_table() {
+        // The numbers are wire values: pinned.
+        for (c, n) in [
+            (CloseCode::PathRemoved, 1),
+            (CloseCode::SessionEnd, 2),
+            (CloseCode::Replaced, 3),
+            (CloseCode::Refused, 4),
+            (CloseCode::Abandoned, 5),
+        ] {
+            assert_eq!(c.code(), n);
+            assert_eq!(CloseCode::from_code(n as u64), Some(c));
+        }
+        assert_eq!(CloseCode::from_code(0), None, "0 is quinn's implicit close, not ours");
+        assert_eq!(CloseCode::from_code(6), None);
+
+        use LossClass::*;
+        let table: Vec<(&str, E, LostKind, LossClass)> = vec![
+            ("0 implicit", app(0), LostKind::App(0), Death),
+            ("1 PATH_REMOVED", app(1), LostKind::Closed(CloseCode::PathRemoved), Ended),
+            ("2 SESSION_END", app(2), LostKind::Closed(CloseCode::SessionEnd), Ended),
+            ("3 REPLACED", app(3), LostKind::Closed(CloseCode::Replaced), Death),
+            ("4 REFUSED", app(4), LostKind::Closed(CloseCode::Refused), Death),
+            ("5 ABANDONED", app(5), LostKind::Closed(CloseCode::Abandoned), Death),
+            ("any other code", app(77), LostKind::App(77), Death),
+            ("TimedOut", E::TimedOut, LostKind::TimedOut, Death),
+            ("Reset", E::Reset, LostKind::Reset, Death),
+            ("TransportError", E::TransportError(TransportError { code: TransportErrorCode::INTERNAL_ERROR, frame: None, reason: "x".into() }), LostKind::TransportError, Death),
+            (
+                "ConnectionClosed",
+                E::ConnectionClosed(ConnectionClose { error_code: TransportErrorCode::crypto(0x28), frame_type: None, reason: Bytes::new() }),
+                LostKind::ConnectionClosed,
+                Death,
+            ),
+            ("VersionMismatch", E::VersionMismatch, LostKind::VersionMismatch, Death),
+            ("CidsExhausted", E::CidsExhausted, LostKind::CidsExhausted, Death),
+            ("LocallyClosed", E::LocallyClosed, LostKind::LocallyClosed, Ignored),
+        ];
+        for (name, e, kind, class) in table {
+            let got = LostKind::classify(&e);
+            assert_eq!(got, kind, "{name}");
+            assert_eq!(got.class(), class, "{name}");
+        }
+    }
+
+    /// A generation's first error stands; a later generation replaces the record.
+    #[test]
+    fn the_loss_record_is_per_generation() {
+        let v = PathView::new(0, "client");
+        let n = tokio::sync::Notify::new();
+        assert!(v.conn_lost().is_none());
+        v.set_conn_lost(0, &E::TimedOut, &n);
+        v.set_conn_lost(0, &E::Reset, &n);
+        let r = v.conn_lost().unwrap();
+        assert_eq!((r.gen, r.kind), (0, LostKind::TimedOut), "the first error of a generation stands");
+        v.set_conn_lost(1, &app(3), &n);
+        let r = v.conn_lost().unwrap();
+        assert_eq!((r.gen, r.kind), (1, LostKind::Closed(CloseCode::Replaced)));
+        v.set_conn_lost(0, &E::Reset, &n);
+        assert_eq!(v.conn_lost().unwrap().gen, 1, "an older generation never replaces a newer record");
+    }
+
+    /// The window and flight gauges describe one generation: the swap zeroes the window and the in-flight reading
+    /// and settles the bytes the old connection never saw acked or lost (sent - acked - lost) into `qlost`, so the
+    /// live flight `sent - acked - lost` restarts at zero while every cumulative counter stays monotone.
+    #[test]
+    fn the_window_and_flight_gauges_are_per_generation() {
+        let v = PathView::new(0, "client");
+        let h = &v.hoff;
+        h.qsent.store(10_000, Relaxed);
+        h.qacked.store(6_000, Relaxed);
+        h.qlost.store(1_000, Relaxed);
+        h.qwin.store(48_000, Relaxed);
+        h.qinfl.store(3_000, Relaxed);
+        v.begin_generation(1, 2);
+        assert_eq!((h.qwin.load(Relaxed), h.qinfl.load(Relaxed)), (0, 0), "the old window or flight survived the swap");
+        let (s, a, l) = (h.qsent.load(Relaxed), h.qacked.load(Relaxed), h.qlost.load(Relaxed));
+        assert_eq!((s, a, l), (10_000, 6_000, 4_000), "the unsettled flight is lost with its connection");
+        assert_eq!(s - a - l, 0);
+        // A leg with nothing in flight, or counters read mid-update (acked + lost above sent), saturates to zero.
+        h.qacked.store(9_000, Relaxed);
+        h.qlost.store(2_000, Relaxed);
+        v.begin_generation(2, 3);
+        assert_eq!(h.qlost.load(Relaxed), 2_000);
+    }
+
+    /// A controller's sends before its swap (its handshake, the first sends) are not in the gauges while another
+    /// generation is current, but its acks and losses after the swap are: the new generation's flight `qf` must
+    /// start at what the connection really has in flight, and acked + lost must never exceed sent.
+    #[test]
+    fn a_new_generations_pre_swap_sends_are_in_its_flight() {
+        use quinn::congestion::{Controller, ControllerFactory};
+        let view = PathView::with_hoff(0, "client", true);
+        let h = &view.hoff;
+        let qf = || h.qsent.load(Relaxed).saturating_sub(h.qacked.load(Relaxed).saturating_add(h.qlost.load(Relaxed)));
+        let fac = Arc::new(RouteProbeFactory { inner: Arc::new(quinn::congestion::NewRenoConfig::default()), view: view.clone(), route_obs: true });
+        let now = Instant::now();
+        // quinn-proto offers no public RttEstimator constructor; the congestion controller under test ignores it.
+        // SAFETY: every field (Durations, an Option<Duration>) is valid all-zero.
+        let rtt: quinn_proto::RttEstimator = unsafe { std::mem::zeroed() };
+        let mut first = fac.clone().build(now, 1200);
+        view.begin_generation(0, 1);
+        first.on_sent(now, 1200, 1);
+        let mut second = fac.clone().build(now, 1200);
+        // The new connection sends three packets before the swap; one of the old connection's is still in flight.
+        for pn in 1..=3 {
+            second.on_sent(now, 1200, pn);
+        }
+        assert_eq!(qf(), 1200, "pre-swap sends of the pending connection reached the live gauges");
+        view.begin_generation(1, 2);
+        assert_eq!(qf(), 3 * 1200, "the new generation starts with the flight it really has");
+        // Two acked and one lost after the swap: nothing in flight, and acked + lost never exceeded sent.
+        second.on_ack(now, now, 1200, false, &rtt);
+        second.on_ack(now, now, 1200, false, &rtt);
+        assert!(h.qacked.load(Relaxed) + h.qlost.load(Relaxed) <= h.qsent.load(Relaxed), "acked + lost above sent");
+        assert_eq!(qf(), 1200);
+        second.on_congestion_event(now, now, false, 1200);
+        assert_eq!(qf(), 0);
+        assert_eq!(h.qsent.load(Relaxed) - h.qacked.load(Relaxed) - h.qlost.load(Relaxed), 0, "the flight went negative");
+        // A send after the swap counts once.
+        second.on_sent(now, 1200, 4);
+        assert_eq!(qf(), 1200);
+    }
+
+    /// The wire-RTT mirror's view cache is read from the map once per path epoch, answers like the transport's
+    /// own read (the view's RTT; `None` for an unknown path or before the first publish), and follows a change.
+    #[test]
+    fn the_view_cache_refills_only_when_the_epoch_moves() {
+        let v0 = PathView::new(0, "client");
+        let v1 = PathView::new(1, "client");
+        let mut b = TxBatch::new();
+        let fills = std::cell::Cell::new(0);
+        let fill = |views: Vec<(PathId, Arc<PathView>)>, b: &mut TxBatch, e: u64| {
+            b.refresh_views(e, || {
+                fills.set(fills.get() + 1);
+                views
+            });
+        };
+        fill(vec![(0, v0.clone()), (1, v1.clone())], &mut b, 0);
+        fill(vec![], &mut b, 0);
+        assert_eq!(fills.get(), 1, "same epoch: no refill");
+        assert_eq!(b.cached_wire_rtt(0), None, "no publish yet");
+        v1.rtt_us.store(7_000, Relaxed);
+        v1.snap.store(true, Relaxed);
+        assert_eq!(b.cached_wire_rtt(1), v1.rtt());
+        assert_eq!(b.cached_wire_rtt(1), Some(Duration::from_micros(7_000)));
+        assert_eq!(b.cached_wire_rtt(9), None, "unknown path");
+        fill(vec![(0, v0)], &mut b, 1);
+        assert_eq!(fills.get(), 2);
+        assert_eq!(b.cached_wire_rtt(1), None, "a removed path drops out at the new epoch");
+    }
+
+    /// The swap's fold into `hoff.qlost` (bytes, read only as the flight `qf`) is not wire loss: the `[DIAG]`
+    /// `qlost` column and the loss packet counters read `lost_packets`, which the swap leaves alone.
+    #[test]
+    fn the_swap_fold_does_not_touch_the_reported_loss_counters() {
+        let v = PathView::new(0, "client");
+        v.lost_packets.store(17, Relaxed);
+        v.hoff.qsent.store(9_000, Relaxed);
+        v.begin_generation(1, 2);
+        assert_eq!(v.lost_packets.load(Relaxed), 17, "the swap changed the packets-lost reading");
+        assert_eq!(v.hoff.qlost.load(Relaxed), 9_000);
+    }
+
+    /// The dead level has two writers and neither overwrites the other: the engine's `false` does not clear the
+    /// owner's own read of a lost generation, a death is counted once on the combined edge however it was learnt,
+    /// and an engine `dead` older than the current generation is ignored.
+    #[test]
+    fn the_dead_level_merges_the_engines_and_the_owners_reads() {
+        let mut l = LegLevel::default();
+        assert!(!l.rise() && !l.dead());
+        // The owner reads the loss first; the engine's H follows: one death.
+        l.lost();
+        assert!(l.dead() && l.rise());
+        l.engine(true, 0, 0);
+        assert!(l.dead() && !l.rise(), "the engine's level for an already dead leg is not a second death");
+        // The engine's `false` (a retry or its own revival) does not clear the owner's loss.
+        l.engine(false, 0, 0);
+        assert!(l.dead() && !l.rise());
+        // The swap clears both; a dead tagged with the replaced generation is dropped, one of the new one counts.
+        l.swap();
+        assert!(!l.dead() && !l.rise());
+        l.engine(true, 0, 1);
+        assert!(!l.dead() && !l.rise(), "a stale dead revived the swapped leg");
+        l.engine(false, 1, 1); // the engine's revive for the swap landed
+        l.engine(true, 1, 1);
+        assert!(l.dead() && l.rise());
+        // The engine's `false` clears its own level.
+        l.engine(false, 1, 1);
+        assert!(!l.dead() && !l.rise());
+        l.engine(true, 1, 1);
+        assert!(l.rise(), "a new engine death after a recovery is a new death");
+    }
+
+    /// A swap off a dead leg issues the engine's revive, which the engine processes later: until its own `false`
+    /// arrives, a `dead` tagged with the new generation is the pre-revive reading, not a second death.
+    #[test]
+    fn a_dead_read_before_the_engines_revive_lands_is_not_a_second_death() {
+        let mut l = LegLevel::default();
+        l.engine(true, 0, 0);
+        assert!(l.rise(), "the death");
+        l.swap();
+        assert!(!l.dead() && !l.rise());
+        // The report task read the new generation while the engine's `active` was still false.
+        l.engine(true, 1, 1);
+        assert!(!l.dead() && !l.rise(), "the pre-revive dead counted as a second death");
+        // The engine revived: its `false`; a death after that is a new one, counted once.
+        l.engine(false, 1, 1);
+        assert!(!l.dead() && !l.rise());
+        l.engine(true, 1, 1);
+        assert!(l.dead() && l.rise());
+        assert!(!l.rise());
+        // A swap off a live leg issues no revive: the engine's first death of the generation counts at once.
+        l.engine(false, 1, 1);
+        l.rise();
+        l.swap();
+        l.engine(true, 2, 2);
+        assert!(l.dead() && l.rise());
+        // The owner's own read of a lost generation also issues a revive at the swap.
+        l.swap();
+        assert!(!l.rise());
+        l.lost();
+        assert!(l.rise());
+        l.swap();
+        l.engine(true, 3, 3);
+        assert!(!l.dead(), "the revive after an own-read death is pending too");
+    }
+}
+
+/// Test seams that need the owner's private items. At the end of the file: the source pins read the file up to
+/// its first `#[cfg(test)]`.
+#[cfg(test)]
+pub(crate) mod test_seam {
+    use super::*;
+
+    /// Test seam: the client's rejoin Handshake (the exporter-bound proof, `client_handshake`) on a QUIC connection
+    /// the test dialled itself, so a test can hold a rejoin between its QUIC handshake and its proof.
+    pub(crate) async fn test_rejoin_handshake(
+        raw: quinn::Connection,
+        path: PathId,
+        symbol_size: u16,
+        token: session::Token,
+    ) -> anyhow::Result<()> {
+        OWNER
+            .scope(path, async move {
+                let conn = OwnedConn::new(raw, path, PathView::new(path, "client"));
+                client_handshake(&conn, path, symbol_size, Some(token)).await.map(|_| ())
+            })
+            .await
+    }
+}

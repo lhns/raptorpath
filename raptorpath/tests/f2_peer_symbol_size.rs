@@ -44,6 +44,7 @@ async fn handshake_returns_the_peers_size_and_runtime_paths_are_checked() {
     // A runtime path announcing another size is refused and removed.
     let (s1, a1) = server(1200).await;
     let s1 = std::sync::Arc::new(s1);
+    s1.use_session_of(&c); // one server in the real world: a runtime path's proof verifies only there
     let acc1 = { let s = s1.clone(); tokio::spawn(async move { s.accept(0).await }) };
     let e = c.add_path(1, any(), Some(a1)).await.unwrap_err().to_string();
     assert!(e.contains("symbol size 1200") && e.contains("512"), "{e}");
@@ -53,6 +54,7 @@ async fn handshake_returns_the_peers_size_and_runtime_paths_are_checked() {
     // A runtime path announcing the established size is admitted.
     let (s2, a2) = server(512).await;
     let s2 = std::sync::Arc::new(s2);
+    s2.use_session_of(&c);
     let acc2 = { let s = s2.clone(); tokio::spawn(async move { s.accept(0).await }) };
     c.add_path(2, any(), Some(a2)).await.expect("matching size is admitted");
     assert!(c.local_addr(2).is_some());
