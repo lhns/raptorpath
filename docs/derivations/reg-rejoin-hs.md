@@ -1,6 +1,8 @@
 # VM registration: the rejoin handshake's initial RTT from the leg (one change, O1v)
 
-Status: **DRAFT, revision 2**, 2026-12-08. Not frozen; no row has run. Session token `rejoin-5`.
+Status: **FROZEN** at tag `rejoin-hs-frozen`, 2026-12-08, revision 2, after review `rvhs` (REVIEW2: FREEZE-OK) and its hardening items. No row has run. Session token `rejoin-5`. From here only the rehearsal's pins (the tools-manifest hash and the realised draw sha `a37280f5…`) are filled.
+
+CI on the frozen harness and engine: run 48134341932 on `c1f3c940`, every job green. The `rejoin-5` stub cases (rehearse, full) also pass.
 
 Revision 2 follows review `rvhs` (`scratchpad/rvhs/NOTES.txt`) and the coordinator's decisions:
 - **B1:** rebased on main `56515cb3`, which has the in-flight fix, then main `a28cf7ee` merged in (section 8). The branch is now `rejoin-hs-2`, because the old `rejoin-hs-main` could not be force-pushed.
