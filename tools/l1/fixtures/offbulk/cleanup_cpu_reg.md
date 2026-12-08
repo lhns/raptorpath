@@ -1,6 +1,6 @@
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
-- Variant: identity; change: vm-cleanup (bbr-gate-cleanup, recv-cleanup refactors, sender-fixes CPU work; switches off); fixes: none; ledger rows: none; default-off arm: no
-- BASE: main 12c2f8504fe2e63cea74a3a57187fbe8c53e2b65; CAND: cef6e97f11edaa2fa2ce0645f983b957bdf68bdf; engine tree: (at the rehearsal)
+- Variant: identity; change: cpu-main (the sender-fixes CPU work and the default-off switch code; switches off); fixes: none; ledger rows: none; default-off arm: no
+- BASE: main d7fb6f6dfa98f22da678f8a33459f669cd3c82d2; CAND: c1d9f17e04f9d1bdbcf5b5da825e8747d3b35c94; engine tree: (at the rehearsal)
 - Stages: core A, R, P, M; registration stage D (A c2 cell, diagnostics off)
 - One-sided clauses: cpu_cli/GB, cpu_srv/GB (K worse)
 - Trade clauses: none
