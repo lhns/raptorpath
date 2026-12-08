@@ -439,7 +439,7 @@ def strings(seat):
     out += [("need" if (SEAT_HAS_RJ[seat] or (HS_SESSION and seat == "B")) else "forbid", s) for s in RJ_STRINGS]
     if HS_SESSION:
         out += [("need" if seat == "M" else "forbid", s) for s in HS_STRINGS]
-    out += [("need" if SEAT_HAS_TSEND[seat] else "forbid", TSEND_STRING)]
+    out += [("need" if (SEAT_HAS_TSEND[seat] or HS_SESSION) else "forbid", TSEND_STRING)]      # rejoin-5: both seats are main-based and carry T-send
     return out
 
 

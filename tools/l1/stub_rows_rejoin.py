@@ -213,7 +213,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
         if gate == pr.GATE_DEFAULT and int(round(tk * 5)) % 10 == 0:
             cli.append(_hoff(tk, fs_over=3 if "fsover" in d else 0))
         if int(round(tk * 5)) % 25 == 0:      # a [SPAN] line every 5 s: the T-send gauge only on the S seat
-            cli.append(_span(tk, 1.0, tsend=(seat == "S" and "notsend" not in d) or ("tsendleak" in d and seat != "S")))
+            cli.append(_span(tk, 1.0, tsend=(seat == "S" and "notsend" not in d) or ("tsendleak" in d and seat != "S") or (pr.HS_SESSION and seat in ("M", "B"))))
     # server log
     rx_n = rx_fc = 0
     for tk, cap, src, cum_b, npa, dead, came, dead_t, back_t in ends["s"]:
