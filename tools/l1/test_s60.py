@@ -6,6 +6,7 @@ Every readout is exercised through the WHOLE chain: a synthetic client log -> s6
 The generator prints [SLAW] windows whose R / Rb are computed with s60replay.slaw_r from the PRINTED (3-decimal) values, so the per-row replay witness passes by construction and fails on the
 tmin+1us negative control.
 Run: python3 test_s60.py (the VM runs it under `tst parsers`)."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import re
 import json
 import math

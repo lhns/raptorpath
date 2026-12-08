@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of lagdiag_digest.py on synthetic fixtures (tiny fake logs in a temp dir)."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import contextlib
 import io
 import os

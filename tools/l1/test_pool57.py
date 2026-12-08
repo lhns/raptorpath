@@ -11,6 +11,7 @@ Layers:
   4. the 57a outcome table (every label, each boundary), the gates (CPU, collapse rate, the 8-row minimum, the re-base, E5);
   5. the 57b rules (flag, occupancy, minimum, no extrapolation, the offset rule, both readings, the band at 2.1 / 2.7 ms) and whole reports on synthetic ledgers, the smoke criteria.
 Run: python3 test_pool57.py (the VM runs it under `tst parsers`). The end-to-end path through loopdiag_run_all.sh (plans 57a / 57b) runs in test_stubrun.py."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import math
 import os

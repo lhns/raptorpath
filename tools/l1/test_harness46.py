@@ -2,6 +2,7 @@
 """Tests for the section 46 path-event harness: the netem builder (via test_topo_netem.sh), the injector, plan 46 and its pinned order,
 the series readouts and witnesses, the qdisc check, and a scorer dry-run on synthetic rows for every outcome.
 Run: python3 test_harness46.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import re

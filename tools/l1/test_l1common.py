@@ -3,6 +3,7 @@
 
     python3 test_l1common.py        # exit 0 iff every check passes
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 import tempfile

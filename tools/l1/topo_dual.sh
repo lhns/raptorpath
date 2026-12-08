@@ -67,6 +67,50 @@ reshape() {
     ip netns exec "$ns" tc qdisc change dev "$dev" root $h netem $(netem_args "$scenario" "$seed" "$delay_ms")
 }
 
+# A leg blackout (leg-rejoin guard, blackout_inject.py): one direction of one leg loses every packet, then is restored. Harness only, no engine code.
+#   blackout <ns> <dev> <scenario> <seed> on|off
+# `tc qdisc change` of the FULL line of a live egress, never add / replace / del: that would reset the qdisc counters the [TRUTH] read uses and, on the server
+# egress, drop the ACK path's delay for the rest of the row. Both egresses carry a netem root (`up` above): a cli<leg> device the data line (`shape`'s words,
+# lib.sh netem_args), a srv<leg> device the reverse line (`up`'s words: delay / jitter / rate, no loss, no seed). `on` replaces the `loss gemodel p q` words by
+# `loss 100%` (it never leaves two loss specs on one line); `off` re-issues the exact original line.
+ack_netem_args() { # scenario  -> the words `up` gives a srv<leg> egress
+    local rate one_way jitter ge_p ge_q
+    read -r rate one_way jitter ge_p ge_q <<< "$(scenario_params "$1")"
+    local jit=""; [[ "$jitter" != "0" ]] && jit="${jitter}ms"
+    # shellcheck disable=SC2086
+    echo delay "${one_way}ms" $jit rate "$rate"
+}
+blackout() {
+    local ns="$1" dev="$2" scenario="$3" seed="${4:-}" mode="${5:-}"
+    guard_ns "$ns"
+    guard_dev "$dev"
+    [[ "$mode" == on || "$mode" == off ]] || { echo "REFUSED: blackout needs on|off, got '$mode'" >&2; return 1; }
+    local child h="" w
+    local -a words out=()
+    child="$(scenario_child_qdisc "$scenario")"
+    [[ -n "$child" ]] && h="handle 1:"
+    case "$dev" in
+        srv*) read -r -a words <<< "$(ack_netem_args "$scenario")" ;;
+        *) read -r -a words <<< "$(netem_args "$scenario" "$seed")" ;;
+    esac
+    if [[ "$mode" == on ]]; then
+        local i=0
+        while ((i < ${#words[@]})); do
+            w="${words[i]}"
+            if [[ "$w" == loss ]]; then
+                if [[ "${words[i + 1]:-}" == gemodel ]]; then ((i += 4)); else ((i += 2)); fi      # `loss gemodel p q` / `loss p`
+                continue
+            fi
+            out+=("$w"); ((i += 1))
+        done
+        out+=(loss 100%)
+    else
+        out=("${words[@]}")
+    fi
+    # shellcheck disable=SC2086
+    ip netns exec "$ns" tc qdisc change dev "$dev" root $h netem "${out[@]}"
+}
+
 up() {
     local scen_a="$1" scen_b="$2"; shift 2
     local seed=""
@@ -136,6 +180,7 @@ case "${1:-}" in
     down) down ;;
     shape) shift; shape "$@" ;;
     reshape) shift; reshape "$@" ;;
+    blackout) shift; blackout "$@" ;;
     oneway) scenario_one_way_ms "${2:?scenario}" ;;
-    *) echo "usage: $0 up <scenA> <scenB> [--seed A[,B]] | down | shape <ns> <dev> <scen> <seed> | reshape <ns> <dev> <scen> <seed> <delay_ms> | oneway <scen>" >&2; exit 1 ;;
+    *) echo "usage: $0 up <scenA> <scenB> [--seed A[,B]] | down | shape <ns> <dev> <scen> <seed> | reshape <ns> <dev> <scen> <seed> <delay_ms> | blackout <ns> <dev> <scen> <seed> on|off | oneway <scen>" >&2; exit 1 ;;
 esac

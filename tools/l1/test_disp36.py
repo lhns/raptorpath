@@ -5,6 +5,7 @@ Pcaps are synthesized from netem's release rule t_i = max(t_{i-1}, a_i + d_i) + 
 realistic epoch (ns timestamps exceed 2**53, so a float path goes red). b/R is a whole number of
 ns at all three links (8, 80, 400 ns per byte), so a busy run is asserted with ==.
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import gzip
 import json
 import math

@@ -1,0 +1,20 @@
+# The `reads:` sets of the law ledger rows the off-Bulk guard's stage rule reads (guard-offbulk.md section 2.2): what each row's decision depends on, including through a min / max at its call
+# site. A subset of: delta, rho, eviction, low-rate-accounting, multipath, tunnel. A side file, not a ledger field: the form calls the ledger field "proposed" and gate 12 has not added it.
+# Entries below are the ones the form's own dry run derives (section 9.2, E15); gate 1's reviewer re-derives every set of a closure, and a row missing here drops its stages silently.
+# Format: one `<ledger id>: [reads, ...]` per line.
+K04: [delta]          # the repair cap flat_rate = window_rate.min(spare) (net/emit_source.rs:633) takes the delta-reading rate law
+K05: [multipath]      # placement is a multi-path law
+G01: [rho]            # the placement split is a live rho switch (window_reliable)
+# E06's closure (the loss-feed fix; depth 2), derived from each row's formula and inputs; gate 1's reviewer re-derives it. The feed counts the datagrams of one path's quinn buffer, and where the buffer fills is the
+# dual-path c8 cell (a multi-path effect: `multipath`, which puts stage C at c8 too), and the low-rate cells read the loss from few datagrams (`low-rate-accounting`: stage L is owed, loss-feed doc 9).
+E06: [multipath, low-rate-accounting]
+E07: [delta]          # p = the upper quantile of the E06 feed enters r_core's t / p = delta term (R02 inputs: p = E07)
+E08: [delta]          # sigma2 / B of the E06 feed enter r_core and r_burst, scaled by delta
+R02: [delta]          # the anchor term's t / p = delta
+R06: [delta]          # r*_mass <= t / p = delta
+R07: [rho]            # W* budget (the NACK budget of the retention contract) and keep_behind; eps = E07 upper
+# Ids as in main's docs/derivations/law-ledger.yaml (this branch's copy of the ledger is stale; the ledger argument of the guard is main's).
+E15: [delta, multipath]   # the engine per-path in-flight count PathState::in_flight: read by the send gate (every cell: the core stages), the repair clamp's spare (K04, the delta-reading repair cap) and placement's load term (K05, multipath)
+K06: [multipath]      # placement temperature T = 0.15: softmax over the paths' costs c_i (K05)
+K07: [multipath]      # diversity weight w_div on repairs across paths
+K08: [multipath]      # repair spare near-tie band across paths (opt-in RWM_XPATH_REPAIR, generation seat)

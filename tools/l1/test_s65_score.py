@@ -2,6 +2,7 @@
 """Tests for status 65's registered scorer s65_score.py (docs/derivations/s65-registration.md section 5, cases C1-C8) and for the way plan 64's tables carry plan 65. The scorer itself is wired in unchanged:
 its sha256 is pinned (the launch refuses another file), and this test pins it too.
 Run: python3 test_s65_score.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import hashlib
 import math
 import os

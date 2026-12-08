@@ -9,6 +9,7 @@ The registration is docs/derivations/f2-guard-registration.md (f2-guard-design 3
   5. framing64 on the two committed pre-read files;
   6. the shell side (suites runner, reuse, plan wiring).
 Run: python3 test_harness64.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import re

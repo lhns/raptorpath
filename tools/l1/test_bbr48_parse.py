@@ -2,6 +2,7 @@
 """Tests for the status 48b harness (plan 48, tools/l1/bbr48_score.py): both [DIAG] shapes, the CAND / BASE row witnesses (a two-leg c8 block
 included), R2b on a collapsed row against a trickle leg, the outcome ladder, the plan table, the shell side, and the dry run on the committed
 status-47 guard ledger.  Run: python3 test_bbr48_parse.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import io
 import json
 import os
