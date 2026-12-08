@@ -583,7 +583,7 @@ def parse_registration(text):
 
 SESSION_STAGES_OK = set("ARPMLEC") | {"G", "GZ"} | set(EXTRA)
 B2_SESSIONS = "Sessions: 1 = G, A, R (replacements 4, hard 4.25); 2 = P, M, E (replacements 3, hard 3.5); 3 = C, D, TF, TH (replacements 4, hard 3.5)"      # draft 8: session 3 is cut TH first, then TF (the order is the run order and the start thresholds)
-B2_SEAT_STRINGS = ("Seat strings: BASE need tsend=x forbid ifd=,reorder_refused=,RWM_FATE_SPAN | KCPU need RWM_FATE_SPAN forbid qidr=,ifd=,reorder_refused= | "
+B2_SEAT_STRINGS = ("Seat strings: BASE forbid tsend=x,ifd=,reorder_refused=,RWM_FATE_SPAN | KCPU need RWM_FATE_SPAN forbid qidr=,ifd=,reorder_refused= | "
                    "MID need qidr= forbid ifd=,reorder_refused= | CAND need ifd=,qidr= forbid reorder_refused=")      # revision 2 (the span bound is gone; the in-flight fix, which prints ifd=, is S alone)
 B2_REHEARSAL_S = 5400 + 3940      # draft 8's rehearsal: 5 400 s of builds and smoke rows plus the tools tests (3 940 s); LD_HARD = launch + 2.75 h
 REPL_ROW_S = 600      # one replacement row's worst case (batch-1 registration section 9)

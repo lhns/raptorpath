@@ -176,10 +176,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     gate_machine = po.gate_row(mach, arm_env)
     if gate_machine and not row.get("dnf") and w.get("fs_over") is None and stage != "D":      # D prints no [HOFF]
         probs.append(("VOID-WITNESS", f"fs-over-unreadable on a gate-on row (no [HOFF] line at either end) on {arm}"))
-    if reg.get("b2") and stage not in ("D", "C"):      # draft 6.1: T-send's witness on every B and B0 row (D prints no [SPAN]; C runs S alone)
-        probs.extend(b2.tsend_problems(arm, cli, srv))
     row.update(b2.row_fields(stage, arm, cli, srv))
-    row["tsend"] = b2.has_tsend(cli, srv)      # the ` tsend=` gauge token on any line of either log (GUARD-TSEND-ECHO)
     if stage == "E":      # the rho < 1 contract's end: such a row is live, DNF by design (offbulk_b2.e_report, offbulk_rows.is_bad); a crash keeps its status
         ec = b2.e_contract(cli, srv, row["bytes"])
         row["e_end"] = ec

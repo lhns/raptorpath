@@ -1339,8 +1339,7 @@ def gen_b2(cli, srv, plan, seat, bad, nbytes):
     for ln in cli:
         if ln.startswith("[SPAN]"):
             ln += " rsat=0.900"
-            if (not tsend0 and not ("notsend" in bad and seat == "BASE")) or ("tsendleak" in bad and tsend0):
-                ln += " tsend=x120/h30/s80"
+            pass
         elif ln.startswith("[QCC]") and (on("RWM_BBRRS_IDLE_RESTART") or on("RWM_BBRRS_PROBERTT_NOFULL")):
             k_[0] += 1
             ln += " qidr=%d qnfs=0" % k_[0]

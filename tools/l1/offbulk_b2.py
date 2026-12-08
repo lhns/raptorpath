@@ -62,24 +62,6 @@ def read_member_token(token, cli, srv, field=None):
     return int(list(re.finditer(spec["re"], ls[-1]))[-1].group(1 + i))
 
 
-# ---- T-send's row witness (draft 6.1) ---------------------------------------------------------------------------------------------------------------------------
-def tsend_problems(arm, cli, srv):
-    """[(VOID-WITNESS, text)] of a B or B0 row (s_rejoin_r.py's TSEND-ECHO reader, ONE definition): B prints a client [SPAN] ` tsend=x<x>` with x > 0 by 0.6 s and its first rsat < 1 by 1.1 s; B0 prints no ` tsend=` on any line of either log.
-    Not read at stage D (a diagnostics-off row prints no [SPAN]) and not on any other arm."""
-    if arm not in ("B", "B0"):
-        return []
-    import s_rejoin_r as rr
-    if arm == "B0":
-        return [("VOID-WITNESS", "a ` tsend=` token on a B0 row (RWM_RATE_TSEND=0 must remove the T-send law)")] if " tsend=" in ANSI.sub("", "\n".join(cli) + "\n" + "\n".join(srv)) else []
-    sp = rr.span_readings("\n".join(cli))
-    out = []
-    if sp["first_tsend"] is None or sp["first_tsend"] > rr.WITNESS_TSEND_S + 1e-9:
-        out.append(("VOID-WITNESS", f"no [SPAN] with tsend x > 0 by {rr.WITNESS_TSEND_S} s on B (first {sp['first_tsend']}, {sp['tsend_lines']} of {sp['n']} [SPAN] lines carry the gauge)"))
-    if sp["first_rsat"] is None or sp["first_rsat"] > rr.WITNESS_RSAT_S + 1e-9:
-        out.append(("VOID-WITNESS", f"no [SPAN] with rsat < 1 by {rr.WITNESS_RSAT_S} s on B (first {sp['first_rsat']})"))
-    return out
-
-
 # ---- stage TF: the per-symbol frame wait (realtime-goodput-098.md 7.6, frames_lat.py) and the frame cod/src ---------------------------------------------------------
 LAT_KEYS = ("n", "ax_n", "ax_sum", "rwxp_sum", "rwsp_sum", "rwrep_sum")
 LEAD_N = 70000      # the lead-in's end, in symbols (the receiver's `n`); the witness window is [70 000, 72 000]
@@ -122,10 +104,6 @@ def frame_cod_src(cli, lead=LEAD_N):
         return None
     ds = cum[-1][0] - a[0]
     return (cum[-1][1] - a[1]) / ds if ds > 0 else None
-
-
-def has_tsend(cli, srv):
-    return " tsend=" in ANSI.sub("", "\n".join(cli) + "\n" + "\n".join(srv))
 
 
 def row_fields(stage, arm, cli, srv):
@@ -300,7 +278,7 @@ def is_design_row(row):
     return bool(row.get("e_design"))
 
 
-def e_report(rows, ref="B", test="C", pairs=(("C", "B"), ("B0", "B")), with_r2=False):
+def e_report(rows, ref="B", test="C", pairs=(("C", "B"),), with_r2=False):
     """Stage E on plain rows (revision 2, decision 10: no R2): per arm the live / design / crash counts, the delivered fraction and cpu per delivered GB (reported), the pairs S against B and B against B0 (cpu per GB ratios), and
     T-complete (every S row reaches the contract's end wherever every B row does: a failure is an ABS-FAIL). `with_r2` reads R2-HOLD on [ACCT] lines as well (twin builds only; a release build prints none).
     -> dict(lines, t_complete_fail bool, r2 {verdict, p, n, why})."""
