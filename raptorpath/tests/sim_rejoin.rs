@@ -686,10 +686,13 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
         // The ticks of the first lost generation: `close` set and `gen` as at the first such tick.
         let Some(g0) = t.iter().find(|l| l.0.get("close").is_some_and(|c| c != "none")).map(|l| l.u("gen")) else { continue };
         let lost: Vec<&Live> = t.iter().filter(|l| l.u("gen") == g0 && l.0.get("close").is_some_and(|c| c != "none") && l.u("g_on") == 1).collect();
-        if lost.len() < 4 {
+        // Judged on at least 1 s of lost ticks (the server ticks every 2 s). It held 4 ticks only while the
+        // rejoin's handshake waited out quinn's cold 1 s PTO after the restore; with the leg's rtt0
+        // (`leg-rejoin-owner-loop.md` §3.9) the swap comes at the restore and the server holds 3 (30-34 s).
+        let (Some(&first), Some(&last)) = (lost.first(), lost.last()) else { continue };
+        if last.u("v_ms") - first.u("v_ms") < 1_000 {
             continue;
         }
-        let (first, last) = (lost[0], lost[lost.len() - 1]);
         let moved = last.u("g_wakes") - first.u("g_wakes");
         let unsent = last.u("g_handed").saturating_sub(last.u("g_tx") + last.u("g_disc"));
         println!("[C1] side={side} gen={g0} lost ticks={} span_ms={} wakes={moved} unsent={unsent}", lost.len(), last.u("v_ms") - first.u("v_ms"));
