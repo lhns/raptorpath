@@ -311,7 +311,13 @@ the endpoint's default config did.
 estimator (its first sample then sets smoothed, var and min outright: quinn-proto 0.11.14 `RttEstimator::update`,
 so `min_rtt`, the congestion controller's and the rejoined generation's RTT carry nothing of rtt0) and the
 pacer's first burst capacity, window·2 ms/rtt0 clamped to 10–256 packets (`pacing.rs` `optimal_capacity`), which
-holds until the window first changes. No other reader in quinn-proto or in `raptorpath/src`.
+holds until the window first changes. And through the RTT estimator, the closing period of a connection that never
+got a sample: 3·PTO, so a pending attempt closed at the session's end (`end_all`, `wait_idle`) now holds its endpoint
+about 9·rtt0 instead of about 3 s (capped by `END_FLUSH_CAP`). No other reader in quinn-proto 0.11.14 or quinn 0.11.9
+(`paths.rs:72`, `:75`, and `:143`, a path reset on migration, which raptorpath does not use) or in `raptorpath/src`.
+The shorter end flush moved one sim row: `sim_rejoin` c1 (a 14 s c2s blackout at a 10 s idle timeout) has no
+swap, the client ends at T_end on the 34 s tick, and the server's last lost-generation tick (36 s on the base) came
+only from the flush; its judgement now reads 1 s of lost ticks, as its comment always said, instead of 4 ticks.
 
 **The server's Handshake read deadline stays T_a.** It is a give-up bound for a silent or garbled peer, counted
 from the QUIC handshake's completion (`HANDSHAKE_READ_DEADLINE`), not a retransmission clock. By then both ends
@@ -337,8 +343,21 @@ and restarts at skb 1 after each `tc qdisc change` carrying the seed, the blacko
 (`rj/nt_out.txt`: seed 534's post-restore drops sit at the same indices as its first ones, 8 and 14–17; seed 366
 at 4 and 14; seed 859's first is at 345). So which rows lose a handshake round is fixed per seed, and the change
 shows only on rows whose handshake packets fall in an early burst: there n ≥ 1, and the QUIC handshake drops from
-about 1.0 s (n = 1) or 3.0 s (n = 2) to T_hs(n) at the leg's rtt0, ≤ 0.25 s for n ≤ 3 at srtt ≤ 12 ms. Rows with
-no early drop keep n = 0 and 0.03–0.05 s on both arms. Index to packet is not settled (the off-call and first-rx
+about 1.0 s (n = 1) or 3.0 s (n = 2) to T_hs(n) = 2·RTT + 3·`hs_rtt0`·(2^n − 1), read per row with that row's own
+`hs_rtt0` (the sim's c8 leg 0, a 4 ms path, reported 10.5–11.7 ms, so the VM's loaded srtt may sit well above its
+12 ms base RTT; at 30 ms, n ≤ 3 still costs ≤ 0.7 s). Rows with no early drop keep n = 0 and 0.03–0.05 s on both arms.
+By seed (the O1v seeds' first modelled drops, `rvrj3/NOTES.txt` §2d, and `rj/nt_out.txt`), each a class, not a
+per-row prediction:
+
+| seed | first drops after a seeding (skb index) | class |
+|---|---|---|
+| 534 | 8, 14, 15, 16, 17 | early burst: the change should show (rj3: 2.96 s on M, 1.05 s on S) |
+| 366 | 4, 14 | early drops: should show |
+| 790 | 18 | at the edge of the handshake's first ~20 skbs: may show |
+| 662 | 61 | clean: no change expected |
+| 744 | 66 | clean |
+| 694 | none in 60 | clean |
+| 859 | 345 | clean | Index to packet is not settled (the off-call and first-rx
 counts differ by 7–8 skbs, and the ARP-queue candidate is open), so the per-row n is read from `hs_us`, not
 predicted. Witness that the law executes: `hs_rtt0` equals the leg's pre-outage srtt (not 333 000) on every row
 with an attempt, at both ends.
