@@ -63,6 +63,6 @@ seeds 42 and 7, every row `client_ok` except the lossy ρ < 1 rows (the expected
   scored on the 35 deterministic rows. The release binary changes by the gauge's code (`binid: expected-change`).
 - **`full_time`** reads 0.97–0.99 saturated, 0 with headroom and 0.42–0.46 on frames at every turn size: below the
   per-send share there, since the frames' idle gaps hold time but no sends.
-- **What the reading is below 1 on a saturated link.** 0.93–0.97: the sends before the first refusal of a row
+- **What the reading is below 1 on a saturated link** [inferred, not read per send]. 0.93–0.97: the sends before the first refusal of a row
   (start-up) and after the rare drains. That is the reading, not an error.
 - Raw rows: `scratchpad/dk5/out-tsg1/`, `out-tsb1/` (not committed).
