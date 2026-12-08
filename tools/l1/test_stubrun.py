@@ -3980,7 +3980,7 @@ def neigh_env_check(tag, sb, want, leak=None):
     """Rejoin-5's neighbour-pin switch as the battery hands it to each row's driver (stub driver, STUB_DRVLOGNEIGH): LD_NEIGH_PIN=1 on every blackout row of rejoin-5; never on a rejoin-3 / rejoin-4 row, even with a leaked LD_NEIGH_PIN=1 in the launch shell."""
     pth = os.path.join(sb["logs"], "drvneigh.log")
     ls = [x for x in open(pth).read().splitlines() if "blackout=" in x and "blackout=unset" not in x] if os.path.exists(pth) else []
-    check(f"{tag}: the neighbour-pin switch reaches the driver as neigh={want} on all {len(ls)} blackout rows" + (" (a leaked LD_NEIGH_PIN=1 in the launch shell included)" if leak else ""), bool(ls) and all(x.endswith(f"neigh={want}") for x in ls), ls[:3])
+    check(f"{tag}: the neighbour-pin switch reaches the driver as neigh={want} on all {len(ls)} blackout rows" + (" (a leaked LD_NEIGH_PIN=1 in the launch shell included)" if leak else ""), (bool(ls) or want != "1") and all(x.endswith(f"neigh={want}") for x in ls), ls[:3])      # an abort path runs no row: the "never on rejoin-3 / rejoin-4" side holds vacuously, the rejoin-5 side needs rows
 
 
 def caseRJ(plan, path):
