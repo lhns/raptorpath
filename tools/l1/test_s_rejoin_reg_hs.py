@@ -132,7 +132,7 @@ w_in = [sd for sd, r in brows.items() if s.WINDOW_PH[0] <= r["hsr"]["ph"] <= s.W
 check("HSBASE over the B window rows (ph in [0.05, 0.50]: s950, s817, s215, s197): window=4, m_base = median(-0.319, 0.046, 1.043, 0.030) = 0.038 (0.039 from the scorer's own e_base values: -0.318, 0.047, 1.044, 0.031)", sorted(w_in) == sorted(WINDOW) and re.search(r"HSBASE stage=o1v window=4 m_base=(\S+) ", t) and abs(float(re.search(r"HSBASE stage=o1v window=4 m_base=(\S+) ", t).group(1)) - 0.038) <= 0.002, [x for x in t.splitlines() if x.startswith("HSBASE")])
 check("the B rows print HSROW lines (both arms), none with CAND gauges; the stage label is over M only (no M rows: NOT SHOWN)", sum(1 for x in t.splitlines() if x.startswith("HSROW stage=o1v arm=B ")) == 12 and "hs_rtt0=" not in "".join(x for x in t.splitlines() if x.startswith("HSROW"))
       and "REJOINSTAGE stage=o1v arm=M NOT SHOWN" in t and "REJOINSTAGE stage=o1v arm=B" not in t, [x for x in t.splitlines() if x.startswith(("REJOINSTAGE", "HSPRED"))])
-check("an HSROW line carries ph, r0, W_cand, W_base, ret_c, e_cand, e_base, n_obs, class and burst", any(x.startswith("HSROW stage=o1v arm=B s215 r10 ph=0.203 r0=- W_cand=- W_base=0.796 ret_c=1.84 e_cand=- e_base=1.044 n_obs=1 class=") and " burst=" in x for x in t.splitlines()), [x for x in t.splitlines() if "s215" in x and x.startswith("HSROW")])
+check("an HSROW line carries ph, r0, W_cand, W_base, ret_c, e_cand, e_base, n_obs, class and burst", any(x.startswith("HSROW stage=o1v arm=B s215 r10 ph=0.203 ph_real=-(grid) r0=- W_cand=- W_base=0.796 ret_c=1.84 e_cand=- e_base=1.044 n_obs=1 class=") and " burst=" in x for x in t.splitlines()), [x for x in t.splitlines() if "s215" in x and x.startswith("HSROW")])
 
 # ── 2. negative control: the same rows as M rows have no CAND gauges ──
 mrows = {sd: row(sd, rp, "M") for sd, (rp, *_rest) in RJ4.items()}
@@ -172,7 +172,17 @@ def gauges(rtt0=12000, hs_us=60000, hs_max=60000, lo=0, hi=0, cold=0, tx=0):
 
 
 C17, S17 = fx("rj4_o1v_M_s817_r8-c.log.gz"), fx("rj4_o1v_M_s817_r8-s.log.gz")
-TS_C, TS_S = "2026-12-08T05:05:41.399000Z", "2026-12-08T05:05:41.400000Z"
+BLK17 = s.parse_blk(fx("rj4_o1v_M_s817_r8-blk.txt"))
+T_E17 = BLK17["off"][0]["after"]      # the injector's restore wall
+
+
+def ts_for(ph_real, hs_us=60000, end_off=0.0):
+    """The log timestamp of a handshake line whose attempt started ph_real before the restore and took hs_us (the line is stamped at the handshake's end)."""
+    import datetime
+    return datetime.datetime.fromtimestamp(T_E17 - ph_real + hs_us / 1e6 + end_off, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+TS_C, TS_S = ts_for(0.075), ts_for(0.075, end_off=0.001)      # the swapping attempt's real start on the grid (ph 0.075)
 LAW = 9 * 12 * 1350 + 6000      # attempts 9, d(12 ms) = 2 + 2 x 5 rungs below 2 s = 12
 
 
@@ -202,8 +212,62 @@ check("a leg-0 token without hs_rtt0 reads witness UNKNOWN (not FAIL), hs_tx UNK
 oneend = row("817", 8, "M", cli=cand(C17, gauges(tx=100), info_line(TS_C, False, 60000, 12000)), srv=S17)
 check("an end with no hs_rtt0 token among the two reads UNKNOWN; a FAIL elsewhere wins over it", oneend["hsr"]["witness"] == "UNKNOWN" and m817(cold=1, info_s=False)["hsr"]["witness"] == "FAIL")
 t = score_rows([r])
-check("the M HSROW line carries the CAND gauges per end (c/s), the handshake line counts and sw_lag", any(x.startswith("HSROW stage=o1v arm=M s817 r8 ph=0.075 r0=0.012 ") and " hs_rtt0=12000/12000 hs_us=60000/60000 hs_max_us=60000/60000 rtt0_lo=0/0 rtt0_hi=0/0 rtt0_cold=0/0 hs_tx=120000/0 hs_info=1/1 sw_lag="
+check("the M HSROW line carries the CAND gauges per end (c/s), the handshake line counts and sw_lag", any(x.startswith("HSROW stage=o1v arm=M s817 r8 ph=0.075 ph_real=0.075(handshake) r0=0.012 ") and " hs_rtt0=12000/12000 hs_us=60000/60000 hs_max_us=60000/60000 rtt0_lo=0/0 rtt0_hi=0/0 rtt0_cold=0/0 hs_tx=120000/0 hs_info=1/1 sw_lag="
                                                                        in x for x in t.splitlines()), [x for x in t.splitlines() if x.startswith("HSROW")])
+
+# ── 3a. the swapping attempt's MEASURED start (ph_real), and a revival row ──
+
+
+def fake_hsr(ph, ph_real, ret_c, r0_us=12000, gen=1, attempts=9):
+    """_hs_row on constructed ends: the client's final [RJ] token with its gauges and the handshake INFO lines stamped so the swapping attempt started ph_real before the restore (negative: after it)."""
+    leg = lambda **k: dict({"gen": gen, "deaths": 1, "attempts": 0, "abandoned": 0, "incomings": 0, "hs_rtt0": r0_us, "hs_us": 60000, "hs_max_us": 60000, "rtt0_lo": 0, "rtt0_hi": 0, "rtt0_cold": 0, "hs_tx": 0}, **k)  # noqa: E731
+    ends = {"c": {"rj": [{"legs": {0: leg(attempts=attempts, abandoned=attempts - 1, hs_tx=120000)}}]}, "s": {"rj": [{"legs": {0: leg(incomings=1)}}]}}
+    row = {"seat": "M", "phase": ph, "ret": {"c": ret_c}}
+    s._hs_row(row, ends, info_line(ts_for(ph_real), False, 60000, r0_us), info_line(ts_for(ph_real, end_off=0.001), True, 60000, r0_us), 0, None, T_E17)
+    return row["hsr"]
+
+
+def as_row(h, i):
+    return {"arm": "M", "stage": "o1v", "status": "VALID", "seed": str(i), "rep": str(i + 1), "burst": [], "hsr": h}
+
+
+lagged = [fake_hsr(0.26, 0.16, round(pr.hs_wait(0.16, 0.012) + 0.03, 3)) for _ in range(10)]
+h = lagged[0]
+grid_e = h["ret_c"] - pr.hs_wait(0.26, 0.012)
+check("a swapping attempt that started 0.10 s after its grid tick (grid ph 0.26, real 0.16): W_cand is read at the real phase (rung 0.252 -> 0.092), e_cand 0.03; on the grid phase it would read the rung 0.54 and e_cand -0.158",
+      h["ph_src"] == "handshake" and abs(h["ph_real"] - 0.16) < 0.002 and abs(h["W_cand"] - 0.092) < 0.003 and abs(h["e_cand"] - 0.03) < 0.003 and grid_e < s.E_BAND[0] and h["witness"] == "ok" and h["hs_tx"] == "ok", (h, grid_e))
+check("... ten such rows read HSPRED HOLDS (window on the grid phase, both ladders read at the real one: W_base 0.839 against W_cand 0.092), and the same rows with e_cand taken on the grid phase read REFUTED",
+      s.hs_label([as_row(x, i) for i, x in enumerate(lagged)])[0] == "HOLDS" and s.hs_label([as_row(dict(x, e_cand=round(grid_e, 3)), i) for i, x in enumerate(lagged)])[0] == "REFUTED", s.hs_label([as_row(x, i) for i, x in enumerate(lagged)]))
+h = fake_hsr(0.06, -0.04, round(0.04 + 0.03, 3))
+check("a swapping attempt that started AFTER the restore (ph_real -0.04): W = 0.04 (its Initial goes at once), e_cand 0.03, W_base read there too (also 0.04: both ladders send at once)", abs(h["ph_real"] + 0.04) < 0.002 and abs(h["W_cand"] - 0.04) < 0.002 and abs(h["e_cand"] - 0.03) < 0.003
+      and abs(h["W_base"] - 0.04) < 0.003, h)
+check("W(ph, r0) generalised: the attempt's own start counts (ph <= 0: wait -ph), and for ph in (0, T_a) it is the old rule", abs(pr.hs_wait(-0.04, 0.012) - 0.04) < 1e-9 and abs(pr.hs_wait(0.0, 0.333)) < 1e-9 and abs(pr.hs_wait(0.075, 0.012) - 0.033) < 1e-9 and abs(pr.hs_wait(1.5, 0.333) - 0.5) < 1e-9)
+nol = dict(fake_hsr(0.26, 0.16, 0.12))
+cl_ = {"gen": 1, "attempts": 9, "abandoned": 8, "hs_rtt0": 12000, "hs_us": 60000, "hs_tx": 100, "rtt0_lo": 0, "rtt0_hi": 0, "rtt0_cold": 0}
+row_ = {"seat": "M", "phase": 0.26, "ret": {"c": 0.12}}
+s._hs_row(row_, {"c": {"rj": [{"legs": {0: cl_}}]}, "s": {"rj": [{"legs": {0: dict(cl_, attempts=0, incomings=1)}}]}}, "", "", 0, None, T_E17)
+check("without a handshake line the grid phase is used and the row says so (ph_src grid, witness FAIL for the missing line)", row_["hsr"]["ph_src"] == "grid" and row_["hsr"]["ph_real"] is None and row_["hsr"]["witness"] == "FAIL" and abs(row_["hsr"]["W_cand"] - pr.hs_wait(0.26, 0.012)) < 0.002, row_["hsr"])
+
+
+def row_sb(n, rep, cli, srv):
+    blk = fx(n + "-blk.txt")
+    m = re.search(r"onset_s=([\d.]+) dur_s=([\d.]+)", blk)
+    jit = pr.jitter
+    pr.jitter = lambda stage, a, r: (float(m.group(1)), float(m.group(2)))
+    try:
+        return s.analyse("o1v", "M", "399", str(rep), 0, fx(n + "-drv.out"), cli, srv, blk)[0]
+    finally:
+        pr.jitter = jit
+
+
+NB = "sB_o1v_S_s399_r5"      # registration 1's session B, candidate 17c10fbe, a REVIVAL row (both ends back on the old generation: gen 0 at both). Its server's final token reads incomings:1, so incomings is set to 0 here (the brief's revival shape)
+srv_rv = fx(NB + "-s.log.gz").replace("incomings:1,", "incomings:0,")
+rv = row_sb(NB, 5, cand(fx(NB + "-c.log.gz"), gauges(tx=100), None), cand(srv_rv, gauges(rtt0=0, tx=0), None))
+fin_c, fin_s = s.parse_log(fx(NB + "-c.log.gz"))["rj"][-1]["legs"][0], s.parse_log(srv_rv)["rj"][-1]["legs"][0]
+check("a valid REVIVAL row (session B s399: gen 0 and no incoming at the server, one attempt at the client) with the gauges injected (client hs_rtt0 12000, server hs_rtt0 0, no handshake line anywhere): witness ok; the server end is 'not asked'",
+      rv["status"] == "VALID" and fin_s["gen"] == 0 and fin_s["incomings"] == 0 and fin_c["gen"] == 0 and fin_c["attempts"] >= 1 and rv["hsr"]["witness"] == "ok" and "s: no attempt / incoming, gen 0: not asked" in rv["hsr"]["detail"]["witness"], (rv["status"], rv["hsr"]["detail"], fin_c, fin_s))
+rv2 = row_sb(NB, 5, cand(fx(NB + "-c.log.gz"), gauges(rtt0=333000, tx=100), None), cand(srv_rv, gauges(rtt0=0, tx=0), None))
+check("... and the client's own rtt0 is still held to the clamp's interior on that row (333000 -> FAIL)", rv2["hsr"]["witness"] == "FAIL" and rv2["hsr"]["detail"]["witness"].startswith("c: hs_rtt0 333000"), rv2["hsr"]["detail"])
 
 # ── 3b. the `[RJ]` token as the engine prints it (raptorpath/src/transport/quic.rs rejoin_readout) ──
 FMT = (" leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{}")
