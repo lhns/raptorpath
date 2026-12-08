@@ -4937,7 +4937,7 @@ COMMITOB_AA3 = dict(COMMITOB, MID=COMMITOB["BASE"], CAND=COMMITOB["BASE"])      
 
 def cm(path):
     return COMMITOB_AA3 if path in ("aa-batch", "confirm-aa") else (COMMITOB_AA if path in ("aa", "aa-unflagged") else COMMITOB)
-OB_PLANS = ("offbulk-1", "offbulk-2", "offbulk-3")
+OB_PLANS = ("offbulk-1", "offbulk-2")
 
 
 def bin_text_ob(seat, defect=""):
