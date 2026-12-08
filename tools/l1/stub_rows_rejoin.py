@@ -14,16 +14,23 @@ early / early2 (the engine ends the session at 15 s, before the onset / at 28 s,
 capbreak (the client's per-leg `bdp` terms stop adding up to the cap after the return: the structural identity misses), estlate (the outage leg's est=Y comes 6 s after the return), noest (never again), norx (repair is emitted but the receiver's repair-symbol count is flat over the window), nofa (no [RFA] line: the receiver witness is not live), capfixed (the store cap never moves), death2 (a second death
 on the leg), leg1death (a death and a generation change on leg 1), gateleak (the client's [GATES] echoes the other arm's RWM_HOFF_GATE value: a leaked env), ccleak (the client's controller echo is the other arm's), srvgateleak (the server's [GATES] gate echoes the other arm's value), npfull (the np line is printed at every end on every tick: np_act = np, the dead leg never reads), nogates (no [GATES] line), gatesdiff (the client's [GATES] differs from the other rows' in a token the arm's env does not set),
 fsover (a gate-on arm's [HOFF] reads fs_over > 0), diedin (the session dies INSIDE the blackout, 25 s after the onset: rc 1, no summary, the injector's restore forced by the TERM: the B arm of o1v, the engine's
-expected death without rejoin).
+expected death without rejoin),
+cands2 (an S or M row's client [RJ] shows cands:2 on leg 0: the rejoin-fix gauge saw a second candidate), revive (both ends return on the OLD generation: gen 0, swaps 0, deaths 1: the O1v revival),
+cnodie (O2s: the client never dies; its leg lives through the outage), s2cdeath (O1s s2c: the server dies once too), cands2pre (the second candidate shows DURING the blackout: not counted), cands2 shows it
+after the restore, tsendleak (an M / B row prints a ` tsend=` token), notsend (an S row prints none), fsover applies to any gate-on arm.
+Seats: B prints no `[RJ]`; M and S print `[RJ]` with cands / displaced; S's client [SPAN] lines carry the T-send gauge (` tsend=x<x>/h<ms>/s<ms>`). Stage R rows come from make_row_r (below).
 Every row prints a [GATES] line and the controller echo on both ends (RWM_HOFF_GATE=0 and quinn's stock BBR on the legacy override SG, the shipped default, gate 1 and burst-robust BBR, elsewhere), the gate-on arms print [HOFF] gate=on lines, and the server (the receiver of a c2s transfer) prints [RFA].
 np_act is below np only while the end's own leg is dead (an end that never dies keeps np_act): at O1s c2s (D = 8 s) the server, which prints every 2 s, shows ONE low line (the death tick) and the client none, as in the sim logs (rvoutage c2s8-*.log).
 """
+import datetime
 import statistics
 
 W0 = 1_000_000.0          # wall time of transfer start
 SRV_AXIS = 37.3           # the server's t axis is this far ahead of the client's
 CLI_DT, SRV_DT = 0.2, 2.0
 LEG_KEYS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap_live", "incomings", "drained", "unread_dropped")
+OPT_KEYS = ("cands", "displaced")      # the rejoin-fix gauges: printed by the M and S seats only (a B build has no `[RJ]` at all)
+RJ_SEATS = ("M", "S")
 
 
 def _diag(t, ln, cap, src, cum_b, np_, npa, terms=""):
@@ -48,8 +55,11 @@ def _terms(cap, np_, leg, dead_phase, est_y, bump=0):
 
 
 def _rj(t, leg0, refused, leg1=None):
+    """One `[RJ]` line. The cands / displaced fields are printed only when leg 0 carries them (the M and S seats; a B build has neither, and the scorer reads their absence as None)."""
+    keys = LEG_KEYS + (OPT_KEYS if "cands" in leg0 else ())
+
     def one(i, d):
-        return f" leg{i}=" + ",".join(f"{k}:{d[k]}" for k in LEG_KEYS)
+        return f" leg{i}=" + ",".join(f"{k}:{d.get(k, 0)}" for k in keys)
     zero = dict.fromkeys(LEG_KEYS, 0)
     return f"[RJ] t={t:.1f}s" + one(0, leg0) + one(1, leg1 or zero) + f" refused={refused}"
 
@@ -71,11 +81,12 @@ def _rfa(rep_n, fill_coded):
             f"nu_recv=0.00300 fa_class=0.0100 rep_redundant=0 late_after_aban=0")
 
 
-def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction=None, rho="1", row_end=None, np_total=None):
+def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction=None, rho="1", row_end=None, np_total=None, rep=1):
     import plan_rejoin as pr
     d = set(defects)
     seat = pr.arm_seat(arm)
-    leg, dir_, on_p, dur_p, _rho, rtt = pr.spec_of(stage, arm)
+    leg, dir_, on_p, dur_p, _rho, rtt = pr.spec_of(stage, arm, rep)
+    onset = on_p if onset is None else onset      # the row's own jittered onset and duration (plan_rejoin.jitter) unless a test sets them
     direction = direction or dir_
     dur = dur_p if dur is None else dur
     if "dwellshort" in d:        # the blackout ends within 0.5 s of the server's death verdict: its np_act returns almost at once after the verdict (below H - 2 ticks)
@@ -89,6 +100,8 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
     no_swap_end = {"s"} if (stage == "o1s" and direction == "c2s") else set()      # the sim's truth: the O1s c2s dead end (server) returns with NO swap (gen 0, swaps 0), and the client prints no [RJ] at all
     if "noswap" in d:
         no_swap_end = no_swap_end | {"c"}
+    if "revive" in d:      # the O1v revival: both ends come back on the old generation (no swap)
+        no_swap_end = no_swap_end | {"c", "s"}
     death = {first: onset + pr.H_S + 0.4}
     if two_end:
         death[other] = death[first] + pr.H_S
@@ -101,16 +114,23 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
         back["s"] = (death["s"] + 14.0) if "s" in death else back["s"]
     if "nodeath" in d:
         death.pop(first, None)
+    if "cnodie" in d:      # O2s on the VM: the restore precedes the client's verdict, the client never dies (no [RJ] death, np_act never drops)
+        death.pop("c", None)
+    if "c2sdial" in d and stage == "o1s" and direction == "c2s":      # amendment 1 (rehearsal rj3r S' s715): the old connection misses its PTO rung, the client dies after its own H of silence
+        death["c"] = restore + (1.2 if "c2searly" in d else 5.3)      # (or too early: c2searly) and dials; both ends back by the client's swap 31 ms later, the server's read on its 2 s cadence
+        back = {"c": death["c"] + 0.05, "s": death["c"] + 0.05}
+    if "s2cdeath" in d and stage == "o1s" and direction == "s2c":      # O1s s2c at D = 12: the server dies too (4 s after the client's verdict), once, and returns after the restore
+        death["s"] = death["c"] + 4.0
     end = row_end if row_end is not None else (15.0 if "early" in d else (28.0 if "early2" in d else (45.0 if "short" in d else (restore + 6.0 if "died" in d else (onset + 25.0 if "diedin" in d else 112.0)))))
     if "stall" in d:
         pass
     blk = []
-    gate = pr.GATE_ARM if arm == "SG" else pr.GATE_DEFAULT
+    gate = pr.GATE_ARM if pr.arm_gate(arm) else pr.GATE_DEFAULT
     cli_gate = ("1" if gate == "0" else "0") if "gateleak" in d else gate
     cli = ['{"seconds":0.01,"warmup":true}']
     srv = []
-    cc_line = STOCK_LINE if arm == "SG" else BRS_LINE
-    other_cc = BRS_LINE if arm == "SG" else STOCK_LINE
+    cc_line = STOCK_LINE if pr.arm_gate(arm) else BRS_LINE
+    other_cc = BRS_LINE if pr.arm_gate(arm) else STOCK_LINE
     cli.insert(0, other_cc if "ccleak" in d else cc_line)
     srv.append(cc_line)
     if "nogates" not in d:
@@ -157,12 +177,12 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
         est_y = not (dead_t is not None and tk >= dead_t and ("noest" in d or tk < (back_t if back_t is not None else 1e9) + (6.0 if "estlate" in d else 1.0)))
         bump = 40 if ("capbreak" in d and came and npa == np_) else 0
         cli.append(_diag(tk, min(cap, 790), cap, src, cum_b, np_, npa, _terms(cap, np_, leg, npa < np_, est_y, bump)))
-        if seat == "S" and dead_t is not None and tk >= dead_t:
+        if seat in RJ_SEATS and dead_t is not None and tk >= dead_t:
             att = 0 if "bytes_" in d else int(max(0.0, ((back_t if (back_t and tk >= back_t) else tk) - dead_t) / pr.T_A_MS * 1000.0))
             bts = 1250 * att * (65 if "bytes" in d else 1)
             leg0 = dict.fromkeys(LEG_KEYS, 0)
             sw = 1 if (came and "c" not in no_swap_end) else 0
-            leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, attempts=att, rj_bytes=bts, swaps=sw, swap_live=sw)
+            leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, attempts=att, rj_bytes=bts, swaps=sw, swap_live=sw, cands=2 if (("cands2" in d and came) or "cands2pre" in d) else 1, displaced=0)
             leg1 = None
             if "leg1death" in d and tk > death.get(first, 0) + 1.0:
                 leg1 = dict.fromkeys(LEG_KEYS, 0)
@@ -172,6 +192,8 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
             cli.append(_rj(tk, dict.fromkeys(LEG_KEYS, 0), 0))
         if gate == pr.GATE_DEFAULT and int(round(tk * 5)) % 10 == 0:
             cli.append(_hoff(tk, fs_over=3 if "fsover" in d else 0))
+        if int(round(tk * 5)) % 25 == 0:      # a [SPAN] line every 5 s: the T-send gauge only on the S seat
+            cli.append(_span(tk, 1.0, tsend=(seat == "S" and "notsend" not in d) or ("tsendleak" in d and seat != "S")))
     # server log
     rx_n = rx_fc = 0
     for tk, cap, src, cum_b, npa, dead, came, dead_t, back_t in ends["s"]:
@@ -182,15 +204,15 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
                 rx_n += 40
                 rx_fc += 5
             srv.append(_rfa(rx_n, rx_fc))
-        if seat == "S" and dead_t is not None and tk >= dead_t:
+        if seat in RJ_SEATS and dead_t is not None and tk >= dead_t:
             leg0 = dict.fromkeys(LEG_KEYS, 0)
             sw = 1 if (came and "s" not in no_swap_end) else 0
-            leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, rj_bytes=400 if came else 0, swaps=sw, swap_live=sw, incomings=1 if came else 0)
+            leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, rj_bytes=400 if came else 0, swaps=sw, swap_live=sw, incomings=1 if came else 0, cands=1, displaced=0)
             srv.append(_rj(tk + SRV_AXIS, leg0, 0))
-        elif seat == "S" and stage == "o1s" and direction == "s2c" and tk >= restore + 0.5 and "norj_other" not in d:
+        elif seat in RJ_SEATS and stage == "o1s" and direction == "s2c" and tk >= restore + 0.5 and "norj_other" not in d:
             # the O1s s2c server: swaps with deaths 0 (incomings), the optional report-only line
             leg0 = dict.fromkeys(LEG_KEYS, 0)
-            leg0.update(gen=1, swaps=1, incomings=4, deaths=1 if "otherdeath" in d else 0)
+            leg0.update(gen=1, swaps=1, incomings=4, deaths=1 if "otherdeath" in d else 0, cands=1, displaced=0)
             srv.append(_rj(tk + SRV_AXIS, leg0, 0))
     # the injector's stamps
     calls = [("c2s", "cli%d" % leg)] if direction == "c2s" else [("s2c", "srv%d" % leg)] if direction == "s2c" else [("c2s", "cli%d" % leg), ("s2c", "srv%d" % leg)]
@@ -218,6 +240,8 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
         blk = ["[BLACKOUT] ABORT no-warmup-line"]
     if "nostamps" in d:
         blk = []
+    if "c" in death:      # the engine's own death-verdict line (the scorer's phase reads it with the injector's restore stamp)
+        cli.append(datetime.datetime.fromtimestamp(W0 + death["c"], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ") + "  WARN raptorpath::scheduler: path timed out \u2014 marking inactive path_id=0")
     summ = ('{"bytes":82500000,"dnf":1,"hint":"%s","proto":"rp-native","runs":1,"summary":true}' if "dnf" in d else
             '{"bytes":82500000,"dnf":0,"hint":"%s","max_s":%s,"mean_mbps":5.9,"mean_s":%s,"median_s":%s,"min_s":%s,"proto":"rp-native","runs":1,"stdev_s":0.0,"summary":true}')
     hint = pr.STAGE_HINT[stage]
@@ -236,3 +260,71 @@ def make_row(stage, arm, seed="101", defects=(), onset=20.0, dur=None, direction
         cli = [ln for ln in cli if '"summary"' not in ln and '"seconds":' not in ln or "warmup" in ln]
     return {"drv": "\n".join(drv) + "\n", "cli": "\n".join(cli) + "\n", "srv": "\n".join(srv) + "\n", "blk": "\n".join(blk) + "\n", "rc": 127 if "rc127" in d else (1 if ("rcfail" in d or "died" in d or "diedin" in d or "early" in d or "early2" in d) else 0),
             "onset": onset, "restore": restore, "death": death, "back": back}
+
+
+def _span(t, rsat, tsend=False, x=1200):
+    """A client `[SPAN]` line (emit_source.rs): the gauges before ` rsat=` and, on the T-send build, ` tsend=x<x>/h<H ms>/s<8 SRTT ms>` before it."""
+    ts = f" tsend=x{x}/h200/s160" if tsend else ""
+    return (f"[SPAN] t={t:.1f}s ack=0 win=[0,0] wsize=0 a_star=None delta=None owed=0.00 rr=0.000 debt=0.00 retx_buf=0{ts} rsat={rsat:.4f} rlaw=1 pfec=0.0100")
+
+
+R_GOODPUT = {"BL": 80.0, "M": 79.5, "S": 80.0, "SL": 80.0}      # Mbit/s per arm: the clean stage R row (S against BL 1.0, S against M 1.006)
+R_CPU_GB = {"BL": 100.0, "M": 105.0, "S": 110.0, "SL": 105.0}  # client CPU seconds per GB (S against M 1.048)
+R_DIAG_COUNT = 40
+
+
+def make_row_r(arm, seed="101", defects=(), rep=1, goodput=None, cpu_gb=None):
+    """A stage R row (plan_rejoin R: c2-100, Realtime, 100 MB, no pacing, no blackout): the client's [GATES] line, controller echo, [DIAG] ticks (cum= the source / coded / acked counters, the start-up ratio
+    cod/src over t <= 2 s is 0.1), [HOFF] on a gate-on arm, [SPAN] every 0.5 s (rsat < 1 and, on S / SL, the T-send gauge from the first line; M / BL: rsat stays 1 until 4 s and no gauge), the summary with the
+    goodput and the driver's CPU line. Defects: cpuhigh (client CPU 140 s/GB), rslow (S at 0.7 of its goodput), dnf (no summary, rc 1), notsend / latersat / lateTsend (S / SL witness voids), tsendleak (M / BL prints the gauge), gateleak, ccleak, srvgateleak, nogates,
+    nohoff, fsover (gate-on arm), rc127, nodiag."""
+    import plan_rejoin as pr
+    d = set(defects)
+    seat = pr.arm_seat(arm)
+    legacy = pr.arm_gate(arm)
+    gate = pr.GATE_ARM if legacy else pr.GATE_DEFAULT
+    gp = (R_GOODPUT[arm] if goodput is None else goodput) * (0.7 if ("rslow" in d and arm == "S") else 1.0)
+    secs = round(100e6 * 8 / (gp * 1e6), 3)
+    cc_line = STOCK_LINE if legacy else BRS_LINE
+    cli = ['{"seconds":0.01,"warmup":true}']
+    srv = []
+    cli.insert(0, (BRS_LINE if legacy else STOCK_LINE) if "ccleak" in d else cc_line)
+    srv.append(cc_line)
+    if "nogates" not in d:
+        cli.insert(0, _gates(("1" if gate == "0" else "0") if "gateleak" in d else gate).replace(" RWM_PERF_RATE_MBIT=6", ""))
+        srv.insert(0, _gates(("1" if gate == "0" else "0") if "srvgateleak" in d else gate).replace(" RWM_PERF_RATE_MBIT=6", ""))
+    end = secs if "dnf" not in d else 12.0
+    n_tk = int(end / CLI_DT)
+    sym_per_tick = 100
+    if "nodiag" not in d:
+        for k in range(1, n_tk + 1):
+            tk = round(CLI_DT * k, 3)
+            src_tot = sym_per_tick * k
+            cod_tot = int(src_tot * 0.1)
+            cli.append(_diag(tk, 100, 1000, 700.0, 0, 1, 1).replace("cum=1000/0/1000", f"cum={src_tot}/{cod_tot}/{src_tot}"))
+            if not legacy and "nohoff" not in d and k % 5 == 0:
+                cli.append(_hoff(tk, fs_over=3 if "fsover" in d else 0))
+    # the [SPAN] lines: printed every > 0.5 s from the first sender tick (0.6 s on): 0.6, 1.1, 1.6, ...
+    has_gauge = seat == "S" and "notsend" not in d
+    leak = "tsendleak" in d and seat != "S"
+    t_sp = 0.6
+    while t_sp < end:
+        sat_t = 2.0 if "latersat" in d else 0.0
+        if seat == "S":
+            rsat = 0.4 if t_sp >= sat_t else 1.0
+        else:
+            rsat = 1.0 if t_sp < 4.0 else 0.9      # M / BL: the rate law saturates late (>= 3.5 s)
+        x = 0 if (has_gauge and "lateTsend" in d and t_sp < 2.0) else 1200
+        cli.append(_span(t_sp, rsat, tsend=has_gauge or leak, x=x))
+        t_sp = round(t_sp + 0.5, 1)
+    if "dnf" in d:
+        cli += ['{"dnf":true}', '{"bytes":100000000,"dnf":1,"hint":"realtime","proto":"rp-native","runs":1,"summary":true}']
+        drv = ['{"bytes":100000000,"dnf":1,"hint":"realtime","proto":"rp-native","runs":1,"summary":true}']
+    else:
+        run_line = '{"bytes":100000000,"hint":"realtime","mbps":%.3f,"proto":"rp-native","run":1,"seconds":%s}' % (gp, secs)
+        s_line = ('{"bytes":100000000,"dnf":0,"hint":"realtime","max_s":%s,"mean_mbps":%.3f,"mean_s":%s,"median_s":%s,"min_s":%s,"proto":"rp-native","runs":1,"stdev_s":0.0,"summary":true}' % (secs, gp, secs, secs, secs))
+        cli += [run_line, s_line]
+        drv = [s_line]
+    cpu = (140.0 if "cpuhigh" in d else (R_CPU_GB[arm] if cpu_gb is None else cpu_gb)) * 0.1      # cpuhigh: the client burns 140 s per GB (1.4 x BL)
+    drv.append(f"    CPU: CPUSRV=8.20s CPUCLI={cpu:.2f}s (srv=decoder cli=sender; whole-invocation incl warmup)")
+    return {"drv": chr(10).join(drv) + chr(10), "cli": chr(10).join(cli) + chr(10), "srv": chr(10).join(srv) + chr(10), "blk": "", "rc": 127 if "rc127" in d else (1 if "dnf" in d else 0), "secs": secs}
