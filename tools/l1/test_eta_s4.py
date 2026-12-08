@@ -15,6 +15,7 @@ inflate `n` and could turn a degenerate range into a spurious "spread". The
 rule is that a `final=1` point SUPERSEDES the cadence points of the same key
 and a ledger with no `final=` field parses exactly as before.
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 import tempfile

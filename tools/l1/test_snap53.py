@@ -5,6 +5,7 @@ with its red case first), the plan table, the arm witnesses, the rank-sum report
 
 The end-to-end path through loopdiag_run_all.sh runs in test_stubrun.py; this file needs no ledger fixture (the lines below are copied from
 docs/l1-raw/s52/rep52-diag-ld.tgz, row c8-100@def-CAND-s42-r1, and from dup-diag's snapv_line_format_is_pinned)."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import copy
 import io
 import json

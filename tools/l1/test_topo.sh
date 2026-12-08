@@ -1,4 +1,5 @@
 #!/bin/bash
+for _v in $(compgen -e | grep -E '^(LD_BIN_SHA_|LD_BIN_PREBUILT_|LD_PIN_|LD_RUN_|LD_REHEARS|LD_HARD$|LD_PLAN$|LD_OB_REG$|LD_PRIOR_TOOLS$|LD_MACHINE$)'); do unset "$_v"; done  # Amendment 1: no launch env leaks into a test (hermetic.py is the python twin)
 # Local gate for topo_quad.sh and topo_dual.sh — runs each topology script
 # against stub `ip`/`tc`/`sysctl`/`ping` binaries and asserts on the exact
 # command stream it would have issued. No root, no namespaces, no VM, no

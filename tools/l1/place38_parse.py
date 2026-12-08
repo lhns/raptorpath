@@ -600,6 +600,11 @@ import plan63  # noqa: E402
 for _a63 in plan63.all_arms():
     sp.ARM_SPEC.setdefault(_a63, ("window", "Rlc", "realtime", "ACTIVE"))
     AFAM.setdefault(_a63, "BASE" if _a63.startswith("C") else "CAND")
+# ── status 68 (the hand-off gate, step 1): arms <B|R|G><cell code> (plan68.py); B runs the BASE seat's binary, R / G the CAND seat's; the carrier hint is the cell's ──
+import plan68  # noqa: E402
+for _a68 in plan68.all_arms():
+    sp.ARM_SPEC.setdefault(_a68, ("window", "Rlc", plan68.arm_hint(_a68), "ACTIVE"))
+    AFAM.setdefault(_a68, plan68.seat_of(_a68))
 # ── status 51, block 51 (plan 51): H-B .. I4 (plan51.py's arm names); each arm's carrier hint is its ARM_SPEC[arm][2] (the pipe-echo witness), the 4th field is the estimator-cadence echo ──
 import plan51  # noqa: E402
 for _a51 in plan51.all_arms():
@@ -828,7 +833,8 @@ def idle_decay(diag):
 def base_promoted():
     """BASE is main's binary. Main before `85c2295` (the historical pin 4926822) has no wire gauges; any later main
     (LD_BASE_SHA set to another sha, status 49 / 48b) carries the ADR-0073 promotion and prints them, like CAND."""
-    if os.environ.get("LD_PLAN") in ("64", "65"):
+    if os.environ.get("LD_PLAN") in ("64", "65", "68", "68r", "68s", "68t", "68u", "68v"):
+        # Status 68: BASE is main plus the [HOFF] gauge commit (4b245251), after the promotion; its seat is pinned by binary sha (LD_BIN_SHA_CONTROL), so the plan-68 rehearsal's BASE smoke row read WITNESS-FAIL (wire-gauges-on-BK2) without this.
         # Status 64 / 65 stage R: BASE is main before F2, i.e. AFTER the ADR-0073 promotion, by construction (their seats are pinned by binary sha, not by LD_BASE_SHA). Plan 64's launch happened to carry LD_BASE_SHA (main at launch);
         # plan 65 has none (a stage-R-only launch on prebuilt binaries), so without this line the historical-pin default read the promoted BASE's wire gauges as a violation (WITNESS-FAIL on every RB row).
         return True
@@ -977,6 +983,10 @@ def make_row(cell, arm, seed, rep, rc, wall_s, drv, cli, srv, cotenant=0, sha=No
         # Status 67, stage G1 / G2: plan 41d plus the seat's row witnesses (g1: the c8 gauge prints on S1 and on no B0 row; g2: pslot on S2, taper = 0, rr = 0 on every row); S06-FAIL (taper > 0 on an S2 row) is never replaced (s67_score.g_status).
         import s67_score
         p.extend(s67_score.g_row(row, arm, cli, srv, drv, sha, os.environ.get("LD_SHA"), os.environ.get("LD_SHA_BASE"), os.environ["LD_WITNESS67"]))
+    if os.environ.get("LD_PLAN") == "41d" and os.environ.get("LD_WITNESS69") in ("g1", "g2", "g3"):
+        # Status 69, stages G1 / G2: plan 41d plus the controller / gate / inert / null-clause witnesses (the 41d status stays WITNESS-FAIL; the registered label rides in row["void69"]); fs_over > 0 is row["stop69"], never a void.
+        import s69_score
+        p.extend(s69_score.g_row(row, arm, cli, srv, drv, sha, os.environ.get("LD_SHA"), os.environ.get("LD_SHA_BASE"), os.environ["LD_WITNESS69"]))
     if os.environ.get("LD_PLAN") in ("64", "65"):      # plan 65 is plan 64's stage R (status 65)
         # Status 64, stage R (Realtime at rho = 1): the pipe-echo witness, rho on both ends, the seat's binary and the F2 reading; the labels are applied at the end (plan64.rt_status).
         p.extend(plan64.rt_row(row, arm, cli, srv, drv, sha, os.environ.get("LD_SHA"), os.environ.get("LD_SHA_BASE")))
@@ -1124,6 +1134,20 @@ def make_row(cell, arm, seed, rep, rc, wall_s, drv, cli, srv, cotenant=0, sha=No
             row["t63"] = plan63.row_metrics(cli, srv, drv)
         except Exception as e:      # a reported readout never voids a row
             row["t63"], row["t63_error"] = None, f"{type(e).__name__}: {e}"
+    if os.environ.get("LD_PLAN") in ("68", "68r", "68s", "68t", "68u", "68v"):
+        # Status 68: only the seat's binary (and a paced cell's pacing echo) can void a row (plan68.row_problems); the gate token, the [HOFF] gauges and every readout are READINGS (s68_report.py): a failing GATE row is STOP68, never a void.
+        import s68_report
+        p.extend(plan68.row_problems(cell, arm, cli, srv, sha, os.environ.get("LD_SHA"), os.environ.get("LD_SHA_BASE")))
+        if (row.get("pipe_cli") == ["window", "Rlc", "realtime"] and row.get("pipe_srv") == ["window", "Rlc", "realtime"]
+                and any(REALTIME_ECHO59 in ln for ln in cli) and any(REALTIME_ECHO59 in ln for ln in srv) and "window-line-missing-on-window" in row["problems"]):
+            row["problems"].remove("window-line-missing-on-window")
+            if row["status"] == "WITNESS-FAIL" and not row["problems"]:
+                row["status"] = "LIVE"
+        row["sha_checked"] = bool(sha) and bool(os.environ.get("LD_SHA")) and bool(os.environ.get("LD_SHA_BASE"))
+        try:
+            row["t68"] = s68_report.row_metrics(cli, srv, drv, row.get("bytes"), cell, arm, row.get("mbps"), row=row)
+        except Exception as e:      # a reported readout never voids a row
+            row["t68"], row["t68_error"] = None, f"{type(e).__name__}: {e}"
     f2_why = lc.f2_void(list(cli) + list(srv) + list(drv)) if os.environ.get("LD_PLAN") in ("51", "51e") else None
     row["problems"].extend(p)
     if p and row["status"] == "LIVE":

@@ -9,6 +9,7 @@ of the engine's format strings; the emission-batching echo is net/mod.rs's.
 Scoring is exercised on hand-built ledgers whose verdicts are known in
 advance (absolute checks of every clause and constant, not ordinal ones).
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import io
 import json
 import os

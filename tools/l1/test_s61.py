@@ -9,6 +9,7 @@
   6. c2's frozen inputs reproduce s61pred.out (rho_2 0.797 [0.780, 0.825], W->0 0.877 [0.858, 0.908], Delta 0.085, X_own 10.66), and (host only: skipped without docs/l1-raw/s60 and r68allow.py) are recomputed from the tgz;
   7. row_extras on a gauge log, and the scorer end to end on synthetic ledgers with a KNOWN answer (AGREES, DISAGREES, a moved floor pool, CONTROL-MOVED, UNSCOREABLE-N).
 Run: python3 test_s61.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

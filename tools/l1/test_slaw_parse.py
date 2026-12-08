@@ -7,6 +7,7 @@ K + 2 windows (K = 8), captured with `cargo test ... render_window_two_legs
 -- --nocapture`. The expectations below are read off its construction (20
 samples per window per leg, leg 0 at 3000 us + 20j, leg 1 at 6000 us + 20j).
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

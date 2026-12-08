@@ -11,6 +11,7 @@ the perf JSON perf.rs; the crown rep tail_matrix.sh `run_arm`). Scoring
 is exercised on hand-built ledgers whose verdicts are known in advance: an
 absolute check of every rule constant, not an ordinal one.
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import io
 import json
 import os
