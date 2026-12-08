@@ -4,7 +4,7 @@
 
 One change per session (CLAUDE.md, 2026-12-08). Form: `guard-offbulk.md` (offbulk-v2), **identity variant** (§3.5) for decisions, with the CPU clauses read one-sided because CPU is what this change should move. Plan and order: `vm-guards-after-flip.md`.
 
-**Status: registered at the freeze commit (tag `cpu-frozen`).** No VM contact before it. Any change from here is an amendment committed before the session.
+**Status: FROZEN (2026-12-08), tag `cpu-frozen`.** No VM contact before it. Any change from here is an amendment committed before the session.
 
 ## 0. Short answer
 
