@@ -1,8 +1,8 @@
-# VM guard: the zero-behaviour cleanup (segment A) on main (registration DRAFT, 2026-12-08)
+# VM guard: the zero-behaviour cleanup (segment A) on main (registration FROZEN, 2026-12-08)
 
 One change per session (CLAUDE.md, 2026-12-08). Form: `guard-offbulk.md` (offbulk-v2), **identity variant** (§3.5). Order: `vm-guards-after-flip.md` (first).
 
-**Status: DRAFT, not registered.** No VM contact.
+**Status: FROZEN (2026-12-08), after review `rvb2` and its fixes.** No VM contact before this commit. Any change from here is an amendment committed before the session.
 
 ## 0. Short answer
 
