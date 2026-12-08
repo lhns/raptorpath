@@ -545,11 +545,22 @@ fn cap_series(r: &ChildRun) -> Vec<(u64, u64)> {
     out
 }
 
+/// The datagrams a dead attempt sends before its release at T_a (paper §5.12 B_dead): its Initial, two probes per
+/// PTO round j at PTO₀·(2^j − 1) < T_a with PTO₀ = 3·rtt0, and the padded close-only Initial at its release.
+fn dead_attempt_dgrams(rtt0_us: u64) -> u64 {
+    let (pto0, t_a) = (3 * rtt0_us, T_A_MS * 1000);
+    let rounds = (1..).take_while(|j| pto0 * ((1u64 << j) - 1) < t_a).count() as u64;
+    2 + 2 * rounds
+}
+
+/// The dialling end's last `[RJ]` token for leg 0 (the one with attempts).
+fn client_rj(r: &ChildRun) -> std::collections::BTreeMap<String, u64> {
+    rj_tokens(r).into_iter().filter(|t| t.get("attempts").is_some_and(|&a| a >= 1)).last().expect("no [RJ] token with attempts")
+}
+
 /// T4's attempt half: attempts on leg 0 are at most ceil((t_e - t_death)/T_a) + 1, none on leg 1, and the
-/// client's rejoin bytes stay within 3 600 B per attempt period plus one completed handshake. `rj_tx` counts 1 200 B per
-/// attempt and the bytes of connections that reached 1-RTT, not a dead attempt's probes, so this bound cannot see the
-/// probe rounds; with the leg's rtt0 an attempt sends up to 1 + 2·⌊log₂(T_a/3·rtt0 + 1)⌋ datagrams (paper §5.12
-/// B_dead; `leg-rejoin-owner-loop.md` §3.9: unmeasured, a gauge is owed).
+/// client's handshake bytes (`[RJ]` `hs_tx`) stay within B_dead's datagrams per attempt at the leg's rtt0 (each at
+/// most the 1 350 B MTU floor) plus one completed handshake.
 #[test]
 fn t4_attempt_half_attempts_and_bytes_are_bounded() {
     let r = Cell::new(2, 47_610).black(0, "c2s", T_B, 20.0).run();
@@ -563,13 +574,18 @@ fn t4_attempt_half_attempts_and_bytes_are_bounded() {
     assert!(last.u("att") >= 1, "no attempt on the dead leg: {last:?}");
     assert!(last.u("att") <= max_att, "{} attempts, bound {max_att}", last.u("att"));
     assert_eq!(ticks(&r, "c", 1).last().unwrap().u("att"), 0, "attempts on the live leg");
-    let bound = 3_600 * ((t_e - death_ms) / T_A_MS + 1 + 1) + 6_000;
-    assert!(last.u("rj_tx") <= bound, "client rejoin bytes {} > {bound}", last.u("rj_tx"));
+    let k = client_rj(&r);
+    let d = dead_attempt_dgrams(k["hs_rtt0"]);
+    let hs_tx = k.get("hs_tx").copied().unwrap_or(0);
+    let bound = k["attempts"] * d * 1_350 + 6_000;
+    println!("[T4] attempts={} hs_rtt0={} d={d} hs_tx={hs_tx} bound={bound}", k["attempts"], k["hs_rtt0"]);
+    assert!(hs_tx >= 1_200, "no handshake byte counted for {} attempts: {k:?}", k["attempts"]);
+    assert!(hs_tx <= bound, "client handshake bytes {hs_tx} > {bound}: {k:?}");
 }
 
 /// T9: leg 0's RTT is 2.5 s (above T_a) from the outage's end: every attempt is abandoned with nothing
-/// heard, one pending at a time, at most 1 800 B/s of `rj_tx` (which, as in T4, does not count a dead attempt's
-/// probes; B_dead at the leg's rtt0 is higher and unmeasured), and the session lives on leg 1.
+/// heard, one pending at a time, and the session lives on leg 1. B_dead, both ways: every released attempt sent
+/// its `dead_attempt_dgrams` padded datagrams (≥ 1 200 B each), the pending one at most as many (≤ 1 350 B each).
 #[test]
 fn t9_rtt_above_the_attempt_period_keeps_the_leg_dead() {
     let r = Cell::new(2, 47_620).black(0, "c2s", T_B, 40.0).env("SIM_DELAY0", format!("{};1250", T_B + 40.0)).run();
@@ -580,8 +596,12 @@ fn t9_rtt_above_the_attempt_period_keeps_the_leg_dead() {
     assert_eq!(last.u("completed"), 0, "{last:?}");
     assert!(last.u("abandoned") + 1 >= last.u("att"), "more than one attempt pending: {last:?}");
     assert_eq!(last.u("revivals"), 0, "{last:?}");
-    let secs = last.u("v_ms") / 1000;
-    assert!(last.u("rj_tx") <= 1_800 * secs, "rejoin bytes {} over {secs} s", last.u("rj_tx"));
+    let k = client_rj(&r);
+    let d = dead_attempt_dgrams(k["hs_rtt0"]);
+    let hs_tx = k.get("hs_tx").copied().unwrap_or(0);
+    let (lo, hi) = (k["abandoned"] * d * 1_200, k["attempts"] * d * 1_350);
+    println!("[T9] attempts={} abandoned={} hs_rtt0={} d={d} hs_tx={hs_tx} per_attempt={:.2} dgrams of 1200 B", k["attempts"], k["abandoned"], k["hs_rtt0"], hs_tx as f64 / 1_200.0 / k["attempts"].max(1) as f64);
+    assert!(hs_tx >= lo && hs_tx <= hi, "client handshake bytes {hs_tx} outside B_dead's [{lo}, {hi}]: {k:?}");
 }
 
 /// T10 (the zero-proof stranger; the wrong and replayed proofs are the unit and loopback tests of the server decision): a second client dials
