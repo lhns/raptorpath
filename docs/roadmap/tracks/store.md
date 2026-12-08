@@ -84,6 +84,7 @@ flowchart TB
     store_fix_holding_time[/"○ Store limit from the<br/>right holding time"/]
     store_defect_stalled_leg_holds_store>"⚠ Stalled live leg<br/>holds the store"]
     store_pool_n3["⛔ Store pool at three<br/>paths"]
+    store_defect_anchor_noise>"⚠ Store cap anchor<br/>reads noise"]
     store_sack_flowctl ~~~ store_reasm_bdp
     store_sack_prune ~~~ store_src_bp
     store_sack_prune ~~~ store_xn_pool
@@ -170,7 +171,7 @@ flowchart TB
     store_delta_seat ~~~ store_fix_holding_time
     store_s48c_session ~~~ store_defect_stalled_leg_holds_store
     store_fix_allowance_inputs ~~~ store_pool_n3
-    store_fix_holding_time ~~~ store_pool_n3
+    store_fix_holding_time ~~~ store_defect_anchor_noise
     store_sack_prune -.-> store_sack_release
     store_sack_flowctl --> store_reasm_bdp
     store_src_bp -.-> store_percap_family
@@ -258,7 +259,7 @@ flowchart TB
     class store_deadwall_modehunt,store_cap_law_cluster,store_input_search,store_s36_dispersion,store_s40_p90,store_s42_engine_path,store_engine_form,store_s43b_retuned,store_w1_who_limits,store_s54_budget,store_s56_sweep,store_s57a_burst,store_s57b_c1d,store_law_r67,store_count_rule unrated
     class store_delta_cap vsucc
     class store_user_u1u3,store_user_jitter_sweep decided
-    class store_defect_cap_constant,store_defect_stalled_leg_holds_store finding
+    class store_defect_cap_constant,store_defect_stalled_leg_holds_store,store_defect_anchor_noise finding
     class store_law_derivation inprog
     class store_slaw_gauge waiting
     class store_sampler_design,store_fix_allowance_inputs,store_fix_holding_time next
@@ -346,6 +347,7 @@ flowchart TB
 | `store-fix-holding-time` | Store limit from the right holding time | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `store-defect-stalled-leg-holds-store` | Stalled live leg holds the store | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `store-pool-n3` | Store pool at three paths | research | vm | blocked | unrated |  |  | store-fix-maxbw-minrtt |  |  |  |  |
+| `store-defect-anchor-noise` | Store cap anchor reads noise | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -426,6 +428,7 @@ flowchart TB
 | `store-fix-holding-time` | Store limit from the right holding time |  |  | The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01 2026-12-02: 2026-12-02 docs/derivations/store-holding-time.md: cap = clamp((1+q)*sum lambda_i*R_i, 10, N*pool). Against the stored static knees (plans 56, 60), even the oracle loop top lands c2 at its 0.95 point, c8 at 0.80 of the knee (goodput 0.91), c1s at 0.56; Little's law says the time must be 1.12x (c2), 1.30-1.56x (c8) and 4.7x (c1s) the top. Missing terms: c8's two-path coupling and c1s's receiver term. The drained-round loop maximum is not available on main (quinn BBR's ProbeRtt runs on the over-read window; app-limited quinn skips it). Next: derive the c8 coupling term. 2026-12-02: 2026-12-02 docs/derivations/store-coupling.md: c8's extra store is placement's spill queue on the fast leg (per-leg Little closes; placement's softmax at T = 0.15 predicts the slow-leg share 0.73-1.14x). Root cause: placement's water-filling term reads Copa's cwnd (2 400-11 000 against a 248-symbol pipe), so it is ~0 and T alone splits the load (ledger K05, K06). A store form funding that queue lands c8 at 0.986 but only while K05 stays dishonest. Status: diagnosed from stored maps, one asymmetric cell, unreviewed. Funding the queue in the store is rejected (it would fit a law to a defect). An honest placement window is recommended, but input fix versus a placement-law change is not yet decidable (two mechanisms land within 2 % at c8). Review running; registered decider: c8 static maps across RWM_PLACE_T. 2026-12-02: 2026-12-02 Fable review: holding-time doc stands with corrections (section 27's rate failure predates the app-limited fix and read pacing_rate; c2's fit is partly the residual funded by q; c8's 0.95 point to reconcile). Corrections running on store-holding-fix and store-coupling-fix. A post-fix re-run of the bbr_rs rate test is added to the c8 VM session. 2026-12-03: 2026-12-03 c8-delay-law section 4.1: at the c8 landing the store has no room above in-flight; measured D 0.04-0.09 s at a source-rate price of -14 to -2.4 % (pools 112-256); consistent with store-law.md section 4.4's about 0.14 s at C 512-768 (rows read 0.089 and 0.166 s). |  |  |  |  |
 | `store-defect-stalled-leg-holds-store` | Stalled live leg holds the store |  |  | During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped. | From leg-liveness section 4.5 (2026-12-03). 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket). |  |  |  |  |
 | `store-pool-n3` | Store pool at three paths |  |  | The 2048-symbols-per-path store ceiling was only ever measured with two paths; check whether it still holds with three and four paths. | Owner (2026-12-07): 'maybe it doesnt hold anymore with more than 2 paths though'. The ceiling is N x 2048, from one July sweep at c7 (N = 2). Measure goodput and in-order delay against the pool (1024, 2048, 4096 per path) at N = 3 and N = 4 on the current default, off-Bulk stages included, with the cap's bind fraction gauged. Also cite the 20-gap report horizon (store-law.md:1529), which already puts the old-hole edge below N x 2048 at c8. Batch with the next store-law VM session. |  |  |  |  |
+| `store-defect-anchor-noise` | Store cap anchor reads noise |  |  | On paced traffic the store limit's input is a held peak of noisy samples, so the limit swings without reason. | From the R2 rehearsal (scratchpad rvr2o2): on paced app-limited rows the store-cap anchor (max_bw, windowed max of ACK-batch rates, app-limited admitted only above the max) is a held extreme: the untouched leg's term swings 0.79-1.53 across rows while carrying about 1.5-1.9 k sym/s against 11-36 k read. Degenerate over its operating range (MEASUREMENT DISCIPLINE 17/18): owes a ledger verdict. BASE behaviour. ledger: E03, E04 |  |  |  |  |
 
 ### Folded items per node
 

@@ -12116,7 +12116,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after its own declared idle timeout, with the tests of leg-liveness section 8.6 (T1-T14) and the six build commits of leg-rejoin-owner-loop.md.'
-  notes: 'Blocked on ADR-0085 acceptance (with its version-bump sequencing), the paper paragraph, and a reconnect-loop design review. 2026-12-03: 2026-12-03: unblocked. ADR-0085 accepted, paper §5.12 merged, owner loop designed (leg-rejoin-owner-loop.md). Build order: commits 1 (client idle-timeout option, T_end) and 3 (seams, [LIVE] with the n_live = 0 gauge) first, then 2, 4 (wire + its registered distributional criterion), 5, 6. Priority lowered: the sim''s frequent leg deaths are a clock artifact (cc-defect-quinn-bhat-low); the fix is for real outages over 30 s. 2026-12-03: 2026-12-03: rejoin-build 4ef93be2 (main merged, CI green): Fable''s 11 review items and the second-round changes done. Screen REFUTED by P4 alone (pooled dwell 6.25 s > 6 s): structural accept-first wait (server silent at its verdict, client runs out H then dials); extra H accepted this round, no wire signal; return time derived per side (leg-liveness.md 8.1, paper 5.12: dialler <= T_a + 2 RTT, acceptor H + tick + 2 RTT). P3 holds (main 5/12 events never return, candidate 0/12), P7 holds (+21.9 %), P8 0/14. Main-with-seams vs main 200/200 identical. Next: identity rerun on the merged head, VM netem blackout harness, rejoin VM guard registration (stages O2, O2s, O1s, T; arms B, padded-v10 X reported, S scored). 2026-12-05: Leg rejoin (ADR-0085, wire v11) is merged onto the flipped default as rejoin-on-flip (engine src = 17c10fbe, head 9771524b, CI green). Without rejoin the new default dies on a one-way c2s outage of about 20.4-30 s at N = 1 (peer''s 30 s idle timeout; bbr_rs''s honest window fills and PTO backs off; no rate-model defect); with rejoin every sim cell returns in about 45 ms. Host identity against a wire-matched BASE is 50/50 on Bulk and Realtime. The VM guard (rehearsal, session A identity incl. stage G as obG, session B outage stages T/O2/O2s/O1s/O1v, session E at rho < 1, 36 499 s worst) runs from this one tree; Fable''s review blockers are fixed host-side (O1s c2s witness at D = 8 with an onset-phase sweep, machine-aware repair witness, machine-echo voids, fs_over stop, unpinned default machine, SG = real legacy override). G1 rule 16 stays reported (no bound in the repo). Not covered: rho < 1 against legacy (B and S both flipped). The flip and rejoin merge together on a pass. 2026-12-05: Registration frozen at tag rejoin-guard-frozen (rejoin-on-flip 3adabc4d) after two Fable reviews. Label PASS only if sessions A, B and E all pass (E: the only VM rows of the gate at rho < 1). VM order: core rehearsal (E fixture), rejoin-2 rehearsal, A, E, B; 36 899 s worst over four sessions, each under 5 h. BASE accbe909 (default-flip), CAND 17c10fbe. 2026-12-05: OWNER RULING (2026-12-05), merge rule for the rejoin guard (flip plus rejoin): merge unless any clause in any session reads REFUTED, provided the owner''s four promotion lines still hold (CPU <= +12 %/GB, Realtime goodput >= 0.95 of main, every run finishes, no collapse). NOT SHOWN, UNKNOWN, GUARD-BLIND and a CPU-only NOT-IDENTICAL within the 12 % line do not block; each is recorded as an open item to re-test. Moves of main that touch only docs/roadmap do not trigger the registration''s re-merge rule (§11). Session order R1, R2, B, A, E (Fable: B is the only session that can refute the reason for bundling). R1 passed (BASE c83829e6, CAND bcfcf1fb); R2''s first launch aborted in its parser tests (the exported LD_BIN_SHA_B/S leak into test_plan_rejoin''s stub cases), no rows ran; relaunch without those exports, shas checked against R1 by hand. 2026-12-05: Amendment 1 (rejoin-guard-frozen-a1, 58e9a074): parser tests hermetic (the launch env leaked into the stub cases and aborted the first R2). Core rehearsal R1b PASS (BASE c83829e6, CAND bcfcf1fb). R2 failed its o2 smoke on the cap clause (SR1 0.82 vs 0.95): Fable found no engine defect; the shortfall is the never-blacked-out leg''s windowed-max anchor (0.79-1.53 across rows; BASE without rejoin 0.87; the cap never binds) and the sim basis T3 is vacuous. SR99''s DNF is rho = 0.99 abandonment (99.91 % delivered; rejoin worked; BASE also DNF at rho < 1). Amendment 2 (rejoin-guard-frozen-a2, 3ca34432): cap clause reported, structural cap readings reported, budgets re-priced (tools tests 2 400 s, SR99 at 200 s; B worst 12 527 s, offset 14 400 s; total 39 329 s). Session A running from a1; then R2 and B from a2, then E from a1. Ledger items: T3''s cap assertion vacuous; the store-cap anchor on paced app-limited rows is a held max of sample noise (degenerate law, BASE behaviour, verdict owed). 2026-12-07: Session B (a2) REFUTED, flip+rejoin NOT merged: return late at O2 (2/12) and O1v (4/6), O1v swap (1/6), O1s s2c deaths (1/6); every row completed, no voids. Fable (scratchpad rvB): the return failures are a real defect: the dialler releases attempt k and starts k+1 in one tick; k''s CONNECTION_CLOSE (padded 1 200 B Initial) becomes a new Incoming at the server that displaces the pending candidate, the real attempt is refused and the client waits T_a = 2 s (same on the legacy arm; the sim''s FIFO single-thread link cannot show it). The swap and deaths failures are registration errors (return by revival; O1s s2c at D = 2H unswept). fs_over stops at N = 1 come from the store cap jumping to the boot cap 128 when the last leg dies (path-count step, ships with the flip). O1v B rows survived on the VM (margin 0.4-2.7 s). Session A: GUARD-VERDICT-PARTIAL IDENTICAL, all gates pass. Next: engine fix (server keeps a bounded candidate set; continuous N = 1 cap) on rejoin-fix2, fresh registration, session B re-run batched with T-send. 2026-12-07: 2026-12-07: identity 150/150 re-verified with fresh per-commit builds (sim binaries differ; rows byte-identical; Realtime rows end at virtual_limit in both arms). Registration 2 (rejoin-fix3) in its review round: M (rejoin-fix2) scored on its own rows for the flip+rejoin merge, S-prime (+ T-send) for T-send. Next batch (batch2-stack: bbr-gate-cleanup, sender-fixes, recv-cleanup, inflight) being prepared host-side to launch right after. 2026-12-07: 2026-12-07: registration 2 frozen (rejoin-guard2-frozen a536c270, then Amendment 1 rejoin-guard2-frozen-a1 1e53fcf4). Rehearsal rj3r failed at the O1s c2s smoke (S-prime s715: client death, server back 7.32 s): Fable (scratchpad rvrj3r) found the 2.52 s bound mispriced: the old connection returns on the first quinn PTO rung after the restore, which lands only if the window fill time exceeds about 2-3 s, else the client learns of the server''s death only through 6 s of heartbeat silence and then dials (31 ms). Not jitter, not T-send; M at the same onset passed. Amendment 1: server back within H + T_back_bound (8.52 s), client read from its own death, route reported per seat with an ASK tripwire. LIVENESS DESIGN LIMIT (owner-facing): at N = 1 a one-way c2s outage can leave the leg down about 5-6 s after the restore, because the server cannot signal its death to the client. Next-batch finding: batch2 segment D (receiver reorder span bound) wedges a rho < 1 transfer after a 40 s outage (refused symbols never re-sent); dropped from batch 2. 2026-12-08: 2026-12-08: rejoin-3 session REFUTED: REJOINFINAL o1v arm=M REFUTED (M s534 r2: return); TSENDFINAL stage r REFUTED (S/BL 0.976 < 0.98, 4/12 groups). All promotion lines hold on M and S (client CPU M/BL 0.91, Realtime goodput M/BL 0.964). Every rejoin row completed; the flip-alone arm B dropped 1 of 3 o1v rows (s859, died 45.2 s after onset). OWNER DECISION 2026-12-08: merge the flip alone now (ADR-0086, known limits recorded), fix rejoin afterwards on its own guard with B = main. T-send stays unmerged (refuted against 0.98; +1.3 %, clears 0.95): owner question later.'
+  notes: 'Blocked on ADR-0085 acceptance (with its version-bump sequencing), the paper paragraph, and a reconnect-loop design review. 2026-12-03: 2026-12-03: unblocked. ADR-0085 accepted, paper §5.12 merged, owner loop designed (leg-rejoin-owner-loop.md). Build order: commits 1 (client idle-timeout option, T_end) and 3 (seams, [LIVE] with the n_live = 0 gauge) first, then 2, 4 (wire + its registered distributional criterion), 5, 6. Priority lowered: the sim''s frequent leg deaths are a clock artifact (cc-defect-quinn-bhat-low); the fix is for real outages over 30 s. 2026-12-03: 2026-12-03: rejoin-build 4ef93be2 (main merged, CI green): Fable''s 11 review items and the second-round changes done. Screen REFUTED by P4 alone (pooled dwell 6.25 s > 6 s): structural accept-first wait (server silent at its verdict, client runs out H then dials); extra H accepted this round, no wire signal; return time derived per side (leg-liveness.md 8.1, paper 5.12: dialler <= T_a + 2 RTT, acceptor H + tick + 2 RTT). P3 holds (main 5/12 events never return, candidate 0/12), P7 holds (+21.9 %), P8 0/14. Main-with-seams vs main 200/200 identical. Next: identity rerun on the merged head, VM netem blackout harness, rejoin VM guard registration (stages O2, O2s, O1s, T; arms B, padded-v10 X reported, S scored). 2026-12-05: Leg rejoin (ADR-0085, wire v11) is merged onto the flipped default as rejoin-on-flip (engine src = 17c10fbe, head 9771524b, CI green). Without rejoin the new default dies on a one-way c2s outage of about 20.4-30 s at N = 1 (peer''s 30 s idle timeout; bbr_rs''s honest window fills and PTO backs off; no rate-model defect); with rejoin every sim cell returns in about 45 ms. Host identity against a wire-matched BASE is 50/50 on Bulk and Realtime. The VM guard (rehearsal, session A identity incl. stage G as obG, session B outage stages T/O2/O2s/O1s/O1v, session E at rho < 1, 36 499 s worst) runs from this one tree; Fable''s review blockers are fixed host-side (O1s c2s witness at D = 8 with an onset-phase sweep, machine-aware repair witness, machine-echo voids, fs_over stop, unpinned default machine, SG = real legacy override). G1 rule 16 stays reported (no bound in the repo). Not covered: rho < 1 against legacy (B and S both flipped). The flip and rejoin merge together on a pass. 2026-12-05: Registration frozen at tag rejoin-guard-frozen (rejoin-on-flip 3adabc4d) after two Fable reviews. Label PASS only if sessions A, B and E all pass (E: the only VM rows of the gate at rho < 1). VM order: core rehearsal (E fixture), rejoin-2 rehearsal, A, E, B; 36 899 s worst over four sessions, each under 5 h. BASE accbe909 (default-flip), CAND 17c10fbe. 2026-12-05: OWNER RULING (2026-12-05), merge rule for the rejoin guard (flip plus rejoin): merge unless any clause in any session reads REFUTED, provided the owner''s four promotion lines still hold (CPU <= +12 %/GB, Realtime goodput >= 0.95 of main, every run finishes, no collapse). NOT SHOWN, UNKNOWN, GUARD-BLIND and a CPU-only NOT-IDENTICAL within the 12 % line do not block; each is recorded as an open item to re-test. Moves of main that touch only docs/roadmap do not trigger the registration''s re-merge rule (§11). Session order R1, R2, B, A, E (Fable: B is the only session that can refute the reason for bundling). R1 passed (BASE c83829e6, CAND bcfcf1fb); R2''s first launch aborted in its parser tests (the exported LD_BIN_SHA_B/S leak into test_plan_rejoin''s stub cases), no rows ran; relaunch without those exports, shas checked against R1 by hand. 2026-12-05: Amendment 1 (rejoin-guard-frozen-a1, 58e9a074): parser tests hermetic (the launch env leaked into the stub cases and aborted the first R2). Core rehearsal R1b PASS (BASE c83829e6, CAND bcfcf1fb). R2 failed its o2 smoke on the cap clause (SR1 0.82 vs 0.95): Fable found no engine defect; the shortfall is the never-blacked-out leg''s windowed-max anchor (0.79-1.53 across rows; BASE without rejoin 0.87; the cap never binds) and the sim basis T3 is vacuous. SR99''s DNF is rho = 0.99 abandonment (99.91 % delivered; rejoin worked; BASE also DNF at rho < 1). Amendment 2 (rejoin-guard-frozen-a2, 3ca34432): cap clause reported, structural cap readings reported, budgets re-priced (tools tests 2 400 s, SR99 at 200 s; B worst 12 527 s, offset 14 400 s; total 39 329 s). Session A running from a1; then R2 and B from a2, then E from a1. Ledger items: T3''s cap assertion vacuous; the store-cap anchor on paced app-limited rows is a held max of sample noise (degenerate law, BASE behaviour, verdict owed). 2026-12-07: Session B (a2) REFUTED, flip+rejoin NOT merged: return late at O2 (2/12) and O1v (4/6), O1v swap (1/6), O1s s2c deaths (1/6); every row completed, no voids. Fable (scratchpad rvB): the return failures are a real defect: the dialler releases attempt k and starts k+1 in one tick; k''s CONNECTION_CLOSE (padded 1 200 B Initial) becomes a new Incoming at the server that displaces the pending candidate, the real attempt is refused and the client waits T_a = 2 s (same on the legacy arm; the sim''s FIFO single-thread link cannot show it). The swap and deaths failures are registration errors (return by revival; O1s s2c at D = 2H unswept). fs_over stops at N = 1 come from the store cap jumping to the boot cap 128 when the last leg dies (path-count step, ships with the flip). O1v B rows survived on the VM (margin 0.4-2.7 s). Session A: GUARD-VERDICT-PARTIAL IDENTICAL, all gates pass. Next: engine fix (server keeps a bounded candidate set; continuous N = 1 cap) on rejoin-fix2, fresh registration, session B re-run batched with T-send. 2026-12-07: 2026-12-07: identity 150/150 re-verified with fresh per-commit builds (sim binaries differ; rows byte-identical; Realtime rows end at virtual_limit in both arms). Registration 2 (rejoin-fix3) in its review round: M (rejoin-fix2) scored on its own rows for the flip+rejoin merge, S-prime (+ T-send) for T-send. Next batch (batch2-stack: bbr-gate-cleanup, sender-fixes, recv-cleanup, inflight) being prepared host-side to launch right after. 2026-12-07: 2026-12-07: registration 2 frozen (rejoin-guard2-frozen a536c270, then Amendment 1 rejoin-guard2-frozen-a1 1e53fcf4). Rehearsal rj3r failed at the O1s c2s smoke (S-prime s715: client death, server back 7.32 s): Fable (scratchpad rvrj3r) found the 2.52 s bound mispriced: the old connection returns on the first quinn PTO rung after the restore, which lands only if the window fill time exceeds about 2-3 s, else the client learns of the server''s death only through 6 s of heartbeat silence and then dials (31 ms). Not jitter, not T-send; M at the same onset passed. Amendment 1: server back within H + T_back_bound (8.52 s), client read from its own death, route reported per seat with an ASK tripwire. LIVENESS DESIGN LIMIT (owner-facing): at N = 1 a one-way c2s outage can leave the leg down about 5-6 s after the restore, because the server cannot signal its death to the client. Next-batch finding: batch2 segment D (receiver reorder span bound) wedges a rho < 1 transfer after a 40 s outage (refused symbols never re-sent); dropped from batch 2. 2026-12-08: 2026-12-08: rejoin-3 session REFUTED: REJOINFINAL o1v arm=M REFUTED (M s534 r2: return); TSENDFINAL stage r REFUTED (S/BL 0.976 < 0.98, 4/12 groups). All promotion lines hold on M and S (client CPU M/BL 0.91, Realtime goodput M/BL 0.964). Every rejoin row completed; the flip-alone arm B dropped 1 of 3 o1v rows (s859, died 45.2 s after onset). OWNER DECISION 2026-12-08: merge the flip alone now (ADR-0086, known limits recorded), fix rejoin afterwards on its own guard with B = main. T-send stays unmerged (refuted against 0.98; +1.3 %, clears 0.95): owner question later. 2026-12-08: 2026-12-08 OWNER LINES for rejoin: hard per run: the session finishes, at most one death per end, no reconnect attempt lost or displaced after the outage ends; return time per stage: median within 2.52 s from the logged recovery stamp, single returns of about 3 s accepted until the faster handshake (rec-rejoin-hs-rtt) lands. Owner order: rejoin first (registration 3, O1v only, unchanged seat M = a151e9a8 via branch rejoin-main 4634a918, engine identical), then the faster handshake as its own change. s534 diagnosis (scratchpad rvrj3): one rejoin handshake on quinn''s cold-start timers (initial_rtt 333 ms, PTO 1 s then 2 s), 2.96 s; no rejoin defect. VM check: netem''s seeded loss pattern restarts at skb 1 after every tc change carrying the seed, including the blackout restore (seeds 534, 859, 366), so a seed''s early drops always hit the post-restore handshake; this bears on every stored outage row.'
 
 - id: cc-defect-quinn-bhat-vm-overread
   title: Quinn BBR over-reads bandwidth on VM
@@ -12282,7 +12282,7 @@ nodes:
   folded: []
   overview: false
   plain: The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up.
-  notes: '2026-12-03 gate-realtime-goodput (Fable-reviewed; sim proof on gate-realtime-sim 3bad8648, doc bf9bd478 §11): the 2.8 % Realtime c2 goodput loss of bbr_rs + gate vs main is start-up repair (55.1 k vs 46.4 k repair/row, ~0.33 s of link), not the gate''s bound. spare_bind follows turn size at a fixed hint (Auto burst 1..64: 0.078..0.998; Realtime 0.006), held on seeds 42/7/1; the hint only selects turn size (use_packing = hint==Realtime, sender_policy.rs:681; emit_batch_on also keyed on rho, :740). D1 = a step at the preset (no-mode-switch violation; paper 6.8 predicted repair off at saturation for Auto and Realtime). Fix candidate W-pred (refusal held over L) is a behaviour change, not a fix: removes steady Realtime repair too (main sends 0.25/source), likely +17-20 % goodput for 32 -> ~41-56 ms in-order delay: owner trade, not built. Short transfers lose more (acked G/B 0.86-0.92 at 5-20 MB, 0.973 at 95 MB). D2: start-up saturation cap (R04) reads no-cap until 3.5 s (first report tick seeds prev, report.rs:73; EWMA from zero, estimator.rs:492); candidate T-send changes main on every arm, own guard. Sim rho<1 DNF = perf''s completion rule (perf.rs:300), not an engine defect. Outside: perf.rs:387 stamps lead-in end with wall time (sim nondeterminism only). CI bounding test spare_bind_follows_turn_size_not_hint on gate-realtime-sim. Ledger: S09. 2026-12-05: Realtime 0.98 (doc realtime-goodput-098.md, branch rt098-design): mechanism = start-up repair let through because the Realtime turn is one symbol, so the spare clamp binds 0.016 vs Auto 0.990. Owner chose T-send first, then a redesign. C1 (batching at every delta) gave +14 % goodput but delay 33 -> 59 ms and worse frames, and failed one registered line: not shipped. A-prime (delta-weighted clamp) parked after Fable review (wrong seams, phi underived, adds no goodput beyond T-send). T-send screen (seeds 42/7/1): goodput 0.989 of legacy, delay and frames kept, failed two lines (two-sided H1, one F2 row) as registered; confirmation screen on fresh seeds 11/13/17 with corrected lines running. Follow-up: derive saturated-path repair inside r_law from U = log x - delta*log d (paper 6.8''s open delta seat; Fable''s rough break-even delta ~ 0.3, a check, not a finding). 2026-12-07: T-send: first two screens failed as registered (H1 two-sided; F2 tick-sampled frame delay shown to be sampling noise, per-symbol [LAT] wait unchanged 0.98-1.05). Fresh screen on seeds 19/23/29 with F2 on per-symbol wait passes every line (G2 median 0.981, low 0.974). Built default-on: rt098-tsend 39ec1943, CI green, binid expected-change. VM batch designed (realtime-goodput-098.md 7.8): rides with the rejoin re-run; the VM decides 0.98.'
+  notes: '2026-12-03 gate-realtime-goodput (Fable-reviewed; sim proof on gate-realtime-sim 3bad8648, doc bf9bd478 §11): the 2.8 % Realtime c2 goodput loss of bbr_rs + gate vs main is start-up repair (55.1 k vs 46.4 k repair/row, ~0.33 s of link), not the gate''s bound. spare_bind follows turn size at a fixed hint (Auto burst 1..64: 0.078..0.998; Realtime 0.006), held on seeds 42/7/1; the hint only selects turn size (use_packing = hint==Realtime, sender_policy.rs:681; emit_batch_on also keyed on rho, :740). D1 = a step at the preset (no-mode-switch violation; paper 6.8 predicted repair off at saturation for Auto and Realtime). Fix candidate W-pred (refusal held over L) is a behaviour change, not a fix: removes steady Realtime repair too (main sends 0.25/source), likely +17-20 % goodput for 32 -> ~41-56 ms in-order delay: owner trade, not built. Short transfers lose more (acked G/B 0.86-0.92 at 5-20 MB, 0.973 at 95 MB). D2: start-up saturation cap (R04) reads no-cap until 3.5 s (first report tick seeds prev, report.rs:73; EWMA from zero, estimator.rs:492); candidate T-send changes main on every arm, own guard. Sim rho<1 DNF = perf''s completion rule (perf.rs:300), not an engine defect. Outside: perf.rs:387 stamps lead-in end with wall time (sim nondeterminism only). CI bounding test spare_bind_follows_turn_size_not_hint on gate-realtime-sim. Ledger: S09. 2026-12-05: Realtime 0.98 (doc realtime-goodput-098.md, branch rt098-design): mechanism = start-up repair let through because the Realtime turn is one symbol, so the spare clamp binds 0.016 vs Auto 0.990. Owner chose T-send first, then a redesign. C1 (batching at every delta) gave +14 % goodput but delay 33 -> 59 ms and worse frames, and failed one registered line: not shipped. A-prime (delta-weighted clamp) parked after Fable review (wrong seams, phi underived, adds no goodput beyond T-send). T-send screen (seeds 42/7/1): goodput 0.989 of legacy, delay and frames kept, failed two lines (two-sided H1, one F2 row) as registered; confirmation screen on fresh seeds 11/13/17 with corrected lines running. Follow-up: derive saturated-path repair inside r_law from U = log x - delta*log d (paper 6.8''s open delta seat; Fable''s rough break-even delta ~ 0.3, a check, not a finding). 2026-12-07: T-send: first two screens failed as registered (H1 two-sided; F2 tick-sampled frame delay shown to be sampling noise, per-symbol [LAT] wait unchanged 0.98-1.05). Fresh screen on seeds 19/23/29 with F2 on per-symbol wait passes every line (G2 median 0.981, low 0.974). Built default-on: rt098-tsend 39ec1943, CI green, binid expected-change. VM batch designed (realtime-goodput-098.md 7.8): rides with the rejoin re-run; the VM decides 0.98. 2026-12-08: 2026-12-08 VM (rejoin-3 stage R): T-send default-on read S/BL 0.9765 (M/BL 0.9643), REFUTED against 0.98 (4 of 12 groups); +1.3 %, clears the owner''s 0.95. Shortfall: the first 2 s repair share 0.235 against the predicted about 0.19, the steady share unchanged. Not merged; owner question pending. Next step for a miss per its registration: the open delta seat.'
 
 - id: store-pool-n3
   title: Store pool at three paths
@@ -12322,3 +12322,137 @@ nodes:
   overview: false
   plain: Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override.
   notes: 'The flip (ADR-0086, merged 2026-12-08) moves quinn BBR (K09) from the default substrate to the legacy override, and quinn rtt.min() (K16) from quinn BBR''s m-hat on every path to a gauge only ([QCC] qmin_us). Re-state both rows'' reach and verdict: they no longer act on the default machine. ledger: K09, K16'
+
+- id: rec-rejoin-hs-rtt
+  title: Rejoin handshake from leg RTT
+  track: rec
+  kind: mechanism
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rec-fix-leg-rejoin
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Make the reconnect handshake use the path's measured round-trip time, so a lost handshake packet costs about one round trip instead of one to three seconds.
+  notes: 'From the s534 diagnosis: the rejoin dial uses quinn''s initial_rtt 333 ms (PTO 1 s, then 2 s) although the leg''s RTT is known. Paper formula first; red test; [RJ] gauge hs_rtt0 and handshake duration; binid expected-change; its own VM session after rejoin merges. Prediction must account for the netem restart (gain only on seeds whose early drops hit the handshake). Branch rejoin-hs-rtt (worker).'
+
+- id: rec-defect-reorder-span-wedge
+  title: Reorder bound wedges partial delivery
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The receiver's proposed reorder limit stalls a partial-delivery transfer for good after a long outage.
+  notes: 'recv-cleanup segment D (REORDER_MAX_SPAN = 2 x WIN_STORE_MAX): on sim_rejoin row 47710 (N = 1, Realtime, rho < 1, 40 s s2c outage) the receiver refuses 69 134 symbols at net/receiver.rs admits_through and the in-order ack stops at 30 558 of 151 823 for 500 s. Hypothesis: a refused symbol is neither recorded nor acked and the rho < 1 sender has evicted it. Dropped from batch 2 (batch2-registration.md section 13); returns with a fix and a rho < 1 outage completion test.'
+
+- id: store-defect-anchor-noise
+  title: Store cap anchor reads noise
+  track: store
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: On paced traffic the store limit's input is a held peak of noisy samples, so the limit swings without reason.
+  notes: 'From the R2 rehearsal (scratchpad rvr2o2): on paced app-limited rows the store-cap anchor (max_bw, windowed max of ACK-batch rates, app-limited admitted only above the max) is a held extreme: the untouched leg''s term swings 0.79-1.53 across rows while carrying about 1.5-1.9 k sym/s against 11-36 k read. Degenerate over its operating range (MEASUREMENT DISCIPLINE 17/18): owes a ledger verdict. BASE behaviour. ledger: E03, E04'
+
+- id: rec-liveness-oneway-gap
+  title: One-way outage liveness gap
+  track: rec
+  kind: research
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up.
+  notes: 'From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client''s verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage.'
+
+- id: cc-law-resend-silent-leg
+  title: Resend rate into silent leg
+  track: cc
+  kind: law
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill.
+  notes: 'From the outage review (scratchpad rvoutage, 2026-12-05): during ACK silence the engine''s exempt resends fill bbr_rs''s honest window and quinn then sends only backed-off PTO probes; a session can die at the peer''s idle timeout (the flip''s known limit). A continuous law bounding the resend rate into an ACK-silent leg, derived in the paper first, with an off-Bulk guard; never select the controller by path count.'
+
+- id: place-defect-auto-leg-dark
+  title: Auto stalls when a leg darkens
+  track: place
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it.
+  notes: 'From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism.'
+
+- id: infra-stage-e-scorer
+  title: Stage E scorer gap
+  track: infra
+  kind: infra
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The test scorer never scores the partial-delivery stage and cannot read its goodput.
+  notes: offbulk_family.FAMILY_STAGES = (A, R, M, P, L) omits E, and stage E rows are DNF by design (rho < 1), so goodput (mbps) is None and every clause reads p = 1. Session E (rejoin guard) was scored by hand. Fix in the off-Bulk scorer with a test; a delivered-fraction or delivered-rate reading for rho < 1 rows.

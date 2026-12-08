@@ -361,6 +361,9 @@ flowchart TB
 | A path whose connection idles out is never re-dialled | ⚠ open | When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back. |
 | Auto hole-life classes | ⛔ blocked | Derive the hole-life model for Auto with coded-fill, drop-born and reorder hole classes (coded fills 35-46 % of fills, original-order share 0.47-0.59), formula in the paper first; then register a test of D = max(slow-leg delay, hole frontier) on rows not used so far. Waits on the send-buffer fix, since 23-79 % of today's Auto holes come from that defect. |
 | Re-dial dead legs | ▶ in progress | Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after its own declared idle timeout, with the tests of leg-liveness section 8.6 (T1-T14) and the six build commits of leg-rejoin-owner-loop.md. |
+| Rejoin handshake from leg RTT | ⛔ blocked | Make the reconnect handshake use the path's measured round-trip time, so a lost handshake packet costs about one round trip instead of one to three seconds. |
+| Reorder bound wedges partial delivery | ⚠ open | The receiver's proposed reorder limit stalls a partial-delivery transfer for good after a long outage. |
+| One-way outage liveness gap | ○ next | After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -407,6 +410,7 @@ flowchart TB
 | Store limit from the right holding time | ○ next | The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms. |
 | Stalled live leg holds the store | ⚠ open | During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped. |
 | Store pool at three paths | ⛔ blocked | The 2048-symbols-per-path store ceiling was only ever measured with two paths; check whether it still holds with three and four paths. |
+| Store cap anchor reads noise | ⚠ open | On paced traffic the store limit's input is a held peak of noisy samples, so the limit swings without reason. |
 | Packets go to the cheapest path | ✔ done · successful | One continuous rule decides which path carries each packet, the one where adding it costs least, instead of equal striping or switching between load regimes. |
 | Spreading retransmissions across paths | ⏳ waiting | A wiring change that lets retransmissions be spread across paths differently has been built but never fully measured. |
 | Slow-leg repair arrives too late | ⚠ open | On the dual-path c8 cell the reliable placement law sends about 68 % of corrections to the slow leg, whose delay then grows past the receiver horizon (2 x W_cap), so about 40 k repair symbols with S06, or 90 k source copies on the old path, arrive too late to use. |
@@ -417,6 +421,7 @@ flowchart TB
 | Placement load term that reads the real queue | ⛔ blocked | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. |
 | Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
 | At c8 placement queues the fast leg because both inputs of its load term are dishonest | ⚠ open | At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement's load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change. |
+| Auto stalls when a leg darkens | ⚠ open | With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
 | Default BBR sending window collapses | ⚠ open | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
@@ -438,6 +443,7 @@ flowchart TB
 | Our BBR's rate estimate over-reads under jitter | ⚠ open | Under delay jitter our BBR's max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter. |
 | Start-up window held at twice init | ⚠ open | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. |
 | Gate spare test follows send size | ⚠ open | The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up. |
+| Resend rate into silent leg | ○ next | Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -551,6 +557,7 @@ flowchart TB
 | Coverage job red nine nights | ⚠ open | The nightly per-setting coverage job failed nine nights in a row and nobody acted on it; its table is only a report, so code that never runs does not fail anything. |
 | Recovery account misses in-flight count | ⚠ open | The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing. |
 | Harness for the off-Bulk guard | ▶ in progress | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
+| Stage E scorer gap | ○ next | The test scorer never scores the partial-delivery stage and cannot read its goodput. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -588,6 +595,8 @@ flowchart TB
 - `infra-gate-sim-truth-matrix`: Simulator truth checks, full set
 - `meas-gate-estimator-memory`: Estimator memory in round trips
 - `cc-defect-gate-spare-turn-size`: Gate spare test follows send size
+- `rec-defect-reorder-span-wedge`: Reorder bound wedges partial delivery
+- `place-defect-auto-leg-dark`: Auto stalls when a leg darkens
 
 **no-cargo**
 
@@ -629,6 +638,10 @@ flowchart TB
 - `store-defect-stalled-leg-holds-store`: Stalled live leg holds the store
 - `cc-defect-bbrrs-startup-window`: Start-up window held at twice init
 - `model-ledger-after-flip`: Ledger rows after the flip
+- `store-defect-anchor-noise`: Store cap anchor reads noise
+- `rec-liveness-oneway-gap`: One-way outage liveness gap
+- `cc-law-resend-silent-leg`: Resend rate into silent leg
+- `infra-stage-e-scorer`: Stage E scorer gap
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -1368,16 +1381,16 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 74 nodes (31 done, 8 in progress, 7 next, 7 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 77 nodes (31 done, 8 in progress, 9 next, 8 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
-- [store - store law](roadmap/tracks/store.md): 75 nodes (41 done, 3 in progress, 4 next, 5 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 28 nodes (11 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 43 nodes (21 done, 5 in progress, 7 next, 3 blocked, 3 parked, 4 abandoned)
+- [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
+- [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 44 nodes (21 done, 5 in progress, 8 next, 3 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 88 nodes (61 done, 4 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (34 done, 15 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 44 nodes (23 done, 11 in progress, 6 next, 4 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 45 nodes (23 done, 11 in progress, 7 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

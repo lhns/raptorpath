@@ -53,6 +53,7 @@ flowchart TB
     infra_gate_mutants_claims["⛔ No claimed-tested<br/>function survives<br/>mutation"]
     infra_gate_sim_truth_matrix["○ Simulator truth<br/>checks, full set"]
     infra_gate_mutants_engine_laws["⛔ Mutation runs on<br/>engine laws"]
+    infra_stage_e_scorer["○ Stage E scorer gap"]
     infra_early_platform ~~~ infra_net_seams
     infra_mtu_floor ~~~ infra_cleanup_0927
     infra_consolidation ~~~ infra_fix_program
@@ -97,6 +98,9 @@ flowchart TB
     infra_gate_merge_rule ~~~ infra_gate_mutants_claims
     infra_gate_mutants_classed ~~~ infra_gate_sim_truth_matrix
     infra_gate_mutants_classed ~~~ infra_gate_mutants_engine_laws
+    infra_gate_mutants_claims ~~~ infra_stage_e_scorer
+    infra_gate_sim_truth_matrix ~~~ infra_stage_e_scorer
+    infra_gate_mutants_engine_laws ~~~ infra_stage_e_scorer
     infra_fix_program -.-> infra_defect_recorded_not_fixed
     infra_simplify_review --> infra_adr73
     infra_adr73 --> infra_simplify_batch1
@@ -121,7 +125,7 @@ flowchart TB
     infra_gate_sim_truth_slice --> infra_gate_sim_truth_matrix
     infra_gate_mutants_classed --> infra_gate_mutants_engine_laws
     infra_gate_sim_truth_slice --> infra_gate_mutants_engine_laws
-    linkStyle 44,50,51,53,56 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 47,53,54,56,59 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -142,7 +146,7 @@ flowchart TB
     class infra_restructure waiting
     class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_seat_coverage,infra_scrub_vm_user,infra_gate_sim_truth_slice unrated
     class infra_test_ci_gate,infra_test_static_audits,infra_test_sim_engine,infra_gate_ledger_claims,infra_gate_offbulk_harness inprog
-    class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed,infra_gate_sim_truth_matrix next
+    class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed,infra_gate_sim_truth_matrix,infra_stage_e_scorer next
     class infra_test_pub_narrowing,infra_gate_merge_rule,infra_gate_mutants_claims,infra_gate_mutants_engine_laws blocked
 ```
 <!-- END GENERATED: track-infra -->
@@ -196,6 +200,7 @@ flowchart TB
 | `infra-defect-seat-coverage-unread` | Coverage job red nine nights | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
 | `infra-defect-recovery-account-scope` | Recovery account misses in-flight count | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
 | `infra-gate-offbulk-harness` | Harness for the off-Bulk guard | instrument | host-cargo | in-progress | unrated | 2026-12-02 |  | meas-guard-bulk-blind |  |  |  |  |
+| `infra-stage-e-scorer` | Stage E scorer gap | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -245,6 +250,7 @@ flowchart TB
 | `infra-defect-seat-coverage-unread` | Coverage job red nine nights |  |  | The nightly per-setting coverage job failed nine nights in a row and nobody acted on it; its table is only a report, so code that never runs does not fail anything. | Found 2026-12-01 (validation-gap review, run history). Scheduled runs on main failed 2026-11-21 to 11-29, each on the shed-site step (the one log read, run 46222018604: a stale miss_reason). Fixed by infra-gate-residue-reader and meas-gate-law-liveness. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate. |  |  |  |  |
 | `infra-defect-recovery-account-scope` | Recovery account misses in-flight count |  |  | The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing. | Found 2026-12-01 (inflight-count.md on branch inflight-diag; validation-gap review). net/account.rs holds one identity, S_sent = A + H + E + O_serv + O_strand; PathState::in_flight has no closed account, and the in-test model xpath_ledger_model ran at 8 symbols per batch where the engine sends 1. Fixed by infra-gate-sim-truth-slice. Seed rows of the formula ledger (not cover for them): E15. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate. |  |  |  |  |
 | `infra-gate-offbulk-harness` | Harness for the off-Bulk guard |  |  | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. | From docs/derivations/guard-offbulk.md section 10 (merged 2026-12-02). Reuses harness69's seats, stage tables, row witnesses, budget and host re-score; missing: family scorer, law-gauge witness, receiver-side repair void, truth_check.py and truth_owed.txt, in-flight count ratio, guard.txt writer, guard_stages.py with the ledger reads: field, plan_offbulk.py, the two-seat A/A calibration. 2026-12-02: 2026-12-02 host-side tools built on branch harness-offbulk ae7a8287 (additive, tools/l1): truth_check.py + truth_owed.txt, the family scorer (offbulk_stats/rows/family.py; rank_minp equals place41b_score on vmb1 rows), offbulk_gauge.py, guard_stages.py + guard_reads.yaml, offbulk_guard.py (guard.txt writer and CI re-score), plan_offbulk.py (stages A R P M L E; C and T not yet), fixtures from stored rows. Dry runs held: S06 ABS-FAIL; plan 69 Z/B NOT-IDENTICAL; E15 closure -> stages A R P M E C. Doc number off: guard-offbulk.md 9.3's 'A c2 + A c8 0.0706' is the A c8 pool alone (two pools read 0.150). Still owed: VM battery wiring, stages C and T, the T-count reader, an independent review. |  |  |  |  |
+| `infra-stage-e-scorer` | Stage E scorer gap |  |  | The test scorer never scores the partial-delivery stage and cannot read its goodput. | offbulk_family.FAMILY_STAGES = (A, R, M, P, L) omits E, and stage E rows are DNF by design (rho < 1), so goodput (mbps) is None and every clause reads p = 1. Session E (rejoin guard) was scored by hand. Fix in the off-Bulk scorer with a test; a delivered-fraction or delivered-rate reading for rho < 1 rows. |  |  |  |  |
 
 ### Folded items per node
 
