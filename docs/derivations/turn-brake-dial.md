@@ -91,3 +91,69 @@ Predictions:
 - Lines: for each shape and carrier, coded share and goodput monotone in δ over the five points (2 % slack); the
   named points identical across shapes. In-order delay is reported as a direction only (the sim's delay witness
   D0 failed on this cell family, `realtime-goodput-098.md` §6.3).
+
+## 6. Results (2026-12-08, scored as registered)
+
+### 6.1 The named points do not move (§4)
+
+Base `ae029e3b` (main `d7fb6f6d` + the test), candidate `0a1d7cda` (engine identical to the head), Docker, release,
+`--cfg tokio_unstable`. **All 30 cells × 3 shapes: every socket trace byte-identical to main's** (Bulk, Auto, Realtime
+at their own δ; ρ = 1 and ρ < 1; N = 1 and 2; lossy and saturated c2; `RWM_DIAG=0`; the legacy machine). Witness:
+the latch binds at Realtime on the saturated cells (`spare_bind` 0.006 at N = 1, 0.011 at N = 2) and at Auto (1.000),
+on base and candidate alike.
+
+### 6.2 The owner's table (§5; seed 42, c2)
+
+Saturated, ρ = 1, 40 MB: goodput Mbit/s · coded share · in-order delay ms (direction only) · `spare_bind` · mean cut c.
+
+| carrier | δ | turn | S0 (lead) | S1 (g = 1 − φ) | S2 (g = (1 − φ)²) |
+|---|---|---|---|---|---|
+| Auto | 0.5 | 64 | 90.65 · 0.0116 · 52.7 · 0.992 · 0.992 | = S0 | = S0 |
+| Auto | 1.6 | 22 | 89.81 · 0.0219 · 51.7 · 0.929 · 0.929 | 89.94 · 0.0175 · 44.2 · 0.930 · 0.769 | 89.66 · 0.0247 · 45.4 · 0.929 · 0.630 |
+| Auto | 5 | 8 | 88.67 · 0.0387 · 39.2 · 0.522 · 0.522 | 89.01 · 0.0327 · 38.8 · 0.510 · 0.480 | 86.74 · 0.0621 · 33.4 · 0.533 · 0.240 |
+| Auto | 16 | 3 | 85.36 · 0.0800 · 33.2 · 0.208 · 0.208 | 86.51 · 0.0669 · 33.8 · 0.206 · 0.226 | 84.48 · 0.0899 · 33.2 · 0.211 · 0.098 |
+| Auto | 50 | 1 | 83.18 · 0.1059 · 32.6 · 0.023 · 0.023 | = S0 | = S0 |
+| Realtime | 0.5 | 64 | 85.58 · 0.0096 · 59.7 · 0.995 · 0.995 | = S0 | = S0 |
+| Realtime | 1.6 | 22 | 83.77 · 0.0365 · 39.0 · 0.628 · 0.628 | 85.20 · 0.0163 · 52.2 · 0.615 · 0.703 | 83.88 · 0.0311 · 47.9 · 0.621 · 0.560 |
+| Realtime | 5 | 8 | 78.91 · 0.1005 · 30.7 · 0.265 · 0.265 | 82.26 · 0.0564 · 43.3 · 0.253 · 0.485 | 79.13 · 0.0938 · 31.4 · 0.268 · 0.241 |
+| Realtime | 16 | 3 | 76.03 · 0.1360 · 31.3 · 0.102 · 0.102 | 78.62 · 0.1043 · 31.1 · 0.097 · 0.204 | 75.70 · 0.1406 · 30.4 · 0.100 · 0.069 |
+| Realtime | 50 | 1 | 73.90 · 0.1551 · 29.8 · 0.005 · 0.005 | = S0 | = S0 |
+
+Frames above β (200 chunks per 33 ms): coded share · frame wait ms (`[LAT]` A_x + R per frame symbol). The frame
+clock starts from wall time, so these rows are not deterministic (the named-point rows differ by up to 8 % in virt
+and 0.6 ms in frame wait across shapes, which is that noise).
+
+| carrier | δ | S0 | S1 | S2 |
+|---|---|---|---|---|
+| Auto | 0.5 / 1.6 / 5 / 16 / 50 | 0.014 · 13.5 / 0.022 · 12.7 / 0.053 · 9.5 / 0.096 · 7.6 / 0.127 · 7.4 | 0.014 · 13.7 / 0.030 · 12.4 / 0.054 · 10.0 / 0.087 · 7.9 / 0.127 · 7.5 | 0.014 · 13.5 / 0.039 · 11.6 / 0.084 · 7.9 / 0.107 · 7.4 / 0.126 · 7.4 |
+| Realtime | 0.5 / 1.6 / 5 / 16 / 50 | 0.016 · 9.2 / 0.051 · 7.4 / 0.118 · 4.7 / 0.162 · 4.8 / 0.175 · 4.9 | 0.016 · 9.8 / 0.051 · 8.0 / 0.082 · 6.4 / 0.132 · 5.0 / 0.175 · 4.7 | 0.017 · 10.6 / 0.058 · 6.9 / 0.118 · 4.8 / 0.161 · 5.0 / 0.176 · 4.8 |
+
+Saturated, ρ < 1 (sending phase): coded share at δ = 0.5 / 1.6 / 5 / 16 / 50.
+
+| carrier | S0 | S1 | S2 |
+|---|---|---|---|
+| Auto | 0.087 / 0.099 / 0.100 / 0.101 / 0.104 | 0.087 / **0.022** / **0.028** / 0.067 / 0.104 | 0.087 / **0.034** / **0.055** / 0.095 / 0.104 |
+| Realtime | 0.131 / 0.142 / 0.147 / 0.150 / 0.151 | 0.131 / **0.030** / **0.043** / 0.106 / 0.151 | 0.131 / **0.053** / **0.088** / 0.138 / 0.151 |
+
+### 6.3 Lines
+
+| line | S0 | S1 | S2 |
+|---|---|---|---|
+| named points identical across shapes (saturated, ρ < 1) | holds | holds | holds |
+| saturated: goodput and coded share monotone in δ, both carriers | holds | holds | holds |
+| frames: coded share monotone, frame wait monotone (within the wall-clock noise) | holds | holds | holds |
+| ρ < 1: coded share monotone in δ | holds | **fails** (dip to 0.022–0.043 between named points that read 0.087 and 0.15) | **fails** |
+
+- **Why S1 and S2 dip at ρ < 1.** At ρ < 1 the turn is one symbol at every δ (the ρ conjunct), so at the Auto named
+  point the latch barely binds (0.08). The turn-free term β·g·F then cuts harder between the named points than at
+  either end: a brake stronger in the middle than at Auto. S0 has no such term and stays today's at ρ < 1.
+- **What S1 buys at ρ = 1.** Up to +4 % goodput between the named points on the Realtime carrier (δ = 5: 82.3 against
+  78.9) by cutting less of the repair the latch would cut. It is the same direction S0 already moves, not a new one.
+- **The ρ < 1 completion.** Whether a lossy ρ < 1 object completes inside 20 s flips with δ and shape (the known
+  abandonment DNF, `gate-realtime-goodput.md` §11.3); it is an outcome, not a reading, and is not scored.
+- **Recommendation: S0.** It holds every line, it adds no term, and it removes the hint key: the turn quantum and the
+  packer's hold are the only things that move. In-order delay falls and repair rises monotonically from Auto to
+  Realtime on both carriers. Its limits: the brake between the named points still reads the turn (the latch at
+  n_turn), so its strength there is the turn curve's (0.93 / 0.52 / 0.21 at 22 / 8 / 3 on c2), and at ρ < 1 nothing
+  moves until the ρ conjunct goes.
+- Single seed; dumps in `scratchpad/dk5/out-tbl1/`, reader `scratchpad/tblscripts/table.py` (not committed).
