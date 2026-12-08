@@ -51,8 +51,8 @@ flowchart TB
     cc_defect_bbrrs_c8_delay>"⚠ Our BBR without the<br/>gate moves the slow<br/>leg's queue into quinn"]
     cc_defect_bbrrs_bhat_overread>"⚠ Our BBR's rate<br/>estimate over-reads<br/>under jitter"]
     cc_defect_bbrrs_startup_window>"⚠ Start-up window held<br/>at twice init"]
-    cc_defect_gate_spare_turn_size>"⚠ Gate spare test<br/>follows send size"]
     cc_law_resend_silent_leg[/"○ Resend rate into<br/>silent leg"/]
+    cc_defect_gate_spare_turn_size>"⚠ Gate spare test<br/>follows send size"]
     cc_cubic_substrate ~~~ cc_early_delay_cc
     cc_aimd_v1 ~~~ cc_copa_lite
     cc_aimd_v1 ~~~ cc_btlbw_recovery
@@ -101,10 +101,10 @@ flowchart TB
     cc_fix_copa_floor_ratchet ~~~ cc_defect_bbrrs_c8_delay
     cc_fix_bbrrs_ack_height ~~~ cc_defect_bbrrs_bhat_overread
     cc_fix_bbrrs_loaded_floor ~~~ cc_defect_bbrrs_startup_window
-    cc_defect_bbrrs_c8_delay ~~~ cc_defect_gate_spare_turn_size
-    cc_defect_bbrrs_bhat_overread ~~~ cc_law_resend_silent_leg
-    cc_defect_bbrrs_startup_window ~~~ cc_law_resend_silent_leg
-    cc_defect_gate_spare_turn_size ~~~ cc_law_resend_silent_leg
+    cc_defect_bbrrs_c8_delay ~~~ cc_law_resend_silent_leg
+    cc_defect_bbrrs_bhat_overread ~~~ cc_defect_gate_spare_turn_size
+    cc_defect_bbrrs_startup_window ~~~ cc_defect_gate_spare_turn_size
+    cc_law_resend_silent_leg ~~~ cc_defect_gate_spare_turn_size
     cc_cubic_substrate -.-> cc_bbr_default
     cc_aimd_v1 -.-> cc_early_delay_cc
     cc_copa_lite -.-> cc_defect_copa_minrtt
@@ -209,7 +209,7 @@ flowchart TB
 | `cc-defect-quinn-bhat-vm-overread` | Quinn BBR over-reads bandwidth on VM | defect-verdict | no-cargo | done | unrated | 2026-12-03 | 2026-12-03 | cc-defect-quinn-bhat-low |  |  |  | docs/derivations/quinn-vm-overread.md; docs/derivations/quinn-vm-overread/analyze.out |
 | `cc-defect-bbrrs-startup-window` | Start-up window held at twice init | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  | docs/derivations/bbrrs-vs-reference.md |
 | `cc-vm-bbr-stack-session` | Scored VM session: BBR plus gate | research | vm | done | unrated | 2026-12-07 | 2026-12-07 | cc-bbrrs-r2 |  |  |  | docs/derivations/bbr-scoring-audit.md; docs/derivations/reg-bbr-stack-promotion.md |
-| `cc-defect-gate-spare-turn-size` | Gate spare test follows send size | defect-verdict | host-cargo | next | unrated |  |  | model-fix-hint-keyed-paths |  |  |  | docs/derivations/gate-realtime-goodput.md |
+| `cc-defect-gate-spare-turn-size` | Gate spare test follows send size | defect-verdict | host-cargo | next | unrated |  |  | rate-hint-inventory |  |  |  | docs/derivations/gate-realtime-goodput.md |
 | `cc-law-resend-silent-leg` | Resend rate into silent leg | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node

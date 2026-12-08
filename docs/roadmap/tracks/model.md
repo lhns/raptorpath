@@ -57,7 +57,6 @@ flowchart TB
     model_defect_stale_backlog_high_delta>"⚠ Stale backlog kept<br/>at a high delay price"]
     model_fix_inflight_count[/"▶ Honest in-flight<br/>count"/]
     model_delete_dead_laws["▶ Delete laws that no<br/>longer run"]
-    model_fix_hint_keyed_paths["○ Preset-keyed engine<br/>code made smooth"]
     model_vm_handoff_gate_guard["✔ Scored test of the<br/>hand-off gate"]
     model_user_weak_identity{{"✔ Owner call: weaker<br/>binary identity"}}
     model_wasm_fixes["▶ Visualizer model<br/>fixes"]
@@ -79,6 +78,7 @@ flowchart TB
     model_three_knobs_proof_rest["⛔ Rest of the three-<br/>knob proof plan"]
     model_gate_ledger_units["⛔ Units checked along<br/>ledger edges"]
     model_ledger_after_flip["○ Ledger rows after<br/>the flip"]
+    model_fix_hint_keyed_paths["⛔ Hints as named<br/>points only"]
     model_paper_v1 ~~~ model_open_points
     model_user_three_dials ~~~ model_visualizer_v1
     model_open_points ~~~ model_wasm_l0
@@ -129,15 +129,14 @@ flowchart TB
     model_defect_three_knobs_delta_band ~~~ model_defect_stale_backlog_high_delta
     model_fix_clocks ~~~ model_fix_inflight_count
     model_ledger_derivation_wave ~~~ model_delete_dead_laws
-    model_defect_stale_backlog_high_delta ~~~ model_fix_hint_keyed_paths
-    model_fix_inflight_count ~~~ model_vm_handoff_gate_guard
-    model_delete_dead_laws ~~~ model_user_weak_identity
-    model_fix_hint_keyed_paths ~~~ model_wasm_fixes
+    model_defect_stale_backlog_high_delta ~~~ model_vm_handoff_gate_guard
+    model_fix_inflight_count ~~~ model_user_weak_identity
+    model_delete_dead_laws ~~~ model_wasm_fixes
     model_vm_handoff_gate_guard ~~~ model_fix_paper_p2
     model_user_weak_identity ~~~ model_fix_paper_p3
     model_wasm_fixes ~~~ model_rho_step_sites
     model_fix_paper_p2 ~~~ model_rho_step_sites
-    model_fix_paper_p3 ~~~ model_skip_rule_efficiency
+    model_fix_paper_p3 ~~~ model_rho_step_sites
     model_rho_step_sites ~~~ model_skip_rule_efficiency
     model_skip_rule_efficiency ~~~ model_toy_stage1
     model_toy_stage1 ~~~ model_toy_stage2_plan
@@ -155,8 +154,8 @@ flowchart TB
     model_fix_seat_rho_branches ~~~ model_three_knobs_proof_rest
     model_fix_srtt_sample_gain ~~~ model_gate_ledger_units
     model_ledger_corrections ~~~ model_ledger_after_flip
-    model_three_knobs_proof_rest ~~~ model_ledger_after_flip
-    model_gate_ledger_units ~~~ model_ledger_after_flip
+    model_three_knobs_proof_rest ~~~ model_fix_hint_keyed_paths
+    model_gate_ledger_units ~~~ model_fix_hint_keyed_paths
     model_paper_v1 --> model_open_points
     model_visualizer_v1 --> model_wasm_l0
     model_wasm_l0 -.-> model_defect_tcut
@@ -192,7 +191,7 @@ flowchart TB
     model_fix_drain_evidence_lag --> model_fix_drain_backlog
     model_fix_clocks --> model_fix_srtt_sample_gain
     model_three_knobs --> model_three_knobs_proof_rest
-    linkStyle 80,82,83,85,94 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 79,81,82,84,93 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -215,8 +214,8 @@ flowchart TB
     class model_paper_recon waiting
     class model_shared_core,model_three_knobs,model_viz_three_knobs,model_sender_queue_law,model_fix_clocks,model_ledger_derivation_wave,model_fix_inflight_count,model_delete_dead_laws,model_wasm_fixes,model_toy_stage2_plan inprog
     class model_floor_hold,model_handoff_rev5,model_rho_step_sites,model_tail_and_hold,model_fix_seat_rho_branches parked
-    class model_fix_hint_keyed_paths,model_fix_paper_p2,model_fix_drain_evidence_lag,model_ledger_corrections,model_ledger_after_flip next
-    class model_fix_paper_p3,model_skip_rule_efficiency,model_ordering_hold,model_fix_drain_backlog,model_fix_srtt_sample_gain,model_three_knobs_proof_rest,model_gate_ledger_units blocked
+    class model_fix_paper_p2,model_fix_drain_evidence_lag,model_ledger_corrections,model_ledger_after_flip next
+    class model_fix_paper_p3,model_skip_rule_efficiency,model_ordering_hold,model_fix_drain_backlog,model_fix_srtt_sample_gain,model_three_knobs_proof_rest,model_gate_ledger_units,model_fix_hint_keyed_paths blocked
 ```
 <!-- END GENERATED: track-model -->
 
@@ -245,7 +244,7 @@ flowchart TB
 | `model-defect-dead-machine` | Wasm dead second machine | defect-verdict | none | done | unrated | 2026-11-13 | 2026-11-14 | model-wasm-audit |  |  |  | status §3.10 item 3; status "Owner decisions (2026-11-14)" erratum; commit 0857a0cd |
 | `model-bound-tests-unrun` | Three planned checks never ran | defect-verdict | none | done | unrated | 2026-11-13 | 2026-12-01 |  |  |  |  | docs/status.md section 54 pre-flight (bound-tests wasm pool test and the reachability suites ran green) |
 | `model-law-ledger` | Audit of every formula | research | no-cargo | done | unrated | 2026-11-13 | 2026-11-13 |  |  | rec-wire-clock-derivation |  | branch law-ledger (head 4f84ce63); docs/derivations/law-ledger.md; docs/derivations/law-ledger.yaml; status §55 |
-| `model-fix-hint-keyed-paths` | Preset-keyed engine code made smooth | mechanism | host-cargo | next | unrated |  |  | meas-s51-session |  |  |  | status §3.3 additions (695c7f4f); docs/derivations/s51-design.md §1.2; status §51 block 51 Result (T2 Realtime FAIL; finding 2, S08 at c8) |
+| `model-fix-hint-keyed-paths` | Hints as named points only | mechanism | host-cargo | blocked | unrated |  |  | rate-hint-inventory, cc-defect-gate-spare-turn-size, rate-hint-dup-send, rate-hint-config-branch, rate-hint-symbol-size, rate-hint-queue-target, rate-hint-rho-default |  |  |  | status §3.3 additions (695c7f4f); docs/derivations/s51-design.md §1.2; status §51 block 51 Result (T2 Realtime FAIL; finding 2, S08 at c8) |
 | `model-user-wasm-calls` | Owner calls on wasm audit | user-decision | user | done | n/a | 2026-11-14 | 2026-11-14 | model-wasm-audit |  |  |  | status "Owner decisions (2026-11-14)"; status §3.10 items 1 and 3; docs/derivations/wasm-modeswitch-audit.md |
 | `model-giveup-law` | Model give-up law | law | host-cargo | done | successful | 2026-11-14 | 2026-11-14 | model-user-wasm-calls, model-defect-tcut |  | model-defect-rho-inert |  | status "Owner decisions (2026-11-14)" item 3; commit 56388aee; derivation giveup-law-model.md; paper §5.6 |
 | `model-viz-fix` | Visualizer fixes | mechanism | host-cargo | done | successful | 2026-11-14 | 2026-11-14 | model-user-wasm-calls, model-defect-dead-machine |  |  |  | status "Owner decisions (2026-11-14)" erratum; commit 0857a0cd; branch viz-fix |
@@ -320,7 +319,7 @@ flowchart TB
 | `model-defect-dead-machine` | Wasm dead second machine | The wasm model carries a dead second machine. |  | Fixed: the visualizer's unused second copy of the machine is removed. | Fixed by viz-fix (model-viz-fix): the classic-hint machine is removed and the named hints are an alias table onto the one continuum constructor. Law ledger M03 has not been re-labelled. |  |  |  |  |
 | `model-bound-tests-unrun` | Three planned checks never ran |  |  | Open problem: three checks planned for the last test session, including the visualizer build, were never run and move to the next session. | No raw record. Status §53 Erratum 2 (cbe2be3f): the visualizer build, the native golden test and the bound-tests wasm pool test were registered for the pre-flight but not run; they move to the next VM session's pre-flight. Was titled 'Erratum: pre-flight tests not run'. Closed 2026-12-01: all three checks ran in the section 54 pre-flight. |  |  |  |  |
 | `model-law-ledger` | Audit of every formula | rows: 70; verdict tags (a row may carry several): OK 13, DIVERGENT 17, UNDERIVED 30, PINNED 4, DEGENERATE 9, DISHONEST-INPUT 17, MODE-SWITCH 8; priorities: P0 5, P1 10, P2 19, P3 36 |  | Audited every formula in the system for where it comes from and whether it has been checked in real conditions, and ranked the fixes. | Recorded in status §55. The correctness audit of every shipped law (70 rows, ranked fix order). Merged to main (9e3764c9). Qualified by §55 Erratum 1: its item 7 (swap the recovery clocks to a wire RTT) is withdrawn. Rows owing no fix (rank 64-73 and C12): E05, E06, F06, R08, D01, D02, D03, D04, D05, D06, and C12 (an off arm, re-run or retire). Was titled 'Law ledger'. |  |  |  |  |
-| `model-fix-hint-keyed-paths` | Preset-keyed engine code made smooth |  |  | Removing the five places where the engine still changes behaviour by the name of the preset instead of following the latency dial smoothly. | Law ledger: S08, S09 (moved from rate-fix-rho-realtime). queue_target_mult is K01's, which cc-copa-consumers deletes or reduces; whichever lands first removes the table. The symbol-size row has no ledger row yet (s51-design P6). Covers model-mode-switch-debts. Done when: the five hint-keyed behaviours (source-symbol size, the Realtime duplicate send, packing and batching scope, queue_target_mult, the default ρ) are each one formula continuous in δ (or ρ an independent dial), with continuity tests through every preset (±2 %), after §51 has measured the step. Was titled 'Hint-keyed engine paths made continuous'. Docs from s51-design merged to main 2026-11-27. 2026-12-01 branch derivations-batch c0bcb728 (docs/derivations/hint-keyed-continuous.md): no new dial function or constant: m_q = 1 + q(delta) from the contract delta; no duplicate send at any delta (ships with or after ADR-0084 C1); packing flush at tau_h = q(delta) RTprop_min (needs an honest RTprop); symbol size 1200 at every delta; default rho stays a declared coordinate. Preset +-2 % tests and a hint deny-list test drafted; registered block hint-continuity (rho = 1 only). Owner questions (after plan 69b, which reads Realtime delay): accepting Realtime's in-order delay regression, the duplicate's deletion, the symbol size. ledger: S08, S09, K01 |  |  |  |  |
+| `model-fix-hint-keyed-paths` | Hints as named points only |  |  | Removing the five places where the engine still changes behaviour by the name of the preset instead of following the latency dial smoothly. | Law ledger: S08, S09 (moved from rate-fix-rho-realtime). queue_target_mult is K01's, which cc-copa-consumers deletes or reduces; whichever lands first removes the table. The symbol-size row has no ledger row yet (s51-design P6). Covers model-mode-switch-debts. Done when: the five hint-keyed behaviours (source-symbol size, the Realtime duplicate send, packing and batching scope, queue_target_mult, the default ρ) are each one formula continuous in δ (or ρ an independent dial), with continuity tests through every preset (±2 %), after §51 has measured the step. Was titled 'Hint-keyed engine paths made continuous'. Docs from s51-design merged to main 2026-11-27. 2026-12-01 branch derivations-batch c0bcb728 (docs/derivations/hint-keyed-continuous.md): no new dial function or constant: m_q = 1 + q(delta) from the contract delta; no duplicate send at any delta (ships with or after ADR-0084 C1); packing flush at tau_h = q(delta) RTprop_min (needs an honest RTprop); symbol size 1200 at every delta; default rho stays a declared coordinate. Preset +-2 % tests and a hint deny-list test drafted; registered block hint-continuity (rho = 1 only). Owner questions (after plan 69b, which reads Realtime delay): accepting Realtime's in-order delay regression, the duplicate's deletion, the symbol size. ledger: S08, S09, K01 2026-12-08: OWNER 2026-12-08, verbatim: 'i told you several times to remove this shit ... track it in the fucking tech tree i wnt it gone at some point, also it skews our measurements'. This node is now the parent; each site is a child (rate-hint-*, plus cc-defect-gate-spare-turn-size for packing/batching). Exits per site: move to the preset table (the hint only picks a dial default), delete (guards a legacy path), or slide (one formula in the dial, both ends keep today's values; where no derivation exists the owner picks the in-between curve from a sim table; own VM session, owner's four lines hard). 'Bounded by a test' never closes a site. DONE when: the behaviour test (explicit delta and rho, each hint, byte-identical traces) passes un-ignored in CI and a source test shows the hint type is read only in the preset function. Measurements: results so far compare new vs old at the same hint; they say nothing about the delay dial, and no VM row sits between presets; each child lists the stored results it confounds; rows echo the hint-derived bits. Headline tracks n of m sites gone. Why it stalled before: the 2026-12-01 derivation (hint-keyed-continuous.md) left owner questions (Realtime delay trade, duplicate deletion, symbol size) that were never asked. |  |  |  |  |
 | `model-user-wasm-calls` | Owner calls on wasm audit | All three were decided as recommended after Fable's review. |  | The owner ruled on how to clean up the visualizer's model, including the second, unused copy of the machine. | Done when: the owner rules on the audit's five calls (including removal or cfg(test) of the dead second machine and the T_cut floor), recorded in status. |  |  |  |  |
 | `model-giveup-law` | Model give-up law | Rule: give up a hole iff age > D(δ) and given_up + 1 ≤ min(1 − ρ, R)·src_total. |  |  | Replaces V5/V6 (the cartoon's budget choice) and W14 (the sim's T_cut horizon); the sim stops calling find_t_cut. The 1 − ρ cap is a model law the engine lacks, so it has its paper §5.6 line, a §11.3 row and a bounding test; dropping T_cut diverges at harsh Bulk (8–26 of 100 slider positions), also bounded by a test. Goldens unchanged. |  |  |  |  |
 | `model-viz-fix` | Visualizer fixes | the dead classic-hint machine is removed, and the named hints are now an alias table onto the one continuum constructor; |  |  | Also: the W11 β = 0 guard is gone, a W22 bounding test is added, the store text is per cell (2048 is a clamp measured pinned; 512·N an underived constant), the model-vs-engine table rows C04 and S05 are fixed. Goldens unchanged; 39 native wasm tests and both mjs gates pass. |  |  |  |  |

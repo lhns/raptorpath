@@ -7176,10 +7176,10 @@ nodes:
   plain: 'Diagnostic gauges for the hardest test cell now print on main; VM batch 1 found no cost to speed or CPU from them.'
   notes: 's51_score compares the sum over paths of [DIAG] cwnd= against the per-path MAX_CWND (MAX_CWND bind reads 0.000 on every c8 row) and tau_x is aggregate tau_sat; the design definition (s51-evict-design.md :81) has the same single-path assumption. Needs a per-leg cwnd / in-flight print under RWM_DIAG (engine, diagnostic only), the live r_sat printed, a per-leg scorer, the "minus the H-B coded share" label fixed (it subtracts consumed r), and the crlf_guard continuation in loopdiag_run_all.sh restored. Done when: the gauges read per leg, red-first on the committed s51b c8 rows. Tools half on main (scorer per-leg gauges fae17588, crlf continuation 2c6d8690, cherry-picked). Engine half (scw=, plx=, shed_slot/shed_nack, rsat=, rlaw=) on c8-gauges 311f8284, stub run ALL OK; joins the measurement build by cherry-pick, behind a guard. 2026-11-20: branch c8-gauges updated to main (697eeb73, CI green; shed counters kept beside main''s test-seams hooks). Engine change: waits on the VM guard. Was titled ''Per-leg clamp and saturation gauges''.'
 - id: model-fix-hint-keyed-paths
-  title: Preset-keyed engine code made smooth
+  title: Hints as named points only
   track: model
   kind: mechanism
-  state: next
+  state: blocked
   outcome: unrated
   evidence:
   - status §3.3 additions (695c7f4f)
@@ -7188,16 +7188,22 @@ nodes:
   verdict_quote: ''
   headline: ''
   depends_on:
-  - meas-s51-session
+  - rate-hint-inventory
+  - cc-defect-gate-spare-turn-size
+  - rate-hint-dup-send
+  - rate-hint-config-branch
+  - rate-hint-symbol-size
+  - rate-hint-queue-target
+  - rate-hint-rho-default
   replaced_by: []
   qualified_by: []
   lane: host-cargo
   start: ''
   end: ''
   folded: []
-  overview: false
+  overview: true
   plain: Removing the five places where the engine still changes behaviour by the name of the preset instead of following the latency dial smoothly.
-  notes: 'Law ledger: S08, S09 (moved from rate-fix-rho-realtime). queue_target_mult is K01''s, which cc-copa-consumers deletes or reduces; whichever lands first removes the table. The symbol-size row has no ledger row yet (s51-design P6). Covers model-mode-switch-debts. Done when: the five hint-keyed behaviours (source-symbol size, the Realtime duplicate send, packing and batching scope, queue_target_mult, the default ρ) are each one formula continuous in δ (or ρ an independent dial), with continuity tests through every preset (±2 %), after §51 has measured the step. Was titled ''Hint-keyed engine paths made continuous''. Docs from s51-design merged to main 2026-11-27. 2026-12-01 branch derivations-batch c0bcb728 (docs/derivations/hint-keyed-continuous.md): no new dial function or constant: m_q = 1 + q(delta) from the contract delta; no duplicate send at any delta (ships with or after ADR-0084 C1); packing flush at tau_h = q(delta) RTprop_min (needs an honest RTprop); symbol size 1200 at every delta; default rho stays a declared coordinate. Preset +-2 % tests and a hint deny-list test drafted; registered block hint-continuity (rho = 1 only). Owner questions (after plan 69b, which reads Realtime delay): accepting Realtime''s in-order delay regression, the duplicate''s deletion, the symbol size. ledger: S08, S09, K01'
+  notes: 'Law ledger: S08, S09 (moved from rate-fix-rho-realtime). queue_target_mult is K01''s, which cc-copa-consumers deletes or reduces; whichever lands first removes the table. The symbol-size row has no ledger row yet (s51-design P6). Covers model-mode-switch-debts. Done when: the five hint-keyed behaviours (source-symbol size, the Realtime duplicate send, packing and batching scope, queue_target_mult, the default ρ) are each one formula continuous in δ (or ρ an independent dial), with continuity tests through every preset (±2 %), after §51 has measured the step. Was titled ''Hint-keyed engine paths made continuous''. Docs from s51-design merged to main 2026-11-27. 2026-12-01 branch derivations-batch c0bcb728 (docs/derivations/hint-keyed-continuous.md): no new dial function or constant: m_q = 1 + q(delta) from the contract delta; no duplicate send at any delta (ships with or after ADR-0084 C1); packing flush at tau_h = q(delta) RTprop_min (needs an honest RTprop); symbol size 1200 at every delta; default rho stays a declared coordinate. Preset +-2 % tests and a hint deny-list test drafted; registered block hint-continuity (rho = 1 only). Owner questions (after plan 69b, which reads Realtime delay): accepting Realtime''s in-order delay regression, the duplicate''s deletion, the symbol size. ledger: S08, S09, K01 2026-12-08: OWNER 2026-12-08, verbatim: ''i told you several times to remove this shit ... track it in the fucking tech tree i wnt it gone at some point, also it skews our measurements''. This node is now the parent; each site is a child (rate-hint-*, plus cc-defect-gate-spare-turn-size for packing/batching). Exits per site: move to the preset table (the hint only picks a dial default), delete (guards a legacy path), or slide (one formula in the dial, both ends keep today''s values; where no derivation exists the owner picks the in-between curve from a sim table; own VM session, owner''s four lines hard). ''Bounded by a test'' never closes a site. DONE when: the behaviour test (explicit delta and rho, each hint, byte-identical traces) passes un-ignored in CI and a source test shows the hint type is read only in the preset function. Measurements: results so far compare new vs old at the same hint; they say nothing about the delay dial, and no VM row sits between presets; each child lists the stored results it confounds; rows echo the hint-derived bits. Headline tracks n of m sites gone. Why it stalled before: the 2026-12-01 derivation (hint-keyed-continuous.md) left owner questions (Realtime delay trade, duplicate deletion, symbol size) that were never asked.'
 - id: infra-inventory-merges
   title: Inventory merges (first batch)
   track: infra
@@ -12275,7 +12281,7 @@ nodes:
   verdict_quote: ''
   headline: ''
   depends_on:
-  - model-fix-hint-keyed-paths
+  - rate-hint-inventory
   replaced_by: []
   lane: host-cargo
   start: ''
@@ -12457,3 +12463,122 @@ nodes:
   overview: false
   plain: The test scorer never scores the partial-delivery stage and cannot read its goodput.
   notes: offbulk_family.FAMILY_STAGES = (A, R, M, P, L) omits E, and stage E rows are DNF by design (rho < 1), so goodput (mbps) is None and every clause reads p = 1. Session E (rejoin guard) was scored by hand. Fix in the off-Bulk scorer with a test; a delivered-fraction or delivered-rate reading for rho < 1 rows.
+
+- id: rate-hint-inventory
+  title: Count every hint-keyed site
+  track: rate
+  kind: infra
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Find every place where behaviour depends on the preset name, and lock the list so it can only shrink.
+  notes: 'Owner 2026-12-08: remove hint-keyed behaviour, it skews measurements. Three sources: a source sweep of every read of the hint and of each bit derived from it (engine, -math, -core, -wasm, visualizer); the existing records (paper debt table, law ledger, hint-keyed-continuous.md); a behaviour test: set delta and rho explicitly to one preset''s values and run under each hint; traces must be byte-identical (fails today; the differing fields are the sites). Deliverables: the inventory, a shrink-only deny-list test whose rows each name a child node, and the behaviour test (ignored until the last child lands). Worker running (turn-size debt brief, step 1).'
+
+- id: rate-hint-dup-send
+  title: Remove Realtime duplicate send
+  track: rate
+  kind: mechanism
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rate-hint-inventory
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it.
+  notes: 'net/emit_source.rs:558 (if hint == Realtime: duplicate source on the second-best path). hint-keyed-continuous.md: no duplicate send at any delta (ships with or after ADR-0084 C1; owner question: deleting it). May explain why Realtime shows no dip in place-defect-auto-leg-dark (confounded result to re-read). ledger: S08'
+
+- id: rate-hint-config-branch
+  title: Remove Realtime setup branch
+  track: rate
+  kind: mechanism
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rate-hint-inventory
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial.
+  notes: 'net/mod.rs:611 (if config.protocol_hint == Realtime, inside the pipeline/backend setup; check against unified_active()). Exit: delete if legacy, else slide.'
+
+- id: rate-hint-symbol-size
+  title: One symbol size at every delta
+  track: rate
+  kind: mechanism
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rate-hint-inventory
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The source symbol size changes with the preset; use one size for every setting.
+  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one.'
+
+- id: rate-hint-queue-target
+  title: Queue target from the dial
+  track: rate
+  kind: law
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rate-hint-inventory
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A per-preset table of queue targets; replace it with one formula of the delay setting.
+  notes: 'queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. ledger: K01'
+
+- id: rate-hint-rho-default
+  title: Preset table for the rho default
+  track: rate
+  kind: mechanism
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rate-hint-inventory
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table.'
+  notes: 'config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of ''the hint is read in one place''. ledger: S09'

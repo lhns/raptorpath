@@ -190,6 +190,7 @@ flowchart TB
     end
     subgraph bd_11["Later (blocked or parked)"]
         store_engine_form_impl[/"store · ⛔ In-flight<br/>limit rebuilt on<br/>measured inputs"/]
+        model_fix_hint_keyed_paths["model · ⛔ Hints as<br/>named points only"]
     end
     store_defect_b0p_brake ~~~ cod_block_pipeline
     store_defect_b0p_brake ~~~ infra_early_platform
@@ -260,7 +261,7 @@ flowchart TB
     model_three_knobs ~~~ store_sampler_design
     store_law_derivation ~~~ rate_delta_jitter_fix
     store_sampler_design ~~~ store_engine_form_impl
-    rate_delta_jitter_fix ~~~ store_engine_form_impl
+    rate_delta_jitter_fix ~~~ model_fix_hint_keyed_paths
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
     rec_reliable_window --> place_marginal_cost
@@ -311,7 +312,7 @@ flowchart TB
     class store_s62_j0,store_fix_maxbw_minrtt mixed
     class cc_quinn_bbr_collapse finding
     class cc_bbrrs_r1 bad
-    class store_engine_form_impl blocked
+    class model_fix_hint_keyed_paths,store_engine_form_impl blocked
 ```
 <!-- END GENERATED: overview -->
 
@@ -390,6 +391,12 @@ flowchart TB
 | Loss feed counts local send-buffer drops as wire loss | ⚠ open | At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn's full send buffer look like wire loss to the receiver; the formula ledger marks this input OK. |
 | Proactive repair slots fire in steady state | ⚠ open | On plan 69's low-rate stage the proactive repair slot counter steps above zero on 4 of 12 rows at 9-56 s, in steady state, where the repair-debt derivation predicted zero; that derivation is to be re-read before any engine change to the debt rule. |
 | Loss feed over-reads at low rate | ⚠ open | On the low-rate Realtime cell (about 36 datagrams a second) the loss the rate laws are fed reads 1.10-1.48 times the wire loss on every stored row, on main and on the gate build alike; the cause is not yet diagnosed. |
+| Count every hint-keyed site | ○ next | Find every place where behaviour depends on the preset name, and lock the list so it can only shrink. |
+| Remove Realtime duplicate send | ⛔ blocked | Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it. |
+| Remove Realtime setup branch | ⛔ blocked | A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial. |
+| One symbol size at every delta | ⛔ blocked | The source symbol size changes with the preset; use one size for every setting. |
+| Queue target from the dial | ⛔ blocked | A per-preset table of queue targets; replace it with one formula of the delay setting. |
+| Preset table for the rho default | ⛔ blocked | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. |
 | In-flight limit: derived factor replaces doubling | ✔ done · very-successful ⚠ | Replaced a hand-picked doubling factor in the in-flight data limit with one derived from the latency dial, cutting queueing delay at equal throughput. |
 | One in-flight limit, any path count | ✔ done · successful ⚠ | Made one in-flight data limit rule apply to any number of paths, removing a special case for single-path links. |
 | Self-tuning in-flight limit | ✖ dead end | Tried a self-tuning in-flight limit that hunts for the best throughput-to-delay balance; its measurements were too noisy to work. |
@@ -497,7 +504,7 @@ flowchart TB
 | Hand-picked numbers without derivation | ⚠ open | Open problem: about twenty numbers in the code were picked by hand and have no derivation behind them. |
 | Paper versus engine reconciliation | ⏳ waiting | Compared every claim in the paper with what the code actually does and listed the mismatches; a few questions wait on the owner. |
 | Audit of every formula | ✔ done · unrated ⚠ | Audited every formula in the system for where it comes from and whether it has been checked in real conditions, and ranked the fixes. |
-| Preset-keyed engine code made smooth | ○ next | Removing the five places where the engine still changes behaviour by the name of the preset instead of following the latency dial smoothly. |
+| Hints as named points only | ⛔ blocked | Removing the five places where the engine still changes behaviour by the name of the preset instead of following the latency dial smoothly. |
 | Visualizer: retention dial has no effect | ⚠ open | Open problem: in the visualizer's give-up rule the retention dial has no effect at the Auto and Realtime settings, because the other limit is always smaller. |
 | Visualizer model fixes | ▶ in progress | Applying the owner's calls to the visualizer's model and proving it stays smooth across the dial. |
 | Paper fixes: path choice, our BBR | ○ next | Correcting two places where the paper does not match the code. |
@@ -577,7 +584,6 @@ flowchart TB
 - `rate-delta-jitter-fix`: Jitter margin reads wrong direction
 - `place-defect-slow-leg-horizon`: Slow-leg repair arrives too late
 - `rate-fix-rate-readout`: Repair-rate readout
-- `model-fix-hint-keyed-paths`: Preset-keyed engine code made smooth
 - `meas-guard-resolution`: Merge check sees smaller changes
 - `meas-test-hygiene`: Test hygiene fixes
 - `rec-fix-perleg-clock-n1`: Per-path loss timer, one rule
@@ -596,6 +602,7 @@ flowchart TB
 - `cc-defect-gate-spare-turn-size`: Gate spare test follows send size
 - `rec-defect-reorder-span-wedge`: Reorder bound wedges partial delivery
 - `place-defect-auto-leg-dark`: Auto stalls when a leg darkens
+- `rate-hint-inventory`: Count every hint-keyed site
 
 **no-cargo**
 
@@ -1381,13 +1388,13 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 77 nodes (32 done, 7 in progress, 9 next, 8 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 53 nodes (25 done, 4 in progress, 11 next, 9 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 44 nodes (21 done, 5 in progress, 8 next, 3 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 88 nodes (61 done, 4 in progress, 17 next, 5 blocked, 1 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 70 nodes (34 done, 15 in progress, 8 next, 7 blocked, 5 parked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 70 nodes (34 done, 15 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 45 nodes (23 done, 11 in progress, 7 next, 4 blocked)
 <!-- END GENERATED: tracks -->
