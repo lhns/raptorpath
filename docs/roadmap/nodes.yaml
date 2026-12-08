@@ -7813,11 +7813,12 @@ nodes:
   title: 'Owner call: make our BBR default'
   track: cc
   kind: user-decision
-  state: blocked
-  outcome: n/a
+  state: done
+  outcome: successful
   evidence:
   - plan W1.5, user decision 1
-  verdict_quote: ''
+  - ADR-0086; merge fc41ffd0 on main
+  verdict_quote: 'Owner decision 2026-12-08: merge the flip alone now'
   headline: ''
   depends_on:
   - cc-vm-bbrrs-alone-guard
@@ -7825,12 +7826,12 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: user
-  start: ''
-  end: ''
+  start: 2026-12-08
+  end: 2026-12-08
   folded: []
   overview: false
   plain: Owner decision on whether our BBR controller replaces the standard one by default.
-  notes: 'Done when: the owner decides on the §48d label whether bbr_rs replaces quinn BBR as the default (and whether quinn BBR stays as a reference arm). Was titled ''Owner call: bbr_rs promotion''. 2026-12-01: depends on plan 69 (model-vm-handoff-gate-guard) instead of the superseded cc-s48d-session. 2026-12-01: now waits on the scored guard of bbr_rs alone (cc-vm-bbrrs-alone-guard, reg-handoff-gate 17.5), not on plan 69: plan 69 scores bbr_rs only together with the gate.'
+  notes: 'Done when: the owner decides on the §48d label whether bbr_rs replaces quinn BBR as the default (and whether quinn BBR stays as a reference arm). Was titled ''Owner call: bbr_rs promotion''. 2026-12-01: depends on plan 69 (model-vm-handoff-gate-guard) instead of the superseded cc-s48d-session. 2026-12-01: now waits on the scored guard of bbr_rs alone (cc-vm-bbrrs-alone-guard, reg-handoff-gate 17.5), not on plan 69: plan 69 scores bbr_rs only together with the gate. 2026-12-08: Owner promotion lines set 2026-12-04, met by the stack sessions; flip merged alone 2026-12-08.'
 - id: cod-user-generation-seat
   title: 'Owner call: keep cross-path coding'
   track: cod
@@ -8042,23 +8043,24 @@ nodes:
   title: Our own BBR made the default
   track: cc
   kind: mechanism
-  state: blocked
-  outcome: unrated
+  state: done
+  outcome: successful
   evidence:
   - plan W1.5
-  verdict_quote: ''
+  - ADR-0086; merge fc41ffd0 on main (engine = default-flip accbe909)
+  verdict_quote: bbr_rs and the hand-off gate are the default
   headline: ''
   depends_on:
   - cc-user-bbrrs-promotion
   replaced_by: []
   qualified_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-08
+  end: 2026-12-08
   folded: []
   overview: false
   plain: Making our BBR controller the default, recorded as a new architecture decision.
-  notes: 'Law ledger: K09 (rank 9, P1): replace quinn BBR as the default substrate. Done when: a new ADR supersedes ADR-0054''s default and the bbr_rs code, [QCC] gauges and cc_sim merge to main after a guard v2 PASS. Was titled ''bbr_rs promotion''. ledger: K09 2026-12-03: 2026-12-03: the remedy for quinn''s early-stamped minimum RTT on main (meas-defect-quinn-rttmin-below-prop, quinn-stamp-main: m-hat latched at 0 on about half of main''s long c1 path-rows) is our BBR''s own clocks; no product fix exists in quinn. ledger: K16'
+  notes: 'Law ledger: K09 (rank 9, P1): replace quinn BBR as the default substrate. Done when: a new ADR supersedes ADR-0054''s default and the bbr_rs code, [QCC] gauges and cc_sim merge to main after a guard v2 PASS. Was titled ''bbr_rs promotion''. ledger: K09 2026-12-03: 2026-12-03: the remedy for quinn''s early-stamped minimum RTT on main (meas-defect-quinn-rttmin-below-prop, quinn-stamp-main: m-hat latched at 0 on about half of main''s long c1 path-rows) is our BBR''s own clocks; no product fix exists in quinn. ledger: K16 2026-12-08: Merged 2026-12-08 with known limits (N = 1 one-way outage can drop the session; store-cap step at the last leg''s death), both fixed by leg rejoin (rec-fix-leg-rejoin).'
 - id: cc-hybrid
   title: BBR/Copa hybrid build
   track: cc
@@ -12301,3 +12303,22 @@ nodes:
   overview: false
   plain: The 2048-symbols-per-path store ceiling was only ever measured with two paths; check whether it still holds with three and four paths.
   notes: 'Owner (2026-12-07): ''maybe it doesnt hold anymore with more than 2 paths though''. The ceiling is N x 2048, from one July sweep at c7 (N = 2). Measure goodput and in-order delay against the pool (1024, 2048, 4096 per path) at N = 3 and N = 4 on the current default, off-Bulk stages included, with the cap''s bind fraction gauged. Also cite the 20-gap report horizon (store-law.md:1529), which already puts the old-hole edge below N x 2048 at c8. Batch with the next store-law VM session.'
+
+- id: model-ledger-after-flip
+  title: Ledger rows after the flip
+  track: model
+  kind: research
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override.
+  notes: 'The flip (ADR-0086, merged 2026-12-08) moves quinn BBR (K09) from the default substrate to the legacy override, and quinn rtt.min() (K16) from quinn BBR''s m-hat on every path to a gauge only ([QCC] qmin_us). Re-state both rows'' reach and verdict: they no longer act on the default machine. ledger: K09, K16'

@@ -78,6 +78,7 @@ flowchart TB
     model_ledger_corrections["○ Correct the formula<br/>ledger against the<br/>code"]
     model_three_knobs_proof_rest["⛔ Rest of the three-<br/>knob proof plan"]
     model_gate_ledger_units["⛔ Units checked along<br/>ledger edges"]
+    model_ledger_after_flip["○ Ledger rows after<br/>the flip"]
     model_paper_v1 ~~~ model_open_points
     model_user_three_dials ~~~ model_visualizer_v1
     model_open_points ~~~ model_wasm_l0
@@ -153,6 +154,9 @@ flowchart TB
     model_fix_drain_backlog ~~~ model_ledger_corrections
     model_fix_seat_rho_branches ~~~ model_three_knobs_proof_rest
     model_fix_srtt_sample_gain ~~~ model_gate_ledger_units
+    model_ledger_corrections ~~~ model_ledger_after_flip
+    model_three_knobs_proof_rest ~~~ model_ledger_after_flip
+    model_gate_ledger_units ~~~ model_ledger_after_flip
     model_paper_v1 --> model_open_points
     model_visualizer_v1 --> model_wasm_l0
     model_wasm_l0 -.-> model_defect_tcut
@@ -188,7 +192,7 @@ flowchart TB
     model_fix_drain_evidence_lag --> model_fix_drain_backlog
     model_fix_clocks --> model_fix_srtt_sample_gain
     model_three_knobs --> model_three_knobs_proof_rest
-    linkStyle 77,79,80,82,91 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 80,82,83,85,94 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -211,7 +215,7 @@ flowchart TB
     class model_paper_recon waiting
     class model_shared_core,model_three_knobs,model_viz_three_knobs,model_sender_queue_law,model_fix_clocks,model_ledger_derivation_wave,model_fix_inflight_count,model_delete_dead_laws,model_wasm_fixes,model_toy_stage2_plan inprog
     class model_floor_hold,model_handoff_rev5,model_rho_step_sites,model_tail_and_hold,model_fix_seat_rho_branches parked
-    class model_fix_hint_keyed_paths,model_fix_paper_p2,model_fix_drain_evidence_lag,model_ledger_corrections next
+    class model_fix_hint_keyed_paths,model_fix_paper_p2,model_fix_drain_evidence_lag,model_ledger_corrections,model_ledger_after_flip next
     class model_fix_paper_p3,model_skip_rule_efficiency,model_ordering_hold,model_fix_drain_backlog,model_fix_srtt_sample_gain,model_three_knobs_proof_rest,model_gate_ledger_units blocked
 ```
 <!-- END GENERATED: track-model -->
@@ -290,6 +294,7 @@ flowchart TB
 | `model-vm-handoff-gate-guard` | Scored test of the hand-off gate | research | vm | done | unrated | 2026-12-01 | 2026-12-02 |  |  |  |  | docs/derivations/reg-handoff-gate.md section 17 (registration) and section 18 (result, branch result69); plan 69a/69b run copies; host re-score with harness69 1c225470 |
 | `model-three-knobs-proof-rest` | Rest of the three-knob proof plan | research | host-cargo | blocked | unrated |  |  | model-three-knobs |  |  |  |  |
 | `model-gate-ledger-units` | Units checked along ledger edges | instrument | no-cargo | blocked | unrated |  |  | infra-gate-ledger-claims |  |  |  |  |
+| `model-ledger-after-flip` | Ledger rows after the flip | research | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -364,6 +369,7 @@ flowchart TB
 | `model-vm-handoff-gate-guard` | Scored test of the hand-off gate |  |  | The scored real-network test of the hand-off gate against main, after the controller fix and the gate cost are measured. | Done when: the guard v2 session gate against main is scored and PASS or FAIL is reported (model-sender-queue-law plan, registered in reg-handoff-gate.md). Runs after plans 68u and 68v. 2026-11-30 owed before the W cells score bursts: frame-phase readouts (delay quantiles and beta_max at t >= 10 s), since plan 68u showed the whole-run tail is the lead-in; the burst witness (refusals per frame >= 0.5) was not met on the fixed controller (0.043). From plan 68v: the Bulk CPU cost is cross-session (+15 % / +21 % against 68t, +8.4 % / +6.5 % within plan 68), so the scored test needs a no-gate arm in the same session to price it. 2026-12-01: registered as plan 69 (reg-handoff-gate section 17, sender-queue-law): 69a scored (plan 41d, main against bbr_rs plus the gate), 69b reported (in-session price against bbr_rs alone, Auto, Realtime, low-rate, paced; the paced seat is main plus the perf pacer, never merges). Predicted FAIL through c2 client CPU per GB (P(PASS) <= 0.05). Building: the candidate tree gate-step2, the harness harness69, the pacer seat perf-knobs. 2026-12-01: harness branch harness69 269674bd (two independent reviews; a stop is a label, reg 17.4; stub run 1647 ok on Linux). Seats on the VM: BASE 3906ac6f, CAND 0522c480, BASE-P 5bb8c147. Rehearsal launched 10:28Z (builds all three seats, smokes every stage); then 69a (+3 h), 69b (+4 h). 2026-12-01 ordering hazard found by two ledger groups independently (F, K): the gate drains quinn's queue, so Copa's delay estimate falls and its window clamp and the store pin release onto over-read inputs; the gate ships with the store at N x P or after the store fix. 2026-12-01 plan 69a RAN 17:44-19:36Z (96 + 96 rows, no stop, no void, host re-score with harness69 1c225470 agrees exactly with the VM). G1 (bbr_rs + gate against main): FAIL, p = 0.0009, as predicted; clauses at the permutation floor (p = 0.0001): c2 cpu_cli +8.1 % (the predicted route), c2 cpu_srv +7.2 %, c8 cpu_cli +8.7 %, c1s cpu_cli +3.4 %, and c2 goodput -0.52 %; in-order delay c2 -87 %, c8 -97 %; c8 goodput +8.1 %, c1s +7.5 % (above its band, so the registered CPU-for-delay route's proviso is not met). G2 (both arms off against main): PASS, p = 0.073 (predicted P(PASS) about 0.9), closest clause c2 cpu_cli +2.6 % (p 0.0045). The default-off merge still waits on 69b's Z rows in A and RT, green CI and a binid line. Plan 69b launched 20:17Z. 2026-12-02 plan 69b RAN 20:17-22:15Z (132 rows, no stop or void; host report agrees exactly). Independent review of 69a + 69b (scratchpad rev69, own parser and rank-minp): every number reproduces. Corrections: G1's FAIL is NOT CPU-only (the non-CPU family alone p = 0.0007, carried by c2 goodput -0.52 %), so 17.5's CPU-for-delay proviso fails at its premise; the gate also costs 2.8 % goodput at Realtime (RT G/B 0.972). G2 passes on the 22 clauses, but the CPU family alone reads p = 0.026 (all 8 CPU medians +0.4 to +2.8 %), and at Realtime the arms-off build costs +8 % client / +14 % server CPU under the diagnostics (post-hoc, outside the registered set): plausibly instrument cost; a Realtime trace-identity check (diagnostics on and off) runs before the merge. Stage L: the gate was inert (beta never below 1); one row read B max 5 against the limit of 4. 17.5 licenses the default-off merge of gate-step2 (Z's A and RT rows inside every tolerance; CI green on 0522c480; paper 6.8 on main). 2026-12-02: section 18 (reg-handoff-gate) and the ledger docs/l1-raw/hoff69 written on branch result69; it adds the stage-L pslot finding (rate-defect-lowrate-cancel) and records that RT Z also read differently from B (in-order delay 0.86, coded share 0.94, both inside tolerance). 2026-12-02: Closed 2026-12-02: plan 69 ran (69a 17:44-19:36Z, 69b 20:17-22:15Z, 324 rows, no stop or void). G1 FAIL p 0.0009 (CPU and c2 goodput: goes to the owner as a plain FAIL); G2 PASS p 0.0728 licensed the default-off merge of gate-step2, done after a Realtime trace-identity check (28/28 identical with diagnostics on and off). |  |  | 3 | Third: the guard scores CPU, so it waits for plan 68v, and it needs the fixed controller from plan 68u. |
 | `model-three-knobs-proof-rest` | Rest of the three-knob proof plan |  |  | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. | Plan in docs/derivations/three-knobs-proof-plan.md (stage 3f, section 6). Added 2026-11-30 from items dropped from the tree. Done when: the two-path stage, the robustness and smoothness checks and the finite-lifetime engine test pass, and the engine build and a scored VM test are green. Waits on model-three-knobs (a next node needs its prerequisites done). |  |  |  |  |
 | `model-gate-ledger-units` | Units checked along ledger edges |  |  | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. | Plan gate 12. Artifact CI inspects: a units: map per ledger row (unit and denominator of each input and of the output). Done when tools/ci/ledger_check.py fails on a depends_on edge whose two ends disagree; fixtures from today's cases: F01 reads a rate of datagrams handed over as a rate sent (E04), E01 is per sample where its readers assume per round trip, R07 multiplies an Auto clock by a Realtime rate, F07 compares slots with milliseconds. Not shown as a check. Seed rows of the formula ledger (not cover for them): E01, E04, F01, F07, R07. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) |  |  |  |  |
+| `model-ledger-after-flip` | Ledger rows after the flip |  |  | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. | The flip (ADR-0086, merged 2026-12-08) moves quinn BBR (K09) from the default substrate to the legacy override, and quinn rtt.min() (K16) from quinn BBR's m-hat on every path to a gauge only ([QCC] qmin_us). Re-state both rows' reach and verdict: they no longer act on the default machine. ledger: K09, K16 |  |  |  |  |
 
 ### Folded items per node
 
