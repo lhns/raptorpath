@@ -251,10 +251,7 @@ pub(crate) fn classify_first_send(grant: Option<Grant>, bypass: Option<Bypass>) 
     }
 }
 
-/// `r_eff = min(r_law, spare)`: the brake at a named point (β = 0, where the
-/// engine's `emit_burst::brake_cut(r, 1 − L)` computes exactly this). The gate
-/// model in the tests drives it.
-#[cfg(test)]
+/// `r_eff = min(r_law, spare)` at the repair seams.
 pub(crate) fn r_eff(r_law: f64, spare: f64) -> f64 {
     r_law.min(spare.max(0.0))
 }
@@ -462,9 +459,6 @@ struct PathGate {
     /// Window counters: first sends staged while `full`; time between turn-top
     /// readings that stayed full, and all of it (µs); the last turn-top reading.
     full_sends: u64,
-    /// The brake's cut over the window's first sends: Σ c and the count.
-    cut_sum: f64,
-    cut_n: u64,
     full_us: u64,
     read_us: u64,
     last_read_us: Option<u64>,
@@ -592,8 +586,6 @@ pub(crate) struct GateRow {
     /// time between turn tops that stayed full. Reported only.
     pub full_share: f64,
     pub full_time: f64,
-    /// The brake's mean cut c over the window's first sends (`None` with none).
-    pub brake_cut: Option<f64>,
 }
 
 #[derive(Default)]
@@ -994,22 +986,6 @@ impl HandoffGate {
         if self.spare_cut { 0.0 } else { f64::INFINITY }
     }
 
-    /// The scheduler-wide full reading (paper §6.8): every active path full
-    /// (false with no active path, as the spare reads +∞ there).
-    pub(crate) fn full_all(&self) -> bool {
-        !self.active.is_empty() && self.active.iter().all(|id| self.path(*id).is_some_and(|p| p.full))
-    }
-
-    /// The brake's cut c ∈ [0, 1] applied to the first send just placed on
-    /// `path` (its bind gauge, `[HOFF] cut=`; read by no decision).
-    pub(crate) fn note_cut(&mut self, path: u32, c: f64) {
-        if self.gauges {
-            let p = slot(&mut self.paths, path);
-            p.cut_sum += c;
-            p.cut_n += 1;
-        }
-    }
-
     // ── gauges ────────────────────────────────────────────────────────────
 
     /// Age of the held τ̂_p, µs (reported only; `None` before a sample).
@@ -1057,10 +1033,7 @@ impl HandoffGate {
             tau_o_age_us: p.tau_o.held_age_us(now_us),
             full_share: p.full_sends as f64 / p.sends.max(1) as f64,
             full_time: p.full_us as f64 / p.read_us.max(1) as f64,
-            brake_cut: (p.cut_n > 0).then(|| p.cut_sum / p.cut_n as f64),
         };
-        p.cut_sum = 0.0;
-        p.cut_n = 0;
         p.full_sends = 0;
         p.full_us = 0;
         p.read_us = 0;

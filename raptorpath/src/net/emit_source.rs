@@ -581,19 +581,6 @@ pub(crate) fn emit_source(
     // flow-control block in the main loop, so the per-source taper repair
     // is disabled here (it would double-emit and fight the flow control).
     if !pol.generation && st.encoder.window_size() > 1 {
-        // The brake (paper §6.8, "The brake from the dial"): the repair kept, k = 1 − c,
-        // c = (1 − β)·L + β·g·F, with L the gate's latch (today's predicate) and F
-        // its full reading. β = 0 at both named points, so k = 1 − L there and every
-        // seam below computes today's min(·, spare) bit for bit.
-        let brake_k = if ctx.hg.on() {
-            let l = if ctx.hg.spare_all() <= 0.0 { 1.0 } else { 0.0 };
-            let f = if ctx.hg.full_all() { 1.0 } else { 0.0 };
-            let k = super::emit_burst::brake_keep(pol.brake_beta, pol.brake_g, l, f);
-            ctx.hg.note_cut(source_path, 1.0 - k);
-            k
-        } else {
-            1.0
-        };
         // RWM_EMIT_BATCH: the derived taper/span math refreshes at
         // burst granularity; per-symbol (bit-identical) when OFF.
         // The refresh follows the burst bound in force (Law 0:
@@ -629,24 +616,13 @@ pub(crate) fn emit_source(
             let sched = &*ctx.scheduler;
             // The hand-off gate's predicate replaces the Copa-cwnd spare (the max over
             // the active paths of spare_i, paper §6.8).
-            // Gate on: the brake's kept share; off: the Copa-cwnd spare, as min(·, spare).
-            let gate_on = ctx.hg.on();
-            let spare = if gate_on { f64::INFINITY } else { sched.spare_capacity() };
-            // The fractional cut is applied ONCE, at the post-cache seam below. The
-            // seams in here see only its all-or-nothing part (k = 0, a fully cut turn),
-            // which is today's min(·, spare) at both named points (k ∈ {0, 1}). Applying
-            // a fractional k here as well would compound it (k at the rate, again at the
-            // bank's grant, again after the cache: k³).
-            let k_whole = if brake_k <= 0.0 { 0.0 } else { 1.0 };
-            let clamp = |x: f64| -> f64 {
-                if gate_on { super::emit_burst::brake_cut(x, k_whole) } else { x.min(spare.max(0.0)) }
-            };
+            let spare = if ctx.hg.on() { ctx.hg.spare_all() } else { sched.spare_capacity() };
             let path_estimator = super::worst_eps_estimator(&sched);
             match path_estimator {
                 Some(est) => {
                     // `compute_repair_rate_capped`'s spare-capacity clamp,
                     // applied per symbol to the cadenced rate.
-                    let flat_rate = clamp(window_rate);
+                    let flat_rate = window_rate.min(spare.max(0.0));
                     let taper = crate::control::TaperFunction::from_estimator(est, flat_rate);
                     let rr = if pol.taper_r_budget {
                         // Budget law (see `TaperBudget`): emission tracks
@@ -657,14 +633,14 @@ pub(crate) fn emit_source(
                             st.taper_offset,
                             &taper,
                             st.encoder.window_size(),
-                            &clamp,
+                            spare,
                         )
                     } else {
                         // `RWM_TAPER_R=0`: taper density at the current
                         // offset; Σ over an ack cycle = r once.
                         let density = taper.density(st.taper_offset as f64);
                         // Cap by spare capacity (never exceed link headroom)
-                        clamp(density)
+                        density.min(spare.max(0.0))
                     };
                     // Span parameters (A*, Δ) from the same measured anchors
                     // (paper §5.3).
@@ -803,7 +779,7 @@ pub(crate) fn emit_source(
         // The predicate holds for the whole turn and outside the taper cache: a
         // rate cached in an open turn must not leak repair into a closed one.
         let repair_rate = if ctx.hg.on() {
-            super::emit_burst::brake_cut(repair_rate, brake_k)
+            super::hoff_gate::r_eff(repair_rate, ctx.hg.spare_all())
         } else {
             repair_rate
         };
@@ -826,7 +802,7 @@ pub(crate) fn emit_source(
 
         while st.repair_debt >= 1.0
             && st.encoder.window_size() > 0
-            && !(ctx.hg.on() && brake_k <= 0.0)
+            && !(ctx.hg.on() && ctx.hg.spare_all() <= 0.0)
         {
             st.repair_debt -= 1.0;
             ctx.stats.fec.proactive_slots.fetch_add(1, Ordering::Relaxed);

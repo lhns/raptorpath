@@ -865,7 +865,7 @@ fn simulate_emission(
     let mut offset = 0u64;
     for i in 0..n_sources {
         let add = if budget {
-            tb.accrue(rate, offset, &taper, span, &|x: f64| x.min(spare.max(0.0)))
+            tb.accrue(rate, offset, &taper, span, spare)
         } else {
             taper.density(offset as f64).min(spare.max(0.0))
         };
@@ -942,7 +942,7 @@ fn rate_law_feedback_leg_is_the_open_loop_budget() {
     let mut b = TaperBudget::new();
     let mut granted = 0.0;
     for t in 0..n {
-        let g = b.accrue(r, t, &taper, span, &|x: f64| x.min(f64::INFINITY));
+        let g = b.accrue(r, t, &taper, span, f64::INFINITY);
         assert!((0.0..=1.0).contains(&g), "grant {g} is within [0, 1] per source symbol");
         granted += g;
     }
@@ -957,7 +957,7 @@ fn rate_law_feedback_leg_is_the_open_loop_budget() {
     );
     // Same inputs, same outputs: the budget carries no hidden feedback state.
     let mut b2 = TaperBudget::new();
-    let again: f64 = (0..n).map(|t| b2.accrue(r, t, &taper, span, &|x: f64| x.min(f64::INFINITY))).sum();
+    let again: f64 = (0..n).map(|t| b2.accrue(r, t, &taper, span, f64::INFINITY)).sum();
     assert_eq!(granted, again);
 
     // The reactive plane's two open-loop terms (sender_phases.rs serve_gaps).
@@ -1013,7 +1013,7 @@ fn test_taper_budget_spare_cap_and_expiry() {
     };
     let mut tb = TaperBudget::new();
     for t in 0..10_000u64 {
-        let g = tb.accrue(r, t, &taper, span, &|x: f64| x.min(0.0));
+        let g = tb.accrue(r, t, &taper, span, 0.0);
         assert_eq!(g, 0.0, "no spare ⇒ no grant");
     }
     let cap = (r * span as f64).max(1.0);
@@ -1028,7 +1028,7 @@ fn test_taper_budget_spare_cap_and_expiry() {
     let mut max_grant = 0.0f64;
     let mut drained = 0.0;
     for t in 0..64u64 {
-        let g = tb.accrue(r, t, &taper, span, &|x: f64| x.min(f64::INFINITY));
+        let g = tb.accrue(r, t, &taper, span, f64::INFINITY);
         assert!(g <= 1.0 + 1e-9, "grant must never exceed 1 per source send");
         max_grant = max_grant.max(g);
         drained += g;
@@ -1056,15 +1056,15 @@ fn test_taper_budget_front_loads_at_frontier() {
     let mut tb = TaperBudget::new();
     // Bank some budget under zero spare.
     for t in 0..40u64 {
-        tb.accrue(r, t, &taper, span, &|x: f64| x.min(0.0));
+        tb.accrue(r, t, &taper, span, 0.0);
     }
-    let g_frontier = tb.accrue(r, 0, &taper, span, &|x: f64| x.min(f64::INFINITY));
+    let g_frontier = tb.accrue(r, 0, &taper, span, f64::INFINITY);
     // Re-bank, then read a mid-span grant with the same backlog.
     let mut tb2 = TaperBudget::new();
     for t in 0..40u64 {
-        tb2.accrue(r, t, &taper, span, &|x: f64| x.min(0.0));
+        tb2.accrue(r, t, &taper, span, 0.0);
     }
-    let g_mid = tb2.accrue(r, 32, &taper, span, &|x: f64| x.min(f64::INFINITY));
+    let g_mid = tb2.accrue(r, 32, &taper, span, f64::INFINITY);
     assert!(
         g_frontier > g_mid,
         "frontier grant must exceed mid-span grant: {g_frontier} vs {g_mid}"

@@ -3603,28 +3603,27 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 
 *What it is for.* It is the reading the spare predicate was meant to take ("it must read 0 whenever a first send waits for the path, at any β, and must not bind while none does"), without the turn. It is the input a δ-priced brake needs: the open δ seat (`realtime-goodput-098.md` §9.4) prices repair only where it displaces source. Limits: exempt datagrams staged between readings can hide a drain, and they can hold B above 0 with no first send waiting. A source that goes dry after a refusal therefore leaves the latch set until the queue drains, which exempt traffic can delay. The agreement across turn sizes is a sim result: the paused clock puts refusals on the 1 ms poll grid, and the VM's refusal statistics are not shown. Registered and read in `docs/derivations/turn-size-full-reading.md`.
 
-**The turn and the brake from the dial** (prototype, branch `brake-dial`; `docs/derivations/turn-brake-dial.md`). The producer turn, the packer and the brake read the dial's position, not the hint. Both named points keep today's values exactly; only the settings between them move.
+**The turn from the dial** (built on branch `brake-dial`, owner decision 2026-12-08: S0; `docs/derivations/turn-brake-dial.md`). The producer turn and the packer read the dial's position, not the hint; the repair clamp is unchanged (r_eff = min(r_law, spare), the latch above). Both named points keep today's machine exactly; only the settings between them move.
 
-*The sentence.* The latency dial sets how many queued first sends one producer turn hands, how long the packer holds a partly filled symbol, and how much of the turn-free full reading the brake adds to the latch; at Auto and at Realtime it reproduces today's machine.
+*The sentence.* The latency dial sets how many queued first sends one producer turn hands and how long the packer holds a partly filled symbol; at Auto and at Realtime it reproduces today's machine.
 
 ```text
    φ(δ)    = clamp(−log2 b(δ), 0, 1)                     0 at Auto and below, 1 at Realtime and above
    n_turn  = round(B^(1 − φ)),   B = 64                   first sends per producer turn (replaces "64, or 1 at the Realtime hint")
    τ_pack  = φ · 1 ms                                     the packer's hold (replaces "1 ms at the Realtime hint, no packer otherwise")
-   r_eff   = r_law · (1 − c),   c = (1 − β)·L + β·g·F      (replaces r_eff = min(r_law, spare))
-   L = [spare = 0] (the latch above),   F = full (the full reading),   β = 4φ(1 − φ) or 0,   g = 1 − φ or (1 − φ)²
+   r_eff   = min(r_law, spare)                           unchanged; spare is latched per turn, so its bind follows n_turn
 ```
 
 | symbol | provenance |
 |---|---|
-| b(δ) | shipped: `span_horizon_b` (Section 5.4) |
+| b(δ) | shipped: `span_horizon_b` (Section 5.4); φ is a composition of it, no constant |
 | B = 64 | declared: `RWM_EMIT_BURST`, the shipped quantum |
-| log-linear n_turn, τ_pack | **interpolations, not derivations**: n_turn = round(64^(1 − φ)) and τ_pack = φ·1 ms join two existing numbers (64 and 1 symbols; 0 and 1 ms) along φ, the dial's log-δ position. No law sets the turn or the hold between the named points; the log-linear path is chosen like every shipped dial function's, and a derived turn size (F03's τ_b) would replace it |
 | 1 ms | declared, no derivation: today's Realtime packer timeout, kept so the named point does not move |
-| β | declared: the lowest-order polynomial that is 0 at both named points; β = 0 is candidate S0 |
-| g | declared shape: S1 log-linear, S2 squared; the owner chooses from the sim table |
+| the log-linear path of n_turn and τ_pack | **interpolations of existing numbers, not derivations**: they join 64 and 1 symbols, and 0 and 1 ms, along φ, the dial's log-δ position. No law sets the turn or the hold between the named points; the path is chosen like every shipped dial function's (b(δ), the scheduler weights). A derived turn size (F03's τ_b(δ), which needs an honest RTprop) would replace it |
 
-*Shape.* At φ = 0 and φ = 1, β = 0 and c = L, so the brake is today's latch at today's turn (64 at Auto, 1 at Realtime) and each seam computes today's min(·, spare) exactly. Between the named points n_turn falls from 64 to 1 and the latch's bind falls with it (0.998 at 64 to 0.006 at 1 on c2); S1 and S2 add the turn-free reading with weight β·g. The fractional cut is applied once, at the emission seam (r·(1 − c)); the seams before the rate cache and the taper bank's grant see only its whole part (cut to 0 when c = 1), which is today's min(·, spare) at both named points. It reads no hint and no ρ. Symbol size stays hint-keyed (512 B at Realtime), so between the named points the two carriers still differ by it.
+*Shape.* At φ = 0: n_turn = 64, τ_pack = 0 (a packet leaves in the push that framed it, as `frame_window_packet` did). At φ = 1: n_turn = 1, τ_pack = 1 ms (today's packer). Every engine value there is today's exactly (64^1, 64^0 and −log2 ½ are exact). Between the named points n_turn falls 64 → 22 → 8 → 3 → 1 at δ = 0.5, 1.6, 5, 16, 50, and the latch's bind falls with it (c2: 0.99 → 0.93 → 0.52 → 0.21 → 0.02 on the Auto hint). No hint is read; the ρ conjunct of the batching scope stays (ρ debt), so at ρ < 1 turns are one symbol at every δ. Symbol size stays hint-keyed (512 B at Realtime), so between the named points the two hints still differ by it.
+
+*The full reading stays a measured gauge.* No decision reads it. A brake that reads it at every δ needs a derived price of repair on a full path, which is open (`docs/derivations/full-term-research.md`). The declared weights tried in the table (β = 4φ(1 − φ) with g = 1 − φ or (1 − φ)²) were not adopted: they have no derivation, and they cut harder between the named points than at either end at ρ < 1.
 
 **Open: the δ seat.** The law keeps δ out of the hand-off. Where δ sits for the queue that now waits in the sender is open. The candidates are the three-knob intake's wait limit, and a δ-priced brake below the controller's window (Section 6.1's q(δ), W1.2's candidate A).
 
