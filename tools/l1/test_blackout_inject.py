@@ -205,6 +205,66 @@ if shutil.which("bash"):
     check("real topo_dual.sh under the injector (both directions, leg 0, c2): the tc argv is, in order, loss 100% on cli0 and srv0, then the two full lines restored; nothing else",
           cp.returncode == 0 and ips == want, (cp.returncode, cp.stderr[-300:], ips))
 
+# ── session rejoin-5: the neighbour pin (--neigh-pin): static entries in both namespaces before the transfer, the [NEIGH] witness right after the restore. A fake `ip` keeps one neighbour entry per namespace ──
+fake_ip = os.path.join(td, "fake_ip.sh")
+open(fake_ip, "w", newline="\n").write(r'''#!/bin/bash
+# fake ip: `-n NS -o link show dev DEV`, `-n NS -o -4 addr show dev DEV`, `-n NS neigh replace IP lladdr MAC dev DEV nud permanent`, `-n NS neigh show dev DEV`; every argv is logged in $IP_LOG
+printf "%s\n" "$*" >> "$IP_LOG"
+ns="$2"; n=1; [ "$ns" = rp-srv ] && n=2
+case "$3 $4 $5" in
+  "-o link show") echo "7: $7@if8: <BROADCAST,MULTICAST,UP> mtu 1500 qdisc netem state UP link/ether 6e:00:00:00:00:0$n brd ff:ff:ff:ff:ff:ff" ;;
+  "-o -4 addr") echo "7: $8 inet 10.77.0.$n/24 scope global $8" ;;
+  "neigh replace "*) [ -z "$FAKE_PIN_RC" ] || exit "$FAKE_PIN_RC"; echo "$5 lladdr $7 PERMANENT" > "$IP_STATE.$ns" ;;
+  "neigh show dev")
+    [ -f "$IP_STATE.$ns" ] || exit 0
+    line="$(cat "$IP_STATE.$ns")"
+    case "$FAKE_NEIGH_BAD" in "$ns:"*) line="${line% PERMANENT} ${FAKE_NEIGH_BAD#*:}" ;; esac
+    echo "$line" ;;
+esac
+''')
+ip_log, ip_state = os.path.join(td, "ip.argv"), os.path.join(td, "ip.state")
+os.environ["IP_LOG"], os.environ["IP_STATE"] = ip_log, ip_state
+
+
+def neigh_run(extra, env_extra=None):
+    for f in [ip_log] + [ip_state + "." + n for n in ("rp-cli", "rp-srv")]:
+        if os.path.exists(f):
+            os.remove(f)
+    env = dict(os.environ, FAKE_PIN_RC="", FAKE_NEIGH_BAD="")
+    env.update(env_extra or {})
+    open(flog, "w").close()
+    stop = threading.Event()
+    ths = writers(stop)
+    for th in ths:
+        th.start()
+    cp = subprocess.run([sys.executable, INJ, "--log", clog, "--srv-log", slog, "--out", outp, "--ns-cli", "rp-cli", "--ns-srv", "rp-srv", "--leg", "0", "--dir", "c2s", "--scenario", "c2", "--seed", "42",
+                         "--onset-s", "0.4", "--dur-s", "0.5", "--tail-s", "0.3", "--topo", fake, "--ip-cmd", "bash " + fake_ip, *extra], cwd=td, capture_output=True, text=True, env=env)
+    stop.set()
+    for th in ths:
+        th.join()
+    return cp, open(outp).read(), (open(ip_log).read().splitlines() if os.path.exists(ip_log) else [])
+
+
+cp, txt, ipl = neigh_run(["--neigh-pin"])
+ls = txt.splitlines()
+pin_cmds = [x for x in ipl if " neigh replace " in x]
+check("--neigh-pin: the pin command is `ip -n <ns> neigh replace <peer ip> lladdr <peer mac> dev <dev> nud permanent`, client to server and server to client, addresses read off the pair",
+      cp.returncode == 0 and pin_cmds == ["-n rp-cli neigh replace 10.77.0.2 lladdr 6e:00:00:00:00:02 dev cli0 nud permanent", "-n rp-srv neigh replace 10.77.0.1 lladdr 6e:00:00:00:00:01 dev srv0 nud permanent"], (cp.returncode, cp.stderr[-300:], ipl))
+i_pin = max((i for i, x in enumerate(ls) if x.startswith("[NEIGHPIN]")), default=-1)
+i_start = next((i for i, x in enumerate(ls) if x.startswith("[BLACKOUT] start")), -1)
+i_on = next((i for i, x in enumerate(ls) if x.startswith("[BLACKOUT] on ")), -1)
+i_off = next((i for i, x in enumerate(ls) if x.startswith("[BLACKOUT] off ")), -1)
+neigh_lines = [x for x in ls if x.startswith("[NEIGH] ")]
+check("... the pin is stamped (rc=0 per end) BEFORE the warm-up wait / start stamp and the first blackout call, the witness is two `[NEIGH]` lines (cli, srv: state=PERMANENT) written AFTER the restore stamp",
+      sum(1 for x in ls if x.startswith("[NEIGHPIN] ") and x.endswith("rc=0")) == 2 and 0 <= i_pin < i_start < i_on < i_off < min((i for i, x in enumerate(ls) if x.startswith("[NEIGH] ")), default=-1)
+      and len(neigh_lines) == 2 and neigh_lines[0].startswith("[NEIGH] ns=cli dev=cli0 peer=10.77.0.2 state=PERMANENT") and neigh_lines[1].startswith("[NEIGH] ns=srv dev=srv0 peer=10.77.0.1 state=PERMANENT"), (i_pin, i_start, i_on, i_off, ls[:12]))
+cp2, txt2, ipl2 = neigh_run(["--neigh-pin"], {"FAKE_NEIGH_BAD": "rp-srv:STALE"})
+check("--neigh-pin: an entry that is not PERMANENT at the restore is printed as it reads (`state=STALE`): the scorer voids the row", cp2.returncode == 0 and "[NEIGH] ns=srv dev=srv0 peer=10.77.0.1 state=STALE" in txt2 and "[NEIGH] ns=cli dev=cli0 peer=10.77.0.2 state=PERMANENT" in txt2, txt2[-500:])
+cp3, txt3, ipl3 = neigh_run(["--neigh-pin"], {"FAKE_PIN_RC": "2"})
+check("--neigh-pin: a pin command that fails is stamped rc=2 and the witness reads MISSING (the row voids; the injector still switches and restores)", cp3.returncode == 0 and txt3.count("[NEIGHPIN] ns=") == 2 and "rc=2" in txt3 and txt3.count("state=MISSING") == 2 and "[BLACKOUT] off " in txt3, txt3[-500:])
+cp4, txt4, ipl4 = neigh_run([])
+check("without --neigh-pin (rejoin-3 / rejoin-4 rows): no `ip` call at all, no [NEIGHPIN] / [NEIGH] line: the injector runs exactly as before", cp4.returncode == 0 and ipl4 == [] and "[NEIGH" not in txt4 and "[BLACKOUT] done" in txt4, (ipl4, txt4[-300:]))
+
 # ── the perf_rwm_c.sh hook: the RWM_BLACKOUT block and the stop block are extracted between their marker comments and EXECUTED (as stubrun's PERF_STUB executes the F2 lines) ──
 perf = open(os.path.join(HERE, "perf_rwm_c.sh"), encoding="utf-8").read()
 m = re.search(r"^# BLACKOUT-BEGIN.*?\n(.*?)^# BLACKOUT-END", perf, re.S | re.M)
@@ -224,7 +284,7 @@ if m and ms and shutil.which("bash"):
     wait_off = "for _i in $(seq 1 1200); do grep -q '^.BLACKOUT. off ' " + td + "/rwm-blk.txt 2>/dev/null && break; sleep 0.05; done\n"
     script = "set -euo pipefail\nsource ./lib.sh\nNS_CLI=rp-cli; NS_SRV=rp-srv; SCENA=c2; SCENB=c3; SEED=42\n" + blk + wait_off + stop + "echo HOOK-END\n"
 
-    def hook(spec):
+    def hook(spec, neigh=None):
         open(flog, "w").close()
         for f in ("rwm-blk.txt", "rwm-blk.err"):
             try:
@@ -247,6 +307,9 @@ if m and ms and shutil.which("bash"):
                 time.sleep(0.1)
         env = dict(os.environ)
         env.pop("RWM_BLACKOUT", None)
+        env.pop("LD_NEIGH_PIN", None)
+        if neigh is not None:
+            env["LD_NEIGH_PIN"] = neigh
         if spec:
             env["RWM_BLACKOUT"] = spec
         th = threading.Thread(target=feed)
@@ -263,6 +326,13 @@ if m and ms and shutil.which("bash"):
           cp.returncode == 0 and "HOOK-END" in cp.stdout and got and got["start"] is not None and len(got["on"]) == 1 and len(got["off"]) == 1 and got["on"][0]["dev"] == "cli0"
           and len(flogtxt) == 2 and " c2 " in flogtxt[0] and flogtxt[0].endswith(" on") and flogtxt[1].endswith(" off"), (cp.returncode, cp.stderr[-300:], flogtxt, got))
     check("... and the server's [DIAG] lines reach rwm-blk.txt as [DIAGSEEN-S] (the server's own axis)", got and len(got["seen_s"]) >= 3 and min(t for t, _ in got["seen_s"]) > 50, got and got["seen_s"][:3])
+    # the neighbour pin's switch: LD_NEIGH_PIN=1 adds --neigh-pin to the injector (this host's `ip` has no rp-cli namespace, so the pin FAILs and says so in the stamp file: proof the flag arrived); unset or 0 adds nothing
+    raw = lambda: open(os.path.join(td, "rwm-blk.txt")).read()  # noqa: E731
+    cp, got = hook("0:c2s:0.4:0.5", neigh="1")
+    check("LD_NEIGH_PIN=1: the hook starts the injector with --neigh-pin (a [NEIGHPIN] stamp and a [NEIGH] witness line are in rwm-blk.txt)", cp.returncode == 0 and "[NEIGHPIN]" in raw() and "[NEIGH] ns=cli" in raw() and "[NEIGH] ns=srv" in raw(), (cp.returncode, cp.stderr[-300:], raw()[:300]))
+    for v in (None, "0"):
+        cp, got = hook("0:c2s:0.4:0.5", neigh=v)
+        check(f"LD_NEIGH_PIN {'unset' if v is None else '=0'}: no --neigh-pin, no [NEIGH*] stamp (rejoin-3 / rejoin-4 rows)", cp.returncode == 0 and got and "[NEIGH" not in raw(), (cp.returncode, raw()[:300]))
     cp, got = hook("")
     check("RWM_BLACKOUT unset: nothing runs, nothing is written (no rwm-blk.txt, no topo call)", cp.returncode == 0 and got is None and open(flog).read() == "", (cp.returncode, cp.stderr[-300:]))
     cp, got = hook("0:sideways:20:40")
@@ -311,6 +381,22 @@ cp, tl = realtc({"RT_UP_RC": "1"})
 check("realtc-check: a topology that does not come up is FAIL (exit 3) before any blackout", cp.returncode == 3 and "topology up" in cp.stdout and "blackout" not in tl, (cp.returncode, cp.stdout, tl))
 cp, tl = realtc({"RT_FAIL_NOTHING": "1"}, ("--probe", "false"))
 check("realtc-check: a probe that cannot read the qdisc is FAIL, never a pass", cp.returncode == 3 and "cannot be read" in cp.stdout, (cp.returncode, cp.stdout))
+def realtc_pin(env_extra=None):
+    for f in [ip_log] + [ip_state + "." + n for n in ("rp-cli", "rp-srv")]:
+        if os.path.exists(f):
+            os.remove(f)
+    return realtc(dict({"FAKE_PIN_RC": "", "FAKE_NEIGH_BAD": ""}, **(env_extra or {})), ("--neigh-pin", "--ip-cmd", "bash " + fake_ip))
+
+
+cp, tl = realtc_pin()
+check("realtc-check --neigh-pin: the pin holds across the blackout on / off: both namespaces' entries read PERMANENT mid-blackout and after the restore, and in the injector's own [NEIGH] witness lines: PASS names it",
+      cp.returncode == 0 and "[REALTC] PASS" in cp.stdout and "neighbour entries PERMANENT" in cp.stdout and sum(1 for x in open(ip_log).read().splitlines() if " neigh show " in x) >= 6, (cp.returncode, cp.stdout, cp.stderr[-300:]))
+cp, tl = realtc_pin({"FAKE_NEIGH_BAD": "rp-cli:REACHABLE"})
+check("realtc-check --neigh-pin: an entry that is not PERMANENT (REACHABLE at the client end) is FAIL naming mid-blackout, after the restore and the witness lines", cp.returncode == 3 and "[REALTC] FAIL" in cp.stdout and "not PERMANENT at both ends mid-blackout: cli REACHABLE" in cp.stdout and "after the restore" in cp.stdout and "witness lines" in cp.stdout, (cp.returncode, cp.stdout))
+cp, tl = realtc_pin({"FAKE_PIN_RC": "1"})
+check("realtc-check --neigh-pin: a pin that did not take (no entry at all) is FAIL", cp.returncode == 3 and "MISSING" in cp.stdout, (cp.returncode, cp.stdout))
+cp, tl = realtc()
+check("realtc-check without --neigh-pin is unchanged (no `ip` call, PASS has no neighbour clause)", cp.returncode == 0 and "neighbour" not in cp.stdout, (cp.returncode, cp.stdout))
 src_inj = open(INJ).read()
 check("the real-tc check runs the injector as a child with the registered leg 0 / c2s direction and takes no live-row path (it never touches an engine or a log of a row)", 'a.ns_cli, "--ns-srv", a.ns_srv, "--leg", "0", "--dir", "c2s"' in src_inj and "raptorpath" not in src_inj)
 

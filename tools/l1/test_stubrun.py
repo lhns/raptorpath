@@ -243,6 +243,7 @@ export STUB_TMP="$(cygpath -m "${LD_TMPD:?}" 2>/dev/null || echo "$LD_TMPD")"
 [ -n "${STUB_DRVLOG6:-}" ] && echo "$1 $2 $3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} slaw=${RWM_SLAW-unset} reliable=${RWM_C_RELIABLE-unset} rdiag=${RWM_RDIAG-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG6"      # plan 63: which seat's binary ran
 [ -n "${STUB_DRVLOG8:-}" ] && echo "$1 $2 $3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} burst=${RWM_PERF_BURST-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} qcc=${RWM_QUIC_CC-unset} hoff=${RWM_HOFF_GATE-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG8"      # plan 68: the arm env and which seat's binary ran
 [ -n "${STUB_DRVLOGRJ:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} reliable=${RWM_C_RELIABLE-unset} blackout=${RWM_BLACKOUT-unset} diag=${RWM_DIAG-unset} bin=$(basename "$(dirname "${RWM_BIN:-?/?}")") seat=$(grep -ao 'seat [BMS]' "${RWM_BIN:-/dev/null}" 2>/dev/null | head -1 | cut -c6) gate=${RWM_HOFF_GATE-unset} cc=${RWM_QUIC_CC-unset}" >> "$STUB_DRVLOGRJ"      # leg-rejoin guard: hint, bytes, mode, the row's env and the seat's binary dir
+[ -n "${STUB_DRVLOGNEIGH:-}" ] && echo "$3 $4 $6 blackout=${RWM_BLACKOUT-unset} neigh=${LD_NEIGH_PIN-unset}" >> "$STUB_DRVLOGNEIGH"      # rejoin-5's neighbour pin switch as each row's driver sees it
 [ -n "${STUB_DRVLOG9:-}" ] && echo "$1 $2 $3 $4 $6 diag=${RWM_DIAG-unset} rdiag=${RWM_RDIAG-unset} rtobs=${RWM_RTOBS-unset} gen=${RWM_GEN-unset} timeout=${RWM_PERF_TIMEOUT_S-unset} leaked=$(env | grep -cE '^RWM_(CC_PACE|DELTA|MIN_R|COPA_DELTA|COPA_WIRE|COMPLETION_EXPOSURE|CC_PACE_HR|COPA_FEED|COPA_COMPETE|INFL_CAP|INFL_BDP|REACT_CAP)=') qcc=${RWM_QUIC_CC-unset} hoff=${RWM_HOFF_GATE-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG9"      # plan 69c: the diagnostics switch, the leaked controller knobs the session scrubs, the arm env and the seat
 [ -n "${STUB_DRVLOG2:-}" ] && echo "$3 reliable=${RWM_C_RELIABLE-unset} unified=${RWM_UNIFIED-unset} gen=${RWM_GEN-unset}" >> "$STUB_DRVLOG2"      # plan 59: hint + the evicting-seat env (a separate log: drv.log's lines are compared whole)
 [ -n "${STUB_DRVLOG5:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG5"      # plan 64: hint, bytes, mode, timeout, reliability, the seat's binary dir
@@ -3975,6 +3976,13 @@ def ledrj(stage_dir, name="ld.log"):
 MANIFEST_SH = r"""cd "$1" && find tools/l1 -type f ! -name '*.pyc' ! -path '*/__pycache__/*' | LC_ALL=C sort | xargs -r sha256sum | sed -E 's/^([0-9a-f]{64}) [ *]/\1  /'"""
 
 
+def neigh_env_check(tag, sb, want, leak=None):
+    """Rejoin-5's neighbour-pin switch as the battery hands it to each row's driver (stub driver, STUB_DRVLOGNEIGH): LD_NEIGH_PIN=1 on every blackout row of rejoin-5; never on a rejoin-3 / rejoin-4 row, even with a leaked LD_NEIGH_PIN=1 in the launch shell."""
+    pth = os.path.join(sb["logs"], "drvneigh.log")
+    ls = [x for x in open(pth).read().splitlines() if "blackout=" in x and "blackout=unset" not in x] if os.path.exists(pth) else []
+    check(f"{tag}: the neighbour-pin switch reaches the driver as neigh={want} on all {len(ls)} blackout rows" + (" (a leaked LD_NEIGH_PIN=1 in the launch shell included)" if leak else ""), bool(ls) and all(x.endswith(f"neigh={want}") for x in ls), ls[:3])
+
+
 def caseRJ(plan, path):
     tag = "%s/%s" % (plan, path)
     root = tempfile.mkdtemp(prefix="stubrun-")
@@ -3982,7 +3990,8 @@ def caseRJ(plan, path):
         sb = makerj(root, path, plan)
         STG = ("t",) + RJSTAGES      # rejoin-3 = stage T (tun_rj_battery.sh), stage R, then the outage stages
         rehearse = path in ("rehearse", "realtc-fail")
-        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log"}      # LD_TEST_SEAMS=1: the stub marker (fast mode shrinks the design; the seat shas need not be registered)
+        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log", "STUB_DRVLOGNEIGH": px(sb["logs"]) + "/drvneigh.log"}      # LD_TEST_SEAMS=1: the stub marker (fast mode shrinks the design; the seat shas need not be registered)
+        extra["LD_NEIGH_PIN"] = "1"      # a leaked launch variable: loopdiag_rejoin.sh sets the switch itself (0 for this session), so no row sees it
         open(os.path.join(sb["logs"], "drvrj.log"), "w").close()
         for seat in "BMS":
             extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
@@ -4052,6 +4061,7 @@ def caseRJ(plan, path):
             open(os.path.join(sdr, "TOOLS-TESTS-OK"), "w").close()
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
         e = era(sb)
+        neigh_env_check(tag, sb, "unset", leak=True)
         run_dir = os.path.join(sb["root"], "run")
         failed = os.path.exists(os.path.join(run_dir, "FAILED-ALL"))
         builds = [c for c in cargo if "|build " in c]
@@ -5582,7 +5592,8 @@ def caseRJ4(plan, path):
     try:
         sb = makerj(root, path, plan)
         rehearse = path == "rehearse"
-        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log"}
+        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log", "STUB_DRVLOGNEIGH": px(sb["logs"]) + "/drvneigh.log"}
+        extra["LD_NEIGH_PIN"] = "1"      # a leaked launch variable: loopdiag_rejoin.sh sets the switch itself (0 for this session), so no row sees it
         open(os.path.join(sb["logs"], "drvrj.log"), "w").close()
         for seat in "BM":
             extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
@@ -5601,6 +5612,7 @@ def caseRJ4(plan, path):
             extra["LD_REHEARSAL_RUN"] = px(rd)
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
         e = era(sb)
+        neigh_env_check(tag, sb, "unset", leak=True)
         run_dir = os.path.join(sb["root"], "run")
         if rehearse:
             am = txt67(run_dir, "AMENDMENT-REJOIN.txt")
@@ -5632,7 +5644,7 @@ def caseRJ5(plan, path):
     try:
         sb = makerj(root, path, plan)
         rehearse = path == "rehearse"
-        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log"}
+        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log", "STUB_DRVLOGNEIGH": px(sb["logs"]) + "/drvneigh.log"}
         open(os.path.join(sb["logs"], "drvrj.log"), "w").close()
         for seat in "BM":
             extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
@@ -5649,6 +5661,7 @@ def caseRJ5(plan, path):
             extra["LD_REHEARSAL_RUN"] = px(rd)
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
         e = era(sb)
+        neigh_env_check(tag, sb, "1")
         run_dir = os.path.join(sb["root"], "run")
         if rehearse:
             am = txt67(run_dir, "AMENDMENT-REJOIN.txt")

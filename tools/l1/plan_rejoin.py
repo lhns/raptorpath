@@ -539,7 +539,7 @@ MIN_STAGE_RESERVE_S = 600   # the replacement allowance a stage keeps on top of 
 HARD_RESERVE_S = 1200      # the hard offset's reserve over the worst case: 20 min (a slow install or a late replacement before LD_HARD cuts a stage)
 HARD_QUANTUM_S = 600       # and the offset is a whole number of 10 min (rejoin-3 17 400 s = 4 h 50 min: worst 15 983 + 1 200 rounded up; under the 5 h cap by 600 s)
 SESSION_CAP_S = 5 * 3600   # the VM session cap the offset must stay under
-HARD_OFFSET_S = {SESSION_NAME: 17400, SESSION_NAME + "-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400, "rejoin-5": 5400, "rejoin-5-rehearsal": 5400}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 7164 -> 8400)
+HARD_OFFSET_S = {SESSION_NAME: 17400, SESSION_NAME + "-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400, "rejoin-5": 5400, "rejoin-5-rehearsal": 6000}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 7164 -> 8400)
 
 
 def offset_rule_s(worst):
@@ -644,7 +644,7 @@ BASE_DIES = True      # rejoin-3 / rejoin-4: main has no rejoin, a B row may run
 HS_SESSION = False      # rejoin-5: the rejoin-handshake rtt0 change (leg-rejoin-owner-loop.md 3.9): its draw, onsets, budget and the scorer's handshake readings
 REJOIN5 = {      # session rejoin-5: O1v alone, M = CAND (rtt0 handshake) scored at n = 12 against B = BASE (main, which rejoins) reported at n = 12; every group carries both arms
     "SESSION_NAME": "rejoin-5", "SEAT_ORDER": ("B", "M"), "N_O1V_S": 0, "N_O1V_M": 12, "N_O1V_B": 12, "MIN_VALID_O1V": 10, "DRAW_SEED": 202612085, "ORDER_SEED": 8085,
-    "O1V_GROUPS": [["M", "B"] for g in range(12)], "TOOLS_TESTS_S": 3300, "OWNER_LINES": True, "BASE_DIES": False, "HS_SESSION": True}
+    "O1V_GROUPS": [["M", "B"] for g in range(12)], "TOOLS_TESTS_S": 4000, "OWNER_LINES": True, "BASE_DIES": False, "HS_SESSION": True}
 _SESSION_KEYS = tuple(REJOIN4) + ("STAGE_ARMS", "SCORED_ARMS", "REGISTERED", "BASE_DIES", "HS_SESSION")
 _BASE = {}
 

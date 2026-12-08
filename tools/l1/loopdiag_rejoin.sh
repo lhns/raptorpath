@@ -109,7 +109,8 @@ rj_realtc_check() {
     [ "${LD_RJ_REALTC_STUB:-ok}" != fail ] || fail_all "ABORT-RJSEAM plan $PLAN: the real-tc idle-namespace check failed (stub: LD_RJ_REALTC_STUB=fail); NOTHING WAS MEASURED"
     era "LD-ALL real-tc idle-namespace check SKIPPED (stub mode: no netns / tc)"; touch "$RUN/REALTC-SKIPPED"; return 0
   fi
-  sudo -n python3 ./blackout_inject.py realtc-check --out "$RUN/REALTC.txt" > "$RUN/realtc-check.out" 2>&1 \
+  local _pin=(); [ "$PLAN" != rejoin-5 ] || _pin=(--neigh-pin)      # rejoin-5: the check also shows the neighbour pin holding across the blackout on / off
+  sudo -n python3 ./blackout_inject.py realtc-check --out "$RUN/REALTC.txt" "${_pin[@]}" > "$RUN/realtc-check.out" 2>&1 \
     || fail_all "ABORT-RJSEAM plan $PLAN: the real-tc idle-namespace check failed: $(tail -n 3 "$RUN/realtc-check.out" | tr '\n' ' '); NOTHING WAS MEASURED"
   era "LD-ALL real-tc idle-namespace check passed: $(head -c 200 "$RUN/REALTC.txt")"; touch "$RUN/REALTC-PASS"
 }
@@ -125,6 +126,7 @@ stagerj() { # name
   local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_PLAN="$bplan" LD_SEATSRJ="$(python3 ./plan_rejoin.py stage-seats "$name")" LD_BIN="${RJBIN[$RJ_LEAD]}" LD_SHA="${RJSHA[$RJ_LEAD]}" RJ_SESSION="$RJ_SESSION" LD_SLOT_ROOT="$SHM/slots-$name")
   local _s
   for _s in "${RJ_SEATS[@]}"; do SENV+=("LD_BIN_$_s=${RJBIN[$_s]}" "LD_SHA_$_s=${RJSHA[$_s]}"); done
+  SENV+=("LD_NEIGH_PIN=$([ "$PLAN" = rejoin-5 ] && echo 1 || echo 0)")      # rejoin-5 only: the leg's neighbour entries are pinned static and witnessed at the restore (blackout_inject.py --neigh-pin); rejoin-3 / rejoin-4 rows run as before
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_TEST_SEAMS=1 LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}")      # the test seams reach a battery only under the explicit stub marker
   if [ "$REHEARSE" = 1 ]; then
     era "LD-ALL stage $name smoke; $(prec_samples | cut -d" " -f2-) io=$(grep '^full' "$PROCFS"/pressure/io)"
@@ -194,7 +196,7 @@ done
 {
   echo "LEG-REJOIN GUARD (plan $PLAN): suites/TESTS.txt, one score.txt per stage"
   for _st in "${RJ_STAGES[@]}"; do
-    echo "== $_st"; grep -aE '^(REJOINREPORT stage=[a-z0-9]+ plan|REJOINVOIDS|REJOINSTAGE|STOPS-REJOIN|RJFIX|HSROW|HSPRED|HSBASE|FSOVER-REPORT|TSEND-ECHO|RRATIO|RSTAGE)' "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt" 2>/dev/null
+    echo "== $_st"; grep -aE '^(REJOINREPORT stage=[a-z0-9]+ plan|REJOINVOIDS|REJOINSTAGE|STOPS-REJOIN|RJFIX|HSROW|HSPRED|HSBASE|HSBIND|HSINC|HSPAIR|FSOVER-REPORT|TSEND-ECHO|RRATIO|RSTAGE)' "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt" 2>/dev/null
   done
   python3 ./s_rejoin.py final "$PLAN" $(for _st in "${RJ_STAGES[@]}"; do echo "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt"; done)
 } > "$RUN/score.txt"

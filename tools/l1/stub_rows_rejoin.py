@@ -20,6 +20,7 @@ cnodie (O2s: the client never dies; its leg lives through the outage), s2cdeath 
 after the restore, tsendleak (an M / B row prints a ` tsend=` token), notsend (an S row prints none), fsover applies to any gate-on arm.
 Session rejoin-5 (plan_rejoin.HS_SESSION): at o1v both seats print `[RJ]` (B is main, which rejoins), the restore's phase on the client's attempt grid is the model's (onset - 18.89) mod 2, a row recovers on its seat's own ladder
 (M: the candidate's rtt0 12 ms, with the handshake gauges and the `rejoin QUIC handshake` log line; B: BASE's 0.333 s, no gauges) 0.03 s after the rung that lands.
+The injector's neighbour pin is stamped on those rows too (`[NEIGHPIN]` at the start, one `[NEIGH] ... state=PERMANENT` per end at the restore); defects neighstale (the client's entry STALE), neighfailed (the server's FAILED), neighmissing (no `[NEIGH]` line).
 Seats: B prints no `[RJ]`; M and S print `[RJ]` with cands / displaced; S's client [SPAN] lines carry the T-send gauge (` tsend=x<x>/h<ms>/s<ms>`). Stage R rows come from make_row_r (below).
 Every row prints a [GATES] line and the controller echo on both ends (RWM_HOFF_GATE=0 and quinn's stock BBR on the legacy override SG, the shipped default, gate 1 and burst-robust BBR, elsewhere), the gate-on arms print [HOFF] gate=on lines, and the server (the receiver of a c2s transfer) prints [RFA].
 np_act is below np only while the end's own leg is dead (an end that never dies keeps np_act): at O1s c2s (D = 8 s) the server, which prints every 2 s, shows ONE low line (the death tick) and the client none, as in the sim logs (rvoutage c2s8-*.log).
@@ -242,6 +243,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
     # the injector's stamps
     calls = [("c2s", "cli%d" % leg)] if direction == "c2s" else [("s2c", "srv%d" % leg)] if direction == "s2c" else [("c2s", "cli%d" % leg), ("s2c", "srv%d" % leg)]
     blk.append(f"[BLACKOUT] start wall={W0:.3f} leg={leg} dir={direction} onset_s={onset:g} dur_s={dur:g}")
+    peers = (("cli", f"cli{leg}", f"10.{77 + leg}.0.2", "6e:00:00:00:00:02"), ("srv", f"srv{leg}", f"10.{77 + leg}.0.1", "6e:00:00:00:00:01"))      # the stub pair's addresses (topo_dual.sh's: client .1, server .2)
+    if hs:      # rejoin-5: the injector pins the leg's neighbour entries (--neigh-pin) and prints the witness at the restore
+        blk += [f"[NEIGHPIN] ns={tag} dev={dev} peer={pip} lladdr={mac} rc=0" for tag, dev, pip, mac in peers]
     for tk, *_ in ends["c"]:
         blk.append(f"[DIAGSEEN] t={tk:.1f} wall={W0 + tk + 0.01:.3f}")
     if "noserver" not in d:
@@ -257,6 +261,10 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
                 continue
             rc = 1 if ("nooutage_rc" in d and mode == "on") else 0
             blk.append(f"[BLACKOUT] {mode} dir={dr} dev={dev} wall_before={W0 + t0 - 0.02:.3f} wall_after={W0 + t0 + 0.02:.3f} rc={rc} diag_t={t0:.2f}" + (" forced=1" if (("forced" in d or "diedin" in d) and mode == "off") else ""))
+        if hs and mode == "off" and "neighmissing" not in d:      # the [NEIGH] witness at the restore, one line per end (defects: neighstale = the client's entry STALE, neighfailed = the server's FAILED, neighmissing = no line)
+            for tag, dev, pip, mac in peers:
+                st = "STALE" if (tag == "cli" and "neighstale" in d) else "FAILED" if (tag == "srv" and "neighfailed" in d) else "PERMANENT"
+                blk.append(f"[NEIGH] ns={tag} dev={dev} peer={pip} state={st} lladdr={mac if st != 'FAILED' else '-'}")
     if "short" in d or "early" in d or "early2" in d or "diedin" in d:
         blk.append(f"[BLACKOUT] ABORT terminated wall={W0 + end:.3f}")
     else:
