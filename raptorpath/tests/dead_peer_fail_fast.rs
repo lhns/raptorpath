@@ -15,11 +15,12 @@
 //!   tick) and the client starts an attempt every T_a (2 s) until T_end. Neither
 //!   enters the bound: T_end counts silence on every leg, not the death
 //!   verdicts, and an attempt never answered is not an arrival.
-//! - The end's flush adds nothing: by T_end quinn's own idle timeout (the
-//!   negotiated minimum, at most T_end) has already lost every generation, so
-//!   there is no SESSION_END frame to send and no owner waits for one. Before
-//!   that fix the flush waited on the attempts' closing periods (3·PTO₀ ≈ 3 s,
-//!   longer than T_a, so one is always closing) and hit its 3 s cap: 35.0 s.
+//! - The end's flush adds nothing: every leg has been dead since H, so no
+//!   owner waits for its close to drain (quinn's idle timeout, also 30 s, may
+//!   or may not have closed the generation first; either way there is no
+//!   reader). Before that fix the flush waited on the attempts' closing periods
+//!   (3·PTO₀ ≈ 3 s, longer than T_a, so one is always closing) and hit its 3 s
+//!   cap: 35.0 s.
 //! - T_exit: process teardown and this loop's 50 ms poll. Kept well under the
 //!   3 s flush cap, so a flush that waits on a dead peer fails here again.
 

@@ -948,8 +948,8 @@ pub(crate) enum IoCmd {
     Close,
     /// The engine is ending the session: close every pending attempt, then the generation, with SESSION_END.
     /// `ack` fires after the endpoint's flush (`wait_idle`, capped at [`END_FLUSH_CAP`]), so the sender knows the
-    /// CLOSE frames have left (a dropped `ack` also means the owner is gone). A generation already lost has no
-    /// frame to send, so its owner acks without the flush.
+    /// CLOSE frames have left (a dropped `ack` also means the owner is gone). A dead leg, or a generation already
+    /// closed, acks without the flush (see `owner_body`).
     EndSession { ack: oneshot::Sender<()> },
     /// The engine's level for this leg (ADR-0085, owner-loop §3.8): `dead` while the scheduler holds it
     /// dead. The dialling end gets it every report tick while dead, the accepting end once at the death; both get
@@ -1541,9 +1541,11 @@ async fn owner_body(mut a: OwnerArgs) {
     };
     let (ack, flush) = serve(a, conn, ep.clone(), dial_peer, early_readers).await;
     // Let the CLOSE frames leave (SESSION_END must reach the peer), but never hold the exit past the cap. Only
-    // when the current generation was still open: a lost one sends no frame, and `wait_idle` would then wait
-    // only on pending or abandoned attempts, whose closes are best effort (ADR-0085 item 5). On a dead peer
-    // the dialler always has one in its closing period (3·PTO₀ ≈ 3 s > T_a), so the wait bound the cap.
+    // on a live leg whose generation is still open. A closed generation sends no frame. On a dead leg nothing
+    // has arrived for H, so the closing period's one job (answering the peer's packets with the close again)
+    // cannot act, and `wait_idle` waits on the rejoin attempts' closing periods instead: their closes are best
+    // effort (ADR-0085 item 5), and on a dead peer one is always closing (3·PTO₀ ≈ 3 s > T_a), so the wait
+    // always hit the cap. Keyed on the level, not on quinn's idle timeout, which races T_end's tick (both 30 s).
     if flush {
         let _ = tokio::time::timeout(END_FLUSH_CAP, ep.wait_idle()).await;
     }
@@ -2639,8 +2641,8 @@ async fn serve(
     // Pending attempts close first (ABANDONED / REPLACED by their guards), then the current generation.
     drop(rj);
     publish(&conn, &view, &bases, true, copa_wire);
-    // Whether the close below sends a frame worth flushing: the current generation is still open.
-    let flush = !conn.is_closed();
+    // Whether the close below sends a frame worth flushing: a live leg whose generation is still open.
+    let flush = !level.dead() && !conn.is_closed();
     conn.close(end_code);
     (end_ack, flush)
 }
