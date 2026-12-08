@@ -104,11 +104,17 @@ struct Read {
     end_s: f64,
     sb_act: f64,
     turns_act: f64,
+    /// The full reading (paper §6.8): median per-tick `full_share` and
+    /// `full_time` over late ticks, and `full_share` over the sending phase.
+    fs: f64,
+    ft: f64,
+    fs_act: f64,
 }
 
 fn read(r: &ChildRun, from_s: f64) -> Read {
     let (mut hb, mut sb, mut turns, mut l, mut beta) = (vec![], vec![], vec![], vec![], vec![]);
-    let mut act: Vec<(f64, f64, f64)> = vec![];
+    let (mut fs, mut ft) = (vec![], vec![]);
+    let mut act: Vec<(f64, f64, f64, f64)> = vec![];
     // Both peers print `[DIAG]` then `[HOFF]` (and `[SPAN]`) from one report call
     // (`diag.rs` `report`). The receiver's sender sends only acks and its perf ack (a
     // few source symbols), so a `[DIAG]` whose source total is below the running
@@ -133,7 +139,9 @@ fn read(r: &ChildRun, from_s: f64) -> Read {
                 hb.push(h);
                 sb.push(field(p, " spare_bind=").unwrap_or(f64::NAN));
                 turns.push(field(p, " n=").unwrap_or(f64::NAN));
-                act.push((t, *sb.last().unwrap(), *turns.last().unwrap()));
+                fs.push(field(p, " full_share=").unwrap_or(f64::NAN));
+                ft.push(field(p, " full_time=").unwrap_or(f64::NAN));
+                act.push((t, *sb.last().unwrap(), *turns.last().unwrap(), *fs.last().unwrap()));
                 l.push(field(p, " L=").unwrap_or(f64::NAN));
                 beta.push(field(p, " beta=").unwrap_or(f64::NAN));
                 nh += 1;
@@ -183,14 +191,17 @@ fn read(r: &ChildRun, from_s: f64) -> Read {
         end_s,
         sb_act: med(act.iter().filter(|a| a.0 <= end_s).map(|a| a.1).collect()),
         turns_act: med(act.iter().filter(|a| a.0 <= end_s).map(|a| a.2).collect()),
+        fs: med(fs),
+        ft: med(ft),
+        fs_act: med(act.iter().filter(|a| a.0 <= end_s).map(|a| a.3).collect()),
     }
 }
 
 fn line(name: &str, seed: u64, x: &Read) -> String {
     format!(
-        "TURN {name:<14} seed={seed} {} virt={:.2}s turns/tick={:.0} hand_bind={:.3} (>0 on {:.2} of ticks, first {:.2}s) spare_bind={:.3} L={:.2}ms beta={:.1} cod/src<2s={:.3} late={:.3} src@2s={:.0} rr<0.05={:.2} sending_to={:.2}s: turns/tick={:.0} spare_bind={:.3}",
+        "TURN {name:<14} seed={seed} {} virt={:.2}s turns/tick={:.0} hand_bind={:.3} (>0 on {:.2} of ticks, first {:.2}s) spare_bind={:.3} L={:.2}ms beta={:.1} cod/src<2s={:.3} late={:.3} src@2s={:.0} rr<0.05={:.2} sending_to={:.2}s: turns/tick={:.0} spare_bind={:.3} full_share={:.3} full_time={:.3} full_share_sending={:.3}",
         x.outcome, x.virt_s, x.turns, x.hb, x.hb_pos, x.first_hb, x.sb, x.l_ms, x.beta, x.cs_early, x.cs_late, x.src2, x.rr_low,
-        x.end_s, x.turns_act, x.sb_act
+        x.end_s, x.turns_act, x.sb_act, x.fs, x.ft, x.fs_act
     )
 }
 
@@ -241,6 +252,16 @@ fn cells() -> Vec<(&'static str, &'static str, bool, bool, usize, Vec<(&'static 
         v.push((name, "realtime", true, true, bytes, vec![("RWM_PERF_BURST", burst)], 4.0));
         let nogate: &'static str = Box::leak(format!("{name}_ng").into_boxed_str());
         v.push((nogate, "realtime", true, false, bytes, vec![("RWM_PERF_BURST", burst)], 4.0));
+    }
+    // The full reading's registration (paper §6.8, `turn-size-full-reading.md`): the same link at
+    // turn sizes 1, 8 and 64 with headroom (paced 70 %), and frames above β at the Auto hint (1196 B
+    // chunks; the lead is 20 000 chunks, ≈ 1.9 s at 100 Mbit/s), so the turn size moves at one hint.
+    for (k, env) in [("b1", ("RWM_EMIT_BATCH", "0")), ("b8", ("RWM_EMIT_BURST", "8")), ("b64", ("RWM_EMIT_BURST", "64"))] {
+        let n = |s: &str| -> &'static str { Box::leak(format!("{s}_{k}").into_boxed_str()) };
+        v.push((n("f_pace70"), "auto", true, true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70"), env], 2.0));
+        v.push((n("f_frames200"), "auto", true, true, (20_000 + 200 * 182) * 1196, vec![("RWM_PERF_BURST", "200/33+20000"), env], 3.0));
+        // ρ = 1 on the loss-free link, beside `b_*_rho_nl` (ρ < 1, one-symbol turns).
+        v.push((n("f_nl"), "auto", true, true, 60 * MB, vec![("SIM_LEG0", "100,5,3,0,1500000"), env], 2.0));
     }
     v
 }

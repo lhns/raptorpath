@@ -1854,3 +1854,84 @@ fn f1_bursts_take_todays_decisions_when_the_look_forecasts_the_next_turn() {
         assert!(f1.2 <= today.2, "cwnd {cwnd} burst {burst}: wakes {} > {}", f1.2, today.2);
     }
 }
+
+// ── the full reading (paper §6.8, gauge only) ───────────────────────────────
+
+/// The latch reads the queue, not the turn: set by a refusal, held while B > 0,
+/// cleared by a reading of B = 0. One send per turn and three per turn give
+/// the same share; a store-full turn refuses nothing and sets nothing.
+#[test]
+fn the_full_reading_follows_the_queue_not_the_turn() {
+    const W: u64 = 280_000;
+    const R: u64 = 22_000;
+    // Three sends per turn, each after a mid-turn check.
+    let mut g = HandoffGate::new(true);
+    g.fix_terms(LEG1); // β = 53.83
+    assert!(g.begin_turn(1_000, true, false, &[(0, pin(54, W, R))]), "B ≥ β with a send waiting: refused");
+    g.end_turn(&[(0, pin(54, W, R))]);
+    assert!(!g.begin_turn(2_000, true, false, &[(0, pin(30, W, R))]));
+    for b in [30, 31, 32] {
+        assert!(g.check(true, &[(0, pin(b, W, R))]));
+        g.note_first_send(0);
+    }
+    g.end_turn(&[(0, pin(33, W, R))]);
+    assert!(!g.begin_turn(3_000, true, false, &[(0, pin(0, W, R))]), "drained: open");
+    g.note_first_send(0);
+    let a = g.take_row(0).unwrap();
+    assert_eq!(a.full_share, 0.75, "3 of 4 first sends inside the busy period that held a refusal");
+    assert_eq!(a.full_time, 0.5, "(1, 2] ms full, (2, 3] ms drained");
+
+    // The same queue, one send per turn.
+    let mut g = HandoffGate::new(true);
+    g.fix_terms(LEG1);
+    assert!(g.begin_turn(1_000, true, false, &[(0, pin(54, W, R))]));
+    for (t, b) in [(2_000, 30), (2_300, 31), (2_600, 32)] {
+        assert!(!g.begin_turn(t, true, false, &[(0, pin(b, W, R))]));
+        g.note_first_send(0);
+    }
+    assert!(!g.begin_turn(3_000, true, false, &[(0, pin(0, W, R))]));
+    g.note_first_send(0);
+    let b = g.take_row(0).unwrap();
+    assert_eq!(b.full_share, a.full_share, "one send per turn reads as three");
+    // Time is read at turn tops, so a drain is placed at the reading that sees
+    // it: here (2.6, 3] ms, against (2, 3] above. The resolution is the
+    // reading spacing; the per-send share carries no such term.
+    assert_eq!(b.full_time, 0.8);
+
+    // A store-full turn: no first send waits for the path, so nothing is set.
+    let mut g = HandoffGate::new(true);
+    g.fix_terms(LEG1);
+    g.begin_turn(1_000, true, true, &[(0, pin(54, W, R))]);
+    g.begin_turn(2_000, true, false, &[(0, pin(30, W, R))]);
+    g.note_first_send(0);
+    assert_eq!(g.take_row(0).unwrap().full_share, 0.0);
+    // Gauges off: nothing is counted.
+    let mut g = HandoffGate::new(true);
+    g.fix_terms(LEG1);
+    g.set_gauges(false);
+    g.begin_turn(1_000, true, false, &[(0, pin(54, W, R))]);
+    g.begin_turn(2_000, true, false, &[(0, pin(30, W, R))]);
+    g.note_first_send(0);
+    assert_eq!(g.take_row(0).unwrap().full_share, 0.0);
+}
+
+/// N = 2: the latch is per path. Path 0 refuses and stays full while its queue
+/// holds; path 1, open with a queue, is not full until it refuses.
+#[test]
+fn the_full_reading_is_per_path_at_n_2() {
+    const W: u64 = 280_000;
+    const R: u64 = 22_000;
+    let mut g = HandoffGate::new(true);
+    g.fix_terms(LEG1);
+    // Path 0 closed (54 ≥ β), path 1 open: the turn proceeds, path 0 refused.
+    assert!(!g.begin_turn(1_000, true, false, &[(0, pin(54, W, R)), (1, pin(20, W, R))]));
+    g.note_first_send(1);
+    assert!(!g.begin_turn(2_000, true, false, &[(0, pin(40, W, R)), (1, pin(54, W, R))]));
+    g.note_first_send(0); // path 0: full (queue held since its refusal)
+    assert!(!g.begin_turn(3_000, true, false, &[(0, pin(0, W, R)), (1, pin(40, W, R))]));
+    g.note_first_send(0); // path 0 drained: not full
+    g.note_first_send(1); // path 1 refused at 2 ms and held: full
+    let (p0, p1) = (g.take_row(0).unwrap(), g.take_row(1).unwrap());
+    assert_eq!(p0.full_share, 0.5, "{}", p0.full_share);
+    assert_eq!(p1.full_share, 0.5, "{}", p1.full_share);
+}
