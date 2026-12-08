@@ -276,6 +276,73 @@ connection (quinn 0.11.9 `endpoint.rs:320–330`). A closed connection is held f
 the acknowledgements before it returns. Without that wait the frame may never leave a client that exits, and the
 peer then falls back to silence, bounded by T_end (ADR-0085 item 7).
 
+### 3.9 The rejoin handshake's initial RTT (2026-12-08, branch `rejoin-hs-rtt`)
+
+**Why.** The rejoin VM guard's session rj3 lost row M s534 r2 to one rejoin handshake that took 2.96 s where
+clean ones take 0.03–0.05 s: both ends retransmitted, on quinn's cold-start timers (`initial_rtt` 333 ms, so the
+first probe at 1 s and the next at 3 s), although each end had measured the leg's RTT (about 12 ms) for the whole
+transfer before the outage (`rvrj3/NOTES.txt` §2). T_back (paper §5.12) is priced loss-free; a lost round costs
+PTO₀·2^(k−1) more, and PTO₀ is the one term the engine can take from the leg instead of from the RFC's default.
+
+**The law** (paper §5.12, where each symbol's provenance is):
+
+```text
+   rtt0_i   =  clamp(srtt_i, g, R₀)          g = 1 ms (kGranularity), R₀ = 333 ms (kInitialRtt); no srtt_i: R₀
+   PTO₀,i   =  3·rtt0_i                       quinn's pto_base before the first sample: rtt0 + 4·(rtt0/2)
+   T_hs(n)  =  2·RTT_i + PTO₀,i·(2^n − 1)      n lost handshake rounds
+```
+
+Shape check, sentence against expression: "the handshake waits about one RTT-scaled probe per lost round" is
+linear in srtt_i (order 1 in N, no N at all), in seconds, non-decreasing in srtt_i and in n; T_hs(0) is the
+loss-free 2·RTT_i that T_back already carries, so T_back's loss-free form is unchanged. At srtt_i = 12 ms:
+T_hs(1) − T_hs(0) = 36 ms (today 1.0 s), T_hs(2) − T_hs(0) = 108 ms (today 3.0 s).
+
+**Both ends.** srtt_i is each end's own last published RTT of the leg (`PathView::rtt`, quinn's smoothed RTT of
+the current generation). The client sets it on the attempt's dial (`Endpoint::connect_with`, the leg's own client
+config with a fresh transport config); the server on the candidate's accept (`Incoming::accept_with`, the leg's own
+server config with a fresh transport config), read when the `Incoming` arrives. Both ends need it: on the VM the
+loss is on c2s, so the client's Initial and its ACKs of the server's flight are what get lost, and the server then
+retransmits on its own PTO₀. The configs are built per attempt, from the same inputs as the leg's first
+connection (congestion factory, idle timeout, MTU floor), so the only difference to the first generation is
+`initial_rtt`. Under the sim, the clone of the client config shares the seeded initial-CID stream, as the dial on
+the endpoint's default config did.
+
+**What else reads `initial_rtt`.** Only the new connection's state before its first RTT sample: the RTT
+estimator (its first sample then sets smoothed, var and min outright: quinn-proto 0.11.14 `RttEstimator::update`,
+so `min_rtt`, the congestion controller's and the rejoined generation's RTT carry nothing of rtt0) and the
+pacer's first burst capacity, window·2 ms/rtt0 clamped to 10–256 packets (`pacing.rs` `optimal_capacity`), which
+holds until the window first changes. No other reader in quinn-proto or in `raptorpath/src`.
+
+**The server's Handshake read deadline stays T_a.** It is a give-up bound for a silent or garbled peer, counted
+from the QUIC handshake's completion (`HANDSHAKE_READ_DEADLINE`), not a retransmission clock. By then both ends
+hold an RTT sample of the new connection, so a lost Handshake-stream packet is already recovered on an RTT-scaled
+PTO; scaling the deadline would recover nothing sooner and would only refuse slow honest peers earlier.
+Residual, not addressed here: a first RTT sample that is itself inflated (an Initial delayed in the kernel's
+neighbour queue and acknowledged late, `NOTES.txt` §2 INFERRED) scales that later PTO up, as on any connection.
+
+**Cost.** A dead leg's attempt now sends more probes before its release: B_dead = 1 200 B·(1 + 2·⌊log₂(T_a/PTO₀,i
++ 1)⌋)/T_a, 1 800 B/s at rtt0 = R₀ (today), 7 800 B/s at rtt0 = 10 ms, 11 400 B/s at the floor, logarithmic in
+1/rtt0. Not measured: `rj_bytes` counts 1 200 B per attempt started plus the `udp_tx` of connections that reached
+1-RTT, so a dead attempt's probes are in no gauge (quinn gives a `Connecting` no statistics), and T4 and T9
+(`sim_rejoin`) cannot see the change. A gauge for it is owed (the sim's per-leg datagram count would do).
+
+**Gauges** (`[RJ]`, appended to each leg's token; release-visible, silent until a rejoin event as before):
+`hs_rtt0` (µs, the last attempt's or candidate's rtt0), `hs_us` (µs, its QUIC handshake, start or `Incoming` to
+established) and `hs_max_us`, and the clamp's bind counts `rtt0_lo`, `rtt0_hi` and `rtt0_cold` (no srtt_i), each
+per attempt or candidate. Each completed rejoin QUIC handshake also logs one INFO line, `rejoin QUIC handshake`,
+with its duration and rtt0.
+
+**Prediction for the VM** (not registered). netem's seeded Gilbert-Elliott loss is a function of the skb index
+and restarts at skb 1 after each `tc qdisc change` carrying the seed, the blackout's restore included
+(`rj/nt_out.txt`: seed 534's post-restore drops sit at the same indices as its first ones, 8 and 14–17; seed 366
+at 4 and 14; seed 859's first is at 345). So which rows lose a handshake round is fixed per seed, and the change
+shows only on rows whose handshake packets fall in an early burst: there n ≥ 1, and the QUIC handshake drops from
+about 1.0 s (n = 1) or 3.0 s (n = 2) to T_hs(n) at the leg's rtt0, ≤ 0.25 s for n ≤ 3 at srtt ≤ 12 ms. Rows with
+no early drop keep n = 0 and 0.03–0.05 s on both arms. Index to packet is not settled (the off-call and first-rx
+counts differ by 7–8 skbs, and the ARP-queue candidate is open), so the per-row n is read from `hs_us`, not
+predicted. Witness that the law executes: `hs_rtt0` equals the leg's pre-outage srtt (not 333 000) on every row
+with an attempt, at both ends.
+
 ## 4. The swap: what is dropped, carried or reset
 
 ### 4.1 At the owner
