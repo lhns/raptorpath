@@ -6,7 +6,7 @@ Shaped on plan_rejoin.py (same ledger, same battery path: loopdiag_battery.sh ru
 Session (LD_PLAN):  brake-dial-1   stages IA, IR, MA, MR, Irho in that order (the HARD line's cheap stages first, the DNF stage last). LD_REHEARSE=1 smokes every (stage, arm) once and records the seats
                     (AMENDMENT-BD.txt, BINSHA.txt).
 Battery plans:      bdIA bdIR bdMA bdMR bdIrho (one per stage); every stage is cell c2-100.
-Seats:              B = BASE, main's release binary (ea8a0dce); P = a second install of the SAME artefact (the same-binary A/A, arm Bp); S = CAND, brake-dial's release binary (ac97977c). All prebuilt
+Seats:              B = BASE, main's release binary (7258b32d); P = a second install of the SAME artefact (the same-binary A/A, arm Bp); S = CAND, brake-dial's release binary (merge commit fe94e23b). All prebuilt
                     (LD_BIN_PREBUILT_<seat> / LD_BIN_SHA_<seat>); P defaults to B's file and sha and must BE B's sha, S must differ from both; installed on equal-length paths. PIN_SHA stays EMPTY in the tracked
                     tree (rejoin's convention): the rehearsal records the shas in BINSHA.txt and a launch compares the shas it is given with that file (rehearsal-check).
 Draws:              `random.Random(f"{DRAW_SEED}/{stage}")`: per stage one list of netem seeds (one per group, the group's arms share it: paired). The arm order of group g is
