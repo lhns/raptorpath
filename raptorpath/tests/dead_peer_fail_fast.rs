@@ -1,9 +1,27 @@
 //! A client whose server dies (SIGKILL: no CONNECTION_CLOSE, a silent peer)
-//! must fail fast: once every path's QUIC connection is lost (quinn's idle
-//! timeout, `QUIC_IDLE_TIMEOUT`) the engine ends with "peer lost" and the
-//! perf client exits non-zero, instead of running to the 300 s run timeout.
-//! One lost path while another lives is not "lost" (the
-//! `all_connections_lost` semantics; not exercised here).
+//! must fail fast: once no leg has had an arrival for T_end (the client's
+//! `quic_idle_timeout`, `QUIC_IDLE_TIMEOUT` by default; ADR-0085 item 8) the
+//! engine ends with "peer lost" and the perf client exits non-zero, instead of
+//! running to the 300 s run timeout.
+//!
+//! The bound, from the kill (the last arrival is at or before it):
+//!
+//!   T_end + T_rep + T_exit
+//!
+//! - T_end + T_rep: the T_end check runs on the report tick (`REPORT_INTERVAL`),
+//!   so it fires within one tick after T_end of silence. The test kills right
+//!   after the warm-up, close to a tick, so the full tick is spent in practice.
+//! - Rejoin does keep dialling the gone peer: the legs die at H (6 s + one
+//!   tick) and the client starts an attempt every T_a (2 s) until T_end. Neither
+//!   enters the bound: T_end counts silence on every leg, not the death
+//!   verdicts, and an attempt never answered is not an arrival.
+//! - The end's flush adds nothing: by T_end quinn's own idle timeout (the
+//!   negotiated minimum, at most T_end) has already lost every generation, so
+//!   there is no SESSION_END frame to send and no owner waits for one. Before
+//!   that fix the flush waited on the attempts' closing periods (3·PTO₀ ≈ 3 s,
+//!   longer than T_a, so one is always closing) and hit its 3 s cap: 35.0 s.
+//! - T_exit: process teardown and this loop's 50 ms poll. Kept well under the
+//!   3 s flush cap, so a flush that waits on a dead peer fails here again.
 
 #[path = "common/loopback.rs"]
 mod loopback;
@@ -13,6 +31,9 @@ use raptorpath::net::REPORT_INTERVAL;
 use raptorpath::transport::QUIC_IDLE_TIMEOUT;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
+
+/// The client's teardown after the session's end, and this test's poll period.
+const T_EXIT: Duration = Duration::from_millis(500);
 
 fn kill_server_mid_transfer(addrs: &[SocketAddr]) {
     // The red run (no fail-fast) ends at the DNF timeout: keep it bounded.
@@ -27,8 +48,8 @@ fn kill_server_mid_transfer(addrs: &[SocketAddr]) {
     srv.kill();
     let killed = Instant::now();
 
-    // Bound: the idle timeout plus ONE engine report interval of slack.
-    let bound = QUIC_IDLE_TIMEOUT + REPORT_INTERVAL;
+    // Bound: T_end, one report tick, and the teardown (module doc).
+    let bound = QUIC_IDLE_TIMEOUT + REPORT_INTERVAL + T_EXIT;
     let mut status = None;
     while killed.elapsed() < 3 * QUIC_IDLE_TIMEOUT {
         if let Some(s) = cli.exited() {
