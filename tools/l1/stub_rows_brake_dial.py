@@ -9,14 +9,14 @@ Used by test_s_brake_dial.py and test_plan_brake_dial.py.
 The clean values per (stage, arm) are CLEAN below: Bp (B') sits a little off B, S inside B's spread at the named points (IA, IR, Irho) and at the sim's means at the in-between stages (MA, MR).
 `over` replaces a reading: goodput (Mbit/s), cs (coded share), inorder_ms, spare_bind, send_rate (symbols per second of the sending phase, Irho).
 defects (each breaks one thing): noecho (S prints no echo: VOID-WITNESS), badecho (S echoes turn=7: the stage's line fails, not a void), echo_srv_bad (S's server end echoes other values), becho (a B / P row prints the
-echo: VOID-SEAT), bfull (a B / P row prints full_share=: VOID-SEAT), wrongrho (the perf configuration says the other rho: VOID-RHO), norho (no perf configuration line: VOID-RHO), nogates (no [GATES]: VOID-WITNESS),
+echo: VOID-SEAT), bfull (a B / P row prints full_share=: VOID-SEAT), wrongrho (the perf configuration says the other rho: VOID-RHO), norho (no perf configuration line: reported, not a void), nodelta (the stage's RWM_DELTA did not reach the row, B rows included: VOID-WITNESS), nogates (no [GATES]: VOID-WITNESS),
 gateleak (the client's [GATES] RWM_HOFF_GATE=0: VOID-MACHINE-ROW), ccleak, nohoff (no [HOFF] gate=on: VOID-WITNESS), nodiag (no client [DIAG]: VOID-HARNESS), rc127, dnf (a rho = 1 row that never completes: counts 0).
 """
 W_OBJ = {"ia": 600_000_000, "ir": 100_000_000, "ma": 600_000_000, "mr": 100_000_000, "irho": 100_000_000}
 SYM_B = 1200            # payload bytes per source symbol of the stub's counters
 TICK = 0.5
-STOCK_LINE = "[2m2026-12-08T10:00:00Z[0m INFO quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)"
-BRS_LINE = "[2m2026-12-08T10:00:00Z[0m INFO RWM_QUIC_CC=bbr_rs (default): burst-robust BBR (in-tree controller)"
+STOCK_LINE = "\x1b[2m2026-12-08T10:00:00Z\x1b[0m INFO quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)"
+BRS_LINE = "\x1b[2m2026-12-08T10:00:00Z\x1b[0m INFO RWM_QUIC_CC=bbr_rs (default): burst-robust BBR (in-tree controller)"
 # (goodput Mbit/s, coded share, in-order ms, spare_bind, send_rate sym/s) per stage and arm
 CLEAN = {
     "ia": {"B": (90.5, 0.0120, 47.0, 0.980, None), "Bp": (90.7, 0.0126, 47.9, 0.975, None), "S": (90.6, 0.0122, 47.3, 0.979, None)},
@@ -27,19 +27,19 @@ CLEAN = {
 }
 
 
-def _gates(gate):
-    return f"[GATES] RWM_STORE=1 RWM_DIAG=1 RWM_HOFF_GATE={gate} RWM_PERF_BURST=0"
+def _gates(gate, delta="unset"):
+    return f"[GATES] RWM_STORE=1 RWM_DIAG=1 RWM_HOFF_GATE={gate} RWM_DELTA={delta} RWM_COPA_DELTA=unset RWM_PERF_BURST=0"
 
 
 def _perf_cfg(wr):
-    return (f"[2m2026-12-08T10:00:00.1Z[0m [32m INFO[0m [2mraptorpath[0m[2m:[0m perf configuration [3mpeer_config[0m[2m=[0mPeerConfig {{ bind_addrs: [10.77.0.1:0], "
+    return (f"\x1b[2m2026-12-08T10:00:00.1Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mraptorpath\x1b[0m\x1b[2m:\x1b[0m perf configuration \x1b[3mpeer_config\x1b[0m\x1b[2m=\x1b[0mPeerConfig {{ bind_addrs: [10.77.0.1:0], "
             f"tun_name: \"rpath0\", protocol_hint: Realtime, window_reliable: {'true' if wr else 'false'}, window_out_of_order: false }}")
 
 
 def _echo(turn, hold):
     """The echo as a real log prints it: message first, then the fields, each field name italic and the `=` dim."""
-    return ("[2m2026-12-08T10:00:00.2Z[0m [32m INFO[0m [2mraptorpath::net[0m[2m:[0m turn from the dial: first sends per producer turn and the packer's hold "
-            f"[3mturn[0m[2m=[0m{turn} [3mpack_hold_us[0m[2m=[0m{hold}")
+    return ("\x1b[2m2026-12-08T10:00:00.2Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mraptorpath::net\x1b[0m\x1b[2m:\x1b[0m turn from the dial: first sends per producer turn and the packer's hold "
+            f"\x1b[3mturn\x1b[0m\x1b[2m=\x1b[0m{turn} \x1b[3mpack_hold_us\x1b[0m\x1b[2m=\x1b[0m{hold}")
 
 
 def _diag(t, src_rate, cum):
@@ -77,9 +77,12 @@ def make_row(stage, arm, seed="101", defects=(), rep=1, **over):
     srv = []
     gate = "0" if "gateleak" in d else "1"
     cc = STOCK_LINE if "ccleak" in d else BRS_LINE
+    delta = pb.STAGE_DELTA[stage] or "unset"
+    if "nodelta" in d:
+        delta = "unset" if delta != "unset" else "5"      # the stage's delta did not reach the row
     if "nogates" not in d:
-        cli.append(_gates(gate))
-        srv.append(_gates("1"))
+        cli.append(_gates(gate, delta))
+        srv.append(_gates("1", delta))
     cli.append(cc)
     srv.append(BRS_LINE)
     if "norho" not in d:

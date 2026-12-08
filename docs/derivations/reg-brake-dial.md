@@ -59,15 +59,17 @@ on the legacy machine). On the VM the inputs are not reproducible, so the line i
    Iρ (no B′): goodput over the sending phase within 2 %, coded share within 0.005 absolute, `spare_bind` within
    0.01. Any failure is HARD-FAIL and stops the merge. Readings (client log, the data sender; medians per arm over
    valid rows): goodput = the summary's `mean_mbps` (a DNF counts 0); coded share = cod / (src + cod) from the last
-   `[DIAG] cum=` at `end`, the last tick at which the sender's source total grew (`read.py`'s `cs_whole`, no other
-   reader exists); in-order delay = `threadp1_parse.inorder_delay_stats`; `spare_bind` = the median of the
+   `[DIAG] cum=` at `end`, the last tick at which the sender's source total grew (`read.py`'s `cs_whole`; it is
+   `s67_score.py`'s `coded_share` formula taken at `end` instead of the last line, so a DNF row reads its sending phase); in-order delay = `threadp1_parse.inorder_delay_stats`; `spare_bind` = the median of the
    `[HOFF]` p0 `spare_bind` at t ≥ 2 s up to `end`; `full_share` / `full_time` the last `[HOFF]` values (reported).
    Iρ rows never complete, so their goodput is the sending-phase rate (source symbols at `end` / `end`; only the
    ratio S/B is read). A reading that cannot be formed (a zero denominator) is UNREAD and the stage reads NOT SHOWN.
 3. **Rows and voids.** Every arm of a stage needs 10 valid rows of 12, else the stage reads NOT SHOWN (as does a
    battery cut at LD_HARD). The rejoin guard's row voids apply (binary sha, harness fault, `[GATES]` / controller
-   echo of the shipped default at both ends, `[HOFF] gate=on`), plus VOID-SEAT above and VOID-RHO (the client's
-   `perf configuration` must say `window_reliable: true`, false at Iρ).
+   echo of the shipped default at both ends, `[HOFF] gate=on`), plus VOID-SEAT above, the δ witness (`[GATES]
+   RWM_DELTA` is `unset` at the named points and 5 at MA and MR, on B rows too: otherwise VOID-WITNESS) and VOID-RHO (a
+   `perf configuration` line that says the other ρ than the stage's, `window_reliable: true` at ρ = 1 and false at Iρ;
+   a log without the line is counted in the report, not voided).
 
 ## 4. Scored in-between (δ = 5), with the sim's predictions
 

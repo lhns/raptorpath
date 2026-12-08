@@ -105,8 +105,14 @@ check("two echo lines (warm-up and timed run): both must hold; one wrong value f
 # ── the usual row voids ──
 for label, arm, defects, want in (("gate leak (client RWM_HOFF_GATE=0)", "S", ("gateleak",), "VOID-MACHINE-ROW"), ("controller leak", "B", ("ccleak",), "VOID-MACHINE-ROW"), ("no [GATES]", "S", ("nogates",), "VOID-WITNESS"),
                                   ("no [HOFF] gate=on", "B", ("nohoff",), "VOID-WITNESS"), ("no client [DIAG]", "B", ("nodiag",), "VOID-HARNESS"), ("driver rc 127", "S", ("rc127",), "VOID-HARNESS"),
-                                  ("rho witness wrong (rho 1 row says false)", "S", ("wrongrho",), "VOID-RHO"), ("no perf configuration line", "B", ("norho",), "VOID-RHO")):
+                                  ("rho witness wrong (rho 1 row says false)", "S", ("wrongrho",), "VOID-RHO"), ("the stage's RWM_DELTA did not reach a B row", "B", ("nodelta",), "VOID-WITNESS")):
     check(f"void: {label} -> {want}", row_of("ir", arm, defects)["status"] == want, row_of("ir", arm, defects)["status"])
+rn_ = row_of("ir", "B", ("norho",))
+check("a log without the perf configuration line is NOT a void (a trimmed log must not void every row): it is VALID, rho_witness false, and counted in BDREPORT", rn_["status"] == "VALID" and rn_["rho_witness"] is False and row_of("ir", "B")["rho_witness"] is True
+      and "rho_witness=12" in clean["ir"][1])
+check("delta witness: MA and MR rows (B too) echo RWM_DELTA=5, the named points `unset`; the other value is VOID-WITNESS on every arm and stage",
+      all(row_of(st, a)["status"] == "VALID" for st in pb.STAGES for a in pb.STAGE_ARMS[st]) and all(row_of(st, a, ("nodelta",))["status"] == "VOID-WITNESS" and "RWM_DELTA" in row_of(st, a, ("nodelta",))["void_why"] for st in pb.STAGES for a in pb.STAGE_ARMS[st]))
+check("the stub echo carries the colour codes of a real log (the strip runs): ESC bytes in the line, turn= only after the strip", chr(27) in g._echo(64, 0) and "turn=64" not in g._echo(64, 0) and "turn=64" in sb.clean(g._echo(64, 0)))
 check("void: the Irho row's rho witness wants false (a rho = 1 log there is VOID-RHO)", row_of("irho", "S", ("wrongrho",))["status"] == "VOID-RHO")
 r = g.make_row("ir", "S")
 row, _ = sb.analyse("ir", "S", "101", 1, 0, r["drv"], r["cli"], r["srv"], "a" * 64, "b" * 64)

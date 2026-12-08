@@ -18,9 +18,9 @@ Void rules (a void row is replaced once under the stage's cap; one token, first 
     VOID-SHA          the row's binary sha is not its seat's pin
     VOID-HARNESS      driver rc 127, or no client [DIAG] line
     VOID-MACHINE-ROW  [GATES] RWM_HOFF_GATE or the controller echo at either end is not the shipped default (gate 1, bbr_rs): every arm of this guard runs it (also set from the battery's machine witness)
-    VOID-WITNESS      no [GATES] line at an end; no [HOFF] gate=on line at the client; a seat S row without the `turn from the dial` echo at the client
+    VOID-WITNESS      no [GATES] line at an end; [GATES] RWM_DELTA not `unset` (IA, IR, Irho) / not 5 (MA, MR) at an end, B rows included; no [HOFF] gate=on line at the client; a seat S row without the `turn from the dial` echo at the client
     VOID-SEAT         a seat B / P row prints the echo at either end or a `full_share=` reading: its binary is not main's build
-    VOID-RHO          the client's `perf configuration` does not say window_reliable: <true at rho 1 | false at Irho>
+    VOID-RHO          an end's `perf configuration` line says the other rho than the stage's (window_reliable: <true at rho 1 | false at Irho>); a log without the line is not a void (counted: BDREPORT rho_witness=)
 A DNF is NOT a void (counts 0). An echo that is present with other values is NOT a void either: the row is VALID with echo_ok false and the stage's line fails (a wrong value is a finding, never replaced).
 
 Decision (stage level). Every arm of a stage needs >= MIN_VALID valid rows, else the stage reads NOT SHOWN (also a battery cut at LD_HARD).
@@ -182,6 +182,12 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, sha=None, want_sha=None):
             miss.append(f"controller echo {cc} at the {e} end (want bbr_rs)")
     if miss:
         return void("VOID-MACHINE-ROW", "; ".join(miss))
+    want_delta = pb.STAGE_DELTA[stage]
+    for e, pl in (("client", parsed_c), ("server", parsed_s)):      # the delta witness: [GATES] echoes RWM_DELTA (`unset` at the named point, the arm's value at MA / MR), on B rows too
+        tok = pl["gates"].get("RWM_DELTA")
+        good = (tok == "unset") if want_delta is None else _num_eq(tok, want_delta)
+        if not good:
+            return void("VOID-WITNESS", f"[GATES] RWM_DELTA={tok} at the {e} end (want {'unset' if want_delta is None else want_delta}): the stage's delta did not reach the row")
     if not parsed_c["hoff"]["lines"] or not parsed_c["hoff"]["gate_on"]:
         return void("VOID-WITNESS", "no [HOFF] gate=on line at the sending (client) end: spare_bind is unreadable")
     if seat == "S":
@@ -190,9 +196,17 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, sha=None, want_sha=None):
     elif ec or es or row["full_share"] is not None or row["full_time"] is not None:
         return void("VOID-SEAT", f"a {arm} row prints the candidate's echo / full reading (echo cli={ec} srv={es} full_share={row['full_share']}): the seat's build is not main's")
     wr_want = stage != "irho"
-    if row["wr"]["cli"] is not wr_want or (row["wr"]["srv"] is not None and row["wr"]["srv"] is not wr_want):
+    row["rho_witness"] = row["wr"]["cli"] is not None
+    if any(v is not None and v is not wr_want for v in row["wr"].values()):      # a printed value that is the other rho voids; a log without the line (trimmed) is reported (BDREPORT rho_witness=), not voided
         return void("VOID-RHO", f"perf configuration window_reliable cli={row['wr']['cli']} srv={row['wr']['srv']} (want {str(wr_want).lower()}: rho {pb.STAGE_RHO[stage]})")
     return row, []
+
+
+def _num_eq(tok, want):
+    try:
+        return float(tok) == float(want)
+    except (TypeError, ValueError):
+        return False
 
 
 def _inorder(cli):
@@ -292,7 +306,7 @@ def score(plan_id, ledger, out=sys.stdout):
     for a in pb.STAGE_ARMS[stage]:
         rs = [r for r in rows if r["arm"] == a]
         val = [r for r in rs if r["status"] == "VALID"]
-        w(f"BDREPORT stage={stage} arm={a} rho={pb.STAGE_RHO[stage]} rows={len(rs)} valid={len(val)} void={len(rs) - len(val)} completed={sum(1 for r in val if r.get('completed'))} dnf={sum(1 for r in val if r.get('dnf'))}")
+        w(f"BDREPORT stage={stage} arm={a} rho={pb.STAGE_RHO[stage]} rows={len(rs)} valid={len(val)} void={len(rs) - len(val)} completed={sum(1 for r in val if r.get('completed'))} dnf={sum(1 for r in val if r.get('dnf'))} rho_witness={sum(1 for r in val if r.get('rho_witness'))}")
     for r in rows:
         body = ("why=" + r["void_why"]) if r["void_why"] else (f"goodput={_f(r.get('goodput'), 3)} send_rate={_f(r.get('send_rate'), 1)} cs={_f(r.get('cs'), 5)} inorder_ms={_f(r.get('inorder_ms'), 2)} "
                                                              f"spare_bind={_f(r.get('spare_bind'), 3)} full_share={_f(r.get('full_share'), 3)} full_time={_f(r.get('full_time'), 3)} end={_f(r.get('end'), 1)} "
