@@ -339,3 +339,14 @@ BRAKEDIAL_PATHS = {
     "brake-dial-1": ("rehearse", "full", "void-witness", "void-seat", "wrong-echo", "hard-fail", "finding", "witness-bind", "not-shown", "abort-budget", "budget", "seam-without-marker", "no-rehearsal-run", "pin-mismatch", "draw-mismatch",
                      "prebuilt-missing", "p-not-b", "seat-b-has-echo", "seat-s-no-echo"),
 }
+
+# The vm-knee session (vm-knee-plan.md; loopdiag_vm_knee.sh): reported only, ONE seat T; every path executed by test_stubrun.py (plan vm-knee-1 = stages KR, AD, KA).
+#   rehearse             LD_REHEARSE=1: seat T installed, every stage smoked once per arm, AMENDMENT-KN.txt (sha, budget, draws) and BINSHA.txt written, no battery
+#   full                 the launch: every stage to DONE on the rehearsal's sha, each row's env reaches the driver (RWM_TEST_R_CAP = the arm's cap, RWM_EMIT_BATCH=0 at KA and AD's t1 only, no RWM_DELTA), KNSTAGE SHOWN x3
+#   cap-above            a capped row whose realised repair is above its cap: VOID-WITNESS, replaced once        no-kc   a row whose [HOFF] has no kc= kb=: VOID-SEAT, replaced once
+#   wrong-turn           a row whose `turn from the dial` echo is the other turn: VOID-WITNESS, replaced once    cut   AD's battery cut at LD_HARD (rc 124): AD reads NOT SHOWN, the session ends TRUNCATED-ALL
+#   abort-budget         LD_HARD under every stage's minimum: no stage starts, TRUNCATED-ALL (exit 7)
+#   budget / seam-without-marker / no-rehearsal-run / pin-mismatch / draw-mismatch / prebuilt-missing   the launch refusals      seat-no-seams   the binary has no research seam string: ABORT-SEAT
+VMKNEE_PATHS = {
+    "vm-knee-1": ("rehearse", "full", "cap-above", "no-kc", "wrong-turn", "cut", "abort-budget", "budget", "seam-without-marker", "no-rehearsal-run", "pin-mismatch", "draw-mismatch", "prebuilt-missing", "seat-no-seams"),
+}

@@ -140,6 +140,7 @@ crlf_guard plan_stack.py s_stack.py stack_score.py stub_rows_stack.py loopdiag_s
 crlf_guard offbulk_rj.py test_offbulk_rejoin.py plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_stats.py offbulk_rows.py offbulk_gauge.py offbulk_guard.py offbulk_c.py offbulk_b1.py test_offbulk_b1.py offbulk_b2.py test_offbulk_b2.py truth_check.py guard_stages.py tcount.py wire_sample.sh offbulk_windows.py loopdiag_offbulk.sh test_wire_sample.sh test_offbulk_batch.py test_scrub_env.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py      # the off-Bulk guard (guard-offbulk.md)
 crlf_guard plan_rejoin.py s_rejoin.py s_rejoin_r.py s_rejoin_t.py test_s_rejoin_r.py test_s_rejoin_t.py tun_rj_battery.sh stub_rows_rejoin.py test_plan_rejoin.py test_s_rejoin.py blackout_inject.py test_blackout_inject.py loopdiag_rejoin.sh      # leg-rejoin guard
 crlf_guard plan_brake_dial.py s_brake_dial.py stub_rows_brake_dial.py test_plan_brake_dial.py test_s_brake_dial.py loopdiag_brake_dial.sh      # brake-dial guard
+crlf_guard plan_vm_knee.py s_vm_knee.py stub_rows_vm_knee.py test_plan_vm_knee.py test_s_vm_knee.py loopdiag_vm_knee.sh      # vm-knee session
 ROOT="${LD_ROOT:?LD_ROOT}"
 PLAN="${LD_PLAN:-24}"
 # Plan 54 (status 54, the snapshot-order law's guard) IS plan 41d, unchanged, plus three row-level liveness witnesses (pool54_score.guard_witness): from here on PLAN is 41d and
@@ -175,6 +176,8 @@ PRJ=0; case "$PLAN" in rejoin-3|rejoin-4) PRJ=1; export RJ_SESSION="$PLAN" ;; es
 # Brake-dial guard (LD_PLAN=brake-dial-1: stages IA, IR, MA, MR, Irho; docs/derivations/reg-brake-dial.md; loopdiag_brake_dial.sh is the session envelope, plan_brake_dial.py / s_brake_dial.py its tables and scorer): the rejoin guard's shape
 # (PRJ = 1 carries every shared gate below: P46 machinery, no CAND tree, the tools tests), three prebuilt seats B / P / S. PRJPY is the plan module the PRJ gates below read.
 PBD=0; PRJPY=./plan_rejoin.py; case "$PLAN" in brake-dial-1) PBD=1; PRJ=1; PRJPY=./plan_brake_dial.py ;; esac
+# vm-knee session (LD_PLAN=vm-knee-1: stages KR, AD, KA; docs/derivations/vm-knee-plan.md; loopdiag_vm_knee.sh is the envelope, plan_vm_knee.py / s_vm_knee.py its tables and reader): the same PRJ shape, ONE prebuilt seat T, reported only.
+PKN=0; case "$PLAN" in vm-knee-1) PKN=1; PRJ=1; PRJPY=./plan_vm_knee.py ;; esac
 if [ "$PRJ" = 1 ] && [ "${LD_TEST_SEAMS:-}" != 1 ]; then
   PRJ_SEAMS="$(python3 "$PRJPY" seams)"
   [ -z "$PRJ_SEAMS" ] || { echo "ABORT-SEAM plan $PLAN: test seam(s) active without LD_TEST_SEAMS=1: $PRJ_SEAMS; NOTHING WAS RUN"; exit 3; }
@@ -223,6 +226,7 @@ case "$PLAN" in
   68v) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;
   68r) P_SMOKE=smoke68; P_SCORE=score68; P_CHECK=check68 ;;        # unused: the stage below calls s68_report.py / plan68.py directly
   51e) P_SMOKE=smoke51e; P_SCORE=score51e; P_CHECK=check51e ;;     # unused: the stage below calls s51e_score.py / plan51e.py directly
+  vm-knee-1) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # unused: loopdiag_vm_knee.sh runs its own stages (loopdiag_battery.sh / s_vm_knee.py / plan_vm_knee.py)
   brake-dial-1) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # unused: loopdiag_brake_dial.sh runs its own stages (loopdiag_battery.sh / s_brake_dial.py / plan_brake_dial.py)
   stack-1|stack-2|stack-3) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # the stack guard (reg-bbr-stack-promotion.md): unused, loopdiag_stack.sh runs its own stages (s_stack.py / plan_stack.py)
   offbulk-1|offbulk-2|offbulk-3|offbulk-c) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # the off-Bulk guard (guard-offbulk.md): unused, loopdiag_offbulk.sh runs its own stages (s_offbulk.py / plan_offbulk.py)
@@ -235,12 +239,14 @@ DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOC
 REHEARSE="${LD_REHEARSE:-0}"
 OB_REH=0; if { [ "$OB" = 1 ] || [ "$SK" = 1 ]; } && [ "$REHEARSE" = 1 ]; then OB_REH=1; REHEARSE=0; fi      # the off-Bulk guard is rehearsable through its own envelope (loopdiag_offbulk.sh): the plan-list guard below does not apply to it, and REHEARSE is restored after it
 PBD_REH=0; if [ "$PBD" = 1 ] && [ "$REHEARSE" = 1 ]; then PBD_REH=1; REHEARSE=0; fi      # the brake-dial guard is rehearsable through its own envelope (loopdiag_brake_dial.sh) like the off-Bulk one: the plan-list guard below does not apply; REHEARSE is restored after it
+PKN_REH=0; if [ "$PKN" = 1 ] && [ "$REHEARSE" = 1 ]; then PKN_REH=1; REHEARSE=0; fi      # the vm-knee session is rehearsable through its own envelope (loopdiag_vm_knee.sh), as the brake-dial one
 [ "$PLAN" = "62r0" ] && REHEARSE=1      # status 62: the rehearsal IS plan 62r0 (its rows are its smoke; no battery follows it); plan 62a has no rehearsal mode
 if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ] && [ "$PLAN" != "rejoin-3" ] && [ "$PLAN" != "rejoin-4" ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
   case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|69a|69b|69c1|69c2|70a) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|69a|69b|69c1|69c2|70a only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
 fi
 [ "$OB_REH" != 1 ] || REHEARSE=1      # (see OB_REH above)
 [ "$PBD_REH" != 1 ] || REHEARSE=1      # (see PBD_REH above)
+[ "$PKN_REH" != 1 ] || REHEARSE=1      # (see PKN_REH above)
 # The guard's clause-set version (status 41d). Plan 41d IS the v2 guard (stage `guard 41d`: c2 / c8 rows at 600 MB, timeout 200, score41d). The session plans 47 and 52 run
 # their guard stage as plan 41c (clause set v1) unless LD_GUARD_SET=v2, which swaps it for plan 41d's stage. Every other plan keeps v1 and refuses the variable.
 GUARD_PLAN=41c
@@ -571,7 +577,12 @@ if [ "$PBD" = 1 ]; then      # brake-dial guard: the plan's tables, the scorer a
     python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
 fi
-if [ "$PRJ" = 1 ] && [ "$PBD" != 1 ]; then      # leg-rejoin guard: the plan's tables, the scorer and its fixtures, the injector's tests
+if [ "$PKN" = 1 ]; then      # vm-knee session: the plan's tables, the reader and its stub rows
+  for t in test_plan_vm_knee.py test_s_vm_knee.py; do
+    python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
+  done
+fi
+if [ "$PRJ" = 1 ] && [ "$PBD" != 1 ] && [ "$PKN" != 1 ]; then      # leg-rejoin guard: the plan's tables, the scorer and its fixtures, the injector's tests
   for t in test_plan_rejoin.py test_s_rejoin.py test_s_rejoin_r.py test_s_rejoin_t.py test_blackout_inject.py; do
     python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
@@ -678,7 +689,7 @@ if [ "$P69" = 1 ]; then
 elif [ "$P67" = 1 ]; then
   era "LD-ALL plan $PLAN: the seats are built / installed by loopdiag_p67.sh (no shipped tree, no BASE tree here)"
 elif [ "$PRJ" = 1 ]; then
-  era "LD-ALL plan $PLAN: the seats are installed by loopdiag_$([ "$PBD" = 1 ] && echo brake_dial || echo rejoin).sh (no shipped tree, no BASE tree here)"
+  era "LD-ALL plan $PLAN: the seats are installed by loopdiag_$([ "$PBD" = 1 ] && echo brake_dial || { [ "$PKN" = 1 ] && echo vm_knee || echo rejoin; }).sh (no shipped tree, no BASE tree here)"
 elif [ "$P65" = 1 ]; then
   # Plan 65: no build, no cargo, no SRC / BASE_SRC checks. The two pinned binaries of status 64 are installed (as root, onto the tmpfs tree) and sha-checked against their registered pins before any row.
   T0=$(date +%s)
@@ -1140,9 +1151,11 @@ framing_bench() {
 [ "$SK" != 1 ] || source "$HERE/loopdiag_stack.sh"      # the stack promotion guard (reg-bbr-stack-promotion.md): its envelope exits too
 [ "$OB" != 1 ] || source "$HERE/loopdiag_offbulk.sh"      # the off-Bulk guard (guard-offbulk.md): its envelope exits too
 # Leg-rejoin guard (rejoin-3): the session envelope (seats, pins, identity, the stages, the verdicts); it exits, it never falls through to the plans below.
-[ "$PRJ" != 1 ] || [ "$PBD" = 1 ] || source "$HERE/loopdiag_rejoin.sh"
+[ "$PRJ" != 1 ] || [ "$PBD" = 1 ] || [ "$PKN" = 1 ] || source "$HERE/loopdiag_rejoin.sh"
 # Brake-dial guard (brake-dial-1): its own session envelope (seats B / P / S, the stages, the decision); it exits too.
 [ "$PBD" != 1 ] || source "$HERE/loopdiag_brake_dial.sh"
+# vm-knee session (vm-knee-1): its own session envelope (one seat T, the stages, the reported lines); it exits too.
+[ "$PKN" != 1 ] || source "$HERE/loopdiag_vm_knee.sh"
 # Plans 46 / 41c with LD_P46_SUITES=1 (status 49): after run_suites is defined (it was called above its definition before).
 if [ "$P46" = 1 ] && [ "$P65" != 1 ] && [ "$PLAN" != "47" ] && [ "$PLAN" != "48" ] && [ "$PLAN" != "52" ] && [ "$PLAN" != "53" ] && [ "$PLAN" != "54b" ] && [ "$PLAN" != "56" ] && [ "$P57" != 1 ] && [ "$PLAN" != "41d" ] && { [ "${LD_P46_SUITES:-0}" = "1" ] || [ -n "${LD_PRIOR_TESTS:-}" ]; }; then
   suites_stage

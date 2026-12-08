@@ -1503,6 +1503,33 @@ def gen_brakedial(drv, plan):
     return r["cli"].splitlines(), r["srv"].splitlines(), drv, None
 
 
+# vm-knee session (plan_vm_knee.py / s_vm_knee.py): the rows of stub_rows_vm_knee.make_row. The arm is read from the env the battery handed the driver (RWM_TEST_R_CAP = the cap arm, RWM_EMIT_BATCH=0 = AD's t1), so a
+# wrong arm env is a wrong row. STUB_BADKN = `<defect>@<lo>[-<hi>][:<stage>/<arm>]` as STUB_BADBD (n counts the (stage, arm)'s rows from 0; the replacement is the next n).
+def gen_vmknee(drv, plan):
+    import stub_rows_vm_knee as kn
+    import plan_vm_knee as pkn
+    stage = pkn.PLAN_STAGE[plan]
+    cap = os.environ.get("RWM_TEST_R_CAP")
+    if stage == "ad":
+        arm = "t1" if os.environ.get("RWM_EMIT_BATCH") == "0" else "t64"
+    else:
+        arm = next((a for a, c in pkn.CAPS.items() if (c is None and cap is None) or (c is not None and cap is not None and abs(c - float(cap)) < 1e-9)), "rN")
+    tag = os.environ.get("LD_TAG", "ld")
+    n = count67(f"kn-{tag}-{stage}-{arm}")
+    d = []
+    for spec in [x for x in os.environ.get("STUB_BADKN", "").split(",") if x]:
+        body, _, armf = spec.partition(":")
+        name, _, rng = body.partition("@")
+        if armf and armf not in (arm, f"{stage}/{arm}"):
+            continue
+        lo, _, hi = rng.partition("-")
+        if not rng or int(lo) <= n <= int(hi or lo):
+            d.append(name)
+    r = kn.make_row(stage, arm, os.environ.get("SEED", "42"), d, 1)
+    drv = [ln for ln in drv if '"summary"' not in ln] + [ln for ln in r["drv"].splitlines() if ln]
+    return r["cli"].splitlines(), r["srv"].splitlines(), drv, None
+
+
 def main(argv):
     ca, cb, _hint, nbytes, _n, mode = argv[:6]
     fam = {"c1": "c1d" if mode == "dual" else "c1s", "c2": "c8" if cb == "c3" else "c2", "c3": "c3", "c3j0": "c3"}[ca]
@@ -1523,6 +1550,8 @@ def main(argv):
         cli, srv, drv, blk = gen_rejoin(drv, plan)
     elif plan in ("bdIA", "bdIR", "bdMA", "bdMR", "bdIrho"):
         cli, srv, drv, blk = gen_brakedial(drv, plan)
+    elif plan in ("knKR", "knAD", "knKA"):
+        cli, srv, drv, blk = gen_vmknee(drv, plan)
     elif is67:
         cli, srv, drv = gen67(cli, srv, drv, fam, nbytes, _hint)
     elif plan in ("46",):

@@ -251,6 +251,7 @@ export STUB_TMP="$(cygpath -m "${LD_TMPD:?}" 2>/dev/null || echo "$LD_TMPD")"
 [ -n "${STUB_DRVLOGB2:-}" ] && echo "$3 $4 seat=$(grep -ao 'off-Bulk seat [A-Z0-9]*' "${RWM_BIN:-/dev/null}" | head -n 1 | awk '{print $3}') tsend=${RWM_RATE_TSEND-unset} fate=${RWM_FATE_SPAN-unset} idle=${RWM_BBRRS_IDLE_RESTART-unset} nofull=${RWM_BBRRS_PROBERTT_NOFULL-unset} qwin=${RWM_HOFF_QWIN_AFTER-unset} taper=${RWM_TAPER_CADENCE-unset} diag=${RWM_DIAG-unset} burst=${RWM_PERF_BURST-unset} rate=${RWM_PERF_RATE_MBIT-unset}" >> "$STUB_DRVLOGB2"      # batch 2: the arm env each row's driver saw, and the seat's binary
 [ -n "${STUB_DRVLOGOB:-}" ] && echo "$3 leaked=$(env | grep -cE '^RWM_(HOFF_TIMER_|TEST_DGRAM_|TEST_LDROP_)') machine_pins=$(env | grep -cE '^RWM_(QUIC_CC|HOFF_GATE)=')" >> "$STUB_DRVLOGOB"      # the off-Bulk guard: default-off arms / test knobs that reached the row (scrub_env.txt)
 [ -n "${STUB_DRVLOGBD:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} reliable=${RWM_C_RELIABLE-unset} delta=${RWM_DELTA-unset} rate=${RWM_PERF_RATE_MBIT-unset} blackout=${RWM_BLACKOUT-unset} diag=${RWM_DIAG-unset} seat=$(grep -ao 'seat [BPS]' "${RWM_BIN:-/dev/null}" 2>/dev/null | head -1 | cut -c6)" >> "$STUB_DRVLOGBD"      # the brake-dial guard: hint, bytes, mode, the row's env and the seat of its binary
+[ -n "${STUB_DRVLOGKN:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} cap=${RWM_TEST_R_CAP-unset} emit=${RWM_EMIT_BATCH-unset} delta=${RWM_DELTA-unset} reliable=${RWM_C_RELIABLE-unset} seat=$(grep -ao 'seat [BPST]' "${RWM_BIN:-/dev/null}" 2>/dev/null | head -1 | cut -c6)" >> "$STUB_DRVLOGKN"      # the vm-knee session: hint, bytes, mode, the row's env and the seat of its binary
 python3 ./stubrun_gen.py "$@" || { echo "stub driver failed"; exit 1; }
 # The REAL perf script's F2 lines (the `--- F2 undeliv=.. unframable=..` witness), extracted from perf_rwm_c.real.sh and run on the stub's logs under the shell options the real script runs with: lib.sh turns on `set -e`
 # (perf_rwm_c.sh sources it), so a bare `grep` that finds nothing (exit 1) would kill the real script and make EVERY BASE row rc 1 (VOID-RC: the section 63 defect). The stub's exit status is that of these lines.
@@ -343,6 +344,8 @@ FAST_PATCHES = [
     ("place46_parse.py", "EXPECT_ROWS46 = 22 ", "EXPECT_ROWS46 = 8 ", 1),
     ("plan_brake_dial.py", 'N_GROUPS = {"ia": 12, "ir": 12, "ma": 12, "mr": 12, "irho": 12}  ', 'N_GROUPS = {"ia": 3, "ir": 3, "ma": 3, "mr": 3, "irho": 3}  ', 1),
     ("plan_brake_dial.py", "MIN_VALID = 10  ", "MIN_VALID = 2  ", 1),
+    ("plan_vm_knee.py", 'N_GROUPS = {"kr": 6, "ad": 6, "ka": 6}  ', 'N_GROUPS = {"kr": 3, "ad": 3, "ka": 3}  ', 1),
+    ("plan_vm_knee.py", "MIN_VALID = 5  ", "MIN_VALID = 2  ", 1),
     ("plan_rejoin.py", "N_R = 12  ", "N_R = 3  ", 1),
     ("plan_rejoin.py", "N_O2_S1 = 12  ", "N_O2_S1 = 3  ", 1),
     ("plan_rejoin.py", "N_O2_M = 12  ", "N_O2_M = 3  ", 1),
@@ -5800,7 +5803,160 @@ def caseBD(plan, path):
             shutil.rmtree(root, ignore_errors=True)
 
 
+# ── vm-knee session (plan vm-knee-1): loopdiag_run_all.sh -> loopdiag_vm_knee.sh -> loopdiag_battery.sh (LD_PLAN = knKR | knAD | knKA) -> the REAL row parser, reader, replacement rule and report lines (s_vm_knee.py,
+# plan_vm_knee.py) on the synthetic rows of stub_rows_vm_knee.py (stubrun_gen.gen_vmknee). Not stubbed: the VM; the stub driver replaces perf_rwm_c.sh, so the env the battery hands it (RWM_TEST_R_CAP, RWM_EMIT_BATCH,
+# RWM_DELTA, the timeout) is what STUB_DRVLOGKN records, and the stub row is generated from THAT env: a wrong arm env is a wrong row. Reported only: the cases assert the report lines and the voids, never a label.
+KN_PLANS = ("vm-knee-1",)
+KNSTAGES = ("kr", "ad", "ka")
+KNPLAN = {"kr": "knKR", "ad": "knAD", "ka": "knKA"}
+KNARMS = {"kr": 7, "ad": 2, "ka": 7}
+KNN = 6 if FULL else 3      # groups per stage (the fast mode's sandbox copy of plan_vm_knee.N_GROUPS)
+KN_TEXT = ("#!/bin/sh\n# stub engine binary of seat T\n# RWM_STORE\n# [HOFF] t=\n# hand_bind=\n# spare_bind=\n# RWM_DELTA\n# burst-robust BBR\n# turn from the dial\n")
+KN_SEAMS = "# RWM_TEST_R_CAP\n# RWM_TEST_TURN\n# RWM_TEST_NO_BRAKE\n# kc=\n"
+
+
+def makekn(root, path, plan):
+    sb = make_sandbox(root, plan, None)
+    sd = os.path.join(sb["logs"], "seatbins")
+    os.makedirs(sd, exist_ok=True)
+    f = os.path.join(sd, "T.bin")
+    with open(f, "w", newline="\n") as fh:
+        fh.write(KN_TEXT + ("" if path == "seat-no-seams" else KN_SEAMS))
+    os.chmod(f, 0o755)
+    sb["bins"] = {"T": (f, hashlib.sha256(open(f, "rb").read()).hexdigest())}
+    return sb
+
+
+def caseKN(plan, path):
+    tag = "%s/%s" % (plan, path)
+    root = tempfile.mkdtemp(prefix="stubrun-")
+    try:
+        sb = makekn(root, path, plan)
+        rehearse = path == "rehearse"
+        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGKN": px(sb["logs"]) + "/drvkn.log", "LD_BIN_PREBUILT_T": px(sb["bins"]["T"][0])}
+        open(os.path.join(sb["logs"], "drvkn.log"), "w").close()
+        if not rehearse:
+            extra["LD_BIN_SHA_T"] = sb["bins"]["T"][1]
+        bad = {"cap-above": "capviol@0:kr/r04", "no-kc": "nokc@0:ka/r06", "wrong-turn": "wrongturn@0:ad/t64"}
+        if path in bad:
+            extra["STUB_BADKN"] = bad[path]
+        if path == "cut":
+            extra["STUB_TRUNC"] = "knAD"      # AD's battery runs to its end and returns rc 124, what the real timeout returns when LD_HARD cut it
+        if path == "abort-budget":
+            extra["LD_HARD"] = str(int(time.time()) + 1000)      # under every stage's minimum (1 800 s): none starts
+            extra["LD_HARD_MIN_S"] = "1"
+        if path == "budget":
+            extra["LD_HARD_MIN_S"] = "99999999"
+        if path == "seam-without-marker":
+            del extra["LD_TEST_SEAMS"]
+        if path == "prebuilt-missing":
+            del extra["LD_BIN_PREBUILT_T"]
+        if path == "no-rehearsal-run":
+            extra["LD_REQUIRE_REHEARSAL"] = "1"
+        launch = path not in ("rehearse", "budget", "seam-without-marker", "prebuilt-missing", "no-rehearsal-run", "seat-no-seams")
+        if launch:
+            # the rehearsal's run dir a launch needs: every stage's REHEARSAL-PASS, AMENDMENT-KN.txt (the draws), BINSHA.txt (the seat sha), the tools-test record
+            rd = os.path.join(root, "rehearsal-run")
+            for st in KNSTAGES:
+                os.makedirs(os.path.join(rd, st), exist_ok=True)
+                open(os.path.join(rd, st, "REHEARSAL-PASS"), "w").close()
+            am_txt = "AMENDMENT-KN stub" + NL
+            for st in KNSTAGES:
+                dl = subprocess.run([sys.executable, "plan_vm_knee.py", "draw", st], cwd=os.path.join(sb["repo"], "tools", "l1"), capture_output=True, text=True).stdout
+                am_txt += "".join(x + NL for x in dl.splitlines() if x.startswith("KN-DRAW"))
+            if path == "draw-mismatch":
+                am_txt = re.sub(r"(KN-DRAW ka sha256=)\w+", r"\g<1>" + "0" * 64, am_txt)
+            open(os.path.join(rd, "AMENDMENT-KN.txt"), "w").write(am_txt)
+            reg = ("1" * 64) if path == "pin-mismatch" else sb["bins"]["T"][1]
+            open(os.path.join(rd, "BINSHA.txt"), "w").write(f"{reg}  /dev/shm/x/bin-T/raptorpath  seat=T" + NL)
+            extra["LD_REHEARSAL_RUN"] = px(rd)
+            if path not in ("pin-mismatch", "draw-mismatch"):
+                sdr = os.path.join(rd, "suites")
+                os.makedirs(sdr, exist_ok=True)
+                man = subprocess.run([BASH, "-c", MANIFEST_SH, "x", px(sb["repo"])], capture_output=True, text=True).stdout
+                open(os.path.join(sdr, "TOOLS-MANIFEST.sha256"), "w", newline="\n").write(man)
+                open(os.path.join(sdr, "TESTS.txt"), "w").write("TEST parsers rc=0" + NL)
+                open(os.path.join(sdr, "TOOLS-TESTS-OK"), "w").close()
+        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
+        e = era(sb)
+        run_dir = os.path.join(sb["root"], "run")
+        failed = os.path.exists(os.path.join(run_dir, "FAILED-ALL"))
+        builds = [c for c in cargo if "|build " in c]
+        calls = [" ".join(ln.split()) for ln in open(os.path.join(sb["logs"], "drvkn.log")).read().splitlines()]
+        sd = {st: os.path.join(run_dir, st) for st in KNSTAGES}
+        sc = {st: txt67(sd[st], "score.txt") for st in KNSTAGES}
+        refused = {
+            "budget": (3, "ABORT-BUDGET plan vm-knee-1"), "seam-without-marker": (3, "ABORT-SEAM plan vm-knee-1: test seam(s) active without LD_TEST_SEAMS=1"),
+            "prebuilt-missing": (5, "ABORT-BUILD plan vm-knee-1: LD_BIN_PREBUILT_T is unset"), "no-rehearsal-run": (5, "ABORT-REHEARSAL-KN plan vm-knee-1: no rehearsal run dir"),
+            "pin-mismatch": (5, "ABORT-REHEARSAL-KN plan vm-knee-1: seat T: the launch's sha"), "draw-mismatch": (5, "ABORT-REHEARSAL-KN plan vm-knee-1: stage ka: the launch's draw"),
+            "seat-no-seams": (5, "ABORT-SEAT plan vm-knee-1 seat T: the binary has no 'RWM_TEST_R_CAP' string"),
+        }
+        if path in refused:
+            want_rc, want_in = refused[path]
+            none_measured = calls == [] and not any(f in ("ld.log", "smoke.log") for _, _, fs in os.walk(run_dir) for f in fs)
+            check(f"{tag}: refused with rc {want_rc} and '{want_in}', nothing measured, no build", rc == want_rc and want_in in (out + e) and none_measured and builds == [], (rc, tail(out + e, 6), calls[:2]))
+            EXECUTED.add((plan, path))
+            return
+        import plan_vm_knee as pkd      # the registered draw (slots and order do not depend on the fast mode's shrunk counts)
+        if rehearse:
+            am = txt67(run_dir, "AMENDMENT-KN.txt")
+            check(f"{tag}: rc 0, LD-ALL-REHEARSAL-DONE; every stage's smoke passed with one row per (stage, arm) ({sum(KNARMS.values())}), no battery ledger, no build; AMENDMENT-KN.txt records T's sha, the budget (worst 4340) and one draw per stage; "
+                  "BINSHA.txt has 1 line; the smoke rows print their runtime",
+                  rc == 0 and "LD-ALL-REHEARSAL-DONE" in out and not failed and all(os.path.exists(os.path.join(sd[st], "SMOKE-PASS")) and os.path.exists(os.path.join(sd[st], "REHEARSAL-PASS")) for st in KNSTAGES)
+                  and len(calls) == sum(KNARMS.values()) and builds == [] and not any(os.path.exists(os.path.join(sd[st], "ld.log")) for st in KNSTAGES)
+                  and f"BINSHA T {sb['bins']['T'][1]}" in am and am.count("KN-DRAW") == 3 and "KN-BUDGET installs=" in am and "worst=4340" in am
+                  and len(txt67(run_dir, "BINSHA.txt").splitlines()) == 1 and "SLOTS group=0" in txt67(sd["kr"], "smoke.log") and "order_seed=4217" in am and "SMOKE-PASS" in e, (rc, tail(out + e, 8), len(calls)))
+            want_calls = []
+            for st in KNSTAGES:
+                for cell, _s, arm, _sd, _rp, grp in pkd.smoke_table_groups(st):
+                    spec = pkd.armspec(KNPLAN[st], cell, arm, _sd, _rp)
+                    env = dict(x.split("=") for x in spec[4])
+                    want_calls.append(f"{spec[2]} {spec[0]} single timeout={spec[1]} cap={env.get('RWM_TEST_R_CAP', 'unset')} emit={env.get('RWM_EMIT_BATCH', 'unset')} delta=unset reliable=unset seat=T")
+            check(f"{tag}: the battery hands the driver each arm's registered row: bytes, hint, timeout (150 s at KR / KA, 200 s at AD), RWM_TEST_R_CAP = the arm's cap, RWM_EMIT_BATCH=0 at KA and AD's t1 only, no RWM_DELTA, no RWM_C_RELIABLE",
+                  sorted(calls) == sorted(want_calls), sorted(set(calls) ^ set(want_calls))[:6])
+            EXECUTED.add((plan, path))
+            return
+        sc_all = txt67(run_dir, "score.txt")
+        led = {st: ledrj(sd[st]) for st in KNSTAGES}
+        lg = {st: txt67(sd[st], "ld.log") for st in KNSTAGES}
+        repl = {st: sum(1 for ln in lg[st].splitlines() if ln.startswith("REPLACE-RJ")) for st in KNSTAGES}
+        stage = {st: (re.search(r"^KNSTAGE stage=%s (.*)$" % st, sc[st], re.M) or [None, ""])[1] for st in KNSTAGES}
+        if path == "abort-budget":
+            check(f"{tag}: LD_HARD under every stage's minimum: no stage starts (ABORT-BUDGET x3, NOT-STARTED markers, no row run), the session ends TRUNCATED-ALL (exit 7), the final report names every stage NOT RUN, no decision",
+                  rc == 7 and "LD-ALL-TRUNCATED" in out and e.count("ABORT-BUDGET stage") == 3 and all(os.path.exists(os.path.join(sd[st], "NOT-STARTED")) for st in KNSTAGES) and calls == [] and not failed
+                  and os.path.exists(os.path.join(run_dir, "TRUNCATED-ALL")) and sc_all.count("NOT RUN (no score line)") == 3 and "KN-SESSION reported only" in sc_all, (rc, tail(out + e, 6), sc_all[-300:]))
+            EXECUTED.add((plan, path))
+            return
+        done_ok = rc == 0 and "LD-ALL-DONE" in out and not failed and os.path.exists(os.path.join(run_dir, "DONE-ALL"))
+        want_rows = {st: KNARMS[st] * KNN for st in KNSTAGES}
+        counts = {st: len(led[st]) for st in KNSTAGES}
+        exp_rows = {st: want_rows[st] + repl[st] for st in KNSTAGES}
+        base_ok = done_ok and counts == exp_rows and all(os.path.exists(os.path.join(sd[st], "DONE")) for st in KNSTAGES)
+        shown = [stage[st] for st in KNSTAGES] == ["SHOWN"] * 3
+        if path == "cut":
+            check(f"{tag}: AD's battery returned timeout's rc 124: LD-BATTERY-TRUNCATED in its ledger, the TRUNCATED marker, AD reads NOT SHOWN (TRUNCATED) with no KNAD line, KR and KA SHOWN, the session ends TRUNCATED-ALL (exit 7), no label",
+                  rc == 7 and "LD-ALL-TRUNCATED" in out and "LD-BATTERY-TRUNCATED" in lg["ad"] and os.path.exists(os.path.join(sd["ad"], "TRUNCATED")) and stage["ad"].startswith("NOT SHOWN -- TRUNCATED") and "KNAD" not in sc["ad"]
+                  and stage["kr"] == "SHOWN" and stage["ka"] == "SHOWN" and not os.path.exists(os.path.join(sd["ad"], "DONE")) and os.path.exists(os.path.join(run_dir, "TRUNCATED-ALL")) and not failed and "KN-FINAL stage=ad NOT SHOWN" in sc_all,
+                  (rc, tail(out + e, 6), stage))
+        elif path == "full":
+            check(f"{tag}: rc 0 and LD-ALL-DONE; every stage DONE with its table ({want_rows}); no replacement; every stage reads SHOWN with its report lines (KNKNEE and the model's derived rate at KR and KA, KNAD at AD); the final report carries KN-SESSION and no decision; "
+                  "RWM_TEST_R_CAP reached exactly the capped rows (6 caps of 7 arms at KR and KA, none at AD) and RWM_EMIT_BATCH=0 exactly KA's rows and AD's t1 rows",
+                  base_ok and sum(repl.values()) == 0 and shown and all(k in sc["kr"] for k in ("KNKNEE", "derived r_star=")) and "KNAD" in sc["ad"] and "KNKNEE" in sc["ka"] and sc_all.count("KN-FINAL") == 3 and "KN-SESSION reported only" in sc_all
+                  and "DECISION" not in sc_all and sum("cap=" in ln and "cap=unset" not in ln for ln in calls) == 6 * KNN * 2 and sum("emit=0" in ln for ln in calls) == 7 * KNN + KNN and all("delta=unset reliable=unset" in ln for ln in calls),
+                  (rc, tail(out + e, 6), counts, stage, sc_all[-500:]))
+        elif path in ("cap-above", "no-kc", "wrong-turn"):
+            st_, want_v, why = {"cap-above": ("kr", "VOID-WITNESS", "above the cap"), "no-kc": ("ka", "VOID-SEAT", "kc="), "wrong-turn": ("ad", "VOID-WITNESS", "turn=64")}[path]
+            check(f"{tag}: the first {st_} row of the faulted arm is {want_v} ({why}), replaced once (REPLACE-RJ, the void stays in the ledger), every stage still reads SHOWN, the session is DONE",
+                  base_ok and repl[st_] == 1 and sum(1 for r in led[st_] if r["status"] == want_v and why in r.get("void_why", "")) == 1 and shown and sum(repl.values()) == 1, (rc, counts, stage, [r.get("void_why") for r in led[st_] if r["status"] != "VALID"], tail(out + e, 4)))
+        EXECUTED.add((plan, path))
+    finally:
+        if not os.environ.get("STUBRUN_KEEP"):
+            shutil.rmtree(root, ignore_errors=True)
+
+
 def case(plan, path):
+    if plan in KN_PLANS:
+        return caseKN(plan, path)
     if plan in BD_PLANS:
         return caseBD(plan, path)
     if plan == "rejoin-3":
@@ -6042,7 +6198,7 @@ def want(name):
     return sel is None or name in sel
 
 
-all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "70a", "67pre", "67", "67g", "67x", "rejoin-3", "rejoin-4", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]] + [(p, v) for p in STACK_PLANS for v in hp.STACK_PATHS[p]] + [(p, v) for p in BD_PLANS for v in hp.BRAKEDIAL_PATHS[p]]
+all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "70a", "67pre", "67", "67g", "67x", "rejoin-3", "rejoin-4", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]] + [(p, v) for p in STACK_PLANS for v in hp.STACK_PATHS[p]] + [(p, v) for p in BD_PLANS for v in hp.BRAKEDIAL_PATHS[p]] + [(p, v) for p in KN_PLANS for v in hp.VMKNEE_PATHS[p]]
 phase1 = [(p, v) for p, v in all_cases if not v.startswith("prior-tests") and not (p == "64" and v in P64_AFTER) and not (p == "65" and v in P65_AFTER) and p not in ("67g", "67x")]
 phase2 = [(p, v) for p, v in all_cases if v.startswith("prior-tests") or (p == "64" and v in P64_AFTER) or (p == "65" and v in P65_AFTER) or p in ("67g", "67x")]      # plan 67's launches (67g, 67x) consume the rehearsal's binaries and tools result (REH67); plan 64's launch cases consume the rehearsal's binaries and tools result (REH64)
 t_all = time.time()
@@ -6167,7 +6323,7 @@ if REH69C.get("root"):
 print(f"     (all cases: {time.time() - t_all:.0f} s wall, {JOBS} jobs, {'FULL designs' if FULL else 'fast mode'})")
 
 if not only:
-    wanted = {(p, v) for p, vs in list(hp.HARNESS_PATHS.items()) + list(hp.OFFBULK_PATHS.items()) + list(hp.STACK_PATHS.items()) + list(hp.BRAKEDIAL_PATHS.items()) for v in vs}
+    wanted = {(p, v) for p, vs in list(hp.HARNESS_PATHS.items()) + list(hp.OFFBULK_PATHS.items()) + list(hp.STACK_PATHS.items()) + list(hp.BRAKEDIAL_PATHS.items()) + list(hp.VMKNEE_PATHS.items()) for v in vs}
     check("HARNESS_PATHS equals the set of paths the stub runs executed (an untested entry or an unlisted run fails here)", EXECUTED == wanted, (wanted ^ EXECUTED))
     check("plan 67's session-0 scripts run on the stubs: the repeat run (pass, one failure -> ABORT-REPEAT, a budget cut on record) and binid on three seats (pass, two seats one tree -> BINID67 FAIL)", EXTRA67_DONE == set(EXTRA_REPEAT) | set(EXTRA_BINID), (set(EXTRA_REPEAT) | set(EXTRA_BINID)) ^ EXTRA67_DONE)
     check("a changed byte in Cargo.lock, a Cargo.toml, vendor/ or the math / wasm sources each invalidates the suite reuse (ABORT-TESTS)", EXTRA_DONE == set(EXTRA_MISMATCH), set(EXTRA_MISMATCH) ^ EXTRA_DONE)

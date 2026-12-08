@@ -87,6 +87,7 @@ crlf_guard lib.sh lib_battery.sh loopdiag_battery.sh loopdiag_parse.py anchordia
     storelaw_parse.py disp36.py disp40.py place38_parse.py place41b_score.py bbr48_score.py test_bbr48_parse.py tail52_score.py test_tail52.py snap53_score.py test_snap53.py pool54_score.py test_pool54.py pool56_score.py test_pool56.py pool57_score.py test_pool57.py mbar59_score.py test_mbar59.py plan60.py s60_score.py test_s60.py plan61.py s61_score.py test_s61.py test_harness61.py plan62.py s62_score.py test_s62.py test_harness62.py place43_parse.py place46_parse.py event_inject.py test_guard_v2.py perf_rwm_c.sh topo.sh topo_dual.sh l1common.py plan64.py rt64_score.py framing64.py s65_score.py plan51e.py s51e_score.py plan51.py s51_score.py test_s51e.py test_s51.py plan63.py test_harness63.py test_harness51.py plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py tun67_battery.sh loopdiag_p67.sh repeat67_run.sh binid67_run.sh lockcheck67.sh plan70.py s70_score.py test_harness70.py
 crlf_guard plan_rejoin.py s_rejoin.py s_rejoin_r.py test_s_rejoin_r.py stub_rows_rejoin.py test_plan_rejoin.py test_s_rejoin.py blackout_inject.py test_blackout_inject.py loopdiag_rejoin.sh      # leg-rejoin guard
 crlf_guard plan_brake_dial.py s_brake_dial.py stub_rows_brake_dial.py test_plan_brake_dial.py test_s_brake_dial.py loopdiag_brake_dial.sh      # brake-dial guard
+crlf_guard plan_vm_knee.py s_vm_knee.py stub_rows_vm_knee.py test_plan_vm_knee.py test_s_vm_knee.py loopdiag_vm_knee.sh      # vm-knee session
 
 BIN="${LD_BIN:?LD_BIN}"
 WANT="${LD_SHA:?LD_SHA}"
@@ -114,7 +115,10 @@ P69C=0; case "$PLAN" in 69cz|69cd|69cc) P69C=1 ;; esac      # plan 69c's own bat
 PRJ=0; case "$PLAN" in rjR|rjO2|rjO2s|rjO1s|rjO1v) PRJ=1 ;; esac
 # Brake-dial guard (plan_brake_dial.py, s_brake_dial.py, loopdiag_brake_dial.sh): the rejoin battery path (PRJ) with its own plan module, row parser and tables; LD_PLAN = bdIA | bdIR | bdMA | bdMR | bdIrho; seats B / P / S (LD_SEATSRJ), no blackout.
 PBD=0; case "$PLAN" in bdIA|bdIR|bdMA|bdMR|bdIrho) PBD=1; PRJ=1 ;; esac
+# vm-knee session (plan_vm_knee.py, s_vm_knee.py, loopdiag_vm_knee.sh): the same PRJ path, one seat T (LD_SEATSRJ), reported only; LD_PLAN = knKR | knAD | knKA.
+PKN=0; case "$PLAN" in knKR|knAD|knKA) PKN=1; PRJ=1 ;; esac
 RJPY=./plan_rejoin.py; RJSC=./s_rejoin.py; [ "$PBD" != 1 ] || { RJPY=./plan_brake_dial.py; RJSC=./s_brake_dial.py; }      # the PRJ path below reads its tables, seats and row parser through these two
+[ "$PKN" != 1 ] || { RJPY=./plan_vm_knee.py; RJSC=./s_vm_knee.py; }
 { [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ] || [ "$PRJ" = 1 ] || [ "$PLAN" = "obG" ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|70a|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR|68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
 # ADR-0086 machine table: which machine each plan's rows run, by PLAN ID ONLY (no session env selects an entry: the stage-G use of 41d inside the off-Bulk guard is its own id, obG). A `legacy` plan pins quinn BBR and no
 # gate (every plan that predates the flip: the stack, plan-68/69 plans too). A `new` plan pins NOTHING: its rows run the shipped default (bbr_rs + the hand-off gate), the scrub below unsets RWM_QUIC_CC / RWM_HOFF_GATE so
@@ -124,6 +128,7 @@ RJPY=./plan_rejoin.py; RJSC=./s_rejoin.py; [ "$PBD" != 1 ] || { RJPY=./plan_brak
 case "$PLAN" in
   67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|51|51e|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|70a|46|48|52|53|54b|63|64|65|68|68r|68s|68t|68u|68v|69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR) MACHINE=legacy; MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) ;;
   rjR|rjO2|rjO2s|rjO1s|rjO1v|rjT|obA|obR|obP|obM|obL|obE|obC|obD|obTF|obTH|obG) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*; rjR's BL / SL arms carry their own legacy pair) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
+  knKR|knAD|knKA) MACHINE=new; MACHINE_ENV=() ;;  # the vm-knee session: every arm runs the shipped default; the arms differ in RWM_TEST_R_CAP / RWM_EMIT_BATCH only
   bdIA|bdIR|bdMA|bdMR|bdIrho) MACHINE=new; MACHINE_ENV=() ;;  # the brake-dial guard: every arm runs the shipped default (bbr_rs + the gate); the arms differ in the binary and in RWM_DELTA / RWM_C_RELIABLE only
   *) echo "ABORT-PLAN LD_PLAN=$PLAN has no declared machine (MACHINE table, loopdiag_battery.sh)"; exit 3 ;;
 esac
