@@ -213,3 +213,29 @@ Build `6ce4f7e7` (main's engine) for §7–8, 90 rows; `ff64f29a` (`brake-dial` 
   Realtime link, repair buys about 30 ms of in-order delay at about 13 % of goodput.
 - **So the d(r) cell is c2 itself, below the law's rate.** The floor could not show it because the law already asks
   for more repair than the knee; the repair cap (a research seam) can. The cap sweep (§11) fits d(r) there.
+
+## 11. d(r) below the law's rate (post hoc: run after §10, not registered; an exploration for step 2's design)
+
+`ff64f29a`, Realtime, δ = 50, c2, ρ = 1, 40 MB, the repair cap (research seam) at 0.005 … 0.12 and uncapped, saturated
+and fed at 70 Mbit/s, seeds 42 and 7. Coded share is the realised repair (cod / (src + cod)).
+
+| cap | saturated: coded · in-order ms (42 / 7) · goodput | headroom (70 Mbit/s): coded · in-order ms (42 / 7) |
+|---|---|---|
+| 0.005 | 0.006 · 55.5 / 83.7 · 85.8 | 0.007 · 27.1 / 26.0 |
+| 0.02 | 0.016 · 53.1 / 53.6 · 85.4 | 0.013 · 25.4 / 22.7 |
+| 0.04 | 0.033 · 53.4 / 42.7 · 83.9 | 0.030 · 20.9 / 24.2 |
+| 0.06 | 0.049 · 30.9 / 41.0 · 82.8 | 0.056 · 17.2 / 17.6 |
+| 0.08 | 0.063 · 38.3 / 33.8 · 81.7 | 0.062 · 17.5 / 16.6 |
+| 0.12 | 0.097 · 29.9 / 33.4 · 78.8 | 0.099 · 16.0 / 15.8 |
+| none (law) | 0.156 · 29.8 / 31.2 · 74.2 | 0.154 · 15.9 / 15.7 |
+
+- **d(r) is a knee, not a slope.** In-order delay falls from about 54 ms (saturated) / 25 ms (headroom) to about 31 /
+  16 ms as the realised repair passes roughly 0.05–0.10, then stays flat. The knee sits near the link's stationary
+  loss (2.53 %) plus its burst variance, as the P_fec cliff of `realtime-goodput-098.md` §9.4 predicts; two seeds
+  disagree inside the knee (0.04–0.06), so its position is ±0.02.
+- **The law asks for about twice the knee here.** The shipped rate (0.155) sits on the flat part: above the knee each
+  further 0.01 of repair costs about 0.75 Mbit/s of goodput on the saturated link and buys no delay. A derived price
+  would set repair near the knee at Realtime (about 0.08–0.10 on c2), which is where δ's trade lives.
+- **Consequence for step 2.** A smooth d(r) for the optimum must come from the knee's own shape (the mean recovery
+  delay as P_fec(r) crosses the loss), not from the p99 cliff; the cap sweep is the cell to fit it in (finer caps
+  between 0.03 and 0.12, more seeds), registered before rows.
