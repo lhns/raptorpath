@@ -57,6 +57,7 @@
 //! `-` iff `n = 0`. Nothing here branches or is reachable from a control law
 //! except through [`LateGauge::request_lateness`] on the request arm.
 
+use super::eta::{opt, opt_f4, optf};
 use super::succ::{Hist, HoleOutcome, BUCKETS, bucket_lower_edge, bucket_of};
 
 /// The declared cost ratio `w / c_L`: unit, and printed as `w=`. A register
@@ -141,7 +142,6 @@ pub fn request_m(pi0: Option<f64>, rank_feedback: bool, a_star: u64) -> u16 {
         Some(p) => {
             let k = k_half(p).ceil();
             if !k.is_finite() {
-                // `pi0 -> 1`: the half-cost span is unbounded and what stops
                 // `pi0 -> 1`: the half-cost span is unbounded and what stops
                 // it is the resource bound, never a constant chosen here.
                 cap as u16
@@ -380,25 +380,17 @@ impl LateGauge {
         if sampler_bound {
             self.sampler_bind_n += 1;
         }
-        let opt = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |x| x.to_string());
         let q = |h: &Hist, p: f64| opt(h.quantile(p));
-        let frac = |n: u64, d: u64| {
-            if d == 0 { "-".to_string() } else { format!("{:.4}", n as f64 / d as f64) }
-        };
         // The ingredients beside the answer: the residual self-heal
         // probability at lateness 0 (`π₀` as the receiver sees it) and the
         // survivor fraction at `ℓ*`, the observable upper bound on `π₁`.
-        let rho0 = if self.n > 0 {
-            format!("{:.4}", self.at_risk_heal[0] as f64 / self.at_risk[0].max(1) as f64)
-        } else {
-            "-".to_string()
-        };
-        let s_tot = match (lstar, self.n) {
-            (Some(l), n) if n > 0 => {
-                format!("{:.4}", self.at_risk[bucket_of(l)] as f64 / n as f64)
-            }
-            _ => "-".to_string(),
-        };
+        let rho0 = opt_f4(
+            (self.n > 0).then(|| self.at_risk_heal[0] as f64 / self.at_risk[0].max(1) as f64),
+        );
+        let s_tot = opt_f4(match (lstar, self.n) {
+            (Some(l), n) if n > 0 => Some(self.at_risk[bucket_of(l)] as f64 / n as f64),
+            _ => None,
+        });
         format!(
             "[LATE] n={} lo_p50={} lo_p90={} lo_p99={} hi_p50={} hi_p90={} hi_p99={} \
              orig={} rep={} aban={} xp_n={} sp_n={} xp_frac={} d_us={} d_n={} \
@@ -417,7 +409,7 @@ impl LateGauge {
             self.by_aban,
             self.xp_n,
             self.sp_n,
-            self.xp_frac().map_or_else(|| "-".to_string(), |f| format!("{f:.4}")),
+            opt_f4(self.xp_frac()),
             opt(self.d_us()),
             self.d_n,
             opt(self.knee_us()),
@@ -426,8 +418,8 @@ impl LateGauge {
             W_COST_RATIO,
             self.delta,
             self.bar(),
-            frac(self.knee_bind_n, self.report_n),
-            frac(self.sampler_bind_n, self.report_n),
+            optf(self.knee_bind_n, self.report_n),
+            optf(self.sampler_bind_n, self.report_n),
             self.report_n,
             self.by_retx,
         )
@@ -752,5 +744,25 @@ mod tests {
         // A caught-up frontier is counted, not silently skipped.
         g.note(0, 0, 0);
         assert!(g.line().contains("empty=1 reports=3"), "{}", g.line());
+    }
+}
+
+#[cfg(test)]
+mod golden_text {
+    use super::*;
+
+    #[test]
+    fn late_and_rank_lines_are_byte_stable() {
+        assert_eq!(LateGauge::default().line(false), "[LATE] n=0 lo_p50=- lo_p90=- lo_p99=- hi_p50=- hi_p90=- hi_p99=- orig=0 rep=0 aban=0 xp_n=0 sp_n=0 xp_frac=- d_us=- d_n=0 knee_us=- knee_n=0 rho_heal0=- s_tot=- lstar_us=- w=1.00 delta=0.50000 bar=0.5000 knee_bind=0.0000 sampler_bind=0.0000 reports=1 rtx=0");
+        let mut g = LateGauge::default();
+        g.note_hole(HoleOutcome::Original, false, 1_000, 4_000);
+        g.note_hole(HoleOutcome::Repair, true, 8_000, 9_000);
+        g.note_hole(HoleOutcome::Retransmit, false, 500, 700);
+        g.note_knee(20_000);
+        g.note_source_resolution(5_000);
+        assert_eq!(g.line(true), "[LATE] n=3 lo_p50=960 lo_p90=7680 lo_p99=7680 hi_p50=3840 hi_p90=8192 hi_p99=8192 orig=2 rep=1 aban=0 xp_n=1 sp_n=2 xp_frac=0.3333 d_us=5000 d_n=1 knee_us=18432 knee_n=1 rho_heal0=0.3333 s_tot=1.0000 lstar_us=0 w=1.00 delta=0.50000 bar=0.5000 knee_bind=0.0000 sampler_bind=1.0000 reports=1 rtx=1");
+        let mut r = RankGauge::default();
+        r.note(5, 2, 1);
+        assert_eq!(r.line(), "[RANK] holes=5 pivots=2 deficit=3 tail_overcount=1 max_deficit=3 empty=0 reports=1");
     }
 }

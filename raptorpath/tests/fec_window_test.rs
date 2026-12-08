@@ -4,7 +4,7 @@
 //! No TUN or network dependency — pure in-process simulation.
 
 use raptorpath::fec::{
-    RlcWindowDecoder, RlcWindowEncoder,
+    UnifiedDecoder, RlcWindowEncoder,
     WindowDecoder, WindowEncoder, WireSymbol,
 };
 use raptorpath::net::framing::{frame_window_packet, read_packets};
@@ -34,7 +34,7 @@ fn window_pipeline(
     repair_count: usize,
 ) -> Vec<Vec<u8>> {
     let mut encoder = RlcWindowEncoder::new(SYMBOL_SIZE);
-    let mut decoder = RlcWindowDecoder::new(SYMBOL_SIZE);
+    let mut decoder = UnifiedDecoder::new(SYMBOL_SIZE);
 
     // Encode all packets as source symbols
     let mut source_symbols: Vec<WireSymbol> = Vec::new();
@@ -241,7 +241,7 @@ fn test_window_e2e_insufficient_repair() {
 #[test]
 fn test_window_e2e_large_stream_with_periodic_loss() {
     let mut encoder = RlcWindowEncoder::new(SYMBOL_SIZE);
-    let mut decoder = RlcWindowDecoder::new(SYMBOL_SIZE);
+    let mut decoder = UnifiedDecoder::new(SYMBOL_SIZE);
 
     let total_packets = 200;
     let packets = make_packets(total_packets, 48);
@@ -301,7 +301,7 @@ fn test_window_e2e_large_stream_with_periodic_loss() {
 fn test_window_framing_roundtrip_through_codec() {
     // Verify that frame → pad → encode → decode → extract preserves data exactly
     let mut encoder = RlcWindowEncoder::new(SYMBOL_SIZE);
-    let mut decoder = RlcWindowDecoder::new(SYMBOL_SIZE);
+    let mut decoder = UnifiedDecoder::new(SYMBOL_SIZE);
 
     let test_data = b"Hello, raptorpath window mode!";
     let framed = frame_window_packet(test_data, SYMBOL_SIZE);
@@ -322,7 +322,7 @@ fn test_window_framing_roundtrip_through_codec() {
 #[test]
 fn test_window_e2e_reordered_symbols() {
     let mut encoder = RlcWindowEncoder::new(SYMBOL_SIZE);
-    let mut decoder = RlcWindowDecoder::new(SYMBOL_SIZE);
+    let mut decoder = UnifiedDecoder::new(SYMBOL_SIZE);
 
     let packets = make_packets(10, 32);
     let mut symbols: Vec<WireSymbol> = Vec::new();
@@ -356,7 +356,7 @@ fn test_window_e2e_reordered_symbols() {
 fn test_window_e2e_interleaved_source_and_repair() {
     // Simulate the real sender pattern: send source, periodically send repair
     let mut encoder = RlcWindowEncoder::new(SYMBOL_SIZE);
-    let mut decoder = RlcWindowDecoder::new(SYMBOL_SIZE);
+    let mut decoder = UnifiedDecoder::new(SYMBOL_SIZE);
 
     let packets = make_packets(20, 32);
     let mut recovered: Vec<(u64, Vec<u8>)> = Vec::new();

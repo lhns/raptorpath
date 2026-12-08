@@ -75,7 +75,7 @@ use sender_policy::SenderPolicy;
 use crate::control::FecRateController;
 use crate::control::fec_rate::ProtocolHint;
 use crate::fec::FecBackend;
-use crate::fec::{RlcWindowDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder};
+use crate::fec::{RlcWindowEncoder, WindowDecoder, WindowEncoder};
 use crate::monitor::stats::{CorrectionKind, SharedStats};
 use crate::routing::{self, ManagedDns, ManagedRoute};
 use crate::scheduler::{Scheduler, WallClock};
@@ -362,24 +362,6 @@ const IDLE_RECOVERY_FLOOR: f64 = 0.1;
 /// exceeds a LAN RTT while staying well under the QUIC idle timeout.
 const IDLE_RECOVERY_GAP_FLOOR_US: u64 = 20_000;
 
-/// The unified machine gate (paper §5.2). When set (the default), (a) the
-/// receive path uses one decoder (`UnifiedDecoder` — the global sparse-aware
-/// closure) for both the sliding-window and generation wires, (b) the
-/// Realtime hint rides the RLC family (δ-parameterization) instead of
-/// switching code families, (c) plain-mode proactive repair follows the
-/// quantity law (TaperBudget) + the trailing solvable-span placement
-/// with A* = clamp(rate·D, 1, W), D = b(hint)·RTprop (paper §5.3/§5.4:
-/// Realtime ½, Auto 1, Bulk 2 RTT), (d) generation mode runs the derived
-/// M* pipeline depth (`RWM_GEN_PIPE` defaults on), (e) the A* send-rate
-/// anchor ships on (`RWM_ASTAR_ANCHOR`), and (f) the realtime evict path
-/// runs δ-honest overload shedding (`RWM_UNIFIED_SHED`, paper §5.6).
-///
-/// `RWM_UNIFIED=0` + Realtime selects the legacy-RLC windowed machine
-/// (`RlcWindowDecoder`).
-pub(crate) fn unified_active() -> bool {
-    crate::gates::get().unified
-}
-
 /// The one pipeline's codec (ADR-0069, executed): every hint rides the
 /// sliding-window pipeline, so the configured backend must be
 /// streaming-native. There is no block pipeline to fall back to: a
@@ -609,15 +591,10 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // backend is a startup error.
     let effective_fec_backend = pipeline_backend(&config)?;
     if config.protocol_hint == ProtocolHint::Realtime {
-        if unified_active() {
-            // Paper §5.2: one code family across the δ axis — Realtime is
-            // the small-δ parameterization of the RLC span machine, not a
-            // different code. (Mechanism-liveness echo.)
-            info!("RWM_UNIFIED: Realtime rides the RLC span machine (small-δ parameterization, no code-family switch)");
-        } else {
-            // Mechanism-liveness echo for the legacy opt-out arm.
-            info!("Realtime mode (RWM_UNIFIED=0): riding the legacy-RLC windowed machine");
-        }
+        // Paper §5.2: one code family across the δ axis — Realtime is
+        // the small-δ parameterization of the RLC span machine, not a
+        // different code. (Mechanism-liveness echo.)
+        info!("RWM_UNIFIED: Realtime rides the RLC span machine (small-δ parameterization, no code-family switch)");
     } else if config.window_reliable {
         // Liveness echo the L1 parsers witness on every window arm
         // (`stage3_parse.py` WIN_LINE); the text is kept byte-stable.
@@ -2099,6 +2076,19 @@ async fn run_window_sender(
             }
         };
     }
+    // Emit a packer flush the gate does not decide (timer, shutdown): decide, tag the first
+    // sends as passing that site, emit, clear the tag.
+    macro_rules! emit_flushed {
+        ($packed:expr, $site:expr) => {
+            if hg.on() {
+                hg.begin_bypass(false, $site);
+            }
+            emit_source($packed.into(), &mut st, &pol, &mut sctx!());
+            if hg.on() {
+                hg.end_bypass();
+            }
+        };
+    }
     // Threading Q2: what the input handling (`on_window_ack` & co., run
     // here) reads besides the TX half — shared handles only.
     let input_ctx = tx_inputs::InputCtx {
@@ -2906,15 +2896,18 @@ async fn run_window_sender(
         // of the two instruments is on.
         let (await_start_us, body_us) = if pol.diag_on || pol.walldiag_on || hg.on() {
             let t = now_us();
+            // Since the last resolution, by the loop's own stamp: the gate reads it whether or
+            // not `RWM_DIAG` is on (`[DIAG]` keeps a second stamp, which skips the request arm).
+            let wall_body = t.saturating_sub(wall_resolved_us);
             let body = if pol.diag_on {
                 let b = dg.wait_enter_await(t);
                 dg.hoff.iter_work(b);
                 b
             } else {
-                t.saturating_sub(wall_resolved_us)
+                wall_body
             };
             if hg.on() {
-                hg.iter_work(t, body);
+                hg.iter_work(t, wall_body);
             }
             (t, body)
         } else {
@@ -3115,19 +3108,7 @@ async fn run_window_sender(
                 // Flush any remaining packed data before shutdown
                 if pol.use_packing {
                     if let Some(packed) = packer.flush() {
-                        if hg.on() {
-                            let _ = hg.check_live(false);
-                            hg.set_bypass(Some(hoff_gate::Bypass::Shutdown));
-                        }
-                        emit_source(
-                    packed.into(),
-                    &mut st,
-                    &pol,
-                    &mut sctx!(),
-                );
-                        if hg.on() {
-                            hg.set_bypass(None);
-                        }
+                        emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
                     }
                 }
                 // Send Shutdown on all paths (the path set is collected first).
@@ -3152,19 +3133,7 @@ async fn run_window_sender(
                 txp.sec(TxSec::ArmPack);
                 // Flush timeout expired — emit partial packed symbol
                 if let Some(packed) = packer.flush() {
-                    if hg.on() {
-                        let _ = hg.check_live(false);
-                        hg.set_bypass(Some(hoff_gate::Bypass::Timer));
-                    }
-                    emit_source(
-                    packed.into(),
-                    &mut st,
-                    &pol,
-                    &mut sctx!(),
-                );
-                    if hg.on() {
-                        hg.set_bypass(None);
-                    }
+                    emit_flushed!(packed, hoff_gate::Bypass::Timer);
                 }
                 None
             }
@@ -3241,9 +3210,8 @@ async fn run_window_sender(
             txp.sec(TxSec::Emit);
             if hg.on() {
                 // The packet read from the intake is a first send waiting: a closed path refuses it.
-                let _ = hg.check_live(true);
                 // The first emission below passes without asking the gate again.
-                hg.set_bypass(Some(hoff_gate::Bypass::Defer));
+                hg.begin_bypass(true, hoff_gate::Bypass::Defer);
             }
             let pkt = match packet {
                 Some(p) => {
@@ -3258,19 +3226,7 @@ async fn run_window_sender(
                     // Flush remaining packed data before exit
                     if pol.use_packing {
                         if let Some(packed) = packer.flush() {
-                            if hg.on() {
-                                let _ = hg.check_live(false);
-                                hg.set_bypass(Some(hoff_gate::Bypass::Shutdown));
-                            }
-                            emit_source(
-                    packed.into(),
-                    &mut st,
-                    &pol,
-                    &mut sctx!(),
-                );
-                            if hg.on() {
-                                hg.set_bypass(None);
-                            }
+                            emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
                         }
                     }
                     // `[WALL]`/`[CCAP]`: see the shutdown arm above — emitted
@@ -3294,7 +3250,7 @@ async fn run_window_sender(
                 );
                 }
                 if hg.on() {
-                    hg.set_bypass(None);
+                    hg.end_bypass();
                 }
             } else {
                 // Legacy: one packet per symbol (padded)
@@ -3315,7 +3271,7 @@ async fn run_window_sender(
                 }
                 if hg.on() {
                     // The burst below re-checks the gate before every first send.
-                    hg.set_bypass(None);
+                    hg.end_bypass();
                 }
                 // ── RWM_EMIT_BATCH pacer-quantum burst intake ─────────────
                 // Drain already-queued TUN packets without re-arming the
@@ -3748,30 +3704,17 @@ fn create_window_encoder(
 
 /// Create a window decoder for the given backend.
 ///
-/// With the unified gate off, generation mode uses the dense per-generation
-/// `GenerationDecoder` (Gauss–Jordan over GF(256) with SIMD row ops) rather
-/// than the sparse sliding-window `RlcWindowDecoder`: a sparse decoder runs
-/// far below the link rate at an aggregating G, making decode — not the
-/// network — the binding constraint (paper §5.8). The wire format is
-/// identical, so this is a pure receiver-side swap.
+/// Paper §5.2: the whole RLC family — sliding-window and generation wires —
+/// decodes on one machine, the global sparse-aware closure. Differential
+/// tests (fec::unified / fec::generation) prove it equal to the legacy
+/// decoders on their own wires; those survive only as `cfg(test)` oracles.
 fn create_window_decoder(
-    backend: FecBackend,
+    _backend: FecBackend,
     symbol_size: u16,
     generation: bool,
 ) -> Box<dyn WindowDecoder> {
-    match backend {
-        // Paper §5.2: under RWM_UNIFIED (the default) the whole RLC family —
-        // sliding-window and generation wires — decodes on one machine, the
-        // global sparse-aware closure. Differential tests (fec::unified /
-        // fec::generation) prove it equal to both legacy decoders on their
-        // own wires; the legacy machines below are the `RWM_UNIFIED=0` arms.
-        _ if unified_active() => {
-            info!(generation, "RWM_UNIFIED: receive path on the unified global decoder (one machine, both wires)");
-            Box::new(crate::fec::UnifiedDecoder::new(symbol_size))
-        }
-        _ if generation => Box::new(crate::fec::GenerationDecoder::new(symbol_size)),
-        _ => Box::new(RlcWindowDecoder::new(symbol_size)),
-    }
+    info!(generation, "RWM_UNIFIED: receive path on the unified global decoder (one machine, both wires)");
+    Box::new(crate::fec::UnifiedDecoder::new(symbol_size))
 }
 
 /// The sender's batch sequencer (wire v9): every emitted `SymbolBatch` takes

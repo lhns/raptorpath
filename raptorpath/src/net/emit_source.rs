@@ -342,7 +342,7 @@ pub(crate) fn place_first_send_symbol(
         sched.place_symbol(false, &[]).unwrap_or(0)
     };
     if hg.on() {
-        hg.note_first_send_live(source_path);
+        hg.stage_first_send(source_path);
     }
     source_path
 }
@@ -360,7 +360,7 @@ pub(crate) fn place_first_send_best(
         select_source_path(sched)
     };
     if hg.on() {
-        hg.note_first_send_live(source_path);
+        hg.stage_first_send(source_path);
     }
     source_path
 }
