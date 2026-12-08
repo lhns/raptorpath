@@ -1505,3 +1505,54 @@ fn test_snapshot_p_fec_is_the_normal_p_fec_at_the_laws_rate() {
     let bulk = FecRateController::new(1e-5, 0.5, ProtocolHint::Bulk, FecBackend::Rlc, 1200).rate_snapshot(&est, 64);
     assert_eq!(bulk.p_fec(), raptorpath_math::p_fec_normal(bulk.rate(), est.predictive_loss_upper(0.95), 64.0, sigma2));
 }
+
+/// T-send (paper §4.4): with the meter warm and the report EWMA still 0, the snapshot's
+/// t_sym is s/(x̂·s) and the cap exists (r_sat < 1) and is the one the gauge prints; with the
+/// meter unfed the snapshot is the shipped one, bit for bit.
+#[test]
+fn tsend_law_reads_one_over_xhat_and_is_identity_when_unfed() {
+    use std::time::{Duration, Instant};
+    let mut est = LossEstimator::new();
+    for _ in 0..100 {
+        est.record_batch(100, 97);
+        est.record_rtt(Duration::from_millis(20));
+    }
+    let ctrl = FecRateController::new(1e-5, 0.5, ProtocolHint::Realtime, FecBackend::Rlc, 508);
+    // Unfed: identical to the shipped law (no throughput: no cap).
+    let unfed = ctrl.rate_snapshot(&est, 64);
+    assert_eq!(unfed.inputs.t_sym, 0.0);
+    assert_eq!(unfed.r_sat(), 1.0, "no estimate: no cap, as shipped");
+    for _ in 0..10 {
+        est.record_throughput(1e6);
+    }
+    let shipped = ctrl.rate_snapshot(&est, 64);
+    assert_eq!(shipped.inputs.t_sym, 508.0 / est.throughput(), "unfed meter: t_sym from the EWMA");
+    // Warm the meter at 24 800 sym/s (about 100 Mbit/s of 508 B symbols) on a fresh estimator.
+    let mut est = LossEstimator::new();
+    for _ in 0..100 {
+        est.record_batch(100, 97);
+        est.record_rtt(Duration::from_millis(20));
+    }
+    let t0 = Instant::now();
+    let srtt = est.rtt();
+    est.tsend.feed(t0, 0, srtt);
+    let mut sent = 0u64;
+    for i in 1..=600u64 {
+        sent += if i % 5 == 0 { 24 } else { 25 }; // 124 per 5 ms: 24 800 sym/s
+        est.tsend.feed(t0 + Duration::from_millis(i), sent, srtt);
+    }
+    assert_eq!(est.throughput(), 0.0, "the report EWMA is still cold");
+    let x = est.tsend.xhat();
+    assert!((x - 24_800.0).abs() <= 124.0, "x̂ {x}");
+    let snap = ctrl.rate_snapshot(&est, 64);
+    assert_eq!(snap.inputs.t_sym, 508.0 / (x * 508.0), "t_sym = s/(x̂·s)");
+    assert!((snap.inputs.t_sym - 1.0 / x).abs() <= 1e-15);
+    let r_sat = snap.r_sat();
+    assert!(r_sat < 1.0, "the cap exists from the first valid mean: {r_sat}");
+    let ge = est.ge_estimator();
+    let sigma2 = if ge.is_valid() { raptorpath_math::burst_variance_factor(ge.p_gb(), ge.p_bg()) } else { 1.0 };
+    let want = raptorpath_math::r_saturation(est.predictive_loss_upper(0.95), sigma2, 64.0, est.rtt().as_secs_f64(), snap.inputs.t_sym);
+    assert_eq!(r_sat, want, "the gauge's r_sat is the law's");
+    // t_symbols (r_burst's T_rtt) does not move: it still reads the cold EWMA.
+    assert_eq!(snap.inputs.t_symbols, 0.0);
+}
