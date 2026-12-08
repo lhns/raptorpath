@@ -275,6 +275,34 @@ fn t1(port: u16, legacy: bool) {
     let (r, t_e) = one_leg_outage_on("c2s", port, legacy);
     assert_complete(&r);
     assert_back(&r, 0, t_e);
+    assert_rtt0_from_the_leg(&r);
+}
+
+/// Every leg token of every `[RJ]` line, as key -> value (`leg0=gen:1,deaths:1,...`).
+fn rj_tokens(r: &ChildRun) -> Vec<std::collections::BTreeMap<String, u64>> {
+    r.log
+        .lines()
+        .filter(|l| l.starts_with("[RJ] "))
+        .flat_map(|l| l.split(' ').filter_map(|t| t.split_once('=')).filter(|(k, _)| k.starts_with("leg")).map(|(_, v)| v.to_string()).collect::<Vec<_>>())
+        .map(|v| v.split(',').filter_map(|kv| kv.split_once(':')).map(|(k, n)| (k.to_string(), n.parse().unwrap_or(0))).collect())
+        .collect()
+}
+
+/// The rejoin handshake took its initial RTT from the leg at both ends (`leg-rejoin-owner-loop.md` §3.9): the
+/// dialling end's attempt and the accepting end's candidate each report an rtt0 inside c8 leg 0's RTT range
+/// (2 x 2 ms delay plus up to 2 x 6 ms jitter and its queue), never quinn's cold 333 ms, and no clamp bound.
+fn assert_rtt0_from_the_leg(r: &ChildRun) {
+    let toks = rj_tokens(r);
+    type Tok = std::collections::BTreeMap<String, u64>;
+    let ends: [(&str, fn(&Tok) -> bool); 2] =
+        [("client", |t| t["attempts"] >= 1), ("server", |t| t["attempts"] == 0 && t["incomings"] >= 1)];
+    for (end, is_end) in ends {
+        let done: Vec<_> = toks.iter().filter(|t| t.get("hs_us").is_some_and(|&u| u > 0) && is_end(t)).collect();
+        let last = done.last().unwrap_or_else(|| panic!("no completed rejoin handshake at the {end} in [RJ]: {toks:?}"));
+        println!("[RTT0] {end} hs_rtt0={} hs_us={} hs_max_us={}", last["hs_rtt0"], last["hs_us"], last["hs_max_us"]);
+        assert!((4_000..=40_000).contains(&last["hs_rtt0"]), "{end}: rtt0 {} us is not leg 0's RTT: {last:?}", last["hs_rtt0"]);
+        assert_eq!((last["rtt0_lo"], last["rtt0_hi"], last["rtt0_cold"]), (0, 0, 0), "{end}: the clamp bound: {last:?}");
+    }
 }
 
 /// T1 on the legacy machine (the registration's legacy override still has to return within the bound).
