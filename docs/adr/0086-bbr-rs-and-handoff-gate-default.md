@@ -1,6 +1,6 @@
 # ADR-0086: bbr_rs and the hand-off gate are the default
 
-## Status: Accepted (owner decision 2026-12-04). Merges only on SUPPLEMENT-PASS.
+## Status: Accepted (owner decision 2026-12-04; supplement passed; merged alone 2026-12-08, owner decision)
 
 The owner decided to flip the default if the supplement passes. The supplement is a re-run of one group of 4 rows
 (stage C, seed 42, rep 4: c1s and c1d, arms B and S). The pass rule is `docs/derivations/reg-bbr-stack-promotion.md`
@@ -60,3 +60,13 @@ Recorded conditions the owner accepted:
 - **Harnesses say which machine they measure.** `tools/l1/loopdiag_battery.sh` has a per-plan machine table (an unlisted
   plan aborts), `tail_matrix.sh` and `tun_bulk.sh` have an explicit `legacy` arm, and `default` means the binary's own
   default. Sim tests whose pinned numbers were calibrated on quinn BBR without the gate say `legacy_default()`.
+- **Known limit at merge: a one-way outage at N = 1 can drop the session** (owner accepted 2026-12-08, merging the flip
+  ahead of leg rejoin). With a full window and no ACKs, `bbr_rs`'s honest window fills and quinn's PTO probes back off;
+  if the next probe lands after the peer's 30 s idle timeout the session ends. Sim: a c2s outage of about 20-30 s dies
+  (stock BBR's 16.8 MB Startup window never fills). VM (rejoin guard sessions B and rejoin-3, stage O1v, 27 s): the
+  flip without rejoin completed 5 of 6 rows and dropped 1 (`rjres/rj3`, B s859: died 45.2 s after the onset), with
+  0.4-2.7 s to spare on the others. Leg rejoin (ADR-0085) removes it: every rejoin row completed. Tracked on
+  `rec-fix-leg-rejoin`.
+- **Known limit at merge: the store cap steps to 128 when the last live leg dies** (N = 1), so the gate counts
+  `fs_over` on those rows. A path-count-selected step; the fix (the cap holds its last value, paper §6.1) is commit
+  630e78b4 on branch `rejoin-fix2` and ships with rejoin.

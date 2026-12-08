@@ -144,8 +144,8 @@ for _s in "${P67NEED[@]}"; do
   case "$_tree" in
     P1|P2)
       _dl="$(diff <(echo "$P67HT") <(echo "$_tt") | grep -E '^[<>]' | awk '{print $3}' | sort -u | tr '\n' ' ')"
-      [ "$_dl" = "./lib.sh " ] || seat_fail "$_s" "ABORT-SEAT plan 67 tools-diff witness: $_tree's tools/l1 differs from the harness's in '$_dl', not in lib.sh alone"
-      sed 's/ RWM_PERF_RATE_MBIT//' "$_td/lib.sh" | cmp -s - "$HERE/lib.sh" || seat_fail "$_s" "ABORT-SEAT plan 67 tools-diff witness: $_tree's lib.sh differs from the harness's by more than the RWM_PERF_RATE_MBIT forward line"
+      [ -z "$_dl" ] || [ "$_dl" = "./lib.sh " ] || seat_fail "$_s" "ABORT-SEAT plan 67 tools-diff witness: $_tree's tools/l1 differs from the harness's in '$_dl', not in lib.sh alone"
+      cmp -s <(sed 's/ RWM_PERF_RATE_MBIT//' "$_td/lib.sh") <(sed 's/ RWM_PERF_RATE_MBIT//' "$HERE/lib.sh") || seat_fail "$_s" "ABORT-SEAT plan 67 tools-diff witness: $_tree's lib.sh differs from the harness's by more than the RWM_PERF_RATE_MBIT forward line"
       grep -aq 'RWM_PERF_RATE_MBIT' "$_td/lib.sh" || seat_fail "$_s" "ABORT-SEAT plan 67 seat $_s: $_td/lib.sh does not forward RWM_PERF_RATE_MBIT" ;;
     *) [ "$_tt" = "$P67HT" ] || seat_fail "$_s" "ABORT-SEAT plan 67 tools-diff witness: $_tree's tools/l1 is not byte-identical to the harness's ($(diff <(echo "$P67HT") <(echo "$_tt") | grep -c '^[<>]') manifest lines)" ;;
   esac
