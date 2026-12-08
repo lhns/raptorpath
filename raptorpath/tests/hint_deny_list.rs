@@ -71,6 +71,12 @@ const DELTA: &[&str] = &[
     "delta_budget_b_of",
     "delta_b",
     "b_hint",
+    "dial_phi",
+    "turn_quantum",
+    "pack_hold_us",
+    "brake_weights",
+    "brake_beta",
+    "brake_g",
     "span_horizon_b",
     "bulkness",
     "bulkness_of_delta",
@@ -113,21 +119,14 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     // Copa's queue target (K01; HKC 4.1, owner decision 10: m_q(δ) = 1 + q(δ)).
     ("c", "scheduler/copa.rs", "queue_target_mult", 1, "slide", "rate-hint-queue-target", "1.08 / 1.125 / 1.25 per hint, deaf to RWM_DELTA"),
     ("v", "scheduler/copa.rs", "queue_target_mult", 3, "slide", "rate-hint-queue-target", "the same site"),
-    // Packing and batching scope (HKC 4.3, ledger S09).
-    ("c", "net/sender_policy.rs", "resolve", 1, "slide", "rate-hint-packing", "use_packing = hint == Realtime"),
-    ("v", "net/sender_policy.rs", "resolve", 1, "slide", "rate-hint-packing", "the same site"),
-    ("b", "net/sender_policy.rs", "resolve", 1, "slide", "rate-hint-packing", "use_packing's binding"),
-    ("b", "net/sender_policy.rs", "resolve", 1, "slide", "cc-defect-gate-spare-turn-size", "emit_batch_on's `!use_packing` conjunct: one-symbol turns at Realtime (D1)"),
-    ("b", "net/sender_policy.rs", "resolve", 1, "slide", "rate-hint-packing", "plumbing: the policy's field init"),
-    ("b", "net/sender_policy.rs", "SenderPolicy", 1, "slide", "rate-hint-packing", "plumbing: the field"),
-    ("b", "net/mod.rs", "run_window_sender", 5, "slide", "rate-hint-packing", "the packed emission path: packer echo, packer_pending, the per-symbol packed send, two loop branches"),
+    // Packing and batching scope (HKC 4.3, ledger S09): retired by the turn and packer from the dial (turn-brake-dial.md).
     // δ inside a law.
     ("d", "scheduler/copa.rs", "wire_above_target", 1, "law", "rate-hint-inventory", "Copa's wire-mode test cwnd·δ·d_q > srtt: the rate against 1/(δ·d_q), the level continuous in δ"),
 ];
 
 /// Ceilings: lower with the table, never raise (growing either needs an owner
 /// decision recorded in an ADR).
-const DEBT_COUNT_MAX: u32 = 25;
+const DEBT_COUNT_MAX: u32 = 14;
 const ALLOWED_COUNT_MAX: u32 = 17;
 
 fn is_hint_ident(s: &str) -> bool {

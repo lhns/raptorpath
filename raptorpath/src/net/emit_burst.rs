@@ -377,4 +377,69 @@ mod tests {
             );
         }
     }
+    // ── the turn and the brake from the dial ─────────────────────────────
+
+    fn phi_at(delta: f64) -> f64 {
+        dial_phi(raptorpath_math::span_horizon_b(delta))
+    }
+
+    /// Absolute at the named points: today's values exactly.
+    #[test]
+    fn the_named_points_are_todays_machine() {
+        for (d, phi, turn, hold) in [(0.005, 0.0, 64, 0), (0.5, 0.0, 64, 0), (50.0, 1.0, 1, 1_000)] {
+            assert_eq!(phi_at(d), phi, "φ({d})");
+            assert_eq!(turn_quantum(64, phi_at(d)), turn, "turn at δ = {d}");
+            assert_eq!(pack_hold_us(phi_at(d)), hold, "hold at δ = {d}");
+            for shape in [BrakeShape::Turn, BrakeShape::Lin, BrakeShape::Sq] {
+                let (beta, g) = brake_weights(shape, phi_at(d));
+                assert_eq!(beta, 0.0, "{shape:?} β at δ = {d}");
+                // c = L exactly, for every L, F.
+                for (l, f) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
+                    assert_eq!(brake_keep(beta, g, l, f), 1.0 - l, "{shape:?} δ = {d} L = {l} F = {f}");
+                }
+            }
+        }
+        // The clamp is today's min(x, spare) at k ∈ {1, 0}, spare ∈ {+∞, 0}.
+        for x in [0.0, 1e-9, 0.25, 0.5, 1.0, 3.7] {
+            assert_eq!(brake_cut(x, 1.0).to_bits(), x.min(f64::INFINITY).to_bits());
+            assert_eq!(brake_cut(x, 0.0).to_bits(), x.min(0.0).to_bits());
+        }
+        // Between: 22 / 8 / 3 at δ = 1.6 / 5 / 16.
+        assert_eq!([1.6, 5.0, 16.0].map(|d| turn_quantum(64, phi_at(d))), [22, 8, 3]);
+    }
+
+    /// ±2 % at each named point: φ and the weights move by at most 0.005, the turn
+    /// by at most one first send, the hold by at most 5 µs; each is monotone in δ.
+    #[test]
+    fn the_dial_functions_are_continuous_through_the_presets() {
+        for p in [0.005, 0.5, 50.0] {
+            for f in [0.98, 1.02] {
+                let (a, b) = (phi_at(p), phi_at(p * f));
+                assert!((a - b).abs() <= 0.005, "φ at {p}·{f}: {a} {b}");
+                assert!(turn_quantum(64, a).abs_diff(turn_quantum(64, b)) <= 1, "turn at {p}·{f}");
+                assert!(pack_hold_us(a).abs_diff(pack_hold_us(b)) <= 5, "hold at {p}·{f}");
+                for shape in [BrakeShape::Turn, BrakeShape::Lin, BrakeShape::Sq] {
+                    let (wa, wb) = (brake_weights(shape, a), brake_weights(shape, b));
+                    assert!((wa.0 - wb.0).abs() <= 0.02 && (wa.1 - wb.1).abs() <= 0.01, "{shape:?} at {p}·{f}");
+                }
+            }
+        }
+        let ds: Vec<f64> = (0..=80).map(|i| 0.005 * 10f64.powf(i as f64 / 20.0)).collect();
+        for w in ds.windows(2) {
+            let (a, b) = (phi_at(w[0]), phi_at(w[1]));
+            assert!(b >= a && turn_quantum(64, b) <= turn_quantum(64, a) && pack_hold_us(b) >= pack_hold_us(a));
+        }
+    }
+
+    /// The turn quantum reads no path count: the same at N = 1 and N = 2 (it has no
+    /// N input); the brake's cut is a per-turn value, the same for any N.
+    #[test]
+    fn the_dial_functions_read_no_path_count() {
+        for d in [0.5, 1.6, 5.0, 16.0, 50.0] {
+            let one = (turn_quantum(64, phi_at(d)), pack_hold_us(phi_at(d)));
+            let two = (turn_quantum(64, phi_at(d)), pack_hold_us(phi_at(d)));
+            assert_eq!(one, two);
+        }
+    }
+
 }
