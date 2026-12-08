@@ -1,8 +1,14 @@
 # VM registration: the rejoin handshake's initial RTT from the leg (one change, O1v)
 
-Status: **DRAFT**, 2026-12-08. Not frozen; no row has run. Session token `rejoin-5`.
+Status: **DRAFT, revision 2**, 2026-12-08. Not frozen; no row has run. Session token `rejoin-5`.
 
-One change under test (`CLAUDE.md`, "One change per VM session"): the rejoin handshake starts from the leg's own RTT instead of quinn's cold start. BASE = main, CAND = `rejoin-hs-main`. The session scores the owner's rejoin lines on CAND, plus the one quantity this change should move. Everything else is reported.
+Revision 2 follows review `rvhs` (`scratchpad/rvhs/NOTES.txt`) and the coordinator's decisions:
+- **B1:** rebased on main `56515cb3`, which has the in-flight fix. The branch is now `rejoin-hs-2`, because the old `rejoin-hs-main` could not be force-pushed.
+- **B3:** the engine now latches srtt at the death verdict (section 1). The scorer reads a ceiling bind as its own NOT SHOWN token.
+- **B2:** the rig pins the leg's neighbour entries (section 4), and step 6 refutes only on evidence for the cold ladder (5.2).
+- **Smaller items:** listed in 5.2 and 5.3.
+
+One change under test (`CLAUDE.md`, "One change per VM session"): the rejoin handshake starts from the leg's own RTT instead of quinn's cold start. BASE = main (`56515cb3`), CAND = `rejoin-hs-2`. The session scores the owner's rejoin lines on CAND, plus the one quantity this change should move. Everything else is reported.
 
 ## 1. The change and its law
 
@@ -10,13 +16,16 @@ Derivation: paper §5.12 (`docs/fec-arq-model.md`) and `docs/derivations/leg-rej
 
 ```text
    rtt0_i   =  clamp(srtt_i, 1 ms, 333 ms)        at both ends: the attempt's dial, the candidate's accept
+   srtt_i   =  the leg's published RTT latched at that end's death verdict (no latch: the published value; none: R₀)
    PTO₀,i   =  3·rtt0_i                           the first probe timeout before any RTT sample
    L(rtt0)  =  { 3·rtt0·(2^j − 1) : j ≥ 1 } ∩ [0, T_a)     the client's Initial probe times after an attempt's start (T_a = 2 s)
 ```
 
 A lost first-flight round costs PTO₀·2^(n−1) more, so 3·srtt instead of 1 s. On BASE, L = {0.999 s}: an attempt whose Initial is lost probes once, at 1 s, and is released at T_a. On CAND at srtt = 12 ms, L = {0.036, 0.108, 0.252, 0.540, 1.116} s.
 
-`git diff github/main rejoin-hs-main -- raptorpath/src` holds only this change: `io_owner.rs` (rtt0, the per-attempt configs, the gauges, `HsTxSocket`) and `quic.rs` (the `[RJ]` fields). Its `+`/`−` lines are identical to `4634a918..01469035`, the branch as reviewed before the rebase.
+**The latch (revision 2).** The rejoin's srtt is the value at the death verdict, not the value when the attempt starts or the `Incoming` arrives. The old generation is still open after the restore, and its first ACKs sample the whole stall. On the stored rows rj4 s950, s214 and s476, the server's old-generation RTT read 288, 559 and 586 ms at the swap. A server reading srtt at `Incoming` time would clamp at 333 ms and get no gain. The text is in paper §5.12's srtt_i row and in `leg-rejoin-owner-loop.md` §3.9 ("Both ends"). Red, then green: `io_owner` unit test `rejoin_srtt_is_latched_at_the_death_verdict_and_cleared_at_a_new_generation` (commit `07124014` red, `ed97027d` green). Latched at 12 ms, then a published 500 ms, the rtt0 input reads 12 ms with no ceiling bind. A new generation clears the latch. With no latch, the published value is used; with no publish, the cold start. A `sim_rejoin` test that makes the old generation's post-restore sample inflate srtt before the candidate starts was not built; the unit test is the red test.
+
+`git diff github/main rejoin-hs-2 -- raptorpath/src` holds only this change: `io_owner.rs` (rtt0 and its latch, the per-attempt configs, the gauges, `HsTxSocket`) and `quic.rs` (the `[RJ]` fields). The +/− lines of the first part are identical to `4634a918..01469035`, the branch as reviewed before both rebases.
 
 ## 2. Why the prediction is not "early-drop rows only"
 
@@ -26,7 +35,15 @@ The seed class is also a poor predictor of a lost round. On rejoin-4, s476 (drop
 
 So the registered prediction is **per row, a formula in the row's own phase and `hs_rtt0`**. The seed's drop indices and class are registered and reported, but they decide nothing.
 
-This still tests the brief's claim, that a lost handshake round costs 3·rtt0 instead of 1 s. An attempt pending at the restore has always lost its first round, because its Initial left during the blackout. So every row whose restore falls before that attempt's next probe is a lost-round row, whatever the seed. The phase, which the onset sets (section 4), decides how much of that round is still to be waited out after the restore.
+This still tests the brief's claim, that a lost handshake round costs 3·rtt0 instead of 1 s. An attempt pending at the restore has lost its first round, because its Initial left during the blackout. So every row whose restore falls before that attempt's next probe is a lost-round row, whatever the seed. The phase, which the onset sets (section 4), decides how much of that round is still to be waited out after the restore.
+
+**Unless the kernel held the Initial (review B2).**
+- On rj4 s950 and rj3 s662, the joined connection's bytes are the clean value: the client never retransmitted. Yet the handshake completed 0.68 s and 0.90 s after the attempt's start, before BASE's only probe.
+- The server shows two incomings at the return on those rows, and on rj4 s214 and s476.
+- So a blackout-era Initial was delivered after the restore.
+- The inferred holder: netem's 100 % loss also drops ARP, so the client's neighbour entry fails and its queue holds packets until the next solicit.
+
+The rig now pins the leg's neighbour entries for this session (section 4). The scorer reports the server's incomings at the return per row (`inc_at_ret`), so the rate is seen on both arms.
 
 ## 3. The reading, per row (both arms, from the logs)
 
@@ -66,6 +83,10 @@ Outside the window the ladders coincide or nearly do. For ph > 1.116 s both arms
 ## 4. Stage O1v, the draw
 
 - **Cell:** as registration 3 (c2-100 single leg, hint `auto`, ρ = 1, 6 Mbit/s, 90 s of data; blackout of leg 0 c2s, D = 27 s).
+- **Neighbour pin (this session only).** On every rejoin-5 row, both arms, the leg's neighbour entries are pinned as permanent in both namespaces for the whole row (`ip neigh replace … nud permanent`; switch `LD_NEIGH_PIN=1`, set by `loopdiag_rejoin.sh` for rejoin-5 only).
+  - At the restore the injector prints each namespace's `ip neigh show` for the leg as `[NEIGH]`. A row whose entry is not PERMANENT at the restore, or that has no `[NEIGH]` line, is `VOID-WITNESS` and replaced under the cap. The rehearsal's real-tc check shows the pin holding across a blackout.
+  - Why: a real outage does not black out the first hop's ARP, and the unpinned rig's neighbour queue can deliver blackout-era packets after the restore (section 2).
+  - **This changes the rig for this session only. Every earlier outage session (rejoin-1 to rejoin-4, the O-stages) ran unpinned**, and their rows are not comparable on handshake timing. The replay's stored rows are unpinned too.
 - **Arms:** every group runs CAND (`M`, scored) and BASE (`B`, reported) on one netem seed and one onset. That makes 12 groups and 24 rows, with at least 10 valid CAND rows.
 - **Fresh draws, new rule:** registration 3's rule (the date and its day digit) would repeat today's 20261208 / 8082. So `DRAW_SEED = 202612085` and `ORDER_SEED = 8085` (the date and the session number), set before any pattern was computed.
   - The seed generator is `random.Random("202612085/o1v").sample(range(100, 1000), 900)`, walked in order.
@@ -111,22 +132,35 @@ The stratified onset does not weaken these lines. Each one is per run, and the m
 ### 5.2 The change's prediction (`HSPRED`, CAND)
 
 Read on every valid CAND row:
-- **witness:** at each end that started a rejoin (client attempts ≥ 1, server incomings ≥ 1), the final `[RJ]` leg-0 token reads 1 000 ≤ `hs_rtt0` < 333 000 µs, `rtt0_cold` = 0 and `rtt0_hi` = 0. Each end whose final gen is ≥ 1 also has at least one `rejoin QUIC handshake` line in its log.
+- **witness:** asked at the client if `attempts` ≥ 1, and at the server if `cands` ≥ 1 (a candidate was started; an `Incoming` refused at the session's end starts none). It FAILs on any of these:
+  - `rtt0_cold` > 0;
+  - `hs_rtt0` absent or 0;
+  - `hs_rtt0` < 1 000 µs;
+  - a missing `rejoin QUIC handshake` line at an end whose final gen ≥ 1.
+  A ceiling bind (`rtt0_hi` > 0 or `hs_rtt0` = 333 000) is the clamp working, not a FAIL. It is the `CEILING-BIND` token of step 3 below.
   - A revival row is valid under registration 3 (session B s399). On such a row the old generation returns before an attempt lands, so the server may have no `Incoming` (it prints `hs_rtt0` 0) and neither end logs a completed handshake. Those parts are not asked, and the row's other ends are still checked.
   - The `rtt0_lo` bind fraction is reported per end.
-- **`hs_tx`** (client, B_dead's upper side, as `sim_rejoin` T4): `hs_tx ≤ attempts · d(hs_rtt0) · 1 350 + 6 000` with `d = 2 + 2·#{j ≥ 1 : 3·rtt0·(2^j − 1) < T_a}` (12 datagrams at 12 ms). The lower side `hs_tx ≥ abandoned · d · 1 200` (T9) and `hs_tx > 0` are reported.
+- **`hs_tx`** (client, B_dead both ways): with `d = 2 + 2·#{j ≥ 1 : 3·rtt0·(2^j − 1) < T_a}` (12 datagrams at 12 ms):
+  - the upper side, as `sim_rejoin` T4: `hs_tx ≤ attempts · d(hs_rtt0) · 1 350 + 6 000`;
+  - the lower side, as T9 with one rung of tolerance: `hs_tx ≥ abandoned · (d − 2) · 1 200`, and `hs_tx > 0` when abandoned ≥ 1.
+  
+  Both sides are scored, so a dead gauge cannot pass. BASE's cold ladder sends 4 datagrams per dead attempt, against 10 on the lower side at 12 ms.
 
 `HSPRED` is the first of these that applies:
 1. **REFUTED:** a valid CAND row fails `witness` or `hs_tx`.
 2. **NOT SHOWN:** `witness` or `hs_tx` is UNKNOWN on a valid CAND row, or fewer than 10 valid CAND rows.
-3. **NOT SHOWN:** fewer than 6 window rows (valid CAND rows with 0.05 ≤ ph ≤ 0.50).
-4. **NOT SHOWN:** median over the window rows of (W_base − W_cand) < 0.25 s. The two ladders do not separate at these rows' phase and `hs_rtt0`, so the rows cannot tell the arms apart. This is read from the inputs only, before any outcome.
-5. **HOLDS** iff median over the window rows of e_cand ∈ [−0.05, 0.15] s. CAND's returns then follow its own ladder, and with step 4 passed, not BASE's.
-6. Else **REFUTED**: the registered prediction failed, either because CAND follows the cold ladder (e_cand about −(W_base − W_cand)) or because neither ladder explains it.
+3. **NOT SHOWN, `CEILING-BIND`:** a valid CAND row binds the clamp's ceiling at an end that started something. The bind fraction per end is printed. A law pinned at its clamp needs the owner's verdict, so this goes to ASK, never NO-MERGE. `HSBIND` prints the bind fractions on every session.
+4. **NOT SHOWN:** fewer than 6 window rows. A window row is a valid CAND row with 0.05 ≤ ph ≤ 0.50 that is not a revival and that has a measured start (a handshake line). Excluded revivals are counted.
+5. **NOT SHOWN:** median over the window rows of (W_base − W_cand) < 0.25 s. The two ladders do not separate at these rows' phase and `hs_rtt0`, so the rows cannot tell the arms apart. This is read from the inputs only, before any outcome.
+6. **HOLDS** iff median over the window rows of e_cand ∈ [−0.05, 0.15] s. CAND's returns then follow its own ladder, and with step 5 passed, not BASE's.
+7. **REFUTED** iff median e_base over the same rows ∈ [−0.05, 0.15] s: the cold ladder explains CAND's rows. On those rows e_cand ≈ +(W_base − W_cand) + c (revision 1 had the sign wrong).
+8. Else **NOT SHOWN** (`neither ladder`): the measurement model failed, which is a lost round, a held packet or a revival not caught above. This goes to ASK.
 
 Reported:
 - per row: `HSROW` with ph, rtt0, W_cand, W_base, ret_c, e_cand, e_base, n_obs, class, burst; on CAND rows also ph_real, the gauges and `sw_lag`. `sw_lag` is the `rejoin QUIC handshake` line's stamp minus `hs_us`, against the grid start of the swapping attempt. It shows that the gauge's handshake is the swapping attempt.
 - the BASE control `HSBASE`: median e_base over BASE's window rows, predicted in [−0.05, 0.15].
+- per row `swapped=pending|next` (did the attempt pending at the restore swap, or the next one) and `inc_at_ret` (the server's incomings at the return, on rows with a pending attempt; 2 or more means a blackout-era packet arrived). `HSINC` counts them per arm.
+- `HSPAIR`: over the groups whose CAND row is in the window, the median of BASE ret_c − CAND ret_c, paired by group. This is the change's direct reading, reported only; predicted about 0.6 s.
 
 ### 5.3 Predictions (registered)
 
@@ -134,7 +168,8 @@ Reported:
 - **BASE window rows:** ret_c = 1 − ph + c is about 0.6 to 0.95 s.
 - **Rows with a lost round:** a lost round costs CAND the gap to its next rung (0.29 s or 0.58 s at 12 ms; past 1.116 s, the next attempt). It costs BASE the rest of the attempt (2 − ph).
 - **Paired seeds:** both arms of a group meet the same seed. Rows whose seed drops early are expected to lose a round on both arms, but that is not shown (section 2).
-- **Witness:** `hs_rtt0` equals the leg's pre-outage srtt, 10 to 30 ms at c2 (sim c8 leg 0: 10.5 to 11.7 ms), on every CAND row at both ends. `rtt0_lo`, `rtt0_hi` and `rtt0_cold` read 0.
+- **Witness:** `hs_rtt0` equals the leg's srtt at the death verdict, on every CAND row at both ends. That is 11.4 to 16.6 ms at the client and 11.1 to 13.0 ms at the server: the frozen values on the stored rejoin-4 rows (`rvhs`). `rtt0_lo`, `rtt0_hi` and `rtt0_cold` read 0. The latch removes the server's 288 to 586 ms post-restore samples from the input.
+- **Pinned neighbour:** `inc_at_ret` = 1 on every row of both arms. No blackout-era packet is held. An `inc_at_ret` of 2 or more under the pin would refute the inferred holder, not the change.
 - **`hs_tx`** per CAND row is about attempts × 12 × 1 200 B, about 100 to 130 kB for 7 to 9 attempts.
 - **Owner lines:** every CAND row passes them. The median return falls from rejoin-4's 0.85 s (BASE binary) to about 0.3 to 0.5 s, because 8 of 12 rows sit in the window.
 
@@ -149,78 +184,110 @@ No promotion line is carried or re-run. The change acts only from a leg's first 
 
 ## 7. The replay (blocking; `tools/l1/test_s_rejoin_reg_hs.py`, run by CI)
 
-The rejoin-5 scorer runs on the 12 stored rejoin-4 M rows. Their logs are scrubbed to the lines it reads (`tools/l1/fixtures/rejoin/rj4_o1v_M_*`). They are scored as **BASE** rows. They are binary 648c900d (rejoin-fix2), whose rejoin is main's, so the replay checks the scorer and the BASE ladder, not main's binary (main adds T-send, which this cell does not run).
+The rejoin-5 scorer runs on the 18 stored O1v M rows of this cell: rejoin-4's 12 and rejoin-3's 6. Their logs are scrubbed to the lines it reads (`tools/l1/fixtures/rejoin/rj4_o1v_M_*`, `rj3_o1v_M_*`). They are scored as **BASE** rows, with the neighbour witness off because they predate the pin. They are binaries without main's in-flight fix, so the replay checks the scorer and the BASE ladder, not main's binary.
 
-| row (rejoin-4 M, read as BASE) | ph (s) | ret_c (s) | W_base (s) | e_base (s) | reading |
+| row | ph (s) | ret_c (s) | e_base (s) | swapped | inc_at_ret |
 |---|---|---|---|---|---|
-| s997 r1 | 1.115 | 0.922 | 0.885 | 0.037 | n = 0 (next attempt) |
-| s214 r2 | 0.754 | 0.344 | 0.245 | 0.099 | n = 0 (1 s probe) |
-| s950 r3 | 0.497 | 0.184 | 0.502 | **−0.318** | off-model: returns 0.32 s before BASE's only rung |
-| s415 r4 | 1.460 | 0.591 | 0.540 | 0.051 | n = 0 |
-| s476 r5 | 0.826 | 0.247 | 0.173 | 0.074 | n = 0 (drop at skb 20 did not hit) |
-| s234 r6 | 1.985 | 0.044 | 0.015 | 0.029 | n = 0 |
-| s193 r7 | 1.168 | 0.866 | 0.832 | 0.034 | n = 0 |
-| s817 r8 | 0.075 | 0.971 | 0.924 | 0.047 | n = 0 (1 s probe) |
-| s581 r9 | 1.198 | 0.923 | 0.802 | 0.121 | n = 0 |
-| s215 r10 | 0.203 | 1.840 | 0.796 | **1.044** | n_obs 1: the 1 s probe lost (drop at skb 12), the next attempt swapped |
-| s774 r11 | 1.538 | 1.516 | 0.462 | **1.054** | n_obs 1, with no modelled drop in 60 skbs |
-| s197 r12 | 0.199 | 0.831 | 0.800 | 0.031 | n = 0 (drop at skb 7 did not hit) |
+| rj3 s534 | 1.756 | 3.203 | 2.959 | next | - |
+| rj3 s662 | 0.071 | 0.827 | −0.101 | pending | 2 |
+| rj3 s694 | 0.756 | 1.292 | 1.049 | next | - |
+| rj3 s744 | 1.346 | 1.705 | 1.051 | next | - |
+| rj3 s790 | 0.456 | 1.591 | 1.048 | next | - |
+| rj3 s859 | 0.157 | 0.753 | −0.089 | pending | 0 (the server's line at the return still reads 0; its next line reads 1) |
+| rj4 s193 | 1.168 | 0.866 | 0.034 | next | - |
+| rj4 s197 | 0.199 | 0.831 | 0.031 | pending | 1 |
+| rj4 s214 | 0.754 | 0.344 | 0.099 | pending | 2 |
+| rj4 s215 | 0.203 | 1.840 | 1.044 | next | - |
+| rj4 s234 | 1.985 | 0.044 | 0.029 | next | - |
+| rj4 s415 | 1.460 | 0.591 | 0.051 | next | - |
+| rj4 s476 | 0.826 | 0.247 | 0.074 | pending | 2 |
+| rj4 s581 | 1.198 | 0.923 | 0.121 | next | - |
+| rj4 s774 | 1.538 | 1.516 | 1.054 | next | - |
+| rj4 s817 | 0.075 | 0.971 | 0.047 | pending | 1 |
+| rj4 s950 | 0.497 | 0.184 | −0.318 | pending | 2 |
+| rj4 s997 | 1.115 | 0.922 | 0.037 | next | - |
 
-9 of 12 rows read e_base in [−0.05, 0.15]. `HSBASE window=4 m_base=0.039` (s950, s817, s215, s197). The owner lines pass on every row, and `REJOINSTAGE arm=M` over them HOLDS (median 0.849 s), as rejoin-4 read.
+**Counts:**
+- 9 of 18 rows read e_base in [−0.05, 0.15].
+- The window (ph 0.05 to 0.50) holds 7 rows, 2 of them in band, with a median e_base of 0.031.
+- 4 of the 7 pending rows read `inc_at_ret` 2 (`HSINC arm=B inc_ge2=4`): a blackout-era packet arrived on the unpinned rig.
+- These rows are what review B2 found. Under revision 1's step 6 they would have made a correct CAND's label a coin toss. Under step 7 and 8 and the pin, they cannot refute it.
 
-Also checked:
-- The same rows scored as CAND read `witness` UNKNOWN and HSPRED NOT SHOWN, so a build without the gauge cannot pass.
-- s817 with the CAND gauge fields injected reads `witness` ok and `hs_tx` ok. It reads FAIL with `hs_rtt0` 333 000, with `rtt0_cold` 1, with no INFO line, and with `hs_tx` above the law.
-- The `[RJ]` format string of `quic.rs` parses.
-- The HSPRED branches and `final` (MERGE / NO-MERGE / ASK) are exercised on constructed rows.
+**Also checked:**
+- The same rows scored as CAND read `witness` FAIL (no `hs_rtt0` where attempts started) and HSPRED REFUTED. The seat strings already keep a BASE binary out of the CAND seat.
+- s817 with the CAND gauges injected reads ok, and reads FAIL on each FAIL case of 5.2.
+- A ceiling bind reads `CEILING-BIND`. A server with incomings 2, cands 0 and `hs_rtt0` 0 is not asked.
+- A revival row stays out of the window.
+- `hs_tx` 0 FAILs.
+- The 8 HSPRED branches and `final` are exercised.
+- The `[RJ]` format of `quic.rs` parses.
 - The draw pin holds.
-- The stub run `rejoin-5/full` reads REJOINFINAL HOLDS, HSPRED HOLDS and MERGE.
+- The neighbour-pin parse voids on STALE, FAILED, INCOMPLETE and MISSING.
 
 ## 8. Build, seats, budget and launch
 
 | seat | harness seat | commit | release binary sha256 (fresh volume) | `.text` / `.rodata` sha256 | role |
 |---|---|---|---|---|---|
-| **CAND** | `M` | `rejoin-hs-main` (engine of `d28657a0`) | `6827b82b1179af5486f53ea935fd12ba2434ca5e3bb93e8e5c180ca7ca8a85d8` | `c8e0082f…` / `69082fba…` | **scored** |
-| **BASE** | `B` | main `7e65b2f3` (also `7a168b01`, which changed only `docs/roadmap`) | `456f0ff7e86304b8d6d2704fbac881e758d9270a6f112e6fce0e2480d14d6b10` | `ece35597…` / `5122f03d…` | reported |
+| **CAND** | `M` | `rejoin-hs-2` (engine of `ed97027d`) | `e3447e31afd10bd2512d60417a53e3ef1ba81c152702ae571112c07d788a11cd` | `c6a10c85…` / `ce0b5965…` | **scored** |
+| **BASE** | `B` | main `56515cb3` | `3f5ba29159ee1113113a621d9a2eda73d982c3d6c1746ac1218a4a002a541325` | `4942fb6f…` / `3a954db4…` | reported |
 
-**Builds.** Each binary was built in its own new Docker volume, so nothing was reused from an earlier target dir. The image was `rust:1-slim-bookworm` with rustc 1.100.1 (20ddd0171 2026-11-25). Each was built from `git archive` of its commit, with `cargo build --release --locked --bin raptorpath` in `raptorpath/`, as `binid.yml` does. The registration's docs and `tools/l1` commits on `rejoin-hs-main` change no build input: `git diff d28657a0 rejoin-hs-main -- . ':!docs' ':!tools'` is empty. So the CAND sha is the branch tip's binary.
+**Builds.**
+- Each binary was built in its own new Docker volume: `rjhs2-base-56515cb3` and `rjhs2-cand-ed97027d`. The image was `rust:1-slim-bookworm` with rustc 1.100.1 (20ddd0171 2026-11-25).
+- Each was built from `git archive` of its commit, with `cargo build --release --locked --bin raptorpath` in `raptorpath/`, as `binid.yml` does.
+- The engine worker's own fresh-volume build of the same engine tree (`d9a0f950`, on `rejoin-hs-2-eng`) gave the same CAND sha.
+- The registration's docs commit changes no build input, so the CAND sha is the branch tip's binary.
+- **If main moves before the freeze,** rebase, rebuild both seats and update this table.
 
-**CI.** Run 48052031811 on `d28657a0` (the engine change alone) and run 48072555916 on `7c90cec1` (with this harness) passed every job: model, gates, defects, lib-release, math-core, sim, sim-cross-os ×2 and compare, tools, and visualizer. In the tools job, `test_s_rejoin_reg_hs.py` ran in 2.7 s. `test_hermetic_env.py` took 1 140 s against its 1 800 s per-file limit; an earlier run took 1 464 s, against 838 s on main (open point 6). `binid.yml` did not trigger, because its paths are not touched. The branch's engine commits carry `binid: expected-change` lines.
+**CI.** Run 48105096191 on `ed97027d` (the latch on top of the rebased change and the harness) passed every job. In the tools job:
+- `test_s_rejoin_reg_hs.py` took 3.1 s;
+- `test_blackout_inject.py` took 106 s;
+- `test_hermetic_env.py` took 1 195 s, against its 1 800 s per-file limit (open point 6).
 
-**Reaching the VM.** Both seats are new on the VM. Copy the two files (`scratchpad/rj5seats/{M,B}-raptorpath`) to `~/rj5seats/bins/` and check their sha256 against this table before the rehearsal. They are prebuilt (`LD_BIN_PREBUILT_{B,M}`), as registration 3's seats were, so the VM builds nothing.
+The nightly stub run (dispatched, run 48105135997) passed `rejoin-5/full` (24 rows, REJOINFINAL HOLDS, HSPRED HOLDS, MERGE) and `rejoin-4/full`. Its other results:
+- 18 `rejoin-3` abort cases failed on a check this round added. It demanded at least one blackout row where an abort runs none. The check is fixed in `e6fdf3d8`.
+- Plans 56, 57a, 57b and 59 failed on "two builds".
+- The nightly suites failed to compile `sim_rate_tsend` (T-send's test target, on main since `367c406b`, has no `required-features`).
 
-**Seat strings** (the envelope's install check):
-- Both seats need the pacer, the `[RJ]` readout and T-send's `tsend=x`, because main carries T-send.
+Neither of the last two touches this branch's files (open point 9).
+
+**Reaching the VM.** Both seats are new. Copy `scratchpad/rj5seats2/{M,B}-raptorpath` to `~/rj5seats2/bins/` and check them against this table. They are prebuilt (`LD_BIN_PREBUILT_{B,M}`).
+
+**Seat strings:**
+- Both seats need the pacer, the `[RJ]` readout and `tsend=x`.
 - CAND needs `hs_rtt0:` and `rejoin QUIC handshake`; BASE must not contain them.
-- Checked on the two built files with `grep -c -a`: both contain `tsend=x`, and only CAND contains the two handshake strings.
+- Checked on the two built files.
 
 **Budget** (`RJ_SESSION=rejoin-5 python3 tools/l1/plan_rejoin.py budget-report rejoin-5`):
 
 | piece | rows | seconds |
 |---|---|---|
 | installs | | 260 |
-| O1v: CAND 12, BASE 12, at 134 s per row (both rejoin builds; no BASE timeout case) | 24 | 3 216 |
+| O1v: CAND 12, BASE 12, at 134 s per row | 24 | 3 216 |
 | replacements | | 600 |
 | **session**, typical = worst | 24 | **4 076 (1.13 h)**; `LD_HARD` = launch + **5 400 s** |
-| **rehearsal**: installs 260, tools tests 3 300, real-tc check 60, one smoke row per seat (2 × 134) | 2 | **3 888 (1.08 h)**; `LD_HARD` = launch + **5 400 s** |
+| **rehearsal**: installs 260, tools tests **4 000** (rejoin-4's rehearsal measured 3 358 s, and this harness adds to it), real-tc check with the pin 60, one smoke row per seat (2 × 134) | 2 | **4 588 (1.27 h)**; `LD_HARD` = launch + **6 000 s** |
 
-Total VM time is 2.2 h at the worst case, and 3.0 h at both hard caps, under the 5 h budget. At rejoin-4's measured 92.5 s per O1v row, the session runs about 2 500 s.
+Total is 2.4 h at the worst case and 3.2 h at both hard caps, under the 5 h budget. The replay of section 7 reuses the stored rows; the rehearsal's tools tests are not reused, because the tools changed.
 
-**Reuse of stored runs.** The replay (section 7) re-scores the stored rejoin-4 rows in CI and in the rehearsal's tools tests, so no BASE row is spent on checking the scorer. The rehearsal's tools tests are not reused, because the tools manifest changed with this session.
-
-**Launch (VM worker)** follows registration 3 §9 with token `rejoin-5`:
+**Launch (VM worker)**, token `rejoin-5`:
 1. Seat shas as above.
-2. Rehearsal: `LD_PLAN=rejoin-5 LD_REHEARSE=1 LD_BIN_PREBUILT_B=~/rj5seats/bins/B-raptorpath LD_BIN_PREBUILT_M=~/rj5seats/bins/M-raptorpath LD_BIN_SHA_B=456f0ff7… LD_BIN_SHA_M=6827b82b… LD_HARD=$(( $(date +%s) + 5400 ))`. Its draw sha must be `a37280f5…`.
-3. The session: `LD_REHEARSAL_RUN=<rehearsal dir>`, the same seats and shas, and `LD_HARD` +5 400 s.
+2. Rehearsal: `LD_PLAN=rejoin-5 LD_REHEARSE=1 LD_BIN_PREBUILT_B=~/rj5seats2/bins/B-raptorpath LD_BIN_PREBUILT_M=~/rj5seats2/bins/M-raptorpath LD_BIN_SHA_B=3f5ba291… LD_BIN_SHA_M=e3447e31… LD_HARD=$(( $(date +%s) + 6000 ))`. Its draw sha must be `a37280f5…`. Its real-tc check must show the neighbour pin holding.
+3. Compare the smoke rows' ph with `ph_pred` (open point 8).
+4. The session: `LD_REHEARSAL_RUN=<rehearsal dir>`, the same seats and shas, and `LD_HARD` +5 400 s.
 
-No `RWM_*` env. The rehearsal's CAND smoke row must read every owner line, `witness` and `hs_tx` ok.
+No `RWM_*` env. The rehearsal's CAND smoke row must read every owner line and `witness` and `hs_tx` ok, carry a handshake reading, and show `[NEIGH]` PERMANENT at both ends.
 
 ## 9. Open points
 
 1. **O2 is not registered.** `lib.sh` runs c8's legs on their own GE parameters, and `netem_ge.py` is pinned only to c2's. The owner-lines scorer has also never run at O2. O2 could carry the hard lines and the witness but not a registered phase or seed prediction, so it costs 24 rows (about 45 min) for reported readings only. Left out. Add it if the owner wants the two-leg case read.
-2. **s950 and s774 do not fit the ladders** (section 7). s950 returned 0.68 s after its pending attempt's grid start, where BASE has no probe. Its residual is −0.32 s, and the cause is not shown: the grid start, read from the death line, may be early. CAND rows are anchored at the measured start (section 3), which removes that error there. BASE rows keep it. s774 lost one round with no modelled drop in 60 skbs. HSPRED uses medians over at least 6 window rows, so one such row per arm cannot flip the label. Two or more off-model rows in the window could.
+2. **The held-packet rows** (section 2). On the stored rows, the explanation for s950 and s662 (the neighbour queue) is inferred, not shown. Under the pin, `inc_at_ret` tests it: 1 everywhere confirms it. s774 lost one round with no modelled drop in 60 skbs. Step 8 makes "neither ladder" NOT SHOWN, not REFUTED, so off-model rows can only cost the label, never refute a correct build.
 3. **The cost on the hot path is not measured on the VM.** `HsTxSocket` adds a delegating socket and a first-byte test on every send at every row (§3.9). No CPU line is registered here, because it is not what this change should move. If one is wanted, the host ns bench or rejoin-3's L1 (client CPU per GB) is the place for it.
 4. **The window rows are not a random sample of the phase.** This is deliberate: the change acts only there. The owner's per-run lines still see every row, and 4 groups run at any phase.
 5. **n is read from each row, not predicted.** The skb-to-packet mapping after the restore is not settled (§3.9), so the seed class is only reported.
 6. **The tools-test wall.** `test_hermetic_env.py` now runs two more rejoin-5 envs and the new replay in each. It read 1 140 s and 1 464 s on CI, against an 1 800 s per-file timeout. The next envs added to it will need the timeout raised or the file split.
-7. **The witness on a refused Incoming.** The server counts an `Incoming` that arrives after the session has ended (refused) without starting a candidate, so no `hs_rtt0` is set. If that is the server's only `Incoming`, the witness reads FAIL. Every row in rejoin-4 had a real candidate, so this is not expected, but it is a false-REFUTED path. Excluding refused incomings would close it.
+7. **The witness on a refused Incoming:** closed. The server is asked only when `cands` ≥ 1.
+9. **Nightly failures outside this change.**
+   - `raptorpath/tests/sim_rate_tsend.rs` (main, T-send) has no `[[test]] required-features = ["sim", "test-seams"]` entry, so the nightly suites' `cargo test` without features fails to compile it.
+   - The stub-run plans 56, 57a, 57b and 59 fail on "two builds (CAND tree, BASE tree)".
+   - A nightly on main (run 48110920085) was dispatched to confirm the baseline.
+8. **The phase origin 18.89 s** was fitted on binaries without the in-flight fix. Compare the rehearsal's two smoke rows' ph with `ph_pred` before the launch. A shift only moves rows in or out of the window (NOT SHOWN, never REFUTED).
