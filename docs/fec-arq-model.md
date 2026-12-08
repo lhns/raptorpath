@@ -1397,9 +1397,17 @@ only the double coverage below.
   window-bound. FlEC's in-cwnd rule holds by construction.
 - *The scheduler's Copa-lite cwnd.* It caps only the proactive term,
   through `spare_capacity()`.
-- *Reactive symbols.* Gap copies and the margin repairs are not charged to
-  the scheduler's in-flight count unless `RWM_CHARGE_RECOVERY` is set
-  (default off).
+- *Reactive symbols.* Gap copies and the margin repairs are charged to the
+  scheduler's in-flight count like every other datagram: every datagram
+  that takes a per-path sequence is charged, unconditionally (Section 5.7,
+  the I_i row). No admission gate reads the count for them: they stay
+  budgeted by the NACK budget. Off the reliable seat their path choice does
+  read it (`select_repair_path` filters on `available()`), so the honest
+  count can move them there (recorded ρ-branch debt, Section 11.3). Until
+  `model-fix-inflight-count` they took a sequence uncharged
+  (behind the retired `RWM_CHARGE_RECOVERY` arm), and each one released a
+  slot a source datagram had paid for
+  (`docs/derivations/inflight-count.md`).
 
 The pooled store counts retained source only: the retention insert in
 `emit_source` sits under `pol.reliable && !pol.generation`. The ledger
@@ -2314,13 +2322,53 @@ replaced is a §10 row. The queue term carries s_i and is unchanged.
 
 | symbol | source | refresh | at idle (I_i = 0) |
 |---|---|---|---|
-| I_i | `PathState.in_flight`: charged at placement, released by ack or expiry | every placement and ack | 0, so the term (I_i/W_i)·s_i is exactly 0 whatever s_i holds |
+| I_i | the datagrams of path i sent and not yet acknowledged or declared lost, I_i = n_i − E_i − T_i (defined below the table); held as `PathState.in_flight`, charged once per per-path sequence taken, released by the WindowAck's `d_expected` and by the expiry sweep | every hand-off and ack | 0, so the term (I_i/W_i)·s_i is exactly 0 whatever s_i holds |
 | W_i | `PathState.cwnd` (Copa), `max(1)` (cannot bind: MIN_CWND ≥ 1) | Copa update | unused |
 | s_i | `srtt_of(i)`: Copa app-echo EWMA, or the `RWM_COLD_PLACE` best-measured value, or the 50 ms seed | leg i's echoes | frozen, multiplied by 0 |
 | ŵ_i | quinn's packet-timed smoothed RTT of leg i's connection (`PathView.rtt_us` via `QuicTransport::wire_rtt`), mirrored into `PathState` for every leg at every ack batch (any leg) and every path report | quinn's own ack-eliciting traffic, independent of our symbols. Observed moving on idle legs: c1d 3 042 → 2 792 → 2 643 µs, c8 DEF256 p1 42 → 46 → 44 → 45 ms | the leg's network transit, including any standing queue in the network (delivery delay, which placement prices), with no local dwell |
 | ε̂_i | `estimator.loss_rate()` (EWMA, starts at 0) | loss reports | frozen, never above the last measurement, and 0 if never measured |
 | ref | min over active legs of s_j, 1 ms floor | — | a scale common to all legs (no differential); a frozen small s_j sharpens the softmax, never excludes a leg |
 | r_i, V_i, X_i | unchanged; X_i's arrival reads this E_i, and F̂ is built from the stamp of the same E_i | — | — |
+
+**The in-flight count I_i** (ledger E15, `docs/derivations/inflight-count.md`
+§5). The sentence: I_i is the number of datagrams of path i handed to the
+transport and not yet acknowledged or declared lost. As one expression:
+
+```text
+   I_i(t)  =  n_i(t)  −  E_i(t)  −  T_i(t)
+   T_i(t)  =  #{ sequences above the highest seen on path i, sent before t − H_i }
+```
+
+- n_i: per-path sequences taken, i.e. datagrams handed to the transport on
+  path i, including those still in quinn's queue. *Measured:* the sender's
+  `BatchCounter` slot for path i, +1 per hand-off.
+- E_i: path-i sequences at or below the highest one the receiver has seen,
+  as of the latest WindowAck applied; each has arrived or been counted
+  lost. *Measured:* the receiver's `PathBatchTracker::total_expected`
+  (keyed on `path_seq`), carried as `cum_expected`, held as
+  `PathState::ack_cum_expected`.
+- T_i: the lost tail, datagrams sent after the highest one seen and older
+  than the loss horizon H_i. Under steady flow T_i ≈ 0; on an idle tail it
+  is the whole correction. H_i is the engine's own loss horizon (candidate:
+  `mp_time_threshold_split`, RFC 9002's 9/8·srtt with the recovery plane's
+  floor). *Not shipped as a term:* see the sweep below.
+- Shape: per path, order 1 in the path count, never negative, exact by
+  telescoping, in datagrams (one symbol per window datagram); no δ, ρ or
+  hint input, no constant.
+
+The shipped count is a charge log, not this expression. It equals the
+expression iff (1) every sequence taken is charged, (2) no charge is swept
+by time and then also released by its ack, (3) nothing else writes the
+count, and (4) no path-recovery reset happens while data is outstanding.
+`model-fix-inflight-count` makes (1) and (3) hold by construction: one
+helper takes the sequence and charges it (the SACK-gap retransmit and the
+NACK repair margin were uncharged before), and the report task's leak guard
+(`in_flight −= in_flight/4` while above cwnd, every 2 s) is deleted. The
+shipped tail release is the sweep `expire_in_flight` at
+`max(4·srtt, 250 ms)`, not H_i; its 4 and 250 ms, and the saturating floor
+of `release_in_flight`, have no provenance and are recorded debt, each
+bind-gauged in `[DIAG]` (`swp=`, `rwz=`), with the count beside n_i − E_i
+(`ifd=`).
 
 The `[ETA]` arrival stamp (`emit_source.rs`, `E_picked`) is the shipped E:
 `stamp_placement_eta` reads the same `E_i` the price does (one seat,
@@ -3503,7 +3551,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 - **Exceptions.** In Startup at W_init (200 × 1 200 B), which `bbr_rs` does not leave while app-limited, β ≈ 10 at 100 ms. Under quinn's BBR β is tens of datagrams.
 
 **What it changes, and what it does not.**
-- **Send gate and repair clamp.** Today both read Copa's cwnd and an engine in-flight count that §48b measures at 33–37 at c2 against ≈ 2 000 outstanding, and neither binds at c2 or c8. Under this law the gate reads B_i against β_i, and the clamp reads the predicate.
+- **Send gate and repair clamp.** Today both read Copa's cwnd and the engine in-flight count I_i (Section 5.7). §48b measured that count at 33–37 at c2 against ≈ 2 000 outstanding, and on that under-read neither bound at c2 or c8. `model-fix-inflight-count` makes the count honest; once it is, the clamp and the saturation filter are predicted to bind during the c2 ramp, on up to 17–35 % of lines (an upper bound from `sout`, not a measurement; `inflight-count.md` §6), and not after it. Under this law the gate reads B_i against β_i, and the clamp reads the predicate.
 - **Placement.** Its load term I_i/W_i (Section 5.7) would become B_i/β_i. That is not in the first build.
 - **The store.** The store law is unchanged; its δ term is the open seat below. With quinn's queue empty, Copa's echo-clock RTprop no longer reads it, so the cap can fall from its pin. `store_pin` and a store-limited share are gauged.
 - **No ρ bit selects the gate,** and the poll that re-reads it is armed at every ρ.
