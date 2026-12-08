@@ -1,11 +1,14 @@
-# The turn from the dial (S0): single-change VM registration (DRAFT, not frozen)
+# The turn from the dial (S0): single-change VM registration (FROZEN)
 
-**Status:** draft, 2026-12-08, written before any VM row. Harness built (§7); the bands of §4 and the floors of §3 are
-signed off by the coordinator (2026-12-08). Not frozen: the pins and CI of §7 come first. One change in one session
+**Status:** frozen 2026-12-09, before any VM row (tag `brake-dial-frozen`). Harness built (§7); the bands of §4 and
+the floors of §3 are signed off by the coordinator (2026-12-08). CI green on every job on `b3b7d496` (run 48169167136).
+Owed at the rehearsal (§7): the binary shas (`BINSHA.txt`) and the Iρ row time read from the smoke rows. One change in one session
 (CLAUDE.md: VM guards batched; this candidate has no batch partner with a shared input).
 Design and sim: `turn-brake-dial.md`; paper §6.8, "The turn from the dial".
-Main's engine moved (the rejoin handshake: `transport/io_owner.rs`, `quic.rs`) after the sim proof was made, so the sim proof is
-re-run on the new main (result to be added here).
+Main's engine moved (the rejoin handshake: `transport/io_owner.rs`, `quic.rs`) after the sim proof was made, so the sim proof was
+re-run on the new main: base `049beec3` (main `7258b32d` + `sim_preset_identity.rs`, local) against CAND `b3b7d496`, all 30
+cells byte-identical (Bulk, Auto, Realtime at their own δ; ρ = 1 and ρ < 1; N = 1 and 2; lossy and saturated c2;
+`RWM_DIAG=0`; the legacy machine). Witness: `spare_bind` 1.000 (Auto c2), 0.006 / 0.011 (Realtime c2, N = 1 / 2).
 
 ## 1. Candidate, base, arms
 
