@@ -440,6 +440,7 @@ impl QuicTransport {
                     as Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>
             });
         }
+        let transport = Self::rejoin_transport(self.is_server, cc.clone(), self.idle_timeout);
         let (server_config, client_config) = if self.is_server {
             let (server_config, cert_der) = Self::generate_self_signed_config(cc, self.idle_timeout)?;
             // Log the server cert fingerprint so the user can pin it on the client
@@ -451,6 +452,11 @@ impl QuicTransport {
             info!(addr = %bind_addr, path_id, "client endpoint bound");
             (None, Some(Self::make_client_config(self.pinned_cert_hash, cc, self.idle_timeout)))
         };
+        let rejoin = Arc::new(io_owner::RejoinCfg {
+            transport,
+            client: client_config.clone(),
+            server: server_config.clone(),
+        });
         let (tx, cmd_rx) = mpsc::channel(io_owner::IO_CHANNEL_DEPTH);
         let (bound_tx, bound_rx) = tokio::sync::oneshot::channel();
         let args = io_owner::OwnerArgs {
@@ -469,6 +475,7 @@ impl QuicTransport {
             lost: self.lost.clone(),
             symbol_size: self.symbol_size,
             session: self.session.clone(),
+            rejoin,
         };
         let side = if self.is_server { "server" } else { "client" };
         self.rt
@@ -864,7 +871,8 @@ impl QuicTransport {
     /// The `[RJ]` readout's body, or `None` while no leg has seen a rejoin event (a death, a second generation, an
     /// `Incoming` after the first, a refusal): per leg `gen`, `deaths`, `attempts`, `abandoned`, `rj_bytes`, `swaps`, `swap_live`, `incomings`, `drained`,
     /// `unread_dropped`, `cands` (the most rejoin candidates held at once), `displaced` (candidates given up at the
-    /// bound), then the process's `refused`.
+    /// bound), the handshake's `hs_rtt0`, `hs_us`, `hs_max_us` and its clamp binds `rtt0_lo`, `rtt0_hi`, `rtt0_cold`
+    /// (`leg-rejoin-owner-loop.md` §3.9), then the process's `refused`.
     pub fn rejoin_readout(&self) -> Option<String> {
         use std::sync::atomic::Ordering::Relaxed;
         let mut ids: Vec<PathId> = self.paths.iter().map(|p| *p.key()).collect();
@@ -880,7 +888,7 @@ impl QuicTransport {
             // case the readout is for.
             any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0;
             s.push_str(&format!(
-                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{}",
+                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{}",
                 c.rj_deaths.load(Relaxed),
                 c.rj_attempts.load(Relaxed),
                 c.rj_abandoned.load(Relaxed),
@@ -892,6 +900,12 @@ impl QuicTransport {
                 c.gen_unread_dropped.load(Relaxed),
                 c.rj_cands_max.load(Relaxed),
                 c.rj_displaced.load(Relaxed),
+                c.rj_hs_rtt0_us.load(Relaxed),
+                c.rj_hs_us.load(Relaxed),
+                c.rj_hs_max_us.load(Relaxed),
+                c.rj_rtt0_lo.load(Relaxed),
+                c.rj_rtt0_hi.load(Relaxed),
+                c.rj_rtt0_cold.load(Relaxed),
             ));
         }
         any.then(|| format!("{s} refused={refused}"))
@@ -1135,6 +1149,23 @@ impl QuicTransport {
     /// defaults (the wedge-prone control arm), any other value sets the
     /// floor explicitly.
     fn apply_mtu_floor(transport: &mut quinn::TransportConfig) {
+        let floor = Self::mtu_floor();
+        match floor {
+            None => info!("MTU floor OFF (RWM_MTU_FLOOR=0): stock quinn MTUD — black-hole reset lands at 1200 < symbol datagram (wedge-reproduction arm)"),
+            Some(floor) => info!(floor, "MTU floor: min_mtu=initial_mtu — quinn black-hole reset keeps symbol datagrams sendable (ADR-0055)"),
+        }
+        Self::set_mtu_floor(transport, floor);
+        // Mechanism-liveness echo (docs/measurement-discipline.md rule 1):
+        // the compact-framing gate, resolved once.
+        if floor.is_some() && crate::transport::protocol::wire_compact_active() {
+            info!(
+                "compact DATA framing ACTIVE (RWM_WIRE_COMPACT v5: one-symbol                  datagrams ride the tag+varint frame, ~14-16 B vs 65-B legacy                  framing; receive support unconditional; datagrams SHRINK —                  no MTU-floor interaction)"
+            );
+        }
+    }
+
+    /// The MTU floor `apply_mtu_floor` sets, read without its log lines: `None` is stock quinn (`RWM_MTU_FLOOR=0`).
+    fn mtu_floor() -> Option<u16> {
         // A max-size repair-symbol batch serializes to 1279 datagram bytes
         // (1200 symbol + 14 repair header + 65 magic/bincode-fixint batch
         // framing — measured by `mtu_floor_covers_symbol_batch`), + ~33
@@ -1147,22 +1178,13 @@ impl QuicTransport {
             .as_deref()
             .and_then(|s| s.parse().ok())
             .unwrap_or(MTU_FLOOR);
-        if floor == 0 {
-            info!("MTU floor OFF (RWM_MTU_FLOOR=0): stock quinn MTUD — black-hole reset lands at 1200 < symbol datagram (wedge-reproduction arm)");
-            return; // stock quinn MTU behavior (wedge-reproduction arm)
-        }
-        info!(floor, "MTU floor: min_mtu=initial_mtu — quinn black-hole reset keeps symbol datagrams sendable (ADR-0055)");
-        transport.initial_mtu(floor);
-        transport.min_mtu(floor);
-        // Mechanism-liveness echo (docs/measurement-discipline.md rule 1):
-        // the compact-framing gate, resolved once.
-        if crate::transport::protocol::wire_compact_active() {
-            info!(
-                "compact DATA framing ACTIVE (RWM_WIRE_COMPACT v5: one-symbol \
-                 datagrams ride the tag+varint frame, ~14-16 B vs 65-B legacy \
-                 framing; receive support unconditional; datagrams SHRINK — \
-                 no MTU-floor interaction)"
-            );
+        (floor != 0).then_some(floor)
+    }
+
+    fn set_mtu_floor(transport: &mut quinn::TransportConfig, floor: Option<u16>) {
+        if let Some(floor) = floor {
+            transport.initial_mtu(floor);
+            transport.min_mtu(floor);
         }
     }
 
@@ -1179,19 +1201,50 @@ impl QuicTransport {
             key_der.into(),
         )?;
 
+        let mut transport = Self::server_transport(cc, idle_timeout);
+        Self::apply_mtu_floor(&mut transport);
+        server_config.transport_config(Arc::new(transport));
+
+        Ok((server_config, vec![cert_der]))
+    }
+
+    /// The server's quinn transport config without its MTU floor (the caller sets that).
+    fn server_transport(
+        cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
+        idle_timeout: Duration,
+    ) -> quinn::TransportConfig {
         // Enable datagrams
-        let transport = Arc::get_mut(&mut server_config.transport).unwrap();
+        let mut transport = quinn::TransportConfig::default();
         transport.max_concurrent_bidi_streams(100u32.into());
         transport.max_concurrent_uni_streams(100u32.into());
         transport.max_idle_timeout(Some(idle_timeout.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
         transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
-        Self::apply_mtu_floor(transport);
         if let Some(cc) = cc {
             transport.congestion_controller_factory(cc);
         }
+        transport
+    }
 
-        Ok((server_config, vec![cert_der]))
+    /// The leg's own transport config for a rejoin connection, built per attempt or candidate with no log line:
+    /// the first connection's (`generate_self_signed_config` or `client_transport_config`, from the same
+    /// congestion factory, idle timeout and MTU floor), so only the caller's `initial_rtt` differs
+    /// (`leg-rejoin-owner-loop.md` §3.9).
+    pub(super) fn rejoin_transport(
+        is_server: bool,
+        cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
+        idle_timeout: Duration,
+    ) -> io_owner::TransportFn {
+        let floor = Self::mtu_floor();
+        Arc::new(move || {
+            let mut t = if is_server {
+                Self::server_transport(cc.clone(), idle_timeout)
+            } else {
+                Self::client_transport(cc.clone(), idle_timeout)
+            };
+            Self::set_mtu_floor(&mut t, floor);
+            t
+        })
     }
 
     /// Build a client config with either pinned cert verification or
@@ -1238,11 +1291,20 @@ impl QuicTransport {
         cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
         idle_timeout: Duration,
     ) -> quinn::TransportConfig {
+        let mut transport = Self::client_transport(cc, idle_timeout);
+        Self::apply_mtu_floor(&mut transport);
+        transport
+    }
+
+    /// The client's quinn transport config without its MTU floor (the caller sets that).
+    fn client_transport(
+        cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
+        idle_timeout: Duration,
+    ) -> quinn::TransportConfig {
         let mut transport = quinn::TransportConfig::default();
         transport.max_idle_timeout(Some(idle_timeout.try_into().expect("idle timeout fits a VarInt")));
         transport.datagram_receive_buffer_size(Some(4 * 1024 * 1024));
         transport.datagram_send_buffer_size(DATAGRAM_SEND_BUFFER);
-        Self::apply_mtu_floor(&mut transport);
         if let Some(cc) = cc {
             transport.congestion_controller_factory(cc);
         }
@@ -2189,7 +2251,7 @@ mod rejoin_server_tests {
         assert!(real.close_reason().is_none(), "the swapped-in connection stays open");
         assert_eq!((v.ctr.rj_cands_max.load(Relaxed), v.ctr.rj_displaced.load(Relaxed)), (2, 0), "the gauges");
         let line = server.rejoin_readout().expect("a swap prints the readout");
-        assert!(line.contains(",cands:2,displaced:0 "), "{line}");
+        assert!(line.contains(",cands:2,displaced:0,"), "{line}");
     }
 
     /// The bound and its bind gauge: `REJOIN_CANDIDATES_MAX` silent candidates fill the leg; one more Incoming
@@ -2396,5 +2458,89 @@ mod quic_cc_default_tests {
         assert_eq!(quic_cc_mode_of(Some("cubic")), QuicCcMode::Cubic);
         assert_eq!(quic_cc_mode_of(Some("passthrough")), QuicCcMode::Passthrough);
         assert_eq!(quic_cc_mode_of(Some("nonsense")), QuicCcMode::BbrRs, "unrecognized keeps the default");
+    }
+}
+
+/// The rejoin handshake's initial RTT (`leg-rejoin-owner-loop.md` §3.9) on loopback: a relay between a client and
+/// a server endpoint drops the first datagram one way, so the handshake recovers on the end's first probe timeout,
+/// PTO₀ = 3·rtt0. With quinn's cold rtt0 (333 ms, what every rejoin dial used before §3.9) that is 1 s; with the
+/// leg's rtt0 it is 3·rtt0. Each end is exercised alone: the lost c2s Initial is the client's PTO, the lost first
+/// s2c flight the server's (the client keeps the cold rtt0 there, so its own probe cannot come first).
+#[cfg(test)]
+mod rejoin_rtt0_tests {
+    use super::*;
+    use crate::transport::io_owner::{RejoinCfg, RTT0_COLD};
+    use std::time::Instant;
+
+    const LEG: Duration = Duration::from_millis(10);
+
+    fn cfg(is_server: bool) -> RejoinCfg {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let idle = Duration::from_secs(30);
+        let (server, client) = if is_server {
+            (Some(QuicTransport::generate_self_signed_config(None, idle).unwrap().0), None)
+        } else {
+            (None, Some(QuicTransport::make_client_config(None, None, idle)))
+        };
+        RejoinCfg { transport: QuicTransport::rejoin_transport(is_server, None, idle), client, server }
+    }
+
+    /// One handshake through a relay that drops the first datagram in `drop_c2s` (else s2c) direction: the
+    /// client's time from the dial to established.
+    async fn handshake(client_rtt0: Duration, server_rtt0: Duration, drop_c2s: bool) -> Duration {
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let sep = quinn::Endpoint::server(cfg(true).server(RTT0_COLD).unwrap().as_ref().clone(), any).unwrap();
+        let s_addr = sep.local_addr().unwrap();
+        let relay = Arc::new(tokio::net::UdpSocket::bind(any).await.unwrap());
+        let r_addr = relay.local_addr().unwrap();
+        let r = relay.clone();
+        let fwd = tokio::spawn(async move {
+            let (mut client, mut dropped, mut buf) = (None, false, vec![0u8; 65536]);
+            loop {
+                let (n, from) = r.recv_from(&mut buf).await.unwrap();
+                let c2s = from != s_addr;
+                if c2s {
+                    client = Some(from);
+                }
+                if !dropped && c2s == drop_c2s {
+                    dropped = true;
+                    continue;
+                }
+                let to = if c2s { s_addr } else { client.unwrap() };
+                r.send_to(&buf[..n], to).await.unwrap();
+            }
+        });
+        let srv = tokio::spawn(async move {
+            let inc = sep.accept().await.unwrap();
+            let conn = inc.accept_with(cfg(true).server(server_rtt0).unwrap()).unwrap().await.unwrap();
+            conn.closed().await;
+            drop(sep);
+        });
+        let cep = quinn::Endpoint::client(any).unwrap();
+        let t0 = Instant::now();
+        let conn = cep.connect_with(cfg(false).client(client_rtt0).unwrap(), r_addr, "raptorpath").unwrap().await.unwrap();
+        let t = t0.elapsed();
+        conn.close(0u32.into(), b"");
+        let _ = tokio::time::timeout(Duration::from_secs(2), srv).await;
+        fwd.abort();
+        t
+    }
+
+    #[tokio::test]
+    async fn a_lost_initial_costs_one_cold_pto_and_one_leg_pto_with_the_legs_rtt0() {
+        let cold = handshake(RTT0_COLD, RTT0_COLD, true).await;
+        let leg = handshake(LEG, RTT0_COLD, true).await;
+        println!("[RTT0] lost c2s Initial: cold {cold:?}, leg rtt0 {LEG:?}: {leg:?}");
+        assert!(cold >= Duration::from_millis(950) && cold < Duration::from_millis(1500), "cold PTO₀ = 3·333 ms: {cold:?}");
+        assert!(leg >= 3 * LEG && leg < 3 * LEG + Duration::from_millis(100), "PTO₀ = 3·{LEG:?}: {leg:?}");
+    }
+
+    #[tokio::test]
+    async fn a_lost_server_flight_costs_one_cold_pto_and_one_leg_pto_with_the_legs_rtt0() {
+        let cold = handshake(RTT0_COLD, RTT0_COLD, false).await;
+        let leg = handshake(RTT0_COLD, LEG, false).await;
+        println!("[RTT0] lost s2c first flight: cold {cold:?}, server leg rtt0 {LEG:?}: {leg:?}");
+        assert!(cold >= Duration::from_millis(950) && cold < Duration::from_millis(1500), "cold PTO₀ = 3·333 ms: {cold:?}");
+        assert!(leg >= 3 * LEG && leg < 3 * LEG + Duration::from_millis(100), "the server's PTO₀ = 3·{LEG:?}: {leg:?}");
     }
 }
